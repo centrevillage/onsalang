@@ -7,7 +7,6 @@
 //! reduced in one place, [`reduce`] (S-59).
 
 pub mod build;
-mod consts;
 mod file_commands;
 pub mod graph;
 mod input;
@@ -33,9 +32,7 @@ pub use interface::{Interface, checked_interface, render_json, render_text};
 pub use internal::{InternalError, Origin, guard, guard_on_stack};
 pub use manifest::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestRead, ManifestTarget, Spanned};
 pub use platform::{Platform, host_triple, platform};
-pub use testing::{
-    TestFailure, TestOptions, TestOutcome, TestReport, TestRun, TestStatus, lower_for_interp, run_tests,
-};
+pub use testing::{TestFailure, TestOptions, TestOutcome, TestReport, TestRun, TestStatus, run_tests};
 pub use verify::{CoreStage, LowerError, VerifyFailure, verify_core};
 
 use std::sync::{Arc, Mutex, OnceLock};
@@ -123,7 +120,7 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
 /// diagnostics of that file are kept (§15.1: `check` and the LSP; S-159).
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
     let analyzed = analyze_loaded(loaded)?;
-    let checked = check_analyzed_with(&loaded.sources, &analyzed, lower_core)?;
+    let checked = check_analyzed_with(&loaded.sources, &analyzed, |a| lower_evaluated(a, Purpose::Check))?;
     let mut result = CheckResult { diagnostics: checked.diagnostics(&analyzed).to_vec() };
     // SPEC-GAP(S-636): the outcome is that of the kept diagnostics: none in
     // the passed file is exit 0, whatever the other files have.
@@ -291,6 +288,58 @@ fn analyze(
     })
 }
 
+/// The command determines the interpreter's roots and the target layout.
+pub enum Purpose<'a> {
+    Check,
+    Test,
+    /// The other arm of the test runner's comparison of normalization.
+    TestUnnormalized,
+    /// Interpret flows without building for a target.
+    Flows,
+    Build(&'a TargetSettings, onsa_core::InterpRoots),
+    Interface,
+    Dump,
+}
+
+/// Lower and verify, then evaluate every constant before running any
+/// tests or passing the module to a backend (§6.6, §18.2).
+pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa_core::Module, LowerError> {
+    use onsa_core::{InterpRoots, LowerOptions, SoftFor};
+    let roots = match purpose {
+        Purpose::Test | Purpose::TestUnnormalized => InterpRoots::ConstsAndTests,
+        Purpose::Flows => InterpRoots::ConstsAndFlows,
+        Purpose::Build(_, roots) => roots,
+        _ => InterpRoots::Consts,
+    };
+    let mut opts = LowerOptions {
+        soft: SoftFor::InterpRoots(roots),
+        skip_normalize: matches!(purpose, Purpose::TestUnnormalized),
+        ..Default::default()
+    };
+    if let Purpose::Build(settings, _) = purpose {
+        opts.ptr_size = settings.platform.ptr_size;
+    }
+    let mut module = lower_core_with(analyzed, &opts)?;
+    if module.consts.is_empty() {
+        return Ok(module);
+    }
+    let pkg = &analyzed.pkg;
+    guard_on_stack(|| {
+        let before = onsa_core::bounds::const_intervals(&module);
+        let mut diagnostics = onsa_interp::consts::evaluate(&mut module);
+        if !diagnostics.is_empty() {
+            fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
+            return Err(LowerError::reported(diagnostics));
+        }
+        onsa_core::after_evaluation(module, &before).map_err(|e| match e {
+            onsa_core::LowerFailure::Verify { error, item_core } => {
+                VerifyFailure { stage: CoreStage::Consts, error, item_core }.into()
+            }
+            other => other.into(),
+        })
+    })?
+}
+
 /// Lower a checked package to Core (T3-3). Only meaningful when
 /// `Analyzed::diagnostics` is empty; lowering diagnostics (E0200 for
 /// features outside the core, every one once, S-67) come back as the
@@ -372,6 +421,93 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    /// All constants are entries, even one that no export or test reads (§6.6).
+    #[test]
+    fn the_const_stage_evaluates_unread_initializers() {
+        let src = "fn four() -> U32 { 4 }\nconst UNREAD: U32 = four()\n";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let analyzed = analyze_loaded(&mut loaded).unwrap();
+        assert!(analyzed.diagnostics.is_empty());
+        let module = lower_evaluated(&analyzed, Purpose::Check).unwrap();
+        assert!(matches!(module.consts[0].init.kind, onsa_core::ExprKind::Lit(onsa_core::Lit::Int(4))));
+    }
+
+    /// §12.5, §6.6: charge the leaves of each element before allocation.
+    #[test]
+    fn initializer_steps_count_the_leaves_of_created_elements() {
+        let elements = [
+            ("F32", "0.0", 1),
+            ("Option[F32]", "None", 2),
+            ("(F32, [U8; 3])", "(0.0, [0; 3])", 4),
+            ("[U8; 1000]", "[0; 1000]", 1000),
+            ("Pair", "Pair { x: 0.0, y: 0.0 }", 2),
+            ("Empty", "Empty {}", 1),
+        ];
+        // Fixed seed and stride coprime to 18: eight distinct pairs, covering all six types.
+        for i in 0..8 {
+            let pair = (0x903 + 5 * i) % (elements.len() * 3);
+            let (ty, value, leaves) = elements[pair / 3];
+            let limit = (1_u32 << 20).div_ceil(leaves);
+            let check = |n| {
+                let decl = match pair % 3 {
+                    0 => format!("let a: [{ty}; {n}] = [{value}; {n}]"),
+                    1 => format!("let a: Buf[{ty}] = Buf.zeroed({n})"),
+                    _ => format!("let a: [{ty}; {n}] = array.from_fn(fn(_) {{ {value} }})"),
+                };
+                let src = format!(
+                    "use std.array\nstruct Pair {{ x: F32, y: F32 }}\nstruct Empty {{}}\n\
+                     fn make() -> U32 uses {{Alloc}} {{\n  {decl}\n  a.len()\n}}\nconst K: U32 = make()\n"
+                );
+                let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+                let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+                if n > limit {
+                    assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0419), "{decl}: {ds:?}");
+                } else {
+                    assert!(ds.is_empty(), "{decl}: {ds:?}");
+                }
+            };
+            check(limit + 1);
+            if pair % 3 == 1 {
+                check(limit - 1);
+            }
+        }
+    }
+
+    /// W8-19 U4: a rule of the intervals gives the same or fewer values of
+    /// constants of fewer (it is monotone), so the verifier at the boundary
+    /// of the evaluation proves again the indexes the stage proved before
+    /// it: of a `for` that does not run once its end is evaluated (to 0, or
+    /// below its start), of a divisor evaluated to 0.
+    #[test]
+    fn the_const_stage_proves_again_what_the_stage_proved_of_constants_evaluated() {
+        let head = "const LEN: U32 = 8\nconst KK: U32 = 7\nconst Y3: [U32; 3] = [5, 6, 7]\n";
+        let looped = |c: &str, lo: &str, hi: &str| {
+            format!(
+                "{c}\npub fn f(a: U32) -> U32 {{\n  var s = a\n  for i in {lo} ..< {hi} {{\n    s = s + Y3[i]\n  }}\n  s\n}}\n"
+            )
+        };
+        let read = |c: &str, i: &str| format!("{c}\npub fn f(a: U32) -> U32 {{\n  Y3[{i}]\n}}\n");
+        let sources = [
+            looped("const N: U32 = if KK > 4 { 0 } else { 3 }", "0", "N"),
+            looped("const PAD: U32 = LEN % 4", "0", "PAD"),
+            looped("const L: U32 = if KK > 4 { 5 } else { 0 }", "L", "3"),
+            read("const D: U32 = LEN % 4", "a % D"),
+            read("const D: U32 = LEN % 4", "(a & 1) / D"),
+        ];
+        for body in sources {
+            let src = format!("{head}{body}");
+            let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+            let analyzed =
+                crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+            let module = crate::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+            let d = onsa_core::dump_item(&module, "t.f");
+            assert!(d.contains("[known"), "the stage proves the index:\n{d}");
+            if let Err(e) = lower_evaluated(&analyzed, Purpose::Check) {
+                panic!("{}\n{src}", e.render(&loaded.sources));
+            }
+        }
+    }
 
     #[test]
     fn std_parses_and_analyzes_cleanly() {

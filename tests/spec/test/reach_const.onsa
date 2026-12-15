@@ -3,20 +3,18 @@
 // mode = "test"
 // spec = ["§15.2", "§6.6", "§18.2"]
 
-// E0200 at a use of a `std` function that the interpreter does not provide, reached
-// through the initializer of a `const` that a running test reads (spec §15.2: "届くと
-// は、… 読む `const` の初期化式を静的にたどれること"). A `const` that reads another
-// `const` reaches that one's initializer too, however long the chain is, and a `const`
-// that a reached function reads is read. The use is reported where it is written, in
-// the function that the initializer calls (not at the `const` and not at the test),
+// E0200 at a use of a `std` function that the interpreter does not provide, in the function
+// that the initializer of a `const` calls (spec §6.6, §15.2). A `const` that reads another
+// `const` evaluates that one's initializer too, however long the chain is, and a `const`
+// that a function reads is evaluated whether or not the function is reached. The use is reported where it
+// is written, in the function that the initializer calls (not at the `const` and not at the test),
 // and no test runs (§18.2). The generators of `std.test.gen` are the helpers of §11.8
 // that this version's interpreter does not run.
 //
-// The `const` that no reached code reads is not reached: its initializer is not
-// followed, so a generator in it is not an E0200 (the unmarked uses below), and it is
-// not another diagnostic or an internal error in its place (the evaluation of a
-// `const` at compile time, §6.6, must not step on a helper that the interpreter does
-// not run, plan W2-13).
+// The compile-time evaluation runs for every `const` of the package, the one that no
+// reached code reads too (spec §6.6, §15.2, S-866 details 2 and 3), so a generator in the
+// function that such an initializer calls is an E0200 at its use as well, one for the use
+// whichever initializers call it (the `unread_digit` below, called by two).
 
 use std.test.gen
 
@@ -93,9 +91,9 @@ impl Dice {
   const FACES: U32 = assoc_digit(6)
 }
 
-// Not read by any code that a test reaches: no marker.
+// Not read by any code that a test reaches, and evaluated all the same.
 fn unread_digit(n: U32) -> U32 {
-  let _ = gen.u32(0, n)
+  let _ = gen.u32(0, n)   //~ E0200
   n
 }
 

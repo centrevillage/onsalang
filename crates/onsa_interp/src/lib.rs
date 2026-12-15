@@ -22,6 +22,7 @@
 //!   `-0.0` and `max(-0.0, 0.0)` is `0.0`.
 
 mod calls;
+pub mod consts;
 mod exec;
 mod numeric;
 mod place;
@@ -273,10 +274,10 @@ pub struct Interp<'m> {
     /// of the wrapper (S-1312).
     in_wrapper: Cell<bool>,
     wrapped: Cell<Option<FnId>>,
-    /// The `Buf`s made (`Buf.zeroed`) and not dropped, and the initializers
-    /// of `const`s running, whose own are not counted ([`Interp::bufs`]).
+    /// The `Buf`s made (`Buf.zeroed`) and not dropped outside initializers.
     bufs: Cell<i64>,
-    consts_running: Cell<u32>,
+    /// Remaining steps of this initializer, unlimited outside one (§12.5).
+    steps: Cell<Option<u32>>,
 }
 
 impl<'m> Interp<'m> {
@@ -291,7 +292,7 @@ impl<'m> Interp<'m> {
             in_wrapper: Cell::new(false),
             wrapped: Cell::new(None),
             bufs: Cell::new(0),
-            consts_running: Cell::new(0),
+            steps: Cell::new(None),
         }
     }
 
@@ -304,7 +305,7 @@ impl<'m> Interp<'m> {
 
     /// One `Buf` more made (`by` 1) or dropped (-1), out of a `const`.
     fn count_buf(&self, by: i64) {
-        if self.consts_running.get() == 0 {
+        if self.steps.get().is_none() {
             self.bufs.set(self.bufs.get() + by);
         }
     }

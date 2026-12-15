@@ -1,0 +1,20 @@
+// The other module of const_panic_modules: its own constants panic or do not.
+
+pub const LIMIT: U32 = 3
+
+pub const TABLE: [U32; 3] = [10, 20, 30]
+
+pub fn nine_over(n: U32) -> U32 {
+  9 / n
+}
+
+pub fn pick[T: Copy](xs: [T; 2], i: U32) -> T {
+  xs[i]
+}
+
+// Nobody reads these two, in either module.
+pub const NOBODY_READS: U32 = LIMIT - 4   //~ E0419
+
+const PRIVATE_AND_UNREAD: U32 = 1 / (LIMIT - 3)   //~ E0419
+
+pub const FINE_AND_UNREAD: U32 = LIMIT - 1

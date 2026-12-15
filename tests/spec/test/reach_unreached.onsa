@@ -5,14 +5,15 @@
 
 // `onsa test` reports E0200 for a `std` function that the interpreter does not
 // provide only at a use that the tests it runs reach (spec §15.2: "届くとは、入口から、
-// 呼ぶ関数、値として使う関数、インスタンスを作る flow、読む `const` の初期化式を静的に
-// たどれること"; the entries of `onsa test` are the tests it runs, §18.2). The
+// 呼ぶ関数、値として使う関数、インスタンスを作る flow を静的にたどれること"; the entries of `onsa test` are the tests it runs, §18.2). The
 // generators of `std.test.gen` are the helpers of §11.8 that this version's
 // interpreter does not run (the same ones as negative/test_unsupported_std.onsa).
 //
 // Everything below uses a generator, and none of it is reached from a test, so the
 // tests run and pass: no E0200. `onsa check` does not report it either (it does not
-// depend on the target). The reached counterpart is reach_calls.onsa and reach_const.onsa.
+// depend on the target). The reached counterpart is reach_calls.onsa. The generators in what
+// the initializer of a `const` calls are not here: the compile-time evaluation runs for every
+// `const` (spec §6.6, S-866), so they are E0200 whichever test reads it (reach_const.onsa).
 
 use std.test.Gen
 use std.test.gen
@@ -66,17 +67,6 @@ impl Dice {
     let _ = gen.u32(1, self.sides)
     self.sides
   }
-}
-
-// A `const` that nothing reads, and one that only an unreached function reads: the
-// tests do not reach their initializers (spec §15.2), so a generator in them is not
-// an E0200 and is not evaluated.
-const NOBODY_READS: U32 = unused_digit(7)
-
-const ONLY_UNREACHED_READS: U32 = deep_top(2)
-
-fn reads_a_const() -> U32 {
-  ONLY_UNREACHED_READS
 }
 
 // What the tests do reach: plain code, with a `const` and a chain of calls that never

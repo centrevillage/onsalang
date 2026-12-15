@@ -1,0 +1,32 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§6.6"]
+
+// E0419 through the limit of the steps (spec §12.5, S-237 (b), S-1352), where the steps are the leaves of
+// the values that the initializer makes (here only the places that make a value: `[e; N]` and `Buf.zeroed(n)`,
+// counted before the value is allocated; the leaves that a value copied or handled adds are in
+// const_step_limit_aggregates.onsa): `[e; N]` makes N elements, and the leaves of the elements are
+// counted, so an array that has more than the limit (1,048,576) of leaves is E0419 at the initializer, even if no other
+// operation counts them again (which operations copy a value is a matter of the version, §12.5, and each
+// one that does only adds to the count, so this case has no copy of a value and no boundary). The arrays
+// of a thousand elements, which are accepted, are in const_eval_accepted.onsa.
+// The calls and the loops are in const_step_limit.onsa.
+
+const REPEATED_MILLIONS: [U32; 1500000] = [0; 1500000]   //~ E0419
+
+
+// The leaves that a primitive makes in one step are counted too (S-1352): a `Buf` of 600 million elements and a local
+// array of 300 million are E0419 at the initializer, without the memory that they would take.
+fn make_big() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(600000000)
+  b.len()
+}
+
+const BUF_BIG: U32 = make_big()   //~ E0419
+
+fn local_big() -> U32 {
+  let xs: [F32; 300000000] = [0.0; 300000000]
+  xs.len()
+}
+
+const LOCAL_BIG: U32 = local_big()   //~ E0419

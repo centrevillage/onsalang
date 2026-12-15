@@ -7,7 +7,8 @@
 // `std` function that a target does not provide, even where a test reaches the use
 // (spec §15.2: "`onsa check` は変換先によらないので、これを報告しない"). `onsa test` does
 // report it here (reach_calls.onsa and the files beside it); the mode of this case is
-// `check`, so the case has no marker.
+// `check`, so the case has no marker. The use in what the initializer of a `const` calls is not
+// of this kind: the compile-time evaluation reports it in `check` too (S-866 detail 3, reach_const.onsa).
 
 use std.test.gen
 
@@ -16,12 +17,6 @@ fn digit(n: U32) -> U32 {
   n
 }
 
-const READ: U32 = digit(3)
-
 test "a call" {
   assert digit(1) == 1
-}
-
-test "a const" {
-  assert READ == 3
 }

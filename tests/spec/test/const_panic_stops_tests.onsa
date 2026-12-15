@@ -1,0 +1,42 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§18.1", "§18.2"]
+
+// `onsa test` reports the panic of the initializer of a `const` as the E0419 of the compilation, not as the
+// failure of a test, and runs no test (spec §6.6, §18.2; R-155, S-131): the panic of the compile-time
+// evaluation is a diagnostic of the program, found before any test runs, whether or not a test reads the
+// `const`. So the tests below, which read the constants that panic and which fail on their own, are not
+// run: a test that ran would be a failure that this case does not mark, and the case would fail. The
+// `const` that nothing reads is evaluated too (the unmarked tests read only the constants that do not panic).
+// The E0419 is at the initializer and not at the test that reads it.
+
+const ZERO: U32 = 0
+
+const FINE: U32 = 5
+
+const READ_BY_A_TEST: U32 = 1 / ZERO   //~ E0419
+
+const READ_THROUGH_A_FUNCTION: U32 = ZERO - 1   //~ E0419
+
+const READ_BY_NOBODY: [U32; 2] = [1, 2 / ZERO]   //~ E0419
+
+fn reads_it() -> U32 {
+  READ_THROUGH_A_FUNCTION + 1
+}
+
+test "reads a constant whose initializer divides by zero" {
+  assert READ_BY_A_TEST == 0
+}
+
+test "reads one through a function" {
+  assert reads_it() == 0
+}
+
+test "reads only the constant that is fine" {
+  assert FINE == 5
+}
+
+test "fails on its own" {
+  assert FINE == 6
+}

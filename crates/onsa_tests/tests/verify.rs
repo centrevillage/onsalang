@@ -241,7 +241,7 @@ const FAILING: Stages = Stages {
 
 /// [`FAILING`] but for lowering, the driver's: the interface is made of the
 /// check's lowering (S-224), which fails before it in [`FAILING`].
-const LOWERING: Stages = Stages { lower_core: onsa_driver::lower_core_with, ..FAILING };
+const LOWERING: Stages = Stages { lower_core: onsa_driver::lower_evaluated, ..FAILING };
 
 /// A case that reaches every stage: a target (the build), `mode = "test"`
 /// (lowering) and the golden interface.

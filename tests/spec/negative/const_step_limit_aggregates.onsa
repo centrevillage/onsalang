@@ -1,0 +1,15 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§6.6"]
+
+// E0419 through the limit of the steps (spec §12.5, S-237 (b), S-1352) where the leaves that count are not only
+// the ones of the place that makes a value: the leaves of the elements that `[e; N]` repeats are the leaves of
+// `e` (a pair has two), and an array that holds arrays copies their leaves for each of its elements (the level
+// that makes the table counts too, "入れ子で作る表は段の数だけ数え"). Which operations copy a value is a matter of
+// the version (§12.5), so each form has more than the limit of 1,048,576 leaves without the copy that is
+// uncertain: 800000 pairs are 1.6 million leaves, and 1500 arrays of 1000 are 1.5 million. The places that make
+// a value and count only the elements are in const_step_limit_leaves.onsa.
+
+const REPEATED_PAIRS_OVER: [(U8, U8); 800000] = [(1, 2); 800000]   //~ E0419
+
+const REPEATED_ARRAYS_OVER: [[U8; 1000]; 1500] = [[0; 1000]; 1500]   //~ E0419

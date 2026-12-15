@@ -345,11 +345,7 @@ test \"reads it\" {{
     package(d, name, &body)
 }
 
-/// A deep recursion in a `const` initializer: whatever else is decided, the
-/// process ends by an exit code, never a signal (`code` fails on one) and never
-/// 101 (an internal error). `onsa check` may or may not evaluate the constant
-/// (S-222 leaves the command to W9-03); `onsa test` is exit code 1: either the
-/// E0419 of the initializer or the failure of the test that reads it.
+/// A deep recursion stops both commands at the initializer (§12.5, §6.6).
 #[test]
 fn a_deep_recursion_in_a_const_ends_by_an_exit_code() {
     let d = Dir::bare("const");
@@ -363,10 +359,11 @@ test \"uses the constant\" {{
 "
     );
     let f = d.file("constdeep.onsa", &src);
-    let (c, text) = code(&["check", &f]);
-    assert!(matches!(c, 0..=2), "onsa check exited with {c}:\n{text}");
-    let (c, text) = code(&["test", &f]);
-    assert_eq!(c, 1, "onsa test:\n{text}");
+    for cmd in ["check", "test"] {
+        let (c, text) = code(&[cmd, &f]);
+        assert_eq!(c, 1, "onsa {cmd}:\n{text}");
+        assert!(text.contains("E0419"), "{text}");
+    }
 }
 
 /// The same initializer passes or fails the same way in `onsa test` and in
@@ -384,10 +381,40 @@ fn a_const_passes_or_fails_the_same_in_test_and_in_build() {
     assert_eq!(c, 0, "build, 128 nested calls:\n{text}");
 
     let over = const_package(&d, "overpkg", 128);
-    let (c, text) = code(&["test", &over]);
-    assert_eq!(c, 1, "test, 129 nested calls:\n{text}");
-    let (c, text) = build(&over);
-    assert_eq!(c, 1, "build, 129 nested calls:\n{text}");
+    assert_const_depth_error(&over);
+}
+
+/// S-1346: the innermost call reaches depth 126, then the Onsa body of
+/// `sin` and the calls it makes for a large argument cross the limit.
+#[test]
+fn a_const_over_the_depth_limit_in_soft_fails_before_tests_and_build() {
+    let d = Dir::bare("const_soft");
+    let body = r#"use std.math.{sin}
+
+fn dive(n: U32, x: F64) -> F64 {
+  if n == 0 { sin(x) } else { dive(n - 1, x) }
+}
+
+const C: F64 = dive(125, 1.0e100)
+
+@export
+pub fn read() -> F64 {
+  C
+}
+
+test "reads it" {
+  assert read() == C
+}
+"#;
+    assert_const_depth_error(&package(&d, "softpkg", body));
+}
+
+fn assert_const_depth_error(pkg: &str) {
+    for (c, text) in [code(&["test", pkg]), build(pkg)] {
+        assert_eq!(c, 1, "{text}");
+        assert!(text.contains("E0419"), "{text}");
+        assert!(!text.lines().any(|l| l.starts_with("test ")), "{text}");
+    }
 }
 
 /// A `const` has one value wherever it is read, whichever test reads it first,

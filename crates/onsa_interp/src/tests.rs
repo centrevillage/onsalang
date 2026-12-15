@@ -573,6 +573,21 @@ fn the_safety_net_stops_with_an_internal_error() {
     })
 }
 
+/// §12.5: r(20) makes 2^21 - 1 calls at depth at most 21, without a loop.
+#[test]
+fn calls_alone_exceed_the_initializer_step_limit() {
+    on_stack(|| {
+        let next = call(0, vec![n_minus_1()]);
+        let sum = bin(BinOp::Add, Overflow::Checked, next.clone(), next);
+        let r = recursive_fn("r", int(IntKind::U32, 1), sum, vec![]);
+        let init = call(0, vec![int(IntKind::U32, 20)]);
+        let k = ConstDef { name: "K".into(), ty: u32_(), init };
+        let m = Module { tys: tys(), fns: vec![r], consts: vec![k], ..Default::default() };
+        let p = panic_of(Interp::new(&m).const_value(ConstId(0)).unwrap_err());
+        assert!(p.message.contains("step limit"), "{p:?}");
+    })
+}
+
 /// `n` constants `C0 = 1`, `C(i) = C(i - 1) + 1`: a chain of `const`s that
 /// read `const`s (not calls, S-222).
 fn const_chain(n: u32) -> Module {

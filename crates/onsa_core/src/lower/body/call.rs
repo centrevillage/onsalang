@@ -411,13 +411,6 @@ fn row_prim(lw: &mut Lowerer, def: DefId, row: PrimRow, gargs: &[GenericArg], sp
     let Some(prim) = row.instantiate(&scalars) else {
         return Err(internal(span, "a `target` declaration without a primitive for its type arguments"));
     };
-    if let Prim::Math(f, k) = prim
-        && let Some(roots) = &mut lw.soft
-        && !f.is_exact()
-        && !roots.iter().any(|&(g, t, _)| (g, t) == (f, k))
-    {
-        roots.push((f, k, span));
-    }
     Ok(prim)
 }
 

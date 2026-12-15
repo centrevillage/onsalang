@@ -55,15 +55,18 @@ fn pairs() -> Gen[(U32, U32)] {
   gen.pair(gen.u32(0, 1), gen.u32(2, 3))
 }
 
-// A `const` that nothing reads, and a `const` that only an unreached function reads.
+// A `const` that nothing reads, and a `const` that only an unreached function reads. The initializer of a
+// `const` is not an item that the target reaches: the compile-time evaluation runs it with its own helpers
+// (spec §6.6, §15.2, S-866), so the build does not report the use in it. The assertion holds here: a failing
+// one is the E0419 of the evaluation (spec §6.6, R-155), which is not what this case is about.
 fn const_digit(x: F64) -> F64 {
   assert_near(x, 3.0, 0.1)
   x
 }
 
-const NOBODY_READS: F64 = const_digit(1.0)
+const NOBODY_READS: F64 = const_digit(3.0)
 
-const ONLY_UNREACHED_READS: F64 = const_digit(2.0)
+const ONLY_UNREACHED_READS: F64 = const_digit(3.05)
 
 fn reads_the_const() -> F64 {
   ONLY_UNREACHED_READS

@@ -1,0 +1,140 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§6.6", "§18.2"]
+
+// What the compile-time evaluation accepts when it is far below the limits (spec §12.5, §6.6): the loops and
+// the arrays of the sizes that a table needs, and many initializers that make more steps in all than the
+// limit of one entry. The limit is 1,048,576 steps (2^20) for each entry, and reading a `const` is not a
+// step of the reader: "読んだ `const` の初期化式の分は足さない（その `const` の入口で数える）". Twelve
+// initializers of 100000 iterations each make 1.2 million iterations, and the one that adds them is
+// accepted, as is each of them. The boundary is not written in a case (what a step of a loop body counts is
+// not fixed by the spec), so the sizes are a tenth of the limit or less. `onsa test` has no limit of the
+// steps (§12.5), so a test of a loop of 1.3 million iterations passes.
+// This case passes before and after the evaluation of every initializer: it keeps a limit that is too small,
+// or one that adds the reads of other constants, from stopping the loops that a table needs.
+
+fn count_while(limit: U32) -> U32 {
+  var n: U32 = 0
+  while n < limit {
+    n = n + 1
+  }
+  n
+}
+
+fn count_for(limit: U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< limit {
+    s = i + 1
+  }
+  s
+}
+
+fn nested(rows: U32, cols: U32) -> U32 {
+  var s: U32 = 0
+  for _ in 0 ..< rows {
+    for j in 0 ..< cols {
+      s = j + 1
+    }
+  }
+  s
+}
+
+fn bump(n: U32) -> U32 {
+  n + 1
+}
+
+fn count_calls(limit: U32) -> U32 {
+  var n: U32 = 0
+  while n < limit {
+    n = bump(n)
+  }
+  n
+}
+
+// ------------------------------------------------------ far below the limit
+
+const WHILE_TEN_THOUSAND: U32 = count_while(10000)
+
+const FOR_TEN_THOUSAND: U32 = count_for(10000)
+
+const NESTED_TEN_THOUSAND: U32 = nested(100, 100)
+
+const CALLS_TEN_THOUSAND: U32 = count_calls(10000)
+
+const REPEATED_THOUSAND: [U32; 1000] = [0; 1000]
+
+const REPEATED_PAIRS_THOUSAND: [(U8, U8); 1000] = [(1, 2); 1000]
+
+const NESTED_REPEATED_THOUSAND: [[U8; 30]; 30] = [[0; 30]; 30]
+
+fn make_small() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(1000)
+  b.len()
+}
+
+const BUF_THOUSAND: U32 = make_small()
+
+fn local_small() -> U32 {
+  let xs: [F32; 1000] = [0.0; 1000]
+  xs.len()
+}
+
+const LOCAL_THOUSAND: U32 = local_small()
+
+// ------------------------ many entries, each below the limit, more than it in all
+
+const S01: U32 = count_while(100000)
+const S02: U32 = count_while(100000)
+const S03: U32 = count_while(100000)
+const S04: U32 = count_while(100000)
+const S05: U32 = count_while(100000)
+const S06: U32 = count_while(100000)
+const S07: U32 = count_while(100000)
+const S08: U32 = count_while(100000)
+const S09: U32 = count_while(100000)
+const S10: U32 = count_while(100000)
+const S11: U32 = count_while(100000)
+const S12: U32 = count_while(100000)
+
+// The reads add nothing to the entry of the sum: the sum is not 1.2 million steps of its own.
+const ALL: U32 = S01 + S02 + S03 + S04 + S05 + S06 + S07 + S08 + S09 + S10 + S11 + S12
+
+// A loop that reads them again and again: the reads are not steps, only the iterations of the loop are.
+fn read_all(times: U32) -> U32 {
+  var t: U32 = 0
+  for _ in 0 ..< times {
+    t = S01 + S12
+  }
+  t
+}
+
+const READS_IN_A_LOOP: U32 = read_all(1000)
+
+// ------------------------------------------------------------------ the tests
+
+test "the loops of the initializers have run" {
+  assert WHILE_TEN_THOUSAND == 10000
+  assert FOR_TEN_THOUSAND == 10000
+  assert NESTED_TEN_THOUSAND == 100
+  assert CALLS_TEN_THOUSAND == 10000
+  assert REPEATED_THOUSAND[999] == 0
+  assert REPEATED_PAIRS_THOUSAND[999].1 == 2
+  assert NESTED_REPEATED_THOUSAND[29][29] == 0
+  assert BUF_THOUSAND == 1000
+  assert LOCAL_THOUSAND == 1000
+}
+
+test "the sum of twelve entries that are each below the limit" {
+  assert S01 == 100000
+  assert S12 == 100000
+  assert ALL == 1200000
+  assert READS_IN_A_LOOP == 200000
+}
+
+test "the interpreter has no limit of the steps" {
+  assert count_while(1300000) == 1300000
+}
+
+test "a loop of calls in the interpreter has no limit either" {
+  assert count_calls(700000) == 700000
+}

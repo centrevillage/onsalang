@@ -179,7 +179,7 @@ fn a_type_that_holds_itself_or_has_no_facts_is_an_internal_error() {
     m.fill_facts(pair);
     m.fill_facts(pair);
     m.fill_all_facts();
-    assert_eq!(m.facts(pair), TyFacts { size: 8, align: 4, views: false, copy: true, drop: DropKind::None });
+    assert_eq!(m.facts(pair), TyFacts { leaves: 2, size: 8, align: 4, views: false, copy: true, drop: DropKind::None });
 }
 
 /// The verifier holds the facts to cover the type table (V-20): a slot

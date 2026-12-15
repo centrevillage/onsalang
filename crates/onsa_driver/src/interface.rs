@@ -484,6 +484,10 @@ impl Builder<'_> {
             (ConstValue::Bool(b), _) => b.to_string(),
             (ConstValue::Char(c), _) => format!("'{}'", c.escape_default()),
             (ConstValue::Unit, _) => "()".into(),
+            (ConstValue::Repeat(v, n), ty) => {
+                let elem = if let Some(Ty::Array(t, _)) = ty { Some(*t) } else { None };
+                format!("[{}]", vec![self.value_text(v, elem, env); *n].join(", "))
+            }
             (ConstValue::Array(vs), Some(Ty::Array(elem, _))) => {
                 format!("[{}]", list(vs, &vec![*elem; vs.len()]).join(", "))
             }
@@ -673,7 +677,17 @@ pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Inter
     let core = match checked {
         Checked::Core(m) => Some(&**m),
         Checked::Lowering(d) => {
-            let d: Vec<_> = d.iter().filter(|d| !onsa_diag::unsupported::is_unsupported(d)).cloned().collect();
+            // An unsupported layout can be omitted, but an initializer
+            // without a value stops every command (§6.6, S-866).
+            use onsa_diag::unsupported::{Feature, is_unsupported};
+            let d: Vec<_> = d
+                .iter()
+                .filter(|d| {
+                    !is_unsupported(d)
+                        || matches!(d.feature, Some(Feature::InterpreterStdFn | Feature::ConstInitializer))
+                })
+                .cloned()
+                .collect();
             if !d.is_empty() {
                 return Err(crate::LowerError::Diagnostics(d));
             }

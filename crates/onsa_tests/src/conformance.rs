@@ -6,7 +6,8 @@
 //! within 2 ULP (S-14); the others must match bit for bit; NaNs compare
 //! equal (§13.4). A panic is part of the result: both must panic, or
 //! neither. The interpreter runs the same Core module the C was emitted
-//! from (the build's, R-89 (3)).
+//! from (`build_analyzed` evaluates constants and binds soft for the flow
+//! entries as well, R-89 (3)).
 //!
 //! Every scalar type of the boundary (§11.6) is fed and read: `F32`, `F64`,
 //! the integers, `Bool`, `Char`. A flow the harness cannot drive is not

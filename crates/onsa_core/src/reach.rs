@@ -1,7 +1,7 @@
 //! Reachability (spec §15.2, S-242; R-80 (3), D-15): the functions and the
 //! `const`s that the entries of a run or a build reach. The one place that
-//! decides it: the C backend emits what the exports reach, the build-time
-//! evaluation of the `const`s evaluates what they reach, and `onsa test`
+//! decides it: the C backend emits what the exports reach, soft is bound
+//! for what the interpreter can reach, and `onsa test`
 //! reports the E0200 of the interpreter for what the tests it runs reach.
 //!
 //! An entry reaches, statically and in turn, the functions it calls, the
@@ -56,8 +56,37 @@ enum Item {
 /// included). Iterative over the items, so a long chain of calls or `const`s
 /// does not grow the stack; only the nesting of one expression does.
 pub fn reach(m: &Module, roots: &[FnId]) -> Reach {
+    from_items(m, roots.iter().rev().map(|f| Item::Fn(*f)).collect())
+}
+
+/// The entries that will run in the interpreter (§6.6, §18.2).
+#[derive(Debug, Clone, Copy)]
+pub enum InterpRoots {
+    Consts,
+    ConstsAndTests,
+    /// Initializers and flow entries run by the interpreter (§11.6).
+    ConstsAndFlows,
+}
+
+impl InterpRoots {
+    pub(crate) fn reach(self, m: &Module) -> Reach {
+        let mut stack: Vec<_> = (0..m.consts.len()).map(|i| Item::Const(ConstId(i as u32))).collect();
+        if matches!(self, Self::ConstsAndTests) {
+            for (i, f) in m.fns.iter().enumerate() {
+                if f.test.is_some() {
+                    stack.push(Item::Fn(FnId(i as u32)));
+                }
+            }
+        }
+        if matches!(self, Self::ConstsAndFlows) {
+            stack.extend(m.flows.iter().flat_map(|flow| flow.fns.entries()).map(Item::Fn));
+        }
+        from_items(m, stack)
+    }
+}
+
+fn from_items(m: &Module, mut stack: Vec<Item>) -> Reach {
     let mut r = Reach::default();
-    let mut stack: Vec<Item> = roots.iter().rev().map(|f| Item::Fn(*f)).collect();
     while let Some(item) = stack.pop() {
         let mut visit = |e: &Expr| match &e.kind {
             // A value called adds none: the functions of its value do.

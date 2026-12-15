@@ -408,7 +408,7 @@ fn read_back_by(src: &str, fixed: usize, bind_soft: bool) -> (Vec<String>, Vec<S
     let std = Std::new(EMBEDDED);
     let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).expect("the input loads");
     let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
-    let lower = if bind_soft { lower_for_interp } else { lower_core };
+    let lower = |a: &Analyzed| lower_evaluated(a, if bind_soft { Purpose::Test } else { Purpose::Check });
     let checked = check_analyzed_with(&loaded.sources, &analyzed, lower).expect("no internal error");
     let ds = checked.diagnostics(&analyzed);
     let with_fix = |d: &onsa_diag::Diagnostic| d.code == onsa_diag::Code::E0320 && !d.fixes.is_empty();
@@ -428,14 +428,15 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     let math = "use std.math.{sin, sqrt, sum}\n\npub fn f(x: F32) -> F32 {\n  sum([sqrt(x), sin(x)])\n}\n";
     // The candidates of an E0320 look at the names the package's bodies bind.
     let rename = std::fs::read_to_string(root.join("tests/spec/fixes/e0320_rename.onsa")).expect("the case reads");
+    let interpreted = format!("{math}\nconst C: F32 = f(1.0)\n");
     let read = onsa_diag::stack::run(|| {
         [
             read_back_by("", 0, false),
             read_back_by(&seq, 0, false),
             read_back_by(math, 0, false),
             read_back_by(&rename, 7, false),
-            read_back_by(math, 0, true),
-            read_back_by(&math.replace("sin(x)", "sqrt(x)"), 0, true),
+            read_back_by(&interpreted, 0, true),
+            read_back_by(&interpreted.replace("sin(x)", "sqrt(x)"), 0, true),
         ]
     });
     let none = Vec::<String>::new();

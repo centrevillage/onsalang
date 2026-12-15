@@ -59,7 +59,7 @@ use onsa_syntax::ast::{ExprId, PatId};
 
 use crate::ir::*;
 use crate::names::GEN;
-use crate::prim::MathFn;
+use crate::prim::Prim;
 use crate::verify::Form;
 
 /// A generic argument after monomorphization.
@@ -183,8 +183,6 @@ pub(crate) struct Lowerer<'a> {
     /// reached, to lower after its body ([`Self::lower_closures`]).
     closure_work: Vec<(body::Literal, FnId)>,
     worklist: Vec<(DefId, Vec<GenericArg>, FnId)>,
-    /// Primitives to bind, once each in order of first use.
-    soft: Option<Vec<(MathFn, FloatKind, Span)>>,
     type_ids: HashMap<(DefId, Vec<GenericArg>), TypeId>,
     /// The reverse of `type_ids`: the state type of a flow has no row.
     type_defs: HashMap<TypeId, (DefId, Vec<GenericArg>)>,
@@ -235,6 +233,13 @@ pub(crate) struct Lowerer<'a> {
     unsupported: Vec<Diagnostic>,
 }
 
+/// Bind only the transcendental primitives the interpreter can reach.
+#[derive(Debug, Clone, Copy)]
+pub enum SoftFor {
+    None,
+    InterpRoots(crate::InterpRoots),
+}
+
 /// Options of a lowering.
 #[derive(Debug, Clone)]
 pub struct LowerOptions {
@@ -248,7 +253,7 @@ pub struct LowerOptions {
     /// of the manifest sets it: the tests of Core count with a small one.
     pub instance_limit: u32,
     /// Bind the transcendental primitives used by this package (§13.4).
-    pub bind_soft: bool,
+    pub soft: SoftFor,
     /// Leave out the stage [`crate::order`]: the Core the test of the
     /// normalization runs to compare with the normal one (W8-03), verified
     /// as lowered. No command sets it.
@@ -263,7 +268,7 @@ impl Default for LowerOptions {
             bulk_threshold: None,
             ptr_size: crate::layout::PTR_SIZE,
             instance_limit,
-            bind_soft: false,
+            soft: SoftFor::None,
             skip_normalize: false,
         }
     }
@@ -311,7 +316,20 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
         }
     }
     lw.lower_worklist()?;
-    if let Some(roots) = lw.soft.take() {
+    // V-22 before any recursive walk, including reachability.
+    let mut deep = crate::verify::depth::module(&lw.m);
+    if let SoftFor::InterpRoots(entries) = opts.soft
+        && deep.is_ok()
+    {
+        let mut roots = Vec::new();
+        entries.reach(&lw.m).walk(&lw.m, &mut |e| {
+            if let ExprKind::Prim { prim: Prim::Math(f, k), .. } = e.kind
+                && !f.is_exact()
+                && !roots.iter().any(|&(g, t, _)| (g, t) == (f, k))
+            {
+                roots.push((f, k, e.span));
+            }
+        });
         // Append only after all user instances: their ids and the count of
         // §4.5 are independent of the interpreter's implementation.
         lw.instance_limit = None;
@@ -325,12 +343,14 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
                 Ok(())
             })?;
         }
-        lw.lower_worklist()?;
+        if !lw.m.soft.is_empty() {
+            lw.lower_worklist()?;
+            deep = crate::verify::depth::module(&lw.m);
+        }
     }
     let mut diagnostics = std::mem::take(&mut lw.unsupported);
     // V-22 before the walks, which recurse: of a Core too deep, the E0200s
     // if any (a Core with placeholders is dropped anyway).
-    let deep = crate::verify::depth::module(&lw.m);
     if deep.is_ok() {
         // A placeholder is no call: what an E0200 hides is no edge of a cycle (S-911).
         diagnostics.extend(crate::rt_cycles::rt_cycles(&lw.m, a, &flat));
@@ -374,12 +394,32 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         module.form = Form::Normal;
         // Again on the normal form, which knows the facts of the conditions
         // (`bounds::Tables`; W8-20): the locals it fixed are not read again.
-        let _bounds = onsa_diag::timing::phase(onsa_diag::timing::Phase::Bounds);
-        crate::bounds::module(&mut module);
+        mark_bounds(&mut module);
     }
     // After the fold, which may drop a loop that never runs with its `let`s;
     // the local of the result is stored by the caller, none of `hoisted`.
     result::place(&mut module);
+    after_bounds(module)
+}
+
+fn mark_bounds(module: &mut Module) {
+    let _bounds = onsa_diag::timing::phase(onsa_diag::timing::Phase::Bounds);
+    crate::bounds::module(module);
+}
+
+/// Evaluated aggregates may be deeper than their initializers (V-22).
+/// Only new intervals can change the proofs, or remove a now pure read
+/// and so change storage and moves. Result placement is already decided.
+pub fn after_evaluation(mut module: Module, before: &[Option<crate::bounds::Iv>]) -> Result<Module, LowerFailure> {
+    crate::verify::depth::module(&module).map_err(|e| verify_failure(&module, e))?;
+    if before == crate::bounds::const_intervals(&module) {
+        return Ok(module);
+    }
+    mark_bounds(&mut module);
+    after_bounds(module)
+}
+
+fn after_bounds(mut module: Module) -> Result<Module, LowerFailure> {
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(&module, &module.fns[i]);
     }
@@ -414,7 +454,6 @@ impl<'a> Lowerer<'a> {
             closures: HashMap::new(),
             closure_work: Vec::new(),
             worklist: Vec::new(),
-            soft: opts.bind_soft.then(Vec::new),
             type_ids: HashMap::new(),
             type_defs: HashMap::new(),
             const_ids: HashMap::new(),
@@ -855,7 +894,7 @@ impl<'a> Lowerer<'a> {
         let DefKind::Const(c) = &def.kind else { return Err(internal(def.span, "not a const")) };
         let at = body::Binding { ty: c.ty, at: def.span, decl: c.ty_span.unwrap_or(def.span) };
         let ty = body::bind_tys(self, [at], &gargs, def.span)?[0];
-        let init = match self.a.const_values.get(&d) {
+        let init = match self.a.const_values.get(&d).filter(|v| !v.has_repeat()) {
             Some(v) => self.const_value_expr(v, ty, def.span)?,
             None => {
                 // Evaluated by the interpreter at build time (T3-9): lower the initializer.
@@ -893,6 +932,9 @@ impl<'a> Lowerer<'a> {
             (C::Bool(b), TyKind::Bool) => ExprKind::Lit(Lit::Bool(*b)),
             (C::Char(c), TyKind::Char) => ExprKind::Lit(Lit::Char(*c)),
             (C::Unit, TyKind::Unit) => ExprKind::Lit(Lit::Unit),
+            (C::Repeat(x, _), TyKind::Array(et, n)) => {
+                ExprKind::Repeat { elem: Box::new(self.const_value_expr(x, et, span)?), n }
+            }
             (C::Array(xs), TyKind::Array(et, _)) => {
                 let mut out = Vec::new();
                 for x in xs {

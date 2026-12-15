@@ -79,9 +79,9 @@ pub fn load_fixture(root: &Path, pkg: &str) -> Result<Fixture, BuildFailure> {
     Ok(Fixture { loaded, analyzed, exported })
 }
 
-/// Lower a checked fixture to Core (`onsa test`'s path).
+/// Evaluate a checked fixture with the interpreter's flow roots.
 pub fn lower_fixture(f: &Fixture) -> Result<Module, BuildFailure> {
-    match onsa_driver::lower_for_interp(&f.analyzed) {
+    match onsa_driver::lower_evaluated(&f.analyzed, onsa_driver::Purpose::Flows) {
         Ok(m) => Ok(m),
         Err(onsa_driver::LowerError::Diagnostics(d)) => Err(BuildFailure::of(format!(
             "lowering reports {} diagnostics:\n{}",

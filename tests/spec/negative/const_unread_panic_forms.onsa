@@ -1,0 +1,118 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§18.2", "§12.5"]
+
+// E0419 for a `const` that nothing reads, and for one that is read only in ways that never evaluate it
+// (spec §6.6: the compile-time evaluation of the initializer of every `const` that the package declares
+// panics or does not, whatever reads it; R-155). `onsa check` reports it without a build. The evaluation
+// does not follow the reads of the code: a `match` whose arms do not read the subject, a branch that is
+// not taken, a function that nobody calls and a test body (which `onsa check` does not run) do not make a
+// `const` read, and a `const` that is read by none of them is as much an error as one that is read by
+// all. Each initializer is on one line, so the marker is at the initializer.
+// The lines without a marker are the same forms with an initializer that does not panic.
+
+const ZERO: U32 = 0
+
+// ------------------------------------------------------------ read by nothing
+
+const UNUSED_DIVISION: U32 = 7 / ZERO   //~ E0419
+
+const UNUSED_REMAINDER: U32 = 7 % ZERO   //~ E0419
+
+const UNUSED_BELOW_ZERO: U32 = ZERO - 1   //~ E0419
+
+const UNUSED_AN_ELEMENT: [[U32; 2]; 2] = [[1, 2 / ZERO], [3, 4]]   //~ E0419
+
+const UNUSED_IN_AN_OPTION: Option[U32] = Some(ZERO - 1)   //~ E0419
+
+const UNUSED_IN_A_TUPLE: (U32, U8) = (1, 200 + 100)   //~ E0419
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+const UNUSED_IN_A_STRUCT: Pair = Pair { a: 1, b: 2 / ZERO }   //~ E0419
+
+impl Pair {
+  const UNUSED_ASSOCIATED: U32 = 5 / ZERO   //~ E0419
+
+  const ASSOCIATED_FINE: U32 = 5 / 1
+}
+
+const UNUSED_FINE: [[U32; 2]; 2] = [[1, 2 / 1], [3, 4]]
+
+// ---------------------------- read by a `match` whose arms do not read the subject
+
+const BAD: [[U32; 2]; 2] = [[1, 2 / ZERO], [3, 4]]   //~ E0419
+
+const BAD_OPTION: Option[U32] = Some(ZERO - 1)   //~ E0419
+
+const FINE: [[U32; 2]; 2] = [[1, 2 / 1], [3, 4]]
+
+fn wild_arm() -> U32 {
+  var r: U32 = 0
+  match BAD[0] {
+    _ => { r = 1 }
+  }
+  r
+}
+
+fn wild_arm_option() -> U32 {
+  var r: U32 = 0
+  match BAD_OPTION {
+    _ => { r = 1 }
+  }
+  r
+}
+
+fn wild_arm_fine() -> U32 {
+  var r: U32 = 0
+  match FINE[0] {
+    _ => { r = 1 }
+  }
+  r
+}
+
+// -------------------------------------------------- read where it is never evaluated
+
+const BAD_IN_A_BRANCH: U32 = 9 / ZERO   //~ E0419
+
+fn branch_not_taken(flag: Bool) -> U32 {
+  if false {
+    BAD_IN_A_BRANCH
+  } else {
+    if flag { 1 } else { 0 }
+  }
+}
+
+const BAD_IN_A_FUNCTION_NOBODY_CALLS: [U32; 3] = [1, 2, ZERO - 3]   //~ E0419
+
+fn nobody_calls() -> U32 {
+  BAD_IN_A_FUNCTION_NOBODY_CALLS[0]
+}
+
+const BAD_BOUND_AND_DROPPED: U32 = ZERO - 7   //~ E0419
+
+fn bound_and_dropped() -> U32 {
+  let _ = BAD_BOUND_AND_DROPPED
+  3
+}
+
+const BAD_IN_A_TEST: U32 = 8 % ZERO   //~ E0419
+
+test "reads a constant whose initializer panics" {
+  assert BAD_IN_A_TEST == 0
+}
+
+// ------------------------------------------------- read, with the panic on the way
+
+const BAD_READ_FIRST: [U32; 2] = [1, ZERO - 1]   //~ E0419
+
+fn reads_it(i: U32) -> U32 {
+  BAD_READ_FIRST[i]
+}
+
+pub fn exported() -> U32 {
+  reads_it(0) + wild_arm() + wild_arm_option() + wild_arm_fine() + branch_not_taken(true) + nobody_calls() + bound_and_dropped()
+}

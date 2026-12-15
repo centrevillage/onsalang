@@ -1,0 +1,56 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§13.4", "§3.3"]
+
+// E0419 through a value of a transcendental function in the initializer of a `const` (spec §6.6, §13.4; S-1346):
+// `onsa check` evaluates the initializer, and the evaluation binds `std.math` to its implementation in Onsa (the
+// port of musl) as `onsa test` does, so a call of `exp`, `log` or `cos` has a value and the conversion or
+// the index that takes it can panic. The values here are the ones that every implementation of the functions
+// gives and that the panic follows from: `exp(100.0)` and `pow(10.0, 50.0)` are far above the largest `I32`,
+// `log(0.0)` is the negative infinity (std_math_special_values.onsa), `cos(0.0)` is 1.0, `exp(-100.0)` is
+// positive and below 1.0 (a `trunc_from` of it is 0), `exp(1.5)` is between 4 and 5 (the index is 4). The functions in a `const` that does not panic are accepted
+// (std_math_musl_values_w9_02.onsa has the values). Each initializer is on one line.
+
+use std.math.{cos, exp, log, pow, sin}
+
+const BIG: F64 = exp(100.0)
+
+const BIG_F32: F32 = exp(60.0)
+
+const NEGATIVE_INFINITY: F64 = log(0.0)
+
+const BELOW_ZERO: F64 = cos(0.0) - 2.0
+
+const POWER: F64 = pow(10.0, 50.0)
+
+const TINY: F64 = exp(-100.0)
+
+const ONE: F64 = cos(0.0)
+
+const E_AND_A_HALF: F64 = exp(1.5)
+
+const SIN_OF_HALF: F32 = sin(0.5)
+
+// ---------------------------------------------------------------- E0419
+
+const EXP_OUT_OF_RANGE: I32 = I32.trunc_from(BIG)   //~ E0419
+
+const EXP_OUT_OF_RANGE_F32: I32 = I32.trunc_from(BIG_F32)   //~ E0419
+
+const EXP_OUT_OF_RANGE_U8: U8 = U8.trunc_from(BIG)   //~ E0419
+
+const LOG_OF_ZERO_CUT: I32 = I32.trunc_from(NEGATIVE_INFINITY)   //~ E0419
+
+const COS_BELOW_ZERO_UNSIGNED: U32 = U32.trunc_from(BELOW_ZERO)   //~ E0419
+
+const POW_OUT_OF_RANGE: I32 = I32.trunc_from(POWER)   //~ E0419
+
+const EXP_INDEX_PAST_THE_END: U32 = [1, 2, 3][U32.trunc_from(E_AND_A_HALF)]   //~ E0419
+
+// ------------------------------------------------------------------ fine
+
+const TINY_CUT: I32 = I32.trunc_from(TINY)
+
+const ONE_CUT: U32 = U32.trunc_from(ONE)
+
+const EXP_INDEX_IN_RANGE: U32 = [1, 2, 3, 4, 5, 6, 7, 8][U32.trunc_from(E_AND_A_HALF)]

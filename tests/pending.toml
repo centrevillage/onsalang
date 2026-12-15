@@ -177,27 +177,6 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/negative/const_recursion_panic.onsa"
-reasons = ["S-131", "S-146", "S-222"]
-until = "W9-03"
-note = "再帰する関数を呼ぶ const の初期化式の panic が E0419（§6.6）にならない。今は onsa check で 0 件、onsa test ではそれを読むテストの失敗、onsa build では C のバックエンドの E0200"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/const_depth_limit.onsa"
-reasons = ["S-222"]
-until = "W9-03"
-note = "const の初期化式が上限 128 を超えたときの E0419（今は onsa check で診断なし。onsa test ではそれを読むテストの失敗、onsa build ではそれを使う所で C のバックエンドの E0200。使われない const は onsa build で診断なし（inline_consts が失敗を捨てる））"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/const_depth_args.onsa"
-reasons = ["S-222", "S-229"]
-until = "W9-03"
-note = "引数の位置の呼び出しを含む const の初期化式が上限 128 を超えたときの E0419（今は onsa check で診断なし。const_depth_limit.onsa と同じ）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/negative/const_depth_flow.onsa"
 reasons = ["S-102", "S-222"]
 until = "W9-03"
@@ -206,34 +185,6 @@ note = "定数のクロックの式と @param の値が上限 128 を超えた�
 # --- W2-07/t: 黙って誤る降下を止める（2026-10-08）
 
 # --- W2-03/t: インタプリタの数の事例（2026-10-08）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/const_u64_mul_panic.onsa"
-reasons = ["S-131", "S-146"]
-until = "W9-03"
-note = "const の初期化式の整数の panic（U64 の積、MIN / -1、2^63 と 2^64 の trunc）が E0419 にならない（§6.6）。今は onsa check で 0 件"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/num_traits/std_math_sum_const_neg.onsa"
-reasons = ["S-131", "S-146"]
-until = "W9-03"
-note = "`const` の初期化式の `sum` の溢れが E0419 にならない（§6.6）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/scalar_method_const_panic.onsa"
-reasons = ["S-131", "S-146"]
-until = "W9-03"
-note = "const の初期化式のスカラーのメソッドの panic（trunc_* の範囲外と NaN、div_euclid・rem_euclid の 0 と MIN / -1）が E0419 にならない（§6.6、W5-02 U4b/t）。今は onsa check で 0 件"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/convert_from_const_panic.onsa"
-reasons = ["S-131", "S-146", "S-231"]
-until = "W9-03"
-note = "const の初期化式の変換の関連関数の panic（trunc_from の範囲外と NaN、narrow_from の None の unwrap）が E0419 にならない（§6.6、scalar_method_const_panic.onsa と同じ原因）。今は onsa check で 0 件"
 
 # --- W2-05/t: C のランタイムの整数の文脈（2026-10-08）
 
@@ -248,21 +199,7 @@ reasons = ["S-228"]
 until = "W9-03"
 note = "定数式の溢れとゼロ除算は E0419（0 - 1、4 / 0、65536 * 65536）。計算で決まる長さの評価は W9-03（今は E0200 / E0002）"
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/const_neg_min.onsa"
-reasons = ["S-227", "R-155"]
-until = "W9-03"
-note = "const K: I32 = -(-2147483648) は E0419（check でも出す）。0 - 1 の U32、-LOW、-(I32.MIN) も同じ"
-
 # --- W2-06/b: 実装の担当が足した事例のうち、後の作業を待つもの（2026-10-08）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/const_neg_intermediate.onsa"
-reasons = ["R-155", "S-227"]
-until = "W9-03"
-note = "定数の評価の途中の溢れ（-(-(-128))、-(-128) - 1）は、最終の値が範囲に入っても E0419（§6.6、§3.4）。W2-06 のつなぎは最終の値だけを見て、Option と列挙子の中も見ない"
 
 # --- W3-14: 入れ子の深さの上限の事例のうち、上限の後もまだ通らないもの（W3-14/t・W3-14/t2 の案から、2026-10-08）
 
@@ -382,20 +319,6 @@ note = "@param の値の関連定数が W9-03 まで E0200（W7-13 U4b）。型�
 
 [[pending]]
 kind = "test-case"
-target = "tests/spec/negative/scalar_assoc_const_overflow.onsa"
-reasons = ["R-155"]
-until = "W9-03"
-note = "const の初期化式の関連定数の演算の溢れ・ゼロ除算（U8.MAX + 1 など）が check で E0419 にならない（診断なし）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/scalar_bits_const_panic.onsa"
-reasons = ["R-155"]
-until = "W9-03"
-note = "const の初期化式の 1 << U64.BITS・U8.BITS - 9 などの panic が check で E0419 にならない（診断なし）"
-
-[[pending]]
-kind = "test-case"
 target = "tests/spec/negative/scalar_assoc_const_length_overflow.onsa"
 reasons = ["S-713"]
 until = "W9-03"
@@ -411,13 +334,6 @@ note = "BITS を含む演算の長さと計算した定数の長さが E0200（e
 # --- W5-02 U6（2026-11-03）
 
 # --- W5-05 U3: 型パラメータの関連の名前の外の形で止まる部分を分けた事例（2026-11-05）。`*_check` が本体の検査を押さえる。
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/field_default_panics.onsa"
-reasons = ["S-131", "S-697"]
-until = "W9-03"
-note = "フィールドの既定値の式の panic（桁あふれ、呼び出しの中の panic）が `const` と同じく E0419 にならない（§6.6）。今は onsa check で 0 件"
-
 # --- W5-10 U1a: 型に付く `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 [[pending]]
 kind = "test-case"
@@ -534,3 +450,17 @@ target = "tests/spec/negative/std_math_const_depth_w9_02.onsa"
 reasons = ["S-222", "S-1346"]
 until = "W9-03"
 note = "const の評価の中の soft の呼び出しが深さの上限に当たる E0419（S-1346）。onsa check はまだ関数を呼ぶ const の初期化式を評価しない（const_depth_limit.onsa と同じ。§6.6・§15.2 は check も E0419）。W9-03 が check で評価するとき、その評価も soft に結ぶ"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/packages/reach_modules"
+reasons = ["S-866", "R-155"]
+until = "W9-03"
+note = "(W9-03 U2b) 定数から届く与えない std 関数の使用の E0200（S-866 の細部 2・3）と、テストから届く使用の E0200（§15.2）を一緒に報告する。U1a からは定数の E0200 で止まり、テストから届く `util.onsa`・`dsp/voice.onsa` の 2 件が出ない（U2b が評価の前の一度の歩きで両方を出す）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/negative/const_par_eval.onsa"
+reasons = ["S-1177", "S-1352"]
+until = "W9-11"
+note = "(W9-11 E5) `const` の初期化式の `par` の評価（panic の E0419、要素の葉の数え）。今は E0200（`par` in the initializer of a `const`、W8-12 が入れた門）"

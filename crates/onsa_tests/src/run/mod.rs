@@ -250,7 +250,7 @@ impl std::fmt::Debug for Built {
 /// failure reaches the problems of the case ([`stage_problem`]).
 #[derive(Clone, Copy)]
 pub struct Stages {
-    pub lower_core: fn(&Analyzed, &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError>,
+    pub lower_core: fn(&Analyzed, onsa_driver::Purpose<'_>) -> Result<onsa_core::Module, LowerError>,
     pub build: fn(&Loaded, &Analyzed, &str) -> Result<BuildOutput, BuildError>,
     /// Of the check of the analysis, not lowered again (S-224).
     pub interface: fn(&Analyzed, &Checked) -> Result<Interface, LowerError>,
@@ -258,7 +258,7 @@ pub struct Stages {
 
 impl Stages {
     pub const DRIVER: Stages = Stages {
-        lower_core: onsa_driver::lower_core_with,
+        lower_core: onsa_driver::lower_evaluated,
         build: onsa_driver::build_analyzed,
         interface: onsa_driver::checked_interface,
     };
@@ -401,17 +401,16 @@ pub fn run_case_with(stages: &Stages, root: &Path, case: &Case, opts: RunOptions
     // The runner's self-tests may change the candidates (`tests::Repo::changing_candidates`).
     #[cfg(test)]
     let analyzed = tests::changed_candidates(root, analyzed);
-    // Bind only for cases that run the interpreter, as the CLI does.
-    let opts = onsa_core::LowerOptions { bind_soft: t.mode == Mode::Test, ..Default::default() };
-    let checked = match onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| (stages.lower_core)(a, &opts))
-    {
-        Ok(c) => Some(c),
-        // The builds and the outputs still run, each reporting its own failure.
-        Err(e) => {
-            run.problems.push(internal_problem(&loaded.sources, &e, None));
-            None
-        }
-    };
+    let purpose = if t.mode == Mode::Test { onsa_driver::Purpose::Test } else { onsa_driver::Purpose::Check };
+    let checked =
+        match onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| (stages.lower_core)(a, purpose)) {
+            Ok(c) => Some(c),
+            // The builds and the outputs still run, each reporting its own failure.
+            Err(e) => {
+                run.problems.push(internal_problem(&loaded.sources, &e, None));
+                None
+            }
+        };
     let check = checked.as_ref().map_or(&[][..], |c| c.diagnostics(&analyzed));
     let cx = Cx {
         stages,
@@ -777,12 +776,12 @@ fn outputs(
     if t.golden.contains(&GoldenKind::Core)
         && let Some(m) = module
     {
-        // A test may also have a golden for `dump --core`, which never binds soft.
+        // A test may also have a golden for `dump --core`, which binds soft only for constants.
         let dump = |run: &mut CaseRun, m| gold(run, golden::core_path(&case.name), &onsa_core::dump(m));
-        if m.soft.is_empty() {
+        if t.mode != Mode::Test || m.soft.is_empty() {
             dump(run, m);
         } else {
-            match onsa_driver::lower_core(analyzed) {
+            match onsa_driver::lower_evaluated(analyzed, onsa_driver::Purpose::Dump) {
                 Ok(plain) => dump(run, &plain),
                 Err(e) => run.problems.push(stage_problem(&loaded.sources, StageFailure::Lower(&e))),
             }

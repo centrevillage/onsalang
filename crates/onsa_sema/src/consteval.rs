@@ -6,7 +6,7 @@ use onsa_syntax::ast::{ExprId, ExprKind, Lit, UnOp};
 use serde::{Deserialize, Serialize};
 
 use crate::body::{Checker, Target};
-use crate::ty::Ty;
+use crate::ty::{IntKind, Ty};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ConstValue {
@@ -23,9 +23,23 @@ pub enum ConstValue {
     Char(char),
     Unit,
     Array(Vec<ConstValue>),
+    /// Keep repetitions compact until the evaluator charges their leaves (§12.5).
+    Repeat(Box<ConstValue>, usize),
     Tuple(Vec<ConstValue>),
     /// Struct fields in declaration order.
     Struct(Vec<ConstValue>),
+}
+
+impl ConstValue {
+    /// Lower the original initializer for these values: a read of another
+    /// constant must not pay again for making its array.
+    pub fn has_repeat(&self) -> bool {
+        match self {
+            Self::Repeat(..) => true,
+            Self::Array(xs) | Self::Tuple(xs) | Self::Struct(xs) => xs.iter().any(Self::has_repeat),
+            _ => false,
+        }
+    }
 }
 
 /// The body of `ck` reads a constant whose check stopped at an error (§18.1;
@@ -38,7 +52,23 @@ pub(crate) fn reads_failed(ck: &Checker<'_>) -> bool {
     })
 }
 
-pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
+/// Only an attribute still reports overflow here. Other initializers
+/// without a folded value are evaluated in Core (§6.6).
+pub(crate) enum Folded {
+    Value(ConstValue),
+    Overflow(IntKind),
+    Unknown,
+}
+
+pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Folded {
+    let mut overflow = None;
+    match fold(ck, e, &mut overflow) {
+        Some(v) => Folded::Value(v),
+        None => overflow.map_or(Folded::Unknown, Folded::Overflow),
+    }
+}
+
+fn fold(ck: &mut Checker<'_>, e: ExprId, overflow: &mut Option<IntKind>) -> Option<ConstValue> {
     let expr = ck.expr(e);
     match &expr.kind {
         ExprKind::Lit(Lit::Int { value, .. }) => Some(ConstValue::Int(*value as i128)),
@@ -49,8 +79,17 @@ pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
         },
         ExprKind::Lit(Lit::Bool(b)) => Some(ConstValue::Bool(*b)),
         ExprKind::Lit(Lit::Char(c)) => Some(ConstValue::Char(*c)),
-        ExprKind::Unary { op: UnOp::Neg, expr: inner } => match eval(ck, *inner)? {
-            ConstValue::Int(v) => Some(ConstValue::Int(-v)),
+        ExprKind::Unary { op: UnOp::Neg, expr: inner } => match fold(ck, *inner, overflow)? {
+            ConstValue::Int(v) => {
+                // The first minus belongs to the literal (S-184). Check each
+                // result, even if a later minus would put it back in range.
+                let Ty::Int(k) = ck.ty(ck.shallow(ck.body_type(e)?)) else { return None };
+                if !(k.range().0..=k.range().1).contains(&-v) {
+                    *overflow = Some(k);
+                    return None;
+                }
+                Some(ConstValue::Int(-v))
+            }
             ConstValue::Float(v) => Some(ConstValue::Float(-v)),
             ConstValue::FloatText(t) => {
                 Some(ConstValue::FloatText(t.strip_prefix('-').map_or_else(|| format!("-{t}"), str::to_string)))
@@ -61,11 +100,13 @@ pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
             if elems.is_empty() {
                 return Some(ConstValue::Unit);
             }
-            elems.iter().map(|&x| eval(ck, x)).collect::<Option<Vec<_>>>().map(ConstValue::Tuple)
+            elems.iter().map(|&x| fold(ck, x, overflow)).collect::<Option<Vec<_>>>().map(ConstValue::Tuple)
         }
-        ExprKind::Array(elems) => elems.iter().map(|&x| eval(ck, x)).collect::<Option<Vec<_>>>().map(ConstValue::Array),
+        ExprKind::Array(elems) => {
+            elems.iter().map(|&x| fold(ck, x, overflow)).collect::<Option<Vec<_>>>().map(ConstValue::Array)
+        }
         ExprKind::Repeat { elem, len } => {
-            let v = eval(ck, *elem)?;
+            let v = fold(ck, *elem, overflow)?;
             // The type and the constant are recorded at the whole length (`const_len`), its literal in parentheses too.
             let n = match ck.body_type(*len).and_then(|_| match &ck.expr(*len).kind {
                 ExprKind::Lit(Lit::Int { value, .. }) => Some(*value as usize),
@@ -80,7 +121,7 @@ pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
                     _ => return None,
                 },
             };
-            Some(ConstValue::Array(vec![v; n]))
+            Some(ConstValue::Repeat(Box::new(v), n))
         }
         ExprKind::Struct { fields, .. } => {
             // Fields in declaration order.
@@ -91,7 +132,7 @@ pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
             let mut out = Vec::new();
             for f in fs {
                 let (_, v) = fields.iter().find(|(n, _)| n.name == f.name)?;
-                out.push(eval(ck, *v)?);
+                out.push(fold(ck, *v, overflow)?);
             }
             Some(ConstValue::Struct(out))
         }

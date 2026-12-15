@@ -25,6 +25,7 @@ mod check_lowering_agree;
 mod clock_mutations;
 mod command_paths;
 mod const_placement_model;
+mod const_unused_panic_commands;
 mod conversion_flow_commands;
 mod copy_notes;
 mod decided_notes;

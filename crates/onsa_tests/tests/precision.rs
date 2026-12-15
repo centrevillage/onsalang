@@ -525,12 +525,16 @@ fn bound_math() -> onsa_core::Module {
         for (name, k) in [(single, "F32"), (double, "F64")] {
             let (params, args) = if arity == 1 { (String::new(), "") } else { (format!(", y: {k}"), ", y") };
             src += &format!("fn via_{name}(x: {k}{params}) -> {k} {{ math.{table}(x{args}) }}\n");
+            // Make each entry called from Rust reachable from an Onsa test too.
+            let inputs = if arity == 1 { "1.0" } else { "1.0, 2.0" };
+            src += &format!("test \"via_{name}\" {{ let _ = via_{name}({inputs}) }}\n");
         }
     }
     let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("m.onsa", src)).unwrap();
     let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
     assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
-    onsa_driver::lower_for_interp(&a).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)))
+    onsa_driver::lower_evaluated(&a, onsa_driver::Purpose::Test)
+        .unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)))
 }
 
 #[test]

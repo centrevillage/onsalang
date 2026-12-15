@@ -1,0 +1,181 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§9.2", "§7", "§3.4"]
+
+// E0419 for each kind of panic that spec §6.6 lists for the compile-time evaluation of the initializer of a
+// `const` ("溢れ、ゼロ除算、添字の範囲外、`unwrap` の失敗、`panic(...)` など"; `assert` is a panic too, §9.2),
+// through the shapes that the evaluation has to run: a function, a generic function, a function value that is
+// passed to a function, a branch, a loop and a method of a type (`onsa check` reports each at the initializer, without
+// a build; R-155, S-131). A panic in a branch that the evaluation does not take is not an error. The lines
+// without a marker are the same forms that do not panic. Each initializer is on one line.
+
+const ZERO: U32 = 0
+
+const FOUR: [U32; 4] = [1, 2, 3, 4]
+
+const NOTHING: Option[U32] = None
+
+const SOMETHING: Option[U32] = Some(6)
+
+const FAILED: Result[U32, Bool] = Err(true)
+
+const SUCCEEDED: Result[U32, Bool] = Ok(6)
+
+// ---------------------------------------------------- the kinds, in a function
+
+fn need_positive(n: U32) -> U32 {
+  assert n > 0
+  n
+}
+
+fn give_up(n: U32) -> U32 {
+  if n > 3 {
+    panic("too big")
+  } else {
+    n
+  }
+}
+
+const ASSERT_FAILS: U32 = need_positive(0)   //~ E0419
+
+const ASSERT_HOLDS: U32 = need_positive(1)
+
+const PANIC_CALLED: U32 = give_up(9)   //~ E0419
+
+const PANIC_NOT_CALLED: U32 = give_up(2)
+
+const UNWRAP_OF_NONE: U32 = NOTHING.unwrap()   //~ E0419
+
+const UNWRAP_OF_SOME: U32 = SOMETHING.unwrap()
+
+const UNWRAP_OF_ERR: U32 = FAILED.unwrap()   //~ E0419
+
+const UNWRAP_OF_OK: U32 = SUCCEEDED.unwrap()
+
+const INDEX_PAST_THE_END: U32 = FOUR[4]   //~ E0419
+
+const INDEX_COMPUTED_PAST_THE_END: U32 = FOUR[ZERO + 7]   //~ E0419
+
+const INDEX_IN_RANGE: U32 = FOUR[ZERO + 3]
+
+const REMAINDER_OF_ZERO: U32 = 10 % ZERO   //~ E0419
+
+const SUBTRACTION_BELOW_ZERO: U32 = ZERO - 1   //~ E0419
+
+// ----------------------------------------------------------- a generic function
+
+fn pick[T: Copy](xs: [T; 3], i: U32) -> T {
+  xs[i]
+}
+
+const GENERIC_PAST_THE_END: F32 = pick([1.0, 2.0, 3.0], 3)   //~ E0419
+
+const GENERIC_IN_RANGE: F32 = pick([1.0, 2.0, 3.0], 2)
+
+const GENERIC_AT_ANOTHER_TYPE: U8 = pick([1, 2, 3], 4)   //~ E0419
+
+// ------------------------------------------- a function value passed to a function
+
+fn apply(f: fn(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+fn decrement(x: U32) -> U32 {
+  x - 1
+}
+
+fn need_big(x: U32) -> U32 {
+  if x > 2 {
+    x
+  } else {
+    panic("small")
+  }
+}
+
+const VALUE_BELOW_ZERO: U32 = apply(decrement, 0)   //~ E0419
+
+const VALUE_IN_RANGE: U32 = apply(decrement, 5)
+
+const VALUE_PANICS: U32 = apply(need_big, 1)   //~ E0419
+
+const VALUE_DOES_NOT_PANIC: U32 = apply(need_big, 3)
+
+// ------------------------------------------------------------------- a branch
+
+const BRANCH_TAKEN: U32 = if ZERO == 0 { 1 / ZERO } else { 5 }   //~ E0419
+
+const BRANCH_NOT_TAKEN: U32 = if ZERO == 1 { 1 / ZERO } else { 5 }
+
+fn early(n: U32) -> U32 {
+  if n == 0 {
+    return 1 / n
+  }
+  n
+}
+
+const EARLY_RETURN_PANICS: U32 = early(0)   //~ E0419
+
+const EARLY_RETURN_NOT_REACHED: U32 = early(3)
+
+// ------------------------------------------------------------------------ loops
+
+fn sum_to(n: U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..= n {
+    s = s + i
+  }
+  s
+}
+
+fn first_past(xs: [U32; 4], limit: U32) -> U32 {
+  var i: U32 = 0
+  while xs[i] < limit {
+    i = i + 1
+  }
+  i
+}
+
+fn grid_sum(rows: U32, cols: U32) -> U8 {
+  var s: U8 = 0
+  for _ in 0 ..< rows {
+    for _ in 0 ..< cols {
+      s = s + 10
+    }
+  }
+  s
+}
+
+// 200000 * 200001 / 2 does not fit a U32, and the overflow is at about the 92683rd iteration.
+const LOOP_OVERFLOWS: U32 = sum_to(200000)   //~ E0419
+
+const LOOP_FITS: U32 = sum_to(1000)
+
+// `while` reads past the end when no element reaches the limit.
+const WHILE_INDEX_PAST_THE_END: U32 = first_past(FOUR, 9)   //~ E0419
+
+const WHILE_STOPS: U32 = first_past(FOUR, 3)
+
+// Five rows of six columns add 10 each time: 300 does not fit a U8.
+const NESTED_LOOPS_OVERFLOW: U8 = grid_sum(5, 6)   //~ E0419
+
+const NESTED_LOOPS_FIT: U8 = grid_sum(5, 5)
+
+// ------------------------------------------------------------ a method of a type
+
+pub struct Level {
+  value: U32,
+}
+
+impl Level {
+  fn lower(self, by: U32) -> U32 {
+    self.value - by
+  }
+
+  const FLOOR: U32 = Level { value: 3 }.lower(5)   //~ E0419
+
+  const CEILING: U32 = Level { value: 3 }.lower(2)
+}
+
+const METHOD_BELOW_ZERO: U32 = Level { value: 1 }.lower(2)   //~ E0419
+
+const METHOD_IN_RANGE: U32 = Level { value: 7 }.lower(2)

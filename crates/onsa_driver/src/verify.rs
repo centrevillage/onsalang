@@ -22,7 +22,7 @@ use crate::internal::Origin;
 pub enum CoreStage {
     /// After lowering and normalization (`lower_core`, `lower_core_with`).
     Lower,
-    /// After the build-time evaluation of the `const`s (`inline_consts`).
+    /// After the build-time evaluation of the `const`s (`lower_evaluated`).
     Consts,
 }
 

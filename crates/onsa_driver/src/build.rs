@@ -9,11 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use onsa_backend_c::{EmitOptions, ExportFlow, PanicMode};
-use onsa_core::{LowerOptions, Module};
+use onsa_core::{InterpRoots, Module};
 use onsa_diag::{Code, Diagnostic, SourceMap, Stage};
 use onsa_sema::package_tree::{BUILD_DIR, MANIFEST};
 
-use crate::consts::consts_stage;
 use crate::manifest::table::After;
 use crate::platform::{Platform, host_triple, platform};
 use crate::{
@@ -136,10 +135,12 @@ pub struct BuildOutput {
 
 /// The build of an analyzed package for `target` of its manifest, without the
 /// file system (R-80 (5), R-89 (3)): the one entry the tests and `onsa_web`
-/// share with `onsa build`.
+/// share with `onsa build`. The returned module also supports interpreting
+/// its flows for conformance.
 pub fn build_analyzed(loaded: &Loaded, analyzed: &Analyzed, target: &str) -> Result<BuildOutput, BuildError> {
     let resolved = resolve_target(loaded, target)?;
-    guarded(loaded, analyzed, &resolved)
+    // The case runner also interprets the built flows for conformance.
+    guarded(loaded, analyzed, &resolved.settings, InterpRoots::ConstsAndFlows)
 }
 
 /// The stages of a build after the analysis: the export checks, lowering
@@ -149,17 +150,27 @@ pub fn build_resolved(
     analyzed: &Analyzed,
     resolved: &ResolvedTarget,
 ) -> Result<BuildOutput, BuildError> {
-    guarded(loaded, analyzed, resolved)
+    guarded(loaded, analyzed, &resolved.settings, InterpRoots::Consts)
 }
 
 /// [`build_stages`] in the guard of the internal errors.
-fn guarded(loaded: &Loaded, analyzed: &Analyzed, resolved: &ResolvedTarget) -> Result<BuildOutput, BuildError> {
+fn guarded(
+    loaded: &Loaded,
+    analyzed: &Analyzed,
+    settings: &TargetSettings,
+    roots: InterpRoots,
+) -> Result<BuildOutput, BuildError> {
     let internal =
         |error: InternalError| BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(error) };
-    guard(|| build_stages(loaded, analyzed, resolved)).map_err(internal)?
+    guard(|| build_stages(loaded, analyzed, settings, roots)).map_err(internal)?
 }
 
-fn build_stages(loaded: &Loaded, analyzed: &Analyzed, resolved: &ResolvedTarget) -> Result<BuildOutput, BuildError> {
+fn build_stages(
+    loaded: &Loaded,
+    analyzed: &Analyzed,
+    settings: &TargetSettings,
+    roots: InterpRoots,
+) -> Result<BuildOutput, BuildError> {
     // Lowering and the build report every diagnostic, each once (S-67): the
     // build's own go through `LowerError::reported`, as lowering's do.
     let diagnostics = |e: LowerError| match e {
@@ -169,8 +180,6 @@ fn build_stages(loaded: &Loaded, analyzed: &Analyzed, resolved: &ResolvedTarget)
         }
         LowerError::Internal(e) => BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(e) },
     };
-    let internal =
-        |error: InternalError| BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(error) };
     if !analyzed.diagnostics.is_empty() {
         // The check's diagnostics, already reduced per unit.
         return Err(BuildError::Diagnostics {
@@ -178,7 +187,6 @@ fn build_stages(loaded: &Loaded, analyzed: &Analyzed, resolved: &ResolvedTarget)
             diagnostics: analyzed.diagnostics.clone(),
         });
     }
-    let settings = &resolved.settings;
     let export = &ExportSettings::of(analyzed, loaded.manifest());
     let sources = loaded.sources.clone();
     let emit_opts = EmitOptions {
@@ -208,12 +216,7 @@ fn build_stages(loaded: &Loaded, analyzed: &Analyzed, resolved: &ResolvedTarget)
 
     // Lower and emit.
     // `bulk_threshold` is not a key of §15.3: `memory.bulk` replaces it (W9-06).
-    let lower_opts = LowerOptions { ptr_size: settings.platform.ptr_size, bind_soft: true, ..Default::default() };
-    let module = crate::lower_core_with(analyzed, &lower_opts).map_err(diagnostics)?;
-    // The exports are the entries of the build (spec §15.2, S-242): the
-    // evaluation of the `const`s and the C unit start from them.
-    let roots = onsa_backend_c::export_roots(&module, &emit_opts);
-    let module = consts_stage(module, &roots).map_err(internal)?;
+    let module = crate::lower_evaluated(analyzed, crate::Purpose::Build(settings, roots)).map_err(diagnostics)?;
     let unit = onsa_backend_c::emit(&module, &emit_opts).map_err(|d| diagnostics(LowerError::reported(d)))?;
     let files = unit.files(&loaded.name);
     Ok(BuildOutput { module, settings: settings.clone(), export: export.clone(), unit, files })
@@ -407,6 +410,7 @@ fn check_exports(analyzed: &Analyzed, settings: &TargetSettings) -> Vec<Diagnost
 mod tests {
     use super::*;
     use crate::PackageInput;
+    use onsa_core::LowerOptions;
 
     /// §12.4: a flow state split into a bulk region is not held by another
     /// type in this version, by a field, in a tuple or an array of one too

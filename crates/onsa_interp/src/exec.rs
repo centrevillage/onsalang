@@ -178,7 +178,7 @@ impl<'m> Interp<'m> {
     fn exec_while(&self, f: &mut Frame, c: &Expr, body: &Block) -> R<()> {
         while self.eval_bool(f, c)? {
             match self.exec_block(f, body) {
-                Ok(_) | Err(Signal::Continue(0)) => {}
+                Ok(_) | Err(Signal::Continue(0)) => self.spend(1, c.span)?,
                 Err(Signal::Break(0)) => break,
                 Err(e) => return Err(e.out_of_loop()),
             }
@@ -208,7 +208,7 @@ impl<'m> Interp<'m> {
         while if inclusive { i <= hi_i } else { i < hi_i } {
             *var.borrow_mut() = int_value(kind, i);
             match self.exec_block(f, body) {
-                Ok(_) | Err(Signal::Continue(0)) => {}
+                Ok(_) | Err(Signal::Continue(0)) => self.spend(1, span)?,
                 Err(Signal::Break(0)) => break,
                 Err(e) => return Err(e.out_of_loop()),
             }
@@ -572,6 +572,7 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_build(&self, f: &mut Frame, (var, n, call): (LocalId, u32, bool), body: &Block, e: &Expr) -> R<Value> {
         let TyKind::Array(elem, _) = self.kind(e.ty) else { internal(e.span, "a `Build` of a type not an array") };
+        self.array_steps(*elem, n, e.span)?;
         let i = slot(int_value(IntKind::U32, 0));
         f.locals[var.0 as usize] = Some(Loc::Slot(i.clone()));
         let mut out = Vec::with_capacity(n as usize);
@@ -590,6 +591,7 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_repeat(&self, f: &mut Frame, elem: &Expr, n: u32) -> R<Value> {
         let v = self.eval(f, elem)?;
+        self.array_steps(elem.ty, n, elem.span)?;
         Ok(Value::Array(match v {
             Value::F32(x) => ArrayData::F32(vec![x; n as usize]),
             v => ArrayData::Any(vec![v; n as usize]),

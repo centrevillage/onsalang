@@ -92,6 +92,11 @@ pub use states::Unbounded;
 use tables::Atom;
 pub use tables::{Tables, const_int, tables};
 
+/// What the interval rules read of the constants, by `ConstId`.
+pub fn const_intervals(m: &Module) -> Vec<Option<Iv>> {
+    tables(m).consts
+}
+
 /// The base of an index, of an expression or of a place: of a local, the
 /// stage and the verifier ask [`Env::proved`] of it alike (D-15).
 #[derive(Debug, Clone, Copy)]

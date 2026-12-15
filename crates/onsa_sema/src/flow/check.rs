@@ -553,8 +553,8 @@ impl<'a> Checker<'a> {
         if let Some(i) = init_expr {
             self.check_expr(i, Some(t))?;
             let init = match consteval::eval(self, i) {
-                Some(v) => InitArg::Const(v),
-                None => InitArg::Init(i),
+                consteval::Folded::Value(v) => InitArg::Const(v),
+                consteval::Folded::Unknown | consteval::Folded::Overflow(_) => InitArg::Init(i),
             };
             self.fcx().calls[at].init = Some(init);
         }

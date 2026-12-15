@@ -10,11 +10,15 @@ use crate::place::{ArgVal, Frame, Loc};
 use crate::value::{Slot, Value, slot, unset};
 use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, STACK_RESERVE, Signal, internal, panic};
 
+const MAX_STEPS: u32 = 1 << 20;
+
 pub(super) enum ConstState {
     Unevaluated,
     InProgress,
     /// Its value, read in place by a chain on it ([`Interp::const_slot`]).
     Done(Slot),
+    /// The panic before it passes through any calls around the read.
+    Panicked(Box<crate::Panic>),
 }
 
 /// Where the safety net is checked.
@@ -43,15 +47,18 @@ impl Drop for DepthBack<'_> {
     }
 }
 
-/// Puts a `const` that is being evaluated back to unevaluated when its
-/// evaluation does not finish with a value (a panic, or an internal error
-/// that unwinds), so that a later read evaluates it again and does not see
-/// it as depending on itself.
-struct ConstBack<'a>(&'a RefCell<ConstState>);
+/// Restore the caller's budget. An internal error that unwinds or an
+/// unsupported operation must not leave the initializer in progress.
+struct ConstBack<'a> {
+    state: &'a RefCell<ConstState>,
+    steps: &'a Cell<Option<u32>>,
+    saved: Option<u32>,
+}
 
 impl Drop for ConstBack<'_> {
     fn drop(&mut self) {
-        let mut st = self.0.borrow_mut();
+        self.steps.set(self.saved);
+        let mut st = self.state.borrow_mut();
         if matches!(*st, ConstState::InProgress) {
             *st = ConstState::Unevaluated;
         }
@@ -73,8 +80,8 @@ impl<'m> Interp<'m> {
     /// initializer as an entry of its own, from depth 0, whatever the depth of
     /// the read (spec §12.5, S-222). So whether it succeeds does not depend on
     /// where or in which order it is read first (the order of the tests,
-    /// `--filter`, `onsa test` or a build). Only a value is kept: a failed
-    /// evaluation is made again at the next read, with the same result.
+    /// `--filter`, `onsa test` or a build). Keep a panic too, so a chain of
+    /// failed initializers is evaluated only once.
     pub(super) fn const_val(&self, id: ConstId) -> R<Value> {
         Ok(self.const_slot(id)?.borrow().clone())
     }
@@ -85,6 +92,7 @@ impl<'m> Interp<'m> {
     pub(super) fn const_slot(&self, id: ConstId) -> R<Slot> {
         match &*self.consts[id.0 as usize].borrow() {
             ConstState::Done(s) => return Ok(s.clone()),
+            ConstState::Panicked(p) => return Err(Signal::Fail(Box::new(Failure::Panic((**p).clone())))),
             ConstState::InProgress => return self.const_cycle(id),
             ConstState::Unevaluated => {}
         }
@@ -98,33 +106,53 @@ impl<'m> Interp<'m> {
         panic(c.init.span, format!("const `{}` depends on itself", c.name))
     }
 
-    /// The initializer of `id`, inside its entry. Going beyond the call
-    /// depth limit is a panic of the evaluation, as any other: E0419 at the
-    /// initializer (spec §6.6) is W9-03's; until then `onsa test` fails the
-    /// test that reads the `const`, and a build stops with the C backend's
-    /// E0200 (`inline_consts`).
+    /// The initializer of `id`, inside its entry. The evaluation stage
+    /// reports a panic here as E0419 at the initializer (§6.6).
     #[inline(never)]
     fn eval_const(&self, id: ConstId) -> R<Slot> {
         let cell = &self.consts[id.0 as usize];
         *cell.borrow_mut() = ConstState::InProgress;
-        let _back = ConstBack(cell);
+        let _back = ConstBack { state: cell, steps: &self.steps, saved: self.steps.replace(Some(MAX_STEPS)) };
         let mut f = Frame::new(Vec::new());
         let init = &self.m.const_(id).init;
-        self.consts_running.set(self.consts_running.get() + 1);
         let v = self.eval(&mut f, init);
-        self.consts_running.set(self.consts_running.get() - 1);
         match v {
             Ok(v) => {
                 let s = slot(v);
                 *cell.borrow_mut() = ConstState::Done(s.clone());
                 Ok(s)
             }
-            Err(Signal::Fail(e)) => Err(Signal::Fail(e)),
+            Err(Signal::Fail(e)) => {
+                if let Failure::Panic(p) = &*e {
+                    *cell.borrow_mut() = ConstState::Panicked(Box::new(p.clone()));
+                }
+                Err(Signal::Fail(e))
+            }
             // Not out of an initializer into the evaluation that reads it.
             Err(Signal::Return(_) | Signal::Break(_) | Signal::Continue(_) | Signal::Leave(_)) => {
                 internal(init.span, "control flow escaped a `const` initializer")
             }
         }
+    }
+
+    /// Charge an initializer before allocating an array or buffer, including all
+    /// elements of a `Build`. Calls in its body count separately.
+    pub(super) fn array_steps(&self, elem: onsa_core::CTy, n: u32, at: Span) -> R<()> {
+        if self.steps.get().is_some() {
+            self.spend(n.saturating_mul(self.m.facts(elem).leaves), at)?;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub(super) fn spend(&self, n: u32, at: Span) -> R<()> {
+        if let Some(left) = self.steps.get() {
+            let Some(rest) = left.checked_sub(n) else {
+                return step_limit(at);
+            };
+            self.steps.set(Some(rest));
+        }
+        Ok(())
     }
 
     // ------------------------------------------------------------ calls
@@ -204,6 +232,7 @@ impl<'m> Interp<'m> {
         if self.depth.get() >= MAX_CALL_DEPTH {
             return depth_limit(site);
         }
+        self.spend(1, site)?;
         self.check_stack(site, Check::Call);
         self.depth.set(self.depth.get() + 1);
         self.in_wrapper.set(self.m.fn_(fn_).wrapper);
@@ -279,6 +308,12 @@ pub(super) fn out_of_call(mut e: Box<Failure>, site: Span, callee: Option<FnId>)
         p.calls.push(CallSite { span: site, callee });
     }
     Signal::Fail(e)
+}
+
+#[cold]
+#[inline(never)]
+fn step_limit(at: Span) -> R<()> {
+    panic(at, format!("the evaluation exceeded the step limit of {MAX_STEPS}"))
 }
 
 /// The panic of a call beyond [`MAX_CALL_DEPTH`] (spec §12.5), at the call.

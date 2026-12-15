@@ -1,0 +1,87 @@
+//! Compile-time evaluation of the verified Core (§6.6).
+
+use onsa_core::{CTy, ConstId, Expr, ExprKind, Lit, Module, TyKind, TypeDefKind};
+use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
+
+use crate::{ArrayData, Failure, Interp, Value};
+
+/// Each initializer is an entry at depth zero, including one first read
+/// by another initializer (§12.5). Keep the original module for all reads
+/// until the interpreter has finished. For now the values go back into
+/// Core as literal trees.
+pub fn evaluate(module: &mut Module) -> Vec<Diagnostic> {
+    let interp = Interp::new(module);
+    let mut values = Vec::with_capacity(module.consts.len());
+    let mut diagnostics = Vec::new();
+    for (i, c) in module.consts.iter().enumerate() {
+        let span = c.init.span;
+        let _scope = onsa_diag::internal::item_scope(span);
+        let value = interp.const_slot(ConstId(i as u32)).map_err(|s| Interp::failure_of(s, span));
+        match value {
+            Ok(slot) => match value_to_expr(module, &slot.borrow(), c.ty, span) {
+                Some(e) => values.push((i, e)),
+                None => diagnostics.push(Feature::ConstInitializer.diagnostic(Stage::Build, span, &[])),
+            },
+            Err(Failure::Panic(p)) => diagnostics.push(Diagnostic::new(
+                Stage::Build,
+                Code::E0419,
+                span,
+                format!("the compile-time evaluation of this `const` panicked (§6.6): {}", p.message),
+            )),
+            Err(Failure::Unsupported(u)) => diagnostics.push(u.diagnostic()),
+        }
+    }
+    drop(interp);
+    for (i, e) in values {
+        module.consts[i].init = e;
+    }
+    diagnostics
+}
+
+/// A literal / aggregate expression with the value `v`.
+fn value_to_expr(m: &Module, v: &Value, ty: CTy, span: onsa_diag::Span) -> Option<Expr> {
+    let lit = |l: Lit| Some(Expr::new(ty, span, ExprKind::Lit(l)));
+    match (v, m.tys.kind(ty)) {
+        (Value::I8(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::I16(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::I32(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::I64(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::U8(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::U16(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::U32(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::U64(x), _) => lit(Lit::Int(*x as i128)),
+        (Value::F32(x), _) => lit(Lit::F32(*x)),
+        (Value::F64(x), _) => lit(Lit::F64(*x)),
+        (Value::Bool(x), _) => lit(Lit::Bool(*x)),
+        (Value::Char(x), _) => lit(Lit::Char(*x)),
+        (Value::Unit, _) => lit(Lit::Unit),
+        (Value::Fn(g), TyKind::FnPtr(_)) => Some(Expr::new(ty, span, ExprKind::FnRef(*g))),
+        (Value::Array(data), &TyKind::Array(elem, _)) => {
+            let xs: Vec<Expr> = match data {
+                ArrayData::F32(xs) => xs.iter().map(|x| Expr::new(elem, span, ExprKind::Lit(Lit::F32(*x)))).collect(),
+                ArrayData::Any(vs) => vs.iter().map(|x| value_to_expr(m, x, elem, span)).collect::<Option<Vec<_>>>()?,
+                ArrayData::Unset(0) => Vec::new(),
+                ArrayData::Unset(_) => return None,
+            };
+            Some(Expr::new(ty, span, ExprKind::Array(xs)))
+        }
+        (Value::Tuple(vs), TyKind::Tuple(ts)) => {
+            let xs = vs.iter().zip(ts).map(|(x, &t)| value_to_expr(m, x, t, span)).collect::<Option<Vec<_>>>()?;
+            Some(Expr::new(ty, span, ExprKind::Tuple(xs)))
+        }
+        (Value::Struct(vs), TyKind::Struct(id)) => {
+            let TypeDefKind::Struct { fields } = &m.ty(*id).kind else { return None };
+            let xs = (0..).zip(vs.iter().zip(fields));
+            let xs =
+                xs.map(|(k, (x, &(_, t)))| Some((k, value_to_expr(m, x, t, span)?))).collect::<Option<Vec<_>>>()?;
+            Some(Expr::new(ty, span, ExprKind::Struct { ty: *id, fields: xs }))
+        }
+        (Value::Enum { tag, fields: vs }, TyKind::Enum(id)) => {
+            let TypeDefKind::Enum { variants } = &m.ty(*id).kind else { return None };
+            let (_, tys) = variants.get(*tag as usize)?;
+            let xs = vs.iter().zip(tys).map(|(x, &t)| value_to_expr(m, x, t, span)).collect::<Option<Vec<_>>>()?;
+            Some(Expr::new(ty, span, ExprKind::Variant { ty: *id, tag: *tag, fields: xs }))
+        }
+        _ => None,
+    }
+}

@@ -335,7 +335,7 @@ codes! {
         "not a constant expression where one is required";
     E0418 = 418, Types, [Types], Optional, Optional,
         "a statement in the middle of a block has a value that is not `()`";
-    E0419 = 419, Types, [Types], Optional, Optional,
+    E0419 = 419, Types, [Types, Build], Optional, Optional,
         "compile-time evaluation panicked";
     E0420 = 420, Types, [Types], Optional, Optional,
         "the type of this operand must be known here; add an annotation";

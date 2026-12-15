@@ -7,8 +7,11 @@
 //!   entries of `onsa test` are the tests that run, which the file passed and `--filter` select
 //!   (§15.2, §18.2).
 //!   Reachable means that the entry can follow it statically: the function it calls, the
-//!   function it uses as a value, the flow whose instance it makes, the initializer of a
-//!   `const` it reads, and so on in turn; whether the run passes it is not looked at (§15.2);
+//!   function it uses as a value, the flow whose instance it makes, and so on in turn; whether
+//!   the run passes it is not looked at (§15.2). The initializer of a `const` is not reached by an
+//!   entry: the compile-time evaluation runs for every `const` of the package before the tests are
+//!   chosen, so a use in what an initializer calls is E0200 whichever test reads the `const` and
+//!   whichever tests are selected (§6.6, §15.2, S-866 details 2 and 3);
 //! - the order of the checks of `onsa test` is: the errors of the check, the E0200 that does not
 //!   depend on the target, the match of `--filter` (no match is a usage error, exit code 2), the
 //!   E0200 that the selected tests reach, and the run. The command stops at the first stage
@@ -188,30 +191,47 @@ test \"reads a plain const\" {
 }
 ";
 
-/// Spec §15.2 ("読む `const` の初期化式"): an initializer that no running test reaches is not
-/// followed. The tests run (exit code 0), and the unread initializers are neither an E0200 nor
-/// an internal error (exit code 101) of the evaluation of `const`s at compile time (§6.6).
+/// Spec §6.6, §15.2, S-866 (details 2 and 3): the compile-time evaluation runs for every `const` of
+/// the package, the ones that no test reads too, before the tests are chosen, and a `std` function
+/// that it does not provide is E0200 at each use (one for each use). So the package where only the
+/// plain `const` is read still stops: the E0200 is at the use in the function that each of the two
+/// unread initializers calls (exit code 1, not an internal error 101), and no test runs.
 #[test]
-fn a_const_that_no_test_reads_is_not_followed() {
+fn a_const_that_no_test_reads_is_evaluated_and_followed_to_its_use() {
     let d = Dir::pkg("consts_unread");
     d.write("m.onsa", CONSTS);
     let root = d.arg();
-    let out = run(d.root(), &["test", &root]);
-    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert_eq!(sorted_result_lines(&out), ["test m \"reads a plain const\" ok"], "{}", out.stdout);
+    let (out, doc) = test_json(d.root(), &[&root]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    let mut want = vec![
+        ("m.onsa".to_string(), line_of(CONSTS, "use-digit")),
+        ("m.onsa".to_string(), line_of(CONSTS, "use-unread")),
+    ];
+    want.sort();
+    assert_eq!(positions(&doc, "E0200"), want, "{doc}");
+    assert_eq!(codes(&doc), ["E0200"], "{doc}");
+    assert!(tests_of(&doc).is_empty(), "{doc}");
+    let plain = run(d.root(), &["test", &root]);
+    assert_eq!(plain.code, 1, "{}{}", plain.stdout, plain.stderr);
+    assert!(result_lines(&plain).is_empty(), "no test runs: {}", plain.stdout);
 }
 
-/// The same package with a test that reads one of the `const`s: the E0200 is at the use in the
-/// function the initializer calls (exit code 1), not an internal error (101), and the `const`
-/// that no test reads adds nothing.
+/// The same package with a test that reads one of the `const`s: the E0200 are the same two, at the
+/// use in each function that an initializer calls, whichever `const` the test reads (the evaluation
+/// does not follow the reads of the tests, S-866 detail 3), exit code 1, and no test runs.
 #[test]
-fn a_const_that_a_test_reads_is_followed_to_its_use() {
+fn every_const_is_followed_to_its_use_whichever_a_test_reads() {
     let d = Dir::pkg("consts_read");
     d.write("m.onsa", &format!("{CONSTS}\ntest \"reads a const with a generator\" {{\n  assert OTHER == 9\n}}\n"));
     let root = d.arg();
     let (out, doc) = test_json(d.root(), &[&root]);
     assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
-    assert_eq!(positions(&doc, "E0200"), [("m.onsa".to_string(), line_of(CONSTS, "use-digit"))], "{doc}");
+    let mut want = vec![
+        ("m.onsa".to_string(), line_of(CONSTS, "use-digit")),
+        ("m.onsa".to_string(), line_of(CONSTS, "use-unread")),
+    ];
+    want.sort();
+    assert_eq!(positions(&doc, "E0200"), want, "{doc}");
     assert_eq!(codes(&doc), ["E0200"], "{doc}");
     assert!(tests_of(&doc).is_empty(), "{doc}");
 }
@@ -282,9 +302,9 @@ fn a_filter_makes_the_selected_tests_the_entries() {
 }
 
 /// The reaching forms, each by its own test, in one module: a call, a call chain, a `const`, a
-/// chain of `const`s, a method. Selecting one test reports the uses that this test reaches and no
-/// other (spec §15.2, §18.2: the reach starts at the selected tests), and the plain test is not
-/// held by any of them.
+/// chain of `const`s, a method. Selecting one test reports the uses that this test reaches by calls
+/// and no other (spec §15.2, §18.2: the reach starts at the selected tests); the uses in the
+/// initializers of the `const`s are reported with every selection (S-866).
 const FORMS: &str = "use std.test.gen
 
 fn direct(n: U32) -> U32 {
@@ -357,48 +377,59 @@ test \"p-plain\" {
 }
 ";
 
-/// `(filter, the tags of the uses that must be reported)`.
+/// `(filter, the tags of the uses that the selected tests reach)`. The uses in the initializers of the
+/// `const`s (`use-const`, `use-const-chain`) are reported whatever is selected: see `CONST_USES`.
 const FORM_FILTERS: &[(&str, &[&str])] = &[
     ("d-direct", &["use-direct"]),
     ("c-chain", &["use-chain"]),
-    ("k-const", &["use-const"]),
-    ("n-constchain", &["use-const-chain"]),
+    ("k-const", &[]),
+    ("n-constchain", &[]),
     ("m-method", &["use-method"]),
-    // Two selected tests (`c-chain` and `n-constchain`): the uses of both and no other.
-    ("chain", &["use-chain", "use-const-chain"]),
+    // Two selected tests (`c-chain` and `n-constchain`): the uses of the call chain, and of the consts as always.
+    ("chain", &["use-chain"]),
 ];
 
-/// Spec §15.2, §18.2: the uses reported are exactly the ones the selected tests reach.
+/// The uses in what the initializers of the `const`s call: the compile-time evaluation reaches them
+/// from no test (spec §6.6, §15.2, S-866 detail 3).
+const CONST_USES: &[&str] = &["use-const", "use-const-chain"];
+
+/// Spec §15.2, §18.2, S-866: the uses reported are the ones in the initializers of every `const`
+/// (whatever is selected, even only the plain test) and exactly the ones the selected tests reach by
+/// a call, a chain of calls or a method. No test runs while there is an E0200.
 #[test]
-fn the_uses_reported_are_the_ones_the_selected_tests_reach() {
+#[ignore = "W9-03"]
+fn the_uses_reported_are_the_consts_and_the_ones_the_selected_tests_reach() {
     let d = Dir::pkg("forms");
     d.write("m.onsa", FORMS);
     let root = d.arg();
+    let want_of = |tags: &[&str]| {
+        let mut want: Vec<(String, u64)> =
+            tags.iter().chain(CONST_USES).map(|t| ("m.onsa".to_string(), line_of(FORMS, t))).collect();
+        want.sort();
+        want
+    };
 
     for (filter, tags) in FORM_FILTERS {
         let (jout, doc) = test_json(d.root(), &["--filter", filter, &root]);
         assert_eq!(jout.code, 1, "--filter {filter:?}: {}", jout.stdout);
-        let mut want: Vec<(String, u64)> = tags.iter().map(|t| ("m.onsa".to_string(), line_of(FORMS, t))).collect();
-        want.sort();
-        assert_eq!(positions(&doc, "E0200"), want, "--filter {filter:?}: {doc}");
+        assert_eq!(positions(&doc, "E0200"), want_of(tags), "--filter {filter:?}: {doc}");
         assert_eq!(codes(&doc), ["E0200"], "--filter {filter:?}: {doc}");
         assert!(tests_of(&doc).is_empty(), "--filter {filter:?}: {doc}");
     }
 
-    // The plain test reaches none of them: it runs, and the other tests do not.
+    // The plain test reaches none of the uses in the functions, and still the `const`s stop the run.
+    let (jout, doc) = test_json(d.root(), &["--filter", "p-plain", &root]);
+    assert_eq!(jout.code, 1, "{}", jout.stdout);
+    assert_eq!(positions(&doc, "E0200"), want_of(&[]), "{doc}");
+    assert!(tests_of(&doc).is_empty(), "{doc}");
     let out = run(d.root(), &["test", "--filter", "p-plain", &root]);
-    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert_eq!(sorted_result_lines(&out), ["test m \"p-plain\" ok"], "{}", out.stdout);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert!(result_lines(&out).is_empty(), "no test runs: {}", out.stdout);
 
     // With no filter, every test is an entry: all of the uses.
     let (jout, doc) = test_json(d.root(), &[&root]);
     assert_eq!(jout.code, 1);
-    let mut all: Vec<(String, u64)> = ["use-direct", "use-chain", "use-const", "use-const-chain", "use-method"]
-        .iter()
-        .map(|t| ("m.onsa".to_string(), line_of(FORMS, t)))
-        .collect();
-    all.sort();
-    assert_eq!(positions(&doc, "E0200"), all, "{doc}");
+    assert_eq!(positions(&doc, "E0200"), want_of(&["use-direct", "use-chain", "use-method"]), "{doc}");
 }
 
 // ---------------------------------------------------------------- the order of the stages

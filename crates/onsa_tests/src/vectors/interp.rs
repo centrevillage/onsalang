@@ -1,7 +1,7 @@
 //! The interpreter against the vectors (gate item `vectors-interp`).
 //!
-//! The Core it runs is `lower_core`'s, `onsa test`'s path (independent of a
-//! target). Each call is guarded ([`onsa_driver::guard`]): a failure of the
+//! `lower_fixture` evaluates constants and binds soft for flows without a
+//! target. Each call is guarded ([`onsa_driver::guard`]): a failure of the
 //! interpreter itself (its own report of a state it cannot be in, R-137, or
 //! a panic of the host) is an internal error of the compiler (S-67), never
 //! the program's panic ([`Failure::Panic`]). The whole run is on its own

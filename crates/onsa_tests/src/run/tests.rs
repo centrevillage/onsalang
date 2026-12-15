@@ -1329,12 +1329,12 @@ fn a_diagnostic_of_lowering_stops_a_case_with_targets_at_the_check() {
 
 static LOWERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn counted(a: &Analyzed, opts: &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError> {
+fn counted(a: &Analyzed, purpose: onsa_driver::Purpose<'_>) -> Result<onsa_core::Module, LowerError> {
     LOWERED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    onsa_driver::lower_core_with(a, opts)
+    onsa_driver::lower_evaluated(a, purpose)
 }
 
-fn broken_lowering(_: &Analyzed, _: &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError> {
+fn broken_lowering(_: &Analyzed, _: onsa_driver::Purpose<'_>) -> Result<onsa_core::Module, LowerError> {
     let message = "injected in the check".to_string();
     Err(LowerError::Internal(InternalError { origin: onsa_driver::Origin::Lowering, span: None, message }))
 }

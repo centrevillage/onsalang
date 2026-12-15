@@ -21,6 +21,8 @@ fn round_up(x: u32, align: u32) -> u32 {
 /// arm of [`combine`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TyFacts {
+    /// Leaves of a value (§12.5), saturating like size. An empty aggregate is one leaf.
+    pub leaves: u32,
     pub size: u32,
     pub align: u32,
     /// The value holds a view: a `Span`, or an aggregate with one in an
@@ -219,27 +221,29 @@ impl Module {
 /// largest variant), the same rules as `onsa_sema::layout`.
 fn combine(m: &Module, t: CTy) -> TyFacts {
     let ptr = m.facts.ptr;
-    let leaf = |n: u32| TyFacts { size: n, align: n, views: false, copy: true, drop: DropKind::None };
+    let leaf = |n: u32| TyFacts { leaves: 1, size: n, align: n, views: false, copy: true, drop: DropKind::None };
     // An aggregate is dropped by its parts if one is to be dropped.
     let parts = |any: bool| if any { DropKind::Parts } else { DropKind::None };
     // The parts in declaration order, at their natural alignment.
     let record = |ts: &mut dyn Iterator<Item = CTy>| {
         let (mut views, mut copy, mut drops) = (false, true, false);
+        let mut leaves = 0u32;
         let sized = ts.map(|t| {
             let f = m.facts(t);
+            leaves = leaves.saturating_add(f.leaves);
             views |= f.views;
             copy &= f.copy;
             drops |= f.drop != DropKind::None;
             (f.size, f.align)
         });
         let (size, align) = extent(sized, |_| {});
-        TyFacts { size, align, views, copy, drop: parts(drops) }
+        TyFacts { leaves, size, align, views, copy, drop: parts(drops) }
     };
     let declared = |id: TypeId, f: TyFacts| TyFacts { copy: f.copy && m.facts.declared(id), ..f };
     // No value is of no bytes, as in C (R-504, S-1156): `()`, a tuple or a
     // struct of no fields hold one byte, aligned to one, an array of none one element.
-    let held = |f: TyFacts| TyFacts { size: f.size.max(1), ..f };
-    let opaque = TyFacts { size: 0, align: 1, views: false, copy: true, drop: DropKind::None };
+    let held = |f: TyFacts| TyFacts { leaves: f.leaves.max(1), size: f.size.max(1), ..f };
+    let opaque = TyFacts { size: 0, ..leaf(1) };
     match m.tys.kind(t) {
         TyKind::Int(IntKind::I8 | IntKind::U8) | TyKind::Bool | TyKind::Unit => leaf(1),
         TyKind::Int(IntKind::I16 | IntKind::U16) => leaf(2),
@@ -247,7 +251,12 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
         TyKind::Int(IntKind::I64 | IntKind::U64) | TyKind::Float(FloatKind::F64) => leaf(8),
         TyKind::Array(e, n) => {
             let f = m.facts(*e);
-            TyFacts { size: f.size.saturating_mul((*n).max(1)), drop: parts(f.drop != DropKind::None), ..f }
+            TyFacts {
+                leaves: f.leaves.saturating_mul(*n).max(1),
+                size: f.size.saturating_mul((*n).max(1)),
+                drop: parts(f.drop != DropKind::None),
+                ..f
+            }
         }
         TyKind::Tuple(ts) => held(record(&mut ts.iter().copied())),
         TyKind::Struct(id) => declared(
@@ -267,9 +276,11 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                         _ => 4,
                     };
                     let (mut payload_size, mut payload_align, mut views, mut copy) = (0, 1, false, true);
+                    let mut leaves = 1;
                     let mut drops = false;
                     for (_, tys) in variants {
                         let r = record(&mut tys.iter().copied());
+                        leaves = leaves.max(r.leaves.saturating_add(1));
                         payload_size = payload_size.max(r.size);
                         payload_align = payload_align.max(r.align);
                         views |= r.views;
@@ -278,15 +289,13 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                     }
                     let align = tag.max(payload_align);
                     let size = round_up(round_up(tag, payload_align).saturating_add(payload_size), align);
-                    TyFacts { size, align, views, copy, drop: parts(drops) }
+                    TyFacts { leaves, size, align, views, copy, drop: parts(drops) }
                 }
                 _ => opaque,
             },
         ),
         // A closure is a function and the address of its environment (H2: a view).
-        TyKind::Span(_) | TyKind::Closure(_) => {
-            TyFacts { size: 2 * ptr, align: ptr, views: true, copy: true, drop: DropKind::None }
-        }
+        TyKind::Span(_) | TyKind::Closure(_) => TyFacts { size: 2 * ptr, views: true, ..leaf(ptr) },
         TyKind::FnPtr(_) => leaf(ptr),
         TyKind::Buf(_) => TyFacts { copy: false, drop: DropKind::Free, ..leaf(ptr) },
     }

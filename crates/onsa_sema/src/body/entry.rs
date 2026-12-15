@@ -92,28 +92,25 @@ impl<'a> Checker<'a> {
             return;
         }
         // Only the first read has a value: a candidate's form reads no `const_values`.
-        if !self.failed
-            && matches!(self.how, How::First)
-            && let Some(v) = crate::consteval::eval(self, value)
-        {
-            // A negation of a value is evaluated, not folded into a literal (S-227), so it can
-            // leave the type (`-(-2147483648)`, `-LOW`): the evaluation panics, E0419 (§6.6).
-            // A stopgap for the value of the whole initializer until the evaluator of W9-03
-            // (R-155) checks every operation; an out-of-range value must not reach Core.
-            if let Some(k) = self.const_overflow(&v, ty) {
-                let span = self.expr(value).span;
-                self.err(
-                    Code::E0419,
-                    span,
-                    format!(
-                        "the compile-time evaluation of this {} overflows `{}` (§6.6, §3.4)",
-                        if of_attr.is_some() { "value of `@param`" } else { "`const`" },
-                        k.name()
-                    ),
-                );
-                return;
+        if !self.failed && matches!(self.how, How::First) {
+            use crate::consteval::Folded;
+            match crate::consteval::eval(self, value) {
+                Folded::Value(v) => {
+                    self.a.const_values.insert(self.def, v);
+                }
+                // Attribute values are still read by ParamInfo before lowering.
+                Folded::Overflow(k) if of_attr.is_some() => {
+                    self.err(
+                        Code::E0419,
+                        self.expr(value).span,
+                        format!(
+                            "the compile-time evaluation of this value of `@param` overflows `{}` (§6.6, §3.4)",
+                            k.name()
+                        ),
+                    );
+                }
+                Folded::Overflow(_) | Folded::Unknown => {}
             }
-            self.a.const_values.insert(self.def, v);
         }
     }
 
@@ -196,24 +193,6 @@ impl<'a> Checker<'a> {
                 )
                 .with_found(self.src(span)),
             );
-        }
-    }
-
-    /// The integer type an evaluated `const` value leaves, looking into arrays, tuples and
-    /// structs (the stopgap of `check_const`).
-    fn const_overflow(&mut self, v: &crate::consteval::ConstValue, ty: TyId) -> Option<IntKind> {
-        use crate::consteval::ConstValue as V;
-        match (v, self.ty(ty)) {
-            (V::Int(n), Ty::Int(k)) => (!(k.range().0..=k.range().1).contains(n)).then_some(k),
-            (V::Array(xs), Ty::Array(e, _)) => xs.iter().find_map(|x| self.const_overflow(x, e)),
-            (V::Tuple(xs), Ty::Tuple(ts)) => xs.iter().zip(ts).find_map(|(x, t)| self.const_overflow(x, t)),
-            (V::Struct(xs), Ty::Named(d, args)) => {
-                let s = self.a.def(d).as_struct().cloned()?;
-                let Fields::Named(fs) = &s.fields else { return None };
-                let tys: Vec<TyId> = fs.iter().map(|f| self.a.types.subst(f.ty, &args)).collect();
-                xs.iter().zip(tys).find_map(|(x, t)| self.const_overflow(x, t))
-            }
-            _ => None,
         }
     }
 

@@ -1,0 +1,84 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§6.6"]
+
+// E0419 through the limit of the steps of the compile-time evaluation (spec §12.5, §6.6; S-237 (b)): the
+// evaluation of an entry, here the initializer of a `const`, has a limit of 1,048,576 (2^20) steps, and
+// what passes it is E0419 at the initializer, so an initializer that does not stop ends the command by a
+// diagnostic (R-165) and `onsa check` reports it without a build. The steps are the calls, the iterations
+// of the loops and the leaves of the values that are made, handled or copied (the leaves are in
+// const_step_limit_leaves.onsa). The depth of the calls (128) is not the limit here: these loops make no
+// nested call. A loop that is far beyond the limit is E0419 whatever the count of one step is, and
+// the loops that are far below it are accepted in const_eval_accepted.onsa. The boundary is not
+// written in a case, since what one iteration of a loop body counts is not fixed by the spec.
+
+fn forever() -> U32 {
+  var n: U64 = 0
+  while true {
+    n = n + 1
+  }
+}
+
+fn count_while(limit: U32) -> U32 {
+  var n: U32 = 0
+  while n < limit {
+    n = n + 1
+  }
+  n
+}
+
+fn count_for(limit: U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< limit {
+    s = i
+  }
+  s
+}
+
+fn nested(rows: U32, cols: U32) -> U32 {
+  var s: U32 = 0
+  for _ in 0 ..< rows {
+    for j in 0 ..< cols {
+      s = j
+    }
+  }
+  s
+}
+
+fn bump(n: U32) -> U32 {
+  n + 1
+}
+
+fn count_calls(limit: U32) -> U32 {
+  var n: U32 = 0
+  while n < limit {
+    n = bump(n)
+  }
+  n
+}
+
+// ------------------------------------------------------- a loop that does not stop
+
+const NEVER_STOPS: U32 = forever()   //~ E0419
+
+// ------------------------------------------- a loop that runs millions of times
+
+const WHILE_MILLIONS: U32 = count_while(3000000)   //~ E0419
+
+const FOR_MILLIONS: U32 = count_for(3000000)   //~ E0419
+
+// The loops are nested: 2000 times 2000 iterations.
+const NESTED_MILLIONS: U32 = nested(2000, 2000)   //~ E0419
+
+// One call in each iteration: the calls are counted besides the iterations, and none of them is nested.
+const CALLS_MILLIONS: U32 = count_calls(3000000)   //~ E0419
+
+// ------------------------------------------------ an associated `const` is an entry
+
+pub struct Gauge {
+  base: U32,
+}
+
+impl Gauge {
+  const SPINS: U32 = count_while(3000000)   //~ E0419
+}

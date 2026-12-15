@@ -1,0 +1,30 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§15.1", "§18.1"]
+
+// E0419 across the modules of a package (spec §6.6, §15.1; R-155, S-131): every `const` of every module is
+// evaluated, the one that nobody reads too, and the panic of a function of another module that the
+// initializer calls is at the initializer (the position of the entry of the evaluation, §12.5), not in the
+// module of the function. A `const` of `tables` that panics is reported at its own initializer in
+// `tables.onsa`. The functions and the constants of the other module that are fine are not diagnosed.
+
+use tables.{nine_over, pick, TABLE, LIMIT}
+
+// The function of the other module divides by zero.
+const CALLS_ACROSS: U32 = nine_over(0)   //~ E0419
+
+const CALLS_ACROSS_FINE: U32 = nine_over(9)
+
+// The generic function of the other module reads past the end.
+const GENERIC_ACROSS: F32 = pick([1.0, 2.0], 2)   //~ E0419
+
+const GENERIC_ACROSS_FINE: F32 = pick([1.0, 2.0], 1)
+
+// The `const` of the other module is read, and the panic is in this initializer.
+const READS_THE_TABLE_PAST_THE_END: U32 = TABLE[LIMIT]   //~ E0419
+
+const READS_THE_TABLE: U32 = TABLE[LIMIT - 1]
+
+pub fn exported() -> U32 {
+  nine_over(6) + TABLE[0]
+}

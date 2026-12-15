@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use onsa_core::{FnId, Module};
 use onsa_diag::Code;
-use onsa_driver::{Loaded, LowerError, PackageInput, analyze_loaded, lower_for_interp};
+use onsa_driver::{Loaded, LowerError, PackageInput, Purpose, analyze_loaded, lower_evaluated};
 
 use crate::flow_ref::host::HostCall;
 use crate::flow_ref::scalar::Fault;
@@ -70,7 +70,12 @@ fn source(call: &HostCall) -> Result<String, Fault> {
             .collect::<Vec<_>>();
         (format!("{shown}({})", names.join(", ")), format!("use {}\n", path.join(".")))
     };
-    Ok(format!("{import}rt fn w({}) -> {} {{ {callee} }}\n", params.join(", "), view.display_type(call.ret)))
+    // The host calls w from Rust. Give the binding of soft the same root.
+    Ok(format!(
+        "{import}rt fn w({}) -> {} {{ {callee} }}\ntest \"wrapper\" {{ let _ = w }}\n",
+        params.join(", "),
+        view.display_type(call.ret)
+    ))
 }
 
 pub(super) fn build(text: &str) -> Result<Wrapped, Fault> {
@@ -86,7 +91,7 @@ pub(super) fn build(text: &str) -> Result<Wrapped, Fault> {
         }
         None => {}
     }
-    let module = lower_for_interp(&analyzed).map_err(|e| match e {
+    let module = lower_evaluated(&analyzed, Purpose::Test).map_err(|e| match e {
         LowerError::Internal(_) => Fault::Internal("a wrapper that stops the lowering on an internal error"),
         LowerError::Diagnostics(_) => Fault::Unavailable("a wrapper that does not lower"),
     })?;

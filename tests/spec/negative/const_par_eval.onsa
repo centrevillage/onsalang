@@ -1,0 +1,21 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§6.6", "§11.5"]
+
+// `par` in the initializer of a `const` (spec §6.6, §12.5, S-1177): the compile-time evaluation runs it, so a
+// panic of the body is E0419 at the initializer, and the elements of `par` are leaves that count in the steps
+// (S-1352): millions of elements are E0419 and a thousand are accepted. Until the evaluation runs it, it is
+// the E0200 of this version (`par` in the initializer of a `const`). The arithmetic of the body is checked
+// as in a function (`i - 1` below zero panics).
+
+const BODY_BELOW_ZERO: [U32; 3] = par i in 0 ..< 3 { i - 1 }   //~ E0419
+
+const BODY_DIVIDES_BY_ZERO: [U32; 4] = par i in 0 ..< 4 { 8 / i }   //~ E0419
+
+const BODY_IN_RANGE: [U32; 3] = par i in 0 ..< 3 { i + 1 }
+
+const BODY_WITH_A_STEP: [U32; 3] = par i in 1 ..= 3 { i - 1 }
+
+const ELEMENTS_MILLIONS: [U32; 3000000] = par i in 0 ..< 3000000 { i }   //~ E0419
+
+const ELEMENTS_THOUSAND: [U32; 1000] = par i in 0 ..< 1000 { i }

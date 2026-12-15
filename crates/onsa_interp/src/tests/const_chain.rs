@@ -155,12 +155,13 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
                 hoisted: Vec::new(),
                 ret_local: None,
             };
-            let m = Module {
+            let mut m = Module {
                 tys,
                 consts: vec![ConstDef { name: "BIG".into(), ty: big, init }],
                 fns: vec![f],
                 ..Default::default()
             };
+            m.fill_all_facts();
             let interp = Interp::new(&m);
             let runs = (0..3).map(|_| {
                 let start = std::time::Instant::now();
@@ -174,4 +175,37 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
         let (small, large) = (per_call(2048), per_call(32768));
         assert!(large < small * 4, "a call of 32768: {large:?}, of 2048: {small:?}");
     })
+}
+
+/// §12.5: a nested initializer has its own budget. Use a small remainder
+/// in the caller to exercise a continue and the pre-allocation checks.
+#[test]
+fn steps_belong_to_the_initializer() {
+    on_stack(|| {
+        let mut m = Module::default();
+        let pair = m.tys.intern(TyKind::Tuple(Box::new([U32, U32])));
+        let array = m.tys.intern(TyKind::Array(pair, 8));
+        let elem = Expr::new(pair, sp(), ExprKind::Tuple(vec![int(0), int(1)]));
+        let init = Expr::new(array, sp(), ExprKind::Repeat { elem: Box::new(elem), n: 8 });
+        m.consts.push(ConstDef { name: "A".into(), ty: array, init: init.clone() });
+        let buf = m.tys.intern(TyKind::Buf(Types::float(FloatKind::F32)));
+        m.fill_all_facts();
+        let interp = Interp::new(&m);
+        interp.steps.set(Some(12));
+        assert!(interp.const_slot(ConstId(0)).is_ok());
+        assert_eq!(interp.steps.get(), Some(12));
+
+        let stmt = |kind| Stmt { span: sp(), kind };
+        let body = Block { stmts: vec![stmt(StmtKind::Continue(0))], value: None };
+        let range = StmtKind::for_excluded(LocalId(0), int(0), int(3), body);
+        let mut frame = crate::place::Frame::new(vec![None]);
+        interp.exec_block(&mut frame, &Block { stmts: vec![stmt(range)], value: None }).unwrap();
+        assert_eq!(interp.steps.get(), Some(9));
+        let zeroed = super::prim(prim::Prim::BufZeroed, buf, vec![int(32)]);
+        for e in [init, zeroed] {
+            let err = interp.eval(&mut frame, &e).unwrap_err();
+            assert!(panic_of(Interp::failure_of(err, sp())).message.contains("step limit"));
+            assert_eq!(interp.steps.get(), Some(9));
+        }
+    });
 }
