@@ -1,0 +1,191 @@
+diff --git a/crates/onsa_core/src/lower/mod.rs b/crates/onsa_core/src/lower/mod.rs
+index d26b4433..a32942e3 100644
+--- a/crates/onsa_core/src/lower/mod.rs
++++ b/crates/onsa_core/src/lower/mod.rs
+@@ -278,6 +278,13 @@ impl Default for LowerOptions {
+     }
+ }
+ 
++/// The constant roots of both the whole package and the final fragment.
++/// Attribute values are read by what they describe (`ParamInfo`).
++pub fn is_const_root(a: &Analysis, def: &onsa_sema::def::Def) -> bool {
++    matches!(&def.kind, DefKind::Const(c) if c.value.is_some() && c.of_attr.is_none()
++        && def.owner.is_none_or(|o| a.def(o).generics().is_empty()))
++}
++
+ /// Lower the user package (and what it reaches in `std`) to Core.
+ pub fn lower(pkg: &Package, a: &Analysis) -> Result<Module, LowerFailure> {
+     lower_with(pkg, a, &LowerOptions::default())
+@@ -308,12 +315,7 @@ pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Mo
+             }
+             DefKind::Test { .. } => lw.lower_item(def.span, |lw| lw.fn_id(id, Vec::new(), def.span).map(drop))?,
+             DefKind::Flow(_) => lw.lower_item(def.span, |lw| lw.ensure_flow(id).map(drop))?,
+-            // A value of an attribute is read by what it describes (`ParamInfo`).
+-            DefKind::Const(c)
+-                if c.value.is_some()
+-                    && c.of_attr.is_none()
+-                    && def.owner.is_none_or(|o| a.def(o).generics().is_empty()) =>
+-            {
++            DefKind::Const(_) if is_const_root(a, def) => {
+                 lw.lower_item(def.span, |lw| lw.const_id(id, Vec::new(), def.span).map(drop))?
+             }
+             _ => {}
+diff --git a/crates/onsa_core/src/lower/roots.rs b/crates/onsa_core/src/lower/roots.rs
+index cfe129ef..eaab7162 100644
+--- a/crates/onsa_core/src/lower/roots.rs
++++ b/crates/onsa_core/src/lower/roots.rs
+@@ -1,4 +1,4 @@
+-//! Lower only the instances needed by type positions (§4.5, K-05).
++//! Lower a fragment for type positions or evaluation diagnostics (§4.5, §18.1).
+ 
+ use super::*;
+ use onsa_sema::{ConstKey, Held};
+@@ -46,7 +46,8 @@ pub fn lower_roots(
+         for &(i, key) in batch {
+             let span = a.def(key.def).span;
+             lw.lower_item(span, |lw| {
+-                let args = lw.generic_args(&a.const_args[key], &[], span)?;
++                let args =
++                    if key.args.is_empty() { Vec::new() } else { lw.generic_args(&a.const_args[key], &[], span)? };
+                 out[i] = RootOutcome::Lowered(lw.const_id(key.def, args, span)?);
+                 Ok(())
+             })?;
+diff --git a/crates/onsa_driver/src/lib.rs b/crates/onsa_driver/src/lib.rs
+index 4f0edc85..6da667af 100644
+--- a/crates/onsa_driver/src/lib.rs
++++ b/crates/onsa_driver/src/lib.rs
+@@ -270,7 +270,7 @@ fn analyze(
+ ) -> Result<Analyzed, InternalError> {
+     guard(|| {
+         let pkg = user_package(sources, std, name, modules);
+-        let (analysis, carried, failed_root) = rounds::analyze(&pkg, std)?;
++        let (analysis, mut carried, failed_root) = rounds::analyze(&pkg, std)?;
+         let _report = phase(Phase::Report);
+         let mut all: Vec<Diagnostic> = pkg.modules.iter().flat_map(|m| m.parsed.diagnostics.iter().cloned()).collect();
+         all.extend(analysis.diagnostics.iter().cloned());
+@@ -284,6 +284,9 @@ fn analyze(
+         let paths: Vec<Diagnostic> = paths.collect();
+         diagnostic_units.extend(paths.iter().map(|_| None));
+         diagnostics.extend(paths);
++        if !diagnostics.is_empty() || !carried.is_empty() {
++            rounds::diagnose_constants(&pkg, &analysis, &mut carried)?;
++        }
+         diagnostics.extend(reduce::exact(carried));
+         diagnostic_units.resize(diagnostics.len(), None);
+         if failed_root.is_some() && diagnostics.is_empty() {
+diff --git a/crates/onsa_driver/src/rounds.rs b/crates/onsa_driver/src/rounds.rs
+index 7ad2ce55..c86b2974 100644
+--- a/crates/onsa_driver/src/rounds.rs
++++ b/crates/onsa_driver/src/rounds.rs
+@@ -55,6 +55,58 @@ pub(super) fn analyze(pkg: &Package, std: &Std) -> Result<(Analysis, Vec<Diagnos
+     Ok((a, carried, failed))
+ }
+ 
++/// A failed analysis precludes whole-package lowering. Evaluate just the
++/// independent constant roots, including those no type position read.
++pub(super) fn diagnose_constants(
++    pkg: &Package,
++    a: &Analysis,
++    carried: &mut Vec<Diagnostic>,
++) -> Result<(), InternalError> {
++    let roots: Vec<_> = a
++        .defs
++        .iter()
++        .enumerate()
++        .filter(|(_, d)| a.modules.is_own(d.module) && onsa_core::lower::is_const_root(a, d))
++        .map(|(i, _)| ConstKey { def: DefId(i as u32), args: Vec::new() })
++        .collect();
++    if !roots.is_empty() {
++        evaluate_fragment(pkg, a, &roots, &a.held(), carried)?;
++    }
++    Ok(())
++}
++
++fn evaluate_fragment(
++    pkg: &Package,
++    a: &Analysis,
++    roots: &[ConstKey],
++    held: &Held,
++    carried: &mut Vec<Diagnostic>,
++) -> Result<Option<(onsa_core::Fragment, Vec<bool>)>, InternalError> {
++    let opts = LowerOptions { soft: SoftFor::InterpRoots(InterpRoots::Consts), ..Default::default() };
++    let fragment = {
++        let _lower = phase(Phase::Lower);
++        onsa_core::lower_roots(pkg, a, roots, &opts, held)
++    };
++    let mut fragment = match fragment.map_err(LowerError::from) {
++        Ok(f) => f,
++        Err(LowerError::Internal(e)) => return Err(e),
++        Err(LowerError::Diagnostics(ds)) => {
++            carried.extend(ds);
++            return Ok(None);
++        }
++    };
++    let m = &mut fragment.module;
++    let cycles = m.graph.const_cycles(m, a, pkg);
++    let (failed, ds) = guard_on_stack(|| onsa_interp::consts::evaluate(m, cycles))?;
++    carried.extend(ds);
++    for root in &mut fragment.roots {
++        if let RootOutcome::Stopped(ds) = root {
++            carried.append(ds);
++        }
++    }
++    Ok(Some((fragment, failed)))
++}
++
+ fn evaluate(
+     pkg: &Package,
+     a: &Analysis,
+@@ -62,32 +114,16 @@ fn evaluate(
+     held: &Held,
+     carried: &mut Vec<Diagnostic>,
+ ) -> Result<Vec<Result<Given, Vec<DefId>>>, InternalError> {
+-    let opts = LowerOptions { soft: SoftFor::InterpRoots(InterpRoots::Consts), ..Default::default() };
+-    let fragment = {
+-        let _lower = phase(Phase::Lower);
+-        onsa_core::lower_roots(pkg, a, roots, &opts, held)
++    let Some((fragment, failed)) = evaluate_fragment(pkg, a, roots, held, carried)? else {
++        return Ok(vec![Ok(Given::Failed); roots.len()]);
+     };
+-    let fragment = match fragment.map_err(LowerError::from) {
+-        Ok(f) => f,
+-        Err(LowerError::Internal(e)) => return Err(e),
+-        Err(LowerError::Diagnostics(ds)) => {
+-            carried.extend(ds);
+-            return Ok(vec![Ok(Given::Failed); roots.len()]);
+-        }
+-    };
+-    let mut m = fragment.module;
+-    let cycles = m.graph.const_cycles(&m, a, pkg);
+-    let (failed, ds) = guard_on_stack(|| onsa_interp::consts::evaluate(&mut m, cycles))?;
+-    carried.extend(ds);
++    let m = fragment.module;
+     Ok(fragment
+         .roots
+         .into_iter()
+         .map(|outcome| match outcome {
+             RootOutcome::Blocked(defs) => Err(defs),
+-            RootOutcome::Stopped(ds) => {
+-                carried.extend(ds);
+-                Ok(Given::Failed)
+-            }
++            RootOutcome::Stopped(_) => Ok(Given::Failed),
+             RootOutcome::Lowered(id) if failed[id.0 as usize] => Ok(Given::Failed),
+             RootOutcome::Lowered(id) => {
+                 let e = &m.const_(id).init;
+diff --git a/crates/onsa_sema/src/stages.rs b/crates/onsa_sema/src/stages.rs
+index 9421a33f..4b44a9a4 100644
+--- a/crates/onsa_sema/src/stages.rs
++++ b/crates/onsa_sema/src/stages.rs
+@@ -39,8 +39,10 @@ pub(crate) fn check_bodies(pkg: &Package, a: &mut Analysis) {
+         let rt = timed(Phase::Rt, || rt::check_all(pkg, a, &records));
+         [rt, timed(Phase::Effects, || effects::check_all(pkg, a, &records))]
+     };
++    // A final fragment also needs failures of the rt and effects stages.
++    let new_failures = found.iter().any(|ds| !ds.is_empty());
+     a.diagnostics.extend(found.into_iter().flatten());
+-    if !a.needs.is_empty() {
++    if new_failures || !a.needs.is_empty() {
+         a.failures = Failures::of(pkg, a);
+     }
+ }
