@@ -10,6 +10,8 @@
 //! candidate; the driver turns the defs into units
 //! (`onsa_driver::Analyzed::unread_units`).
 
+use std::collections::BTreeSet;
+
 use onsa_diag::hash::{HashMap, HashSet};
 use onsa_diag::{FileId, Span};
 
@@ -17,29 +19,46 @@ use crate::def::{DefKind, Fields};
 use crate::uses::rt_edges;
 use crate::{Analysis, BodyInfo, DefId, Package, Target, Ty, TyId, module_of_def};
 
+/// Index in this analysis's list of reads (including the S-744 edge kind).
+pub type NeedIdx = usize;
+
+/// Definitions the check cannot finish, and the reads that hold each up.
+/// A definition held by an error alone has no entry in keys.
+pub struct Held {
+    pub defs: HashSet<DefId>,
+    pub keys: HashMap<DefId, BTreeSet<NeedIdx>>,
+}
+
+#[derive(Default)]
+struct Reach {
+    unread: bool,
+    keys: BTreeSet<NeedIdx>,
+}
+
+impl Reach {
+    fn include(&mut self, held: &Held, id: DefId) {
+        self.unread |= held.defs.contains(&id);
+        if let Some(keys) = held.keys.get(&id) {
+            self.keys.extend(keys);
+        }
+    }
+}
+
 impl Analysis {
     /// The spans of the defs declared in `files` whose check depends on what
     /// the check did not read: a def the unread reaches through its declared
-    /// types ([`Analysis::reached`]), and a def whose body has an expression
+    /// types ([`Analysis::held`]), and a def whose body has an expression
     /// or a local of such a type, refers to such a def, or was not checked to
     /// its end (`complete == false`) or read what the check does not read
     /// ([`BodyInfo::read_unread`]), and an rt function an E0903 held back
     /// may be reported in ([`Self::rt_held`]).
     pub fn unread_users(&self, pkg: &Package, files: &[FileId]) -> Vec<Span> {
-        let reached = self.reached();
+        let held = self.held();
         let rt_held = self.rt_held(pkg);
-        let mut memo = self.held_alias_types();
         let mut out = Vec::new();
         for (i, def) in self.defs.iter().enumerate().filter(|(_, d)| files.contains(&d.span.file)) {
             let id = DefId(i as u32);
-            let body = self.bodies.get(&id).map(|b| (b, b.complete));
-            let body = body.or_else(|| self.flows.get(&id).map(|f| (&f.body, f.complete && f.body.complete)));
-            let uses = reached.contains(&id)
-                || rt_held.contains(&id)
-                || body.is_some_and(|(b, complete)| {
-                    !complete || b.read_unread || self.body_reaches(b, &reached, &mut memo)
-                });
-            if uses {
+            if held.defs.contains(&id) || rt_held.contains(&id) {
                 out.push(def.span);
             }
         }
@@ -54,9 +73,11 @@ impl Analysis {
     /// ([`Self::rt_unread`]), and those whose declared types hold
     /// [`Ty::Error`], the type of an alias that read a held name
     /// ([`Self::held_alias_types`]) or a def it reaches. A fixed point: each
-    /// round adds a def or ends, so there are at most as many rounds as defs.
-    fn reached(&self) -> HashSet<DefId> {
-        let mut set: HashSet<DefId> = (0..self.defs.len() as u32)
+    /// round adds a def or a read to a def, or ends. Each read travels
+    /// at most as many edges as there are defs. A body alone is a final
+    /// user (X-3); only its pending reads propagate to further users.
+    pub fn held(&self) -> Held {
+        let defs = (0..self.defs.len() as u32)
             .map(DefId)
             .filter(|&id| {
                 self.def(id).derives().is_none()
@@ -66,18 +87,65 @@ impl Analysis {
                     || self.modules.unread_members(id, self.def(id))
             })
             .collect();
+        let mut held = Held { defs, keys: HashMap::default() };
+        for (i, n) in self.needs.iter().enumerate() {
+            held.defs.insert(n.by);
+            if !self.held_error(n.by, true) {
+                held.keys.entry(n.by).or_default().insert(i);
+            }
+        }
         loop {
             let mut memo = self.held_alias_types();
-            let more: Vec<DefId> = (0..self.defs.len() as u32)
-                .map(DefId)
-                .filter(|id| !set.contains(id))
-                .filter(|&id| self.declared_types(id).iter().any(|&t| self.ty_reaches(t, &set, &mut memo)))
-                .collect();
-            if more.is_empty() {
-                return set;
+            let mut more = Vec::new();
+            let mut users = Vec::new();
+            for id in (0..self.defs.len() as u32).map(DefId) {
+                let mut r = Reach::default();
+                for t in self.declared_types(id) {
+                    self.ty_reaches(t, &held, &mut memo, &mut r);
+                }
+                let declared = r.unread;
+                if let Some((b, complete)) = self.held_body(id) {
+                    self.body_reaches(b, &held, &mut memo, &mut r);
+                    if !complete || b.read_unread || r.unread {
+                        users.push(id);
+                    }
+                }
+                if !r.keys.is_empty() && self.held_error(id, held.keys.contains_key(&id)) {
+                    r.keys.clear();
+                }
+                if declared || !r.keys.is_empty() {
+                    more.push((id, r.keys));
+                }
             }
-            set.extend(more);
+            let mut changed = false;
+            for (id, keys) in more {
+                changed |= held.defs.insert(id);
+                if !keys.is_empty() {
+                    let entry = held.keys.entry(id).or_default();
+                    let before = entry.len();
+                    entry.extend(keys);
+                    changed |= entry.len() != before;
+                }
+            }
+            if !changed {
+                held.defs.extend(users);
+                return held;
+            }
         }
+    }
+
+    fn held_body(&self, id: DefId) -> Option<(&BodyInfo, bool)> {
+        self.bodies
+            .get(&id)
+            .map(|b| (b, b.complete))
+            .or_else(|| self.flows.get(&id).map(|f| (&f.body, f.complete && f.body.complete)))
+    }
+
+    fn held_error(&self, id: DefId, waiting: bool) -> bool {
+        // A pending read still reports E0200 and may stop its own body.
+        self.failed.contains_key(&id)
+            || !(waiting && self.failures.only_pending(id))
+                && (self.failures.failed(id) || self.held_body(id).is_some_and(|(_, complete)| !complete))
     }
 
     /// An rt function whose calls are not all edges of the rt recursion: the
@@ -140,43 +208,50 @@ impl Analysis {
     /// written, so no def of its users names it; they write its type. The
     /// same type written without the alias reaches too (the contract of the
     /// fix candidates only gets a little looser there).
-    fn held_alias_types(&self) -> HashMap<TyId, bool> {
+    fn held_alias_types(&self) -> HashMap<TyId, Reach> {
         let alias = |d: &DefId| match &self.def(*d).kind {
-            DefKind::Alias(t) => Some((*t, true)),
+            DefKind::Alias(t) => Some((*t, Reach { unread: true, ..Reach::default() })),
             _ => None,
         };
         self.read_held.iter().filter_map(alias).collect()
     }
 
-    /// `ty` holds [`Ty::Error`] or a def of `set` (through the arguments,
-    /// the elements, the parameters and the result of a function type).
-    /// The interned types form no cycle, and `memo` visits each once.
-    fn ty_reaches(&self, ty: TyId, set: &HashSet<DefId>, memo: &mut HashMap<TyId, bool>) -> bool {
-        if let Some(&r) = memo.get(&ty) {
-            return r;
+    /// Include every reached definition, even after the first unread part.
+    /// Interned types form no cycle; memo visits each once per round.
+    fn ty_reaches(&self, ty: TyId, held: &Held, memo: &mut HashMap<TyId, Reach>, out: &mut Reach) {
+        if !memo.contains_key(&ty) {
+            let mut r = Reach::default();
+            let t = self.types.get(ty);
+            match t {
+                Ty::Error => r.unread = true,
+                Ty::Named(d, _) => r.include(held, *d),
+                _ => {}
+            }
+            if let Some((_, parts)) = crate::ty::form_of(t) {
+                for part in parts {
+                    self.ty_reaches(part, held, memo, &mut r);
+                }
+            }
+            memo.insert(ty, r);
         }
-        let r = match self.types.get(ty) {
-            Ty::Error => true,
-            Ty::Named(d, args) => set.contains(d) || args.iter().any(|&a| self.ty_reaches(a, set, memo)),
-            Ty::Builtin(_, args) | Ty::Tuple(args) => args.iter().any(|&a| self.ty_reaches(a, set, memo)),
-            Ty::Array(t, _) => self.ty_reaches(*t, set, memo),
-            Ty::Fn(f) => f.params.iter().map(|p| p.1).chain([f.ret]).any(|t| self.ty_reaches(t, set, memo)),
-            _ => false,
-        };
-        memo.insert(ty, r);
-        r
+        let r = &memo[&ty];
+        out.unread |= r.unread;
+        out.keys.extend(&r.keys);
     }
 
-    /// A body has an expression or a local of a type that reaches `set`, or
-    /// refers to a def of it.
-    fn body_reaches(&self, b: &BodyInfo, set: &HashSet<DefId>, memo: &mut HashMap<TyId, bool>) -> bool {
-        b.expr_types.values().chain(b.locals.iter().map(|l| &l.ty)).any(|&t| self.ty_reaches(t, set, memo))
-            || b.targets.values().chain(b.hole_targets.values()).chain(b.pat_consts.values()).any(|t| match t {
+    /// The types of expressions and locals and the definitions referenced.
+    fn body_reaches(&self, b: &BodyInfo, held: &Held, memo: &mut HashMap<TyId, Reach>, out: &mut Reach) {
+        for &t in b.expr_types.values().chain(b.locals.iter().map(|l| &l.ty)) {
+            self.ty_reaches(t, held, memo, out);
+        }
+        for t in b.targets.values().chain(b.hole_targets.values()).chain(b.pat_consts.values()) {
+            match t {
                 Target::Fn { def, .. }
                 | Target::Method { def, .. }
                 | Target::Variant { def, .. }
-                | Target::Const { def, .. } => set.contains(def),
-                _ => false,
-            })
+                | Target::Const { def, .. } => out.include(held, *def),
+                _ => {}
+            }
+        }
     }
 }

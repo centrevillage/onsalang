@@ -308,6 +308,15 @@ impl<'p> Sema<'p> {
         Some(Some(foreign::report(RowId::RateAsType, cx.text, whole, vec![Fix::new(title, edits)])))
     }
 
+    fn const_reader(&self, by: DefId) -> (DefId, crate::Through) {
+        let declaration = !self.flat.is_empty()
+            && matches!(
+                self.a.def(by).kind,
+                DefKind::Const(_) | DefKind::Struct(_) | DefKind::Enum(_) | DefKind::Alias(_)
+            );
+        (by, if declaration { crate::Through::Declaration } else { crate::Through::Use })
+    }
+
     /// One type argument (S-24). `expect_const`: `Some(true)` for a `const`
     /// parameter, `Some(false)` for a type parameter, `None` when the entity
     /// has no declared kinds (builtins, aliases: only types are accepted).
@@ -340,7 +349,13 @@ impl<'p> Sema<'p> {
                 // names stage's (§15.1).
                 let names = crate::names::body::const_path_names(self.a, cx.m, (cx.ast, cx.text), cx.consts(), path);
                 let named = match names {
-                    Ok(records) => crate::constarg::path(self.a, (cx.m, cx.ast, cx.text), records.as_deref(), path),
+                    Ok(records) => crate::constarg::path(
+                        self.a,
+                        self.const_reader(cx.def),
+                        (cx.m, cx.ast, cx.text),
+                        records.as_deref(),
+                        path,
+                    ),
                     Err(d) => Err(crate::constarg::ConstErr::Report(d)),
                 };
                 // A constant with type arguments (`K[F32]`, `Rg.CAP[F32]`),
@@ -570,7 +585,13 @@ impl<'p> Sema<'p> {
             self.report(cx.def, d);
             return Err(ConstErr::Unknown);
         }
-        let rcx = crate::constarg::ConstCx { m: cx.m, ast: cx.ast, text: cx.text, names: &names.names };
+        let rcx = crate::constarg::ConstCx {
+            reader: self.const_reader(cx.def),
+            m: cx.m,
+            ast: cx.ast,
+            text: cx.text,
+            names: &names.names,
+        };
         let r = crate::constarg::expr(self.a, &rcx, e);
         names.names.all_reported(matches!(r, Ok(_) | Err(ConstErr::Unknown)), "the reader");
         r

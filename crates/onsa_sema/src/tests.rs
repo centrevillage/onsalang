@@ -171,3 +171,107 @@ fn the_role_marks_std() {
     assert!(a.modules.is_std(a.modules.roots[0]));
     assert!(!a.modules.is_std(a.modules.roots[1]));
 }
+
+#[test]
+fn const_needs_name_the_reader_and_the_kind_of_edge() {
+    use crate::Through::*;
+    let a = check(
+        "const M: U32 = 2 + 2\n\
+        struct Ring[const N: U32] { xs: [F32; N] }\n\
+        fn sig(xs: [F32; M]) -> F32 { xs[0] }\n\
+        fn body() -> [F32; 4] { [0.0; M] }\n\
+        fn arg(r: Ring[M]) -> F32 { r.xs[0] }\n\
+        const K: [F32; M] = [0.0; 4]\n",
+    );
+    assert_eq!(codes(&a), [Code::E0200; 4]);
+    assert_eq!(a.needs.len(), 4);
+    for (name, through) in [("sig", Use), ("body", Use), ("arg", Use), ("K", Declaration)] {
+        let n = a.needs.iter().find(|n| n.by == def(&a, name)).unwrap();
+        assert_eq!(n.through, through);
+        assert_eq!(n.key.def, def(&a, "M"));
+        assert!(n.key.args.is_empty());
+    }
+}
+
+#[test]
+fn const_inputs_supply_both_lengths_or_hold_both_reads() {
+    use crate::{ConstInputs, Given, analyze_on_with};
+    let p = pkg(&[(
+        "main",
+        "const M: U32 = 2 + 2\n\
+        fn sig() -> [F32; M] { [0.0; 4] }\n\
+        fn body() -> [F32; 4] { [0.0; M] }\n",
+    )]);
+    let first = analyze(&p);
+    assert_eq!(first.needs.len(), 2);
+    for given in [Given::U32(4), Given::Failed] {
+        let mut inputs = ConstInputs::default();
+        inputs.insert(first.needs[0].key.clone(), given);
+        let a = analyze_on_with(&p, &BASE, &inputs);
+        assert!(a.needs.is_empty());
+        assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+        if let Given::U32(_) = given {
+            let sig = a.def(def(&a, "sig")).as_fn().unwrap();
+            let body = def(&a, "body");
+            let f = a.def(body).as_fn().unwrap();
+            assert_eq!(sig.ret, f.ret);
+            assert_eq!(a.bodies.get(&body).unwrap().expr_types[&f.body.unwrap()], f.ret);
+        }
+    }
+}
+
+#[test]
+fn held_carries_needs_of_declarations_and_bodies_but_not_errors() {
+    let a = check(
+        "const MAX_DELAY: U32 = 2 + 2\n\
+        struct Echo { buf: [F32; MAX_DELAY] }\n\
+        fn total(e: Echo) -> F32 { e.buf[0] }\n\
+        const M: U32 = 2 + 2\n\
+        fn f() -> U32 {\n  let _ = [0.0; M]\n  0\n}\n\
+        pub fn g() -> U32 { f() }\n\
+        fn both(e: Echo) -> U32 { g() }\n\
+        fn bad(e: Echo) -> U32 { true }\n\
+        fn mixed(x: [F32; M]) -> U32 { true }\n",
+    );
+    let held = a.held();
+    assert_eq!(a.needs.len(), 3);
+    for (name, key) in [("Echo", "MAX_DELAY"), ("total", "MAX_DELAY"), ("f", "M"), ("g", "M")] {
+        let id = def(&a, name);
+        assert!(held.defs.contains(&id), "{name}");
+        let keys = &held.keys[&id];
+        assert_eq!(keys.len(), 1);
+        let n = &a.needs[*keys.first().unwrap()];
+        assert_eq!(n.key.def, def(&a, key));
+        assert_eq!(n.through == crate::Through::Declaration, key == "MAX_DELAY");
+    }
+    assert_eq!(held.keys[&def(&a, "both")].len(), 2);
+    for name in ["bad", "mixed"] {
+        let bad = def(&a, name);
+        assert!(a.failures.failed(bad) && held.defs.contains(&bad));
+        assert!(!held.keys.contains_key(&bad));
+    }
+}
+
+#[test]
+fn std_base_has_no_const_needs() {
+    let (_, base) = crate::fresh_std(&crate::std_files());
+    assert!(base.analysis.unwrap().needs.is_empty());
+}
+
+#[test]
+fn const_needs_key_the_closed_arguments_of_an_impl() {
+    use crate::TyKey;
+    use crate::ty::FloatKind;
+    let a = check(
+        "struct Rg[T, const N: U32] { a: [T; N] }\n\
+         impl[T, const N: U32] Rg[T, N] {\n  const CAP: U32 = N + 1\n}\n\
+         type R4 = Rg[[F32; 2], 4]\n\
+         type Four = [F32; R4.CAP]\n",
+    );
+    assert_eq!(codes(&a), [Code::E0200]);
+    assert_eq!(a.needs.len(), 1);
+    let n = &a.needs[0];
+    assert_eq!(n.by, def(&a, "Four"));
+    assert_eq!(n.through, crate::Through::Declaration);
+    assert_eq!(n.key.args, [TyKey::Array(Box::new(TyKey::Float(FloatKind::F32)), 2), TyKey::ConstVal(4)]);
+}

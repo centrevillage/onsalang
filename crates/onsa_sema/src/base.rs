@@ -67,6 +67,8 @@ impl Analysis {
 pub enum BaseError {
     /// The package is not the embedded std, the one package read back.
     NotEmbedded,
+    /// A computed constant would require another round of analysis.
+    Pending(Span),
     /// std alone has a diagnostic: a fresh analysis reports it, which reads
     /// the tree a std read back has not ([`Module::tree`]).
     Unusable,
@@ -128,7 +130,16 @@ impl Base {
     /// defs a flow makes are numbered after the user's in a fresh analysis,
     /// so a std with a flow needs another order (`ModId`, `DefId` the same).
     pub fn new(std: Arc<Package>) -> Base {
+        Self::checked(std).unwrap_or_else(|at| onsa_diag::internal::bug(Some(at), "std needs a computed constant"))
+    }
+
+    fn checked(std: Arc<Package>) -> Result<Base, Span> {
         let mut a = analyze(&std);
+        // Both fresh_std and the driver's build (std_bytes) come through here,
+        // before a diagnostic can discard the analysis.
+        if let Some(n) = a.needs.first() {
+            return Err(a.def(n.by).span);
+        }
         a.known.summaries.get_mut().clear();
         // No E0320 of a package renames a declaration of std (`crate::rename_fixes`).
         a.uses.get_mut().clear();
@@ -142,7 +153,7 @@ impl Base {
         let clean = std.modules.iter().all(|m| m.parsed.diagnostics.is_empty())
             && a.diagnostics.is_empty()
             && a.path_diagnostics.is_empty();
-        Base { std, analysis: clean.then_some(a) }
+        Ok(Base { std, analysis: clean.then_some(a) })
     }
 
     /// The bytes [`Base::decode`] reads: a head, each module but its text,
@@ -272,6 +283,11 @@ pub fn std_files() -> SharedFiles {
 
 /// The embedded std of `files` parsed, and its base.
 pub fn fresh_std(files: &SharedFiles) -> (Arc<Package>, Base) {
+    let std = parse_std(files);
+    (std.clone(), Base::new(std))
+}
+
+fn parse_std(files: &SharedFiles) -> Arc<Package> {
     let modules = files
         .files()
         .zip(std_modules())
@@ -280,15 +296,14 @@ pub fn fresh_std(files: &SharedFiles) -> (Arc<Package>, Base) {
             Module::new(segments, file, m.text.to_string(), parse_file(file, f.text()))
         })
         .collect();
-    let std = Arc::new(Package::std(modules));
-    (std.clone(), Base::new(std))
+    Arc::new(Package::std(modules))
 }
 
 /// The bytes a build embeds in the compiler (the build script of
 /// `onsa_driver`): those of the base of the embedded std. The seed 0 makes
 /// them the same in every build, and [`read_std`] reads them with any seed.
 pub fn std_bytes() -> Result<Vec<u8>, BaseError> {
-    with_seed(0, || fresh_std(&std_files()).1.encode())
+    with_seed(0, || Base::checked(parse_std(&std_files())).map_err(BaseError::Pending)?.encode())
 }
 
 /// The std embedded in the compiler and its base, from the bytes of a build
@@ -324,11 +339,17 @@ fn is_embedded(pkg: &Package) -> bool {
 /// back to for a package with another std or that writes in std's tables.
 /// The lock is held while the base is copied.
 pub fn analyze_on(pkg: &Package, base: &Mutex<Base>) -> Analysis {
+    analyze_on_with(pkg, base, &crate::ConstInputs::default())
+}
+
+/// Continue the base with the values already known for type positions.
+/// A fresh analysis after a fallback reads the same inputs.
+pub fn analyze_on_with(pkg: &Package, base: &Mutex<Base>, inputs: &crate::ConstInputs) -> Analysis {
     // Poisoned when a copy panicked: nothing writes the base under the lock,
     // so it is whole.
     let copy = base.lock().unwrap_or_else(PoisonError::into_inner).copy_for(pkg);
-    match copy.map(|a| run(pkg, a)) {
+    match copy.map(|a| run(pkg, a, inputs)) {
         Some(Ok(a)) => a,
-        Some(Err(Fallback)) | None => analyze(pkg),
+        Some(Err(Fallback)) | None => crate::fresh(pkg, inputs),
     }
 }

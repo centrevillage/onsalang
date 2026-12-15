@@ -18,6 +18,9 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let bytes = match onsa_diag::stack::run(|| catch_unwind(onsa_sema::std_bytes)) {
         Ok(Ok(bytes)) => bytes,
+        Ok(Err(onsa_sema::BaseError::Pending(at))) => {
+            onsa_diag::internal::bug(Some(at), "std needs a computed constant")
+        }
         Ok(Err(why)) => unusable(&format!("{why:?}")),
         Err(_) => unusable("the analysis panicked"),
     };

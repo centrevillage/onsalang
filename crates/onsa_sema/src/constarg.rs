@@ -8,14 +8,89 @@
 //! the nodes by the grammar (S-966).
 
 use onsa_diag::{Code, Diagnostic, Fix, Span, Stage};
-use onsa_syntax::ast::{Ast, ExprId, ExprKind, ItemKind, Lit, Path};
+use onsa_syntax::ast::{Ast, ExprId, ExprKind, ItemKind, Lit, Mode, Path};
 use onsa_syntax::constexpr::ConstForm;
 
 use crate::def::{DefKind, GenericKind};
 use crate::names::body::{BodyNames, PathRes};
 use crate::resolve::{Entity, NameKind, ResolveError};
-use crate::ty::{IntKind, Ty, TyId};
+use crate::ty::{BuiltinTy, EffectSet, FloatKind, IntKind, Len, Ty, TyId, Types};
 use crate::{Analysis, DefId, ModId};
+
+/// An instance of a constant, independent of the type numbers of a round.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ConstKey {
+    pub def: DefId,
+    pub args: Vec<TyKey>,
+}
+
+/// The closed arguments of an impl after impl_args and judge_args (§4.5).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TyKey {
+    Int(IntKind),
+    Float(FloatKind),
+    Bool,
+    Char,
+    Unit,
+    Array(Box<TyKey>, u32),
+    Tuple(Vec<TyKey>),
+    Named(DefId, Vec<TyKey>),
+    Builtin(BuiltinTy, Vec<TyKey>),
+    Fn { rt: bool, may_capture: bool, params: Vec<(Mode, TyKey)>, ret: Box<TyKey>, effects: EffectSet },
+    ConstVal(u32),
+}
+
+impl TyKey {
+    fn of(types: &Types, ty: TyId, at: Span) -> Self {
+        let key = |t| Self::of(types, t, at);
+        let keys = |ts: &[TyId]| ts.iter().copied().map(key).collect();
+        match types.get(ty) {
+            Ty::Int(k) => Self::Int(*k),
+            Ty::Float(k) => Self::Float(*k),
+            Ty::Bool => Self::Bool,
+            Ty::Char => Self::Char,
+            Ty::Unit => Self::Unit,
+            Ty::Array(t, Len::Const(n)) => Self::Array(Box::new(key(*t)), *n),
+            Ty::Tuple(ts) => Self::Tuple(keys(ts)),
+            Ty::Named(d, ts) => Self::Named(*d, keys(ts)),
+            Ty::Builtin(b, ts) => Self::Builtin(*b, keys(ts)),
+            Ty::Fn(f) => Self::Fn {
+                rt: f.rt,
+                may_capture: f.may_capture,
+                params: f.params.iter().map(|&(m, t)| (m, key(t))).collect(),
+                ret: Box::new(key(f.ret)),
+                effects: f.effects.clone(),
+            },
+            Ty::ConstVal(v) => Self::ConstVal(*v),
+            Ty::Param(_) | Ty::Var(_) | Ty::Error | Ty::Array(_, _) => {
+                onsa_diag::internal::bug(Some(at), "an undecided argument of a constant instance")
+            }
+        }
+    }
+}
+
+pub type ConstInputs = onsa_diag::hash::HashMap<ConstKey, Given>;
+
+#[derive(Clone, Copy, Debug)]
+pub enum Given {
+    U32(u32),
+    Failed,
+}
+
+/// Whether the read goes through a type declaration or a constant's
+/// declared type (§4.4, S-744).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Through {
+    Declaration,
+    Use,
+}
+
+#[derive(Clone, Debug)]
+pub struct Need {
+    pub key: ConstKey,
+    pub by: DefId,
+    pub through: Through,
+}
 
 /// The value of a constant expression in a type position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,8 +109,8 @@ pub(crate) enum ConstErr {
     /// `const` computed by an expression, `I32.BITS`): the diagnostic of the
     /// array lengths, for the caller to report or to say in its own words.
     Uncomputed(Diagnostic),
-    /// A constant whose unit failed in the syntax stage (S-59): its value was
-    /// not read, and its users get no diagnostic for it (R-71).
+    /// No value because its unit failed or its name was held as an error.
+    /// Its users get no diagnostic for it (§18.1, R-71).
     Unknown,
     /// An error (`Report`, `Uncomputed`) of a constant of the items `owners`
     /// (`impl`s), or of a node over such constants, which an error of one of
@@ -77,6 +152,7 @@ impl From<Diagnostic> for ConstErr {
 /// (a body's, or [`crate::names::body::const_names`]'; §15.1, D-15): of its
 /// names, its chains held as an error and its type arguments.
 pub(crate) struct ConstCx<'r> {
+    pub reader: (DefId, Through),
     pub m: ModId,
     pub ast: &'r Ast,
     pub text: &'r str,
@@ -98,13 +174,14 @@ pub(crate) fn expr(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<(ConstU3
 /// when it is held as an error), as [`expr`] reads a chain of names.
 pub(crate) fn path(
     a: &mut Analysis,
+    reader: (DefId, Through),
     at: (ModId, &Ast, &str),
     records: Option<&[PathRes]>,
     path: &Path,
 ) -> Result<(ConstU32, Option<DefId>), ConstErr> {
     let Some(records) = records else { return Err(ConstErr::Unknown) };
     let shown = path.span.text_in(at.2).to_string();
-    let got = settle(chain(a, at, records, path.segments.len(), (&path.segments[0].name, shown, path.span)))?;
+    let got = settle(chain(a, reader, at, records, path.segments.len(), (&path.segments[0].name, shown, path.span)))?;
     finish(got, path.span)
 }
 
@@ -188,7 +265,7 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
             }
             let records: Vec<PathRes> = c.names.iter().map_while(|(n, _)| cx.names.paths.get(n).cloned()).collect();
             let at = (&c.names[0].1.name[..], shown(), expr.span);
-            settle(chain(a, (cx.m, cx.ast, cx.text), &records, c.names.len(), at))
+            settle(chain(a, cx.reader, (cx.m, cx.ast, cx.text), &records, c.names.len(), at))
         }
         // `U32` has no prefix `-` (§3.4, S-228), but of the error type.
         ConstForm::Neg(x) => match node(a, cx, x)? {
@@ -246,6 +323,7 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
 /// names stage passes (its E0308).
 fn chain(
     a: &mut Analysis,
+    reader: (DefId, Through),
     (m, ast, text): (ModId, &Ast, &str),
     records: &[PathRes],
     len: usize,
@@ -273,7 +351,7 @@ fn chain(
                 Entity::Def(d) | Entity::Member(d) => Some(d),
                 _ => None,
             };
-            match of_entity(a, (m, ast, text), (entity, owner), (head, span))? {
+            match of_entity(a, reader, (m, ast, text), (entity, owner), (head, span))? {
                 Some(v) => Ok(Got::Val(ConstU32::Value(v), d)),
                 None => Err(not_constant(NameKind::of_named(entity, &a.defs, span), shown, span)),
             }
@@ -334,6 +412,7 @@ fn int_literal(value: u64, shown: String, span: Span) -> Result<Got, Diagnostic>
 /// ([`impl_args`]; `head` is the first name).
 pub(crate) fn of_entity(
     a: &mut Analysis,
+    reader: (DefId, Through),
     (m, ast, text): (ModId, &Ast, &str),
     (entity, owner): (Entity, Option<TyId>),
     (head, span): (&str, Span),
@@ -347,7 +426,7 @@ pub(crate) fn of_entity(
     if c.int_value.is_none() && a.partly_read(d) || a.decls.cyclic.contains(&d) || unread(a, d) {
         return Err(ConstErr::Unknown);
     }
-    value_of(a, (m, ast), (d, &def, c), owner, (head, found, span)).map_err(|e| match (e, def.owner) {
+    value_of(a, reader, (m, ast), (d, &def, c), owner, (head, found, span)).map_err(|e| match (e, def.owner) {
         (e @ (ConstErr::Report(_) | ConstErr::Uncomputed(_)), Some(o)) => ConstErr::OfOwner(vec![o], Box::new(e)),
         (e, _) => e,
     })
@@ -365,6 +444,7 @@ pub(crate) fn unread(a: &Analysis, d: DefId) -> bool {
 /// [`of_entity`] of the constant `d` (`def`, `c`), whose value is read.
 fn value_of(
     a: &mut Analysis,
+    reader: (DefId, Through),
     (m, ast): (ModId, &Ast),
     (d, def, c): (DefId, &crate::def::Def, &crate::def::ConstDef),
     owner: Option<TyId>,
@@ -404,21 +484,44 @@ fn value_of(
         Some(Ty::ConstVal(v)) => Some(u64::from(*v)),
         _ => None,
     });
-    match c.int_value.or(of_param) {
-        Some(v) => match u32::try_from(v) {
-            Ok(v) => Ok(Some(v)),
-            Err(_) => Err(Diagnostic::new(
+    read_value(a, reader, d, &given, c.int_value.or(of_param), found, span).map(Some)
+}
+
+/// The one source of a value in a type position. Until the driver resolves
+/// needs, a missing input still gives the reader its usual E0200.
+fn read_value(
+    a: &mut Analysis,
+    (by, through): (DefId, Through),
+    def: DefId,
+    args: &[TyId],
+    literal: Option<u64>,
+    found: String,
+    span: Span,
+) -> Result<u32, ConstErr> {
+    if let Some(v) = literal {
+        return u32::try_from(v).map_err(|_| {
+            Diagnostic::new(
                 Stage::Types,
                 Code::E0408,
                 span,
-                format!("the value of `{}` does not fit in `U32` (§4.5)", def.name),
+                format!("the value of `{}` does not fit in `U32` (§4.5)", a.def(def).name),
             )
             .with_found(found)
-            .into()),
-        },
-        None => Err(ConstErr::Uncomputed(
-            onsa_diag::unsupported::Feature::ComputedArrayLengths.diagnostic(Stage::Types, span, &[]).with_found(found),
-        )),
+            .into()
+        });
+    }
+    let key = ConstKey { def, args: args.iter().map(|&t| TyKey::of(&a.types, t, span)).collect() };
+    match a.inputs.get(&key) {
+        Some(Given::U32(v)) => Ok(*v),
+        Some(Given::Failed) => Err(ConstErr::Unknown),
+        None => {
+            a.needs.push(Need { key, by, through });
+            Err(ConstErr::Uncomputed(
+                onsa_diag::unsupported::Feature::ComputedArrayLengths
+                    .diagnostic(Stage::Types, span, &[])
+                    .with_found(found),
+            ))
+        }
     }
 }
 

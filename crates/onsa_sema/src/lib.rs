@@ -121,10 +121,11 @@ use onsa_diag::{Diagnostic, FileId, Span};
 use onsa_syntax::{Parsed, Tree};
 use serde::{Deserialize, Serialize};
 
-pub use base::{Base, BaseError, analyze_on, fresh_std, read_std, std_bytes, std_files};
+pub use base::{Base, BaseError, analyze_on, analyze_on_with, fresh_std, read_std, std_bytes, std_files};
 pub use body::{BodyInfo, Instance, LocalId, LocalInfo, LocalKind, Target};
 pub use cast::widens;
 pub use clock::{Clock, ClockName, ClockStage};
+pub use constarg::{ConstInputs, ConstKey, Given, Need, Through, TyKey};
 pub use consteval::ConstValue;
 pub use def::{Def, DefId, DefKind, ModId};
 pub use flow::{ClockInfo, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
@@ -138,6 +139,7 @@ pub use resolve::{Builtin, Entity, ModInfo, Modules, ResolveError};
 pub use rt::{CycleCall, RtCall, cycle_calls};
 pub use tables::DefTable;
 pub use ty::{Ty, TyId, Types};
+pub use unread::{Held, NeedIdx};
 
 /// One parsed source file (spec §15.1: one file = one module).
 #[derive(Debug)]
@@ -265,6 +267,11 @@ pub fn flatten(pkg: &Package) -> Vec<&Package> {
 /// Result of analysis (T2-1 .. T2-4). Everything the body checker needs.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Analysis {
+    /// Reads of constants with no value yet, in this analysis only.
+    #[serde(skip)]
+    pub needs: Vec<Need>,
+    #[serde(skip)]
+    inputs: ConstInputs,
     pub modules: Modules,
     pub defs: Vec<Def>,
     /// The declarations of effects ([`Def::declares_effect`]) of each name,
@@ -667,7 +674,11 @@ impl Analysis {
 
 /// Analyze a package and its dependencies (T2-1 .. T2-4).
 pub fn analyze(pkg: &Package) -> Analysis {
-    match run(pkg, Analysis::default()) {
+    fresh(pkg, &ConstInputs::default())
+}
+
+fn fresh(pkg: &Package, inputs: &ConstInputs) -> Analysis {
+    match run(pkg, Analysis::default(), inputs) {
         Ok(a) => a,
         Err(base::Fallback) => onsa_diag::internal::bug(None, "a fresh analysis fell back to itself"),
     }
@@ -676,9 +687,11 @@ pub fn analyze(pkg: &Package) -> Analysis {
 /// The stages of `pkg` on `a`, from its start (the one way of a fresh
 /// analysis and of a continued one): a continued one falls back when the
 /// package writes in the base ([`base::Fallback`]).
-fn run(pkg: &Package, a: Analysis) -> Result<Analysis, base::Fallback> {
+fn run(pkg: &Package, mut a: Analysis, inputs: &ConstInputs) -> Result<Analysis, base::Fallback> {
+    a.inputs = inputs.clone();
     let mut analysis = sig::collect_and_lower(pkg, a)?;
     stages::check_bodies(pkg, &mut analysis);
+    analysis.inputs = ConstInputs::default();
     Ok(analysis)
 }
 
