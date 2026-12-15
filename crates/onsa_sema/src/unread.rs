@@ -85,8 +85,10 @@ impl Analysis {
     }
 
     fn reached(&self, fragment: bool) -> Held {
-        let defs = (0..self.defs.len() as u32)
-            .map(DefId)
+        // The checked base cannot depend on a new definition. Walking its
+        // bodies here would read back all of std for a single failed unit.
+        let defs = self
+            .new_defs()
             .filter(|&id| {
                 self.def(id).derives().is_none()
                     || self.rt_unread(id)
@@ -105,17 +107,13 @@ impl Analysis {
         if fragment {
             // E0310 is on a use, not on the constants. Their initializers
             // can refer back to one another even through functions.
-            held.defs.extend(
-                (0..self.defs.len() as u32)
-                    .map(DefId)
-                    .filter(|&id| self.failures.failed(id) || self.const_in_import_cycle(id)),
-            );
+            held.defs.extend(self.new_defs().filter(|&id| self.failures.failed(id) || self.const_in_import_cycle(id)));
         }
         loop {
             let mut memo = self.held_alias_types();
             let mut more = Vec::new();
             let mut users = Vec::new();
-            for id in (0..self.defs.len() as u32).map(DefId) {
+            for id in self.new_defs() {
                 let mut r = Reach::default();
                 for t in self.declared_types(id) {
                     self.ty_reaches(t, &held, &mut memo, &mut r);

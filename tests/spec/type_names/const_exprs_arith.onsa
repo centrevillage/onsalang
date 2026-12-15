@@ -5,9 +5,8 @@
 // S-91, R-105 (§4.4, §4.5): `Al.N` with an alias in a constant expression with arithmetic (`[F32; Al.N * 2]`)
 // and a length that names a constant computed by an expression (`const K: U32 = Al.N`, then `[F32; K]`:
 // "初期化式で計算した定数は名前で使える"). A type is compared by the value of the length (`[F32; Al.N * 2]` is
-// `[F32; 8]` when `N` is 4). The alias in the names stage is U6 of W4-04; the grammar of constant expressions
-// in a length is W5-08 (today E0200, "expressions as array lengths"). The lengths that name a constant that a
-// literal initializes are in const_exprs.onsa. Everything here is right.
+// `[F32; 8]` when `N` is 4). The lengths that name a constant initialized with a literal
+// are in const_exprs.onsa. Everything here is right.
 
 pub struct Fx {
   gain: F32,

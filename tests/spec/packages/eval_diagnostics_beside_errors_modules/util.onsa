@@ -1,0 +1,28 @@
+// The module that `main` reads: the same kinds of units as in `main`, and the constants that `main` reads.
+use std.test.gen
+
+pub const ZERO: U32 = 0
+
+// The units that have an error of the checks.
+pub const UTIL_TYPED: U32 = true   //~ E0401
+
+pub fn util_dirty() -> U32 {
+  let flag: Bool = ZERO   //~ E0401
+  1 / ZERO
+}
+
+// The units of the evaluation stage that have no error.
+pub const UTIL_LOOP: U32 = util_reads()   //~ E0312
+
+fn util_reads() -> U32 {
+  UTIL_LOOP + 1
+}
+
+pub const UTIL_UNDERFLOWS: U32 = ZERO - 1   //~ E0419
+
+fn util_roll() -> U32 {
+  let _ = gen.u32(0, 3)   //~ E0200
+  3
+}
+
+pub const UTIL_ROLLED: U32 = util_roll()

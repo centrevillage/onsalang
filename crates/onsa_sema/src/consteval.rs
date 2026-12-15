@@ -84,11 +84,13 @@ fn fold(ck: &mut Checker<'_>, e: ExprId, overflow: &mut Option<IntKind>) -> Opti
                 // The first minus belongs to the literal (S-184). Check each
                 // result, even if a later minus would put it back in range.
                 let Ty::Int(k) = ck.ty(ck.shallow(ck.body_type(e)?)) else { return None };
-                if !(k.range().0..=k.range().1).contains(&-v) {
-                    *overflow = Some(k);
-                    return None;
+                match crate::int_ops::neg(k, v) {
+                    Ok(r) => Some(ConstValue::Int(r)),
+                    Err(_) => {
+                        *overflow = Some(k);
+                        None
+                    }
                 }
-                Some(ConstValue::Int(-v))
             }
             ConstValue::Float(v) => Some(ConstValue::Float(-v)),
             ConstValue::FloatText(t) => {

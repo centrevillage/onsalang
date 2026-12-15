@@ -9,8 +9,6 @@
 // and is named in a length. The value decides the type (`[F32; U8.BITS * 2]` is `[F32; 16]`). The value
 // of each is worked out by hand: U8.BITS is 8, U16.BITS is 16, U64.BITS is 64, so
 // 8 * 2 = 16, 8 + 16 = 24, 64 / 8 = 8, 64 % 24 = 16 and (16 - 8) * 4 = 32.
-// Evaluating an operation in a length is W9-03: today it is E0200 "constants computed by expressions as
-// array lengths", whatever the constants are, so this file waits for W9-03 as well as for R-136.
 
 const WORD: U32 = U64.BITS
 const LANES: U32 = WORD / U8.BITS

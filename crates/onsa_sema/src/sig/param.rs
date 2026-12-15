@@ -103,8 +103,8 @@ pub(crate) fn candidate(ast: &Ast, e: ExprId, ty: &Ty) -> Option<(Span, Fix)> {
         // `-0` is 0, and `-0.0` another value: no candidate.
         (ExprKind::Lit(Lit::Int { value, .. }), Ty::Float(_)) if *value != 0 || !negative => format!("{value}.0"),
         (ExprKind::Lit(Lit::Float { text }), Ty::Int(k)) if k.signed() || !negative => {
-            let (n, (lo, hi)) = (whole_value(text)?, k.range());
-            (lo..=hi).contains(&if negative { -n } else { n }).then(|| n.to_string())?
+            let n = whole_value(text)?;
+            k.in_range(if negative { -n } else { n }).then(|| n.to_string())?
         }
         _ => return None,
     };

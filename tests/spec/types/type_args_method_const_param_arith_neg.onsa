@@ -1,0 +1,59 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§18.1"]
+
+// S-239 (W5-10 U2b), the part of types/type_args_method_const_arith_neg.onsa that is not E0419 (W9-12 U2b/t): a const parameter of the function or the method
+// that is written in an operation of a const argument is E0417 (§4.5: "const の型パラメータを含む式（`[F32; N * 2]`、`N` は const の型パラメータ）は書けない
+// （E0417。定数式の規則の違反と同じコード）"), whatever the operation is and wherever the constant argument is written (a method, a function, the owner of an associated
+// constant), and the parameter alone is fine. The overflow and the division by zero are E0419 and are in the file this one is split from: an E0419 is worked out from the values
+// and an E0417 is judged by the form, in an earlier stage, so the two are not in one file. One error per item (P-01).
+
+pub struct Rg[T, const N: U32] {
+  d: [T; N],
+}
+
+impl[T, const N: U32] Rg[T, N] {
+  pub const CAP: U32 = N
+}
+
+pub struct V {
+  n: U8,
+}
+
+impl V {
+  pub fn cn[const N: U32](self) -> U32 {
+    N
+  }
+
+  pub fn outer[const M: U32](self) -> U32 {
+    self.cn::[M * 2]()                              //~ E0417
+  }
+
+  pub fn outer_left[const M: U32](self) -> U32 {
+    self.cn::[1 + M]()                              //~ E0417
+  }
+
+  pub fn outer_alone[const M: U32](self) -> U32 {
+    self.cn::[M]()
+  }
+}
+
+pub fn count[const N: U32]() -> U32 {
+  N
+}
+
+pub fn in_a_function[const P: U32]() -> U32 {
+  count::[P + 1]()                                  //~ E0417
+}
+
+pub fn in_parentheses[const P: U32]() -> U32 {
+  count::[(P) % 2]()                                //~ E0417
+}
+
+pub fn in_an_owner[const P: U32]() -> U32 {
+  Rg::[F32, P - 1].CAP                              //~ E0417
+}
+
+pub fn alone[const P: U32]() -> U32 {
+  count::[P]()
+}

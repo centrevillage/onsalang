@@ -924,11 +924,12 @@ impl<'a> Checker<'a> {
             && let Some(lit) = self.ast.negated_literal(e)
         {
             self.info.neg_literals.insert(e);
-            if let Some(item) = self
-                .deferred
-                .iter_mut()
-                .rev()
-                .find(|d| matches!(d.kind, DeferredKind::IntLit { lit: Some(l), .. } if l == lit))
+            if matches!(self.expr(lit).kind, ExprKind::Lit(Lit::Int { .. }))
+                && let Some(item) = self
+                    .deferred
+                    .iter_mut()
+                    .rev()
+                    .find(|d| matches!(d.kind, DeferredKind::IntLit { lit: Some(l), .. } if l == lit))
             {
                 item.span = span;
                 if let DeferredKind::IntLit { neg, .. } = &mut item.kind {

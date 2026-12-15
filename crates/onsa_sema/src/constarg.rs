@@ -167,7 +167,7 @@ pub(crate) struct ConstCx<'r> {
 /// constant expression of one name (in parentheses too) denotes.
 pub(crate) fn expr(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<(ConstU32, Option<DefId>), ConstErr> {
     let got = node(a, cx, e)?;
-    finish(got, cx.ast.expr(e).span)
+    finish(got)
 }
 
 /// A const argument written as a path (`Ring[F32, N]`, `G[T.BITS]`), from
@@ -183,16 +183,14 @@ pub(crate) fn path(
     let Some(records) = records else { return Err(ConstErr::Unknown) };
     let shown = path.span.text_in(at.2).to_string();
     let got = settle(chain(a, reader, at, records, path.segments.len(), (&path.segments[0].name, shown, path.span)))?;
-    finish(got, path.span)
+    finish(got)
 }
 
 /// What a node of a constant expression reads as, when it is no error.
 enum Got {
-    /// A literal or a constant (in parentheses too), or a const parameter.
-    Val(ConstU32, Option<DefId>),
-    /// An operation, whose value this version does not compute (K-05), over
-    /// constants of the items `owners` ([`Got::owners`]).
-    Op(Vec<DefId>),
+    /// Value, single named constant if any, and the owners of a folded
+    /// operation. An outer operation still depends on their headings.
+    Val(ConstU32, Option<DefId>, Vec<DefId>),
     /// The error type: a name held as an error, a constant of a failed unit
     /// in it (§18.1). The nodes above it report nothing.
     Unknown,
@@ -206,8 +204,8 @@ impl Got {
     /// back an error of a node over it (S-304), as of the constants' own.
     fn owners(&self, a: &Analysis) -> Vec<DefId> {
         match self {
-            Got::Val(_, Some(d)) => a.def(*d).owner.into_iter().collect(),
-            Got::Op(os) | Got::Uncomputed(ConstErr::OfOwner(os, _)) => os.clone(),
+            Got::Val(_, Some(d), _) => a.def(*d).owner.into_iter().collect(),
+            Got::Val(_, None, os) | Got::Uncomputed(ConstErr::OfOwner(os, _)) => os.clone(),
             _ => Vec::new(),
         }
     }
@@ -218,14 +216,10 @@ fn held(owners: Vec<DefId>, e: ConstErr) -> ConstErr {
     if owners.is_empty() { e } else { ConstErr::OfOwner(owners, Box::new(e)) }
 }
 
-/// The value of a whole constant expression at `span`, of what it reads as.
-fn finish(got: Got, span: Span) -> Result<(ConstU32, Option<DefId>), ConstErr> {
+/// The value of a whole constant expression.
+fn finish(got: Got) -> Result<(ConstU32, Option<DefId>), ConstErr> {
     match got {
-        Got::Val(v, d) => Ok((v, d)),
-        Got::Op(owners) => Err(held(
-            owners,
-            ConstErr::Uncomputed(onsa_diag::unsupported::Feature::ArrayLengthExprs.diagnostic(Stage::Types, span, &[])),
-        )),
+        Got::Val(v, d, _) => Ok((v, d)),
         Got::Unknown => Err(ConstErr::Unknown),
         Got::Uncomputed(e) => Err(e),
     }
@@ -273,17 +267,34 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId) -> Result<Got, ConstErr> {
             Got::Unknown => Ok(Got::Unknown),
             x => Err(held(x.owners(a), no_negative(shown(), expr.span).into())),
         },
-        ConstForm::Arith(lhs, rhs) => {
+        ConstForm::Arith(op, lhs, rhs) => {
             let (l, r) = (node(a, cx, lhs)?, node(a, cx, rhs)?);
             let owners = [l.owners(a), r.owners(a)].concat();
             match (l, r) {
                 (Got::Unknown, _) | (_, Got::Unknown) => Ok(Got::Unknown),
                 // A const parameter has no value to compute with (§4.5, S-50).
-                (Got::Val(ConstU32::Param(_), _), _) | (_, Got::Val(ConstU32::Param(_), _)) => Err(held(
+                (Got::Val(ConstU32::Param(_), ..), _) | (_, Got::Val(ConstU32::Param(_), ..)) => Err(held(
                     owners,
                     value_not_constant(shown(), "an operation on a const parameter", expr.span).into(),
                 )),
-                _ => Ok(Got::Op(owners)),
+                // Flow readers still defer the whole operation until B4.
+                _ if cx.reader.is_none() => {
+                    let d = onsa_diag::unsupported::Feature::ArrayLengthExprs.diagnostic(Stage::Types, expr.span, &[]);
+                    Ok(Got::Uncomputed(held(owners, ConstErr::Uncomputed(d))))
+                }
+                (u @ Got::Uncomputed(_), _) | (_, u @ Got::Uncomputed(_)) => Ok(u),
+                (Got::Val(ConstU32::Value(x), ..), Got::Val(ConstU32::Value(y), ..)) => {
+                    match crate::int_ops::checked(op, IntKind::U32, x.into(), y.into()) {
+                        Ok(v) => Ok(Got::Val(ConstU32::Value(v as u32), None, owners)),
+                        Err(p) => {
+                            let msg = format!(
+                                "the compile-time evaluation of this constant expression panicked: {} (§4.5, §6.6)",
+                                p.message()
+                            );
+                            Err(held(owners, Diagnostic::new(Stage::Types, Code::E0419, expr.span, msg).into()))
+                        }
+                    }
+                }
             }
         }
         // An integer literal, and a literal of another type (§4.5, S-966).
@@ -340,7 +351,7 @@ fn chain(
     }
     match records[len - 1] {
         PathRes::Local(_) => Err(value_not_constant(shown, "a local", span).into()),
-        PathRes::ConstParam(i) => Ok(Got::Val(ConstU32::Param(i), None)),
+        PathRes::ConstParam(i) => Ok(Got::Val(ConstU32::Param(i), None, Vec::new())),
         // Its value is the instantiation's (S-898); `const_values` is not
         // read, as of the representative type of its row.
         PathRes::BoundMember { member, .. } => match NameKind::of_named(Entity::Member(member), &a.defs, span) {
@@ -353,7 +364,7 @@ fn chain(
                 _ => None,
             };
             match of_entity(a, reader, (m, ast, text), (entity, owner), (head, span))? {
-                Some(v) => Ok(Got::Val(ConstU32::Value(v), d)),
+                Some(v) => Ok(Got::Val(ConstU32::Value(v), d, Vec::new())),
                 None => Err(not_constant(NameKind::of_named(entity, &a.defs, span), shown, span)),
             }
         }
@@ -399,7 +410,7 @@ pub(crate) fn value_not_constant(shown: String, noun: &str, span: Span) -> Diagn
 /// it does not fit in `U32`.
 fn int_literal(value: u64, shown: String, span: Span) -> Result<Got, Diagnostic> {
     match u32::try_from(value) {
-        Ok(v) => Ok(Got::Val(ConstU32::Value(v), None)),
+        Ok(v) => Ok(Got::Val(ConstU32::Value(v), None, Vec::new())),
         Err(_) => {
             let msg = format!("`{value}` does not fit in `U32`, the type of a constant expression (§4.5)");
             Err(Diagnostic::new(Stage::Types, Code::E0408, span, msg).with_found(shown))

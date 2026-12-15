@@ -1,0 +1,3 @@
+[package]
+name = "eval_diagnostics_beside_errors_modules"
+edition = "2026"

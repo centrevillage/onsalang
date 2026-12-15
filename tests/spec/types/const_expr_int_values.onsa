@@ -1,0 +1,151 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§3.1", "§3.4", "§6.6"]
+
+// S-228, S-713 (W9-12 U2b): the value of a constant expression that is a length or a const argument is worked out at compile time with
+// the operators `+ - * / %` on `U32` (§4.5: "値はコンパイル時に評価し、型は評価した値で比べる"), and the type is compared by that value. This file
+// has the values that the other cases of the operators (types/array_length_operations_fine.onsa, types/type_args_fn_const_arith.onsa, ...) do not:
+// the chains of one group are read from the left (§3.1: "左結合で可"), the division and the remainder cut towards zero in `U32`, the whole range of `U32`
+// is a value of a constant expression (`65535 * 65537` is `U32.MAX`), the names of every kind take part (a constant, the associated constant of a
+// type, `BITS`, a constant that is computed by an expression), the parentheses nest, and a length of an array that has the value of another
+// spelling is the same type. A `%` is the group of its own and does not mix with `+` or `*` without parentheses (§3.1), so it is parenthesized
+// where another operator is next to it. The values of the huge numbers are read as the const argument of `count` (a number, not an array); the
+// arrays are small. Every value is worked out by hand and is in the comment of its line.
+
+pub struct Ring[T, const N: U32] {
+  data: [T; N],
+}
+
+pub struct Holder {
+  tail: [F32; 6 - 3],
+}
+
+impl Holder {
+  pub const N: U32 = 6
+}
+
+type Frame = [F32; K * 2]
+
+pub struct Bundle {
+  frame: Frame,
+  tail: [F32; K - 1],
+}
+
+const K: U32 = 4
+const BIG: U32 = 4294967295
+const SIX: U32 = K + 2
+
+pub fn count[const N: U32]() -> U32 {
+  N
+}
+
+pub fn fill[const N: U32]() -> [F32; N] {
+  [0.0; N]
+}
+
+pub fn takes_twelve(a: [F32; 3 * 4]) -> U32 {
+  a.len()
+}
+
+pub fn makes_twelve() -> [F32; 6 + 6] {
+  [1.0; 12]
+}
+
+pub fn bundle() -> Bundle {
+  Bundle { frame: [0.0; 8], tail: [0.0; 3] }
+}
+
+test "the chains of one group are read from the left" {
+  // (10 - 3) - 2; from the right it would be 9
+  assert count::[10 - 3 - 2]() == 5
+  // (100 / 10) / 5; from the right it would be 50
+  assert count::[100 / 10 / 5]() == 2
+  // (8 / 2) * 3; from the right it would be 1
+  assert count::[8 / 2 * 3]() == 12
+  // (2 * 3) / 4 = 6 / 4; from the right it would be 0
+  assert count::[2 * 3 / 4]() == 1
+  // (20 - 5) + 3; from the right it would be 12
+  assert count::[20 - 5 + 3]() == 18
+  // ((1 + 2) - 3) + 4
+  assert count::[1 + 2 - 3 + 4]() == 4
+}
+
+test "the division and the remainder of U32" {
+  assert count::[7 / 2]() == 3
+  assert count::[9 / 10]() == 0
+  assert count::[7 % 2]() == 1
+  // the dividend is below the divisor
+  assert count::[3 % 5]() == 3
+  assert count::[6 % 3]() == 0
+  assert count::[4294967295 % 10]() == 5
+  assert count::[(7 / 2) * 2 + (7 % 2)]() == 7
+}
+
+test "the whole range of U32 is a value of a constant expression" {
+  assert count::[4294967295]() == 4294967295
+  // 2^32 - 1
+  assert count::[65535 * 65537]() == 4294967295
+  // 4294901760 + 65535
+  assert count::[(65536 * 65535) + 65535]() == 4294967295
+  assert count::[4294967295 - 4294967295 + 1]() == 1
+  assert count::[4294967295 / 65535]() == 65537
+  assert count::[(4294967295 - 1) / 2]() == 2147483647
+  assert count::[2147483647 + 2147483648]() == 4294967295
+  assert count::[BIG - K]() == 4294967291
+  assert count::[BIG / BIG]() == 1
+  assert count::[0 * BIG]() == 0
+  assert count::[BIG * 1]() == 4294967295
+  assert count::[(BIG - 1) + 1]() == 4294967295
+}
+
+test "the names of every kind take part" {
+  assert count::[U32.MAX - 1]() == 4294967294
+  assert count::[U32.MAX / 2 + 1]() == 2147483648
+  assert count::[U32.MIN + 7]() == 7
+  assert count::[U32.BITS - 1]() == 31
+  assert count::[U8.BITS * U16.BITS]() == 128
+  assert count::[Holder.N * K]() == 24
+  // a constant that is computed by an expression: SIX is 6
+  assert count::[SIX * 2 - K]() == 8
+  assert count::[SIX - 1]() == 5
+}
+
+test "the parentheses nest" {
+  // 3, 9, 10, 2, 4
+  assert count::[((((1 + 2) * 3) + 1) / 5) + 2]() == 4
+  // 20, 23, 46, 47
+  assert count::[(1 + (2 * (3 + (4 * 5))))]() == 47
+  assert count::[(((2)))]() == 2
+  assert count::[(K) * (K)]() == 16
+}
+
+test "an array whose length is an operation has the value of the operation" {
+  let a: [F32; 8] = [0.0; K * 2]
+  let b: [F32; K + K] = a
+  let c: [F32; 2 * 2 * 2] = b
+  assert c.len() == 8
+  let d: [F32; 5 - 3 + 1] = fill::[1 + 2]()
+  assert d.len() == 3
+  let e: [F32; 1 / 2] = []
+  assert e.len() == 0
+  let f: [F32; SIX * 2] = [2.0; 12]
+  assert f.len() == 12
+}
+
+test "a length of another spelling is the same type" {
+  assert takes_twelve(makes_twelve()) == 12
+  let g: [F32; 8] = fill::[16 / 2]()
+  let h: [F32; 8] = fill::[K * 2]()
+  assert g.len() == h.len()
+}
+
+test "the places of a type that hold an operation" {
+  let r: Ring[F32, K + 1] = Ring { data: [0.0; 5] }
+  let s: Ring[F32, 10 / 2] = r
+  assert s.data.len() == 5
+  assert bundle().frame.len() == 8
+  assert bundle().tail.len() == 3
+  let t: [F32; 3] = Holder { tail: [0.0; 3] }.tail
+  assert t.len() == 3
+}

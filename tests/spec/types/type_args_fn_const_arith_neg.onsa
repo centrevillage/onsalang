@@ -4,8 +4,7 @@
 
 // S-239 (W5-10 U2a): the value of a constant expression that is a const argument written after the name of a function is worked out at
 // compile time, and an overflow, an underflow and a division by zero are E0419 at the expression (§4.5: "溢れとゼロ除算は、その式の位置で E0419
-// （コンパイル時の評価の panic、§6.6）"). Kept apart from type_args_fn_const_neg.onsa: this version stops every constant expression with an
-// operator at E0200 (the same wait as types/array_length_operations_fine.onsa). One error per item (P-01).
+// （コンパイル時の評価の panic、§6.6）"). One error per item (P-01).
 
 pub fn count[const N: U32]() -> U32 {
   N

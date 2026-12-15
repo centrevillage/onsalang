@@ -6,7 +6,7 @@ use onsa_diag::Span;
 
 use crate::numeric::{float_of, int_of, math_f32, math_f64, mismatch, trunc_to_int};
 use crate::place::{ArgVal, Frame};
-use crate::value::{SpanRef, Value, in_range, int_value, slot, zero_array};
+use crate::value::{SpanRef, Value, int_value, slot, zero_array};
 use crate::{Interp, R, internal, panic};
 
 impl<'m> Interp<'m> {
@@ -122,7 +122,7 @@ impl<'m> Interp<'m> {
                 let [a] = args(prim, vs, span);
                 let x = int_of(a, *k, span);
                 let r = x.abs();
-                if !in_range(*k, r) {
+                if !k.in_range(r) {
                     return panic(span, format!("integer overflow in `abs({x})`"));
                 }
                 Ok(int_value(*k, r))
@@ -192,7 +192,7 @@ impl<'m> Interp<'m> {
                 }
                 // `MIN.rem_euclid(-1)` is 0; `MIN.div_euclid(-1)` does not fit (§3.4).
                 let r = if matches!(prim, Prim::DivEuclid(_)) { x.div_euclid(y) } else { x.rem_euclid(y) };
-                if !in_range(*k, r) {
+                if !k.in_range(r) {
                     return panic(span, format!("integer overflow in euclidean division of {x} by {y}"));
                 }
                 Ok(int_value(*k, r))
@@ -270,7 +270,7 @@ pub(crate) fn supports(p: &Prim) -> bool {
 /// whether the exact result `r` is a value of `k`, and it (0 when not).
 fn parts(k: IntKind, r: Option<i128>) -> Value {
     match r {
-        Some(r) if in_range(k, r) => Value::Tuple(vec![Value::Bool(true), int_value(k, r)]),
+        Some(r) if k.in_range(r) => Value::Tuple(vec![Value::Bool(true), int_value(k, r)]),
         _ => Value::Tuple(vec![Value::Bool(false), int_value(k, 0)]),
     }
 }

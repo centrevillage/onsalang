@@ -5,10 +5,7 @@
 // S-713 (a) (W4-04 U8b): the lengths of arrays that are constant expressions (§4.5: integer literals,
 // names of constants including the qualified ones and the associated constants of a concrete type,
 // `+ - * / %`, parentheses) are accepted wherever a length is written: the fine side of
-// kind_array_length_operations.onsa and kind_array_lengths.onsa. This version does not evaluate
-// the operations yet (E0200 "expressions as array lengths", W9-03), so the file is listed as
-// pending for that reason, and not for the kinds of the names. The constants are of type `U32`
-// (§4.5).
+// kind_array_length_operations.onsa and kind_array_lengths.onsa. The constants are of type `U32` (§4.5).
 
 pub struct P {
   x: I32,

@@ -14,7 +14,7 @@ fn in_form(ast: &Ast, e: ExprId) -> bool {
     match ast.const_form(e) {
         ConstForm::Chain(_) | ConstForm::Lit(_) | ConstForm::Error => true,
         ConstForm::Neg(x) => in_form(ast, x),
-        ConstForm::Arith(l, r) => in_form(ast, l) && in_form(ast, r),
+        ConstForm::Arith(_, l, r) => in_form(ast, l) && in_form(ast, r),
         ConstForm::Outside => false,
     }
 }

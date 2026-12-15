@@ -1,0 +1,158 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§6.6", "§18.1", "§3.4"]
+
+// S-228, S-713 (W9-12 U2b): the overflow, the underflow and the division by zero in the value of a constant expression that is a length or a const
+// argument are E0419 at the expression (§4.5: "溢れとゼロ除算は、その式の位置で E0419（コンパイル時の評価の panic、§6.6）"). negative/const_expr_eval.onsa
+// has the plain forms; this file has what it does not:
+//  - a step in the middle that leaves the range of `U32` is E0419 though the whole would fit: the value of an operation cannot leave the type (§3.4: "計算した値は型の
+//    範囲の外に出られず、出ようとする演算がその場で panic する"), so `(4294967295 + 1) - 1` and `(0 - 1) + 2` panic at the inner operation, and so does `2147483648 * 2 / 2`;
+//  - a divisor that is zero by a name (`ZERO`, `K - 4`), by an operation (`3 - 3`) or by an associated constant (`U32.MIN`), and `0 / 0` and `0 % 0`;
+//  - the largest values with a name (`BIG + 1`, `BIG * 2`, `U32.MAX + K`);
+//  - the places of a type that the heading and the body write: a field, a payload, an alias, the type of a `const`, an annotation, a function type,
+//    a nested array, a tuple and a type argument.
+// The unit of a heading stops at its first error (§18.1), so a signature with two bad lengths has one E0419, at the first. A unit that has an error of another code (the last
+// functions) does not stop the other units: the value of a length is worked out for every unit (§18.1: "単位どうしは独立に検査し"). One error per unit, so each form is its own unit.
+
+pub struct Ring[T, const N: U32] {
+  data: [T; N],
+}
+
+const ZERO: U32 = 0
+const K: U32 = 4
+const BIG: U32 = 4294967295
+
+// ---------------------------------------------------------------- a step in the middle
+
+pub fn overflow_then_back(x: [F32; (4294967295 + 1) - 1]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn underflow_then_up(x: [F32; (0 - 1) + 2]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn product_then_half(x: [F32; 2147483648 * 2 / 2]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn in_the_second_operand(x: [F32; 1 + (BIG + BIG - BIG)]) -> U32 {   //~ E0419
+  0
+}
+
+// ---------------------------------------------------------------- a divisor that is zero
+
+pub fn divide_by_a_name(x: [F32; K / ZERO]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn remainder_by_a_name(x: [F32; K % ZERO]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn divide_by_a_difference(x: [F32; 10 / (3 - 3)]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn remainder_by_a_difference(x: [F32; 10 % (K - 4)]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn divide_by_the_minimum(x: [F32; K / U32.MIN]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn zero_by_zero(x: [F32; 0 / 0]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn zero_remainder_of_zero(x: [F32; 0 % 0]) -> U32 {   //~ E0419
+  0
+}
+
+// ---------------------------------------------------------------- the largest values with a name
+
+pub fn one_above_a_named_maximum(x: [F32; BIG + 1]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn twice_a_named_maximum(x: [F32; BIG * 2]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn a_constant_times_the_maximum(x: [F32; K * BIG]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn the_maximum_of_the_type_and_a_name(x: [F32; U32.MAX + K]) -> U32 {   //~ E0419
+  0
+}
+
+// ---------------------------------------------------------------- the places of a type
+
+pub struct InAField {
+  data: [F32; 0 - 1],   //~ E0419
+}
+
+pub enum InAPayload {
+  Full([F32; K - 5]),   //~ E0419
+  Empty,
+}
+
+type InAnAlias = [F32; BIG + 1]   //~ E0419
+
+const IN_A_CONST_TYPE: [F32; 4 / 0] = [0.0; 4]   //~ E0419
+
+pub fn in_an_annotation() -> U32 {
+  let a: [F32; 0 - 1] = [0.0; 2]   //~ E0419
+  0
+}
+
+pub fn in_a_function_type(f: fn([F32; K - 5]) -> F32) -> F32 {   //~ E0419
+  1.0
+}
+
+pub fn in_a_nested_array(x: [[F32; 2 - 3]; 2]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn in_a_tuple(x: ([F32; 1 - 2], U32)) -> U32 {   //~ E0419
+  0
+}
+
+pub fn in_a_type_argument(x: Option[[F32; 0 - 1]]) -> U32 {   //~ E0419
+  0
+}
+
+pub fn in_a_const_argument_of_a_parameter(x: Ring[F32, K % ZERO]) -> U32 {   //~ E0419
+  0
+}
+
+// ---------------------------------------------------------------- one error per unit
+
+pub fn two_bad_lengths(
+  a: [F32; 0 - 1],   //~ E0419
+  b: [F32; 4 / 0],
+) -> U32 {
+  0
+}
+
+// ---------------------------------------------------------------- beside the errors of other units
+
+pub fn a_type_error() -> U32 {
+  true   //~ E0401
+}
+
+pub fn an_unknown_name() -> U32 {
+  missing + 1   //~ E0302
+}
+
+pub fn bad_length_beside_them(x: [F32; ZERO - 1]) -> U32 {   //~ E0419
+  0
+}
+
+// ---------------------------------------------------------------- the values that fit are no error
+
+pub fn fine(a: [F32; K + 1], r: Ring[F32, 2 + 2]) -> U32 {
+  a.len() + r.data.len()
+}

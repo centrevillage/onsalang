@@ -236,11 +236,10 @@ impl<'a> V<'a> {
                 if !ok {
                     return Err(self.err(Rule::V01, "literal type mismatch"));
                 }
-                if let (Lit::Int(v), TyKind::Int(k)) = (l, tys.kind(ty)) {
-                    let (lo, hi) = k.range();
-                    if *v < lo || *v > hi {
-                        return Err(self.err(Rule::V01, format!("literal {v} out of range for {}", k.name())));
-                    }
+                if let (Lit::Int(v), TyKind::Int(k)) = (l, tys.kind(ty))
+                    && !k.in_range(*v)
+                {
+                    return Err(self.err(Rule::V01, format!("literal {v} out of range for {}", k.name())));
                 }
             }
             ExprKind::Local(l) => {

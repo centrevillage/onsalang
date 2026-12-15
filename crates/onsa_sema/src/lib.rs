@@ -41,6 +41,7 @@ mod flow_tests;
 #[cfg(test)]
 mod fn_bang_tests;
 pub mod infer;
+pub mod int_ops;
 pub mod kind;
 #[cfg(test)]
 mod kind_tests;

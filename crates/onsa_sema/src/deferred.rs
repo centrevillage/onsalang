@@ -512,8 +512,7 @@ impl<'a> Checker<'a> {
             );
         }
         let v = if neg { -(value as i128) } else { value as i128 };
-        let (lo, hi) = k.range();
-        if lo <= v && v <= hi {
+        if k.in_range(v) {
             return Look::Done;
         }
         let hint = if self.infer.decided_by(&self.a.types, item.ty) == Some(Cause::Default) {

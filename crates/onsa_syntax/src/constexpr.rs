@@ -43,11 +43,31 @@ pub fn path_of(names: &[&Ident]) -> Path {
     Path { segments: names.iter().map(|&s| s.clone()).collect(), span: span_of(names) }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum IntOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
 impl BinOp {
     /// Whether it is an operator of a constant expression: `+ - * / %`
     /// (§4.5). The one table of them, for the syntax stage and `onsa_sema`.
     pub fn in_constant(self) -> bool {
-        matches!(self, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem)
+        self.int_op().is_some()
+    }
+
+    fn int_op(self) -> Option<IntOp> {
+        Some(match self {
+            Self::Add => IntOp::Add,
+            Self::Sub => IntOp::Sub,
+            Self::Mul => IntOp::Mul,
+            Self::Div => IntOp::Div,
+            Self::Rem => IntOp::Rem,
+            _ => return None,
+        })
     }
 }
 
@@ -59,7 +79,7 @@ pub enum ConstForm<'a> {
     /// A prefix `-`.
     Neg(ExprId),
     /// An operator of [`BinOp::in_constant`], with its operands.
-    Arith(ExprId, ExprId),
+    Arith(IntOp, ExprId, ExprId),
     /// A literal of any type: one not an integer is of the grammar, and an
     /// error of its type (E0401).
     Lit(&'a Lit),
@@ -111,13 +131,13 @@ impl Ast {
         use {ConstForm::Outside, ExprKind as K};
         match &self.expr(e).kind {
             K::Unary { op: UnOp::Neg, expr } => ConstForm::Neg(*expr),
-            K::Binary { op, lhs, rhs, .. } if op.in_constant() => ConstForm::Arith(*lhs, *rhs),
+            K::Binary { op, lhs, rhs, .. } => op.int_op().map_or(Outside, |op| ConstForm::Arith(op, *lhs, *rhs)),
             K::Lit(lit) => ConstForm::Lit(lit),
             K::Error => ConstForm::Error,
             // A chain whose head is no name (`f().x`), the other
             // operators, and every other form.
             K::Path(_) | K::Field { .. } | K::TypeArgs { .. } | K::TupleIndex { .. } | K::Unary { .. } => Outside,
-            K::Binary { .. } | K::Cast { .. } | K::Call { .. } | K::Index { .. } | K::Try(_) | K::Move(_) => Outside,
+            K::Cast { .. } | K::Call { .. } | K::Index { .. } | K::Try(_) | K::Move(_) => Outside,
             K::Tuple(_) | K::Array(_) | K::Repeat { .. } | K::Struct { .. } | K::Block(_) | K::If { .. } => Outside,
             K::Match { .. } | K::Closure { .. } | K::Handle { .. } | K::Unsafe(_) | K::Par { .. } => Outside,
             K::Range(_) | K::At { .. } | K::Feedback(_) | K::Hole => Outside,

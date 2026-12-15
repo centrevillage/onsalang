@@ -2,12 +2,12 @@
 // [test]
 // spec = ["§4.5", "§11.4", "§11.5"]
 
-// A value that is computed from constants (`K + 1`, `K * 2`) is a constant expression of the grammar (§4.5), but this version does not
-// evaluate it (S-50, K-05): E0200 wherever it is written, and the reader of the grammar passes the form on to it, with no other code. W9-03
-// evaluates it, and then this file is replaced by the cases of the values (self/const_exprs_arith.onsa and negative/const_expr_eval.onsa).
-// The places are the heading of an item (a parameter, a result, a field, an alias, the type of a `const`, a const argument) and
-// the repeat and the annotation of a body.
-// One error per unit (§18.1).
+// A value that is computed from constants (`K + 1`, `K * 2`, `K / 2`, `K % 3`, `(K + 1) * 2`) is a constant expression of the grammar
+// (§4.5). It is worked out at compile time and the type is compared by the value, so `[F32; K + 1]` is `[F32; 5]` (`K` is 4).
+// The places are the heading of an item (a parameter, a result, a field, an alias, a const argument) and the repeat and the
+// annotation of a body. The values of the cases of the evaluation (an overflow, a division by zero) are in
+// self/const_exprs_arith.onsa and negative/const_expr_eval.onsa. `values_agree` passes each value of the right length to the item
+// that has the computed length, so a wrong value of the evaluation would be an E0401 there.
 
 pub struct Ring[T, const N: U32] {
   data: [T; N],
@@ -25,66 +25,80 @@ fn g(a: U32) -> U32 {
   a
 }
 
-pub fn sum_in_a_parameter(x: [F32; K + 1]) -> F32 {   //~ E0200
+pub fn sum_in_a_parameter(x: [F32; K + 1]) -> F32 {
   1.0
 }
 
 pub fn sum_in_a_repeat() -> F32 {
-  let a = [0.0; K + 1]   //~ E0200
+  let a = [0.0; K + 1]
   a[0]
 }
 
-pub fn sum_in_a_result() -> [F32; K + 1] {   //~ E0200
-  [0.0; 4]
+pub fn sum_in_a_result() -> [F32; K + 1] {
+  [0.0; 5]
 }
 
 pub fn sum_in_an_annotation() -> F32 {
-  let _: [F32; K + 1] = [0.0; 4]   //~ E0200
+  let _: [F32; K + 1] = [0.0; 5]
   1.0
 }
 
-pub fn product_in_a_parameter(x: [F32; K * 2]) -> F32 {   //~ E0200
+pub fn product_in_a_parameter(x: [F32; K * 2]) -> F32 {
   1.0
 }
 
 pub fn product_in_a_repeat() -> F32 {
-  let a = [0.0; K * 2]   //~ E0200
+  let a = [0.0; K * 2]
   a[0]
 }
 
-type ProductInAnAlias = [F32; K * 2]   //~ E0200
+type ProductInAnAlias = [F32; K * 2]
 
-pub fn quotient_in_a_parameter(x: [F32; K / 2]) -> F32 {   //~ E0200
+pub fn quotient_in_a_parameter(x: [F32; K / 2]) -> F32 {
   1.0
 }
 
 pub fn quotient_in_a_repeat() -> F32 {
-  let a = [0.0; K / 2]   //~ E0200
+  let a = [0.0; K / 2]
   a[0]
 }
 
-pub fn quotient_in_a_const_argument(r: Ring[F32, K / 2]) -> U32 {   //~ E0200
+pub fn quotient_in_a_const_argument(r: Ring[F32, K / 2]) -> U32 {
   r.head
 }
 
-pub fn remainder_in_a_parameter(x: [F32; K % 3]) -> F32 {   //~ E0200
+pub fn remainder_in_a_parameter(x: [F32; K % 3]) -> F32 {
   1.0
 }
 
 pub fn remainder_in_a_repeat() -> F32 {
-  let a = [0.0; K % 3]   //~ E0200
+  let a = [0.0; K % 3]
   a[0]
 }
 
-pub fn nested_in_a_parameter(x: [F32; (K + 1) * 2]) -> F32 {   //~ E0200
+pub fn nested_in_a_parameter(x: [F32; (K + 1) * 2]) -> F32 {
   1.0
 }
 
 pub fn nested_in_a_repeat() -> F32 {
-  let a = [0.0; (K + 1) * 2]   //~ E0200
+  let a = [0.0; (K + 1) * 2]
   a[0]
 }
 
 pub struct NestedInAField {
-  a: [F32; (K + 1) * 2],   //~ E0200
+  a: [F32; (K + 1) * 2],
+}
+
+pub fn values_agree() -> F32 {
+  let _ = sum_in_a_parameter([0.0; 5])
+  let _ = product_in_a_parameter([0.0; 8])
+  let _ = quotient_in_a_parameter([0.0; 2])
+  let _ = remainder_in_a_parameter([0.0; 1])
+  let _ = nested_in_a_parameter([0.0; 10])
+  let r: Ring[F32, 2] = Ring { data: [0.0; 2], head: 0 }
+  let _ = quotient_in_a_const_argument(r)
+  let s: [F32; 5] = sum_in_a_result()
+  let p: ProductInAnAlias = [0.0; 8]
+  let n: NestedInAField = NestedInAField { a: [0.0; 10] }
+  s[0] + p[0] + n.a[0]
 }

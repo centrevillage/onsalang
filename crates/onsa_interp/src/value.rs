@@ -231,11 +231,6 @@ impl Value {
     }
 }
 
-pub fn in_range(k: IntKind, v: i128) -> bool {
-    let (lo, hi) = k.range();
-    lo <= v && v <= hi
-}
-
 /// Two's complement wraparound into the kind's range.
 pub fn wrap_int(k: IntKind, v: i128) -> i128 {
     let bits = k.bits();

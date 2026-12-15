@@ -1,0 +1,73 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§15.2", "§18.1"]
+
+// R-606 (W9-12): the diagnostics of the evaluation stage are those of a unit (§6.6, §18.1), so a unit that has no error of the checks has them
+// though another unit of the package has one. They are the E0312 of a constant that reads itself through a function (§6.6: "前の段で誤りを見つけた単位
+// （集まりの定数と届く関数）があれば循環に数えず" is about the units on the way, not about every unit of the package), the E0419 of an initializer that panics (§6.6),
+// the E0200 of a function of `std` that the evaluation does not give (§15.2: "使った位置で E0200 ... `onsa check` も報告する") and the E0312 of constants that read each
+// other by their names. The checks that fail here are a type (E0401, in a function, in a `const` and in a block), and an unknown name (E0302). A `const` that reads a unit that
+// has an error of the checks is an error value and has no diagnostic of its own, however it reads it (§18.1: "読めなかった部分は誤りの型として扱い、それを使う側
+// には診断を出さない"; the function that its initializer calls cannot be evaluated, and the evaluation of a unit that has an error is never run, §18.1: "Core への降下とビルド
+// ... の診断は、検査を全て通った単位にだけ出る"): `READS_DIRTY` would divide by zero if the body of `dirty` were run, and `READS_TYPED` would underflow if `TYPED` were a zero. The
+// same package with two modules is in packages/eval_diagnostics_beside_errors_modules.
+
+use std.test.gen
+
+const ZERO: U32 = 0
+
+// ---------------------------------------------------------------- the units that have an error of the checks
+
+pub fn wrong_type() -> U32 {
+  true   //~ E0401
+}
+
+pub fn unknown_name() -> U32 {
+  missing + 1   //~ E0302
+}
+
+const TYPED: U32 = true   //~ E0401
+
+pub fn dirty() -> U32 {
+  let flag: Bool = ZERO   //~ E0401
+  1 / ZERO
+}
+
+// ---------------------------------------------------------------- the units of the evaluation stage that have no error
+
+// A cycle through a function: one diagnostic, at the constant.
+const THROUGH_A_FUNCTION: U32 = reads_it()   //~ E0312
+
+fn reads_it() -> U32 {
+  THROUGH_A_FUNCTION + 1
+}
+
+// Two constants that read each other by their names: one diagnostic, at the first.
+const PING: U32 = PONG   //~ E0312
+
+const PONG: U32 = PING
+
+// An initializer that panics.
+const UNDERFLOWS: U32 = ZERO - 1   //~ E0419
+
+const DIVIDES: U32 = 4 / ZERO   //~ E0419
+
+// A function of `std` that the compile-time evaluation does not give, in what an initializer calls.
+fn roll() -> U32 {
+  let _ = gen.u32(0, 3)   //~ E0200
+  3
+}
+
+const ROLLED: U32 = roll()
+
+// ---------------------------------------------------------------- the readers of the units that have an error of the checks
+
+const READS_TYPED: U32 = TYPED - 1
+
+const READS_DIRTY: U32 = dirty()
+
+const READS_A_FAILED_READER: U32 = READS_DIRTY + READS_TYPED
+
+pub fn reads_them() -> U32 {
+  READS_TYPED + READS_DIRTY + READS_A_FAILED_READER + THROUGH_A_FUNCTION + PING + UNDERFLOWS + DIVIDES + ROLLED
+}

@@ -209,7 +209,7 @@ impl Graph<'_> {
                 self.read(w, &p, under);
             }
             ConstForm::Neg(x) => self.expr(w, x, value, under),
-            ConstForm::Arith(lhs, rhs) => {
+            ConstForm::Arith(_, lhs, rhs) => {
                 self.expr(w, lhs, value, under);
                 self.expr(w, rhs, value, under);
             }

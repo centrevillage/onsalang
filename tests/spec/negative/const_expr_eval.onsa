@@ -6,8 +6,7 @@
 // const argument) is the compile-time evaluation panic, at the expression (spec §4.5, §6.6;
 // S-228: `0 - 1` is an evaluation, not a `-` before an operand, so it is E0419 and not E0401).
 // The value is computed at compile time and the type is compared by the value, so the
-// arithmetic that fits is fine. The evaluation of a computed length is W9-03 (until then it is
-// E0200, K-05). One error per function (P-01).
+// arithmetic that fits is fine. One error per function (P-01).
 
 pub struct Ring[T, const N: U32] {
   data: [T; N],

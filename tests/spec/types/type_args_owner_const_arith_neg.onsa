@@ -4,9 +4,7 @@
 
 // S-239, S-329 (W5-10 U1a): the value of a constant expression that is a const argument written after the name of a type in
 // an expression is worked out at compile time, and an overflow, an underflow and a division by zero are E0419 at the expression
-// (§4.5: "溢れとゼロ除算は、その式の位置で E0419（コンパイル時の評価の panic、§6.6）"). Kept apart from type_args_owner_const_arg.onsa:
-// this version stops every constant expression with an operator at E0200 ("expressions as array lengths", the same wait as
-// types/array_length_operations_fine.onsa). One error per item (P-01).
+// (§4.5: "溢れとゼロ除算は、その式の位置で E0419（コンパイル時の評価の panic、§6.6）"). One error per item (P-01).
 
 pub struct Rg[T, const N: U32] {
   d: [T; N],

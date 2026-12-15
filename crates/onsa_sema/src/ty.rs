@@ -63,6 +63,11 @@ impl IntKind {
         matches!(self, IntKind::I8 | IntKind::I16 | IntKind::I32 | IntKind::I64)
     }
 
+    pub fn in_range(self, v: i128) -> bool {
+        let (lo, hi) = self.range();
+        lo <= v && v <= hi
+    }
+
     /// Inclusive range of values.
     pub fn range(self) -> (i128, i128) {
         let b = self.bits();

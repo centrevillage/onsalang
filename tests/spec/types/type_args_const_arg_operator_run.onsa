@@ -5,8 +5,7 @@
 
 // S-329 (W5-24 U6a): a const argument that starts with the name of a constant with type arguments and goes on with
 // arithmetic operators, and the operators around a nested one (§4.5: "算術の演算子（`+ - * / %`）と前置の `-`、括弧からなる").
-// The syntax is U6a; the value of an operator in a length or a const argument is an E0200 of a later stage (the same wait as
-// types/type_args_const_bare_arg_operator.onsa), so these are cases of their own. The values are worked out by hand
+// The values are worked out by hand
 // (`CAP` is the const parameter `N`): 2 + 3 = 5, (2 + 1) * 2 = 6, 9 - 4 = 5, 9 / 2 = 4, 9 % 4 = 1, (2 + 1) * 2 = 6,
 // 3 * 2 = 6, and 2 * 2 + 1 = 5.
 

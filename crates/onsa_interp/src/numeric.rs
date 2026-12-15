@@ -1,11 +1,12 @@
 //! The rules of the numbers (spec §3.3, §3.4, S-25) and the checks of the
 //! types of values (R-92 (1)).
 
+use onsa_core::int_ops::{self, IntOp};
 use onsa_core::prim::MathFn;
 use onsa_core::{BinOp, CmpOp, FloatKind, IntKind, Overflow, TyKind, UnOp};
 use onsa_diag::Span;
 
-use crate::value::{self, Value, clamp_int, in_range, int_value, wrap_int};
+use crate::value::{self, Value, clamp_int, int_value, wrap_int};
 use crate::{Interp, R, internal, panic};
 
 impl<'m> Interp<'m> {
@@ -18,11 +19,10 @@ impl<'m> Interp<'m> {
             (UnOp::Neg, v) => {
                 let k = int_kind_of(&v, span);
                 let i = int_of(&v, k, span);
-                let r = -i;
-                if !in_range(k, r) {
-                    return panic(span, format!("integer overflow in `-{i}`"));
+                match int_ops::neg(k, i) {
+                    Ok(r) => int_value(k, r),
+                    Err(p) => return panic(span, p.message()),
                 }
-                int_value(k, r)
             }
             (UnOp::Not, Value::Bool(b)) => Value::Bool(!b),
             (UnOp::Not, v) => {
@@ -79,24 +79,11 @@ impl<'m> Interp<'m> {
         };
         let bits = k.bits() as i128;
         let r = match op {
-            BinOp::Add | BinOp::Sub | BinOp::Mul => return arith(op, overflow, k, x, y, span),
-            BinOp::Div => {
-                if y == 0 {
-                    return panic(span, "division by zero");
-                }
-                let q = x / y;
-                if !in_range(k, q) {
-                    return panic(span, format!("integer overflow in `{x} / {y}`"));
-                }
-                q
-            }
-            // `MIN % -1` is 0 (spec §3.4, R-19): only a zero divisor panics.
-            BinOp::Rem => {
-                if y == 0 {
-                    return panic(span, "division by zero");
-                }
-                x % y
-            }
+            BinOp::Add => return arith(IntOp::Add, overflow, k, x, y, span),
+            BinOp::Sub => return arith(IntOp::Sub, overflow, k, x, y, span),
+            BinOp::Mul => return arith(IntOp::Mul, overflow, k, x, y, span),
+            BinOp::Div => return arith(IntOp::Div, overflow, k, x, y, span),
+            BinOp::Rem => return arith(IntOp::Rem, overflow, k, x, y, span),
             BinOp::BitAnd => x & y,
             BinOp::BitOr => x | y,
             BinOp::BitXor => x ^ y,
@@ -156,7 +143,7 @@ impl<'m> Interp<'m> {
                 }
             }
             (TyKind::Int(fk), TyKind::Int(k)) => match int_of(&v, *fk, span) {
-                i if in_range(*k, i) => int_value(*k, i),
+                i if k.in_range(i) => int_value(*k, i),
                 i => internal(span, format!("the cast of {i} to `{}` loses information", k.name())),
             },
             _ => internal(span, "a cast that is not a widening of numbers"),
@@ -164,30 +151,21 @@ impl<'m> Interp<'m> {
     }
 }
 
-/// `x + y`, `x - y`, `x * y` on integers of kind `k` (spec §3.4, R-04). The
-/// exact result when `i128` holds it, which it does for every sum and
-/// difference of 64-bit values and every product but one of two `U64`s above
-/// 2^127; such a product is beyond every type, and positive.
-fn arith(op: BinOp, overflow: Overflow, k: IntKind, x: i128, y: i128, span: Span) -> R<Value> {
-    let (exact, wrapped, sym) = match op {
-        BinOp::Add => (x.checked_add(y), x.wrapping_add(y), "+"),
-        BinOp::Sub => (x.checked_sub(y), x.wrapping_sub(y), "-"),
-        BinOp::Mul => (x.checked_mul(y), x.wrapping_mul(y), "*"),
-        _ => internal(span, "not an arithmetic operator"),
+fn arith(op: IntOp, overflow: Overflow, k: IntKind, x: i128, y: i128, span: Span) -> R<Value> {
+    if overflow == Overflow::Checked {
+        return match int_ops::checked(op, k, x, y) {
+            Ok(r) => Ok(int_value(k, r)),
+            Err(p) => panic(span, p.message()),
+        };
+    }
+    // Only a product of two U64s can exceed i128, and then it is positive.
+    let (exact, wrapped) = match op {
+        IntOp::Add => (x.checked_add(y), x.wrapping_add(y)),
+        IntOp::Sub => (x.checked_sub(y), x.wrapping_sub(y)),
+        IntOp::Mul => (x.checked_mul(y), x.wrapping_mul(y)),
+        IntOp::Div | IntOp::Rem => internal(span, "unchecked division or remainder"),
     };
-    let r = match (overflow, exact) {
-        // Modulo 2^128, so modulo 2^(bit width) too.
-        (Overflow::Wrap, _) => wrap_int(k, wrapped),
-        (Overflow::Sat, Some(r)) => clamp_int(k, r),
-        (Overflow::Sat, None) => {
-            let (lo, hi) = k.range();
-            if (x < 0) != (y < 0) { lo } else { hi }
-        }
-        (Overflow::Checked, Some(r)) if in_range(k, r) => r,
-        (Overflow::Checked, _) => {
-            return panic(span, format!("integer overflow in `{x} {sym} {y}` ({})", k.name()));
-        }
-    };
+    let r = if overflow == Overflow::Wrap { wrap_int(k, wrapped) } else { clamp_int(k, exact.unwrap_or(i128::MAX)) };
     Ok(int_value(k, r))
 }
 
