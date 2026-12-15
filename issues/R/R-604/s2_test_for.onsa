@@ -1,0 +1,15 @@
+use std.test.{Gen}
+use std.test.gen
+
+fn n(x: U32) -> U32 {
+  var s: U32 = x
+  for i in 5 ..< 0 {
+    let _ = gen.u32(0, 9)
+    s = s + i
+  }
+  s
+}
+
+test "t" {
+  assert n(1) == 1
+}

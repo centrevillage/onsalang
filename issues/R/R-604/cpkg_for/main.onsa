@@ -1,0 +1,11 @@
+use std.dsp.test.assert_near
+
+@export
+pub fn f(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 5 ..< 0 {
+    assert_near(x, 1.0, 0.5)
+    s = s + i
+  }
+  x + (s as F64)
+}
