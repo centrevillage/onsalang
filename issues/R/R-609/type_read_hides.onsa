@@ -1,0 +1,14 @@
+fn wrong() -> U32 { 1 }
+const LOOP_TWO: U32 = first()
+fn first() -> U32 { second() + 1 }
+fn second() -> U32 { LOOP_TWO }
+const ZERO: U32 = 0
+const BIG: U32 = 4294967295
+const XS: [U32; 3] = [1, 2, 3]
+const OVERFLOWS: U32 = BIG + 1
+const DIVIDES: U32 = 7 / ZERO
+const REMAINDER: U32 = 7 % ZERO
+const PAST_END: U32 = XS[ZERO + 5]
+pub flow failed_length(x: F32 at sample) -> F32 at sample {
+  delay~(x, OVERFLOWS)
+}

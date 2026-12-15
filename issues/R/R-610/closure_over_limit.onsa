@@ -1,0 +1,24 @@
+type A1 = (A0, A0)
+type Z1 = (Z0, Z0)
+type A2 = (A1, A1)
+type Z2 = (Z1, Z1)
+type A3 = (A2, A2)
+type Z3 = (Z2, Z2)
+type A4 = (A3, A3)
+type Z4 = (Z3, Z3)
+type A5 = (A4, A4)
+type Z5 = (Z4, Z4)
+type A6 = (A5, A5)
+type Z6 = (Z5, Z5)
+type A7 = (A6, A6)
+type Z7 = (Z6, Z6)
+type A8 = (A7, A7)
+type Z8 = (Z7, Z7)
+type A9 = (A8, A8)
+type Z9 = (Z8, Z8)
+type A10 = (A9, A9)
+type Z10 = (Z9, Z9)
+pub fn closure_over(x: (Z10, A10), k: U8) -> U32 {
+  let _ = fn(a: (Z10, A10)) -> U8 { 0 }  //~ E0422
+  0
+}

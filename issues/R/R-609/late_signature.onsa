@@ -1,0 +1,3 @@
+struct T: Default { x: U32 = true }
+fn read(s: Str) -> T { T.default() }
+pub fn independent(s: Str) -> U32 { 0 }

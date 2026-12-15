@@ -1,0 +1,7 @@
+struct T: Default { x: U32 = true }
+fn read() -> T {
+  let t = T.default()
+  let _ = "marker"
+  t
+}
+pub fn independent(s: Str) -> U32 { 0 }
