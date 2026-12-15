@@ -370,13 +370,13 @@ note = "W9-03 U3: 初期化式の中の無名関数の `return`・`?` は通る�
 [[pending]]
 kind = "test-case"
 target = "tests/spec/negative/eval_diagnostics_beside_check_errors.onsa"
-reasons = ["R-606"]
+reasons = ["R-606", "S-1362"]
 until = "W9-12"
-note = "R-606 は利用者の判断待ち（§18.2 の `onsa check` の行と §6.6 の関数を経る循環の一文で読みが割れる）。今はパッケージに検査の誤りがあれば評価の段の診断を出さない"
+note = "W9-12 の B4b（S-1362、R-606）: 検査を全て通った単位の評価の段の診断を、他の単位の検査の誤りに関わらず出す。今はパッケージに検査の誤りがあれば出さない"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/packages/eval_diagnostics_beside_errors_modules"
-reasons = ["R-606"]
+reasons = ["R-606", "S-1362"]
 until = "W9-12"
-note = "R-606 は利用者の判断待ち（§18.2 の `onsa check` の行と §6.6 の関数を経る循環の一文で読みが割れる）。今はパッケージに検査の誤りがあれば評価の段の診断を出さない"
+note = "W9-12 の B4b（S-1362、R-606）: 検査を全て通った単位の評価の段の診断を、他の単位の検査の誤りに関わらず出す。今はパッケージに検査の誤りがあれば出さない"
