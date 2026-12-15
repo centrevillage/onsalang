@@ -38,6 +38,9 @@ use std::path::{Path, PathBuf};
 
 use onsa_interp::{Interp, Value};
 
+#[path = "precision/musl.rs"]
+mod musl;
+
 /// The target of spec §13.4 (F32 and F64).
 const TARGET_ULP: u64 = 2;
 const MAGIC: &[u8] = b"ONSAPREC";
