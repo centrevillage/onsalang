@@ -179,7 +179,7 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 kind = "test-case"
 target = "tests/spec/negative/const_depth_flow.onsa"
 reasons = ["S-102", "S-222"]
-until = "W9-03"
+until = "W9-14"
 note = "定数のクロックの式と @param の値が上限 128 を超えたときの E0419。@param の値の関数の呼び出しは W9-03 まで E0200（W7-13 U4b）。定数だけを引数にする関数の呼び出しは W9-03 まで init の欄に巻き上げて init で評価する（W7-05 U1）ので、上限を超えても診断が無い"
 
 # --- W2-07/t: 黙って誤る降下を止める（2026-10-08）
@@ -196,7 +196,7 @@ note = "定数のクロックの式と @param の値が上限 128 を超えた�
 kind = "test-case"
 target = "tests/spec/negative/const_expr_eval.onsa"
 reasons = ["S-228"]
-until = "W9-03"
+until = "W9-12"
 note = "定数式の溢れとゼロ除算は E0419（0 - 1、4 / 0、65536 * 65536）。計算で決まる長さの評価は W9-03（今は E0200 / E0002）"
 
 # --- W2-06/b: 実装の担当が足した事例のうち、後の作業を待つもの（2026-10-08）
@@ -249,21 +249,21 @@ note = "使用の位置の E0200 は出る。`Buf` の型の E0200 が最初に�
 kind = "test-case"
 target = "tests/spec/self/const_exprs_arith.onsa"
 reasons = ["S-50", "S-595"]
-until = "W9-03"
+until = "W9-12"
 note = "`Self.N * 2`・計算した定数を長さに書く形。`Self` の解決（W4-04 U6）の後も、計算で決まる長さは W9-03 まで E0200（K-05 の (a)）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/type_names/const_exprs_arith.onsa"
 reasons = ["S-50", "S-91"]
-until = "W9-03"
+until = "W9-12"
 note = "`Al.N * 2`・計算した定数・`Word.BITS` を長さに書く形。別名の解決（W4-04 U6）の後も、計算で決まる長さは W9-03 まで E0200（K-05 の (a)）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/array_length_operations_fine.onsa"
 reasons = ["S-713"]
-until = "W9-03"
+until = "W9-12"
 note = "演算を含む定数式の長さの正例が E0200「expressions as array lengths」（W4-04 U8b/t。`type_names/const_exprs_arith.onsa` と同じ待ち）"
 
 [[pending]]
@@ -277,14 +277,14 @@ note = "E0320 の候補が宣言だけを改名し、使用箇所に E0302 な�
 kind = "fix-contract"
 target = "tests/spec/fixes/e0320_uses_param_value.onsa:19:7 E0320 fix1"
 reasons = ["S-82", "R-87"]
-until = "W9-03"
+until = "W9-14"
 note = "E0320 の候補の後に、@param の値の const の名前の E0200（W7-13 U4b、W9-03 まで）が残る（S-82、R-87 (5)。W4-04 U9）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/fixes/e0320_uses_param_value.onsa"
 reasons = ["R-216", "S-632"]
-until = "W9-03"
+until = "W9-14"
 note = "@param の値に const の名前を書くと W9-03 まで E0200「the value of the `@param` key … other than a literal」（W7-13 U4b、R-216）"
 
 [[pending]]
@@ -307,28 +307,28 @@ note = "@latency が無い属性の E0005（W10-08）"
 kind = "test-case"
 target = "tests/spec/flow_semantics/scalar_assoc_const_param.onsa"
 reasons = ["R-216"]
-until = "W9-03"
+until = "W9-14"
 note = "@param の値に書いた関連定数（F32.PI など）が W9-03 まで E0200「the value of the `@param` key … other than a literal」（W7-13 U4b）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/negative/scalar_assoc_const_param_errors.onsa"
 reasons = ["R-216"]
-until = "W9-03"
+until = "W9-14"
 note = "@param の値の関連定数が W9-03 まで E0200（W7-13 U4b）。型の合わない E0401 の四つは通り、値の制約の E0809 と E0419 が E0200 になる"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/negative/scalar_assoc_const_length_overflow.onsa"
 reasons = ["S-713"]
-until = "W9-03"
+until = "W9-12"
 note = "長さの演算の溢れ（E0419）が、演算を含む長さの E0200「expressions as array lengths」"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/scalar_bits_array_length_operations.onsa"
 reasons = ["S-713"]
-until = "W9-03"
+until = "W9-12"
 note = "BITS を含む演算の長さと計算した定数の長さが E0200（expressions as array lengths・constants computed by expressions）"
 
 # --- W5-02 U6（2026-11-03）
@@ -339,14 +339,14 @@ note = "BITS を含む演算の長さと計算した定数の長さが E0200（e
 kind = "test-case"
 target = "tests/spec/types/type_args_owner_const_arith.onsa"
 reasons = ["S-713", "S-239"]
-until = "W9-03"
+until = "W9-12"
 note = "式の中の型引数の const 引数に演算のある定数式（`Rg::[F32, 2 + 2].CAP`）。演算を含む長さと const 引数は今 E0200（types/array_length_operations_fine.onsa と同じ待ち）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/type_args_owner_const_arith_neg.onsa"
 reasons = ["S-713", "S-239"]
-until = "W9-03"
+until = "W9-12"
 note = "式の中の型引数の const 引数の、溢れとゼロ除算の E0419。演算を含む定数式は今 E0200"
 
 # --- W5-10 U1b: 定数式の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
@@ -354,14 +354,14 @@ note = "式の中の型引数の const 引数の、溢れとゼロ除算の E041
 kind = "test-case"
 target = "tests/spec/types/type_args_const_arith.onsa"
 reasons = ["S-713", "S-329"]
-until = "W9-03"
+until = "W9-12"
 note = "定数式の中の `Rg::[F32, 4].CAP` に演算が続く長さと const 引数。演算を含む長さと const 引数は今 E0200（types/array_length_operations_fine.onsa と同じ待ち）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/type_args_const_in_const_length.onsa"
 reasons = ["S-713", "S-329"]
-until = "W9-03"
+until = "W9-12"
 note = "初期化式に `Rg::[F32, 4].CAP` を書いた定数を長さに使う形。計算した定数の長さは今 E0200"
 
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
@@ -369,28 +369,28 @@ note = "初期化式に `Rg::[F32, 4].CAP` を書いた定数を長さに使う�
 kind = "test-case"
 target = "tests/spec/types/type_args_fn_const_arith.onsa"
 reasons = ["S-713", "S-239"]
-until = "W9-03"
+until = "W9-12"
 note = "関数自身の型引数の const 引数に演算のある定数式（`fill::[2 + 2]()`）。演算を含む const 引数は今 E0200（types/type_args_owner_const_arith.onsa と同じ待ち）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/type_args_fn_const_arith_neg.onsa"
 reasons = ["S-713", "S-239"]
-until = "W9-03"
+until = "W9-12"
 note = "関数自身の型引数の const 引数の、溢れとゼロ除算の E0419。演算を含む定数式は今 E0200"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/type_args_method_const_arith.onsa"
 reasons = ["S-713", "S-239"]
-until = "W9-03"
+until = "W9-12"
 note = "メソッド自身の型引数の const 引数に演算のある定数式。演算を含む const 引数は今 E0200（types/type_args_fn_const_arith.onsa と同じ待ち）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/type_args_method_const_arith_neg.onsa"
 reasons = ["S-713", "S-239"]
-until = "W9-03"
+until = "W9-12"
 note = "メソッド自身の型引数の const 引数の演算の誤り（E0417、E0419）。演算を含む const 引数は今 E0200"
 
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
@@ -398,14 +398,14 @@ note = "メソッド自身の型引数の const 引数の演算の誤り（E0417
 kind = "test-case"
 target = "tests/spec/types/type_args_const_arg_operator_run.onsa"
 reasons = ["S-329", "S-239"]
-until = "W9-03"
+until = "W9-12"
 note = "U6a の構文は W5-24。演算を含む長さと const 引数は今 E0200（types/type_args_const_bare_arg_operator.onsa と同じ待ち）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/types/type_args_const_bare_arg_operator.onsa"
 reasons = ["S-329"]
-until = "W9-03"
+until = "W9-12"
 note = "W5-16 U1d から控えにしていた事例を W5-24 U6a で戻した（const 引数の `X::[…]`・`X[a, b]`、85 段の高さ）。演算を含む長さは W9-03 まで E0200。"
 
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
@@ -413,28 +413,28 @@ note = "W5-16 U1d から控えにしていた事例を W5-24 U6a で戻した（
 kind = "test-case"
 target = "tests/spec/negative/flow_const_neg_until_w9_03.onsa"
 reasons = ["S-228", "S-132", "R-195"]
-until = "W9-03"
+until = "W9-12"
 note = "flow の定数式の評価: ONE - 2 は E0419、ONE - 1 は E0808、計算した長さは W9-03 まで E0200（FlowConstExprs）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/negative/flow_delay_const_expression_w9_03.onsa"
 reasons = ["R-195"]
-until = "W9-03"
+until = "W9-12"
 note = "遅延の長さの定数式（TWO - 1、TWO + 1）の値が W9-03 まで E0200（FlowConstExprs）。`flow_delay_one.onsa` から W7-06 U2/t で分けた"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/flow_clock/derived_clock_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
-until = "W9-03"
+until = "W9-12"
 note = "導くクロックの N の算術（`(sample / (K * 2))`）。N の値は W9-03 まで E0200（FlowConstExprs）"
 
 [[pending]]
 kind = "test-case"
 target = "tests/spec/flow_clock/modifier_n_const_expressions_w9_03.onsa"
 reasons = ["S-1077"]
-until = "W9-03"
+until = "W9-12"
 note = "修飾子の N の算術は W9-03 まで E0200（FlowConstExprs）"
 
 [[pending]]
@@ -448,8 +448,8 @@ note = "落とす位置の E0200 は出る（R-589）。`Buf` の型の E0200 �
 kind = "test-case"
 target = "tests/spec/negative/std_math_const_depth_w9_02.onsa"
 reasons = ["S-222", "S-1346"]
-until = "W9-03"
-note = "const の評価の中の soft の呼び出しが深さの上限に当たる E0419（S-1346）。onsa check はまだ関数を呼ぶ const の初期化式を評価しない（const_depth_limit.onsa と同じ。§6.6・§15.2 は check も E0419）。W9-03 が check で評価するとき、その評価も soft に結ぶ"
+until = "W9-12"
+note = "const の評価の中の soft の呼び出しが深さの上限に当たる E0419（S-1346）。const の初期化式の 4 件は W9-03 U1a から出る。残るのは flow の定数のクロックの式（`clock_over` の `dive_exp`）の 1 件で、W9-12（B5′、定数のクロックの式の評価）が通す"
 
 [[pending]]
 kind = "test-case"
