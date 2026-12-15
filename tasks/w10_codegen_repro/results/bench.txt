@@ -1,0 +1,94 @@
+# repro の測り（2026-12-15、クラウドの PC、gcc 13.3、taskset -c 2）。bench/build.sh で組み、bench_<版>_<o2|o3> 10 11 で回した
+# 版: gen = 生成 C のまま、a/b/c/copy/ev = tools/variants.py の手直し、ab = a と b、all = 全部。ratio は同じ回の ref（bench/ref.c）との比
+# o2 = -O2 -ffp-contract=off -fno-fast-math、o3 = -O3 -march=native -ffp-contract=off -fno-fast-math
+# 出力は全ての版とフラグで ref とビットで同じ（bit-exact の列）
+
+== gen o2
+table      6.02     2.50   2.41 yes
+bank      10.07     5.69   1.77 yes
+cycle    122.25     2.59  47.16 yes
+tuned      4.92     4.20   1.17 yes
+== a o2
+table      4.26     2.63   1.62 yes
+bank      10.28     5.78   1.78 yes
+cycle    122.68     2.55  48.09 yes
+tuned      4.69     4.10   1.14 yes
+== b o2
+table      6.17     2.67   2.32 yes
+bank      10.54     5.74   1.83 yes
+cycle    124.97     2.64  47.36 yes
+tuned      5.16     4.22   1.22 yes
+== ab o2
+table      4.06     2.66   1.52 yes
+bank      10.53     5.89   1.79 yes
+cycle    125.53     2.45  51.19 yes
+tuned      4.72     4.08   1.16 yes
+== c o2
+table      6.20     2.58   2.40 yes
+bank       5.51     5.56   0.99 yes
+cycle    123.74     2.50  49.56 yes
+tuned      4.72     4.08   1.16 yes
+== copy o2
+table      6.42     2.71   2.36 yes
+bank      10.57     5.90   1.79 yes
+cycle      3.84     2.55   1.51 yes
+tuned      4.88     4.19   1.17 yes
+== ev o2
+table      6.35     2.63   2.42 yes
+bank      10.50     5.51   1.91 yes
+cycle    125.49     2.57  48.74 yes
+tuned      4.13     4.07   1.02 yes
+== all o2
+table      3.92     2.59   1.51 yes
+bank       5.65     5.74   0.98 yes
+cycle      2.77     2.47   1.12 yes
+tuned      4.05     4.04   1.00 yes
+== gen o3
+table      4.54     2.51   1.81 yes
+bank       5.41     4.89   1.11 yes
+cycle     42.91     2.37  18.14 yes
+tuned      4.36     4.15   1.05 yes
+== a o3
+table      4.18     2.57   1.62 yes
+bank       5.57     5.07   1.10 yes
+cycle     42.65     2.31  18.43 yes
+tuned      4.33     4.05   1.07 yes
+== b o3
+table      4.70     2.57   1.83 yes
+bank       5.43     5.11   1.06 yes
+cycle     51.35     2.40  21.38 yes
+tuned      4.43     4.25   1.04 yes
+== ab o3
+table      4.19     2.57   1.63 yes
+bank       5.38     5.06   1.06 yes
+cycle     42.90     2.41  17.80 yes
+tuned      4.62     4.19   1.10 yes
+== c o3
+table      4.64     2.61   1.78 yes
+bank       5.41     5.19   1.04 yes
+cycle     44.59     2.40  18.62 yes
+tuned      4.50     4.25   1.06 yes
+== copy o3
+table      4.66     2.60   1.79 yes
+bank       5.52     4.95   1.11 yes
+cycle      2.91     2.36   1.23 yes
+tuned      4.42     4.24   1.04 yes
+== ev o3
+table      4.67     2.60   1.79 yes
+bank       5.53     5.11   1.08 yes
+cycle     43.77     2.39  18.33 yes
+tuned      4.28     4.26   1.00 yes
+== all o3
+table      4.16     2.57   1.62 yes
+bank       5.45     4.96   1.10 yes
+cycle      2.61     2.32   1.12 yes
+tuned      4.22     4.22   1.00 yes
+
+# callgrind（-O2、1 秒 = 48000 サンプル、flow だけを回して、何もしない回の 1,216,477 を引いた 1 サンプルの命令数）
+flow       gen       a      ab       c    copy      ev     all     ref
+table     90.4    64.4    59.4    90.4    90.4    90.4    59.4    35.2
+bank     143.0   143.0   143.0   119.8   143.0   143.0   119.8   117.7
+cycle    425.1   410.1   411.1   425.1    52.2   425.1    39.3    28.4
+tuned     93.0    93.0    93.0    93.0    93.0    42.8    42.8    49.9
+
+# 参考: all の table_osc の出力に restrict を付けた版（bench_restrict）は -O2 4.01 ns（1.51 倍）、-O3 4.10 ns（1.57 倍）、命令数も同じで変わらない

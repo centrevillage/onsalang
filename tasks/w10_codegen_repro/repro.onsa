@@ -1,0 +1,173 @@
+// 生成 C の速さの課題を見せる最小のソース。どれも性能のための回避策を入れずに普通に書いた形。
+// table_osc と res_bank は W10-12、cycle_osc は W10-09、tuned は W10-07 の課題を見せる。
+use std.math.{min, max, cos, exp}
+use table.{ROWS, N, TABLE}
+
+// --- (a)(b) 表を双一次補間で読む ------------------------------------------
+
+/// 2 次元の表を双一次補間で読む（u は 0 から N - 1、v は 0 から ROWS - 1）
+pub rt fn read2(u: F32, v: F32) -> F32 {
+  let k = min(U32.trunc_sat_from(u), N - 2)
+  let r = min(U32.trunc_sat_from(v), ROWS - 2)
+  let fu = u - F32.round_from(k)
+  let fv = v - F32.round_from(r)
+  let i0 = r * N + k
+  let i1 = i0 + N
+  let a = TABLE[i0] * (1.0 - fu) + TABLE[i0 + 1] * fu
+  let b = TABLE[i1] * (1.0 - fu) + TABLE[i1 + 1] * fu
+  a * (1.0 - fv) + b * fv
+}
+
+/// 表を読む発振器
+@export
+pub flow table_osc(
+  @param(min: 1.0, max: 2000.0, default: 110.0) freq: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5) morph: F32 at block,
+) -> F32 at sample {
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + freq / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  let v = min(max(morph, 0.0), 1.0) * F32.round_from(ROWS - 1)
+  read2(ph * F32.round_from(N - 1), v)
+}
+
+// --- (c) par~ の出力を重みをかけて足す ------------------------------------
+
+pub const M: U32 = 6
+
+pub struct Coeffs: Default {
+  b0: F32,
+  a1: F32,
+  a2: F32,
+}
+
+/// 共振器 M 個の係数（500 Hz から 1000 Hz おき）
+pub rt fn bank_coeffs(sr: F32) -> [Coeffs; M] {
+  var out = [Coeffs.default(); M]
+  for i in 0 ..< M {
+    let w = 2.0 * F32.PI * (500.0 + 1000.0 * F32.round_from(i)) / sr
+    let r = 0.995
+    out[i] = Coeffs { b0: 1.0 - r, a1: -2.0 * r * cos(w), a2: r * r }
+  }
+  out
+}
+
+/// 2 次の共振器 1 段
+pub flow section(x: F32 at sample, c: Coeffs at block) -> F32 at sample {
+  let y1: F32 = prev~(^y)
+  let y2 = prev~(y1)
+  let k = c at sample
+  let y = k.b0 * x - k.a1 * y1 - k.a2 * y2
+  y
+}
+
+pub rt fn weighted_sum(ys: [F32; M], gains: [F32; M]) -> F32 {
+  var s = 0.0
+  for i in 0 ..< M {
+    s = s + ys[i] * gains[i]
+  }
+  s
+}
+
+/// 並列の共振器 M 段の出力を、重みをかけて足す
+@export
+pub flow res_bank(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 1.0) g: F32 at block,
+) -> F32 at sample {
+  let cs = bank_coeffs(sample_rate())
+  let gains = [g, 1.0, 1.0, 1.0, 1.0, 1.0]
+  let ys = par~ i in 0 ..< M { section~(x, cs[i]) }
+  weighted_sum(ys, gains)
+}
+
+// --- W10-09 周期ごとに作り直す大きな状態 ----------------------------------
+
+pub const W: U32 = 128
+
+/// 1 周期ぶんの波形と、その周期の利得
+pub struct Cycle: Default {
+  gain: F32,
+  wave: [F32; W],
+}
+
+/// 周期の頭で、次の周期の波形を作る（表の 1 行目と 8 行目を shape で混ぜる）
+pub rt fn make_cycle(shape: F32, gain: F32) -> Cycle {
+  var c = Cycle.default()
+  c.gain = gain
+  for i in 0 ..< W {
+    c.wave[i] = TABLE[i] * (1.0 - shape) + TABLE[(ROWS - 1) * N + i] * shape
+  }
+  c
+}
+
+/// 周期ごとに波形を作り直す発振器（周期ごとに利得を 1.0 と 0.9 で交互に変える）
+@export
+pub flow cycle_osc(
+  @param(min: 1.0, max: 2000.0, default: 110.0) freq: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5) shape: F32 at block,
+) -> F32 at sample {
+  let t: F32 = prev~(^t_next)
+  let cyc: Cycle = prev~(^cyc_next, make_cycle(0.0, 1.0))
+  let g: F32 = prev~(^g_next, 1.0)
+  let x = t * F32.round_from(W - 1)
+  let k = min(U32.trunc_sat_from(x), W - 2)
+  let fx = x - F32.round_from(k)
+  let y = cyc.gain * (cyc.wave[k] * (1.0 - fx) + cyc.wave[k + 1] * fx)
+  let t_new = t + freq / sample_rate()
+  let wrapped = t_new >= 1.0
+  let t_next = if wrapped { t_new - 1.0 } else { t_new }
+  let (cyc_next, g_next) = if wrapped {
+    (make_cycle(min(max(shape, 0.0), 1.0), g), 1.9 - g)
+  } else {
+    (cyc, g)
+  }
+  y
+}
+
+// --- W10-07 変わった時だけ係数を作る --------------------------------------
+
+/// 共振器 1 段の周波数と帯域幅
+pub struct Band: Default + PartialEq {
+  freq: F32,
+  bw: F32,
+}
+
+/// 3 段ぶんの設定
+pub struct Tune: Default + PartialEq {
+  b: [Band; 3],
+}
+
+/// 値が変わった刻みでだけ、その値をイベントで出す（初めの値は既定値なので、最初の刻みでも出る）
+pub flow on_change(v: Tune at block) -> Tune at event {
+  let last = prev~(v at sample)
+  if v != last { Some(v) } else { None }
+}
+
+/// 2 次の共振器（直流の利得 1）。係数は b のイベントごとに作る
+pub flow resonator(x: F32 at sample, b: Band at event) -> F32 at sample {
+  let w = 2.0 * F32.PI * b.freq / sample_rate()
+  let r = exp(-F32.PI * b.bw / sample_rate())
+  let a1 = -2.0 * r * cos(w)
+  let a2 = r * r
+  let b0 = 1.0 + a1 + a2
+  let y1: F32 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = (b0 at sample) * x - (a1 at sample) * y1 - (a2 at sample) * y2
+  y
+}
+
+/// 縦続の共振器 3 段。つまみは毎ブロック届くので、変わった時だけ係数を作るためにイベントへ直す
+@export
+pub flow tuned(
+  x: F32 at sample,
+  @param(min: 50.0, max: 8000.0, default: 700.0) f1: F32 at block,
+  @param(min: 50.0, max: 8000.0, default: 1200.0) f2: F32 at block,
+  @param(min: 50.0, max: 8000.0, default: 2600.0) f3: F32 at block,
+  @param(min: 10.0, max: 2000.0, default: 100.0) bw: F32 at block,
+) -> F32 at sample {
+  let t = on_change~(Tune { b: [Band { freq: f1, bw: bw }, Band { freq: f2, bw: bw }, Band { freq: f3, bw: bw }] })
+  let y0 = resonator~(x, t.b[0])
+  let y1 = resonator~(y0, t.b[1])
+  resonator~(y1, t.b[2])
+}
