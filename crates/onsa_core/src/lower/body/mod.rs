@@ -37,7 +37,7 @@ pub(super) use call::{of_type, span_of};
 pub(super) use closure::{Literal, lower_closure};
 pub(super) use expr::lower_expr;
 use pat::lower_match;
-pub(super) use pat::{arm_test, bind_irrefutable, lower_match_with, pat_bind};
+pub(super) use pat::{arm_test, bind_clock, bind_irrefutable, lower_match_with, pat_bind};
 
 pub(crate) struct FnCx<'b> {
     pub args: Vec<GenericArg>,
@@ -46,6 +46,8 @@ pub(crate) struct FnCx<'b> {
     pub text: &'b str,
     pub module: ModId,
     pub locals: Vec<Local>,
+    /// Only the pattern bindings of this flow initializer, numbered here.
+    pub clock_bindings: Option<std::collections::HashMap<u32, LocalId>>,
     pub ret: CTy,
     /// The declaration that owns this body, also for a generated initializer.
     pub def: DefId,
@@ -118,6 +120,7 @@ pub(crate) struct Binding {
 pub(crate) enum Ret {
     Of(Binding),
     Made(CTy),
+    Clock(CTy),
 }
 
 /// The binding stage of a unit (§18.1, S-67): the Core types of `binds`,
@@ -186,16 +189,20 @@ impl<'b> FnCx<'b> {
         let d = lw.a.def(def);
         let (module, span) = (d.module, d.span);
         let Some(m) = lw.a.ast(lw.pkg, module) else { return Err(internal(span, "module source not found")) };
+        let clock = matches!(ret, Ret::Clock(_));
         let (head, made) = match ret {
             Ret::Of(b) => (Some(b), None),
-            Ret::Made(t) => (None, Some(t)),
+            Ret::Made(t) | Ret::Clock(t) => (None, Some(t)),
         };
         let is_wild: Vec<bool> = wild.iter().map(Option::is_some).collect();
-        let named = info.locals.iter().map(|l| Binding { ty: l.ty, at: l.span, decl: l.span });
+        // bind_flow already checked all local types. A clock initializer
+        // only allocates the bindings its own patterns introduce.
+        let locals = if clock { &[][..] } else { &info.locals[..] };
+        let named = locals.iter().map(|l| Binding { ty: l.ty, at: l.span, decl: l.span });
         let head: Vec<_> = head.into_iter().chain(wild.into_iter().flatten()).collect();
         let n = head.len();
         let mut tys = bind_tys(lw, head.into_iter().chain(named), &args, span)?;
-        let locals = tys.split_off(n).into_iter().zip(&info.locals);
+        let locals = tys.split_off(n).into_iter().zip(locals);
         let locals = locals.map(|(ty, l)| Local::value(l.name.clone(), ty)).collect();
         let mut head = tys.into_iter();
         let ret = match made {
@@ -212,6 +219,7 @@ impl<'b> FnCx<'b> {
             text,
             module,
             locals,
+            clock_bindings: clock.then(Default::default),
             ret,
             fid: None,
             wild,
@@ -275,7 +283,7 @@ impl<'b> FnCx<'b> {
 
     /// The type of the value of `e`: of a node above the tails at a view,
     /// the view's (its tails are converted to it, [`onsa_sema::body::View`]).
-    fn value_ty(&self, e: ExprId) -> R<TyId> {
+    pub(super) fn value_ty(&self, e: ExprId) -> R<TyId> {
         match self.info.views.get(&e) {
             Some(v) if !v.tail => Ok(v.to),
             _ => self.sema_ty(e),

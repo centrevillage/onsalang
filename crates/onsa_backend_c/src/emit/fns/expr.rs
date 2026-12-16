@@ -14,6 +14,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match &e.kind {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
             ExprKind::Const(c) => {
+                if let Some(lit) = super::super::consts::clock_literal(self.cx, *c) {
+                    return Ok(lit);
+                }
                 self.cx.consts_named.insert(*c);
                 // Resolved after all bodies have named their constants (R-596).
                 Ok(format!("\0{}\0", c.0))

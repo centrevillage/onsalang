@@ -313,7 +313,7 @@ fn tilde_match_work(
         work(lw, cx, info, *scrutinee, s, state, out)?;
     } else {
         let pick = Pick { upto: guards.max(bound), eval: guards.saturating_sub(1).max(bound), write: true };
-        choose(lw, cx, e, pick, s, state, out)?;
+        choose(lw, cx, e, pick, super::branches::At::Stage(s, state), out)?;
     }
     arm_writes(lw, cx, info, e, (s, state), out)?;
     out.append(&mut bodies);

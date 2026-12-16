@@ -124,6 +124,12 @@ fn consumed(lw: &mut Lowerer, cx: &FnCx, e: ExprId, x: Expr) -> Expr {
 
 fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
     let span = cx.expr(e).span;
+    // A choice can read an earlier constant inside its subject (a block's tail).
+    if cx.clock_bindings.is_some()
+        && let Some(v) = flow::constants::read(lw, cx.def, e, span)
+    {
+        return Ok(v);
+    }
     // Flow bodies (T3-5): stateful nodes, `sample_rate()` and `par` are
     // lowered by the flow lowering, not by the rules below.
     if cx.flow.is_some()
@@ -285,6 +291,19 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
 
 fn lower_target_value(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, t: Target, ty: CTy) -> R<Expr> {
     let span = cx.expr(e).span;
+    if let Target::Local(l) = t
+        // At a stage an arm still binds its own locals, including in its guard.
+        && (cx.clock_bindings.is_some()
+            || cx.flow.is_some() && cx.info.locals[l.0 as usize].kind != onsa_sema::body::LocalKind::MatchBind)
+    {
+        if let Some(v) = lw.clock_locals.get(&(cx.def, l.0)) {
+            return Ok(Expr { span, ..v.clone() });
+        }
+        if let Some(ids) = &cx.clock_bindings {
+            let id = ids.get(&l.0).ok_or_else(|| internal(span, "unbound local in a clock initializer"))?;
+            return Ok(local_expr(cx, *id, span));
+        }
+    }
     if let Target::Local(l) = t
         && let Some(f) = &cx.flow
         && let Some(v) = f.now.local_override.get(&l.0)

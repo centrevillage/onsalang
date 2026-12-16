@@ -13,6 +13,9 @@ pub(crate) fn lower_flow_expr(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<O
         if let Some(v) = f.now.expr_override.get(&e) {
             return Ok(Some(v.clone()));
         }
+        if let Some(v) = super::constants::read(lw, cx.def, e, span) {
+            return Ok(Some(v));
+        }
         if f.sample_rate_calls.contains(&e) {
             return Ok(Some(f.now.sample_rate.clone()));
         }

@@ -48,11 +48,10 @@
 //!
 //! # Where a value lives
 //!
-//! Every expression is lowered in the phase function of its rate. A local
-//! (input or `let`) read in a later phase than its own is a state field there
+//! A local (input or `let`) read in a later phase than its own is a state field there
 //! (`local_override`); `Ctl` inputs are read from `p` in `ctl`, `Init`
-//! inputs from `cfg` in `init`. `Const`-rate `let`s are recomputed in every
-//! phase that reads them. A subexpression the plan hoisted
+//! inputs from `cfg` in `init`. Constant `let`s and unconditional computed
+//! constants are shared by all phases ([`constants`]). A subexpression the plan hoisted
 //! (`FlowInfo::hoist_of`, §11.3) is written to its field by the phase of
 //! its stage ([`hoist::work`]: at its place in the faster `let` or the output
 //! that holds it, S-1159; one with a `^name` at the end, S-1244), and read from the field by the
@@ -101,6 +100,7 @@ use crate::prim::Prim;
 mod boundary;
 mod branches;
 mod chain;
+pub(super) mod constants;
 mod generated;
 mod hoist;
 mod nodes;
@@ -629,6 +629,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
         out_is_struct,
     };
     let base = lw.qual_name(flow);
+    constants::lower(lw, flow, info, &base)?;
     let mut fns = flow_fns(lw, &shape, info, config_ty, &base)?;
     let (params, sig_inputs) = param_values(lw, &shape)?;
     // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).

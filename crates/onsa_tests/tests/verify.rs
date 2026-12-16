@@ -339,9 +339,7 @@ fn const_chain(n: usize, folded: bool) -> String {
     s + &consts.concat() + "@export\npub fn get() -> U32 {\n  let _ = C0\n  7\n}\n"
 }
 
-/// [`const_chain`] and a flow with `C0` as an initial value, which lowering
-/// writes whole in its `init`: the form left of R-319, accepted as an
-/// internal error (W8-02).
+/// [`const_chain`] and a flow with `C0` as an initial value (R-319).
 fn initial_value_chain(n: usize) -> String {
     const_chain(n, true)
         + "rt fn mk(x: F32) -> S0 {\n  let _ = x\n  C0\n}\nrt fn left(p: S0) -> F32 {\n  let _ = p\n  1.0\n}\n"
@@ -384,32 +382,19 @@ fn lowered(src: String, build: bool) -> (String, bool) {
     })
 }
 
-/// An initial value that nests past the limit stops lowering right after
-/// the items are lowered (V-22 before the walks, which recurse), before the
-/// verifier of the stage, and with no Core of the item.
+/// The depth of the initial value does not count towards the depth
+/// of the Core (V-22): both forms reach the verifier.
 #[test]
-fn an_initial_value_too_deep_stops_lowering_before_the_walks() {
+fn a_deep_initial_value_reaches_the_verifier() {
     let n = onsa_core::CORE_DEPTH_LIMIT as usize;
-    // The value is under a few nodes of the body of `init`.
-    assert_eq!(lowered(initial_value_chain(n - 16), false), (String::new(), true));
-    let (rendered, verified) = lowered(initial_value_chain(n), false);
-    for part in [
-        "internal error",
-        "the output of lowering",
-        "V-22",
-        "`m.g.init`",
-        format!("deeper than {n}").as_str(),
-        "  --> m.onsa:",
-    ] {
-        assert!(rendered.contains(part), "`{part}` missing from:\n{rendered}");
+    for levels in [n - 16, n] {
+        assert_eq!(lowered(initial_value_chain(levels), false), (String::new(), true));
     }
-    assert!(!rendered.contains("Core of the item") && !verified, "{rendered}");
 }
 
-/// Of a Core too deep and an unsupported feature, the E0200 (a Core with
-/// placeholders is dropped anyway).
+/// An unsupported feature beside a deep initial value still gives E0200.
 #[test]
-fn of_a_core_too_deep_the_e0200s_come_first() {
+fn a_deep_initial_value_does_not_hide_an_e0200() {
     let unsupported = "pub fn go() -> Str {\n  \"abc\"\n}\n";
     let n = onsa_core::CORE_DEPTH_LIMIT as usize;
     let (rendered, _) = lowered(format!("{}{unsupported}", initial_value_chain(n)), false);
@@ -427,17 +412,18 @@ fn a_value_the_build_evaluates_may_nest_deeper_than_the_core() {
     }
 }
 
-/// The form the user accepted (W8-02, R-319): an initial value past the
-/// limit is an internal error of the command, exit 101, as `onsa` runs it.
+/// Both `init` and `reset` read the same constant even past the depth
+/// limit of Core expressions.
 #[test]
-fn an_initial_value_too_deep_is_an_internal_error_of_the_command() {
+fn a_deep_initial_value_is_a_constant_read_in_the_dump() {
     let text = initial_value_chain(onsa_core::CORE_DEPTH_LIMIT as usize).replace("@export\n", "");
     let request =
         onsa_tests::serve::Request { words: "dump --core".into(), files: vec![("m.onsa".into(), text.into())] };
     let answer = onsa_tests::serve::answer(&request);
     let err = String::from_utf8_lossy(&answer.err);
-    assert_eq!((answer.code, answer.out.is_empty()), (101, true), "{err}");
-    assert!(err.contains("V-22") && err.contains("`m.g.init`") && !err.contains("Core of the item"), "{err}");
+    assert_eq!(answer.code, 0, "{err}");
+    let dump = String::from_utf8_lossy(&answer.out);
+    assert_eq!(dump.matches(" = const m.g.__k0\n").count(), 2);
 }
 
 // The net under the limit of the Core's depth (V-22) and the stack (R-592):

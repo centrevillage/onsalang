@@ -163,8 +163,8 @@ pub(super) enum Place {
     /// it: evaluated there too when they hold, for its panic (S-888 (c′)),
     /// with no field.
     Check(ClockStage),
-    /// A computed constant expression in a conditional position, evaluated
-    /// where it is read (W9-03 at compile time when its conditions are).
+    /// A computed constant expression. Under a condition it is still
+    /// evaluated where it is read (§11.3).
     Const,
     /// Where it is read.
     Here,
@@ -207,7 +207,7 @@ impl Choose<'_> {
         let d = match self.clocks.stage(e) {
             Some(Clock::Init) => ClockStage::Init,
             Some(Clock::Block) => ClockStage::Block,
-            Some(Clock::Const) if g != Cond::None && self.computed(e) => {
+            Some(Clock::Const) if self.computed(e) && (g != Cond::None || !self.body.neg_literals.contains(&e)) => {
                 return g.stage().filter(|&s| s < at).map_or(Place::Const, Place::Check);
             }
             Some(c @ (Clock::Tick(_) | Clock::Event(_))) => {

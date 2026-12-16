@@ -195,8 +195,11 @@ pub flow f(x: F32 at sample, n: I32 at block) -> F32 at sample {
     let (a, text) = flow(src);
     let f = info(&a);
     let ast = onsa_syntax::parse(onsa_diag::FileId(0), &text).ast;
-    let mut found: Vec<(String, Option<ClockStage>, Cond)> =
-        f.const_conds.iter().map(|(&e, &c)| (ast.expr(e).span.text_in(&text).to_string(), f.check_of(e), c)).collect();
+    let mut found: Vec<(String, Option<ClockStage>, Cond)> = f
+        .konsts
+        .iter()
+        .map(|k| (ast.expr(k.expr).span.text_in(&text).to_string(), f.check_of(k.expr), k.cond))
+        .collect();
     found.sort();
     // A branch `{ e }` of a constant is the largest constant expression;
     // one of a literal, a name or a field of one (`{ 1.0 }`, `{ (PAIR.1) }`)
@@ -204,6 +207,7 @@ pub flow f(x: F32 at sample, n: I32 at block) -> F32 at sample {
     let want = [
         ("(1.0 / 3.0)".to_string(), None, Cond::Const),
         ("(2.0 / 3.0)".to_string(), None, Cond::Late),
+        ("K > 0".to_string(), None, Cond::None),
         // The tail of the block of a value only (its body).
         ("panic(\"bad n\")".to_string(), Some(B), Cond::Block),
     ];

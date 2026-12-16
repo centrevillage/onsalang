@@ -743,19 +743,21 @@ fn a_delay_init_of_a_type_decided_later_is_rounded_once() {
 }
 
 #[test]
-fn a_constant_let_is_defined_in_each_phase_that_reads_it() {
-    // R-488 (§11.3): `l0` is read by `init`, `ctl` and `tick`, and by `l1`,
-    // a constant `let` that `tick` reads; each phase defines what it reads,
-    // before reading it (`core` runs the verifier).
+fn a_constant_let_is_shared_by_all_reading_phases() {
+    // R-488 (§11.3): init and ctl read l0; tick reads b through l1.
     let m = core(
         "const K: I32 = 2\npub flow f(x: I32 at sample, p: I32 at block, c: I32 at init) -> I32 at sample {\n  let l0 = K\n  let l1 = l0\n  let b = l1 * l1\n  let t = c * l0\n  let q = p * l0\n  x + b + t + q\n}\n",
     );
     let d = dump(&m);
     let (init, ctl, tick) = (pos(&d, "fn t.f.init("), pos(&d, "rt fn t.f.__ctl("), pos(&d, "rt fn t.f.__tick("));
     let end = |at: usize| at + d[at..].find("\n}\n").unwrap();
-    let defines = |at: usize, name: &str| d[at..end(at)].contains(&format!("let {name}: I32 ="));
-    assert!(defines(init, "l0") && defines(ctl, "l0") && defines(tick, "l0"), "{d}");
-    assert!(defines(tick, "l1") && defines(tick, "b") && !defines(init, "l1") && !defines(ctl, "l1"), "{d}");
+    for (at, k) in [(init, 0), (ctl, 0), (tick, 2)] {
+        let body = &d[at..end(at)];
+        assert!(body.contains(&format!("const t.f.__k{k}")), "{body}");
+        for local in ["l0", "l1", "b"] {
+            assert!(!body.contains(&format!("let {local}:")), "{body}");
+        }
+    }
 }
 
 #[test]
@@ -822,20 +824,23 @@ fn process_reads_all_inputs_then_writes_all_outputs() {
 
 #[test]
 fn delay_ring_buffer_order() {
-    // The omitted `init` and the written default `0.0` lower the same (§11.4).
-    for call in ["delay~(x, 4)", "delay~(x, 4, 0.0)"] {
-        delay_ring_buffer_order_of(call);
+    // Both fill with zero (§11.4). Only the written value has a constant.
+    for (call, init) in [("delay~(x, 4)", "0.0:F32"), ("delay~(x, 4, 0.0)", "const t.dl.__k0")] {
+        delay_ring_buffer_order_of(call, init);
     }
 }
 
-fn delay_ring_buffer_order_of(call: &str) {
+fn delay_ring_buffer_order_of(call: &str, init: &str) {
     let d = text(&format!("pub flow dl(x: F32 at sample) -> F32 at sample {{\n  let y = {call}\n  y\n}}\n"));
     assert!(
         d.contains("type t.dl.State = struct { y.buf: [F32; 4], y.w: U32, _poisoned: Bool, _initialized: Bool }"),
         "{d}"
     );
     // init: buffer filled with init, w = 0.
-    assert!(d.contains("s.0 = [0.0:F32; 4]\n  s.1 = 0:U32"), "{d}");
+    if init.starts_with("const") {
+        assert!(d.contains("const t.dl.__k0: F32 = 0.0:F32"), "{d}");
+    }
+    assert_eq!(d.matches(&format!("s.0 = [{init}; 4]\n  s.1 = 0:U32")).count(), 2, "{d}");
     // tick: output = buf[w], then (at the end) buf[w] = e, w = (w + 1) % N;
     // `w` is below N (V-26), so its index is known in range (§9.2).
     let read = pos(&d, "= s.0[known s.1]\n");

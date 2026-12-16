@@ -1,0 +1,144 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.9", "§11.11", "§11.6"]
+
+// W9-12 B5'/t, S-146 (spec §11.3): a constant `let` is one value that every stage reads where it is written, and it does not change with the stage, the clock or the number of times that it is read (§11.3: "値は状態に置かず、静的な領域に
+// 一つだけ置く"; a constant has no clock and "どのクロックにも昇格する"). The one `let` `k` is read by the `init` stage, the `block` stage, the `sample` stage and a slow stage (the `sample / 2` that `prev~(k at (sample / 2))`
+// ticks at), and another flow reads one in the stage of an event (§11.11); a `par` and a `par~` read it in each replica (§11.5); the same expression is written twice and as a `let`; a flow that runs at the rate of its caller and
+// at another rate (`.down~(2)`, §11.9) reads its own; and a `reset` and a second call of `process` do not change it (§11.6). The values of the stages and of the delays are the ones that a constant gives where it is read, as
+// r242_const_let_three_stages.onsa has them for a chain; here the readers are the other stages and the other forms. Every value is worked out by hand.
+
+flow gen(x: U32 at sample) -> U32 at event {
+  Some(x)
+}
+
+flow plus_k(m: U32 at event) -> U32 at event {
+  let k = 3 * 2 + 1
+  Some(m + k)
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow inner(p: F32 at block) -> F32 at sample {
+  let k = 2.0
+  let c = k * 0.25
+  p * c
+}
+
+pub flow stages(x: U32 at sample, i: U32 at init, b: U32 at block) -> U32 at sample {
+  let k = 3 * 2 + 1
+  let fi = i + k
+  let fb = b * k
+  let fs = x + k
+  let fl = (prev~(k at (sample / 2))) at sample
+  fs + fb * 100 + fi * 10000 + fl * 1000000
+}
+
+pub flow event_stage(x: U32 at sample) -> U32 at sample {
+  acc~(plus_k~(gen~(x)))
+}
+
+pub flow in_par_tilde(x: U32 at sample) -> U32 at sample {
+  let k = 3
+  let ys = par~ j in 0 ..< 3 {
+    prev~(x * k)
+  }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub flow in_par(x: F32 at sample) -> F32 at sample {
+  let k = 0.5
+  let ys = par j in 0 ..< 3 {
+    x * k + F32.round_from(j)
+  }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub flow twice(x: I32 at sample) -> I32 at sample {
+  let a = 5 * 3 - 1
+  let b = 5 * 3 - 1
+  x * (5 * 3 - 1) + a + b
+}
+
+pub flow two_rates(x: F32 at sample, p: F32 at block) -> F32 at sample {
+  x + inner~(p) + (inner~(p).down~(2) at sample) * 10.0
+}
+
+pub flow after_reset(x: U32 at sample) -> U32 at sample {
+  let k = 3
+  prev~(x * k) + k
+}
+
+test "one constant let read by the init, block, sample and slow stages" {
+  // k = 7; i = 1: fi = 8; b = 2: fb = 14; fs = x + 7; fl = prev~(k at (sample / 2)) held over 2 frames: 0, 0, 7, 7.
+  // out = fs + fb * 100 + fi * 10000 + fl * 1000000: x = 1: 8 + 1400 + 80000 = 81408, x = 2: 81409, x = 3: 10 + 1400 + 80000 + 7000000 = 7081410, x = 4: 7081411.
+  let xs: [U32; 4] = [1, 2, 3, 4]
+  let o = stages.render(stages.Config { i: 1 }, stages.Params { b: 2 }, xs, 8.0)
+  assert o.out[0] == 81408
+  assert o.out[1] == 81409
+  assert o.out[2] == 7081410
+  assert o.out[3] == 7081411
+}
+
+test "a constant let read in the stage of an event" {
+  // The events are x = 1, 2, 3, plus k = 7: 8, 9, 10; the sum that acc keeps: 8, 17, 27.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = event_stage.render(xs, 8.0)
+  assert o.out[0] == 8
+  assert o.out[1] == 17
+  assert o.out[2] == 27
+}
+
+test "a constant let read by each replica of a par~, each with a delay of its own" {
+  // Each replica delays x * 3: 0, then 3, then 6; three replicas: 0, 9, 18.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = in_par_tilde.render(xs, 8.0)
+  assert o.out[0] == 0
+  assert o.out[1] == 9
+  assert o.out[2] == 18
+}
+
+test "a constant let read by each replica of a par" {
+  // Each replica is x * 0.5 + j for j = 0, 1, 2: x * 1.5 + 3. x = 2: 6; x = 4: 9.
+  let xs: [F32; 2] = [2.0, 4.0]
+  let o = in_par.render(xs, 8.0)
+  assert o.out[0] == 6.0
+  assert o.out[1] == 9.0
+}
+
+test "the same expression written as two lets and in the output has the same value" {
+  // 5 * 3 - 1 = 14; x * 14 + 14 + 14.
+  let xs: [I32; 2] = [1, 2]
+  let o = twice.render(xs, 8.0)
+  assert o.out[0] == 42
+  assert o.out[1] == 56
+}
+
+test "a flow that runs at the rate of its caller and at half of it has its own constant lets" {
+  // inner(p = 4.0) = 4.0 * (2.0 * 0.25) = 2.0 at both rates; x + 2.0 + 2.0 * 10.0.
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = two_rates.render(two_rates.Params { p: 4.0 }, xs, 8.0)
+  assert o.out[0] == 23.0
+  assert o.out[1] == 24.0
+}
+
+test "a reset and a second call of process do not change a constant let, and a reset puts the delay back" {
+  // x * 3 delayed, plus 3: [1, 2] gives 3, 6 (the delay holds 6 after); the next call with 5 gives 6 + 3 = 9 (the delay holds 15); after a reset the delay is 0: 0 + 3.
+  let xs: [U32; 2] = [1, 2]
+  var out: [U32; 2] = [0, 0]
+  var st = after_reset.init(8.0)
+  after_reset.process(inout st, xs, inout out)
+  assert out[0] == 3
+  assert out[1] == 6
+  let ys: [U32; 1] = [5]
+  var out2: [U32; 1] = [0]
+  after_reset.process(inout st, ys, inout out2)
+  assert out2[0] == 9
+  after_reset.reset(inout st)
+  after_reset.process(inout st, ys, inout out2)
+  assert out2[0] == 3
+}

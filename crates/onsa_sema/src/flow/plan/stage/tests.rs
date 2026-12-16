@@ -1,5 +1,5 @@
 //! What each stage reads of the plan (§11.3, §11.4, S-05): the `let`s of a
-//! stage, the constants it defines and what it reads from the state.
+//! stage, the shared constants and what it reads from the state.
 
 use crate::Analysis;
 use crate::body::LocalId;
@@ -32,18 +32,15 @@ fn names<'a>(ls: impl Iterator<Item = &'a crate::flow::FlowLet>) -> Vec<&'a str>
     ls.map(|l| l.name.as_deref().unwrap_or("_")).collect()
 }
 
-/// The `let`s of each stage in their order, and the constants a stage
-/// reads (`c` at `block` and `sample`, `d` at `init` alone).
+/// The `let`s of each stage in their order, and the one table of constants.
 #[test]
-fn a_stage_has_its_lets_and_the_constants_it_reads() {
+fn a_stage_has_its_lets_and_the_flow_has_its_constants() {
     let a = check(SRC);
     let f = flow(&a);
     assert_eq!(names(f.lets_at(ClockStage::Init)), ["u"]);
     assert_eq!(names(f.lets_at(ClockStage::Block)), ["w"]);
     assert_eq!(names(f.lets_at(ClockStage::SAMPLE)), ["y"]);
-    assert_eq!(names(f.consts_at(ClockStage::Init)), ["d"]);
-    assert_eq!(names(f.consts_at(ClockStage::Block)), ["c"]);
-    assert_eq!(names(f.consts_at(ClockStage::SAMPLE)), ["c"]);
+    assert_eq!(names(f.konsts.iter().map(|k| &f.lets[k.binding.unwrap()])), ["c", "d"]);
 }
 
 /// A stage reads from the state what the state keeps and is of another

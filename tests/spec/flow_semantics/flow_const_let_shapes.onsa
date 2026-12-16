@@ -1,0 +1,146 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.2", "§11.3", "§6.6"]
+
+// W9-12 B5'/t, S-146 (spec §11.3): the value of a constant `let` of a flow is the value that its expression has (§11.3: an expression of the constant clock is evaluated with the evaluator of the `const` initializers,
+// "値は状態に置かず、静的な領域に一つだけ置く", and the expression has the same value wherever it is read, "値は `let` に分けても分けなくても同じである"). The shapes of the `let`: a destructuring of a tuple, of a struct and of a
+// nested pattern (§11.2: "`let`（タプル・struct の分解を含む）"), a chain that goes through a destructuring and takes a field of a struct that is a constant `let`, a table (an array) that is read by a constant index
+// (the read is a constant too) and by a runtime index (a `sample` input and a `block` input: the table is the one value, read at a place that is not constant), a table of tables, and a value that an `if` and a `match` of constants
+// select. The chain of constants that are read by the three stages is r242_const_let_chain.onsa and r242_const_let_three_stages.onsa, and the stages are flow_const_let_stages.onsa. Every value is worked out by hand.
+
+pub struct Pair {
+  a: I32,
+  b: I32,
+}
+
+const BASE: I32 = 5
+const IDX: U32 = 5
+
+pub flow tuple_split(x: I32 at sample) -> I32 at sample {
+  let (a, b) = (3, BASE + 1)
+  x * a + b
+}
+
+pub flow struct_split(x: I32 at sample) -> I32 at sample {
+  let Pair { a: p, b: q } = Pair { a: 10, b: BASE }
+  x * p - q
+}
+
+pub flow nested_split(x: I32 at sample) -> I32 at sample {
+  let ((a, b), Pair { a: c, b: d }) = ((1, 2), Pair { a: 3, b: BASE })
+  x * (a + b * 10 + c * 100) + d
+}
+
+pub flow chain_through_split(x: I32 at sample) -> I32 at sample {
+  let (a, b) = (BASE, BASE + 1)
+  let (c, d) = (b * 2, a + b)
+  let e = c - d
+  let f = Pair { a: e, b: c }
+  let g = f.a + f.b * 2
+  x + g
+}
+
+pub flow array_by_constant(x: I32 at sample) -> I32 at sample {
+  let t = [10, 20, 30, 40]
+  let i = IDX - 3
+  x + t[i]
+}
+
+pub flow array_by_runtime(k: U32 at sample) -> I32 at sample {
+  let t = [10, 20, 30, 40]
+  t[k]
+}
+
+pub flow array_by_block(x: I32 at sample, n: U32 at block) -> I32 at sample {
+  let t = [10, 20, 30, 40]
+  x + t[n]
+}
+
+pub flow select_constant(x: I32 at sample) -> I32 at sample {
+  let a = if BASE > 3 { 100 } else { 200 }
+  let b = match BASE {
+    5 => 7,
+    _ => 9,
+  }
+  x + a + b
+}
+
+pub flow nested_array(r: U32 at block, c: U32 at sample) -> I32 at sample {
+  let m = [[1, 2, 3], [4, 5, 6]]
+  m[r][c]
+}
+
+test "a tuple of constants is split: a = 3, b = BASE + 1 = 6" {
+  // x * 3 + 6.
+  let xs: [I32; 2] = [1, 2]
+  let o = tuple_split.render(xs, 8.0)
+  assert o.out[0] == 9
+  assert o.out[1] == 12
+}
+
+test "a struct of constants is split: p = 10, q = BASE = 5" {
+  // x * 10 - 5.
+  let xs: [I32; 2] = [1, 2]
+  let o = struct_split.render(xs, 8.0)
+  assert o.out[0] == 5
+  assert o.out[1] == 15
+}
+
+test "a nested pattern is split: a = 1, b = 2, c = 3, d = 5" {
+  // x * (1 + 2 * 10 + 3 * 100) + 5 = x * 321 + 5.
+  let xs: [I32; 2] = [1, 2]
+  let o = nested_split.render(xs, 8.0)
+  assert o.out[0] == 326
+  assert o.out[1] == 647
+}
+
+test "a chain through a destructuring and a field of a struct that is a constant let" {
+  // (a, b) = (5, 6); (c, d) = (12, 11); e = 1; f = Pair { a: 1, b: 12 }; g = 1 + 12 * 2 = 25; x + 25.
+  let xs: [I32; 2] = [1, 2]
+  let o = chain_through_split.render(xs, 8.0)
+  assert o.out[0] == 26
+  assert o.out[1] == 27
+}
+
+test "a table that is read by a constant index" {
+  // i = IDX - 3 = 2, t[2] = 30; x + 30.
+  let xs: [I32; 2] = [1, 2]
+  let o = array_by_constant.render(xs, 8.0)
+  assert o.out[0] == 31
+  assert o.out[1] == 32
+}
+
+test "a table that is read by an index of the sample clock" {
+  let ks: [U32; 4] = [3, 0, 2, 1]
+  let o = array_by_runtime.render(ks, 8.0)
+  assert o.out[0] == 40
+  assert o.out[1] == 10
+  assert o.out[2] == 30
+  assert o.out[3] == 20
+}
+
+test "a table that is read by an index of the block clock" {
+  // n = 3: t[3] = 40; x + 40.
+  let xs: [I32; 2] = [1, 2]
+  let o = array_by_block.render(array_by_block.Params { n: 3 }, xs, 8.0)
+  assert o.out[0] == 41
+  assert o.out[1] == 42
+}
+
+test "a value that an if and a match of constants select" {
+  // BASE = 5: the if takes 100, the match takes 7; x + 107.
+  let xs: [I32; 2] = [1, 2]
+  let o = select_constant.render(xs, 8.0)
+  assert o.out[0] == 108
+  assert o.out[1] == 109
+}
+
+test "a table of tables: a row of the block clock and a column of the sample clock" {
+  // r = 1: the row [4, 5, 6].
+  let cs: [U32; 3] = [0, 1, 2]
+  let o = nested_array.render(nested_array.Params { r: 1 }, cs, 8.0)
+  assert o.out[0] == 4
+  assert o.out[1] == 5
+  assert o.out[2] == 6
+}

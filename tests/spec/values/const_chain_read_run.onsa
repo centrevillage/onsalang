@@ -11,7 +11,11 @@
 // field of one, a planar argument, a `for` over a constant, a `match` and a `let` of a pattern of one, and a guarded delay
 // of an element in range while it is stopped. The rest put the index at the edge: equal to the length, into an array of
 // length 0, inside a nested array, at a variable. A `match` whose arm does not read its subject, a `match~` and a guarded
-// delay that is stopped still evaluate the subject or the head argument, so each of them panics at its index.
+// delay that is stopped still evaluate the subject or the head argument, so each of them panics at its index. The
+// index of the `match~` and of the delay at the length is a value of the `sample` input `k` (W9-12 B5'/t2, S-146: a
+// literal index of a constant, `CT[4]` and `T[4]`, is an expression of the constant clock and out of range, E0419 at
+// compile time, §11.3, as negative/flow_const_match_tilde_panics.onsa and negative/flow_const_delay_init_panics.onsa have
+// it; what this case sees is the panic of the run, so the index is not a constant).
 
 const BIG: [F32; 64] = [0.5; 64]
 const BIG2: [[F32; 64]; 2] = [[0.25; 64], [0.75; 64]]
@@ -119,8 +123,8 @@ pub flow mt_in(x: F32 at sample) -> F32 at sample {
   }
 }
 
-pub flow mt_len(x: F32 at sample) -> F32 at sample {
-  match~ CT[4] {
+pub flow mt_len(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  match~ CT[k] {
     _ => acc~(x),
   }
 }
@@ -129,8 +133,8 @@ pub flow held_in(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   prev~(T[3] at sample).when~(c)
 }
 
-pub flow held_len(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  prev~(T[4] at sample).when~(c)
+pub flow held_len(x: F32 at sample, c: Bool at sample, k: U32 at sample) -> F32 at sample {
+  prev~(T[k] at sample).when~(c)
 }
 
 test "each chain on a constant reads its value" {
@@ -180,13 +184,13 @@ test "a match at a nested index out of range panics" {
 test "a match~ at the length panics" {
   var s = mt_len.init(8.0)
   var a: [F32; 2] = [0.0; 2]
-  mt_len.process(inout s, [1.0, 2.0], inout a) //~ PANIC "a match~ at the length panics"
+  mt_len.process(inout s, mt_len.In { x: [1.0, 2.0], k: [4, 4] }, inout a) //~ PANIC "a match~ at the length panics"
   assert a[0] == 1.0
 }
 
 test "a stopped delay at the length panics" {
   var s = held_len.init(8.0)
   var a: [F32; 2] = [0.0; 2]
-  held_len.process(inout s, held_len.In { x: [1.0, 2.0], c: [false; 2] }, inout a) //~ PANIC "a stopped delay at the length panics"
+  held_len.process(inout s, held_len.In { x: [1.0, 2.0], c: [false; 2], k: [4, 4] }, inout a) //~ PANIC "a stopped delay at the length panics"
   assert a[0] == 0.0
 }

@@ -57,10 +57,8 @@
 //!   the one of an expression. One in a conditional position whose
 //!   conditions are decided at `init` or `block` is `guarded` (S-1157):
 //!   the conditions on its path are read at its stage too.
-//! - `checks`, `const_conds` — the computed constant expressions in a
-//!   conditional position: those its conditions' stage evaluates for their
-//!   panic ([`FlowInfo::check_of`], S-888 (c′)), and the conditions of each
-//!   (W9-03).
+//! - `konsts` — constants in source order. Under a condition, `checks`
+//!   gives the stage checking for panic ([`FlowInfo::check_of`], S-888 (c′)).
 //! - `fields: Vec<Field>` — the fields of the `State` in the order of §12.4
 //!   (S-05, S-06, [`plan`]): `_sample_rate`, `_tick` (the counter of the
 //!   phase, §11.9) and `_tick_hi` (the upper word of the time, §11.4) when
@@ -86,15 +84,12 @@
 //!   S-05): each argument of a node at the stage of its clock
 //!   ([`ArgRead::at`]: of an instance, the callee input's clock; the first
 //!   argument and the `d` of a delay, the clock of the delay; an `init`,
-//!   `Init`), the parts of a hoisted subexpression at its stage, the
-//!   initializer of a constant `let` at each stage its locals are read at
-//!   (at `Init` when none is read: a constant is read at the first stage). A local that is never read has no entry. The state keeps
-//!   an input or a `let` read at a stage not its own ([`FlowInfo::stored`]);
-//!   the function of each stage defines the constant `let`s it reads
-//!   ([`FlowInfo::consts_at`], §11.3).
+//!   `Init`), and the parts of a hoisted subexpression at its stage.
+//!   The state keeps an input or a `let` read at a stage not its own
+//!   ([`FlowInfo::stored`]). Constant `let`s have no stage.
 //!
 //! The lowering asks the plan what the function of each stage reads
-//! ([`plan`]'s `stage`): its `let`s ([`FlowInfo::lets_at`]), its constants
+//! ([`plan`]'s `stage`): its `let`s ([`FlowInfo::lets_at`])
 //! and what it reads from the state ([`FlowInfo::from_state`]), and finds
 //! a field at its place ([`FlowInfo::field_at`]).
 //! - `output: ExprId` — the output expression (clock ≤ `sample`, promoted).
@@ -116,7 +111,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::body::{BodyInfo, Checker, Frame, LocalId, R, Target};
 use crate::clock::{Clock, ClockStage, Ratio};
-use crate::consteval::{self, ConstValue};
 use crate::def::{FlowDef, FlowInput};
 use crate::ty::{FloatKind, IntKind, Len, Ty, TyId};
 use crate::{Analysis, DefId, Module, Package};
@@ -145,6 +139,18 @@ pub use plan::{Counter, FieldInit, Words};
 
 pub(crate) use clocks::finish_flow;
 pub(crate) use plan::entries::walk as walk_entries;
+
+/// One constant initializer or computed part (§11.3), in source order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlowConst {
+    pub expr: ExprId,
+    pub cond: Cond,
+    /// Index in `FlowInfo::lets` for an initializer.
+    pub binding: Option<usize>,
+    /// One shared choice after its scrutinee (`expr`): the `match~`, how
+    /// many arms to test and the bindings read by constant expressions.
+    pub choice: Option<(ExprId, usize, BTreeSet<LocalId>)>,
+}
 
 /// A top-level `let` of a flow body.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -187,7 +193,7 @@ fn binds_none(locals: &[LocalId]) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum InitArg {
     /// A compile-time constant: no storage needed.
-    Const(ConstValue),
+    Const(ExprId),
     /// An `Init`-rate expression: stored in the state as `<name>.init` (S-06).
     Init(ExprId),
     /// The omitted `init` of a value type that satisfies `Default`:
@@ -288,11 +294,8 @@ pub struct FlowInfo {
     /// the stage of their conditions evaluates for their panic (S-888
     /// (c′), [`FlowInfo::check_of`]).
     pub(crate) checks: HashMap<ExprId, ClockStage>,
-    /// The largest computed constant expressions in a conditional position
-    /// (of a Copy type), each with the conditions on its path: W9-03
-    /// evaluates at compile time those under `Const` and evaluates no
-    /// branch that is not taken (S-888 (c′)).
-    pub const_conds: HashMap<ExprId, Cond>,
+    /// The constant `let`s and largest computed constant parts outside them.
+    pub konsts: Vec<FlowConst>,
     /// Of each expression, the stages of the guarded fields and the checks
     /// in it, by whether they are of `late` ([`FlowInfo::writes_under`]):
     /// made when first asked, by the lowering of a `match` alone.
@@ -422,9 +425,7 @@ struct NodeCall {
     expr: ExprId,
     kind: NodeKind,
     args: Vec<ExprId>,
-    /// The `init` of a delay; `None` with no `init_expr` when it is omitted
-    /// (its value is `nodes::default_init`).
-    init: Option<InitArg>,
+    /// The written `init` of a delay, if any.
     init_expr: Option<ExprId>,
     ty: TyId,
 }

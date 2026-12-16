@@ -43,9 +43,9 @@ pub(super) struct Marked {
     /// stages, owners, whether they are guarded and their arms, of which the
     /// plan makes its table.
     pub(super) hoisted: Vec<super::hoist::Marked>,
-    /// `FlowInfo::checks` and `FlowInfo::const_conds`.
+    /// `FlowInfo::checks` and `FlowInfo::konsts`.
     pub(super) checks: HashMap<ExprId, ClockStage>,
-    pub(super) const_conds: HashMap<ExprId, Cond>,
+    pub(super) konsts: Vec<FlowConst>,
 }
 
 struct Marker<'a> {
@@ -68,10 +68,12 @@ struct Marker<'a> {
     conds: Vec<(ExprId, Cond)>,
     /// The conditions read at a stage, for a guarded part there.
     cond_read: HashSet<(ExprId, ClockStage)>,
-    /// The hoisted subexpressions.
+    /// Subexpressions already in the hoist or constant table.
     seen: HashSet<ExprId>,
     /// The parts of a constant expression are marked (their reads only).
     konst: bool,
+    /// Even a literal initial value has a shared entry for init and reset.
+    initializers: HashSet<ExprId>,
     /// The `par~`s of the walk by their expressions, and those whose bodies
     /// hold the expression marked now, the innermost last: its owner.
     par_of: HashMap<ExprId, NodeId>,
@@ -112,7 +114,7 @@ enum Why {
 }
 
 /// The stage a read at the clock `c` is at: a constant at `init`, the first
-/// stage (as a constant `let` no one reads, defined there); none of a clock
+/// stage; none of a clock
 /// in error, which comes with a diagnostic of the callee and is not lowered.
 fn read_stage(c: Clock) -> Option<ClockStage> {
     match c {
@@ -157,6 +159,16 @@ pub(super) fn mark_all(
         cond_read: HashSet::default(),
         seen: HashSet::default(),
         konst: false,
+        initializers: walked
+            .recorded
+            .iter()
+            .filter_map(|r| match r.kind {
+                PlanKind::Prev { init: InitArg::Const(e), .. }
+                | PlanKind::Delay { init: InitArg::Const(e), .. }
+                | PlanKind::Vdelay { init: InitArg::Const(e), .. } => Some(e),
+                _ => None,
+            })
+            .collect(),
         par_of,
         pars: Vec::new(),
         firsts,
@@ -177,7 +189,7 @@ pub(super) fn mark_all(
             diag: None,
             hoisted: Vec::new(),
             checks: HashMap::default(),
-            const_conds: HashMap::default(),
+            konsts: Vec::new(),
         },
     };
     // The `let`s and the output are evaluated at their stages whether and
@@ -192,20 +204,15 @@ pub(super) fn mark_all(
         m.consumer = lets.len();
         m.mark(e, read_stage(out).unwrap_or(ClockStage::SAMPLE), Cond::None);
     }
-    // A constant `let` is defined in each phase that reads it, and its
-    // initializer read there (§11.3, R-488): from the last, so that one
-    // read by a later constant `let` has the stages of that one.
-    for (k, l) in lets.iter().enumerate().rev().filter(|(_, l)| l.stage == Clock::Const) {
-        m.consumer = k;
-        let reads = l.locals.iter().filter_map(|id| m.out.read_at.get(id));
-        let mut stages: BTreeSet<ClockStage> = reads.flatten().copied().collect();
-        if stages.is_empty() {
-            stages.insert(ClockStage::Init);
-        }
-        for s in stages {
-            m.mark(l.init, s, Cond::None);
-        }
+    m.choices();
+    // A constant let is one entry, including an unused or destructured value.
+    for (k, l) in lets.iter().enumerate().filter(|(_, l)| l.stage == Clock::Const) {
+        m.out.konsts.push(FlowConst { expr: l.init, cond: Cond::None, binding: Some(k), choice: None });
     }
+    m.out.konsts.sort_by_key(|k| {
+        let span = ast.expr(k.expr).span;
+        if k.choice.is_some() { span.end } else { span.start }
+    });
     m.out
 }
 
@@ -291,8 +298,8 @@ impl Marker<'_> {
     /// Marks `e`, read at the stage `at` under the conditions `g` on its
     /// path: hoisted ([`Choose::place`]), it is evaluated, and its parts
     /// read, at its own stage; guarded, the conditions on its path are read
-    /// there too. A computed constant in a conditional position is
-    /// recorded, and its parts read where it is evaluated.
+    /// there too. Computed constants are recorded once; only under a
+    /// condition are their parts still read at the evaluating stage.
     fn mark(&mut self, e: ExprId, at: ClockStage, g: Cond) {
         let place = if self.konst { Place::Here } else { self.place(e, at, g) };
         let at = match place {
@@ -321,7 +328,12 @@ impl Marker<'_> {
                 s
             }
             Place::Check(_) | Place::Const => {
-                self.out.const_conds.insert(e, g);
+                if self.seen.insert(e) {
+                    self.out.konsts.push(FlowConst { expr: e, cond: g, binding: None, choice: None });
+                }
+                if g == Cond::None {
+                    return;
+                }
                 if let Place::Check(s) = place {
                     self.out.checks.insert(e, s);
                     self.out.work.insert((self.consumer as u32, s));
@@ -474,8 +486,41 @@ impl Marker<'_> {
     /// [`Place::Arm`], whatever the conditions on the path (§11.3, S-1247).
     fn place(&mut self, e: ExprId, at: ClockStage, g: Cond) -> Place {
         match self.choose.place(e, at, g) {
+            Place::Here if self.initializers.contains(&e) => Place::Const,
             Place::Field(s) if self.choose.of_name(e).is_some_and(|x| self.in_arm(x)) => Place::Arm(s),
             place => place,
+        }
+    }
+
+    /// A choice can itself read an outer arm, through its scrutinee or
+    /// guards. A guard's own bindings come from the pattern directly.
+    /// Extend the prefix of guards only once per arm, across all readers.
+    fn choices(&mut self) {
+        if self.binding_of.is_empty() {
+            return;
+        }
+        let mut choices = HashMap::default();
+        let mut todo: Vec<_> = self.out.konsts.iter().filter(|k| k.cond == Cond::None).map(|k| k.expr).collect();
+        while let Some(x) = todo.pop() {
+            if let Some(&Target::Local(b)) = self.body.targets.get(&x)
+                && let Some(&Bound { m, arm, .. }) = self.binding_of.get(&b)
+                && let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(m).kind
+                && !self.in_arm(x)
+            {
+                let (_, upto, reads) = choices.entry(m).or_insert_with(|| (*scrutinee, 0, BTreeSet::new()));
+                if *upto == 0 && !self.seen.contains(scrutinee) {
+                    todo.push(*scrutinee);
+                }
+                if arm >= *upto {
+                    todo.extend(arms[*upto..=arm].iter().filter_map(|a| a.guard));
+                    *upto = arm + 1;
+                }
+                reads.insert(b);
+            }
+            todo.extend(self.ast.sub_exprs(x));
+        }
+        for (m, (expr, upto, reads)) in choices {
+            self.out.konsts.push(FlowConst { expr, cond: Cond::None, binding: None, choice: Some((m, upto, reads)) });
         }
     }
 

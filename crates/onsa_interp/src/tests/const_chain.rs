@@ -216,3 +216,22 @@ fn steps_belong_to_the_initializer() {
         }
     });
 }
+
+#[test]
+fn clock_failures_report_independent_panics_and_silence_readers() {
+    on_stack(|| {
+        for read in [konst(U32, 0), div(konst(U32, 0), int(0))] {
+            let mut m = Module::default();
+            for (n, e) in [div(int(1), int(0)), read, div(int(2), int(0))].into_iter().enumerate() {
+                let mut c = ConstDef::new(format!("f.__k{n}"), U32, at(n as u32), DefId(0), ConstInit::Expr(e));
+                c.kind = ConstKind::Clock;
+                m.consts.push(c);
+            }
+            m.graph = ItemGraph::of(&m);
+            let (failed, ds) = crate::consts::evaluate(&mut m, (vec![false; 3], Vec::new()));
+            assert_eq!(failed, [true; 3]);
+            assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0419));
+            assert_eq!(ds.iter().map(|d| d.span).collect::<Vec<_>>(), [at(0), at(2)]);
+        }
+    });
+}

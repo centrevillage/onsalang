@@ -1,0 +1,28 @@
+# flow_ref 1 source=tests/spec/flow_semantics/flow_const_let_shapes.onsa tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
+@ a tuple of constants is split: a = 3, b = BASE + 1 = 6
+render flow_const_let_shapes.tuple_split sr=0x41000000 in x=[1 2]
+out=[9 12]
+@ a struct of constants is split: p = 10, q = BASE = 5
+render flow_const_let_shapes.struct_split sr=0x41000000 in x=[1 2]
+out=[5 15]
+@ a nested pattern is split: a = 1, b = 2, c = 3, d = 5
+render flow_const_let_shapes.nested_split sr=0x41000000 in x=[1 2]
+out=[326 647]
+@ a chain through a destructuring and a field of a struct that is a constant let
+render flow_const_let_shapes.chain_through_split sr=0x41000000 in x=[1 2]
+out=[26 27]
+@ a table that is read by a constant index
+render flow_const_let_shapes.array_by_constant sr=0x41000000 in x=[1 2]
+out=[31 32]
+@ a table that is read by an index of the sample clock
+render flow_const_let_shapes.array_by_runtime sr=0x41000000 in k=[3 0 2 1]
+out=[40 10 30 20]
+@ a table that is read by an index of the block clock
+render flow_const_let_shapes.array_by_block sr=0x41000000 params n=3 in x=[1 2]
+out=[41 42]
+@ a value that an if and a match of constants select
+render flow_const_let_shapes.select_constant sr=0x41000000 in x=[1 2]
+out=[108 109]
+@ a table of tables: a row of the block clock and a column of the sample clock
+render flow_const_let_shapes.nested_array sr=0x41000000 params r=1 in c=[0 1 2]
+out=[4 5 6]

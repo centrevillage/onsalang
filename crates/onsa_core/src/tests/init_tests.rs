@@ -175,7 +175,7 @@ fn init_and_reset_write_the_flags_of_a_node() {
 }
 
 /// The value of the `init` of a delay is named once, read more than once
-/// (W8-03): not a literal, which each read gives the same.
+/// (W8-03). A written literal reads a shared constant directly.
 #[test]
 fn the_init_of_a_delay_is_named_but_a_literal() {
     let m = crate::tests::core(
@@ -185,6 +185,7 @@ fn the_init_of_a_delay_is_named_but_a_literal() {
     );
     let init = crate::dump::dump_item(&m, "t.g.init");
     assert_eq!(init.matches(".init: F32 = ").count(), 1, "{init}");
-    assert!(init.contains(" = round.I32.F32(") && init.contains(" = -1.5:F32\n"), "{init}");
+    assert!(init.contains(" = round.I32.F32(") && init.contains(" = const t.g.__k0\n"), "{init}");
+    assert!(crate::dump::dump_item(&m, "t.g.__k0").contains(" = -1.5:F32\n"));
     assert!(init.contains(" = [0.0:F32; 2]\n"), "{init}");
 }

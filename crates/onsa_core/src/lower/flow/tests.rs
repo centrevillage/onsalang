@@ -456,6 +456,9 @@ fn the_reset_of_an_event_in_the_stage_of_a_delay_is_after_its_store() {
   y
 }
 pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).reset_if~(c) }";
+    let nine = "s.2 = const t.inner.__k0";
+    at(&event_fn(f, "inner.__k0"), "9:U32");
+    at(&event_fn(f, "inner.init"), nine);
     let t = event_fn(f, "inner.__tick");
     in_order(
         &t,
@@ -468,14 +471,14 @@ pub flow f(x: U32 at sample, c: Bool at sample) -> U32 at sample { inner~(x).res
             "s.3 = false",
             "if s.4 {",
             "s.4 = false",
-            "s.2 = 9:U32",
+            nine,
         ],
     );
     let ev = event_fn(f, "inner.__ev_0");
-    in_order(&ev, &["if (e > 5:U32) {", "if s.3 {", "s.4 = true", "} else {", "s.2 = 9:U32"]);
-    in_order(&event_fn(f, "inner.reset"), &["s.2 = 9:U32", "s.3 = false", "s.4 = false"]);
+    in_order(&ev, &["if (e > 5:U32) {", "if s.3 {", "s.4 = true", "} else {", nine]);
+    in_order(&event_fn(f, "inner.reset"), &[nine, "s.3 = false", "s.4 = false"]);
     let kept = event_fn(f, "inner.__reset_kept");
-    assert!(kept.contains("s.2 = 9:U32") && !kept.contains("s.3") && !kept.contains("s.4"), "{kept}");
+    assert!(kept.contains(nine) && !kept.contains("s.3") && !kept.contains("s.4"), "{kept}");
 }
 
 /// §11.11: the stage of a call in a `par~` is of the replica that gave the
@@ -814,4 +817,109 @@ flow fold4(x: F32 at (sample * 4)) -> F32 at sample { fold(x) }
 pub flow ch() -> F32 at sample { fold4~(cnt~().up~(4)) }
 ";
     at(&tick(src, "ch"), "let __value: [F32; 4] = unset:[F32; 4]");
+}
+
+#[test]
+fn clock_constants_are_numbered_in_source_order_and_lowered_after_their_lets() {
+    use crate::ConstKind;
+    for (body, order) in [
+        ("let y = prev~(x + (^a * 2))\nlet a = 3\ny", &[1, 0][..]),
+        ("let a = 3\nlet b = a\nlet c = b * a\nx + c", &[0, 1, 2]),
+        ("let y = prev~(x + (^a * 2))\nlet (a, b): (I32, I32) = (1, 2)\nlet c = b + a\ny + c", &[1, 2, 0]),
+    ] {
+        let m = crate::tests::core(&format!("pub flow f(x: I32 at sample) -> I32 at sample {{\n{body}\n}}"));
+        let entries = m.consts.iter().filter(|c| c.kind == ConstKind::Clock);
+        let names: Vec<_> = entries.map(|c| c.name.as_str()).collect();
+        let want: Vec<_> = order.iter().map(|n| format!("t.f.__k{n}")).collect();
+        assert_eq!(names, want, "{body}");
+    }
+}
+
+#[test]
+fn clock_initializer_has_only_its_own_bindings() {
+    let m = crate::tests::core(
+        "pub flow f(x: I32 at sample) -> I32 at sample {
+  let (a, b): (I32, I32) = (1, 2)
+  let d = match a { 0 => 1, v => v * b }
+  x * d
+}",
+    );
+    let k = m.consts.iter().find(|c| c.name == "t.f.__k1").unwrap();
+    let Some(crate::ConstInit::Fn(id)) = k.init() else { panic!("{k:?}") };
+    let f = m.fn_(*id);
+    assert_eq!(f.name, "t.f.__k1.__init");
+    let names: Vec<_> = f.locals.iter().map(|l| l.name.as_str()).collect();
+    assert!(names.contains(&"v") && !names.iter().any(|&l| matches!(l, "x" | "a" | "b" | "d")), "{names:?}");
+}
+
+#[test]
+fn clock_choice_follows_its_subject_only_when_needed() {
+    for (tail, count) in [("v", 1), ("(v * 2)", 3)] {
+        let m = crate::tests::core(&format!(
+            "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
+                match~ K + 1 {{ v => prev~(x) + {tail} }}
+            }}"
+        ));
+        let entries: Vec<_> = m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).collect();
+        assert_eq!(entries.len(), count, "{tail}");
+        assert!(matches!(entries[0].init(), Some(crate::ConstInit::Expr(_))));
+        if count == 3 {
+            assert_eq!(entries[0].span, entries[1].span);
+            assert!(matches!(entries[1].init(), Some(crate::ConstInit::Fn(_))));
+            assert!(matches!(entries[2].init(), Some(crate::ConstInit::Expr(_))));
+        }
+    }
+}
+
+#[test]
+fn clock_choice_core_grows_linearly_with_the_arms() {
+    fn size(n: usize) -> usize {
+        let arms = (0..n).map(|i| format!("v if v == {i} => prev~(x) + (v * 2),\n")).collect::<String>();
+        let m = crate::tests::core(&format!(
+            "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
+                match~ K {{ {arms} _ => x }}
+            }}"
+        ));
+        let mut count = 0;
+        for b in m.fns.iter().filter_map(|f| f.body.as_ref()) {
+            crate::walk::walk_block(b, &mut |_| count += 1);
+        }
+        for c in &m.consts {
+            if let Some(crate::ConstInit::Expr(e)) = c.init() {
+                crate::walk::walk_expr(e, &mut |_| count += 1);
+            }
+        }
+        count
+    }
+    let (small, large) = (size(50), size(100));
+    assert!(small > 0 && small < large && large * 10 <= small * 21, "{small} -> {large}");
+}
+
+#[test]
+fn clock_initializers_choose_enclosing_arms_and_default_their_bindings() {
+    for (body, names) in [
+        ("match~ K { 0 => prev~(x), v => x + (v * 2) }", &["v"][..]),
+        ("match~ K { v => match~ v { w if w > 0 => x + (w * 2), _ => prev~(x) } }", &["v", "w"]),
+        ("match~ K { v => match~ K { w if w == v => x + (w * 2), _ => prev~(x) } }", &["v", "w"]),
+    ] {
+        let m = crate::tests::core(&format!(
+            "const K: I32 = 0\npub flow f(x: I32 at sample) -> I32 at sample {{ {body} }}"
+        ));
+        let inits: Vec<_> = m.fns.iter().filter(|f| f.name.ends_with(".__init")).collect();
+        assert_eq!(inits.len(), names.len(), "{body}");
+        for (i, name) in names.iter().enumerate() {
+            let init = crate::dump::dump_item(&m, &inits[i].name);
+            let set = at(&init, &format!("__bind.{name} = {name}\n"));
+            let default = at(&init, &format!("__bind.{name} = 0:I32"));
+            assert!(set < default && default < at(&init, &format!("  __bind.{name}\n}}")), "{init}");
+            if i > 0 {
+                assert!(init.contains(&format!("const t.f.__k{}", i - 1)), "{init}");
+            }
+        }
+        let inner = names.last().unwrap();
+        let reader = m.consts.iter().rfind(|c| c.kind == crate::ConstKind::Clock).unwrap();
+        at(&crate::dump::dump_item(&m, &reader.name), &format!("(const t.f.__k{} * 2:I32)", names.len() - 1));
+        let tick = crate::dump::dump_item(&m, "t.f.__tick");
+        assert!(tick.contains("const t.f.__k") && !tick.contains(&format!("__bind.{inner}")), "{tick}");
+    }
 }

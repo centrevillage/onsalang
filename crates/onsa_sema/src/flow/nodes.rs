@@ -82,7 +82,17 @@ impl NodeBuilder {
 
     /// The nodes of the body, in the order of their [`NodeId`]s, and the
     /// edges in the order of the text.
-    pub(super) fn finish(self) -> (Vec<Recorded>, Vec<Edge>) {
+    pub(super) fn finish(mut self, clocks: &ClockInfo) -> (Vec<Recorded>, Vec<Edge>) {
+        // Only now are the stages through lets known (§11.3).
+        for node in &mut self.nodes {
+            if let PlanKind::Prev { init, .. } | PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. } =
+                &mut node.kind
+                && let InitArg::Init(e) = *init
+                && clocks.stage(e) == Some(Clock::Const)
+            {
+                *init = InitArg::Const(e);
+            }
+        }
         (self.nodes, self.edges)
     }
 
@@ -172,10 +182,9 @@ impl NodeBuilder {
             NodeKind::Delay(delay, len) => {
                 let (arg, d_e, init_e) = call.delay_parts();
                 let ty = body.expr_types.get(&e).copied().unwrap_or(call.ty);
-                let init = match (&call.init, init_e) {
-                    (Some(init), _) => init.clone(),
-                    (None, Some(init_e)) => InitArg::Init(init_e),
-                    (None, None) => default_init(a, ty, span, delay)?,
+                let init = match init_e {
+                    Some(e) => InitArg::Init(e),
+                    None => default_init(a, ty, span, delay)?,
                 };
                 // A length the check does not compute (held) is read by no plan.
                 let len = len.unwrap_or_default();

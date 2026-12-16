@@ -30,7 +30,6 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
     each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, &mut node_flags)?;
     g.inputs_from(lw, shape, info, &cfg, &s)?;
     g.state_overrides(lw, info, &s)?;
-    g.const_lets(lw, info)?;
     g.stage_lets(lw, info, &s)?;
     end(lw, &mut g, info, &s)?;
     let poisoned = sfield(lw, info, &s, FieldOf::Poisoned, span)?;
@@ -96,7 +95,7 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
             if late(init) != cx.flow.as_ref().expect("flow context").now.saving => {}
         PlanKind::Prev { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
-            let v = init_value(lw, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
+            let v = init_value(lw, cx.def, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
             let v = init_named(cx, v, out, name, &mut lw.m);
             if info.field(at(Part::Init)).is_some() {
                 assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
@@ -106,7 +105,7 @@ pub(super) fn init_delay(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
         PlanKind::Delay { init, ty, .. } | PlanKind::Vdelay { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
             let len = ring_len(&n.kind, span)?;
-            let v = init_value(lw, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
+            let v = init_value(lw, cx.def, init, t, span, |lw, e| lower_expr(lw, cx, e))?;
             let v = init_named(cx, v, out, name, &mut lw.m);
             if info.field(at(Part::Init)).is_some() {
                 assign(out, &sfield(lw, info, state, at(Part::Init), span)?, v.clone())?;
@@ -263,13 +262,13 @@ pub(super) fn reset_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
     match &n.kind {
         PlanKind::Prev { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
-            let v = init_value(lw, init, t, span, |lw, _| sfield(lw, info, s, at(Part::Init), span))?;
+            let v = init_value(lw, cx.def, init, t, span, |lw, _| sfield(lw, info, s, at(Part::Init), span))?;
             assign(out, &sfield(lw, info, s, at(Part::Own), span)?, v)?;
         }
         PlanKind::Delay { init, ty, .. } | PlanKind::Vdelay { init, ty, .. } => {
             let t = lw.core_ty(*ty, &[], span)?;
             let len = ring_len(&n.kind, span)?;
-            let v = init_value(lw, init, t, span, |lw, _| sfield(lw, info, s, at(Part::Init), span))?;
+            let v = init_value(lw, cx.def, init, t, span, |lw, _| sfield(lw, info, s, at(Part::Init), span))?;
             let buf = sfield(lw, info, s, at(Part::Buf), span)?;
             let fill = Expr::new(buf.ty, span, ExprKind::Repeat { elem: Box::new(v), n: len });
             assign(out, &buf, fill)?;
@@ -322,7 +321,6 @@ pub(super) fn gen_ctl<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Flo
     g.slots(info, &mut lw.m.tys)?;
     g.inputs_from(lw, shape, info, &p, &s)?;
     g.state_overrides(lw, info, &s)?;
-    g.const_lets(lw, info)?;
     g.stage_lets(lw, info, &s)?;
     end(lw, &mut g, info, &s)?;
     g.finish(lw, fns.ctl, Types::UNIT, true, None);
@@ -410,7 +408,6 @@ pub(super) fn gen_stage<'b>(
         g.flow().now.gave = Some(super::Gave { out: gave.clone(), next });
         out = Some(gave);
     }
-    g.const_lets(lw, info)?;
     g.stage_lets(lw, info, &s)?;
     if makes_out {
         let output = info.output.ok_or_else(|| internal(span, "flow without an output expression"))?;

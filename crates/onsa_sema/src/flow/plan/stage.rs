@@ -203,15 +203,6 @@ impl FlowInfo {
     pub fn lets_at(&self, stage: ClockStage) -> impl Iterator<Item = &FlowLet> {
         self.lets.iter().filter(move |l| l.stage.stage() == Some(stage))
     }
-
-    /// The `let`s of a constant a local of which is read at the stage
-    /// `stage`, in their order: the function of the stage defines them
-    /// (§11.3, [`FlowInfo::read_at`]).
-    pub fn consts_at(&self, stage: ClockStage) -> impl Iterator<Item = &FlowLet> {
-        let read =
-            move |v: &LocalId| self.read_at.get(v).is_some_and(|r| r.iter().any(|&s| self.run_stage(s) == stage));
-        self.lets.iter().filter(move |l| l.stage == Clock::Const && l.locals.iter().any(read))
-    }
 }
 
 impl PlanNode {

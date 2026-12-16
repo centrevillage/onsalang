@@ -197,7 +197,9 @@ impl ItemGraph {
         let mut first = HashMap::new();
         let mut rep: Vec<_> = (0..self.out.len()).collect();
         for (c, &n) in m.consts.iter().zip(&self.const_node) {
-            rep[n as usize] = *first.entry(c.decl).or_insert(n as usize);
+            if c.kind != ConstKind::Clock {
+                rep[n as usize] = *first.entry(c.decl).or_insert(n as usize);
+            }
         }
         let mut adj = vec![Vec::new(); rep.len()];
         for (i, edges) in self.out.iter().enumerate() {
@@ -210,7 +212,7 @@ impl ItemGraph {
             let r = rep[n as usize];
             failed.push(cyclic[r]);
             if cyclic[r] && r == n as usize {
-                groups[component[r]].push(c.decl);
+                groups[component[r]].push(c);
             }
         }
         let mut diagnostics = Vec::new();
@@ -228,10 +230,28 @@ impl ItemGraph {
             let edge = self.out[n as usize].iter().find(|e| component[rep[e.to as usize]] == group).unwrap();
             notes[group].push((edge.span, format!("this use in `{}` is in the cycle", a.shown_name(d))));
         }
-        for (decls, via) in groups.into_iter().zip(notes) {
-            if !decls.is_empty() {
+        for (group, via) in groups.into_iter().zip(notes) {
+            if !group.is_empty() {
                 let (code, what) = onsa_sema::CONST_CYCLE;
-                let (_, d) = onsa_sema::cycle_diagnostic((a, &flat), (Stage::Build, code, what), decls, None);
+                let (clocks, declared): (Vec<_>, Vec<_>) = group.into_iter().partition(|c| c.kind == ConstKind::Clock);
+                let mut d = if declared.is_empty() {
+                    // SPEC-GAP(S-1354): flow declaration order, then expression order within the flow.
+                    let first = clocks.iter().min_by_key(|c| (c.decl.0, c.span.start)).unwrap();
+                    Diagnostic::new(
+                        Stage::Build,
+                        code,
+                        first.span,
+                        format!("this expression at the clock `const` refers to itself ({what})"),
+                    )
+                } else {
+                    let decls = declared.into_iter().map(|c| c.decl).collect();
+                    onsa_sema::cycle_diagnostic((a, &flat), (Stage::Build, code, what), decls, None).1
+                };
+                for c in clocks {
+                    if c.span != d.span {
+                        d = d.with_note(c.span, "this expression at the clock `const` is in the cycle");
+                    }
+                }
                 // Several instances can point to the same use in the source.
                 let mut seen = HashSet::new();
                 let unique = via.iter().filter(|note| seen.insert(*note));
@@ -317,6 +337,35 @@ impl<'a> Item<'a> {
 mod tests {
     use super::*;
     use crate::tests::{core, core_opts};
+
+    #[test]
+    fn clock_cycles_keep_separate_points_and_prefer_declarations() {
+        let (_, pkg, a) = crate::tests::checked(
+            "const A: U32 = 1\npub flow f(x: U32 at sample) -> U32 at sample { x }\npub flow g(x: U32 at sample) -> U32 at sample { x }",
+        );
+        let def = |name| onsa_sema::DefId(a.defs.iter().position(|d| d.name == name).unwrap() as u32);
+        let (decl, f, g) = (def("A"), def("f"), def("g"));
+        let at = |start| Span::new(a.def(f).span.file, start, start + 1);
+        for (last, expected, notes) in [(decl, a.def(decl).name_span, 2), (f, at(36), 2)] {
+            let mut m = Module::default();
+            // g -> later of f -> declaration or earlier of f -> g. A fourth
+            // entry of f only reads the cycle; it is not part of it.
+            for (owner, pos, to) in [(g, 92, 1), (f, 48, 2), (last, 36, 0), (f, 32, 1)] {
+                let v = Expr::new(Types::U32, at(pos), ExprKind::Const(ConstId(to)));
+                let mut c = ConstDef::new("k".into(), v.ty, v.span, owner, ConstInit::Expr(v));
+                if owner != decl {
+                    c.kind = ConstKind::Clock;
+                }
+                m.consts.push(c);
+            }
+            let (failed, ds) = ItemGraph::of(&m).const_cycles(&m, &a, &pkg);
+            assert_eq!(failed, [true, true, true, false]);
+            assert_eq!(ds.len(), 1);
+            assert_eq!((ds[0].code, ds[0].span), (onsa_diag::Code::E0312, expected));
+            assert_eq!(ds[0].notes.len(), notes);
+            assert!(ds[0].notes.iter().all(|n| matches!(n.span, Some(s) if s == at(92) || s == at(48))));
+        }
+    }
 
     #[test]
     fn reads_a_constant_in_each_body_position() {

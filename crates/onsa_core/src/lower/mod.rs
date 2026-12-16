@@ -233,6 +233,12 @@ pub(crate) struct Lowerer<'a> {
     /// The functions that wrap a function value of another Core signature.
     wrappers: HashMap<wrap::Wrapped, FnId>,
     messages: HashMap<String, MsgId>,
+    /// Completed clock entries and projections of lets and arm bindings,
+    /// shared by every phase and retained across S-67 retries.
+    clock_consts: HashMap<(DefId, ExprId), ConstId>,
+    clock_locals: HashMap<(DefId, u32), Expr>,
+    /// Initializer function ids, including an unfinished attempt.
+    clock_inits: HashMap<(DefId, ExprId), FnId>,
     /// Fields of each State until its flow takes them into FlowMeta.
     flow_states: HashMap<DefId, flow::States>,
     pub(crate) flow_fns: HashMap<DefId, flow::FlowFns>,
@@ -554,6 +560,9 @@ impl<'a> Lowerer<'a> {
             cmp_fns: eq::CmpFns::default(),
             wrappers: HashMap::new(),
             messages: HashMap::new(),
+            clock_consts: HashMap::new(),
+            clock_locals: HashMap::new(),
+            clock_inits: HashMap::new(),
             flow_states: HashMap::new(),
             flow_fns: HashMap::new(),
             implicit_tys: HashMap::new(),
@@ -1029,7 +1038,9 @@ impl<'a> Lowerer<'a> {
             }
         }
         let mut entry = ConstDef::new(name, ty, at, d, init);
-        entry.field_default = self.is_field_default(d);
+        if self.is_field_default(d) {
+            entry.kind = ConstKind::FieldDefault;
+        }
         self.m.consts.push(entry);
         self.const_ids.insert((d, gargs), id);
         Ok(id)
@@ -1047,14 +1058,9 @@ impl<'a> Lowerer<'a> {
         let context = |lw: &mut Self| body::FnCx::new(lw, d, args.to_vec(), info, body::Ret::Made(ty));
         if info.locals.is_empty() {
             let mut cx = context(self)?;
-            cx.constant = true;
-            match body::lower_expr(self, &mut cx, v) {
-                Ok(e) if cx.locals.is_empty() || cx.placeholder => {
-                    let span = e.span;
-                    return Ok((ConstInit::Expr(e), span));
-                }
-                Ok(_) | Err(Fail { kind: FailKind::InitFn, .. }) => {}
-                Err(f) => return Err(f),
+            if let Some(e) = self.try_initializer(&mut cx, v)? {
+                let span = e.span;
+                return Ok((ConstInit::Expr(e), span));
             }
         }
         let span = self
@@ -1070,26 +1076,51 @@ impl<'a> Lowerer<'a> {
         let g = match self.const_fills.last().unwrap().init {
             Some(g) => g,
             None => {
-                let g = self.empty_fn(format!("{name}.{GEN}init"), (span, None), false, (span, self.lowering));
+                let g = self.empty_init(name, span);
                 self.const_fills.last_mut().unwrap().init = Some(g);
                 g
             }
         };
+        self.init_body(g, ty, context, |lw, cx| body::lower_fn_body(lw, cx, v))?;
+        Ok((ConstInit::Fn(g), span))
+    }
+
+    fn try_initializer(&mut self, cx: &mut body::FnCx, v: ExprId) -> R<Option<Expr>> {
+        cx.constant = true;
+        match body::lower_expr(self, cx, v) {
+            Ok(e) if cx.locals.is_empty() || cx.placeholder => Ok(Some(e)),
+            Ok(_) | Err(Fail { kind: FailKind::InitFn, .. }) => Ok(None),
+            Err(f) => Err(f),
+        }
+    }
+
+    /// The function of the initializer at `span` of the constant `name`,
+    /// with no body yet ([`Self::init_body`]).
+    fn empty_init(&mut self, name: &str, span: Span) -> FnId {
+        self.empty_fn(format!("{name}.{GEN}init"), (span, None), false, (span, self.lowering))
+    }
+
+    fn init_body(
+        &mut self,
+        g: FnId,
+        ty: CTy,
+        context: impl FnOnce(&mut Self) -> R<body::FnCx<'a>>,
+        build: impl FnOnce(&mut Self, &mut body::FnCx<'a>) -> R<Block>,
+    ) -> R<()> {
         // A constant can be read while lowering another item. Drain only
         // its own literals, and restore the caller's queue even on a stop.
         let outer = std::mem::take(&mut self.closure_work);
         let caller = self.lowering.replace(g);
         let result = context(self).and_then(|mut cx| {
             cx.fid = Some(g);
-            let block = body::lower_fn_body(self, &mut cx, v)?;
+            let block = build(self, &mut cx)?;
             self.lower_closures()?;
             self.fill_fn(g, Vec::new(), ty, false, cx.locals, Some(block));
             Ok(())
         });
         self.lowering = caller;
         self.closure_work = outer;
-        result?;
-        Ok((ConstInit::Fn(g), span))
+        result
     }
 
     fn const_value_expr(&mut self, v: &onsa_sema::ConstValue, ty: CTy, span: Span) -> R<Expr> {

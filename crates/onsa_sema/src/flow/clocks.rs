@@ -134,7 +134,7 @@ pub(crate) fn finish_flow(
         };
         info.out_stage = Some(info.run_stage(out));
         super::plan::build(&mut info, recorded, &w, ast, std::mem::take(&mut m.hoisted));
-        (info.checks, info.const_conds) = (std::mem::take(&mut m.checks), std::mem::take(&mut m.const_conds));
+        (info.checks, info.konsts) = (m.checks, m.konsts);
         let unused = super::reads::unused(a, id, ast, &info, &fcx);
         a.diagnostics.extend(unused);
     }
@@ -387,7 +387,7 @@ pub(super) fn walk(
     let stages;
     (w.out.stages, w.out.local_stages, stages) = stages::of_walk(&w);
     let solved = |c: Option<Clock>| c.unwrap_or_else(|| onsa_diag::internal::bug(span, "a `let` left unsolved"));
-    let (recorded, edges) = w.recorder.finish();
+    let (recorded, edges) = w.recorder.finish(&w.out);
     Walked {
         lets: w.lets.into_iter().map(solved).collect(),
         checked: w.checked.into_iter().map(solved).collect(),

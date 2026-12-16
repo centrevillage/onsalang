@@ -1,0 +1,30 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§11.3", "§11.4", "§6.6"]
+
+// W9-12 B5'/t2, S-146, S-1352 (spec §12.5, §11.3, §11.4): the initial value of a delay is evaluated at compile time like a `const` initializer (§11.3), so it has the same limit of the steps: the evaluation of
+// `const` and of the constant-clock expressions stops with E0419 when the steps (the calls, the iterations and the elements of the values that are made, §12.5, S-237, S-1352) pass 2^20, whatever the size of the type is.
+// An array that is repeated 3000000 times has 3000000 leaves, and a table of 1024 rows of 1024 has the 2^20 leaves of the limit and the steps of what is made around them, so `[[0.5; 1024]; 1024]`
+// is E0419 too (the decision S-1352: "`[[0.5; 1024]; 1024]` は E0419"). The expression that is the first argument of the delay is of the clock `sample` and it is not evaluated at compile time: only the initial value is.
+// The failure is the evaluation of that value, so the flow reads nothing else: a delay of an array of the size that is under the limit is the last flow (no diagnostic). This case is in heavy/ for its time (a
+// loop of 2^20 steps in a debug build).
+
+pub flow repeated(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x; 3000000], [1.0; 3000000]) //~ E0419
+  a[0]
+}
+
+pub flow table_of_tables(x: F32 at sample) -> F32 at sample {
+  let a = prev~([[x; 1024]; 1024], [[0.5; 1024]; 1024]) //~ E0419
+  a[0][0]
+}
+
+pub flow repeated_in_a_tuple(x: F32 at sample) -> F32 at sample {
+  let (a, b) = prev~((x, [x; 2000000]), (1.0, [2.0; 2000000])) //~ E0419
+  a + b[0]
+}
+
+pub flow under_the_limit(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x; 1000], [1.0; 1000])
+  a[0] + a[999]
+}

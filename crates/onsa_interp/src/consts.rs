@@ -1,7 +1,7 @@
 //! Compile-time evaluation of the verified Core (§6.6).
 
 use onsa_core::values::{ScalarBits, ValueId, ValueNode, Values};
-use onsa_core::{CTy, ConstDef, ConstId, FloatKind, IntKind, Module, Outcome, TyKind, Types};
+use onsa_core::{CTy, ConstDef, ConstId, ConstKind, FloatKind, IntKind, Module, Outcome, TyKind, Types};
 use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
 
 use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports, std_fns::unsupported_at};
@@ -74,12 +74,16 @@ pub fn evaluate(
 /// Keep the initializer as the primary position (§6.6), even for a panic
 /// inside a call. Show each distinct position only once (S-1263).
 fn initializer_panic(c: &ConstDef, p: &crate::Panic) -> Diagnostic {
-    let kind = if c.field_default { "field default" } else { "`const`" };
+    let (kind, spec) = match c.kind {
+        ConstKind::Declaration => ("`const`", "§6.6"),
+        ConstKind::FieldDefault => ("field default", "§6.6"),
+        ConstKind::Clock => ("expression at the clock `const`", "§11.3, §6.6"),
+    };
     let mut d = Diagnostic::new(
         Stage::Build,
         Code::E0419,
         c.span,
-        format!("the compile-time evaluation of this {kind} panicked (§6.6): {}", p.message),
+        format!("the compile-time evaluation of this {kind} panicked ({spec}): {}", p.message),
     );
     let at = crate::shown_at(p.span, p.calls.iter().map(|call| call.span));
     if at != c.span {

@@ -32,19 +32,21 @@ pub(super) fn member_params(lw: &mut Lowerer, fd: &FlowDef, f: FlowFn, span: Spa
     Ok(out)
 }
 
-/// A node's `init` value: a constant literal, the default of its type
+/// A node's `init` value: a shared constant, the default of its type
 /// (§11.4, made again at `reset`: it has no effect), or what `of` gives of
 /// the `Init`-rate expression (lowered in `init`; `reset` reads the stored
 /// copy).
 pub(super) fn init_value(
     lw: &mut Lowerer,
+    flow: DefId,
     init: &InitArg,
     ty: CTy,
     span: Span,
     of: impl FnOnce(&mut Lowerer, ExprId) -> R<Expr>,
 ) -> R<Expr> {
     match init {
-        InitArg::Const(v) => lw.const_value_expr(v, ty, span),
+        InitArg::Const(e) => super::constants::read(lw, flow, *e, span)
+            .ok_or_else(|| internal(span, "a delay without its initial constant")),
         InitArg::Default => crate::lower::derived::default_value(lw, ty, span),
         InitArg::Init(e) => of(lw, *e),
     }
@@ -439,16 +441,6 @@ impl<'b> Gen<'b> {
                 let place = replicas_place(&mut self.cx, &mut self.stmts, (&name, ty), &pars, span, tys)?;
                 self.flow().now.local_override.insert(b.0, place);
             }
-        }
-        Ok(())
-    }
-
-    /// The `let`s of a constant this phase reads, recomputed as locals (§11.3).
-    pub(super) fn const_lets(&mut self, lw: &mut Lowerer, info: &FlowInfo) -> R<()> {
-        let stage = self.flow().now.stage;
-        for l in info.consts_at(stage) {
-            let v = lower_expr(lw, &mut self.cx, l.init)?;
-            bind_irrefutable(lw, &mut self.cx, l.pat, (v, None), &mut self.stmts)?;
         }
         Ok(())
     }

@@ -1,0 +1,49 @@
+# flow_ref 1 source=tests/spec/flow_semantics/flow_const_match_tilde_bindings.onsa tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
+@ the arm that is taken gives its binding: n = 2
+render flow_const_match_tilde_bindings.taken sr=0x41000000 in x=[1 2 3]
+out=[21 22 23]
+@ a guard that fails: the next arm is taken, 2 + 100
+render flow_const_match_tilde_bindings.guard_fails sr=0x41000000 in x=[1 2 3]
+out=[102 103 104]
+@ a guard that holds: n = 9 > lim = 8, 9 * 2
+render flow_const_match_tilde_bindings.guard_holds sr=0x41000000 in x=[1 2 3]
+out=[18 19 20]
+@ the payload of Some(7) is the binding: 7 + 1
+render flow_const_match_tilde_bindings.option_some sr=0x41000000 in x=[1 2 3]
+out=[8 9 10]
+@ None is taken: the arm of Some is worked out with 0 and not selected
+render flow_const_match_tilde_bindings.option_none sr=0x41000000 in x=[1 2 3]
+out=[5 6 7]
+@ a struct pattern: a = 3, b = 4
+render flow_const_match_tilde_bindings.struct_pattern sr=0x41000000 in x=[1 2 3]
+out=[34 35 36]
+@ a tuple pattern of a constant let: a = 5, b = 6
+render flow_const_match_tilde_bindings.tuple_pattern sr=0x41000000 in x=[1 2 3]
+out=[65 66 67]
+@ an enum with payloads: Mix(2, 3) is taken, the Gain arm is worked out with g = 0
+render flow_const_match_tilde_bindings.enum_pattern sr=0x41000000 in x=[1 2 3]
+out=[23 24 25]
+@ a match~ in the arm of another reads the binding of the outer one
+render flow_const_match_tilde_bindings.nested sr=0x41000000 in x=[1 2 3]
+out=[708 709 710]
+@ the outer arm that is not taken has a = 0 for the inner match~ and it is not selected
+render flow_const_match_tilde_bindings.nested_outer_not_taken sr=0x41000000 in x=[1 2 3]
+out=[9 10 11]
+@ an expression that reads a binding and a constant let: n = 2, m = 4
+render flow_const_match_tilde_bindings.binding_and_let sr=0x41000000 in x=[1 2 3]
+out=[12 13 14]
+@ the match~ in the body of a par~ has the same constants in each replica
+render flow_const_match_tilde_bindings.in_par_tilde sr=0x41000000 in x=[1 2 3]
+out=[60 66 72]
+@ the guard of the sample input makes the bindings of the sample clock: no panic when the first arm is taken
+render flow_const_match_tilde_bindings.guard_of_the_sample sr=0x41000000 in x=[500]
+out=[4]
+@ the guard of the sample input: a panic of the arm that is taken is a panic of the frame
+render flow_const_match_tilde_bindings.guard_of_the_sample sr=0x41000000 in x=[1]
+panic sample 0
+@ a subject of block: the binding is of block, 100 / 4 = 25
+render flow_const_match_tilde_bindings.subject_of_block sr=0x41000000 params p=4 in x=[1 2]
+out=[25 26]
+@ a subject of block: a panic of the block stage is a panic of the call, not a diagnostic of the build
+render flow_const_match_tilde_bindings.subject_of_block sr=0x41000000 params p=0 in x=[1 2]
+panic block

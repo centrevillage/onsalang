@@ -185,7 +185,15 @@ fn a_stopped_constant_or_flow_is_reported_once() {
     let flows = "pub flow g(x: F32 at sample) -> F32 at sample {\n  let n = \"abc\".len()\n  x * F32.round_from(n)\n}\n\
                  pub flow f(x: F32 at sample) -> F32 at sample {\n  g~(x) + g~(x)\n}\n\
                  pub flow h(x: F32 at sample) -> F32 at sample {\n  f~(x) + g~(x)\n}\n";
-    assert_eq!(lines(flows), [(2, onsa_diag::Code::E0200)]);
+    let clock = "pub flow g(x: U32 at sample) -> U32 at sample {
+  let a: Option[Ptr[U32]] = None
+  let b = a
+  x + (match b { Some(_) => 1, None => 0 })
+}
+pub flow f(x: U32 at sample) -> U32 at sample { g~(x) + g~(x) }";
+    for src in [flows, clock] {
+        assert_eq!(lines(src), [(2, onsa_diag::Code::E0200)]);
+    }
 }
 
 /// A constant that is lowered whole, with an E0200 of a form, keeps it when

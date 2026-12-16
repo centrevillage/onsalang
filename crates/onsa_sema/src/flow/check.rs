@@ -403,7 +403,6 @@ impl<'a> Checker<'a> {
             expr: e,
             kind: NodeKind::Instance(d),
             args: arg_exprs,
-            init: None,
             init_expr: None,
             ty: f.out,
         });
@@ -542,15 +541,9 @@ impl<'a> Checker<'a> {
         // The call is recorded before its `init` is checked: the range of the
         // maximum of a `vdelay~` is judged past an error there.
         let args = args.iter().map(|a| a.expr).collect();
-        let at = self.fcx().calls.len();
-        self.fcx().calls.push(NodeCall { expr: e, kind: NodeKind::Delay(d, len), args, init: None, init_expr, ty: t });
+        self.fcx().calls.push(NodeCall { expr: e, kind: NodeKind::Delay(d, len), args, init_expr, ty: t });
         if let Some(i) = init_expr {
             self.check_expr(i, Some(t))?;
-            let init = match consteval::eval(self, i) {
-                consteval::Folded::Value(v) => InitArg::Const(v),
-                consteval::Folded::Unknown | consteval::Folded::Overflow(_) => InitArg::Init(i),
-            };
-            self.fcx().calls[at].init = Some(init);
         }
         Ok(t)
     }

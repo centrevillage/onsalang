@@ -9,6 +9,28 @@
 
 use super::materialize_tests::in_order;
 
+/// §7, R-615. A choice needs places even for the parts of a constant.
+#[test]
+fn a_binding_choice_of_a_constant_aggregate() {
+    let decl = "pub enum M { A(I32), B(I32, I32) }\nconst K: M = M.B(2, 3)\n";
+    for item in [
+        "pub fn f() -> I32 { match K { M.A(g) | M.B(g, _) => g } }",
+        "pub flow f(x: I32 at sample) -> I32 at sample {
+            match~ K { M.A(g) | M.B(g, _) => prev~(x) + (g * 2) }
+        }",
+        "const O: Option[M] = Some(K)
+         pub fn f() -> I32 { match O { Some(M.A(g) | M.B(g, _)) => g, None => 0 } }",
+        "pub fn f() -> I32 { if match K { M.A(g) | M.B(g, _) => g > 0 } { 1 } else { 0 } }",
+        "pub fn f() -> [I32; 2] { par i in 0 ..< 2 { match K { M.A(g) | M.B(g, _) => g } } }",
+        "pub fn f() -> I32 {
+            let h = fn() -> I32 { match K { M.A(g) | M.B(g, _) => g } }
+            h.()
+        }",
+    ] {
+        super::core(&format!("{decl}{item}"));
+    }
+}
+
 const SRC: &str = "pub enum E {\n  A(U32),\n  B(U32, U32),\n  C,\n}\n\
 pub enum Ev {\n  A(Buf[F32]),\n  B(Buf[F32], U32),\n  C,\n}\n\
 pub struct H {\n  a: Buf[F32],\n  b: Buf[F32],\n  n: U32,\n}\n\

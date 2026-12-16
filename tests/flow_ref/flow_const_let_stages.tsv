@@ -1,0 +1,28 @@
+# flow_ref 1 source=tests/spec/flow_semantics/flow_const_let_stages.onsa tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
+@ one constant let read by the init, block, sample and slow stages
+render flow_const_let_stages.stages sr=0x41000000 cfg i=1 params b=2 in x=[1 2 3 4]
+out=[81408 81409 7081410 7081411]
+@ a constant let read in the stage of an event
+render flow_const_let_stages.event_stage sr=0x41000000 in x=[1 2 3]
+out=[8 17 27]
+@ a constant let read by each replica of a par~, each with a delay of its own
+render flow_const_let_stages.in_par_tilde sr=0x41000000 in x=[1 2 3]
+out=[0 9 18]
+@ a constant let read by each replica of a par
+render flow_const_let_stages.in_par sr=0x41000000 in x=[0x40000000 0x40800000]
+out=[0x40c00000 0x41100000]
+@ the same expression written as two lets and in the output has the same value
+render flow_const_let_stages.twice sr=0x41000000 in x=[1 2]
+out=[42 56]
+@ a flow that runs at the rate of its caller and at half of it has its own constant lets
+render flow_const_let_stages.two_rates sr=0x41000000 params p=0x40800000 in x=[0x3f800000 0x40000000]
+out=[0x41b80000 0x41c00000]
+@ a reset and a second call of process do not change a constant let, and a reset puts the delay back
+init 0 flow_const_let_stages.after_reset sr=0x41000000
+process 0 frames=2 in x=[1 2]
+out=[3 6]
+process 0 frames=1 in x=[5]
+out=[9]
+reset 0
+process 0 frames=1 in x=[5]
+out=[3]

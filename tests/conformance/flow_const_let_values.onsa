@@ -1,0 +1,57 @@
+// onsa.toml
+// [package]
+// name = "flow_const_let_values"
+// edition = "2026"
+//
+// [export]
+// prefix = "fcl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§13.4"]
+// conformance = true
+
+// W9-12 B5'/t, S-146 (spec §11.3, §13.4): the values of the constant `let`s of a flow are the same in the interpreter and in C. The constants are computed at compile time and put in the one static place (§11.3: "値は状態に
+// 置かず、静的な領域に一つだけ置く"), so the values that C reads are the ones that the compile-time evaluator computed, and an `F32` operation of it is rounded to `F32` as the interpreter and C round it at run time (§3.4, §13.4
+// "ビット一致"). The integer flow splits a tuple and a nested pattern, reads a table by a constant index and by a runtime index (`i % 3` is in range for any input), and reads a constant `let` at the `block` and the slow stage; the `F32` flow
+// has `0.1 + 0.2` and `1.0 / 3.0` as constants. The inputs of the comparison are not chosen here, so no expression of a flow overflows for any input. The tests work out the values by hand.
+
+@export
+pub flow fcl_ints(i: U32 at sample, @param(min: 0, max: 6, default: 3) p: U32 at block) -> U32 at sample {
+  let (a, b) = (3, 4)
+  let t = [10, 20, 30]
+  let ((c, d), e) = ((1, 2), 5)
+  let k = t[e - 4] + a * b
+  let s = (prev~(k at (sample / 2))) at sample
+  t[i % 3] + k * 100 + (p % 7) * c + d + s * 10000
+}
+
+@export
+pub flow fcl_floats(x: F32 at sample) -> F32 at sample {
+  let f = 0.1 + 0.2
+  let g = 1.0 / 3.0
+  x * f + g
+}
+
+test "the integer constants are split and read: k = t[1] + 3 * 4 = 32" {
+  // t[i % 3] + 3200 + (p % 7) * 1 + 2 with p = 3, and the slow stage that is 0, 0, 32: i = 0, 1, 2: 10 + 3205 = 3215, 3225, then 30 + 3205 + 320000 = 323235.
+  let a = fcl_ints.render(fcl_ints.Params { p: 3 }, [0, 1, 2], 8.0)
+  assert a.out[0] == 3215
+  assert a.out[1] == 3225
+  assert a.out[2] == 323235
+}
+
+test "the F32 constants are the values that F32 rounds: 0.1 + 0.2 is 0x3E99999A and 1.0 / 3.0 is 0x3EAAAAAB" {
+  // x * f + g, rounded to F32 at each operation: x = 0.0: g; x = 1.0: 0x3F222222; x = 3.0: 0x3F9DDDDE.
+  let a = fcl_floats.render([0.0, 1.0, 3.0], 8.0)
+  assert a.out[0].to_bits() == 0x3EAAAAAB
+  assert a.out[1].to_bits() == 0x3F222222
+  assert a.out[2].to_bits() == 0x3F9DDDDE
+}

@@ -1,0 +1,279 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§6.6", "§3.5"]
+
+// W9-12 B5'/t2, S-146 (spec §11.3, §11.5): the bindings of the arms of a `match~` whose subject is a constant. The clock of a binding that an arm body reads is "対象のクロックと、最初の腕から
+// その腕までのガードのクロックのうち最も速いもの" (§11.5), so with a constant subject and constant guards it is the constant clock, and a part of an arm body that reads a binding (`(n * 10 + 1)`) is an expression
+// of the constant clock that no `sample` value is in: it is evaluated once, by the evaluator of the `const` initializers (§11.3: "値は状態に置かず、静的な領域に一つだけ置く"; §11.5: "値は、束縛を `let` と `if~` で
+// 書いた形…と同じである"). A `match~` that holds no state is E0812 (§11.5), so every arm here has a `prev~(x)` and the constant part is added to it: the frame t of a flow is `x[t - 1] + C` (`x[-1]` is the 0 of the delay) where
+// C is what the arm that is taken gives, and the input is [1, 2, 3], so the output is [C, 1 + C, 2 + C]. `match~` evaluates every arm (§11.5: "全ての枝を評価してから一つを選ぶ"), and the binding of an arm that is not taken is the
+// default of its type, 0 for a number (§11.5: "取られない腕の束縛は、値型の既定値"), so a body of an arm that is not taken is worked out with 0 and not selected (its panic is in the negative case
+// negative/flow_const_match_tilde_panics.onsa). The forms are a number, a tuple, a struct, an `Option` and an enum with payloads as the subject; the arm with a guard that holds and that fails; a `match~` in an arm of another (its
+// subject reads the binding of the outer one); a constant `let` that is read next to a binding; a `par~` whose body has the `match~`. The two last flows have a clock that is NOT constant, so a part of an arm is not a compile-time
+// expression: a guard that reads the `sample` input makes the bindings of the arms after it `sample` (§11.5), and a subject of `block` has the bindings of `block`; a panic there is a panic of the stage (a frame, the
+// `block` call), not E0419. The values are worked out by hand in each test.
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+pub enum Mode {
+  Off,
+  Gain(U32),
+  Mix(U32, U32),
+}
+
+const MODE: U32 = 2
+const BIGGER: U32 = 9
+const TWO: I32 = 2
+const OPT_SOME: Option[U32] = Some(7)
+const OPT_NONE: Option[U32] = None
+const PAIR: Pair = Pair { a: 3, b: 4 }
+const MIX: Mode = Mode.Mix(2, 3)
+
+pub flow taken(x: U32 at sample) -> U32 at sample {
+  match~ MODE {
+    0 => prev~(x) + 100,
+    n => prev~(x) + (n * 10 + 1),
+  }
+}
+
+pub flow guard_fails(x: U32 at sample) -> U32 at sample {
+  match~ MODE {
+    n if n > 5 => prev~(x) + (n * 2),
+    n => prev~(x) + (n + 100),
+  }
+}
+
+pub flow guard_holds(x: U32 at sample) -> U32 at sample {
+  let lim = 8
+  match~ BIGGER {
+    n if n > lim => prev~(x) + (n * 2),
+    n => prev~(x) + (n + 100),
+  }
+}
+
+pub flow option_some(x: U32 at sample) -> U32 at sample {
+  match~ OPT_SOME {
+    Some(v) => prev~(x) + (v + 1),
+    None => prev~(x),
+  }
+}
+
+pub flow option_none(x: U32 at sample) -> U32 at sample {
+  match~ OPT_NONE {
+    Some(v) => prev~(x) + (v + 100),
+    None => prev~(x) + 5,
+  }
+}
+
+pub flow struct_pattern(x: U32 at sample) -> U32 at sample {
+  match~ PAIR {
+    Pair { a: a, b: b } => prev~(x) + (a * 10 + b),
+  }
+}
+
+pub flow tuple_pattern(x: U32 at sample) -> U32 at sample {
+  let t = (5, 6)
+  match~ t {
+    (a, b) => prev~(x) + (b * 10 + a),
+  }
+}
+
+pub flow enum_pattern(x: U32 at sample) -> U32 at sample {
+  match~ MIX {
+    Mode.Off => prev~(x) + 1000,
+    Mode.Gain(g) => prev~(x) + (g * 100),
+    Mode.Mix(a, b) => prev~(x) + (a * 10 + b),
+  }
+}
+
+pub flow nested(x: U32 at sample) -> U32 at sample {
+  match~ OPT_SOME {
+    Some(a) => match~ a + 1 {
+      0 => prev~(x),
+      b => prev~(x) + (a * 100 + b),
+    },
+    None => prev~(x),
+  }
+}
+
+pub flow nested_outer_not_taken(x: U32 at sample) -> U32 at sample {
+  match~ OPT_NONE {
+    Some(a) => match~ a + 1 {
+      0 => prev~(x),
+      b => prev~(x) + (a * 100 + b),
+    },
+    None => prev~(x) + 9,
+  }
+}
+
+pub flow binding_and_let(x: U32 at sample) -> U32 at sample {
+  let m = 4
+  match~ MODE {
+    n => prev~(x) + (n * m + m),
+  }
+}
+
+pub flow in_par_tilde(x: U32 at sample) -> U32 at sample {
+  let ys = par~ j in 0 ..< 3 {
+    match~ MODE {
+      n => prev~(x) * n + (n * 10),
+    }
+  }
+  ys[0] + ys[1] + ys[2]
+}
+
+// The clock of the bindings is not constant: the guard reads the `sample` input.
+pub flow guard_of_the_sample(x: I32 at sample) -> I32 at sample {
+  match~ TWO {
+    n if x > 100 => prev~(x) + (n * 2),
+    n => prev~(x) + 100 / (n - 2),
+  }
+}
+
+// The subject is of `block`.
+pub flow subject_of_block(x: I32 at sample, p: I32 at block) -> I32 at sample {
+  match~ p {
+    n => prev~(x) + 100 / n,
+  }
+}
+
+test "the arm that is taken gives its binding: n = 2" {
+  // 0 is not the subject; n = 2: C = 2 * 10 + 1 = 21.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = taken.render(xs, 8.0)
+  assert o.out[0] == 21
+  assert o.out[1] == 22
+  assert o.out[2] == 23
+}
+
+test "a guard that fails: the next arm is taken, 2 + 100" {
+  // The first arm matches n but 2 > 5 is false; the second: C = 2 + 100 = 102.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = guard_fails.render(xs, 8.0)
+  assert o.out[0] == 102
+  assert o.out[1] == 103
+  assert o.out[2] == 104
+}
+
+test "a guard that holds: n = 9 > lim = 8, 9 * 2" {
+  // C = 18.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = guard_holds.render(xs, 8.0)
+  assert o.out[0] == 18
+  assert o.out[1] == 19
+  assert o.out[2] == 20
+}
+
+test "the payload of Some(7) is the binding: 7 + 1" {
+  // C = 8; the arm of None is worked out too, with no binding.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = option_some.render(xs, 8.0)
+  assert o.out[0] == 8
+  assert o.out[1] == 9
+  assert o.out[2] == 10
+}
+
+test "None is taken: the arm of Some is worked out with 0 and not selected" {
+  // The arm of Some has v = 0 (0 + 100 is not the value); None gives C = 5.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = option_none.render(xs, 8.0)
+  assert o.out[0] == 5
+  assert o.out[1] == 6
+  assert o.out[2] == 7
+}
+
+test "a struct pattern: a = 3, b = 4" {
+  // C = 3 * 10 + 4 = 34.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = struct_pattern.render(xs, 8.0)
+  assert o.out[0] == 34
+  assert o.out[1] == 35
+  assert o.out[2] == 36
+}
+
+test "a tuple pattern of a constant let: a = 5, b = 6" {
+  // C = 6 * 10 + 5 = 65.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = tuple_pattern.render(xs, 8.0)
+  assert o.out[0] == 65
+  assert o.out[1] == 66
+  assert o.out[2] == 67
+}
+
+test "an enum with payloads: Mix(2, 3) is taken, the Gain arm is worked out with g = 0" {
+  // C = 2 * 10 + 3 = 23.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = enum_pattern.render(xs, 8.0)
+  assert o.out[0] == 23
+  assert o.out[1] == 24
+  assert o.out[2] == 25
+}
+
+test "a match~ in the arm of another reads the binding of the outer one" {
+  // a = 7; the inner subject is 8 and the arm 0 is not it; b = 8: C = 7 * 100 + 8 = 708.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = nested.render(xs, 8.0)
+  assert o.out[0] == 708
+  assert o.out[1] == 709
+  assert o.out[2] == 710
+}
+
+test "the outer arm that is not taken has a = 0 for the inner match~ and it is not selected" {
+  // None is taken: C = 9. The inner match~ of the arm of Some has the subject 0 + 1 = 1 and b = 1: 1, not selected.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = nested_outer_not_taken.render(xs, 8.0)
+  assert o.out[0] == 9
+  assert o.out[1] == 10
+  assert o.out[2] == 11
+}
+
+test "an expression that reads a binding and a constant let: n = 2, m = 4" {
+  // C = 2 * 4 + 4 = 12.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = binding_and_let.render(xs, 8.0)
+  assert o.out[0] == 12
+  assert o.out[1] == 13
+  assert o.out[2] == 14
+}
+
+test "the match~ in the body of a par~ has the same constants in each replica" {
+  // Each replica: prev~(x) * 2 + 20. x = 1, 2, 3: prev~(x) = 0, 1, 2: 20, 22, 24; three replicas: 60, 66, 72.
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = in_par_tilde.render(xs, 8.0)
+  assert o.out[0] == 60
+  assert o.out[1] == 66
+  assert o.out[2] == 72
+}
+
+test "the guard of the sample input makes the bindings of the sample clock: no panic when the first arm is taken" {
+  // x = 500 > 100: the first arm, n = 2: prev~(x) = 0, 0 + 4 = 4. The second arm is worked out with n = 0 (it is not taken): 100 / (0 - 2) = -50, no panic.
+  let xs: [I32; 1] = [500]
+  let o = guard_of_the_sample.render(xs, 8.0)
+  assert o.out[0] == 4
+}
+
+test "the guard of the sample input: a panic of the arm that is taken is a panic of the frame" {
+  // x = 1: the second arm is taken with n = 2: 100 / 0 at the frame 0 (the clock of n is sample); it is not a diagnostic of the build.
+  let xs: [I32; 1] = [1]
+  let o = guard_of_the_sample.render(xs, 8.0) //~ PANIC "the guard of the sample input: a panic of the arm that is taken is a panic of the frame"
+  assert o.out[0] == 0
+}
+
+test "a subject of block: the binding is of block, 100 / 4 = 25" {
+  // p = 4: prev~(x) + 25 = 25, 26.
+  let xs: [I32; 2] = [1, 2]
+  let o = subject_of_block.render(subject_of_block.Params { p: 4 }, xs, 8.0)
+  assert o.out[0] == 25
+  assert o.out[1] == 26
+}
+
+test "a subject of block: a panic of the block stage is a panic of the call, not a diagnostic of the build" {
+  // p = 0: 100 / 0 in the block stage.
+  let xs: [I32; 2] = [1, 2]
+  let o = subject_of_block.render(subject_of_block.Params { p: 0 }, xs, 8.0) //~ PANIC "a subject of block: a panic of the block stage is a panic of the call, not a diagnostic of the build"
+  assert o.out[0] == 0
+}

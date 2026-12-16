@@ -43,7 +43,7 @@ pub(crate) fn tilde_match(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, ty: CTy) -
     let (s, state) = here(cx, span)?;
     let mut stmts = Vec::new();
     let all = Pick { upto: arms.len(), eval: arms.len(), write: false };
-    let taken = choose(lw, cx, e, all, s, &state, &mut stmts)?;
+    let taken = choose(lw, cx, e, all, At::Stage(s, &state), &mut stmts)?;
     let bodies: Vec<ExprId> = arms.iter().map(|a| a.body).collect();
     every(lw, cx, &bodies, taken, ty, stmts, span)
 }
@@ -116,6 +116,22 @@ pub(super) struct Pick {
     pub(super) write: bool,
 }
 
+/// A phase with state, or the bindings needed by one clock initializer.
+#[derive(Clone, Copy)]
+pub(super) enum At<'a> {
+    Stage(ClockStage, &'a Expr),
+    Clock(&'a BTreeSet<onsa_sema::LocalId>),
+}
+
+impl At<'_> {
+    fn condition(self, lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
+        match self {
+            At::Stage(s, state) => cond_value(lw, cx, cx.flow.as_ref().unwrap().info, e, s, state),
+            At::Clock(_) => lower_expr(lw, cx, e),
+        }
+    }
+}
+
 /// The arm of the `match~` `m` taken at the stage `s` in the scope of
 /// `state`, into `out` (S-1094: its scrutinee, then the patterns and guards
 /// from the first to the one taken); its number in a local, that of the
@@ -130,31 +146,34 @@ pub(super) fn choose(
     cx: &mut FnCx,
     m: ExprId,
     pick: Pick,
-    s: ClockStage,
-    state: &Expr,
+    at: At<'_>,
     out: &mut Vec<Stmt>,
 ) -> R<Expr> {
     let (ast, span) = (cx.ast, cx.ast.expr(m).span);
-    let info = cx.flow.as_ref().ok_or_else(|| internal(span, "a `match~` outside a flow"))?.info;
+    let info = &lw.a.flows[&cx.def];
     let (AK::Match { scrutinee, arms, .. }, Some(t)) = (&ast.expr(m).kind, info.tilde_matches.get(&m)) else {
         return Err(internal(span, "a `match~` the plan did not record"));
     };
-    if pick.write {
+    if pick.write
+        && let At::Stage(s, state) = at
+    {
         work(lw, cx, info, *scrutinee, s, state, out)?;
     }
-    let v = cond_value(lw, cx, info, *scrutinee, s, state)?;
+    let v = at.condition(lw, cx, *scrutinee)?;
     let place = materialize(cx, v, out, "__match", &mut lw.m);
     let none = u32_lit(span, arms.len() as u32);
     let taken = cx.temp("__arm", Types::U32);
     out.push(stmt(span, StmtKind::Let(taken, none.clone())));
     let taken = local_expr(cx, taken, span);
-    let mut binds = vec![false; arms.len()];
+    let mut binds = vec![false; pick.upto];
     for (i, arm) in arms.iter().enumerate().take(pick.upto) {
         // In the guard, a binding is the value of the pattern, not its place.
-        let flow = cx.flow.as_mut().unwrap();
-        let held: Vec<_> = t.arms[i].iter().filter_map(|b| flow.now.local_override.remove_entry(&b.0)).collect();
-        let tested = test_arm(lw, cx, arm, (i, &taken, &place), pick, (s, state));
-        cx.flow.as_mut().unwrap().now.local_override.extend(held);
+        let held: Vec<_> =
+            t.arms[i].iter().filter_map(|b| cx.flow.as_mut()?.now.local_override.remove_entry(&b.0)).collect();
+        let tested = test_arm(lw, cx, arm, (i, &taken, &place), pick, at);
+        if let Some(flow) = &mut cx.flow {
+            flow.now.local_override.extend(held);
+        }
         let (test, then);
         (test, binds[i], then) = tested?;
         let open = cmp(CmpOp::Eq, taken.clone(), none.clone());
@@ -169,15 +188,29 @@ pub(super) fn choose(
         out.push(stmt(span, StmtKind::If(cond, then, Block::default())));
     }
     for (i, (arm, bound)) in arms.iter().zip(&t.arms).enumerate().take(pick.eval) {
-        let overrides = &cx.flow.as_ref().unwrap().now.local_override;
-        let slots: Vec<(LocalId, Expr)> =
-            bound.iter().filter_map(|b| overrides.get(&b.0).map(|p| (LocalId(b.0), p.clone()))).collect();
+        let needed = |b: &&onsa_sema::LocalId| match at {
+            At::Stage(..) => cx.flow.as_ref().unwrap().now.local_override.contains_key(&b.0),
+            At::Clock(reads) => reads.contains(b),
+        };
+        let slots: Vec<_> = bound.iter().filter(needed).copied().collect();
         if slots.is_empty() || !binds[i] {
             continue;
         }
         let (mut then, mut else_) = (Vec::new(), Vec::new());
         pat_bind(lw, cx, arm.pat, (&place, None), &mut then)?;
-        for (b, slot) in slots {
+        for name in slots {
+            let (b, slot) = match at {
+                At::Stage(..) => (LocalId(name.0), cx.flow.as_ref().unwrap().now.local_override[&name.0].clone()),
+                At::Clock(_) => {
+                    let b = cx.clock_bindings.as_ref().unwrap()[&name.0];
+                    let local = &cx.locals[b.0 as usize];
+                    let (label, ty) = (format!("__bind.{}", local.name), local.ty);
+                    let slot = cx.temp(&label, ty);
+                    out.push(stmt(span, StmtKind::Let(slot, Expr::new(ty, span, ExprKind::Unset))));
+                    cx.clock_bindings.as_mut().unwrap().insert(name.0, slot);
+                    (b, local_expr(cx, slot, span))
+                }
+            };
             let ty = cx.locals[b.0 as usize].ty;
             assign(&mut then, &slot, local_expr(cx, b, span))?;
             assign(&mut else_, &slot, crate::lower::derived::default_value(lw, ty, span)?)?;
@@ -199,23 +232,22 @@ fn test_arm(
     arm: &MatchArm,
     (i, taken, place): (usize, &Expr, &Expr),
     pick: Pick,
-    (s, state): (ClockStage, &Expr),
+    at: At<'_>,
 ) -> R<(Option<Expr>, bool, Block)> {
-    let info = cx.flow.as_ref().unwrap().info;
     let span = cx.ast.pat(arm.pat).span;
     let (test, binds) = arm_test(lw, cx, arm.pat, place)?;
     let mut then = Vec::new();
     if binds && arm.guard.is_some() {
         pat_bind(lw, cx, arm.pat, (place, None), &mut then)?;
     }
-    if let (true, Some(g)) = (pick.write, arm.guard) {
+    if let (true, Some(g), At::Stage(s, state)) = (pick.write, arm.guard, at) {
         placed(lw, cx, true, [g], (s, state), &mut then)?;
     }
     if i < pick.eval {
         let set = vec![stmt(span, StmtKind::Assign(place_of(taken)?, u32_lit(span, i as u32)))];
         match arm.guard {
             Some(g) => {
-                let c = cond_value(lw, cx, info, g, s, state)?;
+                let c = at.condition(lw, cx, g)?;
                 then.push(stmt(span, StmtKind::If(c, Block { stmts: set, value: None }, Block::default())));
             }
             None => then.extend(set),

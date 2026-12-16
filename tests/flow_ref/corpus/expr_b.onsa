@@ -1,8 +1,8 @@
-// A fixed input (W7-19 U4), drawn with seed 20261102, 131 flows of 260 drawn, typed expressions of W7-01 U3. It is not made again: no script of it is kept.
+// A fixed input (W7-19 U4), drawn with seed 20261102, 119 flows of 260 drawn, typed expressions of W7-01 U3. It is not made again: no script of it is kept.
 // The inputs are fixed; the tests have no assert (the evaluator and the interpreter are compared by
 // crates/onsa_tests/tests/flow_ref.rs). A case that panics in the interpreter is its own marked test.
-// Left out: the flows `onsa check` refuses, and these, whose constant-clock expression panics (E0419, §11.3):
-// f26,f32,f53,f67,f68,f71,f79,f96,f106,f158,f170,f184,f204,f214,f220,f222,f230,f235,f247,f259
+// Left out: the flows `onsa check` refuses, and these, whose constant-clock expression panics (E0419, §11.3: the expression of the constant clock that no `sample` value is in, a part of an expression too, is evaluated at compile time, W9-12 B5'):
+// f7,f8,f10,f12,f16,f26,f29,f32,f36,f53,f57,f66,f67,f68,f71,f79,f87,f96,f106,f123,f158,f170,f173,f184,f204,f214,f220,f222,f230,f235,f247,f259
 
 flow f4(a: U8 at sample) -> U32 at sample {
   let w2: U32 = a as U32
@@ -12,27 +12,12 @@ flow f6(a: F32 at sample) -> Bool at sample {
   let v3: U8 = (1 *% 1 * ({ 0 })) / ((!0) ^ !10)
   ((v3 as U8) | 2) < ({ v3 })
 }
-flow f7(a: Bool at sample) -> U32 at sample { !(!((!(if true { 2 } else { 4294967295 })) + !(!10)) % (((if a && a { if true { 2 } else if a { 0 } else { 10 } } else { { 7 } }) +% (1 >> 31) +| !1) ^ (10 * 2147483647 * 7 +| ({ 0 -% 0 })))) }
-flow f8(a: U8 at sample) -> I32 at sample {
-  let w1: I32 = a as I32
-  let v1: I8 = -10 +| (if (7 << 4294967295) < a -| 127 { { -128 >> 9 } } else { { 100 } })
-  ((({ 7 }) % (100 / w1)) -| (if !false { w1 - 1 } else { !w1 })) -| !w1 * w1 -| (v1 as I32)
-}
 flow f9(a: I16 at sample) -> F32 at sample {
   let v1: I8 = -(-((((if false { 7 } else { -128 }) -| 100 +% 0) ^ ((127 +% 63) >> 0)) + ((100 % 7) ^ (if true { 10 } else { 127 })) - ((if true { 63 } else { 127 }) & 7)))
   (if (v1 as F64) > 1.0 % (({ -2.5 }) / (-1e-3 + 4.9e-324)) { { -1.0 / 100.0 + 0.30000001192092896 / 0.30000001192092896 + ((3.4028235e38 / 0.1) - -100.0) } } else if v1 > (((v1 + v1 *| v1) as I8) +| 10) { (if ({ a }) != (a >> 10) { if true == true { 16777217.0 % 16777216.0 } else { if false { 1.00000017881393432617187499999 } else { 100.0 } } } else { a as F32 }) % ((a +% (a | ({ a }))) as F32) } else { 3.14159 }) / -(((a +% !a) as F32) / ((a as F32) % 1e-3)) * ((a as F32) + ({ 0.7 }))
 }
-flow f10(a: U8 at sample) -> I16 at sample {
-  let v1: F64 = 1e300
-  (({ 7 - 2 }) *% (if v1 <= v1 { a as I16 } else { { 2 } }) -| 2) ^ (0 & (if true && false { 10 / 0 } else if true { 1 % 16383 } else { 0 >> 17 }) & ({ 32767 >> 16 }))
-}
-flow f12(a: U8 at sample) -> U32 at sample { ({ 100 -% !(!(10 *% 7)) }) +| ((4294967295 *| 1 * (2147483647 *| 100) / (a as U32) *% (((a +% (1 & 100)) as U32) -| ({ 4294967295 }) +% 100)) >> 12) }
 flow f13(a: I64 at sample) -> U32 at sample { 0 }
 flow f14(a: I64 at sample) -> Bool at sample { (false || (a == 1)) == (-100 != -(-32768)) }
-flow f16(a: Bool at sample) -> F32 at sample {
-  let v1: U8 = (((if 127 >= 2 { 1 ^ 255 } else { 7 / 0 }) << 8) % 1) << (({ !(1 -| 10) }) >> (if (if a { 2 } else { 2 }) > 32767 - 0 { { !4294967295 } } else { (if a { 4294967295 } else { 7 }) +| !0 }))
-  ((if if if a { a } else { a } { a || a } else { { a } } { (16777216.0 * 1.0) / (v1 as F32) } else { -(-1.00000017881393432617187499999) }) / ((-100.0 - (if a { 0.30000001192092896 } else { -100.0 })) % (-16777216.0 - -1e-3 * 100.0))) + ((v1 - v1) as F32)
-}
 flow f17(a: U32 at sample) -> I64 at sample {
   let w3: I64 = a as I64
   (9223372036854775807 & -(a as I64)) / ((w3 + 100 +% (100 + 100)) << 64)
@@ -42,12 +27,7 @@ flow f21(a: F64 at sample) -> F64 at sample { ({ (if true { a } else { a }) / (-
 flow f24(a: U64 at sample) -> U16 at sample { 0 }
 flow f25(a: U64 at sample) -> I8 at sample { (({ 127 }) >> 1) >> 0 }
 flow f27(a: F64 at sample) -> U8 at sample { !0 }
-flow f29(a: I16 at sample) -> I32 at sample { (if !true { a as I32 } else { ((a - (-(!a))) as I32) - -(2 % 10) +| ((7 +| 7) >> 1) }) +| ((a as I32) ^ ((-(if if true { true } else { false } { 10 ^ 1073741823 } else if 100 <= 1 { 1073741823 << 0 } else { { 0 } })) * (((100 >> 2147483647) >> !10) << ((10 >> 5) & !100)))) }
 flow f34(a: I8 at sample) -> U32 at sample { ((7 +| 7) % (if true { 2 } else { 0 })) *% ((4294967295 + 0) +% (!4294967295)) }
-flow f36(a: Bool at sample) -> U8 at sample {
-  let v1: U8 = (!(if a { 100 } else { 2 }) -% ((127 -| 100) >> (7 *| 1))) << 8
-  (if false { (1 >> 2) * (v1 as U8) } else { (v1 as U8) +% !v1 }) << (((1 >> 10) - (2 ^ 4294967295)) >> ((2147483647 & 2) / 2147483647))
-}
 flow f37(a: I64 at sample) -> U32 at sample { 1 }
 flow f39(a: Bool at sample) -> I16 at sample { { -({ if a { (100 +% -32768) << 17 } else { { 2 } } }) } }
 flow f40(a: I32 at sample) -> Bool at sample { true == ((-(-128) & (7 << 2)) > -128 / 1 * -0) }
@@ -61,16 +41,10 @@ flow f50(a: U64 at sample) -> Bool at sample {
   ((a as U64) | ({ if false { a } else if v1 { a } else { 10 } })) > ((a * (a *% !7)) as U64)
 }
 flow f51(a: I32 at sample) -> U8 at sample { if 100 <= 32767 { !((255 | 1) << (1 *% 1)) *% (if true && (7 < 65535) { ({ 255 }) *% 255 } else { (10 -| 2) & (if false { 0 } else { 1 }) }) } else { ((if false || false { 1 } else { if true { 255 } else if true { 255 } else { 0 } }) << ((100 - 4294967295) >> (4294967295 *% 2))) | (((1 * 7) << 8) -% (!0 % (if false { 2 } else { 1 }))) } }
-flow f57(a: U8 at sample) -> U64 at sample { { (10 | ((10 ^ 0) >> 65)) -| (!(a as U64)) } }
 flow f58(a: I8 at sample) -> U16 at sample { { 7 } }
 flow f59(a: I64 at sample) -> I64 at sample { a }
 flow f61(a: I8 at sample) -> I64 at sample { { if ({ a as I16 }) == (if (a as I64) <= (100 << 63) { a as I16 } else if 7 *% 1 > (if true { 0 } else { 127 }) { ({ 1 }) - 32767 } else { 0 }) { -({ 2 }) } else { (a * (a as I8)) as I64 } } }
 flow f65(a: U32 at sample) -> F32 at sample { if (65535 ^ 2) -% 65535 != (if true { 0 } else { 2 }) - (!32767) { (if false && true { { 3.4028235e38 } } else { { 0.5 } }) * -16777216.0 } else { 3.14159 } }
-flow f66(a: I8 at sample) -> I32 at sample {
-  let w2: F32 = a as F32
-  let v1 = ({ 0.0 }) < (((a as F64) / (-2.5 / (0.30000000000000004 % 1e-3))) % (if false == ({ true }) { 4.9e-324 } else { 9007199254740993.0 })) / ((w2 as F64) + (({ 0.30000000000000004 }) / (w2 as F64) * -9007199254740993.0))
-  ({ { (10 / 0 * 0 * (-2147483648)) * (if v1 { 10 } else { -2147483648 }) *% 1073741823 } }) >> 33
-}
 flow f72(a: I64 at sample) -> U16 at sample { 7 -| (65535 -| 65535) / (if false { 100 } else { 2 }) *% ({ 0 << 0 }) }
 flow f76(a: U64 at sample) -> I8 at sample { 127 }
 flow f81(a: Bool at sample) -> Bool at sample {
@@ -84,7 +58,6 @@ flow f83(a: U8 at sample) -> F32 at sample {
 }
 flow f84(a: I32 at sample) -> F64 at sample { { -((4.9e-324 * 3.141592653589793) * (1e300 - 9007199254740993.0)) } }
 flow f86(a: Bool at sample) -> U16 at sample { !(!(32767 ^ (100 -| !(10 -| 32767)))) }
-flow f87(a: Bool at sample) -> I64 at sample { (-(4611686018427387903 *% 0 / 100 * (100 -% 100)) +| ((if (a && a) && a { (9223372036854775807 -| 10) / ({ 1 }) } else { (2 / 100) ^ (7 & 10) }) << ((if 1 != 7 { 100 & 10 } else { 10 / 1 }) -% ({ 1 + 4294967295 })))) >> 62 }
 flow f89(a: I32 at sample) -> I16 at sample { 1 }
 flow f90(a: F64 at sample) -> U8 at sample { 100 }
 flow f98(a: U64 at sample) -> I32 at sample { 0 }
@@ -104,10 +77,6 @@ flow f114(a: I8 at sample) -> I64 at sample { (if (16383 >> 15) <= 7 * 10 { (-92
 flow f115(a: F32 at sample) -> U32 at sample { (!2 & (if false { 0 } else { 0 })) % !(2 + 1) }
 flow f116(a: I32 at sample) -> I8 at sample { 7 }
 flow f118(a: U64 at sample) -> U32 at sample { (if 63 >= 0 { if true { 1 } else { 2147483647 } } else if 7 > 0 { 1 +% 100 } else { 0 * 2 }) / ({ 1 << 0 }) }
-flow f123(a: U8 at sample) -> I16 at sample {
-  let w2: I16 = a as I16
-  (((-(-(a as I16))) -% ({ a as I16 })) *| ((((w2 +% w2) >> (0 +% 4294967295)) - ({ w2 })) % ({ -w2 }))) | (if ({ ({ 100 }) << (7 +| 4294967295) }) > !2 / (127 ^ 1) -| 0 { -w2 } else { (a * (a as U8)) as I16 })
-}
 flow f126(a: U64 at sample) -> F32 at sample { if !false { if true == true { 16777216.0 } else { 2.5 - -16777217.0 } } else { if a != a { 0.5 } else { 3.4028235e38 % 0.7 } } }
 flow f128(a: Bool at sample) -> U32 at sample { if -128 *| 10 >= (2 | -128) { if 1 != 100 { { 4294967295 } } else { 7 } } else { 10 } }
 flow f130(a: I8 at sample) -> I16 at sample { (32767 *| (-32768 >> 13)) + (2 +% 16383) -| (2 - 7) }
@@ -153,7 +122,6 @@ flow f169(a: U8 at sample) -> U16 at sample {
   !((({ 2 }) | (1 % v1)) *% ((v1 as U16) >> 8))
 }
 flow f172(a: U64 at sample) -> U8 at sample { (!0 -% !127) % (1 -% 127 +| ({ 10 })) }
-flow f173(a: U8 at sample) -> I16 at sample { ((a as I16) -| ({ (if !true { 7 +| 0 } else { 10 }) ^ (1 +| 10 -% (1 ^ 100)) })) -% ((({ 1 }) << 16) +| 1 +% (({ 7 }) >> 4) *| -(1 - 7)) *| ({ a as I16 }) }
 flow f176(a: U8 at sample) -> U8 at sample { 0 }
 flow f177(a: U8 at sample) -> F32 at sample {
   let w2: I16 = a as I16
@@ -238,25 +206,9 @@ test "f6" {
   let x0: [F32; 6] = [F32.from_bits(1078530011), F32.from_bits(759926910), F32.from_bits(2147483648), F32.from_bits(1), F32.from_bits(1266679809), F32.from_bits(0)]
   let _ = f6.render(x0, 8.0)
 }
-test "f7 panics" {
-  let x0: [Bool; 1] = [false]
-  let _ = f7.render(x0, 8.0) //~ PANIC "f7 panics"
-}
-test "f8 panics" {
-  let x0: [U8; 1] = [254]
-  let _ = f8.render(x0, 8.0) //~ PANIC "f8 panics"
-}
 test "f9" {
   let x0: [I16; 6] = [100, 32766, -32767, -32767, 100, -32768]
   let _ = f9.render(x0, 8.0)
-}
-test "f10 panics" {
-  let x0: [U8; 1] = [254]
-  let _ = f10.render(x0, 8.0) //~ PANIC "f10 panics"
-}
-test "f12 panics" {
-  let x0: [U8; 1] = [0]
-  let _ = f12.render(x0, 8.0) //~ PANIC "f12 panics"
 }
 test "f13" {
   let x0: [I64; 6] = [1, -9223372036854775807, 9223372036854775807, -9223372036854775807, -9223372036854775807, 7]
@@ -265,10 +217,6 @@ test "f13" {
 test "f14" {
   let x0: [I64; 6] = [9223372036854775806, 0, 0, -1, -9223372036854775807, -9223372036854775808]
   let _ = f14.render(x0, 8.0)
-}
-test "f16 panics" {
-  let x0: [Bool; 1] = [false]
-  let _ = f16.render(x0, 8.0) //~ PANIC "f16 panics"
 }
 test "f17 panics" {
   let x0: [U32; 1] = [0]
@@ -294,17 +242,9 @@ test "f27" {
   let x0: [F64; 6] = [F64.from_bits(4609434218613702656), F64.from_bits(4599676419421066581), F64.from_bits(9223372036854775808), F64.from_bits(9223372036854775808), F64.from_bits(4599676419421066581), F64.from_bits(9218868437227405312)]
   let _ = f27.render(x0, 8.0)
 }
-test "f29 panics" {
-  let x0: [I16; 1] = [7]
-  let _ = f29.render(x0, 8.0) //~ PANIC "f29 panics"
-}
 test "f34" {
   let x0: [I8; 6] = [-128, -1, 0, 7, 40, 120]
   let _ = f34.render(x0, 8.0)
-}
-test "f36 panics" {
-  let x0: [Bool; 1] = [true]
-  let _ = f36.render(x0, 8.0) //~ PANIC "f36 panics"
 }
 test "f37" {
   let x0: [I64; 6] = [1, 6571013483323223764, 1, 100, -1, 0]
@@ -350,10 +290,6 @@ test "f51" {
   let x0: [I32; 6] = [100, -2147483648, 0, 100, 100, 7]
   let _ = f51.render(x0, 8.0)
 }
-test "f57 panics" {
-  let x0: [U8; 1] = [2]
-  let _ = f57.render(x0, 8.0) //~ PANIC "f57 panics"
-}
 test "f58" {
   let x0: [I8; 6] = [126, 100, 127, 126, 127, 126]
   let _ = f58.render(x0, 8.0)
@@ -373,10 +309,6 @@ test "f61 panics" {
 test "f65" {
   let x0: [U32; 6] = [7, 4294967295, 7, 1, 2, 1]
   let _ = f65.render(x0, 8.0)
-}
-test "f66 panics" {
-  let x0: [I8; 1] = [-127]
-  let _ = f66.render(x0, 8.0) //~ PANIC "f66 panics"
 }
 test "f72" {
   let x0: [I64; 6] = [-9223372036854775807, 9223372036854775806, 7574666257817087855, -9223372036854775807, -9223372036854775808, -9223372036854775808]
@@ -405,10 +337,6 @@ test "f84" {
 test "f86" {
   let x0: [Bool; 6] = [true, false, false, true, true, true]
   let _ = f86.render(x0, 8.0)
-}
-test "f87 panics" {
-  let x0: [Bool; 1] = [true]
-  let _ = f87.render(x0, 8.0) //~ PANIC "f87 panics"
 }
 test "f89" {
   let x0: [I32; 6] = [100, -1, 2147483646, 2147483646, 0, 0]
@@ -461,10 +389,6 @@ test "f116" {
 test "f118" {
   let x0: [U64; 6] = [18446744073709551615, 1, 2, 16583082000770647858, 1, 1]
   let _ = f118.render(x0, 8.0)
-}
-test "f123 panics" {
-  let x0: [U8; 1] = [0]
-  let _ = f123.render(x0, 8.0) //~ PANIC "f123 panics"
 }
 test "f126" {
   let x0: [U64; 6] = [0, 0, 1, 0, 18446744073709551614, 7]
@@ -581,10 +505,6 @@ test "f169" {
 test "f172" {
   let x0: [U64; 6] = [1, 1, 18446744073709551614, 0, 2, 13764344634086113151]
   let _ = f172.render(x0, 8.0)
-}
-test "f173 panics" {
-  let x0: [U8; 1] = [254]
-  let _ = f173.render(x0, 8.0) //~ PANIC "f173 panics"
 }
 test "f176" {
   let x0: [U8; 6] = [100, 100, 0, 7, 7, 2]

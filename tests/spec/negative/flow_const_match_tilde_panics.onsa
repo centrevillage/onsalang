@@ -1,0 +1,154 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§6.6", "§18.1"]
+
+// W9-12 B5'/t2, S-146 (spec §11.3, §11.5): a part of an arm body of a `match~` that reads a binding of the constant clock is evaluated at compile time with the binding that its arm has, and a panic of it is E0419 at that
+// expression (§6.6, §11.3). The clock of a binding is the fastest of the subject and of the guards up to the arm (§11.5), the constant clock when the subject is a constant (a `const`, a constant `let`, a
+// literal pattern of them) and the guards are constants. `match~` evaluates every arm (§11.5: "全ての枝を評価してから一つを選ぶ") and the binding of an arm that is not taken is the default of its type
+// ("取られない腕の束縛は、値型の既定値 `T.default()`"), 0 for a number, so the panic of `100 / v` is the panic of the arm that is not taken too: its binding 0 is the value that the arm has, the same as the run time
+// form of flow_semantics/match_tilde_default_bindings.onsa ("A body that divides by a binding panics for an arm that is not taken"). An arm of `match~` is not a position of a condition
+// (§11.3: "`if~` / `match~` の腕は含めない"), so the E0419 does not wait for a condition. (The guard of an arm is a position of a condition: a panic in a guard is not here.) A `match~` that holds no state is E0812, so
+// each arm holds a `prev~(x)`. The forms: an arm that is not taken (an `Option`, an enum with payloads, a guard that fails: the pattern `n` matches and the guard 3 > 5 does not hold, and the binding is 0, not 3), an arm that is
+// taken (an overflow, an index out of range, a subtraction of a struct pattern), an inner `match~` that reads the binding of the outer one, the body of a `par~`, a constant `let` that is read with a binding, a subject that is a
+// constant `let`, and a flow that has two failures (two diagnostics, one at each). Each failing expression is on a line of its own and the marker is on the line. `x` is the `sample` input.
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+pub enum Mode {
+  Off,
+  Gain(U32),
+  Mix(U32, U32),
+}
+
+const IMODE: I32 = 3
+const UIDX: U32 = 3
+const BIGU: U32 = 4294967295
+const OPT_NONE: Option[I32] = None
+const OPT_SOME: Option[I32] = Some(5)
+const PAIR: Pair = Pair { a: 3, b: 4 }
+const MIX: Mode = Mode.Mix(2, 3)
+const CT: [(F32, F32); 4] = [(1.0, 2.0), (3.0, 4.0), (5.0, 6.0), (7.0, 8.0)]
+
+// ---------------------------------------------------------------- the arm that is not taken
+
+pub flow untaken_option(x: I32 at sample) -> I32 at sample {
+  match~ OPT_NONE {
+    Some(v) => prev~(x) + 100 / v, //~ E0419
+    None => prev~(x) + 1,
+  }
+}
+
+pub flow untaken_enum_payload(x: U32 at sample) -> U32 at sample {
+  match~ MIX {
+    Mode.Off => prev~(x),
+    Mode.Gain(g) => prev~(x) + 100 / g, //~ E0419
+    Mode.Mix(a, b) => prev~(x) + (a + b),
+  }
+}
+
+pub flow guard_that_fails_leaves_the_binding_zero(x: I32 at sample) -> I32 at sample {
+  match~ IMODE {
+    n if n > 5 => prev~(x) + 100 / n, //~ E0419
+    _ => prev~(x),
+  }
+}
+
+// ---------------------------------------------------------------- the arm that is taken
+
+pub flow taken_overflow(x: U32 at sample) -> U32 at sample {
+  match~ BIGU {
+    n => prev~(x) + (n + 1), //~ E0419
+  }
+}
+
+pub flow taken_index_out_of_range(x: U32 at sample) -> U32 at sample {
+  let t = [1, 2, 3]
+  match~ UIDX {
+    n => prev~(x) + t[n], //~ E0419
+  }
+}
+
+pub flow taken_struct_pattern_underflow(x: U32 at sample) -> U32 at sample {
+  match~ PAIR {
+    Pair { a: a, b: b } => prev~(x) + (a - b - 1), //~ E0419
+  }
+}
+
+pub flow taken_tuple_pattern_division(x: I32 at sample) -> I32 at sample {
+  let t = (7, 0)
+  match~ t {
+    (a, b) => prev~(x) + a / b, //~ E0419
+  }
+}
+
+pub flow subject_is_a_constant_let(x: I32 at sample) -> I32 at sample {
+  let s = IMODE - 3
+  match~ s {
+    n => prev~(x) + 100 / n, //~ E0419
+  }
+}
+
+// ---------------------------------------------------------------- the subject itself (it is read where it is, with no binding)
+
+// The `CT[4]` of values/const_chain_read_run.onsa before W9-12 B5': an index of a constant that is a literal out of the range is an expression of the constant clock, the subject of a `match~` is not
+// a position of a condition (§11.3), so the panic is E0419 at the subject. The same flow with a `sample` input as the index is a panic of the run (values/const_chain_read_run.onsa).
+pub flow subject_index_out_of_range(x: F32 at sample) -> F32 at sample {
+  match~ CT[4] { //~ E0419
+    _ => prev~(x) + x,
+  }
+}
+
+// ---------------------------------------------------------------- inner match~, constant let, par~
+
+pub flow inner_arm_not_taken(x: I32 at sample) -> I32 at sample {
+  match~ OPT_SOME {
+    Some(a) => match~ a - 5 {
+      0 => prev~(x),
+      b => prev~(x) + 100 / b, //~ E0419
+    },
+    None => prev~(x),
+  }
+}
+
+pub flow binding_and_a_constant_let(x: I32 at sample) -> I32 at sample {
+  let z = 0
+  match~ IMODE {
+    n => prev~(x) + n / z, //~ E0419
+  }
+}
+
+pub flow in_the_body_of_a_par_tilde(x: I32 at sample) -> I32 at sample {
+  let ys = par~ j in 0 ..< 2 {
+    match~ IMODE {
+      n => prev~(x) + 100 / (n - 3), //~ E0419
+    }
+  }
+  ys[0] + ys[1]
+}
+
+// ---------------------------------------------------------------- two failures in a flow
+
+pub flow two_failures(x: U32 at sample) -> U32 at sample {
+  match~ MIX {
+    Mode.Off => prev~(x),
+    Mode.Gain(g) => prev~(x) + 100 / g, //~ E0419
+    Mode.Mix(a, b) => prev~(x) + (a - b), //~ E0419
+  }
+}
+
+// ---------------------------------------------------------------- the same forms that do not fail: no diagnostic
+
+pub flow fine(x: I32 at sample) -> I32 at sample {
+  let a = match~ OPT_SOME {
+    Some(v) => prev~(x) + 100 / v,
+    None => prev~(x),
+  }
+  let b = match~ IMODE {
+    n if n > 5 => prev~(x) + n,
+    n => prev~(x) + 100 / n,
+  }
+  a + b
+}

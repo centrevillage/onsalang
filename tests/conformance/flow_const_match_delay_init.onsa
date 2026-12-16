@@ -1,0 +1,159 @@
+// onsa.toml
+// [package]
+// name = "flow_const_match_delay_init"
+// edition = "2026"
+//
+// [export]
+// prefix = "fcmd_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.4", "§11.5", "§13.4"]
+// conformance = true
+
+// Conformance (W9-12 B5'/t2, S-146; §11.3, §11.4, §11.5, §13.4): the interpreter and C give the same values where an expression of the constant clock is evaluated at compile time and put in the one static place
+// (§11.3: "値は状態に置かず、静的な領域に一つだけ置く"). The binding of an arm of a `match~` whose subject is a constant is a constant (§11.5), so the part of an arm body that reads it (`(n * 10 + 1)`) has the value that the
+// evaluator gives and that C reads; the arm that is not taken has the binding 0. The initial value of a delay (§11.4) is the value that the evaluator gives too, an aggregate of `F32` among them (`0.5 + 0.25` is the
+// `F32` 0.75, rounded as the `F32` operation of the interpreter and of C is, §3.4, §13.4), for `prev~`, `delay~` and `vdelay~`, a replica of a `par~` and a delay of its own name, and a `reset` puts it back. Every value is worked
+// out by hand: with the input [1, 2, 3] the output of the frame t of a flow whose delay holds the input is C, 1 + C, 2 + C where C is what the constant gives.
+
+pub enum Mode {
+  Off,
+  Gain(U32),
+  Mix(U32, U32),
+}
+
+const MODE: U32 = 2
+const MIX: Mode = Mode.Mix(2, 3)
+const OPT_SOME: Option[U32] = Some(7)
+const GAIN: F32 = 0.25
+
+@export
+pub flow cm_taken(x: U32 at sample) -> U32 at sample {
+  match~ MODE {
+    n if n > 5 => prev~(x) + (n * 2),
+    n => prev~(x) + (n * 10 + 1),
+  }
+}
+
+@export
+pub flow cm_enum(x: U32 at sample) -> U32 at sample {
+  match~ MIX {
+    Mode.Off => prev~(x) + 1000,
+    Mode.Gain(g) => prev~(x) + (g * 100),
+    Mode.Mix(a, b) => prev~(x) + (a * 10 + b),
+  }
+}
+
+@export
+pub flow cm_nested(x: U32 at sample) -> U32 at sample {
+  match~ OPT_SOME {
+    Some(a) => match~ a + 1 {
+      0 => prev~(x),
+      b => prev~(x) + (a * 100 + b),
+    },
+    None => prev~(x),
+  }
+}
+
+@export
+pub flow cm_init(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x, x], [GAIN, 0.5 + 0.25])
+  let b = delay~(x, 2, GAIN * 8.0)
+  let c = vdelay~(x, 2.0, 4, 1.5)
+  a[0] * 100.0 + a[1] * 10.0 + b + c
+}
+
+@export
+pub flow cm_par(x: F32 at sample) -> F32 at sample {
+  let ys = par~ j in 0 ..< 3 {
+    prev~(x, GAIN + 1.0)
+  }
+  ys[0] + ys[1] + ys[2]
+}
+
+@export
+pub flow cm_feedback(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y, GAIN * 2.0)
+  y
+}
+
+test "the arm that is taken of a match~ with a constant subject: C = 2 * 10 + 1 = 21" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = cm_taken.render(xs, 8.0)
+  assert o.out[0] == 21
+  assert o.out[1] == 22
+  assert o.out[2] == 23
+}
+
+test "the payloads of the enum: Mix(2, 3) is taken, C = 23, and the arm of Gain has g = 0" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = cm_enum.render(xs, 8.0)
+  assert o.out[0] == 23
+  assert o.out[1] == 24
+  assert o.out[2] == 25
+}
+
+test "a match~ in the arm of another: a = 7, b = 8, C = 7 * 100 + 8 = 708" {
+  let xs: [U32; 3] = [1, 2, 3]
+  let o = cm_nested.render(xs, 8.0)
+  assert o.out[0] == 708
+  assert o.out[1] == 709
+  assert o.out[2] == 710
+}
+
+test "the initial values of the three delays, before and after a reset" {
+  // a starts from [0.25, 0.75]: 25 + 7.5; b from 0.25 * 8 = 2.0 in both places; c from 1.5.
+  // The frame 0: 32.5 + 2.0 + 1.5 = 36.0. The frame 1: a = [1, 1]: 110 + 2.0 + 1.5 = 113.5. The frame 2: a = [2, 2]: 220 + b = x[0] = 1.0 + c = x[0] = 1.0 = 222.0.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = cm_init.init(8.0)
+  cm_init.process(inout st, xs, inout out)
+  assert out[0] == 36.0
+  assert out[1] == 113.5
+  assert out[2] == 222.0
+  cm_init.reset(inout st)
+  cm_init.process(inout st, xs, inout out)
+  assert out[0] == 36.0
+  assert out[1] == 113.5
+  assert out[2] == 222.0
+}
+
+test "each replica of a par~ starts from 1.25 and a reset puts it back" {
+  // The frame 0: 3 * 1.25 = 3.75. The frame 1: 3 * x[0] = 3. The frame 2: 3 * x[1] = 6.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = cm_par.init(8.0)
+  cm_par.process(inout st, xs, inout out)
+  assert out[0] == 3.75
+  assert out[1] == 3.0
+  assert out[2] == 6.0
+  cm_par.reset(inout st)
+  cm_par.process(inout st, xs, inout out)
+  assert out[0] == 3.75
+  assert out[1] == 3.0
+  assert out[2] == 6.0
+}
+
+test "a delay of its own name starts from 0.5 and a reset puts it back" {
+  // y = x + prev~(^y, 0.5): 1 + 0.5 = 1.5; 2 + 1.5 = 3.5; 3 + 3.5 = 6.5.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = cm_feedback.init(8.0)
+  cm_feedback.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 3.5
+  assert out[2] == 6.5
+  cm_feedback.reset(inout st)
+  cm_feedback.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 3.5
+  assert out[2] == 6.5
+}

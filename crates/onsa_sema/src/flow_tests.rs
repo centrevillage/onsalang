@@ -284,25 +284,21 @@ fn read_at_constant_lets() {
         f.read_at.get(&LocalId(id as u32)).map(|rs| rs.iter().copied().collect::<Vec<_>>())
     };
     use ClockStage::*;
-    // Every stage, not the latest alone: `l0` is defined in `init`, `ctl`
-    // and `tick` (R-488, §11.3). The read of the constant `let _` is at
-    // `init`, the stage of a constant read (`flow/reads.rs`).
-    assert_eq!(rates("l0"), Some(vec![Init, Block, Tick(Ratio(0))]));
-    // A constant `let` read by a constant `let` at the stages of the reader.
-    assert_eq!(rates("l1"), Some(vec![Tick(Ratio(0))]));
+    // Only the direct reads at runtime. Constant initializers have no stage.
+    assert_eq!(rates("l0"), Some(vec![Init, Block]));
+    assert_eq!(rates("l1"), None);
     assert_eq!(rates("b"), Some(vec![Tick(Ratio(0))]));
 }
 
 #[test]
-fn read_at_a_constant_let_read_only_by_an_underscore_is_init() {
-    // `l` is read by nothing but a `let _` of a constant, which no stage reads (a `let` that is read by nothing is an E0309, §5.1), so the
-    // stages that read `l` are the constant read's alone: `Init` (`flow/reads.rs`), not a stage of the flow's output.
+fn a_constant_read_only_by_an_underscore_has_no_runtime_read() {
     let a =
         ok("const K: I32 = 2\npub flow f(x: I32 at sample) -> I32 at sample {\n  let l = K\n  let _ = l + 1\n  x\n}\n");
     let f = flow(&a, "f");
     let id = f.body.locals.iter().position(|l| l.name == "l").unwrap();
     let rates = f.read_at.get(&LocalId(id as u32)).map(|rs| rs.iter().copied().collect::<Vec<_>>());
-    assert_eq!(rates, Some(vec![ClockStage::Init]));
+    assert_eq!(rates, None);
+    assert_eq!(f.konsts.len(), 2);
 }
 
 #[test]
@@ -596,4 +592,37 @@ fn no_shadowing_in_flows() {
         codes("pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = x\n  let a = x\n  a\n}\n"),
         vec![Code::E0304]
     );
+}
+
+#[test]
+fn clock_of_a_delay_initializer_decides_its_field() {
+    use crate::flow::{FieldOf, Part};
+    let a = ok("const K: F32 = 7.0
+fn half(x: F32) -> F32 { x / 2.0 }
+pub flow f(x: F32 at sample, t: F32 at init) -> F32 at sample {
+  let a = 5.0
+  let b = prev~(x, -1.0)
+  let c = prev~(x, K)
+  let d = delay~(x, 2, a)
+  let e = vdelay~(x, 1.0, 3, 2.0 + 3.0)
+  let h = prev~(x, half(1.0))
+  let i = prev~(x, t)
+  b + c + d + e + h + i
+}");
+    let f = flow(&a, "f");
+    let expected = [true, true, true, true, false, false];
+    assert_eq!(f.top().count(), expected.len());
+    for (id, constant) in f.top().zip(expected) {
+        let init = match &f.node(id).kind {
+            PlanKind::Prev { init, .. } | PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. } => init,
+            _ => panic!(),
+        };
+        let e = match init {
+            InitArg::Const(e) if constant => e,
+            InitArg::Init(e) if !constant => e,
+            _ => panic!("{init:?}"),
+        };
+        assert_eq!(f.konsts.iter().filter(|k| k.expr == *e).count(), usize::from(constant));
+        assert_eq!(f.field(FieldOf::Node(id, Part::Init)).is_some(), !constant);
+    }
 }

@@ -1,0 +1,101 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§7", "§6.6", "§11.5"]
+
+// R-615: an or-pattern with a binding, on a subject that is a constant of an aggregate type (or a part of one). Each
+// alternative binds the name to its own field, so the value is that of the alternative that matches (§7). Derived by
+// hand: `MIX` is `Mix(2, 30)`, `GAIN` is `Gain(5)`, `HELD` is `Some(Mix(7, 8))`, `PAIR` is `(Gain(5), Mix(2, 30))`.
+
+pub enum Mode {
+  Off,
+  Gain(I32),
+  Mix(I32, I32),
+}
+
+const OFF: Mode = Mode.Off
+const GAIN: Mode = Mode.Gain(5)
+const MIX: Mode = Mode.Mix(2, 30)
+const HELD: Option[Mode] = Some(Mode.Mix(7, 8))
+const PAIR: (Mode, Mode) = (Mode.Gain(5), Mode.Mix(2, 30))
+const TABLE: [Mode; 3] = [Mode.Off, Mode.Gain(5), Mode.Mix(2, 30)]
+
+fn first(i: U32) -> I32 {
+  match TABLE[i] {
+    Mode.Gain(g) | Mode.Mix(g, _) => g,
+    Mode.Off => -1,
+  }
+}
+
+const FOLDED: I32 = match MIX {
+  Mode.Gain(g) | Mode.Mix(_, g) => g,
+  Mode.Off => -1,
+}
+
+pub flow tilde(x: I32 at sample) -> I32 at sample {
+  match~ MIX {
+    Mode.Gain(g) | Mode.Mix(g, _) => prev~(x) + g * 10,
+    Mode.Off => prev~(x),
+  }
+}
+
+pub flow plain(x: I32 at sample) -> I32 at sample {
+  let k = match GAIN {
+    Mode.Gain(g) | Mode.Mix(_, g) => g,
+    Mode.Off => -1,
+  }
+  x + k
+}
+
+test "each alternative binds its own field of the constant" {
+  let a = match MIX {
+    Mode.Gain(g) | Mode.Mix(g, _) => g,
+    Mode.Off => -1,
+  }
+  let b = match GAIN {
+    Mode.Gain(g) | Mode.Mix(_, g) => g,
+    Mode.Off => -1,
+  }
+  let c = match OFF {
+    Mode.Gain(g) | Mode.Mix(g, _) => g,
+    Mode.Off => -1,
+  }
+  assert a == 2
+  assert b == 5
+  assert c == -1
+}
+
+test "an or-pattern inside another pattern, and on a part of a constant" {
+  let a = match HELD {
+    Some(Mode.Gain(g) | Mode.Mix(_, g)) => g,
+    _ => -1,
+  }
+  let b = match PAIR {
+    (Mode.Gain(g) | Mode.Mix(g, _), Mode.Gain(h) | Mode.Mix(_, h)) => g * 100 + h,
+    _ => -1,
+  }
+  let c = match PAIR.1 {
+    Mode.Gain(g) | Mode.Mix(g, _) if g > 1 => g,
+    _ => -1,
+  }
+  assert a == 8
+  assert b == 530
+  assert c == 2
+}
+
+test "an element of a constant table, and an initializer" {
+  assert first(0) == -1
+  assert first(1) == 5
+  assert first(2) == 2
+  assert FOLDED == 30
+}
+
+test "the same patterns in a flow" {
+  let xs: [I32; 3] = [1, 2, 3]
+  let t = tilde.render(xs, 8.0)
+  assert t.out[0] == 20
+  assert t.out[1] == 21
+  assert t.out[2] == 22
+  let p = plain.render(xs, 8.0)
+  assert p.out[2] == 8
+}

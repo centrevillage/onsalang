@@ -272,16 +272,23 @@ pub enum TypeDefKind {
     Opaque,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstKind {
+    Declaration,
+    FieldDefault,
+    /// A flow expression at the constant clock (§11.3).
+    Clock,
+}
+
 #[derive(Debug, Clone)]
 pub struct ConstDef {
     pub name: String,
     pub ty: CTy,
     /// The initializer's position survives evaluation.
     pub span: Span,
-    /// The same declaration for all its instances (§6.6).
+    /// The declaration of all its instances, or the owning flow for Clock.
     pub decl: DefId,
-    /// A field's default expression (§4.4).
-    pub field_default: bool,
+    pub kind: ConstKind,
     body: ConstBody,
 }
 
@@ -313,7 +320,7 @@ pub struct Deferred {
 
 impl ConstDef {
     pub fn new(name: String, ty: CTy, span: Span, decl: DefId, init: ConstInit) -> Self {
-        Self { name, ty, span, decl, field_default: false, body: ConstBody::Init(init) }
+        Self { name, ty, span, decl, kind: ConstKind::Declaration, body: ConstBody::Init(init) }
     }
 
     pub fn init(&self) -> Option<&ConstInit> {

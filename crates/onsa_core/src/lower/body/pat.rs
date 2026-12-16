@@ -20,6 +20,11 @@ pub(crate) fn bind_irrefutable(
     bind(lw, cx, pat, At::of(value, how), false, &mut Sink::Emit(out), None)
 }
 
+/// A constant let binds projections of one constant, without statements.
+pub(crate) fn bind_clock(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, value: Expr) -> R<()> {
+    bind(lw, cx, pat, At::of(value, None), false, &mut Sink::Clock, None)
+}
+
 /// Bindings of a (possibly refutable) pattern once it is known to match.
 pub(crate) fn pat_bind(
     lw: &mut Lowerer,
@@ -86,6 +91,7 @@ struct Late {
 /// where the branch is taken) and the parts it binds to no name that sema
 /// drops (`left`, [`unnamed`]).
 enum Sink<'s> {
+    Clock,
     Emit(&'s mut Vec<Stmt>),
     Collect {
         found: &'s mut Vec<(LocalId, Span, At)>,
@@ -117,8 +123,22 @@ fn bind(
     let span = p.span;
     match &p.kind {
         PatKind::Bind(_) => {
-            let l = cx.pat_local(pat)?;
+            let mut l = cx.pat_local(pat)?;
+            if let Some(ids) = &mut cx.clock_bindings
+                && !matches!(sink, Sink::Clock)
+            {
+                l = *ids.entry(l.0).or_insert_with(|| {
+                    let name = cx.info.locals[l.0 as usize].name.clone();
+                    let id = LocalId(cx.locals.len() as u32);
+                    cx.locals.push(Local::value(name, at.e.ty));
+                    id
+                });
+            }
             match sink {
+                Sink::Clock => {
+                    lw.clock_locals.insert((cx.def, l.0), at.e);
+                    Ok(())
+                }
                 Sink::Emit(out) => bind_local(lw, cx, (l, span), at, out, late).map(|_| ()),
                 Sink::Collect { found, .. } => {
                     found.push((l, span, at));
@@ -131,6 +151,7 @@ fn bind(
         }
         PatKind::Or(alts) if pat_binds(cx, pat) => choice(lw, cx, (pat, alts), at, sink, late),
         _ if matches!(sink, Sink::Collect { .. }) && !pat_binds(cx, pat) => unnamed(cx, pat, at, sink),
+        PatKind::Wild if matches!(sink, Sink::Clock) => Ok(()),
         PatKind::Wild | PatKind::Path(_) | PatKind::Lit(_) | PatKind::Neg(_) => {
             let Sink::Emit(out) = sink else { return Err(internal(span, "a part of a branch bound")) };
             let ty = at.e.ty;
@@ -202,6 +223,7 @@ fn rest(lw: &mut Lowerer, cx: &mut FnCx, pat: PatId, base: &At, sink: &mut Sink<
         places.push((p, f.e.ty));
     }
     match sink {
+        Sink::Clock => return Err(internal(base.e.span, "a drop in a constant pattern")),
         Sink::Emit(_) => record(cx, vec![u], places),
         Sink::Collect { left, .. } => {
             left.extend(places.into_iter().map(|(place, ty)| Left { when: Vec::new(), place, ty }))
@@ -244,6 +266,16 @@ fn choice(
     mut late: Option<&mut Late>,
 ) -> R<()> {
     let span = cx.ast.pat(pat).span;
+    // R-615: Pick needs places. Name just the part a binding choice
+    // takes apart, after the enclosing pattern has matched its tags.
+    let at = if at.place.is_none()
+        && let Sink::Emit(out) = sink
+    {
+        let value = super::super::build::name_once(cx, (at.e, None), out, ("__match", &mut lw.m));
+        At::of(value, at.how)
+    } else {
+        at
+    };
     let last = alts.len().saturating_sub(1) as u32;
     let c = cx.temp("__choice", Types::U32);
     let read = local_expr(cx, c, span);
@@ -273,6 +305,7 @@ fn choice(
     let first = each.first().cloned().unwrap_or_default();
     let whole = (at.place.clone(), at.e.ty);
     match sink {
+        Sink::Clock => return Err(internal(span, "a choice in a constant pattern")),
         Sink::Emit(out) => {
             out.append(&mut lets);
             out.append(&mut picks);
@@ -294,6 +327,7 @@ fn choice(
         }
         let pick = At { place: Some(Place::Pick { choice: Box::new(read.clone()), alts: places }), ..at };
         match sink {
+            Sink::Clock => unreachable!(),
             Sink::Emit(out) => {
                 if bind_local(lw, cx, (l, span), pick, out, late.as_deref_mut())? {
                     taken.push((l, lw.m.to_drop(cx.locals[l.0 as usize].ty)));
@@ -326,7 +360,7 @@ fn whole(
     name: &str,
     sink: &mut Sink<'_>,
 ) -> R<At> {
-    if refutable || at.place.is_some() && moves(lw, cx, pat)? {
+    if matches!(sink, Sink::Clock) || refutable || at.place.is_some() && moves(lw, cx, pat)? {
         return Ok(at);
     }
     let Sink::Emit(out) = sink else { return Err(internal(at.e.span, "an irrefutable branch of a choice")) };

@@ -83,7 +83,7 @@ ONSA_INLINE void voice__echo____params_default(voice__echo__Params* out);
 
 ONSA_INLINE void voice__resonator____ctl(voice__resonator__State* s, const voice__resonator__Params* p) {
   float r = expf((float)((float)(-(float)(std__core__num__F32__PI * p->bw)) / s->onsa_sample_rate));
-  float w = (float)((float)((float)(2.0f * std__core__num__F32__PI) * p->fc) / s->onsa_sample_rate);
+  float w = (float)((float)(6.2831855f * p->fc) / s->onsa_sample_rate);
   float b1 = (float)((float)(2.0f * r) * cosf(w));
   s->b1 = b1;
   float b2 = (float)(r * r);

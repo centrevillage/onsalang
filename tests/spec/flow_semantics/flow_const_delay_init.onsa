@@ -1,0 +1,437 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.4", "§11.3", "§6.6", "§11.6"]
+
+// W9-12 B5'/t2, S-146 (spec §11.3, §11.4): the initial value of a delay (`prev~(e, init)`, `delay~(e, N, init)`, `vdelay~(e, d, MAX, init)`) that is an expression of the constant clock (§11.4: "`init` のクロックは
+// `init` 以下（`init` のクロックか定数）") is the value that the evaluator of the `const` initializers gives, whether it is a literal, the name of a `const`, a constant `let`, an operation, an aggregate (a tuple, a struct, an array,
+// the repetition `[e; N]`) or a negative number (§11.3: "定数のクロックの式…は、`const` の初期化式と同じ評価器でコンパイル時に評価する"; "値は状態に置かず、静的な領域に一つだけ置く"). The delay starts from it, and a `reset`
+// puts it back (§11.4: "定数でなければ状態に保存し、`reset` で使う"; §11.6: "`reset` は、`prev` / `delay` / `vdelay` の状態を `init` 値に戻し"), so the first output of each flow and the first output after a `reset` are the same
+// value, which the tests work out by hand. The delays are the three kinds, a replica of a `par~` (each replica has the initial value of its own state), a delay of a slower stage (the first values of a tick of
+// `sample / 2`), a delay that reads its own name by `^`, and the value that a `let` of the delay feeds. A type with no number in it and a type that holds a repetition are here too. Every value is worked out by hand;
+// the input is [1, 2, 3] for the `sample` input `x` (the delay holds x[t - 1]; before the first frame it holds the initial value) and the output of the frame t is the initial value at t = 0, x[0] at t = 1, x[1] at t = 2.
+
+pub struct Gain {
+  l: F32,
+  r: F32,
+}
+
+const GAIN: F32 = 0.25
+const K: U32 = 7
+const NEG: I32 = -4
+const K_F: F32 = 9.0
+
+pub flow lit(x: F32 at sample) -> F32 at sample {
+  prev~(x, 2.5)
+}
+
+pub flow named(x: F32 at sample) -> F32 at sample {
+  prev~(x, GAIN)
+}
+
+pub flow of_a_let(x: F32 at sample) -> F32 at sample {
+  let g = GAIN * 4.0 + 0.5
+  prev~(x, g)
+}
+
+pub flow of_an_operation(x: F32 at sample) -> F32 at sample {
+  prev~(x, 1.5 + 0.25 * 2.0)
+}
+
+pub flow negative_literal(x: F32 at sample) -> F32 at sample {
+  prev~(x, -1.5)
+}
+
+pub flow negative_name(x: I32 at sample) -> I32 at sample {
+  prev~(x, NEG)
+}
+
+pub flow negated_name(x: F32 at sample) -> F32 at sample {
+  prev~(x, -GAIN)
+}
+
+pub flow integer_operation(x: U32 at sample) -> U32 at sample {
+  prev~(x, K * 2 + 1)
+}
+
+pub flow of_a_tuple(x: F32 at sample) -> F32 at sample {
+  let (a, b) = prev~((x, x), (1.0, GAIN))
+  a * 10.0 + b
+}
+
+pub flow of_a_struct(x: F32 at sample) -> F32 at sample {
+  let g = prev~(Gain { l: x, r: x }, Gain { l: 4.0, r: GAIN + 1.0 })
+  g.l * 10.0 + g.r
+}
+
+pub flow of_an_array(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x, x], [GAIN, 3.0])
+  a[0] * 10.0 + a[1]
+}
+
+pub flow of_a_repetition(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x; 4], [0.5; 4])
+  a[0] + a[1] * 10.0 + a[2] * 100.0 + a[3] * 1000.0
+}
+
+pub flow of_a_repetition_of_a_const(x: F32 at sample) -> F32 at sample {
+  let a = prev~([x; 3], [GAIN * 2.0; 3])
+  a[0] + a[1] + a[2]
+}
+
+pub flow delay_of_two(x: F32 at sample) -> F32 at sample {
+  delay~(x, 2, 1.0 + 1.0)
+}
+
+pub flow delay_of_an_aggregate(x: F32 at sample) -> F32 at sample {
+  let (a, b) = delay~((x, x), 2, (GAIN, -1.0))
+  a * 10.0 + b
+}
+
+pub flow variable_delay(x: F32 at sample) -> F32 at sample {
+  vdelay~(x, 2.0, 4, 3.0 * GAIN)
+}
+
+pub flow feedback_name(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y, GAIN * 2.0)
+  y
+}
+
+pub flow in_a_par_tilde(x: F32 at sample) -> F32 at sample {
+  let ys = par~ j in 0 ..< 3 {
+    prev~(x, GAIN + 1.0)
+  }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub flow slow_stage(x: F32 at sample, p: F32 at block) -> F32 at sample {
+  let s = (prev~(p at (sample / 2), K_F)) at sample
+  s + x
+}
+
+pub flow one_delay_feeds_another(x: F32 at sample) -> F32 at sample {
+  let a = prev~(x, 5.0)
+  prev~(a, 8.0)
+}
+
+test "a literal initial value: 2.5: the first output is 2.5 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = lit.init(8.0)
+  lit.process(inout st, xs, inout out)
+  assert out[0] == 2.5
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+  lit.reset(inout st)
+  lit.process(inout st, xs, inout out)
+  assert out[0] == 2.5
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+}
+
+test "the name of a const: GAIN = 0.25: the first output is 0.25 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = named.init(8.0)
+  named.process(inout st, xs, inout out)
+  assert out[0] == 0.25
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+  named.reset(inout st)
+  named.process(inout st, xs, inout out)
+  assert out[0] == 0.25
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+}
+
+test "a constant let: 0.25 * 4.0 + 0.5 = 1.5: the first output is 1.5 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = of_a_let.init(8.0)
+  of_a_let.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+  of_a_let.reset(inout st)
+  of_a_let.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+}
+
+test "an operation: 1.5 + 0.25 * 2.0 = 2.0: the first output is 2.0 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = of_an_operation.init(8.0)
+  of_an_operation.process(inout st, xs, inout out)
+  assert out[0] == 2.0
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+  of_an_operation.reset(inout st)
+  of_an_operation.process(inout st, xs, inout out)
+  assert out[0] == 2.0
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+}
+
+test "a negative literal: -1.5: the first output is -1.5 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = negative_literal.init(8.0)
+  negative_literal.process(inout st, xs, inout out)
+  assert out[0] == -1.5
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+  negative_literal.reset(inout st)
+  negative_literal.process(inout st, xs, inout out)
+  assert out[0] == -1.5
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+}
+
+test "the name of a negative const: NEG = -4: the first output is -4 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [I32; 3] = [1, 2, 3]
+  var out: [I32; 3] = [0; 3]
+  var st = negative_name.init(8.0)
+  negative_name.process(inout st, xs, inout out)
+  assert out[0] == -4
+  assert out[1] == 1
+  assert out[2] == 2
+  negative_name.reset(inout st)
+  negative_name.process(inout st, xs, inout out)
+  assert out[0] == -4
+  assert out[1] == 1
+  assert out[2] == 2
+}
+
+test "the negation of a name: -GAIN = -0.25: the first output is -0.25 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = negated_name.init(8.0)
+  negated_name.process(inout st, xs, inout out)
+  assert out[0] == -0.25
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+  negated_name.reset(inout st)
+  negated_name.process(inout st, xs, inout out)
+  assert out[0] == -0.25
+  assert out[1] == 1.0
+  assert out[2] == 2.0
+}
+
+test "an integer operation: K * 2 + 1 = 15: the first output is 15 before and after a reset" {
+  // The frames: init, x[0], x[1].
+  let xs: [U32; 3] = [1, 2, 3]
+  var out: [U32; 3] = [0; 3]
+  var st = integer_operation.init(8.0)
+  integer_operation.process(inout st, xs, inout out)
+  assert out[0] == 15
+  assert out[1] == 1
+  assert out[2] == 2
+  integer_operation.reset(inout st)
+  integer_operation.process(inout st, xs, inout out)
+  assert out[0] == 15
+  assert out[1] == 1
+  assert out[2] == 2
+}
+
+test "a tuple: (1.0, GAIN): the first output is 10.25 before and after a reset" {
+  // The output is a * 10 + b: 1.0 * 10 + 0.25 = 10.25; then (1, 1): 11; then (2, 2): 22.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = of_a_tuple.init(8.0)
+  of_a_tuple.process(inout st, xs, inout out)
+  assert out[0] == 10.25
+  assert out[1] == 11.0
+  assert out[2] == 22.0
+  of_a_tuple.reset(inout st)
+  of_a_tuple.process(inout st, xs, inout out)
+  assert out[0] == 10.25
+  assert out[1] == 11.0
+  assert out[2] == 22.0
+}
+
+test "a struct: l = 4.0 and r = GAIN + 1.0: the first output is 41.25 before and after a reset" {
+  // The output is l * 10 + r: 4 * 10 + 1.25 = 41.25; then (1, 1): 11; then 22.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = of_a_struct.init(8.0)
+  of_a_struct.process(inout st, xs, inout out)
+  assert out[0] == 41.25
+  assert out[1] == 11.0
+  assert out[2] == 22.0
+  of_a_struct.reset(inout st)
+  of_a_struct.process(inout st, xs, inout out)
+  assert out[0] == 41.25
+  assert out[1] == 11.0
+  assert out[2] == 22.0
+}
+
+test "an array: [GAIN, 3.0]: the first output is 5.5 before and after a reset" {
+  // The output is a[0] * 10 + a[1]: 0.25 * 10 + 3 = 5.5; then [1, 1]: 11; then 22.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = of_an_array.init(8.0)
+  of_an_array.process(inout st, xs, inout out)
+  assert out[0] == 5.5
+  assert out[1] == 11.0
+  assert out[2] == 22.0
+  of_an_array.reset(inout st)
+  of_an_array.process(inout st, xs, inout out)
+  assert out[0] == 5.5
+  assert out[1] == 11.0
+  assert out[2] == 22.0
+}
+
+test "a repetition: [0.5; 4]: the first output is 555.5 before and after a reset" {
+  // The output is a[0] + a[1] * 10 + a[2] * 100 + a[3] * 1000: 0.5 * 1111 = 555.5; then [1; 4]: 1111; then 2222.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = of_a_repetition.init(8.0)
+  of_a_repetition.process(inout st, xs, inout out)
+  assert out[0] == 555.5
+  assert out[1] == 1111.0
+  assert out[2] == 2222.0
+  of_a_repetition.reset(inout st)
+  of_a_repetition.process(inout st, xs, inout out)
+  assert out[0] == 555.5
+  assert out[1] == 1111.0
+  assert out[2] == 2222.0
+}
+
+test "a repetition of a constant expression: [GAIN * 2.0; 3]: the first output is 1.5 before and after a reset" {
+  // The sum of three 0.5: 1.5; then three 1: 3; then three 2: 6.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = of_a_repetition_of_a_const.init(8.0)
+  of_a_repetition_of_a_const.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 3.0
+  assert out[2] == 6.0
+  of_a_repetition_of_a_const.reset(inout st)
+  of_a_repetition_of_a_const.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 3.0
+  assert out[2] == 6.0
+}
+
+test "delay~ with a length: both places hold 1.0 + 1.0: the first output is 2.0 before and after a reset" {
+  // The output of the frame t is e[t - 2]: 2.0, 2.0, x[0] = 1.0.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = delay_of_two.init(8.0)
+  delay_of_two.process(inout st, xs, inout out)
+  assert out[0] == 2.0
+  assert out[1] == 2.0
+  assert out[2] == 1.0
+  delay_of_two.reset(inout st)
+  delay_of_two.process(inout st, xs, inout out)
+  assert out[0] == 2.0
+  assert out[1] == 2.0
+  assert out[2] == 1.0
+}
+
+test "delay~ of a tuple: (GAIN, -1.0) in both places: the first output is 1.5 before and after a reset" {
+  // a * 10 + b: 2.5 - 1 = 1.5, 1.5, then (x[0], x[0]) = (1, 1): 11.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = delay_of_an_aggregate.init(8.0)
+  delay_of_an_aggregate.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 1.5
+  assert out[2] == 11.0
+  delay_of_an_aggregate.reset(inout st)
+  delay_of_an_aggregate.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 1.5
+  assert out[2] == 11.0
+}
+
+test "vdelay~: 3.0 * GAIN = 0.75 in all MAX + 1 places: the first output is 0.75 before and after a reset" {
+  // d = 2.0 reads e[t - 2] with f = 0: 0.75, 0.75, x[0] = 1.0.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = variable_delay.init(8.0)
+  variable_delay.process(inout st, xs, inout out)
+  assert out[0] == 0.75
+  assert out[1] == 0.75
+  assert out[2] == 1.0
+  variable_delay.reset(inout st)
+  variable_delay.process(inout st, xs, inout out)
+  assert out[0] == 0.75
+  assert out[1] == 0.75
+  assert out[2] == 1.0
+}
+
+test "a delay of its own name: y = x + prev~(^y, 0.5): the first output is 1.5 before and after a reset" {
+  // 0.5 is the start: 1 + 0.5 = 1.5; 2 + 1.5 = 3.5; 3 + 3.5 = 6.5.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = feedback_name.init(8.0)
+  feedback_name.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 3.5
+  assert out[2] == 6.5
+  feedback_name.reset(inout st)
+  feedback_name.process(inout st, xs, inout out)
+  assert out[0] == 1.5
+  assert out[1] == 3.5
+  assert out[2] == 6.5
+}
+
+test "each replica of a par~ starts from GAIN + 1.0 = 1.25: the first output is 3.75 before and after a reset" {
+  // Three replicas: 3.75; then 3 * x[0] = 3; then 3 * x[1] = 6.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = in_a_par_tilde.init(8.0)
+  in_a_par_tilde.process(inout st, xs, inout out)
+  assert out[0] == 3.75
+  assert out[1] == 3.0
+  assert out[2] == 6.0
+  in_a_par_tilde.reset(inout st)
+  in_a_par_tilde.process(inout st, xs, inout out)
+  assert out[0] == 3.75
+  assert out[1] == 3.0
+  assert out[2] == 6.0
+}
+
+test "a delay of a delay: 5.0 and 8.0: the first output is 8.0 before and after a reset" {
+  // b[t] = a[t - 1], a[t] = x[t - 1]: 8.0, a[0] = 5.0, a[1] = x[0] = 1.0.
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  var out: [F32; 3] = [0.0; 3]
+  var st = one_delay_feeds_another.init(8.0)
+  one_delay_feeds_another.process(inout st, xs, inout out)
+  assert out[0] == 8.0
+  assert out[1] == 5.0
+  assert out[2] == 1.0
+  one_delay_feeds_another.reset(inout st)
+  one_delay_feeds_another.process(inout st, xs, inout out)
+  assert out[0] == 8.0
+  assert out[1] == 5.0
+  assert out[2] == 1.0
+}
+
+test "a delay of a slower stage: the first tick is 9.0, the second is the p of the first, and a reset puts 9.0 back" {
+  // The ticks of sample / 2 are at the frames 0 and 2: the frames 0, 1 read 9.0 and the frames 2, 3 read p = 3.0 that the first tick saved. The output is that plus x = 1, 2, 3, 4.
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  var out: [F32; 4] = [0.0; 4]
+  var st = slow_stage.init(8.0)
+  slow_stage.process(inout st, slow_stage.Params { p: 3.0 }, xs, inout out)
+  assert out[0] == 10.0
+  assert out[1] == 11.0
+  assert out[2] == 6.0
+  assert out[3] == 7.0
+  slow_stage.reset(inout st)
+  slow_stage.process(inout st, slow_stage.Params { p: 3.0 }, xs, inout out)
+  assert out[0] == 10.0
+  assert out[1] == 11.0
+  assert out[2] == 6.0
+  assert out[3] == 7.0
+}
