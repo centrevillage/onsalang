@@ -91,6 +91,7 @@ fix|E0020|join it to the line before|E0001	a number has no suffix
 fix|E0020|join it to the line before|E0001	number prefix without digits
 fix|E0020|join it to the line before|E0002	expected a pattern, found `…`
 fix|E0020|join it to the line before|E0002	expected newline after the declaration, found `…`
+fix|E0020|join it to the line before|E0002	expected newline or `…`, found `…`
 fix|E0020|join it to the line before|E0002	expected trait bound, found `…`
 fix|E0020|join it to the line before|E0002	the `…` of a flow call is written right after the name
 fix|E0020|join it to the line before|E0002	this `…` is never closed
@@ -115,6 +116,7 @@ fix|E0020|remove the `…`|E0002	this `…` is never closed
 fix|E0020|remove the `…`|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|remove the leading zero|E0002	a string with an interpolation cannot be a pattern; compare in a guard
 fix|E0020|remove the spaces|E0002	expected `…` or `…`, found `…`
+fix|E0020|remove the space|E0002	a `…` at the start of an expression in a header starts the body
 fix|E0020|remove the space|E0002	empty brackets are not written here
 fix|E0020|remove the space|E0002	expected `…` or `…`, found `…`
 fix|E0020|remove the space|E0002	expected an expression, found `…`
