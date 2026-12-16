@@ -41,7 +41,7 @@ pub(crate) struct Drops {
     /// what it leaves, in sema's order, and whether surely.
     exits: HashMap<Span, Vec<(Leaving, bool)>>,
     /// The values the owned `for`s iterate whose end drops their rest.
-    rests: HashSet<ExprId>,
+    pub(super) rests: HashSet<ExprId>,
     /// Of a value made with a `Temp` point, where it is dropped: its
     /// consumer, or itself when it is read where it is made.
     temps: HashMap<ExprId, Span>,

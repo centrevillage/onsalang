@@ -1,0 +1,724 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§5.4", "§7", "§12.7"]
+
+// R-566 (W9-13 C3): a row of a constant table (`X2[i]`, `RS[i].b`, `X3[a][b]`) is read where it is (a value, a diagnostic and the order of the panics stay as they are). §12.7 asks
+// that an aggregate is used where it was made, and §3.5 fixes the order of `xs[i]` ("`xs` の後に `i` を評価する。`xs` の評価は、中の添字の範囲の検査を含む") and of the operands, so what the
+// test sees is only the value: `T[I]` as the header of a `for`, the subject of a `match` (a tuple, a struct, an enum row), an argument (the array type of the row and a `Span`), an operand of `==`,
+// `.len()`, an element of an array, a tuple and a struct literal, the middle of a chain of three, an operand of `assert`, inside an anonymous function and a generic function, and the body of a flow.
+// Every form is written four times with the same body, `T` is the constant table in `<form>_m` (the index `i % 3`, a value that is known to be in range), `<form>_v` (the index `i`, whose check
+// stays) and `<form>_e` (the index `next(inout c) - 1`, a call with an effect that is run once), and the table that is a parameter `t` (a copy made by the caller) in `<form>_p`. The expected
+// values are worked out by hand from the tables below (rows 0, 1 and 2, the value of each form is in its test), and the constant and the parameter forms must give the same value (the contrast).
+// The effect of the index is counted in the test: after `<form>_e` has run for the row r, `c == r + 1`, so the index is evaluated once. The order of the panics and of the effects of the
+// operands (a later operand that writes the variable the index reads) is in semantics/const_rows_order_run.onsa.
+// In the comment of a form, `T` is the table and `I` the index.
+
+const X1: [U32; 3] = [10, 20, 30]
+const X2: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+const X3: [[[U32; 2]; 3]; 2] = [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10], [11, 12]]]
+
+pub struct R {
+  a: U32,
+  b: [U32; 2],
+}
+
+pub struct W {
+  r: [U32; 2],
+  k: U32,
+}
+
+pub enum E {
+  A(U32),
+  B(U32, U32),
+  C,
+}
+
+const RS: [R; 3] = [R { a: 1, b: [2, 3] }, R { a: 4, b: [5, 6] }, R { a: 7, b: [8, 9] }]
+const TS: [(U32, U32); 3] = [(1, 20), (3, 40), (5, 60)]
+const ES: [E; 3] = [E.A(7), E.C, E.B(8, 9)]
+
+fn next(inout c: U32) -> U32 {
+  c = c + 1
+  c
+}
+
+rt fn diff2(r: [U32; 2]) -> U32 {
+  r[1] * 10 + r[0]
+}
+
+fn sdiff(s: Span[U32]) -> U32 {
+  s[1] * 10 + s[0]
+}
+
+fn apply(f: fn!(U32) -> U32, k: U32) -> U32 {
+  f.(k)
+}
+
+// a scalar element: T[I] + 1.
+fn elem1_m(i: U32) -> U32 {
+  X1[i % 3] + 1
+}
+fn elem1_v(i: U32) -> U32 {
+  X1[i] + 1
+}
+fn elem1_e(inout c: U32) -> U32 {
+  X1[next(inout c) - 1] + 1
+}
+fn elem1_p(t: [U32; 3], i: U32) -> U32 {
+  t[i] + 1
+}
+
+// the header of a for: the sum of the row.
+fn for_hdr_m(i: U32) -> U32 {
+  var s: U32 = 0
+  for v in X2[i % 3] {
+    s = s + v
+  }
+  s
+}
+fn for_hdr_v(i: U32) -> U32 {
+  var s: U32 = 0
+  for v in X2[i] {
+    s = s + v
+  }
+  s
+}
+fn for_hdr_e(inout c: U32) -> U32 {
+  var s: U32 = 0
+  for v in X2[next(inout c) - 1] {
+    s = s + v
+  }
+  s
+}
+fn for_hdr_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  var s: U32 = 0
+  for v in t[i] {
+    s = s + v
+  }
+  s
+}
+
+// the header of a for on the middle row of a chain of three: the sum of X3[1][I].
+fn for_mid_m(i: U32) -> U32 {
+  var s: U32 = 0
+  for v in X3[1][i % 3] {
+    s = s + v
+  }
+  s
+}
+fn for_mid_v(i: U32) -> U32 {
+  var s: U32 = 0
+  for v in X3[1][i] {
+    s = s + v
+  }
+  s
+}
+fn for_mid_e(inout c: U32) -> U32 {
+  var s: U32 = 0
+  for v in X3[1][next(inout c) - 1] {
+    s = s + v
+  }
+  s
+}
+fn for_mid_p(t: [[[U32; 2]; 3]; 2], i: U32) -> U32 {
+  var s: U32 = 0
+  for v in t[1][i] {
+    s = s + v
+  }
+  s
+}
+
+// the subject of a match, a row that is a tuple: a * 100 + b.
+fn match_tuple_m(i: U32) -> U32 {
+  match TS[i % 3] {
+    (a, b) => a * 100 + b,
+  }
+}
+fn match_tuple_v(i: U32) -> U32 {
+  match TS[i] {
+    (a, b) => a * 100 + b,
+  }
+}
+fn match_tuple_e(inout c: U32) -> U32 {
+  match TS[next(inout c) - 1] {
+    (a, b) => a * 100 + b,
+  }
+}
+fn match_tuple_p(t: [(U32, U32); 3], i: U32) -> U32 {
+  match t[i] {
+    (a, b) => a * 100 + b,
+  }
+}
+
+// the subject of a match, a row that is a struct with an array field: x * 100 + y[1].
+fn match_struct_m(i: U32) -> U32 {
+  match RS[i % 3] {
+    R { a: x, b: y } => x * 100 + y[1],
+  }
+}
+fn match_struct_v(i: U32) -> U32 {
+  match RS[i] {
+    R { a: x, b: y } => x * 100 + y[1],
+  }
+}
+fn match_struct_e(inout c: U32) -> U32 {
+  match RS[next(inout c) - 1] {
+    R { a: x, b: y } => x * 100 + y[1],
+  }
+}
+fn match_struct_p(t: [R; 3], i: U32) -> U32 {
+  match t[i] {
+    R { a: x, b: y } => x * 100 + y[1],
+  }
+}
+
+// a path of a field and an index on a row: T[I].b[1].
+fn field_path_m(i: U32) -> U32 {
+  RS[i % 3].b[1]
+}
+fn field_path_v(i: U32) -> U32 {
+  RS[i].b[1]
+}
+fn field_path_e(inout c: U32) -> U32 {
+  RS[next(inout c) - 1].b[1]
+}
+fn field_path_p(t: [R; 3], i: U32) -> U32 {
+  t[i].b[1]
+}
+
+// the subject of a match, a row that is an enum: A(x) is x, B(x, y) is x + y, C is 0.
+fn match_enum_m(i: U32) -> U32 {
+  match ES[i % 3] {
+    E.A(x) => x,
+    E.B(x, y) => x + y,
+    E.C => 0,
+  }
+}
+fn match_enum_v(i: U32) -> U32 {
+  match ES[i] {
+    E.A(x) => x,
+    E.B(x, y) => x + y,
+    E.C => 0,
+  }
+}
+fn match_enum_e(inout c: U32) -> U32 {
+  match ES[next(inout c) - 1] {
+    E.A(x) => x,
+    E.B(x, y) => x + y,
+    E.C => 0,
+  }
+}
+fn match_enum_p(t: [E; 3], i: U32) -> U32 {
+  match t[i] {
+    E.A(x) => x,
+    E.B(x, y) => x + y,
+    E.C => 0,
+  }
+}
+
+// an argument of the type of the row: diff2(r) = r[1] * 10 + r[0].
+fn arg_array_m(i: U32) -> U32 {
+  diff2(X2[i % 3])
+}
+fn arg_array_v(i: U32) -> U32 {
+  diff2(X2[i])
+}
+fn arg_array_e(inout c: U32) -> U32 {
+  diff2(X2[next(inout c) - 1])
+}
+fn arg_array_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  diff2(t[i])
+}
+
+// an argument that is a Span: sdiff(s) = s[1] * 10 + s[0].
+fn arg_span_m(i: U32) -> U32 {
+  sdiff(X2[i % 3])
+}
+fn arg_span_v(i: U32) -> U32 {
+  sdiff(X2[i])
+}
+fn arg_span_e(inout c: U32) -> U32 {
+  sdiff(X2[next(inout c) - 1])
+}
+fn arg_span_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  sdiff(t[i])
+}
+
+// an argument that is the middle row of a chain of three: diff2(T[1][I]).
+fn arg_mid_m(i: U32) -> U32 {
+  diff2(X3[1][i % 3])
+}
+fn arg_mid_v(i: U32) -> U32 {
+  diff2(X3[1][i])
+}
+fn arg_mid_e(inout c: U32) -> U32 {
+  diff2(X3[1][next(inout c) - 1])
+}
+fn arg_mid_p(t: [[[U32; 2]; 3]; 2], i: U32) -> U32 {
+  diff2(t[1][i])
+}
+
+// ==, a row against an array literal: T[I] == [3, 4].
+fn eq_array_m(i: U32) -> Bool {
+  X2[i % 3] == [3, 4]
+}
+fn eq_array_v(i: U32) -> Bool {
+  X2[i] == [3, 4]
+}
+fn eq_array_e(inout c: U32) -> Bool {
+  X2[next(inout c) - 1] == [3, 4]
+}
+fn eq_array_p(t: [[U32; 2]; 3], i: U32) -> Bool {
+  t[i] == [3, 4]
+}
+
+// ==, a row that is a tuple: T[I] == (3, 40).
+fn eq_tuple_m(i: U32) -> Bool {
+  TS[i % 3] == (3, 40)
+}
+fn eq_tuple_v(i: U32) -> Bool {
+  TS[i] == (3, 40)
+}
+fn eq_tuple_e(inout c: U32) -> Bool {
+  TS[next(inout c) - 1] == (3, 40)
+}
+fn eq_tuple_p(t: [(U32, U32); 3], i: U32) -> Bool {
+  t[i] == (3, 40)
+}
+
+// .len() of a row and of the table it is in: T[1][I].len() * 10 + T[1].len().
+fn len_row_m(i: U32) -> U32 {
+  X3[1][i % 3].len() * 10 + X3[1].len()
+}
+fn len_row_v(i: U32) -> U32 {
+  X3[1][i].len() * 10 + X3[1].len()
+}
+fn len_row_e(inout c: U32) -> U32 {
+  X3[1][next(inout c) - 1].len() * 10 + X3[1].len()
+}
+fn len_row_p(t: [[[U32; 2]; 3]; 2], i: U32) -> U32 {
+  t[1][i].len() * 10 + t[1].len()
+}
+
+// an element of an array literal: [[7, 8], T[I]], a[0][0] * 100 + a[1][1].
+fn lit_array_m(i: U32) -> U32 {
+  let a = [[7, 8], X2[i % 3]]
+  a[0][0] * 100 + a[1][1]
+}
+fn lit_array_v(i: U32) -> U32 {
+  let a = [[7, 8], X2[i]]
+  a[0][0] * 100 + a[1][1]
+}
+fn lit_array_e(inout c: U32) -> U32 {
+  let a = [[7, 8], X2[next(inout c) - 1]]
+  a[0][0] * 100 + a[1][1]
+}
+fn lit_array_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  let a = [[7, 8], t[i]]
+  a[0][0] * 100 + a[1][1]
+}
+
+// an element of a tuple literal: (T[I], 9), p.0[0] * 10 + p.1.
+fn lit_tuple_m(i: U32) -> U32 {
+  let p = (X2[i % 3], 9)
+  p.0[0] * 10 + p.1
+}
+fn lit_tuple_v(i: U32) -> U32 {
+  let p = (X2[i], 9)
+  p.0[0] * 10 + p.1
+}
+fn lit_tuple_e(inout c: U32) -> U32 {
+  let p = (X2[next(inout c) - 1], 9)
+  p.0[0] * 10 + p.1
+}
+fn lit_tuple_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  let p = (t[i], 9)
+  p.0[0] * 10 + p.1
+}
+
+// a field of a struct literal: W { r: T[I], k: 4 }, w.r[1] * 100 + w.k.
+fn lit_struct_m(i: U32) -> U32 {
+  let w = W { r: X2[i % 3], k: 4 }
+  w.r[1] * 100 + w.k
+}
+fn lit_struct_v(i: U32) -> U32 {
+  let w = W { r: X2[i], k: 4 }
+  w.r[1] * 100 + w.k
+}
+fn lit_struct_e(inout c: U32) -> U32 {
+  let w = W { r: X2[next(inout c) - 1], k: 4 }
+  w.r[1] * 100 + w.k
+}
+fn lit_struct_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  let w = W { r: t[i], k: 4 }
+  w.r[1] * 100 + w.k
+}
+
+// an operand of an assert (the second element of every row is even), then 7.
+fn assert_op_m(i: U32) -> U32 {
+  assert X2[i % 3][1] % 2 == 0
+  7
+}
+fn assert_op_v(i: U32) -> U32 {
+  assert X2[i][1] % 2 == 0
+  7
+}
+fn assert_op_e(inout c: U32) -> U32 {
+  assert X2[next(inout c) - 1][1] % 2 == 0
+  7
+}
+fn assert_op_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  assert t[i][1] % 2 == 0
+  7
+}
+
+// inside an anonymous function (it captures the parameter table in the parameter form, and nothing for the constant): diff2(T[k]).
+fn closure_m(i: U32) -> U32 {
+  apply(fn(k: U32) -> U32 {
+    diff2(X2[k])
+  }, i % 3)
+}
+fn closure_v(i: U32) -> U32 {
+  apply(fn(k: U32) -> U32 {
+    diff2(X2[k])
+  }, i)
+}
+fn closure_e(inout c: U32) -> U32 {
+  apply(fn(k: U32) -> U32 {
+    diff2(X2[k])
+  }, next(inout c) - 1)
+}
+fn closure_p(t: [[U32; 2]; 3], i: U32) -> U32 {
+  apply(fn(k: U32) -> U32 {
+    diff2(t[k])
+  }, i)
+}
+
+// inside a generic function (the type parameter U is not used by the row): the sum of the row.
+fn generic_m[U: Copy](x: U, i: U32) -> U32 {
+  let _ = x
+  var s: U32 = 0
+  for v in X2[i % 3] {
+    s = s + v
+  }
+  s
+}
+fn generic_v[U: Copy](x: U, i: U32) -> U32 {
+  let _ = x
+  var s: U32 = 0
+  for v in X2[i] {
+    s = s + v
+  }
+  s
+}
+fn generic_e[U: Copy](x: U, inout c: U32) -> U32 {
+  let _ = x
+  var s: U32 = 0
+  for v in X2[next(inout c) - 1] {
+    s = s + v
+  }
+  s
+}
+fn generic_p[U: Copy](x: U, t: [[U32; 2]; 3], i: U32) -> U32 {
+  let _ = x
+  var s: U32 = 0
+  for v in t[i] {
+    s = s + v
+  }
+  s
+}
+
+// A flow reads the rows too: the index is a parameter of the block clock (the row is the same for the block) and an input of the sample clock.
+pub flow row_block(p: U32 at block) -> U32 at sample {
+  X2[p % 3][1] * 10 + X3[1][p % 3][0]
+}
+
+pub flow row_sample(x: U32 at sample) -> U32 at sample {
+  diff2(X2[x % 3])
+}
+
+test "elem1: a row read from the constant is the row read from an argument array" {
+  let tbl: [U32; 3] = [10, 20, 30]
+  let want: [U32; 3] = [11, 21, 31]
+  for r in 0 ..< 3 {
+    assert elem1_v(r) == want[r]
+    assert elem1_m(r + 3) == want[r]
+    var c = r
+    assert elem1_e(inout c) == want[r]
+    assert c == r + 1
+    assert elem1_p(tbl, r) == want[r]
+    assert elem1_v(r) == elem1_p(tbl, r)
+  }
+}
+
+test "for hdr: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [3, 7, 11]
+  for r in 0 ..< 3 {
+    assert for_hdr_v(r) == want[r]
+    assert for_hdr_m(r + 3) == want[r]
+    var c = r
+    assert for_hdr_e(inout c) == want[r]
+    assert c == r + 1
+    assert for_hdr_p(tbl, r) == want[r]
+    assert for_hdr_v(r) == for_hdr_p(tbl, r)
+  }
+}
+
+test "for mid: a row read from the constant is the row read from an argument array" {
+  let tbl: [[[U32; 2]; 3]; 2] = [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10], [11, 12]]]
+  let want: [U32; 3] = [15, 19, 23]
+  for r in 0 ..< 3 {
+    assert for_mid_v(r) == want[r]
+    assert for_mid_m(r + 3) == want[r]
+    var c = r
+    assert for_mid_e(inout c) == want[r]
+    assert c == r + 1
+    assert for_mid_p(tbl, r) == want[r]
+    assert for_mid_v(r) == for_mid_p(tbl, r)
+  }
+}
+
+test "match tuple: a row read from the constant is the row read from an argument array" {
+  let tbl: [(U32, U32); 3] = [(1, 20), (3, 40), (5, 60)]
+  let want: [U32; 3] = [120, 340, 560]
+  for r in 0 ..< 3 {
+    assert match_tuple_v(r) == want[r]
+    assert match_tuple_m(r + 3) == want[r]
+    var c = r
+    assert match_tuple_e(inout c) == want[r]
+    assert c == r + 1
+    assert match_tuple_p(tbl, r) == want[r]
+    assert match_tuple_v(r) == match_tuple_p(tbl, r)
+  }
+}
+
+test "match struct: a row read from the constant is the row read from an argument array" {
+  let tbl: [R; 3] = [R { a: 1, b: [2, 3] }, R { a: 4, b: [5, 6] }, R { a: 7, b: [8, 9] }]
+  let want: [U32; 3] = [103, 406, 709]
+  for r in 0 ..< 3 {
+    assert match_struct_v(r) == want[r]
+    assert match_struct_m(r + 3) == want[r]
+    var c = r
+    assert match_struct_e(inout c) == want[r]
+    assert c == r + 1
+    assert match_struct_p(tbl, r) == want[r]
+    assert match_struct_v(r) == match_struct_p(tbl, r)
+  }
+}
+
+test "field path: a row read from the constant is the row read from an argument array" {
+  let tbl: [R; 3] = [R { a: 1, b: [2, 3] }, R { a: 4, b: [5, 6] }, R { a: 7, b: [8, 9] }]
+  let want: [U32; 3] = [3, 6, 9]
+  for r in 0 ..< 3 {
+    assert field_path_v(r) == want[r]
+    assert field_path_m(r + 3) == want[r]
+    var c = r
+    assert field_path_e(inout c) == want[r]
+    assert c == r + 1
+    assert field_path_p(tbl, r) == want[r]
+    assert field_path_v(r) == field_path_p(tbl, r)
+  }
+}
+
+test "match enum: a row read from the constant is the row read from an argument array" {
+  let tbl: [E; 3] = [E.A(7), E.C, E.B(8, 9)]
+  let want: [U32; 3] = [7, 0, 17]
+  for r in 0 ..< 3 {
+    assert match_enum_v(r) == want[r]
+    assert match_enum_m(r + 3) == want[r]
+    var c = r
+    assert match_enum_e(inout c) == want[r]
+    assert c == r + 1
+    assert match_enum_p(tbl, r) == want[r]
+    assert match_enum_v(r) == match_enum_p(tbl, r)
+  }
+}
+
+test "arg array: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [21, 43, 65]
+  for r in 0 ..< 3 {
+    assert arg_array_v(r) == want[r]
+    assert arg_array_m(r + 3) == want[r]
+    var c = r
+    assert arg_array_e(inout c) == want[r]
+    assert c == r + 1
+    assert arg_array_p(tbl, r) == want[r]
+    assert arg_array_v(r) == arg_array_p(tbl, r)
+  }
+}
+
+test "arg span: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [21, 43, 65]
+  for r in 0 ..< 3 {
+    assert arg_span_v(r) == want[r]
+    assert arg_span_m(r + 3) == want[r]
+    var c = r
+    assert arg_span_e(inout c) == want[r]
+    assert c == r + 1
+    assert arg_span_p(tbl, r) == want[r]
+    assert arg_span_v(r) == arg_span_p(tbl, r)
+  }
+}
+
+test "arg mid: a row read from the constant is the row read from an argument array" {
+  let tbl: [[[U32; 2]; 3]; 2] = [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10], [11, 12]]]
+  let want: [U32; 3] = [87, 109, 131]
+  for r in 0 ..< 3 {
+    assert arg_mid_v(r) == want[r]
+    assert arg_mid_m(r + 3) == want[r]
+    var c = r
+    assert arg_mid_e(inout c) == want[r]
+    assert c == r + 1
+    assert arg_mid_p(tbl, r) == want[r]
+    assert arg_mid_v(r) == arg_mid_p(tbl, r)
+  }
+}
+
+test "eq array: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [Bool; 3] = [false, true, false]
+  for r in 0 ..< 3 {
+    assert eq_array_v(r) == want[r]
+    assert eq_array_m(r + 3) == want[r]
+    var c = r
+    assert eq_array_e(inout c) == want[r]
+    assert c == r + 1
+    assert eq_array_p(tbl, r) == want[r]
+    assert eq_array_v(r) == eq_array_p(tbl, r)
+  }
+}
+
+test "eq tuple: a row read from the constant is the row read from an argument array" {
+  let tbl: [(U32, U32); 3] = [(1, 20), (3, 40), (5, 60)]
+  let want: [Bool; 3] = [false, true, false]
+  for r in 0 ..< 3 {
+    assert eq_tuple_v(r) == want[r]
+    assert eq_tuple_m(r + 3) == want[r]
+    var c = r
+    assert eq_tuple_e(inout c) == want[r]
+    assert c == r + 1
+    assert eq_tuple_p(tbl, r) == want[r]
+    assert eq_tuple_v(r) == eq_tuple_p(tbl, r)
+  }
+}
+
+test "len row: a row read from the constant is the row read from an argument array" {
+  let tbl: [[[U32; 2]; 3]; 2] = [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10], [11, 12]]]
+  let want: [U32; 3] = [23, 23, 23]
+  for r in 0 ..< 3 {
+    assert len_row_v(r) == want[r]
+    assert len_row_m(r + 3) == want[r]
+    var c = r
+    assert len_row_e(inout c) == want[r]
+    assert c == r + 1
+    assert len_row_p(tbl, r) == want[r]
+    assert len_row_v(r) == len_row_p(tbl, r)
+  }
+}
+
+test "lit array: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [702, 704, 706]
+  for r in 0 ..< 3 {
+    assert lit_array_v(r) == want[r]
+    assert lit_array_m(r + 3) == want[r]
+    var c = r
+    assert lit_array_e(inout c) == want[r]
+    assert c == r + 1
+    assert lit_array_p(tbl, r) == want[r]
+    assert lit_array_v(r) == lit_array_p(tbl, r)
+  }
+}
+
+test "lit tuple: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [19, 39, 59]
+  for r in 0 ..< 3 {
+    assert lit_tuple_v(r) == want[r]
+    assert lit_tuple_m(r + 3) == want[r]
+    var c = r
+    assert lit_tuple_e(inout c) == want[r]
+    assert c == r + 1
+    assert lit_tuple_p(tbl, r) == want[r]
+    assert lit_tuple_v(r) == lit_tuple_p(tbl, r)
+  }
+}
+
+test "lit struct: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [204, 404, 604]
+  for r in 0 ..< 3 {
+    assert lit_struct_v(r) == want[r]
+    assert lit_struct_m(r + 3) == want[r]
+    var c = r
+    assert lit_struct_e(inout c) == want[r]
+    assert c == r + 1
+    assert lit_struct_p(tbl, r) == want[r]
+    assert lit_struct_v(r) == lit_struct_p(tbl, r)
+  }
+}
+
+test "assert op: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [7, 7, 7]
+  for r in 0 ..< 3 {
+    assert assert_op_v(r) == want[r]
+    assert assert_op_m(r + 3) == want[r]
+    var c = r
+    assert assert_op_e(inout c) == want[r]
+    assert c == r + 1
+    assert assert_op_p(tbl, r) == want[r]
+    assert assert_op_v(r) == assert_op_p(tbl, r)
+  }
+}
+
+test "closure: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [21, 43, 65]
+  for r in 0 ..< 3 {
+    assert closure_v(r) == want[r]
+    assert closure_m(r + 3) == want[r]
+    var c = r
+    assert closure_e(inout c) == want[r]
+    assert c == r + 1
+    assert closure_p(tbl, r) == want[r]
+    assert closure_v(r) == closure_p(tbl, r)
+  }
+}
+
+test "generic: a row read from the constant is the row read from an argument array" {
+  let tbl: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+  let want: [U32; 3] = [3, 7, 11]
+  for r in 0 ..< 3 {
+    assert generic_v(0, r) == want[r]
+    assert generic_m(0, r + 3) == want[r]
+    var c = r
+    assert generic_e(0, inout c) == want[r]
+    assert c == r + 1
+    assert generic_p(0, tbl, r) == want[r]
+    assert generic_v(0, r) == generic_p(0, tbl, r)
+  }
+}
+
+test "a flow reads a row of a constant at a parameter of the block clock" {
+  // p = 3, 4, 5: X2[p % 3][1] * 10 + X3[1][p % 3][0] = 2 * 10 + 7, 4 * 10 + 9, 6 * 10 + 11.
+  let a = row_block.render(row_block.Params { p: 3 }, 2, 8.0)
+  assert a.out[0] == 27
+  assert a.out[1] == 27
+  let b = row_block.render(row_block.Params { p: 4 }, 2, 8.0)
+  assert b.out[0] == 49
+  let c = row_block.render(row_block.Params { p: 5 }, 2, 8.0)
+  assert c.out[1] == 71
+}
+
+test "a flow reads a row of a constant at an input of the sample clock" {
+  // x = 0, 4, 5: diff2(X2[x % 3]) = 2 * 10 + 1, 4 * 10 + 3, 6 * 10 + 5.
+  let o = row_sample.render([0, 4, 5], 8.0)
+  assert o.out[0] == 21
+  assert o.out[1] == 43
+  assert o.out[2] == 65
+}

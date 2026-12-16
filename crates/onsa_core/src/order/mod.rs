@@ -33,7 +33,7 @@ use crate::walk::{Of, Role, stmt_children, stmt_children_mut, stmt_written};
 use crate::writes::{Known, Seen};
 pub(crate) use node::{Head, Mark, Rest};
 use onsa_diag::Span;
-pub(crate) use take::{Left, Pending, Slot};
+pub(crate) use take::{Left, Pending, Slot, constant_indices};
 
 /// The term of the rule that takes an earlier child (memo 2.1 and 2.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

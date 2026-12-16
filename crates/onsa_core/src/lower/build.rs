@@ -111,11 +111,15 @@ pub(super) fn materialize(cx: &mut FnCx, e: Expr, stmts: &mut Vec<Stmt>, name: &
 /// (`owns::let_kind`, W8-04: a tail taken is a `Move`, no place).
 pub(super) fn name_value(
     cx: &mut FnCx,
-    (e, place): (Expr, Option<Place>),
+    (mut e, place): (Expr, Option<Place>),
     stmts: &mut Vec<Stmt>,
     (name, m): (&str, &mut Module),
 ) -> Expr {
     if unnamed(&e, m) {
+        return e;
+    }
+    if e.const_aggregate(&m.tys) {
+        crate::order::constant_indices(&mut e, &m.tys, stmts, &mut |i| bind_index(cx, i));
         return e;
     }
     name_once(cx, (e, place), stmts, (name, m))
@@ -174,11 +178,13 @@ pub(super) fn bind_indices(cx: &mut FnCx, e: &mut Expr, stmts: &mut Vec<Stmt>, t
     if !pure(index, tys) && !pure(base, tys) {
         stmts.push(stmt(base.span, StmtKind::Expr((**base).clone())));
     }
-    let (ty, span) = (index.ty, index.span);
-    let x = std::mem::replace(&mut **index, Expr::new(ty, span, ExprKind::Lit(Lit::Unit)));
-    let t = cx.temp("__index", ty);
-    stmts.push(stmt(span, StmtKind::Let(t, x)));
-    **index = local_expr(cx, t, span);
+    stmts.push(bind_index(cx, index));
+}
+
+fn bind_index(cx: &mut FnCx, index: &mut Expr) -> Stmt {
+    let t = cx.temp("__index", index.ty);
+    let x = std::mem::replace(index, local_expr(cx, t, index.span));
+    stmt(x.span, StmtKind::Let(t, x))
 }
 
 /// `f` of `e`, the one place that holds the base of a path (a field, an

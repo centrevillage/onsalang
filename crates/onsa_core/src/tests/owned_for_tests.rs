@@ -134,3 +134,46 @@ fn a_head_written_while_it_is_open_is_taken_first() {
     let f = body("t.copy_arm");
     assert!(!f.contains("let __match"), "{f}");
 }
+
+/// R-612: an element with no drop point on any path is taken before
+/// the diverging body. A path out still drops the unnamed part once.
+#[test]
+fn unnamed_elements_of_diverging_loops_are_taken() {
+    let cases = [
+        ("empty", "Buf[F32]", 0, "_", "panic(\"x\")"),
+        ("one", "Buf[F32]", 1, "_", "panic(\"x\")"),
+        ("pair", "(Buf[F32], U32)", 2, "(_, _)", "while true {}"),
+        ("parts", "Parts", 2, "Parts { b: _, n: _ }", "if c { panic(\"a\") } else { panic(\"b\") }"),
+        ("ret", "Buf[F32]", 2, "_", "return"),
+        ("brk", "Buf[F32]", 2, "_", "break"),
+        ("cont", "Buf[F32]", 2, "_", "continue"),
+        ("falls", "Buf[F32]", 2, "_", "if c { panic(\"x\") }"),
+    ];
+    let mut src = String::from(
+        "struct Parts { b: Buf[F32], n: U32 }
+fn gen[T: ?Dup](move xs: [T; 2]) uses {Alloc} { for _ in move xs { panic(\"x\") } }
+fn nested(move rows: [[Buf[F32]; 2]; 2]) uses {Alloc} {
+  for xs in move rows { for _ in move xs { panic(\"x\") } }
+}
+fn call(move xs: [Buf[F32]; 2]) uses {Alloc} { gen(move xs) }
+",
+    );
+    for (name, ty, n, pat, body) in cases {
+        src.push_str(&format!(
+            "fn {name}(move xs: [{ty}; {n}], c: Bool) uses {{Alloc}} {{ for {pat} in move xs {{ {body} }} }}\n"
+        ));
+    }
+    let m = super::core(&src);
+    let empty = crate::dump::dump_item(&m, "t.empty");
+    assert!(empty.contains("fn t.empty") && !empty.contains("xs["), "{empty}");
+    for name in ["one", "pair", "parts", "nested", "gen__Buf_F32"] {
+        let d = crate::dump::dump_item(&m, &format!("t.{name}"));
+        assert_eq!(d.matches("move xs[known __i").count(), 1, "{name}: {d}");
+        assert!(!d.contains("drop xs["), "{d}");
+    }
+    for name in ["ret", "brk", "cont", "falls"] {
+        let d = crate::dump::dump_item(&m, &format!("t.{name}"));
+        assert_eq!(d.matches("drop xs[known __i").count(), 1, "{d}");
+        assert!(!d.contains("move xs["), "{d}");
+    }
+}

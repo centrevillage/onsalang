@@ -1086,8 +1086,8 @@ fn a_table_and_a_function_of_a_literal_made_by_hand() {
     assert!(of(2, true, false) && !of(3, true, false));
 }
 
-/// A row of a table of constants that the normal form names before an `if`
-/// that may panic (`let __t = GRID[…]`), or a local of a row: its elements
+/// A row of a table of constants whose index the normal form names before an
+/// `if` that may panic (`GRID[__t][…]`, R-566), or a local of a row: its elements
 /// have the values of the table, for the stage before and the verifier
 /// after the normal form.
 #[test]
@@ -1100,7 +1100,7 @@ fn a_named_row_of_a_table_of_constants_has_the_values_of_the_table() {
     };
     let named = "GRID[(a * c) % 2][(if a == c { panic(\"no\") } else { w }) % 3]";
     let d = crate::dump::dump_item(&crate::tests::core(&src(10, named)), "t.f");
-    assert!(d.contains("let __t@") && d.contains("xs[known __t@"), "{d}");
+    assert!(d.contains("let __t@") && d.contains("xs[known const t.GRID[known __t@"), "{d}");
     assert!(source(&src(10, named), 5) && !source(&src(9, named), 5));
     assert!(source(&src(10, "r[w % 3]"), 4) && !source(&src(9, "r[w % 3]"), 4));
 }

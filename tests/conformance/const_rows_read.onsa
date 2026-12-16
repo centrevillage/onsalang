@@ -1,0 +1,122 @@
+// onsa.toml
+// [package]
+// name = "const_rows_read"
+// edition = "2026"
+//
+// [export]
+// prefix = "const_rows_read_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§12.7", "§13.4"]
+// conformance = true
+
+// R-566 (W9-13 C3), §13.4: the interpreter and C give the same values when a row of a constant table is read where it is (`X2[i]`, `RS[i].b`, `X3[1][i]`). The row is the header of a `for`, the
+// subject of a `match` (a struct and an enum row), an argument of the type of the row and a `Span` (the middle row of a chain of three), and an element of an array literal and of a struct literal.
+// The flow reads it at an input of the sample clock and adds all the forms, so the case builds one flow (the comparison builds the C, which costs time at every item of the C checks: the forms
+// that are the same for the interpreter and the rest are in values/const_rows_read_run.onsa). The index is `x % 3` (in range for any input, as the inputs of the comparison are not chosen here).
+// The tests at the end work out the values by hand, at the three rows.
+
+const X2: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+const X3: [[[U32; 2]; 3]; 2] = [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10], [11, 12]]]
+
+pub struct R {
+  a: U32,
+  b: [U32; 2],
+}
+
+pub struct W {
+  r: [U32; 2],
+  k: U32,
+}
+
+pub enum E {
+  A(U32),
+  B(U32, U32),
+  C,
+}
+
+const RS: [R; 3] = [R { a: 1, b: [2, 3] }, R { a: 4, b: [5, 6] }, R { a: 7, b: [8, 9] }]
+const ES: [E; 3] = [E.A(7), E.C, E.B(8, 9)]
+
+rt fn diff2(r: [U32; 2]) -> U32 {
+  r[1] * 10 + r[0]
+}
+
+rt fn sdiff(s: Span[U32]) -> U32 {
+  s[1] * 10 + s[0]
+}
+
+rt fn for_sum(i: U32) -> U32 {
+  var s: U32 = 0
+  for v in X2[i % 3] {
+    s = s + v
+  }
+  s
+}
+
+rt fn match_struct(i: U32) -> U32 {
+  match RS[i % 3] {
+    R { a: x, b: y } => x * 100 + y[1],
+  }
+}
+
+rt fn match_enum(i: U32) -> U32 {
+  match ES[i % 3] {
+    E.A(x) => x,
+    E.B(x, y) => x + y,
+    E.C => 0,
+  }
+}
+
+rt fn literals(i: U32) -> U32 {
+  let a = [[7, 8], X2[i % 3]]
+  let w = W { r: X2[i % 3], k: 4 }
+  a[0][0] * 100 + a[1][1] + w.r[1] * 100 + w.k
+}
+
+@export
+pub flow rows_sample(x: U32 at sample) -> U32 at sample {
+  for_sum(x) * 100 + match_struct(x) + match_enum(x) + diff2(X2[x % 3]) * 1000 + sdiff(X3[1][x % 3]) + literals(x)
+}
+
+test "the functions read the rows of the constants at the three rows" {
+  // the sum of the row X2[r]: 1 + 2, 3 + 4, 5 + 6.
+  assert for_sum(0) == 3
+  assert for_sum(4) == 7
+  assert for_sum(2) == 11
+  // x * 100 + y[1] of RS: 1 * 100 + 3, 4 * 100 + 6, 7 * 100 + 9; the enum ES: A(7) is 7, C is 0, B(8, 9) is 17.
+  assert match_struct(0) == 103
+  assert match_struct(1) == 406
+  assert match_struct(2) == 709
+  assert match_enum(0) == 7
+  assert match_enum(1) == 0
+  assert match_enum(2) == 17
+  // [7, 8] first in the array a, so 700 + b of the row [a, b] of X2; the struct: b * 100 + 4.
+  assert literals(0) == 700 + 2 + 200 + 4
+  assert literals(1) == 700 + 4 + 400 + 4
+  assert literals(2) == 700 + 6 + 600 + 4
+  // r[1] * 10 + r[0] of X2[r]: 21, 43, 65; of X3[1][r]: 87, 109, 131.
+  assert diff2(X2[0]) == 21
+  assert diff2(X2[1]) == 43
+  assert diff2(X2[2]) == 65
+  assert sdiff(X3[1][0]) == 87
+  assert sdiff(X3[1][1]) == 109
+  assert sdiff(X3[1][2]) == 131
+}
+
+test "the flow adds the forms at the three rows" {
+  // for_sum * 100 + the struct + the enum + diff2 * 1000 + sdiff + literals, at the rows 0, 1, 2:
+  // 300 + 103 + 7 + 21000 + 87 + 906 = 22403, 700 + 406 + 0 + 43000 + 109 + 1108 = 45323, 1100 + 709 + 17 + 65000 + 131 + 1310 = 68267.
+  let a = rows_sample.render([0, 1, 2], 8.0)
+  assert a.out[0] == 22403
+  assert a.out[1] == 45323
+  assert a.out[2] == 68267
+}

@@ -948,6 +948,10 @@ impl Expr {
         }
     }
 
+    pub(crate) fn const_aggregate(&self, tys: &Types) -> bool {
+        tys.is_aggregate(self.ty) && self.const_chain()
+    }
+
     /// The place whose value this expression is, read ([`Expr::as_place`])
     /// or taken by a `Move` (W8-04): a backend reads both alike (C copies
     /// its bytes), so it is the one place of the NRVO, of a place assigned

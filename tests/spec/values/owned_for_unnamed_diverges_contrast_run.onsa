@@ -1,0 +1,253 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§7", "§9.2", "§12.2"]
+
+// R-612 (W9-13 C3), the contrast: the owned `for` whose body leaves for good, which is valid and runs today, so what the fix has to leave as it is. In values/owned_for_unnamed_diverges_run.onsa the
+// elements have no name for the part that is dropped (`for _ in move ps { panic("x") }`), the body always panics, and the program ends with the internal error V-11. Here the same loop is
+// left in the ways that are not that one. §7: "全ての枝が発散する `if` ... `panic(...)` は発散する"; §9.2: "panic で抜ける道では、生きている値の破棄は起きない"; §12.2 (a value that is dropped on a path
+// that leaves by a panic needs no `Alloc`); §5.4: "ループを出るとき（終わり、`break`、`return`、`?`）に、まだ反復していない要素 ... が破棄される". The forms: a name for the element or for a part that
+// is dropped (the unnamed part is dropped at the end of the iteration, which is not reached after a `panic`), a body that has a path that does not leave (it needs `Alloc`: what `_` binds is dropped when
+// the iteration ends), a `return`, a `break` and a `continue` that leave the elements that are not iterated (each of them dropped once: what the count of the `Buf` that are alive after a test
+// shows, as in values/owned_for_rest_run.onsa), an element that is `Copy` (nothing is dropped), a borrowed `for`, a `match move` instead of a `for`, an array of length 0 (the body never runs and
+// the code after the loop does), a generic function whose element is `Copy`. The value of each is worked out by hand.
+
+pub struct P {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+// ------------------------------------------------------------------------------- a name for a part that is dropped, and the body panics
+
+fn named_element(move ps: [P; 2]) {
+  for p in move ps {
+    assert p.n < 100
+    panic("x")
+  }
+}
+
+fn named_first(move ps: [(Buf[F32], Buf[F32]); 2]) {
+  for (a, _) in move ps {
+    assert a.len() < 100
+    panic("x")
+  }
+}
+
+fn named_second(move ps: [(Buf[F32], Buf[F32]); 2]) {
+  for (_, b) in move ps {
+    assert b.len() < 100
+    panic("x")
+  }
+}
+
+fn named_buf_part(move ps: [(Buf[F32], U32); 2]) {
+  for (b, _) in move ps {
+    assert b.len() < 100
+    panic("x")
+  }
+}
+
+fn named_buf(move ps: [Buf[F32]; 2]) {
+  for x in move ps {
+    assert x.len() < 100
+    panic("x")
+  }
+}
+
+fn match_instead(move ps: [Buf[F32]; 2]) -> U32 {
+  match move ps {
+    _ => panic("x"),
+  }
+}
+
+fn match_pair(move p: (Buf[F32], Buf[F32])) {
+  match move p {
+    (_, _) => panic("x"),
+  }
+}
+
+fn copy_element(move xs: [U32; 2]) {
+  for _ in move xs {
+    panic("x")
+  }
+}
+
+fn borrowed(ps: [Buf[F32]; 2]) {
+  for _ in ps {
+    panic("x")
+  }
+}
+
+fn generic_copy[T: ?Dup](move xs: [T; 2]) {
+  for _ in move xs {
+    panic("x")
+  }
+}
+
+fn buf_container(move b: Buf[F32]) uses {Alloc} {
+  for _ in move b {
+    panic("x")
+  }
+}
+
+// ------------------------------------------------------------------------ a body that has a path that does not leave (it needs Alloc)
+
+fn counted(move ps: [Buf[F32]; 2], c: Bool) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for _ in move ps {
+    if c {
+      panic("a")
+    }
+    n = n + 1
+  }
+  n
+}
+
+fn leave_return(move ps: [Buf[F32]; 3]) -> U32 uses {Alloc} {
+  for _ in move ps {
+    return 7
+  }
+  9
+}
+
+fn leave_break(move ps: [Buf[F32]; 3]) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for _ in move ps {
+    n = n + 1
+    break
+  }
+  n * 10 + 9
+}
+
+fn leave_continue(move ps: [Buf[F32]; 3]) -> U32 uses {Alloc} {
+  var n: U32 = 0
+  for _ in move ps {
+    n = n + 1
+    continue
+  }
+  n
+}
+
+fn leave_pair_break(move ps: [(Buf[F32], U32); 3]) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for (_, k) in move ps {
+    s = s + k
+    if s > 1 {
+      break
+    }
+  }
+  s
+}
+
+fn leave_struct_return(move ps: [P; 2]) -> U32 uses {Alloc} {
+  for P { b: _, n: k } in move ps {
+    if k == 1 {
+      return k
+    }
+  }
+  0
+}
+
+// -------------------------------------------------------------------------------------------------------------- an array of length 0
+
+fn zero_buf(move ps: [Buf[F32]; 0]) -> U32 {
+  for _ in move ps {
+    panic("x")
+  }
+  5
+}
+
+fn zero_pair(move ps: [(Buf[F32], U32); 0]) -> U32 {
+  for (_, _) in move ps {
+    panic("x")
+  }
+  5
+}
+
+test "a name for the element, a panic in the body" {
+  named_element([P { b: mk(1), n: 1 }, P { b: mk(2), n: 2 }]) //~ PANIC "a name for the element, a panic in the body"
+}
+
+test "a name for the first part of a pair, a panic in the body" {
+  named_first([(mk(1), mk(2)), (mk(3), mk(4))]) //~ PANIC "a name for the first part of a pair, a panic in the body"
+}
+
+test "a name for the second part of a pair, a panic in the body" {
+  named_second([(mk(1), mk(2)), (mk(3), mk(4))]) //~ PANIC "a name for the second part of a pair, a panic in the body"
+}
+
+test "a name for the Buf part of a pair with a number, a panic in the body" {
+  named_buf_part([(mk(1), 5), (mk(2), 6)]) //~ PANIC "a name for the Buf part of a pair with a number, a panic in the body"
+}
+
+test "a name for the Buf element, a panic in the body" {
+  named_buf([mk(1), mk(2)]) //~ PANIC "a name for the Buf element, a panic in the body"
+}
+
+test "a match move on the array and not a for, a panic in the arm" {
+  let n = match_instead([mk(1), mk(2)]) //~ PANIC "a match move on the array and not a for, a panic in the arm"
+  assert n == 0
+}
+
+test "a match move on a pair of Buf with no name, a panic in the arm" {
+  match_pair((mk(1), mk(2))) //~ PANIC "a match move on a pair of Buf with no name, a panic in the arm"
+}
+
+test "a Copy element has nothing to drop, a panic in the body" {
+  copy_element([1, 2]) //~ PANIC "a Copy element has nothing to drop, a panic in the body"
+}
+
+test "a borrowed for has nothing to drop, a panic in the body" {
+  let ps = [mk(1), mk(2)]
+  borrowed(ps) //~ PANIC "a borrowed for has nothing to drop, a panic in the body"
+}
+
+test "a generic function whose element is Copy, a panic in the body" {
+  generic_copy([1, 2]) //~ PANIC "a generic function whose element is Copy, a panic in the body"
+}
+
+test "the container of a Buf that is iterated, a panic in the body" {
+  buf_container(mk(2)) //~ PANIC "the container of a Buf that is iterated, a panic in the body"
+}
+
+test "a body whose panic is on one path only runs on the path that does not panic" {
+  // two elements, the body does not panic: n = 2.
+  assert counted([mk(1), mk(2)], false) == 2
+}
+
+test "a body whose panic is on one path only panics on the path that panics" {
+  let n = counted([mk(1), mk(2)], true) //~ PANIC "a body whose panic is on one path only panics on the path that panics"
+  assert n == 0
+}
+
+test "a return leaves the elements that are not iterated" {
+  assert leave_return([mk(1), mk(2), mk(3)]) == 7
+}
+
+test "a break leaves the elements that are not iterated" {
+  // one iteration: 1 * 10 + 9.
+  assert leave_break([mk(1), mk(2), mk(3)]) == 19
+}
+
+test "a continue iterates all the elements" {
+  assert leave_continue([mk(1), mk(2), mk(3)]) == 3
+}
+
+test "a break after the second element of pairs whose first part has no name" {
+  // k = 1, 1 (s = 2 > 1: break at the second, the third is not iterated): s = 2.
+  assert leave_pair_break([(mk(1), 1), (mk(2), 1), (mk(3), 1)]) == 2
+}
+
+test "a return at the second element of a struct whose Buf has no name" {
+  // k = 0, 1: the second returns 1.
+  assert leave_struct_return([P { b: mk(1), n: 0 }, P { b: mk(2), n: 1 }]) == 1
+}
+
+test "an array of length 0 runs no iteration and the code after the loop runs" {
+  assert zero_buf([]) == 5
+  assert zero_pair([]) == 5
+}

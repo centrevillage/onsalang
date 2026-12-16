@@ -602,17 +602,12 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
     // Named as `materialize` names (W8-04), of a position that borrows; the
     // left a right that writes may change is copied (an alias would read the
     // write), a local too.
-    let mut bind = |cx: &mut FnCx, m: &mut Module, mut x: Expr, written: bool| {
-        if !written {
-            let place = x.as_place();
-            return name_value(cx, (x, place), out, ("__shown", m));
+    let mut bind = |cx: &mut FnCx, m: &mut Module, x: Expr, written: bool| {
+        if written && x.place_root().is_some() {
+            super::build::name_once(cx, (x, None), out, ("__shown", m))
+        } else {
+            materialize(cx, x, out, "__shown", m)
         }
-        let (span, copy) = (x.span, m.copy(x.ty));
-        let kind = crate::owns::let_kind(&mut x, copy, &mut |ty| cx.temp("__owned", ty));
-        let t = cx.temp("__shown", x.ty);
-        cx.locals[t.0 as usize].kind = kind;
-        out.push(stmt(span, StmtKind::Let(t, x)));
-        local_expr(cx, t, span)
     };
     let tys = &lw.m.tys;
     // A right that takes a place (`take(move b)`) may take what the left
@@ -744,7 +739,21 @@ fn lower_for(
     };
     let i = cx.temp("__i", Types::U32);
     let (mut stmts, mark) = (Vec::new(), cx.bound.len());
-    let elem = index(seq.clone(), local_expr(cx, i, span), &lw.m.tys)?;
+    let mut elem = index(seq.clone(), local_expr(cx, i, span), &lw.m.tys)?;
+    // R-612: with neither a binding that takes a part nor a drop point
+    // (even at an exit), take the element as a whole. V-11 sees the array
+    // consumed even on the edge past the loop. No path leaves the body
+    // owing a drop of this temporary (§9.2).
+    if cx.info.diverging.expr(body)
+        && cx.drops.rests.contains(&iter)
+        && lw.m.to_drop(elem.ty)
+        && !pat::moves(lw, cx, pat)?
+    {
+        let t = cx.temp("__discard", elem.ty);
+        let place = elem.as_place();
+        stmts.push(stmt(span, StmtKind::Let(t, expr::take(&mut lw.m, elem, place, how))));
+        elem = local_expr(cx, t, span);
+    }
     bind_irrefutable(lw, cx, pat, (elem, how), &mut stmts)?;
     let f = super::drops::Iterated { iter, seq, i };
     cx.fors.push(f.clone());

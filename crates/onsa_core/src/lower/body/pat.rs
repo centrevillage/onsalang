@@ -336,7 +336,7 @@ fn whole(
 /// Whether pattern `pat` has a binding that takes what it is bound to (an
 /// owned one of a type not Copy, [`bind_local`]) or drops a part it binds
 /// to no name ([`discards`]).
-fn moves(lw: &mut Lowerer, cx: &FnCx, pat: PatId) -> R<bool> {
+pub(super) fn moves(lw: &mut Lowerer, cx: &FnCx, pat: PatId) -> R<bool> {
     let parts = |lw: &mut Lowerer, ps: &mut dyn Iterator<Item = PatId>| -> R<bool> {
         for p in ps {
             if moves(lw, cx, p)? {

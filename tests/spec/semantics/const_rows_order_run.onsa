@@ -1,0 +1,289 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§9.2", "§7", "§12.7"]
+
+// R-566 (W9-13 C3): a row of a constant table (`X2[i]`, `RS[i].b`, `X3[a][b]`) is read where it is, and what §3.5 fixes about the order stays: "添字 `xs[i]` は、`xs` の後に `i` を評価する。
+// `xs` の評価は、中の添字の範囲の検査を含む", "呼び出しは呼び先の式、レシーバ、引数の順に、struct / 配列 / タプルのリテラルは書いた順に評価する", "panic しうる式が複数あるときは、この順で最初に panic する式が
+// 報告される (`xs[i][j]` で両方が範囲外なら `i`)". §9.2: an index out of range panics. The first group has a later operand that writes the variable the index reads (`f(X2[i], next(inout i))`), and the
+// row has to be the row of the index at the time the operand is evaluated, never the row of a later value of the variable: a call with the row first and the write second, the write first and the row
+// second, an operator, an array, a tuple and a struct literal, the header of a `for` that is evaluated once (a body that writes the variable, and an index that is a call with an effect), the subject of
+// a `match`, a chain of three with a call at each index. The second group puts the index out of range, and the panic that is told by the line of the report (the line where the panic starts, `tests/README.md`:
+// the base on the first line, the panic of a later operand on the second, so the line of the marker says which of the two is reported; a callee gives the line of its call): the row is checked before the
+// later operand runs, so `f(X2[i], g())` reports the row and not `g`, `f(g(), X2[i])` reports `g`, the header of a `for` reports the index when the body is empty, when it does nothing and when it would
+// panic, a `match` whose arm reads nothing of its subject, `.len()` of a row of a known length, a later index that divides by zero, a field of a row, an operand of `assert`, a call of an anonymous function and
+// of a generic function, a flow. The values of the forms that read a row at every index (also from a function, a generic function, a closure and a flow) are in values/const_rows_read_run.onsa.
+
+const X2: [[U32; 2]; 3] = [[1, 2], [3, 4], [5, 6]]
+const X3: [[[U32; 2]; 3]; 2] = [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10], [11, 12]]]
+
+pub struct R {
+  a: U32,
+  b: [U32; 2],
+}
+
+pub struct W {
+  r: [U32; 2],
+  k: U32,
+}
+
+const RS: [R; 3] = [R { a: 1, b: [2, 3] }, R { a: 4, b: [5, 6] }, R { a: 7, b: [8, 9] }]
+
+fn next(inout c: U32) -> U32 {
+  c = c + 1
+  c
+}
+
+fn two(r: [U32; 2], d: U32) -> U32 {
+  r[0] * 100 + d
+}
+
+fn two2(d: U32, r: [U32; 2]) -> U32 {
+  r[0] * 100 + d
+}
+
+fn divz(z: U32) -> U32 {
+  1 / z
+}
+
+fn first(x: U32) -> U32 {
+  x
+}
+
+fn pick(k: U32) -> U32 {
+  X2[k][0]
+}
+
+fn pick_generic[U: Copy](x: U, k: U32) -> U32 {
+  let _ = x
+  X2[k][0]
+}
+
+pub flow row_at(p: U32 at block) -> U32 at sample {
+  X2[p][0]
+}
+
+// ------------------------------------------------------------------------------ the row is the row at the time of the operand
+
+test "an argument that is a row is read before a later argument writes the index" {
+  var i: U32 = 1
+  // X2[1] = [3, 4]: 3 * 100 + 2 (the call writes i = 2 and gives 2).
+  assert two(X2[i], next(inout i)) == 302
+  assert i == 2
+}
+
+test "an argument that is a row is read after an earlier argument writes the index" {
+  var i: U32 = 1
+  // the call gives 2 and writes i = 2, then X2[2] = [5, 6]: 5 * 100 + 2.
+  assert two2(next(inout i), X2[i]) == 502
+  assert i == 2
+}
+
+test "the operand of an operator that is a row is read before the later operand writes the index" {
+  var i: U32 = 0
+  // X2[0][0] = 1, the call gives 1: 2.
+  assert X2[i][0] + next(inout i) == 2
+  assert i == 1
+}
+
+test "the operand of an operator that is a row is read after the earlier operand writes the index" {
+  var i: U32 = 0
+  // the call gives 1, X2[1][0] = 3: 4.
+  assert next(inout i) + X2[i][0] == 4
+  assert i == 1
+}
+
+test "the elements of an array literal are read in the order they are written" {
+  var i: U32 = 0
+  // [X2[0], X2[1]]
+  let a = [X2[i], X2[next(inout i)]]
+  assert a[0][0] == 1
+  assert a[0][1] == 2
+  assert a[1][0] == 3
+  assert a[1][1] == 4
+  assert i == 1
+}
+
+test "the elements of a tuple literal are read in the order they are written" {
+  var i: U32 = 0
+  // (X2[0], 1, X2[1])
+  let p = (X2[i], next(inout i), X2[i])
+  assert p.0[0] == 1
+  assert p.1 == 1
+  assert p.2[0] == 3
+}
+
+test "the fields of a struct literal are read in the order they are written" {
+  var i: U32 = 1
+  // r is X2[1], k is 2.
+  let w = W { r: X2[i], k: next(inout i) }
+  assert w.r[0] == 3
+  assert w.r[1] == 4
+  assert w.k == 2
+}
+
+test "the header of a for is evaluated once, before the body writes the index" {
+  var i: U32 = 0
+  var s: U32 = 0
+  // the row is X2[0] = [1, 2]; the body writes i = 2 and the next element is still of the row of the header.
+  for v in X2[i] {
+    i = 2
+    s = s + v
+  }
+  assert s == 3
+  assert i == 2
+}
+
+test "the header of a for that is a call with an effect is run once" {
+  var c: U32 = 0
+  var s: U32 = 0
+  // the header gives c = 1, X2[1] = [3, 4]; the body: 3 + 2 * 100, then 4 + 3 * 100 added to that.
+  for v in X2[next(inout c)] {
+    s = s + v + next(inout c) * 100
+  }
+  assert s == 507
+  assert c == 3
+}
+
+test "the subject of a match is read before an arm writes the index" {
+  var i: U32 = 1
+  var s: U32 = 0
+  match X2[i] {
+    r => {
+      i = 0
+      s = r[0]
+    },
+  }
+  assert s == 3
+  assert i == 0
+}
+
+test "a chain of three with a call at each index is read from the left" {
+  var c: U32 = 0
+  // the indices are 1 / 2 = 0, 2 % 3 = 2, 3 / 3 = 1: X3[0][2][1] = 6 (from the right: X3[1][2][0] = 11).
+  let v = X3[next(inout c) / 2][next(inout c) % 3][next(inout c) / 3]
+  assert v == 6
+  assert c == 3
+}
+
+// ------------------------------------------------------------------------------------------------- the row is checked first
+
+test "a row out of range is reported before the later argument that panics" {
+  let i: U32 = 3
+  let z: U32 = 0
+  let r = two(X2[i], //~ PANIC "a row out of range is reported before the later argument that panics"
+    divz(z))
+  assert r == 0
+}
+
+test "an earlier argument that panics is reported before the row out of range" {
+  let i: U32 = 3
+  let z: U32 = 0
+  let r = two2(divz(z), //~ PANIC "an earlier argument that panics is reported before the row out of range"
+    X2[i])
+  assert r == 0
+}
+
+test "a row out of range is reported when the header of a for has an empty body" {
+  let i: U32 = 3
+  for _ in X2[i] { //~ PANIC "a row out of range is reported when the header of a for has an empty body"
+  }
+}
+
+test "a row out of range is reported before the body of a for that would panic" {
+  let i: U32 = 3
+  let z: U32 = 0
+  var s: U32 = 0
+  for v in X2[i] { //~ PANIC "a row out of range is reported before the body of a for that would panic"
+    s = s + v + divz(z)
+  }
+  assert s == 0
+}
+
+test "a row out of range is reported by a match that reads nothing of its subject" {
+  let i: U32 = 3
+  var r: U32 = 0
+  match X2[i] { //~ PANIC "a row out of range is reported by a match that reads nothing of its subject"
+    _ => {
+      r = 1
+    },
+  }
+  assert r == 1
+}
+
+test "a row out of range is reported by len of a row" {
+  let i: U32 = 3
+  let n = X2[i].len() //~ PANIC "a row out of range is reported by len of a row"
+  assert n == 2
+}
+
+test "a row out of range is reported before the division of the later index" {
+  let i: U32 = 3
+  let z: U32 = 0
+  let v = X2[i][ //~ PANIC "a row out of range is reported before the division of the later index"
+    1 / z
+  ]
+  assert v == 0
+}
+
+test "a row in range reports the division of the later index" {
+  let i: U32 = 2
+  let z: U32 = 0
+  let v = X2[i][
+    1 / z //~ PANIC "a row in range reports the division of the later index"
+  ]
+  assert v == 0
+}
+
+test "the middle of a chain of three out of range is reported before the division of the last index" {
+  let j: U32 = 3
+  let z: U32 = 0
+  let v = X3[1][j][ //~ PANIC "the middle of a chain of three out of range is reported before the division of the last index"
+    1 / z
+  ]
+  assert v == 0
+}
+
+test "a field of a row out of range is reported before the division of the later index" {
+  let i: U32 = 3
+  let z: U32 = 0
+  let v = RS[i].b[ //~ PANIC "a field of a row out of range is reported before the division of the later index"
+    1 / z
+  ]
+  assert v == 0
+}
+
+test "a row out of range is reported by the operand of an assert" {
+  let i: U32 = 3
+  assert X2[i][0] == 1 //~ PANIC "a row out of range is reported by the operand of an assert"
+}
+
+test "an index that is a call with an effect out of range is reported before the later argument that panics" {
+  var i: U32 = 2
+  let z: U32 = 0
+  // the call gives 3.
+  let r = two(X2[next(inout i)], //~ PANIC "an index that is a call with an effect out of range is reported before the later argument that panics"
+    divz(z))
+  assert r == 0
+}
+
+test "a function that reads a row out of range is reported at its call" {
+  let r = pick(3) //~ PANIC "a function that reads a row out of range is reported at its call"
+  assert r == 0
+}
+
+test "a generic function that reads a row out of range is reported at its call" {
+  let r = pick_generic(true, 3) //~ PANIC "a generic function that reads a row out of range is reported at its call"
+  assert r == 0
+}
+
+test "an anonymous function that reads a row out of range is reported at its call" {
+  let f = fn(k: U32) -> U32 { X2[k][0] }
+  let r = f.(3) //~ PANIC "an anonymous function that reads a row out of range is reported at its call"
+  assert r == 0
+}
+
+test "a flow that reads a row out of range at a parameter of the block clock panics at the render" {
+  let o = row_at.render(row_at.Params { p: 3 }, 2, 8.0) //~ PANIC "a flow that reads a row out of range at a parameter of the block clock panics at the render"
+  assert o.out[0] == 0
+}

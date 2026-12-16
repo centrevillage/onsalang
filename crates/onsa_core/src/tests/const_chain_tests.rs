@@ -61,17 +61,19 @@ fn a_chain_that_panics_nowhere_is_not_named() {
     let d = item("inside");
     assert!(!d.contains("__match"), "{d}");
     let d = item("named");
-    assert!(d.contains("= const t.BIG2[known const t.K][known __i") && d.matches("let __seq").count() == 1, "{d}");
+    assert!(d.contains("= const t.BIG2[known const t.K][known __i") && !d.contains("__seq"), "{d}");
 }
 
-/// A chain whose index may be out of range is named where it is evaluated,
-/// so that its check stays there (§3.5): a literal at the length, a variable.
+/// A chain whose index may be out of range is a statement where it is
+/// evaluated, so that its check stays there (§3.5): a literal at the length, a
+/// variable, named by itself and not with the row (R-566).
 #[test]
-fn a_chain_that_may_panic_is_named() {
+fn a_chain_that_may_panic_is_checked_where_it_is_evaluated() {
     let d = item("past");
-    assert!(d.contains("let __match: (U32, U32) = const t.TT[4:U32]"), "{d}");
+    assert!(d.lines().any(|l| l.trim() == "const t.TT[4:U32]") && !d.contains("__match"), "{d}");
     let d = item("named");
-    assert!(d.contains(": [F32; 8] = const t.BIG2[i]") && d.matches("let __seq").count() == 1, "{d}");
+    let want = ["let __index: U32 = i", "const t.BIG2[__index]", "(__index & 1:U32)", "const t.BIG2[known __index]"];
+    assert!(super::materialize_tests::in_order(&d, &want) && !d.contains("__seq"), "{d}");
 }
 
 fn sp() -> Span {
@@ -174,4 +176,68 @@ fn a_view_is_of_a_place_or_of_a_chain_on_a_constant() {
     });
     let err = verify(&written).expect_err("an inout span of a constant");
     assert!(err.rule == Rule::V05 && err.message.contains("inout argument is not a place"), "{err}");
+}
+
+/// R-566, §3.5: keep the row in the table, checking it before the
+/// next effect even where a later read can be skipped.
+#[test]
+fn constant_rows_stay_in_the_table() {
+    use super::materialize_tests::in_order;
+
+    let mut src = String::from(
+        "struct Row { a: [U32; 2] }
+const X: [[U32; 2]; 2] = [[1, 0]; 2]
+const Y: [[[U32; 2]; 2]; 3] = [X; 3]
+const RS: [Row; 2] = [Row { a: [1, 0] }; 2]
+const TS: [(U32, [U32; 2]); 2] = [(1, [1, 0]); 2]
+fn id(x: U32) -> U32 { x }
+fn reset(inout x: U32) -> U32 { x = 0\n x }
+fn sum(a: [U32; 2]) -> U32 { a[0] }
+fn add(a: [U32; 2], x: U32) -> U32 { a[0] + x }
+fn view(a: Span[U32]) -> U32 { a.len() }
+",
+    );
+    let cases = [
+        ("chain", "U32", "Y[k][id(i) % 2][id(i) % 2]", "Y", "t.id(i)"),
+        ("each", "U32", "var s = 0\n for v in X[k] { s = s + v }\n s", "X", "for __i"),
+        ("pick", "U32", "match TS[k] { (1, _) => 5, (n, _) => n }", "TS", "exits {"),
+        ("arg", "U32", "sum(RS[k].a)", "RS", "t.sum("),
+        ("arg2", "U32", "add(RS[k].a, id(i))", "RS", "t.id(i)"),
+        ("span", "U32", "view(RS[k].a)", "RS", "t.view("),
+        ("eq", "Bool", "X[k] == X[id(i) % 2]", "X", "t.id(i)"),
+        ("len", "U32", "X[k].len()", "X", ".len__"),
+        ("lit", "([U32; 2], U32)", "(X[k], id(i))", "X", "t.id(i)"),
+        ("shown", "U32", "var j = i\n assert X[k] == X[reset(inout j)]\n j", "X", "t.reset("),
+    ];
+    let indices = ["i % 2", "i", "id(i)"];
+    for (name, ty, body, ..) in cases {
+        for (j, index) in indices.iter().enumerate() {
+            let body = body.replace("[k]", &format!("[{index}]"));
+            src.push_str(&format!("fn {name}{j}(i: U32) -> {ty} {{ {body} }}\n"));
+        }
+    }
+    let m = super::core(&src);
+    for (name, _, _, table, later) in cases {
+        for (j, index) in indices.iter().enumerate() {
+            let d = crate::dump::dump_item(&m, &format!("t.{name}{j}"));
+            let read = format!("const t.{table}[");
+            assert!(d.contains(&read), "{d}");
+            for line in d.lines().filter(|l| l.trim_start().starts_with("let ") && l.contains(" = const t.")) {
+                assert!(line.contains(": U32 = "), "{d}");
+            }
+            if j != 0 {
+                assert!(in_order(&d, &[&read, later]), "{index}: {d}");
+                if name != "span" {
+                    assert!(d.lines().any(|l| l.trim_start().starts_with(&read)), "{d}");
+                }
+                if matches!(name, "each" | "pick") {
+                    let checks = d.split(&read).skip(1).filter(|s| !s.starts_with("known ")).count();
+                    assert_eq!(checks, 1, "{d}");
+                }
+            }
+            if j == 2 {
+                assert!(in_order(&d, &["t.id(i)", &read]), "{d}");
+            }
+        }
+    }
 }

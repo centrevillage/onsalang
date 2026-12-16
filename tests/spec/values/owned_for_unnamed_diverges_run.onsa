@@ -1,0 +1,294 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.4", "§7", "§9.2", "§12.2"]
+
+// R-612 (W9-13 C3): an owned `for` over an array whose element has a part that is dropped and has no name, with a body that always leaves by a `panic`, is a valid program and runs: §7 "全ての枝が
+// 発散する `if` ... `panic(...)` は発散する", §9.2 "panic で抜ける道では、生きている値の破棄は起きない（巻き戻しは無い）", §12.2 (the drop of the values that are alive on that path needs no `Alloc`,
+// and no drop of them is written); §5.4 "ループを出るとき ... まだ反復していない要素 ... が破棄される" is for the paths that leave by `break`, `return` and `?` or run to the end, which the body here has
+// none of. Today the lowering writes neither the drop of the part nor the move of the elements out of the array, and the verifier of the Core refuses the output (V-11: "the local `ps` left where the
+// function returns while it is live", the exit code 101 of `onsa check` and `onsa test`), a bug of the compiler, so each test here ends with the `panic` of the body, whose marker is on the line of the call.
+// The forms: a `_` of an element (an array of length 2 and of length 1), `(_, _)` of a tuple and `P { b: _, n: _ }` and `P { b: _, _ }` of a struct, an element whose only name is on a part that is
+// `Copy` (the part that is dropped has none), a body of an `if` and `else` that both panic, a `match` whose arms all panic, a block, an expression after the loop (the type of the function does not
+// change), `uses {Alloc}`, an array that is made in the function and one that is made by a call as the header, a loop in a loop, an `Option` and an array as the element, a `while true` whose body
+// panics, a generic function called with an array of `Buf`. The `spin_` functions are not called (a body that
+// never ends, `while true {}` with no `break`, diverges too, §7 "`break` を含まない `while true { ... }` も発散する", and cannot be run): they are checked, as the valid programs that they are. The forms that already
+// work, with a name for a part that is dropped or a body that does not always leave, are in values/owned_for_unnamed_diverges_contrast_run.onsa.
+
+pub struct P {
+  b: Buf[F32],
+  n: U32,
+}
+
+fn mk(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn mk2() -> [Buf[F32]; 2] uses {Alloc} {
+  [mk(1), mk(2)]
+}
+
+fn wild2(move ps: [Buf[F32]; 2]) {
+  for _ in move ps {
+    panic("x")
+  }
+}
+
+fn wild1(move ps: [Buf[F32]; 1]) {
+  for _ in move ps {
+    panic("x")
+  }
+}
+
+fn tuple_wild(move ps: [(Buf[F32], U32); 2]) {
+  for (_, _) in move ps {
+    panic("x")
+  }
+}
+
+fn tuple_bufs(move ps: [(Buf[F32], Buf[F32]); 2]) {
+  for (_, _) in move ps {
+    panic("x")
+  }
+}
+
+fn struct_wild(move ps: [P; 2]) {
+  for P { b: _, n: _ } in move ps {
+    panic("x")
+  }
+}
+
+fn struct_rest(move ps: [P; 2]) {
+  for P { b: _, _ } in move ps {
+    panic("x")
+  }
+}
+
+fn tuple_copy_named(move ps: [(Buf[F32], U32); 2]) {
+  for (_, n) in move ps {
+    assert n < 100
+    panic("x")
+  }
+}
+
+fn struct_copy_named(move ps: [P; 2]) {
+  for P { b: _, n: k } in move ps {
+    assert k < 100
+    panic("x")
+  }
+}
+
+fn if_else(move ps: [Buf[F32]; 2], c: Bool) {
+  for _ in move ps {
+    if c {
+      panic("a")
+    } else {
+      panic("b")
+    }
+  }
+}
+
+fn match_arms(move ps: [Buf[F32]; 2], c: Bool) {
+  for _ in move ps {
+    match c {
+      true => panic("a"),
+      false => panic("b"),
+    }
+  }
+}
+
+fn block_body(move ps: [Buf[F32]; 2]) {
+  for _ in move ps {
+    {
+      panic("x")
+    }
+  }
+}
+
+fn after(move ps: [Buf[F32]; 2]) -> U32 {
+  for _ in move ps {
+    panic("x")
+  }
+  5
+}
+
+fn with_alloc(move ps: [Buf[F32]; 2]) uses {Alloc} {
+  for _ in move ps {
+    panic("x")
+  }
+}
+
+fn made() uses {Alloc} {
+  let xs = [mk(1), mk(2)]
+  for _ in move xs {
+    panic("x")
+  }
+}
+
+fn made_header() uses {Alloc} {
+  for _ in mk2() {
+    panic("x")
+  }
+}
+
+fn nested(move xs: [Buf[F32]; 2]) uses {Alloc} {
+  for _ in move xs {
+    let ys = [mk(3), mk(4)]
+    for _ in move ys {
+      panic("x")
+    }
+  }
+}
+
+fn options(move ps: [Option[Buf[F32]]; 2]) {
+  for _ in move ps {
+    panic("x")
+  }
+}
+
+fn rows(move ps: [[Buf[F32]; 2]; 2]) {
+  for _ in move ps {
+    panic("x")
+  }
+}
+
+fn while_panic(move ps: [Buf[F32]; 2]) {
+  for _ in move ps {
+    while true {
+      panic("x")
+    }
+  }
+}
+
+fn generic_two[T: ?Dup](move xs: [T; 2]) {
+  for _ in move xs {
+    panic("x")
+  }
+}
+
+// The loops that never end, which are checked and never run.
+pub fn spin_wild(move ps: [Buf[F32]; 2]) {
+  for _ in move ps {
+    while true {}
+  }
+}
+
+pub fn spin_wild_one(move ps: [Buf[F32]; 1]) {
+  for _ in move ps {
+    while true {}
+  }
+}
+
+pub fn spin_tuple(move ps: [(Buf[F32], U32); 2]) {
+  for (_, _) in move ps {
+    while true {}
+  }
+}
+
+pub fn spin_struct(move ps: [P; 2]) {
+  for P { b: _, n: _ } in move ps {
+    while true {}
+  }
+}
+
+pub fn spin_after(move ps: [Buf[F32]; 2]) -> U32 {
+  for _ in move ps {
+    while true {}
+  }
+  5
+}
+
+pub fn spin_alloc(move ps: [Buf[F32]; 2]) uses {Alloc} {
+  for _ in move ps {
+    while true {}
+  }
+}
+
+test "a wildcard element of an array of length 2, a panic in the body" {
+  wild2([mk(1), mk(2)]) //~ PANIC "a wildcard element of an array of length 2, a panic in the body"
+}
+
+test "a wildcard element of an array of length 1, a panic in the body" {
+  wild1([mk(1)]) //~ PANIC "a wildcard element of an array of length 1, a panic in the body"
+}
+
+test "a tuple of wildcards with a Buf, a panic in the body" {
+  tuple_wild([(mk(1), 1), (mk(2), 2)]) //~ PANIC "a tuple of wildcards with a Buf, a panic in the body"
+}
+
+test "a tuple of wildcards of two Buf, a panic in the body" {
+  tuple_bufs([(mk(1), mk(2)), (mk(3), mk(4))]) //~ PANIC "a tuple of wildcards of two Buf, a panic in the body"
+}
+
+test "a struct of wildcards, a panic in the body" {
+  struct_wild([P { b: mk(1), n: 1 }, P { b: mk(2), n: 2 }]) //~ PANIC "a struct of wildcards, a panic in the body"
+}
+
+test "a struct with a wildcard for the rest, a panic in the body" {
+  struct_rest([P { b: mk(1), n: 1 }, P { b: mk(2), n: 2 }]) //~ PANIC "a struct with a wildcard for the rest, a panic in the body"
+}
+
+test "a tuple whose only name is on the number, a panic in the body" {
+  tuple_copy_named([(mk(1), 1), (mk(2), 2)]) //~ PANIC "a tuple whose only name is on the number, a panic in the body"
+}
+
+test "a struct whose only name is on the number, a panic in the body" {
+  struct_copy_named([P { b: mk(1), n: 1 }, P { b: mk(2), n: 2 }]) //~ PANIC "a struct whose only name is on the number, a panic in the body"
+}
+
+test "an if and an else that both panic, the if is taken" {
+  if_else([mk(1), mk(2)], true) //~ PANIC "an if and an else that both panic, the if is taken"
+}
+
+test "an if and an else that both panic, the else is taken" {
+  if_else([mk(1), mk(2)], false) //~ PANIC "an if and an else that both panic, the else is taken"
+}
+
+test "a match whose arms all panic, the first arm is taken" {
+  match_arms([mk(1), mk(2)], true) //~ PANIC "a match whose arms all panic, the first arm is taken"
+}
+
+test "a match whose arms all panic, the second arm is taken" {
+  match_arms([mk(1), mk(2)], false) //~ PANIC "a match whose arms all panic, the second arm is taken"
+}
+
+test "a block that panics as the body" {
+  block_body([mk(1), mk(2)]) //~ PANIC "a block that panics as the body"
+}
+
+test "an expression after the loop is not reached" {
+  let n = after([mk(1), mk(2)]) //~ PANIC "an expression after the loop is not reached"
+  assert n == 5
+}
+
+test "a function that uses Alloc, a panic in the body" {
+  with_alloc([mk(1), mk(2)]) //~ PANIC "a function that uses Alloc, a panic in the body"
+}
+
+test "an array that is made in the function, a panic in the body" {
+  made() //~ PANIC "an array that is made in the function, a panic in the body"
+}
+
+test "an array that is made by the call in the header, a panic in the body" {
+  made_header() //~ PANIC "an array that is made by the call in the header, a panic in the body"
+}
+
+test "a loop in a loop, a panic in the inner body" {
+  nested([mk(1), mk(2)]) //~ PANIC "a loop in a loop, a panic in the inner body"
+}
+
+test "an element that is an Option of a Buf, a panic in the body" {
+  options([Some(mk(1)), None]) //~ PANIC "an element that is an Option of a Buf, a panic in the body"
+}
+
+test "an element that is an array of Buf, a panic in the body" {
+  rows([[mk(1), mk(2)], [mk(3), mk(4)]]) //~ PANIC "an element that is an array of Buf, a panic in the body"
+}
+
+test "a while true whose body panics, in the body" {
+  while_panic([mk(1), mk(2)]) //~ PANIC "a while true whose body panics, in the body"
+}
+
+test "a generic function called with an array of Buf, a panic in the body" {
+  generic_two([mk(1), mk(2)]) //~ PANIC "a generic function called with an array of Buf, a panic in the body"
+}

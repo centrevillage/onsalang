@@ -9,7 +9,10 @@ use onsa_diag::Span;
 
 use super::index::Index;
 use super::{Mark, R, Rest, Term, Walk, internal};
-use crate::ir::{CTy, Expr, ExprKind, Local, LocalId, LocalKind, Place, Stmt, StmtKind};
+use crate::effects;
+use crate::ir::{
+    BinOp, Bounds, CTy, Expr, ExprKind, Lit, Local, LocalId, LocalKind, Overflow, Place, Stmt, StmtKind, TyKind, Types,
+};
 use crate::paths::Path;
 use crate::walk::Role;
 use crate::writes::Seen;
@@ -168,7 +171,9 @@ impl Walk<'_> {
     /// writes through (B-L8) named `Alias { write: true }`, a base named; a
     /// place of an aggregate read named, unless what the child put out
     /// writes it (its place met, of `taken`, [`Pending::met`]) or it is a
-    /// name made already, then copied; any other value to a `let`; the
+    /// name made already, then copied. An aggregate on a constant needs
+    /// only its indices named and checked ([`constant_indices`]).
+    /// Any other value goes to a `let`; the
     /// prefix of a step named, written through as its place. A place read
     /// holds the reads of its place (`Rest::place`), a view's of those it
     /// views (C4b3), but of a chain of a value of no view: of a `__t` made,
@@ -198,6 +203,15 @@ impl Walk<'_> {
                         (Some(place), Role::Inout | Role::Base) => (self.alias(x, place, p.role == Role::Inout), 0..0),
                         (None, Role::Inout) if self.m.facts(x.ty).views => (self.hold(x, p.role), 0..0),
                         (None, Role::Inout) => return internal(x.span, "an `inout` of no place nor view taken"),
+                        (None, _) if x.const_aggregate(&self.m.tys) => {
+                            let start = stmts.len();
+                            constant_indices(x, &self.m.tys, &mut stmts, &mut |i| self.hold(i, Role::Read));
+                            for s in &stmts[start..] {
+                                self.record(s, &p.rest);
+                            }
+                            pending.forget(j, 0..0, &mut self.reads);
+                            continue;
+                        }
                         (Some(place), Role::Read | Role::Dest) if self.m.tys.is_aggregate(x.ty) && !named && !since => {
                             (self.alias(x, place, false), p.rest.place.clone())
                         }
@@ -229,4 +243,38 @@ impl Walk<'_> {
         let l = self.local(Local { name: "__r".into(), ty, kind: LocalKind::Alias { write } });
         (l, Stmt { span: at, kind: StmtKind::Alias(l, p) })
     }
+}
+
+/// Settle a constant chain without copying its rows (R-566). Only
+/// indices can act or change. After the check, reducing the index
+/// modulo the length leaves it unchanged and proves it in range
+/// (V-25). The later read must be pure even next to a call (V-10).
+pub(crate) fn constant_indices(
+    x: &mut Expr,
+    tys: &Types,
+    stmts: &mut Vec<Stmt>,
+    hold: &mut impl FnMut(&mut Expr) -> Stmt,
+) {
+    let Some(base) = crate::paths::base_mut(x) else { return };
+    constant_indices(base, tys, stmts, hold);
+    let ExprKind::Index { base, index, bounds } = &mut x.kind else { return };
+    if !effects::steady(index) {
+        stmts.push(hold(index));
+    }
+    if *bounds == Bounds::Known {
+        return;
+    }
+    let TyKind::Array(_, n @ 1..) = *tys.kind(base.ty) else {
+        // No index of an empty table can succeed.
+        stmts.push(hold(x));
+        return;
+    };
+    stmts.push(Stmt { span: x.span, kind: StmtKind::Expr(x.clone()) });
+    let ExprKind::Index { index, bounds, .. } = &mut x.kind else { return };
+    // A mask needs no remainder helper (or its stack frame).
+    let (op, k) = if n.is_power_of_two() { (BinOp::BitAnd, n - 1) } else { (BinOp::Rem, n) };
+    let rhs = Box::new(Expr::new(Types::U32, index.span, ExprKind::Lit(Lit::Int(i128::from(k)))));
+    index.kind = ExprKind::Binary { op, overflow: Overflow::Checked, lhs: index.clone(), rhs };
+    stmts.push(hold(index));
+    *bounds = Bounds::Known;
 }
