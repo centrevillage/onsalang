@@ -1,0 +1,19 @@
+# flow_ref 1 source=tests/spec/flow_semantics/hoist_cond_const_values.onsa tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
+@ what the constant conditions do not take is not evaluated
+render hoist_cond_const_values.sides_not_taken sr=0x41000000 in x=[1 2]
+out=[32 34]
+render hoist_cond_const_values.and_or_right_not_evaluated sr=0x41000000 in x=[1 2]
+out=[13 14]
+render hoist_cond_const_values.nested_outer_false sr=0x41000000 in x=[1 2]
+out=[2 3]
+render hoist_cond_const_values.steps_not_taken sr=0x41000000 in x=[1 2]
+out=[1 2]
+render hoist_cond_const_values.if_tilde_second_condition_not_evaluated sr=0x41000000 in x=[1 2]
+out=[0 1]
+@ a match evaluates the arm that it chooses, with the binding that its pattern has
+render hoist_cond_const_values.match_chosen_arm_only sr=0x41000000 in x=[1]
+out=[8]
+render hoist_cond_const_values.match_or_pattern_binding sr=0x41000000 in x=[1]
+out=[26]
+render hoist_cond_const_values.match_inner_reads_outer_binding sr=0x41000000 in x=[1]
+out=[101]

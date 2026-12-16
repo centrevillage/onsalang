@@ -1,11 +1,10 @@
-// A fixed input (W7-19 U4), drawn with seed 20261101, 141 flows of 260 drawn, typed expressions of W7-01 U3. It is not made again: no script of it is kept.
+// A fixed input (W7-19 U4), drawn with seed 20261101, 140 flows of 260 drawn, typed expressions of W7-01 U3. It is not made again: no script of it is kept.
 // The inputs are fixed; the tests have no assert (the evaluator and the interpreter are compared by
 // crates/onsa_tests/tests/flow_ref.rs). A case that panics in the interpreter is its own marked test.
-// Left out: the flows `onsa check` refuses, and these, whose constant-clock expression panics (E0419, §11.3: the expression of the constant clock that no `sample` value is in, a part of an expression too, is evaluated at compile time, W9-12 B5'):
-// f9,f10,f22,f56,f75,f76,f78,f84,f91,f97,f102,f112,f113,f132,f138,f153,f154,f155,f169,f183,f187,f191,f202,f217,f218,f234,f239
+// Left out: the flows `onsa check` refuses, and these, whose constant-clock expression panics (E0419, §11.3: the expression of the constant clock that no `sample` value is in, a part of an expression too, is evaluated at compile time, W9-12 B5', and one that a constant condition takes is too, B6a; f3, f46 and f190 are in negative/flow_const_cond_panics.onsa):
+// f3,f9,f10,f22,f56,f75,f76,f78,f84,f91,f97,f102,f112,f113,f132,f138,f153,f154,f155,f169,f183,f187,f191,f202,f217,f218,f234,f239
 
 flow f0(a: I16 at sample) -> Bool at sample { (!(0 -| 2147483647)) != (-2147483648) }
-flow f3(a: U8 at sample) -> U16 at sample { (if 100 + 1073741823 <= (if false { 10 } else { 2147483647 }) { (0 * 32767) >> 2147483647 } else { a as U16 }) % (!(0 % 65535 % 7)) }
 flow f5(a: U64 at sample) -> U8 at sample { 2 }
 flow f6(a: I16 at sample) -> F32 at sample {
   let v1: I8 = -(63 +| 0) ^ (-({ 2 }))
@@ -207,10 +206,6 @@ flow f257(a: U32 at sample) -> F32 at sample { if 255 * 2 >= 2 { -1.0 } else { -
 test "f0" {
   let x0: [I16; 6] = [32767, 1, 32766, -32768, 1, 32766]
   let _ = f0.render(x0, 8.0)
-}
-test "f3 panics" {
-  let x0: [U8; 1] = [2]
-  let _ = f3.render(x0, 8.0) //~ PANIC "f3 panics"
 }
 test "f5" {
   let x0: [U64; 6] = [7, 7, 2, 7, 100, 1]

@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§9.2", "§6.6"]
+
+// W7-05 U2/t, S-888 (c') (spec §11.3), W9-12 B6a/t: "条件が全て定数なら取られない枝は評価しない". A `panic("…")` in the branch that a constant condition does not take is no panic and no E0419: the flow gives `x`.
+// The constant condition that takes the branch with the panic is E0419 at compile time (negative/flow_const_cond_panics.onsa: `if_then_taken`). `x` is the `sample` input.
+
+const OFF: I32 = 0
+
+pub flow constant_off(x: F32 at sample) -> F32 at sample {
+  if OFF != 0 { panic("off") } else { x }
+}
+
+test "a panic under a constant condition that does not hold is not evaluated" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = constant_off.render(xs, 8.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 2.0
+}

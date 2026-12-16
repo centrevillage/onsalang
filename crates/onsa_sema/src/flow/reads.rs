@@ -65,7 +65,9 @@ struct Marker<'a> {
     /// The conditions on the path to the expression marked now, each with
     /// the conditions on its own path (§11.3: of an `if`, the left of `&&` /
     /// `||`, the scrutinee and the guards before of a `match`).
-    conds: Vec<(ExprId, Cond)>,
+    conds: Vec<Condition>,
+    /// Unlike conds, just one step per match, however many guards.
+    path: Vec<FlowStep>,
     /// The conditions read at a stage, for a guarded part there.
     cond_read: HashSet<(ExprId, ClockStage)>,
     /// Subexpressions already in the hoist or constant table.
@@ -95,6 +97,14 @@ struct Marker<'a> {
     out: Marked,
 }
 
+#[derive(Clone, Copy)]
+struct Condition {
+    expr: ExprId,
+    outer: Cond,
+    depth: usize,
+    guard: Option<(ExprId, usize)>,
+}
+
 /// The arm `arm` of the `match~` `m` marked at `at` under `g`, with `depth`
 /// conditions on its path.
 #[derive(Debug, Clone, Copy)]
@@ -104,6 +114,7 @@ struct Bound {
     at: ClockStage,
     g: Cond,
     depth: usize,
+    path_depth: usize,
 }
 
 /// Why [`Choose::place`] refused a part of a tick ([`Marker::refuse`]).
@@ -156,6 +167,7 @@ pub(super) fn mark_all(
         lets: lets.len(),
         consumer: lets.len(),
         conds: Vec::new(),
+        path: Vec::new(),
         cond_read: HashSet::default(),
         seen: HashSet::default(),
         konst: false,
@@ -207,7 +219,13 @@ pub(super) fn mark_all(
     m.choices();
     // A constant let is one entry, including an unused or destructured value.
     for (k, l) in lets.iter().enumerate().filter(|(_, l)| l.stage == Clock::Const) {
-        m.out.konsts.push(FlowConst { expr: l.init, cond: Cond::None, binding: Some(k), choice: None });
+        m.out.konsts.push(FlowConst {
+            expr: l.init,
+            cond: Cond::None,
+            path: Vec::new(),
+            binding: Some(k),
+            choice: None,
+        });
     }
     m.out.konsts.sort_by_key(|k| {
         let span = ast.expr(k.expr).span;
@@ -298,8 +316,8 @@ impl Marker<'_> {
     /// Marks `e`, read at the stage `at` under the conditions `g` on its
     /// path: hoisted ([`Choose::place`]), it is evaluated, and its parts
     /// read, at its own stage; guarded, the conditions on its path are read
-    /// there too. Computed constants are recorded once; only under a
-    /// condition are their parts still read at the evaluating stage.
+    /// there too. A computed constant is recorded once. Only one still
+    /// evaluated at a runtime stage needs its parts marked there.
     fn mark(&mut self, e: ExprId, at: ClockStage, g: Cond) {
         let place = if self.konst { Place::Here } else { self.place(e, at, g) };
         let at = match place {
@@ -329,9 +347,15 @@ impl Marker<'_> {
             }
             Place::Check(_) | Place::Const => {
                 if self.seen.insert(e) {
-                    self.out.konsts.push(FlowConst { expr: e, cond: g, binding: None, choice: None });
+                    self.out.konsts.push(FlowConst {
+                        expr: e,
+                        cond: g,
+                        path: self.path.clone(),
+                        binding: None,
+                        choice: None,
+                    });
                 }
-                if g == Cond::None {
+                if g.compile_time() {
                     return;
                 }
                 if let Place::Check(s) = place {
@@ -347,7 +371,7 @@ impl Marker<'_> {
             Place::Here => at,
             Place::Refuse(s) => {
                 // The first that refuses it: the join of two may be decided at neither's.
-                let of = |&(c, _): &(ExprId, Cond)| self.choose.cond_stage(c, at);
+                let of = |c: &Condition| self.choose.cond_stage(c.expr, at);
                 let c = self.conds.iter().map(of).find(|c| !c.admits(s)).unwrap_or(g);
                 return self.refuse(e, s, Why::Cond(c.decided(at)));
             }
@@ -438,7 +462,7 @@ impl Marker<'_> {
                 }
                 let depth = self.conds.len();
                 for (arm, bound) in arms_of.into_iter().flat_map(|t| t.arms.iter().enumerate()) {
-                    let b = Bound { m: e, arm, at, g, depth };
+                    let b = Bound { m: e, arm, at, g, depth, path_depth: self.path.len() };
                     self.binding_of.extend(bound.iter().map(|&l| (l, b)));
                 }
                 for (i, a) in arms.iter().enumerate() {
@@ -454,30 +478,57 @@ impl Marker<'_> {
 
     /// The parts of `e`, read at `at` under `g`, in their positions
     /// ([`super::positions`], §11.3): a condition marked under the ones
-    /// before it (a guard of the `match` `e` by [`Self::mark_guard`]), and
+    /// before it (a guard of the `match` `e` by [`Self::mark_condition`]), and
     /// entered; a branch and the right of `&&` / `||` under the conditions
     /// entered; after the conditions, a branch of `if~` / `match~` (S-1094)
     /// under no more than `g`, once they are marked. A walk of the nodes:
     /// the later `if` of a chain is a branch of the one before it.
     fn mark_positions(&mut self, e: ExprId, at: ClockStage, g: Cond) {
         let (depth, mut inner, mut after) = (self.conds.len(), g, Vec::new());
+        let start = self.path.len();
+        let mut arm = 0;
+        let kind = &self.ast.expr(e).kind;
+        let is_match = matches!(kind, ExprKind::Match { .. });
         for (x, p) in super::positions(self.ast, e).of_node() {
             match p {
                 Pos::Always if self.conds.len() == depth => self.mark(x, at, g),
-                Pos::Always => after.push(x),
-                Pos::Cond | Pos::Choose => {
-                    match self.ast.expr(e).kind {
-                        ExprKind::Match { .. } if p == Pos::Choose => self.mark_guard(e, x, at, inner),
-                        _ => self.mark(x, at, inner),
-                    }
-                    inner = self.enter(x, at, inner);
+                Pos::Always => {
+                    after.push(x);
+                    arm += 1;
                 }
-                Pos::Branch { .. } | Pos::Right | Pos::Link => self.mark(x, at, inner),
+                Pos::Cond | Pos::Choose => {
+                    let guard = (is_match && p == Pos::Choose).then_some((e, arm));
+                    inner = self.enter(x, at, inner, guard);
+                    if !is_match {
+                        // A later condition of if~ needs all earlier ones false.
+                        self.path.push(FlowStep::Test { cond: x, take: false });
+                    }
+                }
+                Pos::Branch { .. } if is_match => {
+                    self.path.push(FlowStep::Arm { head: e, index: arm, guard: false });
+                    self.mark(x, at, inner);
+                    self.path.pop();
+                    arm += 1;
+                }
+                Pos::Branch { .. } | Pos::Right | Pos::Link => {
+                    let take = match kind {
+                        ExprKind::If { then, .. } => x == *then,
+                        ExprKind::Binary { op, .. } => *op == onsa_syntax::ast::BinOp::And,
+                        _ => unreachable!(),
+                    };
+                    self.path[start] = FlowStep::Test { cond: self.conds[depth].expr, take };
+                    self.mark(x, at, inner);
+                }
             }
         }
         self.conds.truncate(depth);
-        for x in after {
+        self.path.truncate(start);
+        for (index, x) in after.into_iter().enumerate() {
+            if is_match {
+                self.path.push(FlowStep::Arm { head: e, index, guard: false });
+            }
             self.mark(x, at, g);
+            self.path.truncate(start);
         }
     }
 
@@ -500,8 +551,37 @@ impl Marker<'_> {
             return;
         }
         let mut choices = HashMap::default();
-        let mut todo: Vec<_> = self.out.konsts.iter().filter(|k| k.cond == Cond::None).map(|k| k.expr).collect();
+        let mut todo = Vec::new();
+        let mut prefixes = HashMap::default();
+        for k in self.out.konsts.iter().filter(|k| k.cond.compile_time()) {
+            todo.push(k.expr);
+            // A name may occur only in a test, subject or guard on the path.
+            for &step in &k.path {
+                match step {
+                    FlowStep::Test { cond, .. } => todo.push(cond),
+                    FlowStep::Arm { head, index, guard } => {
+                        let ExprKind::Match { scrutinee, arms, tilde } = &self.ast.expr(head).kind else {
+                            unreachable!()
+                        };
+                        if !guard && tilde.is_some() {
+                            continue;
+                        }
+                        todo.push(*scrutinee);
+                        let end = index + usize::from(!guard);
+                        let start = prefixes.entry(head).or_insert(0);
+                        if end > *start {
+                            todo.extend(arms[*start..end].iter().filter_map(|a| a.guard));
+                            *start = end;
+                        }
+                    }
+                }
+            }
+        }
+        let mut visited = HashSet::default();
         while let Some(x) = todo.pop() {
+            if !visited.insert(x) {
+                continue;
+            }
             if let Some(&Target::Local(b)) = self.body.targets.get(&x)
                 && let Some(&Bound { m, arm, .. }) = self.binding_of.get(&b)
                 && let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(m).kind
@@ -520,7 +600,13 @@ impl Marker<'_> {
             todo.extend(self.ast.sub_exprs(x));
         }
         for (m, (expr, upto, reads)) in choices {
-            self.out.konsts.push(FlowConst { expr, cond: Cond::None, binding: None, choice: Some((m, upto, reads)) });
+            self.out.konsts.push(FlowConst {
+                expr,
+                cond: Cond::None,
+                path: Vec::new(),
+                binding: None,
+                choice: Some((m, upto, reads)),
+            });
         }
     }
 
@@ -537,7 +623,9 @@ impl Marker<'_> {
         {
             arms.push((m, i));
             let conds = std::mem::take(&mut self.conds);
+            let path = std::mem::take(&mut self.path);
             self.mark(*scrutinee, s, Cond::None);
+            self.path = path;
             self.conds = conds;
             root = self.choose.of_name(*scrutinee);
         }
@@ -579,15 +667,22 @@ impl Marker<'_> {
     fn mark_late(&mut self, e: ExprId) {
         let back = self.back(e);
         self.out.back.extend(back.then_some(e));
-        if back || self.conds.iter().any(|c| self.back(c.0)) {
+        if back || self.conds.iter().any(|c| self.back(c.expr)) {
             self.out.late.insert(e);
         }
     }
 
     /// The condition `c` read at `at` under `g`, entered: the conditions
     /// under it, of the stage it is decided at ([`Choose::cond_stage`]).
-    fn enter(&mut self, c: ExprId, at: ClockStage, g: Cond) -> Cond {
-        self.conds.push((c, g));
+    fn enter(&mut self, c: ExprId, at: ClockStage, g: Cond, guard: Option<(ExprId, usize)>) -> Cond {
+        let condition = Condition { expr: c, outer: g, depth: self.path.len(), guard };
+        // Bind the pattern on entry (S-1131). A later read at another
+        // stage reuses the path but keeps its own binding context.
+        let outer = self.guard;
+        self.guard = guard.map(|(m, _)| m).or(outer);
+        self.mark_condition(condition, at);
+        self.guard = outer;
+        self.conds.push(condition);
         g.join(self.choose.cond_stage(c, at))
     }
 
@@ -595,21 +690,23 @@ impl Marker<'_> {
     /// a guarded part there: each under the conditions before it.
     fn read_conds(&mut self, s: ClockStage) {
         for k in 0..self.conds.len() {
-            let (c, g) = self.conds[k];
-            if self.cond_read.insert((c, s)) {
+            let c = self.conds[k];
+            if self.cond_read.insert((c.expr, s)) {
                 let rest = self.conds.split_off(k);
-                self.mark(c, s, g);
+                let path = self.path.split_off(c.depth);
+                self.mark_condition(c, s);
+                self.path.extend(path);
                 self.conds.extend(rest);
             }
         }
     }
 
-    /// The guard `x` of the `match` `m`, marked at `at` under `g`: a binding
-    /// of `m` read in it is of the choice (S-1131).
-    fn mark_guard(&mut self, m: ExprId, x: ExprId, at: ClockStage, g: Cond) {
-        let outer = self.guard.replace(m);
-        self.mark(x, at, g);
-        self.guard = outer;
+    /// A guard belongs to its own arm, before the test of the guard.
+    fn mark_condition(&mut self, c: Condition, at: ClockStage) {
+        let Some((head, index)) = c.guard else { return self.mark(c.expr, at, c.outer) };
+        self.path.push(FlowStep::Arm { head, index, guard: true });
+        self.mark(c.expr, at, c.outer);
+        self.path.pop();
     }
 
     /// The binding `b` of an arm of `match~` read at `s` (S-1131): in its
@@ -619,7 +716,7 @@ impl Marker<'_> {
     /// once each, and not at the stage of the `match~`, which reads them.
     /// Of a binding slower than `s`, nothing: the walk reports it (E0815).
     fn read_select(&mut self, b: LocalId, s: ClockStage) {
-        let Some(&Bound { m, arm, at, g, depth }) = self.binding_of.get(&b) else { return };
+        let Some(&Bound { m, arm, at, g, depth, path_depth }) = self.binding_of.get(&b) else { return };
         if self.guard == Some(m) {
             return;
         }
@@ -630,12 +727,14 @@ impl Marker<'_> {
         }
         let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(m).kind else { return };
         let rest = self.conds.split_off(depth);
-        self.mark(*scrutinee, s, g);
-        let mut inner = self.enter(*scrutinee, s, g);
-        for x in arms[..=arm].iter().filter_map(|a| a.guard) {
-            self.mark_guard(m, x, s, inner);
-            inner = self.enter(x, s, inner);
+        let path = self.path.split_off(path_depth);
+        let mut inner = self.enter(*scrutinee, s, g, None);
+        for (i, a) in arms[..=arm].iter().enumerate() {
+            if let Some(x) = a.guard {
+                inner = self.enter(x, s, inner, Some((m, i)));
+            }
         }
+        self.path.extend(path);
         self.conds.truncate(depth);
         self.conds.extend(rest);
     }

@@ -171,10 +171,10 @@ fn the_right_side_of_and_is_under_the_left_side_true() {
 
 #[test]
 fn a_constant_condition_is_decided_at_a_stage_that_makes_a_part_under_it() {
-    // S-888 (c'): `1 > 0` is decided before `init`; the stage that makes `k * 2` under it reads it (a `Decide`), and a stage that makes nothing under it does not.
+    // S-888 (c'): `1 > 0` is evaluated at compile time (the `Init` of the evaluator, §11.3); the stage that makes `k * 2` under it reads it (a `Decide`).
     let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { if 1 > 0 { (k * 2) + x } else { x } }";
     assert_eq!(plan_of(src, 0, block), ["decide cond", "part (k * 2) @If+"]);
-    assert_eq!(plan_of(src, 0, init), Vec::<String>::new());
+    assert_eq!(plan_of(src, 0, init), ["part 1 > 0"]);
 }
 
 #[test]

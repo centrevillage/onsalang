@@ -39,6 +39,8 @@ pub enum PanicOrigin {
     Panic,
     /// Only during compile-time evaluation (§12.5).
     StepLimit,
+    /// A generated exit from a clock initializer on an untaken path (§11.3).
+    Untaken,
 }
 
 impl PanicOrigin {
@@ -46,7 +48,7 @@ impl PanicOrigin {
     pub fn kind(self) -> &'static str {
         match self {
             PanicOrigin::Assert => "assert",
-            PanicOrigin::Panic | PanicOrigin::StepLimit => "panic",
+            PanicOrigin::Panic | PanicOrigin::StepLimit | PanicOrigin::Untaken => "panic",
         }
     }
 }

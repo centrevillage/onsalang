@@ -713,6 +713,37 @@ pub fn compile_header(h: &HeaderCompiler, dir: &Path, header: &str) -> Result<()
 mod tests {
     use super::*;
 
+    #[test]
+    fn clock_paths_compile_with_skipped_scalars_and_indexed_arrays() {
+        use onsa_backend_c::{EmitOptions, ExportFlow};
+        use onsa_driver::{Loaded, PackageInput, Purpose, analyze_loaded, lower_evaluated};
+        let src = "const Z: I32 = 0
+pub flow treedead(x: I32 at sample) -> I32 at sample {
+  if false { x / (x - 1) + (1 / Z) } else { x }
+}
+pub flow aggoff(x: I32 at sample) -> I32 at sample {
+  if false { x + [1, 2 + 3][if x > 0 { 1 } else { 0 }] } else { x }
+}
+pub flow aggon(x: I32 at sample) -> I32 at sample {
+  if true { x + [1, 2 + 3][if x > 0 { 1 } else { 0 }] } else { x }
+}";
+        let mut input = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let a = analyze_loaded(&mut input).unwrap();
+        let m = lower_evaluated(&a, Purpose::Dump).unwrap();
+        assert_eq!(m.consts.iter().filter(|c| matches!(c.outcome(), Some(onsa_core::Outcome::Skipped))).count(), 2);
+        let exports = ["treedead", "aggoff", "aggon"].map(|flow| ExportFlow { flow: flow.into() }).to_vec();
+        let opts = EmitOptions { package: "t".into(), prefix: Some("t_".into()), exports, ..Default::default() };
+        let unit = onsa_backend_c::emit(&m, &opts).unwrap();
+        let dir = scratch_dir("onsa_test", "clock_paths");
+        write_files(&dir, &unit.files("t")).unwrap();
+        for cc in ["clang", "gcc-15"] {
+            let mut cmd = Command::new(cc);
+            cmd.current_dir(&dir).args(CFLAGS).arg("-c").arg(CUnit::source_name("t"));
+            compile(&mut cmd, cc).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// The sanitizers are on, and stop with [`SANITIZER_EXIT`], never by a
     /// signal: undefined behaviour and a heap overflow, built with
     /// [`SANITIZE`] and run with [`sanitizer_env`].

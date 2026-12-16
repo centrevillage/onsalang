@@ -487,8 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn clock_choice_reports_one_panic_at_the_scrutinee() {
-        for (subject, guard, at) in [("K", "10 / Z", "K"), ("10 / Z", "K", "10 / Z"), ("({ 10 / Z })", "K", "10 / Z")] {
+    fn clock_choice_reports_one_panic_at_the_failing_subject_or_guard() {
+        for (subject, guard, at) in
+            [("K", "10 / Z", "10 / Z > v"), ("10 / Z", "K", "10 / Z"), ("({ 10 / Z })", "K", "10 / Z")]
+        {
             let src = format!(
                 "const K: I32 = 3
 const Z: I32 = 0
@@ -504,6 +506,18 @@ pub flow f(x: I32 at sample) -> I32 at sample {{
             assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0419), "{ds:?}");
             assert_eq!(ds[0].span.text_in(&src), at);
         }
+    }
+
+    #[test]
+    fn clock_path_one_guard_failure_silences_three_readers() {
+        let src = "const Z: I32 = 0
+pub flow f(x: I32 at sample) -> I32 at sample {
+  match Z { v if 1 / v > 0 => x + (2 / Z), 0 => x + (3 / Z), _ => x + (4 / Z) }
+}";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0419), "{ds:?}");
+        assert_eq!(ds[0].span.text_in(src), "1 / v > 0");
     }
 
     #[test]

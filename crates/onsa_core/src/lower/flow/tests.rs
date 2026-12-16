@@ -873,13 +873,17 @@ fn clock_choice_follows_its_subject_only_when_needed() {
 
 #[test]
 fn clock_choice_core_grows_linearly_with_the_arms() {
-    fn size(n: usize) -> usize {
-        let arms = (0..n).map(|i| format!("v if v == {i} => prev~(x) + (v * 2),\n")).collect::<String>();
+    fn size(n: usize, tilde: &str, x: &str) -> usize {
+        let arms = (0..n).map(|i| format!("v if v == {i} => {x} + (v * 2),\n")).collect::<String>();
         let m = crate::tests::core(&format!(
             "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
-                match~ K {{ {arms} _ => x }}
+                match{tilde} K {{ {arms} _ => x }}
             }}"
         ));
+        if tilde.is_empty() {
+            // One guard and one value per arm, plus the shared prefixes.
+            assert_eq!(m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).count(), 3 * n - 1);
+        }
         let mut count = 0;
         for b in m.fns.iter().filter_map(|f| f.body.as_ref()) {
             crate::walk::walk_block(b, &mut |_| count += 1);
@@ -891,8 +895,10 @@ fn clock_choice_core_grows_linearly_with_the_arms() {
         }
         count
     }
-    let (small, large) = (size(50), size(100));
-    assert!(small > 0 && small < large && large * 10 <= small * 21, "{small} -> {large}");
+    for (tilde, x) in [("~", "prev~(x)"), ("", "x")] {
+        let (small, large) = (size(50, tilde, x), size(100, tilde, x));
+        assert!(small > 0 && small < large && large * 10 <= small * 21, "{small} -> {large}");
+    }
 }
 
 #[test]
@@ -905,15 +911,19 @@ fn clock_initializers_choose_enclosing_arms_and_default_their_bindings() {
         let m = crate::tests::core(&format!(
             "const K: I32 = 0\npub flow f(x: I32 at sample) -> I32 at sample {{ {body} }}"
         ));
-        let inits: Vec<_> = m.fns.iter().filter(|f| f.name.ends_with(".__init")).collect();
-        assert_eq!(inits.len(), names.len(), "{body}");
+        let inits: Vec<_> =
+            m.fns.iter().filter(|f| f.name.ends_with(".__init")).map(|f| crate::dump::dump_item(&m, &f.name)).collect();
+        let choices: Vec<_> = inits.iter().filter(|s| s.contains("__bind.")).collect();
+        assert_eq!(choices.len(), names.len(), "{body}");
         for (i, name) in names.iter().enumerate() {
-            let init = crate::dump::dump_item(&m, &inits[i].name);
-            let set = at(&init, &format!("__bind.{name} = {name}\n"));
-            let default = at(&init, &format!("__bind.{name} = 0:I32"));
-            assert!(set < default && default < at(&init, &format!("  __bind.{name}\n}}")), "{init}");
+            let init = choices[i].as_str();
+            let set = at(init, &format!("__bind.{name} = {name}\n"));
+            let default = at(init, &format!("__bind.{name} = 0:I32"));
+            assert!(set < default && default < at(init, &format!("  __bind.{name}\n}}")), "{init}");
             if i > 0 {
-                assert!(init.contains(&format!("const t.f.__k{}", i - 1)), "{init}");
+                let guard = inits.iter().find(|s| !s.contains("__bind.")).unwrap();
+                assert!(init.contains("const t.f.__k2"), "{init}");
+                assert!(guard.contains("const t.f.__k0"), "{guard}");
             }
         }
         let inner = names.last().unwrap();
@@ -922,4 +932,81 @@ fn clock_initializers_choose_enclosing_arms_and_default_their_bindings() {
         let tick = crate::dump::dump_item(&m, "t.f.__tick");
         assert!(tick.contains("const t.f.__k") && !tick.contains(&format!("__bind.{inner}")), "{tick}");
     }
+}
+
+#[test]
+fn clock_path_stops_before_the_inner_test_and_shares_it() {
+    use onsa_sema::flow::FlowStep::Test;
+    let src = "const Z: I32 = 0
+pub flow f(x: I32 at sample) -> I32 at sample {
+  if false { if 1 / Z > 0 { x + (2 / Z) } else { x + (3 / Z) } } else { x }
+}";
+    let (_, _, a) = crate::tests::checked(src);
+    let entries = &a.flows.values().next().unwrap().konsts;
+    let [inner, yes, no] = entries.as_slice() else { panic!("{entries:?}") };
+    let [outer @ Test { take: true, .. }] = inner.path.as_slice() else { panic!("{inner:?}") };
+    let m = crate::tests::core(src);
+    assert_eq!(m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).count(), 3);
+    for (part, take, n) in [(yes, true, 1), (no, false, 2)] {
+        assert_eq!(part.path, [*outer, Test { cond: inner.expr, take }]);
+        let init = crate::dump::dump_item(&m, &format!("t.f.__k{n}.__init"));
+        let first = at(&init, "if false");
+        let next = at(&init, "if const t.f.__k0");
+        assert!(first < next && init[first..next].contains("panic(\"unreachable\")"), "{init}");
+    }
+}
+
+#[test]
+fn clock_path_retries_keep_the_completed_entry_and_the_reserved_init() {
+    use crate::lower::{LowerOptions, Lowerer, Root};
+    for (body, count) in
+        [("if true { x + (2 * 3) + (K * 4) } else { x }", 2), ("match true { v if !v => x, _ => x + (K * 4) }", 3)]
+    {
+        let src = format!("const K: U32 = \"abc\".len()\npub flow f(x: U32 at sample) -> U32 at sample {{ {body} }}");
+        let (_, pkg, a) = crate::tests::checked(&src);
+        let flow = *a.flows.keys().next().unwrap();
+        let lw = Lowerer::new(&pkg, &a, &LowerOptions::default(), pkg.modules[0].parsed.places())
+            .lower_batch(&[(flow, Root::Flow)], None)
+            .unwrap()
+            .ok()
+            .unwrap();
+        assert_eq!(lw.holes.len(), 1);
+        assert_eq!(lw.m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).count(), count);
+        let inits: Vec<_> = lw.m.fns.iter().filter(|f| f.name.ends_with(".__init")).collect();
+        assert_eq!(inits.len(), count);
+        assert!(inits.iter().all(|f| f.body.is_some()));
+    }
+}
+
+#[test]
+fn clock_path_binds_the_matching_alternative_before_reading_it() {
+    let m = crate::tests::core(
+        "const P: (I32, I32) = (3, 2)
+pub flow f(x: I32 at sample) -> I32 at sample {
+  match P { (1, v) | (v, 2) => x + (v * 2), _ => x }
+}",
+    );
+    let init = crate::dump::dump_item(&m, "t.f.__k0.__init");
+    let pick = at(&init, "pick(__choice; __match.1, __match.0)");
+    assert!(pick < at(&init, "let v: I32") && pick < at(&init, "(v * 2:I32)"), "{init}");
+}
+
+#[test]
+fn clock_path_records_the_arm_of_a_guard_and_of_an_unconditional_body() {
+    use onsa_sema::flow::FlowStep::{Arm, Test};
+    let (_, _, a) = crate::tests::checked(
+        "const K: I32 = 3
+pub flow f(x: I32 at sample) -> I32 at sample {
+  match~ K {
+    0 => prev~(x),
+    3 if (6 / 2) > 0 => if true { x + (2 / 1) } else { x },
+    _ => x,
+  }
+}",
+    );
+    let entries = &a.flows.values().next().unwrap().konsts;
+    let [guard, body] = entries.as_slice() else { panic!("{entries:?}") };
+    let [Arm { head, index: 1, guard: true }] = guard.path.as_slice() else { panic!("{guard:?}") };
+    let [arm, Test { take: true, .. }] = body.path.as_slice() else { panic!("{body:?}") };
+    assert_eq!(*arm, Arm { head: *head, index: 1, guard: false });
 }

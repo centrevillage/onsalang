@@ -140,16 +140,33 @@ pub use plan::{Counter, FieldInit, Words};
 pub(crate) use clocks::finish_flow;
 pub(crate) use plan::entries::walk as walk_entries;
 
+/// One step to a computed part, outermost first. A match arm stands
+/// for the preceding arms as well. A body of match~ needs its bindings
+/// but is unconditional (§11.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FlowStep {
+    Test { cond: ExprId, take: bool },
+    Arm { head: ExprId, index: usize, guard: bool },
+}
+
 /// One constant initializer or computed part (§11.3), in source order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlowConst {
     pub expr: ExprId,
     pub cond: Cond,
+    pub path: Vec<FlowStep>,
     /// Index in `FlowInfo::lets` for an initializer.
     pub binding: Option<usize>,
     /// One shared choice after its scrutinee (`expr`): the `match~`, how
     /// many arms to test and the bindings read by constant expressions.
     pub choice: Option<(ExprId, usize, BTreeSet<LocalId>)>,
+}
+
+impl Cond {
+    /// Whether a computed part has an initializer at compile time (§11.3).
+    pub fn compile_time(self) -> bool {
+        matches!(self, Cond::None | Cond::Const)
+    }
 }
 
 /// A top-level `let` of a flow body.

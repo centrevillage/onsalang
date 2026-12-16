@@ -14,6 +14,15 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match &e.kind {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
             ExprKind::Const(c) => {
+                if matches!(self.cx.m.const_(*c).outcome(), Some(onsa_core::Outcome::Skipped)) {
+                    // Only in an untaken branch. Keep projections valid C lvalues.
+                    let zero = super::super::consts::zero(self.cx, e.ty);
+                    return Ok(if zero.starts_with('{') {
+                        format!("(({}){zero})", self.cx.names.name(e.ty))
+                    } else {
+                        zero
+                    });
+                }
                 if let Some(lit) = super::super::consts::clock_literal(self.cx, *c) {
                     return Ok(lit);
                 }

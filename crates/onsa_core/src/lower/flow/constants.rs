@@ -2,25 +2,154 @@
 //! A delayed read may precede the let it reads, so make all the lets
 //! first. Each let itself reads earlier lets only.
 
+use super::super::body::{arm_test, pat_bind};
+use super::super::build::{bool_lit, name_once};
 use super::*;
-use onsa_sema::flow::Cond;
+use onsa_sema::flow::{Cond, FlowConst, FlowStep};
+use onsa_syntax::ast::ExprKind as AK;
 
 pub(in crate::lower) fn read(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> Option<Expr> {
-    let &id = lw.clock_consts.get(&(flow, e))?;
+    let &id = lw.clock_consts.get(&(flow, e, 0))?;
     Some(Expr::new(lw.m.const_(id).ty, span, ExprKind::Const(id)))
 }
 
+/// Keep source numbers, but move the guards of a match~ immediately
+/// before its choice. Its bodies alone use the bindings of the choice.
+fn ordered(info: &FlowInfo) -> Vec<(usize, &FlowConst)> {
+    let entries = info.konsts.iter().enumerate().filter(|(_, k)| k.cond.compile_time());
+    let mut guards: HashMap<_, Vec<_>> =
+        entries.clone().filter_map(|(_, k)| Some((k.choice.as_ref()?.0, Vec::new()))).collect();
+    let mut out: Vec<_> = entries.clone().filter(|(_, k)| k.binding.is_some()).collect();
+    let mut rest = Vec::new();
+    'part: for (n, k) in entries.filter(|(_, k)| k.binding.is_none()) {
+        for step in &k.path {
+            if let FlowStep::Arm { head, guard: true, .. } = step
+                && let Some(group) = guards.get_mut(head)
+            {
+                group.push((n, k));
+                continue 'part;
+            }
+        }
+        rest.push((n, k));
+    }
+    for (n, k) in rest {
+        if let Some((head, ..)) = &k.choice {
+            out.append(guards.get_mut(head).unwrap());
+        }
+        out.push((n, k));
+    }
+    out
+}
+
+/// An extra Bool entry before the first reader of open[index].
+/// It tests just arm index - 1 under the same outer path as the reader.
+#[derive(Clone, Copy)]
+struct Open {
+    depth: usize,
+    head: ExprId,
+    index: usize,
+}
+
+fn plan(info: &FlowInfo) -> Vec<(usize, &FlowConst, Option<Open>)> {
+    let mut made = HashMap::new();
+    let mut out = Vec::new();
+    for (n, k) in ordered(info) {
+        for (depth, &step) in k.path.iter().enumerate() {
+            let FlowStep::Arm { head, index, guard } = step else { continue };
+            if !guard && info.tilde_matches.contains_key(&head) {
+                continue;
+            }
+            let upto = made.entry(head).or_insert(0);
+            while *upto < index {
+                *upto += 1;
+                out.push((n, k, Some(Open { depth, head, index: *upto })));
+            }
+        }
+        out.push((n, k, None));
+    }
+    out
+}
+
+/// Stop before reading a later test that may have been skipped.
+/// In the final arm of an open entry a miss returns true, but a
+/// previously closed path stays closed. A miss outside it skips the entry.
+fn require(lw: &mut Lowerer, test: Expr, take: bool, miss: Option<bool>) -> Stmt {
+    let span = test.span;
+    let stop = match miss {
+        Some(v) => StmtKind::Return(Some(bool_lit(span, v))),
+        None => {
+            let kind = ExprKind::Panic { msg: lw.msg("unreachable"), origin: PanicOrigin::Untaken, shown: Vec::new() };
+            StmtKind::Expr(Expr::new(Types::UNIT, span, kind))
+        }
+    };
+    let skip = Block { stmts: vec![stmt(span, stop)], value: None };
+    let (yes, no) = if take { (Block::default(), skip) } else { (skip, Block::default()) };
+    stmt(span, StmtKind::If(test, yes, no))
+}
+
+fn conditional(lw: &mut Lowerer, cx: &mut FnCx, k: &FlowConst, open: Option<Open>) -> R<Block> {
+    let mut stmts = Vec::new();
+    for (depth, &step) in k.path.iter().enumerate() {
+        let (head, index, guard) = match step {
+            FlowStep::Test { cond, take } => {
+                let test = lower_expr(lw, cx, cond)?;
+                stmts.push(require(lw, test, take, None));
+                continue;
+            }
+            FlowStep::Arm { head, index, guard } => (head, index, guard),
+        };
+        let span = cx.ast.expr(head).span;
+        let AK::Match { scrutinee, arms, tilde } = &cx.ast.expr(head).kind else { unreachable!() };
+        if !guard && tilde.is_some() {
+            continue;
+        }
+        let last = open.filter(|o| o.depth == depth);
+        let index = last.map_or(index, |o| o.index - 1);
+        if index > 0 {
+            let id = lw.clock_consts[&(cx.def, head, index)];
+            let test = Expr::new(Types::BOOL, span, ExprKind::Const(id));
+            stmts.push(require(lw, test, true, last.map(|_| false)));
+        }
+        // Force the subject read even for an irrefutable pattern with
+        // no bindings: a failed subject must silence the whole arm.
+        let value = lower_expr(lw, cx, *scrutinee)?;
+        let place = name_once(cx, (value, None), &mut stmts, ("__match", &mut lw.m));
+        let arm = &arms[index];
+        let (test, binds) = arm_test(lw, cx, arm.pat, &place)?;
+        if let Some(test) = test {
+            stmts.push(require(lw, test, true, last.map(|_| true)));
+        }
+        if binds {
+            pat_bind(lw, cx, arm.pat, (&place, None), &mut stmts)?;
+        }
+        if (!guard || last.is_some())
+            && let Some(g) = arm.guard
+        {
+            let test = lower_expr(lw, cx, g)?;
+            stmts.push(require(lw, test, true, last.map(|_| true)));
+        }
+        if last.is_some() {
+            return Ok(Block { stmts, value: Some(Box::new(bool_lit(span, false))) });
+        }
+    }
+    let body = super::super::body::lower_fn_body(lw, cx, k.expr)?;
+    stmts.extend(body.stmts);
+    Ok(Block { stmts, value: body.value })
+}
+
 pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, base: &str) -> R<()> {
-    let entries = info.konsts.iter().enumerate().filter(|(_, k)| k.cond == Cond::None);
-    if entries.clone().next().is_none() {
+    let entries = plan(info);
+    if entries.is_empty() {
         return Ok(());
     }
     let context = |lw: &mut Lowerer<'a>, ty| FnCx::new(lw, flow, Vec::new(), &info.body, Ret::Clock(ty));
     let mut cx = context(lw, Types::UNIT)?;
-    let lets = entries.clone().filter(|(_, k)| k.binding.is_some());
-    for (n, k) in lets.chain(entries.filter(|(_, k)| k.binding.is_none())) {
+    for (n, k, open) in entries {
         let e = k.expr;
-        let key = (flow, k.choice.as_ref().map_or(e, |c| c.0));
+        let key = match open {
+            Some(o) => (flow, o.head, o.index),
+            None => (flow, k.choice.as_ref().map_or(e, |c| c.0), 0),
+        };
         // S-67: an item retried with a hole keeps all completed entries.
         let done = match &k.choice {
             Some((_, _, reads)) => reads.first().is_some_and(|b| lw.clock_locals.contains_key(&(flow, b.0))),
@@ -29,8 +158,10 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         if done {
             continue;
         }
-        let span = cx.ast.expr(e).span;
-        let ty = if let Some((_, _, reads)) = &k.choice {
+        let span = cx.ast.expr(open.map_or(e, |o| o.head)).span;
+        let ty = if open.is_some() {
+            Types::BOOL
+        } else if let Some((_, _, reads)) = &k.choice {
             let mut parts = Vec::with_capacity(reads.len());
             for b in reads {
                 parts.push(lw.core_ty(info.body.locals[b.0 as usize].ty, &[], span)?);
@@ -39,10 +170,13 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         } else {
             lw.core_ty(cx.value_ty(e)?, &[], span)?
         };
-        let name = generated_name(base, &format!("k{n}"));
+        let name = match open {
+            Some(o) => generated_name(base, &format!("k{n}_open{}_{}", o.depth, o.index)),
+            None => generated_name(base, &format!("k{n}")),
+        };
         cx.ret = ty;
         cx.placeholder = false;
-        let trial = if k.choice.is_none() { lw.try_initializer(&mut cx, e)? } else { None };
+        let trial = if k.choice.is_none() && k.cond == Cond::None { lw.try_initializer(&mut cx, e)? } else { None };
         let init = match trial {
             Some(v) => ConstInit::Expr(v),
             None => {
@@ -60,6 +194,9 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
                     |lw| context(lw, ty),
                     |lw, cx| {
                         let Some((m, upto, ref reads)) = k.choice else {
+                            if k.cond == Cond::Const {
+                                return conditional(lw, cx, k, open);
+                            }
                             return super::super::body::lower_fn_body(lw, cx, e);
                         };
                         let mut stmts = Vec::new();

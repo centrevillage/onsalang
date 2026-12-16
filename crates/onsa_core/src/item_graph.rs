@@ -106,18 +106,22 @@ impl ItemGraph {
         if let Some(m) = evaluated {
             roots.resize(self.out.len(), None);
             for (&node, c) in self.const_node.iter().zip(&m.consts) {
-                roots[node as usize] = c.value();
+                roots[node as usize] = c.outcome();
             }
         }
         while let Some(node) = stack.pop() {
             let i = node as usize;
             if !seen[i] {
                 seen[i] = true;
-                if let Some(m) = evaluated
-                    && let Some(v) = roots[i]
-                {
-                    stack.extend(m.values.fns(v, &mut values).into_iter().map(|f| self.fn_node[f.0 as usize]));
-                    continue;
+                if let Some(m) = evaluated {
+                    match roots[i] {
+                        Some(Outcome::Value(v)) => {
+                            stack.extend(m.values.fns(*v, &mut values).into_iter().map(|f| self.fn_node[f.0 as usize]));
+                            continue;
+                        }
+                        Some(Outcome::Skipped) => continue,
+                        _ => {}
+                    }
                 }
                 stack.extend(self.out[i].iter().filter(|e| take(e.kind)).map(|e| e.to));
             }

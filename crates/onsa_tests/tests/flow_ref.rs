@@ -391,7 +391,7 @@ fn a_case_that_is_not_read_fails_the_run() {
 /// or made again is a new line here.
 const CORPUS: &str = "tests/flow_ref/corpus";
 const CORPUS_COUNTS: &[(&str, usize, usize)] =
-    &[("clock_twins.onsa", 50, 50), ("expr_a.onsa", 147, 147), ("expr_b.onsa", 129, 129), ("guards.onsa", 40, 40)];
+    &[("clock_twins.onsa", 50, 50), ("expr_a.onsa", 146, 146), ("expr_b.onsa", 127, 127), ("guards.onsa", 40, 40)];
 
 fn corpus() -> Vec<(String, PackageInput)> {
     let root = repo_root();

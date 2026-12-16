@@ -61,8 +61,8 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     if !diags.is_empty() {
         return Err(diags);
     }
-    for (id, def) in (0..).zip(&m.consts) {
-        if m.const_value(ConstId(id)).is_none() {
+    for def in &m.consts {
+        if !matches!(def.outcome(), Some(onsa_core::Outcome::Value(_) | onsa_core::Outcome::Skipped)) {
             onsa_diag::internal::bug(Some(def.span), "unevaluated constant in C backend");
         }
     }

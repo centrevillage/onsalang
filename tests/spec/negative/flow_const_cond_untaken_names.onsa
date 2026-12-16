@@ -1,0 +1,47 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§18.1"]
+
+// W9-12 B6a/t, S-888 (c') (spec §11.3: "取られない枝は評価しない。名前と型の検査はする"; §18.1): the names and the types of a branch are checked whether the constant condition takes it or not, and
+// whether the condition itself failed (a cycle of constants: E0312 at the constant, §6.6) or not. These are errors of the stages before the evaluation, which is in negative/flow_const_cond_panics.onsa.
+
+const ON: U32 = 1
+const OFF: U32 = 0
+const THREE: U32 = 3
+const CYC_A: U32 = CYC_B //~ E0312
+const CYC_B: U32 = CYC_A
+
+pub flow name_in_a_branch_not_taken(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 { x + missing } else { x } //~ E0302
+}
+
+pub flow type_in_a_branch_not_taken(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 { x + true } else { x } //~ E0401
+}
+
+pub flow name_in_the_else_not_taken(x: U32 at sample) -> U32 at sample {
+  if ON != 0 { x } else { x + missing } //~ E0302
+}
+
+pub flow type_in_the_right_of_and(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 && x > 1.5 { 1 } else { 0 } //~ E0401
+}
+
+pub flow name_in_an_arm_not_chosen(x: U32 at sample) -> U32 at sample {
+  match THREE {
+    3 => x,
+    _ => x + missing, //~ E0302
+  }
+}
+
+pub flow type_in_a_guard_after_the_chosen_arm(x: U32 at sample) -> U32 at sample {
+  match THREE {
+    3 => x,
+    _ if 1.5 => x, //~ E0401
+    _ => x,
+  }
+}
+
+pub flow name_under_a_condition_that_failed(x: U32 at sample) -> U32 at sample {
+  if CYC_A != 0 { x + missing } else { x } //~ E0302
+}

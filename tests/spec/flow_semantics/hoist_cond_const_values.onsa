@@ -1,0 +1,110 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§9.2", "§12.5"]
+
+// W9-12 B6a/t, S-888 (c'), S-1157 (spec §11.3): "条件が全て定数なら取られない枝は評価しない". What the constant conditions do not take (a branch of an `if`, the right of `&&` / `||`, the arms and the guards of a `match`
+// after the arm chosen, the second condition of an `if~` after a first that holds) is not evaluated: no E0419 (the cases that fail are in negative/flow_const_cond_panics.onsa), and the value is the taken part's. A
+// binding is the value its pattern has, a `|` of patterns too. 1,100,000 leaves are over the 1,048,576 steps of an entry (§12.5), and a branch not taken has no steps. By hand, for `x` = 1 (the `sample` input).
+
+pub enum Mode {
+  Off,
+  Gain(U32),
+  Trim(U32),
+}
+
+pub struct Pair {
+  a: U32,
+  b: U32,
+}
+
+const ON: U32 = 1
+const OFF: U32 = 0
+const ZERO: U32 = 0
+const THREE: U32 = 3
+const BIG: U32 = 4294967295
+const MANY: U32 = 1100000
+const SOME5: Option[U32] = Some(5)
+const TRIM4: Mode = Mode.Trim(4)
+const P55: Pair = Pair { a: 5, b: 5 }
+
+pub flow sides_not_taken(x: U32 at sample) -> U32 at sample {
+  let a = if ON != 0 { x + 10 } else { x + (BIG + 1) }
+  let b = if OFF != 0 { x + 10 / ZERO } else { x + 20 }
+  a + b
+}
+
+pub flow and_or_right_not_evaluated(x: U32 at sample) -> U32 at sample {
+  let a = if OFF != 0 && x > (BIG + 1) { 1 } else { 2 }
+  let b = if ON != 0 || x > (BIG + 1) { 10 } else { 20 }
+  x + a + b
+}
+
+pub flow nested_outer_false(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 {
+    if (BIG + 1) > x { x + (BIG + 1) } else { x + 100 / ZERO }
+  } else {
+    x + 1
+  }
+}
+
+pub flow if_tilde_second_condition_not_evaluated(x: U32 at sample) -> U32 at sample {
+  if~ ON != 0 { prev~(x) } else if (BIG + 1) > 0 { prev~(x) + 1 } else { prev~(x) + 2 }
+}
+
+pub flow match_chosen_arm_only(x: U32 at sample) -> U32 at sample {
+  match THREE {
+    1 => x + (BIG + 1),
+    n if n > 5 => x + 100 / (n - 3),
+    3 => x + 7,
+    _ if (BIG + 1) > 0 => x + (BIG + 1),
+    _ => x + 100 / ZERO,
+  }
+}
+
+pub flow match_or_pattern_binding(x: U32 at sample) -> U32 at sample {
+  match TRIM4 {
+    Mode.Gain(g) | Mode.Trim(g) => x + 100 / g,
+    Mode.Off => x + 100 / ZERO,
+  }
+}
+
+// `a - q` is 0 in the first arm of the inner `match`, whose guard does not hold.
+pub flow match_inner_reads_outer_binding(x: U32 at sample) -> U32 at sample {
+  match SOME5 {
+    Some(a) => match P55 {
+      Pair { a: _, b: q } if q > 5 => x + 100 / (a - q),
+      Pair { a: _, b: q } => x + 100 / (a - q + 1),
+    },
+    None => x,
+  }
+}
+
+pub flow steps_not_taken(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 { x + [1; MANY][0] } else { x }
+}
+
+test "what the constant conditions do not take is not evaluated" {
+  let xs: [U32; 2] = [1, 2]
+  let a = sides_not_taken.render(xs, 8.0)
+  assert a.out[0] == 32
+  let b = and_or_right_not_evaluated.render(xs, 8.0)
+  assert b.out[0] == 13
+  let c = nested_outer_false.render(xs, 8.0)
+  assert c.out[0] == 2
+  let d = steps_not_taken.render(xs, 8.0)
+  assert d.out[1] == 2
+  let e = if_tilde_second_condition_not_evaluated.render(xs, 8.0)
+  assert e.out[0] == 0
+  assert e.out[1] == 1
+}
+
+test "a match evaluates the arm that it chooses, with the binding that its pattern has" {
+  let xs: [U32; 1] = [1]
+  let a = match_chosen_arm_only.render(xs, 8.0)
+  assert a.out[0] == 8
+  let b = match_or_pattern_binding.render(xs, 8.0)
+  assert b.out[0] == 26
+  let c = match_inner_reads_outer_binding.render(xs, 8.0)
+  assert c.out[0] == 101
+}

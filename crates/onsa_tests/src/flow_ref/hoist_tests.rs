@@ -146,17 +146,11 @@ fn a_name_a_constant_and_sample_rate_are_not_hoisted() {
 }
 
 #[test]
-fn a_constant_that_panics_is_not_hoisted_to_init() {
-    // `10 / z` where `z` is a `const` of 0 is a constant expression: W9-03 makes it at compile time (E0419); until then it is read where
-    // it is written, at `sample`, so `init` and a call of 0 frames do not panic and a frame does (the interpreter's reading).
+fn a_constant_that_panics_is_a_panic_of_init() {
+    // `10 / z` where `z` is a `const` of 0 is a constant expression: it is evaluated at compile time (E0419, §11.3), which the evaluator does at `init`.
     let src = "const Z: I32 = 0
 flow f(x: I32 at sample) -> I32 at sample { x + 10 / Z }";
-    with_flow(src, "f", |view, def| {
-        let mut me = Instance::init(view, def, 8.0, &[], None).expect("init");
-        assert_eq!(panics(me.process_outcome(&[], &[("x", &[])], 0, None)), None);
-        let r = me.process_outcome(&[], &[("x", &[i32v(1)])], 1, None);
-        assert_eq!(panics(r), Some((PanicAt::Sample(0), PanicKind::DivZero)));
-    });
+    assert_eq!(zero_frames(src, "f", &[], &[]), Some((PanicAt::Init, PanicKind::DivZero)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -313,39 +307,21 @@ fn a_constant_condition_is_decided_and_the_part_of_block_it_takes_is_made_at_blo
 }
 
 #[test]
-fn a_constant_condition_that_panics_is_decided_where_a_part_under_it_is_made_else_where_it_is_read() {
-    // `2 % 0` panics (DivZero) and is a constant condition, which is an input of E0419 under W9-03 (it is taken at compile time); the stage
-    // that decides it until then is the one of the Core: a stage decides it when a part that the stage makes is in a branch, arm or right
-    // side under it (in any one, whichever it takes), else the reader evaluates it where it is reached.
-    // Nothing of `init` or `block` is under it in `if (2 % 0) != 0 { x } else { x }`, so `init` and a call of 0 frames do not panic, and a
-    // frame does at `sample` (x = 1: frame 0). The same for the right side of `&&` and the arms of a `match`.
-    let none = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { if (2 % 0) != 0 { x } else { x } }";
-    let and = "flow f(x: I32 at sample) -> Bool at sample { (2 % 0) != 0 && x > 0 }";
-    let arms = "const Z: I32 = 2\nflow f(x: I32 at sample) -> I32 at sample { match Z % 0 { 0 => x, _ => x + 1 } }";
-    for (src, has_d) in [(none, true), (and, false), (arms, false)] {
-        let block: Inputs = if has_d { &[("d", 1)] } else { &[] };
-        assert_eq!(zero_frames(src, "f", &[], block), None, "{src}");
-        with_flow(src, "f", move |view, def| {
-            let mut me = Instance::init(view, def, 8.0, &[], None).expect("init");
-            let params: Vec<(&str, Value)> = block.iter().map(|(n, v)| (*n, i32v(i128::from(*v)))).collect();
-            let r = me.process_outcome(&params, &[("x", &[i32v(1)])], 1, None);
-            assert_eq!(panics(r), Some((PanicAt::Sample(0), PanicKind::DivZero)), "{src}");
-        });
+fn a_constant_condition_that_panics_is_a_panic_of_init_whatever_is_under_it() {
+    // `2 % 0` in a constant condition is evaluated at compile time (E0419, §11.3, S-888 (c')), which the evaluator does at `init`: with nothing
+    // of `init` or `block` under it (an `if`, the left of `&&`, the subject of a `match`), and with a part of `block` or `init` in a branch, the
+    // one taken or not.
+    let sources = [
+        "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { if (2 % 0) != 0 { x } else { x } }",
+        "flow f(x: I32 at sample, d: I32 at block) -> Bool at sample { (2 % 0) != 0 && x > 0 }",
+        "const Z: I32 = 2\nflow f(x: I32 at sample, d: I32 at block) -> I32 at sample { match Z % 0 { 0 => x, _ => x + 1 } }",
+        "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { if (2 % 0) != 0 { x * (100 / d) } else { x } }",
+        "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { if (2 % 0) != 0 { x } else { x * (100 / d) } }",
+        "flow f(x: I32 at sample, d: I32 at block) -> Bool at sample { (2 % 0) != 0 && 100 / d > x }",
+    ];
+    for src in sources {
+        assert_eq!(zero_frames(src, "f", &[], &[("d", 1)]), Some((PanicAt::Init, PanicKind::DivZero)), "{src}");
     }
-    // A part of `block` under it (`100 / d`, d = 1 does not panic by itself) makes the stage `block` decide it: the panic is the one of the
-    // condition, at `block`, in a call of 0 frames, and in the branch it does not take as well (the condition is decided, not the part).
-    let under =
-        "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { if (2 % 0) != 0 { x * (100 / d) } else { x } }";
-    assert_eq!(zero_frames(under, "f", &[], &[("d", 1)]), Some((PanicAt::Block, PanicKind::DivZero)));
-    let else_ =
-        "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { if (2 % 0) != 0 { x } else { x * (100 / d) } }";
-    assert_eq!(zero_frames(else_, "f", &[], &[("d", 1)]), Some((PanicAt::Block, PanicKind::DivZero)));
-    let right = "flow f(x: I32 at sample, d: I32 at block) -> Bool at sample { (2 % 0) != 0 && 100 / d > x }";
-    assert_eq!(zero_frames(right, "f", &[], &[("d", 1)]), Some((PanicAt::Block, PanicKind::DivZero)));
-    // A part of `init` under it is made at `init` (the stage the condition is decided at is the same as the part's).
-    let init =
-        "flow f(x: I32 at sample, a: I32 at init) -> I32 at sample { if (2 % 0) != 0 { x * (100 / a) } else { x } }";
-    assert_eq!(zero_frames(init, "f", &[("a", 1)], &[]), Some((PanicAt::Init, PanicKind::DivZero)));
 }
 
 #[test]

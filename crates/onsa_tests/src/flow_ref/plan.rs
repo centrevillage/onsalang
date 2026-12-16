@@ -219,6 +219,11 @@ impl Reg<'_> {
     fn walk(&mut self, known: &Known, e: ExprId, guard: Clock, path: Path, out: &mut Vec<Item>) -> Result<(), Fault> {
         let clock = stage_in(&mut self.asked, &self.body, known, self.root, e)?;
         if clock == Clock::Const && guard == Clock::Const {
+            // A part of the constant clock inside a bigger expression is evaluated at compile time, once, where the conditions on the way to it (all constants, S-888 (c')) take it (§11.3): the `Init` stage is the one the evaluator has for it.
+            if self.here == Clock::Init && e != self.root && kept(&self.body, known, e)? {
+                let late = self.late(path) || self.is_late(e);
+                out.push(Item::Part { e, path, late, known: self.rc(known) });
+            }
             return Ok(());
         }
         let made = made_at(&self.body, e, (clock, guard));

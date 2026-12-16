@@ -235,10 +235,11 @@ pub(crate) struct Lowerer<'a> {
     messages: HashMap<String, MsgId>,
     /// Completed clock entries and projections of lets and arm bindings,
     /// shared by every phase and retained across S-67 retries.
-    clock_consts: HashMap<(DefId, ExprId), ConstId>,
+    /// Index zero is the expression, i > 0 the path past its first i arms.
+    clock_consts: HashMap<(DefId, ExprId, usize), ConstId>,
     clock_locals: HashMap<(DefId, u32), Expr>,
     /// Initializer function ids, including an unfinished attempt.
-    clock_inits: HashMap<(DefId, ExprId), FnId>,
+    clock_inits: HashMap<(DefId, ExprId, usize), FnId>,
     /// Fields of each State until its flow takes them into FlowMeta.
     flow_states: HashMap<DefId, flow::States>,
     pub(crate) flow_fns: HashMap<DefId, flow::FlowFns>,

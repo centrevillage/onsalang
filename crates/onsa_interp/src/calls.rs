@@ -13,6 +13,7 @@ pub(super) const MAX_STEPS: u32 = 1 << 20;
 
 pub(super) enum ConstState {
     Unevaluated,
+    Skipped,
     Failed,
     /// Its value, read in place by a chain on it ([`Interp::const_slot`]).
     Done(Slot),
@@ -55,6 +56,7 @@ impl<'m> Interp<'m> {
     pub(super) fn const_slot(&self, id: ConstId) -> R<Slot> {
         match &*self.consts[id.0 as usize].borrow() {
             ConstState::Done(s) => return Ok(s.clone()),
+            ConstState::Skipped => internal(self.m.const_(id).span, "read of a constant without a value"),
             ConstState::Failed => return Err(Signal::Fail(Box::new(Failure::Upstream(self.m.const_(id).span)))),
             ConstState::Unevaluated if self.steps.get().is_some() => {
                 internal(self.m.const_(id).span, "constant read before its turn in evaluation order")

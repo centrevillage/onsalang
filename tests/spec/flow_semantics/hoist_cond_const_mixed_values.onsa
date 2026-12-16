@@ -1,0 +1,69 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§9.2"]
+
+// W9-12 B6a/t, S-888 (c'), S-1157 (spec §11.3, §11.5): the guards of a `match~` are positions of a condition, evaluated in order up to the first that holds (a guard after it is not, §11.5), reading the binding that the
+// object gives; its arms are not. The binding of an arm that is not taken is the default of its type, 0, so a condition of an inner `if` that only reads it takes the branch that 0 takes there, and the branch that
+// would fail is not evaluated. Then the two orders of a constant condition and a condition of `sample` (the panic of the part that the frame reaches is the frame's, hoist_cond_*.onsa). By hand. `x` is the `sample` input.
+
+const ON: U32 = 1
+const OFF: U32 = 0
+const THREE: U32 = 3
+const BIG: U32 = 4294967295
+
+// Arm 1: n = 3 and the guard holds. Arm 2 is not taken, m = 0: `m != 0` is false, so `x / m` is not evaluated in it.
+pub flow tilde_chosen_and_default_arm(x: U32 at sample) -> U32 at sample {
+  match~ THREE {
+    n if n > 2 => prev~(x) + (if n == 3 { x / n } else { x }),
+    m => prev~(x) + (if m != 0 { x / m } else { x }),
+  }
+}
+
+pub flow tilde_later_guard_not_evaluated(x: U32 at sample) -> U32 at sample {
+  match~ THREE {
+    3 => prev~(x) + 1,
+    _ if (BIG + 1) > 0 => prev~(x) + 2,
+    _ => prev~(x) + 3,
+  }
+}
+
+pub flow runtime_inside_constant(x: U32 at sample) -> U32 at sample {
+  if ON != 0 { if x > 1 { x + 10 } else { x } } else { x + (BIG + 1) }
+}
+
+pub flow constant_not_taking_inside_runtime(x: U32 at sample) -> U32 at sample {
+  if x > 1 { if OFF != 0 { x + (BIG + 1) } else { x } } else { 0 }
+}
+
+pub flow constant_taking_inside_runtime(x: U32 at sample) -> U32 at sample {
+  if x > 1 { if ON != 0 { x + (BIG + 1) } else { x } } else { 0 }
+}
+
+test "a match~ with a guard that holds and an arm that is not taken, with the default binding" {
+  // 3 and 6 divided by n = 3 are 1 and 2, and the previous x is 0 and 3. The guard `_ if …` after arm 1 is not evaluated: 5 and 6 give 1 and 6.
+  let xs: [U32; 2] = [3, 6]
+  let a = tilde_chosen_and_default_arm.render(xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 5
+  let ys: [U32; 2] = [5, 6]
+  let b = tilde_later_guard_not_evaluated.render(ys, 8.0)
+  assert b.out[0] == 1
+  assert b.out[1] == 6
+}
+
+test "a condition of the frame inside a constant condition, and a constant condition inside a condition of the frame" {
+  let xs: [U32; 2] = [1, 2]
+  let a = runtime_inside_constant.render(xs, 8.0)
+  assert a.out[0] == 1
+  assert a.out[1] == 12
+  let b = constant_not_taking_inside_runtime.render(xs, 8.0)
+  assert b.out[0] == 0
+  assert b.out[1] == 2
+}
+
+test "a constant condition inside a condition of the frame that takes the part that fails: the frame that reaches it panics" {
+  let xs: [U32; 2] = [1, 2]
+  let o = constant_taking_inside_runtime.render(xs, 8.0) //~ PANIC "a constant condition inside a condition of the frame that takes the part that fails: the frame that reaches it panics"
+  assert o.out[0] == 0
+}

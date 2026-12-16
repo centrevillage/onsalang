@@ -54,6 +54,11 @@ pub fn evaluate(
             Ok(slot) => {
                 outcomes[i] = Outcome::Value(record(module, &mut table, c, &slot.borrow()));
             }
+            Err(Failure::Panic(p)) if c.kind == ConstKind::Clock && p.origin == onsa_core::PanicOrigin::Untaken => {
+                failed[i] = false;
+                outcomes[i] = Outcome::Skipped;
+                *interp.consts[i].borrow_mut() = ConstState::Skipped;
+            }
             Err(Failure::Panic(p)) => diagnostics.push(initializer_panic(c, &p)),
             Err(Failure::Unsupported(u)) => {
                 onsa_diag::internal::bug(Some(u.span), "unsupported use missed before constant evaluation")

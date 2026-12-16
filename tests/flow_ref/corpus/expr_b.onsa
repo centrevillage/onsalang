@@ -1,8 +1,8 @@
-// A fixed input (W7-19 U4), drawn with seed 20261102, 119 flows of 260 drawn, typed expressions of W7-01 U3. It is not made again: no script of it is kept.
+// A fixed input (W7-19 U4), drawn with seed 20261102, 117 flows of 260 drawn, typed expressions of W7-01 U3. It is not made again: no script of it is kept.
 // The inputs are fixed; the tests have no assert (the evaluator and the interpreter are compared by
 // crates/onsa_tests/tests/flow_ref.rs). A case that panics in the interpreter is its own marked test.
-// Left out: the flows `onsa check` refuses, and these, whose constant-clock expression panics (E0419, §11.3: the expression of the constant clock that no `sample` value is in, a part of an expression too, is evaluated at compile time, W9-12 B5'):
-// f7,f8,f10,f12,f16,f26,f29,f32,f36,f53,f57,f66,f67,f68,f71,f79,f87,f96,f106,f123,f158,f170,f173,f184,f204,f214,f220,f222,f230,f235,f247,f259
+// Left out: the flows `onsa check` refuses, and these, whose constant-clock expression panics (E0419, §11.3: the expression of the constant clock that no `sample` value is in, a part of an expression too, is evaluated at compile time, W9-12 B5', and one that a constant condition takes is too, B6a; f3, f46 and f190 are in negative/flow_const_cond_panics.onsa):
+// f7,f8,f10,f12,f16,f26,f29,f32,f36,f46,f53,f57,f66,f67,f68,f71,f79,f87,f96,f106,f123,f158,f170,f173,f184,f190,f204,f214,f220,f222,f230,f235,f247,f259
 
 flow f4(a: U8 at sample) -> U32 at sample {
   let w2: U32 = a as U32
@@ -33,7 +33,6 @@ flow f39(a: Bool at sample) -> I16 at sample { { -({ if a { (100 +% -32768) << 1
 flow f40(a: I32 at sample) -> Bool at sample { true == ((-(-128) & (7 << 2)) > -128 / 1 * -0) }
 flow f43(a: I32 at sample) -> U32 at sample { ({ ({ if true { 10 } else { 2 } }) + 1 - 1 -| (if true { 4294967295 } else { 10 }) }) | (!(2147483647 & ({ 0 })) +% 100) }
 flow f45(a: Bool at sample) -> I16 at sample { { if a { ({ (if a { 2 } else { -32768 }) + (0 | 10) }) << 17 } else { -(((0 & 100) - (if a { 32767 } else { -32768 })) * (1 + ((-32768) % 10))) } } }
-flow f46(a: Bool at sample) -> U8 at sample { if true { !({ 127 + 255 +% 255 +% 255 }) } else { (!(7 +| 0) ^ 0) +% (if !false || (!a) { !(if true { 100 } else { 7 }) } else { (if a { 7 } else { 10 }) +| 127 *| 0 }) } }
 flow f47(a: U32 at sample) -> U32 at sample { if (({ (100 +% 10) <= -1 }) || true || true || (false && false)) && ((a as F64) * 2.5 / 3.141592653589793 - 9007199254740993.0 < -(a as F64)) { a } else { !(a % ((a as U32) % ({ 4294967295 }))) >> 0 } }
 flow f49(a: U64 at sample) -> F32 at sample { 1.0 }
 flow f50(a: U64 at sample) -> Bool at sample {
@@ -140,10 +139,6 @@ flow f187(a: F64 at sample) -> I16 at sample {
   v1 as I16
 }
 flow f188(a: F32 at sample) -> I16 at sample { (1 ^ 0) & ((if false { 16383 } else { 7 }) +% (0 & 16383)) }
-flow f190(a: U8 at sample) -> U16 at sample {
-  let w1: U16 = a as U16
-  (if (false && false) || !true { if false { w1 - 65535 } else { w1 << 15 } } else { ({ 7 }) +| 32767 + 65535 }) | (((if true { w1 } else { 32767 }) >> 17) ^ ((w1 * 0) -| (w1 & w1)))
-}
 flow f191(a: F64 at sample) -> I8 at sample { 100 }
 flow f192(a: Bool at sample) -> I8 at sample { -(-({ if 2 < 2 *% 1 { { if a { 100 } else { 63 } } } else { if -32768 == 2 { if false { 7 } else { -128 } } else { 63 } } })) }
 flow f193(a: Bool at sample) -> F64 at sample { { if if a { true } else { true } { 2.5 - ((if a { 0.0 } else { -1e300 }) % (1.0 % 0.30000000000000004)) } else { -(if a { 1.0 } else { 0.1 }) * (if a || true { 0.30000000000000004 * 2.5 } else if if a { false } else if false { a } else { a } { -(-1e300) } else { if false { -1e300 } else { 1.0 } }) } } }
@@ -269,10 +264,6 @@ test "f43" {
 test "f45 panics" {
   let x0: [Bool; 1] = [true]
   let _ = f45.render(x0, 8.0) //~ PANIC "f45 panics"
-}
-test "f46 panics" {
-  let x0: [Bool; 1] = [true]
-  let _ = f46.render(x0, 8.0) //~ PANIC "f46 panics"
 }
 test "f47" {
   let x0: [U32; 6] = [0, 4294967295, 0, 4294967294, 0, 1302601824]
@@ -545,10 +536,6 @@ test "f187" {
 test "f188" {
   let x0: [F32; 6] = [F32.from_bits(34897367), F32.from_bits(1056964608), F32.from_bits(2139095039), F32.from_bits(4286578688), F32.from_bits(1095456358), F32.from_bits(3212836864)]
   let _ = f188.render(x0, 8.0)
-}
-test "f190 panics" {
-  let x0: [U8; 1] = [1]
-  let _ = f190.render(x0, 8.0) //~ PANIC "f190 panics"
 }
 test "f191" {
   let x0: [F64; 6] = [F64.from_bits(18442240474082181120), F64.from_bits(0), F64.from_bits(9218868437227405311), F64.from_bits(9218868437227405312), F64.from_bits(9223372036854775808), F64.from_bits(12859176178183918420)]

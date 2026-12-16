@@ -1,0 +1,218 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§9.2", "§6.6", "§18.1"]
+
+// W9-12 B6a/t, S-888 (c'), S-146, S-1157 (spec §11.3): an expression of the constant clock in a position of a condition (a branch of an `if`, the right of `&&` / `||`, an arm and a guard of a `match`, a later
+// condition of an `if~`, a guard of a `match~`) is evaluated at compile time where the conditions on the way to it are all constants and hold ("条件が全て定数なら取られない枝は評価しない"), and its panic is E0419 at it
+// (§6.6), `panic("…")` of a branch too (§9.2). Each flow has one failing expression (the marker is on its line, on the guard for a `match~`); the others in it are in branches not taken or under a condition that failed,
+// where nothing is said (§18.1). `x` is the `sample` input, so the expression with it is no constant as a whole and its constant part is what is evaluated. Not here: calls (B7) and conditions of the other stages (B6b).
+
+use std.test.gen
+
+pub enum Mode { Off, Gain(U32), Trim(U32) }
+
+pub struct Pair { a: U32, b: U32 }
+
+const ON: U32 = 1
+const OFF: U32 = 0
+const ZERO: U32 = 0
+const THREE: U32 = 3
+const BIG: U32 = 4294967295
+const MANY: U32 = 1100000
+const SOME5: Option[U32] = Some(5)
+const SOME0: Option[U32] = Some(0)
+const TRIM0: Mode = Mode.Trim(0)
+const P55: Pair = Pair { a: 5, b: 5 }
+
+pub flow if_then_taken(x: U32 at sample) -> U32 at sample {
+  if ON != 0 { panic("on") } else { x } //~ E0419
+}
+
+pub flow if_else_taken(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 { x } else { x + (BIG + 1) } //~ E0419
+}
+
+pub flow else_if_taken(x: U32 at sample) -> U32 at sample {
+  let y = if OFF != 0 { x + (BIG + 1) } else if ON != 0 { x * (BIG + 1) } else { x + (BIG + 1) } //~ E0419
+  y + 1
+}
+
+pub flow and_right(x: U32 at sample) -> U32 at sample {
+  if ON != 0 && x > (BIG + 1) { 1 } else { 0 } //~ E0419
+}
+
+pub flow or_right(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 || x > (BIG + 1) { 1 } else { 0 } //~ E0419
+}
+
+pub flow nested_inner_taken(x: U32 at sample) -> U32 at sample {
+  if ON != 0 {
+    if ON != 0 { x + (BIG + 1) } else { x } //~ E0419
+  } else {
+    if ON != 0 { x + (BIG + 1) } else { x + (BIG + 1) }
+  }
+}
+
+pub flow nested_inner_condition(x: U32 at sample) -> U32 at sample {
+  if ON != 0 { if x > (BIG + 1) { 1 } else { 0 } } else { 2 } //~ E0419
+}
+
+pub flow if_tilde_second_condition(x: U32 at sample) -> U32 at sample {
+  if~ OFF != 0 { prev~(x) } else if (BIG + 1) > 0 { prev~(x) + 1 } else { prev~(x) + 2 } //~ E0419
+}
+
+pub flow match_guard_reached(x: U32 at sample) -> U32 at sample {
+  match THREE {
+    3 if (BIG + 1) > 0 => x, //~ E0419
+    _ => x + 1,
+  }
+}
+
+pub flow match_later_arm_taken(x: U32 at sample) -> U32 at sample {
+  match THREE {
+    1 => x + (BIG + 1),
+    n if n > 5 => x + 100 / (n - 3),
+    _ => x + (BIG + 1), //~ E0419
+  }
+}
+
+pub flow match_binding_read(x: U32 at sample) -> U32 at sample {
+  match SOME0 {
+    Some(v) => x + 100 / v, //~ E0419
+    None => x,
+  }
+}
+
+pub flow match_or_pattern_binding(x: U32 at sample) -> U32 at sample {
+  match TRIM0 {
+    Mode.Gain(g) | Mode.Trim(g) => x + 100 / g, //~ E0419
+    Mode.Off => x,
+  }
+}
+
+pub flow match_inner_reads_outer_binding(x: U32 at sample) -> U32 at sample {
+  match SOME5 {
+    Some(a) => match P55 {
+      Pair { a: _, b: q } => x + 100 / (a - q), //~ E0419
+    },
+    None => x,
+  }
+}
+
+pub flow match_guard_fails_the_arms_below_are_silent(x: U32 at sample) -> U32 at sample {
+  match SOME5 {
+    Some(v) if 100 / (v - 5) > 0 => { //~ E0419
+      x + (BIG + 1)
+    },
+    Some(_) => x + (BIG + 1),
+    None => x + (BIG + 1),
+  }
+}
+
+pub flow tilde_guard_reads_the_binding(x: U32 at sample) -> U32 at sample {
+  match~ THREE {
+    n if 100 / (n - 3) > 0 => prev~(x), //~ E0419
+    _ => prev~(x) + 1,
+  }
+}
+
+pub flow tilde_guard_does_not_read_a_binding(x: U32 at sample) -> U32 at sample {
+  match~ THREE {
+    1 => prev~(x),
+    _ if (BIG + 1) > 0 => prev~(x) + 1, //~ E0419
+    _ => prev~(x) + 2,
+  }
+}
+
+// The arm `n` is not taken, so `n` is 0 there (§11.5) and the condition of the inner `if`, the only reader of `n`, holds in it.
+pub flow tilde_binding_read_by_an_inner_condition(x: U32 at sample) -> U32 at sample {
+  match~ THREE {
+    3 => prev~(x),
+    n => prev~(x) + (if n == 0 { x + (BIG + 1) } else { x }), //~ E0419
+  }
+}
+
+// One error, though the body is of two replicas.
+pub flow par_tilde_body(x: U32 at sample) -> U32 at sample {
+  let ys = par~ j in 0 ..< 2 {
+    prev~(x) + (if ON != 0 { x + (BIG + 1) } else { x }) //~ E0419
+  }
+  ys[0] + ys[1]
+}
+
+pub flow in_a_delay_operand(x: U32 at sample) -> U32 at sample {
+  prev~(if ON != 0 { x + (BIG + 1) } else { x }) //~ E0419
+}
+
+// One error for an expression that two stages read.
+pub flow read_by_two_stages(x: U32 at sample, p: U32 at block) -> U32 at sample {
+  let y = if ON != 0 { p + (BIG + 1) } else { p } //~ E0419
+  let z = y + 1
+  x + y + z
+}
+
+pub flow two_failures(x: U32 at sample) -> U32 at sample {
+  let a = if ON != 0 { x + (BIG + 1) } else { x } //~ E0419
+  let b = if OFF != 0 { x } else { x * (BIG + 1) } //~ E0419
+  a + b
+}
+
+// 1,100,000 leaves are more than the 1,048,576 steps of an entry (§12.5): E0419 where the branch is taken, none where it is not (hoist_cond_const_values.onsa).
+pub flow steps_exceeded_where_taken(x: U32 at sample) -> U32 at sample {
+  if ON != 0 { x + [1; MANY][0] } else { x } //~ E0419
+}
+
+// A condition that failed has nothing said under it, and what it reads that failed is said once, where it is.
+const CYCLE: U32 = cycle_back() //~ E0312
+
+fn cycle_back() -> U32 {
+  CYCLE + 1
+}
+
+fn digit(n: U32) -> U32 {
+  let _ = gen.u32(0, n) //~ E0200
+  n
+}
+
+const GEN: U32 = digit(1)
+
+pub flow condition_panics(x: U32 at sample) -> U32 at sample {
+  if 10 / ZERO > 0 { x + (BIG + 1) } else { x + (BIG + 1) } //~ E0419
+}
+
+pub flow condition_reads_a_cycle(x: U32 at sample) -> U32 at sample {
+  if CYCLE != 0 { x + (BIG + 1) } else { x + (BIG + 1) }
+}
+
+pub flow condition_reads_what_the_evaluator_does_not_give(x: U32 at sample) -> U32 at sample {
+  if GEN != 0 { x + (BIG + 1) } else { x + (BIG + 1) }
+}
+
+// A branch that is not taken is reached all the same (§6.6, §15.2: "評価がその道を通るかは見ない"): the flow that `LOOP` runs reads `LOOP` in a branch that does not run (E0312), and calls a function
+// that uses a generator the evaluator does not give in another one (E0200 at the use).
+const LOOP: U32 = loop_via_a_flow() //~ E0312
+
+fn loop_via_a_flow() -> U32 uses {Alloc} {
+  let xs: [U32; 1] = [1]
+  let o = in_a_dead_branch.render(xs, 8.0)
+  o.out[0]
+}
+
+fn digit_two(n: U32) -> U32 {
+  let _ = gen.u32(1, n) //~ E0200
+  n
+}
+
+pub flow in_a_dead_branch(x: U32 at sample) -> U32 at sample {
+  if OFF != 0 { x + LOOP } else { x + (if OFF != 0 { digit_two(1) } else { 0 }) }
+}
+
+// The flows of the corpus of the evaluator (expr_a, expr_b) that a constant condition takes into a panic.
+flow corpus_f3(a: U8 at sample) -> U16 at sample { (if 100 + 1073741823 <= (if false { 10 } else { 2147483647 }) { (0 * 32767) >> 2147483647 } else { a as U16 }) % (!(0 % 65535 % 7)) } //~ E0419
+
+flow corpus_f46(a: Bool at sample) -> U8 at sample { if true { !({ 127 + 255 +% 255 +% 255 }) } else { (!(7 +| 0) ^ 0) +% (if !false || (!a) { !(if true { 100 } else { 7 }) } else { (if a { 7 } else { 10 }) +| 127 *| 0 }) } } //~ E0419
+
+flow corpus_f190(a: U8 at sample) -> U16 at sample {
+  let w1: U16 = a as U16
+  (if (false && false) || !true { if false { w1 - 65535 } else { w1 << 15 } } else { ({ 7 }) +| 32767 + 65535 }) | (((if true { w1 } else { 32767 }) >> 17) ^ ((w1 * 0) -| (w1 & w1))) //~ E0419
+}

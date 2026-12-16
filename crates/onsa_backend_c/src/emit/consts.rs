@@ -116,7 +116,7 @@ pub(super) fn array_init(cx: &Cx, ty: CTy, parts: &[String]) -> String {
 /// A zero of the type `ty` as a C initializer, braced to its first scalar:
 /// down the first parts in a loop, so a chain of declarations takes no stack
 /// of Rust (R-319).
-fn zero(cx: &Cx, mut ty: CTy) -> String {
+pub(super) fn zero(cx: &Cx, mut ty: CTy) -> String {
     let (mut open, mut closes) = (String::new(), 0);
     let last = loop {
         let (head, braces, next) = match cx.kind(ty) {
