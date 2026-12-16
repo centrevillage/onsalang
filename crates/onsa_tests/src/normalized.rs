@@ -55,6 +55,9 @@ pub const SAMPLED: &[&str] = &[
     "overwrite_two_indices_run",
 ];
 
+/// The end of the message of an initializer over the limit of its steps (§12.5).
+const STEPS: &str = "the evaluation exceeded the step limit of 1048576";
+
 /// The end of the record of a test that passed (its failure, `None`).
 pub const PASSED: &str = " None";
 
@@ -84,6 +87,7 @@ pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, S
     if !analyzed.diagnostics.is_empty() {
         return Ok(None);
     }
+    let over = std::cell::Cell::new(false);
     let run = |skip_normalize| {
         let purpose = if skip_normalize { onsa_driver::Purpose::TestUnnormalized } else { onsa_driver::Purpose::Test };
         let sources = &loaded.sources;
@@ -91,7 +95,10 @@ pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, S
         let entered = times.phases.iter().find(|p| p.0 == onsa_diag::timing::Phase::Normalize).map_or(0, |p| p.2);
         let module = match module {
             Ok(m) => m,
-            Err(LowerError::Diagnostics(d)) => return Ok((vec![onsa_diag::to_text(sources, &d)], None)),
+            Err(LowerError::Diagnostics(d)) => {
+                over.set(d.iter().all(|d| d.message.ends_with(STEPS)));
+                return Ok((vec![onsa_diag::to_text(sources, &d)], None));
+            }
             Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
         };
         let report = match onsa_driver::run_tests(sources, &module, &onsa_driver::TestOptions::default()) {
@@ -107,6 +114,12 @@ pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, S
     let (before, skipped) = run(true)?;
     if entered.is_some_and(|n| n != 1) || skipped.is_some_and(|n| n != 0) {
         return Err(format!("{path}: the stage ran {entered:?} and {skipped:?} times (1 and 0 expected)"));
+    }
+    // Only the normal form passes an aggregate by its address (R-383): before
+    // it each argument is copied, and the copies alone can pass the limit of
+    // the steps of a constant (S-1352). No record to compare.
+    if entered.is_some() && skipped.is_none() && over.get() {
+        return Ok(None);
     }
     if normal != before {
         let differ: Vec<_> = normal.iter().zip(&before).filter(|(a, b)| a != b).collect();

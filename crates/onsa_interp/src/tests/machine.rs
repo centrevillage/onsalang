@@ -542,3 +542,276 @@ fn index_call_resumes_the_remaining_arguments() {
         assert_eq!(Interp::new(&m).call(FnId(0), vec![]).map(as_i128), Ok(42));
     });
 }
+
+#[test]
+fn primitives_and_soft_calls_on_256_kib() {
+    on_stack(|| {
+        let mut m = recursion_under(Level::Min, 4000);
+        let float = f64_(0.0).ty;
+        let key = (MathFn::Sin, FloatKind::F64);
+        let soft = prim(Prim::Math(key.0, key.1), float, vec![f64_(2.0)]);
+        // A stand-in for the linked body, with another 127 calls below it.
+        let descent = st(StmtKind::Expr(call(0, vec![int(IntKind::U32, 126)])));
+        let mut f = function(&[float], vec![descent], Expr::new(float, sp(), ExprKind::Local(LocalId(0))));
+        f.params.push(Param { local: LocalId(0), mode: Mode::Borrow, ty: float });
+        m.soft.insert(key, FnId(1));
+        m.fns.push(f);
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(256 << 10)
+                .spawn_scoped(scope, || {
+                    let it = Interp::new(&m);
+                    let args = vec![ArgVal::Val(Value::U32(128))];
+                    assert!(matches!(it.machine_body(FnId(0), args), Ok(Value::U32(0))));
+                    it.steps.set(Some(128));
+                    assert!(matches!(it.machine_expr(&soft), Ok(Value::F64(2.0))));
+                    assert_eq!(it.steps.get(), Some(0));
+                    assert_eq!(it.depth.get(), 0);
+                })
+                .unwrap()
+                .join()
+                .unwrap();
+        });
+    });
+}
+
+#[test]
+fn jumps_discard_earlier_primitive_arguments() {
+    on_stack(|| {
+        for panic in [true, false] {
+            let mut m = Module::default();
+            m.messages.push("arg".into());
+            let exit = if panic {
+                ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: vec![] }
+            } else {
+                ExprKind::Block(body(StmtKind::Return(Some(int(IntKind::U32, 7)))))
+            };
+            let args = vec![zero(), Expr::new(u32_(), sp(), exit)];
+            m.fns.push(function(&[], vec![], prim(Prim::IntMin(IntKind::U32), u32_(), args)));
+            let it = Interp::new(&m);
+            let r = it.machine_expr(&call(0, vec![]));
+            if panic {
+                let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
+                assert_eq!(p.message, "arg");
+                assert_eq!(p.calls.len(), 1);
+            } else {
+                assert_eq!(r.map(as_i128).unwrap(), 7);
+            }
+            assert_eq!(it.depth.get(), 0);
+        }
+    });
+}
+
+fn local(t: CTy, i: u32) -> Expr {
+    Expr::new(t, sp(), ExprKind::Local(LocalId(i)))
+}
+
+fn index(t: CTy, x: Expr, i: Expr) -> Expr {
+    Expr::new(t, sp(), ExprKind::Index { base: Box::new(x), index: Box::new(i), bounds: Bounds::Checked })
+}
+
+fn switch(x: Expr, stmts: Vec<Stmt>) -> Expr {
+    let arms = vec![(0, value_block(stmts, zero()))];
+    Expr::new(u32_(), sp(), ExprKind::Switch { scrutinee: Box::new(x), arms, default: None })
+}
+
+// §12.5. Only the initializer under test draws on this budget.
+fn check_steps(m: &mut Module, f: FnDef, cost: u32) {
+    let g = FnId(m.fns.len() as u32);
+    m.fns.push(f);
+    for old in [true, false] {
+        let it = Interp::new(m);
+        for i in 0..m.consts.len() {
+            it.eval_const(ConstId(i as u32)).unwrap();
+        }
+        it.steps.set(Some(1 << 20));
+        let r = if old { it.run_body(g, vec![]) } else { it.machine_body(g, vec![]) };
+        r.unwrap();
+        assert_eq!(it.steps.take(), Some((1 << 20) - cost), "old={old}, {:?}", m.fn_(g).body);
+    }
+    m.fns.pop();
+}
+
+#[test]
+fn steps_for_reads_borrows_and_temporaries() {
+    on_stack(|| {
+        let mut m = Module { form: verify::Form::Normal, ..Default::default() };
+        let pair = m.tys.intern(TyKind::Tuple(Box::new([u32_(); 2])));
+        let row = m.tys.intern(TyKind::Array(pair, 3));
+        let span = m.tys.intern(TyKind::Span(pair));
+        let buf = m.tys.intern(TyKind::Buf(u32_()));
+        let en = m.tys.intern(TyKind::Enum(TypeId(0)));
+        let rec = m.tys.intern(TyKind::Struct(TypeId(1)));
+        let fun = m.tys.intern(TyKind::Closure(Box::new(FnSig { params: vec![], ret: u32_() })));
+        let variants = vec![("A".into(), vec![pair]), ("B".into(), vec![row])];
+        m.types.push(TypeDef { name: "E".into(), kind: TypeDefKind::Enum { variants } });
+        let fields = vec![("r".into(), row), ("x".into(), u32_())];
+        m.types.push(TypeDef { name: "R".into(), kind: TypeDefKind::Struct { fields } });
+        let p = Expr::new(pair, sp(), ExprKind::Tuple(vec![zero(), zero()]));
+        let a = Expr::new(row, sp(), ExprKind::Array(vec![p.clone(); 3]));
+        let v = Expr::new(en, sp(), ExprKind::Variant { ty: TypeId(0), tag: 0, fields: vec![p] });
+        let fields = vec![(0, a.clone()), (1, zero())];
+        let r = Expr::new(rec, sp(), ExprKind::Struct { ty: TypeId(1), fields });
+        m.consts.push(ConstDef::new("K".into(), rec, sp(), DefId(0), ConstInit::Expr(r.clone())));
+        for mode in [Mode::Borrow, Mode::Move] {
+            let mut f = function(&[row], vec![], zero());
+            f.params.push(Param { local: LocalId(0), mode, ty: row });
+            m.fns.push(f);
+        }
+        m.fill_all_facts();
+        let field = |x| Expr::new(row, sp(), ExprKind::Field { base: Box::new(x), index: 0 });
+        let payload = |x| Expr::new(pair, sp(), ExprKind::Payload { base: Box::new(x), tag: 0, index: 0 });
+        let k = Expr::new(rec, sp(), ExprKind::Const(ConstId(0)));
+        let view = Expr::new(span, sp(), ExprKind::SpanOf(Box::new(field(k.clone()))));
+        let bind = st(StmtKind::Let(LocalId(5), payload(local(en, 1))));
+        let caps = vec![local(row, 0)];
+        let closure = Expr::new(fun, sp(), ExprKind::Closure { fn_: FnId(0), caps });
+        let drop = StmtKind::Drop { place: Place::Local(LocalId(0)), when: DropWhen::Sure, via: Some(FnId(1)) };
+        let take = Expr::new(row, sp(), ExprKind::Move(Place::Local(LocalId(0))));
+        let copy = Expr::new(row, sp(), ExprKind::Dup(Place::Local(LocalId(0))));
+        let first = |e| Expr::new(u32_(), sp(), ExprKind::Field { base: Box::new(e), index: 0 });
+        // A statement that drops its value copies none of it.
+        let unread = |e| Expr::new(Types::UNIT, sp(), ExprKind::Block(body(StmtKind::Expr(e))));
+        let alloc = prim(Prim::BufZeroed, buf, vec![zero()]);
+        let init: Vec<_> = [a.clone(), v.clone(), r.clone(), view.clone(), alloc]
+            .into_iter()
+            .enumerate()
+            .map(|(i, x)| st(StmtKind::Let(LocalId(i as u32), x)))
+            .collect();
+        for (expr, cost) in [
+            (local(row, 0), 6),
+            (local(en, 1), 7),
+            (local(rec, 2), 7),
+            (copy, 6),
+            (field(local(rec, 2)), 6),
+            (index(pair, local(row, 0), zero()), 2),
+            (payload(local(en, 1)), 2),
+            (switch(local(en, 1), vec![bind]), 2),
+            (call(1, vec![local(row, 0)]), 1 + 6),
+            (take, 6),
+            (Expr::new(Types::UNIT, sp(), ExprKind::Block(body(drop))), 6 + 1),
+            (k.clone(), 7),
+            (field(k.clone()), 6),
+            (index(pair, a, zero()), 0),
+            (field(r), 0),
+            (payload(v), 0),
+            (local(span, 3), 0),
+            (local(buf, 4), 0),
+            (closure, 0),
+            (switch(local(en, 1), vec![]), 0),
+            (view, 0),
+            (call(0, vec![field(k.clone())]), 1),
+            (first(payload(local(en, 1))), 0),
+            (unread(local(rec, 2)), 0),
+            (unread(field(k.clone())), 0),
+            (unread(index(pair, field(k), zero())), 0),
+        ] {
+            check_steps(&mut m, function(&[row, en, rec, span, buf, pair], init.clone(), expr), cost);
+        }
+    });
+}
+
+fn bulk(op: Prim, dst: Expr, src: Expr) -> Expr {
+    let args = vec![Arg { mode: Mode::Inout, expr: dst }, Arg { mode: Mode::Borrow, expr: src }];
+    Expr::new(Types::UNIT, sp(), ExprKind::Prim { prim: op, args })
+}
+
+#[test]
+fn steps_for_sequence_primitives() {
+    on_stack(|| {
+        let mut m = Module { form: verify::Form::Normal, ..Default::default() };
+        let pair = m.tys.intern(TyKind::Tuple(Box::new([u32_(); 2])));
+        let en = m.tys.intern(TyKind::Enum(TypeId(0)));
+        let variants = vec![("A".into(), vec![]), ("B".into(), vec![pair])];
+        m.types.push(TypeDef { name: "E".into(), kind: TypeDefKind::Enum { variants } });
+        let p = Expr::new(pair, sp(), ExprKind::Tuple(vec![zero(), zero()]));
+        let e = Expr::new(en, sp(), ExprKind::Variant { ty: TypeId(0), tag: 0, fields: vec![] });
+        for (x, cost) in [(f32_(1.0), 3), (zero(), 3), (p, 6), (e, 9)] {
+            let row = m.tys.intern(TyKind::Array(x.ty, 3));
+            let span = m.tys.intern(TyKind::Span(x.ty));
+            let a = Expr::new(row, sp(), ExprKind::Array(vec![x.clone(); 3]));
+            let view = |i| Expr::new(span, sp(), ExprKind::SpanOf(Box::new(local(row, i))));
+            m.fill_all_facts();
+            let mut ops = vec![(Prim::Fill, x.clone()), (Prim::CopyFrom, view(1))];
+            if x.ty != en && x.ty != pair {
+                ops.push((Prim::AddFrom, view(1)));
+            }
+            for (op, rhs) in ops {
+                let init = [0, 1].map(|i| st(StmtKind::Let(LocalId(i), a.clone())));
+                check_steps(&mut m, function(&[row; 2], init.into(), bulk(op, view(0), rhs)), cost);
+            }
+        }
+
+        let float = f32_(0.0).ty;
+        let buf = m.tys.intern(TyKind::Buf(float));
+        let array = m.tys.intern(TyKind::Array(float, 3));
+        let span = m.tys.intern(TyKind::Span(float));
+        let a = Expr::new(array, sp(), ExprKind::Array(vec![f32_(2.0); 3]));
+        m.consts.push(ConstDef::new("K".into(), array, sp(), DefId(0), ConstInit::Expr(a)));
+        m.fill_all_facts();
+        let k = Expr::new(array, sp(), ExprKind::Const(ConstId(0)));
+        let s = Expr::new(span, sp(), ExprKind::SpanOf(Box::new(k)));
+        // Exercise the shared-root fast path even for two views of K
+        // (V-05 excludes this destination in verified Core).
+        check_steps(&mut m, function(&[], vec![], bulk(Prim::CopyFrom, s.clone(), s)), 3);
+        let alloc = prim(Prim::BufZeroed, buf, vec![int(IntKind::U32, 3)]);
+        let init = vec![st(StmtKind::Let(LocalId(0), alloc))];
+        let add = bulk(Prim::AddFrom, local(buf, 0), local(buf, 0));
+        check_steps(&mut m, function(&[buf], init, add), 3 + 3);
+
+        for old in [true, false] {
+            for op in [Prim::CopyFrom, Prim::AddFrom] {
+                let mut f = function(&[buf; 2], vec![], bulk(op, local(buf, 0), local(buf, 1)));
+                f.params = [0, 1].map(|i| Param { local: LocalId(i), mode: Mode::Borrow, ty: buf }).into();
+                m.fns.push(f);
+                let it = Interp::new(&m);
+                for (n, message) in [(2, "span lengths differ"), (3, "step limit")] {
+                    let slot = |x, len| crate::value::slot(Value::Array(crate::ArrayData::F32(vec![x; len])));
+                    let dst = slot(1.0, 3);
+                    let args = [dst.clone(), slot(2.0, n)].map(|b| ArgVal::Val(Value::Buf(b))).into();
+                    it.steps.set(Some(2));
+                    let r = if old { it.run_body(FnId(0), args) } else { it.machine_body(FnId(0), args) };
+                    let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
+                    assert!(p.message.contains(message), "{p:?}");
+                    assert_eq!(it.steps.take(), Some(2));
+                    assert!(
+                        matches!(dst.replace(Value::Unit), Value::Array(crate::ArrayData::F32(xs)) if xs == [1.0; 3])
+                    );
+                }
+                m.fns.pop();
+            }
+        }
+    });
+}
+
+#[test]
+fn repeated_table_lookups_and_switches_fit_the_initializer_budget() {
+    on_stack(|| {
+        let mut m = Module { form: verify::Form::Normal, ..Default::default() };
+        let row = m.tys.intern(TyKind::Array(u32_(), 1024));
+        let span = m.tys.intern(TyKind::Span(u32_()));
+        let en = m.tys.intern(TyKind::Enum(TypeId(0)));
+        let variants = vec![("A".into(), vec![row])];
+        m.types.push(TypeDef { name: "E".into(), kind: TypeDefKind::Enum { variants } });
+        let table = Expr::new(row, sp(), ExprKind::Repeat { elem: Box::new(zero()), n: 1024 });
+        m.consts.push(ConstDef::new("K".into(), row, sp(), DefId(0), ConstInit::Expr(table.clone())));
+        m.fill_all_facts();
+        for t in [span, row] {
+            let mut f = function(&[t, u32_()], vec![], index(u32_(), local(t, 0), u32_local(1)));
+            f.params = [t, u32_()]
+                .into_iter()
+                .enumerate()
+                .map(|(i, ty)| Param { local: LocalId(i as u32), mode: Mode::Borrow, ty })
+                .collect();
+            m.fns.push(f);
+        }
+        let k = Expr::new(row, sp(), ExprKind::Const(ConstId(0)));
+        let v = Expr::new(en, sp(), ExprKind::Variant { ty: TypeId(0), tag: 0, fields: vec![table] });
+        let init = st(StmtKind::Let(LocalId(1), v));
+        let view = Expr::new(span, sp(), ExprKind::SpanOf(Box::new(k.clone())));
+        let lookups = [call(0, vec![view, u32_local(0)]), call(1, vec![k, u32_local(0)]), switch(local(en, 1), vec![])];
+        let body = Block { stmts: lookups.map(|x| st(StmtKind::Expr(x))).into(), value: None };
+        let range = st(StmtKind::for_excluded(LocalId(0), zero(), int(IntKind::U32, 1024), body));
+        check_steps(&mut m, function(&[u32_(), en], vec![init, range], zero()), 1024 + 1024 * 3);
+    });
+}

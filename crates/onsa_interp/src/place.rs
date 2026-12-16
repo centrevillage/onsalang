@@ -1,7 +1,7 @@
 //! Places: locals, projections, and the sequences a primitive reads or
 //! writes.
 
-use onsa_core::{Arg, Bounds, Expr, ExprKind, LocalId, Mode, Place};
+use onsa_core::{Bounds, CTy, Expr, ExprKind, LocalId, Place};
 use onsa_diag::Span;
 
 use crate::numeric::mismatch;
@@ -117,43 +117,29 @@ impl<'m> Interp<'m> {
         alts.get(i as usize).unwrap_or_else(|| internal(span, "the choice of a `Pick` past its alts"))
     }
 
-    /// The place `e` reads, with nothing of it copied (W8-04 U9): of a
-    /// place, the place; of a chain on a `const` (`Expr::const_chain`), the
-    /// place in the constant's value ([`Interp::const_place`]); else none,
-    /// a value to evaluate.
-    pub(super) fn chain_place(&self, f: &mut Frame, e: &Expr, span: Span) -> R<Option<PlaceRef>> {
-        if let Some(p) = e.as_place() {
-            return self.resolve_place(f, &p, span).map(Some);
-        }
-        if e.const_chain() {
-            return self.const_place(f, e).map(Some);
-        }
-        Ok(None)
-    }
-
-    /// The place of the chain `e` on a `const` in its value: the constant
-    /// first, then each link from the root out, an index evaluated then
-    /// checked at its element (§3.5, S-1274), as reading the value of each
-    /// link does, with the same message (`exec.rs::index_value`).
-    fn const_place(&self, f: &mut Frame, e: &Expr) -> R<PlaceRef> {
+    /// The place `e` reads, with nothing of it copied (W8-04 U9, S-1352): of a
+    /// chain of fields, indices and payloads on a local or on a `const`, its
+    /// root first, then each link out, an index evaluated then checked at its
+    /// element (§3.5, S-1274); else none, a value to evaluate.
+    pub(super) fn chain_place(&self, f: &mut Frame, e: &Expr) -> R<Option<PlaceRef>> {
         let span = e.span;
+        let base = match &e.kind {
+            ExprKind::Local(l) => return self.local_place(f, *l, span).map(Some),
+            ExprKind::Const(c) => return Ok(Some(PlaceRef { root: self.const_slot(*c)?, projs: Vec::new() })),
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } | ExprKind::Payload { base, .. } => base,
+            _ => return Ok(None),
+        };
+        let Some(r) = self.chain_place(f, base)? else { return Ok(None) };
         match &e.kind {
-            ExprKind::Const(c) => Ok(PlaceRef { root: self.const_slot(*c)?, projs: Vec::new() }),
-            ExprKind::Field { base, index } => {
-                let r = self.const_place(f, base)?;
-                self.project_field(r, *index, span)
-            }
-            ExprKind::Index { base, index, bounds } => {
-                let r = self.const_place(f, base)?;
+            ExprKind::Field { index, .. } => self.project_field(r, *index, span),
+            ExprKind::Index { index, bounds, .. } => {
                 let i = self.eval_u32(f, index)?;
                 self.project_index(r, i, *bounds, span)
             }
-            ExprKind::Payload { base, tag, index } => {
-                let r = self.const_place(f, base)?;
-                self.project_payload(r, *tag, *index, span)
-            }
-            _ => internal(span, "a chain on a constant expected"),
+            ExprKind::Payload { tag, index, .. } => self.project_payload(r, *tag, *index, span),
+            _ => unreachable!(),
         }
+        .map(Some)
     }
 
     /// Field `i` of the variant `tag` of the enum at `r`: of another variant,
@@ -308,10 +294,17 @@ impl<'m> Interp<'m> {
     /// The value at `r`, read by the node at `span`: one not yet written
     /// ([`Value::Unset`]), an internal error there; a whole value with a part
     /// not yet written is copied as it is (V-27).
-    pub(super) fn read(&self, r: &PlaceRef, span: Span) -> R<Value> {
+    pub(super) fn read(&self, r: &PlaceRef, ty: CTy, span: Span) -> R<Value> {
         let v = r.root.borrow();
         match Self::walk(&v, &r.projs) {
-            Some(Leaf::Val(x)) => Ok(written(x.clone(), span)),
+            Some(Leaf::Val(x)) => {
+                if self.steps.get().is_some()
+                    && matches!(x, Value::Array(_) | Value::Tuple(_) | Value::Struct(_) | Value::Enum { .. })
+                {
+                    self.spend(self.m.facts(ty).leaves, span)?;
+                }
+                Ok(written(x.clone(), span))
+            }
             Some(Leaf::F32(x)) => Ok(Value::F32(x)),
             None => internal(span, "dangling place"),
         }
@@ -333,20 +326,6 @@ impl<'m> Interp<'m> {
             },
             None => internal(span, "dangling place"),
         }
-    }
-
-    /// The sequence an expression denotes (a `Span` value, a `Buf`, or an
-    /// array place); temporaries are copied into a fresh slot.
-    pub(super) fn seq_of_arg(&self, f: &mut Frame, a: &Arg) -> R<SeqRef> {
-        let span = a.expr.span;
-        if a.mode == Mode::Inout
-            && let Some(p) = a.expr.as_place()
-        {
-            let r = self.resolve_place(f, &p, span)?;
-            return self.seq_of_place(r, span);
-        }
-        let v = self.eval(f, &a.expr)?;
-        self.seq_of_value(v, span)
     }
 
     pub(super) fn seq_of_place(&self, r: PlaceRef, span: Span) -> R<SeqRef> {

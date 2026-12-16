@@ -1,0 +1,267 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.5", "§6.6", "§5.3", "§12.7"]
+
+// What the evaluation of an initializer accepts when the plain way of writing makes no error (spec §12.5, S-237 (b), S-1352): the limit
+// of 1,048,576 steps counts the leaves of the values that are made, handled and copied, and a version has to count it in a way that a
+// table that is read by a function, a view of a table and a `match` of a value with a wide payload do not make an error. In each constant
+// the leaves that really move are a small multiple of the thousand elements of the table, far below the limit, but a table that is
+// copied at every read (a call that passes the table, a `match` that reads the whole value) would be more than a million leaves:
+//  - (a) a table of 1,024 constants is taken by a function as a `Span`, 1,024 times, to make another table;
+//  - (b) the same with a borrowed array parameter (`[U32; 1024]`, not a `Span`), 1,024 reads; the 1,024 leaves would be copied each time;
+//  - (c) a `match` of an enum with a payload of 1,500 leaves, in a loop of 1,000 rounds (the `match` reads the mark, not the payload);
+//  - (c2) the same with the wide payload inside another enum, whose patterns read the mark of the inner value (the local and the
+//    constant count the same);
+//  - (d) a table of 1,024 values of `sin` is filled in a loop and returned (S-1346: the calls inside the function of std are counted
+//    too, and a call of `sin` takes tens of steps).
+// The values are worked out by hand: the source table has `SRC[i] = 3 * i`, the reverse of it has `3 * (1023 - i)` at `i`, and the table of
+// sines has `sin(i * pi / 512)`. The leaves of the tables that are made are `1024`, so no case writes a sum of the table: the ends and the
+// middle are read. The bulk operations of a primitive over the limit are E0419 in negative/const_step_limit_bulk.onsa.
+
+use std.math.sin
+use std.dsp.test.assert_near
+
+pub enum Big {
+  Wide([U32; 1500]),
+  Narrow(U32),
+}
+
+fn make_src() -> [U32; 1024] {
+  var t: [U32; 1024] = [0; 1024]
+  for i in 0 ..< 1024 {
+    t[i] = i * 3
+  }
+  t
+}
+
+const SRC: [U32; 1024] = make_src()
+
+// ---- (a) a Span ----
+
+fn pick_span(t: Span[U32], i: U32) -> U32 {
+  t[i]
+}
+
+fn reverse_by_span(t: Span[U32]) -> [U32; 1024] {
+  var out: [U32; 1024] = [0; 1024]
+  for i in 0 ..< 1024 {
+    out[i] = pick_span(t, 1023 - i)
+  }
+  out
+}
+
+fn reverse_span_of_const() -> [U32; 1024] {
+  var out: [U32; 1024] = [0; 1024]
+  for i in 0 ..< 1024 {
+    out[i] = pick_span(SRC, 1023 - i)
+  }
+  out
+}
+
+// The constant is passed as a `Span` once, and the `Span` is passed on 1,024 times.
+const REV_SPAN: [U32; 1024] = reverse_by_span(SRC)
+
+// The constant is passed as a `Span` at each of the 1,024 reads.
+const REV_SPAN_DIRECT: [U32; 1024] = reverse_span_of_const()
+
+// ---- (b) a borrowed array ----
+
+fn pick_array(t: [U32; 1024], i: U32) -> U32 {
+  t[i]
+}
+
+fn reverse_by_array(t: [U32; 1024]) -> [U32; 1024] {
+  var out: [U32; 1024] = [0; 1024]
+  for i in 0 ..< 1024 {
+    out[i] = pick_array(t, 1023 - i)
+  }
+  out
+}
+
+fn reverse_array_of_const() -> [U32; 1024] {
+  var out: [U32; 1024] = [0; 1024]
+  for i in 0 ..< 1024 {
+    out[i] = pick_array(SRC, 1023 - i)
+  }
+  out
+}
+
+// The constant is passed as a borrowed array once, and the parameter is passed on 1,024 times.
+const REV_ARRAY: [U32; 1024] = reverse_by_array(SRC)
+
+// The constant is passed as a borrowed array at each of the 1,024 reads.
+const REV_ARRAY_DIRECT: [U32; 1024] = reverse_array_of_const()
+
+// ---- (c) a match of a value with a wide payload ----
+
+const NARROW: Big = Big.Narrow(7)
+
+const WIDE: Big = Big.Wide([1; 1500])
+
+// 1,000 rounds, each adds the payload of `Narrow` (7) or 1 for `Wide`: the `Wide` payload is not bound.
+fn tally(c: Big, rounds: U32) -> U32 {
+  var s: U32 = 0
+  for _ in 0 ..< rounds {
+    let k: U32 = match c {
+      Big.Wide(_) => 1,
+      Big.Narrow(n) => n,
+    }
+    s = s + k
+  }
+  s
+}
+
+fn tally_const_narrow(rounds: U32) -> U32 {
+  var s: U32 = 0
+  for _ in 0 ..< rounds {
+    let k: U32 = match NARROW {
+      Big.Wide(_) => 1,
+      Big.Narrow(n) => n,
+    }
+    s = s + k
+  }
+  s
+}
+
+fn tally_const_wide(rounds: U32) -> U32 {
+  var s: U32 = 0
+  for _ in 0 ..< rounds {
+    let k: U32 = match WIDE {
+      Big.Wide(_) => 1,
+      Big.Narrow(n) => n,
+    }
+    s = s + k
+  }
+  s
+}
+
+fn tally_local(rounds: U32) -> U32 {
+  let c: Big = Big.Wide([2; 1500])
+  var s: U32 = 0
+  for _ in 0 ..< rounds {
+    let k: U32 = match c {
+      Big.Wide(_) => 1,
+      Big.Narrow(n) => n,
+    }
+    s = s + k
+  }
+  s
+}
+
+// A parameter that is a constant: 1,000 * 7 and 1,000 * 1.
+const TALLY_NARROW: U32 = tally(NARROW, 1000)
+
+const TALLY_WIDE: U32 = tally(WIDE, 1000)
+
+// The `match` reads the constant at each round: 1,000 * 7 and 1,000 * 1.
+const TALLY_CONST_NARROW: U32 = tally_const_narrow(1000)
+
+const TALLY_CONST_WIDE: U32 = tally_const_wide(1000)
+
+// A local of 1,501 leaves, read at each round: 1,000 * 1.
+const TALLY_LOCAL: U32 = tally_local(1000)
+
+// ---- (c2) the wide payload inside another enum ----
+
+pub enum Outer {
+  Held(Big),
+  Empty,
+}
+
+const HELD: Outer = Outer.Held(Big.Wide([1; 1500]))
+
+fn tally_nested(rounds: U32) -> U32 {
+  let o: Outer = Outer.Held(Big.Wide([2; 1500]))
+  var s: U32 = 0
+  for _ in 0 ..< rounds {
+    let k: U32 = match o {
+      Outer.Held(Big.Wide(_)) => 1,
+      Outer.Held(Big.Narrow(n)) => n,
+      Outer.Empty => 5,
+    }
+    s = s + k
+  }
+  s
+}
+
+fn tally_nested_const(rounds: U32) -> U32 {
+  var s: U32 = 0
+  for _ in 0 ..< rounds {
+    let k: U32 = match HELD {
+      Outer.Held(Big.Wide(_)) => 1,
+      Outer.Held(Big.Narrow(n)) => n,
+      Outer.Empty => 5,
+    }
+    s = s + k
+  }
+  s
+}
+
+// 1,000 * 1, of a local and of a constant.
+const TALLY_NESTED: U32 = tally_nested(1000)
+
+const TALLY_NESTED_CONST: U32 = tally_nested_const(1000)
+
+// ---- (d) a table of sines ----
+
+fn sine_table() -> [F64; 1024] {
+  var t: [F64; 1024] = [0.0; 1024]
+  for i in 0 ..< 1024 {
+    t[i] = sin((i as F64) * (F64.PI / 512.0))
+  }
+  t
+}
+
+const SINE: [F64; 1024] = sine_table()
+
+// ------------------------------------------------------------------ the tests
+
+test "(a) a Span of the constant, the ends and the middle" {
+  assert REV_SPAN[0] == 3069
+  assert REV_SPAN[1] == 3066
+  assert REV_SPAN[512] == 1533
+  assert REV_SPAN[1023] == 0
+  assert REV_SPAN_DIRECT[0] == 3069
+  assert REV_SPAN_DIRECT[512] == 1533
+  assert REV_SPAN_DIRECT[1023] == 0
+}
+
+test "(b) a borrowed array of the constant, the ends and the middle" {
+  assert REV_ARRAY[0] == 3069
+  assert REV_ARRAY[1] == 3066
+  assert REV_ARRAY[512] == 1533
+  assert REV_ARRAY[1023] == 0
+  assert REV_ARRAY_DIRECT[0] == 3069
+  assert REV_ARRAY_DIRECT[512] == 1533
+  assert REV_ARRAY_DIRECT[1023] == 0
+}
+
+test "the source table is read as it is" {
+  assert SRC[0] == 0
+  assert SRC[1] == 3
+  assert SRC[1023] == 3069
+}
+
+test "(c) a match of a wide enum in a loop of a thousand rounds" {
+  assert TALLY_NARROW == 7000
+  assert TALLY_WIDE == 1000
+  assert TALLY_CONST_NARROW == 7000
+  assert TALLY_CONST_WIDE == 1000
+  assert TALLY_LOCAL == 1000
+}
+
+test "(c2) a match of a wide enum inside another" {
+  assert TALLY_NESTED == 1000
+  assert TALLY_NESTED_CONST == 1000
+}
+
+test "(d) a table of sines that is filled in a loop" {
+  assert_near(SINE[0], 0.0, 0.000000000001)
+  assert_near(SINE[128], 0.7071067811865476, 0.000000000001)
+  assert_near(SINE[256], 1.0, 0.000000000001)
+  assert_near(SINE[512], 0.0, 0.000000000001)
+  assert_near(SINE[768], -1.0, 0.000000000001)
+  assert_near(SINE[1], 0.00613588, 0.0000001)
+  assert_near(SINE[1023], -SINE[1], 0.000000000001)
+}

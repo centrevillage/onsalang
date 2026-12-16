@@ -1,7 +1,7 @@
 //! The primitives of Core ([`Prim`]).
 
 use onsa_core::prim::{CheckedOp, MathFn, NAN_BITS_F32, NAN_BITS_F64, Prim};
-use onsa_core::{Arg, BinOp, Expr, FloatKind, IntKind, Overflow, TyKind};
+use onsa_core::{Arg, BinOp, Expr, FloatKind, FnId, IntKind, Overflow, TyKind};
 use onsa_diag::Span;
 
 use crate::numeric::{float_of, int_of, math_f32, math_f64, mismatch, trunc_to_int};
@@ -9,41 +9,79 @@ use crate::place::{ArgVal, Frame};
 use crate::value::{SpanRef, Value, int_value, slot, zero_array};
 use crate::{Interp, R, internal, panic};
 
-impl<'m> Interp<'m> {
-    // ------------------------------------------------------------ primitives
+pub(super) enum Primitive {
+    Value(Value),
+    Soft(FnId, Vec<ArgVal>),
+}
 
-    /// A primitive: its arguments, then the operation, in a function of its
-    /// own, off the way down a recursion through an argument (R-05).
+pub(super) fn sequence(prim: &Prim, i: usize) -> bool {
+    match prim {
+        Prim::Len | Prim::Slice | Prim::Fill => i == 0,
+        Prim::AddFrom | Prim::CopyFrom => true,
+        _ => false,
+    }
+}
+
+impl<'m> Interp<'m> {
     pub(super) fn prim(&self, f: &mut Frame, prim: &Prim, args: &[Arg], at: &Expr) -> R<Value> {
-        if let Prim::Len | Prim::Slice | Prim::Fill | Prim::AddFrom | Prim::CopyFrom | Prim::BufZeroed = prim {
-            return self.seq_prim(f, prim, args, at);
-        }
         let mut vs = Vec::with_capacity(args.len());
-        for a in args {
-            vs.push(self.eval(f, &a.expr)?);
+        for (i, a) in args.iter().enumerate() {
+            vs.push(if sequence(prim, i) {
+                let arg = self.eval_arg(f, a.mode, &a.expr)?;
+                self.seq_of_arg(arg, a.expr.span)?
+            } else {
+                self.eval(f, &a.expr)?
+            });
         }
-        match self.prim_values(prim, &vs, at.span) {
-            // A depth panic belongs to the call of the Onsa body (S-1346),
-            // not to the pure primitive itself.
-            Err(s) if matches!(prim, Prim::Math(f, _) if !f.is_exact()) => Err(s),
-            Err(s) => self.own_panic(at, s),
-            v => v,
+        match self.primitive(prim, args, vs, at)? {
+            Primitive::Value(v) => Ok(v),
+            Primitive::Soft(g, args) => self.call_with(g, args, at.span),
         }
+    }
+
+    /// Resolve the sequence before evaluating the next operand.
+    pub(super) fn seq_of_arg(&self, arg: ArgVal, span: Span) -> R<Value> {
+        Ok(Self::span_value(match arg {
+            ArgVal::Place(r) => self.seq_of_place(r, span)?,
+            ArgVal::Val(v) => self.seq_of_value(v, span)?,
+        }))
+    }
+
+    /// A depth panic belongs to the Onsa call, outside own_panic (S-1346).
+    pub(super) fn primitive(&self, prim: &Prim, args: &[Arg], vs: Vec<Value>, at: &Expr) -> R<Primitive> {
+        if let Prim::Math(mf, k) = prim {
+            return Ok(self.math(prim, *mf, *k, &vs, at.span));
+        }
+        if sequence(prim, 0) || *prim == Prim::BufZeroed {
+            return self.seq_prim(prim, args, vs, at).map(Primitive::Value);
+        }
+        self.prim_values(prim, &vs, at.span).map(Primitive::Value).or_else(|s| self.own_panic(at, s))
     }
 
     /// The primitives that take their receiver as a sequence reference.
     #[inline(never)]
-    fn seq_prim(&self, f: &mut Frame, prim: &Prim, args: &[Arg], at: &Expr) -> R<Value> {
+    fn seq_prim(&self, prim: &Prim, args: &[Arg], vs: Vec<Value>, at: &Expr) -> R<Value> {
         let (ty, span) = (at.ty, at.span);
+        let mut values = vs.into_iter();
+        let mut next = || values.next().unwrap();
+        let bound = |v: Value, i: usize| int_of(&v, IntKind::U32, args[i].expr.span) as u32;
+        let charge = |len| {
+            if self.steps.get().is_some() {
+                let parts = onsa_core::Parts { tys: &self.m.tys, types: &self.m.types };
+                let elem = parts.elem(args[0].expr.ty).unwrap_or_else(|_| internal(span, "sequence expected"));
+                self.array_steps(elem, len, span)?;
+            }
+            Ok(())
+        };
         match prim {
             Prim::Len => {
-                let s = self.seq_of_arg(f, &args[0])?;
+                let s = self.seq_of_value(next(), span)?;
                 Ok(Value::U32(s.len))
             }
             Prim::Slice => {
-                let s = self.seq_of_arg(f, &args[0])?;
-                let from = self.eval_u32(f, &args[1].expr)?;
-                let to = self.eval_u32(f, &args[2].expr)?;
+                let s = self.seq_of_value(next(), span)?;
+                let from = bound(next(), 1);
+                let to = bound(next(), 2);
                 if from > to || to > s.len {
                     let msg = format!("slice {from}..{to} is out of range for a sequence of length {}", s.len);
                     return panic(span, msg).or_else(|s| self.own_panic(at, s));
@@ -51,8 +89,9 @@ impl<'m> Interp<'m> {
                 Ok(Value::Span(SpanRef { root: s.root, projs: s.projs, start: s.start + from, len: to - from }))
             }
             Prim::Fill => {
-                let s = self.seq_of_arg(f, &args[0])?;
-                let v = self.eval(f, &args[1].expr)?;
+                let s = self.seq_of_value(next(), span)?;
+                let v = next();
+                charge(s.len)?;
                 if let Value::F32(x) = v
                     && self.with_f32_slice(&s, |xs| xs.fill(x)).is_some()
                 {
@@ -64,11 +103,12 @@ impl<'m> Interp<'m> {
                 Ok(Value::Unit)
             }
             Prim::AddFrom | Prim::CopyFrom => {
-                let dst = self.seq_of_arg(f, &args[0])?;
-                let src = self.seq_of_arg(f, &args[1])?;
+                let dst = self.seq_of_value(next(), span)?;
+                let src = self.seq_of_value(next(), span)?;
                 if dst.len != src.len {
                     return panic(span, format!("span lengths differ: {} and {}", dst.len, src.len));
                 }
+                charge(dst.len)?;
                 let add = *prim == Prim::AddFrom;
                 let src_vals: Option<Vec<f32>> = self.with_f32_slice(&src, |xs| xs.to_vec());
                 if let Some(sv) = src_vals
@@ -98,7 +138,7 @@ impl<'m> Interp<'m> {
                 Ok(Value::Unit)
             }
             Prim::BufZeroed => {
-                let n = self.eval_u32(f, &args[0].expr)?;
+                let n = bound(next(), 0);
                 let elem = match self.kind(ty) {
                     TyKind::Buf(e) => *e,
                     _ => internal(span, "Buf.zeroed type"),
@@ -117,7 +157,7 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn prim_values(&self, prim: &Prim, vs: &[Value], span: Span) -> R<Value> {
         match prim {
-            Prim::Math(mf, k) => self.math(prim, *mf, *k, vs, span),
+            Prim::Math(..) => unreachable!(),
             Prim::IntAbs(k) => {
                 let [a] = args(prim, vs, span);
                 let x = int_of(a, *k, span);
@@ -213,7 +253,7 @@ impl<'m> Interp<'m> {
         }
     }
 
-    fn math(&self, prim: &Prim, mf: MathFn, k: FloatKind, vs: &[Value], span: Span) -> R<Value> {
+    fn math(&self, prim: &Prim, mf: MathFn, k: FloatKind, vs: &[Value], span: Span) -> Primitive {
         let (x, y) = if mf.arity() == 2 {
             let [a, b] = args(prim, vs, span);
             (float_of(a, k, span), float_of(b, k, span))
@@ -225,10 +265,10 @@ impl<'m> Interp<'m> {
             let Some(&id) = self.m.soft.get(&(mf, k)) else {
                 internal(span, format!("{} lowered without a soft binding", prim.name()));
             };
-            return self.call_with(id, vs.iter().cloned().map(ArgVal::Val).collect(), span);
+            return Primitive::Soft(id, vs.iter().cloned().map(ArgVal::Val).collect());
         }
         // An `F32` operand is exact as an `f64`, and back.
-        Ok(match k {
+        Primitive::Value(match k {
             FloatKind::F32 => Value::F32(math_f32(mf, x as f32, y as f32)),
             FloatKind::F64 => Value::F64(math_f64(mf, x, y)),
         })

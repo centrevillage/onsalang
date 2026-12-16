@@ -6,7 +6,7 @@ use std::cell::Cell;
 use onsa_core::{ConstId, ConstInit, FnId, Mode, Outcome, ResultBy, ResultLocal};
 use onsa_diag::Span;
 
-use crate::place::{ArgVal, Frame, Loc};
+use crate::place::{ArgVal, Frame, Loc, PlaceRef};
 use crate::value::{Slot, Value, slot, unset};
 use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, STACK_RESERVE, Signal, internal, panic};
 
@@ -54,13 +54,14 @@ impl<'m> Interp<'m> {
         }
     }
 
-    pub(super) fn const_val(&self, id: ConstId) -> R<Value> {
-        Ok(self.const_slot(id)?.borrow().clone())
+    pub(super) fn const_val(&self, id: ConstId, span: Span) -> R<Value> {
+        let r = PlaceRef { root: self.const_slot(id)?, projs: vec![] };
+        self.read(&r, self.m.const_(id).ty, span)
     }
 
     /// The slot of the value of `id` ([`Interp::const_val`]), which a chain
     /// on it reads in place, its leaf copied only (W8-04 U9). Read only:
-    /// Core writes no `const` (V-05), and no place in it is given out.
+    /// places given out are read-only, as Core writes no `const` (V-05).
     pub(super) fn const_slot(&self, id: ConstId) -> R<Slot> {
         match &*self.consts[id.0 as usize].borrow() {
             ConstState::Done(s) => return Ok(s.clone()),
@@ -214,6 +215,8 @@ impl<'m> Interp<'m> {
     }
 
     /// The body of `fn_` with its parameters bound to `args`, not counted.
+    // Only the tests call it: W9-11 E3 takes it off or puts it to use again.
+    #[cfg_attr(not(test), allow(dead_code))]
     #[inline(always)]
     pub(super) fn run_body(&self, fn_: FnId, args: Vec<ArgVal>) -> R<Value> {
         let f = self.m.fn_(fn_);
@@ -252,7 +255,7 @@ impl<'m> Interp<'m> {
                 // Of a borrowed one, read only (R-383).
                 (Mode::Inout | Mode::Borrow, ArgVal::Place(pr)) => Loc::Alias(pr),
                 (_, ArgVal::Val(v)) => Loc::Slot(slot(v)),
-                (_, ArgVal::Place(pr)) => Loc::Slot(slot(self.read(&pr, f.span)?)),
+                (_, ArgVal::Place(pr)) => Loc::Slot(slot(self.read(&pr, p.ty, f.span)?)),
             };
             frame.locals[p.local.0 as usize] = Some(loc);
         }

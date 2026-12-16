@@ -1,0 +1,162 @@
+// onsa.toml
+// [test]
+// spec = ["§12.5", "§6.6", "§5.3"]
+
+// E0419 through the limit of the steps (spec §12.5, S-237 (b), S-1352) where the leaves that count are the ones that a primitive
+// handles in one step: `fill!`, `copy_from!` and `add_from!` of a `Buf` or a `Span` (length times the leaves of
+// an element, "長さ × 要素の葉"), and are no iteration of a loop. Each initializer calls a function that makes a small
+// sequence once, so that the leaves that it makes are far below the limit (1,048,576), and then repeats the operation in a loop.
+// The sum of the iterations, the calls and the leaves that are made is a tenth of the limit or less in every function (the
+// numbers are in the comment of each), and the leaves that the operation handles are more than 1.2 times the limit, so
+// each constant is E0419 at the initializer whatever one iteration of the loop counts besides, and whichever
+// copy of a value the version makes (a copy only adds, §12.5: "どこで値をコピーするかは処理系の版による"). The
+// boundary is not written: the rounds are 1000 to 1300, no near miss.
+// The other places that count are in const_step_limit.onsa (calls, iterations), const_step_limit_leaves.onsa (a place that
+// makes a value) and const_step_limit_aggregates.onsa (what `[e; N]` repeats). The same bodies in `onsa test`,
+// which has no limit of the steps, are in const_step_limit_bulk_test.onsa.
+// The elements that are not numbers are held by an array and a function takes it as a `Span` (§5.3: an array passes as a
+// `Span`), so the primitive of the `Span` is the one that runs; a `Buf.zeroed` of such elements is not used.
+// `add_from!` takes numbers only (§5.3), so it is the `Buf[F32]` only.
+
+pub struct Pt {
+  x: F32,
+  y: F32,
+}
+
+// A value of `Wave` is 1 + the leaves of the payload that has the most: `Dc` has 1, `Table` has 9, so a value of either
+// is 1 + 9 = 10 leaves, also the `Dc` that is stored.
+pub enum Wave {
+  Dc(F32),
+  Table([F32; 9]),
+}
+
+// ---------------------------------------------------- a Buf of F32, one leaf each
+
+// Made: 1000 leaves. Rounds: 1300. Handled: 1000 * 1300 = 1,300,000 leaves.
+fn fill_buf(rounds: U32) -> F32 uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(1000)
+  for _ in 0 ..< rounds {
+    b.fill!(1.0)
+  }
+  b[0]
+}
+
+// Made: 2 * 1000 = 2000 leaves (and 1000 for the `fill!` of `src`, once). Rounds: 1300. Handled: 1000 * 1300 = 1,300,000 leaves.
+fn copy_buf(rounds: U32) -> F32 uses {Alloc} {
+  var dst: Buf[F32] = Buf.zeroed(1000)
+  var src: Buf[F32] = Buf.zeroed(1000)
+  src.fill!(2.0)
+  for _ in 0 ..< rounds {
+    dst.copy_from!(src)
+  }
+  dst[0]
+}
+
+// Made: 2000 leaves (and 1000 for the `fill!`, once). Rounds: 1300. Handled: 1000 * 1300 = 1,300,000 leaves.
+fn add_buf(rounds: U32) -> F32 uses {Alloc} {
+  var dst: Buf[F32] = Buf.zeroed(1000)
+  var src: Buf[F32] = Buf.zeroed(1000)
+  src.fill!(0.5)
+  for _ in 0 ..< rounds {
+    dst.add_from!(src)
+  }
+  dst[0]
+}
+
+// ------------------------------------------ elements of two leaves (a tuple, a struct)
+
+fn fill_pairs_of(inout s: Span[(F32, F32)], v: (F32, F32)) {
+  s.fill!(v)
+}
+
+// Made: 650 * 2 = 1300 leaves. Rounds: 1000 (one call each, 1000 more steps). Handled: 650 * 2 * 1000 = 1,300,000 leaves.
+fn fill_tuples(rounds: U32) -> F32 {
+  var xs: [(F32, F32); 650] = [(0.0, 0.0); 650]
+  for _ in 0 ..< rounds {
+    fill_pairs_of(inout xs, (1.0, 2.0))
+  }
+  xs[0].0
+}
+
+fn copy_points_of(inout dst: Span[Pt], src: Span[Pt]) {
+  dst.copy_from!(src)
+}
+
+// Made: 2 * 650 * 2 = 2600 leaves. Rounds: 1000 (one call each). Handled: 650 * 2 * 1000 = 1,300,000 leaves.
+fn copy_points(rounds: U32) -> F32 {
+  var dst: [Pt; 650] = [Pt { x: 0.0, y: 0.0 }; 650]
+  let src: [Pt; 650] = [Pt { x: 1.0, y: 2.0 }; 650]
+  for _ in 0 ..< rounds {
+    copy_points_of(inout dst, src)
+  }
+  dst[0].x
+}
+
+fn fill_points_of(inout s: Span[Pt], v: Pt) {
+  s.fill!(v)
+}
+
+// Made: 600 * 2 = 1200 leaves. Rounds: 1100 (one call each). Handled: 600 * 2 * 1100 = 1,320,000 leaves.
+fn fill_points(rounds: U32) -> F32 {
+  var xs: [Pt; 600] = [Pt { x: 0.0, y: 0.0 }; 600]
+  for _ in 0 ..< rounds {
+    fill_points_of(inout xs, Pt { x: 3.0, y: 4.0 })
+  }
+  xs[0].y
+}
+
+// ------------------------------------------------ the leaves of an enum (1 + the most)
+
+fn fill_waves_of(inout s: Span[Wave], v: Wave) {
+  s.fill!(v)
+}
+
+// Made: 100 * 10 = 1000 leaves. Rounds: 1300 (one call each). Handled: 100 * 10 * 1300 = 1,300,000 leaves.
+// Counted by the payload that a value holds (2 for the `Dc` that is filled) the handled leaves would be
+// 100 * 2 * 1300 = 260,000, below the limit.
+fn fill_waves(rounds: U32) -> F32 {
+  var ws: [Wave; 100] = [Wave.Table([0.0; 9]); 100]
+  for _ in 0 ..< rounds {
+    fill_waves_of(inout ws, Wave.Dc(1.0))
+  }
+  match ws[99] {
+    Wave.Dc(v) => v,
+    Wave.Table(_) => -1.0,
+  }
+}
+
+fn fill_options_of(inout s: Span[Option[[F32; 7]]], v: Option[[F32; 7]]) {
+  s.fill!(v)
+}
+
+// `Option` is an enum too: the `None` that is filled has no payload and is counted as 1 + the 7 leaves of `Some`, 8 leaves.
+// Made: 160 * 8 = 1280 leaves. Rounds: 1000 (one call each). Handled: 160 * 8 * 1000 = 1,280,000 leaves.
+// Counted as 1 (the mark only) the handled leaves would be 160 * 1000 = 160,000.
+fn fill_options(rounds: U32) -> U32 {
+  var os: [Option[[F32; 7]]; 160] = [Some([1.0; 7]); 160]
+  for _ in 0 ..< rounds {
+    fill_options_of(inout os, None)
+  }
+  match os[159] {
+    None => 1,
+    Some(_) => 0,
+  }
+}
+
+// ---------------------------------------------------------------------- the initializers
+
+const FILL_BUF: F32 = fill_buf(1300)   //~ E0419
+
+const COPY_BUF: F32 = copy_buf(1300)   //~ E0419
+
+const ADD_BUF: F32 = add_buf(1300)   //~ E0419
+
+const FILL_TUPLES: F32 = fill_tuples(1000)   //~ E0419
+
+const COPY_POINTS: F32 = copy_points(1000)   //~ E0419
+
+const FILL_POINTS: F32 = fill_points(1100)   //~ E0419
+
+const FILL_WAVES: F32 = fill_waves(1300)   //~ E0419
+
+const FILL_OPTIONS: U32 = fill_options(1000)   //~ E0419

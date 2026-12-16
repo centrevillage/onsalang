@@ -10,6 +10,8 @@ pub(super) enum Use<'m> {
     Read(&'m Expr),
     Statement(&'m Stmt, bool),
     Write,
+    /// Its indices are checked, and nothing of it is copied (S-1352).
+    Discard,
     Argument(&'m Expr, usize),
 }
 
@@ -68,29 +70,24 @@ impl<'m> Machine<'_, 'm> {
         }
     }
 
-    // As Expr::as_place (local, fields, indices), or Expr::const_chain
-    // (also payloads). Only reads may project into a constant's storage.
+    // As Interp::chain_place: on a local or a constant.
     pub(super) fn chain(&mut self, base: &'m Expr, dest: Use<'m>) -> R<()> {
         use ExprKind::*;
-        let (span, read) = match dest {
-            Use::Read(e) => (e.span, !matches!(e.kind, SpanOf(_))),
-            Use::Argument(..) => (base.span, false),
+        let span = match dest {
+            Use::Read(e) => e.span,
+            Use::Argument(..) | Use::Discard => base.span,
             Use::Statement(..) | Use::Write => unreachable!(),
         };
         let mut root = base;
-        let mut local = true;
         let r = loop {
             match &root.kind {
-                Local(l) if local => break self.it.local_place(self.frame(), *l, span)?,
-                Const(c) if read => break PlaceRef { root: self.it.const_slot(*c)?, projs: vec![] },
-                Field { base, .. } | Index { base, .. } => root = base,
-                Payload { base, .. } if read => {
-                    local = false;
-                    root = base;
-                }
+                Local(l) => break self.it.local_place(self.frame(), *l, root.span)?,
+                Const(c) => break PlaceRef { root: self.it.const_slot(*c)?, projs: vec![] },
+                Field { base, .. } | Index { base, .. } | Payload { base, .. } => root = base,
                 _ => {
                     return match dest {
                         Use::Read(e) => self.after(Cont::Temporary(e), base),
+                        Use::Discard => self.after(Cont::Discard, base),
                         Use::Argument(e, k) => {
                             self.child(base)?;
                             if self.current.is_some() {
@@ -103,22 +100,20 @@ impl<'m> Machine<'_, 'm> {
                 }
             }
         };
-        let constant = matches!(root.kind, Const(_));
         let mut x = match dest {
-            Use::Read(e) if !matches!(e.kind, Tag(_) | SpanOf(_)) => e,
+            Use::Read(e) if !matches!(e.kind, Tag(_) | Switch { .. } | SpanOf(_)) => e,
             _ => base,
         };
         let mut links = std::mem::take(&mut self.links);
         loop {
-            // Place carries a position only for indices, a constant for every link.
-            let at = if constant { x.span } else { span };
+            let at = x.span;
             x = match &x.kind {
                 Field { base, index } => {
                     links.push(Link::Field(*index, at));
                     base
                 }
                 Index { base, index, bounds } => {
-                    links.push(Link::Index(index, *bounds, x.span));
+                    links.push(Link::Index(index, *bounds, at));
                     base
                 }
                 Payload { base, tag, index } => {
@@ -148,6 +143,7 @@ impl<'m> Machine<'_, 'm> {
         self.links = links;
         match dest {
             Use::Write => return self.it.write(&r, self.pop(), span),
+            Use::Discard => self.it.peek(&r, span, |_| ())?,
             Use::Argument(..) => self.ops.push(Operand::Place(r)),
             Use::Statement(s, paired) => match &s.kind {
                 StmtKind::Alias(l, _) => self.frame().locals[l.0 as usize] = Some(Loc::Alias(r)),
@@ -165,9 +161,9 @@ impl<'m> Machine<'_, 'm> {
             },
             Use::Read(e) => {
                 let v = match &e.kind {
-                    ExprKind::Tag(_) => self.it.tag_value(ArgVal::Place(r), e)?,
+                    ExprKind::Tag(_) | ExprKind::Switch { .. } => self.it.tag_value(ArgVal::Place(r), e)?,
                     ExprKind::SpanOf(_) => Interp::span_value(self.it.seq_of_place(r, span)?),
-                    _ => self.it.read(&r, span)?,
+                    _ => self.it.read(&r, e.ty, span)?,
                 };
                 if let ExprKind::Move(p) = &e.kind {
                     Interp::finish_move(self.frame(), p);
@@ -210,7 +206,7 @@ impl<'m> Machine<'_, 'm> {
         let v = match &e.kind {
             Field { index, .. } => Interp::field_value(v, *index, e.span)?,
             Payload { tag, index, .. } => Interp::payload_value(v, *tag, *index, e.span)?,
-            Tag(_) => self.it.tag_value(ArgVal::Val(v), e)?,
+            Tag(_) | Switch { .. } => self.it.tag_value(ArgVal::Val(v), e)?,
             SpanOf(_) => Interp::span_value(self.it.seq_of_value(v, e.span)?),
             _ => unreachable!(),
         };

@@ -88,16 +88,19 @@ impl<'m> Interp<'m> {
         span: Span,
         paired: bool,
     ) -> R<Option<(FnId, Value)>> {
-        match (via, self.read(&r, span)?) {
-            (Some(g), v) => return Ok(Some((g, v))),
-            (None, Value::Buf(b)) => {
-                if let Value::Freed = std::mem::replace(&mut *b.borrow_mut(), Value::Freed) {
-                    internal(span, "a `Buf` dropped twice");
-                }
-                self.count_buf(-1);
-            }
-            (None, v) => mismatch(span, "a `Buf` to drop", &v),
+        if let Some(g) = via {
+            let ty = self.m.fn_(g).params[0].ty;
+            return Ok(Some((g, self.read(&r, ty, span)?)));
         }
+        let b = self.peek(&r, span, |v| match v {
+            Leaf::Val(Value::Buf(b)) => b.clone(),
+            Leaf::Val(v) => mismatch(span, "a `Buf` to drop", v),
+            Leaf::F32(x) => mismatch(span, "a `Buf` to drop", &Value::F32(x)),
+        })?;
+        if let Value::Freed = std::mem::replace(&mut *b.borrow_mut(), Value::Freed) {
+            internal(span, "a `Buf` dropped twice");
+        }
+        self.count_buf(-1);
         Self::finish_drop(f, p, paired);
         Ok(None)
     }
@@ -147,8 +150,10 @@ impl<'m> Interp<'m> {
 
     #[inline(never)]
     fn exec_expr(&self, f: &mut Frame, e: &Expr) -> R<()> {
-        self.eval(f, e)?;
-        Ok(())
+        match self.chain_place(f, e)? {
+            Some(r) => self.peek(&r, e.span, |_| ()),
+            None => self.eval(f, e).map(drop),
+        }
     }
 
     #[inline(never)]
@@ -277,11 +282,11 @@ impl<'m> Interp<'m> {
     /// closure a capture, borrowed): by its place where the backends pass it
     /// by address ([`Mode::by_address`]), in the normal form, and an `inout`
     /// always (written through, a span too).
-    fn eval_arg(&self, f: &mut Frame, mode: Mode, e: &Expr) -> R<ArgVal> {
+    pub(super) fn eval_arg(&self, f: &mut Frame, mode: Mode, e: &Expr) -> R<ArgVal> {
         if self.by_place(mode, e)
-            && let Some(p) = e.as_place()
+            && let Some(r) = self.chain_place(f, e)?
         {
-            return Ok(ArgVal::Place(self.resolve_place(f, &p, e.span)?));
+            return Ok(ArgVal::Place(r));
         }
         Ok(ArgVal::Val(self.eval(f, e)?))
     }
@@ -306,8 +311,8 @@ impl<'m> Interp<'m> {
         let span = e.span;
         match &e.kind {
             ExprKind::Lit(l) => Ok(self.eval_lit(l, e.ty, e.span)),
-            ExprKind::Local(l) => self.eval_local(f, *l, span),
-            ExprKind::Const(c) => self.const_val(*c),
+            ExprKind::Local(l) => self.eval_local(f, *l, e),
+            ExprKind::Const(c) => self.const_val(*c, span),
             ExprKind::Unset => Ok(unset(self.m, &self.states, e.ty)),
             ExprKind::Unary(op, x) => self.eval_unary(f, *op, x, e),
             ExprKind::Binary { op, overflow, lhs, rhs } => self.eval_binary(f, (*op, *overflow), lhs, rhs, e),
@@ -335,8 +340,8 @@ impl<'m> Interp<'m> {
             ExprKind::Block(b) => self.exec_block(f, b),
             ExprKind::Exits { arms } => self.eval_exits(f, arms, e),
             ExprKind::Build { var, n, body, call } => self.eval_build(f, (*var, *n, *call), body, e),
-            ExprKind::Move(p) => self.eval_move(f, p, span),
-            ExprKind::Dup(p) => self.eval_place(f, p, span),
+            ExprKind::Move(p) => self.eval_move(f, p, e),
+            ExprKind::Dup(p) => self.eval_place(f, p, e),
             ExprKind::Panic { msg, origin, shown } => self.eval_panic(f, (*msg, *origin), shown, span),
         }
     }
@@ -499,8 +504,8 @@ impl<'m> Interp<'m> {
     /// empty, and a read of it an internal error; of a path, its root is
     /// partly so (W8-04).
     #[inline(never)]
-    fn eval_move(&self, f: &mut Frame, p: &Place, span: Span) -> R<Value> {
-        let v = self.eval_place(f, p, span)?;
+    fn eval_move(&self, f: &mut Frame, p: &Place, e: &Expr) -> R<Value> {
+        let v = self.eval_place(f, p, e)?;
         Self::finish_move(f, p);
         Ok(v)
     }
@@ -514,15 +519,15 @@ impl<'m> Interp<'m> {
 
     /// The value at `p`, copied (of a `Dup`, of no `RefCount` in phase 1).
     #[inline(never)]
-    fn eval_place(&self, f: &mut Frame, p: &Place, span: Span) -> R<Value> {
-        let r = self.resolve_place(f, p, span)?;
-        self.read(&r, span)
+    fn eval_place(&self, f: &mut Frame, p: &Place, e: &Expr) -> R<Value> {
+        let r = self.resolve_place(f, p, e.span)?;
+        self.read(&r, e.ty, e.span)
     }
 
     #[inline(never)]
-    pub(super) fn eval_local(&self, f: &Frame, l: LocalId, span: Span) -> R<Value> {
-        let r = self.local_place(f, l, span)?;
-        self.read(&r, span)
+    pub(super) fn eval_local(&self, f: &Frame, l: LocalId, e: &Expr) -> R<Value> {
+        let r = self.local_place(f, l, e.span)?;
+        self.read(&r, e.ty, e.span)
     }
 
     #[inline(never)]
@@ -556,9 +561,9 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_field(&self, f: &mut Frame, base: &Expr, index: u32, at: &Expr) -> R<Value> {
         let span = at.span;
-        if let Some(r) = self.chain_place(f, base, span)? {
+        if let Some(r) = self.chain_place(f, base)? {
             let r = self.project_field(r, index, span)?;
-            return self.read(&r, span);
+            return self.read(&r, at.ty, span);
         }
         Self::field_value(self.eval(f, base)?, index, span)
     }
@@ -576,10 +581,10 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_index(&self, f: &mut Frame, base: &Expr, index: &Expr, bounds: Bounds, at: &Expr) -> R<Value> {
         let span = at.span;
-        if let Some(r) = self.chain_place(f, base, span)? {
+        if let Some(r) = self.chain_place(f, base)? {
             let i = self.eval_u32(f, index)?;
             let r = self.project_index(r, i, bounds, span)?;
-            return self.read(&r, span);
+            return self.read(&r, at.ty, span);
         }
         let v = self.eval(f, base)?;
         let i = self.eval_u32(f, index)?;
@@ -599,11 +604,8 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_span_of(&self, f: &mut Frame, inner: &Expr, at: &Expr) -> R<Value> {
         let span = at.span;
-        let s = match inner.as_place() {
-            Some(p) => {
-                let r = self.resolve_place(f, &p, span)?;
-                self.seq_of_place(r, span)?
-            }
+        let s = match self.chain_place(f, inner)? {
+            Some(r) => self.seq_of_place(r, span)?,
             None => {
                 let v = self.eval(f, inner)?;
                 self.seq_of_value(v, span)?
@@ -668,8 +670,7 @@ impl<'m> Interp<'m> {
 
     #[inline(never)]
     fn eval_tag(&self, f: &mut Frame, x: &Expr, e: &Expr) -> R<Value> {
-        let span = e.span;
-        let arg = match self.chain_place(f, x, span)? {
+        let arg = match self.chain_place(f, x)? {
             Some(r) => ArgVal::Place(r),
             None => ArgVal::Val(self.eval(f, x)?),
         };
@@ -688,6 +689,9 @@ impl<'m> Interp<'m> {
                 _ => None,
             },
         };
+        if matches!(e.kind, ExprKind::Switch { .. }) {
+            return Ok(Value::U32(tag.unwrap_or_else(|| internal(span, "switch on a non-enum"))));
+        }
         let Some(tag) = tag else { internal(span, "tag of a non-enum") };
         match self.kind(e.ty) {
             TyKind::Int(k) => Ok(int_value(*k, tag as i128)),
@@ -698,9 +702,9 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_payload(&self, f: &mut Frame, base: &Expr, tag: u32, index: u32, at: &Expr) -> R<Value> {
         let span = at.span;
-        if let Some(r) = self.chain_place(f, base, span)? {
+        if let Some(r) = self.chain_place(f, base)? {
             let r = self.project_payload(r, tag, index, span)?;
-            return self.read(&r, span);
+            return self.read(&r, at.ty, span);
         }
         Self::payload_value(self.eval(f, base)?, tag, index, span)
     }
@@ -724,10 +728,7 @@ impl<'m> Interp<'m> {
         at: &Expr,
     ) -> R<Value> {
         let span = at.span;
-        let tag = match self.eval(f, scrutinee)? {
-            Value::Enum { tag, .. } => tag,
-            _ => internal(span, "switch on a non-enum"),
-        };
+        let Value::U32(tag) = self.eval_tag(f, scrutinee, at)? else { unreachable!() };
         match arms.iter().find(|(t, _)| *t == tag) {
             Some((_, b)) => self.exec_block(f, b),
             None => match default {

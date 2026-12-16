@@ -1550,11 +1550,10 @@ rt fn f64_kernel_tan(x0: F64, y0: F64, odd: I32) -> F64 {
   // Break x^5*(T[1]+x^2*T[2]+...) into
   // x^5(T[1]+x^4*T[3]+...+x^20*T[11]) +
   // x^5(x^2*(T[2]+x^4*T[4]+...+x^22*[T12]))
-  let t = F64_TAN_T
-  var r = t[1] + w * (t[3] + w * (t[5] + w * (t[7] + w * (t[9] + w * t[11]))))
-  var v = z * (t[2] + w * (t[4] + w * (t[6] + w * (t[8] + w * (t[10] + w * t[12])))))
+  var r = F64_TAN_T[1] + w * (F64_TAN_T[3] + w * (F64_TAN_T[5] + w * (F64_TAN_T[7] + w * (F64_TAN_T[9] + w * F64_TAN_T[11]))))
+  var v = z * (F64_TAN_T[2] + w * (F64_TAN_T[4] + w * (F64_TAN_T[6] + w * (F64_TAN_T[8] + w * (F64_TAN_T[10] + w * F64_TAN_T[12])))))
   var s = z * x
-  r = y + z * (s * (r + v) + y) + s * t[0]
+  r = y + z * (s * (r + v) + y) + s * F64_TAN_T[0]
   w = x + r
   if big {
     s = 1.0 - 2.0 * (odd as F64)

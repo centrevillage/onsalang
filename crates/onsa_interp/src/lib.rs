@@ -347,7 +347,8 @@ impl<'m> Interp<'m> {
         if matches!(*self.consts[id.0 as usize].borrow(), ConstState::Unevaluated) {
             self.eval_const(id)?;
         }
-        self.const_val(id).map_err(|s| Self::failure_of(s, self.m.const_(id).span))
+        let span = self.m.const_(id).span;
+        self.const_val(id, span).map_err(|s| Self::failure_of(s, span))
     }
 }
 

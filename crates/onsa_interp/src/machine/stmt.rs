@@ -45,7 +45,7 @@ impl<'m> Machine<'_, 'm> {
         let c = Cont::Statement(s);
         match &s.kind {
             Let(_, e) | Assign(Place::Local(_), e) => self.after(c, e),
-            Expr(e) => self.after(Cont::Discard, e),
+            Expr(e) => self.chain(e, Use::Discard),
             If(cond, t, f) => {
                 self.tasks.push(Task::Cont(Cont::Discard));
                 self.after(Cont::Branch(cond.span, t, f), cond)

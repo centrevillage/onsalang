@@ -567,11 +567,15 @@ fn heavy_measure_the_stack_of_calls_and_levels() {
 #[test]
 fn the_safety_net_stops_with_an_internal_error() {
     on_stack(|| {
-        // Only the fallback still uses the native stack per call.
+        // Only the recursive evaluator uses the native stack per call.
         let m = recursion_under(Level::Min, 4);
         let interp = Interp::new(&m);
         let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (16 << 10), || {
-            internal_error_of(|| interp.call(FnId(0), vec![Value::U32(crate::MAX_CALL_DEPTH)]))
+            internal_error_of(|| {
+                interp.enter(sp(), || {
+                    interp.run_body(FnId(0), vec![crate::place::ArgVal::Val(Value::U32(crate::MAX_CALL_DEPTH))])
+                })
+            })
         });
         assert!(message.contains("the limit does not fit the stack"), "{message}");
     })
@@ -637,9 +641,9 @@ fn a_literal_read_after_an_internal_error_stays_outside_evaluation() {
             ConstInit::Expr(Expr::new(Types::BOOL, sp(), ExprKind::Lit(Lit::Int(2)))),
         );
         let interp = Interp::new(&m);
-        let message = internal_error_of(|| interp.const_val(ConstId(1)));
+        let message = internal_error_of(|| interp.const_val(ConstId(1), sp()));
         assert!(message.contains("integer literal type"), "{message}");
-        assert!(matches!(interp.const_val(ConstId(0)), Ok(Value::U32(1))));
+        assert!(matches!(interp.const_val(ConstId(0), sp()), Ok(Value::U32(1))));
     })
 }
 
@@ -708,12 +712,18 @@ fn a_const_counts_from_zero_wherever_it_is_read() {
 fn an_internal_error_leaves_the_interpreter_as_it_was() {
     on_stack(|| {
         let mut m = consts_of_recursion(&[crate::MAX_CALL_DEPTH - 1]);
-        // Keep the recursion on the fallback to exercise the safety net.
+        // Run the initializer on the recursive evaluator to exercise the safety net.
         m.fns[0] = recursion_under(Level::Min, 64).fns.remove(0);
         let interp = Interp::new(&m);
         // Stop in the initializer, then retry on the full stack.
         let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (512 << 10), || {
-            internal_error_of(|| interp.const_value(ConstId(0)))
+            let Some(ConstInit::Expr(e)) = m.const_(ConstId(0)).init() else { unreachable!() };
+            internal_error_of(|| {
+                interp.enter(sp(), || {
+                    interp.steps.set(Some(1 << 20));
+                    interp.eval(&mut crate::place::Frame::new(vec![]), e)
+                })
+            })
         });
         assert!(message.contains("the limit does not fit the stack"), "{message}");
         assert_eq!(interp.const_value(ConstId(0)).map(as_i128), Ok(0));

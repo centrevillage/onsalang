@@ -1,8 +1,19 @@
 use super::*;
 use crate::numeric::bool_of;
 use crate::place::Loc;
+use crate::prim::{Primitive, sequence};
 use crate::value::{ArrayData, Slot, int_value, slot};
 use onsa_core::{CTy, Callee, ExprKind, IntKind, LogicOp, Mode, TyKind};
+
+impl Operand {
+    fn argument(self) -> ArgVal {
+        match self {
+            Self::Val(v) => ArgVal::Val(v),
+            Self::Place(r) => ArgVal::Place(r),
+            Self::Shown(_) => unreachable!(),
+        }
+    }
+}
 
 pub(super) struct Building<'m> {
     var: Slot,
@@ -40,8 +51,8 @@ impl<'m> Machine<'_, 'm> {
         use ExprKind::*;
         let v = match &e.kind {
             Lit(l) => self.it.eval_lit(l, e.ty, e.span),
-            Local(l) => self.it.eval_local(self.frame(), *l, e.span)?,
-            Const(c) => self.it.const_val(*c)?,
+            Local(l) => self.it.eval_local(self.frame(), *l, e)?,
+            Const(c) => self.it.const_val(*c, e.span)?,
             FnRef(g) => Value::Fn(*g),
             _ if shallow(e, SHALLOW) => self.at_once(e)?,
             _ => return Ok(None),
@@ -62,8 +73,8 @@ impl<'m> Machine<'_, 'm> {
                 self.two(e, a, b)
             }
             Lit(l) => Ok(self.it.eval_lit(l, e.ty, e.span)),
-            Local(l) => self.it.eval_local(self.frame(), *l, e.span),
-            Const(c) => self.it.const_val(*c),
+            Local(l) => self.it.eval_local(self.frame(), *l, e),
+            Const(c) => self.it.const_val(*c, e.span),
             _ => unreachable!(),
         }
     }
@@ -82,7 +93,10 @@ impl<'m> Machine<'_, 'm> {
             }
             IfExpr { cond, then, else_ } => return self.after(Cont::Branch(cond.span, then, else_), cond),
             Logic { lhs, .. } => return self.after(Cont::Select(e), lhs),
-            Switch { scrutinee, .. } => return self.after(Cont::Select(e), scrutinee),
+            Switch { scrutinee, .. } => {
+                self.tasks.push(Task::Cont(Cont::Select(e)));
+                return self.chain(scrutinee, Use::Read(e));
+            }
             Block(b) => self.tasks.push(Task::Block(b, 0)),
             Exits { arms } => {
                 self.tasks.push(Task::Mark(Mark::Exits(self.ops.len(), e)));
@@ -114,10 +128,7 @@ impl<'m> Machine<'_, 'm> {
                 return self.chain(base, Use::Read(e));
             }
             Lit(_) | Local(_) | Const(_) | FnRef(_) => unreachable!(),
-            Prim { .. } => {
-                let v = self.it.eval(self.frame(), e)?;
-                self.push(v);
-            }
+            Prim { .. } => return self.children(e, 0),
         }
         Ok(())
     }
@@ -186,7 +197,7 @@ impl<'m> Machine<'_, 'm> {
                 self.push(v);
             }
             ExprKind::Switch { arms, default, .. } => {
-                let Value::Enum { tag, .. } = v else { internal(e.span, "switch on a non-enum") };
+                let Value::U32(tag) = v else { unreachable!() };
                 let b = arms.iter().find(|(t, _)| *t == tag).map(|(_, b)| b).or(default.as_ref());
                 let Some(b) = b else { internal(e.span, "switch without a matching arm") };
                 self.tasks.push(Task::Block(b, 0));
@@ -212,6 +223,13 @@ impl<'m> Machine<'_, 'm> {
                 Struct { fields, .. } => fields.get(k).map(|(_, x)| (x, None)),
                 Closure { caps, .. } => caps.get(k).map(|x| (x, Some(Mode::Borrow))),
                 Call { args, .. } => args.get(k).map(|a| (&a.expr, Some(a.mode))),
+                Prim { prim, args } => {
+                    if k > 0 && sequence(prim, k - 1) {
+                        let arg = self.ops.pop().unwrap().argument();
+                        self.push(self.it.seq_of_arg(arg, args[k - 1].expr.span)?);
+                    }
+                    args.get(k).map(|a| (&a.expr, sequence(prim, k).then_some(a.mode)))
+                }
                 Panic { shown, .. } if shown.len() == 2 => {
                     // Render the left before evaluating the right, as in eval_panic.
                     if k == 1 {
@@ -246,6 +264,13 @@ impl<'m> Machine<'_, 'm> {
             Call { callee, .. } => {
                 let args = self.arguments(k);
                 return self.invoke(callee, args, e.span);
+            }
+            Prim { prim, args } => {
+                let vs = self.values(k).collect();
+                match self.it.primitive(prim, args, vs, e)? {
+                    Primitive::Value(v) => v,
+                    Primitive::Soft(g, args) => return self.call(g, args, e.span),
+                }
             }
             Closure { fn_, .. } => Value::Closure { fn_: *fn_, caps: self.arguments(k).into() },
             Panic { msg, origin, shown } => {
@@ -287,14 +312,7 @@ impl<'m> Machine<'_, 'm> {
     }
 
     fn arguments(&mut self, k: usize) -> Vec<ArgVal> {
-        self.ops
-            .drain(self.ops.len() - k..)
-            .map(|op| match op {
-                Operand::Val(v) => ArgVal::Val(v),
-                Operand::Place(r) => ArgVal::Place(r),
-                Operand::Shown(_) => unreachable!(),
-            })
-            .collect()
+        self.ops.drain(self.ops.len() - k..).map(Operand::argument).collect()
     }
 
     fn invoke(&mut self, callee: &Callee, mut values: Vec<ArgVal>, site: Span) -> R<()> {
