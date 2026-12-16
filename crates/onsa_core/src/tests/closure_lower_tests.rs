@@ -304,3 +304,52 @@ fn a_literal_is_made_once_over_the_attempts_and_not_lowered_in_a_stopped_unit() 
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(src[diags[0].span.start as usize..].starts_with("\"abc\""), "{diags:?}");
 }
+
+#[test]
+fn constant_dependencies_keep_their_postorder() {
+    for (src, names) in [
+        ("const B: U32 = 1\nconst A: U32 = B + 1\n", &["t.B", "t.A"][..]),
+        ("const A: U32 = B + 1\nconst B: U32 = 1\n", &["t.B", "t.A"]),
+        (
+            "pub struct Cell[T] { x: T }\nimpl[T] Cell[T] { const K: U32 = 1 }\n\
+          const A: U32 = Cell::[U32].K + Cell::[U8].K\n",
+            &["t.Cell.K__U32", "t.Cell.K__U8", "t.A"],
+        ),
+        (
+            "const A: Cell = Cell { ... }\npub struct Cell { x: U32 = B + 1 }\nconst B: U32 = 1\n",
+            &["t.B", "t.Cell.x.default", "t.A"],
+        ),
+        ("const A: U32 = U32.ONE + 1\n", &["std.core.num.U32.ONE", "t.A"]),
+        (
+            "const A: U32 = {\n  let s = f.init(8.0)\n  let _ = move s\n  3\n}\n\
+             flow f(x: F32 at sample) -> F32 at sample { x + B }\nconst B: F32 = 2.0\n",
+            &["t.B", "t.f.SIZE", "t.f.BULK_SIZE", "t.A"],
+        ),
+    ] {
+        let m = core(src);
+        assert_eq!(m.consts.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), names, "{src}");
+    }
+}
+
+#[test]
+fn constant_dependencies_in_an_initializer_keep_one_body_per_literal() {
+    for (expr, suffixes) in [
+        ("(fn() -> U32 { 1 }).() + B", &[".__fn_0"][..]),
+        ("(fn() -> U32 { B }).() + (fn() -> U32 { 2 }).()", &[".__fn_0", ".__fn_1"]),
+        ("(par i in 0 ..< 2 { i + B })[0]", &[]),
+        ("(fn() -> U32 { (fn() -> U32 { B }).() }).()", &[".__fn_0", ".__fn_0.__fn_1"]),
+        ("{\n  let n = id::[U32](1)\n  n + B\n}", &[]),
+    ] {
+        let src =
+            format!("fn id[T](x: T) -> T {{ x }}\nconst K: U32 = {expr}\nconst B: U32 = {{\n  let x = 1\n  x\n}}\n");
+        let m = super::core_opts(&src, crate::LowerOptions { instance_limit: 1, ..Default::default() });
+        let mut names = vec!["t.K.__init".to_string()];
+        names.extend(suffixes.iter().map(|s| format!("t.K.__init{s}")));
+        if expr.contains("id::") {
+            names.push("t.id__U32".into());
+        }
+        names.push("t.B.__init".into());
+        assert_eq!(m.fns.iter().map(|f| &f.name).collect::<Vec<_>>(), names.iter().collect::<Vec<_>>(), "{src}");
+        assert!(m.fns.iter().all(|f| f.body.is_some()), "{src}");
+    }
+}

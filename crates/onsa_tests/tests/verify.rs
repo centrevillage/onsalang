@@ -315,11 +315,11 @@ fn the_runner_reports_the_failure_of_every_stage() {
 
 /// Structs `S0` to `S{n}`, each holding the next, and `const`s that read
 /// each other, each writing up to 100 levels of the value of `C0`: a value
-/// `n + 1` structs deep, past `CORE_DEPTH_LIMIT` (the form of R-319 the
-/// user accepted as an internal error, W8-02). `folded`: each `const` after
-/// the one it reads, so the check folds the value of `C0` and lowering
-/// writes it whole; else before, and `C0` passes its value through a call,
-/// so the build-time evaluation writes it (`onsa_interp::consts::evaluate`).
+/// `n + 1` structs deep, past `CORE_DEPTH_LIMIT`. `folded`: each `const`
+/// after the one it reads, so the check folds the value of `C0`; else before,
+/// and `C0` passes its value through a call. Lowering writes the initializer
+/// of each alone, and the build-time evaluation its value
+/// (`onsa_interp::consts::evaluate`).
 fn const_chain(n: usize, folded: bool) -> String {
     let mut s: String = (0..n).map(|i| format!("pub struct S{i} {{\n  a: S{},\n}}\n", i + 1)).collect();
     s += &format!("pub struct S{n} {{\n  b: U32,\n}}\nfn pass(x: S0) -> S0 {{\n  x\n}}\n");
@@ -337,6 +337,15 @@ fn const_chain(n: usize, folded: bool) -> String {
         consts.reverse();
     }
     s + &consts.concat() + "@export\npub fn get() -> U32 {\n  let _ = C0\n  7\n}\n"
+}
+
+/// [`const_chain`] and a flow with `C0` as an initial value, which lowering
+/// writes whole in its `init`: the form left of R-319, accepted as an
+/// internal error (W8-02).
+fn initial_value_chain(n: usize) -> String {
+    const_chain(n, true)
+        + "rt fn mk(x: F32) -> S0 {\n  let _ = x\n  C0\n}\nrt fn left(p: S0) -> F32 {\n  let _ = p\n  1.0\n}\n"
+        + "pub flow g(x: F32 at sample) -> F32 at sample {\n  left(prev~(mk(x), C0))\n}\n"
 }
 
 fn on_large_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
@@ -375,20 +384,20 @@ fn lowered(src: String, build: bool) -> (String, bool) {
     })
 }
 
-/// A `const` whose value nests past the limit stops lowering right after
+/// An initial value that nests past the limit stops lowering right after
 /// the items are lowered (V-22 before the walks, which recurse), before the
 /// verifier of the stage, and with no Core of the item.
 #[test]
-fn a_const_too_deep_stops_lowering_before_the_walks() {
+fn an_initial_value_too_deep_stops_lowering_before_the_walks() {
     let n = onsa_core::CORE_DEPTH_LIMIT as usize;
-    // `C0` is its structs and the literal of `S{n}`'s field deep.
-    assert_eq!(lowered(const_chain(n - 2, true), false), (String::new(), true));
-    let (rendered, verified) = lowered(const_chain(n - 1, true), false);
+    // The value is under a few nodes of the body of `init`.
+    assert_eq!(lowered(initial_value_chain(n - 16), false), (String::new(), true));
+    let (rendered, verified) = lowered(initial_value_chain(n), false);
     for part in [
         "internal error",
         "the output of lowering",
         "V-22",
-        "`m.C0`",
+        "`m.g.init`",
         format!("deeper than {n}").as_str(),
         "  --> m.onsa:",
     ] {
@@ -403,7 +412,7 @@ fn a_const_too_deep_stops_lowering_before_the_walks() {
 fn of_a_core_too_deep_the_e0200s_come_first() {
     let unsupported = "pub fn go() -> Str {\n  \"abc\"\n}\n";
     let n = onsa_core::CORE_DEPTH_LIMIT as usize;
-    let (rendered, _) = lowered(format!("{}{unsupported}", const_chain(n, true)), false);
+    let (rendered, _) = lowered(format!("{}{unsupported}", initial_value_chain(n)), false);
     assert!(rendered.contains("error[E0200]") && !rendered.contains("V-22"), "{rendered}");
 }
 
@@ -413,22 +422,22 @@ fn of_a_core_too_deep_the_e0200s_come_first() {
 #[test]
 fn a_value_the_build_evaluates_may_nest_deeper_than_the_core() {
     let n = onsa_core::CORE_DEPTH_LIMIT as usize;
-    for levels in [n - 2, n - 1, n + 64] {
-        assert_eq!(lowered(const_chain(levels, false), true).0, "", "{levels} levels");
+    for (levels, folded) in [(n - 2, false), (n + 64, false), (n - 2, true), (n + 64, true)] {
+        assert_eq!(lowered(const_chain(levels, folded), true).0, "", "{levels} levels, folded: {folded}");
     }
 }
 
-/// The form the user accepted (W8-02, R-319): a chain of `const`s past the
+/// The form the user accepted (W8-02, R-319): an initial value past the
 /// limit is an internal error of the command, exit 101, as `onsa` runs it.
 #[test]
-fn a_const_too_deep_is_an_internal_error_of_the_command() {
-    let text = const_chain(onsa_core::CORE_DEPTH_LIMIT as usize, true).replace("@export\n", "");
+fn an_initial_value_too_deep_is_an_internal_error_of_the_command() {
+    let text = initial_value_chain(onsa_core::CORE_DEPTH_LIMIT as usize).replace("@export\n", "");
     let request =
         onsa_tests::serve::Request { words: "dump --core".into(), files: vec![("m.onsa".into(), text.into())] };
     let answer = onsa_tests::serve::answer(&request);
     let err = String::from_utf8_lossy(&answer.err);
     assert_eq!((answer.code, answer.out.is_empty()), (101, true), "{err}");
-    assert!(err.contains("V-22") && err.contains("`m.C0`") && !err.contains("Core of the item"), "{err}");
+    assert!(err.contains("V-22") && err.contains("`m.g.init`") && !err.contains("Core of the item"), "{err}");
 }
 
 // The net under the limit of the Core's depth (V-22) and the stack (R-592):

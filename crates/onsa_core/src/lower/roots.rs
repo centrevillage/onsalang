@@ -185,6 +185,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn constant_dependencies_stopped_by_a_type_leave_one_hole_per_pattern() {
+        let k = "const K: U32 = \"abc\".len()\n";
+        let uses =
+            "const A: U32 = match U32.ONE { K => 0, _ => 1 }\nconst B: U32 = match U32.ZERO { K => 1, _ => 2 }\n";
+        for src in [format!("{k}{uses}"), format!("{uses}{k}")] {
+            let (_, pkg, a) = crate::tests::checked(&src);
+            let roots: Vec<_> = a
+                .defs
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| a.modules.is_own(d.module))
+                .map(|(i, _)| (DefId(i as u32), Root::Constant))
+                .collect();
+            let lw = Lowerer::new(&pkg, &a, &LowerOptions::default(), pkg.modules[0].parsed.places())
+                .lower_batch(&roots, None)
+                .unwrap()
+                .ok()
+                .unwrap();
+            assert_eq!(lw.unsupported.len(), 1);
+            assert_eq!(lw.holes.iter().filter(|h| matches!(h, Hole::Pat(..))).count(), 2);
+        }
+    }
+
+    #[test]
     fn whole_lowering_isolates_a_root_blocked_by_a_derived_default() {
         let (_, pkg) = crate::tests::package(
             "fn shared(x: U32) -> U32 { x + 1 }\n\

@@ -89,6 +89,8 @@ pub(crate) enum FailKind {
     /// A field of a type met an instance not made yet (`types`): inside the
     /// maker of the types only, and an internal error out of it.
     Pending,
+    /// An initializer needs a constant on top of the stack of `const_id`.
+    ConstPending,
     /// A literal needs an enclosing function even without any locals.
     InitFn,
 }
@@ -174,7 +176,22 @@ enum Stop {
     Flow(DefId),
 }
 
+/// A constant waiting for its dependencies, with the caller at the read
+/// (for instance diagnostics and flow State types) and its own initializer.
+struct ConstFill {
+    def: DefId,
+    args: Vec<GenericArg>,
+    span: Span,
+    caller: Option<FnId>,
+    in_initializer: bool,
+    flow_depth: usize,
+    init: Option<FnId>,
+}
+
 pub(crate) struct Lowerer<'a> {
+    const_fills: Vec<ConstFill>,
+    /// Definitions on the stack, including across a flow's State.
+    active_consts: HashSet<DefId>,
     pub pkg: &'a Package,
     pub a: &'a Analysis,
     held: Option<&'a onsa_sema::Held>,
@@ -523,6 +540,8 @@ impl<'a> Lowerer<'a> {
             type_ids: HashMap::new(),
             type_defs: HashMap::new(),
             const_ids: HashMap::new(),
+            const_fills: Vec::new(),
+            active_consts: HashSet::new(),
             type_measures: HashMap::new(),
             measures: Vec::new(),
             instances: 0,
@@ -572,7 +591,7 @@ impl<'a> Lowerer<'a> {
         for left in (0..self.max_attempts).rev() {
             let Err(fail) = attempt(self) else { break };
             match fail.kind {
-                FailKind::Internal | FailKind::Pending | FailKind::InitFn => {
+                FailKind::Internal | FailKind::Pending | FailKind::ConstPending | FailKind::InitFn => {
                     return Err(LowerFailure::Internal { span: fail.span, message: fail.msg });
                 }
                 FailKind::Limit => {
@@ -931,12 +950,9 @@ impl<'a> Lowerer<'a> {
 
     /// The Core constant of the constant `d` at the arguments of its `impl`,
     /// or of the struct of a default (one for each instance, §6.6, S-304,
-    /// S-918). A `ConstValue` depends on no
-    /// parameter, and takes the type of the instance here. It stops: the
-    /// constants an initializer reads, by a name or by the `...` of a struct
-    /// literal, are a graph of defs with no cycle (E0312; the `...` is an edge
-    /// to every default of its struct, `names/body/cycles.rs`), and a
-    /// recursion goes down it, whatever the arguments. `span`: the use.
+    /// S-918). The stack follows reads by name and by `...` in a struct
+    /// literal. These form an acyclic graph even by definition (E0312).
+    /// Number each constant after its dependencies, as at a recursive read.
     ///
     /// A constant a type stops is reported once (S-67), and each use is
     /// [`FailKind::Stopped`]: the expression that reads it is a placeholder.
@@ -945,12 +961,63 @@ impl<'a> Lowerer<'a> {
         if let Some(&id) = self.const_ids.get(&(d, gargs.clone())) {
             return Ok(id);
         }
-        let key = Stop::Const(d, gargs.clone());
-        if self.stopped.contains(&key) {
+        if self.stopped.contains(&Stop::Const(d, gargs.clone())) {
             return Err(stopped(span));
         }
-        let within = self.a.def(d).span;
-        self.lower_const(d, gargs, span).map_err(|f| self.stop_unit(key, within, f))
+        if !self.active_consts.insert(d) {
+            return Err(internal(span, "cycle in constant initializers"));
+        }
+        // A flow making its State for an initializer is a separate reader.
+        // Finish its reads here: retrying the flow would make its generated
+        // functions twice. Only another initializer waits on this stack.
+        let flow_depth = self.flows_in_progress.len();
+        let pending = self.const_fills.last().is_some_and(|top| top.flow_depth == flow_depth);
+        let base = self.const_fills.len();
+        self.const_fills.push(ConstFill {
+            def: d,
+            args: gargs,
+            span,
+            caller: self.lowering,
+            in_initializer: self.in_initializer,
+            flow_depth,
+            init: None,
+        });
+        if pending {
+            return Err(Fail { kind: FailKind::ConstPending, ..internal(span, "pending constant outside const_id") });
+        }
+        let caller = (self.lowering, self.in_initializer);
+        let result = self.fill_consts(base);
+        (self.lowering, self.in_initializer) = caller;
+        for fill in self.const_fills.drain(base..) {
+            self.active_consts.remove(&fill.def);
+        }
+        result
+    }
+
+    /// A pending read pushes one new dependency. Finish it first and
+    /// retry the reader, including when a type stopped the dependency:
+    /// the read then attaches its own expression or pattern hole (S-67).
+    fn fill_consts(&mut self, base: usize) -> R<ConstId> {
+        loop {
+            let top = self.const_fills.last().unwrap();
+            let (d, args, span) = (top.def, top.args.clone(), top.span);
+            (self.lowering, self.in_initializer) = (top.caller, top.in_initializer);
+            match self.lower_const(d, args.clone(), span) {
+                Err(f) if f.kind == FailKind::ConstPending => {}
+                result => {
+                    self.const_fills.pop();
+                    self.active_consts.remove(&d);
+                    let result = result.map_err(|f| self.stop_unit(Stop::Const(d, args), self.a.def(d).span, f));
+                    if self.const_fills.len() == base {
+                        return result;
+                    }
+                    match result {
+                        Ok(_) | Err(Fail { kind: FailKind::Stopped, hole: None, .. }) => {}
+                        Err(f) => return Err(f),
+                    }
+                }
+            }
+        }
     }
 
     fn lower_const(&mut self, d: DefId, gargs: Vec<GenericArg>, span: Span) -> R<ConstId> {
@@ -959,13 +1026,8 @@ impl<'a> Lowerer<'a> {
         let at = body::Binding { ty: c.ty, at: def.span, decl: c.ty_span.unwrap_or(def.span) };
         let ty = body::bind_tys(self, [at], &gargs, def.span)?[0];
         let name = self.instance_name(d, &gargs);
-        let (init, at) = match self.a.const_values.get(&d).filter(|v| !v.has_repeat()) {
-            Some(v) => (ConstInit::Expr(self.const_value_expr(v, ty, def.span)?), def.span),
-            None => {
-                let Some(v) = c.value else { return Err(internal(def.span, "const without initializer")) };
-                self.initializer(d, &gargs, &name, ty, v)?
-            }
-        };
+        let Some(v) = c.value else { return Err(internal(def.span, "const without initializer")) };
+        let (init, at) = self.initializer(d, &gargs, &name, ty, v)?;
         self.count_instance(d, span)?;
         let id = ConstId(self.m.consts.len() as u32);
         if let Some(values) = self.a.given.get(&d) {
@@ -1011,7 +1073,16 @@ impl<'a> Lowerer<'a> {
             .ast
             .expr(v)
             .span;
-        let g = self.empty_fn(format!("{name}.{GEN}init"), (span, None), false, (span, self.lowering));
+        // Keep the id over a pending read. Each attempt has a fresh queue:
+        // closure_fn queues even an already interned literal under this id.
+        let g = match self.const_fills.last().unwrap().init {
+            Some(g) => g,
+            None => {
+                let g = self.empty_fn(format!("{name}.{GEN}init"), (span, None), false, (span, self.lowering));
+                self.const_fills.last_mut().unwrap().init = Some(g);
+                g
+            }
+        };
         // A constant can be read while lowering another item. Drain only
         // its own literals, and restore the caller's queue even on a stop.
         let outer = std::mem::take(&mut self.closure_work);

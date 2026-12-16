@@ -669,3 +669,51 @@ fn the_interpreters_zero_of_a_chain_of_ten_thousand_declarations_is_made_in_a_lo
     println!("the interpreter: {short} bytes of stack at 1000, {long} at 10000");
     assert!(long <= short, "{short} bytes of stack at 1000, {long} at 10000");
 }
+
+fn check_constants(src: &str) {
+    let input = onsa_driver::PackageInput::single_file("t.onsa", src);
+    let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
+    let checked = onsa_driver::check_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.message));
+    assert!(checked.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &checked.diagnostics));
+}
+
+#[test]
+#[ignore = "heavy: check three chains of 900 constants and lower on a small stack"]
+fn heavy_constant_dependencies_on_a_small_stack() {
+    for expr in ["id(NEXT)", "NEXT", "{\n  let x = NEXT\n  x\n}"] {
+        let mut src = String::from("fn id(x: U32) -> U32 { x }\n");
+        for i in 0..900 {
+            let rhs = expr.replace("NEXT", &format!("K{}", i + 1));
+            src.push_str(&format!("const K{i}: U32 = {rhs}\n"));
+        }
+        src.push_str("const K900: U32 = 1\n");
+        onsa_diag::stack::run(|| check_constants(&src));
+        std::thread::Builder::new()
+            .stack_size(4 << 20)
+            .spawn(move || {
+                let m = lower_here(&src);
+                assert_eq!(m.consts.len(), 901);
+                assert_eq!(m.consts[0].name, "t.K900");
+                assert_eq!(m.consts[900].name, "t.K0");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "heavy: time check of a table that reads 900 later constants"]
+fn heavy_constant_dependencies_fanrev900() {
+    let entries = (0..900).map(|i| format!("K{i}")).collect::<Vec<_>>().join(", ");
+    let mut src = format!("fn id(x: U32) -> U32 {{ x }}\nconst T: [U32; 900] = [{entries}]\n");
+    for i in 0..900 {
+        src.push_str(&format!("const K{i}: U32 = id({i})\n"));
+    }
+    src.push_str("@export\npub fn f(i: U32) -> U32 { T[i % 900] }\n");
+    onsa_diag::stack::run(|| {
+        let start = std::time::Instant::now();
+        check_constants(&src);
+        println!("fanrev900 check: {:?}", start.elapsed());
+    });
+}

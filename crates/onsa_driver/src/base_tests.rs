@@ -424,7 +424,8 @@ fn read_back_by(src: &str, fixed: usize, bind_soft: bool) -> (Vec<String>, Vec<S
 fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let seq = std::fs::read_to_string(root.join("tests/spec/values/seq_get_values.onsa")).expect("the case reads");
-    // `sum` has a body in std.math, `sqrt` and `sin` none.
+    // `sum` has a body in std.math, `sqrt` and `sin` none. It reads the
+    // constant `T.ZERO`, whose initializer is in std.core.num.
     let math = "use std.math.{sin, sqrt, sum}\n\npub fn f(x: F32) -> F32 {\n  sum([sqrt(x), sin(x)])\n}\n";
     // The candidates of an E0320 look at the names the package's bodies bind.
     let rename = std::fs::read_to_string(root.join("tests/spec/fixes/e0320_rename.onsa")).expect("the case reads");
@@ -442,7 +443,7 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     let none = Vec::<String>::new();
     assert_eq!(read[0], (none.clone(), none.clone()), "an empty input");
     assert_eq!(read[1].0, ["core.seq"], "seq_get_values");
-    assert_eq!(read[2].0, ["math"], "a function of std.math, and not std.math.soft");
+    assert_eq!(read[2].0, ["core.num", "math"], "a function of std.math, and not std.math.soft");
     assert_eq!(read[1].1, ["core.seq"], "the tables of seq_get_values");
     assert_eq!(read[2].1, ["core.num", "math"], "the tables of a function of std.math, and not of std.math.soft");
     assert!(read[4].0.iter().any(|m| m == "math.soft"));

@@ -1,0 +1,8 @@
+const A: U32 = {
+  let _ = f.init(8.0)
+  3
+}
+flow f(x: F32 at sample) -> F32 at sample {
+  x + B * prev~(x)
+}
+const B: F32 = 2.0
