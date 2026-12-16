@@ -1,0 +1,148 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§6.6", "§18.1", "§3.4"]
+
+// W9-14 D2/t, S-87 (3), R-99, R-216 (spec §11.7, "値の制約（違反は E0809）: 数値は有限（NaN と無限大は不可）。両方あれば `min < max`。`default` は範囲の中。`step > 0`。
+// `scale: "log"` は `min > 0` を要する"): the constraints of the values of `@param`, which are judged on the values that are evaluated (the value is a literal or an expression, the same). Each violated
+// constraint is one E0809, at the value that it is about (at the value of `min` for `min < max` and for the log, at `default` for the range, at `step`, at the value that is not finite; at the key
+// `scale` for a log that has no `min`); a comparison that holds a value that is not finite or whose evaluation failed (E0419, §6.6) is not made, and `default` has no range when `min < max` does not hold. The values
+// are of the type of the input (§11.7), so a literal is rounded to it before they are compared. The marks that have a column (`@N`) are at the start of the value. Several flows of a file are
+// reported beside each other and beside the E0401 and the E0419 of the neighbours (S-1362). The values that are right are in tests/spec/flow_semantics/param_value_constraints_ok.onsa. One error in each key.
+
+priv const ZERO: U8 = 0
+priv const BAD: U8 = 9 / ZERO   //~ E0419
+priv const NOT_A_NUMBER: F32 = F32.NAN
+priv const NO_STEP: F32 = 0.0
+priv const NIL: F32 = 0.0
+priv const LOW: F32 = 2.0
+priv const HIGH: F32 = 1.0
+priv const TOP: U8 = 200
+
+priv fn nan_value() -> F32 {
+  F32.NAN
+}
+
+priv fn four() -> U8 {
+  4
+}
+
+// ---- a value that is not finite: one error at the value, and no comparison that holds it (min < max, the range of default, the log) is made
+pub flow nan_min(x: F32 at sample, @param(min: F32.NAN, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @48
+pub flow neg_infinity_min(x: F32 at sample, @param(min: -F32.INFINITY, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @57
+pub flow nan_max(x: F32 at sample, @param(min: 0.0, max: F32.NAN, default: 0.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @58
+pub flow neg_infinity_max(x: F32 at sample, @param(min: 0.0, max: -F32.INFINITY, default: 1.0) p: F32 at block) -> F32 at sample { x }  //~ E0809 @67
+pub flow infinity_max_f64(x: F32 at sample, @param(min: 0.0, max: F64.INFINITY, default: 1.0) p: F64 at block) -> F32 at sample { x }  //~ E0809 @67
+pub flow nan_default_f64(x: F32 at sample, @param(min: 0.0, max: 1.0, default: F64.NAN) p: F64 at block) -> F32 at sample { x }  //~ E0809 @80
+pub flow infinity_default(x: F32 at sample, @param(min: 0.0, max: 1.0, default: F32.INFINITY) p: F32 at block) -> F32 at sample { x }  //~ E0809 @81
+pub flow nan_default_alone(x: F32 at sample, @param(default: F32.NAN) p: F32 at block) -> F32 at sample { x }  //~ E0809 @62
+pub flow infinity_step(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: F32.INFINITY) p: F32 at block) -> F32 at sample { x }  //~ E0809 @89
+pub flow nan_step_f64(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: F64.NAN) p: F64 at block) -> F32 at sample { x }  //~ E0809 @88
+pub flow nan_in_a_const(x: F32 at sample, @param(min: 0.0, max: 1.0, default: NOT_A_NUMBER) p: F32 at block) -> F32 at sample { x }  //~ E0809 @79
+pub flow nan_from_a_call(x: F32 at sample, @param(min: nan_value(), max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @56
+pub flow nan_min_with_log(x: F32 at sample, @param(min: F32.NAN, max: 10.0, default: 1.0, scale: "log") p: F32 at block) -> F32 at sample { x }  //~ E0809 @57
+pub flow three_not_finite(x: F32 at sample, @param(min: -F32.INFINITY, max: 1.0, default: F32.NAN, step: F32.INFINITY) p: F32 at block) -> F32 at sample { x }  //~ E0809 @57 //~ E0809 @91 //~ E0809 @106
+pub flow four_not_finite(x: F32 at sample, @param(min: F64.NAN, max: F64.INFINITY, default: -F64.INFINITY, step: F64.NAN) p: F64 at block) -> F32 at sample { x }  //~ E0809 @56 //~ E0809 @70 //~ E0809 @93 //~ E0809 @114
+// ---- min is not below max (equal, or the other way): one error at min, and the range of default is not looked at
+pub flow equal_floats(x: F32 at sample, @param(min: 1.0, max: 1.0, default: 1.0) p: F32 at block) -> F32 at sample { x }  //~ E0809 @53
+pub flow equal_after_rounding(x: F32 at sample, @param(min: 1.0, max: 1.00000001, default: 1.0) p: F32 at block) -> F32 at sample { x }  //~ E0809 @61
+pub flow inverted_floats(x: F32 at sample, @param(min: 2.0, max: 1.0, default: 1.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @56
+pub flow inverted_default_far_off(x: F32 at sample, @param(min: 2.0, max: 1.0, default: 100.0) p: F64 at block) -> F32 at sample { x }  //~ E0809 @65
+pub flow equal_integers(x: F32 at sample, @param(min: 5, max: 5, default: 5) p: U8 at block) -> F32 at sample { x }  //~ E0809 @55
+pub flow inverted_integers(x: F32 at sample, @param(min: 10, max: 2, default: 5) p: I32 at block) -> F32 at sample { x }  //~ E0809 @58
+pub flow inverted_negatives(x: F32 at sample, @param(min: -1, max: -5, default: -3) p: I8 at block) -> F32 at sample { x }  //~ E0809 @59
+pub flow inverted_type_ends(x: F32 at sample, @param(min: 127, max: -128, default: 0) p: I8 at block) -> F32 at sample { x }  //~ E0809 @59
+pub flow inverted_consts(x: F32 at sample, @param(min: LOW, max: HIGH, default: 1.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @56
+pub flow inverted_call(x: F32 at sample, @param(min: 5, max: four(), default: 9) p: U8 at block) -> F32 at sample { x }  //~ E0809 @54
+// ---- default is outside the range (a range of one end is the one end)
+pub flow default_below(x: F32 at sample, @param(min: 0.0, max: 1.0, default: -0.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @78
+pub flow default_above(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 1.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @78
+pub flow default_one_step_above(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 1.0000002) p: F32 at block) -> F32 at sample { x }  //~ E0809 @87
+pub flow default_one_step_below(x: F32 at sample, @param(min: 1.0, max: 2.0, default: 0.99999994) p: F32 at block) -> F32 at sample { x }  //~ E0809 @87
+pub flow default_far_above_f64(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 1.0e300) p: F64 at block) -> F32 at sample { x }  //~ E0809 @86
+pub flow default_below_integers(x: F32 at sample, @param(min: 2, max: 10, default: 1) p: U8 at block) -> F32 at sample { x }  //~ E0809 @84
+pub flow default_above_negatives(x: F32 at sample, @param(min: -10, max: -5, default: 0) p: I8 at block) -> F32 at sample { x }  //~ E0809 @87
+pub flow only_min_float(x: F32 at sample, @param(min: 0.5, default: 0.25) p: F32 at block) -> F32 at sample { x }  //~ E0809 @69
+pub flow only_max_float(x: F32 at sample, @param(max: 0.5, default: 0.75) p: F32 at block) -> F32 at sample { x }  //~ E0809 @69
+pub flow only_min_integer(x: F32 at sample, @param(min: 3, default: 2) p: U32 at block) -> F32 at sample { x }  //~ E0809 @69
+pub flow only_max_integer(x: F32 at sample, @param(max: -1, default: 0) p: I16 at block) -> F32 at sample { x }  //~ E0809 @70
+pub flow default_from_a_const(x: F32 at sample, @param(min: 0, max: 100, default: TOP) p: U8 at block) -> F32 at sample { x }  //~ E0809 @83
+pub flow default_from_a_sum(x: F32 at sample, @param(min: 0, max: 10, default: 5 + 6) p: U8 at block) -> F32 at sample { x }  //~ E0809 @80
+pub flow default_from_an_if(x: F32 at sample, @param(min: 0.0, max: 1.0, default: if true { 9.0 } else { 0.5 }) p: F32 at block) -> F32 at sample { x }  //~ E0809 @83
+// ---- step is not above 0
+pub flow step_zero(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: 0.0) p: F32 at block) -> F32 at sample { x }  //~ E0809 @85
+pub flow step_negative(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: -0.25) p: F32 at block) -> F32 at sample { x }  //~ E0809 @89
+pub flow step_negative_zero(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: -0.0) p: F64 at block) -> F32 at sample { x }  //~ E0809 @94
+pub flow step_zero_integer(x: F32 at sample, @param(min: 0, max: 10, default: 5, step: 0) p: U8 at block) -> F32 at sample { x }  //~ E0809 @88
+pub flow step_negative_integer(x: F32 at sample, @param(min: -10, max: 10, default: 0, step: -2) p: I32 at block) -> F32 at sample { x }  //~ E0809 @94
+pub flow step_zero_alone(x: F32 at sample, @param(default: 0.5, step: 0.0) p: F32 at block) -> F32 at sample { x }  //~ E0809 @71
+pub flow step_zero_from_a_const(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: NO_STEP) p: F32 at block) -> F32 at sample { x }  //~ E0809 @98
+pub flow step_zero_from_a_difference(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: 0.5 - 0.5) p: F32 at block) -> F32 at sample { x }  //~ E0809 @103
+// ---- scale "log" needs min above 0 (no min is an error at the key scale)
+pub flow log_min_zero(x: F32 at sample, @param(min: 0.0, max: 10.0, default: 1.0, scale: "log") p: F32 at block) -> F32 at sample { x }  //~ E0809 @53
+pub flow log_min_negative(x: F32 at sample, @param(min: -1.0, max: 10.0, default: 1.0, scale: "log") p: F64 at block) -> F32 at sample { x }  //~ E0809 @57
+pub flow log_min_zero_integer(x: F32 at sample, @param(min: 0, max: 10, default: 1, scale: "log") p: U8 at block) -> F32 at sample { x }  //~ E0809 @61
+pub flow log_min_negative_integer(x: F32 at sample, @param(min: -5, max: 5, default: 1, scale: "log") p: I8 at block) -> F32 at sample { x }  //~ E0809 @65
+pub flow log_min_from_a_const(x: F32 at sample, @param(min: NIL, max: 10.0, default: 1.0, scale: "log") p: F32 at block) -> F32 at sample { x }  //~ E0809 @61
+pub flow log_without_min(x: F32 at sample, @param(max: 10.0, default: 1.0, scale: "log") p: F32 at block) -> F32 at sample { x }  //~ E0809
+pub flow log_without_a_range(x: F32 at sample, @param(default: 1, scale: "log") p: U8 at block) -> F32 at sample { x }  //~ E0809
+// ---- two violations that do not depend on each other in one attribute: two errors
+pub flow log_and_default_outside(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 2.0, scale: "log") p: F32 at block) -> F32 at sample { x }  //~ E0809 @64 //~ E0809 @88
+pub flow not_finite_min_and_step(x: F32 at sample, @param(min: F32.NAN, max: 1.0, default: 0.5, step: 0.0) p: F32 at block) -> F32 at sample { x }  //~ E0809 @64 //~ E0809 @103
+pub flow inverted_and_step(x: F32 at sample, @param(min: 2.0, max: 1.0, default: 5.0, step: -1.0) p: F32 at block) -> F32 at sample { x }  //~ E0809 @58 //~ E0809 @93
+pub flow default_outside_and_step(x: F32 at sample, @param(min: 0, max: 10, default: 20, step: 0) p: U8 at block) -> F32 at sample { x }  //~ E0809 @86 //~ E0809 @96
+pub flow not_finite_default_and_step(x: F32 at sample, @param(min: 0.0, max: 1.0, default: F32.NAN, step: F32.INFINITY) p: F32 at block) -> F32 at sample { x }  //~ E0809 @92 //~ E0809 @107
+// ---- a value that panics is E0419 and nothing else: no comparison that holds it is made
+pub flow default_panics(x: F32 at sample, @param(min: 0, max: 10, default: 1 / ZERO) p: U8 at block) -> F32 at sample { x }  //~ E0419 @76
+pub flow min_panics(x: F32 at sample, @param(min: 1 / ZERO, max: 10, default: 5) p: U8 at block) -> F32 at sample { x }  //~ E0419 @51
+pub flow max_panics(x: F32 at sample, @param(min: 5, max: 1 / ZERO, default: 5) p: U8 at block) -> F32 at sample { x }  //~ E0419 @59
+pub flow step_panics(x: F32 at sample, @param(min: 0, max: 10, default: 5, step: 1 / ZERO) p: U8 at block) -> F32 at sample { x }  //~ E0419 @82
+pub flow min_panics_with_log(x: F32 at sample, @param(min: 1 / ZERO, max: 10, default: 5, scale: "log") p: U8 at block) -> F32 at sample { x }  //~ E0419 @60
+pub flow reads_a_const_that_panics(x: F32 at sample, @param(min: 0, max: 10, default: BAD) p: U8 at block) -> F32 at sample { x }
+// ---- a type error of a value is E0401, and the unit does not go on to the constraints
+pub flow type_error_and_step(x: F32 at sample, @param(min: 0, max: 1.0, default: 0.5, step: 0.0) p: F32 at block) -> F32 at sample { x }  //~ E0401 @60
+
+// ---- the attribute on several lines: the line of the mark is the value's
+
+pub flow every_key_not_finite(
+  x: F32 at sample,
+  @param(
+    min: -F32.INFINITY,        //~ E0809
+    max: F32.NAN,              //~ E0809
+    default: F32.INFINITY,     //~ E0809
+    step: F32.NAN,             //~ E0809
+  )
+  p: F32 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow inverted_and_step_on_lines(
+  x: F32 at sample,
+  @param(
+    min: 2.0,                  //~ E0809
+    max: 1.0,
+    default: 5.0,
+    step: 0.0,                 //~ E0809
+    scale: "log",
+  )
+  p: F32 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow two_inputs_both_wrong(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 2.0)    //~ E0809
+  a: F32 at block,
+  @param(min: 0, max: 10, default: 5, step: 0) //~ E0809
+  b: U8 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  c: F32 at block,
+) -> F32 at sample {
+  x * a * c
+}
+
+// ---- the controls: the values that are right in the same file
+
+pub flow right_float(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, step: 0.25) p: F32 at block) -> F32 at sample { x * p }
+pub flow right_integer(x: F32 at sample, @param(min: 1, max: 10, default: 5, step: 1, scale: "log") n: U8 at block) -> F32 at sample { x }

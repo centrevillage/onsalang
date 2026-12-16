@@ -1,0 +1,66 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§2.4", "§3.4"]
+
+// W9-14 D2/t, S-87 (3), R-99, R-216 (spec §11.7, "値の制約（違反は E0809）: 数値は有限（NaN と無限大は不可）。両方あれば `min < max`。`default` は範囲の中。`step > 0`。
+// `scale: "log"` は `min > 0` を要する"): the values that are on the edge of the constraints and are right, so that no error is reported: a `default` that is the `min` or the `max`, a range that has one end,
+// the smallest step that there is, a log with a very small `min`, two floats that are next to each other, the two ends of each type of the integers, and an expression that is on the edge. The values
+// that are not right are in tests/spec/negative/param_value_constraints.onsa, and the evaluated values are in param_value_exprs.onsa. The file has no error: the check reports nothing.
+
+priv const FLOOR: F32 = 0.25
+
+pub flow floats(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.0)
+  at_min: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  at_max: F32 at block,
+  @param(min: 0.0, default: 0.0)
+  only_min: F32 at block,
+  @param(max: 1.0, default: 1.0)
+  only_max: F32 at block,
+  @param(min: 1.0, max: 1.0000002, default: 1.0000002)
+  next_floats: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5, step: 1.0e-40)
+  smallest_step: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5, step: 10.0)
+  step_over_the_range: F32 at block,
+  @param(min: 1.0e-40, max: 1.0, default: 1.0e-3, scale: "log")
+  small_log_min: F32 at block,
+  @param(min: -FLOOR, max: FLOOR * 2.0, default: -FLOOR, scale: "linear")
+  from_a_const: F32 at block,
+) -> F32 at sample {
+  x * at_min * at_max * only_min * only_max
+}
+
+pub flow doubles(
+  x: F64 at sample,
+  @param(min: F64.EPSILON, max: 1.0e300, default: 1.0e300, scale: "log")
+  tiny_log_min: F64 at block,
+  @param(min: -1.0e300, max: 1.0e300, default: -1.0e300)
+  wide: F64 at block,
+) -> F64 at sample {
+  x * tiny_log_min * wide
+}
+
+pub flow integers(
+  x: F32 at sample,
+  @param(min: -128, max: 127, default: -128)
+  i8_min: I8 at block,
+  @param(min: -128, max: 127, default: 127, step: 1)
+  i8_max: I8 at block,
+  @param(min: 0, max: 255, default: 255)
+  u8_max: U8 at block,
+  @param(min: -32768, max: 32767, default: -32768)
+  i16_min: I16 at block,
+  @param(min: 0, max: 65535, default: 0)
+  u16_min: U16 at block,
+  @param(min: -2147483648, max: 2147483647, default: 2147483647)
+  i32_max: I32 at block,
+  @param(min: 0, max: 4294967295, default: 4294967295, scale: "linear")
+  u32_max: U32 at block,
+  @param(min: 1, max: 2, default: 1, scale: "log")
+  smallest_range: U8 at block,
+) -> F32 at sample {
+  x
+}

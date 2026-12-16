@@ -11,8 +11,8 @@
 //  - `U8.MAX` is a `U8`, so it is the value of an input of type `U8` only: for an `I8` or an `F32` input it is
 //    E0401, and `U8.BITS` is a `U32`, so it is E0401 for a `U8` input.
 //  - A value that overflows (`U8.MAX + 1`) is E0419.
-// The values are evaluated in W9-03 (R-216: today a value that is not a literal is E0809 "must be a numeric
-// literal"). One error per flow (P-01). The right flows are the last ones.
+// The values are evaluated (W9-14 D1) and the constraints are judged on the evaluated values (W9-14 D2; the
+// other forms are in param_value_constraints.onsa). One error per flow (P-01). The right flows are the last ones.
 
 pub flow infinite_max(
   x: F32 at sample,

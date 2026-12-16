@@ -355,12 +355,14 @@ fn lower_and_evaluate(
         return Ok(module);
     }
     let pkg = &analyzed.pkg;
+    let defs = &analyzed.analysis.defs;
     let cycles = guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg))?;
     guard_on_stack(|| {
         let before = onsa_core::bounds::const_intervals(&module);
         let init = module.init_fns();
         let (_, evaluated) = onsa_interp::consts::evaluate(&mut module, cycles);
         diagnostics.extend(evaluated);
+        onsa_core::params::check(&module, defs, &mut diagnostics);
         if !diagnostics.is_empty() {
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
             if !partial {
@@ -514,6 +516,49 @@ mod tests {
             let name = format!("t.g.__param_{input}_default");
             assert_eq!(m.consts.iter().filter(|c| c.name == name).count(), 1);
         }
+    }
+
+    #[test]
+    fn param_value_constraints_after_evaluation() {
+        use onsa_diag::{Code::*, Stage};
+        for (ty, keys, errors) in [
+            ("U32", "min: 4294967294, max: U32.MAX, default: U32.MAX, step: 1", &[][..]),
+            ("F32", "min: 0.5, max: 1.0, default: 0.5, step: 1.0e-45", &[]),
+            ("I32", "min: 2, max: 1 + 1, default: 3", &["2"]),
+            ("F64", "min: 2.0, max: 1.0, default: 3.0", &["2.0"]),
+            ("I32", "min: 0, default: -1, step: -2", &["-1", "-2"]),
+            ("F32", "max: 1.0, default: 1.1, step: -0.0", &["1.1", "-0.0"]),
+            ("F64", "default: F64.NAN, min: 0.0, max: 1.0", &["F64.NAN"]),
+            ("F32", "min: F32.INFINITY, default: 1.0, scale: \"log\"", &["F32.INFINITY"]),
+            ("F32", "max: -F32.INFINITY, default: 1.0", &["-F32.INFINITY"]),
+            ("F32", "default: 1.0, step: -F32.INFINITY", &["-F32.INFINITY"]),
+            ("I32", "default: 1, scale: \"log\"", &["scale"]),
+            ("I32", "min: -2, default: 1, scale: \"log\"", &["-2"]),
+            ("F64", "min: 0.0, default: 1.0, scale: \"log\"", &["0.0"]),
+            ("F64", "min: 0.1, default: 1.0, scale: \"log\"", &[]),
+        ] {
+            let src = format!("flow f(@param({keys}) x: {ty} at block) -> {ty} at sample {{ x }}");
+            let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+            let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+            let mut spans = Vec::new();
+            for d in &ds {
+                assert_eq!((d.stage, d.code), (Stage::Build, E0809), "{src}: {ds:?}");
+                spans.push(&src[d.span.start as usize..d.span.end as usize]);
+            }
+            assert_eq!(spans, errors, "{src}");
+        }
+    }
+
+    #[test]
+    fn failed_param_min_is_not_missing() {
+        let src =
+            "flow f(@param(min: 1 / 0, scale: \"log\", max: 2, default: 3) x: I32 at block) -> I32 at sample { x }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        assert_eq!(ds.len(), 2, "{ds:?}");
+        assert_eq!(ds[0].code, onsa_diag::Code::E0419);
+        assert_eq!(ds[1].code, onsa_diag::Code::E0809);
+        assert_eq!(ds[1].span.start as usize, src.find('3').unwrap());
     }
 
     #[test]

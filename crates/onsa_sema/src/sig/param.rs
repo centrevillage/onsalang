@@ -51,6 +51,12 @@ struct Key {
     of_bool: bool,
 }
 
+impl ParamInfo {
+    pub const LOG_SCALE: &'static str = "log";
+}
+
+const SCALES: &[&str] = &["linear", ParamInfo::LOG_SCALE];
+
 /// The keys of `@param` (§11.7, a closed list): the one table.
 const KEYS: [Key; 8] = [
     Key { key: ParamKey::Min, takes: Takes::Number, required: false, of_bool: false },
@@ -58,7 +64,7 @@ const KEYS: [Key; 8] = [
     Key { key: ParamKey::Default, takes: Takes::Number, required: true, of_bool: true },
     Key { key: ParamKey::Step, takes: Takes::Number, required: false, of_bool: false },
     Key { key: ParamKey::Unit, takes: Takes::Text, required: false, of_bool: true },
-    Key { key: ParamKey::Scale, takes: Takes::Word(&["linear", "log"]), required: false, of_bool: false },
+    Key { key: ParamKey::Scale, takes: Takes::Word(SCALES), required: false, of_bool: false },
     Key { key: ParamKey::Label, takes: Takes::Text, required: false, of_bool: true },
     Key { key: ParamKey::Id, takes: Takes::Text, required: false, of_bool: true },
 ];

@@ -704,12 +704,7 @@ fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
     let a = &analyzed.analysis;
     let core = checked.core();
     let values = checked.module.as_deref();
-    let params: HashMap<_, _> = values
-        .into_iter()
-        .flat_map(|m| (0..).zip(&m.consts))
-        .filter(|(_, c)| c.kind == onsa_core::ConstKind::Param)
-        .map(|(i, c)| (c.decl, onsa_core::ConstId(i)))
-        .collect();
+    let params: HashMap<_, _> = values.into_iter().flat_map(onsa_core::params::roots).collect();
     // A missing attribute initializer (even of a private flow) keeps its
     // lowering E0200. A missing layout alone does not stop the interface.
     if core.is_none()

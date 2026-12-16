@@ -147,7 +147,7 @@ pub flow right_values(
   x: F32 at sample,
   @param(min: 0, max: 10, default: TABLE[IDX - 1])
   n: U8 at block,
-  @param(min: -(-2147483647), max: 2147483647, default: 1)
+  @param(min: 0, max: -(-2147483647), default: 1)
   m: I32 at block,
   @param(min: 0, max: I8.MAX, default: 1, step: 2 - 1)
   k: I8 at block,

@@ -261,13 +261,6 @@ note = "@latency が無い属性の E0005（W10-08）"
 # --- W4-20: `par~`（S-745）の事例のうち、後の作業を待つもの
 # --- W5-02 U4a/t: スカラーの関連定数と `from_bits` の事例のうち、後の作業を待つもの（2026-11-03、108 回目）
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/scalar_assoc_const_param_errors.onsa"
-reasons = ["R-216"]
-until = "W9-14"
-note = "@param の値の関連定数が W9-03 まで E0200（W7-13 U4b）。型の合わない E0401 の四つは通り、値の制約の E0809 と E0419 が E0200 になる"
-
 # --- W5-02 U6（2026-11-03）
 
 # --- W5-05 U3: 型パラメータの関連の名前の外の形で止まる部分を分けた事例（2026-11-05）。`*_check` が本体の検査を押さえる。
