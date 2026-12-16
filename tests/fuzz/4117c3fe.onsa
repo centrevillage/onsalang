@@ -1,0 +1,7 @@
+pub struct Pair[T, const N: U32] {
+}
+impl[T: Num, const N: U32] Pair[T, N] { pub const NUM_CAP: U32 = N
+}
+type PairI = Pair[I32, 1e999]
+test "ad" {assert PairI.NUM_CAP == 3
+}

@@ -338,3 +338,10 @@ target = "tests/spec/semantics/init_exit_in_function.onsa"
 reasons = ["S-890", "S-1272"]
 until = "W9-11"
 note = "W9-03 U3: 初期化式の中の無名関数の `return`・`?` は通る（S-890）。今は無名関数の引数が局所の束縛の E0200（`ConstBindings`）。W9-11（E5）が外す"
+
+[[pending]]
+kind = "fuzz-input"
+target = "tests/fuzz/4117c3fe.onsa"
+reasons = ["R-611"]
+until = "W9-12"
+note = "check: internal|-|internal lowering error: unresolved type"
