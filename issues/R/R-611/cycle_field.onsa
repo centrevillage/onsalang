@@ -1,0 +1,11 @@
+struct Sh[T] {
+  x: U32,
+}
+impl[T] Sh[T] {
+  const B: U32 = 2
+  fn mk() -> U32 { 2 }
+}
+type C = Sh[[U32; X]]
+fn c() -> U32 { C { x: 2 }.x }
+const X: U32 = c()
+

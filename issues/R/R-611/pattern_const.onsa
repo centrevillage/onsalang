@@ -1,0 +1,9 @@
+struct Sh[T] {
+  x: U32,
+}
+impl[T] Sh[T] {
+  const B: U32 = 2
+  fn mk() -> U32 { 2 }
+}
+type C = Sh[Nope]
+fn c(x: U32) -> Bool { match x { C.B => true, _ => false } }

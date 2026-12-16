@@ -1,0 +1,8 @@
+pub struct Sh[T] {
+  x: U32,
+}
+impl[T] Sh[T] {
+  pub const B: U32 = 2
+  fn mk() -> U32 { 2 }
+}
+pub type C = Sh[Nope]

@@ -1,0 +1,6 @@
+struct W[T] {}
+impl[T] W[T] { fn get() -> U32 { 2 } }
+type C = W[[U32; X]]
+const X: U32 = 1 + 1
+const Y: U32 = C.get()
+type R = [U32; Y]
