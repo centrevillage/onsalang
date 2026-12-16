@@ -15,15 +15,17 @@ use std::collections::BTreeSet;
 use onsa_diag::hash::{HashMap, HashSet};
 use onsa_diag::{FileId, Span};
 
+use crate::body::{Discard, Instance, RowFrom, View};
 use crate::def::{DefKind, Fields};
 use crate::uses::rt_edges;
-use crate::{Analysis, BodyInfo, DefId, Package, Target, Ty, TyId, module_of_def};
+use crate::{Analysis, BodyInfo, DefId, Package, PlanKind, Target, Ty, TyId, module_of_def};
 
 /// Index in this analysis's list of reads (including the S-744 edge kind).
 pub type NeedIdx = usize;
 
 /// Definitions the check cannot finish, and the reads that hold each up.
 /// A definition held by an error alone has no entry in keys.
+#[derive(Default)]
 pub struct Held {
     pub defs: HashSet<DefId>,
     /// Direct steps to the pending reads, for positions and notes (§18.1).
@@ -125,7 +127,7 @@ impl Analysis {
                     self.ty_reaches(t, &held, &mut memo, &mut r);
                 }
                 if fragment {
-                    for &alias in self.alias_reads.get(&id).into_iter().flatten() {
+                    for &alias in self.alias_reads.borrow().get(&id).into_iter().flatten() {
                         r.include(&held, alias);
                     }
                     if let Some(owner) = self.def(id).owner {
@@ -137,15 +139,30 @@ impl Analysis {
                     // Instance calls have no Target in the body.
                     if let Some(f) = self.flows.get(&id) {
                         for node in &f.nodes {
-                            if let crate::PlanKind::Instance { callee, .. } = node.kind {
-                                r.include(&held, callee);
+                            match node.kind {
+                                PlanKind::Instance { callee, args: _, span: _ } => r.include(&held, callee),
+                                PlanKind::Prev { ty, arg: _, init: _ }
+                                | PlanKind::Delay { ty, arg: _, n: _, init: _ }
+                                | PlanKind::Vdelay { ty, arg: _, d: _, max: _, init: _ } => {
+                                    self.ty_reaches(ty, &held, &mut memo, &mut r);
+                                }
+                                PlanKind::Par {
+                                    var: _,
+                                    from: _,
+                                    count: _,
+                                    end: _,
+                                    body: _,
+                                    state: _,
+                                    children: _,
+                                    fields: _,
+                                } => {}
                             }
                         }
                     }
                 }
                 let declared = r.unread;
                 if let Some((b, complete)) = self.held_body(id) {
-                    self.body_reaches(b, &held, &mut memo, &mut r);
+                    self.body_reaches(b, fragment, &held, &mut memo, &mut r);
                     if !complete || b.read_unread || r.unread {
                         // For lowering, even a body held by an error alone
                         // must stop all its transitive callers.
@@ -317,18 +334,84 @@ impl Analysis {
         out.via.extend(&r.via);
     }
 
-    /// The types of expressions and locals and the definitions referenced.
-    fn body_reaches(&self, b: &BodyInfo, held: &Held, memo: &mut HashMap<TyId, Reach>, out: &mut Reach) {
-        for &t in b.expr_types.values().chain(b.locals.iter().map(|l| &l.ty)) {
+    /// X-3 reads the expression and local types and the target defs. For
+    /// lowering, include every type and def a body carries, even when an
+    /// argument does not occur in the result (§18.1, R-611).
+    fn body_reaches(
+        &self,
+        b: &BodyInfo,
+        fragment: bool,
+        held: &Held,
+        memo: &mut HashMap<TyId, Reach>,
+        out: &mut Reach,
+    ) {
+        let BodyInfo {
+            expr_types,
+            locals,
+            targets,
+            hole_targets,
+            pat_consts,
+            instances,
+            views,
+            discards,
+            closure_rows,
+            pat_locals: _,
+            pat_ctors: _,
+            captures: _,
+            exits: _,
+            neg_literals: _,
+            planar: _,
+            tries: _,
+            pars: _,
+            shown_asserts: _,
+            diverging: _,
+            heads: _,
+            lits: _,
+            complete: _,
+            read_unread: _,
+            drops: _,
+            copied: _,
+            outcomes: _,
+            rewritten: _,
+        } = b;
+        for &t in expr_types.values().chain(locals.iter().map(|l| &l.ty)) {
             self.ty_reaches(t, held, memo, out);
         }
-        for t in b.targets.values().chain(b.hole_targets.values()).chain(b.pat_consts.values()) {
-            match t {
-                Target::Fn { def, .. }
-                | Target::Method { def, .. }
-                | Target::Variant { def, .. }
-                | Target::Const { def, .. } => out.include(held, *def),
+        for t in targets.values().chain(hole_targets.values()).chain(pat_consts.values()) {
+            match *t {
+                Target::Fn { def, of, inst: _ }
+                | Target::Method { def, of, inst: _ }
+                | Target::Const { def, of, inst: _ } => {
+                    out.include(held, def);
+                    if fragment && let Some(ty) = of {
+                        self.ty_reaches(ty, held, memo, out);
+                    }
+                }
+                Target::Variant { def, index: _ } => out.include(held, def),
                 Target::Local(_) | Target::ConstParam(_) | Target::Panic | Target::Value => {}
+            }
+        }
+        if fragment {
+            // Not every instance has a Target (e.g. a struct literal).
+            for Instance { def, args, span: _ } in instances {
+                out.include(held, *def);
+                for &ty in args {
+                    self.ty_reaches(ty, held, memo, out);
+                }
+            }
+            for View { to, mode: _, tail: _ } in views.values() {
+                self.ty_reaches(*to, held, memo, out);
+            }
+            for Discard { tys, at: _, fields: _ } in discards.values() {
+                for &ty in tys {
+                    self.ty_reaches(ty, held, memo, out);
+                }
+            }
+            for row in closure_rows.values() {
+                match row {
+                    RowFrom::Expected(ty) => self.ty_reaches(*ty, held, memo, out),
+                    RowFrom::Written | RowFrom::NoneExpected | RowFrom::Joining | RowFrom::Unread => {}
+                }
             }
         }
     }

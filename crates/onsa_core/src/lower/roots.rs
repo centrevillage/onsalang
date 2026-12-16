@@ -15,7 +15,30 @@ pub enum RootOutcome {
     Stopped(Vec<Diagnostic>),
 }
 
-impl Lowerer<'_> {
+impl<'a> Lowerer<'a> {
+    /// A fragment supplies a held set even when no definition is held.
+    pub(super) fn is_fragment(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub(super) fn lower_batch(
+        mut self,
+        batch: &[(DefId, Root)],
+        held: Option<&'a Held>,
+    ) -> Result<Result<Self, RootOutcome>, LowerFailure> {
+        self.held = held;
+        let a = self.a;
+        for &(id, root) in batch {
+            let span = a.def(id).span;
+            self.lower_item(span, |lw| match root {
+                Root::Function => lw.fn_id(id, Vec::new(), span).map(drop),
+                Root::Flow => lw.ensure_flow(id).map(drop),
+                Root::Constant => lw.const_id(id, Vec::new(), span).map(drop),
+            })?;
+        }
+        self.lower_ready()
+    }
+
     /// Some dependencies (field defaults, closed type arguments) are
     /// known only here. As with a stopped unit, discard all placeholders.
     pub(super) fn available(&mut self, d: DefId, span: Span) -> R<()> {
@@ -30,7 +53,7 @@ impl Lowerer<'_> {
 
     /// A limit escapes immediately (§18.1). A blocked module can have
     /// placeholders, so never pass it to completion.
-    pub(super) fn lower_ready(mut self) -> Result<Result<Self, RootOutcome>, LowerFailure> {
+    fn lower_ready(mut self) -> Result<Result<Self, RootOutcome>, LowerFailure> {
         self.lower_worklist()?;
         if self.blocked.is_empty() {
             return Ok(Ok(self));
@@ -39,6 +62,35 @@ impl Lowerer<'_> {
         self.blocked.dedup();
         Ok(Err(RootOutcome::Blocked(self.blocked)))
     }
+}
+
+// SPEC-GAP(S-1365): evaluate only instances reached from roots that
+// lower successfully. Keep the diagnostics of the whole attempt, since
+// instances can share holes there. A limit or internal error still escapes.
+pub(super) fn for_evaluation(
+    pkg: &Package,
+    a: &Analysis,
+    opts: &LowerOptions,
+    flat: &[&Package],
+    places: usize,
+    held: Option<&Held>,
+    mut ready: Vec<(DefId, Root)>,
+) -> Result<Module, LowerFailure> {
+    // A fragment may need to complete a flow State even without check
+    // errors: the flow itself need not be among the roots (types.rs).
+    let empty = Held::default();
+    let held = Some(held.unwrap_or(&empty));
+    let (m, _) = retry(&mut ready, Vec::new(), |batch| {
+        let lw = match Lowerer::new(pkg, a, opts, places).lower_batch(batch, held)? {
+            Ok(lw) => lw,
+            Err(stop) => return Ok(Err(stop)),
+        };
+        match diagnose(lw, opts, flat) {
+            Err(LowerFailure::Diagnostics(ds)) => Ok(Err(RootOutcome::Stopped(ds))),
+            result => result.map(Ok),
+        }
+    })?;
+    finish(m, opts)
 }
 
 /// The fixed point in Held includes callers and users of a held item,
@@ -53,7 +105,7 @@ pub fn lower_roots(
     let flat = onsa_sema::flatten(pkg);
     let places = flat.iter().flat_map(|p| &p.modules).map(|m| m.parsed.places()).sum();
     let mut outcomes: Vec<_> = roots.iter().map(|k| RootOutcome::Blocked(vec![k.def])).collect();
-    let ready: Vec<_> = roots.iter().enumerate().filter(|(_, k)| !held.defs.contains(&k.def)).collect();
+    let mut ready: Vec<_> = roots.iter().enumerate().filter(|(_, k)| !held.defs.contains(&k.def)).collect();
     let mut attempt = |batch: &[(usize, &ConstKey)]| {
         let mut lw = Lowerer::new(pkg, a, opts, places);
         lw.held = Some(held);
@@ -72,7 +124,7 @@ pub fn lower_roots(
         complete(lw, opts, &flat).map(Ok)
     };
     // A type-position round retains its per-root diagnostics (S-1363).
-    let (module, stops) = isolate(ready, |batch| match attempt(batch) {
+    let (module, stops) = isolate(&mut ready, |batch| match attempt(batch) {
         Err(LowerFailure::Diagnostics(ds)) => Ok(Err(RootOutcome::Stopped(ds))),
         result => result,
     })?;
@@ -88,31 +140,40 @@ type Isolated<T, K> = (T, Vec<(K, RootOutcome)>);
 /// own, then share the remaining roots. Fragments also isolate diagnostics
 /// of completion. The whole package completes only after selection.
 pub(super) fn isolate<K: Copy, T>(
-    mut ready: Vec<K>,
+    ready: &mut Vec<K>,
     mut lower: impl FnMut(&[K]) -> Result<Result<T, RootOutcome>, LowerFailure>,
 ) -> Result<Isolated<T, K>, LowerFailure> {
-    let mut stops = Vec::new();
-    let stop = match lower(&ready)? {
-        Ok(t) => return Ok((t, stops)),
+    let stop = match lower(ready)? {
+        Ok(t) => return Ok((t, Vec::new())),
         Err(stop) => stop,
     };
+    let mut stops = Vec::new();
     if ready.len() == 1 {
         stops.push((ready[0], stop));
         ready.clear();
-    } else {
-        let mut kept = 0;
-        for i in 0..ready.len() {
-            let key = ready[i];
-            if let Err(stop) = lower(&[key])? {
-                stops.push((key, stop));
-            } else {
-                ready[kept] = key;
-                kept += 1;
-            }
-        }
-        ready.truncate(kept);
     }
-    match lower(&ready)? {
+    retry(ready, stops, lower)
+}
+
+/// The combined attempt already failed. Only the surviving roots are
+/// lowered together again, in their original order.
+fn retry<K: Copy, T>(
+    ready: &mut Vec<K>,
+    mut stops: Vec<(K, RootOutcome)>,
+    mut lower: impl FnMut(&[K]) -> Result<Result<T, RootOutcome>, LowerFailure>,
+) -> Result<Isolated<T, K>, LowerFailure> {
+    let mut kept = 0;
+    for i in 0..ready.len() {
+        let key = ready[i];
+        if let Err(stop) = lower(&[key])? {
+            stops.push((key, stop));
+        } else {
+            ready[kept] = key;
+            kept += 1;
+        }
+    }
+    ready.truncate(kept);
+    match lower(ready)? {
         Ok(t) => Ok((t, stops)),
         Err(RootOutcome::Stopped(ds)) => Err(LowerFailure::Diagnostics(ds)),
         _ => onsa_diag::internal::bug(None, "a root blocked only in the combined lowering"),
@@ -137,9 +198,54 @@ mod tests {
         let held = a.held();
         let blocked = a.defs.iter().position(|d| d.name == "blocked").unwrap();
         assert!(!held.defs.contains(&DefId(blocked as u32)));
-        let m = lower_selected(&pkg, &a, &LowerOptions::default(), Some(&held)).unwrap();
+        let m = lower_selected(&pkg, &a, &LowerOptions::default(), Some(&held), None).unwrap();
         assert!(m.consts.is_empty());
         assert_eq!(m.fns.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["t.shared", "t.left", "t.right"]);
+    }
+
+    #[test]
+    fn evaluation_excludes_a_stopped_root_and_its_callers() {
+        let (_, pkg, a) = crate::tests::checked(
+            "fn bad() -> U32 { \"abc\".len() }\n\
+             fn caller() -> U32 { bad() }\n\
+             const LOST: U32 = 0 - 1 + caller()\n\
+             const KEEP: U32 = 1 / 0\n",
+        );
+        let mut saved = Vec::new();
+        let m = lower_selected(&pkg, &a, &LowerOptions::default(), None, Some(&mut saved)).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].code, onsa_diag::Code::E0200);
+        assert!(m.fns.is_empty());
+        assert_eq!(m.consts.len(), 1);
+        assert_eq!(a.def(m.consts[0].decl).name, "KEEP");
+    }
+
+    #[test]
+    fn evaluation_keeps_the_other_instance() {
+        let (_, pkg, a) = crate::tests::checked(
+            "fn size[T]() -> U32 { 0 }\n\
+             const BAD: U32 = size::[Str]()\n\
+             const GOOD: U32 = size::[U32]() - 1\n",
+        );
+        let mut saved = Vec::new();
+        let m = lower_selected(&pkg, &a, &LowerOptions::default(), None, Some(&mut saved)).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].code, onsa_diag::Code::E0200);
+        assert_eq!(m.fns.len(), 1);
+        assert_eq!(m.consts.len(), 1);
+        assert_eq!(a.def(m.consts[0].decl).name, "GOOD");
+    }
+
+    #[test]
+    fn evaluation_stops_at_the_instance_limit() {
+        let (_, pkg, a) = crate::tests::checked("const UNDER: U32 = 0 - 1\nfn bad(s: Str) {}\nfn f() {}\nfn g() {}\n");
+        let mut saved = Vec::new();
+        let opts = LowerOptions { instance_limit: 2, ..Default::default() };
+        let result = lower_selected(&pkg, &a, &opts, None, Some(&mut saved));
+        assert!(
+            matches!(result, Err(LowerFailure::Diagnostics(ds)) if ds.len() == 1 && ds[0].code == onsa_diag::Code::E0423)
+        );
+        assert!(saved.is_empty());
     }
 
     #[test]

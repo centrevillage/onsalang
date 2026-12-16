@@ -1,0 +1,50 @@
+// onsa.toml
+// [test]
+// spec = ["§4.4", "§15.1", "§18.1"]
+
+// R-611, S-1362 (W9-12 B4b-2a), the package of two modules (the module of one file is negative/alias_bad_arg_readers.onsa): a type alias that has a mistake of the checks in its type argument
+// (`other.C`, the E0302 of `other.onsa`) is an error type in the module that imports it (§4.4, §18.1: "別名を誤りの型として扱う（使う所には出さない）"). The units of `main` that read it in the head of a path, in
+// a pattern, in a struct literal or in the body of a flow are silent, and so is a unit that reads one of them (§18.1: "読めなかった部分を使う側には診断を出さない"; S-1362). Each reader has a
+// `let _ = "marker"` that would be an E0200 of the lowering if it were lowered. The unit that does not read the alias has its own diagnostic of the evaluation (the E0419 of a constant that underflows, §6.6)
+// though the package has a mistake of the checks (S-1362).
+use other.C
+
+pub fn reads_const() -> U32 {
+  let _ = "marker"
+  C.B
+}
+
+pub fn calls() -> U32 {
+  let _ = "marker"
+  C.mk()
+}
+
+pub fn literal() -> U32 {
+  let _ = "marker"
+  C { x: 1 }.x
+}
+
+pub fn pattern(v: U32) -> Bool {
+  let _ = "marker"
+  match v {
+    C.B => true,
+    _ => false,
+  }
+}
+
+pub flow in_a_flow(x: F32 at sample) -> F32 at sample {
+  x * F32.round_from(C.B)
+}
+
+// A reader of a reader.
+pub fn reads_readers() -> U32 {
+  let _ = "marker"
+  reads_const() + calls()
+}
+
+// The units that do not read the alias.
+const UNDERFLOWS: U32 = 0 - 1 //~ E0419
+
+pub fn fine() -> U32 {
+  1
+}

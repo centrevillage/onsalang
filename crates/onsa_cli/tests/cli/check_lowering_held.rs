@@ -1,6 +1,6 @@
 //! Units not lowered after an error of the check (§18.1).
 
-use crate::test_support::sweep::{Rng, Texts, check_file, check_input, input_of};
+use crate::test_support::sweep::{Rng, Texts, check_file, check_input, ended_well, input_of};
 
 #[test]
 fn failed_units_stop_their_users_but_not_independent_roots() {
@@ -64,7 +64,13 @@ fn failed_units_stop_their_users_but_not_independent_roots() {
         ),
         ("E0310", "use b.{B}\npub type A = B\nfn read($t: A) -> U32 { 0 }", "use a.{A}\npub type B = A"),
     ];
-    for (code, a, b) in rows {
+    check_rows(&rows);
+}
+
+/// Checks each row (the code of the one mistake, the text of `a.onsa`, the text of `b.onsa` or empty) twice: without a `Str`, which lowering must get through to the verifier, and with one
+/// (`$` is a parameter `s: Str`, `#` a statement `let _ = "marker"`), where the only E0200 is the one of an independent function: a `Str` of a unit that is not lowered is no diagnostic.
+fn check_rows(rows: &[(&str, &str, &str)]) {
+    for &(code, a, b) in rows {
         for marked in [false, true] {
             let mut files = Texts::new();
             let src = a
@@ -84,6 +90,102 @@ fn failed_units_stop_their_users_but_not_independent_roots() {
             if marked {
                 assert!(matches!(&c.of_code("E0200")[..], [d] if d.file == "canary.onsa"), "{files:?}\n{:?}", c.diags);
             }
+        }
+    }
+}
+
+/// R-611, S-1362 (W9-12 B4b-2a): a type alias whose type argument has a mistake of the checks (a name that is not found, a struct that repeats a field, a prefix `-` that is no `U32`, an alias of
+/// another module) is an error type, reported once (§4.4: "別名の右辺の型に、使う位置によらない誤り…があれば、別名の宣言に報告し、別名を誤りの型として扱う（使う所には出さない）"; §18.1). The
+/// units that read it (`$` is the `Str` that would be an E0200 if the unit were lowered) are not lowered and have no diagnostic (§18.1: "読めなかった部分を使う側には診断を出さない"; S-1362): the
+/// head of a path of an associated constant, directly and through a constant, and of an associated function, a pattern, a struct literal, and the body of a flow whose generated type another unit reads.
+#[test]
+fn an_alias_that_has_a_mistake_in_its_arguments_stops_the_units_that_read_it() {
+    let rows = [
+        // An associated constant, through a constant of the alias.
+        (
+            "E0302",
+            "struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { const B: U32 = 2 }\ntype C = Sh[Nope]\nconst K: U32 = C.B\nfn read($) -> U32 { K }",
+            "",
+        ),
+        // An associated function.
+        (
+            "E0302",
+            "struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { fn mk() -> U32 { 2 } }\ntype C = Sh[Nope]\nfn read($) -> U32 { C.mk() }",
+            "",
+        ),
+        // A pattern.
+        (
+            "E0302",
+            "struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { const B: U32 = 2 }\ntype C = Sh[Nope]\n\
+             fn read($v: U32) -> Bool { match v { C.B => true, _ => false } }",
+            "",
+        ),
+        // A struct literal.
+        (
+            "E0302",
+            "struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { const B: U32 = 2 }\ntype C = Sh[Nope]\nfn read($) -> U32 { C { x: 1 }.x }",
+            "",
+        ),
+        // The body of a flow, and a unit that reads its generated type.
+        (
+            "E0302",
+            "struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { const B: U32 = 2 }\ntype C = Sh[Nope]\n\
+             flow f(x: F32 at sample) -> F32 at sample { x * F32.round_from(C.B) }\n\
+             fn read($t: f.Rendered) -> U32 { 0 }",
+            "",
+        ),
+        // The mistake is in the declaration of the type argument.
+        (
+            "E0304",
+            "struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { const B: U32 = 2 }\nstruct Rep { a: U32, a: U32 }\ntype C = Sh[Rep]\nfn read($) -> U32 { C.B }",
+            "",
+        ),
+        // A const argument that is no `U32`.
+        (
+            "E0401",
+            "struct Rg[T, const N: U32] { a: [T; N] }\nimpl[T, const N: U32] Rg[T, N] { const CAP: U32 = N }\ntype C = Rg[F32, -1]\nfn read($) -> U32 { C.CAP }",
+            "",
+        ),
+        // The alias is declared in another module.
+        (
+            "E0302",
+            "use b.{C}\nfn read($) -> U32 { C.B }",
+            "pub struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { pub const B: U32 = 2 }\npub type C = Sh[Nope]",
+        ),
+    ];
+    check_rows(&rows);
+}
+
+#[test]
+fn an_array_length_reads_the_alias_of_its_associated_constant() {
+    // §4.4, S-744, S-1350: C is the first declaration of the cycle through
+    // X, even when the path to C.BASE passes through a function. A mistake
+    // in C alone is reported there, never at a use (§18.1).
+    for (read, call) in [
+        ("fn h(a: [U32; C.BASE]) -> U32 { a[0] }", "h([1, 2, 3])"),
+        ("fn h() -> [U32; C.BASE] { [1, 2, 3] }", "h()[0]"),
+        ("const A: [U32; C.BASE] = [1, 2, 3]\nfn h() -> U32 { A[0] }", "h()"),
+        ("type A = [U32; C.BASE]\nfn h(a: A) -> U32 { a[0] }", "h([1, 2, 3])"),
+        ("fn h() -> U32 {\n  let a: [U32; C.BASE] = [1, 2, 3]\n  a[0]\n}", "h()"),
+        ("fn g[T]() -> U32 { 1 }\nfn h() -> U32 { g::[[U32; C.BASE]]() }", "h()"),
+        ("fn h() -> U32 {\n  let f = fn(a: [U32; C.BASE]) -> U32 { a[0] }\n  f.([1, 2, 3])\n}", "h()"),
+        ("struct S { a: [U32; C.BASE] }\nfn h(s: S) -> U32 { s.a[0] }", "h(S { a: [1, 2, 3] })"),
+        ("enum E { A([U32; C.BASE]) }\nfn h(e: E) -> U32 { match e { E.A(a) => a[0] } }", "h(E.A([1, 2, 3]))"),
+    ] {
+        for (arg, x, expected) in [
+            ("[U32; X]", "1 + 1", None),
+            ("[U32; X]", call, Some(("E0311", 6))),
+            ("Nope", "1 + 1", Some(("E0302", 12))),
+        ] {
+            let src = format!(
+                "struct W[T] {{ n: U32 }}\nimpl[T] W[T] {{ const BASE: U32 = 3 }}\n\
+                 type C = W[{arg}]\nconst X: U32 = {x}\n{read}\nconst Y: U32 = {call}\ntype R = [U32; Y]\n"
+            );
+            let c = check_file("main.onsa", &src);
+            assert!(ended_well(&c), "{src}\n{}", c.stderr);
+            assert_eq!(c.code, i32::from(expected.is_some()), "{src}\n{:?}", c.diags);
+            let got: Vec<_> = c.diags.iter().map(|d| (d.code.as_str(), d.line, d.col)).collect();
+            assert_eq!(got, expected.map(|(code, col)| (code, 3, col)).as_slice(), "{src}\n{:?}", c.diags);
         }
     }
 }

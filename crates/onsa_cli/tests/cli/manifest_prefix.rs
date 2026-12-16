@@ -11,8 +11,8 @@
 //!   nothing, and `build --target t` ends with exit code 2 with one E1104 at the heading of `[export]` (at the
 //!   top of `onsa.toml` when there is no `[export]`) (§14.2, §15.3 `[export]` row, §18.1);
 //! - the check of the source comes first: a type error in the source ends `build --target t` with exit code
-//!   1 and that error alone, with no E1104 (§18.1 "`build` がソースの検査を通った後に調べる（検査の誤りがあれば、
-//!   それだけを出す）", S-832); a source can have a check error only where `check` also reports it, so a case
+//!   1 and that error alone, with no E1104 (§18.1 "`build` がソースの検査を通った後に調べる（検査の誤りがあれば
+//!   調べない）", S-832); a source can have a check error only where `check` also reports it, so a case
 //!   cannot hold both markers;
 //! - the errors of the manifest come first as well: an error that every command reports and an error in the
 //!   value of the target end the build with exit code 2 before the source is read, so the E1104 (which needs the
@@ -145,7 +145,7 @@ fn a_missing_prefix_is_an_e1104_of_the_build_only() {
 }
 
 /// §18.1 ("`prefix` が要るかはソースを読まないと決まらないので、`build` がソースの検査を通った後に調べる（検査の誤りが
-/// あれば、それだけを出す）"), S-832: the same package with a type error in the source (E0401 on line 2 of
+/// あれば調べない）"), S-832: the same package with a type error in the source (E0401 on line 2 of
 /// `m.onsa`): `check` and `build --target t` both end with exit code 1 with that error alone, and the build has
 /// no E1104.
 #[test]

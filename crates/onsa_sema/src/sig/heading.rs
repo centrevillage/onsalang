@@ -30,7 +30,7 @@ impl<'p> Sema<'p> {
                             late = true;
                             continue;
                         }
-                        match heading_name(self.a, cx.m, &b.path, (&listed, &out, &cx.locals), cx.self_ty) {
+                        match heading_name(self.a, cx.def, &b.path, (&listed, &out, &cx.locals), cx.self_ty) {
                             Ok((_, Some(Entity::Builtin(Builtin::Kind(Bound::Dup))))) if b.relaxed => {
                                 list.push((Bound::Dup, true, n.span));
                             }
@@ -105,7 +105,7 @@ impl<'p> Sema<'p> {
         }
         // Read by the bounds known before them: an unknown one holds them.
         for &(_, b) in &after {
-            let r = heading_name(self.a, cx.m, &b.path, (&listed, &out, &cx.locals), cx.self_ty);
+            let r = heading_name(self.a, cx.def, &b.path, (&listed, &out, &cx.locals), cx.self_ty);
             self.bound_error(cx, &b.path, r, "a trait or a kind constraint");
         }
         for (i, _) in after {
@@ -143,7 +143,7 @@ impl<'p> Sema<'p> {
     /// name held (§18.1).
     pub(super) fn lower_trait(&mut self, cx: &Cx<'p>, p: &Path) -> Option<Entity> {
         let listed = listed(&[], &cx.generics);
-        match heading_name(self.a, cx.m, p, (&listed, &cx.generics, &cx.locals), None) {
+        match heading_name(self.a, cx.def, p, (&listed, &cx.generics, &cx.locals), None) {
             Ok((NameKind::Trait, e)) => e,
             r => {
                 self.bound_error(cx, p, r, "a trait");
@@ -246,7 +246,7 @@ pub(crate) fn read_effects(
             read.push((Ok(i as u32), p));
             continue;
         }
-        let named = heading_name(a, from, p, (&listed, generics, locals), self_ty);
+        let named = heading_name(a, def, p, (&listed, generics, locals), self_ty);
         if let Ok((_, Some(Entity::Def(d)))) = named {
             read.push((Err(d), p));
         }
@@ -318,8 +318,8 @@ fn meant(a: &Analysis, name: &str, set: &mut EffectSet) {
 /// alone, read as [`Sema::lower_trait`] reads it before the list `gs` is
 /// lowered (§18.1, S-1019): a name not found, held, or of another kind
 /// (a parameter of `gs`) is none.
-pub(super) fn names_trait(a: &Analysis, m: ModId, gs: &[GenericParam], tr: &Path) -> bool {
-    let read = heading_name(a, m, tr, (&listed(gs, &[]), &[], &HashSet::default()), None);
+pub(super) fn names_trait(a: &Analysis, def: DefId, gs: &[GenericParam], tr: &Path) -> bool {
+    let read = heading_name(a, def, tr, (&listed(gs, &[]), &[], &HashSet::default()), None);
     matches!(read, Ok((NameKind::Trait, _)))
 }
 
@@ -336,7 +336,7 @@ type Named = Result<(NameKind, Option<Entity>), crate::ResolveError>;
 /// when it is not lowered yet); a local has no members (its E0308).
 fn heading_name(
     a: &Analysis,
-    from: ModId,
+    def: DefId,
     p: &Path,
     (listed, generics, locals): (&[(&str, NameKind)], &[GenericDef], &HashSet<String>),
     self_ty: Option<TyId>,
@@ -352,7 +352,7 @@ fn heading_name(
                 .map(|kind| (kind, None)),
         };
     }
-    let end = a.path_end(from, p, self_ty)?;
+    let end = a.path_end(def, p, self_ty)?;
     let entity = match end {
         crate::names::PathEnd::Entity(e) => Some(e),
         crate::names::PathEnd::Builtin { .. } => None,

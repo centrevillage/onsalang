@@ -9,7 +9,7 @@
 use onsa_diag::unsupported::Feature;
 use onsa_syntax::ast::{Ident, Path};
 
-use crate::def::{DefKind, DerivedFn, ModId};
+use crate::def::{DefId, DefKind, DerivedFn, ModId};
 use crate::resolve::{Builtin, Entity, NameKind, ResolveError};
 use crate::ty::{Ty, TyId};
 use crate::{Analysis, builtin};
@@ -164,6 +164,16 @@ impl Analysis {
         }
     }
 
+    /// Keep the alias before expansion loses it, including a path ending
+    /// at the alias itself (a type, a struct literal or a pattern).
+    fn note_alias(&self, by: DefId, e: Entity) {
+        if let Entity::Def(d) = e
+            && matches!(self.def(d).kind, DefKind::Alias(_))
+        {
+            self.alias_reads.borrow_mut().entry(by).or_default().push(d);
+        }
+    }
+
     /// The members of the elements `segs` after `head` (as
     /// [`crate::resolve::Modules::members`]), where an alias stands for its
     /// type; `owner` is the type `head` stands for already (`Self`,
@@ -173,8 +183,9 @@ impl Analysis {
         head: Entity,
         owner: Option<TyId>,
         segs: impl IntoIterator<Item = &'i Ident>,
-        from: ModId,
+        by: DefId,
     ) -> Typed {
+        self.note_alias(by, head);
         let names = (&self.prelude, &self.defs[..], &self.builtin_key);
         let mut t = Typed { reached: Vec::new(), err: None, owner, at: head };
         for seg in segs {
@@ -186,8 +197,9 @@ impl Analysis {
                     return t;
                 }
             }
-            match self.modules.member(t.at, seg, from, names) {
+            match self.modules.member(t.at, seg, self.def(by).module, names) {
                 Ok(next) => {
+                    self.note_alias(by, next);
                     self.note_entity(next, seg.span);
                     t.reached.push(next);
                     t.at = next;
@@ -205,12 +217,12 @@ impl Analysis {
     /// it is, then its members.
     pub(crate) fn typed_path(
         &self,
-        from: ModId,
+        by: DefId,
         path: &Path,
         self_ty: Option<TyId>,
     ) -> Result<(Entity, Typed), ResolveError> {
-        let (head, owner) = self.path_head(from, (path, None), self_ty)?;
-        Ok((head, self.typed_members(head, owner, &path.segments[1..], from)))
+        let (head, owner) = self.path_head(self.def(by).module, (path, None), self_ty)?;
+        Ok((head, self.typed_members(head, owner, &path.segments[1..], by)))
     }
 
     /// What `path` outside a body names (a type, a bound, an effect row, a
@@ -218,8 +230,8 @@ impl Analysis {
     /// associated name of a builtin type the compiler's table has is found
     /// with what it is ([`builtin_member`]). The error of what it does not
     /// find.
-    pub(crate) fn path_end(&self, from: ModId, path: &Path, self_ty: Option<TyId>) -> Result<PathEnd, ResolveError> {
-        let (head, typed) = self.typed_path(from, path, self_ty)?;
+    pub(crate) fn path_end(&self, by: DefId, path: &Path, self_ty: Option<TyId>) -> Result<PathEnd, ResolveError> {
+        let (head, typed) = self.typed_path(by, path, self_ty)?;
         let Some(err) = typed.err else {
             return Ok(PathEnd::Entity(typed.reached.last().copied().unwrap_or(head)));
         };

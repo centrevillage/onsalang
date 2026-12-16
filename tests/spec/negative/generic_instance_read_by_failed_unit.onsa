@@ -1,0 +1,25 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§6.6", "§18.1"]
+
+// R-609, S-1365 (provisional), S-1362 (W9-12 B4b-2b): the constant of a generic `impl` is evaluated for each instance that a unit reads (§4.5: "総称の項目は、使う型引数の組ごとに一つ具体化する"; §6.6: the E0419
+// of an initializer that panics). The instance of `A` for `U8` panics (`8 - 16` with `T.BITS`), the instance of `A` for `U32` does not (`32 - 16`), and the instance of `B` for `I8` panics (`8 - 24`).
+// The only unit that reads `A` for `U8` (`fails`) fails to lower (a `Str`), and the provisional reading of S-1365 is that an instance that only a unit that fails to lower reads is not evaluated: no E0419 at `A` (the
+// E0419 would appear when the `Str` is removed, S-1365). `B` for `I8` is read by a constant of a unit that lowers, so that instance is evaluated beside the E0200 of `fails`, and the E0419 is at the expression of
+// `B` (the position of the panic, the same for every instance, §6.6). The instance of `A` for `U32` is read by a unit that lowers and has no diagnostic. The diagnostics are one per position (§18.1).
+
+pub struct Tag[T] {}
+
+impl[T: Int] Tag[T] {
+  pub const A: U32 = T.BITS - 16
+
+  pub const B: U32 = T.BITS - 24 //~ E0419
+}
+
+pub fn fails(s: Str) -> U32 { //~ E0200
+  Tag::[U8].A
+}
+
+pub const WIDE: U32 = Tag::[U32].A
+
+pub const NARROW: U32 = Tag::[I8].B

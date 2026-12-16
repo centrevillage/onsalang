@@ -14,7 +14,7 @@ use onsa_syntax::ast::{Ast, ExprId, Ident, Mode, Path, TypeArgList};
 use super::paths::Place;
 use super::{ArgsOf, Binding, BindingId, BindingKind, BodyNames, Fail, Listed, Origin, PathRes, Typed, Walker};
 use crate::Analysis;
-use crate::def::{GenericDef, ModId};
+use crate::def::{DefId, GenericDef};
 use crate::ty::TyId;
 
 /// What the names of a constant expression of a type are read in: the type
@@ -60,12 +60,12 @@ impl ConstNames {
 /// The names of the constant expression `e` of a type.
 pub(crate) fn const_names(
     a: &Analysis,
-    m: ModId,
+    by: DefId,
     (ast, text): (&Ast, &str),
     scope: ConstScope,
     e: ExprId,
 ) -> ConstNames {
-    let mut w = Walker::new(a, m, ast, text, (scope.generics, scope.self_ty, e));
+    let mut w = Walker::new(a, by, ast, text, (scope.generics, scope.self_ty, e));
     let mut heads = Vec::new();
     super::exprs::expr_heads(ast, e, &mut heads);
     w.outer_locals(scope, heads, ast.expr(e).span);
@@ -87,14 +87,14 @@ pub(crate) fn const_names(
 /// `None` when it is held as an error.
 pub(crate) fn const_path_names(
     a: &Analysis,
-    m: ModId,
+    by: DefId,
     (ast, text): (&Ast, &str),
     scope: ConstScope,
     path: &Path,
 ) -> Result<Option<Vec<PathRes>>, Diagnostic> {
     // The root is the place a candidate of a float is found under, which a
     // constant expression has none of (`Walker::float_min`).
-    let mut w = Walker::new(a, m, ast, text, (scope.generics, scope.self_ty, ExprId(0)));
+    let mut w = Walker::new(a, by, ast, text, (scope.generics, scope.self_ty, ExprId(0)));
     w.outer_locals(scope, path.segments.first().into_iter().collect(), path.span);
     w.in_const = true;
     let segs: Vec<&Ident> = path.segments.iter().collect();

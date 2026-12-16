@@ -1,0 +1,15 @@
+// The module that declares the alias: the argument `Nope` is not found (E0302), the one mistake of the checks of the package.
+
+pub struct Sh[T] {
+  x: U32,
+}
+
+impl[T] Sh[T] {
+  pub const B: U32 = 2
+
+  pub fn mk() -> U32 {
+    2
+  }
+}
+
+pub type C = Sh[Nope] //~ E0302

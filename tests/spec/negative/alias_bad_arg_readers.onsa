@@ -1,0 +1,102 @@
+// onsa.toml
+// [test]
+// spec = ["§4.4", "§4.5", "§18.1"]
+
+// R-611, S-1362 (W9-12 B4b-2a): a type alias whose type argument has a mistake of the checks is reported once, at the alias or at the declaration that has the mistake (§4.4: "別名の右辺の型に、使う位置によらない誤り…があれば、
+// 別名の宣言に報告し、別名を誤りの型として扱う（使う所には出さない）"; §18.1: "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"). A unit that reads the alias in the head of a path, in a pattern,
+// in a struct literal or in the body of a flow is silent, and so is a unit that reads one of them (§18.1: "値の位置（…型が誤りの型になった型別名…を経路の頭に書いたときも同じ）では、その単位の以後を検査しない"; S-1362: a unit that
+// reads a unit that has a mistake is not lowered and has no diagnostic). Two aliases: `C` has a name that is not found in its argument (`Nope`, E0302 at the alias) and `E` has a struct whose fields repeat a name
+// (`Rep`, E0304 at the struct): the mistake of `E` is in the declaration of its argument, not in the alias. `D` is an alias of the alias `C`. Each reader has a `Str` (a parameter, or `let _ = "marker"`) that would be an
+// E0200 of the lowering if it were lowered, and only the independent function has one. The same alias in another module is in packages/alias_bad_arg_modules.
+
+struct Sh[T] {
+  x: U32,
+}
+
+impl[T] Sh[T] {
+  const B: U32 = 2
+
+  fn mk() -> U32 {
+    2
+  }
+}
+
+struct Rep { a: U32, a: U32 } //~ E0304
+
+type C = Sh[Nope] //~ E0302
+
+type E = Sh[Rep]
+
+type D = C
+
+// ---------------------------------------------------------------- the units that read an alias that has a mistake: no diagnostic
+
+const K: U32 = C.B
+
+fn calls() -> U32 {
+  let _ = "marker"
+  C.mk()
+}
+
+fn literal() -> U32 {
+  let _ = "marker"
+  C { x: 1 }.x
+}
+
+fn pattern(v: U32) -> Bool {
+  let _ = "marker"
+  match v {
+    C.B => true,
+    _ => false,
+  }
+}
+
+pub flow in_a_flow(x: F32 at sample) -> F32 at sample {
+  x * F32.round_from(C.B)
+}
+
+test "the constant of the alias" {
+  let _ = "marker"
+  assert C.B == 2
+}
+
+// An alias of the alias.
+fn through_an_alias(s: Str) -> U32 {
+  D.mk()
+}
+
+// A reader of a reader.
+fn reads_readers(s: Str) -> U32 {
+  calls() + K
+}
+
+// The alias whose argument is a struct that has a mistake.
+const KE: U32 = E.B
+
+fn calls_e() -> U32 {
+  let _ = "marker"
+  E.mk()
+}
+
+fn literal_e() -> U32 {
+  let _ = "marker"
+  E { x: 1 }.x
+}
+
+fn pattern_e(v: U32) -> Bool {
+  let _ = "marker"
+  match v {
+    E.B => true,
+    _ => false,
+  }
+}
+
+// ---------------------------------------------------------------- the units that do not read it
+
+pub fn independent(s: Str) -> U32 { //~ E0200
+  0
+}
+
+pub fn fine(v: U32) -> U32 {
+  v + 1
+}

@@ -238,7 +238,7 @@ impl<'a> Walker<'a> {
         {
             return (Vec::new(), Some(Fail::Report(self.panic_as_a_value(n))));
         }
-        let typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.m);
+        let typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.def);
         let (err, owner, of) = (typed.err, typed.owner, typed.at);
         let mut out = Vec::new();
         let mut cur = first;
@@ -552,11 +552,10 @@ impl<'a> Walker<'a> {
     /// pattern name a type, a path with fields after it a variant, and one
     /// with nothing after it a variant or a constant (the form of each is the
     /// types stage's).
-    fn item(&self, path: &Path, want: Want) -> Result<(Entity, Option<TyId>, Entity), Fail> {
+    fn item(&mut self, path: &Path, want: Want) -> Result<(Entity, Option<TyId>, Entity), Fail> {
         let a = self.a;
         let segs: Vec<&Ident> = path.segments.iter().collect();
         let (head, n) = (segs[0], Names::new(&segs, &[]));
-        let error = |err| self.member_error(path, err);
         // A builtin name of a flow in a pattern (`prev(z) =>`, S-720).
         if let Some(b) = self.flow_name(&head.name) {
             return Err(Fail::Report(b.misplaced(path.segments.iter().map(|s| s.span), self.text)));
@@ -572,7 +571,8 @@ impl<'a> Walker<'a> {
         if let Some(f) = self.effect_var(n, None) {
             return Err(f);
         }
-        let (first, typed) = a.typed_path(self.m, path, self.self_ty).map_err(error)?;
+        let (first, typed) = a.typed_path(self.def, path, self.self_ty).map_err(|err| self.member_error(path, err))?;
+        let error = |err| self.member_error(path, err);
         let at = typed.reached.len() + 1;
         match typed.err {
             // A pattern takes no type arguments (§4.5).

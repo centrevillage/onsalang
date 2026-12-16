@@ -516,7 +516,7 @@ pub(crate) fn walk_bodies(pkg: &Package, a: &mut Analysis) {
         let generics = crate::body::generics_of(a, id);
         // A panic names this declaration (S-67).
         let _scope = onsa_diag::internal::item_scope(def.span);
-        let mut w = Walker::new(a, def.module, ast, &module.text, (&generics, self_ty, body));
+        let mut w = Walker::new(a, id, ast, &module.text, (&generics, self_ty, body));
         let flow = inputs.is_some();
         let done = match inputs {
             Some(inputs) => w.walk_flow(inputs, body),
@@ -623,6 +623,7 @@ fn fn_params(ast: &Ast, item: onsa_syntax::ast::ItemId) -> &[Param] {
 /// The walk of one body of the module `m`.
 struct Walker<'a> {
     a: &'a Analysis,
+    def: DefId,
     m: ModId,
     ast: &'a Ast,
     text: &'a str,
@@ -674,14 +675,15 @@ struct Walker<'a> {
 impl<'a> Walker<'a> {
     fn new(
         a: &'a Analysis,
-        m: ModId,
+        def: DefId,
         ast: &'a Ast,
         text: &'a str,
         (generics, self_ty, root): (&'a [GenericDef], Option<TyId>, ExprId),
     ) -> Walker<'a> {
         Walker {
             a,
-            m,
+            def,
+            m: a.def(def).module,
             ast,
             text,
             generics,

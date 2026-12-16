@@ -1,0 +1,64 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§15.2", "§18.1"]
+
+// R-609, S-1362 (W9-12 B4b-2b): the diagnostics of the lowering to Core (here the E0200 of a `Str`, which this version does not lower) and the diagnostics of the compile-time evaluation
+// are those of a unit (§18.1: "Core への降下とビルド…の診断は、検査を全て通った単位にだけ出る。検査の誤りから連鎖しないので、単位で絞らず全て報告し"; §6.6, §15.2: the E0419 of an initializer
+// that panics, the E0312 of a constant that reads itself through a function, and the E0200 of a function of `std` that the evaluation does not give, are reported without a condition), so a unit
+// that fails to lower does not hide the evaluation diagnostics of the units that are independent of it. A constant that reads a unit that fails to lower is not evaluated and is silent (S-1362:
+// a unit that reads a unit that has a mistake is not lowered and has no diagnostic): `READS_FAILED` would underflow (2 - 3) if the body of `writes_str` were run, and `READS_TWICE` reads it.
+// The case of the same shapes beside a mistake of the checks is negative/eval_diagnostics_beside_check_errors.onsa. No unit here has a mistake of the checks.
+
+use std.test.gen
+
+const ZERO: U32 = 0
+
+// ---------------------------------------------------------------- the units that fail to lower
+
+pub fn takes_str(s: Str) -> U32 { //~ E0200
+  s.len()
+}
+
+pub fn writes_str() -> U32 {
+  let _ = "hi" //~ E0200
+  2
+}
+
+// ---------------------------------------------------------------- the units of the evaluation that are independent of them
+
+// An initializer that panics.
+const UNDERFLOWS: U32 = ZERO - 1 //~ E0419
+
+const DIVIDES: U32 = 4 / ZERO //~ E0419
+
+// An initializer that calls a function that lowers, and panics in its own expression.
+fn fine() -> U32 {
+  2
+}
+
+const THROUGH_FINE: U32 = fine() - 3 //~ E0419
+
+// A cycle through a function: one diagnostic, at the constant.
+const THROUGH_A_FUNCTION: U32 = reads_it() //~ E0312
+
+fn reads_it() -> U32 {
+  THROUGH_A_FUNCTION + 1
+}
+
+// A function of `std` that the compile-time evaluation does not give, in what an initializer calls.
+fn roll() -> U32 {
+  let _ = gen.u32(0, 3) //~ E0200
+  3
+}
+
+const ROLLED: U32 = roll()
+
+// ---------------------------------------------------------------- the constants that read a unit that fails to lower: no diagnostic
+
+const READS_FAILED: U32 = writes_str() - 3
+
+const READS_TWICE: U32 = READS_FAILED + 1
+
+pub fn reads_them() -> U32 {
+  UNDERFLOWS + DIVIDES + THROUGH_FINE + THROUGH_A_FUNCTION + ROLLED + READS_FAILED + READS_TWICE
+}

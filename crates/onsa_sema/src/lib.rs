@@ -281,7 +281,7 @@ pub struct Analysis {
     pub given: HashMap<DefId, Vec<(Vec<TyId>, u32)>>,
     /// Alias references lost on expansion, for the provenance of a wait.
     #[serde(skip)]
-    alias_reads: HashMap<DefId, Vec<DefId>>,
+    alias_reads: std::cell::RefCell<HashMap<DefId, Vec<DefId>>>,
     /// Modules in an import cycle already reported as E0310 (§18.1).
     #[serde(skip)]
     import_cycles: HashSet<ModId>,

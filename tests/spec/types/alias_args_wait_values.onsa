@@ -1,0 +1,95 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.4", "§4.5", "§6.6", "§18.1"]
+
+// R-611, S-1362 (W9-12 B4b-2a): a type alias whose type argument is a length that a constant computes (`type C = W[[U32; X]]`, `const X: U32 = 1 + 1`) is read by a unit,
+// and the unit waits for the value (§4.5: "初期化式で計算した定数は名前で使える"; §6.6). The alias is the type that it names (§4.4: "型の名前を書ける全ての位置
+// （型、関連関数と関連定数、struct リテラル、パターン、列挙子）で、元の型と同じに使える"), so the places that name a type read it alike: the head of a path of an associated
+// function and of an associated constant (`C.get()`, `C.BASE`), a struct literal (`C { n: 4 }`), a pattern (`C.BASE =>`) and the body of a flow. No error of the checks, and the
+// values are worked out by hand: X = 1 + 1 = 2, so C is W[[U32; 2]]; C.get() = 2 and C.BASE = 3, so Y = 2 + 3 = 5; R is [U32; 5]; Z = 4 (a field of a literal of C); D is
+// W[[F32; 5]], which waits for Y, which waits for C (a chain of aliases through constants), and Q = D.get() + 1 = 3. A valid program has no diagnostic, and the units that read the
+// waiting alias are lowered and run (R-611 (1): the lowering reached the instance of the alias before its length was known and stopped with an internal error).
+
+struct W[T] {
+  n: U32,
+}
+
+impl[T] W[T] {
+  const BASE: U32 = 3
+
+  fn get() -> U32 {
+    2
+  }
+}
+
+const X: U32 = 1 + 1
+
+type C = W[[U32; X]]
+
+const Y: U32 = C.get() + C.BASE
+
+type R = [U32; Y]
+
+const Z: U32 = C { n: 4 }.n
+
+type D = W[[F32; Y]]
+
+const Q: U32 = D.get() + 1
+
+fn first_and_last(r: R) -> U32 {
+  r[0] + r[4]
+}
+
+fn is_base(v: U32) -> Bool {
+  match v {
+    C.BASE => true,
+    _ => false,
+  }
+}
+
+fn makes() -> U32 {
+  let c = C { n: 7 }
+  c.n
+}
+
+pub flow scaled(x: F32 at sample) -> F32 at sample {
+  x * F32.round_from(C.BASE)
+}
+
+test "an associated function and an associated constant are read through the alias" {
+  assert C.get() == 2
+  assert C.BASE == 3
+  assert Y == 5
+}
+
+test "a type whose length is read through the alias has that length" {
+  let r: R = [1, 2, 3, 4, 5]
+  assert r.len() == 5
+  assert first_and_last(r) == 6
+}
+
+test "a struct literal of the alias, in a function and in a constant" {
+  assert makes() == 7
+  assert Z == 4
+  let z: [U32; Z] = [0, 0, 0, 0]
+  assert z.len() == 4
+}
+
+test "a pattern of an associated constant of the alias" {
+  assert is_base(3)
+  assert is_base(2) == false
+}
+
+test "an alias that reads a constant that reads an alias" {
+  assert D.get() == 2
+  assert Q == 3
+}
+
+test "the body of a flow reads the constant of the alias" {
+  let xs: [F32; 3] = [1.0, 2.0, 4.0]
+  let o = scaled.render(xs, 8.0)
+  assert o.out[0] == 3.0
+  assert o.out[1] == 6.0
+  assert o.out[2] == 12.0
+}

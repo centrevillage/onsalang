@@ -110,7 +110,7 @@ impl<'p> Sema<'p> {
                     None => {}
                 }
                 // Through `Self` and the aliases (`Self.N`, `Al.N`, §2.2, §4.4).
-                let entity = match self.a.path_end(cx.m, path, cx.self_ty) {
+                let entity = match self.a.path_end(cx.def, path, cx.self_ty) {
                     Ok(PathEnd::Entity(e)) => e,
                     // `F32.PI`, `Str.len` (R-302).
                     Ok(end @ PathEnd::Builtin { .. }) => {
@@ -173,7 +173,7 @@ impl<'p> Sema<'p> {
             return None;
         }
         let prefix = Path { segments: head.to_vec(), span: Span { end: head.last()?.span.end, ..path.span } };
-        match self.a.path_end(cx.m, &prefix, cx.self_ty) {
+        match self.a.path_end(cx.def, &prefix, cx.self_ty) {
             Ok(PathEnd::Entity(Entity::Def(d))) if self.a.def(d).as_flow().is_some() => {
                 Some(kind_error(path, NameKind::Function, "a type", span))
             }
@@ -347,7 +347,7 @@ impl<'p> Sema<'p> {
                 // kind is E0417 or E0308 (§4.5, S-713 (a)), with type
                 // arguments or not (`Wrap[F32]`, S-732). The names are the
                 // names stage's (§15.1).
-                let names = crate::names::body::const_path_names(self.a, cx.m, (cx.ast, cx.text), cx.consts(), path);
+                let names = crate::names::body::const_path_names(self.a, cx.def, (cx.ast, cx.text), cx.consts(), path);
                 let named = match names {
                     Ok(records) => crate::constarg::path(
                         self.a,
@@ -481,7 +481,6 @@ impl<'p> Sema<'p> {
                         if !args.is_empty() {
                             return arity_err(self, 0);
                         }
-                        self.a.alias_reads.entry(cx.def).or_default().push(d);
                         self.alias_ty(d)
                     }
                     // An opaque type of an `extern` block, whose kind is a type.
@@ -579,7 +578,7 @@ impl<'p> Sema<'p> {
         e: onsa_syntax::ast::ExprId,
     ) -> Result<(crate::constarg::ConstU32, Option<DefId>), crate::constarg::ConstErr> {
         use crate::constarg::ConstErr;
-        let mut names = crate::names::body::const_names(self.a, cx.m, (cx.ast, cx.text), cx.consts(), e);
+        let mut names = crate::names::body::const_names(self.a, cx.def, (cx.ast, cx.text), cx.consts(), e);
         if let Some(d) = names.lower(|site| self.listed(cx, site)) {
             self.report(cx.def, d);
             return Err(ConstErr::Unknown);

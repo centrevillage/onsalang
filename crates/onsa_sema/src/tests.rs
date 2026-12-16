@@ -252,6 +252,62 @@ fn held_carries_needs_of_declarations_and_bodies_and_keeps_own_reads_on_error() 
     assert!(!held.keys.contains_key(&def(&a, "bad")));
 }
 
+/// R-611 (§4.4, §6.6, §18.1): the path through a type alias survives
+/// expansion, even where the type of the expression is just U32.
+#[test]
+fn held_keeps_both_alias_reads_of_a_body() {
+    let a = check(
+        "struct W[T] {}\n\
+        impl[T] W[T] { fn get() -> U32 { 2 } }\n\
+        const X: U32 = 1 + 1\n\
+        const Y: U32 = 2 + 1\n\
+        type A = W[[U32; X]]\n\
+        type B = W[[U32; Y]]\n\
+        const Z: U32 = A.get() + B.get()\n",
+    );
+    assert!(a.diagnostics.is_empty());
+    let held = a.held();
+    let z = def(&a, "Z");
+    assert_eq!(held.via[&z], [def(&a, "A"), def(&a, "B")].into());
+    assert_eq!(a.needs.len(), 2);
+    assert_eq!(held.keys[&z], [0, 1].into());
+}
+
+#[test]
+fn held_traces_a_cycle_through_a_struct_literal_of_an_alias() {
+    let a = check(
+        "struct W[T] { x: U32 }\n\
+        type C = W[[U32; X]]\n\
+        fn c() -> U32 { C { x: 2 }.x }\n\
+        const X: U32 = c()\n",
+    );
+    let held = a.held();
+    let x = def(&a, "X");
+    assert_eq!(a.needs.len(), 1);
+    assert_eq!(a.needs[0].key.def, x);
+    for (reader, via) in [("X", "c"), ("c", "C")] {
+        let id = def(&a, reader);
+        assert_eq!(held.via[&id], [def(&a, via)].into());
+        assert_eq!(held.keys[&id], [0].into());
+    }
+}
+
+#[test]
+fn held_alias_error_stops_a_pattern_without_inventing_a_wait() {
+    let a = check(
+        "struct W[T] {}\n\
+        impl[T] W[T] { const B: U32 = 2 }\n\
+        type C = W[Nope]\n\
+        fn c(x: U32) -> Bool { match x { C.B => true, _ => false } }\n",
+    );
+    assert_eq!(codes(&a), [Code::E0302]);
+    let held = a.held();
+    let c = def(&a, "c");
+    assert!(held.defs.contains(&c));
+    assert!(!held.keys.contains_key(&c));
+    assert!(!held.via.contains_key(&c));
+}
+
 #[test]
 fn std_base_has_no_const_needs() {
     let (_, base) = crate::fresh_std(&crate::std_files());

@@ -510,7 +510,7 @@ impl<'p> Sema<'p> {
             let m = self.a.def(d).module;
             let Some(tr) = &i.trait_ else { continue };
             // A kind constraint is no trait (`Sema::copy_impl`).
-            if kind_constraint(tr).is_some() || names_trait(self.a, m, &i.generics, tr) {
+            if kind_constraint(tr).is_some() || names_trait(self.a, d, &i.generics, tr) {
                 continue;
             }
             let ty = self.impl_target(d, true).and_then(|e| self.head(e)).and_then(|e| self.type_key(e));
@@ -735,7 +735,7 @@ impl<'p> Sema<'p> {
         if p.segments.len() != 1 || !cx.generics.iter().any(param) {
             return None;
         }
-        let names = crate::names::body::const_names(self.a, cx.m, (cx.ast, cx.text), cx.consts(), v);
+        let names = crate::names::body::const_names(self.a, cx.def, (cx.ast, cx.text), cx.consts(), v);
         match names.names.paths.get(&v) {
             Some(&crate::names::body::PathRes::ConstParam(i)) if names.failure.is_none() => Some(i),
             _ => None,

@@ -337,7 +337,8 @@ fn lower_and_evaluate(
     opts: &onsa_core::LowerOptions,
     partial: bool,
 ) -> Result<onsa_core::Module, LowerError> {
-    let mut module = lower_selected(analyzed, opts, partial)?;
+    let mut diagnostics = Vec::new();
+    let mut module = lower_selected(analyzed, opts, partial, Some(&mut diagnostics))?;
     if module.consts.is_empty() {
         return Ok(module);
     }
@@ -345,7 +346,8 @@ fn lower_and_evaluate(
     let cycles = guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg))?;
     guard_on_stack(|| {
         let before = onsa_core::bounds::const_intervals(&module);
-        let (_, mut diagnostics) = onsa_interp::consts::evaluate(&mut module, cycles);
+        let (_, evaluated) = onsa_interp::consts::evaluate(&mut module, cycles);
+        diagnostics.extend(evaluated);
         if !diagnostics.is_empty() {
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
             return Err(LowerError::reported(diagnostics));
@@ -376,18 +378,19 @@ pub fn lower_core_with(analyzed: &Analyzed, opts: &onsa_core::LowerOptions) -> R
     if !analyzed.diagnostics.is_empty() {
         return Err(LowerError::Diagnostics(analyzed.diagnostics.clone()));
     }
-    lower_selected(analyzed, opts, false)
+    lower_selected(analyzed, opts, false, None)
 }
 
 fn lower_selected(
     analyzed: &Analyzed,
     opts: &onsa_core::LowerOptions,
     partial: bool,
+    saved: Option<&mut Vec<Diagnostic>>,
 ) -> Result<onsa_core::Module, LowerError> {
     let lowered = guard(|| {
         let _lower = phase(Phase::Lower);
         let held = partial.then(|| analyzed.analysis.held());
-        let mut r = onsa_core::lower::lower_selected(&analyzed.pkg, &analyzed.analysis, opts, held.as_ref());
+        let mut r = onsa_core::lower::lower_selected(&analyzed.pkg, &analyzed.analysis, opts, held.as_ref(), saved);
         // Every diagnostic names the offending source (§18.1).
         if let Err(onsa_core::LowerFailure::Diagnostics(d)) = &mut r {
             fill_found_with(d, |file| package_text(&analyzed.pkg, file));

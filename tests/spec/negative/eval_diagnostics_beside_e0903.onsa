@@ -1,0 +1,48 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§10", "§18.1"]
+
+// R-609, S-1362 (W9-12 B4b-2b): the E0903 of a cycle of calls that is known only when the types are (§10 rule 5: "境界のメンバ（`T.default()`）…を経る循環は、具体化した呼び出しで決まるので、
+// 手で書いた `rt` の関数を含むものを Core への降下の診断（§18.1）として報告する") is a diagnostic of the lowering, so it does not hide the evaluation diagnostics of the units that are independent of it
+// (§18.1: "単位で絞らず全て報告し"; §6.6: the E0419 and the E0312 are reported without a condition). The cycle is the one of tests/spec/derive/hand_default_cycle_bound.onsa (the `default` of `Q` makes a `Q` by
+// the generic `mk`, which calls that `default`; one diagnostic, on the first of the hand-written calls in the source order, the call of `mk`). `check` has no diagnostic of the checks here. A constant that reads
+// a unit of the cycle (it calls `make`, which makes the `Q`) is not evaluated: it would run the cycle to the limit of the calls (§6.6, E0419) if it were, and it is silent (S-1362).
+
+pub struct Q {
+  n: I32,
+}
+
+impl Default for Q {
+  rt fn default() -> Q {
+    let q: Q = mk() //~ E0903
+    q
+  }
+}
+
+rt fn mk[T: Default]() -> T {
+  T.default()
+}
+
+fn make() -> Q {
+  mk()
+}
+
+// ---------------------------------------------------------------- the units of the evaluation that are independent of the cycle
+
+const ZERO: U32 = 0
+
+const UNDERFLOWS: U32 = ZERO - 1 //~ E0419
+
+const THROUGH_A_FUNCTION: U32 = reads_it() //~ E0312
+
+fn reads_it() -> U32 {
+  THROUGH_A_FUNCTION + 1
+}
+
+// ---------------------------------------------------------------- the constant that reads a unit of the cycle: no diagnostic
+
+const READS_THE_CYCLE: I32 = make().n
+
+pub fn reads_them() -> U32 {
+  UNDERFLOWS + THROUGH_A_FUNCTION
+}

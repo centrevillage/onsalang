@@ -15,8 +15,13 @@
 //! - S-1362 (the user's answer): `onsa graph` does not lower. It looks at the mistakes of the checks only: it stops at one, and it draws the graph of a flow whose package has the
 //!   E0200 of an unrelated function (the exit code 0), and it prints no diagnostic of the lowering (the E0312 of the input of the first test is not printed).
 //!
-//! Not written here: the E0200 of a unit that reads a unit whose lowering failed, and the evaluation diagnostics beside a unit whose lowering failed (R-609, B4b-2; S-1363 for the
-//! limits of the instances): the inputs keep a unit that fails to lower and a unit with a diagnostic of the evaluation apart. The cases of `tests/spec` have the shapes of the units.
+//! - R-609 (W9-12 B4b-2b; §18.1: "単位で絞らず全て報告し", §6.6: the E0419 of an initializer that panics is reported without a condition): a unit that fails to lower (the E0200 of a `Str`)
+//!   beside an independent unit whose compile-time evaluation panics (an E0419) gives both, in the commands that lower, in the order of §18.1 (the line). `interface` leaves out the E0200
+//!   of the lowering (S-1338) and prints the E0419 alone, with the exit code 1; no test runs after them, and `test --json` has the `tests` array empty.
+//!
+//! Not written here: the E0200 of a unit that reads a unit whose lowering failed, and the instances that only a unit that fails to lower reads (S-1363 for the limits of the instances, S-1365 and
+//! S-1366, the details with a provisional reading). The cases of `tests/spec` have the shapes of the units (negative/eval_diagnostics_beside_lowering_failure.onsa,
+//! negative/eval_diagnostics_beside_e0903.onsa, negative/generic_instance_read_by_failed_unit.onsa).
 
 use crate::test_support::*;
 use serde_json::Value;
@@ -24,6 +29,10 @@ use serde_json::Value;
 /// `A` reads itself through `f` (E0312 at line 1, §6.6), `bad` has a mistake of the checks (E0401 at line 8), and nothing reads the other: two independent units.
 const UNREL: &str =
     "const A: U32 = f()\n\nfn f() -> U32 {\n  A\n}\n\nfn bad() -> U32 {\n  true\n}\n\ntest \"t\" {\n  assert true\n}\n";
+
+/// A function that has a `Str` (an E0200 of the lowering, line 1) and a constant that underflows (an E0419 of the evaluation, line 5), which read nothing of each other: two independent units.
+const LOWERING_BESIDE_EVALUATION: &str =
+    "pub fn n(s: Str) -> U32 {\n  s.len()\n}\n\nconst UNDER: U32 = 0 - 1\n\ntest \"t\" {\n  assert true\n}\n";
 
 /// A flow, so that `graph` has something to draw.
 const THRU: &str = "\npub flow thru(x: F32 at sample) -> F32 at sample {\n  let y = x * 0.5\n  y\n}\n";
@@ -165,4 +174,46 @@ fn graph_stays_as_it_was_it_does_not_lower() {
     let out = run(&tmp, &["graph", "thru", &path]);
     assert_eq!(out.code, 1, "graph stops at a mistake of the checks: {}{}", out.stdout, out.stderr);
     assert_eq!(printed(&out.stdout), want(&[("E0401", 8)]), "the mistake alone: {}", out.stdout);
+}
+
+/// R-609, S-1362, §18.1, §6.6 (W9-12 B4b-2b): `check`, `test`, `dump --core` and `build` give the E0200 of the unit that fails to lower and the E0419 of the independent constant, in one run, in the order
+/// of §18.1 (the line); `interface` keeps leaving out the E0200 of the lowering (S-1338) and gives the E0419 alone; `test` runs nothing and has the `tests` array empty, in the text and in the `--json`
+/// output.
+#[test]
+fn the_commands_that_lower_give_the_e0419_of_the_evaluation_beside_the_e0200_of_a_unit_that_fails_to_lower() {
+    let tmp = std::env::temp_dir();
+    let d = Dir::bare("lowering_beside_evaluation");
+    let path = d.file("lowering.onsa", LOWERING_BESIDE_EVALUATION);
+    let both = want(&[("E0200", 1), ("E0419", 5)]);
+
+    let out = run(&tmp, &["check", "--json", &path]);
+    assert_eq!(out.code, 1, "check --json: {}{}", out.stdout, out.stderr);
+    let doc = doc_of(&out);
+    assert_eq!(coded(&doc), both, "check --json: {doc}");
+
+    let (out, tdoc) = test_json(&tmp, &[&path]);
+    assert_eq!(out.code, 1, "test --json: {}{}", out.stdout, out.stderr);
+    assert_eq!(diagnostics(&tdoc), diagnostics(&doc), "test and check report one set of diagnostics");
+    assert!(tests_of(&tdoc).is_empty(), "no test runs after a diagnostic: {tdoc}");
+
+    let text = run(&tmp, &["test", &path]);
+    assert_eq!(text.code, 1, "test: {}{}", text.stdout, text.stderr);
+    assert_eq!(printed(&text.stdout), both, "test (text): {}", text.stdout);
+    assert!(result_lines(&text).is_empty(), "no test result line: {}", text.stdout);
+
+    let dumped = run(&tmp, &["dump", "--core", &path]);
+    assert_eq!(dumped.code, 1, "dump --core: {}{}", dumped.stdout, dumped.stderr);
+    assert_eq!(printed(&dumped.stdout), both, "dump --core: {}", dumped.stdout);
+
+    // `interface` leaves out the E0200 of the lowering (S-1338): the E0419 of the evaluation stays.
+    let iface = run(&tmp, &["interface", &path]);
+    assert_eq!(iface.code, 1, "interface: {}{}", iface.stdout, iface.stderr);
+    assert_eq!(printed(&iface.stdout), want(&[("E0419", 5)]), "interface: {}", iface.stdout);
+
+    let b = Dir::bare("lowering_beside_evaluation_build");
+    b.write("onsa.toml", NO_PREFIX_MANIFEST);
+    b.write("main.onsa", LOWERING_BESIDE_EVALUATION);
+    let built = run(&tmp, &["build", "--target", "host", &b.arg()]);
+    assert_eq!(built.code, 1, "build: {}{}", built.stdout, built.stderr);
+    assert_eq!(printed(&built.stdout), both, "build: {}", built.stdout);
 }

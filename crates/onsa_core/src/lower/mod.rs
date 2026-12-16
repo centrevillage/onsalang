@@ -292,16 +292,19 @@ pub fn lower(pkg: &Package, a: &Analysis) -> Result<Module, LowerFailure> {
 /// failure stops lowering, and so does a Core too deep (V-22), before the
 /// passes that recurse. A Core that comes out is verified ([`verified`]).
 pub fn lower_with(pkg: &Package, a: &Analysis, opts: &LowerOptions) -> Result<Module, LowerFailure> {
-    lower_selected(pkg, a, opts, None)
+    lower_selected(pkg, a, opts, None, None)
 }
 
-/// Lower the roots independent of failed units (§18.1). The driver uses
-/// the partial module only to diagnose compile-time evaluation.
+/// Lower the roots independent of failed units (§18.1). Only for compile-time
+/// evaluation, the driver can collect lowering diagnostics in `saved` and
+/// use the verified remainder to diagnose independent constants. A module
+/// with diagnostics must never go to a backend.
 pub fn lower_selected(
     pkg: &Package,
     a: &Analysis,
     opts: &LowerOptions,
     held: Option<&onsa_sema::Held>,
+    saved: Option<&mut Vec<Diagnostic>>,
 ) -> Result<Module, LowerFailure> {
     let flat = onsa_sema::flatten(pkg);
     // Counted with the AST, so that no AST of std is read back for it.
@@ -329,20 +332,20 @@ pub fn lower_selected(
         };
         ready.push((id, root));
     }
-    let (lw, _) = roots::isolate(ready, |batch| {
-        let mut lw = Lowerer::new(pkg, a, opts, places);
-        lw.held = held;
-        for &(id, root) in batch {
-            let span = a.def(id).span;
-            lw.lower_item(span, |lw| match root {
-                Root::Function => lw.fn_id(id, Vec::new(), span).map(drop),
-                Root::Flow => lw.ensure_flow(id).map(drop),
-                Root::Constant => lw.const_id(id, Vec::new(), span).map(drop),
-            })?;
+    let (lw, _) = roots::isolate(&mut ready, |batch| Lowerer::new(pkg, a, opts, places).lower_batch(batch, held))?;
+    // With only one root, a failure leaves nothing independent to evaluate.
+    let recover = saved.filter(|_| ready.len() > 1 && !lw.m.consts.is_empty());
+    match (complete(lw, opts, &flat), recover) {
+        (Err(LowerFailure::Diagnostics(ds)), Some(saved)) => {
+            let m = roots::for_evaluation(pkg, a, opts, &flat, places, held, ready)?;
+            if m.consts.is_empty() {
+                return Err(LowerFailure::Diagnostics(ds));
+            }
+            *saved = ds;
+            Ok(m)
         }
-        lw.lower_ready()
-    })?;
-    complete(lw, opts, &flat)
+        (result, _) => result,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -353,7 +356,12 @@ enum Root {
 }
 
 /// The common path of a fragment and the whole package.
-fn complete(mut lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<Module, LowerFailure> {
+fn complete(lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<Module, LowerFailure> {
+    finish(diagnose(lw, opts, flat)?, opts)
+}
+
+/// Stop before the passes of `finish` when probing a single root.
+fn diagnose(mut lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<Module, LowerFailure> {
     let a = lw.a;
     // V-22 before any recursive walk, including reachability.
     let mut deep = crate::verify::depth::module(&lw.m);
@@ -406,7 +414,7 @@ fn complete(mut lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<M
         return Err(LowerFailure::Diagnostics(diagnostics));
     }
     deep.map_err(|e| verify_failure(&lw.m, e))?;
-    finish(lw.m, opts)
+    Ok(lw.m)
 }
 
 /// The passes after the items are lowered, in their one order, and the

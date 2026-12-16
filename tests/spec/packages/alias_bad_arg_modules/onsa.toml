@@ -1,0 +1,3 @@
+[package]
+name = "alias_bad_arg_modules"
+edition = "2026"

@@ -181,7 +181,7 @@ impl<'a> Walker<'a> {
             Some(PathRes::ConstParam(_)) => Form::Value,
             Some(_) if path.segments.len() > 1 => Form::Value,
             Some(_) => Form::Type(None),
-            None => match self.a.path_end(self.m, path, self.self_ty) {
+            None => match self.a.path_end(self.def, path, self.self_ty) {
                 Ok(PathEnd::Entity(e)) => Form::of_entity(self.a, e),
                 Ok(PathEnd::Builtin { .. }) => Form::Value,
                 _ => Form::Neither,
@@ -231,7 +231,7 @@ impl<'a> Walker<'a> {
         if self.sees_local(head) || self.outer.contains_key(&head.name) || self.heading(head).is_some() {
             return false;
         }
-        match self.a.path_end(self.m, path, self.self_ty) {
+        match self.a.path_end(self.def, path, self.self_ty) {
             Ok(end @ PathEnd::Entity(_)) => end.method(self.a).is_none(),
             _ => false,
         }

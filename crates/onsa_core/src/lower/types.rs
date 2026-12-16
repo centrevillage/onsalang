@@ -85,7 +85,7 @@ impl Lowerer<'_> {
         // facts of State before the generated function on the worklist
         // is lowered. Finish each new State (also one in a field) once
         // the enclosing type is complete, outside the field stack.
-        if self.held.is_some() && self.fills.is_empty() {
+        if self.is_fragment() && self.fills.is_empty() {
             for i in first..self.m.types.len() {
                 if matches!(self.m.types[i].kind, TypeDefKind::Opaque)
                     && let Some(&(def, _)) = self.type_defs.get(&TypeId(i as u32))
