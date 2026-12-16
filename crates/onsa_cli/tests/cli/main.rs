@@ -26,6 +26,7 @@ mod check_lowering_commands;
 mod check_lowering_held;
 mod clock_mutations;
 mod command_paths;
+mod const_init_bindings;
 mod const_placement_model;
 mod const_reads;
 mod const_unused_panic_commands;

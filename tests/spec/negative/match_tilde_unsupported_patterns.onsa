@@ -16,28 +16,17 @@
 
 // E0200 from lowering in the arms of a `match~` (S-67, as in lower_unsupported.onsa): lowering does not stop at the first unsupported feature of a function, so
 // a pattern of an arm of `match~` that uses one does not hide the next one: in another arm's pattern, or in an arm body, which `match~` lowers after it chooses
-// its arm (§11.5). The unsupported feature here is a constant named by a pattern whose initializer has local bindings (E0200 of the `const`, "a `const`
-// initializer with local bindings", S-1272, §6.6): it is reported once, at the declaration of the constant, however many arms and functions name it.
+// its arm (§11.5). The unsupported feature here is a constant named by a pattern whose initializer is an expression this version does not lower (a `Str` method, `"ab".len()`:
+// the E0200 of the expression, as in lower_unsupported.onsa; W9-11 E5 lowers the initializers with local bindings that these constants had before, S-1272, §6.6): it is
+// reported once, at the declaration of the constant, however many arms and functions name it.
 
-const K1: U32 = {   //~ E0200 @1
-  let a = 2
-  a
-}
+const K1: U32 = "ab".len()   //~ E0200
 
-const K2: U32 = {   //~ E0200 @1
-  let a = 3
-  a
-}
+const K2: U32 = "ab".len()   //~ E0200
 
-const K3: U32 = {   //~ E0200 @1
-  let a = 4
-  a
-}
+const K3: U32 = "ab".len()   //~ E0200
 
-const K4: U32 = {   //~ E0200 @1
-  let a = 5
-  a
-}
+const K4: U32 = "ab".len()   //~ E0200
 
 pub enum E { A(F32), B(F32), C(F32), D(F32) }
 

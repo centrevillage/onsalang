@@ -4,7 +4,7 @@
 //! before it), lowered in a context of its own: its `return` and `?` leave
 //! it (S-192), its `move _` parameter is dropped at the end and at its
 //! exits. Its value is the function (`fn`), or a closure of no environment
-//! where a `fn!` goes. One in the initializer of a `const` is an E0200.
+//! where a `fn!` goes. A constant gives its literals a generated outer function.
 
 use super::{core, core_err, text};
 use crate::dump::dump;
@@ -123,16 +123,77 @@ Some(w + 1)\n  }, n)\n}\n";
     assert!(g.contains("drop _\n      return std.core.Option__U32.None") && g.ends_with("drop _\n  __v"), "{g}");
 }
 
-/// One in the initializer of a `const` has no function to be in (W9-03):
-/// its E0200 is of a `const` of bindings, at the literal. (One that
-/// captures is lowered since U3b, `closure_capture_tests`.)
 #[test]
-fn a_literal_in_a_const_is_an_e0200() {
+fn a_literal_in_a_const_belongs_to_its_initializer() {
     let src = format!("{TAKES}const K: U32 = ap(fn(v: U32) -> U32 {{ v }}, 1)\n\npub fn h() -> U32 {{\n  K\n}}\n");
-    let diags = core_err(&src);
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert!(diags[0].message.contains("a `const` initializer with local bindings"), "{diags:?}");
-    assert!(src[diags[0].span.start as usize..].starts_with("fn(v: U32) -> U32 { v }"), "{diags:?}");
+    let m = core(&src);
+    assert_eq!(made(&m), ["t.K.__init.__fn_0"]);
+    assert_eq!(crate::dump_item(&m, "t.K"), "const t.K: U32 = t.K.__init()\n");
+    assert!(fn_text(&dump(&m), "t.K.__init").starts_with("fn t.K.__init() -> U32 {"));
+    let Some(ConstInit::Fn(g)) = m.consts[0].init() else { panic!() };
+    let init = m.fn_(*g);
+    assert!(init.params.is_empty() && init.decl.is_none() && !init.rt && init.test.is_none());
+}
+
+#[test]
+fn an_initializer_trial_counts_each_instance_and_literal_once() {
+    // No named local: the first literal needs an outer function after
+    // the trial has already reached id[U32]. Neither literal is counted.
+    let src = "fn id[T](x: T) -> T { x }\n\
+        const K: U32 = id::[U32](1) + (fn() -> U32 { 2 }).() + (fn() -> U32 { 3 }).()\n";
+    let m = super::core_opts(src, crate::LowerOptions { instance_limit: 1, ..Default::default() });
+    assert_eq!(made(&m), ["t.K.__init.__fn_0", "t.K.__init.__fn_1"]);
+    assert_eq!(m.fns.len(), 4);
+    let src = "use std.dsp.test.assert_near\nfn pick(h: fn(F64, F64, F64)) -> U32 { 1 }\n\
+        const K: U32 = (fn() -> U32 { pick(assert_near) }).() + pick(assert_near)\n";
+    let ds = core_err(src);
+    assert_eq!(ds.len(), 2, "{ds:?}");
+    assert_ne!(ds[0].span, ds[1].span);
+    assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("as a function value")));
+}
+
+#[test]
+fn each_instance_of_an_impl_constant_has_its_own_initializer() {
+    let m = core(
+        "pub struct Cell[T] { v: T }\nimpl[T: Int] Cell[T] {\n  const K: T = {\n    let x = T.MAX\n    x - T.ONE\n  }\n}\n\
+        pub fn a() -> U8 { Cell::[U8].K }\npub fn b() -> I32 { Cell::[I32].K }\npub fn c() -> U8 { Cell::[U8].K }\n",
+    );
+    let init = m.init_fns();
+    assert_eq!(init.len(), 2);
+    let mut types = Vec::new();
+    for c in &m.consts {
+        if let Some(ConstInit::Fn(g)) = c.init() {
+            assert_eq!(m.fn_(*g).name, format!("{}.__init", c.name));
+            assert_eq!(m.fn_(*g).ret, c.ty);
+            types.push(c.ty);
+        }
+    }
+    assert_eq!(types.len(), 2);
+    assert_ne!(types[0], types[1]);
+}
+
+#[test]
+fn copies_in_an_initializer_are_not_audited() {
+    let m = core(
+        "const A: [U32; 4] = [0; 4]\nconst K: U32 = {\n  let xs = A\n  xs[0]\n}\n\
+        pub fn f() -> U32 {\n  let xs = A\n  xs[0]\n}\n",
+    );
+    assert_eq!(m.init_fns().len(), 1);
+    assert_eq!(m.moves.len(), 1);
+    assert_eq!(m.fn_(m.moves[0].fn_).name, "t.f");
+    // Settling K adds its interval. The second collection still excludes
+    // the function, although K now holds the result.
+    let (before, init) = (crate::bounds::const_intervals(&m), m.init_fns());
+    let k = m.consts.iter().position(|c| c.name == "t.K").unwrap();
+    let mut values = crate::values::Values::default();
+    let v = values.intern(&m, Types::U32, crate::values::ValueNode::Scalar(0));
+    let mut m = m;
+    m.values = values;
+    m.settle(ConstId(k as u32), Outcome::Value(v));
+    assert_ne!(before, crate::bounds::const_intervals(&m));
+    let m = crate::after_evaluation(m, &before, &init).unwrap();
+    assert_eq!(m.moves.len(), 1);
+    assert_eq!(m.fn_(m.moves[0].fn_).name, "t.f");
 }
 
 /// The calls of a value of owned operands of `gen_drop` (W8-09 U2a, b1),

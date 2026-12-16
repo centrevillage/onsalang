@@ -1,0 +1,180 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§7", "§11.5", "§18.1", "§4.4", "§5.1"]
+
+// W9-11 E5/t, S-1177 (decision 4), S-1272, S-1299, S-1302 (b), S-1362 (spec §6.6, §7, §11.5, §18.1). The errors that stay when the initializer of a `const`
+// holds local bindings and a `par` (this version rejects both with an E0200 until the evaluation runs them, W9-11 E5), and the errors that the initializers
+// meet on the way: an empty range of a `par` (E0808, also through a constant whose initializer has a binding), a `return` or a `?` that leaves the body of
+// a `par` (the E0200 of §7, which comes before the E0002 that a `return` without a function has, S-1302 (b)), an end that is a const parameter
+// (E0200, S-1299), `par~` outside of a flow (E0821), a cycle of constants through bindings (E0312, at the name of the first constant of the collection;
+// the constants that read a cycle have no diagnostic), a name that is bound twice (E0304: there is no shadowing, §5.1), a capturing anonymous function as the value of a
+// constant of a function type (E0710, §5.3), a type that cannot be placed statically (E0407) and a failed unit beside a unit of the check error (E0401 and E0419 are both reported, S-1362). A `par` is
+// on one line with its marker, as the spec does not fix the position of the range, of the exit or of the end.
+
+fn half(n: U32) -> Option[U32] {
+  if n < 100 {
+    Some(n / 2)
+  } else {
+    None
+  }
+}
+
+fn parse(n: U32) -> Result[U32, U32] {
+  if n < 100 {
+    Ok(n)
+  } else {
+    Err(n)
+  }
+}
+
+// ---- an empty range (E0808) ----
+
+const EMPTY_EQUAL: [U32; 0] = par i in 3 ..< 3 { i }   //~ E0808
+
+const EMPTY_REVERSED: [U32; 0] = par i in 4 ..< 2 { i }   //~ E0808
+
+const EMPTY_INCLUSIVE: [U32; 0] = par i in 5 ..= 4 { i }   //~ E0808
+
+// 2 + 1 = 3 by a binding: the range 3 ..< 3 is empty, and 0 ..< 3 is not
+const THREE: U32 = {
+  let c: U32 = 2
+  c + 1
+}
+
+const EMPTY_THROUGH_A_BINDING: [U32; 0] = par i in 3 ..< THREE { i }   //~ E0808
+
+const NOT_EMPTY_THROUGH_A_BINDING: [U32; 3] = par i in 0 ..< THREE { i }
+
+// ---- the exits of the body of a par (E0200, before the E0002 of an exit without a function) ----
+
+const RETURNS: [U32; 3] = par i in 0 ..< 3 { if i == 1 { return 7 } else { i } }   //~ E0200
+
+const TRIES_AN_OPTION: [U32; 3] = par i in 0 ..< 3 { half(i)? }   //~ E0200
+
+const TRIES_A_RESULT: [U32; 3] = par i in 0 ..< 3 { parse(i)? }   //~ E0200
+
+const RETURNS_FROM_AN_INNER_PAR: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { if j == i { return 1 } else { j } } }   //~ E0200
+
+// ---- an end that is a const parameter (E0200, S-1299) ----
+
+fn ids_in_a_function[const N: U32]() -> [U32; N] {
+  par i in 0 ..< N { i }   //~ E0200
+}
+
+pub struct Row[const N: U32] {
+  n: U32,
+}
+
+impl[const N: U32] Row[N] {
+  const IDS: [U32; N] = par i in 0 ..< N { i }   //~ E0200
+
+  fn doubled(self) -> [U32; N] {
+    par i in 0 ..< N { i * 2 }   //~ E0200
+  }
+}
+
+// ---- par~ outside of a flow (E0821) ----
+
+const TILDE_IN_A_CONST: [U32; 2] = par~ i in 0 ..< 2 { i }   //~ E0821
+
+const K_ONE: U32 = 1
+
+const TILDE_IN_A_MATCH_ARM: [U32; 2] = match K_ONE { k => par~ i in 0 ..< 2 { i + k } }   //~ E0821
+
+pub struct WithDefault {
+  v: [U32; 2] = par~ i in 0 ..< 2 { i },   //~ E0821
+}
+
+// ---- a cycle of constants through bindings (E0312) ----
+
+const SELF_READ: U32 = {   //~ E0312
+  let a: U32 = 1
+  a + SELF_READ
+}
+
+const FIRST: U32 = {   //~ E0312
+  let x = SECOND
+  x + 1
+}
+
+const SECOND: U32 = {
+  let y = FIRST
+  y + 1
+}
+
+const VIA_A_FUNCTION: U32 = {   //~ E0312
+  let n: U32 = 2
+  reads_it(n)
+}
+
+fn reads_it(n: U32) -> U32 {
+  VIA_A_FUNCTION + n
+}
+
+// the readers of a cycle have no diagnostic of their own
+const READS_A_CYCLE: U32 = {
+  let r = SELF_READ
+  r + 1
+}
+
+// ---- a name that is bound twice (E0304) ----
+
+const SHADOWS_A_LET: U32 = {
+  let x: U32 = 1
+  let x = x + 1   //~ E0304
+  x
+}
+
+const SHADOWS_THE_LOOP_VARIABLE: U32 = {
+  var s: U32 = 0
+  for i in 0 ..< 2 {
+    let i = 3   //~ E0304
+    s = s + i
+  }
+  s
+}
+
+const SHADOWS_A_BINDING_OF_AN_ARM: U32 = match K_ONE {
+  n => {
+    let n = 5   //~ E0304
+    n
+  }
+}
+
+// ---- the type of a constant that is not placed statically (E0407: the declared type decides, before the value) ----
+
+pub struct Holder {
+  b: Buf[F32],
+}
+
+const BUF_WITH_A_BINDING: Buf[F32] = {   //~ E0407
+  let n: U32 = 4
+  Buf.zeroed(n)
+}
+
+const A_BUF_AND_A_STR: (Str, Buf[F32]) = {   //~ E0407
+  let n: U32 = 2
+  ("a", Buf.zeroed(n))
+}
+
+const A_STRUCT_THAT_HOLDS_A_BUF: Holder = {   //~ E0407
+  let n: U32 = 1
+  Holder { b: Buf.zeroed(n) }
+}
+
+// ---- a capturing anonymous function in a constant of a function type (E0710) ----
+
+const K_THREE: U32 = 3
+
+const CAPTURES: fn(U32) -> U32 = match K_THREE { k => fn(x: U32) -> U32 { x + k } }   //~ E0710
+
+// ---- a failed unit beside a unit of a check error (S-1362): both are reported ----
+
+fn not_the_type() -> U32 {
+  true   //~ E0401
+}
+
+const FAILS_BESIDE_THE_ERROR: U8 = {   //~ E0419
+  let a: U8 = 255
+  a + 1
+}

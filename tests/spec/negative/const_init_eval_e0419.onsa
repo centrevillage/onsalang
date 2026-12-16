@@ -1,0 +1,170 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§12.5", "§3.5"]
+
+// W9-11 E5/t, S-1177 (decision 4), S-1263 (2), S-237, S-229 (spec §6.6: a panic of the compile-time evaluation is E0419 at the position of the
+// initializer, with the limits of §12.5 as panics: the depth of the calls 128 and the steps 1,048,576). The initializers here have local
+// bindings, a pattern, a loop or a `par`, which this version rejects with an E0200 until the evaluation runs them (W9-11 E5), so the same
+// forms as in const_panic_kinds.onsa and const_depth_limit.onsa are written through a binding. Each initializer starts on the line of its
+// marker. The constants that read a failed constant have no diagnostic (§6.6, §18.1), and a panic in a branch that is not taken is not an
+// error. The depth is worked out from §12.5: the initializer is depth 0, `dive(127)` makes 128 nested calls and `dive(128)` makes 129. The steps are
+// far from the limit on both sides (the count of a step of a loop body is not fixed by the spec, so the boundary is not written).
+
+fn dive(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    1 + dive(n - 1)
+  }
+}
+
+fn one() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(1)
+  b.len()
+}
+
+// ---- the kinds of panic, through a binding ----
+
+const OVERFLOW: U8 = {   //~ E0419
+  let a: U8 = 200
+  a + 100
+}
+
+const INDEX_OUT_OF_RANGE: U32 = {   //~ E0419
+  let xs: [U32; 3] = [1, 2, 3]
+  let i: U32 = 5
+  xs[i]
+}
+
+const DIVIDES_BY_ZERO: U32 = {   //~ E0419
+  let z: U32 = 0
+  8 / z
+}
+
+const PANIC_IN_A_BRANCH: U32 = {   //~ E0419
+  let k: U32 = 1
+  if k == 1 {
+    panic("too big")
+  } else {
+    k
+  }
+}
+
+const FALSE_ASSERT: U32 = {   //~ E0419
+  let a: U32 = 2
+  assert a == 3
+  a
+}
+
+// the operand `one()` has an effect (`Alloc`), and the comparison is false
+const FALSE_ASSERT_EFFECTFUL_OPERAND: U32 = {   //~ E0419
+  assert one() == 2
+  5
+}
+
+// the pattern binds `a` = 200 (the constant `TWO_HUNDRED`) and the sum overflows
+const TWO_HUNDRED: U8 = 200
+
+const OVERFLOW_IN_A_PATTERN: U8 = match TWO_HUNDRED { a => a + 100 }   //~ E0419
+
+// 100, 200, then 300 does not fit
+const OVERFLOW_IN_A_LOOP: U8 = {   //~ E0419
+  var s: U8 = 0
+  for _ in 0 ..< 3 {
+    s = s + 100
+  }
+  s
+}
+
+// the body of the `par` panics for the index 0 (0 - 3), whichever replica is reported
+const PAR_BODY_PANICS: [U32; 3] = par i in 0 ..< 3 {   //~ E0419
+  let a = i * 2
+  a - 3
+}
+
+// ---- not errors: the same forms that do not panic, and a branch that is not taken ----
+
+const BRANCH_NOT_TAKEN: U32 = {
+  let k: U32 = 0
+  if k == 1 {
+    panic("not reached")
+  } else {
+    k
+  }
+}
+
+const TRUE_ASSERT_EFFECTFUL_OPERAND: U32 = {
+  assert one() == 1
+  5
+}
+
+const FITS_IN_A_LOOP: U8 = {
+  var s: U8 = 0
+  for _ in 0 ..< 2 {
+    s = s + 100
+  }
+  s
+}
+
+// ---- the constants that read a failed constant have no diagnostic ----
+
+const READS_THE_OVERFLOW: U8 = {
+  let r = OVERFLOW
+  r + 1
+}
+
+const READS_THE_PAR: U32 = {
+  let p = PAR_BODY_PANICS
+  p[0] + p[1]
+}
+
+// ---- the depth of the calls, counted from the initializer through a binding ----
+
+const DEPTH_127_ACCEPTED: U32 = {
+  let n: U32 = 127
+  dive(n)
+}
+
+const DEPTH_128_IS_E0419: U32 = {   //~ E0419
+  let n: U32 = 128
+  dive(n)
+}
+
+const N_127: U32 = 127
+
+const N_128: U32 = 128
+
+const DEPTH_IN_A_MATCH_ARM: U32 = match N_127 { n => dive(n) }
+
+const DEPTH_IN_A_MATCH_ARM_OVER: U32 = match N_128 { n => dive(n) }   //~ E0419
+
+// a call that is far deeper than the limit inside the body of a `par`
+const DEPTH_IN_A_PAR_FAR_OVER: [U32; 2] = par i in 0 ..< 2 { dive(300 + i) }   //~ E0419
+
+// ---- the steps of a loop and of a `par`, far on both sides of the limit ----
+
+const WHILE_FAR_BELOW: U32 = {
+  var n: U32 = 0
+  while n < 1000 {
+    n = n + 1
+  }
+  n
+}
+
+const WHILE_FAR_OVER: U32 = {   //~ E0419
+  var n: U32 = 0
+  while n < 4000000 {
+    n = n + 1
+  }
+  n
+}
+
+const PAR_FAR_BELOW: [U32; 1000] = {
+  let k: U32 = 1
+  par i in 0 ..< 1000 { i + k }
+}
+
+const PAR_FAR_OVER: [U32; 3000000] = {   //~ E0419
+  let k: U32 = 1
+  par i in 0 ..< 3000000 { i + k }
+}

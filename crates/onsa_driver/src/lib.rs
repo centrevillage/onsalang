@@ -346,6 +346,7 @@ fn lower_and_evaluate(
     let cycles = guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg))?;
     guard_on_stack(|| {
         let before = onsa_core::bounds::const_intervals(&module);
+        let init = module.init_fns();
         let (_, evaluated) = onsa_interp::consts::evaluate(&mut module, cycles);
         diagnostics.extend(evaluated);
         if !diagnostics.is_empty() {
@@ -355,7 +356,7 @@ fn lower_and_evaluate(
         if partial {
             return Ok(module);
         }
-        onsa_core::after_evaluation(module, &before).map_err(|e| match e {
+        onsa_core::after_evaluation(module, &before, &init).map_err(|e| match e {
             onsa_core::LowerFailure::Verify { error, item_core } => {
                 VerifyFailure { stage: CoreStage::Consts, error, item_core }.into()
             }

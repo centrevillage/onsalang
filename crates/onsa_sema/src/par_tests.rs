@@ -1,6 +1,6 @@
 //! The types stage of `par` outside a flow body (§7, S-1177; W8-12 U1):
 //! its type and the table the lowering reads, its range (E0808, E0417), what
-//! leaves its body and its place in an initializer (E0200), and its element
+//! leaves its body (E0200), its place in an initializer, and its element
 //! of any type (S-1300).
 
 use onsa_diag::Code;
@@ -131,11 +131,9 @@ fn an_exit_out_of_the_body_of_a_par_is_e0200_and_a_closed_one_is_not() {
     ));
 }
 
-/// §6.6, §4.4: a `par` in an initializer, at any depth, is E0200 at its
-/// `par` until the evaluator has it (W9-03); a `const` that calls a
-/// function that has one is not.
+/// §6.6, §4.4: the same range and exit checks in an initializer, at any depth.
 #[test]
-fn a_par_in_an_initializer_is_e0200() {
+fn a_par_in_an_initializer_has_the_checks_of_a_function() {
     let rows = [
         "const C: [U32; 2] = par i in 0 ..< 2 { i }",
         "const C: U32 = { let xs = par i in 0 ..< 2 { i }\n  xs[1] }",
@@ -143,13 +141,11 @@ fn a_par_in_an_initializer_is_e0200() {
         "struct P {\n  xs: [U32; 2] = par i in 0 ..< 2 { i },\n}",
     ];
     for item in rows {
-        let src = format!("{item}\n");
-        let a = check(&src);
-        let ds = diags(&a, &src);
-        assert_eq!(ds.len(), 1, "{item}: {ds:?}");
-        assert_eq!((ds[0].0, ds[0].1.as_str()), (Code::E0200, "par"), "{item}");
-        assert!(ds[0].2.contains("in the initializer of a `const` or the default of a field"), "{}", ds[0].2);
+        clean(&format!("{item}\n"));
+        let empty = item.replacen("0 ..< 2", "2 ..< 2", 1);
+        assert_eq!(one(&format!("{empty}\n")).0, Code::E0808);
     }
+    assert_eq!(one("const C: [U32; 2] = par i in 0 ..< 2 { return true }\n").0, Code::E0200);
     clean("fn sq() -> [U32; 2] {\n  par i in 0 ..< 2 { i * i }\n}\nconst C: [U32; 2] = sq()\n");
 }
 

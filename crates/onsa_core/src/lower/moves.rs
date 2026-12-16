@@ -36,10 +36,17 @@ use crate::owns::tails as tails_of;
 use crate::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
 
 pub fn collect(m: &Module) -> Vec<MoveSite> {
+    collect_except(m, &m.init_fns())
+}
+
+pub(super) fn collect_except(m: &Module, init: &std::collections::HashSet<FnId>) -> Vec<MoveSite> {
     let mut out = Vec::new();
     // `lower_with` appends the interpreter-only roots and their helpers last.
     let end = m.soft.values().min().map_or(m.fns.len(), |id| id.0 as usize);
     for (i, f) in m.fns.iter().take(end).enumerate() {
+        if init.contains(&FnId(i as u32)) {
+            continue;
+        }
         let Some(body) = &f.body else { continue };
         let ret = f.result_local().map(Place::Local);
         let mut cx = Cx { m, f: FnId(i as u32), out: &mut out, ret: ret.as_ref() };

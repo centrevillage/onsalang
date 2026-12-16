@@ -1,0 +1,25 @@
+// onsa.toml
+// [package]
+// name = "lower_unfit_const_after_hole"
+// edition = "2026"
+//
+// [targets.c]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§18.1", "§6.6", "§4.2"]
+
+// W8-16 B, S-67 (the decision of 2026-11-27): an initializer of a constant that this version does not lower is one E0200, at the constant,
+// whatever the constants lowered before it. `H` comes first and has an E0200 of its own (the type of the expression `"abc".len()`, a `Str` this
+// version does not lower), which is reported too; `K` is another one (`"de".len()`), and `g` reads both and has no E0200 of its own. (The first
+// form of `K` was an initializer with local bindings, which W9-11 E5 lowers, so the intent is kept with a second `Str` hole.)
+
+const H: U32 = "abc".len()   //~ E0200 @16
+
+const K: U32 = "de".len()   //~ E0200 @16
+
+pub fn g(n: U32) -> U32 { if H == 1 { K + n } else { n } }

@@ -1,0 +1,270 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§7", "§11.5", "§5.3", "§4.4", "§4.5", "§12.5"]
+
+// W9-11 E5/t, S-1177 (decision 4), S-1272, S-1299 (spec §6.6, §7: `par i in a ..< b { e }` is the array of the N values of `e` for
+// the indices `a` to `b - 1`, in a function, a `test`, an anonymous function and the initializer of a `const`; §5.3 for the anonymous
+// functions and what they capture; §4.4 for the default of a field; §4.5 for the lengths and the const arguments). This version
+// rejects the `par` in the initializer of a `const` and the local bindings (the E0200 of W9-11 E5), so the constants here are
+// the ones whose values the evaluation of the initializer must give. The values are worked out by hand and written in the comments.
+// The bindings and the owned values are in const_init_bindings.onsa; the flows that read the constants are at the end.
+
+use std.array
+
+pub struct Pair {
+  lo: U32,
+  hi: U32,
+}
+
+fn apply(f: fn!(U32) -> U32, x: U32) -> U32 { f.(x) }
+
+fn triple(i: U32) -> U32 { i * 3 }
+
+// ---- par ----
+
+// [0, 1, 4, 9]
+const SQUARES: [U32; 4] = par i in 0 ..< 4 { i * i }
+
+// the indices are 3, 4 and 5: [30, 40, 50]
+const FROM_THREE: [U32; 3] = par i in 3 ..< 6 { i * 10 }
+
+// `..=` includes the end: [1, 2, 3, 4]
+const INCLUSIVE: [U32; 4] = par i in 0 ..= 3 { i + 1 }
+
+// [2, 3, 4]
+const INCLUSIVE_FROM_TWO: [U32; 3] = par i in 2 ..= 4 { i }
+
+// [[0, 1, 2], [3, 4, 5]]
+const NESTED_PAR: [[U32; 3]; 2] = par i in 0 ..< 2 { par j in 0 ..< 3 { i * 3 + j } }
+
+// [(0, 0), (1, 1), (2, 4)]
+const TUPLE_ELEMENTS: [(U32, U32); 3] = par i in 0 ..< 3 { (i, i * i) }
+
+// lo is i and hi is i + 10
+const STRUCT_ELEMENTS: [Pair; 2] = par i in 0 ..< 2 { Pair { lo: i, hi: i + 10 } }
+
+// i = 0: a = 0, b = 1, 0; i = 1: a = 2, b = 3, 6; i = 2: a = 4, b = 5, 20; i = 3: a = 6, b = 7, 42
+const BODY_LETS: [U32; 4] = par i in 0 ..< 4 {
+  let a = i * 2
+  let b = a + 1
+  a * b
+}
+
+// the `for` of the body is closed in it, with its own `break`: i = 0 adds k = 0, 1; i = 1 adds 0, 1, 2; i = 2 adds 0 to 3: [1, 3, 6]
+const BODY_LOOP: [U32; 3] = par i in 0 ..< 3 {
+  var s: U32 = 0
+  for k in 0 ..< 10 {
+    if k > i + 1 {
+      break
+    }
+    s = s + k
+  }
+  s
+}
+
+// the body reads a `let` of the initializer: [100, 101, 102]
+const READS_OUTER_LET: [U32; 3] = {
+  let base: U32 = 100
+  par i in 0 ..< 3 { base + i }
+}
+
+// ---- array.from_fn and the anonymous functions ----
+
+// [0, 3, 6, 9]
+const FROM_FN_PLAIN: [U32; 4] = array.from_fn(fn(i) { i * 3 })
+
+// the anonymous function captures `k`, a binding of the initializer: [5, 6, 7, 8]
+const FROM_FN_CAPTURE: [U32; 4] = {
+  let k: U32 = 5
+  array.from_fn(fn(i) { i + k })
+}
+
+// a function as the argument: [0, 3, 6]
+const FROM_FN_ITEM: [U32; 3] = array.from_fn(triple)
+
+// the value of a constant of a function type, and the call of a constant of a function type
+const ADD_ONE: fn(U32) -> U32 = fn(x: U32) -> U32 { x + 1 }
+
+// 41 + 1
+const CALLS_THE_CONSTANT: U32 = ADD_ONE.(41)
+
+// the anonymous function is called where it is written: 21 * 2
+const CALLED_AT_ONCE: U32 = (fn(x: U32) -> U32 { x * 2 }).(21)
+
+// the anonymous function captures `k` and is passed to `apply`: 10 + 4
+const CAPTURED_IN_AN_ARGUMENT: U32 = {
+  let k: U32 = 4
+  apply(fn(x: U32) -> U32 { x + k }, 10)
+}
+
+// the anonymous function reads a `var` that the initializer has changed (the closure is at an argument, so the `var` does not change while it is called): 10 + 5
+const CAPTURED_VAR_IN_AN_ARGUMENT: U32 = {
+  var k: U32 = 4
+  k = k + 1
+  apply(fn(x: U32) -> U32 { x + k }, 10)
+}
+
+// an anonymous function in an anonymous function: the inner doubles 5, the outer adds one: 11
+const NESTED_CLOSURES: U32 = {
+  let outer = fn(x: U32) -> U32 {
+    let inner = fn(y: U32) -> U32 { y * 2 }
+    inner.(x) + 1
+  }
+  outer.(5)
+}
+
+// ---- the places: an associated constant, a default of a field ----
+
+pub struct Cell[T] {
+  v: T,
+}
+
+impl[T: Int] Cell[T] {
+  // the greatest value less one: 254 for `U8`, 2147483646 for `I32`
+  const BELOW_MAX: T = {
+    let top = T.MAX
+    top - T.ONE
+  }
+}
+
+pub struct Config {
+  a: U32 = {
+    let t: U32 = 6
+    t * 7
+  },
+  b: U32 = 1,
+  c: [U32; 3] = par i in 0 ..< 3 { i + 5 },
+}
+
+pub struct Gen[T] {
+  v: T,
+  k: U32 = {
+    let w: U32 = 2
+    w + 9
+  },
+}
+
+// ---- a chain of constants, a length, a const argument ----
+
+// 2 * 3
+const LINK_A: U32 = {
+  let a: U32 = 2
+  a * 3
+}
+
+// (6 + 1) * (6 + 1)
+const LINK_B: U32 = {
+  let b = LINK_A + 1
+  b * b
+}
+
+// 49 - 6
+const LINK_C: U32 = {
+  let c = LINK_B
+  c - LINK_A
+}
+
+// 3 + 1: the length of the arrays below
+const LEN: U32 = {
+  let w: U32 = 3
+  w + 1
+}
+
+const BY_LEN: [U32; LEN] = [7; LEN]
+
+// the end of the `par` is a constant that has a local binding: [1, 2, 3, 4]
+const PAR_BY_LEN: [U32; LEN] = par i in 0 ..< LEN { i + 1 }
+
+fn count[const N: U32](xs: [U32; N]) -> U32 { N }
+
+fn width[const N: U32]() -> U32 { N }
+
+// ---- the flows that read a constant of local bindings ----
+
+const TAPS: U32 = {
+  let a: U32 = 1
+  a + 2
+}
+
+const RATIO: U32 = {
+  let r: U32 = 2
+  r * 2
+}
+
+// the length of a delay, the count of the copies and the clock of an input are constants of local bindings
+pub flow tapped(x: F32 at sample, slow: F32 at (sample / RATIO)) -> F32 at sample {
+  let d = delay~(x, TAPS)
+  let ys = par~ i in 0 ..< TAPS { delay~(x, TAPS) * F32.round_from(i) }
+  d + ys[0] + ys[1] + ys[2] + (slow at sample)
+}
+
+test "par" {
+  assert SQUARES[0] == 0
+  assert SQUARES[1] == 1
+  assert SQUARES[2] == 4
+  assert SQUARES[3] == 9
+  assert FROM_THREE[0] == 30
+  assert FROM_THREE[2] == 50
+  assert INCLUSIVE[0] == 1
+  assert INCLUSIVE[3] == 4
+  assert INCLUSIVE_FROM_TWO.len() == 3
+  assert INCLUSIVE_FROM_TWO[0] == 2
+  assert INCLUSIVE_FROM_TWO[2] == 4
+  assert NESTED_PAR[0][2] == 2
+  assert NESTED_PAR[1][0] == 3
+  assert NESTED_PAR[1][2] == 5
+  assert TUPLE_ELEMENTS[2].0 == 2
+  assert TUPLE_ELEMENTS[2].1 == 4
+  assert STRUCT_ELEMENTS[1].lo == 1
+  assert STRUCT_ELEMENTS[1].hi == 11
+}
+
+test "par with a body of bindings" {
+  assert BODY_LETS[0] == 0
+  assert BODY_LETS[1] == 6
+  assert BODY_LETS[2] == 20
+  assert BODY_LETS[3] == 42
+  assert BODY_LOOP[0] == 1
+  assert BODY_LOOP[1] == 3
+  assert BODY_LOOP[2] == 6
+  assert READS_OUTER_LET[0] == 100
+  assert READS_OUTER_LET[2] == 102
+}
+
+test "array.from_fn and the anonymous functions" {
+  assert FROM_FN_PLAIN[3] == 9
+  assert FROM_FN_CAPTURE[0] == 5
+  assert FROM_FN_CAPTURE[3] == 8
+  assert FROM_FN_ITEM[2] == 6
+  assert ADD_ONE.(1) == 2
+  assert CALLS_THE_CONSTANT == 42
+  assert CALLED_AT_ONCE == 42
+  assert CAPTURED_IN_AN_ARGUMENT == 14
+  assert CAPTURED_VAR_IN_AN_ARGUMENT == 15
+  assert NESTED_CLOSURES == 11
+}
+
+test "an associated constant of two instances, and a default of a field" {
+  assert Cell::[U8].BELOW_MAX == 254
+  assert Cell::[I32].BELOW_MAX == 2147483646
+  let c = Config { b: 2, ... }
+  assert c.a == 42
+  assert c.b == 2
+  assert c.c[2] == 7
+  let g: Gen[F32] = Gen { v: 1.5, ... }
+  assert g.k == 11
+  assert g.v == 1.5
+}
+
+test "a chain of constants, a length, a const argument" {
+  assert LINK_A == 6
+  assert LINK_B == 49
+  assert LINK_C == 43
+  assert BY_LEN.len() == 4
+  assert BY_LEN[3] == 7
+  assert PAR_BY_LEN[3] == 4
+  assert count(BY_LEN) == 4
+  assert count(PAR_BY_LEN) == LEN
+  assert width::[LEN]() == 4
+}

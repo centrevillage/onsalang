@@ -254,7 +254,7 @@ mod tests {
             "const A: U32 = 2 + 2\n\
              const B: U32 = get()\n\
              fn get() -> U32 {\n  let x: [F32; A] = [0.0; 4]\n  x.len()\n}\n\
-             const C: U32 = {\n  let x = 1\n  x + 1\n}\n\
+             const C: U32 = {\n  let x = \"abc\".len()\n  x + 1\n}\n\
              type X = [F32; B]\ntype Y = [F32; C]\n",
         );
         let roots: Vec<_> = ["A", "B", "C"]
@@ -265,7 +265,7 @@ mod tests {
         assert!(matches!(f.roots[0], RootOutcome::Lowered(ConstId(0))));
         assert!(matches!(&f.roots[1], RootOutcome::Blocked(ds) if ds == &[roots[1].def]));
         assert!(
-            matches!(&f.roots[2], RootOutcome::Stopped(ds) if ds.len() == 1 && ds[0].feature == Some(Feature::ConstBindings))
+            matches!(&f.roots[2], RootOutcome::Stopped(ds) if ds.len() == 1 && ds[0].feature == Some(Feature::SharedTypes))
         );
     }
 }

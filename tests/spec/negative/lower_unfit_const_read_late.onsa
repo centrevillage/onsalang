@@ -1,0 +1,25 @@
+// onsa.toml
+// [package]
+// name = "lower_unfit_const_read_late"
+// edition = "2026"
+//
+// [targets.c]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§18.1", "§6.6", "§4.2"]
+
+// W8-16 B, S-67 (the decision of 2026-11-27): the E0200 of a `const` initializer is of that initializer, whatever reads it. `L` is
+// declared first, has an E0200 of its own (the type of the expression `"abc".len()`, a `Str` this version does not lower) and reads `K` after it,
+// which has one too (`"ab".len()`): both E0200s are reported, as when `K` comes first. (The first form of `K` was an initializer with local
+// bindings, which W9-11 E5 lowers, so the intent is kept with a second `Str` hole.)
+
+const L: U32 = if "abc".len() == 1 { K } else { 2 }   //~ E0200 @19
+
+const K: U32 = "ab".len()   //~ E0200 @16
+
+pub fn f(x: U32) -> U32 { L + x }

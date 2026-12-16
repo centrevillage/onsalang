@@ -372,14 +372,12 @@ pub(crate) fn exit(
 /// array of elements to drop at the instance, those after `__i`, `let
 /// __from = __i + 1; for __j in __from ..< N { drop seq[__j] }` (`__i < N`:
 /// the sum never wraps); of a `Buf`, its container where `container`.
-/// None in the initializer of a `const` (decision 8).
 fn rest_of(lw: &mut Lowerer, cx: &mut FnCx, f: &Iterated, at: Span, container: bool) -> R<Vec<Stmt>> {
     let array = match *lw.m.tys.kind(f.seq.ty) {
         TyKind::Array(elem, n) => Some((elem, n)),
         _ => None,
     };
     match array {
-        _ if cx.constant => Ok(Vec::new()),
         Some((elem, n)) if lw.m.to_drop(elem) => {
             let (from, j) = (cx.temp("__from", Types::U32), cx.temp("__j", Types::U32));
             let (i, one) = (Box::new(local_expr(cx, f.i, at)), Box::new(u32_lit(at, 1)));
@@ -395,7 +393,7 @@ fn rest_of(lw: &mut Lowerer, cx: &mut FnCx, f: &Iterated, at: Span, container: b
             let lo = local_expr(cx, from, at);
             Ok(vec![stmt(at, StmtKind::Let(from, next)), stmt(at, StmtKind::for_excluded(j, lo, u32_lit(at, n), body))])
         }
-        None if container => Ok(container_of(lw, cx, f, at)?.into_iter().collect()),
+        None if container => Ok(container_of(lw, f, at)?.into_iter().collect()),
         _ => Ok(Vec::new()),
     }
 }
@@ -406,13 +404,13 @@ pub(crate) fn after_loop(lw: &mut Lowerer, cx: &FnCx, f: &Iterated, at: Span) ->
     if !cx.drops.rests.contains(&f.iter) {
         return Ok(None);
     }
-    container_of(lw, cx, f, at)
+    container_of(lw, f, at)
 }
 
 /// The `Drop` at `at` of the container of a `Buf` `f` iterates, surely
-/// (none of an array, of no container, nor in the initializer of a `const`).
-fn container_of(lw: &mut Lowerer, cx: &FnCx, f: &Iterated, at: Span) -> R<Option<Stmt>> {
-    if cx.constant || !matches!(lw.m.tys.kind(f.seq.ty), TyKind::Buf(_)) {
+/// (none of an array, of no container).
+fn container_of(lw: &mut Lowerer, f: &Iterated, at: Span) -> R<Option<Stmt>> {
+    if !matches!(lw.m.tys.kind(f.seq.ty), TyKind::Buf(_)) {
         return Ok(None);
     }
     let Some(place) = f.seq.as_place() else { return Err(internal(at, "the value of an owned `for` is no place")) };
@@ -420,10 +418,9 @@ fn container_of(lw: &mut Lowerer, cx: &FnCx, f: &Iterated, at: Span) -> R<Option
 }
 
 /// The `Drop` of `place`, of the local `l` or a part of its type, `sure`
-/// or if live: none in the initializer of a `const` (decision 8: it has no
-/// local of its own), nor of a local Core has none of (a placeholder's).
+/// or if live. A placeholder may have no corresponding Core local.
 fn drop_of(lw: &mut Lowerer, cx: &FnCx, place: Place, l: LocalId, sure: bool, at: Span) -> R<Option<Stmt>> {
-    let Some(ty) = cx.locals.get(l.0 as usize).map(|x| x.ty).filter(|_| !cx.constant) else { return Ok(None) };
+    let Some(ty) = cx.locals.get(l.0 as usize).map(|x| x.ty) else { return Ok(None) };
     let when = if sure { DropWhen::Sure } else { DropWhen::IfLive };
     drop_stmt(lw, place, ty, when, at)
 }
@@ -445,7 +442,7 @@ pub(crate) fn overwrite(
     (target, value): (ExprId, ExprId),
     out: &mut Vec<Stmt>,
 ) -> R<bool> {
-    let Some(&sure) = cx.drops.overwrites.get(&target).filter(|_| !cx.constant) else { return Ok(false) };
+    let Some(&sure) = cx.drops.overwrites.get(&target) else { return Ok(false) };
     let at = cx.ast.expr(target).span;
     let Some(ty) = to_drop(lw, cx, target)? else { return Ok(false) };
     let mut p = lower_expr(lw, cx, target)?;
@@ -505,7 +502,9 @@ fn path(cx: &FnCx, x: ExprId) -> bool {
 
 /// `x`, the lowered `e`, named when sema has a `Temp` point of it and its
 /// type has a kind of drop (of an instance at a type not to drop, none,
-/// decision 1, 3), but in the initializer of a `const` (decision 8):
+/// decision 1, 3). An initializer kept as an expression has no
+/// temporaries to drop and may precede the fields of a flow's State.
+/// In a function (including a generated initializer):
 /// `{ let __tmp = x; __tmp }`, held till it ends ([`end`], [`stmt_end`],
 /// [`exit`]). Its view, if any, is of the place (`build::inside`).
 pub(crate) fn name(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> Expr {
@@ -525,8 +524,8 @@ pub(crate) fn name(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, x: Expr) -> Expr 
 /// `x`, the lowered path `e` of fields of a value made or of an owned
 /// binding, when sema takes it out (its `TempRest` or `Rest` point, S-85,
 /// S-1034, §12.2) and the value has a kind of drop at the instance
-/// (decision 1, 3), but in the initializer of a `const` (decision 8): the
-/// value made named (a binding is not), the rest of it dropped there, then
+/// (decision 1, 3), outside a constant expression (see [`name`]):
+/// the value made named (a binding is not), the rest of it dropped there, then
 /// the path taken (its `Move`, of a Copy one its read), with nothing
 /// between, so that no exit leaves the rest: `{ let __tmp = mk(); drop
 /// __tmp.1; move __tmp.0 }`, `{ drop w.1; move w.0 }`. A value of a block
@@ -608,8 +607,8 @@ impl Slot {
 /// with a kind of drop at the instance: decision 1, 3), named left to
 /// right before it (U4-3, decided 3), so that an exit in a later one drops
 /// those it owns ([`exit`]), and the order of their effects and panics is
-/// the one written (§3.5). Of another consumer, or in the initializer of a
-/// `const` (decision 8), none ([`Waiting::put`] gives the operand).
+/// the one written (§3.5). Of another consumer or a constant expression
+/// (see [`name`]), none ([`Waiting::put`] gives the operand).
 pub(crate) struct Waiting {
     on: bool,
     /// Of a call (not a variant), whose `move` operands written as a path
@@ -825,11 +824,10 @@ mod check {
 
     /// At the exit `at`, each value sema's `Value` point says it leaves is
     /// held after the first `from`, which [`exit`] drops: but of a type of
-    /// no kind of drop at the instance, in the initializer of a `const`
-    /// (decision 8) or in a body with a placeholder (its operands are not
-    /// lowered). Panics if one is not.
+    /// no kind of drop at the instance, or in a body with a placeholder
+    /// (its operands are not lowered). Panics if one is not.
     pub(super) fn held_at_exit(lw: &mut Lowerer, cx: &FnCx, at: Span, from: usize) {
-        if cx.constant || cx.placeholder {
+        if cx.placeholder {
             return;
         }
         for p in cx.info.drops.iter().filter(|p| p.at == at) {

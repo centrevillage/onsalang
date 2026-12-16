@@ -47,8 +47,9 @@ pub(crate) struct FnCx<'b> {
     pub module: ModId,
     pub locals: Vec<Local>,
     pub ret: CTy,
-    /// The function this body is of: none of the initializer of a `const`
-    /// and of a flow's body, which have no anonymous function of their own.
+    /// The declaration that owns this body, also for a generated initializer.
+    pub def: DefId,
+    /// The function this body is of, if any.
     pub fid: Option<FnId>,
     /// Of each parameter but `self`, in order, the Core type of a `_` (no
     /// local), from the binding stage: [`bind_params`] reads it.
@@ -59,8 +60,7 @@ pub(crate) struct FnCx<'b> {
     /// Set while lowering a flow body (T3-5): overrides for state-resident
     /// locals and for the stateful node expressions.
     pub flow: Option<super::flow::FlowLowerCx<'b>>,
-    /// Lowering the initializer of a `const`, which has no local of its own
-    /// (`Feature::ConstBindings`).
+    /// Trying a constant as an expression without a local table.
     pub constant: bool,
     /// Whether this body lowered a placeholder (S-67), whatever the unit
     /// that lowers it.
@@ -205,6 +205,7 @@ impl<'b> FnCx<'b> {
         let wild = is_wild.into_iter().map(|w| if w { head.next() } else { None }).collect();
         let (ast, text) = (&m.parsed.ast, &m.text[..]);
         Ok(FnCx {
+            def,
             args,
             info,
             ast,
@@ -381,11 +382,11 @@ pub(crate) fn bind_params(lw: &mut Lowerer, cx: &mut FnCx, d: DefId, f: &SFnDef)
 }
 
 pub(crate) fn lower_fn_body(lw: &mut Lowerer, cx: &mut FnCx, body: ExprId) -> R<Block> {
-    let AK::Block(b) = &cx.expr(body).kind else {
-        return Err(internal(cx.expr(body).span, "function body is not a block"));
+    let block = match &cx.expr(body).kind {
+        AK::Block(b) => lower_block(lw, cx, b, cx.ret)?,
+        // A generated initializer can be a single expression.
+        _ => scope_block(lw, cx, body)?,
     };
-    let want = cx.ret;
-    let block = lower_block(lw, cx, b, want)?;
     // The parameters (`bind_params`), after the block's own, and the
     // temporaries left.
     let block = super::drops::close(lw, cx, 0, block)?;
@@ -596,9 +597,6 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
     let mut l = lower_expr(lw, cx, lhs)?;
     let mut r = lower_expr(lw, cx, rhs)?;
     let effect = (!repeatable(&l, &lw.m.tys), !repeatable(&r, &lw.m.tys));
-    // SPEC-GAP(S-1263): a `const` has no temporary of its own (`Feature::ConstBindings`): the
-    // `assert` of its initializer with an operand of an effect shows no values.
-    let shows = !(cx.constant && (effect.0 || effect.1));
     // Named as `materialize` names (W8-04), of a position that borrows; the
     // left a right that writes may change is copied (an alias would read the
     // write), a local too.
@@ -613,13 +611,13 @@ fn assert_comparison(lw: &mut Lowerer, cx: &mut FnCx, cmp: ExprId, out: &mut Vec
     // A right that takes a place (`take(move b)`) may take what the left
     // reads: the roots are not compared.
     let written = effect.1 && (!writes_none(&r, tys) || takes(&r));
-    if shows && (effect.0 || written || effect.1 && !pure(&l, tys)) {
+    if effect.0 || written || effect.1 && !pure(&l, tys) {
         l = bind(cx, &mut lw.m, l, written);
     }
-    if shows && effect.1 {
+    if effect.1 {
         r = bind(cx, &mut lw.m, r, false);
     }
-    let shown = if shows { vec![l.clone(), r.clone()] } else { Vec::new() };
+    let shown = vec![l.clone(), r.clone()];
     let sp = cx.expr(cmp).span;
     let c = expr::comparison(lw, (op, op_span), l, r, sp).map_err(|f| at_hole(f, Hole::Expr(cx.module, cmp)))?;
     Ok((c, shown))

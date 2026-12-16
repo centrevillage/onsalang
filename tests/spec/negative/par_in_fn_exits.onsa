@@ -3,7 +3,7 @@
 // spec = ["§7", "§6.1", "§9.1", "§18.1"]
 
 // W8-12 U1/t, S-1177 (§7: "本体から外へ出る `return`・`break`・`continue`・`?` は、この版では E0200 である（本体の中で閉じる `for` の `break` と、本体の中の無名関数の `return` は書ける）";
-// the initializer of a `const` is also E0200 in this version, `const` の初期化式の `par` は fn の側の実装（W8-12）より後の W9-03 で評価する). The `par` is written on one line with the exit
+// the initializer of a `const` was also E0200 in this version before W9-11 E5, which evaluates it, so its `par` is no error and the three constants below have no marker). The `par` is written on one line with the exit
 // (and the const on one line), because the spec does not fix the position of the E0200 (the exit, or the `par`): the line is the same for both. The exits are the four forms of the spec, in
 // an `fn`, in a branch, in a loop of the function (a `break` and a `continue` of a `for` and a `while` that are outside the `par`), in an `Option` and a `Result` function (the `?`), in a
 // `test` (a loop of the test) and in a nested `par` (the exit of an inner body leaves both bodies). The body of a `par` is not a function, so the `return` of the enclosing function is an exit of the body. One error per
@@ -111,13 +111,13 @@ pub fn returns_from_an_inner_par(a: U32) -> U32 {
   rows[0][0]
 }
 
-// ---- the initializer of a const ----
+// ---- the initializer of a const: no error (W9-11 E5; the values are in semantics/const_init_par_places.onsa) ----
 
-pub const SQUARES: [U32; 4] = par i in 0 ..< 4 { i * i } //~ E0200
+pub const SQUARES: [U32; 4] = par i in 0 ..< 4 { i * i }
 
-pub const WITH_A_CONSTANT_END: [U32; 3] = par i in 0 ..= 2 { i + 1 } //~ E0200
+pub const WITH_A_CONSTANT_END: [U32; 3] = par i in 0 ..= 2 { i + 1 }
 
-pub const NESTED: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { i * 2 + j } } //~ E0200
+pub const NESTED: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { i * 2 + j } }
 
 // ---- Not errors: an exit that is closed in the body ----
 

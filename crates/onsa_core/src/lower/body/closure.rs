@@ -38,16 +38,17 @@ pub(super) fn closure_value(lw: &mut Lowerer, cx: &FnCx, e: ExprId, ty: CTy, spa
 }
 
 /// The function of the anonymous function `e` at `span`, called through
-/// its value or `direct`, and the read here of each local it captures. One
-/// in the initializer of a `const` is in no function (W9-03).
+/// its value or `direct`, and the read here of each local it captures. A constant
+/// needs its own function even for a literal with no parameters.
 pub(super) fn literal_fn(lw: &mut Lowerer, cx: &FnCx, (e, span): (ExprId, Span), direct: bool) -> R<(FnId, Vec<Expr>)> {
     if cx.constant {
-        return Err(unsupported(span, Feature::ConstBindings, &[]));
+        return Err(super::super::Fail {
+            kind: FailKind::InitFn,
+            ..internal(span, "literal needs an initializer function")
+        });
     }
     let Some(outer) = cx.fid else { return Err(internal(span, "an anonymous function in no function")) };
-    let Some(decl) = lw.m.fn_(outer).decl else {
-        return Err(internal(span, "an anonymous function of no declaration"));
-    };
+    let decl = cx.def;
     let lit = Literal { decl, args: cx.args.clone(), expr: e, outer, span, direct };
     let g = lw.closure_fn(lit, || before(cx, span));
     let caps = captures(cx, e).map(|l| Expr::new(cx.locals[l.0 as usize].ty, span, ExprKind::Local(l))).collect();

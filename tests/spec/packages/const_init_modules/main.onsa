@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§4.4", "§15.1"]
+
+// W9-11 E5/t, S-1177 (decision 4), S-1272 (spec §6.6; §4.4: "読むモジュールは宣言のモジュールで、見えない定数も読める"): a constant of the other module
+// whose initializer holds local bindings and a `par` is read through `use`, through the path of the module, from a constant of
+// this module, and as the default of a field of that module. The values are in util.onsa.
+use util
+use util.{PUBLIC, TABLE, Gain}
+
+// m = 42, then 42 + 23
+const MAIN_READS: U32 = {
+  let m = PUBLIC
+  m + util.TABLE[2]
+}
+
+// the table of the other module read through a `par` here: 21 * 2, 22 * 2, 23 * 2 are the values of its elements
+const DOUBLED: [U32; 3] = par i in 0 ..< 3 { TABLE[i] * 2 }
+
+test "the constants of the other module" {
+  assert PUBLIC == 42
+  assert util.PUBLIC == 42
+  assert TABLE[0] == 21
+  assert TABLE[2] == 23
+  assert util.next_secret() == 22
+}
+
+test "a constant of this module that reads them" {
+  assert MAIN_READS == 65
+  assert DOUBLED[0] == 42
+  assert DOUBLED[2] == 46
+}
+
+test "the default of a field of the other module" {
+  let g = Gain { ... }
+  assert g.n == 22
+}

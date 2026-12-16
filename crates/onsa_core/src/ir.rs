@@ -10,7 +10,7 @@
 //! - Flows are lowered to ordinary functions (`lower::flow`, D-03); the
 //!   module keeps per-flow metadata in [`Module::flows`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use onsa_diag::Span;
 pub use onsa_sema::DefId;
@@ -559,6 +559,18 @@ impl Module {
     pub fn const_(&self, id: ConstId) -> &ConstDef {
         &self.consts[id.0 as usize]
     }
+    /// Functions used only to evaluate constants. Collect before `settle`
+    /// replaces their initializers with outcomes.
+    pub fn init_fns(&self) -> HashSet<FnId> {
+        self.consts
+            .iter()
+            .filter_map(|c| match c.init()? {
+                ConstInit::Fn(g) => Some(*g),
+                ConstInit::Expr(_) => None,
+            })
+            .collect()
+    }
+
     pub fn settle(&mut self, id: ConstId, outcome: Outcome) {
         let c = &mut self.consts[id.0 as usize];
         if c.outcome().is_some() {

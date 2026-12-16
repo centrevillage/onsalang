@@ -1,0 +1,29 @@
+// W9-11 E5/t (spec §6.6, §4.4, §15.1: a constant is read from another module, and the initializer of a constant of a module holds local
+// bindings and a `par`). `SECRET` is not `pub`: the constants and the default of a field of this module read it, and the other
+// module reads them. The values are worked out by hand.
+
+// a = 20, then 21
+const SECRET: U32 = {
+  let a: U32 = 20
+  a + 1
+}
+
+// b = 21, then 42
+pub const PUBLIC: U32 = {
+  let b = SECRET
+  b * 2
+}
+
+// [21, 22, 23]
+pub const TABLE: [U32; 3] = par i in 0 ..< 3 { SECRET + i }
+
+// the default of a field reads a private constant of this module: 21 + 1
+pub struct Gain {
+  n: U32 = {
+    let k = SECRET
+    k + 1
+  },
+}
+
+// 21 + 1
+pub fn next_secret() -> U32 { SECRET + 1 }

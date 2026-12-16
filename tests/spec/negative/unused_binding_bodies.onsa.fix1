@@ -2,7 +2,6 @@
 // [test]
 // spec = ["§5.1", "§6.1", "§6.6", "§11.8", "§18.1"]
 // fixes = 1
-// unlowered = ["ConstBindings"]
 
 // E0309 (spec 5.1; S-129, S-726) in every body that is not a plain `fn` of the module: the body of a
 // `test` (11.8), the initializer of a `const` (6.6) and of an associated constant, a method of an

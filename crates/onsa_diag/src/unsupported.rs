@@ -136,9 +136,6 @@ features! {
     /// S-1299 (provisional): a bound of a `par` outside a flow body that
     /// names a const parameter, whose range may be empty (§7, §4.5).
     ParConstParam: Language, "a bound of a `par` that is a const parameter", None;
-    /// §6.6, §4.4: the evaluator of the initializers (W9-03).
-    ConstPar: Language, "`par` in the initializer of a `const` or the default of a field",
-        Some("write the array as a literal, or call a function that makes it with `par`");
     /// `{}`: the type's name.
     SharedTypes: Language, "the Shared type `{}`", None;
     /// S-610, R-85, W4-05 table 5: `{}`: the type of the `const`, holding a Shared
@@ -162,7 +159,6 @@ features! {
     HugeRing: Language, "a state of more elements than `U32` counts (the ring of a `vdelay~` whose `MAX` is the largest `U32`)", None;
     /// S-1296 (OPEN): a function value has no zero, and one is called.
     ZeroedFnValues: Language, "`Buf.zeroed` of elements that are or hold function values", None;
-    ConstBindings: Language, "a `const` initializer with local bindings", None;
     /// S-866: `{}` is the function's path, as for `InterpreterStdFn`.
     ConstEvalStdFn: Language, "the `std` function `{}` in a compile-time evaluation (a `const` initializer, §6.6)", None;
     /// `{}`: the function's path (`std.test.gen.f32`). W2-03: `onsa test`

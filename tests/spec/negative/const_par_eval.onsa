@@ -4,8 +4,8 @@
 
 // `par` in the initializer of a `const` (spec §6.6, §12.5, S-1177): the compile-time evaluation runs it, so a
 // panic of the body is E0419 at the initializer, and the elements of `par` are leaves that count in the steps
-// (S-1352): millions of elements are E0419 and a thousand are accepted. Until the evaluation runs it, it is
-// the E0200 of this version (`par` in the initializer of a `const`). The arithmetic of the body is checked
+// (S-1352): millions of elements are E0419 and a thousand are accepted. (Before W9-11 E5 it was the E0200 of
+// this version, `par` in the initializer of a `const`.) The arithmetic of the body is checked
 // as in a function (`i - 1` below zero panics).
 
 const BODY_BELOW_ZERO: [U32; 3] = par i in 0 ..< 3 { i - 1 }   //~ E0419

@@ -79,27 +79,32 @@ impl Lowerer<'_> {
     /// holds a type lowering does not lower.
     pub(crate) fn named_ty(&mut self, d: DefId, gargs: Vec<GenericArg>, span: Span) -> R<TypeId> {
         self.available(d, span)?;
-        let first = self.m.types.len();
         let id = self.type_id(d, gargs, span)?;
-        // In a fragment flows are not roots. A caller can need the drop
-        // facts of State before the generated function on the worklist
-        // is lowered. Finish each new State (also one in a field) once
-        // the enclosing type is complete, outside the field stack.
-        if self.is_fragment() && self.fills.is_empty() {
-            for i in first..self.m.types.len() {
-                if matches!(self.m.types[i].kind, TypeDefKind::Opaque)
-                    && let Some(&(def, _)) = self.type_defs.get(&TypeId(i as u32))
-                    && let Some(flow) = self.a.generating_flow(def)
-                    && !self.flows_in_progress.contains(&flow)
-                {
-                    self.ensure_flow(flow)?;
-                }
-            }
+        if (self.is_fragment() || self.in_initializer) && self.fills.is_empty() {
+            self.ensure_states()?;
         }
         match self.bad_types.get(&id) {
             Some(&bad) => Err(bad.fail(self, span)),
             None => Ok(id),
         }
+    }
+
+    /// Fragments and initializer functions can read drop facts before a
+    /// flow's root, even through fields made by an earlier expression.
+    /// Reserve this range before ensure_flow makes types of its own.
+    pub(super) fn ensure_states(&mut self) -> R<()> {
+        let end = self.m.types.len();
+        let first = std::mem::replace(&mut self.states_checked_to, end);
+        for i in first..end {
+            if matches!(self.m.types[i].kind, TypeDefKind::Opaque)
+                && let Some(&(def, _)) = self.type_defs.get(&TypeId(i as u32))
+                && let Some(flow) = self.a.generating_flow(def)
+                && !self.flows_in_progress.contains(&flow)
+            {
+                self.ensure_flow(flow).inspect_err(|_| self.states_checked_to = i + 1)?;
+            }
+        }
+        Ok(())
     }
 
     /// An E0200 of the type at `span` of `feature`: written in the field

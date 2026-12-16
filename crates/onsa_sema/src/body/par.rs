@@ -40,12 +40,6 @@ impl<'a> Checker<'a> {
             onsa_diag::internal::bug(Some(ast.expr(e).span), "a `par` that is no `par`")
         };
         let span = ast.expr(e).span;
-        // The evaluator of the initializers has no `par` yet (W9-03).
-        // S-1302 (c): before the E0808 of its range.
-        if matches!(self.a.body_kind(self.def), Some(BodyKind::Initializer(_))) {
-            let head = crate::names::body::par_head(ast, e, None);
-            return Err(self.unsupported(head, Feature::ConstPar, &[]));
-        }
         let (lo, hi) = (self.par_end(range.lo)?, self.par_end(range.hi)?);
         // S-1302 (a): the E0808 is of the types stage, which stops the
         // statement (a flow's is held).

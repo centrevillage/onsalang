@@ -23,8 +23,7 @@
 //! or flow by an expression goes on with that expression a placeholder and
 //! no report, and a flow that makes an instance of a stopped flow stops with
 //! none. The limits (W8-01 takes them over):
-//! - A feature outside an expression and an arm pattern (a `let` pattern, a
-//!   `const` initializer with bindings) stops its item: the rest of that item
+//! - A feature outside an expression and an arm pattern (a `let` pattern) stops its item: the rest of that item
 //!   is not reported.
 //! - A generic function lowered for several types reports an expression
 //!   once: the later instances find it a placeholder already, so another
@@ -90,6 +89,8 @@ pub(crate) enum FailKind {
     /// A field of a type met an instance not made yet (`types`): inside the
     /// maker of the types only, and an internal error out of it.
     Pending,
+    /// A literal needs an enclosing function even without any locals.
+    InitFn,
 }
 
 /// Where an unsupported feature was found: an expression, or the pattern
@@ -204,6 +205,9 @@ pub(crate) struct Lowerer<'a> {
     made_by: HashMap<FnId, (Span, Option<FnId>)>,
     /// The function of the worklist being lowered.
     lowering: Option<FnId>,
+    in_initializer: bool,
+    /// First type not yet checked for an opaque flow State.
+    states_checked_to: usize,
     /// The instances of types being filled, the innermost last (`types`).
     fills: Vec<types::Fill>,
     /// The instances of types lowering does not lower (`types`).
@@ -454,7 +458,8 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
     // After the fold, which may drop a loop that never runs with its `let`s;
     // the local of the result is stored by the caller, none of `hoisted`.
     result::place(&mut module);
-    after_bounds(module)
+    let init = module.init_fns();
+    after_bounds(module, &init)
 }
 
 fn mark_bounds(module: &mut Module) {
@@ -465,20 +470,24 @@ fn mark_bounds(module: &mut Module) {
 /// Evaluated aggregates may be deeper than their initializers (V-22).
 /// Only new intervals can change the proofs, or remove a now pure read
 /// and so change storage and moves. Result placement is already decided.
-pub fn after_evaluation(mut module: Module, before: &[Option<crate::bounds::Iv>]) -> Result<Module, LowerFailure> {
+pub fn after_evaluation(
+    mut module: Module,
+    before: &[Option<crate::bounds::Iv>],
+    init: &HashSet<FnId>,
+) -> Result<Module, LowerFailure> {
     crate::verify::depth::module(&module).map_err(|e| verify_failure(&module, e))?;
     if before == crate::bounds::const_intervals(&module) {
         return Ok(module);
     }
     mark_bounds(&mut module);
-    after_bounds(module)
+    after_bounds(module, init)
 }
 
-fn after_bounds(mut module: Module) -> Result<Module, LowerFailure> {
+fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, LowerFailure> {
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(&module, &module.fns[i]);
     }
-    module.moves = moves::collect(&module);
+    module.moves = moves::collect_except(&module, init);
     verified(module)
 }
 
@@ -520,6 +529,8 @@ impl<'a> Lowerer<'a> {
             instance_limit: Some(opts.instance_limit),
             made_by: HashMap::new(),
             lowering: None,
+            in_initializer: false,
+            states_checked_to: 0,
             fills: Vec::new(),
             bad_types: HashMap::new(),
             stopped: HashSet::new(),
@@ -561,7 +572,7 @@ impl<'a> Lowerer<'a> {
         for left in (0..self.max_attempts).rev() {
             let Err(fail) = attempt(self) else { break };
             match fail.kind {
-                FailKind::Internal | FailKind::Pending => {
+                FailKind::Internal | FailKind::Pending | FailKind::InitFn => {
                     return Err(LowerFailure::Internal { span: fail.span, message: fail.msg });
                 }
                 FailKind::Limit => {
@@ -828,18 +839,18 @@ impl<'a> Lowerer<'a> {
         let name = self.instance_name(d, &args);
         let span = self.a.def(d).span;
         let fp_relaxed = matches!(&self.a.def(d).kind, DefKind::Fn(f) if f.fp_relaxed);
-        let id = self.empty_fn(name, (span, d), fp_relaxed, (call, self.lowering));
+        let id = self.empty_fn(name, (span, Some(d)), fp_relaxed, (call, self.lowering));
         self.fn_ids.insert((d, args.clone()), id);
         self.worklist.push((d, args, id));
         Ok(id)
     }
 
-    /// A function of the declaration `d` at `span` with no parts yet
+    /// A function at `span` with no parts yet
     /// ([`Self::fill_fn`] fills it), made by the call `call` in a function.
     fn empty_fn(
         &mut self,
         name: String,
-        (span, d): (Span, DefId),
+        (span, decl): (Span, Option<DefId>),
         fp_relaxed: bool,
         call: (Span, Option<FnId>),
     ) -> FnId {
@@ -855,7 +866,7 @@ impl<'a> Lowerer<'a> {
             span,
             fp_relaxed,
             test: None,
-            decl: Some(d),
+            decl,
             hoisted: Vec::new(),
             env: 0,
             wrapper: false,
@@ -879,7 +890,7 @@ impl<'a> Lowerer<'a> {
         let (outer, expr) = (lit.outer, lit.expr);
         // Of no `@fp(relaxed)`: it may be called outside the call of the
         // function it is in (§15.5), and not relaxing is allowed.
-        let g = self.empty_fn(name, (lit.span, lit.decl), false, (lit.span, Some(lit.outer)));
+        let g = self.empty_fn(name, (lit.span, Some(lit.decl)), false, (lit.span, Some(lit.outer)));
         self.closures.insert((outer, expr), g);
         self.closure_work.push((lit, g));
         g
@@ -947,22 +958,12 @@ impl<'a> Lowerer<'a> {
         let DefKind::Const(c) = &def.kind else { return Err(internal(def.span, "not a const")) };
         let at = body::Binding { ty: c.ty, at: def.span, decl: c.ty_span.unwrap_or(def.span) };
         let ty = body::bind_tys(self, [at], &gargs, def.span)?[0];
-        let init = match self.a.const_values.get(&d).filter(|v| !v.has_repeat()) {
-            Some(v) => self.const_value_expr(v, ty, def.span)?,
+        let name = self.instance_name(d, &gargs);
+        let (init, at) = match self.a.const_values.get(&d).filter(|v| !v.has_repeat()) {
+            Some(v) => (ConstInit::Expr(self.const_value_expr(v, ty, def.span)?), def.span),
             None => {
-                // Evaluated by the interpreter at build time (T3-9): lower the initializer.
-                let Some(body) = self.a.bodies.get(&d) else {
-                    return Err(internal(def.span, "a `const` whose initializer was not checked"));
-                };
                 let Some(v) = c.value else { return Err(internal(def.span, "const without initializer")) };
-                let mut cx = body::FnCx::new(self, d, gargs.clone(), body, body::Ret::Made(ty))?;
-                cx.constant = true;
-                let e = body::lower_expr(self, &mut cx, v)?;
-                // Not with a placeholder, whose locals are not told apart (S-1272).
-                if !cx.locals.is_empty() && !cx.placeholder {
-                    return Err(unsupported(def.span, Feature::ConstBindings, &[]));
-                }
-                e
+                self.initializer(d, &gargs, &name, ty, v)?
             }
         };
         self.count_instance(d, span)?;
@@ -975,10 +976,60 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
-        let name = self.instance_name(d, &gargs);
-        self.m.consts.push(ConstDef::new(name, ty, init.span, d, ConstInit::Expr(init)));
+        self.m.consts.push(ConstDef::new(name, ty, at, d, init));
         self.const_ids.insert((d, gargs), id);
         Ok(id)
+    }
+
+    /// Keep a local-free expression visible to the interval and folding passes.
+    /// Locals bound by sema already require a function. Otherwise try the
+    /// expression first: a temporary or a literal requires a fresh context.
+    /// Uses reached by the trial are interned by instance. A literal stops
+    /// before queuing work, and any other failure goes straight to the item.
+    fn initializer(&mut self, d: DefId, args: &[GenericArg], name: &str, ty: CTy, v: ExprId) -> R<(ConstInit, Span)> {
+        let Some(info) = self.a.bodies.get(&d) else {
+            return Err(internal(self.a.def(d).span, "a `const` whose initializer was not checked"));
+        };
+        let context = |lw: &mut Self| body::FnCx::new(lw, d, args.to_vec(), info, body::Ret::Made(ty));
+        if info.locals.is_empty() {
+            let mut cx = context(self)?;
+            cx.constant = true;
+            match body::lower_expr(self, &mut cx, v) {
+                Ok(e) if cx.locals.is_empty() || cx.placeholder => {
+                    let span = e.span;
+                    return Ok((ConstInit::Expr(e), span));
+                }
+                Ok(_) | Err(Fail { kind: FailKind::InitFn, .. }) => {}
+                Err(f) => return Err(f),
+            }
+        }
+        let span = self
+            .a
+            .ast(self.pkg, self.a.def(d).module)
+            .ok_or_else(|| internal(self.a.def(d).span, "module source not found"))?
+            .parsed
+            .ast
+            .expr(v)
+            .span;
+        let g = self.empty_fn(format!("{name}.{GEN}init"), (span, None), false, (span, self.lowering));
+        // A constant can be read while lowering another item. Drain only
+        // its own literals, and restore the caller's queue even on a stop.
+        let outer = std::mem::take(&mut self.closure_work);
+        let caller = self.lowering.replace(g);
+        let was_init = std::mem::replace(&mut self.in_initializer, true);
+        let result = self.ensure_states().and_then(|()| {
+            let mut cx = context(self)?;
+            cx.fid = Some(g);
+            let block = body::lower_fn_body(self, &mut cx, v)?;
+            self.lower_closures()?;
+            self.fill_fn(g, Vec::new(), ty, false, cx.locals, Some(block));
+            Ok(())
+        });
+        self.in_initializer = was_init;
+        self.lowering = caller;
+        self.closure_work = outer;
+        result?;
+        Ok((ConstInit::Fn(g), span))
     }
 
     fn const_value_expr(&mut self, v: &onsa_sema::ConstValue, ty: CTy, span: Span) -> R<Expr> {

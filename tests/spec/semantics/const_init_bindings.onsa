@@ -1,0 +1,296 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§5.1", "§7", "§12.5", "§3.5", "§12.2"]
+
+// W9-11 E5/t, S-1177 (decision 4), S-1272, S-1263 (spec §6.6: the initializer of a `const` is an expression of the
+// world of values, so it holds `let`, `var`, patterns, blocks, `if`, `match`, `for`, `while`, `break` and `continue` as the body of a
+// function does; §7 for the forms, §5.1 for the bindings). Every constant here has a local binding in its initializer, which
+// this version rejects with the E0200 "a `const` initializer with local bindings" until the evaluation runs it (W9-11 E5).
+// The values are worked out by hand and written in the comments. There is no shadowing (§5.1), so the same name
+// is used only in sibling scopes. The owned values the initializer makes (a `Buf`, §6.6: the compiler provides `Alloc`)
+// are here too; the `par`, the anonymous functions and the places of a constant are in const_init_par_places.onsa.
+
+pub struct Pair {
+  lo: U32,
+  hi: U32,
+}
+
+pub enum Shape {
+  Dot,
+  Line(U32),
+  Rect(U32, U32),
+}
+
+pub fn one() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(1)
+  b.len()
+}
+
+pub fn double(n: U32) -> U32 { n * 2 }
+
+// ---- let, var and the patterns ----
+
+// a = 3, b = 6, then 7; 7 + 3
+const LET_AND_VAR: U32 = {
+  let a: U32 = 3
+  var b: U32 = a * 2
+  b = b + 1
+  b + a
+}
+
+// 9 - 4
+const TUPLE_PATTERN: U32 = {
+  let (a, b): (U32, U32) = (4, 9)
+  b - a
+}
+
+// 11 - 2
+const STRUCT_PATTERN: U32 = {
+  let Pair { lo: l, hi: h } = Pair { lo: 2, hi: 11 }
+  h - l
+}
+
+// xs = [1, 40, 43, 4]
+const VAR_PLACES: U32 = {
+  var xs: [U32; 4] = [1, 2, 3, 4]
+  xs[1] = xs[3] * 10
+  xs[2] = xs[2] + xs[1]
+  var p = Pair { lo: 1, hi: 2 }
+  p.lo = p.hi + 5
+  xs[0] + xs[1] + xs[2] + xs[3] + p.lo
+}
+
+// ---- nested blocks and the sibling scopes ----
+
+// a = 2; c = 3; e = 9, d = 11; b = 14; a + b
+const NESTED_BLOCKS: U32 = {
+  let a: U32 = 2
+  let b: U32 = {
+    let c: U32 = a + 1
+    let d: U32 = {
+      let e: U32 = c * 3
+      e + a
+    }
+    c + d
+  }
+  a + b
+}
+
+// (0 + 1 + 2) + (0 + 10 + 20 + 30)
+const SIBLING_SCOPES: U32 = {
+  var s: U32 = 0
+  for i in 0 ..< 3 {
+    s = s + i
+  }
+  for i in 0 ..< 4 {
+    s = s + i * 10
+  }
+  s
+}
+
+// ---- if and match ----
+
+// n = 7 > 5: t = 2, 200; 200 + 7
+const IF_BRANCH_BINDINGS: U32 = {
+  let n: U32 = 7
+  let big = if n > 5 {
+    let t: U32 = n - 5
+    t * 100
+  } else {
+    let t: U32 = n + 1
+    t
+  }
+  big + n
+}
+
+// the `Rect` arm: 3 * 4
+const MATCH_ARM_BINDINGS: U32 = {
+  let a = Shape.Rect(3, 4)
+  match a {
+    Shape.Rect(w, h) => w * h,
+    Shape.Line(n) => n,
+    Shape.Dot => 0,
+  }
+}
+
+// the first alternative binds `n` = 9 and the guard is true: 9 + 1
+const MATCH_CHOICE_GUARD: U32 = {
+  let b = Shape.Line(9)
+  match b {
+    Shape.Line(n) | Shape.Rect(n, _) if n > 5 => n + 1,
+    Shape.Line(m) => m + 100,
+    _ => 0,
+  }
+}
+
+// the guard is false for 4, so the next arm: 4 + 100
+const MATCH_GUARD_FALLS: U32 = {
+  let b = Shape.Line(4)
+  match b {
+    Shape.Line(n) | Shape.Rect(n, _) if n > 5 => n + 1,
+    Shape.Line(m) => m + 100,
+    _ => 0,
+  }
+}
+
+// the second alternative of the choice matches `Rect(7, _)`: 7 + 1
+const MATCH_CHOICE_SECOND: U32 = {
+  let b = Shape.Rect(7, 1)
+  match b {
+    Shape.Line(n) | Shape.Rect(n, _) if n > 5 => n + 1,
+    _ => 0,
+  }
+}
+
+// ---- for and while ----
+
+// 1 + 2 + 3 + 4
+const FOR_INCLUSIVE: U32 = {
+  var s: U32 = 0
+  for i in 1 ..= 4 {
+    s = s + i
+  }
+  s
+}
+
+// the ranges 5 ..< 2 and 0 ..< 0 are empty and the body does not run
+const FOR_EMPTY: U32 = {
+  var s: U32 = 7
+  for _ in 5 ..< 2 {
+    s = s + 1
+  }
+  for _ in 0 ..< 0 {
+    s = s + 1
+  }
+  s
+}
+
+// 5 + 6 + 7 + 8, then twice the sum again by the owned loop
+const FOR_ARRAY_AND_OWNED: U32 = {
+  let xs: [U32; 4] = [5, 6, 7, 8]
+  var s: U32 = 0
+  for x in xs {
+    s = s + x
+  }
+  for x in move xs {
+    s = s + x * 2
+  }
+  s
+}
+
+// i = 0, 1, 2, 4, 5 are added (3 is skipped, 6 ends): 12
+const FOR_BREAK_CONTINUE: U32 = {
+  var s: U32 = 0
+  for i in 0 ..< 10 {
+    if i == 3 {
+      continue
+    }
+    if i == 6 {
+      break
+    }
+    s = s + i
+  }
+  s
+}
+
+// the odd i of 1, 3, 5, 7, 9 are added; at 11 the loop breaks: 25
+const WHILE_BREAK_CONTINUE: U32 = {
+  var i: U32 = 0
+  var s: U32 = 0
+  while i < 100 {
+    i = i + 1
+    if i % 2 == 0 {
+      continue
+    }
+    if i > 9 {
+      break
+    }
+    s = s + i
+  }
+  s
+}
+
+// ---- the operand of an `assert` that has an effect ----
+
+// `one()` is 1, the assertion holds; then 5
+const ASSERT_EFFECTFUL: U32 = {
+  assert one() == 1
+  let k: U32 = 5
+  k
+}
+
+// ---- an owned value made in the initializer ----
+
+// a `Buf` of 4 written at its elements (0, 2, 4, 6) and copied into an array
+const BUF_TO_ARRAY: [F32; 4] = {
+  var b: Buf[F32] = Buf.zeroed(4)
+  for i in 0 ..< 4 {
+    b[i] = F32.round_from(i) * 2.0
+  }
+  [b[0], b[1], b[2], b[3]]
+}
+
+// the `Buf` is dropped at the end of the block, the value is its length: 3
+const BUF_DROPPED_EARLY: U32 = {
+  let n: U32 = 3
+  let b: Buf[F32] = Buf.zeroed(n)
+  let m = b.len()
+  m
+}
+
+// the `Buf` is moved into a function that returns its length
+fn len_of(move b: Buf[F32]) -> U32 uses {Alloc} { b.len() }
+
+const BUF_MOVED_TO_FUNCTION: U32 = {
+  let b: Buf[F32] = Buf.zeroed(6)
+  len_of(move b)
+}
+
+// ---- the constants that read them ----
+
+// 10 + 5 + 9 + 12 + 25: a constant reads the constants of local bindings
+const READS_OTHERS: U32 = LET_AND_VAR + TUPLE_PATTERN + STRUCT_PATTERN + FOR_BREAK_CONTINUE + WHILE_BREAK_CONTINUE
+
+test "let, var and the patterns" {
+  assert LET_AND_VAR == 10
+  assert TUPLE_PATTERN == 5
+  assert STRUCT_PATTERN == 9
+  assert VAR_PLACES == 1 + 40 + 43 + 4 + 7
+}
+
+test "nested blocks and sibling scopes" {
+  assert NESTED_BLOCKS == 16
+  assert SIBLING_SCOPES == 63
+}
+
+test "if and match" {
+  assert IF_BRANCH_BINDINGS == 207
+  assert MATCH_ARM_BINDINGS == 12
+  assert MATCH_CHOICE_GUARD == 10
+  assert MATCH_GUARD_FALLS == 104
+  assert MATCH_CHOICE_SECOND == 8
+}
+
+test "for and while" {
+  assert FOR_INCLUSIVE == 10
+  assert FOR_EMPTY == 7
+  assert FOR_ARRAY_AND_OWNED == 78
+  assert FOR_BREAK_CONTINUE == 12
+  assert WHILE_BREAK_CONTINUE == 25
+}
+
+test "an assert with an effect, and the owned values" {
+  assert ASSERT_EFFECTFUL == 5
+  assert BUF_TO_ARRAY[0] == 0.0
+  assert BUF_TO_ARRAY[1] == 2.0
+  assert BUF_TO_ARRAY[2] == 4.0
+  assert BUF_TO_ARRAY[3] == 6.0
+  assert BUF_DROPPED_EARLY == 3
+  assert BUF_MOVED_TO_FUNCTION == 6
+}
+
+test "a constant that reads the others" {
+  assert READS_OTHERS == 61
+  assert double(READS_OTHERS) == 122
+}
