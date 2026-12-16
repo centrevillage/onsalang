@@ -1,0 +1,28 @@
+fn fib(n: U32) -> U32 {
+  if n < 2 { n } else { fib(n - 1) +% fib(n - 2) }
+}
+
+struct P { x: F32, y: F32 }
+
+impl P {
+  fn add(self, o: P) -> P { P { x: self.x + o.x, y: self.y + o.y } }
+}
+
+fn pick(i: U32) -> Option[U32] {
+  if i % 3 == 0 { None } else { Some(i) }
+}
+
+test "recursion, methods and options" {
+  assert fib(28) == 317811
+  var p = P { x: 0.0, y: 0.0 }
+  var n: U32 = 0
+  for i in 0 ..< 300000 {
+    p = p.add(P { x: 1.0, y: 2.0 })
+    match pick(i) {
+      Some(v) => { n = n +% v },
+      None => {}
+    }
+  }
+  assert p.x > 0.0
+  assert n != 1
+}

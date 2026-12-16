@@ -23,7 +23,12 @@ use Work::*;
 impl<'m> Interp<'m> {
     pub(crate) fn code(&self, g: FnId) -> &[Op<'m>] {
         self.code[g.0 as usize].get_or_init(|| {
-            let Some(b) = &self.m.fn_(g).body else { self.no_body(g) };
+            let f = self.m.fn_(g);
+            let Some(b) = &f.body else { self.no_body(g) };
+            // Includes the parameters and the result built field by field.
+            for l in &f.locals {
+                self.check_depth(l.ty, 0, f.span);
+            }
             self.translate(WBlock(b, true))
         })
     }
@@ -264,6 +269,7 @@ impl<'m> Translation<'_, 'm> {
         }
     }
     fn expr(&mut self, e: &'m Expr) {
+        self.it.check_depth(e.ty, 0, e.span);
         let op = match &e.kind {
             E::Local(_) | E::Lit(_) | E::Const(_) | E::FnRef(_) => Op::Value(ValueOp::Leaf(e)),
             E::Unset => Op::Value(ValueOp::Unset(e)),
@@ -331,6 +337,7 @@ impl<'m> Translation<'_, 'm> {
             }
             E::Closure { caps, .. } => {
                 for x in caps {
+                    self.it.check_depth(x.ty, 1, e.span);
                     self.arg(Mode::Borrow, x);
                 }
                 Op::Construct(ConstructOp::Pack(e, caps.len()))

@@ -1,0 +1,16 @@
+use std.math.{sin, exp, pow}
+
+test "transcendental functions in a loop" {
+  var s: F64 = 0.0
+  var t: F32 = 0.0
+  var x: F64 = 0.0
+  var y: F32 = 0.0
+  for _ in 0 ..< 40000 {
+    x = x + 0.001
+    s = s + sin(x) + exp(x * 0.001) + pow(x, 0.5)
+    y = y + 0.001
+    t = t + sin(y)
+  }
+  assert s > 0.0
+  assert t > -1.0e9
+}

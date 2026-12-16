@@ -1,0 +1,23 @@
+enum Op { Plus(U32), Times(U32, U32), Nop }
+
+fn op(i: U32) -> Op {
+  if i % 3 == 0 { Op.Plus(i) } else if i % 3 == 1 { Op.Times(i, 3) } else { Op.Nop }
+}
+
+fn step(s: U32, o: Op) -> U32 {
+  match o {
+    Op.Plus(a) if a % 2 == 0 && s < 500 => (s +% a) % 1000,
+    Op.Plus(a) => a % 1000,
+    Op.Times(a, b) if s > 10 || b == 0 => (s *% b +% a) % 1000,
+    Op.Times(a, _) => a % 1000,
+    Op.Nop => s,
+  }
+}
+
+test "guards and payloads" {
+  var s: U32 = 1
+  for i in 0 ..< 600000 {
+    s = step(s, op(i))
+  }
+  assert s < 1000
+}

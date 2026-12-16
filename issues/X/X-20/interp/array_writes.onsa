@@ -1,0 +1,15 @@
+fn fill(n: U32) -> F32 {
+  var a = [0.0; 1024]
+  var acc: F32 = 0.0
+  for k in 0 ..< n {
+    for i in 0 ..< 1024 {
+      a[i] = a[i] * 0.5 + 1.0
+    }
+    acc = acc + a[k % 1024]
+  }
+  acc
+}
+
+test "fill" {
+  assert fill(10000) > 0.0
+}

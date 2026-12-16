@@ -9,7 +9,7 @@ use onsa_core::*;
 use onsa_diag::internal::InternalBug;
 use onsa_diag::{FileId, Span};
 
-use super::{on_stack, panic_of, sp};
+use super::{panic_of, sp};
 use crate::value::{ArrayData, unset, zero};
 use crate::{Interp, Value};
 
@@ -121,21 +121,15 @@ fn module_fa(n: u32, fns: impl FnOnce(&Tys) -> Vec<FnDef>) -> Module {
 
 /// The internal error the first function of `m` stops with: its position and message.
 fn stops(m: &Module) -> (Option<Span>, String) {
-    let mut out = (None, String::new());
-    on_stack(|| {
-        let run = || Interp::new(m).call(FnId(0), Vec::new());
-        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).expect_err("an internal error");
-        let b = payload.downcast::<InternalBug>().unwrap_or_else(|p| std::panic::resume_unwind(p));
-        out = (b.span, b.message);
-    });
-    out
+    let run = || Interp::new(m).call(FnId(0), Vec::new());
+    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).expect_err("an internal error");
+    let b = payload.downcast::<InternalBug>().unwrap_or_else(|p| std::panic::resume_unwind(p));
+    (b.span, b.message)
 }
 
 /// The value of the first function of `m` called with `args`, shown.
 fn runs(m: &Module, args: impl FnOnce() -> Vec<Value> + Send) -> String {
-    let mut out = String::new();
-    on_stack(|| out = crate::show(&Interp::new(m).call(FnId(0), args()).map_err(panic_of).expect("a value")));
-    out
+    crate::show(&Interp::new(m).call(FnId(0), args()).map_err(panic_of).expect("a value"))
 }
 
 const READ: &str = "a read of a place not yet written";

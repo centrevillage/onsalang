@@ -1,0 +1,13 @@
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  x * 0.5 + prev~(x) * 0.25 + vdelay~(x, 2.0, 4) * 0.25
+}
+
+test "a flow run over many blocks" {
+  var st = lp.init(48000.0)
+  var xs: [F32; 256] = [0.5; 256]
+  var ys: [F32; 256] = [0.0; 256]
+  for _ in 0 ..< 2000 {
+    lp.process(inout st, xs, inout ys)
+  }
+  assert ys[0] > 0.0
+}

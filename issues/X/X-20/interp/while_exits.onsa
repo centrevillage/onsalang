@@ -1,0 +1,15 @@
+fn run(n: U32) -> U32 {
+  var s: U32 = 0
+  var i: U32 = 0
+  while i < n {
+    i = i + 1
+    if i % 7 == 0 { continue }
+    if s == 5000 { break }
+    s = (s +% i) % 1000
+  }
+  s
+}
+
+test "while with exits" {
+  assert run(6000000) < 1000
+}

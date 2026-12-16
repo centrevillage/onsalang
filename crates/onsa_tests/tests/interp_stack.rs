@@ -199,11 +199,50 @@ fn deepest(name: &str) -> u32 {
     }
 }
 
+fn on_one_mib(f: impl FnOnce() + Send) {
+    std::thread::scope(|s| std::thread::Builder::new().stack_size(1 << 20).spawn_scoped(s, f).unwrap().join().unwrap());
+}
+
+#[test]
+fn places_at_the_height_limit_on_one_mib() {
+    use onsa_core::*;
+    onsa_diag::stack::run(|| {
+        let at = onsa_diag::Span::empty(onsa_diag::FileId(0), 0);
+        let root = LocalId(0);
+        for pick in [false, true] {
+            let make = || {
+                (1..CORE_DEPTH_LIMIT).fold(Place::Local(root), |p, i| {
+                    let x = Box::new(Expr::new(Types::U32, at, ExprKind::Local(LocalId(1))));
+                    match i % 3 {
+                        _ if pick => Place::Pick { choice: x, alts: vec![p, Place::Local(root)] },
+                        0 => Place::Field(Box::new(p), 0),
+                        1 => Place::Index(Box::new(p), x, at, Bounds::Checked),
+                        _ => Place::Payload(Box::new(p), 0, 0),
+                    }
+                })
+            };
+            let (p, q) = (make(), make());
+            on_one_mib(|| {
+                assert_eq!(p.root(), root);
+                assert_eq!(p.indexed(), !pick);
+                assert!(p.same_text(&q));
+            });
+        }
+    });
+}
+
 /// The rule of [`MAX_CALL_DEPTH`] over source: every shape, as deep as the
 /// limit lets it go, fits in half of the command stack (R-05).
 #[test]
 fn every_shape_fits_at_the_limit_with_half_the_stack_to_spare() {
     let module = lower(SHAPES);
+    on_one_mib(|| {
+        let it = Interp::new(&module);
+        for name in NAMES {
+            let f = it.fn_by_name(&format!("t.{name}")).unwrap();
+            it.call(f, vec![Value::U32(deepest(name))]).unwrap();
+        }
+    });
     let half = STACK_SIZE / 2;
     for name in NAMES {
         let r = run_left(&module, name, deepest(name), Some(half));
@@ -550,6 +589,15 @@ fn heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms() {
                 let drive = format!("t.drive_{}", form.name);
                 onsa_core::FnId(m.fns.iter().position(|f| f.name == drive).expect("the entry") as u32)
             };
+            // Drive each form through its last successful call count and the first panic.
+            on_one_mib(|| {
+                let it = Interp::new(&m2);
+                let drive = |n| it.call(id(&m2), vec![Value::U32(n)]);
+                drive(MAX_CALL_DEPTH - CALLS_KEPT).unwrap();
+                let failure = (MAX_CALL_DEPTH - CALLS_KEPT + 1..=MAX_CALL_DEPTH).find_map(|n| drive(n).err());
+                let Some(onsa_interp::Failure::Panic(p)) = failure else { panic!("{}", form.name) };
+                assert_eq!(p.message, format!("the call depth reached its limit of {MAX_CALL_DEPTH}"));
+            });
             // The stack of the run with `left` calls under a paint of `paint` bytes.
             let used = |m: &onsa_core::Module, interp: &Interp, left: u32, paint: usize| {
                 let (r, used) = painted_in(paint, || interp.call(id(m), vec![Value::U32(left)]));

@@ -755,11 +755,17 @@ pub enum Bounds {
 
 impl Place {
     pub fn root(&self) -> LocalId {
-        match self {
-            Place::Local(l) => *l,
-            Place::Field(p, _) | Place::Index(p, ..) | Place::Payload(p, ..) => p.root(),
-            // Of every alt the same (V-35).
-            Place::Pick { alts, .. } => alts.first().map_or(LocalId(u32::MAX), Place::root),
+        let mut p = self;
+        loop {
+            p = match p {
+                Place::Local(l) => return *l,
+                Place::Field(p, _) | Place::Index(p, ..) | Place::Payload(p, ..) => p,
+                // Of every alt the same (V-35).
+                Place::Pick { alts, .. } => match alts.first() {
+                    Some(p) => p,
+                    None => return LocalId(u32::MAX),
+                },
+            };
         }
     }
 
@@ -802,23 +808,26 @@ impl Place {
     /// know one in range and not the other). Of the pair of an overwrite
     /// (`walk::overwritten`, W8-04 U5).
     pub fn same_text(&self, q: &Place) -> bool {
-        match (self, q) {
-            (Place::Local(a), Place::Local(b)) => a == b,
-            (Place::Field(a, i), Place::Field(b, j)) => i == j && a.same_text(b),
-            (Place::Payload(a, t, i), Place::Payload(b, u, j)) => (t, i) == (u, j) && a.same_text(b),
-            (Place::Index(a, x, ..), Place::Index(b, y, ..)) => {
-                a.same_text(b)
-                    && match (&x.kind, &y.kind) {
-                        (ExprKind::Local(k), ExprKind::Local(l)) => k == l,
-                        (ExprKind::Lit(k), ExprKind::Lit(l)) => k == l,
-                        (ExprKind::Const(k), ExprKind::Const(l)) => k == l,
-                        _ => false,
+        let (mut p, mut q) = (self, q);
+        loop {
+            (p, q) = match (p, q) {
+                (Place::Local(a), Place::Local(b)) => return a == b,
+                (Place::Field(a, i), Place::Field(b, j)) if i == j => (a, b),
+                (Place::Payload(a, t, i), Place::Payload(b, u, j)) if (t, i) == (u, j) => (a, b),
+                (Place::Index(a, x, ..), Place::Index(b, y, ..)) => {
+                    match (&x.kind, &y.kind) {
+                        (ExprKind::Local(k), ExprKind::Local(l)) if k == l => {}
+                        (ExprKind::Lit(k), ExprKind::Lit(l)) if k == l => {}
+                        (ExprKind::Const(k), ExprKind::Const(l)) if k == l => {}
+                        _ => return false,
                     }
-            }
-            (Place::Pick { choice: c, alts: a }, Place::Pick { choice: d, alts: b }) => {
-                same_choice(c, d) && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_text(b))
-            }
-            _ => false,
+                    (a, b)
+                }
+                (Place::Pick { choice: c, alts: a }, Place::Pick { choice: d, alts: b }) => {
+                    return same_choice(c, d) && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_text(b));
+                }
+                _ => return false,
+            };
         }
     }
 }

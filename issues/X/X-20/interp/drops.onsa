@@ -1,0 +1,19 @@
+struct Pair { a: Buf[F32], b: Buf[F32], n: U32 }
+
+fn make(n: U32) -> Pair uses {Alloc} {
+  Pair { a: Buf.zeroed(4), b: Buf.zeroed(2), n: n }
+}
+
+fn pick(move p: Pair, i: U32) -> U32 uses {Alloc} {
+  if i % 2 == 0 { return p.n }
+  p.a.len() + p.b.len()
+}
+
+test "values with parts to drop" {
+  var s: U32 = 0
+  for i in 0 ..< 900000 {
+    let p = make(i)
+    s = s +% pick(move p, i)
+  }
+  assert s != 1
+}

@@ -1,0 +1,20 @@
+use std.array
+use std.math.{sin, cos}
+
+fn make_sin(k: F32) -> [F32; 131072] {
+  array.from_fn(fn(i: U32) -> F32 { sin(F32.round_from(i) * k) })
+}
+
+fn make_cos(k: F32) -> [F32; 131072] {
+  array.from_fn(fn(i: U32) -> F32 { cos(F32.round_from(i) * k) })
+}
+
+const SIN: [F32; 131072] = make_sin(0.0000479369)
+const COS: [F32; 131072] = make_cos(0.0000479369)
+const SIN2: [F32; 131072] = make_sin(0.0000958738)
+
+test "three table consts of 2^17 elements" {
+  assert SIN[1] > 0.0
+  assert COS[1] <= 1.0
+  assert SIN2[1] > 0.0
+}

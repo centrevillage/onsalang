@@ -76,16 +76,12 @@ fn module(fns: impl FnOnce(CTy, CTy) -> Vec<FnDef>) -> Module {
 
 /// The internal error of `f` of `m` called with the values `args` makes.
 fn stops(m: &Module, f: u32, args: fn() -> Vec<Value>) -> String {
-    let mut message = String::new();
-    on_stack(|| message = internal_error_of(|| Interp::new(m).call(FnId(f), args())));
-    message
+    internal_error_of(|| Interp::new(m).call(FnId(f), args()))
 }
 
 /// The value of `f` of `m` called with the values `args` makes, shown.
 fn runs(m: &Module, f: u32, args: impl FnOnce() -> Vec<Value> + Send) -> String {
-    let mut out = String::new();
-    on_stack(|| out = crate::show(&Interp::new(m).call(FnId(f), args()).map_err(panic_of).expect("a value")));
-    out
+    crate::show(&Interp::new(m).call(FnId(f), args()).map_err(panic_of).expect("a value"))
 }
 
 /// A whole local moved or dropped is gone: a read of it and a `Sure` drop

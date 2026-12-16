@@ -1,0 +1,7 @@
+fn fib(n: U32) -> U32 {
+  if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+test "fib" {
+  assert fib(32) == 2178309
+}

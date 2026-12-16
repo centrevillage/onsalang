@@ -7,7 +7,7 @@
 use onsa_core::prim::Prim;
 use onsa_core::*;
 
-use super::{internal_error_of, on_stack, sp};
+use super::{internal_error_of, sp};
 use crate::{Interp, Value};
 
 /// The locals of `f(k: U32, j: U32) -> U32`.
@@ -124,17 +124,13 @@ fn module(stmts: Vec<Stmt>, value: Expr) -> Module {
 
 /// `f(k, j)` of `m` ([`run`]).
 fn call(m: &Module, k: u32, j: u32) -> (Option<u32>, i64) {
-    let mut out = None;
-    on_stack(|| {
-        let interp = Interp::new(m);
-        let v = match interp.call(FnId(0), vec![Value::U32(k), Value::U32(j)]) {
-            Ok(Value::U32(v)) => Some(v),
-            Err(crate::Failure::Panic(_)) => None,
-            r => panic!("not a `U32`: {r:?}"),
-        };
-        out = Some((v, interp.bufs()));
-    });
-    out.expect("run")
+    let interp = Interp::new(m);
+    let v = match interp.call(FnId(0), vec![Value::U32(k), Value::U32(j)]) {
+        Ok(Value::U32(v)) => Some(v),
+        Err(crate::Failure::Panic(_)) => None,
+        r => panic!("not a `U32`: {r:?}"),
+    };
+    (v, interp.bufs())
 }
 
 fn value(stmts: Vec<Stmt>, k: u32, j: u32) -> Option<u32> {

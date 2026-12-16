@@ -401,22 +401,25 @@ fn a_deep_initial_value_does_not_hide_an_e0200() {
     assert!(rendered.contains("error[E0200]") && !rendered.contains("V-22"), "{rendered}");
 }
 
-/// An evaluated value is in the flat table, outside the depth of the Core
-/// (R-319): a chain of `const`s whose values nest past the limit builds.
-/// The limit of the values themselves comes with the evaluator (S-1353, W9-11).
+/// An evaluated value is in the flat table, outside the Core (R-319): a
+/// chain of `const`s builds to the limit of the interpreter on the depth of a
+/// value, past which it is an internal error (S-1353). `S0` of `n` levels is
+/// `n + 1` deep.
 #[test]
-fn a_value_the_build_evaluates_may_nest_deeper_than_the_core() {
-    let n = onsa_core::CORE_DEPTH_LIMIT as usize;
-    for (levels, folded) in [(n - 2, false), (n + 64, false), (n - 2, true), (n + 64, true)] {
-        assert_eq!(lowered(const_chain(levels, folded), true).0, "", "{levels} levels, folded: {folded}");
+fn a_value_the_build_evaluates_nests_to_the_limit_of_the_interpreter() {
+    let n = onsa_interp::VALUE_DEPTH_LIMIT as usize;
+    for folded in [false, true] {
+        assert_eq!(lowered(const_chain(n - 1, folded), true).0, "", "folded: {folded}");
+        let past = lowered(const_chain(n, folded), true).0;
+        assert!(past.contains(&format!("value depth {} exceeds", n + 1)), "folded: {folded}: {past}");
     }
 }
 
-/// Both `init` and `reset` read the same constant even past the depth
-/// limit of Core expressions.
+/// Both `init` and `reset` read the same constant, of a value as deep as one
+/// may be (S-1353).
 #[test]
 fn a_deep_initial_value_is_a_constant_read_in_the_dump() {
-    let text = initial_value_chain(onsa_core::CORE_DEPTH_LIMIT as usize).replace("@export\n", "");
+    let text = initial_value_chain(onsa_interp::VALUE_DEPTH_LIMIT as usize - 1).replace("@export\n", "");
     let request =
         onsa_tests::serve::Request { words: "dump --core".into(), files: vec![("m.onsa".into(), text.into())] };
     let answer = onsa_tests::serve::answer(&request);

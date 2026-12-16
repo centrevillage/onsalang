@@ -8,7 +8,7 @@
 use onsa_core::verify::Form;
 use onsa_core::*;
 
-use super::{as_i128, bin, call, int, limit_message, on_stack, panic_of, recursive_fn, sp, tys, u32_, value_block};
+use super::{as_i128, bin, call, int, limit_message, panic_of, recursive_fn, sp, tys, u32_, value_block};
 use crate::{Interp, Value};
 
 /// The locals of `h`: `n`, `k: U32`, `xs: [U32; 1]`, `c` of the type of a
@@ -113,12 +113,10 @@ fn module(form: Form) -> Module {
 /// a copy as an argument is in a Core not normalized.
 #[test]
 fn a_closure_holds_a_scalar_captured_by_value_and_an_array_by_its_place() {
-    on_stack(|| {
-        let normal = module(Form::Normal);
-        assert_eq!(Interp::new(&normal).call(H, vec![Value::U32(0)]).map(as_i128), Ok(17));
-        let lowered = module(Form::Lowered);
-        assert_eq!(Interp::new(&lowered).call(H, vec![Value::U32(0)]).map(as_i128), Ok(15));
-    })
+    let normal = module(Form::Normal);
+    assert_eq!(Interp::new(&normal).call(H, vec![Value::U32(0)]).map(as_i128), Ok(17));
+    let lowered = module(Form::Lowered);
+    assert_eq!(Interp::new(&lowered).call(H, vec![Value::U32(0)]).map(as_i128), Ok(15));
 }
 
 /// A call of a value of a pointer, of a closure and of a pointer as a
@@ -126,14 +124,12 @@ fn a_closure_holds_a_scalar_captured_by_value_and_an_array_by_its_place() {
 /// past it, `g` one more before `f`.
 #[test]
 fn a_call_of_a_value_is_one_call_deep() {
-    on_stack(|| {
-        let m = module(Form::Normal);
-        let interp = Interp::new(&m);
-        let limit = crate::MAX_CALL_DEPTH;
-        for (entry, deepest, value) in [(HP, limit - 1, 0), (HA, limit - 1, 0), (H, limit - 2, 17)] {
-            assert_eq!(interp.call(entry, vec![Value::U32(deepest)]).map(as_i128), Ok(value), "{entry:?}");
-            let e = panic_of(interp.call(entry, vec![Value::U32(deepest + 1)]).unwrap_err());
-            assert_eq!(e.message, limit_message(), "{entry:?}");
-        }
-    })
+    let m = module(Form::Normal);
+    let interp = Interp::new(&m);
+    let limit = crate::MAX_CALL_DEPTH;
+    for (entry, deepest, value) in [(HP, limit - 1, 0), (HA, limit - 1, 0), (H, limit - 2, 17)] {
+        assert_eq!(interp.call(entry, vec![Value::U32(deepest)]).map(as_i128), Ok(value), "{entry:?}");
+        let e = panic_of(interp.call(entry, vec![Value::U32(deepest + 1)]).unwrap_err());
+        assert_eq!(e.message, limit_message(), "{entry:?}");
+    }
 }

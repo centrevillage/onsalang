@@ -192,6 +192,9 @@ fn internal(span: Span, msg: impl Into<String>) -> ! {
 /// The interpreter keeps its own call stack. Rust stack use is independent of call depth.
 pub const MAX_CALL_DEPTH: u32 = 128;
 
+// SPEC-GAP(S-1353): bound recursive value copies and drops on a 1 MiB stack.
+pub const VALUE_DEPTH_LIMIT: u32 = 1024;
+
 pub struct Interp<'m> {
     pub m: &'m Module,
     /// The kinds of the types of `m` ([`Interp::kind`]).
@@ -210,6 +213,18 @@ pub struct Interp<'m> {
 }
 
 impl<'m> Interp<'m> {
+    // Checked only at translation and when restoring a constant. Each
+    // level needs a distinct type (§4.4), including a capturing closure
+    // since its captures cannot themselves be second-class (§5.3).
+    fn check_depth(&self, ty: CTy, extra: u32, at: Span) {
+        if self.kinds.len() > VALUE_DEPTH_LIMIT as usize {
+            let depth = self.m.facts(ty).depth + extra;
+            if depth > VALUE_DEPTH_LIMIT {
+                internal(at, format!("value depth {depth} exceeds the interpreter limit of {VALUE_DEPTH_LIMIT}"));
+            }
+        }
+    }
+
     pub fn new(m: &'m Module) -> Interp<'m> {
         Interp {
             m,

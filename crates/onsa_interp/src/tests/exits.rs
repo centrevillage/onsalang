@@ -6,7 +6,7 @@
 
 use onsa_core::*;
 
-use super::{on_stack, sp};
+use super::sp;
 use crate::{Interp, Value};
 
 /// The locals of `f`: `c: Bool`, its parameter, and `x: U32`.
@@ -79,12 +79,10 @@ fn run_exits(make: impl FnOnce(&mut Types) -> (Vec<Local>, Block), c: bool) -> u
     m.fns.push(f);
     m.fill_all_facts();
     verify::verify(&m).expect("verified");
-    let mut out = 0;
-    on_stack(|| match Interp::new(&m).call(FnId(0), vec![Value::Bool(c)]) {
-        Ok(Value::U32(n)) => out = n,
+    match Interp::new(&m).call(FnId(0), vec![Value::Bool(c)]) {
+        Ok(Value::U32(n)) => n,
         r => panic!("not a `U32`: {r:?}"),
-    });
-    out
+    }
 }
 
 /// Each arm in order: the first whose `Leave` is reached gives the value,

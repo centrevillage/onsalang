@@ -23,6 +23,10 @@ fn round_up(x: u32, align: u32) -> u32 {
 pub struct TyFacts {
     /// Leaves of a value (§12.5), saturating like size. An empty aggregate is one leaf.
     pub leaves: u32,
+    /// Nested aggregates, including the elements of buffers and spans (the
+    /// handle and its array are one level).
+    /// A closure's captures belong to its expression, not its signature.
+    pub depth: u32,
     pub size: u32,
     pub align: u32,
     /// The value holds a view: a `Span`, or an aggregate with one in an
@@ -122,7 +126,7 @@ impl Module {
             return;
         }
         self.facts.of[t.index()] = Slot::Open;
-        let mut stack = vec![(t, self.value_parts(t))];
+        let mut stack = vec![(t, self.fact_parts(t))];
         while let Some((top, parts)) = stack.last_mut() {
             let top = *top;
             let Some(p) = parts.pop() else {
@@ -135,7 +139,7 @@ impl Module {
                 Slot::Open => bug(None, format!("the type `{}` holds itself by value", type_name(self, p))),
                 Slot::Empty => {
                     self.facts.of[p.index()] = Slot::Open;
-                    stack.push((p, self.value_parts(p)));
+                    stack.push((p, self.fact_parts(p)));
                 }
             }
         }
@@ -198,6 +202,15 @@ impl Module {
         false
     }
 
+    // Depth also depends on the element behind the handle. It must be
+    // Copy (§4.5), so it cannot lead back to a buffer or a view.
+    fn fact_parts(&self, t: CTy) -> Vec<CTy> {
+        match self.tys.kind(t) {
+            TyKind::Buf(e) | TyKind::Span(e) => vec![*e],
+            _ => self.value_parts(t),
+        }
+    }
+
     /// The values a value of `t` holds, the last first.
     fn value_parts(&self, t: CTy) -> Vec<CTy> {
         let mut out: Vec<CTy> = match self.tys.kind(t) {
@@ -215,21 +228,24 @@ impl Module {
     }
 }
 
-/// The facts of `t` from those of its parts ([`Module::value_parts`]): the
+/// The facts of `t` from those of its parts ([`Module::fact_parts`]): the
 /// layout of spec §12.4 (declaration order, natural alignment, no
 /// reordering; an enum the smallest tag of `U8` / `U16` / `U32`, then the
 /// largest variant), the same rules as `onsa_sema::layout`.
 fn combine(m: &Module, t: CTy) -> TyFacts {
     let ptr = m.facts.ptr;
-    let leaf = |n: u32| TyFacts { leaves: 1, size: n, align: n, views: false, copy: true, drop: DropKind::None };
+    let leaf =
+        |n: u32| TyFacts { depth: 0, leaves: 1, size: n, align: n, views: false, copy: true, drop: DropKind::None };
     // An aggregate is dropped by its parts if one is to be dropped.
     let parts = |any: bool| if any { DropKind::Parts } else { DropKind::None };
     // The parts in declaration order, at their natural alignment.
     let record = |ts: &mut dyn Iterator<Item = CTy>| {
         let (mut views, mut copy, mut drops) = (false, true, false);
+        let mut depth = 1;
         let mut leaves = 0u32;
         let sized = ts.map(|t| {
             let f = m.facts(t);
+            depth = depth.max(f.depth + 1);
             leaves = leaves.saturating_add(f.leaves);
             views |= f.views;
             copy &= f.copy;
@@ -237,7 +253,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
             (f.size, f.align)
         });
         let (size, align) = extent(sized, |_| {});
-        TyFacts { leaves, size, align, views, copy, drop: parts(drops) }
+        TyFacts { depth, leaves, size, align, views, copy, drop: parts(drops) }
     };
     let declared = |id: TypeId, f: TyFacts| TyFacts { copy: f.copy && m.facts.declared(id), ..f };
     // No value is of no bytes, as in C (R-504, S-1156): `()`, a tuple or a
@@ -252,6 +268,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
         TyKind::Array(e, n) => {
             let f = m.facts(*e);
             TyFacts {
+                depth: f.depth + 1,
                 leaves: f.leaves.saturating_mul(*n).max(1),
                 size: f.size.saturating_mul((*n).max(1)),
                 drop: parts(f.drop != DropKind::None),
@@ -276,10 +293,12 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                         _ => 4,
                     };
                     let (mut payload_size, mut payload_align, mut views, mut copy) = (0, 1, false, true);
+                    let mut depth = 1;
                     let mut leaves = 1;
                     let mut drops = false;
                     for (_, tys) in variants {
                         let r = record(&mut tys.iter().copied());
+                        depth = depth.max(r.depth);
                         leaves = leaves.max(r.leaves.saturating_add(1));
                         payload_size = payload_size.max(r.size);
                         payload_align = payload_align.max(r.align);
@@ -289,15 +308,16 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                     }
                     let align = tag.max(payload_align);
                     let size = round_up(round_up(tag, payload_align).saturating_add(payload_size), align);
-                    TyFacts { leaves, size, align, views, copy, drop: parts(drops) }
+                    TyFacts { depth, leaves, size, align, views, copy, drop: parts(drops) }
                 }
                 _ => opaque,
             },
         ),
         // A closure is a function and the address of its environment (H2: a view).
-        TyKind::Span(_) | TyKind::Closure(_) => TyFacts { size: 2 * ptr, views: true, ..leaf(ptr) },
+        TyKind::Span(e) => TyFacts { depth: m.facts(*e).depth + 1, size: 2 * ptr, views: true, ..leaf(ptr) },
+        TyKind::Closure(_) => TyFacts { size: 2 * ptr, views: true, ..leaf(ptr) },
         TyKind::FnPtr(_) => leaf(ptr),
-        TyKind::Buf(_) => TyFacts { copy: false, drop: DropKind::Free, ..leaf(ptr) },
+        TyKind::Buf(e) => TyFacts { depth: m.facts(*e).depth + 1, copy: false, drop: DropKind::Free, ..leaf(ptr) },
     }
 }
 

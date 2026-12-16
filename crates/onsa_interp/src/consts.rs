@@ -198,6 +198,7 @@ pub(super) fn restore(interp: &Interp, root: ValueId, at: onsa_diag::Span) -> Va
     use ValueNode::*;
     let m = interp.m;
     let table = &m.values;
+    interp.check_depth(table.ty(root), 0, at);
     let scalar = |ty, b| interp.literal(&onsa_core::values::literal(ty, b), ty, at);
     let mut stack = vec![(root, None)];
     let mut values = Vec::new();
