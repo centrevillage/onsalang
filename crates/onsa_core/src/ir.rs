@@ -272,6 +272,8 @@ pub enum TypeDefKind {
 
 #[derive(Debug, Clone)]
 pub struct ConstDef {
+    /// Root in Module.values after successful evaluation, alongside init until C1c.
+    pub value: Option<crate::values::ValueId>,
     /// The same declaration for all its instances (§6.6).
     pub decl: DefId,
     pub name: String,
@@ -423,6 +425,7 @@ pub struct Module {
     pub tys: Types,
     pub types: Vec<TypeDef>,
     pub consts: Vec<ConstDef>,
+    pub values: crate::values::Values,
     /// Root values from earlier rounds, indexed after monomorphization.
     pub given: BTreeMap<ConstId, u32>,
     pub fns: Vec<FnDef>,
@@ -489,6 +492,7 @@ impl Module {
             self.messages.push("a leaf of a test".into());
             let init = Expr::new(ty, span, ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() });
             self.consts.push(ConstDef {
+                value: None,
                 decl: DefId(c.0),
                 name: format!("{}leaf{}", crate::names::GEN, c.0),
                 ty,

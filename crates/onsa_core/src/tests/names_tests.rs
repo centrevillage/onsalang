@@ -316,7 +316,7 @@ fn two_of_one_name(table: usize) -> Module {
         m.types.push(TypeDef { name: name.into(), kind: TypeDefKind::Struct { fields: Vec::new() } });
         m.fns.push(unit_fn(name));
         let init = Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(1)));
-        m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init });
+        m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init });
     }
     m.fill_all_facts();
     verify(&m).unwrap_or_else(|e| panic!("{e}"));

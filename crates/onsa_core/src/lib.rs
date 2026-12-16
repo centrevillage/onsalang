@@ -20,6 +20,7 @@ pub mod paths;
 pub mod prim;
 pub mod reach;
 mod rt_cycles;
+pub mod values;
 pub mod verify;
 pub mod walk;
 pub mod writes;

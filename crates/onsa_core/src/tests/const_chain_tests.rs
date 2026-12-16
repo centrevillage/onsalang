@@ -87,6 +87,7 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
     let view = m.tys.intern(TyKind::Span(Types::U32));
     let one = || Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(1)));
     m.consts.push(ConstDef {
+        value: None,
         decl: onsa_sema::DefId(0),
         name: "K".into(),
         ty: arr,

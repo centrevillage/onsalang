@@ -46,7 +46,7 @@ fn module(value: Expr, init: Expr) -> Module {
         hoisted: Vec::new(),
         ret_local: None,
     });
-    m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::BOOL, init });
+    m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::BOOL, init });
     m.fill_all_facts();
     m
 }

@@ -581,7 +581,7 @@ fn calls_alone_exceed_the_initializer_step_limit() {
         let sum = bin(BinOp::Add, Overflow::Checked, next.clone(), next);
         let r = recursive_fn("r", int(IntKind::U32, 1), sum, vec![]);
         let init = call(0, vec![int(IntKind::U32, 20)]);
-        let k = ConstDef { decl: onsa_core::DefId(0), name: "K".into(), ty: u32_(), init };
+        let k = ConstDef { value: None, decl: onsa_core::DefId(0), name: "K".into(), ty: u32_(), init };
         let m = Module { tys: tys(), fns: vec![r], consts: vec![k], ..Default::default() };
         let p = panic_of(Interp::new(&m).const_value(ConstId(0)).unwrap_err());
         assert!(p.message.contains("step limit"), "{p:?}");
@@ -591,10 +591,16 @@ fn calls_alone_exceed_the_initializer_step_limit() {
 /// `n` constants `C0 = 1`, `C(i) = C(i - 1) + 1`: a chain of `const`s that
 /// read `const`s (not calls, S-222).
 fn const_chain(n: u32) -> Module {
-    let mut consts =
-        vec![ConstDef { decl: onsa_core::DefId(0), name: "C0".into(), ty: u32_(), init: int(IntKind::U32, 1) }];
+    let mut consts = vec![ConstDef {
+        value: None,
+        decl: onsa_core::DefId(0),
+        name: "C0".into(),
+        ty: u32_(),
+        init: int(IntKind::U32, 1),
+    }];
     for i in 1..n {
         consts.push(ConstDef {
+            value: None,
             decl: DefId(i),
             name: format!("C{i}"),
             ty: u32_(),
@@ -656,6 +662,7 @@ fn consts_of_recursion(ds: &[u32]) -> Module {
         .iter()
         .enumerate()
         .map(|(i, d)| ConstDef {
+            value: None,
             decl: DefId(i as u32),
             name: format!("D{i}"),
             ty: u32_(),
@@ -1213,7 +1220,13 @@ fn an_unimplemented_std_function_is_unsupported() {
                 // Calls `h`.
                 fn_("k", call(2)),
             ],
-            consts: vec![ConstDef { decl: onsa_core::DefId(0), name: "G".into(), ty: Types::UNIT, init: gen_() }],
+            consts: vec![ConstDef {
+                value: None,
+                decl: onsa_core::DefId(0),
+                name: "G".into(),
+                ty: Types::UNIT,
+                init: gen_(),
+            }],
             ..Default::default()
         };
         m.graph = ItemGraph::of(&m);

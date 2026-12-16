@@ -1,0 +1,236 @@
+//! Evaluated constants (§6.6). A child always has a smaller id than its parent.
+
+use std::collections::HashMap;
+use std::hash::BuildHasher;
+
+use onsa_diag::internal;
+
+use crate::prim::{NAN_BITS_F32, NAN_BITS_F64};
+use crate::{CTy, FloatKind, FnId, IntKind, Module, TyKind, TypeDefKind, Types};
+use ValueNode::*;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ValueId(u32);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ValueNode {
+    /// Low bits of the type's width, two's complement for signed integers.
+    Scalar(u64),
+    Fn(FnId),
+    Scalars(ScalarBits),
+    Parts(Box<[ValueId]>),
+    Repeat(ValueId, u32),
+    Variant(u32, Box<[ValueId]>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ScalarBits {
+    B32(Box<[u32]>),
+    B64(Box<[u64]>),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Values {
+    tys: Vec<CTy>,
+    nodes: Vec<ValueNode>,
+    index: HashMap<u64, Vec<ValueId>>,
+}
+
+fn invalid() -> ! {
+    internal::bug(internal::current_item(), "constant value does not match its Core type")
+}
+
+/// Check the representation and canonicalize NaNs (§3.4).
+fn scalar_bits(ty: CTy, x: u64) -> u64 {
+    match Types::builtin(ty) {
+        Some(TyKind::Int(k)) if x <= u64::MAX >> (64 - k.bits()) => x,
+        Some(TyKind::Bool) if x <= 1 => x,
+        Some(TyKind::Unit) if x == 0 => x,
+        Some(TyKind::Char) if x <= u32::MAX as u64 && char::from_u32(x as u32).is_some() => x,
+        Some(TyKind::Float(FloatKind::F32)) if x <= u32::MAX as u64 => {
+            if f32::from_bits(x as u32).is_nan() {
+                NAN_BITS_F32.into()
+            } else {
+                x
+            }
+        }
+        Some(TyKind::Float(FloatKind::F64)) => {
+            if f64::from_bits(x).is_nan() {
+                NAN_BITS_F64
+            } else {
+                x
+            }
+        }
+        _ => invalid(),
+    }
+}
+
+impl ScalarBits {
+    fn len(&self) -> usize {
+        match self {
+            Self::B32(xs) => xs.len(),
+            Self::B64(xs) => xs.len(),
+        }
+    }
+
+    fn get(&self, i: usize) -> u64 {
+        match self {
+            Self::B32(xs) => xs[i].into(),
+            Self::B64(xs) => xs[i],
+        }
+    }
+
+    fn normalize(&mut self, elem: CTy) {
+        let wide = matches!(
+            Types::builtin(elem),
+            Some(TyKind::Int(IntKind::I64 | IntKind::U64) | TyKind::Float(FloatKind::F64))
+        );
+        match self {
+            Self::B32(xs) if !wide => xs.iter_mut().for_each(|x| *x = scalar_bits(elem, (*x).into()) as u32),
+            Self::B64(xs) if wide => xs.iter_mut().for_each(|x| *x = scalar_bits(elem, *x)),
+            _ => invalid(),
+        }
+    }
+}
+
+impl Values {
+    pub fn node(&self, v: ValueId) -> &ValueNode {
+        &self.nodes[v.0 as usize]
+    }
+
+    pub fn ty(&self, v: ValueId) -> CTy {
+        *self.tys.get(v.0 as usize).unwrap_or_else(|| invalid())
+    }
+
+    /// Use the type definitions of the module being evaluated. The index
+    /// keeps only ids, including for large packed tables.
+    pub fn intern(&mut self, m: &Module, ty: CTy, mut node: ValueNode) -> ValueId {
+        self.normalize(m, ty, &mut node);
+        let hash = self.index.hasher().hash_one((ty, &node));
+        let bucket = self.index.entry(hash).or_default();
+        for &id in bucket.iter() {
+            let i = id.0 as usize;
+            if self.tys[i] == ty && self.nodes[i] == node {
+                return id;
+            }
+        }
+        let id = ValueId(self.nodes.len().try_into().unwrap_or_else(|_| invalid()));
+        self.tys.push(ty);
+        self.nodes.push(node);
+        bucket.push(id);
+        id
+    }
+
+    fn normalize(&mut self, m: &Module, ty: CTy, node: &mut ValueNode) {
+        let kind = m.tys.kinds().get(ty.index()).unwrap_or_else(|| invalid());
+        let def = |id: crate::TypeId| &m.types.get(id.0 as usize).unwrap_or_else(|| invalid()).kind;
+        match (kind, &mut *node) {
+            (_, Scalar(x)) => *x = scalar_bits(ty, *x),
+            (TyKind::FnPtr(_) | TyKind::Closure(_), Fn(_)) => {}
+            (&TyKind::Array(e, n), Repeat(v, k)) if *k == n && n >= 2 && self.ty(*v) == e => {}
+            (&TyKind::Array(e, n), Scalars(xs)) if Types::builtin(e).is_some() && xs.len() == n as usize => {
+                xs.normalize(e);
+                // Different NaN payloads may now be the same element.
+                if n >= 2 && (1..xs.len()).all(|i| xs.get(i) == xs.get(0)) {
+                    *node = Repeat(self.intern(m, e, Scalar(xs.get(0))), n);
+                }
+            }
+            (&TyKind::Array(e, n), Parts(xs)) if Types::builtin(e).is_none() && xs.len() == n as usize => {
+                if xs.iter().any(|&x| self.ty(x) != e) {
+                    invalid();
+                }
+                if n >= 2 && xs.iter().all(|&x| x == xs[0]) {
+                    *node = Repeat(xs[0], n);
+                }
+            }
+            (TyKind::Tuple(ts), Parts(xs)) if xs.iter().map(|&v| self.ty(v)).eq(ts.iter().copied()) => {}
+            (TyKind::Struct(id), Parts(xs)) => {
+                let TypeDefKind::Struct { fields } = def(*id) else { invalid() };
+                if !xs.iter().map(|&v| self.ty(v)).eq(fields.iter().map(|f| f.1)) {
+                    invalid();
+                }
+            }
+            (TyKind::Enum(id), Variant(tag, xs)) => {
+                let TypeDefKind::Enum { variants } = def(*id) else { invalid() };
+                let Some((_, ts)) = variants.get(*tag as usize) else { invalid() };
+                if !xs.iter().map(|&v| self.ty(v)).eq(ts.iter().copied()) {
+                    invalid();
+                }
+            }
+            _ => invalid(),
+        }
+    }
+
+    /// Mark descendants backwards, then read them once in id order.
+    fn members(&self, v: ValueId) -> impl Iterator<Item = ValueId> {
+        let mut used = vec![false; v.0 as usize + 1];
+        used[v.0 as usize] = true;
+        for i in (0..=v.0).rev() {
+            if !used[i as usize] {
+                continue;
+            }
+            let children: &[ValueId] = match self.node(ValueId(i)) {
+                Repeat(e, _) => std::slice::from_ref(e),
+                Parts(xs) | Variant(_, xs) => xs,
+                _ => continue,
+            };
+            for x in children {
+                used[x.0 as usize] = true;
+            }
+        }
+        (0..).zip(used).filter_map(|(i, b)| b.then_some(ValueId(i)))
+    }
+
+    pub fn scalar(&self, v: ValueId, i: usize) -> u64 {
+        let Scalars(xs) = self.node(v) else { invalid() };
+        xs.get(i)
+    }
+
+    pub fn fns(&self, v: ValueId) -> Vec<FnId> {
+        self.members(v)
+            .filter_map(|x| match self.node(x) {
+                Fn(f) => Some(*f),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn all_zero(&self, v: ValueId) -> bool {
+        self.members(v).all(|x| match self.node(x) {
+            Scalar(b) => *b == 0,
+            Scalars(xs) => (0..xs.len()).all(|i| xs.get(i) == 0),
+            Variant(tag, _) => *tag == 0,
+            Fn(_) => false,
+            _ => true,
+        })
+    }
+
+    /// An integer or the extrema of the elements of a (possibly nested)
+    /// integer array. Empty arrays have no range.
+    pub fn int_range(&self, tys: &Types, v: ValueId) -> Option<(i128, i128)> {
+        let mut t = self.ty(v);
+        while let TyKind::Array(elem, _) = tys.kind(t) {
+            t = *elem;
+        }
+        let TyKind::Int(k) = tys.kind(t) else { return None };
+        let mut range = None;
+        let mut add = |bits: u64| {
+            let shift = 64 - k.bits();
+            let n = if k.signed() { ((bits << shift) as i64 >> shift) as i128 } else { bits as i128 };
+            let (lo, hi) = range.get_or_insert((n, n));
+            *lo = (*lo).min(n);
+            *hi = (*hi).max(n);
+        };
+        for x in self.members(v) {
+            match self.node(x) {
+                Scalar(b) => add(*b),
+                Scalars(xs) => (0..xs.len()).for_each(|i| add(xs.get(i))),
+                _ => {}
+            }
+        }
+        range
+    }
+}

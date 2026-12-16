@@ -41,12 +41,13 @@ fn module(body: impl Fn(CTy, CTy) -> Expr) -> Module {
     let bad = Expr::new(row, sp(), ExprKind::Array(vec![int(1), div(int(1), int(0))]));
     let consts = vec![
         ConstDef {
+            value: None,
             decl: onsa_core::DefId(0),
             name: "G".into(),
             ty: grid,
             init: Expr::new(grid, sp(), ExprKind::Array(rows)),
         },
-        ConstDef { decl: onsa_core::DefId(0), name: "BAD".into(), ty: row, init: bad },
+        ConstDef { value: None, decl: onsa_core::DefId(0), name: "BAD".into(), ty: row, init: bad },
     ];
     let value = body(row, grid);
     let f = FnDef {
@@ -162,7 +163,7 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
             };
             let mut m = Module {
                 tys,
-                consts: vec![ConstDef { decl: onsa_core::DefId(0), name: "BIG".into(), ty: big, init }],
+                consts: vec![ConstDef { value: None, decl: onsa_core::DefId(0), name: "BIG".into(), ty: big, init }],
                 fns: vec![f],
                 ..Default::default()
             };
@@ -192,7 +193,13 @@ fn steps_belong_to_the_initializer() {
         let array = m.tys.intern(TyKind::Array(pair, 8));
         let elem = Expr::new(pair, sp(), ExprKind::Tuple(vec![int(0), int(1)]));
         let init = Expr::new(array, sp(), ExprKind::Repeat { elem: Box::new(elem), n: 8 });
-        m.consts.push(ConstDef { decl: onsa_core::DefId(0), name: "A".into(), ty: array, init: init.clone() });
+        m.consts.push(ConstDef {
+            value: None,
+            decl: onsa_core::DefId(0),
+            name: "A".into(),
+            ty: array,
+            init: init.clone(),
+        });
         let buf = m.tys.intern(TyKind::Buf(Types::float(FloatKind::F32)));
         m.fill_all_facts();
         let interp = Interp::new(&m);

@@ -164,7 +164,7 @@ fn what_needs_no_name_panics_nowhere_read_again() {
     let buf = m.tys.intern(TyKind::Buf(Types::U32));
     let consts = [("IN", lit(Types::U32, 3)), ("OUT", lit(Types::U32, 4)), ("CALLED", local(Types::U32))];
     for (name, init) in consts {
-        m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init });
+        m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init });
     }
     let konst = |c: u32| Expr::new(Types::U32, sp(), ExprKind::Const(ConstId(c)));
     let at = |base: Expr, index: Expr| {
@@ -179,6 +179,7 @@ fn what_needs_no_name_panics_nowhere_read_again() {
     let b = || Expr::new(buf, sp(), ExprKind::Local(LocalId(2)));
     let table = || Expr::new(arr, sp(), ExprKind::Const(ConstId(3)));
     m.consts.push(ConstDef {
+        value: None,
         decl: onsa_sema::DefId(0),
         name: "T".into(),
         ty: arr,
@@ -189,7 +190,7 @@ fn what_needs_no_name_panics_nowhere_read_again() {
         Expr::new(Types::U32, sp(), ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Checked, lhs, rhs })
     };
     for (name, init) in [("SUM", sum(1, 2)), ("OVER", sum(1, 3)), ("CHAIN", konst(4))] {
-        m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init });
+        m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init });
     }
     let none = m.tys.intern(TyKind::Array(Types::U32, 0));
     let pair = m.tys.intern(TyKind::Tuple(vec![Types::U32, Types::U32].into()));

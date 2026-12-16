@@ -750,6 +750,7 @@ fn layout_consts(lw: &mut Lowerer, fd: &FlowDef, state_ty: TypeId, span: Span) -
         let id = ConstId(lw.m.consts.len() as u32);
         let cname = lw.qual_name(d);
         lw.m.consts.push(ConstDef {
+            value: None,
             decl: d,
             name: cname,
             ty: Types::U32,

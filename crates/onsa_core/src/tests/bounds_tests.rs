@@ -503,7 +503,8 @@ fn constants(k: i128, of_k: bool) -> bool {
         let c = Expr::new(Types::U32, sp(), ExprKind::Const(ConstId(u32::from(!of_k))));
         vec![read(xs, c)]
     });
-    let konst = |name: &str, init| ConstDef { decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init };
+    let konst =
+        |name: &str, init| ConstDef { value: None, decl: onsa_sema::DefId(0), name: name.into(), ty: Types::U32, init };
     let k_ = Expr::new(Types::U32, sp(), ExprKind::Const(ConstId(0)));
     m.consts = vec![konst("K", u32_(k)), konst("L", bin(BinOp::Sub, Overflow::Checked, k_, u32_(1)))];
     proved(&m)
@@ -1054,12 +1055,13 @@ fn a_table_and_a_function_of_a_literal_made_by_hand() {
         let init = Expr::new(row, sp(), ExprKind::Array(vec![u32_(1), u32_(k)]));
         let u = Expr::new(row, sp(), ExprKind::Const(ConstId(1)));
         m.consts.push(ConstDef {
+            value: None,
             decl: onsa_sema::DefId(0),
             name: "T".into(),
             ty: row,
             init: if alias { u } else { init.clone() },
         });
-        m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: "U".into(), ty: row, init });
+        m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "U".into(), ty: row, init });
         let f = FnDef { name: "f".into(), params: Vec::new(), ret: Types::U32, locals: Vec::new(), ..m.fns[0].clone() };
         m.fns.push(FnDef { body: Some(value(u32_(k))), ..f });
         let t = Box::new(Expr::new(row, sp(), ExprKind::Const(ConstId(0))));
@@ -1207,8 +1209,9 @@ fn names(make: impl Fn(&Named) -> Expr) -> Vec<Option<crate::bounds::Iv>> {
     let n = Named { t: local(grid, 3), i: local(Types::U32, 2), grid, row };
     let (e, x2) = (make(&n), n.x2());
     let rows = [[1, 3, 2], [0, 3, 1]].map(|r| Expr::new(row, sp(), ExprKind::Array(r.map(u32_).into())));
-    m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::U32, init: u32_(5) });
+    m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::U32, init: u32_(5) });
     m.consts.push(ConstDef {
+        value: None,
         decl: onsa_sema::DefId(0),
         name: "X2".into(),
         ty: grid,

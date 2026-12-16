@@ -976,7 +976,7 @@ impl<'a> Lowerer<'a> {
             }
         }
         let name = self.instance_name(d, &gargs);
-        self.m.consts.push(ConstDef { decl: d, name, ty, init });
+        self.m.consts.push(ConstDef { value: None, decl: d, name, ty, init });
         self.const_ids.insert((d, gargs), id);
         Ok(id)
     }

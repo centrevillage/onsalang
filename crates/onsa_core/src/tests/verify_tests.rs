@@ -313,7 +313,7 @@ fn an_id_out_of_range_in_an_item_is_rejected() {
     let local = Expr::new(Types::U32, at(), ExprKind::Local(LocalId(9)));
     rejected(&with_stmt(base(), local.clone()), Rule::V20, "local out of range");
     let mut m = base();
-    m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::U32, init: local });
+    m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::U32, init: local });
     rejected(&m, Rule::V20, "local used outside a function");
     rejected(&with_stmt(base(), unit(ExprKind::Const(ConstId(9)))), Rule::V20, "const 9 out of range");
     let call = ExprKind::Call { callee: Callee::Fn(FnId(9)), args: vec![] };
@@ -379,7 +379,7 @@ fn the_tables_of_a_module_are_checked_before_its_items() {
     m.types.push(TypeDef { name: "T".into(), kind: TypeDefKind::Struct { fields: vec![("a".into(), foreign(300))] } });
     assert_eq!(rejected_as_is(&m, Rule::V20, "ty 300 out of range").fn_name, "T");
     let mut m = base();
-    m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: "K".into(), ty: foreign(300), init: one() });
+    m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "K".into(), ty: foreign(300), init: one() });
     rejected_as_is(&m, Rule::V20, "ty 300 out of range");
     // A function: the type of a local, the local of a parameter, a hoisted local.
     let mut m = with_g(base(), one());
@@ -439,7 +439,7 @@ fn an_error_of_a_statement_or_a_const_has_its_position() {
     assert_eq!(rejected(&with_g(base(), e), Rule::V01, "block: type mismatch").span, Some(at()));
     let mut m = base();
     let init = Expr::new(Types::BOOL, at(), ExprKind::Lit(Lit::Bool(true)));
-    m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::U32, init });
+    m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::U32, init });
     assert_eq!(rejected(&m, Rule::V01, "const initializer: type mismatch").span, Some(at()));
 }
 
@@ -1193,7 +1193,7 @@ fn ints(m: &mut Module, xs: &[i128]) -> Expr {
 /// The constant `name` of `init` pushed to `m`, and a read of it.
 fn konst(m: &mut Module, name: &str, init: Expr) -> Expr {
     let read = Expr::new(init.ty, sp(), ExprKind::Const(ConstId(m.consts.len() as u32)));
-    m.consts.push(ConstDef { decl: onsa_sema::DefId(0), name: name.into(), ty: init.ty, init });
+    m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: name.into(), ty: init.ty, init });
     read
 }
 
