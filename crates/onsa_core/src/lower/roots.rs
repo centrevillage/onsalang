@@ -16,11 +16,6 @@ pub enum RootOutcome {
 }
 
 impl<'a> Lowerer<'a> {
-    /// A fragment supplies a held set even when no definition is held.
-    pub(super) fn is_fragment(&self) -> bool {
-        self.held.is_some()
-    }
-
     pub(super) fn lower_batch(
         mut self,
         batch: &[(DefId, Root)],
@@ -76,10 +71,6 @@ pub(super) fn for_evaluation(
     held: Option<&Held>,
     mut ready: Vec<(DefId, Root)>,
 ) -> Result<Module, LowerFailure> {
-    // A fragment may need to complete a flow State even without check
-    // errors: the flow itself need not be among the roots (types.rs).
-    let empty = Held::default();
-    let held = Some(held.unwrap_or(&empty));
     let (m, _) = retry(&mut ready, Vec::new(), |batch| {
         let lw = match Lowerer::new(pkg, a, opts, places).lower_batch(batch, held)? {
             Ok(lw) => lw,
@@ -183,6 +174,103 @@ fn retry<K: Copy, T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R-613 (§6.6, §11.6, §12.4): every reader sees the same complete
+    /// state. The block binding of an unsupported type stops its flow once,
+    /// at the binding (S-67), even through an instance of it.
+    #[test]
+    fn flow_state_at_its_first_read() {
+        let read = "const K: F32 = {\n  let _ = f.init(8.0)\n  1.0\n}";
+        let readers = [
+            read,
+            "const K: F32 = {\n  let s = f.init(8.0)\n  let _ = move s\n  1.0\n}",
+            "const K: F32 = (fn() -> F32 {\n  let _ = f.init(8.0)\n  1.0\n}).()",
+            "pub struct C { k: F32 = (1.0, f.init(8.0)).0 }",
+            "pub fn r() { let _ = f.init(8.0) }",
+            "test \"r\" { let _ = f.init(8.0) }",
+            &format!("flow r(x: F32 at sample) -> F32 at sample {{ x + K }}\n{read}"),
+            "const K: F32 = (1.0, r.init(8.0)).0\nflow r(x: F32 at sample) -> F32 at sample { f~(x, true) }",
+        ];
+        let bad = "let p: Option[Ptr[U32]] = if b { None } else { None }\n  \
+                   if x > 0.0 { match p { Some(_) => x, None => 0.0 } } else { x }";
+        for (body, extra) in [
+            ("x", ""),
+            ("delay~(x, 2)", ""),
+            ("let a = par~ i in 0 ..< 2 { prev~(x) }\n  a[0] + a[1]", ""),
+            ("h~(x)", "flow h(x: F32 at sample) -> F32 at sample { prev~(x) }\n"),
+            (bad, ""),
+        ] {
+            let flow = format!("flow f(x: F32 at sample, b: Bool at block) -> F32 at sample {{\n  {body}\n}}\n{extra}");
+            // Every reader with the state of a delay; the others by the first two.
+            for reader in &readers[..if body.starts_with("delay") { readers.len() } else { 2 }] {
+                for src in [format!("{reader}\n{flow}\n"), format!("{flow}\n{reader}\n")] {
+                    // A function or test normally waits until after all flow roots.
+                    // Lower the reader alone as well, so it can really be first.
+                    let (_, pkg, a) = crate::tests::checked(&src);
+                    let opts = LowerOptions::default();
+                    let result = if src.starts_with(&flow) {
+                        lower(&pkg, &a)
+                    } else {
+                        let reader = a
+                            .defs
+                            .iter()
+                            .enumerate()
+                            .find_map(|(i, d)| {
+                                if !a.modules.is_own(d.module) {
+                                    return None;
+                                }
+                                let root = match &d.kind {
+                                    DefKind::Test { .. } => Root::Function,
+                                    DefKind::Fn(f) if f.body.is_some() => Root::Function,
+                                    DefKind::Flow(_) if d.name == "r" => Root::Flow,
+                                    DefKind::Const(c) if c.value.is_some() => Root::Constant,
+                                    _ => return None,
+                                };
+                                Some((DefId(i as u32), root))
+                            })
+                            .expect("a reader");
+                        let lw = Lowerer::new(&pkg, &a, &opts, pkg.modules[0].parsed.places())
+                            .lower_batch(&[reader], None)
+                            .unwrap()
+                            .ok()
+                            .unwrap();
+                        complete(lw, &opts, &onsa_sema::flatten(&pkg))
+                    };
+                    if body == bad {
+                        let Err(LowerFailure::Diagnostics(ds)) = result else { panic!("{src}") };
+                        assert_eq!(ds.len(), 1, "{src}\n{ds:?}");
+                        assert_eq!(ds[0].code, onsa_diag::Code::E0200);
+                        assert_eq!(ds[0].span.start as usize, src.find("p: Option").unwrap());
+                        assert_eq!(ds[0].message, "this version does not support `Ptr` (FFI)");
+                        continue;
+                    }
+                    let m = result.unwrap();
+                    let f = m.flows.iter().find(|f| f.name == "t.f").unwrap();
+                    let count = 1 + usize::from(body.contains("par~"));
+                    assert_eq!(f.states.len(), count, "{src}");
+                    for (id, known) in &f.states {
+                        let state = m.ty(*id);
+                        assert_eq!(m.types.iter().filter(|t| t.name == state.name).count(), 1, "{src}");
+                        let TypeDefKind::Struct { fields } = &state.kind else { panic!("{src}") };
+                        assert_eq!(fields.len(), known.len(), "{src}");
+                    }
+                }
+            }
+        }
+        // The flows a flow runs come first, as their calls are written.
+        let src = "flow f(x: F32 at sample) -> F32 at sample {\n  let a = par~ i in 0 ..< 2 { g~(x) }\n  \
+                   a[0] + h~(x)\n}\nflow h(x: F32 at sample) -> F32 at sample { prev~(x) }\n\
+                   flow g(x: F32 at sample) -> F32 at sample { prev~(x) }\n";
+        let flows: Vec<_> = crate::tests::core(src).flows.into_iter().map(|f| f.name).collect();
+        assert_eq!(flows, ["t.g", "t.h", "t.f"]);
+        // g needs h's state, while h reads L, whose f reads K.
+        let src = "const K: F32 = (2.0, g.init(8.0)).0\n\
+                   flow f(x: F32 at sample) -> F32 at sample { x + K }\n\
+                   flow g(x: F32 at sample) -> F32 at sample { h~(x) }\n\
+                   flow h(x: F32 at sample) -> F32 at sample { x + L }\n\
+                   const L: F32 = (1.0, f.init(8.0)).0\n";
+        assert_eq!(crate::tests::core(src).flows.len(), 3);
+    }
 
     #[test]
     fn constant_dependencies_stopped_by_a_type_leave_one_hole_per_pattern() {

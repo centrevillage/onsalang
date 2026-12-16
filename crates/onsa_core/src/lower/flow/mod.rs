@@ -116,6 +116,7 @@ use generated::{Gen, Replicas, around, init_value, replicas_place, ring_len, sfi
 pub(crate) use hoist::HoistUses;
 pub(crate) use nodes::{lower_flow_expr, made_in};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
+pub(super) use state::States;
 use state::state_fields;
 
 /// A record of [`FlowFns::ranges`]: the parameter `param` of `fn_` is
@@ -223,7 +224,7 @@ pub struct FlowMeta {
     pub name_span: Span,
     /// Of each type of its state (`State`, the replica of a `par~`), what
     /// is known of each of its fields, in their order.
-    pub states: Vec<(TypeId, Vec<StateField>)>,
+    pub states: States,
 }
 
 /// What is known of a field of a type of the state of a flow.
@@ -476,15 +477,47 @@ fn generated_type(a: &onsa_sema::Analysis, fd: &FlowDef, t: FlowTy) -> Option<De
 }
 
 impl Lowerer<'_> {
-    /// Write the fields of the state `id` of a flow, which `type_id` made
-    /// opaque (its def has none, §11.6): the one write of a type after it is
-    /// made, before its facts are read. The facts of the fields are filled
-    /// for the layout of the state. An attempt again of a flow (S-67) writes
-    /// the same fields, which a body lowered between may have read the facts
-    /// of (the drop of a local of the state, W8-04).
+    /// A State needs only the plan and its types. Never lower a body
+    /// here: it can read the constant whose initializer asks for the State.
+    pub(super) fn flow_state(&mut self, flow: DefId) -> R<TypeId> {
+        let def = self.a.def(flow);
+        let span = def.span;
+        if self.stopped.contains(&Stop::Flow(flow)) {
+            return Err(stopped(span));
+        }
+        let id = self.flow_ty(flow, FlowTy::State, span)?;
+        // A row with no types: its fields are being written. They convert
+        // types alone, which read no facts of it.
+        if matches!(self.m.ty(id).kind, TypeDefKind::Opaque) && !self.flow_states.contains_key(&flow) {
+            self.flow_states.insert(flow, States::new());
+            if let Err(f) = self.write_state(flow, id, span) {
+                self.flow_states.remove(&flow);
+                return Err(self.stop_unit(Stop::Flow(flow), span, f));
+            }
+        }
+        Ok(id)
+    }
+
+    fn write_state(&mut self, flow: DefId, id: TypeId, span: Span) -> R<()> {
+        let fd = self.a.def(flow).as_flow().ok_or_else(|| internal(span, "not a flow"))?;
+        let info = self.a.flows.get(&flow).ok_or_else(|| internal(span, "flow body was not checked"))?;
+        if !self.flows_in_progress.contains(&flow) {
+            bind_flow(self, info, fd, span)?;
+        }
+        let decls = state::decls(info, &inputs(info, fd, span)?);
+        let mut states = Vec::new();
+        let fields = state_fields(self, (flow, &mut states), &decls, info, &info.fields)?;
+        let (fields, known) = fields.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
+        states.push((id, known));
+        self.set_state_fields(id, fields, span)?;
+        self.flow_states.insert(flow, states);
+        Ok(())
+    }
+
+    /// The sole write after type_id, before facts. Fill the fields'
+    /// facts for the layout, including the states of all instances.
     fn set_state_fields(&mut self, id: TypeId, fields: Vec<(String, CTy)>, span: Span) -> R<()> {
-        let same = matches!(&self.m.types[id.0 as usize].kind, TypeDefKind::Struct { fields: f } if *f == fields);
-        if self.m.has_facts(&TyKind::Struct(id)) && !same {
+        if self.m.has_facts(&TyKind::Struct(id)) {
             return Err(internal(span, format!("the fields of `{}` after its facts", self.m.ty(id).name)));
         }
         fields.iter().for_each(|&(_, t)| self.m.fill_facts(t));
@@ -495,10 +528,10 @@ impl Lowerer<'_> {
     /// The Core type of the type `t` of `flow` (§11.6): of its def, or of a
     /// flow with no `Config` or `Params` (S-112), an empty struct of the
     /// name, which its functions take ([`implicit_params`]).
-    pub(crate) fn flow_ty(&mut self, flow: DefId, t: FlowTy, span: Span) -> R<TypeId> {
+    fn flow_ty(&mut self, flow: DefId, t: FlowTy, span: Span) -> R<TypeId> {
         let Some(fd) = self.a.def(flow).as_flow() else { return Err(internal(span, "not a flow")) };
         if let Some(d) = generated_type(self.a, fd, t) {
-            return self.named_ty(d, Vec::new(), span);
+            return self.bare_ty(d, Vec::new(), span);
         }
         if t.input_clock().is_none() {
             return Err(internal(span, format!("flow without `{}`", t.name())));
@@ -535,6 +568,16 @@ pub(crate) fn implicit_params(lw: &mut Lowerer, member: DefId, span: Span) -> R<
     lacking.into_iter().map(|(at, t)| Ok((at, param(t)?, lw.flow_ty(flow, t, span)?))).collect()
 }
 
+/// The binding stage (S-67) precedes both reading the fields and lowering the body.
+fn bind_flow(lw: &mut Lowerer, info: &FlowInfo, fd: &FlowDef, span: Span) -> R<()> {
+    if !info.planned() {
+        return Err(internal(span, "flow body has errors"));
+    }
+    let locals = info.body.locals.iter().map(|l| Binding { ty: l.ty, at: l.span, decl: l.span });
+    bind_tys(lw, std::iter::once(Binding { ty: fd.out, at: span, decl: span }).chain(locals), &[], span)?;
+    Ok(())
+}
+
 /// The Core items of the flow `flow` (§11.4–§11.6): its types, the ids of
 /// its functions in their one order ([`flow_fns`], then `params_default`), the
 /// functions ([`generate`]), its `SIZE` consts ([`layout_consts`]) and its
@@ -542,12 +585,7 @@ pub(crate) fn implicit_params(lw: &mut Lowerer, member: DefId, span: Span) -> R<
 fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) -> R<FlowFns> {
     let a: &'b onsa_sema::Analysis = lw.a;
     let Some(info) = a.flows.get(&flow) else { return Err(internal(span, "flow body was not checked")) };
-    if !info.planned() {
-        return Err(internal(span, "flow body has errors"));
-    }
-    // The binding stage (S-67): the inputs are locals of the body, and the output.
-    let locals = info.body.locals.iter().map(|l| Binding { ty: l.ty, at: l.span, decl: l.span });
-    bind_tys(lw, std::iter::once(Binding { ty: fd.out, at: span, decl: span }).chain(locals), &[], span)?;
+    bind_flow(lw, info, &fd, span)?;
     let state_ty = lw.flow_ty(flow, FlowTy::State, span)?;
     let config_ty = lw.flow_ty(flow, FlowTy::Config, span)?;
     let params_ty = lw.flow_ty(flow, FlowTy::Params, span)?;
@@ -568,12 +606,15 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
 
     check_stages(info, span)?;
     let inputs = inputs(info, &fd, span)?;
-    // The fields of the state are the plan's (S-05, S-06, §12.4).
-    let mut states = Vec::new();
-    let fields = state_fields(lw, (flow, &mut states), &state::decls(info, &inputs), info, &info.fields)?;
-    let (fields, known) = fields.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
-    states.push((state_ty, known));
-    lw.set_state_fields(state_ty, fields, span)?;
+    // Plan nodes follow the order of the instance fields, including
+    // inside replicas. Keep the function ids in that order even if a
+    // constant has already asked for the fields.
+    for n in &info.nodes {
+        if let PlanKind::Instance { callee, .. } = n.kind {
+            lw.ensure_flow(callee)?;
+        }
+    }
+    lw.flow_state(flow)?;
 
     let shape = FlowShape {
         def: flow,
@@ -604,7 +645,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
         sig_inputs,
         outputs: shape.outputs.clone(),
         name_span: a.def(flow).name_span,
-        states,
+        states: lw.flow_states.remove(&flow).ok_or_else(|| internal(span, "flow without its state fields"))?,
     });
     Ok(fns)
 }

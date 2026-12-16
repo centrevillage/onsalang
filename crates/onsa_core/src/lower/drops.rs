@@ -503,7 +503,7 @@ fn path(cx: &FnCx, x: ExprId) -> bool {
 /// `x`, the lowered `e`, named when sema has a `Temp` point of it and its
 /// type has a kind of drop (of an instance at a type not to drop, none,
 /// decision 1, 3). An initializer kept as an expression has no
-/// temporaries to drop and may precede the fields of a flow's State.
+/// temporaries to drop.
 /// In a function (including a generated initializer):
 /// `{ let __tmp = x; __tmp }`, held till it ends ([`end`], [`stmt_end`],
 /// [`exit`]). Its view, if any, is of the place (`build::inside`).

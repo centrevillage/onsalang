@@ -27,7 +27,7 @@ pub(super) fn decls(info: &FlowInfo, inputs: &[Input]) -> Decls {
 }
 
 /// The types of the state of a flow and what is known of their fields ([`FlowMeta::states`]).
-pub(super) type States = Vec<(TypeId, Vec<StateField>)>;
+pub(in crate::lower) type States = Vec<(TypeId, Vec<StateField>)>;
 
 /// The Core fields of a struct of the state, the `State` of the flow or the
 /// replica of a `par~`, of the fields the plan names and orders (S-05,
@@ -96,7 +96,7 @@ fn node_field_ty(
         }
         (PlanKind::Delay { .. } | PlanKind::Vdelay { .. }, Part::W) => Ok(Types::U32),
         (PlanKind::Instance { callee, .. }, Part::Own) => {
-            let state = lw.ensure_flow(*callee)?.state;
+            let state = lw.flow_state(*callee)?;
             Ok(lw.ty(TyKind::Struct(state)))
         }
         // The ring of an input of the head and the array of its output (§11.9, S-1208).

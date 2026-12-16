@@ -1,0 +1,93 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§11.4", "§11.6"]
+
+// R-613: an initializer is the first reader of the `State` of a flow that is declared after it, whatever the form of the
+// initializer is (one that stays an expression has no local of its own). Each reads a distinct flow, so that none
+// makes the `State` of another. The value does not depend on the state: each is 3 by hand.
+
+const WILD: U32 = {
+  let _ = wild.init(8.0)
+  3
+}
+
+const FIELD: U32 = (3, field.init(8.0)).0
+
+const MATCHED: U32 = match matched.init(8.0) {
+  _ => 3,
+}
+
+const IN_OPTION: U32 = {
+  let _ = Some(in_option.init(8.0))
+  3
+}
+
+const IN_BRANCH: U32 = {
+  if GAIN > 1.0 {
+    let _ = in_branch.init(8.0)
+  }
+  3
+}
+
+const IN_ARRAY: U32 = [in_array.init(8.0), in_array.init(9.0)].len() + 1
+
+const OUTER: U32 = {
+  let _ = outer.init(8.0)
+  3
+}
+
+pub struct Cfg {
+  size: U32 = (3, in_default.init(8.0)).0,
+}
+
+flow wild(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+flow field(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+flow matched(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+flow in_option(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+flow in_branch(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+flow in_array(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+flow in_default(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+// The `State` of `outer` holds the one of `inner`, which is declared after it.
+flow outer(x: F32 at sample) -> F32 at sample {
+  inner~(x)
+}
+
+flow inner(x: F32 at sample) -> F32 at sample {
+  x + GAIN * prev~(x)
+}
+
+const GAIN: F32 = 2.0
+
+test "each initializer has its value" {
+  assert WILD == 3
+  assert FIELD == 3
+  assert MATCHED == 3
+  assert IN_OPTION == 3
+  assert IN_BRANCH == 3
+  assert IN_ARRAY == 3
+  assert OUTER == 3
+  let c = Cfg { ... }
+  assert c.size == 3
+}

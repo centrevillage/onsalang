@@ -10,7 +10,7 @@
 //!
 //! Flows are lowered by [`flow`] (T3-5): every flow of the user package is a
 //! root, and a flow is also lowered on demand when a body refers to one of
-//! its members (`voice.init`, `voice.State`).
+//! its functions (`voice.init`). Its State needs only the plan.
 //!
 //! Unsupported features (E0200, S-67): lowering reports every one, not only
 //! the first of an item. The innermost expression (or `match` arm pattern)
@@ -177,20 +177,18 @@ enum Stop {
 }
 
 /// A constant waiting for its dependencies, with the caller at the read
-/// (for instance diagnostics and flow State types) and its own initializer.
+/// (for instance diagnostics) and its own initializer.
 struct ConstFill {
     def: DefId,
     args: Vec<GenericArg>,
     span: Span,
     caller: Option<FnId>,
-    in_initializer: bool,
-    flow_depth: usize,
     init: Option<FnId>,
 }
 
 pub(crate) struct Lowerer<'a> {
     const_fills: Vec<ConstFill>,
-    /// Definitions on the stack, including across a flow's State.
+    /// Definitions on the stack.
     active_consts: HashSet<DefId>,
     pub pkg: &'a Package,
     pub a: &'a Analysis,
@@ -222,7 +220,6 @@ pub(crate) struct Lowerer<'a> {
     made_by: HashMap<FnId, (Span, Option<FnId>)>,
     /// The function of the worklist being lowered.
     lowering: Option<FnId>,
-    in_initializer: bool,
     /// First type not yet checked for an opaque flow State.
     states_checked_to: usize,
     /// The instances of types being filled, the innermost last (`types`).
@@ -236,6 +233,8 @@ pub(crate) struct Lowerer<'a> {
     /// The functions that wrap a function value of another Core signature.
     wrappers: HashMap<wrap::Wrapped, FnId>,
     messages: HashMap<String, MsgId>,
+    /// Fields of each State until its flow takes them into FlowMeta.
+    flow_states: HashMap<DefId, flow::States>,
     pub(crate) flow_fns: HashMap<DefId, flow::FlowFns>,
     /// The empty `Config` and `Params` of the flows with none ([`Lowerer::flow_ty`]).
     implicit_tys: HashMap<(DefId, onsa_sema::def::FlowTy), TypeId>,
@@ -548,7 +547,6 @@ impl<'a> Lowerer<'a> {
             instance_limit: Some(opts.instance_limit),
             made_by: HashMap::new(),
             lowering: None,
-            in_initializer: false,
             states_checked_to: 0,
             fills: Vec::new(),
             bad_types: HashMap::new(),
@@ -556,6 +554,7 @@ impl<'a> Lowerer<'a> {
             cmp_fns: eq::CmpFns::default(),
             wrappers: HashMap::new(),
             messages: HashMap::new(),
+            flow_states: HashMap::new(),
             flow_fns: HashMap::new(),
             implicit_tys: HashMap::new(),
             flows_in_progress: HashSet::new(),
@@ -967,28 +966,14 @@ impl<'a> Lowerer<'a> {
         if !self.active_consts.insert(d) {
             return Err(internal(span, "cycle in constant initializers"));
         }
-        // A flow making its State for an initializer is a separate reader.
-        // Finish its reads here: retrying the flow would make its generated
-        // functions twice. Only another initializer waits on this stack.
-        let flow_depth = self.flows_in_progress.len();
-        let pending = self.const_fills.last().is_some_and(|top| top.flow_depth == flow_depth);
-        let base = self.const_fills.len();
-        self.const_fills.push(ConstFill {
-            def: d,
-            args: gargs,
-            span,
-            caller: self.lowering,
-            in_initializer: self.in_initializer,
-            flow_depth,
-            init: None,
-        });
-        if pending {
+        self.const_fills.push(ConstFill { def: d, args: gargs, span, caller: self.lowering, init: None });
+        if self.const_fills.len() > 1 {
             return Err(Fail { kind: FailKind::ConstPending, ..internal(span, "pending constant outside const_id") });
         }
-        let caller = (self.lowering, self.in_initializer);
-        let result = self.fill_consts(base);
-        (self.lowering, self.in_initializer) = caller;
-        for fill in self.const_fills.drain(base..) {
+        let caller = self.lowering;
+        let result = self.fill_consts();
+        self.lowering = caller;
+        for fill in self.const_fills.drain(..) {
             self.active_consts.remove(&fill.def);
         }
         result
@@ -997,18 +982,18 @@ impl<'a> Lowerer<'a> {
     /// A pending read pushes one new dependency. Finish it first and
     /// retry the reader, including when a type stopped the dependency:
     /// the read then attaches its own expression or pattern hole (S-67).
-    fn fill_consts(&mut self, base: usize) -> R<ConstId> {
+    fn fill_consts(&mut self) -> R<ConstId> {
         loop {
             let top = self.const_fills.last().unwrap();
             let (d, args, span) = (top.def, top.args.clone(), top.span);
-            (self.lowering, self.in_initializer) = (top.caller, top.in_initializer);
+            self.lowering = top.caller;
             match self.lower_const(d, args.clone(), span) {
                 Err(f) if f.kind == FailKind::ConstPending => {}
                 result => {
                     self.const_fills.pop();
                     self.active_consts.remove(&d);
                     let result = result.map_err(|f| self.stop_unit(Stop::Const(d, args), self.a.def(d).span, f));
-                    if self.const_fills.len() == base {
+                    if self.const_fills.is_empty() {
                         return result;
                     }
                     match result {
@@ -1087,16 +1072,13 @@ impl<'a> Lowerer<'a> {
         // its own literals, and restore the caller's queue even on a stop.
         let outer = std::mem::take(&mut self.closure_work);
         let caller = self.lowering.replace(g);
-        let was_init = std::mem::replace(&mut self.in_initializer, true);
-        let result = self.ensure_states().and_then(|()| {
-            let mut cx = context(self)?;
+        let result = context(self).and_then(|mut cx| {
             cx.fid = Some(g);
             let block = body::lower_fn_body(self, &mut cx, v)?;
             self.lower_closures()?;
             self.fill_fn(g, Vec::new(), ty, false, cx.locals, Some(block));
             Ok(())
         });
-        self.in_initializer = was_init;
         self.lowering = caller;
         self.closure_work = outer;
         result?;

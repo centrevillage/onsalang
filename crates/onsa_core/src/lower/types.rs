@@ -78,30 +78,36 @@ impl Lowerer<'_> {
     /// it is new: the one way to it, which fails as its first use did if it
     /// holds a type lowering does not lower.
     pub(crate) fn named_ty(&mut self, d: DefId, gargs: Vec<GenericArg>, span: Span) -> R<TypeId> {
-        self.available(d, span)?;
-        let id = self.type_id(d, gargs, span)?;
-        if (self.is_fragment() || self.in_initializer) && self.fills.is_empty() {
+        let id = self.bare_ty(d, gargs, span)?;
+        if self.fills.is_empty() {
             self.ensure_states()?;
         }
+        Ok(id)
+    }
+
+    /// [`Self::named_ty`], but of the `State` of a flow with no fields yet
+    /// (for the flow itself, which writes them with [`Self::flow_state`]).
+    pub(super) fn bare_ty(&mut self, d: DefId, gargs: Vec<GenericArg>, span: Span) -> R<TypeId> {
+        self.available(d, span)?;
+        let id = self.type_id(d, gargs, span)?;
         match self.bad_types.get(&id) {
             Some(&bad) => Err(bad.fail(self, span)),
             None => Ok(id),
         }
     }
 
-    /// Fragments and initializer functions can read drop facts before a
-    /// flow's root, even through fields made by an earlier expression.
-    /// Reserve this range before ensure_flow makes types of its own.
-    pub(super) fn ensure_states(&mut self) -> R<()> {
-        let end = self.m.types.len();
-        let first = std::mem::replace(&mut self.states_checked_to, end);
-        for i in first..end {
+    /// Write the fields of each `State` made since the last call, also of one
+    /// inside another type: a type is made with its fields, whoever reads its
+    /// facts and whatever item is lowered first (R-613).
+    fn ensure_states(&mut self) -> R<()> {
+        while self.states_checked_to < self.m.types.len() {
+            let i = self.states_checked_to;
+            self.states_checked_to += 1;
             if matches!(self.m.types[i].kind, TypeDefKind::Opaque)
                 && let Some(&(def, _)) = self.type_defs.get(&TypeId(i as u32))
                 && let Some(flow) = self.a.generating_flow(def)
-                && !self.flows_in_progress.contains(&flow)
             {
-                self.ensure_flow(flow).inspect_err(|_| self.states_checked_to = i + 1)?;
+                self.flow_state(flow)?;
             }
         }
         Ok(())
