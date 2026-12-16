@@ -1,0 +1,16 @@
+struct W[T] {
+  n: U32,
+}
+
+impl[T] W[T] {
+  const BASE: U32 = 3
+}
+
+type C = W[[U32; X]]
+
+const X: U32 = h()
+
+fn h() -> U32 {
+  let a: [U32; C.BASE] = [1, 2, 3]
+  a[0]
+}
