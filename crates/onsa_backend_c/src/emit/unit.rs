@@ -61,9 +61,9 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     if !diags.is_empty() {
         return Err(diags);
     }
-    for def in &m.consts {
-        if def.value.is_none() {
-            onsa_diag::internal::bug(Some(def.init.span), "unevaluated constant in C backend");
+    for (id, def) in (0..).zip(&m.consts) {
+        if m.const_value(ConstId(id)).is_none() {
+            onsa_diag::internal::bug(Some(def.span), "unevaluated constant in C backend");
         }
     }
     let roots = export_roots(m, opts);
@@ -155,7 +155,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     };
     for c in &consts {
         cx.names.name(m.const_(*c).ty);
-        item(&cx, m.const_(*c).init.span);
+        item(&cx, m.const_(*c).span);
     }
     let mut narrows: Vec<(IntKind, IntKind)> = Vec::new();
     for f in &reach.fns {
@@ -342,13 +342,13 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     let mut groups = HashMap::new();
     let mut representatives = Vec::new();
     for &c in &cx.consts_named {
-        let v = m.const_(c).value.unwrap();
+        let v = m.const_value(c).unwrap();
         if *groups.entry(v).or_insert(c) == c {
             representatives.push(c);
         }
     }
     let (late, early): (Vec<_>, Vec<_>) =
-        representatives.into_iter().partition(|&c| cx.facts.names_fn(m.const_(c).value.unwrap()));
+        representatives.into_iter().partition(|&c| cx.facts.names_fn(m.const_value(c).unwrap()));
     out.push_str(&constants(&mut cx, &early));
 
     // Functions: the environments of closures, prototypes, then definitions.
@@ -366,7 +366,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             out.push_str(part);
         } else {
             let c = ConstId(part.parse().unwrap());
-            out.push_str(&cx.const_names[&groups[&m.const_(c).value.unwrap()]]);
+            out.push_str(&cx.const_names[&groups[&m.const_value(c).unwrap()]]);
         }
     }
     if !twins.is_empty() {
@@ -419,7 +419,7 @@ fn constants(cx: &mut Cx, cs: &[ConstId]) -> String {
     for c in cs {
         let def = cx.m.const_(*c);
         let ty = cx.names.name(def.ty);
-        let init = value_init(cx, def.value.unwrap());
+        let init = value_init(cx, cx.m.const_value(*c).unwrap());
         let _ = writeln!(out, "static const {ty} {} = {init};", cx.const_names[c]);
     }
     out.push('\n');

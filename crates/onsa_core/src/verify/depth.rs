@@ -90,7 +90,7 @@ pub(crate) fn deepest(m: &Module) -> u32 {
 
 /// The root of each item of `m`, with its name and position.
 fn roots(m: &Module) -> impl Iterator<Item = (&String, Node<'_>, Span)> {
-    let consts = m.consts.iter().map(|c| (&c.name, Node::Expr(&c.init), c.init.span));
+    let consts = m.consts.iter().filter_map(|c| Some((&c.name, Node::Expr(c.init_expr()?), c.span)));
     let fns = m.fns.iter().filter_map(|f| Some((&f.name, Node::Block(f.body.as_ref()?), f.span)));
     consts.chain(fns)
 }

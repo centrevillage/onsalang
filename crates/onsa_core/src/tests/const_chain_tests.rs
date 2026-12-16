@@ -86,13 +86,13 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
     let arr = m.tys.intern(TyKind::Array(Types::U32, 2));
     let view = m.tys.intern(TyKind::Span(Types::U32));
     let one = || Expr::new(Types::U32, sp(), ExprKind::Lit(Lit::Int(1)));
-    m.consts.push(ConstDef {
-        value: None,
-        decl: onsa_sema::DefId(0),
-        name: "K".into(),
-        ty: arr,
-        init: Expr::new(arr, sp(), ExprKind::Array(vec![one(), one()])),
-    });
+    m.consts.push(ConstDef::new(
+        "K".into(),
+        arr,
+        sp(),
+        onsa_sema::DefId(0),
+        ConstInit::Expr(Expr::new(arr, sp(), ExprKind::Array(vec![one(), one()]))),
+    ));
     let s = Param { local: LocalId(0), mode, ty: view };
     let unit = || Expr::new(Types::UNIT, sp(), ExprKind::Lit(Lit::Unit));
     let callee_body = Some(Block { stmts: vec![], value: Some(Box::new(unit())) });
@@ -100,7 +100,7 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
     let call =
         Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(0)), args: vec![Arg { mode, expr }] });
     let g_body = Some(Block { stmts: vec![], value: Some(Box::new(call)) });
-    let mk_body = Some(Block { stmts: vec![], value: Some(Box::new(m.consts[0].init.clone())) });
+    let mk_body = Some(Block { stmts: vec![], value: Some(Box::new(m.consts[0].init_expr().unwrap().clone())) });
     for (name, params, locals, body, ret) in [
         ("callee", vec![s], vec![Local::value("s", view)], callee_body, Types::UNIT),
         ("g", vec![], vec![], g_body, Types::UNIT),

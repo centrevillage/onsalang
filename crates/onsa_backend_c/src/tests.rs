@@ -644,7 +644,7 @@ fn value_init_requires_a_recorded_value() {
     let mut m = one_fn(ty, e(ty, ExprKind::Const(ConstId(0))), vec![]);
     let at = Span::new(FileId(0), 7, 9);
     let init = Expr::new(ty, at, ExprKind::Lit(Lit::Int(5)));
-    m.consts.push(ConstDef { value: None, decl: DefId(0), name: "m.C".into(), ty, init });
+    m.consts.push(ConstDef::new("m.C".into(), ty, at, DefId(0), ConstInit::Expr(init)));
     let err = std::panic::catch_unwind(|| emit_fn(&m)).expect_err("an internal error");
     let bug = err.downcast::<onsa_diag::internal::InternalBug>().expect("an internal error");
     assert_eq!(bug.span, Some(at));
@@ -656,9 +656,10 @@ fn value_init_negative_integer() {
     let ty = Types::int(IntKind::I32);
     let mut m = one_fn(ty, e(ty, ExprKind::Const(ConstId(0))), vec![]);
     let mut values = Values::default();
-    let value = Some(values.intern(&m, ty, Scalar((-5i32) as u32 as u64)));
+    let value = values.intern(&m, ty, Scalar((-5i32) as u32 as u64));
     m.values = values;
-    m.consts.push(ConstDef { value, decl: DefId(0), name: "m.C".into(), ty, init: lit_i32(5) });
+    m.consts.push(ConstDef::new("m.C".into(), ty, sp(), DefId(0), ConstInit::Expr(lit_i32(5))));
+    m.settle(ConstId(0), Outcome::Value(value));
     let c = emit_fn(&m);
     assert!(c.contains("static const int32_t m__C = INT32_C(-5);"), "{c}");
 }
@@ -670,14 +671,10 @@ fn value_init_groups_only_written_names_by_typed_root() {
     let mut values = Values::default();
     let mut stmts = vec![];
     for (i, (ty, bits)) in [(f, 0), (f, 0), (f, 0), (f, 1 << 31), (Types::U32, 0)].into_iter().enumerate() {
-        let value = Some(values.intern(&m, ty, Scalar(bits)));
-        m.consts.push(ConstDef {
-            value,
-            decl: DefId(i as u32),
-            name: format!("m.K{i}"),
-            ty,
-            init: e(ty, ExprKind::Lit(Lit::Int(0))),
-        });
+        let value = values.intern(&m, ty, Scalar(bits));
+        let init = e(ty, ExprKind::Lit(Lit::Int(0)));
+        m.consts.push(ConstDef::new(format!("m.K{i}"), ty, sp(), DefId(i as u32), ConstInit::Expr(init)));
+        m.settle(ConstId(i as u32), Outcome::Value(value));
         let read = e(ty, ExprKind::Const(ConstId(i as u32)));
         let kind = if i == 0 {
             // Reachable but never named by the emitted body (R-596).

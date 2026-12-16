@@ -2,7 +2,7 @@
 //! knows both analysis and the evaluator of verified Core.
 
 use super::*;
-use onsa_core::{ExprKind, InterpRoots, Lit, LowerOptions, RootOutcome, SoftFor};
+use onsa_core::{InterpRoots, LowerOptions, RootOutcome, SoftFor};
 use onsa_diag::{
     Code, Stage,
     hash::{HashMap, HashSet},
@@ -77,7 +77,7 @@ fn evaluate(
     };
     let mut m = fragment.module;
     let cycles = m.graph.const_cycles(&m, a, pkg);
-    let (failed, ds) = guard_on_stack(|| onsa_interp::consts::evaluate(&mut m, cycles))?;
+    let (_, ds) = guard_on_stack(|| onsa_interp::consts::evaluate(&mut m, cycles))?;
     carried.extend(ds);
     Ok(fragment
         .roots
@@ -88,14 +88,11 @@ fn evaluate(
                 carried.extend(ds);
                 Ok(Given::Failed)
             }
-            RootOutcome::Lowered(id) if failed[id.0 as usize] => Ok(Given::Failed),
-            RootOutcome::Lowered(id) => {
-                let e = &m.const_(id).init;
-                let ExprKind::Lit(Lit::Int(n)) = e.kind else {
-                    onsa_diag::internal::bug(Some(e.span), "a type position needs a U32 constant")
-                };
-                Ok(Given::U32(n.try_into().unwrap()))
-            }
+            RootOutcome::Lowered(id) => match m.const_u32(id) {
+                Some(Ok(n)) => Ok(Given::U32(n)),
+                Some(Err(())) => Ok(Given::Failed),
+                None => onsa_diag::internal::bug(Some(m.const_(id).span), "a type position needs a U32 constant"),
+            },
         })
         .collect())
 }

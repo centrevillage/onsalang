@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use onsa_core::{ConstId, FnId, Mode, ResultBy, ResultLocal};
+use onsa_core::{ConstId, ConstInit, FnId, Mode, Outcome, ResultBy, ResultLocal};
 use onsa_diag::Span;
 
 use crate::place::{ArgVal, Frame, Loc};
@@ -65,22 +65,20 @@ impl<'m> Interp<'m> {
     pub(super) fn const_slot(&self, id: ConstId) -> R<Slot> {
         match &*self.consts[id.0 as usize].borrow() {
             ConstState::Done(s) => return Ok(s.clone()),
-            ConstState::Failed => return Err(Signal::Fail(Box::new(Failure::Upstream(self.m.const_(id).init.span)))),
+            ConstState::Failed => return Err(Signal::Fail(Box::new(Failure::Upstream(self.m.const_(id).span)))),
             ConstState::Unevaluated if self.steps.get().is_some() => {
-                internal(self.m.const_(id).init.span, "constant read before its turn in evaluation order")
+                internal(self.m.const_(id).span, "constant read before its turn in evaluation order")
             }
             ConstState::Unevaluated => {}
         }
-        // Outside compile-time evaluation the initializer is already a
-        // literal tree. Materialize it once on demand, in the current frame
-        // of calls, without starting another entry.
-        self.check_stack(self.m.const_(id).init.span, Check::Entry);
+        // Outside evaluation materialize the recorded value once on demand.
+        self.check_stack(self.m.const_(id).span, Check::Entry);
         self.load_const(id)
     }
 
     /// One top-level initializer (§12.5). Every dependency has a result.
     pub(super) fn eval_const(&self, id: ConstId) -> Result<Slot, Failure> {
-        let at = self.m.const_(id).init.span;
+        let at = self.m.const_(id).span;
         self.enter(at, || {
             self.steps.set(Some(MAX_STEPS));
             self.load_const(id)
@@ -89,7 +87,17 @@ impl<'m> Interp<'m> {
     }
 
     fn load_const(&self, id: ConstId) -> R<Slot> {
-        let result = self.eval(&mut Frame::new(Vec::new()), &self.m.const_(id).init).map(slot);
+        let c = self.m.const_(id);
+        let result = match c.init() {
+            Some(ConstInit::Expr(e)) => self.eval(&mut Frame::new(Vec::new()), e),
+            Some(ConstInit::Fn(g)) => self.run_body(*g, Vec::new()),
+            None => match *c.outcome().unwrap() {
+                Outcome::Value(v) => Ok(crate::consts::restore(self, v, c.span)),
+                Outcome::Deferred(d) => return panic(d.at, &self.m.messages[d.msg.0 as usize]),
+                Outcome::Failed | Outcome::Skipped => internal(c.span, "read of a constant without a value"),
+            },
+        }
+        .map(slot);
         *self.consts[id.0 as usize].borrow_mut() = match &result {
             Ok(s) => ConstState::Done(s.clone()),
             Err(_) => ConstState::Failed,

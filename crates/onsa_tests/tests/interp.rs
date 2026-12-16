@@ -8,6 +8,8 @@ use onsa_tests::normalized::Compared;
 
 #[path = "interp/arg_tail_grid.rs"]
 mod arg_tail_grid;
+#[path = "interp/constant_model.rs"]
+mod constant_model;
 #[path = "interp/fn_values.rs"]
 mod fn_values;
 

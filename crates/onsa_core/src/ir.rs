@@ -272,15 +272,63 @@ pub enum TypeDefKind {
 
 #[derive(Debug, Clone)]
 pub struct ConstDef {
-    /// Root in Module.values after successful evaluation, alongside init until C1c.
-    pub value: Option<crate::values::ValueId>,
-    /// The same declaration for all its instances (§6.6).
-    pub decl: DefId,
     pub name: String,
     pub ty: CTy,
-    /// Literal / aggregate initializer, or an expression the interpreter
-    /// evaluates at build time (T3-9).
-    pub init: Expr,
+    /// The initializer's position survives evaluation.
+    pub span: Span,
+    /// The same declaration for all its instances (§6.6).
+    pub decl: DefId,
+    body: ConstBody,
+}
+
+#[derive(Debug, Clone)]
+enum ConstBody {
+    Init(ConstInit),
+    Done(Outcome),
+}
+
+#[derive(Debug, Clone)]
+pub enum ConstInit {
+    Expr(Expr),
+    Fn(FnId),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Outcome {
+    Value(crate::values::ValueId),
+    Failed,
+    Skipped,
+    Deferred(Deferred),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Deferred {
+    pub msg: MsgId,
+    pub at: Span,
+}
+
+impl ConstDef {
+    pub fn new(name: String, ty: CTy, span: Span, decl: DefId, init: ConstInit) -> Self {
+        Self { name, ty, span, decl, body: ConstBody::Init(init) }
+    }
+
+    pub fn init(&self) -> Option<&ConstInit> {
+        if let ConstBody::Init(i) = &self.body { Some(i) } else { None }
+    }
+
+    pub fn init_expr(&self) -> Option<&Expr> {
+        let ConstInit::Expr(e) = self.init()? else { return None };
+        Some(e)
+    }
+
+    pub fn outcome(&self) -> Option<&Outcome> {
+        if let ConstBody::Done(o) = &self.body { Some(o) } else { None }
+    }
+
+    pub(crate) fn value(&self) -> Option<crate::values::ValueId> {
+        let Outcome::Value(v) = self.outcome()? else { return None };
+        Some(*v)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -491,13 +539,13 @@ impl Module {
             let msg = MsgId(self.messages.len() as u32);
             self.messages.push("a leaf of a test".into());
             let init = Expr::new(ty, span, ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() });
-            self.consts.push(ConstDef {
-                value: None,
-                decl: DefId(c.0),
-                name: format!("{}leaf{}", crate::names::GEN, c.0),
+            self.consts.push(ConstDef::new(
+                format!("{}leaf{}", crate::names::GEN, c.0),
                 ty,
-                init,
-            });
+                span,
+                DefId(c.0),
+                ConstInit::Expr(init),
+            ));
         }
         Expr::new(ty, span, ExprKind::Const(c))
     }
@@ -511,6 +559,30 @@ impl Module {
     pub fn const_(&self, id: ConstId) -> &ConstDef {
         &self.consts[id.0 as usize]
     }
+    pub fn settle(&mut self, id: ConstId, outcome: Outcome) {
+        let c = &mut self.consts[id.0 as usize];
+        if c.outcome().is_some() {
+            onsa_diag::internal::bug(Some(c.span), "constant evaluated twice");
+        }
+        c.body = ConstBody::Done(outcome);
+    }
+
+    pub fn const_value(&self, id: ConstId) -> Option<crate::values::ValueId> {
+        self.const_(id).value()
+    }
+
+    pub fn const_u32(&self, id: ConstId) -> Option<Result<u32, ()>> {
+        use crate::values::ValueNode;
+        match *self.const_(id).outcome()? {
+            Outcome::Failed => Some(Err(())),
+            Outcome::Value(v) if self.values.ty(v) == Types::U32 => {
+                let ValueNode::Scalar(n) = *self.values.node(v) else { unreachable!() };
+                Some(Ok(n as u32))
+            }
+            _ => None,
+        }
+    }
+
     /// The flow (its index in `flows`) whose generated function `f` is.
     pub fn flow_of(&self, f: FnId) -> Option<usize> {
         self.flows.iter().position(|flow| flow.fns.generated().any(|g| g == f))

@@ -101,6 +101,7 @@ fn rets(m: &Module) -> Vec<Option<Atom>> {
 fn consts(m: &Module, t: &mut Tables, roots: impl IntoIterator<Item = usize>) {
     let parts = Parts { tys: &m.tys, types: &m.types };
     let mut seen = vec![false; m.consts.len()];
+    let int_range = m.values.int_ranges(&m.tys);
     let ints = |c: usize, t: &Tables| {
         let mut leaf = m.consts[c].ty;
         while let Ok(&TyKind::Array(e, _)) = parts.kind(leaf) {
@@ -111,12 +112,20 @@ fn consts(m: &Module, t: &mut Tables, roots: impl IntoIterator<Item = usize>) {
     for root in roots {
         let mut stack = vec![(root, false)];
         while let Some((c, done)) = stack.pop() {
+            if !done && (std::mem::replace(&mut seen[c], true) || !ints(c, t)) {
+                continue;
+            }
+            let Some(e) = m.consts[c].init_expr() else {
+                t.consts[c] =
+                    m.consts[c].value().and_then(&int_range).map(|(lo, hi)| Iv { lo: lo as u64, hi: hi as u64 });
+                continue;
+            };
             if done {
-                t.consts[c] = Env::new(parts, t, None, None).table(&m.consts[c].init);
-            } else if !std::mem::replace(&mut seen[c], true) && ints(c, t) {
+                t.consts[c] = Env::new(parts, t, None, None).table(e);
+            } else {
                 stack.push((c, true));
                 let mut reads = Vec::new();
-                walk_expr(&m.consts[c].init, &mut |e| reads.extend(t.atom(e)));
+                walk_expr(e, &mut |e| reads.extend(t.atom(e)));
                 let unseen = reads.into_iter().filter_map(|a| match a {
                     Atom::Const(d) => (seen.get(d.0 as usize) == Some(&false)).then_some((d.0 as usize, false)),
                     Atom::Int(_) => None,

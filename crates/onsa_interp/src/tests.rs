@@ -581,7 +581,7 @@ fn calls_alone_exceed_the_initializer_step_limit() {
         let sum = bin(BinOp::Add, Overflow::Checked, next.clone(), next);
         let r = recursive_fn("r", int(IntKind::U32, 1), sum, vec![]);
         let init = call(0, vec![int(IntKind::U32, 20)]);
-        let k = ConstDef { value: None, decl: onsa_core::DefId(0), name: "K".into(), ty: u32_(), init };
+        let k = ConstDef::new("K".into(), u32_(), sp(), DefId(0), ConstInit::Expr(init));
         let m = Module { tys: tys(), fns: vec![r], consts: vec![k], ..Default::default() };
         let p = panic_of(Interp::new(&m).const_value(ConstId(0)).unwrap_err());
         assert!(p.message.contains("step limit"), "{p:?}");
@@ -591,21 +591,16 @@ fn calls_alone_exceed_the_initializer_step_limit() {
 /// `n` constants `C0 = 1`, `C(i) = C(i - 1) + 1`: a chain of `const`s that
 /// read `const`s (not calls, S-222).
 fn const_chain(n: u32) -> Module {
-    let mut consts = vec![ConstDef {
-        value: None,
-        decl: onsa_core::DefId(0),
-        name: "C0".into(),
-        ty: u32_(),
-        init: int(IntKind::U32, 1),
-    }];
+    let mut consts =
+        vec![ConstDef::new("C0".into(), u32_(), sp(), onsa_core::DefId(0), ConstInit::Expr(int(IntKind::U32, 1)))];
     for i in 1..n {
-        consts.push(ConstDef {
-            value: None,
-            decl: DefId(i),
-            name: format!("C{i}"),
-            ty: u32_(),
-            init: bin(BinOp::Add, Overflow::Checked, read_const(i - 1), int(IntKind::U32, 1)),
-        });
+        consts.push(ConstDef::new(
+            format!("C{i}"),
+            u32_(),
+            sp(),
+            DefId(i),
+            ConstInit::Expr(bin(BinOp::Add, Overflow::Checked, read_const(i - 1), int(IntKind::U32, 1))),
+        ));
     }
     Module { tys: tys(), consts, ..Default::default() }
 }
@@ -630,7 +625,13 @@ fn reading_a_const_out_of_order_is_an_internal_error() {
 fn a_literal_read_after_an_internal_error_stays_outside_evaluation() {
     on_stack(|| {
         let mut m = const_chain(2);
-        m.consts[1].init = Expr::new(Types::BOOL, sp(), ExprKind::Lit(Lit::Int(2)));
+        m.consts[1] = ConstDef::new(
+            "C1".into(),
+            u32_(),
+            sp(),
+            DefId(1),
+            ConstInit::Expr(Expr::new(Types::BOOL, sp(), ExprKind::Lit(Lit::Int(2)))),
+        );
         let interp = Interp::new(&m);
         let message = internal_error_of(|| interp.const_val(ConstId(1)));
         assert!(message.contains("integer literal type"), "{message}");
@@ -661,12 +662,14 @@ fn consts_of_recursion(ds: &[u32]) -> Module {
     m.consts = ds
         .iter()
         .enumerate()
-        .map(|(i, d)| ConstDef {
-            value: None,
-            decl: DefId(i as u32),
-            name: format!("D{i}"),
-            ty: u32_(),
-            init: call(0, vec![int(IntKind::U32, *d as i128)]),
+        .map(|(i, d)| {
+            ConstDef::new(
+                format!("D{i}"),
+                u32_(),
+                sp(),
+                DefId(i as u32),
+                ConstInit::Expr(call(0, vec![int(IntKind::U32, *d as i128)])),
+            )
         })
         .collect();
     m.fns.push(recursive_fn("g", read_const(0), call(1, vec![n_minus_1()]), Vec::new()));
@@ -1220,13 +1223,7 @@ fn an_unimplemented_std_function_is_unsupported() {
                 // Calls `h`.
                 fn_("k", call(2)),
             ],
-            consts: vec![ConstDef {
-                value: None,
-                decl: onsa_core::DefId(0),
-                name: "G".into(),
-                ty: Types::UNIT,
-                init: gen_(),
-            }],
+            consts: vec![ConstDef::new("G".into(), Types::UNIT, sp(), onsa_core::DefId(0), ConstInit::Expr(gen_()))],
             ..Default::default()
         };
         m.graph = ItemGraph::of(&m);
@@ -1603,4 +1600,42 @@ fn unbound_math_is_an_internal_error() {
         let e = prim(Prim::Math(MathFn::Sin, k), Types::float(k), vec![f32_(0.5)]);
         assert!(internal_error_of(|| eval(e)).contains("without a soft binding"));
     });
+}
+
+#[test]
+fn generated_initializer_and_settled_slots() {
+    on_stack(|| {
+        let mut m = const_chain(1);
+        let id = ConstId(0);
+        let x = int(IntKind::U32, 7);
+        let mut f = recursive_fn("make", x.clone(), x.clone(), vec![]);
+        f.params.clear();
+        f.body = Some(value_block(vec![], x));
+        m.fns.push(f);
+        m.consts[0] = ConstDef::new("K".into(), Types::U32, sp(), DefId(0), ConstInit::Fn(FnId(0)));
+        assert_eq!(Interp::new(&m).const_value(id).map(as_i128), Ok(7));
+        let at = Span::new(FileId(0), 8, 10);
+        m.messages.push("deferred".into());
+        for outcome in [Outcome::Failed, Outcome::Skipped, Outcome::Deferred(Deferred { msg: MsgId(0), at })] {
+            let mut m = m.clone();
+            m.settle(id, outcome);
+            let i = Interp::new(&m);
+            if matches!(outcome, Outcome::Deferred(_)) {
+                for _ in 0..2 {
+                    let p = panic_of(i.const_value(id).unwrap_err());
+                    assert_eq!((p.span, p.message.as_str()), (at, "deferred"));
+                }
+            } else {
+                internal_error_of(|| i.const_value(id));
+            }
+        }
+        let mut values = values::Values::default();
+        let v = values.intern(&m, Types::U32, values::ValueNode::Scalar(42));
+        m.values = values;
+        m.settle(id, Outcome::Value(v));
+        let i = Interp::new(&m);
+        let a = i.const_slot(id).unwrap();
+        assert!(std::rc::Rc::ptr_eq(&a, &i.const_slot(id).unwrap()));
+        assert_eq!(i.const_value(id).map(as_i128), Ok(42));
+    })
 }

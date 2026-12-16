@@ -87,22 +87,22 @@ fn packed_and_repeated_integers() {
     assert_eq!(v.scalar(c, 0), 128);
     assert_eq!(v.scalar(d, 1), u64::MAX);
     for id in [neg, a, b] {
-        assert_eq!(v.int_range(&m.tys, id), Some((-1, -1)));
+        assert_eq!(v.int_ranges(&m.tys)(id), Some((-1, -1)));
     }
-    assert_eq!(v.int_range(&m.tys, c), Some((-128, 127)));
-    assert_eq!(v.int_range(&m.tys, d), Some((0, u64::MAX as i128)));
+    assert_eq!(v.int_ranges(&m.tys)(c), Some((-128, 127)));
+    assert_eq!(v.int_ranges(&m.tys)(d), Some((0, u64::MAX as i128)));
     let grid = m.tys.intern(TyKind::Array(two, 2));
     let both = v.intern(&m, grid, Parts(Box::new([b, c])));
     let same = v.intern(&m, grid, Parts(Box::new([c, c])));
     assert_eq!(v.node(same), &Repeat(c, 2));
-    assert_eq!(v.int_range(&m.tys, both), Some((-128, 127)));
+    assert_eq!(v.int_ranges(&m.tys)(both), Some((-128, 127)));
     assert!(c.0 < both.0);
     let single = m.tys.intern(TyKind::Array(two, 1));
     let nested = v.intern(&m, single, Parts(Box::new([c])));
     assert_eq!(v.node(nested), &Parts(Box::new([c])));
     let empty = m.tys.intern(TyKind::Array(i, 0));
     let none = v.intern(&m, empty, b32(&[]));
-    assert_eq!(v.int_range(&m.tys, none), None);
+    assert_eq!(v.int_ranges(&m.tys)(none), None);
     assert!(v.facts().all_zero(none));
 }
 
@@ -133,7 +133,7 @@ fn canonical_nan_and_signed_zero() {
         assert!(facts.all_zero(zero));
         assert!(!facts.all_zero(mixed));
         assert_eq!(v.scalar(mixed, 1), negative_zero);
-        assert_eq!(v.int_range(&m.tys, zero), None);
+        assert_eq!(v.int_ranges(&m.tys)(zero), None);
     }
 }
 
@@ -157,4 +157,32 @@ fn fields_and_functions() {
     assert!(v.fns(a, &mut seen).is_empty());
     assert_eq!(v.fns(b, &mut seen), [FnId(2)]);
     assert!(v.fns(x, &mut seen).is_empty());
+}
+
+#[test]
+fn settled_values_are_written_once_and_dumped_without_recursion() {
+    use crate::{ConstDef, ConstId, ConstInit, DefId, Expr, ExprKind, Lit, Outcome};
+    let mut m = Module::default();
+    let mut values = Values::default();
+    let at = Span::new(FileId(0), 1, 2);
+    let id = ConstId(0);
+    let mut ty = m.tys.intern(TyKind::Array(Types::U32, 1_000_000));
+    let n = values.intern(&m, Types::U32, Scalar(7));
+    let mut v = values.intern(&m, ty, Repeat(n, 1_000_000));
+    for _ in 0..5000 {
+        ty = aggregate(&mut m, TypeDefKind::Struct { fields: vec![("x".into(), ty)] });
+        v = values.intern(&m, ty, Parts(Box::new([v])));
+    }
+    m.values = values;
+    let init = ConstInit::Expr(Expr::new(ty, at, ExprKind::Lit(Lit::Unit)));
+    m.consts.push(ConstDef::new("K".into(), ty, at, DefId(0), init));
+    m.settle(id, Outcome::Value(v));
+    assert_eq!(
+        crate::dump_item(&m, "K"),
+        format!("const K: T = {}[7:U32; 1000000]{}\n", "T { x: ".repeat(5000), " }".repeat(5000))
+    );
+    assert!(crate::item_depths(&m).is_empty());
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.settle(id, Outcome::Failed))).unwrap_err();
+    assert_eq!(err.downcast_ref::<internal::InternalBug>().unwrap().span, Some(at));
+    assert_eq!(m.const_value(id), Some(v));
 }

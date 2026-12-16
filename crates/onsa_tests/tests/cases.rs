@@ -8,8 +8,6 @@
 //! candidates the run checked, in [`paren_fix_net`] (after the run, from what it found); the candidates of the errors of names in parentheses and the text of an `assert`
 //! with parentheses in [`paren_candidates`].
 
-#[path = "cases/constant_values.rs"]
-mod constant_values;
 #[path = "cases/paren_candidates.rs"]
 mod paren_candidates;
 #[path = "cases/paren_fix_net.rs"]

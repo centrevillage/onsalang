@@ -39,8 +39,8 @@ impl Reach {
             }
         }
         for &c in &self.consts {
-            if m.const_(c).value.is_none() {
-                walk_expr(&m.const_(c).init, f);
+            if let Some(e) = m.const_(c).init_expr() {
+                walk_expr(e, f);
             }
         }
     }

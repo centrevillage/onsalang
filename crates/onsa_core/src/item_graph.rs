@@ -66,8 +66,10 @@ impl ItemGraph {
         }
         for c in &m.consts[cs..] {
             let mut item = Item::new(self);
-            if c.value.is_none() {
-                item.expr(&c.init);
+            match c.init() {
+                Some(ConstInit::Expr(e)) => item.expr(e),
+                Some(ConstInit::Fn(g)) => item.function(*g, Kind::Calls, c.span),
+                None => {}
             }
             let (out, uses) = item.finish();
             self.out.push(out);
@@ -104,7 +106,7 @@ impl ItemGraph {
         if let Some(m) = evaluated {
             roots.resize(self.out.len(), None);
             for (&node, c) in self.const_node.iter().zip(&m.consts) {
-                roots[node as usize] = c.value;
+                roots[node as usize] = c.value();
             }
         }
         while let Some(node) = stack.pop() {

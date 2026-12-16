@@ -150,7 +150,7 @@ fn the_initializer_of_a_const_is_not_in_the_normal_form() {
         ExprKind::Binary { op: BinOp::BitXor, overflow: Overflow::Checked, lhs: Box::new(n(1)), rhs: Box::new(form) },
     );
     let mut m = Module::default();
-    m.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "K".into(), ty: Types::U32, init });
+    m.consts.push(ConstDef::new("K".into(), Types::U32, init.span, onsa_sema::DefId(0), ConstInit::Expr(init)));
     m.fill_all_facts();
     assert_eq!(verify_form(&m, Form::Normal), Ok(()));
 }

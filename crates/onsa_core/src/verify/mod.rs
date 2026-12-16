@@ -151,10 +151,27 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             process: false,
             known: false,
             name: c.name.clone(),
-            at: Some(c.init.span),
+            at: Some(c.span),
         };
-        v.expr(&c.init)?;
-        v.same(c.init.ty, c.ty, "const initializer")?;
+        let ty = match c.init() {
+            Some(ConstInit::Expr(e)) => {
+                v.expr(e)?;
+                e.ty
+            }
+            Some(ConstInit::Fn(g)) => {
+                let f = v.callee(*g)?;
+                if !f.params.is_empty() {
+                    return Err(v.err(Rule::V01, "const initializer with parameters"));
+                }
+                f.ret
+            }
+            None => match *c.outcome().unwrap() {
+                Outcome::Value(root) => m.values.ty(root),
+                Outcome::Failed => return Err(v.err(Rule::V01, "failed constant")),
+                Outcome::Skipped | Outcome::Deferred(_) => continue,
+            },
+        };
+        v.same(ty, c.ty, "const initializer")?;
     }
     // The generated `process` of each flow, marked once (V-25).
     let mut process = vec![false; m.fns.len()];

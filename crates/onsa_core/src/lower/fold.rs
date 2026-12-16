@@ -205,7 +205,7 @@ impl Folder<'_> {
             ExprKind::Lit(Lit::Char(c)) => Some(i128::from(u32::from(*c))),
             ExprKind::Const(c) => {
                 let def = self.consts.get(c.0 as usize)?;
-                let Some(v) = def.value else { return self.constant_at(&def.init, depth + 1) };
+                let Some(v) = def.value() else { return self.constant_at(def.init_expr()?, depth + 1) };
                 let crate::values::ValueNode::Scalar(bits) = *self.values.node(v) else { return None };
                 match self.tys.kind(def.ty) {
                     TyKind::Int(k) => Some(crate::values::integer(*k, bits)),

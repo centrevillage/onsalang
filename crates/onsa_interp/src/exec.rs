@@ -271,7 +271,7 @@ impl<'m> Interp<'m> {
     pub(super) fn eval(&self, f: &mut Frame, e: &Expr) -> R<Value> {
         let span = e.span;
         match &e.kind {
-            ExprKind::Lit(l) => self.eval_lit(l, e),
+            ExprKind::Lit(l) => Ok(self.eval_lit(l, e.ty, e.span)),
             ExprKind::Local(l) => self.eval_local(f, *l, span),
             ExprKind::Const(c) => self.const_val(*c),
             ExprKind::Unset => Ok(unset(self.m, &self.states, e.ty)),
@@ -433,18 +433,18 @@ impl<'m> Interp<'m> {
     }
 
     #[inline(never)]
-    fn eval_lit(&self, l: &Lit, e: &Expr) -> R<Value> {
-        Ok(match l {
-            Lit::Int(n) => match self.kind(e.ty) {
+    pub(super) fn eval_lit(&self, l: &Lit, ty: onsa_core::CTy, at: Span) -> Value {
+        match l {
+            Lit::Int(n) => match self.kind(ty) {
                 TyKind::Int(k) => int_value(*k, *n),
-                _ => internal(e.span, "integer literal type"),
+                _ => internal(at, "integer literal type"),
             },
             Lit::F32(x) => Value::F32(*x),
             Lit::F64(x) => Value::F64(*x),
             Lit::Bool(b) => Value::Bool(*b),
             Lit::Char(c) => Value::Char(*c),
             Lit::Unit => Value::Unit,
-        })
+        }
     }
 
     /// The value at `p`; of a whole local, its slot of the frame is then

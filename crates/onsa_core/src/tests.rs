@@ -1133,7 +1133,7 @@ fn a_shown_assert_holds_its_values_and_binds_an_effect_in_order() {
     assert!(left < right, "the left is bound before the call:\n{text}");
     let k = m.consts.iter().find(|c| c.name.ends_with(".K")).expect("K");
     let mut panics = Vec::new();
-    crate::walk::walk_expr(&k.init, &mut |e| {
+    crate::walk::walk_expr(k.init_expr().unwrap(), &mut |e| {
         if let ExprKind::Panic { shown, .. } = &e.kind {
             panics.push(shown.len());
         }
@@ -1460,4 +1460,49 @@ const BOTH: (F32, F64) = pick(true, 1.0, 1.0)
         assert_eq!(plain.moves.len(), 1);
         assert_eq!(bound.moves.len(), plain.moves.len());
     });
+}
+
+#[test]
+fn const_function_and_non_value_outcomes() {
+    let mut m = core("const K: U32 = 2\nfn make() -> U32 { 4 }\npub fn read() -> U32 { K }\n");
+    let index = |name| FnId(m.fns.iter().position(|f| f.name == name).unwrap() as u32);
+    let (make, read) = (index("t.make"), index("t.read"));
+    let id = ConstId(0);
+    let c = &mut m.consts[0];
+    let at = c.span;
+    *c = ConstDef::new(c.name.clone(), c.ty, at, c.decl, ConstInit::Fn(make));
+    assert!(crate::reach(&m, &[read]).fns.contains(&make));
+    verify(&m).unwrap();
+    assert_eq!(crate::dump_item(&m, "t.K"), "const t.K: U32 = t.make()\n");
+    assert_eq!(crate::bounds::const_intervals(&m), [None]);
+    assert_eq!(m.const_u32(id), None);
+    let mut wrong = m.clone();
+    wrong.consts[0].ty = Types::BOOL;
+    assert_eq!(verify(&wrong).unwrap_err().fn_name, "t.K");
+    let mut values = crate::values::Values::default();
+    let v = values.intern(&m, Types::U32, crate::values::ValueNode::Scalar(4));
+    wrong.values = values.clone();
+    wrong.settle(id, Outcome::Value(v));
+    assert_eq!(verify(&wrong).unwrap_err().fn_name, "t.K");
+    let mut done = m.clone();
+    done.values = values;
+    done.settle(id, Outcome::Value(v));
+    verify(&done).unwrap();
+    assert_eq!(done.const_u32(id), Some(Ok(4)));
+    assert_eq!(crate::bounds::const_intervals(&done), [Some(crate::bounds::Iv { lo: 4, hi: 4 })]);
+    m.messages.push("oops".into());
+    for (outcome, text) in [
+        (Outcome::Skipped, "<skipped>"),
+        (Outcome::Deferred(Deferred { at, msg: MsgId(0) }), "panic \"oops\""),
+        (Outcome::Failed, "<failed>"),
+    ] {
+        let mut m = m.clone();
+        m.settle(id, outcome);
+        assert_eq!(crate::dump_item(&m, "t.K"), format!("const t.K: U32 = {text}\n"));
+        assert!(!crate::reach(&m, &[read]).fns.contains(&make));
+        assert_eq!(crate::bounds::const_intervals(&m), [None]);
+        let failed = matches!(outcome, Outcome::Failed);
+        assert_eq!(m.const_u32(id), failed.then_some(Err(())));
+        assert_eq!(verify(&m).is_err(), failed);
+    }
 }

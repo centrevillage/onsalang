@@ -120,7 +120,7 @@ fn lowering_runs_the_verifier_once() {
 fn a_broken_const_is_reported_at_the_const_stage() {
     let (_, mut m) = core();
     let c = m.consts.iter_mut().find(|c| c.name == "t.K").expect("t.K");
-    c.init = bool_lit(c.init.span);
+    *c = onsa_core::ConstDef::new(c.name.clone(), c.ty, c.span, c.decl, onsa_core::ConstInit::Expr(bool_lit(c.span)));
 
     let v = onsa_driver::verify_core(&m, CoreStage::Consts).expect_err("the verifier accepts a broken Core");
     assert_eq!(v.stage, CoreStage::Consts);
@@ -407,17 +407,15 @@ fn of_a_core_too_deep_the_e0200s_come_first() {
     assert!(rendered.contains("error[E0200]") && !rendered.contains("V-22"), "{rendered}");
 }
 
-/// The build-time evaluation that writes a value past the limit is
-/// rejected at its stage, with no Core of the item (and no C).
+/// An evaluated value is in the flat table, outside the depth of the Core
+/// (R-319): a chain of `const`s whose values nest past the limit builds.
+/// The limit of the values themselves comes with the evaluator (S-1353, W9-11).
 #[test]
-fn a_const_the_build_evaluates_too_deep_is_rejected_at_its_stage() {
+fn a_value_the_build_evaluates_may_nest_deeper_than_the_core() {
     let n = onsa_core::CORE_DEPTH_LIMIT as usize;
-    assert_eq!(lowered(const_chain(n - 2, false), true).0, "");
-    let (rendered, _) = lowered(const_chain(n - 1, false), true);
-    for part in ["internal error", "the build-time `const` evaluation", "V-22", "`m.C0`"] {
-        assert!(rendered.contains(part), "`{part}` missing from:\n{rendered}");
+    for levels in [n - 2, n - 1, n + 64] {
+        assert_eq!(lowered(const_chain(levels, false), true).0, "", "{levels} levels");
     }
-    assert!(!rendered.contains("Core of the item"), "{rendered}");
 }
 
 /// The form the user accepted (W8-02, R-319): a chain of `const`s past the

@@ -193,21 +193,6 @@ impl Values {
         }
     }
 
-    /// Mark descendants backwards, then read them once in id order.
-    fn members(&self, v: ValueId) -> impl Iterator<Item = ValueId> {
-        let mut used = vec![false; v.0 as usize + 1];
-        used[v.0 as usize] = true;
-        for i in (0..=v.0).rev() {
-            if !used[i as usize] {
-                continue;
-            }
-            for x in self.node(ValueId(i)).children() {
-                used[x.0 as usize] = true;
-            }
-        }
-        (0..).zip(used).filter_map(|(i, b)| b.then_some(ValueId(i)))
-    }
-
     pub fn scalar(&self, v: ValueId, i: usize) -> u64 {
         let Scalars(xs) = self.node(v) else { invalid() };
         xs.get(i)
@@ -244,28 +229,45 @@ impl Values {
         facts
     }
 
-    /// An integer or the extrema of the elements of a (possibly nested)
-    /// integer array. Empty arrays have no range.
-    pub fn int_range(&self, tys: &Types, v: ValueId) -> Option<(i128, i128)> {
-        let mut t = self.ty(v);
-        while let TyKind::Array(elem, _) = tys.kind(t) {
-            t = *elem;
+    /// Integer extrema for all roots in one child-first pass. Only array
+    /// nodes inherit a range; an empty array has none.
+    pub fn int_ranges(&self, tys: &Types) -> impl std::ops::Fn(ValueId) -> Option<(i128, i128)> {
+        let mut ranges = Vec::with_capacity(self.nodes.len());
+        let join = |(a, b): (i128, i128), (x, y): (i128, i128)| (a.min(x), b.max(y));
+        for (&ty, node) in self.tys.iter().zip(&self.nodes) {
+            let range = match (tys.kind(ty), node) {
+                (TyKind::Int(k), Scalar(bits)) => {
+                    let x = integer(*k, *bits);
+                    Some((x, x))
+                }
+                (TyKind::Array(e, _), Scalars(xs)) => match tys.kind(*e) {
+                    TyKind::Int(k) => (0..xs.len())
+                        .map(|i| {
+                            let x = integer(*k, xs.get(i));
+                            (x, x)
+                        })
+                        .reduce(join),
+                    _ => None,
+                },
+                (TyKind::Array(..), _) => node.children().iter().filter_map(|v| ranges[v.0 as usize]).reduce(join),
+                _ => None,
+            };
+            ranges.push(range);
         }
-        let TyKind::Int(k) = tys.kind(t) else { return None };
-        let mut range = None;
-        let mut add = |bits: u64| {
-            let n = integer(*k, bits);
-            let (lo, hi) = range.get_or_insert((n, n));
-            *lo = (*lo).min(n);
-            *hi = (*hi).max(n);
-        };
-        for x in self.members(v) {
-            match self.node(x) {
-                Scalar(b) => add(*b),
-                Scalars(xs) => (0..xs.len()).for_each(|i| add(xs.get(i))),
-                _ => {}
-            }
-        }
-        range
+        move |v| ranges[v.0 as usize]
+    }
+}
+
+/// Decode a validated scalar, including an element of a packed array.
+pub fn literal(ty: CTy, bits: u64) -> crate::Lit {
+    use crate::Lit;
+    match Types::builtin(ty) {
+        Some(TyKind::Int(k)) => Lit::Int(integer(*k, bits)),
+        Some(TyKind::Float(FloatKind::F32)) => Lit::F32(f32::from_bits(bits as u32)),
+        Some(TyKind::Float(FloatKind::F64)) => Lit::F64(f64::from_bits(bits)),
+        Some(TyKind::Bool) => Lit::Bool(bits != 0),
+        Some(TyKind::Char) => Lit::Char(char::from_u32(bits as u32).unwrap()),
+        Some(TyKind::Unit) => Lit::Unit,
+        _ => invalid(),
     }
 }

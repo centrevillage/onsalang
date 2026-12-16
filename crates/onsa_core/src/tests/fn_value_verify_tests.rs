@@ -300,7 +300,7 @@ fn a_closure_type_where_it_may_not_be_is_rejected() {
     let mut konst = base();
     let ptr = konst.fns[F].locals[Q as usize].ty;
     let init = x(c, ExprKind::AsClosure(Box::new(x(ptr, ExprKind::FnRef(INC)))));
-    konst.consts.push(ConstDef { value: None, decl: onsa_sema::DefId(0), name: "K".into(), ty: c, init });
+    konst.consts.push(ConstDef::new("K".into(), c, init.span, onsa_sema::DefId(0), ConstInit::Expr(init)));
     rejected(konst, Rule::V32, "a `const` of a `Closure` type");
     let mut ret = base();
     ret.fns.push(def("r", &[(Mode::Borrow, c)], Vec::new(), c, block(Vec::new(), local(c, 0))));

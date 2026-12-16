@@ -1,7 +1,7 @@
 //! Compile-time evaluation of the verified Core (§6.6).
 
 use onsa_core::values::{ScalarBits, ValueId, ValueNode, Values};
-use onsa_core::{CTy, ConstDef, Expr, ExprKind, FloatKind, IntKind, Lit, Module, TyKind, TypeDefKind, Types};
+use onsa_core::{CTy, ConstDef, ConstId, FloatKind, IntKind, Module, Outcome, TyKind, Types};
 use onsa_diag::{Code, Diagnostic, Stage, unsupported::Feature};
 
 use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports, std_fns::unsupported_at};
@@ -10,8 +10,7 @@ use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports
 /// Pass its `const_cycles` result (failed instances and diagnostics).
 /// Each remaining initializer is an entry at depth zero (§12.5).
 /// Keep the original module for all reads
-/// until the interpreter has finished. Keep literal trees alongside the
-/// recorded values until the readers have moved to the table.
+/// until the interpreter has finished.
 pub fn evaluate(
     module: &mut Module,
     (mut failed, mut diagnostics): (Vec<bool>, Vec<Diagnostic>),
@@ -26,14 +25,14 @@ pub fn evaluate(
     }
     let mut table = Values::default();
     let interp = Interp::new(module);
-    let mut values = Vec::with_capacity(module.consts.len());
+    let mut outcomes = vec![Outcome::Failed; module.consts.len()];
     let mut seen = vec![false; module.consts.len()];
     for id in module.graph.const_order() {
         let i = id.0 as usize;
         let Some(c) = module.consts.get(i) else {
             onsa_diag::internal::bug(None, format!("unknown constant {id:?} in evaluation order"));
         };
-        let span = c.init.span;
+        let span = c.span;
         if std::mem::replace(&mut seen[i], true) {
             onsa_diag::internal::bug(Some(span), format!("duplicate constant {id:?} in evaluation order"));
         }
@@ -53,11 +52,7 @@ pub fn evaluate(
         match result {
             Err(Failure::Upstream(_)) => {}
             Ok(slot) => {
-                let value = slot.borrow();
-                let root = record(module, &mut table, c, &value);
-                let e = value_to_expr(module, &value, c.ty, span)
-                    .unwrap_or_else(|| onsa_diag::internal::bug(Some(span), "cannot rebuild recorded constant"));
-                values.push((i, e, root));
+                outcomes[i] = Outcome::Value(record(module, &mut table, c, &slot.borrow()));
             }
             Err(Failure::Panic(p)) => diagnostics.push(Diagnostic::new(
                 Stage::Build,
@@ -71,16 +66,12 @@ pub fn evaluate(
         }
     }
     if let Some(i) = seen.iter().position(|&done| !done) {
-        onsa_diag::internal::bug(
-            Some(module.consts[i].init.span),
-            format!("constant {i} missing from evaluation order"),
-        );
+        onsa_diag::internal::bug(Some(module.consts[i].span), format!("constant {i} missing from evaluation order"));
     }
     drop(interp);
     module.values = table;
-    for (i, e, root) in values {
-        module.consts[i].value = Some(root);
-        module.consts[i].init = e;
+    for (i, outcome) in (0..).zip(outcomes) {
+        module.settle(ConstId(i), outcome);
     }
     (failed, diagnostics)
 }
@@ -93,7 +84,7 @@ fn record(m: &Module, table: &mut Values, c: &ConstDef, root: &Value) -> ValueId
         Read(CTy, &'a Value),
         Finish(CTy, Option<u32>, usize),
     }
-    let invalid = || crate::internal(c.init.span, "unrepresentable constant value");
+    let invalid = || crate::internal(c.span, "unrepresentable constant value");
     let parts = onsa_core::Parts { tys: &m.tys, types: &m.types };
     let mut stack = vec![Work::Read(c.ty, root)];
     let mut ids = Vec::new();
@@ -126,7 +117,7 @@ fn record(m: &Module, table: &mut Values, c: &ConstDef, root: &Value) -> ValueId
                     stack.extend(xs.iter().rev().map(|x| Work::Read(e, x)));
                     continue;
                 }
-                let bits = xs.iter().map(|x| scalar(x, e, c.init.span));
+                let bits = xs.iter().map(|x| scalar(x, e, c.span));
                 Scalars(match m.tys.kind(e) {
                     TyKind::Int(IntKind::I64 | IntKind::U64) | TyKind::Float(FloatKind::F64) => {
                         ScalarBits::B64(bits.collect())
@@ -150,7 +141,7 @@ fn record(m: &Module, table: &mut Values, c: &ConstDef, root: &Value) -> ValueId
                 }
                 continue;
             }
-            _ => Scalar(scalar(v, ty, c.init.span)),
+            _ => Scalar(scalar(v, ty, c.span)),
         };
         ids.push(table.intern(m, ty, node));
     }
@@ -171,50 +162,56 @@ fn scalar(v: &Value, ty: CTy, span: onsa_diag::Span) -> u64 {
     }
 }
 
-/// A literal / aggregate expression with the value `v`.
-fn value_to_expr(m: &Module, v: &Value, ty: CTy, span: onsa_diag::Span) -> Option<Expr> {
-    let lit = |l: Lit| Some(Expr::new(ty, span, ExprKind::Lit(l)));
-    match (v, m.tys.kind(ty)) {
-        (Value::I8(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::I16(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::I32(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::I64(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::U8(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::U16(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::U32(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::U64(x), _) => lit(Lit::Int(*x as i128)),
-        (Value::F32(x), _) => lit(Lit::F32(*x)),
-        (Value::F64(x), _) => lit(Lit::F64(*x)),
-        (Value::Bool(x), _) => lit(Lit::Bool(*x)),
-        (Value::Char(x), _) => lit(Lit::Char(*x)),
-        (Value::Unit, _) => lit(Lit::Unit),
-        (Value::Fn(g), TyKind::FnPtr(_)) => Some(Expr::new(ty, span, ExprKind::FnRef(*g))),
-        (Value::Array(data), &TyKind::Array(elem, _)) => {
-            let xs: Vec<Expr> = match data {
-                ArrayData::F32(xs) => xs.iter().map(|x| Expr::new(elem, span, ExprKind::Lit(Lit::F32(*x)))).collect(),
-                ArrayData::Any(vs) => vs.iter().map(|x| value_to_expr(m, x, elem, span)).collect::<Option<Vec<_>>>()?,
-                ArrayData::Unset(0) => Vec::new(),
-                ArrayData::Unset(_) => return None,
-            };
-            Some(Expr::new(ty, span, ExprKind::Array(xs)))
-        }
-        (Value::Tuple(vs), TyKind::Tuple(ts)) => {
-            let xs = vs.iter().zip(ts).map(|(x, &t)| value_to_expr(m, x, t, span)).collect::<Option<Vec<_>>>()?;
-            Some(Expr::new(ty, span, ExprKind::Tuple(xs)))
-        }
-        (Value::Struct(vs), TyKind::Struct(id)) => {
-            let TypeDefKind::Struct { fields } = &m.ty(*id).kind else { return None };
-            let xs = (0..).zip(vs.iter().zip(fields));
-            let xs =
-                xs.map(|(k, (x, &(_, t)))| Some((k, value_to_expr(m, x, t, span)?))).collect::<Option<Vec<_>>>()?;
-            Some(Expr::new(ty, span, ExprKind::Struct { ty: *id, fields: xs }))
-        }
-        (Value::Enum { tag, fields: vs }, TyKind::Enum(id)) => {
-            let TypeDefKind::Enum { variants } = &m.ty(*id).kind else { return None };
-            let (_, tys) = variants.get(*tag as usize)?;
-            let xs = vs.iter().zip(tys).map(|(x, &t)| value_to_expr(m, x, t, span)).collect::<Option<Vec<_>>>()?;
-            Some(Expr::new(ty, span, ExprKind::Variant { ty: *id, tag: *tag, fields: xs }))
-        }
-        _ => None,
+/// Materialize one root on its first read. Finish aggregates after their children.
+pub(super) fn restore(interp: &Interp, root: ValueId, at: onsa_diag::Span) -> Value {
+    use ValueNode::*;
+    let m = interp.m;
+    let table = &m.values;
+    let scalar = |ty, b| interp.eval_lit(&onsa_core::values::literal(ty, b), ty, at);
+    let mut stack = vec![(root, None)];
+    let mut values = Vec::new();
+    while let Some((v, start)) = stack.pop() {
+        let ty = table.ty(v);
+        let node = table.node(v);
+        let value = match *node {
+            Scalar(b) => scalar(ty, b),
+            Fn(g) if matches!(m.tys.kind(ty), TyKind::Closure(_)) => Value::Closure { fn_: g, caps: [].into() },
+            Fn(g) => Value::Fn(g),
+            Scalars(_) => {
+                let TyKind::Array(e, n) = *m.tys.kind(ty) else { unreachable!() };
+                let bits = (0..n as usize).map(|i| table.scalar(v, i));
+                Value::Array(if e == Types::float(FloatKind::F32) {
+                    ArrayData::F32(bits.map(|b| f32::from_bits(b as u32)).collect())
+                } else {
+                    ArrayData::Any(bits.map(|b| scalar(e, b)).collect())
+                })
+            }
+            Repeat(x, _) if start.is_none() => {
+                stack.push((v, Some(values.len())));
+                stack.push((x, None));
+                continue;
+            }
+            Repeat(_, n) => match values.pop().unwrap() {
+                Value::F32(x) => Value::Array(ArrayData::F32(vec![x; n as usize])),
+                x => Value::Array(ArrayData::Any(vec![x; n as usize])),
+            },
+            Parts(ref xs) | Variant(_, ref xs) => {
+                let Some(start) = start else {
+                    stack.push((v, Some(values.len())));
+                    stack.extend(xs.iter().rev().map(|&x| (x, None)));
+                    continue;
+                };
+                let fields = values.split_off(start);
+                match (node, m.tys.kind(ty)) {
+                    (Variant(tag, _), _) => Value::Enum { tag: *tag, fields },
+                    (_, TyKind::Tuple(_)) => Value::Tuple(fields),
+                    (_, TyKind::Struct(_)) => Value::Struct(fields),
+                    (_, TyKind::Array(..)) => Value::Array(ArrayData::Any(fields)),
+                    _ => crate::internal(at, "invalid constant aggregate"),
+                }
+            }
+        };
+        values.push(value);
     }
+    values.pop().unwrap()
 }

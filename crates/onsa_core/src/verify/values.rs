@@ -39,7 +39,7 @@ pub(super) fn table(m: &Module) -> R<()> {
         }
     }
     if let Some(c) = m.consts.iter().find(|c| clo(c.ty)) {
-        return fail(&c.name, Some(c.init.span), "a `const` of a `Closure` type".into());
+        return fail(&c.name, Some(c.span), "a `const` of a `Closure` type".into());
     }
     for f in &m.fns {
         let env = f.env_split().map(|(_, env)| env);

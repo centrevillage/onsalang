@@ -40,7 +40,7 @@ pub(super) fn table(m: &Module) -> R<()> {
     }
     for c in &m.consts {
         if let Some(e) = out(n, [c.ty]) {
-            return fail(&c.name, Some(c.init.span), e);
+            return fail(&c.name, Some(c.span), e);
         }
     }
     for (&(math, k), &id) in &m.soft {

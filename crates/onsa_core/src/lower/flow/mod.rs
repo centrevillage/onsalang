@@ -749,13 +749,8 @@ fn layout_consts(lw: &mut Lowerer, fd: &FlowDef, state_ty: TypeId, span: Span) -
         let Some(d) = member(fd, name) else { continue };
         let id = ConstId(lw.m.consts.len() as u32);
         let cname = lw.qual_name(d);
-        lw.m.consts.push(ConstDef {
-            value: None,
-            decl: d,
-            name: cname,
-            ty: Types::U32,
-            init: lit(Types::U32, span, Lit::Int(value as i128)),
-        });
+        let init = lit(Types::U32, span, Lit::Int(value as i128));
+        lw.m.consts.push(ConstDef::new(cname, Types::U32, span, d, ConstInit::Expr(init)));
         lw.const_ids.insert((d, Vec::new()), id);
     }
     layout

@@ -30,6 +30,7 @@ mod const_placement_model;
 mod const_reads;
 mod const_unused_panic_commands;
 mod const_values_folded;
+mod const_values_repeat;
 mod conversion_flow_commands;
 mod copy_notes;
 mod decided_notes;

@@ -223,8 +223,99 @@ impl<'a> Dumper<'a> {
         self.out.push_str(": ");
         self.ty(c.ty);
         self.out.push_str(" = ");
-        self.expr(&c.init);
+        match c.init() {
+            Some(ConstInit::Expr(e)) => self.expr(e),
+            Some(ConstInit::Fn(g)) => {
+                self.fn_name(*g);
+                self.out.push_str("()");
+            }
+            None => match *c.outcome().unwrap() {
+                Outcome::Failed => self.out.push_str("<failed>"),
+                Outcome::Skipped => self.out.push_str("<skipped>"),
+                Outcome::Deferred(d) => {
+                    let _ = write!(self.out, "panic {:?}", self.m.messages[d.msg.0 as usize]);
+                }
+                Outcome::Value(v) => self.value(v),
+            },
+        }
         self.out.push('\n');
+    }
+
+    /// Resume a parent at its next field. Space follows depth, even for
+    /// a large array, and a repeat visits its element just once.
+    fn value(&mut self, root: crate::values::ValueId) {
+        use crate::values::{ValueNode::*, literal};
+        let m = self.m;
+        let mut stack = vec![(root, 0)];
+        while let Some((v, i)) = stack.pop() {
+            let ty = m.values.ty(v);
+            match *m.values.node(v) {
+                Scalar(b) => self.literal(ty, &literal(ty, b)),
+                Fn(g) => {
+                    self.out.push_str("fn ");
+                    self.fn_name(g);
+                }
+                Repeat(x, n) => {
+                    if i == 0 {
+                        self.out.push('[');
+                        stack.push((v, 1));
+                        stack.push((x, 0));
+                    } else {
+                        let _ = write!(self.out, "; {n}]");
+                    }
+                }
+                Scalars(_) => {
+                    let TyKind::Array(e, n) = *m.tys.kind(ty) else { unreachable!() };
+                    self.out.push('[');
+                    for j in 0..n as usize {
+                        if j > 0 {
+                            self.out.push_str(", ");
+                        }
+                        self.literal(e, &literal(e, m.values.scalar(v, j)));
+                    }
+                    self.out.push(']');
+                }
+                Parts(ref xs) | Variant(_, ref xs) => {
+                    let (open, close) = match *m.tys.kind(ty) {
+                        TyKind::Struct(id) => {
+                            if i == 0 {
+                                self.out.push_str(&m.ty(id).name);
+                            }
+                            if xs.is_empty() { (" {", "}") } else { (" { ", " }") }
+                        }
+                        TyKind::Enum(id) => {
+                            if i == 0 {
+                                let Variant(tag, _) = *m.values.node(v) else { unreachable!() };
+                                let _ =
+                                    write!(self.out, "{}.{}", m.ty(id).name, Self::variant_name(Some(m.ty(id)), tag));
+                                if xs.is_empty() {
+                                    continue;
+                                }
+                            }
+                            ("(", ")")
+                        }
+                        TyKind::Array(..) => ("[", "]"),
+                        _ => ("(", ")"),
+                    };
+                    if i == 0 {
+                        self.out.push_str(open);
+                    }
+                    let Some(&x) = xs.get(i) else {
+                        self.out.push_str(close);
+                        continue;
+                    };
+                    if i > 0 {
+                        self.out.push_str(", ");
+                    }
+                    if let TyKind::Struct(id) = *m.tys.kind(ty) {
+                        let TypeDefKind::Struct { fields } = &m.ty(id).kind else { unreachable!() };
+                        let _ = write!(self.out, "{}: ", fields[i].0);
+                    }
+                    stack.push((v, i + 1));
+                    stack.push((x, 0));
+                }
+            }
+        }
     }
 
     fn fn_def(&mut self, f: &'a FnDef) {
@@ -474,27 +565,31 @@ impl<'a> Dumper<'a> {
         }
     }
 
+    fn literal(&mut self, ty: CTy, l: &Lit) {
+        match l {
+            Lit::Int(v) => {
+                let _ = write!(self.out, "{v}:");
+                self.ty(ty);
+            }
+            Lit::F32(v) => {
+                let _ = write!(self.out, "{v:?}:F32");
+            }
+            Lit::F64(v) => {
+                let _ = write!(self.out, "{v:?}:F64");
+            }
+            Lit::Bool(b) => {
+                let _ = write!(self.out, "{b}");
+            }
+            Lit::Char(c) => {
+                let _ = write!(self.out, "{c:?}");
+            }
+            Lit::Unit => self.out.push_str("()"),
+        }
+    }
+
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Lit(l) => match l {
-                Lit::Int(v) => {
-                    let _ = write!(self.out, "{v}:");
-                    self.ty(e.ty);
-                }
-                Lit::F32(v) => {
-                    let _ = write!(self.out, "{v:?}:F32");
-                }
-                Lit::F64(v) => {
-                    let _ = write!(self.out, "{v:?}:F64");
-                }
-                Lit::Bool(b) => {
-                    let _ = write!(self.out, "{b}");
-                }
-                Lit::Char(c) => {
-                    let _ = write!(self.out, "{c:?}");
-                }
-                Lit::Unit => self.out.push_str("()"),
-            },
+            ExprKind::Lit(l) => self.literal(e.ty, l),
             ExprKind::Local(l) => self.local(*l),
             ExprKind::Const(c) => match self.m.consts.get(c.0 as usize) {
                 Some(def) => {

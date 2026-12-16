@@ -467,7 +467,7 @@ mod tests {
         let analyzed = analyze_loaded(&mut loaded).unwrap();
         assert!(analyzed.diagnostics.is_empty());
         let module = lower_evaluated(&analyzed, Purpose::Check).unwrap();
-        assert!(matches!(module.consts[0].init.kind, onsa_core::ExprKind::Lit(onsa_core::Lit::Int(4))));
+        assert_eq!(module.const_u32(onsa_core::ConstId(0)), Some(Ok(4)));
     }
 
     /// §12.5, §6.6: charge the leaves of each element before allocation.
