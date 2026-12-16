@@ -14,6 +14,10 @@ pub(super) enum Cont<'m> {
     Hi(&'m Stmt, &'m Expr),
     Select(&'m Expr),
     Children(&'m Expr, usize),
+    Project(Box<Pending<'m>>),
+    WriteFields(&'m Place, Span),
+    Temporary(&'m Expr),
+    Element(&'m Expr),
     DropAfter(&'m Place, bool),
 }
 
@@ -55,15 +59,17 @@ impl<'m> Machine<'_, 'm> {
             }
             Break(n) => Err(Signal::Break(*n)),
             Continue(n) => Err(Signal::Continue(*n)),
-            Drop { place, when, via } => {
-                let paired = onsa_core::walk::overwritten(&b.stmts, k);
-                if let Some((g, v)) = self.it.start_drop(self.frame(), place, *when, *via, s.span, paired)? {
-                    self.tasks.push(Task::Cont(Cont::DropAfter(place, paired)));
-                    return self.call(g, vec![ArgVal::Val(v)], s.span);
+            Drop { place, when, .. } => {
+                if !Interp::should_drop(self.frame(), place, *when) {
+                    return Ok(());
                 }
-                Ok(())
+                let paired = onsa_core::walk::overwritten(&b.stmts, k);
+                self.place(place, s.span, Use::Statement(s, paired))
             }
-            Alias(..) | Assign(..) => self.it.exec(self.frame(), s, false),
+            // Only indices and their checks precede the RHS (§3.5). For fields
+            // alone the RHS can restore a moved root before the write.
+            Assign(p, e) if !p.indexed() => self.after(Cont::WriteFields(p, s.span), e),
+            Alias(_, p) | Assign(p, _) => self.place(p, s.span, Use::Statement(s, false)),
         }
     }
 
@@ -98,6 +104,15 @@ impl<'m> Machine<'_, 'm> {
             Cont::Hi(s, hi) => return self.after(Cont::Statement(s), hi),
             Cont::Select(e) => return self.select(e),
             Cont::Children(e, k) => return self.children(e, k),
+            Cont::WriteFields(p, span) => return self.place(p, span, Use::Write),
+            Cont::Project(p) => return self.indexed(*p),
+            Cont::Temporary(e) => return self.temporary(e),
+            Cont::Element(e) => {
+                let onsa_core::ExprKind::Index { index, bounds, .. } = &e.kind else { unreachable!() };
+                let i = int_of(&self.pop(), IntKind::U32, index.span) as u32;
+                let v = self.it.index_value(self.pop(), i, *bounds, e.span)?;
+                self.push(v);
+            }
             Cont::DropAfter(p, paired) => {
                 self.pop();
                 Interp::finish_drop(self.frame(), p, paired);
@@ -115,7 +130,11 @@ impl<'m> Machine<'_, 'm> {
                 self.frame().locals[l.0 as usize] = Some(Loc::Slot(slot(v)));
                 self.frame().part(*l, false);
             }
-            Assign(p, _) => return self.it.assign(self.frame(), p, v, span),
+            Assign(Place::Local(l), _) => return self.it.assign_local(self.frame(), *l, v, span),
+            Assign(..) => {
+                let Some(Operand::Place(r)) = self.ops.pop() else { unreachable!() };
+                return self.it.write(&r, v, span);
+            }
             Return(_) => return Err(Signal::Return(v)),
             Leave(_) => return Err(Signal::Leave(v)),
             While(cond, body) => {

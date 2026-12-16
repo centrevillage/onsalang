@@ -106,11 +106,15 @@ impl<'m> Interp<'m> {
                 self.project_payload(r, *tag, *i, span)
             }
             // The alt its choice numbers (V-35), of the choosing statements of its arm.
-            Place::Pick { choice, alts } => match alts.get(self.eval_u32(f, choice)? as usize) {
-                Some(a) => self.resolve_place(f, a, span),
-                None => internal(span, "the choice of a `Pick` past its alts"),
-            },
+            Place::Pick { choice, alts } => {
+                let p = Self::pick(alts, self.eval_u32(f, choice)?, span);
+                self.resolve_place(f, p, span)
+            }
         }
+    }
+
+    pub(super) fn pick(alts: &[Place], i: u32, span: Span) -> &Place {
+        alts.get(i as usize).unwrap_or_else(|| internal(span, "the choice of a `Pick` past its alts"))
     }
 
     /// The place `e` reads, with nothing of it copied (W8-04 U9): of a

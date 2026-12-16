@@ -36,7 +36,7 @@ impl<'m> Machine<'_, 'm> {
     }
 
     #[inline]
-    fn leaf(&mut self, e: &Expr) -> R<Option<Value>> {
+    pub(super) fn leaf(&mut self, e: &Expr) -> R<Option<Value>> {
         use ExprKind::*;
         let v = match &e.kind {
             Lit(l) => self.it.eval_lit(l, e.ty, e.span),
@@ -109,7 +109,12 @@ impl<'m> Machine<'_, 'm> {
                     out: Vec::with_capacity(*n as usize),
                 }));
             }
-            _ => {
+            Move(p) | Dup(p) => return self.place(p, e.span, Use::Read(e)),
+            Field { base, .. } | Index { base, .. } | Payload { base, .. } | Tag(base) | SpanOf(base) => {
+                return self.chain(base, Use::Read(e));
+            }
+            Lit(_) | Local(_) | Const(_) | FnRef(_) => unreachable!(),
+            Prim { .. } => {
                 let v = self.it.eval(self.frame(), e)?;
                 self.push(v);
             }
@@ -220,15 +225,16 @@ impl<'m> Machine<'_, 'm> {
             };
             let Some((x, mode)) = next else { break };
             k += 1;
-            if let Some(p) = mode.and_then(|m| self.it.arg_place(m, x)) {
-                let pr = self.it.resolve_place(self.frame(), &p, x.span)?;
-                self.ops.push(Operand::Arg(ArgVal::Place(pr)));
+            if mode.is_some_and(|m| self.it.by_place(m, x)) {
+                self.chain(x, Use::Argument(e, k))?;
             } else {
                 self.child(x)?;
                 if self.current.is_some() {
                     self.tasks.push(Task::Cont(Cont::Children(e, k)));
-                    return Ok(());
                 }
+            }
+            if self.current.is_some() {
+                return Ok(());
             }
         }
         self.assemble(e, k)
@@ -285,7 +291,7 @@ impl<'m> Machine<'_, 'm> {
             .drain(self.ops.len() - k..)
             .map(|op| match op {
                 Operand::Val(v) => ArgVal::Val(v),
-                Operand::Arg(a) => a,
+                Operand::Place(r) => ArgVal::Place(r),
                 Operand::Shown(_) => unreachable!(),
             })
             .collect()

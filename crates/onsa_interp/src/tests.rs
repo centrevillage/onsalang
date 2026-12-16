@@ -389,6 +389,8 @@ enum Level {
     Add,
     /// `[x][0]`.
     ArrayIndex,
+    /// A primitive argument still on the recursive evaluator.
+    Min,
     /// `(x, 0).0`.
     TupleField,
     /// `{ let k = A(x); match k { A(v) => v } }` (an enum `E { A(U32) }`).
@@ -406,6 +408,7 @@ fn recursion_under(level: Level, levels: usize) -> Module {
     for i in 0..levels {
         deep = match level {
             Level::Add => bin(BinOp::Add, Overflow::Checked, int(IntKind::U32, 0), deep),
+            Level::Min => prim(Prim::IntMin(IntKind::U32), u32_(), vec![deep, int(IntKind::U32, 0)]),
             Level::ArrayIndex => {
                 let arr = Expr::new(ty(TyKind::Array(u32_(), 1)), sp(), ExprKind::Array(vec![deep]));
                 Expr::new(
@@ -565,7 +568,7 @@ fn heavy_measure_the_stack_of_calls_and_levels() {
 fn the_safety_net_stops_with_an_internal_error() {
     on_stack(|| {
         // Only the fallback still uses the native stack per call.
-        let m = recursion_under(Level::ArrayIndex, 4);
+        let m = recursion_under(Level::Min, 4);
         let interp = Interp::new(&m);
         let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (16 << 10), || {
             internal_error_of(|| interp.call(FnId(0), vec![Value::U32(crate::MAX_CALL_DEPTH)]))
@@ -706,7 +709,7 @@ fn an_internal_error_leaves_the_interpreter_as_it_was() {
     on_stack(|| {
         let mut m = consts_of_recursion(&[crate::MAX_CALL_DEPTH - 1]);
         // Keep the recursion on the fallback to exercise the safety net.
-        m.fns[0] = recursion_under(Level::ArrayIndex, 64).fns.remove(0);
+        m.fns[0] = recursion_under(Level::Min, 64).fns.remove(0);
         let interp = Interp::new(&m);
         // Stop in the initializer, then retry on the full stack.
         let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (512 << 10), || {

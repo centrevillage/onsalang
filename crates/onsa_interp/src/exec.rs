@@ -11,7 +11,7 @@ use onsa_core::{
 use onsa_diag::Span;
 
 use crate::numeric::{bool_of, int_kind_of, int_of, mismatch};
-use crate::place::{ArgVal, Frame, Leaf, Loc, written};
+use crate::place::{ArgVal, Frame, Leaf, Loc, PlaceRef, SeqRef, written};
 use crate::value::{ArrayData, SpanRef, Value, int_value, show_as, slot, unset};
 use crate::{Failure, Interp, Panic, R, Signal, internal, out_of_range};
 
@@ -63,11 +63,19 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn exec_drop(&self, f: &mut Frame, p: &Place, (when, via): (DropWhen, Option<FnId>), at: (Span, bool)) -> R<()> {
         let (span, paired) = at;
-        if let Some((g, v)) = self.start_drop(f, p, when, via, span, paired)? {
+        if !Self::should_drop(f, p, when) {
+            return Ok(());
+        }
+        let r = self.resolve_place(f, p, span)?;
+        if let Some((g, v)) = self.start_drop(f, p, r, via, span, paired)? {
             drop(self.call_with(g, vec![ArgVal::Val(v)], span)?);
             Self::finish_drop(f, p, paired);
         }
         Ok(())
+    }
+
+    pub(super) fn should_drop(f: &Frame, p: &Place, when: DropWhen) -> bool {
+        when != DropWhen::IfLive || f.whole(p.root())
     }
 
     /// Finish a leaf here. For parts, leave the place live until the call returns.
@@ -75,15 +83,11 @@ impl<'m> Interp<'m> {
         &self,
         f: &mut Frame,
         p: &Place,
-        when: DropWhen,
+        r: PlaceRef,
         via: Option<FnId>,
         span: Span,
         paired: bool,
     ) -> R<Option<(FnId, Value)>> {
-        if when == DropWhen::IfLive && !f.whole(p.root()) {
-            return Ok(None);
-        }
-        let r = self.resolve_place(f, p, span)?;
         match (via, self.read(&r, span)?) {
             (Some(g), v) => return Ok(Some((g, v))),
             (None, Value::Buf(b)) => {
@@ -172,22 +176,22 @@ impl<'m> Interp<'m> {
             return self.write(&r, v, span);
         }
         let v = self.eval(f, e)?;
-        self.assign(f, p, v, span)
+        if let Place::Local(l) = p {
+            return self.assign_local(f, *l, v, span);
+        }
+        let r = self.resolve_place(f, p, span)?;
+        self.write(&r, v, span)
     }
 
-    pub(super) fn assign(&self, f: &mut Frame, p: &Place, v: Value, span: Span) -> R<()> {
+    pub(super) fn assign_local(&self, f: &mut Frame, l: LocalId, v: Value, span: Span) -> R<()> {
         // A whole local gone (moved or dropped) is defined again, as by a
         // `let`; one taken by a path is whole again.
-        if let Place::Local(l) = p {
-            f.part(*l, false);
-        }
-        if let Place::Local(l) = p
-            && f.locals[l.0 as usize].is_none()
-        {
+        f.part(l, false);
+        if f.locals[l.0 as usize].is_none() {
             f.locals[l.0 as usize] = Some(Loc::Slot(slot(v)));
             return Ok(());
         }
-        let r = self.resolve_place(f, p, span)?;
+        let r = self.local_place(f, l, span)?;
         self.write(&r, v, span)
     }
 
@@ -274,15 +278,16 @@ impl<'m> Interp<'m> {
     /// by address ([`Mode::by_address`]), in the normal form, and an `inout`
     /// always (written through, a span too).
     fn eval_arg(&self, f: &mut Frame, mode: Mode, e: &Expr) -> R<ArgVal> {
-        match self.arg_place(mode, e) {
-            Some(p) => Ok(ArgVal::Place(self.resolve_place(f, &p, e.span)?)),
-            None => Ok(ArgVal::Val(self.eval(f, e)?)),
+        if self.by_place(mode, e)
+            && let Some(p) = e.as_place()
+        {
+            return Ok(ArgVal::Place(self.resolve_place(f, &p, e.span)?));
         }
+        Ok(ArgVal::Val(self.eval(f, e)?))
     }
 
-    pub(super) fn arg_place(&self, mode: Mode, e: &Expr) -> Option<Place> {
-        let by_place = mode == Mode::Inout || (self.m.form == Form::Normal && mode.by_address(&self.m.tys, e.ty));
-        if by_place { e.as_place() } else { None }
+    pub(super) fn by_place(&self, mode: Mode, e: &Expr) -> bool {
+        mode == Mode::Inout || (self.m.form == Form::Normal && mode.by_address(&self.m.tys, e.ty))
     }
 
     /// The values of `xs`, in order.
@@ -496,11 +501,15 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_move(&self, f: &mut Frame, p: &Place, span: Span) -> R<Value> {
         let v = self.eval_place(f, p, span)?;
+        Self::finish_move(f, p);
+        Ok(v)
+    }
+
+    pub(super) fn finish_move(f: &mut Frame, p: &Place) {
         match p {
             Place::Local(l) => f.locals[l.0 as usize] = None,
             _ => f.part(p.root(), true),
         }
-        Ok(v)
     }
 
     /// The value at `p`, copied (of a `Dup`, of no `RefCount` in phase 1).
@@ -551,7 +560,11 @@ impl<'m> Interp<'m> {
             let r = self.project_field(r, index, span)?;
             return self.read(&r, span);
         }
-        match self.eval(f, base)? {
+        Self::field_value(self.eval(f, base)?, index, span)
+    }
+
+    pub(super) fn field_value(v: Value, index: u32, span: Span) -> R<Value> {
+        match v {
             Value::Struct(fs) | Value::Tuple(fs) | Value::Enum { fields: fs, .. } => fs
                 .into_iter()
                 .nth(index as usize)
@@ -575,7 +588,7 @@ impl<'m> Interp<'m> {
 
     /// Element `i` of the sequence `v`, off the way down a recursion (R-05).
     #[inline(never)]
-    fn index_value(&self, v: Value, i: u32, bounds: Bounds, span: Span) -> R<Value> {
+    pub(super) fn index_value(&self, v: Value, i: u32, bounds: Bounds, span: Span) -> R<Value> {
         let s = self.seq_of_value(v, span)?;
         if i >= s.len {
             return out_of_range(bounds, span, format!("index {i} out of range for a sequence of length {}", s.len));
@@ -596,7 +609,11 @@ impl<'m> Interp<'m> {
                 self.seq_of_value(v, span)?
             }
         };
-        Ok(Value::Span(SpanRef { root: s.root, projs: s.projs, start: s.start, len: s.len }))
+        Ok(Self::span_value(s))
+    }
+
+    pub(super) fn span_value(s: SeqRef) -> Value {
+        Value::Span(SpanRef { root: s.root, projs: s.projs, start: s.start, len: s.len })
     }
 
     #[inline(never)]
@@ -652,12 +669,21 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_tag(&self, f: &mut Frame, x: &Expr, e: &Expr) -> R<Value> {
         let span = e.span;
-        let tag = match self.chain_place(f, x, span)? {
-            Some(r) => self.peek(&r, span, |v| match v {
+        let arg = match self.chain_place(f, x, span)? {
+            Some(r) => ArgVal::Place(r),
+            None => ArgVal::Val(self.eval(f, x)?),
+        };
+        self.tag_value(arg, e)
+    }
+
+    pub(super) fn tag_value(&self, arg: ArgVal, e: &Expr) -> R<Value> {
+        let span = e.span;
+        let tag = match arg {
+            ArgVal::Place(r) => self.peek(&r, span, |v| match v {
                 Leaf::Val(Value::Enum { tag, .. }) => Some(*tag),
                 _ => None,
             })?,
-            None => match self.eval(f, x)? {
+            ArgVal::Val(v) => match v {
                 Value::Enum { tag, .. } => Some(tag),
                 _ => None,
             },
@@ -676,7 +702,11 @@ impl<'m> Interp<'m> {
             let r = self.project_payload(r, tag, index, span)?;
             return self.read(&r, span);
         }
-        match self.eval(f, base)? {
+        Self::payload_value(self.eval(f, base)?, tag, index, span)
+    }
+
+    pub(super) fn payload_value(v: Value, tag: u32, index: u32, span: Span) -> R<Value> {
+        match v {
             Value::Enum { tag: t, fields } if t == tag => {
                 fields.into_iter().nth(index as usize).map_or_else(|| internal(span, "payload field out of range"), Ok)
             }

@@ -1,5 +1,6 @@
 //! Evaluation on a stack of pending tasks. Only a mark can catch a signal.
 mod expr;
+mod place;
 mod stmt;
 
 use onsa_core::{Block, Expr, FnId, Stmt};
@@ -9,6 +10,7 @@ use crate::calls::out_of_call;
 use crate::place::{ArgVal, Frame};
 use crate::{Interp, R, Signal, Value, internal};
 use expr::Building;
+use place::{Pending, Use};
 use stmt::{Cont, Next};
 
 enum Task<'m> {
@@ -27,7 +29,7 @@ enum Mark<'m> {
 
 enum Operand {
     Val(Value),
-    Arg(ArgVal),
+    Place(crate::place::PlaceRef),
     Shown(String),
 }
 
@@ -37,6 +39,8 @@ struct Machine<'i, 'm> {
     tasks: Vec<Task<'m>>,
     ops: Vec<Operand>,
     frames: Vec<Frame>,
+    // Reuse the storage of completed paths, especially in loops.
+    links: Vec<place::Link<'m>>,
 }
 
 impl<'m> Interp<'m> {
@@ -56,7 +60,7 @@ impl<'m> Interp<'m> {
 
 impl<'i, 'm> Machine<'i, 'm> {
     fn new(it: &'i Interp<'m>, g: Option<FnId>) -> Self {
-        Self { it, current: None, tasks: vec![Task::Mark(Mark::Entry(g))], ops: vec![], frames: vec![] }
+        Self { it, current: None, tasks: vec![Task::Mark(Mark::Entry(g))], ops: vec![], frames: vec![], links: vec![] }
     }
 
     fn frame(&mut self) -> &mut Frame {

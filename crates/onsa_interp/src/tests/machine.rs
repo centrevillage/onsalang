@@ -317,3 +317,228 @@ fn partial_build_and_tuple_release_references_on_failure() {
         }
     });
 }
+
+fn zero() -> Expr {
+    int(IntKind::U32, 0)
+}
+
+fn element(p: Place, i: Expr, at: Span) -> Place {
+    Place::Index(Box::new(p), Box::new(i), at, Bounds::Checked)
+}
+
+fn one(e: Expr) -> Expr {
+    Expr::new(ty(TyKind::Array(u32_(), 1)), sp(), ExprKind::Array(vec![e]))
+}
+
+#[test]
+fn deep_indices_and_calls_on_256_kib() {
+    on_stack(|| {
+        let a = one(zero());
+        let mut index = call(0, vec![n_minus_1()]);
+        for _ in 0..4000 {
+            index = bin(BinOp::Add, Overflow::Checked, zero(), index);
+        }
+        let read = Expr::new(
+            u32_(),
+            sp(),
+            ExprKind::Index {
+                base: Box::new(Expr::new(a.ty, sp(), ExprKind::Local(LocalId(1)))),
+                index: Box::new(index),
+                bounds: Bounds::Checked,
+            },
+        );
+        let f = recursive_fn(
+            "f",
+            zero(),
+            Expr::new(u32_(), sp(), ExprKind::Block(value_block(vec![st(StmtKind::Let(LocalId(1), a))], read))),
+            vec![ty(TyKind::Array(u32_(), 1))],
+        );
+        let m = Module { tys: tys(), fns: vec![f], ..Default::default() };
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(256 << 10)
+                .spawn_scoped(scope, || {
+                    let it = Interp::new(&m);
+                    let r = it.machine_body(FnId(0), vec![ArgVal::Val(Value::U32(128))]);
+                    assert_eq!(r.map(as_i128).unwrap(), 0);
+                    assert_eq!(it.depth.get(), 0);
+                })
+                .unwrap()
+                .join()
+                .unwrap();
+        });
+    });
+}
+
+#[test]
+fn long_field_index_chain_on_256_kib() {
+    on_stack(|| {
+        // Keep the root alive outside the machine and dismantle the value iteratively.
+        let mut m = Module::default();
+        let mut levels = vec![];
+        let mut t = u32_();
+        for _ in 0..1000 {
+            let row = m.tys.intern(TyKind::Array(t, 1));
+            levels.push((row, t));
+            t = m.tys.intern(TyKind::Tuple(Box::new([row])));
+        }
+        let mut e = Expr::new(t, sp(), ExprKind::Local(LocalId(0)));
+        for (row, elem) in levels.into_iter().rev() {
+            let base = Expr::new(row, sp(), ExprKind::Field { base: Box::new(e), index: 0 });
+            e = Expr::new(
+                elem,
+                sp(),
+                ExprKind::Index { base: Box::new(base), index: Box::new(zero()), bounds: Bounds::Checked },
+            );
+        }
+        let mut f = function(&[t], vec![], e);
+        f.params.push(Param { local: LocalId(0), mode: Mode::Inout, ty: t });
+        m.fns.push(f);
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(256 << 10)
+                .spawn_scoped(scope, || {
+                    let mut v = Value::U32(42);
+                    for _ in 0..1000 {
+                        v = Value::Tuple(vec![Value::Array(crate::ArrayData::Any(vec![v]))]);
+                    }
+                    let root = crate::value::slot(v);
+                    let p = crate::place::PlaceRef { root: root.clone(), projs: vec![] };
+                    let r = Interp::new(&m).machine_body(FnId(0), vec![ArgVal::Place(p)]);
+                    let mut v = root.replace(Value::Unit);
+                    for _ in 0..1000 {
+                        let Value::Tuple(mut fields) = v else { panic!() };
+                        let Value::Array(crate::ArrayData::Any(mut xs)) = fields.pop().unwrap() else { panic!() };
+                        v = xs.pop().unwrap();
+                    }
+                    assert_eq!(r.map(as_i128).unwrap(), 42);
+                })
+                .unwrap()
+                .join()
+                .unwrap();
+        });
+    });
+}
+
+#[test]
+fn jumps_in_an_index_discard_the_partial_place() {
+    on_stack(|| {
+        for panic in [false, true] {
+            let mut m = Module { tys: tys(), ..Default::default() };
+            m.messages.push("index".into());
+            let exit = if panic {
+                ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: vec![] }
+            } else {
+                ExprKind::Block(body(StmtKind::Return(Some(int(IntKind::U32, 7)))))
+            };
+            let index = bin(BinOp::Add, Overflow::Checked, zero(), Expr::new(u32_(), sp(), exit));
+            let p = element(Place::Local(LocalId(0)), index, sp());
+            let a = one(zero());
+            let stmts = vec![st(StmtKind::Let(LocalId(0), a)), st(StmtKind::Assign(p, zero()))];
+            m.fns.push(function(&[], vec![], call(1, vec![])));
+            m.fns.push(function(&[one(zero()).ty], stmts, zero()));
+            let it = Interp::new(&m);
+            let r = it.call(FnId(0), vec![]);
+            assert_eq!(it.depth.get(), 0);
+            if panic {
+                let p = panic_of(r.unwrap_err());
+                assert_eq!(p.message, "index");
+                assert_eq!(p.calls.len(), 1);
+            } else {
+                assert_eq!(r.map(as_i128), Ok(7));
+            }
+        }
+    });
+}
+
+// §3.5: each of f, g and h appends its digit to an inout local.
+#[test]
+fn assignment_checks_each_index_before_the_next_call() {
+    on_stack(|| {
+        let inner = Span::new(FileId(0), 1, 2);
+        let outer = Span::new(FileId(0), 1, 3);
+        for (bad, digits, at) in [(0, 123, None), (1, 1, Some(inner)), (2, 12, Some(outer))] {
+            let mut m = Module { tys: tys(), ..Default::default() };
+            let row = one(zero());
+            let t = m.tys.intern(TyKind::Array(row.ty, 1));
+            let a = Expr::new(t, sp(), ExprKind::Array(vec![row]));
+            let invoke = |i| {
+                Expr::new(
+                    u32_(),
+                    sp(),
+                    ExprKind::Call {
+                        callee: Callee::Fn(FnId(i)),
+                        args: vec![Arg { mode: Mode::Inout, expr: u32_local(0) }],
+                    },
+                )
+            };
+            let p = element(element(Place::Local(LocalId(1)), invoke(1), inner), invoke(2), outer);
+            let stmts = vec![st(StmtKind::Let(LocalId(1), a)), st(StmtKind::Assign(p, invoke(3)))];
+            let param = Param { local: LocalId(0), mode: Mode::Inout, ty: u32_() };
+            let mut f = function(&[u32_(), t], stmts, u32_local(0));
+            f.params.push(param.clone());
+            m.fns.push(f);
+            for i in 1..=3 {
+                let tens = bin(BinOp::Mul, Overflow::Checked, u32_local(0), int(IntKind::U32, 10));
+                let v = bin(BinOp::Add, Overflow::Checked, tens, int(IntKind::U32, i));
+                let record = st(StmtKind::Assign(Place::Local(LocalId(0)), v));
+                let mut f = function(&[u32_()], vec![record], int(IntKind::U32, i128::from(i == bad)));
+                f.params.push(param.clone());
+                m.fns.push(f);
+            }
+            let it = Interp::new(&m);
+            for old in [true, false] {
+                let root = crate::value::slot(Value::U32(0));
+                let args = vec![ArgVal::Place(crate::place::PlaceRef { root: root.clone(), projs: vec![] })];
+                let r = if old { it.run_body(FnId(0), args) } else { it.machine_body(FnId(0), args) };
+                assert_eq!(as_i128(root.replace(Value::Unit)), digits);
+                if let Some(span) = at {
+                    let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
+                    assert_eq!(p.span, span);
+                    assert!(p.calls.is_empty());
+                } else {
+                    assert_eq!(r.map(as_i128).unwrap(), digits);
+                }
+            }
+        }
+    });
+}
+
+// The first argument must still denote the caller's element after both
+// the index and the following argument have suspended the call.
+#[test]
+fn index_call_resumes_the_remaining_arguments() {
+    on_stack(|| {
+        let mut m = Module { tys: tys(), ..Default::default() };
+        let a = one(zero());
+        let array = a.ty;
+        let at = |index| {
+            Expr::new(
+                u32_(),
+                sp(),
+                ExprKind::Index {
+                    base: Box::new(Expr::new(array, sp(), ExprKind::Local(LocalId(0)))),
+                    index: Box::new(index),
+                    bounds: Bounds::Checked,
+                },
+            )
+        };
+        let args = vec![
+            Arg { mode: Mode::Inout, expr: at(call(1, vec![])) },
+            Arg { mode: Mode::Borrow, expr: call(2, vec![]) },
+        ];
+        let set = Expr::new(u32_(), sp(), ExprKind::Call { callee: Callee::Fn(FnId(3)), args });
+        let stmts = vec![st(StmtKind::Let(LocalId(0), a)), st(StmtKind::Expr(set))];
+        m.fns.push(function(&[array], stmts, at(zero())));
+        m.fns.push(function(&[], vec![], zero()));
+        m.fns.push(function(&[], vec![], int(IntKind::U32, 42)));
+        let write = st(StmtKind::Assign(Place::Local(LocalId(0)), u32_local(1)));
+        let mut f = function(&[u32_(); 2], vec![write], zero());
+        f.params = vec![
+            Param { local: LocalId(0), mode: Mode::Inout, ty: u32_() },
+            Param { local: LocalId(1), mode: Mode::Borrow, ty: u32_() },
+        ];
+        m.fns.push(f);
+        assert_eq!(Interp::new(&m).call(FnId(0), vec![]).map(as_i128), Ok(42));
+    });
+}
