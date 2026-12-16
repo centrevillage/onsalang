@@ -671,6 +671,7 @@ impl<'m> Env<'m> {
                 })
             }
             ExprKind::Lit(_)
+            | ExprKind::ConstOnPath(_)
             | ExprKind::Unset
             | ExprKind::Unary(..)
             | ExprKind::Cmp { .. }

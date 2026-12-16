@@ -65,7 +65,7 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
 /// (its field, written first): an `if`, the left of `&&` and of `||` (its
 /// negation), and the arm of a `match` that binds what it reads (the C
 /// judges each binding, R-523: no read for nothing); a checked
-/// constant (S-888 (c′)) is evaluated there for its panic. `tick` reads.
+/// constant (S-888 (c′)) is read there for its panic. `tick` reads.
 #[test]
 fn a_guarded_field_is_written_under_its_condition() {
     let src =
@@ -83,8 +83,9 @@ fn a_guarded_field_is_written_under_its_condition() {
         "  s.3 = (p@11.0 > 2:I32)\n  if s.3 {\n    s.4 = round.I32.F32((10:I32 / p@11.0))\n  }\n",
         "  s.5 = (p@11.0 < 2:I32)\n  if (!s.5) {\n    s.6 = round.I32.F32((20:I32 / p@11.0))\n  }\n",
         "  switch p@11.1 {\n    Some => {\n      let v: F32 = payload(p@11.1, Some, 0)\n      s.7 = (v * p@11.2)\n    }\n",
-        "  s.8 = (p@11.0 == 0:I32)\n  if s.8 {\n    panic(\"bad n\")\n  }\n",
+        "  s.8 = (p@11.0 == 0:I32)\n  if s.8 {\n    const t.f.__k0\n  }\n",
     ];
+    assert!(phase(src, "__k0.__init").contains("panic(\"bad n\")"));
     for w in want {
         assert!(ctl.contains(w), "{w}\nin\n{ctl}");
     }

@@ -62,7 +62,10 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         return Err(diags);
     }
     for def in &m.consts {
-        if !matches!(def.outcome(), Some(onsa_core::Outcome::Value(_) | onsa_core::Outcome::Skipped)) {
+        if !matches!(
+            def.outcome(),
+            Some(onsa_core::Outcome::Value(_) | onsa_core::Outcome::Skipped | onsa_core::Outcome::Deferred(_))
+        ) {
             onsa_diag::internal::bug(Some(def.span), "unevaluated constant in C backend");
         }
     }

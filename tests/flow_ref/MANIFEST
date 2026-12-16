@@ -104,7 +104,9 @@ file hoist_cond_at_guard.tsv rows=14 tests=2 evaluated=2 unavailable=0 skipped=0
 file hoist_cond_at_stage.tsv rows=95 tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
 file hoist_cond_at_stage_init_block.tsv rows=13 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file hoist_cond_block_branches.tsv rows=27 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file hoist_cond_const_after_runtime_guard.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file hoist_cond_const_mixed_values.tsv rows=14 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+file hoist_cond_const_runtime.tsv rows=103 tests=17 evaluated=17 unavailable=0 skipped=0 waiting=0
 file hoist_cond_const_values.tsv rows=19 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file hoist_cond_match_forms.tsv rows=34 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file hoist_cond_panic_block.tsv rows=94 tests=14 evaluated=14 unavailable=0 skipped=0 waiting=0
@@ -258,4 +260,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=259 rows=11993 tests=2278 evaluated=2214 unavailable=3 skipped=61 waiting=0
+total files=261 rows=12106 tests=2298 evaluated=2234 unavailable=3 skipped=61 waiting=0

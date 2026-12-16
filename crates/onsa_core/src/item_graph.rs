@@ -119,7 +119,7 @@ impl ItemGraph {
                             stack.extend(m.values.fns(*v, &mut values).into_iter().map(|f| self.fn_node[f.0 as usize]));
                             continue;
                         }
-                        Some(Outcome::Skipped) => continue,
+                        Some(Outcome::Skipped | Outcome::Deferred(_)) => continue,
                         _ => {}
                     }
                 }
@@ -317,7 +317,7 @@ impl<'a> Item<'a> {
     fn expr(&mut self, e: &Expr) {
         let span = e.span;
         match &e.kind {
-            ExprKind::Const(c) => {
+            ExprKind::Const(c) | ExprKind::ConstOnPath(c) => {
                 self.out.push(Edge { to: self.graph.const_node[c.0 as usize], kind: Kind::Reads, span });
             }
             ExprKind::Call { callee: Callee::Fn(g), .. } => self.function(*g, Kind::Calls, span),

@@ -1,0 +1,212 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§9.2", "§3.5"]
+
+// W9-12 B6b/t, S-888 (c'), S-1157 (spec §11.3): an expression of the constant clock in a position of a condition that a condition of `init`, `block` or `sample` decides ("条件が実行時の段で決まるならその段で同じ panic が実行時に起きる")
+// is evaluated by the stage that the conditions decide, when they hold, and nowhere else: the panic is of that stage (a call of 0 frames panics at `block`, `init` panics at `init`, and the frame that reaches a condition of `sample`
+// panics), and where the conditions do not hold, or a constant condition does not take the position, nothing is evaluated. Each `test` has one panic. A part of `block` comes before the frames, though §3.5 goes left to right (`order_block_first`); 1,100,000 leaves are over the steps of §12.5, and `steps_not_taken` has none. By hand. `x` is the `sample` input, `n` and `k` of `block`, `a` of `init`. The panics of `panic("…")` are in hoist_cond_panic_stage.onsa.
+
+const BIG: U32 = 4294967295
+const ZERO: U32 = 0
+const ON: U32 = 1
+const OFF: U32 = 0
+const ARR: [U32; 2] = [1, 2]
+const IDX: U32 = 5
+const NONE: [U32; 0] = []
+const MANY: U32 = 1100000
+
+pub flow then_block(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if n != 0 { x + (BIG + 1) } else { x }
+}
+
+pub flow and_right_block(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if n != 0 && x > (BIG + 1) { 1 } else { 0 }
+}
+
+pub flow arm_block(x: U32 at sample, o: Option[U32] at block) -> U32 at sample {
+  match o { Some(_) => x + ARR[IDX], None => x }
+}
+
+pub flow after_guard(x: U32 at sample, o: Option[U32] at block) -> U32 at sample {
+  match o {
+    Some(v) if v > 3 => x,
+    Some(_) if (BIG + 1) > 0 => x + 1,
+    _ => x + 100 / ZERO,
+  }
+}
+
+// The arm `n` that is not taken has `n` = 0 (§11.5), so the condition of the inner `if` holds in it.
+pub flow tilde_arm_if(x: U32 at sample, k: U32 at block) -> U32 at sample {
+  match~ k {
+    3 => prev~(x),
+    n => prev~(x) + (if n == 0 { x + (BIG + 1) } else { x }),
+  }
+}
+
+pub flow if_tilde_second(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if~ n == 0 { prev~(x) } else if (BIG + 1) > 0 { prev~(x) + 1 } else { prev~(x) + 2 }
+}
+
+pub flow const_true_in_block(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if n != 0 { if ON != 0 { x + (BIG + 1) } else { x } } else { x }
+}
+
+pub flow const_false_in_block(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if n != 0 { if OFF != 0 { x + (BIG + 1) } else { x + 1 } } else { x }
+}
+
+pub flow block_in_const_true(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if ON != 0 { if n != 0 { x + (BIG + 1) } else { x } } else { x }
+}
+
+pub flow block_in_const_false(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if OFF != 0 { if n != 0 { x + (BIG + 1) } else { x } } else { x + 1 }
+}
+
+pub flow steps_not_taken(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if n != 0 { if OFF != 0 { x + [1; MANY][0] } else { x } } else { x }
+}
+
+pub flow delay_operand(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  prev~(if n != 0 { x + (BIG + 1) } else { x })
+}
+
+pub flow order_block_first(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  (100 / x) + (if n != 0 { BIG + 1 } else { 0 })
+}
+
+pub flow then_init(x: U32 at sample, a: U32 at init) -> U32 at sample {
+  if a != 0 { x + (BIG + 1) } else { x }
+}
+
+pub flow init_then_block(x: U32 at sample, a: U32 at init, n: U32 at block) -> U32 at sample {
+  if a != 0 { if n != 0 { x + (BIG + 1) } else { x } } else { x }
+}
+
+// The index of the replica is a value of `init`, so the replica whose index is `a` panics at `init`.
+pub flow par_index(x: U32 at sample, a: U32 at init) -> U32 at sample {
+  let ys = par i in 0 ..< 3 { if i == a { x + (BIG + 1) } else { x } }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub flow sample_in_block(x: U32 at sample, n: U32 at block) -> U32 at sample {
+  if n != 0 { if x > 2 { x + (BIG + 1) } else { x } } else { x }
+}
+
+// `d` is of `sample / 4` and 0 at the tick 0, so the constant is reached at the tick 4 and not at the frames between.
+pub flow tick_condition(p: U32 at block) -> U32 at sample {
+  let d = prev~(p at (sample / 4), 0)
+  (if d != 0 { BIG + 1 } else { 0 }) at sample
+}
+
+test "where the conditions do not hold, or a constant condition does not take the position, nothing is evaluated: the values are the other branches'" {
+  let xs: [U32; 2] = [1, 2]
+  let r0 = then_block.render(then_block.Params { n: 0 }, xs, 8.0)
+  assert r0.out[1] == 2
+  let r1 = after_guard.render(after_guard.Params { o: Some(5) }, xs, 8.0)
+  assert r1.out[1] == 2
+  let r2 = tilde_arm_if.render(tilde_arm_if.Params { k: 5 }, xs, 8.0)
+  assert r2.out[1] == 3
+  let r3 = if_tilde_second.render(if_tilde_second.Params { n: 0 }, xs, 8.0)
+  assert r3.out[1] == 1
+  let r4 = delay_operand.render(delay_operand.Params { n: 0 }, xs, 8.0)
+  assert r4.out[1] == 1
+  let r5 = steps_not_taken.render(steps_not_taken.Params { n: 1 }, xs, 8.0)
+  assert r5.out[1] == 2
+  let r6 = const_false_in_block.render(const_false_in_block.Params { n: 1 }, xs, 8.0)
+  assert r6.out[1] == 3
+  let r7 = block_in_const_false.render(block_in_const_false.Params { n: 1 }, xs, 8.0)
+  assert r7.out[1] == 3
+  let c = then_init.render(then_init.Config { a: 0 }, xs, 8.0)
+  assert c.out[1] == 2
+  let d = par_index.render(par_index.Config { a: 5 }, xs, 8.0)
+  assert d.out[1] == 6
+}
+
+test "the then branch under a condition of block that holds panics in a call of 0 frames" {
+  let _ = then_block.render(then_block.Params { n: 0 }, NONE, 8.0)
+  let _ = then_block.render(then_block.Params { n: 1 }, NONE, 8.0) //~ PANIC "the then branch under a condition of block that holds panics in a call of 0 frames"
+}
+
+test "a constant in an operand on the right of && is evaluated at block where the left holds" {
+  let _ = and_right_block.render(and_right_block.Params { n: 0 }, NONE, 8.0)
+  let _ = and_right_block.render(and_right_block.Params { n: 1 }, NONE, 8.0) //~ PANIC "a constant in an operand on the right of && is evaluated at block where the left holds"
+}
+
+test "the arm of a pattern that holds under an object of block panics in a call of 0 frames" {
+  let _ = arm_block.render(arm_block.Params { o: None }, NONE, 8.0)
+  let _ = arm_block.render(arm_block.Params { o: Some(1) }, NONE, 8.0) //~ PANIC "the arm of a pattern that holds under an object of block panics in a call of 0 frames"
+}
+
+test "a guard after a guard of block that fails is evaluated at block: Some(2) panics" {
+  let _ = after_guard.render(after_guard.Params { o: Some(5) }, NONE, 8.0)
+  let _ = after_guard.render(after_guard.Params { o: Some(2) }, NONE, 8.0) //~ PANIC "a guard after a guard of block that fails is evaluated at block: Some(2) panics"
+}
+
+test "the last arm after guards that fail is taken at block: None panics" {
+  let _ = after_guard.render(after_guard.Params { o: Some(5) }, NONE, 8.0)
+  let _ = after_guard.render(after_guard.Params { o: None }, NONE, 8.0) //~ PANIC "the last arm after guards that fail is taken at block: None panics"
+}
+
+test "an arm of match~ that is not taken has the binding 0, so its inner condition holds: k = 3 panics" {
+  let _ = tilde_arm_if.render(tilde_arm_if.Params { k: 5 }, NONE, 8.0)
+  let _ = tilde_arm_if.render(tilde_arm_if.Params { k: 3 }, NONE, 8.0) //~ PANIC "an arm of match~ that is not taken has the binding 0, so its inner condition holds: k = 3 panics"
+}
+
+test "the second condition of an if~ is evaluated at block when the first does not hold" {
+  let _ = if_tilde_second.render(if_tilde_second.Params { n: 0 }, NONE, 8.0)
+  let _ = if_tilde_second.render(if_tilde_second.Params { n: 1 }, NONE, 8.0) //~ PANIC "the second condition of an if~ is evaluated at block when the first does not hold"
+}
+
+test "a constant condition that takes the position inside a condition of block that holds panics at block" {
+  let _ = const_true_in_block.render(const_true_in_block.Params { n: 0 }, NONE, 8.0)
+  let _ = const_true_in_block.render(const_true_in_block.Params { n: 1 }, NONE, 8.0) //~ PANIC "a constant condition that takes the position inside a condition of block that holds panics at block"
+}
+
+test "a condition of block inside a constant condition that takes the position panics at block" {
+  let _ = block_in_const_true.render(block_in_const_true.Params { n: 0 }, NONE, 8.0)
+  let _ = block_in_const_true.render(block_in_const_true.Params { n: 1 }, NONE, 8.0) //~ PANIC "a condition of block inside a constant condition that takes the position panics at block"
+}
+
+test "the operand of a delay is evaluated at block like any other expression" {
+  let _ = delay_operand.render(delay_operand.Params { n: 0 }, NONE, 8.0)
+  let _ = delay_operand.render(delay_operand.Params { n: 1 }, NONE, 8.0) //~ PANIC "the operand of a delay is evaluated at block like any other expression"
+}
+
+test "the part of block comes before the frames: n = 1 panics in a call of 0 frames, though x = 0 divides by 0 on the left" {
+  let _ = order_block_first.render(order_block_first.Params { n: 0 }, NONE, 8.0)
+  let _ = order_block_first.render(order_block_first.Params { n: 1 }, NONE, 8.0) //~ PANIC "the part of block comes before the frames: n = 1 panics in a call of 0 frames, though x = 0 divides by 0 on the left"
+}
+
+test "a condition of init that holds panics at init, before any call of process" {
+  let _ = then_init.init(then_init.Config { a: 0 }, 8.0)
+  let _ = then_init.init(then_init.Config { a: 1 }, 8.0) //~ PANIC "a condition of init that holds panics at init, before any call of process"
+}
+
+test "a condition of block under a condition of init that holds panics at block, not at init" {
+  let _ = init_then_block.render(init_then_block.Config { a: 1 }, init_then_block.Params { n: 0 }, NONE, 8.0)
+  let _ = init_then_block.render(init_then_block.Config { a: 1 }, init_then_block.Params { n: 1 }, NONE, 8.0) //~ PANIC "a condition of block under a condition of init that holds panics at block, not at init"
+}
+
+test "the replica whose index holds the condition panics at init" {
+  let _ = par_index.init(par_index.Config { a: 3 }, 8.0)
+  let _ = par_index.init(par_index.Config { a: 2 }, 8.0) //~ PANIC "the replica whose index holds the condition panics at init"
+}
+
+test "a condition of sample inside a condition of block that holds: a call of 0 frames and the frames that do not take it do not panic" {
+  let xs: [U32; 2] = [1, 2]
+  let _ = sample_in_block.render(sample_in_block.Params { n: 1 }, NONE, 8.0)
+  let o = sample_in_block.render(sample_in_block.Params { n: 1 }, xs, 8.0)
+  assert o.out[1] == 2
+  let ys: [U32; 2] = [1, 3]
+  let _ = sample_in_block.render(sample_in_block.Params { n: 1 }, ys, 8.0) //~ PANIC "a condition of sample inside a condition of block that holds: a call of 0 frames and the frames that do not take it do not panic"
+}
+
+test "a condition of a tick: the constant is reached at the tick that reads d = 1, and not before it" {
+  var out: [U32; 5] = [7; 5]
+  var st = tick_condition.init(8.0)
+  tick_condition.process(inout st, tick_condition.Params { p: 1 }, inout out.slice(0, 4))
+  assert out[3] == 0
+  tick_condition.process(inout st, tick_condition.Params { p: 1 }, inout out.slice(4, 5)) //~ PANIC "a condition of a tick: the constant is reached at the tick that reads d = 1, and not before it"
+}

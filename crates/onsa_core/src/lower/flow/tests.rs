@@ -1010,3 +1010,32 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     let [arm, Test { take: true, .. }] = body.path.as_slice() else { panic!("{body:?}") };
     assert_eq!(*arm, Arm { head: *head, index: 1, guard: false });
 }
+
+#[test]
+fn clock_path_replaces_a_deferred_assert_at_its_site() {
+    use crate::{ConstId, Deferred, ExprKind, MsgId, Outcome, PanicOrigin, Rule};
+    let mut m =
+        crate::tests::core("pub flow f(x: I32 at sample) -> I32 at sample { if x > 0 { x + (3 / 2) } else { x } }");
+    let id = ConstId(m.consts.iter().position(|c| c.on_path).unwrap() as u32);
+    let at = onsa_diag::Span::new(m.const_(id).span.file, 3, 7);
+    let msg = MsgId(m.messages.len() as u32);
+    m.messages.push("assert false".into());
+    m.settle(id, Outcome::Deferred(Deferred { at, msg, origin: PanicOrigin::Assert }));
+    let err = crate::verify(&m).unwrap_err();
+    assert_eq!(err.rule, Rule::V20);
+    assert!(err.message.contains("ConstOnPath"));
+    assert!(super::constants::resolve(&mut m));
+    crate::verify(&m).unwrap();
+    let mut seen = 0;
+    for b in m.fns.iter().filter_map(|f| f.body.as_ref()) {
+        crate::walk::walk_block(b, &mut |e| {
+            if let ExprKind::Panic { msg: got, origin, ref shown } = e.kind
+                && got == msg
+            {
+                assert_eq!((e.span, origin, shown.len()), (at, PanicOrigin::Assert, 0));
+                seen += 1;
+            }
+        });
+    }
+    assert_eq!(seen, 1);
+}

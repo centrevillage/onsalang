@@ -1462,7 +1462,11 @@ fn generated_initializer_and_settled_slots() {
     assert_eq!(Interp::new(&m).const_value(id).map(as_i128), Ok(7));
     let at = Span::new(FileId(0), 8, 10);
     m.messages.push("deferred".into());
-    for outcome in [Outcome::Failed, Outcome::Skipped, Outcome::Deferred(Deferred { msg: MsgId(0), at })] {
+    for outcome in [
+        Outcome::Failed,
+        Outcome::Skipped,
+        Outcome::Deferred(Deferred { origin: onsa_core::PanicOrigin::Panic, msg: MsgId(0), at }),
+    ] {
         let mut m = m.clone();
         m.settle(id, outcome);
         let i = Interp::new(&m);

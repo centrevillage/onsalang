@@ -10,13 +10,18 @@ use onsa_syntax::ast::ExprKind as AK;
 
 pub(in crate::lower) fn read(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> Option<Expr> {
     let &id = lw.clock_consts.get(&(flow, e, 0))?;
-    Some(Expr::new(lw.m.const_(id).ty, span, ExprKind::Const(id)))
+    Some(read_id(&lw.m, id, span))
+}
+
+fn read_id(m: &Module, id: ConstId, span: Span) -> Expr {
+    let c = m.const_(id);
+    Expr::new(c.ty, span, if c.on_path { ExprKind::ConstOnPath(id) } else { ExprKind::Const(id) })
 }
 
 /// Keep source numbers, but move the guards of a match~ immediately
 /// before its choice. Its bodies alone use the bindings of the choice.
 fn ordered(info: &FlowInfo) -> Vec<(usize, &FlowConst)> {
-    let entries = info.konsts.iter().enumerate().filter(|(_, k)| k.cond.compile_time());
+    let entries = info.konsts.iter().enumerate();
     let mut guards: HashMap<_, Vec<_>> =
         entries.clone().filter_map(|(_, k)| Some((k.choice.as_ref()?.0, Vec::new()))).collect();
     let mut out: Vec<_> = entries.clone().filter(|(_, k)| k.binding.is_some()).collect();
@@ -50,15 +55,12 @@ struct Open {
     index: usize,
 }
 
-fn plan(info: &FlowInfo) -> Vec<(usize, &FlowConst, Option<Open>)> {
+fn plan<'a>(info: &'a FlowInfo, ast: &onsa_syntax::ast::Ast) -> Vec<(usize, &'a FlowConst, Option<Open>)> {
     let mut made = HashMap::new();
     let mut out = Vec::new();
     for (n, k) in ordered(info) {
-        for (depth, &step) in k.path.iter().enumerate() {
-            let FlowStep::Arm { head, index, guard } = step else { continue };
-            if !guard && info.tilde_matches.contains_key(&head) {
-                continue;
-            }
+        for (depth, step) in k.conditions(ast) {
+            let FlowStep::Arm { head, index, .. } = step else { continue };
             let upto = made.entry(head).or_insert(0);
             while *upto < index {
                 *upto += 1;
@@ -87,9 +89,9 @@ fn require(lw: &mut Lowerer, test: Expr, take: bool, miss: Option<bool>) -> Stmt
     stmt(span, StmtKind::If(test, yes, no))
 }
 
-fn conditional(lw: &mut Lowerer, cx: &mut FnCx, k: &FlowConst, open: Option<Open>) -> R<Block> {
+fn conditional(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowConst, open: Option<Open>) -> R<Block> {
     let mut stmts = Vec::new();
-    for (depth, &step) in k.path.iter().enumerate() {
+    for (depth, step) in k.conditions(cx.ast) {
         let (head, index, guard) = match step {
             FlowStep::Test { cond, take } => {
                 let test = lower_expr(lw, cx, cond)?;
@@ -99,22 +101,24 @@ fn conditional(lw: &mut Lowerer, cx: &mut FnCx, k: &FlowConst, open: Option<Open
             FlowStep::Arm { head, index, guard } => (head, index, guard),
         };
         let span = cx.ast.expr(head).span;
-        let AK::Match { scrutinee, arms, tilde } = &cx.ast.expr(head).kind else { unreachable!() };
-        if !guard && tilde.is_some() {
-            continue;
-        }
+        let AK::Match { scrutinee, arms, .. } = &cx.ast.expr(head).kind else { unreachable!() };
         let last = open.filter(|o| o.depth == depth);
         let index = last.map_or(index, |o| o.index - 1);
         if index > 0 {
             let id = lw.clock_consts[&(cx.def, head, index)];
-            let test = Expr::new(Types::BOOL, span, ExprKind::Const(id));
+            let test = read_id(&lw.m, id, span);
             stmts.push(require(lw, test, true, last.map(|_| false)));
+        }
+        let arm = &arms[index];
+        let runtime = arm.guard.is_some_and(|g| !info.clocks.constant_guard(g));
+        if last.is_some() && runtime {
+            // This arm can miss at runtime. Keep the preceding prefix open.
+            return Ok(Block { stmts, value: Some(Box::new(bool_lit(span, true))) });
         }
         // Force the subject read even for an irrefutable pattern with
         // no bindings: a failed subject must silence the whole arm.
         let value = lower_expr(lw, cx, *scrutinee)?;
         let place = name_once(cx, (value, None), &mut stmts, ("__match", &mut lw.m));
-        let arm = &arms[index];
         let (test, binds) = arm_test(lw, cx, arm.pat, &place)?;
         if let Some(test) = test {
             stmts.push(require(lw, test, true, last.map(|_| true)));
@@ -122,7 +126,8 @@ fn conditional(lw: &mut Lowerer, cx: &mut FnCx, k: &FlowConst, open: Option<Open
         if binds {
             pat_bind(lw, cx, arm.pat, (&place, None), &mut stmts)?;
         }
-        if (!guard || last.is_some())
+        if !runtime
+            && (!guard || last.is_some())
             && let Some(g) = arm.guard
         {
             let test = lower_expr(lw, cx, g)?;
@@ -138,13 +143,12 @@ fn conditional(lw: &mut Lowerer, cx: &mut FnCx, k: &FlowConst, open: Option<Open
 }
 
 pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, base: &str) -> R<()> {
-    let entries = plan(info);
-    if entries.is_empty() {
+    if info.konsts.is_empty() {
         return Ok(());
     }
     let context = |lw: &mut Lowerer<'a>, ty| FnCx::new(lw, flow, Vec::new(), &info.body, Ret::Clock(ty));
     let mut cx = context(lw, Types::UNIT)?;
-    for (n, k, open) in entries {
+    for (n, k, open) in plan(info, cx.ast) {
         let e = k.expr;
         let key = match open {
             Some(o) => (flow, o.head, o.index),
@@ -194,8 +198,8 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
                     |lw| context(lw, ty),
                     |lw, cx| {
                         let Some((m, upto, ref reads)) = k.choice else {
-                            if k.cond == Cond::Const {
-                                return conditional(lw, cx, k, open);
+                            if k.cond != Cond::None {
+                                return conditional(lw, cx, info, k, open);
                             }
                             return super::super::body::lower_fn_body(lw, cx, e);
                         };
@@ -225,6 +229,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         let id = ConstId(lw.m.consts.len() as u32);
         let mut entry = ConstDef::new(name, ty, span, flow, init);
         entry.kind = ConstKind::Clock;
+        entry.on_path = !k.cond.compile_time();
         lw.m.consts.push(entry);
         let value = Expr::new(ty, span, ExprKind::Const(id));
         if let Some((_, _, reads)) = &k.choice {
@@ -241,4 +246,43 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         lw.clock_consts.insert(key, id);
     }
     Ok(())
+}
+
+/// Replace every potentially panicking read after evaluation, including
+/// those in initializers and short-circuit operands. Only ever remove
+/// effects from the normalized trees (V-10).
+pub(in crate::lower) fn resolve(m: &mut Module) -> bool {
+    use crate::walk::*;
+    if !m.consts.iter().any(|c| c.on_path) {
+        return false;
+    }
+    fn visit(c: ChildMut<'_>, defs: &[ConstDef], unreachable: MsgId) {
+        let each = &mut |c| visit(c, defs, unreachable);
+        match c {
+            ChildMut::Block(b, ..) => block_children_mut(b, Role::Read, &mut |p| match p {
+                PartMut::Stmt(s) => stmt_children_mut(s, each),
+                PartMut::Value(v, _) => each(ChildMut::Expr(v, Eval::Always, Role::Read)),
+            }),
+            ChildMut::Place(p, role) => place_children_mut(p, role, each),
+            ChildMut::Expr(e, ..) => {
+                let ExprKind::ConstOnPath(id) = e.kind else { return expr_children_mut(e, each) };
+                let panic = |msg, origin| ExprKind::Panic { msg, origin, shown: Vec::new() };
+                e.kind = match defs[id.0 as usize].outcome() {
+                    Some(Outcome::Value(_)) => ExprKind::Const(id),
+                    Some(Outcome::Deferred(d)) => {
+                        e.span = d.at;
+                        panic(d.msg, d.origin)
+                    }
+                    Some(Outcome::Skipped) => panic(unreachable, PanicOrigin::Panic),
+                    _ => onsa_diag::internal::bug(Some(e.span), "unresolved clock constant"),
+                };
+            }
+        }
+    }
+    let unreachable = MsgId(m.messages.len() as u32);
+    m.messages.push("unreachable".into());
+    for b in m.fns.iter_mut().filter_map(|f| f.body.as_mut()) {
+        visit(ChildMut::Block(b, Scope::Opens, Eval::Always), &m.consts, unreachable);
+    }
+    true
 }

@@ -246,8 +246,12 @@ impl<'a> V<'a> {
                 let t = self.read_local(*l, "read")?;
                 self.same(t, ty, "local")?;
             }
-            ExprKind::Const(c) => {
-                let ct = self.const_(*c)?.ty;
+            ExprKind::Const(c) | ExprKind::ConstOnPath(c) => {
+                let def = self.const_(*c)?;
+                if matches!(e.kind, ExprKind::ConstOnPath(_)) && def.outcome().is_some() {
+                    return Err(self.err(Rule::V20, "ConstOnPath after evaluation"));
+                }
+                let ct = def.ty;
                 self.same(ct, ty, "const")?;
             }
             // Checked before its children (V-36, `build.rs`).

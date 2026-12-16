@@ -30,9 +30,8 @@ pub enum Own {
 /// that a new form must say.
 pub fn own(e: &Expr, tys: &Types) -> Own {
     match &e.kind {
-        // Of a `Const`, the panics of its initializer are not counted: the
-        // value of a constant is decided before lowering (the interpreter
-        // that evaluates one at its first read is W9-03's).
+        // Reserve a panic point before normalization decides the order (V-10).
+        ExprKind::ConstOnPath(_) => Own::Panics,
         ExprKind::Lit(_)
         | ExprKind::Local(_)
         | ExprKind::Const(_)

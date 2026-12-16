@@ -292,6 +292,8 @@ pub struct ConstDef {
     /// The declaration of all its instances, or the owning flow for Clock.
     pub decl: DefId,
     pub kind: ConstKind,
+    /// A runtime condition selects this clock expression (S-888).
+    pub on_path: bool,
     body: ConstBody,
 }
 
@@ -317,13 +319,14 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Deferred {
+    pub origin: PanicOrigin,
     pub msg: MsgId,
     pub at: Span,
 }
 
 impl ConstDef {
     pub fn new(name: String, ty: CTy, span: Span, decl: DefId, init: ConstInit) -> Self {
-        Self { name, ty, span, decl, kind: ConstKind::Declaration, body: ConstBody::Init(init) }
+        Self { name, ty, span, decl, kind: ConstKind::Declaration, on_path: false, body: ConstBody::Init(init) }
     }
 
     pub fn init(&self) -> Option<&ConstInit> {
@@ -1106,6 +1109,8 @@ pub enum ExprKind {
     Lit(Lit),
     Local(LocalId),
     Const(ConstId),
+    /// A clock read that may become a panic after evaluation (§11.3).
+    ConstOnPath(ConstId),
     /// A value not yet written, of a Copy type (V-27): the initializer of a
     /// `Let` of a function flow lowering makes, whose elements it writes
     /// before it reads them (D-03, a place of the work of a tick).

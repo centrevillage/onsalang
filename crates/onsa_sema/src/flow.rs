@@ -153,6 +153,8 @@ pub enum FlowStep {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlowConst {
     pub expr: ExprId,
+    /// All conditions, including runtime ones. The path keeps only the
+    /// steps needed by the initializer.
     pub cond: Cond,
     pub path: Vec<FlowStep>,
     /// Index in `FlowInfo::lets` for an initializer.
@@ -162,8 +164,23 @@ pub struct FlowConst {
     pub choice: Option<(ExprId, usize, BTreeSet<LocalId>)>,
 }
 
+impl FlowStep {
+    /// A match~ body gets bindings from its choice, without testing any arm.
+    fn unconditional(self, ast: &onsa_syntax::ast::Ast) -> bool {
+        matches!(self, Self::Arm { head, guard: false, .. }
+            if matches!(ast.expr(head).kind, ExprKind::Match { tilde: Some(_), .. }))
+    }
+}
+
+impl FlowConst {
+    /// Keep the original depth for the shared arm prefixes.
+    pub fn conditions(&self, ast: &onsa_syntax::ast::Ast) -> impl Iterator<Item = (usize, FlowStep)> {
+        self.path.iter().copied().enumerate().filter(|(_, step)| !step.unconditional(ast))
+    }
+}
+
 impl Cond {
-    /// Whether a computed part has an initializer at compile time (§11.3).
+    /// Whether all the conditions are decided at compile time (§11.3).
     pub fn compile_time(self) -> bool {
         matches!(self, Cond::None | Cond::Const)
     }
@@ -232,6 +249,11 @@ pub struct ClockInfo {
 }
 
 impl ClockInfo {
+    /// A guard is Bool (Copy). Its clock includes an explicit `at`.
+    pub fn constant_guard(&self, g: ExprId) -> bool {
+        self.exprs.get(&g) == Some(&Clock::Const)
+    }
+
     /// The stage `e` is evaluated at, as a clock (§11.3, S-1196): of an
     /// expression decided by values of the parameter kinds alone, theirs,
     /// whatever clock an `at` gives it (`(n at sample) / m`, `m` and `n` at

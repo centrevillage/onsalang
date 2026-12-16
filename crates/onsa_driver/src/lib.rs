@@ -633,6 +633,66 @@ pub flow f(x: I32 at sample) -> I32 at sample {
     }
 
     #[test]
+    fn clock_path_under_runtime_and_constant_conditions() {
+        use onsa_core::{ExprKind, Outcome};
+        for (body, result) in [
+            ("let k: I32 = 3\n match k { 3 if x > 0 => x, v => x + (6 / v) }", "value"),
+            ("if false { if x > 0 { x + (1 / 0) } else { x } } else { x }", "skip"),
+            ("if x > 0 { if false { x + (1 / 0) } else { x } } else { x }", "skip"),
+            ("match x { 0 if false => x + (1 / 0), _ => x }", "skip"),
+        ] {
+            let src = format!("pub flow f(x: I32 at sample) -> I32 at sample {{ {body} }}");
+            let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+            let a = analyze_loaded(&mut loaded).unwrap();
+            let m = lower_evaluated(&a, Purpose::Check).unwrap();
+            let c =
+                m.consts.iter().find(|c| c.on_path && c.ty == onsa_core::Types::int(onsa_core::IntKind::I32)).unwrap();
+            if result == "skip" {
+                assert!(matches!(c.outcome(), Some(Outcome::Skipped)), "{body}");
+            } else {
+                let mut read = false;
+                let tick = m.fns.iter().find(|f| f.name == "t.f.__tick").unwrap();
+                onsa_core::walk::walk_block(tick.body.as_ref().unwrap(), &mut |e| {
+                    read |= matches!(e.kind, ExprKind::Const(k) if m.const_(k).name == c.name);
+                });
+                assert!(read && matches!(c.outcome(), Some(Outcome::Value(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn clock_path_v10_tree_preserves_left_to_right_panics() {
+        let src = r#"pub flow f(x: I32 at sample) -> I32 at sample {
+  if x > 0 { x / (x - 1) + (1 / 0) } else { x }
+}
+test "one" { let _ = f.render([1], 8.0) }
+test "two" { let _ = f.render([2], 8.0) }"#;
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let a = analyze_loaded(&mut loaded).unwrap();
+        let m = lower_evaluated(&a, Purpose::Test).unwrap();
+        let TestRun::Ran(r) = run_tests(&loaded.sources, &m, &TestOptions::default()).unwrap() else { panic!() };
+        assert_eq!(r.failed(), 2);
+        for (t, at) in r.tests.iter().zip(["x / (x - 1)", "(1 / 0)"]) {
+            let p = t.failure.as_ref().unwrap();
+            assert_eq!(p.message, "division by zero");
+            assert_eq!(p.span.text_in(src), at);
+        }
+    }
+
+    #[test]
+    fn clock_path_read_during_evaluation() {
+        let src = "const K: U32 = (3, f.init(8.0)).0
+pub flow f(x: I32 at sample) -> I32 at sample {
+  if sample_rate() > 0.0 { x + (1 / 0) } else { x }
+}";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0419 && d.message.contains("division by zero")));
+        assert!(ds[0].span.text_in(src).contains("f.init(8.0)"));
+        assert_eq!(ds[0].notes[0].span.unwrap().text_in(src), "(1 / 0)");
+    }
+
+    #[test]
     fn clock_choice_skips_the_default_of_an_unread_binding() {
         let src = "pub struct S { a: I32 }
 impl Default for S {

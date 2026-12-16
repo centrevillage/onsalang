@@ -271,7 +271,7 @@ impl<'m> Translation<'_, 'm> {
     fn expr(&mut self, e: &'m Expr) {
         self.it.check_depth(e.ty, 0, e.span);
         let op = match &e.kind {
-            E::Local(_) | E::Lit(_) | E::Const(_) | E::FnRef(_) => Op::Value(ValueOp::Leaf(e)),
+            E::Local(_) | E::Lit(_) | E::Const(_) | E::ConstOnPath(_) | E::FnRef(_) => Op::Value(ValueOp::Leaf(e)),
             E::Unset => Op::Value(ValueOp::Unset(e)),
             E::Unary(_, x) | E::Cast(x) | E::AsClosure(x) | E::Repeat { elem: x, .. } => {
                 self.todo.push(WExpr(x));

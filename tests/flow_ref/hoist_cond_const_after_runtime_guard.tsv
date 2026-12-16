@@ -1,0 +1,10 @@
+# flow_ref 1 source=tests/spec/flow_semantics/hoist_cond_const_after_runtime_guard.onsa tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+@ where the guard holds, the constant of the arm after it does not panic
+render hoist_cond_const_after_runtime_guard.after_runtime_guard sr=0x41000000 in x=[2 3]
+out=[2 3]
+@ the frame whose guard does not hold takes the arm after it, whose constant panics
+render hoist_cond_const_after_runtime_guard.after_runtime_guard sr=0x41000000 in x=[2 1]
+panic sample 1
+@ the constant guard and the constant value of the arms after a runtime guard
+render hoist_cond_const_after_runtime_guard.value_after_runtime_guard sr=0x41000000 in x=[6 1]
+out=[6 21]

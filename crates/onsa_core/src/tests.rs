@@ -1519,7 +1519,7 @@ fn const_function_and_non_value_outcomes() {
     m.messages.push("oops".into());
     for (outcome, text) in [
         (Outcome::Skipped, "<skipped>"),
-        (Outcome::Deferred(Deferred { at, msg: MsgId(0) }), "panic \"oops\""),
+        (Outcome::Deferred(Deferred { origin: PanicOrigin::Panic, at, msg: MsgId(0) }), "panic \"oops\""),
         (Outcome::Failed, "<failed>"),
     ] {
         let mut m = m.clone();

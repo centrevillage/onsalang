@@ -490,15 +490,15 @@ fn mark_bounds(module: &mut Module) {
 }
 
 /// Evaluated aggregates may be deeper than their initializers (V-22).
-/// Only new intervals can change the proofs, or remove a now pure read
-/// and so change storage and moves. Result placement is already decided.
+/// Resolve conditional clock reads before comparing intervals. Either
+/// change can affect storage and moves. Result placement is already decided.
 pub fn after_evaluation(
     mut module: Module,
     before: &[Option<crate::bounds::Iv>],
     init: &HashSet<FnId>,
 ) -> Result<Module, LowerFailure> {
     crate::verify::depth::module(&module).map_err(|e| verify_failure(&module, e))?;
-    if before == crate::bounds::const_intervals(&module) {
+    if !flow::constants::resolve(&mut module) && before == crate::bounds::const_intervals(&module) {
         return Ok(module);
     }
     mark_bounds(&mut module);

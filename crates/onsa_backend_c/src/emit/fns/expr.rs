@@ -199,6 +199,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             | ExprKind::Switch { .. }
             | ExprKind::Exits { .. }
             | ExprKind::Block(_)
+            | ExprKind::ConstOnPath(_)
             | ExprKind::Build { .. } => {
                 onsa_diag::internal::bug(Some(e.span), "internal C backend error: a form in a tree (V-09)")
             }

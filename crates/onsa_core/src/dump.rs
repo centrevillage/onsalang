@@ -591,7 +591,7 @@ impl<'a> Dumper<'a> {
         match &e.kind {
             ExprKind::Lit(l) => self.literal(e.ty, l),
             ExprKind::Local(l) => self.local(*l),
-            ExprKind::Const(c) => match self.m.consts.get(c.0 as usize) {
+            ExprKind::Const(c) | ExprKind::ConstOnPath(c) => match self.m.consts.get(c.0 as usize) {
                 Some(def) => {
                     let _ = write!(self.out, "const {}", def.name);
                 }

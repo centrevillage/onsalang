@@ -113,8 +113,7 @@ struct Bound {
     arm: usize,
     at: ClockStage,
     g: Cond,
-    depth: usize,
-    path_depth: usize,
+    depth: (usize, usize),
 }
 
 /// Why [`Choose::place`] refused a part of a tick ([`Marker::refuse`]).
@@ -316,8 +315,8 @@ impl Marker<'_> {
     /// Marks `e`, read at the stage `at` under the conditions `g` on its
     /// path: hoisted ([`Choose::place`]), it is evaluated, and its parts
     /// read, at its own stage; guarded, the conditions on its path are read
-    /// there too. A computed constant is recorded once. Only one still
-    /// evaluated at a runtime stage needs its parts marked there.
+    /// there too. Record a computed constant once. Keep its parts marked
+    /// at runtime stages for state layout and the flow graph.
     fn mark(&mut self, e: ExprId, at: ClockStage, g: Cond) {
         let place = if self.konst { Place::Here } else { self.place(e, at, g) };
         let at = match place {
@@ -350,7 +349,7 @@ impl Marker<'_> {
                     self.out.konsts.push(FlowConst {
                         expr: e,
                         cond: g,
-                        path: self.path.clone(),
+                        path: self.path.iter().filter_map(|&s| self.constant_step(s, at)).collect(),
                         binding: None,
                         choice: None,
                     });
@@ -365,7 +364,6 @@ impl Marker<'_> {
                     self.read_conds(s);
                     self.konst_parts(e, s, g);
                 }
-                // W9-03 evaluates it once; until then, also where it is read.
                 return self.konst_parts(e, at, g);
             }
             Place::Here => at,
@@ -460,9 +458,9 @@ impl Marker<'_> {
                 if arms_of.is_some_and(|t| t.arms.iter().flatten().any(|b| self.past.contains(b))) {
                     self.out.late.insert(e);
                 }
-                let depth = self.conds.len();
+                let depth = (self.conds.len(), self.path.len());
                 for (arm, bound) in arms_of.into_iter().flat_map(|t| t.arms.iter().enumerate()) {
-                    let b = Bound { m: e, arm, at, g, depth, path_depth: self.path.len() };
+                    let b = Bound { m: e, arm, at, g, depth };
                     self.binding_of.extend(bound.iter().map(|&l| (l, b)));
                 }
                 for (i, a) in arms.iter().enumerate() {
@@ -543,6 +541,25 @@ impl Marker<'_> {
         }
     }
 
+    // Keep the joined condition on the entry, but close its initializer
+    // over just the tests and patterns decidable without runtime inputs.
+    fn constant_step(&self, step: FlowStep, at: ClockStage) -> Option<FlowStep> {
+        let constant = |e| self.choose.cond_stage(e, at).compile_time();
+        match step {
+            FlowStep::Test { cond, .. } => constant(cond).then_some(step),
+            FlowStep::Arm { head, index, guard } => {
+                let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(head).kind else { unreachable!() };
+                if step.unconditional(self.ast) || constant(*scrutinee) {
+                    return Some(step);
+                }
+                // A runtime subject cannot bind a constant. Its arm may
+                // still have a constant guard independent of the pattern.
+                let cond = arms[index].guard?;
+                (!guard && constant(cond)).then_some(FlowStep::Test { cond, take: true })
+            }
+        }
+    }
+
     /// A choice can itself read an outer arm, through its scrutinee or
     /// guards. A guard's own bindings come from the pattern directly.
     /// Extend the prefix of guards only once per arm, across all readers.
@@ -553,24 +570,24 @@ impl Marker<'_> {
         let mut choices = HashMap::default();
         let mut todo = Vec::new();
         let mut prefixes = HashMap::default();
-        for k in self.out.konsts.iter().filter(|k| k.cond.compile_time()) {
+        for k in &self.out.konsts {
             todo.push(k.expr);
             // A name may occur only in a test, subject or guard on the path.
-            for &step in &k.path {
+            for (_, step) in k.conditions(self.ast) {
                 match step {
                     FlowStep::Test { cond, .. } => todo.push(cond),
                     FlowStep::Arm { head, index, guard } => {
-                        let ExprKind::Match { scrutinee, arms, tilde } = &self.ast.expr(head).kind else {
-                            unreachable!()
-                        };
-                        if !guard && tilde.is_some() {
-                            continue;
-                        }
+                        let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(head).kind else { unreachable!() };
                         todo.push(*scrutinee);
                         let end = index + usize::from(!guard);
                         let start = prefixes.entry(head).or_insert(0);
                         if end > *start {
-                            todo.extend(arms[*start..end].iter().filter_map(|a| a.guard));
+                            todo.extend(
+                                arms[*start..end]
+                                    .iter()
+                                    .filter_map(|a| a.guard)
+                                    .filter(|&g| self.clocks.info.constant_guard(g)),
+                            );
                             *start = end;
                         }
                     }
@@ -716,7 +733,7 @@ impl Marker<'_> {
     /// once each, and not at the stage of the `match~`, which reads them.
     /// Of a binding slower than `s`, nothing: the walk reports it (E0815).
     fn read_select(&mut self, b: LocalId, s: ClockStage) {
-        let Some(&Bound { m, arm, at, g, depth, path_depth }) = self.binding_of.get(&b) else { return };
+        let Some(&Bound { m, arm, at, g, depth: (depth, path_depth) }) = self.binding_of.get(&b) else { return };
         if self.guard == Some(m) {
             return;
         }

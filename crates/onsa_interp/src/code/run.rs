@@ -45,7 +45,7 @@ impl<'m> Interp<'m> {
         match &x.kind {
             E::Local(l) => self.read_local(f, *l, x),
             E::Lit(l) => Ok(self.literal(l, x.ty, x.span)),
-            E::Const(c) => self.const_val(*c, x.span),
+            E::Const(c) | E::ConstOnPath(c) => self.const_val(*c, x.span),
             E::FnRef(g) => Ok(Value::Fn(*g)),
             _ => unreachable!(),
         }

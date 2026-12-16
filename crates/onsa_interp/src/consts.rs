@@ -25,6 +25,7 @@ pub fn evaluate(
     }
     let mut table = Values::default();
     let interp = Interp::new(module);
+    let mut messages = Vec::new();
     let mut outcomes = vec![Outcome::Failed; module.consts.len()];
     let mut seen = vec![false; module.consts.len()];
     for id in module.graph.const_order() {
@@ -59,6 +60,14 @@ pub fn evaluate(
                 outcomes[i] = Outcome::Skipped;
                 *interp.consts[i].borrow_mut() = ConstState::Skipped;
             }
+            Err(Failure::Panic(p)) if c.on_path && p.origin != onsa_core::PanicOrigin::StepLimit => {
+                failed[i] = false;
+                let msg = onsa_core::MsgId((module.messages.len() + messages.len()) as u32);
+                messages.push(p.message.clone());
+                // SPEC-GAP(S-1355): keep the site and kind, without compared values.
+                outcomes[i] = Outcome::Deferred(onsa_core::Deferred { msg, at: p.span, origin: p.origin });
+                *interp.consts[i].borrow_mut() = ConstState::Deferred(Box::new(p));
+            }
             Err(Failure::Panic(p)) => diagnostics.push(initializer_panic(c, &p)),
             Err(Failure::Unsupported(u)) => {
                 onsa_diag::internal::bug(Some(u.span), "unsupported use missed before constant evaluation")
@@ -69,6 +78,7 @@ pub fn evaluate(
         onsa_diag::internal::bug(Some(module.consts[i].span), format!("constant {i} missing from evaluation order"));
     }
     drop(interp);
+    module.messages.extend(messages);
     module.values = table;
     for (i, outcome) in (0..).zip(outcomes) {
         module.settle(ConstId(i), outcome);

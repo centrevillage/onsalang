@@ -197,7 +197,8 @@ macro_rules! lists {
             };
             let pair = |a: &'a $($m)? Expr, b: &'a $($m)? Expr| [a, b].into_iter();
             match &$($m)? e.kind {
-                ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::Unset | ExprKind::FnRef(_) => {}
+                ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::ConstOnPath(_)
+                | ExprKind::Unset | ExprKind::FnRef(_) => {}
                 ExprKind::Unary(_, x) | ExprKind::Cast(x) | ExprKind::AsClosure(x) => f($child::Expr(x, Always, Role::Read)),
                 ExprKind::SpanOf(x)
                 | ExprKind::Tag(x)
@@ -486,6 +487,7 @@ pub fn shape(e: &Expr) -> Shape {
         ExprKind::Lit(_)
         | ExprKind::Local(_)
         | ExprKind::Const(_)
+        | ExprKind::ConstOnPath(_)
         | ExprKind::Unset
         | ExprKind::Unary(..)
         | ExprKind::Cast(_)
@@ -534,6 +536,7 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         ExprKind::Lit(_)
         | ExprKind::Local(_)
         | ExprKind::Const(_)
+        | ExprKind::ConstOnPath(_)
         | ExprKind::Unset
         | ExprKind::Unary(..)
         | ExprKind::Cast(_)
@@ -569,6 +572,7 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::Index { .. }
         | ExprKind::Payload { .. } => true,
         ExprKind::Lit(_)
+        | ExprKind::ConstOnPath(_)
         | ExprKind::Unset
         | ExprKind::Unary(..)
         | ExprKind::Cast(_)

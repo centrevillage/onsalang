@@ -14,6 +14,7 @@ pub(super) const MAX_STEPS: u32 = 1 << 20;
 pub(super) enum ConstState {
     Unevaluated,
     Skipped,
+    Deferred(Box<crate::Panic>),
     Failed,
     /// Its value, read in place by a chain on it ([`Interp::const_slot`]).
     Done(Slot),
@@ -56,6 +57,7 @@ impl<'m> Interp<'m> {
     pub(super) fn const_slot(&self, id: ConstId) -> R<Slot> {
         match &*self.consts[id.0 as usize].borrow() {
             ConstState::Done(s) => return Ok(s.clone()),
+            ConstState::Deferred(p) => return crate::panic_from(p.origin, p.span, &p.message),
             ConstState::Skipped => internal(self.m.const_(id).span, "read of a constant without a value"),
             ConstState::Failed => return Err(Signal::Fail(Box::new(Failure::Upstream(self.m.const_(id).span)))),
             ConstState::Unevaluated if self.steps.get().is_some() => {
@@ -84,7 +86,7 @@ impl<'m> Interp<'m> {
             Some(ConstInit::Fn(g)) => self.execute_body(*g, Vec::new()),
             None => match *c.outcome().unwrap() {
                 Outcome::Value(v) => Ok(crate::consts::restore(self, v, c.span)),
-                Outcome::Deferred(d) => return panic(d.at, &self.m.messages[d.msg.0 as usize]),
+                Outcome::Deferred(d) => return crate::panic_from(d.origin, d.at, &self.m.messages[d.msg.0 as usize]),
                 Outcome::Failed | Outcome::Skipped => internal(c.span, "read of a constant without a value"),
             },
         }
