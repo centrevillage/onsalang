@@ -375,6 +375,9 @@ fn stack_of_stages(form: &Form, fit: &Fit, n: usize) -> Used {
         Kind::Flow => opts.exports.push(onsa_backend_c::ExportFlow { flow: name.clone() }),
     }
     let c = (!deep_forms::allocates(form)).then(|| {
+        // The C backend takes the Core after compile-time evaluation.
+        let module = onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Check)
+            .unwrap_or_else(|e| panic!("{} x{n}: {e:?}", form.name));
         let (unit, c) = painted_in(paint_for(onsa_core::STACK_PER_NODE, nodes), || {
             onsa_backend_c::emit(&module, &opts).unwrap_or_else(|d| panic!("{} x{n}: {d:?}", form.name))
         });
