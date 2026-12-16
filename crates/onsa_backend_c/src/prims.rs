@@ -4,8 +4,7 @@
 use std::collections::BTreeSet;
 
 use onsa_core::prim::Prim;
-use onsa_core::walk::{built_block, built_expr};
-use onsa_core::{Expr, ExprKind, FnId, Module, Reach};
+use onsa_core::{FnId, ItemGraph, Module};
 use onsa_diag::Diagnostic;
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Span, internal};
@@ -45,26 +44,13 @@ pub(crate) fn supports(p: &Prim) -> bool {
 /// reaches (spec §15.2, S-242), in the order of the module, and the
 /// functions that hold one: the unit generates none of them and fails with
 /// these E0200s and the diagnostics of the rest.
-pub(crate) fn check(m: &Module, reach: &Reach) -> (Vec<Diagnostic>, BTreeSet<FnId>) {
-    let look = |out: &mut Vec<Diagnostic>, e: &Expr| {
-        if let ExprKind::Prim { prim, .. } = &e.kind
-            && !supports(prim)
-        {
-            out.push(lacking(prim, e.span));
-        }
-    };
+pub(crate) fn check(m: &Module, roots: &[FnId]) -> (Vec<Diagnostic>, BTreeSet<FnId>) {
     let (mut out, mut fns) = (Vec::new(), BTreeSet::new());
-    for &id in &reach.fns {
-        let before = out.len();
-        if let Some(b) = &m.fn_(id).body {
-            built_block(b, &mut |e| look(&mut out, e));
-        }
-        if out.len() > before {
+    for (id, prim, span) in ItemGraph::build_uses(m, roots) {
+        if !supports(prim) {
+            out.push(lacking(prim, span));
             fns.insert(id);
         }
-    }
-    for &c in &reach.consts {
-        built_expr(&m.const_(c).init, &mut |e| look(&mut out, e));
     }
     (out, fns)
 }

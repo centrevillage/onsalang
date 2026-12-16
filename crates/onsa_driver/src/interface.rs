@@ -685,7 +685,7 @@ pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Inter
                 .filter(|d| {
                     d.stage != onsa_diag::Stage::Build
                         || !is_unsupported(d)
-                        || matches!(d.feature, Some(Feature::ConstEvalStdFn | Feature::ConstInitializer))
+                        || matches!(d.feature, Some(Feature::ConstEvalStdFn))
                 })
                 .cloned()
                 .collect();

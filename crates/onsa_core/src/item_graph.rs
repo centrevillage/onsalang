@@ -66,7 +66,9 @@ impl ItemGraph {
         }
         for c in &m.consts[cs..] {
             let mut item = Item::new(self);
-            item.expr(&c.init);
+            if c.value.is_none() {
+                item.expr(&c.init);
+            }
             let (out, uses) = item.finish();
             self.out.push(out);
             self.uses.push(uses);
@@ -92,19 +94,51 @@ impl ItemGraph {
 
     /// Iterative even on long chains of calls and constant reads.
     pub(crate) fn reach(&self, stack: Vec<u32>, follow_drops: bool) -> Vec<bool> {
-        self.follow(stack, |kind| follow_drops || kind != Kind::Drops)
+        self.follow(stack, None, |kind| follow_drops || kind != Kind::Drops)
     }
 
-    fn follow(&self, mut stack: Vec<u32>, take: impl Fn(Kind) -> bool) -> Vec<bool> {
+    fn follow(&self, mut stack: Vec<u32>, evaluated: Option<&Module>, take: impl Fn(Kind) -> bool) -> Vec<bool> {
         let mut seen = vec![false; self.out.len()];
+        let mut values = HashSet::new();
+        let mut roots = Vec::new();
+        if let Some(m) = evaluated {
+            roots.resize(self.out.len(), None);
+            for (&node, c) in self.const_node.iter().zip(&m.consts) {
+                roots[node as usize] = c.value;
+            }
+        }
         while let Some(node) = stack.pop() {
             let i = node as usize;
             if !seen[i] {
                 seen[i] = true;
+                if let Some(m) = evaluated
+                    && let Some(v) = roots[i]
+                {
+                    stack.extend(m.values.fns(v, &mut values).into_iter().map(|f| self.fn_node[f.0 as usize]));
+                    continue;
+                }
                 stack.extend(self.out[i].iter().filter(|e| take(e.kind)).map(|e| e.to));
             }
         }
         seen
+    }
+
+    /// Follow evaluated values instead of initializer edges, both for the
+    /// pre-fold diagnostics and for generation from the folded Core.
+    pub(crate) fn reach_from_entries(&self, m: &Module, fs: &[FnId]) -> Vec<bool> {
+        self.follow(fs.iter().map(|f| self.fn_node[f.0 as usize]).collect(), Some(m), |k| k != Kind::Drops)
+    }
+
+    /// Uses in functions reached before folding, in function id order (§15.2).
+    pub fn build_uses<'a>(m: &'a Module, fs: &[FnId]) -> impl Iterator<Item = (FnId, &'a Prim, Span)> {
+        let graph = &m.graph;
+        let seen = graph.reach_from_entries(m, fs);
+        graph
+            .fn_node
+            .iter()
+            .enumerate()
+            .filter(move |&(_, &n)| seen[n as usize])
+            .flat_map(|(i, &n)| graph.uses[n as usize].iter().map(move |(p, at)| (FnId(i as u32), p, *at)))
     }
 
     /// Uses the interpreter cannot provide, once per source position.
@@ -118,7 +152,7 @@ impl ItemGraph {
         let seen = match roots {
             EvalRoots::Consts => self.reach(self.const_node.clone(), true),
             EvalRoots::Functions(fs) => {
-                self.follow(fs.iter().map(|f| self.fn_node[f.0 as usize]).collect(), |k| k != Kind::Reads)
+                self.follow(fs.iter().map(|f| self.fn_node[f.0 as usize]).collect(), None, |k| k != Kind::Reads)
             }
         };
         let mut uses = Vec::new();

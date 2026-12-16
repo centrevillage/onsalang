@@ -21,6 +21,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         fn_names: HashMap::new(),
         const_names: HashMap::new(),
         consts_named: BTreeSet::new(),
+        facts: m.values.facts(),
         exports: Vec::new(),
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),
@@ -60,8 +61,14 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     if !diags.is_empty() {
         return Err(diags);
     }
-    let reach = onsa_core::reach(m, &export_roots(m, opts));
-    let (lacking, lacking_fns) = crate::prims::check(m, &reach);
+    for def in &m.consts {
+        if def.value.is_none() {
+            onsa_diag::internal::bug(Some(def.init.span), "unevaluated constant in C backend");
+        }
+    }
+    let roots = export_roots(m, opts);
+    let reach = onsa_core::reach(m, &roots);
+    let (lacking, lacking_fns) = crate::prims::check(m, &roots);
     let consts = named_consts(m, &reach);
 
     // 2. Bulk regions of exported states (spec §12.4). A bulk-split state
@@ -330,9 +337,19 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             )),
         }
     }
-    let (late, early): (Vec<ConstId>, Vec<ConstId>) =
-        cx.consts_named.iter().partition(|c| consts::names_fn(m, &m.const_(**c).init));
-    out.push_str(&constants(&mut cx, &early, &mut diags));
+    // Only names actually written count. In id order the first is the
+    // representative of its whole (type, value) group (§6.6, S-918).
+    let mut groups = HashMap::new();
+    let mut representatives = Vec::new();
+    for &c in &cx.consts_named {
+        let v = m.const_(c).value.unwrap();
+        if *groups.entry(v).or_insert(c) == c {
+            representatives.push(c);
+        }
+    }
+    let (late, early): (Vec<_>, Vec<_>) =
+        representatives.into_iter().partition(|&c| cx.facts.names_fn(m.const_(c).value.unwrap()));
+    out.push_str(&constants(&mut cx, &early));
 
     // Functions: the environments of closures, prototypes, then definitions.
     let _ = writeln!(out, "/* ---- functions ---- */");
@@ -342,8 +359,16 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     diags.extend(fn_diags);
     out.push_str(&protos);
     out.push('\n');
-    out.push_str(&constants(&mut cx, &late, &mut diags));
-    out.push_str(&bodies);
+    out.push_str(&constants(&mut cx, &late));
+    // NUL occurs only around constant ids (c_string escapes control bytes).
+    for (i, part) in bodies.split('\0').enumerate() {
+        if i % 2 == 0 {
+            out.push_str(part);
+        } else {
+            let c = ConstId(part.parse().unwrap());
+            out.push_str(&cx.const_names[&groups[&m.const_(c).value.unwrap()]]);
+        }
+    }
     if !twins.is_empty() {
         let _ = writeln!(out, "/* ---- called after the setjmp of a wrapper, never inlined there (R-167) ---- */");
         out.push_str(&twins);
@@ -385,7 +410,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
 }
 
 /// The C definitions of the `const`s `cs`, under their head.
-fn constants(cx: &mut Cx, cs: &[ConstId], diags: &mut Vec<Diagnostic>) -> String {
+fn constants(cx: &mut Cx, cs: &[ConstId]) -> String {
     let mut out = String::new();
     if cs.is_empty() {
         return out;
@@ -394,12 +419,8 @@ fn constants(cx: &mut Cx, cs: &[ConstId], diags: &mut Vec<Diagnostic>) -> String
     for c in cs {
         let def = cx.m.const_(*c);
         let ty = cx.names.name(def.ty);
-        match const_init(cx, &def.init) {
-            Ok(init) => {
-                let _ = writeln!(out, "static const {ty} {} = {init};", cx.const_names[c]);
-            }
-            Err(d) => diags.push(d),
-        }
+        let init = value_init(cx, def.value.unwrap());
+        let _ = writeln!(out, "static const {ty} {} = {init};", cx.const_names[c]);
     }
     out.push('\n');
     out
@@ -408,9 +429,7 @@ fn constants(cx: &mut Cx, cs: &[ConstId], diags: &mut Vec<Diagnostic>) -> String
 /// The `const`s the unit may name, given a name: those the reached functions
 /// read, not in the values a panic shows (C writes none). Of these, the unit
 /// defines the ones the functions name as written (`Cx::consts_named`,
-/// R-596), so none is an unused variable (`-Wunused-const-variable`). A
-/// `const` that only an initializer reads is reached ([`onsa_core::reach`])
-/// but is written into that initializer ([`const_init`]).
+/// R-596), so none is an unused variable (`-Wunused-const-variable`).
 fn named_consts(m: &Module, reach: &onsa_core::Reach) -> BTreeSet<ConstId> {
     let mut named = BTreeSet::new();
     for &f in &reach.fns {

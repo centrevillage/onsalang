@@ -362,7 +362,9 @@ pub(crate) fn no_span() -> Span {
 }
 
 /// Emit the C translation unit and headers for `module`: what
-/// [`export_roots`] reach ([`onsa_core::reach`]).
+/// [`export_roots`] reach ([`onsa_core::reach`]). `module` is the Core after
+/// compile-time evaluation: every constant has its value, and `graph` is the
+/// one lowering made before the folds (§15.2).
 pub fn emit(module: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
     emit::emit_unit(module, opts)
 }

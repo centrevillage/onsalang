@@ -7,10 +7,11 @@ use std::collections::{HashMap, HashSet};
 
 use onsa_core::*;
 
+use super::emit;
 use super::{e, lit_f32, lit_i32, local, sp};
+use crate::EmitOptions;
 use crate::emit::Cx;
 use crate::names::{Entry, TypeNames};
-use crate::{EmitOptions, emit};
 
 fn module(tys: Types, types: Vec<TypeDef>) -> Module {
     Module { tys, types, form: verify::Form::Normal, ..Module::default() }
@@ -26,6 +27,7 @@ fn cx<'m>(m: &'m Module, opts: &'m EmitOptions) -> Cx<'m> {
         fn_names: HashMap::new(),
         const_names: HashMap::new(),
         consts_named: Default::default(),
+        facts: m.values.facts(),
         exports: Vec::new(),
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),
@@ -185,4 +187,48 @@ fn a_span_and_a_buf_of_one_element_have_two_tags() {
     let m = module(tys, Vec::new());
     let mut names = TypeNames::new(&m);
     assert_eq!([names.tag(span), names.tag(buf)], ["span_u8", "buf_u8"]);
+}
+
+#[test]
+fn value_init_nested_and_packed() {
+    use onsa_core::values::{ScalarBits, ValueNode::*, Values};
+    let mut m = Module::default();
+    let mut t = Values::default();
+    let f = Types::float(FloatKind::F64);
+    let i = Types::int(IntKind::I64);
+    let small = Types::int(IntKind::I8);
+    let row = m.tys.intern(TyKind::Array(small, 2));
+    let grid = m.tys.intern(TyKind::Array(row, 2));
+    let floats = m.tys.intern(TyKind::Array(f, 2));
+    let ptr = m.tys.intern(TyKind::FnPtr(Box::new(FnSig { params: vec![], ret: Types::UNIT })));
+    let q = m.tys.intern(TyKind::Struct(TypeId(0)));
+    let en = m.tys.intern(TyKind::Enum(TypeId(1)));
+    m.types.push(TypeDef {
+        name: "Q".into(),
+        kind: TypeDefKind::Struct { fields: vec![("u".into(), Types::UNIT), ("g".into(), ptr)] },
+    });
+    m.types.push(TypeDef {
+        name: "E".into(),
+        kind: TypeDefKind::Enum { variants: vec![("A".into(), vec![]), ("B".into(), vec![q, i])] },
+    });
+    let a = t.intern(&m, row, Scalars(ScalarBits::B32(Box::new([128, 255]))));
+    let b = t.intern(&m, grid, Repeat(a, 2));
+    let z = t.intern(&m, small, Scalar(0));
+    let zs = t.intern(&m, row, Repeat(z, 2));
+    let zero = t.intern(&m, grid, Repeat(zs, 2));
+    let fs = t.intern(&m, floats, Scalars(ScalarBits::B64(Box::new([f64::NAN.to_bits(), (-0.0f64).to_bits()]))));
+    let unit = t.intern(&m, Types::UNIT, Scalar(0));
+    let g = t.intern(&m, ptr, Fn(FnId(0)));
+    let rec = t.intern(&m, q, Parts(Box::new([unit, g])));
+    let min = t.intern(&m, i, Scalar(1 << 63));
+    let v = t.intern(&m, en, Variant(1, Box::new([rec, min])));
+    m.values = t;
+    let opts = EmitOptions::default();
+    let mut cx = cx(&m, &opts);
+    cx.fn_names.insert(FnId(0), "m__g".into());
+    let init = |v| crate::emit::value_init(&cx, v);
+    assert_eq!(init(b), "{ { { { ((int8_t)-128), ((int8_t)-1) } }, { { ((int8_t)-128), ((int8_t)-1) } } } }");
+    assert_eq!(init(zero), "{ { { { 0 } } } }");
+    assert_eq!(init(fs), "{ { NAN, -0.0 } }");
+    assert_eq!(init(v), "{ .tag = 1, .u = { .v_B = { .f0 = { .u = { 0 }, .g = m__g }, .f1 = INT64_MIN } } }");
 }

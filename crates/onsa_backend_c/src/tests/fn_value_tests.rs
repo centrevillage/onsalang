@@ -5,9 +5,10 @@
 use onsa_core::*;
 use onsa_diag::Span;
 
+use super::emit;
 use super::{e, local, sp};
+use crate::EmitOptions;
 use crate::names::TypeNames;
-use crate::{EmitOptions, emit};
 
 fn module(tys: Types, fns: Vec<FnDef>) -> Module {
     Module { tys, fns, form: verify::Form::Normal, ..Module::default() }

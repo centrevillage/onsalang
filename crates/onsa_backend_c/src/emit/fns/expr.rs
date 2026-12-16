@@ -15,7 +15,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
             ExprKind::Const(c) => {
                 self.cx.consts_named.insert(*c);
-                Ok(self.cx.const_names.get(c).cloned().ok_or_else(|| internal("unknown const"))?)
+                // Resolved after all bodies have named their constants (R-596).
+                Ok(format!("\0{}\0", c.0))
             }
             // V-27: of a `Let`, which declares its local alone (`Self::declare`).
             ExprKind::Unset => Err(internal("an `Unset` not the initializer of a `Let`")),

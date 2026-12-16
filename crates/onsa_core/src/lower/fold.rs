@@ -55,12 +55,12 @@ pub fn fold_normal(m: &mut Module) {
 /// operands decide, of the fold's judgment: the C backend writes one left
 /// unfolded (an operand does something, R-541) with no comparison.
 pub fn decided(m: &Module, op: CmpOp, lhs: &Expr, rhs: &Expr) -> Option<bool> {
-    Folder { consts: &m.consts, tys: &m.tys, normal: true }.decided(op, lhs, rhs)
+    Folder { values: &m.values, consts: &m.consts, tys: &m.tys, normal: true }.decided(op, lhs, rhs)
 }
 
 fn fold(m: &mut Module, normal: bool) {
     let (consts, tys) = (&m.consts, &m.tys);
-    let f = Folder { consts, tys, normal };
+    let f = Folder { values: &m.values, consts, tys, normal };
     for def in &mut m.fns {
         if let Some(b) = &mut def.body {
             f.block(b);
@@ -69,6 +69,7 @@ fn fold(m: &mut Module, normal: bool) {
 }
 
 struct Folder<'m> {
+    values: &'m crate::values::Values,
     consts: &'m [ConstDef],
     tys: &'m Types,
     /// After the normalization: a comparison folds only of operands that are pure.
@@ -202,7 +203,16 @@ impl Folder<'_> {
             ExprKind::Lit(Lit::Int(v)) => Some(*v),
             ExprKind::Lit(Lit::Bool(b)) => Some(i128::from(*b)),
             ExprKind::Lit(Lit::Char(c)) => Some(i128::from(u32::from(*c))),
-            ExprKind::Const(c) => self.constant_at(&self.consts.get(c.0 as usize)?.init, depth + 1),
+            ExprKind::Const(c) => {
+                let def = self.consts.get(c.0 as usize)?;
+                let Some(v) = def.value else { return self.constant_at(&def.init, depth + 1) };
+                let crate::values::ValueNode::Scalar(bits) = *self.values.node(v) else { return None };
+                match self.tys.kind(def.ty) {
+                    TyKind::Int(k) => Some(crate::values::integer(*k, bits)),
+                    TyKind::Bool | TyKind::Char => Some(bits.into()),
+                    _ => None,
+                }
+            }
             ExprKind::Cast(x) if limits(x.ty).is_some() => self.constant_at(x, depth + 1),
             ExprKind::Prim { prim: Prim::Len, args } => {
                 match (self.tys.kind(args.first()?.expr.ty), args[0].expr.as_place()) {

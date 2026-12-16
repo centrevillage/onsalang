@@ -3,9 +3,17 @@
 use onsa_core::*;
 use onsa_diag::{FileId, Span};
 
+use crate::EmitOptions;
 use crate::emit::{c_string, f32_lit, f64_lit, int_lit};
 use crate::names::{ident, qualified};
-use crate::{EmitOptions, emit};
+use onsa_core::values::{ValueNode::Scalar, Values};
+
+/// Hand-built modules have no lowering stage to supply the graph.
+fn emit(m: &Module, opts: &EmitOptions) -> Result<crate::CUnit, Vec<onsa_diag::Diagnostic>> {
+    let mut m = m.clone();
+    m.graph = ItemGraph::of(&m);
+    crate::emit(&m, opts)
+}
 
 mod build_tests;
 mod exits_tests;
@@ -630,16 +638,67 @@ fn a_renamed_local_does_not_take_the_name_of_a_parameter() {
     assert!(c.contains("t = t_3;") && c.contains("t_3_1 = t_3;"), "{c}");
 }
 
-/// The static initializer of a `const` of the negation of an integer literal
-/// is the negated literal (`const_init`): `-5`, not `5`.
 #[test]
-fn a_negated_integer_const_is_the_negated_literal() {
-    let i32t = Types::int(IntKind::I32);
-    let mut m = one_fn(i32t, e(i32t, ExprKind::Const(ConstId(0))), Vec::new());
-    let init = e(i32t, ExprKind::Unary(UnOp::Neg, Box::new(lit_i32(5))));
-    m.consts.push(ConstDef { value: None, decl: onsa_core::DefId(0), name: "m.C".into(), ty: i32t, init });
+fn value_init_requires_a_recorded_value() {
+    let ty = Types::int(IntKind::I32);
+    let mut m = one_fn(ty, e(ty, ExprKind::Const(ConstId(0))), vec![]);
+    let at = Span::new(FileId(0), 7, 9);
+    let init = Expr::new(ty, at, ExprKind::Lit(Lit::Int(5)));
+    m.consts.push(ConstDef { value: None, decl: DefId(0), name: "m.C".into(), ty, init });
+    let err = std::panic::catch_unwind(|| emit_fn(&m)).expect_err("an internal error");
+    let bug = err.downcast::<onsa_diag::internal::InternalBug>().expect("an internal error");
+    assert_eq!(bug.span, Some(at));
+}
+
+/// A literal tree different from the recorded value must have no effect.
+#[test]
+fn value_init_negative_integer() {
+    let ty = Types::int(IntKind::I32);
+    let mut m = one_fn(ty, e(ty, ExprKind::Const(ConstId(0))), vec![]);
+    let mut values = Values::default();
+    let value = Some(values.intern(&m, ty, Scalar((-5i32) as u32 as u64)));
+    m.values = values;
+    m.consts.push(ConstDef { value, decl: DefId(0), name: "m.C".into(), ty, init: lit_i32(5) });
     let c = emit_fn(&m);
-    assert!(c.contains(&format!("= {};", int_lit(IntKind::I32, -5))), "{c}");
+    assert!(c.contains("static const int32_t m__C = INT32_C(-5);"), "{c}");
+}
+
+#[test]
+fn value_init_groups_only_written_names_by_typed_root() {
+    let f = Types::float(FloatKind::F32);
+    let mut m = one_fn(f, local(0, f), vec![]);
+    let mut values = Values::default();
+    let mut stmts = vec![];
+    for (i, (ty, bits)) in [(f, 0), (f, 0), (f, 0), (f, 1 << 31), (Types::U32, 0)].into_iter().enumerate() {
+        let value = Some(values.intern(&m, ty, Scalar(bits)));
+        m.consts.push(ConstDef {
+            value,
+            decl: DefId(i as u32),
+            name: format!("m.K{i}"),
+            ty,
+            init: e(ty, ExprKind::Lit(Lit::Int(0))),
+        });
+        let read = e(ty, ExprKind::Const(ConstId(i as u32)));
+        let kind = if i == 0 {
+            // Reachable but never named by the emitted body (R-596).
+            StmtKind::Expr(read)
+        } else {
+            let l = LocalId(m.fns[0].locals.len() as u32);
+            m.fns[0].locals.push(Local::value(format!("v{i}"), ty));
+            StmtKind::Let(l, read)
+        };
+        stmts.push(Stmt { span: sp(), kind });
+    }
+    stmts.reverse();
+    m.fns[0].body.as_mut().unwrap().stmts = stmts;
+    m.values = values;
+    let c = emit_fn(&m);
+    assert_eq!(
+        c.lines().filter(|l| l.starts_with("static const ")).collect::<Vec<_>>(),
+        ["static const float m__K1 = 0;", "static const float m__K3 = -0.0f;", "static const uint32_t m__K4 = 0;",]
+    );
+    assert_eq!(body_of_f(&c).matches("m__K1").count(), 2);
+    assert!(!c.contains("m__K2") && !c.contains("m__K0"));
 }
 
 /// The reads are of each declaration (R-523): of one local bound in two

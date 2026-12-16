@@ -32,7 +32,7 @@ mod fns;
 mod types;
 mod unit;
 
-use consts::const_init;
+pub(crate) use consts::value_init;
 pub(crate) use fns::internal;
 use fns::{FnEmitter, GUARDED_SUFFIX};
 use types::{env_def, env_split, env_tag, fn_ptr_c, short_variants, type_def};
@@ -74,6 +74,7 @@ pub(crate) struct Cx<'m> {
     /// fold of what C writes (`fold::decided`) and the values a panic shows
     /// leave some candidates unnamed.
     pub consts_named: BTreeSet<ConstId>,
+    pub facts: onsa_core::values::ValueFacts,
     pub exports: Vec<Export>,
     /// Params struct types of exported flows: typedef'd from the header.
     pub header_params: HashMap<TypeId, String>,

@@ -103,7 +103,7 @@ fn packed_and_repeated_integers() {
     let empty = m.tys.intern(TyKind::Array(i, 0));
     let none = v.intern(&m, empty, b32(&[]));
     assert_eq!(v.int_range(&m.tys, none), None);
-    assert!(v.all_zero(none));
+    assert!(v.facts().all_zero(none));
 }
 
 #[test]
@@ -128,9 +128,10 @@ fn canonical_nan_and_signed_zero() {
         let mixed = v.intern(&m, a, pair(0, negative_zero));
         let minus = v.intern(&m, ty, Scalar(negative_zero));
         assert_ne!(minus, v.intern(&m, ty, Scalar(0)));
-        assert!(!v.all_zero(minus));
-        assert!(v.all_zero(zero));
-        assert!(!v.all_zero(mixed));
+        let facts = v.facts();
+        assert!(!facts.all_zero(minus));
+        assert!(facts.all_zero(zero));
+        assert!(!facts.all_zero(mixed));
         assert_eq!(v.scalar(mixed, 1), negative_zero);
         assert_eq!(v.int_range(&m.tys, zero), None);
     }
@@ -147,8 +148,13 @@ fn fields_and_functions() {
     let x = v.intern(&m, s, Parts(Box::new([g])));
     let a = v.intern(&m, e, Variant(0, Box::new([])));
     let b = v.intern(&m, e, Variant(1, Box::new([x, x])));
-    assert!(v.all_zero(a));
-    assert!(!v.all_zero(b));
-    assert!(v.fns(a).is_empty());
-    assert_eq!(v.fns(b), [FnId(2)]);
+    let facts = v.facts();
+    assert!(facts.all_zero(a));
+    assert!(!facts.all_zero(b));
+    assert!(!facts.names_fn(a));
+    assert!(facts.names_fn(b));
+    let mut seen = HashSet::new();
+    assert!(v.fns(a, &mut seen).is_empty());
+    assert_eq!(v.fns(b, &mut seen), [FnId(2)]);
+    assert!(v.fns(x, &mut seen).is_empty());
 }

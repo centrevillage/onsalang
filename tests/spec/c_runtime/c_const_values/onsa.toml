@@ -1,0 +1,13 @@
+[package]
+name = "c_const_values"
+edition = "2026"
+
+[export]
+prefix = "ccv_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+provides = []

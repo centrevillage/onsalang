@@ -1,6 +1,6 @@
 //! Evaluated constants (§6.6). A child always has a smaller id than its parent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 
 use onsa_diag::internal;
@@ -37,6 +37,35 @@ pub struct Values {
     tys: Vec<CTy>,
     nodes: Vec<ValueNode>,
     index: HashMap<u64, Vec<ValueId>>,
+}
+
+/// The two decisions needed for each static initializer, in child-first order.
+#[derive(Default)]
+pub struct ValueFacts(Vec<(bool, bool)>);
+
+impl ValueFacts {
+    pub fn all_zero(&self, v: ValueId) -> bool {
+        self.0[v.0 as usize].0
+    }
+
+    pub fn names_fn(&self, v: ValueId) -> bool {
+        self.0[v.0 as usize].1
+    }
+}
+
+impl ValueNode {
+    fn children(&self) -> &[ValueId] {
+        match self {
+            Repeat(e, _) => std::slice::from_ref(e),
+            Parts(xs) | Variant(_, xs) => xs,
+            _ => &[],
+        }
+    }
+}
+
+pub fn integer(k: IntKind, bits: u64) -> i128 {
+    let shift = 64 - k.bits();
+    if k.signed() { ((bits << shift) as i64 >> shift) as i128 } else { bits as i128 }
 }
 
 fn invalid() -> ! {
@@ -172,12 +201,7 @@ impl Values {
             if !used[i as usize] {
                 continue;
             }
-            let children: &[ValueId] = match self.node(ValueId(i)) {
-                Repeat(e, _) => std::slice::from_ref(e),
-                Parts(xs) | Variant(_, xs) => xs,
-                _ => continue,
-            };
-            for x in children {
+            for x in self.node(ValueId(i)).children() {
                 used[x.0 as usize] = true;
             }
         }
@@ -189,23 +213,35 @@ impl Values {
         xs.get(i)
     }
 
-    pub fn fns(&self, v: ValueId) -> Vec<FnId> {
-        self.members(v)
-            .filter_map(|x| match self.node(x) {
-                Fn(f) => Some(*f),
-                _ => None,
-            })
-            .collect()
+    /// Functions newly reached from this root. Share seen across a whole walk.
+    pub fn fns(&self, v: ValueId, seen: &mut HashSet<ValueId>) -> Vec<FnId> {
+        let mut stack = vec![v];
+        let mut fs = Vec::new();
+        while let Some(x) = stack.pop() {
+            if seen.insert(x) {
+                match self.node(x) {
+                    Fn(f) => fs.push(*f),
+                    node => stack.extend(node.children()),
+                }
+            }
+        }
+        fs
     }
 
-    pub fn all_zero(&self, v: ValueId) -> bool {
-        self.members(v).all(|x| match self.node(x) {
-            Scalar(b) => *b == 0,
-            Scalars(xs) => (0..xs.len()).all(|i| xs.get(i) == 0),
-            Variant(tag, _) => *tag == 0,
-            Fn(_) => false,
-            _ => true,
-        })
+    pub fn facts(&self) -> ValueFacts {
+        let mut facts = ValueFacts(Vec::with_capacity(self.nodes.len()));
+        for node in &self.nodes {
+            let zero = match node {
+                Scalar(b) => *b == 0,
+                Scalars(xs) => (0..xs.len()).all(|i| xs.get(i) == 0),
+                Variant(tag, _) => *tag == 0,
+                Fn(_) => false,
+                _ => true,
+            } && node.children().iter().all(|&x| facts.all_zero(x));
+            let names = matches!(node, Fn(_)) || node.children().iter().any(|&x| facts.names_fn(x));
+            facts.0.push((zero, names));
+        }
+        facts
     }
 
     /// An integer or the extrema of the elements of a (possibly nested)
@@ -218,8 +254,7 @@ impl Values {
         let TyKind::Int(k) = tys.kind(t) else { return None };
         let mut range = None;
         let mut add = |bits: u64| {
-            let shift = 64 - k.bits();
-            let n = if k.signed() { ((bits << shift) as i64 >> shift) as i128 } else { bits as i128 };
+            let n = integer(*k, bits);
             let (lo, hi) = range.get_or_insert((n, n));
             *lo = (*lo).min(n);
             *hi = (*hi).max(n);

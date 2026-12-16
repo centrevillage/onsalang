@@ -416,7 +416,8 @@ mod tests {
         let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
         let bulk_threshold = Some(1024);
-        let module = crate::lower_core_with(&analyzed, &LowerOptions { bulk_threshold, ..Default::default() });
+        let module =
+            crate::lower_and_evaluate(&analyzed, &LowerOptions { bulk_threshold, ..Default::default() }, false);
         let module = module.unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         let exports = vec![ExportFlow { flow: "d".into() }];
         let opts = EmitOptions { prefix: Some("p_".into()), exports, bulk_threshold, ..Default::default() };
@@ -439,7 +440,8 @@ mod tests {
         let mut loaded = Loaded::from_input(PackageInput { files, ..Default::default() }).unwrap();
         let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         let bulk_threshold = Some(1024);
-        let module = crate::lower_core_with(&analyzed, &LowerOptions { bulk_threshold, ..Default::default() });
+        let module =
+            crate::lower_and_evaluate(&analyzed, &LowerOptions { bulk_threshold, ..Default::default() }, false);
         let module = module.unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         let exports = vec![ExportFlow { flow: "d".into() }];
         let opts = EmitOptions { prefix: Some("p_".into()), exports, bulk_threshold, ..Default::default() };

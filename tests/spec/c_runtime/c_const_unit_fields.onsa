@@ -1,0 +1,140 @@
+// onsa.toml
+// [package]
+// name = "c_const_unit_fields"
+// edition = "2026"
+//
+// [export]
+// prefix = "ccuf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§6.6", "§13.4"]
+//
+// [[test.host]]
+// name = "fields"
+// target = "host"
+// fn = "c_const_unit_fields.fields"
+// steps = [
+//   { call = "fn", args = { sel = 0 }, status = 0, result = 3 },
+//   { call = "fn", args = { sel = 1 }, status = 0, result = 4 },
+//   { call = "fn", args = { sel = 2 }, status = 0, result = 5 },
+//   { call = "fn", args = { sel = 3 }, status = 0, result = 13 },
+//   { call = "fn", args = { sel = 4 }, status = 0, result = 3 },
+//   { call = "fn", args = { sel = 5 }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
+// name = "variant"
+// target = "host"
+// fn = "c_const_unit_fields.variant"
+// steps = [
+//   { call = "fn", args = { sel = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { sel = 1 }, status = 0, result = 2 },
+//   { call = "fn", args = { sel = 2 }, status = 0, result = 40 },
+//   { call = "fn", args = { sel = 3 }, status = 0, result = 103 },
+//   { call = "fn", args = { sel = 4 }, status = 0, result = 0 },
+// ]
+
+// R-542, W9-13 C1b: a `const` whose value has a `()` in it (a field of a struct, an element of a tuple or of an array, the payload of a variant) is
+// written to C as a static initializer, and the C compiles with `-std=c11 -Wall -Wextra -Werror -pedantic` (spec §13.4: "警告を出さない"; gcc rejects
+// a compound literal as the initializer of a static object). The values are the ones that the `const`s evaluate to (§6.6), worked out by hand:
+//   `fields(sel)` reads a field that is not the unit of each `const`: sel 0 is Q0.n (3), 1 is T0.1 (4), 2 is R0.n (5), 3 is N0.q.n + N0.t.1 (6 + 7 = 13), 4 is the length of U0, `[(); 3]` (3).
+//   `variant(sel)` reads a `const` of the enum E and matches it: sel 0 is E.A (1), sel 1 is E.B(()) (2), sel 2 is E.C((), 30) (10 + 30 = 40),
+//   sel 3 is E.D(Q { u: (), n: 3 }) (100 + 3 = 103), anything else is 0.
+
+pub struct Q {
+  u: (),
+  n: U32,
+}
+
+fn q() -> Q {
+  Q { u: (), n: 3 }
+}
+
+pub struct R {
+  n: U32,
+  u: (),
+}
+
+pub struct N {
+  q: Q,
+  t: ((), U32),
+}
+
+pub enum E {
+  A,
+  B(()),
+  C((), U32),
+  D(Q),
+}
+
+const Q0: Q = q()
+const T0: ((), U32) = ((), 4)
+const R0: R = R { n: 5, u: () }
+const N0: N = N { q: Q { u: (), n: 6 }, t: ((), 7) }
+const U0: [(); 3] = [(), (), ()]
+const E0: E = E.A
+const E1: E = E.B(())
+const E2: E = E.C((), 30)
+const E3: E = E.D(q())
+
+fn code(e: E) -> U32 {
+  match e {
+    E.A => 1,
+    E.B(_) => 2,
+    E.C(_, n) => 10 + n,
+    E.D(x) => 100 + x.n,
+  }
+}
+
+@export
+pub fn fields(sel: U32) -> U32 {
+  var r: U32 = 0
+  if sel == 0 {
+    r = Q0.n
+  } else if sel == 1 {
+    r = T0.1
+  } else if sel == 2 {
+    r = R0.n
+  } else if sel == 3 {
+    r = N0.q.n + N0.t.1
+  } else if sel == 4 {
+    r = U0.len()
+  }
+  r
+}
+
+@export
+pub fn variant(sel: U32) -> U32 {
+  var r: U32 = 0
+  if sel == 0 {
+    r = code(E0)
+  } else if sel == 1 {
+    r = code(E1)
+  } else if sel == 2 {
+    r = code(E2)
+  } else if sel == 3 {
+    r = code(E3)
+  }
+  r
+}
+
+test "the constants that hold a unit have their values" {
+  assert fields(0) == 3
+  assert fields(1) == 4
+  assert fields(2) == 5
+  assert fields(3) == 13
+  assert fields(4) == 3
+  assert variant(0) == 1
+  assert variant(1) == 2
+  assert variant(2) == 40
+  assert variant(3) == 103
+  assert variant(4) == 0
+}

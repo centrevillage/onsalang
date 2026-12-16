@@ -1,0 +1,137 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_empty_for"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_ef_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§15.2", "§7", "§6.6"]
+
+use std.dsp.test.assert_near
+use std.test.gen
+
+// W9-13 C1b, R-604 (the decision of B4 (a) of W9-03): the build reaches a `std` function that the C backend does not provide through every position that the source
+// follows, and the program does not run it (§15.2: "届くとは、入口から、呼ぶ関数、値として使う関数、インスタンスを作る flow を静的にたどれることで、実行時に通るかどうかは見ない").
+// The body of a `for` whose range is empty (§7: "始点が終点以上（`a ..< b`）か終点より大きい（`a ..= b`）範囲は空で、`for` は本体を一度も実行しない"; or that has nothing to
+// run over, an array of length 0) is such a position, as the arm of an `if` that is not taken is (target_std_c_calls.onsa). The E0200 is at the use, whether or not the
+// compiler drops the body of an empty loop. Each body reads the loop variable, as the reproducer of R-604 does. The forms are the ones that the build did not report
+// when the case was written (until W9-13 C1b: the build reached the uses after the compiler's fold had dropped the empty loop); the forms that it reported and the contrast
+// (a `const` initializer, an `if`) are in target_std_c_empty_for_kept.onsa.
+
+// The exclusive range from 5 to 0, in the exported function.
+@export
+pub fn exclusive(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 5 ..< 0 {
+    assert_near(x, 1.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+// The two ends are equal.
+@export
+pub fn same_ends(n: U32) -> U32 {
+  var s: U32 = n
+  for i in 0 ..< 0 {
+    let _ = gen.u32(0, i)   //~ E0200 [host]
+    s = s + i
+  }
+  s
+}
+
+// The end is an associated constant, which is 0 (§6.6).
+@export
+pub fn min_end(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 0 ..< U32.MIN {
+    assert_near(x, 2.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+// The range is empty in the instance of a generic function that takes 0 as its const argument.
+fn zero_n[const N: U32](x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 0 ..< N {
+    assert_near(x, 3.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn zero_instance(x: F64) -> F64 {
+  zero_n::[0](x)
+}
+
+// The loop runs over an array of length 0.
+@export
+pub fn empty_array(x: F64) -> F64 {
+  let xs: [F64; 0] = []
+  var s: F64 = 1.0
+  for v in xs {
+    assert_near(v, 4.0, 0.5)   //~ E0200 [host]
+    s = s + v
+  }
+  x + s
+}
+
+// One call away.
+fn once(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 5 ..< 0 {
+    assert_near(x, 5.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn one_call(x: F64) -> F64 {
+  once(x) + 1.0
+}
+
+// Two calls away.
+fn leaf(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 0 ..< 0 {
+    assert_near(x, 6.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+fn mid(x: F64) -> F64 {
+  leaf(x) + 1.0
+}
+
+@export
+pub fn two_calls(x: F64) -> F64 {
+  mid(x) + 1.0
+}
+
+// The instance of a generic function: one instance, one use (S-309).
+fn through_generic[T](x: T, n: U32) -> T {
+  var s: U32 = n
+  for i in 5 ..< 0 {
+    let _ = gen.u32(0, s)   //~ E0200 [host]
+    s = s + i
+  }
+  x
+}
+
+@export
+pub fn generic_instance(x: F64) -> F64 {
+  through_generic(x, 1)
+}

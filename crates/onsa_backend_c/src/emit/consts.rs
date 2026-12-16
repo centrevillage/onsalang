@@ -1,80 +1,95 @@
-//! The static initializers of the `const`s of the unit ([`const_init`]).
+//! Static initializers of evaluated constants (§6.6).
 
 use super::*;
+use onsa_core::values::{ValueId, ValueNode::*, integer};
 
-// ------------------------------------------------------------ constants
-
-/// A C constant expression (static initializer) for a `const` initializer.
-pub(super) fn const_init(cx: &mut Cx, e: &Expr) -> R<String> {
-    match &e.kind {
-        ExprKind::Lit(l) => Ok(lit(l, cx.kind(e.ty))),
-        ExprKind::Const(c) => {
-            let init = cx.m.const_(*c).init.clone();
-            const_init(cx, &init)
-        }
-        ExprKind::Unary(UnOp::Neg, x) => match (&x.kind, cx.kind(e.ty)) {
-            (ExprKind::Lit(Lit::Int(v)), TyKind::Int(k)) => Ok(int_lit(*k, -*v)),
-            (ExprKind::Lit(Lit::F32(v)), _) => Ok(f32_lit(-*v)),
-            (ExprKind::Lit(Lit::F64(v)), _) => Ok(f64_lit(-*v)),
-            _ => Err(unsupported(e.span, Feature::ConstInitializer, &[])),
-        },
-        ExprKind::Cast(x) => {
-            let inner = const_init(cx, x)?;
-            let ty = cx.names.name(e.ty);
-            Ok(format!("(({ty}){inner})"))
-        }
-        ExprKind::Array(xs) => {
-            let parts: Vec<String> = xs.iter().map(|x| const_init(cx, x)).collect::<R<_>>()?;
-            Ok(array_init(cx, e.ty, &parts))
-        }
-        ExprKind::Repeat { elem, n } => {
-            let v = const_init(cx, elem)?;
-            Ok(array_init(cx, e.ty, &vec![v; *n as usize]))
-        }
-        ExprKind::Tuple(xs) => {
-            let parts: Vec<String> =
-                xs.iter().enumerate().map(|(i, x)| Ok(format!(".f{i} = {}", const_init(cx, x)?))).collect::<R<_>>()?;
-            Ok(format!("{{ {} }}", parts.join(", ")))
-        }
-        ExprKind::Struct { ty, fields } => {
-            if cx.fields(*ty).is_empty() {
-                return Ok("{ 0 }".into());
-            }
-            let parts: Vec<String> = fields
-                .iter()
-                .map(|(k, x)| Ok(format!(".{} = {}", cx.field_name(*ty, *k)?, const_init(cx, x)?)))
-                .collect::<R<_>>()?;
-            Ok(format!("{{ {} }}", parts.join(", ")))
-        }
-        ExprKind::Variant { ty, tag, fields } => {
-            let vname = ident(&cx.variants(*ty)[*tag as usize].0);
-            if fields.is_empty() {
-                return Ok(format!("{{ .tag = {tag} }}"));
-            }
-            let parts: Vec<String> = fields
-                .iter()
-                .enumerate()
-                .map(|(i, x)| Ok(format!(".f{i} = {}", const_init(cx, x)?)))
-                .collect::<R<_>>()?;
-            Ok(format!("{{ .tag = {tag}, .u = {{ .v_{vname} = {{ {} }} }} }}", parts.join(", ")))
-        }
-        // The address of a function, after the prototypes (`emit_unit`).
-        ExprKind::FnRef(g) => Ok(cx.fn_name(*g).to_string()),
-        // The driver inlines the value of a `const` evaluated at build time (T4-5).
-        _ => Err(unsupported(e.span, Feature::ConstInitializer, &[])),
+fn scalar(kind: &TyKind, bits: u64) -> String {
+    match kind {
+        TyKind::Int(k) => int_lit(*k, integer(*k, bits)),
+        TyKind::Float(FloatKind::F32) => f32_lit(f32::from_bits(bits as u32)),
+        TyKind::Float(FloatKind::F64) => f64_lit(f64::from_bits(bits)),
+        TyKind::Bool => (bits != 0).to_string(),
+        TyKind::Char => format!("UINT32_C({bits})"),
+        TyKind::Unit => "{ 0 }".into(),
+        _ => unreachable!(),
     }
 }
 
-/// Whether the initializer `e` names a function, through the `const`s it reads too
-/// ([`const_init`] writes them in it): such a `const` follows the prototypes (`emit_unit`).
-pub(super) fn names_fn(m: &Module, e: &Expr) -> bool {
-    let mut named = false;
-    onsa_core::walk::built_expr(e, &mut |x| match &x.kind {
-        ExprKind::FnRef(_) => named = true,
-        ExprKind::Const(c) => named = named || names_fn(m, &m.const_(*c).init),
-        _ => {}
-    });
-    named
+/// Resume an aggregate at its next element. Even a large Repeat needs
+/// only one frame per level, and all elements write into the same string.
+pub(crate) fn value_init(cx: &Cx, root: ValueId) -> String {
+    let values = &cx.m.values;
+    let mut out = String::new();
+    let mut stack = vec![(root, 0usize)];
+    while let Some((v, i)) = stack.pop() {
+        let ty = values.ty(v);
+        let kind = cx.kind(ty);
+        if cx.facts.all_zero(v) {
+            out.push_str(&zero(cx, ty));
+            continue;
+        }
+        let node = values.node(v);
+        match node {
+            Scalar(bits) => out.push_str(&scalar(kind, *bits)),
+            Fn(f) => out.push_str(cx.fn_name(*f)),
+            Scalars(_) => {
+                let TyKind::Array(el, n) = kind else { unreachable!() };
+                out.push_str("{ { ");
+                for j in 0..*n as usize {
+                    if j != 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&scalar(cx.kind(*el), values.scalar(v, j)));
+                }
+                out.push_str(" } }");
+            }
+            Parts(_) | Repeat(..) | Variant(..) => {
+                let child = match node {
+                    Repeat(x, n) => (i < *n as usize).then_some(x),
+                    Parts(xs) | Variant(_, xs) => xs.get(i),
+                    _ => unreachable!(),
+                };
+                if i == 0 {
+                    match (node, kind) {
+                        (Variant(tag, xs), TyKind::Enum(id)) => {
+                            let _ = write!(out, "{{ .tag = {tag}");
+                            if xs.is_empty() {
+                                out.push_str(" }");
+                                continue;
+                            }
+                            let name = ident(&cx.variants(*id)[*tag as usize].0);
+                            let _ = write!(out, ", .u = {{ .v_{name} = {{ ");
+                        }
+                        (_, TyKind::Array(..)) => out.push_str("{ { "),
+                        _ => out.push_str("{ "),
+                    }
+                }
+                let Some(&x) = child else {
+                    out.push_str(match kind {
+                        TyKind::Enum(_) => " } } }",
+                        TyKind::Array(..) => " } }",
+                        _ => " }",
+                    });
+                    continue;
+                };
+                if i != 0 {
+                    out.push_str(", ");
+                }
+                match kind {
+                    TyKind::Struct(id) => {
+                        let _ = write!(out, ".{} = ", ident(&cx.fields(*id)[i].0));
+                    }
+                    TyKind::Tuple(_) | TyKind::Enum(_) => {
+                        let _ = write!(out, ".f{i} = ");
+                    }
+                    _ => {}
+                }
+                stack.push((v, i + 1));
+                stack.push((x, 0));
+            }
+        }
+    }
+    out
 }
 
 /// The braces of an array of the type `ty` of the elements `parts`. The C

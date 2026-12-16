@@ -3,8 +3,8 @@
 //! the interpreter, see the pre-fold graph ([`ItemGraph::unsupported_in`]).
 //!
 //! An entry reaches, statically and in turn, the functions it calls, the
-//! `const`s it reads and the initializers of those `const`s (the calls and the
-//! `const`s in them, however long the chain), and the functions it takes as
+//! `const`s it reads and their values (their initializers before
+//! evaluation), and the functions it takes as
 //! values (`FnRef`, `Closure`). Whether a run passes the
 //! expression is not looked at: a branch that is not taken, a loop that runs
 //! zero times and the code after an early `return` are reached. A flow whose
@@ -30,7 +30,7 @@ pub struct Reach {
 
 impl Reach {
     /// Every expression of what was reached, depth first: the bodies of the
-    /// functions, then the initializers of the `const`s, each in the order of
+    /// functions, then the unevaluated initializers of the `const`s, each in the order of
     /// its ids.
     pub fn walk(&self, m: &Module, f: &mut dyn FnMut(&Expr)) {
         for &id in &self.fns {
@@ -39,7 +39,9 @@ impl Reach {
             }
         }
         for &c in &self.consts {
-            walk_expr(&m.const_(c).init, f);
+            if m.const_(c).value.is_none() {
+                walk_expr(&m.const_(c).init, f);
+            }
         }
     }
 }
@@ -48,7 +50,7 @@ impl Reach {
 /// evaluation. The graph kept on the module predates those changes.
 pub fn reach(m: &Module, roots: &[FnId]) -> Reach {
     let graph = ItemGraph::of(m);
-    let seen = graph.reach(roots.iter().map(|f| graph.fn_node[f.0 as usize]).collect(), false);
+    let seen = graph.reach_from_entries(m, roots);
     let reached = |&node: &u32| seen[node as usize];
     Reach {
         fns: graph.fn_node.iter().enumerate().filter(|(_, n)| reached(n)).map(|(i, _)| FnId(i as u32)).collect(),

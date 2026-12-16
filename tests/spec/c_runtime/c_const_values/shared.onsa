@@ -1,0 +1,5 @@
+// The constants of another module, equal in value to constants of equal.onsa (the same type, the same value).
+
+pub const SEVEN: U32 = 7
+pub const TRIPLE: [U32; 3] = [1, 2, 3]
+pub const NAN32: F32 = F32.NAN

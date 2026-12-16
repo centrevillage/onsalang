@@ -55,13 +55,9 @@ pub fn evaluate(
             Ok(slot) => {
                 let value = slot.borrow();
                 let root = record(module, &mut table, c, &value);
-                match value_to_expr(module, &value, c.ty, span) {
-                    Some(e) => values.push((i, e, root)),
-                    None => {
-                        failed[i] = true;
-                        diagnostics.push(Feature::ConstInitializer.diagnostic(Stage::Build, span, &[]));
-                    }
-                }
+                let e = value_to_expr(module, &value, c.ty, span)
+                    .unwrap_or_else(|| onsa_diag::internal::bug(Some(span), "cannot rebuild recorded constant"));
+                values.push((i, e, root));
             }
             Err(Failure::Panic(p)) => diagnostics.push(Diagnostic::new(
                 Stage::Build,

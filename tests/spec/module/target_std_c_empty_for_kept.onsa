@@ -1,0 +1,184 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_empty_for_kept"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_efk_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§15.2", "§7", "§6.6"]
+
+use std.dsp.test.assert_near
+use std.test.gen
+use std.array
+
+// W9-13 C1b, R-604: what the build reports before and after W9-13 C1b (target_std_c_empty_for.onsa holds the forms that it did not report), and what it does not report
+// either way. The `std` function that the C backend does not provide is reported at its use in a `for` over a range that is empty by other forms of the bounds (an inclusive
+// range below its start, equal literals, the end read from the length of an array, `const`s that the build evaluates), a loop in a loop, a closure in the body, a method and a
+// function used as a value. Each body reads the loop variable. The contrast: a `const` initializer is not a position of the target (§15.2: "変換先は評価した値だけを受け取るので、
+// 初期化式の中の使用を変換先の対応では見ない"; S-866 (2)): the functions that only an initializer calls use `assert_near` (that the evaluation of the build provides), in a loop
+// over an empty range or not, and the build reports nothing; an `if` is a position that the source follows, taken or not, a constant condition included.
+
+@export
+pub fn inclusive(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 5 ..= 4 {
+    assert_near(x, 9.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn equal_literals(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 3 ..< 3 {
+    assert_near(x, 10.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn len_end(x: F64) -> F64 {
+  let xs: [F64; 0] = []
+  var s: F64 = 1.0
+  for i in 0 ..< xs.len() {
+    assert_near(x, 11.0, 0.5)   //~ E0200 [host]
+    s = s + xs[i]
+  }
+  x + s
+}
+
+const FROM: U32 = 9
+const TO: U32 = 2
+
+@export
+pub fn const_ends(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in FROM ..< TO {
+    assert_near(x, 12.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn inner_empty(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 0 ..< 3 {
+    for j in 4 ..< 4 {
+      assert_near(x, 13.0, 0.5)   //~ E0200 [host]
+      s = s + i + j
+    }
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn outer_empty(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 7 ..< 1 {
+    for j in 0 ..< 3 {
+      assert_near(x, 14.0, 0.5)   //~ E0200 [host]
+      s = s + i + j
+    }
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn closure_body(n: U32) -> U32 {
+  var s: U32 = 0
+  for k in 3 ..< 3 {
+    let xs: [U32; 3] = array.from_fn(fn(i) {
+      assert_near(1.0, 15.0, 0.1)   //~ E0200 [host]
+      i + n + k
+    })
+    s = s + xs[0]
+  }
+  s
+}
+
+pub struct Probe {
+  level: F64,
+}
+
+impl Probe {
+  pub fn read(self) -> F64 {
+    var s: U32 = 1
+    for i in 6 ..< 2 {
+      assert_near(self.level, 16.0, 0.5)   //~ E0200 [host]
+      s = s + i
+    }
+    self.level + (s as F64)
+  }
+}
+
+@export
+pub fn method(x: F64) -> F64 {
+  let p = Probe { level: x }
+  p.read()
+}
+
+fn as_value(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 4 ..< 4 {
+    assert_near(x, 17.0, 0.5)   //~ E0200 [host]
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+@export
+pub fn fn_value(x: F64) -> F64 {
+  let f = as_value
+  let _ = f
+  x
+}
+
+fn const_only_empty(x: F64) -> F64 {
+  var s: U32 = 1
+  for i in 5 ..< 0 {
+    assert_near(x, 1.0, 0.5)
+    s = s + i
+  }
+  x + (s as F64)
+}
+
+fn const_only_run(x: F64) -> F64 {
+  assert_near(x, 3.0, 0.5)
+  x
+}
+
+const EMPTY_LOOP: F64 = const_only_empty(1.0)
+const RUN: F64 = const_only_run(3.0)
+
+@export
+pub fn read_consts() -> F64 {
+  EMPTY_LOOP + RUN
+}
+
+@export
+pub fn if_branch(x: F64) -> F64 {
+  if x > 2.0 {
+    assert_near(x, 18.0, 0.5)   //~ E0200 [host]
+  }
+  x
+}
+
+@export
+pub fn if_false(n: U32) -> U32 {
+  if false {
+    let _ = gen.u32(0, n)   //~ E0200 [host]
+  }
+  n
+}

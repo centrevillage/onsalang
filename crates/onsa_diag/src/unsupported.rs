@@ -203,7 +203,6 @@ features! {
     BulkCopy: CBackend, "copying a flow state with a bulk region", None;
     /// `{}`: the type's name.
     OpaqueType: CBackend, "the opaque type `{}`", None;
-    ConstInitializer: CBackend, "this `const` initializer (evaluated at build time)", None;
     /// `{}`: the function's name.
     TargetFn: CBackend, "the `target` function `{}` (no implementation for C)", None;
     /// `{}`: the function's name.

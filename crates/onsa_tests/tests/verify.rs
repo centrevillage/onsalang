@@ -664,7 +664,8 @@ fn a_core_at_the_limit_goes_through_every_stage() {
 /// of what it does not hold.
 #[test]
 fn the_c_backend_takes_the_normal_form_only() {
-    let (_, mut m) = core();
+    let (_, analyzed) = analyzed();
+    let mut m = onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Check).unwrap();
     let opts =
         onsa_backend_c::EmitOptions { prefix: Some("t_".into()), export_fns: vec!["t.f".into()], ..Default::default() };
     assert!(onsa_backend_c::emit(&m, &opts).is_ok());
