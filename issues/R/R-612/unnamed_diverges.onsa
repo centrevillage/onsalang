@@ -1,0 +1,5 @@
+pub fn f(move ps: [Buf[F32]; 2]) {
+  for _ in move ps {
+    panic("x")
+  }
+}

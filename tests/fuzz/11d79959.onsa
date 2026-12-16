@@ -1,0 +1,1 @@
+pub fn panic_for_tuple(move ps:[(Buf[F32],U32);2]){for(_, _) in move ps { panic("x") } }
