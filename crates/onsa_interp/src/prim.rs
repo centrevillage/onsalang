@@ -5,7 +5,7 @@ use onsa_core::{Arg, BinOp, Expr, FloatKind, FnId, IntKind, Overflow, TyKind};
 use onsa_diag::Span;
 
 use crate::numeric::{float_of, int_of, math_f32, math_f64, mismatch, trunc_to_int};
-use crate::place::{ArgVal, Frame};
+use crate::place::ArgVal;
 use crate::value::{SpanRef, Value, int_value, slot, zero_array};
 use crate::{Interp, R, internal, panic};
 
@@ -23,22 +23,6 @@ pub(super) fn sequence(prim: &Prim, i: usize) -> bool {
 }
 
 impl<'m> Interp<'m> {
-    pub(super) fn prim(&self, f: &mut Frame, prim: &Prim, args: &[Arg], at: &Expr) -> R<Value> {
-        let mut vs = Vec::with_capacity(args.len());
-        for (i, a) in args.iter().enumerate() {
-            vs.push(if sequence(prim, i) {
-                let arg = self.eval_arg(f, a.mode, &a.expr)?;
-                self.seq_of_arg(arg, a.expr.span)?
-            } else {
-                self.eval(f, &a.expr)?
-            });
-        }
-        match self.primitive(prim, args, vs, at)? {
-            Primitive::Value(v) => Ok(v),
-            Primitive::Soft(g, args) => self.call_with(g, args, at.span),
-        }
-    }
-
     /// Resolve the sequence before evaluating the next operand.
     pub(super) fn seq_of_arg(&self, arg: ArgVal, span: Span) -> R<Value> {
         Ok(Self::span_value(match arg {

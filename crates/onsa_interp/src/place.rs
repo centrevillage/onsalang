@@ -1,7 +1,7 @@
 //! Places: locals, projections, and the sequences a primitive reads or
 //! writes.
 
-use onsa_core::{Bounds, CTy, Expr, ExprKind, LocalId, Place};
+use onsa_core::{Bounds, CTy, DropWhen, Expr, FnId, LocalId, Place};
 use onsa_diag::Span;
 
 use crate::numeric::mismatch;
@@ -93,53 +93,76 @@ impl<'m> Interp<'m> {
         }
     }
 
-    pub(super) fn resolve_place(&self, f: &mut Frame, p: &Place, span: Span) -> R<PlaceRef> {
+    pub(super) fn should_drop(f: &Frame, p: &Place, when: DropWhen) -> bool {
+        when != DropWhen::IfLive || f.whole(p.root())
+    }
+
+    /// Finish a leaf here. For parts, leave the place live until the call returns.
+    pub(super) fn start_drop(
+        &self,
+        f: &mut Frame,
+        p: &Place,
+        r: PlaceRef,
+        via: Option<FnId>,
+        span: Span,
+        paired: bool,
+    ) -> R<Option<(FnId, Value)>> {
+        if let Some(g) = via {
+            let ty = self.m.fn_(g).params[0].ty;
+            return Ok(Some((g, self.read(&r, ty, span)?)));
+        }
+        let b = self.peek(&r, span, |v| match v {
+            Leaf::Val(Value::Buf(b)) => b.clone(),
+            Leaf::Val(v) => mismatch(span, "a `Buf` to drop", v),
+            Leaf::F32(x) => mismatch(span, "a `Buf` to drop", &Value::F32(x)),
+        })?;
+        if let Value::Freed = std::mem::replace(&mut *b.borrow_mut(), Value::Freed) {
+            internal(span, "a `Buf` dropped twice");
+        }
+        self.count_buf(-1);
+        Self::finish_drop(f, p, paired);
+        Ok(None)
+    }
+
+    pub(super) fn finish_drop(f: &mut Frame, p: &Place, paired: bool) {
         match p {
-            Place::Local(l) => self.local_place(f, *l, span),
-            Place::Field(b, i) => {
-                let r = self.resolve_place(f, b, span)?;
-                self.project_field(r, *i, span)
-            }
-            Place::Index(b, e, at, bounds) => self.resolve_index(f, b, e, (*at, *bounds), span),
-            Place::Payload(b, tag, i) => {
-                let r = self.resolve_place(f, b, span)?;
-                self.project_payload(r, *tag, *i, span)
-            }
-            // The alt its choice numbers (V-35), of the choosing statements of its arm.
-            Place::Pick { choice, alts } => {
-                let p = Self::pick(alts, self.eval_u32(f, choice)?, span);
-                self.resolve_place(f, p, span)
-            }
+            Place::Local(l) if matches!(f.locals[l.0 as usize], Some(Loc::Alias(_))) => {}
+            Place::Local(l) => f.locals[l.0 as usize] = None,
+            _ if paired => {}
+            _ => f.part(p.root(), true),
+        }
+    }
+
+    pub(super) fn assign_local(&self, f: &mut Frame, l: LocalId, v: Value, span: Span) -> R<()> {
+        // A whole local gone (moved or dropped) is defined again, as by a
+        // `let`; one taken by a path is whole again.
+        f.part(l, false);
+        if f.locals[l.0 as usize].is_none() {
+            f.locals[l.0 as usize] = Some(Loc::Slot(slot(v)));
+            return Ok(());
+        }
+        let r = self.local_place(f, l, span)?;
+        self.write(&r, v, span)
+    }
+
+    pub(super) fn finish_move(f: &mut Frame, p: &Place) {
+        match p {
+            Place::Local(l) => f.locals[l.0 as usize] = None,
+            _ => f.part(p.root(), true),
+        }
+    }
+
+    #[inline]
+    pub(super) fn read_local(&self, f: &Frame, l: LocalId, e: &Expr) -> R<Value> {
+        match &f.locals[l.0 as usize] {
+            Some(Loc::Slot(s)) => self.copy_read(&s.borrow(), e.ty, e.span),
+            Some(Loc::Alias(p)) => self.read(p, e.ty, e.span),
+            None => internal(e.span, "local read before initialization"),
         }
     }
 
     pub(super) fn pick(alts: &[Place], i: u32, span: Span) -> &Place {
         alts.get(i as usize).unwrap_or_else(|| internal(span, "the choice of a `Pick` past its alts"))
-    }
-
-    /// The place `e` reads, with nothing of it copied (W8-04 U9, S-1352): of a
-    /// chain of fields, indices and payloads on a local or on a `const`, its
-    /// root first, then each link out, an index evaluated then checked at its
-    /// element (§3.5, S-1274); else none, a value to evaluate.
-    pub(super) fn chain_place(&self, f: &mut Frame, e: &Expr) -> R<Option<PlaceRef>> {
-        let span = e.span;
-        let base = match &e.kind {
-            ExprKind::Local(l) => return self.local_place(f, *l, span).map(Some),
-            ExprKind::Const(c) => return Ok(Some(PlaceRef { root: self.const_slot(*c)?, projs: Vec::new() })),
-            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } | ExprKind::Payload { base, .. } => base,
-            _ => return Ok(None),
-        };
-        let Some(r) = self.chain_place(f, base)? else { return Ok(None) };
-        match &e.kind {
-            ExprKind::Field { index, .. } => self.project_field(r, *index, span),
-            ExprKind::Index { index, bounds, .. } => {
-                let i = self.eval_u32(f, index)?;
-                self.project_index(r, i, *bounds, span)
-            }
-            ExprKind::Payload { tag, index, .. } => self.project_payload(r, *tag, *index, span),
-            _ => unreachable!(),
-        }
-        .map(Some)
     }
 
     /// Field `i` of the variant `tag` of the enum at `r`: of another variant,
@@ -150,23 +173,6 @@ impl<'m> Interp<'m> {
             internal(span, "payload of the wrong variant");
         }
         self.project_field(r, i, span)
-    }
-
-    /// The element `base[e]` at `at` (§3.5, S-75, S-1275): the base, the
-    /// range checks inside it included, then the index, then its range. Each
-    /// element has its own position (R-188): an inner `xs[i]` of `xs[i][0]`
-    /// that is out of range panics at `xs[i]`.
-    pub(super) fn resolve_index(
-        &self,
-        f: &mut Frame,
-        base: &Place,
-        e: &Expr,
-        (at, bounds): (Span, Bounds),
-        span: Span,
-    ) -> R<PlaceRef> {
-        let r = self.resolve_place(f, base, span)?;
-        let i = self.eval_u32(f, e)?;
-        self.project_index(r, i, bounds, at)
     }
 
     pub(super) fn project_field(&self, mut r: PlaceRef, i: u32, span: Span) -> R<PlaceRef> {

@@ -1,5 +1,4 @@
-//! Calls and the entries of an evaluation: the call depth (spec §12.5), the
-//! safety net of the stack, and the evaluation of the `const`s.
+//! Call depth, step budgets and constant evaluation (§12.5).
 
 use std::cell::Cell;
 
@@ -8,7 +7,7 @@ use onsa_diag::Span;
 
 use crate::place::{ArgVal, Frame, Loc, PlaceRef};
 use crate::value::{Slot, Value, slot, unset};
-use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, STACK_RESERVE, Signal, internal, panic};
+use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, Signal, internal, panic};
 
 pub(super) const MAX_STEPS: u32 = 1 << 20;
 
@@ -17,15 +16,6 @@ pub(super) enum ConstState {
     Failed,
     /// Its value, read in place by a chain on it ([`Interp::const_slot`]).
     Done(Slot),
-}
-
-/// Where the safety net is checked.
-#[derive(Clone, Copy)]
-enum Check {
-    /// A call nested in an evaluation.
-    Call,
-    /// The entry of an evaluation (a call from outside, a `const`).
-    Entry,
 }
 
 /// Restore the depth and step budget even if an internal error unwinds
@@ -72,14 +62,13 @@ impl<'m> Interp<'m> {
             ConstState::Unevaluated => {}
         }
         // Outside evaluation materialize the recorded value once on demand.
-        self.check_stack(self.m.const_(id).span, Check::Entry);
         self.load_const(id)
     }
 
     /// One top-level initializer (§12.5). Every dependency has a result.
     pub(super) fn eval_const(&self, id: ConstId) -> Result<Slot, Failure> {
         let at = self.m.const_(id).span;
-        self.enter(at, || {
+        self.enter(|| {
             self.steps.set(Some(MAX_STEPS));
             self.load_const(id)
         })
@@ -127,108 +116,27 @@ impl<'m> Interp<'m> {
 
     // ------------------------------------------------------------ calls
 
-    /// The entry of an evaluation at `at` (spec §12.5): `f` counts its calls
+    /// The entry of an evaluation (spec §12.5): `f` counts its calls
     /// from depth 0, and the depth of the evaluation that was running comes
     /// back after it, also when an internal error unwinds. The one place an
     /// evaluation starts; [`Interp::begin_call`] is the one place a call is
     /// counted.
-    pub(super) fn enter<T>(&self, at: Span, f: impl FnOnce() -> R<T>) -> R<T> {
-        self.check_stack(at, Check::Entry);
+    pub(super) fn enter<T>(&self, f: impl FnOnce() -> R<T>) -> R<T> {
         let _back = DepthBack { depth: &self.depth, saved: self.depth.replace(0), steps: &self.steps };
         f()
     }
 
-    /// The safety net (see [`STACK_RESERVE`]) at a call or an entry at `at`.
-    #[inline(always)]
-    fn check_stack(&self, at: Span, check: Check) {
-        match onsa_diag::stack::remaining() {
-            Some(left) if left >= STACK_RESERVE => {}
-            left => self.out_of_stack(at, check, left),
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn out_of_stack(&self, at: Span, check: Check, left: Option<usize>) -> ! {
-        let Some(left) = left else {
-            onsa_diag::internal::bug(
-                Some(at),
-                "the interpreter runs on a thread without the stack of a command (`onsa_diag::stack`)",
-            )
-        };
-        let used = onsa_diag::stack::STACK_SIZE - left;
-        let message = match check {
-            Check::Call => format!(
-                "the interpreter has used {used} bytes of stack at a call depth of {}, below the limit of \
-                     {MAX_CALL_DEPTH}: the limit does not fit the stack",
-                self.depth.get()
-            ),
-            Check::Entry => format!("an evaluation starts with only {left} bytes of stack left"),
-        };
-        onsa_diag::internal::bug(Some(at), message)
-    }
-
-    /// Calls from the recursive evaluator use the same accounting as the instructions.
-    pub(super) fn call_with(&self, fn_: FnId, args: Vec<ArgVal>, site: Span) -> R<Value> {
-        let counted = self.begin_call(fn_, site)?;
-        let result = self.run_body(fn_, args);
-        let callee = self.end_call(fn_, counted);
-        match result {
-            Err(Signal::Fail(e)) if counted => Err(out_of_call(e, site, Some(callee))),
-            r => r,
-        }
-    }
-
-    /// Whether the call opens a new level (§12.5).
-    pub(super) fn begin_call(&self, fn_: FnId, site: Span) -> R<bool> {
-        // S-1312 (§12.5): a wrapper is no call of its own; the call its body
-        // makes is the call of the wrapper, counted and placed there.
-        if self.in_wrapper.replace(false) {
-            return Ok(false);
-        }
-        // The limit comes before the safety net, so a right limit is reached
-        // first.
+    pub(super) fn begin_call(&self, site: Span) -> R<()> {
         if self.depth.get() >= MAX_CALL_DEPTH {
             return depth_limit(site);
         }
         self.spend(1, site)?;
-        // The small-stack unit test invokes the evaluator directly, without an entry.
-        if !cfg!(test) || onsa_diag::stack::is_command_thread() {
-            self.check_stack(site, Check::Call);
-        }
         self.depth.set(self.depth.get() + 1);
-        self.in_wrapper.set(self.m.fn_(fn_).wrapper);
-        self.wrapped.set(None);
-        Ok(true)
+        Ok(())
     }
 
-    pub(super) fn end_call(&self, fn_: FnId, counted: bool) -> FnId {
-        if !counted {
-            self.in_wrapper.set(true);
-            self.wrapped.set(Some(fn_));
-            return fn_;
-        }
-        self.in_wrapper.set(false);
+    pub(super) fn end_call(&self) {
         self.depth.set(self.depth.get() - 1);
-        // Of a wrapper, the function it called, as a call by name records it.
-        self.wrapped.take().filter(|_| self.m.fn_(fn_).wrapper).unwrap_or(fn_)
-    }
-
-    /// The body of `fn_` with its parameters bound to `args`, not counted.
-    // Only for comparison in tests. W9-11 E3b removes the recursive evaluator.
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[inline(always)]
-    pub(super) fn run_body(&self, fn_: FnId, args: Vec<ArgVal>) -> R<Value> {
-        let f = self.m.fn_(fn_);
-        let Some(body) = &f.body else { self.no_body(fn_) };
-        let mut frame = self.bind_params(fn_, args)?;
-        match self.exec_block(&mut frame, body) {
-            Ok(v) | Err(Signal::Return(v)) => Ok(v),
-            Err(Signal::Break(_) | Signal::Continue(_) | Signal::Leave(_)) => {
-                internal(f.span, "a `break`, `continue` or `leave` outside its loop or `Exits`")
-            }
-            Err(e) => Err(e),
-        }
     }
 
     /// A call of a function without a body: lowering turns every call of a
@@ -296,6 +204,6 @@ fn step_limit(at: Span) -> R<()> {
 /// The panic of a call beyond [`MAX_CALL_DEPTH`] (spec §12.5), at the call.
 #[cold]
 #[inline(never)]
-fn depth_limit(site: Span) -> R<bool> {
+fn depth_limit(site: Span) -> R<()> {
     panic(site, format!("the call depth reached its limit of {MAX_CALL_DEPTH}"))
 }

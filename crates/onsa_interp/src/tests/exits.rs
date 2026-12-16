@@ -51,12 +51,12 @@ fn exits(arms: Vec<Vec<Stmt>>) -> Expr {
 
 /// `f(c: Bool) -> U32 { value }`, verified, called with `c`.
 fn run(value: Expr, c: bool) -> u32 {
-    run_body(|_| (Vec::new(), Block { stmts: Vec::new(), value: Some(Box::new(value)) }), c)
+    run_exits(|_| (Vec::new(), Block { stmts: Vec::new(), value: Some(Box::new(value)) }), c)
 }
 
 /// [`run`] of the body `make` makes of the types of the module, its locals
 /// past `c` and `x` with it.
-fn run_body(make: impl FnOnce(&mut Types) -> (Vec<Local>, Block), c: bool) -> u32 {
+fn run_exits(make: impl FnOnce(&mut Types) -> (Vec<Local>, Block), c: bool) -> u32 {
     let mut m = Module::default();
     let (more, body) = make(&mut m.tys);
     let f = FnDef {
@@ -134,7 +134,7 @@ fn the_value_of_an_exits_of_an_aggregate_is_the_whole_of_a_leave() {
         let stmts = vec![st(StmtKind::Let(p, Expr::new(pair, sp(), ExprKind::Exits { arms })))];
         (vec![Local::value("p", pair)], Block { stmts, value: Some(Box::new(Expr::new(Types::U32, sp(), sum))) })
     };
-    assert_eq!((run_body(body, true), run_body(body, false)), (3, 30));
+    assert_eq!((run_exits(body, true), run_exits(body, false)), (3, 30));
 }
 
 /// An `Exits` of a value whose arms all return: it has no `Leave`, and the

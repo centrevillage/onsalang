@@ -99,7 +99,7 @@ fn panic_of(f: Failure) -> Panic {
     }
 }
 
-/// Run a test on the stack of a command: the interpreter runs only there (R-05).
+/// Allow room to construct and drop deeply nested Core and values.
 fn on_stack(f: impl FnOnce() + Send) {
     onsa_diag::stack::run(f)
 }
@@ -380,16 +380,14 @@ fn n_minus_1() -> Expr {
     bin(BinOp::Sub, Overflow::Checked, u32_local(0), int(IntKind::U32, 1))
 }
 
-/// The kinds of expression a recursive call is nested in, one level each,
-/// the value staying 0: the most expensive kinds of the measurement of
-/// [`crate::MAX_CALL_DEPTH`].
+/// Nest a call under expressions that preserve the result zero.
 #[derive(Clone, Copy, Debug)]
 enum Level {
     /// `0 + (x)`.
     Add,
     /// `[x][0]`.
     ArrayIndex,
-    /// A primitive argument still on the recursive evaluator.
+    /// A primitive argument.
     Min,
     /// `(x, 0).0`.
     TupleField,
@@ -498,12 +496,9 @@ fn a_call_beyond_the_limit_is_a_panic() {
     })
 }
 
-/// R-05, S-183: a recursive call under 256 levels of the most expensive
-/// kinds of expression, 128 calls deep, fits the stack the safety net leaves
-/// (with the `opt-level` of `Cargo.toml` in a debug build): the limit comes
-/// first, in debug and in release.
+/// S-183, S-222: expression nesting does not change the call limit.
 #[test]
-fn the_limit_comes_before_the_net_under_256_levels() {
+fn call_limit_under_256_levels() {
     on_stack(|| {
         for level in LEVELS {
             let m = recursion_under(level, 256);
@@ -513,71 +508,6 @@ fn the_limit_comes_before_the_net_under_256_levels() {
             let e = panic_of(interp.call(FnId(0), vec![Value::U32(10_000_000)]).unwrap_err());
             assert_eq!(e.message, limit_message(), "{level:?}");
         }
-    })
-}
-
-/// The least stack above `STACK_RESERVE` with which `run` finishes without
-/// reaching the safety net, to 4 K (a bisection with
-/// [`onsa_diag::stack::with_stack_left`]).
-fn stack_needed(run: &dyn Fn()) -> usize {
-    let top = onsa_diag::stack::remaining().expect("a command thread") - (64 << 10);
-    let fits = |left: usize| {
-        onsa_diag::stack::with_stack_left(left, || std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_ok())
-    };
-    let (mut lo, mut hi) = (crate::STACK_RESERVE, top);
-    assert!(fits(hi), "does not fit the whole stack");
-    while hi - lo > 4 << 10 {
-        let mid = lo + (hi - lo) / 2;
-        if fits(mid) { hi = mid } else { lo = mid }
-    }
-    hi - crate::STACK_RESERVE
-}
-
-/// The numbers behind [`crate::MAX_CALL_DEPTH`] (printed with `--nocapture`):
-/// the stack of one call, and of one level of each kind of expression around
-/// it, from two depths and two nestings. The rule it holds: 128 calls under
-/// 256 levels of any kind use at most half of what the net leaves.
-#[test]
-#[ignore = "heavy: the gate item `heavy` runs it"]
-fn heavy_measure_the_stack_of_calls_and_levels() {
-    on_stack(|| {
-        let budget = onsa_diag::stack::STACK_SIZE - crate::STACK_RESERVE;
-        for level in LEVELS {
-            let need = |levels: usize, depth: u32| {
-                let m = recursion_under(level, levels);
-                stack_needed(&|| {
-                    let interp = Interp::new(&m);
-                    interp.call(FnId(0), vec![Value::U32(depth)]).unwrap();
-                })
-            };
-            let per_call = (need(0, 64) - need(0, 32)) / 32;
-            let per_level = ((need(32, 32) - need(16, 32)) / 32) / 16;
-            let at_limit = need(256, crate::MAX_CALL_DEPTH);
-            println!(
-                "{level:?}: {per_call} B a call, {per_level} B a level; 128 calls under 256 levels: {at_limit} B of {budget}"
-            );
-            assert!(at_limit * 2 <= budget, "{level:?}: {at_limit} of {budget}");
-        }
-    })
-}
-
-/// R-05: a run that uses up the stack before the limit (here: a thread whose
-/// stack is nearly used up, `with_stack_left`) reaches the safety net, and
-/// stops with an internal error, not a signal.
-#[test]
-fn the_safety_net_stops_with_an_internal_error() {
-    on_stack(|| {
-        // Only the recursive evaluator uses the native stack per call.
-        let m = recursion_under(Level::Min, 4);
-        let interp = Interp::new(&m);
-        let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (16 << 10), || {
-            internal_error_of(|| {
-                interp.enter(sp(), || {
-                    interp.run_body(FnId(0), vec![crate::place::ArgVal::Val(Value::U32(crate::MAX_CALL_DEPTH))])
-                })
-            })
-        });
-        assert!(message.contains("the limit does not fit the stack"), "{message}");
     })
 }
 
@@ -654,7 +584,7 @@ fn a_chain_of_consts_is_not_counted() {
     on_stack(|| {
         let m = const_chain(1000);
         let interp = Interp::new(&m);
-        onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (16 << 10), || {
+        onsa_diag::stack::with_stack_left(4 << 20, || {
             for id in ItemGraph::of(&m).const_order() {
                 assert_eq!(interp.const_value(id).map(as_i128), Ok(i128::from(id.0) + 1));
             }
@@ -712,33 +642,25 @@ fn a_const_counts_from_zero_wherever_it_is_read() {
 fn an_internal_error_leaves_the_interpreter_as_it_was() {
     on_stack(|| {
         let mut m = consts_of_recursion(&[crate::MAX_CALL_DEPTH - 1]);
-        // Run the initializer on the recursive evaluator to exercise the safety net.
-        m.fns[0] = recursion_under(Level::Min, 64).fns.remove(0);
+        // Read D0 through g before its turn, then retry in dependency order.
+        let init = call(1, vec![int(IntKind::U32, 100)]);
+        m.consts.push(ConstDef::new("D1".into(), u32_(), sp(), DefId(1), ConstInit::Expr(init)));
         let interp = Interp::new(&m);
-        // Stop in the initializer, then retry on the full stack.
-        let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (512 << 10), || {
-            let Some(ConstInit::Expr(e)) = m.const_(ConstId(0)).init() else { unreachable!() };
-            internal_error_of(|| {
-                interp.enter(sp(), || {
-                    interp.steps.set(Some(1 << 20));
-                    interp.eval(&mut crate::place::Frame::new(vec![]), e)
-                })
-            })
-        });
-        assert!(message.contains("the limit does not fit the stack"), "{message}");
+        let message = internal_error_of(|| interp.const_value(ConstId(1)));
+        assert!(message.contains("constant read before its turn"), "{message}");
+        assert_eq!(interp.depth.get(), 0);
+        assert_eq!(interp.steps.get(), None);
         assert_eq!(interp.const_value(ConstId(0)).map(as_i128), Ok(0));
+        assert_eq!(interp.const_value(ConstId(1)).map(as_i128), Ok(0));
         assert_eq!(interp.call(FnId(0), vec![Value::U32(crate::MAX_CALL_DEPTH)]).map(as_i128), Ok(0));
         let e = panic_of(interp.call(FnId(0), vec![Value::U32(crate::MAX_CALL_DEPTH + 1)]).unwrap_err());
         assert_eq!(e.message, limit_message());
     })
 }
 
-/// R-05: the interpreter runs only on the stack of a command; on any other
-/// thread an entry stops with an internal error at once.
 #[test]
-fn an_entry_off_the_stack_of_a_command_is_an_internal_error() {
-    let message = internal_error_of(|| eval(int(IntKind::I32, 1)));
-    assert!(message.contains("without the stack of a command"), "{message}");
+fn an_entry_on_the_test_thread() {
+    assert_eq!(as_i128(eval(int(IntKind::I32, 1)).unwrap()), 1);
 }
 
 // ------------------------------------------------- W2-03: the numeric edges
@@ -1504,7 +1426,7 @@ mod const_chain;
 mod drops;
 mod exits;
 mod fn_values;
-mod machine;
+mod instructions;
 mod pick;
 mod unset;
 

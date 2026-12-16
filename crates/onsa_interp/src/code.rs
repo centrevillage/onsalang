@@ -30,14 +30,29 @@ pub(super) enum Operands {
 }
 
 pub(super) enum Op<'m> {
-    Unit,
-    Pop,
     End,
     Return,
+    JumpLoop(bool, u32),
+    Leave,
+    Show(&'m Expr),
+    Panic(&'m Expr),
+    Value(ValueOp<'m>),
+    Place(PlaceOp<'m>),
+    Branch(BranchOp<'m>),
+    Construct(ConstructOp<'m>),
+    Invoke(InvokeOp<'m>),
+}
+
+pub(super) enum ValueOp<'m> {
+    Unit,
+    Pop,
     Leaf(&'m Expr),
     Unset(&'m Expr),
     Apply(&'m Expr),
     Two(&'m Expr, Operands),
+}
+
+pub(super) enum PlaceOp<'m> {
     Let(LocalId),
     Set(LocalId, Span),
     Alias(LocalId),
@@ -53,6 +68,9 @@ pub(super) enum Op<'m> {
     Discard(Span),
     Tag(&'m Expr),
     Sequence(Span),
+}
+
+pub(super) enum BranchOp<'m> {
     Unless(usize, Span),
     Jump(usize),
     Logic(&'m Expr, usize),
@@ -60,19 +78,21 @@ pub(super) enum Op<'m> {
     While(Loop, Span),
     For(&'m Stmt, Loop),
     Next(usize, Span),
-    JumpLoop(bool, u32),
     Exits(usize),
     Fallthrough(&'m Expr),
-    Leave,
+}
+
+pub(super) enum ConstructOp<'m> {
     Build(&'m Expr, usize),
     Append(usize),
     CheckDrop(&'m Stmt, usize),
-    Drop(&'m Stmt, bool, usize),
     Finish(&'m Place, bool),
+    Pack(&'m Expr, usize),
+}
+
+pub(super) enum InvokeOp<'m> {
+    Drop(&'m Stmt, bool, usize),
     Callable(Span),
     Call(Option<FnId>, usize, Span),
     Prim(&'m Expr),
-    Pack(&'m Expr, usize),
-    Show(&'m Expr),
-    Panic(&'m Expr),
 }

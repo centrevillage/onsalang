@@ -1,0 +1,10 @@
+pub enum Mode { Off, Gain(I32), Mix(I32, I32) }
+const MX: Mode = Mode.Mix(2, 3)
+const K: I32 = 3
+const Z: I32 = 0
+pub fn f(x: I32) -> I32 {
+  match MX {
+    Mode.Gain(g) | Mode.Mix(g, _) => x + g,
+    Mode.Off => x,
+  }
+}

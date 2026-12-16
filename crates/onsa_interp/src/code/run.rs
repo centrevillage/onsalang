@@ -18,7 +18,9 @@ struct Building<'m> {
     call: bool,
 }
 enum Mark<'m> {
-    Call(FnId, Span, bool),
+    // Only a counted call has a callee to record. For a wrapper this
+    // becomes the function its body calls, at the wrapper's site (S-1312).
+    Call { body: FnId, site: Span, callee: Option<FnId> },
     Loop(Loop, Option<Box<Range>>),
     Exits(usize),
     Build(Box<Building<'m>>),
@@ -41,8 +43,8 @@ impl<'m> Interp<'m> {
     #[inline]
     fn leaf_value(&self, f: &Frame, x: &Expr) -> R<Value> {
         match &x.kind {
-            E::Local(l) => self.eval_local(f, *l, x),
-            E::Lit(l) => Ok(self.eval_lit(l, x.ty, x.span)),
+            E::Local(l) => self.read_local(f, *l, x),
+            E::Lit(l) => Ok(self.literal(l, x.ty, x.span)),
             E::Const(c) => self.const_val(*c, x.span),
             E::FnRef(g) => Ok(Value::Fn(*g)),
             _ => unreachable!(),
@@ -101,7 +103,7 @@ struct Run<'i, 'm> {
     frame: Frame,
     stack: Vec<A>,
     marks: Vec<(usize, Mark<'m>)>,
-    calls: Vec<(&'i [Op<'m>], usize, Frame)>,
+    calls: Vec<(&'i [Op<'m>], usize, Frame, usize)>,
 }
 
 // Evaluate the operand (which can pop from the stack) before borrowing the stack to push.
@@ -134,35 +136,11 @@ impl<'i, 'm> Run<'i, 'm> {
                 Op::End | Op::Return => return Err(Signal::Return(self.pop())),
                 Op::Leave => return Err(Signal::Leave(self.pop())),
                 Op::JumpLoop(cont, n) => return Err(if cont { Signal::Continue(n) } else { Signal::Break(n) }),
-                Op::Unit | Op::Pop | Op::Leaf(_) | Op::Unset(_) | Op::Apply(_) | Op::Two(..) => self.eval_value(op)?,
-                Op::Let(_)
-                | Op::Set(..)
-                | Op::Alias(_)
-                | Op::Addr(..)
-                | Op::Constant(_)
-                | Op::Field(..)
-                | Op::Payload(..)
-                | Op::Index(..)
-                | Op::Pick(..)
-                | Op::Temporary(_)
-                | Op::Read(_)
-                | Op::Write(..)
-                | Op::Discard(_)
-                | Op::Sequence(_)
-                | Op::Tag(_) => self.eval_place(op)?,
-                Op::Unless(..)
-                | Op::Jump(_)
-                | Op::Logic(..)
-                | Op::Switch(..)
-                | Op::While(..)
-                | Op::For(..)
-                | Op::Next(..)
-                | Op::Exits(_)
-                | Op::Fallthrough(_) => self.branch(op)?,
-                Op::Build(..) | Op::Append(_) | Op::Pack(..) | Op::CheckDrop(..) | Op::Finish(..) => {
-                    self.construct(op)?
-                }
-                Op::Callable(_) | Op::Call(..) | Op::Prim(_) | Op::Drop(..) => self.invoke(op)?,
+                Op::Value(ref op) => self.eval_value(op)?,
+                Op::Place(ref op) => self.eval_place(op)?,
+                Op::Branch(ref op) => self.branch(op)?,
+                Op::Construct(ref op) => self.construct(op)?,
+                Op::Invoke(ref op) => self.invoke(op)?,
                 Op::Show(l) => {
                     let text = self.it.shown(l, &self.pop());
                     self.mark(Mark::Shown(text));
@@ -183,13 +161,13 @@ impl<'i, 'm> Run<'i, 'm> {
     }
 
     #[inline(always)]
-    fn eval_value(&mut self, op: &Op<'m>) -> R<()> {
+    fn eval_value(&mut self, op: &ValueOp<'m>) -> R<()> {
         match *op {
-            Op::Unit => push!(self, Value::Unit),
-            Op::Pop => drop(self.pop()),
-            Op::Leaf(e) => push!(self, self.it.leaf_value(&self.frame, e)?),
-            Op::Unset(e) => push!(self, crate::value::unset(self.it.m, &self.it.states, e.ty)),
-            Op::Apply(e) => {
+            ValueOp::Unit => push!(self, Value::Unit),
+            ValueOp::Pop => drop(self.pop()),
+            ValueOp::Leaf(e) => push!(self, self.it.leaf_value(&self.frame, e)?),
+            ValueOp::Unset(e) => push!(self, crate::value::unset(self.it.m, &self.it.states, e.ty)),
+            ValueOp::Apply(e) => {
                 let v = self.pop();
                 push!(
                     self,
@@ -206,7 +184,7 @@ impl<'i, 'm> Run<'i, 'm> {
                     }
                 );
             }
-            Op::Two(e, operands) => {
+            ValueOp::Two(e, operands) => {
                 let (l, r) = match &e.kind {
                     E::Binary { lhs, rhs, .. } | E::Cmp { lhs, rhs, .. } => (lhs, rhs),
                     _ => unreachable!(),
@@ -229,35 +207,33 @@ impl<'i, 'm> Run<'i, 'm> {
                     }
                 );
             }
-
-            _ => unreachable!(),
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn eval_place(&mut self, op: &Op<'m>) -> R<()> {
+    fn eval_place(&mut self, op: &PlaceOp<'m>) -> R<()> {
         match *op {
-            Op::Let(l) => {
+            PlaceOp::Let(l) => {
                 self.frame.locals[l.0 as usize] = Some(Loc::Slot(slot(self.pop())));
                 self.frame.part(l, false);
             }
-            Op::Set(l, s) => {
+            PlaceOp::Set(l, s) => {
                 let v = self.pop();
                 self.it.assign_local(&mut self.frame, l, v, s)?;
             }
-            Op::Alias(l) => self.frame.locals[l.0 as usize] = Some(Loc::Alias(self.addr())),
-            Op::Addr(l, s) => self.stack.push(A::Place(self.it.local_place(&self.frame, l, s)?)),
-            Op::Constant(c) => self.stack.push(A::Place(PlaceRef { root: self.it.const_slot(c)?, projs: vec![] })),
-            Op::Field(i, s) => {
+            PlaceOp::Alias(l) => self.frame.locals[l.0 as usize] = Some(Loc::Alias(self.addr())),
+            PlaceOp::Addr(l, s) => self.stack.push(A::Place(self.it.local_place(&self.frame, l, s)?)),
+            PlaceOp::Constant(c) => self.stack.push(A::Place(PlaceRef { root: self.it.const_slot(c)?, projs: vec![] })),
+            PlaceOp::Field(i, s) => {
                 let p = self.it.project_field(self.addr(), i, s)?;
                 self.stack.push(A::Place(p));
             }
-            Op::Payload(t, i, s) => {
+            PlaceOp::Payload(t, i, s) => {
                 let p = self.it.project_payload(self.addr(), t, i, s)?;
                 self.stack.push(A::Place(p));
             }
-            Op::Index(b, s, x, source) => {
+            PlaceOp::Index(b, s, x, source) => {
                 let v = match source {
                     Source::Leaf => self.it.leaf_value(&self.frame, x)?,
                     Source::Stack => self.pop(),
@@ -266,13 +242,13 @@ impl<'i, 'm> Run<'i, 'm> {
                 let p = self.it.project_index(self.addr(), i, b, s)?;
                 self.stack.push(A::Place(p));
             }
-            Op::Pick(p, s, ref table) => {
+            PlaceOp::Pick(p, s, ref table) => {
                 let Place::Pick { choice, alts } = p else { unreachable!() };
                 let i = int_of(&self.pop(), IntKind::U32, choice.span) as u32;
                 Interp::pick(alts, i, s);
                 self.pc = table[i as usize];
             }
-            Op::Temporary(e) => push!(
+            PlaceOp::Temporary(e) => push!(
                 self,
                 match &e.kind {
                     E::Field { index, .. } => Interp::field_value(self.pop(), *index, e.span)?,
@@ -284,13 +260,13 @@ impl<'i, 'm> Run<'i, 'm> {
                     _ => unreachable!(),
                 }
             ),
-            Op::Read(e) => {
+            PlaceOp::Read(e) => {
                 push!(self, self.it.read(&self.addr(), e.ty, e.span)?);
                 if let E::Move(p) = &e.kind {
                     Interp::finish_move(&mut self.frame, p);
                 }
             }
-            Op::Write(s, pre) => {
+            PlaceOp::Write(s, pre) => {
                 let (p, v) = if pre {
                     let v = self.pop();
                     (self.addr(), v)
@@ -299,29 +275,27 @@ impl<'i, 'm> Run<'i, 'm> {
                 };
                 self.it.write(&p, v, s)?;
             }
-            Op::Discard(s) => {
+            PlaceOp::Discard(s) => {
                 if let A::Place(p) = self.stack.pop().unwrap() {
                     self.it.peek(&p, s, |_| ())?;
                 }
             }
-            Op::Sequence(s) => push!(self, self.it.seq_of_arg(self.stack.pop().unwrap(), s)?),
-            Op::Tag(e) => push!(self, self.it.tag_value(self.stack.pop().unwrap(), e)?),
-
-            _ => unreachable!(),
+            PlaceOp::Sequence(s) => push!(self, self.it.seq_of_arg(self.stack.pop().unwrap(), s)?),
+            PlaceOp::Tag(e) => push!(self, self.it.tag_value(self.stack.pop().unwrap(), e)?),
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn branch(&mut self, op: &Op<'m>) -> R<()> {
+    fn branch(&mut self, op: &BranchOp<'m>) -> R<()> {
         match *op {
-            Op::Unless(k, s) => {
+            BranchOp::Unless(k, s) => {
                 if !bool_of(&self.pop(), s) {
                     self.pc = k;
                 }
             }
-            Op::Jump(k) => self.pc = k,
-            Op::Logic(e, k) => {
+            BranchOp::Jump(k) => self.pc = k,
+            BranchOp::Logic(e, k) => {
                 let E::Logic { op, lhs, .. } = &e.kind else { unreachable!() };
                 let v = self.pop();
                 if bool_of(&v, lhs.span) != (*op == LogicOp::And) {
@@ -329,7 +303,7 @@ impl<'i, 'm> Run<'i, 'm> {
                     self.pc = k;
                 }
             }
-            Op::Switch(e, ref table, d) => {
+            BranchOp::Switch(e, ref table, d) => {
                 let E::Switch { arms, default, .. } = &e.kind else { unreachable!() };
                 let Value::U32(tag) = self.it.tag_value(self.stack.pop().unwrap(), e)? else { unreachable!() };
                 self.pc = match arms.iter().position(|(t, _)| *t == tag) {
@@ -338,14 +312,14 @@ impl<'i, 'm> Run<'i, 'm> {
                     None => internal(e.span, "switch without a matching arm"),
                 };
             }
-            Op::While(targets, s) => {
+            BranchOp::While(targets, s) => {
                 if bool_of(&self.pop(), s) {
                     self.mark(Mark::Loop(targets, None));
                 } else {
                     self.pc = targets.end;
                 }
             }
-            Op::For(s, targets) => {
+            BranchOp::For(s, targets) => {
                 let S::ForRange { local, inclusive, .. } = s.kind else { unreachable!() };
                 let hi = self.pop();
                 let lo = self.pop();
@@ -360,7 +334,7 @@ impl<'i, 'm> Run<'i, 'm> {
                     self.pc = targets.end;
                 }
             }
-            Op::Next(k, s) => {
+            BranchOp::Next(k, s) => {
                 self.it.spend(1, s)?;
                 let (_, Mark::Loop(_, range)) = self.marks.last_mut().unwrap() else { unreachable!() };
                 if let Some(r) = range {
@@ -375,25 +349,23 @@ impl<'i, 'm> Run<'i, 'm> {
                 }
                 self.pc = k;
             }
-            Op::Exits(k) => self.mark(Mark::Exits(k)),
-            Op::Fallthrough(e) => {
+            BranchOp::Exits(k) => self.mark(Mark::Exits(k)),
+            BranchOp::Fallthrough(e) => {
                 if e.ty != onsa_core::Types::UNIT {
                     internal(e.span, "a path fell through the last arm of an `Exits` of a value");
                 }
                 self.marks.pop();
                 push!(self, Value::Unit);
             }
-
-            _ => unreachable!(),
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn construct(&mut self, op: &Op<'m>) -> R<()> {
+    fn construct(&mut self, op: &ConstructOp<'m>) -> R<()> {
         match *op {
-            Op::Pack(e, n) => push!(self, self.it.pack(e, self.stack.drain(self.stack.len() - n..))),
-            Op::Build(e, end) => {
+            ConstructOp::Pack(e, n) => push!(self, self.it.pack(e, self.stack.drain(self.stack.len() - n..))),
+            ConstructOp::Build(e, end) => {
                 let E::Build { var, n, call, .. } = e.kind else { unreachable!() };
                 let TyKind::Array(elem, _) = self.it.kind(e.ty) else {
                     internal(e.span, "a `Build` of a type not an array")
@@ -409,7 +381,7 @@ impl<'i, 'm> Run<'i, 'm> {
                     self.mark(Mark::Build(Box::new(Building { index, n, out, expr: e, call })));
                 }
             }
-            Op::Append(k) => {
+            ConstructOp::Append(k) => {
                 let v = self.pop();
                 let (_, Mark::Build(b)) = self.marks.last_mut().unwrap() else { unreachable!() };
                 b.out.push(v);
@@ -421,33 +393,31 @@ impl<'i, 'm> Run<'i, 'm> {
                     push!(self, self.it.array(b.expr, b.out));
                 }
             }
-            Op::CheckDrop(s, k) => {
+            ConstructOp::CheckDrop(s, k) => {
                 let S::Drop { place, when, .. } = &s.kind else { unreachable!() };
                 if !Interp::should_drop(&self.frame, place, *when) {
                     self.pc = k;
                 }
             }
-            Op::Finish(p, pair) => {
+            ConstructOp::Finish(p, pair) => {
                 drop(self.pop());
                 Interp::finish_drop(&mut self.frame, p, pair);
             }
-
-            _ => unreachable!(),
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn invoke(&mut self, op: &Op<'m>) -> R<()> {
+    fn invoke(&mut self, op: &InvokeOp<'m>) -> R<()> {
         let (g, base, site, indirect) = match *op {
-            Op::Callable(s) => {
+            InvokeOp::Callable(s) => {
                 if !matches!(self.stack.last(), Some(A::Val(Value::Fn(_) | Value::Closure { .. }))) {
                     internal(s, "a call of a value of no function type");
                 }
                 return Ok(());
             }
-            Op::Call(Some(g), n, site) => (g, self.stack.len() - n, site, false),
-            Op::Call(None, n, site) => {
+            InvokeOp::Call(Some(g), n, site) => (g, self.stack.len() - n, site, false),
+            InvokeOp::Call(None, n, site) => {
                 let base = self.stack.len() - n;
                 // Leave the vacated slot below the arguments. Unwinding the
                 // call removes it on success and on failure, including binding.
@@ -462,7 +432,7 @@ impl<'i, 'm> Run<'i, 'm> {
                 };
                 (g, base, site, true)
             }
-            Op::Prim(e) => {
+            InvokeOp::Prim(e) => {
                 let E::Prim { prim, args } = &e.kind else { unreachable!() };
                 let base = self.stack.len() - args.len();
                 let vs = self.stack.drain(base..).map(value).collect();
@@ -477,7 +447,7 @@ impl<'i, 'm> Run<'i, 'm> {
                     }
                 }
             }
-            Op::Drop(s, paired, end) => {
+            InvokeOp::Drop(s, paired, end) => {
                 let S::Drop { place, via, .. } = &s.kind else { unreachable!() };
                 let addr = self.addr();
                 let Some((g, v)) = self.it.start_drop(&mut self.frame, place, addr, *via, s.span, paired)? else {
@@ -487,11 +457,20 @@ impl<'i, 'm> Run<'i, 'm> {
                 self.stack.push(A::Val(v));
                 (g, self.stack.len() - 1, s.span, false)
             }
-            _ => unreachable!(),
         };
-        let counted = self.it.begin_call(g, site)?;
-        self.marks.push((base - usize::from(indirect), Mark::Call(g, site, counted)));
-        self.calls.push((self.code, self.pc, std::mem::replace(&mut self.frame, Frame::new(vec![]))));
+        let callee = if let Some((_, _, _, index)) = self.calls.last()
+            && let Mark::Call { body, callee: Some(target), .. } = &mut self.marks[*index].1
+            && self.it.m.fn_(*body).wrapper
+        {
+            *target = g;
+            None
+        } else {
+            self.it.begin_call(site)?;
+            Some(g)
+        };
+        let index = self.marks.len();
+        self.marks.push((base - usize::from(indirect), Mark::Call { body: g, site, callee }));
+        self.calls.push((self.code, self.pc, std::mem::replace(&mut self.frame, Frame::new(vec![])), index));
         self.code = self.it.code(g);
         self.frame = self.it.bind_params(g, self.stack.drain(base..))?;
         self.pc = 0;
@@ -527,17 +506,19 @@ impl<'i, 'm> Run<'i, 'm> {
                     Signal::Fail(_) => {}
                     _ => internal(b.expr.span, "a way out of the body of a `Build`"),
                 },
-                Mark::Call(g, site, counted) => {
-                    (self.code, self.pc, self.frame) = self.calls.pop().unwrap();
-                    let callee = self.it.end_call(g, counted);
+                Mark::Call { body, site, callee } => {
+                    (self.code, self.pc, self.frame, _) = self.calls.pop().unwrap();
+                    if callee.is_some() {
+                        self.it.end_call();
+                    }
                     match signal {
                         Signal::Return(v) => {
                             self.stack.push(A::Val(v));
                             return Ok(());
                         }
-                        Signal::Fail(e) if counted => signal = out_of_call(e, site, Some(callee)),
+                        Signal::Fail(e) if callee.is_some() => signal = out_of_call(e, site, callee),
                         Signal::Fail(_) => {}
-                        _ => escaped(self.it, g),
+                        _ => escaped(self.it, body),
                     }
                 }
             }

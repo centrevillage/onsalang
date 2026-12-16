@@ -25,7 +25,6 @@ mod calls;
 mod code;
 pub mod consts;
 mod exec;
-mod machine;
 mod numeric;
 mod place;
 mod prim;
@@ -133,9 +132,7 @@ impl Failure {
     }
 }
 
-/// Non-local control flow inside the interpreter. A failure is boxed: a
-/// `Signal` is a part of every result of [`Interp::eval`], and its size is in
-/// the frames the stack keeps for a level of nesting (see [`MAX_CALL_DEPTH`]).
+/// Non-local control flow inside the interpreter.
 #[derive(Debug)]
 enum Signal {
     Fail(Box<Failure>),
@@ -191,76 +188,9 @@ fn internal(span: Span, msg: impl Into<String>) -> ! {
     onsa_diag::internal::bug(Some(span), msg)
 }
 
-/// The upper limit of the call depth (spec §12.5, S-222, R-05, R-112): the
-/// calls nested in one evaluation, which starts at depth 0 (the body of a
-/// `test`, a `const` initializer, any other entry from outside the
-/// interpreter). Calls 1 to 128 run; the 129th is a panic of the program, at
-/// that call. A tail call counts; reading a `const` is not a call, and its
-/// initializer is an evaluation of its own, from 0. The same in every build.
-///
-/// The stack it needs (R-05: measured, `heavy_measure_the_stack_of_calls_and_levels`
-/// in the unit tests prints it). The interpreter runs on a thread with
-/// [`onsa_diag::stack::STACK_SIZE`] (160 MiB) of stack, and the safety net keeps
-/// [`STACK_RESERVE`] (4 MiB) of it, so a call may use 156 MiB / 128 = 1.2 MiB
-/// before the net comes before the limit. What a call uses is its body's
-/// frames down to the next call: the expressions around that call nest up to
-/// 256 levels (spec §2.5, S-183), which lower to up to
-/// `onsa_core::CORE_DEPTH_LIMIT` Core nodes. Measured on aarch64-apple-darwin
-/// (debug 2026-11-30, with `onsa_core` at `opt-level = 1` too, W8-03 C4c1;
-/// release 2026-10-08, again after W2-03), bytes of stack,
-/// with `onsa_interp` at `opt-level = 1` in the dev profile (`Cargo.toml`):
-///
-/// | | debug | release |
-/// |---|---|---|
-/// | one call, no nesting (`1 + f(n - 1)`) | 0.4 K | 0.7 K |
-/// | one level of `0 + (x)` | 0.3 K | 0.3 K |
-/// | one level of `(x, 0).0` | 0.7 K | 0.7 K |
-/// | one level of `match`, `[x][0]` (the most) | 0.6–0.8 K | 0.7–0.8 K |
-///
-/// The arms of [`Interp::eval`] take the expression, not its span: a span
-/// passed by value kept `eval`'s frame under each level (W2-03 measured 0.6 K
-/// a level of `0 + (x)` that way).
-///
-/// So 128 calls, each under 256 levels of the most expensive kind made by
-/// hand (one or two Core nodes a level), use 26 MB in debug and 27 MB in
-/// release (the unit tests `the_limit_comes_before_the_net_under_256_levels`
-/// and `heavy_measure_the_stack_of_calls_and_levels`). A level of the source
-/// lowers to up to 11 nodes, of less stack each: a level of a guarded arm of
-/// a `match` takes 1.25 K and of a `match` on a call 1.34 K (debug,
-/// 2026-12-11, R-594, measured by the memory of `onsa test`), so 128 calls
-/// under 256 levels of them use up to about 43 MiB, about a quarter of the
-/// 156 MiB (of 11 nodes a level, estimated 1.6 K: 51 MiB, a third).
-/// Without the `opt-level` the debug build uses 4.2 K a call and up to 5.1 K
-/// a level. The guarantee in every environment (the evaluator keeps its own
-/// stack) is W9-03's.
+/// Calls nested in one evaluation, starting at depth zero (§12.5, S-222).
+/// The interpreter keeps its own call stack. Rust stack use is independent of call depth.
 pub const MAX_CALL_DEPTH: u32 = 128;
-
-/// The safety net under [`MAX_CALL_DEPTH`] (R-05): every call and every entry
-/// checks the stack left to the thread ([`onsa_diag::stack::remaining`]), and
-/// below this many bytes it stops with an internal error (S-67), not a signal.
-/// With a right limit the limit comes first and the net is never reached by
-/// calls; reaching it means the limit does not fit the stack, a bug of the
-/// compiler.
-///
-/// The reserve is also the most stack one stretch between two checks may use:
-/// the body of one function down to its next call, up to
-/// `onsa_core::CORE_DEPTH_LIMIT` Core nodes of [`STACK_PER_NODE`] each
-/// (asserted below; 3.3 MiB). That holds with the `opt-level` of the dev
-/// profile: without it a level took up to 5.1 K.
-pub const STACK_RESERVE: usize = 4 << 20;
-
-/// The most stack the interpreter takes a Core node: a level of the most
-/// expensive kind in the table of [`MAX_CALL_DEPTH`] is one or two nodes and
-/// takes up to 0.8 K, in the release build and in the dev profile with
-/// `onsa_interp` at `opt-level = 1` (`Cargo.toml`). Without that `opt-level`
-/// the debug build takes up to 5.1 K a level, and this value does not hold
-/// ([`STACK_RESERVE`]); the assert below ties the numbers, not that.
-pub const STACK_PER_NODE: usize = 820;
-
-// The reserve is a part of the stack of a command, and holds a stretch of
-// the limit of Core nodes.
-const _: () = assert!(STACK_RESERVE < onsa_diag::stack::STACK_SIZE);
-const _: () = assert!(onsa_core::CORE_DEPTH_LIMIT as usize * STACK_PER_NODE <= STACK_RESERVE);
 
 pub struct Interp<'m> {
     pub m: &'m Module,
@@ -273,11 +203,6 @@ pub struct Interp<'m> {
     states: Vec<bool>,
     /// The calls nested in the current evaluation (see [`MAX_CALL_DEPTH`]).
     depth: Cell<u32>,
-    /// In the body of a wrapper (`FnDef::wrapper`), out of any call it makes;
-    /// the function the last of those calls called, the callee of the call
-    /// of the wrapper (S-1312).
-    in_wrapper: Cell<bool>,
-    wrapped: Cell<Option<FnId>>,
     /// The `Buf`s made (`Buf.zeroed`) and not dropped outside initializers.
     bufs: Cell<i64>,
     /// Remaining steps of this initializer, unlimited outside one (§12.5).
@@ -293,8 +218,6 @@ impl<'m> Interp<'m> {
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
             states: value::state_types(m),
             depth: Cell::new(0),
-            in_wrapper: Cell::new(false),
-            wrapped: Cell::new(None),
             bufs: Cell::new(0),
             steps: Cell::new(None),
         }
@@ -332,16 +255,11 @@ impl<'m> Interp<'m> {
     /// [`Interp::call_inout`] for that).
     ///
     /// A call from outside is the entry of an evaluation: its body is at
-    /// depth 0 (spec §12.5). Every entry runs on a thread with the stack of a
-    /// command ([`onsa_diag::stack`]); on another thread it stops with an
-    /// internal error (S-67). A host without such a thread (the browser's
-    /// IDE, `onsa_web`) needs another way to bound the stack before it runs
-    /// the interpreter: the evaluator with its own stack of W9-03, or a
-    /// [`onsa_diag::stack::remaining`] of its own.
+    /// depth 0 (spec §12.5).
     pub fn call(&self, fn_: FnId, args: Vec<Value>) -> Result<Value, Failure> {
         let site = self.m.fn_(fn_).span;
         let args = args.into_iter().map(ArgVal::Val).collect();
-        self.enter(site, || self.execute_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
+        self.enter(|| self.execute_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
     }
 
     /// Call with an `inout` first argument held in `state` (flows: `process(inout s, ...)`).
@@ -349,7 +267,7 @@ impl<'m> Interp<'m> {
         let mut args = vec![ArgVal::Place(PlaceRef { root: state.clone(), projs: Vec::new() })];
         args.extend(rest.into_iter().map(ArgVal::Val));
         let site = self.m.fn_(fn_).span;
-        self.enter(site, || self.execute_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
+        self.enter(|| self.execute_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
     }
 
     /// Evaluate a single initializer from outside (§12.5).

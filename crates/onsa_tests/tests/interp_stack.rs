@@ -1,6 +1,5 @@
-//! The stack of the interpreter (R-05, R-112, spec §12.5, S-222): the call
-//! depth limit over Onsa source, the safety net under it, and the thread every
-//! run goes on. The limit counts the calls nested in one evaluation, whose
+//! The call depth limit over Onsa source (§12.5, S-222).
+//! The limit counts the calls nested in one evaluation, whose
 //! entry (the body of a `test`, a function called from outside, a `const`
 //! initializer) is depth 0: `f(n)` called from outside makes `n` nested calls,
 //! and from the body of a `test`, `n + 1`.
@@ -12,7 +11,7 @@
 //! `heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms`.
 
 use onsa_diag::stack::{STACK_SIZE, with_stack_left};
-use onsa_interp::{Interp, MAX_CALL_DEPTH, STACK_RESERVE, Value};
+use onsa_interp::{Interp, MAX_CALL_DEPTH, Value};
 use onsa_tests::deep_forms::{self, BASE_NODES, FORMS, Fit, Form, Kind, LINE_NODES_A_LEVEL, SOURCE_LIMIT};
 
 /// A one-module package `t`, checked and lowered, on the stack of a command
@@ -201,11 +200,11 @@ fn deepest(name: &str) -> u32 {
 }
 
 /// The rule of [`MAX_CALL_DEPTH`] over source: every shape, as deep as the
-/// limit lets it go, fits in half of the stack the safety net leaves (R-05).
+/// limit lets it go, fits in half of the command stack (R-05).
 #[test]
 fn every_shape_fits_at_the_limit_with_half_the_stack_to_spare() {
     let module = lower(SHAPES);
-    let half = STACK_RESERVE + (STACK_SIZE - STACK_RESERVE) / 2;
+    let half = STACK_SIZE / 2;
     for name in NAMES {
         let r = run_left(&module, name, deepest(name), Some(half));
         assert!(matches!(r, Ok(Ok(_))), "{name}: {r:?}");
@@ -214,7 +213,7 @@ fn every_shape_fits_at_the_limit_with_half_the_stack_to_spare() {
 
 /// Spec §12.5: a call beyond the limit is a panic of the program at the call,
 /// for every shape, however deep the program asks (the depth in the panic is
-/// the limit, not the request); never the safety net.
+/// the limit, not the request).
 #[test]
 fn beyond_the_limit_is_a_panic_of_the_program() {
     let module = lower(SHAPES);
@@ -528,10 +527,8 @@ const CALLS_KEPT: u32 = 3;
 /// R-594: the interpreter on the deep forms, with a call of the function
 /// itself at the bottom of the nest, nested `MAX_CALL_DEPTH - CALLS_KEPT + 1`
 /// times (126, with the calls a nest makes, the most the limit takes), of the
-/// nest of the most levels the source takes (§2.5): each runs without
-/// reaching the safety net, all the calls use at most half of what the net
-/// leaves (the rule of `MAX_CALL_DEPTH`), and a Core node of a call takes no
-/// more than `onsa_interp::STACK_PER_NODE`. A form that does not take its call
+/// nest of the most levels the source takes (§2.5). All calls together
+/// use at most half the command stack. A form that does not take its call
 /// down the nest (the guard not taken) never reaches the limit of the calls: the
 /// measure fails on it. The forms that are no function (a flow,
 /// which the interpreter does not run) or cannot call themselves are left
@@ -540,7 +537,7 @@ const CALLS_KEPT: u32 = 3;
 #[ignore = "heavy: the gate item `heavy` runs it"]
 fn heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms() {
     let kib = |b: usize| b as f64 / 1024.0;
-    let budget = STACK_SIZE - STACK_RESERVE;
+    let budget = STACK_SIZE;
     onsa_diag::stack::run(|| {
         let fits: Vec<(&Form, Fit)> = FORMS.iter().map(|f| (f, deep_forms::fit(f))).collect();
         let (m2, left_out) = recursive_package(&fits, &wraps_with_recursion);
@@ -585,7 +582,7 @@ fn heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms() {
             ));
             let row = rows.last().unwrap();
             // The calls went down the nest: enough of them pass the limit, where a guard not taken
-            // makes no call. (Not by the stack: the machine takes none for a call, W9-11 E1a.)
+            // makes no call.
             let beyond = i2.call(id(&m2), vec![Value::U32(MAX_CALL_DEPTH)]);
             let limit = format!("the call depth reached its limit of {MAX_CALL_DEPTH}");
             assert!(
@@ -593,9 +590,6 @@ fn heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms() {
                 "{}: the calls did not go down the nest\n{row}",
                 form.name
             );
-            let line = onsa_interp::STACK_PER_NODE;
-            assert!(per_node <= line as f64, "{}: {per_node:.0} B a Core node\n{row}", form.name);
-            assert!(c2 <= line * d2 as usize, "{}: {c2} B a call of {d2} Core nodes\n{row}", form.name);
             assert!(total * 2 <= budget, "{}: {total} B of {budget}\n{row}", form.name);
         }
         println!(

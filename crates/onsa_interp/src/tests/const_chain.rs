@@ -1,5 +1,5 @@
 //! W8-04 U9: a chain on a `const` is read in the constant's value, its leaf
-//! copied only (`place.rs::const_place`): the constant first, then each
+//! copied only (`code/translate.rs::chain`): the constant first, then each
 //! index evaluated and checked from the root out (§3.5, S-1274), with the
 //! message and the position of a read of the value of each link.
 
@@ -195,6 +195,11 @@ fn steps_belong_to_the_initializer() {
         let init = Expr::new(array, sp(), ExprKind::Repeat { elem: Box::new(elem), n: 8 });
         m.consts.push(ConstDef::new("A".into(), array, sp(), onsa_core::DefId(0), ConstInit::Expr(init.clone())));
         let buf = m.tys.intern(TyKind::Buf(Types::float(FloatKind::F32)));
+        let zeroed = super::prim(prim::Prim::BufZeroed, buf, vec![int(32)]);
+        let stmt = |kind| Stmt { span: sp(), kind };
+        let body = Block { stmts: vec![stmt(StmtKind::Continue(0))], value: None };
+        let range = StmtKind::for_excluded(LocalId(0), int(0), int(3), body);
+        m.fns.push(super::instructions::function(&[U32], vec![stmt(range)], int(0)));
         m.fill_all_facts();
         let interp = Interp::new(&m);
         interp.const_value(ConstId(0)).unwrap();
@@ -202,15 +207,10 @@ fn steps_belong_to_the_initializer() {
         assert!(interp.const_slot(ConstId(0)).is_ok());
         assert_eq!(interp.steps.get(), Some(12));
 
-        let stmt = |kind| Stmt { span: sp(), kind };
-        let body = Block { stmts: vec![stmt(StmtKind::Continue(0))], value: None };
-        let range = StmtKind::for_excluded(LocalId(0), int(0), int(3), body);
-        let mut frame = crate::place::Frame::new(vec![None]);
-        interp.exec_block(&mut frame, &Block { stmts: vec![stmt(range)], value: None }).unwrap();
+        interp.execute_body(FnId(0), vec![]).unwrap();
         assert_eq!(interp.steps.get(), Some(9));
-        let zeroed = super::prim(prim::Prim::BufZeroed, buf, vec![int(32)]);
-        for e in [init, zeroed] {
-            let err = interp.eval(&mut frame, &e).unwrap_err();
+        for e in [&init, &zeroed] {
+            let err = interp.execute_expr(e).unwrap_err();
             assert!(panic_of(Interp::failure_of(err, sp())).message.contains("step limit"));
             assert_eq!(interp.steps.get(), Some(9));
         }

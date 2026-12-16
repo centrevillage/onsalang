@@ -1,6 +1,6 @@
 //! Explicit evaluation stack (§12.5). Build and drop the deep Core on a command thread.
 use super::*;
-use crate::place::{ArgVal, Frame};
+use crate::place::ArgVal;
 
 fn st(kind: StmtKind) -> Stmt {
     Stmt { kind, span: sp() }
@@ -61,23 +61,32 @@ fn unwind_discards_partial_operands() {
 }
 
 #[test]
-fn depth_and_steps_match_recursive_evaluation() {
+fn depth_and_step_limits_at_a_call() {
     on_stack(|| {
         let m = recursion_under_additions(1);
         let cases = [(126, 128), (127, 127), (127, 128), (128, 128), (128, 129)]
             .map(|(n, budget)| (n, budget, call(0, vec![int(IntKind::U32, n)])));
         let it = Interp::new(&m);
         for &(n, budget, ref e) in &cases {
-            let run = |evaluate: &dyn Fn() -> crate::R<Value>| {
-                it.steps.set(Some(budget));
-                let result = evaluate();
-                assert_eq!(it.depth.get(), 0);
-                (result.map(as_i128).map_err(|s| Interp::failure_of(s, sp())), it.steps.take())
-            };
-            let new = run(&|| it.execute_expr(e));
-            assert_eq!(new, run(&|| it.eval(&mut Frame::new(vec![]), e)));
-            assert_eq!(new, run(&|| it.machine_expr(e)));
-            assert_eq!(new.0.is_ok(), n < 128 && n < i128::from(budget));
+            it.steps.set(Some(budget));
+            let result = it.execute_expr(e);
+            assert_eq!(it.depth.get(), 0);
+            if n < 128 && n < i128::from(budget) {
+                assert_eq!(as_i128(result.unwrap()), 0);
+            } else {
+                let p = panic_of(Interp::failure_of(result.unwrap_err(), sp()));
+                assert_eq!(p.span, sp());
+                assert_eq!(
+                    p.calls,
+                    vec![crate::CallSite { span: sp(), callee: Some(FnId(0)) }; budget.min(128) as usize]
+                );
+                if n == 128 {
+                    assert_eq!(p.message, limit_message());
+                } else {
+                    assert!(p.message.contains("step limit"));
+                }
+            }
+            assert_eq!(it.steps.take(), Some(budget.saturating_sub((n as u32 + 1).min(128))));
         }
     });
 }
@@ -101,26 +110,21 @@ fn loop_back_edges_at_initializer_limit() {
             let b = value_block(vec![iters(n)], int(IntKind::U32, 42));
             m.fns[0].body = Some(b);
             let it = Interp::new(&m);
-            let run = |old| {
-                it.steps.set(Some(limit as u32));
-                let args = vec![ArgVal::Val(Value::U32(0))];
-                let result = if old { it.run_body(FnId(0), args) } else { it.execute_body(FnId(0), args) };
-                assert_eq!(it.depth.get(), 0);
-                (result.map(as_i128).map_err(|s| Interp::failure_of(s, sp())), it.steps.take())
-            };
-            let new = run(false);
-            assert_eq!(new, run(true));
-            assert_eq!(new.1, Some((limit - n).max(0) as u32));
+            it.steps.set(Some(limit as u32));
+            let args = vec![ArgVal::Val(Value::U32(0))];
+            let result = it.execute_body(FnId(0), args).map(as_i128).map_err(|s| Interp::failure_of(s, sp()));
+            assert_eq!(it.depth.get(), 0);
+            assert_eq!(it.steps.take(), Some((limit - n).max(0) as u32));
             if n <= limit {
-                assert_eq!(new.0, Ok(42));
+                assert_eq!(result, Ok(42));
             } else {
-                assert!(panic_of(new.0.unwrap_err()).message.contains("step limit"));
+                assert!(panic_of(result.unwrap_err()).message.contains("step limit"));
             }
         }
     });
 }
 
-fn function(locals: &[CTy], stmts: Vec<Stmt>, value: Expr) -> FnDef {
+pub(super) fn function(locals: &[CTy], stmts: Vec<Stmt>, value: Expr) -> FnDef {
     FnDef {
         name: "f".into(),
         env: 0,
@@ -176,7 +180,7 @@ fn deep_aggregates_and_build_on_256_kib() {
                     .stack_size(256 << 10)
                     .spawn_scoped(scope, || {
                         let Ok(mut v) = Interp::new(&m).execute_body(FnId(0), vec![]) else { panic!() };
-                        // Peel the result here too: Rust's recursive drop is outside the machine.
+                        // Peel the result here too: Rust's recursive drop is outside instruction execution.
                         for _ in 0..N {
                             let mut xs = match (kind, v) {
                                 (0, Value::Tuple(xs))
@@ -212,15 +216,18 @@ fn build_and_repeat_charge_before_allocating() {
         m.fill_all_facts();
         let it = Interp::new(&m);
         // Build 12, then twice (call 1, Repeat 6).
-        for budget in [11, 12, 13, 18, 19, 20, 25, 26, 27] {
-            let run = |old| {
-                it.steps.set(Some(budget));
-                let r = if old { it.run_body(FnId(0), vec![]) } else { it.execute_body(FnId(0), vec![]) };
-                (r.map(as_i128).map_err(|s| Interp::failure_of(s, sp())), it.steps.take())
-            };
-            let new = run(false);
-            assert_eq!(new, run(true));
-            assert_eq!(new.0.is_ok(), budget >= 26);
+        for (budget, left) in [(11, 11), (12, 0), (13, 0), (18, 5), (19, 0), (20, 0), (25, 5), (26, 0), (27, 1)] {
+            it.steps.set(Some(budget));
+            let result = it.execute_body(FnId(0), vec![]);
+            assert_eq!(it.steps.take(), Some(left));
+            if budget >= 26 {
+                assert_eq!(as_i128(result.unwrap()), 9);
+            } else {
+                let p = panic_of(Interp::failure_of(result.unwrap_err(), sp()));
+                assert_eq!(p.span, sp());
+                assert!(p.calls.is_empty());
+                assert!(p.message.contains("step limit"));
+            }
         }
     });
 }
@@ -375,7 +382,7 @@ fn deep_indices_and_calls_on_256_kib() {
 #[test]
 fn long_field_index_chain_on_256_kib() {
     on_stack(|| {
-        // Keep the root alive outside the machine and dismantle the value iteratively.
+        // Keep the root alive outside instruction execution and dismantle the value iteratively.
         let mut m = Module::default();
         let mut levels = vec![];
         let mut t = u32_();
@@ -489,18 +496,16 @@ fn assignment_checks_each_index_before_the_next_call() {
                 m.fns.push(f);
             }
             let it = Interp::new(&m);
-            for old in [true, false] {
-                let root = crate::value::slot(Value::U32(0));
-                let args = vec![ArgVal::Place(crate::place::PlaceRef { root: root.clone(), projs: vec![] })];
-                let r = if old { it.run_body(FnId(0), args) } else { it.execute_body(FnId(0), args) };
-                assert_eq!(as_i128(root.replace(Value::Unit)), digits);
-                if let Some(span) = at {
-                    let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
-                    assert_eq!(p.span, span);
-                    assert!(p.calls.is_empty());
-                } else {
-                    assert_eq!(r.map(as_i128).unwrap(), digits);
-                }
+            let root = crate::value::slot(Value::U32(0));
+            let args = vec![ArgVal::Place(crate::place::PlaceRef { root: root.clone(), projs: vec![] })];
+            let r = it.execute_body(FnId(0), args);
+            assert_eq!(as_i128(root.replace(Value::Unit)), digits);
+            if let Some(span) = at {
+                let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
+                assert_eq!(p.span, span);
+                assert!(p.calls.is_empty());
+            } else {
+                assert_eq!(r.map(as_i128).unwrap(), digits);
             }
         }
     });
@@ -622,18 +627,13 @@ fn switch(x: Expr, stmts: Vec<Stmt>) -> Expr {
 fn check_steps(m: &mut Module, f: FnDef, cost: u32) {
     let g = FnId(m.fns.len() as u32);
     m.fns.push(f);
-    let check = |evaluate: &dyn Fn(&Interp) -> crate::R<Value>| {
-        let it = Interp::new(m);
-        for i in 0..m.consts.len() {
-            it.eval_const(ConstId(i as u32)).unwrap();
-        }
-        it.steps.set(Some(1 << 20));
-        evaluate(&it).unwrap();
-        assert_eq!(it.steps.take(), Some((1 << 20) - cost), "{:?}", m.fn_(g).body);
-    };
-    check(&|it| it.execute_body(g, vec![]));
-    check(&|it| it.run_body(g, vec![]));
-    check(&|it| it.machine_body(g, vec![]));
+    let it = Interp::new(m);
+    for i in 0..m.consts.len() {
+        it.eval_const(ConstId(i as u32)).unwrap();
+    }
+    it.steps.set(Some(1 << 20));
+    it.execute_body(g, vec![]).unwrap();
+    assert_eq!(it.steps.take(), Some((1 << 20) - cost), "{:?}", m.fn_(g).body);
     m.fns.pop();
 }
 
@@ -764,27 +764,23 @@ fn steps_for_sequence_primitives() {
         let add = bulk(Prim::AddFrom, local(buf, 0), local(buf, 0));
         check_steps(&mut m, function(&[buf], init, add), 3 + 3);
 
-        for old in [true, false] {
-            for op in [Prim::CopyFrom, Prim::AddFrom] {
-                let mut f = function(&[buf; 2], vec![], bulk(op, local(buf, 0), local(buf, 1)));
-                f.params = [0, 1].map(|i| Param { local: LocalId(i), mode: Mode::Borrow, ty: buf }).into();
-                m.fns.push(f);
-                let it = Interp::new(&m);
-                for (n, message) in [(2, "span lengths differ"), (3, "step limit")] {
-                    let slot = |x, len| crate::value::slot(Value::Array(crate::ArrayData::F32(vec![x; len])));
-                    let dst = slot(1.0, 3);
-                    let args = [dst.clone(), slot(2.0, n)].map(|b| ArgVal::Val(Value::Buf(b))).into();
-                    it.steps.set(Some(2));
-                    let r = if old { it.run_body(FnId(0), args) } else { it.execute_body(FnId(0), args) };
-                    let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
-                    assert!(p.message.contains(message), "{p:?}");
-                    assert_eq!(it.steps.take(), Some(2));
-                    assert!(
-                        matches!(dst.replace(Value::Unit), Value::Array(crate::ArrayData::F32(xs)) if xs == [1.0; 3])
-                    );
-                }
-                m.fns.pop();
+        for op in [Prim::CopyFrom, Prim::AddFrom] {
+            let mut f = function(&[buf; 2], vec![], bulk(op, local(buf, 0), local(buf, 1)));
+            f.params = [0, 1].map(|i| Param { local: LocalId(i), mode: Mode::Borrow, ty: buf }).into();
+            m.fns.push(f);
+            let it = Interp::new(&m);
+            for (n, message) in [(2, "span lengths differ"), (3, "step limit")] {
+                let slot = |x, len| crate::value::slot(Value::Array(crate::ArrayData::F32(vec![x; len])));
+                let dst = slot(1.0, 3);
+                let args = [dst.clone(), slot(2.0, n)].map(|b| ArgVal::Val(Value::Buf(b))).into();
+                it.steps.set(Some(2));
+                let r = it.execute_body(FnId(0), args);
+                let p = panic_of(Interp::failure_of(r.unwrap_err(), sp()));
+                assert!(p.message.contains(message), "{p:?}");
+                assert_eq!(it.steps.take(), Some(2));
+                assert!(matches!(dst.replace(Value::Unit), Value::Array(crate::ArrayData::F32(xs)) if xs == [1.0; 3]));
             }
+            m.fns.pop();
         }
     });
 }
@@ -846,7 +842,16 @@ fn translate_and_run_height_4224_on_256_kib() {
 
 #[test]
 fn instructions_in_evaluation_order() {
-    use crate::code::{Loop, Op::*, Source};
+    use crate::code::{
+        BranchOp::*,
+        ConstructOp::*,
+        InvokeOp::*,
+        Loop, Op,
+        Op::{End, JumpLoop, Leave},
+        PlaceOp::*,
+        Source,
+        ValueOp::*,
+    };
     let l = LocalId(0);
     let p = Place::Local(l);
     let pick = Place::Pick { choice: Box::new(zero()), alts: vec![p.clone(), Place::Local(LocalId(1))] };
@@ -863,36 +868,97 @@ fn instructions_in_evaluation_order() {
     type Case = (Vec<Stmt>, fn(&[crate::code::Op]) -> bool);
     let cases: [Case; 9] = [
         (vec![st(StmtKind::While(yes(), again.clone()))], |ops| {
-            matches!(ops, [Leaf(_), While(Loop { next: 3, end: 4 }, _), JumpLoop(true, 0), Next(0, _)])
+            matches!(
+                ops,
+                [
+                    Op::Value(Leaf(_)),
+                    Op::Branch(While(Loop { next: 3, end: 4 }, _)),
+                    JumpLoop(true, 0),
+                    Op::Branch(Next(0, _))
+                ]
+            )
         }),
         (vec![st(StmtKind::for_excluded(l, zero(), zero(), again))], |ops| {
-            matches!(ops, [Leaf(_), Leaf(_), For(_, Loop { next: 4, end: 5 }), JumpLoop(true, 0), Next(3, _)])
+            matches!(
+                ops,
+                [
+                    Op::Value(Leaf(_)),
+                    Op::Value(Leaf(_)),
+                    Op::Branch(For(_, Loop { next: 4, end: 5 })),
+                    JumpLoop(true, 0),
+                    Op::Branch(Next(3, _))
+                ]
+            )
         }),
-        (vec![expr(exits)], |ops| matches!(ops, [Exits(4), Leaf(_), Leave, Fallthrough(_), Discard(_)])),
-        (vec![expr(build)], |ops| matches!(ops, [Build(_, 3), Leaf(_), Append(1), Discard(_)])),
+        (vec![expr(exits)], |ops| {
+            matches!(
+                ops,
+                [Op::Branch(Exits(4)), Op::Value(Leaf(_)), Leave, Op::Branch(Fallthrough(_)), Op::Place(Discard(_))]
+            )
+        }),
+        (vec![expr(build)], |ops| {
+            matches!(
+                ops,
+                [Op::Construct(Build(_, 3)), Op::Value(Leaf(_)), Op::Construct(Append(1)), Op::Place(Discard(_))]
+            )
+        }),
         (vec![st(StmtKind::Alias(l, pick))], |ops| {
             matches!(
                 ops,
-                [Leaf(_), Pick(_, _, table), Addr(LocalId(0), _), Jump(6), Addr(LocalId(1), _), Jump(6), Alias(_)]
+                [Op::Value(Leaf(_)), Op::Place(Pick(_, _, table)),
+                 Op::Place(Addr(LocalId(0), _)), Op::Branch(Jump(6)),
+                 Op::Place(Addr(LocalId(1), _)), Op::Branch(Jump(6)), Op::Place(Alias(_))]
                     if table.as_slice() == [2, 4]
             )
         }),
         (vec![st(StmtKind::Assign(element(p.clone(), zero(), sp()), zero()))], |ops| {
-            matches!(ops, [Addr(..), Index(_, _, _, Source::Leaf), Leaf(_), Write(_, true)])
+            matches!(
+                ops,
+                [
+                    Op::Place(Addr(..)),
+                    Op::Place(Index(_, _, _, Source::Leaf)),
+                    Op::Value(Leaf(_)),
+                    Op::Place(Write(_, true))
+                ]
+            )
         }),
         (vec![st(StmtKind::Assign(Place::Field(Box::new(p.clone()), 0), zero()))], |ops| {
-            matches!(ops, [Leaf(_), Addr(..), Field(0, _), Write(_, false)])
+            matches!(ops, [Op::Value(Leaf(_)), Op::Place(Addr(..)), Op::Place(Field(0, _)), Op::Place(Write(_, false))])
         }),
         (vec![drop, st(StmtKind::Assign(p, zero()))], |ops| {
-            matches!(ops, [CheckDrop(_, 4), Addr(..), Drop(_, true, 4), Finish(_, true), Leaf(_), Set(..)])
+            matches!(
+                ops,
+                [
+                    Op::Construct(CheckDrop(_, 4)),
+                    Op::Place(Addr(..)),
+                    Op::Invoke(Drop(_, true, 4)),
+                    Op::Construct(Finish(_, true)),
+                    Op::Value(Leaf(_)),
+                    Op::Place(Set(..))
+                ]
+            )
         }),
         (vec![expr(call)], |ops| {
-            matches!(ops, [Leaf(_), Pack(_, 1), Callable(_), Leaf(_), Call(None, 1, _), Discard(_)])
+            matches!(
+                ops,
+                [
+                    Op::Value(Leaf(_)),
+                    Op::Construct(Pack(_, 1)),
+                    Op::Invoke(Callable(_)),
+                    Op::Value(Leaf(_)),
+                    Op::Invoke(Call(None, 1, _)),
+                    Op::Place(Discard(_))
+                ]
+            )
         }),
     ];
     for (stmts, expected) in cases {
         let m = Module { tys: tys(), fns: vec![function(&[], stmts, zero())], ..Default::default() };
         let it = Interp::new(&m);
-        assert!(matches!(it.code(FnId(0)), [ops @ .., Leaf(_), End] if expected(ops)), "{:?}", m.fns[0].body);
+        assert!(
+            matches!(it.code(FnId(0)), [ops @ .., Op::Value(Leaf(_)), End] if expected(ops)),
+            "{:?}",
+            m.fns[0].body
+        );
     }
 }

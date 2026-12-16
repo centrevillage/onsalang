@@ -1,8 +1,7 @@
 //! The stack of the threads a command runs on (R-05, spec §12.5).
 //!
-//! A command of the CLI, a case of the test runner and every run of the
-//! interpreter go on a thread with [`STACK_SIZE`] bytes of stack, spawned by
-//! [`spawn`] or [`spawn_scoped`] (or by [`run`], which uses the current thread
+//! CLI commands and test cases run on a thread with [`STACK_SIZE`] bytes of
+//! stack, spawned by [`spawn`] or [`spawn_scoped`] (or by [`run`], which uses the current thread
 //! when it is one). Such a thread knows where its stack starts, so a stage can
 //! ask how much of it is left ([`remaining`]) and stop with an internal error
 //! before it runs out, instead of the process ending by a signal.
@@ -14,10 +13,7 @@
 use std::cell::Cell;
 use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
 
-/// The stack size of the thread a command, a test case or a run of the
-/// interpreter goes on: the one place that decides it. The CLI, the test
-/// runner, the tests that parse sources (`onsa_syntax`'s CST tests) and the
-/// interpreter's tests all run on it, so that all reach the same depth.
+/// The stack size shared by commands and tests that need a large stack.
 ///
 /// The syntax is at most 256 levels deep (spec §2.5, S-183: the parser stops
 /// at the limit with E0006, `onsa_syntax::parser::NESTING_LIMIT`), so the
@@ -44,8 +40,7 @@ use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
 ///
 /// The size is the Core's: a stage after lowering recurses on up to
 /// `onsa_core::CORE_DEPTH_LIMIT` nodes of up to `onsa_core::STACK_PER_NODE`
-/// each (asserted there), 136 MiB, and the interpreter bounds its call depth
-/// inside the stack (`onsa_interp::MAX_CALL_DEPTH`, measured there). The
+/// each (asserted there), 136 MiB. The
 /// stack is reserved address space, of which a thread uses what it touches:
 /// spawning a thread of 160 MiB takes about as long as of 64 MiB (R-592).
 pub const STACK_SIZE: usize = 160 << 20;
@@ -129,9 +124,7 @@ pub fn remaining() -> Option<usize> {
 /// `f` on the current thread (a thread spawned here) with about `left` bytes
 /// of its stack left: between `left` and `left` + 20 K. The stack above is
 /// used by frames of this function, never beyond `left`, so `f` meets a stack
-/// that is nearly used up without a deep input (the safety net of the
-/// interpreter, `onsa_interp::STACK_RESERVE`, is tested and measured this
-/// way). `f` must not need more than `left` itself.
+/// that is nearly used up without a deep input. `f` must not need more than `left` itself.
 ///
 /// Panics when the thread was not spawned here, or when less than `left` is
 /// left already.

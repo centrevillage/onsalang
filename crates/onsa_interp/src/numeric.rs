@@ -33,7 +33,6 @@ impl<'m> Interp<'m> {
         })
     }
 
-    /// Off the way down a recursion through an operand (R-05).
     #[inline(never)]
     pub(super) fn binary(&self, op: BinOp, overflow: Overflow, a: Value, b: Value, span: Span) -> R<Value> {
         match (&a, &b) {
