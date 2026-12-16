@@ -18,21 +18,22 @@
 
 use std.dsp.test.assert_near
 
-// W5-02 U3a/t, S-69 (2)(3), R-79: the build reaches a `std` function that the C backend does not provide through an
+// W5-02 U3a/t, W9-12 B7/t, S-69 (2)(3), R-79, S-146: the build reaches a `std` function that the C backend does not provide through an
 // exported flow, and through a flow whose instance it makes (§15.2: "届くとは、入口から、… インスタンスを作る flow …
 // を静的にたどれること"; a flow makes the instances of the flows it calls with `~`, §11.5). A function called with
-// arguments at the clocks that allow a call from a flow body (`init` or constants, §11.5) is reached too. The use is
-// reported where it is written.
+// an argument of the clock `init` (§11.5: it is evaluated at `init`, in the build) is reached too; the same call with
+// constant arguments is evaluated at compile time and the build does not reach it (target_std_c_flow_const.onsa).
+// The use is reported where it is written.
 
-// Called by the body of `tone`, with a constant argument.
+// Called by the body of `tone`, with an argument of `init`.
 fn scale(g: F32) -> F32 {
   assert_near(1.0, 1.0, 0.1)   //~ E0200 [host]
   g
 }
 
 @export
-pub flow tone(x: F32 at sample) -> F32 at sample {
-  let k = scale(2.0)
+pub flow tone(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let k = scale(g)
   x * k
 }
 
@@ -42,14 +43,14 @@ fn inner_scale(g: F32) -> F32 {
   g
 }
 
-pub flow inner(x: F32 at sample) -> F32 at sample {
-  let k = inner_scale(3.0)
+pub flow inner(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let k = inner_scale(g)
   x * k
 }
 
 @export
-pub flow outer(x: F32 at sample) -> F32 at sample {
-  let a = inner~(x)
+pub flow outer(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let a = inner~(x, g)
   a
 }
 
@@ -59,13 +60,13 @@ fn leaf_scale(g: F32) -> F32 {
   g
 }
 
-pub flow leaf(x: F32 at sample) -> F32 at sample {
-  let k = leaf_scale(4.0)
+pub flow leaf(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let k = leaf_scale(g)
   x * k
 }
 
 @export
-pub flow replicated(x: F32 at sample) -> F32 at sample {
-  let xs = par~ i in 0..<2 { leaf~(x) * F32.round_from(i) }
+pub flow replicated(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let xs = par~ i in 0..<2 { leaf~(x, g) * F32.round_from(i) }
   xs[0] + xs[1]
 }

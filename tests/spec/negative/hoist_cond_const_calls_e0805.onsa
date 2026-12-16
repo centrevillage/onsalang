@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5"]
+// unlowered = ["SharedTypes"]
+
+// W7-05 U2/t, W9-12 B7/t, R-17, S-1160, S-146, S-888 (c'), S-1049, R-552 (spec §11.5, §11.3): (1) a call of a function that is not `rt` whose arguments are all constants, in a position of a condition that
+// a condition of `block` or `sample` chooses, is a constant expression evaluated at compile time (§11.3) and its value is used where the branch is chosen: no error (E0200 before B7; the call with an argument that is not
+// a constant is E0815, e0815_non_rt_call_in_a_condition.onsa; run in semantics/flow_const_calls_run.onsa). (2) A result that is not Copy, read by a faster stage, is E0805 (`Option[Str]`, S-1043) or E0810 (R-552).
+// (3) A call with an effect (`uses {Alloc}`) is E0805, constant arguments too (S-1049: the note is that a `const` can take it). `x` is the `sample` input, `n` of `block`, `a` of `init`.
+
+pub fn half(v: F32) -> F32 {
+  v * 0.5
+}
+
+pub fn name_of(n: I32) -> Option[Str] {
+  if n > 0 { Some("on") } else { None }
+}
+
+pub rt fn pick(o: Option[Str], x: F32) -> F32 {
+  match o {
+    Some(_) => x,
+    None => 0.0,
+  }
+}
+
+pub flow constant_call_under_a_block_condition(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  if n != 0 { x * half(2.0) } else { x }
+}
+
+pub flow constant_call_under_a_sample_condition(x: F32 at sample) -> F32 at sample {
+  if x > 0.0 { x * half(2.0) } else { x }
+}
+
+pub flow constant_call_in_an_arm_of_a_block_object(x: F32 at sample, o: Option[F32] at block) -> F32 at sample {
+  match o {
+    Some(v) => x * half(2.0) + v,
+    None => x,
+  }
+}
+
+pub flow constant_call_right_of_and(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  if n != 0 && half(2.0) > x { 1.0 } else { 0.0 }
+}
+
+pub flow constant_call_else_branch(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  if n == 0 { x } else { x * half(4.0) }
+}
+
+pub flow not_copy_result_read_by_sample(x: F32 at sample, a: I32 at init) -> F32 at sample {
+  pick(name_of(a), x)                                               //~ E0805
+}
+pub fn sq(v: F32) -> F32 { v * v }
+pub fn noisy(v: F32) -> F32 uses {Alloc} { v }
+
+pub flow alloc_with_a_constant_argument(x: F32 at sample) -> F32 at sample { x * noisy(2.0) }                                 //~ E0805
+pub flow alloc_with_a_constant_call_argument(x: F32 at sample) -> F32 at sample { x * noisy(sq(2.0)) }                        //~ E0805
+pub flow alloc_under_a_block_condition(x: F32 at sample, n: I32 at block) -> F32 at sample { if n != 0 { x * noisy(sq(2.0)) } else { x } } //~ E0805
+pub flow alloc_with_a_sample_argument(x: F32 at sample) -> F32 at sample { noisy(x) }                                         //~ E0805

@@ -9,7 +9,7 @@
 // call, with no candidate (`fixes = 0`; S-1162 (1), provisional: a `let` before it would evaluate the call where the branch is not taken, which changes whether it panics). When all the conditions are decided at `init`
 // (or are constants) the call is made at `init` where they hold, and there is no error (the forms at the end, the ones without a marker). The call in the condition itself, in the left side of `&&` / `||`, in the object of
 // a `match` and outside every condition is not in a position of a condition. One error per flow (§18.1): the first by position. `x` is the `sample` input, `n` of `block`, `a` of `init`. `make` is not `rt`.
-// The calls whose arguments are all constants stay E0200 in this version (negative/hoist_cond_unsupported_until_w9_03.onsa).
+// The calls whose arguments are all constants are no error here: they are constant expressions (negative/hoist_cond_const_calls_e0805.onsa).
 
 pub fn make(a: F32) -> F32 {
   a * 0.5

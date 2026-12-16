@@ -46,8 +46,7 @@ mod to_sample;
 
 use checks::Branching;
 
-/// Whether the receiver and arguments are all constant, before the provisional `init`
-/// of a call (§11.3, S-1049).
+/// Whether the receiver and arguments are all constant (§11.3, S-1049).
 fn constant_args(joined: Option<Clock>) -> bool {
     joined == Some(Clock::Const)
 }
@@ -187,10 +186,9 @@ pub(super) struct Walked {
     /// Stage 2: the first call of an `inout self` method (E0713, §5.2),
     /// reported when the flow checks find no error.
     pub(super) inout_call: Option<Diagnostic>,
-    /// Stage 2: the calls of a function that is not `rt` with values at
-    /// `init` (§11.5), each with whether a value is not a constant, which
-    /// the marking reads (E0815 or E0200 at a later stage).
-    pub(super) non_rt: HashMap<ExprId, bool>,
+    /// Stage 2: non-`rt` calls with a nonconstant value at `init` (§11.5).
+    /// The marking checks whether a later condition selects them (E0815).
+    pub(super) non_rt: HashSet<ExprId>,
     /// Stage 2: the nodes and their owners, for the plan.
     pub(super) recorded: Vec<Recorded>,
     /// Stage 2: the edges of the plan ([`FlowInfo::edges`]).
@@ -261,7 +259,7 @@ pub(super) struct Walk<'a> {
     frame: ClockFrame,
     diag: Option<Diagnostic>,
     inout_call: Option<Diagnostic>,
-    non_rt: HashMap<ExprId, bool>,
+    non_rt: HashSet<ExprId>,
     recorder: NodeBuilder,
     /// A type → its kind and whether its drop needs `Alloc`
     /// ([`Walk::fault`]).
@@ -292,8 +290,8 @@ pub(super) struct Walk<'a> {
     output: Clock,
 }
 
-/// An operand of a join: its expression (none of the `init` that the index
-/// of a `par~` and a call of constants add) and its clock.
+/// An operand of a join: its expression (none for an implicit operand)
+/// and its clock.
 type Op = (Option<ExprId>, Option<Clock>);
 
 /// Two operands whose clocks do not meet (E0815, M-7), each with its
@@ -357,7 +355,7 @@ pub(super) fn walk(
         frame: ClockFrame::BODY,
         diag: None,
         inout_call: None,
-        non_rt: HashMap::default(),
+        non_rt: HashSet::default(),
         recorder: NodeBuilder::new(&cx.pending, ast, body, names),
         kind_drops: HashMap::default(),
         tilde: BTreeMap::new(),
@@ -856,10 +854,8 @@ impl Walk<'_> {
         match target {
             Some(Target::Variant { .. } | Target::Panic) => r,
             Some(Target::Value) => onsa_diag::internal::bug(self.span(e), "a call of a function value in a flow body"),
-            // Provisional (W9-03 takes it off, §11.3 "定数のクロックの式"): a
-            // call of constants alone is at `init` until they are evaluated.
-            _ if constant_args(r) => Some(Clock::Init),
-            _ => self.join(e, &[(None, r), (None, Some(Clock::Init))]),
+            // S-1083: check even a single argument at `sample * N`, as for a unary operator.
+            _ => self.join(e, &[(None, Some(r?)), (None, Some(Clock::Const))]),
         }
     }
 

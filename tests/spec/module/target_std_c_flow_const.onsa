@@ -1,0 +1,36 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_flow_const"
+// edition = "2026"
+//
+// [export]
+// prefix = "tscc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§15.2", "§11.3", "§6.6"]
+
+use std.dsp.test.assert_near
+
+// W9-12 B7/t, S-146 (§15.2: "入口から読む `const` の初期化式（と、そこから届く関数）は、変換先でなくコンパイル時の評価（… 定数のクロックの式も同じ評価器）が届く範囲である。変換先は評価した値だけを受け取る"):
+// a function that an exported flow calls only with constant arguments (in an expression, in a branch under a condition of `sample`, in the body of an instance) is evaluated at compile time, so the build
+// does not reach it and the use of `assert_near`, which the C backend does not provide, is no E0200. With an argument of `init` it is (target_std_c_flow.onsa).
+
+fn scale(g: F32) -> F32 {
+  assert_near(1.0, 1.0, 0.1)
+  g
+}
+
+pub flow inner(x: F32 at sample) -> F32 at sample { x * scale(4.0) }
+
+@export
+pub flow tone(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  let y = inner~(x)
+  if c { x * scale(3.0) } else { y * scale(2.0) }
+}

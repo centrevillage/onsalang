@@ -1,0 +1,154 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§6.6", "§12.5", "§15.2"]
+
+// W9-12 B7/t, S-146, S-888 (c'), S-237 (spec §11.3, §11.5): a call whose arguments are all constants (`rt` or not) is evaluated at compile time once and read as a constant, wherever it is (an expression, a `let`, a
+// destructuring, an argument of another such call, a delay's initial value, a table read by several flows and by a `par~`). Under a condition (§11.3) it is evaluated only where the conditions on the way are all constants and
+// hold: a branch not taken is not evaluated (its panic, depth and steps are no error), and under a condition of `block` or `sample` the value is usable and a panic or the limit of the call depth is a panic of the run when the
+// branch is chosen (the steps of 2^20 are E0419 whatever the condition: negative/flow_const_calls_panics.onsa). Every value is worked out by hand, with the input XS = [1, 2, 3].
+
+use std.array
+use std.math.{exp, sin}
+
+const XS: [F32; 3] = [1.0, 2.0, 3.0]
+const NONE: [F32; 0] = []
+const ON: Bool = true
+const OFF: Bool = false
+const MODE: U32 = 2
+const E1: F32 = exp(1.0)
+const S5: F32 = sin(0.5)
+
+pub struct Pt { a: F32, b: F32 }
+impl Pt {
+  pub fn new(a: F32, b: F32) -> Pt { Pt { a: a, b: b } }
+  pub fn sum(self) -> F32 { self.a + self.b }
+  pub rt fn diff(self) -> F32 { self.a - self.b }
+}
+fn twice(v: F32) -> F32 { v * 2.0 }
+rt fn thrice(v: F32) -> F32 { v * 3.0 }
+fn seven() -> F32 { 7.0 }
+fn pair(v: F32) -> (F32, F32) { (v, v + 1.0) }
+fn add2[T: AnyNum](a: T, b: T) -> T { a + b }
+fn table() -> [F32; 3] { [1.0, 2.0, 4.0] }
+fn boom() -> F32 { panic("boom") }
+fn gate_boom() -> Bool { panic("gate") }
+fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
+fn same(o: Buf[F32], xs: [F32; 3]) -> Bool { o[0] == xs[0] && o[1] == xs[1] && o[2] == xs[2] }
+fn ramp_sum() -> F32 {
+  let r: [F32; 4] = array.from_fn(fn(i) { F32.round_from(i) * 0.5 })
+  r[0] + r[1] + r[2] + r[3]
+}
+fn spin(n: U32) -> U32 {
+  var acc: U32 = 0
+  for i in 0 ..< n {
+    acc = acc +% i
+  }
+  acc
+}
+pub flow calls(x: F32 at sample) -> F32 at sample { x * twice(1.5) + thrice(2.0) + seven() }
+pub flow nested_destructured(x: F32 at sample) -> F32 at sample {
+  let (lo, hi) = pair(twice(thrice(1.0)))
+  x * lo + hi
+}
+pub flow methods_generic_from_fn(x: F32 at sample) -> F32 at sample {
+  let p = Pt.new(3.0, 1.0)
+  let n: U32 = add2(3, 4)
+  x * p.sum() + p.diff() + add2(1.0, 2.0) + F32.round_from(n) + ramp_sum()
+}
+pub flow std_calls(x: F32 at sample) -> F32 at sample { x * exp(1.0) + sin(0.5) }
+pub flow table_read_by_a_flow(x: F32 at sample) -> F32 at sample { x * table()[2] }
+pub flow table_read_by_a_par(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 { prev~(x) * table()[i] }
+  ys[0] + ys[1] + ys[2]
+}
+pub flow delay_initial_values(x: F32 at sample) -> F32 at sample {
+  prev~(x, twice(0.5)) + delay~(x, 2, thrice(1.0)) + vdelay~(x, 2.0, 4, seven() * 0.5)
+}
+pub flow forward_reference(x: F32 at sample) -> F32 at sample {
+  let y = prev~(x * ^k)
+  let k = twice(3.0)
+  y
+}
+test "where a call of constants is: 3x + 13, 6x + 7, 4x + 15 (2 + 3 + 7 + 3), the const expression of std" {
+  assert same(calls.render(XS, 8.0).out, [16.0, 19.0, 22.0])
+  assert same(nested_destructured.render(XS, 8.0).out, [13.0, 19.0, 25.0])
+  assert same(methods_generic_from_fn.render(XS, 8.0).out, [19.0, 23.0, 27.0])
+  assert same(std_calls.render(XS, 8.0).out, [1.0 * E1 + S5, 2.0 * E1 + S5, 3.0 * E1 + S5])
+}
+test "a table read by two flows and a par~: 4x, 7 * the delay of x; the delay of 6x; the initial values of the three delays" {
+  assert same(table_read_by_a_flow.render(XS, 8.0).out, [4.0, 8.0, 12.0])
+  assert same(table_read_by_a_par.render(XS, 8.0).out, [0.0, 7.0, 14.0])
+  assert same(forward_reference.render(XS, 8.0).out, [0.0, 6.0, 12.0])
+  // prev~: 1, 1, 2; delay~ 2: 3, 3, 1; vdelay~ 2.0: 3.5, 3.5, 1
+  assert same(delay_initial_values.render(XS, 8.0).out, [7.5, 7.5, 4.0])
+}
+pub flow untaken_by_constants(x: F32 at sample) -> F32 at sample {
+  let a = if OFF { x * boom() } else { x }
+  let b = if ON { x } else { boom() }
+  let c = if OFF && gate_boom() { 1.0 } else { 0.0 }
+  let d = if ON || gate_boom() { 1.0 } else { 0.0 }
+  let e = match MODE { 2 => x, _ => boom() }
+  let f = match MODE { n if n == 2 => 1.0, _ => boom() }
+  let g = if~ ON { prev~(x) } else if gate_boom() { prev~(x) } else { prev~(x) }
+  let h = match~ MODE { 2 => prev~(x), _ if gate_boom() => prev~(x) + 100.0, _ => prev~(x) + 200.0 }
+  a + b + c + d + e + f + g + h
+}
+// What is not taken is not evaluated: not even 1,100,000 iterations (more than the 1,048,576 steps of an entry, §12.5).
+pub flow huge_not_taken(x: F32 at sample) -> F32 at sample {
+  let a = if OFF { x + F32.round_from(spin(1100000)) } else { x }
+  let b = if OFF && spin(1100000) > 0 { 1.0 } else { 0.0 }
+  let c = match MODE { 1 => x + F32.round_from(spin(1100000)), _ => x }
+  a + b + c
+}
+test "conditions of constants: 3x + 2 + 2 * the delay of x, and 2x" {
+  assert same(untaken_by_constants.render(XS, 8.0).out, [5.0, 10.0, 15.0])
+  assert same(huge_not_taken.render(XS, 8.0).out, [2.0, 4.0, 6.0])
+}
+pub flow runtime_conditions(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  let a = if n != 0 { x * twice(2.0) } else { x }
+  let b = if x > 1.5 { x * twice(2.0) } else { x }
+  let c = if n != 0 && twice(1.0) > x { 1.0 } else { 0.0 }
+  let d = match x > 1.5 { true => x * twice(2.0), false => x }
+  a + b + c + d
+}
+test "a call of constants under a condition of block or sample: the value is used where the branch is chosen" {
+  // n = 1: a = 4x, c = [1, 0, 0]; n = 0: a = x, c = 0; b = d = [1, 8, 12]
+  assert same(runtime_conditions.render(runtime_conditions.Params { n: 1 }, XS, 8.0).out, [7.0, 24.0, 36.0])
+  assert same(runtime_conditions.render(runtime_conditions.Params { n: 0 }, XS, 8.0).out, [3.0, 18.0, 27.0])
+}
+// `n` chooses what panics: 0 takes none, so the output is 3x + 2 * the delay of x + 4.
+pub flow runtime_panics(x: F32 at sample, n: U32 at block) -> F32 at sample {
+  let a = if n == 1 { x * boom() } else { x }
+  let b = if n == 2 && gate_boom() { 1.0 } else { 0.0 }
+  let c = match n { 3 => x * boom(), _ => x }
+  let d = if n == 4 { x * F32.round_from(dive(300)) } else { x }
+  let e = if~ n == 0 { prev~(x) } else if n == 5 && gate_boom() { prev~(x) + 1.0 } else { prev~(x) + 2.0 }
+  let f = match~ n { 6 if gate_boom() => prev~(x) + 3.0, _ => prev~(x) + 4.0 }
+  a + b + c + d + e + f
+}
+test "nothing is chosen: no panic, and a run of 0 frames is a run" {
+  assert same(runtime_panics.render(runtime_panics.Params { n: 0 }, XS, 8.0).out, [7.0, 12.0, 17.0])
+  assert runtime_panics.render(runtime_panics.Params { n: 0 }, NONE, 8.0).out.len() == 0
+}
+test "a then branch that is chosen panics" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 1 }, XS, 8.0) //~ PANIC "a then branch that is chosen panics"
+}
+test "the right of && that is reached panics" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 2 }, XS, 8.0) //~ PANIC "the right of && that is reached panics"
+}
+test "an arm of a match that is chosen panics" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 3 }, XS, 8.0) //~ PANIC "an arm of a match that is chosen panics"
+}
+test "the limit of the call depth in a branch that is chosen is a panic of the run" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 4 }, XS, 8.0) //~ PANIC "the limit of the call depth in a branch that is chosen is a panic of the run"
+}
+test "a later condition of an if~ that is reached panics" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 5 }, XS, 8.0) //~ PANIC "a later condition of an if~ that is reached panics"
+}
+test "a guard of a match~ that is reached panics" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 6 }, XS, 8.0) //~ PANIC "a guard of a match~ that is reached panics"
+}
+test "a condition of block panics in a run of 0 frames too (§11.3: the stage that decides the condition)" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 1 }, NONE, 8.0) //~ PANIC "a condition of block panics in a run of 0 frames too (§11.3: the stage that decides the condition)"
+}

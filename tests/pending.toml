@@ -175,13 +175,6 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 
 # --- 字句解析器のキーワードと仕様 §2.2 の一覧の差（gate の項目 keywords、tools/keywords.py。W3-02/b 12）
 
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/const_depth_flow.onsa"
-reasons = ["S-102", "S-222"]
-until = "W9-12"
-note = "定数のクロックの式が上限 128 を超えたときの E0419（@param の値の E0419 は W9-14 D1 から出る）。定数だけを引数にする関数の呼び出しは W9-12 の B7 まで init の欄に巻き上げて init で評価する（W7-05 U1）ので、上限を超えても診断が無い"
-
 # --- W2-07/t: 黙って誤る降下を止める（2026-10-08）
 
 # --- W2-03/t: インタプリタの数の事例（2026-10-08）
@@ -275,13 +268,6 @@ target = "tests/spec/module/target_std_c_buf_drop.onsa"
 reasons = ["R-138", "S-1339"]
 until = "W10-01"
 note = "落とす位置の E0200 は出る（R-589）。`Buf` の型の E0200 が最初に要った項目の位置 37:1 にも出る（W8-18 C3a から。前は 1:1）。型の E0200 の数と位置は仕様が決めない細部（S-1339）で、R-138 が位置を決める"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/std_math_const_depth_w9_02.onsa"
-reasons = ["S-222", "S-1346"]
-until = "W9-12"
-note = "const の評価の中の soft の呼び出しが深さの上限に当たる E0419（S-1346）。const の初期化式の 4 件は W9-03 U1a から出る。残るのは flow の定数のクロックの式（`clock_over` の `dive_exp`）の 1 件で、W9-12（B5′、定数のクロックの式の評価）が通す"
 
 [[pending]]
 kind = "test-case"

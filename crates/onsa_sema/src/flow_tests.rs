@@ -205,14 +205,14 @@ fn match_and_if_are_pointwise() {
 }
 
 #[test]
-fn non_rt_function_only_at_init() {
+fn non_rt_function_at_init_or_constant() {
     let src = "pub fn make(n: F32) -> F32 { n * 2.0 }\npub flow f(t: F32 at init, c: F32 at block) -> F32 at sample {\n  let a = make(t)\n  let b = make(2.0)\n  a + b + c\n}\n";
     let a = ok(src);
     let f = flow(&a, "f");
     // Read only in `a + b`, hoisted to `init` in `a + b + c`, hoisted to
     // `block` (§11.3).
     assert_eq!(let_rate(f, "a"), (Clock::Init, false));
-    assert_eq!(let_rate(f, "b"), (Clock::Init, false));
+    assert_eq!(let_rate(f, "b"), (Clock::Const, false));
     assert_eq!(
         f.hoists.iter().map(|h| (h.path.as_str(), h.stage)).collect::<Vec<_>>(),
         [("_out._hoist_0", ClockStage::Block), ("_out._hoist_1", ClockStage::Init)]
@@ -610,7 +610,7 @@ pub flow f(x: F32 at sample, t: F32 at init) -> F32 at sample {
   b + c + d + e + h + i
 }");
     let f = flow(&a, "f");
-    let expected = [true, true, true, true, false, false];
+    let expected = [true, true, true, true, true, false];
     assert_eq!(f.top().count(), expected.len());
     for (id, constant) in f.top().zip(expected) {
         let init = match &f.node(id).kind {

@@ -76,11 +76,11 @@ fn a_read_in_the_body_of_a_par_is_a_read_of_its_let() {
 /// R-17, §11.5, S-1157: a call of a function that is not `rt` evaluated
 /// after `init` is E0815 when a value is not a constant and a condition
 /// decided after `init` selects its place (one at `init` hoists it there);
-/// E0200 of constants only (W9-03); of a result that is not Copy, the E0805
+/// constants alone are allowed. Of a result that is not Copy, the E0805
 /// of its type (R-552, S-1043). The body of a `par~` is as the rest (S-1140): one at `init`
 /// hoists it there in each replica, one in a late branch is E0815.
 #[test]
-fn a_call_that_is_not_rt_after_init_is_e0815_in_a_late_branch_and_e0200_else() {
+fn a_non_rt_call_in_a_late_branch_requires_constant_arguments() {
     let head = "pub fn make(v: F32) -> F32 { v * 2.0 }
 pub fn name_of(n: I32) -> Option[Str] { if n > 0 { Some(\"on\") } else { None } }
 pub rt fn pick(o: Option[Str], x: F32) -> F32 { match o { Some(_) => x, None => 0.0 } }
@@ -90,7 +90,7 @@ pub flow f(x: F32 at sample, a: F32 at init, b: F32 at init, n: I32 at block, i:
         ("if x > 0.0 { x * make(a) } else { x }", Some(Code::E0815)),
         ("if n != 0 && make(a) > 1.0 { x } else { 0.0 }", Some(Code::E0815)),
         ("if b > 0.0 { x * make(a) } else { x }", None),
-        ("if n != 0 { x * make(2.0) } else { x }", Some(Code::E0200)),
+        ("if n != 0 { x * make(2.0) } else { x }", None),
         ("pick(name_of(i), x)", Some(Code::E0805)),
         ("(par k in 0 ..< 2 { x * make(a) })[0]", None),
         ("(par k in 0 ..< 2 { x * make(F32.round_from(k)) })[0]", None),

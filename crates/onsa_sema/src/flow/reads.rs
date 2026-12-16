@@ -34,10 +34,8 @@ pub(super) struct Marked {
     pub(super) work: HashSet<(u32, ClockStage)>,
     pub(super) late: HashSet<ExprId>,
     pub(super) back: HashSet<ExprId>,
-    /// The first call (in the order of the file) of a function that is not
-    /// `rt` evaluated at a stage after `init` (R-17): E0815 in a
-    /// conditional position a condition decided after `init` selects
-    /// (§11.5); else E0200, of constants only (W9-03).
+    /// The first non-`rt` call with a nonconstant argument selected by a
+    /// condition decided after `init`, in file order (E0815, §11.5).
     pub(super) diag: Option<Diagnostic>,
     /// The hoisted subexpressions in the order of the walk, with their
     /// stages, owners, whether they are guarded and their arms, of which the
@@ -57,7 +55,7 @@ struct Marker<'a> {
     /// The walk had a diagnostic: it did not record the nodes it did not
     /// reach (in a branch, in `match~`).
     partial: bool,
-    non_rt: &'a HashMap<ExprId, bool>,
+    non_rt: &'a HashSet<ExprId>,
     /// The number of the `let`s, the `consumer` of the output.
     lets: usize,
     /// The `let` whose initializer is marked now (its index), or the output.
@@ -792,31 +790,20 @@ impl Marker<'_> {
         self.konst = k;
     }
 
-    /// A call at `e` of the function `callee` that is not `rt`, with values
-    /// at `init` ([`Walked::non_rt`]), evaluated at a stage after `init`,
-    /// under the conditions `g`: one not hoisted to `init` (R-17). With a
-    /// value that is not a constant, a condition decided after `init`
-    /// selects its place: E0815 (§11.5, S-1157). Else E0200, of constants
-    /// only (W9-03). One whose result is not Copy, which is not hoisted
-    /// (S-1046 (a)), is none: its type is E0805 or E0810 (R-552).
-    // S-1160: of a result that is not Copy, E0805 (§11.5, S-1043) or E0810
-    // (§11.3, S-1048 (b)), not this E0200.
+    /// A non-`rt` call with a value at `init` ([`Walked::non_rt`]) cannot
+    /// be hoisted there if a later condition selects it (R-17, S-1157).
+    /// A result that is not Copy already gives E0805 or E0810 (S-1160).
     fn non_rt_here(&mut self, e: ExprId, callee: ExprId, at: ClockStage, g: Cond) {
-        let Some(&varies) = self.non_rt.get(&e).filter(|_| at > ClockStage::Init) else { return };
-        if !self.choose.copy(e) {
+        if at <= ClockStage::Init || g <= Cond::Init || !self.non_rt.contains(&e) || !self.choose.copy(e) {
             return;
         }
         let span = self.ast.expr(e).span;
         let found = span.text_in(self.text).to_string();
-        let d = if varies && g > Cond::Init {
-            let name = self.ast.expr(callee).span.text_in(self.text);
-            let msg = format!(
-                "`{name}` is not `rt`, and a condition decided after `init` selects this place, so it cannot be computed at `init`; bind it with a `let` before the condition (§11.3, §11.5)"
-            );
-            Diagnostic::new(Stage::Flow, Code::E0815, span, msg)
-        } else {
-            Feature::NonRtCallAtClock.diagnostic(Stage::Flow, span, &[&at.shown(span)])
-        };
+        let name = self.ast.expr(callee).span.text_in(self.text);
+        let msg = format!(
+            "`{name}` is not `rt`, and a condition decided after `init` selects this place, so it cannot be computed at `init`; bind it with a `let` before the condition (§11.3, §11.5)"
+        );
+        let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg);
         Diagnostic::keep_first(&mut self.out.diag, d.with_found(found), self.ast.bare());
     }
 }

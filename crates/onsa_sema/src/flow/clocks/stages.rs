@@ -109,8 +109,6 @@ impl<'w, 'a> Stages<'w, 'a> {
             ExprKind::Call { callee, args, .. } => {
                 parts.extend(crate::names::body::receiver(ast, *callee));
                 parts.extend(args.iter().map(|x| x.expr));
-                // A call of constants is at `init` (provisional, as its clock in `clocks.rs`; W9-03 drops both).
-                init = !matches!(w.body.targets.get(&e), Some(Target::Variant { .. } | Target::Panic));
             }
             ExprKind::If { .. } => {
                 let chain = crate::flow::branching::chain(ast, e);

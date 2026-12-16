@@ -1,0 +1,78 @@
+// onsa.toml
+// [package]
+// name = "flow_const_calls_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "fcc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§6.6", "§13.4"]
+// conformance = true
+
+// Conformance (W9-12 B7/t, S-146, S-888 (c'); §11.3, §11.5, §13.4): the interpreter and C give the same values where a call whose arguments are all constants (`rt` or not) is evaluated at compile time and read as a constant:
+// in an expression (a generic among them), in a table that a `par~` reads, in the initial values of the three delays, under a condition of `block` where the value is usable, and under conditions of constants where a call that
+// panics is in the branch not taken (C has nothing of it to run). A transcendental function is the baked value of the same `const` expression (§6.6). Every value is worked out by hand, with the input XS = [1, 2, 3].
+
+use std.array
+use std.math.{exp, sin}
+
+const XS: [F32; 3] = [1.0, 2.0, 3.0]
+const ON: Bool = true
+const OFF: Bool = false
+const MODE: U32 = 2
+const E1: F32 = exp(1.0)
+const S5: F32 = sin(0.5)
+
+fn twice(v: F32) -> F32 { v * 2.0 }
+rt fn thrice(v: F32) -> F32 { v * 3.0 }
+fn add2[T: AnyNum](a: T, b: T) -> T { a + b }
+fn boom() -> F32 { panic("boom") }
+fn gate_boom() -> Bool { panic("gate") }
+fn table() -> [F32; 3] { array.from_fn(fn(i) { F32.round_from(i) * 2.0 + 1.0 }) }
+fn same(o: Buf[F32], xs: [F32; 3]) -> Bool { o[0] == xs[0] && o[1] == xs[1] && o[2] == xs[2] }
+
+@export
+pub flow calls(x: F32 at sample) -> F32 at sample { x * twice(1.5) + thrice(2.0) + add2(1.0, 2.0) }
+@export
+pub flow std_calls(x: F32 at sample) -> F32 at sample { x * exp(1.0) + sin(0.5) }
+@export
+pub flow table_in_a_par(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 3 { prev~(x) * table()[i] }
+  ys[0] + ys[1] + ys[2]
+}
+@export
+pub flow delay_initial_values(x: F32 at sample) -> F32 at sample {
+  prev~(x, twice(0.5)) + delay~(x, 2, thrice(1.0)) + vdelay~(x, 2.0, 4, twice(1.75))
+}
+@export
+pub flow block_condition(x: F32 at sample, @param(min: 0, max: 1, default: 0) n: I32 at block) -> F32 at sample {
+  if n != 0 { x * twice(2.0) } else { x }
+}
+@export
+pub flow untaken_by_constants(x: F32 at sample) -> F32 at sample {
+  let a = if OFF { x * boom() } else { x }
+  let b = if ON || gate_boom() { 1.0 } else { 0.0 }
+  a + b + (match MODE { 2 => x, _ => boom() })
+}
+
+test "calls of constants: 3x + 9, the value of the same const expression, a table (1, 3, 5): 9 * the delay of x" {
+  assert same(calls.render(XS, 8.0).out, [12.0, 15.0, 18.0])
+  assert same(std_calls.render(XS, 8.0).out, [1.0 * E1 + S5, 2.0 * E1 + S5, 3.0 * E1 + S5])
+  assert same(table_in_a_par.render(XS, 8.0).out, [0.0, 9.0, 18.0])
+}
+
+test "the initial values (1, 3, 3.5; the delays give 1 1 2, 3 3 1, 3.5 3.5 1), a condition of block, conditions of constants: 2x + 1" {
+  assert same(delay_initial_values.render(XS, 8.0).out, [7.5, 7.5, 4.0])
+  assert same(block_condition.render(block_condition.Params { n: 1 }, XS, 8.0).out, [4.0, 8.0, 12.0])
+  assert same(block_condition.render(block_condition.Params { n: 0 }, XS, 8.0).out, XS)
+  assert same(untaken_by_constants.render(XS, 8.0).out, [3.0, 5.0, 7.0])
+}

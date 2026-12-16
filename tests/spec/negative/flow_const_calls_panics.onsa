@@ -1,0 +1,88 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.5", "§6.6", "§12.5", "§9.2", "§18.1"]
+
+// W9-12 B7/t, S-146, S-888 (c'), S-237 (spec §11.3): a call whose arguments are all constants (`rt` or not) is evaluated at compile time like the initializer of a `const`, and its panic, the limit of the call depth
+// (128 nested calls are accepted, 129 are E0419) and the limit of the steps (§12.5) are E0419 at the call (§6.6). Under a condition (a branch of an `if`, an arm and a guard of a `match`, the right of `&&` / `||`, a
+// later condition of an `if~`, a guard of a `match~`) it is so where the conditions on the way are all constants and hold; an arm of an `if~` / `match~` is no position of a condition, so a call in it is evaluated
+// taken or not. Under a condition of `block` or `sample` a panic and the depth are of the run (the last flows have no error; semantics/flow_const_calls_run.onsa runs them), the steps are E0419 all the same. Two flows
+// that read one table are two places (two errors), the body of a `par~` is one. The non-call expressions are in flow_const_expr_panics.onsa and flow_const_cond_panics.onsa. `x` is the `sample` input.
+
+use std.array
+
+const ON: Bool = true
+const OFF: Bool = false
+const MODE: U32 = 2
+
+pub struct Cell { a: U32, b: U32 }
+
+impl Cell {
+  pub fn new(a: U32, b: U32) -> Cell { Cell { a: a, b: b } }
+  pub fn per(self) -> U32 { 10 / self.b }
+}
+
+fn boom() -> F32 { panic("boom") }
+fn gate_boom() -> Bool { panic("gate") }
+rt fn rt_boom(v: F32) -> F32 { if v > 0.0 { panic("rt") } else { v } }
+fn twice(v: F32) -> F32 { v * 2.0 }
+fn pair(v: F32) -> (F32, F32) { (v, v + 1.0) }
+fn add2[T: AnyNum](a: T, b: T) -> T { a + b }
+fn first_of(o: Option[U32]) -> U32 { o.unwrap() }
+fn is_even(n: U32) -> Bool { if n == 0 { true } else { is_odd(n - 1) } }
+fn is_odd(n: U32) -> Bool { if n == 0 { false } else { is_even(n - 1) } }
+fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
+fn bad_table() -> [U32; 3] { array.from_fn(fn(i) { 10 / (2 - i) }) }
+
+fn spin(n: U32) -> U32 {
+  var acc: U32 = 0
+  for i in 0 ..< n {
+    acc = acc +% i
+  }
+  acc
+}
+
+pub flow output_operand(x: F32 at sample) -> F32 at sample { x * boom() } //~ E0419
+pub flow nested_in_a_call(x: F32 at sample) -> F32 at sample { x * twice(boom()) } //~ E0419
+pub flow destructured(x: F32 at sample) -> F32 at sample {
+  let (lo, hi) = pair(boom()) //~ E0419
+  x * lo + hi
+}
+pub flow rt_function(x: F32 at sample) -> F32 at sample { x * rt_boom(1.0) } //~ E0419
+pub flow delay_initial_value(x: F32 at sample) -> F32 at sample { prev~(x, boom()) } //~ E0419
+pub flow par_body(x: F32 at sample) -> F32 at sample { (par i in 0 ..< 2 { x * boom() })[0] } //~ E0419
+pub flow par_tilde_body_is_one_place(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 2 { prev~(x) * boom() })[0] } //~ E0419
+pub flow method_divides_by_zero(x: U32 at sample) -> U32 at sample { x + Cell.new(1, 0).per() } //~ E0419
+pub flow unwrap_of_none(x: U32 at sample) -> U32 at sample { x + first_of(None) } //~ E0419
+pub flow generic_overflows(x: U8 at sample) -> U8 at sample { x +| add2(200, 100) } //~ E0419
+pub flow from_fn_panics(x: U32 at sample) -> U32 at sample { x + bad_table()[0] } //~ E0419
+pub flow same_table_in_another_flow(x: U32 at sample) -> U32 at sample { x + bad_table()[1] } //~ E0419
+
+pub flow then_taken(x: F32 at sample) -> F32 at sample { if ON { x * boom() } else { x } } //~ E0419
+pub flow else_taken(x: F32 at sample) -> F32 at sample { if OFF { x } else { x * boom() } } //~ E0419
+pub flow right_of_and_reached(x: F32 at sample) -> F32 at sample { if ON && gate_boom() { x } else { 0.0 } } //~ E0419
+pub flow right_of_or_reached(x: F32 at sample) -> F32 at sample { if OFF || gate_boom() { x } else { 0.0 } } //~ E0419
+pub flow match_arm_taken(x: F32 at sample) -> F32 at sample { match MODE { 1 => x, _ => x * boom() } } //~ E0419
+pub flow match_guard_reached(x: F32 at sample) -> F32 at sample { match MODE { n if n == 2 && gate_boom() => x, _ => 0.0 } } //~ E0419
+pub flow tilde_later_condition_reached(x: F32 at sample) -> F32 at sample {
+  if~ OFF { prev~(x) } else if gate_boom() { prev~(x) + 1.0 } else { prev~(x) + 2.0 } //~ E0419
+}
+pub flow tilde_guard_reached(x: F32 at sample) -> F32 at sample {
+  match~ MODE { 1 => prev~(x), _ if gate_boom() => prev~(x) + 1.0, _ => prev~(x) + 2.0 } //~ E0419
+}
+pub flow tilde_arm_not_taken(x: F32 at sample) -> F32 at sample { if~ ON { prev~(x) } else { prev~(x) + boom() } } //~ E0419
+pub flow tilde_match_arm_not_taken(x: F32 at sample) -> F32 at sample { match~ MODE { 2 => prev~(x), _ => prev~(x) * boom() } } //~ E0419
+
+pub flow depth_128_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(127) { x } else { -x } }
+pub flow depth_128_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 2 => x * F32.round_from(dive(127)), _ => x } }
+pub flow depth_129_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(128) { x } else { -x } } //~ E0419
+pub flow depth_129_in_an_else(x: F32 at sample) -> F32 at sample { if OFF { x } else { x * F32.round_from(dive(128)) } } //~ E0419
+pub flow depth_over_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 1 => x, _ => x * F32.round_from(dive(300)) } } //~ E0419
+
+pub flow steps_in_a_taken_branch(x: F32 at sample) -> F32 at sample { if ON { x + F32.round_from(spin(1100000)) } else { x } } //~ E0419
+pub flow steps_under_a_block_condition(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  if n != 0 { x + F32.round_from(spin(1100000)) } else { x } //~ E0419
+}
+
+pub flow panic_under_a_block_condition(x: F32 at sample, n: I32 at block) -> F32 at sample { if n != 0 { x * boom() } else { x } }
+pub flow depth_under_a_sample_condition(x: F32 at sample) -> F32 at sample { if x > 1.5 { x * F32.round_from(dive(300)) } else { x } }
+pub flow panic_in_the_right_of_a_block_and(x: F32 at sample, n: I32 at block) -> F32 at sample { if n != 0 && gate_boom() { x } else { 0.0 } }

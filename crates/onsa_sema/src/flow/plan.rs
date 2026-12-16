@@ -486,8 +486,8 @@ pub(crate) struct Roots {
 
 impl FlowInfo {
     /// Whether the state keeps `v` (S-05, §11.3): it is read at a stage
-    /// that is not its own (the `let`s of a constant have none and are
-    /// defined in each phase that reads them). The one place of the
+    /// that is not its own (constant `let`s have no stage and read their
+    /// compile-time value directly). The one place of the
     /// judgement: [`FlowLet::state`] and the fields of the plan read it.
     /// "Read at a stage not its own" is "read at a later stage": a value is
     /// never read at a slower stage (E0815; ticks at the same ratio only).

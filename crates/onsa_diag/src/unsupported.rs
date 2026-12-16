@@ -105,12 +105,6 @@ features! {
     /// S-43: the placing of a delay line in the bulk storage, with E0818 to
     /// E0820 (W9-06).
     MemStorage: Language, "the storage attribute `@mem` of a `let`", None;
-    /// `{}`: the clock. R-17, S-33: hoisting computes it at `init`, but not
-    /// with constant arguments only (W9-03; one of a type that is not Copy
-    /// is E0805 or E0810, R-552); under a condition decided after `init` it
-    /// is E0815.
-    NonRtCallAtClock: Language, "a call of a function that is not `rt` in an expression at the clock `{}`",
-        Some("bind the call with a `let` of its own, which is computed at `init`");
     /// §11.9, X26-23: `{}`: the use. A flow with a port of a derived clock
     /// at the boundary, its `process`, `process_inplace` and `render` and
     /// `@export`, which is E0810 from W10-01.

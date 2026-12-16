@@ -21,7 +21,7 @@ mod tests;
 /// The conditions on the path from a root (a `let`, the output, an
 /// argument of a node) to an expression (§11.3, S-1157): the stage at which
 /// the one decided last is decided, joined. `None`: no condition. `Const`:
-/// constants only (W9-03 decides them at compile time). `Init`, `Block`:
+/// constants only, decided at compile time (S-888). `Init`, `Block`:
 /// decided at that stage, where what they guard is written under them.
 /// `Tick`: an event is the one tick that decides them. `Late`: one decided
 /// per sample, by a value that is not Copy at a sample, or two by stages with

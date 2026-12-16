@@ -275,7 +275,7 @@ fn a_value_made_with_alloc_to_drop_is_in_error() {
     let body = "  let a = pick(Some(if c { \"a\" } else { \"b\" })) + pick(None) + pair(x).0\n  a\n}\n";
     let f = walk_of(&format!("{head}{body}"), "f");
     assert!(f.complete && f.code().is_none());
-    assert_eq!((f.expr("pick(None)"), f.expr("pair(x)")), (Clock::Init, S));
+    assert_eq!((f.expr("pick(None)"), f.expr("pair(x)")), (Clock::Const, S));
 }
 
 /// S-1049 (§6.6, §11.5): E0805 suggests a constant only for a call of
@@ -284,7 +284,8 @@ fn a_value_made_with_alloc_to_drop_is_in_error() {
 fn alloc_note_only_for_constant_arguments() {
     let head =
         "pub fn noisy(x: F32, y: F32) -> F32 uses {Alloc} { x + y }\npub rt fn mk(x: F32, y: F32) -> Str { \"x\" }\n";
-    for (args, expected) in [("1.0, 2.0", true), ("1.0, x", false)] {
+    let head = format!("{head}rt fn sq(v: F32) -> F32 {{ v * v }}\n");
+    for (args, expected) in [("1.0, 2.0", true), ("1.0, x", false), ("sq(1.0), 2.0", true), ("sq(x), 2.0", false)] {
         for value in [format!("noisy({args})"), format!("F32.round_from(mk({args}).len())")] {
             let src = format!("{head}pub flow f(x: F32 at sample) -> F32 at sample {{ x + {value} }}\n");
             let a = check(&src);
@@ -546,6 +547,18 @@ fn the_e0813_in_the_head_of_a_chain_names_the_tick_of_its_frame() {
         assert_eq!(code, "E0813", "{body}");
         assert!(msg.contains(must), "{body}: {msg}");
     }
+}
+
+/// S-1083: even a single argument at `sample * N` makes the whole call E0815.
+#[test]
+fn a_unary_call_on_an_up_value_is_e0815() {
+    let src = "rt fn half(v: F32) -> F32 { v * 0.5 }
+pub flow lp(x: F32 at sample) -> F32 at sample { x }
+pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {
+  let y = half(lp~(p).up~(2))
+  x
+}";
+    assert_eq!(reported(src), [(onsa_diag::Code::E0815, "half(lp~(p).up~(2))".to_string())]);
 }
 
 /// An operation of a value at `sample * N` of the call side is E0815 for

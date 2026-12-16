@@ -489,7 +489,7 @@ impl Walk<'_> {
     /// that is not `rt` takes values at `init` or constants only (E0815,
     /// S-147), which `ops` that read a ⊥ (`partial`, [`Walk::bottoms`]) do
     /// not decide. At `Check`, those reported, the first `inout self` call held
-    /// (E0713, §5.2), and a call of a function not `rt` recorded for the
+    /// (E0713, §5.2), and a non-`rt` call with a nonconstant argument recorded for the
     /// marking. With E0805 or that E0815 the rule of its clock fails, and the
     /// call is in error (§18.1).
     pub(super) fn check_fn_call(
@@ -524,8 +524,8 @@ impl Walk<'_> {
         }
         let fast = |o: &Op| readable_at(o.1.unwrap_or(Clock::Const), Clock::Init).is_err();
         let Some(k) = ops.iter().position(fast) else {
-            if check {
-                self.non_rt.insert(e, ops.iter().any(|o| o.1.is_some_and(|c| c != Clock::Const)));
+            if check && ops.iter().any(|o| o.1.is_some_and(|c| c != Clock::Const)) {
+                self.non_rt.insert(e);
             }
             return true;
         };
