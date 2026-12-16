@@ -524,10 +524,13 @@ impl<'m> Interp<'m> {
         self.read(&r, e.ty, e.span)
     }
 
-    #[inline(never)]
+    #[inline]
     pub(super) fn eval_local(&self, f: &Frame, l: LocalId, e: &Expr) -> R<Value> {
-        let r = self.local_place(f, l, e.span)?;
-        self.read(&r, e.ty, e.span)
+        match &f.locals[l.0 as usize] {
+            Some(Loc::Slot(s)) => self.copy_read(&s.borrow(), e.ty, e.span),
+            Some(Loc::Alias(p)) => self.read(p, e.ty, e.span),
+            None => internal(e.span, "local read before initialization"),
+        }
     }
 
     #[inline(never)]

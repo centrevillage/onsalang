@@ -89,8 +89,8 @@ impl<'m> Interp<'m> {
     fn load_const(&self, id: ConstId) -> R<Slot> {
         let c = self.m.const_(id);
         let result = match c.init() {
-            Some(ConstInit::Expr(e)) => self.machine_expr(e),
-            Some(ConstInit::Fn(g)) => self.machine_body(*g, Vec::new()),
+            Some(ConstInit::Expr(e)) => self.execute_expr(e),
+            Some(ConstInit::Fn(g)) => self.execute_body(*g, Vec::new()),
             None => match *c.outcome().unwrap() {
                 Outcome::Value(v) => Ok(crate::consts::restore(self, v, c.span)),
                 Outcome::Deferred(d) => return panic(d.at, &self.m.messages[d.msg.0 as usize]),
@@ -168,7 +168,7 @@ impl<'m> Interp<'m> {
         onsa_diag::internal::bug(Some(at), message)
     }
 
-    /// Calls from the recursive fallback use the same accounting as the machine.
+    /// Calls from the recursive evaluator use the same accounting as the instructions.
     pub(super) fn call_with(&self, fn_: FnId, args: Vec<ArgVal>, site: Span) -> R<Value> {
         let counted = self.begin_call(fn_, site)?;
         let result = self.run_body(fn_, args);
@@ -192,7 +192,7 @@ impl<'m> Interp<'m> {
             return depth_limit(site);
         }
         self.spend(1, site)?;
-        // The small-stack unit test invokes the machine directly, without an entry.
+        // The small-stack unit test invokes the evaluator directly, without an entry.
         if !cfg!(test) || onsa_diag::stack::is_command_thread() {
             self.check_stack(site, Check::Call);
         }
@@ -215,7 +215,7 @@ impl<'m> Interp<'m> {
     }
 
     /// The body of `fn_` with its parameters bound to `args`, not counted.
-    // Only the tests call it: W9-11 E3 takes it off or puts it to use again.
+    // Only for comparison in tests. W9-11 E3b removes the recursive evaluator.
     #[cfg_attr(not(test), allow(dead_code))]
     #[inline(always)]
     pub(super) fn run_body(&self, fn_: FnId, args: Vec<ArgVal>) -> R<Value> {
@@ -244,7 +244,12 @@ impl<'m> Interp<'m> {
     /// The frame of a call of `fn_`, with the parameters bound to `args`, and
     /// the local of the result made field by field with no part written.
     #[inline(never)]
-    pub(super) fn bind_params(&self, fn_: FnId, args: Vec<ArgVal>) -> R<Frame> {
+    pub(super) fn bind_params(
+        &self,
+        fn_: FnId,
+        args: impl IntoIterator<Item = ArgVal, IntoIter: ExactSizeIterator>,
+    ) -> R<Frame> {
+        let args = args.into_iter();
         let f = self.m.fn_(fn_);
         if args.len() != f.params.len() {
             internal(f.span, format!("`{}` called with {} arguments", f.name, args.len()));

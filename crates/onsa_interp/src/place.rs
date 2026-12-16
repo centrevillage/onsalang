@@ -297,17 +297,20 @@ impl<'m> Interp<'m> {
     pub(super) fn read(&self, r: &PlaceRef, ty: CTy, span: Span) -> R<Value> {
         let v = r.root.borrow();
         match Self::walk(&v, &r.projs) {
-            Some(Leaf::Val(x)) => {
-                if self.steps.get().is_some()
-                    && matches!(x, Value::Array(_) | Value::Tuple(_) | Value::Struct(_) | Value::Enum { .. })
-                {
-                    self.spend(self.m.facts(ty).leaves, span)?;
-                }
-                Ok(written(x.clone(), span))
-            }
+            Some(Leaf::Val(x)) => self.copy_read(x, ty, span),
             Some(Leaf::F32(x)) => Ok(Value::F32(x)),
             None => internal(span, "dangling place"),
         }
+    }
+
+    #[inline]
+    pub(super) fn copy_read(&self, x: &Value, ty: CTy, span: Span) -> R<Value> {
+        if self.steps.get().is_some()
+            && matches!(x, Value::Array(_) | Value::Tuple(_) | Value::Struct(_) | Value::Enum { .. })
+        {
+            self.spend(self.m.facts(ty).leaves, span)?;
+        }
+        Ok(written(x.clone(), span))
     }
 
     pub(super) fn write(&self, r: &PlaceRef, value: Value, span: Span) -> R<()> {

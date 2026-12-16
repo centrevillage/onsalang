@@ -44,12 +44,16 @@ struct Machine<'i, 'm> {
 }
 
 impl<'m> Interp<'m> {
+    // Only for comparison in tests. W9-11 E3b removes the task machine.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn machine_body(&self, g: FnId, args: Vec<ArgVal>) -> R<Value> {
         let mut m = Machine::new(self, Some(g));
         let first = m.body(g, args);
         m.run(first)
     }
 
+    // Only for comparison in tests. W9-11 E3b removes the task machine.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn machine_expr(&self, e: &'m Expr) -> R<Value> {
         let mut m = Machine::new(self, None);
         m.frames.push(Frame::new(vec![]));

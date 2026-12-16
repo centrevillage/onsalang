@@ -1,6 +1,6 @@
 //! Interpreter for Onsa Core; the reference semantics (M3, T3-7).
 //!
-//! A tree walker over [`onsa_core::Module`]. Numerics follow spec §3.4 and
+//! Runs instructions translated from [`onsa_core::Module`]. Numerics follow spec §3.4 and
 //! §13.4 exactly: `F32` arithmetic stays in `f32`, integer operators are
 //! checked / wrapping / saturating per instruction, every index is
 //! bounds-checked, and a panic (§9.2) unwinds to the nearest call made from
@@ -22,6 +22,7 @@
 //!   `-0.0` and `max(-0.0, 0.0)` is `0.0`.
 
 mod calls;
+mod code;
 pub mod consts;
 mod exec;
 mod machine;
@@ -265,6 +266,7 @@ pub struct Interp<'m> {
     pub m: &'m Module,
     /// The kinds of the types of `m` ([`Interp::kind`]).
     kinds: &'m [TyKind],
+    code: Vec<std::cell::OnceCell<Vec<code::Op<'m>>>>,
     consts: Vec<RefCell<ConstState>>,
     /// Of each type of `m`, whether it is of the state of a flow
     /// ([`value::state_types`]).
@@ -287,6 +289,7 @@ impl<'m> Interp<'m> {
         Interp {
             m,
             kinds: m.tys.kinds(),
+            code: m.fns.iter().map(|_| std::cell::OnceCell::new()).collect(),
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
             states: value::state_types(m),
             depth: Cell::new(0),
@@ -338,7 +341,7 @@ impl<'m> Interp<'m> {
     pub fn call(&self, fn_: FnId, args: Vec<Value>) -> Result<Value, Failure> {
         let site = self.m.fn_(fn_).span;
         let args = args.into_iter().map(ArgVal::Val).collect();
-        self.enter(site, || self.machine_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
+        self.enter(site, || self.execute_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
     }
 
     /// Call with an `inout` first argument held in `state` (flows: `process(inout s, ...)`).
@@ -346,7 +349,7 @@ impl<'m> Interp<'m> {
         let mut args = vec![ArgVal::Place(PlaceRef { root: state.clone(), projs: Vec::new() })];
         args.extend(rest.into_iter().map(ArgVal::Val));
         let site = self.m.fn_(fn_).span;
-        self.enter(site, || self.machine_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
+        self.enter(site, || self.execute_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
     }
 
     /// Evaluate a single initializer from outside (§12.5).
