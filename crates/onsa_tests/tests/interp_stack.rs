@@ -532,8 +532,8 @@ const CALLS_KEPT: u32 = 3;
 /// reaching the safety net, all the calls use at most half of what the net
 /// leaves (the rule of `MAX_CALL_DEPTH`), and a Core node of a call takes no
 /// more than `onsa_interp::STACK_PER_NODE`. A form that does not take its call
-/// down the nest (the guard not taken) uses no more for the calls than for
-/// none: the measure fails on it. The forms that are no function (a flow,
+/// down the nest (the guard not taken) never reaches the limit of the calls: the
+/// measure fails on it. The forms that are no function (a flow,
 /// which the interpreter does not run) or cannot call themselves are left
 /// out (`deep_forms::NO_RECURSION`), and printed.
 #[test]
@@ -565,8 +565,9 @@ fn heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms() {
                 deep_forms::item_depth(&m2, &name).expect("the depth"),
             );
             // The stack of a call: the runs with the calls less the run with none, by the calls.
-            let per_call =
-                |m, interp, paint| (used(m, interp, calls, paint) - used(m, interp, 0, 16 << 20)) / calls as usize;
+            let per_call = |m, interp, paint| {
+                used(m, interp, calls, paint).saturating_sub(used(m, interp, 0, 16 << 20)) / calls as usize
+            };
             let (c1, c2) = (per_call(&m1, &i1, paint / 2), per_call(&m2, &i2, paint));
             let (total, nodes) = (used(&m2, &i2, calls, paint), (d2 - d1) as f64);
             // The growth from half the wraps to all, a Core node of it (a form the normal form keeps flat has none).
@@ -583,9 +584,15 @@ fn heavy_measure_the_stack_of_the_interpreter_under_the_deep_forms() {
                 budget >> 20
             ));
             let row = rows.last().unwrap();
-            // The calls went down the nest: each takes the frames of a call (0.4 K, the table of
-            // `MAX_CALL_DEPTH`), where a guard not taken makes the run the same as with none.
-            assert!(c2 >= 400, "{}: the calls did not go down the nest\n{row}", form.name);
+            // The calls went down the nest: enough of them pass the limit, where a guard not taken
+            // makes no call. (Not by the stack: the machine takes none for a call, W9-11 E1a.)
+            let beyond = i2.call(id(&m2), vec![Value::U32(MAX_CALL_DEPTH)]);
+            let limit = format!("the call depth reached its limit of {MAX_CALL_DEPTH}");
+            assert!(
+                matches!(&beyond, Err(onsa_interp::Failure::Panic(p)) if p.message == limit),
+                "{}: the calls did not go down the nest\n{row}",
+                form.name
+            );
             let line = onsa_interp::STACK_PER_NODE;
             assert!(per_node <= line as f64, "{}: {per_node:.0} B a Core node\n{row}", form.name);
             assert!(c2 <= line * d2 as usize, "{}: {c2} B a call of {d2} Core nodes\n{row}", form.name);
