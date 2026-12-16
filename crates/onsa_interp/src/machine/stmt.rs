@@ -13,7 +13,8 @@ pub(super) enum Cont<'m> {
     Apply(&'m Expr),
     Hi(&'m Stmt, &'m Expr),
     Select(&'m Expr),
-    Args(&'m Expr, usize),
+    Children(&'m Expr, usize),
+    DropAfter(&'m Place, bool),
 }
 
 pub(super) enum Next<'m> {
@@ -54,7 +55,15 @@ impl<'m> Machine<'_, 'm> {
             }
             Break(n) => Err(Signal::Break(*n)),
             Continue(n) => Err(Signal::Continue(*n)),
-            _ => self.it.exec(self.frame(), s, onsa_core::walk::overwritten(&b.stmts, k)),
+            Drop { place, when, via } => {
+                let paired = onsa_core::walk::overwritten(&b.stmts, k);
+                if let Some((g, v)) = self.it.start_drop(self.frame(), place, *when, *via, s.span, paired)? {
+                    self.tasks.push(Task::Cont(Cont::DropAfter(place, paired)));
+                    return self.call(g, vec![ArgVal::Val(v)], s.span);
+                }
+                Ok(())
+            }
+            Alias(..) | Assign(..) => self.it.exec(self.frame(), s, false),
         }
     }
 
@@ -88,7 +97,11 @@ impl<'m> Machine<'_, 'm> {
             Cont::Apply(e) => return self.apply(e),
             Cont::Hi(s, hi) => return self.after(Cont::Statement(s), hi),
             Cont::Select(e) => return self.select(e),
-            Cont::Args(e, k) => return self.args(e, k),
+            Cont::Children(e, k) => return self.children(e, k),
+            Cont::DropAfter(p, paired) => {
+                self.pop();
+                Interp::finish_drop(self.frame(), p, paired);
+            }
         }
         Ok(())
     }

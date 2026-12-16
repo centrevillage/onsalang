@@ -1,6 +1,18 @@
 use super::*;
 use crate::numeric::bool_of;
-use onsa_core::{Callee, ExprKind, LogicOp};
+use crate::place::Loc;
+use crate::value::{ArrayData, Slot, int_value, slot};
+use onsa_core::{CTy, Callee, ExprKind, IntKind, LogicOp, Mode, TyKind};
+
+pub(super) struct Building<'m> {
+    var: Slot,
+    n: u32,
+    elem: CTy,
+    body: &'m onsa_core::Block,
+    pub(super) out: Vec<Value>,
+    pub(super) span: Span,
+    pub(super) call: bool,
+}
 
 impl<'m> Machine<'_, 'm> {
     // Only a leaf can resume here. All other expressions go back to the loop.
@@ -31,16 +43,36 @@ impl<'m> Machine<'_, 'm> {
             Local(l) => self.it.eval_local(self.frame(), *l, e.span)?,
             Const(c) => self.it.const_val(*c)?,
             FnRef(g) => Value::Fn(*g),
+            _ if shallow(e, SHALLOW) => self.at_once(e)?,
             _ => return Ok(None),
         };
         Ok(Some(v))
+    }
+
+    /// The value of `e`, [`shallow`] (W9-11 E1c): without the loop, so the
+    /// Rust calls nest by its fuel and not by the program. The leaves are
+    /// read here again, not by [`Self::leaf`]: its `Option` in this
+    /// recursion took back what the path gains (`w_ops` 1.37 -> 1.58).
+    fn at_once(&mut self, e: &Expr) -> R<Value> {
+        use ExprKind::*;
+        match &e.kind {
+            Binary { lhs, rhs, .. } | Cmp { lhs, rhs, .. } => {
+                let a = self.at_once(lhs)?;
+                let b = self.at_once(rhs)?;
+                self.two(e, a, b)
+            }
+            Lit(l) => Ok(self.it.eval_lit(l, e.ty, e.span)),
+            Local(l) => self.it.eval_local(self.frame(), *l, e.span),
+            Const(c) => self.it.const_val(*c),
+            _ => unreachable!(),
+        }
     }
 
     pub(super) fn eval(&mut self, e: &'m Expr) -> R<()> {
         use ExprKind::*;
         match &e.kind {
             Unset => self.push(crate::value::unset(self.it.m, &self.it.states, e.ty)),
-            Unary(_, x) | Cast(x) | AsClosure(x) => return self.after(Cont::Apply(e), x),
+            Unary(_, x) | Cast(x) | AsClosure(x) | Repeat { elem: x, .. } => return self.after(Cont::Apply(e), x),
             Binary { lhs, rhs, .. } | Cmp { lhs, rhs, .. } => {
                 if let Some(v) = self.leaf(lhs)? {
                     return self.right(e, v, rhs);
@@ -56,8 +88,27 @@ impl<'m> Machine<'_, 'm> {
                 self.tasks.push(Task::Mark(Mark::Exits(self.ops.len(), e)));
                 self.tasks.push(Task::Cont(Cont::Arm(arms)));
             }
-            Call { callee: Callee::Value(x), .. } => return self.after(Cont::Args(e, 0), x),
-            Call { .. } => return self.args(e, 0),
+            Call { callee: Callee::Value(x), .. } => return self.after(Cont::Children(e, 0), x),
+            Call { .. } | Closure { .. } | Tuple(_) | Struct { .. } | Variant { .. } | Array(_) | Panic { .. } => {
+                return self.children(e, 0);
+            }
+            Build { var, n, body, call } => {
+                let TyKind::Array(elem, _) = self.it.kind(e.ty) else {
+                    internal(e.span, "a `Build` of a type not an array")
+                };
+                self.it.array_steps(*elem, *n, e.span)?;
+                let i = slot(int_value(IntKind::U32, 0));
+                self.frame().locals[var.0 as usize] = Some(Loc::Slot(i.clone()));
+                self.build_next(Box::new(Building {
+                    var: i,
+                    n: *n,
+                    elem: *elem,
+                    body,
+                    call: *call,
+                    span: e.span,
+                    out: Vec::with_capacity(*n as usize),
+                }));
+            }
             _ => {
                 let v = self.it.eval(self.frame(), e)?;
                 self.push(v);
@@ -79,16 +130,21 @@ impl<'m> Machine<'_, 'm> {
 
     #[inline]
     fn binary(&mut self, e: &Expr, lhs: Value, rhs: Value) -> R<()> {
-        let it = self.it;
-        let v = match &e.kind {
-            ExprKind::Binary { op, overflow, .. } => {
-                it.binary(*op, *overflow, lhs, rhs, e.span).or_else(|s| it.own_panic(e, s))?
-            }
-            ExprKind::Cmp { op, .. } => Value::Bool(it.compare(*op, &lhs, &rhs, e.span)?),
-            _ => unreachable!(),
-        };
+        let v = self.two(e, lhs, rhs)?;
         self.push(v);
         Ok(())
+    }
+
+    #[inline]
+    fn two(&self, e: &Expr, lhs: Value, rhs: Value) -> R<Value> {
+        let it = self.it;
+        match &e.kind {
+            ExprKind::Binary { op, overflow, .. } => {
+                it.binary(*op, *overflow, lhs, rhs, e.span).or_else(|s| it.own_panic(e, s))
+            }
+            ExprKind::Cmp { op, .. } => Ok(Value::Bool(it.compare(*op, &lhs, &rhs, e.span)?)),
+            _ => unreachable!(),
+        }
     }
 
     pub(super) fn apply(&mut self, e: &Expr) -> R<()> {
@@ -102,6 +158,7 @@ impl<'m> Machine<'_, 'm> {
                 let lhs = self.pop();
                 return self.binary(e, lhs, v);
             }
+            Repeat { elem, n } => it.repeat(elem, *n, v)?,
             Cast(x) => it.cast(v, it.kind(x.ty), it.kind(e.ty), at)?,
             Logic { rhs, .. } => Value::Bool(bool_of(&v, rhs.span)),
             AsClosure(x) => match v {
@@ -134,34 +191,107 @@ impl<'m> Machine<'_, 'm> {
         Ok(())
     }
 
-    pub(super) fn args(&mut self, e: &'m Expr, k: usize) -> R<()> {
-        let ExprKind::Call { callee, args } = &e.kind else { unreachable!() };
+    // k children already on the operand stack, in source order. Only a
+    // non-leaf needs a continuation. Captures use the borrowed argument path.
+    pub(super) fn children(&mut self, e: &'m Expr, mut k: usize) -> R<()> {
+        use ExprKind::*;
         if k == 0
-            && let Callee::Value(x) = callee
+            && let Call { callee: Callee::Value(x), .. } = &e.kind
             && !matches!(self.ops.last(), Some(Operand::Val(Value::Fn(_) | Value::Closure { .. })))
         {
             internal(x.span, "a call of a value of no function type");
         }
-        for (i, a) in args.iter().enumerate().skip(k) {
-            if let Some(p) = self.it.arg_place(a.mode, &a.expr) {
-                let pr = self.it.resolve_place(self.frame(), &p, a.expr.span)?;
+        loop {
+            let next = match &e.kind {
+                Tuple(xs) | Array(xs) | Variant { fields: xs, .. } => xs.get(k).map(|x| (x, None)),
+                Struct { fields, .. } => fields.get(k).map(|(_, x)| (x, None)),
+                Closure { caps, .. } => caps.get(k).map(|x| (x, Some(Mode::Borrow))),
+                Call { args, .. } => args.get(k).map(|a| (&a.expr, Some(a.mode))),
+                Panic { shown, .. } if shown.len() == 2 => {
+                    // Render the left before evaluating the right, as in eval_panic.
+                    if k == 1 {
+                        let left = self.it.shown(&shown[0], &self.pop());
+                        self.ops.push(Operand::Shown(left));
+                    }
+                    shown.get(k).map(|x| (x, None))
+                }
+                Panic { .. } => None,
+                _ => unreachable!(),
+            };
+            let Some((x, mode)) = next else { break };
+            k += 1;
+            if let Some(p) = mode.and_then(|m| self.it.arg_place(m, x)) {
+                let pr = self.it.resolve_place(self.frame(), &p, x.span)?;
                 self.ops.push(Operand::Arg(ArgVal::Place(pr)));
             } else {
-                self.child(&a.expr)?;
+                self.child(x)?;
                 if self.current.is_some() {
-                    self.tasks.push(Task::Cont(Cont::Args(e, i + 1)));
+                    self.tasks.push(Task::Cont(Cont::Children(e, k)));
                     return Ok(());
                 }
             }
         }
-        let mut values: Vec<_> = self
-            .ops
-            .drain(self.ops.len() - args.len()..)
+        self.assemble(e, k)
+    }
+
+    fn assemble(&mut self, e: &Expr, k: usize) -> R<()> {
+        use ExprKind::*;
+        let v = match &e.kind {
+            Call { callee, .. } => {
+                let args = self.arguments(k);
+                return self.invoke(callee, args, e.span);
+            }
+            Closure { fn_, .. } => Value::Closure { fn_: *fn_, caps: self.arguments(k).into() },
+            Panic { msg, origin, shown } => {
+                let values = if let [_, r] = shown.as_slice() {
+                    let right = self.it.shown(r, &self.pop());
+                    let Some(Operand::Shown(left)) = self.ops.pop() else { unreachable!() };
+                    Some([left, right])
+                } else {
+                    None
+                };
+                return Err(self.it.panic_signal(*msg, *origin, values, e.span));
+            }
+            Struct { fields, .. } => {
+                let mut out = Vec::with_capacity(k);
+                for ((index, _), value) in fields.iter().zip(self.values(k)) {
+                    if *index as usize == out.len() {
+                        out.push(value);
+                    } else {
+                        out.resize(k, Value::Unit);
+                        out[*index as usize] = value;
+                    }
+                }
+                Value::Struct(out)
+            }
+            Tuple(_) => Value::Tuple(self.values(k).collect()),
+            Variant { tag, .. } => Value::Enum { tag: *tag, fields: self.values(k).collect() },
+            Array(_) => self.it.array(e, self.values(k).collect()),
+            _ => unreachable!(),
+        };
+        self.push(v);
+        Ok(())
+    }
+
+    fn values(&mut self, k: usize) -> impl Iterator<Item = Value> + '_ {
+        self.ops.drain(self.ops.len() - k..).map(|op| {
+            let Operand::Val(v) = op else { unreachable!() };
+            v
+        })
+    }
+
+    fn arguments(&mut self, k: usize) -> Vec<ArgVal> {
+        self.ops
+            .drain(self.ops.len() - k..)
             .map(|op| match op {
                 Operand::Val(v) => ArgVal::Val(v),
                 Operand::Arg(a) => a,
+                Operand::Shown(_) => unreachable!(),
             })
-            .collect();
+            .collect()
+    }
+
+    fn invoke(&mut self, callee: &Callee, mut values: Vec<ArgVal>, site: Span) -> R<()> {
         let g = match callee {
             Callee::Fn(g) => *g,
             Callee::Value(_) => match self.pop() {
@@ -173,6 +303,32 @@ impl<'m> Machine<'_, 'm> {
                 _ => unreachable!(),
             },
         };
-        self.call(g, values, e.span)
+        self.call(g, values, site)
+    }
+
+    pub(super) fn build_next(&mut self, b: Box<Building<'m>>) {
+        let k = b.out.len();
+        if k == b.n as usize {
+            self.push(Value::Array(ArrayData::from_values(b.elem, b.out, Some(b.span))));
+        } else {
+            *b.var.borrow_mut() = int_value(IntKind::U32, k as i128);
+            let body = b.body;
+            self.tasks.push(Task::Mark(Mark::Build(self.ops.len(), b)));
+            self.tasks.push(Task::Block(body, 0));
+        }
+    }
+}
+/// The operators one over another that [`Machine::at_once`] takes
+/// (`(a + b) % n` has two): a try of [`shallow`] reads at most 31 nodes.
+const SHALLOW: u32 = 4;
+
+/// Whether `e` is a tree of binary operators and comparisons on leaves, at
+/// most `fuel` of them one over another.
+fn shallow(e: &Expr, fuel: u32) -> bool {
+    use ExprKind::*;
+    match &e.kind {
+        Lit(_) | Local(_) | Const(_) => true,
+        Binary { lhs, rhs, .. } | Cmp { lhs, rhs, .. } => fuel > 0 && shallow(lhs, fuel - 1) && shallow(rhs, fuel - 1),
+        _ => false,
     }
 }

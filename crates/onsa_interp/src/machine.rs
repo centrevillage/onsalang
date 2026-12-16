@@ -8,6 +8,7 @@ use onsa_diag::Span;
 use crate::calls::out_of_call;
 use crate::place::{ArgVal, Frame};
 use crate::{Interp, R, Signal, Value, internal};
+use expr::Building;
 use stmt::{Cont, Next};
 
 enum Task<'m> {
@@ -21,11 +22,13 @@ enum Mark<'m> {
     Call { base: usize, frames: usize, g: FnId, site: Span, counted: bool },
     Loop(usize, Next<'m>),
     Exits(usize, &'m Expr),
+    Build(usize, Box<Building<'m>>),
 }
 
 enum Operand {
     Val(Value),
     Arg(ArgVal),
+    Shown(String),
 }
 
 struct Machine<'i, 'm> {
@@ -111,6 +114,11 @@ impl<'i, 'm> Machine<'i, 'm> {
                     self.pop();
                     self.next(next)
                 }
+                Task::Mark(Mark::Build(_, mut b)) => {
+                    b.out.push(self.pop());
+                    self.build_next(b);
+                    Ok(())
+                }
                 Task::Mark(Mark::Exits(_, e)) => {
                     if e.ty != onsa_core::Types::UNIT {
                         internal(e.span, "a path fell through the last arm of an `Exits` of a value");
@@ -145,6 +153,16 @@ impl<'i, 'm> Machine<'i, 'm> {
                     if let Signal::Leave(v) = s {
                         self.push(v);
                         return Ok(());
+                    }
+                }
+                Mark::Build(base, b) => {
+                    self.ops.truncate(base);
+                    // V-36: no jump may leave the body. Discard the partial
+                    // array with the mark, without running Onsa drops (§9.2).
+                    match s {
+                        Signal::Fail(e) if b.call => s = out_of_call(e, b.span, None),
+                        Signal::Fail(_) => {}
+                        _ => internal(b.span, "a way out of the body of a `Build`"),
                     }
                 }
                 Mark::Call { base, frames, g, site, counted } => {

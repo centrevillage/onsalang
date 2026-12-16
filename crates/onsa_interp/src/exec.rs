@@ -63,12 +63,29 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn exec_drop(&self, f: &mut Frame, p: &Place, (when, via): (DropWhen, Option<FnId>), at: (Span, bool)) -> R<()> {
         let (span, paired) = at;
+        if let Some((g, v)) = self.start_drop(f, p, when, via, span, paired)? {
+            drop(self.call_with(g, vec![ArgVal::Val(v)], span)?);
+            Self::finish_drop(f, p, paired);
+        }
+        Ok(())
+    }
+
+    /// Finish a leaf here. For parts, leave the place live until the call returns.
+    pub(super) fn start_drop(
+        &self,
+        f: &mut Frame,
+        p: &Place,
+        when: DropWhen,
+        via: Option<FnId>,
+        span: Span,
+        paired: bool,
+    ) -> R<Option<(FnId, Value)>> {
         if when == DropWhen::IfLive && !f.whole(p.root()) {
-            return Ok(());
+            return Ok(None);
         }
         let r = self.resolve_place(f, p, span)?;
         match (via, self.read(&r, span)?) {
-            (Some(g), v) => drop(self.call_with(g, vec![ArgVal::Val(v)], span)?),
+            (Some(g), v) => return Ok(Some((g, v))),
             (None, Value::Buf(b)) => {
                 if let Value::Freed = std::mem::replace(&mut *b.borrow_mut(), Value::Freed) {
                     internal(span, "a `Buf` dropped twice");
@@ -77,13 +94,17 @@ impl<'m> Interp<'m> {
             }
             (None, v) => mismatch(span, "a `Buf` to drop", &v),
         }
+        Self::finish_drop(f, p, paired);
+        Ok(None)
+    }
+
+    pub(super) fn finish_drop(f: &mut Frame, p: &Place, paired: bool) {
         match p {
             Place::Local(l) if matches!(f.locals[l.0 as usize], Some(Loc::Alias(_))) => {}
             Place::Local(l) => f.locals[l.0 as usize] = None,
             _ if paired => {}
             _ => f.part(p.root(), true),
         }
-        Ok(())
     }
 
     /// The arms in order, until one leaves, with the value of its `Leave`;
@@ -431,13 +452,27 @@ impl<'m> Interp<'m> {
     #[cold]
     #[inline(never)]
     fn eval_panic(&self, f: &mut Frame, (msg, origin): (MsgId, PanicOrigin), shown: &[Expr], span: Span) -> R<Value> {
-        let mut value = |x: &Expr| Ok(onsa_diag::cut(&show_as(self.m, x.ty, &self.eval(f, x)?)));
+        let mut value = |x: &Expr| Ok(self.shown(x, &self.eval(f, x)?));
         let shown = match shown {
             [l, r] => Some([value(l)?, value(r)?]),
             _ => None,
         };
+        Err(self.panic_signal(msg, origin, shown, span))
+    }
+
+    pub(super) fn shown(&self, x: &Expr, v: &Value) -> String {
+        onsa_diag::cut(&show_as(self.m, x.ty, v))
+    }
+
+    pub(super) fn panic_signal(
+        &self,
+        msg: MsgId,
+        origin: PanicOrigin,
+        shown: Option<[String; 2]>,
+        span: Span,
+    ) -> Signal {
         let message = self.m.messages[msg.0 as usize].clone();
-        Err(Signal::Fail(Box::new(Failure::Panic(Panic { message, span, calls: Vec::new(), origin, shown }))))
+        Signal::Fail(Box::new(Failure::Panic(Panic { message, span, calls: Vec::new(), origin, shown })))
     }
 
     #[inline(never)]
@@ -567,11 +602,15 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_array(&self, f: &mut Frame, items: &[Expr], e: &Expr) -> R<Value> {
         let out = self.eval_all(f, items)?;
+        Ok(self.array(e, out))
+    }
+
+    pub(super) fn array(&self, e: &Expr, out: Vec<Value>) -> Value {
         let elem = match self.kind(e.ty) {
             TyKind::Array(el, _) => *el,
             _ => internal(e.span, "array literal type"),
         };
-        Ok(Value::Array(ArrayData::from_values(elem, out, Some(e.span))))
+        Value::Array(ArrayData::from_values(elem, out, Some(e.span)))
     }
 
     /// A `Build` (V-36): its body for each `var` below `n`, increasing, its
@@ -599,6 +638,10 @@ impl<'m> Interp<'m> {
     #[inline(never)]
     fn eval_repeat(&self, f: &mut Frame, elem: &Expr, n: u32) -> R<Value> {
         let v = self.eval(f, elem)?;
+        self.repeat(elem, n, v)
+    }
+
+    pub(super) fn repeat(&self, elem: &Expr, n: u32, v: Value) -> R<Value> {
         self.array_steps(elem.ty, n, elem.span)?;
         Ok(Value::Array(match v {
             Value::F32(x) => ArrayData::F32(vec![x; n as usize]),
