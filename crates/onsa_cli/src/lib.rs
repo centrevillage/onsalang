@@ -637,7 +637,7 @@ fn checked(
     let mut loaded = load(io, form, paths)?;
     let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
     let checked =
-        onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| onsa_driver::lower_evaluated(a, purpose))
+        onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| onsa_driver::lower_for_check(a, purpose))
             .map_err(|e| internal(io, &loaded.sources, &e))?;
     Ok((loaded, analyzed, checked))
 }
@@ -650,12 +650,9 @@ fn lowered(
     paths: &[PathBuf],
     purpose: Purpose<'_>,
 ) -> Result<(onsa_driver::Loaded, onsa_core::Module), Outcome> {
-    match checked(io, form, paths, purpose)? {
-        (loaded, _, Checked::Core(m)) => Ok((loaded, *m)),
-        (loaded, _, Checked::Diagnostics(d)) => {
-            Err(print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems))
-        }
-    }
+    let (loaded, _, check) = checked(io, form, paths, purpose)?;
+    let m = check.into_core().map_err(|d| print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems))?;
+    Ok((loaded, m))
 }
 
 /// `onsa dump --cst [--tree] <file>`: the CST of one file (R-86). Exit 0

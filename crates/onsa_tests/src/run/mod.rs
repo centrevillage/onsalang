@@ -250,7 +250,7 @@ impl std::fmt::Debug for Built {
 /// failure reaches the problems of the case ([`stage_problem`]).
 #[derive(Clone, Copy)]
 pub struct Stages {
-    pub lower_core: fn(&Analyzed, onsa_driver::Purpose<'_>) -> Result<onsa_core::Module, LowerError>,
+    pub lower_core: fn(&Analyzed, onsa_driver::Purpose<'_>) -> Result<Checked, LowerError>,
     pub build: fn(&Loaded, &Analyzed, &str) -> Result<BuildOutput, BuildError>,
     /// Of the check of the analysis, not lowered again (S-224).
     pub interface: fn(&Analyzed, &Checked) -> Result<Interface, LowerError>,
@@ -258,7 +258,7 @@ pub struct Stages {
 
 impl Stages {
     pub const DRIVER: Stages = Stages {
-        lower_core: onsa_driver::lower_evaluated,
+        lower_core: onsa_driver::lower_for_check,
         build: onsa_driver::build_analyzed,
         interface: onsa_driver::checked_interface,
     };

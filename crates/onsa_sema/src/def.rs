@@ -331,6 +331,12 @@ pub struct ConstDef {
     pub of_attr: Option<AttrValue>,
 }
 
+impl ConstDef {
+    pub fn is_param_number(&self) -> bool {
+        matches!(self.of_attr, Some(AttrValue::Param(k)) if k.is_number())
+    }
+}
+
 /// The attribute key whose value a [`ConstDef`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttrValue {
@@ -379,7 +385,7 @@ pub enum ParamKind {
 
 /// A key of `@param` with its value: a number or a text has a def, a
 /// `const` of the input's type or of `Str` ([`ConstDef::of_attr`]), whose
-/// value the types stage evaluates; `scale` has none.
+/// initializer the types stage checks; `scale` has none.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParamValue {
     pub key: ParamKey,
@@ -393,6 +399,7 @@ pub struct ParamValue {
 /// `@param(...)` metadata (§11.7): the keys written, in order, each once.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParamMeta {
+    pub kind: ParamKind,
     pub values: Vec<ParamValue>,
     pub span: Span,
 }
@@ -406,8 +413,7 @@ pub enum ParamNumber {
     Bool(bool),
 }
 
-/// The values of the `@param` of an input, evaluated, in the order written
-/// ([`crate::Analysis::param_info`]).
+/// The values of the `@param` of an input, evaluated, in the order written.
 #[derive(Debug, Clone)]
 pub struct ParamInfo {
     pub kind: ParamKind,

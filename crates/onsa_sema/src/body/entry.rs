@@ -80,37 +80,20 @@ impl<'a> Checker<'a> {
         if !self.failed {
             self.check_deferred_end();
         }
-        // A value of `@param` other than a literal waits for the evaluation of W9-03; one
-        // that reads a failed constant reports nothing more, as a `const` does (§18.1).
-        if let Some(crate::def::AttrValue::Param(key)) = of_attr
-            && !self.failed
-            && crate::sig::param::literal(self.ast, value).is_none()
-            && !crate::consteval::reads_failed(self)
-        {
-            let span = self.ast.expr(value).span;
-            self.unsupported(span, Feature::ParamValues, &[key.name()]);
-            return;
-        }
-        // Only the first read has a value: a candidate's form reads no `const_values`.
-        if !self.failed && matches!(self.how, How::First) {
-            use crate::consteval::Folded;
-            match crate::consteval::eval(self, value) {
-                Folded::Value(v) => {
-                    self.a.const_values.insert(self.def, v);
-                }
-                // Attribute values are still read by ParamInfo before lowering.
-                Folded::Overflow(k) if of_attr.is_some() => {
-                    self.err(
-                        Code::E0419,
-                        self.expr(value).span,
-                        format!(
-                            "the compile-time evaluation of this value of `@param` overflows `{}` (§6.6, §3.4)",
-                            k.name()
-                        ),
-                    );
-                }
-                Folded::Overflow(_) | Folded::Unknown => {}
+        // Only string keys still require literals (§11.7, S-87).
+        if let Some(crate::def::AttrValue::Param(key)) = of_attr {
+            if !self.failed
+                && !key.is_number()
+                && crate::sig::param::literal(self.ast, value).is_none()
+                && !crate::consteval::reads_failed(self)
+            {
+                self.unsupported(self.ast.expr(value).span, Feature::ParamValues, &[key.name()]);
             }
+        } else if !self.failed
+            && matches!(self.how, How::First)
+            && let Some(v) = crate::consteval::eval(self, value)
+        {
+            self.a.const_values.insert(self.def, v);
         }
     }
 

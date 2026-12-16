@@ -220,7 +220,7 @@ file sample_tick_time_only_values.tsv rows=51 tests=5 evaluated=5 unavailable=0 
 file sample_tick_values.tsv rows=54 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file sample_tick_with_a_parameter_at_a_tick_values.tsv rows=69 tests=14 evaluated=14 unavailable=0 skipped=0 waiting=0
 file scalar_assoc_const_flows.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
-file scalar_assoc_const_param.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=1
+file scalar_assoc_const_param.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file scalar_bits_delay_length.tsv rows=10 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file slow_child_branches.tsv rows=37 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file slow_child_host_blocks.tsv rows=27 tests=8 evaluated=2 unavailable=0 skipped=6 waiting=0
@@ -258,4 +258,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=259 rows=11993 tests=2278 evaluated=2214 unavailable=3 skipped=61 waiting=1
+total files=259 rows=11993 tests=2278 evaluated=2214 unavailable=3 skipped=61 waiting=0

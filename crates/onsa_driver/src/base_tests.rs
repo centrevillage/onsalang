@@ -408,7 +408,7 @@ fn read_back_by(src: &str, fixed: usize, bind_soft: bool) -> (Vec<String>, Vec<S
     let std = Std::new(EMBEDDED);
     let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).expect("the input loads");
     let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
-    let lower = |a: &Analyzed| lower_evaluated(a, if bind_soft { Purpose::Test } else { Purpose::Check });
+    let lower = |a: &Analyzed| lower_for_check(a, if bind_soft { Purpose::Test } else { Purpose::Check });
     let checked = check_analyzed_with(&loaded.sources, &analyzed, lower).expect("no internal error");
     let ds = checked.diagnostics();
     let with_fix = |d: &onsa_diag::Diagnostic| d.code == onsa_diag::Code::E0320 && !d.fixes.is_empty();

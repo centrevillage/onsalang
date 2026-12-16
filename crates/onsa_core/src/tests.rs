@@ -1007,7 +1007,8 @@ fn planar_and_struct_outputs() {
 fn params_default_from_param_attributes() {
     let src = "pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample {\n  x * k\n}\n";
     let d = text(src);
-    assert!(d.contains("fn t.g.__params_default() -> t.g.Params sret {\n  t.g.Params { k: 0.5:F32 }\n}"), "{d}");
+    let body = "t.g.Params { k: const t.g.__param_k_default }";
+    assert!(d.contains(&format!("fn t.g.__params_default() -> t.g.Params sret {{\n  {body}\n}}")), "{d}");
 }
 
 // ------------------------------------------------- W2-13: reachability

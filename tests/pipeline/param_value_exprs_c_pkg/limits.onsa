@@ -1,0 +1,13 @@
+pub const FLOOR: F32 = -60.0
+
+pub const TOP: U8 = 200
+
+priv const HALF_TOP: U8 = 100
+
+pub fn mid(a: F32, b: F32) -> F32 {
+  (a + b) / 2.0
+}
+
+pub fn half_of_top() -> U8 {
+  HALF_TOP
+}

@@ -1,6 +1,6 @@
 // The constants of the module main.onsa takes with `use` (`K`, `LIMIT`) and `BIG`, which it does not, and the flows of this module whose
-// `@param` has a name (W7-13 U4b/t, S-87 (2), spec §11.7): the scope of a value is the module of its flow, so in this file `K` and `BIG` are found (E0200,
-// the evaluation is W9-03) and `MAIN_ONLY` of main.onsa, which is not taken here, is E0302.
+// `@param` has a name (W7-13 U4b/t, S-87 (2), spec §11.7): the scope of a value is the module of its flow, so in this file `K` and `BIG` are found (and evaluated, W9-14 D1/t)
+// and `MAIN_ONLY` of main.onsa, which is not taken here, is E0302.
 
 pub const K: F32 = 0.5
 
@@ -10,7 +10,7 @@ pub const BIG: F32 = 100.0
 
 pub flow wrong_default(
   x: F32 at sample,
-  @param(min: 0.0, max: BIG, default: K)               //~ E0200
+  @param(min: 0.0, max: BIG, default: K)
   p: F32 at block,
 ) -> F32 at sample {
   x * p

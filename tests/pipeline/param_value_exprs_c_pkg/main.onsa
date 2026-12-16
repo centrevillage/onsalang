@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§14.2", "§6.6", "§15.1", "§18.2"]
+// golden = ["interface", "c"]
+
+// W9-14 D1/t, S-87, S-1120 (spec §11.7, §14.2): the value of a numeric key of `@param` is evaluated when the package is built, and the C of an exported flow holds the value: the field `def` and the others of the
+// row of `pve_gain_param_info` (the table of `onsa_param_info`) and the field of `pve_gain_params_default` are the evaluated values (not zero, and not the floats of the literals that are not written), and
+// `onsa interface` shows the same values (the golden of the interface). The constants and the functions are in another module (`limits`: a `pub const`, a call, a `priv const` that a `pub fn` of its module reads,
+// §15.1), so the values cross a module. The values (worked out by hand; all are exact in binary, so the text of a decimal is not in question):
+//   gain.level   min -60.0 (FLOOR), max 12.0 (mid(0.0, 24.0)), default -30.0 (mid(FLOOR, 0.0)), step 0.5, unit "dB"
+//   gain.taps    min 0, max 200 (TOP), default 100 (the `priv const` of limits, read by a function), step 4
+//   wide.level   min 0.5 (F64.EPSILON * 2^51), max 2.0, default 1.0 (F64.ONE)
+// A `Bool` is not here (its C table is W10-03, param_value_bool_c_table.onsa).
+
+use limits
+
+@export
+pub flow gain(
+  x: F32 at sample,
+  @param(min: limits.FLOOR, max: limits.mid(0.0, 24.0), default: limits.mid(limits.FLOOR, 0.0), step: 0.25 * 2.0, unit: "dB")
+  level: F32 at block,
+  @param(min: 0, max: limits.TOP, default: limits.half_of_top(), step: 2 * 2)
+  taps: U8 at block,
+) -> F32 at sample {
+  if taps > 1 { x * level } else { x }
+}
+
+@export
+pub flow wide(
+  x: F64 at sample,
+  @param(min: F64.EPSILON * 2251799813685248.0, max: F64.ONE + F64.ONE, default: F64.ONE)
+  level: F64 at block,
+) -> F64 at sample {
+  x * level
+}

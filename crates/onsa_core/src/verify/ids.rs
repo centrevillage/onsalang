@@ -79,7 +79,14 @@ pub(super) fn table(m: &Module) -> R<()> {
         let defs = [fns.state, fns.config, fns.params, fns.out].into_iter().find(|&id| def(id).is_none());
         let defs = defs.map(|id| format!("type {} out of range", id.0));
         let tys = out(n, ins.chain(fl.outputs.iter().map(|o| o.1)));
-        if let Some(e) = fns.generated().find_map(fn_out).or(defs).or(tys) {
+        let constants = fl
+            .params
+            .iter()
+            .filter_map(|p| p.2.as_ref())
+            .flat_map(|p| &p.numbers)
+            .find(|(_, c)| c.0 as usize >= m.consts.len())
+            .map(|(_, c)| format!("constant {} out of range", c.0));
+        if let Some(e) = fns.generated().find_map(fn_out).or(defs).or(tys).or(constants) {
             return fail(&fl.name, Some(fl.name_span), e);
         }
     }

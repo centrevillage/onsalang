@@ -9,7 +9,7 @@
 // an input of the flow (the one of the attribute, or another) and the name of a `let` of the body. A hole
 // is checked for `Show` as in any string (§2.4): the name of a value of a type that has none is E0416. The attribute is on
 // one line, so the line of the mark is the value's. One error in each unit (§18.1). The values that are names of the scope
-// (`default: K`) are E0200 until W9-03, in param_value_not_literal.onsa.
+// (`default: K`) are evaluated, in tests/spec/flow_semantics/param_value_exprs.onsa.
 
 pub struct Pair {
   a: F32,

@@ -97,12 +97,8 @@ fn flow_namespace_items() {
     let process = voice.members.iter().find(|(n, _)| n == "process").map(|(_, d)| a.def(*d).as_fn().unwrap()).unwrap();
     assert_eq!(process.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["s", "params", "output"]);
     assert!(process.rt);
-    // The values of `@param`, of the input's type, evaluated (§11.7).
-    let info = a.param_info(&voice.inputs[0]).unwrap();
-    use crate::def::{ParamKey, ParamNumber};
-    assert_eq!(info.number(ParamKey::Default), Some(ParamNumber::Float(0.5)));
-    assert_eq!(info.number(ParamKey::Max), Some(ParamNumber::Float(1.0)));
-    assert_eq!(info.number(ParamKey::Step), None);
+    let meta = voice.inputs[0].param.as_ref().unwrap();
+    assert!(meta.values.iter().all(|v| v.def.is_some_and(|d| !a.const_values.contains_key(&d))));
 }
 
 #[test]
@@ -371,24 +367,23 @@ fn param_value_candidates_keep_the_value() {
 
 /// A value of `@param` that reads a constant whose check stopped at an error
 /// reports nothing more (§18.1, as a `const` reading it): the one error is the
-/// constant's. One that reads a constant with a value is the E0200 of its
-/// form until W9-03, at the value.
+/// constant's. A valid number can be read through another constant.
 #[test]
 fn a_param_value_reading_a_failed_constant_is_silent() {
     let cases = [
-        ("pub const NAME: Str = \"hello\"", "label: NAME", Code::E0200, true),
-        ("pub const K: F32 = missing", "max: K", Code::E0302, true),
-        ("pub const K: F32 = missing", "max: K + 1.0", Code::E0302, true),
-        ("pub const K: F32 = 1.0", "max: K", Code::E0200, false),
-        ("pub const J: F32 = K\npub const K: F32 = 1.0", "max: J", Code::E0200, false),
+        ("pub const NAME: Str = \"hello\"", "label: NAME", Some(Code::E0200)),
+        ("pub const K: F32 = missing", "max: K", Some(Code::E0302)),
+        ("pub const K: F32 = missing", "max: K + 1.0", Some(Code::E0302)),
+        ("pub const K: F32 = 1.0", "max: K", None),
+        ("pub const J: F32 = K\npub const K: F32 = 1.0", "max: J", None),
     ];
-    for (decl, value, code, in_decl) in cases {
+    for (decl, value, code) in cases {
         let flow = format!(
             "pub flow f(x: F32 at sample, @param(default: 0.5, {value}) p: F32 at block) -> F32 at sample {{ x }}"
         );
         let a = check(&format!("{decl}\n{flow}"));
-        assert_eq!(codes(&a), vec![code], "{decl} / {value}: {:?}", a.diagnostics);
-        assert_eq!(a.diagnostics[0].span.start < decl.len() as u32, in_decl, "{decl} / {value}");
+        assert_eq!(codes(&a), code.as_slice(), "{decl} / {value}: {:?}", a.diagnostics);
+        assert!(a.diagnostics.iter().all(|d| d.span.start < decl.len() as u32), "{decl} / {value}");
     }
 }
 

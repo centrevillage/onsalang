@@ -7,7 +7,8 @@
 // and a `?` in it have no function around them: E0002, as in negative/init_exit_no_function.onsa. The numeric keys (`min`, `max`,
 // `default`, `step`) and the string keys (`unit`, `label`, `id`) are values of the same kind. Each item has one exit (one error per item, P-01),
 // and the exit is on the line of the marker. The items without a marker are fine: the function that the value calls has its own
-// `return` and `?`, and so has an anonymous function that the value holds.
+// `return` and `?`, and so has an anonymous function that the value holds (numeric keys: W9-14 D1/t, the values are evaluated, S-87). A text key whose value is not a string literal is
+// E0200 in this version (S-87: a `Str` is not a value of a `const` yet), also when the function that it calls has its own `return` (`unit_calls_a_function`).
 
 fn pick(x: F32) -> Option[F32] {
   if x < 100.0 {
@@ -101,7 +102,15 @@ pub flow default_in_a_branch(
 
 pub flow default_calls_a_function(
   x: F32 at sample,
-  @param(min: 0.0, max: 1.0, default: clamp_up(0.5), unit: name())
+  @param(min: 0.0, max: 1.0, default: clamp_up(0.5))
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}
+
+pub flow unit_calls_a_function(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5, unit: name()) //~ E0200
   level: F32 at block,
 ) -> F32 at sample {
   x * level

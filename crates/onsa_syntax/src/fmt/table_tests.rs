@@ -72,6 +72,7 @@ const EXPRESSION_BLOCK_HOLDERS: &[NodeKind] = &[
     NodeKind::ArrayExpr,
     NodeKind::ArrayType,
     NodeKind::AssignStmt,
+    NodeKind::AttrNamedArg,
     NodeKind::Const,
     NodeKind::ConstArg,
     NodeKind::ExprStmt,
@@ -427,6 +428,14 @@ fn the_kinds_of_the_brackets_in_the_table_of_the_spaces_are_those_of_the_table_o
     for b in shape::TABLE.iter().filter(|b| b.open == TokenKind::LBrace) {
         assert_eq!(braces.iter().filter(|&&k| k == b.node).count(), 1, "{}", b.node.name());
     }
+}
+
+#[test]
+fn a_block_as_a_param_value() {
+    let src = "pub flow f(@param(default: { 1 + 2 }) k: I32 at block) -> I32 at sample {\n  k\n}\n";
+    let raw = src.replace("{ 1 + 2 }", "{1+2}");
+    let parsed = crate::parse(FileId(0), &raw);
+    assert_eq!(super::format(&parsed, &raw).unwrap(), src);
 }
 
 /// The form of the first node of `kind` in `src`, and the number of its elements.

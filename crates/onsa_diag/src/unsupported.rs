@@ -143,7 +143,7 @@ features! {
     SharedConsts: Language, "a `const` of the type `{}`, which holds or may hold a Shared value", None;
     /// `{}`: the key. S-87 (2), R-291: a value of `@param` (§11.7) other than a
     /// literal, under parentheses and `-`, or a string with no hole (W9-03).
-    ParamValues: Language, "the value of the `@param` key `{}` other than a literal", Some("write the value as a literal");
+    ParamValues: Language, "the value of the `@param` key `{}` other than a string literal", Some("write the value as a string literal");
     /// R-85 (5), S-80: whether the capture copies or borrows is phase 2's (§5.4).
     CapturedShared: Language, "the capture of a Shared value by an anonymous function (phase 2)", None;
     /// S-1301, §7: read as an anonymous function captures it.

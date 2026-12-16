@@ -1,0 +1,87 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§6.6", "§18.1", "§4.7"]
+
+// W9-14 D1/t, S-131, S-1362, S-87 (spec §6.6: a `const` that is read by itself through other constants is E0312, once, and "循環の定数は評価せず、誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）";
+// §18.1: "検査の誤りの無い" units are lowered and evaluated whatever the other units have (S-1362), "単位の中では、最初のエラーで検査を止める", and a stage that found an error in a unit stops the later stages
+// of that unit): the evaluation of the values of `@param` beside the errors of the check, in the forms where the unit of an error and the unit of a panic are told apart.
+//  - a value that reads a `const` that is a cycle is no diagnostic of its own: the E0312 at the first of the cycle, once, and nothing at the flows that read it (the value is not evaluated);
+//  - an error of types in a value is reported and the value of the same attribute that panics is not evaluated (the type stage is before the evaluation): E0401 only (one error in each unit);
+//  - an error of the types of another flow does not stop the evaluation of this one: a flow that has a panic in a value is E0419, beside the E0401 of its neighbour (S-1362).
+// The numbers of the errors are in the marks. The panics that are alone are in param_value_eval_errors.onsa.
+
+priv const ZERO: U8 = 0
+
+priv const CYCLE_A: U8 = CYCLE_B   //~ E0312
+
+priv const CYCLE_B: U8 = CYCLE_A
+
+priv const FINE: U8 = 4
+
+priv fn boom() -> F32 {
+  panic("no")
+}
+
+// ---- a value that reads the cycle: no diagnostic of its own
+
+pub flow reads_the_cycle_in_two_keys(
+  x: F32 at sample,
+  @param(min: CYCLE_A, max: 10, default: CYCLE_B)
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow reads_the_cycle_in_an_expression(
+  x: F32 at sample,
+  @param(min: 0, max: CYCLE_A + 1, default: 2)
+  n: U8 at block,
+  @param(min: 0, max: 10, default: if CYCLE_B > 1 { 2 } else { 3 })
+  m: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+// ---- an error of types and a panic in one attribute: the error of types only
+
+pub flow float_min_and_division_by_zero(
+  x: F32 at sample,
+  @param(min: 0.5, max: 9 / ZERO, default: 1)          //~ E0401
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow bool_default_and_panic_in_a_call(
+  x: F32 at sample,
+  @param(min: 0.0, max: boom(), default: true)         //~ E0401
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}
+
+// ---- another unit: an error of types in one flow, and a panic in the next
+
+pub flow wrong_type_here(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: true)            //~ E0401
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}
+
+pub flow panics_beside_it(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: 9 / ZERO)           //~ E0419
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow fine_beside_them(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: FINE)
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}

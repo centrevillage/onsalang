@@ -7,8 +7,7 @@
 // scalar types (spec §11.7: "`const` の初期化式と同じ規則で書き、コンパイル時に評価する（`const` の名前、
 // 関連定数、関数の呼び出し、補間を書ける）"). A flow with such a `@param` runs with the value it is given;
 // the bounds are metadata that the body does not read (§11.7: `@param` does not change the behaviour).
-// The values the metadata gets are in the interface (tests/spec/interface). Today a value that is not a
-// literal is E0809 "must be a numeric literal" (R-216, W9-03), which is the reason this file is listed.
+// The values the metadata gets are in the interface (tests/spec/interface).
 
 pub flow gain(
   x: F32 at sample,

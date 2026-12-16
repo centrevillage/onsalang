@@ -23,7 +23,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                         zero
                     });
                 }
-                if let Some(lit) = super::super::consts::clock_literal(self.cx, *c) {
+                if let Some(lit) = super::super::consts::inline_literal(self.cx, *c) {
                     return Ok(lit);
                 }
                 self.cx.consts_named.insert(*c);

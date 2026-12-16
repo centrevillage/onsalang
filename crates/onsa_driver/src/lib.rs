@@ -121,7 +121,7 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
 /// diagnostics of that file are kept (§15.1: `check` and the LSP; S-159).
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
     let analyzed = analyze_loaded(loaded)?;
-    let checked = check_analyzed_with(&loaded.sources, &analyzed, |a| lower_evaluated(a, Purpose::Check))?;
+    let checked = check_analyzed_with(&loaded.sources, &analyzed, |a| lower_for_check(a, Purpose::Check))?;
     let mut result = CheckResult { diagnostics: checked.diagnostics().to_vec() };
     // SPEC-GAP(S-636): the outcome is that of the kept diagnostics: none in
     // the passed file is exit 0, whatever the other files have.
@@ -132,25 +132,25 @@ pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
 }
 
 /// What `onsa check` makes of an analysis (S-224, [`check_analyzed_with`]).
-pub enum Checked {
-    /// Diagnostics of checking, lowering and evaluation (§18.1).
-    Diagnostics(Vec<Diagnostic>),
-    /// The package lowered to Core.
-    Core(Box<onsa_core::Module>),
+pub struct Checked {
+    diagnostics: Vec<Diagnostic>,
+    // With diagnostics only the interface may read the independent constants.
+    module: Option<Box<onsa_core::Module>>,
 }
 
 impl Checked {
     pub fn diagnostics(&self) -> &[Diagnostic] {
-        match self {
-            Checked::Diagnostics(d) => d,
-            Checked::Core(_) => &[],
-        }
+        &self.diagnostics
     }
 
     pub fn core(&self) -> Option<&onsa_core::Module> {
-        match self {
-            Checked::Core(m) => Some(m),
-            _ => None,
+        self.module.as_deref().filter(|_| self.diagnostics.is_empty())
+    }
+
+    pub fn into_core(self) -> Result<onsa_core::Module, Vec<Diagnostic>> {
+        match self.module {
+            Some(m) if self.diagnostics.is_empty() => Ok(*m),
+            _ => Err(self.diagnostics),
         }
     }
 }
@@ -160,16 +160,17 @@ impl Checked {
 pub fn check_analyzed_with(
     sources: &SourceMap,
     analyzed: &Analyzed,
-    lower: impl FnOnce(&Analyzed) -> Result<onsa_core::Module, LowerError>,
+    lower: impl FnOnce(&Analyzed) -> Result<Checked, LowerError>,
 ) -> Result<Checked, InternalError> {
-    match lower(analyzed) {
-        Ok(m) => Ok(Checked::Core(Box::new(m))),
-        Err(LowerError::Diagnostics(d)) => {
-            guard(|| debug_contract(sources, &d, None))?;
-            Ok(Checked::Diagnostics(d))
-        }
-        Err(LowerError::Internal(e)) => Err(e),
+    let checked = match lower(analyzed) {
+        Ok(c) => c,
+        Err(LowerError::Diagnostics(diagnostics)) => Checked { diagnostics, module: None },
+        Err(LowerError::Internal(e)) => return Err(e),
+    };
+    if !checked.diagnostics.is_empty() {
+        guard(|| debug_contract(sources, &checked.diagnostics, None))?;
     }
+    Ok(checked)
 }
 
 /// A checked package with its analysis, for the stages after `check`
@@ -297,6 +298,11 @@ pub enum Purpose<'a> {
 /// Lower and verify, then evaluate every constant before running any
 /// tests or passing the module to a backend (§6.6, §18.2).
 pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa_core::Module, LowerError> {
+    lower_for_check(analyzed, purpose)?.into_core().map_err(LowerError::Diagnostics)
+}
+
+/// Keep evaluated roots for the interface even if unrelated units failed to lower.
+pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Checked, LowerError> {
     use onsa_core::{InterpRoots, LowerOptions, SoftFor};
     let roots = match purpose {
         Purpose::Test | Purpose::TestUnnormalized => InterpRoots::ConstsAndTests,
@@ -313,9 +319,14 @@ pub fn lower_evaluated(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<onsa
         opts.ptr_size = settings.platform.ptr_size;
     }
     let failed = !analyzed.diagnostics.is_empty();
-    let result = lower_and_evaluate(analyzed, &opts, failed);
+    let mut saved = None;
+    let result = lower_and_evaluate(analyzed, &opts, failed, &mut saved);
     if !failed {
-        return result;
+        return match result {
+            Ok(m) => Ok(Checked { diagnostics: Vec::new(), module: Some(Box::new(m)) }),
+            Err(LowerError::Diagnostics(diagnostics)) => Ok(Checked { diagnostics, module: saved }),
+            Err(e) => Err(e),
+        };
     }
     // Keep per-unit diagnostics and their order. Only the diagnostics
     // carried from earlier rounds can recur in the final lowering.
@@ -336,6 +347,7 @@ fn lower_and_evaluate(
     analyzed: &Analyzed,
     opts: &onsa_core::LowerOptions,
     partial: bool,
+    saved: &mut Option<Box<onsa_core::Module>>,
 ) -> Result<onsa_core::Module, LowerError> {
     let mut diagnostics = Vec::new();
     let mut module = lower_selected(analyzed, opts, partial, Some(&mut diagnostics))?;
@@ -351,6 +363,9 @@ fn lower_and_evaluate(
         diagnostics.extend(evaluated);
         if !diagnostics.is_empty() {
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
+            if !partial {
+                *saved = Some(Box::new(module));
+            }
             return Err(LowerError::reported(diagnostics));
         }
         if partial {
@@ -469,6 +484,58 @@ mod tests {
         assert!(analyzed.diagnostics.is_empty());
         let module = lower_evaluated(&analyzed, Purpose::Check).unwrap();
         assert_eq!(module.const_u32(onsa_core::ConstId(0)), Some(Ok(4)));
+    }
+
+    #[test]
+    fn param_values_keep_the_input_type_and_distinct_roots() {
+        use onsa_core::{ParamKey::*, ParamNumber::*, params};
+        let src = "pub flow g(
+  @param(default: { let n: I8 = -5\n n }) a: I8 at block,
+  @param(default: { let n: I8 = 2\n n }) b: I8 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5) gain: F32 at block,
+  @param(default: -0.0) z: F32 at block,
+  @param(default: 1.0000000000000002) wide: F64 at block,
+  @param(default: !false) flag: Bool at block,
+) -> F32 at sample { gain }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let a = analyze_loaded(&mut loaded).unwrap();
+        let m = lower_evaluated(&a, Purpose::Check).unwrap();
+        let ps = &m.flows[0].params;
+        let info = |i: usize| params::info(&m, ps[i].2.as_ref().unwrap());
+        for (index, value) in
+            [Int(-5), Int(2), Float(0.5), Float(-0.0), Float(1.0000000000000002), Bool(true)].into_iter().enumerate()
+        {
+            assert_eq!(info(index).number(Default), Some(value));
+        }
+        assert_eq!(info(2).number(Max), Some(Float(1.0)));
+        assert_eq!(info(2).number(Step), None);
+        assert!(matches!(info(3).number(Default), Some(Float(z)) if z.is_sign_negative()));
+        for input in ["a", "b"] {
+            let name = format!("t.g.__param_{input}_default");
+            assert_eq!(m.consts.iter().filter(|c| c.name == name).count(), 1);
+        }
+    }
+
+    #[test]
+    fn multiple_param_keys_read_one_failed_constant() {
+        let src = "const K: I32 = 1 / 0\npub flow f(@param(min: K, default: K) x: I32 at block) -> I32 at sample { x }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].code, onsa_diag::Code::E0419);
+        assert_eq!(ds[0].span.start, 15);
+    }
+
+    #[test]
+    fn interface_keeps_independent_param_values() {
+        let src = "pub fn n(s: Str) -> U32 { s.len() }\npub flow f(@param(default: 2 + 2) x: I32 at block) -> I32 at sample { x }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let a = analyze_loaded(&mut loaded).unwrap();
+        let c = check_analyzed_with(&loaded.sources, &a, |a| lower_for_check(a, Purpose::Interface)).unwrap();
+        assert!(c.core().is_none());
+        assert_eq!(c.diagnostics()[0].code, onsa_diag::Code::E0200);
+        let iface = checked_interface(&a, &c).unwrap();
+        assert!(render_text(&iface).contains("@param(default: 4)"));
     }
 
     #[test]

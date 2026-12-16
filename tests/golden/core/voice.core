@@ -28,9 +28,27 @@ const voice.saw.SIZE: U32 = 16:U32
 const voice.saw.BULK_SIZE: U32 = 0:U32
 const voice.smooth.SIZE: U32 = 16:U32
 const voice.smooth.BULK_SIZE: U32 = 0:U32
+const voice.voice.__param_f0_min: F32 = 20.0:F32
+const voice.voice.__param_f0_max: F32 = 2000.0:F32
+const voice.voice.__param_f0_default: F32 = 110.0:F32
+const voice.voice.__param_vowel_f1_min: F32 = 200.0:F32
+const voice.voice.__param_vowel_f1_max: F32 = 1200.0:F32
+const voice.voice.__param_vowel_f1_default: F32 = 700.0:F32
+const voice.voice.__param_vowel_f2_min: F32 = 600.0:F32
+const voice.voice.__param_vowel_f2_max: F32 = 3000.0:F32
+const voice.voice.__param_vowel_f2_default: F32 = 1220.0:F32
+const voice.voice.__param_gain_min: F32 = 0.0:F32
+const voice.voice.__param_gain_max: F32 = 1.0:F32
+const voice.voice.__param_gain_default: F32 = 0.5:F32
 const voice.voice.SIZE: U32 = 92:U32
 const voice.voice.BULK_SIZE: U32 = 0:U32
 const voice.MAX_ECHO: U32 = 96000:U32
+const voice.echo.__param_time_min: F32 = 0.01:F32
+const voice.echo.__param_time_max: F32 = 1.0:F32
+const voice.echo.__param_time_default: F32 = 0.3:F32
+const voice.echo.__param_feedback_min: F32 = 0.0:F32
+const voice.echo.__param_feedback_max: F32 = 0.95:F32
+const voice.echo.__param_feedback_default: F32 = 0.5:F32
 const voice.echo.SIZE: U32 = 384024:U32
 const voice.echo.BULK_SIZE: U32 = 0:U32
 const voice.MAX_VOICES: U32 = 8:U32
@@ -234,7 +252,7 @@ fn voice.voice.render(cfg: voice.voice.Config, params: voice.voice.Params, frame
   voice.voice.Rendered { out: move out }
 }
 fn voice.voice.__params_default() -> voice.voice.Params sret {
-  voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }
+  voice.voice.Params { f0: const voice.voice.__param_f0_default, vowel_f1: const voice.voice.__param_vowel_f1_default, vowel_f2: const voice.voice.__param_vowel_f2_default, gain: const voice.voice.__param_gain_default }
 }
 rt fn voice.echo.__ctl(inout s: voice.echo.State, p: voice.echo.Params) -> () {
   s.1 = p.1
@@ -301,7 +319,7 @@ fn voice.echo.render(cfg: voice.echo.Config, params: voice.echo.Params, input: S
   voice.echo.Rendered { out: move out }
 }
 fn voice.echo.__params_default() -> voice.echo.Params sret {
-  voice.echo.Params { time: 0.3:F32, feedback: 0.5:F32 }
+  voice.echo.Params { time: const voice.echo.__param_time_default, feedback: const voice.echo.__param_feedback_default }
 }
 rt fn voice.midi_to_hz(note: U8) -> F32 {
   (440.0:F32 * math.exp2.F32((((note as F32) - 69.0:F32) / 12.0:F32)))

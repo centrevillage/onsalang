@@ -279,7 +279,7 @@ pub(super) fn gen_params_default<'b>(
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
-    defaults: Option<Vec<(CTy, ParamNumber)>>,
+    defaults: Option<Vec<(CTy, ConstId)>>,
 ) -> R<()> {
     let (Some(fid), Some(defaults)) = (fns.params_default, defaults) else { return Ok(()) };
     let ty = lw.ty(TyKind::Struct(shape.params_ty));
@@ -287,7 +287,7 @@ pub(super) fn gen_params_default<'b>(
     let span = g.span;
     let mut fields = Vec::new();
     for (t, d) in defaults {
-        fields.push(lw.const_value_expr(&d.into(), t, span)?);
+        fields.push(Expr::new(t, span, ExprKind::Const(d)));
     }
     let v = Expr::new(ty, span, ExprKind::Struct { ty: shape.params_ty, fields: (0..).zip(fields).collect() });
     g.finish(lw, fid, ty, false, Some(v));

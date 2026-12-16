@@ -167,6 +167,7 @@ impl Shape {
             .zip(&meta.params)
             .map(|((n, t), (_, _, pm))| {
                 let s = scalar_of(m, *t, &format!("the `block` input `{n}`"))?;
+                let pm = pm.as_ref().map(|p| onsa_core::params::info(m, p));
                 Ok((n.clone(), s, s.param_value(pm.as_ref().and_then(|p| p.number(onsa_core::ParamKey::Default)))))
             })
             .collect::<Result<_, String>>()?;

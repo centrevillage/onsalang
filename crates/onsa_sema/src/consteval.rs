@@ -6,7 +6,7 @@ use onsa_syntax::ast::{ExprId, ExprKind, Lit, UnOp};
 use serde::{Deserialize, Serialize};
 
 use crate::body::{Checker, Target};
-use crate::ty::{IntKind, Ty};
+use crate::ty::Ty;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ConstValue {
@@ -52,23 +52,7 @@ pub(crate) fn reads_failed(ck: &Checker<'_>) -> bool {
     })
 }
 
-/// Only an attribute still reports overflow here. Other initializers
-/// without a folded value are evaluated in Core (§6.6).
-pub(crate) enum Folded {
-    Value(ConstValue),
-    Overflow(IntKind),
-    Unknown,
-}
-
-pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Folded {
-    let mut overflow = None;
-    match fold(ck, e, &mut overflow) {
-        Some(v) => Folded::Value(v),
-        None => overflow.map_or(Folded::Unknown, Folded::Overflow),
-    }
-}
-
-fn fold(ck: &mut Checker<'_>, e: ExprId, overflow: &mut Option<IntKind>) -> Option<ConstValue> {
+pub(crate) fn eval(ck: &mut Checker<'_>, e: ExprId) -> Option<ConstValue> {
     let expr = ck.expr(e);
     match &expr.kind {
         ExprKind::Lit(Lit::Int { value, .. }) => Some(ConstValue::Int(*value as i128)),
@@ -79,18 +63,12 @@ fn fold(ck: &mut Checker<'_>, e: ExprId, overflow: &mut Option<IntKind>) -> Opti
         },
         ExprKind::Lit(Lit::Bool(b)) => Some(ConstValue::Bool(*b)),
         ExprKind::Lit(Lit::Char(c)) => Some(ConstValue::Char(*c)),
-        ExprKind::Unary { op: UnOp::Neg, expr: inner } => match fold(ck, *inner, overflow)? {
+        ExprKind::Unary { op: UnOp::Neg, expr: inner } => match eval(ck, *inner)? {
             ConstValue::Int(v) => {
                 // The first minus belongs to the literal (S-184). Check each
                 // result, even if a later minus would put it back in range.
                 let Ty::Int(k) = ck.ty(ck.shallow(ck.body_type(e)?)) else { return None };
-                match crate::int_ops::neg(k, v) {
-                    Ok(r) => Some(ConstValue::Int(r)),
-                    Err(_) => {
-                        *overflow = Some(k);
-                        None
-                    }
-                }
+                crate::int_ops::neg(k, v).ok().map(ConstValue::Int)
             }
             ConstValue::Float(v) => Some(ConstValue::Float(-v)),
             ConstValue::FloatText(t) => {
@@ -102,13 +80,11 @@ fn fold(ck: &mut Checker<'_>, e: ExprId, overflow: &mut Option<IntKind>) -> Opti
             if elems.is_empty() {
                 return Some(ConstValue::Unit);
             }
-            elems.iter().map(|&x| fold(ck, x, overflow)).collect::<Option<Vec<_>>>().map(ConstValue::Tuple)
+            elems.iter().map(|&x| eval(ck, x)).collect::<Option<Vec<_>>>().map(ConstValue::Tuple)
         }
-        ExprKind::Array(elems) => {
-            elems.iter().map(|&x| fold(ck, x, overflow)).collect::<Option<Vec<_>>>().map(ConstValue::Array)
-        }
+        ExprKind::Array(elems) => elems.iter().map(|&x| eval(ck, x)).collect::<Option<Vec<_>>>().map(ConstValue::Array),
         ExprKind::Repeat { elem, len } => {
-            let v = fold(ck, *elem, overflow)?;
+            let v = eval(ck, *elem)?;
             // The type and the constant are recorded at the whole length (`const_len`), its literal in parentheses too.
             let n = match ck.body_type(*len).and_then(|_| match &ck.expr(*len).kind {
                 ExprKind::Lit(Lit::Int { value, .. }) => Some(*value as usize),
@@ -134,7 +110,7 @@ fn fold(ck: &mut Checker<'_>, e: ExprId, overflow: &mut Option<IntKind>) -> Opti
             let mut out = Vec::new();
             for f in fs {
                 let (_, v) = fields.iter().find(|(n, _)| n.name == f.name)?;
-                out.push(fold(ck, *v, overflow)?);
+                out.push(eval(ck, *v)?);
             }
             Some(ConstValue::Struct(out))
         }

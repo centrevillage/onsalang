@@ -79,7 +79,7 @@ use onsa_diag::Span;
 use onsa_diag::unsupported::Feature;
 use onsa_sema::DefId;
 use onsa_sema::clock::{Clock, ClockStage, Ratio};
-use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy, ParamInfo, ParamKey, ParamNumber};
+use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy};
 use onsa_sema::flow::{Counter, EventFrom, FieldInit};
 use onsa_sema::flow::{
     Feed, Field, FieldOf, FlowInfo, InitArg, Kept, NodeId, Op, Out, Owner, Part, PlanKind, PlanNode, Port, Read, To,
@@ -202,7 +202,7 @@ impl FlowFns {
 }
 
 /// A `block` input of a flow: its name, its Core type and its `@param` values (§11.7).
-pub type BlockParam = (String, CTy, Option<ParamInfo>);
+pub type BlockParam = (String, CTy, Option<crate::params::Params>);
 /// A `Sig` input of a flow: its name and its Core type.
 pub type SigInput = (String, CTy);
 
@@ -633,8 +633,8 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
     let mut fns = flow_fns(lw, &shape, info, config_ty, &base)?;
     let (params, sig_inputs) = param_values(lw, &shape)?;
     // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).
-    let defaults: Option<Vec<(CTy, ParamNumber)>> =
-        params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.number(ParamKey::Default)?))).collect();
+    let defaults: Option<Vec<(CTy, ConstId)>> =
+        params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.default_id()))).collect();
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
     generate(lw, &shape, info, &fns, defaults)?;
     let layout = layout_consts(lw, &fd, state_ty, span);
@@ -740,13 +740,18 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Typ
 /// and its `Sig` inputs, by name and Core type, made after the ids of
 /// [`flow_fns`] ([`FlowMeta`]).
 fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<BlockParam>, Vec<SigInput>)> {
-    let a = lw.a;
-    // The values of `@param`, read from the analysis in this one place (§11.7).
     let (mut params, mut sig_inputs) = (Vec::new(), Vec::new());
     for Input { decl: i, stage, .. } in &shape.inputs {
         let ty = lw.core_ty(i.ty, &[], i.span)?;
         match stage {
-            ClockStage::Block => params.push((i.name.clone(), ty, a.param_info(i))),
+            ClockStage::Block => {
+                let param = i
+                    .param
+                    .as_ref()
+                    .map(|meta| crate::params::bind(meta, |d| lw.const_id(d, Vec::new(), lw.a.def(d).span)))
+                    .transpose()?;
+                params.push((i.name.clone(), ty, param));
+            }
             &ClockStage::SAMPLE => sig_inputs.push((i.name.clone(), ty)),
             ClockStage::Init | ClockStage::Event(_) | ClockStage::Tick(_) => {}
         }
@@ -763,7 +768,7 @@ fn generate<'b>(
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
-    defaults: Option<Vec<(CTy, ParamNumber)>>,
+    defaults: Option<Vec<(CTy, ConstId)>>,
 ) -> R<()> {
     hoist::checked(lw, info, |lw| {
         gen_init(lw, shape, info, fns)?;

@@ -1329,12 +1329,12 @@ fn a_diagnostic_of_lowering_stops_a_case_with_targets_at_the_check() {
 
 static LOWERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn counted(a: &Analyzed, purpose: onsa_driver::Purpose<'_>) -> Result<onsa_core::Module, LowerError> {
+fn counted(a: &Analyzed, purpose: onsa_driver::Purpose<'_>) -> Result<Checked, LowerError> {
     LOWERED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    onsa_driver::lower_evaluated(a, purpose)
+    onsa_driver::lower_for_check(a, purpose)
 }
 
-fn broken_lowering(_: &Analyzed, _: onsa_driver::Purpose<'_>) -> Result<onsa_core::Module, LowerError> {
+fn broken_lowering(_: &Analyzed, _: onsa_driver::Purpose<'_>) -> Result<Checked, LowerError> {
     let message = "injected in the check".to_string();
     Err(LowerError::Internal(InternalError { origin: onsa_driver::Origin::Lowering, span: None, message }))
 }
@@ -1342,7 +1342,7 @@ fn broken_lowering(_: &Analyzed, _: onsa_driver::Purpose<'_>) -> Result<onsa_cor
 /// A diagnostic of lowering at the `1` of the case, whose candidate writes
 /// `text` there: `"1"` does not change the source, which breaks the rules of
 /// diagnostics.
-fn lowering_with_candidate(a: &Analyzed, text: &str) -> Result<onsa_core::Module, LowerError> {
+fn lowering_with_candidate(a: &Analyzed, text: &str) -> Result<Checked, LowerError> {
     let m = &a.pkg.modules[0];
     let at = m.text.find("  1").expect("the `1` of the case") as u32 + 2;
     let span = onsa_diag::Span::new(m.file, at, at + 1);

@@ -63,26 +63,16 @@ const KEYS: [Key; 8] = [
     Key { key: ParamKey::Id, takes: Takes::Text, required: false, of_bool: true },
 ];
 
-/// The form of a value of `@param` this version takes (§11.7; the
-/// evaluation of the other forms is W9-03).
-pub(crate) enum Literal {
-    /// A literal that is no string, under parentheses and prefix `-`.
-    Number,
-    /// The text of a string literal with no hole, under parentheses.
-    Text(String),
+impl ParamKey {
+    pub fn is_number(self) -> bool {
+        KEYS.iter().any(|k| k.key == self && matches!(k.takes, Takes::Number))
+    }
 }
 
-/// The form of the value `e` of `@param`, `None` when it is not one of the
-/// literals ([`Literal`]): the one test of it, for the types stage's E0200
-/// and the text of a text key.
-pub(crate) fn literal(ast: &Ast, e: ExprId) -> Option<Literal> {
+/// Text of a string literal with no hole, under parentheses (§11.7).
+pub(crate) fn literal(ast: &Ast, e: ExprId) -> Option<String> {
     match &ast.expr(e).kind {
-        ExprKind::Unary { op: UnOp::Neg, expr } => match literal(ast, *expr)? {
-            Literal::Number => Some(Literal::Number),
-            Literal::Text(_) => None,
-        },
-        ExprKind::Lit(Lit::Str(s)) => s.value().map(Literal::Text),
-        ExprKind::Lit(_) => Some(Literal::Number),
+        ExprKind::Lit(Lit::Str(s)) => s.value(),
         _ => None,
     }
 }
@@ -154,7 +144,7 @@ impl<'p> Sema<'p> {
     pub(super) fn lower_param_attr(
         &mut self,
         cx: &Cx<'p>,
-        id: DefId,
+        (id, input): (DefId, &str),
         attr: &Attr,
         clock: Clock,
         (ty, ty_span): (TyId, Span),
@@ -194,10 +184,7 @@ impl<'p> Sema<'p> {
                 errs.push(e0809(key.span, msg).with_found(key.name.clone()));
                 continue;
             }
-            let text = match literal(cx.ast, *value) {
-                Some(Literal::Text(t)) => Some(t),
-                _ => None,
-            };
+            let text = literal(cx.ast, *value);
             if let Takes::Word(words) = KEYS[k].takes
                 && !text.as_deref().is_some_and(|t| words.contains(&t))
             {
@@ -224,21 +211,29 @@ impl<'p> Sema<'p> {
                 Takes::Text => self.a.types.intern(Ty::Builtin(BuiltinTy::Str, Vec::new())),
                 Takes::Word(_) => return ParamValue { key: KEYS[k].key, key_span, def: None, text },
             };
-            let def = self.param_value_def(cx, id, KEYS[k].key, value, ty);
+            let def = self.param_value_def(cx, id, input, KEYS[k].key, value, ty);
             ParamValue { key: KEYS[k].key, key_span, def: Some(def), text }
         });
-        Some(ParamMeta { values: values.collect(), span: attr.span })
+        Some(ParamMeta { kind, values: values.collect(), span: attr.span })
     }
 
     /// The def of the value `value` of the key `key` of `@param` on an
     /// input of the flow `flow`: a `const` of the type `ty`, of the flow's
     /// item and unit (§18.1), in the scope of its module.
-    fn param_value_def(&mut self, cx: &Cx<'p>, flow: DefId, key: ParamKey, value: ExprId, ty: TyId) -> DefId {
+    fn param_value_def(
+        &mut self,
+        cx: &Cx<'p>,
+        flow: DefId,
+        input: &str,
+        key: ParamKey,
+        value: ExprId,
+        ty: TyId,
+    ) -> DefId {
         let span = cx.ast.expr(value).span;
         let of_attr = Some(AttrValue::Param(key));
         let kind =
             DefKind::Const(ConstDef { ty, ty_span: None, value: Some(value), int_value: None, param: None, of_attr });
-        let (name, module, item) = (format!("@param {}", key.name()), cx.m, self.a.def(flow).item);
+        let (name, module, item) = (format!("__param_{input}_{}", key.name()), cx.m, self.a.def(flow).item);
         self.add_def(Def {
             name,
             module,
@@ -268,29 +263,5 @@ impl<'p> Sema<'p> {
             self.a.display_type(ty)
         );
         self.report(id, e0809(span, msg));
-    }
-}
-
-impl crate::Analysis {
-    /// The values of the `@param` of `input` (§11.7), evaluated: the one
-    /// reading of them for the readers after the analysis (Core, `onsa
-    /// interface`), of an analysis with no error.
-    pub fn param_info(&self, input: &FlowInput) -> Option<ParamInfo> {
-        use crate::consteval::ConstValue as C;
-        let meta = input.param.as_ref()?;
-        let bug = |at: Span| -> ! { onsa_diag::internal::bug(Some(at), "a value of `@param` with no value") };
-        let kind = param_kind(self.types.get(input.ty)).unwrap_or_else(|| bug(meta.span));
-        let mut info = ParamInfo { kind, numbers: Vec::new(), texts: Vec::new() };
-        for v in &meta.values {
-            let takes = KEYS.iter().find(|k| k.key == v.key).map(|k| k.takes);
-            match (takes, v.def.and_then(|d| self.const_values.get(&d)), &v.text) {
-                (Some(Takes::Number), Some(C::Float(x)), _) => info.numbers.push((v.key, ParamNumber::Float(*x))),
-                (Some(Takes::Number), Some(C::Int(x)), _) => info.numbers.push((v.key, ParamNumber::Int(*x))),
-                (Some(Takes::Number), Some(C::Bool(x)), _) => info.numbers.push((v.key, ParamNumber::Bool(*x))),
-                (Some(Takes::Text | Takes::Word(_)), _, Some(t)) => info.texts.push((v.key, t.clone())),
-                _ => bug(v.key_span),
-            }
-        }
-        Some(info)
     }
 }

@@ -1,0 +1,328 @@
+package param_value_exprs
+
+module param_value_exprs
+
+pub flow named_consts(
+  x: F32 at sample,
+  @param(min: -6.0, max: 12.0, default: 0.0, step: 0.5, unit: "dB")
+  gain: F32 at block,
+) -> F32 at sample
+  pub struct named_consts.State  // Affine; size 8, bulk 0, align 4
+    gain: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct named_consts.Params  // Copy; size 4, align 4
+    gain: F32  // offset 0
+  pub struct named_consts.Rendered  // Affine
+    out: Buf[F32]
+  pub fn named_consts.init(sample_rate: F32) -> named_consts.State
+  pub rt fn named_consts.reset(inout s: named_consts.State)
+  pub rt fn named_consts.process(inout s: named_consts.State, params: named_consts.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn named_consts.process_inplace(inout s: named_consts.State, params: named_consts.Params, inout output: Span[F32])
+  pub fn named_consts.render(params: named_consts.Params, input: Span[F32], sample_rate: F32) -> named_consts.Rendered uses {Alloc}
+
+pub flow two_inputs(
+  x: F32 at sample,
+  @param(min: -6.0, max: 12.0, default: 1.0)
+  a: F32 at block,
+  @param(min: 0.0, max: 0.5, default: 0.25)
+  b: F32 at block,
+) -> F32 at sample
+  pub struct two_inputs.State  // Affine; size 12, bulk 0, align 4
+    a: 4 bytes, align 4, fast  // offset 0
+    b: 4 bytes, align 4, fast  // offset 4
+    _poisoned: 1 bytes, align 1, fast  // offset 8
+    _initialized: 1 bytes, align 1, fast  // offset 9
+  pub struct two_inputs.Params  // Copy; size 8, align 4
+    a: F32  // offset 0
+    b: F32  // offset 4
+  pub struct two_inputs.Rendered  // Affine
+    out: Buf[F32]
+  pub fn two_inputs.init(sample_rate: F32) -> two_inputs.State
+  pub rt fn two_inputs.reset(inout s: two_inputs.State)
+  pub rt fn two_inputs.process(inout s: two_inputs.State, params: two_inputs.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn two_inputs.process_inplace(inout s: two_inputs.State, params: two_inputs.Params, inout output: Span[F32])
+  pub fn two_inputs.render(params: two_inputs.Params, input: Span[F32], sample_rate: F32) -> two_inputs.Rendered uses {Alloc}
+
+pub flow plain_names(
+  x: F32 at sample,
+  @param(min: 0, max: 100, default: 4, step: 4)
+  n: U8 at block,
+  @param(default: true)
+  on: Bool at block,
+) -> F32 at sample
+  pub struct plain_names.State  // Affine; size 3, bulk 0, align 1
+    _out._hoist_0: 1 bytes, align 1, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 1
+    _initialized: 1 bytes, align 1, fast  // offset 2
+  pub struct plain_names.Params  // Copy; size 2, align 1
+    n: U8  // offset 0
+    on: Bool  // offset 1
+  pub struct plain_names.Rendered  // Affine
+    out: Buf[F32]
+  pub fn plain_names.init(sample_rate: F32) -> plain_names.State
+  pub rt fn plain_names.reset(inout s: plain_names.State)
+  pub rt fn plain_names.process(inout s: plain_names.State, params: plain_names.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn plain_names.process_inplace(inout s: plain_names.State, params: plain_names.Params, inout output: Span[F32])
+  pub fn plain_names.render(params: plain_names.Params, input: Span[F32], sample_rate: F32) -> plain_names.Rendered uses {Alloc}
+
+pub flow operators_and_calls(
+  x: F32 at sample,
+  @param(min: 6.0, max: 25.0, default: 12.0)
+  gain: F32 at block,
+) -> F32 at sample
+  pub struct operators_and_calls.State  // Affine; size 8, bulk 0, align 4
+    gain: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct operators_and_calls.Params  // Copy; size 4, align 4
+    gain: F32  // offset 0
+  pub struct operators_and_calls.Rendered  // Affine
+    out: Buf[F32]
+  pub fn operators_and_calls.init(sample_rate: F32) -> operators_and_calls.State
+  pub rt fn operators_and_calls.reset(inout s: operators_and_calls.State)
+  pub rt fn operators_and_calls.process(inout s: operators_and_calls.State, params: operators_and_calls.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn operators_and_calls.process_inplace(inout s: operators_and_calls.State, params: operators_and_calls.Params, inout output: Span[F32])
+  pub fn operators_and_calls.render(params: operators_and_calls.Params, input: Span[F32], sample_rate: F32) -> operators_and_calls.Rendered uses {Alloc}
+
+pub flow float_associated(
+  x: F32 at sample,
+  @param(min: 0.0, max: 3.1415927, default: 1.5707964, unit: "rad")
+  angle: F32 at block,
+) -> F32 at sample
+  pub struct float_associated.State  // Affine; size 8, bulk 0, align 4
+    angle: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct float_associated.Params  // Copy; size 4, align 4
+    angle: F32  // offset 0
+  pub struct float_associated.Rendered  // Affine
+    out: Buf[F32]
+  pub fn float_associated.init(sample_rate: F32) -> float_associated.State
+  pub rt fn float_associated.reset(inout s: float_associated.State)
+  pub rt fn float_associated.process(inout s: float_associated.State, params: float_associated.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn float_associated.process_inplace(inout s: float_associated.State, params: float_associated.Params, inout output: Span[F32])
+  pub fn float_associated.render(params: float_associated.Params, input: Span[F32], sample_rate: F32) -> float_associated.Rendered uses {Alloc}
+
+pub flow double_epsilon(
+  x: F64 at sample,
+  @param(min: 0.5, max: 1.0, default: 0.75)
+  level: F64 at block,
+) -> F64 at sample
+  pub struct double_epsilon.State  // Affine; size 16, bulk 0, align 8
+    level: 8 bytes, align 8, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 8
+    _initialized: 1 bytes, align 1, fast  // offset 9
+  pub struct double_epsilon.Params  // Copy; size 8, align 8
+    level: F64  // offset 0
+  pub struct double_epsilon.Rendered  // Affine
+    out: Buf[F64]
+  pub fn double_epsilon.init(sample_rate: F32) -> double_epsilon.State
+  pub rt fn double_epsilon.reset(inout s: double_epsilon.State)
+  pub rt fn double_epsilon.process(inout s: double_epsilon.State, params: double_epsilon.Params, input: Span[F64], inout output: Span[F64])
+  pub rt fn double_epsilon.process_inplace(inout s: double_epsilon.State, params: double_epsilon.Params, inout output: Span[F64])
+  pub fn double_epsilon.render(params: double_epsilon.Params, input: Span[F64], sample_rate: F32) -> double_epsilon.Rendered uses {Alloc}
+
+pub flow unsigned_range(
+  x: F32 at sample,
+  @param(min: 0, max: 255, default: 127, step: 5)
+  n: U8 at block,
+) -> F32 at sample
+  pub struct unsigned_range.State  // Affine; size 8, bulk 0, align 4
+    _out._hoist_0: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct unsigned_range.Params  // Copy; size 1, align 1
+    n: U8  // offset 0
+  pub struct unsigned_range.Rendered  // Affine
+    out: Buf[F32]
+  pub fn unsigned_range.init(sample_rate: F32) -> unsigned_range.State
+  pub rt fn unsigned_range.reset(inout s: unsigned_range.State)
+  pub rt fn unsigned_range.process(inout s: unsigned_range.State, params: unsigned_range.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn unsigned_range.process_inplace(inout s: unsigned_range.State, params: unsigned_range.Params, inout output: Span[F32])
+  pub fn unsigned_range.render(params: unsigned_range.Params, input: Span[F32], sample_rate: F32) -> unsigned_range.Rendered uses {Alloc}
+
+pub flow signed_range(
+  x: F32 at sample,
+  @param(min: -128, max: 127, default: -27)
+  n: I8 at block,
+) -> F32 at sample
+  pub struct signed_range.State  // Affine; size 8, bulk 0, align 4
+    _out._hoist_0: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct signed_range.Params  // Copy; size 1, align 1
+    n: I8  // offset 0
+  pub struct signed_range.Rendered  // Affine
+    out: Buf[F32]
+  pub fn signed_range.init(sample_rate: F32) -> signed_range.State
+  pub rt fn signed_range.reset(inout s: signed_range.State)
+  pub rt fn signed_range.process(inout s: signed_range.State, params: signed_range.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn signed_range.process_inplace(inout s: signed_range.State, params: signed_range.Params, inout output: Span[F32])
+  pub fn signed_range.render(params: signed_range.Params, input: Span[F32], sample_rate: F32) -> signed_range.Rendered uses {Alloc}
+
+pub flow wide_unsigned(
+  x: F32 at sample,
+  @param(min: 0, max: 4294967295, default: 2147483647)
+  n: U32 at block,
+) -> F32 at sample
+  pub struct wide_unsigned.State  // Affine; size 3, bulk 0, align 1
+    _out._hoist_0: 1 bytes, align 1, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 1
+    _initialized: 1 bytes, align 1, fast  // offset 2
+  pub struct wide_unsigned.Params  // Copy; size 4, align 4
+    n: U32  // offset 0
+  pub struct wide_unsigned.Rendered  // Affine
+    out: Buf[F32]
+  pub fn wide_unsigned.init(sample_rate: F32) -> wide_unsigned.State
+  pub rt fn wide_unsigned.reset(inout s: wide_unsigned.State)
+  pub rt fn wide_unsigned.process(inout s: wide_unsigned.State, params: wide_unsigned.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn wide_unsigned.process_inplace(inout s: wide_unsigned.State, params: wide_unsigned.Params, inout output: Span[F32])
+  pub fn wide_unsigned.render(params: wide_unsigned.Params, input: Span[F32], sample_rate: F32) -> wide_unsigned.Rendered uses {Alloc}
+
+pub flow negations(
+  x: F32 at sample,
+  @param(min: -100, max: 100, default: 0)
+  n: I32 at block,
+  @param(min: -0.0, max: 1.0, default: 0.0)
+  level: F32 at block,
+) -> F32 at sample
+  pub struct negations.State  // Affine; size 8, bulk 0, align 4
+    level: 4 bytes, align 4, fast  // offset 0
+    _out._hoist_0: 1 bytes, align 1, fast  // offset 4
+    _poisoned: 1 bytes, align 1, fast  // offset 5
+    _initialized: 1 bytes, align 1, fast  // offset 6
+  pub struct negations.Params  // Copy; size 8, align 4
+    n: I32  // offset 0
+    level: F32  // offset 4
+  pub struct negations.Rendered  // Affine
+    out: Buf[F32]
+  pub fn negations.init(sample_rate: F32) -> negations.State
+  pub rt fn negations.reset(inout s: negations.State)
+  pub rt fn negations.process(inout s: negations.State, params: negations.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn negations.process_inplace(inout s: negations.State, params: negations.Params, inout output: Span[F32])
+  pub fn negations.render(params: negations.Params, input: Span[F32], sample_rate: F32) -> negations.Rendered uses {Alloc}
+
+pub flow untaken_branches(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: 4)
+  n: U8 at block,
+  @param(min: 0, max: 100, default: 20)
+  m: U8 at block,
+) -> F32 at sample
+  pub struct untaken_branches.State  // Affine; size 12, bulk 0, align 4
+    _out._hoist_0: 4 bytes, align 4, fast  // offset 0
+    _out._hoist_1: 4 bytes, align 4, fast  // offset 4
+    _poisoned: 1 bytes, align 1, fast  // offset 8
+    _initialized: 1 bytes, align 1, fast  // offset 9
+  pub struct untaken_branches.Params  // Copy; size 2, align 1
+    n: U8  // offset 0
+    m: U8  // offset 1
+  pub struct untaken_branches.Rendered  // Affine
+    out: Buf[F32]
+  pub fn untaken_branches.init(sample_rate: F32) -> untaken_branches.State
+  pub rt fn untaken_branches.reset(inout s: untaken_branches.State)
+  pub rt fn untaken_branches.process(inout s: untaken_branches.State, params: untaken_branches.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn untaken_branches.process_inplace(inout s: untaken_branches.State, params: untaken_branches.Params, inout output: Span[F32])
+  pub fn untaken_branches.render(params: untaken_branches.Params, input: Span[F32], sample_rate: F32) -> untaken_branches.Rendered uses {Alloc}
+
+pub flow block_values(
+  x: F32 at sample,
+  @param(min: 0.0, max: 6.0, default: 3.5)
+  level: F32 at block,
+) -> F32 at sample
+  pub struct block_values.State  // Affine; size 8, bulk 0, align 4
+    level: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct block_values.Params  // Copy; size 4, align 4
+    level: F32  // offset 0
+  pub struct block_values.Rendered  // Affine
+    out: Buf[F32]
+  pub fn block_values.init(sample_rate: F32) -> block_values.State
+  pub rt fn block_values.reset(inout s: block_values.State)
+  pub rt fn block_values.process(inout s: block_values.State, params: block_values.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn block_values.process_inplace(inout s: block_values.State, params: block_values.Params, inout output: Span[F32])
+  pub fn block_values.render(params: block_values.Params, input: Span[F32], sample_rate: F32) -> block_values.Rendered uses {Alloc}
+
+pub flow bool_values(
+  x: F32 at sample,
+  @param(default: true)
+  on: Bool at block,
+  @param(default: true, label: "Pass")
+  pass: Bool at block,
+  @param(default: false, unit: "flag")
+  mute: Bool at block,
+) -> F32 at sample
+  pub struct bool_values.State  // Affine; size 3, bulk 0, align 1
+    _out._hoist_0: 1 bytes, align 1, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 1
+    _initialized: 1 bytes, align 1, fast  // offset 2
+  pub struct bool_values.Params  // Copy; size 3, align 1
+    on: Bool  // offset 0
+    pass: Bool  // offset 1
+    mute: Bool  // offset 2
+  pub struct bool_values.Rendered  // Affine
+    out: Buf[F32]
+  pub fn bool_values.init(sample_rate: F32) -> bool_values.State
+  pub rt fn bool_values.reset(inout s: bool_values.State)
+  pub rt fn bool_values.process(inout s: bool_values.State, params: bool_values.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn bool_values.process_inplace(inout s: bool_values.State, params: bool_values.Params, inout output: Span[F32])
+  pub fn bool_values.render(params: bool_values.Params, input: Span[F32], sample_rate: F32) -> bool_values.Rendered uses {Alloc}
+
+pub flow all_text_keys(
+  x: F32 at sample,
+  @param(min: 20.0, max: 2000.0, default: 440.0, step: 0.5, unit: "Hz", scale: "log", label: "Tone", id: "tone")
+  freq: F32 at block,
+) -> F32 at sample
+  pub struct all_text_keys.State  // Affine; size 8, bulk 0, align 4
+    freq: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct all_text_keys.Params  // Copy; size 4, align 4
+    freq: F32  // offset 0
+  pub struct all_text_keys.Rendered  // Affine
+    out: Buf[F32]
+  pub fn all_text_keys.init(sample_rate: F32) -> all_text_keys.State
+  pub rt fn all_text_keys.reset(inout s: all_text_keys.State)
+  pub rt fn all_text_keys.process(inout s: all_text_keys.State, params: all_text_keys.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn all_text_keys.process_inplace(inout s: all_text_keys.State, params: all_text_keys.Params, inout output: Span[F32])
+  pub fn all_text_keys.render(params: all_text_keys.Params, input: Span[F32], sample_rate: F32) -> all_text_keys.Rendered uses {Alloc}
+
+pub flow depth_128(
+  x: F32 at sample,
+  @param(min: 0.0, max: 200.0, default: 127.0)
+  level: F32 at block,
+) -> F32 at sample
+  pub struct depth_128.State  // Affine; size 8, bulk 0, align 4
+    level: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct depth_128.Params  // Copy; size 4, align 4
+    level: F32  // offset 0
+  pub struct depth_128.Rendered  // Affine
+    out: Buf[F32]
+  pub fn depth_128.init(sample_rate: F32) -> depth_128.State
+  pub rt fn depth_128.reset(inout s: depth_128.State)
+  pub rt fn depth_128.process(inout s: depth_128.State, params: depth_128.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn depth_128.process_inplace(inout s: depth_128.State, params: depth_128.Params, inout output: Span[F32])
+  pub fn depth_128.render(params: depth_128.Params, input: Span[F32], sample_rate: F32) -> depth_128.Rendered uses {Alloc}
+
+pub flow closure_and_generic(
+  x: F32 at sample,
+  @param(min: 0.0, max: 9.0, default: 1.5)
+  level: F32 at block,
+) -> F32 at sample
+  pub struct closure_and_generic.State  // Affine; size 8, bulk 0, align 4
+    level: 4 bytes, align 4, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 4
+    _initialized: 1 bytes, align 1, fast  // offset 5
+  pub struct closure_and_generic.Params  // Copy; size 4, align 4
+    level: F32  // offset 0
+  pub struct closure_and_generic.Rendered  // Affine
+    out: Buf[F32]
+  pub fn closure_and_generic.init(sample_rate: F32) -> closure_and_generic.State
+  pub rt fn closure_and_generic.reset(inout s: closure_and_generic.State)
+  pub rt fn closure_and_generic.process(inout s: closure_and_generic.State, params: closure_and_generic.Params, input: Span[F32], inout output: Span[F32])
+  pub rt fn closure_and_generic.process_inplace(inout s: closure_and_generic.State, params: closure_and_generic.Params, inout output: Span[F32])
+  pub fn closure_and_generic.render(params: closure_and_generic.Params, input: Span[F32], sample_rate: F32) -> closure_and_generic.Rendered uses {Alloc}

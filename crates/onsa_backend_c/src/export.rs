@@ -488,7 +488,9 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     let _ = writeln!(s, "{zero}    return 1;\n  }}");
     s.push_str(&overlap_checks(cx, &io));
     let _ = writeln!(s, "  q = *p;");
-    for (name, ty, pm) in &meta.params {
+    let values: Vec<_> =
+        meta.params.iter().map(|(_, _, p)| p.as_ref().map(|p| onsa_core::params::info(cx.m, p))).collect();
+    for ((name, ty, _), pm) in meta.params.iter().zip(&values) {
         let Some(pm) = pm else { continue };
         let (Some(min), Some(max)) = (table_number(pm.number(ParamKey::Min))?, table_number(pm.number(ParamKey::Max))?)
         else {
@@ -545,12 +547,14 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
 
     // Parameter metadata table.
     // §14.2: the table writes no truth value as a number; the field of a `Bool` is W10-03's.
-    if let Some((name, ..)) = meta.params.iter().find(|(.., p)| p.as_ref().is_some_and(|p| p.kind == ParamKind::Bool)) {
+    if let Some(((name, ..), _)) =
+        meta.params.iter().zip(&values).find(|(_, p)| p.as_ref().is_some_and(|p| p.kind == ParamKind::Bool))
+    {
         return Err(unsupported(meta.name_span, Feature::ParamBoolTable, &[name]));
     }
     if !meta.params.is_empty() {
         let _ = writeln!(s, "const onsa_param_info {sym}_param_info[{}] = {{", meta.params.len());
-        for (name, _, pm) in &meta.params {
+        for ((name, ..), pm) in meta.params.iter().zip(&values) {
             let f = |k: ParamKey| -> R<String> {
                 Ok(table_number(pm.as_ref().and_then(|p| p.number(k)))?
                     .map_or_else(|| "NAN".into(), |x| f32_lit(x as f32)))

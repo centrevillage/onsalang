@@ -347,10 +347,9 @@ pub fn lower_selected(
             DefKind::Fn(f) if f.body.is_some() && def.generics().is_empty() => Root::Function,
             DefKind::Test { .. } => Root::Function,
             DefKind::Flow(_) => Root::Flow,
-            // A value of an attribute is read by what it describes (`ParamInfo`).
             DefKind::Const(c)
                 if c.value.is_some()
-                    && c.of_attr.is_none()
+                    && (c.of_attr.is_none() || c.is_param_number())
                     && def.owner.is_none_or(|o| a.def(o).generics().is_empty()) =>
             {
                 Root::Constant
@@ -1039,7 +1038,9 @@ impl<'a> Lowerer<'a> {
             }
         }
         let mut entry = ConstDef::new(name, ty, at, d, init);
-        if self.is_field_default(d) {
+        if c.is_param_number() {
+            entry.kind = ConstKind::Param;
+        } else if self.is_field_default(d) {
             entry.kind = ConstKind::FieldDefault;
         }
         self.m.consts.push(entry);
@@ -1122,49 +1123,6 @@ impl<'a> Lowerer<'a> {
         self.lowering = caller;
         self.closure_work = outer;
         result
-    }
-
-    fn const_value_expr(&mut self, v: &onsa_sema::ConstValue, ty: CTy, span: Span) -> R<Expr> {
-        use onsa_sema::ConstValue as C;
-        let kind = match (v, self.m.tys.kind(ty).clone()) {
-            (C::Int(n), TyKind::Int(_)) => ExprKind::Lit(Lit::Int(*n)),
-            // Exact: the evaluation rounded the literal to `F32` once (R-20).
-            (C::Float(f), TyKind::Float(FloatKind::F32)) => ExprKind::Lit(Lit::F32(*f as f32)),
-            (C::Float(f), TyKind::Float(FloatKind::F64)) => ExprKind::Lit(Lit::F64(*f)),
-            // Rounded once, now that the type is decided.
-            (C::FloatText(t), TyKind::Float(k)) => ExprKind::Lit(build::float_text(t, k, span)?),
-            (C::Bool(b), TyKind::Bool) => ExprKind::Lit(Lit::Bool(*b)),
-            (C::Char(c), TyKind::Char) => ExprKind::Lit(Lit::Char(*c)),
-            (C::Unit, TyKind::Unit) => ExprKind::Lit(Lit::Unit),
-            (C::Repeat(x, _), TyKind::Array(et, n)) => {
-                ExprKind::Repeat { elem: Box::new(self.const_value_expr(x, et, span)?), n }
-            }
-            (C::Array(xs), TyKind::Array(et, _)) => {
-                let mut out = Vec::new();
-                for x in xs {
-                    out.push(self.const_value_expr(x, et, span)?);
-                }
-                ExprKind::Array(out)
-            }
-            (C::Tuple(xs), TyKind::Tuple(ts)) => {
-                let mut out = Vec::new();
-                for (x, &t) in xs.iter().zip(&ts) {
-                    out.push(self.const_value_expr(x, t, span)?);
-                }
-                ExprKind::Tuple(out)
-            }
-            (C::Struct(xs), TyKind::Struct(id)) => {
-                let mut out = Vec::new();
-                for (k, x) in (0..).zip(xs) {
-                    let t = self.struct_fields(id).get(k as usize).map(|&(_, t)| t);
-                    let t = t.ok_or_else(|| internal(span, "const value does not match its type"))?;
-                    out.push((k, self.const_value_expr(x, t, span)?));
-                }
-                ExprKind::Struct { ty: id, fields: out }
-            }
-            _ => return Err(internal(span, "const value does not match its type")),
-        };
-        Ok(Expr::new(ty, span, kind))
     }
 
     fn lower_fn(&mut self, d: DefId, args: &[GenericArg], fid: FnId) -> R<()> {

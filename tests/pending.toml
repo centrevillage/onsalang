@@ -179,8 +179,8 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 kind = "test-case"
 target = "tests/spec/negative/const_depth_flow.onsa"
 reasons = ["S-102", "S-222"]
-until = "W9-14"
-note = "定数のクロックの式と @param の値が上限 128 を超えたときの E0419。@param の値の関数の呼び出しは W9-03 まで E0200（W7-13 U4b）。定数だけを引数にする関数の呼び出しは W9-03 まで init の欄に巻き上げて init で評価する（W7-05 U1）ので、上限を超えても診断が無い"
+until = "W9-12"
+note = "定数のクロックの式が上限 128 を超えたときの E0419（@param の値の E0419 は W9-14 D1 から出る）。定数だけを引数にする関数の呼び出しは W9-12 の B7 まで init の欄に巻き上げて init で評価する（W7-05 U1）ので、上限を超えても診断が無い"
 
 # --- W2-07/t: 黙って誤る降下を止める（2026-10-08）
 
@@ -246,20 +246,6 @@ until = "W10-08"
 note = "E0320 の候補が宣言だけを改名し、使用箇所に E0302 などが残る（S-82、R-87 (5)。W4-04 U9）"
 
 [[pending]]
-kind = "fix-contract"
-target = "tests/spec/fixes/e0320_uses_param_value.onsa:19:7 E0320 fix1"
-reasons = ["S-82", "R-87"]
-until = "W9-14"
-note = "E0320 の候補の後に、@param の値の const の名前の E0200（W7-13 U4b、W9-03 まで）が残る（S-82、R-87 (5)。W4-04 U9）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/e0320_uses_param_value.onsa"
-reasons = ["R-216", "S-632"]
-until = "W9-14"
-note = "@param の値に const の名前を書くと W9-03 まで E0200「the value of the `@param` key … other than a literal」（W7-13 U4b、R-216）"
-
-[[pending]]
 kind = "test-case"
 target = "tests/spec/fixes/e0320_uses_latency_value.onsa"
 reasons = ["S-82"]
@@ -274,13 +260,6 @@ note = "@latency が無い属性の E0005（W10-08）"
 
 # --- W4-20: `par~`（S-745）の事例のうち、後の作業を待つもの
 # --- W5-02 U4a/t: スカラーの関連定数と `from_bits` の事例のうち、後の作業を待つもの（2026-11-03、108 回目）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/flow_semantics/scalar_assoc_const_param.onsa"
-reasons = ["R-216"]
-until = "W9-14"
-note = "@param の値に書いた関連定数（F32.PI など）が W9-03 まで E0200「the value of the `@param` key … other than a literal」（W7-13 U4b）"
 
 [[pending]]
 kind = "test-case"
@@ -317,13 +296,6 @@ target = "tests/spec/negative/init_exit_latency_values.onsa"
 reasons = ["S-890"]
 until = "W10-08"
 note = "W9-03 U3: `@latency` の項の初期化式の関数の無い `return`・`?` の E0002（S-890）。今は `@latency` が無い属性の E0005。W10-08 が属性を入れる"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/init_exit_param_values.onsa"
-reasons = ["S-890", "R-216"]
-until = "W9-14"
-note = "W9-03 U3: `@param` の値の関数の無い `return`・`?` の E0002（S-890）。E0002 は出るが、通る形（関数や無名関数を呼ぶ値）が式の値の E0200（`ParamValues`）。W9-14（D1）が外す"
 
 [[pending]]
 kind = "spec-example"

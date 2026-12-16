@@ -257,6 +257,8 @@ fn mode_prefix(m: Mode) -> &'static str {
 
 struct Builder<'a> {
     a: &'a Analysis,
+    values: Option<&'a onsa_core::Module>,
+    params: HashMap<DefId, onsa_core::ConstId>,
     /// Flow state layouts from Core lowering, keyed by the qualified flow name.
     layouts: HashMap<&'a str, &'a onsa_core::FlowLayout>,
 }
@@ -521,7 +523,10 @@ impl Builder<'_> {
     /// type ([`Self::value_text`], [`onsa_syntax::float_shown`]), each text
     /// as a literal ([`onsa_syntax::quote_str`], R-487).
     fn param_meta(&self, input: &FlowInput) -> Option<ParamIfaceMeta> {
-        let p = self.a.param_info(input)?;
+        let meta = input.param.as_ref()?;
+        let ids = onsa_core::params::bind(meta, |d| self.params.get(&d).copied().ok_or(d))
+            .unwrap_or_else(|d| onsa_diag::internal::bug(Some(self.a.def(d).span), "missing parameter root"));
+        let p = onsa_core::params::info(self.values.expect("bound parameter roots"), &ids);
         let width = match p.kind {
             ParamKind::Float(k) => k.width(),
             ParamKind::Int(_) | ParamKind::Bool => onsa_syntax::FloatWidth::F64,
@@ -674,42 +679,58 @@ impl Builder<'_> {
 /// simply absent. The other diagnostics of lowering are errors of the program
 /// (E0903, S-911) and stop the command.
 pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Interface, crate::LowerError> {
-    let core = match checked {
-        Checked::Core(m) => Some(&**m),
-        Checked::Diagnostics(d) => {
-            // An unsupported layout can be omitted, but an initializer
-            // without a value stops every command (§6.6, S-866).
-            use onsa_diag::unsupported::{Feature, is_unsupported};
-            let d: Vec<_> = d
-                .iter()
-                .filter(|d| {
-                    d.stage != onsa_diag::Stage::Build
-                        || !is_unsupported(d)
-                        || matches!(d.feature, Some(Feature::ConstEvalStdFn))
-                })
-                .cloned()
-                .collect();
-            if !d.is_empty() {
-                return Err(crate::LowerError::Diagnostics(d));
-            }
-            None
+    let d = checked.diagnostics();
+    if !d.is_empty() {
+        // An unsupported layout can be omitted, but an initializer
+        // without a value stops every command (§6.6, S-866).
+        use onsa_diag::unsupported::{Feature, is_unsupported};
+        let d: Vec<_> = d
+            .iter()
+            .filter(|d| {
+                d.stage != onsa_diag::Stage::Build
+                    || !is_unsupported(d)
+                    || matches!(d.feature, Some(Feature::ConstEvalStdFn))
+            })
+            .cloned()
+            .collect();
+        if !d.is_empty() {
+            return Err(crate::LowerError::Diagnostics(d));
         }
-    };
-    Ok(crate::guard(|| interface_of(analyzed, core))?)
+    }
+    crate::guard(|| interface_of(analyzed, checked))?.ok_or_else(|| crate::LowerError::Diagnostics(d.to_vec()))
 }
 
-fn interface_of(analyzed: &Analyzed, core: Option<&onsa_core::Module>) -> Interface {
+fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
     let a = &analyzed.analysis;
+    let core = checked.core();
+    let values = checked.module.as_deref();
+    let params: HashMap<_, _> = values
+        .into_iter()
+        .flat_map(|m| (0..).zip(&m.consts))
+        .filter(|(_, c)| c.kind == onsa_core::ConstKind::Param)
+        .map(|(i, c)| (c.decl, onsa_core::ConstId(i)))
+        .collect();
+    // A missing attribute initializer (even of a private flow) keeps its
+    // lowering E0200. A missing layout alone does not stop the interface.
+    if core.is_none()
+        && a.defs.iter().enumerate().any(|(i, d)| {
+            matches!(&d.kind, DefKind::Const(c) if c.is_param_number())
+                && a.modules.is_own(d.module)
+                && !params.contains_key(&DefId(i as u32))
+        })
+    {
+        return None;
+    }
     let layouts: HashMap<&str, &onsa_core::FlowLayout> =
         core.map(|m| m.flows.iter().map(|f| (f.name.as_str(), &f.layout)).collect()).unwrap_or_default();
-    let b = Builder { a, layouts };
+    let b = Builder { a, layouts, values, params };
     let mut modules: Vec<(String, ModId)> =
         analyzed.pkg.modules.iter().filter_map(|m| a.module_of_file(m.file).map(|id| (m.path(), id))).collect();
     modules.sort();
-    Interface {
+    Some(Interface {
         package: analyzed.pkg.name.clone(),
         modules: modules.into_iter().map(|(path, id)| ModuleIface { path, items: b.module_items(id) }).collect(),
-    }
+    })
 }
 
 pub fn render_json(iface: &Interface) -> String {

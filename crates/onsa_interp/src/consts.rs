@@ -82,6 +82,7 @@ fn initializer_panic(c: &ConstDef, p: &crate::Panic) -> Diagnostic {
     let (kind, spec) = match c.kind {
         ConstKind::Declaration => ("`const`", "§6.6"),
         ConstKind::FieldDefault => ("field default", "§6.6"),
+        ConstKind::Param => ("value of `@param`", "§11.7, §6.6"),
         ConstKind::Clock => ("expression at the clock `const`", "§11.3, §6.6"),
     };
     let mut d = Diagnostic::new(

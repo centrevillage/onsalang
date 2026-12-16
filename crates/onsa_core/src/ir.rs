@@ -278,6 +278,7 @@ pub enum TypeDefKind {
 pub enum ConstKind {
     Declaration,
     FieldDefault,
+    Param,
     /// A flow expression at the constant clock (§11.3).
     Clock,
 }

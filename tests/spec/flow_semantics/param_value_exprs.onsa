@@ -1,0 +1,199 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§6.6", "§18.2", "§12.5", "§3.4", "§6.3"]
+// golden = ["interface"]
+
+// W9-14 D1/t, S-87, S-131, S-1120 (spec §11.7: the value of a numeric key of `@param` (`min max default step`) is a value of the type of the input, "written by the rule of the initializer of a `const`
+// and evaluated at compile time"; §18.2: `onsa interface` shows "the keys that are written, in the order of the list of §11.7, and the value that was evaluated as a literal of its type",
+// a float by the shortest text of `Show`, §6.3). The golden shows the values: no name and no operator is in it, and the constants are `priv`, so what the signature does not say is the value.
+// Each flow is one form; the values are worked out by hand (the E0200 of today is the reason it is listed). The ones that need a line:
+//   F32.PI is 3.1415927 and F32.PI / 2.0 is 1.5707964 (the exact half of the F32 of PI, the shortest text that reads back);
+//   F64.EPSILON is 2^-52, so 2^51 times it is 0.5 and 2^52 times it is 1.0; U8.MAX / 2 = 127, U8.MAX / 51 = 5, -(I8.MAX - 100) = -27;
+//   -0.0 stays the negative zero and -(-0.0) is 0.0; the branch that is not taken is not evaluated (a division by a constant zero, `panic`);
+//   dive(127) is 128 nested calls, the limit (a deeper call is E0419, negative/const_depth_flow.onsa); the keys of all_text_keys are not in the order of the list.
+// The `Bool` flow is not exported: the C table of a `Bool` is W10-03 (pipeline/param_value_bool_c_table.onsa).
+
+priv const LOW: F32 = -6.0
+
+priv const STEP: F32 = 0.5
+
+priv const COUNT: I32 = 100
+
+priv const MID: F32 = 0.0
+
+priv const FOUR: U8 = 4
+
+priv const ZERO: U8 = 0
+
+priv const MODE: U8 = 2
+
+priv const FAST: Bool = true
+
+priv const OFF: Bool = false
+
+priv const ON: Bool = true
+
+priv fn doubled(v: F32) -> F32 {
+  v * 2.0
+}
+
+priv fn dive(n: U32) -> U32 {
+  if n == 0 {
+    0
+  } else {
+    1 + dive(n - 1)
+  }
+}
+
+priv fn first_of[T: Copy](a: T, b: T) -> T {
+  a
+}
+
+pub flow named_consts(
+  x: F32 at sample,
+  @param(unit: "dB", step: STEP, default: MID, max: HIGH, min: LOW)
+  gain: F32 at block,
+) -> F32 at sample {
+  x * gain
+}
+
+priv const HIGH: F32 = 12.0
+
+pub flow two_inputs(
+  x: F32 at sample,
+  @param(min: LOW, max: (HIGH), default: LOW + 7.0)
+  a: F32 at block,
+  @param(min: 0.0, max: STEP, default: STEP / 2.0)
+  b: F32 at block,
+) -> F32 at sample {
+  x * a * b
+}
+
+pub flow plain_names(
+  x: F32 at sample,
+  @param(min: 0, max: 100, default: FOUR, step: FOUR)
+  n: U8 at block,
+  @param(default: ON)
+  on: Bool at block,
+) -> F32 at sample {
+  if on && n > 0 { x } else { 0.0 }
+}
+
+pub flow operators_and_calls(
+  x: F32 at sample,
+  @param(min: -LOW, max: doubled(HIGH) + 1.0, default: doubled(HIGH - 6.0))
+  gain: F32 at block,
+) -> F32 at sample {
+  x * gain
+}
+
+pub flow float_associated(
+  x: F32 at sample,
+  @param(min: 0.0, max: F32.PI, default: F32.PI / 2.0, unit: "rad")
+  angle: F32 at block,
+) -> F32 at sample {
+  x * angle
+}
+
+pub flow double_epsilon(
+  x: F64 at sample,
+  @param(min: F64.EPSILON * 2251799813685248.0, max: F64.EPSILON * 4503599627370496.0, default: 0.5 + 0.25)
+  level: F64 at block,
+) -> F64 at sample {
+  x * level
+}
+
+pub flow unsigned_range(
+  x: F32 at sample,
+  @param(min: U8.MIN, max: U8.MAX, default: U8.MAX / 2, step: U8.MAX / 51)
+  n: U8 at block,
+) -> F32 at sample {
+  x * (n as F32)
+}
+
+pub flow signed_range(
+  x: F32 at sample,
+  @param(min: I8.MIN, max: I8.MAX, default: -(I8.MAX - 100))
+  n: I8 at block,
+) -> F32 at sample {
+  x * (n as F32)
+}
+
+pub flow wide_unsigned(
+  x: F32 at sample,
+  @param(min: 0, max: U32.MAX, default: U32.MAX / 2)
+  n: U32 at block,
+) -> F32 at sample {
+  if n > 0 { x } else { 0.0 }
+}
+
+pub flow negations(
+  x: F32 at sample,
+  @param(min: -COUNT, max: -(-COUNT), default: 0)
+  n: I32 at block,
+  @param(min: -0.0, max: -(LOW) / 6.0, default: -(-0.0))
+  level: F32 at block,
+) -> F32 at sample {
+  if n > 0 { x * level } else { 0.0 }
+}
+
+pub flow untaken_branches(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: if FAST { 4 } else { 5 / ZERO })
+  n: U8 at block,
+  @param(min: 0, max: 100, default: match MODE { 1 => 10, 2 => 20, _ => panic("mode") })
+  m: U8 at block,
+) -> F32 at sample {
+  x * (n as F32) * (m as F32)
+}
+
+pub flow block_values(
+  x: F32 at sample,
+  @param(min: 0.0, max: {
+    let hi = HIGH
+    hi / 2.0
+  }, default: {
+    let a = 1.5
+    let b = a * 2.0
+    b + 0.5
+  })
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}
+
+pub flow bool_values(
+  x: F32 at sample,
+  @param(default: !false)
+  on: Bool at block,
+  @param(default: !OFF, label: "Pass")
+  pass: Bool at block,
+  @param(default: !true || OFF, unit: "flag")
+  mute: Bool at block,
+) -> F32 at sample {
+  if on && pass && !mute { x } else { 0.0 }
+}
+
+pub flow all_text_keys(
+  x: F32 at sample,
+  @param(id: "tone", label: "Tone", scale: "log", unit: "Hz", step: STEP, default: 440.0, max: 2000.0, min: 20.0)
+  freq: F32 at block,
+) -> F32 at sample {
+  x * freq
+}
+
+pub flow depth_128(
+  x: F32 at sample,
+  @param(min: 0.0, max: 200.0, default: F32.round_from(dive(127)))
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}
+
+pub flow closure_and_generic(
+  x: F32 at sample,
+  @param(min: 0.0, max: first_of(9.0, 1.0), default: (fn(v: F32) -> F32 { v + 1.0 }).(0.5))
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}

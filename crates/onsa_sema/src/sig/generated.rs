@@ -419,8 +419,10 @@ impl<'p> Sema<'p> {
                 // diagnostic, is not read (§6.5: as the arguments of an
                 // attribute in excess).
                 // S-1121: its other E0809 are not reported either.
-                let param =
-                    attr.filter(|_| !unfit).and_then(|a| self.lower_param_attr(cx, h.flow, a, clock, (ty, span)));
+                let param = attr.filter(|_| !unfit).and_then(|a| {
+                    let name = self.flow_def(h.flow).inputs[k].name.clone();
+                    self.lower_param_attr(cx, (h.flow, &name), a, clock, (ty, span))
+                });
                 // R-489: nor is the `@param` it must have.
                 if attr.is_none() && !unfit {
                     self.check_exported_input(h.flow, k);

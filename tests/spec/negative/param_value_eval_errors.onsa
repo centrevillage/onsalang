@@ -1,0 +1,156 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§6.6", "§12.5", "§3.4", "§18.1"]
+
+// W9-14 D1/t, S-131, S-87, S-237 (spec §6.6: "コンパイル時の評価（定数式、`const` の初期化式、`@param` の値）が panic すると（溢れ、ゼロ除算、添字の範囲外、`unwrap` の失敗、
+// `panic(...)` など）、その式の位置で E0419"; §11.7: the evaluation of the values of `@param`; §12.5: "入口ごとに手数の上限 1,048,576（2^20）も持ち、超えると入口の式の位置の E0419"):
+// a value of a numeric key of `@param` that panics is E0419 at the value, in each key (`min`, `max`, `default`, `step`), whatever panics: a division by zero, an overflow, an index that is
+// out of the range, a `panic` in a function that the value calls, and the steps that pass the limit. The call depth that passes 128 is in const_depth_flow.onsa. The line of the mark is the value's
+// (the attribute is on one line). One error for each value: a flow of two inputs whose values both panic has two. A `const` that panics is E0419 at its initializer once, whoever reads it, and the
+// values that read it have no diagnostic of their own (§18.1: "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"). The values that do not panic are the last flows.
+
+priv const ZERO: U8 = 0
+
+priv const IDX: U32 = 3
+
+priv const TABLE: [U8; 3] = [1, 2, 3]
+
+priv const BAD: U8 = 9 / ZERO   //~ E0419
+
+priv fn fail() -> U8 {
+  panic("no")
+}
+
+priv fn fail_float() -> F32 {
+  panic("no")
+}
+
+priv fn deep_fail(n: U8) -> U8 {
+  if n == 0 {
+    fail()
+  } else {
+    deep_fail(n - 1)
+  }
+}
+
+priv fn count_for(limit: U32) -> U32 {
+  var s: U32 = 0
+  for i in 0 ..< limit {
+    s = i
+  }
+  s
+}
+
+// ---- each key
+
+pub flow default_divides_by_zero(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: 9 / ZERO)           //~ E0419
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow min_panics_in_a_function(
+  x: F32 at sample,
+  @param(min: fail(), max: 10, default: 5)             //~ E0419
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow max_panics_in_a_float(
+  x: F32 at sample,
+  @param(min: 0.0, max: fail_float(), default: 1.0)    //~ E0419
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}
+
+pub flow step_panics_in_a_nested_call(
+  x: F32 at sample,
+  @param(min: 0, max: 100, default: 5, step: deep_fail(3)) //~ E0419
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+// ---- what panics
+
+pub flow index_out_of_the_range(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: TABLE[IDX])         //~ E0419
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow negation_overflows(
+  x: F32 at sample,
+  @param(min: -(-2147483648), max: 10, default: 1)     //~ E0419
+  n: I32 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow sum_overflows(
+  x: F32 at sample,
+  @param(min: 0, max: I8.MAX + 1, default: 1)          //~ E0419
+  n: I8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow steps_pass_the_limit(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: count_for(3000000)) //~ E0419
+  n: U32 at block,
+) -> F32 at sample {
+  x
+}
+
+// ---- two values that panic in one flow: two errors
+
+pub flow two_inputs_panic(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: 9 / ZERO)           //~ E0419
+  a: U8 at block,
+  @param(min: fail(), max: 10, default: 5)             //~ E0419
+  b: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+// ---- a constant that panics is one error, at its initializer, and its readers have none
+
+pub flow reads_it_in_two_keys(
+  x: F32 at sample,
+  @param(min: BAD, max: 10, default: BAD)
+  n: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+pub flow reads_it_in_an_expression(
+  x: F32 at sample,
+  @param(min: 0, max: BAD + 1, default: 2)
+  n: U8 at block,
+  @param(min: 0, max: 10, default: if BAD > 1 { 2 } else { 3 })
+  m: U8 at block,
+) -> F32 at sample {
+  x
+}
+
+// ---- the controls: no panic
+
+pub flow right_values(
+  x: F32 at sample,
+  @param(min: 0, max: 10, default: TABLE[IDX - 1])
+  n: U8 at block,
+  @param(min: -(-2147483647), max: 2147483647, default: 1)
+  m: I32 at block,
+  @param(min: 0, max: I8.MAX, default: 1, step: 2 - 1)
+  k: I8 at block,
+) -> F32 at sample {
+  x
+}

@@ -1,0 +1,31 @@
+// onsa.toml
+// [test]
+// spec = ["§2.3", "§11.7", "§18.1"]
+// fixes = 1
+// [[test.fix]]
+// at = "18:7"
+// code = "E0320"
+// candidate = 1
+// clean = true
+
+// W4-04 U9, S-82, R-87 (5): the value of a key of `@param` is an expression of the rule of a `const`
+// initializer, and it may be the name of a constant (§11.7, so that the range is written once for the
+// attribute and for the body). So the name of a constant in `@param` is
+// a use, and the one candidate of an E0320 on the constant renames the declaration and the uses in
+// the keys `min`, `max` and `default` of two inputs, and in the body, and the file is clean after it
+// (`clean`).
+
+const LOWEST_GAIN: F32 = 0.0 //~ E0320
+
+const HIGHEST_GAIN: F32 = 1.0
+
+pub flow voice(
+  x: F32 at sample,
+  @param(min: LOWEST_GAIN, max: HIGHEST_GAIN, default: LOWEST_GAIN)
+  gain: F32 at block,
+  @param(min: LOWEST_GAIN, max: 2.0, default: 1.0)
+  boost: F32 at block,
+) -> F32 at sample {
+  let floor = gain + LOWEST_GAIN
+  x * floor * boost
+}

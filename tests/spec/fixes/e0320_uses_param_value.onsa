@@ -3,7 +3,7 @@
 // spec = ["§2.3", "§11.7", "§18.1"]
 // fixes = 1
 // [[test.fix]]
-// at = "19:7"
+// at = "18:7"
 // code = "E0320"
 // candidate = 1
 // clean = true
@@ -13,8 +13,7 @@
 // attribute and for the body). So the name of a constant in `@param` is
 // a use, and the one candidate of an E0320 on the constant renames the declaration and the uses in
 // the keys `min`, `max` and `default` of two inputs, and in the body, and the file is clean after it
-// (`clean`). Today a constant in `@param` is the E0809 "must be a numeric literal" (R-216, S-632),
-// so this case waits for the check of the values of `@param`.
+// (`clean`).
 
 const lowest_gain: F32 = 0.0 //~ E0320
 

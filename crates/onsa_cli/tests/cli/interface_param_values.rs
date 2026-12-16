@@ -14,7 +14,7 @@
 //!   The attribute is the `param` object of the input in the JSON as it is today.
 //!
 //! Not asked: the rest of the text of a line, the other keys of the JSON, and what `interface` shows of a value that is not a literal
-//! (the values that are names are E0200 until W9-03).
+//! (`tests/spec/flow_semantics/param_value_exprs.onsa`).
 
 use crate::test_support::{Dir, ONSA};
 use serde_json::Value;
