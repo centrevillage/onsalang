@@ -564,7 +564,8 @@ fn heavy_measure_the_stack_of_calls_and_levels() {
 #[test]
 fn the_safety_net_stops_with_an_internal_error() {
     on_stack(|| {
-        let m = recursion_under_additions(0);
+        // Only the fallback still uses the native stack per call.
+        let m = recursion_under(Level::ArrayIndex, 4);
         let interp = Interp::new(&m);
         let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (16 << 10), || {
             internal_error_of(|| interp.call(FnId(0), vec![Value::U32(crate::MAX_CALL_DEPTH)]))
@@ -704,8 +705,8 @@ fn a_const_counts_from_zero_wherever_it_is_read() {
 fn an_internal_error_leaves_the_interpreter_as_it_was() {
     on_stack(|| {
         let mut m = consts_of_recursion(&[crate::MAX_CALL_DEPTH - 1]);
-        // Each call of `f` under 64 additions: about 18 K.
-        m.fns[0] = recursion_under_additions(64).fns.remove(0);
+        // Keep the recursion on the fallback to exercise the safety net.
+        m.fns[0] = recursion_under(Level::ArrayIndex, 64).fns.remove(0);
         let interp = Interp::new(&m);
         // Stop in the initializer, then retry on the full stack.
         let message = onsa_diag::stack::with_stack_left(crate::STACK_RESERVE + (512 << 10), || {
@@ -1490,6 +1491,7 @@ mod const_chain;
 mod drops;
 mod exits;
 mod fn_values;
+mod machine;
 mod pick;
 mod unset;
 

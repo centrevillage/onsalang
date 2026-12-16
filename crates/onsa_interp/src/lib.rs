@@ -24,6 +24,7 @@
 mod calls;
 pub mod consts;
 mod exec;
+mod machine;
 mod numeric;
 mod place;
 mod prim;
@@ -330,7 +331,7 @@ impl<'m> Interp<'m> {
     pub fn call(&self, fn_: FnId, args: Vec<Value>) -> Result<Value, Failure> {
         let site = self.m.fn_(fn_).span;
         let args = args.into_iter().map(ArgVal::Val).collect();
-        self.enter(site, || self.run_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
+        self.enter(site, || self.machine_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
     }
 
     /// Call with an `inout` first argument held in `state` (flows: `process(inout s, ...)`).
@@ -338,7 +339,7 @@ impl<'m> Interp<'m> {
         let mut args = vec![ArgVal::Place(PlaceRef { root: state.clone(), projs: Vec::new() })];
         args.extend(rest.into_iter().map(ArgVal::Val));
         let site = self.m.fn_(fn_).span;
-        self.enter(site, || self.run_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
+        self.enter(site, || self.machine_body(fn_, args)).map_err(|s| Self::failure_of(s, site))
     }
 
     /// Evaluate a single initializer from outside (§12.5).

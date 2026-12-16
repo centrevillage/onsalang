@@ -31,7 +31,7 @@ impl<'m> Interp<'m> {
 
     /// A statement. Each kind with locals of its own is a function (R-05).
     /// `paired`: whether it is the `Drop` of an overwrite (`walk::overwritten`).
-    fn exec(&self, f: &mut Frame, s: &Stmt, paired: bool) -> R<()> {
+    pub(super) fn exec(&self, f: &mut Frame, s: &Stmt, paired: bool) -> R<()> {
         match &s.kind {
             StmtKind::Let(l, e) => self.exec_let(f, *l, e),
             StmtKind::Assign(p, e) => self.exec_assign(f, p, e, s.span),
@@ -151,6 +151,10 @@ impl<'m> Interp<'m> {
             return self.write(&r, v, span);
         }
         let v = self.eval(f, e)?;
+        self.assign(f, p, v, span)
+    }
+
+    pub(super) fn assign(&self, f: &mut Frame, p: &Place, v: Value, span: Span) -> R<()> {
         // A whole local gone (moved or dropped) is defined again, as by a
         // `let`; one taken by a path is whole again.
         if let Place::Local(l) = p {
@@ -249,11 +253,15 @@ impl<'m> Interp<'m> {
     /// by address ([`Mode::by_address`]), in the normal form, and an `inout`
     /// always (written through, a span too).
     fn eval_arg(&self, f: &mut Frame, mode: Mode, e: &Expr) -> R<ArgVal> {
-        let by_place = mode == Mode::Inout || (self.m.form == Form::Normal && mode.by_address(&self.m.tys, e.ty));
-        match e.as_place().filter(|_| by_place) {
+        match self.arg_place(mode, e) {
             Some(p) => Ok(ArgVal::Place(self.resolve_place(f, &p, e.span)?)),
             None => Ok(ArgVal::Val(self.eval(f, e)?)),
         }
+    }
+
+    pub(super) fn arg_place(&self, mode: Mode, e: &Expr) -> Option<Place> {
+        let by_place = mode == Mode::Inout || (self.m.form == Form::Normal && mode.by_address(&self.m.tys, e.ty));
+        if by_place { e.as_place() } else { None }
     }
 
     /// The values of `xs`, in order.
@@ -468,7 +476,7 @@ impl<'m> Interp<'m> {
     }
 
     #[inline(never)]
-    fn eval_local(&self, f: &Frame, l: LocalId, span: Span) -> R<Value> {
+    pub(super) fn eval_local(&self, f: &Frame, l: LocalId, span: Span) -> R<Value> {
         let r = self.local_place(f, l, span)?;
         self.read(&r, span)
     }
