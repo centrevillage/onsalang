@@ -153,6 +153,7 @@ panic_messages = false
 
 [targets.daisy.memory]
 bulk = true             # @mem(bulk) の遅延線を bulk 領域へ（§12.4）
+hot_section = ".data"   # 任意。@mem(hot) の定数を置く節（§12.4）
 fast_budget = 262144    # 任意。export する flow の fast 領域がこれを超えたらビルドで E0820
 
 [targets.daisy.bind]
@@ -166,7 +167,7 @@ fast_budget = 262144    # 任意。export する flow の fast 領域がこれ�
 3. 提供する handler の集合（`provides`）。`Alloc` を含むかどうかで、ヒープの有無が決まる
 4. `target` 宣言の割り当て（`bind`）
 5. エントリの種類（`exe`, `clap`, `vst3`, `au`, `wasm-worklet`, `staticlib`, `source`）
-6. メモリの設定（`bulk`、`fast_budget` / `bulk_budget`、`main_frame`）と panic の設定（`poison` / `trap` / `reset` / `halt`、§9.2）、コンパイラフラグ（§13.4）
+6. メモリの設定（`bulk`、`hot_section`、`fast_budget` / `bulk_budget`、`main_frame`）と panic の設定（`poison` / `trap` / `reset` / `halt`、§9.2）、コンパイラフラグ（§13.4）
 
 マニフェストに書ける表とキーは、次の表で全てである。一覧に無い表とキーは E1102（§18.1）。仕様にあってこの版のコンパイラが未対応のもの（`kind` の `clap`、`lang` の `js`、std 以外の依存、`main_frame` など）は、使った位置で E0200 になり、黙って無視されない。既定の値を書いた項目（`main_frame = "stack"`、`memory.bulk = false`）は、この版の動きと同じなので E0200 にしない。
 ターゲットに属する値（`kind`、`lang`、`main_frame` など）の E0200 は、そのターゲットのビルドと `--target` を取るコマンドで出す（未対応のターゲットがあっても、`check` と `test` は止まらない）。std 以外の依存の E0200 は、全てのコマンドに効くので、マニフェストの検査で出す。
@@ -188,6 +189,7 @@ fast_budget = 262144    # 任意。export する flow の fast 領域がこれ�
 | | `panic_messages` | 真偽値。既定は `true`（§9.2） |
 | | `main_frame` | `"stack"`（既定）、`"static"`（§12.5） |
 | `[targets.<名前>.memory]` | `bulk` | 真偽値。既定は `false`（§12.4） |
+| | `hot_section` | C の節の名前（`".data"` など）。任意（§12.4）。起動時に初期値が書き込まれる節でなければならない（コンパイラは確かめない） |
 | | `fast_budget`、`bulk_budget` | バイト数。任意 |
 | `[targets.<名前>.bind]` | `"<モジュール>"` | 実装モジュールの経路（§15.2） |
 | `[[plugin]]` | `flow` | 必須。プラグインにする flow の経路で、`@export` を付けた flow でなければ E1103（§14.3）。名指した名前の E0320 は候補なし（§2.3） |
