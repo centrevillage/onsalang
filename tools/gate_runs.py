@@ -8,7 +8,8 @@ for the lock), `items` ({name: [status, seconds]}), `tree` (the git tree the ite
 `repo.tree_hash`: the whole of a worktree, `narrowing.SWEPT` of the main tree; null when it changed
 while they ran or cannot be made), in a worktree `code_tree` (the hash of its `narrowing.SWEPT`,
 null with `tree`: `tools/work.py patch` tells a change of the documents after the check from one of
-the code and the cases, X-1 U5) and `tree_changed`. The next shard of a sweep follows the last
+the code and the cases, X-1 U5) and `tree_changed`. Optional `fmt_diff` lists the fmt items
+that checked the diff across all shards. The next shard of a sweep follows the last
 sweep of the same K (`next_shard`); a run that stopped half way writes no line, so its shard
 runs again. A whole run (`whole`, `stage-end …`) of a clean tree counts as every shard, and a run
 whose tree changed counts as none (`_sweeps`). A worktree keeps its own history, `--quick` too, for `tools/work.py patch` (X-1 U3);
@@ -78,7 +79,8 @@ def at_start(root):
             "dirty": bool(narrowing.git(root, "status", "--porcelain").strip())}  # fmt: skip
 
 
-def record(root, form, works, items, verdict, seconds, tree=None, tree_changed=False, start=None, code_tree=None):
+def record(root, form, works, items, verdict, seconds, tree=None, tree_changed=False, start=None, code_tree=None,
+           fmt_diff=()):
     """Add the line of a run (`start`: `at_start` before the items; else taken now; `code_tree` in a
     worktree only); the reason it cannot (a str), or None."""
     try:
@@ -88,6 +90,8 @@ def record(root, form, works, items, verdict, seconds, tree=None, tree_changed=F
             "form": form, "works": list(works), "verdict": verdict, "seconds": round(seconds, 1), "items": items,
             "tree": None if tree_changed else tree, "tree_changed": tree_changed,
         }  # fmt: skip
+        if fmt_diff:
+            row["fmt_diff"] = list(fmt_diff)
         if code_tree is not None:
             row["code_tree"] = None if tree_changed else code_tree
         path = Path(root) / HISTORY
@@ -144,6 +148,25 @@ def _sweeps(rows, k):
         elif whole_run(row):
             out += [(i, row) for i in range(k)]
     return out
+
+
+def fmt_passes(rows, name, k):
+    """Newest clean PASS per shard, newest first. A failed diff could belong to any shard."""
+    passed = {}
+    for shard, row in reversed(_sweeps(rows, k)):
+        items = row.get("items")
+        status = items.get(name) if isinstance(items, dict) else None
+        if not isinstance(status, list) or row.get("dirty"):
+            continue
+        if status[:1] == ["FAIL"]:
+            break
+        if status[:1] == ["PASS"] and isinstance(row.get("commit"), str) and row["commit"]:
+            diff = row.get("fmt_diff")
+            for i in range(k) if isinstance(diff, list) and name in diff else (shard,):
+                passed.setdefault(i, row["commit"])
+            if len(passed) == k:
+                return passed
+    return {}
 
 
 def next_shard(rows, k):

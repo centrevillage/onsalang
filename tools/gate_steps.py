@@ -31,19 +31,21 @@ The forms of a run (X-1; `tools/gate.py` builds the arguments):
   heavy ones whole;
 - the work check (`--work ID`) narrows the items with `narrows` (`--changed-since
   auto --sample SAMPLE --salt <the first ID>`, `tools/narrowing.py`), also when the diff
-  touches their tools (the note names the tool: the sweeps run it whole), runs an item
+  touches their tools. With the syntax side unchanged, fmt-props takes just the diff
+  and tests/spec/fmt (no sample or codes). A work check runs an item
   with `touches` only when the diff touches those places other than its `touches_except`
   (the self-test: `tools/` other than SELFTEST_UNREAD, the data it does not read), and
   passes `--changed-since auto` to an item with `picks` (the self-tests the diff reads);
 - the sweep (`--sweep`, the main tree only) runs `save-base`, the `static` items,
   the next of the SHARDS shards of the items with `narrows` (`--shard k/K`), and the
   items with `sweep`, but an item with `touches` only when its places changed since its
-  last clean PASS in the history (`gate.read_since`);
+  last clean PASS in the history (`gate.read_since`). Once both shards of a fmt item
+  passed with this syntax, it takes only the changed sources. Fuzz keeps the shard;
 - `--only NAMES` runs the items named (`static`: the static items) in the form of
   the other options.
 The work check warns past BUDGET_WORK seconds, a sweep past BUDGET_SWEEP. The
-narrowed runs keep the cap of the codes of the tools (`narrowing.CODE_CAP`, filled
-by a hash from the codes over it): the gate passes none. An item with `parent=True` exits PARENT when what is left waits
+narrowed runs with a sample keep the tools' cap of the codes (`narrowing.CODE_CAP`).
+An item with `parent=True` exits PARENT when what is left waits
 for the parent (in a worktree, the marks of `tools/gap_marks.py` to register; the documents changed
 after the last docs check, `docs.py due`): status PARENT, not a failure.
 """
@@ -67,6 +69,17 @@ PARENT = 3  # the exit of an item whose findings wait for the parent (M-5): not 
 # The tools of the narrowable items: the note of a work check whose diff touches them names them.
 FUZZ_TOOLS = ("tools/fuzz.py", "tools/batch.py", "tools/narrowing.py")
 FMT_TOOLS = ("tools/fmt_props.py", "tools/batch.py", "tools/narrowing.py")
+# The single-file commands (including their entry through onsa_cases --serve), the tools
+# fmt_props.py imports and what lists the cases: a change of one can change any input.
+SYNTAX = (*FMT_TOOLS, "tools/fuzz.py", "tools/repo.py", "tools/pending.py", "tools/builtin_names.py",
+          "crates/onsa_tests/src/case.rs", "crates/onsa_tests/src/fragment.rs", "crates/onsa_driver/src/manifest/",
+          "rust-toolchain.toml", "Cargo.lock", "Cargo.toml", "crates/onsa_syntax/", "crates/onsa_diag/",
+          "crates/onsa_cli/src/", "crates/onsa_sema/src/lib.rs", "crates/onsa_driver/src/lib.rs",
+          "crates/onsa_driver/src/file_commands.rs", "crates/onsa_driver/src/input.rs",
+          "crates/onsa_driver/src/internal.rs", "crates/onsa_driver/src/reduce.rs",
+          "crates/onsa_tests/src/bin/onsa_cases.rs", "crates/onsa_tests/src/serve.rs",
+          "crates/onsa_tests/src/single_files.rs")
+SYNTAX_EXCEPT = ("crates/onsa_diag/src/codes.rs", "crates/onsa_diag/src/unsupported.rs", "crates/onsa_diag/explain/")
 # The data under tools/ the self-test does not read: a diff in tools/ that touches only these does not run it in a
 # work check (X-1 U10). The self-test writes its own table of the allowed names; `builtin-names` checks the real one.
 SELFTEST_UNREAD = ("tools/builtin_names.toml",)

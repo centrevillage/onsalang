@@ -402,6 +402,93 @@ class GateForms(GateRun):
                      "only the warnings and the last line (the verdict) come after them"):
             self.assertIn(part, text)
 
+    def test_fmt_of_a_work(self):
+        props = fake("fmt-props", narrows=gate_steps.FMT_TOOLS, slow=True)
+        cst = fake("fmt-cst", narrows=gate_steps.FMT_TOOLS, slow=True, not_in_work=True)
+        steps = [props, cst, fake("test")]
+        work = ["--work", "W3-07"]
+        for p in ("crates/onsa_diag/src/codes.rs", "crates/onsa_diag/src/unsupported.rs",
+                  "crates/onsa_diag/explain/E0010.md", "crates/onsa_core/src/lib.rs", "tests/spec/a.onsa"):
+            self.repo.write(p, "E0010")
+        out = self.run_main(work, steps)[1]
+        self.assertIn("syntax side unchanged since " + narrowing.merge_base(self.root)[:7], out)
+        self.assertEqual(self.argv_of(props.name), ["--changed-since", "auto", "--code-cap", "0"])
+        self.assertFalse(self.ran(cst.name))
+        self.assertEqual(self.argv_of("test"), [""])
+        for p in ("crates/onsa_syntax/src/lib.rs", "crates/onsa_diag/src/lib.rs", "crates/onsa_cli/src/lib.rs",
+                  "crates/onsa_driver/src/file_commands.rs", "crates/onsa_sema/src/lib.rs", "crates/onsa_tests/src/serve.rs",
+                  "crates/onsa_tests/src/case.rs", "tools/fuzz.py", "tools/repo.py", "tools/pending.py",
+                  "rust-toolchain.toml", "Cargo.toml", "Cargo.lock", *gate_steps.FMT_TOOLS):
+            form = gate.Form(works=("W3-07",), changed={p})
+            self.assertIn("--sample", gate._narrowing(props, form)[0], p)
+        only = ["--only", "fmt-props,fmt-cst"]
+        for args, argv in (([], [""]), (["--stage-end", "W3"], [""]), (only, [""]),
+                           ([*work, *only], ["--changed-since", "auto", "--code-cap", "0"])):
+            self.forget()
+            self.run_main(args, steps)
+            for step in (props, cst):
+                self.assertEqual(self.argv_of(step.name), argv)
+        self.forget()
+        self.run_main(["--quick"], steps)
+        self.assertFalse(self.ran(props.name) or self.ran(cst.name))
+        self.assertTrue(self.ran("test"))
+
+    def test_fmt_between_shards(self):
+        steps = [fake("fuzz", narrows=gate_steps.FUZZ_TOOLS),
+                 *(fake(n, narrows=gate_steps.FMT_TOOLS) for n in ("fmt-props", "fmt-cst"))]
+
+        def sweep(i):
+            self.forget()
+            code, out = self.run_main(["--sweep"], steps)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.argv_of("fuzz"), ["--shard", f"{i}/2"])
+            self.assertIn(f"sweep: next {1 - i}/2", out)
+            return out
+
+        first = git_in(self.root, "rev-parse", "HEAD").strip()
+        sweep(0)  # no history
+        self.assertEqual(self.argv_of("fmt-props"), ["--shard", "0/2"])
+        path = next(p for i in range(100) if narrowing.in_shard(p := f"tests/spec/{i}.onsa", (0, 2)))
+        self.repo.write(path, "new")
+        git_in(self.root, "add", path)
+        git_in(self.root, "commit", "-qm", "case of shard 0 after its PASS")
+        sweep(1)  # only shard 0 passed, shard 1 does not see the new case
+        self.assertEqual(self.argv_of("fmt-cst"), ["--shard", "1/2"])
+        self.assertIn(first[:7], sweep(0))
+        for name in ("fmt-props", "fmt-cst"):
+            self.assertEqual(self.argv_of(name), ["--changed-since", first, "--code-cap", "0"])
+            last = self.history()[-1]["commit"]
+            self.assertEqual(gate_runs.fmt_passes(self.history(), name, 2), {0: last, 1: last})
+        self.assertIn("SKIPPED fmt-props", sweep(1))
+        self.assertFalse(self.ran("fmt-cst"))
+        self.repo.write("crates/onsa_syntax/src/lib.rs", "changed")
+        sweep(0)
+        self.assertEqual(self.argv_of("fmt-props"), ["--shard", "0/2"])
+
+    def test_fmt_needs_two_clean_passes_with_this_syntax(self):
+        step = fake("fmt-props", narrows=gate_steps.FMT_TOOLS)
+        a, b = ({"form": f"sweep {i}/2", "commit": c, "items": {step.name: ["PASS", 1]}}
+                for i, c in enumerate(("a", "b")))
+
+        def check(rows, changes):
+            form = gate.Form(sweep=(gate_runs.next_shard(rows, 2), 2))
+            with mock.patch.object(narrowing, "changed_paths", side_effect=changes):
+                gate.read_since([step], form, self.root, rows)
+            self.assertIsNone(gate._skipped(step, None, form))
+            self.assertEqual(gate._narrowing(step, form)[0][0], "--shard")
+
+        check([a, b], [set(), {"Cargo.lock"}])  # only the more recent PASS has this syntax
+        check([a, b], narrowing.NarrowError("missing commit"))
+        for bad in (dict(dirty=True), dict(tree_changed=True), dict(form="work W3-07"), dict(form="sweep 1/3")):
+            check([a, {**b, **bad}], [])
+        failed = {**a, "items": {step.name: ["FAIL", 1]}}
+        check([a, b, failed], [])
+        check([a, b, failed, b], [])
+        # Reverting a change between passes can leave a path missing from the older diff.
+        paths = [next(p for i in range(100) if narrowing.in_shard(p := f"tests/{i}.onsa", (s, 2))) for s in range(2)]
+        check([a, b], [{paths[1]}, {paths[0]}])
+        self.assertEqual(gate_runs.fmt_passes([{**a, "form": "stage-end W3"}], step.name, 2), {0: "a", 1: "a"})
+
     def test_the_work_check_narrows_the_heavy_items(self):
         steps = [fake("fz", narrows=("tools/fuzz.py", "tools/narrowing.py")), fake("st", touches=("tools/",)),
                  fake("plain")]  # fmt: skip

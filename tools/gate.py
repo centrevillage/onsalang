@@ -15,7 +15,8 @@ summary. Exit 0 if every item passes, 1 if one fails, 2 on a usage error.
                 `until` names), narrows
                 the heavy items to the seeds of the diff and a sample salted with
                 the first ID (also when the diff touches their tools: the sweeps
-                run them whole), and runs the self-tests the diff reads only when
+                run them whole). If the syntax side is unchanged, fmt-props takes
+                only the changed sources and tests/spec/fmt. Runs the self-tests the diff reads only when
                 it touches `tools/` other than the data they do not read
                 (`gate_steps`: the forms; X-1).
 --stage-end W3  also fails when `tests/pending.toml` still has entries whose
@@ -29,7 +30,8 @@ summary. Exit 0 if every item passes, 1 if one fails, 2 on a usage error.
 --sweep         the main tree only: saves the base binaries, runs the static
                 items, the self-test (unless `tools/` is as at its last clean PASS)
                 and the next shard of the heavy items (the history, `gate_runs`).
-                Its last line is `gate (sweep k/K): ...`.
+                A fmt item takes only changed sources once every shard passed
+                with this syntax. Its last line is `gate (sweep k/K): ...`.
 --only NAMES    runs the items named (`a,b`; `static`: the static items) as the
                 other options would; the last line is `gate (only): ...`.
 --save-base     the main tree only: copies the binaries of HEAD to
@@ -117,7 +119,9 @@ class Form:
     only: tuple = None  # the names given to `--only`
     changed: frozenset = None  # the paths the diff touches, when a work check read them
     diff_error: str = None  # why it could not
-    # in a sweep, per item with `touches`: (the paths changed since its last clean PASS or None, the reason
+    base: str = None  # the merge base of a work check
+    fmt_base: dict = field(default_factory=dict)  # sweep: the PASS to compare with, per fmt item
+    # in a sweep, per item with `touches` or a skipped fmt item: (paths since its last clean PASS or None, the reason
     # of its skip, the note of its run; `read_since`)
     since: dict = field(default_factory=dict)
 
@@ -235,6 +239,11 @@ def _in_form(step, form, named):
     return not step.sweep_only
 
 
+def syntax_changed(paths):
+    return any(narrowing.under(p, gate_steps.SYNTAX) and not narrowing.under(p, gate_steps.SYNTAX_EXCEPT)
+               for p in paths)
+
+
 def _narrowing(step, form):
     """The options of a heavy item in this form, and the note of how it runs."""
     if step.picks and form.work:  # the self-tests the diff reads (S2), all when it is not known
@@ -244,6 +253,14 @@ def _narrowing(step, form):
         return [], form.since.get(step.name, (None, None, ""))[2]
     if not step.narrows:
         return [], ""
+    if step.narrows == gate_steps.FMT_TOOLS:
+        if step.name in form.fmt_base:
+            base = form.fmt_base[step.name]
+            return ["--changed-since", base, "--code-cap", "0"], (
+                f"the diff alone: the syntax side unchanged since both shards passed (from {base[:narrowing.SHORT]})")
+        if form.work and form.base and form.changed is not None and not syntax_changed(form.changed):
+            return ["--changed-since", "auto", "--code-cap", "0"], (
+                f"the diff and tests/spec/fmt: the syntax side unchanged since {form.base[:narrowing.SHORT]}")
     if form.sweep is not None:
         return ["--shard", f"{form.sweep[0]}/{form.sweep[1]}"], f"shard {form.sweep[0]}/{form.sweep[1]}"
     if not form.work:
@@ -268,7 +285,7 @@ def _skipped(step, entry, form, named=None):
         return f"listed until {entry.until}: runs with --work {entry.until} or --stage-end"
     if step.touches and form.work and named is None and form.changed is not None and _untouched(step, form.changed):
         return f"the diff does not touch {_places(step)}"
-    if step.touches and form.sweep is not None:
+    if form.sweep is not None:
         return form.since.get(step.name, (None, None, None))[1]
     return None
 
@@ -283,11 +300,42 @@ def _places(step):
     return f"{', '.join(step.touches)}{but}"
 
 
+def _fmt_since(steps, form, root, rows):
+    """Find a single diff covering the outstanding sources of all shards of each fmt item."""
+    k = form.sweep[1]
+    diffs = {}
+    for step in (s for s in steps if s.narrows == gate_steps.FMT_TOOLS):
+        passed = gate_runs.fmt_passes(rows, step.name, k)
+        if not passed:
+            continue
+        try:
+            for commit in passed.values():
+                if commit not in diffs:
+                    diffs[commit] = narrowing.changed_paths(root, commit)
+        except narrowing.NarrowError:
+            continue
+        if any(syntax_changed(diffs[c]) for c in passed.values()):
+            continue
+        # Prefer the latest diff covering every shard's unverified paths. Usually the older
+        # PASS covers both. A revert can leave neither diff sufficient: keep the shard then.
+        needed = {p for i, c in passed.items() for p in diffs[c]
+                  if p.endswith(".onsa") and narrowing.in_shard(p, (i, k))}
+        if not needed:
+            commits = ", ".join(c[:narrowing.SHORT] for c in dict.fromkeys(passed.values()))
+            form.since[step.name] = (None, f"syntax and sources unchanged since their shard PASS at {commits}", "")
+            continue
+        for commit in passed.values():
+            if needed <= diffs[commit]:
+                form.fmt_base[step.name] = commit
+                break
+
+
 def read_since(steps, form, root, rows):
-    """In a sweep, each item with `touches` is skipped when its last clean run (`gate_runs.last_ran`) passed
-    and its places have not changed since that commit (X-1 (1)); else it runs, and its note says why."""
+    """Narrow the fmt items in a sweep. Each item with `touches` is skipped when its last clean run
+    (`gate_runs.last_ran`) passed and its places have not changed since that commit (X-1 (1))."""
     if form.sweep is None:
         return
+    _fmt_since(steps, form, root, rows)
     for step in (s for s in steps if s.touches):
         row = gate_runs.last_ran(rows, step.name)
         if row is None:
@@ -312,7 +360,8 @@ def read_diff(steps, form, root):
     named = form.names(steps)
     if form.work and any(_in_form(s, form, named) and (s.narrows or s.touches) for s in steps):
         try:
-            form.changed = frozenset(narrowing.changed_paths(root, narrowing.merge_base(root)))
+            form.base = narrowing.merge_base(root)
+            form.changed = frozenset(narrowing.changed_paths(root, form.base))
         except narrowing.NarrowError as e:
             form.diff_error = str(e)
 
@@ -598,7 +647,8 @@ def _record(root, form, results, failed, tree):
     seconds = sum(r.seconds for r in results)
     trees, changed, start = tree[0] or {}, tree[1], tree[2]
     error = gate_runs.record(root, form.label(), form.works, items, "FAIL" if failed else "PASS", seconds,
-                             trees.get("tree"), changed, start, code_tree=trees.get("code_tree"))  # fmt: skip
+                             trees.get("tree"), changed, start, code_tree=trees.get("code_tree"),
+                             fmt_diff=form.fmt_base)  # fmt: skip
     return [f"history: cannot write it ({error})"] if error else []
 
 

@@ -148,8 +148,9 @@ meaning.
                        [--sample F --salt ID] [--shard I/K]
 
 The options of `tools/narrowing.py` pick the sources (X-1); a narrowed run
-(`--changed-since`, `--sample`) always has the cases under `tests/spec/fmt`
-(`ALWAYS`), a shard does not. Each source's inputs come from that source
+(`--changed-since`, `--sample`) includes the cases under `tests/spec/fmt`
+(`ALWAYS`), except for the sweep's diff alone (an explicit revision with
+`--code-cap 0` and no sample). A shard does not. Each source's inputs come from that source
 alone, so a narrowed run checks a part of the whole run's inputs.
 
 Exit 0 when every property holds, 1 otherwise, 2 on a usage error (or when
@@ -1308,7 +1309,7 @@ def sources(root, cmd):
 
 
 def run(root, argv, prop, per_kind, version, jobs, cases_cmd, fmt_argv, out=print, target_dir=None,
-        time_budget=TIME_BUDGET, minimize=False, show=20, verbose=False, selection=None):
+        time_budget=TIME_BUDGET, minimize=False, show=20, verbose=False, selection=None, sweep_diff=False):
     """The gate item. `argv` runs the compiler, `fmt_argv` `onsa_cases` (`--serve`, `--fmt`); `selection`
     (`narrowing.Selection`, None for the whole run) picks the sources. Returns the exit code."""
     root = Path(root)
@@ -1327,8 +1328,14 @@ def run(root, argv, prop, per_kind, version, jobs, cases_cmd, fmt_argv, out=prin
     if selection:
         # Each source's inputs depend on that source alone (`inputs_of`): the sources narrow after the list.
         try:
-            picked = narrowing.pick([(s.path, s.text) for s in files], selection, root,
-                                    () if selection.shard else ALWAYS)
+            if selection.code_cap == 0 and selection.sample is None:
+                changed = narrowing.changed_paths(root, selection.changed_since)
+                diff = {s.path for s in files if s.path in changed}
+                always = set() if sweep_diff else {s.path for s in files if narrowing.under(s.path, ALWAYS)}
+                picked = narrowing.Picked(diff | always, {"diff": len(diff), "always": len(always - diff)})
+            else:
+                picked = narrowing.pick([(s.path, s.text) for s in files], selection, root,
+                                        () if selection.shard else ALWAYS)
         except narrowing.NarrowError as e:
             out(f"fmt-props: cannot narrow the sources: {e}")
             return 2
@@ -1371,7 +1378,8 @@ def run(root, argv, prop, per_kind, version, jobs, cases_cmd, fmt_argv, out=prin
     late = sum(1 for r in results if r is None)
     if late:
         problems.append(f"the time budget ({time_budget} s) ran out: {late} of {len(files)} sources did not run")
-    if not ran_sources:
+    # A sweep diff can consist entirely of deleted, non-case or legitimately unread files.
+    if not ran_sources and not (sweep_diff and total and len(skipped) == len(files)):
         problems.append("no source ran")
     failures = [f for r in results if r for f in r[1]]
     ran = sum(r[2] for r in results if r)
@@ -1477,6 +1485,7 @@ def main(argv=None):
         args.root, [str(binary)], args.property, args.per_kind, args.version, args.jobs, repo.CASES_CMD, [str(cases)],
         target_dir=target, time_budget=args.time_budget, minimize=args.minimize, show=args.show,
         verbose=args.verbose, selection=selection,
+        sweep_diff=args.changed_since != "auto" and args.code_cap == 0 and args.sample is None,
     )
 
 

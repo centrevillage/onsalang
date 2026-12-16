@@ -456,6 +456,20 @@ class FmtProps(TempRepo):
                 self.assertIn(f"{whole * picked // 6} inputs from {picked} sources", text)
                 self.assertIn(want, text)
 
+    def test_fmt_when_syntax_is_unchanged(self):
+        paths = ["tests/spec/fmt/f.onsa", "tests/spec/q/a.onsa", "tests/spec/q/b.onsa"]
+        for p in paths:
+            self.repo.write(p, self.SOURCE)
+        listed = [{"path": p, "mode": "check", "files": [{"path": p, "syntax_errors": False}]} for p in paths]
+        for sweep, changed, count in ((False, paths[1:2], 2), (True, paths[1:2], 1), (True, ["deleted.onsa"], 0)):
+            lines = []
+            with mock.patch.object(narrowing, "changed_paths", return_value=changed), \
+                    mock.patch.object(narrowing, "diff_codes", side_effect=AssertionError):
+                code = fmt_props.run(self.repo.root, self.argv, "cst", 1, "t", 2, self.cases_cmd(listed), self.argv,
+                                     out=lines.append, selection=narrowing.Selection("base", 0), sweep_diff=sweep)
+            self.assertEqual(code, 0, lines)
+            self.assertIn(f"picked {count} of 3 sources", lines[0])
+
     def test_the_continuing_symbols_are_read_once_and_checked(self):
         # Read on the main thread from the injected command, before any
         # perturbation; none or an empty list is a usage error (exit 2).
