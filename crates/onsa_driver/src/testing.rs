@@ -64,19 +64,12 @@ pub struct TestFailure {
 }
 
 impl TestFailure {
-    /// The position the text shows (`spec/tools.md` §4, S-893): of `span`
-    /// and `calls`, the innermost out of std, the code that called std. The
-    /// `span` where every position is in std (the body of a test of std).
-    fn shown_at(&self) -> Span {
-        std::iter::once(&self.span).chain(&self.calls).find(|s| !s.file.is_shared()).copied().unwrap_or(self.span)
-    }
-
     /// The lines of the values in the text, indented as the lines of the
     /// message after its first (`spec/tools.md` §4 does not fix their form):
     /// `left: <value>` and `right: <value>`, the names of the JSON.
     pub fn value_lines(&self) -> Vec<String> {
-        let values = self.shown.iter().flat_map(|vs| SHOWN.iter().zip(vs));
-        values.flat_map(|(name, v)| message_lines(&format!("{name}: {v}")).collect::<Vec<_>>()).map(continued).collect()
+        let Some(shown) = &self.shown else { return vec![] };
+        onsa_interp::value_lines(shown).iter().flat_map(|v| message_lines(v)).map(continued).collect()
     }
 }
 
@@ -117,7 +110,7 @@ impl TestReport {
     /// name text> ok` or `test <full name text> failed at <file>:<line>:
     /// <message>`, then a summary. The file and the line are those of the
     /// innermost position out of std of the `span` and the `calls` of the
-    /// JSON record (`TestFailure::shown_at`, S-893). A message of several
+    /// JSON record (`onsa_interp::shown_at`, S-893). A message of several
     /// lines (an `assert` of an expression written on several lines, S-284)
     /// puts its first line on the line of the test and each of the others on
     /// a line of its own, indented, so that every line that starts with
@@ -128,7 +121,7 @@ impl TestReport {
             match &t.failure {
                 None => out.push_str(&format!("test {} ok\n", t.full_name())),
                 Some(f) => {
-                    let at = f.shown_at();
+                    let at = onsa_interp::shown_at(f.span, f.calls.iter().copied());
                     let file = sources.file(at.file);
                     let line = file.line_col(at.start).line;
                     let mut lines = message_lines(&f.message);
@@ -198,10 +191,6 @@ impl TestReport {
         onsa_diag::to_json_document(sources, diagnostics, &Document { tests })
     }
 }
-
-/// The names of the two values of [`TestFailure::shown`], in the JSON and
-/// in the text (§18.1).
-const SHOWN: [&str; 2] = ["left", "right"];
 
 /// The indentation of the lines of a message after its first in the text
 /// (`spec/tools.md` §4 does not fix its width).

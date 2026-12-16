@@ -54,12 +54,7 @@ pub fn evaluate(
             Ok(slot) => {
                 outcomes[i] = Outcome::Value(record(module, &mut table, c, &slot.borrow()));
             }
-            Err(Failure::Panic(p)) => diagnostics.push(Diagnostic::new(
-                Stage::Build,
-                Code::E0419,
-                span,
-                format!("the compile-time evaluation of this `const` panicked (§6.6): {}", p.message),
-            )),
+            Err(Failure::Panic(p)) => diagnostics.push(initializer_panic(c, &p)),
             Err(Failure::Unsupported(u)) => {
                 onsa_diag::internal::bug(Some(u.span), "unsupported use missed before constant evaluation")
             }
@@ -74,6 +69,38 @@ pub fn evaluate(
         module.settle(ConstId(i), outcome);
     }
     (failed, diagnostics)
+}
+
+/// Keep the initializer as the primary position (§6.6), even for a panic
+/// inside a call. Show each distinct position only once (S-1263).
+fn initializer_panic(c: &ConstDef, p: &crate::Panic) -> Diagnostic {
+    let kind = if c.field_default { "field default" } else { "`const`" };
+    let mut d = Diagnostic::new(
+        Stage::Build,
+        Code::E0419,
+        c.span,
+        format!("the compile-time evaluation of this {kind} panicked (§6.6): {}", p.message),
+    );
+    let at = crate::shown_at(p.span, p.calls.iter().map(|call| call.span));
+    if at != c.span {
+        d = d.with_note(at, "panicked here");
+    }
+    if let Some(shown) = &p.shown {
+        for line in crate::value_lines(shown) {
+            d = d.with_rule(line);
+        }
+    }
+    if let Some(call) = p.calls.last()
+        && call.span != c.span
+        && call.span != at
+    {
+        d = d.with_note(call.span, "in this call");
+    }
+    if p.origin == onsa_core::PanicOrigin::StepLimit {
+        let limit = crate::calls::MAX_STEPS;
+        d = d.with_rule(format!("limit: {limit} steps (calls, loop iterations and value elements)"));
+    }
+    d
 }
 
 /// Write children before parents. Packed arrays never allocate an id per element.

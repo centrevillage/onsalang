@@ -677,6 +677,12 @@ impl<'a> Lowerer<'a> {
         !self.a.modules.is_own(self.a.def(id).module)
     }
 
+    fn is_field_default(&self, id: DefId) -> bool {
+        let def = self.a.def(id);
+        matches!(def.kind, DefKind::Const(_))
+            && def.owner.is_some_and(|o| matches!(self.a.def(o).kind, DefKind::Struct(_)))
+    }
+
     /// `dsp.voice.wrap01`, `std.math.exp`, `methods.Point.new`, `voice.voice.init`.
     pub(crate) fn qual_name(&self, id: DefId) -> String {
         let def = self.a.def(id);
@@ -702,8 +708,7 @@ impl<'a> Lowerer<'a> {
                 parts.push(def.name.clone());
                 // A default has the name of its field, which a member of the
                 // type may have too (`Voice.count`, `fn count(self)`).
-                let of_struct = def.owner.is_some_and(|o| matches!(self.a.def(o).kind, DefKind::Struct(_)));
-                if of_struct && matches!(def.kind, DefKind::Const(_)) {
+                if self.is_field_default(id) {
                     parts.push(DerivedFn::Default.name().to_string());
                 }
                 parts.join(".")
@@ -1023,7 +1028,9 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
-        self.m.consts.push(ConstDef::new(name, ty, at, d, init));
+        let mut entry = ConstDef::new(name, ty, at, d, init);
+        entry.field_default = self.is_field_default(d);
+        self.m.consts.push(entry);
         self.const_ids.insert((d, gargs), id);
         Ok(id)
     }

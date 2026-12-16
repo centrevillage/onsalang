@@ -30,13 +30,15 @@ pub struct LocalId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MsgId(pub u32);
 
-/// Where a [`ExprKind::Panic`] comes from: a failed `assert` or another
+/// Where a panic comes from: a failed `assert`, the step limit or another
 /// panic. The message cannot tell them apart (§18.1 promises `assert
 /// <source>` and the `msg` of `panic(msg)`, and messages are shared by text).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PanicOrigin {
     Assert,
     Panic,
+    /// Only during compile-time evaluation (§12.5).
+    StepLimit,
 }
 
 impl PanicOrigin {
@@ -44,7 +46,7 @@ impl PanicOrigin {
     pub fn kind(self) -> &'static str {
         match self {
             PanicOrigin::Assert => "assert",
-            PanicOrigin::Panic => "panic",
+            PanicOrigin::Panic | PanicOrigin::StepLimit => "panic",
         }
     }
 }
@@ -278,6 +280,8 @@ pub struct ConstDef {
     pub span: Span,
     /// The same declaration for all its instances (§6.6).
     pub decl: DefId,
+    /// A field's default expression (§4.4).
+    pub field_default: bool,
     body: ConstBody,
 }
 
@@ -309,7 +313,7 @@ pub struct Deferred {
 
 impl ConstDef {
     pub fn new(name: String, ty: CTy, span: Span, decl: DefId, init: ConstInit) -> Self {
-        Self { name, ty, span, decl, body: ConstBody::Init(init) }
+        Self { name, ty, span, decl, field_default: false, body: ConstBody::Init(init) }
     }
 
     pub fn init(&self) -> Option<&ConstInit> {

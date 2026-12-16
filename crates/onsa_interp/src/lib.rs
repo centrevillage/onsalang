@@ -42,18 +42,13 @@ use place::{ArgVal, PlaceRef};
 pub use std_fns::unsupported;
 pub use value::{ArrayData, Proj, Slot, SpanRef, Value, show, show_as, slot, zero};
 
-/// A panic of the program (spec §9.2, and a call beyond the depth limit of
-/// §12.5) with the position of the instruction that raised it.
+/// A panic (§9.2) or a limit of §12.5, with the position of the instruction that raised it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Panic {
     pub message: String,
     pub span: Span,
-    /// The calls the panic went out of, innermost first, up to the entry of
-    /// the evaluation (the body of a `test`): what `onsa test --json` reports
-    /// as `calls` (spec §18.1, S-233). Reading a `const` is not a call, so the
-    /// calls of its initializer come before the calls around the read, and
-    /// the read itself has no position: the form until W9-03 makes a panic
-    /// of an initializer the E0419 of §6.6.
+    /// The calls the panic went out of, innermost first, up to the entry
+    /// (a test body or an initializer). Reading a `const` is not a call.
     pub calls: Vec<CallSite>,
     /// A failed `assert` (of Core, or of `std.dsp.test.assert_near`) or
     /// another panic: what the message cannot tell (X9-36).
@@ -61,6 +56,18 @@ pub struct Panic {
     /// The `Show` strings of the two values a failed `assert` compared,
     /// each cut when long (§18.1, S-1261).
     pub shown: Option<[String; 2]>,
+}
+
+/// For test output and E0419 (S-893), the innermost position outside
+/// std, or the original position when all are in std.
+pub fn shown_at(span: Span, calls: impl Iterator<Item = Span>) -> Span {
+    std::iter::once(span).chain(calls).find(|s| !s.file.is_shared()).unwrap_or(span)
+}
+
+/// The two values of a failed comparison, already cut (§18.1, S-1261).
+pub fn value_lines(shown: &[String; 2]) -> [String; 2] {
+    let [left, right] = shown;
+    [format!("left: {left}"), format!("right: {right}")]
 }
 
 /// A call a panic went out of ([`Panic::calls`]).

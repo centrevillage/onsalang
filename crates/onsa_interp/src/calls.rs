@@ -10,7 +10,7 @@ use crate::place::{ArgVal, Frame, Loc, PlaceRef};
 use crate::value::{Slot, Value, slot, unset};
 use crate::{CallSite, Failure, Interp, MAX_CALL_DEPTH, R, STACK_RESERVE, Signal, internal, panic};
 
-const MAX_STEPS: u32 = 1 << 20;
+pub(super) const MAX_STEPS: u32 = 1 << 20;
 
 pub(super) enum ConstState {
     Unevaluated,
@@ -281,7 +281,11 @@ pub(super) fn out_of_call(mut e: Box<Failure>, site: Span, callee: Option<FnId>)
 #[cold]
 #[inline(never)]
 fn step_limit(at: Span) -> R<()> {
-    panic(at, format!("the evaluation exceeded the step limit of {MAX_STEPS}"))
+    crate::panic_from(
+        onsa_core::PanicOrigin::StepLimit,
+        at,
+        format!("the evaluation exceeded the step limit of {MAX_STEPS}"),
+    )
 }
 
 /// The panic of a call beyond [`MAX_CALL_DEPTH`] (spec §12.5), at the call.

@@ -471,6 +471,91 @@ mod tests {
         assert_eq!(module.const_u32(onsa_core::ConstId(0)), Some(Ok(4)));
     }
 
+    /// §6.6, §12.5: one E0419 per initializer. The positions below are
+    /// source expressions, including the call into std for unwrap (S-893).
+    #[test]
+    fn initializer_panic_notes() {
+        use onsa_diag::Note;
+
+        let head = "const XS: [U32; 1] = [0]\nconst NONE: Option[U32] = None\n\
+                    const ERR: Result[U32, U32] = Err(0)\n\
+                    fn dive() -> U32 { dive() }\nfn bump(inout n: U32) -> U32 { n = n + 1\n n }\n";
+        let long = |n| format!("[{}{n},...", format!("{n}, ").repeat(39));
+        let fake = r#"panic("the evaluation exceeded the step limit of 1048576")"#;
+        for (body, at, values) in [
+            ("0 - 1", "0 - 1", None),
+            ("1 / 0", "1 / 0", None),
+            ("XS[1]", "XS[1]", None),
+            ("NONE.unwrap()", "NONE.unwrap()", None),
+            (fake, fake, None),
+            ("assert 1 == 2\n 0", "assert 1 == 2", Some(["1".into(), "2".into()])),
+            ("assert [1; 50] == [2; 50]\n 0", "assert [1; 50] == [2; 50]", Some([long(1), long(2)])),
+            (
+                "var n: U32 = 0\n assert bump(inout n) == bump(inout n)\n n",
+                "assert bump(inout n) == bump(inout n)",
+                Some(["1".into(), "2".into()]),
+            ),
+            ("dive()", "dive()", None),
+            // Repeat charges the leaves at the repeated element (Interp::repeat).
+            ("let a: [F32; 1048577] = [0.0; 1048577]\n a.len()", "0.0", None),
+        ] {
+            let f = format!("fn inner() -> U32 {{ {body} }}\n");
+            let recursive = (body == "dive()").then_some("dive()");
+            for (defs, ty, init, call) in [
+                (String::new(), "U32", format!("{{ {body} }}"), recursive),
+                (f.clone(), "U32", "inner()".into(), None),
+                (format!("{f}fn outer() -> U32 {{ inner() }}\n"), "U32", "1 + outer()".into(), Some("outer()")),
+                (format!("fn g[T](x: T) -> U32 {{ {body} }}\n"), "U32", "1 + g(true)".into(), Some("g(true)")),
+                (String::new(), "U32", format!("(fn() -> U32 {{ {body} }}).()"), None),
+                (String::new(), "Result[U32, U32]", format!("ERR.map_err(fn(move x: U32) -> U32 {{ {body} }})"), None),
+                (String::new(), "[U32; 1]", format!("par i in 0 ..< 1 {{ {body} }}"), recursive),
+                (String::new(), "U32", format!("{{ let local: U32 = 1\n let _ = local\n {body} }}"), recursive),
+            ] {
+                let src = format!("{head}{defs}const K: {ty} = {init}\n");
+                let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
+                let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+                assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0419), "{src}: {ds:?}");
+                let d = &ds[0];
+                let span = |pos: usize, s: &str| Span::new(d.span.file, pos as u32, (pos + s.len()) as u32);
+                let last = |s: &str| span(src.rfind(s).unwrap(), s);
+                assert_eq!(d.span, last(&init), "{src}");
+                let site = if recursive.is_some() { span(head.rfind(at).unwrap(), at) } else { last(at) };
+                let mut notes = vec![Note::at(site, "panicked here")];
+                if let Some([l, r]) = &values {
+                    notes.push(Note::rule(format!("left: {l}")));
+                    notes.push(Note::rule(format!("right: {r}")));
+                }
+                if let Some(c) = call {
+                    notes.push(Note::at(last(c), "in this call"));
+                }
+                if at == "0.0" {
+                    notes.push(Note::rule("limit: 1048576 steps (calls, loop iterations and value elements)"));
+                }
+                assert_eq!(d.notes, notes, "{src}: {d:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn initializer_panic_at_the_entry_has_no_repeated_position() {
+        for (src, kind) in [
+            ("const K: U32 = 0 - 1\nconst COPY: U32 = K\n", "`const`"),
+            ("const K: U32 = NONE.unwrap()\nconst NONE: Option[U32] = None\n", "`const`"),
+            ("struct S { x: U32 = 0 - 1 }\n", "field default"),
+            (
+                "struct S[T] { x: T }\nimpl[T] S[T] { const BAD: U32 = 0 - 1 }\n\
+                 const A: U32 = S::[U32].BAD\nconst B: U32 = S::[Bool].BAD\n",
+                "`const`",
+            ),
+        ] {
+            let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+            let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+            assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0419), "{src}: {ds:?}");
+            assert!(ds[0].message.contains(&format!("of this {kind} panicked")), "{ds:?}");
+            assert!(ds[0].notes.is_empty(), "{ds:?}");
+        }
+    }
+
     /// §12.5, §6.6: charge the leaves of each element before allocation.
     #[test]
     fn initializer_steps_count_the_leaves_of_created_elements() {
