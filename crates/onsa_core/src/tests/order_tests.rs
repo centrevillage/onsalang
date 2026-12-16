@@ -1460,11 +1460,15 @@ fn the_normalization_is_linear_in_a_chain_of_fields() {
 /// of five runs of each in turn, so a load on the machine that falls on one
 /// falls on the other too (W8-03 C4c2: the times of three runs of one and
 /// then of the other were apart under a heavy build): the large less than
-/// `2k` times the small (`k` of a linear time, `k * k` of a square).
+/// `2k` times the small (`k` of a linear time, `k * k` of a square). Over
+/// it, up to forty runs: the least of a linear time comes under it.
 fn linear(name: &str, (n, k): (usize, u32), mut small: impl FnMut() -> Duration, mut large: impl FnMut() -> Duration) {
     let (mut s, mut l) = (Duration::MAX, Duration::MAX);
-    for _ in 0..5 {
+    for run in 0..40 {
         (s, l) = (s.min(small()), l.min(large()));
+        if run >= 4 && l < s * 2 * k {
+            break;
+        }
     }
     let at = n * k as usize;
     println!("{name}: {s:?} at {n}, {l:?} at {at}, x{:.1}", l.as_secs_f64() / s.as_secs_f64());
