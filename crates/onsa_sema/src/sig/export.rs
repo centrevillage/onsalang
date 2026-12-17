@@ -1,0 +1,166 @@
+//! The types of an exported function and of an exported flow's `init`
+//! inputs (§14.2, S-640, S-1124). The signal channels are §11.6's.
+
+use super::*;
+use crate::walk::Walk;
+
+enum Crossing {
+    Scalar,
+    Span,
+    Unit,
+    Str,
+    /// A Copy aggregate to come (S-1383), and a `Span` of one.
+    Later,
+    LaterSpan,
+    Never,
+    Error,
+}
+
+impl Analysis {
+    /// The scalars of §11.6 and §14.2. A channel whose element is in error
+    /// may be scalar (§18.1), an export with an error is not judged.
+    pub(super) fn is_scalar(&self, t: TyId) -> bool {
+        matches!(self.types.get(t), Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char)
+    }
+}
+
+fn crossing(a: &Analysis, ty: TyId) -> Crossing {
+    if a.types.has_error(ty) {
+        return Crossing::Error;
+    }
+    let (t, span) = match a.types.get(ty) {
+        Ty::Unit => return Crossing::Unit,
+        Ty::Builtin(BuiltinTy::Str, _) => return Crossing::Str,
+        Ty::Builtin(BuiltinTy::Span, args) => match args.as_slice() {
+            [elem] => (*elem, true),
+            _ => return Crossing::Error,
+        },
+        _ => (ty, false),
+    };
+    if a.is_scalar(t) {
+        return if span { Crossing::Span } else { Crossing::Scalar };
+    }
+    if !matches!(a.types.get(t), Ty::Named(..) | Ty::Tuple(_) | Ty::Array(..))
+        || crate::kind::not_copy(a, t).is_some()
+        || crate::signal::holds_fn(a, t)
+        || no_kind_argument(&crate::bounds::Bounds { a, generics: &[] }, t, false)
+    {
+        return Crossing::Never;
+    }
+
+    // A pointer is Copy but cannot cross, even inside an aggregate. Read
+    // each type and declaration once, with arguments at the use (§4.4).
+    let walk = Walk::new(a);
+    let mut seen = HashSet::default();
+    let mut decls = HashSet::default();
+    let mut todo = vec![t];
+    while let Some(part) = todo.pop() {
+        if !seen.insert(part) {
+            continue;
+        }
+        if a.types.has_error(part) {
+            return Crossing::Error;
+        }
+        match a.types.get(part) {
+            Ty::Builtin(BuiltinTy::Ptr, _) => return Crossing::Never,
+            Ty::Named(d, args) => {
+                todo.extend(args);
+                if decls.insert(*d)
+                    && let Some((held, _)) = walk.enter(*d, 0)
+                {
+                    todo.extend(held.parts());
+                }
+            }
+            Ty::Tuple(ts) | Ty::Builtin(_, ts) => todo.extend(ts),
+            Ty::Array(e, _) => todo.push(*e),
+            _ => {}
+        }
+    }
+    if span { Crossing::LaterSpan } else { Crossing::Later }
+}
+
+#[derive(Clone, Copy)]
+enum Place {
+    Argument(Mode),
+    Result,
+    Init,
+}
+
+fn error(a: &Analysis, ty: TyId, at: Span, place: Place) -> Option<Diagnostic> {
+    let later = match (crossing(a, ty), place) {
+        (Crossing::Error | Crossing::Scalar, _)
+        | (Crossing::Span, Place::Argument(_))
+        | (Crossing::Unit, Place::Result) => return None,
+        (Crossing::Later, _)
+        | (Crossing::LaterSpan, Place::Argument(_))
+        | (Crossing::Str, Place::Argument(Mode::Borrow)) => true,
+        _ => false,
+    };
+    let (stage, code, what, rule) = match place {
+        Place::Argument(_) => {
+            (Stage::Types, Code::E1012, "a function parameter", "pass the data in a `Span` of scalars")
+        }
+        Place::Result => (
+            Stage::Types,
+            Code::E1012,
+            "a function result",
+            "write the result to an `inout` parameter of type `Span` of scalars",
+        ),
+        Place::Init => {
+            (Stage::Flow, Code::E0810, "an `init` input", "split the value into separate scalar inputs at `init`")
+        }
+    };
+    let shown = a.display_type(ty);
+    Some(if later {
+        Feature::ExportAggregate.diagnostic(stage, at, &[&shown, what]).with_rule(rule)
+    } else {
+        Diagnostic::new(stage, code, at, format!("`{shown}` cannot be exported as {what} (§14.2)"))
+    })
+}
+
+impl Sema<'_> {
+    pub(super) fn check_exported_fns(&mut self) {
+        for id in self.a.new_defs() {
+            let def = self.a.def(id);
+            if def.export.is_none() || self.a.heading_failed(id) {
+                continue;
+            }
+            let (Some(fd), Some(item), Some(module)) = (def.as_fn(), def.item, self.module(def.module)) else {
+                continue;
+            };
+            let ast = &module.parsed.ast;
+            let ItemKind::Fn(f) = decls::item_kind(&ast.item(item).kind) else { continue };
+            if let Some(g) = fd.generics.iter().find(|g| !matches!(g.kind, GenericKind::Effect)) {
+                let at = module
+                    .tree
+                    .as_ref()
+                    .and_then(|tree| {
+                        let list = tree.cst.covering_node_of(g.span, onsa_syntax::cst::NodeKind::GenericParams)?;
+                        Some(tree.cst.span(list))
+                    })
+                    .unwrap_or(g.span);
+                let d = Diagnostic::new(Stage::Types, Code::E1012, at, "a generic function cannot be exported (§14.2)");
+                self.report(id, d.with_rule("export a function with concrete types that calls the generic function"));
+                continue;
+            }
+            let params = f.params.iter().filter(|p| !matches!(p.name, ParamName::SelfParam(_)));
+            let args = params
+                .zip(&fd.params)
+                .filter_map(|(p, sig)| Some((sig.ty, ast.ty(p.ty?).span, Place::Argument(sig.mode))));
+            let result = fd.ret_span.map(|at| (fd.ret, at, Place::Result));
+            let errors: Vec<_> =
+                args.chain(result).filter_map(|(ty, at, place)| error(self.a, ty, at, place)).collect();
+            for d in errors {
+                self.report(id, d);
+            }
+        }
+    }
+
+    pub(super) fn check_exported_init(&mut self, flow: DefId, ty: TyId, span: Span) {
+        if self.a.def(flow).export.is_some()
+            && let Some(d) = error(self.a, ty, span, Place::Init)
+        {
+            self.report(flow, d);
+        }
+    }
+}

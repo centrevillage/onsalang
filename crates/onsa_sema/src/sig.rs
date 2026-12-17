@@ -35,6 +35,7 @@ use crate::{Analysis, Module, Package, flatten};
 mod bound_list;
 mod decls;
 mod derives;
+mod export;
 mod flow_sig;
 mod generated;
 mod heading;
@@ -149,6 +150,7 @@ pub(crate) fn collect_and_lower(pkg: &Package, mut a: Analysis) -> Result<Analys
             s.const_error(def, e);
         }
     }
+    s.check_exported_fns();
     s.check_generated(flows, pairs);
     s.fail_ungenerated();
     s.name_non_copy_fields();

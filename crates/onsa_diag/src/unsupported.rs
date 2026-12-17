@@ -95,6 +95,8 @@ features! {
     Reexports: Language, "re-exports (`pub use`)", None;
     Unsafe: Language, "`unsafe` blocks (FFI)", None;
     Ptr: Language, "`Ptr` (FFI)", None;
+    /// §14.2: the type and its place at the boundary.
+    ExportAggregate: Language, "exporting `{}` as {}", None;
     UserTargets: Language, "`target` declarations outside `std` (they need a build target)", None;
     ConstGenericKinds: Language, "const generics other than `U32`", None;
     /// S-697, §4.4: `{}`: the type of the field, which holds a parameter of
@@ -165,19 +167,14 @@ features! {
 
     // ----------------------------------------------------------- the C backend
     Buf: CBackend, "`Buf` (heap buffers)", None;
-    /// `{}`: what is exported (a parameter, the result, a signal).
-    ExportNonScalar: CBackend, "{} of a non-scalar type in an export", None;
     ProcessParams: CBackend, "this `process` parameter shape", None;
     /// `{}`: the C name, the C function, and the two things it names, one
     /// of the user's. R-15: the names of the C API are W10-03's (§14.2).
     ApiNames: CBackend, "the name `{}` twice in the C function `{}` of its flow, for {} and {}",
         Some("rename the input or the field of the output");
-    ExportAggregateReturn: CBackend, "exporting a function that returns an aggregate", None;
     /// `{}`: the input. §14.2: the table writes no truth value as a number
     /// (W10-03).
     ParamBoolTable: CBackend, "the `Bool` input `{}` of `@param` in the table of the parameters", None;
-    /// `{}`: the parameter's name.
-    ExportParam: CBackend, "the parameter `{}` of an exported function (only scalars and spans of scalars)", None;
     /// `{}`: the type's name.
     OpaqueType: CBackend, "the opaque type `{}`", None;
     /// `{}`: the function's name.

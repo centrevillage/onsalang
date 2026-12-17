@@ -1,0 +1,3 @@
+[package]
+name = "export_boundary_modules"
+edition = "2026"

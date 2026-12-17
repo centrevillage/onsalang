@@ -9,7 +9,7 @@ use crate::emit::{Cx, Export, R, f32_lit};
 use crate::names::ident;
 use onsa_diag::unsupported::Feature;
 
-use crate::{PanicMode, no_span, unsupported};
+use crate::{PanicMode, unsupported};
 
 /// What the header of a flow records of its API, for [`crate::FlowApi`].
 pub(crate) struct FlowParts {
@@ -58,7 +58,7 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
     }
     let mut params_fields = Vec::new();
     for (name, ty) in pfields {
-        let tn = scalar_c(cx, *ty, &format!("the `block` input `{name}`"))?;
+        let tn = scalar_c(cx, *ty, meta.name_span, name);
         let _ = write!(h, " {tn} {};", ident(name));
         params_fields.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
     }
@@ -140,7 +140,7 @@ fn config_args(cx: &mut Cx, e: &Export) -> R<ConfigArgs> {
     let mut out = Vec::new();
     let mut api = Vec::new();
     for (name, ty) in fields {
-        let tn = scalar_c(cx, *ty, &format!("the `init` input `{name}`"))?;
+        let tn = scalar_c(cx, *ty, at, name);
         let _ = write!(decls, "{tn} {}, ", ident(name));
         out.push((ident(name), ident(name)));
         api.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
@@ -151,12 +151,11 @@ fn config_args(cx: &mut Cx, e: &Export) -> R<ConfigArgs> {
     Ok(ConfigArgs { decls, fields: out, api })
 }
 
-fn scalar_c(cx: &mut Cx, ty: CTy, what: &str) -> R<String> {
-    if cx.m.tys.is_scalar(ty) {
-        Ok(cx.names.name(ty))
-    } else {
-        Err(unsupported(no_span(), Feature::ExportNonScalar, &[what]))
+fn scalar_c(cx: &mut Cx, ty: CTy, at: onsa_diag::Span, name: &str) -> String {
+    if !cx.m.tys.is_scalar(ty) {
+        onsa_diag::internal::bug(Some(at), format!("non-scalar type of `{name}` in an exported flow"));
     }
+    cx.names.name(ty)
 }
 
 /// One signal of `process`: a `Span` / planar parameter of the C API.
@@ -292,7 +291,7 @@ fn process_io(cx: &mut Cx, e: &Export) -> R<ProcessIo> {
             let Some((elem, planar)) = signal(&m.tys, ty) else {
                 return Err(unsupported(def.span, Feature::ProcessParams, &[]));
             };
-            let et = scalar_c(cx, elem, &format!("the signal `{name}`"))?;
+            let et = scalar_c(cx, elem, meta.name_span, &name);
             let c = if output { "" } else { "const " };
             let star = if planar.is_some() { "* const*" } else { "*" };
             let _ = write!(decls, "{c}{et}{star} {name}, ");
@@ -732,7 +731,7 @@ struct FnSignature {
 fn fn_signature(cx: &mut Cx, f: FnId) -> R<FnSignature> {
     let def = cx.m.fn_(f);
     if def.sret || !(cx.m.tys.is_scalar(def.ret) || def.ret == Types::UNIT) {
-        return Err(unsupported(def.span, Feature::ExportAggregateReturn, &[]));
+        onsa_diag::internal::bug(Some(def.span), "aggregate result of an exported function");
     }
     let short = def.name.rsplit('.').next().unwrap_or(&def.name).to_string();
     let sym = format!("{}{}", cx.opts.prefix(), ident(&short));
@@ -767,9 +766,7 @@ fn fn_signature(cx: &mut Cx, f: FnId) -> R<FnSignature> {
                 params.push(crate::FnParam { field: field(et.clone()), kind: crate::FnParamKind::Span { inout } });
                 fwd.push(format!("onsa_span_{tag}_of(({et}*){name}, {name}_len)"));
             }
-            _ => {
-                return Err(unsupported(def.span, Feature::ExportParam, &[&name]));
-            }
+            _ => onsa_diag::internal::bug(Some(def.span), format!("invalid type of exported parameter `{name}`")),
         }
     }
     let plist = if decls.is_empty() { "void".into() } else { decls.join(", ") };

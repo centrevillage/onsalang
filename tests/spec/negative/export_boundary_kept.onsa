@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§14.2", "§18.1"]
+
+// W10-01 U1 (spec §14.2, §18.1, §11.6): the controls that are right before the check of the boundary types and must stay right after it (no E0200,
+// E1012 or E0810 is added). A unit stops at its first error and a check of the names comes before the types: the E0303 of no `pub`, the E0320 of a name that ends
+// with `_` and the E0806 of a body, whatever the signature has. The `Buf` of an `init` input is E0810 (the value must be Copy, §11.3), and
+// the output of `sample` that is a struct with a `FixedStr` in a field, or a generic struct of it, is the E0810 of a nested struct (§11.6).
+use std.text.FixedStr
+pub struct Tag { t: FixedStr[4], n: F32 }
+pub struct Wrap[T] { v: T, n: F32 }
+@export
+fn no_pub(a: [F32; 2]) -> F32 { a[0] } //~ E0303
+@export
+priv fn priv_fn(cb: fn(F32) -> F32) -> F32 { 1.0 } //~ E0303
+@export
+pub fn bad_(a: [F32; 2]) -> F32 { a[0] } //~ E0320
+@export
+pub fn generic_bad_[T](x: T) -> T { x } //~ E0320
+@export
+flow cfg_no_pub(x: F32 at sample, a: [F32; 2] at init) -> F32 at sample { x } //~ E0303
+@export
+pub flow cfg_name_(x: F32 at sample, a: [F32; 2] at init) -> F32 at sample { x } //~ E0320
+@export
+pub flow body_restriction(x: F32 at sample, a: [F32; 2] at init) -> F32 at sample {
+  var z = 0.0 //~ E0806 @3
+  x
+}
+@export
+pub flow cfg_buf(x: F32 at sample, b: Buf[F32] at init) -> F32 at sample { x }                 //~ E0810
+pub flow tagged(x: F32 at sample) -> Tag at sample { Tag { t: "abcd", n: x } }                 //~ E0810
+pub flow wrapped(x: F32 at sample) -> Wrap[FixedStr[4]] at sample { Wrap { v: "abcd", n: x } } //~ E0810
+@export
+pub flow exported_tagged(x: F32 at sample) -> Tag at sample { Tag { t: "abcd", n: x } } //~ E0810
+// A `Span` is no result, of scalars or not: E0710 (§5.3) and not the E0200 of an argument.
+pub struct Pt { x: F32, y: F32 }
+@export
+pub fn span_result(x: F32) -> Span[Pt] { panic("x") } //~ E0710

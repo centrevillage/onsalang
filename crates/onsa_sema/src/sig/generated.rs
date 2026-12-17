@@ -6,8 +6,8 @@ use super::*;
 /// Why the type of a `sample` input or output does not cross the boundary
 /// (§11.6): its E0810.
 enum Unfit {
-    /// A type of none of the forms; whether it is or has a nested array.
-    Form(bool),
+    /// A type of none of the forms: whether nested, and the field, if any.
+    Form(bool, Option<String>),
     /// A struct as an input (R-41, R-279: an output only).
     Struct,
     /// No channel (S-1110, S-407): a struct with no field (`None`), or an
@@ -106,8 +106,7 @@ impl Analysis {
     /// of the type `t` crosses the boundary as: the one judgment of the type
     /// of an input and of each part of an output.
     fn channel(&self, t: TyId) -> Result<(TyId, Option<TyId>), Unfit> {
-        let is_scalar =
-            |t: TyId| matches!(self.types.get(t), Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Error);
+        let is_scalar = |t| self.is_scalar(t) || matches!(self.types.get(t), Ty::Error);
         match self.types.get(t) {
             // S-1110, S-407: N is 1 at least.
             Ty::Array(e, len) if is_scalar(*e) => match self.types.const_arg(*len) {
@@ -118,8 +117,8 @@ impl Analysis {
                 }
             },
             _ if is_scalar(t) => Ok((t, None)),
-            Ty::Array(e, _) => Err(Unfit::Form(matches!(self.types.get(*e), Ty::Array(..)))),
-            _ => Err(Unfit::Form(false)),
+            Ty::Array(e, _) => Err(Unfit::Form(matches!(self.types.get(*e), Ty::Array(..)), None)),
+            _ => Err(Unfit::Form(false, None)),
         }
     }
 
@@ -313,7 +312,12 @@ impl<'p> Sema<'p> {
     /// scalars, `[scalar; N]`, and (an output) structs of those. Whether it
     /// reports one.
     fn check_rate_value_type(&mut self, id: DefId, ty: TyId, span: Span, boundary: Boundary) -> bool {
-        if let Some(d) = self.signal_type_error(ty, span) {
+        if let Some(mut d) = self.signal_type_error(ty, span) {
+            if matches!(boundary, Boundary::Output(_))
+                && let Err(Unfit::Form(_, Some(field))) = self.boundary_outputs(ty, false)
+            {
+                d.message.push_str(&format!("; the field `{field}` cannot cross the boundary"));
+            }
             self.report(id, d);
             return true;
         }
@@ -327,9 +331,10 @@ impl<'p> Sema<'p> {
         let msg = match fit {
             Ok(_) => return false,
             // R-245: the type, and the forms that cross.
-            Err(Unfit::Form(nested)) => format!(
-                "`{}` cannot cross the boundary{}: a `{clock}` input or output is a scalar or `[scalar; N]`, \
+            Err(Unfit::Form(nested, field)) => format!(
+                "{}`{}` cannot cross the boundary{}: a `{clock}` input or output is a scalar or `[scalar; N]`, \
                  and an output may be a struct of those (§11.6)",
+                field.map_or_else(String::new, |f| format!("the field `{f}` of ")),
                 shown(ty),
                 if nested { ", as nested arrays do not" } else { "" }
             ),
@@ -359,6 +364,8 @@ impl<'p> Sema<'p> {
     fn boundary_outputs(&mut self, ty: TyId, input: bool) -> Result<Vec<(String, TyId, Option<TyId>)>, Unfit> {
         let fields: Option<Vec<(String, TyId)>> = match self.a.types.get(ty).clone() {
             Ty::Named(d, _) if input && matches!(self.a.def(d).kind, DefKind::Struct(_)) => return Err(Unfit::Struct),
+            // S-1111: the private representation of std's text is not a list of channels.
+            Ty::Named(d, _) if self.a.modules.lang.fixed_str(d).is_some() => return Err(Unfit::Form(false, None)),
             Ty::Named(d, args) => match &self.a.def(d).kind {
                 DefKind::Struct(StructDef { fields: Fields::Named(fs), .. }) if fs.is_empty() => {
                     return Err(Unfit::NoChannel(None));
@@ -367,7 +374,7 @@ impl<'p> Sema<'p> {
                     let fs: Vec<(String, TyId)> = fs.iter().map(|f| (f.name.clone(), f.ty)).collect();
                     Some(fs.into_iter().map(|(name, t)| (name, self.a.types.subst(t, &args))).collect())
                 }
-                _ => return Err(Unfit::Form(false)),
+                _ => return Err(Unfit::Form(false, None)),
             },
             Ty::Error => return Ok(Vec::new()),
             _ => None,
@@ -375,6 +382,7 @@ impl<'p> Sema<'p> {
         let one = |field: Option<&str>, t: TyId| match self.a.channel(t) {
             Ok((e, len)) => Ok((field.unwrap_or("out").to_string(), e, len)),
             Err(Unfit::NoChannel(_)) => Err(Unfit::NoChannel(Some((field.map(str::to_string), t)))),
+            Err(Unfit::Form(nested, _)) => Err(Unfit::Form(nested, field.map(str::to_string))),
             Err(u) => Err(u),
         };
         match fields {
@@ -420,6 +428,9 @@ impl<'p> Sema<'p> {
                 let place = if matches!(caller, Clock::Tick(_)) { Boundary::Input(caller) } else { Boundary::Inside };
                 let unfit = self.check_rate_value_type(h.flow, ty, span, place) || self.a.types.has_error(ty);
                 in_error |= unfit;
+                if clock == Clock::Init {
+                    self.check_exported_init(h.flow, ty, span);
+                }
                 let attr = Attr::find(&f.params[at].attrs, onsa_syntax::attrs::PARAM);
                 // The `@param` of an input of a type no signal has, or with a
                 // diagnostic, is not read (§6.5: as the arguments of an

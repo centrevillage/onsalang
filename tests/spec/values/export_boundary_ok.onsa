@@ -1,0 +1,90 @@
+// onsa.toml
+// [package]
+// name = "export_boundary_ok"
+// edition = "2026"
+//
+// [export]
+// prefix = "ebok_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2", "§11.6", "§18.1"]
+
+// W10-01 U1, S-640, S-1124 (spec §14.2): what an exported function and the `init` input of an exported flow may have: the scalars
+// (`I64`, `U64`, `Char` and `Bool` too) and the `Span` of them, `inout` of a scalar and of a `Span`, a scalar, `()` or nothing as the
+// result, an alias of a scalar, and a scalar as `init` input (`()` is not one). The same signatures that an export cannot have are no
+// error without `@export` (the check is the export's), and a generic function that is not exported is a function as any other: an
+// exported function of a concrete type wraps it. The errors are in negative/export_boundary_*.onsa.
+use std.text.FixedStr
+pub type Gain = F32
+@export
+pub fn all_scalars(
+  a: F32,
+  b: F64,
+  c: I8,
+  d: I16,
+  e: I32,
+  f: I64,
+  g: U8,
+  h: U16,
+  i: U32,
+  j: U64,
+  k: Char,
+  l: Bool,
+) -> F32 {
+  a
+}
+@export
+pub fn i64_result(x: I64) -> I64 { x }
+@export
+pub fn u64_result(x: U64) -> U64 { x }
+@export
+pub fn char_result(x: Char) -> Char { x }
+@export
+pub fn bool_result(x: Bool) -> Bool { x }
+@export
+pub fn alias_result(g: Gain) -> Gain { g }
+@export
+pub fn span_f32(xs: Span[F32]) -> F32 { xs[0] }
+@export
+pub fn span_i64(xs: Span[I64]) -> I64 { xs[0] }
+@export
+pub fn span_char(xs: Span[Char]) -> Char { xs[0] }
+@export
+pub fn inout_scalar(inout x: F32) { x = x + 1.0 }
+@export
+pub fn inout_span(inout xs: Span[F32]) { xs[0] = 1.0 }
+@export
+pub fn unit_result(x: F32) -> () {}
+@export
+pub fn no_arguments() -> Bool { true }
+@export
+pub flow init_i64(x: F32 at sample, n: I64 at init) -> F32 at sample {
+  if n > 0 { x } else { 0.0 }
+}
+@export
+pub flow init_char(x: F32 at sample, c: Char at init) -> F32 at sample {
+  if c == 'a' { x } else { 0.0 }
+}
+// ---- no `@export`: the signatures of the errors of the export are no error
+pub fn array_in_and_out(a: [F32; 2]) -> [F32; 2] { a }
+pub fn tuple_in(a: (F32, I32)) -> F32 { a.0 }
+pub fn option_in(o: Option[F32]) -> F32 { 1.0 }
+pub fn fixed_str_in(t: FixedStr[4]) -> U32 { 1 }
+pub fn span_of_arrays_in(xs: Span[[F32; 2]]) -> F32 { 1.0 }
+pub fn function_type_in(cb: fn(F32) -> F32, x: F32) -> F32 { cb.(x) }
+pub fn buf_in(b: Buf[F32]) -> U32 { 1 }
+pub fn unit_in(u: ()) -> F32 { 1.0 }
+pub fn span_of_unit_in(xs: Span[()]) -> F32 { 1.0 }
+pub fn generic_id[T](x: T) -> T { x }
+pub fn generic_const[const N: U32](a: [F32; N]) -> F32 { a[0] }
+pub flow array_config(x: F32 at sample, a: [F32; 2] at init) -> F32 at sample { x + a[0] }
+pub flow unit_config(x: F32 at sample, u: () at init) -> F32 at sample { x }
+@export
+pub fn wrapped_id(x: F32) -> F32 { generic_id(x) }

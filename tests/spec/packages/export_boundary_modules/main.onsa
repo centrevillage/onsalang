@@ -1,0 +1,14 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§15.1", "§18.1"]
+
+// W10-01 U1, S-640 (spec §14.2): the boundary types are read through the aliases and paths of another module: an alias of an array is E0200 at the
+// alias, a struct of another module E0200, an alias of a function type E1012. The module `shapes` has the same checks.
+use shapes
+use shapes.{Frame, Shaper}
+@export
+pub fn array_alias(a: Frame) -> F32 { a[0] }                                  //~ E0200
+@export
+pub fn struct_path(p: shapes.Pt) -> F32 { p.x }                               //~ E0200
+@export
+pub fn function_alias(cb: Shaper) -> F32 { 1.0 }                              //~ E1012

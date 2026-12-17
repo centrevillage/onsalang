@@ -1,0 +1,7 @@
+pub type Frame = [F32; 2]
+pub type Shaper = fn(F32) -> F32
+pub struct Pt { x: F32, y: F32 }
+@export
+pub fn inner_generic[T](x: T) -> T { x }                                      //~ E1012
+@export
+pub fn inner_array(a: Frame) -> F32 { a[0] }                                  //~ E0200

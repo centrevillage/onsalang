@@ -1,0 +1,61 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-01 U1, S-640 (spec §14.2): an exported function (`@export`) takes the scalars and the `Span` of them and gives a scalar or `()`
+// (values/export_boundary_ok.onsa). A Copy aggregate is a later version (S-1383), E0200 now: an array, a tuple, an enum (`Option` too),
+// a struct (`@repr(c)` or not, `FixedStr` and the `Params` of a flow too), an alias of them, and a `Span` of them; the same for an
+// argument (`inout` and `move` too) and a result. The error is at the written type (an alias: at the alias). No candidate is expected.
+use std.text.FixedStr
+pub struct Pt { x: F32, y: F32 }
+@repr(c)
+pub struct Cpt { x: F32, y: F32 }
+pub enum Mode { Soft, Hard }
+pub type Frame = [F32; 2]
+pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample { x * k }
+// ---- the arguments
+@export
+pub fn array_arg(a: [F32; 2]) -> F32 { a[0] } //~ E0200
+@export
+pub fn tuple_arg(a: (F32, I32)) -> F32 { a.0 } //~ E0200
+@export
+pub fn option_arg(o: Option[F32]) -> F32 { 1.0 } //~ E0200
+@export
+pub fn struct_arg(p: Pt) -> F32 { p.x } //~ E0200
+@export
+pub fn repr_c_arg(p: Cpt) -> F32 { p.x } //~ E0200
+@export
+pub fn enum_arg(m: Mode) -> F32 { 1.0 } //~ E0200
+@export
+pub fn fixed_str_arg(t: FixedStr[4]) -> U32 { 1 } //~ E0200
+@export
+pub fn params_arg(p: g.Params) -> F32 { p.k } //~ E0200
+@export
+pub fn alias_arg(a: Frame) -> F32 { a[0] } //~ E0200
+@export
+pub fn span_of_arrays(xs: Span[[F32; 2]]) -> F32 { 1.0 } //~ E0200
+@export
+pub fn span_of_structs(xs: Span[Pt]) -> F32 { 1.0 } //~ E0200
+@export
+pub fn inout_array(inout a: [F32; 2]) { a[0] = 1.0 } //~ E0200
+@export
+pub fn inout_span_of_enums(inout xs: Span[Mode]) {} //~ E0200
+@export
+pub fn move_array(move a: [F32; 2]) -> F32 { a[0] } //~ E0200
+@export
+pub fn str_arg(s: Str) -> F32 { 1.0 } //~ E0200
+// ---- the results
+@export
+pub fn array_result(x: F32) -> [F32; 2] { [x, x] } //~ E0200
+@export
+pub fn tuple_result(x: F32) -> (F32, F32) { (x, x) } //~ E0200
+@export
+pub fn option_result(x: F32) -> Option[F32] { Some(x) } //~ E0200
+@export
+pub fn struct_result(x: F32) -> Pt { Pt { x: x, y: x } } //~ E0200
+@export
+pub fn repr_c_result(x: F32) -> Cpt { Cpt { x: x, y: x } } //~ E0200
+@export
+pub fn enum_result(x: F32) -> Mode { Mode.Soft } //~ E0200
+@export
+pub fn alias_result(x: F32) -> Frame { [x, x] } //~ E0200

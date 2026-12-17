@@ -1,0 +1,53 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-01 U1, S-640, R-568 (spec §14.2): what an exported function cannot have in its signature, now or later, is E1012 (a Copy aggregate
+// that a later version may allow is E0200: export_boundary_e0200.onsa): a generic function (at the list of the type parameters: a type,
+// a `const`, a parameter that nothing uses), a function type (`fn`, `rt fn`, `fn!`) and a struct or an array that holds one, a `Buf` and a
+// struct that holds one, the state of a flow (`inout`), and `()` as an argument or the element of a `Span` (it is only a result).
+pub struct Handler { f: fn(F32) -> F32 }
+pub struct Holder { b: Buf[F32] }
+pub struct Pointer { p: Ptr[F32] }
+pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample { x * k }
+// ---- generic functions: the error is at the list of the type parameters
+@export
+pub fn generic_id[T](x: T) -> T { x } //~ E1012 @18
+@export
+pub fn generic_const[const N: U32](a: F32) -> F32 { a } //~ E1012
+@export
+pub fn generic_unused[T](x: F32) -> F32 { x } //~ E1012
+// ---- function types and what holds them
+@export
+pub fn function_arg(cb: fn(F32) -> F32, x: F32) -> F32 { cb.(x) } //~ E1012
+@export
+pub fn rt_function_arg(cb: rt fn(F32) -> F32, x: F32) -> F32 { cb.(x) } //~ E1012
+@export
+pub fn bang_function_arg(cb: fn!(F32) -> F32, x: F32) -> F32 { x } //~ E1012
+@export
+pub fn struct_with_function(h: Handler) -> F32 { 1.0 } //~ E1012
+@export
+pub fn array_of_functions(fs: [fn(F32) -> F32; 2]) -> F32 { 1.0 } //~ E1012
+// ---- types that own memory, and the state of a flow
+@export
+pub fn buf_arg(b: Buf[F32]) -> U32 { 1 } //~ E1012
+@export
+pub fn buf_result() -> Buf[F32] uses {Alloc} { Buf.zeroed(4) } //~ E1012
+@export
+pub fn struct_with_buf(h: Holder) -> U32 { 1 } //~ E1012
+@export
+pub fn state_inout(inout s: g.State) -> F32 { 1.0 } //~ E1012
+// ---- `()` is a result only
+@export
+pub fn unit_arg(u: ()) -> F32 { 1.0 } //~ E1012
+@export
+pub fn span_of_unit(xs: Span[()]) -> F32 { 1.0 } //~ E1012
+// ---- a pointer, and a `Str` that is not borrowed
+@export
+pub fn pointer_arg(p: Ptr[F32]) -> F32 { 1.0 } //~ E1012
+@export
+pub fn struct_with_pointer(p: Pointer) -> F32 { 1.0 } //~ E1012
+@export
+pub fn str_move(move s: Str) -> F32 { 1.0 } //~ E1012
+@export
+pub fn str_inout(inout s: Str) -> F32 { 1.0 } //~ E1012

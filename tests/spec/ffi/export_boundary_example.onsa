@@ -1,0 +1,14 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2"]
+
+// The example of spec §14.2 (the types that an exported function may have): W10-01 U1, S-640.
+
+@export
+pub fn peak(xs: Span[F32]) -> F32 { xs[0] }
+
+@export
+pub fn first(xs: [F32; 4]) -> F32 { xs[0] } // E0200: Span で受ける //~ E0200
+
+@export
+pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む //~ E1012

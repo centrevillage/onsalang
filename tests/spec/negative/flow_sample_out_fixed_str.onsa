@@ -1,0 +1,15 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§14.2", "§18.1"]
+
+// W10-01 U1, S-1111 (spec §11.6: "std の中身を見せない型（`FixedStr` など）は境界に出せない（E0810）"): the output of `sample` is not a `FixedStr[N]`
+// (`bytes` and `len` would be two channels, the private fields of std in the ABI), written or through an alias, with `@export` or without it.
+// The error is at the type of the output. A struct that has one in a field, and a generic struct of it, are in export_boundary_kept.onsa.
+use std.text.FixedStr
+pub type Name = FixedStr[4]
+pub flow named(x: F32 at sample) -> FixedStr[4] at sample { "abcd" }                                  //~ E0810
+pub flow named_alias(x: F32 at sample) -> Name at sample { "abcd" }                                   //~ E0810
+@export
+pub flow exported_named(x: F32 at sample) -> FixedStr[4] at sample { "abcd" }                         //~ E0810
+@export
+pub flow exported_alias(x: F32 at sample) -> Name at sample { "abcd" }                                //~ E0810

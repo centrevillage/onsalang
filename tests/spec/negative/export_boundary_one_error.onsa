@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-01 U1, S-640 (spec §14.2, §18.1): one error for a declaration. Two bad types: the first in the order of the source, of either code (the
+// list of the type parameters, the arguments, then the result). (The errors of the names, which come before the types, are in export_boundary_kept.onsa.)
+@export
+pub fn two_arrays(a: [F32; 2], b: [F32; 3]) -> [F32; 4] { [a[0], a[1], b[0], b[1]] }   //~ E0200
+@export
+pub fn function_then_buf(cb: fn(F32) -> F32, b: Buf[F32]) -> F32 { 1.0 }               //~ E1012
+@export
+pub fn function_then_array(cb: fn(F32) -> F32, a: [F32; 2]) -> F32 { 1.0 }             //~ E1012
+@export
+pub fn array_then_function(a: [F32; 2], cb: fn(F32) -> F32) -> F32 { 1.0 }             //~ E0200
+@export
+pub fn array_then_buf_result(a: [F32; 2]) -> Buf[F32] uses {Alloc} { Buf.zeroed(1) }   //~ E0200
+@export
+pub fn function_then_array_result(cb: fn(F32) -> F32) -> [F32; 2] { [1.0, 1.0] }       //~ E1012
+@export
+pub fn generic_then_array[T](a: [F32; 2], x: T) -> F32 { a[0] }                        //~ E1012
