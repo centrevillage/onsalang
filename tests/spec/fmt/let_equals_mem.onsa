@@ -6,8 +6,7 @@
 // The `=` of a plain `let` and of a `let` with `@mem(bulk)` next to each other has one space on each side
 // and is in no column (spec/tools.md §3.2, S-970). The attribute is on the line of the `let` (spec/tools.md
 // §3.2). The file is canonical, so `onsa fmt` leaves it unchanged; the lines written with more spaces before
-// the `=` are in let_equals_mem_loose.onsa. Only the syntax is read here (`mode = "parse"`): the meaning of
-// `@mem(bulk)` is not in this version (E0200 until W9-06, as in flow_syntax/mem_attribute.onsa).
+// the `=` are in let_equals_mem_loose.onsa. Only the syntax is read here (`mode = "parse"`).
 
 pub flow around_a_bulk_let(x: F32 at sample) -> F32 at sample {
   let g = x * 0.5

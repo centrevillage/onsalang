@@ -1,0 +1,75 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§12.4", "§17.4", "§11.4", "§11.5", "§11.9"]
+
+// W9-05 U1/t (§12.4: `@mem(bulk)` on a `let` of `delay~` or `vdelay~`; with no `memory.bulk` the attribute is ignored and the values are those of §11.4). By hand: `delay` gives e[n - N] (init before),
+// `vdelay` with d = 1.5 gives 0.5 e[n - 1] + 0.5 e[n - 2]. The forms: `delay~`, `vdelay~`, parentheses (looked through, S-1143) with an init, a sub-instance in `par~` and in an `if~` arm (the arm not taken goes on, §11.5), a slow tick.
+
+pub flow tap(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 2)
+  d
+}
+
+pub flow vd(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let v = vdelay~(x, 1.5, 4)
+  v
+}
+
+pub flow wrapped_init(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let w = (delay~(x, 3, 7.0))
+  w
+}
+
+pub flow replicas(x: F32 at sample) -> F32 at sample {
+  let ys = par~ i in 0 ..< 2 { tap~(x * F32.round_from(i + 1)) }
+  ys[0] + ys[1] * 10.0
+}
+
+pub flow in_an_arm(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  if~ c { tap~(x) } else { 0.0 }
+}
+
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+pub flow slow() -> F32 at sample {
+  let l = cnt~().down~(4)
+  @mem(bulk) let d = delay~(l, 2)
+  d at sample
+}
+
+test "delay~, vdelay~ and a delay in parentheses with an init, with the attribute, give the values of §11.4" {
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s1 = tap.init(8.0)
+  var s2 = vd.init(8.0)
+  var s3 = wrapped_init.init(8.0)
+  tap.process(inout s1, xs, inout o)
+  assert o == [0.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+  vd.process(inout s2, xs, inout o)
+  assert o == [0.0, 0.5, 1.5, 2.5, 3.5, 4.5]
+  wrapped_init.process(inout s3, xs, inout o)
+  assert o == [7.0, 7.0, 7.0, 1.0, 2.0, 3.0]
+}
+
+test "the delay in a replica of par~ and in an arm of if~ has its own state, and the arm that is not taken goes on" {
+  // replicas: tap(x) = 0 0 1 2 3 4 and tap(2 x) = 0 0 2 4 6 8, the sum is tap(x) + 10 tap(2 x). in_an_arm: tap(x) at the frames where c holds, else 0.
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  var o: [F32; 6] = [9.0; 6]
+  var s1 = replicas.init(8.0)
+  var s2 = in_an_arm.init(8.0)
+  replicas.process(inout s1, xs, inout o)
+  assert o == [0.0, 0.0, 21.0, 42.0, 63.0, 84.0]
+  in_an_arm.process(inout s2, in_an_arm.In { x: xs, c: [false, false, false, true, true, true] }, inout o)
+  assert o == [0.0, 0.0, 0.0, 2.0, 3.0, 4.0]
+}
+
+test "a delay of a slow tick: the ticks of 4 frames count 1 2 3 ..., the delay of 2 ticks gives 0 0 1 2, each held for 4 frames" {
+  var o: [F32; 16] = [9.0; 16]
+  var s = slow.init(8.0)
+  slow.process(inout s, inout o)
+  assert o == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0]
+}

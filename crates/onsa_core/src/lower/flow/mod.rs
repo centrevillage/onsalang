@@ -227,6 +227,8 @@ pub struct FlowMeta {
 /// What is known of a field of a type of the state of a flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateField {
+    /// The buffer of a delay marked `@mem(bulk)` (§12.4).
+    pub bulk: bool,
     /// Of the write position of a delay, the length `N` of its ring: every
     /// value of the field is below it (the stage of the bounds reads it, V-26).
     pub below: Option<u32>,

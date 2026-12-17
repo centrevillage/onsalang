@@ -159,7 +159,7 @@ fn echo_vdelay_from_const() {
     let a = ok(&spec("examples/voice.onsa"));
     let f = flow(&a, "echo");
     assert_eq!(let_rate(f, "d"), (Clock::Block, true));
-    assert_eq!(top_names(f)[0], "y.vdelay_0");
+    assert_eq!(top_names(f)[0], "line");
     assert!(matches!(top_kind(f, 0), PlanKind::Vdelay { max: 96000, init: InitArg::Default, .. }));
 }
 

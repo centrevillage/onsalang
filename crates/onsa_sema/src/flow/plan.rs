@@ -128,6 +128,8 @@ impl PlanKind {
 /// A stateful node of a flow body.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlanNode {
+    /// The delay whose buffer is marked `@mem(bulk)` (§12.4).
+    pub bulk: bool,
     /// The call or the `par~` expression.
     pub expr: ExprId,
     pub kind: PlanKind,
@@ -621,6 +623,7 @@ pub(super) fn build(
             kind => kind,
         };
         PlanNode {
+            bulk: false,
             expr: r.expr,
             kind,
             owner: r.owner,

@@ -306,17 +306,12 @@ fn the_right_forms_go_through_fmt_unchanged() {
 }
 
 #[test]
-fn mem_bulk_is_read_and_then_stopped_with_e0200_until_w9_06() {
-    // S-43, §12.4: the syntax of `@mem(bulk)` is read; its meaning (the place of the state in the bulk area) is
-    // not in this version, so the one error of the file is the E0200 of a later stage than the syntax (§18.1:
-    // what the spec has and the compiler does not handle yet). W9-06 takes this test out.
+fn mem_bulk_on_a_delay_is_read_and_checks_with_no_diagnostic() {
+    // S-43, S-31, §12.4: `@mem(bulk)` on a `let` whose value is a `delay~` call is read and right (the place of the
+    // state in the bulk area is of the target, and is not seen by `onsa check`), so the file has no diagnostic.
     let d = Dir::bare("bulk");
     let path = d.file("bulk.onsa", RIGHT_FORMS);
     let (code, diags) = check_coded(&path);
-    assert_eq!(code, 1, "{diags:?}");
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(code_of(&diags[0]), "E0200", "{}", diags[0]);
-    // The flow `echo` starts at line 35 and its `@mem(bulk) let` is on line 36: the error is inside the flow.
-    let line = diags[0]["span"]["line"].as_u64().expect("a line");
-    assert!((35..=38).contains(&line), "the E0200 is in the flow `echo`: {}", diags[0]);
+    assert_eq!(code, 0, "{diags:?}");
+    assert!(diags.is_empty(), "{diags:?}");
 }

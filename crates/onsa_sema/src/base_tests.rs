@@ -323,14 +323,14 @@ fn on_std(src: &str, tree: bool) -> Analysis {
     analyze(&Package::new("t", vec![module], vec![std_package()]))
 }
 
-/// A module read back has `@mem` of a `let` on its AST: its E0200 is there
+/// A module read back has `@mem` of a `let` on its AST: its E0818 is there
 /// without the tree, in a fresh analysis too.
 #[test]
 fn a_module_without_its_tree_reports_the_storage_attribute() {
-    let src = "pub flow g(x: F32 at sample) -> F32 at sample {\n  @mem(bulk) let d = delay~(x, 4800)\n  d\n}\n";
+    let src = "pub flow g(x: F32 at sample) -> F32 at sample {\n  @mem(bulk) let d = prev~(x)\n  d\n}\n";
     let text = |a: &Analysis| format!("{:?}", a.diagnostics);
     let with_tree = on_std(src, true);
-    assert!(with_tree.diagnostics.iter().any(|d| d.code == onsa_diag::Code::E0200), "{}", text(&with_tree));
+    assert!(with_tree.diagnostics.iter().any(|d| d.code == onsa_diag::Code::E0818), "{}", text(&with_tree));
     assert_eq!(text(&on_std(src, false)), text(&with_tree));
 }
 

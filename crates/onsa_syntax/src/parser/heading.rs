@@ -135,7 +135,10 @@ impl<'a> Parser<'a> {
                 if self.keyword_before_keyword(t)? {
                     continue;
                 }
-                let place = crate::attrs::place_of_declaration(t.kind, member);
+                let place = match (t.kind, ctx) {
+                    (TokenKind::KwConst, ItemCtx::Trait) => crate::attrs::Place::Other("a constant"),
+                    _ => crate::attrs::place_of_declaration(t.kind, member),
+                };
                 return Ok(Heading { attrs, vis, keyword: t, declaration, place });
             }
             // Another attribute that fails (not closed on its line, or no

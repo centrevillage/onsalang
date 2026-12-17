@@ -30,6 +30,8 @@ pub const RELAXED: &str = "relaxed";
 pub const C: &str = "c";
 /// The storage `bulk` of `@mem` (§12.4).
 pub const BULK: &str = "bulk";
+/// The storage of a frequently read constant (§12.4).
+pub const HOT: &str = "hot";
 /// The storage `fast` of `@mem`, the default one (§12.4: `@mem(fast)` is E0020).
 pub const FAST: &str = "fast";
 
@@ -46,6 +48,8 @@ pub enum Place {
     FlowInput,
     /// A `let` statement.
     Let,
+    /// A constant with an initializer.
+    Const,
     /// Any other place: what it is, for the message ("an enum").
     Other(&'static str),
 }
@@ -59,6 +63,7 @@ impl Place {
             Place::Flow => "a flow",
             Place::FlowInput => "an input of a flow",
             Place::Let => "a `let`",
+            Place::Const => "a constant",
             Place::Other(what) => what,
         }
     }
@@ -158,7 +163,7 @@ pub fn place_of_declaration(kind: TokenKind, member: bool) -> Place {
         TokenKind::KwImpl => Place::Other("an `impl`"),
         TokenKind::KwEffect | TokenKind::KwBlocking => Place::Other("an effect"),
         TokenKind::KwHandler => Place::Other("a handler"),
-        TokenKind::KwConst => Place::Other("a constant"),
+        TokenKind::KwConst => Place::Const,
         TokenKind::KwUse => Place::Other("a `use`"),
         TokenKind::KwExtern => Place::Other("an `extern` block"),
         TokenKind::KwTarget => Place::Other("a `target` declaration"),
@@ -207,6 +212,11 @@ pub fn check(file: FileId, text: &str, w: &Written, place: Place) -> Option<Diag
     let Some(a) = attribute(w.name) else {
         return Some(error(format!("there is no attribute `@{}`", w.name)));
     };
+    // Until W9-06, keep the E0005 of `@mem(hot)` on a constant. Its
+    // other values go to the E0818 of §12.4.
+    if place == Place::Const && w.name == MEM && !matches!(w.value, Some((_, HOT))) {
+        return None;
+    }
     if !a.places.contains(&place) {
         return Some(error(format!(
             "`@{}` cannot be attached to {}; it goes on {}",

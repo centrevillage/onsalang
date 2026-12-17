@@ -96,7 +96,8 @@ pub flow echo(
   feedback: F32 at block,
 ) -> F32 at sample {
   let d = time * sample_rate() // block（サンプル数）
-  let y = x + (feedback * vdelay~(^y, d, MAX_ECHO))
+  @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO)
+  let y = x + feedback * line
   y
 }
 

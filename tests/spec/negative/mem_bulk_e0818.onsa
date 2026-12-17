@@ -1,0 +1,78 @@
+// onsa.toml
+// [test]
+// spec = ["§12.4", "§6.5", "§18.1"]
+// fixes = 1
+
+// W9-05 U1/t, S-43, S-31, S-1143 (§12.4: `@mem(bulk)` is on a `let` whose value is a call of `delay~` or `vdelay~` itself (parentheses are looked through, `at` is not); any other value, a name not in the list,
+// `hot` on a `let` and a `let` of a fn or a `test` are E0818. `@mem(fast)` is E0020 (§6.5), of the syntax stage, so it is before the E0818 of a value that is no delay. A name not found before a right
+// `@mem(bulk)` is the one error of its unit (§18.1), not hidden by an E0200). One error in each unit (P-01); the marker is on the line of the `let` that has the attribute.
+
+flow inner(x: F32 at sample) -> F32 at sample {
+  delay~(x, 4)
+}
+
+pub flow in_expression(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 4) * 0.5   //~ E0818
+  d
+}
+
+pub flow prev_value(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = prev~(x)   //~ E0818
+  d
+}
+
+pub flow call_of_a_flow(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = inner~(x)   //~ E0818
+  d
+}
+
+pub flow with_a_modifier(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 4).when~(c)   //~ E0818
+  d
+}
+
+pub flow with_at(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 4) at sample   //~ E0818
+  d
+}
+
+pub fn in_a_fn(x: F32) -> F32 {
+  @mem(bulk) let a = x   //~ E0818
+  a
+}
+
+test "a let in a test" {
+  @mem(bulk) let a = 1.0   //~ E0818
+  assert a == 1.0
+}
+
+pub flow name_not_in_the_list(x: F32 at sample) -> F32 at sample {
+  @mem(sdram) let d = delay~(x, 4)   //~ E0818
+  d
+}
+
+pub flow hot_on_a_let(x: F32 at sample) -> F32 at sample {
+  @mem(hot) let d = delay~(x, 4)   //~ E0818
+  d
+}
+
+pub flow name_before_the_attribute(x: F32 at sample) -> F32 at sample {
+  let a = nope + 1.0   //~ E0302
+  @mem(bulk) let d = delay~(a, 4)
+  d
+}
+
+pub flow name_in_the_heading(x: Nope at sample) -> F32 at sample {   //~ E0302
+  @mem(bulk) let d = delay~(x, 4)
+  d
+}
+
+pub flow fast_on_a_delay(x: F32 at sample) -> F32 at sample {
+  @mem(fast) let d = delay~(x, 4)   //~ E0020
+  d
+}
+
+pub flow fast_on_another_value(x: F32 at sample) -> F32 at sample {
+  @mem(fast) let d = x * 0.5   //~ E0020
+  d
+}

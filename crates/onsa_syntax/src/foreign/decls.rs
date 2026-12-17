@@ -304,7 +304,7 @@ pub(super) const OLD_ATTRIBUTE_ROWS: &[RowId] = &[
 /// one (`c.at` its `@`, `c.place` its place): `@derive(…)` before a struct
 /// or an enum is the head of the declaration ([`derive`]), `@relaxed` on a fn
 /// or a flow is `@fp(relaxed)`, `@bulk` on a `let` is `@mem(bulk)`, and
-/// `@mem(fast)` on a `let` goes (redundant). In a place that does not take
+/// `@mem(fast)` on a `let` or a constant goes (redundant). In a place that does not take
 /// the Onsa form, the row with no candidate. A blank or a line break after
 /// the `@` goes in the candidates too (§6.5, S-959, [`with_mark`]).
 pub(super) fn old_attribute(c: &Cursor) -> Option<(RowId, Hit)> {
@@ -339,7 +339,10 @@ pub(super) fn old_attribute(c: &Cursor) -> Option<(RowId, Hit)> {
             let fix = Fix::new(format!("write `@{outer}({name})`"), edits);
             found(row, span, vec![fix])
         }
-        _ if name == MEM && place == Place::Let && last == n + 3 && c.is_ident(n + 2, FAST) => {
+        MEM if matches!(place, Place::Let | Place::Const)
+            && args
+            && crate::attrs::sole_value(c.tokens, n + 1, last).is_some_and(|i| c.is_ident(i, FAST)) =>
+        {
             found(RowId::MemFast, span, vec![Fix::new("remove `@mem(fast)`", vec![remove_attribute(c, c.at, last)])])
         }
         _ => None,

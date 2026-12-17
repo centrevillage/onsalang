@@ -110,8 +110,8 @@ pub flow echo(
     _sample_rate: 4 bytes, align 4, fast  // offset 0
     feedback: 4 bytes, align 4, fast  // offset 4
     d: 4 bytes, align 4, fast  // offset 8
-    y.vdelay_0.buf: 384004 bytes, align 4, fast  // offset 12
-    y.vdelay_0.w: 4 bytes, align 4, fast  // offset 384016
+    line.buf: 384004 bytes, align 4, fast  // offset 12
+    line.w: 4 bytes, align 4, fast  // offset 384016
     _poisoned: 1 bytes, align 1, fast  // offset 384020
     _initialized: 1 bytes, align 1, fast  // offset 384021
   pub struct echo.Params  // Copy; size 8, align 4

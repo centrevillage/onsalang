@@ -47,7 +47,8 @@ pub(super) fn state_fields(
             FieldOf::Node(id, Part::W) => Some(ring_len(&info.node(id).kind, ast_span(lw, flow, info.node(id).expr)?)?),
             _ => None,
         };
-        Ok((f.name.clone(), ty, StateField { below, inferred: None, init: info.init_by(f.of) }))
+        let bulk = matches!(f.of, FieldOf::Node(id, Part::Buf) if info.node(id).bulk);
+        Ok((f.name.clone(), ty, StateField { bulk, below, inferred: None, init: info.init_by(f.of) }))
     };
     fs.iter().map(&mut one).collect()
 }

@@ -110,6 +110,19 @@ impl Walk<'_> {
 
     /// §11.3: the value type of a `let` of the body is Copy (E0810).
     pub(super) fn check_let(&mut self, p: &PendingLet) {
+        if let StmtKind::Let { attrs, .. } = &self.ast.stmt(p.stmt).kind
+            && let Some(attr) = attrs.first()
+        {
+            // S-1143: parentheses share the expression id. Neither `at`
+            // nor a modifier is the delay call itself.
+            let delay_line = self
+                .calls
+                .get(&p.init)
+                .is_some_and(|&i| matches!(self.cx.calls[i].kind, NodeKind::Delay(Delay::Fixed | Delay::Variable, _)));
+            if let Some(d) = (MemSite::FlowLet { delay_line }).error(attr, self.text) {
+                self.report(d);
+            }
+        }
         if self.checking()
             && let Some(d) = crate::signal::not_copy_signal(self.a, self.ty_of(p.init), p.span)
         {

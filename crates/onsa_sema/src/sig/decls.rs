@@ -711,7 +711,13 @@ impl<'p> Sema<'p> {
             Some(o) => self.member_cx(o, id),
         };
         let Some(cx) = cx else { return };
-        let Some(ItemKind::Const(c)) = self.a.def(id).item.map(|i| item_kind(&cx.ast.item(i).kind)) else { return };
+        let Some(item) = self.a.def(id).item.map(|i| cx.ast.item(i)) else { return };
+        let ItemKind::Const(c) = item_kind(&item.kind) else { return };
+        if let Some(attr) = item.attrs.first()
+            && let Some(d) = crate::flow::MemSite::Const.error(attr, cx.text)
+        {
+            self.report(id, d);
+        }
         let ty = self.lower_type(&cx, c.ty);
         let param = c.value.and_then(|v| self.param_value(&cx, v));
         if let DefKind::Const(cd) = &mut self.a.defs[id.0 as usize].kind {

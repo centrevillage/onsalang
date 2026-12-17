@@ -3,6 +3,29 @@
 
 use std::time::{Duration, Instant};
 
+/// §12.4: only the buffer of the annotated delay, even on a slower tick.
+#[test]
+fn bulk_marks_only_the_delay_buffer() {
+    for (input, value, out, path) in [
+        ("sample", "(delay~(delay~(x, 2), 4))", "line", "line"),
+        ("block", "vdelay~(x at (sample / 4), 2.0, 4)", "line at sample", "line.vdelay_0"),
+    ] {
+        let m = crate::tests::core(&format!(
+            "pub flow f(x: F32 at {input}) -> F32 at sample {{\n  @mem(bulk) let line = {value}\n  {out}\n}}"
+        ));
+        let (ty, facts) = &m.flows[0].states[0];
+        let crate::TypeDefKind::Struct { fields } = &m.ty(*ty).kind else { panic!("expected a state") };
+        let marked = |suffix| {
+            let name = format!("{path}.{suffix}");
+            let i = fields.iter().position(|(n, _)| *n == name).expect("delay field");
+            facts[i].bulk
+        };
+        assert!(marked("buf"));
+        assert!(!marked("w"));
+        assert_eq!(facts.iter().filter(|f| f.bulk).count(), 1);
+    }
+}
+
 /// The `tick` of the flow `name` of `src`, as in the dump of the Core.
 fn tick(src: &str, name: &str) -> String {
     crate::dump::dump_item(&crate::tests::core(src), &format!("t.{name}.__tick"))

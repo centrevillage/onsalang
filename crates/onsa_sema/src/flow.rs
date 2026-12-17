@@ -140,6 +140,45 @@ pub use plan::{Counter, FieldInit, Words};
 pub(crate) use clocks::finish_flow;
 pub(crate) use plan::entries::walk as walk_entries;
 
+/// The places of `@mem` (§12.4). Only a flow needs the call of the initializer.
+pub(crate) enum MemSite {
+    Const,
+    OutsideFlow,
+    FlowLet { delay_line: bool },
+}
+
+impl MemSite {
+    pub(crate) fn error(self, attr: &onsa_syntax::ast::Attr, text: &str) -> Option<Diagnostic> {
+        use onsa_syntax::ast::AttrArg;
+        use onsa_syntax::attrs::{BULK, HOT, MEM};
+
+        let (stage, allowed) = match self {
+            Self::Const => (Stage::Names, Some(HOT)),
+            Self::OutsideFlow => (Stage::Names, None),
+            Self::FlowLet { delay_line } => (Stage::Flow, delay_line.then_some(BULK)),
+        };
+        if allowed.is_some_and(|v| attr.is(MEM, v)) {
+            return None;
+        }
+        let message = match allowed {
+            Some(v) => format!("the storage here can only be `@mem({v})` (§12.4)"),
+            None => {
+                "`@mem` on a `let` requires a call of `delay~` or `vdelay~` as its whole value in a flow (§12.4)".into()
+            }
+        };
+        let mut d = Diagnostic::new(stage, Code::E0818, attr.span, message).with_found(attr.span.text_in(text));
+        // Of a constant, `hot` is an E0005 until W9-06 takes it: no fix yet.
+        if let Some(v) = allowed.filter(|&v| v == BULK)
+            && let [AttrArg::Path(p)] = attr.args.as_slice()
+            && let [name] = p.segments.as_slice()
+            && !matches!(name.name.as_str(), BULK | HOT)
+        {
+            d = d.with_fix(Fix::replace(format!("write `@mem({v})`"), name.span, v));
+        }
+        Some(d)
+    }
+}
+
 /// One step to a computed part, outermost first. A match arm stands
 /// for the preceding arms as well. A body of match~ needs its bindings
 /// but is unconditional (§11.5).

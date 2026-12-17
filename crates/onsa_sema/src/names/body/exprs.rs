@@ -246,7 +246,12 @@ impl Walker<'_> {
         let ast = self.ast;
         match &ast.stmt(s).kind {
             // The names before the value, as in the text (§18.1, R-289).
-            StmtKind::Let { pat, init, ty, .. } => {
+            StmtKind::Let { pat, init, ty, attrs } => {
+                if let Some(attr) = attrs.first()
+                    && let Some(d) = crate::flow::MemSite::OutsideFlow.error(attr, self.text)
+                {
+                    return Err(self.fail(Fail::Report(d)));
+                }
                 self.ahead(|w| w.pattern(*pat, BindingKind::Let, Origin::Let(s)))?;
                 self.typed(*ty, Pos::Bind);
                 self.expr(*init)?;

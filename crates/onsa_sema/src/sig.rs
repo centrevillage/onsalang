@@ -222,12 +222,6 @@ impl<'p> Sema<'p> {
         if let Some(f) = failed {
             self.a.failed.insert(id, f);
         }
-        if let Some(span) = item.filter(|_| failed.is_none()).and_then(|i| i.mem_attr) {
-            // `@mem` (§12.4) until W9-06: E0200, and the def is not checked
-            // further (as a cut heading).
-            self.unsupported(id, span, Feature::MemStorage, &[]);
-            self.a.failed.insert(id, onsa_syntax::ast::Failed::Heading);
-        }
         id
     }
 

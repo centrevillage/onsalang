@@ -425,7 +425,7 @@ codes! {
         "a value is the default of its type (an omitted `init`, the binding of a `match~` arm not taken), but the type does not satisfy `Default`";
     E0817 = 817, Flow, [Names], Optional, Optional,
         "a flow makes an instance of itself";
-    E0818 = 818, Flow, [Flow], Optional, Optional,
+    E0818 = 818, Flow, [Names, Flow], Optional, Optional,
         "`@mem` in a wrong place or with an unknown memory name";
     E0819 = 819, Flow, [Flow], Optional, Optional,
         "state with bulk memory placed in a plain value";

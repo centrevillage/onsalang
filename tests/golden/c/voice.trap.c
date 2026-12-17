@@ -37,7 +37,7 @@ typedef struct voice__voice__Config voice__voice__Config;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
 typedef struct onsa_arr_f32_96001 { float a[96001]; } onsa_arr_f32_96001;
-struct voice_echo { float onsa_sample_rate; float feedback; float d; onsa_arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; bool onsa_poisoned; bool onsa_initialized; };
+struct voice_echo { float onsa_sample_rate; float feedback; float d; onsa_arr_f32_96001 line__buf; uint32_t line__w; bool onsa_poisoned; bool onsa_initialized; };
 typedef struct voice_echo voice__echo__State;
 typedef voice_echo_params voice__echo__Params;
 struct voice__echo__Config { uint8_t onsa_empty; };
@@ -245,28 +245,29 @@ ONSA_INLINE void voice__echo____ctl(voice__echo__State* s, const voice__echo__Pa
 }
 
 ONSA_INLINE float voice__echo____tick(voice__echo__State* s, float x) {
-  float y__vdelay_0__d = s->d;
-  float y__vdelay_0__dc;
-  if (y__vdelay_0__d >= 1.0f) {
-    if (y__vdelay_0__d <= 96000.0f) {
-      y__vdelay_0__dc = y__vdelay_0__d;
+  float line__d = s->d;
+  float line__dc;
+  if (line__d >= 1.0f) {
+    if (line__d <= 96000.0f) {
+      line__dc = line__d;
     } else {
-      y__vdelay_0__dc = 96000.0f;
+      line__dc = 96000.0f;
     }
   } else {
-    y__vdelay_0__dc = 1.0f;
+    line__dc = 1.0f;
   }
-  uint32_t y__vdelay_0__k = onsa_trunc_u32_f32(y__vdelay_0__dc, "voice.onsa", 99);
-  float y__vdelay_0__f = (float)(y__vdelay_0__dc - ((float)y__vdelay_0__k));
-  uint32_t onsa__t = onsa_add_u32(s->y__vdelay_0__w, UINT32_C(96001), "voice.onsa", 90);
-  uint32_t y__vdelay_0__wlk = onsa_sub_u32(onsa__t, y__vdelay_0__k, "voice.onsa", 90);
-  float y__vdelay_0__a = s->y__vdelay_0__buf.a[onsa_rem_u32(y__vdelay_0__wlk, UINT32_C(96001), "voice.onsa", 99)];
-  float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa_rem_u32(onsa_sub_u32(y__vdelay_0__wlk, UINT32_C(1), "voice.onsa", 99), UINT32_C(96001), "voice.onsa", 99)];
-  float y__vdelay_0 = (float)((float)((float)(1.0f - y__vdelay_0__f) * y__vdelay_0__a) + (float)(y__vdelay_0__f * y__vdelay_0__b));
-  float y = (float)(x + (float)(s->feedback * y__vdelay_0));
+  uint32_t line__k = onsa_trunc_u32_f32(line__dc, "voice.onsa", 99);
+  float line__f = (float)(line__dc - ((float)line__k));
+  uint32_t onsa__t = onsa_add_u32(s->line__w, UINT32_C(96001), "voice.onsa", 90);
+  uint32_t line__wlk = onsa_sub_u32(onsa__t, line__k, "voice.onsa", 90);
+  float line__a = s->line__buf.a[onsa_rem_u32(line__wlk, UINT32_C(96001), "voice.onsa", 99)];
+  float line__b = s->line__buf.a[onsa_rem_u32(onsa_sub_u32(line__wlk, UINT32_C(1), "voice.onsa", 99), UINT32_C(96001), "voice.onsa", 99)];
+  float line = (float)((float)((float)(1.0f - line__f) * line__a) + (float)(line__f * line__b));
+  float line_4 = line;
+  float y = (float)(x + (float)(s->feedback * line_4));
   float onsa__out = y;
-  s->y__vdelay_0__buf.a[s->y__vdelay_0__w] = y;
-  s->y__vdelay_0__w = onsa_rem_u32(onsa_add_u32(s->y__vdelay_0__w, UINT32_C(1), "voice.onsa", 90), UINT32_C(96001), "voice.onsa", 90);
+  s->line__buf.a[s->line__w] = y;
+  s->line__w = onsa_rem_u32(onsa_add_u32(s->line__w, UINT32_C(1), "voice.onsa", 90), UINT32_C(96001), "voice.onsa", 90);
   return onsa__out;
 }
 
@@ -276,9 +277,9 @@ ONSA_INLINE void voice__echo__init(voice__echo__State* out, const voice__echo__C
   out->onsa_sample_rate = sample_rate;
   {
     uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = 0.0f;
+    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->line__buf.a[onsa_i] = 0.0f;
   }
-  out->y__vdelay_0__w = UINT32_C(0);
+  out->line__w = UINT32_C(0);
   out->onsa_poisoned = false;
   out->onsa_initialized = true;
 }
@@ -287,9 +288,9 @@ ONSA_INLINE void voice__echo__reset(voice__echo__State* s) {
   (void)s;
   {
     uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) s->y__vdelay_0__buf.a[onsa_i] = 0.0f;
+    for (onsa_i = 0; onsa_i < 96001; onsa_i++) s->line__buf.a[onsa_i] = 0.0f;
   }
-  s->y__vdelay_0__w = UINT32_C(0);
+  s->line__w = UINT32_C(0);
   s->onsa_poisoned = false;
 }
 

@@ -133,6 +133,13 @@ pub(crate) fn finish_flow(
         };
         info.out_stage = Some(info.run_stage(out));
         super::plan::build(&mut info, recorded, &w, ast, std::mem::take(&mut m.hoisted));
+        // The only attribute of a checked `let` is `@mem(bulk)` (§12.4).
+        for p in &fcx.pending {
+            if matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()) {
+                let id = info.node_of[&p.init];
+                info.nodes[id.0 as usize].bulk = true;
+            }
+        }
         (info.checks, info.konsts) = (m.checks, m.konsts);
         let unused = super::reads::unused(a, id, ast, &info, &fcx);
         a.diagnostics.extend(unused);
