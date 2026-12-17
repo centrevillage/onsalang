@@ -61,8 +61,8 @@ pub fn version() -> U32 { 2 }
 prefix = "vc_"
 ```
 
-export される flow と関数は `pub` で（でなければ E0303。位置は宣言の名前で、可視性の語の無い宣言には `pub` を足す修正候補を付け、`priv` を書いた宣言には候補を付けず、export するなら `pub` に、しないなら `@export` を外すことを note で示す）、関数の引数と返り値は FFI で `unsafe` を要しない型（§14.1）に限る。効果行は、そのターゲットの `provides` にある効果しか持てない（E0610）。
-`@export` の宣言の検査（`pub`、名前の末尾の `_`、境界の型、関数のシグネチャ、§11.7 の `@param` か `@host`）はターゲットに依らないので、`onsa check` が宣言の位置で出す。ターゲットで決まる検査（効果行の E0610、容量の E0820、C の名前の E1011、プラグインの条件）は、そのターゲットのビルドで出す。
+export される flow と関数は `pub` で（でなければ E0303。位置は宣言の名前で、可視性の語の無い宣言には `pub` を足す修正候補を付け、`priv` を書いた宣言には候補を付けず、export するなら `pub` に、しないなら `@export` を外すことを note で示す）、関数の引数と返り値、flow の `init` の入力は、下の境界の型に限る。効果行は、そのターゲットの `provides` にある効果しか持てない（E0610）。
+`@export` の宣言の検査（`pub`、名前の末尾の `_`、境界の型、§11.7 の `@param` か `@host`）はターゲットに依らないので、`onsa check` が宣言の位置で出す。ターゲットで決まる検査（効果行の E0610、容量の E0820、C の名前の E1011、プラグインの条件）は、そのターゲットのビルドで出す。
 ヘッダはパッケージに 1 つで、名前は `<prefix><package>.h`。export する全ての flow と関数を宣言する。
 次はパッケージ `voice`（§15.3、`prefix = "vc_"`）の例で、`voice` は §17.4 の flow、数値は例である。
 
@@ -84,6 +84,8 @@ extern "C" {
 #define VC_VOICE_PARAM_COUNT 4      /* @param の数（vc_voice_param_info の長さ） */
 #define VC_VOICE_HOST_COUNT 0       /* @host の数（vc_voice_host_info の長さ） */
 #define VC_VOICE_EVENT_IN_COUNT 0   /* イベントの入力の数（vc_voice_event_in_info の長さ） */
+#define VC_VOICE_EVENT_OUT_KIND ONSA_EVENT_NONE /* イベントの出力の種類 */
+#define VC_VOICE_OUT_EVENTS_PER_FRAME 0         /* 出力のイベントの容量の係数 A */
 
 typedef struct vc_voice vc_voice;
 typedef struct { float f0; float vowel_f1; float vowel_f2; float gain; } vc_voice_params;
@@ -121,7 +123,22 @@ int vc_version(uint32_t* out);   /* 0: ok, 1: panic。結果は out に書く */
   `init` に渡した bulk の領域は、その状態を使い終わるまで同じ番地に置き、ほかの状態に渡さない。bulk を持つ状態を写して使うことはできない。
 - export した関数は状態の `int`（0: ok、1: panic）を返し、返り値は最後の引数の出力ポインタに書く（`int vc_version(uint32_t* out)`。返り値の無い関数は状態だけを返す）。形はターゲットの `panic` 設定に依らない（`"trap"` などでは panic した呼び出しは戻らないので、常に 0 を返す）。
   `init` / `process` の状態の値と同じ考え方で、結果を出力ポインタで受け取るのは §12.7 の集成体の返り値と同じ形である。引数は §14.1 と同じ対応で、スカラは値、`inout` のスカラは `T*`、`Span[T]` は `const T* name, uint32_t name_len`（`inout` なら `T*`）になる。
-  この版で export の引数と返り値に使えるのは、スカラとスカラの `Span` だけである（`@repr(c)` の構造体、借用した `Str`、集成体の返り値は E0200）。
+  `Span` の長さが正しいこと、ポインタが NULL でないこと、`inout` の引数の範囲が他の引数と重ならないことは、ホストの責務である。生成したコードは検査せず、破った呼び出しの動作は約束しない（ヘッダのコメントにも書く）。
+- 境界の型: 関数の引数はスカラ（`()` を除く）とその `Span`、返り値はスカラ（`()` を含む）、flow の `init` の入力はスカラ（`()` を除く）である。
+  Copy の配列・タプル・enum・struct（関数型と `Ptr` を含まないもの）と、関数の引数のそれらの `Span`・借用した `Str` は、この版では E0200 である。
+  その他の型と総称の関数は出せない。関数では E1012、flow の `init` の入力では E0810 である。位置は書いた型（総称の関数は型パラメータの並び）である。
+
+```onsa
+@export
+pub fn peak(xs: Span[F32]) -> F32 { xs[0] }
+
+@export
+pub fn first(xs: [F32; 4]) -> F32 { xs[0] } // E0200: Span で受ける
+
+@export
+pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
+```
+
 - `init` の中の panic（`panic = "poison"` のとき）は `init` を中断して 1 を返し、状態をゼロで埋めて未初期化の印を付ける。未初期化のインスタンスに対する `process` は、出力を全て 0 で埋めて 1 を返し（poisoned のときと同じ、§9.2）、`reset` は何もしない。復帰は `init` のやり直しだけである。
   `reset` は `void` を返す。保存した `init` の値を戻すだけで panic しないので、知らせることが無い（未初期化のインスタンスに何もしなかったことは、次の `process` が 1 を返して知らせる）。
 - `process` の入出力の引数は §11.6 と同じく数で形が決まり、名前は `input` / `output`。
@@ -130,7 +147,7 @@ int vc_version(uint32_t* out);   /* 0: ok, 1: panic。結果は out に書く */
   イベントの入力のある flow の `_process` は、`params`（あれば）の後に `const <p>_event* events, uint32_t events_len` を取り、イベントの出力のある flow は出力の位置に `<p>_events_out*` を取って `len` を書く（`frames` が 0 の呼び出しでもポインタは要り、`len` に 0 を書く）。どちらも、無い flow は取らない（§11.6 の数の規則）。
 - `<p>_event` は `uint32_t pos`、`uint32_t input`（入力の番号。マクロ `<P>_EV_<入力の名前の大文字>` が宣言の順に 0 から振る）、入力ごとの欄を持つ union `v`（全ての入力の値が `()` なら `v` を置かない）を持つ。入力をまたいだ順は列の順だけで決まる（ホストの列が一つならその順を写し、分かれていればラッパーが宣言の順で混ぜる）。
   列の前提（`pos < frames`、列の順に `pos` が減らない、`input` は入力の数より小さい）を破れば 2 を返す（状態を進めず、出力を 0 で埋め、poisoned にしない。重なりと同じ）。`frames` が 0 の呼び出しはイベントを持てない（あれば同じ扱い）。
-- 出力のイベントは、呼び出し側が容量を持つ列で受ける。`<p>_out_event`（`uint32_t pos` と値の欄 `value`）と `<p>_events_out`（`<p>_out_event* data`、`uint32_t cap`、`uint32_t len`）を、イベントの出力のある flow に生成する。
+- 出力のイベントは、呼び出し側が容量を持つ列で受ける。`<p>_out_event`（`uint32_t pos` と値の欄 `value`。値が `()` なら `value` を置かない）と `<p>_events_out`（`<p>_out_event* data`、`uint32_t cap`、`uint32_t len`）を、イベントの出力のある flow に生成する。
   容量の上限は `A × frames + events_len` で、係数 A はコンパイラが出力のクロックから決めて `<P>_OUT_EVENTS_PER_FRAME` に出す（周期のクロックの出力は 1 刻みに一つで、A は一番外の本体から出力を出すインスタンスまでの経路の `.up~` の N の積で、§11.9 の上限により 2^24 以下。入力のイベントのクロックの出力は、その入力のイベントごとに一つまでで、A は 0。子の flow の出力のイベントのクロックは、子の本体の式のクロックに戻して同じく数える）。
   `process` は呼び出しの最初に、公開した式と同じ式を 64 ビットで計算して容量と比べ、足りなければ 2 を返す（生成する API は panic、§11.6）。黙って捨てない。
   0 以外を返した呼び出しは `len` を 0 にする（途中の panic でも、その呼び出しで出したイベントは捨てる。音声の出力を 0 で埋めるのと同じ）。
@@ -175,7 +192,7 @@ int vc_version(uint32_t* out);   /* 0: ok, 1: panic。結果は out に書く */
 - `prefix` の値は、小文字の英字・数字・`_` からなり、英字で始まって `_` で終わる（`vc_`、`my_synth_`）。空は書けない（C の名前が libc や他のライブラリの名前と重なり、ヘッダの名前が `onsa.h` や標準のヘッダを隠す）。`__` を含むもの（C++ では予約の名前）と、`onsa_` で始まるものも書けない。いずれも E1103 である。
   `@export` の項目の名前は、同じ理由で末尾に `_` を書けない（flow の `lp_` は `t_lp__init` のように生成する名前に `__` を作るので、関数も同じ規則にする）。名前の規則の E0320（§2.3）で、ターゲットに依らないので `onsa check` が宣言の位置で出し、修正候補は末尾の `_` を除いた名前である（予約語になるか、既にある名前と重なるときは候補を出さない）。
 - ランタイムは `onsa_` と `ONSA_` で始まる名前を全て持つ（公開の名前は `onsa.h` の型と列挙子、`ONSA_ABI_VERSION`、下の表。内部の記号は `onsa__` / `ONSA__` で始まる）。`prefix` は `onsa_` で始まれないので、生成する名前とランタイムの名前は重ならない。ランタイムに名前を足しても、既存のパッケージの名前とは重ならない。
-- 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。
+- 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。`@export` の項目が無いパッケージのビルドは、これらのファイルを書かず、書かないことを知らせて成功で終わる。
 - 公開ヘッダ（`onsa.h` と `<prefix><package>.h`）は、C99 以降と C++11 以降の両方から、`-pedantic` でも警告なしに取り込める。宣言は `extern "C"` で囲む。`onsa.h` に入るのは、ホストが使う型（`onsa_param_info` など）と、ホストやファームウェアが用意する関数の宣言だけである。
   生成したコードのための内部のランタイム（補助関数、`setjmp`、`FLT_EVAL_METHOD` の検査、C11 の構文）は `onsa__runtime.h` に分け、生成した `.c` だけが取り込む（`kind = "source"` では出力するが、ホストは取り込まない）。
   生成した `.c` は C11 を要求し、C の翻訳単位としてコンパイルする（C++ のコンパイラで C++ として読むことは対象外）。C++ から使うときは、公開ヘッダだけを取り込む。
@@ -198,14 +215,28 @@ typedef struct onsa_param_info {
   uint32_t offset;     /* Params の中の位置。flow を知らずに値を書くホストのため */
   const char* unit;    /* 無ければ "" */
   const char* label;   /* 無ければ "" */
-  onsa_param_kind kind;
+  uint32_t kind;       /* onsa_param_kind */
   union {
-    struct { double  min, max, def, step; onsa_param_scale scale; } f;  /* F32, F64 */
-    struct { int64_t min, max, def, step; onsa_param_scale scale; } i;  /* 整数 */
+    struct { double  min, max, def, step; uint32_t scale; } f;  /* F32, F64。scale は onsa_param_scale */
+    struct { int64_t min, max, def, step; uint32_t scale; } i;  /* 整数 */
     struct { bool def; } b;                                             /* Bool */
   } v;
 } onsa_param_info;
+
+typedef enum onsa_event_kind {
+  ONSA_EVENT_NONE,     /* 出力が無い */
+  ONSA_EVENT_F32, ONSA_EVENT_F64, ONSA_EVENT_I8, ONSA_EVENT_I16, ONSA_EVENT_I32,
+  ONSA_EVENT_U8, ONSA_EVENT_U16, ONSA_EVENT_U32, ONSA_EVENT_BOOL,
+  ONSA_EVENT_UNIT, ONSA_EVENT_MIDI_MESSAGE, ONSA_EVENT_TRANSPORT_EVENT
+} onsa_event_kind;
+typedef enum onsa_host_kind {
+  ONSA_HOST_TEMPO, ONSA_HOST_BEAT, ONSA_HOST_BAR_START, ONSA_HOST_SIG_NUM, ONSA_HOST_SIG_DEN
+} onsa_host_kind;
+typedef struct onsa_event_in_info { const char* name; uint32_t kind; /* onsa_event_kind */ } onsa_event_in_info;
+typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind; /* onsa_host_kind */ } onsa_host_info;
 ```
+
+- 種類と `scale` の欄は `uint32_t` で持つ（列挙の大きさは C のコンパイラで違う）。
 
 - `double` と `int64_t` は、§11.7 の全ての型の値を正確に表す。書かれていない `min` / `max` / `step` は、制約が無いことを表す値で埋める（浮動小数は `-INFINITY` / `INFINITY` / `0`、整数は型の範囲の両端と `1`）。`@param` の値は有限で `step > 0` なので、書かれていないことも見分けられる。
 - `onsa_host_info`（`onsa.h`）は、`@host` の入力（§11.7）の名前、種類（列挙 `onsa_host_kind`）、`Params` の中の位置 `uint32_t offset` を持つ。`@host` の入力は `_param_info` に入れない。`onsa_event_in_info` は、イベントの入力の名前と種類（`onsa_event_kind`）を持つ。

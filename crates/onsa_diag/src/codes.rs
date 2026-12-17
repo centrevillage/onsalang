@@ -448,6 +448,8 @@ codes! {
         "the portable core reaches an `extern` function";
     E1011 = 1011, Ffi, [Build], Optional, Optional,
         "exported C names collide";
+    E1012 = 1012, Ffi, [Types], Optional, Optional,
+        "an exported function that C cannot call: it is generic, or a type of its signature is not one that C can take (a function type, `Ptr`, a type that is not Copy)";
     E1101 = 1101, Manifest, [Manifest], Optional, Optional,
         "the manifest is not valid TOML";
     E1102 = 1102, Manifest, [Manifest], Optional, Optional,

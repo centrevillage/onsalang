@@ -16,6 +16,12 @@
 
 # --- 仕様の例（tests/spec の写しが古い形のまま。C-63、C-72、計画 §6）
 
+[[pending]]
+kind = "spec-example"
+target = "§14.2 497a955f: @export"
+reasons = ["S-640"]
+until = "W10-01"
+note = "C に出せる型の例（E0200・E1012）。W10-01 の U1 のテストの票が写す"
 
 # --- 否定例が 3 件に届かない診断コード（K-13。照合は tools/diag_codes.py、W1-02）
 # 規則 1: コードの規則を作るか変える W の作業（複数なら最後に仕上げる作業）
@@ -26,6 +32,13 @@ target = "E1011"
 reasons = ["S-112", "S-52", "R-64"]
 until = "W10-02"
 note = "C の名前の重なり。名前の集合は W10-01（S-112）、C の名前の形は W10-02（S-52、R-64）"
+
+[[pending]]
+kind = "diag-code"
+target = "E1012"
+reasons = ["S-640"]
+until = "W10-01"
+note = "export する関数の、C に出せない型。W10-01 の U1 が出す"
 
 # 規則 2: どの W の作業も規則を作らず変えない実装済みのコード。W1-10 が否定例を足す
 
