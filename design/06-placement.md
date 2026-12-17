@@ -54,7 +54,7 @@
 | `for` の端に残す局所（書かれない局所、V-24） | Core の区間の段の `bounds::fixed`（関数の全体で字面の根: 二つ目の `let`、代入、`inout` の引数、`for`、`write: true` の別名）を、区間の段と正規化が読む（`bounds::module` が関数ごとの表を返す）。端の形は `effects::end`。検証器の V-24・V-28 は本体の書き込みを `verify/scope.rs::unwritten` で見る（`fixed` の方が広く「書かれる」と数えるので、食い違いは余分な一時になる側） | W8-03 U7b2 |
 | 場所として読む位置（C が左辺値で読む子: 射影の基、`Switch` の対象、集成体の借用の引数） | Core の `walk::read_as_place`（位置）と `walk::chain`（形）を、正規化（`order/node.rs`）・検証器の V-31・C の後端の `lvalue` が読む | W8-03 |
 | 定数の評価 | Core の一つの評価器。型の位置の定数は、型の段が依存の順に要るときに評価させ、値は一度だけ記録する。Core の定数の評価の段は記録を読む | R-89 (2)、K-05 |
-| 配置・bulk・溢れ・E0409・E0819・E0820 | ターゲットの pass | R-80 (1)、R-90 |
+| 配置・bulk・E0819・E0820（E0409 は上の「大きさの上限の検査」の行） | ターゲットの pass | R-80 (1)、R-90 |
 | bulk の型の分割と、「bulk を持つ状態を部分に持つ型」の判定 | Core の `bulk.rs` の `types` と `target.rs` の `bulk_states`。ビルドの pass（届くコードだけ、S-1375）と `onsa interface` の `type_layouts`（並べる型の宣言ごと）が同じ関数を読む | R-90、S-65、W9-07 |
 | export の形 | export の計画 | R-89 (1) |
 | 既定値が全て 0 のビットか | Core の型の情報 | R-92 |
