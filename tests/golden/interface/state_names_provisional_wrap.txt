@@ -5,11 +5,11 @@ module state_names_provisional_wrap
 pub flow wrapped_in_parentheses(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct wrapped_in_parentheses.State  // Affine; size 8, bulk 0, align 4
+  pub struct wrapped_in_parentheses.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     a: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct wrapped_in_parentheses.Rendered  // Affine
+  pub struct wrapped_in_parentheses.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn wrapped_in_parentheses.init(sample_rate: F32) -> wrapped_in_parentheses.State
   pub rt fn wrapped_in_parentheses.reset(inout s: wrapped_in_parentheses.State)
@@ -20,11 +20,11 @@ pub flow wrapped_in_parentheses(
 pub flow wrapped_twice(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct wrapped_twice.State  // Affine; size 8, bulk 0, align 4
+  pub struct wrapped_twice.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     c: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct wrapped_twice.Rendered  // Affine
+  pub struct wrapped_twice.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn wrapped_twice.init(sample_rate: F32) -> wrapped_twice.State
   pub rt fn wrapped_twice.reset(inout s: wrapped_twice.State)
@@ -35,11 +35,11 @@ pub flow wrapped_twice(
 pub flow wrapped_in_at(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct wrapped_in_at.State  // Affine; size 8, bulk 0, align 4
+  pub struct wrapped_in_at.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     b.prev_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct wrapped_in_at.Rendered  // Affine
+  pub struct wrapped_in_at.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn wrapped_in_at.init(sample_rate: F32) -> wrapped_in_at.State
   pub rt fn wrapped_in_at.reset(inout s: wrapped_in_at.State)
@@ -50,11 +50,11 @@ pub flow wrapped_in_at(
 pub flow not_wrapped(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct not_wrapped.State  // Affine; size 8, bulk 0, align 4
+  pub struct not_wrapped.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     d: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct not_wrapped.Rendered  // Affine
+  pub struct not_wrapped.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn not_wrapped.init(sample_rate: F32) -> not_wrapped.State
   pub rt fn not_wrapped.reset(inout s: not_wrapped.State)

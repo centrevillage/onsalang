@@ -623,13 +623,26 @@ pub fn contract(d: &Diagnostic, sources: &SourceMap, is_boundary: &dyn Fn(FileId
 
 /// JSON shape of a span (spec §18.1): `end_line` is always there. The one
 /// shape of a position in every `--json` document ([`json_span`]).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct JsonSpan<'a> {
-    file: &'a str,
+    file: std::borrow::Cow<'a, str>,
     line: u32,
     col: u32,
     end_line: u32,
     end_col: u32,
+}
+
+impl JsonSpan<'_> {
+    /// Keep a position in an interface after the source map is dropped.
+    pub fn into_owned(self) -> JsonSpan<'static> {
+        JsonSpan { file: self.file.into_owned().into(), ..self }
+    }
+}
+
+impl std::fmt::Display for JsonSpan<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.line, self.col)
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -681,7 +694,7 @@ pub fn json_span(sources: &SourceMap, span: Span) -> JsonSpan<'_> {
     let file = sources.file(span.file);
     let start = file.line_col(span.start);
     let end = file.line_col(span.end);
-    JsonSpan { file: file.name(), line: start.line, col: start.col, end_line: end.line, end_col: end.col }
+    JsonSpan { file: file.name().into(), line: start.line, col: start.col, end_line: end.line, end_col: end.col }
 }
 
 /// The order diagnostics are rendered in, in JSON and in text alike (the one

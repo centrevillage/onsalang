@@ -111,13 +111,13 @@ pub flow float_text(
   @param(min: 1.0e-8, max: 100000000000000000000.0, default: 0.0000001, step: 0.00001)
   level: F64 at block,
 ) -> F64 at sample
-  pub struct float_text.State  // Affine; size 16, bulk 0, align 8
+  pub struct float_text.State  // Affine; size 16, bulk 0, align 8, bulk align 1
     level: 8 bytes, align 8, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
   pub struct float_text.Params  // Copy; size 8, align 8
     level: F64  // offset 0
-  pub struct float_text.Rendered  // Affine
+  pub struct float_text.Rendered  // Affine; size depends on the pointer width
     out: Buf[F64]
   pub fn float_text.init(sample_rate: F32) -> float_text.State
   pub rt fn float_text.reset(inout s: float_text.State)

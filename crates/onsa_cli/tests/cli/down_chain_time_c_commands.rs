@@ -19,7 +19,7 @@
 
 use std::process::Command;
 
-use crate::slow_stage_commands::state_fields;
+use crate::slow_stage_commands::{assert_state_sizes, state_fields};
 use crate::test_support::{Dir, run};
 
 const MANIFEST: &str = "[package]\nname = \"demo\"\nedition = \"2026\"\n\n[export]\nprefix = \"dm_\"\n\n[targets.host]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\nprovides = []\n";
@@ -69,7 +69,7 @@ fn build(tag: &str, flows: &str) -> Built {
     assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
     let out = run(dir.root(), &["interface"]);
     assert_eq!(out.code, 0, "interface: {}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
     Built { dir, interface: out.stdout }
 }
 

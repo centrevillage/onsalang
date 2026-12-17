@@ -18,7 +18,7 @@ use onsa_sema::{Analysis, DefId, Package};
 
 use super::{Fail, FailKind, GenericArg, LowerOptions, Lowerer, R, gated, internal};
 use crate::ir::*;
-use crate::target::{NamedLayout, Target, place_module};
+use crate::target::{NamedLayout, Target, bulk_states, place_module};
 use std::collections::HashMap;
 
 /// Lay out non-generic type declarations (including generated States) for
@@ -59,9 +59,37 @@ pub fn type_layouts(
             lw.m.fill_facts(t);
             ready.push((d, id, t));
         }
-        place_module(&mut lw.m, target);
+        // write_state finishes each flow with its root after its replicas.
+        // Follow the completed types, not the insertion order of flows.
+        let mut by_root: HashMap<_, _> = lw.flow_states.into_values().map(|fs| (fs.last().unwrap().0, fs)).collect();
+        let m = &mut lw.m;
+        let flows: Vec<_> = m
+            .facts
+            .order
+            .iter()
+            .filter_map(|&t| {
+                let TyKind::Struct(id) = *m.tys.kind(t) else { return None };
+                Some((t, id, by_root.remove(&id)?))
+            })
+            .collect();
+        let (_, bulk) = bulk_states(m, flows.iter().map(|(t, _, fs)| (*t, fs)));
+        if target.bulk && flows.iter().any(|(t, _, _)| bulk[t.index()].is_some()) {
+            // A failed root can leave unfinished types. Refill only completed
+            // roots and their bulk records (reached by pointer, not by value).
+            m.clear_facts();
+            for (t, id, mut fs) in flows {
+                crate::bulk::types(m, id, &mut fs);
+                if let Some(b) = m.bulk_of(t) {
+                    m.fill_facts(b.ty);
+                }
+            }
+            for &(_, _, t) in &ready {
+                m.fill_facts(t);
+            }
+        }
+        place_module(m, target);
         for (d, id, t) in ready {
-            layouts.insert(d, lw.m.layouts().named(&lw.m, t, id, a.def(d)));
+            layouts.insert(d, m.layouts().named(m, t, id, a.def(d), bulk[t.index()]));
         }
     }
     layouts

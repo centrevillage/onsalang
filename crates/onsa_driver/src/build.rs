@@ -97,7 +97,7 @@ impl ExportSettings {
 /// together (§18.1, S-827).
 pub fn resolve_target(loaded: &Loaded, target: &str) -> Result<ResolvedTarget, BuildError> {
     let Some(read) = &loaded.manifest else {
-        return Err(BuildError::Usage("no onsa.toml: a build needs the manifest's targets".into()));
+        return Err(BuildError::Usage("no onsa.toml: a target is one of the manifest's".into()));
     };
     let (manifest, t) = (&read.manifest, read.manifest.targets.get(target));
     let mut diagnostics = read.diagnostics.clone();
@@ -341,6 +341,15 @@ pub struct TargetSettings {
 }
 
 impl TargetSettings {
+    pub(crate) fn layout_target(&self) -> onsa_core::target::Target {
+        onsa_core::target::Target {
+            ptr: self.platform.ptr_size,
+            bulk: self.bulk,
+            fast_budget: self.fast_budget,
+            bulk_budget: self.bulk_budget,
+        }
+    }
+
     /// The settings of `t`, whose values the build supports (its
     /// [`ManifestTarget::build_diagnostics`] are empty, so it has a platform
     /// this version knows).

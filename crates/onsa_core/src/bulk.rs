@@ -1,7 +1,7 @@
 //! §12.4. Lowering emits children before parents, and replicas before their
 //! container. Keep each state's id and give its second region a new id.
 use crate::ir::*;
-use crate::lower::flow::StateField;
+use crate::lower::flow::{StateField, States};
 use crate::target::fields;
 use crate::walk::*;
 use crate::{FixedField, FlowMeta};
@@ -41,10 +41,11 @@ pub(crate) fn child(m: &Module, t: CTy) -> Option<(&Split, Option<u32>)> {
     Some((m.bulk_of(t)?, n))
 }
 
-fn types(m: &mut Module, fl: &mut FlowMeta) {
-    let root = fl.fns.state;
+/// Split one flow's records, replicas first, after all its child flows.
+/// Only the full lowering associates the new records with generated functions.
+pub(crate) fn types(m: &mut Module, root: TypeId, states: &mut States) -> States {
     let mut records = Vec::new();
-    for (s, known) in &mut fl.states {
+    for (s, known) in states {
         let old = fields(m, *s).unwrap();
         if !old.iter().zip(&*known).any(|(f, x)| x.bulk || child(m, f.1).is_some()) {
             continue;
@@ -52,8 +53,7 @@ fn types(m: &mut Module, fl: &mut FlowMeta) {
         let id = TypeId(m.types.len() as u32);
         let original = old.to_vec();
         let ty = m.tys.intern(TyKind::Struct(id));
-        let init = (*s == root).then_some(fl.fns.init);
-        let mut split = Split { id, ty, slots: vec![], peer: vec![], init, render: fl.fns.render };
+        let mut split = Split { id, ty, slots: vec![], peer: vec![], init: None, render: None };
         let (mut fast, mut bulk, mut info) = (vec![], vec![], vec![]);
         let set = StateField { bulk: false, below: None, inferred: None, init: FieldInit::Set };
         let base = m.ty(*s).name.rsplit_once('.').unwrap().0;
@@ -87,11 +87,10 @@ fn types(m: &mut Module, fl: &mut FlowMeta) {
         m.types[s.0 as usize].kind = TypeDefKind::Struct { fields: fast };
         m.types.push(TypeDef { name, kind: TypeDefKind::Struct { fields: bulk } });
         m.facts.declare(id, true);
-        m.type_decls.insert(id, m.type_decls[&root]);
         m.facts.bulk.insert(*s, split);
         records.push((id, info));
     }
-    fl.states.extend(records);
+    records
 }
 
 struct Body<'a> {
@@ -211,14 +210,24 @@ pub(crate) fn split(m: &mut Module, mut roots: Vec<FnId>, stale: &std::collectio
     }
     let (mut flows, mut fns) = (std::mem::take(&mut m.flows), std::mem::take(&mut m.fns));
     for fl in &mut flows {
-        types(m, fl);
+        let root = fl.fns.state;
+        let records = types(m, root, &mut fl.states);
+        for (s, _) in &fl.states {
+            if let Some(b) = m.facts.bulk.get_mut(s) {
+                b.init = (*s == root).then_some(fl.fns.init);
+                b.render = fl.fns.render;
+                m.type_decls.insert(b.id, m.type_decls[&root]);
+            }
+        }
+        fl.states.extend(records);
         for id in fl.fns.generated() {
             function(m, fl, id, &mut fns[id.0 as usize]);
         }
     }
     m.flows = flows;
     m.fns = fns;
-    m.rebuild_facts();
+    m.clear_facts();
+    m.fill_all_facts();
     m.writes = crate::writes::module(m);
     crate::lower::storage_and_moves(m, &m.init_fns());
 }

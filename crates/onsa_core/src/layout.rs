@@ -97,10 +97,9 @@ impl Facts {
 }
 
 impl Module {
-    pub(crate) fn rebuild_facts(&mut self) {
+    pub(crate) fn clear_facts(&mut self) {
         self.facts.of.clear();
         self.facts.order.clear();
-        self.fill_all_facts();
     }
 
     /// Fill the facts of `t` and of the values it holds, each type once, by
@@ -245,6 +244,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
     let held = |f: TyFacts| TyFacts { leaves: f.leaves.max(1), ..f };
     match m.tys.kind(t) {
         TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Unit | TyKind::Char => leaf,
+        // SPEC-GAP(S-1380): §12.1 names only the handles, not a function value.
         TyKind::FnPtr(_) | TyKind::Ref(_) => pointer,
         TyKind::Array(e, n) => {
             let f = m.facts(*e);

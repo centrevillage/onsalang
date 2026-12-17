@@ -34,6 +34,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use onsa_core::target::{NamedLayout, Target};
+use onsa_diag::SourceMap;
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, ParamKey, ParamKind, ParamNumber};
 use onsa_sema::{Analysis, DefId, ModId, Ty, TyId};
 use onsa_syntax::ast::{Mode, Vis};
@@ -113,6 +115,19 @@ pub struct ParamIface {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct NoSize {
+    pub code: &'static str,
+    pub span: onsa_diag::JsonSpan<'static>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SizeDependsOn {
+    Pointer,
+    Bulk,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct TypeIface {
     pub name: String,
     pub vis: String,
@@ -124,6 +139,12 @@ pub struct TypeIface {
     /// Bytes of the bulk region of a flow `State` (§12.4); only for `State`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulk_size: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulk_align: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub size_depends_on: Vec<SizeDependsOn>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_size: Option<NoSize>,
     pub derives: Vec<String>,
     pub fields: Vec<FieldIface>,
     pub variants: Vec<VariantIface>,
@@ -249,18 +270,12 @@ fn mode_prefix(m: Mode) -> &'static str {
 struct Builder<'a> {
     a: &'a Analysis,
     values: Option<&'a onsa_core::Module>,
-    layouts: HashMap<DefId, Result<onsa_core::target::NamedLayout, onsa_diag::Diagnostic>>,
+    sources: &'a SourceMap,
+    target_selected: bool,
+    layouts: HashMap<DefId, Result<NamedLayout, onsa_diag::Diagnostic>>,
 }
 
 impl Builder<'_> {
-    // Item diagnostics and the pointer-width label are for W9-07.
-    fn layout(&self, d: DefId) -> Option<&onsa_core::target::NamedLayout> {
-        match self.layouts.get(&d)? {
-            Ok(l) if !l.pointer => Some(l),
-            _ => None,
-        }
-    }
-
     fn ty(&self, t: onsa_sema::TyId, generics: &[onsa_sema::def::GenericDef]) -> String {
         self.a.types.display(t, &|d| self.display_name(d), &Analysis::param_names(generics))
     }
@@ -373,9 +388,26 @@ impl Builder<'_> {
         let def = self.a.def(d);
         let generics = def.generics().to_vec();
         let kind = generics.is_empty().then(|| onsa_sema::kind::kind_of_named(self.a, d, &[])).flatten();
-        // Keep ordinary Affine records containing State unsized until
-        // interface supports target-specific state placement (W9-07).
-        let layout = self.layout(d).filter(|l| l.state.is_some() || kind != Some(onsa_sema::Kind::Affine));
+        // SPEC-GAP(S-1380): only a successful, width-independent layout has
+        // numbers without a target. Generic declarations have no result.
+        let (layout, size_depends_on, no_size) = match self.layouts.get(&d) {
+            None => (None, vec![], None),
+            Some(Ok(l)) if !self.target_selected => {
+                let mut conditions = Vec::new();
+                if l.pointer {
+                    conditions.push(SizeDependsOn::Pointer);
+                }
+                if l.depends_on_bulk {
+                    conditions.push(SizeDependsOn::Bulk);
+                }
+                ((!l.pointer).then_some(l), conditions, None)
+            }
+            Some(Ok(l)) => (Some(l), vec![], None),
+            Some(Err(d)) => {
+                let span = onsa_diag::json_span(self.sources, d.span).into_owned();
+                (None, vec![], Some(NoSize { code: d.code.as_str(), span }))
+            }
+        };
         let mut iface = TypeIface {
             name: display.to_string(),
             vis: vis_str(def.vis).into(),
@@ -384,6 +416,9 @@ impl Builder<'_> {
             size: layout.map(|l| l.size),
             align: layout.map(|l| l.align),
             bulk_size: None,
+            bulk_align: None,
+            size_depends_on,
+            no_size,
             derives: Vec::new(),
             fields: Vec::new(),
             variants: Vec::new(),
@@ -409,6 +444,25 @@ impl Builder<'_> {
                         }
                     }
                     Fields::Opaque => {}
+                }
+                if let Some(l) = layout
+                    && let Some(fields) = &l.state
+                {
+                    iface.bulk_size = Some(l.bulk_size);
+                    iface.bulk_align = Some(l.bulk_align);
+                    iface.fields = fields
+                        .iter()
+                        .map(|f| {
+                            let region = if f.bulk { "bulk" } else { "fast" };
+                            FieldIface {
+                                name: f.name.clone(),
+                                vis: String::new(),
+                                ty: format!("{} bytes, align {}, {region}", f.size, f.align),
+                                offset: Some(f.offset),
+                                default: None,
+                            }
+                        })
+                        .collect();
                 }
                 Item::Struct(iface)
             }
@@ -518,29 +572,7 @@ impl Builder<'_> {
             }
             let display = format!("{}.{}", def.name, name);
             let item = match &self.a.def(*m).kind {
-                DefKind::Struct(_) | DefKind::Enum(_) => {
-                    let mut item = self.type_item(*m, &display);
-                    if let Item::Struct(t) = &mut item
-                        && let Some(l) = self.layout(*m)
-                        && let Some(fields) = &l.state
-                    {
-                        t.bulk_size = Some(l.bulk_size);
-                        t.fields = fields
-                            .iter()
-                            .map(|f| {
-                                let region = if f.bulk { "bulk" } else { "fast" };
-                                FieldIface {
-                                    name: f.name.clone(),
-                                    vis: String::new(),
-                                    ty: format!("{} bytes, align {}, {region}", f.size, f.align),
-                                    offset: Some(f.offset),
-                                    default: None,
-                                }
-                            })
-                            .collect();
-                    }
-                    item
-                }
+                DefKind::Struct(_) | DefKind::Enum(_) => self.type_item(*m, &display),
                 DefKind::Fn(_) => Item::Fn(self.fn_item(*m, &display)),
                 _ => continue,
             };
@@ -614,7 +646,21 @@ impl Builder<'_> {
 /// check (`checked`, [`crate::check_analyzed_with`]), which its diagnostics
 /// stop except for unsupported features of lowering. Each type, including
 /// a flow state, gets its layout independently of the bodies (§12.1).
-pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Interface, crate::LowerError> {
+pub fn checked_interface(
+    sources: &SourceMap,
+    analyzed: &Analyzed,
+    checked: &Checked,
+) -> Result<Interface, crate::LowerError> {
+    checked_interface_for(sources, analyzed, checked, None)
+}
+
+/// The selected target affects only the displayed layouts, never the package check (§12.1).
+pub fn checked_interface_for(
+    sources: &SourceMap,
+    analyzed: &Analyzed,
+    checked: &Checked,
+    selected: Option<&crate::TargetSettings>,
+) -> Result<Interface, crate::LowerError> {
     let d = checked.diagnostics();
     if !d.is_empty() {
         // An unsupported layout can be omitted, but an initializer
@@ -633,10 +679,16 @@ pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Inter
             return Err(crate::LowerError::Diagnostics(d));
         }
     }
-    crate::guard(|| interface_of(analyzed, checked))?.ok_or_else(|| crate::LowerError::Diagnostics(d.to_vec()))
+    crate::guard(|| interface_of(sources, analyzed, checked, selected.map(crate::TargetSettings::layout_target)))?
+        .ok_or_else(|| crate::LowerError::Diagnostics(d.to_vec()))
 }
 
-fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
+fn interface_of(
+    sources: &SourceMap,
+    analyzed: &Analyzed,
+    checked: &Checked,
+    selected: Option<Target>,
+) -> Option<Interface> {
     let a = &analyzed.analysis;
     let core = checked.core();
     let values = checked.module.as_deref();
@@ -664,9 +716,9 @@ fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
             .then_some(id)
         })
         .collect();
-    let target = onsa_core::target::Target { ptr: 4, ..Default::default() };
+    let target = selected.unwrap_or(Target::UNSELECTED);
     let layouts = onsa_core::lower::type_layouts(&analyzed.pkg, a, &ids, &target, &Default::default());
-    let b = Builder { a, layouts, values };
+    let b = Builder { a, sources, target_selected: selected.is_some(), layouts, values };
     let mut modules: Vec<(String, ModId)> =
         analyzed.pkg.modules.iter().filter_map(|m| a.module_of_file(m.file).map(|id| (m.path(), id))).collect();
     modules.sort();
@@ -694,13 +746,20 @@ fn type_header(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
     if let Some(k) = &t.value_kind {
         props.push(k.clone());
     }
-    match (t.size, t.align) {
-        (Some(s), Some(a)) => match t.bulk_size {
-            Some(b) => props.push(format!("size {s}, bulk {b}, align {a}")),
-            None => props.push(format!("size {s}, align {a}")),
-        },
-        _ if t.flow_ty == Some(FlowTy::State) => props.push("size: not available (lowering failed)".into()),
-        _ => {}
+    if let (Some(s), Some(a)) = (t.size, t.align) {
+        match (t.bulk_size, t.bulk_align) {
+            (Some(b), Some(ba)) => props.push(format!("size {s}, bulk {b}, align {a}, bulk align {ba}")),
+            _ => props.push(format!("size {s}, align {a}")),
+        }
+    }
+    for condition in &t.size_depends_on {
+        match condition {
+            SizeDependsOn::Pointer => props.push("size depends on the pointer width".into()),
+            SizeDependsOn::Bulk => props.push("differs with bulk memory".into()),
+        }
+    }
+    if let Some(reason) = &t.no_size {
+        props.push(format!("no size: {} at {}", reason.code, reason.span));
     }
     if !t.derives.is_empty() {
         props.push(format!("derive {}", t.derives.join(", ")));

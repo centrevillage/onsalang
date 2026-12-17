@@ -2,6 +2,7 @@
 
 use crate::dump::source_type_name;
 use crate::ir::{CTy, Callee, ExprKind, FloatKind, FnDef, FnId, Mode, Module, TyKind, TypeDefKind, TypeId};
+use crate::lower::flow::States;
 use crate::{Rule, VerifyError};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
@@ -18,6 +19,11 @@ pub struct Target {
     pub bulk: bool,
     pub fast_budget: Option<i64>,
     pub bulk_budget: Option<i64>,
+}
+
+impl Target {
+    // SPEC-GAP(S-1371): without a target, reject only sizes over at the narrowest width.
+    pub const UNSELECTED: Self = Self { ptr: 4, bulk: false, fast_budget: None, bulk_budget: None };
 }
 
 impl Default for Target {
@@ -80,7 +86,7 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
         let def = &defs[d.0 as usize];
         def.export.is_some() && pkg.modules.iter().any(|x| x.file == def.name_span.file)
     };
-    if target.bulk && m.flows.iter().flat_map(|fl| &fl.states).any(|(_, fs)| fs.iter().any(|x| x.bulk)) {
+    if target.bulk && m.flows.iter().any(|fl| marked(&fl.states)) {
         let mut roots: Vec<_> = m
             .fns
             .iter()
@@ -106,7 +112,7 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
         for fl in m.flows.iter().filter(|fl| exported(fl.fns.flow)) {
             let state = m.fn_(fl.fns.init).ret;
             let fast = size_align(m, state).0;
-            let bulk = m.bulk_of(state).map_or(0, |b| size_align(m, b.ty).0);
+            let bulk = bulk_size_align(m, state).0;
             for (region, size, budget) in [("fast", fast, target.fast_budget), ("bulk", bulk, target.bulk_budget)] {
                 if let Some(limit) = budget
                     && i64::from(size) > limit
@@ -138,6 +144,34 @@ fn ownership(m: &Module, state: CTy, at: Span) -> Diagnostic {
     .with_rule("use a sub-instance or `par~` inside a flow (§12.4, §17.5)")
 }
 
+fn marked(states: &States) -> bool {
+    states.iter().any(|(_, fs)| fs.iter().any(|x| x.bulk))
+}
+
+/// Before splitting, find a bulk state in each value (§12.4). The interface
+/// uses all of them, the build keeps only those used by reached functions.
+pub(crate) fn bulk_states<'a>(
+    m: &Module,
+    flows: impl Iterator<Item = (CTy, &'a States)>,
+) -> (HashSet<CTy>, Vec<Option<CTy>>) {
+    let mut state = vec![None; m.tys.kinds().len()];
+    let mut states = HashSet::new();
+    for (t, records) in flows {
+        if marked(records) {
+            state[t.index()] = Some(t);
+        }
+        states.insert(t);
+    }
+    // Parts first, including replica arrays. Name the outer state when
+    // only a child has a mark.
+    for &t in &m.facts.order {
+        if let Some(p) = m.value_parts(t).iter().find_map(|p| state[p.index()]) {
+            state[t.index()] = Some(if states.contains(&t) { t } else { p });
+        }
+    }
+    (states, state)
+}
+
 struct Owners {
     live: crate::Reach,
     stale: HashSet<FnId>,
@@ -148,25 +182,12 @@ struct Owners {
 impl Owners {
     fn find(m: &Module, roots: &[FnId], ds: &mut Vec<Diagnostic>) -> Self {
         let mut live = crate::reach(m, roots);
-        let mut state = vec![None; m.tys.kinds().len()];
+        let (states, mut state) = bulk_states(m, m.flows.iter().map(|fl| (m.fn_(fl.fns.init).ret, &fl.states)));
         let mut generated = HashSet::new();
         let mut inits = HashSet::new();
-        let mut states = HashSet::new();
         for fl in &m.flows {
             generated.extend(fl.fns.generated());
-            let t = m.fn_(fl.fns.init).ret;
-            if fl.states.iter().any(|(_, fs)| fs.iter().any(|x| x.bulk)) {
-                state[t.index()] = Some(t);
-            }
             inits.insert(fl.fns.init);
-            states.insert(t);
-        }
-        // Parts first, including replica arrays. Name the outer state when
-        // only a child has a mark.
-        for &t in &m.facts.order {
-            if let Some(p) = m.value_parts(t).iter().find_map(|p| state[p.index()]) {
-                state[t.index()] = Some(if states.contains(&t) { t } else { p });
-            }
         }
         // With an implicit config the value of init is a shared wrapper.
         // Report each reached reference, never the wrapper's first-use span.
@@ -479,6 +500,11 @@ pub fn size_align(m: &Module, ty: CTy) -> (u32, u32) {
     (narrow(e.size), e.align)
 }
 
+/// Size and alignment of the bulk region, including the absent case (§14.2).
+pub fn bulk_size_align(m: &Module, state: CTy) -> (u32, u32) {
+    m.bulk_of(state).map_or((0, 1), |b| size_align(m, b.ty))
+}
+
 /// The layout of a named type for the interface (§12.1).
 #[derive(Debug)]
 pub struct NamedLayout {
@@ -486,30 +512,54 @@ pub struct NamedLayout {
     pub align: u32,
     pub offsets: Vec<u32>,
     pub pointer: bool,
+    pub depends_on_bulk: bool,
     pub state: Option<Vec<FieldLayout>>,
     pub bulk_size: u32,
+    pub bulk_align: u32,
 }
 
 impl Layouts {
-    pub(crate) fn named(&self, m: &Module, t: CTy, id: TypeId, def: &Def) -> Result<NamedLayout, Diagnostic> {
+    pub(crate) fn named(
+        &self,
+        m: &Module,
+        t: CTy,
+        id: TypeId,
+        def: &Def,
+        bulk_state: Option<CTy>,
+    ) -> Result<NamedLayout, Diagnostic> {
+        let is_state = def.as_struct().and_then(|s| s.flow_ty) == Some(FlowTy::State);
+        if self.target.bulk
+            && !is_state
+            && let Some(s) = bulk_state
+        {
+            return Err(ownership(m, s, def.name_span));
+        }
         if self.too_large(t) {
             return Err(self.error(m, id, def, &def.name));
         }
+        if let Some(b) = m.bulk_of(t)
+            && self.too_large(b.ty)
+        {
+            return Err(self.error(m, b.id, def, &def.name));
+        }
         let (size, align) = size_align(m, t);
-        let state = (def.as_struct().and_then(|s| s.flow_ty) == Some(FlowTy::State)).then(|| {
+        let state = is_state.then(|| {
             let mut fs = self.field_layouts(m, id, false);
             if let Some(b) = m.bulk_of(t) {
                 fs.extend(self.field_layouts(m, b.id, true));
             }
             fs
         });
+        let (bulk_size, bulk_align) = bulk_size_align(m, t);
         Ok(NamedLayout {
             size,
             align,
             offsets: self.offsets[id.0 as usize].clone(),
             pointer: m.facts(t).pointer,
+            depends_on_bulk: bulk_state.is_some(),
             state,
-            bulk_size: m.bulk_of(t).map_or(0, |b| size_align(m, b.ty).0),
+            bulk_size,
+            bulk_align,
         })
     }
 }
@@ -696,6 +746,80 @@ mod tests {
     }
 
     #[test]
+    fn named_bulk_layout_matches_lowered_flows() {
+        let src = "pub flow tap(x: F64 at sample) -> F64 at sample {
+  @mem(bulk) let d = delay~(x, 3)
+  d
+}
+pub flow pair(x: F64 at sample) -> F64 at sample {
+  let a = par~ i in 0 ..< 2 { tap~(x) }
+  a[0] + a[1]
+}
+pub flow top(x: F64 at sample) -> F64 at sample {
+  @mem(bulk) let d = delay~(x, 2)
+  pair~(x) + d
+}";
+        let (_, pkg, a) = crate::tests::checked(src);
+        for ptr in [4, 8] {
+            let target = Target { ptr, bulk: true, ..Default::default() };
+            let mut m = crate::lower_with(&pkg, &a, &Default::default()).unwrap();
+            let mut ds = Vec::new();
+            lay_out(&mut m, &target, &a.defs, &pkg, &mut ds);
+            assert!(ds.is_empty(), "{ds:?}");
+            let ids: Vec<_> = m.flows.iter().rev().map(|fl| m.type_decls[&fl.fns.state]).collect();
+            assert_eq!(ids.len(), 3);
+            let layouts = crate::lower::type_layouts(&pkg, &a, &ids, &target, &Default::default());
+            for fl in &m.flows {
+                let id = fl.fns.state;
+                let l = layouts[&m.type_decls[&id]].as_ref().unwrap();
+                let t = m.fn_(fl.fns.init).ret;
+                let b = m.bulk_of(t).unwrap();
+                assert_eq!((l.size, l.align), size_align(&m, t));
+                assert_eq!((l.bulk_size, l.bulk_align), size_align(&m, b.ty));
+                if a.def(fl.fns.flow).name == "tap" {
+                    assert_eq!((l.size, l.bulk_size, l.align, l.bulk_align), (ptr + 8, 24, ptr, 8));
+                }
+                let mut expected = m.layouts().field_layouts(&m, id, false);
+                expected.extend(m.layouts().field_layouts(&m, b.id, true));
+                let fields = l.state.as_ref().unwrap();
+                assert_eq!(fields, &expected);
+                assert_eq!((&*fields[0].name, fields[0].size, fields[0].offset), ("_bulk", ptr, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn named_bulk_errors_are_local() {
+        let src = format!(
+            "{TAP}
+struct Voice {{ s: tap.State }}
+struct Rack {{ voices: [Option[Voice]; 2] }}
+flow huge(x: F32 at sample) -> F32 at sample {{
+  @mem(bulk) let d = delay~(x, 1073741824)
+  d
+}}
+struct Near {{ x: F64 }}"
+        );
+        let (_, pkg, a) = crate::tests::checked(&src);
+        let ids = ["Rack", "huge.State", "Near"].map(|name| {
+            (0..a.defs.len() as u32)
+                .map(DefId)
+                .find(|&d| a.modules.is_own(a.def(d).module) && a.shown_name(d) == name)
+                .unwrap()
+        });
+        let target = Target { bulk: true, ..Default::default() };
+        let layouts = crate::lower::type_layouts(&pkg, &a, &ids, &target, &Default::default());
+        let [rack, huge, near] = ids.map(|d| layouts[&d].as_ref());
+        let err = rack.unwrap_err();
+        assert_eq!((err.code, err.span), (Code::E0819, a.def(ids[0]).name_span));
+        assert!(err.message.contains("tap.State"));
+        let err = huge.unwrap_err();
+        assert_eq!(err.code, Code::E0409);
+        assert!(err.notes[0].message.contains("d.buf"));
+        assert_eq!(near.unwrap().size, 8);
+    }
+
+    #[test]
     fn bulk_owners() {
         let on = Target { bulk: true, ..Default::default() };
         for (before, body, at) in [
@@ -738,6 +862,17 @@ mod tests {
                 assert!(d.notes[0].message.contains("par~") && d.fixes.is_empty());
             }
         }
+    }
+
+    /// The state the value holds is named, when only a child of it has the mark.
+    #[test]
+    fn bulk_owner_of_a_child() {
+        let src = format!(
+            "{TAP}flow outer(x: F32 at sample) -> F32 at sample {{ tap~(x) }}\n\
+            @export\npub fn entry() {{ let _ = outer.init(1.0) }}\n"
+        );
+        let ds = diagnostics(&src, Target { bulk: true, ..Default::default() });
+        assert!(matches!(&ds[..], [d] if d.code == Code::E0819 && d.message.contains("outer.State")), "{ds:?}");
     }
 
     #[test]

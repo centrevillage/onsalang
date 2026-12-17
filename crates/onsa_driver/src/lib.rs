@@ -315,23 +315,14 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
         skip_normalize: matches!(purpose, Purpose::TestUnnormalized),
         ..Default::default()
     };
-    // SPEC-GAP(S-1371): without a target, reject only sizes over at the narrowest width.
     use onsa_core::target::Target;
     let target = match purpose {
-        Purpose::Build(s, _) => {
-            Target { ptr: s.platform.ptr_size, bulk: s.bulk, fast_budget: s.fast_budget, bulk_budget: s.bulk_budget }
-        }
-        _ => Target { ptr: 4, ..Default::default() },
+        Purpose::Build(s, _) => s.layout_target(),
+        _ => Target::UNSELECTED,
     };
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
-    let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);
-    // Keep the reference layout for the sizes displayed by interface (§12.1).
-    if matches!(purpose, Purpose::Interface)
-        && let Some(m) = result.as_mut().ok().or(saved.as_deref_mut())
-    {
-        onsa_core::target::place_module(m, &Default::default());
-    }
+    let result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);
     if !failed {
         return match result {
             Ok(m) => Ok(Checked { diagnostics: Vec::new(), module: Some(Box::new(m)) }),
@@ -616,7 +607,7 @@ pub flow f(@param(default: 2 + 2) x: I32 at block) -> I32 at sample { x }";
         let c = check_analyzed_with(&loaded.sources, &a, |a| lower_for_check(a, Purpose::Interface)).unwrap();
         assert!(c.core().is_none());
         assert_eq!(c.diagnostics()[0].code, onsa_diag::Code::E0200);
-        let iface = checked_interface(&a, &c).unwrap();
+        let iface = checked_interface(&loaded.sources, &a, &c).unwrap();
         let text = render_text(&iface);
         assert!(text.contains("@param(default: 4)"));
         assert!(text.lines().any(|s| s == "pub const KEEP: U32 = 5"));

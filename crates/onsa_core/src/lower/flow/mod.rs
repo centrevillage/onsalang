@@ -112,7 +112,7 @@ use generated::{Gen, Replicas, around, init_value, replicas_place, ring_len, sfi
 pub(crate) use hoist::HoistUses;
 pub(crate) use nodes::{lower_flow_expr, made_in};
 use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stage};
-pub(super) use state::States;
+pub(crate) use state::States;
 use state::state_fields;
 
 /// A record of [`FlowFns::ranges`]: the parameter `param` of `fn_` is

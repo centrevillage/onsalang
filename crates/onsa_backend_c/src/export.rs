@@ -43,7 +43,7 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
     let _ = writeln!(h, "#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
     let state = cx.m.fn_(fns.init).ret;
     let (size, align) = onsa_core::size_align(cx.m, state);
-    let (bulk_size, bulk_align) = cx.m.bulk_of(state).map_or((0, 1), |b| onsa_core::size_align(cx.m, b.ty));
+    let (bulk_size, bulk_align) = onsa_core::target::bulk_size_align(cx.m, state);
     let _ = writeln!(h, "#define {up}_SIZE      {size}   /* bytes of the fast region (spec §12.4) */");
     let _ = writeln!(h, "#define {up}_BULK_SIZE {bulk_size}   /* bytes of the bulk region */");
     let _ = writeln!(h, "#define {up}_ALIGN     {align}");

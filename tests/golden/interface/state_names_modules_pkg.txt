@@ -5,11 +5,11 @@ module main
 pub flow qualified_call(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct qualified_call.State  // Affine; size 12, bulk 0, align 4
+  pub struct qualified_call.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     a.lp_0: 8 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
-  pub struct qualified_call.Rendered  // Affine
+  pub struct qualified_call.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn qualified_call.init(sample_rate: F32) -> qualified_call.State
   pub rt fn qualified_call.reset(inout s: qualified_call.State)
@@ -20,11 +20,11 @@ pub flow qualified_call(
 pub flow imported_call(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct imported_call.State  // Affine; size 12, bulk 0, align 4
+  pub struct imported_call.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     a.lp_0: 8 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
-  pub struct imported_call.Rendered  // Affine
+  pub struct imported_call.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn imported_call.init(sample_rate: F32) -> imported_call.State
   pub rt fn imported_call.reset(inout s: imported_call.State)
@@ -35,12 +35,12 @@ pub flow imported_call(
 pub flow both_calls(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct both_calls.State  // Affine; size 20, bulk 0, align 4
+  pub struct both_calls.State  // Affine; size 20, bulk 0, align 4, bulk align 1
     a.lp_0: 8 bytes, align 4, fast  // offset 0
     a.lp_1: 8 bytes, align 4, fast  // offset 8
     _poisoned: 1 bytes, align 1, fast  // offset 16
     _initialized: 1 bytes, align 1, fast  // offset 17
-  pub struct both_calls.Rendered  // Affine
+  pub struct both_calls.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn both_calls.init(sample_rate: F32) -> both_calls.State
   pub rt fn both_calls.reset(inout s: both_calls.State)
@@ -51,11 +51,11 @@ pub flow both_calls(
 pub flow whole_value(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct whole_value.State  // Affine; size 12, bulk 0, align 4
+  pub struct whole_value.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     c: 8 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
-  pub struct whole_value.Rendered  // Affine
+  pub struct whole_value.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn whole_value.init(sample_rate: F32) -> whole_value.State
   pub rt fn whole_value.reset(inout s: whole_value.State)
@@ -68,11 +68,11 @@ module util
 pub flow lp(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct lp.State  // Affine; size 8, bulk 0, align 4
+  pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     y.prev_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct lp.Rendered  // Affine
+  pub struct lp.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp.init(sample_rate: F32) -> lp.State
   pub rt fn lp.reset(inout s: lp.State)

@@ -5,11 +5,11 @@ module state_names_provisional_par_numbers
 pub flow lp(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct lp.State  // Affine; size 8, bulk 0, align 4
+  pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     y.prev_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct lp.Rendered  // Affine
+  pub struct lp.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp.init(sample_rate: F32) -> lp.State
   pub rt fn lp.reset(inout s: lp.State)
@@ -22,13 +22,13 @@ pub rt fn pair_pick(xs: [F32; 2]) -> F32
 pub flow inner_numbers(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct inner_numbers.State  // Affine; size 20, bulk 0, align 4
+  pub struct inner_numbers.State  // Affine; size 20, bulk 0, align 4, bulk align 1
     a.prev_0: 4 bytes, align 4, fast  // offset 0
     a.par_0: 8 bytes, align 4, fast  // offset 4
     a.prev_1: 4 bytes, align 4, fast  // offset 12
     _poisoned: 1 bytes, align 1, fast  // offset 16
     _initialized: 1 bytes, align 1, fast  // offset 17
-  pub struct inner_numbers.Rendered  // Affine
+  pub struct inner_numbers.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn inner_numbers.init(sample_rate: F32) -> inner_numbers.State
   pub rt fn inner_numbers.reset(inout s: inner_numbers.State)
@@ -39,13 +39,13 @@ pub flow inner_numbers(
 pub flow lp_after_par(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct lp_after_par.State  // Affine; size 32, bulk 0, align 4
+  pub struct lp_after_par.State  // Affine; size 32, bulk 0, align 4, bulk align 1
     b.prev_0: 4 bytes, align 4, fast  // offset 0
     b.par_0: 16 bytes, align 4, fast  // offset 4
     b.lp_0: 8 bytes, align 4, fast  // offset 20
     _poisoned: 1 bytes, align 1, fast  // offset 28
     _initialized: 1 bytes, align 1, fast  // offset 29
-  pub struct lp_after_par.Rendered  // Affine
+  pub struct lp_after_par.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp_after_par.init(sample_rate: F32) -> lp_after_par.State
   pub rt fn lp_after_par.reset(inout s: lp_after_par.State)

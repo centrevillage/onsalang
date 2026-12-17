@@ -5,12 +5,12 @@ module state_names_free_run
 pub flow prev_named(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct prev_named.State  // Affine; size 12, bulk 0, align 4
+  pub struct prev_named.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     prev_0: 4 bytes, align 4, fast  // offset 0
     _out.prev_0: 4 bytes, align 4, fast  // offset 4
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
-  pub struct prev_named.Rendered  // Affine
+  pub struct prev_named.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn prev_named.init(sample_rate: F32) -> prev_named.State
   pub rt fn prev_named.reset(inout s: prev_named.State)
@@ -21,11 +21,11 @@ pub flow prev_named(
 pub flow lp(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct lp.State  // Affine; size 8, bulk 0, align 4
+  pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     y.prev_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct lp.Rendered  // Affine
+  pub struct lp.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp.init(sample_rate: F32) -> lp.State
   pub rt fn lp.reset(inout s: lp.State)
@@ -36,12 +36,12 @@ pub flow lp(
 pub flow lp_named(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct lp_named.State  // Affine; size 20, bulk 0, align 4
+  pub struct lp_named.State  // Affine; size 20, bulk 0, align 4, bulk align 1
     lp_0: 8 bytes, align 4, fast  // offset 0
     _out.lp_0: 8 bytes, align 4, fast  // offset 8
     _poisoned: 1 bytes, align 1, fast  // offset 16
     _initialized: 1 bytes, align 1, fast  // offset 17
-  pub struct lp_named.Rendered  // Affine
+  pub struct lp_named.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp_named.init(sample_rate: F32) -> lp_named.State
   pub rt fn lp_named.reset(inout s: lp_named.State)
@@ -54,12 +54,12 @@ pub rt fn pair_sum(xs: [F32; 2]) -> F32
 pub flow par_named(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct par_named.State  // Affine; size 28, bulk 0, align 4
+  pub struct par_named.State  // Affine; size 28, bulk 0, align 4, bulk align 1
     par_0: 16 bytes, align 4, fast  // offset 0
     _out.par_0: 8 bytes, align 4, fast  // offset 16
     _poisoned: 1 bytes, align 1, fast  // offset 24
     _initialized: 1 bytes, align 1, fast  // offset 25
-  pub struct par_named.Rendered  // Affine
+  pub struct par_named.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn par_named.init(sample_rate: F32) -> par_named.State
   pub rt fn par_named.reset(inout s: par_named.State)
@@ -73,7 +73,7 @@ pub flow fixed_input_names(
   initialized: F32 at block,
   bulk: F32 at block,
 ) -> F32 at sample
-  pub struct fixed_input_names.State  // Affine; size 16, bulk 0, align 4
+  pub struct fixed_input_names.State  // Affine; size 16, bulk 0, align 4, bulk align 1
     poisoned: 4 bytes, align 4, fast  // offset 0
     initialized: 4 bytes, align 4, fast  // offset 4
     bulk: 4 bytes, align 4, fast  // offset 8
@@ -83,7 +83,7 @@ pub flow fixed_input_names(
     poisoned: F32  // offset 0
     initialized: F32  // offset 4
     bulk: F32  // offset 8
-  pub struct fixed_input_names.Rendered  // Affine
+  pub struct fixed_input_names.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn fixed_input_names.init(sample_rate: F32) -> fixed_input_names.State
   pub rt fn fixed_input_names.reset(inout s: fixed_input_names.State)
@@ -95,13 +95,13 @@ pub flow fixed_let_names(
   x: F32 at sample,
   k: F32 at block,
 ) -> F32 at sample
-  pub struct fixed_let_names.State  // Affine; size 8, bulk 0, align 4
+  pub struct fixed_let_names.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     k: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
   pub struct fixed_let_names.Params  // Copy; size 4, align 4
     k: F32  // offset 0
-  pub struct fixed_let_names.Rendered  // Affine
+  pub struct fixed_let_names.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn fixed_let_names.init(sample_rate: F32) -> fixed_let_names.State
   pub rt fn fixed_let_names.reset(inout s: fixed_let_names.State)
@@ -113,14 +113,14 @@ pub flow fixed_stored_let(
   x: F32 at sample,
   k: F32 at block,
 ) -> F32 at sample
-  pub struct fixed_stored_let.State  // Affine; size 12, bulk 0, align 4
+  pub struct fixed_stored_let.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     poisoned: 4 bytes, align 4, fast  // offset 0
     bulk: 4 bytes, align 4, fast  // offset 4
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
   pub struct fixed_stored_let.Params  // Copy; size 4, align 4
     k: F32  // offset 0
-  pub struct fixed_stored_let.Rendered  // Affine
+  pub struct fixed_stored_let.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn fixed_stored_let.init(sample_rate: F32) -> fixed_stored_let.State
   pub rt fn fixed_stored_let.reset(inout s: fixed_stored_let.State)
@@ -132,14 +132,14 @@ pub flow hoist_0_let(
   x: F32 at sample,
   k: F32 at block,
 ) -> F32 at sample
-  pub struct hoist_0_let.State  // Affine; size 12, bulk 0, align 4
+  pub struct hoist_0_let.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     k: 4 bytes, align 4, fast  // offset 0
     _out.prev_0: 4 bytes, align 4, fast  // offset 4
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
   pub struct hoist_0_let.Params  // Copy; size 4, align 4
     k: F32  // offset 0
-  pub struct hoist_0_let.Rendered  // Affine
+  pub struct hoist_0_let.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn hoist_0_let.init(sample_rate: F32) -> hoist_0_let.State
   pub rt fn hoist_0_let.reset(inout s: hoist_0_let.State)
@@ -150,11 +150,11 @@ pub flow hoist_0_let(
 pub flow hoist(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct hoist.State  // Affine; size 8, bulk 0, align 4
+  pub struct hoist.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     _out.prev_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
-  pub struct hoist.Rendered  // Affine
+  pub struct hoist.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn hoist.init(sample_rate: F32) -> hoist.State
   pub rt fn hoist.reset(inout s: hoist.State)
@@ -165,11 +165,11 @@ pub flow hoist(
 pub flow calls_hoist(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct calls_hoist.State  // Affine; size 12, bulk 0, align 4
+  pub struct calls_hoist.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     _out.hoist_0: 8 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
-  pub struct calls_hoist.Rendered  // Affine
+  pub struct calls_hoist.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn calls_hoist.init(sample_rate: F32) -> calls_hoist.State
   pub rt fn calls_hoist.reset(inout s: calls_hoist.State)
@@ -180,12 +180,12 @@ pub flow calls_hoist(
 pub flow initialized_node(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct initialized_node.State  // Affine; size 12, bulk 0, align 4
+  pub struct initialized_node.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     initialized: 4 bytes, align 4, fast  // offset 0
     poisoned: 4 bytes, align 4, fast  // offset 4
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
-  pub struct initialized_node.Rendered  // Affine
+  pub struct initialized_node.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn initialized_node.init(sample_rate: F32) -> initialized_node.State
   pub rt fn initialized_node.reset(inout s: initialized_node.State)

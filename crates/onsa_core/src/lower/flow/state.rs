@@ -27,7 +27,7 @@ pub(super) fn decls(info: &FlowInfo, inputs: &[Input]) -> Decls {
 }
 
 /// The types of the state of a flow and what is known of their fields ([`FlowMeta::states`]).
-pub(in crate::lower) type States = Vec<(TypeId, Vec<StateField>)>;
+pub(crate) type States = Vec<(TypeId, Vec<StateField>)>;
 
 /// The Core fields of a struct of the state, the `State` of the flow or the
 /// replica of a `par~`, of the fields the plan names and orders (S-05,

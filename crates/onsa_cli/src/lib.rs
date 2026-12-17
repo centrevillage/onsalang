@@ -99,6 +99,9 @@ pub enum Command {
         /// Emit JSON
         #[arg(long)]
         json: bool,
+        /// Show sizes for the named target from `[targets.<name>]` (spec §12.1)
+        #[arg(long)]
+        target: Option<String>,
         #[command(flatten)]
         path: PackagePath,
     },
@@ -301,7 +304,7 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
             }
         }
         Command::Test { json, filter, path } => test(io, json, filter, &path.paths),
-        Command::Interface { json, path } => interface(io, json, &path.paths),
+        Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
         Command::Build { target, out, paths } => build(io, &target, out, &paths),
         Command::Explain { code } => Ok(explain(io, &code)),
@@ -531,12 +534,16 @@ fn one_path<'p>(io: &mut Io<'_>, paths: &'p [PathBuf]) -> Result<Option<&'p Path
     }
 }
 
+fn read_package(io: &mut Io<'_>, paths: &[PathBuf]) -> Result<onsa_driver::Loaded, Outcome> {
+    let path = one_path(io, paths)?;
+    io.files.load(path).map_err(|e| cannot_work(io, e))
+}
+
 /// Load the package of the one path of `paths` ([`one_path`]). The
 /// diagnostics of its manifest stop the command before the sources are read
 /// (§18.1): printed in `form`, exit 2.
 fn load(io: &mut Io<'_>, form: Form, paths: &[PathBuf]) -> Result<onsa_driver::Loaded, Outcome> {
-    let path = one_path(io, paths)?;
-    let loaded = io.files.load(path).map_err(|e| cannot_work(io, e))?;
+    let loaded = read_package(io, paths)?;
     let diagnostics = loaded.manifest_diagnostics();
     if !diagnostics.is_empty() {
         return Err(print_diagnostics(io, form, &loaded.sources, diagnostics, Outcome::of(diagnostics)));
@@ -626,20 +633,18 @@ fn analyzed(
     Ok((loaded, analyzed))
 }
 
-/// Load and check as `check` does. The caller handles the combined
+/// Check a loaded package as `check` does. The caller handles the combined
 /// diagnostics (including the exception for `interface`, S-1338).
 fn checked(
     io: &mut Io<'_>,
-    form: Form,
-    paths: &[PathBuf],
+    loaded: &mut onsa_driver::Loaded,
     purpose: Purpose<'_>,
-) -> Result<(onsa_driver::Loaded, onsa_driver::Analyzed, Checked), Outcome> {
-    let mut loaded = load(io, form, paths)?;
-    let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
+) -> Result<(onsa_driver::Analyzed, Checked), Outcome> {
+    let analyzed = onsa_driver::analyze_loaded(loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
     let checked =
         onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| onsa_driver::lower_for_check(a, purpose))
             .map_err(|e| internal(io, &loaded.sources, &e))?;
-    Ok((loaded, analyzed, checked))
+    Ok((analyzed, checked))
 }
 
 /// [`checked`] to its Core; print the diagnostics of lowering and return the
@@ -650,7 +655,8 @@ fn lowered(
     paths: &[PathBuf],
     purpose: Purpose<'_>,
 ) -> Result<(onsa_driver::Loaded, onsa_core::Module), Outcome> {
-    let (loaded, _, check) = checked(io, form, paths, purpose)?;
+    let mut loaded = load(io, form, paths)?;
+    let (_, check) = checked(io, &mut loaded, purpose)?;
     let m = check.into_core().map_err(|d| print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems))?;
     Ok((loaded, m))
 }
@@ -697,16 +703,26 @@ fn dump(io: &mut Io<'_>, core: bool, paths: &[PathBuf]) -> Done {
     Ok(Outcome::Ok)
 }
 
-/// `onsa interface [--json] [<path>]` (T3-11). With `--json`, diagnostics
+/// `onsa interface [--json] [--target <name>] [<path>]`. With `--json`, diagnostics
 /// are the document of `check --json` (§18.1). A file inside a package
 /// narrows the output to its module (§15.1); the diagnostics that stop the
 /// command are not narrowed (only `check` narrows its diagnostics).
 // SPEC-GAP(S-657): with a file passed inside a package, the diagnostics
 // that stop `interface` and `graph` are all those of the package (exit 1),
 // also those of the other modules; only the results are narrowed.
-fn interface(io: &mut Io<'_>, json: bool, paths: &[PathBuf]) -> Done {
-    let (loaded, analyzed, checked) = checked(io, Form::json(json), paths, Purpose::Interface)?;
-    let narrowed = onsa_driver::checked_interface(&analyzed, &checked).and_then(|mut iface| {
+fn interface(io: &mut Io<'_>, json: bool, target: Option<&str>, paths: &[PathBuf]) -> Done {
+    let form = Form::json(json);
+    let (mut loaded, selected) = if let Some(name) = target {
+        // Report manifest and target diagnostics together before analysis (§18.1).
+        let loaded = read_package(io, paths)?;
+        let resolved = onsa_driver::resolve_target(&loaded, name).map_err(|e| build_error(io, form, e))?;
+        (loaded, Some(resolved.settings))
+    } else {
+        (load(io, form, paths)?, None)
+    };
+    let (analyzed, checked) = checked(io, &mut loaded, Purpose::Interface)?;
+    let result = onsa_driver::interface::checked_interface_for(&loaded.sources, &analyzed, &checked, selected.as_ref());
+    let narrowed = result.and_then(|mut iface| {
         let narrowed = onsa_driver::guard(|| {
             if let Some(module) = loaded.focus_module() {
                 iface.narrow(&module);
@@ -718,7 +734,7 @@ fn interface(io: &mut Io<'_>, json: bool, paths: &[PathBuf]) -> Done {
     let iface = match narrowed {
         Ok(iface) => iface,
         Err(onsa_driver::LowerError::Diagnostics(d)) => {
-            return Ok(print_diagnostics(io, Form::json(json), &loaded.sources, &d, Outcome::Problems));
+            return Ok(print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems));
         }
         Err(onsa_driver::LowerError::Internal(e)) => return Err(internal(io, &loaded.sources, &e)),
     };
@@ -803,13 +819,19 @@ fn build(io: &mut Io<'_>, target: &str, out: Option<PathBuf>, paths: &[PathBuf])
             }
             Outcome::Ok
         }
-        Err(onsa_driver::BuildError::Usage(m)) => cannot_work(io, m),
-        Err(
-            onsa_driver::BuildError::Diagnostics { sources, diagnostics }
-            | onsa_driver::BuildError::Manifest { sources, diagnostics, .. },
-        ) => print_diagnostics(io, Form::Text, &sources, &diagnostics, Outcome::of(&diagnostics)),
-        Err(onsa_driver::BuildError::Internal { sources, error }) => internal(io, &sources, &error),
+        Err(e) => build_error(io, Form::Text, e),
     })
+}
+
+fn build_error(io: &mut Io<'_>, form: Form, error: onsa_driver::BuildError) -> Outcome {
+    use onsa_driver::BuildError;
+    match error {
+        BuildError::Usage(m) => cannot_work(io, m),
+        BuildError::Diagnostics { sources, diagnostics } | BuildError::Manifest { sources, diagnostics, .. } => {
+            print_diagnostics(io, form, &sources, &diagnostics, Outcome::of(&diagnostics))
+        }
+        BuildError::Internal { sources, error } => internal(io, &sources, &error),
+    }
 }
 
 #[cfg(test)]

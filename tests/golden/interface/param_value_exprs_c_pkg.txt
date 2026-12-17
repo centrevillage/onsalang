@@ -19,7 +19,7 @@ pub flow gain(
   @param(min: 0, max: 200, default: 100, step: 4)
   taps: U8 at block,
 ) -> F32 at sample
-  pub struct gain.State  // Affine; size 8, bulk 0, align 4
+  pub struct gain.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     level: 4 bytes, align 4, fast  // offset 0
     _out._hoist_0: 1 bytes, align 1, fast  // offset 4
     _poisoned: 1 bytes, align 1, fast  // offset 5
@@ -27,7 +27,7 @@ pub flow gain(
   pub struct gain.Params  // Copy; size 8, align 4
     level: F32  // offset 0
     taps: U8  // offset 4
-  pub struct gain.Rendered  // Affine
+  pub struct gain.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn gain.init(sample_rate: F32) -> gain.State
   pub rt fn gain.reset(inout s: gain.State)
@@ -40,13 +40,13 @@ pub flow wide(
   @param(min: 0.5, max: 2.0, default: 1.0)
   level: F64 at block,
 ) -> F64 at sample
-  pub struct wide.State  // Affine; size 16, bulk 0, align 8
+  pub struct wide.State  // Affine; size 16, bulk 0, align 8, bulk align 1
     level: 8 bytes, align 8, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
   pub struct wide.Params  // Copy; size 8, align 8
     level: F64  // offset 0
-  pub struct wide.Rendered  // Affine
+  pub struct wide.Rendered  // Affine; size depends on the pointer width
     out: Buf[F64]
   pub fn wide.init(sample_rate: F32) -> wide.State
   pub rt fn wide.reset(inout s: wide.State)

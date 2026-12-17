@@ -6,13 +6,13 @@ pub flow out_only(
   x: F32 at sample,
   g: F32 at block,
 ) -> F32 at sample
-  pub struct out_only.State  // Affine; size 8, bulk 0, align 4
+  pub struct out_only.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     _out._hoist_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
   pub struct out_only.Params  // Copy; size 4, align 4
     g: F32  // offset 0
-  pub struct out_only.Rendered  // Affine
+  pub struct out_only.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn out_only.init(sample_rate: F32) -> out_only.State
   pub rt fn out_only.reset(inout s: out_only.State)
@@ -24,13 +24,13 @@ pub flow init_only(
   x: F32 at sample,
   k: F32 at init,
 ) -> F32 at sample
-  pub struct init_only.State  // Affine; size 8, bulk 0, align 4
+  pub struct init_only.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     _out._hoist_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
   pub struct init_only.Config  // Copy; size 4, align 4
     k: F32  // offset 0
-  pub struct init_only.Rendered  // Affine
+  pub struct init_only.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn init_only.init(cfg: init_only.Config, sample_rate: F32) -> init_only.State
   pub rt fn init_only.reset(inout s: init_only.State)
@@ -43,7 +43,7 @@ pub flow in_lets(
   g: F32 at block,
   k: F32 at init,
 ) -> F32 at sample
-  pub struct in_lets.State  // Affine; size 20, bulk 0, align 4
+  pub struct in_lets.State  // Affine; size 20, bulk 0, align 4, bulk align 1
     a._hoist_0: 4 bytes, align 4, fast  // offset 0
     b._hoist_0: 4 bytes, align 4, fast  // offset 4
     b._hoist_1: 4 bytes, align 4, fast  // offset 8
@@ -54,7 +54,7 @@ pub flow in_lets(
     k: F32  // offset 0
   pub struct in_lets.Params  // Copy; size 4, align 4
     g: F32  // offset 0
-  pub struct in_lets.Rendered  // Affine
+  pub struct in_lets.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn in_lets.init(cfg: in_lets.Config, sample_rate: F32) -> in_lets.State
   pub rt fn in_lets.reset(inout s: in_lets.State)
@@ -66,14 +66,14 @@ pub flow with_node(
   x: F32 at sample,
   g: F32 at block,
 ) -> F32 at sample
-  pub struct with_node.State  // Affine; size 12, bulk 0, align 4
+  pub struct with_node.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     _out.prev_0: 4 bytes, align 4, fast  // offset 0
     _out._hoist_0: 4 bytes, align 4, fast  // offset 4
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
   pub struct with_node.Params  // Copy; size 4, align 4
     g: F32  // offset 0
-  pub struct with_node.Rendered  // Affine
+  pub struct with_node.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn with_node.init(sample_rate: F32) -> with_node.State
   pub rt fn with_node.reset(inout s: with_node.State)
@@ -85,13 +85,13 @@ pub flow outer_part(
   x: F32 at sample,
   g: F32 at block,
 ) -> F32 at sample
-  pub struct outer_part.State  // Affine; size 8, bulk 0, align 4
+  pub struct outer_part.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     _out._hoist_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
   pub struct outer_part.Params  // Copy; size 4, align 4
     g: F32  // offset 0
-  pub struct outer_part.Rendered  // Affine
+  pub struct outer_part.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn outer_part.init(sample_rate: F32) -> outer_part.State
   pub rt fn outer_part.reset(inout s: outer_part.State)
@@ -103,13 +103,13 @@ pub flow a_let_of_its_own(
   x: F32 at sample,
   g: F32 at block,
 ) -> F32 at sample
-  pub struct a_let_of_its_own.State  // Affine; size 8, bulk 0, align 4
+  pub struct a_let_of_its_own.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     _out._hoist_0: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
   pub struct a_let_of_its_own.Params  // Copy; size 4, align 4
     g: F32  // offset 0
-  pub struct a_let_of_its_own.Rendered  // Affine
+  pub struct a_let_of_its_own.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn a_let_of_its_own.init(sample_rate: F32) -> a_let_of_its_own.State
   pub rt fn a_let_of_its_own.reset(inout s: a_let_of_its_own.State)
@@ -121,14 +121,14 @@ pub flow a_let_read_by_sample(
   x: F32 at sample,
   g: F32 at block,
 ) -> F32 at sample
-  pub struct a_let_read_by_sample.State  // Affine; size 12, bulk 0, align 4
+  pub struct a_let_read_by_sample.State  // Affine; size 12, bulk 0, align 4, bulk align 1
     c: 4 bytes, align 4, fast  // offset 0
     _out._hoist_0: 4 bytes, align 4, fast  // offset 4
     _poisoned: 1 bytes, align 1, fast  // offset 8
     _initialized: 1 bytes, align 1, fast  // offset 9
   pub struct a_let_read_by_sample.Params  // Copy; size 4, align 4
     g: F32  // offset 0
-  pub struct a_let_read_by_sample.Rendered  // Affine
+  pub struct a_let_read_by_sample.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn a_let_read_by_sample.init(sample_rate: F32) -> a_let_read_by_sample.State
   pub rt fn a_let_read_by_sample.reset(inout s: a_let_read_by_sample.State)

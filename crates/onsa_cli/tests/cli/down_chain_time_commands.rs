@@ -8,7 +8,7 @@
 //!
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
-use crate::slow_stage_commands::state_fields;
+use crate::slow_stage_commands::{assert_state_sizes, state_fields};
 use crate::test_support::{Dir, run};
 
 /// The part that reads the time, a part that reads none, an argument that reads it, a child with no modifier that reads it, and the head that gathers and reads it.
@@ -91,7 +91,7 @@ fn interface(tag: &str, src: &str) -> String {
     d.write("m.onsa", src);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
     assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
     out.stdout
 }

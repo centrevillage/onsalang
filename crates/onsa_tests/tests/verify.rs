@@ -236,7 +236,7 @@ const FAILING: Stages = Stages {
             error: Box::new(injected("build").into()),
         })
     },
-    interface: |_, _| Err(injected("interface").into()),
+    interface: |_, _, _| Err(injected("interface").into()),
 };
 
 /// [`FAILING`] but for lowering, the driver's: the interface is made of the

@@ -284,6 +284,15 @@ fn of_a_stage_of_the_parent_and_a_stage_of_a_child_at_one_position_the_slower_is
 
 // ----------------------------------------------------------------------------- the interface
 
+/// Every state in these interfaces has a numeric size (§12.4).
+pub fn assert_state_sizes(text: &str) {
+    let mut states = text.lines().filter(|line| line.contains("struct ") && line.contains(".State  // ")).peekable();
+    assert!(states.peek().is_some(), "no state in:\n{text}");
+    for line in states {
+        size_in_header(line);
+    }
+}
+
 /// The lines of the fields of `<flow>.State` in the text of `onsa interface`: (name, offset, the line).
 pub fn state_fields(text: &str, flow: &str) -> Vec<(String, u64, String)> {
     let head = format!("pub struct {flow}.State");
@@ -325,7 +334,7 @@ pub flow plain(x: F32 at sample) -> F32 at sample {
     d.write("m.onsa", src);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
 
     let slow = state_fields(&out.stdout, "slow");
     let names: Vec<&str> = slow.iter().map(|f| f.0.as_str()).collect();
@@ -339,7 +348,11 @@ pub flow plain(x: F32 at sample) -> F32 at sample {
     let names: Vec<&str> = counted.iter().map(|f| f.0.as_str()).collect();
     assert_eq!(names, ["_tick", "_poisoned", "_initialized"], "a flow that reads only `sample_tick()`: {names:?}");
     assert_eq!(counted.iter().map(|f| f.1).collect::<Vec<_>>(), [0, 4, 5], "{counted:?}");
-    assert!(out.stdout.contains("pub struct counted.State  // Affine; size 8, bulk 0, align 4"), "{}", out.stdout);
+    assert!(
+        out.stdout.contains("pub struct counted.State  // Affine; size 8, bulk 0, align 4, bulk align 1"),
+        "{}",
+        out.stdout
+    );
 
     let plain = state_fields(&out.stdout, "plain");
     let names: Vec<&str> = plain.iter().map(|f| f.0.as_str()).collect();
@@ -359,7 +372,15 @@ pub fn state_size(text: &str, flow: &str) -> u64 {
     let head = format!("pub struct {flow}.State  // Affine; size ");
     let line =
         text.lines().map(str::trim).find(|l| l.starts_with(&head)).unwrap_or_else(|| panic!("no `{head}` in:\n{text}"));
-    line[head.len()..].split(',').next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("a size in `{line}`"))
+    size_in_header(line)
+}
+
+fn size_in_header(line: &str) -> u64 {
+    line.split_once("; size ")
+        .and_then(|(_, rest)| rest.split_once(", bulk "))
+        .map(|(size, _)| size)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("a size in `{line}`"))
 }
 
 /// §12.4 (S-1179 (2)) and §11.9 ("誰が欄を持つかは実装の選択", S-1129 (1)): a flow whose child has a stage of `sample / N`, or whose child reads `sample_tick()`, has the phase counter (it makes the time
@@ -408,7 +429,7 @@ pub flow top(p: F32 at block, x: F32 at sample) -> F32 at sample {
     d.write("m.onsa", src);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the sizes of the states are known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
     let fields = |flow: &str| -> Vec<(String, u64, String)> { state_fields(&out.stdout, flow) };
     let names = |fs: &[(String, u64, String)]| -> Vec<String> { fs.iter().map(|f| f.0.clone()).collect() };
     let child_field = |fs: &[(String, u64, String)], name: &str, child: &str| {

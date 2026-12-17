@@ -21,6 +21,7 @@
 //! The texts are written from the spec; none is taken from the output of the compiler. A diagnostic is a line `<file>:<line>:<col>: error[<code>]: <message>` of the text output, and only the code and the line
 //! are read (the spec does not fix the column or the message).
 
+use crate::slow_stage_commands::assert_state_sizes;
 use crate::test_support::{Dir, Out, run};
 
 const PLAIN: &str = "pub flow plain(x: F32 at sample) -> F32 at sample {\n  x\n}\n\n";
@@ -206,13 +207,13 @@ fn graph_draws_the_flows_with_events_u2() {
     }
 }
 
-/// §12.4: the size of the state of a flow with events is known (`size: not available` is what a flow that the lowering stops at has).
+/// §12.4: the size of the state of a flow with events is known.
 #[test]
 fn interface_has_the_sizes_of_the_states_of_the_flows_that_run_u2() {
     let (d, _) = package("event_sizes", &RUNNING);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "interface: {}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
 }
 
 // ---------------------------------------------------------------- a call that ticks by itself is E0815 of the check (W7-17 U6b, S-1237)
@@ -253,7 +254,7 @@ fn a_package_of_reset_if_chains_on_events_runs_u2r() {
     assert!(errors(&core).is_empty(), "dump --core: {}{}", core.stdout, core.stderr);
     let interface = run(d.root(), &["interface"]);
     assert_eq!(interface.code, 0, "interface: {}{}", interface.stdout, interface.stderr);
-    assert!(!interface.stdout.contains("not available"), "the size of the state is known: {}", interface.stdout);
+    assert_state_sizes(&interface.stdout);
 }
 
 /// An event in a `par~` (read from outside and made in it), a `par`, an `if~` and a `match~`: `check` has no diagnostic, `test` passes (1 passed), `dump --core` and `graph` go on, no E0200 is said and `interface` has the sizes
@@ -273,7 +274,10 @@ fn a_package_of_events_in_replicas_and_arms_runs_u6a() {
     {
         out = run(d.root(), &args);
         assert_eq!(out.code, 0, "{args:?}: {}{}", out.stdout, out.stderr);
-        assert!(errors(&out).is_empty() && !out.stdout.contains("not available"), "{args:?}: {}", out.stdout);
+        assert!(errors(&out).is_empty(), "{args:?}: {}", out.stdout);
+        if args[0] == "interface" {
+            assert_state_sizes(&out.stdout);
+        }
         assert_no_internal_error("event_inside_run", &args, &out);
     }
 }
@@ -311,7 +315,10 @@ fn a_package_of_chains_with_events_runs_u4() {
     for args in [vec!["dump", "--core", dir.as_str()], vec!["interface"]].into_iter().chain(graphs) {
         out = run(d.root(), &args);
         assert_eq!(out.code, 0, "{args:?}: {}{}", out.stdout, out.stderr);
-        assert!(errors(&out).is_empty() && !out.stdout.contains("not available"), "{args:?}: {}", out.stdout);
+        assert!(errors(&out).is_empty(), "{args:?}: {}", out.stdout);
+        if args[0] == "interface" {
+            assert_state_sizes(&out.stdout);
+        }
         assert_no_internal_error("event_chain_run", &args, &out);
     }
 }

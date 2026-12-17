@@ -8,7 +8,7 @@
 //!
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
-use crate::slow_stage_commands::{bytes_of, line_of, state_fields, state_size, stop_line};
+use crate::slow_stage_commands::{assert_state_sizes, bytes_of, line_of, state_fields, state_size, stop_line};
 use crate::test_support::{Dir, run};
 
 /// §12.4 and S-1179 (2): the parent of a chain of downs has the phase counter after `_sample_rate` (when the parent reads `sample_rate()`) and before the fields of the `let`s, and the field of the child is the
@@ -34,7 +34,7 @@ pub flow second(p: F32 at block, x: F32 at sample) -> F32 at sample {
     d.write("m.onsa", src);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
     assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
 
     let field = |fs: &[(String, u64, String)], name: &str| {

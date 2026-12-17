@@ -10,7 +10,7 @@
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
 use crate::sample_tick_commands::assert_lowers_and_passes;
-use crate::slow_stage_commands::{assert_lowers, bytes_of, state_fields, state_size};
+use crate::slow_stage_commands::{assert_lowers, assert_state_sizes, bytes_of, state_fields, state_size};
 use crate::test_support::{Dir, run};
 
 /// The heads and a part: gathers of 4 and 2 samples, two inputs, deals of 4 and 2, a head with a block input before its ports, a struct with a `Default` by hand, and `acc`.
@@ -154,7 +154,7 @@ fn the_interface_names_the_ring_and_the_array_of_a_chain_after_the_state_of_the_
     d.write("m.onsa", PARTS);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
     assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
 
     // (flow, the node of the call, the head it calls, the fields of the chain with their sizes)
@@ -238,7 +238,7 @@ pub flow fold_lp(x: F32 at (sample * 2)) -> F32 at sample {
     d.write("m.onsa", src);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
     assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
     for flow in ["fold4", "dup2"] {
         let names: Vec<String> = state_fields(&out.stdout, flow).into_iter().map(|f| f.0).collect();
@@ -298,7 +298,7 @@ test "values" {
 }
 
 /// S-1208 and §11.6: a chain of two boundaries that gather has the rings of both, `<node>._gather_<boundary>_<input>` in the order of the boundaries and, in a boundary, of the inputs (W7-16 U6b1; the state of the node is
-/// `not available` while the chain is E0200). `g4~(x).down~(2).down~(2)`: the first boundary takes 4 elements of `F32` (16 bytes), the second 2 of the frames of its caller (8 bytes). Two ports at `sample * 4` and `sample * 2`
+/// unavailable while the chain is E0200). `g4~(x).down~(2).down~(2)`: the first boundary takes 4 elements of `F32` (16 bytes), the second 2 of the frames of its caller (8 bytes). Two ports at `sample * 4` and `sample * 2`
 /// (the second from a value at `sample / 2`): the first boundary has both rings (16 and 8 bytes), the second only the ring of the first port, because the second port is a value of the part's own `sample` that it does not
 /// gather. They come after the state of the child and before `_poisoned`, in a row.
 #[test]
@@ -332,7 +332,7 @@ pub flow two_ports(f: F32 at block, x: F32 at sample) -> F32 at sample {
     d.write("m.onsa", src);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    assert!(!out.stdout.contains("not available"), "the size of the state is known: {}", out.stdout);
+    assert_state_sizes(&out.stdout);
     assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
     type Case<'a> = (&'a str, &'a str, &'a [(&'a str, u64)]);
     let cases: [Case; 2] = [

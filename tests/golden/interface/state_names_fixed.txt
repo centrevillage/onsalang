@@ -5,7 +5,7 @@ module state_names_fixed
 pub flow phase_step(
   f0: F32 at block,
 ) -> F32 at sample
-  pub struct phase_step.State  // Affine; size 16, bulk 0, align 4
+  pub struct phase_step.State  // Affine; size 16, bulk 0, align 4, bulk align 1
     _sample_rate: 4 bytes, align 4, fast  // offset 0
     phase.prev_0: 4 bytes, align 4, fast  // offset 4
     phase._hoist_0: 4 bytes, align 4, fast  // offset 8
@@ -13,7 +13,7 @@ pub flow phase_step(
     _initialized: 1 bytes, align 1, fast  // offset 13
   pub struct phase_step.Params  // Copy; size 4, align 4
     f0: F32  // offset 0
-  pub struct phase_step.Rendered  // Affine
+  pub struct phase_step.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn phase_step.init(sample_rate: F32) -> phase_step.State
   pub rt fn phase_step.reset(inout s: phase_step.State)
@@ -24,13 +24,13 @@ pub flow block_let(
   x: F32 at sample,
   k: F32 at block,
 ) -> F32 at sample
-  pub struct block_let.State  // Affine; size 8, bulk 0, align 4
+  pub struct block_let.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     g: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
   pub struct block_let.Params  // Copy; size 4, align 4
     k: F32  // offset 0
-  pub struct block_let.Rendered  // Affine
+  pub struct block_let.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn block_let.init(sample_rate: F32) -> block_let.State
   pub rt fn block_let.reset(inout s: block_let.State)
@@ -42,13 +42,13 @@ pub flow input_copy(
   x: F32 at sample,
   k: F32 at block,
 ) -> F32 at sample
-  pub struct input_copy.State  // Affine; size 8, bulk 0, align 4
+  pub struct input_copy.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     k: 4 bytes, align 4, fast  // offset 0
     _poisoned: 1 bytes, align 1, fast  // offset 4
     _initialized: 1 bytes, align 1, fast  // offset 5
   pub struct input_copy.Params  // Copy; size 4, align 4
     k: F32  // offset 0
-  pub struct input_copy.Rendered  // Affine
+  pub struct input_copy.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn input_copy.init(sample_rate: F32) -> input_copy.State
   pub rt fn input_copy.reset(inout s: input_copy.State)
@@ -59,10 +59,10 @@ pub flow input_copy(
 pub flow no_fixed_extra(
   x: F32 at sample,
 ) -> F32 at sample
-  pub struct no_fixed_extra.State  // Affine; size 2, bulk 0, align 1
+  pub struct no_fixed_extra.State  // Affine; size 2, bulk 0, align 1, bulk align 1
     _poisoned: 1 bytes, align 1, fast  // offset 0
     _initialized: 1 bytes, align 1, fast  // offset 1
-  pub struct no_fixed_extra.Rendered  // Affine
+  pub struct no_fixed_extra.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn no_fixed_extra.init(sample_rate: F32) -> no_fixed_extra.State
   pub rt fn no_fixed_extra.reset(inout s: no_fixed_extra.State)

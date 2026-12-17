@@ -253,7 +253,7 @@ pub struct Stages {
     pub lower_core: fn(&Analyzed, onsa_driver::Purpose<'_>) -> Result<Checked, LowerError>,
     pub build: fn(&Loaded, &Analyzed, &str) -> Result<BuildOutput, BuildError>,
     /// Of the check of the analysis, not lowered again (S-224).
-    pub interface: fn(&Analyzed, &Checked) -> Result<Interface, LowerError>,
+    pub interface: fn(&SourceMap, &Analyzed, &Checked) -> Result<Interface, LowerError>,
 }
 
 impl Stages {
@@ -780,7 +780,7 @@ fn outputs(
     if t.golden.contains(&GoldenKind::Interface)
         && let Some(checked) = checked
     {
-        match (stages.interface)(analyzed, checked) {
+        match (stages.interface)(&loaded.sources, analyzed, checked) {
             Ok(iface) => {
                 gold(run, golden::interface_path(&case.name), &onsa_driver::render_text(&iface));
                 // The JSON form must parse and name the package.

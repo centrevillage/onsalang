@@ -7,7 +7,7 @@ pub flow resonator(
   fc: F32 at block,
   bw: F32 at block,
 ) -> F32 at sample
-  pub struct resonator.State  // Affine; size 28, bulk 0, align 4
+  pub struct resonator.State  // Affine; size 28, bulk 0, align 4, bulk align 1
     _sample_rate: 4 bytes, align 4, fast  // offset 0
     b1: 4 bytes, align 4, fast  // offset 4
     b2: 4 bytes, align 4, fast  // offset 8
@@ -19,7 +19,7 @@ pub flow resonator(
   pub struct resonator.Params  // Copy; size 8, align 4
     fc: F32  // offset 0
     bw: F32  // offset 4
-  pub struct resonator.Rendered  // Affine
+  pub struct resonator.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn resonator.init(sample_rate: F32) -> resonator.State
   pub rt fn resonator.reset(inout s: resonator.State)
@@ -30,7 +30,7 @@ pub flow resonator(
 pub flow saw(
   f0: F32 at block,
 ) -> F32 at sample
-  pub struct saw.State  // Affine; size 16, bulk 0, align 4
+  pub struct saw.State  // Affine; size 16, bulk 0, align 4, bulk align 1
     _sample_rate: 4 bytes, align 4, fast  // offset 0
     phase.prev_0: 4 bytes, align 4, fast  // offset 4
     phase._hoist_0: 4 bytes, align 4, fast  // offset 8
@@ -38,7 +38,7 @@ pub flow saw(
     _initialized: 1 bytes, align 1, fast  // offset 13
   pub struct saw.Params  // Copy; size 4, align 4
     f0: F32  // offset 0
-  pub struct saw.Rendered  // Affine
+  pub struct saw.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn saw.init(sample_rate: F32) -> saw.State
   pub rt fn saw.reset(inout s: saw.State)
@@ -51,7 +51,7 @@ pub flow smooth(
   x: F32 at block,
   time: F32 at init,
 ) -> F32 at sample
-  pub struct smooth.State  // Affine; size 16, bulk 0, align 4
+  pub struct smooth.State  // Affine; size 16, bulk 0, align 4, bulk align 1
     x: 4 bytes, align 4, fast  // offset 0
     a: 4 bytes, align 4, fast  // offset 4
     y.prev_0: 4 bytes, align 4, fast  // offset 8
@@ -61,7 +61,7 @@ pub flow smooth(
     time: F32  // offset 0
   pub struct smooth.Params  // Copy; size 4, align 4
     x: F32  // offset 0
-  pub struct smooth.Rendered  // Affine
+  pub struct smooth.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn smooth.init(cfg: smooth.Config, sample_rate: F32) -> smooth.State
   pub rt fn smooth.reset(inout s: smooth.State)
@@ -78,7 +78,7 @@ pub flow voice(
   @param(min: 0.0, max: 1.0, default: 0.5)
   gain: F32 at block,
 ) -> F32 at sample
-  pub struct voice.State  // Affine; size 92, bulk 0, align 4
+  pub struct voice.State  // Affine; size 92, bulk 0, align 4, bulk align 1
     src: 16 bytes, align 4, fast  // offset 0
     f1: 28 bytes, align 4, fast  // offset 16
     f2: 28 bytes, align 4, fast  // offset 44
@@ -90,7 +90,7 @@ pub flow voice(
     vowel_f1: F32  // offset 4
     vowel_f2: F32  // offset 8
     gain: F32  // offset 12
-  pub struct voice.Rendered  // Affine
+  pub struct voice.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn voice.init(sample_rate: F32) -> voice.State
   pub rt fn voice.reset(inout s: voice.State)
@@ -106,7 +106,7 @@ pub flow echo(
   @param(min: 0.0, max: 0.95, default: 0.5)
   feedback: F32 at block,
 ) -> F32 at sample
-  pub struct echo.State  // Affine; size 384024, bulk 0, align 4
+  pub struct echo.State  // Affine; size 384024, bulk 0, align 4, bulk align 1; differs with bulk memory
     _sample_rate: 4 bytes, align 4, fast  // offset 0
     feedback: 4 bytes, align 4, fast  // offset 4
     d: 4 bytes, align 4, fast  // offset 8
@@ -117,7 +117,7 @@ pub flow echo(
   pub struct echo.Params  // Copy; size 8, align 4
     time: F32  // offset 0
     feedback: F32  // offset 4
-  pub struct echo.Rendered  // Affine
+  pub struct echo.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn echo.init(sample_rate: F32) -> echo.State
   pub rt fn echo.reset(inout s: echo.State)
@@ -127,11 +127,11 @@ pub flow echo(
 
 const MAX_VOICES: U32 = 8
 
-pub struct Poly  // Affine
-  voices: [voice.State; 8]
-  params: [voice.Params; 8]
-  notes: [Option[U8]; 8]
-  next: U32
+pub struct Poly  // Affine; size 884, align 4
+  voices: [voice.State; 8]  // offset 0
+  params: [voice.Params; 8]  // offset 736
+  notes: [Option[U8]; 8]  // offset 864
+  next: U32  // offset 880
 
 pub rt fn midi_to_hz(note: U8) -> F32
 
