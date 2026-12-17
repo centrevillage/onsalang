@@ -1,0 +1,11 @@
+[package]
+name = "x"
+edition = "2026"
+
+[export]
+prefix = "x_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+provides = []

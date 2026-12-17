@@ -1,0 +1,2 @@
+@export
+pub fn f(x: Span[F32], x_len: U32) -> U32 { x.len() + x_len }
