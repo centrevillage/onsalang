@@ -30,6 +30,7 @@ pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Unset,  // 書く前の値（Copy の型）: 降下の作る関数の Let の初期化式だけ。要素を書いてから読む（V-27）
                 IfExpr(..), Switch(Box<Expr>, Vec<(Tag, Block)>),  // enum のタグで分岐。束縛は Field で取り出す
                 Exits { arms: Vec<Block> },  // 腕を順に走らせ、Leave で抜けた腕の後は走らせない（一般の match。腕は `if テスト { … }` で、テストに原子でない部分（`FixedStr` の `==`）があり対象の型に破棄の葉があれば、テストのタグの原子（`Expr::tag_atom`）だけの `If` で外から包む。V-11 の事実が `Leave` に届くように）。値は抜けた Leave の値（`walk::leaving`）。dump は `exits { … } or { … }`
+                RefOf(Place),  // 場所の番地（型 Ref）。分けた flow の `init` の頭だけ（V-15）。dump は `ref p`
                 FnRef(FnId),  // 関数の値（型 FnPtr）
                 Closure { fn_: FnId, caps: Vec<Expr> },  // 無名関数の値（型 Closure: 関数と環境の組。2 語、Copy、集成体でない、ビュー）。捕捉は fn_ の最後の env 個の引数で、集成体は番地（場所の読み）、他は値（`Mode::Borrow.by_address`）。dump は `closure g [a, k]`
                 AsClosure(Box<Expr>),  // FnPtr の値を環境の無い組に（dump は `as_closure(x)`）
@@ -44,6 +45,11 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 
 - 型は `Module.tys`（`Types`）の id の `CTy` で引く。`Types` は一段の `TyKind` を一度ずつ intern し、組込みの型は固定の id、struct と enum は `Module.types` を指す（W8-14 A1a）。型ごとのビューを持つか・Copy かは `Module.facts`、大きさ・整列・オフセットは `Module.layout`（`design/03-types.md` の「大きさと配置」の項）。
   降下は降ろせない型（この版の `Str`・Shared を含む型など）の代わりの型を作らない: そういう型を束縛か式の型に持つ単位は降下せず、E0200 を出す（束縛の段 `lower/body/mod.rs::bind_tys`、S-67 の判断、W8-16 B1）。
+
+- bulk の分割（§12.4、W9-05）は、`Target.bulk` が真で、印の付いた欄（`StateField.bulk`）を持つ flow があるときだけ、`target.rs` の `lay_out` の頭で `bulk.rs` の `split` が一度に行う。それまでの段（評価、区間、正規化）は、分けない Core だけを見る。
+  状態の `TypeId` は変えず、欄 0 に `_bulk: Ref(__Bulk)` を足し、印の付いた `.buf` を生成する struct `__Bulk` へ移す。`__Bulk` は欄の順に、自分の `.buf`、子の `__Bulk`、複製の `__Bulk` の配列を持つ。複製の struct は `_bulk` を持たない（S-1376）。
+  型 `Ref` は 1 語で Copy、`Buf` と同じく持ち主が一つの取っ手である。`Field` の基が `Ref` なら先の欄を読み（dump は `s.0->1`）、値が持つ部分（`Parts::each`）には数えない。
+  `init` は最後の `inout` の引数で領域を受け、頭の文で `s._bulk = ref bulk` とし、子へ自分の領域の部分を渡す。`render` は領域を局所変数に持つ。flow の外の届かない関数は古い `init` を呼びうるので、本体を外す。分けた後は、全ての規則で検証し直す。
 
 - 全ての式に型が付く。ジェネリクスは無い（単相化済み）。レートは無い（flow は降下済み）。
 - `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。
@@ -98,7 +104,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-12 | `Drop(p, …)` の `p` の型の破棄の種類（型の事実の表の `drop`）が `None` でなく、`Parts` の型には生成した `__drop` の関数（`via`。宣言を持たず、引数一つ `move` でその型、値は `()`）を持ち、他の種類には持たない。`Move(p)` の型は Copy でなく、`Dup(p)` の型は Copy でない Dup（`RefCount` の型）である | R-81、W8-04 |
 | V-13 | 集成体の値の代入で、値をその場所に作る間に読む場所（`paths::built_reads`）は、代入先と重ならない（`paths::meets`）。作る間に読む場所は値の末尾（`owns::ends`）ごとに、呼び出しは番地で渡す引数（`Mode::by_address`: `inout`・集成体の借用）とビューを持つ型の引数の場所と、値の呼び出しの呼び先の関数値がビューを持つ型ならその場所（S-1311）、リテラルは全ての部分の読み、場所の読みは無し（値で渡す引数は呼び出しの前に読む、S-1294。§12.7 の「場所を渡す引数」）。別名は参照先。ビューの局所変数は、その `Let` の値が見る場所（末尾とリテラルの要素ごとに解き、別のビューの局所変数はその見る場所、引数は自分）。解けなければ全てと重なる。正規化の (DST) は、同じ関数と、正規化が出した文から作った同じ表で判定し、重なる値を `let` に作ってから代入する。集成体を作る式が値を置く位置にだけあることは、V-09・V-10・V-31 から導ける性質で、別に見ない | R-81、S-76、W8-03、W8-05 |
 | V-14 | `sret` の印は返り値の型が集成体のときだけで、本体を持つ `sret` の関数だけが返り値の置き場所の局所変数（`FnDef.ret_local`）を持つ。それは値の局所変数（`LocalKind::Value`、引数でない、型は返り値の型、`hoisted` に無い）で、`lower::result` が作られ方を一度だけ記録する。`Let` の記録なら、それを定める `Let` があり（NRVO、§12.7）、全ての `Return` の値と本体の値の末尾（`owns::ends`。`panic` は末尾を持たない）はその局所変数の丸ごとの読み（`Local`・`Move`）。欄ごと（`Fields`）の記録は降下の作る関数（V-27 と同じ）だけにあり、`Let` が無く、末尾は `Let` の記録と同じ。その局所変数は入口で定義済み（V-04）で生きている（V-11）。名指さない（`Unnamed`）記録なら、本体にその局所変数は現れない。オーダーは関数ごとに O(本体) | R-81、R-80、W8-05、W8-07 |
-| V-15 | ターゲットの pass の後: 記録した配置の性質（オフセットはアラインメントの倍数、フィールドは重ならない、大きさは最後のフィールドの終わり以上でアラインメントの倍数、bulk 領域には `@mem(bulk)` のフィールドだけ） | R-80、R-82 |
+| V-15 | ターゲットの pass の後: 記録した配置の性質（オフセットはアラインメントの倍数、フィールドは重ならない、大きさは最後のフィールドの終わり以上でアラインメントの倍数、bulk 領域には `@mem(bulk)` のフィールドだけ）。分けた flow では、`__Bulk` の欄が状態の印と子の数・順・型に一致し、`Ref` は状態の欄 0 だけにあって `init` の頭の文だけが書き、子の `init` に渡す領域は代入の宛先の経路の写しである（持ち主が一つであることの根拠） | R-80、R-82、R-90 |
 | V-16 | ターゲットの pass の後: flow のメタデータ（入力、出力、パラメータ）が、`State` / `Params` の型と生成した関数のシグネチャと一致する | R-82 |
 | V-17 | flow の `init`（`FlowFns::init`、名前で比べない）の返り値の置き場所（`FnDef.ret_local`）について、`FlowMeta.states` が `Set` とする各欄を、本体の一番上の文か、全域の複製の輪（端は二つともリテラルで配列の全ての添字を一度ずつ取る `ForRange`、添字は輪の変数そのものか `v -% from`）の一番上の文で、少なくとも一度書く（欄の全体の代入、またはその欄の下の `Set` の欄を全て書く複製の輪。入れ子は同じ規則で下りる）。二度書きは誤りにしない。`Later` の欄（計画の `FlowInfo::init_by`: `block` の段の入力・`let`・巻き上げ、`init` の段で条件の下で書く巻き上げ、`_ran`）は書いても書かなくてもよい。あわせて、`states` の欄の数が型の欄の数と合い、`below` の欄は `Set`。書く順（`init` の中で書く前に読む形）は見ない（解釈器の未設定の読みが網）。O(本体 + 欄) | R-92、W8-07 |
 | V-18 | `hoisted` の局所変数は、本体のどこかの `Let` で定義し、本体の一番上の `Let` では定義しない（引数と `ForRange` の変数は `Let` を持たず、返り値の置き場所の局所変数は `hoisted` に入らない（V-14）） | R-481 |
