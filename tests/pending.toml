@@ -29,13 +29,6 @@ note = "echo。at のクロック、vdelay~(^y, ...)、init の省略は W3-10 �
 
 [[pending]]
 kind = "diag-code"
-target = "E0409"
-reasons = ["S-142", "R-100"]
-until = "W9-04"
-note = "型の大きさと状態の領域が U32 を超える（ターゲットの pass）"
-
-[[pending]]
-kind = "diag-code"
 target = "E0818"
 reasons = ["S-43", "S-31"]
 until = "W9-06"

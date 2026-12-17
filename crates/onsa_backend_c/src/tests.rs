@@ -8,10 +8,16 @@ use crate::emit::{c_string, f32_lit, f64_lit, int_lit};
 use crate::names::{ident, qualified};
 use onsa_core::values::{ValueNode::Scalar, Values};
 
-/// Hand-built modules have no lowering stage to supply the graph.
+/// Complete the graph and target placement of hand-built modules.
 fn emit(m: &Module, opts: &EmitOptions) -> Result<crate::CUnit, Vec<onsa_diag::Diagnostic>> {
     let mut m = m.clone();
     m.graph = ItemGraph::of(&m);
+    // The shared table in tys() reserves E even when a test never uses it.
+    if m.types.is_empty() && m.tys.kinds().contains(&TyKind::Enum(TypeId(0))) {
+        m.types.push(enum_e());
+    }
+    m.fill_all_facts();
+    target::place_module(&mut m, &Default::default());
     crate::emit(&m, opts)
 }
 
@@ -70,6 +76,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         values: Default::default(),
         const_ids: Default::default(),
         type_decls: Default::default(),
+        type_args: Default::default(),
         given: Default::default(),
         fns: vec![FnDef {
             env: 0,
@@ -96,6 +103,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         graph: Default::default(),
         soft: Default::default(),
         moves: Vec::new(),
+        layout: None,
         facts: Default::default(),
         writes: Default::default(),
         form: verify::Form::Normal,
@@ -483,6 +491,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             values: Default::default(),
             const_ids: Default::default(),
             type_decls: Default::default(),
+            type_args: Default::default(),
             given: Default::default(),
             fns: vec![FnDef {
                 env: 0,
@@ -512,6 +521,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             graph: Default::default(),
             soft: Default::default(),
             moves: Vec::new(),
+            layout: None,
             facts: Default::default(),
             writes: Default::default(),
             form: verify::Form::Normal,
@@ -844,7 +854,7 @@ fn enum_e() -> TypeDef {
 
 /// The C of `m`, a Core of the normal form (checked first).
 fn emit_normal(mut m: Module) -> String {
-    m.facts = layout::Facts::new(8);
+    m.facts = layout::Facts::default();
     m.fill_all_facts();
     verify::verify_form(&m, verify::Form::Normal).unwrap_or_else(|e| panic!("{e:?}"));
     emit_fn(&m)
@@ -1228,7 +1238,7 @@ fn init_result_starts_at_zero() {
         value: Some(Box::new(t0)),
     });
     m.fns.push(g);
-    (m.facts, m.form) = (layout::Facts::new(8), verify::Form::Normal);
+    (m.facts, m.form) = (layout::Facts::default(), verify::Form::Normal);
     m.fill_all_facts();
     verify::verify_form(&m, verify::Form::Normal).unwrap_or_else(|e| panic!("{e:?}"));
     let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.g".into()], ..Default::default() };

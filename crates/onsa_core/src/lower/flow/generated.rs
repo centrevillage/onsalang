@@ -79,12 +79,11 @@ pub(super) fn spread(cx: &FnCx, arg: ExprId, port: Clock, v: Expr, tys: &mut Typ
 }
 
 /// The length of the ring of a `delay~` (`N`) or a `vdelay~` (`MAX + 1`,
-/// §11.4): the one place of it. A length past `U32` (a `MAX` of `U32`'s
-/// largest value) is an E0200 (R-501). Of another node, an internal error.
+/// §11.4). Even saturated the latter ring exceeds the byte limit (E0409).
 pub(super) fn ring_len(kind: &PlanKind, span: Span) -> R<u32> {
     match kind {
         PlanKind::Delay { n, .. } => Ok(*n),
-        PlanKind::Vdelay { max, .. } => max.checked_add(1).ok_or_else(|| unsupported(span, Feature::HugeRing, &[])),
+        PlanKind::Vdelay { max, .. } => Ok(max.saturating_add(1)),
         _ => Err(internal(span, "the ring of no delay")),
     }
 }

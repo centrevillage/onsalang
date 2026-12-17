@@ -42,7 +42,7 @@
 //! fields contributes `p: [Flow.p.State; N]`, whose replica names its nodes
 //! and fields without the scope (`saw_0`, `_hoist_0`). The bulk pointer of
 //! §12.4 is not a Core field: the Core `State` is the whole value, and
-//! [`crate::layout::flow_layout`]
+//! [`crate::target::lay_out`]
 //! describes the fast / bulk split (the C backend materialises the pointer
 //! and the `jmp_buf`).
 //!
@@ -76,7 +76,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use onsa_diag::Span;
-use onsa_diag::unsupported::Feature;
 use onsa_sema::DefId;
 use onsa_sema::clock::{Clock, ClockStage, Ratio};
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy};
@@ -92,9 +91,8 @@ use super::build::{
     after, assign, borrow, call, checked_binary, cmp, expr_stmt, field, float_lit, index, index_as, inout, lit,
     local_expr, materialize, payload, place_of, stmt, u32_lit,
 };
-use super::{GenericArg, Lowerer, R, Stop, core_mode, internal, stopped, unsupported};
+use super::{GenericArg, Lowerer, R, Stop, core_mode, internal, stopped};
 use crate::ir::*;
-use crate::layout::{FlowLayout, flow_layout};
 use crate::prim::Prim;
 
 mod boundary;
@@ -213,7 +211,6 @@ pub struct FlowMeta {
     /// Qualified flow name (`voice.voice`).
     pub name: String,
     pub fns: FlowFns,
-    pub layout: FlowLayout,
     /// `Ctl` inputs with their `@param` metadata, in input order.
     pub params: Vec<BlockParam>,
     /// `Sig` inputs: name and value type.
@@ -460,10 +457,6 @@ fn child_rate(sr: &Expr, n: &PlanNode, span: Span, tys: &Types) -> R<Expr> {
     Ok(rate)
 }
 
-fn member(fd: &FlowDef, name: &str) -> Option<DefId> {
-    fd.members.iter().find(|(n, _)| n == name).map(|(_, d)| *d)
-}
-
 /// The function `f` among the members of `fd`, by its role (§11.6), not its name.
 fn generated_fn(a: &onsa_sema::Analysis, fd: &FlowDef, f: FlowFn) -> Option<DefId> {
     let mut ds = fd.members.iter().map(|&(_, d)| d);
@@ -514,13 +507,11 @@ impl Lowerer<'_> {
         Ok(())
     }
 
-    /// The sole write after type_id, before facts. Fill the fields'
-    /// facts for the layout, including the states of all instances.
+    /// The sole write after type_id, before facts.
     fn set_state_fields(&mut self, id: TypeId, fields: Vec<(String, CTy)>, span: Span) -> R<()> {
         if self.m.has_facts(&TyKind::Struct(id)) {
             return Err(internal(span, format!("the fields of `{}` after its facts", self.m.ty(id).name)));
         }
-        fields.iter().for_each(|&(_, t)| self.m.fill_facts(t));
         self.m.types[id.0 as usize].kind = TypeDefKind::Struct { fields };
         Ok(())
     }
@@ -580,8 +571,7 @@ fn bind_flow(lw: &mut Lowerer, info: &FlowInfo, fd: &FlowDef, span: Span) -> R<(
 
 /// The Core items of the flow `flow` (§11.4–§11.6): its types, the ids of
 /// its functions in their one order ([`flow_fns`], then `params_default`), the
-/// functions ([`generate`]), its `SIZE` consts ([`layout_consts`]) and its
-/// [`FlowMeta`].
+/// functions ([`generate`]), and its [`FlowMeta`].
 fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) -> R<FlowFns> {
     let a: &'b onsa_sema::Analysis = lw.a;
     let Some(info) = a.flows.get(&flow) else { return Err(internal(span, "flow body was not checked")) };
@@ -637,11 +627,9 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
         params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.default_id()))).collect();
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
     generate(lw, &shape, info, &fns, defaults)?;
-    let layout = layout_consts(lw, &fd, state_ty, span);
     lw.m.flows.push(FlowMeta {
         name: base,
         fns: fns.clone(),
-        layout,
         params,
         sig_inputs,
         outputs: shape.outputs.clone(),
@@ -791,21 +779,6 @@ fn generate<'b>(
         gen_render(lw, shape, info, fns)?;
     }
     gen_params_default(lw, shape, info, fns, defaults)
-}
-
-/// The layout of the state `state_ty` of the flow `fd` and its `SIZE` /
-/// `BULK_SIZE` consts (T3-6), those of its members.
-fn layout_consts(lw: &mut Lowerer, fd: &FlowDef, state_ty: TypeId, span: Span) -> FlowLayout {
-    let layout = flow_layout(&lw.m, state_ty, lw.bulk_threshold);
-    for (name, value) in [("SIZE", layout.size), ("BULK_SIZE", layout.bulk_size)] {
-        let Some(d) = member(fd, name) else { continue };
-        let id = ConstId(lw.m.consts.len() as u32);
-        let cname = lw.qual_name(d);
-        let init = lit(Types::U32, span, Lit::Int(value as i128));
-        lw.m.consts.push(ConstDef::new(cname, Types::U32, span, d, ConstInit::Expr(init)));
-        lw.const_ids.insert((d, Vec::new()), id);
-    }
-    layout
 }
 
 /// The `Option` of an event given out or none (§11.11).

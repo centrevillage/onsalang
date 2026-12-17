@@ -31,7 +31,6 @@
 //! tail that reads it (NRVO) is none, as of an assignment.
 
 use crate::ir::{Block, Expr, ExprKind, FnId, Module, MoveKind, MoveSite, Place, Stmt, StmtKind};
-use crate::layout::size_align;
 use crate::owns::tails as tails_of;
 use crate::walk::{Child, Eval, Part, Role, block_children, expr_children, place_children, stmt_children};
 
@@ -132,8 +131,7 @@ impl Cx<'_> {
             _ if tails.len() > 1 => MoveKind::Branch,
             _ => one,
         };
-        let bytes = size_align(self.m, e.ty).0;
-        self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, bytes, kind });
+        self.out.push(MoveSite { fn_: self.f, span: e.span, ty: e.ty, kind });
     }
 
     /// Whether the bytes of tail `v` are copied from where they are: an

@@ -1,0 +1,115 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§12.4", "§18.1"]
+
+// §4.1: the size of a type in bytes must fit `U32` (2^32 - 1 or less), else E0409, put on the declaration of the innermost type that is over; a type that
+// only holds such a type is not reported again (S-1370, provisional; the note naming the largest field is not read by a marker). R-100, R-149, S-88.
+
+// A field of 4 GiB.
+pub struct Huge { //~ E0409
+  a: [F32; 1073741824],
+  b: U8,
+}
+
+pub fn first(h: Huge) -> U8 { h.b }
+
+// 2^32 - 4 bytes fit and are not reported.
+pub struct Near {
+  a: [F32; 1073741823],
+}
+
+pub fn near(n: Near) -> F32 { n.a[0] }
+
+// Natural alignment (§12.4): `b` starts at 4, so the size is over although the fields alone add up to 2^32 - 3.
+pub struct Padded { //~ E0409
+  a: U8,
+  b: [F32; 1073741823],
+}
+
+pub fn padded(p: Padded) -> U8 { p.a }
+
+// Two parts that fit make a holder that does not; the struct that holds the holder is not reported again.
+pub struct Half {
+  a: [U8; 2147483648],
+}
+
+pub struct Two { //~ E0409
+  x: Half,
+  y: Half,
+}
+
+pub struct Out {
+  t: Two,
+  n: U32,
+}
+
+pub fn out(o: Out) -> U32 { o.n }
+
+// The payload of one variant is over.
+pub enum Big { //~ E0409
+  A([F32; 1073741824]),
+  B(U32),
+}
+
+pub fn big(e: Big) -> U32 { match e { Big.A(_) => 0, Big.B(x) => x } }
+
+// One instance of a generic struct is over (`G[F32]` is 2 GiB): the declaration is reported once.
+pub struct G[T] { //~ E0409
+  a: [T; 536870912],
+}
+
+pub fn g_fits(g: G[F32]) -> F32 { g.a[0] }
+
+pub fn g_over(g: G[F64]) -> F64 { g.a[0] }
+
+// A chain that multiplies the size by 256 at each step (R-149): `S4` is the first over (2^34 bytes) and the larger ones are not reported;
+// `S9` is beyond 2^64 bytes, which is still E0409 and no crash.
+pub struct S0: Default { v: F32 }
+pub struct S1: Default { a: [S0; 256] }
+pub struct S2: Default { a: [S1; 256] }
+pub struct S3: Default { a: [S2; 256] }
+pub struct S4: Default { a: [S3; 256] } //~ E0409
+pub struct S5: Default { a: [S4; 256] }
+pub struct S6: Default { a: [S5; 256] }
+pub struct S7: Default { a: [S6; 256] }
+pub struct S8: Default { a: [S7; 256] }
+pub struct S9: Default { a: [S8; 256] }
+
+pub fn chain(s: S9) -> U32 { s.a.len() }
+
+// A flow whose state holds the chain (the state of a flow is a type with a declaration too): the flow is not reported again.
+pub rt fn leaf(x: F32) -> S9 { S9.default() }
+
+pub flow keeps(x: F32 at sample) -> F32 at sample {
+  let p = prev~(leaf(x))
+  p.a[0].a[0].a[0].a[0].a[0].a[0].a[0].a[0].a[0].v
+}
+
+// No declaration of the user's holds the type of the next ones: the diagnostic is on the unit that uses it, once per unit (S-1370, provisional).
+pub fn array_param(a: [F32; 1073741825]) -> F32 { a[0] } //~ E0409
+
+pub fn arrays_of_arrays(a: [[U8; 65536]; 65536]) -> U8 { a[0][0] } //~ E0409
+
+pub fn tuple_param(t: ([U8; 2147483648], [U8; 2147483648])) -> U8 { t.0[0] } //~ E0409
+
+pub fn option_param(o: Option[[F64; 536870912]]) -> U32 { match o { Some(_) => 1, None => 0 } } //~ E0409
+
+pub fn same_type_thrice(a: [F32; 1073741826], b: [F32; 1073741826]) -> [F32; 1073741826] { a } //~ E0409
+
+pub fn at_the_limit(a: [U8; 4294967295]) -> U8 { a[0] }
+
+// A `const` whose type is over: E0409 only, not the E0419 of the evaluation's limit of steps (S-1372, provisional).
+const BIG: [F32; 1073741827] = [0.0; 1073741827] //~ E0409
+
+// The part of a declaration that is reported is not reported again where it is made or read (S-1370, provisional).
+pub struct Holder { a: [[U8; 65537]; 65536] } //~ E0409
+pub fn make_holder() -> Holder { Holder { a: [[0; 65537]; 65536] } }
+pub fn read_holder(h: Holder) -> U8 {
+  let x = h.a
+  x[0][0]
+}
+
+// A type that is over inside the type of a function, where the value itself is small: the same in a field and in a parameter.
+pub struct Handle { g: fn([[U8; 65538]; 65536]) -> U8 } //~ E0409
+pub fn keep_handle(h: Handle) -> Handle { h }
+pub fn function_param(g: fn([[U8; 65539]; 65536]) -> U8) -> fn([[U8; 65539]; 65536]) -> U8 { g } //~ E0409

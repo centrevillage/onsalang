@@ -4,8 +4,6 @@ type resonator.resonator.Params = struct { fc: F32, bw: F32 }
 type resonator.resonator.Rendered = struct { out: Buf[F32] }
 const std.core.num.F32.PI: F32 = 3.1415927:F32
 const resonator.resonator.__k0: F32 = 6.2831855:F32
-const resonator.resonator.SIZE: U32 = 28:U32
-const resonator.resonator.BULK_SIZE: U32 = 0:U32
 rt fn resonator.resonator.__ctl(inout s: resonator.resonator.State, p: resonator.resonator.Params) -> () {
   let r: F32 = math.exp.F32(((-(const std.core.num.F32.PI * p.1)) / s.0))
   let w: F32 = ((const resonator.resonator.__k0 * p.0) / s.0)

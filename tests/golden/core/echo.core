@@ -9,8 +9,6 @@ const echo.echo.__param_time_default: F32 = 0.3:F32
 const echo.echo.__param_feedback_min: F32 = 0.0:F32
 const echo.echo.__param_feedback_max: F32 = 0.95:F32
 const echo.echo.__param_feedback_default: F32 = 0.5:F32
-const echo.echo.SIZE: U32 = 384024:U32
-const echo.echo.BULK_SIZE: U32 = 0:U32
 rt fn echo.echo.__ctl(inout s: echo.echo.State, p: echo.echo.Params) -> () {
   s.1 = p.1
   let d: F32 = (p.0 * s.0)

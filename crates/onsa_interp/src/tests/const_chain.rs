@@ -219,7 +219,7 @@ fn clock_failures_report_independent_panics_and_silence_readers() {
             m.consts.push(c);
         }
         m.graph = ItemGraph::of(&m);
-        let (failed, ds) = crate::consts::evaluate(&mut m, (vec![false; 3], Vec::new()));
+        let (failed, ds, _) = crate::consts::evaluate(&mut m, (vec![false; 3], Vec::new()));
         assert_eq!(failed, [true; 3]);
         assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0419));
         assert_eq!(ds.iter().map(|d| d.span).collect::<Vec<_>>(), [at(0), at(2)]);

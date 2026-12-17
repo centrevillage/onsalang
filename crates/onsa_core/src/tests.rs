@@ -702,8 +702,22 @@ fn a_planar_array_is_an_array_of_spans() {
 
 // ---------------------------------------------------------------- flows (T3-5, T3-6)
 
-fn core_with(src: &str, bulk_threshold: Option<u32>) -> Module {
-    core_opts(src, crate::LowerOptions { bulk_threshold, ..Default::default() })
+#[test]
+fn only_layout_depends_on_pointer_width() {
+    let run = |ptr| {
+        let mut m = core(RESONATOR);
+        assert!(m.layout.is_none());
+        let before = dump(&m);
+        let target = crate::target::Target { ptr, bulk_threshold: None };
+        crate::target::place_module(&mut m, &target);
+        assert_eq!(dump(&m), before);
+        let span = m.tys.ids().find(|&t| matches!(m.tys.kind(t), TyKind::Span(_))).unwrap();
+        (before, crate::size_align(&m, span))
+    };
+    let (narrow, a) = run(4);
+    let (wide, b) = run(8);
+    assert_eq!(narrow, wide);
+    assert_eq!((a, b), ((8, 4), (16, 8)));
 }
 
 pub(crate) fn core_opts(src: &str, opts: crate::LowerOptions) -> Module {
@@ -762,7 +776,7 @@ fn a_constant_let_is_shared_by_all_reading_phases() {
 
 #[test]
 fn resonator_lowers_to_the_five_functions() {
-    let m = core(RESONATOR);
+    let mut m = core(RESONATOR);
     let d = dump(&m);
     // State fields (S-05): _sample_rate, the Ctl lets read at Sig, the prev
     // nodes, the hoisted `1.0 - r` of `y` (§11.3, §12.4: `r` is read at Ctl
@@ -799,13 +813,14 @@ fn resonator_lowers_to_the_five_functions() {
     assert!(d.contains("t.resonator.process(inout s, params, output, inout output)"), "{d}");
     assert!(d.contains("-> t.resonator.Rendered sret {"), "{d}");
     // Layout (T3-6): 6 × F32 + Bool, padded to the F32 alignment.
-    let f = &m.flows[0];
-    assert_eq!((f.layout.size, f.layout.bulk_size, f.layout.align), (28, 0, 4));
+    crate::target::place_module(&mut m, &Default::default());
+    let f = &m.layouts().flows[0];
+    assert_eq!((f.size, f.bulk_size, f.align), (28, 0, 4));
     assert_eq!(
-        f.layout.fast_fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
+        f.fast_fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
         ["_sample_rate", "b1", "b2", "y1", "y2", "y._hoist_0", "_poisoned", "_initialized"]
     );
-    assert!(d.contains("const t.resonator.SIZE: U32 = 28:U32"), "{d}");
+    assert!(!d.contains("const t.resonator.SIZE:"), "{d}");
 }
 
 #[test]
@@ -889,12 +904,14 @@ fn vdelay_formula_order() {
 #[test]
 fn echo_bulk_layout() {
     let src = "const MAX_ECHO: U32 = 96000\n\npub flow echo(x: F32 at sample, time: F32 at block, feedback: F32 at block) -> F32 at sample {\n  let d = time * sample_rate()\n  let y = x + (feedback * vdelay~(^y, d, MAX_ECHO))\n  y\n}\n";
-    let m = core_with(src, Some(4096));
-    let f = &m.flows[0];
-    assert_eq!(f.layout.bulk_size, 384004);
-    assert_eq!(f.layout.bulk_fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["y.vdelay_0.buf"]);
+    let mut m = core(src);
+    let mut target = crate::target::Target { bulk_threshold: Some(4096), ..Default::default() };
+    crate::target::place_module(&mut m, &target);
+    let f = &m.layouts().flows[0];
+    assert_eq!(f.bulk_size, 384004);
+    assert_eq!(f.bulk_fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["y.vdelay_0.buf"]);
     assert_eq!(
-        f.layout.fast_fields.iter().map(|x| (x.name.as_str(), x.offset)).collect::<Vec<_>>(),
+        f.fast_fields.iter().map(|x| (x.name.as_str(), x.offset)).collect::<Vec<_>>(),
         [
             ("_bulk", 0),
             ("_sample_rate", 8),
@@ -905,18 +922,19 @@ fn echo_bulk_layout() {
             ("_initialized", 25)
         ]
     );
-    assert_eq!((f.layout.size, f.layout.align), (32, 8));
-    assert!(dump(&m).contains("const t.echo.BULK_SIZE: U32 = 384004:U32"));
-    // On a target of 4-byte pointers (T4-5) the bulk pointer takes 4 bytes,
-    // and the module keeps the width its layout is of.
-    let m = core_opts(src, crate::LowerOptions { bulk_threshold: Some(4096), ptr_size: 4, ..Default::default() });
-    let f = &m.flows[0];
-    let fast: Vec<_> = f.layout.fast_fields.iter().map(|x| (x.name.as_str(), x.offset)).collect();
+    assert_eq!((f.size, f.align), (32, 8));
+    assert!(!dump(&m).contains("const t.echo.BULK_SIZE:"));
+    // A second placement replaces the first.
+    target.ptr = 4;
+    crate::target::place_module(&mut m, &target);
+    let f = &m.layouts().flows[0];
+    let fast: Vec<_> = f.fast_fields.iter().map(|x| (x.name.as_str(), x.offset)).collect();
     assert_eq!(fast[..3], [("_bulk", 0), ("_sample_rate", 4), ("feedback", 8)]);
-    assert_eq!((f.layout.size, f.layout.align, f.layout.bulk_size, m.facts.ptr()), (24, 4, 384004, 4));
+    assert_eq!((f.size, f.align, f.bulk_size), (24, 4, 384004));
     // Without a threshold everything is fast.
-    let m = core_with(src, None);
-    assert_eq!((m.flows[0].layout.size, m.flows[0].layout.bulk_size), (384024, 0));
+    crate::target::place_module(&mut m, &Default::default());
+    let f = &m.layouts().flows[0];
+    assert_eq!((f.size, f.bulk_size), (384024, 0));
 }
 
 #[test]

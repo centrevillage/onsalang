@@ -43,6 +43,14 @@ pub fn type_name(m: &Module, ty: CTy) -> String {
     d.out
 }
 
+/// Use the declaration and its arguments for names inside a diagnostic.
+pub(crate) fn source_type_name(m: &Module, defs: &[onsa_sema::Def], ty: CTy) -> String {
+    let mut d = Dumper::new(m);
+    d.defs = Some(defs);
+    d.ty(ty);
+    onsa_diag::cut(&d.out)
+}
+
 /// A type of the kind `k`, as in the dump, whether `m` has it or not.
 pub fn kind_name(m: &Module, k: &TyKind) -> String {
     let mut d = Dumper::new(m);
@@ -72,6 +80,7 @@ struct Dumper<'a> {
     m: &'a Module,
     out: String,
     indent: usize,
+    defs: Option<&'a [onsa_sema::Def]>,
     locals: &'a [Local],
     /// The names of more than one of `locals`, made once for the function (R-498).
     dups: HashSet<&'a str>,
@@ -81,7 +90,7 @@ struct Dumper<'a> {
 
 impl<'a> Dumper<'a> {
     fn new(m: &'a Module) -> Self {
-        Dumper { m, out: String::new(), indent: 0, locals: &[], dups: HashSet::new(), below: usize::MAX }
+        Dumper { m, out: String::new(), indent: 0, defs: None, locals: &[], dups: HashSet::new(), below: usize::MAX }
     }
 
     fn nl(&mut self) {
@@ -127,8 +136,28 @@ impl<'a> Dumper<'a> {
                 self.out.push(')');
             }
             TyKind::Struct(id) | TyKind::Enum(id) => {
-                let name = self.type_ref_name(*id);
-                self.out.push_str(&name);
+                let Some(defs) = self.defs else {
+                    self.out.push_str(&self.type_ref_name(*id));
+                    return;
+                };
+                let def = &defs[self.m.type_decls[id].0 as usize];
+                if let Some(owner) = def.owner {
+                    let _ = write!(self.out, "{}.", defs[owner.0 as usize].name);
+                }
+                self.out.push_str(&def.name);
+                if let Some(args) = self.m.type_args.get(id) {
+                    self.out.push('[');
+                    for (i, arg) in args.iter().enumerate() {
+                        if i > 0 {
+                            self.out.push_str(", ");
+                        }
+                        match arg {
+                            crate::GenericArg::Ty(t) => self.ty(*t),
+                            crate::GenericArg::Const(n) => self.out.push_str(&n.to_string()),
+                        }
+                    }
+                    self.out.push(']');
+                }
             }
             TyKind::Span(e) => {
                 self.out.push_str("Span[");

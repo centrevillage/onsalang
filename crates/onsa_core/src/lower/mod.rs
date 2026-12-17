@@ -248,8 +248,6 @@ pub(crate) struct Lowerer<'a> {
     pub(crate) flows_in_progress: HashSet<DefId>,
     /// Of the flows being lowered, the innermost last ([`flow::HoistUses`]).
     pub(crate) hoist_uses: Vec<flow::HoistUses>,
-    /// [`LowerOptions::bulk_threshold`]; `None`: everything fast.
-    pub bulk_threshold: Option<u32>,
     /// Expressions and arm patterns that use an unsupported feature:
     /// lowered as placeholders, so that lowering goes on to the next one (S-67).
     pub(crate) holes: HashSet<Hole>,
@@ -274,12 +272,6 @@ pub enum SoftFor {
 /// Options of a lowering.
 #[derive(Debug, Clone)]
 pub struct LowerOptions {
-    /// Arrays of at least this many bytes in a flow state go to the bulk region (§12.4).
-    /// No key of the manifest sets it: `onsa build` passes `None`, the tests
-    /// of Core set it, and `memory.bulk` replaces it (W9-06).
-    pub bulk_threshold: Option<u32>,
-    /// Pointer width of the target in bytes (8 on the reference host).
-    pub ptr_size: u32,
     /// The instances a package may have: [`limits::INSTANCE_LIMIT`]. No key
     /// of the manifest sets it: the tests of Core count with a small one.
     pub instance_limit: u32,
@@ -295,13 +287,7 @@ pub struct LowerOptions {
 impl Default for LowerOptions {
     fn default() -> Self {
         let instance_limit = limits::INSTANCE_LIMIT;
-        LowerOptions {
-            bulk_threshold: None,
-            ptr_size: crate::layout::PTR_SIZE,
-            instance_limit,
-            soft: SoftFor::None,
-            skip_normalize: false,
-        }
+        LowerOptions { instance_limit, soft: SoftFor::None, skip_normalize: false }
     }
 }
 
@@ -310,7 +296,7 @@ pub fn lower(pkg: &Package, a: &Analysis) -> Result<Module, LowerFailure> {
     lower_with(pkg, a, &LowerOptions::default())
 }
 
-/// [`lower`] with options (the target's pointer width, `bulk_threshold`).
+/// [`lower`] with options.
 ///
 /// Lowering does not stop at the first unsupported feature of an item
 /// (S-67): the innermost expression that uses it becomes a placeholder and
@@ -449,7 +435,12 @@ fn diagnose(mut lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<M
     // value per instance, never a single value for the interface (S-920).
     lw.m.const_ids =
         lw.const_ids.into_iter().filter_map(|((d, args), id)| args.is_empty().then_some((d, id))).collect();
-    lw.m.type_decls = lw.type_defs.into_iter().map(|(id, (d, _))| (id, d)).collect();
+    for (id, (d, args)) in lw.type_defs {
+        lw.m.type_decls.insert(id, d);
+        if !args.is_empty() {
+            lw.m.type_args.insert(id, args);
+        }
+    }
     Ok(lw.m)
 }
 
@@ -545,7 +536,7 @@ impl<'a> Lowerer<'a> {
         Lowerer {
             pkg,
             a,
-            m: Module { facts: crate::layout::Facts::new(opts.ptr_size), ..Module::default() },
+            m: Module::default(),
             held: None,
             blocked: Vec::new(),
             fn_ids: HashMap::new(),
@@ -578,7 +569,6 @@ impl<'a> Lowerer<'a> {
             implicit_tys: HashMap::new(),
             flows_in_progress: HashSet::new(),
             hoist_uses: Vec::new(),
-            bulk_threshold: opts.bulk_threshold,
             holes: HashSet::new(),
             attempts: Vec::new(),
             max_attempts: places + 1,

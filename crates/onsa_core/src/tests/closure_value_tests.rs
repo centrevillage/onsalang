@@ -147,9 +147,11 @@ fn the_captures_are_read_children_and_an_aggregate_one_is_read_as_a_place() {
 
 #[test]
 fn a_closure_is_two_words_copy_dropped_by_nothing_no_aggregate_and_a_view() {
-    let (m, t) = hand();
+    let (mut m, t) = hand();
+    crate::target::place_module(&mut m, &Default::default());
     let (f, of_ptr) = (m.facts(t.clo), m.facts(t.ptr));
-    assert_eq!((f.size, f.align), (2 * of_ptr.size, of_ptr.align));
+    let (size, align) = crate::size_align(&m, t.ptr);
+    assert_eq!(crate::size_align(&m, t.clo), (2 * size, align));
     assert!(f.views && f.copy && f.drop == crate::layout::DropKind::None);
     assert!(!of_ptr.views);
     assert!(!m.tys.is_aggregate(t.clo) && !Mode::Borrow.by_address(&m.tys, t.clo));

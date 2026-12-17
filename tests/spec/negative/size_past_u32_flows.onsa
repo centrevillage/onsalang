@@ -1,0 +1,57 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§12.4", "§11.4", "§11.5"]
+
+// §4.1, §12.4: each region of the state of a flow must fit `U32` (2^32 - 1 bytes or less), else E0409 on the flow's declaration (the note names the largest
+// field); a flow that holds a flow or a type that is over is not reported again (S-1370, provisional). R-100, R-501 (the E0200 of a ring that is too long is E0409).
+
+pub flow one(x: F32 at sample) -> F32 at sample { //~ E0409
+  delay~(x, 1073741824)
+}
+
+pub flow two(x: F32 at sample) -> F32 at sample { //~ E0409
+  let a = delay~(x, 536870912)
+  delay~(a, 536870912)
+}
+
+pub flow wide(x: F64 at sample) -> F64 at sample { //~ E0409
+  vdelay~(x, 10.0, 4294967295)
+}
+
+pub flow max(x: F32 at sample) -> F32 at sample { //~ E0409
+  delay~(x, U32.MAX)
+}
+
+// Two sub-instances of 2 GiB, and the flow that holds the flow that holds them.
+flow half(x: F32 at sample) -> F32 at sample {
+  delay~(x, 536870912)
+}
+
+pub flow pair(x: F32 at sample) -> F32 at sample { //~ E0409
+  half~(half~(x))
+}
+
+pub flow outer(x: F32 at sample) -> F32 at sample {
+  pair~(x)
+}
+
+// 2^24 copies of 512 bytes (the output array is 64 MiB, the state is over).
+flow line(x: F32 at sample) -> F32 at sample {
+  delay~(x, 128)
+}
+
+pub flow copies(x: F32 at sample) -> F32 at sample { //~ E0409
+  let v = par~ i in 0 ..< 16777216 { line~(x) }
+  v[0]
+}
+
+// 2^32 - 1 copies of a flow (§11.5): the flow that holds the copies is reported, the flow that is copied is not.
+flow acc(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^y) + x
+  y
+}
+
+pub flow replicated(x: F32 at sample) -> F32 at sample { //~ E0409
+  let v = par~ i in 0 ..= 4294967294 { acc~(x) }
+  v[0]
+}

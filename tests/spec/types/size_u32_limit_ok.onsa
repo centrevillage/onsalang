@@ -1,0 +1,30 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§12.1", "§12.4"]
+
+// §4.1: sizes up to 2^32 - 1 bytes are accepted (the largest array of bytes, a struct of 2^32 - 4 bytes, a delay line of 2^32 - 16 bytes plus its index).
+// A type that is over but used nowhere is not reported by `check` (S-939, `onsa interface` shows the reason on the item).
+
+pub struct Huge {
+  a: [F32; 1073741824],
+}
+
+pub struct Near {
+  a: [F32; 1073741823],
+}
+
+pub fn near(n: Near) -> F32 {
+  n.a[0]
+}
+
+pub fn at_the_limit(a: [U8; 4294967295]) -> U8 {
+  a[0]
+}
+
+pub flow within(x: F32 at sample) -> F32 at sample {
+  delay~(x, 1073741820)
+}
+
+pub flow within_vdelay(x: F32 at sample, d: F32 at block) -> F32 at sample {
+  vdelay~(x, d, 16777216)
+}

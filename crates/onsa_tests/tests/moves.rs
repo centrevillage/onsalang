@@ -10,15 +10,19 @@ use onsa_core::{Block, Expr, ExprKind, MoveKind, Stmt, StmtKind};
 fn lower(mut loaded: onsa_driver::Loaded) -> onsa_core::Module {
     let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
     assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
-    onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)))
+    onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Check)
+        .unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)))
 }
 
 #[test]
 fn poly_new_builds_states_in_place() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let module = lower(onsa_driver::load(Some(&root.join("tests/spec/examples/voice.onsa"))).unwrap());
-    let big: Vec<_> =
-        module.moves.iter().filter(|m| module.fn_(m.fn_).name.ends_with("Poly.new") && m.bytes >= 48).collect();
+    let big: Vec<_> = module
+        .moves
+        .iter()
+        .filter(|m| module.fn_(m.fn_).name.ends_with("Poly.new") && onsa_core::size_align(&module, m.ty).0 >= 48)
+        .collect();
     assert!(big.is_empty(), "unexpected copies in Poly.new: {big:?}");
 }
 
@@ -62,7 +66,7 @@ pub fn keep() -> v.State {
     let pick: Vec<_> = module.moves.iter().filter(|m| module.fn_(m.fn_).name.ends_with("pick")).collect();
     assert_eq!(pick.len(), 1, "{pick:?}");
     assert_eq!(pick[0].kind, MoveKind::Branch);
-    assert!(pick[0].bytes >= 48, "{:?}", pick[0]);
+    assert!(onsa_core::size_align(&module, pick[0].ty).0 >= 48, "{:?}", pick[0]);
     let keep: Vec<_> = module.moves.iter().filter(|m| module.fn_(m.fn_).name.ends_with("keep")).collect();
     assert!(keep.is_empty(), "NRVO: {keep:?}");
 }

@@ -495,6 +495,8 @@ pub struct Module {
     pub const_ids: HashMap<DefId, ConstId>,
     /// Source declarations of named types, before mangling.
     pub type_decls: HashMap<TypeId, DefId>,
+    /// Arguments of named instances for diagnostics before mangling.
+    pub type_args: HashMap<TypeId, Vec<crate::GenericArg>>,
     /// Root values from earlier rounds, indexed after monomorphization.
     pub given: BTreeMap<ConstId, u32>,
     pub fns: Vec<FnDef>,
@@ -505,12 +507,13 @@ pub struct Module {
     pub soft: BTreeMap<(MathFn, FloatKind), FnId>,
     /// Panic messages, by `MsgId`.
     pub messages: Vec<String>,
-    /// Flows of the user package: generated functions, layout, parameters.
+    /// Flows of the user package: generated functions, parameters.
     pub flows: Vec<crate::lower::flow::FlowMeta>,
     /// Places where an aggregate value is copied (§12.7; `onsa audit --memory`, T4-9).
     pub moves: Vec<MoveSite>,
-    /// What is known of each type, at the pointer width of the target
-    /// ([`Module::facts`]): filled by lowering.
+    /// Placement on the target, filled after evaluation.
+    pub layout: Option<crate::target::Layouts>,
+    /// What is known of each type ([`Module::facts`]), filled by lowering.
     pub facts: crate::layout::Facts,
     /// What a call may write through each `inout` argument, by function and
     /// parameter: made before the normalization, which reads it as V-21 does
@@ -536,13 +539,12 @@ pub enum MoveKind {
 }
 
 /// One copy of an aggregate value, at the value put or given (of a choice,
-/// the whole choice), with its size on the target.
+/// the whole choice). Its size on the target is [`crate::size_align`] of `ty`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoveSite {
     pub fn_: FnId,
     pub span: onsa_diag::Span,
     pub ty: CTy,
-    pub bytes: u32,
     pub kind: MoveKind,
 }
 

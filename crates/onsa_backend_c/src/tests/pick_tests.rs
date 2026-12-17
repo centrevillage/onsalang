@@ -62,7 +62,7 @@ fn body_of(make: impl FnOnce(CTy, CTy) -> Vec<Stmt>, value: Expr, verified: bool
     match verified {
         true => body_of_f(&emit_normal(m)).to_string(),
         false => {
-            m.facts = layout::Facts::new(8);
+            m.facts = layout::Facts::default();
             m.fill_all_facts();
             body_of_f(&emit_fn(&m)).to_string()
         }

@@ -1399,10 +1399,8 @@ fn the_check_lowers_once_and_its_internal_error_is_one() {
     }
 }
 
-/// The diagnostics of lowering do not hang on the pointer width of a target
-/// (`ptr_size`: `onsa check` lowers with the default, a build with its
-/// target's), on the cases whose forms touch sizes (W8-18 checked them on
-/// every case once).
+/// Check and build at a different pointer width agree on the diagnostics
+/// of these size-related cases (W8-18).
 #[test]
 fn the_diagnostics_of_lowering_do_not_hang_on_the_pointer_width() {
     const SIZES: [&str; 6] = [
@@ -1415,7 +1413,13 @@ fn the_diagnostics_of_lowering_do_not_hang_on_the_pointer_width() {
     ];
     let (cases, errors) = case::collect_files(&case::repo_root(), &|p| SIZES.contains(&p));
     assert!(errors.is_empty() && cases.len() == SIZES.len(), "{errors:?} {}", cases.len());
-    let narrow = onsa_core::LowerOptions { ptr_size: 4, ..Default::default() };
+    let narrow = onsa_driver::TargetSettings {
+        kind: "source".into(),
+        platform: onsa_driver::platform("thumbv7em-none-eabihf").unwrap(),
+        panic: onsa_backend_c::PanicMode::Reset,
+        panic_messages: true,
+        provides_alloc: false,
+    };
     let reported = onsa_diag::stack::run(|| {
         cases
             .iter()
@@ -1424,8 +1428,9 @@ fn the_diagnostics_of_lowering_do_not_hang_on_the_pointer_width() {
                 let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap();
                 assert!(analyzed.diagnostics.is_empty(), "{}", c.path);
                 let text = |r: Result<onsa_core::Module, LowerError>| r.err().map(|e| e.render(&loaded.sources));
-                let wide = text(onsa_driver::lower_core(&analyzed));
-                assert_eq!(wide, text(onsa_driver::lower_core_with(&analyzed, &narrow)), "{}", c.path);
+                let wide = text(onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Check));
+                let build = onsa_driver::Purpose::Build(&narrow, onsa_core::InterpRoots::Consts);
+                assert_eq!(wide, text(onsa_driver::lower_evaluated(&analyzed, build)), "{}", c.path);
                 wide.is_some()
             })
             .count()

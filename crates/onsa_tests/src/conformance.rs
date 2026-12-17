@@ -536,13 +536,13 @@ fn c_driver(api: &FlowApi, shape: &Shape, bulk_size: u32, panic: PanicMode) -> S
 fn c_build(
     out: &BuildOutput,
     api: &FlowApi,
-    meta: &FlowMeta,
+    bulk_size: u32,
     shape: &Shape,
     t: &Toolchain,
     (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<std::path::PathBuf, String> {
     let dir = dir.join(&api.symbol);
-    let driver = c_driver(api, shape, meta.layout.bulk_size, out.settings.panic);
+    let driver = c_driver(api, shape, bulk_size, out.settings.panic);
     c::compile_driver(t, out, &dir, "driver.c", &driver, "onsa_conformance_panic", &[], Some(sorted))
 }
 
@@ -615,7 +615,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
     let module = &out.module;
     let mut outcome = Outcome::default();
     for api in &out.unit.flows {
-        let Some(meta) = module.flows.iter().find(|m| m.name == api.flow) else {
+        let Some((i, meta)) = module.flows.iter().enumerate().find(|(_, m)| m.name == api.flow) else {
             outcome.problems.push(format!("exported flow `{}` is not in the module", api.flow));
             continue;
         };
@@ -627,7 +627,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
                 continue;
             }
         };
-        match compare_flow(out, api, meta, &shape, t, (dir, &mut outcome.sorted)) {
+        match compare_flow(out, api, i, &shape, t, (dir, &mut outcome.sorted)) {
             Ok(line) => {
                 outcome.compared += 1;
                 outcome.report.push(format!("{}: {line}", meta.name));
@@ -644,13 +644,14 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
 fn compare_flow(
     out: &BuildOutput,
     api: &FlowApi,
-    meta: &FlowMeta,
+    i: usize,
     shape: &Shape,
     t: &Toolchain,
     (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<String, String> {
+    let meta = &out.module.flows[i];
     let exact = !reaches_transcendental(&out.module, meta);
-    let exe = c_build(out, api, meta, shape, t, (dir, sorted))?;
+    let exe = c_build(out, api, out.module.layouts().flows[i].bulk_size, shape, t, (dir, sorted))?;
     let labels: Vec<String> = shape
         .outputs
         .iter()

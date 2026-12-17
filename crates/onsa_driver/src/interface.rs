@@ -30,7 +30,7 @@
 //! ```
 //!
 //! Sizes are absent (`null`) for generic, heap, second-class and flow-state
-//! types (the state layout is computed by flow lowering, T3-6).
+//! types (the state layout is computed after evaluation, T3-6).
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -250,7 +250,7 @@ fn mode_prefix(m: Mode) -> &'static str {
 struct Builder<'a> {
     a: &'a Analysis,
     values: Option<&'a onsa_core::Module>,
-    /// Flow state layouts from Core lowering, keyed by the qualified flow name.
+    /// Flow state layouts from Core placement, keyed by the qualified flow name.
     layouts: HashMap<&'a str, &'a onsa_core::FlowLayout>,
 }
 
@@ -535,7 +535,7 @@ impl Builder<'_> {
                     if let (Item::Struct(t), Some(l)) = (&mut item, layout)
                         && t.flow_ty == Some(FlowTy::State)
                     {
-                        // Flow state layout from Core lowering (T3-6, §12.4).
+                        // Flow state layout from Core placement (T3-6, §12.4).
                         t.size = Some(l.size);
                         t.align = Some(l.align);
                         t.bulk_size = Some(l.bulk_size);
@@ -667,8 +667,9 @@ fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
     {
         return None;
     }
-    let layouts: HashMap<&str, &onsa_core::FlowLayout> =
-        core.map(|m| m.flows.iter().map(|f| (f.name.as_str(), &f.layout)).collect()).unwrap_or_default();
+    let layouts: HashMap<&str, &onsa_core::FlowLayout> = core
+        .map(|m| m.flows.iter().enumerate().map(|(i, f)| (f.name.as_str(), &m.layouts().flows[i])).collect())
+        .unwrap_or_default();
     let b = Builder { a, layouts, values };
     let mut modules: Vec<(String, ModId)> =
         analyzed.pkg.modules.iter().filter_map(|m| a.module_of_file(m.file).map(|id| (m.path(), id))).collect();

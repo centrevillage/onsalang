@@ -310,17 +310,23 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
         Purpose::Build(_, roots) => roots,
         _ => InterpRoots::Consts,
     };
-    let mut opts = LowerOptions {
+    let opts = LowerOptions {
         soft: SoftFor::InterpRoots(roots),
         skip_normalize: matches!(purpose, Purpose::TestUnnormalized),
         ..Default::default()
     };
-    if let Purpose::Build(settings, _) = purpose {
-        opts.ptr_size = settings.platform.ptr_size;
-    }
+    // SPEC-GAP(S-1371): without a target, reject only sizes over at the narrowest width.
+    let ptr = if let Purpose::Build(settings, _) = purpose { settings.platform.ptr_size } else { 4 };
+    let target = onsa_core::target::Target { ptr, bulk_threshold: None };
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
-    let result = lower_and_evaluate(analyzed, &opts, failed, &mut saved);
+    let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);
+    // Keep the reference layout for the sizes displayed by interface (§12.1).
+    if matches!(purpose, Purpose::Interface)
+        && let Some(m) = result.as_mut().ok().or(saved.as_deref_mut())
+    {
+        onsa_core::target::place_module(m, &Default::default());
+    }
     if !failed {
         return match result {
             Ok(m) => Ok(Checked { diagnostics: Vec::new(), module: Some(Box::new(m)) }),
@@ -346,23 +352,43 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
 fn lower_and_evaluate(
     analyzed: &Analyzed,
     opts: &onsa_core::LowerOptions,
+    target: &onsa_core::target::Target,
     partial: bool,
     saved: &mut Option<Box<onsa_core::Module>>,
 ) -> Result<onsa_core::Module, LowerError> {
     let mut diagnostics = Vec::new();
     let mut module = lower_selected(analyzed, opts, partial, Some(&mut diagnostics))?;
-    if module.consts.is_empty() {
-        return Ok(module);
-    }
     let pkg = &analyzed.pkg;
     let defs = &analyzed.analysis.defs;
-    let cycles = guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg))?;
+    let cycles = (!module.consts.is_empty())
+        .then(|| guard(|| module.graph.const_cycles(&module, &analyzed.analysis, pkg)))
+        .transpose()?;
     guard_on_stack(|| {
-        let before = onsa_core::bounds::const_intervals(&module);
-        let init = module.init_fns();
-        let (_, evaluated) = onsa_interp::consts::evaluate(&mut module, cycles);
-        diagnostics.extend(evaluated);
-        onsa_core::params::check(&module, defs, &mut diagnostics);
+        let mut limits = Vec::new();
+        if let Some(cycles) = cycles {
+            let before = onsa_core::bounds::const_intervals(&module);
+            let init = module.init_fns();
+            let (_, evaluated, steps) = onsa_interp::consts::evaluate(&mut module, cycles);
+            limits = steps;
+            diagnostics.extend(evaluated);
+            onsa_core::params::check(&module, defs, &mut diagnostics);
+            if !partial && diagnostics.is_empty() && limits.is_empty() {
+                module = onsa_core::after_evaluation(module, &before, &init).map_err(|e| match e {
+                    onsa_core::LowerFailure::Verify { error, item_core } => {
+                        LowerError::from(VerifyFailure { stage: CoreStage::Consts, error, item_core })
+                    }
+                    other => other.into(),
+                })?;
+            }
+        }
+        onsa_core::target::lay_out(&mut module, target, defs, pkg, &mut diagnostics);
+        // SPEC-GAP(S-1372): only the step limit of this oversized initializer is redundant.
+        for (id, d) in limits {
+            if !module.layouts().too_large(module.const_(id).ty) {
+                diagnostics.push(d);
+            }
+        }
+        verify_core(&module, CoreStage::Target)?;
         if !diagnostics.is_empty() {
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
             if !partial {
@@ -370,15 +396,7 @@ fn lower_and_evaluate(
             }
             return Err(LowerError::reported(diagnostics));
         }
-        if partial {
-            return Ok(module);
-        }
-        onsa_core::after_evaluation(module, &before, &init).map_err(|e| match e {
-            onsa_core::LowerFailure::Verify { error, item_core } => {
-                VerifyFailure { stage: CoreStage::Consts, error, item_core }.into()
-            }
-            other => other.into(),
-        })
+        Ok(module)
     })?
 }
 
@@ -390,7 +408,7 @@ pub fn lower_core(analyzed: &Analyzed) -> Result<onsa_core::Module, LowerError> 
     lower_core_with(analyzed, &onsa_core::LowerOptions::default())
 }
 
-/// [`lower_core`] with the target's memory settings (T4-5): the lowering
+/// [`lower_core`] with lowering options: the lowering
 /// stage, which verifies its output (`onsa_core::lower_with`).
 pub fn lower_core_with(analyzed: &Analyzed, opts: &onsa_core::LowerOptions) -> Result<onsa_core::Module, LowerError> {
     if !analyzed.diagnostics.is_empty() {

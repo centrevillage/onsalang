@@ -8,10 +8,6 @@ type unison.saw.Params = struct { f0: F32 }
 type unison.saw.Rendered = struct { out: Buf[F32] }
 type unison.unison.saws.__State = struct { saw_0: unison.saw.State, _hoist_0: F32 }
 const unison.UNISON: U32 = 4:U32
-const unison.saw.SIZE: U32 = 16:U32
-const unison.saw.BULK_SIZE: U32 = 0:U32
-const unison.unison.SIZE: U32 = 84:U32
-const unison.unison.BULK_SIZE: U32 = 0:U32
 const std.core.num.F32.ZERO: F32 = 0.0:F32
 rt fn unison.saw.__ctl(inout s: unison.saw.State, p: unison.saw.Params) -> () {
   s.2 = (p.0 / s.0)

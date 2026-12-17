@@ -189,7 +189,6 @@ fn build_stages(
         exports: export.flows.iter().map(|f| ExportFlow { flow: f.clone() }).collect(),
         export_fns: export.fns.clone(),
         panic: settings.panic,
-        bulk_threshold: None,
         provides_alloc: settings.provides_alloc,
         panic_messages: settings.panic_messages,
         locate: Some(Box::new(move |span: onsa_diag::Span| {
@@ -403,6 +402,61 @@ mod tests {
     use crate::PackageInput;
     use onsa_core::LowerOptions;
 
+    #[test]
+    fn size_limit_names_use_source_types() {
+        let src = "use std.text.FixedStr
+pub struct Half { a: [U8; 2147483648] }
+pub fn f(o: Option[[[U8; 65536]; 65536]]) -> U32 { 0 }
+pub fn g(s: FixedStr[4294967295]) -> U32 { 0 }
+pub fn h(t: (Half, Half)) -> U32 { 0 }
+";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = crate::check_loaded(&mut loaded).unwrap().diagnostics;
+        assert_eq!(ds.len(), 3, "{ds:?}");
+        for name in ["Option[[[U8; 65536]; 65536]]", "FixedStr[4294967295]", "(Half, Half)"] {
+            assert!(ds.iter().any(|d| d.code == Code::E0409 && d.message.contains(&format!("`{name}`"))), "{ds:?}");
+        }
+    }
+
+    #[test]
+    fn size_limit_reports_one_instance_and_keeps_an_independent_panic() {
+        let src = "struct G[T] { small: U8, big: [T; 536870912], last: U32 }
+fn f(a: G[F64], b: G[U64]) -> U8 { a.small + b.small }
+const BAD: I32 = 1 / 0
+";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = crate::check_loaded(&mut loaded).unwrap().diagnostics;
+        assert_eq!(ds.len(), 2, "{ds:?}");
+        let d = ds.iter().find(|d| d.code == Code::E0409).unwrap();
+        assert!(d.message.contains("G[F64]") || d.message.contains("G[U64]"), "{d:?}");
+        assert_eq!(d.notes.len(), 1);
+        assert!(d.notes[0].message.contains("big"), "{d:?}");
+        assert!(ds.iter().any(|d| d.code == Code::E0419 && d.message.contains("division by zero")));
+    }
+
+    #[test]
+    fn size_limit_depends_on_build_pointer_width() {
+        let src = "pub fn f(a: [fn(F32) -> F32; 536870912]) -> U32 { a.len() }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        assert!(crate::check_loaded(&mut loaded).unwrap().diagnostics.is_empty());
+        let analyzed = crate::analyze_loaded(&mut loaded).unwrap();
+        let build = |triple| {
+            let settings = TargetSettings {
+                kind: "source".into(),
+                platform: platform(triple).unwrap(),
+                panic: PanicMode::Trap,
+                panic_messages: true,
+                provides_alloc: false,
+            };
+            guarded(&loaded, &analyzed, &settings, InterpRoots::Consts)
+        };
+        build("i686-unknown-linux-gnu").unwrap();
+        let Err(BuildError::Diagnostics { diagnostics, .. }) = build("aarch64-apple-darwin") else {
+            panic!("expected an oversized type");
+        };
+        assert!(matches!(&diagnostics[..], [d] if d.code == Code::E0409), "{diagnostics:?}");
+    }
+
     /// §12.4: a flow state split into a bulk region is not held by another
     /// type in this version, by a field, in a tuple or an array of one too
     /// (an E0200 of each holder).
@@ -416,11 +470,11 @@ mod tests {
         let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
         let bulk_threshold = Some(1024);
-        let opts = LowerOptions { bulk_threshold, ..Default::default() };
-        let module = crate::lower_and_evaluate(&analyzed, &opts, false, &mut None);
+        let target = onsa_core::target::Target { bulk_threshold, ..Default::default() };
+        let module = crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None);
         let module = module.unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         let exports = vec![ExportFlow { flow: "d".into() }];
-        let opts = EmitOptions { prefix: Some("p_".into()), exports, bulk_threshold, ..Default::default() };
+        let opts = EmitOptions { prefix: Some("p_".into()), exports, ..Default::default() };
         let diags = onsa_backend_c::emit(&module, &opts).expect_err("the E0200 of the holders");
         let found: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
         assert_eq!(found.len(), 2, "{found:?}");
@@ -440,11 +494,11 @@ mod tests {
         let mut loaded = Loaded::from_input(PackageInput { files, ..Default::default() }).unwrap();
         let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         let bulk_threshold = Some(1024);
-        let opts = LowerOptions { bulk_threshold, ..Default::default() };
-        let module = crate::lower_and_evaluate(&analyzed, &opts, false, &mut None);
+        let target = onsa_core::target::Target { bulk_threshold, ..Default::default() };
+        let module = crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None);
         let module = module.unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
         let exports = vec![ExportFlow { flow: "d".into() }];
-        let opts = EmitOptions { prefix: Some("p_".into()), exports, bulk_threshold, ..Default::default() };
+        let opts = EmitOptions { prefix: Some("p_".into()), exports, ..Default::default() };
         let c = onsa_backend_c::emit(&module, &opts).unwrap_or_else(|e| panic!("{e:?}")).source;
         let head = "float sample_rate) {\n  (void)cfg;\n  (void)sample_rate;\n  {\n    void* onsa_b = (*out).bulk;\n    \
                     memset(&(*out), 0, sizeof (*out));\n    (*out).bulk = onsa_b;\n    \

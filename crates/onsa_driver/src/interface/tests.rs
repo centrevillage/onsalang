@@ -1,12 +1,12 @@
 //! The two places of the rules of layout agree (W7-07 U2b, R-504): the size
 //! and alignment `onsa interface` shows of a type (`onsa_sema::layout`) are
-//! those of the Core type the lowering makes of it (`onsa_core::layout`,
+//! those of the Core type the lowering makes of it (`onsa_core::target`,
 //! which lays out the states of flows, §12.4), on a fixed set of types:
 //! scalars, arrays of no element and of some, `()`, tuples, a struct of no
 //! field, enums by their number of variants (the tag of 1 and 2 bytes) and
 //! payloads, a function value, and these nested.
 
-use onsa_core::layout::size_align;
+use onsa_core::target::size_align;
 use onsa_core::{TyKind, TypeDefKind};
 use onsa_sema::def::DefKind;
 use onsa_sema::layout::layout_of_def;
@@ -44,7 +44,7 @@ fn the_sizes_interface_shows_are_those_of_the_core_types() {
     let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", &text)).expect("the input loads");
     let analyzed = crate::analyze_loaded(&mut loaded).expect("no internal error");
     assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
-    let mut module = crate::lower_core(&analyzed).expect("the package lowers");
+    let mut module = crate::lower_evaluated(&analyzed, crate::Purpose::Interface).expect("the package lowers");
     let a = &analyzed.analysis;
     let mut compared = Vec::new();
     for (i, d) in a.defs.iter().enumerate() {

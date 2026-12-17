@@ -21,6 +21,7 @@ pub mod paths;
 pub mod prim;
 pub mod reach;
 mod rt_cycles;
+pub mod target;
 pub mod values;
 pub mod verify;
 pub mod walk;
@@ -32,7 +33,7 @@ mod tests;
 pub use dump::{dump, dump_item};
 pub use ir::*;
 pub use item_graph::{EvalRoots, ItemGraph};
-pub use layout::{FieldLayout, FlowLayout, RecordLayout, TyFacts, flow_layout, record_extent, size_align};
+pub use layout::TyFacts;
 pub use lower::flow::{FlowFns, FlowMeta};
 pub use lower::{
     Fragment, GenericArg, LowerFailure, LowerOptions, RootOutcome, SoftFor, after_evaluation, lower, lower_roots,
@@ -43,5 +44,6 @@ pub use onsa_sema::def::{ParamInfo, ParamKey, ParamKind, ParamNumber};
 pub use onsa_sema::flow_names::FixedField;
 pub use onsa_sema::int_ops;
 pub use reach::{InterpRoots, Reach, reach};
+pub use target::{FieldLayout, FlowLayout, RecordLayout, size_align};
 pub use verify::depth::{CORE_DEPTH_LIMIT, NODES_PER_LEVEL, STACK_PER_NODE, item_depths};
 pub use verify::{Rule, VerifyError, verify};

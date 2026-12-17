@@ -202,9 +202,9 @@ pub(super) fn short_variants(m: &Module) -> HashSet<(TypeId, u32)> {
         if variants.iter().filter(|(_, ts)| !ts.is_empty()).count() < 2 {
             continue;
         }
-        let ext: Vec<(u32, u32)> = variants.iter().map(|(_, ts)| onsa_core::record_extent(m, ts)).collect();
+        let ext: Vec<(u32, u32)> = variants.iter().map(|(_, ts)| onsa_core::target::record_extent(m, ts)).collect();
         let (size, align) = ext.iter().fold((0, 1), |(s, a), &(es, ea)| (s.max(es), a.max(ea)));
-        let union = size.div_ceil(align) * align;
+        let union = size.div_ceil(align).saturating_mul(align);
         let id = TypeId(i as u32);
         short.extend(
             (0..)

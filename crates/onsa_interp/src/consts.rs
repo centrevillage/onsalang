@@ -14,7 +14,8 @@ use crate::{ArrayData, Failure, Interp, Value, calls::ConstState, prim::supports
 pub fn evaluate(
     module: &mut Module,
     (mut failed, mut diagnostics): (Vec<bool>, Vec<Diagnostic>),
-) -> (Vec<bool>, Vec<Diagnostic>) {
+) -> (Vec<bool>, Vec<Diagnostic>, Vec<(ConstId, Diagnostic)>) {
+    let mut limits = Vec::new();
     let (uses, blocked) = module.graph.unsupported_in(onsa_core::EvalRoots::Consts, supports);
     for (p, at) in uses {
         let u = unsupported_at(p, at);
@@ -68,7 +69,14 @@ pub fn evaluate(
                 outcomes[i] = Outcome::Deferred(onsa_core::Deferred { msg, at: p.span, origin: p.origin });
                 *interp.consts[i].borrow_mut() = ConstState::Deferred(Box::new(p));
             }
-            Err(Failure::Panic(p)) => diagnostics.push(initializer_panic(c, &p)),
+            Err(Failure::Panic(p)) => {
+                let d = initializer_panic(c, &p);
+                if p.origin == onsa_core::PanicOrigin::StepLimit {
+                    limits.push((id, d));
+                } else {
+                    diagnostics.push(d);
+                }
+            }
             Err(Failure::Unsupported(u)) => {
                 onsa_diag::internal::bug(Some(u.span), "unsupported use missed before constant evaluation")
             }
@@ -83,7 +91,7 @@ pub fn evaluate(
     for (i, outcome) in (0..).zip(outcomes) {
         module.settle(ConstId(i), outcome);
     }
-    (failed, diagnostics)
+    (failed, diagnostics, limits)
 }
 
 /// Keep the initializer as the primary position (§6.6), even for a panic

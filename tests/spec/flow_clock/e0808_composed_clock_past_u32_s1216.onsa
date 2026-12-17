@@ -42,7 +42,7 @@ flow gather_of_2_to_the_20_u8(x: U8 at (sample * 1048576)) -> U8 at sample {
   x[0]
 }
 
-flow gather_of_2_to_the_30(x: U32 at (sample * 1073741824)) -> U32 at sample {
+flow gather_of_2_to_the_30(x: U8 at (sample * 1073741824)) -> U8 at sample {
   x[0]
 }
 
@@ -100,7 +100,7 @@ pub flow window_of_2_to_the_31_of_u8(x: U8 at sample) -> U8 at sample {
 }
 
 pub flow value_of_2_to_the_31(x: U32 at sample) -> U32 at sample {
-  let _ = deal_of_2_to_the_20~(7).up~(2048)
+  let _ = deal_of_2_to_the_20_u8~(7).up~(2048)
   x
 }
 

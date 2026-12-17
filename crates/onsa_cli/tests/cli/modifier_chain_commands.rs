@@ -189,9 +189,9 @@ fn a_clock_composed_to_exactly_2_to_the_31_is_read_by_check() {
     let forms = [
         "flow h(x: U8 at sample) -> U8 at (sample * 1048576) {\n  let a: [U8; 1048576] = [x; 1048576]\n  a\n}\n\nflow r(x: U8 at (sample * 1048576)) -> U8 at sample {\n  x[0]\n}\n\n\
          pub flow f(x: U8 at sample) -> U8 at sample {\n  r~(h~(x).up~(2048).down~(2048))\n}\n",
-        "flow h(x: U32 at sample) -> U32 at (sample * 1048576) {\n  let a: [U32; 1048576] = [x; 1048576]\n  a\n}\n\n\
+        "flow h(x: U8 at sample) -> U8 at (sample * 1048576) {\n  let a: [U8; 1048576] = [x; 1048576]\n  a\n}\n\n\
          pub flow f(x: U32 at sample) -> U32 at sample {\n  let _ = h~(7).up~(2048)\n  x\n}\n",
-        "flow h(x: U32 at (sample * 1073741824)) -> U32 at sample {\n  x[0]\n}\n\npub flow f(x: U32 at sample) -> U32 at sample {\n  let _ = h~(7).up~(2)\n  x\n}\n",
+        "flow h(x: U8 at (sample * 1073741824)) -> U8 at sample {\n  x[0]\n}\n\npub flow f(x: U32 at sample) -> U32 at sample {\n  let _ = h~(7).up~(2)\n  x\n}\n",
         "flow h(x: U32 at (sample / 1073741824)) -> U32 at sample {\n  x at sample\n}\n\npub flow f(x: U32 at sample) -> U32 at sample {\n  let _ = h~(7).down~(2)\n  x\n}\n",
     ];
     for (k, flows) in forms.iter().enumerate() {

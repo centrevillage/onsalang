@@ -17,13 +17,15 @@ use onsa_diag::{Diagnostic, SourceMap};
 use crate::InternalError;
 use crate::internal::Origin;
 
-/// A stage boundary of the Core (plan §3.4). The target passes (W9-04) add theirs.
+/// A stage boundary of the Core (plan §3.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreStage {
     /// After lowering and normalization (`lower_core`, `lower_core_with`).
     Lower,
     /// After the build-time evaluation of the `const`s (`lower_evaluated`).
     Consts,
+    /// After target placement.
+    Target,
 }
 
 impl CoreStage {
@@ -31,6 +33,7 @@ impl CoreStage {
         match self {
             CoreStage::Lower => "lowering",
             CoreStage::Consts => "the build-time `const` evaluation",
+            CoreStage::Target => "target placement",
         }
     }
 }
@@ -128,5 +131,9 @@ impl From<onsa_core::LowerFailure> for LowerError {
 
 /// Verify the Core a stage of the driver produced (R-82).
 pub fn verify_core(module: &onsa_core::Module, stage: CoreStage) -> Result<(), VerifyFailure> {
-    onsa_core::verify::with_item(module).map_err(|(error, item_core)| VerifyFailure { stage, error, item_core })
+    match stage {
+        CoreStage::Target => onsa_core::verify::target(module),
+        CoreStage::Lower | CoreStage::Consts => onsa_core::verify::with_item(module),
+    }
+    .map_err(|(error, item_core)| VerifyFailure { stage, error, item_core })
 }

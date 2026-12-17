@@ -50,13 +50,13 @@ pub(crate) struct BulkInfo {
 
 /// An exported flow, resolved.
 #[derive(Debug, Clone)]
-pub(crate) struct Export {
+pub(crate) struct Export<'m> {
     pub meta_index: usize,
     /// `onsa_voice`
     pub symbol: String,
     /// `ONSA_VOICE`
     pub upper: String,
-    pub layout: onsa_core::FlowLayout,
+    pub layout: &'m onsa_core::FlowLayout,
 }
 
 /// Shared state of one translation unit.
@@ -75,7 +75,7 @@ pub(crate) struct Cx<'m> {
     /// leave some candidates unnamed.
     pub consts_named: BTreeSet<ConstId>,
     pub facts: onsa_core::values::ValueFacts,
-    pub exports: Vec<Export>,
+    pub exports: Vec<Export<'m>>,
     /// Params struct types of exported flows: typedef'd from the header.
     pub header_params: HashMap<TypeId, String>,
     /// The guarded twins of the functions a `poison` wrapper calls (R-167).

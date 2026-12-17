@@ -324,7 +324,7 @@ fn constant_dependencies_keep_their_postorder() {
             "const A: U32 = {\n  let s = f.init(8.0)\n  let _ = move s\n  3\n}\n\
              flow f(x: F32 at sample) -> F32 at sample { x + B }\nconst B: F32 = 2.0\n",
             // The initializer needs the fields of the state, and no body of the flow (R-613).
-            &["t.A", "t.B", "t.f.SIZE", "t.f.BULK_SIZE"],
+            &["t.A", "t.B"],
         ),
     ] {
         let m = core(src);

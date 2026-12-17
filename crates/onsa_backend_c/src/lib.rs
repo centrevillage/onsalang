@@ -149,10 +149,6 @@ pub struct EmitOptions {
     /// Exported plain functions, by qualified name.
     pub export_fns: Vec<String>,
     pub panic: PanicMode,
-    /// Arrays of at least this many bytes in a flow state go to the bulk
-    /// region (§12.4); `None` = all fast. No key of the manifest sets it:
-    /// `onsa build` passes `None`, and `memory.bulk` replaces it (W9-06).
-    pub bulk_threshold: Option<u32>,
     /// The target provides `Alloc`: emit `_new` / `_free`.
     pub provides_alloc: bool,
     /// `panic_messages = false` strips the message strings (spec §9.2).
@@ -172,7 +168,6 @@ impl Default for EmitOptions {
             exports: Vec::new(),
             export_fns: Vec::new(),
             panic: PanicMode::Trap,
-            bulk_threshold: None,
             provides_alloc: false,
             panic_messages: true,
             locate: None,
@@ -203,7 +198,6 @@ impl std::fmt::Debug for EmitOptions {
             .field("exports", &self.exports)
             .field("export_fns", &self.export_fns)
             .field("panic", &self.panic)
-            .field("bulk_threshold", &self.bulk_threshold)
             .field("provides_alloc", &self.provides_alloc)
             .field("panic_messages", &self.panic_messages)
             .field("cflags", &self.cflags)

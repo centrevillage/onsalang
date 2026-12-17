@@ -13,6 +13,7 @@ use crate::ir::*;
 mod aliased;
 mod build;
 pub(crate) mod depth;
+mod flow;
 mod ids;
 mod init;
 mod normal;
@@ -65,6 +66,13 @@ impl std::error::Error for VerifyError {}
 /// reports (R-82).
 pub fn with_item(m: &Module) -> Result<(), (VerifyError, String)> {
     verify_form(m, m.form).map_err(|e| failure(m, e))
+}
+
+/// Only V-15 and V-16 after target placement.
+pub fn target(m: &Module) -> Result<(), (VerifyError, String)> {
+    crate::target::verify_layouts(m)
+        .and_then(|()| m.flows.iter().try_for_each(|fl| flow::metadata(m, fl)))
+        .map_err(|e| failure(m, e))
 }
 
 /// The failure `e` of `m` with the Core of its item (`dump_item`), but of

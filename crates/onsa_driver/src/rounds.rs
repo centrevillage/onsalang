@@ -77,8 +77,9 @@ fn evaluate(
     };
     let mut m = fragment.module;
     let cycles = m.graph.const_cycles(&m, a, pkg);
-    let (_, ds) = guard_on_stack(|| onsa_interp::consts::evaluate(&mut m, cycles))?;
+    let (_, ds, limits) = guard_on_stack(|| onsa_interp::consts::evaluate(&mut m, cycles))?;
     carried.extend(ds);
+    carried.extend(limits.into_iter().map(|(_, d)| d));
     Ok(fragment
         .roots
         .into_iter()

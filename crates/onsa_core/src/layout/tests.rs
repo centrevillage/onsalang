@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::ir::{FnSig, Mode, TypeDef, Types};
+use crate::target::{Target, place_module, size_align};
+use crate::{FloatKind, IntKind};
 
 const F32: CTy = Types::float(FloatKind::F32);
 
@@ -50,6 +52,7 @@ fn no_value_is_of_no_bytes() {
         (arr(&mut m, F32, 3), (12, 4)),
     ];
     m.fill_all_facts();
+    place_module(&mut m, &Target::default());
     for (ty, want) in cases {
         assert_eq!(size_align(&m, ty), want, "{:?}", m.tys.kind(ty));
     }
@@ -59,11 +62,12 @@ fn no_value_is_of_no_bytes() {
 /// bytes, so the marks follow at 4 and 5.
 #[test]
 fn a_delay_of_no_elements_takes_one() {
-    let m = crate::tests::core(
+    let mut m = crate::tests::core(
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  let z: [F32; 0] = ([] at sample)\n  \
          let p = prev~(z, [])\n  x + F32.round_from(p.len())\n}\n",
     );
-    let l = &m.flows[0].layout;
+    place_module(&mut m, &Target::default());
+    let l = &m.layouts().flows[0];
     let at = |n: &str| l.fast_fields.iter().find(|f| f.name == n).map(|f| (f.offset, f.size));
     assert_eq!((l.size, l.align), (8, 4));
     assert_eq!(at("_poisoned"), Some((4, 1)));
@@ -83,7 +87,7 @@ fn internal_error_of(f: impl FnOnce()) -> String {
 /// `ptr`: `S { v: Span[F32], k: U8 }` (`TypeId(0)`), `E { A, B(Span[F32]) }`
 /// (`TypeId(1)`), `O` opaque (`TypeId(2)`), and its types by name.
 fn of_width(ptr: u32) -> (Module, std::collections::HashMap<&'static str, CTy>) {
-    let mut m = Module { facts: Facts::new(ptr), ..Module::default() };
+    let mut m = Module::default();
     let span = m.tys.intern(TyKind::Span(F32));
     let u8t = Types::int(IntKind::U8);
     let def = |name: &str, kind| TypeDef { name: name.into(), kind };
@@ -105,14 +109,15 @@ fn of_width(ptr: u32) -> (Module, std::collections::HashMap<&'static str, CTy>) 
     ];
     let names = kinds.into_iter().map(|(n, k)| (n, m.tys.intern(k))).collect();
     m.fill_all_facts();
+    place_module(&mut m, &Target { ptr, ..Default::default() });
     (m, names)
 }
 
 /// Spec §12.4, §5.3: a `Span` is a pointer and a length, a `Buf` and a
-/// function value a pointer, of the width the module is lowered for; what
+/// function value a pointer, of the target width; what
 /// holds them is laid out at that width too.
 #[test]
-fn the_facts_are_at_the_pointer_width_of_the_module() {
+fn the_layout_is_at_the_pointer_width_of_the_target() {
     for (ptr, want) in [
         (
             8,
@@ -179,10 +184,7 @@ fn a_type_that_holds_itself_or_has_no_facts_is_an_internal_error() {
     m.fill_facts(pair);
     m.fill_facts(pair);
     m.fill_all_facts();
-    assert_eq!(
-        m.facts(pair),
-        TyFacts { depth: 1, leaves: 2, size: 8, align: 4, views: false, copy: true, drop: DropKind::None }
-    );
+    assert_eq!(m.facts(pair), TyFacts { depth: 1, leaves: 2, views: false, copy: true, drop: DropKind::None });
 }
 
 /// The verifier holds the facts to cover the type table (V-20): a slot
@@ -218,6 +220,7 @@ fn the_tag_of_an_enum_by_its_variants() {
         m.types.push(TypeDef { name: "t.E".into(), kind: TypeDefKind::Enum { variants } });
         let e = m.tys.intern(TyKind::Enum(TypeId(0)));
         m.fill_all_facts();
+        place_module(&mut m, &Target::default());
         assert_eq!(size_align(&m, e), want, "{n} variants");
     }
 }
@@ -228,6 +231,7 @@ fn a_char_is_four_bytes() {
     let mut m = Module::default();
     let t = m.tys.intern(TyKind::Tuple(Box::new([Types::CHAR, Types::UNIT])));
     m.fill_all_facts();
+    place_module(&mut m, &Target::default());
     assert_eq!(size_align(&m, Types::CHAR), (4, 4));
     assert_eq!(size_align(&m, t), (8, 4));
 }
@@ -235,14 +239,18 @@ fn a_char_is_four_bytes() {
 /// The bulk of a state at the threshold; a bulk array wider than the pointer sets the alignment.
 #[test]
 fn bulk_at_the_threshold_and_its_alignment() {
-    let mut m = Module { facts: Facts::new(4), ..Module::default() };
+    let mut m = Module::default();
     let f64t = Types::float(FloatKind::F64);
     let arr = m.tys.intern(TyKind::Array(f64t, 512));
     m.types.push(TypeDef { name: "t.S".into(), kind: TypeDefKind::Struct { fields: vec![("a".into(), arr)] } });
     m.fill_all_facts();
-    let at = flow_layout(&m, TypeId(0), Some(4096));
+    let placement = |m: &mut Module, n| {
+        place_module(m, &Target { ptr: 4, bulk_threshold: Some(n) });
+        m.layouts().flow_layout(m, TypeId(0))
+    };
+    let at = placement(&mut m, 4096);
     assert_eq!((at.bulk_size, at.size, at.align), (4096, 4, 8), "{at:?}");
-    assert_eq!(flow_layout(&m, TypeId(0), Some(4097)).bulk_size, 0);
+    assert_eq!(placement(&mut m, 4097).bulk_size, 0);
 }
 
 /// W8-04 U1: a struct or an enum is Copy when its declaration is and its

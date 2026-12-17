@@ -393,7 +393,7 @@ fn the_tables_of_a_module_are_checked_before_its_items() {
     rejected(&m, Rule::V20, "hoisted local 4 out of range");
     // The copies, the facts.
     let mut m = with_g(base(), one());
-    m.moves.push(MoveSite { fn_: FnId(9), span: sp(), ty: Types::U32, bytes: 4, kind: MoveKind::Copy });
+    m.moves.push(MoveSite { fn_: FnId(9), span: sp(), ty: Types::U32, kind: MoveKind::Copy });
     rejected(&m, Rule::V20, "a copy of fn 9 out of range");
     let err = rejected_as_is(&with_g(base(), one()), Rule::V20, "the facts do not cover the type table");
     assert_eq!(err.fn_name, "the facts");
@@ -481,7 +481,7 @@ fn each_term_of_the_tables_is_checked() {
     m.types
         .push(TypeDef { name: "T".into(), kind: TypeDefKind::Enum { variants: vec![("A".into(), vec![foreign(n)])] } });
     rejected_as_is(&m, Rule::V20, &format!("ty {n} out of range"));
-    let copy = |fn_, ty| MoveSite { fn_, span: sp(), ty, bytes: 4, kind: MoveKind::Copy };
+    let copy = |fn_, ty| MoveSite { fn_, span: sp(), ty, kind: MoveKind::Copy };
     let mut m = with_g(base(), one());
     m.moves.push(copy(FnId(0), foreign(n)));
     rejected_as_is(&m, Rule::V20, &format!("ty {n} out of range"));
@@ -1336,4 +1336,32 @@ fn past_a_for_that_does_not_run_an_index_is_proved_as_before_it() {
     assert_eq!(of(None), Ok(()));
     assert_eq!(of(Some(local_at(Types::U32, 0))), Err(Rule::V25));
     assert_eq!(of(Some(int(3))), Err(Rule::V25));
+}
+
+/// V-16 (§11.6): each mismatch of metadata and generated Core on its own.
+#[test]
+fn rejects_broken_flow_metadata() {
+    let mut m = crate::tests::core(
+        "pub flow f(x: F32 at sample, y: I32 at sample, p: F32 at block) -> F32 at sample {
+  x * p + F32.round_from(y)
+}
+pub flow g(x: F32 at sample) -> F32 at sample { x }
+",
+    );
+    crate::target::place_module(&mut m, &Default::default());
+    crate::verify::target(&m).unwrap();
+    let reset = fn_id(&m, "f.reset");
+    let other = m.fn_(fn_id(&m, "g.reset")).params[0].ty;
+    let reject = |change: &dyn Fn(&mut Module), message: &str| {
+        let mut broken = m.clone();
+        change(&mut broken);
+        let (e, item) = crate::verify::target(&broken).expect_err(message);
+        assert_eq!((e.rule, e.span), (Rule::V16, Some(m.flows[0].name_span)));
+        assert!(e.message.contains(message), "{e}");
+        assert!(item.contains(&e.fn_name) && e.fn_name.starts_with("t.f."), "{item}");
+    };
+    reject(&|m| m.flows[0].params[0].1 = Types::BOOL, "parameters");
+    reject(&|m| m.flows[0].sig_inputs.swap(0, 1), "inputs");
+    reject(&|m| m.fns[reset.0 as usize].params[0].ty = other, "state");
+    reject(&|m| m.flows[0].outputs.clear(), "outputs");
 }
