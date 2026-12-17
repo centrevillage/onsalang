@@ -132,6 +132,12 @@ impl At<'_> {
     }
 }
 
+/// Only a runtime place needs a write. A clock constant overrides the
+/// same name in the body, and like a place is hidden in its own guard.
+pub(super) fn has_slot(lw: &Lowerer, cx: &FnCx, b: &onsa_sema::LocalId) -> bool {
+    cx.flow.as_ref().unwrap().now.local_override.contains_key(&b.0) && !lw.clock_locals.contains_key(&(cx.def, b.0))
+}
+
 /// The arm of the `match~` `m` taken at the stage `s` in the scope of
 /// `state`, into `out` (S-1094: its scrutinee, then the patterns and guards
 /// from the first to the one taken); its number in a local, that of the
@@ -189,7 +195,7 @@ pub(super) fn choose(
     }
     for (i, (arm, bound)) in arms.iter().zip(&t.arms).enumerate().take(pick.eval) {
         let needed = |b: &&onsa_sema::LocalId| match at {
-            At::Stage(..) => cx.flow.as_ref().unwrap().now.local_override.contains_key(&b.0),
+            At::Stage(..) => has_slot(lw, cx, b),
             At::Clock(reads) => reads.contains(b),
         };
         let slots: Vec<_> = bound.iter().filter(needed).copied().collect();

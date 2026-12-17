@@ -1,0 +1,49 @@
+// onsa.toml
+// [test]
+// spec = ["§11.5", "§11.3", "§6.6", "§12.5"]
+
+// S-1368, W9-12 B9/t (§11.5: "`match~` の取られない腕の束縛は、値型の既定値 `T.default()` になり"; §11.3: 定数のクロックの式は、コンパイル時に評価し、評価が panic すると E0419; §12.5: 手数の上限 2^20): the target of
+// each `match~` here is a constant and the arm `Some(p)` (or `E.B(q)`) is not taken, so the binding is the default of its type, which panics (`Pt`, `Wrap`) or runs over the step limit (`Big`: `[1.0; 1100000]`
+// makes 1100000 leaves). Whatever way the arm body reads the binding (a field, the name, a computation, the initial value of a delay, an input of a child flow, a field inside `par~`), the default is
+// evaluated at compile time: E0419 at the target of the `match~`, one for the `match~` whatever the number of its bindings and reads, whether a test or a flow calls it or not (no flow is called here but `start`). A guard that is a constant and fails (`const_guard`) leaves the arm untaken as well.
+
+pub struct Pt { a: F32 }
+impl Default for Pt { rt fn default() -> Pt { panic("no default") } }
+pub struct Big { a: F32 }
+impl Default for Big { rt fn default() -> Big { Big { a: [1.0; 1100000][0] } } }
+pub struct Wrap: Default { p: Pt }
+pub struct G[T]: Default { v: T }
+pub enum E { A(Pt), B(Pt) }
+const NONE: Option[Pt] = None
+const BIG: Option[Big] = None
+const NW: Option[Wrap] = None
+const NG: Option[G[Pt]] = None
+const KA: E = E.A(Pt { a: 2.0 })
+flow start(x: F32 at sample, z: Pt at init) -> F32 at sample { prev~(x) + z.a }
+pub flow field(x: F32 at sample) -> F32 at sample { match~ NONE { Some(p) => prev~(x) + p.a, None => x } } //~ E0419
+pub flow name(x: F32 at sample) -> Pt at sample { match~ NONE { Some(p) => p, None => Pt { a: prev~(x) } } } //~ E0419
+pub flow calc(x: F32 at sample) -> F32 at sample { match~ NONE { Some(p) => prev~(x) + (p.a * 2.0), None => x } } //~ E0419
+pub flow dly(x: F32 at sample) -> F32 at sample { match~ NONE { Some(p) => prev~(x, p.a), None => x } } //~ E0419
+pub flow child(x: F32 at sample) -> F32 at sample { match~ NONE { Some(p) => start~(x, p), None => x } } //~ E0419
+pub flow in_par(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 2 { match~ NONE { Some(p) => prev~(x) + p.a, None => x } })[0] } //~ E0419
+flow private_unused(x: F32 at sample) -> F32 at sample { match~ NONE { Some(p) => prev~(x) + p.a, None => x } } //~ E0419
+pub flow big_field(x: F32 at sample) -> F32 at sample { match~ BIG { Some(p) => prev~(x) + p.a, None => x } } //~ E0419
+pub flow big_calc(x: F32 at sample) -> F32 at sample { match~ BIG { Some(p) => prev~(x) + (p.a * 2.0), None => x } } //~ E0419
+pub flow big_dly(x: F32 at sample) -> F32 at sample { match~ BIG { Some(p) => prev~(x, p.a), None => x } } //~ E0419
+pub flow derived(x: F32 at sample) -> F32 at sample { match~ NW { Some(w) => prev~(x) + w.p.a, None => x } } //~ E0419
+pub flow other_arm(x: F32 at sample) -> F32 at sample { match~ KA { E.A(p) => prev~(x) + p.a, E.B(q) => prev~(x) + q.a } } //~ E0419
+pub flow generic(x: F32 at sample) -> F32 at sample { match~ NG { Some(g) => prev~(x) + g.v.a, None => x } } //~ E0419
+pub flow const_guard(x: F32 at sample) -> F32 at sample { match~ KA { E.A(p) if p.a > 5.0 => prev~(x) + p.a, _ => x } } //~ E0419
+pub flow two(x: F32 at sample) -> F32 at sample {
+  let o: Option[(Pt, Pt)] = None
+  match~ o { Some((p, q)) => prev~(x, p.a) + p.a + (q.a * 2.0), None => x } //~ E0419
+}
+pub flow in_arm(x: F32 at sample) -> F32 at sample {
+  match~ x > 0.0 {
+    true => match~ NONE { Some(p) => prev~(x) + p.a, None => x }, //~ E0419
+    false => x,
+  }
+}
+pub flow in_if_branch(x: F32 at sample) -> F32 at sample {
+  if~ x > 0.0 { prev~(x) } else { match~ NONE { Some(p) => prev~(x) + (p.a * 2.0), None => x } } //~ E0419
+}

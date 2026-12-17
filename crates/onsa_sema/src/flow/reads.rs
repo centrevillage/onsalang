@@ -568,6 +568,17 @@ impl Marker<'_> {
         let mut choices = HashMap::default();
         let mut todo = Vec::new();
         let mut prefixes = HashMap::default();
+        // A constant binding needs its choice even for a bare name or field
+        // (§11.5, S-1368). Its body clock includes the guards up to its arm.
+        // As for reads in constants below, in_arm excludes the guard itself.
+        for (&x, target) in &self.body.targets {
+            if let Target::Local(b) = target
+                && self.binding_of.contains_key(b)
+                && self.clocks.info.locals.get(b) == Some(&Clock::Const)
+            {
+                todo.push(x);
+            }
+        }
         for k in &self.out.konsts {
             todo.push(k.expr);
             // A name may occur only in a test, subject or guard on the path.

@@ -457,7 +457,7 @@ impl<'a> Frame<'a> {
                 }
                 let binds = match self.ask(m, n + 1)? {
                     Some((t, binds)) if t == n => binds,
-                    _ => self.default_values(arms[n].pat, at)?,
+                    _ => self.default_values(&arms[n], at)?,
                 };
                 self.with_bindings(&[], binds, |f| go(f))
             }

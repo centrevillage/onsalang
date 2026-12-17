@@ -1,0 +1,56 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3"]
+
+// S-1368, W9-12 B9/b (§11.5: "`match~` の取られない腕の束縛は、値型の既定値 `T.default()` になり"): the values where the arms of one `match~` of a constant differ in how their bindings are made: an arm
+// with a guard of `sample` before one of constants (`mix`), a binding that its own guard reads (`guard_on_binding`, `guard_binding_true`), an instance under `up~` (`upd`), the initial value of a delay
+// (`dlyinit`) and two `match~` in one flow (`twomatch`). x = 1 2 3 4 5 6, `prev~(x)` = 0 1 2 3 4 5; the binding taken is 2.0 and a default is 3.0.
+
+pub struct Pt { a: F32 }
+impl Default for Pt { rt fn default() -> Pt { Pt { a: 3.0 } } }
+pub enum M { A(Pt), B(Pt), C(Pt) }
+const KA: M = M.A(Pt { a: 2.0 })
+const KB: M = M.B(Pt { a: 2.0 })
+flow gg(x: F32 at sample) -> F32 at sample { match~ KB { M.A(p) => prev~(x) + p.a, M.B(q) => prev~(x) + q.a * 8.0, M.C(_) => x } }
+pub flow mix(x: F32 at sample) -> F32 at sample {
+  match~ KB { M.A(p) => prev~(x) + p.a, M.B(q) if x > 1.5 => prev~(x) + q.a * 10.0, M.B(r) => prev~(x) + r.a, M.C(_) => x }
+}
+pub flow guard_on_binding(x: F32 at sample) -> F32 at sample {
+  match~ KA { M.A(p) if p.a > 2.5 => prev~(x) + 100.0, M.A(q) => prev~(x) + q.a, _ => x }
+}
+pub flow guard_binding_true(x: F32 at sample) -> F32 at sample {
+  match~ KA { M.A(p) if p.a > 1.5 => prev~(x) + p.a, M.A(q) => prev~(x) + q.a * 100.0, _ => x }
+}
+pub flow upd(x: F32 at sample) -> F32 at sample { gg~(x).up~(2).down~(2) }
+pub flow dlyinit(x: F32 at sample) -> F32 at sample { match~ KB { M.A(p) => prev~(x, p.a), M.B(q) => prev~(x, q.a * 3.0), M.C(_) => x } }
+pub flow twomatch(x: F32 at sample) -> F32 at sample {
+  let a = match~ KA { M.A(p) => prev~(x) + p.a, M.B(q) => prev~(x) + q.a, M.C(_) => x }
+  let b = match~ KB { M.A(p) => prev~(a) + p.a, M.B(q) => prev~(a) + q.a, M.C(_) => a }
+  b
+}
+
+test "mix" {
+  let o = mix.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  assert o.out[0] == 2.0 && o.out[1] == 21.0 && o.out[2] == 22.0 && o.out[3] == 23.0 && o.out[4] == 24.0 && o.out[5] == 25.0
+}
+test "guard_on_binding" {
+  let o = guard_on_binding.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  assert o.out[0] == 2.0 && o.out[1] == 3.0 && o.out[2] == 4.0 && o.out[3] == 5.0 && o.out[4] == 6.0 && o.out[5] == 7.0
+}
+test "guard_binding_true" {
+  let o = guard_binding_true.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  assert o.out[0] == 2.0 && o.out[1] == 3.0 && o.out[2] == 4.0 && o.out[3] == 5.0 && o.out[4] == 6.0 && o.out[5] == 7.0
+}
+test "upd" {
+  let o = upd.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  assert o.out[0] == 16.0 && o.out[1] == 16.0 && o.out[2] == 16.0 && o.out[3] == 17.0 && o.out[4] == 18.0 && o.out[5] == 19.0
+}
+test "dlyinit" {
+  let o = dlyinit.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  assert o.out[0] == 6.0 && o.out[1] == 1.0 && o.out[2] == 2.0 && o.out[3] == 3.0 && o.out[4] == 4.0 && o.out[5] == 5.0
+}
+test "twomatch" {
+  let o = twomatch.render([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 8.0)
+  assert o.out[0] == 2.0 && o.out[1] == 4.0 && o.out[2] == 5.0 && o.out[3] == 6.0 && o.out[4] == 7.0 && o.out[5] == 8.0
+}

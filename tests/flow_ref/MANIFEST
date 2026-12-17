@@ -154,6 +154,8 @@ file match_guard_only_caret_values.tsv rows=20 tests=3 evaluated=3 unavailable=0
 file match_tilde_all_arms.tsv rows=39 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file match_tilde_binding_stage.tsv rows=86 tests=19 evaluated=19 unavailable=0 skipped=0 waiting=0
 file match_tilde_caret_guard_stage.tsv rows=76 tests=25 evaluated=25 unavailable=0 skipped=0 waiting=0
+file match_tilde_const_default_s1368_mixed.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
+file match_tilde_const_default_s1368_values.tsv rows=36 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file match_tilde_default_bindings.tsv rows=37 tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
 file match_tilde_event_delay_values.tsv rows=22 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file match_tilde_guard_reads_binding.tsv rows=259 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
@@ -260,4 +262,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=261 rows=12106 tests=2298 evaluated=2234 unavailable=3 skipped=61 waiting=0
+total files=263 rows=12161 tests=2309 evaluated=2245 unavailable=3 skipped=61 waiting=0

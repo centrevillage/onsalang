@@ -854,7 +854,8 @@ fn clock_initializer_has_only_its_own_bindings() {
 
 #[test]
 fn clock_choice_follows_its_subject_only_when_needed() {
-    for (tail, count) in [("v", 1), ("(v * 2)", 3)] {
+    // S-1368: a name alone needs the choice too. Repeated reads share it.
+    for (tail, count) in [("v", 2), ("v + v", 2), ("(v * 2)", 3), ("(v * 2) + v", 3)] {
         let m = crate::tests::core(&format!(
             "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
                 match~ K + 1 {{ v => prev~(x) + {tail} }}
@@ -863,11 +864,24 @@ fn clock_choice_follows_its_subject_only_when_needed() {
         let entries: Vec<_> = m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).collect();
         assert_eq!(entries.len(), count, "{tail}");
         assert!(matches!(entries[0].init(), Some(crate::ConstInit::Expr(_))));
+        assert_eq!(entries[0].span, entries[1].span);
+        assert!(matches!(entries[1].init(), Some(crate::ConstInit::Fn(_))));
         if count == 3 {
-            assert_eq!(entries[0].span, entries[1].span);
-            assert!(matches!(entries[1].init(), Some(crate::ConstInit::Fn(_))));
             assert!(matches!(entries[2].init(), Some(crate::ConstInit::Expr(_))));
         }
+    }
+}
+
+#[test]
+fn clock_choice_skips_bindings_unread_in_the_body() {
+    for (arms, count) in [("_ => prev~(x)", 1), ("v if v > 0 => prev~(x), _ => x", 2)] {
+        let m = crate::tests::core(&format!(
+            "const K: I32 = 3\npub flow f(x: I32 at sample) -> I32 at sample {{
+                match~ K + 1 {{ {arms} }}
+            }}"
+        ));
+        // Just the subject and, when present, the guard.
+        assert_eq!(m.consts.iter().filter(|c| c.kind == crate::ConstKind::Clock).count(), count, "{arms}");
     }
 }
 

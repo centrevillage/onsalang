@@ -304,8 +304,8 @@ fn tilde_match_work(
     }
     let guards = arms.iter().rposition(|a| a.guard.is_some_and(|g| info.writes_under(ast, g, s, saving)));
     let guards = guards.map_or(0, |w| w + 1);
-    let slots = &cx.flow.as_ref().unwrap().now.local_override;
-    let bound = t.arms.iter().rposition(|b| b.iter().any(|b| slots.contains_key(&b.0))).map_or(0, |b| b + 1);
+    let bound = t.arms.iter().rposition(|arm| arm.iter().any(|b| super::branches::has_slot(lw, cx, b)));
+    let bound = bound.map_or(0, |b| b + 1);
     // The stores after it read the bindings of one chosen at the end (of a slower delay in an arm).
     let read = if info.late.contains(&e) { saving } else { !bodies.is_empty() };
     let bound = if read { bound } else { 0 };

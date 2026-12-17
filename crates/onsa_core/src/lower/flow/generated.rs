@@ -423,21 +423,25 @@ impl<'b> Gen<'b> {
     }
 
     /// The place of each binding of an arm of `match~` this phase reads
-    /// (§11.5, S-1131), a local of the function, which a read of the
-    /// binding reads and [`super::branches::choose`] writes: of one the end
-    /// of `tick` reads (`FlowInfo::store_bindings`), an element for each
-    /// replica of the `par~`s around it.
-    pub(super) fn slots(&mut self, info: &FlowInfo, tys: &mut Types) -> R<()> {
+    /// (§11.5, S-1131): a clock constant (S-1368), or a local of the function,
+    /// which a read of the binding reads and [`super::branches::choose`]
+    /// writes: of one the end of `tick` reads (`FlowInfo::store_bindings`),
+    /// an element for each replica of the `par~`s around it.
+    pub(super) fn slots(&mut self, info: &FlowInfo, lw: &mut Lowerer) -> R<()> {
         let (stage, span) = (self.flow().now.stage, self.span);
         for t in info.tilde_matches.values() {
             let here = |b: &&onsa_sema::LocalId| {
                 info.bound_at.get(b).is_some_and(|r| r.iter().any(|&s| info.run_stage(s) == stage))
             };
             for &b in t.arms.iter().flatten().filter(here) {
+                if let Some(value) = lw.clock_locals.get(&(self.cx.def, b.0)) {
+                    self.flow().now.local_override.insert(b.0, value.clone());
+                    continue;
+                }
                 let pars = if info.store_bindings.contains(&b) { info.around(t.owner) } else { Vec::new() };
                 let local = &self.cx.locals[b.0 as usize];
                 let (name, ty) = (format!("__bind.{}", local.name), local.ty);
-                let place = replicas_place(&mut self.cx, &mut self.stmts, (&name, ty), &pars, span, tys)?;
+                let place = replicas_place(&mut self.cx, &mut self.stmts, (&name, ty), &pars, span, &mut lw.m.tys)?;
                 self.flow().now.local_override.insert(b.0, place);
             }
         }

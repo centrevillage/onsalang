@@ -20,7 +20,7 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
     let span = g.span;
     g.flow().now.sample_rate = sr.clone();
     g.flow().push_scope(s.clone());
-    g.slots(info, &mut lw.m.tys)?;
+    g.slots(info, lw)?;
     if info.stored(Kept::SampleRate) {
         let f = sfield(lw, info, &s, FieldOf::SampleRate, span)?;
         assign(&mut g.stmts, &f, sr.clone())?;
@@ -318,7 +318,7 @@ pub(super) fn gen_ctl<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Flo
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(shape.state_ty)));
     let p = g.param("p", Mode::Borrow, lw.ty(TyKind::Struct(shape.params_ty)));
     g.flow().push_scope(s.clone());
-    g.slots(info, &mut lw.m.tys)?;
+    g.slots(info, lw)?;
     g.inputs_from(lw, shape, info, &p, &s)?;
     g.state_overrides(lw, info, &s)?;
     g.stage_lets(lw, info, &s)?;
@@ -391,7 +391,7 @@ pub(super) fn gen_stage<'b>(
             assign(&mut g.stmts, &sfield(lw, info, &s, of, i.decl.span)?, v)?;
         }
     }
-    g.slots(info, &mut lw.m.tys)?;
+    g.slots(info, lw)?;
     g.state_overrides(lw, info, &s)?;
     let mut out = None;
     if gives {

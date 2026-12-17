@@ -6,7 +6,7 @@
 
 use onsa_diag::Span;
 use onsa_sema::{LocalId, Target};
-use onsa_syntax::ast::{ExprId, ExprKind, PatId, RangeEnd};
+use onsa_syntax::ast::{ExprId, ExprKind, MatchArm, PatId, RangeEnd};
 
 use super::expr::{Eval, Frame, Stop};
 use super::scalar::Fault::{self, Internal, Unavailable};
@@ -143,7 +143,7 @@ impl<'a> Frame<'a> {
         }
         let mut value = None;
         for (n, arm) in arms.iter().enumerate() {
-            let bound = if Some(n) == taken { self.pat_values(arm.pat)? } else { self.default_values(arm.pat, at)? };
+            let bound = if Some(n) == taken { self.pat_values(arm.pat)? } else { self.default_values(arm, at)? };
             let result = self.with_bindings(&[], bound, |f| go(f, arm.body))?;
             if Some(n) == taken {
                 value = Some(result);
@@ -159,11 +159,15 @@ impl<'a> Frame<'a> {
         Ok(locals.into_iter().filter_map(|l| self.locals.get(&l).map(|v| (l, v.clone()))).collect())
     }
 
-    /// The locals of the pattern `pat` at `T.default()` of their types, as those of an arm that is not taken have them (§11.5).
-    pub(super) fn default_values(&mut self, pat: PatId, at: Span) -> Result<Vec<(LocalId, Value)>, Stop> {
+    /// The locals of the pattern of `arm` at `T.default()` of their types, as those of an arm that is not taken have them (§11.5):
+    /// of those its body reads, since a default no body reads is not made, and does not panic (S-1368).
+    pub(super) fn default_values(&mut self, arm: &MatchArm, at: Span) -> Result<Vec<(LocalId, Value)>, Stop> {
         let here = |fault| Stop { fault, at };
         let mut out = Vec::new();
-        for l in self.body.pat_locals(pat).map_err(here)? {
+        for l in self.body.pat_locals(arm.pat).map_err(here)? {
+            if !reads_local(&self.body, arm.body, l) {
+                continue;
+            }
             let default = self.shape(self.body.local_ty(l).map_err(here)?, at)?.default_value();
             out.push((l, default.ok_or(here(Unavailable("a binding of a type with no default")))?));
         }
@@ -182,10 +186,10 @@ impl<'a> Frame<'a> {
         let (v, ty) = (self.eval(*scrutinee)?, self.body.ty(*scrutinee).map_err(here)?);
         for (n, a) in arms.iter().enumerate().take(arm + 1) {
             if self.arm(a.pat, &v, ty, a.guard, at)? {
-                return if n == arm { self.pat_values(a.pat) } else { self.default_values(arms[arm].pat, at) };
+                return if n == arm { self.pat_values(a.pat) } else { self.default_values(&arms[arm], at) };
             }
         }
-        self.default_values(arms[arm].pat, at)
+        self.default_values(&arms[arm], at)
     }
 
     /// `go` with the bindings of the arms (outermost first) that hold the call as the stage gives them.

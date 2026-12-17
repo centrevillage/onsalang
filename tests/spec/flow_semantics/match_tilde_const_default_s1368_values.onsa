@@ -1,0 +1,95 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.5", "§11.3", "§6.6", "§12.5"]
+
+// S-1368, W9-12 B9/t (§11.5: "`match~` の取られない腕の束縛は、値型の既定値 `T.default()` になり"; §11.3: 定数のクロックの式は `const` の初期化式と同じ評価器でコンパイル時に評価する): the default of the binding
+// of an arm that is not taken is made at compile time when the target and the guards up to the arm are constants, and a default that does not panic changes no value. KA takes `M.A`; the arm `M.B(q)`
+// is not taken and reads `q` (= Pt.default(), a = 3.0) in the same six ways as `M.A(p)` (a field, the name, a child flow, the initial value of a delay, inside `par~`), and the output of the taken arm is
+// worked out by hand (x = 1 2 3). What stays as it is with a default that panics (`Bad`): an arm that is taken, a binding that only a guard reads, `_`, a target of `block` or `sample` (no run
+// makes its default), an arm with a guard of `sample` (a default is made on the samples where the guard fails), and the state of an arm that is not taken (the sum of the arm of `x + default`).
+
+pub struct Pt { a: F32 }
+impl Default for Pt { rt fn default() -> Pt { Pt { a: 3.0 } } }
+pub struct Bad { a: F32 }
+impl Default for Bad { rt fn default() -> Bad { panic("no default") } }
+pub enum M { A(Pt), B(Pt), C }
+const KA: M = M.A(Pt { a: 2.0 })
+const SPT: Option[Pt] = Some(Pt { a: 2.0 })
+const SB: Option[Bad] = Some(Bad { a: 2.0 })
+const NB: Option[Bad] = None
+flow start(x: F32 at sample, z: Pt at init) -> F32 at sample { prev~(x) + z.a }
+flow sum(x: F32 at sample) -> F32 at sample {
+  let y = x + prev~(^y)
+  y
+}
+pub flow field(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => prev~(x) + p.a, M.B(q) => prev~(x) + q.a, M.C => x } }
+pub flow name(x: F32 at sample) -> Pt at sample { match~ KA { M.A(p) => p, M.B(q) => q, M.C => Pt { a: prev~(x) } } }
+pub flow calc(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => prev~(x) + (p.a * 2.0), M.B(q) => prev~(x) + (q.a * 2.0), M.C => x } }
+pub flow dly(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => prev~(x, p.a), M.B(q) => prev~(x, q.a), M.C => x } }
+pub flow child(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => start~(x, p), M.B(q) => start~(x, q), M.C => x } }
+pub flow in_par(x: F32 at sample) -> F32 at sample { (par~ i in 0 ..< 2 { match~ KA { M.A(p) => prev~(x) + p.a + F32.round_from(i), M.B(q) => prev~(x) + q.a, M.C => x } })[1] }
+pub flow summed(x: F32 at sample) -> F32 at sample { match~ KA { M.A(p) => sum~(x + p.a), M.B(q) => sum~(x + q.a), M.C => x } }
+pub flow nested(x: F32 at sample) -> F32 at sample { match~ x > 1.5 { true => match~ KA { M.A(p) => prev~(x) + p.a, M.B(q) => prev~(x) + q.a, M.C => x }, false => x } }
+pub flow taken(x: F32 at sample) -> F32 at sample { match~ SB { Some(p) => prev~(x, p.a) + (p.a * 2.0), None => x } }
+pub flow guard_only(x: F32 at sample) -> F32 at sample { match~ SB { Some(p) if p.a < 0.0 => prev~(x), _ => x } }
+pub flow wildcard(x: F32 at sample) -> F32 at sample { match~ NB { Some(_) => prev~(x), None => x } }
+pub flow at_block(x: F32 at sample) -> F32 at sample { match~ (NB at block) { Some(p) => prev~(x) + p.a, None => x } }
+pub flow at_sample(x: F32 at sample) -> F32 at sample { match~ (NB at sample) { Some(p) => prev~(x) + (p.a * 2.0), None => x } }
+pub flow guarded(x: F32 at sample) -> F32 at sample { match~ SB { Some(p) if x < 0.0 => prev~(x) + (p.a * 2.0), _ => x } }
+pub flow guarded_sum(x: F32 at sample) -> F32 at sample { match~ SPT { Some(p) if x > 1.5 => sum~(x + p.a), _ => x } }
+
+test "the six reads of a binding of an arm that is not taken give the values of the taken arm" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  let f = field.render(xs, 8.0)
+  assert f.out[0] == 2.0 && f.out[1] == 3.0 && f.out[2] == 4.0
+  let n = name.render(xs, 8.0)
+  assert n.a[0] == 2.0 && n.a[2] == 2.0
+  let c = calc.render(xs, 8.0)
+  assert c.out[0] == 4.0 && c.out[1] == 5.0 && c.out[2] == 6.0
+  let d = dly.render(xs, 8.0)
+  assert d.out[0] == 2.0 && d.out[1] == 1.0 && d.out[2] == 2.0
+  let k = child.render(xs, 8.0)
+  assert k.out[0] == 2.0 && k.out[1] == 3.0 && k.out[2] == 4.0
+  let p = in_par.render(xs, 8.0)
+  assert p.out[0] == 3.0 && p.out[1] == 4.0 && p.out[2] == 5.0
+}
+
+test "the state of the arms is the same after some frames" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  // the `match~` of the taken arm in an arm that is chosen at x > 1.5: its state runs on every sample: x = 1 (the outer arm false), prev~(x) + 2.0 = 1 + 2, 2 + 2
+  let e = nested.render(xs, 8.0)
+  assert e.out[0] == 1.0 && e.out[1] == 3.0 && e.out[2] == 4.0
+  // the sum of x + 2.0 of the taken arm: 3, 7, 12
+  let s = summed.render(xs, 8.0)
+  assert s.out[0] == 3.0 && s.out[1] == 7.0 && s.out[2] == 12.0
+  // the arm `Some(p) if x > 1.5` is not taken at x = 1 and its sum adds 1 + 3.0 (the default), then 2 + 2.0 and 3 + 2.0: the output is x = 1, then 8 and 13
+  let g = guarded_sum.render(xs, 8.0)
+  assert g.out[0] == 1.0 && g.out[1] == 8.0 && g.out[2] == 13.0
+}
+
+test "a taken arm and the bindings that are not made as default stay as they are with a default that panics" {
+  let xs: [F32; 3] = [1.0, 2.0, 3.0]
+  // prev~(x, 2.0) = 2, 1, 2 and p.a * 2.0 = 4
+  let t = taken.render(xs, 8.0)
+  assert t.out[0] == 6.0 && t.out[1] == 5.0 && t.out[2] == 6.0
+  let g = guard_only.render(xs, 8.0)
+  assert g.out[0] == 1.0 && g.out[2] == 3.0
+  let w = wildcard.render(xs, 8.0)
+  assert w.out[0] == 1.0 && w.out[2] == 3.0
+  let _ = at_block.init(8.0)
+  let _ = at_sample.init(8.0)
+}
+
+test "an arm with a guard of sample that holds on every sample makes no default" {
+  // x < 0: the arm is taken on every sample: prev~(x) = 0, -1, -2 and p.a * 2.0 = 4
+  let xs: [F32; 3] = [-1.0, -2.0, -3.0]
+  let o = guarded.render(xs, 8.0)
+  assert o.out[0] == 4.0 && o.out[1] == 3.0 && o.out[2] == 2.0
+}
+
+test "an arm with a guard of sample that fails makes its default on that sample" {
+  let xs: [F32; 2] = [-1.0, 2.0]
+  let o = guarded.render(xs, 8.0) //~ PANIC "an arm with a guard of sample that fails makes its default on that sample"
+  assert o.out[0] == 4.0
+}
