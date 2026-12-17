@@ -50,6 +50,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   状態の `TypeId` は変えず、欄 0 に `_bulk: Ref(__Bulk)` を足し、印の付いた `.buf` を生成する struct `__Bulk` へ移す。`__Bulk` は欄の順に、自分の `.buf`、子の `__Bulk`、複製の `__Bulk` の配列を持つ。複製の struct は `_bulk` を持たない（S-1376）。
   型 `Ref` は 1 語で Copy、`Buf` と同じく持ち主が一つの取っ手である。`Field` の基が `Ref` なら先の欄を読み（dump は `s.0->1`）、値が持つ部分（`Parts::each`）には数えない。
   `init` は最後の `inout` の引数で領域を受け、頭の文で `s._bulk = ref bulk` とし、子へ自分の領域の部分を渡す。`render` は領域を局所変数に持つ。flow の外の届かない関数は古い `init` を呼びうるので、本体を外す。分けた後は、全ての規則で検証し直す。
+  E0819 は、分ける前に `target.rs` の `Owners::find` が、export から届く関数の持つ値の型と `init` の参照から見つけ（§12.4、S-1375）、出したら分けずに止まる。E0820 は配置の後に、export した flow の領域ごとの大きさで見る。
 
 - 全ての式に型が付く。ジェネリクスは無い（単相化済み）。レートは無い（flow は降下済み）。
 - `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。
