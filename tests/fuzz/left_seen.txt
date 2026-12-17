@@ -27,6 +27,7 @@ fix|E0002|write the `…` between the elements|E0020	a callee that is no path of
 fix|E0002|write the `…` between the elements|E0020	a field inherits the visibility of its struct; `…` on it is redundant
 fix|E0002|write the `…` between the elements|E0020	a prefix operator is written right before its operand
 fix|E0002|write the `…` between the elements|E0020	built-in types are written in UpperCamel (`…`, `…`, `…`)
+fix|E0002|write the `…` between the elements|E0020	the `…` of an attribute is written right before the name
 fix|E0002|write the attribute before the visibility and `…`|E0002	`…` cannot be written here: attributes come first in a head
 fix|E0002|write the attribute before the visibility and `…`|E0002	expected a declaration, found `…`
 fix|E0002|write the attribute before the visibility and `…`|E0005	`…` cannot be attached to a function of the top level; it goes on a `…`
