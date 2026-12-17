@@ -597,6 +597,26 @@ impl<'a> Checker<'a> {
         self.ast.expr(e)
     }
 
+    fn length_mismatch(&mut self, at: Span, a: TyId, b: TyId, cause: Cause) -> Diagnostic {
+        let text = format!("const arguments `{}` and `{}` do not match (§4.5)", self.display(a), self.display(b));
+        let d = Diagnostic::new(Stage::Types, Code::E0401, at, text).with_found(self.src(at));
+        match cause {
+            Cause::At { span, .. } => d.with_note(span, "these const arguments were required to match here"),
+            Cause::Default => d,
+        }
+    }
+
+    /// A direct mismatch has its own message for views and `?`.
+    fn try_unify(&mut self, a: TyId, b: TyId, at: Span) -> R<bool> {
+        let cause = self.cause(at, None);
+        let d = match self.infer.unify(&mut self.a.types, a, b, &cause) {
+            Err(Mismatch::Over(e)) => self.const_over(at, e),
+            Err(Mismatch::Length(x, y, c)) => self.length_mismatch(at, x, y, c),
+            r => return Ok(r.is_ok()),
+        };
+        Err(self.diag(d))
+    }
+
     /// Unify, reporting E0401 at `span` on failure.
     pub(crate) fn unify_at(&mut self, span: Span, actual: TyId, expected: TyId) -> R<()> {
         match self.mismatch_at(span, actual, expected, None) {
@@ -633,6 +653,7 @@ impl<'a> Checker<'a> {
         let mismatch = match r {
             Ok(both) => return Ok(both),
             Err(Mismatch::Over(e)) => return Err(self.const_over(span, e)),
+            Err(Mismatch::Length(x, y, c)) => return Err(self.length_mismatch(span, x, y, c)),
             Err(m) => m,
         };
         let (a, e) = (self.display(actual), self.display(expected));

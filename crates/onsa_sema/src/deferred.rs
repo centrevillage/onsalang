@@ -429,13 +429,19 @@ impl<'a> Checker<'a> {
                     return Look::Done;
                 }
                 let what = what.text(|t| self.display(t));
-                let d = Diagnostic::new(
+                let mut d = Diagnostic::new(
                     Stage::Types,
                     Code::E0406,
                     item.span,
                     format!("{what} cannot be determined by the end of the function; annotate it (§4.5, §4.7)"),
                 )
                 .with_found(self.src(item.span));
+                if let Some((a, b, Cause::At { span, .. })) = self.infer.pending(&self.a.types, r) {
+                    d = d.with_note(span, format!("`{}` is to be `{}` here", self.display(a), self.display(b)));
+                    if rule.is_none() {
+                        d = d.with_rule("write the type arguments after the name with `::[…]` (§4.5)");
+                    }
+                }
                 Look::Fail(match rule {
                     Some(rule) => d.with_rule(rule.clone()),
                     None => d,

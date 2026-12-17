@@ -95,7 +95,6 @@ impl Poly {
         )
     }
 
-    #[allow(dead_code)] // U3 cancels common terms before solving a length equation.
     pub(crate) fn cancel(mut self, mut q: Self) -> (Self, Self) {
         for (xs, n) in &mut self.0 {
             if let Some((_, m)) = q.0.iter_mut().find(|(ys, _)| xs == ys) {
@@ -107,6 +106,29 @@ impl Poly {
         self.0.retain(|(_, n)| *n != 0);
         q.0.retain(|(_, n)| *n != 0);
         (self, q)
+    }
+
+    /// Unequal sides. After cancellation the variable must be the whole
+    /// of its side: any term left beside it would need a negative coefficient.
+    pub(crate) fn solve(self, t: &Types, rhs: Self) -> Result<Option<(u32, Self)>, ()> {
+        let (mut p, mut q) = self.cancel(rhs);
+        let variable = |x: &TyId| matches!(t.get(*x), Ty::Var(_));
+        if !p.atoms().any(|x| variable(&x)) {
+            std::mem::swap(&mut p, &mut q);
+        }
+        let mut terms = p.0.iter().filter(|(xs, _)| xs.iter().any(variable));
+        let Some((xs, n)) = terms.next() else { return Err(()) };
+        if xs.len() != 1 || terms.next().is_some() || q.atoms().any(|x| variable(&x)) {
+            return Ok(None);
+        }
+        let Ty::Var(i) = t.get(xs[0]) else { unreachable!() };
+        if p.0.len() != 1 || q.0.iter().any(|(_, m)| m % n != 0) {
+            return Err(());
+        }
+        for (_, m) in &mut q.0 {
+            *m /= n;
+        }
+        Ok(Some((*i, q)))
     }
 
     pub(crate) fn rewrite(&self, t: &Types, f: impl Fn(TyId) -> TyId) -> Result<Self, Over> {

@@ -562,7 +562,7 @@ impl<'a> Checker<'a> {
         let at_s = self.known_shape(at, aspan, "argument")?;
         let ok = match (v.planar, self.ty(at_s)) {
             // A length unified, as of any array (a const parameter `N`).
-            (Some(n), Ty::Array(ch, m)) => self.view_matches(n, m, aspan)? && self.views(ch, v.elem, aspan, v.mode)?,
+            (Some(n), Ty::Array(ch, m)) => self.try_unify(n, m, aspan)? && self.views(ch, v.elem, aspan, v.mode)?,
             (Some(_), Ty::Error) => true,
             (Some(_), _) => false,
             (None, _) => self.views(at_s, v.elem, aspan, v.mode)?,
@@ -597,15 +597,7 @@ impl<'a> Checker<'a> {
             Ty::Error => return Ok(true),
             _ => return Ok(false),
         };
-        self.view_matches(el, elem, at)
-    }
-
-    fn view_matches(&mut self, a: TyId, b: TyId, at: Span) -> R<bool> {
-        let cause = self.cause(at, None);
-        match self.infer.unify(&mut self.a.types, a, b, &cause) {
-            Err(Mismatch::Over(e)) => Err(self.diag(self.const_over(at, e))),
-            r => Ok(r.is_ok()),
-        }
+        self.try_unify(el, elem, at)
     }
 
     /// The type of the planar literal `e` (`[a, b]` at `[Span[elem]; N]`,

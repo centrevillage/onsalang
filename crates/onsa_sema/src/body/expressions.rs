@@ -179,8 +179,7 @@ impl<'a> Checker<'a> {
         // What the early return keeps is the function's.
         for f in exit {
             let (found, want) = (self.a.types.subst(f, &a), self.a.types.subst(f, &r));
-            let cause = self.cause(span, None);
-            if self.infer.unify(&mut self.a.types, found, want, &cause).is_err() {
+            if !self.try_unify(found, want, span)? {
                 let (ea, er) = (self.display(found), self.display(want));
                 return Err(self.err(
                     Code::E0414,

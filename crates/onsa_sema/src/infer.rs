@@ -2,6 +2,10 @@
 //! interned as `Ty::Var(i)`; a literal variable carries the `IntLit` /
 //! `FloatLit` constraint.
 
+#[cfg(test)]
+mod equation_tests;
+mod equations;
+
 use onsa_diag::Span;
 use onsa_diag::hash::{HashMap, HashSet};
 use onsa_syntax::ast::Mode;
@@ -52,6 +56,7 @@ pub enum Cause {
 
 #[derive(Debug, Default, Clone)]
 pub struct Infer {
+    equations: equations::Equations,
     vars: Vec<VarState>,
     /// For each bound variable, the order of the binding and its cause.
     causes: Vec<Option<(u32, Cause)>>,
@@ -98,6 +103,7 @@ impl Measured {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mismatch {
     Over(crate::poly::Over),
+    Length(TyId, TyId, Cause),
     /// Plain structural mismatch.
     Types,
     /// An integer literal where a non-integer type is required (or vice versa).
@@ -242,17 +248,29 @@ impl Infer {
         if self.occurs(types, var, ty_s) && !matches!(types.get(ty_s), Ty::Var(_)) {
             return Err(Mismatch::Types);
         }
+        if !self.equations.items.is_empty() {
+            self.equations.wake(var, self.root_var(types, ty_s));
+        }
         self.set_bound(var, ty_s, cause);
         Ok(())
     }
 
     /// Unify two types. `Ty::Error` unifies with anything (no cascades).
     pub fn unify(&mut self, types: &mut Types, a: TyId, b: TyId, cause: &Cause) -> Result<(), Mismatch> {
+        let result = self.unify_inner(types, a, b, cause);
+        let settled = self.settle(types, cause);
+        result.and(settled)
+    }
+
+    fn unify_inner(&mut self, types: &mut Types, a: TyId, b: TyId, cause: &Cause) -> Result<(), Mismatch> {
         let a = self.shallow(types, a);
         let b = self.shallow(types, b);
-        // Explicit const arguments also arrive through bound variables.
-        let a = if matches!(types.get(a), Ty::Poly(_)) { self.resolve(types, a) } else { a };
-        let b = if matches!(types.get(b), Ty::Poly(_)) { self.resolve(types, b) } else { b };
+        if matches!(types.get(a), Ty::Poly(_)) || matches!(types.get(b), Ty::Poly(_)) {
+            if types.const_arg(a).is_none() || types.const_arg(b).is_none() {
+                return Err(Mismatch::Types);
+            }
+            return self.equation(types, a, b, cause);
+        }
         if let Some(e) = types.over(a).or(types.over(b)) {
             return Err(Mismatch::Over(e));
         }
@@ -263,27 +281,28 @@ impl Infer {
         match (&ta, &tb) {
             (Ty::Error, _) => self.absorb(types, b, a, cause),
             (_, Ty::Error) => self.absorb(types, a, b, cause),
+            (Ty::Var(i), Ty::Var(j)) if self.equations.longer(*i, *j) => self.bind(types, *j, a, cause),
             (Ty::Var(i), _) => self.bind(types, *i, b, cause),
             (_, Ty::Var(j)) => self.bind(types, *j, a, cause),
             (Ty::Array(e1, l1), Ty::Array(e2, l2)) => {
-                self.unify(types, *e1, *e2, cause)?;
-                self.unify(types, *l1, *l2, cause)
+                self.unify_inner(types, *e1, *e2, cause)?;
+                self.unify_inner(types, *l1, *l2, cause)
             }
             (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys) {
-                    self.unify(types, *x, *y, cause)?;
+                    self.unify_inner(types, *x, *y, cause)?;
                 }
                 Ok(())
             }
             (Ty::Named(d1, xs), Ty::Named(d2, ys)) if d1 == d2 && xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys) {
-                    self.unify(types, *x, *y, cause)?;
+                    self.unify_inner(types, *x, *y, cause)?;
                 }
                 Ok(())
             }
             (Ty::Builtin(b1, xs), Ty::Builtin(b2, ys)) if b1 == b2 && xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys) {
-                    self.unify(types, *x, *y, cause)?;
+                    self.unify_inner(types, *x, *y, cause)?;
                 }
                 Ok(())
             }
@@ -306,13 +325,15 @@ impl Infer {
         cause: &Cause,
     ) -> Result<bool, Mismatch> {
         let (a, b) = (self.shallow(types, actual), self.shallow(types, expected));
-        match (types.get(a).clone(), types.get(b).clone()) {
+        let result = match (types.get(a).clone(), types.get(b).clone()) {
             (Ty::Fn(f1), Ty::Fn(f2)) => self.unify_fns(types, (&f1, &f2), how, cause).map(|()| true),
             (Ty::Var(i), Ty::Fn(_)) | (Ty::Fn(_), Ty::Var(i)) if how == Fit::Join && self.var_lit(i).is_none() => {
                 Ok(false)
             }
-            _ => self.unify(types, a, b, cause).map(|()| false),
-        }
+            _ => self.unify_inner(types, a, b, cause).map(|()| false),
+        };
+        let settled = self.settle(types, cause);
+        result.and_then(|both| settled.map(|()| both))
     }
 
     /// The join of `a` and `b`, the types of two branches of a merge that
@@ -360,9 +381,9 @@ impl Infer {
             return Err(Mismatch::Types);
         }
         for ((_, x), (_, y)) in found.params.iter().zip(&wanted.params) {
-            self.unify(types, *x, *y, cause)?;
+            self.unify_inner(types, *x, *y, cause)?;
         }
-        self.unify(types, found.ret, wanted.ret, cause)?;
+        self.unify_inner(types, found.ret, wanted.ret, cause)?;
         let pairs = found.params.iter().zip(&wanted.params).map(|(x, y)| [x.0, y.0]);
         let differ: Vec<(usize, [Mode; 2])> = (0..).zip(pairs).filter(|(_, m)| m[0] != m[1]).collect();
         let (row, other) = (&found.effects, &wanted.effects);
