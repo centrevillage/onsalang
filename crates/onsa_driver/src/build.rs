@@ -191,6 +191,7 @@ fn build_stages(
         panic: settings.panic,
         provides_alloc: settings.provides_alloc,
         panic_messages: settings.panic_messages,
+        hot_section: settings.hot_section.clone(),
         locate: Some(Box::new(move |span: onsa_diag::Span| {
             let f = sources.file(span.file);
             (f.name().to_string(), f.line_col(span.start).line)
@@ -333,6 +334,7 @@ pub struct TargetSettings {
     pub panic: PanicMode,
     pub panic_messages: bool,
     pub provides_alloc: bool,
+    pub hot_section: Option<String>,
 }
 
 impl TargetSettings {
@@ -361,6 +363,7 @@ impl TargetSettings {
             platform,
             panic,
             panic_messages: t.panic_messages.as_ref().is_none_or(|b| b.value),
+            hot_section: t.memory.as_ref().and_then(|m| text(&m.value.hot_section)).map(str::to_owned),
             provides_alloc: t.provides.iter().any(|e| e.value == crate::manifest::table::ALLOC),
         })
     }
@@ -401,6 +404,34 @@ mod tests {
     use super::*;
     use crate::PackageInput;
     use onsa_core::LowerOptions;
+
+    /// §12.4: each instance carries its declaration's mark. A copy does not inherit it.
+    #[test]
+    fn hot_section_of_generic_associated_constants() {
+        let text = "[package]\nname = \"p\"\nedition = \"2026\"\n[export]\nprefix = \"p_\"\n\
+                    [targets.t]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n\
+                    [targets.t.memory]\nhot_section = \".data\"\n";
+        let src = "struct Row[const N: U32] { a: [U32; N] }
+impl[const N: U32] Row[N] {
+  @mem(hot)
+  const TABLE: [U32; 2] = [N, 0]
+}
+type A = Row[3]
+type B = Row[4]
+const COPY: [U32; 2] = A.TABLE
+@export
+pub fn f(i: U32) -> U32 { A.TABLE[i] + B.TABLE[i] + COPY[i] }
+";
+        let manifest =
+            crate::ManifestSource { path: MANIFEST.into(), text: text.into(), form: crate::ManifestForm::File };
+        let files = vec![crate::SourceFile { path: "a.onsa".into(), text: src.into() }];
+        let mut loaded =
+            Loaded::from_input(PackageInput { manifest: Some(manifest), files, ..Default::default() }).unwrap();
+        let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        let c = build_analyzed(&loaded, &analyzed, "t").unwrap().unit.source;
+        assert_eq!(c.matches("static __attribute__((section(\".data\")))").count(), 2, "{c}");
+        assert!(c.lines().any(|l| l.starts_with("static const ") && l.contains("COPY = ")), "{c}");
+    }
 
     #[test]
     fn size_limit_names_use_source_types() {
@@ -447,6 +478,7 @@ const BAD: I32 = 1 / 0
                 panic: PanicMode::Trap,
                 panic_messages: true,
                 provides_alloc: false,
+                hot_section: None,
             };
             guarded(&loaded, &analyzed, &settings, InterpRoots::Consts)
         };

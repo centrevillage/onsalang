@@ -678,6 +678,43 @@ fn value_init_negative_integer() {
     assert!(c.contains("static const int32_t m__C = INT32_C(-5);"), "{c}");
 }
 
+/// §12.4: only a selected section separates equal values, and only for aggregates.
+#[test]
+fn hot_section_groups_by_placement() {
+    let f = Types::float(FloatKind::F32);
+    let array = tys().1[2];
+    let mut m = one_fn(f, local(0, f), vec![]);
+    let mut values = Values::default();
+    let x = values.intern(&m, f, Scalar(0));
+    let table = values.intern(&m, array, values::ValueNode::Repeat(x, 4));
+    for (i, (ty, v)) in [(array, table), (array, table), (array, table), (f, x), (f, x)].into_iter().enumerate() {
+        let id = ConstId(i as u32);
+        let mut def = ConstDef::new(format!("m.K{i}"), ty, sp(), DefId(id.0), ConstInit::Expr(lit_f32(0.0)));
+        def.hot = i != 1 && i != 4;
+        m.consts.push(def);
+        m.settle(id, Outcome::Value(v));
+        let fun = &mut m.fns[0];
+        let l = LocalId(fun.locals.len() as u32);
+        fun.locals.push(Local::value(format!("v{i}"), ty));
+        let kind = StmtKind::Let(l, e(ty, ExprKind::Const(id)));
+        fun.body.as_mut().unwrap().stmts.push(Stmt { span: sp(), kind });
+    }
+    m.values = values;
+    let mut opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
+    let default = emit(&m, &opts).unwrap();
+    assert!(!default.source.contains("m__K1"));
+    opts.hot_section = Some(".data".into());
+    let c = emit(&m, &opts).unwrap().source;
+    assert_eq!(c.matches("static __attribute__((section(\".data\")))").count(), 1);
+    assert!(c.lines().any(|l| l.starts_with("static const ") && l.contains(" m__K1 = ")));
+    assert!(c.contains("static const float m__K3 = 0;"));
+    assert!(!c.contains("m__K2") && !c.contains("m__K4"));
+    assert_eq!(body_of_f(&c).matches("m__K0").count(), 2);
+    assert_eq!(body_of_f(&c).matches("m__K1").count(), 1);
+    m.consts.iter_mut().for_each(|d| d.hot = false);
+    assert_eq!(emit(&m, &opts).unwrap(), default);
+}
+
 #[test]
 fn value_init_groups_only_written_names_by_typed_root() {
     let f = Types::float(FloatKind::F32);

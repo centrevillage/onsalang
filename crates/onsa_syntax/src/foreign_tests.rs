@@ -409,7 +409,10 @@ fn the_rule_of_the_attributes_names_the_table() {
         .skip(1)
         .map(|s| s.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or(""))
         .collect();
-    let table: Vec<&str> = ATTRIBUTES.iter().map(|a| a.name).collect();
+    // §12.4 lists both `@mem(bulk)` and `@mem(hot)` for the same attribute.
+    let mut table: Vec<&str> = ATTRIBUTES.iter().map(|a| a.name).collect();
+    let mem = table.iter().position(|&name| name == crate::attrs::MEM).unwrap();
+    table.insert(mem, crate::attrs::MEM);
     assert_eq!(named, table);
     for id in [RowId::HashAttribute, RowId::HashAttributeNoCandidate, RowId::HashAttributeUnfixable] {
         assert!(crate::foreign::row(id).rule.ends_with(RULE), "{id:?}");

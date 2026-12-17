@@ -1,0 +1,92 @@
+// onsa.toml
+// [package]
+// name = "mem_hot_const_values"
+// edition = "2026"
+//
+// [targets.t]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// [targets.t.memory]
+// hot_section = ".data"
+// [test]
+// mode = "test"
+// spec = ["§12.4", "§6.6", "§6.5", "§4.5", "§15.3"]
+
+// W9-06 U2/t, S-612 (§12.4: `@mem(hot)` on a `const` changes no value or type, in a target with a `hot_section`; a copy takes no mark). Values by hand.
+
+struct P {
+  x: F32,
+  n: U32,
+}
+
+struct Rg[T] {
+  v: T,
+}
+
+@mem(hot)
+const SINE: [F32; 1024] = make_sine_table()
+@mem(hot)
+const COEFS: [F32; 3] = [0.25, 0.5, 0.25]
+const PLAIN: [F32; 3] = [0.25, 0.5, 0.25]
+@mem(hot)
+const ORIGIN: P = P { x: 1.5, n: 7 }
+@mem(hot)
+const PS: [P; 2] = [P { x: 1.0, n: 1 }, P { x: 2.0, n: 2 }]
+@mem(hot)
+const LIMIT: U32 = 48
+@mem(hot)
+const A: [U32; 2] = [3, 4]
+const B: [U32; 2] = A
+
+impl P {
+  @mem(hot)
+  const UNIT: P = P { x: 1.0, n: 1 }
+}
+
+impl[T: Int] Rg[T] {
+  @mem(hot)
+  const TOP: T = T.MAX
+}
+
+fn make_sine_table() -> [F32; 1024] {
+  var t: [F32; 1024] = [0.0; 1024]
+  t[1] = 0.5
+  t[1023] = 2.0
+  t
+}
+
+fn sum3(xs: Span[F32]) -> F32 {
+  xs[0] + xs[1] + xs[2]
+}
+
+pub flow pick(i: U32 at sample) -> F32 at sample {
+  COEFS[i] + SINE[i]
+}
+
+test "a marked const has the value of its initializer, as an unmarked one and a copy do" {
+  assert SINE[1] == 0.5
+  assert SINE[1023] == 2.0
+  assert COEFS == PLAIN
+  assert ORIGIN.x == 1.5
+  assert PS[1].x == 2.0
+  assert LIMIT == 48
+  assert B == A
+  assert P.UNIT.n == 1
+}
+
+test "a marked const is a Span argument, and a flow reads it by an index" {
+  assert sum3(COEFS) == 1.0
+  var s = pick.init(8.0)
+  let is: [U32; 3] = [0, 1, 2]
+  var o: [F32; 3] = [9.0; 3]
+  pick.process(inout s, is, inout o)
+  assert o == [0.25, 1.0, 0.25]
+}
+
+test "the const of a generic impl is marked in each instance" {
+  let a: I32 = Rg.TOP
+  let b: U8 = Rg.TOP
+  assert a == 2147483647
+  assert b == 255
+}

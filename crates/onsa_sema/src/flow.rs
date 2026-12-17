@@ -167,8 +167,7 @@ impl MemSite {
             }
         };
         let mut d = Diagnostic::new(stage, Code::E0818, attr.span, message).with_found(attr.span.text_in(text));
-        // Of a constant, `hot` is an E0005 until W9-06 takes it: no fix yet.
-        if let Some(v) = allowed.filter(|&v| v == BULK)
+        if let Some(v) = allowed
             && let [AttrArg::Path(p)] = attr.args.as_slice()
             && let [name] = p.segments.as_slice()
             && !matches!(name.name.as_str(), BULK | HOT)

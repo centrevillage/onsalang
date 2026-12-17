@@ -1,0 +1,24 @@
+// onsa.toml
+// [test]
+// spec = ["§12.4", "§6.5", "§6.6", "§18.1"]
+// fixes = 0
+
+// W9-06 U2/t, S-612 (§12.4: the value of `@mem(...)` on a `const` is `hot` and no other; `bulk`, no value and two values are E0818 with no candidate). One error in each unit; the marker is on the attribute.
+
+@mem(bulk)                                          //~ E0818
+const BULK: U32 = 1
+
+@mem                                                //~ E0818
+const NO_VALUE: U32 = 1
+
+@mem(hot, bulk)                                     //~ E0818
+const TWO_VALUES: U32 = 1
+
+struct S {
+  x: U32,
+}
+
+impl S {
+  @mem(bulk)                                        //~ E0818
+  const IN_IMPL: U32 = 1
+}

@@ -321,11 +321,19 @@ impl<'a> Parser<'a> {
             self.bump();
             return Err(e);
         }
-        self.check_attrs(&attrs, place, Some(self.peek_index()));
+        // A trait constant's place depends on whether it has an initializer (§6.5).
+        let trait_const = ctx == ItemCtx::Trait && t.kind == TokenKind::KwConst;
+        if !trait_const {
+            self.check_attrs(&attrs, place, Some(self.peek_index()));
+        }
         if let Some(word) = vis {
             self.judge_word(word, t.kind, ctx);
         }
-        parse(self, ctx)?;
+        if trait_const {
+            self.parse_const(ctx, &attrs)?;
+        } else {
+            parse(self, ctx)?;
+        }
         Ok(self.complete(m, NodeKind::Item))
     }
 
@@ -688,12 +696,17 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    pub(super) fn parse_const(&mut self, ctx: ItemCtx) -> PResult<()> {
+    pub(super) fn parse_const(&mut self, ctx: ItemCtx, attrs: &[SeenAttr]) -> PResult<()> {
+        let keyword = self.peek_index();
         let m = self.start(NodeKind::Const)?;
         self.expect(TokenKind::KwConst)?;
         self.parse_name(Declared::Constant, "constant name")?;
         self.expect(TokenKind::Colon)?;
         self.parse_type()?;
+        if ctx == ItemCtx::Trait {
+            let place = if self.at(TokenKind::Eq) { Place::Const } else { Place::Other("a constant without a value") };
+            self.check_attrs(attrs, place, Some(keyword));
+        }
         if self.eat(TokenKind::Eq).is_some() {
             self.parse_expr()?;
         } else if ctx != ItemCtx::Trait {

@@ -65,6 +65,7 @@ pub enum Field {
     Memory,
     Bind,
     Bulk,
+    HotSection,
     FastBudget,
     BulkBudget,
     Flow,
@@ -104,6 +105,8 @@ pub enum Rule {
     Prefix,
     /// The version of the embedded std (§15.3, S-83).
     StdVersion,
+    /// The name of the section for frequently read constants (§12.4).
+    HotSection,
     /// A number of bytes: 0 or more (S-827).
     Bytes,
     /// `major.minor.patch`: three numbers joined by `.` (§14.3, §15.3).
@@ -259,6 +262,7 @@ pub static ROWS: &[Row] = &[
     row(Table::Target, "memory", Field::Memory, Shape::Table(Table::Memory), Yes),
     row(Table::Target, "bind", Field::Bind, Shape::Table(Table::Bind), Yes).unsupported(Any, Feature::ManifestBind),
     row(Table::Memory, "bulk", Field::Bulk, Bool, Yes).unsupported(Unsupported::True, Feature::ManifestBulk),
+    row(Table::Memory, "hot_section", Field::HotSection, Str, Yes).with(Rule::HotSection),
     row(Table::Memory, "fast_budget", Field::FastBudget, Int, Yes)
         .with(Rule::Bytes)
         .unsupported(Any, Feature::ManifestBudgets),

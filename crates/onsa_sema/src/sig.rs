@@ -384,8 +384,15 @@ impl<'p> Sema<'p> {
             onsa_diag::internal::bug(Some(at.span), "a default that is no default item")
         };
         let ty_span = Some(cx.ast.ty(f.ty).span);
-        let kind =
-            DefKind::Const(ConstDef { ty, ty_span, value: Some(value), int_value: None, param: None, of_attr: None });
+        let kind = DefKind::Const(ConstDef {
+            ty,
+            ty_span,
+            value: Some(value),
+            int_value: None,
+            param: None,
+            of_attr: None,
+            hot: false,
+        });
         let (name, module, owner) = (f.name.name.clone(), cx.m, Some(cx.def));
         let span = at.span;
         self.add_def(Def { name, module, vis, span, name_span: span, kind, item: Some(item), owner, export: None })

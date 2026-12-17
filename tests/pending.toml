@@ -254,10 +254,3 @@ target = "tests/spec/negative/init_exit_latency_values.onsa"
 reasons = ["S-890"]
 until = "W10-08"
 note = "W9-03 U3: `@latency` の項の初期化式の関数の無い `return`・`?` の E0002（S-890）。今は `@latency` が無い属性の E0005。W10-08 が属性を入れる"
-
-[[pending]]
-kind = "spec-example"
-target = "§12.4 fb7a87f4: @mem(hot)"
-reasons = ["S-612"]
-until = "W9-06"
-note = "@mem(hot) の const の例。実装（W9-06）まで const の @mem は E0005"

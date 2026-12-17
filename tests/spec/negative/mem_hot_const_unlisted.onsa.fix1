@@ -1,0 +1,18 @@
+// onsa.toml
+// [test]
+// spec = ["§12.4", "§6.5", "§6.6", "§18.1"]
+// fixes = 1
+
+// W9-06 U2/t, S-612 (§12.4: a name that the list of `@mem` does not have is E0818 on a `const`, with one candidate (`hot`), as on a `let`).
+
+@mem(hot)                                         //~ E0818
+const SDRAM: U32 = 1
+
+struct S {
+  x: U32,
+}
+
+impl S {
+  @mem(hot)                                       //~ E0818
+  const IN_IMPL: U32 = 1
+}

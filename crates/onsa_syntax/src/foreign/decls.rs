@@ -330,7 +330,7 @@ pub(super) fn old_attribute(c: &Cursor) -> Option<(RowId, Hit)> {
             let (row, outer) =
                 if name == RELAXED { (RowId::RelaxedAttribute, FP) } else { (RowId::BulkAttribute, MEM) };
             // The places of the attribute of Onsa it is written as (§6.5).
-            if !crate::attrs::attribute(outer).is_some_and(|a| a.places.contains(&place)) {
+            if place == Place::Const || !crate::attrs::attribute(outer).is_some_and(|a| a.places.contains(&place)) {
                 return no_candidate();
             }
             // The name stays; the attribute is written around it (S-251).

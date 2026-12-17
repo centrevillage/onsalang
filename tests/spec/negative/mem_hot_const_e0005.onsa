@@ -1,0 +1,20 @@
+// onsa.toml
+// [test]
+// spec = ["§12.4", "§6.5", "§18.1"]
+// fixes = 0
+
+// W9-06 U2/t, S-612 (§6.5: the declaration of a `trait` const with no value is not a place of `@mem(hot)`, and the second `@mem(hot)` of one place is the same attribute twice: E0005, no candidate).
+
+trait NoValue {
+  @mem(hot)                                         //~ E0005
+  const ZERO: U32
+}
+
+trait NoValueToo {
+  @mem(hot)                                         //~ E0005
+  const ONE: F32
+}
+
+@mem(hot)
+@mem(hot)                                           //~ E0005
+const TWICE: U32 = 1

@@ -1419,6 +1419,7 @@ fn the_diagnostics_of_lowering_do_not_hang_on_the_pointer_width() {
         panic: onsa_backend_c::PanicMode::Reset,
         panic_messages: true,
         provides_alloc: false,
+        hot_section: None,
     };
     let reported = onsa_diag::stack::run(|| {
         cases

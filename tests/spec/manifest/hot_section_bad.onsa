@@ -1,0 +1,29 @@
+// onsa.toml
+// [package]
+// name = "hot_section_bad"
+// edition = "2026"
+// [targets.a]
+// kind = "source"
+// lang = "c"
+// [targets.a.memory]
+// hot_section = ""                             #~ E1103
+// [targets.b]
+// kind = "source"
+// lang = "c"
+// [targets.b.memory]
+// hot_section = 3                              #~ E1103
+// [targets.c]
+// kind = "source"
+// lang = "c"
+// [targets.c.memory]
+// hot_section = true                           #~ E1103
+// [targets.d]
+// kind = "source"
+// lang = "c"
+// hot_section = ".data"                        #~ E1102
+// [test]
+// spec = ["§15.3"]
+// mode = "check"
+// fixes = 0
+
+// W9-06 U2/t, S-612 (§15.3): `hot_section` of `[targets.<name>.memory]` is a string that is not empty (E1103 for "", a number and a boolean); in `[targets.<name>]` itself it is an unknown key (E1102).

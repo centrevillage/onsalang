@@ -329,6 +329,8 @@ pub struct ConstDef {
     /// attribute's owner): not an item, and of a type no `const` needs to
     /// have.
     pub of_attr: Option<AttrValue>,
+    /// The declaration carries `@mem(hot)` (§12.4).
+    pub hot: bool,
 }
 
 impl ConstDef {

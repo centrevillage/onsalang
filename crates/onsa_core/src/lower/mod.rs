@@ -1036,6 +1036,7 @@ impl<'a> Lowerer<'a> {
             }
         }
         let mut entry = ConstDef::new(name, ty, at, d, init);
+        entry.hot = c.hot;
         if c.is_param_number() {
             entry.kind = ConstKind::Param;
         } else if self.is_field_default(d) {

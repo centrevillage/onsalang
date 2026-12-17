@@ -18,6 +18,7 @@
 //
 // [targets.host.memory]
 // bulk = false
+// hot_section = ".data"
 // fast_budget = 262144                        #~ E0200 [host]
 // bulk_budget = 1048576                       #~ E0200 [host]
 //

@@ -703,7 +703,7 @@ pub static ROWS: &[Row] = &[
         phase: Phase::Syntax,
         code: Code::E0020,
         message: "`fast` is the default storage; `@mem(fast)` is not written",
-        rule: "`fast` is the default storage, so `@mem(fast)` is not written; only `@mem(bulk)` is (§12.4)",
+        rule: "`fast` is the default storage, so `@mem(fast)` is not written (§12.4)",
         detect: Detect::Read,
     },
     Row {

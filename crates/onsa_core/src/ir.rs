@@ -294,6 +294,8 @@ pub struct ConstDef {
     /// The declaration of all its instances, or the owning flow for Clock.
     pub decl: DefId,
     pub kind: ConstKind,
+    /// The declaration carries `@mem(hot)` (§12.4).
+    pub hot: bool,
     /// A runtime condition selects this clock expression (S-888).
     pub on_path: bool,
     body: ConstBody,
@@ -328,7 +330,16 @@ pub struct Deferred {
 
 impl ConstDef {
     pub fn new(name: String, ty: CTy, span: Span, decl: DefId, init: ConstInit) -> Self {
-        Self { name, ty, span, decl, kind: ConstKind::Declaration, on_path: false, body: ConstBody::Init(init) }
+        Self {
+            name,
+            ty,
+            span,
+            decl,
+            kind: ConstKind::Declaration,
+            hot: false,
+            on_path: false,
+            body: ConstBody::Init(init),
+        }
     }
 
     pub fn init(&self) -> Option<&ConstInit> {

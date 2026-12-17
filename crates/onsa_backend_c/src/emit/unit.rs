@@ -341,12 +341,12 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         }
     }
     // Only names actually written count. In id order the first is the
-    // representative of its whole (type, value) group (§6.6, S-918).
+    // representative of its whole (typed value, placement) group (§6.6, §12.4).
+    let group = |c| (m.const_value(c).unwrap(), hot_section(m, opts, c).is_some());
     let mut groups = HashMap::new();
     let mut representatives = Vec::new();
     for &c in &cx.consts_named {
-        let v = m.const_value(c).unwrap();
-        if *groups.entry(v).or_insert(c) == c {
+        if *groups.entry(group(c)).or_insert(c) == c {
             representatives.push(c);
         }
     }
@@ -369,7 +369,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             out.push_str(part);
         } else {
             let c = ConstId(part.parse().unwrap());
-            out.push_str(&cx.const_names[&groups[&m.const_value(c).unwrap()]]);
+            out.push_str(&cx.const_names[&groups[&group(c)]]);
         }
     }
     if !twins.is_empty() {
@@ -412,6 +412,12 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     })
 }
 
+/// Scalars can be folded away by the C compiler (§12.4).
+fn hot_section<'a>(m: &Module, opts: &'a EmitOptions, c: ConstId) -> Option<&'a str> {
+    let def = m.const_(c);
+    opts.hot_section.as_deref().filter(|_| def.hot && !m.tys.is_scalar(def.ty))
+}
+
 /// The C definitions of the `const`s `cs`, under their head.
 fn constants(cx: &mut Cx, cs: &[ConstId]) -> String {
     let mut out = String::new();
@@ -423,7 +429,12 @@ fn constants(cx: &mut Cx, cs: &[ConstId]) -> String {
         let def = cx.m.const_(*c);
         let ty = cx.names.name(def.ty);
         let init = value_init(cx, cx.m.const_value(*c).unwrap());
-        let _ = writeln!(out, "static const {ty} {} = {init};", cx.const_names[c]);
+        // A writable section cannot mix const and non-const objects.
+        let storage = match hot_section(cx.m, cx.opts, *c) {
+            Some(section) => format!("__attribute__((section({})))", c_string(section)),
+            None => "const".into(),
+        };
+        let _ = writeln!(out, "static {storage} {ty} {} = {init};", cx.const_names[c]);
     }
     out.push('\n');
     out

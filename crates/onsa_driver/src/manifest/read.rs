@@ -208,6 +208,7 @@ impl<'s> Reader<'s> {
             memory: f.take(Field::Memory).map(|g| {
                 self.table(g, |f| ManifestMemory {
                     bulk: f.take(Field::Bulk).map(Got::bool),
+                    hot_section: f.take(Field::HotSection).map(Got::str),
                     fast_budget: f.take(Field::FastBudget).map(Got::int),
                     bulk_budget: f.take(Field::BulkBudget).map(Got::int),
                 })
@@ -370,6 +371,9 @@ impl<'s> Reader<'s> {
                 format!("`\"{v}\"` is not a version"),
                 vec!["a version is `major.minor.patch`: three numbers joined by `.` (§14.3)".to_string()],
             ),
+            (Rule::HotSection, Typed::Str(v)) if v.is_empty() => {
+                (format!("`{path}` is empty"), vec!["a section name must be a nonempty string (§15.3)".to_string()])
+            }
             (Rule::Bytes, Typed::Int(n)) if *n < 0 => (
                 format!("`{path}` is `{n}`, not a number of bytes"),
                 vec!["a number of bytes is 0 or more".to_string()],
@@ -883,7 +887,7 @@ mod tests {
         );
         assert_eq!(notes[1], "the keys of `package` are `name`, `edition`");
         assert!(notes[3].starts_with("the keys of `targets.t` are `kind`, `platform`, `lang`, `fp`,"), "{}", notes[3]);
-        assert_eq!(notes[4], "the keys of `targets.t.memory` are `bulk`, `fast_budget`, `bulk_budget`");
+        assert_eq!(notes[4], "the keys of `targets.t.memory` are `bulk`, `hot_section`, `fast_budget`, `bulk_budget`");
         assert_eq!(notes[7], "the keys of `plugin.au` are `subtype`, `manufacturer`");
         for d in &r.diagnostics {
             assert!(d.fixes.is_empty() && d.notes.len() == 1 && d.notes[0].span.is_none(), "{d:?}");

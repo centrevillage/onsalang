@@ -713,14 +713,17 @@ impl<'p> Sema<'p> {
         let Some(cx) = cx else { return };
         let Some(item) = self.a.def(id).item.map(|i| cx.ast.item(i)) else { return };
         let ItemKind::Const(c) = item_kind(&item.kind) else { return };
-        if let Some(attr) = item.attrs.first()
-            && let Some(d) = crate::flow::MemSite::Const.error(attr, cx.text)
-        {
-            self.report(id, d);
-        }
+        let hot = item.attrs.first().is_some_and(|attr| {
+            if let Some(d) = crate::flow::MemSite::Const.error(attr, cx.text) {
+                self.report(id, d);
+                return false;
+            }
+            true
+        });
         let ty = self.lower_type(&cx, c.ty);
         let param = c.value.and_then(|v| self.param_value(&cx, v));
         if let DefKind::Const(cd) = &mut self.a.defs[id.0 as usize].kind {
+            cd.hot = hot;
             (cd.ty, cd.ty_span, cd.param) = (ty, Some(cx.ast.ty(c.ty).span), param);
         }
         // The heading of its `impl`, which a constant expression may read

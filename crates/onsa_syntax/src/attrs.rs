@@ -20,7 +20,7 @@ pub const REPR: &str = "repr";
 pub const FP: &str = "fp";
 /// `@param(…)`: the metadata of an input of a flow (§11.7).
 pub const PARAM: &str = "param";
-/// `@mem(bulk)`: the storage of a delay line (§12.4).
+/// `@mem(…)`: the storage of a delay line or a constant (§12.4).
 pub const MEM: &str = "mem";
 /// `@export`: the item goes out on the C ABI (§14.2).
 pub const EXPORT: &str = "export";
@@ -104,7 +104,7 @@ pub static ATTRIBUTES: &[Attribute] = &[
         ],
     },
     Attribute { name: PARAM, places: &[Place::FlowInput], args: Args::Free, unset: &[] },
-    Attribute { name: MEM, places: &[Place::Let], args: Args::Free, unset: &[] },
+    Attribute { name: MEM, places: &[Place::Let, Place::Const], args: Args::Free, unset: &[] },
     Attribute { name: EXPORT, places: &[Place::Fn, Place::Flow], args: Args::None, unset: &[] },
 ];
 
@@ -191,7 +191,7 @@ pub struct Written<'a> {
 /// [`ATTRIBUTES`].
 macro_rules! attributes_rule {
     () => {
-        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` on an input of a flow, `@mem(bulk)` on a `let` and `@export` on a fn or a flow of the top level, and no others (§6.5)"
+        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` on an input of a flow, `@mem(bulk)` on a `let`, `@mem(hot)` on a constant with a value and `@export` on a fn or a flow of the top level, and no others (§6.5)"
     };
 }
 pub(crate) use attributes_rule;
@@ -212,11 +212,6 @@ pub fn check(file: FileId, text: &str, w: &Written, place: Place) -> Option<Diag
     let Some(a) = attribute(w.name) else {
         return Some(error(format!("there is no attribute `@{}`", w.name)));
     };
-    // Until W9-06, keep the E0005 of `@mem(hot)` on a constant. Its
-    // other values go to the E0818 of §12.4.
-    if place == Place::Const && w.name == MEM && !matches!(w.value, Some((_, HOT))) {
-        return None;
-    }
     if !a.places.contains(&place) {
         return Some(error(format!(
             "`@{}` cannot be attached to {}; it goes on {}",

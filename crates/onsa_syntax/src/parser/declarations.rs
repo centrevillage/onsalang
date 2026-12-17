@@ -127,7 +127,7 @@ pub(super) const DECLARATIONS: &[Declaration] = &[
     Declaration {
         keyword: TokenKind::KwConst,
         node: NodeKind::Const,
-        parse: |p, c| p.parse_const(c),
+        parse: |p, c| p.parse_const(c, &[]),
         places: CONST_PLACES,
     },
     Declaration { keyword: TokenKind::KwUse, node: NodeKind::Use, parse: |p, c| p.parse_use(c), places: TOP },

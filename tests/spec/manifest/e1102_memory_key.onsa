@@ -21,5 +21,5 @@
 // spec = ["§15.3"]
 // fixes = 0
 
-// E1102: a key that `[targets.<name>.memory]` does not list (`bulk`, `fast_budget`, `bulk_budget`) is
+// E1102: a key that `[targets.<name>.memory]` does not list (`bulk`, `hot_section`, `fast_budget`, `bulk_budget`) is
 // reported at its line (§15.3, §18.1; S-99).

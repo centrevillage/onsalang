@@ -237,8 +237,15 @@ impl<'p> Sema<'p> {
     ) -> DefId {
         let span = cx.ast.expr(value).span;
         let of_attr = Some(AttrValue::Param(key));
-        let kind =
-            DefKind::Const(ConstDef { ty, ty_span: None, value: Some(value), int_value: None, param: None, of_attr });
+        let kind = DefKind::Const(ConstDef {
+            ty,
+            ty_span: None,
+            value: Some(value),
+            int_value: None,
+            param: None,
+            of_attr,
+            hot: false,
+        });
         let (name, module, item) = (format!("__param_{input}_{}", key.name()), cx.m, self.a.def(flow).item);
         self.add_def(Def {
             name,

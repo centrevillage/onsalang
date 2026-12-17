@@ -199,6 +199,7 @@ impl<'p> Sema<'p> {
                     int_value: None,
                     param: None,
                     of_attr: None,
+                    hot: false,
                 }),
                 Generated::Fn(which) => DefKind::Fn(FnDef {
                     generics: Vec::new(),
@@ -579,7 +580,8 @@ impl<'p> Sema<'p> {
             self.fill_struct(flow, FlowTy::In, fs);
         }
         let u32 = self.a.types.int(IntKind::U32);
-        let size = ConstDef { ty: u32, ty_span: None, value: None, int_value: None, param: None, of_attr: None };
+        let size =
+            ConstDef { ty: u32, ty_span: None, value: None, int_value: None, param: None, of_attr: None, hot: false };
         for g in [Generated::Size, Generated::BulkSize] {
             self.fill_generated(flow, g, DefKind::Const(size.clone()));
         }

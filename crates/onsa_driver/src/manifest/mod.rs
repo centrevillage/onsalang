@@ -93,11 +93,11 @@ pub struct ManifestTarget {
     pub build_diagnostics: Vec<Diagnostic>,
 }
 
-/// `[targets.<name>.memory]` (§12.4, §15.3): checked by every command, and
-/// not used yet (W9-05, W9-06).
+/// `[targets.<name>.memory]` (§12.4, §15.3): checked by every command.
 #[derive(Debug, Default, Clone)]
 pub struct ManifestMemory {
     pub bulk: Option<Spanned<bool>>,
+    pub hot_section: Option<Spanned<String>>,
     /// Bytes, 0 or more.
     pub fast_budget: Option<Spanned<i64>>,
     pub bulk_budget: Option<Spanned<i64>>,

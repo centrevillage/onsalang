@@ -153,6 +153,8 @@ pub struct EmitOptions {
     pub provides_alloc: bool,
     /// `panic_messages = false` strips the message strings (spec §9.2).
     pub panic_messages: bool,
+    /// The section for constants marked `@mem(hot)` (§12.4).
+    pub hot_section: Option<String>,
     /// Maps a span to `(file, line)` for panic locations; absent → `("", 0)`.
     pub locate: Option<Locator>,
     /// The compiler flags of the target (spec §13.4), for the first comment
@@ -170,6 +172,7 @@ impl Default for EmitOptions {
             panic: PanicMode::Trap,
             provides_alloc: false,
             panic_messages: true,
+            hot_section: None,
             locate: None,
             cflags: FP_CFLAGS.iter().map(|f| f.to_string()).collect(),
         }
@@ -200,6 +203,7 @@ impl std::fmt::Debug for EmitOptions {
             .field("panic", &self.panic)
             .field("provides_alloc", &self.provides_alloc)
             .field("panic_messages", &self.panic_messages)
+            .field("hot_section", &self.hot_section)
             .field("cflags", &self.cflags)
             .finish()
     }
