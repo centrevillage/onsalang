@@ -21,6 +21,12 @@ pub(super) fn table(m: &Module) -> R<()> {
         }
         let of_its_kind = match *k {
             TyKind::Struct(id) => matches!(def(id), Some(TypeDefKind::Struct { .. } | TypeDefKind::Opaque)),
+            // Only a split state has both the handle and its bulk record.
+            TyKind::Ref(id) => matches!(def(id), Some(TypeDefKind::Struct { .. })) && m.flows.iter().any(|fl| {
+                fl.states.iter().any(|(t, _)| *t == id) && fl.states.iter().any(|(t, _)| {
+                    matches!(def(*t), Some(TypeDefKind::Struct { fields }) if fields.first().is_some_and(|f| f.1.index() == i))
+                })
+            }),
             TyKind::Enum(id) => matches!(def(id), Some(TypeDefKind::Enum { .. })),
             _ => true,
         };

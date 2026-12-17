@@ -267,7 +267,7 @@ impl<'m> Env<'m> {
 
     /// The length the values of the field `i` of a value of `base` are below ([`tables::below`]).
     pub fn below(&self, base: CTy, i: u32) -> Option<u32> {
-        let Ok(&TyKind::Struct(t)) = self.parts.kind(base) else { return None };
+        let Ok(&(TyKind::Struct(t) | TyKind::Ref(t))) = self.parts.kind(base) else { return None };
         self.tables.below.get(&(t, i)).copied()
     }
 
@@ -690,6 +690,7 @@ impl<'m> Env<'m> {
             | ExprKind::Payload { .. }
             | ExprKind::Build { .. }
             | ExprKind::Move(_)
+            | ExprKind::RefOf(_)
             | ExprKind::Dup(_)
             | ExprKind::Panic { .. } => None,
         }

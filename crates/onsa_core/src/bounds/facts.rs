@@ -215,7 +215,10 @@ pub(super) fn targets(t: &Table, parts: Parts<'_>, w: Wrote<'_>, f: &mut dyn FnM
 fn holds(parts: Parts<'_>, ty: CTy) -> bool {
     matches!(
         parts.kind(ty),
-        Ok(TyKind::Int(IntKind::U8 | IntKind::U16 | IntKind::U32) | TyKind::Struct(_) | TyKind::Tuple(_))
+        Ok(TyKind::Int(IntKind::U8 | IntKind::U16 | IntKind::U32)
+            | TyKind::Struct(_)
+            | TyKind::Ref(_)
+            | TyKind::Tuple(_))
     )
 }
 

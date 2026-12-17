@@ -164,6 +164,9 @@ impl<'a> Dumper<'a> {
                 self.ty(*e);
                 self.out.push(']');
             }
+            TyKind::Ref(id) => {
+                let _ = write!(self.out, "ref {}", self.type_ref_name(*id));
+            }
             TyKind::Buf(e) => {
                 self.out.push_str("Buf[");
                 self.ty(*e);
@@ -582,12 +585,19 @@ impl<'a> Dumper<'a> {
         self.out.push(']');
     }
 
+    fn field(&mut self, base: Result<CTy, NoPart>, i: u32) {
+        let kind = base.ok().and_then(|t| self.m.tys.kinds().get(t.index()));
+        let dot = if matches!(kind, Some(TyKind::Ref(_))) { "->" } else { "." };
+        let _ = write!(self.out, "{dot}{i}");
+    }
+
     fn place(&mut self, p: &Place) {
         match p {
             Place::Local(l) => self.local(*l),
             Place::Field(b, i) => {
                 self.place(b);
-                let _ = write!(self.out, ".{i}");
+                let parts = Parts { tys: &self.m.tys, types: &self.m.types };
+                self.field(parts.place(self.locals, b), *i);
             }
             Place::Index(b, i, _, bounds) => {
                 self.place(b);
@@ -757,7 +767,7 @@ impl<'a> Dumper<'a> {
             }
             ExprKind::Field { base, index } => {
                 self.expr(base);
-                let _ = write!(self.out, ".{index}");
+                self.field(Ok(base.ty), *index);
             }
             ExprKind::Index { base, index, bounds } => {
                 self.expr(base);
@@ -897,6 +907,10 @@ impl<'a> Dumper<'a> {
             }
             ExprKind::Move(p) => {
                 self.out.push_str("move ");
+                self.place(p);
+            }
+            ExprKind::RefOf(p) => {
+                self.out.push_str("ref ");
                 self.place(p);
             }
             ExprKind::Dup(p) => {

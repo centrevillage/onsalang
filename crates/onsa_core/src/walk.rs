@@ -106,6 +106,8 @@ pub enum PlaceRole {
     /// Named by an `Alias` statement: its indices are read there, and it is
     /// used later through the alias.
     Alias,
+    /// Address taken by a `RefOf`.
+    RefOf,
     /// Its value taken by a `Move`, which leaves it gone.
     Move,
     /// Its value copied by a `Dup`.
@@ -246,6 +248,7 @@ macro_rules! lists {
                 ExprKind::Exits { arms } => arms.$iter().for_each(|b| f($child::Block(b, Scope::Opens, Conditional))),
                 ExprKind::Build { body, .. } => f($child::Block(body, Scope::Opens, Eval::Loop)),
                 ExprKind::Move(p) => f($child::Place(p, PlaceRole::Move)),
+                ExprKind::RefOf(p) => f($child::Place(p, PlaceRole::RefOf)),
                 ExprKind::Dup(p) => f($child::Place(p, PlaceRole::Dup)),
                 ExprKind::Panic { shown, .. } => {
                     shown.$iter().for_each(|x| f($child::Expr(x, Eval::Observed, Role::Read)))
@@ -501,6 +504,7 @@ pub fn shape(e: &Expr) -> Shape {
         | ExprKind::Tag(_)
         | ExprKind::Payload { .. }
         | ExprKind::Move(_)
+        | ExprKind::RefOf(_)
         | ExprKind::Dup(_)
         | ExprKind::Panic { .. }
         | ExprKind::FnRef(_)
@@ -554,6 +558,7 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         | ExprKind::Block(_)
         | ExprKind::Build { .. }
         | ExprKind::Move(_)
+        | ExprKind::RefOf(_)
         | ExprKind::Dup(_)
         | ExprKind::Panic { .. }
         | ExprKind::FnRef(_)
@@ -594,6 +599,7 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::Block(_)
         | ExprKind::Build { .. }
         | ExprKind::Move(_)
+        | ExprKind::RefOf(_)
         | ExprKind::Dup(_)
         | ExprKind::Panic { .. }
         | ExprKind::FnRef(_)
@@ -700,7 +706,9 @@ pub fn stmt_written(s: &Stmt) -> Option<&Place> {
 /// call writes and of V-21.
 pub fn expr_written(e: &Expr) -> Option<&Place> {
     match &e.kind {
-        ExprKind::Move(p) => Some(p),
+        // Count the whole bulk argument: writes via the result's pointer
+        // have the result as their root, not this parameter (V-29).
+        ExprKind::Move(p) | ExprKind::RefOf(p) => Some(p),
         _ => None,
     }
 }

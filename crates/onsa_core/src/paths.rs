@@ -125,7 +125,7 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Build { .. } | ExprKind::Panic { .. } => None,
         ExprKind::Exits { .. } => None,
         // Its place is a child of a place ([`reads`]).
-        ExprKind::Move(_) | ExprKind::Dup(_) => None,
+        ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::RefOf(_) => None,
     }
 }
 
@@ -283,19 +283,19 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
             ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => {}
             ExprKind::Cast(_) | ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {}
             ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::SpanOf(_) => {}
-            ExprKind::Tag(_) | ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::Panic { .. } => {}
+            ExprKind::Tag(_) | ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::RefOf(_) | ExprKind::Panic { .. } => {}
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. } | ExprKind::Block(_) => {}
         }
     }
 }
 
 /// The place node `e` reads whole, and whether it is gone after: of a
-/// `Move` (gone) and of a `Dup` (W8-04). The one choice of [`reads`] and of
+/// `Move` (gone) and of a `Dup` or a `RefOf`. The one choice of [`reads`] and of
 /// the reads the normalization keeps (`Walk::node`, D-15).
 pub fn whole(e: &Expr) -> Option<(&Place, bool)> {
     match &e.kind {
         ExprKind::Move(p) => Some((p, true)),
-        ExprKind::Dup(p) => Some((p, false)),
+        ExprKind::Dup(p) | ExprKind::RefOf(p) => Some((p, false)),
         _ => None,
     }
 }

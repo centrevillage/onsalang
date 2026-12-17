@@ -74,6 +74,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             | ExprKind::Block(_)
             | ExprKind::Build { .. }
             | ExprKind::Move(_)
+            | ExprKind::RefOf(_)
             | ExprKind::Dup(_)
             | ExprKind::Panic { .. }
             | ExprKind::FnRef(_)

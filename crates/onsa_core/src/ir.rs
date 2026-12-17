@@ -90,6 +90,8 @@ pub enum TyKind {
     Closure(Box<FnSig>),
     /// Heap buffer; interpreter only in phase 1 (D-08).
     Buf(CTy),
+    /// The pointer to the bulk struct of a split flow state (§12.4).
+    Ref(TypeId),
 }
 
 impl TyKind {
@@ -880,7 +882,8 @@ impl<'m> Parts<'m> {
 
     pub fn field(self, base: CTy, i: u32) -> Result<CTy, NoPart> {
         match self.kind(base)? {
-            TyKind::Struct(id) => match &self.types.get(id.0 as usize).ok_or(NoPart::Type(*id))?.kind {
+            TyKind::Struct(id) | TyKind::Ref(id) => match &self.types.get(id.0 as usize).ok_or(NoPart::Type(*id))?.kind
+            {
                 TypeDefKind::Struct { fields } => fields.get(i as usize).map(|f| f.1).ok_or(NoPart::Field),
                 TypeDefKind::Opaque => Err(NoPart::Opaque),
                 TypeDefKind::Enum { .. } => Err(NoPart::EnumField),
@@ -1247,6 +1250,8 @@ pub enum ExprKind {
     /// A copy of the value of a place of a type not Copy that is Dup (V-12):
     /// of a `RefCount` type, none in phase 1.
     Dup(Place),
+    /// The address of the bulk storage supplied to `init`.
+    RefOf(Place),
     /// Abort (§9.2); has whatever type the context needs.
     Panic {
         msg: MsgId,

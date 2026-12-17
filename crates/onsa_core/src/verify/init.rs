@@ -115,7 +115,7 @@ impl<'a> V<'a> {
         };
         let Some((mut keys, t)) = self.keys(base, s, loops, used)? else { return Ok(None) };
         let (key, ty) = match (p, self.kind(t)?) {
-            (Place::Field(_, k), TyKind::Struct(id)) => {
+            (Place::Field(_, k), TyKind::Struct(id) | TyKind::Ref(id)) => {
                 (Key::Field(*k), self.struct_fields(*id)?.get(*k as usize).map(|f| f.1))
             }
             (Place::Index(_, i, ..), &TyKind::Array(e, n)) => {
@@ -132,10 +132,15 @@ impl<'a> V<'a> {
     /// array of them each element; else `at` is left at the first one not.
     fn covered(&self, at: &mut Vec<Key>, t: CTy, (written, records): (&HashSet<Vec<Key>>, &Records)) -> R<bool> {
         let record = |t: CTy| match self.kind(t) {
-            Ok(TyKind::Struct(r)) => records.get(r).map(|fields| (*r, *fields)),
+            Ok(TyKind::Struct(r) | TyKind::Ref(r)) => records.get(r).map(|fields| (*r, *fields)),
             _ => None,
         };
-        if written.contains(at) {
+        // Setting the pointer does not initialize the fields it points at.
+        if matches!(self.kind(t)?, TyKind::Ref(_)) {
+            if !written.contains(at) {
+                return Ok(false);
+            }
+        } else if written.contains(at) {
             return Ok(true);
         }
         let all = match (self.kind(t)?, record(t)) {

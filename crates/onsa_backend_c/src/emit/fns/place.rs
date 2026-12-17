@@ -18,6 +18,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     pub(super) fn field_access(&mut self, (base, ptr): &Base, base_ty: CTy, index: u32) -> R<String> {
         let dot = if *ptr { format!("{base}->") } else { format!("{base}.") };
         match self.kind(base_ty) {
+            TyKind::Ref(_) => Err(internal("field through a bulk pointer")),
             TyKind::Tuple(_) => Ok(format!("{dot}f{index}")),
             TyKind::Struct(id) => {
                 let (fname, _) = self.cx.fields(*id).get(index as usize).ok_or_else(|| internal("field index"))?;

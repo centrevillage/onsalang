@@ -176,14 +176,16 @@ impl<'m> Interp<'m> {
     }
 
     pub(super) fn project_field(&self, mut r: PlaceRef, i: u32, span: Span) -> R<PlaceRef> {
-        let ok = self.peek(&r, span, |v| match v {
-            Leaf::Val(Value::Struct(fs)) | Leaf::Val(Value::Tuple(fs)) | Leaf::Val(Value::Enum { fields: fs, .. }) => {
-                (i as usize) < fs.len()
+        if let Some(target) = self.peek(&r, span, |v| match v {
+            Leaf::Val(Value::Ref(p)) => Some(p.clone()),
+            Leaf::Val(Value::Struct(fs) | Value::Tuple(fs) | Value::Enum { fields: fs, .. })
+                if (i as usize) < fs.len() =>
+            {
+                None
             }
-            _ => false,
-        })?;
-        if !ok {
-            internal(span, "field projection on a non-aggregate");
+            _ => internal(span, "field projection on a non-aggregate"),
+        })? {
+            r = target;
         }
         r.projs.push(Proj::Field(i));
         Ok(r)

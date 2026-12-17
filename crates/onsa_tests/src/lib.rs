@@ -172,6 +172,9 @@ fn marker_options(rest: &str) -> Result<(Option<u32>, Option<Vec<String>>), Stri
 }
 
 #[cfg(test)]
+mod bulk_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

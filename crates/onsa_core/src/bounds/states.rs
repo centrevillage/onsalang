@@ -46,7 +46,7 @@ impl Written {
     /// A write of the values `iv` to the field `i` of a value of `base`, of
     /// no value counted of none.
     pub(super) fn write(&mut self, parts: Parts<'_>, base: Result<CTy, NoPart>, i: u32, iv: Option<Iv>) {
-        let Ok(&TyKind::Struct(t)) = base.and_then(|b| parts.kind(b)) else { return };
+        let Ok(&(TyKind::Struct(t) | TyKind::Ref(t))) = base.and_then(|b| parts.kind(b)) else { return };
         if let Some(w) = self.0.get_mut(&(t, i)) {
             w.1 = w.1.zip(iv).map(|(h, iv)| h.max(iv.hi));
         }

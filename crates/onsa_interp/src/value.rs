@@ -137,6 +137,7 @@ pub enum Value {
     Span(SpanRef),
     /// The slot holds a `Value::Array`, or `Freed` once the `Buf` is dropped.
     Buf(Slot),
+    Ref(crate::place::PlaceRef),
     Fn(FnId),
     /// A value of a `Closure` type: the function and its captures, given
     /// after the arguments of a call of it (`FnDef::env`); of `AsClosure`, none.
@@ -321,6 +322,7 @@ pub fn zero(m: &Module, ty: CTy, at: Option<Span>) -> Value {
                 _ => onsa_diag::internal::bug(at, "the zero value of an enum type whose definition is not an enum"),
             },
             TyKind::Span(e) => Value::Span(SpanRef { root: empty(e), projs: Vec::new(), start: 0, len: 0 }),
+            TyKind::Ref(_) => Value::Unset,
             TyKind::Buf(e) => Value::Buf(empty(e)),
             TyKind::FnPtr(_) => Value::Fn(FnId(u32::MAX)),
             TyKind::Closure(_) => Value::Closure { fn_: FnId(u32::MAX), caps: Rc::new([]) },
@@ -396,6 +398,7 @@ pub fn show(v: &Value) -> String {
             format!("#{tag}({})", fields.iter().map(show).collect::<Vec<_>>().join(", "))
         }
         Value::Span(s) => format!("Span[{}..{}]", s.start, s.start + s.len),
+        Value::Ref(_) => "<ref>".into(),
         Value::Buf(b) => format!("Buf[{}]", b.borrow().f32_samples().map(|v| v.len()).unwrap_or(0)),
         Value::Fn(f) | Value::Closure { fn_: f, .. } => format!("fn#{}", f.0),
         Value::Freed => "<freed>".into(),

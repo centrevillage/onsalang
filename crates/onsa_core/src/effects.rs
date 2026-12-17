@@ -53,7 +53,7 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
         | ExprKind::Cmp { .. } => Own::Pure,
         // Taking or copying a value is no effect to observe (V-11 sees a use
         // of a place gone); its place is a child.
-        ExprKind::Move(_) | ExprKind::Dup(_) => Own::Pure,
+        ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::RefOf(_) => Own::Pure,
         // `-MIN`; of a float, IEEE.
         ExprKind::Unary(UnOp::Neg, _) if tys.is_int(e.ty) => Own::Panics,
         ExprKind::Unary(..) => Own::Pure,

@@ -219,6 +219,7 @@ fn value_kind(v: &Value) -> String {
         Value::Struct(_) => "a struct".into(),
         Value::Enum { .. } => "an enum".into(),
         Value::Span(_) => "a `Span`".into(),
+        Value::Ref(_) => "a bulk pointer".into(),
         Value::Buf(_) => "a `Buf`".into(),
         Value::Fn(_) | Value::Closure { .. } => "a function".into(),
         Value::Freed => "the storage of a `Buf` dropped".into(),

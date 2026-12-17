@@ -57,6 +57,10 @@ fn code(m: &Module, t: CTy, out: &mut String) {
             let name = &m.ty(*id).name;
             out.push_str(&format!("N{}_{name}", name.len()));
         }
+        TyKind::Ref(id) => {
+            let name = &m.ty(*id).name;
+            out.push_str(&format!("Ref_N{}_{name}", name.len()));
+        }
         TyKind::Span(e) => {
             out.push_str("Span_");
             code(m, *e, out);

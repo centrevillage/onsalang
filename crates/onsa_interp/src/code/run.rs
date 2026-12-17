@@ -251,7 +251,10 @@ impl<'i, 'm> Run<'i, 'm> {
             PlaceOp::Temporary(e) => push!(
                 self,
                 match &e.kind {
-                    E::Field { index, .. } => Interp::field_value(self.pop(), *index, e.span)?,
+                    E::Field { index, .. } => match self.pop() {
+                        Value::Ref(p) => self.it.read(&self.it.project_field(p, *index, e.span)?, e.ty, e.span)?,
+                        v => Interp::field_value(v, *index, e.span)?,
+                    },
                     E::Payload { tag, index, .. } => Interp::payload_value(self.pop(), *tag, *index, e.span)?,
                     E::Index { index, bounds, .. } => {
                         let i = int_of(&self.pop(), IntKind::U32, index.span) as u32;
@@ -260,6 +263,7 @@ impl<'i, 'm> Run<'i, 'm> {
                     _ => unreachable!(),
                 }
             ),
+            PlaceOp::RefOf => push!(self, Value::Ref(self.addr())),
             PlaceOp::Read(e) => {
                 push!(self, self.it.read(&self.addr(), e.ty, e.span)?);
                 if let E::Move(p) = &e.kind {

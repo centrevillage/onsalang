@@ -42,6 +42,7 @@ pub(super) fn form(s: Shape) -> Measure {
 pub(super) fn shape(k: &TyKind) -> Option<Shape> {
     match k {
         TyKind::Unit => Some(Shape::Unit),
+        TyKind::Ref(_) => None,
         TyKind::Tuple(_) => Some(Shape::Tuple),
         TyKind::Array(..) => Some(Shape::Array),
         TyKind::Span(_) | TyKind::Buf(_) => Some(Shape::Applied),

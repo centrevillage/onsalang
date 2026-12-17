@@ -238,7 +238,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
     let held = |f: TyFacts| TyFacts { leaves: f.leaves.max(1), ..f };
     match m.tys.kind(t) {
         TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Unit | TyKind::Char => leaf,
-        TyKind::FnPtr(_) => pointer,
+        TyKind::FnPtr(_) | TyKind::Ref(_) => pointer,
         TyKind::Array(e, n) => {
             let f = m.facts(*e);
             TyFacts {

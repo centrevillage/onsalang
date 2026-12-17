@@ -293,6 +293,10 @@ impl<'m> Translation<'_, 'm> {
             E::Block(b) => return self.todo.push(WBlock(b, true)),
             E::IfExpr { cond, then, else_ } => return self.branch(cond, then, else_, true),
             E::Logic { .. } | E::Switch { .. } | E::Exits { .. } | E::Build { .. } => return self.control(e),
+            E::RefOf(p) => {
+                self.todo.push(WPlace(p, e.span));
+                Op::Place(PlaceOp::RefOf)
+            }
             E::Move(p) | E::Dup(p) => {
                 self.todo.push(WPlace(p, e.span));
                 Op::Place(PlaceOp::Read(e))

@@ -338,7 +338,7 @@ impl Layouts {
             TyKind::Bool | TyKind::Unit => word(1),
             TyKind::Float(FloatKind::F32) | TyKind::Char => word(4),
             TyKind::Float(FloatKind::F64) => word(8),
-            TyKind::FnPtr(_) | TyKind::Buf(_) => word(ptr),
+            TyKind::FnPtr(_) | TyKind::Buf(_) | TyKind::Ref(_) => word(ptr),
             TyKind::Span(_) | TyKind::Closure(_) => Extent { size: 2 * u64::from(ptr), align: ptr },
             TyKind::Array(e, n) => {
                 let e = self.of[e.index()];

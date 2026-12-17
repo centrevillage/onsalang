@@ -168,6 +168,10 @@ impl<'a> V<'a> {
                 self.read_local(*l, "written")?;
                 self.writable(*l)
             }
+            (Place::Local(l), PlaceRole::RefOf) => {
+                self.read_local(*l, "addressed")?;
+                self.writable(*l)
+            }
             (Place::Local(l), PlaceRole::Alias) => self.read_local(*l, "named by an alias").map(|_| ()),
             (Place::Local(l), PlaceRole::Move) => self.read_local(*l, "moved").map(|_| ()),
             (Place::Local(l), PlaceRole::Dup) => self.read_local(*l, "copied").map(|_| ()),
@@ -497,6 +501,12 @@ impl<'a> V<'a> {
                 if let Some(m) = bad {
                     return Err(self.err(Rule::V34, m));
                 }
+            }
+            ExprKind::RefOf(p) => {
+                let TyKind::Ref(id) = self.kind(ty)? else {
+                    return Err(self.err(Rule::V01, "a `ref` of non-pointer type"));
+                };
+                self.is(&TyKind::Struct(*id), self.place_ty(p)?, "ref")?;
             }
             // V-12: what a `Move` takes is not Copy, what a `Dup` copies is
             // of a `RefCount` type.

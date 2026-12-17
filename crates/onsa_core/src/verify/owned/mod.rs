@@ -667,6 +667,7 @@ impl V<'_> {
         let what = match role {
             PlaceRole::Write => "the root of a write",
             PlaceRole::Alias => "named by an alias",
+            PlaceRole::RefOf => "addressed",
             PlaceRole::Move => "moved",
             PlaceRole::Dup => "copied",
             PlaceRole::Drop => "dropped",
