@@ -7,6 +7,8 @@
 // none is shown for a function value or for the associated constant of an `impl` with a parameter). Worked out by hand: F64 uses the exponent from 1.0e21 up and below 1.0e-7 (9.999999999999998e-8 and 1.0e21 - 131072.0 are the doubles just under them),
 // a computed value keeps its own type (F32 0.1 + 0.2 is 0.3, F64 0.30000000000000004; F32 1.0 / 3.0 is 0.33333334; F32.MAX is 3.4028235e38). The size of an enum with a payload is not in the spec, so that enum is generic; the Char escapes are the ones the spec forces; the field defaults are in derive/field_default_interface.onsa; the flow `float_text` is the `@param` values (R-616).
 
+use std.array
+
 pub type Level = F32
 
 pub enum Mode {
@@ -90,6 +92,16 @@ pub const NI: Nil = Nil {}
 
 pub const FN: fn(F32) -> F32 = sq
 pub const OP: W[fn(F32) -> F32] = W { v: sq }
+
+// S-1356: an array of at most 16 elements has its value, a longer one only its type, also inside another value and as a field default.
+pub const A16: [U32; 16] = [7; 16]
+pub const A17: [U32; 17] = [7; 17]
+pub const TAB16: [U32; 16] = array.from_fn(fn(i) { i })
+pub const TAB17: [U32; 17] = array.from_fn(fn(i) { i })
+pub const IN_A: [[U32; 17]; 1] = [[7; 17]]
+pub const IN_W: W[[U32; 17]] = W { v: [7; 17] }
+pub const GRID: [[U32; 2]; 2] = [[1, 2], [3, 4]]
+pub struct Taps { t: [U32; 17] = [7; 17] }
 
 pub flow float_text(
   x: F64 at sample,

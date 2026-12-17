@@ -58,13 +58,16 @@ pub fn kind_name(m: &Module, k: &TyKind) -> String {
     d.out
 }
 
+/// The most elements of an array that `onsa interface` prints (S-1356).
+const INTERFACE_ELEMS: u32 = 16;
+
 struct Interface<'a> {
     name: &'a dyn Fn(DefId) -> Option<String>,
     scalar: fn(Lit) -> String,
 }
 
 /// §18.2. The name is absent for the unqualified variants of Option and Result.
-/// A function anywhere in the value leaves just the declaration in the interface.
+/// A function or an array of more than [`INTERFACE_ELEMS`] elements anywhere in the value leaves just the declaration in the interface (S-1356).
 pub fn interface_value(
     m: &Module,
     root: crate::values::ValueId,
@@ -315,6 +318,9 @@ impl<'a> Dumper<'a> {
         let mut stack = vec![(root, 0)];
         while let Some((v, i)) = stack.pop() {
             let ty = m.values.ty(v);
+            if interface.is_some() && matches!(*m.tys.kind(ty), TyKind::Array(_, n) if n > INTERFACE_ELEMS) {
+                return None;
+            }
             match *m.values.node(v) {
                 Scalar(b) => scalar(self, ty, b),
                 Fn(_) if interface.is_some() => return None,
@@ -328,7 +334,7 @@ impl<'a> Dumper<'a> {
                         stack.push((v, self.out.len()));
                         stack.push((x, 0));
                     } else if interface.is_some() {
-                        // SPEC-GAP(S-1356): print every element, reusing the first.
+                        // Every element, reusing the first (S-1356).
                         let element = self.out[i..].to_owned();
                         for _ in 1..n {
                             self.out.push_str(", ");
