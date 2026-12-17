@@ -9,10 +9,11 @@
 
 use onsa_diag::{Code, Diagnostic, Fix, Span, Stage};
 use onsa_syntax::ast::{Ast, ExprId, ExprKind, ItemKind, Lit, Mode, Path};
-use onsa_syntax::constexpr::ConstForm;
+use onsa_syntax::constexpr::{ConstForm, IntOp};
 
 use crate::def::{DefKind, GenericKind};
 use crate::names::body::{BodyNames, PathRes};
+use crate::poly::Poly;
 use crate::resolve::{Entity, NameKind, ResolveError};
 use crate::ty::{BuiltinTy, ConstArg, EffectSet, FloatKind, IntKind, Ty, TyId, Types};
 use crate::{Analysis, DefId, ModId};
@@ -100,16 +101,16 @@ pub struct Need {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConstU32 {
     Value(u32),
-    /// The `const` parameter `N` (its index among the generics in scope).
-    Param(u32),
+    /// Written with a const parameter, even if it reduces to a number.
+    Open(TyId),
 }
 
 impl ConstU32 {
     pub(crate) fn intern(self, types: &mut Types) -> TyId {
-        types.intern(match self {
-            Self::Value(v) => Ty::ConstVal(v),
-            Self::Param(i) => Ty::Param(i),
-        })
+        match self {
+            Self::Value(v) => types.intern(Ty::ConstVal(v)),
+            Self::Open(t) => t,
+        }
     }
 }
 
@@ -287,11 +288,6 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId, mut body: Option<&mut crate::
             let owners = [l.owners(a), r.owners(a)].concat();
             match (l, r) {
                 (Got::Unknown, _) | (_, Got::Unknown) => Ok(Got::Unknown),
-                // A const parameter has no value to compute with (§4.5, S-50).
-                (Got::Val(ConstU32::Param(_), ..), _) | (_, Got::Val(ConstU32::Param(_), ..)) => Err(held(
-                    owners,
-                    value_not_constant(shown(), "an operation on a const parameter", expr.span).into(),
-                )),
                 (Got::Val(ConstU32::Value(x), dx, _), Got::Val(ConstU32::Value(y), dy, _)) => {
                     if let Some(body) = body {
                         let ty = a.types.int(IntKind::U32);
@@ -307,6 +303,13 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId, mut body: Option<&mut crate::
                             );
                             Err(held(owners, Diagnostic::new(Stage::Types, Code::E0419, expr.span, msg).into()))
                         }
+                    }
+                }
+                (Got::Val(x, ..), Got::Val(y, ..)) => {
+                    let result = open_op(&mut a.types, op, x, y, expr.span, shown);
+                    match result {
+                        Ok(t) => Ok(Got::Val(ConstU32::Open(t), None, owners)),
+                        Err(d) => Err(held(owners, d.into())),
                     }
                 }
             }
@@ -339,6 +342,40 @@ fn node(a: &mut Analysis, cx: &ConstCx, e: ExprId, mut body: Option<&mut crate::
     }
 }
 
+/// An operation written with a const parameter (§4.5). Check each node
+/// before folding its parent, including when one factor is zero.
+fn open_op(
+    types: &mut Types,
+    op: IntOp,
+    x: ConstU32,
+    y: ConstU32,
+    span: Span,
+    shown: impl FnOnce() -> String,
+) -> Result<TyId, Diagnostic> {
+    let (x, y) = (x.intern(types), y.intern(types));
+    let (p, q) = (Poly::of(types, x).unwrap(), Poly::of(types, y).unwrap());
+    let result = match op {
+        IntOp::Add => p.add(types, &q),
+        IntOp::Mul => p.mul(types, &q),
+        IntOp::Sub | IntOp::Div | IntOp::Rem => {
+            let (symbol, note) = match op {
+                IntOp::Sub => {
+                    ("-", "make the smaller length the parameter and add to it for the larger one (`H` and `H + 1`)")
+                }
+                IntOp::Div => {
+                    ("/", "make the smaller length the parameter and multiply it for the larger one (`B` and `B * K`)")
+                }
+                _ => ("%", "take the remainder as a parameter of its own"),
+            };
+            let msg =
+                format!("`{}` takes `{symbol}` of a const parameter; a length takes `+` and `*` alone (§4.5)", shown());
+            return Err(Diagnostic::new(Stage::Types, Code::E0417, span, msg).with_note(span, note));
+        }
+    };
+    let poly = result.map_err(|e| e.diagnostic(Stage::Types, span))?;
+    Ok(types.poly(Ok(poly)))
+}
+
 /// The chain of `len` names whose records from its head are `records`
 /// (`head` its first name, `shown` at `span` the whole), not held as an
 /// error: a const parameter, or a constant ([`of_entity`]); what is no
@@ -365,7 +402,7 @@ fn chain(
     }
     match records[len - 1] {
         PathRes::Local(_) => Err(value_not_constant(shown, "a local", span).into()),
-        PathRes::ConstParam(i) => Ok(Got::Val(ConstU32::Param(i), None, Vec::new())),
+        PathRes::ConstParam(i) => Ok(Got::Val(ConstU32::Open(a.types.intern(Ty::Param(i))), None, Vec::new())),
         // Its value belongs to the instantiation (S-898).
         PathRes::BoundMember { member, .. } => match NameKind::of_named(Entity::Member(member), &a.defs, span) {
             NameKind::Constant => Err(uninstantiated(shown, head, span).into()),

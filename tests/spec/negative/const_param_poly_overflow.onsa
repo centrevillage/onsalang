@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§7", "§18.1"]
+
+// W9-08 U4/t, S-1303, S-1299 (the new §4.5: "書いた式の係数 ... が `U32` を超えれば、その演算に E0419"; "const パラメータが全て決まったときの値は ... `U32` を超えれば E0419"; §7: the ends of a
+// `par` fit `U32` too): the value of a length over `U32` (a call, a function taken as a value, a later argument) and a written coefficient over it (even for N = 0; a constant part is
+// worked out in place: `4294967295 * 2 * N * 0` is an error and `N * 0 * 4294967295 * 2` is not). The generic chain is in const_param_poly_chain.onsa. One error per unit (§18.1).
+
+use std.array
+
+fn twice[const N: U32]() -> [F32; N * 2] { [0.0; N * 2] }
+fn plus_one[const N: U32]() -> [F32; N + 1] { [0.0; N + 1] }
+fn sum_of[const N: U32, const M: U32]() -> [F32; N + M] { [0.0; N + M] }
+fn prod[const N: U32, const M: U32, const K: U32]() -> [F32; N * M * K] { array.from_fn(fn(i) { 0.0 }) }
+fn wide[const N: U32](a: [F32; N], b: [F32; N * 65536]) -> U32 { N }
+fn ramp[const N: U32]() -> [U32; N] { par i in 0 ..< N { i } }
+fn grid[const N: U32]() -> [U32; N + 1] { par i in 0 ..= N { i } }
+fn shifted[const N: U32, const K: U32]() -> [U32; N] { par i in K ..< N + K { i } }
+pub fn a_call_over_u32() -> U32 { twice::[2147483648]().len() }   //~ E0419
+pub fn a_function_taken_as_a_value() -> U32 {
+  let g = plus_one::[4294967295]   //~ E0419
+  g.().len()
+}
+
+pub fn a_sum_over_u32() -> U32 { sum_of::[4294967295, 1]().len() }   //~ E0419
+pub fn a_product_over_u32() -> U32 { prod::[65536, 65536, 1]().len() }   //~ E0419
+
+pub fn a_product_that_is_zero() -> U32 { prod::[65536, 65536, 0]().len() }
+pub fn a_later_argument(a: [F32; 65536]) -> U32 { wide(a, [0.0; 4]) }   //~ E0419
+pub fn the_count_over_u32() -> U32 { grid::[4294967295]().len() }   //~ E0419
+
+pub fn the_end_over_u32() -> U32 { shifted::[1, 4294967295]().len() }   //~ E0419
+pub fn a_coefficient_that_is_written[const N: U32](a: [F32; N * 65536 * 65536]) -> F32 { 1.0 }   //~ E0419
+pub fn a_sum_that_is_written[const N: U32](a: [F32; N + 4294967295 + 1]) -> F32 { 1.0 }   //~ E0419
+
+pub fn a_constant_part_first[const N: U32](a: [F32; 4294967295 + 1 + N]) -> F32 { 1.0 }   //~ E0419
+pub fn a_zero_after_the_overflow[const N: U32](a: [F32; 4294967295 * 2 * N * 0]) -> F32 { 1.0 }   //~ E0419
+
+pub fn a_zero_before_the_overflow[const N: U32](a: [F32; N * 0 * 4294967295 * 2]) -> F32 { 1.0 }

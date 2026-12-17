@@ -136,8 +136,11 @@ pub(crate) fn bind_tys(
 ) -> R<Vec<CTy>> {
     // In the order found, each at its binding declared first.
     let (mut tys, mut first, mut index) = (Vec::new(), Vec::<(_, Span)>::new(), std::collections::HashMap::new());
+    // A local can be the first use of a length in the instance, before
+    // lowering its initializer (including the count of a `par`).
+    let instance = lw.instance_at(args);
     for b in binds {
-        match lw.core_ty(b.ty, args, b.at) {
+        match lw.core_ty(b.ty, args, instance.unwrap_or(b.at)) {
             Ok(t) => tys.push(t),
             Err(f) => {
                 let FailKind::UnsupportedType(bad) = f.kind else { return Err(f) };

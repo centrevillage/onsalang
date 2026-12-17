@@ -189,7 +189,7 @@ impl<'p> Sema<'p> {
         let value = match self.read_const(cx, n) {
             Ok((crate::constarg::ConstU32::Value(v), _)) => v,
             // A flow has no generics (§11.2).
-            Ok((crate::constarg::ConstU32::Param(_), _)) => {
+            Ok((crate::constarg::ConstU32::Open(_), _)) => {
                 onsa_diag::internal::bug(Some(cx.ast.expr(n).span), "a const parameter in the heading of a flow")
             }
             Err(e) => {

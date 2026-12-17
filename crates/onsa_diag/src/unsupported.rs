@@ -124,9 +124,6 @@ features! {
     /// has no way out of its body.
     ParExit: Language, "`return`, `break`, `continue` or `?` that leaves the body of a `par`",
         Some("give the element as the body's last expression, with `if` / `else` for the early case");
-    /// S-1299 (provisional): a bound of a `par` outside a flow body that
-    /// names a const parameter, whose range may be empty (§7, §4.5).
-    ParConstParam: Language, "a bound of a `par` that is a const parameter", None;
     /// `{}`: the type's name.
     SharedTypes: Language, "the Shared type `{}`", None;
     /// S-610, R-85, W4-05 table 5: `{}`: the type of the `const`, holding a Shared

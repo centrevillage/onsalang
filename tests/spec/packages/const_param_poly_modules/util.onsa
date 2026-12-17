@@ -1,0 +1,15 @@
+pub fn il[const N: U32](a: [F32; N], b: [F32; N]) -> [F32; N * 2] {
+  par i in 0 ..< N * 2 { if i % 2 == 0 { a[i / 2] } else { b[i / 2] } }
+}
+
+pub fn tail[const H: U32](a: [F32; H + 1]) -> [F32; H] {
+  par i in 1 ..= H { a[i] }
+}
+
+pub struct Frame[const N: U32] {
+  data: [F32; N * 2],
+}
+
+impl[const N: U32] Frame[N] {
+  pub fn samples(self) -> U32 { N }
+}

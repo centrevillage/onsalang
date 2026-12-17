@@ -1,0 +1,23 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§15.1", "§7"]
+
+// W9-08 U4/t, S-1303, S-1299: a generic function and a generic struct of another module, whose lengths are expressions of const parameters (`N * 2`, `H + 1`): the call
+// from this module decides the parameters by the lengths, the type is written qualified (`util.Frame[3]`). The values are worked out by hand.
+
+use util
+
+test "a generic function and a type of another module" {
+  let a: [F32; 2] = [1.0, 2.0]
+  let r = util.il(a, a) // 1, 1, 2, 2
+  assert r.len() == 4
+  assert r[2] == 2.0
+  let f = util.Frame { data: r } // N * 2 = 4: N = 2
+  assert f.samples() == 2
+  let g: util.Frame[3] = util.Frame { data: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] }
+  assert g.samples() == 3
+  let t = util.tail(r) // H + 1 = 4: 1, 2, 2 (from 1, 1, 2, 2)
+  assert t.len() == 3
+  assert t[1] == 2.0
+}

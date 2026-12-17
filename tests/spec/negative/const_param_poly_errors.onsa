@@ -1,0 +1,85 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§4.2", "§4.7", "§2.4", "§12.2", "§18.1"]
+// unlowered = ["SharedTypes"]
+
+// W9-08 U4/t, S-1303 (the new §4.5: E0417 for a `-`, `/` or `%` on a const parameter, decided by the written form; E0401 for a length that no value of the parameters has, a later
+// argument that does not fit, a literal that is no capacity of the expression; E0406 for an equation that nothing solves) and §2.4, §12.2 (`[s; N * 2]` may be of length 0 and drops `s`,
+// `[s; N + 1]` does not). One error per unit (§18.1).
+
+use std.text.FixedStr
+
+const C: U32 = 4
+
+fn il[const N: U32](a: [F32; N], b: [F32; N]) -> [F32; N * 2] { par i in 0 ..< N * 2 { a[0] } }
+fn cat[const N: U32, const M: U32](a: [F32; N], b: [F32; M]) -> [F32; N + M] { par i in 0 ..< N + M { a[0] } }
+fn tail[const H: U32](a: [F32; H + 1]) -> [F32; H] { par i in 1 ..= H { a[i] } }
+fn ones[const N: U32]() -> [F32; N] { [1.0; N] }
+fn sum[const N: U32](a: [F32; N]) -> F32 { a[0] }
+fn dbl[const N: U32](a: [F32; N + N]) -> U32 { N }
+fn root[const N: U32](a: [F32; N * N]) -> U32 { N }
+fn upsample[const N: U32, const K: U32](a: [F32; N]) -> [F32; N * K] { par i in 0 ..< N * K { a[0] } }
+fn cap_half[const N: U32](t: FixedStr[N * 2]) -> U32 { N }
+fn narrow_last[const N: U32](b: FixedStr[N], a: FixedStr[N * 2]) -> U32 { N }
+fn join[const N: U32, const M: U32](t: FixedStr[N], a: [F32; M]) -> [F32; N + M] { par i in 0 ..< N + M { 1.0 } }
+
+// ---- E0417 ----
+
+pub fn zero_minus_one[const N: U32](a: [F32; N * 0 - 1]) -> F32 { 1.0 }   //~ E0417
+pub fn minus_after_a_constant[const N: U32](a: [F32; N + C - 1]) -> F32 { 1.0 }   //~ E0417
+
+pub fn minus_inside_a_product[const N: U32](a: [F32; N * (N - 1)]) -> F32 { 1.0 }   //~ E0417
+
+// ---- E0401 ----
+
+pub fn no_value_of_n(b: [F32; 3]) -> U32 { dbl(b) }   //~ E0401
+pub fn seven_is_odd() -> U32 {
+  let o: [F32; 7] = il(ones(), ones())   //~ E0401
+  o.len()
+}
+
+pub fn the_later_argument_does_not_fit(a: [F32; 3], b: [F32; 4]) -> U32 {
+  let r: [F32; 8] = cat(a, b)   //~ E0401
+  r.len()
+}
+
+pub fn tail_of_an_empty_array(a: [F32; 0]) -> U32 { tail(a).len() }   //~ E0401
+pub fn tail_of_an_outer_parameter[const P: U32](a: [F32; P]) -> [F32; P] { tail(a) }   //~ E0401
+
+pub fn times_two_is_not_plus_two[const N: U32](a: [F32; N]) -> [F32; N + 2] { il(a, a) }   //~ E0401
+
+pub fn odd_capacity() -> U32 { cap_half("abc") }   //~ E0401
+pub fn literal_before_the_capacity(x8: FixedStr[8]) -> U32 { narrow_last("ab", x8) }   //~ E0401
+
+pub fn literal_and_a_waiting_equation(a3: [F32; 3]) -> U32 {
+  let r: [F32; 8] = join("ab", a3)   //~ E0401
+  r.len()
+}
+
+pub fn literal_compared_in_a_generic[const N: U32](t: FixedStr[N + 4]) -> Bool { t == "warm" }   //~ E0401
+pub fn literal_made_in_a_generic[const N: U32]() -> FixedStr[N + 4] { "warm" }   //~ E0401
+
+pub fn literal_matched_in_a_generic[const N: U32](t: FixedStr[N + 4]) -> U32 { match t { "warm" => 1, _ => 2 } }   //~ E0401
+
+// ---- E0406 ----
+
+pub fn a_square_is_not_solved(a: [F32; 9]) -> U32 { root(a) }   //~ E0406
+pub fn two_unknowns_of_a_sum() -> F32 {
+  let o: [F32; 8] = cat(ones(), ones())   //~ E0406
+  sum(o)
+}
+
+pub fn the_factor_is_an_outer_parameter[const P: U32](x: [F32; P]) -> [F32; P * 2] { upsample(x) }   //~ E0406
+pub fn nothing_decides_the_length() -> U32 { tail(ones()).len() }   //~ E0406
+
+// ---- §2.4, §12.2: the value of `[e; N]` is dropped where the length may be 0 ----
+
+pub fn doubled[const N: U32](move s: Str) -> [Str; N * 2] { [s; N * 2] }   //~ E0601
+pub fn product[const N: U32, const M: U32](move s: Str) -> [Str; N * M] { [s; N * M] }   //~ E0601
+
+pub fn times_zero[const N: U32](move s: Str) -> [Str; N * 0] { [s; N * 0] }   //~ E0601
+
+pub fn plus_one[const N: U32](move s: Str) -> [Str; N + 1] { [s; N + 1] }
+pub rt fn rt_product_plus_two[const N: U32, const M: U32](move s: Str) -> [Str; N * M + 2] { [s; N * M + 2] }
+
+pub fn static0() -> [Str; 0] { ["a"; 0] }

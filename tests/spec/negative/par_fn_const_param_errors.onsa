@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// spec = ["§7", "§11.5", "§4.5", "§18.1"]
+
+// W9-08 U4/t, S-1299, S-1303 (§7, the new text: "個数の正規の形（§4.5）が自然数の係数の式でなければ E0417、0 なら E0808"; "端が定数で個数が `U32` に収まらなければ E0808"): the `par` of an `fn`
+// over a const parameter. A count that needs a subtraction that stays (`1 ..< N`, `N ..< 100`, `N + 1 ..< N`) is E0417, even for the range that is empty for every N; a count that is the
+// constant 0 (`N ..< N`, `0 ..< N * 0`) is E0808 as for a literal range, and so is a constant range of more than `U32`. One error per unit (§18.1).
+
+const TOP: U32 = 4294967295
+
+// ---- E0417 ----
+
+pub fn one_below[const N: U32]() -> [U32; N] { par i in 1 ..< N { i } }   //~ E0417
+pub fn start_is_n[const N: U32]() -> [U32; N] { par i in N ..< 100 { i } }   //~ E0417
+
+pub fn always_empty[const N: U32]() -> [U32; N] { par i in N + 1 ..< N { i } }   //~ E0417
+pub fn end_minus_one[const N: U32]() -> [U32; N] { par i in 0 ..< N - 1 { i } }   //~ E0417
+
+pub fn closed_from_two[const N: U32]() -> [U32; N] { par i in 2 ..= N { i } }   //~ E0417
+
+// ---- E0808 ----
+
+pub fn the_same_end[const N: U32]() -> [U32; 0] { par i in N ..< N { i } }   //~ E0808
+pub fn the_same_end_shifted[const N: U32]() -> [U32; 0] { par i in N + 1 ..< N + 1 { i } }   //~ E0808
+
+pub fn times_zero[const N: U32]() -> [U32; 0] { par i in 0 ..< N * 0 { i } }   //~ E0808
+pub fn over_u32_by_literals() -> U32 {
+  let a = par i in 0 ..= 4294967295 { i }   //~ E0808
+  a[0]
+}
+
+pub fn over_u32_by_a_name() -> U32 {
+  let a = par i in 0 ..= TOP { i }   //~ E0808
+  a[0]
+}
+
+pub fn over_u32_by_the_largest() -> U32 {
+  let a = par i in 0 ..= U32.MAX { i }   //~ E0808
+  a[0]
+}

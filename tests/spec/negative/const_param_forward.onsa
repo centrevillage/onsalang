@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§4.5", "§6.1"]
 
-// E0401: const arguments are compared for equality only (spec §4.5 "const ジェネリクスは等値比較のみ").
+// E0401: const arguments are compared by the normal form of the expression (spec §4.5 "型は、式を展開して同じ項をまとめた正規の形で比べ"; W9-08 U4/t).
 // A const parameter of the enclosing function is a fixed value that is equal to itself and to
 // no literal and to no other parameter; the positive cases, where it is passed on to another
 // const parameter, are in semantics/const_param_forward.onsa (R-150). One error per function (P-01).

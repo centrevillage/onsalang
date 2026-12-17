@@ -5,8 +5,8 @@
 
 // A value whose type has a const parameter of the enclosing function (`xs: [U32; N]`) can be
 // passed on to a function that has a const parameter of its own: the type `[U32; N]` is
-// equal to `[U32; K]` with K = N, and the equality of const arguments is the only operation
-// on them (spec §4.5 "const ジェネリクスは等値比較のみ", §6.1 `mean[const N: U32]`; R-150).
+// equal to `[U32; K]` with K = N, and the const arguments are compared by the normal form of
+// the expression (spec §4.5 "型は、式を展開して同じ項をまとめた正規の形で比べ", §6.1 `mean[const N: U32]`; R-150; W9-08 U4/t).
 // The same holds for a function that calls itself.
 //
 // Every value below is worked out by hand from the spec text.

@@ -45,8 +45,14 @@ fn a_par_is_the_array_of_its_copies_with_its_first_recorded() {
         let src = format!("const K: U32 = 4\npub fn f() -> {ty} {{\n  let xs = {par}\n  xs\n}}\n");
         let a = clean(&src);
         let body = &a.bodies[&def(&a, "f")];
-        let mut got: Vec<(u32, String)> =
-            body.pars.iter().map(|(e, &from)| (from, a.display_type(body.expr_types[e]))).collect();
+        let mut got: Vec<(u32, String)> = body
+            .pars
+            .iter()
+            .map(|(e, &(lo, _))| {
+                let Some(crate::ty::ConstArg::Value(from)) = a.types.const_arg(lo) else { panic!() };
+                (from, a.display_type(body.expr_types[e]))
+            })
+            .collect();
         got.sort_by_key(|g| std::cmp::Reverse(g.1.len()));
         let want: Vec<(u32, String)> = want.iter().map(|&(f, t)| (f, t.to_string())).collect();
         assert_eq!(got, want, "{par}");
@@ -84,15 +90,10 @@ fn the_range_of_a_par_is_a_nonempty_constant_range_that_u32_counts() {
     clean("pub fn f() -> U32 {\n  let _ = par i in 1 ..= 4294967295 { 1 }\n  0\n}\n");
 }
 
-/// S-1299: an end that is a const parameter is E0200 at it (this version, §7).
+/// S-1299: a parameter may give zero copies in an instance.
 #[test]
-fn an_end_of_a_par_that_is_a_const_parameter_is_e0200() {
-    let src = "pub fn g[const N: U32]() -> [U32; N] {\n  par i in 0 ..< N { i }\n}\n";
-    let a = check(src);
-    let ds = diags(&a, src);
-    assert_eq!(ds.len(), 1, "{ds:?}");
-    assert_eq!((ds[0].0, ds[0].1.as_str()), (Code::E0200, "N"));
-    assert!(ds[0].2.contains("a bound of a `par` that is a const parameter"), "{}", ds[0].2);
+fn a_par_can_have_a_const_parameter_as_its_bound() {
+    clean("pub fn g[const N: U32]() -> [U32; N] {\n  par i in 0 ..< N { i }\n}\n");
 }
 
 /// §7: nothing leaves the body of a `par` (E0200 at the exit); what a

@@ -138,7 +138,11 @@ fn lower_expr_at(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         return Ok(v);
     }
     let clock = cx.flow.as_ref().and_then(|f| f.info.clocks.exprs.get(&e).copied());
-    let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, span)?;
+    let at = match cx.expr(e).kind {
+        AK::Par { .. } | AK::Repeat { .. } => lw.instance_at(&cx.args).unwrap_or(span),
+        _ => span,
+    };
+    let ty = lw.core_ty(cx.value_ty(e)?, &cx.args, at)?;
     let ty = super::flow::burst_ty(clock, ty, &mut lw.m.tys);
     match cx.expr(e).kind {
         AK::If { tilde: Some(_), .. } => return super::flow::tilde_if(lw, cx, e, ty),
@@ -458,14 +462,17 @@ pub(super) fn comparison(lw: &mut Lowerer, (op, op_span): (ABinOp, Span), l: Exp
 
 /// The `par` `e` outside a flow body (§7), of the type `ty` and the index
 /// declared at `var`: `build __i < N { let i = __i +% a; body }`, as
-/// `array.from_fn` (no `+%` of an `a` of 0; it does not overflow, as the
-/// check counts `a + N - 1` in `U32`). `N` is of the instance's type; `a` of
-/// the check (`BodyInfo::pars`). Its copies are made in order.
+/// `array.from_fn` (no `+%` of an `a` of 0; it does not overflow, as both
+/// bounds must fit in `U32`). `N` is of the instance's type. Its copies are made in order.
 fn lower_par(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, (var, body): (Span, ExprId), ty: CTy) -> R<Expr> {
     let span = cx.expr(e).span;
-    let (&TyKind::Array(elem, n), Some(&from)) = (lw.m.tys.kind(ty), cx.info.pars.get(&e)) else {
+    let (&TyKind::Array(elem, n), Some(&(lo, hi))) = (lw.m.tys.kind(ty), cx.info.pars.get(&e)) else {
         return Err(internal(span, "a `par` the check did not record"));
     };
+    let at = lw.instance_at(&cx.args).unwrap_or(span);
+    let from = lw.const_value(lo, &cx.args, at)?;
+    // Even an end cancelled out of the count must fit (§7).
+    lw.const_value(hi, &cx.args, at)?;
     let (i, l) = (cx.temp("__i", Types::U32), cx.local_by_span(var)?);
     let mut index = local_expr(cx, i, span);
     if from != 0 {

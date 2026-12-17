@@ -1,8 +1,8 @@
 //! `par i in a ..< b { e }` outside a flow body (§7, S-1177): the array
-//! `[T; N]` of the values of `e` for each `i`, whose range and `N` are those
-//! of the `par` of a flow (§11.5), and whose body nothing leaves.
+//! `[T; N]` of the values of `e` for each `i`. Nothing leaves its body.
 
 use super::*;
+use crate::poly::Poly;
 use onsa_syntax::ast::RangeEnd;
 
 /// The number of the copies of a `par` or `par~` over `lo` and `hi` with
@@ -32,7 +32,7 @@ impl<'a> Checker<'a> {
     /// The `par` at `e` of a body that is no flow's (§7). Its ends are
     /// read as the length of `[e; N]` is; one whose value is not known (a
     /// constant whose unit failed, §18.1) makes it the error type with no
-    /// diagnostic. The first goes to [`BodyInfo::pars`] (the count is the
+    /// diagnostic. Both go to [`BodyInfo::pars`] (the count is the
     /// length of its type).
     pub(super) fn check_value_par(&mut self, e: ExprId, expected: Option<TyId>) -> R<TyId> {
         let ast = self.ast;
@@ -40,11 +40,11 @@ impl<'a> Checker<'a> {
             onsa_diag::internal::bug(Some(ast.expr(e).span), "a `par` that is no `par`")
         };
         let span = ast.expr(e).span;
-        let (lo, hi) = (self.par_end(range.lo)?, self.par_end(range.hi)?);
+        let (lo, hi) = (self.const_len(range.lo)?, self.const_len(range.hi)?);
         // S-1302 (a): the E0808 is of the types stage, which stops the
         // statement (a flow's is held).
         let count = match lo.zip(hi) {
-            Some((lo, hi)) => Some(par_count(range.end, lo, hi).map_err(|msg| self.err(Code::E0808, span, msg))?),
+            Some((lo, hi)) => Some(self.value_count(range.end, lo, hi, span)?),
             None => None,
         };
         let exp_elem = self.par_index(e, var.span, expected)?.1;
@@ -54,13 +54,13 @@ impl<'a> Checker<'a> {
         self.frames.pop();
         let t = t?;
         // Of any type, as of `array.from_fn` (S-1300).
-        let (Some(from), Some(n)) = (lo, count) else {
+        let (Some(bounds), Some(n)) = (lo.zip(hi), count) else {
             let error = self.a.types.error();
             self.unify_at(span, t, error)?;
             return Ok(error);
         };
-        self.info.pars.insert(e, from);
-        Ok(self.a.types.array(t, n))
+        self.info.pars.insert(e, bounds);
+        Ok(self.a.types.intern(Ty::Array(t, n)))
     }
 
     /// The index of the `par` or `par~` `e` (§7, §11.5), declared at `var`,
@@ -75,18 +75,28 @@ impl<'a> Checker<'a> {
         Ok((lid, elem))
     }
 
-    /// The value of the end `end` of a `par` outside a flow body, a
-    /// constant expression (§4.5); none when it is not known.
-    fn par_end(&mut self, end: ExprId) -> R<Option<u32>> {
-        match self.const_len(end)?.and_then(|n| self.a.types.const_arg(n)) {
-            Some(ConstArg::Value(v)) => Ok(Some(v)),
-            // S-1299: the range may be empty in an instance; this version
-            // does not read it (E0200, §7). It opens with S-1303.
-            Some(ConstArg::Param(_) | ConstArg::Poly(_)) => {
-                Err(self.unsupported(self.expr(end).span, Feature::ParConstParam, &[]))
-            }
-            Some(ConstArg::Var(_) | ConstArg::Over(_) | ConstArg::Error) | None => Ok(None),
+    /// Cancel before adding the inclusive copy: neither `1 ..= N` nor
+    /// `N ..= N + U32.MAX` needs an intermediate signed or oversized term.
+    fn value_count(&mut self, end: RangeEnd, lo: TyId, hi: TyId, span: Span) -> R<TyId> {
+        let types = &self.a.types;
+        if let (Some(ConstArg::Value(a)), Some(ConstArg::Value(b))) = (types.const_arg(lo), types.const_arg(hi)) {
+            let n = par_count(end, a, b).map_err(|msg| self.err(Code::E0808, span, msg))?;
+            return Ok(self.a.types.intern(Ty::ConstVal(n)));
         }
+        let (sub, count) = Poly::of(types, lo).unwrap().cancel(Poly::of(types, hi).unwrap());
+        let (sub, extra) = sub.cancel(Poly::constant(u32::from(end == RangeEnd::Included)));
+        if sub != Poly::constant(0) {
+            return Err(self.err(
+                Code::E0417,
+                span,
+                "the number of copies of this `par` has a negative coefficient (§7)",
+            ));
+        }
+        let count = count.add(types, &extra).map_err(|e| self.diag(self.const_over(span, e)))?;
+        if count == Poly::constant(0) {
+            return Err(self.err(Code::E0808, span, "this `par` always has an empty range (§7)"));
+        }
+        Ok(self.a.types.poly(Ok(count)))
     }
 
     /// E0200 at `span` of a `return`, a `?` or, `in_loop`, a `break` or a

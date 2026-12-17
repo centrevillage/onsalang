@@ -1,0 +1,43 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§4.4", "§18.1"]
+
+// W9-08 U4/t, S-1303 (the new §4.5: "総称の鎖の中だけ具体化"; "名前と数は合わせて 64 個までで、超えると E0422"): the lowering stage. The value of a length is over `U32` only when a generic
+// function that calls another with an expression is made for the values (E0419 at the call in the body); a recursion that doubles its argument ends at the first instance over `U32`
+// (an argument of 0 is the same instance again). `(N + 1)` ten times has 65 names and numbers (nine times 54), and `N` 64 times is 64 and 65 times is 65. One error per unit (§18.1).
+
+pub struct Ring[T, const N: U32] {
+  data: [T; N],
+  head: U32,
+}
+
+fn leaf[const N: U32]() -> [F32; N * 65536] { [0.0; N * 65536] }
+
+fn mid[const P: U32]() -> U32 {
+  leaf::[P]().len()   //~ E0419
+}
+
+pub fn root() -> U32 { mid::[65536]() }
+fn grow[const N: U32]() -> [F32; N + 4294967295] { [0.0; N + 4294967295] }
+
+fn mid_sum[const P: U32]() -> U32 {
+  grow::[P]().len()   //~ E0419
+}
+
+pub fn root_sum() -> U32 { mid_sum::[1]() }
+
+fn rec[const N: U32]() -> U32 {
+  rec::[N * 2]()   //~ E0419
+}
+
+pub fn start_at_one() -> U32 { rec::[1]() }
+pub fn start_at_zero() -> U32 { rec::[0]() }
+
+pub fn names_65_in_a_parameter[const N: U32](a: [F32; (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1)]) -> U32 { N }   //~ E0422
+pub fn names_65_in_a_result[const N: U32]() -> [F32; (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1)] { [0.0; 4] }   //~ E0422
+
+pub fn names_65_in_a_const_argument[const N: U32](r: Ring[F32, (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1) * (N + 1)]) -> U32 { N }   //~ E0422
+
+pub fn names_65_in_a_power[const N: U32](a: [F32; (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * N]) -> U32 { N }   //~ E0422
+
+pub fn names_64_in_a_power[const N: U32](a: [F32; (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N) * (N * N * N * N * N * N * N * N)]) -> U32 { N }

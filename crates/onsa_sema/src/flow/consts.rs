@@ -16,7 +16,7 @@ impl<'a> Checker<'a> {
                 self.info.record_const(e, u32, constant);
                 Ok(Some(v))
             }
-            Ok((ConstU32::Param(_), _)) => {
+            Ok((ConstU32::Open(_), _)) => {
                 onsa_diag::internal::bug(Some(self.ast.expr(e).span), "a const parameter in a flow body")
             }
             Err(Unheld::Report(d)) => Err(self.diag(d)),

@@ -2,11 +2,11 @@
 // [test]
 // spec = ["§6.6", "§7", "§11.5", "§18.1", "§4.4", "§5.1"]
 
-// W9-11 E5/t, S-1177 (decision 4), S-1272, S-1299, S-1302 (b), S-1362 (spec §6.6, §7, §11.5, §18.1). The errors that stay when the initializer of a `const`
+// W9-11 E5/t, S-1177 (decision 4), S-1272, S-1302 (b), S-1362 (spec §6.6, §7, §11.5, §18.1). The errors that stay when the initializer of a `const`
 // holds local bindings and a `par` (this version rejects both with an E0200 until the evaluation runs them, W9-11 E5), and the errors that the initializers
 // meet on the way: an empty range of a `par` (E0808, also through a constant whose initializer has a binding), a `return` or a `?` that leaves the body of
-// a `par` (the E0200 of §7, which comes before the E0002 that a `return` without a function has, S-1302 (b)), an end that is a const parameter
-// (E0200, S-1299), `par~` outside of a flow (E0821), a cycle of constants through bindings (E0312, at the name of the first constant of the collection;
+// a `par` (the E0200 of §7, which comes before the E0002 that a `return` without a function has, S-1302 (b)),
+// `par~` outside of a flow (E0821), a cycle of constants through bindings (E0312, at the name of the first constant of the collection;
 // the constants that read a cycle have no diagnostic), a name that is bound twice (E0304: there is no shadowing, §5.1), a capturing anonymous function as the value of a
 // constant of a function type (E0710, §5.3), a type that cannot be placed statically (E0407) and a failed unit beside a unit of the check error (E0401 and E0419 are both reported, S-1362). A `par` is
 // on one line with its marker, as the spec does not fix the position of the range, of the exit or of the end.
@@ -54,24 +54,6 @@ const TRIES_AN_OPTION: [U32; 3] = par i in 0 ..< 3 { half(i)? }   //~ E0200
 const TRIES_A_RESULT: [U32; 3] = par i in 0 ..< 3 { parse(i)? }   //~ E0200
 
 const RETURNS_FROM_AN_INNER_PAR: [[U32; 2]; 2] = par i in 0 ..< 2 { par j in 0 ..< 2 { if j == i { return 1 } else { j } } }   //~ E0200
-
-// ---- an end that is a const parameter (E0200, S-1299) ----
-
-fn ids_in_a_function[const N: U32]() -> [U32; N] {
-  par i in 0 ..< N { i }   //~ E0200
-}
-
-pub struct Row[const N: U32] {
-  n: U32,
-}
-
-impl[const N: U32] Row[N] {
-  const IDS: [U32; N] = par i in 0 ..< N { i }   //~ E0200
-
-  fn doubled(self) -> [U32; N] {
-    par i in 0 ..< N { i * 2 }   //~ E0200
-  }
-}
 
 // ---- par~ outside of a flow (E0821) ----
 

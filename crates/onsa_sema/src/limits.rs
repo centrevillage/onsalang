@@ -49,6 +49,21 @@ impl<'a> Checker<'a> {
         Err(self.diag(d))
     }
 
+    /// A signature already over the limit before fitting the arguments
+    /// belongs to the call (or the item as written), not to an argument.
+    pub(crate) fn signature_limits(&mut self, span: Span, parts: impl IntoIterator<Item = TyId>) -> R<()> {
+        let mut walk = Walk::default();
+        for t in parts {
+            let m = self.infer.measure(&self.a.types, t, &mut walk);
+            if let Some(e) = m.over
+                && !m.error
+            {
+                return Err(self.diag(self.const_over(span, e)));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn const_over(&self, span: Span, e: Over) -> Diagnostic {
         e.diagnostic(Stage::Types, span).with_found(self.src(span))
     }

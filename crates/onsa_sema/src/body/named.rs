@@ -325,6 +325,9 @@ impl<'a> Checker<'a> {
                         let (args, of) = self.generic_use(d, Use::Path { owner, own: Some(e) }, span)?;
                         let fty = self.fn_type(f, &args);
                         let fty = self.member_ty(d, fty, &[], of);
+                        if !args.is_empty() {
+                            self.signature_limits(self.written(e), [fty])?;
+                        }
                         if let Some(exp) = expected {
                             self.fit_at(name.span, fty, exp, Found::Item(self.expr(e).span, self.written(e)))?;
                         }

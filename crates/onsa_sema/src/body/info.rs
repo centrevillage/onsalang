@@ -197,9 +197,9 @@ pub struct BodyInfo {
     /// lowering reads them (S-71, D-15).
     pub tries: HashMap<ExprId, TryArms>,
     /// The `par` expressions outside a flow body that passed the check →
-    /// their first index (§7; their number of copies is the length of their
+    /// both bounds (§7; their number of copies is the length of their
     /// type, read of the instance): the lowering reads them (D-15).
-    pub pars: HashMap<ExprId, u32>,
+    pub pars: HashMap<ExprId, (TyId, TyId)>,
     /// The expression of an `assert` whose failure shows the values of the
     /// two sides (§18.1, S-1261) → the comparison it is without its outer
     /// parentheses: both operands of a type that satisfies `Show`, a type

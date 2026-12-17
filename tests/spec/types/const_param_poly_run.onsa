@@ -1,0 +1,112 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§4.2", "§4.7"]
+
+// W9-08 U4/t, S-1303 (the new §4.5: a length and a const argument are an expression of const parameters with `+` and `*`, compared by the normal form, and an equation of lengths
+// with one unknown in a term of a number coefficient is solved at once), §4.2 (the capacity of `FixedStr` that is an expression). The values are worked out by hand.
+
+use std.array
+use std.text.FixedStr
+
+const C: U32 = 4
+
+fn il[const N: U32](a: [F32; N], b: [F32; N]) -> [F32; N * 2] {
+  par i in 0 ..< N * 2 { if i % 2 == 0 { a[i / 2] } else { b[i / 2] } }
+}
+
+fn cat[const N: U32, const M: U32](a: [F32; N], b: [F32; M]) -> [F32; N + M] {
+  par i in 0 ..< N + M { if i < N { a[i] } else { b[i - N] } }
+}
+
+fn tail[const H: U32](a: [F32; H + 1]) -> [F32; H] {
+  par i in 1 ..= H { a[i] }
+}
+
+fn ones[const N: U32]() -> [F32; N] { [1.0; N] }
+
+fn sum[const N: U32](a: [F32; N]) -> F32 {
+  var s: F32 = 0.0
+  for x in a { s = s + x }
+  s
+}
+
+fn two_n[const N: U32](a: [F32; N]) -> [F32; 2 * N] { il(a, a) }
+fn n_plus_n[const N: U32](a: [F32; N]) -> [F32; N + N] { il(a, a) }
+fn quad[const N: U32](a: [F32; N]) -> [F32; N * 4] { il(il(a, a), il(a, a)) }
+fn squared[const N: U32](a: [F32; (N + 1) * (N + 1)]) -> [F32; N * N + N * 2 + 1] { a }
+fn no_length[const N: U32](a: [F32; N]) -> [F32; N * 0] { [0.0; 0] }
+fn shifted[const N: U32](a: [F32; N + (C - 1)]) -> [F32; N + 3] { a }
+fn prod3[const N: U32, const M: U32, const K: U32](a: [F32; N], b: [F32; M], c: [F32; K]) -> [F32; N * M * K] {
+  array.from_fn(fn(i) { 1.0 })
+}
+fn root_of[const N: U32](a: [F32; N * N], b: [F32; N]) -> U32 { N }
+fn both[const N: U32](a: [F32; N], b: [F32; N * 2]) -> U32 { N }
+
+test "the same type by the normal form" {
+  let a: [F32; 2] = [1.0, 2.0]
+  assert two_n(a).len() == 4
+  assert n_plus_n(a)[3] == 2.0
+  let q = quad(a) // il([1, 1, 2, 2], [1, 1, 2, 2]) = 1, 1, 1, 1, 2, 2, 2, 2
+  assert q.len() == 8
+  assert q[3] == 1.0
+  assert q[4] == 2.0
+  assert squared::[2]([0.0; 9]).len() == 9
+  assert no_length(a).len() == 0
+  assert shifted([1.0, 2.0, 3.0, 4.0, 5.0])[4] == 5.0 // N + 3 = 5: N = 2
+}
+
+test "a product that passes 2^32 on the way and is 0 at the end" {
+  let big: [F32; 65536] = [0.0; 65536]
+  let none: [F32; 0] = []
+  assert prod3(big, big, none).len() == 0
+  assert prod3(big, none, big).len() == 0
+  assert prod3(none, big, big).len() == 0
+  assert prod3::[65536, 65536, 0](big, big, none).len() == 0
+}
+
+test "the parameters are decided by the lengths" {
+  let a3: [F32; 3] = [10.0, 20.0, 30.0]
+  let o: [F32; 8] = il(ones(), ones()) // N * 2 = 8: N = 4
+  assert sum(o) == 8.0
+  let c: [F32; 8] = cat(ones(), a3) // N + 3 = 8: N = 5
+  assert c[4] == 1.0
+  assert c[5] == 10.0
+  assert c[7] == 30.0
+  let b4: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let t = tail(b4)
+  assert t.len() == 3
+  assert t[2] == 4.0
+  assert tail([5.0]).len() == 0
+}
+
+test "an equation waits for a later statement or argument" {
+  let h = ones()
+  let t = tail(h)
+  let k: [F32; 5] = h // H + 1 = 5: H = 4
+  assert t.len() == 4
+  assert k.len() == 5
+  assert root_of([0.0; 9], [0.0; 3]) == 3 // N * N = 9 is not solved, N = 3 comes from b
+  let g = ones()
+  assert both(g, g) == 0 // the same array as N and as N * 2: N = 0
+  assert g.len() == 0
+}
+
+fn cap_half[const N: U32](t: FixedStr[N * 2]) -> U32 { N }
+fn narrow_first[const N: U32](a: FixedStr[N * 2], b: FixedStr[N]) -> U32 { N }
+fn narrow_last[const N: U32](b: FixedStr[N], a: FixedStr[N * 2]) -> U32 { N }
+fn join[const N: U32, const M: U32](t: FixedStr[N], a: [F32; M]) -> [F32; N + M] { array.from_fn(fn(i) { 1.0 }) }
+
+test "the length of a literal is the capacity of an expression" {
+  assert cap_half("ab") == 1 // N * 2 = 2
+  assert cap_half("abcd") == 2
+  assert cap_half("") == 0
+  let x8: FixedStr[8] = "ab"
+  assert narrow_first(x8, "ab") == 4 // N = 4 first: "ab" only has to fit
+  assert narrow_last::[4]("ab", x8) == 4
+  let a3: [F32; 3] = [1.0, 2.0, 3.0]
+  assert join("ab", a3).len() == 5 // N = 2 by the literal
+  let a5: [F32; 5] = [1.0, 2.0, 3.0, 4.0, 5.0]
+  let e: [F32; 8] = join::[3, 5]("ab", a5)
+  assert e.len() == 8
+}

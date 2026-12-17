@@ -118,6 +118,17 @@ impl Lowerer<'_> {
         Err(limit_fail(d))
     }
 
+    /// The use that supplied the enclosing body's const parameters (§4.5).
+    pub(super) fn instance_at(&self, args: &[GenericArg]) -> Option<Span> {
+        if !args.iter().any(|arg| matches!(arg, GenericArg::Const(_))) {
+            return None;
+        }
+        if let Some(c) = self.const_fills.last() {
+            return Some(c.span);
+        }
+        self.lowering.map(|f| self.made_by[&f].0)
+    }
+
     pub(super) fn const_value(&self, t: TyId, args: &[GenericArg], span: Span) -> R<u32> {
         let types = &self.a.types;
         let arg = |x| {

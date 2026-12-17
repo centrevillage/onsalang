@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§7", "§18.1"]
+
+// W9-08 U4/t, S-1303, S-1299: the two code examples of the text of §4.5 (the last item) and of §7 (the replication `par` of an `fn`), word for word (tools/check_spec_examples.py). Each error is in a
+// unit of its own, since a unit stops at its first (§18.1).
+
+fn interleave[const N: U32](a: [F32; N], b: [F32; N]) -> [F32; N * 2] {
+  par i in 0 ..< N * 2 { if i % 2 == 0 { a[i / 2] } else { b[i / 2] } }
+}
+
+fn tail[const H: U32](a: [F32; H + 1]) -> [F32; H] {
+  par i in 1 ..= H { a[i] }
+}
+
+fn same[const N: U32](a: [F32; N + N]) -> [F32; 2 * N] { a }   // 同じ型（どちらも [F32; N * 2] と表示する）
+fn first[const N: U32](m: [F32; N * N]) -> F32 { m[0] }
+
+fn solved(a: [F32; 4], b: [F32; 3], m: [F32; 9]) -> F32 {
+  let x: [F32; 8] = interleave(a, a)   // N = 4
+  let t = tail(b)                      // H = 2
+  x[0] + t[0] + first::[3](m)
+}
+
+fn no_solution(b: [F32; 3]) -> F32 { same(b)[0] }           // E0401: N * 2 = 3 を満たす N が無い   //~ E0401
+fn not_solved(m: [F32; 9]) -> F32 { first(m) }              // E0406: N * N = 9 は解かない   //~ E0406
+struct Gaps[const N: U32] { a: [F32; N - 1] }               // E0417   //~ E0417
+struct Huge[const N: U32] { a: [F32; N * 65536 * 65536] }   // E0419: 係数が U32 を超える   //~ E0419
+
+fn ramp[const N: U32]() -> [F32; N] { par i in 0 ..< N { F32.round_from(i) } }       // N = 0 なら空の配列
+fn grid[const N: U32]() -> [F32; N + 1] { par i in 0 ..= N { F32.round_from(i) } }
+fn count[const N: U32]() -> [F32; N] { par i in 1 ..= N { F32.round_from(i) } }
+
+fn short[const N: U32]() -> U32 { (par i in 1 ..< N { i }).len() }   // E0417: 個数が N - 1   //~ E0417
+fn empty[const N: U32]() -> U32 { (par i in N ..< N { i }).len() }   // E0808: いつも空   //~ E0808

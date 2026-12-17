@@ -148,7 +148,7 @@ impl<'a> Checker<'a> {
                 }
                 let own = Some(crate::names::body::named(self.ast, callee));
                 let (targs, of) = self.generic_use(d, Use::Path { owner, own }, span)?;
-                let (params, ret) = self.member_sig(d, f, &targs, of);
+                let (params, ret) = self.member_sig(d, f, &targs, of, span)?;
                 // A conversion is judged by its source, which is not in its
                 // result, before the result meets `expected` (§3.3, S-231).
                 let conversion = self.conversion_to(d, of);
@@ -269,7 +269,7 @@ impl<'a> Checker<'a> {
                 if let (true, Some(base), Some(mode)) = (this != recv, receiver(self.ast, callee), f.self_mode) {
                     self.info.views.insert(base, View { to: this, mode, tail: true });
                 }
-                let (params, ret) = self.member_sig(md, f, &targs, of);
+                let (params, ret) = self.member_sig(md, f, &targs, of, span)?;
                 if let Some(exp) = expected {
                     self.fit_at(span, ret, exp, Found::Other)?;
                 }
@@ -333,9 +333,20 @@ impl<'a> Checker<'a> {
 
     /// The parameters and the result of the function `f`, the member `d`,
     /// as [`Self::member_ty`] reads its types.
-    fn member_sig(&mut self, d: DefId, f: &FnDef, args: &[TyId], of: Option<TyId>) -> (Vec<(Mode, TyId)>, TyId) {
-        let params = f.params.iter().map(|p| (p.mode, self.member_ty(d, p.ty, args, of))).collect();
-        (params, self.member_ty(d, f.ret, args, of))
+    fn member_sig(
+        &mut self,
+        d: DefId,
+        f: &FnDef,
+        args: &[TyId],
+        of: Option<TyId>,
+        span: Span,
+    ) -> R<(Vec<(Mode, TyId)>, TyId)> {
+        let params: Vec<_> = f.params.iter().map(|p| (p.mode, self.member_ty(d, p.ty, args, of))).collect();
+        let ret = self.member_ty(d, f.ret, args, of);
+        if !args.is_empty() {
+            self.signature_limits(span, params.iter().map(|&(_, t)| t).chain([ret]))?;
+        }
+        Ok((params, ret))
     }
 
     /// The way out of the E0405 of a float literal converted to the type

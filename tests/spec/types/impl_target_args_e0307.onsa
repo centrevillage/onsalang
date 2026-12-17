@@ -10,7 +10,7 @@
 // Forms: a concrete type for the type argument (a primitive, a prelude type, a concrete length, in each slot, and
 // next to a parameter that is not used), the same parameter twice, a parameter that does not appear in the target
 // (a type parameter and a const parameter), and a type argument that is not a parameter but has one inside (an enum
-// of the prelude, the type itself, a tuple, an array). The members have names of their own: the members of an
+// of the prelude, the type itself, a tuple, an array, an expression of the const parameter: the heading is read before the normal form of §4.5, so `N + 0`, which is the type `Ring[T, N]`, is E0307). The members have names of their own: the members of an
 // `impl` with an E0307 heading are names after the name of the type (§6.2, §18.1), and E0304 is for a name that
 // repeats. The fine `impl` blocks at the end are the right forms (the lists of parameters that are right are in
 // types/impl_target_args_fine.onsa).
@@ -104,6 +104,10 @@ impl[T, const N: U32] Ring[T, N + 1] {              //~ E0307
 
 impl[T, const N: U32] Ring[T, N * 2] {              //~ E0307
   pub fn doubled(self) -> I32 { 1 }
+}
+
+impl[T, const N: U32] Ring[T, N + 0] {              //~ E0307
+  pub fn plus_zero(self) -> I32 { 1 }
 }
 
 impl[T] R[T] {

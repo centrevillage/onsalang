@@ -1,0 +1,96 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§4.5", "§7", "§6.2", "§6.1"]
+
+// W9-08 U4/t, S-1303 (§4.5), S-1299 (§7): the forms of real code (the table of values is types/const_param_poly_run.onsa): interleave and concat, the up-sampling `N * K`, the history of a
+// FIR `[F32; H + 1]`, a matrix made flat `N * M`, a struct and an `impl`, generic functions that call generic functions, a function as a value, and a flow that calls one.
+
+rt fn il[const N: U32](a: [F32; N], b: [F32; N]) -> [F32; N * 2] {
+  par i in 0 ..< N * 2 { if i % 2 == 0 { a[i / 2] } else { b[i / 2] } }
+}
+
+fn cat[const N: U32, const M: U32](a: [F32; N], b: [F32; M]) -> [F32; N + M] {
+  par i in 0 ..< N + M { if i < N { a[i] } else { b[i - N] } }
+}
+
+fn tail[const H: U32](a: [F32; H + 1]) -> [F32; H] {
+  par i in 1 ..= H { a[i] }
+}
+
+fn upsample[const N: U32, const K: U32](a: [F32; N]) -> [F32; N * K] {
+  par i in 0 ..< N * K { if i % K == 0 { a[i / K] } else { 0.0 } }
+}
+
+fn upsample_by_two[const P: U32](x: [F32; P]) -> [F32; P * 2] { upsample::[P, 2](x) }
+
+fn fir[const H: U32](hist: [F32; H + 1], coef: [F32; H + 1]) -> F32 {
+  var s: F32 = 0.0
+  for i in 0 ..= H { s = s + hist[i] * coef[i] }
+  s
+}
+
+fn flatten[const N: U32, const M: U32](m: [[F32; M]; N]) -> [F32; N * M] {
+  par k in 0 ..< N * M { m[k / M][k % M] }
+}
+
+fn drop_first[const P: U32](a: [F32; P + 1]) -> [F32; P] { tail(a) }
+
+pub struct Frame[const N: U32] {
+  data: [F32; N * 2],
+}
+
+impl[const N: U32] Frame[N] {
+  pub fn samples(self) -> U32 { N }
+}
+
+pub flow mix(x: F32 at sample) -> F32 at sample {
+  let a = [x, x * 0.5]
+  let b = il(a, a)
+  b[1] + b[2]
+}
+
+test "interleave, concat and the history of a FIR" {
+  let r = il([1.0, 2.0], [3.0, 4.0]) // 1, 3, 2, 4
+  assert r[1] == 3.0
+  assert r[2] == 2.0
+  let c = cat([1.0, 2.0], [3.0, 4.0, 5.0])
+  assert c.len() == 5
+  assert c[4] == 5.0
+  let h: [F32; 3] = [1.0, 2.0, 3.0]
+  let k: [F32; 3] = [0.5, 0.25, 0.125]
+  assert fir(h, k) == 1.375 // 0.5 + 0.5 + 0.375
+}
+
+test "up-sampling and a matrix made flat" {
+  let u: [F32; 8] = upsample([1.0, 2.0, 3.0, 4.0]) // 4 * K = 8: K = 2
+  assert u[2] == 2.0
+  assert u[3] == 0.0
+  assert u[6] == 4.0
+  let v = upsample::[2, 3]([1.0, 2.0]) // 1, 0, 0, 2, 0, 0
+  assert v.len() == 6
+  assert v[3] == 2.0
+  assert v[4] == 0.0
+  let w = upsample_by_two([1.0, 2.0])
+  assert w.len() == 4
+  assert w[2] == 2.0
+  let m: [[F32; 3]; 2] = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+  let f = flatten(m)
+  assert f.len() == 6
+  assert f[4] == 5.0
+}
+
+test "a struct and an impl with an expression, and generic functions that call generic functions" {
+  let fr = Frame { data: [1.0, 2.0, 3.0, 4.0] } // N * 2 = 4: N = 2
+  assert fr.samples() == 2
+  let df = drop_first([1.0, 2.0, 3.0])
+  assert df.len() == 2
+  assert df[0] == 2.0
+}
+
+test "a generic function as a value" {
+  let f = il::[2]
+  let r = f.([1.0, 2.0], [3.0, 4.0])
+  assert r.len() == 4
+  assert r[1] == 3.0
+}

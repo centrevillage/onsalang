@@ -7,9 +7,9 @@
 // 読み、const 引数は定数式（下記）である"; the constant expression is an integer literal, a name of a constant, or a const parameter by itself).
 // A const parameter that only the result has (`fill`, `count`) is decided by the list, and a function with a type parameter and a const
 // parameter takes both in the order of the declaration. A const parameter of the function that calls, written by itself as the argument
-// (`count::[M]()`), is the same const parameter as the length `[F32; N]` is (§4.5: "const の型パラメータを含む式（`[F32; N * 2]` …）は書けない"
-// is about an expression with an operator). The expressions with an operator are in type_args_fn_const_arith.onsa. The values are
-// worked out by hand.
+// (`count::[M]()`), is the same const parameter as the length `[F32; N]` is (§4.5: a length and a const argument are an expression of const parameters, compared by the
+// normal form, and a const parameter alone is the simplest one). The expressions of constants with an operator are in type_args_fn_const_arith.onsa and the ones with a const
+// parameter in types/const_param_poly_run.onsa. The values are worked out by hand.
 
 pub const K: U32 = 8
 

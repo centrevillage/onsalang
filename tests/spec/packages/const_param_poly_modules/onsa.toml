@@ -1,0 +1,3 @@
+[package]
+name = "const_param_poly_modules"
+edition = "2026"
