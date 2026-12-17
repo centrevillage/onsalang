@@ -599,7 +599,7 @@ impl Builder<'_> {
         use onsa_core::Lit;
         use onsa_syntax::{FloatWidth, show_float};
         let name = |d| self.a.modules.lang.of(d).is_none().then(|| self.display_name(d));
-        onsa_core::dump::interface_value(m, v, &name, |l| match l {
+        onsa_core::dump::interface_value(m, v, &name, &|d| self.a.modules.lang.fixed_str(d), |l| match l {
             Lit::Int(x) => x.to_string(),
             Lit::F32(x) => show_float(x.into(), FloatWidth::F32),
             Lit::F64(x) => show_float(x, FloatWidth::F64),

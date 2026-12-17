@@ -123,6 +123,19 @@ pub const GRID: [[U32; 2]; 2] = [[1, 2], [3, 4]]
 pub struct Taps  // Copy; size 68, align 4
   t: [U32; 17]  // offset 0
 
+pub const NAME: FixedStr[8] = "warm"
+
+pub const NO_TEXT: FixedStr[4] = ""
+
+pub const FULL: FixedStr[4] = "aaaa"
+
+pub const ESC: FixedStr[32] = "a\"b\n{{c}}"
+
+pub const NAMES: [W[FixedStr[32]]; 2] = [W { v: "soft" }, W { v: "hard" }]
+
+pub struct Named  // Copy; size 36, align 4
+  n: FixedStr[32] = "init"  // offset 0
+
 pub flow float_text(
   x: F64 at sample,
   @param(min: 1.0e-8, max: 100000000000000000000.0, default: 0.0000001, step: 0.00001)

@@ -8,6 +8,7 @@
 // a computed value keeps its own type (F32 0.1 + 0.2 is 0.3, F64 0.30000000000000004; F32 1.0 / 3.0 is 0.33333334; F32.MAX is 3.4028235e38). The size of an enum with a payload is not in the spec, so that enum is generic; the Char escapes are the ones the spec forces; the field defaults are in derive/field_default_interface.onsa; the flow `float_text` is the `@param` values (R-616).
 
 use std.array
+use std.text.FixedStr
 
 pub type Level = F32
 
@@ -102,6 +103,14 @@ pub const IN_A: [[U32; 17]; 1] = [[7; 17]]
 pub const IN_W: W[[U32; 17]] = W { v: [7; 17] }
 pub const GRID: [[U32; 2]; 2] = [[1, 2], [3, 4]]
 pub struct Taps { t: [U32; 17] = [7; 17] }
+
+// S-1369 (c): a `FixedStr` is written as a literal, and its bytes are not counted as elements.
+pub const NAME: FixedStr[8] = "warm"
+pub const NO_TEXT: FixedStr[4] = ""
+pub const FULL: FixedStr[4] = "aaaa"
+pub const ESC: FixedStr[32] = "a\"b\n{{c}}"
+pub const NAMES: [W[FixedStr[32]]; 2] = [W { v: "soft" }, W { v: "hard" }]
+pub struct Named { n: FixedStr[32] = "init" }
 
 pub flow float_text(
   x: F64 at sample,

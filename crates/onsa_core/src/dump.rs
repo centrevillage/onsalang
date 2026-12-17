@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use std::fmt::Write;
 
 use crate::ir::*;
+use crate::values::{ValueId, ValueNode};
+use onsa_sema::lang::LangFixedStr;
 
 pub fn dump(m: &Module) -> String {
     let mut d = Dumper::new(m);
@@ -63,20 +65,32 @@ const INTERFACE_ELEMS: u32 = 16;
 
 struct Interface<'a> {
     name: &'a dyn Fn(DefId) -> Option<String>,
+    text: &'a dyn Fn(DefId) -> Option<LangFixedStr>,
     scalar: fn(Lit) -> String,
 }
 
-/// §18.2. The name is absent for the unqualified variants of Option and Result.
+/// §18.2. The name is absent for the unqualified variants of Option and Result; `text` is the row of `FixedStr`, which is written as a literal.
 /// A function or an array of more than [`INTERFACE_ELEMS`] elements anywhere in the value leaves just the declaration in the interface (S-1356).
 pub fn interface_value(
     m: &Module,
-    root: crate::values::ValueId,
+    root: ValueId,
     name: &dyn Fn(DefId) -> Option<String>,
+    text: &dyn Fn(DefId) -> Option<LangFixedStr>,
     scalar: fn(Lit) -> String,
 ) -> Option<String> {
     let mut d = Dumper::new(m);
-    d.value(root, Some(Interface { name, scalar }))?;
+    d.value(root, Some(Interface { name, text, scalar }))?;
     Some(d.out)
+}
+
+/// The string literal of a `FixedStr` (§4.2): its first `len` bytes, all ASCII.
+fn fixed_text(m: &Module, bytes: ValueId, len: ValueId) -> String {
+    let scalar = |v| if let ValueNode::Scalar(b) = *m.values.node(v) { b } else { unreachable!("a scalar") };
+    let byte = |j| match *m.values.node(bytes) {
+        ValueNode::Repeat(x, _) => scalar(x),
+        _ => m.values.scalar(bytes, j),
+    };
+    onsa_syntax::quote_str(&(0..scalar(len) as usize).map(|j| byte(j) as u8 as char).collect::<String>())
 }
 
 struct Dumper<'a> {
@@ -296,7 +310,7 @@ impl<'a> Dumper<'a> {
 
     /// Resume a parent at its next field. Space follows depth, even for
     /// a large array, and a repeat visits its element just once.
-    fn value(&mut self, root: crate::values::ValueId, interface: Option<Interface>) -> Option<()> {
+    fn value(&mut self, root: ValueId, interface: Option<Interface>) -> Option<()> {
         use crate::values::{ValueNode::*, literal};
         let m = self.m;
         let type_name = |out: &mut String, id, suffix: &str| {
@@ -360,6 +374,10 @@ impl<'a> Dumper<'a> {
                     let (open, close) = match *m.tys.kind(ty) {
                         TyKind::Struct(id) => {
                             if i == 0 {
+                                if let Some(row) = interface.as_ref().and_then(|fmt| (fmt.text)(m.type_decls[&id])) {
+                                    self.out.push_str(&fixed_text(m, xs[row.bytes as usize], xs[row.len as usize]));
+                                    continue;
+                                }
                                 type_name(&mut self.out, id, "");
                             }
                             if xs.is_empty() { (" {", "}") } else { (" { ", " }") }
