@@ -10,7 +10,7 @@ Onsa は **スレッドを作らない**。プログラムが走る文脈（オ�
 ターゲットは `target` 宣言（§15.2）で文脈を提供する。登録は「状態を `move`、同期型を `inout` で渡し、捕捉の無い関数を `move` の引数に渡す」呼び出しで、**その呼び出しはプログラムが終わるまで戻らない**。
 
 ```onsa
-use std.audio.device
+use audio.device
 use std.sync.Swap
 
 pub fn main() -> Result[(), device.Error] {
@@ -30,7 +30,7 @@ fn on_control(inout params: Swap[voice.Params], ev: device.Event) {
 ```
 
 ```onsa
-// std.audio.device の登録関数の形（実装はターゲットの bind が与える）
+// audio/device.onsa: 登録関数の形（実装はターゲットの bind が与える、§15.3）
 target fn run[S: ?Dup, P: Copy](
   move st: S,
   inout params: Swap[P],

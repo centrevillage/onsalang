@@ -3,7 +3,7 @@
 // mode = "parse"
 // spec = ["§16.1"]
 
-use std.audio.device
+use audio.device
 use std.sync.Swap
 
 pub fn main() -> Result[(), device.Error] {
