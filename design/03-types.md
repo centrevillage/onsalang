@@ -1,6 +1,6 @@
 ### 3.3 型と種（`onsa_sema`）
 
-- `Ty` はインターン（`TyId(u32)`）: `Int`・`Float`・`Bool`・`Char`・`Unit`・`Array(TyId, Len)`・`Tuple`・`Named(DefId, Vec<TyId>)`・`Builtin(BuiltinTy, Vec<TyId>)`（`Str`・`Bytes`・`Array`・`Map`・`Set`・`Buf`・`Span`・`Ptr`）・`Fn(FnTy)`（`FnTy` は引数の型とモード、返り値、効果行、`rt` と捕捉の印 `may_capture` を持つ。印の付いた `fn!` は第二級で、種を持たない、S-1029）・`Param`・`ConstVal`・`Var`（推論中）・`Error`。
+- `Ty` はインターン（`TyId(u32)`）: `Int`・`Float`・`Bool`・`Char`・`Unit`・`Array(TyId, TyId)`・`Tuple`・`Named(DefId, Vec<TyId>)`・`Builtin(BuiltinTy, Vec<TyId>)`（`Str`・`Bytes`・`Array`・`Map`・`Set`・`Buf`・`Span`・`Ptr`）・`Fn(FnTy)`（`FnTy` は引数の型とモード、返り値、効果行、`rt` と捕捉の印 `may_capture` を持つ。印の付いた `fn!` は第二級で、種を持たない、S-1029）・`Param`・`ConstVal`・`Poly`・`Over`・`Var`（推論中）・`Error`。
   intern は深さと大きさと「open か」を一度だけ計算して持つ（上限は `TYPE_DEPTH_LIMIT` 256・`TYPE_SIZE_LIMIT` 4096、§4.4、S-264）。型引数の代入は `Types::subst` の一つ（R-30）。
   クロックは型ではなく、flow の計画（§3.5）の属性である（S-102 で `Rate(Rate, TyId)` を取り除いた）。
 - 種（`Kind::{Copy, Shared, Affine}`）と `rt` の破棄の要否は、`summary.rs` が宣言ごとの要約（`Facts { kind, drops, held }`）から答える（S-782）。宣言を辿る歩きは `walk.rs` の `Walk::enter` 一つで、歩数の上限は無い（各歩きが宣言ごとに一度だけ答える）。
@@ -8,6 +8,7 @@
   pass は `onsa_core/src/target.rs` の `lay_out` で、降下と評価の後に一度だけ計算して `Module.layout` に置く。降下の結果はターゲットに依らない。`onsa interface` は、型の宣言と flow の状態の配置を `lower::type_layouts`（型だけの別の降下）に `DefId` で頼み、項目ごとに配置か理由を受け取る（S-939、W9-04）。
   ターゲットに依らない事実は Core の型ごとの表 `Module.facts`（`TyFacts { depth, leaves, views, pointer, copy, drop }`、`onsa_core` の `layout.rs`）にある: 求められた型を `Module::fill_facts` が明示のスタックで部分の後に一度ずつ埋め、降下の終わりに `fill_all_facts` が残りを埋める（W8-14 A2、R-515）。
 - 推論の状態は `Infer`（`infer.rs`。変数は束縛か、整数・浮動小数のリテラルの制約を持つ未束縛）。文の順に進め、型が決まってから確かめる検査は `Deferred`（`deferred.rs`）に並べて、文ごと（`check_deferred_now`）と本体の終わり（`check_deferred_end`。整数リテラルを `I32` にした後、S-22、仕様 §4.7）に確かめる（未解決の浮動小数リテラルは E0405）。
+  長さと const 引数の式は `poly.rs` の多項式の正規の形（`Ty::Poly`）で持ち、決まっていない const パラメータを含む等式は `infer/equations.rs` が元の両辺のまま待たせ、変数が決まるたびに見直す（S-1303）。
   `const` の宣言の型は、置ける所を `kind.rs::placed` が決める（置けない型は E0407、この版で置けない型は E0200。`body/entry.rs::const_type`、S-773）。
 - 名前の解決（レビュー R-84、S-78、D-15）: 型付けの前に一つの段を置き、本体の全ての経路と呼び出し先を一度だけ解決して `BodyNames`（`names/body/mod.rs`）に記録する（式は `PathRes`、パターンは `PatRes`、構造体リテラルは `StructRes`）。
   この段が決めるのは、経路の先頭（ローカル、`self`、型と定数のパラメータ、モジュールの項目、`use` の名前、prelude、組込み型）、モジュールと flow の名前空間の経路、列挙子、型の関連項目（`Point.new`、`F32.PI`、`T.ZERO`、`Fs.read`）、flow の予約名（`prev`、`delay`、`vdelay`、`sample_rate`）。

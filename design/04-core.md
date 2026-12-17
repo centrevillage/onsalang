@@ -42,7 +42,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 
 （略記。今の定義は `crates/onsa_core/src/ir.rs`）
 
-- 型は `Module.tys`（`Types`）の id の `CTy` で引く。`Types` は一段の `TyKind` を一度ずつ intern し、組込みの型は固定の id、struct と enum は `Module.types` を指す（W8-14 A1a）。型ごとの大きさ・並び・ビューを持つか・Copy かは `Module.facts`（`design/03-types.md` の「大きさと配置」の項）。
+- 型は `Module.tys`（`Types`）の id の `CTy` で引く。`Types` は一段の `TyKind` を一度ずつ intern し、組込みの型は固定の id、struct と enum は `Module.types` を指す（W8-14 A1a）。型ごとのビューを持つか・Copy かは `Module.facts`、大きさ・整列・オフセットは `Module.layout`（`design/03-types.md` の「大きさと配置」の項）。
   降下は降ろせない型（この版の `Str`・Shared を含む型など）の代わりの型を作らない: そういう型を束縛か式の型に持つ単位は降下せず、E0200 を出す（束縛の段 `lower/body/mod.rs::bind_tys`、S-67 の判断、W8-16 B1）。
 
 - 全ての式に型が付く。ジェネリクスは無い（単相化済み）。レートは無い（flow は降下済み）。
