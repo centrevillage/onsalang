@@ -1,0 +1,73 @@
+// onsa.toml
+// [package]
+// name = "size_limit_bulk_regions"
+// edition = "2026"
+//
+// [export]
+// prefix = "sl_"
+//
+// [targets.narrow]
+// kind = "source"
+// lang = "c"
+// platform = "thumbv7em-none-eabihf"
+// [targets.narrow.memory]
+// bulk = true
+// fast_budget = 1000
+//
+// [targets.wide]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// [targets.wide.memory]
+// bulk = true
+//
+// [targets.plain]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [test]
+// spec = ["§4.1", "§12.4", "§18.2"]
+
+// W9-16 U1/t, S-1371: the first sentence of §4.1 passes (no bulk, one region), the second does not at a bulk target of 4-byte pointers. By hand (§12.4, natural alignment, the pointer `_bulk` first, the
+// flags last), `tick` has 2 bytes in bulk, 4 for `w` and 2 flags: without bulk 8 + 2 -> 12, bulk with 4-byte pointers 4 + 4 + 2 -> 12, with 8-byte pointers 8 + 4 + 2 -> 16. `cell` holds a `tick`:
+// 12 + 2 -> 16; 4 + 12 + 2 -> 20; 8 + 16 + 2 -> 32. `reached` holds 107374182 cells: 16 * 107374182 + 2 -> 1717986916 (within 2^31 - 1: `check`, `plain`); 4 + 20 * 107374182 + 2 -> 2147483648 =
+// 2^31, one over, in `narrow` (the fast region, E0409; one cell less is 2147483628, within); 8 + 32 * 107374182 + 2 -> 3435973840 in `wide` (within 2^32 - 1). `hidden` is the same and no export
+// reaches it. `narrow` has a budget the state is over too: the E0409 comes first and the E0820 is not reported (§12.4).
+flow tick(x: U8 at sample) -> U8 at sample {
+  @mem(bulk) let d = delay~(x, 2)
+  d
+}
+
+flow cell(x: U8 at sample) -> U8 at sample { tick~(x) }
+
+@export
+pub flow reached(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] } //~ E0409 [narrow]
+
+pub flow hidden(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }
+
+// A flow that holds a reported one is not reported again (S-1370).
+@export
+pub flow outer(x: U8 at sample) -> U8 at sample { reached~(x) }
+
+// A state that the type of a reached function names is in the C too, so it counts as reached though no function of its flow is (S-1371): in a field, an array, an `Option` and a tuple
+// that a function borrows.
+flow in_field(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
+flow in_array(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
+flow in_option(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] } //~ E0409 [narrow]
+flow in_tuple(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }  //~ E0409 [narrow]
+struct Held { s: in_field.State }
+fn reads_field(h: Held) -> U32 { 1 }
+fn reads_array(a: [in_array.State; 1]) -> U32 { 2 }
+fn reads_option(o: Option[in_option.State]) -> U32 { 3 }
+fn reads_tuple(t: (in_tuple.State, U8)) -> U32 { 4 }
+
+@export
+pub fn names_them() -> U32 {
+  let a = reads_field
+  let b = reads_array
+  let c = reads_option
+  let d = reads_tuple
+  let _ = (a, b, c, d)
+  1
+}

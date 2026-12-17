@@ -12,7 +12,7 @@
 //!   (`b.lp_0`, a node with no name of §1.1 whose label drops the qualification, drawn into the vertex of the `let` `b`).
 //!
 //! - A clock composed of the N of a port or a stage and those of the chain is `sample * N` or `sample / N` with the N a `U32`, 2^31 or less (S-1216): past it (`sample * 2^32`, `sample / 2^32`) is E0808 at
-//!   `check`, every command stops with it and no internal error, with a note (the declared N and the path); exactly 2^31 is read by `check`, and a slow one is lowered by every command.
+//!   `check`, every command stops with it and no internal error, with a note (the declared N and the path); exactly 2^31 is no E0808: a slow one is read by `check` and lowered by every command, and a fast one (an array of 2^31 bytes) is E0409 of §4.1 (S-1371).
 //!
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
@@ -181,11 +181,11 @@ fn a_slow_input_of_2_to_the_30_under_a_down_of_2_is_lowered() {
     assert_lowers("chain_slow_2_to_the_31", flows, &[]);
 }
 
-/// A clock composed to exactly `sample * 2^31` and `sample / 2^31` is read by `check` with no diagnostic (S-1216; the arrays are not made, so no `build`): the window of an output at `sample * 2^20` under
-/// `.up~(2048).down~(2048)` of `U8` elements (an array of 2^31 bytes, a state that fits §4.1 only when it is no more than 2^32 - 1 bytes), the value of the same chain, a constant given to an input at
-/// `sample * 2^30` under an `.up~(2)`, and the slow input at `sample / 2^30` under a `.down~(2)`.
+/// A clock composed to exactly `sample * 2^31` and `sample / 2^31` is no E0808 (S-1216; the arrays are not made, so no `build`): the window of an output at `sample * 2^20` under `.up~(2048).down~(2048)` of
+/// `U8` elements, the value of the same chain, and a constant given to an input at `sample * 2^30` under an `.up~(2)` are arrays of 2^31 bytes, one past the limit of §4.1 (2^31 - 1, S-1371), so `check` gives one
+/// E0409 for each (S-1370: the position is not read here); the slow input at `sample / 2^30` under a `.down~(2)` has no array and no diagnostic.
 #[test]
-fn a_clock_composed_to_exactly_2_to_the_31_is_read_by_check() {
+fn a_clock_composed_to_exactly_2_to_the_31_is_no_e0808_and_an_array_of_it_is_e0409() {
     let forms = [
         "flow h(x: U8 at sample) -> U8 at (sample * 1048576) {\n  let a: [U8; 1048576] = [x; 1048576]\n  a\n}\n\nflow r(x: U8 at (sample * 1048576)) -> U8 at sample {\n  x[0]\n}\n\n\
          pub flow f(x: U8 at sample) -> U8 at sample {\n  r~(h~(x).up~(2048).down~(2048))\n}\n",
@@ -197,8 +197,10 @@ fn a_clock_composed_to_exactly_2_to_the_31_is_read_by_check() {
     for (k, flows) in forms.iter().enumerate() {
         let d = package(&format!("chain_exactly_2_to_the_31_{k}"), flows, &[]);
         let out = run(d.root(), &["check", "--json"]);
-        assert_eq!(out.code, 0, "{flows}: {}{}", out.stdout, out.stderr);
-        assert!(diagnostics(&doc_of(&out)).is_empty(), "{flows}: {}", out.stdout);
+        let doc = doc_of(&out);
+        let codes: Vec<&str> = diagnostics(&doc).iter().map(|d| str_of(d, "code")).collect();
+        let want: (i32, Vec<&str>) = if k < 3 { (1, vec!["E0409"]) } else { (0, vec![]) };
+        assert_eq!((out.code, codes), want, "{flows}: {}{}", out.stdout, out.stderr);
     }
 }
 

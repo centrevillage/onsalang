@@ -2,8 +2,8 @@
 // [test]
 // spec = ["§4.1", "§12.4", "§18.1"]
 
-// §4.1: the size of a type in bytes must fit `U32` (2^32 - 1 or less), else E0409, put on the declaration of the innermost type that is over; a type that
-// only holds such a type is not reported again (S-1370, provisional; the note naming the largest field is not read by a marker). R-100, R-149, S-88.
+// §4.1: the size of a type in bytes, with 4-byte pointers and no bulk, must be 2^31 - 1 or less at every target (S-1371), else E0409, put on the declaration of the innermost type that is over; a type that
+// only holds such a type is not reported again (S-1370; the note naming the largest field is not read by a marker). R-100, R-149, S-88.
 
 // A field of 4 GiB.
 pub struct Huge { //~ E0409
@@ -13,24 +13,24 @@ pub struct Huge { //~ E0409
 
 pub fn first(h: Huge) -> U8 { h.b }
 
-// 2^32 - 4 bytes fit and are not reported.
+// 2^31 - 4 bytes fit and are not reported (the edge is in size_limit_boundary.onsa).
 pub struct Near {
-  a: [F32; 1073741823],
+  a: [F32; 536870911],
 }
 
 pub fn near(n: Near) -> F32 { n.a[0] }
 
-// Natural alignment (§12.4): `b` starts at 4, so the size is over although the fields alone add up to 2^32 - 3.
+// Natural alignment (§12.4): `b` starts at 4, so the size is over although the fields alone add up to 2^31 - 2.
 pub struct Padded { //~ E0409
   a: U8,
-  b: [F32; 1073741823],
+  b: [F32; 536870911],
 }
 
 pub fn padded(p: Padded) -> U8 { p.a }
 
 // Two parts that fit make a holder that does not; the struct that holds the holder is not reported again.
 pub struct Half {
-  a: [U8; 2147483648],
+  a: [U8; 1073741824],
 }
 
 pub struct Two { //~ E0409
@@ -53,9 +53,9 @@ pub enum Big { //~ E0409
 
 pub fn big(e: Big) -> U32 { match e { Big.A(_) => 0, Big.B(x) => x } }
 
-// One instance of a generic struct is over (`G[F32]` is 2 GiB): the declaration is reported once.
+// One instance of a generic struct is over (`G[F32]` is 1 GiB, `G[F64]` 2 GiB): the declaration is reported once.
 pub struct G[T] { //~ E0409
-  a: [T; 536870912],
+  a: [T; 268435456],
 }
 
 pub fn g_fits(g: G[F32]) -> F32 { g.a[0] }
@@ -96,7 +96,7 @@ pub fn option_param(o: Option[[F64; 536870912]]) -> U32 { match o { Some(_) => 1
 
 pub fn same_type_thrice(a: [F32; 1073741826], b: [F32; 1073741826]) -> [F32; 1073741826] { a } //~ E0409
 
-pub fn at_the_limit(a: [U8; 4294967295]) -> U8 { a[0] }
+pub fn at_the_limit(a: [U8; 2147483647]) -> U8 { a[0] }
 
 // A `const` whose type is over: E0409 only, not the E0419 of the evaluation's limit of steps (S-1372, provisional).
 const BIG: [F32; 1073741827] = [0.0; 1073741827] //~ E0409

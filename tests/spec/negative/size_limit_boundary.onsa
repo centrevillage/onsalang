@@ -1,0 +1,37 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§12.1", "§12.4", "§11.5"]
+
+// W9-16 U1/t, S-1371: the limit is 2^31 - 1 = 2147483647 bytes (4-byte pointers, no bulk, §4.1), at its edge and one past it. By hand: a `[T; N]` is N times the size of `T`; the size of a
+// struct is a multiple of its alignment (§12.4); a flow state ends with `_poisoned` and `_initialized` (2 bytes, §12.4), and a `prev~` of `T` keeps one `T` (§11.4).
+// The layout of an `Option` tag is not in the spec (S-1374), so none is here.
+
+pub fn bytes_at_the_limit(a: [U8; 2147483647]) -> U8 { a[0] }
+pub fn bytes_one_over(a: [U8; 2147483648]) -> U8 { a[0] } //~ E0409
+pub fn halves_at_the_limit(a: [U16; 1073741823]) -> U16 { a[0] }
+pub fn halves_over(a: [U16; 1073741824]) -> U16 { a[0] } //~ E0409
+
+// A struct: 4 * 536870911 = 2147483644 fits; `b` starts at 4 after the byte, 4 + 2147483644 = 2^31 is over though the fields add up to 2147483645.
+pub struct Tight { a: [F32; 536870911] }
+pub struct Padded { a: U8, b: [F32; 536870911] } //~ E0409
+pub fn tight(t: Tight) -> F32 { t.a[0] }
+pub fn padded(p: Padded) -> U8 { p.a }
+
+// A function value is a pointer, 4 bytes at every target (§12.1): 2147483644 fits, 2^31 is over.
+pub fn functions_fit(fs: [fn(F32) -> F32; 536870911]) -> U32 { fs.len() }
+pub fn functions_over(fs: [fn(F32) -> F32; 536870912]) -> U32 { fs.len() } //~ E0409
+
+// The two flags make a state over though the type of the value fits: 2147483645 + 2 = L, 2147483646 + 2 = L + 1.
+rt fn value_fit(x: U8) -> [U8; 2147483645] { [x; 2147483645] }
+rt fn value_over(x: U8) -> [U8; 2147483646] { [x; 2147483646] }
+pub flow flags_fit(x: U8 at sample) -> U8 at sample { prev~(value_fit(x))[0] }
+pub flow flags_over(x: U8 at sample) -> U8 at sample { prev~(value_over(x))[0] } //~ E0409
+
+// `unit` is 1 + 2 = 3 bytes of alignment 1: 715827881 copies and the 2 flags are 2147483645, one more copy is 2147483648.
+flow unit(x: U8 at sample) -> U8 at sample { prev~(x) }
+pub flow copies_fit(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 715827881 { unit~(x) })[0] }
+pub flow copies_over(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 715827882 { unit~(x) })[0] } //~ E0409
+
+// A flow that holds a state that fits: its flags make it exactly L (2147483645 + 2); one more byte (a `prev~` of the output, 1) is L + 1 and is the one that is reported.
+pub flow holds_exact(x: U8 at sample) -> U8 at sample { copies_fit~(x) }
+pub flow holds_over(x: U8 at sample) -> U8 at sample { prev~(copies_fit~(x)) } //~ E0409

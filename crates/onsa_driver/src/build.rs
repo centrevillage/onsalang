@@ -480,7 +480,7 @@ pub fn h(t: (Half, Half)) -> U32 { 0 }
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let ds = crate::check_loaded(&mut loaded).unwrap().diagnostics;
         assert_eq!(ds.len(), 3, "{ds:?}");
-        for name in ["Option[[[U8; 65536]; 65536]]", "FixedStr[4294967295]", "(Half, Half)"] {
+        for name in ["Option[[[U8; 65536]; 65536]]", "FixedStr[4294967295]", "Half"] {
             assert!(ds.iter().any(|d| d.code == Code::E0409 && d.message.contains(&format!("`{name}`"))), "{ds:?}");
         }
     }
@@ -502,12 +502,13 @@ const BAD: I32 = 1 / 0
     }
 
     #[test]
-    fn size_limit_depends_on_build_pointer_width() {
+    fn size_limit_is_independent_of_build_pointer_width() {
         let src = "pub fn f(a: [fn(F32) -> F32; 536870912]) -> U32 { a.len() }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
-        assert!(crate::check_loaded(&mut loaded).unwrap().diagnostics.is_empty());
+        let checked = crate::check_loaded(&mut loaded).unwrap().diagnostics;
+        assert!(matches!(&checked[..], [d] if d.code == Code::E0409), "{checked:?}");
         let analyzed = crate::analyze_loaded(&mut loaded).unwrap();
-        let build = |triple| {
+        for triple in ["i686-unknown-linux-gnu", "aarch64-apple-darwin"] {
             let settings = TargetSettings {
                 kind: "source".into(),
                 platform: platform(triple).unwrap(),
@@ -519,13 +520,16 @@ const BAD: I32 = 1 / 0
                 bulk_budget: None,
                 hot_section: None,
             };
-            guarded(&loaded, &analyzed, &settings, InterpRoots::Consts)
-        };
-        build("i686-unknown-linux-gnu").unwrap();
-        let Err(BuildError::Diagnostics { diagnostics, .. }) = build("aarch64-apple-darwin") else {
-            panic!("expected an oversized type");
-        };
-        assert!(matches!(&diagnostics[..], [d] if d.code == Code::E0409), "{diagnostics:?}");
+            let Err(BuildError::Diagnostics { diagnostics, .. }) =
+                guarded(&loaded, &analyzed, &settings, InterpRoots::Consts)
+            else {
+                panic!("expected an oversized type");
+            };
+            assert!(
+                matches!(&diagnostics[..], [d] if d.code == Code::E0409 && d.message == checked[0].message),
+                "{diagnostics:?}"
+            );
+        }
     }
 
     /// §12.4. Holders outside the reach do not prevent a split. The
@@ -552,7 +556,7 @@ const BAD: I32 = 1 / 0
         assert!(module.fns.iter().find(|f| f.test.is_some()).unwrap().body.is_none());
         let t = module.fn_(module.flows[0].fns.init).ret;
         assert_eq!(onsa_core::size_align(&module, module.bulk_of(t).unwrap().ty).0, 16384);
-        // The bulk region alone is over the limit (§4.1): at the flow.
+        // The unsplit state exceeds the limit even outside the reach (§4.1).
         let delay = "  @mem(bulk) let y = delay~(x, 536870912)\n  @mem(bulk) let z = delay~(y, 536870912)\n  z\n}\n";
         let Err(crate::LowerError::Diagnostics(diagnostics)) =
             lower(&format!("pub flow d(x: F32 at sample) -> F32 at sample {{\n{delay}"))
@@ -560,6 +564,29 @@ const BAD: I32 = 1 / 0
             panic!("expected an oversized region")
         };
         assert!(matches!(&diagnostics[..], [d] if d.code == Code::E0409 && d.span.start == 9), "{diagnostics:?}");
+
+        // Only a borrowed parameter in a field's function type names the split state (§4.1).
+        let flows = "flow small(x: F32 at sample) -> F32 at sample {
+  let b = prev~(x > 0.0)
+  @mem(bulk) let d = delay~(b, 2)
+  if d { x } else { 0.0 }
+}
+flow mid(x: F32 at sample) -> F32 at sample { small~(x) }
+pub flow tap(x: F32 at sample) -> F32 at sample {
+  let v = par~ i in 0 ..< 110000000 { mid~(x) }
+  v[0]
+}
+";
+        assert!(lower(&format!("{flows}@export\npub fn kept() -> U32 {{ 1 }}")).is_ok());
+        let use_type = "enum Choice { A, B(fn(tap.State) -> U32) }
+fn f(c: Choice) -> U32 { 1 }
+@export
+pub fn kept() -> U32 { f(Choice.A) }";
+        let Err(crate::LowerError::Diagnostics(ds)) = lower(&format!("{flows}{use_type}")) else {
+            panic!("expected an oversized region")
+        };
+        let tap = flows.find("tap").unwrap();
+        assert!(matches!(&ds[..], [d] if d.code == Code::E0409 && d.span.start as usize == tap), "{ds:?}");
     }
 
     /// S-154, S-827, §18.1: the build of a target reports the manifest's

@@ -2,8 +2,8 @@
 // [test]
 // spec = ["§4.1", "§12.4", "§11.4", "§11.5"]
 
-// §4.1, §12.4: each region of the state of a flow must fit `U32` (2^32 - 1 bytes or less), else E0409 on the flow's declaration (the note names the largest
-// field); a flow that holds a flow or a type that is over is not reported again (S-1370, provisional). R-100, R-501 (the E0200 of a ring that is too long is E0409).
+// §4.1, §12.4: the state of a flow, counted with 4-byte pointers and no bulk, must be 2^31 - 1 bytes or less at every target (S-1371), else E0409 on the flow's declaration (the note names the largest
+// field); a flow that holds a flow or a type that is over is not reported again (S-1370). R-100, R-501 (the E0200 of a ring that is too long is E0409). The edge is in size_limit_boundary.onsa.
 
 pub flow one(x: F32 at sample) -> F32 at sample { //~ E0409
   delay~(x, 1073741824)
@@ -22,9 +22,14 @@ pub flow max(x: F32 at sample) -> F32 at sample { //~ E0409
   delay~(x, U32.MAX)
 }
 
-// Two sub-instances of 2 GiB, and the flow that holds the flow that holds them.
+// 536870910 floats are 2147483640, the index and the 2 flags 6 more: 2147483646 -> 2147483648 (the fit one, 536870909, is in the types/size_u32_limit_ok.onsa).
+pub flow one_past(x: F32 at sample) -> F32 at sample { //~ E0409
+  delay~(x, 536870910)
+}
+
+// Two sub-instances of 1 GiB (1073741824 + 4 + 2 -> 1073741832 each), and the flow that holds the flow that holds them (2147483664 + 2).
 flow half(x: F32 at sample) -> F32 at sample {
-  delay~(x, 536870912)
+  delay~(x, 268435456)
 }
 
 pub flow pair(x: F32 at sample) -> F32 at sample { //~ E0409

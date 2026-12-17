@@ -302,10 +302,10 @@ fn named_types_are_placed_under_their_arguments() {
          pub enum One { A }\npub struct Ints { a: I8, b: U16, c: I32, d: U64, e: I16, f: U8, g: I64, h: U32 }\n\
          pub enum Big { A(F64), B(U8, U8) }\npub struct G0[T] { v: T }\n",
     );
-    for i in 1..=30 {
+    for i in 1..=29 {
         src.push_str(&format!("pub struct G{i}[T] {{ x: G{0}[T], y: G{0}[T] }}\n", i - 1));
     }
-    src.push_str("pub struct Fits { a: G29[F32] }\npub struct Over { a: G30[F32] }\n");
+    src.push_str("pub struct Fits { a: G28[F32] }\npub struct Over { a: G29[F32] }\n");
     let (_, pkg, a) = crate::tests::checked(&src);
     let ids = ["Mixed", "Big", "Fits", "Over", "One", "Ints"].map(|name| {
         onsa_sema::DefId(a.defs.iter().position(|d| d.name == name && a.modules.is_own(d.module)).unwrap() as u32)
@@ -319,7 +319,7 @@ fn named_types_are_placed_under_their_arguments() {
     assert_eq!((one.unwrap().size, one.unwrap().align), (1, 1));
     assert_eq!(ints.unwrap().offsets, [0, 2, 4, 8, 16, 18, 24, 32]);
     assert_eq!(ints.unwrap().size, 40);
-    assert_eq!(fits.unwrap().size, 4 << 29);
+    assert_eq!(fits.unwrap().size, 4 << 28);
     assert_eq!(over.unwrap_err().code, onsa_diag::Code::E0409);
 }
 

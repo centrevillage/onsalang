@@ -22,9 +22,15 @@ pub struct Target {
 }
 
 impl Target {
-    // SPEC-GAP(S-1371): without a target, reject only sizes over at the narrowest width.
+    /// The common size check uses this layout even for a selected target (§4.1).
     pub const UNSELECTED: Self = Self { ptr: 4, bulk: false, fast_budget: None, bulk_budget: None };
+
+    pub(crate) fn is_base(&self) -> bool {
+        self.ptr == Self::UNSELECTED.ptr && !self.bulk
+    }
 }
+
+const SIZE_LIMIT: u64 = i32::MAX as u64;
 
 impl Default for Target {
     fn default() -> Self {
@@ -63,15 +69,17 @@ fn round_up(n: u64, align: u32) -> u64 {
 /// Place each type once, in the order in which lowering finished its facts
 /// (parts first). Replacing a layout leaves the lowered module unchanged.
 pub fn place_module(m: &mut Module, target: &Target) {
-    m.layout = Some(place_types(m, target, &mut Vec::new()));
+    m.layout = Some(place_types(m, target, None));
 }
 
-fn place_types(m: &Module, target: &Target, large: &mut Vec<CTy>) -> Layouts {
+fn place_types(m: &Module, target: &Target, mut large: Option<&mut Vec<CTy>>) -> Layouts {
     let mut l =
         Layouts { target: *target, of: vec![word(1); m.tys.kinds().len()], offsets: vec![Vec::new(); m.types.len()] };
     for &t in &m.facts.order {
         l.of[t.index()] = l.place_type(m, t);
-        if l.too_large(t) {
+        if let Some(large) = &mut large
+            && l.too_large(t)
+        {
             large.push(t);
         }
     }
@@ -82,6 +90,19 @@ fn place_types(m: &Module, target: &Target, large: &mut Vec<CTy>) -> Layouts {
 /// Check ownership before changing any state or signature (§12.4).
 /// On E0819 there is no target layout to verify.
 pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds: &mut Vec<Diagnostic>) {
+    let mut large = Vec::new();
+    let base = if target.is_base() { target } else { &Target::UNSELECTED };
+    m.layout = Some(place_types(m, base, Some(&mut large)));
+    let before = ds.len();
+    if !large.is_empty() {
+        report(m, defs, pkg, large, None, ds);
+        if ds.len() != before {
+            return;
+        }
+    }
+    if !target.is_base() {
+        m.layout = None;
+    }
     let exported = |d: DefId| {
         let def = &defs[d.0 as usize];
         def.export.is_some() && pkg.modules.iter().any(|x| x.file == def.name_span.file)
@@ -95,7 +116,6 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
             .map(|(i, _)| FnId(i as u32))
             .collect();
         roots.extend(m.flows.iter().filter(|fl| exported(fl.fns.flow)).flat_map(|fl| fl.fns.entries()));
-        let before = ds.len();
         let owners = Owners::find(m, &roots, ds);
         let bad = m.facts.order.iter().copied().filter(|t| owners.state[t.index()].is_some());
         report(m, defs, pkg, bad, Some(&owners), ds);
@@ -103,12 +123,15 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
             return;
         }
         crate::bulk::split(m, roots, &owners.stale);
+        place_module(m, target);
+        report_regions(m, defs, owners.flows, ds);
+        if ds.len() != before {
+            return;
+        }
+    } else if !target.is_base() {
+        place_module(m, target);
     }
-    let mut large = Vec::new();
-    m.layout = Some(place_types(m, target, &mut large));
-    if !large.is_empty() {
-        report(m, defs, pkg, large, None, ds);
-    } else if target.fast_budget.is_some() || target.bulk_budget.is_some() {
+    if target.fast_budget.is_some() || target.bulk_budget.is_some() {
         for fl in m.flows.iter().filter(|fl| exported(fl.fns.flow)) {
             let state = m.fn_(fl.fns.init).ret;
             let fast = size_align(m, state).0;
@@ -127,6 +150,28 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
                         .with_rule(format!("{size} bytes, {region}_budget = {limit} bytes")),
                     );
                 }
+            }
+        }
+    }
+}
+
+fn report_regions(m: &Module, defs: &[Def], reached: Vec<usize>, ds: &mut Vec<Diagnostic>) {
+    // Children precede parents. Suppress a containing flow even when the
+    // oversized child occurs inside a replica (§4.1, S-1370).
+    let mut over = HashSet::new();
+    for i in reached {
+        let fl = &m.flows[i];
+        let state = m.fn_(fl.fns.init).ret;
+        let def = &defs[fl.fns.flow.0 as usize];
+        if let Some(d) = m.layouts().region_error(m, state, fl.fns.state, def) {
+            let contains = fl.states.iter().any(|(id, _)| {
+                fields(m, *id).unwrap().iter().any(|(_, t)| {
+                    crate::bulk::child(m, *t).and_then(|(b, _)| b.init).is_some_and(|f| over.contains(&f))
+                })
+            });
+            over.insert(fl.fns.init);
+            if !contains {
+                ds.push(d);
             }
         }
     }
@@ -174,6 +219,7 @@ pub(crate) fn bulk_states<'a>(
 
 struct Owners {
     live: crate::Reach,
+    flows: Vec<usize>,
     stale: HashSet<FnId>,
     // A bulk state held by this value, only for types in reached functions.
     state: Vec<Option<CTy>>,
@@ -182,10 +228,14 @@ struct Owners {
 impl Owners {
     fn find(m: &Module, roots: &[FnId], ds: &mut Vec<Diagnostic>) -> Self {
         let mut live = crate::reach(m, roots);
-        let (states, mut state) = bulk_states(m, m.flows.iter().map(|fl| (m.fn_(fl.fns.init).ret, &fl.states)));
+        let (states, bulk) = bulk_states(m, m.flows.iter().map(|fl| (m.fn_(fl.fns.init).ret, &fl.states)));
         let mut generated = HashSet::new();
         let mut inits = HashSet::new();
+        let mut pending = Vec::new();
         for fl in &m.flows {
+            if fl.fns.generated().any(|f| live.fns.contains(&f)) {
+                pending.push((m.fn_(fl.fns.init).ret, false));
+            }
             generated.extend(fl.fns.generated());
             inits.insert(fl.fns.init);
         }
@@ -196,7 +246,7 @@ impl Owners {
                 inits.insert(FnId(i as u32));
             }
         }
-        inits.retain(|&g| state[m.fn_(g).ret.index()].is_some());
+        inits.retain(|&g| bulk[m.fn_(g).ret.index()].is_some());
         // §15.2: a reference can come from an evaluated constant. Inspect
         // the value read by the build, not its initializer.
         let mut constants = HashMap::new();
@@ -207,8 +257,13 @@ impl Owners {
                 constants.insert(c, g);
             }
         }
-        live.fns.retain(|id| !generated.contains(id) && !inits.contains(id));
-        let mut used = vec![false; state.len()];
+        live.fns.retain(|id| {
+            let f = m.fn_(*id);
+            // Parameters, including borrows and inout, have locals too.
+            pending.extend(f.locals.iter().map(|l| (l.ty, false)));
+            pending.push((f.ret, false));
+            !generated.contains(id) && !inits.contains(id)
+        });
         let mut stale = HashSet::new();
         for (i, f) in m.fns.iter().enumerate() {
             let id = FnId(i as u32);
@@ -218,7 +273,7 @@ impl Owners {
             let reached = live.fns.contains(&id);
             if reached {
                 for (_, ty) in signature(f, true) {
-                    used[ty.index()] = true;
+                    pending.push((ty, true));
                 }
             }
             if let Some(body) = &f.body {
@@ -237,22 +292,36 @@ impl Owners {
                         _ => None,
                     } {
                         ds.push(ownership(m, m.fn_(g).ret, e.span));
-                    } else if e.place_root().is_none() {
-                        used[e.ty.index()] = true;
+                    } else {
+                        pending.push((e.ty, e.place_root().is_none()));
                     }
                 });
             }
         }
-        for &t in m.facts.order.iter().rev() {
-            if !used[t.index()] {
-                state[t.index()] = None;
-            } else if state[t.index()].is_some() && !states.contains(&t) {
-                for p in m.value_parts(t) {
-                    used[p.index()] = true;
-                }
+        // §4.1 follows all named parts, including function signatures.
+        // Only owned values propagate ownership to their fields (§12.4).
+        let mut named = vec![false; bulk.len()];
+        let mut state = vec![None; bulk.len()];
+        while let Some((t, owned)) = pending.pop() {
+            let i = t.index();
+            let holds = owned && bulk[i].is_some() && state[i].is_none();
+            if named[i] && !holds {
+                continue;
+            }
+            named[i] = true;
+            if holds {
+                state[i] = bulk[i];
+            }
+            let kind = m.tys.kind(t);
+            if matches!(kind, TyKind::FnPtr(_) | TyKind::Closure(_) | TyKind::Buf(_) | TyKind::Span(_)) {
+                pending.extend(kind.parts().map(|p| (p, false)));
+            } else {
+                let fields_owned = holds && !states.contains(&t);
+                pending.extend(m.value_parts(t).into_iter().map(|p| (p, fields_owned)));
             }
         }
-        Self { live, state, stale }
+        let flows = (0..m.flows.len()).filter(|&i| named[m.fn_(m.flows[i].fns.init).ret.index()]).collect();
+        Self { live, flows, state, stale }
     }
 }
 
@@ -267,9 +336,7 @@ fn report(
 ) {
     let own = pkg.modules.iter().map(|m| m.file).collect();
     let mut told = vec![false; m.tys.kinds().len()];
-    let bulk: HashSet<_> = m.facts.bulk.values().map(|b| b.id).collect();
     let mut reported = HashSet::new();
-    let mut reported_bulk = HashSet::new();
     let mut unnamed = false;
     let mut holders = Vec::new();
     for t in bad {
@@ -285,8 +352,7 @@ fn report(
         };
         told[t.index()] = true;
         holders.push(t);
-        let region = if bulk.contains(&id) { &mut reported_bulk } else { &mut reported };
-        if region.insert(decl) {
+        if reported.insert(decl) {
             let def = &defs[decl.0 as usize];
             ds.push(match owners {
                 Some(o) => ownership(m, o.state[t.index()].unwrap(), def.name_span),
@@ -331,18 +397,42 @@ fn oversized(span: Span, name: &str) -> Diagnostic {
         Stage::Build,
         Code::E0409,
         span,
-        format!("the size of `{name}` exceeds the U32 limit of {} bytes (§4.1)", u32::MAX),
+        format!(
+            "the size of `{name}` exceeds the limit of {SIZE_LIMIT} bytes with 4-byte pointers and bulk memory disabled (§4.1)"
+        ),
     )
 }
 
 impl Layouts {
+    /// A failure leaves the base layout in place, including for the
+    /// decision about a constant's step limit (S-1372).
     pub fn too_large(&self, t: CTy) -> bool {
-        self.of[t.index()].size > u64::from(u32::MAX)
+        self.target.is_base() && self.of[t.index()].size > SIZE_LIMIT
     }
 
-    fn error(&self, m: &Module, id: TypeId, def: &Def, name: &str) -> Diagnostic {
+    fn region_error(&self, m: &Module, t: CTy, id: TypeId, def: &Def) -> Option<Diagnostic> {
+        let b = m.bulk_of(t)?;
+        let limit = if self.target.ptr == 4 { SIZE_LIMIT } else { u64::from(u32::MAX) };
+        for (region, ty, id) in [("fast", t, id), ("bulk", b.ty, b.id)] {
+            if self.of[ty.index()].size > limit {
+                let d = Diagnostic::new(
+                    Stage::Build,
+                    Code::E0409,
+                    def.name_span,
+                    format!("the {region} region of `{}` exceeds the limit of {limit} bytes (§4.1)", def.name),
+                );
+                return Some(self.largest(m, id, def, d));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn error(&self, m: &Module, id: TypeId, def: &Def, name: &str) -> Diagnostic {
+        self.largest(m, id, def, oversized(def.name_span, name))
+    }
+
+    fn largest(&self, m: &Module, id: TypeId, def: &Def, d: Diagnostic) -> Diagnostic {
         let mut span = def.name_span;
-        let d = oversized(span, name);
         // max_by_key takes the last maximum, so visit ties backwards.
         match &m.ty(id).kind {
             TypeDefKind::Struct { fields } => {
@@ -535,13 +625,8 @@ impl Layouts {
         {
             return Err(ownership(m, s, def.name_span));
         }
-        if self.too_large(t) {
-            return Err(self.error(m, id, def, &def.name));
-        }
-        if let Some(b) = m.bulk_of(t)
-            && self.too_large(b.ty)
-        {
-            return Err(self.error(m, b.id, def, &def.name));
+        if let Some(d) = self.region_error(m, t, id, def) {
+            return Err(d);
         }
         let (size, align) = size_align(m, t);
         let state = is_state.then(|| {

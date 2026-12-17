@@ -1,0 +1,12 @@
+// onsa.toml
+// [test]
+// spec = ["§4.1", "§12.1", "§18.2"]
+
+// §4.1, S-1371: a function value is a pointer (§12.1) and is counted as 4 bytes at every target, so `check`, which has no target, reports 2^29 of them or more (2^31 bytes; at 8 bytes they would be 2^32), and so does
+// every build with 4-byte or 8-byte pointers (negative/size_limit_boundary.onsa has the edge, one value less, and the CLI test the commands). The state of a flow and the field of a struct count the same.
+// The two have their own counts: the array of a struct that is reported is not reported again where it is used (S-1370).
+pub fn table(fs: [fn(F32) -> F32; 536870913]) -> U32 { fs.len() } //~ E0409
+
+pub struct Hooks { fs: [fn(F32) -> F32; 536870912] } //~ E0409
+
+pub fn hooks(h: Hooks) -> U32 { h.fs.len() }

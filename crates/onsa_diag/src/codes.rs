@@ -315,8 +315,9 @@ codes! {
         "the result of a `const` is not Copy or a statically placeable Shared value";
     E0408 = 408, Types, [Syntax, Types, Flow], Optional, Optional,
         "literal is out of range for its type";
+    // Build covers both lowering (common size limit) and the selected build (split regions).
     E0409 = 409, Types, [Build], Optional, Optional,
-        "the size of a type or of a flow's state does not fit in `U32`";
+        "a type or flow state exceeds 2147483647 bytes with 4-byte pointers and bulk memory disabled, or a split state region exceeds its target limit";
     E0410 = 410, Types, [Types], Optional, Optional,
         "struct literal field error (missing, unknown, or duplicate field)";
     E0411 = 411, Types, [Types], Optional, Optional,

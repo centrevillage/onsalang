@@ -6,8 +6,8 @@
 //! two, none in the container) 2*384024+2 -> 768052, bulk 768008, P+48+2 -> 56 (width 8: 8+64+2 -> 80); wide (`F64`, delay 1000) 8000+4+2 -> 8008, align
 //! 8; with bulk 4+4+2 -> 12 (width 8: 16), bulk 8000, bulk align 8; tap 16+4+2 -> 24; Poly 4*24+4; Rack 2*384024; Chest 384024+1 -> 384028; bulky (delay
 //! 8) 4+4+2 -> 12 (width 8: 16), bulk 32. A handle (`Buf`) is a pointer (§12.1): Holder {Buf, F32} 8 / 16; Pair {Holder, U8} 9 -> 12, 17 -> 24; Rendered
-//! {out: Buf} 4 / 8; Both {Buf, echo.State} without bulk 4+384024, or 8+384024 -> 384032. A function value (Hook {fn, U8} 8 / 16; Ptrs [fn; 2^29]: 2^31
-//! at width 4, over 2^32-1 at width 8) is a pointer only by S-1371's example (the spec text names handles). The layout of an `Option` is not in the spec.
+//! {out: Buf} 4 / 8; Both {Buf, echo.State} without bulk 4+384024, or 8+384024 -> 384032. A function value (Hook {fn, U8} 8 / 16) is a pointer by §12.1; Ptrs
+//! [fn; 2^29] is 2^31 bytes with 4-byte pointers, over 2^31-1 at every width (§4.1, S-1371: `w9_16_*`). The layout of an `Option` is not in the spec (S-1374).
 
 use crate::test_support;
 
@@ -202,7 +202,6 @@ fn u1_two_items_with_two_reasons_beside_the_sizes() {
 pub struct shout.State  // Affine; size 8, bulk 0, align 4, bulk align 1
 pub struct Named  // Shared; no size: E0200 at m.onsa:18:12
 pub struct Small  // Copy; size 4, align 4
-pub struct Ptrs  // Copy; size depends on the pointer width
 pub struct calm.State  // Affine; size 8, bulk 0, align 4, bulk align 1";
     want(&ok(&d, &[]), rows);
 }
@@ -283,7 +282,7 @@ fn u3_the_sizes_at_four_targets_agree_with_the_header_of_the_build() {
     assert_eq!((b.code, diags(&b).iter().any(|(c, _)| c == "E0820")), (1, true), "{}{}", b.stdout, b.stderr);
 }
 
-/// §12.4, §4.1, S-939, S-1338: three reasons of three codes beside the sizes in one run (`Ptrs` is over 2^32-1 bytes at width 8 only).
+/// §12.4, §4.1, S-939, S-1338: three reasons of three codes beside the sizes in one run.
 #[test]
 fn u3_the_reasons_of_a_target_beside_the_sizes() {
     let common = "pub struct Huge  // Copy; no size: E0409 at m.onsa:1:12
@@ -292,11 +291,9 @@ pub struct shout.State  // Affine; size 8, bulk 0, align 4, bulk align 1
 pub struct Named  // Shared; no size: E0200 at m.onsa:18:12
 pub struct Small  // Copy; size 4, align 4
 pub struct calm.State  // Affine; size 8, bulk 0, align 4, bulk align 1\n";
-    let big8 = "pub struct Ptrs  // Copy; no size: E0409 at m.onsa:16:12
-pub struct bulky.State  // Affine; size 16, bulk 32, align 8, bulk align 4
+    let big8 = "pub struct bulky.State  // Affine; size 16, bulk 32, align 8, bulk align 4
 pub struct Hook  // Copy; size 16, align 8";
-    let daisy = "pub struct Ptrs  // Copy; size 2147483648, align 4
-pub struct bulky.State  // Affine; size 12, bulk 32, align 4, bulk align 4
+    let daisy = "pub struct bulky.State  // Affine; size 12, bulk 32, align 4, bulk align 4
 pub struct Hook  // Copy; size 8, align 4";
     for (target, rows) in [("big8", big8), ("daisy", daisy)] {
         want(&ok(&dir("rs", &[("m.onsa", RS)]), &["--target", target]), &format!("{common}{rows}"));
@@ -347,5 +344,106 @@ fn u3_the_mistakes_of_the_manifest_and_of_the_target_are_reported_with_exit_code
         let codes: Vec<_> =
             doc["diagnostics"].as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap()).collect();
         assert_eq!((out.code, codes), (2, want.iter().map(|w| &*w.0).collect()), "{target}");
+    }
+}
+
+/// The 1-based line of the first line of `src` that has `needle`.
+fn line_of(src: &str, needle: &str) -> usize {
+    src.lines().position(|l| l.contains(needle)).unwrap() + 1
+}
+
+/// §4.1, S-1371: `Ptrs` (2^29 function values of 4 bytes, 2^31 bytes: one over) has no size at every target and without one.
+#[test]
+fn w9_16_a_table_of_function_values_has_no_size_at_every_width() {
+    let d = dir("rs", &[("m.onsa", RS)]);
+    let runs: [&[&str]; 4] = [&[], &["--target", "daisy"], &["--target", "big8"], &["--target", "plain4"]];
+    for args in runs {
+        want(&ok(&d, args), "pub struct Ptrs  // Copy; no size: E0409 at m.onsa:16:12");
+    }
+}
+
+/// §4.1, §18.1, S-1371: the first sentence counts 4-byte pointers and no bulk, so every command gives the one same E0409 at both widths, with and without bulk. `over` is an array of 2^31 bytes;
+/// `two` has two delays of 1.5 GiB, one in bulk: 2 * (4 * 402653184 + 4) + 2 -> 3221225484 in one region (each region would fit with bulk). `fits` has delays of 800 MB: no E0409 anywhere.
+#[test]
+fn w9_16_every_command_gives_the_same_e0409_at_both_widths_with_and_without_bulk() {
+    let two = |n: u32| {
+        format!(
+            "@export\npub flow two(x: F32 at sample) -> F32 at sample {{\n  @mem(bulk) let a = delay~(x, {n})\n  delay~(a, {n})\n}}\n"
+        )
+    };
+    let cmds = ["check", "test", "interface", "dump --core", "interface --target daisy", "interface --target big8"];
+    let builds = ["daisy", "plain4", "big8", "plain8"].map(|t| format!("build --target {t}"));
+    let (over, fit) = ("pub fn over(a: [U8; 2147483648]) -> U8 { a[0] }\n".to_string(), two(200000000));
+    for (src, line, code) in [(over, 1, 1), (two(402653184), 2, 1), (fit, 0, 0)] {
+        let d = dir("rs", &[("m.onsa", src.as_str())]);
+        for c in cmds.iter().map(|c| c.to_string()).chain(builds.clone()) {
+            let out = run(d.root(), &c.split(' ').collect::<Vec<_>>());
+            let exp = if code == 0 { vec![] } else { vec![("E0409".to_string(), line)] };
+            assert_eq!((out.code, diags(&out)), (code, exp), "{c}: {}{}", out.stdout, out.stderr);
+        }
+    }
+}
+
+/// §4.1, §12.4, S-1371: with `memory.bulk = true` the fast region of a state an export reaches is counted at the width of the build (2^31 - 1 at 4, 2^32 - 1 at 8). By hand: a cell is 16 bytes (a `tick`
+/// of 12, 2 flags) and 107374182 of them 1717986916 without bulk (within the first sentence); at width 4 a cell is 4 + 12 + 2 -> 20 and `reached` 4 + 20 * 107374182 + 2 -> 2147483648, one over
+/// (`fits`, one cell less: 2147483628); at width 8 a cell is 8 + 16 + 2 -> 32, `reached` 3435973840, `fits` 3435973808. `hidden`, the same as `reached`, is reached by no export.
+#[test]
+fn w9_16_a_bulk_build_counts_the_fast_region_at_its_width_from_the_exports() {
+    let flow = |n: &str, c: u32| {
+        format!("pub flow {n}(x: U8 at sample) -> U8 at sample {{ (par~ i in 0 ..< {c} {{ cell~(x) }})[0] }}\n")
+    };
+    let src = format!(
+        "flow tick(x: U8 at sample) -> U8 at sample {{\n  @mem(bulk) let d = delay~(x, 2)\n  d\n}}\nflow cell(x: U8 at sample) -> U8 at sample {{ tick~(x) }}\n@export\n{}@export\n{}{}",
+        flow("reached", 107374182),
+        flow("fits", 107374181),
+        flow("hidden", 107374182)
+    );
+    let d = dir("rs", &[("m.onsa", src.as_str())]);
+    assert_eq!(run(d.root(), &["check"]).code, 0);
+    let size = |n: &str, s: u64, b: u64, a: u8| {
+        format!("pub struct {n}.State  // Affine; size {s}, bulk {b}, align {a}, bulk align 1")
+    };
+    want(&ok(&d, &["--target", "daisy"]), &size("fits", 2147483628, 214748362, 4));
+    want(
+        &ok(&d, &["--target", "big8"]),
+        &format!("{}\n{}", size("reached", 3435973840, 214748364, 8), size("fits", 3435973808, 214748362, 8)),
+    );
+    want(&ok(&d, &["--target", "plain4"]), &size("reached", 1717986916, 0, 4));
+    assert!(row(&ok(&d, &["--target", "daisy"]), "pub struct reached.State").contains("no size: E0409"));
+    let b = run(d.root(), &["build", "--target", "daisy"]);
+    assert_eq!(
+        (b.code, diags(&b)),
+        (1, vec![("E0409".to_string(), line_of(&src, "pub flow reached"))]),
+        "{}{}",
+        b.stdout,
+        b.stderr
+    );
+    for target in ["big8", "plain4", "plain8"] {
+        let b = run(d.root(), &["build", "--target", target]);
+        assert_eq!(b.code, 0, "{target}: {}{}", b.stdout, b.stderr);
+    }
+    // No export reaches any of them: the build at `daisy` has no E0409.
+    let unreached = src.replace("@export\n", "");
+    let b = run(dir("rs", &[("m.onsa", unreached.as_str())]).root(), &["build", "--target", "daisy"]);
+    assert_eq!((b.code, diags(&b)), (0, vec![]), "{}{}", b.stdout, b.stderr);
+}
+
+/// §12.4, §4.1, S-1371: the order of the reports of a bulk build. The E0409 of the first sentence is a diagnostic of `check`, so the build does not go on to the E0819 of `in_local` (a bulk state held as a
+/// plain value); without it, and with the E0409 of the second sentence (`reached`, over at `daisy`), the build reports the E0819 alone (E0819, then the second sentence, then E0820).
+#[test]
+fn w9_16_the_first_e0409_hides_the_e0819_of_a_bulk_build() {
+    let tap = "flow tap(x: F32 at sample) -> F32 at sample {\n  @mem(bulk) let d = delay~(x, 3)\n  d\n}\n@export\npub fn in_local() { var s = tap.init(1.0)\n  tap.reset(inout s) }\n";
+    let over = "pub fn over(a: [U8; 2147483648]) -> U8 { a[0] }\n";
+    let cells = "flow cell(x: U8 at sample) -> U8 at sample {\n  @mem(bulk) let d = delay~(x, 2)\n  d\n}\n@export\npub flow reached(x: U8 at sample) -> U8 at sample { (par~ i in 0 ..< 107374182 { cell~(x) })[0] }\n";
+    for (extra, first) in [("", "E0819"), (over, "E0409"), (cells, "E0819")] {
+        let src = format!("{tap}{extra}");
+        let d = dir("rs", &[("m.onsa", src.as_str())]);
+        let line = line_of(&src, if first == "E0819" { "var s" } else { "pub fn over" });
+        let runs: [(&[&str], i32); 2] = [(&["check"], (first == "E0409") as i32), (&["build", "--target", "daisy"], 1)];
+        for (args, code) in runs {
+            let out = run(d.root(), args);
+            let exp = if code == 0 { vec![] } else { vec![(first.to_string(), line)] };
+            assert_eq!((out.code, diags(&out)), (code, exp), "{extra:?} {args:?}: {}{}", out.stdout, out.stderr);
+        }
     }
 }

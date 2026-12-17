@@ -63,6 +63,15 @@ pub fn type_layouts(
         // Follow the completed types, not the insertion order of flows.
         let mut by_root: HashMap<_, _> = lw.flow_states.into_values().map(|fs| (fs.last().unwrap().0, fs)).collect();
         let m = &mut lw.m;
+        place_module(m, &Target::UNSELECTED);
+        ready.retain(|&(d, id, t)| {
+            if m.layouts().too_large(t) {
+                let def = a.def(d);
+                layouts.insert(d, Err(m.layouts().error(m, id, def, &def.name)));
+                return false;
+            }
+            true
+        });
         let flows: Vec<_> = m
             .facts
             .order
@@ -87,7 +96,9 @@ pub fn type_layouts(
                 m.fill_facts(t);
             }
         }
-        place_module(m, target);
+        if !target.is_base() {
+            place_module(m, target);
+        }
         for (d, id, t) in ready {
             layouts.insert(d, m.layouts().named(m, t, id, a.def(d), bulk[t.index()]));
         }
