@@ -57,8 +57,7 @@ const C2: Prelude = Prelude { name: "c2", uses: "", text: "fn c2(c: Bool) -> U32
 const H: Prelude = Prelude { name: "h", uses: "", text: "fn h() {}\n" };
 const BUMP: Prelude =
     Prelude { name: "bump", uses: "", text: "fn bump(inout k: U32) -> Bool {\n  k = k + 1\n  k > 3\n}\n" };
-const SUM2: Prelude =
-    Prelude { name: "sum2", uses: "", text: "pub rt fn sum2(xs: [F32; 2]) -> F32 {\n  xs[0] + xs[1]\n}\n" };
+const SUM1: Prelude = Prelude { name: "sum1", uses: "", text: "pub rt fn sum1(xs: [F32; 1]) -> F32 {\n  xs[0]\n}\n" };
 const TRYG: Prelude = Prelude { name: "tryg", uses: "", text: "pub fn tryg(a: I32) -> Option[I32] {\n  Some(a)\n}\n" };
 const QENUM: Prelude =
     Prelude { name: "qenum", uses: "", text: "pub enum Q {\n  A(Buf[F32], U32),\n  B(U32, Buf[F32]),\n}\n" };
@@ -476,9 +475,10 @@ pub static FORMS: &[Form] = &[
     Form { name: "prev_chain", wrap: |e, _| format!("prev~({e})"), ..FLOW_X },
     Form {
         name: "par_sums",
-        prelude: &[LP, SUM2],
+        prelude: &[LP, SUM1],
         inner: "lp~(lp~(lp~(x)))",
-        wrap: |e, i| format!("sum2(par~ i{i} in 0 ..< 2 {{ lp~({e}) }})"),
+        // One replica a level: two double the state, past U32 at 31 (E0409).
+        wrap: |e, i| format!("sum1(par~ i{i} in 0 ..< 1 {{ lp~({e}) }})"),
         ..FLOW_X
     },
     Form {
