@@ -68,8 +68,11 @@ pub fn with_item(m: &Module) -> Result<(), (VerifyError, String)> {
     verify_form(m, m.form).map_err(|e| failure(m, e))
 }
 
-/// Only V-15 and V-16 after target placement.
+/// A split changes bodies too, so verify every rule again.
 pub fn target(m: &Module) -> Result<(), (VerifyError, String)> {
+    if !m.facts.bulk.is_empty() {
+        with_item(m)?;
+    }
     crate::target::verify_layouts(m)
         .and_then(|()| m.flows.iter().try_for_each(|fl| flow::metadata(m, fl)))
         .map_err(|e| failure(m, e))

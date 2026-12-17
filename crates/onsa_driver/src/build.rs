@@ -489,53 +489,37 @@ const BAD: I32 = 1 / 0
         assert!(matches!(&diagnostics[..], [d] if d.code == Code::E0409), "{diagnostics:?}");
     }
 
-    /// §12.4: a flow state split into a bulk region is not held by another
-    /// type in this version, by a field, in a tuple or an array of one too
-    /// (an E0200 of each holder).
+    /// §12.4. Holders outside the reach do not prevent a split. The
+    /// target stage removes their bodies, including uses of the old init.
     #[test]
-    fn a_bulk_state_in_a_tuple_or_an_array_of_a_field_is_an_e0200() {
-        let text = "pub flow d(x: F32 at sample) -> F32 at sample {\n  delay~(x, 4096)\n}\n\
+    fn bulk_state_outside_the_reach() {
+        let text = "pub flow d(x: F32 at sample) -> F32 at sample {\n  @mem(bulk) let y = delay~(x, 4096)\n  y\n}\n\
                     pub struct T {\n  s: (d.State, U8),\n}\npub struct A {\n  s: [d.State; 2],\n}\n\
-                    pub fn t(x: T) -> U8 {\n  x.s.1\n}\npub fn a(x: A) -> U32 {\n  x.s.len()\n}\n";
-        let files = vec![crate::SourceFile { path: "a.onsa".into(), text: text.into() }];
-        let mut loaded = Loaded::from_input(PackageInput { files, ..Default::default() }).unwrap();
-        let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-        assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
-        let bulk_threshold = Some(1024);
-        let target = onsa_core::target::Target { bulk_threshold, ..Default::default() };
-        let module = crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None);
-        let module = module.unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-        let exports = vec![ExportFlow { flow: "d".into() }];
-        let opts = EmitOptions { prefix: Some("p_".into()), exports, ..Default::default() };
-        let diags = onsa_backend_c::emit(&module, &opts).expect_err("the E0200 of the holders");
-        let found: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
-        assert_eq!(found.len(), 2, "{found:?}");
-        assert!(found.iter().all(|m| m.contains("(`a.d.State`)")), "{found:?}");
-        for holder in ["(`a.T`)", "(`a.A`)"] {
-            assert!(found.iter().any(|m| m.contains(holder)), "{holder}: {found:?}");
+                    pub fn t(x: T) -> U8 {\n  x.s.1\n}\npub fn a(x: A) -> U32 {\n  x.s.len()\n}\n\
+                    @export\npub fn kept() -> U32 {\n  1\n}\n\
+                    test \"d\" {\n  let s = d.init(44100.0)\n}\n";
+        let target = onsa_core::target::Target { bulk: true, ..Default::default() };
+        let lower = |text: &str| {
+            let mut loaded = Loaded::from_input(PackageInput::single_file("a.onsa", text)).unwrap();
+            let analyzed =
+                crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+            crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None)
+        };
+        let Ok(module) = lower(text) else { panic!("the split of {text}") };
+        assert!(module.fns.iter().find(|f| f.name == "a.kept").unwrap().body.is_some());
+        for name in ["a.t", "a.a"] {
+            assert!(module.fns.iter().find(|f| f.name == name).unwrap().body.is_none());
         }
-    }
-
-    /// W8-07 U6 (K13): the `init` of a flow of a bulk region makes its state
-    /// field by field (`ResultBy::Fields`) after all its bytes are 0 at the
-    /// head, the region's too, the pointer the caller set kept.
-    #[test]
-    fn the_init_of_a_bulk_state_zeroes_both_regions_at_its_head() {
-        let text = "pub flow d(x: F32 at sample) -> F32 at sample {\n  delay~(x, 4096)\n}\n";
-        let files = vec![crate::SourceFile { path: "a.onsa".into(), text: text.into() }];
-        let mut loaded = Loaded::from_input(PackageInput { files, ..Default::default() }).unwrap();
-        let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-        let bulk_threshold = Some(1024);
-        let target = onsa_core::target::Target { bulk_threshold, ..Default::default() };
-        let module = crate::lower_and_evaluate(&analyzed, &LowerOptions::default(), &target, false, &mut None);
-        let module = module.unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
-        let exports = vec![ExportFlow { flow: "d".into() }];
-        let opts = EmitOptions { prefix: Some("p_".into()), exports, ..Default::default() };
-        let c = onsa_backend_c::emit(&module, &opts).unwrap_or_else(|e| panic!("{e:?}")).source;
-        let head = "float sample_rate) {\n  (void)cfg;\n  (void)sample_rate;\n  {\n    void* onsa_b = (*out).bulk;\n    \
-                    memset(&(*out), 0, sizeof (*out));\n    (*out).bulk = onsa_b;\n    \
-                    if (onsa_b) memset(onsa_b, 0, sizeof(a__d__State__Bulk));\n  }\n";
-        assert!(c.contains(head), "{c}");
+        assert!(module.fns.iter().find(|f| f.test.is_some()).unwrap().body.is_none());
+        assert_eq!(module.layouts().flows[0].bulk_size, 16384);
+        // The bulk region alone is over the limit (§4.1): at the flow.
+        let delay = "  @mem(bulk) let y = delay~(x, 536870912)\n  @mem(bulk) let z = delay~(y, 536870912)\n  z\n}\n";
+        let Err(crate::LowerError::Diagnostics(diagnostics)) =
+            lower(&format!("pub flow d(x: F32 at sample) -> F32 at sample {{\n{delay}"))
+        else {
+            panic!("expected an oversized region")
+        };
+        assert!(matches!(&diagnostics[..], [d] if d.code == Code::E0409 && d.span.start == 9), "{diagnostics:?}");
     }
 
     /// S-154, S-827, §18.1: the build of a target reports the manifest's

@@ -28,16 +28,20 @@ type Records<'m> = HashMap<TypeId, &'m [StateField]>;
 /// Of the index `i`, the variable of one of `loops` read from its first
 /// value, not in `used`, which it then is: the count of its loop.
 fn each(i: &Expr, loops: &[Loop], used: &mut Vec<LocalId>) -> Option<i128> {
-    let (v, from) = match &i.kind {
+    let (v, from) = index(i)?;
+    let &(_, _, n) = loops.iter().find(|&&(l, lo, _)| l == v && lo == from)?;
+    (!used.contains(&v)).then(|| used.push(v)).map(|()| n)
+}
+
+fn index(i: &Expr) -> Option<(LocalId, i128)> {
+    Some(match &i.kind {
         ExprKind::Local(v) => (*v, 0),
         ExprKind::Binary { op: BinOp::Sub, overflow: Overflow::Wrap, lhs, rhs } => match (&lhs.kind, &rhs.kind) {
             (ExprKind::Local(v), ExprKind::Lit(Lit::Int(from))) => (*v, *from),
             _ => return None,
         },
         _ => return None,
-    };
-    let &(_, _, n) = loops.iter().find(|&&(l, lo, _)| l == v && lo == from)?;
-    (!used.contains(&v)).then(|| used.push(v)).map(|()| n)
+    })
 }
 
 /// The local of the place `init` writes and returns, the one place of it.
@@ -61,6 +65,40 @@ impl<'a> V<'a> {
             records.insert(*t, &fields[..]);
         }
         let Some(s) = place(f) else { return Err(self.err(Rule::V17, "an `init` with no local of its result")) };
+        for &(t, ref fast) in &fl.states {
+            use crate::bulk::Slot;
+            let bad = || self.err(Rule::V15, "bulk fields do not match the state");
+            let fs = self.struct_fields(t)?;
+            let Some(b) = self.m.facts.bulk.get(&t) else {
+                if !self.m.facts.bulk.is_empty() && fs.iter().any(|f| f.0 == crate::FixedField::Bulk.name()) {
+                    return Err(bad());
+                }
+                continue;
+            };
+            let bs = self.struct_fields(b.id)?;
+            let marks = records.get(&b.id).ok_or_else(bad)?;
+            if fast.len() != b.peer.len() || fast.iter().any(|x| x.bulk) {
+                return Err(bad());
+            }
+            let expected = b.slots.iter().filter_map(|slot| match slot {
+                Slot::Moved(_, name, ty) => Some((name, *ty, true, FieldInit::Set)),
+                Slot::Fast(i) => {
+                    let (name, ty) = &fs[*i as usize];
+                    let (child, n) = crate::bulk::child(self.m, *ty)?;
+                    let ct = n.map_or(Some(child.ty), |n| self.m.tys.find(&TyKind::Array(child.ty, n)))?;
+                    Some((name, ct, false, if n.is_some() { FieldInit::Set } else { FieldInit::Later }))
+                }
+            });
+            if !expected.eq(bs.iter().zip(*marks).map(|((n, t), x)| (n, *t, x.bulk, x.init))) {
+                return Err(bad());
+            }
+            if t == fl.fns.state {
+                let ptr = (crate::FixedField::Bulk.name(), TyKind::Ref(b.id));
+                if (fs[0].0.as_str(), self.kind(fs[0].1)?) != (ptr.0, &ptr.1) || fast[0].init != FieldInit::Set {
+                    return Err(bad());
+                }
+            }
+        }
         let mut written = HashSet::new();
         self.top_writes(&body.stmts, s, &mut Vec::new(), &mut written)?;
         let mut at = Vec::new();
@@ -164,5 +202,68 @@ impl<'a> V<'a> {
             at.pop();
         }
         Ok(all)
+    }
+}
+
+// V-15: a child's region follows exactly the fast destination, including
+// the variable and lower bound of each replica loop.
+impl V<'_> {
+    fn mirrors(&self, p: &Place, e: &Expr) -> bool {
+        match (p, &e.kind) {
+            (Place::Local(l), ExprKind::Field { base, index: 0 }) => matches!(base.kind, ExprKind::Local(r) if r == *l),
+            (Place::Index(b, i, ..), ExprKind::Index { base, index: j, .. }) => {
+                index(i).is_some() && index(i) == index(j) && self.mirrors(b, base)
+            }
+            (Place::Field(b, i), ExprKind::Field { base, index }) => {
+                let Ok(t) = self.parts().place(&self.f.unwrap().locals, b) else { return false };
+                let peer = self.m.bulk_of(t).and_then(|s| s.peer.get(*i as usize));
+                peer == Some(&Some(*index)) && self.mirrors(b, base)
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn bulk_use(&self, of: crate::walk::Of, c: crate::walk::Child) -> R<()> {
+        use crate::walk::{Child, Of, PlaceRole, Role};
+        let Some(f) = self.f else { return Ok(()) };
+        let init = self.m.bulk_of(f.ret).and_then(|b| b.init);
+        let first = f.body.as_ref().and_then(|b| b.stmts.first());
+        let is = |id| std::ptr::eq(f, self.m.fn_(id));
+        let head = init.is_some_and(is) && matches!(of, Of::Stmt(s) if first.is_some_and(|h| std::ptr::eq(s, h)));
+        let region =
+            |t| matches!(self.m.tys.kind(t), TyKind::Struct(id) if self.m.tys.find(&TyKind::Ref(*id)).is_some());
+        let param = f.params.last();
+        let valid = match c {
+            Child::Expr(e, _, r) => match &e.kind {
+                ExprKind::RefOf(p) => {
+                    head && param.is_some_and(|a| a.mode == Mode::Inout && p.same_path(&Place::Local(a.local)))
+                }
+                ExprKind::Call { callee: Callee::Fn(g), args } if self.m.bulk_of(e.ty).is_some() => {
+                    let b = self.m.bulk_of(e.ty).unwrap();
+                    b.init == Some(*g)
+                        && args.last().is_some_and(|a| match of {
+                            Of::Stmt(Stmt { kind: StmtKind::Assign(p, _), .. }) => {
+                                Some(p.root()) == f.result_local() && self.mirrors(p, &a.expr)
+                            }
+                            Of::Stmt(Stmt { kind: StmtKind::Let(..), .. }) => {
+                                b.render.is_some_and(is) && matches!(a.expr.kind, ExprKind::Local(_))
+                            }
+                            _ => false,
+                        })
+                }
+                _ if region(e.ty) => {
+                    matches!(e.kind, ExprKind::Unset)
+                        || r == Role::Inout && matches!(of, Of::Expr(x) if self.m.bulk_of(x.ty).is_some())
+                }
+                _ => !matches!(self.m.tys.kind(e.ty), TyKind::Ref(_)) || r == Role::Base,
+            },
+            Child::Place(p, role) => {
+                let t = self.of(self.parts().place(&f.locals, p))?;
+                (role == PlaceRole::RefOf || !region(t))
+                    && (head || matches!(of, Of::Place) || !matches!(self.kind(t)?, TyKind::Ref(_)))
+            }
+            _ => true,
+        };
+        if valid { Ok(()) } else { Err(self.err(Rule::V15, "invalid use of a bulk region")) }
     }
 }

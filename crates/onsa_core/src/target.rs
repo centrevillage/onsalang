@@ -2,7 +2,7 @@
 
 use crate::dump::source_type_name;
 use crate::ir::{CTy, FloatKind, Module, TyKind, TypeDefKind, TypeId};
-use crate::{FlowMeta, Rule, VerifyError};
+use crate::{Rule, VerifyError};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{
@@ -15,13 +15,12 @@ use std::collections::{HashMap, HashSet};
 pub struct Target {
     /// Pointer width in bytes.
     pub ptr: u32,
-    /// Arrays at least this large go to the bulk region (tests only).
-    pub bulk_threshold: Option<u32>,
+    pub bulk: bool,
 }
 
 impl Default for Target {
     fn default() -> Self {
-        Self { ptr: 8, bulk_threshold: None }
+        Self { ptr: 8, bulk: false }
     }
 }
 
@@ -82,6 +81,9 @@ fn place_types(m: &Module, target: &Target, large: &mut Vec<CTy>) -> Layouts {
 /// oversized type can contain an oversized value.
 // SPEC-GAP(S-1370): the innermost user declaration, once across instances.
 pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds: &mut Vec<Diagnostic>) {
+    if target.bulk && m.flows.iter().flat_map(|fl| &fl.states).any(|(_, fs)| fs.iter().any(|x| x.bulk)) {
+        crate::bulk::split(m, defs, pkg);
+    }
     let mut large = Vec::new();
     m.layout = Some(place_types(m, target, &mut large));
     let l = m.layouts();
@@ -90,7 +92,9 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
     }
     let own = pkg.modules.iter().map(|m| m.file).collect();
     let mut told = vec![false; l.of.len()];
+    let bulk: HashSet<_> = m.facts.bulk.values().map(|b| b.id).collect();
     let mut reported = HashSet::new();
+    let mut reported_bulk = HashSet::new();
     let mut unnamed = false;
     let mut holders = Vec::new();
     for t in large {
@@ -104,7 +108,8 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
         };
         told[t.index()] = true;
         holders.push(t);
-        if reported.insert(decl) {
+        let region = if bulk.contains(&id) { &mut reported_bulk } else { &mut reported };
+        if region.insert(decl) {
             ds.push(l.error(m, id, &defs[decl.0 as usize], &source_type_name(m, defs, t)));
         }
     }
@@ -395,33 +400,14 @@ pub struct RecordLayout {
     pub align: u32,
 }
 
-/// The record of fields of the sizes and alignments given, in their order.
-fn place(fields: impl Iterator<Item = (String, Extent)>) -> RecordLayout {
-    let fields = Vec::from_iter(fields);
-    let mut offsets = Vec::with_capacity(fields.len());
-    let e = extent(fields.iter().map(|f| f.1), |o| offsets.push(o));
-    let fields = fields
-        .into_iter()
-        .zip(offsets)
-        .map(|((name, e), offset)| FieldLayout { name, offset, size: narrow(e.size), align: e.align })
-        .collect();
-    RecordLayout { fields, size: narrow(e.size), align: e.align }
-}
-
-/// Fast / bulk placement of a flow state (spec §12.4, S-05).
-///
-/// Top-level array fields whose size is at least `bulk_threshold` go to the
-/// bulk region, in declaration order; everything else stays in the fast
-/// region, which then starts with the bulk pointer (at offset
-/// 0). `size` / `bulk_size` / `align` are the `SIZE` / `BULK_SIZE` / `ALIGN`
-/// of the generated header. Sub-instance states are placed whole in the
-/// fast region (their own large arrays stay there until W9-05).
+/// The two records of a flow (§12.4), copied from the type table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowLayout {
     pub fast_fields: Vec<FieldLayout>,
     pub bulk_fields: Vec<FieldLayout>,
     pub size: u32,
     pub bulk_size: u32,
+    pub bulk_align: u32,
     pub align: u32,
 }
 
@@ -433,38 +419,21 @@ impl FlowLayout {
 }
 
 impl Layouts {
-    fn is_bulk(&self, m: &Module, ty: CTy) -> bool {
-        match (self.target.bulk_threshold, m.tys.kind(ty)) {
-            (Some(t), TyKind::Array(..)) => self.of[ty.index()].size >= u64::from(t),
-            _ => false,
-        }
-    }
-
     pub(crate) fn flow_layout(&self, m: &Module, state: TypeId) -> FlowLayout {
-        let fields = fields(m, state).unwrap_or_default();
-        let sized = |bulk: bool| {
-            fields
-                .iter()
-                .filter(move |(_, t)| self.is_bulk(m, *t) == bulk)
-                .map(|(n, t)| (n.clone(), self.of[t.index()]))
+        let record = |id: TypeId| {
+            let e = self.of[m.tys.find(&TyKind::Struct(id)).unwrap().index()];
+            let offsets = &self.offsets[id.0 as usize];
+            let fields = fields(m, id).unwrap();
+            let part = |((name, t), &offset): (&(String, CTy), &u32)| {
+                let v = self.of[t.index()];
+                FieldLayout { name: name.clone(), offset, size: narrow(v.size), align: v.align }
+            };
+            let fs = fields.iter().zip(offsets).map(part).collect();
+            (fs, narrow(e.size), e.align)
         };
-        let any_bulk = sized(true).next().is_some();
-        let mut fast: Vec<(String, Extent)> = Vec::new();
-        if any_bulk {
-            // The bulk pointer: modelled as a pointer-sized, pointer-aligned slot
-            // (the size and alignment of a `Buf`).
-            fast.push((onsa_sema::flow_names::FixedField::Bulk.name().into(), word(self.target.ptr)));
-        }
-        fast.extend(sized(false));
-        let f = place(fast.into_iter());
-        let b = place(sized(true));
-        FlowLayout {
-            fast_fields: f.fields,
-            bulk_fields: b.fields,
-            size: f.size,
-            bulk_size: b.size,
-            align: f.align.max(if any_bulk { b.align } else { 1 }),
-        }
+        let (fast_fields, size, align) = record(state);
+        let (bulk_fields, bulk_size, bulk_align) = m.facts.bulk.get(&state).map_or((vec![], 0, 1), |b| record(b.id));
+        FlowLayout { fast_fields, bulk_fields, size, bulk_size, align, bulk_align }
     }
 }
 
@@ -476,6 +445,17 @@ pub(crate) fn verify_layouts(m: &Module) -> Result<(), VerifyError> {
     let l = m.layout.as_ref().ok_or_else(missing)?;
     if l.of.len() != m.tys.kinds().len() || l.offsets.len() != m.types.len() || l.flows.len() > m.flows.len() {
         return Err(missing());
+    }
+    if !m.facts.bulk.is_empty() {
+        let is_ref = |t| matches!(m.tys.kind(t), TyKind::Ref(_));
+        let held = m.tys.ids().any(|t| {
+            let first = usize::from(m.bulk_of(t).is_some_and(|b| b.init.is_some()));
+            m.value_parts(t).into_iter().rev().skip(first).chain(m.tys.kind(t).parts()).any(is_ref)
+        });
+        let local = m.fns.iter().any(|f| is_ref(f.ret) || f.locals.iter().any(|l| is_ref(l.ty)));
+        if held || local || m.consts.iter().any(|c| is_ref(c.ty)) {
+            return Err(fail("the types", "bulk reference outside state field zero"));
+        }
     }
     for (kind, &e) in m.tys.kinds().iter().zip(&l.of) {
         // An opaque declaration has no storage of its own.
@@ -498,7 +478,9 @@ pub(crate) fn verify_layouts(m: &Module) -> Result<(), VerifyError> {
     for (i, fl) in m.flows.iter().enumerate() {
         let error = |msg| VerifyError { span: Some(fl.name_span), ..fail(&m.ty(fl.fns.state).name, msg) };
         let layout = l.flows.get(i).ok_or_else(|| error("missing flow layout"))?;
-        regions(m, l, fl, layout).map_err(error)?;
+        if *layout != l.flow_layout(m, fl.fns.state) {
+            return Err(error("region fields, size or alignment"));
+        }
     }
     Ok(())
 }
@@ -531,40 +513,6 @@ fn verify_record(e: Extent, parts: impl Iterator<Item = (u32, Extent)>) -> Resul
     Ok(())
 }
 
-fn regions(m: &Module, l: &Layouts, fl: &FlowMeta, r: &FlowLayout) -> Result<(), &'static str> {
-    let state = fields(m, fl.fns.state).ok_or("state is not a struct")?;
-    let mut fast = r.fast_fields.iter();
-    let mut bulk = r.bulk_fields.iter();
-    if !r.bulk_fields.is_empty() {
-        let ptr = l.target.ptr;
-        let p = fast.next().ok_or("missing bulk pointer")?;
-        if p.name != crate::FixedField::Bulk.name() || (p.offset, p.size, p.align) != (0, ptr, ptr) {
-            return Err("bulk pointer");
-        }
-    }
-    for (name, ty) in state {
-        let field = if l.is_bulk(m, *ty) { bulk.next() } else { fast.next() };
-        let e = l.of[ty.index()];
-        if !field.is_some_and(|f| f.name == *name && f.size == narrow(e.size) && f.align == e.align) {
-            return Err("state field in wrong region or of wrong size or alignment");
-        }
-    }
-    if fast.next().is_some() || bulk.next().is_some() {
-        return Err("region field count");
-    }
-    // The two regions share an alignment bound, but each has its own padding.
-    for (size, fields) in [(r.size, &r.fast_fields), (r.bulk_size, &r.bulk_fields)] {
-        if fields.is_empty() != (size == 0) {
-            return Err("region size");
-        }
-        if size != u32::MAX {
-            let parts = fields.iter().map(|f| (f.offset, Extent { size: f.size.into(), align: f.align }));
-            verify_record(Extent { size: size.into(), align: r.align }, parts)?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     //! V-15 (§12.4): break one fact of a placed record at a time.
@@ -580,7 +528,7 @@ mod tests {
 }
 ",
         );
-        place_module(&mut m, &Target { ptr: 4, bulk_threshold: Some(16) });
+        place_module(&mut m, &Target { ptr: 4, bulk: false });
         verify(&m).unwrap();
         let id = m.flows[0].fns.params;
         let t = m.tys.find(&TyKind::Struct(id)).unwrap();
@@ -594,7 +542,7 @@ mod tests {
         };
         reject(&|l| l.offsets[id.0 as usize][0] += 1, "alignment");
         reject(&|l| l.offsets[id.0 as usize][1] = 0, "overlap");
-        reject(&|l| l.flows[0].bulk_size -= 4, "size");
+        reject(&|l| l.flows[0].size -= 4, "size");
         reject(&|l| l.of[t.index()].align = 2, "alignment");
         reject(&|l| l.flows.clear(), "missing flow layout");
     }

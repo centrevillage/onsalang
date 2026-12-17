@@ -6,6 +6,7 @@
 
 pub mod alias;
 pub mod bounds;
+mod bulk;
 pub mod dump;
 pub mod effects;
 pub mod ir;

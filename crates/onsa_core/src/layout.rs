@@ -64,6 +64,7 @@ pub struct Facts {
     /// Completed types, parts before their holders (the order for layout).
     pub(crate) order: Vec<CTy>,
     of: Vec<Slot>,
+    pub(crate) bulk: std::collections::HashMap<TypeId, crate::bulk::Split>,
     /// By `TypeId`: the struct or enum is not Copy of its declaration,
     /// whatever its parts (a flow's state, §4.6), as the check judges it.
     not_copy: Vec<bool>,
@@ -96,6 +97,12 @@ impl Facts {
 }
 
 impl Module {
+    pub(crate) fn rebuild_facts(&mut self) {
+        self.facts.of.clear();
+        self.facts.order.clear();
+        self.fill_all_facts();
+    }
+
     /// Fill the facts of `t` and of the values it holds, each type once, by
     /// a stack of its own (the depth of a type is not the depth of the Rust
     /// stack): a type goes down after its parts. The parts are the values a

@@ -460,6 +460,9 @@ impl<'a> V<'a> {
                 false
             }
         };
+        if !self.m.facts.bulk.is_empty() {
+            self.bulk_use(of, c)?;
+        }
         self.owned_writes(of, Some(&c));
         self.pick_writes(of, Some(&c))?;
         if closes {

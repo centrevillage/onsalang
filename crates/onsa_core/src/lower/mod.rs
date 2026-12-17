@@ -507,11 +507,15 @@ pub fn after_evaluation(
 }
 
 fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, LowerFailure> {
-    for i in 0..module.fns.len() {
-        module.fns[i].hoisted = storage::hoisted(&module, &module.fns[i]);
-    }
-    module.moves = moves::collect_except(&module, init);
+    storage_and_moves(&mut module, init);
     verified(module)
+}
+
+pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
+    for i in 0..module.fns.len() {
+        module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
+    }
+    module.moves = moves::collect_except(module, init);
 }
 
 /// The stage verifies its own output in its form (`Module::form`, R-82), so

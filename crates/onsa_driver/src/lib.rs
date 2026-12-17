@@ -317,7 +317,7 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
     };
     // SPEC-GAP(S-1371): without a target, reject only sizes over at the narrowest width.
     let ptr = if let Purpose::Build(settings, _) = purpose { settings.platform.ptr_size } else { 4 };
-    let target = onsa_core::target::Target { ptr, bulk_threshold: None };
+    let target = onsa_core::target::Target { ptr, bulk: false };
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
     let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);

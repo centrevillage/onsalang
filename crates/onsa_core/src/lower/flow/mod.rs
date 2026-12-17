@@ -40,11 +40,9 @@
 //! when its `init` argument is an `Init`-rate expression; an instance
 //! contributes `p: Callee.State`; a `par` with stateful nodes or hoisted
 //! fields contributes `p: [Flow.p.State; N]`, whose replica names its nodes
-//! and fields without the scope (`saw_0`, `_hoist_0`). The bulk pointer of
-//! §12.4 is not a Core field: the Core `State` is the whole value, and
-//! [`crate::target::lay_out`]
-//! describes the fast / bulk split (the C backend materialises the pointer
-//! and the `jmp_buf`).
+//! and fields without the scope (`saw_0`, `_hoist_0`). The
+//! `State` made here is the whole value; a target with a bulk region (§12.4)
+//! splits it later ([`crate::bulk`]).
 //!
 //! # Where a value lives
 //!
@@ -796,7 +794,7 @@ fn event_option(a: &onsa_sema::Analysis, span: Span) -> R<onsa_sema::lang::LangE
 /// name of §11.6 (`ctl`, `tick`, `tick_<n>`, `ev_<k>`, `params_default`,
 /// `reset_kept`, the `State` of the replicas of a `par~`): `<base>.__<part>`,
 /// of a part no name written has (§2.3: no `_` first, no `__`).
-pub(super) fn generated_name(base: &str, part: &str) -> String {
+pub(crate) fn generated_name(base: &str, part: &str) -> String {
     format!("{base}.{}{part}", crate::names::GEN)
 }
 

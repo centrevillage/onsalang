@@ -115,3 +115,5 @@ fn through_moved_state_or_overlapping() {
         assert_eq!(verify_form(&module(Some(rule)), Form::Normal).unwrap_err().rule, rule);
     }
 }
+
+mod split_tests;

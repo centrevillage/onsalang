@@ -242,21 +242,15 @@ fn a_char_is_four_bytes() {
     assert_eq!(size_align(&m, t), (8, 4));
 }
 
-/// The bulk of a state at the threshold; a bulk array wider than the pointer sets the alignment.
+/// §12.4: a wider alignment in bulk does not change the fast alignment.
 #[test]
-fn bulk_at_the_threshold_and_its_alignment() {
-    let mut m = Module::default();
-    let f64t = Types::float(FloatKind::F64);
-    let arr = m.tys.intern(TyKind::Array(f64t, 512));
-    m.types.push(TypeDef { name: "t.S".into(), kind: TypeDefKind::Struct { fields: vec![("a".into(), arr)] } });
-    m.fill_all_facts();
-    let placement = |m: &mut Module, n| {
-        place_module(m, &Target { ptr: 4, bulk_threshold: Some(n) });
-        m.layouts().flow_layout(m, TypeId(0))
-    };
-    let at = placement(&mut m, 4096);
-    assert_eq!((at.bulk_size, at.size, at.align), (4096, 4, 8), "{at:?}");
-    assert_eq!(placement(&mut m, 4097).bulk_size, 0);
+fn bulk_alignment() {
+    let src = "pub flow d(x: F64 at sample) -> F64 at sample {\n  @mem(bulk) let a = delay~(x, 512)\n  a\n}\n";
+    let (_, pkg, a) = crate::tests::checked(src);
+    let mut m = crate::tests::core(src);
+    crate::target::lay_out(&mut m, &Target { ptr: 4, bulk: true }, &a.defs, &pkg, &mut Vec::new());
+    let l = &m.layouts().flows[0];
+    assert_eq!((l.bulk_size, l.bulk_align, l.align), (4096, 8, 4));
 }
 
 /// W8-04 U1: a struct or an enum is Copy when its declaration is and its

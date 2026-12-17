@@ -708,7 +708,7 @@ fn only_layout_depends_on_pointer_width() {
         let mut m = core(RESONATOR);
         assert!(m.layout.is_none());
         let before = dump(&m);
-        let target = crate::target::Target { ptr, bulk_threshold: None };
+        let target = crate::target::Target { ptr, bulk: false };
         crate::target::place_module(&mut m, &target);
         assert_eq!(dump(&m), before);
         let span = m.tys.ids().find(|&t| matches!(m.tys.kind(t), TyKind::Span(_))).unwrap();
@@ -905,8 +905,12 @@ fn vdelay_formula_order() {
 fn echo_bulk_layout() {
     let src = "const MAX_ECHO: U32 = 96000\n\npub flow echo(x: F32 at sample, time: F32 at block, feedback: F32 at block) -> F32 at sample {\n  let d = time * sample_rate()\n  let y = x + (feedback * vdelay~(^y, d, MAX_ECHO))\n  y\n}\n";
     let mut m = core(src);
-    let mut target = crate::target::Target { bulk_threshold: Some(4096), ..Default::default() };
-    crate::target::place_module(&mut m, &target);
+    let original = m.clone();
+    let (_, pkg, a) = checked(src);
+    m.flows[0].states[0].1[3].bulk = true;
+    let mut target = crate::target::Target { bulk: true, ..Default::default() };
+    crate::target::lay_out(&mut m, &target, &a.defs, &pkg, &mut Vec::new());
+    crate::verify::target(&m).unwrap();
     let f = &m.layouts().flows[0];
     assert_eq!(f.bulk_size, 384004);
     assert_eq!(f.bulk_fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["y.vdelay_0.buf"]);
@@ -931,7 +935,8 @@ fn echo_bulk_layout() {
     let fast: Vec<_> = f.fast_fields.iter().map(|x| (x.name.as_str(), x.offset)).collect();
     assert_eq!(fast[..3], [("_bulk", 0), ("_sample_rate", 4), ("feedback", 8)]);
     assert_eq!((f.size, f.align, f.bulk_size), (24, 4, 384004));
-    // Without a threshold everything is fast.
+    // Without the split everything is fast.
+    let mut m = original;
     crate::target::place_module(&mut m, &Default::default());
     let f = &m.layouts().flows[0];
     assert_eq!((f.size, f.bulk_size), (384024, 0));
