@@ -153,7 +153,7 @@ pub(super) fn ord_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, a: Ex
         TyKind::Enum(id) => {
             let variants = lw.enum_variants(id);
             // The tags are the variants in the order they are declared.
-            let tag_ty = Types::int(onsa_sema::layout::tag_kind(variants.len()));
+            let tag_ty = Types::int(crate::layout::tag_kind(variants.len()));
             let tag = |e: &Expr| Expr::new(tag_ty, span, ExprKind::Tag(Box::new(e.clone())));
             let early = |op: CmpOp, n: u8| {
                 let ret =

@@ -438,7 +438,7 @@ impl<'a> V<'a> {
             ExprKind::Tag(x) => {
                 let TyKind::Enum(id) = *self.kind(x.ty)? else { return Err(self.err(Rule::V01, "tag of a non-enum")) };
                 let n = self.variants(id)?.len();
-                self.same(Types::int(onsa_sema::layout::tag_kind(n)), ty, "tag")?;
+                self.same(Types::int(crate::layout::tag_kind(n)), ty, "tag")?;
             }
             ExprKind::Payload { base, tag, index } => {
                 let TyKind::Enum(id) = *self.kind(base.ty)? else {

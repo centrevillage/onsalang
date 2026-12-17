@@ -358,15 +358,13 @@ impl Measure {
 }
 
 /// The arguments a type is read under (R-30): `Param(i)` stands for
-/// `args[i]`, read under `outer`. The walks behind `&Analysis` (kinds,
-/// layouts, the drops of `rt`) read a field of a generic type under the
-/// arguments of its use, without making the substituted type. `key`: the
-/// number of the item a walk made it for (`walk::Known`, R-317).
+/// `args[i]`, read under `outer`. The walks behind `&Analysis` (the
+/// drops of `rt`) read a field of a generic type under the
+/// arguments of its use, without making the substituted type.
 #[derive(Debug, Clone, Copy)]
 pub struct Env<'e> {
     pub args: &'e [TyId],
     pub outer: Option<&'e Env<'e>>,
-    pub key: Option<u32>,
 }
 
 /// The interner.

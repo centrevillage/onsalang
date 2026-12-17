@@ -195,7 +195,7 @@ impl<'f> Frame<'f> {
     /// in a body (a local, a value), or with none (an alias, a flow, which
     /// has no type parameters). The root of a chain of frames.
     pub(crate) fn body(a: &'f Analysis, params: Vec<Facts>) -> Self {
-        Frame { read: Read::new(a, params), env: Env { args: &[], outer: None, key: None }, outer: None }
+        Frame { read: Read::new(a, params), env: Env { args: &[], outer: None }, outer: None }
     }
 
     /// The frame of a declaration used here with the arguments `args`: the
@@ -203,7 +203,7 @@ impl<'f> Frame<'f> {
     /// are of the same frame around.
     fn enter(&'f self, a: &'f Analysis, args: &'f [TyId]) -> Frame<'f> {
         let read = Read::new(a, args.iter().map(|&t| self.read.of(t)).collect());
-        Frame { read, env: Env { args, outer: Some(&self.env), key: None }, outer: Some(self) }
+        Frame { read, env: Env { args, outer: Some(&self.env) }, outer: Some(self) }
     }
 
     /// Whether dropping a value of the type `ty` written here needs `Alloc`
@@ -245,12 +245,12 @@ fn rest_drops_alloc(w: &Walk, (t, frame, depth): (TyId, &Frame, u32), path: &[Pr
         (Ty::Tuple(ts), Proj::Elem(i)) => {
             (ts.iter().enumerate().map(|(k, &t)| (t, k as u32 == *i)).collect(), frame, depth)
         }
-        (Ty::Named(d, args), _) => match w.enter(*d, args, None, (depth, None)) {
+        (Ty::Named(d, args), _) => match w.enter(*d, depth) {
             None => return false,
-            Some((Holds::Alias(t), _, depth)) => {
+            Some((Holds::Alias(t), depth)) => {
                 return rest_drops_alloc(w, (t, &Frame::body(w.a, vec![]), depth), path, at);
             }
-            Some((Holds::Fields(fs, _), _, depth)) => {
+            Some((Holds::Fields(fs, _), depth)) => {
                 inner = frame.enter(w.a, args);
                 (fs.iter().map(|f| (f.ty, taken(&f.name))).collect(), &inner, depth)
             }

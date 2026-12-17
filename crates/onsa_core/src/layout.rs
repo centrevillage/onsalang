@@ -2,8 +2,18 @@
 
 use onsa_diag::internal::bug;
 
+use crate::IntKind;
 use crate::dump::type_name;
 use crate::ir::{CTy, Module, TyKind, TypeDefKind, TypeId};
+
+/// `IntKind` of the enum tag for `n` variants.
+pub(crate) fn tag_kind(n: usize) -> IntKind {
+    match n {
+        0..=256 => IntKind::U8,
+        257..=65536 => IntKind::U16,
+        _ => IntKind::U32,
+    }
+}
 
 /// What is known of a value of a type from the values it holds, once for each
 /// type ([`Module::fill_facts`]). A fact more is a field and a line of each
@@ -19,6 +29,8 @@ pub struct TyFacts {
     /// The value holds a view: a `Span`, or an aggregate with one in an
     /// element, a field or a payload (the element of a `Buf` is not one).
     pub views: bool,
+    /// The representation contains a pointer, even if padding hides its width (§12.1).
+    pub pointer: bool,
     /// The value is Copy (§4.6): its bits are a copy of it, and nothing is
     /// dropped. Of the parts, as the check judges the kinds; a struct or an
     /// enum not Copy of its declaration is not ([`Facts::declare`]). A
@@ -203,11 +215,12 @@ impl Module {
 
 /// The facts of `t` from those of its parts ([`Module::fact_parts`]).
 fn combine(m: &Module, t: CTy) -> TyFacts {
-    let leaf = TyFacts { depth: 0, leaves: 1, views: false, copy: true, drop: DropKind::None };
+    let leaf = TyFacts { depth: 0, leaves: 1, views: false, pointer: false, copy: true, drop: DropKind::None };
+    let pointer = TyFacts { pointer: true, ..leaf };
     // An aggregate is dropped by its parts if one is to be dropped.
     let parts = |any: bool| if any { DropKind::Parts } else { DropKind::None };
     let record = |ts: &mut dyn Iterator<Item = CTy>| {
-        let (mut views, mut copy, mut drops) = (false, true, false);
+        let (mut views, mut pointer, mut copy, mut drops) = (false, false, true, false);
         let mut depth = 1;
         let mut leaves = 0u32;
         for t in ts {
@@ -215,15 +228,17 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
             depth = depth.max(f.depth + 1);
             leaves = leaves.saturating_add(f.leaves);
             views |= f.views;
+            pointer |= f.pointer;
             copy &= f.copy;
             drops |= f.drop != DropKind::None;
         }
-        TyFacts { depth, leaves, views, copy, drop: parts(drops) }
+        TyFacts { depth, leaves, views, pointer, copy, drop: parts(drops) }
     };
     let declared = |id: TypeId, f: TyFacts| TyFacts { copy: f.copy && m.facts.declared(id), ..f };
     let held = |f: TyFacts| TyFacts { leaves: f.leaves.max(1), ..f };
     match m.tys.kind(t) {
-        TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Unit | TyKind::Char | TyKind::FnPtr(_) => leaf,
+        TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Unit | TyKind::Char => leaf,
+        TyKind::FnPtr(_) => pointer,
         TyKind::Array(e, n) => {
             let f = m.facts(*e);
             TyFacts {
@@ -245,7 +260,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
             *id,
             match &m.ty(*id).kind {
                 TypeDefKind::Enum { variants } => {
-                    let (mut views, mut copy) = (false, true);
+                    let (mut views, mut pointer, mut copy) = (false, false, true);
                     let mut depth = 1;
                     let mut leaves = 1;
                     let mut drops = false;
@@ -254,18 +269,19 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
                         depth = depth.max(r.depth);
                         leaves = leaves.max(r.leaves.saturating_add(1));
                         views |= r.views;
+                        pointer |= r.pointer;
                         copy &= r.copy;
                         drops |= r.drop != DropKind::None;
                     }
-                    TyFacts { depth, leaves, views, copy, drop: parts(drops) }
+                    TyFacts { depth, leaves, views, pointer, copy, drop: parts(drops) }
                 }
                 _ => leaf,
             },
         ),
         // A closure is a function and the address of its environment (H2: a view).
-        TyKind::Span(e) => TyFacts { depth: m.facts(*e).depth + 1, views: true, ..leaf },
-        TyKind::Closure(_) => TyFacts { views: true, ..leaf },
-        TyKind::Buf(e) => TyFacts { depth: m.facts(*e).depth + 1, copy: false, drop: DropKind::Free, ..leaf },
+        TyKind::Span(e) => TyFacts { depth: m.facts(*e).depth + 1, views: true, ..pointer },
+        TyKind::Closure(_) => TyFacts { views: true, ..pointer },
+        TyKind::Buf(e) => TyFacts { depth: m.facts(*e).depth + 1, copy: false, drop: DropKind::Free, ..pointer },
     }
 }
 

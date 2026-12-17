@@ -198,7 +198,7 @@ fn parts(a: &Analysis, ty: TyId) -> Option<(Parts, Option<DefId>)> {
 
 /// What `d` holds, each with the step to it, and the depth to read it at.
 fn held(w: &Walk, d: DefId, depth: u32) -> (Parts, u32) {
-    let Some((holds, _, depth)) = w.enter(d, &[], None, (depth, None)) else {
+    let Some((holds, depth)) = w.enter(d, depth) else {
         // Each declaration once a question: no deeper than there are.
         onsa_diag::internal::bug(None, "the walk of a function type entered declarations past the limit")
     };

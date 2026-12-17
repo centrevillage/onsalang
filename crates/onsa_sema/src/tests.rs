@@ -6,7 +6,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use onsa_diag::{Code, FileId};
 
-use crate::ty::Ty;
 use crate::{Analysis, Base, Module, Package, analyze_on};
 
 pub(crate) fn pkg(files: &[(&str, &str)]) -> Package {
@@ -121,11 +120,6 @@ pub(crate) fn codes(a: &Analysis) -> Vec<Code> {
 /// The codes of [`check`] of `src`, sorted.
 pub(crate) fn codes_of(src: &str) -> Vec<Code> {
     codes(&check(src))
-}
-
-pub(crate) fn named(a: &Analysis, name: &str) -> crate::TyId {
-    let d = a.defs.iter().rposition(|d| d.name == name && d.owner.is_none()).unwrap_or_else(|| panic!("no def {name}"));
-    a.types.find(&Ty::Named(crate::DefId(d as u32), Vec::new())).unwrap_or_else(|| panic!("{name} not interned"))
 }
 
 pub(crate) fn def(a: &Analysis, name: &str) -> crate::DefId {

@@ -266,7 +266,7 @@ impl<'a> Read<'a> {
         }
         kept.decls.insert(d, None);
         drop(kept);
-        let Some((holds, ..)) = self.w.enter(d, &[], None, (0, None)) else { return Facts::cycle() };
+        let Some((holds, ..)) = self.w.enter(d, 0) else { return Facts::cycle() };
         let parts = Read::of_params(a, None).all(&holds.parts());
         let kind = match holds {
             _ if holds.is_state() => Some(Kind::Affine), // §4.6: flow state is Affine

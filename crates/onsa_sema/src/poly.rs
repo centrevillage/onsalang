@@ -5,7 +5,7 @@ use onsa_diag::hash::HashMap;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use serde::{Deserialize, Serialize};
 
-use crate::ty::{ConstArg, Env, Ty, TyId, Types};
+use crate::ty::{ConstArg, Ty, TyId, Types};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Over {
@@ -167,30 +167,5 @@ impl Types {
         }
         let result = p.rewrite(self, |x| f(self, x));
         if result.is_err() && args().any(|x| self.holds_infer_var(x)) { id } else { self.poly(result) }
-    }
-
-    pub(crate) fn value_in(&self, id: TyId, env: Option<&Env>) -> Option<u32> {
-        self.eval(id, env, &mut HashMap::default())
-    }
-
-    // Repeated squaring through nested fields must not double the work at each level.
-    fn eval(&self, id: TyId, env: Option<&Env>, known: &mut HashMap<(TyId, usize), u32>) -> Option<u32> {
-        let (id, env) = self.resolve(id, env);
-        match self.const_arg(id) {
-            Some(ConstArg::Value(n)) => Some(n),
-            Some(ConstArg::Poly(p)) => {
-                let key = (id, std::ptr::from_ref(env?).addr());
-                if let Some(&n) = known.get(&key) {
-                    return Some(n);
-                }
-                let n = match p.value(|x| self.eval(x, env, known)) {
-                    Ok(n) => n?,
-                    Err(Over::Value | Over::Size) => return None,
-                };
-                known.insert(key, n);
-                Some(n)
-            }
-            Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Over(_) | ConstArg::Error) | None => None,
-        }
     }
 }

@@ -152,7 +152,8 @@ impl Place<'_> {
     /// the declaration `ty` is in; `depth` as of [`Walk::enter`].
     fn of(&self, ty: TyId, params: &[Option<Placed>], depth: u32) -> Option<Placed> {
         let all = |ts: &[TyId]| self.all(ts, params, depth);
-        match self.w.at(ty, None)?.0 {
+        // No step limit: each round visits each finite key once, and each key grows at most three times.
+        match self.w.a.types.get(ty) {
             Ty::Builtin(BuiltinTy::Map | BuiltinTy::Set | BuiltinTy::Buf, ts) => all(ts).map(|_| Placed::Never),
             Ty::Builtin(BuiltinTy::Array, ts) => Some(all(ts)?.max(Placed::Later)),
             Ty::Array(e, _) => self.of(*e, params, depth),
@@ -165,7 +166,7 @@ impl Place<'_> {
                 if !self.seen.borrow_mut().insert(key.clone()) {
                     return Some(was);
                 }
-                let (holds, _, depth) = self.w.enter(*d, args, None, (depth, None))?;
+                let (holds, depth) = self.w.enter(*d, depth)?;
                 let now = match holds {
                     _ if holds.is_state() => Placed::Never,
                     Holds::Opaque(_) => Placed::Static,

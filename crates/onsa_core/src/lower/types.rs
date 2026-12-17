@@ -10,14 +10,62 @@
 //! back), or one lowering does not lower ([`BadTy`]): none is left half made.
 
 use onsa_diag::unsupported::Feature;
-use onsa_diag::{Span, Stage};
-use onsa_sema::DefId;
+use onsa_diag::{Diagnostic, Span, Stage};
 use onsa_sema::Kind;
 use onsa_sema::def::{DefKind, Fields};
 use onsa_sema::ty::{Measure, TyId};
+use onsa_sema::{Analysis, DefId, Package};
 
-use super::{Fail, FailKind, GenericArg, Lowerer, R, gated, internal};
+use super::{Fail, FailKind, GenericArg, LowerOptions, Lowerer, R, gated, internal};
 use crate::ir::*;
+use crate::target::{NamedLayout, Target, place_module};
+use std::collections::HashMap;
+
+/// Lay out non-generic type declarations (including generated States) for
+/// `interface` alone (§12.1). No function bodies or ordinary lowering roots.
+pub fn type_layouts(
+    pkg: &Package,
+    a: &Analysis,
+    ids: &[DefId],
+    target: &Target,
+    opts: &LowerOptions,
+) -> HashMap<DefId, Result<NamedLayout, Diagnostic>> {
+    let mut layouts = HashMap::new();
+    let mut ids = ids.iter().copied().peekable();
+    while ids.peek().is_some() {
+        let mut lw = Lowerer::new(pkg, a, opts, 0);
+        let mut ready = Vec::new();
+        for d in ids.by_ref() {
+            let def = a.def(d);
+            // Each root has the limit of the instances (§4.5) to itself.
+            lw.instances = 0;
+            let id = match lw.named_ty(d, Vec::new(), def.name_span) {
+                Ok(id) => id,
+                Err(f) => {
+                    let diagnostic = match (f.kind, f.report) {
+                        (_, Some(report)) => *report,
+                        (FailKind::Stopped, None) => {
+                            lw.unsupported.pop().unwrap_or_else(|| onsa_diag::internal::bug(Some(f.span), f.msg))
+                        }
+                        _ => onsa_diag::internal::bug(Some(f.span), f.msg),
+                    };
+                    layouts.insert(d, Err(diagnostic));
+                    // A limit can leave unfinished types. Place only the completed
+                    // roots, then start fresh so the failure stays local.
+                    break;
+                }
+            };
+            let t = lw.ty(if def.as_enum().is_some() { TyKind::Enum(id) } else { TyKind::Struct(id) });
+            lw.m.fill_facts(t);
+            ready.push((d, id, t));
+        }
+        place_module(&mut lw.m, target);
+        for (d, id, t) in ready {
+            layouts.insert(d, lw.m.layouts().named(&lw.m, t, id, a.def(d)));
+        }
+    }
+    layouts
+}
 
 /// Why an instance of a type is not lowered: a type of a feature this
 /// version does not lower (E0200). The instances that hold it, and those it

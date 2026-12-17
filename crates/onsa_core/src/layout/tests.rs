@@ -137,8 +137,11 @@ fn the_layout_is_at_the_pointer_width_of_the_target() {
     ] {
         let (m, ty) = of_width(ptr);
         for (name, sa) in want {
+            assert!(m.facts(ty[name]).pointer, "{name}");
             assert_eq!(size_align(&m, ty[name]), sa, "`{name}` at {ptr}");
         }
+        assert!(m.facts(ty["e"]).pointer);
+        assert!(!m.facts(ty["f32s"]).pointer);
         // `E`: a tag of one byte, then the payload at its alignment.
         assert_eq!(size_align(&m, ty["e"]), (3 * ptr, ptr), "`e` at {ptr}");
         assert_eq!(size_align(&m, ty["o"]), (0, 1));
@@ -184,7 +187,10 @@ fn a_type_that_holds_itself_or_has_no_facts_is_an_internal_error() {
     m.fill_facts(pair);
     m.fill_facts(pair);
     m.fill_all_facts();
-    assert_eq!(m.facts(pair), TyFacts { depth: 1, leaves: 2, views: false, copy: true, drop: DropKind::None });
+    assert_eq!(
+        m.facts(pair),
+        TyFacts { depth: 1, leaves: 2, views: false, pointer: false, copy: true, drop: DropKind::None }
+    );
 }
 
 /// The verifier holds the facts to cover the type table (V-20): a slot
@@ -283,4 +289,51 @@ fn a_struct_is_copy_by_its_declaration_and_its_parts() {
     assert_eq!(drop, [DropKind::None, DropKind::None, DropKind::Parts, DropKind::None], "State Plain Held Said");
     let span = m.tys.intern(TyKind::Span(F32));
     assert!(!m.copy(buf) && m.copy(F32) && m.copy(span));
+}
+
+/// Declaration order, nested generic arguments and the U32 boundary (R-30, R-313).
+#[test]
+fn named_types_are_placed_under_their_arguments() {
+    let mut src = String::from(
+        "pub struct W[T] { v: T }\npub struct R[const N: U32] { xs: [F32; N] }\n\
+         pub struct Mixed { x: U8, y: W[W[W[I32]]], z: R[3], a: (F64, U8) }\n\
+         pub enum One { A }\npub struct Ints { a: I8, b: U16, c: I32, d: U64, e: I16, f: U8, g: I64, h: U32 }\n\
+         pub enum Big { A(F64), B(U8, U8) }\npub struct G0[T] { v: T }\n",
+    );
+    for i in 1..=30 {
+        src.push_str(&format!("pub struct G{i}[T] {{ x: G{0}[T], y: G{0}[T] }}\n", i - 1));
+    }
+    src.push_str("pub struct Fits { a: G29[F32] }\npub struct Over { a: G30[F32] }\n");
+    let (_, pkg, a) = crate::tests::checked(&src);
+    let ids = ["Mixed", "Big", "Fits", "Over", "One", "Ints"].map(|name| {
+        onsa_sema::DefId(a.defs.iter().position(|d| d.name == name && a.modules.is_own(d.module)).unwrap() as u32)
+    });
+    let layouts = crate::lower::type_layouts(&pkg, &a, &ids, &Target::default(), &Default::default());
+    let [mixed, big, fits, over, one, ints] = ids.map(|d| layouts[&d].as_ref());
+    let mixed = mixed.unwrap();
+    assert_eq!((mixed.size, mixed.align), (40, 8));
+    assert_eq!(mixed.offsets, [0, 4, 8, 24]);
+    assert_eq!((big.unwrap().size, big.unwrap().align), (16, 8));
+    assert_eq!((one.unwrap().size, one.unwrap().align), (1, 1));
+    assert_eq!(ints.unwrap().offsets, [0, 2, 4, 8, 16, 18, 24, 32]);
+    assert_eq!(ints.unwrap().size, 40);
+    assert_eq!(fits.unwrap().size, 4 << 29);
+    assert_eq!(over.unwrap_err().code, onsa_diag::Code::E0409);
+}
+
+/// Each root has the limit of the instances (§4.5) to itself: one over it has
+/// no layout, and those before and after it have theirs (§12.1).
+#[test]
+fn the_instances_of_a_named_type_are_counted_for_it_alone() {
+    let src = "pub struct V[const N: U32] { a: [U8; N] }\n\
+               pub struct A { x: V[1], y: V[2] }\npub struct B { x: V[3], y: V[4] }\n\
+               pub struct C { x: V[5], y: V[6], z: V[7] }\npub struct D { x: V[8], y: V[9] }\n";
+    let (_, pkg, a) = crate::tests::checked(src);
+    let ids = ["A", "B", "C", "D"].map(|name| {
+        onsa_sema::DefId(a.defs.iter().position(|d| d.name == name && a.modules.is_own(d.module)).unwrap() as u32)
+    });
+    let opts = crate::lower::LowerOptions { instance_limit: 3, ..Default::default() };
+    let layouts = crate::lower::type_layouts(&pkg, &a, &ids, &Target::default(), &opts);
+    let sizes = ids.map(|d| layouts[&d].as_ref().map(|l| l.size).map_err(|e| e.code));
+    assert_eq!(sizes, [Ok(3), Ok(7), Err(onsa_diag::Code::E0423), Ok(17)]);
 }

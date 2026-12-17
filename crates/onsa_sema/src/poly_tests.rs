@@ -85,8 +85,6 @@ fn zero_in_any_order() {
         let big = t.intern(Ty::ConstVal(65536));
         let zero = t.intern(Ty::ConstVal(0));
         let values = [big, big, zero];
-        let env = crate::ty::Env { args: &values, outer: None, key: None };
-        assert_eq!(t.value_in(id, Some(&env)), Some(0));
         assert_eq!(t.subst(id, &values), zero);
         let open = t.subst(id, &vars);
         assert_eq!((t.depth(open), t.size(open)), (0, 1));

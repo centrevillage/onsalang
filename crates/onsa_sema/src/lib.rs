@@ -45,9 +45,6 @@ pub mod kind;
 #[cfg(test)]
 mod kind_tests;
 pub mod lang;
-pub mod layout;
-#[cfg(test)]
-mod layout_tests;
 mod lazy_ast;
 mod limits;
 mod modes;
@@ -132,7 +129,6 @@ pub use constarg::{ConstInputs, ConstKey, Given, Need, Through, TyKey};
 pub use def::{Def, DefId, DefKind, ModId};
 pub use flow::{ClockInfo, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
 pub use kind::Kind;
-pub use layout::Layout;
 pub use lazy_ast::LazyAst;
 pub use names::body::{named, receiver};
 pub use names::rename::rename_fixes;
@@ -315,8 +311,7 @@ pub struct Analysis {
     /// The order of the declarations of types and their cycles (E0311,
     /// `sig::decls`).
     pub(crate) decls: sig::Decls,
-    /// What the walks of the kinds, the layouts and the drops found of each
-    /// declaration used with arguments none of which is open (R-313).
+    /// Summaries of kinds and drops by declaration.
     pub(crate) known: walk::Known,
     /// Typed bodies of functions, tests and `const` initializers (T2-5).
     /// Of a base, the chunks after it (W9-10).
@@ -679,10 +674,6 @@ impl Analysis {
 
     pub fn kind_of(&self, ty: TyId) -> Option<Kind> {
         kind::kind_of(self, ty)
-    }
-
-    pub fn layout_of(&self, ty: TyId) -> Option<Layout> {
-        layout::layout_of(self, ty)
     }
 }
 

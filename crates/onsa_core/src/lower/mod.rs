@@ -47,6 +47,7 @@ mod roots;
 pub use roots::{Fragment, RootOutcome, lower_roots};
 mod storage;
 mod types;
+pub use types::type_layouts;
 mod wrap;
 
 use std::collections::{HashMap, HashSet};

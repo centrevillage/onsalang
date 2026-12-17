@@ -29,8 +29,7 @@
 //!   ] } ] }
 //! ```
 //!
-//! Sizes are absent (`null`) for generic, heap, second-class and flow-state
-//! types (the state layout is computed after evaluation, T3-6).
+//! Sizes are absent for generic, pointer-dependent and unavailable layouts (§12.1).
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -250,22 +249,16 @@ fn mode_prefix(m: Mode) -> &'static str {
 struct Builder<'a> {
     a: &'a Analysis,
     values: Option<&'a onsa_core::Module>,
-    /// Flow state layouts from Core placement, keyed by the qualified flow name.
-    layouts: HashMap<&'a str, &'a onsa_core::FlowLayout>,
+    layouts: HashMap<DefId, Result<onsa_core::target::NamedLayout, onsa_diag::Diagnostic>>,
 }
 
 impl Builder<'_> {
-    /// Layout of a flow's `State`, if lowering produced one. Core names flows by
-    /// their qualified name (`voice.voice`); fall back to a unique suffix match.
-    fn flow_layout(&self, d: DefId) -> Option<&onsa_core::FlowLayout> {
-        let q = self.a.qualified_name(d);
-        if let Some(l) = self.layouts.get(q.as_str()) {
-            return Some(l);
+    // Item diagnostics and the pointer-width label are for W9-07.
+    fn layout(&self, d: DefId) -> Option<&onsa_core::target::NamedLayout> {
+        match self.layouts.get(&d)? {
+            Ok(l) if !l.pointer => Some(l),
+            _ => None,
         }
-        let suffix = format!(".{}", self.a.def(d).name);
-        let mut hits = self.layouts.iter().filter(|(k, _)| k.ends_with(&suffix) || **k == self.a.def(d).name);
-        let first = hits.next();
-        if hits.next().is_some() { None } else { first.map(|(_, l)| *l) }
     }
 
     fn ty(&self, t: onsa_sema::TyId, generics: &[onsa_sema::def::GenericDef]) -> String {
@@ -379,19 +372,17 @@ impl Builder<'_> {
     fn type_item(&self, d: DefId, display: &str) -> Item {
         let def = self.a.def(d);
         let generics = def.generics().to_vec();
-        let no_args: Vec<onsa_sema::TyId> = Vec::new();
-        let (kind, layout) = if generics.is_empty() {
-            (onsa_sema::kind::kind_of_named(self.a, d, &no_args), onsa_sema::layout::layout_of_def(self.a, d, &no_args))
-        } else {
-            (None, None)
-        };
+        let kind = generics.is_empty().then(|| onsa_sema::kind::kind_of_named(self.a, d, &[])).flatten();
+        // Keep ordinary Affine records containing State unsized until
+        // interface supports target-specific state placement (W9-07).
+        let layout = self.layout(d).filter(|l| l.state.is_some() || kind != Some(onsa_sema::Kind::Affine));
         let mut iface = TypeIface {
             name: display.to_string(),
             vis: vis_str(def.vis).into(),
             generics: self.generics(&generics),
             value_kind: kind.map(|k| k.name().to_string()),
-            size: layout.as_ref().map(|l| l.size),
-            align: layout.as_ref().map(|l| l.align),
+            size: layout.map(|l| l.size),
+            align: layout.map(|l| l.align),
             bulk_size: None,
             derives: Vec::new(),
             fields: Vec::new(),
@@ -404,10 +395,8 @@ impl Builder<'_> {
                 iface.flow_ty = s.flow_ty;
                 match &s.fields {
                     Fields::Named(fs) => {
-                        for f in fs {
-                            let offset = layout
-                                .as_ref()
-                                .and_then(|l| l.fields.iter().find(|(n, _)| *n == f.name).map(|(_, o)| *o));
+                        for (i, f) in fs.iter().enumerate() {
+                            let offset = layout.map(|l| l.offsets[i]);
                             // The word written: `priv` alone (§15.1, S-660).
                             let vis = if f.vis == Vis::Priv { vis_str(Vis::Priv) } else { "" };
                             iface.fields.push(FieldIface {
@@ -522,7 +511,6 @@ impl Builder<'_> {
                 param: self.param_meta(i),
             })
             .collect();
-        let layout = self.flow_layout(d);
         let mut members = Vec::new();
         for (name, m) in &f.members {
             if !FlowDef::in_namespace(self.a.def(*m)) || f.awaits_events(self.a.def(*m)) {
@@ -532,8 +520,8 @@ impl Builder<'_> {
             let item = match &self.a.def(*m).kind {
                 DefKind::Struct(_) | DefKind::Enum(_) => {
                     let mut item = self.type_item(*m, &display);
-                    if let (Item::Struct(t), Some(l)) = (&mut item, layout)
-                        && t.flow_ty == Some(FlowTy::State)
+                    if let Item::Struct(t) = &mut item
+                        && let Some(l) = self.layout(*m).and_then(|l| l.state.as_ref())
                     {
                         // Flow state layout from Core placement (T3-6, §12.4).
                         t.size = Some(l.size);
@@ -626,10 +614,8 @@ impl Builder<'_> {
 
 /// Build the interface of the user package of an analyzed build from its
 /// check (`checked`, [`crate::check_analyzed_with`]), which its diagnostics
-/// stop. Flow state layouts come from its Core (T3-6); when lowering reports
-/// features this version does not have (phase-2 features), the flow sizes are
-/// simply absent. The other diagnostics of lowering are errors of the program
-/// (E0903, S-911) and stop the command.
+/// stop except for unsupported features of lowering. Each type, including
+/// a flow state, gets its layout independently of the bodies (§12.1).
 pub fn checked_interface(analyzed: &Analyzed, checked: &Checked) -> Result<Interface, crate::LowerError> {
     let d = checked.diagnostics();
     if !d.is_empty() {
@@ -667,9 +653,21 @@ fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
     {
         return None;
     }
-    let layouts: HashMap<&str, &onsa_core::FlowLayout> = core
-        .map(|m| m.flows.iter().enumerate().map(|(i, f)| (f.name.as_str(), &m.layouts().flows[i])).collect())
-        .unwrap_or_default();
+    let ids: Vec<_> = a
+        .defs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, def)| {
+            let id = DefId(i as u32);
+            (a.modules.is_own(def.module)
+                && matches!(def.kind, DefKind::Struct(_) | DefKind::Enum(_))
+                && def.generics().is_empty()
+                && shown(def.vis))
+            .then_some(id)
+        })
+        .collect();
+    let target = onsa_core::target::Target { ptr: 4, bulk_threshold: None };
+    let layouts = onsa_core::lower::type_layouts(&analyzed.pkg, a, &ids, &target, &Default::default());
     let b = Builder { a, layouts, values };
     let mut modules: Vec<(String, ModId)> =
         analyzed.pkg.modules.iter().filter_map(|m| a.module_of_file(m.file).map(|id| (m.path(), id))).collect();

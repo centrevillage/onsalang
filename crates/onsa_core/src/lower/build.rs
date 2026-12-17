@@ -29,7 +29,7 @@ pub(super) fn stmt(span: Span, kind: StmtKind) -> Stmt {
 }
 
 pub(super) fn tag_ty(lw: &Lowerer, id: TypeId) -> CTy {
-    Types::int(onsa_sema::layout::tag_kind(lw.enum_variants(id).len()))
+    Types::int(crate::layout::tag_kind(lw.enum_variants(id).len()))
 }
 
 pub(super) fn tag_of(lw: &Lowerer, e: Expr) -> R<Expr> {

@@ -291,6 +291,33 @@ pub fn size_align(m: &Module, ty: CTy) -> (u32, u32) {
     (narrow(e.size), e.align)
 }
 
+/// The layout of a named type for the interface (§12.1).
+#[derive(Debug)]
+pub struct NamedLayout {
+    pub size: u32,
+    pub align: u32,
+    pub offsets: Vec<u32>,
+    pub pointer: bool,
+    pub state: Option<FlowLayout>,
+}
+
+impl Layouts {
+    pub(crate) fn named(&self, m: &Module, t: CTy, id: TypeId, def: &Def) -> Result<NamedLayout, Diagnostic> {
+        if self.too_large(t) {
+            return Err(self.error(m, id, def, &def.name));
+        }
+        let (size, align) = size_align(m, t);
+        let state = (def.as_struct().and_then(|s| s.flow_ty) == Some(FlowTy::State)).then(|| self.flow_layout(m, id));
+        Ok(NamedLayout {
+            size,
+            align,
+            offsets: self.offsets[id.0 as usize].clone(),
+            pointer: m.facts(t).pointer,
+            state,
+        })
+    }
+}
+
 /// A variant's payload, from the recorded sizes of its parts.
 pub fn record_extent(m: &Module, ts: &[CTy]) -> (u32, u32) {
     let e = m.layouts().record(ts);
@@ -324,7 +351,7 @@ impl Layouts {
                     held(extent(fields.iter().map(|(_, t)| self.of[t.index()]), |o| offsets.push(o)))
                 }
                 TypeDefKind::Enum { variants } => {
-                    let tag = word(onsa_sema::layout::tag_kind(variants.len()).bits() / 8);
+                    let tag = word(crate::layout::tag_kind(variants.len()).bits() / 8);
                     let mut payload = Extent { size: 0, align: 1 };
                     for (_, ts) in variants {
                         let e = self.record(ts);

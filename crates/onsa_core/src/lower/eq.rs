@@ -210,7 +210,7 @@ fn eq_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, a: Expr, b: Expr,
         }
         TyKind::Enum(id) => {
             let variants = lw.enum_variants(id);
-            let tag_ty = Types::int(onsa_sema::layout::tag_kind(variants.len()));
+            let tag_ty = Types::int(crate::layout::tag_kind(variants.len()));
             let ta = Expr::new(tag_ty, span, ExprKind::Tag(Box::new(a.clone())));
             let tb = Expr::new(tag_ty, span, ExprKind::Tag(Box::new(b.clone())));
             let tags_differ =

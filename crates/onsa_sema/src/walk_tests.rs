@@ -1,8 +1,5 @@
-//! Unit tests of the walk of the layouts (`walk.rs`) and of the summaries
-//! of the kinds and the drops (`summary.rs`): generic fields under their
-//! arguments, a type that holds itself, and the answers each keeps.
+//! Unit tests of the summaries of kinds and drops.
 
-use crate::def::DefKind;
 use crate::summary::Read;
 use crate::tests::{check, codes, def};
 use crate::ty::{BuiltinTy, FloatKind, IntKind, Ty};
@@ -14,12 +11,12 @@ fn needs_alloc_drop(a: &Analysis, t: crate::ty::TyId) -> bool {
     Read::new(a, Vec::new()).of(t).drops.unwrap_or(false)
 }
 
-/// A generic type nested in itself has the kind and the layout of what it
+/// A generic type nested in itself has the kind of what it
 /// holds (R-310), and a generic type with an Affine argument is Affine
 /// whether the substituted field types were interned elsewhere or not
 /// (R-30: the walks read the fields under the arguments, W4-05 U1).
 #[test]
-fn kinds_and_layouts_read_generic_fields_under_their_arguments() {
+fn kinds_read_generic_fields_under_their_arguments() {
     let mut a = check("pub struct Pair[T] { a: T }\npub struct Holder[T: ?Dup] { items: (T, U32) }\n");
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let i32 = a.types.int(IntKind::I32);
@@ -28,7 +25,6 @@ fn kinds_and_layouts_read_generic_fields_under_their_arguments() {
     let outer3 = a.types.intern(Ty::Named(def(&a, "Pair"), vec![outer]));
     for t in [inner, outer, outer3] {
         assert_eq!(a.kind_of(t), Some(Kind::Copy));
-        assert_eq!(a.layout_of(t).map(|l| l.size), Some(4));
     }
     let f32 = a.types.float(FloatKind::F32);
     let buf = a.types.builtin(BuiltinTy::Buf, vec![f32]);
@@ -43,37 +39,25 @@ fn kinds_and_layouts_read_generic_fields_under_their_arguments() {
     let p1 = a.types.intern(Ty::Named(def(&a, "Pair"), vec![pair_of_str]));
     let p2 = a.types.intern(Ty::Named(def(&a, "Pair"), vec![p1]));
     assert!(needs_alloc_drop(&a, p2), "`Pair[Pair[Str]]` holds a `Str`");
-    // A const argument is read as the length of a field.
-    let mut a = check("pub struct R[const N: U32] { xs: [F32; N] }\n");
-    let three = a.types.intern(Ty::ConstVal(3));
-    let r = a.types.intern(Ty::Named(def(&a, "R"), vec![three]));
-    assert_eq!(a.layout_of(r).map(|l| l.size), Some(12));
 }
 
-/// A type that holds itself by value (an E0311 from W4-05 U2) has no kind
-/// and no layout: the walks stop at the depth of `walk::Walk::enter`, not at a
-/// signal (on the stack of a command, which its safety net reads).
+/// A type that holds itself by value (E0311) has no kind.
 #[test]
-fn a_type_that_holds_itself_has_no_kind_and_no_layout() {
+fn a_type_that_holds_itself_has_no_kind() {
     let srcs =
         ["pub struct Node { v: I32, next: Node }\n", "pub struct W[T] { a: T }\npub struct Node { w: W[Node] }\n"];
     for src in srcs {
         let run = move || {
             let mut a = check(src);
             let node = a.types.intern(Ty::Named(def(&a, "Node"), vec![]));
-            (a.kind_of(node), a.layout_of(node).is_none(), needs_alloc_drop(&a, node))
+            (a.kind_of(node), needs_alloc_drop(&a, node))
         };
-        assert_eq!(onsa_diag::stack::spawn("t", run).unwrap().join().unwrap(), (None, true, false), "{src}");
+        assert_eq!(onsa_diag::stack::spawn("t", run).unwrap().join().unwrap(), (None, false), "{src}");
     }
 }
 
-/// A chain whose every step holds the step before twice (R-313), of
-/// declarations with no parameter (`A_k`) and with one (`G_k[T]`): each walk
-/// finds what a declaration used with closed arguments holds once
-/// (`walk::Known`), and the kinds and the drops read each declaration once,
-/// so the kind, the layout and the drops of the 64th have an answer, where a
-/// walk that expands the chain stops past its steps at about 20. A size past
-/// `U32` (from the 30th) is no layout (S-88), so the layout is of the 29th.
+/// A chain doubling at every step (R-313) has a kind and drop summary
+/// both with and without parameters.
 #[test]
 fn a_chain_that_doubles_each_step_has_its_answers() {
     let mut src = String::from("pub struct A0 { v: F32 }\npub struct G0[T] { v: T }\n");
@@ -90,7 +74,6 @@ fn a_chain_that_doubles_each_step_has_its_answers() {
             let t = a.types.intern(Ty::Named(d, args.clone()));
             assert_eq!(a.kind_of(t), Some(Kind::Copy), "{name}{k}");
             assert_eq!(Read::new(&a, Vec::new()).of(t).drops, Some(false), "{name}{k}: the drops are found");
-            assert_eq!(a.layout_of(t).map(|l| l.size), (k == 29).then_some(4 << 29), "{name}{k}");
         }
     };
     onsa_diag::stack::spawn("t", run).unwrap().join().unwrap();
@@ -120,11 +103,7 @@ fn a_kind_does_not_hang_on_the_order() {
     assert_eq!(kind_of_q(false), Some(Kind::Copy));
 }
 
-/// The items read under the environment of an item go when it is found
-/// (R-317, `walk::Known`): after the layouts of `G6` of 20 arguments, each
-/// walk keeping about 2^7 such items, the table keeps the answers of the
-/// roots and of the closed types only, not more for each root. The kinds of
-/// 20 bodies keep one summary for each declaration (S-782).
+/// The kinds of 20 bodies keep one summary for each declaration (S-782).
 #[test]
 fn what_is_kept_does_not_grow_with_the_roots() {
     let mut src = String::from("pub struct G0[T] { v: T }\n");
@@ -135,22 +114,11 @@ fn what_is_kept_does_not_grow_with_the_roots() {
     for n in 0..20 {
         shape = if n % 2 == 0 { format!("Option[{shape}]") } else { format!("({shape}, U8)") };
         src.push_str(&format!("pub fn f{n}[T: Copy](g: G6[{shape}]) -> (G6[{shape}], G6[{shape}]) {{ (g, g) }}\n"));
-        src.push_str(&format!("type L{n} = G6[{}]\n", shape.replace('T', "F32")));
     }
     let a = check(&src);
     assert_eq!(codes(&a), []);
     let kept = a.known.summaries.borrow().decls.keys().filter(|&&d| a.is_new(d)).count();
     assert!(kept <= 7, "{kept} summaries kept");
-    for n in 0..20 {
-        let DefKind::Alias(ty) = a.def(def(&a, &format!("L{n}"))).kind else { panic!("L{n}") };
-        assert!(a.layout_of(ty).is_some(), "L{n}");
-    }
-    let layouts = a.known.layouts.borrow();
-    // Those of std's declarations (the `Option` of the shapes) are one for each of its types.
-    let own = || layouts.keys().filter(|k| a.is_new(k.0));
-    let under = |u: fn(&crate::walk::Under) -> bool| own().filter(|k| u(&k.2)).count();
-    assert_eq!(under(|u| matches!(u, crate::walk::Under::Closed)), 20, "each root is kept");
-    assert_eq!(under(|u| matches!(u, crate::walk::Under::Item(_))), 0);
 }
 
 /// A type that holds itself and a part that needs `Alloc`, or is Affine, has
