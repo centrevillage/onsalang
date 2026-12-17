@@ -1,7 +1,7 @@
 //! Placement after lowering and constant evaluation (§4.1, §12.4).
 
 use crate::dump::source_type_name;
-use crate::ir::{CTy, FloatKind, Module, TyKind, TypeDefKind, TypeId};
+use crate::ir::{CTy, Callee, ExprKind, FloatKind, FnDef, FnId, Mode, Module, TyKind, TypeDefKind, TypeId};
 use crate::{Rule, VerifyError};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
@@ -16,11 +16,13 @@ pub struct Target {
     /// Pointer width in bytes.
     pub ptr: u32,
     pub bulk: bool,
+    pub fast_budget: Option<i64>,
+    pub bulk_budget: Option<i64>,
 }
 
 impl Default for Target {
     fn default() -> Self {
-        Self { ptr: 8, bulk: false }
+        Self { ptr: 8, bulk: false, fast_budget: None, bulk_budget: None }
     }
 }
 
@@ -70,32 +72,193 @@ fn place_types(m: &Module, target: &Target, large: &mut Vec<CTy>) -> Layouts {
     l
 }
 
-/// Place the module and report what is over the limit (§4.1). Only an
-/// oversized type can contain an oversized value.
-// SPEC-GAP(S-1370): the innermost user declaration, once across instances.
+// SPEC-GAP(S-1379): E0819 is counted as E0409 is (S-1370), E0820 once for each region, at the name of the flow.
+/// Check ownership before changing any state or signature (§12.4).
+/// On E0819 there is no target layout to verify.
 pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds: &mut Vec<Diagnostic>) {
+    let exported = |d: DefId| {
+        let def = &defs[d.0 as usize];
+        def.export.is_some() && pkg.modules.iter().any(|x| x.file == def.name_span.file)
+    };
     if target.bulk && m.flows.iter().flat_map(|fl| &fl.states).any(|(_, fs)| fs.iter().any(|x| x.bulk)) {
-        crate::bulk::split(m, defs, pkg);
+        let mut roots: Vec<_> = m
+            .fns
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.decl.is_some_and(exported))
+            .map(|(i, _)| FnId(i as u32))
+            .collect();
+        roots.extend(m.flows.iter().filter(|fl| exported(fl.fns.flow)).flat_map(|fl| fl.fns.entries()));
+        let before = ds.len();
+        let owners = Owners::find(m, &roots, ds);
+        let bad = m.facts.order.iter().copied().filter(|t| owners.state[t.index()].is_some());
+        report(m, defs, pkg, bad, Some(&owners), ds);
+        if ds.len() != before {
+            return;
+        }
+        crate::bulk::split(m, roots, &owners.stale);
     }
     let mut large = Vec::new();
     m.layout = Some(place_types(m, target, &mut large));
-    let l = m.layouts();
-    if large.is_empty() {
-        return;
+    if !large.is_empty() {
+        report(m, defs, pkg, large, None, ds);
+    } else if target.fast_budget.is_some() || target.bulk_budget.is_some() {
+        for fl in m.flows.iter().filter(|fl| exported(fl.fns.flow)) {
+            let state = m.fn_(fl.fns.init).ret;
+            let fast = size_align(m, state).0;
+            let bulk = m.bulk_of(state).map_or(0, |b| size_align(m, b.ty).0);
+            for (region, size, budget) in [("fast", fast, target.fast_budget), ("bulk", bulk, target.bulk_budget)] {
+                if let Some(limit) = budget
+                    && i64::from(size) > limit
+                {
+                    ds.push(
+                        Diagnostic::new(
+                            Stage::Build,
+                            Code::E0820,
+                            fl.name_span,
+                            format!("the {region} region of `{}` exceeds its memory budget", fl.name),
+                        )
+                        .with_rule(format!("{size} bytes, {region}_budget = {limit} bytes")),
+                    );
+                }
+            }
+        }
     }
+}
+
+fn ownership(m: &Module, state: CTy, at: Span) -> Diagnostic {
+    let TyKind::Struct(id) = *m.tys.kind(state) else { unreachable!() };
+    let name = &m.ty(id).name;
+    Diagnostic::new(
+        Stage::Build,
+        Code::E0819,
+        at,
+        format!("`{name}` cannot be owned as a plain value on a target with `memory.bulk = true`"),
+    )
+    .with_rule("use a sub-instance or `par~` inside a flow (§12.4, §17.5)")
+}
+
+struct Owners {
+    live: crate::Reach,
+    stale: HashSet<FnId>,
+    // A bulk state held by this value, only for types in reached functions.
+    state: Vec<Option<CTy>>,
+}
+
+impl Owners {
+    fn find(m: &Module, roots: &[FnId], ds: &mut Vec<Diagnostic>) -> Self {
+        let mut live = crate::reach(m, roots);
+        let mut state = vec![None; m.tys.kinds().len()];
+        let mut generated = HashSet::new();
+        let mut inits = HashSet::new();
+        let mut states = HashSet::new();
+        for fl in &m.flows {
+            generated.extend(fl.fns.generated());
+            let t = m.fn_(fl.fns.init).ret;
+            if fl.states.iter().any(|(_, fs)| fs.iter().any(|x| x.bulk)) {
+                state[t.index()] = Some(t);
+            }
+            inits.insert(fl.fns.init);
+            states.insert(t);
+        }
+        // Parts first, including replica arrays. Name the outer state when
+        // only a child has a mark.
+        for &t in &m.facts.order {
+            if let Some(p) = m.value_parts(t).iter().find_map(|p| state[p.index()]) {
+                state[t.index()] = Some(if states.contains(&t) { t } else { p });
+            }
+        }
+        // With an implicit config the value of init is a shared wrapper.
+        // Report each reached reference, never the wrapper's first-use span.
+        for (i, f) in m.fns.iter().enumerate() {
+            if f.wrapper && states.contains(&f.ret) {
+                inits.insert(FnId(i as u32));
+            }
+        }
+        inits.retain(|&g| state[m.fn_(g).ret.index()].is_some());
+        // §15.2: a reference can come from an evaluated constant. Inspect
+        // the value read by the build, not its initializer.
+        let mut constants = HashMap::new();
+        for &c in &live.consts {
+            if let Some(v) = m.const_value(c)
+                && let Some(g) = m.values.fns(v, &mut HashSet::new()).into_iter().find(|g| inits.contains(g))
+            {
+                constants.insert(c, g);
+            }
+        }
+        live.fns.retain(|id| !generated.contains(id) && !inits.contains(id));
+        let mut used = vec![false; state.len()];
+        let mut stale = HashSet::new();
+        for (i, f) in m.fns.iter().enumerate() {
+            let id = FnId(i as u32);
+            if generated.contains(&id) {
+                continue;
+            }
+            let reached = live.fns.contains(&id);
+            if reached {
+                for (_, ty) in signature(f, true) {
+                    used[ty.index()] = true;
+                }
+            }
+            if let Some(body) = &f.body {
+                crate::walk::walk_block(body, &mut |e| {
+                    if !reached {
+                        // An unexported flow can keep a helper that still
+                        // calls the old init. It cannot survive the split.
+                        if let ExprKind::FnRef(g) | ExprKind::Call { callee: Callee::Fn(g), .. } = e.kind
+                            && inits.contains(&g)
+                        {
+                            stale.insert(id);
+                        }
+                    } else if let Some(g) = match e.kind {
+                        ExprKind::FnRef(g) if inits.contains(&g) => Some(g),
+                        ExprKind::Const(c) | ExprKind::ConstOnPath(c) => constants.get(&c).copied(),
+                        _ => None,
+                    } {
+                        ds.push(ownership(m, m.fn_(g).ret, e.span));
+                    } else if e.place_root().is_none() {
+                        used[e.ty.index()] = true;
+                    }
+                });
+            }
+        }
+        for &t in m.facts.order.iter().rev() {
+            if !used[t.index()] {
+                state[t.index()] = None;
+            } else if state[t.index()].is_some() && !states.contains(&t) {
+                for p in m.value_parts(t) {
+                    used[p.index()] = true;
+                }
+            }
+        }
+        Self { live, state, stale }
+    }
+}
+
+// SPEC-GAP(S-1370): the innermost user declaration, once across instances.
+fn report(
+    m: &Module,
+    defs: &[Def],
+    pkg: &Package,
+    bad: impl IntoIterator<Item = CTy>,
+    owners: Option<&Owners>,
+    ds: &mut Vec<Diagnostic>,
+) {
     let own = pkg.modules.iter().map(|m| m.file).collect();
-    let mut told = vec![false; l.of.len()];
+    let mut told = vec![false; m.tys.kinds().len()];
     let bulk: HashSet<_> = m.facts.bulk.values().map(|b| b.id).collect();
     let mut reported = HashSet::new();
     let mut reported_bulk = HashSet::new();
     let mut unnamed = false;
     let mut holders = Vec::new();
-    for t in large {
+    for t in bad {
         if m.value_parts(t).iter().any(|p| told[p.index()]) {
             told[t.index()] = true;
             continue;
         }
-        let Some((id, decl)) = declaration(m, defs, &own, t) else {
+        let Some((id, decl)) =
+            declaration(m, defs, &own, t).filter(|_| owners.is_none_or(|o| o.state[t.index()] != Some(t)))
+        else {
             unnamed = true;
             continue;
         };
@@ -103,21 +266,28 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
         holders.push(t);
         let region = if bulk.contains(&id) { &mut reported_bulk } else { &mut reported };
         if region.insert(decl) {
-            ds.push(l.error(m, id, &defs[decl.0 as usize], &source_type_name(m, defs, t)));
+            let def = &defs[decl.0 as usize];
+            ds.push(match owners {
+                Some(o) => ownership(m, o.state[t.index()].unwrap(), def.name_span),
+                None => m.layouts().error(m, id, def, &source_type_name(m, defs, t)),
+            });
         }
     }
     if unnamed {
-        // Mark oversized value parts only after choosing declarations: two
+        // Mark the offending value parts only after choosing declarations: two
         // declarations may independently contain the same anonymous type.
         while let Some(t) = holders.pop() {
             for p in m.value_parts(t) {
-                if l.too_large(p) && !told[p.index()] {
+                if !told[p.index()] && owners.map_or_else(|| m.layouts().too_large(p), |o| o.state[p.index()].is_some())
+                {
                     told[p.index()] = true;
                     holders.push(p);
                 }
             }
         }
-        uses(m, defs, pkg, &own, &told, &reported, ds);
+        for (_, (at, t)) in uses(m, defs, pkg, &own, &told, &reported, owners) {
+            ds.push(if owners.is_some() { ownership(m, t, at) } else { oversized(at, &source_type_name(m, defs, t)) });
+        }
     }
 }
 
@@ -179,6 +349,33 @@ impl Layouts {
     }
 }
 
+fn unreported(m: &Module, told: &[bool], owners: Option<&Owners>) -> Vec<Option<CTy>> {
+    // A small handle or function signature can still mention an oversized
+    // anonymous type. The parts of a form have lower ids (V-20).
+    let mut used = vec![None; told.len()];
+    for t in m.tys.ids() {
+        if !told[t.index()] {
+            used[t.index()] = if let Some(o) = owners {
+                o.state[t.index()]
+            } else if m.layouts().too_large(t) {
+                Some(t)
+            } else {
+                m.tys.kind(t).parts().find_map(|p| used[p.index()])
+            };
+        }
+    }
+    used
+}
+
+fn signature(f: &FnDef, owned: bool) -> impl Iterator<Item = (usize, CTy)> {
+    f.params
+        .iter()
+        .enumerate()
+        .filter(move |(_, p)| !owned || p.mode == Mode::Move)
+        .map(|(i, p)| (i, p.ty))
+        .chain([(f.params.len(), f.ret)])
+}
+
 /// One use per unit, including all the functions generated for one flow.
 fn uses(
     m: &Module,
@@ -187,17 +384,9 @@ fn uses(
     own: &HashSet<onsa_diag::FileId>,
     told: &[bool],
     reported: &HashSet<DefId>,
-    ds: &mut Vec<Diagnostic>,
-) {
-    // A small handle or function signature can still mention an oversized
-    // anonymous type. The parts of a form have lower ids (V-20).
-    let mut used = vec![None; told.len()];
-    for t in m.tys.ids() {
-        if !told[t.index()] {
-            used[t.index()] =
-                if m.layouts().too_large(t) { Some(t) } else { m.tys.kind(t).parts().find_map(|p| used[p.index()]) };
-        }
-    }
+    owners: Option<&Owners>,
+) -> std::collections::BTreeMap<Span, (Span, CTy)> {
+    let used = unreported(m, told, owners);
     let over = |t: CTy| used[t.index()];
     let user = |d: DefId| own.contains(&defs[d.0 as usize].name_span.file);
     let mut first = std::collections::BTreeMap::new();
@@ -208,7 +397,7 @@ fn uses(
         }
     };
     // A field may mention an oversized type behind a handle, too.
-    for t in m.tys.ids() {
+    for t in m.tys.ids().filter(|_| owners.is_none()) {
         let Some((_, d)) = declaration(m, defs, own, t) else { continue };
         if told[t.index()] || reported.contains(&d) {
             continue;
@@ -227,7 +416,7 @@ fn uses(
         }
     }
     let mut initializers = HashMap::new();
-    for c in &m.consts {
+    for c in m.consts.iter().filter(|_| owners.is_none()) {
         initializers.insert(c.span, c.decl);
         if let Some(t) = over(c.ty)
             && user(c.decl)
@@ -237,13 +426,16 @@ fn uses(
         }
     }
     let sources: HashMap<_, _> = pkg.modules.iter().map(|m| (m.file, m)).collect();
-    let mut owners = vec![None; m.fns.len()];
+    let mut generated = vec![None; m.fns.len()];
     for fl in &m.flows {
         for g in fl.fns.generated() {
-            owners[g.0 as usize] = Some(fl.fns.flow);
+            generated[g.0 as usize] = Some(fl.fns.flow);
         }
     }
-    for (f, flow) in m.fns.iter().zip(owners) {
+    for (i, (f, flow)) in m.fns.iter().zip(generated).enumerate() {
+        if owners.is_some_and(|o| !o.live.fns.contains(&FnId(i as u32))) {
+            continue;
+        }
         let decl = flow.or(f.decl).or_else(|| initializers.get(&f.span).copied());
         // A derived member constructs the fields of its type, not a separate use.
         if decl.is_some_and(|d| {
@@ -252,8 +444,7 @@ fn uses(
             continue;
         }
         let unit = decl.map_or(f.span, |d| defs[d.0 as usize].span);
-        let mut signature = f.params.iter().map(|p| p.ty).chain([f.ret]).enumerate();
-        if let Some((i, t)) = signature.find_map(|(i, ty)| Some((i, over(ty)?))) {
+        if let Some((i, t)) = signature(f, owners.is_some()).find_map(|(i, ty)| Some((i, over(ty)?))) {
             // A closure shares its enclosing declaration, but not its signature.
             let at = decl.filter(|_| f.span == unit).and_then(|d| {
                 let def = &defs[d.0 as usize];
@@ -266,6 +457,7 @@ fn uses(
         } else if let Some(body) = &f.body {
             crate::walk::walk_block(body, &mut |e| {
                 if let Some(t) = over(e.ty)
+                    && (owners.is_none() || e.place_root().is_none())
                     && !matches!(&e.kind, crate::ExprKind::Field { base, .. } if told[base.ty.index()])
                 {
                     record(unit, e.span, t);
@@ -273,9 +465,7 @@ fn uses(
             });
         }
     }
-    for (_, (at, t)) in first {
-        ds.push(oversized(at, &source_type_name(m, defs, t)));
-    }
+    first
 }
 
 impl Module {
@@ -485,6 +675,106 @@ mod tests {
     use super::*;
     use crate::verify::target as verify;
 
+    const TAP: &str = "flow tap(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 3)
+  d
+}
+";
+
+    fn diagnostics(src: &str, target: Target) -> Vec<Diagnostic> {
+        let (_, pkg, a) = crate::tests::checked(src);
+        let mut m = crate::lower_with(&pkg, &a, &Default::default()).unwrap();
+        let mut ds = Vec::new();
+        lay_out(&mut m, &target, &a.defs, &pkg, &mut ds);
+        if ds.iter().any(|d| d.code == Code::E0819) {
+            assert!(m.layout.is_none() && m.facts.bulk.is_empty());
+        }
+        if ds.is_empty() {
+            verify(&m).unwrap();
+        }
+        ds
+    }
+
+    #[test]
+    fn bulk_owners() {
+        let on = Target { bulk: true, ..Default::default() };
+        for (before, body, at) in [
+            ("", "let _ = tap.init", "tap.init"),
+            ("", "let o: Option[tap.State] = None\n  let _ = move o", "None"),
+            ("fn take(move s: tap.State) {}", "let _ = take", "tap.State"),
+            ("fn make() -> tap.State { tap.init(1.0) }", "let _ = make", "tap.State"),
+            (
+                "struct Rig { s: tap.State, }\nstruct Boxed { r: Rig, }",
+                "let _ = Boxed { r: Rig { s: tap.init(1.0) } }",
+                "Rig",
+            ),
+            ("enum Rig { Voice(tap.State), }", "let _ = Rig.Voice(tap.init(1.0))", "Rig"),
+            (
+                "struct Rig[T: ?Dup] { v: T, }",
+                "let _ = Rig { v: tap.init(1.0) }\n  let _ = Rig { v: [tap.init(1.0)] }",
+                "Rig",
+            ),
+            (
+                "fn watch(s: tap.State) { let _ = s }\nfn clear(inout s: tap.State) { tap.reset(inout s) }",
+                "let _ = watch\n  let _ = clear",
+                "",
+            ),
+            ("pub fn unused() { let _ = tap.init }\ntest \"own\" { let _ = tap.init(1.0) }", "", ""),
+            (
+                "fn make(x: F32) -> F32 { var s = tap.init(x)\n tap.reset(inout s)\n x }\n\
+              pub flow orphan(x: F32 at sample) -> F32 at sample { x + make(sample_rate()) }",
+                "",
+                "",
+            ),
+            ("", "let _ = tap.render([0.0], 1.0)", ""),
+        ] {
+            let src = format!("{TAP}{before}\n@export\npub fn entry() uses {{Alloc}} {{ {body} }}\n");
+            let ds = diagnostics(&src, on);
+            assert_eq!(ds.len(), usize::from(!at.is_empty()), "{src}\n{ds:?}");
+            for d in ds {
+                assert_eq!(d.code, Code::E0819);
+                assert_eq!(d.span.text_in(&src), at, "{src}");
+                assert!(d.message.contains("tap.State") && d.message.contains("memory.bulk = true"));
+                assert!(d.notes[0].message.contains("par~") && d.fixes.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn init_value_positions() {
+        let src = format!(
+            "{TAP}pub fn unused() {{ let _ = tap.init }}\n\
+            @export\npub fn entry() {{ let _ = tap.init }}\n\
+            @export\npub fn second() {{ let _ = tap.init }}\n"
+        );
+        let ds = diagnostics(&src, Target { bulk: true, ..Default::default() });
+        let mut offsets: Vec<_> = ds.iter().map(|d| d.span.start as usize).collect();
+        offsets.sort();
+        assert_eq!(offsets, src.match_indices("tap.init").skip(1).map(|(i, _)| i).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn region_budgets() {
+        let src = format!("@export\npub {TAP}");
+        for (bulk, fast, slow, regions) in [
+            (true, 16, 12, &[][..]),
+            (true, 15, 12, &["fast"]),
+            (true, 16, 11, &["bulk"]),
+            (true, 15, 11, &["fast", "bulk"]),
+            (false, 20, 0, &[]),
+            (false, 19, 0, &["fast"]),
+        ] {
+            let target = Target { ptr: 8, bulk, fast_budget: Some(fast), bulk_budget: Some(slow) };
+            let ds = diagnostics(&src, target);
+            assert_eq!(ds.len(), regions.len(), "{target:?}: {ds:?}");
+            for (d, region) in ds.iter().zip(regions) {
+                assert_eq!(d.code, Code::E0820);
+                assert_eq!(d.span.text_in(&src), "tap");
+                assert!(d.message.contains(region) && d.notes[0].message.contains("bytes"));
+            }
+        }
+    }
+
     #[test]
     fn rejects_broken_layouts() {
         let mut m = crate::tests::core(
@@ -493,7 +783,7 @@ mod tests {
 }
 ",
         );
-        place_module(&mut m, &Target { ptr: 4, bulk: false });
+        place_module(&mut m, &Target { ptr: 4, ..Default::default() });
         verify(&m).unwrap();
         let id = m.flows[0].fns.params;
         let t = m.tys.find(&TyKind::Struct(id)).unwrap();

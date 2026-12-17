@@ -167,6 +167,7 @@ impl MemSite {
             }
         };
         let mut d = Diagnostic::new(stage, Code::E0818, attr.span, message).with_found(attr.span.text_in(text));
+        // SPEC-GAP(S-1378): a name out of the list has the value of its place as a candidate.
         if let Some(v) = allowed
             && let [AttrArg::Path(p)] = attr.args.as_slice()
             && let [name] = p.segments.as_slice()

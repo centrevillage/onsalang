@@ -427,7 +427,7 @@ codes! {
         "a flow makes an instance of itself";
     E0818 = 818, Flow, [Names, Flow], Optional, Optional,
         "`@mem` in a wrong place or with an unknown memory name";
-    E0819 = 819, Flow, [Flow], Optional, Optional,
+    E0819 = 819, Flow, [Build], Optional, Optional,
         "state with bulk memory placed in a plain value";
     E0820 = 820, Flow, [Build], Optional, Optional,
         "the memory of an exported flow exceeds the budget of the target";
@@ -464,6 +464,8 @@ fn explain_text(code: &str) -> Option<String> {
         "E0200" => Some(crate::unsupported::explain()),
         "E0806" => Some(include_str!("../explain/E0806.md").to_string()),
         "E0811" => Some(include_str!("../explain/E0811.md").to_string()),
+        "E0819" => Some(include_str!("../explain/E0819.md").to_string()),
+        "E0820" => Some(include_str!("../explain/E0820.md").to_string()),
         _ => None,
     }
 }

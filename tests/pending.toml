@@ -22,21 +22,6 @@
 
 [[pending]]
 kind = "diag-code"
-target = "E0819"
-reasons = ["S-31", "R-90", "S-65"]
-until = "W9-07"
-note = "bulk を持つ状態を普通の値に置く。build は W9-06、interface --target の表示は W9-07（S-65）"
-
-[[pending]]
-kind = "diag-code"
-target = "E0820"
-reasons = ["S-31"]
-until = "W9-06"
-note = "fast_budget / bulk_budget を超える"
-
-
-[[pending]]
-kind = "diag-code"
 target = "E1011"
 reasons = ["S-112", "S-52", "R-64"]
 until = "W10-02"

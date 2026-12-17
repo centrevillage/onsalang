@@ -1,0 +1,44 @@
+// onsa.toml
+// [package]
+// name = "e0820_each_flow"
+// edition = "2026"
+//
+// [export]
+// prefix = "ef_"
+//
+// [targets.t]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [targets.t.memory]
+// fast_budget = 407
+//
+// [test]
+// spec = ["§12.4", "§15.3"]
+
+// W9-06 U1, E0820 (§12.4): each exported flow over the budget has its own, at its name; a flow under it has none. No bulk region, so all of a state is fast.
+// Sizes by hand (§12.4): line100 = 400 (the buffer) + 4 (`w`) + 2 (the two marks) = 406, up to a multiple of 4: 408. line200 = 800 + 4 + 2 -> 808.
+// nested = 408 (the state of line100) + 2 -> 412. line10 = 40 + 4 + 2 -> 48.
+
+@export
+pub flow line100(x: F32 at sample) -> F32 at sample {   //~ E0820 [t]
+  delay~(x, 100)
+}
+
+@export
+pub flow line200(x: F32 at sample) -> F32 at sample {   //~ E0820 [t]
+  delay~(x, 200)
+}
+
+@export
+pub flow nested(x: F32 at sample) -> F32 at sample {   //~ E0820 [t]
+  line100~(x)
+}
+
+@export
+pub flow line10(x: F32 at sample) -> F32 at sample {
+  delay~(x, 10)
+}

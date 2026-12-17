@@ -11,9 +11,9 @@
 // main_frame = "static"                          #~ E0200 [t]
 //
 // [targets.t.memory]
-// bulk = true                                    #~ E0200 [t]
-// fast_budget = 4096                             #~ E0200 [t]
-// bulk_budget = 8192                             #~ E0200 [t]
+// bulk = true
+// fast_budget = 4096
+// bulk_budget = 8192
 //
 // [targets.t.bind]                               #~ E0200 [t]
 // "audio.device" = "daisy_hal.audio"
@@ -23,7 +23,7 @@
 // mode = "check"
 // fixes = 0
 
-// E0200: every value of the closed list in one target is eight reports, one at each line (S-827; §15.3, §18.1; S-154,
+// E0200: every value of the closed list in one target is five reports, one at each line (the keys of `memory` are supported since W9-06) (S-827; §15.3, §18.1; S-154,
 // S-827)
 
 pub fn f() -> I32 { 1 }

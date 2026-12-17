@@ -1,0 +1,73 @@
+// onsa.toml
+// [package]
+// name = "e0820_budgets"
+// edition = "2026"
+//
+// [export]
+// prefix = "eb_"
+//
+// [targets.exact]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [targets.exact.memory]
+// bulk = true
+// fast_budget = 16
+// bulk_budget = 400
+//
+// [targets.fast_over]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [targets.fast_over.memory]
+// bulk = true
+// fast_budget = 15
+// bulk_budget = 400
+//
+// [targets.bulk_over]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [targets.bulk_over.memory]
+// bulk = true
+// fast_budget = 16
+// bulk_budget = 399
+//
+// [targets.both_over]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [targets.both_over.memory]
+// bulk = true
+// fast_budget = 15
+// bulk_budget = 399
+//
+// [targets.nobulk_over]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [targets.nobulk_over.memory]
+// fast_budget = 407
+//
+// [test]
+// spec = ["§12.4", "§14.2"]
+
+// W9-06 U1/t, E0820 (§12.4 "容量の確認"): `line100` has a delay of 100 F32 with `@mem(bulk)`. By hand (64-bit host): with `memory.bulk = true` the fast area is _bulk 8 + w 4 + _poisoned and _initialized 2 = 14,
+// rounded to 8 = 16, the bulk area is 100 * 4 = 400; with no bulk everything is in fast: 400 + 4 + 2 = 406, rounded to 4 = 408. A budget equal to the size is good (`exact`); one byte less is E0820 of that
+// area (`fast_over`, `bulk_over`, `nobulk_over`: the buffer is in fast, 408 > 407); both over is two. `giant` is not exported; `check` has none. Position (undecided): the heading.
+
+@export
+pub flow line100(x: F32 at sample) -> F32 at sample { //~ E0820 [fast_over, nobulk_over] //~ E0820 [bulk_over] //~ E0820 [both_over] //~ E0820 [both_over]
+  @mem(bulk) let d = delay~(x, 100)
+  d
+}
+
+pub flow giant(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 5000)
+  d
+}

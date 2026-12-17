@@ -324,7 +324,12 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
     let interp = Interp::new(module);
     let fns = &meta.fns;
     let process = fns.process.ok_or("an exported flow with no `process`")?;
-    let state = match interp.call(fns.init, vec![Value::Struct(shape.config_values()), Value::F32(SAMPLE_RATE)]) {
+    let mut args = vec![Value::Struct(shape.config_values()), Value::F32(SAMPLE_RATE)];
+    // The bulk region of a split state (§12.4), not initialized as the C's is not.
+    if let Some(p) = module.fn_(fns.init).params.get(2) {
+        args.push(onsa_interp::value::unset(module, &onsa_interp::value::state_types(module), p.ty));
+    }
+    let state = match interp.call(fns.init, args) {
         Ok(s) => slot(s),
         Err(onsa_interp::Failure::Panic(p)) => return Ok(Run::Panicked(Panic { at: At::Init, message: p.message })),
         Err(onsa_interp::Failure::Unsupported(u)) => reached(&u),
@@ -481,6 +486,7 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
         let _ = writeln!(d, "  onsa_driver_need(in{i}, sizeof in{i});");
     }
     let state = capi::state_type(api);
+    let _ = writeln!(d, "  memset(bulk, 0xA5, sizeof bulk);");
     let _ = writeln!(d, "  {state}* s = ({state}*)mem;");
     // Without a bulk region the harness passes NULL (spec §14.2).
     let bulk = format!("{}_BULK_SIZE ? bulk : NULL", api.upper);

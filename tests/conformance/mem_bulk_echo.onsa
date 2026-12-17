@@ -1,0 +1,79 @@
+// onsa.toml
+// [package]
+// name = "mem_bulk_echo"
+// edition = "2026"
+//
+// [export]
+// prefix = "mbe_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+//
+// [targets.host.memory]
+// bulk = true
+//
+// [test]
+// spec = ["§12.4", "§14.2", "§17.4"]
+// conformance = true
+// # §14.2: BULK_SIZE > 0 and a NULL bulk: _init returns 2, process returns 1 with the output 0, init again recovers it (the delay 0.25 * 48000 is long, so 4 frames give the input).
+// [[test.host]]
+// name = "NULL bulk of a flow with a bulk area: init is 2, process is 1, init again recovers; NULL again stops the live state"
+// target = "host"
+// flow = "mem_bulk_echo.echo"
+// steps = [
+//   { call = "init", config = {}, null = ["bulk"], sample_rate = 48000.0, status = 2 },
+//   { call = "process", params = { time = 0.25, feedback = 0.5 }, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 1, output = [0.0, 0.0, 0.0, 0.0] },
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = { time = 0.25, feedback = 0.5 }, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
+//   { call = "init", config = {}, null = ["bulk"], sample_rate = 48000.0, status = 2 },
+//   { call = "process", params = { time = 0.25, feedback = 0.5 }, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 1, output = [0.0, 0.0, 0.0, 0.0] },
+// ]
+// [[test.host]]
+// name = "NULL bulk of a flow with no bulk area (BULK_SIZE 0) is 0"
+// target = "host"
+// flow = "mem_bulk_echo.dry"
+// steps = [
+//   { call = "init", config = {}, null = ["bulk"], sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.0, 0.0, 1.0, 2.0] },
+// ]
+
+// W9-06 U1/t (§12.4, §17.4): `echo` of the spec; `taps`: `@mem(bulk)` delays of 3 and 5 (offsets 0 and 12 of the area) around an unmarked one (2), fed by a counter (a delay that reads another's area
+// changes the values); `dry`: no bulk area.
+const MAX_ECHO: U32 = 96000
+
+@export
+pub flow echo(
+  x: F32 at sample,
+  @param(min: 0.01, max: 1.0, default: 0.3, unit: "s")
+  time: F32 at block,
+  @param(min: 0.0, max: 0.95, default: 0.5)
+  feedback: F32 at block,
+) -> F32 at sample {
+  let d = time * sample_rate()
+  @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO)
+  let y = x + feedback * line
+  y
+}
+
+flow counter() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+@export
+pub flow taps() -> F32 at sample {
+  let n = counter~()
+  @mem(bulk) let a = delay~(n, 3)
+  let b = delay~(n, 2)
+  @mem(bulk) let c = delay~(n, 5)
+  a + b * 10.0 + c * 100.0
+}
+
+@export
+pub flow dry(x: F32 at sample) -> F32 at sample {
+  let b = delay~(x, 2)
+  b
+}

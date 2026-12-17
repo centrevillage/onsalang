@@ -5,7 +5,7 @@
 
 // W7-03 U1c/t, S-1138, S-67, S-149 (§11.6, §12.4): the fixed fields of a state have names that a user cannot write (they start with `_`, §2.3), so no name
 // is reserved for the state. The fixed fields are `_sample_rate`, `_poisoned` and `_initialized` (and `_bulk`, which is there when the bulk area is
-// not empty: `memory.bulk = true` is E0200 in this version, §15.3, so no case here has it), in the order of §12.4: `_sample_rate` first, then the inputs that
+// not empty: `onsa interface` without a target shows the state with no bulk area, §12.1, so no case here has it), in the order of §12.4: `_sample_rate` first, then the inputs that
 // a faster clock reads, then the fields of the `let`s, `_poisoned` and `_initialized` last. A `let` of the clock `block` that `sample` reads and an input of
 // `block` that `sample` reads keep their own names as fields (§12.4: "入力の写しと `let` のフィールドは利用者の名前のまま"). The hidden fields of the hoisted
 // values (`a._hoist_0`) are made by a later work, so no case here has them. The fields of each flow:

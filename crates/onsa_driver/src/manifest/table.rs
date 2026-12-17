@@ -162,7 +162,6 @@ pub enum Unsupported {
     /// of the values this version supports: a value the rule takes and the
     /// list does not name is unsupported.
     Except(&'static [&'static str]),
-    True,
     /// Any value; a table that has an entry, at its key (S-824).
     Any,
 }
@@ -261,14 +260,10 @@ pub static ROWS: &[Row] = &[
         .unsupported(Except(&["stack"]), Feature::ManifestMainFrame),
     row(Table::Target, "memory", Field::Memory, Shape::Table(Table::Memory), Yes),
     row(Table::Target, "bind", Field::Bind, Shape::Table(Table::Bind), Yes).unsupported(Any, Feature::ManifestBind),
-    row(Table::Memory, "bulk", Field::Bulk, Bool, Yes).unsupported(Unsupported::True, Feature::ManifestBulk),
+    row(Table::Memory, "bulk", Field::Bulk, Bool, Yes),
     row(Table::Memory, "hot_section", Field::HotSection, Str, Yes).with(Rule::HotSection),
-    row(Table::Memory, "fast_budget", Field::FastBudget, Int, Yes)
-        .with(Rule::Bytes)
-        .unsupported(Any, Feature::ManifestBudgets),
-    row(Table::Memory, "bulk_budget", Field::BulkBudget, Int, Yes)
-        .with(Rule::Bytes)
-        .unsupported(Any, Feature::ManifestBudgets),
+    row(Table::Memory, "fast_budget", Field::FastBudget, Int, Yes).with(Rule::Bytes),
+    row(Table::Memory, "bulk_budget", Field::BulkBudget, Int, Yes).with(Rule::Bytes),
     // The path of `flow` is a string here; what it names is S-641's (M10).
     row(Table::Plugin, "flow", Field::Flow, Str, Yes).need(Need::Always),
     row(Table::Plugin, "id", Field::Id, Str, Yes).need(Need::Always),

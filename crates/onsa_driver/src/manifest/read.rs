@@ -371,6 +371,7 @@ impl<'s> Reader<'s> {
                 format!("`\"{v}\"` is not a version"),
                 vec!["a version is `major.minor.patch`: three numbers joined by `.` (§14.3)".to_string()],
             ),
+            // SPEC-GAP(S-1378): an empty name is an E1103.
             (Rule::HotSection, Typed::Str(v)) if v.is_empty() => {
                 (format!("`{path}` is empty"), vec!["a section name must be a nonempty string (§15.3)".to_string()])
             }
@@ -420,7 +421,6 @@ impl<'s> Reader<'s> {
             (Unsupported::Except(vs), Typed::Strs(es)) => {
                 es.iter().filter(|e| unsupported(vs, &e.value)).for_each(|e| at(&e.span, &[&e.value]))
             }
-            (Unsupported::True, Typed::Bool(true)) | (Unsupported::Any, Typed::Int(_)) => at(&got.span, &[]),
             (Unsupported::Any, Typed::Table(t, ..)) if !t.is_empty() => at(&got.key, &[]),
             _ => {}
         }
@@ -1138,7 +1138,7 @@ mod tests {
     /// is an E0200 of the build of that target only (not of the check), at
     /// the value, an element of `provides` or the key of a `bind` with an
     /// entry; the default values pass; a value of another type or outside the
-    /// closed list is an E1103 only; a budget below 0 is both.
+    /// closed list or a budget below 0 is an E1103 only.
     #[test]
     fn the_unsupported_values_of_a_target_are_e0200s_of_its_build() {
         let text = "[package]\nname = \"a\"\nedition = \"2026\"\n\
@@ -1151,7 +1151,7 @@ mod tests {
                     [targets.e]\nkind = \"dll\"\nplatform = \"host\"\nfp = \"ftz\"\nprovides = [1]\nmain_frame = 2\n\
                     memory = { bulk = \"y\", fast_budget = \"z\" }\n";
         // `"Io"` is not an effect of §8.2: an E1103 only (S-831 A4).
-        let t = ["\"exe\"", "\"js\"", "\"strict-ftz\"", "\"Fs\"", "\"static\"", "true", "0", "-1", "bind"];
+        let t = ["\"exe\"", "\"js\"", "\"strict-ftz\"", "\"Fs\"", "\"static\"", "bind"];
         assert_eq!(built(text, "t"), t.map(|v| (Code::E0200, v)));
         assert_eq!(built(text, "u"), [(Code::E0200, "\"clap\""), (Code::E0200, "bind")]);
         assert_eq!(built(text, "d"), []);
@@ -1352,8 +1352,7 @@ mod tests {
             // The row's shape is one its values are read from (else the reader reports none).
             let fits = match values {
                 Unsupported::Except(_) => matches!(r.shape, Shape::Str | Shape::Strs),
-                Unsupported::True => r.shape == Shape::Bool,
-                Unsupported::Any => matches!(r.shape, Shape::Int | Shape::Table(_)),
+                Unsupported::Any => matches!(r.shape, Shape::Table(_)),
             };
             assert!(fits, "{}: {values:?} on {:?}", r.key, r.shape);
         }

@@ -197,10 +197,6 @@ features! {
     ManifestMainFrame: Manifest, "`main_frame = \"{}\"` (only `stack`)", None;
     /// `{}`: the value. §15.5 (W10-05).
     ManifestFp: Manifest, "`fp = \"{}\"` (only `strict`)", None;
-    /// §12.4 (W9-06).
-    ManifestBulk: Manifest, "`memory.bulk = true`", None;
-    /// §12.4 (W9-05, W9-06).
-    ManifestBudgets: Manifest, "the budgets of `memory` (`fast_budget`, `bulk_budget`)", None;
     /// `{}`: the value (S-824); its note, what this version knows, is the driver's.
     ManifestPlatform: Manifest, "the platform `\"{}\"`", None;
     /// `{}`: the kind; `{}`: the platform (§15.3, S-161).

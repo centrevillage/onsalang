@@ -334,6 +334,9 @@ pub struct TargetSettings {
     pub panic: PanicMode,
     pub panic_messages: bool,
     pub provides_alloc: bool,
+    pub bulk: bool,
+    pub fast_budget: Option<i64>,
+    pub bulk_budget: Option<i64>,
     pub hot_section: Option<String>,
 }
 
@@ -358,12 +361,16 @@ impl TargetSettings {
                 onsa_diag::internal::bug(None, format!("[targets.{name}]: the panic setting `{v}`"))
             }),
         };
+        let memory = t.memory.as_ref().map(|m| &m.value);
         Ok(TargetSettings {
             kind: t.kind.value.clone(),
             platform,
             panic,
             panic_messages: t.panic_messages.as_ref().is_none_or(|b| b.value),
-            hot_section: t.memory.as_ref().and_then(|m| text(&m.value.hot_section)).map(str::to_owned),
+            bulk: memory.and_then(|m| m.bulk.as_ref()).is_some_and(|b| b.value),
+            fast_budget: memory.and_then(|m| Some(m.fast_budget.as_ref()?.value)),
+            bulk_budget: memory.and_then(|m| Some(m.bulk_budget.as_ref()?.value)),
+            hot_section: memory.and_then(|m| text(&m.hot_section)).map(str::to_owned),
             provides_alloc: t.provides.iter().any(|e| e.value == crate::manifest::table::ALLOC),
         })
     }
@@ -433,6 +440,26 @@ pub fn f(i: U32) -> U32 { A.TABLE[i] + B.TABLE[i] + COPY[i] }
         assert!(c.lines().any(|l| l.starts_with("static const ") && l.contains("COPY = ")), "{c}");
     }
 
+    /// R-617: some ABIs of 32 bits align a 64-bit scalar of a record to 4.
+    #[test]
+    fn wide_scalars_of_a_record_on_a_32_bit_target() {
+        let src = "struct P { a: F64, b: I64, c: U64, d: U32 }\n@export\npub fn f(x: U32) -> U32 {\n  \
+                   let p = P { a: 1.0, b: 2, c: 3, d: x }\n  p.d\n}\n";
+        for (triple, n) in [("thumbv7em-none-eabihf", 3), ("host", 0)] {
+            let text = format!(
+                "[package]\nname = \"p\"\nedition = \"2026\"\n[export]\nprefix = \"p_\"\n[targets.t]\n\
+                 kind = \"source\"\nlang = \"c\"\nplatform = \"{triple}\"\n"
+            );
+            let manifest = crate::ManifestSource { path: MANIFEST.into(), text, form: crate::ManifestForm::File };
+            let files = vec![crate::SourceFile { path: "a.onsa".into(), text: src.into() }];
+            let mut loaded =
+                Loaded::from_input(PackageInput { manifest: Some(manifest), files, ..Default::default() }).unwrap();
+            let analyzed = crate::analyze_loaded(&mut loaded).unwrap();
+            let c = build_analyzed(&loaded, &analyzed, "t").unwrap().unit.source;
+            assert_eq!(c.matches("_Alignas(8)").count(), n, "{triple}: {c}");
+        }
+    }
+
     #[test]
     fn size_limit_names_use_source_types() {
         let src = "use std.text.FixedStr
@@ -478,6 +505,9 @@ const BAD: I32 = 1 / 0
                 panic: PanicMode::Trap,
                 panic_messages: true,
                 provides_alloc: false,
+                bulk: false,
+                fast_budget: None,
+                bulk_budget: None,
                 hot_section: None,
             };
             guarded(&loaded, &analyzed, &settings, InterpRoots::Consts)

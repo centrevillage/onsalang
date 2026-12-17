@@ -199,17 +199,12 @@ fn function(m: &Module, fl: &FlowMeta, id: FnId, f: &mut FnDef) {
     body.stmts.insert(0, Stmt { span, kind });
 }
 
-pub(crate) fn split(m: &mut Module, defs: &[onsa_sema::Def], pkg: &onsa_sema::Package) {
-    let own: std::collections::HashSet<_> = pkg.modules.iter().map(|m| m.file).collect();
-    let mut roots: Vec<_> = m.flows.iter().flat_map(|fl| fl.fns.generated()).chain(m.soft.values().copied()).collect();
-    for (i, f) in m.fns.iter().enumerate() {
-        if f.decl.map(|d| &defs[d.0 as usize]).is_some_and(|d| d.export.is_some() && own.contains(&d.name_span.file)) {
-            roots.push(FnId(i as u32));
-        }
-    }
+pub(crate) fn split(m: &mut Module, mut roots: Vec<FnId>, stale: &std::collections::HashSet<FnId>) {
+    roots.extend(m.flows.iter().flat_map(|fl| fl.fns.generated()).chain(m.soft.values().copied()));
     let live = crate::reach(m, &roots);
     for (i, f) in m.fns.iter_mut().enumerate() {
-        if !live.fns.contains(&FnId(i as u32)) {
+        let id = FnId(i as u32);
+        if !live.fns.contains(&id) || stale.contains(&id) {
             f.body = None;
             f.ret_local = None;
         }

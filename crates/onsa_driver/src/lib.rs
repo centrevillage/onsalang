@@ -316,8 +316,13 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
         ..Default::default()
     };
     // SPEC-GAP(S-1371): without a target, reject only sizes over at the narrowest width.
-    let ptr = if let Purpose::Build(settings, _) = purpose { settings.platform.ptr_size } else { 4 };
-    let target = onsa_core::target::Target { ptr, bulk: false };
+    use onsa_core::target::Target;
+    let target = match purpose {
+        Purpose::Build(s, _) => {
+            Target { ptr: s.platform.ptr_size, bulk: s.bulk, fast_budget: s.fast_budget, bulk_budget: s.bulk_budget }
+        }
+        _ => Target { ptr: 4, ..Default::default() },
+    };
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
     let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);
@@ -382,6 +387,11 @@ fn lower_and_evaluate(
             }
         }
         onsa_core::target::lay_out(&mut module, target, defs, pkg, &mut diagnostics);
+        if diagnostics.iter().any(|d| d.code == onsa_diag::Code::E0819) {
+            diagnostics.extend(limits.into_iter().map(|(_, d)| d));
+            fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
+            return Err(LowerError::reported(diagnostics));
+        }
         // SPEC-GAP(S-1372): only the step limit of this oversized initializer is redundant.
         for (id, d) in limits {
             if !module.layouts().too_large(module.const_(id).ty) {

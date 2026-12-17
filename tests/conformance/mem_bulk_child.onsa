@@ -1,0 +1,82 @@
+// onsa.toml
+// [package]
+// name = "mem_bulk_child"
+// edition = "2026"
+//
+// [export]
+// prefix = "mbc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+//
+// [targets.host.memory]
+// bulk = true
+//
+// [targets.plain]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+//
+// [test]
+// spec = ["§12.4", "§11.5", "§14.2"]
+// mode = "test"
+// conformance = true
+
+// W9-06 U1/t (§12.4, §11.5): a child with a `@mem(bulk)` delay (3) is used twice in a parent, once in an arm of `if~`, both exported; `host` has the bulk area, `plain` has none (the same values).
+// No E0819 (S-1375: the code the entries reach): a `test`, a struct and helpers only it uses, an unexported `pub fn`, and `poly_ok` (exported; states of a flow with no bulk).
+
+flow counter() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+@export
+pub flow tap(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 3)
+  d
+}
+
+@export
+pub flow two() -> F32 at sample {
+  let n = counter~()
+  let a = tap~(n)
+  let b = if~ n > 2.5 { tap~(n * 2.0) } else { 0.0 }
+  a + b * 10.0
+}
+
+@export
+pub fn poly_ok() {
+  var ps = [counter.init(1.0), counter.init(2.0)]
+  counter.reset(inout ps[0])
+}
+
+struct Rig {
+  s: tap.State,
+}
+
+fn restart(inout s: tap.State) { tap.reset(inout s) }
+
+fn warm() -> F32 {
+  var s = tap.init(48000.0)
+  restart(inout s)
+  1.0
+}
+
+pub fn orphan() {
+  var s = tap.init(1.0)
+  restart(inout s)
+}
+
+test "a test owns the state of a flow with a bulk delay: a local, a struct field, an inout helper, a helper's local" {
+  var rig = Rig { s: tap.init(48000.0) }
+  var o: [F32; 4] = [9.0; 4]
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  tap.process(inout rig.s, xs, inout o)
+  assert o == [0.0, 0.0, 0.0, 1.0]
+  restart(inout rig.s)
+  assert warm() == 1.0
+}

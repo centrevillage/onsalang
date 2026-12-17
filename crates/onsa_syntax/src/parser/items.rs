@@ -321,7 +321,7 @@ impl<'a> Parser<'a> {
             self.bump();
             return Err(e);
         }
-        // A trait constant's place depends on whether it has an initializer (§6.5).
+        // SPEC-GAP(S-1378): a constant of a trait takes `@mem(hot)` when it has an initializer (§6.5).
         let trait_const = ctx == ItemCtx::Trait && t.kind == TokenKind::KwConst;
         if !trait_const {
             self.check_attrs(&attrs, place, Some(self.peek_index()));

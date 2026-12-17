@@ -249,7 +249,13 @@ fn bulk_alignment() {
     let src = "pub flow d(x: F64 at sample) -> F64 at sample {\n  @mem(bulk) let a = delay~(x, 512)\n  a\n}\n";
     let (_, pkg, a) = crate::tests::checked(src);
     let mut m = crate::tests::core(src);
-    crate::target::lay_out(&mut m, &Target { ptr: 4, bulk: true }, &a.defs, &pkg, &mut Vec::new());
+    crate::target::lay_out(
+        &mut m,
+        &Target { ptr: 4, bulk: true, ..Default::default() },
+        &a.defs,
+        &pkg,
+        &mut Vec::new(),
+    );
     let t = m.fn_(m.flows[0].fns.init).ret;
     assert_eq!(size_align(&m, t).1, 4);
     assert_eq!(size_align(&m, m.bulk_of(t).unwrap().ty), (4096, 8));

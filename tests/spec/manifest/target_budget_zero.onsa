@@ -1,0 +1,22 @@
+// onsa.toml
+// [package]
+// name = "target_budget_zero"
+// edition = "2026"
+//
+// [targets.t]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [targets.t.memory]
+// bulk = false
+// fast_budget = 0
+// bulk_budget = 0
+//
+// [test]
+// spec = ["§15.3"]
+// mode = "check"
+
+// A budget of 0 is a number of bytes (§15.3, S-827), and `bulk = false` beside it is the default: the manifest has no diagnostic. The E0820 of a flow over a budget is in `flow_semantics/e0820_budgets.onsa`.
+
+pub fn f() -> I32 { 1 }

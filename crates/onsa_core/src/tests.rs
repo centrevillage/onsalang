@@ -708,7 +708,7 @@ fn only_layout_depends_on_pointer_width() {
         let mut m = core(RESONATOR);
         assert!(m.layout.is_none());
         let before = dump(&m);
-        let target = crate::target::Target { ptr, bulk: false };
+        let target = crate::target::Target { ptr, ..Default::default() };
         crate::target::place_module(&mut m, &target);
         assert_eq!(dump(&m), before);
         let span = m.tys.ids().find(|&t| matches!(m.tys.kind(t), TyKind::Span(_))).unwrap();

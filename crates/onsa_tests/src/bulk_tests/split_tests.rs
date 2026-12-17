@@ -20,7 +20,7 @@ fn pair(input: PackageInput, all: bool) -> (Module, Module) {
         }
     }
     let mut ds = vec![];
-    lay_out(&mut b, &Target { bulk: true, ptr: 4 }, &a.analysis.defs, &a.pkg, &mut ds);
+    lay_out(&mut b, &Target { bulk: true, ptr: 4, ..Default::default() }, &a.analysis.defs, &a.pkg, &mut ds);
     assert!(ds.is_empty(), "{ds:?}");
     verify::target(&b).unwrap_or_else(|(e, d)| panic!("{e}\n{d}"));
     (m, b)
@@ -281,7 +281,10 @@ fn split_c() {
          if~ x < 2.0 {{ delay~(x, 11) }} else {{ delay~(x, 7) }}\n}}\n"
     );
     let (m, mut b) = pair(PackageInput::single_file("dsp.onsa", &src), true);
-    onsa_core::target::place_module(&mut b, &Target { bulk: true, ptr: size_of::<usize>() as u32 });
+    onsa_core::target::place_module(
+        &mut b,
+        &Target { bulk: true, ptr: size_of::<usize>() as u32, ..Default::default() },
+    );
     let opts = EmitOptions {
         package: "dsp".into(),
         prefix: Some("t_".into()),

@@ -78,7 +78,7 @@ fn at(code: &str, line: usize) -> (String, String) {
 }
 
 /// One target `t` with an unsupported value in each kind of place: a key with a value (`kind`,
-/// `main_frame`, `memory.bulk`), an element of an array (`"Fs"` of `provides`, on a line of its own) and a
+/// `main_frame`), an element of an array (`"Fs"` of `provides`, on a line of its own) and a
 /// table (the heading of `bind`).
 const ALL_VALUES: &str = "[package]
 name = \"demo\"
@@ -102,7 +102,7 @@ bulk = true
 
 /// §15.3 (the table, the paragraph on the values this version does not support), S-154, S-824, S-827,
 /// R-166: the build of `t` reports an E0200 at the value of `kind`, `main_frame`, the element `"Fs"` of
-/// `provides` (not `"Alloc"`), `memory.bulk = true` and the heading of `bind`, all in one run, in
+/// `provides` (not `"Alloc"`) and the heading of `bind`, all in one run, in
 /// `onsa.toml`; the exit code is 2 (§18.2).
 #[test]
 fn build_reports_every_unsupported_value_at_its_line_with_exit_code_2() {
@@ -113,7 +113,6 @@ fn build_reports_every_unsupported_value_at_its_line_with_exit_code_2() {
         line_of(ALL_VALUES, "kind = "),
         line_of(ALL_VALUES, "main_frame"),
         line_of(ALL_VALUES, "\"Fs\""),
-        line_of(ALL_VALUES, "bulk = true"),
         line_of(ALL_VALUES, "[targets.t.bind]"),
     ]
     .iter()
@@ -258,15 +257,15 @@ fn items_with<'a>(text: &'a str, word: &str) -> Vec<&'a str> {
 
 /// §15.3 ("どの値が未対応かは…診断の文面と `onsa explain E0200` で示す"), §18.1 (E0200: "どの機能が未対応かは
 /// コンパイラの版で変わり、`onsa explain E0200` で示す"): the list of `explain E0200` has an item that names
-/// each key of a target that this version reports as E0200 whatever its value (`fast_budget`,
-/// `bulk_budget`) and the key `main_frame`. Only that the word is in an item of the list is checked; the
+/// the key `main_frame`. Only that the word is in an item of the list is checked; the
 /// wording of the item is not fixed by the spec (the prose before the list names `main_frame` already,
 /// so the item is looked for).
 #[test]
 fn explain_e0200_names_the_values_of_the_manifest() {
     let out = run(&std::env::temp_dir(), &["explain", "E0200"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    for word in ["main_frame", "fast_budget", "bulk_budget"] {
-        assert!(!items_with(&out.stdout, word).is_empty(), "no item of the list names `{word}`:\n{}", out.stdout);
+    assert!(!items_with(&out.stdout, "main_frame").is_empty(), "{}", out.stdout);
+    for word in ["memory.bulk", "fast_budget", "bulk_budget"] {
+        assert!(items_with(&out.stdout, word).is_empty(), "{}", out.stdout);
     }
 }

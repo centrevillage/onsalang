@@ -253,8 +253,7 @@ fn values_the_lists_name_and_the_build_cannot_do_do_not_stop_check_and_test() {
 }
 
 /// §15.3 table, S-827: a budget of 0 and a positive budget (`fast_budget`, `bulk_budget`) are not
-/// errors of the manifest's check (a number of bytes, 0 or more). What this version does with the
-/// keys is the build of the target (U3), so `check` and `test` go on.
+/// errors of the manifest's check (a number of bytes, 0 or more). Only a build checks the sizes.
 #[test]
 fn a_budget_of_zero_and_a_positive_budget_do_not_stop_check_and_test() {
     let mut manifest = String::from("[package]\nname = \"demo\"\nedition = \"2026\"\n");
@@ -263,5 +262,5 @@ fn a_budget_of_zero_and_a_positive_budget_do_not_stop_check_and_test() {
         ("", ""),
         "\n[targets.host.memory]\nbulk = true\nfast_budget = 0\nbulk_budget = 262144\n",
     ));
-    runs_clean("values_budgets", &manifest, &["check", "test"]);
+    runs_clean("values_budgets", &manifest, &["check", "test", "interface"]);
 }

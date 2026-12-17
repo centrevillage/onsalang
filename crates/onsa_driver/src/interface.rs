@@ -664,7 +664,7 @@ fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
             .then_some(id)
         })
         .collect();
-    let target = onsa_core::target::Target { ptr: 4, bulk: false };
+    let target = onsa_core::target::Target { ptr: 4, ..Default::default() };
     let layouts = onsa_core::lower::type_layouts(&analyzed.pkg, a, &ids, &target, &Default::default());
     let b = Builder { a, layouts, values };
     let mut modules: Vec<(String, ModId)> =

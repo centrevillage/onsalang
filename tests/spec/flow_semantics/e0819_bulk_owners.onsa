@@ -1,0 +1,64 @@
+// onsa.toml
+// [package]
+// name = "e0819_bulk_owners"
+// edition = "2026"
+//
+// [export]
+// prefix = "eo_"
+//
+// [targets.t]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [targets.t.memory]
+// bulk = true
+//
+// [test]
+// spec = ["§12.4"]
+
+// W9-06 U1/t, E0819 (§12.4, S-1375): the state of a flow with a `@mem(bulk)` delay (`tap`), or whose sub-instance has one (`outer`), placed as an ordinary value in code an export reaches, with
+// `memory.bulk = true`: a local of an exported function or of its helper, an array, a tuple, an `Option`, `init` as a value. The binding is on the line of the heading (the second line only reads it), so the
+// line is the same whatever the report names. `check`, `test` and a target with no bulk have none.
+
+flow tap(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 3)
+  d
+}
+
+flow outer(x: F32 at sample) -> F32 at sample {
+  let c = tap~(x)
+  c
+}
+
+@export
+pub fn in_local() { var s = tap.init(1.0)   //~ E0819 [t]
+  tap.reset(inout s) }
+
+fn helper() { var s = tap.init(1.0)   //~ E0819 [t]
+  tap.reset(inout s) }
+
+@export
+pub fn in_helper() { helper() }
+
+@export
+pub fn in_array() { var a = [tap.init(1.0)]   //~ E0819 [t]
+  tap.reset(inout a[0]) }
+
+@export
+pub fn in_tuple() { var t = (tap.init(1.0), 2)   //~ E0819 [t]
+  tap.reset(inout t.0) }
+
+@export
+pub fn in_option() { var o = Some(tap.init(1.0))   //~ E0819 [t]
+  match o { Some(_) => {}, None => {} } }
+
+@export
+pub fn init_as_value() { let mk = tap.init   //~ E0819 [t]
+  let _ = mk }
+
+@export
+pub fn of_a_child() { var s = outer.init(1.0)   //~ E0819 [t]
+  outer.reset(inout s) }
