@@ -105,6 +105,7 @@ mod inplace_absent_notes;
 mod instance_limits;
 mod interface_const_floats;
 mod interface_const_param_exprs;
+mod interface_fields;
 mod interface_fn_return;
 mod interface_generic_kinds;
 mod interface_param_values;

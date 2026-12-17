@@ -20,7 +20,7 @@ const SAMPLE_TICK: &str = "sample_tick";
 /// plan (`flow::plan`) and the lowering and the C backend that look a
 /// fixed field up read them from here.
 pub const OUTPUT_SCOPE: &str = "_out";
-pub(crate) const PAR: &str = "par";
+pub const PAR: &str = "par";
 pub const HOIST: &str = "_hoist";
 
 /// `<scope>.<name>` (`a.prev_0`, §11.6): the one join of a scope and a name.

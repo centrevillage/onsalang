@@ -513,6 +513,7 @@ pub struct NamedLayout {
     pub offsets: Vec<u32>,
     pub pointer: bool,
     pub depends_on_bulk: bool,
+    /// The bulk pointer, if present, then one entry per field of the plan.
     pub state: Option<Vec<FieldLayout>>,
     pub bulk_size: u32,
     pub bulk_align: u32,
@@ -544,9 +545,24 @@ impl Layouts {
         }
         let (size, align) = size_align(m, t);
         let state = is_state.then(|| {
-            let mut fs = self.field_layouts(m, id, false);
-            if let Some(b) = m.bulk_of(t) {
-                fs.extend(self.field_layouts(m, b.id, true));
+            use crate::bulk::Slot;
+            let fast = self.field_layouts(m, id, false);
+            let Some(b) = m.bulk_of(t) else { return fast };
+            let bulk = self.field_layouts(m, b.id, true);
+            let mut fs = Vec::with_capacity(1 + b.slots.len());
+            fs.push(fast[0].clone());
+            for slot in &b.slots {
+                fs.push(match *slot {
+                    Slot::Moved(i, ..) => bulk[i as usize].clone(),
+                    Slot::Fast(i) => {
+                        let mut field = fast[i as usize].clone();
+                        field.peer = b.peer[i as usize].map(|k| {
+                            let other = &bulk[k as usize];
+                            (other.offset, other.size, other.align)
+                        });
+                        field
+                    }
+                });
             }
             fs
         });
@@ -628,6 +644,9 @@ fn extent(parts: impl Iterator<Item = Extent>, mut at: impl FnMut(u32)) -> Exten
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldLayout {
     pub bulk: bool,
+    /// Bulk offset, size and alignment of a child or replica array in both regions.
+    pub peer: Option<(u32, u32, u32)>,
+    pub array_len: Option<u32>,
     pub name: String,
     pub offset: u32,
     pub size: u32,
@@ -643,7 +662,11 @@ impl Layouts {
             .zip(offsets)
             .map(|((name, t), &offset)| {
                 let (size, align) = size_align(m, *t);
-                FieldLayout { name: name.clone(), offset, size, align, bulk }
+                let array_len = match m.tys.kind(*t) {
+                    TyKind::Array(_, n) => Some(*n),
+                    _ => None,
+                };
+                FieldLayout { name: name.clone(), offset, size, align, bulk, peer: None, array_len }
             })
             .collect()
     }
@@ -779,11 +802,20 @@ pub flow top(x: F64 at sample) -> F64 at sample {
                 if a.def(fl.fns.flow).name == "tap" {
                     assert_eq!((l.size, l.bulk_size, l.align, l.bulk_align), (ptr + 8, 24, ptr, 8));
                 }
-                let mut expected = m.layouts().field_layouts(&m, id, false);
-                expected.extend(m.layouts().field_layouts(&m, b.id, true));
                 let fields = l.state.as_ref().unwrap();
-                assert_eq!(fields, &expected);
                 assert_eq!((&*fields[0].name, fields[0].size, fields[0].offset), ("_bulk", ptr, 0));
+                let plan = &a.flows[&fl.fns.flow].fields;
+                assert!(fields[1..].iter().map(|f| &f.name).eq(plan.iter().map(|f| &f.name)));
+                let mut fast = m.layouts().field_layouts(&m, id, false).into_iter();
+                let mut bulk = m.layouts().field_layouts(&m, b.id, true).into_iter().peekable();
+                for field in fields {
+                    let mut expected = if field.bulk { bulk.next() } else { fast.next() }.unwrap();
+                    if let Some(other) = bulk.next_if(|f| f.name == expected.name) {
+                        expected.peer = Some((other.offset, other.size, other.align));
+                    }
+                    assert_eq!(field, &expected);
+                }
+                assert!(fast.next().is_none() && bulk.next().is_none());
             }
         }
     }

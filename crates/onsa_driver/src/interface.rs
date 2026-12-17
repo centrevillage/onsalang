@@ -25,7 +25,13 @@
 //!     { "kind": "flow", "name": "voice", "vis": "pub",
 //!       "inputs": [ { "name": "f0", "clock": "block", "ty": "F32",
 //!                     "param": { "min": 20.0, "max": 2000.0, "default": 110.0, "unit": "Hz", "scale": "log" } } ],
-//!       "out": "F32", "members": [ ...struct / fn items named `voice.State` etc... ] }
+//!       "out": "F32", "members": [
+//!         { "kind": "struct", "name": "voice.State", ..., "fields": [
+//!           { "name": "a", "ty": "vdelay[F32, 8]", "offset": null, "parts": [
+//!             { "name": "a.buf", "ty": "[F32; 9]", "offset": 0, "size": 36, "align": 4 },
+//!             { "name": "a.w", "ty": "U32", "offset": 36, "size": 4, "align": 4 } ] },
+//!           { "name": "_poisoned", "ty": "Bool", "offset": 40, "size": 1, "align": 1, "implicit": true },
+//!           ... ] }, ... ] }
 //!   ] } ] }
 //! ```
 //!
@@ -34,9 +40,12 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use onsa_core::target::{NamedLayout, Target};
+use onsa_core::target::{FieldLayout, NamedLayout, Target};
 use onsa_diag::SourceMap;
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, ParamKey, ParamKind, ParamNumber};
+use onsa_sema::flow::{Field, FieldOf, FieldTy, FlowInfo, Part, PlanKind};
+use onsa_sema::flow_names::{Delay, PAR};
+use onsa_sema::ty::{BOOL_NAME, FloatKind, IntKind};
 use onsa_sema::{Analysis, DefId, ModId, Ty, TyId};
 use onsa_syntax::ast::{Mode, Vis};
 use serde::Serialize;
@@ -157,13 +166,31 @@ fn flow_ty_name<S: serde::Serializer>(t: &Option<FlowTy>, s: S) -> Result<S::Ok,
     t.map(FlowTy::name).serialize(s)
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct FieldIface {
     pub name: String,
-    /// `priv`, or empty: the field has the visibility of its struct.
-    pub vis: String,
+    /// `priv` or empty for a declared field, absent for state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vis: Option<String>,
     pub ty: String,
     pub offset: Option<u32>,
+    // SPEC-GAP(S-1382): state placement and marks, omitting the default region.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulk_offset: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulk_size: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulk_align: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub implicit: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<FieldIface>,
     /// The evaluated default (§4.4), omitted for every generic struct
     /// because its defaults belong to individual instances (S-920).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -436,10 +463,11 @@ impl Builder<'_> {
                             let vis = if f.vis == Vis::Priv { vis_str(Vis::Priv) } else { "" };
                             iface.fields.push(FieldIface {
                                 name: f.name.clone(),
-                                vis: vis.into(),
+                                vis: Some(vis.into()),
                                 ty: self.ty(f.ty, &generics),
                                 offset,
                                 default: f.default.and_then(|d| self.const_text(d)),
+                                ..Default::default()
                             });
                         }
                     }
@@ -450,19 +478,12 @@ impl Builder<'_> {
                 {
                     iface.bulk_size = Some(l.bulk_size);
                     iface.bulk_align = Some(l.bulk_align);
-                    iface.fields = fields
-                        .iter()
-                        .map(|f| {
-                            let region = if f.bulk { "bulk" } else { "fast" };
-                            FieldIface {
-                                name: f.name.clone(),
-                                vis: String::new(),
-                                ty: format!("{} bytes, align {}, {region}", f.size, f.align),
-                                offset: Some(f.offset),
-                                default: None,
-                            }
-                        })
-                        .collect();
+                    let info = &self.a.flows[&def.owner.expect("owner of State")];
+                    let (pointer, placed) = fields.split_at(usize::from(l.bulk_size > 0));
+                    iface.fields = self.state_fields(info, &info.fields, Some(placed));
+                    if let Some(p) = pointer.first() {
+                        iface.fields.insert(0, self.state_field(info, &p.name, None, Some(p)));
+                    }
                 }
                 Item::Struct(iface)
             }
@@ -479,6 +500,88 @@ impl Builder<'_> {
                 Item::Enum(iface)
             }
             _ => unreachable!("type_item on a non-type"),
+        }
+    }
+
+    /// §11.6. The plan keeps each node's fields together, its own first.
+    /// A delay with a ring has no own field, so give it a heading at its first part.
+    fn state_fields(&self, info: &FlowInfo, fields: &[Field], placed: Option<&[FieldLayout]>) -> Vec<FieldIface> {
+        let mut out = Vec::new();
+        for (i, f) in fields.iter().enumerate() {
+            let mut field = self.state_field(info, &f.name, Some(f.of), placed.map(|p| &p[i]));
+            if let FieldOf::Node(id, part) = f.of {
+                let node = info.node(id);
+                if part != Part::Own {
+                    if node.field == Some(i as u32) {
+                        let (delay, ty, n) = match node.kind {
+                            PlanKind::Delay { ty, n, .. } => (Delay::Fixed, ty, n),
+                            PlanKind::Vdelay { ty, max, .. } => (Delay::Variable, ty, max),
+                            _ => unreachable!("node without an own field"),
+                        };
+                        out.push(FieldIface {
+                            name: node.field_name().into(),
+                            ty: format!("{}[{}, {n}]", delay.name(), self.ty(ty, &[])),
+                            ..Default::default()
+                        });
+                    }
+                    out.last_mut().expect("node heading").parts.push(field);
+                    continue;
+                }
+                if let PlanKind::Par { fields, .. } = &node.kind {
+                    // SPEC-GAP(S-1382): one replica, without positions relative to it.
+                    field.parts = self.state_fields(info, fields, None);
+                }
+            }
+            out.push(field);
+        }
+        out
+    }
+
+    /// §11.6. Only the pointer added at placement has no field in the plan.
+    fn state_field(
+        &self,
+        info: &FlowInfo,
+        name: &str,
+        of: Option<FieldOf>,
+        placed: Option<&FieldLayout>,
+    ) -> FieldIface {
+        let ty = match of.map(|o| info.field_ty(self.a, o).expect("lowered state field")) {
+            None => "pointer".into(),
+            Some(FieldTy::F32) => FloatKind::F32.name().into(),
+            Some(FieldTy::U32) => IntKind::U32.name().into(),
+            Some(FieldTy::Bool) => BOOL_NAME.into(),
+            Some(FieldTy::Value(t)) => {
+                let value = self.ty(t, &[]);
+                if matches!(of, Some(FieldOf::Node(_, Part::Own))) {
+                    format!("{}[{value}]", Delay::Prev.name())
+                } else {
+                    value
+                }
+            }
+            Some(FieldTy::Array(n, part, ty)) => {
+                let elem = self.ty(ty, &[]);
+                let len = match placed {
+                    Some(f) => f.array_len.expect("placed array"),
+                    None => onsa_core::lower::flow::replica_array_len(n, part),
+                };
+                format!("[{elem}; {len}]")
+            }
+            Some(FieldTy::State(d)) => format!("{}.{}", self.display_name(d), FlowTy::State.name()),
+            // SPEC-GAP(S-1382): use the same replica type for a plain par holding only hoists (§11.5).
+            Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}~; {count}]"),
+        };
+        FieldIface {
+            name: name.into(),
+            ty,
+            offset: placed.map(|f| f.offset),
+            size: placed.map(|f| f.size),
+            align: placed.map(|f| f.align),
+            region: placed.filter(|f| f.bulk).map(|_| "bulk"),
+            bulk_offset: placed.and_then(|f| f.peer).map(|p| p.0),
+            bulk_size: placed.and_then(|f| f.peer).map(|p| p.1),
+            bulk_align: placed.and_then(|f| f.peer).map(|p| p.2),
+            implicit: !matches!(of, Some(FieldOf::Let(_) | FieldOf::Node(..))),
+            ..Default::default()
         }
     }
 
@@ -771,20 +874,39 @@ fn type_header(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
     out.push('\n');
 }
 
-fn render_type(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
-    type_header(t, keyword, out, indent);
-    for f in &t.fields {
-        let v = if f.vis.is_empty() { String::new() } else { format!("{} ", f.vis) };
+fn render_fields(fields: &[FieldIface], out: &mut String, indent: &str) {
+    for f in fields {
+        let v = f.vis.as_deref().filter(|v| !v.is_empty()).map_or(String::new(), |v| format!("{v} "));
         let d = f.default.as_ref().map_or(String::new(), |d| format!(" = {d}"));
-        match f.offset {
-            Some(o) => {
-                let _ = writeln!(out, "{indent}  {v}{}: {}{d}  // offset {o}", f.name, f.ty);
+        let _ = write!(out, "{indent}  {v}{}: {}{d}", f.name, f.ty);
+        if let Some(o) = f.offset {
+            out.push_str("  // ");
+            if f.implicit {
+                out.push_str("implicit; ");
             }
-            None => {
-                let _ = writeln!(out, "{indent}  {v}{}: {}{d}", f.name, f.ty);
+            if let Some(region) = f.region {
+                let _ = write!(out, "{region}, ");
             }
+            let _ = write!(out, "offset {o}");
+            if let Some(size) = f.size {
+                let _ = write!(out, ", size {size}");
+            }
+            if let (Some(offset), Some(size)) = (f.bulk_offset, f.bulk_size) {
+                let _ = write!(out, "; bulk offset {offset}, size {size}");
+            }
+        } else if f.implicit {
+            out.push_str("  // implicit");
+        }
+        out.push('\n');
+        if !f.parts.is_empty() {
+            render_fields(&f.parts, out, &format!("{indent}  "));
         }
     }
+}
+
+fn render_type(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
+    type_header(t, keyword, out, indent);
+    render_fields(&t.fields, out, indent);
     for v in &t.variants {
         if v.fields.is_empty() {
             let _ = writeln!(out, "{indent}  {}", v.name);

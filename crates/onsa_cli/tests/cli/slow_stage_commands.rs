@@ -13,7 +13,7 @@
 //!
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
-use crate::test_support::{Dir, diagnostics, doc_of, failure_of, record, run, span_of, str_of, test_json};
+use crate::test_support::{Dir, array_of, diagnostics, doc_of, failure_of, record, run, span_of, str_of, test_json};
 
 pub const BUILD_MANIFEST: &str = "[package]\nname = \"demo\"\nedition = \"2026\"\n\n[targets.host]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\nprovides = []\n";
 
@@ -299,17 +299,37 @@ pub fn state_fields(text: &str, flow: &str) -> Vec<(String, u64, String)> {
     let mut lines = text.lines().skip_while(|l| !l.trim_start().starts_with(&head));
     assert!(lines.next().is_some(), "no `{head}` in:\n{text}");
     lines
-        .take_while(|l| l.contains(" bytes, align "))
+        .take_while(|l| l.starts_with("    "))
+        .filter(|l| l.contains("offset ") && l.contains(", size "))
         .map(|l| {
             let name = l.trim().split(':').next().unwrap_or("").to_string();
             let offset = l
-                .rsplit("offset ")
-                .next()
+                .split_once("offset ")
+                .and_then(|(_, rest)| rest.split_once(", size ").map(|(n, _)| n))
                 .and_then(|n| n.trim().parse::<u64>().ok())
                 .unwrap_or_else(|| panic!("an offset in `{l}`"));
             (name, offset, l.to_string())
         })
         .collect()
+}
+
+/// Alignment is in the JSON only (S-1382).
+pub fn field_align(d: &Dir) -> impl Fn(&str, &str) -> u64 {
+    let out = run(d.root(), &["interface", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc = doc_of(&out);
+    move |flow, name| {
+        let items = array_of(&doc, "modules").iter().flat_map(|m| array_of(m, "items"));
+        let mut flows = items.filter(|i| i["kind"] == "flow");
+        let item = flows.find(|i| i["name"] == flow).expect("flow");
+        let state = array_of(item, "members").iter().find(|m| m["flow_ty"] == "State").expect("state");
+        let field = array_of(state, "fields")
+            .iter()
+            .flat_map(|f| std::iter::once(f).chain(f["parts"].as_array().into_iter().flatten()))
+            .find(|f| f["name"] == name && !f["offset"].is_null())
+            .expect("state field");
+        field["align"].as_u64().expect("alignment")
+    }
 }
 
 /// §12.4 (S-1179 (2)): after `_sample_rate` (when it is there) come the phase counter, then the fields of the `let`s, and `_poisoned` and `_initialized` are last. The counter
@@ -340,7 +360,7 @@ pub flow plain(x: F32 at sample) -> F32 at sample {
     let names: Vec<&str> = slow.iter().map(|f| f.0.as_str()).collect();
     assert_eq!(&names[..2], ["_sample_rate", "_tick"], "{names:?}");
     assert_eq!((slow[0].1, slow[1].1), (0, 4), "the counter is next to `_sample_rate`: {slow:?}");
-    assert!(slow[1].2.contains("4 bytes, align 4"), "{}", slow[1].2);
+    assert_eq!((bytes_of(&slow[1].2), field_align(&d)("slow", "_tick")), (4, 4));
     assert_eq!(&names[names.len() - 2..], ["_poisoned", "_initialized"], "{names:?}");
     assert!(names[2..names.len() - 2].iter().all(|n| !n.starts_with("_tick")), "one counter: {names:?}");
 
@@ -361,9 +381,9 @@ pub flow plain(x: F32 at sample) -> F32 at sample {
 
 // ----------------------------------------------------------------------------- the interface of a parent
 
-/// The size in bytes of a field line (`name: N bytes, align A, …`).
+/// The size in bytes of a field line (`name: T  // …offset O, size N`).
 pub fn bytes_of(line: &str) -> u64 {
-    let n = line.split(": ").nth(1).and_then(|r| r.split(" bytes").next()).and_then(|n| n.trim().parse().ok());
+    let n = line.split_once(", size ").and_then(|(_, r)| r.split(';').next()).and_then(|n| n.trim().parse().ok());
     n.unwrap_or_else(|| panic!("a size in `{line}`"))
 }
 
@@ -445,7 +465,7 @@ pub flow top(p: F32 at block, x: F32 at sample) -> F32 at sample {
     let f = fields("f");
     assert_eq!(names(&f)[..2], ["_sample_rate", "_tick"], "{f:?}");
     assert_eq!((f[0].1, f[1].1), (0, 4), "the counter is next to `_sample_rate`: {f:?}");
-    assert!(f[1].2.contains("4 bytes, align 4"), "{}", f[1].2);
+    assert_eq!((bytes_of(&f[1].2), field_align(&d)("f", "_tick")), (4, 4));
     assert_eq!(names(&f).iter().filter(|n| n.starts_with("_tick")).count(), 1, "one counter: {f:?}");
     child_field(&f, "c", "ch");
 

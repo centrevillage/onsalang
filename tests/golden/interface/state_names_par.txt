@@ -6,9 +6,9 @@ pub flow lp(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    y.prev_0: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct lp.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp.init(sample_rate: F32) -> lp.State
@@ -23,9 +23,11 @@ pub flow whole_value(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct whole_value.State  // Affine; size 28, bulk 0, align 4, bulk align 1
-    saws: 24 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 24
-    _initialized: 1 bytes, align 1, fast  // offset 25
+    saws: [par~; 2]  // offset 0, size 24
+      lp_0: lp.State
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 24, size 1
+    _initialized: Bool  // implicit; offset 25, size 1
   pub struct whole_value.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn whole_value.init(sample_rate: F32) -> whole_value.State
@@ -38,9 +40,11 @@ pub flow inside_value(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct inside_value.State  // Affine; size 28, bulk 0, align 4, bulk align 1
-    a.par_0: 24 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 24
-    _initialized: 1 bytes, align 1, fast  // offset 25
+    a.par_0: [par~; 2]  // offset 0, size 24
+      lp_0: lp.State
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 24, size 1
+    _initialized: Bool  // implicit; offset 25, size 1
   pub struct inside_value.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn inside_value.init(sample_rate: F32) -> inside_value.State
@@ -53,9 +57,13 @@ pub flow two_kinds(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct two_kinds.State  // Affine; size 52, bulk 0, align 4, bulk align 1
-    vs: 48 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 48
-    _initialized: 1 bytes, align 1, fast  // offset 49
+    vs: [par~; 2]  // offset 0, size 48
+      lp_0: lp.State
+      prev_0: prev[F32]
+      lp_1: lp.State
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 48, size 1
+    _initialized: Bool  // implicit; offset 49, size 1
   pub struct two_kinds.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn two_kinds.init(sample_rate: F32) -> two_kinds.State
@@ -68,9 +76,12 @@ pub flow nested(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct nested.State  // Affine; size 52, bulk 0, align 4, bulk align 1
-    m: 48 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 48
-    _initialized: 1 bytes, align 1, fast  // offset 49
+    m: [par~; 2]  // offset 0, size 48
+      par_0: [par~; 2]
+        lp_0: lp.State
+        _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 48, size 1
+    _initialized: Bool  // implicit; offset 49, size 1
   pub struct nested.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn nested.init(sample_rate: F32) -> nested.State
@@ -83,9 +94,11 @@ pub flow in_output(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct in_output.State  // Affine; size 28, bulk 0, align 4, bulk align 1
-    _out.par_0: 24 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 24
-    _initialized: 1 bytes, align 1, fast  // offset 25
+    _out.par_0: [par~; 2]  // offset 0, size 24
+      lp_0: lp.State
+      _hoist_0: F32  // implicit
+    _poisoned: Bool  // implicit; offset 24, size 1
+    _initialized: Bool  // implicit; offset 25, size 1
   pub struct in_output.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn in_output.init(sample_rate: F32) -> in_output.State
@@ -98,10 +111,12 @@ pub flow with_a_let(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct with_a_let.State  // Affine; size 24, bulk 0, align 4, bulk align 1
-    ps: 16 bytes, align 4, fast  // offset 0
-    q.prev_0: 4 bytes, align 4, fast  // offset 16
-    _poisoned: 1 bytes, align 1, fast  // offset 20
-    _initialized: 1 bytes, align 1, fast  // offset 21
+    ps: [par~; 2]  // offset 0, size 16
+      prev_0: prev[F32]
+      _hoist_0: F32  // implicit
+    q.prev_0: prev[F32]  // offset 16, size 4
+    _poisoned: Bool  // implicit; offset 20, size 1
+    _initialized: Bool  // implicit; offset 21, size 1
   pub struct with_a_let.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn with_a_let.init(sample_rate: F32) -> with_a_let.State

@@ -2,7 +2,7 @@
 //! the plan names and orders.
 
 use super::*;
-use onsa_sema::ty::TyId;
+use onsa_sema::flow::FieldTy;
 
 pub(super) fn ast_span(lw: &Lowerer, flow: DefId, e: ExprId) -> R<Span> {
     let a = lw.a;
@@ -11,16 +11,16 @@ pub(super) fn ast_span(lw: &Lowerer, flow: DefId, e: ExprId) -> R<Span> {
     Ok(m.parsed.ast.expr(e).span)
 }
 
-/// The value type of each local the state may keep and the place its
+/// For each local the state may keep, the place its
 /// diagnostics go: of an input its declaration, of a local of a `let` the
 /// `let` (S-05). Made once, so a field finds its own at once (R-498).
-pub(super) type Decls = HashMap<onsa_sema::LocalId, (TyId, Span)>;
+pub(super) type Decls = HashMap<onsa_sema::LocalId, Span>;
 
 pub(super) fn decls(info: &FlowInfo, inputs: &[Input]) -> Decls {
-    let mut out: Decls = inputs.iter().map(|i| (i.local, (i.decl.ty, i.decl.span))).collect();
+    let mut out: Decls = inputs.iter().map(|i| (i.local, i.decl.span)).collect();
     for l in &info.lets {
         for &v in &l.locals {
-            out.entry(v).or_insert((info.body.locals[v.0 as usize].ty, l.span));
+            out.entry(v).or_insert(l.span);
         }
     }
     out
@@ -60,86 +60,38 @@ fn field_ty(
     info: &FlowInfo,
     of: FieldOf,
 ) -> R<CTy> {
-    match of {
-        FieldOf::SampleRate => Ok(Types::float(FloatKind::F32)),
-        FieldOf::Tick | FieldOf::TickHi => Ok(Types::U32),
-        FieldOf::Poisoned | FieldOf::Initialized => Ok(Types::BOOL),
+    let span = match of {
         FieldOf::Input(l) | FieldOf::Let(l) => {
-            let decl =
-                decls.get(&l).ok_or_else(|| internal(lw.a.def(flow).span, "a stored local of no declaration"))?;
-            lw.core_ty(decl.0, &[], decl.1)
+            *decls.get(&l).ok_or_else(|| internal(lw.a.def(flow).span, "a stored local of no declaration"))?
         }
-        FieldOf::Node(id, part) => node_field_ty(lw, (flow, states), decls, info, (id, part)),
-        FieldOf::Hoist(h) => {
-            let x = info.hoist(h);
-            let ty = info.body.expr_types.get(&x.expr).ok_or_else(|| internal(x.span, "a hoisted field of no type"))?;
-            lw.core_ty(*ty, &[], x.span)
+        FieldOf::Hoist(h) => info.hoist(h).span,
+        FieldOf::Node(id, _) => ast_span(lw, flow, info.node(id).expr)?,
+        _ => lw.a.def(flow).span,
+    };
+    match info.field_ty(lw.a, of).map_err(|msg| internal(span, msg))? {
+        FieldTy::F32 => Ok(Types::float(FloatKind::F32)),
+        FieldTy::U32 => Ok(Types::U32),
+        FieldTy::Bool => Ok(Types::BOOL),
+        FieldTy::Value(ty) => lw.core_ty(ty, &[], span),
+        FieldTy::Array(n, part, ty) => {
+            let elem = lw.core_ty(ty, &[], span)?;
+            let len = super::array_len(n, part, span)?;
+            Ok(lw.ty(TyKind::Array(elem, len)))
         }
-    }
-}
-
-/// The Core type of the field `part` of the node `id` (S-06).
-fn node_field_ty(
-    lw: &mut Lowerer,
-    (flow, states): (DefId, &mut States),
-    decls: &Decls,
-    info: &FlowInfo,
-    (id, part): (NodeId, Part),
-) -> R<CTy> {
-    let n = info.node(id);
-    let span = ast_span(lw, flow, n.expr)?;
-    match (&n.kind, part) {
-        (PlanKind::Prev { ty, .. }, Part::Own | Part::Init)
-        | (PlanKind::Delay { ty, .. } | PlanKind::Vdelay { ty, .. }, Part::Init) => lw.core_ty(*ty, &[], span),
-        (PlanKind::Delay { ty, .. } | PlanKind::Vdelay { ty, .. }, Part::Buf) => {
-            let elem = lw.core_ty(*ty, &[], span)?;
-            Ok(lw.ty(TyKind::Array(elem, ring_len(&n.kind, span)?)))
-        }
-        (PlanKind::Delay { .. } | PlanKind::Vdelay { .. }, Part::W) => Ok(Types::U32),
-        (PlanKind::Instance { callee, .. }, Part::Own) => {
-            let state = lw.flow_state(*callee)?;
+        FieldTy::State(callee) => {
+            let state = lw.flow_state(callee)?;
             Ok(lw.ty(TyKind::Struct(state)))
         }
-        // The ring of an input of the head and the array of its output (§11.9, S-1208).
-        (PlanKind::Instance { callee, .. }, Part::Gather { .. } | Part::Deal(_)) => {
-            let fd = lw.a.def(*callee).as_flow();
-            let ty = match part {
-                Part::Gather { port: Port::Input(input), .. } => {
-                    fd.and_then(|f| f.inputs.get(input as usize)).map(|i| i.ty)
-                }
-                _ => fd.map(|f| f.out),
-            };
-            let ty = ty.ok_or_else(|| internal(span, format!("a ring or an array {part:?} of no port")));
-            // The ring of a condition (§11.10).
-            let ty = if let Part::Gather { port: Port::Cond(_), .. } = part {
-                Types::BOOL
-            } else {
-                lw.core_ty(ty?, &[], span)?
-            };
-            Ok(lw.ty(TyKind::Array(ty, super::chain::len(n, part, span)?)))
-        }
-        // Of a guard (§11.10, S-1220): its condition, its count, its held output; of a
-        // delay whether it ran.
-        (_, Part::On(_) | Part::Ran | Part::Open | Part::Back(_)) => Ok(Types::BOOL),
-        (_, Part::Count(_)) => Ok(Types::U32),
-        (PlanKind::Prev { ty, .. } | PlanKind::Delay { ty, .. } | PlanKind::Vdelay { ty, .. }, Part::Held(_)) => {
-            lw.core_ty(*ty, &[], span)
-        }
-        (PlanKind::Instance { callee, .. }, Part::Held(_)) => {
-            let out = lw.a.def(*callee).as_flow().map(|f| f.out);
-            lw.core_ty(out.ok_or_else(|| internal(span, "a held output of no flow"))?, &[], span)
-        }
-        (PlanKind::Par { fields, count, .. }, Part::Own) => {
+        FieldTy::Replicas(path, fields, count) => {
             let inner = state_fields(lw, (flow, &mut *states), decls, info, fields)?;
             let (inner, known) = inner.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
-            let tname = super::generated_name(&format!("{}.{}", lw.qual_name(flow), n.path), FlowTy::State.name());
+            let tname = super::generated_name(&format!("{}.{}", lw.qual_name(flow), path), FlowTy::State.name());
             // The state of a replica is a flow's state (§4.6).
             let tid = lw.new_type(tname, TypeDefKind::Struct { fields: inner }, false);
             states.push((tid, known));
             // The array of the states of the replicas (§11.5).
             let state = lw.ty(TyKind::Struct(tid));
-            Ok(lw.ty(TyKind::Array(state, *count)))
+            Ok(lw.ty(TyKind::Array(state, count)))
         }
-        _ => Err(internal(span, format!("no field {part:?} of the node {}", n.path))),
     }
 }

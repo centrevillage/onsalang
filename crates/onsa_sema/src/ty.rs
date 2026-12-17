@@ -11,6 +11,8 @@ use crate::poly::{Over, Poly};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TyId(pub u32);
 
+pub const BOOL_NAME: &str = "Bool";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum IntKind {
     I8,
@@ -746,7 +748,7 @@ impl Types {
         match ty {
             Ty::Int(k) => k.name().to_string(),
             Ty::Float(k) => k.name().to_string(),
-            Ty::Bool => "Bool".into(),
+            Ty::Bool => BOOL_NAME.into(),
             Ty::Char => "Char".into(),
             Ty::Unit => "()".into(),
             Ty::Array(t, len) => format!("[{}; {}]", display(*t), display(*len)),

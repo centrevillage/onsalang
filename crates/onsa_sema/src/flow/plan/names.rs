@@ -53,12 +53,14 @@ pub(in crate::flow) fn part(field: &str, p: Part, outermost: Option<u32>) -> Str
     }
 }
 
-/// The own field of the node `n` in the struct that holds it: its name in
-/// the replica of a `par~` (the replica is the scope), else its path.
-pub(in crate::flow) fn field(n: &PlanNode) -> &str {
-    match n.owner {
-        Owner::Par(_) => &n.name,
-        Owner::Let(_) | Owner::Output => &n.path,
+impl PlanNode {
+    /// The name of the node in the struct that holds it: its name in
+    /// the replica of a `par~` (the replica is the scope), else its path.
+    pub fn field_name(&self) -> &str {
+        match self.owner {
+            Owner::Par(_) => &self.name,
+            Owner::Let(_) | Owner::Output => &self.path,
+        }
     }
 }
 

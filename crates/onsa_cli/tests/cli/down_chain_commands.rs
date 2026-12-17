@@ -8,7 +8,9 @@
 //!
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
-use crate::slow_stage_commands::{assert_state_sizes, bytes_of, line_of, state_fields, state_size, stop_line};
+use crate::slow_stage_commands::{
+    assert_state_sizes, bytes_of, field_align, line_of, state_fields, state_size, stop_line,
+};
 use crate::test_support::{Dir, run};
 
 /// §12.4 and S-1179 (2): the parent of a chain of downs has the phase counter after `_sample_rate` (when the parent reads `sample_rate()`) and before the fields of the `let`s, and the field of the child is the
@@ -44,7 +46,7 @@ pub flow second(p: F32 at block, x: F32 at sample) -> F32 at sample {
     let names: Vec<&str> = f.iter().map(|x| x.0.as_str()).collect();
     assert_eq!(&names[..2], ["_sample_rate", "_tick"], "the counter is after `_sample_rate`: {names:?}");
     assert_eq!((f[0].1, f[1].1), (0, 4), "the counter is next to `_sample_rate`: {f:?}");
-    assert!(f[1].2.contains("4 bytes, align 4"), "{}", f[1].2);
+    assert_eq!((bytes_of(&f[1].2), field_align(&d)("first", "_tick")), (4, 4));
     assert_eq!(names[names.len() - 2..], ["_poisoned", "_initialized"], "{names:?}");
     let child = field(&f, "c.acc_0");
     assert_eq!(

@@ -8,8 +8,8 @@
 //! - S-1362 (the supplement of the user's agreement): the commands that go on to the lowering (`check`, `test`, `build`, `interface`, and `dump --core` of the development)
 //!   give the same diagnostics for one input. `onsa test` gives the mistakes of the checks and the diagnostics of the lowering as one step, as `check` does, and stops there:
 //!   no test runs (§18.2: "検査の誤りと Core への降下の診断（§18.1）…の順に調べ、誤りがあればそこで止まる"), and the `tests` of `--json` is an empty array (§18.1: "誤りでテストを
-//!   走らせなかったときも、`tests` は空の配列として出す"). `interface` keeps leaving out the E0200 of the lowering (S-1338, until W9-07), so what it prints here is checked on
-//!   diagnostics that are no E0200 of the lowering;
+//!   走らせなかったときも、`tests` は空の配列として出す"). `interface` leaves the E0200 of the lowering to the line of the item it is in (S-1338), so what it prints here is checked
+//!   on diagnostics that are no E0200 of the lowering;
 //! - §18.1 (the row of the manifest): `build` looks for the `prefix` ("`prefix` が要るか…は、`build` がソースの検査を通った後に調べる（検査の誤りがあれば調べない）") after the
 //!   source passes the checks, so a mistake of the checks hides the E1104 of the manifest;
 //! - S-1362 (the user's answer): `onsa graph` does not lower. It looks at the mistakes of the checks only: it stops at one, and it draws the graph of a flow whose package has the

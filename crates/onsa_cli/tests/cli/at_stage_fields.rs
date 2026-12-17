@@ -16,6 +16,7 @@
 //! Not asked: the number and the order of the fields beyond the names above, the sizes and the offsets, and the fields of
 //! the inputs (`n`, `m`) that a stage no more reads.
 
+use crate::slow_stage_commands::bytes_of;
 use crate::test_support;
 
 use test_support::*;
@@ -109,16 +110,10 @@ fn a_let_of_block_values_made_sample_with_at_has_a_field_of_its_own() {
 fn a_condition_with_at_sample_has_no_hoisted_field_for_its_branch() {
     let text = interface_of(SOURCE);
     let control = fields(&text, "plain_guard");
-    assert!(
-        hoisted(&control).iter().any(|f| f.contains(": 4 bytes")),
-        "the control has the field of the part: {control:?}"
-    );
+    assert!(hoisted(&control).iter().any(|f| bytes_of(f) == 4), "the control has the field of the part: {control:?}");
     for flow in ["guard_at_sample", "guard_by_a_name", "whole_if"] {
         let f = fields(&text, flow);
-        assert!(
-            !hoisted(&f).iter().any(|f| f.contains(": 4 bytes")),
-            "`{flow}` has a hoisted field of the part: {f:?}"
-        );
+        assert!(!hoisted(&f).iter().any(|f| bytes_of(f) == 4), "`{flow}` has a hoisted field of the part: {f:?}");
     }
 }
 

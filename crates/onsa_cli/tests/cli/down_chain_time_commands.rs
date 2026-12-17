@@ -8,7 +8,7 @@
 //!
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
-use crate::slow_stage_commands::{assert_state_sizes, state_fields};
+use crate::slow_stage_commands::{assert_state_sizes, bytes_of, field_align, state_fields};
 use crate::test_support::{Dir, run};
 
 /// The part that reads the time, a part that reads none, an argument that reads it, a child with no modifier that reads it, and the head that gathers and reads it.
@@ -86,14 +86,14 @@ pub flow with_the_rate(x: F32 at sample) -> F32 at sample {
 }
 ";
 
-fn interface(tag: &str, src: &str) -> String {
+fn interface(tag: &str, src: &str) -> (Dir, String) {
     let d = Dir::pkg(tag);
     d.write("m.onsa", src);
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
     assert_state_sizes(&out.stdout);
     assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
-    out.stdout
+    (d, out.stdout)
 }
 
 fn names_of(fields: &[(String, u64, String)]) -> Vec<&str> {
@@ -104,7 +104,7 @@ fn names_of(fields: &[(String, u64, String)]) -> Vec<&str> {
 /// read in the caller, before the chain, so no `.down~` is before the read). These are lowered today, so the case holds before and after U6a3.
 #[test]
 fn a_flow_with_no_down_before_a_read_of_sample_tick_has_no_upper_word_of_the_time() {
-    let text = interface("tick_hi_without", &format!("{PARTS}{WITHOUT}"));
+    let (_, text) = interface("tick_hi_without", &format!("{PARTS}{WITHOUT}"));
     for flow in [
         "reads_only",
         "reads_in_a_child",
@@ -121,7 +121,8 @@ fn a_flow_with_no_down_before_a_read_of_sample_tick_has_no_upper_word_of_the_tim
 /// that reads the time, over a child of the part, two downs, a head that gathers and reads, and a flow that runs a flow that has such a chain (the path is counted through the child).
 #[test]
 fn a_flow_with_a_down_before_a_read_of_sample_tick_has_the_upper_word_right_after_the_counter() {
-    let text = interface("tick_hi_with", &format!("{PARTS}{WITH}"));
+    let (d, text) = interface("tick_hi_with", &format!("{PARTS}{WITH}"));
+    let align = field_align(&d);
     for flow in ["over_reader", "over_child_reader", "over_two_downs", "over_gather", "runs_a_chain", "with_the_rate"] {
         let fields = state_fields(&text, flow);
         let names = names_of(&fields);
@@ -129,8 +130,9 @@ fn a_flow_with_a_down_before_a_read_of_sample_tick_has_the_upper_word_right_afte
             names.iter().position(|n| *n == "_tick_hi").unwrap_or_else(|| panic!("{flow} has `_tick_hi`: {names:?}"));
         assert!(at >= 1 && names[at - 1] == "_tick", "{flow}: `_tick_hi` follows `_tick` directly: {names:?}");
         assert_eq!(fields[at].1, fields[at - 1].1 + 4, "{flow}: no padding between the two words: {fields:?}");
-        assert!(
-            fields[at].2.contains("4 bytes, align 4"),
+        assert_eq!(
+            (bytes_of(&fields[at].2), align(flow, "_tick_hi")),
+            (4, 4),
             "{flow}: a U32 (the interface shows its size): {}",
             fields[at].2
         );
@@ -152,7 +154,7 @@ fn a_down_cancelled_by_an_up_still_has_the_upper_word() {
     let src = format!(
         "{PARTS}pub flow down_up() -> U32 at sample {{\n  tk~().down~(2).up~(2) at sample\n}}\n\npub flow up_down() -> U32 at sample {{\n  tk~().up~(2).down~(2) at sample\n}}\n"
     );
-    let text = interface("tick_hi_up", &src);
+    let (_, text) = interface("tick_hi_up", &src);
     for flow in ["down_up", "up_down"] {
         let names: Vec<String> = state_fields(&text, flow).into_iter().map(|f| f.0).collect();
         let at =

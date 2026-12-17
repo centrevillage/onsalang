@@ -115,6 +115,19 @@ use phases::{StageRun, call_stage, drive, gen_ctl, gen_init, gen_reset, gen_stag
 pub(crate) use state::States;
 use state::state_fields;
 
+/// Length of a buffer, gather ring or deal array inside a replica for
+/// `interface`. Its enclosing State has already been lowered and placed.
+pub fn replica_array_len(node: &PlanNode, part: Part) -> u32 {
+    array_len(node, part, node.span).unwrap_or_else(|e| onsa_diag::internal::bug(Some(e.span), e.msg))
+}
+
+fn array_len(node: &PlanNode, part: Part, span: Span) -> R<u32> {
+    match part {
+        Part::Buf => ring_len(&node.kind, span),
+        _ => chain::len(node, part, span),
+    }
+}
+
 /// A record of [`FlowFns::ranges`]: the parameter `param` of `fn_` is
 /// given from `from`, `count` values (not 0), those of the replicas of a `par~`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

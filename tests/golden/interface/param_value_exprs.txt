@@ -8,9 +8,9 @@ pub flow named_consts(
   gain: F32 at block,
 ) -> F32 at sample
   pub struct named_consts.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    gain: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    gain: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct named_consts.Params  // Copy; size 4, align 4
     gain: F32  // offset 0
   pub struct named_consts.Rendered  // Affine; size depends on the pointer width
@@ -29,10 +29,10 @@ pub flow two_inputs(
   b: F32 at block,
 ) -> F32 at sample
   pub struct two_inputs.State  // Affine; size 12, bulk 0, align 4, bulk align 1
-    a: 4 bytes, align 4, fast  // offset 0
-    b: 4 bytes, align 4, fast  // offset 4
-    _poisoned: 1 bytes, align 1, fast  // offset 8
-    _initialized: 1 bytes, align 1, fast  // offset 9
+    a: F32  // implicit; offset 0, size 4
+    b: F32  // implicit; offset 4, size 4
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
   pub struct two_inputs.Params  // Copy; size 8, align 4
     a: F32  // offset 0
     b: F32  // offset 4
@@ -52,9 +52,9 @@ pub flow plain_names(
   on: Bool at block,
 ) -> F32 at sample
   pub struct plain_names.State  // Affine; size 3, bulk 0, align 1, bulk align 1
-    _out._hoist_0: 1 bytes, align 1, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 1
-    _initialized: 1 bytes, align 1, fast  // offset 2
+    _out._hoist_0: Bool  // implicit; offset 0, size 1
+    _poisoned: Bool  // implicit; offset 1, size 1
+    _initialized: Bool  // implicit; offset 2, size 1
   pub struct plain_names.Params  // Copy; size 2, align 1
     n: U8  // offset 0
     on: Bool  // offset 1
@@ -72,9 +72,9 @@ pub flow operators_and_calls(
   gain: F32 at block,
 ) -> F32 at sample
   pub struct operators_and_calls.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    gain: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    gain: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct operators_and_calls.Params  // Copy; size 4, align 4
     gain: F32  // offset 0
   pub struct operators_and_calls.Rendered  // Affine; size depends on the pointer width
@@ -91,9 +91,9 @@ pub flow float_associated(
   angle: F32 at block,
 ) -> F32 at sample
   pub struct float_associated.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    angle: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    angle: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct float_associated.Params  // Copy; size 4, align 4
     angle: F32  // offset 0
   pub struct float_associated.Rendered  // Affine; size depends on the pointer width
@@ -110,9 +110,9 @@ pub flow double_epsilon(
   level: F64 at block,
 ) -> F64 at sample
   pub struct double_epsilon.State  // Affine; size 16, bulk 0, align 8, bulk align 1
-    level: 8 bytes, align 8, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 8
-    _initialized: 1 bytes, align 1, fast  // offset 9
+    level: F64  // implicit; offset 0, size 8
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
   pub struct double_epsilon.Params  // Copy; size 8, align 8
     level: F64  // offset 0
   pub struct double_epsilon.Rendered  // Affine; size depends on the pointer width
@@ -129,9 +129,9 @@ pub flow unsigned_range(
   n: U8 at block,
 ) -> F32 at sample
   pub struct unsigned_range.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    _out._hoist_0: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    _out._hoist_0: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct unsigned_range.Params  // Copy; size 1, align 1
     n: U8  // offset 0
   pub struct unsigned_range.Rendered  // Affine; size depends on the pointer width
@@ -148,9 +148,9 @@ pub flow signed_range(
   n: I8 at block,
 ) -> F32 at sample
   pub struct signed_range.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    _out._hoist_0: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    _out._hoist_0: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct signed_range.Params  // Copy; size 1, align 1
     n: I8  // offset 0
   pub struct signed_range.Rendered  // Affine; size depends on the pointer width
@@ -167,9 +167,9 @@ pub flow wide_unsigned(
   n: U32 at block,
 ) -> F32 at sample
   pub struct wide_unsigned.State  // Affine; size 3, bulk 0, align 1, bulk align 1
-    _out._hoist_0: 1 bytes, align 1, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 1
-    _initialized: 1 bytes, align 1, fast  // offset 2
+    _out._hoist_0: Bool  // implicit; offset 0, size 1
+    _poisoned: Bool  // implicit; offset 1, size 1
+    _initialized: Bool  // implicit; offset 2, size 1
   pub struct wide_unsigned.Params  // Copy; size 4, align 4
     n: U32  // offset 0
   pub struct wide_unsigned.Rendered  // Affine; size depends on the pointer width
@@ -188,10 +188,10 @@ pub flow negations(
   level: F32 at block,
 ) -> F32 at sample
   pub struct negations.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    level: 4 bytes, align 4, fast  // offset 0
-    _out._hoist_0: 1 bytes, align 1, fast  // offset 4
-    _poisoned: 1 bytes, align 1, fast  // offset 5
-    _initialized: 1 bytes, align 1, fast  // offset 6
+    level: F32  // implicit; offset 0, size 4
+    _out._hoist_0: Bool  // implicit; offset 4, size 1
+    _poisoned: Bool  // implicit; offset 5, size 1
+    _initialized: Bool  // implicit; offset 6, size 1
   pub struct negations.Params  // Copy; size 8, align 4
     n: I32  // offset 0
     level: F32  // offset 4
@@ -211,10 +211,10 @@ pub flow untaken_branches(
   m: U8 at block,
 ) -> F32 at sample
   pub struct untaken_branches.State  // Affine; size 12, bulk 0, align 4, bulk align 1
-    _out._hoist_0: 4 bytes, align 4, fast  // offset 0
-    _out._hoist_1: 4 bytes, align 4, fast  // offset 4
-    _poisoned: 1 bytes, align 1, fast  // offset 8
-    _initialized: 1 bytes, align 1, fast  // offset 9
+    _out._hoist_0: F32  // implicit; offset 0, size 4
+    _out._hoist_1: F32  // implicit; offset 4, size 4
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
   pub struct untaken_branches.Params  // Copy; size 2, align 1
     n: U8  // offset 0
     m: U8  // offset 1
@@ -232,9 +232,9 @@ pub flow block_values(
   level: F32 at block,
 ) -> F32 at sample
   pub struct block_values.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    level: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    level: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct block_values.Params  // Copy; size 4, align 4
     level: F32  // offset 0
   pub struct block_values.Rendered  // Affine; size depends on the pointer width
@@ -255,9 +255,9 @@ pub flow bool_values(
   mute: Bool at block,
 ) -> F32 at sample
   pub struct bool_values.State  // Affine; size 3, bulk 0, align 1, bulk align 1
-    _out._hoist_0: 1 bytes, align 1, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 1
-    _initialized: 1 bytes, align 1, fast  // offset 2
+    _out._hoist_0: Bool  // implicit; offset 0, size 1
+    _poisoned: Bool  // implicit; offset 1, size 1
+    _initialized: Bool  // implicit; offset 2, size 1
   pub struct bool_values.Params  // Copy; size 3, align 1
     on: Bool  // offset 0
     pass: Bool  // offset 1
@@ -276,9 +276,9 @@ pub flow all_text_keys(
   freq: F32 at block,
 ) -> F32 at sample
   pub struct all_text_keys.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    freq: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    freq: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct all_text_keys.Params  // Copy; size 4, align 4
     freq: F32  // offset 0
   pub struct all_text_keys.Rendered  // Affine; size depends on the pointer width
@@ -295,9 +295,9 @@ pub flow depth_128(
   level: F32 at block,
 ) -> F32 at sample
   pub struct depth_128.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    level: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    level: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct depth_128.Params  // Copy; size 4, align 4
     level: F32  // offset 0
   pub struct depth_128.Rendered  // Affine; size depends on the pointer width
@@ -314,9 +314,9 @@ pub flow closure_and_generic(
   level: F32 at block,
 ) -> F32 at sample
   pub struct closure_and_generic.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    level: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    level: F32  // implicit; offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct closure_and_generic.Params  // Copy; size 4, align 4
     level: F32  // offset 0
   pub struct closure_and_generic.Rendered  // Affine; size depends on the pointer width

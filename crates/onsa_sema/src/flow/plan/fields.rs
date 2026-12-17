@@ -65,7 +65,66 @@ pub struct Field {
     pub of: FieldOf,
 }
 
+/// The stored type, before lowering or formatting (§11.6, §12.4).
+pub enum FieldTy<'a> {
+    F32,
+    U32,
+    Bool,
+    Value(TyId),
+    /// The node and part determine the length.
+    Array(&'a PlanNode, Part, TyId),
+    State(DefId),
+    Replicas(&'a str, &'a [Field], u32),
+}
+
 impl FlowInfo {
+    /// The type of a planned field (S-05, S-06). An error means an inconsistent plan.
+    pub fn field_ty(&self, a: &Analysis, of: FieldOf) -> Result<FieldTy<'_>, String> {
+        use FieldTy::*;
+        Ok(match of {
+            FieldOf::SampleRate => F32,
+            FieldOf::Tick | FieldOf::TickHi => U32,
+            FieldOf::Poisoned | FieldOf::Initialized => Bool,
+            FieldOf::Input(l) | FieldOf::Let(l) => Value(self.body.locals[l.0 as usize].ty),
+            FieldOf::Hoist(h) => {
+                let ty = self.body.expr_types.get(&self.hoist(h).expr).ok_or("a hoisted field of no type")?;
+                Value(*ty)
+            }
+            FieldOf::Node(id, part) => {
+                let n = self.node(id);
+                match (&n.kind, part) {
+                    (_, Part::On(_) | Part::Ran | Part::Open | Part::Back(_)) => Bool,
+                    (_, Part::Count(_)) => U32,
+                    (PlanKind::Prev { ty, .. }, Part::Own | Part::Init | Part::Held(_))
+                    | (PlanKind::Delay { ty, .. } | PlanKind::Vdelay { ty, .. }, Part::Init | Part::Held(_)) => {
+                        Value(*ty)
+                    }
+                    (PlanKind::Delay { ty, .. } | PlanKind::Vdelay { ty, .. }, Part::Buf) => Array(n, part, *ty),
+                    (PlanKind::Delay { .. } | PlanKind::Vdelay { .. }, Part::W) => U32,
+                    (PlanKind::Instance { callee, .. }, Part::Own) => State(*callee),
+                    (PlanKind::Instance { callee, .. }, Part::Held(_)) => {
+                        Value(a.def(*callee).as_flow().ok_or("a held output of no flow")?.out)
+                    }
+                    // Gather an input or condition, deal the output (§11.9, §11.10).
+                    (PlanKind::Instance { callee, .. }, Part::Gather { .. } | Part::Deal(_)) => {
+                        let flow = a.def(*callee).as_flow();
+                        let ty = match part {
+                            Part::Gather { port: Port::Input(i), .. } => {
+                                flow.and_then(|f| f.inputs.get(i as usize)).map(|i| i.ty)
+                            }
+                            Part::Gather { port: Port::Cond(_), .. } => a.types.find(&Ty::Bool),
+                            _ => flow.map(|f| f.out),
+                        };
+                        let ty = ty.ok_or_else(|| format!("a ring or an array {part:?} of no port"))?;
+                        Array(n, part, ty)
+                    }
+                    (PlanKind::Par { fields, count, .. }, Part::Own) => Replicas(&n.path, fields, *count),
+                    _ => return Err(format!("no field {part:?} of the node {}", n.path)),
+                }
+            }
+        })
+    }
+
     /// The fields of the struct that holds the nodes of `owner`: the
     /// `State` of the flow, or the replica of a `par~`.
     pub fn fields_of(&self, owner: Owner) -> &[Field] {
@@ -220,7 +279,7 @@ impl Structs<'_> {
         let info = self.info;
         let n = info.node(id);
         let start = out.len() as u32;
-        let own = names::field(n);
+        let own = n.field_name();
         // Of a guard, the name of its held output reads which is the outermost.
         let outermost =
             guard_parts(n).into_iter().filter_map(|p| if let Part::Held(g) = p { Some(g) } else { None }).max();

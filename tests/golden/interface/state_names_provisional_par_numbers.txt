@@ -6,9 +6,9 @@ pub flow lp(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct lp.State  // Affine; size 8, bulk 0, align 4, bulk align 1
-    y.prev_0: 4 bytes, align 4, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 4
-    _initialized: 1 bytes, align 1, fast  // offset 5
+    y.prev_0: prev[F32]  // offset 0, size 4
+    _poisoned: Bool  // implicit; offset 4, size 1
+    _initialized: Bool  // implicit; offset 5, size 1
   pub struct lp.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp.init(sample_rate: F32) -> lp.State
@@ -23,11 +23,12 @@ pub flow inner_numbers(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct inner_numbers.State  // Affine; size 20, bulk 0, align 4, bulk align 1
-    a.prev_0: 4 bytes, align 4, fast  // offset 0
-    a.par_0: 8 bytes, align 4, fast  // offset 4
-    a.prev_1: 4 bytes, align 4, fast  // offset 12
-    _poisoned: 1 bytes, align 1, fast  // offset 16
-    _initialized: 1 bytes, align 1, fast  // offset 17
+    a.prev_0: prev[F32]  // offset 0, size 4
+    a.par_0: [par~; 2]  // offset 4, size 8
+      prev_0: prev[F32]
+    a.prev_1: prev[F32]  // offset 12, size 4
+    _poisoned: Bool  // implicit; offset 16, size 1
+    _initialized: Bool  // implicit; offset 17, size 1
   pub struct inner_numbers.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn inner_numbers.init(sample_rate: F32) -> inner_numbers.State
@@ -40,11 +41,12 @@ pub flow lp_after_par(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct lp_after_par.State  // Affine; size 32, bulk 0, align 4, bulk align 1
-    b.prev_0: 4 bytes, align 4, fast  // offset 0
-    b.par_0: 16 bytes, align 4, fast  // offset 4
-    b.lp_0: 8 bytes, align 4, fast  // offset 20
-    _poisoned: 1 bytes, align 1, fast  // offset 28
-    _initialized: 1 bytes, align 1, fast  // offset 29
+    b.prev_0: prev[F32]  // offset 0, size 4
+    b.par_0: [par~; 2]  // offset 4, size 16
+      lp_0: lp.State
+    b.lp_0: lp.State  // offset 20, size 8
+    _poisoned: Bool  // implicit; offset 28, size 1
+    _initialized: Bool  // implicit; offset 29, size 1
   pub struct lp_after_par.Rendered  // Affine; size depends on the pointer width
     out: Buf[F32]
   pub fn lp_after_par.init(sample_rate: F32) -> lp_after_par.State

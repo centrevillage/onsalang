@@ -10,7 +10,7 @@
 //! The texts are written from the spec; none is taken from the output of the compiler.
 
 use crate::sample_tick_commands::assert_lowers_and_passes;
-use crate::slow_stage_commands::{assert_lowers, assert_state_sizes, bytes_of, state_fields, state_size};
+use crate::slow_stage_commands::{assert_lowers, assert_state_sizes, bytes_of, field_align, state_fields, state_size};
 use crate::test_support::{Dir, run};
 
 /// The heads and a part: gathers of 4 and 2 samples, two inputs, deals of 4 and 2, a head with a block input before its ports, a struct with a `Default` by hand, and `acc`.
@@ -176,6 +176,7 @@ fn the_interface_names_the_ring_and_the_array_of_a_chain_after_the_state_of_the_
         ),
         ("nested_chain", "_out.g4_0", "g4", &[("_out.g4_0._gather_0_0", 16)]),
     ];
+    let align = field_align(&d);
     for (flow, node, head, want) in cases {
         let all = state_fields(&out.stdout, flow);
         let names: Vec<&str> = all.iter().map(|f| f.0.as_str()).collect();
@@ -201,7 +202,7 @@ fn the_interface_names_the_ring_and_the_array_of_a_chain_after_the_state_of_the_
             all[at(node)].2
         );
         for f in &fields {
-            assert!(f.2.contains("align 4"), "{flow}: the alignment of F32: {}", f.2);
+            assert_eq!(align(flow, &f.0), 4, "{flow}: the alignment of F32: {}", f.2);
             let before = &all[at(&f.0) - 1];
             assert!(
                 f.1 >= before.1 + bytes_of(&before.2),

@@ -135,7 +135,7 @@ pub use plan::{
     CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, Op, Out, Owner, Part, PlanBound,
     PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, Vertex,
 };
-pub use plan::{Counter, FieldInit, Words};
+pub use plan::{Counter, FieldInit, FieldTy, Words};
 
 pub(crate) use clocks::finish_flow;
 pub(crate) use plan::entries::walk as walk_entries;

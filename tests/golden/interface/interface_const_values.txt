@@ -112,9 +112,9 @@ pub flow float_text(
   level: F64 at block,
 ) -> F64 at sample
   pub struct float_text.State  // Affine; size 16, bulk 0, align 8, bulk align 1
-    level: 8 bytes, align 8, fast  // offset 0
-    _poisoned: 1 bytes, align 1, fast  // offset 8
-    _initialized: 1 bytes, align 1, fast  // offset 9
+    level: F64  // implicit; offset 0, size 8
+    _poisoned: Bool  // implicit; offset 8, size 1
+    _initialized: Bool  // implicit; offset 9, size 1
   pub struct float_text.Params  // Copy; size 8, align 8
     level: F64  // offset 0
   pub struct float_text.Rendered  // Affine; size depends on the pointer width
