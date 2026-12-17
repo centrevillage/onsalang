@@ -1,5 +1,5 @@
 //! The tests of the limits of the evaluator (W7-01 U4 fix, `Limits`): the stack it keeps back, and the places a value
-//! made by `[e; N]` or read from a row of a constant holds. The limits are the evaluator's own (the spec has none), and
+//! made by `[e; N]` holds. The limits are the evaluator's own (the spec has none), and
 //! a test gives smaller ones, so that nothing here nests deep or builds much: with the guard off, the deepest input
 //! below (a chain of 40 constants) uses about 3 MB of the stack of the thread (`onsa_diag::stack::STACK_SIZE`).
 
@@ -89,10 +89,7 @@ fn what_an_array_holds_in_all_is_bounded_not_each_level() {
 }
 
 #[test]
-fn a_constant_read_from_the_table_is_held_to_the_same_limit() {
-    // A constant by its name is read from its row of the checker when the row is not over the limit given (100 places),
-    // else its initializer is evaluated here: a `[e; N]` over the limit is `Unavailable` there as in a flow, and a
-    // literal is evaluated whatever its size (the limit is on what `[e; N]` makes and on the rows, not on every value).
+fn a_constant_initializer_is_held_to_the_same_limit() {
     let defs = "
 const OK: [[U8; 10]; 10] = [[1; 10]; 10]
 const OVER: [[U8; 10]; 11] = [[1; 10]; 11]
@@ -111,14 +108,11 @@ const EMPTY: [[U8; 0]; 101] = [[1; 0]; 101]
     let src = flows.iter().fold(defs.to_string(), |s, (n, e)| s + &body(n, e));
     let run = |name: &'static str| flow_with(&src, name, vec![("a", i32v(0))], MOST);
     let one = Value::int(super::value::IntKind::U8, 1);
-    // The row at the limit (100) is read.
     assert!(is(&run("ok"), &one), "{:?}", run("ok"));
-    // 110 places in the row and in the initializer; 120 in both; 101 arrays that hold nothing (one place each) in both.
     for name in ["over", "lit", "empty"] {
         let r = run(name);
         assert!(unavailable(&r), "{name}: {r:?}");
     }
-    // The row of the tuple is 101 places, over: its initializer is a tuple literal of two `[e; N]` that are each under
-    // the limit, so the constant has its value.
+    // Each repeat in the tuple is under the limit.
     assert!(is(&run("tup"), &one), "{:?}", run("tup"));
 }

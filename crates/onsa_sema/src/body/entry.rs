@@ -75,26 +75,26 @@ impl<'a> Checker<'a> {
         self.frames.push(Frame { ret: ty, fn_: false, loop_depth: 0, par: false, exits: false });
         let _ = self.check_expr(value, Some(ty));
         self.frames.pop();
-        // The literals first (E0408, E0401 of `-` on an unsigned type): the evaluation
-        // below reads the values they denote.
         if !self.failed {
             self.check_deferred_end();
         }
         // Only string keys still require literals (§11.7, S-87).
-        if let Some(crate::def::AttrValue::Param(key)) = of_attr {
-            if !self.failed
-                && !key.is_number()
-                && crate::sig::param::literal(self.ast, value).is_none()
-                && !crate::consteval::reads_failed(self)
-            {
-                self.unsupported(self.ast.expr(value).span, Feature::ParamValues, &[key.name()]);
-            }
-        } else if !self.failed
-            && matches!(self.how, How::First)
-            && let Some(v) = crate::consteval::eval(self, value)
+        if let Some(crate::def::AttrValue::Param(key)) = of_attr
+            && !self.failed
+            && !key.is_number()
+            && crate::sig::param::literal(self.ast, value).is_none()
+            && !self.reads_failed()
         {
-            self.a.const_values.insert(self.def, v);
+            self.unsupported(self.ast.expr(value).span, Feature::ParamValues, &[key.name()]);
         }
+    }
+
+    /// Suppress a dependent diagnostic when a constant's check failed (§18.1).
+    fn reads_failed(&self) -> bool {
+        self.info.targets.values().any(|t| match t {
+            Target::Const { def, of: None, .. } => self.a.bodies.get(def).is_some_and(|b| !b.complete),
+            _ => false,
+        })
     }
 
     /// The E0407 of a `const` whose declared type `ty` is never placed

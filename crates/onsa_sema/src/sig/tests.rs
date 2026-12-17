@@ -98,7 +98,7 @@ fn flow_namespace_items() {
     assert_eq!(process.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["s", "params", "output"]);
     assert!(process.rt);
     let meta = voice.inputs[0].param.as_ref().unwrap();
-    assert!(meta.values.iter().all(|v| v.def.is_some_and(|d| !a.const_values.contains_key(&d))));
+    assert!(meta.values.iter().all(|v| v.def.is_some()));
 }
 
 #[test]

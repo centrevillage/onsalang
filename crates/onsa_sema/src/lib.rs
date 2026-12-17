@@ -22,7 +22,6 @@ pub mod clock;
 #[cfg(test)]
 mod clock_tests;
 mod constarg;
-pub mod consteval;
 pub mod def;
 mod deferred;
 mod drop_alloc;
@@ -127,7 +126,6 @@ pub use body::{BodyInfo, Instance, LocalId, LocalInfo, LocalKind, Target};
 pub use cast::widens;
 pub use clock::{Clock, ClockName, ClockStage};
 pub use constarg::{ConstInputs, ConstKey, Given, Need, Through, TyKey};
-pub use consteval::ConstValue;
 pub use def::{Def, DefId, DefKind, ModId};
 pub use flow::{ClockInfo, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
 pub use kind::Kind;
@@ -321,10 +319,6 @@ pub struct Analysis {
     /// Of a base, the chunks after it (W9-10).
     #[serde(skip)]
     pub bodies: DefTable<BodyInfo>,
-    /// Values of `const` items evaluated at check time (T2-11).
-    /// Of a base, the chunks after it (W9-10).
-    #[serde(skip)]
-    pub const_values: DefTable<ConstValue>,
     /// Typed and rated flow bodies (T3-1), the input of flow lowering (T3-5).
     pub flows: HashMap<DefId, FlowInfo>,
     /// The defs of failed items (`onsa_syntax::ast::Item::failed`, S-59):

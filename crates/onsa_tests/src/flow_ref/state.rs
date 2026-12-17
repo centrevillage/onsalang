@@ -1085,7 +1085,7 @@ impl<'a> Frame<'a> {
             Ty::Named(def, _) => {
                 let mut fields = Vec::new();
                 for f in view.struct_fields(*def).map_err(here)? {
-                    let declared = f.default.map(|c| self.const_def(c, view.ty(f.ty), at)).transpose()?;
+                    let declared = f.default.map(|c| self.const_def(c, at)).transpose()?;
                     // A field that declares a value has it, and the shape of its type is not asked for (the type may have no `Default`).
                     let shape = match &declared {
                         Some(v) => Shape::Given(v.clone()),

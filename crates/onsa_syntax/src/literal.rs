@@ -779,7 +779,7 @@ pub fn float_value(text: &str, width: FloatWidth) -> Result<f64, FloatRange> {
 }
 
 /// The value `x` of a float type of `width` ([`float_value`]) as it is shown
-/// (`onsa interface`): the shortest decimal that reads as the value in its
+/// (`onsa interface --json` number fields): the shortest decimal that reads as the value in its
 /// type, as an `f64` whose shortest decimal it is (`F32` 0.1 is shown `0.1`,
 /// not as the digits of its `f64`). The one rule of the shown values.
 pub fn float_shown(x: f64, width: FloatWidth) -> f64 {
@@ -787,6 +787,52 @@ pub fn float_shown(x: f64, width: FloatWidth) -> f64 {
         FloatWidth::F32 => (x as f32).to_string().parse().unwrap_or(x),
         FloatWidth::F64 => x,
     }
+}
+
+/// The `Show` string of a float (spec §6.3): the shortest decimal that reads
+/// back to the value in its own type, as an Onsa float literal with a point
+/// (`1.0`, `0.1`, `-0.0`), in the exponent form when the magnitude is at least
+/// `1.0e21` or below `1.0e-7` (`1.0e308`, `1.5e-8`); `NaN`, `inf` and `-inf`.
+/// `x` holds the value exactly, widened for F32.
+pub fn show_float(x: f64, width: FloatWidth) -> String {
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    if x.is_infinite() {
+        return if x < 0.0 { "-inf".into() } else { "inf".into() };
+    }
+    let exp = match width {
+        FloatWidth::F32 => format!("{:e}", x as f32),
+        FloatWidth::F64 => format!("{x:e}"),
+    };
+    let (sign, exp) = match exp.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", exp.as_str()),
+    };
+    // `{:e}` of a finite float is always `<digits>[.<digits>]e<exponent>`.
+    let Some((mantissa, e)) = exp.split_once('e') else {
+        onsa_diag::internal::bug(None, format!("`{exp}` is not the exponent form of a float"))
+    };
+    let Ok(e) = e.parse::<i32>() else {
+        onsa_diag::internal::bug(None, format!("`{exp}` has no exponent the form of a float has"))
+    };
+    let digits: String = mantissa.chars().filter(|c| c.is_ascii_digit()).collect();
+    if x != 0.0 && (x.abs() >= 1.0e21 || x.abs() < 1.0e-7) {
+        let (first, rest) = digits.split_at(1);
+        let rest = if rest.is_empty() { "0" } else { rest };
+        return format!("{sign}{first}.{rest}e{e}");
+    }
+    // The point goes after `e + 1` digits.
+    let point = e + 1;
+    let (int, frac) = if point <= 0 {
+        ("0".to_string(), format!("{}{digits}", "0".repeat((-point) as usize)))
+    } else if point as usize >= digits.len() {
+        (format!("{digits}{}", "0".repeat(point as usize - digits.len())), String::new())
+    } else {
+        (digits[..point as usize].to_string(), digits[point as usize..].to_string())
+    };
+    let frac = if frac.is_empty() { "0".to_string() } else { frac };
+    format!("{sign}{int}.{frac}")
 }
 
 /// The value of a tuple index (`t.0`), or `None` when it is too large (E0408).

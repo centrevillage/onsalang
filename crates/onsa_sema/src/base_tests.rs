@@ -38,7 +38,6 @@ fn std_part(a: &Analysis, n: (usize, usize, usize)) -> Vec<(&'static str, String
         ("types", format!("{:?}", (0..n.1 as u32).map(|i| a.types.get(crate::TyId(i))).collect::<Vec<_>>())),
         ("modules.mods", format!("{:?}", &a.modules.mods[..n.2])),
         ("prims", sorted(a.prims.iter())),
-        ("const_values", sorted(a.const_values.read_all().filter(|e| std(e.0)))),
         ("bodies", sorted(a.bodies.read_all().filter(|e| std(e.0)))),
         ("names", sorted(a.names.read_all().filter(|e| std(e.0)))),
         ("assoc", sorted(a.modules.assoc.iter().filter(|e| std(e.0)).map(|(k, t)| (k, inner(t))))),
@@ -161,7 +160,7 @@ fn parting(a: &str, b: &str) -> String {
 /// Every AST and every chunk of the tables is read back first.
 fn whole(std: &Package, base: &Base) -> String {
     let a = base.analysis.as_ref().expect("a base");
-    let _read = (a.bodies.read_all().count(), a.names.read_all().count(), a.const_values.read_all().count());
+    let _read = (a.bodies.read_all().count(), a.names.read_all().count());
     let modules: Vec<_> = std.modules.iter().map(|m| (&m.segments, m.file, &m.text, &*m.parsed)).collect();
     canonical(&format!("{:?}", (std.name.as_str(), std.role, std.deps.len(), modules, &base.analysis)))
 }
@@ -456,7 +455,7 @@ fn threads_read_a_chunk_at_once() {
 
 /// What the tables of the bodies answer of the def `d`, as text in one order.
 fn answers(a: &Analysis, d: DefId) -> String {
-    canonical(&format!("{:?}", (a.bodies.get(&d), a.names.get(&d), a.const_values.get(&d))))
+    canonical(&format!("{:?}", (a.bodies.get(&d), a.names.get(&d))))
 }
 
 /// The modules that hold a def of `a`.
@@ -479,11 +478,7 @@ fn a_chunk_of_the_tables_read_later_answers_as_std_analyzed() {
     let n = made.defs.len() as u32;
     let was: Vec<String> = (0..n).map(|d| answers(made, DefId(d))).collect();
     let held = |f: fn(&Analysis, DefId) -> bool| (0..n).filter(|&d| f(made, DefId(d))).count();
-    let counts = [
-        held(|a, d| a.bodies.contains_key(&d)),
-        held(|a, d| a.names.contains_key(&d)),
-        held(|a, d| a.const_values.contains_key(&d)),
-    ];
+    let counts = [held(|a, d| a.bodies.contains_key(&d)), held(|a, d| a.names.contains_key(&d))];
     assert!(counts.iter().all(|&c| c > 0 && c < n as usize), "entries and defs with none: {counts:?}");
     let alternate = (0..n).step_by(2).chain((1..n).step_by(2));
     for order in [(0..n).collect::<Vec<_>>(), (0..n).rev().collect(), alternate.collect()] {
@@ -570,7 +565,7 @@ fn a_write_of_a_def_of_std_in_a_continued_analysis_is_an_internal_error() {
     // The first def of std, its last, and then the first of the package.
     let n = base.lock().expect("the base").analysis.as_ref().expect("a base").defs.len() as u32;
     for d in [DefId(0), DefId(n - 1)] {
-        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.const_values.remove(&d)))
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.names.remove(&d)))
             .expect_err("an internal error");
         assert!(payload.downcast::<InternalBug>().is_ok(), "{d:?}");
     }

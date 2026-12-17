@@ -88,7 +88,7 @@ impl Frame<'_> {
         let Some(def) = field.default else {
             return Err(Stop { fault: Fault::Internal("`...` over a field with no default"), at });
         };
-        self.const_def(def, self.body.view.ty(field.ty), at)
+        self.const_def(def, at)
     }
 
     /// `base.name`: a field of a struct, or else a name the table knows (`F32.PI`, `Mode.Off`).

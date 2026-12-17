@@ -353,8 +353,7 @@ fn chain(
     match records[len - 1] {
         PathRes::Local(_) => Err(value_not_constant(shown, "a local", span).into()),
         PathRes::ConstParam(i) => Ok(Got::Val(ConstU32::Param(i), None, Vec::new())),
-        // Its value is the instantiation's (S-898); `const_values` is not
-        // read, as of the representative type of its row.
+        // Its value belongs to the instantiation (S-898).
         PathRes::BoundMember { member, .. } => match NameKind::of_named(Entity::Member(member), &a.defs, span) {
             NameKind::Constant => Err(uninstantiated(shown, head, span).into()),
             kind => Err(not_constant(kind, shown, span)),

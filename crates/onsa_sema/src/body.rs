@@ -2,7 +2,7 @@
 //! §4.7 — statement order, unification variables, downward expected types —
 //! plus generics instantiation, closures as arguments, the members this
 //! version does not give a builtin type (`crate::builtin::MISSING`) and
-//! `const` evaluation; the names and the bindings are the names stage's
+//! `const` initializer checks. The names and bindings are the names stage's
 //! record (`crate::names::body`). Argument modes / exclusivity (T2-8) run
 //! after this pass over the tables in [`BodyInfo`]; `rt` (T2-9) and the
 //! effects read the record of the uses (`crate::uses`).
@@ -796,10 +796,6 @@ impl<'a> Checker<'a> {
 impl<'a> Checker<'a> {
     pub(crate) fn body_type(&self, e: ExprId) -> Option<TyId> {
         self.info.expr_types.get(&e).copied()
-    }
-
-    pub(crate) fn target_of(&self, e: ExprId) -> Option<Target> {
-        self.info.targets.get(&e).cloned()
     }
 }
 

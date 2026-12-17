@@ -432,16 +432,6 @@ impl ParamInfo {
     }
 }
 
-impl From<ParamNumber> for crate::consteval::ConstValue {
-    fn from(n: ParamNumber) -> Self {
-        match n {
-            ParamNumber::Float(x) => Self::Float(x),
-            ParamNumber::Int(x) => Self::Int(x),
-            ParamNumber::Bool(x) => Self::Bool(x),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlowInput {
     pub name: String,

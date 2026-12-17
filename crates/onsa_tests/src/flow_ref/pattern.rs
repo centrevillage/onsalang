@@ -189,8 +189,6 @@ impl<'a> Frame<'a> {
         let Target::Const { def, .. } = self.body.pat_const(p).map_err(here)? else {
             return Err(here(Fault::Internal("a path pattern that is not a constant")));
         };
-        let (body, init) = self.body.view.const_init(*def).map_err(here)?;
-        let ty = body.ty(init).map_err(here)?;
-        Ok(self.const_def(*def, ty, at)?.same(v))
+        Ok(self.const_def(*def, at)?.same(v))
     }
 }

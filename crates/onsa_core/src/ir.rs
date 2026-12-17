@@ -491,6 +491,10 @@ pub struct Module {
     pub types: Vec<TypeDef>,
     pub consts: Vec<ConstDef>,
     pub values: crate::values::Values,
+    /// Constants with one value per declaration, including numeric `@param` keys.
+    pub const_ids: HashMap<DefId, ConstId>,
+    /// Source declarations of named types, before mangling.
+    pub type_decls: HashMap<TypeId, DefId>,
     /// Root values from earlier rounds, indexed after monomorphization.
     pub given: BTreeMap<ConstId, u32>,
     pub fns: Vec<FnDef>,

@@ -315,12 +315,12 @@ fn the_runner_reports_the_failure_of_every_stage() {
 
 /// Structs `S0` to `S{n}`, each holding the next, and `const`s that read
 /// each other, each writing up to 100 levels of the value of `C0`: a value
-/// `n + 1` structs deep, past `CORE_DEPTH_LIMIT`. `folded`: each `const`
-/// after the one it reads, so the check folds the value of `C0`; else before,
+/// `n + 1` structs deep, past `CORE_DEPTH_LIMIT`. `direct`: each `const`
+/// after the one it reads, with a literal for `C0`. Otherwise it comes first,
 /// and `C0` passes its value through a call. Lowering writes the initializer
 /// of each alone, and the build-time evaluation its value
 /// (`onsa_interp::consts::evaluate`).
-fn const_chain(n: usize, folded: bool) -> String {
+fn const_chain(n: usize, direct: bool) -> String {
     let mut s: String = (0..n).map(|i| format!("pub struct S{i} {{\n  a: S{},\n}}\n", i + 1)).collect();
     s += &format!("pub struct S{n} {{\n  b: U32,\n}}\nfn pass(x: S0) -> S0 {{\n  x\n}}\n");
     let (mut i, mut consts) = (0, Vec::new());
@@ -329,11 +329,11 @@ fn const_chain(n: usize, folded: bool) -> String {
         let open: String = (i..end).map(|j| format!("S{j} {{ a: ")).collect();
         let inner = if end == n { format!("S{n} {{ b: 7 }}") } else { format!("C{}", k + 1) };
         let value = format!("{open}{inner}{}", " }".repeat(end - i));
-        let value = if k == 0 && !folded { format!("pass({value})") } else { value };
+        let value = if k == 0 && !direct { format!("pass({value})") } else { value };
         consts.push(format!("pub const C{k}: S{i} = {value}\n"));
         i = end;
     }
-    if folded {
+    if direct {
         consts.reverse();
     }
     s + &consts.concat() + "@export\npub fn get() -> U32 {\n  let _ = C0\n  7\n}\n"
@@ -408,10 +408,10 @@ fn a_deep_initial_value_does_not_hide_an_e0200() {
 #[test]
 fn a_value_the_build_evaluates_nests_to_the_limit_of_the_interpreter() {
     let n = onsa_interp::VALUE_DEPTH_LIMIT as usize;
-    for folded in [false, true] {
-        assert_eq!(lowered(const_chain(n - 1, folded), true).0, "", "folded: {folded}");
-        let past = lowered(const_chain(n, folded), true).0;
-        assert!(past.contains(&format!("value depth {} exceeds", n + 1)), "folded: {folded}: {past}");
+    for direct in [false, true] {
+        assert_eq!(lowered(const_chain(n - 1, direct), true).0, "", "direct: {direct}");
+        let past = lowered(const_chain(n, direct), true).0;
+        assert!(past.contains(&format!("value depth {} exceeds", n + 1)), "direct: {direct}: {past}");
     }
 }
 

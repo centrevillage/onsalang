@@ -4,7 +4,6 @@ use onsa_diag::Code;
 
 use crate::Analysis;
 use crate::body::{LocalKind, Target};
-use crate::consteval::ConstValue;
 use crate::tests::{check, check_after, codes_of as codes};
 use crate::ty::{FloatKind, IntKind, Len, Ty};
 
@@ -103,9 +102,6 @@ fn float_literal_ranges() {
     assert_eq!(codes("pub fn f() -> F32 {\n  let a = 1.0e40\n  let b: F32 = a\n  b\n}\n"), vec![Code::E0408]);
     assert_eq!(codes("const A: F32 = 1e60\npub fn f() -> F32 {\n  A\n}\n"), vec![Code::E0408]);
     assert_eq!(codes("const A: F32 = -1e-60\npub fn f() -> F32 {\n  A\n}\n"), vec![Code::E0408]);
-    // R-20: the value of a `const` is the literal rounded once to its type.
-    let a = ok("pub const K: F32 = 1.0000000596046447753906250001\n");
-    assert_eq!(a.const_values[&def(&a, "K")], ConstValue::Float(f64::from(1.000_000_1_f32)));
 }
 
 #[test]
@@ -800,17 +796,7 @@ fn borrow_bindings_are_flagged() {
 }
 
 #[test]
-fn const_values() {
-    let a = ok(
-        "const N: U32 = 8\nconst NEG: I32 = -3\nconst T: [F32; 2] = [1.0, 2.0]\npub struct P { x: F32, y: F32 }\nconst O: P = P { y: 2.0, x: 1.0 }\nconst B: Bool = true\n",
-    );
-    assert_eq!(a.const_values[&def(&a, "N")], ConstValue::Int(8));
-    assert_eq!(a.const_values[&def(&a, "NEG")], ConstValue::Int(-3));
-    assert_eq!(a.const_values[&def(&a, "T")], ConstValue::Array(vec![ConstValue::Float(1.0), ConstValue::Float(2.0)]));
-    assert_eq!(a.const_values[&def(&a, "O")], ConstValue::Struct(vec![ConstValue::Float(1.0), ConstValue::Float(2.0)]));
-    assert_eq!(a.const_values[&def(&a, "B")], ConstValue::Bool(true));
-    let a = ok("const S: [F32; 4] = make()\npub fn make() -> [F32; 4] { [0.0; 4] }\n");
-    assert!(!a.const_values.contains_key(&def(&a, "S")));
+fn const_initializer_type_mismatch() {
     assert_eq!(codes("const X: U32 = 1.0\n"), vec![Code::E0401]);
 }
 

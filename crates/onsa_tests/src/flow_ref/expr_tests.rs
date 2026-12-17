@@ -5,9 +5,9 @@
 
 use onsa_driver::{Analyzed, Loaded, PackageInput, analyze_loaded};
 use onsa_sema::ty::FloatKind;
-use onsa_sema::{ConstValue, DefId, DefKind, Target, Ty};
+use onsa_sema::{DefId, DefKind, Ty};
 
-use super::expr::{Eval, Frame, LIMITS, Limits, Stop, from_const};
+use super::expr::{Eval, Frame, LIMITS, Limits, Stop};
 use super::scalar::{Fault, PanicKind};
 use super::sema_view::{Body, Stage, View, input_stage};
 use super::value::{IntKind, Value};
@@ -40,7 +40,7 @@ pub(super) fn def_named(a: &Analyzed, name: &str) -> DefId {
         .expect("a declaration of the name")
 }
 
-/// The values of the initializers of the constants `names`, evaluated by the evaluator (not read from the table).
+/// The values of the initializers of the constants `names`, evaluated by the evaluator.
 pub(super) fn consts(src: &str, names: &'static [&'static str]) -> Vec<Eval> {
     consts_with(src, names, || LIMITS)
 }
@@ -184,7 +184,6 @@ const V_PI: F32 = F32.PI
         Value::F32(100.0),
         Value::int(IntKind::I64, 100),
         i32v(101),
-        // `V_A` is 25 and has no value in the checker's table (`*` is not evaluated there): its initializer is.
         i32v(26),
         i32v(27),
         // `F32.INFINITY` is `1.0 / 0.0` in std, and §3.4: a non-zero number over 0 is an infinity of its sign.
@@ -203,25 +202,9 @@ const V_PI: F32 = F32.PI
 }
 
 #[test]
-fn the_value_of_the_table_and_the_initializer_are_the_same_value() {
-    // `F32.PI` has a row in the checker's table, and its initializer is a literal: the evaluator reads
-    // the row for the name and evaluates the literal for the same constant, and they agree.
-    let src = "const V_PI: F32 = F32.PI\nconst V_BIG: I64 = 9000000000000000000";
-    let (by_row, by_init, big_row, big_init) = with_checked(src, true, |a| {
-        let view = View::new(a);
-        let (body, init) = view.const_init(def_named(a, "V_PI")).unwrap();
-        let by_row = Frame::new(body).eval(init);
-        let Target::Const { def, .. } = body.target(init).unwrap() else { panic!("a const name") };
-        assert!(view.const_value(*def).is_some(), "F32.PI has a row");
-        let (std_body, std_init) = view.const_init(*def).unwrap();
-        let by_init = Frame::new(std_body).eval(std_init);
-        let (big, big_expr) = view.const_init(def_named(a, "V_BIG")).unwrap();
-        (by_row, by_init, Frame::new(big).eval(big_expr), view.const_value(def_named(a, "V_BIG")).is_some())
-    });
-    assert!(is(&by_row, &Value::F32(f32::from_bits(0x4049_0FDB))), "{by_row:?}");
-    assert!(is(&by_init, &Value::F32(f32::from_bits(0x4049_0FDB))), "{by_init:?}");
-    assert!(is(&big_row, &Value::int(IntKind::I64, 9_000_000_000_000_000_000)), "{big_row:?}");
-    assert!(big_init, "an integer literal has a row");
+fn large_integer_initializer() {
+    let got = consts("const V_BIG: I64 = 9000000000000000000", &["V_BIG"]);
+    assert!(is(&got[0], &Value::int(IntKind::I64, 9_000_000_000_000_000_000)), "{got:?}");
 }
 
 #[test]
@@ -430,7 +413,6 @@ fn chain_of_constants(n: u32) -> String {
 fn a_chain_of_constants_is_followed_to_the_limit_of_the_evaluator_and_not_past_it() {
     // The limit of the evaluator is 256 constants that read constants, not a limit of the spec: the chain of 256
     // has its value, and the one that is a constant longer stops with `Unavailable`, not with a wrong value.
-    // (`1 + 0` has no row in the table of the checker, so each constant is evaluated here, not read.)
     let src = chain_of_constants(257);
     let names: &'static [&'static str] = &["C1", "C128", "C255", "C256", "C257"];
     let got = consts(&src, names);
@@ -480,37 +462,6 @@ fn a_scalar_value_does_not_agree_with_a_type_that_is_not_a_scalar() {
             }
         }
     });
-}
-
-#[test]
-fn a_constant_of_the_table_is_read_as_the_type_says() {
-    with_checked("", true, |a| scalar_rows(View::new(a)));
-}
-
-fn scalar_rows(view: View) {
-    use IntKind::*;
-    let f32t = Ty::Float(FloatKind::F32);
-    let read = |c: ConstValue, ty: &Ty| from_const(view, &c, ty).expect("a value of the table");
-    assert!(read(ConstValue::Int(-5), &Ty::Int(I16)).same(&Value::int(I16, -5)));
-    assert!(read(ConstValue::Int(255), &Ty::Int(U8)).same(&Value::int(U8, 255)));
-    assert!(read(ConstValue::Bool(true), &Ty::Bool).same(&Value::Bool(true)));
-    assert!(read(ConstValue::Bool(false), &Ty::Bool).same(&Value::Bool(false)));
-    assert!(read(ConstValue::Char('é'), &Ty::Char).same(&Value::Char('é')));
-    assert!(read(ConstValue::Unit, &Ty::Unit).same(&Value::Unit));
-    // A float of the table is held exactly: an `F64` keeps all its bits, an `F32` is the value of that width.
-    assert!(read(ConstValue::Float(0.1), &Ty::Float(FloatKind::F64)).same(&Value::F64(0.1)));
-    assert!(read(ConstValue::Float(f64::from(0.1f32)), &f32t).same(&Value::F32(0.1)));
-    assert!(read(ConstValue::Float(-0.0), &f32t).same(&Value::F32(-0.0)));
-    // A value of another kind than the type is not read as one: the table and the type must agree.
-    for (c, ty) in [
-        (ConstValue::Bool(true), Ty::Int(I32)),
-        (ConstValue::Int(1), Ty::Bool),
-        (ConstValue::Char('a'), Ty::Unit),
-        (ConstValue::Unit, Ty::Char),
-        (ConstValue::Float(1.0), Ty::Int(I32)),
-    ] {
-        assert!(matches!(from_const(view, &c, &ty), Err(Fault::Unavailable(_))), "{c:?} as {ty:?}");
-    }
 }
 
 #[test]

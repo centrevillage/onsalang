@@ -547,6 +547,12 @@ mod tests {
             }
             assert_eq!(spans, errors, "{src}");
         }
+        // The numbers of the text are in the form of `Show` (§6.3).
+        let src = "flow f(@param(min: 1.0e300, max: 1.0e20, default: 2.0) x: F64 at block) -> F64 at sample { x }";
+        let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+        let ds = check_loaded(&mut loaded).unwrap().diagnostics;
+        let text = "`@param` `min` (1.0e300) must be less than `max` (100000000000000000000.0) (§11.7)";
+        assert_eq!(ds.iter().map(|d| d.message.as_str()).collect::<Vec<_>>(), [text]);
     }
 
     #[test]
@@ -572,15 +578,21 @@ mod tests {
     }
 
     #[test]
-    fn interface_keeps_independent_param_values() {
-        let src = "pub fn n(s: Str) -> U32 { s.len() }\npub flow f(@param(default: 2 + 2) x: I32 at block) -> I32 at sample { x }";
+    fn interface_keeps_independent_values() {
+        let src = "pub fn n(s: Str) -> U32 { s.len() }
+pub const LOST: U32 = n(\"abc\")
+pub const KEEP: U32 = 2 + 3
+pub flow f(@param(default: 2 + 2) x: I32 at block) -> I32 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let a = analyze_loaded(&mut loaded).unwrap();
         let c = check_analyzed_with(&loaded.sources, &a, |a| lower_for_check(a, Purpose::Interface)).unwrap();
         assert!(c.core().is_none());
         assert_eq!(c.diagnostics()[0].code, onsa_diag::Code::E0200);
         let iface = checked_interface(&a, &c).unwrap();
-        assert!(render_text(&iface).contains("@param(default: 4)"));
+        let text = render_text(&iface);
+        assert!(text.contains("@param(default: 4)"));
+        assert!(text.lines().any(|s| s == "pub const KEEP: U32 = 5"));
+        assert!(text.lines().any(|s| s == "pub const LOST: U32"));
     }
 
     #[test]

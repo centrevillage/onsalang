@@ -2,9 +2,9 @@
 //! `const` or the body of a flow is evaluated, and the value (or the panic and its position) is compared with the one
 //! worked out by hand from §2.4, §3.5, §4.4, §7, §9.2 and §11.2. A source that the check rules out is not evaluated.
 
-use onsa_sema::{ConstValue, DefKind, Ty};
+use onsa_sema::{DefKind, Ty};
 
-use super::expr::{Eval, Frame, Stop, from_const};
+use super::expr::{Eval, Frame, Stop};
 use super::expr_tests::{consts, def_named, flow, i32v, is, panic_at, with_checked};
 use super::scalar::{Fault, PanicKind};
 use super::sema_view::View;
@@ -508,7 +508,7 @@ const OW2: W2[I32] = W2 { a: None }
 }
 
 #[test]
-fn a_row_of_the_table_that_is_an_aggregate_is_read_as_the_type_says_or_the_initializer_is_evaluated() {
+fn aggregate_initializers_and_reads() {
     let src = "
 struct P { x: F32, y: F32 }
 const T: (I32, F32) = (1, 2.0)
@@ -519,31 +519,9 @@ const X: [I32; 2] = [1 + 1, 2]
 ";
     with_checked(src, true, |a| {
         let view = View::new(a);
-        let ty = |name: &str| {
-            let (body, init) = view.const_init(def_named(a, name)).expect("a const");
-            body.ty(init).expect("a type").clone()
-        };
-        // The table has a row for each of the first four, and none for `X` (`1 + 1` is not evaluated there).
-        let has = |n: &str| view.const_value(def_named(a, n)).is_some();
-        assert!([has("T"), has("A"), has("S"), has("WT"), has("X")] == [true, true, true, true, false]);
-        // A tuple and an array (nested) are read from the row.
-        let read = |c: ConstValue, name: &str| from_const(view, &c, &ty(name));
-        let row = |name: &str| view.const_value(def_named(a, name)).expect("a row").clone();
-        assert!(read(row("T"), "T").is_ok_and(|v| v.same(&tup(vec![i32v(1), f(2.0)]))));
-        let want = arr(vec![arr(ints(&[1, 2])), arr(ints(&[3, 4]))]);
-        assert!(read(row("A"), "A").is_ok_and(|v| v.same(&want)));
-        // The arity of a tuple and the length of an array are those of the type, else `Unavailable`.
-        let short = ConstValue::Tuple(vec![ConstValue::Int(1)]);
-        assert!(matches!(read(short, "T"), Err(Fault::Unavailable(_))));
-        let long = ConstValue::Array(vec![ConstValue::Int(1); 3]);
-        assert!(matches!(read(long, "X"), Err(Fault::Unavailable(_))));
-        let bad = ConstValue::Array(vec![ConstValue::Int(1), ConstValue::Bool(true)]);
-        assert!(matches!(read(bad, "X"), Err(Fault::Unavailable(_))));
-        // A struct (alone, or in a tuple) is not read from the row: the name of the constant still has its value,
-        // by the initializer evaluated here.
-        assert!(matches!(read(row("S"), "S"), Err(Fault::Unavailable(_))));
-        assert!(matches!(read(row("WT"), "WT"), Err(Fault::Unavailable(_))));
         for (name, want) in [
+            ("T", tup(vec![i32v(1), f(2.0)])),
+            ("A", arr(vec![arr(ints(&[1, 2])), arr(ints(&[3, 4]))])),
             ("S", st(vec![f(1.0), f(2.0)])),
             ("WT", tup(vec![st(vec![f(1.0), f(2.0)]), i32v(3)])),
             ("X", arr(ints(&[2, 2]))),

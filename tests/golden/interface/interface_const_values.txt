@@ -1,0 +1,126 @@
+package interface_const_values
+
+module interface_const_values
+
+pub type Level = F32
+
+pub enum Mode  // Copy; size 1, align 1
+  Off
+  On
+
+pub enum Sh[T]
+  A
+  B(T)
+  C(Option[T])
+
+pub struct Mixed  // Copy; size 8, align 4
+  a: U32  // offset 0
+  priv b: F32  // offset 4
+
+pub struct W[T]
+  v: T
+
+impl Mixed
+  pub const ORIGIN: Mixed = Mixed { a: 0, b: 0.0 }
+
+impl[T] W[T]
+  pub const K: U32
+
+fn twice(x: U32) -> U32
+
+fn sq(x: F32) -> F32
+
+pub const F1: F64 = 100000000000000000000.0
+
+pub const F2: F64 = 1.0e21
+
+pub const F3: F64 = 0.00001
+
+pub const F4: F64 = 0.0000001
+
+pub const F5: F64 = 9.999999999999998e-8
+
+pub const F6: F64 = 5.0e-324
+
+pub const F7: F64 = -0.0
+
+pub const F8: F32 = 0.1
+
+pub const F9: F32 = 0.0000001
+
+pub const F10: F32 = 3.4028235e38
+
+pub const NAN1: F64 = NaN
+
+pub const INF1: F64 = inf
+
+pub const INF2: F64 = -inf
+
+pub const C2: F64 = 999999999999999900000.0
+
+pub const C3: F64 = 0.30000000000000004
+
+pub const C4: F32 = 0.3
+
+pub const CALL: U32 = 42
+
+pub const PICK: U32 = 1
+
+pub const ARM: U32 = 100
+
+pub const LV: F32 = 0.5
+
+pub const LATER: U32 = 21
+
+pub const CH: [Char; 4] = ['a', '\n', '\\', '\'']
+
+pub const UN: () = ()
+
+pub const PAIR: (F32, F64) = (0.3, 0.30000000000000004)
+
+pub const EMPTY: [F32; 0] = []
+
+pub const SAME: [U32; 3] = [21, 21, 21]
+
+pub const DIFF: [F32; 3] = [0.3, 0.33333334, 16777216.0]
+
+pub const O3: Option[Option[U32]] = Some(None)
+
+pub const R2: Result[U32, Mode] = Err(Mode.On)
+
+pub const OA: [Option[F32]; 2] = [Some(0.3), None]
+
+pub const E2: Sh[F32] = Sh.B(0.5)
+
+pub const E4: Sh[Sh[F32]] = Sh.B(Sh.C(None))
+
+pub const MX: Mixed = Mixed { a: 1, b: 2.5 }
+
+pub const WG: W[F64] = W { v: 0.30000000000000004 }
+
+pub struct Nil  // Copy; size 1, align 1
+
+pub const NI: Nil = Nil {}
+
+pub const FN: fn(F32) -> F32
+
+pub const OP: W[fn(F32) -> F32]
+
+pub flow float_text(
+  x: F64 at sample,
+  @param(min: 1.0e-8, max: 100000000000000000000.0, default: 0.0000001, step: 0.00001)
+  level: F64 at block,
+) -> F64 at sample
+  pub struct float_text.State  // Affine; size 16, bulk 0, align 8
+    level: 8 bytes, align 8, fast  // offset 0
+    _poisoned: 1 bytes, align 1, fast  // offset 8
+    _initialized: 1 bytes, align 1, fast  // offset 9
+  pub struct float_text.Params  // Copy; size 8, align 8
+    level: F64  // offset 0
+  pub struct float_text.Rendered  // Affine
+    out: Buf[F64]
+  pub fn float_text.init(sample_rate: F32) -> float_text.State
+  pub rt fn float_text.reset(inout s: float_text.State)
+  pub rt fn float_text.process(inout s: float_text.State, params: float_text.Params, input: Span[F64], inout output: Span[F64])
+  pub rt fn float_text.process_inplace(inout s: float_text.State, params: float_text.Params, inout output: Span[F64])
+  pub fn float_text.render(params: float_text.Params, input: Span[F64], sample_rate: F32) -> float_text.Rendered uses {Alloc}

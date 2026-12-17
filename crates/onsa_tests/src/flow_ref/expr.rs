@@ -12,17 +12,17 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use onsa_diag::Span;
-use onsa_sema::ty::{FloatKind, Len};
-use onsa_sema::{ConstValue, DefId, LocalId, Target, Ty};
+use onsa_sema::ty::FloatKind;
+use onsa_sema::{DefId, LocalId, Target, Ty};
 use onsa_syntax::ast::{BinOp, Block, CallKind, ExprId, ExprKind, Lit, PatId, StmtKind, UnOp};
 use onsa_syntax::{FloatWidth, float_value};
 
 use super::flow::Clock;
 use super::host::FnHost;
 use super::scalar::{Bin, Fault, Un, binary, cast, unary};
-use super::sema_view::{Body, View};
+use super::sema_view::Body;
 use super::state::Run;
-use super::value::{Scalar, Value, sum_places};
+use super::value::{Scalar, Value};
 
 /// A fault and where it came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ const CHAIN: u32 = 256;
 
 /// What the evaluator does not go past, and stops with `Unavailable` at (the spec has none of them): the stack kept
 /// back (`onsa_diag::stack::remaining`, read at each `eval`; a thread that is not a command thread has no guard) and
-/// the places a value that `[e; N]` makes or a row of a constant gives holds ([`Value::places`]). A test gives smaller
+/// the places a value that `[e; N]` makes holds ([`Value::places`]). A test gives smaller
 /// ones, so that it does not have to build or to nest a lot.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -57,7 +57,7 @@ pub struct Limits {
 pub const LIMITS: Limits = Limits { reserve: 4 << 20, most: 1 << 20 };
 
 impl Limits {
-    /// Does the evaluator hold this many places? The one judgment of the limit (a row of a constant, `[e; N]`, an array of the default, the replicas of a
+    /// Does the evaluator hold this many places? The one judgment of the limit (`[e; N]`, an array of the default, the replicas of a
     /// `par~` and their values, the places of a tree).
     pub fn holds(self, places: usize) -> bool {
         places <= self.most
@@ -356,28 +356,15 @@ impl<'a> Frame<'a> {
         let here = |fault| Stop { fault, at };
         match self.body.target(e).map_err(here)? {
             Target::Local(l) => self.locals.get(l).cloned().ok_or(here(Fault::Internal("a local with no value"))),
-            Target::Const { def, .. } => self.constant(e, *def, at),
+            Target::Const { def, .. } => self.const_def(*def, at),
             Target::Variant { index, .. } => Ok(Value::Enum { tag: *index, fields: vec![] }),
             _ => Err(here(Fault::Internal("a name that is not a value"))),
         }
     }
 
-    /// The value the checker worked out, else the initializer evaluated here (`F32.INFINITY` is `1.0 / 0.0`).
-    fn constant(&mut self, e: ExprId, def: DefId, at: Span) -> Eval {
-        let ty = self.body.ty(e).map_err(|fault| Stop { fault, at })?;
-        self.const_def(def, ty, at)
-    }
-
-    /// The constant `def` of the type `ty`: the row of the table when it reads as the type (an aggregate of a form
-    /// it cannot read falls to the initializer, which is evaluated here).
-    pub(super) fn const_def(&mut self, def: DefId, ty: &Ty, at: Span) -> Eval {
+    /// Evaluate the initializer in its own frame.
+    pub(super) fn const_def(&mut self, def: DefId, at: Span) -> Eval {
         let here = |fault| Stop { fault, at };
-        if let Some(c) = self.body.view.const_value(def).filter(|c| self.limits.holds(places(c))) {
-            match from_const(self.body.view, c, ty) {
-                Err(Fault::Unavailable(_)) => {}
-                v => return v.map_err(here),
-            }
-        }
         if self.chain >= CHAIN {
             return Err(here(Fault::Unavailable("constants that read constants too deep")));
         }
@@ -389,31 +376,4 @@ impl<'a> Frame<'a> {
         self.host = inner.host.take();
         value
     }
-}
-
-/// The places a row holds, as [`Value::places`] counts them.
-fn places(c: &ConstValue) -> usize {
-    match c {
-        ConstValue::Array(cs) | ConstValue::Tuple(cs) | ConstValue::Struct(cs) => sum_places(cs.iter().map(places)),
-        _ => 1,
-    }
-}
-
-/// A value of the checker's table, as the type says. The rows of tuples and arrays are read; a struct (its field
-/// types may be arguments of the type) is not: `Unavailable`.
-pub(super) fn from_const(view: View, c: &ConstValue, ty: &Ty) -> Result<Value, Fault> {
-    Ok(match (c, ty) {
-        (ConstValue::Tuple(cs), Ty::Tuple(ts)) if cs.len() == ts.len() => {
-            Value::tuple(cs.iter().zip(ts).map(|(c, t)| from_const(view, c, view.ty(*t))).collect::<Result<_, _>>()?)
-        }
-        (ConstValue::Array(cs), Ty::Array(t, Len::Const(n))) if cs.len() == *n as usize => {
-            Value::Array(cs.iter().map(|c| from_const(view, c, view.ty(*t))).collect::<Result<_, _>>()?)
-        }
-        (ConstValue::Int(v), Ty::Int(k)) => Value::int(*k, *v),
-        (ConstValue::Float(x), Ty::Float(k)) => Value::float(*k, *x),
-        (ConstValue::Bool(b), Ty::Bool) => Value::Bool(*b),
-        (ConstValue::Char(c), Ty::Char) => Value::Char(*c),
-        (ConstValue::Unit, Ty::Unit) => Value::Unit,
-        _ => return Err(Fault::Unavailable("a constant of a form the table does not give as the type says")),
-    })
 }

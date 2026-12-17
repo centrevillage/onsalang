@@ -1,0 +1,100 @@
+// onsa.toml
+// [test]
+// spec = ["§18.2", "§6.3", "§6.6", "§4.4", "§4.5", "§2.4"]
+// golden = ["interface"]
+
+// W9-14 D3/t, S-920, S-1120, S-1356, R-616 (§18.2: `onsa interface` shows a `const`, an associated constant and a field default as the value that was evaluated, a float as `Show` (§6.3), a compound value as an Onsa expression;
+// none is shown for a function value or for the associated constant of an `impl` with a parameter). Worked out by hand: F64 uses the exponent from 1.0e21 up and below 1.0e-7 (9.999999999999998e-8 and 1.0e21 - 131072.0 are the doubles just under them),
+// a computed value keeps its own type (F32 0.1 + 0.2 is 0.3, F64 0.30000000000000004; F32 1.0 / 3.0 is 0.33333334; F32.MAX is 3.4028235e38). The size of an enum with a payload is not in the spec, so that enum is generic; the Char escapes are the ones the spec forces; the field defaults are in derive/field_default_interface.onsa; the flow `float_text` is the `@param` values (R-616).
+
+pub type Level = F32
+
+pub enum Mode {
+  Off,
+  On,
+}
+
+pub enum Sh[T] {
+  A,
+  B(T),
+  C(Option[T]),
+}
+
+pub struct Mixed {
+  a: U32,
+  priv b: F32,
+}
+
+pub struct W[T] {
+  v: T,
+}
+
+impl Mixed {
+  pub const ORIGIN: Mixed = Mixed { a: 0, b: 0.0 }
+}
+
+impl[T] W[T] {
+  pub const K: U32 = 4
+}
+
+fn twice(x: U32) -> U32 {
+  x * 2
+}
+
+fn sq(x: F32) -> F32 {
+  x * x
+}
+
+pub const F1: F64 = 1.0e20
+pub const F2: F64 = 1.0e21
+pub const F3: F64 = 0.00001
+pub const F4: F64 = 1.0e-7
+pub const F5: F64 = 9.999999999999998e-8
+pub const F6: F64 = 5.0e-324
+pub const F7: F64 = -0.0
+pub const F8: F32 = 0.1
+pub const F9: F32 = 1.0e-7
+pub const F10: F32 = F32.MAX
+pub const NAN1: F64 = F64.NAN
+pub const INF1: F64 = F64.INFINITY
+pub const INF2: F64 = -F64.INFINITY
+
+pub const C2: F64 = 1.0e21 - 131072.0
+pub const C3: F64 = 0.1 + 0.2
+pub const C4: F32 = 0.1 + 0.2
+
+pub const CALL: U32 = twice(LATER)
+pub const PICK: U32 = if LATER > 20 { 1 } else { 2 }
+pub const ARM: U32 = match LATER { 21 => 100, _ => 0 }
+pub const LV: Level = 0.5
+pub const LATER: U32 = 21
+
+pub const CH: [Char; 4] = ['a', '\n', '\\', '\'']
+pub const UN: () = ()
+pub const PAIR: (F32, F64) = (0.1 + 0.2, 0.1 + 0.2)
+pub const EMPTY: [F32; 0] = []
+pub const SAME: [U32; 3] = [LATER; 3]
+pub const DIFF: [F32; 3] = [0.1 + 0.2, 1.0 / 3.0, 16777216.0 + 1.0]
+
+pub const O3: Option[Option[U32]] = Some(None)
+pub const R2: Result[U32, Mode] = Err(Mode.On)
+pub const OA: [Option[F32]; 2] = [Some(0.1 + 0.2), None]
+
+pub const E2: Sh[F32] = Sh.B(0.5)
+pub const E4: Sh[Sh[F32]] = Sh.B(Sh.C(None))
+
+pub const MX: Mixed = Mixed { a: 1, b: 2.5 }
+pub const WG: W[F64] = W { v: 0.1 + 0.2 }
+pub struct Nil {}
+pub const NI: Nil = Nil {}
+
+pub const FN: fn(F32) -> F32 = sq
+pub const OP: W[fn(F32) -> F32] = W { v: sq }
+
+pub flow float_text(
+  x: F64 at sample,
+  @param(min: 1.0e-8, max: 1.0e21 / 10.0, default: 1.0e-7, step: 0.00001)
+  level: F64 at block,
+) -> F64 at sample {
+  x * level
+}

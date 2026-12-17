@@ -1,5 +1,5 @@
 //! The tables of the bodies of an analysis ([`Analysis::bodies`],
-//! `Analysis::names`, [`Analysis::const_values`]) in two layers (W9-10):
+//! `Analysis::names`) in two layers (W9-10):
 //! std's, made by the base ([`crate::Base`]) and shared with each analysis
 //! that continues it, a chunk of each module read back when first read; and
 //! the layer the stages write, all of a fresh analysis. The defs before the
@@ -16,18 +16,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::chunk::Chunk;
 use crate::names::body::BodyNames;
-use crate::{Analysis, BaseError, BodyInfo, ConstValue, DefId, ModId};
+use crate::{Analysis, BaseError, BodyInfo, DefId, ModId};
 
-/// The entries of the three tables of the defs of a module, each in the
+/// The entries of the two tables of the defs of a module, each in the
 /// order of the defs: a chunk of std's layer.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct ModTables {
     bodies: Vec<(DefId, BodyInfo)>,
     names: Vec<(DefId, BodyNames)>,
-    const_values: Vec<(DefId, ConstValue)>,
 }
 
-/// std's layer of the three tables: the module of each def of std, and the
+/// std's layer of the two tables: the module of each def of std, and the
 /// chunk of each module ([`ModId`]).
 pub(crate) struct StdTables {
     of: Vec<ModId>,
@@ -43,10 +42,6 @@ fn bodies(t: &ModTables) -> &[(DefId, BodyInfo)] {
 
 fn names(t: &ModTables) -> &[(DefId, BodyNames)] {
     &t.names
-}
-
-fn const_values(t: &ModTables) -> &[(DefId, ConstValue)] {
-    &t.const_values
 }
 
 /// A table of the defs of an analysis in two layers (the head of this
@@ -165,7 +160,7 @@ impl StdTables {
 }
 
 impl Analysis {
-    /// Move the three tables into std's layer (of a base, [`crate::Base::new`]):
+    /// Move the two tables into std's layer (of a base, [`crate::Base::new`]):
     /// a chunk of each module, there from the start.
     pub(crate) fn share_tables(&mut self) {
         let of: Vec<ModId> = self.defs.iter().map(|d| d.module).collect();
@@ -173,11 +168,9 @@ impl Analysis {
         let at = |d: DefId| of[d.0 as usize].0 as usize;
         self.bodies.new.drain().for_each(|(d, v)| mods[at(d)].bodies.push((d, v)));
         self.names.new.drain().for_each(|(d, v)| mods[at(d)].names.push((d, v)));
-        self.const_values.new.drain().for_each(|(d, v)| mods[at(d)].const_values.push((d, v)));
         for m in &mut mods {
             m.bodies.sort_unstable_by_key(|e| e.0);
             m.names.sort_unstable_by_key(|e| e.0);
-            m.const_values.sort_unstable_by_key(|e| e.0);
         }
         self.attach(StdTables { of, chunks: mods.into_iter().map(Chunk::new).collect() });
     }
@@ -197,8 +190,7 @@ impl Analysis {
     fn attach(&mut self, std: StdTables) {
         let std = Arc::new(std);
         self.bodies.std = Some((std.clone(), bodies));
-        self.names.std = Some((std.clone(), names));
-        self.const_values.std = Some((std, const_values));
+        self.names.std = Some((std, names));
     }
 
     /// std's layer, of a base.

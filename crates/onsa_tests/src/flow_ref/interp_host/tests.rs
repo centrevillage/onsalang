@@ -304,6 +304,8 @@ fn small_module() -> Module {
         ],
         consts: vec![],
         values: Default::default(),
+        const_ids: Default::default(),
+        type_decls: Default::default(),
         given: Default::default(),
         fns: vec![],
         messages: vec![],

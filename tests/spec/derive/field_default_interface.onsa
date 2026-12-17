@@ -3,10 +3,12 @@
 // spec = ["§4.4", "§18.2", "§6.6"]
 // golden = ["interface"]
 
-// W5-22 U3/t, S-697, S-920 (spec §18.2: `onsa interface` writes "struct のフィールドの既定値(§4.4)"; "並べる struct の `priv` のフィールドは `priv` の語を付けて出す"; S-920: until the evaluation is rebuilt (W9-03) a default that the
-// compile-time evaluation folds is shown as `y: F32 = 0.0`, and one that it does not fold (`y: U32 = 1 + 2`, a call) is shown without a value, as `y: U32`, the same as a `const` is). The input of the
-// listing: the defaults that fold (a literal, a negative number, a read of a constant, `F32.ZERO`, a struct literal), the ones that do not (an operation, a call), a `priv` field of each kind, a field
-// without a default, and a generic struct. The copy in golden/interface/ is the implementer's.
+// W5-22 U3/t, W9-14 D3/t, S-697, S-920 (spec §18.2: `onsa interface` writes "struct のフィールドの既定値(§4.4)"; "並べる struct の `priv` のフィールドは `priv` の語を付けて出す"; "型パラメータか const パラメータを持つ struct の既定値は値を出さない").
+// The default of a field is shown as the value that the evaluation made, as a literal of its type (`y: F32 = 0.0`, `y: U32 = 3` for `1 + 2`, a call, an operation, a struct literal with `...`), a `priv` field too; the default of a struct with a type parameter
+// or a const parameter (`Generic`, `OfTheInstance`) is shown without a value, whether the expression reads the parameter or not. The input of the listing: the defaults that fold (a literal, a negative number, a read of a constant, `F32.ZERO`, a struct
+// literal), the ones that are computed (an operation, a call), a `priv` field of each kind, a field without a default, a generic struct, and a struct literal with `...` (as a constant, `PARTIAL`, and as a default, `Holder.r`; the fields it leaves
+// are filled by their defaults, so all the fields are shown). Worked out by hand: `double(2)` is 4, `SCALE * 2.0` is 4.0, the F32 sum 0.1 + 0.2 is 0.3 and the F64 quotient 1.0e21 / 10.0 is 100000000000000000000.0.
+// The layout of `Holder`: `r` is 12 bytes at 0, `s` is aligned to 8 (offset 16), `t` at 24, `u` at 28, the size 36 rounded to the alignment 8 is 40.
 
 pub const LIMIT: U32 = 16
 
@@ -53,3 +55,20 @@ pub struct OfTheInstance[const N: U32] {
   n: U32 = N,
   k: U32 = 4,
 }
+
+pub struct Rest {
+  a: U32 = 1 + 2,
+  b: F32 = 0.5,
+  c: U32,
+}
+
+pub struct Holder {
+  r: Rest = Rest { c: 5, ... },
+  s: F64 = 1.0e21 / 10.0,
+  t: F32 = 0.1 + 0.2,
+  u: [F32; 2] = [0.5, 0.1 + 0.2],
+}
+
+pub const PARTIAL: Rest = Rest { c: 9, ... }
+// Instances of the two generic structs: their declarations still show no value.
+pub const INST: (Generic[F32], OfTheInstance[2]) = (Generic { t: 0.5, ... }, OfTheInstance { d: [1, 2], ... })

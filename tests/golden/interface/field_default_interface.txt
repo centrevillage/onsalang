@@ -24,19 +24,34 @@ pub struct Folded  // Copy; size 40, align 4
   i: U32  // offset 36
 
 pub struct NotFolded  // Copy; size 24, align 4
-  a: U32  // offset 0
-  b: U32  // offset 4
-  c: F32  // offset 8
-  priv d: U32  // offset 12
+  a: U32 = 3  // offset 0
+  b: U32 = 4  // offset 4
+  c: F32 = 4.0  // offset 8
+  priv d: U32 = 3  // offset 12
   e: U32 = 7  // offset 16
   f: U32  // offset 20
 
 pub struct Generic[T]
   t: T
-  n: U32 = 4
+  n: U32
   priv m: U32
 
 pub struct OfTheInstance[const N: U32]
   d: [U8; N]
   n: U32
-  k: U32 = 4
+  k: U32
+
+pub struct Rest  // Copy; size 12, align 4
+  a: U32 = 3  // offset 0
+  b: F32 = 0.5  // offset 4
+  c: U32  // offset 8
+
+pub struct Holder  // Copy; size 40, align 8
+  r: Rest = Rest { a: 3, b: 0.5, c: 5 }  // offset 0
+  s: F64 = 100000000000000000000.0  // offset 16
+  t: F32 = 0.3  // offset 24
+  u: [F32; 2] = [0.5, 0.3]  // offset 28
+
+pub const PARTIAL: Rest = Rest { a: 3, b: 0.5, c: 9 }
+
+pub const INST: (Generic[F32], OfTheInstance[2]) = (Generic { t: 0.5, n: 4, m: 2 }, OfTheInstance { d: [1, 2], n: 2, k: 4 })

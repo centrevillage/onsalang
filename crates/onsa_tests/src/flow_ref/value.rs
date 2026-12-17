@@ -102,8 +102,7 @@ pub enum Shape {
     Given(Value),
 }
 
-/// The places of an aggregate: the sum of those of its parts, one when it has none (saturating: 10^12 places are a number). The one count (a value, a
-/// row of a constant and the default of a type are the three that have parts).
+/// The places of an aggregate: the sum of those of its parts, one when it has none (saturating: 10^12 places are a number).
 pub fn sum_places(parts: impl Iterator<Item = usize>) -> usize {
     parts.fold(0usize, usize::saturating_add).max(1)
 }

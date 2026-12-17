@@ -11,7 +11,7 @@ use onsa_sema::clock::{Clock, ClockName};
 use onsa_sema::def::{FieldDef, Fields, FlowDef, FlowFn, FlowInput, FlowTy, FnDef, StructDef, VariantDef};
 use onsa_sema::flow_names::{FlowBuiltin, Modifier};
 use onsa_sema::prim::PrimRow;
-use onsa_sema::{Analysis, BodyInfo, ConstValue, DefId, DefKind, LocalId, LocalInfo, LocalKind, ModId, Package};
+use onsa_sema::{Analysis, BodyInfo, DefId, DefKind, LocalId, LocalInfo, LocalKind, ModId, Package};
 use onsa_sema::{Target, Ty, TyId};
 use onsa_syntax::ast::{Ast, CallKind, ExprId, ExprKind, PatId, PatKind};
 
@@ -78,11 +78,6 @@ impl<'a> View<'a> {
             DefKind::Flow(f) => Ok(f),
             _ => need(None, "a name that is not a flow"),
         }
-    }
-
-    /// The value the checker worked out for a `const`; none for the ones it does not evaluate (`F32.NAN`).
-    pub fn const_value(self, def: DefId) -> Option<&'a ConstValue> {
-        self.analysis.const_values.get(&def)
     }
 
     /// The initializer of a `const` (or of the default of a field), with its body.

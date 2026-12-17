@@ -440,6 +440,11 @@ fn diagnose(mut lw: Lowerer, opts: &LowerOptions, flat: &[&Package]) -> Result<M
         return Err(LowerFailure::Diagnostics(diagnostics));
     }
     deep.map_err(|e| verify_failure(&lw.m, e))?;
+    // A field default or associated constant of a generic owner has a
+    // value per instance, never a single value for the interface (S-920).
+    lw.m.const_ids =
+        lw.const_ids.into_iter().filter_map(|((d, args), id)| args.is_empty().then_some((d, id))).collect();
+    lw.m.type_decls = lw.type_defs.into_iter().map(|(id, (d, _))| (id, d)).collect();
     Ok(lw.m)
 }
 

@@ -51,22 +51,16 @@ pub fn info(m: &Module, p: &Params) -> ParamInfo {
     ParamInfo { kind: p.kind, numbers, texts: p.texts.clone() }
 }
 
-/// Parameter roots survive even when the flow itself could not be lowered.
-pub fn roots(m: &Module) -> impl Iterator<Item = (DefId, ConstId)> + '_ {
-    (0..).zip(&m.consts).filter(|(_, c)| c.kind == crate::ConstKind::Param).map(|(i, c)| (c.decl, ConstId(i)))
-}
-
 /// Check only evaluated values, including those of independent units (§18.1).
 pub fn check(m: &Module, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
-    let ids: std::collections::HashMap<_, _> = roots(m).collect();
-    if ids.is_empty() {
+    if !m.consts.iter().any(|c| c.kind == crate::ConstKind::Param) {
         return;
     }
     for flow in defs.iter().filter_map(Def::as_flow) {
         for meta in flow.inputs.iter().filter_map(|i| i.param.as_ref()) {
             let mut p = Params { kind: meta.kind, numbers: Vec::new(), texts: Vec::new() };
             for v in &meta.values {
-                if let Some(&id) = v.def.and_then(|d| ids.get(&d)) {
+                if let Some(&id) = v.def.and_then(|d| m.const_ids.get(&d)) {
                     p.numbers.push((v.key, id));
                 } else if v.key == ParamKey::Scale {
                     p.texts.push((v.key, v.text.clone().expect("checked scale")));
@@ -95,7 +89,7 @@ fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &[Def], diagnostics: &mut
     // All permitted integers (through U32) are exact in f64. Keep F32's
     // shortest spelling for the diagnostic only, never for the comparison.
     let show = |x| match p.kind {
-        ParamKind::Float(k) => format!("{:?}", onsa_syntax::float_shown(x, k.width())),
+        ParamKind::Float(k) => onsa_syntax::show_float(x, k.width()),
         _ => x.to_string(),
     };
     let mut finite = |k: ParamKey| {
@@ -107,7 +101,7 @@ fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &[Def], diagnostics: &mut
         if x.is_finite() {
             Some(x)
         } else {
-            error(k, format!("`{}` must be finite, found {x}", k.name()));
+            error(k, format!("`{}` must be finite, found {}", k.name(), show(x)));
             None
         }
     };

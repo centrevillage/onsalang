@@ -50,6 +50,24 @@ pub fn kind_name(m: &Module, k: &TyKind) -> String {
     d.out
 }
 
+struct Interface<'a> {
+    name: &'a dyn Fn(DefId) -> Option<String>,
+    scalar: fn(Lit) -> String,
+}
+
+/// §18.2. The name is absent for the unqualified variants of Option and Result.
+/// A function anywhere in the value leaves just the declaration in the interface.
+pub fn interface_value(
+    m: &Module,
+    root: crate::values::ValueId,
+    name: &dyn Fn(DefId) -> Option<String>,
+    scalar: fn(Lit) -> String,
+) -> Option<String> {
+    let mut d = Dumper::new(m);
+    d.value(root, Some(Interface { name, scalar }))?;
+    Some(d.out)
+}
+
 struct Dumper<'a> {
     m: &'a Module,
     out: String,
@@ -235,7 +253,7 @@ impl<'a> Dumper<'a> {
                 Outcome::Deferred(d) => {
                     let _ = write!(self.out, "panic {:?}", self.m.messages[d.msg.0 as usize]);
                 }
-                Outcome::Value(v) => self.value(v),
+                Outcome::Value(v) => self.value(v, None).expect("all values have a Core dump"),
             },
         }
         self.out.push('\n');
@@ -243,14 +261,31 @@ impl<'a> Dumper<'a> {
 
     /// Resume a parent at its next field. Space follows depth, even for
     /// a large array, and a repeat visits its element just once.
-    fn value(&mut self, root: crate::values::ValueId) {
+    fn value(&mut self, root: crate::values::ValueId, interface: Option<Interface>) -> Option<()> {
         use crate::values::{ValueNode::*, literal};
         let m = self.m;
+        let type_name = |out: &mut String, id, suffix: &str| {
+            if let Some(fmt) = &interface {
+                let Some(name) = (fmt.name)(m.type_decls[&id]) else { return };
+                out.push_str(&name);
+            } else {
+                out.push_str(&m.ty(id).name);
+            }
+            out.push_str(suffix);
+        };
+        let scalar = |d: &mut Self, ty, bits| {
+            let l = literal(ty, bits);
+            match &interface {
+                Some(fmt) => d.out.push_str(&(fmt.scalar)(l)),
+                None => d.literal(ty, &l),
+            }
+        };
         let mut stack = vec![(root, 0)];
         while let Some((v, i)) = stack.pop() {
             let ty = m.values.ty(v);
             match *m.values.node(v) {
-                Scalar(b) => self.literal(ty, &literal(ty, b)),
+                Scalar(b) => scalar(self, ty, b),
+                Fn(_) if interface.is_some() => return None,
                 Fn(g) => {
                     self.out.push_str("fn ");
                     self.fn_name(g);
@@ -258,8 +293,16 @@ impl<'a> Dumper<'a> {
                 Repeat(x, n) => {
                     if i == 0 {
                         self.out.push('[');
-                        stack.push((v, 1));
+                        stack.push((v, self.out.len()));
                         stack.push((x, 0));
+                    } else if interface.is_some() {
+                        // SPEC-GAP(S-1356): print every element, reusing the first.
+                        let element = self.out[i..].to_owned();
+                        for _ in 1..n {
+                            self.out.push_str(", ");
+                            self.out.push_str(&element);
+                        }
+                        self.out.push(']');
                     } else {
                         let _ = write!(self.out, "; {n}]");
                     }
@@ -271,7 +314,7 @@ impl<'a> Dumper<'a> {
                         if j > 0 {
                             self.out.push_str(", ");
                         }
-                        self.literal(e, &literal(e, m.values.scalar(v, j)));
+                        scalar(self, e, m.values.scalar(v, j));
                     }
                     self.out.push(']');
                 }
@@ -279,15 +322,15 @@ impl<'a> Dumper<'a> {
                     let (open, close) = match *m.tys.kind(ty) {
                         TyKind::Struct(id) => {
                             if i == 0 {
-                                self.out.push_str(&m.ty(id).name);
+                                type_name(&mut self.out, id, "");
                             }
                             if xs.is_empty() { (" {", "}") } else { (" { ", " }") }
                         }
                         TyKind::Enum(id) => {
                             if i == 0 {
                                 let Variant(tag, _) = *m.values.node(v) else { unreachable!() };
-                                let _ =
-                                    write!(self.out, "{}.{}", m.ty(id).name, Self::variant_name(Some(m.ty(id)), tag));
+                                type_name(&mut self.out, id, ".");
+                                self.out.push_str(&Self::variant_name(Some(m.ty(id)), tag));
                                 if xs.is_empty() {
                                     continue;
                                 }
@@ -316,6 +359,7 @@ impl<'a> Dumper<'a> {
                 }
             }
         }
+        Some(())
     }
 
     fn fn_def(&mut self, f: &'a FnDef) {

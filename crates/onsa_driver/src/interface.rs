@@ -36,8 +36,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, ParamKey, ParamKind, ParamNumber};
-use onsa_sema::ty::Env;
-use onsa_sema::{Analysis, ConstValue, DefId, ModId, Ty, TyId};
+use onsa_sema::{Analysis, DefId, ModId, Ty, TyId};
 use onsa_syntax::ast::{Mode, Vis};
 use serde::Serialize;
 
@@ -145,9 +144,8 @@ pub struct FieldIface {
     pub vis: String,
     pub ty: String,
     pub offset: Option<u32>,
-    /// The value of its default (§4.4) when the compile-time evaluation
-    /// folds it (S-920): none of a default it does not, and of one that reads
-    /// a parameter of the struct, which has a value for each instance.
+    /// The evaluated default (§4.4), omitted for every generic struct
+    /// because its defaults belong to individual instances (S-920).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
 }
@@ -184,7 +182,7 @@ pub struct FlowInputIface {
 }
 
 /// The metadata of `@param`, its values evaluated, in the form of the
-/// input's type (S-1120, provisional (2)).
+/// input's type (S-1120).
 #[derive(Debug, Clone, Serialize)]
 pub struct ParamIfaceMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -225,12 +223,6 @@ fn shown(v: Vis) -> bool {
     v != Vis::Priv
 }
 
-/// The fields of a struct value in braces, `{}` when it has none (as `fmt`
-/// writes it).
-fn braced(each: &[String]) -> String {
-    if each.is_empty() { "{}".into() } else { format!("{{ {} }}", each.join(", ")) }
-}
-
 fn vis_str(v: Vis) -> &'static str {
     match v {
         Vis::Default => "",
@@ -258,7 +250,6 @@ fn mode_prefix(m: Mode) -> &'static str {
 struct Builder<'a> {
     a: &'a Analysis,
     values: Option<&'a onsa_core::Module>,
-    params: HashMap<DefId, onsa_core::ConstId>,
     /// Flow state layouts from Core lowering, keyed by the qualified flow name.
     layouts: HashMap<&'a str, &'a onsa_core::FlowLayout>,
 }
@@ -456,77 +447,31 @@ impl Builder<'_> {
         Item::Const { name: display.to_string(), vis: vis_str(def.vis).into(), ty, value }
     }
 
-    /// The value of the constant `d` as it is written, when it is folded.
     fn const_text(&self, d: DefId) -> Option<String> {
-        let DefKind::Const(c) = &self.a.def(d).kind else { unreachable!() };
-        let value = self.a.const_values.get(&d).map(|v| self.value_text(v, Some(c.ty), None));
-        value.or_else(|| c.int_value.map(|v| v.to_string()))
-    }
-
-    /// The value `v` of the type `ty` as it is written in the source (§2.4,
-    /// §4.1): each float in its type ([`onsa_syntax::float_shown`]), a char
-    /// with its escapes (§2.4), and the arrays, tuples and structs of them
-    /// (`P { x: 1, y: 2.5 }`).
-    /// Of no type known (`None`), the floats are as they are held. The type
-    /// is read under the arguments `env` (a field of a generic struct, R-30).
-    fn value_text(&self, v: &ConstValue, ty: Option<TyId>, env: Option<&Env>) -> String {
-        let (ty, env) = match ty.map(|t| self.a.types.resolve(t, env)) {
-            Some((t, env)) => (Some(self.a.types.get(t)), env),
-            None => (None, None),
-        };
-        let list_in = |vs: &[ConstValue], tys: &[TyId], env: Option<&Env>| -> Vec<String> {
-            vs.iter().enumerate().map(|(i, v)| self.value_text(v, tys.get(i).copied(), env)).collect()
-        };
-        let list = |vs: &[ConstValue], tys: &[TyId]| list_in(vs, tys, env);
-        match (v, ty) {
-            (ConstValue::Int(x), _) => x.to_string(),
-            (ConstValue::Float(x), Some(Ty::Float(k))) => format!("{:?}", onsa_syntax::float_shown(*x, k.width())),
-            (ConstValue::Float(x), _) => format!("{x:?}"),
-            (ConstValue::FloatText(t), _) => t.clone(),
-            (ConstValue::Bool(b), _) => b.to_string(),
-            (ConstValue::Char(c), _) => format!("'{}'", c.escape_default()),
-            (ConstValue::Unit, _) => "()".into(),
-            (ConstValue::Repeat(v, n), ty) => {
-                let elem = if let Some(Ty::Array(t, _)) = ty { Some(*t) } else { None };
-                format!("[{}]", vec![self.value_text(v, elem, env); *n].join(", "))
-            }
-            (ConstValue::Array(vs), Some(Ty::Array(elem, _))) => {
-                format!("[{}]", list(vs, &vec![*elem; vs.len()]).join(", "))
-            }
-            (ConstValue::Array(vs), _) => format!("[{}]", list(vs, &[]).join(", ")),
-            (ConstValue::Tuple(vs), Some(Ty::Tuple(tys))) => format!("({})", list(vs, tys).join(", ")),
-            (ConstValue::Tuple(vs), _) => format!("({})", list(vs, &[]).join(", ")),
-            (ConstValue::Struct(vs), Some(Ty::Named(s, args))) => {
-                let fields: Vec<(String, TyId)> = match &self.a.def(*s).kind {
-                    DefKind::Struct(sd) => match &sd.fields {
-                        Fields::Named(fs) => fs.iter().map(|f| (f.name.clone(), f.ty)).collect(),
-                        Fields::Opaque => Vec::new(),
-                    },
-                    _ => Vec::new(),
-                };
-                let tys: Vec<TyId> = fields.iter().map(|(_, t)| *t).collect();
-                let each: Vec<String> = list_in(vs, &tys, Some(&Env { args, outer: env, key: None }))
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, v)| match fields.get(i) {
-                        Some((name, _)) => format!("{name}: {v}"),
-                        None => v,
-                    })
-                    .collect();
-                format!("{} {}", self.display_name(*s), braced(&each))
-            }
-            (ConstValue::Struct(vs), _) => braced(&list(vs, &[])),
-        }
+        let m = self.values?;
+        let v = m.const_value(*m.const_ids.get(&d)?)?;
+        use onsa_core::Lit;
+        use onsa_syntax::{FloatWidth, show_float};
+        let name = |d| self.a.modules.lang.of(d).is_none().then(|| self.display_name(d));
+        onsa_core::dump::interface_value(m, v, &name, |l| match l {
+            Lit::Int(x) => x.to_string(),
+            Lit::F32(x) => show_float(x.into(), FloatWidth::F32),
+            Lit::F64(x) => show_float(x, FloatWidth::F64),
+            Lit::Bool(x) => x.to_string(),
+            Lit::Char(c) => format!("'{}'", c.escape_default()),
+            Lit::Unit => "()".into(),
+        })
     }
 
     /// The metadata of the `@param` of `input`: each number in the input's
-    /// type ([`Self::value_text`], [`onsa_syntax::float_shown`]), each text
+    /// type ([`onsa_syntax::show_float`]), each text
     /// as a literal ([`onsa_syntax::quote_str`], R-487).
     fn param_meta(&self, input: &FlowInput) -> Option<ParamIfaceMeta> {
         let meta = input.param.as_ref()?;
-        let ids = onsa_core::params::bind(meta, |d| self.params.get(&d).copied().ok_or(d))
+        let m = self.values.expect("bound parameter roots");
+        let ids = onsa_core::params::bind(meta, |d| m.const_ids.get(&d).copied().ok_or(d))
             .unwrap_or_else(|d| onsa_diag::internal::bug(Some(self.a.def(d).span), "missing parameter root"));
-        let p = onsa_core::params::info(self.values.expect("bound parameter roots"), &ids);
+        let p = onsa_core::params::info(m, &ids);
         let width = match p.kind {
             ParamKind::Float(k) => k.width(),
             ParamKind::Int(_) | ParamKind::Bool => onsa_syntax::FloatWidth::F64,
@@ -539,7 +484,14 @@ impl Builder<'_> {
             })
         };
         let text = |k| p.text(k).map(str::to_string);
-        let numbers = p.numbers.iter().map(|&(k, n)| (k, self.value_text(&n.into(), Some(input.ty), None)));
+        let numbers = p.numbers.iter().map(|&(k, n)| {
+            let shown = match n {
+                ParamNumber::Float(x) => onsa_syntax::show_float(x, width),
+                ParamNumber::Int(x) => x.to_string(),
+                ParamNumber::Bool(x) => x.to_string(),
+            };
+            (k, shown)
+        });
         let mut shown: Vec<(ParamKey, String)> =
             numbers.chain(p.texts.iter().map(|(k, t)| (*k, onsa_syntax::quote_str(t)))).collect();
         shown.sort_by_key(|&(k, _)| k as u8);
@@ -704,21 +656,20 @@ fn interface_of(analyzed: &Analyzed, checked: &Checked) -> Option<Interface> {
     let a = &analyzed.analysis;
     let core = checked.core();
     let values = checked.module.as_deref();
-    let params: HashMap<_, _> = values.into_iter().flat_map(onsa_core::params::roots).collect();
     // A missing attribute initializer (even of a private flow) keeps its
     // lowering E0200. A missing layout alone does not stop the interface.
     if core.is_none()
         && a.defs.iter().enumerate().any(|(i, d)| {
             matches!(&d.kind, DefKind::Const(c) if c.is_param_number())
                 && a.modules.is_own(d.module)
-                && !params.contains_key(&DefId(i as u32))
+                && values.is_none_or(|m| !m.const_ids.contains_key(&DefId(i as u32)))
         })
     {
         return None;
     }
     let layouts: HashMap<&str, &onsa_core::FlowLayout> =
         core.map(|m| m.flows.iter().map(|f| (f.name.as_str(), &f.layout)).collect()).unwrap_or_default();
-    let b = Builder { a, layouts, values, params };
+    let b = Builder { a, layouts, values };
     let mut modules: Vec<(String, ModId)> =
         analyzed.pkg.modules.iter().filter_map(|m| a.module_of_file(m.file).map(|id| (m.path(), id))).collect();
     modules.sort();
