@@ -1,0 +1,11 @@
+@repr(c)
+pub struct P {
+  a: U32,
+  b: F64,
+}
+
+@export
+pub flow f(x: F64 at sample) -> F64 at sample {
+  let p = prev~(P { a: 1, b: x }, P { a: 0, b: 0.0 })
+  p.b
+}

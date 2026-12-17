@@ -1,0 +1,9 @@
+[package]
+name = "rc"
+edition = "2026"
+[export]
+prefix = "rc_"
+[targets.t]
+kind = "source"
+lang = "c"
+platform = "i686-unknown-linux-gnu"
