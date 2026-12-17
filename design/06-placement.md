@@ -44,6 +44,8 @@
 | 候補を挿す位置の範囲と slot の対 | sema の `slot.rs` の `Place::written`（外の範囲と括弧ごとの slot）・`Place::inside`（中の範囲と slot）が返す `Spot` | W8-23 |
 | 名前の鎖の範囲と `found` | sema の `names/body/paths.rs` の `Names`（`span`・`start_before`。節点の書いた字で、囲む括弧を含む） | S-1316、S-1317、W8-23 |
 | Core の値が Copy か（`TyFacts.copy`） | sema の宣言の種（`kind::of_decl`）を、降下が型を作る口（`Lowerer::new_type`）で受け取り、`layout.rs` が部品で畳む | W8-04 |
+| 型と状態の大きさ・整列・オフセット | Core の `target.rs` の `lay_out`（`Module.layout`）一つ。宣言だけから頼む `lower::type_layouts` も同じ計算を通る | R-80、S-939、W9-04 |
+| 値がポインタを持つか（大きさが幅で変わる型。`TyFacts.pointer`） | Core の `layout.rs` が葉の型の形から決め、部品で畳む。`onsa interface` が読む | §12.1、W9-04 |
 | Core の値の破棄の種類（`TyFacts.drop`） | `layout.rs` が葉の型の形から決め、集成体は部品で畳む（破棄する部品があれば `Parts`）。`Parts` の型の `__drop` は降下の `lower/drop.rs` が型ごとに一度作る | W8-04 |
 | `Let` が値を所有しないか（`LocalKind::Unowned`） | Core の `owns::let_kind`。降下（借用の束縛・名付け）と正規化（`order::tree::hold`）が呼ぶ | W8-04 |
 | 経路（`Field`・`TupleIndex`・`Index`）とビュー（`span_of`）の基が場所でないときの持ち方 | 降下の `lower/build.rs::inside` 一か所。Copy でなく末尾が全て場所の読み（`owns::reads_places`）の基は、入れ子のブロックを平らにし、末尾の分岐を `let unowned __base` に一度名付けて、経路をその場所に当てる。ほかの基は正規化が名付ける | R-562、W8-04 |
