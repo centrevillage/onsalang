@@ -57,7 +57,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
         let first_stmt = self.out.len();
         if let Some(ResultLocal { local, by: ResultBy::Fields }) = def.ret_local {
-            self.zero_result(local)?;
+            // K13: only the result itself. Writes through a Ref still execute.
+            let target = self.local(local)?.lvalue();
+            self.line(&format!("memset(&{target}, 0, sizeof {target});"));
         }
         for s in &body.stmts {
             self.stmt(s)?;

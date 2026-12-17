@@ -293,6 +293,14 @@ impl Lowerer<'_> {
         let kind = match &a.def(fill.d).kind {
             DefKind::Struct(s) => match &s.fields {
                 Fields::Named(fs) => {
+                    use onsa_syntax::ast::{ItemKind, Repr};
+                    let def = a.def(fill.d);
+                    if let Some(item) = def.item
+                        && let Some(ast) = a.ast(self.pkg, def.module)
+                        && matches!(&ast.parsed.ast.item(item).kind, ItemKind::Struct(s) if s.repr == Repr::C)
+                    {
+                        self.m.repr_c.insert(fill.id);
+                    }
                     TypeDefKind::Struct { fields: fs.iter().map(|f| f.name.clone()).zip(done).collect() }
                 }
                 Fields::Opaque => TypeDefKind::Opaque,

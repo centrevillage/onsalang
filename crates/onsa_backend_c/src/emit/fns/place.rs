@@ -16,19 +16,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     /// Render a field access on a C lvalue / rvalue of type `base_ty`.
     pub(super) fn field_access(&mut self, (base, ptr): &Base, base_ty: CTy, index: u32) -> R<String> {
-        let dot = if *ptr { format!("{base}->") } else { format!("{base}.") };
+        let dot =
+            if *ptr || matches!(self.kind(base_ty), TyKind::Ref(_)) { format!("{base}->") } else { format!("{base}.") };
         match self.kind(base_ty) {
-            TyKind::Ref(_) => Err(internal("field through a bulk pointer")),
             TyKind::Tuple(_) => Ok(format!("{dot}f{index}")),
-            TyKind::Struct(id) => {
-                let (fname, _) = self.cx.fields(*id).get(index as usize).ok_or_else(|| internal("field index"))?;
-                if let Some(b) = self.cx.bulk.get(id).cloned()
-                    && b.fields.contains(&index)
-                {
-                    return Ok(format!("(*({}*){dot}bulk).{}", b.struct_name, ident(fname)));
-                }
-                Ok(format!("{dot}{}", ident(fname)))
-            }
+            TyKind::Struct(id) | TyKind::Ref(id) => Ok(format!("{dot}{}", self.cx.field_name(*id, index)?)),
             _ => Err(internal("field of a non-record")),
         }
     }

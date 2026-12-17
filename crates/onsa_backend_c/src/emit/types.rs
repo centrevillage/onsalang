@@ -4,14 +4,26 @@ use super::*;
 
 // ------------------------------------------------------------ types
 
+/// Some 32-bit C ABIs give 64-bit scalars only four-byte alignment in a record (R-617).
+fn field_type(cx: &mut Cx, t: CTy) -> String {
+    let name = cx.names.name(t);
+    if cx.m.layout.as_ref().is_some_and(|l| l.target.ptr == 4)
+        && matches!(cx.kind(t), TyKind::Float(FloatKind::F64) | TyKind::Int(IntKind::U64 | IntKind::I64))
+    {
+        format!("_Alignas(8) {name}")
+    } else {
+        name
+    }
+}
+
 /// The definition of `entry`; an E0200 of a synthetic type at the item
 /// that registered it `first` (of none, at no place).
-pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>) -> R<String> {
+pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>, aliases: &HashSet<TypeId>) -> R<String> {
     let mut s = String::new();
     match entry {
         Entry::Synth(ty, name) => match cx.kind(*ty) {
             TyKind::Array(e, n) => {
-                let et = cx.names.name(*e);
+                let et = field_type(cx, *e);
                 let n = (*n).max(1);
                 let _ = writeln!(s, "typedef struct {name} {{ {et} a[{n}]; }} {name};");
             }
@@ -21,7 +33,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>) -
                     let _ = write!(s, " uint8_t onsa_empty;");
                 }
                 for (i, t) in ts.iter().enumerate() {
-                    let tn = cx.names.name(*t);
+                    let tn = field_type(cx, *t);
                     let _ = write!(s, " {tn} f{i};");
                 }
                 let _ = writeln!(s, " }} {name};");
@@ -70,34 +82,16 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>) -
                 TypeDefKind::Struct { .. } if cx.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
                 TypeDefKind::Struct { fields } => {
                     let tag = cx.names.tags.get(id).cloned().unwrap_or_else(|| name.clone());
-                    if let Some(b) = cx.bulk.get(id).cloned() {
-                        let _ = write!(s, "typedef struct {} {{", b.struct_name);
-                        for (i, (fname, fty)) in fields.iter().enumerate() {
-                            if b.fields.contains(&(i as u32)) {
-                                let tn = cx.names.name(*fty);
-                                let _ = write!(s, " {tn} {};", ident(fname));
-                            }
-                        }
-                        let _ = writeln!(s, " }} {};", b.struct_name);
-                        let _ = write!(s, "struct {tag} {{ void* bulk;");
-                        for (i, (fname, fty)) in fields.iter().enumerate() {
-                            if !b.fields.contains(&(i as u32)) {
-                                let tn = cx.names.name(*fty);
-                                let _ = write!(s, " {tn} {};", ident(fname));
-                            }
-                        }
-                        let _ = writeln!(s, " }};");
-                    } else {
-                        let _ = write!(s, "struct {tag} {{");
-                        if fields.is_empty() {
-                            let _ = write!(s, " uint8_t onsa_empty;");
-                        }
-                        for (fname, fty) in fields {
-                            let tn = cx.names.name(*fty);
-                            let _ = write!(s, " {tn} {};", ident(fname));
-                        }
-                        let _ = writeln!(s, " }};");
+                    let alias = if aliases.contains(id) { "ONSA_ALIAS " } else { "" };
+                    let _ = write!(s, "struct {alias}{tag} {{");
+                    if fields.is_empty() {
+                        let _ = write!(s, " uint8_t onsa_empty;");
                     }
+                    for (fname, fty) in fields {
+                        let tn = if m.repr_c.contains(id) { cx.names.name(*fty) } else { field_type(cx, *fty) };
+                        let _ = write!(s, " {tn} {};", ident(fname));
+                    }
+                    let _ = writeln!(s, " }};");
                     let _ = writeln!(s, "{}", def_head(cx, *id));
                 }
                 TypeDefKind::Enum { variants } => {
@@ -111,7 +105,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>) -
                             }
                             let _ = write!(s, " struct {{");
                             for (i, t) in ts.iter().enumerate() {
-                                let tn = cx.names.name(*t);
+                                let tn = field_type(cx, *t);
                                 let _ = write!(s, " {tn} f{i};");
                             }
                             let _ = write!(s, " }} v_{};", ident(vname));

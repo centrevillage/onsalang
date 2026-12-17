@@ -178,10 +178,6 @@ features! {
     ParamBoolTable: CBackend, "the `Bool` input `{}` of `@param` in the table of the parameters", None;
     /// `{}`: the parameter's name.
     ExportParam: CBackend, "the parameter `{}` of an exported function (only scalars and spans of scalars)", None;
-    /// `{}`, `{}`: the flow's state type and the type that holds it.
-    BulkInType: CBackend, "a flow with a bulk region (`{}`) used inside another type (`{}`)",
-        Some("export the flow on its own");
-    BulkCopy: CBackend, "copying a flow state with a bulk region", None;
     /// `{}`: the type's name.
     OpaqueType: CBackend, "the opaque type `{}`", None;
     /// `{}`: the function's name.

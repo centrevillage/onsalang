@@ -508,6 +508,8 @@ pub struct Module {
     pub const_ids: HashMap<DefId, ConstId>,
     /// Source declarations of named types, before mangling.
     pub type_decls: HashMap<TypeId, DefId>,
+    /// Instances of structs declared with `@repr(c)`.
+    pub repr_c: HashSet<TypeId>,
     /// Arguments of named instances for diagnostics before mangling.
     pub type_args: HashMap<TypeId, Vec<crate::GenericArg>>,
     /// Root values from earlier rounds, indexed after monomorphization.

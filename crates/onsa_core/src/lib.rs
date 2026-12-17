@@ -45,6 +45,6 @@ pub use onsa_sema::def::{ParamInfo, ParamKey, ParamKind, ParamNumber};
 pub use onsa_sema::flow_names::FixedField;
 pub use onsa_sema::int_ops;
 pub use reach::{InterpRoots, Reach, reach};
-pub use target::{FieldLayout, FlowLayout, RecordLayout, size_align};
+pub use target::size_align;
 pub use verify::depth::{CORE_DEPTH_LIMIT, NODES_PER_LEVEL, STACK_PER_NODE, item_depths};
 pub use verify::{Rule, VerifyError, verify};

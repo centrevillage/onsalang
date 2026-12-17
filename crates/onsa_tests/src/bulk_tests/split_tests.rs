@@ -103,12 +103,12 @@ fn sweep(all: bool) {
         }
         let (m, b) = pair(input, true);
         count += usize::from(!m.flows.is_empty());
-        for (fl, l) in m.flows.iter().zip(&b.layouts().flows) {
+        for fl in &m.flows {
             for (id, _) in &fl.states {
                 let TypeDefKind::Struct { fields } = &b.ty(*id).kind else { unreachable!() };
                 assert!(fields.iter().all(|f| !f.0.ends_with(".buf")), "{} {}", c.path, fl.name);
             }
-            if l.bulk_size == 0 {
+            if b.bulk_of(b.fn_(fl.fns.init).ret).is_none() {
                 continue;
             }
             split += 1;
@@ -172,7 +172,7 @@ fn blocks(m: &Module, flow: usize, reset: bool) -> Vec<u64> {
         }
         let p = &m.fn_(id).params;
         let mut args = vec![zero(m, p[1].ty, None), input(m, p[2].ty, step * 2)];
-        let dst = slot(Value::Array(ArrayData::F32(vec![0.0; N as usize])));
+        let dst = slot(Value::Array(ArrayData::Unset(N)));
         args.push(Value::Span(SpanRef { root: dst.clone(), projs: vec![], start: 0, len: N }));
         it.call_inout(id, &state, args).unwrap();
         bits(&dst.borrow(), &mut out);
@@ -189,7 +189,8 @@ fn reset_and_process_twice() {
         assert_eq!(d.matches("_bulk: ref ").count(), 2);
         assert!(d.contains("type dsp.voice.bank.__State = struct { line_0: dsp.line.State"), "{d}");
         assert_eq!(d.matches(" = ref bulk").count(), 2);
-        assert_eq!(b.layouts().flows[1].bulk_size, if all { 220 } else { 144 });
+        let t = b.fn_(b.flows[1].fns.init).ret;
+        assert_eq!(size_align(&b, b.bulk_of(t).unwrap().ty).0, if all { 220 } else { 144 });
         for flow in 0..2 {
             for reset in [true, false] {
                 assert_eq!(blocks(&m, flow, reset), blocks(&b, flow, reset));
@@ -267,4 +268,91 @@ fn reject_broken_regions() {
     invalid(Rule::V15, &|b| {
         b.flows[0].states[1].1[0].bulk = false;
     });
+}
+
+/// §12.4, §14.2. First two consecutive blocks, then the second input again after reset.
+#[test]
+fn split_c() {
+    use crate::{c, capi};
+    use onsa_backend_c::{CUnit, EmitOptions, ExportFlow, PanicMode};
+    use std::process::Command;
+    let src = format!(
+        "{NEST}\npub flow wide(x: F64 at sample) -> F64 at sample {{\n  \
+         if~ x < 2.0 {{ delay~(x, 11) }} else {{ delay~(x, 7) }}\n}}\n"
+    );
+    let (m, mut b) = pair(PackageInput::single_file("dsp.onsa", &src), true);
+    onsa_core::target::place_module(&mut b, &Target { bulk: true, ptr: size_of::<usize>() as u32 });
+    let opts = EmitOptions {
+        package: "dsp".into(),
+        prefix: Some("t_".into()),
+        exports: m.flows.iter().map(|fl| ExportFlow { flow: fl.name.clone() }).collect(),
+        panic: PanicMode::Poison,
+        provides_alloc: true,
+        ..Default::default()
+    };
+    let unit = onsa_backend_c::emit(&b, &opts).unwrap();
+    let mut driver = c::driver_preamble(&unit.headers.iter().map(|h| h.0.as_str()).collect::<Vec<_>>());
+    driver.push_str("int main(void) {\n  if (!onsa_driver_signals()) return 1;\n");
+    let mut expected = Vec::new();
+    assert_eq!(unit.flows.len(), 3);
+    for api in &unit.flows {
+        let i = m.flows.iter().position(|f| f.name == api.flow).unwrap();
+        let ty = &api.process_args[0].c_type;
+        let reset = blocks(&m, i, true);
+        for x in blocks(&m, i, false).iter().chain(&reset[N as usize..]) {
+            match ty.as_str() {
+                "float" => expected.extend_from_slice(&(*x as u32).to_ne_bytes()),
+                "double" => expected.extend_from_slice(&x.to_ne_bytes()),
+                _ => panic!("unexpected sample type {ty}"),
+            }
+        }
+        let (p, up) = (&api.symbol, &api.upper);
+        let storage = capi::storage(api, "mem", "bulk");
+        let init = |b| capi::init(api, "s", b, capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
+        let process = capi::process(api, "s", "&params", &|a| if a.output { "y".into() } else { "x".into() }, "N");
+        let reset = capi::reset(api, "s");
+        driver.push_str(&format!(
+            r#"  {{
+    {storage}
+    enum {{ N = {N} }};
+    {p}* s = ({p}*)mem;
+    {p}_params params = {{0}};
+    {ty} x[N] = {{0}}, y[N];
+    memset(mem, 0xab, sizeof mem);
+    memset(y, 0xab, sizeof y);
+    if ({null} != 2 || {process} != 1) return 2;
+    for (size_t i = 0; i < sizeof mem; ++i) if (mem[i]) return 3;
+    for (int i = 0; i < N; ++i) if (y[i] != 0) return 4;
+    memset(bulk, 0xab, sizeof bulk);
+    if (!{up}_BULK_SIZE || {init}) return 5;
+    for (int k = 0; k < 3; ++k) {{
+      if (k == 2) {reset}
+      for (int i = 0; i < N; ++i) x[i] = (i + (k ? 3 : 1)) * 0.25f;
+      if ({process} || bulk[{up}_BULK_SIZE] != 0xab) return 6;
+      onsa_driver_write(y, sizeof y);
+    }}
+    s = {p}_new(8.0f);
+    if (!s || {process}) return 7;
+    {p}_free(s);
+  }}
+"#,
+            null = init("NULL"),
+            init = init("bulk")
+        ));
+    }
+    driver.push_str("  return 0;\n}\n");
+    let dir = c::scratch_dir("onsa_test", "split");
+    let mut files = unit.files("dsp");
+    files.push(("driver.c".into(), driver));
+    c::write_files(&dir, &files).unwrap();
+    let mut cmd = Command::new("clang");
+    cmd.current_dir(&dir).args(c::CFLAGS).arg(CUnit::source_name("dsp")).args(["driver.c", "-o", "run", "-lm"]);
+    c::compile(&mut cmd, "split").unwrap();
+    let run =
+        c::run_program(&dir.join("run"), &[], c::Runner::Native, vec![], std::time::Duration::from_secs(5)).unwrap();
+    assert!(run.status.is_some_and(|s| s.success()), "{run:?}");
+    assert_eq!(run.stdout, expected);
+    if let Some(note) = c::keep_or_remove(&dir, "split") {
+        eprintln!("{note}");
+    }
 }

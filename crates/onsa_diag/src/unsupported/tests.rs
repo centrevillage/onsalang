@@ -9,10 +9,6 @@ use scan::{crate_sources, non_test_code, test_module_answers};
 fn names_are_distinct_and_details_fill_in_order() {
     let names: BTreeSet<&str> = Feature::ALL.iter().map(|f| f.name()).collect();
     assert_eq!(names.len(), Feature::ALL.len());
-    assert_eq!(
-        Feature::BulkInType.phrase(&["A", "B"]),
-        "a flow with a bulk region (`A`) used inside another type (`B`)"
-    );
     assert_eq!(Feature::StdTargetType.list_phrase(), "the `std` function `…` for the type `…`");
     assert_eq!(Feature::StdTargetType.phrase(&["std.f", "F32"]), "the `std` function `std.f` for the type `F32`");
     // another number of details than the phrase takes is an internal error

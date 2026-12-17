@@ -76,6 +76,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         values: Default::default(),
         const_ids: Default::default(),
         type_decls: Default::default(),
+        repr_c: Default::default(),
         type_args: Default::default(),
         given: Default::default(),
         fns: vec![FnDef {
@@ -491,6 +492,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             values: Default::default(),
             const_ids: Default::default(),
             type_decls: Default::default(),
+            repr_c: Default::default(),
             type_args: Default::default(),
             given: Default::default(),
             fns: vec![FnDef {

@@ -170,7 +170,7 @@ impl<'m> TypeNames<'m> {
     fn name_in(&mut self, ty: CTy) -> N<String> {
         Ok(match self.m.tys.kind(ty) {
             TyKind::Unit => "onsa_unit".into(),
-            TyKind::Ref(_) => onsa_diag::internal::bug(None, "bulk pointer in C type name"),
+            TyKind::Ref(id) => format!("{}*", self.def_in(*id)?),
             TyKind::Struct(id) | TyKind::Enum(id) => self.def_in(*id)?,
             TyKind::Array(..)
             | TyKind::Tuple(_)
@@ -199,7 +199,7 @@ impl<'m> TypeNames<'m> {
             TyKind::Bool => "bool".into(),
             TyKind::Char => "char".into(),
             TyKind::Unit => "unit".into(),
-            TyKind::Ref(_) => onsa_diag::internal::bug(None, "bulk pointer in C type name"),
+            TyKind::Ref(id) => format!("ref_{}", self.def_in(*id)?),
             TyKind::Struct(id) | TyKind::Enum(id) => self.def_in(*id)?,
             TyKind::Array(e, n) => format!("arr_{}_{}", self.tag_in(*e)?, n),
             TyKind::Tuple(ts) => {

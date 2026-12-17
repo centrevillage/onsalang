@@ -9,9 +9,9 @@ use onsa_diag::Span;
 use onsa_sema::flow::FieldInit;
 
 #[derive(Debug, Clone)]
-pub(crate) struct Split {
-    pub(crate) id: TypeId,
-    pub(crate) ty: CTy,
+pub struct Split {
+    pub id: TypeId,
+    pub ty: CTy,
     // Original order, including the declaration of each field removed.
     pub(crate) slots: Vec<Slot>,
     // The corresponding bulk index of each fast child or replica array.
@@ -27,7 +27,7 @@ pub(crate) enum Slot {
 }
 
 impl Module {
-    pub(crate) fn bulk_of(&self, t: CTy) -> Option<&Split> {
+    pub fn bulk_of(&self, t: CTy) -> Option<&Split> {
         let TyKind::Struct(id) = self.tys.kind(t) else { return None };
         self.facts.bulk.get(id)
     }

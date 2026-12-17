@@ -41,9 +41,13 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
     let _ = writeln!(h, "#define {up}_H");
     let _ = writeln!(h, "#include \"{}\"", crate::RUNTIME_HEADER_NAME);
     let _ = writeln!(h, "#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
-    let _ = writeln!(h, "#define {up}_SIZE      {}   /* bytes of the fast region (spec §12.4) */", e.layout.size);
-    let _ = writeln!(h, "#define {up}_BULK_SIZE {}   /* bytes of the bulk region */", e.layout.bulk_size);
-    let _ = writeln!(h, "#define {up}_ALIGN     {}", e.layout.align);
+    let state = cx.m.fn_(fns.init).ret;
+    let (size, align) = onsa_core::size_align(cx.m, state);
+    let (bulk_size, bulk_align) = cx.m.bulk_of(state).map_or((0, 1), |b| onsa_core::size_align(cx.m, b.ty));
+    let _ = writeln!(h, "#define {up}_SIZE      {size}   /* bytes of the fast region (spec §12.4) */");
+    let _ = writeln!(h, "#define {up}_BULK_SIZE {bulk_size}   /* bytes of the bulk region */");
+    let _ = writeln!(h, "#define {up}_ALIGN     {align}");
+    let _ = writeln!(h, "#define {up}_BULK_ALIGN {bulk_align}");
     let _ = writeln!(h, "#define {up}_PARAM_COUNT {}\n", meta.params.len());
     let _ = writeln!(h, "typedef struct {sym} {sym};   /* the state (fast region); opaque */");
     // Params struct with the input names (spec §14.2).
@@ -62,11 +66,11 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
     let cfg = config_args(cx, e)?;
     let _ = writeln!(
         h,
-        "/* Memory is the caller's: `s` has {up}_SIZE bytes aligned to {up}_ALIGN, `bulk` has {up}_BULK_SIZE (NULL when 0). */"
+        "/* Memory is the caller's: `s` has {up}_SIZE bytes aligned to {up}_ALIGN.\n * `bulk` has {up}_BULK_SIZE bytes aligned to {up}_BULK_ALIGN (NULL allowed when size is 0).\n * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */"
     );
     let _ = writeln!(
         h,
-        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only): the state is left uninitialized — `process` returns 1\n * and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
+        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only), 2: required `bulk` is NULL.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
     let _ = writeln!(h, "int  {sym}_init({sym}* s, void* bulk, {}float sample_rate);", cfg.decls);
     let _ =
@@ -143,7 +147,7 @@ fn config_args(cx: &mut Cx, e: &Export) -> R<ConfigArgs> {
     }
     let of: &[&str] = if cx.opts.provides_alloc { &["_init", "_new"] } else { &["_init"] };
     let user = api.iter().map(|a| (a.c_name.clone(), format!("the `init` input `{}`", a.name))).collect();
-    own_names(e, at, of, cx.bulk.contains_key(&fns.state), user)?;
+    own_names(e, at, of, cx.m.bulk_of(cx.m.fn_(fns.init).ret).is_some(), user)?;
     Ok(ConfigArgs { decls, fields: out, api })
 }
 
@@ -399,7 +403,7 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     let state = cx.names.def(fns.state);
     let config = cx.names.def(fns.config);
     let params = cx.names.def(fns.params);
-    let has_bulk = cx.bulk.contains_key(&fns.state);
+    let bulk = cx.m.bulk_of(cx.m.fn_(fns.init).ret);
     let poisoned = cx
         .fields(fns.state)
         .iter()
@@ -423,36 +427,31 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     for (arg, field) in &cfg.fields {
         let _ = writeln!(s, "  cfg.{field} = {arg};");
     }
-    if has_bulk {
-        let _ = writeln!(s, "  s->bulk = bulk;");
+    let arg = if let Some(b) = bulk {
+        let _ = writeln!(s, "  if (!bulk) {{ memset(s, 0, sizeof(*s)); return 2; }}");
+        format!(", ({}*)bulk", cx.names.def(b.id))
     } else {
         let _ = writeln!(s, "  (void)bulk;");
-    }
+        String::new()
+    };
     if cx.opts.panic == PanicMode::Poison {
         // The state is being built, so the wrapper's own jmp_buf catches the panic (T4-4).
         // The previous slot is restored on every exit so that a wrapper entered from an
         // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
         let _ = writeln!(s, "  jmp_buf onsa_jb;");
         let _ = writeln!(s, "  jmp_buf* volatile onsa_prev = onsa_current_jmp;");
-        // S-27: a panic inside `init` leaves the instance uninitialized: the whole
-        // state (and the bulk region) is zeroed, `_initialized` stays false, 1 is returned.
+        // S-27: a panic inside `init` leaves the instance uninitialized: the fast
+        // region is zeroed, `_initialized` stays false, 1 is returned.
         let _ = writeln!(s, "  if (setjmp(onsa_jb)) {{");
         let _ = writeln!(s, "    onsa_current_jmp = onsa_prev;");
-        if has_bulk {
-            let bulk = cx.bulk[&fns.state].struct_name.clone();
-            let _ = writeln!(s, "    if (bulk) memset(bulk, 0, sizeof({bulk}));");
-        }
         let _ = writeln!(s, "    memset(s, 0, sizeof(*s));");
-        if has_bulk {
-            let _ = writeln!(s, "    s->bulk = bulk;");
-        }
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
-        let _ = writeln!(s, "  {}(s, &cfg, sample_rate);", cx.after_setjmp(fns.init));
+        let _ = writeln!(s, "  {}(s, &cfg, sample_rate{arg});", cx.after_setjmp(fns.init));
         let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
     } else {
-        let _ = writeln!(s, "  {}(s, &cfg, sample_rate);", cx.fn_name(fns.init));
+        let _ = writeln!(s, "  {}(s, &cfg, sample_rate{arg});", cx.fn_name(fns.init));
     }
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
@@ -600,9 +599,9 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
         let _ = writeln!(s, "{sym}* {sym}_new({}float sample_rate) {{", cfg.decls);
         let _ = writeln!(s, "  {sym}* s = ({sym}*)malloc(sizeof({state}));");
         let _ = writeln!(s, "  if (!s) return NULL;");
-        if has_bulk {
-            let bulk = cx.bulk[&fns.state].struct_name.clone();
-            let _ = writeln!(s, "  {{ void* b = malloc(sizeof({bulk})); if (!b) {{ free(s); return NULL; }}");
+        if bulk.is_some() {
+            let up = &e.upper;
+            let _ = writeln!(s, "  {{ void* b = malloc({up}_BULK_SIZE); if (!b) {{ free(s); return NULL; }}");
             let args: Vec<String> = cfg.fields.iter().map(|(a, _)| a.clone()).collect();
             let _ = writeln!(
                 s,
@@ -621,8 +620,8 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
         let _ = writeln!(s, "}}\n");
         let _ = writeln!(s, "void {sym}_free({sym}* s) {{");
         let _ = writeln!(s, "  if (!s) return;");
-        if has_bulk {
-            let _ = writeln!(s, "  free(s->bulk);");
+        if bulk.is_some() {
+            let _ = writeln!(s, "  free(s->{});", ident(FixedField::Bulk.name()));
         }
         let _ = writeln!(s, "  free(s);");
         let _ = writeln!(s, "}}\n");

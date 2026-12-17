@@ -59,27 +59,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
     }
 
-    /// The local `l` of the result made field by field (`ResultBy::Fields`), at
-    /// the head: all its bytes 0, of a bulk region too, its pointer kept (K13).
-    pub(super) fn zero_result(&mut self, l: LocalId) -> R<()> {
-        let target = self.local(l)?.lvalue();
-        let bulk = match self.kind(self.local_ty(l)) {
-            TyKind::Struct(id) => self.cx.bulk.get(id).cloned(),
-            _ => None,
-        };
-        let Some(b) = bulk else {
-            self.line(&format!("memset(&{target}, 0, sizeof {target});"));
-            return Ok(());
-        };
-        self.open("{");
-        self.line(&format!("void* onsa_b = {target}.bulk;"));
-        self.line(&format!("memset(&{target}, 0, sizeof {target});"));
-        self.line(&format!("{target}.bulk = onsa_b;"));
-        self.line(&format!("{} memset(onsa_b, 0, sizeof({}));", if_("onsa_b"), b.struct_name));
-        self.close("}");
-        Ok(())
-    }
-
     /// Store the value of `e` into the C lvalue `target` of type `ty`.
     pub(super) fn assign_into(&mut self, target: &str, ty: CTy, e: &Expr) -> R<()> {
         self.assign_to((target, ty, None), e)
@@ -105,7 +84,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
 
     /// [`Self::assign_to`] of a value not built apart: `itself` when `e`
     /// reads the place `d` is.
-    pub(super) fn assign_value(&mut self, d @ (target, ty, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
+    pub(super) fn assign_value(&mut self, d @ (target, _, _): Dest<'_>, e: &Expr, itself: bool) -> R<()> {
         match &e.kind {
             ExprKind::Call { callee, args } if self.sret(callee) => {
                 let call = self.call_text(callee, args, e.span, Some(target))?;
@@ -134,11 +113,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(())
             }
             _ => {
-                if let TyKind::Struct(id) = self.kind(ty)
-                    && self.cx.bulk.contains_key(id)
-                {
-                    return Err(unsupported(e.span, Feature::BulkCopy, &[]));
-                }
                 if itself {
                     return self.expr_stmt(e);
                 }

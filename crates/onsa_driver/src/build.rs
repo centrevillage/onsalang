@@ -511,7 +511,8 @@ const BAD: I32 = 1 / 0
             assert!(module.fns.iter().find(|f| f.name == name).unwrap().body.is_none());
         }
         assert!(module.fns.iter().find(|f| f.test.is_some()).unwrap().body.is_none());
-        assert_eq!(module.layouts().flows[0].bulk_size, 16384);
+        let t = module.fn_(module.flows[0].fns.init).ret;
+        assert_eq!(onsa_core::size_align(&module, module.bulk_of(t).unwrap().ty).0, 16384);
         // The bulk region alone is over the limit (§4.1): at the flow.
         let delay = "  @mem(bulk) let y = delay~(x, 536870912)\n  @mem(bulk) let z = delay~(y, 536870912)\n  z\n}\n";
         let Err(crate::LowerError::Diagnostics(diagnostics)) =

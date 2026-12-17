@@ -67,9 +67,10 @@ fn a_delay_of_no_elements_takes_one() {
          let p = prev~(z, [])\n  x + F32.round_from(p.len())\n}\n",
     );
     place_module(&mut m, &Target::default());
-    let l = &m.layouts().flows[0];
-    let at = |n: &str| l.fast_fields.iter().find(|f| f.name == n).map(|f| (f.offset, f.size));
-    assert_eq!((l.size, l.align), (8, 4));
+    let f = &m.flows[0].fns;
+    let fields = m.layouts().field_layouts(&m, f.state, false);
+    let at = |n: &str| fields.iter().find(|f| f.name == n).map(|f| (f.offset, f.size));
+    assert_eq!(size_align(&m, m.fn_(f.init).ret), (8, 4));
     assert_eq!(at("_poisoned"), Some((4, 1)));
     assert_eq!(at("_initialized"), Some((5, 1)));
 }
@@ -249,8 +250,9 @@ fn bulk_alignment() {
     let (_, pkg, a) = crate::tests::checked(src);
     let mut m = crate::tests::core(src);
     crate::target::lay_out(&mut m, &Target { ptr: 4, bulk: true }, &a.defs, &pkg, &mut Vec::new());
-    let l = &m.layouts().flows[0];
-    assert_eq!((l.bulk_size, l.bulk_align, l.align), (4096, 8, 4));
+    let t = m.fn_(m.flows[0].fns.init).ret;
+    assert_eq!(size_align(&m, t).1, 4);
+    assert_eq!(size_align(&m, m.bulk_of(t).unwrap().ty), (4096, 8));
 }
 
 /// W8-04 U1: a struct or an enum is Copy when its declaration is and its

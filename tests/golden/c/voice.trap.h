@@ -10,14 +10,17 @@ extern "C" {
 #define VOICE_VOICE_SIZE      92   /* bytes of the fast region (spec §12.4) */
 #define VOICE_VOICE_BULK_SIZE 0   /* bytes of the bulk region */
 #define VOICE_VOICE_ALIGN     4
+#define VOICE_VOICE_BULK_ALIGN 1
 #define VOICE_VOICE_PARAM_COUNT 4
 
 typedef struct voice_voice voice_voice;   /* the state (fast region); opaque */
 typedef struct voice_voice_params { float f0; float vowel_f1; float vowel_f2; float gain; } voice_voice_params;
 
-/* Memory is the caller's: `s` has VOICE_VOICE_SIZE bytes aligned to VOICE_VOICE_ALIGN, `bulk` has VOICE_VOICE_BULK_SIZE (NULL when 0). */
-/* 0: ok, 1: `init` panicked (panic = "poison" only): the state is left uninitialized — `process` returns 1
- * and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
+/* Memory is the caller's: `s` has VOICE_VOICE_SIZE bytes aligned to VOICE_VOICE_ALIGN.
+ * `bulk` has VOICE_VOICE_BULK_SIZE bytes aligned to VOICE_VOICE_BULK_ALIGN (NULL allowed when size is 0).
+ * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
+/* 0: ok, 1: `init` panicked (panic = "poison" only), 2: required `bulk` is NULL.
+ * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  voice_voice_init(voice_voice* s, void* bulk, float sample_rate);
 void voice_voice_reset(voice_voice* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
 void voice_voice_params_default(voice_voice_params* p);
@@ -46,14 +49,17 @@ extern "C" {
 #define VOICE_ECHO_SIZE      384024   /* bytes of the fast region (spec §12.4) */
 #define VOICE_ECHO_BULK_SIZE 0   /* bytes of the bulk region */
 #define VOICE_ECHO_ALIGN     4
+#define VOICE_ECHO_BULK_ALIGN 1
 #define VOICE_ECHO_PARAM_COUNT 2
 
 typedef struct voice_echo voice_echo;   /* the state (fast region); opaque */
 typedef struct voice_echo_params { float time; float feedback; } voice_echo_params;
 
-/* Memory is the caller's: `s` has VOICE_ECHO_SIZE bytes aligned to VOICE_ECHO_ALIGN, `bulk` has VOICE_ECHO_BULK_SIZE (NULL when 0). */
-/* 0: ok, 1: `init` panicked (panic = "poison" only): the state is left uninitialized — `process` returns 1
- * and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
+/* Memory is the caller's: `s` has VOICE_ECHO_SIZE bytes aligned to VOICE_ECHO_ALIGN.
+ * `bulk` has VOICE_ECHO_BULK_SIZE bytes aligned to VOICE_ECHO_BULK_ALIGN (NULL allowed when size is 0).
+ * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
+/* 0: ok, 1: `init` panicked (panic = "poison" only), 2: required `bulk` is NULL.
+ * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  voice_echo_init(voice_echo* s, void* bulk, float sample_rate);
 void voice_echo_reset(voice_echo* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
 void voice_echo_params_default(voice_echo_params* p);

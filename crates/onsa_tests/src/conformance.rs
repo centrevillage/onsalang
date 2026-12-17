@@ -430,7 +430,7 @@ fn c_panic(stderr: &str) -> Result<Panic, String> {
 /// from stdin, runs two blocks, writes the outputs to stdout. The names come
 /// from the C backend (`FlowApi`); the form of the calls from
 /// [`crate::capi`]; the start of the program is [`c::driver_preamble`].
-fn c_driver(api: &FlowApi, shape: &Shape, bulk_size: u32, panic: PanicMode) -> String {
+fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
     let mut d = c::driver_preamble(&[&api.header]);
     // A panic exits with a code (the trap is never reached), and says which check and where.
     let _ = writeln!(d, "static volatile int onsa_conformance_at = -1;   /* -1: init; else the block */");
@@ -483,16 +483,13 @@ fn c_driver(api: &FlowApi, shape: &Shape, bulk_size: u32, panic: PanicMode) -> S
     let state = capi::state_type(api);
     let _ = writeln!(d, "  {state}* s = ({state}*)mem;");
     // Without a bulk region the harness passes NULL (spec §14.2).
-    let bulk = if bulk_size > 0 { "bulk" } else { "NULL" };
-    if bulk_size == 0 {
-        let _ = writeln!(d, "  (void)bulk;");
-    }
+    let bulk = format!("{}_BULK_SIZE ? bulk : NULL", api.upper);
     let cfg = |f: &onsa_backend_c::ApiField| match shape.config.iter().position(|(n, _)| *n == f.name) {
         Some(i) => format!("c{i}"),
         // An undeclared name: the program does not compile (never a silent value).
         None => format!("onsa_conformance_no_value_for_{}", f.c_name),
     };
-    let init = capi::init(api, "s", bulk, capi::Cfg::Values(&cfg), &format!("{SAMPLE_RATE:.1}f"))
+    let init = capi::init(api, "s", &bulk, capi::Cfg::Values(&cfg), &format!("{SAMPLE_RATE:.1}f"))
         .unwrap_or_else(|e| format!("/* {} */ -1", e.0));
     let _ = writeln!(d, "  if ({init} != 0) return {};", c::API_ERROR_EXIT);
     let _ = writeln!(d, "  for (uint32_t b = 0; b < {}; b++) {{", FRAMES / BLOCK);
@@ -536,13 +533,12 @@ fn c_driver(api: &FlowApi, shape: &Shape, bulk_size: u32, panic: PanicMode) -> S
 fn c_build(
     out: &BuildOutput,
     api: &FlowApi,
-    bulk_size: u32,
     shape: &Shape,
     t: &Toolchain,
     (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<std::path::PathBuf, String> {
     let dir = dir.join(&api.symbol);
-    let driver = c_driver(api, shape, bulk_size, out.settings.panic);
+    let driver = c_driver(api, shape, out.settings.panic);
     c::compile_driver(t, out, &dir, "driver.c", &driver, "onsa_conformance_panic", &[], Some(sorted))
 }
 
@@ -651,7 +647,7 @@ fn compare_flow(
 ) -> Result<String, String> {
     let meta = &out.module.flows[i];
     let exact = !reaches_transcendental(&out.module, meta);
-    let exe = c_build(out, api, out.module.layouts().flows[i].bulk_size, shape, t, (dir, sorted))?;
+    let exe = c_build(out, api, shape, t, (dir, sorted))?;
     let labels: Vec<String> = shape
         .outputs
         .iter()

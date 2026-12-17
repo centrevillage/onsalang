@@ -22,7 +22,6 @@ fn cx<'m>(m: &'m Module, opts: &'m EmitOptions) -> Cx<'m> {
         m,
         opts,
         names: TypeNames::new(m),
-        bulk: HashMap::new(),
         short: HashSet::new(),
         fn_names: HashMap::new(),
         const_names: HashMap::new(),

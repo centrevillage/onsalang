@@ -521,23 +521,21 @@ impl Builder<'_> {
                 DefKind::Struct(_) | DefKind::Enum(_) => {
                     let mut item = self.type_item(*m, &display);
                     if let Item::Struct(t) = &mut item
-                        && let Some(l) = self.layout(*m).and_then(|l| l.state.as_ref())
+                        && let Some(l) = self.layout(*m)
+                        && let Some(fields) = &l.state
                     {
-                        // Flow state layout from Core placement (T3-6, §12.4).
-                        t.size = Some(l.size);
-                        t.align = Some(l.align);
                         t.bulk_size = Some(l.bulk_size);
-                        t.fields = l
-                            .fast_fields
+                        t.fields = fields
                             .iter()
-                            .map(|f| (f, "fast"))
-                            .chain(l.bulk_fields.iter().map(|f| (f, "bulk")))
-                            .map(|(f, region)| FieldIface {
-                                name: f.name.clone(),
-                                vis: String::new(),
-                                ty: format!("{} bytes, align {}, {region}", f.size, f.align),
-                                offset: Some(f.offset),
-                                default: None,
+                            .map(|f| {
+                                let region = if f.bulk { "bulk" } else { "fast" };
+                                FieldIface {
+                                    name: f.name.clone(),
+                                    vis: String::new(),
+                                    ty: format!("{} bytes, align {}, {region}", f.size, f.align),
+                                    offset: Some(f.offset),
+                                    default: None,
+                                }
                             })
                             .collect();
                     }

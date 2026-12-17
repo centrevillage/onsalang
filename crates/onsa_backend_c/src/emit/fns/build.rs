@@ -20,8 +20,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// element made apart (an aggregate call, D2: built in its part, not in
     /// a temporary copied), (ii) a `Repeat` of more than 8 (a loop), or
     /// (iii) a variant of a short payload ([`Cx::short`], R-550). Else none:
-    /// its initializer, as before. A struct of a bulk region is not (its
-    /// copy is E0200), nor is what it holds. Found once from the leaves.
+    /// its initializer, as before. Found once from the leaves.
     pub(super) fn apart(&self, e: &Expr) -> Option<Apart> {
         let mut set = Apart::new();
         (shape(e) == Shape::Literal && self.mark(e, &mut set)).then_some(set)
@@ -33,9 +32,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn mark(&self, e: &Expr, set: &mut Apart) -> bool {
         let mut any = |xs: &mut dyn Iterator<Item = &Expr>| xs.fold(false, |a, x| self.mark(x, set) | a);
         let apart = match &e.kind {
-            ExprKind::Struct { ty, fields } => {
-                !self.cx.bulk.contains_key(ty) && any(&mut fields.iter().map(|(_, x)| x))
-            }
+            ExprKind::Struct { fields, .. } => any(&mut fields.iter().map(|(_, x)| x)),
             ExprKind::Tuple(xs) | ExprKind::Array(xs) => any(&mut xs.iter()),
             ExprKind::Variant { ty, tag, fields } => any(&mut fields.iter()) | self.cx.short.contains(&(*ty, *tag)),
             ExprKind::Repeat { n, .. } => *n > REPEAT_INIT_MAX,

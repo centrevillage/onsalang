@@ -35,13 +35,12 @@ pub struct Unsupported(pub String);
 
 /// The declarations of the state's storage: `mem` (`<P>_SIZE` bytes aligned
 /// to `<P>_ALIGN`) and `bulk` (`<P>_BULK_SIZE` bytes, one more so that the
-/// array is never empty; aligned to 16, as this version's header has no
-/// `<P>_BULK_ALIGN`).
+/// array is never empty, aligned to `<P>_BULK_ALIGN`).
 pub fn storage(api: &FlowApi, mem: &str, bulk: &str) -> String {
     let up = &api.upper;
     format!(
         "static _Alignas({up}_ALIGN) unsigned char {mem}[{up}_SIZE];\n\
-         static _Alignas(16) unsigned char {bulk}[{up}_BULK_SIZE + 1];\n"
+         static _Alignas({up}_BULK_ALIGN) unsigned char {bulk}[{up}_BULK_SIZE + 1];\n"
     )
 }
 

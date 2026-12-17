@@ -26,12 +26,10 @@ impl Default for Target {
 
 #[derive(Debug, Clone)]
 pub struct Layouts {
-    target: Target,
+    pub target: Target,
     of: Vec<Extent>,
     /// Struct field offsets by TypeId, in declaration order.
-    offsets: Vec<Vec<u32>>,
-    /// In the order of Module::flows.
-    pub flows: Vec<FlowLayout>,
+    pub offsets: Vec<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -61,19 +59,14 @@ pub fn place_module(m: &mut Module, target: &Target) {
 }
 
 fn place_types(m: &Module, target: &Target, large: &mut Vec<CTy>) -> Layouts {
-    let mut l = Layouts {
-        target: *target,
-        of: vec![word(1); m.tys.kinds().len()],
-        offsets: vec![Vec::new(); m.types.len()],
-        flows: Vec::new(),
-    };
+    let mut l =
+        Layouts { target: *target, of: vec![word(1); m.tys.kinds().len()], offsets: vec![Vec::new(); m.types.len()] };
     for &t in &m.facts.order {
         l.of[t.index()] = l.place_type(m, t);
         if l.too_large(t) {
             large.push(t);
         }
     }
-    l.flows = m.flows.iter().map(|f| l.flow_layout(m, f.fns.state)).collect();
     l
 }
 
@@ -303,7 +296,8 @@ pub struct NamedLayout {
     pub align: u32,
     pub offsets: Vec<u32>,
     pub pointer: bool,
-    pub state: Option<FlowLayout>,
+    pub state: Option<Vec<FieldLayout>>,
+    pub bulk_size: u32,
 }
 
 impl Layouts {
@@ -312,13 +306,20 @@ impl Layouts {
             return Err(self.error(m, id, def, &def.name));
         }
         let (size, align) = size_align(m, t);
-        let state = (def.as_struct().and_then(|s| s.flow_ty) == Some(FlowTy::State)).then(|| self.flow_layout(m, id));
+        let state = (def.as_struct().and_then(|s| s.flow_ty) == Some(FlowTy::State)).then(|| {
+            let mut fs = self.field_layouts(m, id, false);
+            if let Some(b) = m.bulk_of(t) {
+                fs.extend(self.field_layouts(m, b.id, true));
+            }
+            fs
+        });
         Ok(NamedLayout {
             size,
             align,
             offsets: self.offsets[id.0 as usize].clone(),
             pointer: m.facts(t).pointer,
             state,
+            bulk_size: m.bulk_of(t).map_or(0, |b| size_align(m, b.ty).0),
         })
     }
 }
@@ -386,54 +387,25 @@ fn extent(parts: impl Iterator<Item = Extent>, mut at: impl FnMut(u32)) -> Exten
 /// One field placed in a region.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldLayout {
+    pub bulk: bool,
     pub name: String,
     pub offset: u32,
     pub size: u32,
     pub align: u32,
 }
 
-/// A record laid out in declaration order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecordLayout {
-    pub fields: Vec<FieldLayout>,
-    pub size: u32,
-    pub align: u32,
-}
-
-/// The two records of a flow (§12.4), copied from the type table.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FlowLayout {
-    pub fast_fields: Vec<FieldLayout>,
-    pub bulk_fields: Vec<FieldLayout>,
-    pub size: u32,
-    pub bulk_size: u32,
-    pub bulk_align: u32,
-    pub align: u32,
-}
-
-impl FlowLayout {
-    /// End of the last fast field before the trailing padding.
-    pub fn fast_end(&self) -> u32 {
-        self.fast_fields.iter().map(|f| f.offset.saturating_add(f.size)).max().unwrap_or(0)
-    }
-}
-
 impl Layouts {
-    pub(crate) fn flow_layout(&self, m: &Module, state: TypeId) -> FlowLayout {
-        let record = |id: TypeId| {
-            let e = self.of[m.tys.find(&TyKind::Struct(id)).unwrap().index()];
-            let offsets = &self.offsets[id.0 as usize];
-            let fields = fields(m, id).unwrap();
-            let part = |((name, t), &offset): (&(String, CTy), &u32)| {
-                let v = self.of[t.index()];
-                FieldLayout { name: name.clone(), offset, size: narrow(v.size), align: v.align }
-            };
-            let fs = fields.iter().zip(offsets).map(part).collect();
-            (fs, narrow(e.size), e.align)
-        };
-        let (fast_fields, size, align) = record(state);
-        let (bulk_fields, bulk_size, bulk_align) = m.facts.bulk.get(&state).map_or((vec![], 0, 1), |b| record(b.id));
-        FlowLayout { fast_fields, bulk_fields, size, bulk_size, align, bulk_align }
+    pub(crate) fn field_layouts(&self, m: &Module, id: TypeId, bulk: bool) -> Vec<FieldLayout> {
+        let offsets = &self.offsets[id.0 as usize];
+        fields(m, id)
+            .unwrap()
+            .iter()
+            .zip(offsets)
+            .map(|((name, t), &offset)| {
+                let (size, align) = size_align(m, *t);
+                FieldLayout { name: name.clone(), offset, size, align, bulk }
+            })
+            .collect()
     }
 }
 
@@ -441,9 +413,9 @@ impl Layouts {
 pub(crate) fn verify_layouts(m: &Module) -> Result<(), VerifyError> {
     let fail =
         |name: &str, msg: &str| VerifyError { rule: Rule::V15, fn_name: name.into(), span: None, message: msg.into() };
-    let missing = || fail("the layouts", "layouts do not cover the type and flow tables");
+    let missing = || fail("the layouts", "layouts do not cover the type tables");
     let l = m.layout.as_ref().ok_or_else(missing)?;
-    if l.of.len() != m.tys.kinds().len() || l.offsets.len() != m.types.len() || l.flows.len() > m.flows.len() {
+    if l.of.len() != m.tys.kinds().len() || l.offsets.len() != m.types.len() {
         return Err(missing());
     }
     if !m.facts.bulk.is_empty() {
@@ -473,13 +445,6 @@ pub(crate) fn verify_layouts(m: &Module) -> Result<(), VerifyError> {
             }
             let parts = offsets.iter().zip(fields).map(|(&o, f)| (o, l.of[f.1.index()]));
             verify_record(e, parts).map_err(|msg| fail(&d.name, msg))?;
-        }
-    }
-    for (i, fl) in m.flows.iter().enumerate() {
-        let error = |msg| VerifyError { span: Some(fl.name_span), ..fail(&m.ty(fl.fns.state).name, msg) };
-        let layout = l.flows.get(i).ok_or_else(|| error("missing flow layout"))?;
-        if *layout != l.flow_layout(m, fl.fns.state) {
-            return Err(error("region fields, size or alignment"));
         }
     }
     Ok(())
@@ -542,8 +507,7 @@ mod tests {
         };
         reject(&|l| l.offsets[id.0 as usize][0] += 1, "alignment");
         reject(&|l| l.offsets[id.0 as usize][1] = 0, "overlap");
-        reject(&|l| l.flows[0].size -= 4, "size");
+        reject(&|l| l.of[t.index()].size -= 4, "size");
         reject(&|l| l.of[t.index()].align = 2, "alignment");
-        reject(&|l| l.flows.clear(), "missing flow layout");
     }
 }

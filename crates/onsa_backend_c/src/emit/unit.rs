@@ -16,7 +16,6 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         m,
         opts,
         names: TypeNames::new(m),
-        bulk: HashMap::new(),
         short: short_variants(m),
         fn_names: HashMap::new(),
         const_names: HashMap::new(),
@@ -43,8 +42,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         let symbol = format!("{}{}", opts.prefix(), ident(&short));
         let upper: String =
             symbol.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
-        let layout = &m.layouts().flows[i];
-        cx.exports.push(Export { meta_index: i, symbol, upper, layout });
+        cx.exports.push(Export { meta_index: i, symbol, upper });
     }
     let mut export_fns: Vec<FnId> = Vec::new();
     for name in &opts.export_fns {
@@ -74,36 +72,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     let (lacking, lacking_fns) = crate::prims::check(m, &roots);
     let consts = named_consts(m, &reach);
 
-    // 2. Bulk regions of exported states (spec §12.4). A bulk-split state
-    //    embedded in another reachable type is not supported yet.
-    for e in &cx.exports {
-        if e.layout.bulk_size > 0 {
-            let state = m.flows[e.meta_index].fns.state;
-            let bulk_names: HashSet<&str> = e.layout.bulk_fields.iter().map(|f| f.name.as_str()).collect();
-            let fields = cx
-                .fields(state)
-                .iter()
-                .enumerate()
-                .filter(|(_, (n, _))| bulk_names.contains(n.as_str()))
-                .map(|(i, _)| i as u32)
-                .collect();
-            cx.bulk.insert(state, BulkInfo { struct_name: format!("{}__Bulk", qualified(&m.ty(state).name)), fields });
-        }
-    }
-    for (i, t) in m.types.iter().enumerate() {
-        if let TypeDefKind::Struct { fields } = &t.kind {
-            for (_, fty) in fields {
-                if let Some(id) = contains_bulk(&cx, *fty) {
-                    diags.push(unsupported(no_span(), Feature::BulkInType, &[&m.ty(id).name, &m.types[i].name]));
-                }
-            }
-        }
-    }
-    if !diags.is_empty() {
-        return Err(diags);
-    }
-
-    // 3. Names of functions and constants.
+    // 2. Names of functions and constants.
     for f in &reach.fns {
         cx.fn_names.insert(*f, qualified(&m.fn_(*f).name));
     }
@@ -143,7 +112,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         cx.header_params.insert(f.params, format!("{}_params", e.symbol));
     }
 
-    // 4. Register every type the unit needs (dependency order falls out),
+    // 3. Register every type the unit needs (dependency order falls out),
     //    and the pairs of `narrow_from` the runtime instantiates; of each
     //    synthetic type, the item that registered it first, where an E0200
     //    of it is ([`type_def`]).
@@ -193,7 +162,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         cx.names.def(f.params);
     }
 
-    // 5. Headers (T4-3) and the translation unit.
+    // 4. Headers (T4-3) and the translation unit.
     let mut headers = Vec::new();
     let mut flows = Vec::new();
     for e in cx.exports.clone() {
@@ -253,9 +222,19 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
 
     // Types.
     let _ = writeln!(out, "/* ---- types ---- */");
+    // Both regions of a split state can live in caller-owned byte arrays (§13.4).
+    let aliases: HashSet<_> = m
+        .flows
+        .iter()
+        .filter(|fl| m.bulk_of(m.fn_(fl.fns.init).ret).is_some())
+        .flat_map(|fl| fl.states.iter().map(|x| x.0))
+        .collect();
+    if !aliases.is_empty() {
+        out.push_str("#if defined(__GNUC__) || defined(__clang__)\n#define ONSA_ALIAS __attribute__((__may_alias__))\n#else\n#define ONSA_ALIAS\n#endif\n");
+    }
     let order = cx.names.order.clone();
     for entry in &order {
-        match type_def(&mut cx, entry, &first) {
+        match type_def(&mut cx, entry, &first, &aliases) {
             Ok(s) => out.push_str(&s),
             Err(d) => diags.push(d),
         }
@@ -277,22 +256,28 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             e.upper, e.upper
         );
         for mark in [onsa_core::FixedField::Poisoned, onsa_core::FixedField::Initialized].map(|f| f.name()) {
-            if let Some(p) = e.layout.fast_fields.iter().find(|f| f.name == mark) {
+            if let Some(i) = cx.fields(f.state).iter().position(|f| f.0 == mark) {
                 let _ = writeln!(
                     out,
                     "ONSA_STATIC_ASSERT(offsetof({state}, {}) == {}, \"{} layout prefix (spec §12.4)\");",
                     ident(mark),
-                    p.offset,
+                    m.layouts().offsets[f.state.0 as usize][i],
                     e.upper
                 );
             }
         }
-        if let Some(b) = cx.bulk.get(&f.state) {
+        if let Some(b) = m.bulk_of(m.fn_(f.init).ret) {
+            let up = &e.upper;
+            let bulk = &cx.names.defs[&b.id];
+            let ptr = ident(onsa_core::FixedField::Bulk.name());
+            let _ =
+                writeln!(out, "ONSA_STATIC_ASSERT(sizeof({bulk}) == {up}_BULK_SIZE, \"{up} bulk size (spec §12.4)\");");
             let _ = writeln!(
                 out,
-                "ONSA_STATIC_ASSERT(sizeof({}) == {}, \"{} bulk region size (spec §12.4)\");",
-                b.struct_name, e.layout.bulk_size, e.upper
+                "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({bulk}) == {up}_BULK_ALIGN, \"{up} bulk alignment (spec §12.4)\");"
             );
+            let _ =
+                writeln!(out, "ONSA_STATIC_ASSERT(offsetof({state}, {ptr}) == 0, \"{up} bulk pointer (spec §12.4)\");");
         }
     }
     out.push('\n');
@@ -486,13 +471,4 @@ pub(crate) fn find_flow(m: &Module, name: &str) -> Option<usize> {
     let hits: Vec<usize> =
         m.flows.iter().enumerate().filter(|(_, f)| f.name.ends_with(&suffix)).map(|(i, _)| i).collect();
     if hits.len() == 1 { Some(hits[0]) } else { None }
-}
-
-fn contains_bulk(cx: &Cx, ty: CTy) -> Option<TypeId> {
-    match cx.kind(ty) {
-        TyKind::Struct(id) if cx.bulk.contains_key(id) => Some(*id),
-        TyKind::Array(e, _) => contains_bulk(cx, *e),
-        TyKind::Tuple(ts) => ts.iter().find_map(|t| contains_bulk(cx, *t)),
-        _ => None,
-    }
 }

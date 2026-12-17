@@ -814,10 +814,12 @@ fn resonator_lowers_to_the_five_functions() {
     assert!(d.contains("-> t.resonator.Rendered sret {"), "{d}");
     // Layout (T3-6): 6 × F32 + Bool, padded to the F32 alignment.
     crate::target::place_module(&mut m, &Default::default());
-    let f = &m.layouts().flows[0];
-    assert_eq!((f.size, f.bulk_size, f.align), (28, 0, 4));
+    let f = &m.flows[0].fns;
+    let t = m.fn_(f.init).ret;
+    assert_eq!(crate::size_align(&m, t), (28, 4));
+    assert!(m.bulk_of(t).is_none());
     assert_eq!(
-        f.fast_fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
+        m.layouts().field_layouts(&m, f.state, false).iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
         ["_sample_rate", "b1", "b2", "y1", "y2", "y._hoist_0", "_poisoned", "_initialized"]
     );
     assert!(!d.contains("const t.resonator.SIZE:"), "{d}");
@@ -911,11 +913,15 @@ fn echo_bulk_layout() {
     let mut target = crate::target::Target { bulk: true, ..Default::default() };
     crate::target::lay_out(&mut m, &target, &a.defs, &pkg, &mut Vec::new());
     crate::verify::target(&m).unwrap();
-    let f = &m.layouts().flows[0];
-    assert_eq!(f.bulk_size, 384004);
-    assert_eq!(f.bulk_fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["y.vdelay_0.buf"]);
+    let state = m.flows[0].fns.state;
+    let t = m.fn_(m.flows[0].fns.init).ret;
+    let b = m.bulk_of(t).unwrap();
+    assert_eq!(crate::size_align(&m, b.ty).0, 384004);
+    let fields = m.layouts().field_layouts(&m, b.id, true);
+    assert_eq!(fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["y.vdelay_0.buf"]);
+    let fields = m.layouts().field_layouts(&m, state, false);
     assert_eq!(
-        f.fast_fields.iter().map(|x| (x.name.as_str(), x.offset)).collect::<Vec<_>>(),
+        fields.iter().map(|x| (x.name.as_str(), x.offset)).collect::<Vec<_>>(),
         [
             ("_bulk", 0),
             ("_sample_rate", 8),
@@ -926,20 +932,21 @@ fn echo_bulk_layout() {
             ("_initialized", 25)
         ]
     );
-    assert_eq!((f.size, f.align), (32, 8));
+    assert_eq!(crate::size_align(&m, t), (32, 8));
     assert!(!dump(&m).contains("const t.echo.BULK_SIZE:"));
     // A second placement replaces the first.
     target.ptr = 4;
     crate::target::place_module(&mut m, &target);
-    let f = &m.layouts().flows[0];
-    let fast: Vec<_> = f.fast_fields.iter().map(|x| (x.name.as_str(), x.offset)).collect();
+    let fields = m.layouts().field_layouts(&m, state, false);
+    let fast: Vec<_> = fields.iter().map(|x| (x.name.as_str(), x.offset)).collect();
     assert_eq!(fast[..3], [("_bulk", 0), ("_sample_rate", 4), ("feedback", 8)]);
-    assert_eq!((f.size, f.align, f.bulk_size), (24, 4, 384004));
+    assert_eq!(crate::size_align(&m, t), (24, 4));
+    assert_eq!(crate::size_align(&m, m.bulk_of(t).unwrap().ty).0, 384004);
     // Without the split everything is fast.
     let mut m = original;
     crate::target::place_module(&mut m, &Default::default());
-    let f = &m.layouts().flows[0];
-    assert_eq!((f.size, f.bulk_size), (384024, 0));
+    assert_eq!(crate::size_align(&m, t).0, 384024);
+    assert!(m.bulk_of(t).is_none());
 }
 
 #[test]

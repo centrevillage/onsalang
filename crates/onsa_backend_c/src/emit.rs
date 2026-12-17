@@ -40,23 +40,14 @@ pub(crate) use unit::{emit_unit, export_roots};
 
 pub(crate) type R<T> = Result<T, Diagnostic>;
 
-/// A flow state split into a fast struct and a bulk struct (spec §12.4).
-#[derive(Debug, Clone)]
-pub(crate) struct BulkInfo {
-    pub struct_name: String,
-    /// Field indices of the Core `State` that live in the bulk region.
-    pub fields: HashSet<u32>,
-}
-
 /// An exported flow, resolved.
 #[derive(Debug, Clone)]
-pub(crate) struct Export<'m> {
+pub(crate) struct Export {
     pub meta_index: usize,
     /// `onsa_voice`
     pub symbol: String,
     /// `ONSA_VOICE`
     pub upper: String,
-    pub layout: &'m onsa_core::FlowLayout,
 }
 
 /// Shared state of one translation unit.
@@ -64,7 +55,6 @@ pub(crate) struct Cx<'m> {
     pub m: &'m Module,
     pub opts: &'m EmitOptions,
     pub names: TypeNames<'m>,
-    pub bulk: HashMap<TypeId, BulkInfo>,
     /// The variants a literal of is built by its tag first ([`types::short_variants`]).
     pub short: HashSet<(TypeId, u32)>,
     pub fn_names: HashMap<FnId, String>,
@@ -75,7 +65,7 @@ pub(crate) struct Cx<'m> {
     /// leave some candidates unnamed.
     pub consts_named: BTreeSet<ConstId>,
     pub facts: onsa_core::values::ValueFacts,
-    pub exports: Vec<Export<'m>>,
+    pub exports: Vec<Export>,
     /// Params struct types of exported flows: typedef'd from the header.
     pub header_params: HashMap<TypeId, String>,
     /// The guarded twins of the functions a `poison` wrapper calls (R-167).
