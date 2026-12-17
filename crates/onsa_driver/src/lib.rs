@@ -383,7 +383,7 @@ fn lower_and_evaluate(
             fill_found_with(&mut diagnostics, |file| package_text(pkg, file));
             return Err(LowerError::reported(diagnostics));
         }
-        // SPEC-GAP(S-1372): only the step limit of this oversized initializer is redundant.
+        // S-1372: only the step limit of this oversized initializer is redundant.
         for (id, d) in limits {
             if !module.layouts().too_large(module.const_(id).ty) {
                 diagnostics.push(d);

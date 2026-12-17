@@ -174,7 +174,7 @@ pub struct FieldIface {
     pub vis: Option<String>,
     pub ty: String,
     pub offset: Option<u32>,
-    // SPEC-GAP(S-1382): state placement and marks, omitting the default region.
+    // S-1382: state placement and marks, omitting the default region.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -415,7 +415,7 @@ impl Builder<'_> {
         let def = self.a.def(d);
         let generics = def.generics().to_vec();
         let kind = generics.is_empty().then(|| onsa_sema::kind::kind_of_named(self.a, d, &[])).flatten();
-        // SPEC-GAP(S-1380): only a successful, width-independent layout has
+        // S-1380: only a successful, width-independent layout has
         // numbers without a target. Generic declarations have no result.
         let (layout, size_depends_on, no_size) = match self.layouts.get(&d) {
             None => (None, vec![], None),
@@ -528,7 +528,7 @@ impl Builder<'_> {
                     continue;
                 }
                 if let PlanKind::Par { fields, .. } = &node.kind {
-                    // SPEC-GAP(S-1382): one replica, without positions relative to it.
+                    // S-1382: one replica, without positions relative to it.
                     field.parts = self.state_fields(info, fields, None);
                 }
             }
@@ -567,7 +567,7 @@ impl Builder<'_> {
                 format!("[{elem}; {len}]")
             }
             Some(FieldTy::State(d)) => format!("{}.{}", self.display_name(d), FlowTy::State.name()),
-            // SPEC-GAP(S-1382): use the same replica type for a plain par holding only hoists (§11.5).
+            // S-1382: use the same replica type for a plain par holding only hoists (§11.5).
             Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}~; {count}]"),
         };
         FieldIface {

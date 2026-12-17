@@ -371,7 +371,7 @@ impl<'s> Reader<'s> {
                 format!("`\"{v}\"` is not a version"),
                 vec!["a version is `major.minor.patch`: three numbers joined by `.` (§14.3)".to_string()],
             ),
-            // SPEC-GAP(S-1378): an empty name is an E1103.
+            // S-1378: an empty name is an E1103.
             (Rule::HotSection, Typed::Str(v)) if v.is_empty() => {
                 (format!("`{path}` is empty"), vec!["a section name must be a nonempty string (§15.3)".to_string()])
             }

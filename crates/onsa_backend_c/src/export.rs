@@ -440,11 +440,14 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
         // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
         let _ = writeln!(s, "  jmp_buf onsa_jb;");
         let _ = writeln!(s, "  jmp_buf* volatile onsa_prev = onsa_current_jmp;");
-        // S-27: a panic inside `init` leaves the instance uninitialized: the fast
-        // region is zeroed, `_initialized` stays false, 1 is returned.
+        // S-27: a panic inside `init` leaves the instance uninitialized: the state, both
+        // regions of it, is zeroed (§14.2), `_initialized` stays false, 1 is returned.
         let _ = writeln!(s, "  if (setjmp(onsa_jb)) {{");
         let _ = writeln!(s, "    onsa_current_jmp = onsa_prev;");
         let _ = writeln!(s, "    memset(s, 0, sizeof(*s));");
+        if let Some(b) = bulk {
+            let _ = writeln!(s, "    memset(bulk, 0, sizeof({}));", cx.names.def(b.id));
+        }
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");

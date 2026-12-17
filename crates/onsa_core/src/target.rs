@@ -78,7 +78,7 @@ fn place_types(m: &Module, target: &Target, large: &mut Vec<CTy>) -> Layouts {
     l
 }
 
-// SPEC-GAP(S-1379): E0819 is counted as E0409 is (S-1370), E0820 once for each region, at the name of the flow.
+// S-1379: E0819 is counted as E0409 is (S-1370), E0820 once for each region, at the name of the flow.
 /// Check ownership before changing any state or signature (§12.4).
 /// On E0819 there is no target layout to verify.
 pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds: &mut Vec<Diagnostic>) {
@@ -256,7 +256,7 @@ impl Owners {
     }
 }
 
-// SPEC-GAP(S-1370): the innermost user declaration, once across instances.
+// S-1370: the innermost user declaration, once across instances.
 fn report(
     m: &Module,
     defs: &[Def],

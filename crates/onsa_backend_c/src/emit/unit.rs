@@ -397,7 +397,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     })
 }
 
-// SPEC-GAP(S-1378): a scalar stays out of the section, so that the C compiler can fold it (§12.4).
+// S-1378: a scalar stays out of the section, so that the C compiler can fold it (§12.4).
 fn hot_section<'a>(m: &Module, opts: &'a EmitOptions, c: ConstId) -> Option<&'a str> {
     let def = m.const_(c);
     opts.hot_section.as_deref().filter(|_| def.hot && !m.tys.is_scalar(def.ty))

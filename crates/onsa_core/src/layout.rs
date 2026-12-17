@@ -244,7 +244,7 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
     let held = |f: TyFacts| TyFacts { leaves: f.leaves.max(1), ..f };
     match m.tys.kind(t) {
         TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Unit | TyKind::Char => leaf,
-        // SPEC-GAP(S-1380): §12.1 names only the handles, not a function value.
+        // S-1380: a function value is a pointer, as the handles of §12.1 are.
         TyKind::FnPtr(_) | TyKind::Ref(_) => pointer,
         TyKind::Array(e, n) => {
             let f = m.facts(*e);
