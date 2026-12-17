@@ -9435,7 +9435,7 @@ pub fn twice(x: F32) -> F32 {
 }
 ''']
 
-# `@bulk` の候補 `@mem(bulk)` は、意味の実装（W9-06）まで E0200 が残る。E0200 は構文の段より後の段の診断である。
+# `@bulk` の候補 `@mem(bulk)` は、値が遅延の呼び出しでない `let` では E0818 が残る。E0818 は構文の段より後の段の診断である。
 [[form]]
 id = "bulk_attribute"
 kind = "foreign"
