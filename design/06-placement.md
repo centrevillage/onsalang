@@ -45,6 +45,7 @@
 | 名前の鎖の範囲と `found` | sema の `names/body/paths.rs` の `Names`（`span`・`start_before`。節点の書いた字で、囲む括弧を含む） | S-1316、S-1317、W8-23 |
 | Core の値が Copy か（`TyFacts.copy`） | sema の宣言の種（`kind::of_decl`）を、降下が型を作る口（`Lowerer::new_type`）で受け取り、`layout.rs` が部品で畳む | W8-04 |
 | 型と状態の大きさ・整列・オフセット | Core の `target.rs` の `lay_out`（`Module.layout`）一つ。宣言だけから頼む `lower::type_layouts` も同じ計算を通る | R-80、S-939、W9-04 |
+| 大きさの上限の検査（E0409） | `target.rs` の `lay_out` の入口が、基準の配置（幅 4・bulk 無し）で見る。bulk を分けたビルドだけ、`report_regions` が届く状態の二つの領域を見る | S-1371、W9-16 |
 | 状態の欄の型（Core の型、`onsa interface` の型の字） | sema の計画の `FlowInfo::field_ty` 一つ。降下の `state.rs` が Core の型に、`interface.rs` の `state_fields` が字・印・内訳にする。位置は `NamedLayout.state`（計画の欄の順）から | S-1381、S-65、W9-15 |
 | 値がポインタを持つか（大きさが幅で変わる型。`TyFacts.pointer`） | Core の `layout.rs` が葉の型の形から決め、部品で畳む。`onsa interface` が読む | §12.1、W9-04 |
 | Core の値の破棄の種類（`TyFacts.drop`） | `layout.rs` が葉の型の形から決め、集成体は部品で畳む（破棄する部品があれば `Parts`）。`Parts` の型の `__drop` は降下の `lower/drop.rs` が型ごとに一度作る | W8-04 |
