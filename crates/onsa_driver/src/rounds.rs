@@ -105,7 +105,7 @@ fn cycles(pkg: &Package, a: &Analysis, held: &Held, waiting: &[(ConstKey, Vec<De
     let mut adj = vec![Vec::new(); base + waiting.len()];
     let mut points = HashMap::default();
     for (i, (k, blocked)) in waiting.iter().enumerate() {
-        if !blocked.iter().all(|d| held.keys.contains_key(d)) {
+        if !blocked.iter().all(|d| held.waiting.contains(d)) {
             continue;
         }
         points.insert(k, base + i);
@@ -115,10 +115,9 @@ fn cycles(pkg: &Package, a: &Analysis, held: &Held, waiting: &[(ConstKey, Vec<De
         adj[d.0 as usize].extend(via.iter().map(|v| v.0 as usize));
     }
     let mut reads = Vec::new();
-    for (i, n) in a.needs.iter().enumerate() {
-        if let Some(&p) = points.get(&n.key)
-            && held.keys.get(&n.by).is_some_and(|ks| ks.contains(&i))
-        {
+    // Errors can cut an inherited wait, but never a direct read.
+    for n in &a.needs {
+        if let Some(&p) = points.get(&n.key) {
             adj[n.by.0 as usize].push(p);
             reads.push((n, p));
         }
@@ -143,7 +142,7 @@ fn cycles(pkg: &Package, a: &Analysis, held: &Held, waiting: &[(ConstKey, Vec<De
         ids.dedup();
         let (decls, via): (Vec<_>, Vec<_>) =
             ids.into_iter().partition(|&d| !matches!(a.def(d).kind, DefKind::Fn(_) | DefKind::Flow(_)));
-        // SPEC-GAP(S-1350): a function on the way does not change E0311.
+        // S-1350: a function on the way does not change E0311.
         let (code, what) = if declared { (Code::E0311, "cyclic type, §4.4") } else { onsa_sema::CONST_CYCLE };
         let (_, mut d) = onsa_sema::cycle_diagnostic((a, &flat), (Stage::Build, code, what), decls, None);
         for f in via {

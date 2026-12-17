@@ -2,12 +2,12 @@
 // [test]
 // spec = ["§4.4", "§4.5", "§6.6", "§18.1"]
 
-// R-611, S-744, S-1350 (provisional) (W9-12 B4b-2a): a cycle between a length and a constant, read through a type alias, is the diagnostic of the same cycle with the type arguments written out
+// R-611, S-744, S-1350 (W9-12 B4b-2a): a cycle between a length and a constant, read through a type alias, is the diagnostic of the same cycle with the type arguments written out
 // (`f::[Sh[[U32; X]]]()`). A constant is read (§4.5: "長さと const 引数が読む定数の宣言の型を通って戻る循環は E0311（§4.4）"; S-744: "集まりが型の宣言か定数の宣言の型を通れば E0311") by an
 // alias `Sh[[U32; X]]`, a unit reads the alias in the head of a path or in a struct literal (§4.4: the alias is the type that it names), and the initializer of `X` reaches that unit
 // (§6.6: "初期化式から届く範囲の関数が読む定数も、初期化式が読む定数に数える"), so the collection holds a declaration of a type (the alias) and is an E0311, not an E0312. One diagnostic for a collection (§18.1),
 // at the first declaration of it in the order of the diagnostics, which is the alias (it is declared above the constant), and the function that it passes is a note (§6.6). The cycle through
-// a function and the declared type of a constant is S-1350 (provisional: E0311). Each cycle has its own alias, constant and function; the three forms are a struct literal of the alias, the head
+// a function and the declared type of a constant is S-1350 (E0311). Each cycle has its own alias, constant and function; the three forms are a struct literal of the alias, the head
 // of a path of an associated function, and the head of a path of an associated constant in the initializer itself. No other diagnostic: the units that read the alias are no error of their own.
 
 struct Sh[T] {

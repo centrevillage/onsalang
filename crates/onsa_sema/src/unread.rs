@@ -20,34 +20,20 @@ use crate::def::{DefKind, Fields};
 use crate::uses::rt_edges;
 use crate::{Analysis, BodyInfo, DefId, Package, PlanKind, Target, Ty, TyId, module_of_def};
 
-/// Index in this analysis's list of reads (including the S-744 edge kind).
-pub type NeedIdx = usize;
-
-/// Definitions the check cannot finish, and the reads that hold each up.
-/// A definition held by an error alone has no entry in keys.
+/// Definitions the check cannot finish.
 #[derive(Default)]
 pub struct Held {
     pub defs: HashSet<DefId>,
     /// Direct steps to the pending reads, for positions and notes (§18.1).
     pub via: HashMap<DefId, BTreeSet<DefId>>,
-    pub keys: HashMap<DefId, BTreeSet<NeedIdx>>,
+    /// Includes each direct reader in Analysis::needs, even on error.
+    pub waiting: HashSet<DefId>,
 }
 
 #[derive(Default)]
 struct Reach {
     unread: bool,
-    via: BTreeSet<DefId>,
-    keys: BTreeSet<NeedIdx>,
-}
-
-impl Reach {
-    fn include(&mut self, held: &Held, id: DefId) {
-        self.unread |= held.defs.contains(&id);
-        if let Some(keys) = held.keys.get(&id) {
-            self.via.insert(id);
-            self.keys.extend(keys);
-        }
-    }
+    deps: BTreeSet<DefId>,
 }
 
 impl Analysis {
@@ -78,10 +64,9 @@ impl Analysis {
     /// functions whose calls are not all edges of the rt recursion
     /// ([`Self::rt_unread`]), and those whose declared types hold
     /// [`Ty::Error`], the type of an alias that read a held name
-    /// ([`Self::held_alias_types`]) or a def it reaches. A fixed point: each
-    /// round adds a def or a read to a def, or ends. Each read travels
-    /// at most as many edges as there are defs. For unread_users a body
-    /// alone is a final user (X-3); for fragments it stops callers too.
+    /// ([`Self::held_alias_types`]) or a def it reaches.
+    /// For unread_users a body alone is a final user (X-3); for
+    /// fragments it stops callers too.
     pub fn held(&self) -> Held {
         self.reached(true)
     }
@@ -105,102 +90,112 @@ impl Analysis {
                     || self.modules.unread_members(id, self.def(id))
             })
             .collect();
-        let mut held = Held { defs, keys: HashMap::default(), via: HashMap::default() };
-        for (i, n) in self.needs.iter().enumerate() {
-            held.defs.insert(n.by);
-            // Even a unit with another error keeps its own pending reads.
-            held.keys.entry(n.by).or_default().insert(i);
-        }
+        let waiting = self.needs.iter().map(|n| n.by).collect();
+        let mut held = Held { defs, waiting, via: HashMap::default() };
         let mut children = HashMap::default();
         if fragment {
             held.defs.extend(&self.import_cycle_decls);
             held.defs.extend(self.new_defs().filter(|&id| self.failures.failed(id) || self.const_in_import_cycle(id)));
             children = self.unit_children();
         }
-        loop {
-            let mut memo = self.held_alias_types();
-            let mut more = Vec::new();
-            let mut users = Vec::new();
-            for id in self.new_defs() {
-                let mut r = Reach::default();
-                for t in self.declared_types(id) {
-                    self.ty_reaches(t, &held, &mut memo, &mut r);
+        let mut memo = self.held_alias_types();
+        let mut readers: HashMap<DefId, Vec<(DefId, bool)>> = HashMap::default();
+        let mut users = HashSet::default();
+        for id in self.new_defs() {
+            let mut r = Reach::default();
+            for t in self.declared_types(id) {
+                self.ty_reaches(t, &mut memo, &mut r);
+            }
+            if fragment {
+                for &alias in self.alias_reads.borrow().get(&id).into_iter().flatten() {
+                    r.deps.insert(alias);
                 }
-                if fragment {
-                    for &alias in self.alias_reads.borrow().get(&id).into_iter().flatten() {
-                        r.include(&held, alias);
-                    }
-                    if let Some(owner) = self.def(id).owner {
-                        r.include(&held, owner);
-                    }
-                    for &child in children.get(&id).into_iter().flatten() {
-                        r.include(&held, child);
-                    }
-                    // Instance calls have no Target in the body.
-                    if let Some(f) = self.flows.get(&id) {
-                        for node in &f.nodes {
-                            match node.kind {
-                                PlanKind::Instance { callee, args: _, span: _ } => r.include(&held, callee),
-                                PlanKind::Prev { ty, arg: _, init: _ }
-                                | PlanKind::Delay { ty, arg: _, n: _, init: _ }
-                                | PlanKind::Vdelay { ty, arg: _, d: _, max: _, init: _ } => {
-                                    self.ty_reaches(ty, &held, &mut memo, &mut r);
-                                }
-                                PlanKind::Par {
-                                    var: _,
-                                    from: _,
-                                    count: _,
-                                    end: _,
-                                    body: _,
-                                    state: _,
-                                    children: _,
-                                    fields: _,
-                                } => {}
+                if let Some(owner) = self.def(id).owner {
+                    r.deps.insert(owner);
+                }
+                for &child in children.get(&id).into_iter().flatten() {
+                    r.deps.insert(child);
+                }
+                // Instance calls have no Target in the body.
+                if let Some(f) = self.flows.get(&id) {
+                    for node in &f.nodes {
+                        match node.kind {
+                            PlanKind::Instance { callee, args: _, span: _ } => {
+                                r.deps.insert(callee);
                             }
+                            PlanKind::Prev { ty, arg: _, init: _ }
+                            | PlanKind::Delay { ty, arg: _, n: _, init: _ }
+                            | PlanKind::Vdelay { ty, arg: _, d: _, max: _, init: _ } => {
+                                self.ty_reaches(ty, &mut memo, &mut r);
+                            }
+                            PlanKind::Par {
+                                var: _,
+                                from: _,
+                                count: _,
+                                end: _,
+                                body: _,
+                                state: _,
+                                children: _,
+                                fields: _,
+                            } => {}
                         }
                     }
                 }
-                let declared = r.unread;
-                if let Some((b, complete)) = self.held_body(id) {
-                    self.body_reaches(b, fragment, &held, &mut memo, &mut r);
-                    if !complete || b.read_unread || r.unread {
-                        // For lowering, even a body held by an error alone
-                        // must stop all its transitive callers.
-                        if fragment {
-                            more.push((id, BTreeSet::new()));
-                        } else {
-                            users.push(id);
-                        }
+            }
+
+            if r.unread {
+                held.defs.insert(id);
+            }
+            for dep in r.deps {
+                readers.entry(dep).or_default().push((id, false));
+            }
+            if let Some((b, complete)) = self.held_body(id) {
+                let mut body = Reach::default();
+                self.body_reaches(b, fragment, &mut memo, &mut body);
+                if !complete || b.read_unread || body.unread {
+                    if fragment {
+                        held.defs.insert(id);
+                    } else {
+                        users.insert(id);
                     }
                 }
-                if !r.keys.is_empty() && self.held_error(id, held.keys.contains_key(&id), fragment) {
-                    r.keys.clear();
+                for dep in body.deps {
+                    readers.entry(dep).or_default().push((id, !fragment));
                 }
-                if declared || !r.keys.is_empty() {
-                    if fragment && !r.keys.is_empty() {
-                        // The cycle goes through the flow, not a separate
-                        // declaration for e.g. its Rendered (§11.6, S-173).
-                        let via = r.via.into_iter().map(|d| self.generating_flow(d).unwrap_or(d));
-                        held.via.insert(id, via.collect());
-                    }
-                    more.push((id, r.keys));
-                }
-            }
-            let mut changed = false;
-            for (id, keys) in more {
-                changed |= held.defs.insert(id);
-                if !keys.is_empty() {
-                    let entry = held.keys.entry(id).or_default();
-                    let before = entry.len();
-                    entry.extend(keys);
-                    changed |= entry.len() != before;
-                }
-            }
-            if !changed {
-                held.defs.extend(users);
-                return held;
             }
         }
+
+        // Each mark enters its worklist once. Even a body-only edge
+        // carries a wait, unless an error cuts it. An incomplete body
+        // without a direct wait can never acquire its first one.
+        let mut todo: Vec<_> = held.waiting.iter().copied().collect();
+        while let Some(d) = todo.pop() {
+            for &(id, _) in readers.get(&d).into_iter().flatten() {
+                if self.held_error(id, held.waiting.contains(&id), fragment) {
+                    continue;
+                }
+                if held.waiting.insert(id) {
+                    todo.push(id);
+                }
+                if fragment {
+                    // Generated items count as their flow (§11.6, S-173).
+                    held.via.entry(id).or_default().insert(self.generating_flow(d).unwrap_or(d));
+                }
+            }
+        }
+        held.defs.extend(&held.waiting);
+        todo.extend(&held.defs);
+        while let Some(d) = todo.pop() {
+            for &(id, final_user) in readers.get(&d).into_iter().flatten() {
+                if final_user {
+                    users.insert(id);
+                } else if held.defs.insert(id) {
+                    todo.push(id);
+                }
+            }
+        }
+        held.defs.extend(users);
+        held
     }
 
     /// Every child depends on its owner. Only a child in the same unit
@@ -311,40 +306,34 @@ impl Analysis {
     }
 
     /// Include every reached definition, even after the first unread part.
-    /// Interned types form no cycle; memo visits each once per round.
-    fn ty_reaches(&self, ty: TyId, held: &Held, memo: &mut HashMap<TyId, Reach>, out: &mut Reach) {
+    /// Interned types form no cycle; memo visits each once.
+    fn ty_reaches(&self, ty: TyId, memo: &mut HashMap<TyId, Reach>, out: &mut Reach) {
         if !memo.contains_key(&ty) {
             let mut r = Reach::default();
             let t = self.types.get(ty);
             match t {
                 Ty::Error => r.unread = true,
-                Ty::Named(d, _) => r.include(held, *d),
+                Ty::Named(d, _) => {
+                    r.deps.insert(*d);
+                }
                 _ => {}
             }
             if let Some((_, parts)) = crate::ty::form_of(t) {
                 for part in parts {
-                    self.ty_reaches(part, held, memo, &mut r);
+                    self.ty_reaches(part, memo, &mut r);
                 }
             }
             memo.insert(ty, r);
         }
         let r = &memo[&ty];
         out.unread |= r.unread;
-        out.keys.extend(&r.keys);
-        out.via.extend(&r.via);
+        out.deps.extend(&r.deps);
     }
 
     /// X-3 reads the expression and local types and the target defs. For
     /// lowering, include every type and def a body carries, even when an
     /// argument does not occur in the result (§18.1, R-611).
-    fn body_reaches(
-        &self,
-        b: &BodyInfo,
-        fragment: bool,
-        held: &Held,
-        memo: &mut HashMap<TyId, Reach>,
-        out: &mut Reach,
-    ) {
+    fn body_reaches(&self, b: &BodyInfo, fragment: bool, memo: &mut HashMap<TyId, Reach>, out: &mut Reach) {
         let BodyInfo {
             expr_types,
             locals,
@@ -375,41 +364,43 @@ impl Analysis {
             rewritten: _,
         } = b;
         for &t in expr_types.values().chain(locals.iter().map(|l| &l.ty)) {
-            self.ty_reaches(t, held, memo, out);
+            self.ty_reaches(t, memo, out);
         }
         for t in targets.values().chain(hole_targets.values()).chain(pat_consts.values()) {
             match *t {
                 Target::Fn { def, of, inst: _ }
                 | Target::Method { def, of, inst: _ }
                 | Target::Const { def, of, inst: _ } => {
-                    out.include(held, def);
+                    out.deps.insert(def);
                     if fragment && let Some(ty) = of {
-                        self.ty_reaches(ty, held, memo, out);
+                        self.ty_reaches(ty, memo, out);
                     }
                 }
-                Target::Variant { def, index: _ } => out.include(held, def),
+                Target::Variant { def, index: _ } => {
+                    out.deps.insert(def);
+                }
                 Target::Local(_) | Target::ConstParam(_) | Target::Panic | Target::Value => {}
             }
         }
         if fragment {
             // Not every instance has a Target (e.g. a struct literal).
             for Instance { def, args, span: _ } in instances {
-                out.include(held, *def);
+                out.deps.insert(*def);
                 for &ty in args {
-                    self.ty_reaches(ty, held, memo, out);
+                    self.ty_reaches(ty, memo, out);
                 }
             }
             for View { to, mode: _, tail: _ } in views.values() {
-                self.ty_reaches(*to, held, memo, out);
+                self.ty_reaches(*to, memo, out);
             }
             for Discard { tys, at: _, fields: _ } in discards.values() {
                 for &ty in tys {
-                    self.ty_reaches(ty, held, memo, out);
+                    self.ty_reaches(ty, memo, out);
                 }
             }
             for row in closure_rows.values() {
                 match row {
-                    RowFrom::Expected(ty) => self.ty_reaches(*ty, held, memo, out),
+                    RowFrom::Expected(ty) => self.ty_reaches(*ty, memo, out),
                     RowFrom::Written | RowFrom::NoneExpected | RowFrom::Joining | RowFrom::Unread => {}
                 }
             }

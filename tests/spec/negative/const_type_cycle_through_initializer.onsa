@@ -10,7 +10,7 @@
 // initializer too (`L` is `K.len()`). One diagnostic for each collection of declarations that reach each other, at the name of the first
 // of them in the source (§18.1: a type is the place when it is written before the constants, as in cycle_type_const_later.onsa), and the
 // unit of a constant that is in the collection stops there. The declarations that only use them have no diagnostic (the last functions). The cycles that go through a function are in const_type_cycle_through_fn.onsa
-// (the provisional reading of S-1350). This version reports E0200 for the length that it does not evaluate (W9-12).
+// (the reading of S-1350). This version reports E0200 for the length that it does not evaluate (W9-12).
 
 pub struct Line[const N: U32] {
   a: [F32; N],

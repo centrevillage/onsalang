@@ -192,7 +192,7 @@ fn internal(span: Span, msg: impl Into<String>) -> ! {
 /// The interpreter keeps its own call stack. Rust stack use is independent of call depth.
 pub const MAX_CALL_DEPTH: u32 = 128;
 
-// SPEC-GAP(S-1353): bound recursive value copies and drops on a 1 MiB stack.
+// S-1353: bound recursive value copies and drops on a 1 MiB stack.
 pub const VALUE_DEPTH_LIMIT: u32 = 1024;
 
 pub struct Interp<'m> {

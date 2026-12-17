@@ -64,7 +64,7 @@ pub fn evaluate(
                 failed[i] = false;
                 let msg = onsa_core::MsgId((module.messages.len() + messages.len()) as u32);
                 messages.push(p.message.clone());
-                // SPEC-GAP(S-1355): keep the site and kind, without compared values.
+                // S-1355: keep the site and kind, without compared values.
                 outcomes[i] = Outcome::Deferred(onsa_core::Deferred { msg, at: p.span, origin: p.origin });
                 *interp.consts[i].borrow_mut() = ConstState::Deferred(Box::new(p));
             }

@@ -239,7 +239,7 @@ impl ItemGraph {
                 let (code, what) = onsa_sema::CONST_CYCLE;
                 let (clocks, declared): (Vec<_>, Vec<_>) = group.into_iter().partition(|c| c.kind == ConstKind::Clock);
                 let mut d = if declared.is_empty() {
-                    // SPEC-GAP(S-1354): flow declaration order, then expression order within the flow.
+                    // S-1354: flow declaration order, then expression order within the flow.
                     let first = clocks.iter().min_by_key(|c| (c.decl.0, c.span.start)).unwrap();
                     Diagnostic::new(
                         Stage::Build,

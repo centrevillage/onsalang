@@ -2,10 +2,10 @@
 // [test]
 // spec = ["§4.4", "§4.5", "§6.6", "§18.1"]
 
-// W9-12 U2a2/t, S-1350 の仮の扱い (the provisional reading of S-1350: the decision of the cycle through a function and a declared type is open, and this case follows it), S-744, K-05 (the supplement K1).
+// W9-12 U2a2/t, S-1350 (E0311 for the cycle through a function and a declared type), S-744, K-05 (the supplement K1).
 // The cycles of const_type_cycle_through_initializer.onsa where the way back from the initializer goes through a function. §6.6 counts
 // a function that the initializer reaches as a read of the constants that it reads ("初期化式から届く範囲（§15.2）の関数と flow が読む定数も、
-// 初期化式が読む定数に数える"), and the cycle goes through the declared type of a constant, so the collection is E0311 (the provisional
+// 初期化式が読む定数に数える"), and the cycle goes through the declared type of a constant, so the collection is E0311 (the
 // reading of S-1350; §6.6: "関数と flow を経る循環は、集まりと位置を定数だけで数え、経た関数は note で示す"). One E0311 for each collection, at the
 // name of the first of the constants (a type is first when it is written before them), and the functions on the way are notes (their
 // number and order are not what the case checks). This version reports E0200 for the length that it does not evaluate (W9-12).

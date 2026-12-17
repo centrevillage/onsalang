@@ -220,6 +220,18 @@ fn const_inputs_supply_both_lengths_or_hold_both_reads() {
     }
 }
 
+fn held_keys(a: &Analysis, held: &crate::Held, id: crate::DefId) -> std::collections::BTreeSet<usize> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![id];
+    while let Some(d) = todo.pop() {
+        if seen.insert(d) {
+            assert!(held.waiting.contains(&d));
+            todo.extend(held.via.get(&d).into_iter().flatten());
+        }
+    }
+    a.needs.iter().enumerate().filter_map(|(i, n)| seen.contains(&n.by).then_some(i)).collect()
+}
+
 #[test]
 fn held_carries_needs_of_declarations_and_bodies_and_keeps_own_reads_on_error() {
     let a = check(
@@ -238,18 +250,18 @@ fn held_carries_needs_of_declarations_and_bodies_and_keeps_own_reads_on_error() 
     for (name, key) in [("Echo", "MAX_DELAY"), ("total", "MAX_DELAY"), ("f", "M"), ("g", "M"), ("mixed", "M")] {
         let id = def(&a, name);
         assert!(held.defs.contains(&id), "{name}");
-        let keys = &held.keys[&id];
+        let keys = &held_keys(&a, &held, id);
         assert_eq!(keys.len(), 1);
         let n = &a.needs[*keys.first().unwrap()];
         assert_eq!(n.key.def, def(&a, key));
         assert_eq!(n.through == crate::Through::Declaration, key == "MAX_DELAY");
     }
-    assert_eq!(held.keys[&def(&a, "both")].len(), 2);
+    assert_eq!(held_keys(&a, &held, def(&a, "both")).len(), 2);
     for name in ["bad", "mixed"] {
         let bad = def(&a, name);
         assert!(a.failures.failed(bad) && held.defs.contains(&bad));
     }
-    assert!(!held.keys.contains_key(&def(&a, "bad")));
+    assert!(!held.waiting.contains(&def(&a, "bad")));
 }
 
 /// R-611 (§4.4, §6.6, §18.1): the path through a type alias survives
@@ -270,7 +282,7 @@ fn held_keeps_both_alias_reads_of_a_body() {
     let z = def(&a, "Z");
     assert_eq!(held.via[&z], [def(&a, "A"), def(&a, "B")].into());
     assert_eq!(a.needs.len(), 2);
-    assert_eq!(held.keys[&z], [0, 1].into());
+    assert_eq!(held_keys(&a, &held, z), [0, 1].into());
 }
 
 #[test]
@@ -288,7 +300,7 @@ fn held_traces_a_cycle_through_a_struct_literal_of_an_alias() {
     for (reader, via) in [("X", "c"), ("c", "C")] {
         let id = def(&a, reader);
         assert_eq!(held.via[&id], [def(&a, via)].into());
-        assert_eq!(held.keys[&id], [0].into());
+        assert_eq!(held_keys(&a, &held, id), [0].into());
     }
 }
 
@@ -304,7 +316,7 @@ fn held_alias_error_stops_a_pattern_without_inventing_a_wait() {
     let held = a.held();
     let c = def(&a, "c");
     assert!(held.defs.contains(&c));
-    assert!(!held.keys.contains_key(&c));
+    assert!(!held.waiting.contains(&c));
     assert!(!held.via.contains_key(&c));
 }
 

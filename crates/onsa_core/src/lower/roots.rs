@@ -16,6 +16,12 @@ pub enum RootOutcome {
 }
 
 impl<'a> Lowerer<'a> {
+    /// Whether a batch that lowered stands for each of its roots alone: a
+    /// hole, shared by its source position, can hide a failure of another.
+    pub(super) fn independent(&self) -> bool {
+        self.holes.is_empty()
+    }
+
     pub(super) fn lower_batch(
         mut self,
         batch: &[(DefId, Root)],
@@ -59,7 +65,7 @@ impl<'a> Lowerer<'a> {
     }
 }
 
-// SPEC-GAP(S-1365): evaluate only instances reached from roots that
+// S-1365: evaluate only instances reached from roots that
 // lower successfully. Keep the diagnostics of the whole attempt, since
 // instances can share holes there. A limit or internal error still escapes.
 pub(super) fn for_evaluation(
@@ -76,15 +82,16 @@ pub(super) fn for_evaluation(
             Ok(lw) => lw,
             Err(stop) => return Ok(Err(stop)),
         };
+        let independent = lw.independent();
         match diagnose(lw, opts, flat) {
             Err(LowerFailure::Diagnostics(ds)) => Ok(Err(RootOutcome::Stopped(ds))),
-            result => result.map(Ok),
+            result => result.map(|m| Ok((m, independent))),
         }
     })?;
     finish(m, opts)
 }
 
-/// The fixed point in Held includes callers and users of a held item,
+/// Held includes callers and users of a held item,
 /// so a blocked root can be excluded before lowering any of its body.
 pub fn lower_roots(
     pkg: &Package,
@@ -112,7 +119,8 @@ pub fn lower_roots(
             Ok(lw) => lw,
             Err(stop) => return Ok(Err(stop)),
         };
-        complete(lw, opts, &flat).map(Ok)
+        let independent = lw.independent();
+        complete(lw, opts, &flat).map(|m| Ok((m, independent)))
     };
     // A type-position round retains its per-root diagnostics (S-1363).
     let (module, stops) = isolate(&mut ready, |batch| match attempt(batch) {
@@ -127,15 +135,16 @@ pub fn lower_roots(
 
 type Isolated<T, K> = (T, Vec<(K, RootOutcome)>);
 
-/// Only on a stop, discard the attempt and try each root once on its
-/// own, then share the remaining roots. Fragments also isolate diagnostics
-/// of completion. The whole package completes only after selection.
+/// Only on a stop, discard the attempt and isolate the stopped roots.
+/// A success carries whether it can stand for all its individual roots.
+/// Fragments also isolate diagnostics of completion. The whole package
+/// completes only after selection.
 pub(super) fn isolate<K: Copy, T>(
     ready: &mut Vec<K>,
-    mut lower: impl FnMut(&[K]) -> Result<Result<T, RootOutcome>, LowerFailure>,
+    mut lower: impl FnMut(&[K]) -> Result<Result<(T, bool), RootOutcome>, LowerFailure>,
 ) -> Result<Isolated<T, K>, LowerFailure> {
     let stop = match lower(ready)? {
-        Ok(t) => return Ok((t, Vec::new())),
+        Ok((t, _)) => return Ok((t, Vec::new())),
         Err(stop) => stop,
     };
     let mut stops = Vec::new();
@@ -151,21 +160,50 @@ pub(super) fn isolate<K: Copy, T>(
 fn retry<K: Copy, T>(
     ready: &mut Vec<K>,
     mut stops: Vec<(K, RootOutcome)>,
-    mut lower: impl FnMut(&[K]) -> Result<Result<T, RootOutcome>, LowerFailure>,
+    mut lower: impl FnMut(&[K]) -> Result<Result<(T, bool), RootOutcome>, LowerFailure>,
 ) -> Result<Isolated<T, K>, LowerFailure> {
-    let mut kept = 0;
-    for i in 0..ready.len() {
-        let key = ready[i];
-        if let Err(stop) = lower(&[key])? {
-            stops.push((key, stop));
+    // Left half first: compact in place without touching untried roots.
+    // A hole at one source position can hide another instance's failure.
+    // Split those successes too. Only an original attempt (single root or
+    // final batch) decides a limit; internal errors always escape.
+    // Halving pays while few roots stop. A range that fails costs its roots
+    // again, so once that comes to three times all of them, the rest are
+    // tried one by one (measured: R-607).
+    let (mut kept, mut retried) = (0, 0);
+    let mut ranges = Vec::new();
+    if !ready.is_empty() {
+        ranges.push(0..ready.len());
+    }
+    while let Some(range) = ranges.pop() {
+        if range.len() == 1 {
+            let key = ready[range.start];
+            if let Err(stop) = lower(&[key])? {
+                stops.push((key, stop));
+                continue;
+            }
         } else {
-            ready[kept] = key;
-            kept += 1;
+            let mid = range.start + range.len() / 2;
+            if range.len() == ready.len()
+                || retried > 3 * ready.len()
+                || match lower(&ready[range.clone()]) {
+                    Ok(Ok((_, independent))) => !independent,
+                    Ok(Err(_)) | Err(LowerFailure::Diagnostics(_)) => true,
+                    Err(e) => return Err(e),
+                }
+            {
+                retried += range.len();
+                ranges.push(mid..range.end);
+                ranges.push(range.start..mid);
+                continue;
+            }
         }
+        let len = range.len();
+        ready.copy_within(range, kept);
+        kept += len;
     }
     ready.truncate(kept);
     match lower(ready)? {
-        Ok(t) => Ok((t, stops)),
+        Ok((t, _)) => Ok((t, stops)),
         Err(RootOutcome::Stopped(ds)) => Err(LowerFailure::Diagnostics(ds)),
         _ => onsa_diag::internal::bug(None, "a root blocked only in the combined lowering"),
     }
@@ -174,6 +212,24 @@ fn retry<K: Copy, T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_splits_a_success_with_a_shared_hole() {
+        let mut ready = vec![0, 1, 2, 3, 4, 5];
+        let (kept, stops) = retry(&mut ready, Vec::new(), |batch| match batch {
+            [0, 1, 2] => Ok(Ok((batch.to_vec(), false))),
+            [1] | [4] => Ok(Err(RootOutcome::Blocked(vec![DefId(batch[0])]))),
+            [1, 2] | [3, 4, 5] | [4, 5] => Ok(Err(RootOutcome::Blocked(vec![]))),
+            _ => Ok(Ok((batch.to_vec(), true))),
+        })
+        .unwrap();
+        assert_eq!(kept, [0, 2, 3, 5]);
+        assert_eq!(stops.len(), 2);
+        for ((key, outcome), expected) in stops.into_iter().zip([1, 4]) {
+            assert_eq!(key, expected);
+            assert!(matches!(outcome, RootOutcome::Blocked(ds) if ds == [DefId(key)]));
+        }
+    }
 
     /// R-613 (§6.6, §11.6, §12.4): every reader sees the same complete
     /// state. The block binding of an unsupported type stops its flow once,

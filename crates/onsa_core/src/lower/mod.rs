@@ -358,7 +358,12 @@ pub fn lower_selected(
         };
         ready.push((id, root));
     }
-    let (lw, _) = roots::isolate(&mut ready, |batch| Lowerer::new(pkg, a, opts, places).lower_batch(batch, held))?;
+    let (lw, _) = roots::isolate(&mut ready, |batch| {
+        Ok(Lowerer::new(pkg, a, opts, places).lower_batch(batch, held)?.map(|lw| {
+            let independent = lw.independent();
+            (lw, independent)
+        }))
+    })?;
     // With only one root, a failure leaves nothing independent to evaluate.
     let recover = saved.filter(|_| ready.len() > 1 && !lw.m.consts.is_empty());
     match (complete(lw, opts, &flat), recover) {

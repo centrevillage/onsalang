@@ -138,7 +138,7 @@ pub use resolve::{Builtin, Entity, ModInfo, Modules, ResolveError};
 pub use rt::{CycleCall, RtCall, cycle_calls};
 pub use tables::DefTable;
 pub use ty::{Ty, TyId, Types};
-pub use unread::{Held, NeedIdx};
+pub use unread::Held;
 
 /// One parsed source file (spec §15.1: one file = one module).
 #[derive(Debug)]
