@@ -6,6 +6,7 @@ use onsa_syntax::ast::Mode;
 use serde::{Deserialize, Serialize};
 
 use crate::def::DefId;
+use crate::poly::{Over, Poly};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TyId(pub u32);
@@ -158,7 +159,9 @@ impl BuiltinTy {
 
 /// How a const argument (including an array length) reads at a use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstArg {
+pub enum ConstArg<'a> {
+    Poly(&'a Poly),
+    Over(Over),
     Value(u32),
     Param(u32),
     Var(u32),
@@ -289,6 +292,8 @@ pub enum Ty {
     /// An array length or a const argument in a `Named` argument list (`Ring[F32, 4]`
     /// is `Named(Ring, [F32, ConstVal(4)])`).
     ConstVal(u32),
+    Poly(Poly),
+    Over(Over),
     /// Inference variable (T2-5; unused in this half).
     Var(u32),
     /// A type that failed to resolve; suppresses follow-on errors.
@@ -383,6 +388,7 @@ struct Facts {
     open: bool,
     var: bool,
     error: bool,
+    over: Option<Over>,
 }
 
 /// The forms of a type a measure counts (§4.4).
@@ -434,9 +440,10 @@ impl Types {
 
     /// What is known of `ty`, from what is known of its parts.
     fn facts_of(&self, ty: &Ty) -> Facts {
-        let var = matches!(ty, Ty::Var(_));
-        let open = var || matches!(ty, Ty::Param(_));
-        let leaf = Facts { measure: Measure::LEAF, open, var, error: matches!(ty, Ty::Error) };
+        let var = matches!(ty, Ty::Var(_)) || matches!(ty, Ty::Poly(p) if p.atoms().any(|x| self.holds_infer_var(x)));
+        let open = var || matches!(ty, Ty::Param(_) | Ty::Poly(_));
+        let over = if let Ty::Over(e) = ty { Some(*e) } else { None };
+        let leaf = Facts { measure: Measure::LEAF, open, var, over, error: matches!(ty, Ty::Error) };
         let Some((own, parts)) = form_of(ty) else { return leaf };
         parts.iter().fold(Facts { measure: Measure::form(own), ..leaf }, |f, p| {
             let pf = self.facts[p.0 as usize];
@@ -445,6 +452,7 @@ impl Types {
                 open: f.open || pf.open,
                 var: f.var || pf.var,
                 error: f.error || pf.error,
+                over: f.over.or(pf.over),
             }
         })
     }
@@ -482,6 +490,10 @@ impl Types {
         self.measure_of(id).over_limit()
     }
 
+    pub(crate) fn over(&self, id: TyId) -> Option<Over> {
+        self.facts[id.0 as usize].over
+    }
+
     /// Whether the error type is in `id`.
     pub fn has_error(&self, id: TyId) -> bool {
         self.facts[id.0 as usize].error
@@ -499,9 +511,11 @@ impl Types {
 
     /// Read a generic argument. A parameter or variable can also stand for a
     /// type. Only a type of a known form gives `None`.
-    pub fn const_arg(&self, id: TyId) -> Option<ConstArg> {
+    pub fn const_arg(&self, id: TyId) -> Option<ConstArg<'_>> {
         Some(match self.get(id) {
             Ty::ConstVal(n) => ConstArg::Value(*n),
+            Ty::Poly(p) => ConstArg::Poly(p),
+            Ty::Over(e) => ConstArg::Over(*e),
             Ty::Param(i) => ConstArg::Param(*i),
             Ty::Var(i) => ConstArg::Var(*i),
             Ty::Error => ConstArg::Error,
@@ -526,6 +540,10 @@ impl Types {
         }
         match self.get(ty).clone() {
             Ty::Param(i) => args.get(i as usize).copied().unwrap_or(ty),
+            Ty::Poly(p) => self.rewrite(ty, p, |t, x| match t.get(x) {
+                Ty::Param(i) => args.get(*i as usize).copied().unwrap_or(x),
+                _ => x,
+            }),
             Ty::Array(e, len) => {
                 let e2 = self.subst(e, args);
                 let len2 = self.subst(len, args);
@@ -613,6 +631,7 @@ impl Types {
     /// field mismatches and suppress the note about parameter modes.
     pub(crate) fn rebuild_array(&mut self, elem: TyId, original: TyId, length: TyId) -> TyId {
         let n = match self.const_arg(length) {
+            Some(ConstArg::Poly(_) | ConstArg::Over(_)) => length,
             Some(ConstArg::Value(_) | ConstArg::Param(_) | ConstArg::Var(_)) => length,
             Some(ConstArg::Error) | None => original,
         };
@@ -683,7 +702,8 @@ impl Types {
                 any(&ts)
             }
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Unit => false,
-            Ty::ConstVal(_) | Ty::Var(_) | Ty::Error => false,
+            Ty::Poly(p) => p.atoms().any(|x| matches!(self.get(x), Ty::Param(_))),
+            Ty::Over(_) | Ty::ConstVal(_) | Ty::Var(_) | Ty::Error => false,
         }
     }
 
@@ -704,7 +724,7 @@ impl Types {
                 each(&ts, out);
             }
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Unit => {}
-            Ty::Param(_) | Ty::ConstVal(_) | Ty::Var(_) | Ty::Error => {}
+            Ty::Poly(_) | Ty::Over(_) | Ty::Param(_) | Ty::ConstVal(_) | Ty::Var(_) | Ty::Error => {}
         }
     }
 
@@ -777,6 +797,8 @@ impl Types {
             }
             Ty::Param(i) => generic_name(*i),
             Ty::ConstVal(n) => n.to_string(),
+            Ty::Poly(p) => p.display(display),
+            Ty::Over(_) => "_".into(),
             Ty::Var(i) => var_name(*i),
             // What a syntax error left unread (S-59): shown as a hole, so that a
             // diagnostic about the type around it does not name an inner error.

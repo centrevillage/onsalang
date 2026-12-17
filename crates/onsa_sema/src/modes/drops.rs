@@ -123,6 +123,8 @@ impl Walker<'_> {
         let zero = match self.a.types.const_arg(*len) {
             Some(ConstArg::Value(0)) => true,
             Some(ConstArg::Param(_)) => false,
+            Some(ConstArg::Poly(p)) if p.may_be_zero() => false,
+            Some(ConstArg::Poly(_) | ConstArg::Over(_)) => return,
             Some(ConstArg::Value(_) | ConstArg::Var(_) | ConstArg::Error) | None => return,
         };
         if pos.row().consumes && self.owned(x) {

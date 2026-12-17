@@ -632,6 +632,7 @@ impl<'a> Checker<'a> {
         };
         let mismatch = match r {
             Ok(both) => return Ok(both),
+            Err(Mismatch::Over(e)) => return Err(self.const_over(span, e)),
             Err(m) => m,
         };
         let (a, e) = (self.display(actual), self.display(expected));

@@ -128,8 +128,7 @@ pub(crate) fn gated(d: Diagnostic) -> Fail {
     Fail { kind: FailKind::Unsupported, span: d.span, msg: d.message.clone(), hole: None, report: Some(Box::new(d)) }
 }
 
-/// The unit at `span` relies on one a type stopped: the one way to a
-/// [`FailKind::Stopped`], which has no report (the stopped one has it).
+/// The unit at `span` relies on a stopped unit. Only the original failure carries a report.
 pub(crate) fn stopped(span: Span) -> Fail {
     Fail { kind: FailKind::Stopped, ..internal(span, "a unit stopped by a type, out of lowering") }
 }
@@ -765,16 +764,7 @@ impl<'a> Lowerer<'a> {
             STy::Char => return Ok((Types::CHAR, Measure::LEAF)),
             STy::Unit => (TyKind::Unit, &[]),
             STy::Array(e, len) => {
-                let n = match a.types.const_arg(*len) {
-                    Some(ConstArg::Value(n)) => n,
-                    Some(ConstArg::Param(i)) => match args.get(i as usize) {
-                        Some(GenericArg::Const(n)) => *n,
-                        _ => return Err(internal(span, "unbound const parameter")),
-                    },
-                    Some(ConstArg::Var(_) | ConstArg::Error) | None => {
-                        return Err(internal(span, "unresolved array length"));
-                    }
-                };
+                let n = self.const_value(*len, args, span)?;
                 (TyKind::Array(Types::UNIT, n), std::slice::from_ref(e))
             }
             STy::Tuple(ts) => (TyKind::Tuple(vec![Types::UNIT; ts.len()].into()), ts),
@@ -811,7 +801,9 @@ impl<'a> Lowerer<'a> {
                 Some(&GenericArg::Ty(t)) => return Ok((t, self.measure(t))),
                 _ => return Err(internal(span, "unbound type parameter")),
             },
-            STy::ConstVal(_) => return Err(internal(span, "const argument in type position")),
+            STy::Poly(_) | STy::Over(_) | STy::ConstVal(_) => {
+                return Err(internal(span, "const argument in type position"));
+            }
             STy::Var(_) | STy::Error => return Err(internal(span, "unresolved type")),
         };
         let mut m = limits::shape(&ty).map_or(Measure::LEAF, limits::form);
@@ -835,11 +827,12 @@ impl<'a> Lowerer<'a> {
         let mut out = Vec::new();
         for &t in targs {
             match self.a.types.const_arg(t) {
-                Some(ConstArg::Value(n)) => out.push(GenericArg::Const(n)),
-                Some(ConstArg::Param(i)) => match args.get(i as usize) {
-                    Some(g) => out.push(g.clone()),
-                    None => return Err(internal(span, "unbound generic argument")),
-                },
+                Some(ConstArg::Param(i)) if matches!(args.get(i as usize), Some(GenericArg::Ty(_))) => {
+                    out.push(args[i as usize].clone())
+                }
+                Some(ConstArg::Value(_) | ConstArg::Param(_) | ConstArg::Poly(_) | ConstArg::Over(_)) => {
+                    out.push(GenericArg::Const(self.const_value(t, args, span)?))
+                }
                 Some(ConstArg::Var(_) | ConstArg::Error) | None => {
                     out.push(GenericArg::Ty(self.core_ty(t, args, span)?))
                 }

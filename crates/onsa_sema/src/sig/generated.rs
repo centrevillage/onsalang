@@ -112,6 +112,7 @@ impl Analysis {
             // S-1110, S-407: N is 1 at least.
             Ty::Array(e, len) if is_scalar(*e) => match self.types.const_arg(*len) {
                 Some(ConstArg::Value(0)) => Err(Unfit::NoChannel(Some((None, t)))),
+                Some(ConstArg::Poly(_) | ConstArg::Over(_)) => Ok((*e, Some(*len))),
                 Some(ConstArg::Value(_) | ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => {
                     Ok((*e, Some(*len)))
                 }

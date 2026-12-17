@@ -227,6 +227,8 @@ impl Lowerer<'_> {
                     for fill in std::mem::take(&mut self.fills) {
                         if let FailKind::UnsupportedType(bad) = f.kind {
                             self.bad_types.entry(fill.id).or_insert(bad);
+                        } else if f.kind == FailKind::Stopped {
+                            self.type_ids.remove(&(fill.d, fill.gargs));
                         }
                     }
                     return Err(f);

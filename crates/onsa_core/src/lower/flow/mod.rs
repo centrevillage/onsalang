@@ -655,7 +655,10 @@ fn rendered_outputs(lw: &mut Lowerer, out_def: DefId, span: Span) -> R<Vec<(Stri
                         STy::Builtin(BuiltinTy::Buf, args) => (args[0], Some(n)),
                         _ => return Err(internal(span, "Rendered field shape")),
                     },
-                    Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => {
+                    Some(
+                        ConstArg::Poly(_) | ConstArg::Over(_) | ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error,
+                    )
+                    | None => {
                         return Err(internal(span, "Rendered field shape"));
                     }
                 },

@@ -46,7 +46,7 @@ impl Checker<'_> {
             }
             // A capacity that is a const parameter of the item is not known
             // where it is defined, so no literal has the type (§4.2, S-1005).
-            Some(ConstArg::Param(_)) => {
+            Some(ConstArg::Param(_) | ConstArg::Poly(_)) => {
                 let shown = self.display(want);
                 let msg = format!("a string literal cannot have type `{shown}`: its capacity is a parameter (§4.2)");
                 let rule = "a literal goes to an argument with its own capacity: `u.put_str!(\"warm\")`, or a \
@@ -55,7 +55,7 @@ impl Checker<'_> {
                 let d = Diagnostic::new(Stage::Types, Code::E0401, span, msg).with_found(self.src(span));
                 Err(self.diag(d.with_rule(rule)))
             }
-            Some(ConstArg::Value(_) | ConstArg::Error) | None => Ok(Some(want)),
+            Some(ConstArg::Value(_) | ConstArg::Over(_) | ConstArg::Error) | None => Ok(Some(want)),
         }
     }
 }

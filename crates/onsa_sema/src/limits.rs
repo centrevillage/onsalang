@@ -14,6 +14,7 @@ use onsa_syntax::ast::ExprId;
 use crate::body::{Checker, R};
 use crate::deferred::{Deferred, DeferredKind, Look, decided_at};
 use crate::infer::{Measured, Walk};
+use crate::poly::Over;
 use crate::ty::{LIMIT_RULE, TyId};
 
 impl<'a> Checker<'a> {
@@ -24,7 +25,7 @@ impl<'a> Checker<'a> {
     /// type in it is not judged (§18.1).
     pub(crate) fn record_within(&mut self, e: ExprId, t: TyId) -> R<TyId> {
         let m = self.infer.measure(&self.a.types, t, &mut Walk::default());
-        if !m.measure.over_limit() {
+        if !m.over_limit() {
             if m.waits && self.waits.limit_types.insert(t) {
                 let item = self.deferred_item(self.expr(e).span, t, DeferredKind::Limit);
                 self.wait(item);
@@ -48,7 +49,14 @@ impl<'a> Checker<'a> {
         Err(self.diag(d))
     }
 
+    pub(crate) fn const_over(&self, span: Span, e: Over) -> Diagnostic {
+        e.diagnostic(Stage::Types, span).with_found(self.src(span))
+    }
+
     fn limit_error(&self, span: Span, m: Measured) -> Diagnostic {
+        if let Some(e) = m.over {
+            return self.const_over(span, e);
+        }
         Diagnostic::new(Stage::Types, Code::E0422, span, m.measure.limit_message())
             .with_found(self.src(span))
             .with_rule(LIMIT_RULE)
@@ -66,7 +74,7 @@ impl<'a> Checker<'a> {
     /// An item at the end of the body: the measure only grows (S-849).
     pub(crate) fn look_limit(&mut self, item: &Deferred) -> Look {
         let m = self.infer.measure(&self.a.types, item.ty, &mut Walk::default());
-        if m.measure.over_limit() && !m.error { Look::Fail(self.limit_fail(item, m)) } else { Look::Done }
+        if m.over_limit() && !m.error { Look::Fail(self.limit_fail(item, m)) } else { Look::Done }
     }
 
     /// The item `i`, a limit that a binding woke, measured again in `walk`
@@ -77,10 +85,10 @@ impl<'a> Checker<'a> {
         let item = self.waits.items[i].take()?;
         self.waits.looked = self.waits.looked.saturating_add(1);
         let m = self.infer.measure(&self.a.types, item.ty, walk);
-        if m.measure.over_limit() && !m.error {
+        if m.over_limit() && !m.error {
             return Some((item.seq, self.limit_fail(&item, m)));
         }
-        if m.waits && !m.measure.over_limit() {
+        if m.waits && !m.over_limit() {
             self.waits.items[i] = Some(item);
         }
         None

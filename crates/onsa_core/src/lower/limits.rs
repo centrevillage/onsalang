@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use onsa_diag::{Code, Diagnostic, Note, Span, Stage};
 use onsa_sema::DefId;
 use onsa_sema::def::DefKind;
-use onsa_sema::ty::{Measure, Shape, form_count};
+use onsa_sema::ty::{ConstArg, Measure, Shape, Ty, TyId, form_count};
 
 use super::{Fail, FailKind, GenericArg, Lowerer, R};
 use crate::ir::*;
@@ -116,6 +116,28 @@ impl Lowerer<'_> {
         let mut d = Diagnostic::new(Stage::Build, Code::E0422, at, m.limit_message()).with_rule(rule);
         d.notes.extend(self.path_notes(at));
         Err(limit_fail(d))
+    }
+
+    pub(super) fn const_value(&self, t: TyId, args: &[GenericArg], span: Span) -> R<u32> {
+        let types = &self.a.types;
+        let arg = |x| {
+            let Ty::Param(i) = types.get(x) else { return None };
+            let GenericArg::Const(n) = args.get(*i as usize)? else { return None };
+            Some(*n)
+        };
+        let value = match types.const_arg(t) {
+            Some(ConstArg::Value(n)) => Some(n),
+            Some(ConstArg::Param(_)) => arg(t),
+            Some(ConstArg::Poly(p)) => p.value(arg).map_err(|e| {
+                let at = self.place(span);
+                let values = p.display(|x| arg(x).unwrap().to_string());
+                let mut d = e.diagnostic(Stage::Build, at).with_note(at, values);
+                d.notes.extend(self.path_notes(at));
+                Fail { report: Some(Box::new(d)), ..super::stopped(at) }
+            })?,
+            Some(ConstArg::Over(_) | ConstArg::Var(_) | ConstArg::Error) | None => None,
+        };
+        value.ok_or_else(|| super::internal(span, "unresolved const argument"))
     }
 
     /// One more instance of `d` (§4.5), at `span`: what it does not count

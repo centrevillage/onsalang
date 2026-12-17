@@ -46,9 +46,8 @@ impl TyKey {
         let keys = |ts: &[TyId]| ts.iter().copied().map(key).collect();
         let value = |id| match types.const_arg(id) {
             Some(ConstArg::Value(n)) => n,
-            Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => {
-                onsa_diag::internal::bug(Some(at), "an undecided argument of a constant instance")
-            }
+            Some(ConstArg::Poly(_) | ConstArg::Over(_) | ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error)
+            | None => onsa_diag::internal::bug(Some(at), "an undecided argument of a constant instance"),
         };
         match types.get(ty) {
             Ty::Int(k) => Self::Int(*k),
@@ -67,7 +66,9 @@ impl TyKey {
                 ret: Box::new(key(f.ret)),
                 effects: f.effects.clone(),
             },
-            Ty::ConstVal(_) | Ty::Param(_) | Ty::Var(_) | Ty::Error => Self::ConstVal(value(ty)),
+            Ty::Poly(_) | Ty::Over(_) | Ty::ConstVal(_) | Ty::Param(_) | Ty::Var(_) | Ty::Error => {
+                Self::ConstVal(value(ty))
+            }
         }
     }
 }
@@ -506,7 +507,8 @@ fn value_of(
     // A constant that is its const parameter reads the argument (S-304).
     let of_param = c.param.and_then(|p| match a.types.const_arg(*given.get(p as usize)?) {
         Some(ConstArg::Value(v)) => Some(u64::from(v)),
-        Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => None,
+        Some(ConstArg::Poly(_) | ConstArg::Over(_) | ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error)
+        | None => None,
     });
     read_value(a, reader, d, &given, c.int_value.or(of_param), found, span).map(Some)
 }

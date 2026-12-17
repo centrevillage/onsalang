@@ -279,7 +279,9 @@ impl Class {
                 BuiltinTy::Map | BuiltinTy::Set | BuiltinTy::Buf | BuiltinTy::Span | BuiltinTy::Ptr => Class::Bare,
             },
             Ty::Fn(_) => Class::Bare,
-            Ty::Named(..) | Ty::Param(_) | Ty::ConstVal(_) | Ty::Var(_) | Ty::Error => return None,
+            Ty::Named(..) | Ty::Param(_) | Ty::Poly(_) | Ty::Over(_) | Ty::ConstVal(_) | Ty::Var(_) | Ty::Error => {
+                return None;
+            }
         })
     }
 

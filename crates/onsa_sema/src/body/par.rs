@@ -82,8 +82,10 @@ impl<'a> Checker<'a> {
             Some(ConstArg::Value(v)) => Ok(Some(v)),
             // S-1299: the range may be empty in an instance; this version
             // does not read it (E0200, §7). It opens with S-1303.
-            Some(ConstArg::Param(_)) => Err(self.unsupported(self.expr(end).span, Feature::ParConstParam, &[])),
-            Some(ConstArg::Var(_) | ConstArg::Error) | None => Ok(None),
+            Some(ConstArg::Param(_) | ConstArg::Poly(_)) => {
+                Err(self.unsupported(self.expr(end).span, Feature::ParConstParam, &[]))
+            }
+            Some(ConstArg::Var(_) | ConstArg::Over(_) | ConstArg::Error) | None => Ok(None),
         }
     }
 

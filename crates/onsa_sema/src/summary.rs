@@ -217,6 +217,7 @@ impl<'a> Read<'a> {
             }
             // A `fn!` has no kind, as a `Span` (§4.1, S-1029).
             Ty::Fn(f) if f.may_capture => return Facts::none(),
+            Ty::Poly(_) | Ty::Over(_) => return Facts::copy(),
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Unit | Ty::Fn(_) | Ty::ConstVal(_) => {
                 return Facts::copy();
             }

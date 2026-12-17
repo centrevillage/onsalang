@@ -85,11 +85,19 @@ pub struct Measured {
     pub waits: bool,
     /// The error type is in it: it is not judged (§18.1).
     pub error: bool,
+    pub over: Option<crate::poly::Over>,
+}
+
+impl Measured {
+    pub(crate) fn over_limit(self) -> bool {
+        self.over.is_some() || self.measure.over_limit()
+    }
 }
 
 /// Why two types did not unify (for messages).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mismatch {
+    Over(crate::poly::Over),
     /// Plain structural mismatch.
     Types,
     /// An integer literal where a non-integer type is required (or vice versa).
@@ -184,6 +192,7 @@ impl Infer {
         let ty = self.shallow(types, ty);
         match types.get(ty) {
             Ty::Var(i) => *i == var,
+            Ty::Poly(p) => p.atoms().any(|x| self.occurs(types, var, x)),
             Ty::Array(e, l) => self.occurs(types, var, *e) || self.occurs(types, var, *l),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Builtin(_, ts) => ts.iter().any(|&t| self.occurs(types, var, t)),
             Ty::Fn(f) => f.params.iter().any(|(_, t)| self.occurs(types, var, *t)) || self.occurs(types, var, f.ret),
@@ -241,6 +250,12 @@ impl Infer {
     pub fn unify(&mut self, types: &mut Types, a: TyId, b: TyId, cause: &Cause) -> Result<(), Mismatch> {
         let a = self.shallow(types, a);
         let b = self.shallow(types, b);
+        // Explicit const arguments also arrive through bound variables.
+        let a = if matches!(types.get(a), Ty::Poly(_)) { self.resolve(types, a) } else { a };
+        let b = if matches!(types.get(b), Ty::Poly(_)) { self.resolve(types, b) } else { b };
+        if let Some(e) = types.over(a).or(types.over(b)) {
+            return Err(Mismatch::Over(e));
+        }
         if a == b {
             return Ok(());
         }
@@ -380,6 +395,7 @@ impl Infer {
         let ty = self.shallow(types, ty);
         match types.get(ty).clone() {
             Ty::Var(i) => self.bind(types, i, err, cause),
+            Ty::Poly(p) => p.atoms().try_for_each(|x| self.absorb(types, x, err, cause)),
             Ty::Array(e, l) => {
                 self.absorb(types, l, err, cause)?;
                 self.absorb(types, e, err, cause)
@@ -401,6 +417,7 @@ impl Infer {
         }
         let ty = self.shallow(types, ty);
         match types.get(ty).clone() {
+            Ty::Poly(p) => types.rewrite(ty, p, |t, x| self.shallow(t, x)),
             Ty::Array(e, l) => {
                 let e2 = self.resolve(types, e);
                 let l2 = self.resolve(types, l);
@@ -457,6 +474,7 @@ impl Infer {
         let ty = self.shallow(types, ty);
         match types.get(ty) {
             Ty::Var(i) => matches!(self.vars[*i as usize], VarState::Unbound(lit) if counts(lit)),
+            Ty::Poly(p) => p.atoms().any(|x| self.holds_var(types, x, counts)),
             Ty::Array(e, l) => self.holds_var(types, *e, counts) || self.holds_var(types, *l, counts),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Builtin(_, ts) => {
                 ts.iter().any(|&t| self.holds_var(types, t, counts))
@@ -488,7 +506,8 @@ impl Infer {
         if let Some(&m) = walk.memo.get(&ty) {
             return m;
         }
-        let mut m = Measured { measure: types.measure_of(ty), waits: false, error: types.has_error(ty) };
+        let mut m =
+            Measured { measure: types.measure_of(ty), waits: false, error: types.has_error(ty), over: types.over(ty) };
         if !types.holds_infer_var(ty) {
             return m;
         }
@@ -498,6 +517,12 @@ impl Infer {
         }
         if let Ty::Var(i) = types.get(ty) {
             m.waits = self.var_lit(*i).is_none();
+        } else if let Ty::Poly(p) = types.get(ty) {
+            m.waits = self.has_open_vars(types, ty);
+            m.error = self.reaches_error(types, ty);
+            if !m.waits && !m.error {
+                m.over = p.rewrite(types, |x| self.shallow(types, x)).err();
+            }
         } else if let Some((own, parts)) = crate::ty::form_of(types.get(ty)) {
             m.measure = Measure::form(own);
             for p in parts {
@@ -508,6 +533,7 @@ impl Infer {
                 m = Measured {
                     measure: m.measure.with(pm.measure),
                     waits: m.waits || pm.waits,
+                    over: m.over.or(pm.over),
                     error: m.error || (pm.error && Self::counts_error(types.get(ty), p)),
                 };
             }
@@ -536,7 +562,9 @@ impl Infer {
                 continue;
             }
             let form = types.get(t);
-            if let Some((_, parts)) = crate::ty::form_of(form) {
+            if let Ty::Poly(p) = form {
+                todo.extend(p.atoms());
+            } else if let Some((_, parts)) = crate::ty::form_of(form) {
                 todo.extend(parts.into_iter().filter(|&p| Self::counts_error(form, p)));
             }
         }
@@ -555,6 +583,8 @@ impl Infer {
             }
             if let Ty::Var(i) = types.get(t) {
                 out.push(*i);
+            } else if let Ty::Poly(p) = types.get(t) {
+                todo.extend(p.atoms());
             }
             todo.extend(crate::ty::form_of(types.get(t)).map(|(_, parts)| parts).unwrap_or_default());
         }
@@ -614,6 +644,7 @@ impl Infer {
         }
         match types.get(ty) {
             Ty::Var(i) => self.note_var(types, *i, best),
+            Ty::Poly(p) => p.atoms().for_each(|x| self.last_binding(types, x, best)),
             Ty::Array(e, l) => {
                 self.last_binding(types, *e, best);
                 self.last_binding(types, *l, best);

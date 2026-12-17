@@ -52,7 +52,8 @@ impl<'a> View<'a> {
         use onsa_sema::ty::ConstArg;
         match self.analysis.types.const_arg(id) {
             Some(ConstArg::Value(n)) => Some(n as usize),
-            Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => None,
+            Some(ConstArg::Poly(_) | ConstArg::Over(_) | ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error)
+            | None => None,
         }
     }
 
