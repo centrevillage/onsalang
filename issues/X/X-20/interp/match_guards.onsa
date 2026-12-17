@@ -16,7 +16,7 @@ fn step(s: U32, o: Op) -> U32 {
 
 test "guards and payloads" {
   var s: U32 = 1
-  for i in 0 ..< 600000 {
+  for i in 0 ..< 350000 {
     s = step(s, op(i))
   }
   assert s < 1000

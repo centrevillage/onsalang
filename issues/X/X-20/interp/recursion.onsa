@@ -3,5 +3,5 @@ fn fib(n: U32) -> U32 {
 }
 
 test "fib" {
-  assert fib(32) == 2178309
+  assert fib(28) == 317811
 }

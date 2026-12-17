@@ -1,7 +1,7 @@
 test "a long loop of integer arithmetic and indexing" {
   var a: [U32; 64] = [0; 64]
   var s: U32 = 0
-  for i in 0 ..< 2000000 {
+  for i in 0 ..< 700000 {
     let k = i % 64
     a[k] = a[k] +% i
     s = s +% (a[k] >> 3) +% 7

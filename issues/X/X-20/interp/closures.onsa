@@ -4,7 +4,7 @@ fn twice(f: fn!(U32) -> U32, x: U32) -> U32 {
 
 test "closures that capture" {
   var s: U32 = 0
-  for i in 0 ..< 2000000 {
+  for i in 0 ..< 400000 {
     s = twice(fn(x) { (x +% i) % 1000 }, s)
   }
   assert s < 1000

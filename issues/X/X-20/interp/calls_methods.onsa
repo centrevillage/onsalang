@@ -13,10 +13,10 @@ fn pick(i: U32) -> Option[U32] {
 }
 
 test "recursion, methods and options" {
-  assert fib(28) == 317811
+  assert fib(26) == 121393
   var p = P { x: 0.0, y: 0.0 }
   var n: U32 = 0
-  for i in 0 ..< 300000 {
+  for i in 0 ..< 150000 {
     p = p.add(P { x: 1.0, y: 2.0 })
     match pick(i) {
       Some(v) => { n = n +% v },

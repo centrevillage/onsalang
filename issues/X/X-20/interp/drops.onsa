@@ -11,7 +11,7 @@ fn pick(move p: Pair, i: U32) -> U32 uses {Alloc} {
 
 test "values with parts to drop" {
   var s: U32 = 0
-  for i in 0 ..< 900000 {
+  for i in 0 ..< 220000 {
     let p = make(i)
     s = s +% pick(move p, i)
   }

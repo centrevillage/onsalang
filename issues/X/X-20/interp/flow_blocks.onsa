@@ -6,7 +6,7 @@ test "a flow run over many blocks" {
   var st = lp.init(48000.0)
   var xs: [F32; 256] = [0.5; 256]
   var ys: [F32; 256] = [0.0; 256]
-  for _ in 0 ..< 2000 {
+  for _ in 0 ..< 500 {
     lp.process(inout st, xs, inout ys)
   }
   assert ys[0] > 0.0

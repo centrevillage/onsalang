@@ -1,6 +1,6 @@
 test "loop" {
   var s: U32 = 0
-  for i in 0 ..< 20000000 {
+  for i in 0 ..< 3000000 {
     s = (s +% i) % 1000
   }
   assert s < 1000

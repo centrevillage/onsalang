@@ -5,7 +5,7 @@
 BIN is an `onsa` (release). The binaries run in turn, the order turned round from round to round. A line
 gives the seconds of an input, the least of N rounds (default 5) less the least of `empty.onsa` (the process
 and the check of std), and the ratio of each other binary to the first; the last line, the geometric mean of
-the ratios. Run it on a quiet machine; not part of the gate.
+the ratios. With two binaries it takes about 30 seconds. Not part of the gate.
 """
 import argparse
 import math

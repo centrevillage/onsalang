@@ -11,5 +11,5 @@ fn fill(n: U32) -> F32 {
 }
 
 test "fill" {
-  assert fill(10000) > 0.0
+  assert fill(1600) > 0.0
 }
