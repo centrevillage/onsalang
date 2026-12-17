@@ -1,0 +1,6 @@
+pub flow lp(x: F32 at sample) -> F32 at sample {
+  let y = prev~(x) + prev~(x)
+  y
+}
+pub struct Pt { a: F32, b: F32 }
+impl Default for Pt { rt fn default() -> Pt { Pt { a: 0.0, b: 0.0 } } }
