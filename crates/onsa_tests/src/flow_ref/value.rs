@@ -7,7 +7,7 @@
 //! are not specified, §3.4). The comparison of the language (`==`, IEEE) is
 //! [`super::scalar::binary`].
 
-use onsa_sema::ty::{BuiltinTy, FloatKind, Len};
+use onsa_sema::ty::{BuiltinTy, FloatKind};
 use onsa_sema::{Ty, TyId};
 
 use super::scalar::Fault;
@@ -229,7 +229,7 @@ impl Value {
         match (self, ty) {
             (Value::Tuple(vs, _), Ty::Tuple(ts)) => all(vs, ts, view, env),
             (Value::Array(vs), Ty::Array(t, len)) => {
-                if matches!(len, Len::Const(n) if *n as usize != vs.len()) {
+                if view.length(*len).is_some_and(|n| n != vs.len()) {
                     return Ok(false);
                 }
                 all(vs, &vec![*t; vs.len()], view, env)

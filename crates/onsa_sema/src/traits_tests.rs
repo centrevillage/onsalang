@@ -7,7 +7,7 @@ use crate::tests::std_package;
 use crate::traits::{
     Class, DERIVABLE, IMPLS, MEMBERS, Rep, SUPERS, TRAIT_ITEMS, derive_of, derived, implies, member, member_rep,
 };
-use crate::ty::{BuiltinTy, EffectSet, FloatKind, FnTy, IntKind, Len, Ty, TyId};
+use crate::ty::{BuiltinTy, EffectSet, FloatKind, FnTy, IntKind, Ty, TyId};
 use crate::{Analysis, DefId, Package};
 
 const NUMBER_TRAITS: [Bound; 5] = [Bound::AnyNum, Bound::Num, Bound::Float, Bound::Int, Bound::Unsigned];
@@ -153,14 +153,14 @@ fn a_kind_constraint_is_the_kind_of_a_builtin_type() {
     let pair = t.intern(Ty::Tuple(vec![i32_, f32_]));
     let shared_pair = t.intern(Ty::Tuple(vec![i32_, str_]));
     let affine_pair = t.intern(Ty::Tuple(vec![i32_, buf]));
-    let of_ints = t.intern(Ty::Array(i32_, Len::Const(2)));
-    let of_strs = t.intern(Ty::Array(str_, Len::Const(2)));
-    let of_bufs = t.intern(Ty::Array(buf, Len::Const(2)));
-    let of_spans = t.intern(Ty::Array(span, Len::Const(2)));
+    let of_ints = t.array(i32_, 2);
+    let of_strs = t.array(str_, 2);
+    let of_bufs = t.array(buf, 2);
+    let of_spans = t.array(span, 2);
     // What is known of a part is what a part not read keeps quiet on (§18.1).
     let error = t.intern(Ty::Error);
     let unknown_pair = t.intern(Ty::Tuple(vec![i32_, error]));
-    let unknown_array = t.intern(Ty::Array(error, Len::Const(2)));
+    let unknown_array = t.array(error, 2);
     let const_val = t.intern(Ty::ConstVal(3));
     let var = t.intern(Ty::Var(0));
     let bounds = Bounds { a: &a, generics: &[] };
@@ -205,7 +205,7 @@ fn the_parts_decide_a_trait_of_a_tuple_and_an_array() {
     let i32_ = t.intern(Ty::Int(IntKind::I32));
     let f32_ = t.intern(Ty::Float(FloatKind::F32));
     let of_ints = t.intern(Ty::Tuple(vec![i32_, i32_]));
-    let of_floats = t.intern(Ty::Array(f32_, Len::Const(2)));
+    let of_floats = t.array(f32_, 2);
     let array = t.intern(Ty::Builtin(BuiltinTy::Array, vec![i32_]));
     let bounds = Bounds { a: &a, generics: &[] };
     assert!(bounds.satisfies(of_ints, Bound::Eq) && bounds.satisfies(of_ints, Bound::Hash));

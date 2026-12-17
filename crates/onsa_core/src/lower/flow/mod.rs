@@ -84,7 +84,7 @@ use onsa_sema::flow::{Counter, EventFrom, FieldInit};
 use onsa_sema::flow::{
     Feed, Field, FieldOf, FlowInfo, InitArg, Kept, NodeId, Op, Out, Owner, Part, PlanKind, PlanNode, Port, Read, To,
 };
-use onsa_sema::ty::{BuiltinTy, Len, Ty as STy};
+use onsa_sema::ty::{BuiltinTy, ConstArg, Ty as STy};
 use onsa_syntax::ast::ExprId;
 
 use super::body::{Binding, FnCx, Ret, bind_irrefutable, bind_tys, lower_expr, of_type, span_of};
@@ -662,9 +662,14 @@ fn rendered_outputs(lw: &mut Lowerer, out_def: DefId, span: Span) -> R<Vec<(Stri
         for f in fs {
             let (elem, n) = match a.types.get(f.ty).clone() {
                 STy::Builtin(BuiltinTy::Buf, args) => (args[0], None),
-                STy::Array(buf, Len::Const(n)) => match a.types.get(buf).clone() {
-                    STy::Builtin(BuiltinTy::Buf, args) => (args[0], Some(n)),
-                    _ => return Err(internal(span, "Rendered field shape")),
+                STy::Array(buf, len) => match a.types.const_arg(len) {
+                    Some(ConstArg::Value(n)) => match a.types.get(buf) {
+                        STy::Builtin(BuiltinTy::Buf, args) => (args[0], Some(n)),
+                        _ => return Err(internal(span, "Rendered field shape")),
+                    },
+                    Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => {
+                        return Err(internal(span, "Rendered field shape"));
+                    }
                 },
                 _ => return Err(internal(span, "Rendered field shape")),
             };

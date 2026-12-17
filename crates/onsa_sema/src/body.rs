@@ -38,7 +38,7 @@ use crate::resolve::{Builtin, Entity};
 use crate::structpat::Written;
 use crate::tails::{Diverging, Patch};
 use crate::traits::OpNeed;
-use crate::ty::{BuiltinTy, FnTy, IntKind, Len, Ty, TyId};
+use crate::ty::{BuiltinTy, ConstArg, FnTy, IntKind, Ty, TyId};
 use crate::{Analysis, DefId, Kind, ModId, Package, flatten};
 
 mod arms;
@@ -203,7 +203,7 @@ pub(crate) struct Checker<'a> {
 pub(crate) struct Viewing {
     pub to: TyId,
     pub elem: TyId,
-    pub planar: Option<Len>,
+    pub planar: Option<TyId>,
     pub mode: Mode,
 }
 

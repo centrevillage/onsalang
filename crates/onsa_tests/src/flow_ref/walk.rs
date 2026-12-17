@@ -15,7 +15,6 @@ use onsa_diag::Span;
 use onsa_diag::unsupported::is_unsupported;
 use onsa_driver::{Loaded, PackageInput, Purpose, analyze_loaded, lower_evaluated};
 use onsa_sema::def::{FlowDef, FlowFn, FlowInput, FlowTy};
-use onsa_sema::ty::Len;
 use onsa_sema::{DefId, LocalId, Target, Ty, TyId};
 use onsa_syntax::ast::{Arg, ExprId, ExprKind, Mode, PatKind, StmtKind};
 
@@ -612,7 +611,7 @@ fn written_flow(body: Body, e: ExprId) -> Option<String> {
 /// fields; an array is its channels, and its element is the type).
 fn io(view: View, decl: &FlowDef, sampled: &[&FlowInput]) -> (Shape, Types) {
     let channels = |t| match view.ty(t) {
-        Ty::Array(_, Len::Const(n)) => Some(*n as usize),
+        Ty::Array(_, n) => view.length(*n),
         _ => None,
     };
     let element = |t| match view.ty(t) {

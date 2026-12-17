@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ty::{BuiltinTy, Env, FloatKind, IntKind, Len, Ty, TyId};
+use crate::ty::{BuiltinTy, ConstArg, Env, FloatKind, IntKind, Ty, TyId};
 use crate::walk::{Holds, Walk};
 use crate::{Analysis, DefId};
 
@@ -94,12 +94,12 @@ fn walk(w: &Walk, ty: TyId, (env, depth): At) -> Option<Layout> {
         // No value is of no bytes, as in C (R-504, `onsa_core::layout`): `()`, a
         // tuple or struct of no fields hold one byte, an array of none one element.
         Ty::Unit => Some(Layout::scalar(1)),
-        Ty::Array(t, len) => match w.a.types.len_in(*len, env) {
-            Len::Const(n) => {
+        Ty::Array(t, len) => match w.a.types.const_arg(w.a.types.resolve(*len, env).0) {
+            Some(ConstArg::Value(n)) => {
                 let l = walk(w, *t, at)?;
                 Some(Layout { size: l.size.checked_mul(n.max(1))?, align: l.align, fields: Vec::new() })
             }
-            Len::Param(_) | Len::Var(_) => None,
+            Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => None,
         },
         Ty::Tuple(ts) => nonempty(record(w, (0..).map(|i| i.to_string()), ts, at)),
         Ty::Builtin(BuiltinTy::Ptr, _) => Some(Layout::scalar(PTR_SIZE)),

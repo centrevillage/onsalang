@@ -48,6 +48,14 @@ impl<'a> View<'a> {
         self.analysis.types.get(id)
     }
 
+    pub fn length(self, id: TyId) -> Option<usize> {
+        use onsa_sema::ty::ConstArg;
+        match self.analysis.types.const_arg(id) {
+            Some(ConstArg::Value(n)) => Some(n as usize),
+            Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => None,
+        }
+    }
+
     /// Is the type Copy (§4.6: the kind is decided by the structure, an array, a tuple, a struct and an enum of Copy
     /// elements are Copy)? The one place of the judgement is the checker's (D-15); an unjudged type is not Copy.
     pub fn is_copy(self, id: TyId) -> bool {

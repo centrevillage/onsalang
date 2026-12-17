@@ -112,7 +112,7 @@ use serde::{Deserialize, Serialize};
 use crate::body::{BodyInfo, Checker, Frame, LocalId, R, Target};
 use crate::clock::{Clock, ClockStage, Ratio};
 use crate::def::{FlowDef, FlowInput};
-use crate::ty::{FloatKind, IntKind, Len, Ty, TyId};
+use crate::ty::{FloatKind, IntKind, Ty, TyId};
 use crate::{Analysis, DefId, Module, Package};
 
 use crate::flow_names::Delay;

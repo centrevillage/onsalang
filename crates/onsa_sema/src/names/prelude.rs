@@ -49,7 +49,7 @@ pub(super) fn build(a: &mut Analysis) {
         a.prelude.insert(name.to_string(), Entity::Builtin(Builtin::Scalar(t)));
     }
     let error = a.types.error();
-    a.array_key = Some(a.types.intern(crate::ty::Ty::Array(error, crate::ty::Len::Const(0))));
+    a.array_key = Some(a.types.array(error, 0));
     for b in GENERICS {
         let key = a.types.builtin(b, Vec::new());
         a.builtin_key.insert(b, key);

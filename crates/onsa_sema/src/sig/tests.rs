@@ -9,7 +9,7 @@ use onsa_diag::{Code, FileId};
 use crate::def::DefKind;
 use crate::tests::analyze;
 use crate::tests::{check, codes, def, pkg};
-use crate::ty::{Len, Ty};
+use crate::ty::Ty;
 
 /// A chain of 20 000 aliases (R-298) is lowered in the order of the
 /// declarations, sinks first, each once: no lowering recurses through the
@@ -61,7 +61,9 @@ fn generics_and_bounds() {
     let ring = a.def(def(&a, "Ring")).as_struct().unwrap();
     assert_eq!(ring.generics.len(), 2);
     match &ring.fields {
-        crate::def::Fields::Named(fs) => assert!(matches!(a.types.get(fs[0].ty), Ty::Array(_, Len::Param(1)))),
+        crate::def::Fields::Named(fs) => {
+            assert!(matches!(a.types.get(fs[0].ty), Ty::Array(_, n) if a.types.get(*n) == &Ty::Param(1)))
+        }
         _ => panic!(),
     }
     let a = check("pub fn f[T: Iter](x: T) -> T { x }\n");

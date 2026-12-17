@@ -29,11 +29,6 @@ impl<'a> Checker<'a> {
                 // An effect row variable (an E0200 of its declaration) is not
                 // decided by a use: no E0406 leans on it (R-27 (3), §8.1).
                 GenericKind::Effect => self.a.types.error(),
-                GenericKind::Const(_) => {
-                    let len = self.infer.fresh_len();
-                    let Len::Var(v) = len else { unreachable!() };
-                    self.a.types.intern(Ty::Var(v))
-                }
                 _ => self.fresh(),
             })
             .collect()

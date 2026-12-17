@@ -16,7 +16,7 @@ use crate::Kind;
 use crate::binding::no_drop;
 use crate::body::{DropPoint, Dropped, LocalId, Unbound};
 use crate::sources::{Open, What, leaves};
-use crate::ty::{Len, Ty, TyId};
+use crate::ty::{ConstArg, Ty, TyId};
 
 /// What leaves the items of a scope ([`Walker::drops`]): its end (of a
 /// block, an arm, a consumer that ran, the iteration of an owned `for`), or
@@ -119,10 +119,11 @@ impl Walker<'_> {
     pub(super) fn repeated(&mut self, r: &Run, e: ExprId, elem: ExprId, pos: Pos) {
         let x = self.value_of(elem);
         let Some(&ty) = self.info.expr_types.get(&e) else { bug(Some(self.ast.expr(e).span), "an array with no type") };
-        let zero = match self.a.types.get(ty) {
-            Ty::Array(_, Len::Const(0)) => true,
-            Ty::Array(_, Len::Param(_)) => false,
-            _ => return,
+        let Ty::Array(_, len) = self.a.types.get(ty) else { return };
+        let zero = match self.a.types.const_arg(*len) {
+            Some(ConstArg::Value(0)) => true,
+            Some(ConstArg::Param(_)) => false,
+            Some(ConstArg::Value(_) | ConstArg::Var(_) | ConstArg::Error) | None => return,
         };
         if pos.row().consumes && self.owned(x) {
             self.drop_point(r, self.ast.expr(x).span, Dropped::Unplaced { value: x, zero }, (true, None));

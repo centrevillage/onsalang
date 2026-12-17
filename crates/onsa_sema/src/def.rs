@@ -6,7 +6,7 @@ use onsa_syntax::ast::{ExprId, ItemId, Mode, Vis};
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{Clock, ClockName, ClockRef, emit_clock};
-use crate::ty::{EffectSet, Len, Ty, TyId, Types};
+use crate::ty::{EffectSet, Ty, TyId, Types};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DefId(pub u32);
@@ -508,7 +508,7 @@ fn body_view(c: Clock) -> (Clock, Option<u32>) {
 /// ([`body_view`]): of an input ([`FlowInput::body_ty`]) and of the output.
 pub(crate) fn body_ty(c: Clock, ty: TyId, types: &mut Types) -> TyId {
     match body_view(c).1 {
-        Some(n) => types.intern(Ty::Array(ty, Len::Const(n))),
+        Some(n) => types.array(ty, n),
         None => ty,
     }
 }

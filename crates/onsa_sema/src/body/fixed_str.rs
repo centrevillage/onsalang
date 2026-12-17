@@ -33,20 +33,20 @@ impl Checker<'_> {
         }
         let length = text.len() as u32;
         let n = self.shallow(args[0]);
-        match self.ty(n) {
-            Ty::ConstVal(c) if length > c => {
+        match self.a.types.const_arg(n) {
+            Some(ConstArg::Value(c)) if length > c => {
                 let shown = self.display(want);
                 let msg = format!("the literal of length {length} is longer than the capacity of `{shown}` (§4.2)");
                 Err(self.err(Code::E0408, span, msg))
             }
-            Ty::Var(_) => {
+            Some(ConstArg::Var(_)) => {
                 let t = self.a.types.intern(Ty::ConstVal(length));
                 self.unify_at(span, t, n)?;
                 Ok(Some(want))
             }
             // A capacity that is a const parameter of the item is not known
             // where it is defined, so no literal has the type (§4.2, S-1005).
-            Ty::Param(_) => {
+            Some(ConstArg::Param(_)) => {
                 let shown = self.display(want);
                 let msg = format!("a string literal cannot have type `{shown}`: its capacity is a parameter (§4.2)");
                 let rule = "a literal goes to an argument with its own capacity: `u.put_str!(\"warm\")`, or a \
@@ -55,7 +55,7 @@ impl Checker<'_> {
                 let d = Diagnostic::new(Stage::Types, Code::E0401, span, msg).with_found(self.src(span));
                 Err(self.diag(d.with_rule(rule)))
             }
-            _ => Ok(Some(want)),
+            Some(ConstArg::Value(_) | ConstArg::Error) | None => Ok(Some(want)),
         }
     }
 }

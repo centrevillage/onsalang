@@ -1,7 +1,7 @@
 //! Unit tests of the layouts (§12.4).
 
 use crate::tests::{check, def, named};
-use crate::ty::{FloatKind, IntKind, Len, Ty};
+use crate::ty::{FloatKind, IntKind, Ty};
 
 #[test]
 fn layouts_follow_declaration_order() {
@@ -17,7 +17,7 @@ fn layouts_follow_declaration_order() {
     let n = a.types.intern(Ty::Named(def(&a, "N"), vec![]));
     assert_eq!(a.layout_of(n).map(|l| (l.size, l.align)), Some((16, 8)));
     let f32 = a.types.float(FloatKind::F32);
-    let delay = a.types.intern(Ty::Array(f32, Len::Const(96001)));
+    let delay = a.types.array(f32, 96001);
     assert_eq!(a.layout_of(delay).map(|l| (l.size, l.align)), Some((384004, 4)));
     let u8 = a.types.int(IntKind::U8);
     let opt = a.types.intern(Ty::Named(def(&a, "Option"), vec![u8]));
@@ -43,8 +43,8 @@ fn no_value_is_of_no_bytes() {
     );
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let f32 = a.types.float(FloatKind::F32);
-    let none = a.types.intern(Ty::Array(f32, Len::Const(0)));
-    let nested = a.types.intern(Ty::Array(none, Len::Const(4)));
+    let none = a.types.array(f32, 0);
+    let nested = a.types.array(none, 4);
     let unit = a.types.unit();
     let empty = a.types.intern(Ty::Tuple(vec![]));
     let pair = a.types.intern(Ty::Tuple(vec![unit, f32]));

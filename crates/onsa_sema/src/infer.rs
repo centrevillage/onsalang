@@ -1,13 +1,12 @@
 //! Unification variables for body inference (spec §4.7, T2-5). Variables are
 //! interned as `Ty::Var(i)`; a literal variable carries the `IntLit` /
-//! `FloatLit` constraint. Array lengths use `Len::Var(i)` bound to a
-//! `Ty::ConstVal(n)`.
+//! `FloatLit` constraint.
 
 use onsa_diag::Span;
 use onsa_diag::hash::{HashMap, HashSet};
 use onsa_syntax::ast::Mode;
 
-use crate::ty::{FnTy, Len, Measure, TYPE_DEPTH_LIMIT, Ty, TyId, Types};
+use crate::ty::{FnTy, Measure, TYPE_DEPTH_LIMIT, Ty, TyId, Types};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LitKind {
@@ -138,13 +137,6 @@ impl Infer {
         types.intern(Ty::Var(i))
     }
 
-    pub fn fresh_len(&mut self) -> Len {
-        let i = self.vars.len() as u32;
-        self.vars.push(VarState::Unbound(None));
-        self.causes.push(None);
-        Len::Var(i)
-    }
-
     /// Follow bindings at the top level only.
     pub fn shallow(&self, types: &Types, mut ty: TyId) -> TyId {
         loop {
@@ -185,25 +177,6 @@ impl Infer {
         }
     }
 
-    pub fn shallow_len(&self, types: &Types, len: Len) -> Len {
-        let mut len = len;
-        loop {
-            match len {
-                Len::Var(i) => match &self.vars[i as usize] {
-                    VarState::Bound(t) => match types.get(*t) {
-                        Ty::ConstVal(n) => return Len::Const(*n),
-                        // A const parameter of the body being checked (R-150).
-                        Ty::Param(p) => return Len::Param(*p),
-                        Ty::Var(j) => len = Len::Var(*j),
-                        _ => return len,
-                    },
-                    VarState::Unbound(_) => return len,
-                },
-                other => return other,
-            }
-        }
-    }
-
     fn occurs(&self, types: &Types, var: u32, ty: TyId) -> bool {
         if !types.holds_infer_var(ty) {
             return false;
@@ -211,7 +184,7 @@ impl Infer {
         let ty = self.shallow(types, ty);
         match types.get(ty) {
             Ty::Var(i) => *i == var,
-            Ty::Array(e, _) => self.occurs(types, var, *e),
+            Ty::Array(e, l) => self.occurs(types, var, *e) || self.occurs(types, var, *l),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Builtin(_, ts) => ts.iter().any(|&t| self.occurs(types, var, t)),
             Ty::Fn(f) => f.params.iter().any(|(_, t)| self.occurs(types, var, *t)) || self.occurs(types, var, f.ret),
             _ => false,
@@ -264,29 +237,6 @@ impl Infer {
         Ok(())
     }
 
-    pub fn unify_len(&mut self, types: &mut Types, a: Len, b: Len, cause: &Cause) -> Result<(), Mismatch> {
-        let a = self.shallow_len(types, a);
-        let b = self.shallow_len(types, b);
-        if a == b {
-            return Ok(());
-        }
-        match (a, b) {
-            // A variable for an unknown const argument can already be
-            // bound to Error (§18.1). Unify as types so that it absorbs
-            // the other variable instead of losing that binding (E0406).
-            (Len::Var(i), other) | (other, Len::Var(i)) => {
-                let x = types.intern(Ty::Var(i));
-                let y = types.intern(match other {
-                    Len::Const(n) => Ty::ConstVal(n),
-                    Len::Param(p) => Ty::Param(p),
-                    Len::Var(j) => Ty::Var(j),
-                });
-                self.unify(types, x, y, cause)
-            }
-            _ => Err(Mismatch::Types),
-        }
-    }
-
     /// Unify two types. `Ty::Error` unifies with anything (no cascades).
     pub fn unify(&mut self, types: &mut Types, a: TyId, b: TyId, cause: &Cause) -> Result<(), Mismatch> {
         let a = self.shallow(types, a);
@@ -302,7 +252,7 @@ impl Infer {
             (_, Ty::Var(j)) => self.bind(types, *j, a, cause),
             (Ty::Array(e1, l1), Ty::Array(e2, l2)) => {
                 self.unify(types, *e1, *e2, cause)?;
-                self.unify_len(types, *l1, *l2, cause)
+                self.unify(types, *l1, *l2, cause)
             }
             (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys) {
@@ -323,7 +273,6 @@ impl Infer {
                 Ok(())
             }
             (Ty::Fn(f1), Ty::Fn(f2)) => self.unify_fns(types, (f1, f2), Fit::Equal, cause),
-            (Ty::ConstVal(n), Ty::ConstVal(m)) if n == m => Ok(()),
             _ => Err(Mismatch::Types),
         }
     }
@@ -432,11 +381,7 @@ impl Infer {
         match types.get(ty).clone() {
             Ty::Var(i) => self.bind(types, i, err, cause),
             Ty::Array(e, l) => {
-                if let Len::Var(i) = self.shallow_len(types, l)
-                    && matches!(self.vars[i as usize], VarState::Unbound(_))
-                {
-                    self.set_bound(i, err, cause);
-                }
+                self.absorb(types, l, err, cause)?;
                 self.absorb(types, e, err, cause)
             }
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Builtin(_, ts) => {
@@ -449,12 +394,6 @@ impl Infer {
         }
     }
 
-    /// A length variable still open: unbound (one bound to the error type is
-    /// decided, `absorb`).
-    fn open_len(&self, types: &Types, len: Len) -> bool {
-        matches!(self.shallow_len(types, len), Len::Var(i) if matches!(self.vars[i as usize], VarState::Unbound(_)))
-    }
-
     /// Substitute every bound variable, interning the result.
     pub fn resolve(&self, types: &mut Types, ty: TyId) -> TyId {
         if !types.holds_infer_var(ty) {
@@ -464,8 +403,8 @@ impl Infer {
         match types.get(ty).clone() {
             Ty::Array(e, l) => {
                 let e2 = self.resolve(types, e);
-                let l2 = self.shallow_len(types, l);
-                if e2 == e && l2 == l { ty } else { types.intern(Ty::Array(e2, l2)) }
+                let l2 = self.resolve(types, l);
+                if e2 == e && l2 == l { ty } else { types.rebuild_array(e2, l, l2) }
             }
             Ty::Tuple(ts) => {
                 let ns: Vec<TyId> = ts.iter().map(|&t| self.resolve(types, t)).collect();
@@ -518,7 +457,7 @@ impl Infer {
         let ty = self.shallow(types, ty);
         match types.get(ty) {
             Ty::Var(i) => matches!(self.vars[*i as usize], VarState::Unbound(lit) if counts(lit)),
-            Ty::Array(e, l) => self.holds_var(types, *e, counts) || self.open_len(types, *l),
+            Ty::Array(e, l) => self.holds_var(types, *e, counts) || self.holds_var(types, *l, counts),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Builtin(_, ts) => {
                 ts.iter().any(|&t| self.holds_var(types, t, counts))
             }
@@ -569,13 +508,19 @@ impl Infer {
                 m = Measured {
                     measure: m.measure.with(pm.measure),
                     waits: m.waits || pm.waits,
-                    error: m.error || pm.error,
+                    error: m.error || (pm.error && Self::counts_error(types.get(ty), p)),
                 };
             }
         }
         // Only a part measured whole is kept: a cut walk returns before.
         walk.memo.insert(ty, m);
         m
+    }
+
+    /// A failed binding in the length alone does not suppress E0422:
+    /// the array keeps its original length (`Types::rebuild_array`).
+    fn counts_error(form: &Ty, part: TyId) -> bool {
+        !matches!(form, Ty::Array(_, len) if *len == part)
     }
 
     /// Whether the error type is in `ty` with the bound variables followed:
@@ -590,7 +535,10 @@ impl Infer {
                 }
                 continue;
             }
-            todo.extend(crate::ty::form_of(types.get(t)).map(|(_, parts)| parts).unwrap_or_default());
+            let form = types.get(t);
+            if let Some((_, parts)) = crate::ty::form_of(form) {
+                todo.extend(parts.into_iter().filter(|&p| Self::counts_error(form, p)));
+            }
         }
         false
     }
@@ -605,16 +553,8 @@ impl Infer {
             if !types.holds_infer_var(t) || !seen.insert(t) {
                 continue;
             }
-            match types.get(t) {
-                Ty::Var(i) => out.push(*i),
-                Ty::Array(_, l) => {
-                    if let Len::Var(i) = self.shallow_len(types, *l)
-                        && self.binding(i).is_none()
-                    {
-                        out.push(i);
-                    }
-                }
-                _ => {}
+            if let Ty::Var(i) = types.get(t) {
+                out.push(*i);
             }
             todo.extend(crate::ty::form_of(types.get(t)).map(|(_, parts)| parts).unwrap_or_default());
         }
@@ -676,9 +616,7 @@ impl Infer {
             Ty::Var(i) => self.note_var(types, *i, best),
             Ty::Array(e, l) => {
                 self.last_binding(types, *e, best);
-                if let Len::Var(i) = l {
-                    self.note_var(types, *i, best);
-                }
+                self.last_binding(types, *l, best);
             }
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Builtin(_, ts) => {
                 for &t in ts {

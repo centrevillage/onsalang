@@ -6,7 +6,7 @@ use onsa_diag::Code;
 use crate::Kind;
 use crate::def::DefKind;
 use crate::tests::{check, codes, def};
-use crate::ty::{BuiltinTy, FloatKind, Len, Ty};
+use crate::ty::{BuiltinTy, FloatKind, Ty};
 
 #[test]
 fn kinds_from_structure() {
@@ -31,7 +31,7 @@ fn kinds_from_structure() {
     assert_eq!(a.kind_of(t), Some(Kind::Copy));
     assert_eq!(a.kind_of(w), Some(Kind::Affine), "flow State is Affine (§4.6)");
     let f32 = a.types.float(FloatKind::F32);
-    let arr = a.types.intern(Ty::Array(f32, Len::Const(4)));
+    let arr = a.types.array(f32, 4);
     assert_eq!(a.kind_of(arr), Some(Kind::Copy));
     let opt = a.types.intern(Ty::Named(def(&a, "Option"), vec![s]));
     assert_eq!(a.kind_of(opt), Some(Kind::Shared));

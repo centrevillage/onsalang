@@ -5,7 +5,7 @@ use onsa_diag::Code;
 use crate::Analysis;
 use crate::body::{LocalKind, Target};
 use crate::tests::{check, check_after, codes_of as codes};
-use crate::ty::{FloatKind, IntKind, Len, Ty};
+use crate::ty::{FloatKind, IntKind, Ty};
 
 fn ok(src: &str) -> Analysis {
     let a = check(src);
@@ -817,7 +817,7 @@ fn tables_are_resolved() {
         assert!(!matches!(a.types.get(t), Ty::Var(_)), "unresolved expression type");
     }
     let xs = body.locals.iter().find(|l| l.name == "xs").unwrap();
-    assert!(matches!(a.types.get(xs.ty), Ty::Array(_, Len::Const(4))));
+    assert!(matches!(a.types.get(xs.ty), Ty::Array(_, n) if a.types.get(*n) == &Ty::ConstVal(4)));
     assert_eq!(xs.kind, LocalKind::Param(onsa_syntax::ast::Mode::Borrow));
     assert!(body.targets.values().filter(|t| matches!(t, Target::Local(_))).count() >= 5);
 }

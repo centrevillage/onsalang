@@ -11,7 +11,7 @@ use std::rc::Rc;
 use onsa_diag::Span;
 use onsa_sema::def::FlowDef;
 use onsa_sema::flow_names::{Delay, FlowBuiltin};
-use onsa_sema::ty::{FloatKind, Len};
+use onsa_sema::ty::FloatKind;
 use onsa_sema::{DefId, LocalId, Ty};
 use onsa_syntax::ast::{Arg, CallKind, ExprId, ExprKind};
 
@@ -1077,8 +1077,12 @@ impl<'a> Frame<'a> {
         let view = self.body.view;
         Ok(match ty {
             Ty::Tuple(ts) => Shape::Tuple(ts.iter().map(|t| self.shape(view.ty(*t), at)).collect::<Result<_, _>>()?),
-            Ty::Array(t, Len::Const(n)) if self.limits.holds(*n as usize) => {
-                Shape::Array(Box::new(self.shape(view.ty(*t), at)?), *n as usize)
+            Ty::Array(t, len) => {
+                let n = view
+                    .length(*len)
+                    .filter(|&n| self.limits.holds(n))
+                    .ok_or(here(Fault::Unavailable("a type with no default here")))?;
+                Shape::Array(Box::new(self.shape(view.ty(*t), at)?), n)
             }
             // A `Default` written by hand: its `default()` is called (§6.4).
             Ty::Named(def, _) if view.default_by_hand(*def) => Shape::Given(self.hand_default(*def, at)?),

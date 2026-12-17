@@ -156,14 +156,13 @@ impl BuiltinTy {
     }
 }
 
-/// Length of a fixed-length array (§4.1): a constant, or a const generic
-/// parameter of the enclosing item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Len {
-    Const(u32),
+/// How a const argument (including an array length) reads at a use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstArg {
+    Value(u32),
     Param(u32),
-    /// Inference variable for a length (body checking, T2-6).
     Var(u32),
+    Error,
 }
 
 /// Function type (§4.1). What it captures is not part of the type; whether
@@ -279,15 +278,15 @@ pub enum Ty {
     Bool,
     Char,
     Unit,
-    Array(TyId, Len),
+    Array(TyId, TyId),
     Tuple(Vec<TyId>),
     /// A user struct / enum / flow-generated type, with generic arguments.
     Named(DefId, Vec<TyId>),
     Builtin(BuiltinTy, Vec<TyId>),
     Fn(FnTy),
-    /// A generic type parameter of the enclosing item (index into its generics).
+    /// A generic type or const parameter of the enclosing item (index into its generics).
     Param(u32),
-    /// A const generic argument in a `Named` argument list (`Ring[F32, 4]`
+    /// An array length or a const argument in a `Named` argument list (`Ring[F32, 4]`
     /// is `Named(Ring, [F32, ConstVal(4)])`).
     ConstVal(u32),
     /// Inference variable (T2-5; unused in this half).
@@ -413,7 +412,8 @@ pub(crate) fn form_of(ty: &Ty) -> Option<(u32, Vec<TyId>)> {
     Some(match ty {
         Ty::Unit => (form_count(Shape::Unit), Vec::new()),
         Ty::Tuple(ts) => (form_count(Shape::Tuple), ts.clone()),
-        Ty::Array(t, _) => (form_count(Shape::Array), vec![*t]),
+        // Core counts the length in the form. Here it is a part of its own.
+        Ty::Array(t, n) => (form_count(Shape::Array) - 1, vec![*t, *n]),
         Ty::Named(_, ts) | Ty::Builtin(_, ts) if !ts.is_empty() => (form_count(Shape::Applied), ts.clone()),
         Ty::Fn(f) => (form_count(Shape::Fn), f.params.iter().map(|&(_, t)| t).chain([f.ret]).collect()),
         _ => return None,
@@ -434,8 +434,8 @@ impl Types {
 
     /// What is known of `ty`, from what is known of its parts.
     fn facts_of(&self, ty: &Ty) -> Facts {
-        let var = matches!(ty, Ty::Var(_) | Ty::Array(_, Len::Var(_)));
-        let open = var || matches!(ty, Ty::Param(_) | Ty::Array(_, Len::Param(_)));
+        let var = matches!(ty, Ty::Var(_));
+        let open = var || matches!(ty, Ty::Param(_));
         let leaf = Facts { measure: Measure::LEAF, open, var, error: matches!(ty, Ty::Error) };
         let Some((own, parts)) = form_of(ty) else { return leaf };
         parts.iter().fold(Facts { measure: Measure::form(own), ..leaf }, |f, p| {
@@ -497,19 +497,28 @@ impl Types {
         (ty, env)
     }
 
-    /// The length `len` read under `env`: a const parameter is its argument.
-    pub fn len_in(&self, len: Len, env: Option<&Env>) -> Len {
-        let (Len::Param(i), Some(e)) = (len, env) else { return len };
-        let Some(&arg) = e.args.get(i as usize) else { return len };
-        match self.get(self.resolve(arg, e.outer).0) {
-            Ty::ConstVal(n) => Len::Const(*n),
-            Ty::Param(j) => Len::Param(*j),
-            Ty::Var(v) => Len::Var(*v),
-            _ => len,
-        }
+    /// Read a generic argument. A parameter or variable can also stand for a
+    /// type. Only a type of a known form gives `None`.
+    pub fn const_arg(&self, id: TyId) -> Option<ConstArg> {
+        Some(match self.get(id) {
+            Ty::ConstVal(n) => ConstArg::Value(*n),
+            Ty::Param(i) => ConstArg::Param(*i),
+            Ty::Var(i) => ConstArg::Var(*i),
+            Ty::Error => ConstArg::Error,
+            Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Bool
+            | Ty::Char
+            | Ty::Unit
+            | Ty::Tuple(_)
+            | Ty::Array(..)
+            | Ty::Named(..)
+            | Ty::Builtin(..)
+            | Ty::Fn(_) => return None,
+        })
     }
 
-    /// Substitute `Ty::Param(i)` / `Len::Param(i)` with `args[i]` (variables
+    /// Substitute `Ty::Param(i)` with `args[i]` (variables
     /// or concrete), interning the types it makes (R-30: the one substitution).
     pub fn subst(&mut self, ty: TyId, args: &[TyId]) -> TyId {
         if args.is_empty() {
@@ -519,8 +528,8 @@ impl Types {
             Ty::Param(i) => args.get(i as usize).copied().unwrap_or(ty),
             Ty::Array(e, len) => {
                 let e2 = self.subst(e, args);
-                let len2 = self.len_in(len, Some(&Env { args, outer: None, key: None }));
-                self.intern(Ty::Array(e2, len2))
+                let len2 = self.subst(len, args);
+                self.rebuild_array(e2, len, len2)
             }
             Ty::Tuple(ts) => {
                 let ns: Vec<TyId> = ts.iter().map(|&t| self.subst(t, args)).collect();
@@ -594,6 +603,22 @@ impl Types {
         self.intern(Ty::Error)
     }
 
+    pub(crate) fn array(&mut self, elem: TyId, length: u32) -> TyId {
+        let n = self.intern(Ty::ConstVal(length));
+        self.intern(Ty::Array(elem, n))
+    }
+
+    /// A failed const argument leaves the parameter (or its inference
+    /// variable) in a length. Replacing it by the error type would change
+    /// field mismatches and suppress the note about parameter modes.
+    pub(crate) fn rebuild_array(&mut self, elem: TyId, original: TyId, length: TyId) -> TyId {
+        let n = match self.const_arg(length) {
+            Some(ConstArg::Value(_) | ConstArg::Param(_) | ConstArg::Var(_)) => length,
+            Some(ConstArg::Error) | None => original,
+        };
+        self.intern(Ty::Array(elem, n))
+    }
+
     pub fn builtin(&mut self, b: BuiltinTy, args: Vec<TyId>) -> TyId {
         self.intern(Ty::Builtin(b, args))
     }
@@ -650,9 +675,9 @@ impl Types {
         }
         let mut any = |ts: &[TyId]| ts.iter().any(|&t| self.param_in(t, seen));
         match self.get(id) {
-            Ty::Param(_) | Ty::Array(_, Len::Param(_)) => true,
+            Ty::Param(_) => true,
             Ty::Named(_, ts) | Ty::Tuple(ts) | Ty::Builtin(_, ts) => any(ts),
-            Ty::Array(t, _) => any(&[*t]),
+            Ty::Array(t, n) => any(&[*t, *n]),
             Ty::Fn(f) => {
                 let ts: Vec<TyId> = f.params.iter().map(|&(_, t)| t).chain([f.ret]).collect();
                 any(&ts)
@@ -706,14 +731,7 @@ impl Types {
             Ty::Bool => "Bool".into(),
             Ty::Char => "Char".into(),
             Ty::Unit => "()".into(),
-            Ty::Array(t, len) => {
-                let n = match len {
-                    Len::Const(n) => n.to_string(),
-                    Len::Param(i) => generic_name(*i),
-                    Len::Var(i) => var_name(*i),
-                };
-                format!("[{}; {n}]", display(*t))
-            }
+            Ty::Array(t, len) => format!("[{}; {}]", display(*t), display(*len)),
             Ty::Tuple(ts) => format!("({})", list(ts)),
             Ty::Named(d, args) => {
                 if args.is_empty() {

@@ -256,7 +256,7 @@ impl<'a> Checker<'a> {
                             el
                         }
                     };
-                    return Ok(self.a.types.intern(Ty::Array(el, Len::Const(0))));
+                    return Ok(self.a.types.array(el, 0));
                 }
                 let join = self.undecided(exp_elem).then_some(Merge::Elements);
                 let mut ts = vec![self.check_expr_as(elems[0], exp_elem, join)?];
@@ -264,7 +264,7 @@ impl<'a> Checker<'a> {
                     ts.push(self.check_expr_as(el, self.join_hint(&ts, exp_elem), join)?);
                 }
                 let el = if join.is_some() { self.join_arms(span, &ts)? } else { ts[0] };
-                Ok(self.a.types.intern(Ty::Array(el, Len::Const(elems.len() as u32))))
+                Ok(self.a.types.array(el, elems.len() as u32))
             }
             ExprKind::Repeat { elem, len } => {
                 let exp_elem = expected.and_then(|t| match self.ty(self.shallow(t)) {
@@ -469,15 +469,12 @@ impl<'a> Checker<'a> {
         onsa_diag::internal::bug(Some(span), "a form of a flow the names stage did not stop at")
     }
 
-    pub(crate) fn const_len(&mut self, len: ExprId) -> R<Option<Len>> {
+    pub(crate) fn const_len(&mut self, len: ExprId) -> R<Option<TyId>> {
         match self.const_expr(len) {
             Ok((value, constant)) => {
                 let u32 = self.u32();
                 self.info.record_const(len, u32, constant);
-                match value {
-                    crate::constarg::ConstU32::Value(v) => Ok(Some(Len::Const(v))),
-                    crate::constarg::ConstU32::Param(i) => Ok(Some(Len::Param(i))),
-                }
+                Ok(Some(value.intern(&mut self.a.types)))
             }
             Err(Unheld::Report(d)) => Err(self.diag(d)),
             // A constant whose value was not read (S-59) or a name held as an

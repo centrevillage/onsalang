@@ -54,7 +54,7 @@ use std::collections::{HashMap, HashSet};
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Diagnostic, Span, Stage};
 use onsa_sema::def::{DefKind, DerivedFn};
-use onsa_sema::ty::{BuiltinTy, Len, Measure, Ty as STy, TyId};
+use onsa_sema::ty::{BuiltinTy, ConstArg, Measure, Ty as STy, TyId};
 use onsa_sema::{Analysis, DefId, ModId, Package};
 use onsa_syntax::ast::{ExprId, PatId};
 
@@ -775,13 +775,15 @@ impl<'a> Lowerer<'a> {
             STy::Char => return Ok((Types::CHAR, Measure::LEAF)),
             STy::Unit => (TyKind::Unit, &[]),
             STy::Array(e, len) => {
-                let n = match *len {
-                    Len::Const(n) => n,
-                    Len::Param(i) => match args.get(i as usize) {
+                let n = match a.types.const_arg(*len) {
+                    Some(ConstArg::Value(n)) => n,
+                    Some(ConstArg::Param(i)) => match args.get(i as usize) {
                         Some(GenericArg::Const(n)) => *n,
                         _ => return Err(internal(span, "unbound const parameter")),
                     },
-                    Len::Var(_) => return Err(internal(span, "unresolved array length")),
+                    Some(ConstArg::Var(_) | ConstArg::Error) | None => {
+                        return Err(internal(span, "unresolved array length"));
+                    }
                 };
                 (TyKind::Array(Types::UNIT, n), std::slice::from_ref(e))
             }
@@ -842,13 +844,15 @@ impl<'a> Lowerer<'a> {
     pub(crate) fn generic_args(&mut self, targs: &[TyId], args: &[GenericArg], span: Span) -> R<Vec<GenericArg>> {
         let mut out = Vec::new();
         for &t in targs {
-            match self.a.types.get(t) {
-                STy::ConstVal(n) => out.push(GenericArg::Const(*n)),
-                STy::Param(i) => match args.get(*i as usize) {
+            match self.a.types.const_arg(t) {
+                Some(ConstArg::Value(n)) => out.push(GenericArg::Const(n)),
+                Some(ConstArg::Param(i)) => match args.get(i as usize) {
                     Some(g) => out.push(g.clone()),
                     None => return Err(internal(span, "unbound generic argument")),
                 },
-                _ => out.push(GenericArg::Ty(self.core_ty(t, args, span)?)),
+                Some(ConstArg::Var(_) | ConstArg::Error) | None => {
+                    out.push(GenericArg::Ty(self.core_ty(t, args, span)?))
+                }
             }
         }
         Ok(out)

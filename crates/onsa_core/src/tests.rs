@@ -1314,6 +1314,21 @@ fn over_the_limits_in_a_declaration_is_at_the_type_of_the_innermost_field() {
     }
 }
 
+/// §4.4: the tuple is one plus its names, each array adds a form and a length.
+/// Only the field of the instance puts the arrays around the tuple.
+#[test]
+fn nested_arrays_of_an_instance_at_size_4096_and_4097() {
+    let source = |names| {
+        let wide = vec!["U8"; names].join(", ");
+        format!("pub struct A[T] {{\n  xs: [[T; 1]; 1],\n}}\npub fn f(a: A[({wide})]) -> U32 {{\n  0\n}}\n")
+    };
+    core(&source(4091));
+    let src = source(4092);
+    let d = the_one_limit(&src, u32::MAX);
+    assert_eq!(d.code, onsa_diag::Code::E0422);
+    assert_eq!(text_at(&src, d.span), "[[T; 1]; 1]");
+}
+
 /// The measure of a function type counts its result (§4.4): `T` of `Pair` is
 /// a function type of a result of about 2100, and `(T, T)` is over the size.
 #[test]

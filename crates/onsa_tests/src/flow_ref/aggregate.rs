@@ -6,7 +6,6 @@
 use onsa_diag::Span;
 use onsa_sema::Ty;
 use onsa_sema::def::FieldDef;
-use onsa_sema::ty::Len;
 use onsa_syntax::ast::{ExprId, ExprKind, Ident};
 
 use super::expr::{Eval, Frame, Stop};
@@ -51,12 +50,13 @@ impl Frame<'_> {
     #[inline(never)]
     pub(super) fn repeat(&mut self, e: ExprId, elem: ExprId, at: Span) -> Eval {
         let v = self.eval(elem)?;
-        match self.body.ty(e).map_err(|fault| Stop { fault, at })? {
-            Ty::Array(_, Len::Const(n)) if self.limits.holds((*n as usize).saturating_mul(v.places())) => {
-                Ok(Value::Array(vec![v; *n as usize]))
-            }
-            _ => Err(Stop { fault: Fault::Unavailable("an array that is not of a size the evaluator builds"), at }),
+        if let Ty::Array(_, len) = self.body.ty(e).map_err(|fault| Stop { fault, at })?
+            && let Some(n) = self.body.view.length(*len)
+            && self.limits.holds(n.saturating_mul(v.places()))
+        {
+            return Ok(Value::Array(vec![v; n]));
         }
+        Err(Stop { fault: Fault::Unavailable("an array that is not of a size the evaluator builds"), at })
     }
 
     /// A struct literal: the fields as written, then the ones `...` fills with the default of their declaration.

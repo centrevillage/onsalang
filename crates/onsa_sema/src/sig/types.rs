@@ -333,8 +333,7 @@ impl<'p> Sema<'p> {
             }
             (TypeKind::ConstArg(e), Some(true)) => {
                 match self.read_const(cx, *e) {
-                    Ok((crate::constarg::ConstU32::Value(v), _)) => self.a.types.intern(Ty::ConstVal(v)),
-                    Ok((crate::constarg::ConstU32::Param(i), _)) => self.a.types.intern(Ty::Param(i)),
+                    Ok((v, _)) => v.intern(&mut self.a.types),
                     // At the reader's place (a leaf, a node), as in an array length.
                     Err(e) => {
                         self.const_error(cx.def, e);
@@ -368,9 +367,8 @@ impl<'p> Sema<'p> {
                     }
                     named => named,
                 };
-                match named.map(|(v, _)| v) {
-                    Ok(crate::constarg::ConstU32::Value(v)) => self.a.types.intern(Ty::ConstVal(v)),
-                    Ok(crate::constarg::ConstU32::Param(i)) => self.a.types.intern(Ty::Param(i)),
+                match named {
+                    Ok((v, _)) => v.intern(&mut self.a.types),
                     Err(e) => {
                         self.const_error(cx.def, e);
                         self.a.types.error()
@@ -625,10 +623,9 @@ impl<'p> Sema<'p> {
 
     /// Array length (§4.1): an integer literal, a `const` with a literal
     /// initializer, or a const generic parameter.
-    fn lower_len(&mut self, cx: &Cx<'p>, e: onsa_syntax::ast::ExprId) -> Option<Len> {
+    fn lower_len(&mut self, cx: &Cx<'p>, e: onsa_syntax::ast::ExprId) -> Option<TyId> {
         match self.read_const(cx, e) {
-            Ok((crate::constarg::ConstU32::Value(v), _)) => Some(Len::Const(v)),
-            Ok((crate::constarg::ConstU32::Param(i), _)) => Some(Len::Param(i)),
+            Ok((v, _)) => Some(v.intern(&mut self.a.types)),
             Err(e) => {
                 self.const_error(cx.def, e);
                 None

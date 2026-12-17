@@ -310,7 +310,7 @@ impl<'a> Checker<'a> {
         })();
         let t = r?;
         Ok(match count {
-            Some(n) => self.a.types.intern(Ty::Array(t, Len::Const(n))),
+            Some(n) => self.a.types.array(t, n),
             None => self.a.types.error(),
         })
     }

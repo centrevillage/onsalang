@@ -525,7 +525,7 @@ impl<'a> Checker<'a> {
     /// How a value is passed at the parameter type `pt` (§5.3): as a
     /// `Span[elem]`, `(elem, None)`, or a planar `[Span[elem]; n]`,
     /// `(elem, Some(n))`; none of another type.
-    pub(super) fn view_param(&mut self, pt: TyId) -> Option<(TyId, Option<Len>)> {
+    pub(super) fn view_param(&mut self, pt: TyId) -> Option<(TyId, Option<TyId>)> {
         match self.ty(self.shallow(pt)) {
             Ty::Builtin(BuiltinTy::Span, a) => Some((a[0], None)),
             Ty::Array(inner, len) => match self.ty(self.shallow(inner)) {
@@ -543,7 +543,7 @@ impl<'a> Checker<'a> {
     /// [`Self::passed_as_view`]), so that `x` has the type `pt`. The type of
     /// `x` is checked against the view once more for a node with no tail to
     /// convert (a `match` with no arms, `()`).
-    pub(super) fn view_arg(&mut self, x: ExprId, pt: TyId, (elem, planar): (TyId, Option<Len>), mode: Mode) -> R<()> {
+    pub(super) fn view_arg(&mut self, x: ExprId, pt: TyId, (elem, planar): (TyId, Option<TyId>), mode: Mode) -> R<()> {
         let (aspan, mark) = (self.expr(x).span, self.view_marks.len());
         let v = Viewing { to: pt, elem, planar, mode };
         let at = self.check_passed(x, None, None, Some(v));
@@ -564,8 +564,7 @@ impl<'a> Checker<'a> {
             // A length unified, as of any array (a const parameter `N`).
             (Some(n), Ty::Array(ch, m)) => {
                 let cause = self.cause(aspan, None);
-                self.infer.unify_len(&mut self.a.types, n, m, &cause).is_ok()
-                    && self.views(ch, v.elem, aspan, v.mode)?
+                self.infer.unify(&mut self.a.types, n, m, &cause).is_ok() && self.views(ch, v.elem, aspan, v.mode)?
             }
             (Some(_), Ty::Error) => true,
             (Some(_), _) => false,
@@ -616,7 +615,7 @@ impl<'a> Checker<'a> {
         for &x in parts {
             self.view_arg(x, view, (elem, None), mode)?;
         }
-        Ok(self.a.types.intern(Ty::Array(view, Len::Const(parts.len() as u32))))
+        Ok(self.a.types.array(view, parts.len() as u32))
     }
 
     /// E0401: `found` at `at` is passed where `want`, a `Span` or a planar

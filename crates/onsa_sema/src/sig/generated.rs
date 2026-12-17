@@ -105,13 +105,17 @@ impl Analysis {
     /// §11.6: the scalar and, of an array, the length of the channel a value
     /// of the type `t` crosses the boundary as: the one judgment of the type
     /// of an input and of each part of an output.
-    fn channel(&self, t: TyId) -> Result<(TyId, Option<Len>), Unfit> {
+    fn channel(&self, t: TyId) -> Result<(TyId, Option<TyId>), Unfit> {
         let is_scalar =
             |t: TyId| matches!(self.types.get(t), Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Error);
         match self.types.get(t) {
             // S-1110, S-407: N is 1 at least.
-            Ty::Array(e, Len::Const(0)) if is_scalar(*e) => Err(Unfit::NoChannel(Some((None, t)))),
-            Ty::Array(e, len) if is_scalar(*e) => Ok((*e, Some(*len))),
+            Ty::Array(e, len) if is_scalar(*e) => match self.types.const_arg(*len) {
+                Some(ConstArg::Value(0)) => Err(Unfit::NoChannel(Some((None, t)))),
+                Some(ConstArg::Value(_) | ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => {
+                    Ok((*e, Some(*len)))
+                }
+            },
             _ if is_scalar(t) => Ok((t, None)),
             Ty::Array(e, _) => Err(Unfit::Form(matches!(self.types.get(*e), Ty::Array(..)))),
             _ => Err(Unfit::Form(false)),
@@ -350,7 +354,7 @@ impl<'p> Sema<'p> {
     /// Of an `input`, a struct is none of the forms (R-41, R-279), known to be
     /// a struct with the error type in its fields too. The fields of a struct
     /// are read with its type arguments applied (R-491).
-    fn boundary_outputs(&mut self, ty: TyId, input: bool) -> Result<Vec<(String, TyId, Option<Len>)>, Unfit> {
+    fn boundary_outputs(&mut self, ty: TyId, input: bool) -> Result<Vec<(String, TyId, Option<TyId>)>, Unfit> {
         let fields: Option<Vec<(String, TyId)>> = match self.a.types.get(ty).clone() {
             Ty::Named(d, _) if input && matches!(self.a.def(d).kind, DefKind::Struct(_)) => return Err(Unfit::Struct),
             Ty::Named(d, args) => match &self.a.def(d).kind {
@@ -509,7 +513,7 @@ impl<'p> Sema<'p> {
     /// The type of the channels of `elem` (§11.6): `b[elem]`, or `[b[elem]; N]`
     /// of an array of length `N` (`b` is `Span` of `In`, `Out` and the
     /// parameters, `Buf` of `Rendered`).
-    fn channels(&mut self, b: BuiltinTy, (elem, len): (TyId, Option<Len>)) -> TyId {
+    fn channels(&mut self, b: BuiltinTy, (elem, len): (TyId, Option<TyId>)) -> TyId {
         let one = self.a.types.builtin(b, vec![elem]);
         match len {
             Some(l) => self.a.types.intern(Ty::Array(one, l)),
@@ -519,13 +523,18 @@ impl<'p> Sema<'p> {
 
     /// The fields of `channels` (name, element, length) as channels of `b`
     /// ([`Self::channels`]).
-    fn channel_fields(&mut self, flow: DefId, b: BuiltinTy, channels: &[(String, TyId, Option<Len>)]) -> Vec<FieldDef> {
+    fn channel_fields(
+        &mut self,
+        flow: DefId,
+        b: BuiltinTy,
+        channels: &[(String, TyId, Option<TyId>)],
+    ) -> Vec<FieldDef> {
         let typed: Vec<(&String, TyId)> = channels.iter().map(|(n, e, l)| (n, self.channels(b, (*e, *l)))).collect();
         typed.into_iter().map(|(n, t)| self.generated_field(flow, n, t)).collect()
     }
 
     /// The `sample` inputs of `flow`: name, element and length of an array.
-    fn sig_inputs(&self, flow: DefId) -> Vec<(String, TyId, Option<Len>)> {
+    fn sig_inputs(&self, flow: DefId) -> Vec<(String, TyId, Option<TyId>)> {
         let inputs = self.flow_def(flow).inputs.iter().filter(|i| i.host() == Some(ClockName::Sample));
         inputs
             .map(|i| match self.a.types.get(i.ty) {
@@ -536,7 +545,7 @@ impl<'p> Sema<'p> {
     }
 
     /// The value types of `channels` (name, element, length of an array).
-    fn value_tys(&mut self, channels: &[(String, TyId, Option<Len>)]) -> Vec<TyId> {
+    fn value_tys(&mut self, channels: &[(String, TyId, Option<TyId>)]) -> Vec<TyId> {
         channels.iter().map(|&(_, e, l)| l.map_or(e, |l| self.a.types.intern(Ty::Array(e, l)))).collect()
     }
 
@@ -627,7 +636,7 @@ impl<'p> Sema<'p> {
         // input, one `Span`, or the `In` the names stage made of two or more;
         // the output a `Span`, or the `Out` of a struct.
         let sig_inputs = self.sig_inputs(flow);
-        let one = |s: &mut Self, chans: &[(String, TyId, Option<Len>)]| {
+        let one = |s: &mut Self, chans: &[(String, TyId, Option<TyId>)]| {
             chans.first().map(|&(_, e, l)| s.channels(BuiltinTy::Span, (e, l)))
         };
         let input = match self.generated_ty(flow, FlowTy::In) {

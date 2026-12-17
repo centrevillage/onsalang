@@ -104,7 +104,9 @@ pub(super) fn correspond(before: &[Unit], after: &[Unit], edits: &[Moved]) -> Co
             })
         };
         let s = unit.span;
-        let moved = Span::new(s.file, shift(edits, s.file, s.start, true), shift(edits, s.file, s.end, false));
+        // An insertion at a place of no width moves its start past its end.
+        let start = shift(edits, s.file, s.start, true);
+        let moved = Span::new(s.file, start, shift(edits, s.file, s.end, false).max(start));
         if !edits.iter().any(|e| falls_in(e.before, unit.span) && !in_member(e.before))
             && let Some(a) = after.iter().position(|x| x.span == moved)
         {

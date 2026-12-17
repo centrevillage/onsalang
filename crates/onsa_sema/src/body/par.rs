@@ -60,7 +60,7 @@ impl<'a> Checker<'a> {
             return Ok(error);
         };
         self.info.pars.insert(e, from);
-        Ok(self.a.types.intern(Ty::Array(t, Len::Const(n))))
+        Ok(self.a.types.array(t, n))
     }
 
     /// The index of the `par` or `par~` `e` (§7, §11.5), declared at `var`,
@@ -78,12 +78,12 @@ impl<'a> Checker<'a> {
     /// The value of the end `end` of a `par` outside a flow body, a
     /// constant expression (§4.5); none when it is not known.
     fn par_end(&mut self, end: ExprId) -> R<Option<u32>> {
-        match self.const_len(end)? {
-            Some(Len::Const(v)) => Ok(Some(v)),
+        match self.const_len(end)?.and_then(|n| self.a.types.const_arg(n)) {
+            Some(ConstArg::Value(v)) => Ok(Some(v)),
             // S-1299: the range may be empty in an instance; this version
             // does not read it (E0200, §7). It opens with S-1303.
-            Some(Len::Param(_)) => Err(self.unsupported(self.expr(end).span, Feature::ParConstParam, &[])),
-            Some(Len::Var(_)) | None => Ok(None),
+            Some(ConstArg::Param(_)) => Err(self.unsupported(self.expr(end).span, Feature::ParConstParam, &[])),
+            Some(ConstArg::Var(_) | ConstArg::Error) | None => Ok(None),
         }
     }
 

@@ -2,7 +2,7 @@
 //! the rate types (S-120).
 
 use crate::tests::check;
-use crate::ty::{BuiltinTy, FloatKind, Len, Ty};
+use crate::ty::{BuiltinTy, FloatKind, Ty};
 
 /// The depth and the size of §4.4 (S-264), held once per type: a chain of
 /// pairs doubles its size each step without being expanded.
@@ -21,7 +21,7 @@ fn types_hold_their_depth_and_size() {
     let over = t.intern(Ty::Tuple(vec![pair, pair]));
     assert!(t.over_limit(over));
     assert_eq!(t.size(over), crate::ty::TYPE_SIZE_LIMIT + 1, "held at the limit + 1");
-    let arr = t.intern(Ty::Array(f32, Len::Const(4)));
+    let arr = t.array(f32, 4);
     assert_eq!((t.depth(arr), t.size(arr)), (1, 3));
     let mut deep = f32;
     for _ in 0..crate::ty::TYPE_DEPTH_LIMIT {
@@ -51,13 +51,37 @@ fn a_measure_follows_the_bound_variables() {
     let pair = t.intern(Ty::Tuple(vec![v, lit]));
     let m = inf.measure(t, pair, &mut walk());
     assert!((m.measure.depth, m.measure.size, m.waits, m.error) == (1, 3, true, false));
+    let cause = Cause::At { span: onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0), why: None };
+    // A length waits like a const argument, but its failed binding
+    // leaves a hole in the array and does not hide a size error.
+    let len = inf.fresh(t, None);
+    let array = t.intern(Ty::Array(f32, len));
+    let before = inf.measure(t, array, &mut walk());
+    assert!(before.waits && !before.error);
+    let err = t.error();
+    inf.unify(t, len, err, &cause).unwrap();
+    let after = inf.measure(t, array, &mut walk());
+    assert!(!after.waits && !after.error);
+    assert_eq!(before.measure, after.measure);
+    let resolved = inf.resolve(t, array);
+    assert_eq!(resolved, array);
+    assert!(!t.has_error(resolved));
+    assert_eq!(t.display_vars(resolved, &|_| unreachable!(), &|_| unreachable!(), &|_| "_".into()), "[F32; _]");
+    let param = t.intern(Ty::Param(0));
+    let field = t.intern(Ty::Array(f32, param));
+    assert_eq!(t.subst(field, &[err]), field);
+    let mut wide = array;
+    for _ in 0..11 {
+        wide = t.intern(Ty::Tuple(vec![wide, wide]));
+    }
+    let m = inf.measure(t, wide, &mut walk());
+    assert!(m.measure.over_limit() && !m.error);
     // Doubled 11 times over `v`: 2^12 - 1 parts with `v` a name, walked once each.
     let mut dbl = v;
     for _ in 0..11 {
         dbl = t.intern(Ty::Tuple(vec![dbl, dbl]));
     }
     assert!(!inf.measure(t, dbl, &mut walk()).measure.over_limit());
-    let cause = Cause::At { span: onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0), why: None };
     inf.unify(t, v, pair, &cause).unwrap_err();
     inf.unify(t, v, f32, &cause).unwrap();
     let m = inf.measure(t, dbl, &mut walk());

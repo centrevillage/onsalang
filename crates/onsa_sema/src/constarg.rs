@@ -14,7 +14,7 @@ use onsa_syntax::constexpr::ConstForm;
 use crate::def::{DefKind, GenericKind};
 use crate::names::body::{BodyNames, PathRes};
 use crate::resolve::{Entity, NameKind, ResolveError};
-use crate::ty::{BuiltinTy, EffectSet, FloatKind, IntKind, Len, Ty, TyId, Types};
+use crate::ty::{BuiltinTy, ConstArg, EffectSet, FloatKind, IntKind, Ty, TyId, Types};
 use crate::{Analysis, DefId, ModId};
 
 /// An instance of a constant, independent of the type numbers of a round.
@@ -44,13 +44,19 @@ impl TyKey {
     fn of(types: &Types, ty: TyId, at: Span) -> Self {
         let key = |t| Self::of(types, t, at);
         let keys = |ts: &[TyId]| ts.iter().copied().map(key).collect();
+        let value = |id| match types.const_arg(id) {
+            Some(ConstArg::Value(n)) => n,
+            Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => {
+                onsa_diag::internal::bug(Some(at), "an undecided argument of a constant instance")
+            }
+        };
         match types.get(ty) {
             Ty::Int(k) => Self::Int(*k),
             Ty::Float(k) => Self::Float(*k),
             Ty::Bool => Self::Bool,
             Ty::Char => Self::Char,
             Ty::Unit => Self::Unit,
-            Ty::Array(t, Len::Const(n)) => Self::Array(Box::new(key(*t)), *n),
+            Ty::Array(t, len) => Self::Array(Box::new(key(*t)), value(*len)),
             Ty::Tuple(ts) => Self::Tuple(keys(ts)),
             Ty::Named(d, ts) => Self::Named(*d, keys(ts)),
             Ty::Builtin(b, ts) => Self::Builtin(*b, keys(ts)),
@@ -61,10 +67,7 @@ impl TyKey {
                 ret: Box::new(key(f.ret)),
                 effects: f.effects.clone(),
             },
-            Ty::ConstVal(v) => Self::ConstVal(*v),
-            Ty::Param(_) | Ty::Var(_) | Ty::Error | Ty::Array(_, _) => {
-                onsa_diag::internal::bug(Some(at), "an undecided argument of a constant instance")
-            }
+            Ty::ConstVal(_) | Ty::Param(_) | Ty::Var(_) | Ty::Error => Self::ConstVal(value(ty)),
         }
     }
 }
@@ -98,6 +101,15 @@ pub(crate) enum ConstU32 {
     Value(u32),
     /// The `const` parameter `N` (its index among the generics in scope).
     Param(u32),
+}
+
+impl ConstU32 {
+    pub(crate) fn intern(self, types: &mut Types) -> TyId {
+        types.intern(match self {
+            Self::Value(v) => Ty::ConstVal(v),
+            Self::Param(i) => Ty::Param(i),
+        })
+    }
 }
 
 /// Why a constant expression has no value.
@@ -492,9 +504,9 @@ fn value_of(
     }
     judge_args(a, d, &args, (&found, span))?;
     // A constant that is its const parameter reads the argument (S-304).
-    let of_param = c.param.and_then(|p| match given.get(p as usize).map(|&t| a.types.get(t)) {
-        Some(Ty::ConstVal(v)) => Some(u64::from(*v)),
-        _ => None,
+    let of_param = c.param.and_then(|p| match a.types.const_arg(*given.get(p as usize)?) {
+        Some(ConstArg::Value(v)) => Some(u64::from(v)),
+        Some(ConstArg::Param(_) | ConstArg::Var(_) | ConstArg::Error) | None => None,
     });
     read_value(a, reader, d, &given, c.int_value.or(of_param), found, span).map(Some)
 }

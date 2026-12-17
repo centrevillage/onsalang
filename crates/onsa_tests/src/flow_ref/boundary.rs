@@ -12,7 +12,6 @@ use super::host::FnHost;
 use super::scalar::Fault;
 use super::sema_view::View;
 use super::value::{Scalar, Value};
-use onsa_sema::ty::Len;
 use onsa_sema::{DefId, Ty};
 
 /// What a call of the C API returns (the `int` of `_init` and `_process`): 0, or 1 for a panic and for a call on an instance
@@ -41,8 +40,12 @@ fn zero(view: View, ty: &Ty) -> Result<Value, Fault> {
         return Ok(s.default_value().unwrap_or(Value::Char('\0')));
     }
     Ok(match ty {
-        Ty::Array(t, Len::Const(n)) if LIMITS.holds(*n as usize) => {
-            Value::Array(vec![zero(view, view.ty(*t))?; *n as usize])
+        Ty::Array(t, len) => {
+            let n = view
+                .length(*len)
+                .filter(|&n| LIMITS.holds(n))
+                .ok_or(Fault::Unavailable("an output of a type the boundary has not"))?;
+            Value::Array(vec![zero(view, view.ty(*t))?; n])
         }
         Ty::Named(def, _) => Value::Struct(
             view.struct_fields(*def)?.iter().map(|f| zero(view, view.ty(f.ty))).collect::<Result<_, _>>()?,
