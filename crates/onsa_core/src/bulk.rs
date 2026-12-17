@@ -55,13 +55,13 @@ pub(crate) fn types(m: &mut Module, root: TypeId, states: &mut States) -> States
         let ty = m.tys.intern(TyKind::Struct(id));
         let mut split = Split { id, ty, slots: vec![], peer: vec![], init: None, render: None };
         let (mut fast, mut bulk, mut info) = (vec![], vec![], vec![]);
-        let set = StateField { bulk: false, below: None, inferred: None, init: FieldInit::Set };
+        let set = StateField { fixed: None, bulk: false, below: None, inferred: None, init: FieldInit::Set };
         let base = m.ty(*s).name.rsplit_once('.').unwrap().0;
         let name = crate::lower::flow::generated_name(base, "Bulk");
         let marks = std::mem::take(known);
         if *s == root {
             fast.push((FixedField::Bulk.name().into(), m.tys.intern(TyKind::Ref(id))));
-            known.push(set);
+            known.push(StateField { fixed: Some(FixedField::Bulk), ..set });
             split.peer.push(None);
         }
         for ((name, t), x) in original.into_iter().zip(marks) {

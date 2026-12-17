@@ -1,12 +1,12 @@
 //! The unit: [`emit_unit`] makes the C unit of a Core module (the exports,
 //! what they reach, the types, the constants and the functions in their
-//! order), and the entries it starts from ([`export_roots`]).
+//! order), and the entries it starts from ([`onsa_core::export::roots`]).
 
 use super::*;
 
 // ------------------------------------------------------------ the unit
 
-pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
+pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
     // The C reads the normal form of the order (V-09, V-10, V-24, V-30, V-31), not checked again here.
     if m.form != onsa_core::verify::Form::Normal {
         onsa_diag::internal::bug(None, "internal C backend error: a Core not in the normal form of the order");
@@ -21,44 +21,12 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         const_names: HashMap::new(),
         consts_named: BTreeSet::new(),
         facts: m.values.facts(),
-        exports: Vec::new(),
+        plan,
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),
     };
 
-    // 1. Exports, and what they reach ([`export_roots`]).
-    for e in &opts.exports {
-        let Some(i) = find_flow(m, &e.flow) else {
-            diags.push(Diagnostic::new(
-                Stage::Build,
-                Code::E0302,
-                no_span(),
-                format!("cannot find the flow `{}` to export", e.flow),
-            ));
-            continue;
-        };
-        let meta = &m.flows[i];
-        let short = meta.name.rsplit('.').next().unwrap_or(&meta.name).to_string();
-        let symbol = format!("{}{}", opts.prefix(), ident(&short));
-        let upper: String =
-            symbol.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
-        cx.exports.push(Export { meta_index: i, symbol, upper });
-    }
-    let mut export_fns: Vec<FnId> = Vec::new();
-    for name in &opts.export_fns {
-        match find_fn(m, name) {
-            Some(f) => export_fns.push(f),
-            None => diags.push(Diagnostic::new(
-                Stage::Build,
-                Code::E0302,
-                no_span(),
-                format!("cannot find the function `{name}` to export"),
-            )),
-        }
-    }
-    if !diags.is_empty() {
-        return Err(diags);
-    }
+    // 1. Exports, and what they reach ([`onsa_core::export::roots`]).
     for def in &m.consts {
         if !matches!(
             def.outcome(),
@@ -67,7 +35,7 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             onsa_diag::internal::bug(Some(def.span), "unevaluated constant in C backend");
         }
     }
-    let roots = export_roots(m, opts);
+    let roots = onsa_core::export::roots(m);
     let reach = onsa_core::reach(m, &roots);
     let (lacking, lacking_fns) = crate::prims::check(m, &roots);
     let consts = named_consts(m, &reach);
@@ -82,10 +50,10 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     // The guarded twins (R-167): the functions a `poison` wrapper calls after
     // its `setjmp`, named here with the other names so that no name of the
     // unit is taken twice (a function of the source may be called `f__guarded`).
-    if opts.panic == PanicMode::Poison {
-        let mut called: Vec<FnId> = export_fns.clone();
-        for e in &cx.exports {
-            let f = &m.flows[e.meta_index].fns;
+    if plan.panic == PanicMode::Poison {
+        let mut called: Vec<FnId> = plan.fns.iter().map(|e| e.fn_).collect();
+        for e in &plan.flows {
+            let f = &m.flows[e.flow].fns;
             called.extend([f.init].into_iter().chain(f.process));
         }
         let mut taken: HashSet<String> = cx.fn_names.values().chain(cx.const_names.values()).cloned().collect();
@@ -106,8 +74,8 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         }
     }
     // Exported states keep the public tag; exported params come from the header.
-    for e in &cx.exports {
-        let f = &m.flows[e.meta_index].fns;
+    for e in &plan.flows {
+        let f = &m.flows[e.flow].fns;
         cx.names.tags.insert(f.state, e.symbol.clone());
         cx.header_params.insert(f.params, format!("{}_params", e.symbol));
     }
@@ -155,8 +123,8 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         }
         item(&cx, def.span);
     }
-    for e in &cx.exports {
-        let f = &m.flows[e.meta_index].fns;
+    for e in &plan.flows {
+        let f = &m.flows[e.flow].fns;
         cx.names.def(f.state);
         cx.names.def(f.config);
         cx.names.def(f.params);
@@ -165,12 +133,13 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     // 4. Headers (T4-3) and the translation unit.
     let mut headers = Vec::new();
     let mut flows = Vec::new();
-    for e in cx.exports.clone() {
-        match crate::export::header(&mut cx, &e) {
+    let mut wrappers = Vec::new();
+    for e in &plan.flows {
+        match crate::export::header(&mut cx, e) {
             Ok((h, parts)) => {
                 let header = format!("{}.h", e.symbol);
                 flows.push(crate::FlowApi {
-                    flow: m.flows[e.meta_index].name.clone(),
+                    flow: m.flows[e.flow].name.clone(),
                     symbol: e.symbol.clone(),
                     upper: e.upper.clone(),
                     header: header.clone(),
@@ -179,20 +148,22 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
                     process_args: parts.process_args,
                 });
                 headers.push((header, h));
+                wrappers.push(parts.wrappers);
             }
-            Err(d) => diags.push(d),
+            Err(d) => {
+                // A bad argument name is reported in both the header and the wrapper.
+                wrappers.push(Err(d.clone()));
+                diags.push(d);
+            }
         }
     }
     let mut fns = Vec::new();
-    if !export_fns.is_empty() {
+    if !plan.fns.is_empty() {
         let header = format!("{}{}.h", opts.prefix(), ident(&opts.package));
-        match crate::export::fn_header(&mut cx, &export_fns, &header) {
-            Ok((h, apis)) => {
-                headers.push((header, h));
-                fns = apis;
-            }
-            Err(d) => diags.push(d),
-        }
+        let (h, apis, bodies) = crate::export::fn_header(&mut cx, &plan.fns, &header);
+        headers.push((header, h));
+        fns = apis;
+        wrappers.push(Ok(bodies));
     }
 
     let mut out = String::new();
@@ -210,9 +181,9 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
         opts.cflags.join(" "),
         crate::INTERNAL_HEADER_NAME
     );
-    let _ = writeln!(out, "#define {}", opts.panic.define());
+    let _ = writeln!(out, "#define {}", crate::panic_define(plan.panic));
     let _ = writeln!(out, "#include \"{}\"", crate::INTERNAL_HEADER_NAME);
-    if opts.provides_alloc {
+    if plan.alloc {
         let _ = writeln!(out, "#include <stdlib.h>");
     }
     for (name, _) in &headers {
@@ -239,8 +210,8 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             Err(d) => diags.push(d),
         }
     }
-    for e in &cx.exports {
-        let f = &m.flows[e.meta_index].fns;
+    for e in &plan.flows {
+        let f = &m.flows[e.flow].fns;
         let state = cx.names.defs[&f.state].clone();
         // The C compiler verifies the header's SIZE / ALIGN against the real
         // struct (spec §12.4). The `poison` jmp_buf is a wrapper local (S-26),
@@ -255,21 +226,19 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
             "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({state}) == {}_ALIGN, \"{} alignment (spec §12.4)\");",
             e.upper, e.upper
         );
-        for mark in [onsa_core::FixedField::Poisoned, onsa_core::FixedField::Initialized].map(|f| f.name()) {
-            if let Some(i) = cx.fields(f.state).iter().position(|f| f.0 == mark) {
-                let _ = writeln!(
-                    out,
-                    "ONSA_STATIC_ASSERT(offsetof({state}, {}) == {}, \"{} layout prefix (spec §12.4)\");",
-                    ident(mark),
-                    m.layouts().offsets[f.state.0 as usize][i],
-                    e.upper
-                );
-            }
+        for i in [e.marks.poisoned, e.marks.initialized] {
+            let _ = writeln!(
+                out,
+                "ONSA_STATIC_ASSERT(offsetof({state}, {}) == {}, \"{} layout prefix (spec §12.4)\");",
+                ident(&cx.fields(f.state)[i].0),
+                m.layouts().offsets[f.state.0 as usize][i],
+                e.upper
+            );
         }
-        if let Some(b) = m.bulk_of(m.fn_(f.init).ret) {
+        if let Some((b, i)) = e.bulk {
             let up = &e.upper;
-            let bulk = &cx.names.defs[&b.id];
-            let ptr = ident(onsa_core::FixedField::Bulk.name());
+            let bulk = &cx.names.defs[&b];
+            let ptr = ident(&cx.fields(f.state)[i].0);
             let _ =
                 writeln!(out, "ONSA_STATIC_ASSERT(sizeof({bulk}) == {up}_BULK_SIZE, \"{up} bulk size (spec §12.4)\");");
             let _ = writeln!(
@@ -364,18 +333,12 @@ pub(crate) fn emit_unit(m: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Dia
     }
 
     // Export wrappers; `<prefix>take_panic` is theirs (a build without exports has no prefix).
-    let poison = opts.panic == PanicMode::Poison && opts.exports_any();
+    let poison = plan.panic == PanicMode::Poison && (!plan.flows.is_empty() || !plan.fns.is_empty());
     if poison {
         out.push_str(&crate::export::take_panic(&cx));
     }
-    for e in cx.exports.clone() {
-        match crate::export::wrappers(&mut cx, &e) {
-            Ok(s) => out.push_str(&s),
-            Err(d) => diags.push(d),
-        }
-    }
-    for f in &export_fns {
-        match crate::export::fn_wrapper(&mut cx, *f) {
+    for wrapper in wrappers {
+        match wrapper {
             Ok(s) => out.push_str(&s),
             Err(d) => diags.push(d),
         }
@@ -441,34 +404,4 @@ fn named_consts(m: &Module, reach: &onsa_core::Reach) -> BTreeSet<ConstId> {
         }
     }
     named
-}
-
-/// The entries of the unit (spec §15.2, S-242): the entries of each
-/// exported flow ([`onsa_core::FlowFns::entries`]) and each exported
-/// function. A name that names nothing is left out; [`emit_unit`] reports it
-/// (E0302).
-pub(crate) fn export_roots(m: &Module, opts: &EmitOptions) -> Vec<FnId> {
-    let mut roots = Vec::new();
-    for e in &opts.exports {
-        if let Some(i) = find_flow(m, &e.flow) {
-            roots.extend(m.flows[i].fns.entries());
-        }
-    }
-    roots.extend(opts.export_fns.iter().filter_map(|name| find_fn(m, name)));
-    roots
-}
-
-fn find_fn(m: &Module, name: &str) -> Option<FnId> {
-    m.fns.iter().position(|f| f.name == name).map(|i| FnId(i as u32))
-}
-
-/// Index into `Module::flows` by qualified name, or by a unique suffix.
-pub(crate) fn find_flow(m: &Module, name: &str) -> Option<usize> {
-    if let Some(i) = m.flows.iter().position(|f| f.name == name) {
-        return Some(i);
-    }
-    let suffix = format!(".{name}");
-    let hits: Vec<usize> =
-        m.flows.iter().enumerate().filter(|(_, f)| f.name.ends_with(&suffix)).map(|(i, _)| i).collect();
-    if hits.len() == 1 { Some(hits[0]) } else { None }
 }

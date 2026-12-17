@@ -1,26 +1,25 @@
-//! The signals of `process` (W8-03 U8c): what they are is of their types.
+//! The signals of `process` (W8-03 U8c): the views of the export plan.
 
 use super::*;
-use onsa_core::FloatKind;
+use onsa_core::{FloatKind, Mode, Types};
 
-/// The samples and the channels of a signal are of its type, `Span[T]` or
-/// `[Span[T]; n]`, an input's as an output's; another type is no signal.
+/// Preserve the samples, channels and view of each planned signal.
 /// A planar one is passed by its address, a `Span` by its value.
 #[test]
-fn a_signal_reads_its_samples_and_its_channels_of_its_type() {
+fn a_signal_keeps_the_samples_channels_and_view_of_the_plan() {
     let mut tys = Types::default();
     let f32t = Types::float(FloatKind::F32);
     for el in [f32t, Types::U32] {
         let span = tys.intern(TyKind::Span(el));
         let planar = tys.intern(TyKind::Array(span, 2));
         for output in [false, true] {
-            let p = |ty: CTy| IoParam { name: "a".into(), onsa: "a".into(), ty, output };
-            assert_eq!((p(span).elem(&tys), p(span).planar(&tys)), (el, None));
-            assert_eq!((p(planar).elem(&tys), p(planar).planar(&tys)), (el, Some(2)));
+            for (view, channels) in [(span, None), (planar, Some(2))] {
+                let signal = Signal { name: "a".into(), elem: el, channels, view };
+                let p = IoParam::new(&signal, output);
+                assert_eq!((p.elem, p.planar, p.ty, p.output), (el, channels, view, output));
+            }
             let mode = if output { Mode::Inout } else { Mode::Borrow };
             assert!(!mode.by_address(&tys, span) && mode.by_address(&tys, planar));
         }
     }
-    let array = tys.intern(TyKind::Array(f32t, 2));
-    assert_eq!((signal(&tys, array), signal(&tys, f32t)), (None, None));
 }

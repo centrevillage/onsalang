@@ -390,8 +390,11 @@ struct Used {
 fn stack_of_stages(form: &Form, fit: &Fit, n: usize) -> Used {
     let name = format!("t.f_{}", form.name);
     // A function is reached from an exported entry, which the C backend takes as the roots of what it emits.
-    let entry = if form.kind == Kind::Fn { deep_forms::entry(form) } else { String::new() };
-    let input = onsa_driver::PackageInput::single_file("t.onsa", deep_forms::source(form, n) + &entry);
+    let source = match form.kind {
+        Kind::Fn => deep_forms::source(form, n) + &deep_forms::entry(form),
+        Kind::Flow => deep_forms::source(form, n).replace("pub flow f_", "@export pub flow f_"),
+    };
+    let input = onsa_driver::PackageInput::single_file("t.onsa", source);
     let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
     let levels = fit.levels(n);
     let nodes = LINE_NODES_A_LEVEL * levels + BASE_NODES;
@@ -407,17 +410,14 @@ fn stack_of_stages(form: &Form, fit: &Fit, n: usize) -> Used {
     let (module, lower) = painted_in(paint_for(LOWER_PER_LEVEL, levels), || {
         onsa_driver::lower_core(&analyzed).unwrap_or_else(|e| panic!("{} x{n}: {e:?}", form.name))
     });
-    let mut opts = onsa_backend_c::EmitOptions { prefix: Some("t_".into()), ..Default::default() };
-    match form.kind {
-        Kind::Fn => opts.export_fns.push("t.go".into()),
-        Kind::Flow => opts.exports.push(onsa_backend_c::ExportFlow { flow: name.clone() }),
-    }
+    let opts = onsa_backend_c::EmitOptions { prefix: Some("t_".into()), ..Default::default() };
     let c = (!deep_forms::allocates(form)).then(|| {
         // The C backend takes the Core after compile-time evaluation.
         let module = onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Check)
             .unwrap_or_else(|e| panic!("{} x{n}: {e:?}", form.name));
         let (unit, c) = painted_in(paint_for(onsa_core::STACK_PER_NODE, nodes), || {
-            onsa_backend_c::emit(&module, &opts).unwrap_or_else(|d| panic!("{} x{n}: {d:?}", form.name))
+            onsa_backend_c::emit(&module, &opts.plan(&module, Default::default(), false), &opts)
+                .unwrap_or_else(|d| panic!("{} x{n}: {d:?}", form.name))
         });
         assert!(unit.source.contains(&format!("f_{}", form.name)), "{} x{n}: no `f_{}` in the C", form.name, form.name);
         c
@@ -657,11 +657,13 @@ fn stack_of_the_zero_of_a_chain(n: usize) -> usize {
     for i in 1..n {
         src.push_str(&format!("pub struct S{i} {{\n  a: S{},\n}}\n", i - 1));
     }
-    src.push_str(&format!("pub fn f(s: U32) -> U32 {{\n  let v: [S{}; 0] = []\n  v.len() + s\n}}\n", n - 1));
+    src.push_str(&format!("@export pub fn f(s: U32) -> U32 {{\n  let v: [S{}; 0] = []\n  v.len() + s\n}}\n", n - 1));
     let module = lower_here(&src);
-    let opts =
-        onsa_backend_c::EmitOptions { prefix: Some("t_".into()), export_fns: vec!["t.f".into()], ..Default::default() };
-    let (unit, used) = painted(|| onsa_backend_c::emit(&module, &opts).unwrap_or_else(|d| panic!("{d:?}")));
+    let opts = onsa_backend_c::EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let (unit, used) = painted(|| {
+        onsa_backend_c::emit(&module, &opts.plan(&module, Default::default(), false), &opts)
+            .unwrap_or_else(|d| panic!("{d:?}"))
+    });
     let zero = format!("{{ {{ {}{{ .x = 0 }}{} }} }}", "{ .a = ".repeat(n - 1), " }".repeat(n - 1));
     assert!(unit.source.contains(&zero), "{n}: no zero of the chain in the C");
     used

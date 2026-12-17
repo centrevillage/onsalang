@@ -1416,7 +1416,7 @@ fn the_diagnostics_of_lowering_do_not_hang_on_the_pointer_width() {
     let narrow = onsa_driver::TargetSettings {
         kind: "source".into(),
         platform: onsa_driver::platform("thumbv7em-none-eabihf").unwrap(),
-        panic: onsa_backend_c::PanicMode::Reset,
+        panic: onsa_core::export::PanicMode::Reset,
         panic_messages: true,
         provides_alloc: false,
         bulk: false,

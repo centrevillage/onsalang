@@ -22,7 +22,8 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use onsa_backend_c::{FlowApi, PanicMode};
+use onsa_backend_c::FlowApi;
+use onsa_core::export::PanicMode;
 use onsa_core::prim::Prim;
 use onsa_core::{CTy, Expr, ExprKind, FlowMeta, Module, TyKind, TypeDefKind, TypeId};
 use onsa_driver::BuildOutput;

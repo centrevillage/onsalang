@@ -13,7 +13,7 @@ use onsa_driver::{BuildError, CoreStage, LowerError, VerifyFailure};
 use onsa_tests::case::{Case, CaseKind, Setup};
 use onsa_tests::run::{HostSteps, Problem, RunOptions, StageFailure, Stages, run_case_with, stage_problem};
 
-const SRC: &str = "const K: I32 = 3\n\npub fn f(x: I32) -> I32 {\n  x + K\n}\n";
+const SRC: &str = "const K: I32 = 3\n\n@export pub fn f(x: I32) -> I32 {\n  x + K\n}\n";
 
 /// [`SRC`] checked.
 fn analyzed() -> (onsa_driver::Loaded, onsa_driver::Analyzed) {
@@ -600,7 +600,7 @@ fn a_stage_verifies_the_core_in_its_form() {
 /// of the same depth in that form, a sum that wraps `a +% (a +% …)`.
 #[test]
 fn a_core_at_the_limit_goes_through_every_stage() {
-    const NESTED: &str = "pub struct S {\n  a: I32,\n  b: I32,\n}\n\nfn g(s: S) -> S {\n  S { a: s.b, b: s.a }\n}\n\npub fn f(s: S) -> S {\n  g(s)\n}\n\npub fn h(a: I32) -> I32 {\n  f(S { a: a, b: 4 }).a\n}\n";
+    const NESTED: &str = "pub struct S {\n  a: I32,\n  b: I32,\n}\n\nfn g(s: S) -> S {\n  S { a: s.b, b: s.a }\n}\n\npub fn f(s: S) -> S {\n  g(s)\n}\n\n@export pub fn h(a: I32) -> I32 {\n  f(S { a: a, b: 4 }).a\n}\n";
     on_large_stack(|| {
         let mut loaded =
             onsa_driver::Loaded::from_input(onsa_driver::PackageInput::single_file("t.onsa", NESTED)).unwrap();
@@ -644,13 +644,9 @@ fn a_core_at_the_limit_goes_through_every_stage() {
         h.body = Some(Block { stmts: Vec::new(), value: Some(Box::new(sum)) });
         n.moves = onsa_core::lower::moves::collect(&n);
         onsa_driver::verify_core(&n, CoreStage::Lower).expect("a Core at the limit in the normal form");
-        let opts = onsa_backend_c::EmitOptions {
-            package: "t".into(),
-            prefix: Some("t_".into()),
-            export_fns: vec!["t.h".into()],
-            ..Default::default()
-        };
-        let c = onsa_backend_c::emit(&n, &opts).unwrap_or_else(|e| panic!("{e:?}"));
+        let opts = onsa_backend_c::EmitOptions { package: "t".into(), prefix: Some("t_".into()), ..Default::default() };
+        let c = onsa_backend_c::emit(&n, &opts.plan(&n, Default::default(), false), &opts)
+            .unwrap_or_else(|e| panic!("{e:?}"));
         assert!(c.source.matches("onsa_wadd_i32(").count() >= onsa_core::CORE_DEPTH_LIMIT as usize - 2);
     })
 }
@@ -662,11 +658,11 @@ fn a_core_at_the_limit_goes_through_every_stage() {
 fn the_c_backend_takes_the_normal_form_only() {
     let (_, analyzed) = analyzed();
     let mut m = onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Check).unwrap();
-    let opts =
-        onsa_backend_c::EmitOptions { prefix: Some("t_".into()), export_fns: vec!["t.f".into()], ..Default::default() };
-    assert!(onsa_backend_c::emit(&m, &opts).is_ok());
+    let opts = onsa_backend_c::EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let plan = opts.plan(&m, Default::default(), false);
+    assert!(onsa_backend_c::emit(&m, &plan, &opts).is_ok());
     m.form = onsa_core::verify::Form::Lowered;
-    let emit = std::panic::AssertUnwindSafe(|| onsa_backend_c::emit(&m, &opts));
+    let emit = std::panic::AssertUnwindSafe(|| onsa_backend_c::emit(&m, &plan, &opts));
     let bug = std::panic::catch_unwind(emit).expect_err("an internal error");
     let bug = bug.downcast::<onsa_diag::internal::InternalBug>().expect("an internal error");
     assert!(bug.message.contains("not in the normal form"), "{}", bug.message);
@@ -697,13 +693,9 @@ fn an_alias_not_written_through_of_a_borrowed_parameter_compiles_without_a_warni
     g.body = Some(Block { stmts: vec![Stmt { span, kind: StmtKind::Alias(q, place) }], value: Some(Box::new(value)) });
     m.moves = onsa_core::lower::moves::collect(&m);
     onsa_driver::verify_core(&m, CoreStage::Lower).expect("an alias of a borrowed place");
-    let opts = onsa_backend_c::EmitOptions {
-        package: "t".into(),
-        prefix: Some("t_".into()),
-        export_fns: vec!["t.h".into()],
-        ..Default::default()
-    };
-    let unit = onsa_backend_c::emit(&m, &opts).unwrap_or_else(|e| panic!("{e:?}"));
+    let opts = onsa_backend_c::EmitOptions { package: "t".into(), prefix: Some("t_".into()), ..Default::default() };
+    let unit =
+        onsa_backend_c::emit(&m, &opts.plan(&m, Default::default(), false), &opts).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(unit.source.contains("const ") && unit.source.contains("* q = &"), "{}", unit.source);
     let dir = onsa_tests::c::scratch_dir("onsa_test", "alias_const");
     let mut files = unit.headers.clone();

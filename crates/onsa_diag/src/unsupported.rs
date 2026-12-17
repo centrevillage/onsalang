@@ -167,7 +167,6 @@ features! {
 
     // ----------------------------------------------------------- the C backend
     Buf: CBackend, "`Buf` (heap buffers)", None;
-    ProcessParams: CBackend, "this `process` parameter shape", None;
     /// `{}`: the C name, the C function, and the two things it names, one
     /// of the user's. R-15: the names of the C API are W10-03's (§14.2).
     ApiNames: CBackend, "the name `{}` twice in the C function `{}` of its flow, for {} and {}",

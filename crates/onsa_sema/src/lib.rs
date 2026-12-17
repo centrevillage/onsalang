@@ -265,6 +265,12 @@ pub fn flatten(pkg: &Package) -> Vec<&Package> {
 /// Result of analysis (T2-1 .. T2-4). Everything the body checker needs.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Analysis {
+    /// The items the build exports (§14.2): those with `@export` of the
+    /// package itself, the last of [`flatten`] (a dependency's are not
+    /// exported), in the order of the paths of their modules and, in a
+    /// module, of their declarations.
+    #[serde(skip)]
+    pub exports: Vec<DefId>,
     /// Reads of constants with no value yet, in this analysis only.
     #[serde(skip)]
     pub needs: Vec<Need>,
@@ -498,11 +504,7 @@ impl Analysis {
         *err == ResolveError::Failed || self.through_partly_read(from, path)
     }
 
-    /// The items the build exports (§14.2): those with `@export` of the
-    /// package itself, the last of [`flatten`] (a dependency's are not
-    /// exported), in the order of the paths of their modules and, in a
-    /// module, of their declarations.
-    pub fn exports(&self) -> Vec<DefId> {
+    fn collect_exports(&self) -> Vec<DefId> {
         let module = |d: &DefId| self.def(*d).module;
         let mut out: Vec<DefId> = (0..self.defs.len() as u32)
             .map(DefId)
@@ -696,6 +698,7 @@ fn run(pkg: &Package, mut a: Analysis, inputs: &ConstInputs) -> Result<Analysis,
     a.inputs = inputs.clone();
     let mut analysis = sig::collect_and_lower(pkg, a)?;
     stages::check_bodies(pkg, &mut analysis);
+    analysis.exports = analysis.collect_exports();
     analysis.inputs = ConstInputs::default();
     Ok(analysis)
 }

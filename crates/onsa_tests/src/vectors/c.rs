@@ -33,7 +33,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use onsa_backend_c::{FnApi, PanicMode};
+use onsa_backend_c::FnApi;
+use onsa_core::export::PanicMode;
 use onsa_driver::{BuildError, BuildOutput, Loaded, TargetSettings};
 
 use super::bind::{Bound, Callee, Shape, bind, plan};

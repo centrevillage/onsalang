@@ -715,25 +715,24 @@ mod tests {
 
     #[test]
     fn clock_paths_compile_with_skipped_scalars_and_indexed_arrays() {
-        use onsa_backend_c::{EmitOptions, ExportFlow};
+        use onsa_backend_c::EmitOptions;
         use onsa_driver::{Loaded, PackageInput, Purpose, analyze_loaded, lower_evaluated};
         let src = "const Z: I32 = 0
-pub flow treedead(x: I32 at sample) -> I32 at sample {
+@export pub flow treedead(x: I32 at sample) -> I32 at sample {
   if false { x / (x - 1) + (1 / Z) } else { x }
 }
-pub flow aggoff(x: I32 at sample) -> I32 at sample {
+@export pub flow aggoff(x: I32 at sample) -> I32 at sample {
   if false { x + [1, 2 + 3][if x > 0 { 1 } else { 0 }] } else { x }
 }
-pub flow aggon(x: I32 at sample) -> I32 at sample {
+@export pub flow aggon(x: I32 at sample) -> I32 at sample {
   if true { x + [1, 2 + 3][if x > 0 { 1 } else { 0 }] } else { x }
 }";
         let mut input = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let a = analyze_loaded(&mut input).unwrap();
         let m = lower_evaluated(&a, Purpose::Dump).unwrap();
         assert_eq!(m.consts.iter().filter(|c| matches!(c.outcome(), Some(onsa_core::Outcome::Skipped))).count(), 2);
-        let exports = ["treedead", "aggoff", "aggon"].map(|flow| ExportFlow { flow: flow.into() }).to_vec();
-        let opts = EmitOptions { package: "t".into(), prefix: Some("t_".into()), exports, ..Default::default() };
-        let unit = onsa_backend_c::emit(&m, &opts).unwrap();
+        let opts = EmitOptions { package: "t".into(), prefix: Some("t_".into()), ..Default::default() };
+        let unit = onsa_backend_c::emit(&m, &opts.plan(&m, Default::default(), false), &opts).unwrap();
         let dir = scratch_dir("onsa_test", "clock_paths");
         write_files(&dir, &unit.files("t")).unwrap();
         for cc in ["clang", "gcc-15"] {

@@ -8,7 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use onsa_backend_c::{EmitOptions, ExportFlow, PanicMode};
+use onsa_backend_c::EmitOptions;
+use onsa_core::export::PanicMode;
 use onsa_core::{InterpRoots, Module};
 use onsa_diag::{Code, Diagnostic, SourceMap, Stage};
 use onsa_sema::package_tree::{BUILD_DIR, MANIFEST};
@@ -64,34 +65,6 @@ pub struct ResolvedTarget {
     pub settings: TargetSettings,
 }
 
-/// What a build exports (spec §14.2, §15.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExportSettings {
-    /// The C prefix of the exported names (`[export] prefix`, §14.2): no
-    /// default (R-121 (1), S-95); a build with exports stops without one
-    /// (E1104, S-832).
-    pub prefix: Option<String>,
-    /// Flows by module path.
-    pub flows: Vec<String>,
-    /// Functions by module path.
-    pub fns: Vec<String>,
-}
-
-impl ExportSettings {
-    /// The items with `@export` of the package of `analyzed`
-    /// ([`onsa_sema::Analysis::exports`]), and the `prefix` of `manifest`.
-    pub fn of(analyzed: &Analyzed, manifest: Option<&Manifest>) -> ExportSettings {
-        let a = &analyzed.analysis;
-        let prefix = manifest.and_then(|m| Some(m.export.value.prefix.as_ref()?.value.clone()));
-        let (mut flows, mut fns) = (Vec::new(), Vec::new());
-        for d in a.exports() {
-            let list = if a.def(d).as_flow().is_some() { &mut flows } else { &mut fns };
-            list.push(a.qualified_name(d));
-        }
-        ExportSettings { prefix, flows, fns }
-    }
-}
-
 /// Find `[targets.<target>]` in the manifest of `loaded` and validate it:
 /// the diagnostics of the manifest and of the target's values stop the build
 /// together (§18.1, S-827).
@@ -126,8 +99,8 @@ pub fn resolve_target(loaded: &Loaded, target: &str) -> Result<ResolvedTarget, B
 pub struct BuildOutput {
     pub module: Module,
     pub settings: TargetSettings,
-    /// What is exported, as the build read it.
-    pub export: ExportSettings,
+    /// Prefix of the exported names, if supplied.
+    pub prefix: Option<String>,
     pub unit: onsa_backend_c::CUnit,
     /// `(file name, text)` in the order `build` writes them.
     pub files: Vec<(String, String)>,
@@ -180,16 +153,18 @@ fn build_stages(
         }
         LowerError::Internal(e) => BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(e) },
     };
+    let late = after_sources(loaded.manifest(), analyzed);
+    if !late.is_empty() {
+        // §18.1: source errors, including those from targetless lowering,
+        // take precedence over deferred manifest diagnostics.
+        crate::lower_evaluated(analyzed, crate::Purpose::Check).map_err(diagnostics)?;
+        return Err(BuildError::Manifest { sources: loaded.sources.clone(), diagnostics: late, after_sources: true });
+    }
     let module = crate::lower_evaluated(analyzed, crate::Purpose::Build(settings, roots)).map_err(diagnostics)?;
-    let export = &ExportSettings::of(analyzed, loaded.manifest());
     let sources = loaded.sources.clone();
     let emit_opts = EmitOptions {
         package: loaded.name.clone(),
-        prefix: export.prefix.clone(),
-        exports: export.flows.iter().map(|f| ExportFlow { flow: f.clone() }).collect(),
-        export_fns: export.fns.clone(),
-        panic: settings.panic,
-        provides_alloc: settings.provides_alloc,
+        prefix: loaded.manifest().and_then(|m| text(&m.export.value.prefix)).map(str::to_owned),
         panic_messages: settings.panic_messages,
         hot_section: settings.hot_section.clone(),
         locate: Some(Box::new(move |span: onsa_diag::Span| {
@@ -198,27 +173,23 @@ fn build_stages(
         })),
         cflags: settings.platform.cflags.clone(),
     };
-    // They stop the build before its own checks (E0610) and the C backend's (E0302), S-839.
-    let late = after_sources(loaded.manifest(), &emit_opts);
-    if !late.is_empty() {
-        return Err(BuildError::Manifest { sources: loaded.sources.clone(), diagnostics: late, after_sources: true });
-    }
+    let plan = emit_opts.plan(&module, settings.panic, settings.provides_alloc);
     let export_diags = check_exports(analyzed, settings);
     if !export_diags.is_empty() {
         return Err(diagnostics(LowerError::reported(export_diags)));
     }
 
-    let unit = onsa_backend_c::emit(&module, &emit_opts).map_err(|d| diagnostics(LowerError::reported(d)))?;
+    let unit = onsa_backend_c::emit(&module, &plan, &emit_opts).map_err(|d| diagnostics(LowerError::reported(d)))?;
     let files = unit.files(&loaded.name);
-    Ok(BuildOutput { module, settings: settings.clone(), export: export.clone(), unit, files })
+    Ok(BuildOutput { module, settings: settings.clone(), prefix: emit_opts.prefix, unit, files })
 }
 
 /// The diagnostics of the manifest that the sources make required, after
 /// their check (§14.2, §18.1, S-832): those of `manifest` whose
-/// [`After`] holds of the build's `opts`. The one place of them.
-pub(crate) fn after_sources(manifest: Option<&Manifest>, opts: &EmitOptions) -> Vec<Diagnostic> {
+/// [`After`] holds of the package. The one place of them.
+pub(crate) fn after_sources(manifest: Option<&Manifest>, analyzed: &Analyzed) -> Vec<Diagnostic> {
     let holds = |when: &After| match when {
-        After::Exports => opts.exports_any(),
+        After::Exports => !analyzed.analysis.exports.is_empty(),
     };
     let all = manifest.into_iter().flat_map(|m| &m.after_sources);
     all.filter(|(when, _)| holds(when)).map(|(_, d)| d.clone()).collect()
@@ -395,7 +366,7 @@ fn text(v: &Option<Spanned<String>>) -> Option<&str> {
 fn check_exports(analyzed: &Analyzed, settings: &TargetSettings) -> Vec<Diagnostic> {
     let a = &analyzed.analysis;
     let mut out = Vec::new();
-    for d in a.exports() {
+    for &d in &a.exports {
         let Some(f) = a.def(d).as_fn() else { continue };
         let error = |uses: &str| {
             let msg = format!(
@@ -626,7 +597,7 @@ pub fn kept() -> U32 { f(Choice.A) }";
     /// no prefix (R-121 (1)); the check does not report it.
     #[test]
     fn a_build_with_exports_needs_a_prefix_after_the_check() {
-        let build = |export: &str, src: &str| {
+        let package = |export: &str, src: &str| {
             let text = format!(
                 "[package]\nname = \"p\"\nedition = \"2026\"\n{export}[targets.t]\nkind = \"source\"\nlang = \"c\"\n\
                  platform = \"host\"\n"
@@ -638,6 +609,10 @@ pub fn kept() -> U32 { f(Choice.A) }";
             assert!(loaded.manifest_diagnostics().is_empty());
             let analyzed =
                 crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+            (loaded, analyzed)
+        };
+        let build = |export: &str, src: &str| {
+            let (loaded, analyzed) = package(export, src);
             build_analyzed(&loaded, &analyzed, "t")
         };
         let exported = "@export\npub fn f() -> I32 {\n  1\n}\n";
@@ -657,22 +632,33 @@ pub fn kept() -> U32 { f(Choice.A) }";
             other => panic!("{other:?}"),
         }
         let out = build("[export]\nprefix = \"vc_\"\n", exported).unwrap_or_else(|e| panic!("{e:?}"));
-        assert_eq!(out.export.prefix.as_deref(), Some("vc_"));
+        assert_eq!(out.prefix.as_deref(), Some("vc_"));
         assert_eq!(out.unit.fns.iter().map(|f| f.symbol.as_str()).collect::<Vec<_>>(), ["vc_f"]);
-        // An E0610 of the build too (the target provides no `Alloc`): the E1104 first, as the check
-        // passes; the E0610 after the `prefix` is written (S-832, §18.1: the check of the sources is the check's).
-        let alloc = "@export\npub fn f() -> U32 uses {Alloc} {\n  2\n}\n";
         let codes = |r: Result<BuildOutput, BuildError>| match r {
             Err(BuildError::Manifest { diagnostics, .. } | BuildError::Diagnostics { diagnostics, .. }) => {
                 diagnostics.iter().map(|d| d.code).collect::<Vec<_>>()
             }
             other => panic!("{other:?}"),
         };
+        // §18.1: the source check includes the instance limit reported by lowering.
+        let growth = "fn g[T: Copy](x: T) -> U32 { g(Some(x)) }\n@export pub fn root() -> U32 { g(1) }\n";
+        let (loaded, analyzed) = package("", growth);
+        let checked = crate::lower_for_check(&analyzed, crate::Purpose::Check).unwrap();
+        assert_eq!(checked.diagnostics().iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0422]);
+        assert_eq!(codes(build_analyzed(&loaded, &analyzed, "t")), [Code::E0422]);
+        // An E0610 of the build too (the target provides no `Alloc`): the E1104 first, as the check
+        // passes; the E0610 after the `prefix` is written (S-832, §18.1: the check of the sources is the check's).
+        let alloc = "@export\npub fn f() -> U32 uses {Alloc} {\n  2\n}\n";
         assert_eq!(codes(build("", alloc)), [Code::E1104]);
         assert_eq!(codes(build("[export]\nprefix = \"vc_\"\n", alloc)), [Code::E0610]);
+        // R-622: placement can fail even before the effect check.
+        let flow = "@export pub flow f(x: F32 at sample) -> F32 at sample { delay~(x, 4) }\n";
+        let budget = "[targets.t.memory]\nfast_budget = 1\n";
+        assert_eq!(codes(build(budget, flow)), [Code::E1104]);
+        assert_eq!(codes(build(&format!("{budget}[export]\nprefix = \"vc_\"\n"), flow)), [Code::E0820]);
         // No `@export`: no prefix, none read, and no name of the export (no header, no `take_panic`).
         let out = build("", "pub fn f() -> I32 {\n  1\n}\n").unwrap_or_else(|e| panic!("{e:?}"));
-        assert_eq!((out.export.prefix, out.unit.headers.len(), out.unit.take_panic), (None, 0, None));
+        assert_eq!((out.prefix, out.unit.headers.len(), out.unit.take_panic), (None, 0, None));
     }
 
     #[test]

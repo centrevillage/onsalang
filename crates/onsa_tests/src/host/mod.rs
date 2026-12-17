@@ -57,7 +57,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Deserializer};
 
-use onsa_backend_c::PanicMode;
+use onsa_core::export::PanicMode;
 use onsa_driver::BuildOutput;
 
 use crate::c::{self, Check};

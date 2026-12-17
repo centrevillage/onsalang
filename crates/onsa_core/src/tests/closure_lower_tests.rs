@@ -27,6 +27,16 @@ fn made(m: &Module) -> Vec<&str> {
     names
 }
 
+/// A literal has the same declaration as the export, but is not a root (§14.2).
+#[test]
+fn the_export_is_the_enclosing_function() {
+    let m = core("@export\npub fn h(n: U32) -> U32 {\n  let f = fn(x: U32) -> U32 { x + 1 }\n  f.(n)\n}\n");
+    let &[(d, f, _)] = m.exports.fns.as_slice() else { panic!("{:?}", m.exports) };
+    assert_eq!(m.fn_(f).name, "t.h");
+    assert_eq!(m.fns.iter().filter(|g| g.decl == Some(d)).count(), 2);
+    assert_eq!(crate::export::roots(&m), [f]);
+}
+
 /// One function of each literal and instance: the instances of a generic
 /// function each have theirs, a function called twice has one, an inner
 /// literal is in the function of the outer one, `k` counts the literals of

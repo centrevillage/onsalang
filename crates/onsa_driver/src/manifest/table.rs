@@ -212,7 +212,7 @@ pub const EFFECTS: &[&str] = &["Fs", "Stdout", "Stdin", "Clock", "Random", "Log"
 const EFFECTS_NOTE: &str = "`provides` names the standard effects (§8.2), not an effect a package declares";
 
 /// The values of `panic` (§9.2), those of the modes of the C backend.
-pub const PANIC: &[&str] = &onsa_backend_c::PanicMode::NAMES;
+pub const PANIC: &[&str] = &onsa_core::export::PanicMode::NAMES;
 
 /// The kind of a static library, which `cc` and `ar` build on the host.
 pub const STATICLIB: &str = "staticlib";

@@ -17,7 +17,7 @@ fn module(tys: Types, types: Vec<TypeDef>) -> Module {
     Module { tys, types, form: verify::Form::Normal, ..Module::default() }
 }
 
-fn cx<'m>(m: &'m Module, opts: &'m EmitOptions) -> Cx<'m> {
+fn cx<'m>(m: &'m Module, opts: &'m EmitOptions, plan: &'m export::ExportPlan) -> Cx<'m> {
     Cx {
         m,
         opts,
@@ -27,7 +27,7 @@ fn cx<'m>(m: &'m Module, opts: &'m EmitOptions) -> Cx<'m> {
         const_names: HashMap::new(),
         consts_named: Default::default(),
         facts: m.values.facts(),
-        exports: Vec::new(),
+        plan,
         header_params: HashMap::new(),
         guarded_names: HashMap::new(),
     }
@@ -103,7 +103,8 @@ fn the_tag_of_an_enum_of_256_variants_is_a_byte() {
     };
     let m = module(Types::default(), vec![of(256), of(257), of(65536), of(65537)]);
     let opts = EmitOptions::default();
-    let cx = cx(&m, &opts);
+    let plan = opts.plan(&m, Default::default(), false);
+    let cx = cx(&m, &opts, &plan);
     let tags: Vec<&str> = (0..4).map(|i| cx.tag_c(TypeId(i))).collect();
     assert_eq!(tags, ["uint8_t", "uint16_t", "uint16_t", "uint32_t"]);
 }
@@ -148,8 +149,8 @@ fn the_place_of_an_element_of_a_tuple_has_its_type() {
         ret_local: None,
     };
     let m = Module { fns: vec![f], ..module(tys, Vec::new()) };
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
-    let c = emit(&m, &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let c = emit(&m, &[0], Default::default(), &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
     assert!(c.contains(".f1.a["), "{c}");
 }
 
@@ -223,7 +224,8 @@ fn value_init_nested_and_packed() {
     let v = t.intern(&m, en, Variant(1, Box::new([rec, min])));
     m.values = t;
     let opts = EmitOptions::default();
-    let mut cx = cx(&m, &opts);
+    let plan = opts.plan(&m, Default::default(), false);
+    let mut cx = cx(&m, &opts, &plan);
     cx.fn_names.insert(FnId(0), "m__g".into());
     let init = |v| crate::emit::value_init(&cx, v);
     assert_eq!(init(b), "{ { { { ((int8_t)-128), ((int8_t)-1) } }, { { ((int8_t)-128), ((int8_t)-1) } } } }");

@@ -63,7 +63,7 @@ pub struct ManifestPackage {
 pub struct ManifestExport {
     /// The C prefix of the exported names, without a default (R-121 (1)).
     /// What is exported is the `@export` of the items (§14.2,
-    /// [`crate::ExportSettings::of`]).
+    /// [`onsa_sema::Analysis::exports`]).
     pub prefix: Option<Spanned<String>>,
 }
 

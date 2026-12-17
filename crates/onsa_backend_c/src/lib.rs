@@ -29,6 +29,7 @@ mod names;
 mod prims;
 
 use onsa_core::Module;
+use onsa_core::export::{ExportPlan, PanicMode};
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Diagnostic, FileId, Span, Stage};
 
@@ -94,46 +95,13 @@ pub fn internal_header() -> String {
 pub const FP_CFLAGS: &[&str] = &["-std=c11", "-ffp-contract=off", "-fno-fast-math"];
 pub const FP_CFLAGS_MSVC: &[&str] = &["/std:c11", "/fp:strict"];
 
-/// Target `panic` setting (spec §9.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PanicMode {
-    /// `setjmp` / `longjmp` in the export wrappers; rt panics poison the instance (T4-4).
-    Poison,
-    /// Trap instruction (the default of this backend when nothing is chosen).
-    #[default]
-    Trap,
-    /// Call the firmware's reset hook.
-    Reset,
-    /// Spin forever.
-    Halt,
-}
-
-impl PanicMode {
-    /// The values of the target's `panic` (§9.2), each of the mode at its
-    /// place in [`Self::MODES`]: the one table of both, which the manifest's
-    /// check and the build ([`Self::parse`]) read.
-    pub const NAMES: [&'static str; 4] = ["poison", "trap", "reset", "halt"];
-    const MODES: [PanicMode; 4] = [PanicMode::Poison, PanicMode::Trap, PanicMode::Reset, PanicMode::Halt];
-
-    /// The mode of the value `name` of `panic`.
-    pub fn parse(name: &str) -> Option<PanicMode> {
-        Self::NAMES.iter().position(|n| *n == name).map(|i| Self::MODES[i])
+fn panic_define(mode: PanicMode) -> &'static str {
+    match mode {
+        PanicMode::Poison => "ONSA_PANIC_POISON",
+        PanicMode::Trap => "ONSA_PANIC_TRAP",
+        PanicMode::Reset => "ONSA_PANIC_RESET",
+        PanicMode::Halt => "ONSA_PANIC_HALT",
     }
-
-    pub fn define(self) -> &'static str {
-        match self {
-            PanicMode::Poison => "ONSA_PANIC_POISON",
-            PanicMode::Trap => "ONSA_PANIC_TRAP",
-            PanicMode::Reset => "ONSA_PANIC_RESET",
-            PanicMode::Halt => "ONSA_PANIC_HALT",
-        }
-    }
-}
-
-/// A flow to export (`@export`, spec §14.2), by qualified name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExportFlow {
-    pub flow: String,
 }
 
 /// Source positions for panic messages, when the caller can map spans.
@@ -145,12 +113,6 @@ pub struct EmitOptions {
     /// The C prefix of the exported names (`[export] prefix`, §14.2): none
     /// in a build without exports, which reads no prefix ([`Self::prefix`]).
     pub prefix: Option<String>,
-    pub exports: Vec<ExportFlow>,
-    /// Exported plain functions, by qualified name.
-    pub export_fns: Vec<String>,
-    pub panic: PanicMode,
-    /// The target provides `Alloc`: emit `_new` / `_free`.
-    pub provides_alloc: bool,
     /// `panic_messages = false` strips the message strings (spec §9.2).
     pub panic_messages: bool,
     /// The section for constants marked `@mem(hot)` (§12.4).
@@ -167,10 +129,6 @@ impl Default for EmitOptions {
         EmitOptions {
             package: "onsa".into(),
             prefix: None,
-            exports: Vec::new(),
-            export_fns: Vec::new(),
-            panic: PanicMode::Trap,
-            provides_alloc: false,
             panic_messages: true,
             hot_section: None,
             locate: None,
@@ -186,10 +144,9 @@ impl EmitOptions {
         self.prefix.as_deref().unwrap_or_else(|| onsa_diag::internal::bug(None, "an export without a `prefix`"))
     }
 
-    /// Something is exported: the names that need the prefix are made, and
-    /// the build needs a `prefix` (S-832). The one test of it (D-15).
-    pub fn exports_any(&self) -> bool {
-        !self.exports.is_empty() || !self.export_fns.is_empty()
+    /// Apply the existing C spelling to the names of the package (§14.2).
+    pub fn plan(&self, module: &Module, panic: PanicMode, alloc: bool) -> ExportPlan {
+        onsa_core::export::plan(module, panic, alloc, |name| format!("{}{}", self.prefix(), names::ident(name)))
     }
 }
 
@@ -198,10 +155,6 @@ impl std::fmt::Debug for EmitOptions {
         f.debug_struct("EmitOptions")
             .field("package", &self.package)
             .field("prefix", &self.prefix)
-            .field("exports", &self.exports)
-            .field("export_fns", &self.export_fns)
-            .field("panic", &self.panic)
-            .field("provides_alloc", &self.provides_alloc)
             .field("panic_messages", &self.panic_messages)
             .field("hot_section", &self.hot_section)
             .field("cflags", &self.cflags)
@@ -299,15 +252,7 @@ pub struct FnParam {
     pub kind: FnParamKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FnParamKind {
-    /// A scalar by value.
-    Scalar,
-    /// An `inout` scalar: `T*`.
-    InoutScalar,
-    /// A `Span` of scalars: `const T* name, uint32_t name_len` (`T*` when `inout`).
-    Span { inout: bool },
-}
+pub use onsa_core::export::FnParamKind;
 
 impl CUnit {
     pub fn source_name(package: &str) -> String {
@@ -360,18 +305,11 @@ pub(crate) fn no_span() -> Span {
 }
 
 /// Emit the C translation unit and headers for `module`: what
-/// [`export_roots`] reach ([`onsa_core::reach`]). `module` is the Core after
+/// [`onsa_core::export::roots`] reach ([`onsa_core::reach`]). `module` is the Core after
 /// compile-time evaluation: every constant has its value, and `graph` is the
 /// one lowering made before the folds (§15.2).
-pub fn emit(module: &Module, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
-    emit::emit_unit(module, opts)
-}
-
-/// The entries of the unit that `opts` exports (spec §15.2): the roots of
-/// the reach of [`emit`], and of the build-time evaluation of the `const`s
-/// before it (S-242).
-pub fn export_roots(module: &Module, opts: &EmitOptions) -> Vec<onsa_core::FnId> {
-    emit::export_roots(module, opts)
+pub fn emit(module: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
+    emit::emit_unit(module, plan, opts)
 }
 
 #[cfg(test)]

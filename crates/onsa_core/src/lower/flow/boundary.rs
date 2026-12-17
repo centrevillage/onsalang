@@ -51,14 +51,22 @@ fn process_types(lw: &Lowerer, process: FnId) -> Vec<CTy> {
 
 /// `process(inout s, params, [input], inout output)` (§11.6): `input` and
 /// `output` one `Span` (planar `[Span; N]`) or the `In` and `Out` of more.
-pub(super) fn gen_process<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
+pub(super) fn gen_process<'b>(
+    lw: &mut Lowerer<'b>,
+    shape: &FlowShape,
+    info: &'b FlowInfo,
+    fns: &FlowFns,
+) -> R<(Option<ProcessView>, ProcessView)> {
     let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, Types::UNIT)?;
     let span = g.span;
-    let (s, params, input, output) = match g.member_params(lw, shape, FlowFn::Process)?.as_slice() {
-        [s, p, o] => (s.clone(), p.clone(), None, o.clone()),
-        [s, p, i, o] => (s.clone(), p.clone(), Some(i.clone()), o.clone()),
+    let ps = generated::member_params(lw, &shape.flow, FlowFn::Process, span)?;
+    let (s, p, i, o) = match ps.as_slice() {
+        [s, p, o] => (s, p, None, o),
+        [s, p, i, o] => (s, p, Some(i), o),
         _ => return Err(internal(span, "`process` with another number of parameters")),
     };
+    let mut bind = |(name, mode, ty): &(String, Mode, CTy)| g.param(name, *mode, *ty);
+    let (s, params, input, output) = (bind(s), bind(p), i.map(&mut bind), bind(o));
     let sig_inputs: Vec<(String, CTy)> = (shape.inputs.iter().filter(|i| i.stage == ClockStage::SAMPLE))
         .map(|Input { decl: i, .. }| Ok((i.name.clone(), lw.core_ty(i.ty, &[], i.span)?)))
         .collect::<R<_>>()?;
@@ -67,11 +75,19 @@ pub(super) fn gen_process<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b
     if ins.len() != sig_inputs.len() || outs.len() != shape.outputs.len() {
         return Err(internal(span, "`process` with another number of signals than the flow"));
     }
+    let view = |&(_, mode, ty): &(String, Mode, CTy), signals: &[Expr]| ProcessView {
+        mode,
+        ty,
+        signals: signals.iter().map(|e| e.ty).collect(),
+    };
+    let views = (i.map(|p| view(p, &ins)), view(o, &outs));
     // The fields of an `In` are read once, before the loop, as a `Span`
     // parameter is; those of an `Out` are written at their places.
-    let ins: Vec<Expr> = match input.as_ref().map(|i| lw.m.tys.kind(i.ty)) {
-        Some(TyKind::Struct(_)) => ins.into_iter().zip(&sig_inputs).map(|(e, (n, _))| g.let_(n, e)).collect(),
-        _ => ins,
+    let in_struct = views.0.as_ref().and_then(|v| v.struct_ty(&lw.m.tys));
+    let ins = if in_struct.is_some() {
+        ins.into_iter().zip(&sig_inputs).map(|(e, (n, _))| g.let_(n, e)).collect()
+    } else {
+        ins
     };
     // All spans, every channel of the planar ones, must have the same length (§11.6, R-22):
     // compared once, before any state moves (S-196); panic otherwise (poisoned at the export).
@@ -161,7 +177,7 @@ pub(super) fn gen_process<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b
     }
     g.stmts.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), len, Block { stmts: body, value: None })));
     g.finish(lw, process_of(fns, span)?, Types::UNIT, true, None);
-    Ok(())
+    Ok(views)
 }
 
 /// `process_inplace(inout s, params, inout output)`: `process` with the

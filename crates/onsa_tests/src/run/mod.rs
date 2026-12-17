@@ -711,7 +711,7 @@ fn build_stage(
     let Cx { stages, root, case, setup, loaded, analyzed, targets, update, hosts, .. } = *cx;
     let t = &setup.test;
     if t.conformance {
-        conformance_scope(run, loaded, analyzed);
+        conformance_scope(run, analyzed);
     }
     markers.extend(on_targets);
     let mut late = Vec::new();

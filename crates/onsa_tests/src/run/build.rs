@@ -161,19 +161,19 @@ pub(super) fn manifest_of_target(run: &mut CaseRun, loaded: &Loaded, markers: &[
 
 /// `conformance = true` covers every `pub flow` of the case: each has
 /// `@export`, and there is one.
-pub(super) fn conformance_scope(run: &mut CaseRun, loaded: &Loaded, analyzed: &Analyzed) {
+pub(super) fn conformance_scope(run: &mut CaseRun, analyzed: &Analyzed) {
     let a = &analyzed.analysis;
-    if !a.exports().iter().any(|&d| a.def(d).as_flow().is_some()) {
+    if !a.exports.iter().any(|&d| a.def(d).as_flow().is_some()) {
         run.problems.push(Problem::Case("`conformance` needs a flow with `@export`".into()));
         return;
     }
-    let user: BTreeSet<FileId> = loaded.modules.iter().map(|(f, _)| *f).collect();
+    let exported: BTreeSet<_> = a.exports.iter().copied().collect();
     for (i, d) in a.defs.iter().enumerate() {
         if matches!(d.kind, onsa_sema::def::DefKind::Flow(_))
             && d.vis == onsa_syntax::ast::Vis::Pub
             && d.owner.is_none()
-            && d.export.is_none()
-            && user.contains(&d.span.file)
+            && a.modules.is_own(d.module)
+            && !exported.contains(&onsa_sema::DefId(i as u32))
         {
             let name = a.qualified_name(onsa_sema::DefId(i as u32));
             run.problems

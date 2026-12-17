@@ -48,7 +48,8 @@ pub(super) fn state_fields(
             _ => None,
         };
         let bulk = matches!(f.of, FieldOf::Node(id, Part::Buf) if info.node(id).bulk);
-        Ok((f.name.clone(), ty, StateField { bulk, below, inferred: None, init: info.init_by(f.of) }))
+        let fixed = f.of.fixed().filter(|f| matches!(f, crate::FixedField::Poisoned | crate::FixedField::Initialized));
+        Ok((f.name.clone(), ty, StateField { fixed, bulk, below, inferred: None, init: info.init_by(f.of) }))
     };
     fs.iter().map(&mut one).collect()
 }

@@ -40,8 +40,8 @@ fn func(name: &str, params: Vec<(Mode, CTy)>, ret: CTy, locals: Vec<Local>, body
 }
 
 fn emitted(m: &Module) -> Result<String, Vec<onsa_diag::Diagnostic>> {
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
-    emit(m, &opts).map(|u| u.source)
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    emit(m, &[m.fns.len() as u32 - 1], Default::default(), &opts).map(|u| u.source)
 }
 
 fn sig(params: Vec<(Mode, CTy)>, ret: CTy) -> Box<FnSig> {

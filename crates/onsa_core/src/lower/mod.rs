@@ -344,12 +344,27 @@ pub fn lower_selected(
         };
         ready.push((id, root));
     }
-    let (lw, _) = roots::isolate(&mut ready, |batch| {
+    let (mut lw, _) = roots::isolate(&mut ready, |batch| {
         Ok(Lowerer::new(pkg, a, opts, places).lower_batch(batch, held)?.map(|lw| {
             let independent = lw.independent();
             (lw, independent)
         }))
     })?;
+    // A literal shares its enclosing declaration. Only the instance table
+    // identifies the exported function itself.
+    if !a.exports.is_empty() {
+        let flows: HashMap<_, _> = lw.m.flows.iter().enumerate().map(|(i, fl)| (fl.fns.flow, i)).collect();
+        for &d in &a.exports {
+            let at = a.def(d).name_span;
+            if let Some(&i) = flows.get(&d) {
+                lw.m.exports.flows.push((d, i));
+            } else if let Some(&f) = lw.fn_ids.get(&(d, Vec::new())) {
+                lw.m.exports.fns.push((d, f, at));
+            } else if held.is_none() && lw.unsupported.is_empty() {
+                onsa_diag::internal::bug(Some(at), "export missing from lowered module");
+            }
+        }
+    }
     // With only one root, a failure leaves nothing independent to evaluate.
     let recover = saved.filter(|_| ready.len() > 1 && !lw.m.consts.is_empty());
     match (complete(lw, opts, &flat), recover) {

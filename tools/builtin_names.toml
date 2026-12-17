@@ -241,10 +241,6 @@
 "cfg" = { count = 1, note = "生成する C の _init の局所変数の名前（W10-03 まで、§14.2。生成される init の引数 cfg と同じ綴り）" }
 "frames" = { count = 1, note = "生成する C の process の引数の名前（W10-03 まで、§14.2。生成される render の引数 frames と同じ綴り）" }
 
-[same_spelling."crates/onsa_backend_c/src/lib.rs"]
-"panic" = { count = 1, note = "Debug の表示のフィールド名（マニフェストの panic の設定）" }
-"reset" = { count = 1, note = "マニフェストの panic の値の閉じた一覧（§15.3、§9.2。生成される API の reset と同じ綴り）" }
-
 [same_spelling."crates/onsa_backend_c/src/names.rs"]
 "INFINITY" = { count = 1, note = "C の予約された名前の表" }
 "NAN" = { count = 1, note = "C の予約された名前の表" }
@@ -254,6 +250,9 @@
 
 [same_spelling."crates/onsa_cli/src/lib.rs"]
 "core" = { count = 2, note = "onsa dump の引数 --core の名前（clap の conflicts_with。モジュール std.core とは別）" }
+
+[same_spelling."crates/onsa_core/src/export.rs"]
+"reset" = { count = 1, note = "マニフェストの panic の値の閉じた一覧（§15.3、§9.2。生成される API の reset と同じ綴り）" }
 
 [same_spelling."crates/onsa_core/src/ir.rs"]
 "panic" = { count = 1, note = "onsa test --json の failure の kind の値（§18.1、S-554。組込みの関数の呼び出しの判定ではない）" }

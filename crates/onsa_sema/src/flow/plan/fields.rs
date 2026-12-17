@@ -59,6 +59,19 @@ pub enum FieldOf {
     Initialized,
 }
 
+impl FieldOf {
+    pub fn fixed(self) -> Option<FixedField> {
+        match self {
+            Self::SampleRate => Some(FixedField::SampleRate),
+            Self::Tick => Some(FixedField::Tick),
+            Self::TickHi => Some(FixedField::TickHi),
+            Self::Poisoned => Some(FixedField::Poisoned),
+            Self::Initialized => Some(FixedField::Initialized),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Field {
     pub name: String,
@@ -170,15 +183,16 @@ pub(super) fn build(info: &mut FlowInfo) {
     let p = s.info;
     let mut top = Vec::new();
     let field = |of: FieldOf, name: &str| Field { name: name.to_string(), of };
+    let fixed = |of: FieldOf| field(of, of.fixed().unwrap().name());
     let local = |of: fn(LocalId) -> FieldOf, v: LocalId| field(of(v), &p.body.locals[v.0 as usize].name);
     if p.stored(Kept::SampleRate) {
-        top.push(field(FieldOf::SampleRate, FixedField::SampleRate.name()));
+        top.push(fixed(FieldOf::SampleRate));
     }
     if p.counts_time() {
-        top.push(field(FieldOf::Tick, FixedField::Tick.name()));
+        top.push(fixed(FieldOf::Tick));
     }
     if p.wide() {
-        top.push(field(FieldOf::TickHi, FixedField::TickHi.name()));
+        top.push(fixed(FieldOf::TickHi));
     }
     top.extend(p.inputs.iter().filter(|&&v| p.stored(Kept::Local(v))).map(|&v| local(FieldOf::Input, v)));
     for (k, l) in p.lets.iter().enumerate() {
@@ -194,8 +208,8 @@ pub(super) fn build(info: &mut FlowInfo) {
     }
     let hoists = p.hoists.iter().enumerate().filter(|(_, x)| !matches!(x.owner, Owner::Par(_)));
     top.extend(hoists.map(|(h, x)| field(FieldOf::Hoist(HoistId(h as u32)), &x.path)));
-    top.push(field(FieldOf::Poisoned, FixedField::Poisoned.name()));
-    top.push(field(FieldOf::Initialized, FixedField::Initialized.name()));
+    top.push(fixed(FieldOf::Poisoned));
+    top.push(fixed(FieldOf::Initialized));
     let (at, pars) = (s.at, s.pars);
     let mut places = HashMap::default();
     for fs in pars.iter().chain([&top]) {

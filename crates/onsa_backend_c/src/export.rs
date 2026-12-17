@@ -3,16 +3,18 @@
 
 use std::fmt::Write as _;
 
-use onsa_core::{CTy, FixedField, FnId, Mode, ParamKey, ParamKind, ParamNumber, TyKind, Types};
+use onsa_core::{CTy, ParamKey, ParamKind, ParamNumber, TyKind};
 
-use crate::emit::{Cx, Export, R, f32_lit};
+use crate::emit::{Cx, R, f32_lit};
 use crate::names::ident;
+use onsa_core::export::{FlowExport, FnExport, FnParamKind, Signal};
 use onsa_diag::unsupported::Feature;
 
 use crate::{PanicMode, unsupported};
 
 /// What the header of a flow records of its API, for [`crate::FlowApi`].
 pub(crate) struct FlowParts {
+    pub wrappers: R<String>,
     pub init_args: Vec<crate::ApiField>,
     pub params_fields: Vec<crate::ApiField>,
     pub process_args: Vec<crate::IoArg>,
@@ -30,9 +32,9 @@ fn table_number(n: Option<ParamNumber>) -> R<Option<f64>> {
 }
 
 /// The public header `onsa_<flow>.h`, and what it declares of the API.
-pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
-    let meta = &cx.m.flows[e.meta_index];
-    let fns = meta.fns.clone();
+pub(crate) fn header(cx: &mut Cx, e: &FlowExport) -> R<(String, FlowParts)> {
+    let meta = &cx.m.flows[e.flow];
+    let fns = &meta.fns;
     let sym = e.symbol.clone();
     let up = e.upper.clone();
     let mut h = String::new();
@@ -48,17 +50,16 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
     let _ = writeln!(h, "#define {up}_BULK_SIZE {bulk_size}   /* bytes of the bulk region */");
     let _ = writeln!(h, "#define {up}_ALIGN     {align}");
     let _ = writeln!(h, "#define {up}_BULK_ALIGN {bulk_align}");
-    let _ = writeln!(h, "#define {up}_PARAM_COUNT {}\n", meta.params.len());
+    let _ = writeln!(h, "#define {up}_PARAM_COUNT {}\n", e.params.len());
     let _ = writeln!(h, "typedef struct {sym} {sym};   /* the state (fast region); opaque */");
     // Params struct with the input names (spec §14.2).
-    let pfields = cx.fields(fns.params);
     let _ = write!(h, "typedef struct {sym}_params {{");
-    if pfields.is_empty() {
+    if e.params.is_empty() {
         let _ = write!(h, " uint8_t onsa_empty;");
     }
     let mut params_fields = Vec::new();
-    for (name, ty) in pfields {
-        let tn = scalar_c(cx, *ty, meta.name_span, name);
+    for (name, ty, _) in &e.params {
+        let tn = scalar_c(cx, *ty, e.at, name);
         let _ = write!(h, " {tn} {};", ident(name));
         params_fields.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
     }
@@ -84,10 +85,10 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
         "/* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair\n * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */"
     );
     let _ = writeln!(h, "int  {sym}_process({sym}* s, const {sym}_params* p, {}uint32_t frames);", io.decls);
-    if !meta.params.is_empty() {
-        let _ = writeln!(h, "extern const onsa_param_info {sym}_param_info[{}];", meta.params.len());
+    if !e.params.is_empty() {
+        let _ = writeln!(h, "extern const onsa_param_info {sym}_param_info[{}];", e.params.len());
     }
-    if cx.opts.provides_alloc {
+    if cx.plan.alloc {
         let _ = writeln!(h, "\n/* Convenience on targets with a heap. */");
         let _ = writeln!(
             h,
@@ -96,7 +97,7 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
         );
         let _ = writeln!(h, "void {sym}_free({sym}* s);");
     }
-    if cx.opts.panic == PanicMode::Poison {
+    if cx.plan.panic == PanicMode::Poison {
         let _ = writeln!(
             h,
             "\n/* panic = \"poison\" (spec §9.2): a panic inside `process` zeroes the outputs, poisons the instance\n * (`process` returns 1 until `reset`); a panic inside an exported function returns a zero value and\n * {}() reports it once. */",
@@ -106,19 +107,19 @@ pub(crate) fn header(cx: &mut Cx, e: &Export) -> R<(String, FlowParts)> {
     }
     let _ = writeln!(h, "\n#ifdef __cplusplus\n}}\n#endif");
     let _ = writeln!(h, "#endif /* {up}_H */");
-    let m = cx.m;
+    let wrappers = wrappers(cx, e, &cfg, &io);
     let process_args = io
         .params
         .into_iter()
         .map(|p| crate::IoArg {
-            c_type: cx.names.name(p.elem(&m.tys)),
-            planar: p.planar(&m.tys),
+            c_type: cx.names.name(p.elem),
+            planar: p.planar,
             name: p.onsa,
             c_name: p.name,
             output: p.output,
         })
         .collect();
-    Ok((h, FlowParts { init_args: cfg.api, params_fields, process_args }))
+    Ok((h, FlowParts { wrappers, init_args: cfg.api, params_fields, process_args }))
 }
 
 struct ConfigArgs {
@@ -132,22 +133,20 @@ struct ConfigArgs {
 
 /// The arguments of `_init` and `_new` of the flow of `e`: the inputs of
 /// `init`. A C name that is another's there is an E0200 ([`own_names`]).
-fn config_args(cx: &mut Cx, e: &Export) -> R<ConfigArgs> {
-    let meta = &cx.m.flows[e.meta_index];
-    let (fns, at) = (&meta.fns, meta.name_span);
-    let fields = cx.fields(fns.config);
+fn config_args(cx: &mut Cx, e: &FlowExport) -> R<ConfigArgs> {
+    let at = e.at;
     let mut decls = String::new();
     let mut out = Vec::new();
     let mut api = Vec::new();
-    for (name, ty) in fields {
+    for (name, ty) in &e.init {
         let tn = scalar_c(cx, *ty, at, name);
         let _ = write!(decls, "{tn} {}, ", ident(name));
         out.push((ident(name), ident(name)));
         api.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
     }
-    let of: &[&str] = if cx.opts.provides_alloc { &["_init", "_new"] } else { &["_init"] };
+    let of: &[&str] = if cx.plan.alloc { &["_init", "_new"] } else { &["_init"] };
     let user = api.iter().map(|a| (a.c_name.clone(), format!("the `init` input `{}`", a.name))).collect();
-    own_names(e, at, of, cx.m.bulk_of(cx.m.fn_(fns.init).ret).is_some(), user)?;
+    own_names(e, at, of, e.bulk.is_some(), user)?;
     Ok(ConfigArgs { decls, fields: out, api })
 }
 
@@ -165,35 +164,15 @@ struct IoParam {
     onsa: String,
     /// The type of the parameter or field: `Span[T]` or `[Span[T]; n]`.
     ty: CTy,
+    elem: CTy,
+    planar: Option<u32>,
     output: bool,
 }
 
-/// Of a signal of type `ty`, `Span[T]` or `[Span[T]; n]` (planar channels):
-/// `T`, and `Some(n)` of the planar; `None` of another type.
-fn signal(tys: &Types, ty: CTy) -> Option<(CTy, Option<u32>)> {
-    match tys.kind(ty) {
-        TyKind::Span(e) => Some((*e, None)),
-        TyKind::Array(inner, n) => match tys.kind(*inner) {
-            TyKind::Span(e) => Some((*e, Some(*n))),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 impl IoParam {
-    fn of(&self, tys: &Types) -> (CTy, Option<u32>) {
-        signal(tys, self.ty).expect("a signal `process_io` took")
-    }
-
-    /// The type of its samples.
-    fn elem(&self, tys: &Types) -> CTy {
-        self.of(tys).0
-    }
-
-    /// `Some(n)` of `[Span[T]; n]`.
-    fn planar(&self, tys: &Types) -> Option<u32> {
-        self.of(tys).1
+    fn new(signal: &Signal, output: bool) -> Self {
+        let Signal { name, elem, channels, view } = signal;
+        Self { name: ident(name), onsa: name.clone(), elem: *elem, planar: *channels, ty: *view, output }
     }
 }
 
@@ -202,7 +181,7 @@ impl IoParam {
 /// struct of an `In` or `Out` (§11.6) that holds them.
 struct IoGroup {
     signals: std::ops::Range<usize>,
-    of: Option<onsa_core::TypeId>,
+    of: Option<CTy>,
     /// Whether the parameter is passed by its address ([`onsa_core::Mode::by_address`]).
     by_ptr: bool,
 }
@@ -211,13 +190,6 @@ struct ProcessIo {
     decls: String,
     params: Vec<IoParam>,
     groups: Vec<IoGroup>,
-}
-
-/// The names of the signals of a flow: its `sample` inputs, then its outputs
-/// (the fields of a struct), as the C API names them until W10-03 (§14.2).
-fn signal_names(meta: &onsa_core::FlowMeta) -> Vec<String> {
-    let ins = meta.sig_inputs.iter().map(|(n, _)| n.clone());
-    ins.chain(meta.outputs.iter().map(|(n, _, _)| n.clone())).collect()
 }
 
 /// The names the wrappers give their own parameters and locals beside the
@@ -241,7 +213,7 @@ const WRAPPER_OWN: &[(&str, bool, &str, &str)] = &[
 /// The C names `user` (with what the user wrote they are of) of the flow of
 /// `e` in its wrappers `of`: a name that is another's in one of them is an
 /// E0200 at the flow's name until W10-03 names the C API apart (R-15, §14.2).
-fn own_names(e: &Export, at: onsa_diag::Span, of: &[&str], bulk: bool, user: Vec<(String, String)>) -> R<()> {
+fn own_names(e: &FlowExport, at: onsa_diag::Span, of: &[&str], bulk: bool, user: Vec<(String, String)>) -> R<()> {
     for &w in of {
         let own = WRAPPER_OWN.iter().filter(|o| o.0 == w && (bulk || !o.1));
         let mut seen: std::collections::HashMap<_, _> =
@@ -256,57 +228,31 @@ fn own_names(e: &Export, at: onsa_diag::Span, of: &[&str], bulk: bool, user: Vec
     Ok(())
 }
 
-/// The `process` of an exported flow, which has one (no port of a derived
-/// clock, which the check stops at its `@export`).
-fn process_of(fns: &onsa_core::FlowFns) -> R<FnId> {
-    fns.process.ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))
-}
-
 /// The local of the channels of the planar signal `p` in the wrapper.
 fn spans_local(p: &IoParam) -> String {
     format!("{}_spans", p.name)
 }
 
-/// The signals of the Core `process` (one per `Span` / planar parameter or
-/// field of an `In` or `Out`), named by `names` in order. A name that is
-/// another of the wrapper's is an E0200 at the flow's name until W10-03
-/// names the C API apart (R-15, §14.2).
-fn process_io(cx: &mut Cx, e: &Export) -> R<ProcessIo> {
-    let m = cx.m;
-    let meta = &m.flows[e.meta_index];
-    let def = m.fn_(process_of(&meta.fns)?);
-    let names = signal_names(meta);
-    let mut names = names.iter();
+/// The C parameters in signal order, grouped for the call of `process` (§11.6).
+fn process_io(cx: &mut Cx, e: &FlowExport) -> R<ProcessIo> {
     let (mut params, mut groups, mut decls) = (Vec::new(), Vec::new(), String::new());
-    for p in def.params.iter().skip(2) {
-        let output = matches!(p.mode, Mode::Inout);
-        let (of, tys) = match m.tys.kind(p.ty) {
-            TyKind::Struct(id) => (Some(*id), cx.fields(*id).iter().map(|(_, t)| *t).collect()),
-            _ => (None, vec![p.ty]),
-        };
+    for (arg, output) in e.input.iter().map(|i| (i, false)).chain([(&e.output, true)]) {
         let start = params.len();
-        for ty in tys {
-            let onsa = names.next().ok_or_else(|| crate::emit::internal("more signals than the flow has"))?.clone();
-            let name = ident(&onsa);
-            let Some((elem, planar)) = signal(&m.tys, ty) else {
-                return Err(unsupported(def.span, Feature::ProcessParams, &[]));
-            };
-            let et = scalar_c(cx, elem, meta.name_span, &name);
+        for signal in &arg.signals {
+            let p = IoParam::new(signal, output);
+            let et = scalar_c(cx, p.elem, e.at, &p.name);
             let c = if output { "" } else { "const " };
-            let star = if planar.is_some() { "* const*" } else { "*" };
-            let _ = write!(decls, "{c}{et}{star} {name}, ");
-            params.push(IoParam { name, onsa, ty, output });
+            let star = if p.planar.is_some() { "* const*" } else { "*" };
+            let _ = write!(decls, "{c}{et}{star} {}, ", p.name);
+            params.push(p);
         }
-        groups.push(IoGroup { signals: start..params.len(), of, by_ptr: p.mode.by_address(&m.tys, p.ty) });
-    }
-    if names.next().is_some() {
-        return Err(crate::emit::internal("fewer signals than the flow has"));
+        groups.push(IoGroup { signals: start..params.len(), of: arg.of, by_ptr: arg.by_ptr });
     }
     let user = params.iter().flat_map(|p| {
-        let spans = p.planar(&m.tys).map(|_| (spans_local(p), format!("the channels of the signal `{}`", p.onsa)));
+        let spans = p.planar.map(|_| (spans_local(p), format!("the channels of the signal `{}`", p.onsa)));
         std::iter::once((p.name.clone(), format!("the signal `{}`", p.onsa))).chain(spans)
     });
-    own_names(e, meta.name_span, &["_process"], false, user.collect())?;
+    own_names(e, e.at, &["_process"], false, user.collect())?;
     Ok(ProcessIo { decls, params, groups })
 }
 
@@ -323,12 +269,11 @@ struct IoRange {
 /// the parameters of the Core `process` (R-141: by structure, not by name).
 fn io_ranges(cx: &mut Cx, io: &ProcessIo) -> Vec<IoRange> {
     let mut ranges = Vec::new();
-    let m = cx.m;
     for p in &io.params {
-        let elem = p.elem(&m.tys);
+        let elem = p.elem;
         let c_type = cx.names.name(elem);
         let range = |ptr: String| IoRange { ptr, output: p.output, elem, c_type: c_type.clone() };
-        match p.planar(&m.tys) {
+        match p.planar {
             None => ranges.push(range(p.name.clone())),
             Some(n) => ranges.extend((0..n).map(|k| range(channel_ptr(p, k)))),
         }
@@ -395,31 +340,21 @@ fn overlap_checks(cx: &mut Cx, io: &ProcessIo) -> String {
 }
 
 /// The wrappers of one exported flow in the translation unit.
-pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
-    let meta = cx.m.flows[e.meta_index].clone();
-    let fns = meta.fns.clone();
+fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<String> {
+    let meta = &cx.m.flows[e.flow];
+    let fns = &meta.fns;
     let sym = e.symbol.clone();
     let state = cx.names.def(fns.state);
     let config = cx.names.def(fns.config);
     let params = cx.names.def(fns.params);
-    let bulk = cx.m.bulk_of(cx.m.fn_(fns.init).ret);
-    let poisoned = cx
-        .fields(fns.state)
-        .iter()
-        .find(|(n, _)| n == FixedField::Poisoned.name())
-        .map(|(n, _)| ident(n))
-        .ok_or_else(|| crate::emit::internal("flow state without its poisoned field"))?;
-    let initialized = cx
-        .fields(fns.state)
-        .iter()
-        .find(|(n, _)| n == FixedField::Initialized.name())
-        .map(|(n, _)| ident(n))
-        .ok_or_else(|| crate::emit::internal("flow state without its initialized field"))?;
+    let bulk = e.bulk.map(|(id, _)| id);
+    let fields = cx.fields(fns.state);
+    let poisoned = ident(&fields[e.marks.poisoned].0);
+    let initialized = ident(&fields[e.marks.initialized].0);
     let mut s = String::new();
     let _ = writeln!(s, "/* ---- export: {} ---- */", meta.name);
 
     // init
-    let cfg = config_args(cx, e)?;
     let _ = writeln!(s, "int {sym}_init({sym}* s, void* bulk, {}float sample_rate) {{", cfg.decls);
     let _ = writeln!(s, "  {config} cfg;");
     let _ = writeln!(s, "  memset(&cfg, 0, sizeof cfg);");
@@ -428,12 +363,12 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     }
     let arg = if let Some(b) = bulk {
         let _ = writeln!(s, "  if (!bulk) {{ memset(s, 0, sizeof(*s)); return 2; }}");
-        format!(", ({}*)bulk", cx.names.def(b.id))
+        format!(", ({}*)bulk", cx.names.def(b))
     } else {
         let _ = writeln!(s, "  (void)bulk;");
         String::new()
     };
-    if cx.opts.panic == PanicMode::Poison {
+    if cx.plan.panic == PanicMode::Poison {
         // The state is being built, so the wrapper's own jmp_buf catches the panic (T4-4).
         // The previous slot is restored on every exit so that a wrapper entered from an
         // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
@@ -445,7 +380,7 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
         let _ = writeln!(s, "    onsa_current_jmp = onsa_prev;");
         let _ = writeln!(s, "    memset(s, 0, sizeof(*s));");
         if let Some(b) = bulk {
-            let _ = writeln!(s, "    memset(bulk, 0, sizeof({}));", cx.names.def(b.id));
+            let _ = writeln!(s, "    memset(bulk, 0, sizeof({}));", cx.names.def(b));
         }
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
@@ -468,7 +403,6 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     }
 
     // process
-    let io = process_io(cx, e)?;
     let _ = writeln!(s, "int {sym}_process({sym}* s, const {sym}_params* p, {}uint32_t frames) {{", io.decls);
     let _ = writeln!(s, "  {params} q;");
     // The order of the entry (spec §14.2, §11.6): a poisoned or uninitialized instance outputs
@@ -476,22 +410,20 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     // frames reads none of the signal pointers (they may be NULL) and checks no overlap (S-204).
     // S-404: an instance that is poisoned or uninitialized returns 1 even when the
     // buffers overlap (the 1 is decided first).
-    for p in io.params.iter().filter(|p| p.planar(&cx.m.tys) == Some(0)) {
+    for p in io.params.iter().filter(|p| p.planar == Some(0)) {
         // `[Span[T]; 0]`: no channel pointer is read (S-407), so the parameter is not referenced.
         let _ = writeln!(s, "  (void){};", p.name);
     }
-    if io_ranges(cx, &io).is_empty() {
+    if io_ranges(cx, io).is_empty() {
         // No channel at all (S-407): only the Core `process` reads `frames`, through no span.
         let _ = writeln!(s, "  (void)frames;");
     }
-    let zero = zero_outputs(cx, &io);
+    let zero = zero_outputs(cx, io);
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     let _ = writeln!(s, "{zero}    return 1;\n  }}");
-    s.push_str(&overlap_checks(cx, &io));
+    s.push_str(&overlap_checks(cx, io));
     let _ = writeln!(s, "  q = *p;");
-    let values: Vec<_> =
-        meta.params.iter().map(|(_, _, p)| p.as_ref().map(|p| onsa_core::params::info(cx.m, p))).collect();
-    for ((name, ty, _), pm) in meta.params.iter().zip(&values) {
+    for (name, ty, pm) in &e.params {
         let Some(pm) = pm else { continue };
         let (Some(min), Some(max)) = (table_number(pm.number(ParamKey::Min))?, table_number(pm.number(ParamKey::Max))?)
         else {
@@ -521,7 +453,7 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
             _ => {}
         }
     }
-    if cx.opts.panic == PanicMode::Poison {
+    if cx.plan.panic == PanicMode::Poison {
         // T4-4 (spec §9.2): a panic inside `process` lands here; the outputs
         // are zeroed and the instance is poisoned until `reset`. The jmp_buf
         // is the wrapper's own (S-26): the state layout stays host-independent.
@@ -537,10 +469,11 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
     }
-    let args = process_args(cx, &io, &mut s);
+    let args = process_args(cx, io, &mut s);
+    let process = fns.process.ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))?;
     // Under poison the call follows the `setjmp`: the guarded twin (R-167).
-    let _ = writeln!(s, "  {}({});", cx.after_setjmp(process_of(&fns)?), args.join(", "));
-    if cx.opts.panic == PanicMode::Poison {
+    let _ = writeln!(s, "  {}({});", cx.after_setjmp(process), args.join(", "));
+    if cx.plan.panic == PanicMode::Poison {
         let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
     }
     let _ = writeln!(s, "  return 0;");
@@ -548,14 +481,13 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
 
     // Parameter metadata table.
     // §14.2: the table writes no truth value as a number; the field of a `Bool` is W10-03's.
-    if let Some(((name, ..), _)) =
-        meta.params.iter().zip(&values).find(|(_, p)| p.as_ref().is_some_and(|p| p.kind == ParamKind::Bool))
+    if let Some((name, _, _)) = e.params.iter().find(|(_, _, p)| p.as_ref().is_some_and(|p| p.kind == ParamKind::Bool))
     {
-        return Err(unsupported(meta.name_span, Feature::ParamBoolTable, &[name]));
+        return Err(unsupported(e.at, Feature::ParamBoolTable, &[name]));
     }
-    if !meta.params.is_empty() {
-        let _ = writeln!(s, "const onsa_param_info {sym}_param_info[{}] = {{", meta.params.len());
-        for ((name, ..), pm) in meta.params.iter().zip(&values) {
+    if !e.params.is_empty() {
+        let _ = writeln!(s, "const onsa_param_info {sym}_param_info[{}] = {{", e.params.len());
+        for (name, _, pm) in &e.params {
             let f = |k: ParamKey| -> R<String> {
                 Ok(table_number(pm.as_ref().and_then(|p| p.number(k)))?
                     .map_or_else(|| "NAN".into(), |x| f32_lit(x as f32)))
@@ -597,7 +529,7 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
     }
 
     // _new / _free
-    if cx.opts.provides_alloc {
+    if cx.plan.alloc {
         let _ = writeln!(s, "{sym}* {sym}_new({}float sample_rate) {{", cfg.decls);
         let _ = writeln!(s, "  {sym}* s = ({sym}*)malloc(sizeof({state}));");
         let _ = writeln!(s, "  if (!s) return NULL;");
@@ -622,8 +554,8 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
         let _ = writeln!(s, "}}\n");
         let _ = writeln!(s, "void {sym}_free({sym}* s) {{");
         let _ = writeln!(s, "  if (!s) return;");
-        if bulk.is_some() {
-            let _ = writeln!(s, "  free(s->{});", ident(FixedField::Bulk.name()));
+        if let Some((_, i)) = e.bulk {
+            let _ = writeln!(s, "  free(s->{});", ident(&fields[i].0));
         }
         let _ = writeln!(s, "  free(s);");
         let _ = writeln!(s, "}}\n");
@@ -636,12 +568,12 @@ pub(crate) fn wrappers(cx: &mut Cx, e: &Export) -> R<String> {
 /// that hold them (written to `s`): the views of the signals, and an `In`
 /// or `Out` made of them.
 fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
-    let (m, mut views) = (cx.m, Vec::new());
+    let mut views = Vec::new();
     for p in &io.params {
-        let elem = p.elem(&m.tys);
+        let elem = p.elem;
         let tag = cx.names.tag(elem);
         let cast = if p.output { String::new() } else { format!("({}*)", cx.names.name(elem)) };
-        match p.planar(&m.tys) {
+        match p.planar {
             None => views.push(format!("onsa_span_{tag}_of({cast}{}, frames)", p.name)),
             Some(n) => {
                 let arr = cx.names.name(p.ty);
@@ -668,9 +600,9 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
         };
         // An `In` or `Out` (§11.6), passed as a struct is: by its address.
         let local = format!("onsa_io{k}");
-        let _ = writeln!(s, "  {} {local};", cx.names.def(id));
-        let fields: Vec<String> = cx.fields(id).iter().map(|(n, _)| ident(n)).collect();
-        for (field, view) in fields.iter().zip(&views[g.signals.clone()]) {
+        let _ = writeln!(s, "  {} {local};", cx.names.name(id));
+        for (p, view) in io.params[g.signals.clone()].iter().zip(&views[g.signals.clone()]) {
+            let field = &p.name;
             let _ = writeln!(s, "  {local}.{field} = {view};");
         }
         args.push(format!("&{local}"));
@@ -680,7 +612,7 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
 
 /// Header of the exported plain functions (`@export`), and their API
 /// (the header name is the caller's).
-pub(crate) fn fn_header(cx: &mut Cx, fns: &[FnId], header: &str) -> R<(String, Vec<crate::FnApi>)> {
+pub(crate) fn fn_header(cx: &mut Cx, fns: &[FnExport], header: &str) -> (String, Vec<crate::FnApi>, String) {
     let up: String = format!("{}{}", cx.opts.prefix(), ident(&cx.opts.package)).to_ascii_uppercase();
     let mut h = String::new();
     let _ = writeln!(
@@ -694,18 +626,20 @@ pub(crate) fn fn_header(cx: &mut Cx, fns: &[FnId], header: &str) -> R<(String, V
         crate::RUNTIME_HEADER_NAME
     );
     let mut apis = Vec::new();
+    let mut wrappers = String::new();
     for f in fns {
-        let sig = fn_signature(cx, *f)?;
+        let sig = fn_signature(cx, f);
+        wrappers.push_str(&fn_wrapper(cx, f, &sig));
         let _ = writeln!(h, "{};", sig.proto);
         apis.push(crate::FnApi {
-            fn_: cx.m.fn_(*f).name.clone(),
-            symbol: sig.symbol,
+            fn_: cx.m.fn_(f.fn_).name.clone(),
+            symbol: f.symbol.clone(),
             header: header.to_string(),
             params: sig.params,
             ret: sig.ret,
         });
     }
-    if cx.opts.panic == PanicMode::Poison {
+    if cx.plan.panic == PanicMode::Poison {
         let _ = writeln!(
             h,
             "\n/* panic = \"poison\" (spec §9.2): a panic inside an exported function makes it return a zero value;\n * {}() tells whether the last call panicked (and clears the flag). */",
@@ -714,7 +648,7 @@ pub(crate) fn fn_header(cx: &mut Cx, fns: &[FnId], header: &str) -> R<(String, V
         let _ = writeln!(h, "int {}(void);", take_panic_name(cx.opts));
     }
     let _ = writeln!(h, "\n#ifdef __cplusplus\n}}\n#endif\n#endif");
-    Ok((h, apis))
+    (h, apis, wrappers)
 }
 
 /// The signature of an exported function.
@@ -722,75 +656,57 @@ struct FnSignature {
     proto: String,
     /// The arguments the wrapper forwards to the inner function.
     fwd: Vec<String>,
-    symbol: String,
     params: Vec<crate::FnParam>,
     ret: Option<String>,
 }
 
 /// The prototype, the argument forwarding and the API of an exported function.
-fn fn_signature(cx: &mut Cx, f: FnId) -> R<FnSignature> {
-    let def = cx.m.fn_(f);
-    if def.sret || !(cx.m.tys.is_scalar(def.ret) || def.ret == Types::UNIT) {
-        onsa_diag::internal::bug(Some(def.span), "aggregate result of an exported function");
-    }
-    let short = def.name.rsplit('.').next().unwrap_or(&def.name).to_string();
-    let sym = format!("{}{}", cx.opts.prefix(), ident(&short));
-    let ret = if def.ret == Types::UNIT { "void".to_string() } else { cx.names.name(def.ret) };
+fn fn_signature(cx: &mut Cx, f: &FnExport) -> FnSignature {
+    let sym = &f.symbol;
+    let ret = f.ret.map(|ty| cx.names.name(ty));
     let mut decls = Vec::new();
     let mut fwd = Vec::new();
     let mut params = Vec::new();
-    for p in &def.params {
-        let onsa = def.locals[p.local.0 as usize].name.clone();
-        let name = ident(&onsa);
-        let field = |c_type: String| crate::ApiField { name: onsa.clone(), c_name: name.clone(), c_type };
-        let tys = &cx.m.tys;
-        match (tys.kind(p.ty), p.mode) {
-            (_, Mode::Inout) if tys.is_scalar(p.ty) => {
-                let t = p.ty;
-                decls.push(format!("{}* {name}", cx.names.name(t)));
-                params.push(crate::FnParam { field: field(cx.names.name(t)), kind: crate::FnParamKind::InoutScalar });
+    for p in &f.params {
+        let name = ident(&p.name);
+        let et = cx.names.name(p.ty);
+        let field = crate::ApiField { name: p.name.clone(), c_name: name.clone(), c_type: et.clone() };
+        params.push(crate::FnParam { field, kind: p.kind });
+        match p.kind {
+            FnParamKind::Scalar | FnParamKind::InoutScalar => {
+                let star = if p.kind == FnParamKind::InoutScalar { "*" } else { "" };
+                decls.push(format!("{et}{star} {name}"));
                 fwd.push(name);
             }
-            (_, _) if tys.is_scalar(p.ty) => {
-                let t = p.ty;
-                decls.push(format!("{} {name}", cx.names.name(t)));
-                params.push(crate::FnParam { field: field(cx.names.name(t)), kind: crate::FnParamKind::Scalar });
-                fwd.push(name);
-            }
-            (TyKind::Span(e), mode) if tys.is_scalar(*e) => {
-                let et = cx.names.name(*e);
-                let tag = cx.names.tag(*e);
-                let inout = matches!(mode, Mode::Inout);
+            FnParamKind::Span { inout } => {
+                let tag = cx.names.tag(p.ty);
                 let c = if inout { "" } else { "const " };
                 decls.push(format!("{c}{et}* {name}, uint32_t {name}_len"));
-                params.push(crate::FnParam { field: field(et.clone()), kind: crate::FnParamKind::Span { inout } });
                 fwd.push(format!("onsa_span_{tag}_of(({et}*){name}, {name}_len)"));
             }
-            _ => onsa_diag::internal::bug(Some(def.span), format!("invalid type of exported parameter `{name}`")),
         }
     }
     let plist = if decls.is_empty() { "void".into() } else { decls.join(", ") };
-    let proto = format!("{ret} {sym}({plist})");
-    let ret = if def.ret == Types::UNIT { None } else { Some(ret) };
-    Ok(FnSignature { proto, fwd, symbol: sym, params, ret })
+    let proto = format!("{} {sym}({plist})", ret.as_deref().unwrap_or("void"));
+    FnSignature { proto, fwd, params, ret }
 }
 
-pub(crate) fn fn_wrapper(cx: &mut Cx, f: FnId) -> R<String> {
-    let FnSignature { proto, fwd, .. } = fn_signature(cx, f)?;
+fn fn_wrapper(cx: &Cx, f: &FnExport, sig: &FnSignature) -> String {
+    let FnSignature { proto, fwd, ret, .. } = sig;
+    let f = f.fn_;
     let def = cx.m.fn_(f);
     let inner = cx.fn_name(f).to_string();
     let mut s = String::new();
     let _ = writeln!(s, "/* ---- export: {} ---- */", def.name);
     let _ = writeln!(s, "{proto} {{");
-    if cx.opts.panic == PanicMode::Poison {
+    if cx.plan.panic == PanicMode::Poison {
         // T4-4 (spec §9.2): panics do not cross the FFI boundary; the call
         // returns a zero value and `<prefix>take_panic()` reports it.
-        let ret = if def.ret == Types::UNIT { None } else { Some(cx.names.name(def.ret)) };
         // The previous slot is restored on every exit so that a wrapper entered from an
         // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
         let _ = writeln!(s, "  jmp_buf onsa_jb;");
         let _ = writeln!(s, "  jmp_buf* volatile onsa_prev = onsa_current_jmp;");
-        match &ret {
+        match ret {
             Some(r) => {
                 let _ = writeln!(s, "  {r} onsa_r;");
                 let _ = writeln!(
@@ -806,7 +722,7 @@ pub(crate) fn fn_wrapper(cx: &mut Cx, f: FnId) -> R<String> {
             }
         }
         let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
-        match &ret {
+        match ret {
             Some(_) => {
                 let _ = writeln!(s, "  onsa_r = {}({});", cx.after_setjmp(f), fwd.join(", "));
                 let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
@@ -817,13 +733,13 @@ pub(crate) fn fn_wrapper(cx: &mut Cx, f: FnId) -> R<String> {
                 let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
             }
         }
-    } else if def.ret == Types::UNIT {
+    } else if ret.is_none() {
         let _ = writeln!(s, "  {inner}({});", fwd.join(", "));
     } else {
         let _ = writeln!(s, "  return {inner}({});", fwd.join(", "));
     }
     let _ = writeln!(s, "}}\n");
-    Ok(s)
+    s
 }
 
 /// The name of `<prefix>take_panic`, how an exported function reports a

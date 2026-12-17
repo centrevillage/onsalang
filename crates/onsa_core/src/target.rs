@@ -103,19 +103,8 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
     if !target.is_base() {
         m.layout = None;
     }
-    let exported = |d: DefId| {
-        let def = &defs[d.0 as usize];
-        def.export.is_some() && pkg.modules.iter().any(|x| x.file == def.name_span.file)
-    };
     if target.bulk && m.flows.iter().any(|fl| marked(&fl.states)) {
-        let mut roots: Vec<_> = m
-            .fns
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.decl.is_some_and(exported))
-            .map(|(i, _)| FnId(i as u32))
-            .collect();
-        roots.extend(m.flows.iter().filter(|fl| exported(fl.fns.flow)).flat_map(|fl| fl.fns.entries()));
+        let roots = crate::export::roots(m);
         let owners = Owners::find(m, &roots, ds);
         let bad = m.facts.order.iter().copied().filter(|t| owners.state[t.index()].is_some());
         report(m, defs, pkg, bad, Some(&owners), ds);
@@ -132,7 +121,8 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
         place_module(m, target);
     }
     if target.fast_budget.is_some() || target.bulk_budget.is_some() {
-        for fl in m.flows.iter().filter(|fl| exported(fl.fns.flow)) {
+        for &(_, i) in &m.exports.flows {
+            let fl = &m.flows[i];
             let state = m.fn_(fl.fns.init).ret;
             let fast = size_align(m, state).0;
             let bulk = bulk_size_align(m, state).0;

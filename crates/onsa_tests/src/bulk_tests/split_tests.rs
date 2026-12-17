@@ -274,32 +274,27 @@ fn reject_broken_regions() {
 #[test]
 fn split_c() {
     use crate::{c, capi};
-    use onsa_backend_c::{CUnit, EmitOptions, ExportFlow, PanicMode};
+    use onsa_backend_c::{CUnit, EmitOptions};
+    use onsa_core::export::PanicMode;
     use std::process::Command;
     let src = format!(
-        "{NEST}\npub flow wide(x: F64 at sample) -> F64 at sample {{\n  \
+        "pub {NEST}\npub flow wide(x: F64 at sample) -> F64 at sample {{\n  \
          if~ x < 2.0 {{ delay~(x, 11) }} else {{ delay~(x, 7) }}\n}}\n"
     );
-    let (m, mut b) = pair(PackageInput::single_file("dsp.onsa", &src), true);
+    let (m, mut b) = pair(PackageInput::single_file("dsp.onsa", src.replace("pub flow ", "@export pub flow ")), true);
     onsa_core::target::place_module(
         &mut b,
         &Target { bulk: true, ptr: size_of::<usize>() as u32, ..Default::default() },
     );
-    let opts = EmitOptions {
-        package: "dsp".into(),
-        prefix: Some("t_".into()),
-        exports: m.flows.iter().map(|fl| ExportFlow { flow: fl.name.clone() }).collect(),
-        panic: PanicMode::Poison,
-        provides_alloc: true,
-        ..Default::default()
-    };
-    let unit = onsa_backend_c::emit(&b, &opts).unwrap();
+    let opts = EmitOptions { package: "dsp".into(), prefix: Some("t_".into()), ..Default::default() };
+    let unit = onsa_backend_c::emit(&b, &opts.plan(&b, PanicMode::Poison, true), &opts).unwrap();
     let mut driver = c::driver_preamble(&unit.headers.iter().map(|h| h.0.as_str()).collect::<Vec<_>>());
     driver.push_str("int main(void) {\n  if (!onsa_driver_signals()) return 1;\n");
     let mut expected = Vec::new();
     assert_eq!(unit.flows.len(), 3);
-    for api in &unit.flows {
-        let i = m.flows.iter().position(|f| f.name == api.flow).unwrap();
+    assert_eq!(unit.flows.len(), m.exports.flows.len());
+    for (api, &(_, i)) in unit.flows.iter().zip(&m.exports.flows) {
+        assert_eq!(m.flows[i].name, api.flow);
         let ty = &api.process_args[0].c_type;
         let reset = blocks(&m, i, true);
         for x in blocks(&m, i, false).iter().chain(&reset[N as usize..]) {

@@ -29,10 +29,11 @@ fn module(bad: Option<Rule>) -> Module {
         reset: FnId(1), ctl: FnId(1), tick: FnId(1), stages: vec![], events: vec![], ranges: vec![],
         process: None, process_inplace: None, render: None, params_default: None, reset_kept: None,
     };
-    let set = StateField { bulk: false, below: None, inferred: None, init: FieldInit::Set };
+    let set = StateField { fixed: None, bulk: false, below: None, inferred: None, init: FieldInit::Set };
     #[rustfmt::skip]
     let flow = FlowMeta {
-        name: "child".into(), fns, params: vec![], sig_inputs: vec![], outputs: vec![], name_span: S,
+        name: "child".into(), fns, init: vec![], process_views: None, out_is_struct: false,
+        params: vec![], sig_inputs: vec![], outputs: vec![], name_span: S,
         states: vec![(s, vec![set]), (b, vec![set])],
     };
     m.flows.push(flow);

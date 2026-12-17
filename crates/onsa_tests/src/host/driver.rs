@@ -20,7 +20,8 @@
 
 use std::fmt::Write as _;
 
-use onsa_backend_c::{IoArg, PanicMode};
+use onsa_backend_c::IoArg;
+use onsa_core::export::PanicMode;
 use onsa_driver::BuildOutput;
 
 use super::plan::{Before, Callee, Op, SeqPlan, region_len};

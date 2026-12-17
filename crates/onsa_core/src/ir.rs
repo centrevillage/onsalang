@@ -522,6 +522,7 @@ pub struct Module {
     pub soft: BTreeMap<(MathFn, FloatKind), FnId>,
     /// Panic messages, by `MsgId`.
     pub messages: Vec<String>,
+    pub exports: crate::export::Exports,
     /// Flows of the user package: generated functions, parameters.
     pub flows: Vec<crate::lower::flow::FlowMeta>,
     /// Places where an aggregate value is copied (§12.7; `onsa audit --memory`, T4-9).

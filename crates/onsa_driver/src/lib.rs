@@ -20,8 +20,8 @@ mod testing;
 pub mod verify;
 
 pub use build::{
-    BuildError, BuildOptions, BuildOutput, BuildReport, ExportSettings, ResolvedTarget, TargetSettings, build,
-    build_analyzed, build_resolved, resolve_target,
+    BuildError, BuildOptions, BuildOutput, BuildReport, ResolvedTarget, TargetSettings, build, build_analyzed,
+    build_resolved, resolve_target,
 };
 pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, levels_dump, parse_only};
 pub use graph::{GraphError, graph};
@@ -978,7 +978,7 @@ pub flow f(x: I32 at sample) -> I32 at sample {
         let mid = Arc::new(Package::new("mid", vec![mid], vec![std.clone()]));
         let analysis = onsa_sema::analyze(&Package::new("user", vec![b, ac], vec![std, mid]));
         assert!(analysis.diagnostics.is_empty(), "{}", onsa_diag::to_text(&sources, &analysis.diagnostics));
-        let names: Vec<String> = analysis.exports().into_iter().map(|d| analysis.qualified_name(d)).collect();
+        let names: Vec<String> = analysis.exports.iter().copied().map(|d| analysis.qualified_name(d)).collect();
         assert_eq!(names, ["a.c.mid", "b.zed", "b.alpha"]);
         assert!(analysis.defs.iter().any(|d| d.name == "half" && d.export.is_some()));
     }

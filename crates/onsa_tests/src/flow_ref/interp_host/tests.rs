@@ -304,6 +304,7 @@ fn small_module() -> Module {
         ],
         consts: vec![],
         values: Default::default(),
+        exports: Default::default(),
         const_ids: Default::default(),
         type_decls: Default::default(),
         repr_c: Default::default(),

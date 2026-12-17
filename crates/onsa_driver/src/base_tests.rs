@@ -147,7 +147,7 @@ fn compare(what: &str, pkg: &Package) -> bool {
     let shown = |a: &onsa_sema::Analysis| (format!("{:?}", a.diagnostics), format!("{:?}", a.path_diagnostics));
     assert_eq!(shown(&fresh), shown(&on), "{what}: the diagnostics");
     assert_eq!(fresh.defs.len(), on.defs.len(), "{what}: the defs");
-    assert_eq!(fresh.exports(), on.exports(), "{what}: the exports");
+    assert_eq!(fresh.exports, on.exports, "{what}: the exports");
     let parsed = pkg.modules.iter().all(|m| m.parsed.diagnostics.is_empty());
     if parsed && fresh.diagnostics.is_empty() && fresh.path_diagnostics.is_empty() {
         assert_eq!(core_text(pkg, &fresh), core_text(pkg, &on), "{what}: the Core");
@@ -172,7 +172,7 @@ fn compare_stds(what: &str, pkg: &Package) {
     let (a, b) = (onsa_sema::analyze(pkg), onsa_sema::analyze(&parsed));
     let shown = |a: &onsa_sema::Analysis| format!("{:?}", (&a.diagnostics, &a.path_diagnostics, &a.defs));
     assert_eq!(shown(&a), shown(&b), "{what}");
-    assert_eq!(a.exports(), b.exports(), "{what}: the exports");
+    assert_eq!(a.exports, b.exports, "{what}: the exports");
     if pkg.modules.iter().all(|m| m.parsed.diagnostics.is_empty()) && a.diagnostics.is_empty() {
         assert_eq!(core_text(pkg, &a), core_text(&parsed, &b), "{what}: the Core");
     }

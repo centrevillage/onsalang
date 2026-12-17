@@ -9,6 +9,7 @@ pub mod bounds;
 mod bulk;
 pub mod dump;
 pub mod effects;
+pub mod export;
 pub mod ir;
 mod item_graph;
 pub mod layout;

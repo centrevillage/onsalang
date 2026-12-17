@@ -215,6 +215,20 @@ pub type BlockParam = (String, CTy, Option<crate::params::Params>);
 /// A `Sig` input of a flow: its name and its Core type.
 pub type SigInput = (String, CTy);
 
+/// One signal parameter of `process`, with the view of each signal in order.
+#[derive(Debug, Clone)]
+pub struct ProcessView {
+    pub mode: Mode,
+    pub ty: CTy,
+    pub signals: Vec<CTy>,
+}
+
+impl ProcessView {
+    pub(crate) fn struct_ty(&self, tys: &Types) -> Option<CTy> {
+        matches!(tys.kind(self.ty), TyKind::Struct(_)).then_some(self.ty)
+    }
+}
+
 /// Per-flow metadata kept on the [`Module`] for `onsa interface`, the
 /// backends and the conformance tools.
 #[derive(Debug, Clone)]
@@ -222,6 +236,10 @@ pub struct FlowMeta {
     /// Qualified flow name (`voice.voice`).
     pub name: String,
     pub fns: FlowFns,
+    pub init: Vec<(String, CTy)>,
+    /// The input (if any) and output views of `process` (§11.6).
+    pub process_views: Option<(Option<ProcessView>, ProcessView)>,
+    pub out_is_struct: bool,
     /// `Ctl` inputs with their `@param` metadata, in input order.
     pub params: Vec<BlockParam>,
     /// `Sig` inputs: name and value type.
@@ -238,6 +256,7 @@ pub struct FlowMeta {
 /// What is known of a field of a type of the state of a flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateField {
+    pub fixed: Option<crate::FixedField>,
     /// The buffer of a delay marked `@mem(bulk)` (§12.4).
     pub bulk: bool,
     /// Of the write position of a delay, the length `N` of its ring: every
@@ -639,13 +658,17 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
     let defaults: Option<Vec<(CTy, ConstId)>> =
         params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.default_id()))).collect();
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
-    generate(lw, &shape, info, &fns, defaults)?;
+    let process_views = generate(lw, &shape, info, &fns, defaults)?;
+    let init = lw.struct_fields(config_ty).to_vec();
     lw.m.flows.push(FlowMeta {
         name: base,
         fns: fns.clone(),
+        init,
+        process_views,
+        out_is_struct: shape.out_is_struct,
         params,
         sig_inputs,
-        outputs: shape.outputs.clone(),
+        outputs: shape.outputs,
         name_span: a.def(flow).name_span,
         states: lw.flow_states.remove(&flow).ok_or_else(|| internal(span, "flow without its state fields"))?,
     });
@@ -778,7 +801,7 @@ fn generate<'b>(
     info: &'b FlowInfo,
     fns: &FlowFns,
     defaults: Option<Vec<(CTy, ConstId)>>,
-) -> R<()> {
+) -> R<Option<(Option<ProcessView>, ProcessView)>> {
     hoist::checked(lw, info, |lw| {
         gen_init(lw, shape, info, fns)?;
         gen_reset(lw, shape, info, fns)?;
@@ -789,12 +812,16 @@ fn generate<'b>(
         }
         Ok(())
     })?;
-    if fns.process.is_some() {
-        gen_process(lw, shape, info, fns)?;
+    let views = if fns.process.is_some() {
+        let views = gen_process(lw, shape, info, fns)?;
         gen_process_inplace(lw, shape, info, fns)?;
         gen_render(lw, shape, info, fns)?;
-    }
-    gen_params_default(lw, shape, info, fns, defaults)
+        Some(views)
+    } else {
+        None
+    };
+    gen_params_default(lw, shape, info, fns, defaults)?;
+    Ok(views)
 }
 
 /// The `Option` of an event given out or none (§11.11).

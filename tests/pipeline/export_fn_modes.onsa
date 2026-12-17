@@ -1,0 +1,24 @@
+// onsa.toml
+// [package]
+// name = "export_fn_modes"
+// edition = "2026"
+//
+// [export]
+// prefix = "g_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§14.2"]
+// golden = ["c"]
+
+@export
+pub fn f(move x: U32, inout y: U32, inout z: Span[F32], w: Span[U8], n: U32) -> U32 {
+  y = x + n
+  y + z.len() + w.len()
+}

@@ -9,7 +9,12 @@ use crate::names::{ident, qualified};
 use onsa_core::values::{ValueNode::Scalar, Values};
 
 /// Complete the graph and target placement of hand-built modules.
-fn emit(m: &Module, opts: &EmitOptions) -> Result<crate::CUnit, Vec<onsa_diag::Diagnostic>> {
+fn emit(
+    m: &Module,
+    ids: &[u32],
+    panic: crate::PanicMode,
+    opts: &EmitOptions,
+) -> Result<crate::CUnit, Vec<onsa_diag::Diagnostic>> {
     let mut m = m.clone();
     m.graph = ItemGraph::of(&m);
     // The shared table in tys() reserves E even when a test never uses it.
@@ -18,7 +23,9 @@ fn emit(m: &Module, opts: &EmitOptions) -> Result<crate::CUnit, Vec<onsa_diag::D
     }
     m.fill_all_facts();
     target::place_module(&mut m, &Default::default());
-    crate::emit(&m, opts)
+    // Hand-built Core has no source. Give its exports explicit ids as lowering does.
+    m.exports.fns = ids.iter().map(|&i| (DefId(i), FnId(i), m.fns[i as usize].span)).collect();
+    crate::emit(&m, &opts.plan(&m, panic, false), opts)
 }
 
 mod build_tests;
@@ -74,6 +81,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         types: extra_types,
         consts: Vec::new(),
         values: Default::default(),
+        exports: Default::default(),
         const_ids: Default::default(),
         type_decls: Default::default(),
         repr_c: Default::default(),
@@ -112,8 +120,8 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
 }
 
 fn emit_fn(m: &Module) -> String {
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
-    emit(m, &opts).unwrap_or_else(|d| panic!("{d:?}")).source
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    emit(m, &[0], Default::default(), &opts).unwrap_or_else(|d| panic!("{d:?}")).source
 }
 
 #[test]
@@ -228,7 +236,7 @@ fn array_wrappers_are_shared_and_enums_switch() {
     let m = one_fn(ety, body, vec![et]);
     // Exporting an enum-returning fn is unsupported; emit through a reachable internal fn instead.
     let opts = EmitOptions::default();
-    let c = emit(&m, &opts).unwrap().source;
+    let c = emit(&m, &[], Default::default(), &opts).unwrap().source;
     // Nothing reachable: no function emitted.
     assert!(!c.contains("m__f"), "{c}");
     // Reach it via an export of a scalar function that calls it.
@@ -266,8 +274,8 @@ fn array_wrappers_are_shared_and_enums_switch() {
         hoisted: Vec::new(),
         ret_local: None,
     });
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.g".into()], ..Default::default() };
-    let c = emit(&m2, &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let c = emit(&m2, &[1], Default::default(), &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
     assert!(c.contains("typedef struct m__E { uint8_t tag; union { struct { int32_t f0; } v_B; } u; } m__E;"), "{c}");
     assert!(c.contains("if ((*x).tag == 0) {"), "{c}");
     // Every tag is covered: the last arm is the `else` (R-145, no `-Wsometimes-uninitialized`).
@@ -281,14 +289,8 @@ fn array_wrappers_are_shared_and_enums_switch() {
 #[test]
 fn exported_functions_are_recorded() {
     let m = one_fn(Types::int(IntKind::I32), local(0, Types::int(IntKind::I32)), Vec::new());
-    let opts = EmitOptions {
-        package: "pk".into(),
-        prefix: Some("vc_".into()),
-        export_fns: vec!["m.f".into()],
-        panic: crate::PanicMode::Poison,
-        ..Default::default()
-    };
-    let unit = emit(&m, &opts).unwrap_or_else(|d| panic!("{d:?}"));
+    let opts = EmitOptions { package: "pk".into(), prefix: Some("vc_".into()), ..Default::default() };
+    let unit = emit(&m, &[0], crate::PanicMode::Poison, &opts).unwrap_or_else(|d| panic!("{d:?}"));
     assert_eq!(unit.fns.len(), 1);
     let f = &unit.fns[0];
     assert_eq!((f.fn_.as_str(), f.symbol.as_str(), f.header.as_str()), ("m.f", "vc_f", "vc_pk.h"));
@@ -306,7 +308,7 @@ fn exported_functions_are_recorded() {
     assert!(header.contains("int32_t vc_f(int32_t x, int32_t y);"), "{header}");
     assert_eq!(unit.take_panic.as_deref(), Some("vc_take_panic"));
     assert!(header.contains("int vc_take_panic(void);"), "{header}");
-    let trap = emit(&m, &EmitOptions { panic: crate::PanicMode::Trap, ..opts }).unwrap_or_else(|d| panic!("{d:?}"));
+    let trap = emit(&m, &[0], crate::PanicMode::Trap, &opts).unwrap_or_else(|d| panic!("{d:?}"));
     assert_eq!(trap.take_panic, None);
 }
 
@@ -315,9 +317,9 @@ fn exported_functions_are_recorded() {
 #[test]
 fn a_unit_without_exports_reads_no_prefix() {
     let m = one_fn(Types::int(IntKind::I32), local(0, Types::int(IntKind::I32)), Vec::new());
-    let opts = EmitOptions { panic: crate::PanicMode::Poison, ..Default::default() };
+    let opts = EmitOptions::default();
     assert_eq!(opts.prefix, None);
-    let unit = emit(&m, &opts).unwrap_or_else(|d| panic!("{d:?}"));
+    let unit = emit(&m, &[], crate::PanicMode::Poison, &opts).unwrap_or_else(|d| panic!("{d:?}"));
     assert!(unit.headers.is_empty(), "{:?}", unit.headers);
     assert_eq!(unit.take_panic, None);
     assert!(!unit.source.contains("take_panic"), "{}", unit.source);
@@ -330,7 +332,7 @@ fn each_panic_mode_has_one_name() {
     use crate::PanicMode;
     let modes: Vec<PanicMode> = PanicMode::NAMES.iter().map(|n| PanicMode::parse(n).unwrap()).collect();
     for (n, m) in PanicMode::NAMES.iter().zip(&modes) {
-        assert_eq!(m.define(), format!("ONSA_PANIC_{}", n.to_uppercase()));
+        assert_eq!(crate::panic_define(*m), format!("ONSA_PANIC_{}", n.to_uppercase()));
     }
     for m in [PanicMode::Poison, PanicMode::Trap, PanicMode::Reset, PanicMode::Halt] {
         // Exhaustive: a new mode is a compile error here until it is listed.
@@ -378,13 +380,8 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
         (crate::PanicMode::Trap, "#define ONSA_PANIC_TRAP", "__builtin_trap();"),
         (crate::PanicMode::Reset, "#define ONSA_PANIC_RESET", "onsa_reset_hook();"),
     ] {
-        let opts = EmitOptions {
-            prefix: Some("t_".into()),
-            export_fns: vec!["m.f".into()],
-            panic: mode,
-            ..Default::default()
-        };
-        let unit = emit(&m, &opts).unwrap_or_else(|d| panic!("{d:?}"));
+        let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+        let unit = emit(&m, &[0], mode, &opts).unwrap_or_else(|d| panic!("{d:?}"));
         assert!(unit.source.contains(define), "{mode:?}: {}", unit.source);
         assert!(unit.source.contains("onsa_mul_i32(onsa_add_i32(x, y, \"\", 0), y, \"\", 0)"), "{}", unit.source);
         for (name, text) in std::iter::once(("the source", unit.source.as_str()))
@@ -490,6 +487,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             types: Vec::new(),
             consts: Vec::new(),
             values: Default::default(),
+            exports: Default::default(),
             const_ids: Default::default(),
             type_decls: Default::default(),
             repr_c: Default::default(),
@@ -629,8 +627,8 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
     // A hoisted `Buf` is not supported at the head either (D-08).
     let mut m = m;
     m.fns[1].locals[3].ty = tys().1[3];
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
-    let Err(d) = emit(&m, &opts) else { panic!("a hoisted Buf is unsupported") };
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let Err(d) = emit(&m, &[0], Default::default(), &opts) else { panic!("a hoisted Buf is unsupported") };
     assert!(d.iter().any(|d| d.code == onsa_diag::Code::E0200), "{d:?}");
 }
 
@@ -702,11 +700,11 @@ fn hot_section_groups_by_placement() {
         fun.body.as_mut().unwrap().stmts.push(Stmt { span: sp(), kind });
     }
     m.values = values;
-    let mut opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.f".into()], ..Default::default() };
-    let default = emit(&m, &opts).unwrap();
+    let mut opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let default = emit(&m, &[0], Default::default(), &opts).unwrap();
     assert!(!default.source.contains("m__K1"));
     opts.hot_section = Some(".data".into());
-    let c = emit(&m, &opts).unwrap().source;
+    let c = emit(&m, &[0], Default::default(), &opts).unwrap().source;
     assert_eq!(c.matches("static __attribute__((section(\".data\")))").count(), 1);
     assert!(c.lines().any(|l| l.starts_with("static const ") && l.contains(" m__K1 = ")));
     assert!(c.contains("static const float m__K3 = 0;"));
@@ -714,7 +712,7 @@ fn hot_section_groups_by_placement() {
     assert_eq!(body_of_f(&c).matches("m__K0").count(), 2);
     assert_eq!(body_of_f(&c).matches("m__K1").count(), 1);
     m.consts.iter_mut().for_each(|d| d.hot = false);
-    assert_eq!(emit(&m, &opts).unwrap(), default);
+    assert_eq!(emit(&m, &[0], Default::default(), &opts).unwrap(), default);
 }
 
 #[test]
@@ -1280,8 +1278,8 @@ fn init_result_starts_at_zero() {
     (m.facts, m.form) = (layout::Facts::default(), verify::Form::Normal);
     m.fill_all_facts();
     verify::verify_form(&m, verify::Form::Normal).unwrap_or_else(|e| panic!("{e:?}"));
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns: vec!["m.g".into()], ..Default::default() };
-    let c = emit(&m, &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let c = emit(&m, &[1], Default::default(), &opts).unwrap_or_else(|d| panic!("{d:?}")).source;
     let f = body_of_f(&c);
     let (zero, b) = (
         f.find("memset(").unwrap_or_else(|| panic!("{c}")),
@@ -1295,7 +1293,7 @@ fn init_result_starts_at_zero() {
 #[test]
 fn the_e0200_of_a_buf_type_is_at_the_item_that_needs_it() {
     let at = Span::new(FileId(0), 20, 30);
-    assert_eq!(buf_e0200s(&[("m.f", at)], &["m.f"]), [at]);
+    assert_eq!(buf_e0200s(&[("m.f", at)], &[0]), [at]);
 }
 
 /// Of two functions that need the same `Buf` type, its one E0200 is at the
@@ -1304,20 +1302,19 @@ fn the_e0200_of_a_buf_type_is_at_the_item_that_needs_it() {
 #[test]
 fn the_e0200_of_a_buf_type_two_items_need_is_at_the_first_declared() {
     let (first, second) = (Span::new(FileId(0), 20, 30), Span::new(FileId(0), 40, 50));
-    assert_eq!(buf_e0200s(&[("m.f", first), ("m.g", second)], &["m.g", "m.f"]), [first]);
+    assert_eq!(buf_e0200s(&[("m.f", first), ("m.g", second)], &[1, 0]), [first]);
 }
 
 /// The places of the E0200s of [`emit`] of the functions `fns` (a name and
 /// a place each) of [`one_fn`] with a local of a `Buf` type, `exports`
 /// exported.
-fn buf_e0200s(fns: &[(&str, Span)], exports: &[&str]) -> Vec<Span> {
+fn buf_e0200s(fns: &[(&str, Span)], exports: &[u32]) -> Vec<Span> {
     let f32t = Types::float(FloatKind::F32);
     let mut m = one_fn(f32t, local(0, f32t), Vec::new());
     m.fns[0].locals.push(Local::value("b", tys().1[3]));
     let f = m.fns.remove(0);
     m.fns = fns.iter().map(|&(name, span)| FnDef { name: name.into(), span, ..f.clone() }).collect();
-    let export_fns = exports.iter().map(|e| e.to_string()).collect();
-    let opts = EmitOptions { prefix: Some("t_".into()), export_fns, ..Default::default() };
-    let Err(d) = emit(&m, &opts) else { panic!("a Buf is unsupported") };
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let Err(d) = emit(&m, exports, Default::default(), &opts) else { panic!("a Buf is unsupported") };
     d.iter().filter(|d| d.code == onsa_diag::Code::E0200).map(|d| d.span).collect()
 }

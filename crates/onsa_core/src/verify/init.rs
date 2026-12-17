@@ -70,7 +70,7 @@ impl<'a> V<'a> {
             let bad = || self.err(Rule::V15, "bulk fields do not match the state");
             let fs = self.struct_fields(t)?;
             let Some(b) = self.m.facts.bulk.get(&t) else {
-                if !self.m.facts.bulk.is_empty() && fs.iter().any(|f| f.0 == crate::FixedField::Bulk.name()) {
+                if fast.iter().any(|f| f.fixed == Some(crate::FixedField::Bulk)) {
                     return Err(bad());
                 }
                 continue;
@@ -92,11 +92,12 @@ impl<'a> V<'a> {
             if !expected.eq(bs.iter().zip(*marks).map(|((n, t), x)| (n, *t, x.bulk, x.init))) {
                 return Err(bad());
             }
-            if t == fl.fns.state {
-                let ptr = (crate::FixedField::Bulk.name(), TyKind::Ref(b.id));
-                if (fs[0].0.as_str(), self.kind(fs[0].1)?) != (ptr.0, &ptr.1) || fast[0].init != FieldInit::Set {
-                    return Err(bad());
-                }
+            if t == fl.fns.state
+                && (fast[0].fixed != Some(crate::FixedField::Bulk)
+                    || self.kind(fs[0].1)? != &TyKind::Ref(b.id)
+                    || fast[0].init != FieldInit::Set)
+            {
+                return Err(bad());
             }
         }
         let mut written = HashSet::new();

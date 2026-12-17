@@ -14,6 +14,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
+use onsa_core::export::ExportPlan;
 use onsa_core::prim::{MathFn, Prim};
 use onsa_core::walk::{Met, Shape, built_block, built_decls, shape};
 use onsa_core::{
@@ -22,7 +23,7 @@ use onsa_core::{
     TypeId, Types, UnOp,
 };
 use onsa_diag::unsupported::Feature;
-use onsa_diag::{Code, Diagnostic, Span, Stage};
+use onsa_diag::{Diagnostic, Span};
 
 use crate::names::{Entry, TypeNames, float_tag, ident, int_tag, qualified};
 use crate::{CUnit, EmitOptions, PanicMode, no_span, unsupported};
@@ -36,19 +37,9 @@ pub(crate) use consts::value_init;
 pub(crate) use fns::internal;
 use fns::{FnEmitter, GUARDED_SUFFIX};
 use types::{env_def, env_split, env_tag, fn_ptr_c, short_variants, type_def};
-pub(crate) use unit::{emit_unit, export_roots};
+pub(crate) use unit::emit_unit;
 
 pub(crate) type R<T> = Result<T, Diagnostic>;
-
-/// An exported flow, resolved.
-#[derive(Debug, Clone)]
-pub(crate) struct Export {
-    pub meta_index: usize,
-    /// `onsa_voice`
-    pub symbol: String,
-    /// `ONSA_VOICE`
-    pub upper: String,
-}
 
 /// Shared state of one translation unit.
 pub(crate) struct Cx<'m> {
@@ -65,7 +56,7 @@ pub(crate) struct Cx<'m> {
     /// leave some candidates unnamed.
     pub consts_named: BTreeSet<ConstId>,
     pub facts: onsa_core::values::ValueFacts,
-    pub exports: Vec<Export>,
+    pub plan: &'m ExportPlan,
     /// Params struct types of exported flows: typedef'd from the header.
     pub header_params: HashMap<TypeId, String>,
     /// The guarded twins of the functions a `poison` wrapper calls (R-167).
