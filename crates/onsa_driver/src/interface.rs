@@ -41,13 +41,14 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use onsa_core::target::{FieldLayout, NamedLayout, Target};
-use onsa_diag::SourceMap;
+use onsa_diag::{SourceMap, Span};
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, ParamKey, ParamKind, ParamNumber};
 use onsa_sema::flow::{Field, FieldOf, FieldTy, FlowInfo, Part, PlanKind};
 use onsa_sema::flow_names::{Delay, PAR};
 use onsa_sema::ty::{BOOL_NAME, FloatKind, IntKind};
 use onsa_sema::{Analysis, DefId, ModId, Ty, TyId};
 use onsa_syntax::ast::{Mode, Vis};
+use onsa_syntax::cst::{NodeId, NodeKind};
 use serde::Serialize;
 
 use crate::{Analyzed, Checked};
@@ -69,6 +70,8 @@ impl Interface {
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleIface {
     pub path: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc: Vec<String>,
     pub items: Vec<Item>,
 }
 
@@ -79,11 +82,15 @@ pub enum Item {
     Struct(TypeIface),
     Enum(TypeIface),
     Alias {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        doc: Vec<String>,
         name: String,
         vis: String,
         ty: String,
     },
     Const {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        doc: Vec<String>,
         name: String,
         vis: String,
         ty: String,
@@ -91,6 +98,8 @@ pub enum Item {
         value: Option<String>,
     },
     Impl {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        doc: Vec<String>,
         /// The trait of `impl Tr for Ty`.
         #[serde(rename = "trait", skip_serializing_if = "Option::is_none")]
         of: Option<String>,
@@ -105,6 +114,10 @@ pub enum Item {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FnIface {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub export: bool,
     pub name: String,
     pub vis: String,
     pub rt: bool,
@@ -138,6 +151,8 @@ pub enum SizeDependsOn {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TypeIface {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc: Vec<String>,
     pub name: String,
     pub vis: String,
     pub generics: Vec<String>,
@@ -168,6 +183,8 @@ fn flow_ty_name<S: serde::Serializer>(t: &Option<FlowTy>, s: S) -> Result<S::Ok,
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct FieldIface {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc: Vec<String>,
     pub name: String,
     /// `priv` or empty for a declared field, absent for state.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -199,12 +216,18 @@ pub struct FieldIface {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VariantIface {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc: Vec<String>,
     pub name: String,
     pub fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FlowIface {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub export: bool,
     pub name: String,
     pub vis: String,
     pub inputs: Vec<FlowInputIface>,
@@ -219,8 +242,13 @@ pub struct FlowIface {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FlowInputIface {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc: Vec<String>,
+    /// Number among the event inputs of this flow (§14.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<u32>,
     pub name: String,
-    /// The clock after the type (`init`, `block`, `sample`, §11.3).
+    /// The clock after the type (§11.3).
     pub clock: String,
     pub ty: String,
     /// The type is a function type, written in parentheses before `at` in
@@ -298,14 +326,37 @@ fn mode_prefix(m: Mode) -> &'static str {
 }
 
 struct Builder<'a> {
+    tree: &'a onsa_syntax::Tree,
+    text: &'a str,
     a: &'a Analysis,
     values: Option<&'a onsa_core::Module>,
     sources: &'a SourceMap,
     target_selected: bool,
-    layouts: HashMap<DefId, Result<NamedLayout, onsa_diag::Diagnostic>>,
+    layouts: &'a HashMap<DefId, Result<NamedLayout, onsa_diag::Diagnostic>>,
 }
 
 impl Builder<'_> {
+    /// Keep each line as written, including the `///` or `//!` (§2.1).
+    fn doc(&self, node: NodeId) -> Vec<String> {
+        let cst = &self.tree.cst;
+        onsa_syntax::doc_comments(cst, node)
+            .into_iter()
+            .map(|t| cst.token(t).span.text_in(self.text).to_owned())
+            .collect()
+    }
+
+    fn item_doc(&self, def: &onsa_sema::Def) -> Vec<String> {
+        // Generated members share the flow's span but have no source item.
+        def.item.map_or_else(Vec::new, |id| self.doc(self.tree.map.items[id.index()]))
+    }
+
+    fn element_doc(&self, span: Span, kind: NodeKind) -> Vec<String> {
+        let node = self.tree.cst.covering_node_of(span, kind).unwrap_or_else(|| {
+            onsa_diag::internal::bug(Some(span), format!("missing {} in the interface source", kind.name()))
+        });
+        self.doc(node)
+    }
+
     fn ty(&self, t: onsa_sema::TyId, generics: &[onsa_sema::def::GenericDef]) -> String {
         self.a.types.display(t, &|d| self.display_name(d), &Analysis::param_names(generics))
     }
@@ -403,6 +454,8 @@ impl Builder<'_> {
             let _ = write!(sig, " uses {{{}}}", effects.join(", "));
         }
         FnIface {
+            doc: self.item_doc(def),
+            export: def.export.is_some(),
             name: display.to_string(),
             vis: vis_str(vis).into(),
             rt: f.rt,
@@ -439,6 +492,7 @@ impl Builder<'_> {
             }
         };
         let mut iface = TypeIface {
+            doc: self.item_doc(def),
             name: display.to_string(),
             vis: vis_str(def.vis).into(),
             generics: self.generics(&generics),
@@ -465,6 +519,11 @@ impl Builder<'_> {
                             // The word written: `priv` alone (§15.1, S-660).
                             let vis = if f.vis == Vis::Priv { vis_str(Vis::Priv) } else { "" };
                             iface.fields.push(FieldIface {
+                                doc: if s.flow_ty.is_none() {
+                                    self.element_doc(f.span, NodeKind::Field)
+                                } else {
+                                    vec![]
+                                },
                                 name: f.name.clone(),
                                 vis: Some(vis.into()),
                                 ty: self.ty(f.ty, &generics),
@@ -496,6 +555,7 @@ impl Builder<'_> {
                     .variants
                     .iter()
                     .map(|v| VariantIface {
+                        doc: self.element_doc(v.span, NodeKind::Variant),
                         name: v.name.clone(),
                         fields: v.fields.iter().map(|&t| self.ty(t, &generics)).collect(),
                     })
@@ -593,7 +653,7 @@ impl Builder<'_> {
         let DefKind::Const(c) = &def.kind else { unreachable!() };
         let value = self.const_text(d);
         let ty = self.ty(c.ty, self.owner_generics(d));
-        Item::Const { name: display.to_string(), vis: vis_str(def.vis).into(), ty, value }
+        Item::Const { doc: self.item_doc(def), name: display.to_string(), vis: vis_str(def.vis).into(), ty, value }
     }
 
     fn const_text(&self, d: DefId) -> Option<String> {
@@ -660,10 +720,13 @@ impl Builder<'_> {
     fn flow_item(&self, d: DefId) -> Item {
         let def = self.a.def(d);
         let f = def.as_flow().expect("flow def");
+        let mut events = 0..;
         let inputs = f
             .inputs
             .iter()
             .map(|i| FlowInputIface {
+                doc: self.element_doc(i.span, NodeKind::Param),
+                event: if i.caller_clock().is_event() { events.next() } else { None },
                 name: i.name.clone(),
                 clock: i.caller_clock().written(i.span),
                 ty: self.ty(i.ty, &[]),
@@ -685,6 +748,8 @@ impl Builder<'_> {
             members.push(item);
         }
         Item::Flow(FlowIface {
+            doc: self.item_doc(def),
+            export: def.export.is_some(),
             name: def.name.clone(),
             vis: vis_str(def.vis).into(),
             inputs,
@@ -718,6 +783,7 @@ impl Builder<'_> {
                 DefKind::Struct(s) if public && s.flow_ty.is_none() => items.push(self.type_item(id, &def.name)),
                 DefKind::Enum(_) if public => items.push(self.type_item(id, &def.name)),
                 DefKind::Alias(t) if public => items.push(Item::Alias {
+                    doc: self.item_doc(def),
                     name: def.name.clone(),
                     vis: vis_str(def.vis).into(),
                     ty: self.ty(*t, &[]),
@@ -741,7 +807,8 @@ impl Builder<'_> {
                     if !fns.is_empty() || !consts.is_empty() {
                         let of = i.of.map(|b| b.name().to_string());
                         let generics = self.generics(&i.generics);
-                        items.push(Item::Impl { of, generics, ty: self.ty(i.self_ty, &i.generics), fns, consts });
+                        let doc = self.item_doc(def);
+                        items.push(Item::Impl { doc, of, generics, ty: self.ty(i.self_ty, &i.generics), fns, consts });
                     }
                 }
                 _ => {}
@@ -827,14 +894,18 @@ fn interface_of(
         .collect();
     let target = selected.unwrap_or(Target::UNSELECTED);
     let layouts = onsa_core::lower::type_layouts(&analyzed.pkg, a, &ids, &target, &Default::default());
-    let b = Builder { a, sources, target_selected: selected.is_some(), layouts, values };
-    let mut modules: Vec<(String, ModId)> =
-        analyzed.pkg.modules.iter().filter_map(|m| a.module_of_file(m.file).map(|id| (m.path(), id))).collect();
-    modules.sort();
-    Some(Interface {
-        package: analyzed.pkg.name.clone(),
-        modules: modules.into_iter().map(|(path, id)| ModuleIface { path, items: b.module_items(id) }).collect(),
-    })
+    let mut modules = Vec::new();
+    for m in &analyzed.pkg.modules {
+        let Some(id) = a.module_of_file(m.file) else { continue };
+        let tree = m.tree.as_ref().unwrap_or_else(|| {
+            onsa_diag::internal::bug(Some(Span::empty(m.file, 0)), "missing syntax tree of a user module")
+        });
+        let b =
+            Builder { tree, text: &m.text, a, sources, target_selected: selected.is_some(), layouts: &layouts, values };
+        modules.push(ModuleIface { path: m.path(), doc: b.doc(tree.cst.root()), items: b.module_items(id) });
+    }
+    modules.sort_by(|a, b| a.path.cmp(&b.path));
+    Some(Interface { package: analyzed.pkg.name.clone(), modules })
 }
 
 pub fn render_json(iface: &Interface) -> String {
@@ -880,8 +951,28 @@ fn type_header(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
     out.push('\n');
 }
 
+fn render_doc(doc: &[String], out: &mut String, indent: &str) {
+    for line in doc {
+        let _ = writeln!(out, "{indent}{line}");
+    }
+}
+
+fn render_export(export: bool, out: &mut String, indent: &str) {
+    if export {
+        let _ = writeln!(out, "{indent}@export");
+    }
+}
+
+fn render_fn(f: &FnIface, out: &mut String, indent: &str) {
+    render_doc(&f.doc, out, indent);
+    render_export(f.export, out, indent);
+    let _ = writeln!(out, "{indent}{}", f.signature);
+}
+
 fn render_fields(fields: &[FieldIface], out: &mut String, indent: &str) {
+    let inner = format!("{indent}  ");
     for f in fields {
+        render_doc(&f.doc, out, &inner);
         let v = f.vis.as_deref().filter(|v| !v.is_empty()).map_or(String::new(), |v| format!("{v} "));
         let d = f.default.as_ref().map_or(String::new(), |d| format!(" = {d}"));
         let _ = write!(out, "{indent}  {v}{}: {}{d}", f.name, f.ty);
@@ -905,15 +996,17 @@ fn render_fields(fields: &[FieldIface], out: &mut String, indent: &str) {
         }
         out.push('\n');
         if !f.parts.is_empty() {
-            render_fields(&f.parts, out, &format!("{indent}  "));
+            render_fields(&f.parts, out, &inner);
         }
     }
 }
 
 fn render_type(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
+    render_doc(&t.doc, out, indent);
     type_header(t, keyword, out, indent);
     render_fields(&t.fields, out, indent);
     for v in &t.variants {
+        render_doc(&v.doc, out, &format!("{indent}  "));
         if v.fields.is_empty() {
             let _ = writeln!(out, "{indent}  {}", v.name);
         } else {
@@ -924,16 +1017,16 @@ fn render_type(t: &TypeIface, keyword: &str, out: &mut String, indent: &str) {
 
 fn render_item(item: &Item, out: &mut String, indent: &str) {
     match item {
-        Item::Fn(f) => {
-            let _ = writeln!(out, "{indent}{}", f.signature);
-        }
+        Item::Fn(f) => render_fn(f, out, indent),
         Item::Struct(t) => render_type(t, "struct", out, indent),
         Item::Enum(t) => render_type(t, "enum", out, indent),
-        Item::Alias { name, vis, ty } => {
+        Item::Alias { doc, name, vis, ty } => {
+            render_doc(doc, out, indent);
             let v = if vis.is_empty() { String::new() } else { format!("{vis} ") };
             let _ = writeln!(out, "{indent}{v}type {name} = {ty}");
         }
-        Item::Const { name, vis, ty, value } => {
+        Item::Const { doc, name, vis, ty, value } => {
+            render_doc(doc, out, indent);
             let v = if vis.is_empty() { String::new() } else { format!("{vis} ") };
             match value {
                 Some(val) => {
@@ -944,7 +1037,8 @@ fn render_item(item: &Item, out: &mut String, indent: &str) {
                 }
             }
         }
-        Item::Impl { of, generics, ty, fns, consts } => {
+        Item::Impl { doc, of, generics, ty, fns, consts } => {
+            render_doc(doc, out, indent);
             let of = of.as_ref().map_or(String::new(), |t| format!("{t} for "));
             let params = if generics.is_empty() { String::new() } else { format!("[{}]", generics.join(", ")) };
             let _ = writeln!(out, "{indent}impl{params} {of}{ty}");
@@ -952,18 +1046,25 @@ fn render_item(item: &Item, out: &mut String, indent: &str) {
                 render_item(c, out, &format!("{indent}  "));
             }
             for f in fns {
-                let _ = writeln!(out, "{indent}  {}", f.signature);
+                render_fn(f, out, &format!("{indent}  "));
             }
         }
         Item::Flow(f) => {
+            render_doc(&f.doc, out, indent);
+            render_export(f.export, out, indent);
             let v = if f.vis.is_empty() { String::new() } else { format!("{} ", f.vis) };
             let _ = writeln!(out, "{indent}{v}flow {}(", f.name);
             for i in &f.inputs {
+                render_doc(&i.doc, out, &format!("{indent}  "));
                 if let Some(p) = &i.param {
                     let _ = writeln!(out, "{indent}  @param({})", p.shown.join(", "));
                 }
                 let ty = if i.parens { format!("({})", i.ty) } else { i.ty.clone() };
-                let _ = writeln!(out, "{indent}  {}: {ty} at {},", i.name, i.clock);
+                let _ = write!(out, "{indent}  {}: {ty} at {},", i.name, i.clock);
+                if let Some(event) = i.event {
+                    let _ = write!(out, "  // event {event}");
+                }
+                out.push('\n');
             }
             let _ = writeln!(out, "{indent}) -> {} at {}", f.out, f.out_clock);
             if let Some(note) = &f.boundary_note {
@@ -982,6 +1083,7 @@ pub fn render_text(iface: &Interface) -> String {
     let _ = writeln!(out, "package {}", iface.package);
     for m in &iface.modules {
         let _ = writeln!(out, "\nmodule {}", if m.path.is_empty() { "(root)" } else { &m.path });
+        render_doc(&m.doc, &mut out, "");
         for item in &m.items {
             out.push('\n');
             render_item(item, &mut out, "");

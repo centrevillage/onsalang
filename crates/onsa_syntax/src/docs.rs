@@ -144,7 +144,7 @@ fn takes_doc(cst: &Cst, owner: NodeId) -> bool {
 /// The doc comments of the declaration of the node `n` (an `Item`, a
 /// `Field`, a `Variant` or a `Param`: the `///` of its `Docs`), or of the
 /// module when `n` is the root (the `//!` of its `ModuleDocs`), in order.
-pub(crate) fn doc_comments(cst: &Cst, n: NodeId) -> Vec<TokenIdx> {
+pub fn doc_comments(cst: &Cst, n: NodeId) -> Vec<TokenIdx> {
     let (holder, kind) = match n == cst.root() {
         true => (NodeKind::ModuleDocs, TokenKind::ModuleDoc),
         false => (NodeKind::Docs, TokenKind::DocComment),
@@ -159,11 +159,11 @@ pub(crate) fn doc_comments(cst: &Cst, n: NodeId) -> Vec<TokenIdx> {
 
 /// The doc comments of the declarations in the node `n` and below, in the
 /// order of the source, each with the declaration it documents: its number
-/// among the declarations there (the nodes of [`may_take_doc`], in the order
+/// among the declarations there (the nodes of `may_take_doc`, in the order
 /// of the source). The check of `onsa fmt` compares them (a doc comment that
 /// moves to another declaration documents another one, `spec/tools.md`
 /// §3.5).
-pub(crate) fn documented(cst: &Cst, n: NodeId) -> Vec<(usize, TokenIdx)> {
+pub fn documented(cst: &Cst, n: NodeId) -> Vec<(usize, TokenIdx)> {
     let (mut out, mut stack, mut number) = (Vec::new(), vec![n], 0);
     while let Some(d) = stack.pop() {
         if may_take_doc(cst.kind(d)) {

@@ -12,6 +12,7 @@ pub fn half_of_top() -> U8
 
 module main
 
+@export
 pub flow gain(
   x: F32 at sample,
   @param(min: -60.0, max: 12.0, default: -30.0, step: 0.5, unit: "dB")
@@ -35,6 +36,7 @@ pub flow gain(
   pub rt fn gain.process_inplace(inout s: gain.State, params: gain.Params, inout output: Span[F32])
   pub fn gain.render(params: gain.Params, input: Span[F32], sample_rate: F32) -> gain.Rendered uses {Alloc}
 
+@export
 pub flow wide(
   x: F64 at sample,
   @param(min: 0.5, max: 2.0, default: 1.0)

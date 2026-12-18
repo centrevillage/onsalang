@@ -57,6 +57,7 @@ use serde::{Deserialize, Serialize};
 use crate::ast::Ast;
 
 pub use cst::Cst;
+pub use docs::{doc_comments, documented};
 pub use dump::dump;
 pub use edits::in_literal;
 pub use fmt::format;
