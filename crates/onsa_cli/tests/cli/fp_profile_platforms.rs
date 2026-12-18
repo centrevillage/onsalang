@@ -14,6 +14,9 @@ const X86_ARM: [&str; 5] = [
     "arm64-apple-darwin",
 ];
 
+/// The Thumb triples with no FPU (S-1401), where `strict-ftz` is an E0200 (the case `e0200_target_fp_strict_ftz_no_fpu_arm`); `thumbv7em-none-eabihf` is not one.
+const NO_FPU_ARM: [&str; 3] = ["thumbv6m-none-eabi", "thumbv7m-none-eabi", "thumbv8m.base-none-eabi"];
+
 /// A package whose target `t` (a C source) has `platform` and `fp` (line 9, the value at column 6, when it is given).
 fn package_of(platform: &str, fp: &str) -> Dir {
     let target = format!("\n[targets.t]\nkind = \"source\"\nlang = \"c\"\nplatform = \"{platform}\"\n{fp}");
@@ -50,5 +53,14 @@ fn strict_is_accepted_for_every_platform() {
 fn strict_ftz_is_accepted_for_x86_and_arm() {
     for p in X86_ARM {
         built(&package_of(p, "fp = \"strict-ftz\"\n"), "t");
+    }
+}
+
+/// §15.5, S-1401: `strict` (written, and the default) has no such limit: the Thumb triples with no FPU build.
+#[test]
+fn strict_is_accepted_for_a_thumb_with_no_fpu() {
+    for p in NO_FPU_ARM {
+        built(&package_of(p, "fp = \"strict\"\n"), "t");
+        built(&package_of(p, ""), "t");
     }
 }

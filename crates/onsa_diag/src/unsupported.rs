@@ -180,8 +180,8 @@ features! {
     ManifestBind: Manifest, "`bind` in a target", None;
     /// `{}`: the value. R-166, §12.5.
     ManifestMainFrame: Manifest, "`main_frame = \"{}\"` (only `stack`)", None;
-    /// `{}`: the architecture (§15.5).
-    ManifestFp: Manifest, "`fp = \"strict-ftz\"` on `{}` (x86 and ARM only)", None;
+    /// `{}`: the platform (§15.5).
+    ManifestFp: Manifest, "`fp = \"strict-ftz\"` on `{}`", None;
     /// `{}`: the value (S-824); its note, what this version knows, is the driver's.
     ManifestPlatform: Manifest, "the platform `\"{}\"`", None;
     /// `{}`: the kind; `{}`: the platform (§15.3, S-161).

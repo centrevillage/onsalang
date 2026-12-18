@@ -241,7 +241,18 @@ fn c_words(mut code: &str) -> Vec<&str> {
         } else if let Some(comment) = code.strip_prefix("//") {
             code = comment.split_once('\n').map_or("", |(_, rest)| rest);
         } else if let Some(string) = code.strip_prefix('"') {
-            code = string.split_once('"').unwrap().1;
+            // The #error for an ARM FPU quotes the value of `fp` inside the string.
+            let mut chars = string.chars();
+            loop {
+                match chars.next().unwrap() {
+                    '"' => break,
+                    '\\' => {
+                        chars.next().unwrap();
+                    }
+                    _ => {}
+                }
+            }
+            code = chars.as_str();
         } else {
             let n = code.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
             if n == 0 {

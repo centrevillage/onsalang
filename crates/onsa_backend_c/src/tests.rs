@@ -204,6 +204,54 @@ fn f32_ops_are_wrapped_and_f64_are_not() {
     assert!(c.contains("return (x + y);"), "{c}");
 }
 
+/// §15.5, S-157: check the selectors before the host preprocessor expands them.
+#[test]
+fn strict_ftz_selects_software_f64_operations() {
+    use FloatKind::{F32, F64};
+    use onsa_core::prim::Prim;
+
+    let (f, d) = (Types::float(F32), Types::float(F64));
+    let (x, y, z) = (|| local(0, d), || local(1, d), || local(2, f));
+    let round = |from, to, expr| {
+        let args = vec![Arg { mode: Mode::Borrow, expr }];
+        e(Types::float(to), ExprKind::Prim { prim: Prim::FloatToFloat { from, to }, args })
+    };
+    let cmp = |op, a, b| e(Types::BOOL, ExprKind::Cmp { op, lhs: Box::new(a), rhs: Box::new(b) });
+    let mut m = one_fn(d, e(d, ExprKind::Cast(Box::new(z()))), vec![]);
+    m.fns[0].locals.push(Local::value("z", f));
+    let stmts = &mut m.fns[0].body.as_mut().unwrap().stmts;
+    let mut push = |kind| stmts.push(Stmt { span: sp(), kind });
+    push(StmtKind::Let(LocalId(2), round(F64, F32, x())));
+    push(StmtKind::If(cmp(CmpOp::Lt, x(), y()), Block::default(), Block::default()));
+    push(StmtKind::Expr(cmp(CmpOp::Lt, z(), lit_f32(1.0))));
+    for op in [CmpOp::Le, CmpOp::Gt, CmpOp::Ge, CmpOp::Eq, CmpOp::Ne] {
+        push(StmtKind::Expr(cmp(op, x(), y())));
+    }
+    for op in [BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div] {
+        push(StmtKind::Expr(binary(op, Overflow::Checked, d, x(), y())));
+        push(StmtKind::Expr(binary(op, Overflow::Checked, f, z(), z())));
+    }
+    for v in [round(F32, F64, z()), round(F32, F32, z()), round(F64, F64, y())] {
+        push(StmtKind::Expr(v));
+    }
+
+    let strict = emit_fn(&m);
+    for name in ["ONSA__F64_", "ONSA__F2D", "ONSA__D2F"] {
+        assert!(!strict.contains(name), "{strict}");
+    }
+    let opts = EmitOptions { prefix: Some("t_".into()), fp_ftz: true, ..Default::default() };
+    let c = emit(&m, &[0], Default::default(), &opts).unwrap().source;
+    for op in ["ADD", "SUB", "MUL", "DIV"] {
+        assert!(c.contains(&format!("ONSA__F64_{op}(x, y)")), "{c}");
+    }
+    for op in ["<", "<=", ">", ">=", "==", "!="] {
+        assert!(c.contains(&format!("ONSA__F64_INPUT(x) {op} ONSA__F64_INPUT(y)")), "{c}");
+    }
+    assert_eq!(c.matches("ONSA__F64_").count(), 4 + 2 * 6, "{c}");
+    assert_eq!(c.matches("ONSA__F2D(").count(), 2, "{c}"); // as and round_from
+    assert_eq!(c.matches("ONSA__D2F(").count(), 1, "{c}");
+}
+
 #[test]
 fn deep_c_expressions_stay_within_bracket_limits() {
     use onsa_core::prim::{MathFn, Prim};

@@ -15,6 +15,20 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         Ok(whole(self.condition(e)?))
     }
 
+    /// Both `as` and `round_from` can widen F32 to a software double (§15.5).
+    pub(super) fn cast(&mut self, from: CTy, to: CTy, v: &str) -> String {
+        if self.cx.opts.fp_ftz {
+            let (f32, f64) = (Types::float(FloatKind::F32), Types::float(FloatKind::F64));
+            if (from, to) == (f32, f64) {
+                return format!("ONSA__F2D({v})");
+            }
+            if (from, to) == (f64, f32) {
+                return format!("ONSA__D2F({v})");
+            }
+        }
+        format!("(({}){v})", self.cx.names.name(to))
+    }
+
     /// The text (as for a condition) and its depth as a whole operand.
     fn measured(&mut self, e: &Expr) -> R<((String, bool), usize)> {
         let mut wrapped = false;
@@ -80,17 +94,18 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let loc = self.loc(e.span);
                 Ok(match self.kind(e.ty) {
                     TyKind::Float(k) => {
-                        let s = match op {
-                            BinOp::Add => format!("{a} + {b}"),
-                            BinOp::Sub => format!("{a} - {b}"),
-                            BinOp::Mul => format!("{a} * {b}"),
-                            BinOp::Div => format!("{a} / {b}"),
+                        let (sign, name) = match op {
+                            BinOp::Add => ("+", "ADD"),
+                            BinOp::Sub => ("-", "SUB"),
+                            BinOp::Mul => ("*", "MUL"),
+                            BinOp::Div => ("/", "DIV"),
                             BinOp::Rem => return Ok(format!("{}({a}, {b})", math_name(MathFn::Fmod, *k))),
                             _ => return Err(internal("bitwise operator on a float")),
                         };
                         match k {
-                            FloatKind::F32 => format!("(float)({s})"),
-                            FloatKind::F64 => format!("({s})"),
+                            FloatKind::F32 => format!("(float)({a} {sign} {b})"),
+                            FloatKind::F64 if self.cx.opts.fp_ftz => format!("ONSA__F64_{name}({a}, {b})"),
+                            FloatKind::F64 => format!("({a} {sign} {b})"),
                         }
                     }
                     TyKind::Int(k) => {
@@ -124,8 +139,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Cast(x) => {
                 let v = self.expr(x)?;
-                let tn = self.cx.names.name(e.ty);
-                Ok(format!("(({tn}){v})"))
+                Ok(self.cast(x.ty, e.ty, &v))
             }
             // A function of the unit, its address.
             ExprKind::FnRef(g) => Ok(self.cx.fn_name(*g).to_string()),
@@ -271,7 +285,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     CmpOp::Gt => ">",
                     CmpOp::Ge => ">=",
                 };
-                (format!("{} {c} {}", ops[0], ops[1]), true)
+                if self.cx.opts.fp_ftz && lhs.ty == Types::float(FloatKind::F64) {
+                    (format!("ONSA__F64_INPUT({}) {c} ONSA__F64_INPUT({})", ops[0], ops[1]), true)
+                } else {
+                    (format!("{} {c} {}", ops[0], ops[1]), true)
+                }
             }
             ExprKind::Logic { op, lhs, rhs } => {
                 let a = self.expr(lhs)?;

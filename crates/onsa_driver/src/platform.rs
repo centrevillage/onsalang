@@ -45,6 +45,8 @@ const ARCHS: &[(u32, FpArch, &[&str])] = &[
     (8, FpArch::Other, &["riscv64", "powerpc64", "mips64", "wasm64"]),
     (4, FpArch::X86, &["i686", "i586", "i386"]),
     (4, FpArch::Other, &["riscv32*", "xtensa"]),
+    // First match wins, so the FPU-less Thumb names must precede `thumbv*`.
+    (4, FpArch::Other, &["thumbv6m", "thumbv7m", "thumbv8m.base"]),
     (4, FpArch::Arm, &["arm", "armv*", "thumbv*"]),
     (4, FpArch::Other, &["wasm32", "mips", "powerpc"]),
 ];
@@ -115,7 +117,8 @@ pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> 
     Ok(Platform { is_host: triple == host, fp_arch, triple, arch, os, ptr_size, hosted, msvc, cflags })
 }
 
-/// Architectures with known FTZ/DAZ controls (§15.5).
+/// FTZ/DAZ controls by target triple (§15.5). Thumb targets known to lack
+/// an FPU fall under `Other`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FpArch {
     X86,

@@ -457,7 +457,10 @@ impl<'s> Reader<'s> {
                 else {
                     return;
                 };
-                Feature::ManifestFp.diagnostic(Stage::Manifest, self.span(fp.span.clone()), &[&t.arch])
+                Feature::ManifestFp.diagnostic(Stage::Manifest, self.span(fp.span.clone()), &[&p.value]).with_note(
+                    self.span(p.span.clone()),
+                    "cannot enable FTZ/DAZ on this platform; use `fp = \"strict\"`",
+                )
             }
         };
         self.report(true, d);

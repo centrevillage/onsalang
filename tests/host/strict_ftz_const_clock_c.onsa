@@ -1,0 +1,86 @@
+// onsa.toml
+// [package]
+// name = "strict_ftz_const_clock_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "sfc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// fp = "strict-ftz"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§15.5", "§11.3", "§6.6"]
+// # S-1405 (§15.5, §11.3, §6.6): a constant clock expression of a flow is evaluated as `strict`, and only a last value that is a subnormal is made
+// # zero; a `fn` computes at run time, where `TINY` is 0. By hand: F32 `1.0e-40` = 71362 * 2^-149 (1.0e-40 / 2^-149 = 71362.38, bits 0x000116C2); F32
+// # `1.0e10` = 9765625 * 2^10 is exact. The product is 696894531250 * 2^-139, 40 bits: 16 go, 696894531250 = 10633766 * 65536 + 42674, 42674 > 32768
+// # rounds up to 10633767 = 0xA24227, so V = bits 0x0DA24227 = 9.999946429168371e-31 (normal, so it stays) and 2 * V = 1.9999892858336742e-30.
+// [[test.host]]
+// name = "c: x + TINY * 1.0e10 in a flow is x + V"
+// target = "host"
+// flow = "strict_ftz_const_clock_c.clock_scaled"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 9.999946429168371e-31], status = 0, output = [9.999946429168371e-31, 1.9999892858336742e-30] },
+// ]
+// # In a `fn` it is 0 * 1.0e10 = +0.0.
+// [[test.host]]
+// name = "c: TINY * 1.0e10 in a fn is +0.0"
+// target = "host"
+// fn = "strict_ftz_const_clock_c.run_scaled"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 0.0 },
+// ]
+// # `TINY.to_bits()` is the bits of a value that is not made zero: 0x000116C2 = 71362 in a flow (`0.0.to_bits()` is 0), 0 in a fn.
+// [[test.host]]
+// name = "c: TINY.to_bits() in a flow is 71362"
+// target = "host"
+// flow = "strict_ftz_const_clock_c.clock_bits"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [0.0, 0.0], status = 0, output = [71362, 71362] },
+// ]
+// [[test.host]]
+// name = "c: TINY.to_bits() in a fn is 0"
+// target = "host"
+// fn = "strict_ftz_const_clock_c.run_bits"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = 0 },
+// ]
+// # A last value that is a subnormal is a zero of its sign (§15.5): `x + NEG_TINY` adds -0.0 (a kept -1.0e-40 would show), so -0.0 stays -0.0.
+// [[test.host]]
+// name = "c: a subnormal constant in a flow is -0.0"
+// target = "host"
+// flow = "strict_ftz_const_clock_c.clock_final"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [-0.0, 1.0], status = 0, output = [-0.0, 1.0] },
+// ]
+// [[test.host]]
+// name = "c: a subnormal constant in a fn is -0.0"
+// target = "host"
+// fn = "strict_ftz_const_clock_c.run_final"
+// steps = [
+//   { call = "fn", args = {}, status = 0, result = -0.0 },
+// ]
+
+const TINY: F32 = 1.0e-40
+const NEG_TINY: F32 = -1.0e-40
+
+@export
+pub flow clock_scaled(x: F32 at sample) -> F32 at sample { x + TINY * 1.0e10 }
+@export
+pub flow clock_bits(x: F32 at sample) -> U32 at sample { x.to_bits() | TINY.to_bits() }
+@export
+pub flow clock_final(x: F32 at sample) -> F32 at sample { x + NEG_TINY }
+@export
+pub fn run_scaled() -> F32 { TINY * 1.0e10 }
+@export
+pub fn run_bits() -> U32 { TINY.to_bits() }
+@export
+pub fn run_final() -> F32 { NEG_TINY }

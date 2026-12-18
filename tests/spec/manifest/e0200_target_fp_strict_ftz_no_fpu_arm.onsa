@@ -1,0 +1,31 @@
+// onsa.toml
+// [package]
+// name = "e0200_target_fp_strict_ftz_no_fpu_arm"
+// edition = "2026"
+//
+// [targets.a]
+// kind = "source"
+// lang = "c"
+// platform = "thumbv6m-none-eabi"
+// fp = "strict-ftz"                              #~ E0200 @9 [a]
+//
+// [targets.b]
+// kind = "source"
+// lang = "c"
+// platform = "thumbv7m-none-eabi"
+// fp = "strict-ftz"                              #~ E0200 @9 [b]
+//
+// [targets.c]
+// kind = "source"
+// lang = "c"
+// platform = "thumbv8m.base-none-eabi"
+// fp = "strict-ftz"                              #~ E0200 @9 [c]
+//
+// [test]
+// spec = ["§15.3", "§15.5"]
+// mode = "check"
+// fixes = 0
+
+// E0200: each Thumb triple with no FPU (`thumbv6m`, `thumbv7m`, `thumbv8m.base`) has its own report at the value of `fp` (§15.5, §18.1; S-1401, S-105)
+
+pub fn f() -> I32 { 1 }

@@ -43,9 +43,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let (f, t) = (int_tag(*from), int_tag(*to));
                 Ok(self.parts(e.ty, *to, |r| format!("onsa__narrow_{f}_{t}({}, &{r})", vs[0])))
             }
-            Prim::IntToFloat { to, .. } | Prim::FloatToFloat { to, .. } => {
+            Prim::IntToFloat { .. } | Prim::FloatToFloat { .. } => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("(({}){})", crate::names::float_c(*to), vs[0]))
+                Ok(self.cast(refs[0].ty, e.ty, &vs[0]))
             }
             Prim::TruncToInt { from, to, sat } => {
                 let vs = self.operands(&refs)?;

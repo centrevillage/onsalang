@@ -216,9 +216,8 @@ ONSA__INLINE void onsa__fp_restore(const onsa__fp_state* s) {
 #endif
 
 #elif defined(__arm__)
-// SPEC-GAP(S-1401): without an FPU, strict needs no register. Reject strict-ftz.
 #ifdef ONSA__FP_FTZ
-#error "Onsa: strict-ftz requires an ARM FPU"
+#error "Onsa: ARM FPU is not enabled for strict-ftz; pass -mcpu and -mfpu with -mfloat-abi=hard or -mfloat-abi=softfp, or use fp = \"strict\" (spec 15.5)"
 #endif
 typedef uint8_t onsa__fp_state;
 ONSA__INLINE void onsa__fp_save(onsa__fp_state* s) { (void)s; }
@@ -748,6 +747,92 @@ ONSA__INLINE double onsa__fmod_f64(double a, double b) {
 #endif
 }
 
+/* ---- software double on ARM with a single-precision FPU (spec §15.5) ---- */
+#ifdef ONSA__FP_FTZ
+#if defined(__arm__) && defined(__ARM_FP) && !(__ARM_FP & 8)
+#define ONSA__F64_SOFT 1
+#endif
+
+/* Raw bits: no floating-point operation (even a test for NaN). */
+ONSA__INLINE uint64_t onsa__raw_f64(double a) {
+  union { double v; uint64_t b; } x = { a };
+  return x.b;
+}
+ONSA__INLINE double onsa__soft_flush(double a) {
+  return onsa__from_bits_f64(onsa__raw_f64(a));
+}
+ONSA__INLINE double onsa__soft_f2d(float a) {
+  union { float v; uint32_t b; } x = { a };
+  return (double)onsa__from_bits_f32(x.b);
+}
+
+#define ONSA__F64_SIGN (UINT64_C(1) << 63)
+#define ONSA__F64_MIN (UINT64_C(1) << 52)
+ONSA__INLINE uint64_t onsa__mag_f64(double a) {
+  return onsa__raw_f64(a) & ~ONSA__F64_SIGN;
+}
+ONSA__INLINE double onsa__zero_f64(double a) {
+  return onsa__from_bits_f64(onsa__raw_f64(a) & ONSA__F64_SIGN);
+}
+ONSA__INLINE float onsa__soft_d2f(double a) {
+  /* Test before rounding. The biased exponent of FLT_MIN in F64 is 1023 - 126. */
+  return (float)(onsa__mag_f64(a) < 897 * ONSA__F64_MIN ? onsa__zero_f64(a) : a);
+}
+
+/* Only a product or quotient rounded to +/-MIN can hide a tiny result.
+ * Sums and differences this small are exact multiples of 2^-1074. */
+static ONSA__NOINLINE ONSA__UNUSED double onsa__mul_min(double r, double a, double b) {
+  /* The product of the 53-bit significands is within 2^52 of 2^104 or
+   * 2^105. Both boundaries have 64 low zero bits, so bit 63 of the low
+   * product is the sign of the difference from the boundary. */
+  uint64_t x = ONSA__F64_MIN | (onsa__raw_f64(a) & (ONSA__F64_MIN - 1));
+  uint64_t v = ONSA__F64_MIN | (onsa__raw_f64(b) & (ONSA__F64_MIN - 1));
+  return (x * v & ONSA__F64_SIGN) ? onsa__zero_f64(r) : r;
+}
+static ONSA__NOINLINE ONSA__UNUSED double onsa__div_min(double r, double a, double b) {
+  /* |a| * 2^1022 < |b|, by adding 1022 to the exponent of the normal input. */
+  return onsa__mag_f64(a) + 1022 * ONSA__F64_MIN < onsa__mag_f64(b) ? onsa__zero_f64(r) : r;
+}
+ONSA__INLINE double onsa__soft_mul(double a, double b) {
+  a = onsa__soft_flush(a);
+  b = onsa__soft_flush(b);
+  double r = a * b;
+  return onsa__mag_f64(r) == ONSA__F64_MIN ? onsa__mul_min(r, a, b) : onsa__soft_flush(r);
+}
+ONSA__INLINE double onsa__soft_div(double a, double b) {
+  a = onsa__soft_flush(a);
+  b = onsa__soft_flush(b);
+  double r = a / b;
+  return onsa__mag_f64(r) == ONSA__F64_MIN ? onsa__div_min(r, a, b) : onsa__soft_flush(r);
+}
+ONSA__INLINE double onsa__soft_add(double a, double b) {
+  return onsa__soft_flush(onsa__soft_flush(a) + onsa__soft_flush(b));
+}
+ONSA__INLINE double onsa__soft_sub(double a, double b) {
+  return onsa__soft_flush(onsa__soft_flush(a) - onsa__soft_flush(b));
+}
+#endif
+
+/* The emitter supplies whole operands, each evaluated once. Span addition
+ * uses the same selector, including in strict mode. */
+#ifdef ONSA__F64_SOFT
+#define ONSA__F64_ADD onsa__soft_add
+#define ONSA__F64_SUB onsa__soft_sub
+#define ONSA__F64_MUL onsa__soft_mul
+#define ONSA__F64_DIV onsa__soft_div
+#define ONSA__F64_INPUT onsa__soft_flush
+#define ONSA__F2D onsa__soft_f2d
+#define ONSA__D2F onsa__soft_d2f
+#else
+#define ONSA__F64_ADD(a, b) (a + b)
+#define ONSA__F64_SUB(a, b) (a - b)
+#define ONSA__F64_MUL(a, b) (a * b)
+#define ONSA__F64_DIV(a, b) (a / b)
+#define ONSA__F64_INPUT(a) (a)
+#define ONSA__F2D(a) ((double)a)
+#define ONSA__D2F(a) ((float)a)
+#endif
+
 /* ---- spans (spec §5.3, S-12) ----------------------------------------------
  * ONSA__DEFINE_SPAN(N, T) defines onsa__span_N { T* ptr; uint32_t len; } and
  * the sequence helpers over it. The generated file instantiates the element
@@ -787,7 +872,7 @@ ONSA__INLINE double onsa__fmod_f64(double a, double b) {
   ONSA__INLINE void onsa__add_from_##N(onsa__span_##N d, onsa__span_##N s, const char* f, uint32_t l) {       \
     uint32_t i;                                                                                           \
     if (d.len != s.len) onsa__panic(ONSA__MSG("span lengths differ"), f, l);                                \
-    for (i = 0; i < d.len; i++) d.ptr[i] = d.ptr[i] + s.ptr[i];                                           \
+    for (i = 0; i < d.len; i++) d.ptr[i] = ONSA__F64_ADD(d.ptr[i], s.ptr[i]);                             \
   }
 #define ONSA__DEFINE_SPAN_ADD_INT(N, IN)                                                                   \
   ONSA__INLINE void onsa__add_from_##N(onsa__span_##N d, onsa__span_##N s, const char* f, uint32_t l) {       \

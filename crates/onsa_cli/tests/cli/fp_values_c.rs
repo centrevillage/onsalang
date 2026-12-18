@@ -209,3 +209,53 @@ fn strict_ftz_keeps_the_value_that_is_only_moved_and_the_sign_bit_operations() {
 fn strict_ftz_makes_no_denormal_value_from_a_literal_a_const_or_from_bits() {
     assert_eq!(wrong(true, "made"), Vec::<String>::new());
 }
+
+/// §15.5, S-157: select the software path on the host, before any export sets FZ.
+/// The product m(1+u)(1-u) is just below m, the quotient (2-u)m/2
+/// and the narrowing of 0x1.ffffffp-127 are ties. All round to MIN.
+#[test]
+fn software_f64_flushes_before_rounding() {
+    let target = "\n[targets.t]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\nfp = \"strict-ftz\"\n";
+    let d = package("fp_soft", &manifest("fv", Some("fv_"), target), &[("main.onsa", SOURCE)]);
+    built(&d, "t");
+    let src = d.file(
+        "host.c",
+        r#"#define ONSA__F64_SOFT 1
+#include "fv_fv.c"
+int main(void) {
+  const double m = 0x1p-1022, tiny = 0x1p-1023;
+  for (int s = -1; s <= 1; s += 2) {
+    uint64_t z = s < 0 ? UINT64_C(0x8000000000000000) : 0;
+    uint32_t z32 = s < 0 ? UINT32_C(0x80000000) : 0;
+    uint64_t min = z | UINT64_C(0x0010000000000000);
+    if (onsa__bits_f64(ONSA__F64_MUL(s * 0x1.0000000000001p-1022, 0x1.ffffffffffffep-1)) != z) return 1;
+    if (onsa__bits_f64(ONSA__F64_MUL(m, s)) != min) return 2;
+    if (onsa__bits_f64(ONSA__F64_DIV(0x1.fffffffffffffp-1022, s * 2)) != z) return 3;
+    if (onsa__bits_f64(ONSA__F64_DIV(s * 2 * m, 2)) != min) return 4;
+    if (onsa__bits_f32(ONSA__D2F(s * 0x1.ffffffp-127)) != z32) return 5;
+    if (onsa__bits_f32(ONSA__D2F(s * 0x1p-126)) != (z32 | UINT32_C(0x00800000))) return 6;
+    if (onsa__bits_f64(ONSA__F64_ADD(s * 1.5 * m, -s * m)) != z) return 7;
+    if (onsa__bits_f64(ONSA__F64_SUB(s * 1.5 * m, s * m)) != z) return 8;
+    if (onsa__bits_f64(ONSA__F64_MUL(m, s * 0.5)) != z) return 9;
+    if (onsa__bits_f64(ONSA__F64_DIV(s * m, 2)) != z) return 10;
+    if (onsa__bits_f64(ONSA__F64_MUL(2, s * tiny)) != z) return 11;
+    if (onsa__bits_f64(ONSA__F64_DIV(s * tiny, 0.5)) != z) return 12;
+    if (onsa__bits_f64(ONSA__F64_ADD(s * tiny, s * m)) != min) return 13;
+    if (onsa__bits_f64(ONSA__F64_SUB(s * m, s * tiny)) != min) return 14;
+    if (onsa__bits_f64(ONSA__F2D(s * 0x1p-127f)) != z) return 15;
+    if (onsa__bits_f64(ONSA__F64_INPUT(s * tiny)) != z) return 16;
+  }
+  return 0;
+}
+"#,
+    );
+    let exe = d.path("host");
+    let made = Command::new("clang")
+        .args(["-std=c11", "-O2", "-ffp-contract=off", "-fno-fast-math", "-Wall", "-Wextra", "-pedantic", "-Werror"])
+        .args(["-I", &d.path("target/t"), &src, "-o", &exe, "-lm"])
+        .output()
+        .expect("compile the software F64 test");
+    assert!(made.status.success(), "clang: {}", String::from_utf8_lossy(&made.stderr));
+    let ran = Command::new(exe).output().expect("run the software F64 test");
+    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+}
