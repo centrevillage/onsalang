@@ -94,6 +94,8 @@ mod fmt_write;
 mod fn_bang_rule4_grid;
 mod fn_value_consts;
 mod foreign_candidates;
+mod fp_environment_c;
+mod fp_profile_platforms;
 mod gap_forms;
 mod generated_order;
 mod generated_type_requirement_notes;

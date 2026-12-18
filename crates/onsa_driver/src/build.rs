@@ -183,6 +183,7 @@ fn build_stages(
     let emit_opts = EmitOptions {
         package: loaded.name.clone(),
         prefix: prefix.map(str::to_owned),
+        fp_ftz: settings.fp_ftz,
         panic_messages: settings.panic_messages,
         hot_section: settings.hot_section.clone(),
         locate: Some(Box::new(move |span: onsa_diag::Span| {
@@ -311,6 +312,7 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
 pub struct TargetSettings {
     pub kind: String,
     pub platform: Platform,
+    pub fp_ftz: bool,
     pub panic: PanicMode,
     pub panic_messages: bool,
     pub provides_alloc: bool,
@@ -354,6 +356,7 @@ impl TargetSettings {
         Ok(TargetSettings {
             kind: t.kind.value.clone(),
             platform,
+            fp_ftz: text(&t.fp) == Some(crate::manifest::table::STRICT_FTZ),
             panic,
             panic_messages: t.panic_messages.as_ref().is_none_or(|b| b.value),
             bulk: memory.and_then(|m| m.bulk.as_ref()).is_some_and(|b| b.value),
@@ -496,6 +499,7 @@ const BAD: I32 = 1 / 0
             let settings = TargetSettings {
                 kind: "source".into(),
                 platform: platform(triple).unwrap(),
+                fp_ftz: false,
                 panic: PanicMode::Trap,
                 panic_messages: true,
                 provides_alloc: false,

@@ -323,11 +323,11 @@ fn u3_a_wrong_name_no_value_and_no_manifest_are_a_usage_error() {
     }
 }
 
-/// §15.3, §18.1, §18.2: `kind = "exe"` and `fp = "strict-ftz"` are an E0200 at the line of the value (`check` ends with 0); the E1103 of the edition
+/// §15.3, §15.5, §18.1, §18.2: `kind = "exe"` and `fp = "strict-ftz"` for a platform with no known register are an E0200 at the line of the value (`check` ends with 0); the E1103 of the edition
 /// and the E1104 of a target with no `platform` come in one report. Exit code 2, no size.
 #[test]
 fn u3_the_mistakes_of_the_manifest_and_of_the_target_are_reported_with_exit_code_2() {
-    let k = "[package]\nname = \"d\"\nedition = \"2026\"\n\n[targets.x]\nkind = \"exe\"\nplatform = \"host\"\n\n[targets.y]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\nfp = \"strict-ftz\"\n";
+    let k = "[package]\nname = \"d\"\nedition = \"2026\"\n\n[targets.x]\nkind = \"exe\"\nplatform = \"host\"\n\n[targets.y]\nkind = \"source\"\nlang = \"c\"\nplatform = \"riscv64-unknown-linux-gnu\"\nfp = \"strict-ftz\"\n";
     let t = "[package]\nname = \"d\"\nedition = \"2025\"\n\n[targets.t]\nkind = \"source\"\nlang = \"c\"\n";
     let e0200 = |at| vec![("E0200".to_string(), at)];
     let together = vec![("E1103".to_string(), 3), ("E1104".to_string(), 5)];

@@ -8,6 +8,7 @@
 pub struct Platform {
     pub triple: String,
     is_host: bool,
+    fp_arch: FpArch,
     pub arch: String,
     pub os: String,
     pub ptr_size: u32,
@@ -36,11 +37,16 @@ pub fn host_triple() -> String {
     format!("{arch}-{os}")
 }
 
-/// The architectures this version knows, with their pointer widths in
-/// bytes; a name ending in `*` is the head of a name (S-824).
-const ARCHS: &[(u32, &[&str])] = &[
-    (8, &["x86_64", "aarch64", "arm64", "riscv64", "powerpc64", "mips64", "wasm64"]),
-    (4, &["i686", "i586", "i386", "riscv32*", "xtensa", "arm", "armv*", "thumbv*", "wasm32", "mips", "powerpc"]),
+/// Pointer width in bytes and FP controls. A name ending in `*` is the
+/// head of a name (S-824). Keep the order of the diagnostic note.
+const ARCHS: &[(u32, FpArch, &[&str])] = &[
+    (8, FpArch::X86, &["x86_64"]),
+    (8, FpArch::Arm, &["aarch64", "arm64"]),
+    (8, FpArch::Other, &["riscv64", "powerpc64", "mips64", "wasm64"]),
+    (4, FpArch::X86, &["i686", "i586", "i386"]),
+    (4, FpArch::Other, &["riscv32*", "xtensa"]),
+    (4, FpArch::Arm, &["arm", "armv*", "thumbv*"]),
+    (4, FpArch::Other, &["wasm32", "mips", "powerpc"]),
 ];
 
 /// The operating systems this version knows: a word of the triple after its
@@ -56,7 +62,7 @@ fn word_is(word: &str, name: &str) -> bool {
 /// The note of a platform this version does not know (S-824): what
 /// [`platform`] knows.
 pub fn platforms_note() -> String {
-    let archs: Vec<String> = ARCHS.iter().flat_map(|(_, a)| a.iter()).map(|a| format!("`{a}`")).collect();
+    let archs: Vec<String> = ARCHS.iter().flat_map(|(_, _, a)| a.iter()).map(|a| format!("`{a}`")).collect();
     let systems: Vec<String> = SYSTEMS.iter().map(|(w, _)| format!("`{w}`")).collect();
     format!(
         "a platform is `\"host\"` or a target triple, read by its words between `-`: the first word is the \
@@ -80,7 +86,7 @@ pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> 
     }
     let (arch, words) = (parts[0].to_string(), &parts[1..]);
     let rest = words.join("-");
-    let Some(&(ptr_size, _)) = ARCHS.iter().find(|(_, a)| a.iter().any(|a| word_is(&arch, a))) else {
+    let Some(&(ptr_size, fp_arch, _)) = ARCHS.iter().find(|(_, _, a)| a.iter().any(|a| word_is(&arch, a))) else {
         return Err(format!("unknown architecture `{arch}` in `{triple}`"));
     };
     let hosted = !words.contains(&"none");
@@ -106,10 +112,22 @@ pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> 
     if thumb && rest.ends_with("hf") {
         cflags.push("-mfloat-abi=hard".into());
     }
-    Ok(Platform { is_host: triple == host, triple, arch, os, ptr_size, hosted, msvc, cflags })
+    Ok(Platform { is_host: triple == host, fp_arch, triple, arch, os, ptr_size, hosted, msvc, cflags })
+}
+
+/// Architectures with known FTZ/DAZ controls (§15.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FpArch {
+    X86,
+    Arm,
+    Other,
 }
 
 impl Platform {
+    pub fn fp_arch(&self) -> FpArch {
+        self.fp_arch
+    }
+
     /// The compiler runs on this platform (so `cc` can build for it): its
     /// triple is the host's, letter for letter (§15.3, S-837).
     pub fn is_host(&self) -> bool {

@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::PanicMode;
 use onsa_core::export::{ApiName::*, ExportPlan};
 use onsa_core::prim::{FLOATS, MathFn};
 use onsa_core::{CTy, ConstId, FloatKind, FnId, IntKind, Module, Reach, TyKind, TypeDefKind, TypeId};
@@ -13,6 +12,7 @@ const C_RESERVED: &[&str] = &[
     "main", "NULL", "NAN", "INFINITY",
     "math_errhandling", "errno", "size_t", "offsetof", "uintptr_t", "int8_t", "int16_t", "int32_t", "int64_t",
     "uint8_t", "uint16_t", "uint32_t", "uint64_t", "malloc", "free", "memcpy", "memmove", "memset",
+    "fenv_t", "feholdexcept", "fegetround", "fesetround", "fesetenv", "FE_TONEAREST",
     "longjmp", "setjmp", "jmp_buf", "isfinite", "isnan", "signbit", "abs",
     "INT8_C", "INT16_C", "INT32_C", "INT64_C", "UINT8_C", "UINT16_C", "UINT32_C", "UINT64_C",
     "INT8_MIN", "INT16_MIN", "INT32_MIN", "INT64_MIN", "INT8_MAX", "INT16_MAX", "INT32_MAX", "INT64_MAX",
@@ -229,13 +229,13 @@ impl<'m> Names<'m> {
             }
         }
 
-        // The twins called after setjmp (R-167), in the same scope.
+        // The twins called inside the FP environment (§15.5, R-167), in the same scope.
         let mut guarded_names = HashMap::new();
-        if plan.panic == PanicMode::Poison {
+        {
             let mut called: HashSet<_> = plan.fns.iter().map(|e| e.fn_).collect();
             for e in &plan.flows {
                 let f = &m.flows[e.flow].fns;
-                called.extend([f.init].into_iter().chain(f.process));
+                called.extend([f.init, f.reset].into_iter().chain(f.process));
             }
             for &f in reach.fns.iter().filter(|f| called.contains(f)) {
                 let base = format!("{}{}", fn_names[&f], crate::emit::GUARDED_SUFFIX);

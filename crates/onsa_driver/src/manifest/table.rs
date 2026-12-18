@@ -221,6 +221,7 @@ const SOURCE: &str = "source";
 /// host, an E0200 of the build (S-161).
 pub const TOOLCHAIN: &[&str] = &["exe", "clap", "vst3", "au", STATICLIB];
 const KINDS: &[&str] = &["exe", "clap", "vst3", "au", "wasm-worklet", STATICLIB, SOURCE];
+pub(crate) const STRICT_FTZ: &str = "strict-ftz";
 const FP_NOTE: &str = "a fn or a flow takes a relaxed profile with `@fp(relaxed)` (§15.5)";
 
 /// The rows of §15.3, table by table.
@@ -247,9 +248,7 @@ pub static ROWS: &[Row] = &[
         .with(OneOf(&["c", "js"], None))
         .need(Need::Target { kinds: &[SOURCE], or: None, build: false })
         .unsupported(Except(&["c"]), Feature::ManifestLang),
-    row(Table::Target, "fp", Field::Fp, Str, Yes)
-        .with(OneOf(&["strict", "strict-ftz"], Some(FP_NOTE)))
-        .unsupported(Except(&["strict"]), Feature::ManifestFp),
+    row(Table::Target, "fp", Field::Fp, Str, Yes).with(OneOf(&["strict", STRICT_FTZ], Some(FP_NOTE))),
     row(Table::Target, "provides", Field::Provides, Strs, Yes)
         .with(OneOf(EFFECTS, Some(EFFECTS_NOTE)))
         .unsupported(Except(&[ALLOC]), Feature::ManifestProvides),

@@ -223,7 +223,7 @@ impl<'s> Reader<'s> {
             build_diagnostics: Vec::new(),
         };
         if let Some(p) = &t.platform {
-            self.platform(&t.kind, p);
+            self.platform(&t.kind, p, t.fp.as_ref());
         }
         // Its keys and those of its tables are read: every diagnostic of its build is made.
         t.build_diagnostics = self.target.take();
@@ -437,7 +437,8 @@ impl<'s> Reader<'s> {
     /// not know (S-824); a known one other than the host for a kind of
     /// [`table::TOOLCHAIN`] the version supports, or MSVC on the host,
     /// at the kind (S-161, S-840).
-    fn platform(&self, kind: &Spanned<String>, p: &Spanned<String>) {
+    /// Only a supported platform can give an additional restriction on fp (§15.5).
+    fn platform(&self, kind: &Spanned<String>, p: &Spanned<String>, fp: Option<&Spanned<String>>) {
         let (k, kinds) = (kind.value.as_str(), row(Table::Target, Field::Kind).unsupported);
         let supported = matches!(kinds, Some((Unsupported::Except(vs), _)) if vs.contains(&k));
         let host = self.host;
@@ -451,7 +452,13 @@ impl<'s> Reader<'s> {
             Ok(t) if t.msvc && k == table::STATICLIB => {
                 Feature::ManifestMsvc.diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[])
             }
-            Ok(_) => return,
+            Ok(t) => {
+                let Some(fp) = fp.filter(|fp| fp.value == table::STRICT_FTZ && t.fp_arch() == crate::FpArch::Other)
+                else {
+                    return;
+                };
+                Feature::ManifestFp.diagnostic(Stage::Manifest, self.span(fp.span.clone()), &[&t.arch])
+            }
         };
         self.report(true, d);
     }
@@ -1171,7 +1178,7 @@ mod tests {
     #[test]
     fn the_unsupported_values_of_a_target_are_e0200s_of_its_build() {
         let text = "[package]\nname = \"a\"\nedition = \"2026\"\n\
-                    [targets.t]\nkind = \"exe\"\nplatform = \"host\"\nlang = \"js\"\nfp = \"strict-ftz\"\n\
+                    [targets.t]\nkind = \"exe\"\nplatform = \"aarch64-apple-darwin\"\nlang = \"js\"\nfp = \"strict-ftz\"\n\
                     provides = [\"Alloc\", \"Fs\", \"Io\"]\nmain_frame = \"static\"\n\
                     memory = { bulk = true, fast_budget = 0, bulk_budget = -1 }\nbind.\"a.b\" = \"c\"\n\
                     [targets.u]\nkind = \"clap\"\nplatform = \"host\"\n[targets.u.bind]\nm = \"n\"\n\
@@ -1180,7 +1187,7 @@ mod tests {
                     [targets.e]\nkind = \"dll\"\nplatform = \"host\"\nfp = \"ftz\"\nprovides = [1]\nmain_frame = 2\n\
                     memory = { bulk = \"y\", fast_budget = \"z\" }\n";
         // `"Io"` is not an effect of §8.2: an E1103 only (S-831 A4).
-        let t = ["\"exe\"", "\"js\"", "\"strict-ftz\"", "\"Fs\"", "\"static\"", "bind"];
+        let t = ["\"exe\"", "\"js\"", "\"Fs\"", "\"static\"", "bind"];
         assert_eq!(built(text, "t"), t.map(|v| (Code::E0200, v)));
         assert_eq!(built(text, "u"), [(Code::E0200, "\"clap\""), (Code::E0200, "bind")]);
         assert_eq!(built(text, "d"), []);

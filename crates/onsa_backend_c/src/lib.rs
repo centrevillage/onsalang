@@ -119,6 +119,8 @@ pub struct EmitOptions {
     /// The C prefix of the exported names (`[export] prefix`, §14.2): none
     /// in a build without exports, which reads no prefix ([`Self::prefix`]).
     pub prefix: Option<String>,
+    /// Flush subnormals at exported entries (`strict-ftz`, §15.5).
+    pub fp_ftz: bool,
     /// `panic_messages = false` strips the message strings (spec §9.2).
     pub panic_messages: bool,
     /// The section for constants marked `@mem(hot)` (§12.4).
@@ -135,6 +137,7 @@ impl Default for EmitOptions {
         EmitOptions {
             package: "onsa".into(),
             prefix: None,
+            fp_ftz: false,
             panic_messages: true,
             hot_section: None,
             locate: None,
@@ -162,6 +165,7 @@ impl std::fmt::Debug for EmitOptions {
         f.debug_struct("EmitOptions")
             .field("package", &self.package)
             .field("prefix", &self.prefix)
+            .field("fp_ftz", &self.fp_ftz)
             .field("panic_messages", &self.panic_messages)
             .field("hot_section", &self.hot_section)
             .field("cflags", &self.cflags)

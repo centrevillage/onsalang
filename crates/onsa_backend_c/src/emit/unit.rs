@@ -103,6 +103,9 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         crate::INTERNAL_HEADER_NAME
     );
     let _ = writeln!(out, "#define {}", crate::panic_define(plan.panic));
+    if opts.fp_ftz {
+        let _ = writeln!(out, "#define ONSA__FP_FTZ 1");
+    }
     if !opts.panic_messages {
         let _ = writeln!(out, "#define ONSA__MSG(s) \"\"");
     }
@@ -247,7 +250,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         }
     }
     if !twins.is_empty() {
-        let _ = writeln!(out, "/* ---- called after the setjmp of a wrapper, never inlined there (R-167) ---- */");
+        let _ = writeln!(out, "/* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */");
         out.push_str(&twins);
         out.push('\n');
     }

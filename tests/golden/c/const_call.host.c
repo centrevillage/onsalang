@@ -63,14 +63,28 @@ ONSA__INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa
   }
 }
 
+/* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */
+static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__init__guarded(const_call__scaled__State* out, float sample_rate) { const_call__scaled__init(out, sample_rate); }
+static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__reset__guarded(const_call__scaled__State* s) { const_call__scaled__reset(s); }
+static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__process__guarded(const_call__scaled__State* s, onsa__span_f32 input, onsa__span_f32 output) { const_call__scaled__process(s, input, output); }
+
 /* ---- export: const_call.scaled ---- */
 int const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate) {
   (void)bulk;
-  const_call__scaled__init(s, sample_rate);
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  const_call__scaled__init__guarded(s, sample_rate);
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 
-void const_call_scaled_reset(const_call_scaled* s) { if (!s->_initialized) return; const_call__scaled__reset(s); }
+void const_call_scaled_reset(const_call_scaled* s) {
+  if (!s->_initialized) return;
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  const_call__scaled__reset__guarded(s);
+  onsa__fp_leave(&onsa__fp);
+}
 
 int const_call_scaled_process(const_call_scaled* s, const float* input, float* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
@@ -85,7 +99,10 @@ int const_call_scaled_process(const_call_scaled* s, const float* input, float* o
       return 2;
     }
   }
-  const_call__scaled__process(s, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  const_call__scaled__process__guarded(s, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 

@@ -5,7 +5,7 @@
 //
 // [targets.t]
 // kind = "exe"                                   #~ E0200 [t]
-// platform = "host"
+// platform = "riscv64-unknown-linux-gnu"
 // fp = "strict-ftz"                              #~ E0200 [t]
 // provides = ["Fs"]                              #~ E0200 [t]
 // main_frame = "static"                          #~ E0200 [t]

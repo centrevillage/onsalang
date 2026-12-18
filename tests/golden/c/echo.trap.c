@@ -99,14 +99,28 @@ ONSA__INLINE void echo__echo____params_default(echo__echo__Params* out) {
   (*out) = ((echo__echo__Params){ .time = 0x1.333334p-2f, .feedback = 0x1p-1f });
 }
 
+/* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */
+static ONSA__NOINLINE ONSA__UNUSED void echo__echo__init__guarded(echo__echo__State* out, float sample_rate) { echo__echo__init(out, sample_rate); }
+static ONSA__NOINLINE ONSA__UNUSED void echo__echo__reset__guarded(echo__echo__State* s) { echo__echo__reset(s); }
+static ONSA__NOINLINE ONSA__UNUSED void echo__echo__process__guarded(echo__echo__State* s, const echo__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output) { echo__echo__process(s, params, input, output); }
+
 /* ---- export: echo.echo ---- */
 int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
   (void)bulk;
-  echo__echo__init(s, sample_rate);
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  echo__echo__init__guarded(s, sample_rate);
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 
-void echo_echo_reset(echo_echo* s) { if (!s->_initialized) return; echo__echo__reset(s); }
+void echo_echo_reset(echo_echo* s) {
+  if (!s->_initialized) return;
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  echo__echo__reset__guarded(s);
+  onsa__fp_leave(&onsa__fp);
+}
 
 void echo_echo_params_default(echo_echo_params* p) { echo__echo____params_default(p); }
 
@@ -123,7 +137,10 @@ int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float*
       return 2;
     }
   }
-  echo__echo__process(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  echo__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 

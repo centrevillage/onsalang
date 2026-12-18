@@ -148,6 +148,129 @@ typedef struct onsa__unit {
   uint8_t onsa__empty;
 } onsa__unit;
 
+/* ---- floating-point environment (§15.5, S-105, S-111) -------------------
+ * Select by the C compiler's target. Keep accrued flags on entry and restore
+ * them too on exit. ARM32 and x86 have a single control/status register. */
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+#include <xmmintrin.h>
+typedef uint32_t onsa__fp_state;
+ONSA__INLINE void onsa__fp_save(onsa__fp_state* s) {
+  *s = _mm_getcsr();
+  uint32_t x = (*s & ~0xe040u) | 0x1f80u; /* nearest, FTZ/DAZ off, all exceptions masked */
+#ifdef ONSA__FP_FTZ
+  x |= 0x8040u; /* FTZ and DAZ */
+#endif
+  if (x != *s) _mm_setcsr(x);
+}
+ONSA__INLINE void onsa__fp_restore(const onsa__fp_state* s) {
+  if (_mm_getcsr() != *s) _mm_setcsr(*s);
+}
+
+#elif defined(__aarch64__) || defined(_M_ARM64) || (defined(__arm__) && defined(__ARM_FP))
+/* RMode = nearest, traps disabled, FZ according to the profile. */
+#define ONSA__FP_ARM_CLEAR ((3u << 22) | 0x9f00u | (1u << 24))
+#ifdef ONSA__FP_FTZ
+#define ONSA__FP_ARM_FZ (1u << 24)
+#else
+#define ONSA__FP_ARM_FZ 0u
+#endif
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+#if defined(_MSC_VER)
+#include <intrin.h>
+#define ONSA__FPCR 0x5a20 /* S3_3_C4_C4_0 */
+#define ONSA__FPSR 0x5a21 /* S3_3_C4_C4_1 */
+#define ONSA__FP_READ(r, x) ((x) = (uint64_t)_ReadStatusReg(ONSA__##r))
+#define ONSA__FP_WRITE(r, x) _WriteStatusReg(ONSA__##r, (int64_t)(x))
+#else
+#define ONSA__FP_READ(r, x) __asm__ volatile("mrs %0, " #r : "=r"(x) :: "memory")
+#define ONSA__FP_WRITE(r, x) __asm__ volatile("msr " #r ", %0" :: "r"(x) : "memory")
+#endif
+typedef struct { uint64_t fpcr, fpsr; } onsa__fp_state;
+ONSA__INLINE void onsa__fp_save(onsa__fp_state* s) {
+  ONSA__FP_READ(FPCR, s->fpcr);
+  ONSA__FP_READ(FPSR, s->fpsr);
+  /* Clear FIZ and AH as well, for the standard handling of tiny results. */
+  uint64_t x = (s->fpcr & ~(uint64_t)(ONSA__FP_ARM_CLEAR | 3u)) | ONSA__FP_ARM_FZ;
+  if (x != s->fpcr) ONSA__FP_WRITE(FPCR, x);
+}
+ONSA__INLINE void onsa__fp_restore(const onsa__fp_state* s) {
+  uint64_t x;
+  ONSA__FP_READ(FPCR, x);
+  if (x != s->fpcr) ONSA__FP_WRITE(FPCR, s->fpcr);
+  ONSA__FP_READ(FPSR, x);
+  if (x != s->fpsr) ONSA__FP_WRITE(FPSR, s->fpsr);
+}
+#else
+typedef uint32_t onsa__fp_state;
+ONSA__INLINE void onsa__fp_save(onsa__fp_state* s) {
+  __asm__ volatile("vmrs %0, fpscr" : "=r"(*s) :: "memory");
+  uint32_t x = (*s & ~ONSA__FP_ARM_CLEAR) | ONSA__FP_ARM_FZ;
+  if (x != *s) __asm__ volatile("vmsr fpscr, %0" :: "r"(x) : "memory");
+}
+ONSA__INLINE void onsa__fp_restore(const onsa__fp_state* s) {
+  uint32_t x;
+  __asm__ volatile("vmrs %0, fpscr" : "=r"(x) :: "memory");
+  if (x != *s) __asm__ volatile("vmsr fpscr, %0" :: "r"(*s) : "memory");
+}
+#endif
+
+#elif defined(__arm__)
+// SPEC-GAP(S-1401): without an FPU, strict needs no register. Reject strict-ftz.
+#ifdef ONSA__FP_FTZ
+#error "Onsa: strict-ftz requires an ARM FPU"
+#endif
+typedef uint8_t onsa__fp_state;
+ONSA__INLINE void onsa__fp_save(onsa__fp_state* s) { (void)s; }
+ONSA__INLINE void onsa__fp_restore(const onsa__fp_state* s) { (void)s; }
+#else
+#ifdef ONSA__FP_FTZ
+#error "Onsa: strict-ftz requires x86 or ARM"
+#endif
+#include <fenv.h>
+typedef fenv_t onsa__fp_state;
+ONSA__INLINE void onsa__fp_save(onsa__fp_state* s) {
+  feholdexcept(s);
+  if (fegetround() != FE_TONEAREST) fesetround(FE_TONEAREST);
+}
+ONSA__INLINE void onsa__fp_restore(const onsa__fp_state* s) {
+  fesetenv(s);
+}
+#endif
+
+/* Even a noinline call can move across register accesses if the compiler
+ * sees that it is pure (unity builds, LTO). Tie its inputs and result to
+ * the environment changes. MSVC uses /fp:strict (§13.4). */
+#if defined(__GNUC__) || defined(__clang__)
+#define ONSA__FP_VALUE(x) __asm__ volatile("" : "+m"(x) : : "memory")
+#else
+#define ONSA__FP_VALUE(x) ((void)0)
+#endif
+
+typedef struct onsa__fpenv {
+  onsa__fp_state v;
+#ifdef ONSA_PANIC_HANDLER
+  struct onsa__fpenv* prev;
+#endif
+} onsa__fpenv;
+
+#ifdef ONSA_PANIC_HANDLER
+static ONSA__THREAD_LOCAL onsa__fpenv* onsa__fp_cur;
+#endif
+ONSA__INLINE void onsa__fp_enter(onsa__fpenv* s) {
+  onsa__fp_save(&s->v);
+#ifdef ONSA_PANIC_HANDLER
+  s->prev = onsa__fp_cur;
+  onsa__fp_cur = s;
+#endif
+}
+ONSA__INLINE void onsa__fp_leave(const onsa__fpenv* s) {
+  onsa__fp_restore(&s->v);
+#ifdef ONSA_PANIC_HANDLER
+  onsa__fp_cur = s->prev;
+#endif
+}
+
 /* ---- panic (spec §9.2) --------------------------------------------------- */
 #ifndef ONSA__MSG
 #define ONSA__MSG(s) s
@@ -156,6 +279,15 @@ typedef struct onsa__unit {
 #ifdef ONSA_PANIC_HANDLER
 void ONSA_PANIC_HANDLER(const char* msg, const char* file, uint32_t line);
 #endif
+
+ONSA__INLINE void onsa__panic_handler(const char* msg, const char* file, uint32_t line) {
+#ifdef ONSA_PANIC_HANDLER
+  if (onsa__fp_cur) onsa__fp_leave(onsa__fp_cur);
+  ONSA_PANIC_HANDLER(msg, file, line);
+#else
+  (void)msg; (void)file; (void)line;
+#endif
+}
 
 #if defined(ONSA__PANIC_POISON)
 /* poison (spec §9.2, T4-4): every export wrapper does `setjmp` into a
@@ -166,11 +298,7 @@ void ONSA_PANIC_HANDLER(const char* msg, const char* file, uint32_t line);
 #include <setjmp.h>
 static ONSA__THREAD_LOCAL jmp_buf* onsa__current_jmp ONSA__UNUSED = NULL;
 ONSA__NORETURN ONSA__INLINE void onsa__panic(const char* msg, const char* file, uint32_t line) {
-#ifdef ONSA_PANIC_HANDLER
-  ONSA_PANIC_HANDLER(msg, file, line);
-#else
-  (void)msg; (void)file; (void)line;
-#endif
+  onsa__panic_handler(msg, file, line);
   if (onsa__current_jmp) longjmp(*onsa__current_jmp, 1);
 #if defined(_MSC_VER) && !defined(__clang__)
   __debugbreak();
@@ -183,30 +311,18 @@ ONSA__NORETURN ONSA__INLINE void onsa__panic(const char* msg, const char* file, 
 #elif defined(ONSA__PANIC_RESET)
 ONSA__NORETURN void onsa_reset_hook(void); /* provided by the firmware */
 ONSA__NORETURN ONSA__INLINE void onsa__panic(const char* msg, const char* file, uint32_t line) {
-#ifdef ONSA_PANIC_HANDLER
-  ONSA_PANIC_HANDLER(msg, file, line);
-#else
-  (void)msg; (void)file; (void)line;
-#endif
+  onsa__panic_handler(msg, file, line);
   onsa_reset_hook();
 }
 #elif defined(ONSA__PANIC_HALT)
 ONSA__NORETURN ONSA__INLINE void onsa__panic(const char* msg, const char* file, uint32_t line) {
-#ifdef ONSA_PANIC_HANDLER
-  ONSA_PANIC_HANDLER(msg, file, line);
-#else
-  (void)msg; (void)file; (void)line;
-#endif
+  onsa__panic_handler(msg, file, line);
   for (;;) {
   }
 }
 #else /* ONSA__PANIC_TRAP (default) */
 ONSA__NORETURN ONSA__INLINE void onsa__panic(const char* msg, const char* file, uint32_t line) {
-#ifdef ONSA_PANIC_HANDLER
-  ONSA_PANIC_HANDLER(msg, file, line);
-#else
-  (void)msg; (void)file; (void)line;
-#endif
+  onsa__panic_handler(msg, file, line);
 #if defined(_MSC_VER) && !defined(__clang__)
   __debugbreak();
   for (;;) {

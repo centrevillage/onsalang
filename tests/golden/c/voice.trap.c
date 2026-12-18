@@ -295,14 +295,31 @@ ONSA__INLINE void voice__echo____params_default(voice__echo__Params* out) {
   (*out) = ((voice__echo__Params){ .time = 0x1.333334p-2f, .feedback = 0x1p-1f });
 }
 
+/* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */
+static ONSA__NOINLINE ONSA__UNUSED void voice__voice__init__guarded(voice__voice__State* out, float sample_rate) { voice__voice__init(out, sample_rate); }
+static ONSA__NOINLINE ONSA__UNUSED void voice__voice__reset__guarded(voice__voice__State* s) { voice__voice__reset(s); }
+static ONSA__NOINLINE ONSA__UNUSED void voice__voice__process__guarded(voice__voice__State* s, const voice__voice__Params* params, onsa__span_f32 output) { voice__voice__process(s, params, output); }
+static ONSA__NOINLINE ONSA__UNUSED void voice__echo__init__guarded(voice__echo__State* out, float sample_rate) { voice__echo__init(out, sample_rate); }
+static ONSA__NOINLINE ONSA__UNUSED void voice__echo__reset__guarded(voice__echo__State* s) { voice__echo__reset(s); }
+static ONSA__NOINLINE ONSA__UNUSED void voice__echo__process__guarded(voice__echo__State* s, const voice__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output) { voice__echo__process(s, params, input, output); }
+
 /* ---- export: voice.voice ---- */
 int voice_voice_init(voice_voice* s, void* bulk, float sample_rate) {
   (void)bulk;
-  voice__voice__init(s, sample_rate);
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  voice__voice__init__guarded(s, sample_rate);
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 
-void voice_voice_reset(voice_voice* s) { if (!s->_initialized) return; voice__voice__reset(s); }
+void voice_voice_reset(voice_voice* s) {
+  if (!s->_initialized) return;
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  voice__voice__reset__guarded(s);
+  onsa__fp_leave(&onsa__fp);
+}
 
 void voice_voice_params_default(voice_voice_params* p) { voice__voice____params_default(p); }
 
@@ -313,7 +330,10 @@ int voice_voice_process(voice_voice* s, const voice_voice_params* params, float*
     }
     return 1;
   }
-  voice__voice__process(s, params, onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  voice__voice__process__guarded(s, params, onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 
@@ -351,11 +371,20 @@ void voice_voice_free(voice_voice* s) {
 /* ---- export: voice.echo ---- */
 int voice_echo_init(voice_echo* s, void* bulk, float sample_rate) {
   (void)bulk;
-  voice__echo__init(s, sample_rate);
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  voice__echo__init__guarded(s, sample_rate);
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 
-void voice_echo_reset(voice_echo* s) { if (!s->_initialized) return; voice__echo__reset(s); }
+void voice_echo_reset(voice_echo* s) {
+  if (!s->_initialized) return;
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  voice__echo__reset__guarded(s);
+  onsa__fp_leave(&onsa__fp);
+}
 
 void voice_echo_params_default(voice_echo_params* p) { voice__echo____params_default(p); }
 
@@ -372,7 +401,10 @@ int voice_echo_process(voice_echo* s, const voice_echo_params* params, const flo
       return 2;
     }
   }
-  voice__echo__process(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  voice__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 

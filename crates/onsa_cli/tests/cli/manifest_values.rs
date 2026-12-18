@@ -227,7 +227,7 @@ fn runs_clean(tag: &str, manifest: &str, commands: &[&str]) {
 }
 
 /// §15.3, §18.1, S-154, S-597: a value that a closed list names and this version cannot build
-/// (every `kind` but `source`, `lang = "js"`, `fp = "strict-ftz"`, `main_frame = "static"`, the
+/// (every `kind` but `source`, `lang = "js"`, `fp = "strict-ftz"` for a riscv64 platform, `main_frame = "static"`, the
 /// panic modes) is not an error of the manifest's check: its E0200 is reported by the build of the
 /// target (U3), so `check` and `test` go on. The cases of `tests/spec/manifest/` cannot hold this
 /// form, because the runner builds every target of a case. The source here has an error too, so
@@ -239,7 +239,10 @@ fn values_the_lists_name_and_the_build_cannot_do_do_not_stop_check_and_test() {
         manifest.push_str(&target_with(&format!("t_{}", k.replace('-', "_")), ("kind", &format!("\"{k}\"")), ""));
     }
     manifest.push_str(&target_with("t_js", ("lang", "\"js\""), ""));
-    manifest.push_str(&target_with("t_ftz", ("fp", "\"strict-ftz\""), ""));
+    manifest.push_str(
+        &target_with("t_ftz", ("fp", "\"strict-ftz\""), "")
+            .replace("platform = \"host\"", "platform = \"riscv64-unknown-linux-gnu\""),
+    );
     manifest.push_str(&target_with("t_static", ("main_frame", "\"static\""), ""));
     for p in ["poison", "reset", "halt"] {
         manifest.push_str(&target_with(&format!("t_{p}"), ("panic", &format!("\"{p}\"")), ""));

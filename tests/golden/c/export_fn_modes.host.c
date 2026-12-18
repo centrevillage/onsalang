@@ -23,9 +23,20 @@ ONSA__INLINE uint32_t export_fn_modes__f(uint32_t x, uint32_t* y, onsa__span_f32
   return onsa__add_u32(g__t, w.len, "export_fn_modes.onsa", 23);
 }
 
+/* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */
+static ONSA__NOINLINE ONSA__UNUSED uint32_t export_fn_modes__f__guarded(uint32_t x, uint32_t* y, onsa__span_f32 z, onsa__span_u8 w, uint32_t n) { return export_fn_modes__f(x, y, z, w, n); }
+
 /* ---- export: export_fn_modes.f ---- */
 int g_f(uint32_t onsa__arg0, uint32_t* onsa__arg1, float* onsa__arg2, uint32_t onsa__arg2_len, const uint8_t* onsa__arg3, uint32_t onsa__arg3_len, uint32_t onsa__arg4, uint32_t* onsa__out) {
-  *onsa__out = export_fn_modes__f(onsa__arg0, onsa__arg1, onsa__span_f32_of((float*)onsa__arg2, onsa__arg2_len), onsa__span_u8_of((uint8_t*)onsa__arg3, onsa__arg3_len), onsa__arg4);
+  onsa__fpenv onsa__fp;
+  onsa__fp_enter(&onsa__fp);
+  ONSA__FP_VALUE(onsa__arg0);
+  ONSA__FP_VALUE(onsa__arg2_len);
+  ONSA__FP_VALUE(onsa__arg3_len);
+  ONSA__FP_VALUE(onsa__arg4);
+  *onsa__out = export_fn_modes__f__guarded(onsa__arg0, onsa__arg1, onsa__span_f32_of((float*)onsa__arg2, onsa__arg2_len), onsa__span_u8_of((uint8_t*)onsa__arg3, onsa__arg3_len), onsa__arg4);
+  ONSA__FP_VALUE(*onsa__out);
+  onsa__fp_leave(&onsa__fp);
   return 0;
 }
 

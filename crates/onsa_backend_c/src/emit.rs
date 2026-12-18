@@ -103,10 +103,10 @@ impl<'m> Cx<'m> {
         &self.names.fn_names[&f]
     }
 
-    /// What a `poison` wrapper calls after its `setjmp` for `f`: its guarded
-    /// twin (R-167); the function itself outside `poison`.
+    /// Keep the body inside the wrapper's FP environment and, for poison,
+    /// outside the frame that called setjmp (§15.5, R-167).
     pub fn after_setjmp(&self, f: FnId) -> &str {
-        self.names.guarded_names.get(&f).map_or_else(|| self.fn_name(f), String::as_str)
+        &self.names.guarded_names[&f]
     }
 
     /// Fields of a struct type.

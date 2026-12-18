@@ -6,14 +6,14 @@
 // [targets.t]
 // kind = "source"
 // lang = "c"
-// platform = "host"
+// platform = "riscv64-unknown-linux-gnu"
 // fp = "strict-ftz"                              #~ E0200 [t]
 //
 // [test]
-// spec = ["§15.3"]
+// spec = ["§15.3", "§15.5"]
 // mode = "check"
 // fixes = 0
 
-// E0200: `fp = "strict-ftz"` is not supported (`"strict"` is, §15.5), at the value (§15.3, §18.1; S-154, S-827)
+// E0200: `fp = "strict-ftz"` is an E0200 at the value when the architecture of `platform` is neither x86 nor ARM, the ones whose control registers the compiler knows (§15.5, §18.1; S-105, S-154, S-827)
 
 pub fn f() -> I32 { 1 }

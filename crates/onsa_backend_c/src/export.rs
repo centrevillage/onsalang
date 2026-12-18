@@ -335,6 +335,10 @@ fn overlap_checks(cx: &mut Cx, io: &ProcessIo) -> String {
     when_frames(&body, "  ")
 }
 
+// Save before setjmp so the saved environment is unchanged across longjmp.
+const FP_ENTER: &str = "  onsa__fpenv onsa__fp;\n  onsa__fp_enter(&onsa__fp);\n";
+const FP_LEAVE: &str = "onsa__fp_leave(&onsa__fp);";
+
 /// The wrappers of one exported flow in the translation unit.
 fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo) -> R<String> {
     let meta = &cx.m.flows[e.flow];
@@ -367,6 +371,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "  (void)bulk;");
         String::new()
     };
+    s.push_str(FP_ENTER);
     if cx.plan.panic == PanicMode::Poison {
         // The state is being built, so the wrapper's own jmp_buf catches the panic (T4-4).
         // The previous slot is restored on every exit so that a wrapper entered from an
@@ -377,6 +382,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         // regions of it, is zeroed (§14.2), `_initialized` stays false, 1 is returned.
         let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
         let _ = writeln!(s, "    onsa__current_jmp = onsa__prev;");
+        let _ = writeln!(s, "    {FP_LEAVE}");
         let _ = writeln!(s, "    memset(s, 0, sizeof(*s));");
         if let Some(b) = bulk {
             let _ = writeln!(s, "    memset(bulk, 0, sizeof({}));", cx.names.def(b));
@@ -384,16 +390,22 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
-        let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.after_setjmp(fns.init));
-        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
-    } else {
-        let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.fn_name(fns.init));
     }
+    let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.after_setjmp(fns.init));
+    if cx.plan.panic == PanicMode::Poison {
+        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
+    }
+    let _ = writeln!(s, "  {FP_LEAVE}");
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
 
     // reset
-    let _ = writeln!(s, "void {reset}({sym}* s) {{ if (!s->{initialized}) return; {}(s); }}\n", cx.fn_name(fns.reset));
+    let _ = writeln!(s, "void {reset}({sym}* s) {{");
+    let _ = writeln!(s, "  if (!s->{initialized}) return;");
+    s.push_str(FP_ENTER);
+    let _ = writeln!(s, "  {}(s);", cx.after_setjmp(fns.reset));
+    let _ = writeln!(s, "  {FP_LEAVE}");
+    let _ = writeln!(s, "}}\n");
 
     // params_default
     if let Some(pd) = fns.params_default {
@@ -417,6 +429,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         // SPEC-GAP(S-1393): pass the host's params directly. Bounds are metadata (§11.7).
         args.push("params".to_string());
     }
+    s.push_str(FP_ENTER);
     if cx.plan.panic == PanicMode::Poison {
         // T4-4 (spec §9.2): a panic inside `process` lands here; the outputs
         // are zeroed and the instance is poisoned until `reset`. The jmp_buf
@@ -427,6 +440,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
         let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
         let _ = writeln!(s, "    onsa__current_jmp = onsa__prev;");
+        let _ = writeln!(s, "    {FP_LEAVE}");
         s.push_str(&zero);
         let _ = writeln!(s, "    s->{poisoned} = true;");
         let _ = writeln!(s, "    return 1;");
@@ -440,6 +454,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     if cx.plan.panic == PanicMode::Poison {
         let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     }
+    let _ = writeln!(s, "  {FP_LEAVE}");
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
 
@@ -581,7 +596,8 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
     let mut proto = Vec::new();
     let mut def = Vec::new();
     let mut fwd = Vec::new();
-    let mut assign = String::new();
+    let mut inputs = String::new();
+    let mut result = None;
     for &arg in &c_args {
         let (ty, name, local) = match arg {
             FnCArg::Value(i) | FnCArg::InoutPtr(i) => {
@@ -604,10 +620,13 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
             }
             FnCArg::Out => {
                 let out = scope.claim("onsa__out".into(), None);
-                assign = format!("*{out} = ");
+                result = Some(format!("*{out}"));
                 (format!("{}*", ret.as_ref().unwrap()), header_name(&mut used, "out", false), out)
             }
         };
+        if matches!(arg, FnCArg::Value(_) | FnCArg::SpanLen(_)) {
+            let _ = writeln!(inputs, "  ONSA__FP_VALUE({local});");
+        }
         def.push(format!("{ty} {local}"));
         proto.push(if name.is_empty() { ty } else { format!("{ty} {name}") });
     }
@@ -618,19 +637,28 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
     let _ = writeln!(h, "{};", signature(proto));
     let fn_ = cx.m.fn_(f.fn_).name.clone();
     let mut s = format!("/* ---- export: {fn_} ---- */\n{} {{\n", signature(def));
+    s.push_str(FP_ENTER);
+    s.push_str(&inputs);
     let poison = cx.plan.panic == PanicMode::Poison;
     if poison {
         // Restore the outer wrapper's target on both exits (S-26).
         let _ = writeln!(s, "  jmp_buf onsa__jb;");
         let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
-        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{ onsa__current_jmp = onsa__prev; return 1; }}");
+        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{ onsa__current_jmp = onsa__prev; {FP_LEAVE} return 1; }}");
         let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
     }
     // A panic leaves via longjmp before the assignment (§9.2).
-    let _ = writeln!(s, "  {assign}{}({});", cx.after_setjmp(f.fn_), fwd.join(", "));
+    let call = format!("{}({})", cx.after_setjmp(f.fn_), fwd.join(", "));
+    if let Some(out) = result {
+        let _ = writeln!(s, "  {out} = {call};");
+        let _ = writeln!(s, "  ONSA__FP_VALUE({out});");
+    } else {
+        let _ = writeln!(s, "  {call};");
+    }
     if poison {
         let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     }
+    let _ = writeln!(s, "  {FP_LEAVE}");
     s.push_str("  return 0;\n}\n\n");
     (crate::FnApi { fn_, symbol: f.symbol.clone(), header: header.into(), params, c_args, ret }, s)
 }
