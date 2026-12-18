@@ -7,7 +7,7 @@ use onsa_diag::Span;
 use crate::numeric::{float_of, int_of, math_f32, math_f64, mismatch, trunc_to_int};
 use crate::place::ArgVal;
 use crate::value::{SpanRef, Value, int_value, slot, zero_array};
-use crate::{Interp, R, internal, panic};
+use crate::{FpMode, Interp, R, internal, panic};
 
 pub(super) enum Primitive {
     Value(Value),
@@ -32,9 +32,17 @@ impl<'m> Interp<'m> {
     }
 
     /// A depth panic belongs to the Onsa call, outside own_panic (S-1346).
-    pub(super) fn primitive(&self, prim: &Prim, args: &[Arg], vs: Vec<Value>, at: &Expr) -> R<Primitive> {
+    pub(super) fn primitive(&self, prim: &Prim, args: &[Arg], mut vs: Vec<Value>, at: &Expr) -> R<Primitive> {
         if let Prim::Math(mf, k) = prim {
-            return Ok(self.math(prim, *mf, *k, &vs, at.span));
+            if self.fp.get() == FpMode::Strict || *mf == MathFn::Abs {
+                return Ok(self.math(prim, *mf, *k, &vs, at.span));
+            }
+            vs.iter_mut().for_each(Value::flush);
+            let mut result = self.math(prim, *mf, *k, &vs, at.span);
+            if let Primitive::Value(v) = &mut result {
+                v.flush();
+            }
+            return Ok(result);
         }
         if sequence(prim, 0) || *prim == Prim::BufZeroed {
             return self.seq_prim(prim, args, vs, at).map(Primitive::Value);
@@ -94,13 +102,17 @@ impl<'m> Interp<'m> {
                 }
                 charge(dst.len)?;
                 let add = *prim == Prim::AddFrom;
+                let fp = self.fp.get();
                 let src_vals: Option<Vec<f32>> = self.with_f32_slice(&src, |xs| xs.to_vec());
                 if let Some(sv) = src_vals
                     && self
                         .with_f32_slice(&dst, |xs| {
                             for (d, s) in xs.iter_mut().zip(&sv) {
                                 if add {
-                                    *d += *s;
+                                    *d = match fp {
+                                        FpMode::Strict => *d + *s,
+                                        FpMode::Ftz(tiny) => tiny.binary32(BinOp::Add, *d, *s, |x, y| x + y),
+                                    };
                                 } else {
                                     *d = *s;
                                 }
@@ -172,9 +184,12 @@ impl<'m> Interp<'m> {
             Prim::FloatToFloat { from, to } => {
                 let [a] = args(prim, vs, span);
                 let x = float_of(a, *from, span);
-                Ok(match to {
-                    FloatKind::F32 => Value::F32(x as f32),
-                    FloatKind::F64 => Value::F64(x),
+                let fp = self.fp.get();
+                Ok(match (from, to) {
+                    (FloatKind::F64, FloatKind::F32) => Value::F32(fp.narrow(x)),
+                    (FloatKind::F32, FloatKind::F32) => Value::F32(fp.f32(x as f32)),
+                    (FloatKind::F32, FloatKind::F64) => Value::F64(fp.f32(x as f32) as f64),
+                    (FloatKind::F64, FloatKind::F64) => Value::F64(fp.f64(x)),
                 })
             }
             Prim::TruncToInt { from, to, sat } => {
@@ -193,8 +208,12 @@ impl<'m> Interp<'m> {
             Prim::FromBits(k) => {
                 let [a] = args(prim, vs, span);
                 Ok(match k {
-                    FloatKind::F32 => Value::F32(f32::from_bits(int_of(a, IntKind::U32, span) as u32)),
-                    FloatKind::F64 => Value::F64(f64::from_bits(int_of(a, IntKind::U64, span) as u64)),
+                    FloatKind::F32 => {
+                        Value::F32(self.fp.get().f32(f32::from_bits(int_of(a, IntKind::U32, span) as u32)))
+                    }
+                    FloatKind::F64 => {
+                        Value::F64(self.fp.get().f64(f64::from_bits(int_of(a, IntKind::U64, span) as u64)))
+                    }
                 })
             }
             Prim::Parts(op, k) => {

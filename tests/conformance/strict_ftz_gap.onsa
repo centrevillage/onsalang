@@ -1,0 +1,49 @@
+// onsa.toml
+// [package]
+// name = "strict_ftz_gap"
+// edition = "2026"
+//
+// [export]
+// prefix = "bg_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// fp = "strict-ftz"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "check"
+// spec = ["§15.5", "§13.4"]
+// conformance = true
+
+// Inspect the bits before DAZ can hide a missing flush. The pairs for add_from have normal operands and tiny differences of both signs.
+const SUBS: [F32; 3] = [1.0e-40, -1.0e-40, 5.0e-41]
+
+@export
+pub flow fb64b(x: F64 at sample) -> U64 at sample {
+  let n: U32 = prev~(^n) +% 1
+  F64.from_bits(0x000FFFFFFFFFFFF0 - (n as U64)).to_bits()
+}
+@export
+pub flow cbits(x: F32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^n) +% 1
+  SUBS[n % 3].to_bits()
+}
+rt fn addf2(a: F32, b: F32) -> F32 {
+  var buf: [F32; 1] = [a]
+  let src: [F32; 1] = [b]
+  buf.add_from!(src)
+  buf[0]
+}
+@export
+pub flow addfrom_tiny(x: F32 at sample) -> F32 at sample {
+  let one = x * 0.0 + 1.0
+  let n: U32 = prev~(^n) +% 1
+  addf2(A_ADD[n % 2] * one, B_ADD[n % 2] * one)
+}
+
+const A_ADD: [F32; 2] = [F32.from_bits(0x00800001), F32.from_bits(0x80800001)]
+const B_ADD: [F32; 2] = [F32.from_bits(0x80800000), F32.from_bits(0x00800000)]

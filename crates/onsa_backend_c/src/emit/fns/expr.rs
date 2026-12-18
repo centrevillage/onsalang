@@ -44,7 +44,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             return Ok(s);
         }
         match &e.kind {
-            ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
+            ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty), self.cx.opts.fp_ftz)),
             ExprKind::Const(c) => {
                 if matches!(self.cx.m.const_(*c).outcome(), Some(onsa_core::Outcome::Skipped)) {
                     // Only in an untaken branch. Keep projections valid C lvalues.

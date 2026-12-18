@@ -10,14 +10,13 @@ pub(super) fn inline_literal(cx: &Cx, c: ConstId) -> Option<String> {
         return None;
     }
     let Scalar(bits) = cx.m.values.node(cx.m.const_value(c)?) else { return None };
-    Some(scalar(cx.kind(def.ty), *bits))
+    Some(scalar(cx, cx.kind(def.ty), *bits))
 }
 
-fn scalar(kind: &TyKind, bits: u64) -> String {
+fn scalar(cx: &Cx, kind: &TyKind, bits: u64) -> String {
     match kind {
         TyKind::Int(k) => int_lit(*k, integer(*k, bits)),
-        TyKind::Float(FloatKind::F32) => f32_lit(f32::from_bits(bits as u32)),
-        TyKind::Float(FloatKind::F64) => f64_lit(f64::from_bits(bits)),
+        TyKind::Float(k) => float_lit(bits, *k, cx.opts.fp_ftz),
         TyKind::Bool => (bits != 0).to_string(),
         TyKind::Char => format!("UINT32_C({bits})"),
         TyKind::Unit => "{ 0 }".into(),
@@ -40,7 +39,7 @@ pub(crate) fn value_init(cx: &Cx, root: ValueId) -> String {
         }
         let node = values.node(v);
         match node {
-            Scalar(bits) => out.push_str(&scalar(kind, *bits)),
+            Scalar(bits) => out.push_str(&scalar(cx, kind, *bits)),
             Fn(f) => out.push_str(cx.fn_name(*f)),
             Scalars(_) => {
                 let TyKind::Array(el, n) = kind else { unreachable!() };
@@ -49,7 +48,7 @@ pub(crate) fn value_init(cx: &Cx, root: ValueId) -> String {
                     if j != 0 {
                         out.push_str(", ");
                     }
-                    out.push_str(&scalar(cx.kind(*el), values.scalar(v, j)));
+                    out.push_str(&scalar(cx, cx.kind(*el), values.scalar(v, j)));
                 }
                 out.push_str(" } }");
             }

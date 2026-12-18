@@ -1,0 +1,41 @@
+// onsa.toml
+// [package]
+// name = "strict_ftz_boundary"
+// edition = "2026"
+//
+// [export]
+// prefix = "sfb_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// fp = "strict-ftz"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§15.5", "§13.4"]
+// conformance = true
+
+// W10-05 U2/t (spec §15.5 "違うアーキテクチャの間では、最小の正規化数の境界の結果だけが違いうる", "小さすぎるかの判定のアーキテクチャのものを模倣し、同じアーキテクチャの C とビット一致する", S-156): the interpreter as the `strict-ftz` target of the
+// platform `host` and its C give the same bits at the boundary of the smallest normal number m, where a product is tiny before the rounding and rounds to m: m (1 + u) * (1 - u) = m (1 - u^2) (F32 and F64, and the negatives), and the F64 0x1.ffffffp-127 narrowed to F32
+// (a tie of the largest tiny number and m, to the even m). The bits differ between ARM (0) and x86 (m); the match is by the architecture of the platform. The inputs are normal numbers (and 0) only.
+
+const XS: [F32; 4] = [F32.from_bits(0x00800001), F32.from_bits(0x80800001), F32.from_bits(0x00800000), 0.0]
+const YS: [F64; 4] = [F64.from_bits(0x0010000000000001), F64.from_bits(0x8010000000000001), F64.from_bits(0x0010000000000000), 0.0]
+const NS: [F64; 3] = [F64.from_bits(0x380FFFFFF0000000), F64.from_bits(0xB80FFFFFF0000000), F64.from_bits(0x3800000000000000)]
+
+@export
+pub flow below_one(x: F32 at sample) -> F32 at sample { x * F32.from_bits(0x3F7FFFFE) }
+@export
+pub flow below_one64(x: F64 at sample) -> F64 at sample { x * F64.from_bits(0x3FEFFFFFFFFFFFFE) }
+@export
+pub flow narrowed(x: F64 at sample) -> F32 at sample { F32.round_from(x) }
+
+test "the flows run on the inputs; zero stays zero" {
+  assert below_one.render(XS, 8.0).out[3].to_bits() == 0
+  assert below_one64.render(YS, 8.0).out[3].to_bits() == 0
+  assert narrowed.render(NS, 8.0).out.len() == 3
+}

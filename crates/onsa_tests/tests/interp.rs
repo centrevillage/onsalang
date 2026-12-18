@@ -293,6 +293,23 @@ fn interp_api_calls_functions_directly() {
     });
 }
 
+/// §15.5: exp(-90) is positive and subnormal in F32. Only the interpreter
+/// promises to flush the result of a transcendental call (S-1347).
+#[test]
+fn ftz_flushes_transcendental_result() {
+    use onsa_interp::{FpMode, Tiny};
+
+    onsa_diag::stack::run(|| {
+        let (_, analyzed) =
+            load("use std.math.exp\nfn f(x: F32) -> F32 { exp(x) }\ntest \"bind exp\" { let _ = f(-90.0) }\n");
+        let module = onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Test).unwrap();
+        let interp = Interp::with_fp(&module, FpMode::Ftz(Tiny::Before));
+        let f = interp.fn_by_name("t.f").unwrap();
+        let result = interp.call(f, vec![Value::F32(-90.0)]).unwrap();
+        assert_eq!(result.as_f32().unwrap().to_bits(), 0);
+    });
+}
+
 /// W8-07 U6: the local of the result made field by field
 /// (`ResultBy::Fields`) is, at the entry, a state of fields not written: a
 /// read of a field not written is an internal error at the node that reads

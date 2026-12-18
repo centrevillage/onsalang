@@ -237,7 +237,7 @@ pub(super) fn restore(interp: &Interp, root: ValueId, at: onsa_diag::Span) -> Va
                 let TyKind::Array(e, n) = *m.tys.kind(ty) else { unreachable!() };
                 let bits = (0..n as usize).map(|i| table.scalar(v, i));
                 Value::Array(if e == Types::float(FloatKind::F32) {
-                    ArrayData::F32(bits.map(|b| f32::from_bits(b as u32)).collect())
+                    ArrayData::F32(bits.map(|b| interp.fp.get().f32(f32::from_bits(b as u32))).collect())
                 } else {
                     ArrayData::Any(bits.map(|b| scalar(e, b)).collect())
                 })

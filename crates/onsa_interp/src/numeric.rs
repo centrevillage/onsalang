@@ -7,7 +7,7 @@ use onsa_core::{BinOp, CmpOp, FloatKind, IntKind, Overflow, TyKind, UnOp};
 use onsa_diag::Span;
 
 use crate::value::{self, Value, clamp_int, int_value, wrap_int};
-use crate::{Interp, R, internal, panic};
+use crate::{FpMode, Interp, R, internal, panic};
 
 impl<'m> Interp<'m> {
     // ------------------------------------------------------------ numerics
@@ -37,25 +37,31 @@ impl<'m> Interp<'m> {
     pub(super) fn binary(&self, op: BinOp, overflow: Overflow, a: Value, b: Value, span: Span) -> R<Value> {
         match (&a, &b) {
             (Value::F32(x), Value::F32(y)) => {
-                let (x, y) = (*x, *y);
-                return Ok(Value::F32(match op {
+                let calc = move |x, y| match op {
                     BinOp::Add => x + y,
                     BinOp::Sub => x - y,
                     BinOp::Mul => x * y,
                     BinOp::Div => x / y,
                     BinOp::Rem => x % y,
                     _ => internal(span, "bit operation on a float"),
+                };
+                return Ok(Value::F32(match self.fp.get() {
+                    FpMode::Strict => calc(*x, *y),
+                    FpMode::Ftz(tiny) => tiny.binary32(op, *x, *y, calc),
                 }));
             }
             (Value::F64(x), Value::F64(y)) => {
-                let (x, y) = (*x, *y);
-                return Ok(Value::F64(match op {
+                let calc = move |x, y| match op {
                     BinOp::Add => x + y,
                     BinOp::Sub => x - y,
                     BinOp::Mul => x * y,
                     BinOp::Div => x / y,
                     BinOp::Rem => x % y,
                     _ => internal(span, "bit operation on a float"),
+                };
+                return Ok(Value::F64(match self.fp.get() {
+                    FpMode::Strict => calc(*x, *y),
+                    FpMode::Ftz(tiny) => tiny.binary64(op, *x, *y, calc),
                 }));
             }
             (Value::Bool(x), Value::Bool(y)) => {
@@ -99,8 +105,8 @@ impl<'m> Interp<'m> {
     pub(super) fn compare(&self, op: CmpOp, a: &Value, b: &Value, span: Span) -> R<bool> {
         use std::cmp::Ordering;
         let ord: Option<Ordering> = match (a, b) {
-            (Value::F32(x), Value::F32(y)) => x.partial_cmp(y),
-            (Value::F64(x), Value::F64(y)) => x.partial_cmp(y),
+            (Value::F32(x), Value::F32(y)) => self.fp.get().f32(*x).partial_cmp(&self.fp.get().f32(*y)),
+            (Value::F64(x), Value::F64(y)) => self.fp.get().f64(*x).partial_cmp(&self.fp.get().f64(*y)),
             (Value::Bool(x), Value::Bool(y)) => Some(x.cmp(y)),
             (Value::Char(x), Value::Char(y)) => Some(x.cmp(y)),
             (Value::Unit, Value::Unit) => Some(Ordering::Equal),
@@ -128,7 +134,8 @@ impl<'m> Interp<'m> {
                 let x = float_of(&v, *fk, span);
                 match (fk, k) {
                     (FloatKind::F32, FloatKind::F32) => Value::F32(x as f32),
-                    (_, FloatKind::F64) => Value::F64(x),
+                    (FloatKind::F32, FloatKind::F64) => Value::F64(self.fp.get().f32(x as f32) as f64),
+                    (FloatKind::F64, FloatKind::F64) => Value::F64(x),
                     (FloatKind::F64, FloatKind::F32) => {
                         internal(span, "the cast of an `F64` to `F32` loses information")
                     }

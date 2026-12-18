@@ -691,8 +691,6 @@ ONSA__INLINE double onsa__fmax_f64(double a, double b) {
  * so rint under the default FE_TONEAREST is exactly this. */
 ONSA__INLINE float onsa__round_f32(float x) { return rintf(x); }
 ONSA__INLINE double onsa__round_f64(double x) { return rint(x); }
-ONSA__INLINE float onsa__fmod_f32(float a, float b) { return fmodf(a, b); }
-ONSA__INLINE double onsa__fmod_f64(double a, double b) { return fmod(a, b); }
 /* `to_bits()` of a NaN is the positive quiet NaN (spec §3.4, S-106); the
  * values are the Core's, written above by the C backend. */
 ONSA__INLINE uint32_t onsa__bits_f32(float x) {
@@ -701,10 +699,19 @@ ONSA__INLINE uint32_t onsa__bits_f32(float x) {
   memcpy(&b, &x, 4);
   return b;
 }
+/* §15.5: from_bits and fmod can produce subnormals even with FTZ set.
+ * Keep just the sign when the exponent is zero. */
 ONSA__INLINE float onsa__from_bits_f32(uint32_t b) {
+#ifdef ONSA__FP_FTZ
+  union { uint32_t w; float f; } x;
+  if (!(b & UINT32_C(0x7f800000))) b &= UINT32_C(0x80000000);
+  x.w = b;
+  return x.f;
+#else
   float x;
   memcpy(&x, &b, 4);
   return x;
+#endif
 }
 ONSA__INLINE uint64_t onsa__bits_f64(double x) {
   uint64_t b;
@@ -713,9 +720,32 @@ ONSA__INLINE uint64_t onsa__bits_f64(double x) {
   return b;
 }
 ONSA__INLINE double onsa__from_bits_f64(uint64_t b) {
+#ifdef ONSA__FP_FTZ
+  union { uint64_t w; double f; } x;
+  if (!(b & UINT64_C(0x7ff0000000000000))) b &= UINT64_C(0x8000000000000000);
+  x.w = b;
+  return x.f;
+#else
   double x;
   memcpy(&x, &b, 8);
   return x;
+#endif
+}
+ONSA__INLINE float onsa__fmod_f32(float a, float b) {
+#ifdef ONSA__FP_FTZ
+  union { float f; uint32_t w; } x = { fmodf(a, b) };
+  return onsa__from_bits_f32(x.w);
+#else
+  return fmodf(a, b);
+#endif
+}
+ONSA__INLINE double onsa__fmod_f64(double a, double b) {
+#ifdef ONSA__FP_FTZ
+  union { double f; uint64_t w; } x = { fmod(a, b) };
+  return onsa__from_bits_f64(x.w);
+#else
+  return fmod(a, b);
+#endif
 }
 
 /* ---- spans (spec §5.3, S-12) ----------------------------------------------

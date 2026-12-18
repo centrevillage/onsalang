@@ -96,6 +96,7 @@ mod fn_value_consts;
 mod foreign_candidates;
 mod fp_environment_c;
 mod fp_profile_platforms;
+mod fp_values_c;
 mod gap_forms;
 mod generated_order;
 mod generated_type_requirement_notes;

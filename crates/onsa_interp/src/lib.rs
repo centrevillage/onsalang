@@ -25,6 +25,7 @@ mod calls;
 mod code;
 pub mod consts;
 mod exec;
+mod fp;
 mod numeric;
 mod place;
 mod prim;
@@ -38,6 +39,7 @@ use onsa_core::{Bounds, CTy, ConstId, FnId, Module, PanicOrigin, TyKind};
 use onsa_diag::{Diagnostic, Span};
 
 use calls::ConstState;
+pub use fp::{FpMode, Tiny};
 use place::{ArgVal, PlaceRef};
 pub use std_fns::unsupported;
 pub use value::{ArrayData, Proj, Slot, SpanRef, Value, show, show_as, slot, zero};
@@ -197,6 +199,7 @@ pub const VALUE_DEPTH_LIMIT: u32 = 1024;
 
 pub struct Interp<'m> {
     pub m: &'m Module,
+    fp: Cell<FpMode>,
     /// The kinds of the types of `m` ([`Interp::kind`]).
     kinds: &'m [TyKind],
     code: Vec<std::cell::OnceCell<Vec<code::Op<'m>>>>,
@@ -226,8 +229,13 @@ impl<'m> Interp<'m> {
     }
 
     pub fn new(m: &'m Module) -> Interp<'m> {
+        Self::with_fp(m, FpMode::Strict)
+    }
+
+    pub fn with_fp(m: &'m Module, fp: FpMode) -> Interp<'m> {
         Interp {
             m,
+            fp: Cell::new(fp),
             kinds: m.tys.kinds(),
             code: m.fns.iter().map(|_| std::cell::OnceCell::new()).collect(),
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),

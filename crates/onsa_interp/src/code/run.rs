@@ -6,7 +6,7 @@ use crate::numeric::{bool_of, int_kind_of, int_of};
 use crate::place::{Loc, PlaceRef};
 use crate::prim::Primitive;
 use crate::value::{Slot, int_value, slot};
-use crate::{Signal, internal};
+use crate::{FpMode, Signal, Tiny, internal};
 use onsa_core::{IntKind, LogicOp, TyKind};
 
 struct Range(Slot, IntKind, i128, i128);
@@ -20,7 +20,7 @@ struct Building<'m> {
 enum Mark<'m> {
     // Only a counted call has a callee to record. For a wrapper this
     // becomes the function its body calls, at the wrapper's site (S-1312).
-    Call { body: FnId, site: Span, callee: Option<FnId> },
+    Call { body: FnId, site: Span, callee: Option<FnId>, soft: Option<Tiny> },
     Loop(Loop, Option<Box<Range>>),
     Exits(usize),
     Build(Box<Building<'m>>),
@@ -413,6 +413,7 @@ impl<'i, 'm> Run<'i, 'm> {
 
     #[inline(always)]
     fn invoke(&mut self, op: &InvokeOp<'m>) -> R<()> {
+        let mut soft = None;
         let (g, base, site, indirect) = match *op {
             InvokeOp::Callable(s) => {
                 if !matches!(self.stack.last(), Some(A::Val(Value::Fn(_) | Value::Closure { .. }))) {
@@ -446,6 +447,9 @@ impl<'i, 'm> Run<'i, 'm> {
                         return Ok(());
                     }
                     Primitive::Soft(g, args) => {
+                        if let FpMode::Ftz(tiny) = self.it.fp.get() {
+                            soft = Some(tiny);
+                        }
                         self.stack.extend(args);
                         (g, base, e.span, false)
                     }
@@ -473,7 +477,11 @@ impl<'i, 'm> Run<'i, 'm> {
             Some(g)
         };
         let index = self.marks.len();
-        self.marks.push((base - usize::from(indirect), Mark::Call { body: g, site, callee }));
+        // The soft implementation runs in strict mode, including nested calls (§15.5).
+        if soft.is_some() {
+            self.it.fp.set(FpMode::Strict);
+        }
+        self.marks.push((base - usize::from(indirect), Mark::Call { body: g, site, callee, soft }));
         self.calls.push((self.code, self.pc, std::mem::replace(&mut self.frame, Frame::new(vec![])), index));
         self.code = self.it.code(g);
         self.frame = self.it.bind_params(g, self.stack.drain(base..))?;
@@ -510,7 +518,13 @@ impl<'i, 'm> Run<'i, 'm> {
                     Signal::Fail(_) => {}
                     _ => internal(b.expr.span, "a way out of the body of a `Build`"),
                 },
-                Mark::Call { body, site, callee } => {
+                Mark::Call { body, site, callee, soft } => {
+                    if let Some(tiny) = soft {
+                        self.it.fp.set(FpMode::Ftz(tiny));
+                        if let Signal::Return(v) = &mut signal {
+                            v.flush();
+                        }
+                    }
                     (self.code, self.pc, self.frame, _) = self.calls.pop().unwrap();
                     if callee.is_some() {
                         self.it.end_call();

@@ -28,7 +28,7 @@ use onsa_core::prim::Prim;
 use onsa_core::{CTy, Expr, ExprKind, FlowMeta, Module, TyKind, TypeDefKind, TypeId};
 use onsa_driver::BuildOutput;
 use onsa_interp::value::{int_value, zero_array};
-use onsa_interp::{ArrayData, Interp, Proj, SpanRef, Value, slot};
+use onsa_interp::{ArrayData, FpMode, Interp, Proj, SpanRef, Tiny, Value, slot};
 
 use crate::c::{self, Toolchain};
 use crate::capi;
@@ -41,6 +41,23 @@ const SAMPLE_RATE: f32 = 48000.0;
 
 /// The stimuli and the fixed values the harness feeds (the codec is [`crate::scalar`]).
 impl Scalar {
+    /// Only normal factors and signed zeros (§15.5, S-1400). Adjacent
+    /// channels pair MIN and its successor with factors just below one.
+    fn boundary(self, i: usize) -> Value {
+        macro_rules! sample {
+            ($f:ident) => {{
+                let m = $f::MIN_POSITIVE;
+                let u = $f::EPSILON;
+                [m, 1.0 - u / 2.0, m * (1.0 + u), 1.0 - u, -m, 0.0, -0.0][i % 7]
+            }};
+        }
+        match self {
+            Scalar::F32 => Value::F32(sample!(f32)),
+            Scalar::F64 => Value::F64(sample!(f64)),
+            _ => self.zero(),
+        }
+    }
+
     /// One: the value of an impulse.
     fn one(self) -> Value {
         match self {
@@ -196,6 +213,11 @@ impl Shape {
                 match k {
                     0 => v[0] = s.scalar.one(),
                     1 => {}
+                    STIMULI => {
+                        for (i, e) in v.iter_mut().enumerate() {
+                            *e = s.scalar.boundary(i + j as usize);
+                        }
+                    }
                     _ => {
                         let mut x: u32 = 12345 + j * 7919;
                         for e in v.iter_mut() {
@@ -310,7 +332,13 @@ fn same_panic(a: &Panic, b: &Panic) -> bool {
     a.at == b.at && (ka == kb || ka == PanicKind::Unknown || kb == PanicKind::Unknown)
 }
 
-fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<Value>>) -> Result<Run, String> {
+fn interp_run(
+    module: &Module,
+    meta: &FlowMeta,
+    shape: &Shape,
+    stimuli: Vec<Vec<Value>>,
+    fp: FpMode,
+) -> Result<Run, String> {
     // A case the interpreter cannot run is an error of the case (E0200,
     // S-224), found before any call where the entries of the flow reach it
     // (spec §15.2, S-242), as `onsa test` and the vectors find it.
@@ -326,7 +354,7 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
             .collect();
         return Err(format!("the interpreter of this version does not run the case: {}", found.join("; ")));
     }
-    let interp = Interp::new(module);
+    let interp = Interp::with_fp(module, fp);
     let fns = &meta.fns;
     let process = fns.process.ok_or("an exported flow with no `process`")?;
     let mut args = Vec::new();
@@ -627,6 +655,13 @@ pub fn run(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
 fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
     let module = &out.module;
     let mut outcome = Outcome::default();
+    let Some(mut fp) = out.settings.fp_mode() else {
+        outcome.problems.push(format!("unsupported strict-ftz target: {}", out.settings.platform.triple));
+        return outcome;
+    };
+    if t.runner == c::Runner::Rosetta && fp != FpMode::Strict {
+        fp = FpMode::Ftz(Tiny::After);
+    }
     for api in &out.unit.flows {
         let Some((i, meta)) = module.flows.iter().enumerate().find(|(_, m)| m.name == api.flow) else {
             outcome.problems.push(format!("exported flow `{}` is not in the module", api.flow));
@@ -640,7 +675,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
                 continue;
             }
         };
-        match compare_flow(out, api, i, &shape, t, (dir, &mut outcome.sorted)) {
+        match compare_flow(out, api, i, &shape, t, fp, (dir, &mut outcome.sorted)) {
             Ok(line) => {
                 outcome.compared += 1;
                 outcome.report.push(format!("{}: {line}", meta.name));
@@ -660,6 +695,7 @@ fn compare_flow(
     i: usize,
     shape: &Shape,
     t: &Toolchain,
+    fp: FpMode,
     (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<String, String> {
     let meta = &out.module.flows[i];
@@ -676,10 +712,11 @@ fn compare_flow(
         })
         .collect();
     let (mut samples, mut differ, mut worst, mut panics) = (0usize, 0usize, 0u64, 0usize);
-    for k in 0..STIMULI {
+    let count = STIMULI + u32::from(exact && fp != FpMode::Strict);
+    for k in 0..count {
         let stimuli = shape.stimuli(k);
         let input = shape.stdin(&stimuli);
-        let i = interp_run(&out.module, meta, shape, stimuli).map_err(|e| format!("stimulus {k}: {e}"))?;
+        let i = interp_run(&out.module, meta, shape, stimuli, fp).map_err(|e| format!("stimulus {k}: {e}"))?;
         let c = c_exec(&exe, t, input, shape).map_err(|e| format!("stimulus {k}: {e}"))?;
         let (i, c) = match (i, c) {
             (Run::Panicked(a), Run::Panicked(b)) if same_panic(&a, &b) => {
@@ -730,7 +767,7 @@ fn compare_flow(
     }
     if samples == 0 {
         return Err(format!(
-            "compared no sample: every stimulus panics in both ({panics} of {STIMULI}); give the flow inputs that do not \
+            "compared no sample: every stimulus panics in both ({panics} of {count}); give the flow inputs that do not \
              always panic"
         ));
     }

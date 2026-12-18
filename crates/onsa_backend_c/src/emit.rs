@@ -189,16 +189,16 @@ pub fn c_string(s: &str) -> String {
 }
 
 pub fn f32_lit(x: f32) -> String {
-    float_lit(x.to_bits().into(), FloatKind::F32)
+    float_lit(x.to_bits().into(), FloatKind::F32, false)
 }
 
 pub fn f64_lit(x: f64) -> String {
-    float_lit(x.to_bits(), FloatKind::F64)
+    float_lit(x.to_bits(), FloatKind::F64, false)
 }
 
 /// Spell the bits exactly (§13.4). Subnormals have the minimum exponent
 /// and no implicit one. Pad the 23 bits of the F32 fraction on the right.
-fn float_lit(bits: u64, kind: FloatKind) -> String {
+fn float_lit(bits: u64, kind: FloatKind, ftz: bool) -> String {
     let (frac_bits, exp_bits, suffix) = match kind {
         FloatKind::F32 => (23usize, 8, "f"),
         FloatKind::F64 => (52, 11, ""),
@@ -206,7 +206,7 @@ fn float_lit(bits: u64, kind: FloatKind) -> String {
     let negative = bits >> (frac_bits + exp_bits) != 0;
     let mask = (1 << exp_bits) - 1;
     let exp = ((bits >> frac_bits) & mask) as i32;
-    let frac = bits & ((1 << frac_bits) - 1);
+    let frac = if ftz && exp == 0 { 0 } else { bits & ((1 << frac_bits) - 1) };
     let value = if exp == mask as i32 {
         if frac != 0 {
             return "NAN".into();
@@ -252,12 +252,12 @@ pub fn int_lit(k: IntKind, v: i128) -> String {
     }
 }
 
-fn lit(l: &Lit, ty: &TyKind) -> String {
+fn lit(l: &Lit, ty: &TyKind, ftz: bool) -> String {
     match (l, ty) {
         (Lit::Int(v), TyKind::Int(k)) => int_lit(*k, *v),
         (Lit::Int(v), _) => format!("{v}"),
-        (Lit::F32(x), _) => f32_lit(*x),
-        (Lit::F64(x), _) => f64_lit(*x),
+        (Lit::F32(x), _) => float_lit(x.to_bits().into(), FloatKind::F32, ftz),
+        (Lit::F64(x), _) => float_lit(x.to_bits(), FloatKind::F64, ftz),
         (Lit::Bool(b), _) => if *b { "true" } else { "false" }.into(),
         (Lit::Char(c), _) => format!("UINT32_C({})", *c as u32),
         (Lit::Unit, _) => "((onsa__unit){0})".into(),

@@ -1,0 +1,82 @@
+// onsa.toml
+// [package]
+// name = "strict_ftz_values"
+// edition = "2026"
+//
+// [export]
+// prefix = "sfv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// fp = "strict-ftz"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§15.5", "§3.4", "§6.6", "§13.4"]
+// conformance = true
+// canonical = false
+
+// W10-05 U2/t (spec §15.5, §3.4, §6.6, §13.4; S-1399): the interpreter as the `strict-ftz` target and its C give the same bits for results that are tiny (halved, the remainder, a decaying feedback, an arm of an `if`, a `par`, a child flow, a generic function) and for
+// the values that Onsa makes (a const, its `to_bits()`, `from_bits`, `sum` of one element). The inputs are 0 and normal numbers only (m = F32.from_bits(0x00800000), 1.5 m, 2 m, 1), no denormal number, no transcendental function, and no constant made tiny by a constant expression
+// (the values in S-1400 are outside the match). The asserts hold in both profiles; the bits of the tiny results are compared between the two backends only (the same case with `fp = "strict"` gives the denormal ones). `canonical = false`: the line of `TINY` is the example of §15.5 as it is written (two spaces before the comment), which `onsa fmt` changes.
+
+use std.math.sum
+
+const TINY: F32 = 1.0e-40  // strict-ftz の実行時は 0.0（to_bits() も 0）。const の評価の中では 1.0e-40
+const B: U32 = TINY.to_bits()
+const M: F32 = F32.from_bits(0x00800000)
+const XS: [F32; 7] = [M, -M, M * 1.5, M * 2.0, 0.0, -0.0, 1.0]
+const US: [U32; 4] = [0x000116C2, 0x800116C2, 0x007FFFFF, 0x3F800000]
+
+@export
+pub flow halve(x: F32 at sample) -> F32 at sample { x * 0.5 }
+@export
+pub flow rem_m(x: F32 at sample) -> F32 at sample { x % M }
+@export
+pub flow decay(x: F32 at sample) -> F32 at sample {
+  let y = prev~(^y) * 0.5 + x
+  y
+}
+@export
+pub flow arms(x: F32 at sample) -> F32 at sample { if x > 0.0 { x * 0.5 } else { x * 0.25 } }
+@export
+pub flow spread(x: F32 at sample) -> [F32; 2] at sample { par i in 0 ..< 2 { x * F32.round_from(i + 1) * 0.25 } }
+@export
+pub flow twice(x: F32 at sample) -> F32 at sample { halve~(halve~(x)) }
+
+rt fn scale[T: AnyNum](x: T, k: T) -> T { x * k }
+@export
+pub flow scaled(x: F32 at sample) -> F32 at sample { scale(x, 0.5) }
+
+@export
+pub flow plus_tiny(x: F32 at sample) -> F32 at sample { x + TINY }
+@export
+pub flow times_tiny(x: F32 at sample) -> F32 at sample { x * TINY }
+@export
+pub flow tiny_bits(x: F32 at sample) -> U32 at sample { x.to_bits() * 0 + TINY.to_bits() }
+@export
+pub flow baked(x: F32 at sample) -> U32 at sample { x.to_bits() * 0 + B }
+@export
+pub flow made_bits(u: U32 at sample) -> F32 at sample { F32.from_bits(u) }
+@export
+pub flow sum_one(x: F32 at sample) -> F32 at sample { x * 0.0 + sum([TINY]) }
+
+test "the flows run on the inputs; what is the same in both profiles holds" {
+  assert halve.render(XS, 8.0).out[6].to_bits() == 0x3F000000
+  assert baked.render(XS, 8.0).out[2] == B
+  assert made_bits.render(US, 8.0).out[3].to_bits() == 0x3F800000
+  assert plus_tiny.render(XS, 8.0).out[6].to_bits() == 0x3F800000
+  assert rem_m.render(XS, 8.0).out[3].to_bits() == 0
+  assert decay.render(XS, 8.0).out[0].to_bits() == 0x00800000
+  assert arms.render(XS, 8.0).out[6].to_bits() == 0x3F000000
+  assert spread.render(XS, 8.0).out[1][6].to_bits() == 0x3F000000
+  assert twice.render(XS, 8.0).out[6].to_bits() == 0x3E800000
+  assert scaled.render(XS, 8.0).out[6].to_bits() == 0x3F000000
+  assert times_tiny.render(XS, 8.0).out[4].to_bits() == 0
+  assert tiny_bits.render(XS, 8.0).out[1] <= B
+  assert sum_one.render(XS, 8.0).out[6].to_bits() <= 0x000116C2
+}

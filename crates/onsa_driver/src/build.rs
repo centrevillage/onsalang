@@ -323,6 +323,19 @@ pub struct TargetSettings {
 }
 
 impl TargetSettings {
+    /// Interpreter environment (§15.5), or None for an unsupported FTZ target (E0200).
+    pub fn fp_mode(&self) -> Option<onsa_interp::FpMode> {
+        use onsa_interp::{FpMode, Tiny};
+        if !self.fp_ftz {
+            return Some(FpMode::Strict);
+        }
+        match self.platform.fp_arch() {
+            crate::FpArch::Arm => Some(FpMode::Ftz(Tiny::Before)),
+            crate::FpArch::X86 => Some(FpMode::Ftz(Tiny::After)),
+            crate::FpArch::Other => None,
+        }
+    }
+
     pub(crate) fn layout_target(&self) -> onsa_core::target::Target {
         onsa_core::target::Target {
             ptr: self.platform.ptr_size,
@@ -720,6 +733,11 @@ pub fn kept() -> U32 { f(Choice.A) }";
         let s = TargetSettings::from_manifest("t", &t).unwrap();
         assert_eq!(s.panic, PanicMode::Poison);
         assert!(!s.provides_alloc);
+        let t = target("source", "riscv64-unknown-linux-gnu");
+        let mut s = TargetSettings::from_manifest("t", &t).unwrap();
+        assert_eq!(s.fp_mode(), Some(onsa_interp::FpMode::Strict));
+        s.fp_ftz = true;
+        assert_eq!(s.fp_mode(), None);
         let t = target("staticlib", "thumbv7em-none-eabihf");
         assert_eq!(TargetSettings::from_manifest("t", &t).unwrap().panic, PanicMode::Reset);
         // Every value of `panic` the manifest takes is a mode (the check of the
