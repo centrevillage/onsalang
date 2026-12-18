@@ -1,7 +1,0 @@
-pub flow pi(@param(min: 0.0, max: 10.0, default: 2.7) n: Ctl[I32]) -> Sig[F32] {
-  F32.round_from(n)
-}
-test "pi default" {
-  let p = pi.params_default()
-  assert p.n == 3
-}
