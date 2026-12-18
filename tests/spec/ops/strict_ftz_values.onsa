@@ -26,7 +26,7 @@
 
 use std.math.sum
 
-const TINY: F32 = 1.0e-40  // strict-ftz の実行時は 0.0（to_bits() も 0）。const の評価の中では 1.0e-40
+const TINY: F32 = 1.0e-40  // strict-ftz の実行時は 0.0（to_bits() も 0）。const の評価と flow の定数のクロックの式の中では 1.0e-40
 const B: U32 = TINY.to_bits()
 const M: F32 = F32.from_bits(0x00800000)
 const XS: [F32; 7] = [M, -M, M * 1.5, M * 2.0, 0.0, -0.0, 1.0]
