@@ -248,7 +248,7 @@ fn lines(fp: &str, kind: &str, words: usize) -> Vec<String> {
     all.map(|l| l.split(' ').skip(1).take(words).collect::<Vec<_>>().join(" ")).collect()
 }
 
-/// §15.5 (strict: "非正規化数あり", "最近接偶数丸め", "ホストがどう設定していても結果は同じになる"; strict-ftz: "結果の非正規化数を符号を保った 0 にする（FTZ）", "入力の非正規化数を符号を保った 0 として扱い（DAZ）"; §13.4 `round` は `rint`), S-111, S-105:
+/// §15.5 (strict: "非正規化数あり", "最近接偶数丸め", "ホストがどう設定していても結果は同じになる"; strict-ftz: "Onsa の計算が作る値（演算の結果、リテラル、`const`、`from_bits`）は、非正規化数なら符号を保った 0 になる（FTZ）", "演算の入力の非正規化数は、符号を保った 0 として扱う（DAZ）"; §13.4 `round` は `rint`), S-111, S-105:
 /// the results do not depend on the host's FZ (on in `fz` and `down_fz`), on rounding up (`round(1.25)` is 1.0 and `round(0.5)` is 0.0, not 2.0 and 1.0) or down (`1.0 / 3.0` is 0x3eaaaaab, not ...aa). Inputs: `halve` the smallest normal
 /// number, its negative, the denormal numbers 2 and -2 (bits); `rounds` 1.25, 2.5, 0.5, -1.5; `third` (`g` 1.0) 1.0, 3.0, 0, -3.0. `strict` keeps the denormal results; `strict-ftz` gives +0, -0 and a zero of the sign of the input.
 #[test]
