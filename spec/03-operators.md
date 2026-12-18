@@ -162,7 +162,7 @@ let b = y.to_bits()              // F32 -> U32、ビット表現（F64 は U64�
 - `trunc_from` はゼロ方向に切り捨てる。切り捨てた値が型に収まらないとき（範囲外）と NaN は panic（`U32.trunc_from(x)` は、引数が `-0.9` なら 0、`-1.0` なら panic）。数学的な結果が型に収まらないときだけ panic する整数の規則と揃い、`trunc_sat_from` の範囲と同じ定義になる。`trunc_sat_from` は、範囲外を型の最小値か最大値にし、NaN を 0 にする。
 - `round_from` は最近接偶数で丸める。`F64` から `F32` への溢れは無限大になる。
 - `narrow_from` は、値が型に収まれば `Some`、収まらなければ `None`。
-- `to_bits()` / `F32.from_bits(u)` / `F64.from_bits(u)` はビットのまま移す（`to_bits()` の NaN は上記）。
+- `to_bits()` / `F32.from_bits(u)` / `F64.from_bits(u)` はビットのまま移す（`to_bits()` の NaN は上記。`strict-ftz` では `from_bits` が作る非正規化数は 0、§15.5）。
 
 ### 3.5 評価順
 

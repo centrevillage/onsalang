@@ -16,6 +16,13 @@
 
 # --- 仕様の例（tests/spec の写しが古い形のまま。C-63、C-72、計画 §6）
 
+[[pending]]
+kind = "spec-example"
+target = "§15.5 e8d65b10: const TINY: F32 = 1.0e-40 // strict-ftz の実行時は 0.0（to_bits() も 0）。const の評価の中では 1.0e-40"
+reasons = ["S-1399"]
+until = "W10-05"
+note = "strict-ftz の実行時の値は W10-05 U2 のインタプリタの模倣で確かめる（写しは U2 のテストの担当が置く）"
+
 # --- 否定例が 3 件に届かない診断コード（K-13。照合は tools/diag_codes.py、W1-02）
 # 規則 1: コードの規則を作るか変える W の作業（複数なら最後に仕上げる作業）
 
