@@ -1,0 +1,22 @@
+// A bench of `compare.py run-c`: delay lines in the parts of a `.down~(4)` (a stage slower than the samples) and one
+// at the rate of the samples. No panic.
+
+flow dcomb(x: F32 at (sample * 4), fb: F32 at block) -> F32 at sample {
+  let m = (x[0] + x[1] + x[2] + x[3]) * 0.25
+  let d = delay~(^c, 300)
+  let c = m + (fb * d)
+  d
+}
+
+@export
+pub flow downdelays(
+  x: F32 at sample,
+  @param(min: 0.0, max: 0.98, default: 0.5)
+  g: F32 at block,
+) -> F32 at sample {
+  let a = dcomb~(x, g).down~(4) at sample
+  let b = dcomb~(x * 0.5, g).down~(4) at sample
+  let p = delay~(^q, 500)
+  let q = x + (g * p)
+  (a + b + p) * 0.3
+}

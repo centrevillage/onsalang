@@ -1,0 +1,25 @@
+// A bench of `compare.py run-c`: four damped combs, each an instance under `.when~` (its condition true for this input).
+// No panic.
+
+flow comb(x: F32 at sample, fb: F32 at block, damp: F32 at block) -> F32 at sample {
+  let d = delay~(^c, 1116)
+  let f = d + (damp * (prev~(^f) - d))
+  let c = x + (fb * f)
+  d
+}
+
+@export
+pub flow whendelays(
+  x: F32 at sample,
+  @param(min: 0.0, max: 0.98, default: 0.84)
+  feedback: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.2)
+  damp: F32 at block,
+) -> F32 at sample {
+  let g = x > -2.0
+  let a = comb~(x, feedback, damp).when~(g)
+  let b = comb~(x * 0.5, feedback, damp).when~(g)
+  let c = comb~(x * 0.25, feedback, damp).when~(g)
+  let d = comb~(x * 0.125, feedback, damp).when~(g)
+  (a + b + c + d) * 0.25
+}

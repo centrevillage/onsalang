@@ -1,0 +1,18 @@
+# A bench of `compare.py run-c` (not a case): built into a temporary directory, linked with main.c.
+[package]
+name = "bulkdelays"
+edition = "2026"
+
+[export]
+prefix = "bulkdelays_"
+
+[targets.host]
+kind = "source"
+lang = "c"
+platform = "host"
+panic = "poison"
+provides = []
+
+# The delay lines in the bulk region (§12.4).
+[targets.host.memory]
+bulk = true
