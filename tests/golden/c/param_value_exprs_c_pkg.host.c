@@ -9,24 +9,24 @@
 #include "pve_param_value_exprs_c_pkg.h"
 
 /* ---- types ---- */
-struct pve_gain { float level; bool onsa_out___hoist_0; bool onsa_poisoned; bool onsa_initialized; };
+struct pve_gain { float level; bool _out___hoist_0; bool _poisoned; bool _initialized; };
 typedef struct pve_gain main__gain__State;
 typedef pve_gain_params main__gain__Params;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
-struct pve_wide { double level; bool onsa_poisoned; bool onsa_initialized; };
+struct pve_wide { double level; bool _poisoned; bool _initialized; };
 typedef struct pve_wide main__wide__State;
 typedef pve_wide_params main__wide__Params;
 ONSA_DEFINE_SPAN(f64, double)
 ONSA_DEFINE_SPAN_ADD_F64(f64)
 ONSA_STATIC_ASSERT(sizeof(main__gain__State) == PVE_GAIN_SIZE, "PVE_GAIN fast region size (spec §12.4)");
 ONSA_STATIC_ASSERT(ONSA_ALIGNOF(main__gain__State) == PVE_GAIN_ALIGN, "PVE_GAIN alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__gain__State, onsa_poisoned) == 5, "PVE_GAIN layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__gain__State, onsa_initialized) == 6, "PVE_GAIN layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(main__gain__State, _poisoned) == 5, "PVE_GAIN layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(main__gain__State, _initialized) == 6, "PVE_GAIN layout prefix (spec §12.4)");
 ONSA_STATIC_ASSERT(sizeof(main__wide__State) == PVE_WIDE_SIZE, "PVE_WIDE fast region size (spec §12.4)");
 ONSA_STATIC_ASSERT(ONSA_ALIGNOF(main__wide__State) == PVE_WIDE_ALIGN, "PVE_WIDE alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__wide__State, onsa_poisoned) == 8, "PVE_WIDE layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__wide__State, onsa_initialized) == 9, "PVE_WIDE layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(main__wide__State, _poisoned) == 8, "PVE_WIDE layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(main__wide__State, _initialized) == 9, "PVE_WIDE layout prefix (spec §12.4)");
 
 /* ---- functions ---- */
 ONSA_INLINE void main__gain____ctl(main__gain__State* s, const main__gain__Params* p);
@@ -45,29 +45,29 @@ ONSA_INLINE void main__wide____params_default(main__wide__Params* out);
 ONSA_INLINE void main__gain____ctl(main__gain__State* s, const main__gain__Params* p) {
   (void)s;
   s->level = p->level;
-  s->onsa_out___hoist_0 = (p->taps > ((uint8_t)1));
+  s->_out___hoist_0 = (p->taps > ((uint8_t)1));
 }
 
 ONSA_INLINE float main__gain____tick(main__gain__State* s, float x) {
-  float onsa__out;
-  if (s->onsa_out___hoist_0) {
-    onsa__out = (float)(x * s->level);
+  float g__out;
+  if (s->_out___hoist_0) {
+    g__out = (float)(x * s->level);
   } else {
-    onsa__out = x;
+    g__out = x;
   }
-  return onsa__out;
+  return g__out;
 }
 
 ONSA_INLINE void main__gain__init(main__gain__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
-  out->onsa_poisoned = false;
-  out->onsa_initialized = true;
+  out->_poisoned = false;
+  out->_initialized = true;
 }
 
 ONSA_INLINE void main__gain__reset(main__gain__State* s) {
   (void)s;
-  s->onsa_poisoned = false;
+  s->_poisoned = false;
 }
 
 ONSA_INLINE void main__gain__process(main__gain__State* s, const main__gain__Params* params, onsa_span_f32 input, onsa_span_f32 output) {
@@ -93,20 +93,20 @@ ONSA_INLINE void main__wide____ctl(main__wide__State* s, const main__wide__Param
 }
 
 ONSA_INLINE double main__wide____tick(main__wide__State* s, double x) {
-  double onsa__out = (x * s->level);
-  return onsa__out;
+  double g__out = (x * s->level);
+  return g__out;
 }
 
 ONSA_INLINE void main__wide__init(main__wide__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
-  out->onsa_poisoned = false;
-  out->onsa_initialized = true;
+  out->_poisoned = false;
+  out->_initialized = true;
 }
 
 ONSA_INLINE void main__wide__reset(main__wide__State* s) {
   (void)s;
-  s->onsa_poisoned = false;
+  s->_poisoned = false;
 }
 
 ONSA_INLINE void main__wide__process(main__wide__State* s, const main__wide__Params* params, onsa_span_f64 input, onsa_span_f64 output) {
@@ -133,13 +133,13 @@ int pve_gain_init(pve_gain* s, void* bulk, float sample_rate) {
   return 0;
 }
 
-void pve_gain_reset(pve_gain* s) { if (!s->onsa_initialized) return; main__gain__reset(s); }
+void pve_gain_reset(pve_gain* s) { if (!s->_initialized) return; main__gain__reset(s); }
 
 void pve_gain_params_default(pve_gain_params* p) { main__gain____params_default(p); }
 
 int pve_gain_process(pve_gain* s, const pve_gain_params* p, const float* x, float* out, uint32_t frames) {
   main__gain__Params q;
-  if (!s->onsa_initialized || s->onsa_poisoned) {
+  if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(out, 0, (size_t)frames * sizeof(float));
     }
@@ -169,13 +169,13 @@ int pve_wide_init(pve_wide* s, void* bulk, float sample_rate) {
   return 0;
 }
 
-void pve_wide_reset(pve_wide* s) { if (!s->onsa_initialized) return; main__wide__reset(s); }
+void pve_wide_reset(pve_wide* s) { if (!s->_initialized) return; main__wide__reset(s); }
 
 void pve_wide_params_default(pve_wide_params* p) { main__wide____params_default(p); }
 
 int pve_wide_process(pve_wide* s, const pve_wide_params* p, const double* x, double* out, uint32_t frames) {
   main__wide__Params q;
-  if (!s->onsa_initialized || s->onsa_poisoned) {
+  if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(out, 0, (size_t)frames * sizeof(double));
     }

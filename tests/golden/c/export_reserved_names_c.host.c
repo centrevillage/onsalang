@@ -9,14 +9,14 @@
 #include "ern_export_reserved_names_c.h"
 
 /* ---- types ---- */
-struct ern_register { bool onsa_poisoned; bool onsa_initialized; };
+struct ern_register { bool _poisoned; bool _initialized; };
 typedef struct ern_register export_reserved_names_c__register__State;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
 ONSA_STATIC_ASSERT(sizeof(export_reserved_names_c__register__State) == ERN_REGISTER_SIZE, "ERN_REGISTER fast region size (spec §12.4)");
 ONSA_STATIC_ASSERT(ONSA_ALIGNOF(export_reserved_names_c__register__State) == ERN_REGISTER_ALIGN, "ERN_REGISTER alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(export_reserved_names_c__register__State, onsa_poisoned) == 0, "ERN_REGISTER layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(export_reserved_names_c__register__State, onsa_initialized) == 1, "ERN_REGISTER layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(export_reserved_names_c__register__State, _poisoned) == 0, "ERN_REGISTER layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(export_reserved_names_c__register__State, _initialized) == 1, "ERN_REGISTER layout prefix (spec §12.4)");
 
 /* ---- functions ---- */
 ONSA_INLINE uint32_t export_reserved_names_c__double(uint32_t a);
@@ -41,20 +41,20 @@ ONSA_INLINE void export_reserved_names_c__register____ctl(export_reserved_names_
 
 ONSA_INLINE float export_reserved_names_c__register____tick(export_reserved_names_c__register__State* s, float x) {
   (void)s;
-  float onsa__out = (float)(x * 2.0f);
-  return onsa__out;
+  float g__out = (float)(x * 2.0f);
+  return g__out;
 }
 
 ONSA_INLINE void export_reserved_names_c__register__init(export_reserved_names_c__register__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
-  out->onsa_poisoned = false;
-  out->onsa_initialized = true;
+  out->_poisoned = false;
+  out->_initialized = true;
 }
 
 ONSA_INLINE void export_reserved_names_c__register__reset(export_reserved_names_c__register__State* s) {
   (void)s;
-  s->onsa_poisoned = false;
+  s->_poisoned = false;
 }
 
 ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_names_c__register__State* s, onsa_span_f32 input, onsa_span_f32 output) {
@@ -96,10 +96,10 @@ int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
   return 0;
 }
 
-void ern_register_reset(ern_register* s) { if (!s->onsa_initialized) return; export_reserved_names_c__register__reset(s); }
+void ern_register_reset(ern_register* s) { if (!s->_initialized) return; export_reserved_names_c__register__reset(s); }
 
 int ern_register_process(ern_register* s, const float* x, float* out, uint32_t frames) {
-  if (!s->onsa_initialized || s->onsa_poisoned) {
+  if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(out, 0, (size_t)frames * sizeof(float));
     }
@@ -118,7 +118,7 @@ int ern_register_process(ern_register* s, const float* x, float* out, uint32_t f
     if (frames != 0) {
       memset(out, 0, (size_t)frames * sizeof(float));
     }
-    s->onsa_poisoned = true;
+    s->_poisoned = true;
     return 1;
   }
   onsa_current_jmp = &onsa_jb;

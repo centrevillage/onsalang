@@ -9,14 +9,14 @@
 #include "const_call_const_call.h"
 
 /* ---- types ---- */
-struct const_call_scaled { bool onsa_poisoned; bool onsa_initialized; };
+struct const_call_scaled { bool _poisoned; bool _initialized; };
 typedef struct const_call_scaled const_call__scaled__State;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
 ONSA_STATIC_ASSERT(sizeof(const_call__scaled__State) == CONST_CALL_SCALED_SIZE, "CONST_CALL_SCALED fast region size (spec §12.4)");
 ONSA_STATIC_ASSERT(ONSA_ALIGNOF(const_call__scaled__State) == CONST_CALL_SCALED_ALIGN, "CONST_CALL_SCALED alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, onsa_poisoned) == 0, "CONST_CALL_SCALED layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, onsa_initialized) == 1, "CONST_CALL_SCALED layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, _poisoned) == 0, "CONST_CALL_SCALED layout prefix (spec §12.4)");
+ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, _initialized) == 1, "CONST_CALL_SCALED layout prefix (spec §12.4)");
 
 /* ---- constants ---- */
 static const float const_call__HALF = 0.5f;
@@ -34,20 +34,20 @@ ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s) {
 
 ONSA_INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x) {
   (void)s;
-  float onsa__out = (float)(x * const_call__HALF);
-  return onsa__out;
+  float g__out = (float)(x * const_call__HALF);
+  return g__out;
 }
 
 ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
-  out->onsa_poisoned = false;
-  out->onsa_initialized = true;
+  out->_poisoned = false;
+  out->_initialized = true;
 }
 
 ONSA_INLINE void const_call__scaled__reset(const_call__scaled__State* s) {
   (void)s;
-  s->onsa_poisoned = false;
+  s->_poisoned = false;
 }
 
 ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa_span_f32 input, onsa_span_f32 output) {
@@ -70,10 +70,10 @@ int const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate) 
   return 0;
 }
 
-void const_call_scaled_reset(const_call_scaled* s) { if (!s->onsa_initialized) return; const_call__scaled__reset(s); }
+void const_call_scaled_reset(const_call_scaled* s) { if (!s->_initialized) return; const_call__scaled__reset(s); }
 
 int const_call_scaled_process(const_call_scaled* s, const float* x, float* out, uint32_t frames) {
-  if (!s->onsa_initialized || s->onsa_poisoned) {
+  if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(out, 0, (size_t)frames * sizeof(float));
     }

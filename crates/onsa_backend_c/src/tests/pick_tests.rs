@@ -96,15 +96,15 @@ fn an_alias_of_a_nested_pick_is_set_by_a_switch_of_each() {
     };
     let c = body(vec![st(StmtKind::Alias(LocalId(A), nested()))], local(A, Types::U32));
     let inner = switch("const ", "onsa_p", "c", &["p.f0", "p.f1"]);
-    let outer = switch("const ", "onsa_p0", "c", &["(*onsa_p)", "p.f2"]);
+    let outer = switch("const ", "onsa_p__1", "c", &["(*onsa_p)", "p.f2"]);
     let inner = inner.replace("switch (c)", "switch (d)");
-    assert!(c.contains(&format!("{inner}  {outer}  const uint32_t* a = &(*onsa_p0);")), "{c}");
+    assert!(c.contains(&format!("{inner}  {outer}  const uint32_t* a = &(*onsa_p__1);")), "{c}");
     // Written through: no `const`, of the inner one too.
     let stmts = vec![st(StmtKind::Alias(LocalId(W), nested())), st(StmtKind::Assign(Place::Local(LocalId(W)), n(9)))];
     let c = body(stmts, n(0));
     assert!(
         c.contains("  uint32_t* onsa_p;")
-            && c.contains("  uint32_t* onsa_p0;")
+            && c.contains("  uint32_t* onsa_p__1;")
             && !c.contains("const uint32_t* onsa_p"),
         "{c}"
     );

@@ -5,7 +5,7 @@ use super::*;
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
     /// `(prototype, definition, the guarded twin)`: the twin, for a function
-    /// that has a name in [`Cx::guarded_names`], calls it from a function that
+    /// that has a name in [`Names::guarded_names`], calls it from a function that
     /// is never inlined ([`GUARDED_SUFFIX`]).
     pub fn emit(mut self) -> R<(String, String, Option<String>)> {
         let def = self.def;
@@ -25,7 +25,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // pragma of Clang that opens the body.
         let relaxed = if def.fp_relaxed { "ONSA_FP_RELAXED_FN " } else { "" };
         let proto = format!("{relaxed}ONSA_INLINE {ret} {name}({plist})");
-        self.guarded = self.cx.guarded_names.get(&self.f).map(|twin| {
+        self.guarded = self.cx.names.guarded_names.get(&self.f).map(|twin| {
             format!(
                 "static ONSA_NOINLINE ONSA_UNUSED {ret} {twin}({plist}) {{ {}{name}({}); }}",
                 if ret == "void" { "" } else { "return " },
@@ -39,7 +39,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // The local of the result is `*out` (§12.7, NRVO or not): its `let`
         // and the values returned are written there.
         if let Some(l) = def.result_local() {
-            self.locals.insert(l, LocalC { name: "out".into(), ptr: true });
+            self.locals.insert(l, LocalC { name: params[0].1.clone(), ptr: true });
         }
 
         self.out.push_str(&pre);
@@ -74,7 +74,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // A body that diverges on every path never writes the result, and a
         // `#pragma` of `@fp(relaxed)` must stay first.
         if def.sret && !self.out_named.get() {
-            self.out.insert_str(first_stmt, "  (void)out;\n");
+            self.out.insert_str(first_stmt, &format!("  (void){};\n", params[0].1));
         }
         self.out.insert_str(first_stmt, &std::mem::take(&mut self.regions.0));
         let mut body_text = String::new();
@@ -93,8 +93,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let mut params = Vec::new();
         if def.sret {
             let rt = self.cx.names.name(def.ret);
-            params.push((format!("{rt}* out"), "out".to_string()));
-            self.used_names.insert("out".into());
+            let out = self.used_names.local("out", &self.cx.names.file);
+            params.push((format!("{rt}* {out}"), out));
         }
         let mut pre = String::new();
         let written = env_split(def).0.len();

@@ -49,6 +49,11 @@ pub struct FlowExport {
 }
 
 impl FlowExport {
+    /// Names of the public rows, including those reserved for later emission.
+    pub fn names(&self) -> &[String] {
+        &self.names.0
+    }
+
     pub fn name(&self, row: ApiName) -> &str {
         &self.names.0[row as usize]
     }

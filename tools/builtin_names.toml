@@ -243,7 +243,7 @@
 [same_spelling."crates/onsa_backend_c/src/names.rs"]
 "INFINITY" = { count = 1, note = "C の予約された名前の表" }
 "NAN" = { count = 1, note = "C の予約された名前の表" }
-"default" = { count = 1, note = "C の予約された名前の表（switch の default）" }
+"abs" = { count = 1, note = "C の標準関数（std.math.abs と同じ綴り）" }
 "f32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の f32 と同じ綴り）" }
 "u32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の u32 と同じ綴り）" }
 
@@ -272,10 +272,6 @@
 "default" = { count = 1, note = "@param のキー（`default` のメンバと同じ綴り）" }
 "max" = { count = 1, note = "@param のキー（std.math.max と同じ綴り）" }
 "min" = { count = 1, note = "@param のキー（std.math.min と同じ綴り）" }
-
-[same_spelling."crates/onsa_sema/src/sig/export.rs"]
-"default" = { count = 1, note = "C・C++ のキーワードの表の語（E0320、S-1386、§14.2。@param のキー default と同じ綴り）" }
-"export" = { count = 1, note = "C++ のキーワードの表の語（E0320、S-1386、§14.2。属性 @export と同じ綴り）" }
 
 [same_spelling."crates/onsa_sema/src/sig/param.rs"]
 "log" = { count = 1, note = "@param の scale の値（std.math.log と同じ綴り）" }

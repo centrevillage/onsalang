@@ -5,7 +5,7 @@ use onsa_diag::{FileId, Span};
 
 use crate::EmitOptions;
 use crate::emit::{c_string, f32_lit, f64_lit, int_lit};
-use crate::names::{ident, qualified};
+use crate::names::{Names, Scope};
 use onsa_core::values::{ValueNode::Scalar, Values};
 
 /// Complete the graph and target placement of hand-built modules.
@@ -127,23 +127,33 @@ fn emit_fn(m: &Module) -> String {
     emit(m, &[0], Default::default(), &opts).unwrap_or_else(|d| panic!("{d:?}")).source
 }
 
+fn names(m: &Module) -> Names<'_> {
+    let opts = EmitOptions::default();
+    let plan = opts.plan(m, Default::default(), false);
+    Names::new(m, &plan, &opts, &Reach::default(), &Default::default())
+}
+
 #[test]
 fn names_are_mangled() {
-    assert_eq!(qualified("dsp.voice.State"), "dsp__voice__State");
-    assert_eq!(qualified("clamp__F32"), "clamp__F32");
-    assert_eq!(qualified("__eq.Option__U8"), "onsa__eq__Option__U8");
+    let mut scope = Scope::default();
+    let mut ident = |s: &str| scope.local(s, &Scope::default());
+    assert_eq!(ident("dsp.voice.State"), "dsp__voice__State");
+    assert_eq!(ident("clamp__F32"), "clamp__F32");
+    assert_eq!(ident("__eq.Option__U8"), "g__eq__Option__U8");
     assert_eq!(ident("vdelay_0.buf"), "vdelay_0__buf");
     // §11.6: the `.` of the names of the state is `__`, so the paths of
     // the processor and the names of a user stay apart.
     assert_eq!(ident("a.prev_0"), "a__prev_0");
     assert_eq!(ident("a_prev_0"), "a_prev_0");
-    assert_eq!(ident("_out.lp_0"), "onsa_out__lp_0");
-    assert_eq!(ident("onsa_x"), "onsa_x_");
-    assert_eq!(ident("_poisoned"), "onsa_poisoned");
+    assert_eq!(ident("_out.lp_0"), "g_out__lp_0");
+    assert_eq!(ident("onsa_x"), "gonsa_x");
+    assert_eq!(ident("_poisoned"), "g_poisoned");
     assert_eq!(ident("y1@7"), "y1_7");
-    assert_eq!(ident("float"), "float_");
-    assert_eq!(ident("_x"), "onsa_x");
-    assert_eq!(ident("onsa_t1"), "onsa_t1_");
+    assert_eq!(ident("a._hoist_0"), "a___hoist_0");
+    assert_eq!(ident("a_.hoist_0"), "a___hoist_0__1");
+    assert_eq!(ident("float"), "float__1");
+    assert_eq!(ident("_x"), "g_x");
+    assert_eq!(ident("onsa_t1"), "gonsa_t1");
 }
 
 #[test]
@@ -637,14 +647,14 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
     assert!(d.iter().any(|d| d.code == onsa_diag::Code::E0200), "{d:?}");
 }
 
-/// The C name of a local is not one already used, a parameter `t_3` too: the
-/// second hoisted `t` (local 3) is not `t_3`.
+/// The C name of a local is not one already used, a parameter `t__1` too: the
+/// second hoisted `t` (local 3) is not `t__1`.
 #[test]
 fn a_renamed_local_does_not_take_the_name_of_a_parameter() {
     let f32t = Types::float(FloatKind::F32);
     let st = |kind: StmtKind| Stmt { span: sp(), kind };
     let arm = |l: u32| Block { stmts: vec![st(StmtKind::Let(LocalId(l), local(0, f32t)))], value: None };
-    let names = ["t_3", "c", "t", "t"];
+    let names = ["t__1", "c", "t", "t"];
     let tys = [f32t, Types::BOOL, f32t, f32t];
     let mut m = one_fn(f32t, local(0, f32t), Vec::new());
     let f = &mut m.fns[0];
@@ -653,8 +663,8 @@ fn a_renamed_local_does_not_take_the_name_of_a_parameter() {
     f.body.as_mut().unwrap().stmts = vec![st(StmtKind::If(local(1, Types::BOOL), arm(2), arm(3)))];
     f.hoisted = vec![LocalId(2), LocalId(3)];
     let c = emit_fn(&m);
-    assert!(c.contains("(float t_3, bool c) {\n  float t;\n  float t_3_1;\n"), "{c}");
-    assert!(c.contains("t = t_3;") && c.contains("t_3_1 = t_3;"), "{c}");
+    assert!(c.contains("(float t__1, bool c) {\n  float t;\n  float t__2;\n"), "{c}");
+    assert!(c.contains("t = t__1;") && c.contains("t__2 = t__1;"), "{c}");
 }
 
 #[test]
@@ -773,7 +783,7 @@ fn each_declaration_of_a_local_is_judged_read_or_not() {
     f.body.as_mut().unwrap().stmts = vec![st(StmtKind::If(lt, then, else_)), let_(3, 0)];
     let c = emit_fn(&m);
     assert!(c.contains("int32_t z = x;\n    return z;"), "{c}");
-    assert!(c.contains("int32_t z_2 = y;\n    (void)z_2;"), "{c}");
+    assert!(c.contains("int32_t z__1 = y;\n    (void)z__1;"), "{c}");
     assert!(c.contains("int32_t w = x;") && !c.contains("(void)w;"), "{c}");
 }
 

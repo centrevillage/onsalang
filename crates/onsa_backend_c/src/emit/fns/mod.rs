@@ -39,7 +39,7 @@ pub(crate) struct FnEmitter<'a, 'm> {
     out: String,
     indent: usize,
     locals: HashMap<LocalId, LocalC>,
-    used_names: HashSet<String>,
+    used_names: Scope,
     temps: u32,
     /// Whether the C names `out`, the local of the result (§12.7): else
     /// the body says `(void)out;`.
@@ -57,8 +57,6 @@ pub(crate) struct FnEmitter<'a, 'm> {
     /// By the C loop around the statement, the innermost last: the flags
     /// of the jumps past it ([`Self::jump`]).
     loops: Vec<Vec<Jump>>,
-    /// By [`FLAGS`], the flags named: the next is looked for from it ([`Self::flag`]).
-    flags: [u32; 2],
     /// The environments of the closures the body makes, declared at its
     /// head, and their number ([`Self::region`]).
     regions: (String, u32),
@@ -95,7 +93,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             out: String::new(),
             indent: 1,
             locals: HashMap::new(),
-            used_names: HashSet::new(),
+            used_names: Scope::default(),
             temps: 0,
             out_named: Cell::new(false),
             guarded: None,
@@ -103,7 +101,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             exits: Vec::new(),
             labels: 0,
             loops: Vec::new(),
-            flags: [0; 2],
             regions: (String::new(), 0),
         }
     }
@@ -163,35 +160,16 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     fn fresh_local(&mut self, l: LocalId) -> String {
-        let base = ident(&self.def.locals[l.0 as usize].name);
-        self.fresh(&base, &|n| if n == 0 { format!("{base}_{}", l.0) } else { format!("{base}_{}_{n}", l.0) }, &mut 0)
+        self.used_names.local(&self.def.locals[l.0 as usize].name, &self.cx.names.file)
     }
 
-    /// `base`, or else the first of `other(n)`, `other(n + 1)`, … not used,
-    /// `n` past the one taken: a name already used, a parameter `t_5` too, is
-    /// not taken again.
-    fn fresh(&mut self, base: &str, other: &dyn Fn(u32) -> String, n: &mut u32) -> String {
-        let mut name = base.to_string();
-        while self.used_names.contains(&name) {
-            name = other(*n);
-            *n += 1;
-        }
-        self.used_names.insert(name.clone());
-        name
-    }
-
-    /// A flag of kind `k` of [`FLAGS`], looked for from the last one of its
-    /// kind: once each, not again for each flag.
     fn flag(&mut self, k: usize) -> String {
-        let (base, mut n) = (FLAGS[k], self.flags[k]);
-        let flag = self.fresh(base, &|n| format!("{base}_{}", n + 1), &mut n);
-        self.flags[k] = n;
-        flag
+        self.used_names.claim(FLAGS[k].into(), None)
     }
 
     fn temp(&mut self, ty: CTy) -> (String, String) {
         self.temps += 1;
-        let name = format!("{TEMP}{}", self.temps);
+        let name = self.used_names.claim(format!("{TEMP}{}", self.temps), None);
         let tn = self.cx.names.name(ty);
         (name, tn)
     }

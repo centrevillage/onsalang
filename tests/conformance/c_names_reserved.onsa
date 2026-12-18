@@ -1,0 +1,78 @@
+// onsa.toml
+// [package]
+// name = "c_names_reserved"
+// edition = "2026"
+// [export]
+// prefix = "cnr_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+// [test]
+// spec = ["§14.2", "§2.3", "§6.3", "§13.4"]
+// conformance = true
+
+// W10-02 U3/t, R-48, R-381, §14.2, §2.3, §13.4: a name that Onsa lets a program write and that is a keyword of C or C++ (`int`, `register`, `union`), a name of the C library or of the headers
+// the generated C includes (`memset`, `malloc`, `size_t`, `uint32_t`, `errno`, `abs`), the entry of a C program (`main`) or a name of the runtime (`onsa_poisoned`, `onsa_t0`) is a name of Onsa and
+// nothing else: as a local, a parameter, a name of a pattern, a loop variable, a parameter of a closure, a field of a struct, a state of a flow, an input of a flow that is not exported
+// and a function of the package. `int` and `int_` are two names, so are `default` and `default_` (R-381). The C compiles and gives the values of the interpreter. (An input of an exported flow with such a name is E0320.)
+
+pub struct Sizes: Default {
+  int: I32,
+  int_: I32,
+  default: I32,
+  default_: I32,
+  register: I32,
+  main: I32,
+  onsa_empty: I32,
+  onsa_poisoned: I32,
+}
+
+rt fn main(register: I32, volatile: I32) -> I32 {
+  register * 10 + volatile
+}
+
+rt fn memset(int: I32, long: I32) -> I32 {
+  let double = int - long
+  let (short, signed) = (double * 2, double + 1)
+  short + signed
+}
+
+rt fn malloc(free: I32) -> I32 {
+  free * 2
+}
+
+rt fn abs(x: I32) -> I32 {
+  if x < 0 { 0 - x } else { x }
+}
+
+rt fn apply(restrict: rt fn!(I32) -> I32, auto: I32) -> I32 {
+  restrict.(auto) + restrict.(auto + 1)
+}
+
+rt fn fields(x: I32) -> I32 {
+  let s = Sizes { int: x, int_: x + 1, default: x + 2, default_: x + 3, register: x + 4, main: x + 5, onsa_empty: x + 6, onsa_poisoned: x + 7 }
+  let inline: rt fn(I32, I32) -> I32 = fn(auto: I32, restrict: I32) -> I32 { auto * 3 - restrict }
+  let alignas = s.int_ + 7
+  s.int * 100 + s.int_ * 10 + s.default - s.default_ + s.register - s.main + s.onsa_empty - s.onsa_poisoned + inline.(x, 1) + apply(fn(constexpr: I32) -> I32 { constexpr * alignas }, 3)
+}
+
+flow inner(register: I32 at sample, typedef: I32 at block) -> I32 at sample {
+  let void = prev~(register)
+  let onsa_poisoned = prev~(void)
+  void + typedef + delay~(onsa_poisoned, 2)
+}
+
+@export
+pub flow names(x: I32 at sample) -> I32 at sample {
+  let y = x % 50
+  let int = main(y, 2) + memset(y, 3) + malloc(y)
+  let uint32_t = abs(y) + fields(y)
+  let int_ = int * 2
+  let onsa_t0 = y + 1
+  let onsa_unit = onsa_t0 * 2 - int_
+  let errno = prev~(Sizes { int: uint32_t, int_: y, default: int, default_: onsa_t0, register: 1, main: 2, onsa_empty: 3, onsa_poisoned: 4 })
+  int + uint32_t + inner~(y, 5) + errno.default_ - errno.default + int_ + onsa_unit
+}

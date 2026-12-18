@@ -53,7 +53,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                             BinOp::Sub => format!("{a} - {b}"),
                             BinOp::Mul => format!("{a} * {b}"),
                             BinOp::Div => format!("{a} / {b}"),
-                            BinOp::Rem => return Ok(format!("onsa_fmod_{}({a}, {b})", float_tag(*k))),
+                            BinOp::Rem => return Ok(format!("{}({a}, {b})", math_name(MathFn::Fmod, *k))),
                             _ => return Err(internal("bitwise operator on a float")),
                         };
                         match k {
@@ -151,14 +151,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Variant { ty, tag, fields } => {
                 let tn = self.cx.names.name(e.ty);
-                let vname = ident(&self.cx.variants(*ty)[*tag as usize].0);
                 if fields.is_empty() {
                     return Ok(format!("(({tn}){{ .tag = {tag} }})"));
                 }
                 let refs: Vec<&Expr> = fields.iter().collect();
                 let vs = self.operands(&refs)?;
                 let parts: Vec<String> = vs.iter().enumerate().map(|(i, v)| format!(".f{i} = {v}")).collect();
-                Ok(format!("(({tn}){{ .tag = {tag}, .u = {{ .v_{vname} = {{ {} }} }} }})", parts.join(", ")))
+                let vname = self.cx.names.member(*ty, *tag as usize);
+                Ok(format!("(({tn}){{ .tag = {tag}, .u = {{ .{vname} = {{ {} }} }} }})", parts.join(", ")))
             }
             ExprKind::Array(xs) => {
                 let tn = self.cx.names.name(e.ty);

@@ -56,7 +56,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
             }
             // `typedef R (*name)(params);`, the parameters as a function has them.
             TyKind::FnPtr(sig) => {
-                // Its types are declared first: they are defined after it (`TypeNames::registered`).
+                // Its types are declared first: they are defined after it (`Names::registered`).
                 let types = sig.params.iter().map(|p| p.1).chain([sig.ret]);
                 s.extend(types.filter_map(|t| forward(cx, t)).map(|d| d + "\n"));
                 let _ = writeln!(s, "typedef {};", fn_ptr_c(cx, sig, false, name));
@@ -75,7 +75,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
             let m = cx.m;
             match &m.ty(*id).kind {
                 // The struct of the header of an exported flow is its typedef alone.
-                TypeDefKind::Struct { .. } if cx.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
+                TypeDefKind::Struct { .. } if cx.names.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
                 TypeDefKind::Struct { fields } => {
                     let tag = cx.names.tags.get(id).cloned().unwrap_or_else(|| name.clone());
                     let alias = if aliases.contains(id) { "ONSA_ALIAS " } else { "" };
@@ -83,9 +83,9 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
                     if fields.is_empty() {
                         let _ = write!(s, " uint8_t onsa_empty;");
                     }
-                    for (fname, fty) in fields {
+                    for (i, (_, fty)) in fields.iter().enumerate() {
                         let tn = if m.repr_c.contains(id) { cx.names.name(*fty) } else { field_type(cx, *fty) };
-                        let _ = write!(s, " {tn} {};", ident(fname));
+                        let _ = write!(s, " {tn} {};", cx.names.member(*id, i));
                     }
                     let _ = writeln!(s, " }};");
                     let _ = writeln!(s, "{}", def_head(cx, *id));
@@ -95,7 +95,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
                     let _ = write!(s, "typedef struct {name} {{ {tag_ty} tag;");
                     if variants.iter().any(|(_, ts)| !ts.is_empty()) {
                         let _ = write!(s, " union {{");
-                        for (vname, ts) in variants {
+                        for (i, (_, ts)) in variants.iter().enumerate() {
                             if ts.is_empty() {
                                 continue;
                             }
@@ -104,7 +104,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
                                 let tn = field_type(cx, *t);
                                 let _ = write!(s, " {tn} f{i};");
                             }
-                            let _ = write!(s, " }} v_{};", ident(vname));
+                            let _ = write!(s, " }} {};", cx.names.member(*id, i));
                         }
                         let _ = write!(s, " }} u;");
                     }
@@ -134,7 +134,7 @@ fn forward(cx: &mut Cx, t: CTy) -> Option<String> {
 /// its tag, or the type of the header (an exported flow's parameters).
 fn def_head(cx: &mut Cx, id: TypeId) -> String {
     let name = cx.names.def(id);
-    match cx.header_params.get(&id) {
+    match cx.names.header_params.get(&id) {
         Some(hdr) => format!("typedef {hdr} {name};"),
         None => format!("typedef struct {} {name};", cx.names.tags.get(&id).unwrap_or(&name)),
     }

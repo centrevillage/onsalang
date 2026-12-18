@@ -1,0 +1,44 @@
+// onsa.toml
+// [package]
+// name = "c_names_state"
+// edition = "2026"
+// [export]
+// prefix = "cns_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+// [test]
+// spec = ["§11.6", "§11.3", "§13.4"]
+// conformance = true
+
+// W10-02 U3/t, S-1138, S-149, §11.6 ("C では `.` を `__` にする … `a._hoist_0` と末尾の `_` の名前（`a_.hoist_0`）が同じ写しになる組は、処理系が重ならない C の名前を選ぶ"): the fields `a._hoist_0`
+// (the hidden field of the sub-expression `k * 2.0` that `a` reads, §11.3) and `a_.hoist_0` (the state of the `hoist` that `a_` calls inside an expression) are two fields of one state in the
+// interpreter, so they are in the C: it compiles and gives the values of the interpreter. The pair is in an exported flow and in a child (two instances). `b.hoist_0` and the node `b_` are no pair.
+
+flow hoist(x: F32 at sample) -> F32 at sample {
+  prev~(x) * 0.5
+}
+
+flow pair(x: F32 at sample, k: F32 at block) -> F32 at sample {
+  let a = x * (k * 2.0)
+  let a_ = x + hoist~(x)
+  a + a_
+}
+
+@export
+pub flow state_pair(x: F32 at sample, @param(default: 0.75) k: F32 at block) -> F32 at sample {
+  let a = x * (k * 2.0)
+  let a_ = x + hoist~(x)
+  let b = x - hoist~(a)
+  let b_ = hoist~(b)
+  a + a_ + b + b_
+}
+
+@export
+pub flow child_pair(x: F32 at sample, @param(default: 0.25) k: F32 at block) -> F32 at sample {
+  let one = pair~(x, k)
+  one + pair~(one, k * 2.0)
+}

@@ -16,20 +16,6 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         return Ok(CUnit::default());
     }
     let mut diags = Vec::new();
-    let mut cx = Cx {
-        m,
-        opts,
-        names: TypeNames::new(m),
-        short: short_variants(m),
-        fn_names: HashMap::new(),
-        const_names: HashMap::new(),
-        consts_named: BTreeSet::new(),
-        facts: m.values.facts(),
-        plan,
-        header_params: HashMap::new(),
-        guarded_names: HashMap::new(),
-    };
-
     // 1. Exports, and what they reach ([`onsa_core::export::roots`]).
     for def in &m.consts {
         if !matches!(
@@ -44,7 +30,15 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     let consts = named_consts(m, &reach);
 
     // 2. Names of functions and constants.
-    name_items(&mut cx, &reach, &consts);
+    let mut cx = Cx {
+        m,
+        opts,
+        names: Names::new(m, plan, opts, &reach, &consts),
+        short: short_variants(m),
+        consts_named: BTreeSet::new(),
+        facts: m.values.facts(),
+        plan,
+    };
 
     // 3. Register every type the unit needs (dependency order falls out),
     //    and the pairs of `narrow_from` the runtime instantiates.
@@ -156,7 +150,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
             let _ = writeln!(
                 out,
                 "ONSA_STATIC_ASSERT(offsetof({state}, {}) == {}, \"{} layout prefix (spec §12.4)\");",
-                ident(&cx.fields(f.state)[i].0),
+                cx.names.member(f.state, i),
                 m.layouts().offsets[f.state.0 as usize][i],
                 up
             );
@@ -165,7 +159,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
             let bulk_size = e.name(BulkSize);
             let bulk_align = e.name(BulkAlign);
             let bulk = &cx.names.defs[&b];
-            let ptr = ident(&cx.fields(f.state)[i].0);
+            let ptr = cx.names.member(f.state, i);
             let _ =
                 writeln!(out, "ONSA_STATIC_ASSERT(sizeof({bulk}) == {bulk_size}, \"{up} bulk size (spec §12.4)\");");
             let _ = writeln!(
@@ -244,7 +238,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
             out.push_str(part);
         } else {
             let c = ConstId(part.parse().unwrap());
-            out.push_str(&cx.const_names[&groups[&group(c)]]);
+            out.push_str(&cx.names.const_names[&groups[&group(c)]]);
         }
     }
     if !twins.is_empty() {
@@ -264,52 +258,6 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     unit.runtime_header = crate::PUBLIC_HEADER.to_string();
     unit.internal_header = crate::internal_header();
     Ok(unit)
-}
-
-fn name_items(cx: &mut Cx, reach: &onsa_core::Reach, consts: &BTreeSet<ConstId>) {
-    let (m, plan) = (cx.m, cx.plan);
-    for f in &reach.fns {
-        cx.fn_names.insert(*f, qualified(&m.fn_(*f).name));
-    }
-    for c in consts {
-        cx.const_names.insert(*c, qualified(&m.const_(*c).name));
-    }
-    // The guarded twins (R-167): the functions a `poison` wrapper calls after
-    // its `setjmp`, named here with the other names so that no name of the
-    // unit is taken twice (a function of the source may be called `f__guarded`).
-    if plan.panic == PanicMode::Poison {
-        let mut called: Vec<FnId> = plan.fns.iter().map(|e| e.fn_).collect();
-        for e in &plan.flows {
-            let f = &m.flows[e.flow].fns;
-            called.extend([f.init].into_iter().chain(f.process));
-        }
-        let mut taken: HashSet<String> = cx.fn_names.values().chain(cx.const_names.values()).cloned().collect();
-        taken.extend(m.types.iter().map(|t| qualified(&t.name)));
-        for f in called {
-            if cx.guarded_names.contains_key(&f) {
-                continue;
-            }
-            let base = format!("{}{GUARDED_SUFFIX}", cx.fn_name(f));
-            let mut name = base.clone();
-            let mut n = 1;
-            while taken.contains(&name) {
-                name = format!("{base}_{n}");
-                n += 1;
-            }
-            taken.insert(name.clone());
-            cx.guarded_names.insert(f, name);
-        }
-    }
-    // Exported states keep the public tag; exported input structs come from the header.
-    for e in &plan.flows {
-        let f = &m.flows[e.flow].fns;
-        cx.names.tags.insert(f.state, e.name(State).to_owned());
-        for (id, row) in [(f.config, Config), (f.params, Params)] {
-            if let Some(id) = id {
-                cx.header_params.insert(id, e.name(row).to_owned());
-            }
-        }
-    }
 }
 
 // S-1378: a scalar stays out of the section, so that the C compiler can fold it (§12.4).
@@ -334,7 +282,7 @@ fn constants(cx: &mut Cx, cs: &[ConstId]) -> String {
             Some(section) => format!("__attribute__((section({})))", c_string(section)),
             None => "const".into(),
         };
-        let _ = writeln!(out, "static {storage} {ty} {} = {init};", cx.const_names[c]);
+        let _ = writeln!(out, "static {storage} {ty} {} = {init};", cx.names.const_names[c]);
     }
     out.push('\n');
     out

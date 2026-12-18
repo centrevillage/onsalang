@@ -73,7 +73,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             cases.push(s);
         }
         let ty = ty.ok_or_else(|| internal("a `Pick` of no alt"))?;
-        let (tn, name) = (self.cx.names.name(ty), self.fresh("onsa_p", &|n| format!("onsa_p{n}"), &mut 0));
+        let (tn, name) = (self.cx.names.name(ty), self.used_names.claim("onsa_p".into(), None));
         self.line(&format!("{qualifier}{tn}* {name};"));
         self.open(&format!("switch ({c}) {{"));
         for (k, s) in cases.iter().enumerate() {
@@ -89,8 +89,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// Field `index` of the variant `tag` of the C lvalue `base` of the enum `base_ty`.
     pub(super) fn payload_access(&self, base: &str, base_ty: CTy, tag: u32, index: u32) -> R<String> {
         let TyKind::Enum(id) = self.kind(base_ty) else { return Err(internal("payload of a non-enum")) };
-        let vname = ident(&self.cx.variants(*id)[tag as usize].0);
-        Ok(format!("{base}.u.v_{vname}.f{index}"))
+        let vname = self.cx.names.member(*id, tag as usize);
+        Ok(format!("{base}.u.{vname}.f{index}"))
     }
 
     /// `base[idx]`; checked by `onsa_idx` unless known in range (S-196).

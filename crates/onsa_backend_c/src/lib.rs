@@ -300,7 +300,7 @@ pub fn scalar_c(ty: &onsa_core::TyKind) -> Option<&'static str> {
 /// The C identifier of an Onsa name (a field of `<flow>_params`), as the
 /// headers write it.
 pub fn c_ident(name: &str) -> String {
-    names::ident(name)
+    name.to_owned()
 }
 
 /// E0200 for `feature` (S-224), with the details its phrase takes.

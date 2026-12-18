@@ -1,20 +1,71 @@
 //! C identifiers and type names (D-10).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use onsa_core::{CTy, FloatKind, IntKind, Module, TyKind, TypeDefKind, TypeId};
+use crate::{EmitOptions, PanicMode};
+use onsa_core::export::{ApiName::*, ExportPlan};
+use onsa_core::prim::{FLOATS, MathFn};
+use onsa_core::{CTy, ConstId, FloatKind, FnId, IntKind, Module, Reach, TyKind, TypeDefKind, TypeId};
 
-const C_KEYWORDS: &[&str] = &[
-    "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float",
-    "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof",
-    "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool", "true", "false",
-    "main", "NULL", "NAN", "INFINITY",
+const WRAPPER_EXTERNAL: &[&str] = &["main", "NULL", "NAN", "INFINITY"];
+
+// The wrapper parameters retain their old spellings until W10-03 (R-621).
+pub fn wrapper_ident(name: &str) -> String {
+    let mut s = spelling(name);
+    let mut words = onsa_diag::C_WRAPPER_KEYWORDS.split_ascii_whitespace().chain(WRAPPER_EXTERNAL.iter().copied());
+    if s.starts_with('_') {
+        s.insert_str(0, "onsa");
+    } else if s.starts_with("onsa_") || words.any(|word| word == s) {
+        s.push('_');
+    }
+    s
+}
+
+// External names of the unit and runtime (§14.2).
+#[rustfmt::skip]
+const C_RESERVED: &[&str] = &[
+    "math_errhandling", "errno", "size_t", "offsetof", "uintptr_t", "int8_t", "int16_t", "int32_t", "int64_t",
+    "uint8_t", "uint16_t", "uint32_t", "uint64_t", "malloc", "free", "memcpy", "memmove", "memset",
+    "longjmp", "setjmp", "jmp_buf", "isfinite", "isnan", "signbit", "abs",
+    "INT8_C", "INT16_C", "INT32_C", "INT64_C", "UINT8_C", "UINT16_C", "UINT32_C", "UINT64_C",
+    "INT8_MIN", "INT16_MIN", "INT32_MIN", "INT64_MIN", "INT8_MAX", "INT16_MAX", "INT32_MAX", "INT64_MAX",
+    "UINT8_MAX", "UINT16_MAX", "UINT32_MAX", "UINT64_MAX", "FLT_EVAL_METHOD",
 ];
 
-/// A C identifier from an Onsa name: `.` becomes `__` as in [`qualified`]
-/// (`a.prev_0` is `a__prev_0`, §11.6), `@` becomes `_`, C keywords and
-/// reserved spellings get a suffix, leading underscores get a prefix.
-pub fn ident(name: &str) -> String {
+pub fn math_name(f: MathFn, k: FloatKind) -> String {
+    let base = match f {
+        MathFn::Round | MathFn::Fmod => return format!("onsa_{}_{}", f.name(), float_tag(k)),
+        MathFn::Min | MathFn::Max => return format!("onsa_f{}_{}", f.name(), float_tag(k)),
+        MathFn::Abs => "fabs",
+        _ => f.name(),
+    };
+    libm_name(base, k)
+}
+
+fn libm_name(base: &str, k: FloatKind) -> String {
+    match k {
+        FloatKind::F32 => format!("{base}f"),
+        FloatKind::F64 => base.into(),
+    }
+}
+
+pub fn reserved(s: &str) -> bool {
+    static ALL: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(|| {
+        let external = WRAPPER_EXTERNAL.iter().chain(C_RESERVED);
+        let words = onsa_diag::C_KEYWORDS.iter().chain(external);
+        let math = MathFn::ALL.into_iter().chain([MathFn::Fmod]);
+        let mut all: HashSet<_> = words.map(|&s| s.to_owned()).collect();
+        all.extend(math.flat_map(|f| FLOATS.map(|k| math_name(f, k))));
+        // Also reserve the C functions behind the runtime wrappers and C's own round.
+        for base in [MathFn::Round.name(), MathFn::Fmod.name(), "rint"] {
+            all.extend(FLOATS.map(|k| libm_name(base, k)));
+        }
+        all
+    });
+    ALL.contains(s)
+}
+
+fn spelling(name: &str) -> String {
     let mut s = String::with_capacity(name.len());
     for c in name.chars() {
         match c {
@@ -23,35 +74,42 @@ pub fn ident(name: &str) -> String {
             _ => s.push('_'),
         }
     }
-    if s.starts_with('_') {
-        s = format!("onsa{s}");
-    }
-    if s.starts_with("onsa_") && !name.starts_with("onsa_") {
-        // only the generated prefix above
-    } else if s.starts_with("onsa_") {
-        s.push('_');
-    }
-    if C_KEYWORDS.contains(&s.as_str()) {
-        s.push('_');
-    }
     s
 }
 
-/// Qualified function / type name: `dsp.voice.State` → `dsp__voice__State`.
-pub fn qualified(name: &str) -> String {
-    let mut s = String::new();
-    for (i, seg) in name.split('.').enumerate() {
-        if i > 0 {
-            s.push_str("__");
+/// One C scope. Each occupied spelling keeps the next suffix to try, so
+/// repeated declarations of one local cost one scan in all.
+#[derive(Default)]
+pub struct Scope(HashMap<String, usize>);
+
+impl Scope {
+    pub fn local(&mut self, name: &str, file: &Scope) -> String {
+        self.choose(name, false, Some(file))
+    }
+
+    fn choose(&mut self, name: &str, field: bool, file: Option<&Scope>) -> String {
+        let mut s = spelling(name);
+        if s.starts_with("onsa_") || s.starts_with("ONSA_") || (!field && s.starts_with('_')) {
+            s.insert(0, 'g');
         }
-        s.push_str(
-            &seg.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect::<String>(),
-        );
+        self.claim(s, file)
     }
-    if s.starts_with('_') {
-        s = format!("onsa{s}");
+
+    // Backend temporaries already have their own reserved prefix.
+    pub fn claim(&mut self, base: String, file: Option<&Scope>) -> String {
+        let outer = |s: &str| file.and_then(|f| f.0.get(s)).copied();
+        let mut name = base.clone();
+        let mut n = self.0.get(&base).copied().or_else(|| outer(&base)).unwrap_or(1);
+        while self.0.contains_key(&name) || outer(&name).is_some() || reserved(&name) {
+            name = format!("{base}__{n}");
+            n += 1;
+        }
+        self.0.insert(base, n);
+        if n > 1 {
+            self.0.insert(name.clone(), 1);
+        }
+        name
     }
-    s
 }
 
 pub fn int_c(k: IntKind) -> &'static str {
@@ -106,9 +164,17 @@ pub fn scalar_c(ty: &TyKind) -> Option<&'static str> {
     }
 }
 
-/// Registry of the C spellings of Core types, in dependency order.
-pub struct TypeNames<'m> {
+/// The names of one translation unit. Types are named in id order and emitted in dependency order.
+pub struct Names<'m> {
     pub m: &'m Module,
+    pub file: Scope,
+    pub fn_names: HashMap<FnId, String>,
+    pub const_names: HashMap<ConstId, String>,
+    pub guarded_names: HashMap<FnId, String>,
+    pub header_params: HashMap<TypeId, String>,
+    /// Members by field index or variant tag.
+    pub members: Vec<Vec<String>>,
+    chosen: Vec<String>,
     /// C names of arrays, tuples, spans.
     synthetic: HashMap<CTy, String>,
     /// Struct / enum typedef names, of those registered or being registered.
@@ -128,14 +194,106 @@ pub enum Entry {
 }
 
 /// A struct or an enum not registered yet: the name being made stops at it,
-/// and is made again once it is ([`TypeNames::register_def`]).
+/// and is made again once it is ([`Names::register_def`]).
 struct Unregistered(TypeId);
 
 type N<T> = Result<T, Unregistered>;
 
-impl<'m> TypeNames<'m> {
-    pub fn new(m: &'m Module) -> Self {
-        TypeNames { m, synthetic: HashMap::new(), defs: HashMap::new(), tags: HashMap::new(), order: Vec::new() }
+impl<'m> Names<'m> {
+    pub fn new(
+        m: &'m Module,
+        plan: &ExportPlan,
+        opts: &EmitOptions,
+        reach: &Reach,
+        consts: &BTreeSet<ConstId>,
+    ) -> Self {
+        let mut file = Scope::default();
+        let mut tags = HashMap::new();
+        let mut header_params = HashMap::new();
+        for e in &plan.flows {
+            let f = &m.flows[e.flow].fns;
+            file.0.extend(e.names().iter().map(|n| (n.clone(), 1)));
+            tags.insert(f.state, e.name(State).to_owned());
+            for (id, row) in [(f.config, Config), (f.params, Params)] {
+                if let Some(id) = id {
+                    header_params.insert(id, e.name(row).to_owned());
+                }
+            }
+        }
+        file.0.extend(plan.fns.iter().map(|e| (e.symbol.clone(), 1)));
+        if plan.panic == PanicMode::Poison {
+            file.0.insert(crate::export::take_panic_name(opts), 1);
+        }
+
+        let mut chosen = vec![String::new(); m.types.len()];
+        let mut fn_names = HashMap::new();
+        let mut const_names = HashMap::new();
+        for generated in [false, true] {
+            for (i, t) in m.types.iter().enumerate() {
+                if t.name.starts_with('_') == generated {
+                    chosen[i] = file.choose(&t.name, false, None);
+                }
+            }
+            for &f in &reach.fns {
+                let name = &m.fn_(f).name;
+                if name.starts_with('_') == generated {
+                    fn_names.insert(f, file.choose(name, false, None));
+                }
+            }
+            for &c in consts {
+                let name = &m.const_(c).name;
+                if name.starts_with('_') == generated {
+                    const_names.insert(c, file.choose(name, false, None));
+                }
+            }
+        }
+
+        // The twins called after setjmp (R-167), in the same scope.
+        let mut guarded_names = HashMap::new();
+        if plan.panic == PanicMode::Poison {
+            let mut called: HashSet<_> = plan.fns.iter().map(|e| e.fn_).collect();
+            for e in &plan.flows {
+                let f = &m.flows[e.flow].fns;
+                called.extend([f.init].into_iter().chain(f.process));
+            }
+            for &f in reach.fns.iter().filter(|f| called.contains(f)) {
+                let base = format!("{}{}", fn_names[&f], crate::emit::GUARDED_SUFFIX);
+                guarded_names.insert(f, file.claim(base, None));
+            }
+        }
+
+        let mut members = Vec::new();
+        for (i, t) in m.types.iter().enumerate() {
+            let mut scope = Scope::default();
+            let public = header_params.contains_key(&TypeId(i as u32));
+            members.push(match &t.kind {
+                TypeDefKind::Struct { fields } => {
+                    fields.iter().map(|(n, _)| if public { n.clone() } else { scope.choose(n, true, None) }).collect()
+                }
+                TypeDefKind::Enum { variants } => {
+                    variants.iter().map(|(n, _)| scope.choose(&format!("v_{n}"), true, None)).collect()
+                }
+                TypeDefKind::Opaque => Vec::new(),
+            });
+        }
+        Names {
+            m,
+            file,
+            fn_names,
+            const_names,
+            guarded_names,
+            header_params,
+            members,
+            chosen,
+            synthetic: HashMap::new(),
+            defs: HashMap::new(),
+            tags,
+            order: Vec::new(),
+        }
+    }
+
+    pub fn member(&self, id: TypeId, i: usize) -> &str {
+        &self.members[id.0 as usize][i]
     }
 
     /// The C type name of `ty`, registering synthetic types on first use.
@@ -199,16 +357,21 @@ impl<'m> TypeNames<'m> {
             TyKind::Bool => "bool".into(),
             TyKind::Char => "char".into(),
             TyKind::Unit => "unit".into(),
-            TyKind::Ref(id) => format!("ref_{}", self.def_in(*id)?),
-            TyKind::Struct(id) | TyKind::Enum(id) => self.def_in(*id)?,
+            // A typedef can itself contain any number of separators.
+            TyKind::Ref(id) | TyKind::Struct(id) | TyKind::Enum(id) => {
+                let n = self.def_in(*id)?;
+                let head = if matches!(m.tys.kind(ty), TyKind::Ref(_)) { "ref" } else { "n" };
+                format!("{head}{}_{n}", n.len())
+            }
             TyKind::Array(e, n) => format!("arr_{}_{}", self.tag_in(*e)?, n),
             TyKind::Tuple(ts) => {
                 let parts: Vec<String> = ts.iter().map(|t| self.tag_in(*t)).collect::<N<_>>()?;
-                format!("tup_{}", parts.join("_"))
+                format!("tup{}_{}", ts.len(), parts.join("_"))
             }
             TyKind::Span(e) => format!("span_{}", self.tag_in(*e)?),
-            // The code of Core, one to one (W8-11, D-15): `P1_F32_F32`.
-            TyKind::FnPtr(_) | TyKind::Closure(_) => qualified(&onsa_core::mangle(m, ty)),
+            // Keep the Core prefix code (W8-11). Escape dots and the escape
+            // letter itself: mapping a dot to "__" would lose its position.
+            TyKind::FnPtr(_) | TyKind::Closure(_) => onsa_core::mangle(m, ty).replace('Z', "ZZ").replace('.', "Zp"),
             TyKind::Buf(e) => format!("buf_{}", self.tag_in(*e)?),
         })
     }
@@ -266,7 +429,7 @@ impl<'m> TypeNames<'m> {
     fn open(&mut self, id: TypeId) -> (TypeId, Vec<CTy>, usize) {
         let m = self.m;
         let def = m.ty(id);
-        self.defs.insert(id, qualified(&def.name));
+        self.defs.insert(id, self.chosen[id.0 as usize].clone());
         let parts = match &def.kind {
             TypeDefKind::Struct { fields } => fields.iter().map(|(_, t)| *t).collect(),
             TypeDefKind::Enum { variants } => variants.iter().flat_map(|(_, ts)| ts.iter().copied()).collect(),

@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use onsa_core::{CTy, ParamKey, ParamKind, ParamNumber, TyKind};
 
 use crate::emit::{Cx, R, f32_lit};
-use crate::names::ident;
+use crate::names::wrapper_ident;
 use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnExport, FnParamKind, Signal};
 use onsa_diag::unsupported::Feature;
 
@@ -206,7 +206,7 @@ struct IoParam {
 impl IoParam {
     fn new(signal: &Signal, output: bool) -> Self {
         let Signal { name, elem, channels, view } = signal;
-        Self { name: ident(name), onsa: name.clone(), elem: *elem, planar: *channels, ty: *view, output }
+        Self { name: wrapper_ident(name), onsa: name.clone(), elem: *elem, planar: *channels, ty: *view, output }
     }
 }
 
@@ -361,9 +361,8 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     let process_name = e.name(Process);
     let state = cx.names.def(fns.state);
     let bulk = e.bulk.map(|(id, _)| id);
-    let fields = cx.fields(fns.state);
-    let poisoned = ident(&fields[e.marks.poisoned].0);
-    let initialized = ident(&fields[e.marks.initialized].0);
+    let poisoned = cx.names.member(fns.state, e.marks.poisoned).to_owned();
+    let initialized = cx.names.member(fns.state, e.marks.initialized).to_owned();
     let mut s = String::new();
     let _ = writeln!(s, "/* ---- export: {} ---- */", meta.name);
 
@@ -570,7 +569,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "void {free}({sym}* s) {{");
         let _ = writeln!(s, "  if (!s) return;");
         if let Some((_, i)) = e.bulk {
-            let _ = writeln!(s, "  free(s->{});", ident(&fields[i].0));
+            let _ = writeln!(s, "  free(s->{});", cx.names.member(fns.state, i));
         }
         let _ = writeln!(s, "  free(s);");
         let _ = writeln!(s, "}}\n");
@@ -616,8 +615,9 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
         // An `In` or `Out` (§11.6), passed as a struct is: by its address.
         let local = format!("onsa_io{k}");
         let _ = writeln!(s, "  {} {local};", cx.names.name(id));
-        for (p, view) in io.params[g.signals.clone()].iter().zip(&views[g.signals.clone()]) {
-            let field = &p.name;
+        let TyKind::Struct(ty) = cx.kind(id) else { onsa_diag::internal::bug(None, "non-struct process group") };
+        for (i, view) in views[g.signals.clone()].iter().enumerate() {
+            let field = cx.names.member(*ty, i);
             let _ = writeln!(s, "  {local}.{field} = {view};");
         }
         args.push(format!("&{local}"));
@@ -660,7 +660,7 @@ fn fn_signature(cx: &mut Cx, f: &FnExport) -> FnSignature {
     let mut fwd = Vec::new();
     let mut params = Vec::new();
     for p in &f.params {
-        let name = ident(&p.name);
+        let name = wrapper_ident(&p.name);
         let et = cx.names.name(p.ty);
         let field = crate::ApiField { name: p.name.clone(), c_name: name.clone(), c_type: et.clone() };
         params.push(crate::FnParam { field, kind: p.kind });

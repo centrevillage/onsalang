@@ -8,7 +8,6 @@ use onsa_diag::Span;
 use super::emit;
 use super::{e, local, sp};
 use crate::EmitOptions;
-use crate::names::TypeNames;
 
 fn module(tys: Types, fns: Vec<FnDef>) -> Module {
     Module { tys, fns, form: verify::Form::Normal, ..Module::default() }
@@ -60,7 +59,7 @@ fn the_types_of_two_signatures_have_two_names() {
     let pair = tys.intern(TyKind::Closure(sig(vec![(Mode::Borrow, f32t)], f32t)));
     let arrs = [plain, inout].map(|t| tys.intern(TyKind::Array(t, 2)));
     let m = module(tys, Vec::new());
-    let mut names = TypeNames::new(&m);
+    let mut names = super::names(&m);
     let got: Vec<String> = [plain, inout, to_u32, pair, arrs[0], arrs[1]].iter().map(|t| names.name(*t)).collect();
     let want = [
         "onsa_P1_F32_F32",
@@ -253,8 +252,8 @@ fn in_order(c: &str, parts: &[&str]) {
 #[test]
 fn a_struct_with_a_field_of_a_function_of_itself_is_declared_first() {
     let c = self_in_signature(|_, n| n);
-    let fp = "typedef uint32_t (*onsa_P1_N3_m__N_U32)(const m__N*);";
-    in_order(&c, &["typedef struct m__N m__N;", fp, "struct m__N { onsa_P1_N3_m__N_U32 f; };"]);
+    let fp = "typedef uint32_t (*onsa_P1_N3_mZpN_U32)(const m__N*);";
+    in_order(&c, &["typedef struct m__N m__N;", fp, "struct m__N { onsa_P1_N3_mZpN_U32 f; };"]);
 }
 
 /// `struct m.N { f: fn([m.N; 2]) -> U32 }`: the array of the signature is
@@ -263,13 +262,13 @@ fn a_struct_with_a_field_of_a_function_of_itself_is_declared_first() {
 #[test]
 fn an_array_of_a_struct_in_the_signature_of_its_field_is_defined_after_it() {
     let c = self_in_signature(|t, n| t.intern(TyKind::Array(n, 2)));
-    let arr = "onsa_arr_m__N_2";
+    let arr = "onsa_arr_n4_m__N_2";
     in_order(
         &c,
         &[
             &format!("typedef struct {arr} {arr};"),
-            &format!("typedef uint32_t (*onsa_P1_A2_N3_m__N_U32)(const {arr}*);"),
-            "struct m__N { onsa_P1_A2_N3_m__N_U32 f; };",
+            &format!("typedef uint32_t (*onsa_P1_A2_N3_mZpN_U32)(const {arr}*);"),
+            "struct m__N { onsa_P1_A2_N3_mZpN_U32 f; };",
             &format!("typedef struct {arr} {{ m__N a[2]; }} {arr};"),
         ],
     );

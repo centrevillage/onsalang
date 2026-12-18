@@ -24,8 +24,8 @@ use onsa_core::{
 };
 use onsa_diag::{Diagnostic, Span};
 
-use crate::names::{Entry, TypeNames, float_tag, ident, int_tag, qualified};
-use crate::{CUnit, EmitOptions, PanicMode};
+use crate::names::{Entry, Names, Scope, float_tag, int_tag, math_name};
+use crate::{CUnit, EmitOptions};
 
 mod consts;
 mod fns;
@@ -33,8 +33,9 @@ mod types;
 mod unit;
 
 pub(crate) use consts::value_init;
+use fns::FnEmitter;
+pub(crate) use fns::GUARDED_SUFFIX;
 pub(crate) use fns::internal;
-use fns::{FnEmitter, GUARDED_SUFFIX};
 use types::{env_def, env_split, env_tag, fn_ptr_c, short_variants, type_def};
 pub(crate) use unit::emit_unit;
 
@@ -44,22 +45,15 @@ pub(crate) type R<T> = Result<T, Diagnostic>;
 pub(crate) struct Cx<'m> {
     pub m: &'m Module,
     pub opts: &'m EmitOptions,
-    pub names: TypeNames<'m>,
+    pub names: Names<'m>,
     /// The variants a literal of is built by its tag first ([`types::short_variants`]).
     pub short: HashSet<(TypeId, u32)>,
-    pub fn_names: HashMap<FnId, String>,
-    /// The names of the candidates (`unit::named_consts`): of what C may name.
-    pub const_names: HashMap<ConstId, String>,
     /// The `const`s the functions name, the ones the unit defines (R-596): the
     /// fold of what C writes (`fold::decided`) and the values a panic shows
     /// leave some candidates unnamed.
     pub consts_named: BTreeSet<ConstId>,
     pub facts: onsa_core::values::ValueFacts,
     pub plan: &'m ExportPlan,
-    /// Config and Params struct types of exported flows: typedef'd from the header.
-    pub header_params: HashMap<TypeId, String>,
-    /// The guarded twins of the functions a `poison` wrapper calls (R-167).
-    pub guarded_names: HashMap<FnId, String>,
 }
 
 impl<'m> Cx<'m> {
@@ -78,13 +72,13 @@ impl<'m> Cx<'m> {
     }
 
     pub fn fn_name(&self, f: FnId) -> &str {
-        &self.fn_names[&f]
+        &self.names.fn_names[&f]
     }
 
     /// What a `poison` wrapper calls after its `setjmp` for `f`: its guarded
     /// twin (R-167); the function itself outside `poison`.
     pub fn after_setjmp(&self, f: FnId) -> &str {
-        self.guarded_names.get(&f).map_or_else(|| self.fn_name(f), String::as_str)
+        self.names.guarded_names.get(&f).map_or_else(|| self.fn_name(f), String::as_str)
     }
 
     /// Fields of a struct type.
@@ -95,16 +89,9 @@ impl<'m> Cx<'m> {
         }
     }
 
-    fn field_ident(&self, id: TypeId, name: &str) -> String {
-        if self.header_params.contains_key(&id) { name.to_owned() } else { ident(name) }
-    }
-
     /// The C name of the field `k` of the struct `id`.
     pub fn field_name(&self, id: TypeId, k: u32) -> R<String> {
-        self.fields(id)
-            .get(k as usize)
-            .map(|(n, _)| self.field_ident(id, n))
-            .ok_or_else(|| internal("a field out of range"))
+        self.names.members[id.0 as usize].get(k as usize).cloned().ok_or_else(|| internal("a field out of range"))
     }
 
     pub fn variants(&self, id: TypeId) -> &'m [(String, Vec<CTy>)] {

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::walk::Walk;
+use onsa_diag::C_KEYWORDS as KEYWORDS;
 
 enum Crossing {
     Scalar,
@@ -117,23 +118,6 @@ fn error(a: &Analysis, ty: TyId, at: Span, place: Place) -> Option<Diagnostic> {
         Diagnostic::new(stage, code, at, format!("`{shown}` cannot be exported as {what} (§14.2)"))
     })
 }
-
-// C through C23 and C++ through C++23, including alternative tokens, fixed per edition (§14.2).
-#[rustfmt::skip]
-const KEYWORDS: &[&str] = &[
-    "_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex", "_Decimal128", "_Decimal32", "_Decimal64",
-    "_Generic", "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local",
-    "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break",
-    "case", "catch", "char", "char8_t", "char16_t", "char32_t", "class", "co_await", "co_return", "co_yield",
-    "compl", "concept", "const", "const_cast", "consteval", "constexpr", "constinit", "continue",
-    "decltype", "default", "delete", "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern",
-    "false", "float", "for", "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace", "new",
-    "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq", "private", "protected", "public",
-    "register", "reinterpret_cast", "requires", "restrict", "return", "short", "signed", "sizeof", "static",
-    "static_assert", "static_cast", "struct", "switch", "template", "this", "thread_local", "throw", "true", "try",
-    "typedef", "typeid", "typename", "typeof", "typeof_unqual", "union", "unsigned", "using", "virtual", "void",
-    "volatile", "wchar_t", "while", "xor", "xor_eq",
-];
 
 impl Sema<'_> {
     pub(super) fn check_exported_fields(&mut self, flow: DefId, out: Option<Span>) {

@@ -67,8 +67,8 @@ pub(crate) fn value_init(cx: &Cx, root: ValueId) -> String {
                                 out.push_str(" }");
                                 continue;
                             }
-                            let name = ident(&cx.variants(*id)[*tag as usize].0);
-                            let _ = write!(out, ", .u = {{ .v_{name} = {{ ");
+                            let name = cx.names.member(*id, *tag as usize);
+                            let _ = write!(out, ", .u = {{ .{name} = {{ ");
                         }
                         (_, TyKind::Array(..)) => out.push_str("{ { "),
                         _ => out.push_str("{ "),
@@ -87,7 +87,7 @@ pub(crate) fn value_init(cx: &Cx, root: ValueId) -> String {
                 }
                 match kind {
                     TyKind::Struct(id) => {
-                        let _ = write!(out, ".{} = ", cx.field_ident(*id, &cx.fields(*id)[i].0));
+                        let _ = write!(out, ".{} = ", cx.names.member(*id, i));
                     }
                     TyKind::Tuple(_) | TyKind::Enum(_) => {
                         let _ = write!(out, ".f{i} = ");
@@ -123,7 +123,7 @@ pub(super) fn zero(cx: &Cx, mut ty: CTy) -> String {
             // The braces of `array_init` of none.
             TyKind::Array(el, _) => ("{ { ".to_string(), 2, *el),
             TyKind::Struct(id) => match cx.fields(*id).first() {
-                Some((n, t)) => (format!("{{ .{} = ", cx.field_ident(*id, n)), 1, *t),
+                Some((_, t)) => (format!("{{ .{} = ", cx.names.member(*id, 0)), 1, *t),
                 None => break "{ 0 }",
             },
             TyKind::Tuple(ts) => match ts.first() {

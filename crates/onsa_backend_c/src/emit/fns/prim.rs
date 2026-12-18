@@ -22,32 +22,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match prim {
             Prim::Math(f, k) => {
                 let vs = self.operands(&refs)?;
-                let (a, b) = (vs[0].clone(), vs.get(1).cloned().unwrap_or_default());
-                let sfx = match k {
-                    FloatKind::F32 => "f",
-                    FloatKind::F64 => "",
-                };
-                let t = float_tag(*k);
-                Ok(match f {
-                    MathFn::Exp => format!("exp{sfx}({a})"),
-                    MathFn::Exp2 => format!("exp2{sfx}({a})"),
-                    MathFn::Log => format!("log{sfx}({a})"),
-                    MathFn::Log2 => format!("log2{sfx}({a})"),
-                    MathFn::Sin => format!("sin{sfx}({a})"),
-                    MathFn::Cos => format!("cos{sfx}({a})"),
-                    MathFn::Tan => format!("tan{sfx}({a})"),
-                    MathFn::Tanh => format!("tanh{sfx}({a})"),
-                    MathFn::Pow => format!("pow{sfx}({a}, {b})"),
-                    MathFn::Sqrt => format!("sqrt{sfx}({a})"),
-                    MathFn::Floor => format!("floor{sfx}({a})"),
-                    MathFn::Ceil => format!("ceil{sfx}({a})"),
-                    MathFn::Trunc => format!("trunc{sfx}({a})"),
-                    MathFn::Round => format!("onsa_round_{t}({a})"),
-                    MathFn::Abs => format!("fabs{sfx}({a})"),
-                    MathFn::Min => format!("onsa_fmin_{t}({a}, {b})"),
-                    MathFn::Max => format!("onsa_fmax_{t}({a}, {b})"),
-                    MathFn::Fmod => format!("onsa_fmod_{t}({a}, {b})"),
-                })
+                Ok(format!("{}({})", math_name(*f, *k), vs.join(", ")))
             }
             Prim::IntAbs(k) => {
                 let vs = self.operands(&refs)?;

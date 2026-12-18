@@ -3,7 +3,7 @@
 //! their own (R-319), the tags of the synthetic types, the type of the tag
 //! of an enum, and the type of an element of a tuple place.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use onsa_core::*;
 
@@ -11,7 +11,7 @@ use super::emit;
 use super::{e, lit_f32, lit_i32, local, sp};
 use crate::EmitOptions;
 use crate::emit::Cx;
-use crate::names::{Entry, TypeNames};
+use crate::names::Entry;
 
 fn module(tys: Types, types: Vec<TypeDef>) -> Module {
     Module { tys, types, form: verify::Form::Normal, ..Module::default() }
@@ -21,15 +21,11 @@ fn cx<'m>(m: &'m Module, opts: &'m EmitOptions, plan: &'m export::ExportPlan) ->
     Cx {
         m,
         opts,
-        names: TypeNames::new(m),
+        names: super::names(m),
         short: HashSet::new(),
-        fn_names: HashMap::new(),
-        const_names: HashMap::new(),
         consts_named: Default::default(),
         facts: m.values.facts(),
         plan,
-        header_params: HashMap::new(),
-        guarded_names: HashMap::new(),
     }
 }
 
@@ -56,7 +52,7 @@ fn chain(n: u32) -> Module {
 #[test]
 fn definitions_come_after_the_types_of_their_fields() {
     let m = chain(3);
-    let mut names = TypeNames::new(&m);
+    let mut names = super::names(&m);
     assert_eq!(names.def(TypeId(0)), "m__S0");
     let order: Vec<String> = names
         .order
@@ -66,7 +62,8 @@ fn definitions_come_after_the_types_of_their_fields() {
             Entry::Synth(_, n) => n.clone(),
         })
         .collect();
-    let want = ["m.S2", "onsa_arr_f32_2", "onsa_tup_arr_f32_2_m__S2", "m.S1", "onsa_tup_arr_f32_2_m__S1", "m.S0"];
+    let want =
+        ["m.S2", "onsa_arr_f32_2", "onsa_tup2_arr_f32_2_n5_m__S2", "m.S1", "onsa_tup2_arr_f32_2_n5_m__S1", "m.S0"];
     assert_eq!(order, want);
 }
 
@@ -76,7 +73,7 @@ fn definitions_come_after_the_types_of_their_fields() {
 fn a_chain_of_ten_thousand_definitions_is_registered() {
     let len = onsa_diag::stack::spawn("chain", || {
         let m = chain(10000);
-        let mut names = TypeNames::new(&m);
+        let mut names = super::names(&m);
         names.def(TypeId(0));
         names.order.len()
     });
@@ -90,7 +87,7 @@ fn the_tag_of_a_tuple_separates_its_members() {
     let mut tys = Types::default();
     let t = tys.intern(TyKind::Tuple(Box::new([Types::int(IntKind::I32), Types::int(IntKind::U8)])));
     let m = module(tys, Vec::new());
-    assert_eq!(TypeNames::new(&m).tag(t), "tup_i32_u8");
+    assert_eq!(super::names(&m).tag(t), "tup2_i32_u8");
 }
 
 /// The tag of an enum is the smallest type of its count of variants: 256
@@ -165,7 +162,7 @@ fn the_new_members_of_a_tuple_are_defined_in_their_order() {
     let types =
         vec![TypeDef { name: "m.A".into(), kind: field("x") }, TypeDef { name: "m.B".into(), kind: field("y") }];
     let m = module(tys, types);
-    let mut names = TypeNames::new(&m);
+    let mut names = super::names(&m);
     names.name(pair);
     let order: Vec<String> = names
         .order
@@ -175,7 +172,7 @@ fn the_new_members_of_a_tuple_are_defined_in_their_order() {
             Entry::Synth(_, n) => n.clone(),
         })
         .collect();
-    assert_eq!(order, ["m.A", "m.B", "onsa_tup_m__A_m__B"]);
+    assert_eq!(order, ["m.A", "m.B", "onsa_tup2_n4_m__A_n4_m__B"]);
 }
 
 /// A `Span` and a `Buf` of one element have two tags, in one unit.
@@ -185,7 +182,7 @@ fn a_span_and_a_buf_of_one_element_have_two_tags() {
     let span = tys.intern(TyKind::Span(Types::int(IntKind::U8)));
     let buf = tys.intern(TyKind::Buf(Types::int(IntKind::U8)));
     let m = module(tys, Vec::new());
-    let mut names = TypeNames::new(&m);
+    let mut names = super::names(&m);
     assert_eq!([names.tag(span), names.tag(buf)], ["span_u8", "buf_u8"]);
 }
 
@@ -226,10 +223,57 @@ fn value_init_nested_and_packed() {
     let opts = EmitOptions::default();
     let plan = opts.plan(&m, Default::default(), false);
     let mut cx = cx(&m, &opts, &plan);
-    cx.fn_names.insert(FnId(0), "m__g".into());
+    cx.names.fn_names.insert(FnId(0), "m__g".into());
     let init = |v| crate::emit::value_init(&cx, v);
     assert_eq!(init(b), "{ { { { ((int8_t)-128), ((int8_t)-1) } }, { { ((int8_t)-128), ((int8_t)-1) } } } }");
     assert_eq!(init(zero), "{ { { { 0 } } } }");
     assert_eq!(init(fs), "{ { NAN, -0.0 } }");
     assert_eq!(init(v), "{ .tag = 1, .u = { .v_B = { .f0 = { .u = { 0 }, .g = m__g }, .f1 = INT64_MIN } } }");
+}
+
+/// Every lowercase token in the runtime code must be accounted for. Names
+/// local to the header (e.g. parameters and members) do not hide calls in C.
+#[test]
+fn runtime_external_names_are_reserved() {
+    let local = "a an b bn cond d default_ f f32 f64 file from hi i i16 i32 i64 i8 id l label len line lo max min msg n
+        name p pa pb ptr q r s scale step t to u16 u32 u64 u8 unit v w x";
+    let directives = "define defined elif endif error fp_contract h ifdef ifndef include math noinline noreturn off
+        optimize pragma stdbool stddef stdint string thread unused";
+    let known: HashSet<_> = local.split_whitespace().chain(directives.split_whitespace()).collect();
+    for header in [crate::PUBLIC_HEADER, crate::INTERNAL_HEADER_SOURCE] {
+        let mut code = header;
+        let mut external = 0;
+        while !code.is_empty() {
+            if let Some(comment) = code.strip_prefix("/*") {
+                code = comment.split_once("*/").unwrap().1;
+            } else if let Some(string) = code.strip_prefix('"') {
+                code = string.split_once('"').unwrap().1;
+            } else {
+                let n = code.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+                if n == 0 {
+                    code = &code[code.chars().next().unwrap().len_utf8()..];
+                    continue;
+                }
+                let (word, rest) = code.split_at(n);
+                code = rest;
+                if word.as_bytes()[0].is_ascii_lowercase() && !word.starts_with("onsa_") && !known.contains(word) {
+                    assert!(crate::names::reserved(word), "unreserved header identifier: {word}");
+                    external += 1;
+                }
+            }
+        }
+        assert!(external > 0);
+    }
+}
+
+#[test]
+fn opaque_type_diagnostic_uses_the_core_name() {
+    let f = Types::float(FloatKind::F32);
+    let opaque = TypeDef { name: "m.Handle".into(), kind: TypeDefKind::Opaque };
+    let mut m = super::one_fn(f, local(0, f), vec![super::enum_e(), opaque]);
+    let t = m.tys.intern(TyKind::Struct(TypeId(1)));
+    m.fns[0].locals.push(Local::value("h", t));
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    let Err(ds) = emit(&m, &[0], Default::default(), &opts) else { panic!("opaque type accepted") };
+    assert!(ds.iter().any(|d| d.message.contains("opaque type `m.Handle`")), "{ds:?}");
 }

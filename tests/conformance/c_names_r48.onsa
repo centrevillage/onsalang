@@ -1,0 +1,86 @@
+// onsa.toml
+// [package]
+// name = "c_names_r48"
+// edition = "2026"
+// [export]
+// prefix = "cn_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+// [test]
+// spec = ["§14.2", "§6.2", "§3.4", "§13.4"]
+// conformance = true
+
+// W10-02 U3/t, R-48, §14.2, §13.4 (`floor`, `ceil`, `sqrt`, `abs` are exact in every target): (1) the tuple types `((I32, I32), I32, I32)` and `((I32, I32, I32), I32)` of one package (the same
+// leaves in the same order, not the same shape) are two types in the interpreter, so they are in the C. (2) A local, a parameter, a name of a pattern, a loop variable and a state field called
+// `floor`, `sqrt`, `ceil`, `abs` (or `floorf`, `sqrtf`; a binding cannot hide a name of the module, §5.1, so the functions of the package with these names are in `c_names_reserved.onsa`) do not
+// hide the function of the C library that `std.math.floor` and the others call. The C compiles and gives the values of the interpreter.
+
+use std
+
+pub struct Math: Default {
+  floor: F64,
+  sqrt: F64,
+}
+
+rt fn left(t: ((I32, I32), I32, I32)) -> I32 {
+  let ((a, b), c, d) = t
+  a * 1000 + b * 100 + c * 10 + d
+}
+
+rt fn right(t: ((I32, I32, I32), I32)) -> I32 {
+  let ((a, b, c), d) = t
+  a * 1000 + b * 100 + c * 10 + d
+}
+
+rt fn make_left(x: I32) -> ((I32, I32), I32, I32) {
+  ((x, x + 1), x + 2, x + 3)
+}
+
+rt fn make_right(x: I32) -> ((I32, I32, I32), I32) {
+  ((x + 3, x + 2, x + 1), x)
+}
+
+rt fn shapes(x: I32) -> I32 {
+  let ls = [make_left(x), make_left(x + 10)]
+  let rs = [make_right(x), make_right(x + 10)]
+  left(ls[1]) - right(rs[1]) + left(ls[0]) + right(rs[0])
+}
+
+rt fn names(floor: F64, ceil: F64, abs: F64) -> F64 {
+  let sqrt = floor * ceil + 1.0
+  let (floorf, sqrtf) = (floor - ceil, abs * 2.0)
+  var acc = std.math.floor(floor) * 100.0 + std.math.ceil(ceil) * 10.0 + std.math.abs(abs) + std.math.sqrt(sqrt * sqrt)
+  for round in [floorf, sqrtf, 2.5] {
+    acc = acc + std.math.floor(round) + std.math.sqrt(std.math.abs(round))
+  }
+  acc
+}
+
+rt fn singles(floorf: F32, sqrtf: F32) -> F32 {
+  let ceilf = floorf * 0.5
+  std.math.floor(floorf) + std.math.sqrt(std.math.abs(sqrtf)) + std.math.ceil(ceilf)
+}
+
+@export
+pub flow both(x: F64 at sample, n: I32 at sample) -> F64 at sample {
+  let y = n % 100
+  let l = prev~(make_left(y))
+  let r = prev~(make_right(y))
+  let Math { floor: ceil, sqrt: abs } = prev~(Math { floor: x, sqrt: x * x })
+  ((shapes(y) + left(l) - right(r)) as F64) + names(x, ceil, abs) + names(ceil, abs, x) + (singles(F32.round_from(x), F32.round_from(abs)) as F64)
+}
+
+rt fn libm(asm: F32) -> F32 {
+  let math_errhandling = asm * 0.5
+  let tanhf = math_errhandling + 1.0
+  std.math.tanh(tanhf)
+}
+
+@export
+pub flow hyperbolic(x: F32 at sample) -> F32 at sample {
+  libm(x)
+}
