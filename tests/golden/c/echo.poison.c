@@ -4,38 +4,38 @@
  * In a GNU mode, GCC also needs -ffp-contract=off with the define ONSA_FP_CONTRACT_OFF.
  * onsa__runtime.h stops the compile when a flag the code needs is seen to be missing; the define
  * ONSA_ALLOW_INEXACT_FP removes those checks and gives up the bit-exact results. */
-#define ONSA_PANIC_POISON
+#define ONSA__PANIC_POISON
 #include "onsa__runtime.h"
 #include <stdlib.h>
 #include "echo_echo.h"
 
 /* ---- types ---- */
-typedef struct onsa_arr_f32_96001 { float a[96001]; } onsa_arr_f32_96001;
-struct echo_echo { float _sample_rate; float feedback; float d; onsa_arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; bool _poisoned; bool _initialized; };
+typedef struct onsa__arr_f32_96001 { float a[96001]; } onsa__arr_f32_96001;
+struct echo_echo { float _sample_rate; float feedback; float d; onsa__arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; bool _poisoned; bool _initialized; };
 typedef struct echo_echo echo__echo__State;
 typedef echo_echo_params echo__echo__Params;
-ONSA_DEFINE_SPAN(f32, float)
-ONSA_DEFINE_SPAN_ADD_F32(f32)
-ONSA_STATIC_ASSERT(sizeof(echo__echo__State) == ECHO_ECHO_SIZE, "ECHO_ECHO fast region size (spec §12.4)");
-ONSA_STATIC_ASSERT(ONSA_ALIGNOF(echo__echo__State) == ECHO_ECHO_ALIGN, "ECHO_ECHO alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(echo__echo__State, _poisoned) == 384020, "ECHO_ECHO layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(echo__echo__State, _initialized) == 384021, "ECHO_ECHO layout prefix (spec §12.4)");
+ONSA__DEFINE_SPAN(f32, float)
+ONSA__DEFINE_SPAN_ADD_F32(f32)
+ONSA__STATIC_ASSERT(sizeof(echo__echo__State) == ECHO_ECHO_SIZE, "ECHO_ECHO fast region size (spec §12.4)");
+ONSA__STATIC_ASSERT(ONSA__ALIGNOF(echo__echo__State) == ECHO_ECHO_ALIGN, "ECHO_ECHO alignment (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(echo__echo__State, _poisoned) == 384020, "ECHO_ECHO layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(echo__echo__State, _initialized) == 384021, "ECHO_ECHO layout prefix (spec §12.4)");
 
 /* ---- functions ---- */
-ONSA_INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p);
-ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x);
-ONSA_INLINE void echo__echo__init(echo__echo__State* out, float sample_rate);
-ONSA_INLINE void echo__echo__reset(echo__echo__State* s);
-ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output);
-ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out);
+ONSA__INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p);
+ONSA__INLINE float echo__echo____tick(echo__echo__State* s, float x);
+ONSA__INLINE void echo__echo__init(echo__echo__State* out, float sample_rate);
+ONSA__INLINE void echo__echo__reset(echo__echo__State* s);
+ONSA__INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output);
+ONSA__INLINE void echo__echo____params_default(echo__echo__Params* out);
 
-ONSA_INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p) {
+ONSA__INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p) {
   s->feedback = p->feedback;
   float d = (float)(p->time * s->_sample_rate);
   s->d = d;
 }
 
-ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x) {
+ONSA__INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   float y__vdelay_0__d = s->d;
   float y__vdelay_0__dc;
   if (y__vdelay_0__d >= 0x1p+0f) {
@@ -47,46 +47,46 @@ ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   } else {
     y__vdelay_0__dc = 0x1p+0f;
   }
-  uint32_t y__vdelay_0__k = onsa_trunc_u32_f32(y__vdelay_0__dc, "echo.onsa", 39);
+  uint32_t y__vdelay_0__k = onsa__trunc_u32_f32(y__vdelay_0__dc, "echo.onsa", 39);
   float y__vdelay_0__f = (float)(y__vdelay_0__dc - ((float)y__vdelay_0__k));
-  uint32_t g__t = onsa_add_u32(s->y__vdelay_0__w, UINT32_C(96001), "echo.onsa", 30);
-  uint32_t y__vdelay_0__wlk = onsa_sub_u32(g__t, y__vdelay_0__k, "echo.onsa", 30);
-  float y__vdelay_0__a = s->y__vdelay_0__buf.a[onsa_rem_u32(y__vdelay_0__wlk, UINT32_C(96001), "echo.onsa", 39)];
-  float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa_rem_u32(onsa_sub_u32(y__vdelay_0__wlk, UINT32_C(1), "echo.onsa", 39), UINT32_C(96001), "echo.onsa", 39)];
+  uint32_t g__t = onsa__add_u32(s->y__vdelay_0__w, UINT32_C(96001), "echo.onsa", 30);
+  uint32_t y__vdelay_0__wlk = onsa__sub_u32(g__t, y__vdelay_0__k, "echo.onsa", 30);
+  float y__vdelay_0__a = s->y__vdelay_0__buf.a[onsa__rem_u32(y__vdelay_0__wlk, UINT32_C(96001), "echo.onsa", 39)];
+  float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa__rem_u32(onsa__sub_u32(y__vdelay_0__wlk, UINT32_C(1), "echo.onsa", 39), UINT32_C(96001), "echo.onsa", 39)];
   float y__vdelay_0 = (float)((float)((float)(0x1p+0f - y__vdelay_0__f) * y__vdelay_0__a) + (float)(y__vdelay_0__f * y__vdelay_0__b));
   float y = (float)(x + (float)(s->feedback * y__vdelay_0));
   float g__out = y;
   s->y__vdelay_0__buf.a[s->y__vdelay_0__w] = y;
-  s->y__vdelay_0__w = onsa_rem_u32(onsa_add_u32(s->y__vdelay_0__w, UINT32_C(1), "echo.onsa", 30), UINT32_C(96001), "echo.onsa", 30);
+  s->y__vdelay_0__w = onsa__rem_u32(onsa__add_u32(s->y__vdelay_0__w, UINT32_C(1), "echo.onsa", 30), UINT32_C(96001), "echo.onsa", 30);
   return g__out;
 }
 
-ONSA_INLINE void echo__echo__init(echo__echo__State* out, float sample_rate) {
+ONSA__INLINE void echo__echo__init(echo__echo__State* out, float sample_rate) {
   memset(&(*out), 0, sizeof (*out));
   out->_sample_rate = sample_rate;
   {
-    uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = 0x0p+0f;
+    uint32_t onsa__i;
+    for (onsa__i = 0; onsa__i < 96001; onsa__i++) out->y__vdelay_0__buf.a[onsa__i] = 0x0p+0f;
   }
   out->y__vdelay_0__w = UINT32_C(0);
   out->_poisoned = false;
   out->_initialized = true;
 }
 
-ONSA_INLINE void echo__echo__reset(echo__echo__State* s) {
+ONSA__INLINE void echo__echo__reset(echo__echo__State* s) {
   (void)s;
   {
-    uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) s->y__vdelay_0__buf.a[onsa_i] = 0x0p+0f;
+    uint32_t onsa__i;
+    for (onsa__i = 0; onsa__i < 96001; onsa__i++) s->y__vdelay_0__buf.a[onsa__i] = 0x0p+0f;
   }
   s->y__vdelay_0__w = UINT32_C(0);
   s->_poisoned = false;
 }
 
-ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output) {
+ONSA__INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output) {
   uint32_t len = input.len;
   if (output.len != len) {
-    onsa_panic("span lengths differ", "echo.onsa", 30);
+    onsa__panic("span lengths differ", "echo.onsa", 30);
   }
   echo__echo____ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
@@ -96,27 +96,27 @@ ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Par
   }
 }
 
-ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out) {
+ONSA__INLINE void echo__echo____params_default(echo__echo__Params* out) {
   (*out) = ((echo__echo__Params){ .time = 0x1.333334p-2f, .feedback = 0x1p-1f });
 }
 
 /* ---- called after the setjmp of a wrapper, never inlined there (R-167) ---- */
-static ONSA_NOINLINE ONSA_UNUSED void echo__echo__init__guarded(echo__echo__State* out, float sample_rate) { echo__echo__init(out, sample_rate); }
-static ONSA_NOINLINE ONSA_UNUSED void echo__echo__process__guarded(echo__echo__State* s, const echo__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output) { echo__echo__process(s, params, input, output); }
+static ONSA__NOINLINE ONSA__UNUSED void echo__echo__init__guarded(echo__echo__State* out, float sample_rate) { echo__echo__init(out, sample_rate); }
+static ONSA__NOINLINE ONSA__UNUSED void echo__echo__process__guarded(echo__echo__State* s, const echo__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output) { echo__echo__process(s, params, input, output); }
 
 /* ---- export: echo.echo ---- */
 int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
   (void)bulk;
-  jmp_buf onsa_jb;
-  jmp_buf* volatile onsa_prev = onsa_current_jmp;
-  if (setjmp(onsa_jb)) {
-    onsa_current_jmp = onsa_prev;
+  jmp_buf onsa__jb;
+  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  if (setjmp(onsa__jb)) {
+    onsa__current_jmp = onsa__prev;
     memset(s, 0, sizeof(*s));
     return 1;
   }
-  onsa_current_jmp = &onsa_jb;
+  onsa__current_jmp = &onsa__jb;
   echo__echo__init__guarded(s, sample_rate);
-  onsa_current_jmp = onsa_prev;
+  onsa__current_jmp = onsa__prev;
   return 0;
 }
 
@@ -132,24 +132,24 @@ int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float*
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+    if (onsa__overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
       memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  jmp_buf onsa_jb;
-  jmp_buf* volatile onsa_prev = onsa_current_jmp;
-  if (setjmp(onsa_jb)) {
-    onsa_current_jmp = onsa_prev;
+  jmp_buf onsa__jb;
+  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  if (setjmp(onsa__jb)) {
+    onsa__current_jmp = onsa__prev;
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
     s->_poisoned = true;
     return 1;
   }
-  onsa_current_jmp = &onsa_jb;
-  echo__echo__process__guarded(s, params, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
-  onsa_current_jmp = onsa_prev;
+  onsa__current_jmp = &onsa__jb;
+  echo__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
+  onsa__current_jmp = onsa__prev;
   return 0;
 }
 

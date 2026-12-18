@@ -7,7 +7,7 @@
 //! - one translation unit per package; every internal function is
 //!   `static inline` and named by its qualified name with `.` → `__`
 //!   (`dsp__voice__tick`), monomorphized names keep their `__`;
-//! - `[T; N]` becomes `typedef struct { T a[N]; } onsa_arr_<T>_<N>` so arrays
+//! - `[T; N]` becomes `typedef struct { T a[N]; } onsa__arr_<T>_<N>` so arrays
 //!   are values; tuples and enums become structs (enums: a tag and a union);
 //! - a function returning an aggregate takes an output pointer first
 //!   (`sret`, spec §12.7); borrowed aggregates are `const T*`, `inout` is
@@ -18,8 +18,8 @@
 //!   headers of a host read the public `onsa.h` alone (spec §13.4, §14.2,
 //!   S-53, S-54);
 //! - every `F32` operation is wrapped in `(float)`; a `@fp(relaxed)` function
-//!   is relaxed by the runtime's marks (`ONSA_FP_RELAXED_FN`,
-//!   `ONSA_FP_RELAXED_BODY`), spec §15.5, S-287;
+//!   is relaxed by the runtime's marks (`ONSA__FP_RELAXED_FN`,
+//!   `ONSA__FP_RELAXED_BODY`), spec §15.5, S-287;
 //! - only what is reachable from the exported flows and functions is
 //!   emitted; `render` and tests never reach C (they need `Buf`, D-08).
 
@@ -39,6 +39,12 @@ use onsa_diag::{Diagnostic, Span, Stage};
 pub const PUBLIC_HEADER: &str = include_str!("../../../runtime/c/onsa.h");
 /// Its file name, as the headers of the packages include it.
 pub const RUNTIME_HEADER_NAME: &str = "onsa.h";
+
+/// The driver defines this host macro for targets without an OS (§14.2).
+pub const NO_TLS: &str = "ONSA_NO_TLS";
+/// Together with the names in PUBLIC_HEADER, these are the public runtime names.
+#[cfg(test)]
+const HOST_MACROS: [&str; 4] = ["ONSA_PANIC_HANDLER", NO_TLS, "ONSA_FP_CONTRACT_OFF", "ONSA_ALLOW_INEXACT_FP"];
 
 /// The source of the internal runtime header that only the generated `.c`
 /// includes (T4-1, S-53): [`internal_header`] writes the constants of
@@ -81,9 +87,9 @@ const _: () = assert!(occurrences(PUBLIC_HEADER, CONSTANTS_MARKER) == 0);
 pub fn internal_header() -> String {
     use onsa_core::prim::{NAN_BITS_F32, NAN_BITS_F64};
     let constants = format!(
-        "/* to_bits() of a NaN (spec §3.4, S-106): onsa_core::prim::NAN_BITS_F32 / _F64 */\n\
-         #define ONSA_NAN_BITS_F32 UINT32_C({NAN_BITS_F32:#010X})\n\
-         #define ONSA_NAN_BITS_F64 UINT64_C({NAN_BITS_F64:#018X})"
+        "/* to_bits() of a NaN (spec §3.4, S-106): the Core's prim::NAN_BITS_F32 / _F64 */\n\
+         #define ONSA__NAN_BITS_F32 UINT32_C({NAN_BITS_F32:#010X})\n\
+         #define ONSA__NAN_BITS_F64 UINT64_C({NAN_BITS_F64:#018X})"
     );
     INTERNAL_HEADER_SOURCE.replacen(CONSTANTS_MARKER, &constants, 1)
 }
@@ -97,10 +103,10 @@ pub const FP_CFLAGS_MSVC: &[&str] = &["/std:c11", "/fp:strict"];
 
 fn panic_define(mode: PanicMode) -> &'static str {
     match mode {
-        PanicMode::Poison => "ONSA_PANIC_POISON",
-        PanicMode::Trap => "ONSA_PANIC_TRAP",
-        PanicMode::Reset => "ONSA_PANIC_RESET",
-        PanicMode::Halt => "ONSA_PANIC_HALT",
+        PanicMode::Poison => "ONSA__PANIC_POISON",
+        PanicMode::Trap => "ONSA__PANIC_TRAP",
+        PanicMode::Reset => "ONSA__PANIC_RESET",
+        PanicMode::Halt => "ONSA__PANIC_HALT",
     }
 }
 

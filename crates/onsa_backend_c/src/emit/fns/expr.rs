@@ -67,7 +67,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Unary(op, x) => {
                 let v = self.expr(x)?;
                 Ok(match (op, self.kind(e.ty)) {
-                    (UnOp::Neg, TyKind::Int(k)) => format!("onsa_neg_{}({v}, {})", int_tag(*k), self.loc(e.span)),
+                    (UnOp::Neg, TyKind::Int(k)) => format!("onsa__neg_{}({v}, {})", int_tag(*k), self.loc(e.span)),
                     (UnOp::Neg, TyKind::Float(FloatKind::F32)) => format!("(float)(-{v})"),
                     (UnOp::Neg, _) => format!("(-{v})"),
                     (UnOp::Not, TyKind::Int(k)) => format!("(({})~{v})", crate::names::int_c(*k)),
@@ -98,22 +98,22 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                         let c = crate::names::int_c(*k);
                         let bitwise = |sign: &str| format!("(({c})({a} {sign} {b}))");
                         match (op, overflow) {
-                            (BinOp::Add, Overflow::Checked) => format!("onsa_add_{t}({a}, {b}, {loc})"),
-                            (BinOp::Sub, Overflow::Checked) => format!("onsa_sub_{t}({a}, {b}, {loc})"),
-                            (BinOp::Mul, Overflow::Checked) => format!("onsa_mul_{t}({a}, {b}, {loc})"),
-                            (BinOp::Add, Overflow::Wrap) => format!("onsa_wadd_{t}({a}, {b})"),
-                            (BinOp::Sub, Overflow::Wrap) => format!("onsa_wsub_{t}({a}, {b})"),
-                            (BinOp::Mul, Overflow::Wrap) => format!("onsa_wmul_{t}({a}, {b})"),
-                            (BinOp::Add, Overflow::Sat) => format!("onsa_sadd_{t}({a}, {b})"),
-                            (BinOp::Sub, Overflow::Sat) => format!("onsa_ssub_{t}({a}, {b})"),
-                            (BinOp::Mul, Overflow::Sat) => format!("onsa_smul_{t}({a}, {b})"),
-                            (BinOp::Div, _) => format!("onsa_div_{t}({a}, {b}, {loc})"),
-                            (BinOp::Rem, _) => format!("onsa_rem_{t}({a}, {b}, {loc})"),
+                            (BinOp::Add, Overflow::Checked) => format!("onsa__add_{t}({a}, {b}, {loc})"),
+                            (BinOp::Sub, Overflow::Checked) => format!("onsa__sub_{t}({a}, {b}, {loc})"),
+                            (BinOp::Mul, Overflow::Checked) => format!("onsa__mul_{t}({a}, {b}, {loc})"),
+                            (BinOp::Add, Overflow::Wrap) => format!("onsa__wadd_{t}({a}, {b})"),
+                            (BinOp::Sub, Overflow::Wrap) => format!("onsa__wsub_{t}({a}, {b})"),
+                            (BinOp::Mul, Overflow::Wrap) => format!("onsa__wmul_{t}({a}, {b})"),
+                            (BinOp::Add, Overflow::Sat) => format!("onsa__sadd_{t}({a}, {b})"),
+                            (BinOp::Sub, Overflow::Sat) => format!("onsa__ssub_{t}({a}, {b})"),
+                            (BinOp::Mul, Overflow::Sat) => format!("onsa__smul_{t}({a}, {b})"),
+                            (BinOp::Div, _) => format!("onsa__div_{t}({a}, {b}, {loc})"),
+                            (BinOp::Rem, _) => format!("onsa__rem_{t}({a}, {b}, {loc})"),
                             (BinOp::BitAnd, _) => bitwise("&"),
                             (BinOp::BitOr, _) => bitwise("|"),
                             (BinOp::BitXor, _) => bitwise("^"),
-                            (BinOp::Shl, _) => format!("onsa_shl_{t}({a}, {b}, {loc})"),
-                            (BinOp::Shr, _) => format!("onsa_shr_{t}({a}, {b}, {loc})"),
+                            (BinOp::Shl, _) => format!("onsa__shl_{t}({a}, {b}, {loc})"),
+                            (BinOp::Shr, _) => format!("onsa__shr_{t}({a}, {b}, {loc})"),
                         }
                     }
                     _ => return Err(internal("binary operator on a non-scalar")),
@@ -146,7 +146,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let call = self.call_value(callee, args, e.span)?;
                 if ret == Types::UNIT {
                     self.line(&format!("{call};"));
-                    return Ok("((onsa_unit){0})".into());
+                    return Ok("((onsa__unit){0})".into());
                 }
                 let (t, tn) = self.temp(ret);
                 self.line(&format!("{tn} {t} = {call};"));
@@ -165,7 +165,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Struct { ty, fields } => {
                 let tn = self.cx.names.name(e.ty);
                 if fields.is_empty() {
-                    return Ok(format!("(({tn}){{ .onsa_empty = 0 }})"));
+                    return Ok(format!("(({tn}){{ .onsa__empty = 0 }})"));
                 }
                 let refs: Vec<&Expr> = fields.iter().map(|(_, x)| x).collect();
                 let vs = self.operands(&refs)?;
@@ -208,7 +208,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Tuple(xs) => {
                 let tn = self.cx.names.name(e.ty);
                 if xs.is_empty() {
-                    return Ok("((onsa_unit){0})".into());
+                    return Ok("((onsa__unit){0})".into());
                 }
                 let refs: Vec<&Expr> = xs.iter().collect();
                 let vs = self.operands(&refs)?;

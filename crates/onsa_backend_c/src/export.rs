@@ -323,7 +323,7 @@ fn overlap_checks(cx: &mut Cx, io: &ProcessIo) -> String {
             let same =
                 if in_place { String::new() } else { format!("(const void*){} == (const void*){} || ", a.ptr, b.ptr) };
             conds.push(format!(
-                "{same}onsa_overlaps({}, (size_t)frames * sizeof({}), {}, (size_t)frames * sizeof({}))",
+                "{same}onsa__overlaps({}, (size_t)frames * sizeof({}), {}, (size_t)frames * sizeof({}))",
                 a.ptr, a.c_type, b.ptr, b.c_type
             ));
         }
@@ -371,21 +371,21 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         // The state is being built, so the wrapper's own jmp_buf catches the panic (T4-4).
         // The previous slot is restored on every exit so that a wrapper entered from an
         // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
-        let _ = writeln!(s, "  jmp_buf onsa_jb;");
-        let _ = writeln!(s, "  jmp_buf* volatile onsa_prev = onsa_current_jmp;");
+        let _ = writeln!(s, "  jmp_buf onsa__jb;");
+        let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
         // S-27: a panic inside `init` leaves the instance uninitialized: the state, both
         // regions of it, is zeroed (§14.2), `_initialized` stays false, 1 is returned.
-        let _ = writeln!(s, "  if (setjmp(onsa_jb)) {{");
-        let _ = writeln!(s, "    onsa_current_jmp = onsa_prev;");
+        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
+        let _ = writeln!(s, "    onsa__current_jmp = onsa__prev;");
         let _ = writeln!(s, "    memset(s, 0, sizeof(*s));");
         if let Some(b) = bulk {
             let _ = writeln!(s, "    memset(bulk, 0, sizeof({}));", cx.names.def(b));
         }
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
-        let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
+        let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
         let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.after_setjmp(fns.init));
-        let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
+        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     } else {
         let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.fn_name(fns.init));
     }
@@ -423,22 +423,22 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         // is the wrapper's own (S-26): the state layout stays host-independent.
         // The previous slot is restored on every exit so that a wrapper entered from an
         // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
-        let _ = writeln!(s, "  jmp_buf onsa_jb;");
-        let _ = writeln!(s, "  jmp_buf* volatile onsa_prev = onsa_current_jmp;");
-        let _ = writeln!(s, "  if (setjmp(onsa_jb)) {{");
-        let _ = writeln!(s, "    onsa_current_jmp = onsa_prev;");
+        let _ = writeln!(s, "  jmp_buf onsa__jb;");
+        let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
+        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
+        let _ = writeln!(s, "    onsa__current_jmp = onsa__prev;");
         s.push_str(&zero);
         let _ = writeln!(s, "    s->{poisoned} = true;");
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
-        let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
+        let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
     }
     args.extend(process_args(cx, io, &mut s));
     let process = fns.process.ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))?;
     // Under poison the call follows the `setjmp`: the guarded twin (R-167).
     let _ = writeln!(s, "  {}({});", cx.after_setjmp(process), args.join(", "));
     if cx.plan.panic == PanicMode::Poison {
-        let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
+        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     }
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
@@ -484,12 +484,12 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
         let tag = cx.names.tag(elem);
         let cast = if p.output { String::new() } else { format!("({}*)", cx.names.name(elem)) };
         // S-204: even a struct pointer may be NULL when frames is zero.
-        let span = |ptr: &str| format!("onsa_span_{tag}_of({cast}(frames != 0 ? {ptr} : NULL), frames)");
+        let span = |ptr: &str| format!("onsa__span_{tag}_of({cast}(frames != 0 ? {ptr} : NULL), frames)");
         match p.planar {
             None => views.push(span(&p.path)),
             Some(n) => {
                 let arr = cx.names.name(p.ty);
-                let spans = format!("onsa_spans{i}");
+                let spans = format!("onsa__spans{i}");
                 let _ = writeln!(s, "  {arr} {spans};");
                 for k in 0..n {
                     let _ = writeln!(s, "  {spans}.a[{k}] = {};", span(&channel_ptr(p, k)));
@@ -506,7 +506,7 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
             continue;
         };
         // An `In` or `Out` (§11.6), passed as a struct is: by its address.
-        let local = format!("onsa_io{k}");
+        let local = format!("onsa__io{k}");
         let _ = writeln!(s, "  {} {local};", cx.names.name(id));
         let TyKind::Struct(ty) = cx.kind(id) else { onsa_diag::internal::bug(None, "non-struct process group") };
         for (i, view) in views[g.signals.clone()].iter().enumerate() {
@@ -569,7 +569,7 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
         let field = crate::ApiField { name: p.name.clone(), c_name, c_type: cx.names.name(p.ty) };
         params.push(crate::FnParam { field, kind: p.kind });
         // Use the backend's reserved prefix in the definition, just like its temporaries.
-        locals.push(scope.claim(format!("onsa_arg{i}"), None));
+        locals.push(scope.claim(format!("onsa__arg{i}"), None));
     }
     for p in &mut params {
         if p.field.c_name.is_empty() {
@@ -599,11 +599,11 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
                 let len = scope.claim(format!("{}_len", locals[i]), None);
                 let tag = cx.names.tag(f.params[i].ty);
                 let field = &params[i].field;
-                fwd.push(format!("onsa_span_{tag}_of(({}*){}, {len})", field.c_type, locals[i]));
+                fwd.push(format!("onsa__span_{tag}_of(({}*){}, {len})", field.c_type, locals[i]));
                 ("uint32_t".into(), header_name(&mut used, &field.name, true), len)
             }
             FnCArg::Out => {
-                let out = scope.claim("onsa_out".into(), None);
+                let out = scope.claim("onsa__out".into(), None);
                 assign = format!("*{out} = ");
                 (format!("{}*", ret.as_ref().unwrap()), header_name(&mut used, "out", false), out)
             }
@@ -621,15 +621,15 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
     let poison = cx.plan.panic == PanicMode::Poison;
     if poison {
         // Restore the outer wrapper's target on both exits (S-26).
-        let _ = writeln!(s, "  jmp_buf onsa_jb;");
-        let _ = writeln!(s, "  jmp_buf* volatile onsa_prev = onsa_current_jmp;");
-        let _ = writeln!(s, "  if (setjmp(onsa_jb)) {{ onsa_current_jmp = onsa_prev; return 1; }}");
-        let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
+        let _ = writeln!(s, "  jmp_buf onsa__jb;");
+        let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
+        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{ onsa__current_jmp = onsa__prev; return 1; }}");
+        let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
     }
     // A panic leaves via longjmp before the assignment (§9.2).
     let _ = writeln!(s, "  {assign}{}({});", cx.after_setjmp(f.fn_), fwd.join(", "));
     if poison {
-        let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
+        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     }
     s.push_str("  return 0;\n}\n\n");
     (crate::FnApi { fn_, symbol: f.symbol.clone(), header: header.into(), params, c_args, ret }, s)

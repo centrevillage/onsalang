@@ -119,7 +119,7 @@
 // depend on `d`), the neighbours of 2^64 and 2^63, the values whose product is over 2^64 or infinite, and the smallest double. In the C the product is a `double` multiplication and the check of 2^64 is by the rounded
 // value, so the same bytes are written as in the interpreter (fixed_str_put_float_edges.onsa).
 // `case(i)` picks the i-th case by a `match` that is a statement and returns whether the case holds (false for an `i` that is not a case); the sequence of the `[[test.host]]` runs every `i`. A `mode = "test"`
-// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa_round_f64`).
+// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa__round_f64`).
 
 use std.text.FixedStr
 

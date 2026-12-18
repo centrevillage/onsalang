@@ -228,7 +228,7 @@ fn deep_c_expressions_stay_within_bracket_limits() {
                 assert!(parens <= 32 + 3 && all + parens <= 200, "{name}: {line}");
             }
         }
-        assert!(peak > 0 && c.contains("onsa_t"), "{name}: {c}");
+        assert!(peak > 0 && c.contains("onsa__t"), "{name}: {c}");
     }
 
     onsa_diag::stack::run(|| {
@@ -265,12 +265,12 @@ fn deep_c_expressions_stay_within_bracket_limits() {
 fn deep_operands_stay_in_the_short_circuit_arm() {
     onsa_diag::stack::run(|| {
         let b = Types::BOOL;
-        for (op, test) in [(LogicOp::And, "if (onsa_t2) {"), (LogicOp::Or, "if (!onsa_t2) {")] {
+        for (op, test) in [(LogicOp::And, "if (onsa__t2) {"), (LogicOp::Or, "if (!onsa__t2) {")] {
             let rhs = (0..33).fold(local(1, b), |v, _| e(b, ExprKind::Unary(UnOp::Not, Box::new(v))));
             let body = e(b, ExprKind::Logic { op, lhs: Box::new(local(0, b)), rhs: Box::new(rhs) });
             let c = emit_fn(&one_fn(b, body, vec![]));
             let (_, arm) = c.split_once(test).unwrap_or_else(|| panic!("{c}"));
-            assert!(arm.trim_start().starts_with("const bool onsa_t1 = "), "{c}");
+            assert!(arm.trim_start().starts_with("const bool onsa__t1 = "), "{c}");
             assert_eq!(arm.matches("(!").count(), 33, "{c}");
         }
     });
@@ -280,9 +280,9 @@ fn deep_operands_stay_in_the_short_circuit_arm() {
 fn integer_overflow_modes_pick_helpers() {
     let i32t = Types::int(IntKind::I32);
     for (ov, helper) in [
-        (Overflow::Checked, "onsa_add_i32(x, y, \"\", 0)"),
-        (Overflow::Wrap, "onsa_wadd_i32(x, y)"),
-        (Overflow::Sat, "onsa_sadd_i32(x, y)"),
+        (Overflow::Checked, "onsa__add_i32(x, y, \"\", 0)"),
+        (Overflow::Wrap, "onsa__wadd_i32(x, y)"),
+        (Overflow::Sat, "onsa__sadd_i32(x, y)"),
     ] {
         let body = binary(BinOp::Add, ov, i32t, local(0, i32t), local(1, i32t));
         let c = emit_fn(&one_fn(i32t, body, vec![]));
@@ -290,10 +290,10 @@ fn integer_overflow_modes_pick_helpers() {
     }
     let body = binary(BinOp::Shl, Overflow::Checked, i32t, local(0, i32t), e(Types::U32, ExprKind::Lit(Lit::Int(3))));
     let c = emit_fn(&one_fn(i32t, body, vec![]));
-    assert!(c.contains("onsa_shl_i32(x, UINT32_C(3), \"\", 0)"), "{c}");
+    assert!(c.contains("onsa__shl_i32(x, UINT32_C(3), \"\", 0)"), "{c}");
     let body = binary(BinOp::Div, Overflow::Checked, i32t, local(0, i32t), lit_i32(2));
     let c = emit_fn(&one_fn(i32t, body, vec![]));
-    assert!(c.contains("onsa_div_i32(x, INT32_C(2), \"\", 0)"), "{c}");
+    assert!(c.contains("onsa__div_i32(x, INT32_C(2), \"\", 0)"), "{c}");
 }
 
 #[test]
@@ -371,7 +371,7 @@ fn array_wrappers_are_shared_and_enums_switch() {
     assert!(c.contains("typedef struct m__E { uint8_t tag; union { struct { int32_t f0; } v_B; } u; } m__E;"), "{c}");
     assert!(c.contains("if ((*x).tag == 0) {"), "{c}");
     // Every tag is covered: the last arm is the `else` (R-145, no `-Wsometimes-uninitialized`).
-    assert!(c.contains("} else {\n    onsa_t1 = ((m__E){ .tag = 1,"), "{c}");
+    assert!(c.contains("} else {\n    onsa__t1 = ((m__E){ .tag = 1,"), "{c}");
     assert!(!c.contains("else if ((*x).tag"), "{c}");
     assert!(c.contains(".u = { .v_B = { .f0 = (*x).u.v_B.f0 } }"), "{c}");
 }
@@ -422,7 +422,7 @@ fn each_panic_mode_has_one_name() {
     use crate::PanicMode;
     let modes: Vec<PanicMode> = PanicMode::NAMES.iter().map(|n| PanicMode::parse(n).unwrap()).collect();
     for (n, m) in PanicMode::NAMES.iter().zip(&modes) {
-        assert_eq!(crate::panic_define(*m), format!("ONSA_PANIC_{}", n.to_uppercase()));
+        assert_eq!(crate::panic_define(*m), format!("ONSA__PANIC_{}", n.to_uppercase()));
     }
     for m in [PanicMode::Poison, PanicMode::Trap, PanicMode::Reset, PanicMode::Halt] {
         // Exhaustive: a new mode is a compile error here until it is listed.
@@ -439,29 +439,29 @@ fn each_panic_mode_has_one_name() {
 fn runtime_panic_literals_are_wrapped_in_onsa_msg() {
     let header = crate::internal_header();
     let mut literals = header
-        .split("onsa_panic(")
+        .split("onsa__panic(")
         .skip(1)
         .map(|args| args.split_once(',').unwrap().0.trim())
         .filter(|arg| arg.contains('"'))
         .peekable();
     assert!(literals.peek().is_some());
     for arg in literals {
-        assert!(arg.starts_with("ONSA_MSG("), "unwrapped panic message: {arg}");
+        assert!(arg.starts_with("ONSA__MSG("), "unwrapped panic message: {arg}");
     }
 }
 
-/// The `onsa_panic` of `mode` in the runtime header: the text of its branch
-/// of the `#if defined(ONSA_PANIC_POISON)` chain.
+/// The `onsa__panic` of `mode` in the runtime header: the text of its branch
+/// of the `#if defined(ONSA__PANIC_POISON)` chain.
 fn panic_branch(header: &str, mode: crate::PanicMode) -> &str {
     let start = |marker: &str| header.find(marker).unwrap_or_else(|| panic!("`{marker}` is not in onsa.h"));
     let (from, to) = match mode {
-        crate::PanicMode::Poison => ("#if defined(ONSA_PANIC_POISON)", "#elif defined(ONSA_PANIC_RESET)"),
-        crate::PanicMode::Reset => ("#elif defined(ONSA_PANIC_RESET)", "#elif defined(ONSA_PANIC_HALT)"),
-        crate::PanicMode::Halt => ("#elif defined(ONSA_PANIC_HALT)", "#else /* ONSA_PANIC_TRAP (default) */"),
-        crate::PanicMode::Trap => ("#else /* ONSA_PANIC_TRAP (default) */", "/* ---- bounds checks"),
+        crate::PanicMode::Poison => ("#if defined(ONSA__PANIC_POISON)", "#elif defined(ONSA__PANIC_RESET)"),
+        crate::PanicMode::Reset => ("#elif defined(ONSA__PANIC_RESET)", "#elif defined(ONSA__PANIC_HALT)"),
+        crate::PanicMode::Halt => ("#elif defined(ONSA__PANIC_HALT)", "#else /* ONSA__PANIC_TRAP (default) */"),
+        crate::PanicMode::Trap => ("#else /* ONSA__PANIC_TRAP (default) */", "/* ---- bounds checks"),
     };
     let (a, b) = (start(from), start(to));
-    assert!(a < b, "the branches of onsa_panic are out of order in onsa.h");
+    assert!(a < b, "the branches of onsa__panic are out of order in onsa.h");
     &header[a..b]
 }
 
@@ -483,17 +483,17 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
     let m = one_fn(i32t, body, vec![]);
     let header = crate::internal_header();
     for (mode, define, panic_body) in [
-        (crate::PanicMode::Trap, "#define ONSA_PANIC_TRAP", "__builtin_trap();"),
-        (crate::PanicMode::Reset, "#define ONSA_PANIC_RESET", "onsa_reset_hook();"),
+        (crate::PanicMode::Trap, "#define ONSA__PANIC_TRAP", "__builtin_trap();"),
+        (crate::PanicMode::Reset, "#define ONSA__PANIC_RESET", "onsa_reset_hook();"),
     ] {
         let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
         let unit = emit(&m, &[0], mode, &opts).unwrap_or_else(|d| panic!("{d:?}"));
         assert!(unit.source.contains(define), "{mode:?}: {}", unit.source);
-        assert!(unit.source.contains("onsa_mul_i32(onsa_add_i32(x, y, \"\", 0), y, \"\", 0)"), "{}", unit.source);
+        assert!(unit.source.contains("onsa__mul_i32(onsa__add_i32(x, y, \"\", 0), y, \"\", 0)"), "{}", unit.source);
         for (name, text) in std::iter::once(("the source", unit.source.as_str()))
             .chain(unit.headers.iter().map(|(n, t)| (n.as_str(), t.as_str())))
         {
-            for word in ["setjmp", "longjmp", "jmp_buf", "onsa_current_jmp"] {
+            for word in ["setjmp", "longjmp", "jmp_buf", "onsa__current_jmp"] {
                 assert!(!text.contains(word), "{mode:?}: `{word}` in {name}:\n{text}");
             }
         }
@@ -501,8 +501,8 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
         assert_eq!(unit.runtime_header, crate::PUBLIC_HEADER);
         let branch = panic_branch(&header, mode);
         assert!(branch.contains(panic_body), "{mode:?}:\n{branch}");
-        for word in ["setjmp", "longjmp", "onsa_current_jmp"] {
-            assert!(!branch.contains(word), "{mode:?}: `{word}` in its onsa_panic:\n{branch}");
+        for word in ["setjmp", "longjmp", "onsa__current_jmp"] {
+            assert!(!branch.contains(word), "{mode:?}: `{word}` in its onsa__panic:\n{branch}");
         }
     }
     // The setjmp machinery is the poison branch's alone.
@@ -511,21 +511,21 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
     assert!(poison.contains("#include <setjmp.h>"), "{poison}");
     assert_eq!(header.matches("longjmp(").count(), 1);
     assert!(poison.contains("longjmp("), "{poison}");
-    // The checks: the builtins, and a branch to onsa_panic on their result.
+    // The checks: the builtins, and a branch to onsa__panic on their result.
     for (op, builtin) in [("cadd", "add"), ("csub", "sub"), ("cmul", "mul")] {
         let check = format!(
-            "ONSA_INLINE bool onsa_{op}_##N(T a, T b, T* r) {{ return !__builtin_{builtin}_overflow(a, b, r); }}"
+            "ONSA__INLINE bool onsa__{op}_##N(T a, T b, T* r) {{ return !__builtin_{builtin}_overflow(a, b, r); }}"
         );
         assert!(header.contains(&check), "no `{check}` in onsa__runtime.h");
-        assert!(header.contains(&format!("if (!onsa_{op}_##N(a, b, &r)) onsa_panic(")), "the panic of {op}");
+        assert!(header.contains(&format!("if (!onsa__{op}_##N(a, b, &r)) onsa__panic(")), "the panic of {op}");
     }
     // Every integer type takes the builtins when the compiler has them: the
     // branch defines the checks once, for every width.
-    let builtins = &header[header.find("#if ONSA_HAS_BUILTIN_OVERFLOW").expect("the builtin branch")..];
+    let builtins = &header[header.find("#if ONSA__HAS_BUILTIN_OVERFLOW").expect("the builtin branch")..];
     let builtins = &builtins[..builtins.find("#else").expect("its end")];
-    assert!(builtins.contains("#define ONSA_INT_CHECKED(N, T, UT, BITS, MIN, MAX, SIGNED, MAXP1)"), "{builtins}");
-    assert!(!builtins.contains("ONSA_INT_CHECKED_"), "{builtins}");
-    assert!(header.contains("ONSA_INT_TYPES(ONSA_INT_CHECKED)"), "every type of the table");
+    assert!(builtins.contains("#define ONSA__INT_CHECKED(N, T, UT, BITS, MIN, MAX, SIGNED, MAXP1)"), "{builtins}");
+    assert!(!builtins.contains("ONSA__INT_CHECKED_"), "{builtins}");
+    assert!(header.contains("ONSA__INT_TYPES(ONSA__INT_CHECKED)"), "every type of the table");
 }
 
 /// Plan D-15, S-106: the bits `to_bits()` gives for a NaN are written into
@@ -539,7 +539,7 @@ fn the_runtime_header_takes_the_nan_bits_from_core() {
     assert_eq!(crate::occurrences("aaa", "aa"), 1);
     let header = crate::internal_header();
     assert!(!header.contains(crate::CONSTANTS_MARKER), "the marker is left in onsa__runtime.h");
-    assert!(!crate::PUBLIC_HEADER.contains("ONSA_NAN_BITS"), "the constants are the runtime's, not the host's");
+    assert!(!crate::PUBLIC_HEADER.contains("ONSA__NAN_BITS"), "the constants are the runtime's, not the host's");
     let value = |name: &str, wrap: &str| -> u64 {
         let line = header
             .lines()
@@ -549,12 +549,12 @@ fn the_runtime_header_takes_the_nan_bits_from_core() {
         let hex = v.strip_prefix(&format!("{wrap}(0x")).and_then(|h| h.strip_suffix(')')).unwrap_or(v);
         u64::from_str_radix(hex, 16).unwrap_or_else(|e| panic!("`{line}`: {e}"))
     };
-    assert_eq!(value("ONSA_NAN_BITS_F32", "UINT32_C"), u64::from(NAN_BITS_F32));
-    assert_eq!(value("ONSA_NAN_BITS_F64", "UINT64_C"), NAN_BITS_F64);
+    assert_eq!(value("ONSA__NAN_BITS_F32", "UINT32_C"), u64::from(NAN_BITS_F32));
+    assert_eq!(value("ONSA__NAN_BITS_F64", "UINT64_C"), NAN_BITS_F64);
     // The definitions come before onsa.h's check of them and its use of them.
-    let defined = header.find("#define ONSA_NAN_BITS_F32").expect("the definition");
-    assert!(defined < header.find("#if !defined(ONSA_NAN_BITS_F32)").expect("the check"));
-    assert!(defined < header.find("return ONSA_NAN_BITS_F32;").expect("the use"));
+    let defined = header.find("#define ONSA__NAN_BITS_F32").expect("the definition");
+    assert!(defined < header.find("#if !defined(ONSA__NAN_BITS_F32)").expect("the check"));
+    assert!(defined < header.find("return ONSA__NAN_BITS_F32;").expect("the use"));
 }
 
 /// R-11, R-145: `narrow_parts` is the runtime's check for the pair of types, with
@@ -567,18 +567,18 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
     for (from, fits, define) in [
         (
             IntKind::U32,
-            "bool onsa_t2 = onsa_narrow_u32_i32(x, &onsa_t1);",
-            "ONSA_DEFINE_NARROW(u32, uint32_t, 0, i32, int32_t, 1)",
+            "bool onsa__t2 = onsa__narrow_u32_i32(x, &onsa__t1);",
+            "ONSA__DEFINE_NARROW(u32, uint32_t, 0, i32, int32_t, 1)",
         ),
         (
             IntKind::U64,
-            "bool onsa_t2 = onsa_narrow_u64_i32(x, &onsa_t1);",
-            "ONSA_DEFINE_NARROW(u64, uint64_t, 0, i32, int32_t, 1)",
+            "bool onsa__t2 = onsa__narrow_u64_i32(x, &onsa__t1);",
+            "ONSA__DEFINE_NARROW(u64, uint64_t, 0, i32, int32_t, 1)",
         ),
         (
             IntKind::I64,
-            "bool onsa_t2 = onsa_narrow_i64_i32(x, &onsa_t1);",
-            "ONSA_DEFINE_NARROW(i64, int64_t, 1, i32, int32_t, 1)",
+            "bool onsa__t2 = onsa__narrow_i64_i32(x, &onsa__t1);",
+            "ONSA__DEFINE_NARROW(i64, int64_t, 1, i32, int32_t, 1)",
         ),
     ] {
         let narrow = e(
@@ -641,7 +641,7 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
     }
     // The runtime's test of an unsigned value for a signed type is below 2^(bits - 1): no signed limit.
     let h = crate::internal_header();
-    let test = h.lines().find(|l| l.starts_with("#define ONSA_NARROW_TEST_01")).expect("the test of the pair");
+    let test = h.lines().find(|l| l.starts_with("#define ONSA__NARROW_TEST_01")).expect("the test of the pair");
     assert!(!test.contains("MIN") && !test.contains("MAX"), "{test}");
 }
 
@@ -725,13 +725,13 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
     assert!(body.starts_with("{\n  float t;\n"), "{body}");
     assert!(body.contains("if (c) {\n    t = y;\n"), "{body}");
     assert!(!body.contains("float t ="), "{body}");
-    assert!(body.contains("(*out).a[") && !body.contains("onsa_arr_f32_4 r"), "the NRVO local is `*out`: {body}");
+    assert!(body.contains("(*out).a[") && !body.contains("onsa__arr_f32_4 r"), "the NRVO local is `*out`: {body}");
     // A tail that moves the local is the same NRVO (W8-04 U3-1, `Expr::read_place`).
     let mut moved = m.clone();
     let tail = e(arr, ExprKind::Move(Place::Local(LocalId(2))));
     moved.fns[1].body.as_mut().expect("g").value = Some(Box::new(tail));
     let c = emit_fn(&moved);
-    assert!(c.contains("(*out).a[") && !c.contains("onsa_arr_f32_4 r"), "the NRVO of a `Move`: {c}");
+    assert!(c.contains("(*out).a[") && !c.contains("onsa__arr_f32_4 r"), "the NRVO of a `Move`: {c}");
     // A hoisted `Buf` is not supported at the head either (D-08).
     let mut m = m;
     m.fns[1].locals[3].ty = tys().1[3];
@@ -973,7 +973,7 @@ fn an_end_of_a_for_is_a_local_as_it_is_and_an_inout_once() {
     let by_value = c_of(Mode::Borrow);
     assert!(by_value.contains("i < x;"), "{by_value}");
     let inout = c_of(Mode::Inout);
-    assert!(inout.contains("uint32_t onsa_t1 = (*x);") && inout.contains("i < onsa_t1;"), "{inout}");
+    assert!(inout.contains("uint32_t onsa__t1 = (*x);") && inout.contains("i < onsa__t1;"), "{inout}");
 }
 
 /// `m.f` of [`one_fn`] with `m.g(x: ty) -> ty { x }` beside it (`FnId(1)`),
@@ -1050,7 +1050,7 @@ fn a_call_at_a_root_is_written_as_it_is() {
         assert!(f.contains(line), "{line}\n{c}");
     }
     assert!(f.contains("return m__g(y);") && f.contains("return m__g(a);"), "{c}");
-    assert!(!f.contains("onsa_t1"), "{c}");
+    assert!(!f.contains("onsa__t1"), "{c}");
 }
 
 /// A `Let` of an `Unset` (V-27) declares its local with no initializer and
@@ -1076,7 +1076,8 @@ fn a_let_of_an_unset_declares_its_local_alone() {
         Some(Box::new(e(i32t, ExprKind::Index { base: Box::new(local(3, arr)), index: two(), bounds: Bounds::Known })));
     let c = emit_normal(m);
     let f = body_of_f(&c);
-    let decls: Vec<_> = f.lines().map(str::trim).filter(|l| ["int32_t a;", "onsa_arr_i32_4 xs;"].contains(l)).collect();
+    let decls: Vec<_> =
+        f.lines().map(str::trim).filter(|l| ["int32_t a;", "onsa__arr_i32_4 xs;"].contains(l)).collect();
     assert_eq!(decls.len(), 2, "{c}");
     assert!(!f.contains("memset") && !f.contains("a = 0") && f.contains("a = x;"), "{c}");
 }
@@ -1098,13 +1099,13 @@ fn the_element_of_a_repeat_is_evaluated_once() {
         body_of_f(&c).to_string()
     };
     let loop_of_local = c_of(12, false);
-    assert!(loop_of_local.contains("xs.a[onsa_i] = x;"), "{loop_of_local}");
+    assert!(loop_of_local.contains("xs.a[onsa__i] = x;"), "{loop_of_local}");
     for n in [3, 12] {
         let f = c_of(n, true);
         assert_eq!(f.matches("m__g(").count(), 1, "{f}");
-        assert!(f.contains("int32_t onsa_t1 = m__g(x);"), "{f}");
+        assert!(f.contains("int32_t onsa__t1 = m__g(x);"), "{f}");
     }
-    assert!(c_of(3, true).contains("{ onsa_t1, onsa_t1, onsa_t1 }"));
+    assert!(c_of(3, true).contains("{ onsa__t1, onsa__t1, onsa__t1 }"));
 }
 
 /// A primitive of `()` evaluated for its effects writes its own statement,
@@ -1133,8 +1134,8 @@ fn a_primitive_statement_of_unit_is_its_statement_alone() {
     f.body.as_mut().unwrap().stmts = vec![st(fill), st(abs)];
     let c = emit_normal(m);
     let f = body_of_f(&c);
-    assert!(f.contains("onsa_fill_i32(s, y);") && !f.contains("onsa_unit"), "{c}");
-    assert!(f.contains("(void)(onsa_abs_i32(y, "), "{c}");
+    assert!(f.contains("onsa__fill_i32(s, y);") && !f.contains("onsa__unit"), "{c}");
+    assert!(f.contains("(void)(onsa__abs_i32(y, "), "{c}");
 }
 
 /// A form or a block in a tree is an internal error at its span: the
@@ -1241,7 +1242,7 @@ fn a_field_through_the_pointer_of_a_local_is_an_arrow() {
     )));
     let c = emit_fn(&m);
     assert!(c.contains("p->f1 = INT32_C(3);"), "{c}");
-    assert!(c.contains("onsa_wadd_i32(p->f1, q.f1)"), "{c}");
+    assert!(c.contains("onsa__wadd_i32(p->f1, q.f1)"), "{c}");
 }
 
 /// A comparison the types decide, left by the fold because an operand may
@@ -1255,7 +1256,7 @@ fn a_comparison_the_types_decide_evaluates_its_operands_alone() {
     let plus1 = || binary(BinOp::Add, Overflow::Checked, u32t, local(0, u32t), lit(1));
     let cmp =
         |op: CmpOp, lhs: Expr, rhs: Expr| e(Types::BOOL, ExprKind::Cmp { op, lhs: Box::new(lhs), rhs: Box::new(rhs) });
-    let add = "(void)(onsa_add_u32(x, UINT32_C(1), ";
+    let add = "(void)(onsa__add_u32(x, UINT32_C(1), ";
     for (c, value) in [(cmp(CmpOp::Le, lit(0), plus1()), "true"), (cmp(CmpOp::Lt, plus1(), lit(0)), "false")] {
         let mut m = one_fn(u32t, c.clone(), Vec::new());
         let f = &mut m.fns[0];
@@ -1345,14 +1346,14 @@ fn a_build_is_a_loop_that_makes_each_element_in_place() {
     for line in [
         "for (uint32_t v2 = UINT32_C(0); v2 < UINT32_C(4); v2++) {",
         "xs.a[v2] = 0x1.8p+0f;",
-        "zs = (onsa_arr_f32_0){ { 0 } };",
-        "onsa_t1.a[v4] = 0x1.cp+1f;",
-        "(void)onsa_t1;",
+        "zs = (onsa__arr_f32_0){ { 0 } };",
+        "onsa__t1.a[v4] = 0x1.cp+1f;",
+        "(void)onsa__t1;",
         "m__g(&ps.a[v5], x);",
     ] {
         assert!(f.contains(line), "{line}\n{c}");
     }
-    assert!(!f.contains("0x1.4p+1f") && !f.contains("onsa_idx("), "{c}");
+    assert!(!f.contains("0x1.4p+1f") && !f.contains("onsa__idx("), "{c}");
 }
 
 /// The obligation of a backend the stage of the intervals reads (W8-20 U4,

@@ -101,7 +101,7 @@ pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> 
         cflags.extend(["-mthumb".into(), "-ffreestanding".into()]);
     }
     if !hosted {
-        cflags.push("-DONSA_NO_TLS".into());
+        cflags.push(format!("-D{}", onsa_backend_c::NO_TLS));
     }
     if thumb && rest.ends_with("hf") {
         cflags.push("-mfloat-abi=hard".into());

@@ -221,7 +221,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let at = self.exits.last_mut().ok_or_else(|| internal("a `Leave` in no `Exits`"))?;
         let label = at.0.get_or_insert_with(|| {
             *labels += 1;
-            format!("onsa_m{labels}")
+            format!("onsa__m{labels}")
         });
         let line = format!("goto {label};");
         self.line(&line);
@@ -260,7 +260,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     pub(super) fn panic_stmt(&mut self, m: onsa_core::MsgId, span: Span) {
         let msg = self.cx.msg(&self.cx.m.messages[m.0 as usize]);
         let loc = self.loc(span);
-        self.line(&format!("onsa_panic({msg}, {loc});"));
+        self.line(&format!("onsa__panic({msg}, {loc});"));
     }
 
     /// An expression evaluated for its effects only.

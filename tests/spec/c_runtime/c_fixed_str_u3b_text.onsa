@@ -47,7 +47,7 @@
 // S-614 (W5-12 U3b, spec §4.2, §12.3, §13.4): `put_str`, the cut at the capacity, a few cuts of `put_int` and `put_float`, an `rt` function that builds a line, and `write_to` in the C of the host, as the interpreter
 // files (fixed_str_put_str.onsa, fixed_str_put_truncate.onsa, fixed_str_write_to.onsa, fixed_str_put_rt.onsa) say them. The capacity 0 is in c_fixed_str_u3b_cap0.onsa (R-432 makes the C of `FixedStr[0]` not pass).
 // `case(i)` picks the i-th case by a `match` that is a statement and returns whether the case holds (false for an `i` that is not a case); the sequence of the `[[test.host]]` runs every `i`. A `mode = "test"`
-// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa_round_f64`).
+// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa__round_f64`).
 
 use std.text.FixedStr
 

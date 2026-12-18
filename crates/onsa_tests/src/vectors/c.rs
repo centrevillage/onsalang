@@ -26,8 +26,7 @@
 //! operation's later rows are not made (they count among its failing rows),
 //! and the program starts again at the next operation.
 //!
-//! The form of a call is [`crate::capi::call_fn`]'s: when the API of an
-//! exported function changes (W10-03), that is what changes.
+//! [`crate::capi::call_fn`] emits each call to an exported function (§14.2).
 
 use std::fmt::Write as _;
 use std::path::Path;

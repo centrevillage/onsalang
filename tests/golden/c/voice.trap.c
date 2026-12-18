@@ -4,7 +4,7 @@
  * In a GNU mode, GCC also needs -ffp-contract=off with the define ONSA_FP_CONTRACT_OFF.
  * onsa__runtime.h stops the compile when a flag the code needs is seen to be missing; the define
  * ONSA_ALLOW_INEXACT_FP removes those checks and gives up the bit-exact results. */
-#define ONSA_PANIC_TRAP
+#define ONSA__PANIC_TRAP
 #include "onsa__runtime.h"
 #include <stdlib.h>
 #include "voice_voice.h"
@@ -27,52 +27,52 @@ typedef struct voice__smooth__Config voice__smooth__Config;
 struct voice_voice { voice__saw__State src; voice__resonator__State f1; voice__resonator__State f2; voice__smooth__State _out__smooth_0; bool _poisoned; bool _initialized; };
 typedef struct voice_voice voice__voice__State;
 typedef voice_voice_params voice__voice__Params;
-ONSA_DEFINE_SPAN(f32, float)
-ONSA_DEFINE_SPAN_ADD_F32(f32)
-typedef struct onsa_arr_f32_96001 { float a[96001]; } onsa_arr_f32_96001;
-struct voice_echo { float _sample_rate; float feedback; float d; onsa_arr_f32_96001 line__buf; uint32_t line__w; bool _poisoned; bool _initialized; };
+ONSA__DEFINE_SPAN(f32, float)
+ONSA__DEFINE_SPAN_ADD_F32(f32)
+typedef struct onsa__arr_f32_96001 { float a[96001]; } onsa__arr_f32_96001;
+struct voice_echo { float _sample_rate; float feedback; float d; onsa__arr_f32_96001 line__buf; uint32_t line__w; bool _poisoned; bool _initialized; };
 typedef struct voice_echo voice__echo__State;
 typedef voice_echo_params voice__echo__Params;
-ONSA_STATIC_ASSERT(sizeof(voice__voice__State) == VOICE_VOICE_SIZE, "VOICE_VOICE fast region size (spec §12.4)");
-ONSA_STATIC_ASSERT(ONSA_ALIGNOF(voice__voice__State) == VOICE_VOICE_ALIGN, "VOICE_VOICE alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(voice__voice__State, _poisoned) == 88, "VOICE_VOICE layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(voice__voice__State, _initialized) == 89, "VOICE_VOICE layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(sizeof(voice__echo__State) == VOICE_ECHO_SIZE, "VOICE_ECHO fast region size (spec §12.4)");
-ONSA_STATIC_ASSERT(ONSA_ALIGNOF(voice__echo__State) == VOICE_ECHO_ALIGN, "VOICE_ECHO alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(voice__echo__State, _poisoned) == 384020, "VOICE_ECHO layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(voice__echo__State, _initialized) == 384021, "VOICE_ECHO layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(sizeof(voice__voice__State) == VOICE_VOICE_SIZE, "VOICE_VOICE fast region size (spec §12.4)");
+ONSA__STATIC_ASSERT(ONSA__ALIGNOF(voice__voice__State) == VOICE_VOICE_ALIGN, "VOICE_VOICE alignment (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(voice__voice__State, _poisoned) == 88, "VOICE_VOICE layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(voice__voice__State, _initialized) == 89, "VOICE_VOICE layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(sizeof(voice__echo__State) == VOICE_ECHO_SIZE, "VOICE_ECHO fast region size (spec §12.4)");
+ONSA__STATIC_ASSERT(ONSA__ALIGNOF(voice__echo__State) == VOICE_ECHO_ALIGN, "VOICE_ECHO alignment (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(voice__echo__State, _poisoned) == 384020, "VOICE_ECHO layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(voice__echo__State, _initialized) == 384021, "VOICE_ECHO layout prefix (spec §12.4)");
 
 /* ---- constants ---- */
 static const float std__core__num__F32__PI = 0x1.921fb6p+1f;
 
 /* ---- functions ---- */
-ONSA_INLINE void voice__resonator____ctl(voice__resonator__State* s, const voice__resonator__Params* p);
-ONSA_INLINE float voice__resonator____tick(voice__resonator__State* s, float x);
-ONSA_INLINE void voice__resonator__init(voice__resonator__State* out, float sample_rate);
-ONSA_INLINE void voice__resonator__reset(voice__resonator__State* s);
-ONSA_INLINE void voice__saw____ctl(voice__saw__State* s, const voice__saw__Params* p);
-ONSA_INLINE float voice__saw____tick(voice__saw__State* s);
-ONSA_INLINE void voice__saw__init(voice__saw__State* out, float sample_rate);
-ONSA_INLINE void voice__saw__reset(voice__saw__State* s);
-ONSA_INLINE float voice__wrap01(float x);
-ONSA_INLINE void voice__smooth____ctl(voice__smooth__State* s, const voice__smooth__Params* p);
-ONSA_INLINE float voice__smooth____tick(voice__smooth__State* s);
-ONSA_INLINE void voice__smooth__init(voice__smooth__State* out, const voice__smooth__Config* cfg, float sample_rate);
-ONSA_INLINE void voice__smooth__reset(voice__smooth__State* s);
-ONSA_INLINE void voice__voice____ctl(voice__voice__State* s, const voice__voice__Params* p);
-ONSA_INLINE float voice__voice____tick(voice__voice__State* s);
-ONSA_INLINE void voice__voice__init(voice__voice__State* out, float sample_rate);
-ONSA_INLINE void voice__voice__reset(voice__voice__State* s);
-ONSA_INLINE void voice__voice__process(voice__voice__State* s, const voice__voice__Params* params, onsa_span_f32 output);
-ONSA_INLINE void voice__voice____params_default(voice__voice__Params* out);
-ONSA_INLINE void voice__echo____ctl(voice__echo__State* s, const voice__echo__Params* p);
-ONSA_INLINE float voice__echo____tick(voice__echo__State* s, float x);
-ONSA_INLINE void voice__echo__init(voice__echo__State* out, float sample_rate);
-ONSA_INLINE void voice__echo__reset(voice__echo__State* s);
-ONSA_INLINE void voice__echo__process(voice__echo__State* s, const voice__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output);
-ONSA_INLINE void voice__echo____params_default(voice__echo__Params* out);
+ONSA__INLINE void voice__resonator____ctl(voice__resonator__State* s, const voice__resonator__Params* p);
+ONSA__INLINE float voice__resonator____tick(voice__resonator__State* s, float x);
+ONSA__INLINE void voice__resonator__init(voice__resonator__State* out, float sample_rate);
+ONSA__INLINE void voice__resonator__reset(voice__resonator__State* s);
+ONSA__INLINE void voice__saw____ctl(voice__saw__State* s, const voice__saw__Params* p);
+ONSA__INLINE float voice__saw____tick(voice__saw__State* s);
+ONSA__INLINE void voice__saw__init(voice__saw__State* out, float sample_rate);
+ONSA__INLINE void voice__saw__reset(voice__saw__State* s);
+ONSA__INLINE float voice__wrap01(float x);
+ONSA__INLINE void voice__smooth____ctl(voice__smooth__State* s, const voice__smooth__Params* p);
+ONSA__INLINE float voice__smooth____tick(voice__smooth__State* s);
+ONSA__INLINE void voice__smooth__init(voice__smooth__State* out, const voice__smooth__Config* cfg, float sample_rate);
+ONSA__INLINE void voice__smooth__reset(voice__smooth__State* s);
+ONSA__INLINE void voice__voice____ctl(voice__voice__State* s, const voice__voice__Params* p);
+ONSA__INLINE float voice__voice____tick(voice__voice__State* s);
+ONSA__INLINE void voice__voice__init(voice__voice__State* out, float sample_rate);
+ONSA__INLINE void voice__voice__reset(voice__voice__State* s);
+ONSA__INLINE void voice__voice__process(voice__voice__State* s, const voice__voice__Params* params, onsa__span_f32 output);
+ONSA__INLINE void voice__voice____params_default(voice__voice__Params* out);
+ONSA__INLINE void voice__echo____ctl(voice__echo__State* s, const voice__echo__Params* p);
+ONSA__INLINE float voice__echo____tick(voice__echo__State* s, float x);
+ONSA__INLINE void voice__echo__init(voice__echo__State* out, float sample_rate);
+ONSA__INLINE void voice__echo__reset(voice__echo__State* s);
+ONSA__INLINE void voice__echo__process(voice__echo__State* s, const voice__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output);
+ONSA__INLINE void voice__echo____params_default(voice__echo__Params* out);
 
-ONSA_INLINE void voice__resonator____ctl(voice__resonator__State* s, const voice__resonator__Params* p) {
+ONSA__INLINE void voice__resonator____ctl(voice__resonator__State* s, const voice__resonator__Params* p) {
   float r = expf((float)((float)(-(float)(std__core__num__F32__PI * p->bw)) / s->_sample_rate));
   float w = (float)((float)(0x1.921fb6p+2f * p->fc) / s->_sample_rate);
   float b1 = (float)((float)(0x1p+1f * r) * cosf(w));
@@ -82,7 +82,7 @@ ONSA_INLINE void voice__resonator____ctl(voice__resonator__State* s, const voice
   s->y___hoist_0 = (float)(0x1p+0f - r);
 }
 
-ONSA_INLINE float voice__resonator____tick(voice__resonator__State* s, float x) {
+ONSA__INLINE float voice__resonator____tick(voice__resonator__State* s, float x) {
   float y1 = s->y1;
   float y1__1 = y1;
   float y2 = s->y2;
@@ -94,7 +94,7 @@ ONSA_INLINE float voice__resonator____tick(voice__resonator__State* s, float x) 
   return g__out;
 }
 
-ONSA_INLINE void voice__resonator__init(voice__resonator__State* out, float sample_rate) {
+ONSA__INLINE void voice__resonator__init(voice__resonator__State* out, float sample_rate) {
   memset(&(*out), 0, sizeof (*out));
   out->_sample_rate = sample_rate;
   out->y1 = 0x0p+0f;
@@ -103,18 +103,18 @@ ONSA_INLINE void voice__resonator__init(voice__resonator__State* out, float samp
   out->_initialized = true;
 }
 
-ONSA_INLINE void voice__resonator__reset(voice__resonator__State* s) {
+ONSA__INLINE void voice__resonator__reset(voice__resonator__State* s) {
   (void)s;
   s->y1 = 0x0p+0f;
   s->y2 = 0x0p+0f;
   s->_poisoned = false;
 }
 
-ONSA_INLINE void voice__saw____ctl(voice__saw__State* s, const voice__saw__Params* p) {
+ONSA__INLINE void voice__saw____ctl(voice__saw__State* s, const voice__saw__Params* p) {
   s->phase___hoist_0 = (float)(p->f0 / s->_sample_rate);
 }
 
-ONSA_INLINE float voice__saw____tick(voice__saw__State* s) {
+ONSA__INLINE float voice__saw____tick(voice__saw__State* s) {
   float phase__prev_0 = s->phase__prev_0;
   float phase = voice__wrap01((float)(phase__prev_0 + s->phase___hoist_0));
   float g__out = (float)((float)(0x1p+1f * phase) - 0x1p+0f);
@@ -122,7 +122,7 @@ ONSA_INLINE float voice__saw____tick(voice__saw__State* s) {
   return g__out;
 }
 
-ONSA_INLINE void voice__saw__init(voice__saw__State* out, float sample_rate) {
+ONSA__INLINE void voice__saw__init(voice__saw__State* out, float sample_rate) {
   memset(&(*out), 0, sizeof (*out));
   out->_sample_rate = sample_rate;
   out->phase__prev_0 = 0x0p+0f;
@@ -130,22 +130,22 @@ ONSA_INLINE void voice__saw__init(voice__saw__State* out, float sample_rate) {
   out->_initialized = true;
 }
 
-ONSA_INLINE void voice__saw__reset(voice__saw__State* s) {
+ONSA__INLINE void voice__saw__reset(voice__saw__State* s) {
   (void)s;
   s->phase__prev_0 = 0x0p+0f;
   s->_poisoned = false;
 }
 
-ONSA_INLINE float voice__wrap01(float x) {
+ONSA__INLINE float voice__wrap01(float x) {
   return (float)(x - floorf(x));
 }
 
-ONSA_INLINE void voice__smooth____ctl(voice__smooth__State* s, const voice__smooth__Params* p) {
+ONSA__INLINE void voice__smooth____ctl(voice__smooth__State* s, const voice__smooth__Params* p) {
   (void)s;
   s->x = p->x;
 }
 
-ONSA_INLINE float voice__smooth____tick(voice__smooth__State* s) {
+ONSA__INLINE float voice__smooth____tick(voice__smooth__State* s) {
   float y__prev_0 = s->y__prev_0;
   float y = (float)(s->x + (float)(s->a * (float)(y__prev_0 - s->x)));
   float g__out = y;
@@ -153,7 +153,7 @@ ONSA_INLINE float voice__smooth____tick(voice__smooth__State* s) {
   return g__out;
 }
 
-ONSA_INLINE void voice__smooth__init(voice__smooth__State* out, const voice__smooth__Config* cfg, float sample_rate) {
+ONSA__INLINE void voice__smooth__init(voice__smooth__State* out, const voice__smooth__Config* cfg, float sample_rate) {
   memset(&(*out), 0, sizeof (*out));
   float a = expf((float)((-0x1p+0f) / (float)(cfg->time * sample_rate)));
   out->a = a;
@@ -162,13 +162,13 @@ ONSA_INLINE void voice__smooth__init(voice__smooth__State* out, const voice__smo
   out->_initialized = true;
 }
 
-ONSA_INLINE void voice__smooth__reset(voice__smooth__State* s) {
+ONSA__INLINE void voice__smooth__reset(voice__smooth__State* s) {
   (void)s;
   s->y__prev_0 = 0x0p+0f;
   s->_poisoned = false;
 }
 
-ONSA_INLINE void voice__voice____ctl(voice__voice__State* s, const voice__voice__Params* p) {
+ONSA__INLINE void voice__voice____ctl(voice__voice__State* s, const voice__voice__Params* p) {
   voice__saw__Params g__t = ((voice__saw__Params){ .f0 = p->f0 });
   voice__saw____ctl(&s->src, &g__t);
   voice__resonator__Params g__t__1 = ((voice__resonator__Params){ .fc = p->vowel_f1, .bw = 0x1.4p+6f });
@@ -179,7 +179,7 @@ ONSA_INLINE void voice__voice____ctl(voice__voice__State* s, const voice__voice_
   voice__smooth____ctl(&s->_out__smooth_0, &g__t__3);
 }
 
-ONSA_INLINE float voice__voice____tick(voice__voice__State* s) {
+ONSA__INLINE float voice__voice____tick(voice__voice__State* s) {
   float src = voice__saw____tick(&s->src);
   float src__1 = src;
   float f1 = voice__resonator____tick(&s->f1, src__1);
@@ -191,7 +191,7 @@ ONSA_INLINE float voice__voice____tick(voice__voice__State* s) {
   return g__out;
 }
 
-ONSA_INLINE void voice__voice__init(voice__voice__State* out, float sample_rate) {
+ONSA__INLINE void voice__voice__init(voice__voice__State* out, float sample_rate) {
   memset(&(*out), 0, sizeof (*out));
   voice__saw__init(&out->src, sample_rate);
   voice__resonator__init(&out->f1, sample_rate);
@@ -202,7 +202,7 @@ ONSA_INLINE void voice__voice__init(voice__voice__State* out, float sample_rate)
   out->_initialized = true;
 }
 
-ONSA_INLINE void voice__voice__reset(voice__voice__State* s) {
+ONSA__INLINE void voice__voice__reset(voice__voice__State* s) {
   voice__saw__reset(&s->src);
   voice__resonator__reset(&s->f1);
   voice__resonator__reset(&s->f2);
@@ -210,7 +210,7 @@ ONSA_INLINE void voice__voice__reset(voice__voice__State* s) {
   s->_poisoned = false;
 }
 
-ONSA_INLINE void voice__voice__process(voice__voice__State* s, const voice__voice__Params* params, onsa_span_f32 output) {
+ONSA__INLINE void voice__voice__process(voice__voice__State* s, const voice__voice__Params* params, onsa__span_f32 output) {
   uint32_t len = output.len;
   voice__voice____ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
@@ -219,17 +219,17 @@ ONSA_INLINE void voice__voice__process(voice__voice__State* s, const voice__voic
   }
 }
 
-ONSA_INLINE void voice__voice____params_default(voice__voice__Params* out) {
+ONSA__INLINE void voice__voice____params_default(voice__voice__Params* out) {
   (*out) = ((voice__voice__Params){ .f0 = 0x1.b8p+6f, .vowel_f1 = 0x1.5ep+9f, .vowel_f2 = 0x1.31p+10f, .gain = 0x1p-1f });
 }
 
-ONSA_INLINE void voice__echo____ctl(voice__echo__State* s, const voice__echo__Params* p) {
+ONSA__INLINE void voice__echo____ctl(voice__echo__State* s, const voice__echo__Params* p) {
   s->feedback = p->feedback;
   float d = (float)(p->time * s->_sample_rate);
   s->d = d;
 }
 
-ONSA_INLINE float voice__echo____tick(voice__echo__State* s, float x) {
+ONSA__INLINE float voice__echo____tick(voice__echo__State* s, float x) {
   float line__d = s->d;
   float line__dc;
   if (line__d >= 0x1p+0f) {
@@ -241,47 +241,47 @@ ONSA_INLINE float voice__echo____tick(voice__echo__State* s, float x) {
   } else {
     line__dc = 0x1p+0f;
   }
-  uint32_t line__k = onsa_trunc_u32_f32(line__dc, "voice.onsa", 99);
+  uint32_t line__k = onsa__trunc_u32_f32(line__dc, "voice.onsa", 99);
   float line__f = (float)(line__dc - ((float)line__k));
-  uint32_t g__t = onsa_add_u32(s->line__w, UINT32_C(96001), "voice.onsa", 90);
-  uint32_t line__wlk = onsa_sub_u32(g__t, line__k, "voice.onsa", 90);
-  float line__a = s->line__buf.a[onsa_rem_u32(line__wlk, UINT32_C(96001), "voice.onsa", 99)];
-  float line__b = s->line__buf.a[onsa_rem_u32(onsa_sub_u32(line__wlk, UINT32_C(1), "voice.onsa", 99), UINT32_C(96001), "voice.onsa", 99)];
+  uint32_t g__t = onsa__add_u32(s->line__w, UINT32_C(96001), "voice.onsa", 90);
+  uint32_t line__wlk = onsa__sub_u32(g__t, line__k, "voice.onsa", 90);
+  float line__a = s->line__buf.a[onsa__rem_u32(line__wlk, UINT32_C(96001), "voice.onsa", 99)];
+  float line__b = s->line__buf.a[onsa__rem_u32(onsa__sub_u32(line__wlk, UINT32_C(1), "voice.onsa", 99), UINT32_C(96001), "voice.onsa", 99)];
   float line = (float)((float)((float)(0x1p+0f - line__f) * line__a) + (float)(line__f * line__b));
   float line__1 = line;
   float y = (float)(x + (float)(s->feedback * line__1));
   float g__out = y;
   s->line__buf.a[s->line__w] = y;
-  s->line__w = onsa_rem_u32(onsa_add_u32(s->line__w, UINT32_C(1), "voice.onsa", 90), UINT32_C(96001), "voice.onsa", 90);
+  s->line__w = onsa__rem_u32(onsa__add_u32(s->line__w, UINT32_C(1), "voice.onsa", 90), UINT32_C(96001), "voice.onsa", 90);
   return g__out;
 }
 
-ONSA_INLINE void voice__echo__init(voice__echo__State* out, float sample_rate) {
+ONSA__INLINE void voice__echo__init(voice__echo__State* out, float sample_rate) {
   memset(&(*out), 0, sizeof (*out));
   out->_sample_rate = sample_rate;
   {
-    uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->line__buf.a[onsa_i] = 0x0p+0f;
+    uint32_t onsa__i;
+    for (onsa__i = 0; onsa__i < 96001; onsa__i++) out->line__buf.a[onsa__i] = 0x0p+0f;
   }
   out->line__w = UINT32_C(0);
   out->_poisoned = false;
   out->_initialized = true;
 }
 
-ONSA_INLINE void voice__echo__reset(voice__echo__State* s) {
+ONSA__INLINE void voice__echo__reset(voice__echo__State* s) {
   (void)s;
   {
-    uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) s->line__buf.a[onsa_i] = 0x0p+0f;
+    uint32_t onsa__i;
+    for (onsa__i = 0; onsa__i < 96001; onsa__i++) s->line__buf.a[onsa__i] = 0x0p+0f;
   }
   s->line__w = UINT32_C(0);
   s->_poisoned = false;
 }
 
-ONSA_INLINE void voice__echo__process(voice__echo__State* s, const voice__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output) {
+ONSA__INLINE void voice__echo__process(voice__echo__State* s, const voice__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output) {
   uint32_t len = input.len;
   if (output.len != len) {
-    onsa_panic("span lengths differ", "voice.onsa", 90);
+    onsa__panic("span lengths differ", "voice.onsa", 90);
   }
   voice__echo____ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
@@ -291,7 +291,7 @@ ONSA_INLINE void voice__echo__process(voice__echo__State* s, const voice__echo__
   }
 }
 
-ONSA_INLINE void voice__echo____params_default(voice__echo__Params* out) {
+ONSA__INLINE void voice__echo____params_default(voice__echo__Params* out) {
   (*out) = ((voice__echo__Params){ .time = 0x1.333334p-2f, .feedback = 0x1p-1f });
 }
 
@@ -313,7 +313,7 @@ int voice_voice_process(voice_voice* s, const voice_voice_params* params, float*
     }
     return 1;
   }
-  voice__voice__process(s, params, onsa_span_f32_of((frames != 0 ? output : NULL), frames));
+  voice__voice__process(s, params, onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 
@@ -367,12 +367,12 @@ int voice_echo_process(voice_echo* s, const voice_echo_params* params, const flo
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+    if (onsa__overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
       memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  voice__echo__process(s, params, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
+  voice__echo__process(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 

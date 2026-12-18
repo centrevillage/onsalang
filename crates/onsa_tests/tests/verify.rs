@@ -647,7 +647,7 @@ fn a_core_at_the_limit_goes_through_every_stage() {
         let opts = onsa_backend_c::EmitOptions { package: "t".into(), prefix: Some("t_".into()), ..Default::default() };
         let c = onsa_backend_c::emit(&n, &opts.plan(&n, Default::default(), false), &opts)
             .unwrap_or_else(|e| panic!("{e:?}"));
-        assert!(c.source.matches("onsa_wadd_i32(").count() >= onsa_core::CORE_DEPTH_LIMIT as usize - 2);
+        assert!(c.source.matches("onsa__wadd_i32(").count() >= onsa_core::CORE_DEPTH_LIMIT as usize - 2);
     })
 }
 

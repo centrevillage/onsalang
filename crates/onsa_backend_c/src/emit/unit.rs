@@ -103,7 +103,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     );
     let _ = writeln!(out, "#define {}", crate::panic_define(plan.panic));
     if !opts.panic_messages {
-        let _ = writeln!(out, "#define ONSA_MSG(s) \"\"");
+        let _ = writeln!(out, "#define ONSA__MSG(s) \"\"");
     }
     let _ = writeln!(out, "#include \"{}\"", crate::INTERNAL_HEADER_NAME);
     if plan.alloc {
@@ -124,7 +124,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         .flat_map(|fl| fl.states.iter().map(|x| x.0))
         .collect();
     if !aliases.is_empty() {
-        out.push_str("#if defined(__GNUC__) || defined(__clang__)\n#define ONSA_ALIAS __attribute__((__may_alias__))\n#else\n#define ONSA_ALIAS\n#endif\n");
+        out.push_str("#if defined(__GNUC__) || defined(__clang__)\n#define ONSA__MAY_ALIAS __attribute__((__may_alias__))\n#else\n#define ONSA__MAY_ALIAS\n#endif\n");
     }
     let order = cx.names.order.clone();
     for entry in &order {
@@ -139,20 +139,20 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         // so the layout is the same on every target.
         let _ = writeln!(
             out,
-            "ONSA_STATIC_ASSERT(sizeof({state}) == {}, \"{} fast region size (spec §12.4)\");",
+            "ONSA__STATIC_ASSERT(sizeof({state}) == {}, \"{} fast region size (spec §12.4)\");",
             e.name(Size),
             up
         );
         let _ = writeln!(
             out,
-            "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({state}) == {}, \"{} alignment (spec §12.4)\");",
+            "ONSA__STATIC_ASSERT(ONSA__ALIGNOF({state}) == {}, \"{} alignment (spec §12.4)\");",
             e.name(Align),
             up
         );
         for i in [e.marks.poisoned, e.marks.initialized] {
             let _ = writeln!(
                 out,
-                "ONSA_STATIC_ASSERT(offsetof({state}, {}) == {}, \"{} layout prefix (spec §12.4)\");",
+                "ONSA__STATIC_ASSERT(offsetof({state}, {}) == {}, \"{} layout prefix (spec §12.4)\");",
                 cx.names.member(f.state, i),
                 m.layouts().offsets[f.state.0 as usize][i],
                 up
@@ -164,13 +164,15 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
             let bulk = &cx.names.defs[&b];
             let ptr = cx.names.member(f.state, i);
             let _ =
-                writeln!(out, "ONSA_STATIC_ASSERT(sizeof({bulk}) == {bulk_size}, \"{up} bulk size (spec §12.4)\");");
+                writeln!(out, "ONSA__STATIC_ASSERT(sizeof({bulk}) == {bulk_size}, \"{up} bulk size (spec §12.4)\");");
             let _ = writeln!(
                 out,
-                "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({bulk}) == {bulk_align}, \"{up} bulk alignment (spec §12.4)\");"
+                "ONSA__STATIC_ASSERT(ONSA__ALIGNOF({bulk}) == {bulk_align}, \"{up} bulk alignment (spec §12.4)\");"
             );
-            let _ =
-                writeln!(out, "ONSA_STATIC_ASSERT(offsetof({state}, {ptr}) == 0, \"{up} bulk pointer (spec §12.4)\");");
+            let _ = writeln!(
+                out,
+                "ONSA__STATIC_ASSERT(offsetof({state}, {ptr}) == 0, \"{up} bulk pointer (spec §12.4)\");"
+            );
         }
     }
     out.push('\n');
@@ -181,7 +183,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         for (from, to) in &narrows {
             let _ = writeln!(
                 out,
-                "ONSA_DEFINE_NARROW({}, {}, {}, {}, {}, {})",
+                "ONSA__DEFINE_NARROW({}, {}, {}, {}, {}, {})",
                 int_tag(*from),
                 crate::names::int_c(*from),
                 u8::from(from.signed()),

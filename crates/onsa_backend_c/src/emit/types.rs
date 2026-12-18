@@ -29,7 +29,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
             TyKind::Tuple(ts) => {
                 let _ = write!(s, "typedef struct {name} {{");
                 if ts.is_empty() {
-                    let _ = write!(s, " uint8_t onsa_empty;");
+                    let _ = write!(s, " uint8_t onsa__empty;");
                 }
                 for (i, t) in ts.iter().enumerate() {
                     let tn = field_type(cx, *t);
@@ -40,16 +40,16 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
             TyKind::Span(e) => {
                 let et = cx.names.name(*e);
                 let tag = cx.names.tag(*e);
-                let _ = writeln!(s, "ONSA_DEFINE_SPAN({tag}, {et})");
+                let _ = writeln!(s, "ONSA__DEFINE_SPAN({tag}, {et})");
                 match cx.kind(*e) {
                     TyKind::Float(FloatKind::F32) => {
-                        let _ = writeln!(s, "ONSA_DEFINE_SPAN_ADD_F32({tag})");
+                        let _ = writeln!(s, "ONSA__DEFINE_SPAN_ADD_F32({tag})");
                     }
                     TyKind::Float(FloatKind::F64) => {
-                        let _ = writeln!(s, "ONSA_DEFINE_SPAN_ADD_F64({tag})");
+                        let _ = writeln!(s, "ONSA__DEFINE_SPAN_ADD_F64({tag})");
                     }
                     TyKind::Int(k) => {
-                        let _ = writeln!(s, "ONSA_DEFINE_SPAN_ADD_INT({tag}, {})", int_tag(*k));
+                        let _ = writeln!(s, "ONSA__DEFINE_SPAN_ADD_INT({tag}, {})", int_tag(*k));
                     }
                     _ => {}
                 }
@@ -78,10 +78,10 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
                 TypeDefKind::Struct { .. } if cx.names.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
                 TypeDefKind::Struct { fields } => {
                     let tag = cx.names.tags.get(id).cloned().unwrap_or_else(|| name.clone());
-                    let alias = if aliases.contains(id) { "ONSA_ALIAS " } else { "" };
+                    let alias = if aliases.contains(id) { "ONSA__MAY_ALIAS " } else { "" };
                     let _ = write!(s, "struct {alias}{tag} {{");
                     if fields.is_empty() {
-                        let _ = write!(s, " uint8_t onsa_empty;");
+                        let _ = write!(s, " uint8_t onsa__empty;");
                     }
                     for (i, (_, fty)) in fields.iter().enumerate() {
                         let tn = field_type(cx, *fty);
@@ -172,9 +172,9 @@ pub(super) fn env_split(def: &FnDef) -> (&[onsa_core::Param], &[onsa_core::Param
 
 /// The tag of the struct of the environment of `f` ([`env_def`]), of its
 /// number: no type of the unit has it (theirs are qualified names, with
-/// `__`, and `onsa_` and the tag of a form).
+/// `__`, and `onsa__` and the tag of a form).
 pub(super) fn env_tag(f: FnId) -> String {
-    format!("onsa_env{}", f.0)
+    format!("onsa__env{}", f.0)
 }
 
 /// The variants whose payload covers less than the union `u` of their

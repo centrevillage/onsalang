@@ -112,8 +112,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Repeat { elem, n } => {
                 let v = self.once(elem)?;
                 self.open("{");
-                self.line("uint32_t onsa_i;");
-                self.line(&format!("for (onsa_i = 0; onsa_i < {n}; onsa_i++) {target}.a[onsa_i] = {v};"));
+                self.line("uint32_t onsa__i;");
+                self.line(&format!("for (onsa__i = 0; onsa__i < {n}; onsa__i++) {target}.a[onsa__i] = {v};"));
                 self.close("}");
                 return Ok(());
             }

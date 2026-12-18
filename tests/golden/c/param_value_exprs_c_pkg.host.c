@@ -4,7 +4,7 @@
  * In a GNU mode, GCC also needs -ffp-contract=off with the define ONSA_FP_CONTRACT_OFF.
  * onsa__runtime.h stops the compile when a flag the code needs is seen to be missing; the define
  * ONSA_ALLOW_INEXACT_FP removes those checks and gives up the bit-exact results. */
-#define ONSA_PANIC_TRAP
+#define ONSA__PANIC_TRAP
 #include "onsa__runtime.h"
 #include "pve_param_value_exprs_c_pkg.h"
 
@@ -12,43 +12,43 @@
 struct pve_gain { float level; bool _out___hoist_0; bool _poisoned; bool _initialized; };
 typedef struct pve_gain main__gain__State;
 typedef pve_gain_params main__gain__Params;
-ONSA_DEFINE_SPAN(f32, float)
-ONSA_DEFINE_SPAN_ADD_F32(f32)
+ONSA__DEFINE_SPAN(f32, float)
+ONSA__DEFINE_SPAN_ADD_F32(f32)
 struct pve_wide { double level; bool _poisoned; bool _initialized; };
 typedef struct pve_wide main__wide__State;
 typedef pve_wide_params main__wide__Params;
-ONSA_DEFINE_SPAN(f64, double)
-ONSA_DEFINE_SPAN_ADD_F64(f64)
-ONSA_STATIC_ASSERT(sizeof(main__gain__State) == PVE_GAIN_SIZE, "PVE_GAIN fast region size (spec §12.4)");
-ONSA_STATIC_ASSERT(ONSA_ALIGNOF(main__gain__State) == PVE_GAIN_ALIGN, "PVE_GAIN alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__gain__State, _poisoned) == 5, "PVE_GAIN layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__gain__State, _initialized) == 6, "PVE_GAIN layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(sizeof(main__wide__State) == PVE_WIDE_SIZE, "PVE_WIDE fast region size (spec §12.4)");
-ONSA_STATIC_ASSERT(ONSA_ALIGNOF(main__wide__State) == PVE_WIDE_ALIGN, "PVE_WIDE alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__wide__State, _poisoned) == 8, "PVE_WIDE layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(main__wide__State, _initialized) == 9, "PVE_WIDE layout prefix (spec §12.4)");
+ONSA__DEFINE_SPAN(f64, double)
+ONSA__DEFINE_SPAN_ADD_F64(f64)
+ONSA__STATIC_ASSERT(sizeof(main__gain__State) == PVE_GAIN_SIZE, "PVE_GAIN fast region size (spec §12.4)");
+ONSA__STATIC_ASSERT(ONSA__ALIGNOF(main__gain__State) == PVE_GAIN_ALIGN, "PVE_GAIN alignment (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(main__gain__State, _poisoned) == 5, "PVE_GAIN layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(main__gain__State, _initialized) == 6, "PVE_GAIN layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(sizeof(main__wide__State) == PVE_WIDE_SIZE, "PVE_WIDE fast region size (spec §12.4)");
+ONSA__STATIC_ASSERT(ONSA__ALIGNOF(main__wide__State) == PVE_WIDE_ALIGN, "PVE_WIDE alignment (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(main__wide__State, _poisoned) == 8, "PVE_WIDE layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(main__wide__State, _initialized) == 9, "PVE_WIDE layout prefix (spec §12.4)");
 
 /* ---- functions ---- */
-ONSA_INLINE void main__gain____ctl(main__gain__State* s, const main__gain__Params* p);
-ONSA_INLINE float main__gain____tick(main__gain__State* s, float x);
-ONSA_INLINE void main__gain__init(main__gain__State* out, float sample_rate);
-ONSA_INLINE void main__gain__reset(main__gain__State* s);
-ONSA_INLINE void main__gain__process(main__gain__State* s, const main__gain__Params* params, onsa_span_f32 input, onsa_span_f32 output);
-ONSA_INLINE void main__gain____params_default(main__gain__Params* out);
-ONSA_INLINE void main__wide____ctl(main__wide__State* s, const main__wide__Params* p);
-ONSA_INLINE double main__wide____tick(main__wide__State* s, double x);
-ONSA_INLINE void main__wide__init(main__wide__State* out, float sample_rate);
-ONSA_INLINE void main__wide__reset(main__wide__State* s);
-ONSA_INLINE void main__wide__process(main__wide__State* s, const main__wide__Params* params, onsa_span_f64 input, onsa_span_f64 output);
-ONSA_INLINE void main__wide____params_default(main__wide__Params* out);
+ONSA__INLINE void main__gain____ctl(main__gain__State* s, const main__gain__Params* p);
+ONSA__INLINE float main__gain____tick(main__gain__State* s, float x);
+ONSA__INLINE void main__gain__init(main__gain__State* out, float sample_rate);
+ONSA__INLINE void main__gain__reset(main__gain__State* s);
+ONSA__INLINE void main__gain__process(main__gain__State* s, const main__gain__Params* params, onsa__span_f32 input, onsa__span_f32 output);
+ONSA__INLINE void main__gain____params_default(main__gain__Params* out);
+ONSA__INLINE void main__wide____ctl(main__wide__State* s, const main__wide__Params* p);
+ONSA__INLINE double main__wide____tick(main__wide__State* s, double x);
+ONSA__INLINE void main__wide__init(main__wide__State* out, float sample_rate);
+ONSA__INLINE void main__wide__reset(main__wide__State* s);
+ONSA__INLINE void main__wide__process(main__wide__State* s, const main__wide__Params* params, onsa__span_f64 input, onsa__span_f64 output);
+ONSA__INLINE void main__wide____params_default(main__wide__Params* out);
 
-ONSA_INLINE void main__gain____ctl(main__gain__State* s, const main__gain__Params* p) {
+ONSA__INLINE void main__gain____ctl(main__gain__State* s, const main__gain__Params* p) {
   (void)s;
   s->level = p->level;
   s->_out___hoist_0 = (p->taps > ((uint8_t)1));
 }
 
-ONSA_INLINE float main__gain____tick(main__gain__State* s, float x) {
+ONSA__INLINE float main__gain____tick(main__gain__State* s, float x) {
   float g__out;
   if (s->_out___hoist_0) {
     g__out = (float)(x * s->level);
@@ -58,22 +58,22 @@ ONSA_INLINE float main__gain____tick(main__gain__State* s, float x) {
   return g__out;
 }
 
-ONSA_INLINE void main__gain__init(main__gain__State* out, float sample_rate) {
+ONSA__INLINE void main__gain__init(main__gain__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
   out->_poisoned = false;
   out->_initialized = true;
 }
 
-ONSA_INLINE void main__gain__reset(main__gain__State* s) {
+ONSA__INLINE void main__gain__reset(main__gain__State* s) {
   (void)s;
   s->_poisoned = false;
 }
 
-ONSA_INLINE void main__gain__process(main__gain__State* s, const main__gain__Params* params, onsa_span_f32 input, onsa_span_f32 output) {
+ONSA__INLINE void main__gain__process(main__gain__State* s, const main__gain__Params* params, onsa__span_f32 input, onsa__span_f32 output) {
   uint32_t len = input.len;
   if (output.len != len) {
-    onsa_panic("span lengths differ", "main.onsa", 17);
+    onsa__panic("span lengths differ", "main.onsa", 17);
   }
   main__gain____ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
@@ -83,36 +83,36 @@ ONSA_INLINE void main__gain__process(main__gain__State* s, const main__gain__Par
   }
 }
 
-ONSA_INLINE void main__gain____params_default(main__gain__Params* out) {
+ONSA__INLINE void main__gain____params_default(main__gain__Params* out) {
   (*out) = ((main__gain__Params){ .level = (-0x1.ep+4f), .taps = ((uint8_t)100) });
 }
 
-ONSA_INLINE void main__wide____ctl(main__wide__State* s, const main__wide__Params* p) {
+ONSA__INLINE void main__wide____ctl(main__wide__State* s, const main__wide__Params* p) {
   (void)s;
   s->level = p->level;
 }
 
-ONSA_INLINE double main__wide____tick(main__wide__State* s, double x) {
+ONSA__INLINE double main__wide____tick(main__wide__State* s, double x) {
   double g__out = (x * s->level);
   return g__out;
 }
 
-ONSA_INLINE void main__wide__init(main__wide__State* out, float sample_rate) {
+ONSA__INLINE void main__wide__init(main__wide__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
   out->_poisoned = false;
   out->_initialized = true;
 }
 
-ONSA_INLINE void main__wide__reset(main__wide__State* s) {
+ONSA__INLINE void main__wide__reset(main__wide__State* s) {
   (void)s;
   s->_poisoned = false;
 }
 
-ONSA_INLINE void main__wide__process(main__wide__State* s, const main__wide__Params* params, onsa_span_f64 input, onsa_span_f64 output) {
+ONSA__INLINE void main__wide__process(main__wide__State* s, const main__wide__Params* params, onsa__span_f64 input, onsa__span_f64 output) {
   uint32_t len = input.len;
   if (output.len != len) {
-    onsa_panic("span lengths differ", "main.onsa", 28);
+    onsa__panic("span lengths differ", "main.onsa", 28);
   }
   main__wide____ctl(&(*s), &(*params));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
@@ -122,7 +122,7 @@ ONSA_INLINE void main__wide__process(main__wide__State* s, const main__wide__Par
   }
 }
 
-ONSA_INLINE void main__wide____params_default(main__wide__Params* out) {
+ONSA__INLINE void main__wide____params_default(main__wide__Params* out) {
   (*out) = ((main__wide__Params){ .level = 0x1p+0 });
 }
 
@@ -145,12 +145,12 @@ int pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* in
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+    if (onsa__overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
       memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  main__gain__process(s, params, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
+  main__gain__process(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 
@@ -188,12 +188,12 @@ int pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* i
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(input, (size_t)frames * sizeof(double), output, (size_t)frames * sizeof(double))) {
+    if (onsa__overlaps(input, (size_t)frames * sizeof(double), output, (size_t)frames * sizeof(double))) {
       memset(output, 0, (size_t)frames * sizeof(double));
       return 2;
     }
   }
-  main__wide__process(s, params, onsa_span_f64_of((double*)(frames != 0 ? input : NULL), frames), onsa_span_f64_of((frames != 0 ? output : NULL), frames));
+  main__wide__process(s, params, onsa__span_f64_of((double*)(frames != 0 ? input : NULL), frames), onsa__span_f64_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 

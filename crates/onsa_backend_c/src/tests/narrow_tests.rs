@@ -11,8 +11,8 @@ use onsa_core::prim::{FLOATS, INTS, Prim, Scalar, rows};
 use super::*;
 
 /// The return type of each helper of the runtime header by its name, as
-/// its declaration says (`ONSA_INLINE <type> <name>(`). A macro over the
-/// integer types (`#define M(N, T, ...)`, an `X` of `ONSA_INT_TYPES`) is
+/// its declaration says (`ONSA__INLINE <type> <name>(`). A macro over the
+/// integer types (`#define M(N, T, ...)`, an `X` of `ONSA__INT_TYPES`) is
 /// read at each row of that table: `##N` is the row's tag, `T` its C type,
 /// `##F` each float's tag.
 fn helpers() -> HashMap<String, String> {
@@ -24,7 +24,7 @@ fn helpers() -> HashMap<String, String> {
         if let Some((_, p)) = line.strip_prefix("#define ").and_then(|d| d.split_once('(')) {
             params = p.split(')').next().unwrap_or_default().split(", ").collect();
         }
-        let Some(head) = line.split("ONSA_INLINE ").nth(1).and_then(|d| d.split('(').next()) else { continue };
+        let Some(head) = line.split("ONSA__INLINE ").nth(1).and_then(|d| d.split('(').next()) else { continue };
         let (ret, name) = head.rsplit_once(' ').unwrap_or_else(|| panic!("{line}"));
         if !name.contains("##") {
             out.insert(name.to_string(), ret.to_string());
@@ -244,13 +244,13 @@ fn a_promoted_value_is_not_back_in_its_type() {
         "(uint8_t)x + y",
         "((uint8_t)x) + 1",
         "~x",
-        "onsa_add_u8(x, y, \"\", 0) + 1",
+        "onsa__add_u8(x, y, \"\", 0) + 1",
         "t",
-        "onsa_bits_f32(x)",
+        "onsa__bits_f32(x)",
     ] {
         assert!(!back_in_type(x, "uint8_t", body, &h), "{x}");
     }
-    for x in ["u", "((uint8_t)(x + y))", "(uint8_t)~x", "onsa_wadd_u8(x, y)", "onsa_trunc_sat_u8_f64(x)"] {
+    for x in ["u", "((uint8_t)(x + y))", "(uint8_t)~x", "onsa__wadd_u8(x, y)", "onsa__trunc_sat_u8_f64(x)"] {
         assert!(back_in_type(x, "uint8_t", body, &h), "{x}");
     }
 }

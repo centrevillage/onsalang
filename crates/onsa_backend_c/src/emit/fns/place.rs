@@ -56,9 +56,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     }
 
     /// A `Pick` (V-35: at the top of the place of a statement), before the
-    /// statement: `const T* onsa_pN; switch (c) { case 0: onsa_pN = &a0;
-    /// break; … default: onsa_pN = &aK; }` (the last alt `default`, so C
-    /// sees it set), its place `(*onsa_pN)`; the pointer `qualifier`.
+    /// statement: `const T* onsa__pN; switch (c) { case 0: onsa__pN = &a0;
+    /// break; … default: onsa__pN = &aK; }` (the last alt `default`, so C
+    /// sees it set), its place `(*onsa__pN)`; the pointer `qualifier`.
     /// An inner `Pick` puts its `switch` before, of the same qualifier; an
     /// alt's index is checked in its case alone.
     pub(super) fn pick(&mut self, choice: &Expr, alts: &[Place], qualifier: &str) -> R<(CTy, String)> {
@@ -73,7 +73,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             cases.push(s);
         }
         let ty = ty.ok_or_else(|| internal("a `Pick` of no alt"))?;
-        let (tn, name) = (self.cx.names.name(ty), self.used_names.claim("onsa_p".into(), None));
+        let (tn, name) = (self.cx.names.name(ty), self.used_names.claim("onsa__p".into(), None));
         self.line(&format!("{qualifier}{tn}* {name};"));
         self.open(&format!("switch ({c}) {{"));
         for (k, s) in cases.iter().enumerate() {
@@ -93,7 +93,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         Ok(format!("{base}.u.{vname}.f{index}"))
     }
 
-    /// `base[idx]`; checked by `onsa_idx` unless known in range (S-196).
+    /// `base[idx]`; checked by `onsa__idx` unless known in range (S-196).
     pub(super) fn index_access(
         &mut self,
         base: &str,
@@ -106,8 +106,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match (self.kind(base_ty), bounds) {
             (TyKind::Array(..), Bounds::Known) => Ok(format!("{base}.a[{idx}]")),
             (TyKind::Span(_), Bounds::Known) => Ok(format!("{base}.ptr[{idx}]")),
-            (TyKind::Array(_, n), Bounds::Checked) => Ok(format!("{base}.a[onsa_idx({idx}, UINT32_C({n}), {loc})]")),
-            (TyKind::Span(_), Bounds::Checked) => Ok(format!("{base}.ptr[onsa_idx({idx}, {base}.len, {loc})]")),
+            (TyKind::Array(_, n), Bounds::Checked) => Ok(format!("{base}.a[onsa__idx({idx}, UINT32_C({n}), {loc})]")),
+            (TyKind::Span(_), Bounds::Checked) => Ok(format!("{base}.ptr[onsa__idx({idx}, {base}.len, {loc})]")),
             _ => Err(internal("index of a non-sequence")),
         }
     }

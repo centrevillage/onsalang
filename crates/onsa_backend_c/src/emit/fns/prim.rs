@@ -26,22 +26,22 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             Prim::IntAbs(k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("onsa_abs_{}({}, {loc})", int_tag(*k), vs[0]))
+                Ok(format!("onsa__abs_{}({}, {loc})", int_tag(*k), vs[0]))
             }
             Prim::IntMin(k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("onsa_min_{}({}, {})", int_tag(*k), vs[0], vs[1]))
+                Ok(format!("onsa__min_{}({}, {})", int_tag(*k), vs[0], vs[1]))
             }
             Prim::IntMax(k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("onsa_max_{}({}, {})", int_tag(*k), vs[0], vs[1]))
+                Ok(format!("onsa__max_{}({}, {})", int_tag(*k), vs[0], vs[1]))
             }
             Prim::NarrowParts { from, to } => {
-                // The range check is the runtime's (ONSA_DEFINE_NARROW): no comparison
+                // The range check is the runtime's (ONSA__DEFINE_NARROW): no comparison
                 // that the types decide, none of a signed and an unsigned value (R-11, R-145).
                 let vs = self.operands(&refs)?;
                 let (f, t) = (int_tag(*from), int_tag(*to));
-                Ok(self.parts(e.ty, *to, |r| format!("onsa_narrow_{f}_{t}({}, &{r})", vs[0])))
+                Ok(self.parts(e.ty, *to, |r| format!("onsa__narrow_{f}_{t}({}, &{r})", vs[0])))
             }
             Prim::IntToFloat { to, .. } | Prim::FloatToFloat { to, .. } => {
                 let vs = self.operands(&refs)?;
@@ -51,31 +51,31 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let vs = self.operands(&refs)?;
                 let (f, t) = (float_tag(*from), int_tag(*to));
                 Ok(if *sat {
-                    format!("onsa_trunc_sat_{t}_{f}({})", vs[0])
+                    format!("onsa__trunc_sat_{t}_{f}({})", vs[0])
                 } else {
-                    format!("onsa_trunc_{t}_{f}({}, {loc})", vs[0])
+                    format!("onsa__trunc_{t}_{f}({}, {loc})", vs[0])
                 })
             }
             Prim::ToBits(k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("onsa_bits_{}({})", float_tag(*k), vs[0]))
+                Ok(format!("onsa__bits_{}({})", float_tag(*k), vs[0]))
             }
             Prim::FromBits(k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("onsa_from_bits_{}({})", float_tag(*k), vs[0]))
+                Ok(format!("onsa__from_bits_{}({})", float_tag(*k), vs[0]))
             }
             Prim::Parts(op, k) => {
                 let vs = self.operands(&refs)?;
                 let t = int_tag(*k);
-                Ok(self.parts(e.ty, *k, |r| format!("onsa_c{}_{t}({}, {}, &{r})", op.name(), vs[0], vs[1])))
+                Ok(self.parts(e.ty, *k, |r| format!("onsa__c{}_{t}({}, {}, &{r})", op.name(), vs[0], vs[1])))
             }
             Prim::DivEuclid(k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("onsa_div_euclid_{}({}, {}, {loc})", int_tag(*k), vs[0], vs[1]))
+                Ok(format!("onsa__div_euclid_{}({}, {}, {loc})", int_tag(*k), vs[0], vs[1]))
             }
             Prim::RemEuclid(k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("onsa_rem_euclid_{}({}, {}, {loc})", int_tag(*k), vs[0], vs[1]))
+                Ok(format!("onsa__rem_euclid_{}({}, {}, {loc})", int_tag(*k), vs[0], vs[1]))
             }
             Prim::IsNan(_) | Prim::IsFinite(_) => Err(internal("a primitive of `bare` past it")),
             Prim::Len => match self.kind(args[0].expr.ty) {
@@ -94,22 +94,22 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let s = self.span_arg(&args[0].expr)?;
                 let vs = self.operands(&refs[1..])?;
                 let tag = self.span_tag(args[0].expr.ty)?;
-                Ok(format!("onsa_slice_{tag}({s}, {}, {}, {loc})", vs[0], vs[1]))
+                Ok(format!("onsa__slice_{tag}({s}, {}, {}, {loc})", vs[0], vs[1]))
             }
             Prim::Fill => {
                 let s = self.span_arg(&args[0].expr)?;
                 let vs = self.operands(&refs[1..])?;
                 let tag = self.span_tag(args[0].expr.ty)?;
-                self.line(&format!("onsa_fill_{tag}({s}, {});", vs[0]));
-                Ok("((onsa_unit){0})".into())
+                self.line(&format!("onsa__fill_{tag}({s}, {});", vs[0]));
+                Ok("((onsa__unit){0})".into())
             }
             Prim::AddFrom | Prim::CopyFrom => {
                 let d = self.span_arg(&args[0].expr)?;
                 let s = self.span_arg(&args[1].expr)?;
                 let tag = self.span_tag(args[0].expr.ty)?;
                 let f = if matches!(prim, Prim::AddFrom) { "add_from" } else { "copy_from" };
-                self.line(&format!("onsa_{f}_{tag}({d}, {s}, {loc});"));
-                Ok("((onsa_unit){0})".into())
+                self.line(&format!("onsa__{f}_{tag}({d}, {s}, {loc});"));
+                Ok("((onsa__unit){0})".into())
             }
             // `crate::prims::check` stops the unit before it is generated.
             Prim::BufZeroed | Prim::StrLen | Prim::AssertNear | Prim::Pending(_) => {
@@ -134,7 +134,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     pub(super) fn array_span(&mut self, arr: &str, span: CTy, el: CTy, n: u32) -> String {
         let (tag, et) = (self.cx.names.tag(el), self.cx.names.name(el));
         let _ = self.cx.names.name(span);
-        format!("onsa_span_{tag}_of(({et}*){arr}.a, UINT32_C({n}))")
+        format!("onsa__span_{tag}_of(({et}*){arr}.a, UINT32_C({n}))")
     }
 
     fn span_tag(&mut self, ty: CTy) -> R<String> {

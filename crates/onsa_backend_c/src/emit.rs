@@ -232,7 +232,7 @@ fn lit(l: &Lit, ty: &TyKind) -> String {
         (Lit::F64(x), _) => f64_lit(*x),
         (Lit::Bool(b), _) => if *b { "true" } else { "false" }.into(),
         (Lit::Char(c), _) => format!("UINT32_C({})", *c as u32),
-        (Lit::Unit, _) => "((onsa_unit){0})".into(),
+        (Lit::Unit, _) => "((onsa__unit){0})".into(),
     }
 }
 
@@ -244,7 +244,7 @@ fn zero_scalar(ty: &TyKind) -> Option<String> {
         TyKind::Float(FloatKind::F64) => f64_lit(0.0),
         TyKind::Bool => "false".into(),
         TyKind::Char => "UINT32_C(0)".into(),
-        TyKind::Unit => "((onsa_unit){0})".into(),
+        TyKind::Unit => "((onsa__unit){0})".into(),
         _ => return None,
     })
 }

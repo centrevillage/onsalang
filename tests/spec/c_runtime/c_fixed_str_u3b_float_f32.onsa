@@ -84,7 +84,7 @@
 // S-614 (W5-12 U3b, spec §4.2, S-1007, §13.4): `put_float` of `F32` in the C of the host: the value is widened to `double` first (`0.1f` is `0.1000000015` with 10 digits), the ties, the neighbours of 2^64 in `float`,
 // `F32.MAX`, the smallest denormal, NaN and the infinities (fixed_str_put_float_f32.onsa).
 // `case(i)` picks the i-th case by a `match` that is a statement and returns whether the case holds (false for an `i` that is not a case); the sequence of the `[[test.host]]` runs every `i`. A `mode = "test"`
-// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa_round_f64`).
+// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa__round_f64`).
 
 use std.text.FixedStr
 

@@ -72,7 +72,7 @@
 
 // R-365 (§7, §13.4): the body of a function that gives a value ends with a block that ends with a `return` (S-891: "発散する文で終わるブロック
 // （`{ { return 1 } }`、`{ while true {} }`）"), which diverges, so the function has no value to give after it. The C of these used to be
-// `return …; return ((onsa_unit){0});` after the `return`, which the C compiler rejects ("incompatible result type", with and without
+// `return …; return ((onsa__unit){0});` after the `return`, which the C compiler rejects ("incompatible result type", with and without
 // `-Wall -Wextra -Werror`) while the interpreter ran it. Each function is exported, so that the C is built and run by the
 // host steps and the same values are asserted by the `test`s of the interpreter:
 //   nested_block(x)         the body is `{ { return x + 5 } }`

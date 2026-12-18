@@ -4,56 +4,56 @@
  * In a GNU mode, GCC also needs -ffp-contract=off with the define ONSA_FP_CONTRACT_OFF.
  * onsa__runtime.h stops the compile when a flag the code needs is seen to be missing; the define
  * ONSA_ALLOW_INEXACT_FP removes those checks and gives up the bit-exact results. */
-#define ONSA_PANIC_TRAP
+#define ONSA__PANIC_TRAP
 #include "onsa__runtime.h"
 #include "const_call_const_call.h"
 
 /* ---- types ---- */
 struct const_call_scaled { bool _poisoned; bool _initialized; };
 typedef struct const_call_scaled const_call__scaled__State;
-ONSA_DEFINE_SPAN(f32, float)
-ONSA_DEFINE_SPAN_ADD_F32(f32)
-ONSA_STATIC_ASSERT(sizeof(const_call__scaled__State) == CONST_CALL_SCALED_SIZE, "CONST_CALL_SCALED fast region size (spec §12.4)");
-ONSA_STATIC_ASSERT(ONSA_ALIGNOF(const_call__scaled__State) == CONST_CALL_SCALED_ALIGN, "CONST_CALL_SCALED alignment (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, _poisoned) == 0, "CONST_CALL_SCALED layout prefix (spec §12.4)");
-ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, _initialized) == 1, "CONST_CALL_SCALED layout prefix (spec §12.4)");
+ONSA__DEFINE_SPAN(f32, float)
+ONSA__DEFINE_SPAN_ADD_F32(f32)
+ONSA__STATIC_ASSERT(sizeof(const_call__scaled__State) == CONST_CALL_SCALED_SIZE, "CONST_CALL_SCALED fast region size (spec §12.4)");
+ONSA__STATIC_ASSERT(ONSA__ALIGNOF(const_call__scaled__State) == CONST_CALL_SCALED_ALIGN, "CONST_CALL_SCALED alignment (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(const_call__scaled__State, _poisoned) == 0, "CONST_CALL_SCALED layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(const_call__scaled__State, _initialized) == 1, "CONST_CALL_SCALED layout prefix (spec §12.4)");
 
 /* ---- constants ---- */
 static const float const_call__HALF = 0x1p-1f;
 
 /* ---- functions ---- */
-ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s);
-ONSA_INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x);
-ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, float sample_rate);
-ONSA_INLINE void const_call__scaled__reset(const_call__scaled__State* s);
-ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa_span_f32 input, onsa_span_f32 output);
+ONSA__INLINE void const_call__scaled____ctl(const_call__scaled__State* s);
+ONSA__INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x);
+ONSA__INLINE void const_call__scaled__init(const_call__scaled__State* out, float sample_rate);
+ONSA__INLINE void const_call__scaled__reset(const_call__scaled__State* s);
+ONSA__INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa__span_f32 input, onsa__span_f32 output);
 
-ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s) {
+ONSA__INLINE void const_call__scaled____ctl(const_call__scaled__State* s) {
   (void)s;
 }
 
-ONSA_INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x) {
+ONSA__INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x) {
   (void)s;
   float g__out = (float)(x * const_call__HALF);
   return g__out;
 }
 
-ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, float sample_rate) {
+ONSA__INLINE void const_call__scaled__init(const_call__scaled__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
   out->_poisoned = false;
   out->_initialized = true;
 }
 
-ONSA_INLINE void const_call__scaled__reset(const_call__scaled__State* s) {
+ONSA__INLINE void const_call__scaled__reset(const_call__scaled__State* s) {
   (void)s;
   s->_poisoned = false;
 }
 
-ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa_span_f32 input, onsa_span_f32 output) {
+ONSA__INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa__span_f32 input, onsa__span_f32 output) {
   uint32_t len = input.len;
   if (output.len != len) {
-    onsa_panic("span lengths differ", "const_call.onsa", 29);
+    onsa__panic("span lengths differ", "const_call.onsa", 29);
   }
   const_call__scaled____ctl(&(*s));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
@@ -80,12 +80,12 @@ int const_call_scaled_process(const_call_scaled* s, const float* input, float* o
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+    if (onsa__overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
       memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  const_call__scaled__process(s, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
+  const_call__scaled__process(s, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 

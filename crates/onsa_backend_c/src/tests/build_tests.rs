@@ -120,8 +120,8 @@ fn a_literal_that_holds_one_made_apart_is_built_in_its_parts() {
         })
     };
     let (nine, eight) = (repeat(9), repeat(8));
-    assert!(nine.contains("p.f1.a[onsa_i] = INT32_C(5);") && nine.contains("p.f0 = INT32_C(1);"), "{nine}");
-    assert!(!eight.contains("onsa_i") && eight.contains(&"INT32_C(5), ".repeat(7)), "{eight}");
+    assert!(nine.contains("p.f1.a[onsa__i] = INT32_C(5);") && nine.contains("p.f0 = INT32_C(1);"), "{nine}");
+    assert!(!eight.contains("onsa__i") && eight.contains(&"INT32_C(5), ".repeat(7)), "{eight}");
     // (iii): a short variant in a tuple.
     let short = let_tuple(|tys, _| {
         let v = e(E(), ExprKind::Variant { ty: TypeId(0), tag: 1, fields: vec![int(IntKind::U8, 3)] });
@@ -149,6 +149,6 @@ fn a_checked_place_built_in_its_parts_checks_once() {
         let i = st(StmtKind::Let(LocalId(3), int(IntKind::U32, 2)));
         (locals, vec![es, i, st(StmtKind::Assign(at, v))])
     });
-    assert_eq!(c.matches("onsa_idx(").count(), 1, "{c}");
-    assert!(c.contains("(*onsa_t1).u.v_A.f2 = ((uint16_t)3);"), "{c}");
+    assert_eq!(c.matches("onsa__idx(").count(), 1, "{c}");
+    assert!(c.contains("(*onsa__t1).u.v_A.f2 = ((uint16_t)3);"), "{c}");
 }

@@ -62,12 +62,12 @@ fn the_types_of_two_signatures_have_two_names() {
     let mut names = super::names(&m);
     let got: Vec<String> = [plain, inout, to_u32, pair, arrs[0], arrs[1]].iter().map(|t| names.name(*t)).collect();
     let want = [
-        "onsa_P1_F32_F32",
-        "onsa_P1_iF32_F32",
-        "onsa_P1_F32_U32",
-        "onsa_K1_F32_F32",
-        "onsa_arr_P1_F32_F32_2",
-        "onsa_arr_P1_iF32_F32_2",
+        "onsa__P1_F32_F32",
+        "onsa__P1_iF32_F32",
+        "onsa__P1_F32_U32",
+        "onsa__K1_F32_F32",
+        "onsa__arr_P1_F32_F32_2",
+        "onsa__arr_P1_iF32_F32_2",
     ];
     assert_eq!(got, want);
 }
@@ -100,7 +100,7 @@ fn a_value_is_called_through_its_pointer() {
         sp(),
     );
     let c = emitted(&module(tys, vec![inc, f])).unwrap_or_else(|d| panic!("{d:?}"));
-    for want in ["typedef float (*onsa_P1_F32_F32)(float);", "onsa_P1_F32_F32 g = m__inc;", "return g(x);"] {
+    for want in ["typedef float (*onsa__P1_F32_F32)(float);", "onsa__P1_F32_F32 g = m__inc;", "return g(x);"] {
         assert!(c.contains(want), "{want} not in\n{c}");
     }
 }
@@ -155,16 +155,16 @@ fn a_pair_is_a_function_and_its_environment() {
     in_order(
         &c,
         &[
-            "typedef struct onsa_K1_F32_F32 { void (*f)(void); const void* env; } onsa_K1_F32_F32;",
-            "struct onsa_env1 { float c0; const onsa_arr_f32_2* c1; };",
-            "ONSA_INLINE float m__g(float y, const void* onsa_env);",
-            "ONSA_INLINE float m__g(float y, const void* onsa_env) {\n  float k = ((const struct onsa_env1*)onsa_env)->c0;\n",
-            "  const onsa_arr_f32_2* xs = ((const struct onsa_env1*)onsa_env)->c1;\n",
+            "typedef struct onsa__K1_F32_F32 { void (*f)(void); const void* env; } onsa__K1_F32_F32;",
+            "struct onsa__env1 { float c0; const onsa__arr_f32_2* c1; };",
+            "ONSA__INLINE float m__g(float y, const void* onsa__env);",
+            "ONSA__INLINE float m__g(float y, const void* onsa__env) {\n  float k = ((const struct onsa__env1*)onsa__env)->c0;\n",
+            "  const onsa__arr_f32_2* xs = ((const struct onsa__env1*)onsa__env)->c1;\n",
             "(c.env ? ((float (*)(float, const void*))c.f)(x, c.env) : ((float (*)(float))c.f)(x))",
-            "ONSA_INLINE float m__f(float x) {\n  struct onsa_env1 onsa_env1;\n",
-            "onsa_env1.c0 = k;\n  onsa_env1.c1 = &xs;\n",
-            "m__apply(((onsa_K1_F32_F32){ .f = (void (*)(void))m__g, .env = &onsa_env1 }), x)",
-            "m__apply(((onsa_K1_F32_F32){ .f = (void (*)(void))m__inc, .env = NULL }), t)",
+            "ONSA__INLINE float m__f(float x) {\n  struct onsa__env1 onsa__env1;\n",
+            "onsa__env1.c0 = k;\n  onsa__env1.c1 = &xs;\n",
+            "m__apply(((onsa__K1_F32_F32){ .f = (void (*)(void))m__g, .env = &onsa__env1 }), x)",
+            "m__apply(((onsa__K1_F32_F32){ .f = (void (*)(void))m__inc, .env = NULL }), t)",
         ],
     );
 }
@@ -213,10 +213,10 @@ fn a_pair_of_a_result_through_out_takes_it_first() {
     in_order(
         &c,
         &[
-            "ONSA_INLINE void m__g(onsa_arr_u32_2* out, uint32_t y, const void* onsa_env);",
-            "onsa_K1_U32_A2_U32 onsa_t1 = ((onsa_K1_U32_A2_U32){ .f = (void (*)(void))m__g, .env = &onsa_env1 });",
-            "(onsa_t1.env ? ((void (*)(onsa_arr_u32_2*, uint32_t, const void*))onsa_t1.f)(&(*out), x, onsa_t1.env) \
-             : ((void (*)(onsa_arr_u32_2*, uint32_t))onsa_t1.f)(&(*out), x));",
+            "ONSA__INLINE void m__g(onsa__arr_u32_2* out, uint32_t y, const void* onsa__env);",
+            "onsa__K1_U32_A2_U32 onsa__t1 = ((onsa__K1_U32_A2_U32){ .f = (void (*)(void))m__g, .env = &onsa__env1 });",
+            "(onsa__t1.env ? ((void (*)(onsa__arr_u32_2*, uint32_t, const void*))onsa__t1.f)(&(*out), x, onsa__t1.env) \
+             : ((void (*)(onsa__arr_u32_2*, uint32_t))onsa__t1.f)(&(*out), x));",
         ],
     );
 }
@@ -252,8 +252,8 @@ fn in_order(c: &str, parts: &[&str]) {
 #[test]
 fn a_struct_with_a_field_of_a_function_of_itself_is_declared_first() {
     let c = self_in_signature(|_, n| n);
-    let fp = "typedef uint32_t (*onsa_P1_N3_mZpN_U32)(const m__N*);";
-    in_order(&c, &["typedef struct m__N m__N;", fp, "struct m__N { onsa_P1_N3_mZpN_U32 f; };"]);
+    let fp = "typedef uint32_t (*onsa__P1_N3_mZpN_U32)(const m__N*);";
+    in_order(&c, &["typedef struct m__N m__N;", fp, "struct m__N { onsa__P1_N3_mZpN_U32 f; };"]);
 }
 
 /// `struct m.N { f: fn([m.N; 2]) -> U32 }`: the array of the signature is
@@ -262,13 +262,13 @@ fn a_struct_with_a_field_of_a_function_of_itself_is_declared_first() {
 #[test]
 fn an_array_of_a_struct_in_the_signature_of_its_field_is_defined_after_it() {
     let c = self_in_signature(|t, n| t.intern(TyKind::Array(n, 2)));
-    let arr = "onsa_arr_n4_m__N_2";
+    let arr = "onsa__arr_n4_m__N_2";
     in_order(
         &c,
         &[
             &format!("typedef struct {arr} {arr};"),
-            &format!("typedef uint32_t (*onsa_P1_A2_N3_mZpN_U32)(const {arr}*);"),
-            "struct m__N { onsa_P1_A2_N3_mZpN_U32 f; };",
+            &format!("typedef uint32_t (*onsa__P1_A2_N3_mZpN_U32)(const {arr}*);"),
+            "struct m__N { onsa__P1_A2_N3_mZpN_U32 f; };",
             &format!("typedef struct {arr} {{ m__N a[2]; }} {arr};"),
         ],
     );
@@ -299,7 +299,7 @@ fn the_arguments_of_a_value_follow_its_modes() {
     let locals = vec![Local::value("x", u), Local::value("g", fp), Local::value("y", u)];
     let f = func("m.f", vec![(Mode::Borrow, u)], u, locals, Block { stmts, value: Some(Box::new(local(2, u))) }, sp());
     let c = emitted(&module(tys, vec![add, f])).unwrap_or_else(|d| panic!("{d:?}"));
-    for want in ["typedef void (*onsa_P2_U32_iU32_Unit)(uint32_t, uint32_t*);", "g(x, &y);"] {
+    for want in ["typedef void (*onsa__P2_U32_iU32_Unit)(uint32_t, uint32_t*);", "g(x, &y);"] {
         assert!(c.contains(want), "{want} not in\n{c}");
     }
 }

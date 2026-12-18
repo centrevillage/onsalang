@@ -52,7 +52,7 @@ pub(crate) struct FnEmitter<'a, 'm> {
     /// after it, named at its first `Leave` ([`Self::leave`]), and where
     /// the value of a `Leave` of it goes (none: nowhere).
     exits: Vec<(Option<String>, Option<Owned>)>,
-    /// The labels of the `Exits` named: the next is `onsa_m` and one more.
+    /// The labels of the `Exits` named: the next is `onsa__m` and one more.
     labels: u32,
     /// By the C loop around the statement, the innermost last: the flags
     /// of the jumps past it ([`Self::jump`]).

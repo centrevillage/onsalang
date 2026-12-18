@@ -23,17 +23,17 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // `@fp(relaxed)` (spec §15.5, §13.4, S-54, S-287): the function is relaxed
         // by the runtime's marks, the attribute of GCC on the declaration and the
         // pragma of Clang that opens the body.
-        let relaxed = if def.fp_relaxed { "ONSA_FP_RELAXED_FN " } else { "" };
-        let proto = format!("{relaxed}ONSA_INLINE {ret} {name}({plist})");
+        let relaxed = if def.fp_relaxed { "ONSA__FP_RELAXED_FN " } else { "" };
+        let proto = format!("{relaxed}ONSA__INLINE {ret} {name}({plist})");
         self.guarded = self.cx.names.guarded_names.get(&self.f).map(|twin| {
             format!(
-                "static ONSA_NOINLINE ONSA_UNUSED {ret} {twin}({plist}) {{ {}{name}({}); }}",
+                "static ONSA__NOINLINE ONSA__UNUSED {ret} {twin}({plist}) {{ {}{name}({}); }}",
                 if ret == "void" { "" } else { "return " },
                 params.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", ")
             )
         });
         if def.fp_relaxed {
-            self.line("ONSA_FP_RELAXED_BODY");
+            self.line("ONSA__FP_RELAXED_BODY");
         }
 
         // The local of the result is `*out` (§12.7, NRVO or not): its `let`

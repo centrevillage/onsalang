@@ -1,9 +1,9 @@
-//! The portable integer checks of the internal runtime (`ONSA_HAS_BUILTIN_OVERFLOW 0`, spec §3.4, R-10):
+//! The portable integer checks of the internal runtime (`ONSA__HAS_BUILTIN_OVERFLOW 0`, spec §3.4, R-10):
 //! the path a compiler without the overflow builtins takes, which no other check compiles (W2-09, the
 //! carry-over 3 of W2-05/b).
 //!
-//! A small C program includes `onsa__runtime.h` as the backend writes it and compares `onsa_cadd_N`,
-//! `onsa_csub_N`, `onsa_cmul_N` and `onsa_cdiv_N` of every integer type, on the values at and near the
+//! A small C program includes `onsa__runtime.h` as the backend writes it and compares `onsa__cadd_N`,
+//! `onsa__csub_N`, `onsa__cmul_N` and `onsa__cdiv_N` of every integer type, on the values at and near the
 //! limits, with the exact result (computed here, §3.4): in range, the value; out of range, `false`. The
 //! program is built with the builtins (the control) and without, with gcc-15 and clang, under the
 //! warnings of §13.4 with `-Werror`, and must print `ok <count>` with the count of the comparisons. It
@@ -41,7 +41,7 @@ fn lit(v: i128, ct: &str) -> String {
 
 fn program() -> (String, usize) {
     let mut p = String::from(
-        "#define ONSA_PANIC_TRAP\n#include \"onsa__runtime.h\"\n#include <stdio.h>\n\
+        "#define ONSA__PANIC_TRAP\n#include \"onsa__runtime.h\"\n#include <stdio.h>\n\
          static int onsa_bad = 0;\n\
          static void onsa_check(const char* what, int got_ok, int same, int want_ok) {\n  \
          if (got_ok != want_ok || (want_ok && !same)) { printf(\"bad %s\\n\", what); onsa_bad++; }\n}\n\
@@ -70,7 +70,7 @@ fn program() -> (String, usize) {
                         None => (0, "1".to_string()),
                     };
                     p.push_str(&format!(
-                        "  {{ {ct} r = 0; int ok = onsa_{op}_{n}({la}, {lb}, &r); \
+                        "  {{ {ct} r = 0; int ok = onsa__{op}_{n}({la}, {lb}, &r); \
                          onsa_check(\"{op}_{n} {a} {b}\", ok, {same}, {want_ok}); }}\n"
                     ));
                     count += 1;
@@ -97,7 +97,7 @@ fn heavy_the_portable_integer_checks_give_the_exact_results() {
     std::fs::write(dir.join("fallback.c"), source).unwrap();
     for cc in ["gcc-15", "clang"] {
         for (define, label) in
-            [("-DONSA_HAS_BUILTIN_OVERFLOW=0", "portable"), ("-DONSA_HAS_BUILTIN_OVERFLOW=1", "builtins")]
+            [("-DONSA__HAS_BUILTIN_OVERFLOW=0", "portable"), ("-DONSA__HAS_BUILTIN_OVERFLOW=1", "builtins")]
         {
             for level in ["-O0", "-O2"] {
                 let exe = dir.join(format!("fallback_{label}"));

@@ -6,7 +6,7 @@
 //! - §11.6: the lengths of all the `sample` inputs and outputs are compared once, at the start of
 //!   `process`, before any state moves; and "サンプルループの中の入出力の `Span` への添字には検査を置かない
 //!   （最初の比較が、それらの添字が範囲内であることを保証する）". So the sample loop of the generated
-//!   `<name>__process` reads and writes the `Span`s with no checked index (`onsa_idx(`), for a single
+//!   `<name>__process` reads and writes the `Span`s with no checked index (`onsa__idx(`), for a single
 //!   `Span`, for the channels of a planar `[Span[F32]; 2]` (a constant index of an array of two
 //!   channels is in range by its type) and for the fields of a struct `In` and `Out`;
 //! - §11.6: "サンプルの段から呼ぶ関数の中の添字は §9.2 のとおり検査する": the one-sample function
@@ -15,8 +15,8 @@
 //!
 //! What the shape of the loop is (fixed by the task ticket and not by the spec): the inputs are read and
 //! the outputs written through `<span>.ptr[<index>]` in a `for` loop whose variable is `i`, the index
-//! being made from `i` (today `onsa_idx(i, <span>.len, ..)`, after S-196 `i` itself). The main property
-//! (no `onsa_idx(` in the loop) does not depend on it; the positive controls do, so that an empty
+//! being made from `i` (today `onsa__idx(i, <span>.len, ..)`, after S-196 `i` itself). The main property
+//! (no `onsa__idx(` in the loop) does not depend on it; the positive controls do, so that an empty
 //! extraction cannot pass.
 //!
 //! The text is made in memory (`onsa_driver::build_analyzed`), no file is written and no C compiler runs.
@@ -135,7 +135,7 @@ fn process_loop(form: &Form) -> String {
 
 fn assert_unchecked(form: &Form) {
     let body = process_loop(form);
-    let checked: Vec<&str> = body.lines().filter(|l| l.contains("onsa_idx(")).collect();
+    let checked: Vec<&str> = body.lines().filter(|l| l.contains("onsa__idx(")).collect();
     assert!(
         checked.is_empty(),
         "the sample loop of `process` of the form `{}` has a checked index (§11.6: none inside the loop, the lengths \
@@ -200,7 +200,7 @@ fn assert_through_the_pointer(form: &Form) {
 fn assert_tick_is_checked(form: &Form) {
     let tick = definition(generated_c(), &format!("{}____tick", form.flow));
     assert!(
-        tick.contains("onsa_idx("),
+        tick.contains("onsa__idx("),
         "`tick` of the form `{}` must keep the checked indices of the sample stage (§11.6, §9.2):\n{tick}",
         form.what
     );
@@ -278,7 +278,7 @@ fn tick_of_a_struct_in_and_out_flow_keeps_its_checked_index() {
 fn a_user_rt_fn_that_a_flow_calls_keeps_its_checked_index() {
     // `pick` reads an array at an index that is not a constant (§9.2: checked).
     let pick = definition(generated_c(), "m__pick");
-    assert!(pick.contains("onsa_idx("), "the checked index of the user's `rt fn` is gone:\n{pick}");
+    assert!(pick.contains("onsa__idx("), "the checked index of the user's `rt fn` is gone:\n{pick}");
     // And `process` of each form reaches it only through `tick`, which calls it (the flow is not changed).
     for form in [&ONE_SPAN, &PLANAR, &STRUCT_IO] {
         let tick = definition(generated_c(), &format!("{}____tick", form.flow));

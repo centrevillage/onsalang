@@ -2,7 +2,7 @@
 //! statement it is the top of the place of, a pointer of the qualifier of
 //! its use set by a `switch` on its choice, a case by alt and the last
 //! `default`; an inner `Pick` puts its own `switch` before; the index of
-//! an alt is checked in its case alone; the statement reads `(*onsa_pN)`.
+//! an alt is checked in its case alone; the statement reads `(*onsa__pN)`.
 
 use onsa_core::*;
 
@@ -95,17 +95,17 @@ fn an_alias_of_a_nested_pick_is_set_by_a_switch_of_each() {
         )
     };
     let c = body(vec![st(StmtKind::Alias(LocalId(A), nested()))], local(A, Types::U32));
-    let inner = switch("const ", "onsa_p", "c", &["p.f0", "p.f1"]);
-    let outer = switch("const ", "onsa_p__1", "c", &["(*onsa_p)", "p.f2"]);
+    let inner = switch("const ", "onsa__p", "c", &["p.f0", "p.f1"]);
+    let outer = switch("const ", "onsa__p__1", "c", &["(*onsa__p)", "p.f2"]);
     let inner = inner.replace("switch (c)", "switch (d)");
-    assert!(c.contains(&format!("{inner}  {outer}  const uint32_t* a = &(*onsa_p__1);")), "{c}");
+    assert!(c.contains(&format!("{inner}  {outer}  const uint32_t* a = &(*onsa__p__1);")), "{c}");
     // Written through: no `const`, of the inner one too.
     let stmts = vec![st(StmtKind::Alias(LocalId(W), nested())), st(StmtKind::Assign(Place::Local(LocalId(W)), n(9)))];
     let c = body(stmts, n(0));
     assert!(
-        c.contains("  uint32_t* onsa_p;")
-            && c.contains("  uint32_t* onsa_p__1;")
-            && !c.contains("const uint32_t* onsa_p"),
+        c.contains("  uint32_t* onsa__p;")
+            && c.contains("  uint32_t* onsa__p__1;")
+            && !c.contains("const uint32_t* onsa__p"),
         "{c}"
     );
 }
@@ -115,7 +115,7 @@ fn an_alias_of_a_nested_pick_is_set_by_a_switch_of_each() {
 fn a_move_of_a_pick_reads_through_its_pointer() {
     let p = |i| fld(Place::Local(LocalId(P)), i);
     let c = body_of(|_, _| Vec::new(), e(Types::U32, ExprKind::Move(pick(C, vec![p(0), p(1)]))), false);
-    assert!(c.contains(&format!("{}  return (*onsa_p);", switch("const ", "onsa_p", "c", &["p.f0", "p.f1"]))), "{c}");
+    assert!(c.contains(&format!("{}  return (*onsa__p);", switch("const ", "onsa__p", "c", &["p.f0", "p.f1"]))), "{c}");
 }
 
 /// An alt at a checked index is checked in its case alone.
@@ -132,7 +132,7 @@ fn the_index_of_an_alt_is_checked_in_its_case() {
         ]
     };
     let c = body_of(make, local(A, Types::U32), true);
-    let case = c.lines().find(|l| l.contains("case 0: onsa_p =")).unwrap_or_else(|| panic!("{c}"));
-    assert!(case.contains("onsa_idx("), "{c}");
-    assert_eq!(c.matches("onsa_idx(").count(), 1, "{c}");
+    let case = c.lines().find(|l| l.contains("case 0: onsa__p =")).unwrap_or_else(|| panic!("{c}"));
+    assert!(case.contains("onsa__idx("), "{c}");
+    assert_eq!(c.matches("onsa__idx(").count(), 1, "{c}");
 }

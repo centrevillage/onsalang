@@ -98,11 +98,11 @@
 //   { call = "fn", args = { i = 4294967295 }, status = 0, result = false },
 // ]
 
-// S-614 (W5-12 U3b, spec §4.2, S-1007, §13.4): `put_float` of `F64` in the C of the host, the rounding: the typical values, the midpoints (the tie goes to the even integer by `onsa_round_f64`), the values whose decimal is
+// S-614 (W5-12 U3b, spec §4.2, S-1007, §13.4): `put_float` of `F64` in the C of the host, the rounding: the typical values, the midpoints (the tie goes to the even integer by `onsa__round_f64`), the values whose decimal is
 // not the double (`1.005` and `1.075`), the zero, the negative zero and the small values (no sign when the rounded integer is 0, `0.05` with the zeros padded). The expected texts are those of the interpreter file
 // fixed_str_put_float_round.onsa (the formula of §4.2 in the IEEE double, made by a script).
 // `case(i)` picks the i-th case by a `match` that is a statement and returns whether the case holds (false for an `i` that is not a case); the sequence of the `[[test.host]]` runs every `i`. A `mode = "test"`
-// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa_round_f64`).
+// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa__round_f64`).
 
 use std.text.FixedStr
 

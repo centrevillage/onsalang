@@ -162,6 +162,7 @@ mod process_io_shapes;
 mod range_syntax;
 mod repeat_zero_model;
 mod reset_if_c_commands;
+mod runtime_internal_names;
 mod sample_tick_commands;
 mod slow_stage_commands;
 mod slow_written_forms;

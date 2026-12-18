@@ -13,7 +13,7 @@ fn arr(m: &mut Module, e: CTy, n: u32) -> CTy {
 
 /// A value of no elements or no fields takes the bytes its C takes (R-504): an
 /// array of none one element (`a[1]`), `()` and a record of no fields one byte
-/// (`onsa_unit`, `uint8_t onsa_empty`).
+/// (`onsa__unit`, `uint8_t onsa__empty`).
 #[test]
 fn no_value_is_of_no_bytes() {
     let mut m = Module::default();

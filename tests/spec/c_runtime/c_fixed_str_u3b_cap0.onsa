@@ -34,7 +34,7 @@
 // writes nothing, and `put_str` of a value with the capacity 0 changes nothing. The C of `FixedStr[0]` has an array of length 0 and its initializer is empty, a C23 extension that `-pedantic -Werror` refuses (R-432, to be fixed in
 // W5-12 U3a), so this file is apart from the other C files of U3b (they pass without R-432).
 // `case(i)` picks the i-th case by a `match` that is a statement and returns whether the case holds (false for an `i` that is not a case); the sequence of the `[[test.host]]` runs every `i`. A `mode = "test"`
-// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa_round_f64`).
+// case runs the interpreter only, and the C is made from the sequence above, so the interpreter and the C give the same bytes for every case here (the C rounds by `onsa__round_f64`).
 
 use std.text.FixedStr
 

@@ -91,11 +91,11 @@ fn named(xs: &[(&str, usize)]) -> Vec<(String, usize)> {
 #[test]
 fn each_arm_is_a_block_and_its_leave_a_goto() {
     let c = body(vec![exits(vec![leaving(is(0, 0), vec![set(1)]), leaving(is(0, 1), vec![set(2)])])], vec![]);
-    assert_eq!(labels(&c), named(&[("onsa_m1", 2)]));
+    assert_eq!(labels(&c), named(&[("onsa__m1", 2)]));
     let arm = |k: &str, v: &str| {
-        format!("{{\n    if (x == INT32_C({k})) {{\n      r = INT32_C({v});\n      goto onsa_m1;\n    }}\n  }}\n")
+        format!("{{\n    if (x == INT32_C({k})) {{\n      r = INT32_C({v});\n      goto onsa__m1;\n    }}\n  }}\n")
     };
-    assert!(c.contains(&format!("{}  {}  onsa_m1:;", arm("0", "1"), arm("1", "2"))), "{c}");
+    assert!(c.contains(&format!("{}  {}  onsa__m1:;", arm("0", "1"), arm("1", "2"))), "{c}");
 }
 
 /// An `Exits` in an arm of another has a label of its own, put out inside
@@ -104,8 +104,8 @@ fn each_arm_is_a_block_and_its_leave_a_goto() {
 fn a_nested_exits_has_a_label_of_its_own() {
     let inner = exits(vec![leaving(is(1, 1), vec![set(1)]), leaving(is(1, 2), vec![set(2)])]);
     let c = body(vec![exits(vec![leaving(is(0, 0), vec![inner, set(3)]), leaving(is(0, 4), vec![set(4)])])], vec![]);
-    assert_eq!(labels(&c), named(&[("onsa_m1", 2), ("onsa_m2", 2)]));
-    assert!(c.find("onsa_m1:;") < c.find("goto onsa_m2;"), "{c}");
+    assert_eq!(labels(&c), named(&[("onsa__m1", 2), ("onsa__m2", 2)]));
+    assert!(c.find("onsa__m1:;") < c.find("goto onsa__m2;"), "{c}");
 }
 
 /// Two `Exits` of a function have two labels.
@@ -113,7 +113,7 @@ fn a_nested_exits_has_a_label_of_its_own() {
 fn two_exits_of_a_function_have_two_labels() {
     let one = || exits(vec![leaving(is(0, 0), vec![set(1)]), leaving(is(0, 1), vec![set(2)])]);
     let c = body(vec![one(), one()], vec![]);
-    assert_eq!(labels(&c), named(&[("onsa_m1", 2), ("onsa_m2", 2)]));
+    assert_eq!(labels(&c), named(&[("onsa__m1", 2), ("onsa__m2", 2)]));
 }
 
 /// An `Exits` in a loop: its label is in the body of the loop, and a
@@ -130,9 +130,9 @@ fn an_exits_in_a_loop_leaves_the_arm_and_not_the_loop() {
     let hi = lit_i32(4);
     let r#for = StmtKind::for_excluded(LocalId(3), lo, hi, block(vec![exits(arms), set(5)]));
     let c = body(vec![st(r#for)], vec![Local::value("i", i32t())]);
-    assert_eq!(labels(&c), named(&[("onsa_m1", 2)]));
+    assert_eq!(labels(&c), named(&[("onsa__m1", 2)]));
     let depth = |at: usize| c[..at].rfind('\n').map_or(0, |n| c[n + 1..].len() - c[n + 1..].trim_start().len());
-    let (head, label) = (c.find("for (").unwrap(), c.find("onsa_m1:;").unwrap());
+    let (head, label) = (c.find("for (").unwrap(), c.find("onsa__m1:;").unwrap());
     assert!(depth(label) > depth(head) && c[label..].contains("r = INT32_C(5);"), "{c}");
     assert!(c.contains("continue;") && c.contains("break;") && !c.contains("onsa__break"), "{c}");
 }
@@ -163,10 +163,10 @@ fn of_value(arms: Vec<Block>) -> Expr {
 fn a_leave_writes_its_value_where_the_exits_goes_then_goes() {
     let v = of_value(vec![arm(is(0, 0), vec![leave_v(1)]), block(vec![leave_v(2)])]);
     let c = body(vec![st(StmtKind::Assign(Place::Local(LocalId(2)), v))], vec![]);
-    assert_eq!(labels(&c), named(&[("onsa_m1", 2)]));
-    assert!(c.contains("r = INT32_C(1);\n      goto onsa_m1;"), "{c}");
-    assert!(c.contains("r = INT32_C(2);\n    goto onsa_m1;"), "{c}");
-    assert!(!c.contains("onsa_t"), "{c}");
+    assert_eq!(labels(&c), named(&[("onsa__m1", 2)]));
+    assert!(c.contains("r = INT32_C(1);\n      goto onsa__m1;"), "{c}");
+    assert!(c.contains("r = INT32_C(2);\n    goto onsa__m1;"), "{c}");
+    assert!(!c.contains("onsa__t"), "{c}");
 }
 
 /// The `Exits` of a value a `let` names: declared, then written in its arms;
@@ -181,7 +181,7 @@ fn a_let_of_an_exits_is_written_in_its_arms_and_a_nested_one_in_its_own() {
     ]);
     let set_r = st(StmtKind::Assign(Place::Local(LocalId(2)), outer));
     let c = body(vec![set_r], vec![Local::value("t", i32t())]);
-    assert_eq!(labels(&c), named(&[("onsa_m1", 2), ("onsa_m2", 2)]));
+    assert_eq!(labels(&c), named(&[("onsa__m1", 2), ("onsa__m2", 2)]));
     assert!(c.contains("int32_t t;") && c.contains("t = INT32_C(10);") && c.contains("r = t;"), "{c}");
 }
 
@@ -191,6 +191,6 @@ fn a_let_of_an_exits_is_written_in_its_arms_and_a_nested_one_in_its_own() {
 fn an_exits_of_a_value_that_goes_nowhere_evaluates_its_leaves_alone() {
     let v = of_value(vec![arm(is(0, 0), vec![leave_v(1)]), block(vec![leave_v(2)])]);
     let c = body(vec![st(StmtKind::Expr(v))], vec![]);
-    assert_eq!(labels(&c), named(&[("onsa_m1", 2)]));
+    assert_eq!(labels(&c), named(&[("onsa__m1", 2)]));
     assert!(!c.contains("INT32_C(1)") && !c.contains("INT32_C(2)"), "{c}");
 }

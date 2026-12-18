@@ -103,9 +103,9 @@ pub(super) fn whole((s, wrapped): (String, bool)) -> String {
 }
 
 /// The head of the name of a temporary ([`FnEmitter::temp`]), before its number.
-pub(super) const TEMP: &str = "onsa_t";
+pub(super) const TEMP: &str = "onsa__t";
 
 /// The parameter of a function of a closure that its environment is, and
 /// the head of the name of an environment, before its number ([`FnEmitter::region`]).
 /// Core names with this prefix always get a leading mark in [`Scope`].
-pub(super) const ENV: &str = "onsa_env";
+pub(super) const ENV: &str = "onsa__env";

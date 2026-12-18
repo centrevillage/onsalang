@@ -835,7 +835,7 @@ mod tests {
         let c = "typedef struct E { uint8_t tag; union { struct { int32_t f0; int32_t f1; } v_Ok; } u; } E;\n\
                  \x20 E x = o.u.v_Ok.f0;\n\
                  \x20 uint32_t k = (*v).u.v_T.f1;\n\
-                 \x20 k = xs.a[onsa_idx(i, UINT32_C(3), \"m.onsa\", 4)].u.v_A.f2;\n\
+                 \x20 k = xs.a[onsa__idx(i, UINT32_C(3), \"m.onsa\", 4)].u.v_A.f2;\n\
                  \x20 uint32_t y = z;\n\
                  \x20 uint32_t s = a + o.u.v_Ok.f0;\n";
         let plain = dir.join("s.c");

@@ -21,8 +21,8 @@ const C_RESERVED: &[&str] = &[
 
 pub fn math_name(f: MathFn, k: FloatKind) -> String {
     let base = match f {
-        MathFn::Round | MathFn::Fmod => return format!("onsa_{}_{}", f.name(), float_tag(k)),
-        MathFn::Min | MathFn::Max => return format!("onsa_f{}_{}", f.name(), float_tag(k)),
+        MathFn::Round | MathFn::Fmod => return format!("onsa__{}_{}", f.name(), float_tag(k)),
+        MathFn::Min | MathFn::Max => return format!("onsa__f{}_{}", f.name(), float_tag(k)),
         MathFn::Abs => "fabs",
         _ => f.name(),
     };
@@ -115,7 +115,7 @@ pub fn int_c(k: IntKind) -> &'static str {
     }
 }
 
-/// Short lowercase tag used in helper names (`onsa_add_i32`).
+/// Short lowercase tag used in helper names (`onsa__add_i32`).
 pub fn int_tag(k: IntKind) -> &'static str {
     match k {
         IntKind::I8 => "i8",
@@ -308,7 +308,7 @@ impl<'m> Names<'m> {
 
     fn name_in(&mut self, ty: CTy) -> N<String> {
         Ok(match self.m.tys.kind(ty) {
-            TyKind::Unit => "onsa_unit".into(),
+            TyKind::Unit => "onsa__unit".into(),
             TyKind::Ref(id) => format!("{}*", self.def_in(*id)?),
             TyKind::Struct(id) | TyKind::Enum(id) => self.def_in(*id)?,
             TyKind::Array(..)
@@ -380,7 +380,7 @@ impl<'m> Names<'m> {
             }
             _ => {}
         }
-        Ok(format!("onsa_{}", self.tag_in(ty)?))
+        Ok(format!("onsa__{}", self.tag_in(ty)?))
     }
 
     /// Register `root` and the definitions its fields need, on a stack of

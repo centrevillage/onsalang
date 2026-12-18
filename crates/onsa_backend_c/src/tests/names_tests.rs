@@ -63,7 +63,7 @@ fn definitions_come_after_the_types_of_their_fields() {
         })
         .collect();
     let want =
-        ["m.S2", "onsa_arr_f32_2", "onsa_tup2_arr_f32_2_n5_m__S2", "m.S1", "onsa_tup2_arr_f32_2_n5_m__S1", "m.S0"];
+        ["m.S2", "onsa__arr_f32_2", "onsa__tup2_arr_f32_2_n5_m__S2", "m.S1", "onsa__tup2_arr_f32_2_n5_m__S1", "m.S0"];
     assert_eq!(order, want);
 }
 
@@ -172,7 +172,7 @@ fn the_new_members_of_a_tuple_are_defined_in_their_order() {
             Entry::Synth(_, n) => n.clone(),
         })
         .collect();
-    assert_eq!(order, ["m.A", "m.B", "onsa_tup2_n4_m__A_n4_m__B"]);
+    assert_eq!(order, ["m.A", "m.B", "onsa__tup2_n4_m__A_n4_m__B"]);
 }
 
 /// A `Span` and a `Buf` of one element have two tags, in one unit.
@@ -231,6 +231,64 @@ fn value_init_nested_and_packed() {
     assert_eq!(init(v), "{ .tag = 1, .u = { .v_B = { .f0 = { .u = { 0 }, .g = m__g }, .f1 = INT64_MIN } } }");
 }
 
+/// C words outside comments and strings (e.g. references to Rust crates).
+fn c_words(mut code: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    while !code.is_empty() {
+        if let Some(comment) = code.strip_prefix("/*") {
+            code = comment.split_once("*/").unwrap().1;
+        } else if let Some(string) = code.strip_prefix('"') {
+            code = string.split_once('"').unwrap().1;
+        } else {
+            let n = code.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+            if n == 0 {
+                code = &code[code.chars().next().unwrap().len_utf8()..];
+                continue;
+            }
+            let (word, rest) = code.split_at(n);
+            code = rest;
+            words.push(word);
+        }
+    }
+    words
+}
+
+/// §14.2 reserves single underscores for the public runtime names.
+#[test]
+fn internal_runtime_names_have_two_underscores() {
+    let public: HashSet<_> = c_words(crate::PUBLIC_HEADER).into_iter().chain(crate::HOST_MACROS).collect();
+    let check = |file: &str, source: &str| {
+        let mut seen = false;
+        for word in c_words(source) {
+            if crate::names::runtime_prefix(word) {
+                seen = true;
+                assert!(
+                    word.starts_with("onsa__") || word.starts_with("ONSA__") || public.contains(word),
+                    "{file}: {word}"
+                );
+            }
+        }
+        assert!(seen, "no runtime names in {file}");
+    };
+    check(crate::INTERNAL_HEADER_NAME, crate::INTERNAL_HEADER_SOURCE);
+    check("generated header", &crate::internal_header());
+    let ty = Types::int(IntKind::I32);
+    let sum = super::binary(BinOp::Add, Overflow::Checked, ty, local(0, ty), local(1, ty));
+    check("generated C", &super::emit_fn(&super::one_fn(ty, sum, vec![])));
+
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/golden/c");
+    let mut sources = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let ext = path.extension().and_then(|s| s.to_str());
+        if matches!(ext, Some("c" | "h")) {
+            check(path.to_str().unwrap(), &std::fs::read_to_string(&path).unwrap());
+            sources += usize::from(ext == Some("c"));
+        }
+    }
+    assert!(sources > 0);
+}
+
 /// Every lowercase token in the runtime code must be accounted for. Names
 /// local to the header (e.g. parameters and members) do not hide calls in C.
 #[test]
@@ -241,25 +299,11 @@ fn runtime_external_names_are_reserved() {
         optimize pragma stdbool stddef stdint string thread unused";
     let known: HashSet<_> = local.split_whitespace().chain(directives.split_whitespace()).collect();
     for header in [crate::PUBLIC_HEADER, crate::INTERNAL_HEADER_SOURCE] {
-        let mut code = header;
         let mut external = 0;
-        while !code.is_empty() {
-            if let Some(comment) = code.strip_prefix("/*") {
-                code = comment.split_once("*/").unwrap().1;
-            } else if let Some(string) = code.strip_prefix('"') {
-                code = string.split_once('"').unwrap().1;
-            } else {
-                let n = code.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
-                if n == 0 {
-                    code = &code[code.chars().next().unwrap().len_utf8()..];
-                    continue;
-                }
-                let (word, rest) = code.split_at(n);
-                code = rest;
-                if word.as_bytes()[0].is_ascii_lowercase() && !word.starts_with("onsa_") && !known.contains(word) {
-                    assert!(crate::names::reserved(word), "unreserved header identifier: {word}");
-                    external += 1;
-                }
+        for word in c_words(header) {
+            if word.as_bytes()[0].is_ascii_lowercase() && !word.starts_with("onsa_") && !known.contains(word) {
+                assert!(crate::names::reserved(word), "unreserved header identifier: {word}");
+                external += 1;
             }
         }
         assert!(external > 0);

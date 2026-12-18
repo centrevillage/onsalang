@@ -442,7 +442,7 @@ fn a_cr_lf_in_a_message_is_one_line_break_and_not_a_lone_cr() {
 /// R-188, R-537: an index out of range of a place written over lines panics at the line where the
 /// element starts (`ws[`), not at the line of its index, in the C of `onsa build` as in `onsa test`:
 /// a planar `inout` argument of an index with an effect (named by an alias) and a target of an
-/// assignment. `onsa_idx` of the C carries that line.
+/// assignment. `onsa__idx` of the C carries that line.
 #[test]
 fn an_index_out_of_range_over_lines_is_at_the_same_line_in_c() {
     let src = "fn next(inout n: U32) -> U32 {

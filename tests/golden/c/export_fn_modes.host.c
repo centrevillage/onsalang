@@ -4,28 +4,28 @@
  * In a GNU mode, GCC also needs -ffp-contract=off with the define ONSA_FP_CONTRACT_OFF.
  * onsa__runtime.h stops the compile when a flag the code needs is seen to be missing; the define
  * ONSA_ALLOW_INEXACT_FP removes those checks and gives up the bit-exact results. */
-#define ONSA_PANIC_TRAP
+#define ONSA__PANIC_TRAP
 #include "onsa__runtime.h"
 #include "g_export_fn_modes.h"
 
 /* ---- types ---- */
-ONSA_DEFINE_SPAN(f32, float)
-ONSA_DEFINE_SPAN_ADD_F32(f32)
-ONSA_DEFINE_SPAN(u8, uint8_t)
-ONSA_DEFINE_SPAN_ADD_INT(u8, u8)
+ONSA__DEFINE_SPAN(f32, float)
+ONSA__DEFINE_SPAN_ADD_F32(f32)
+ONSA__DEFINE_SPAN(u8, uint8_t)
+ONSA__DEFINE_SPAN_ADD_INT(u8, u8)
 
 /* ---- functions ---- */
-ONSA_INLINE uint32_t export_fn_modes__f(uint32_t x, uint32_t* y, onsa_span_f32 z, onsa_span_u8 w, uint32_t n);
+ONSA__INLINE uint32_t export_fn_modes__f(uint32_t x, uint32_t* y, onsa__span_f32 z, onsa__span_u8 w, uint32_t n);
 
-ONSA_INLINE uint32_t export_fn_modes__f(uint32_t x, uint32_t* y, onsa_span_f32 z, onsa_span_u8 w, uint32_t n) {
-  (*y) = onsa_add_u32(x, n, "export_fn_modes.onsa", 22);
-  uint32_t g__t = onsa_add_u32((*y), z.len, "export_fn_modes.onsa", 23);
-  return onsa_add_u32(g__t, w.len, "export_fn_modes.onsa", 23);
+ONSA__INLINE uint32_t export_fn_modes__f(uint32_t x, uint32_t* y, onsa__span_f32 z, onsa__span_u8 w, uint32_t n) {
+  (*y) = onsa__add_u32(x, n, "export_fn_modes.onsa", 22);
+  uint32_t g__t = onsa__add_u32((*y), z.len, "export_fn_modes.onsa", 23);
+  return onsa__add_u32(g__t, w.len, "export_fn_modes.onsa", 23);
 }
 
 /* ---- export: export_fn_modes.f ---- */
-int g_f(uint32_t onsa_arg0, uint32_t* onsa_arg1, float* onsa_arg2, uint32_t onsa_arg2_len, const uint8_t* onsa_arg3, uint32_t onsa_arg3_len, uint32_t onsa_arg4, uint32_t* onsa_out) {
-  *onsa_out = export_fn_modes__f(onsa_arg0, onsa_arg1, onsa_span_f32_of((float*)onsa_arg2, onsa_arg2_len), onsa_span_u8_of((uint8_t*)onsa_arg3, onsa_arg3_len), onsa_arg4);
+int g_f(uint32_t onsa__arg0, uint32_t* onsa__arg1, float* onsa__arg2, uint32_t onsa__arg2_len, const uint8_t* onsa__arg3, uint32_t onsa__arg3_len, uint32_t onsa__arg4, uint32_t* onsa__out) {
+  *onsa__out = export_fn_modes__f(onsa__arg0, onsa__arg1, onsa__span_f32_of((float*)onsa__arg2, onsa__arg2_len), onsa__span_u8_of((uint8_t*)onsa__arg3, onsa__arg3_len), onsa__arg4);
   return 0;
 }
 
