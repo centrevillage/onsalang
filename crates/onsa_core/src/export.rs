@@ -238,7 +238,7 @@ impl ExportNames {
                     let present = match when {
                         When::Always => true,
                         When::Config => has(FlowTy::Config),
-                        When::Params => has(FlowTy::Params),
+                        When::Params => crate::lower::flow::generated_type(a, flow, FlowTy::Params).is_some(),
                         When::In => has(FlowTy::In),
                         When::Out => has(FlowTy::Out),
                         When::Alloc => self.alloc,

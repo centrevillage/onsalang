@@ -126,9 +126,9 @@ int main(void) {
   float x = 1.0f, y = 7.0f, z = 7.0f;
   int r1 = bh_brk_init(s, bulk, 0, 8.0f);
   int fast_left = nonzero(mem, sizeof mem), bulk_left = nonzero(bulk, sizeof bulk);
-  int r2 = bh_brk_process(s, NULL, &x, &y, 1);
+  int r2 = bh_brk_process(s, &x, &y, 1);
   int r3 = bh_brk_init(s, bulk, 4, 8.0f);
-  int r4 = bh_brk_process(s, NULL, &x, &z, 1);
+  int r4 = bh_brk_process(s, &x, &z, 1);
   printf("%d %d %d | %d %g | %d %d %g\n", r1, fast_left, bulk_left, r2, y, r3, r4, z);
   return 0;
 }

@@ -6,19 +6,17 @@
 //! | `init(cfg, sample_rate) -> State` | `_tick = 0` and the fields of a tick read faster at `T.default()`, `Init`-rate `let`s in order (state ones stored) and the `Init` hoisted fields (below), node initialisation, sub `init`s, `_poisoned = false`, `_initialized = true` last |
 //! | `reset(inout s)` | `_tick = 0` and the fields of a tick read faster at `T.default()`, `prev` / `delay` / `vdelay` back to their `init` values, `w = 0`, sub `reset`s, `_poisoned = false` |
 //! | `reset_kept(inout s)` | of a flow a `.reset_if~` resets (§11.10): `reset` with no counter, no `_poisoned` and no condition or count of a `.when~`, sub `reset_kept`s |
-//! | `ctl(inout s, p: Params)` | `Ctl`-rate `let`s in order (those read at `Sig` stored) and the `Ctl` hoisted fields, sub `ctl`s with the sub's `Params` |
+//! | `ctl(inout s, [p: Params])` | `Ctl`-rate `let`s in order (those read at `Sig` stored) and the `Ctl` hoisted fields, sub `ctl`s with the sub's `Params` |
 //! | `tick(inout s, [t], <Sig inputs>) -> out` | `Sig`-rate `let`s in order, the output, the stages of the callees run there ([`chain::entry`], [`phases::call_stage`]), then the stores of §11.4 in node order, the counter of a grid advanced last; the time `t` (and `t_hi`) of a stage that takes it (`FlowInfo::time_words`) |
 //! | `tick_<N>(inout s, [t], <its inputs>)` | of each tick `sample / N` of the body (`FlowInfo::stages`, those of its callees too): as `tick`, the output of an output at `sample / N` (§11.9) |
 //! | `ev_<k>(inout s, [t], <its event>) -> [Option]` | of each source of events of the body (`FlowInfo::events`, §11.11), an input at `event` or a call that gives one: as `tick`, run once for each event, by the caller or after the run of the call that gives it ([`chain`]); the event of the output or none, of those on the way to it (`FlowInfo::gives`) |
-//! | `process(inout s, p, [input], inout output)` | none of a port of a derived clock; `input` and `output` one `Span` (planar `[Span; N]`) or the `In` and `Out` of more (§11.6); length check, `ctl` once, per sample: the time `t = s._tick` (and `t_hi`), the slower ticks due ([`phases::drive`]), read all inputs, `tick`, the time advanced ([`phases::advance`]), write all outputs |
-//! | `process_inplace(inout s, p, inout output)` | `process` with the input made of the signals of `output` (they pair up) |
+//! | `process(inout s, [p], [input], inout output)` | none of a port of a derived clock; `input` and `output` one `Span` (planar `[Span; N]`) or the `In` and `Out` of more (§11.6); length check, `ctl` once, per sample: the time `t = s._tick` (and `t_hi`), the slower ticks due ([`phases::drive`]), read all inputs, `tick`, the time advanced ([`phases::advance`]), write all outputs |
+//! | `process_inplace(inout s, [p], inout output)` | `process` with the input made of the signals of `output` (they pair up) |
 //! | `render` | `init`, `Buf.zeroed` outputs, one `process`, `Rendered` (interpreter only, D-08) |
 //! | `params_default() -> Params` | the `@param` defaults, of the C API alone (§11.6, S-625) |
 //!
 //! The functions not of §11.6 are named `<flow>.__<name>` ([`generated_name`]).
-//! The functions keep `cfg` and `params` of a flow with no `Config` or
-//! `Params` (§11.6, S-112), as empty structs ([`implicit_params`]), as the C
-//! API does (W10-02 changes it).
+//! Only `cfg` of a flow with no `Config` is still implicit ([`implicit_params`], W10-02).
 //!
 //! # State fields (S-05, S-06)
 //!
@@ -144,7 +142,7 @@ pub struct FlowFns {
     pub flow: DefId,
     pub state: TypeId,
     pub config: TypeId,
-    pub params: TypeId,
+    pub params: Option<TypeId>,
     pub out: TypeId,
     pub init: FnId,
     pub reset: FnId,
@@ -435,7 +433,7 @@ struct FlowShape {
     flow: FlowDef,
     inputs: Vec<Input>,
     state_ty: TypeId,
-    params_ty: TypeId,
+    params_ty: Option<TypeId>,
     out_ty: TypeId,
     /// Core type of the value the body makes for the output: the `Option` of an event (§11.11).
     out_val: CTy,
@@ -496,7 +494,7 @@ fn generated_fn(a: &onsa_sema::Analysis, fd: &FlowDef, f: FlowFn) -> Option<DefI
 }
 
 /// The type `t` by role, including `Rendered` for the outputs of a conversion flow.
-fn generated_type(a: &onsa_sema::Analysis, fd: &FlowDef, t: FlowTy) -> Option<DefId> {
+pub(crate) fn generated_type(a: &onsa_sema::Analysis, fd: &FlowDef, t: FlowTy) -> Option<DefId> {
     let mut ds = fd.members.iter().chain(&fd.absent).map(|&(_, d)| d);
     ds.find(|&d| matches!(&a.def(d).kind, DefKind::Struct(s) if s.flow_ty == Some(t)))
 }
@@ -549,21 +547,21 @@ impl Lowerer<'_> {
     }
 
     /// The Core type of the type `t` of `flow` (§11.6): of its def, or of a
-    /// flow with no `Config` or `Params` (S-112), an empty struct of the
+    /// flow with no `Config` (S-112), an empty struct of the
     /// name, which its functions take ([`implicit_params`]).
     fn flow_ty(&mut self, flow: DefId, t: FlowTy, span: Span) -> R<TypeId> {
         let Some(fd) = self.a.def(flow).as_flow() else { return Err(internal(span, "not a flow")) };
         if let Some(d) = generated_type(self.a, fd, t) {
             return self.bare_ty(d, Vec::new(), span);
         }
-        if t.input_clock().is_none() {
+        if t != FlowTy::Config {
             return Err(internal(span, format!("flow without `{}`", t.name())));
         }
         if let Some(&id) = self.implicit_tys.get(&(flow, t)) {
             return Ok(id);
         }
         let name = format!("{}.{}", self.qual_name(flow), t.name());
-        // Empty, as a `Config` or `Params` of no field: Copy.
+        // Empty, as a `Config` of no field: Copy.
         let id = self.new_type(name, TypeDefKind::Struct { fields: Vec::new() }, true);
         self.implicit_tys.insert((flow, t), id);
         Ok(id)
@@ -572,23 +570,20 @@ impl Lowerer<'_> {
 
 /// The parameters the function `member` a flow generates has in Core and not
 /// in Onsa (§11.6, S-112): `cfg` of `init` and `render` of a flow with no
-/// `Config`, `params` of `process`, `process_inplace` and `render` of one
-/// with no `Params`, of the empty types of [`Lowerer::flow_ty`]. Their places
-/// among the Core parameters, in order; none of another function.
+/// `Config`, of the empty type of [`Lowerer::flow_ty`].
 pub(crate) fn implicit_params(lw: &mut Lowerer, member: DefId, span: Span) -> R<Vec<(usize, &'static str, TypeId)>> {
     let d = lw.a.def(member);
     let DefKind::Fn(f) = &d.kind else { return Ok(Vec::new()) };
-    let slots: &[(usize, FlowTy)] = match f.flow_fn {
-        Some(FlowFn::Init) => &[(0, FlowTy::Config)],
-        Some(FlowFn::Process | FlowFn::ProcessInplace) => &[(1, FlowTy::Params)],
-        Some(FlowFn::Render) => &[(0, FlowTy::Config), (1, FlowTy::Params)],
-        Some(FlowFn::Reset) | None => return Ok(Vec::new()),
-    };
+    if !matches!(f.flow_fn, Some(FlowFn::Init | FlowFn::Render)) {
+        return Ok(Vec::new());
+    }
     let flow = d.owner.ok_or_else(|| internal(span, "flow member without an owner"))?;
     let Some(fd) = lw.a.def(flow).as_flow() else { return Err(internal(span, "flow member without its flow")) };
-    let lacking: Vec<_> = slots.iter().filter(|s| generated_type(lw.a, fd, s.1).is_none()).copied().collect();
-    let param = |t: FlowTy| t.param_name().ok_or_else(|| internal(span, "a type no parameter takes"));
-    lacking.into_iter().map(|(at, t)| Ok((at, param(t)?, lw.flow_ty(flow, t, span)?))).collect()
+    if generated_type(lw.a, fd, FlowTy::Config).is_some() {
+        return Ok(Vec::new());
+    }
+    let name = FlowTy::Config.param_name().ok_or_else(|| internal(span, "a type no parameter takes"))?;
+    Ok(vec![(0, name, lw.flow_ty(flow, FlowTy::Config, span)?)])
 }
 
 /// The binding stage (S-67) precedes both reading the fields and lowering the body.
@@ -610,7 +605,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
     bind_flow(lw, info, &fd, span)?;
     let state_ty = lw.flow_ty(flow, FlowTy::State, span)?;
     let config_ty = lw.flow_ty(flow, FlowTy::Config, span)?;
-    let params_ty = lw.flow_ty(flow, FlowTy::Params, span)?;
+    let params_ty = generated_type(a, &fd, FlowTy::Params).map(|d| lw.bare_ty(d, Vec::new(), span)).transpose()?;
     let out_ty = lw.flow_ty(flow, FlowTy::Rendered, span)?;
     let out_def = generated_type(a, &fd, FlowTy::Rendered).ok_or_else(|| internal(span, "flow without `Rendered`"))?;
     // The body makes an output at `sample * N` in an array of N (§11.9), one at `event` in an `Option` (§11.11).
@@ -656,7 +651,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
     let (params, sig_inputs) = param_values(lw, &shape)?;
     // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).
     let defaults: Option<Vec<(CTy, ConstId)>> =
-        params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.default_id()))).collect();
+        params_ty.and_then(|_| params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.default_id()))).collect());
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
     let process_views = generate(lw, &shape, info, &fns, defaults)?;
     let init = lw.struct_fields(config_ty).to_vec();

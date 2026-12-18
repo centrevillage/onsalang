@@ -103,17 +103,17 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
     let _ = writeln!(h, "#define {} {}\n", e.name(ParamCount), e.params.len());
     let _ = writeln!(h, "typedef struct {sym} {sym};   /* the state (fast region); opaque */");
     // Params struct with the input names (spec §14.2).
-    let _ = write!(h, "typedef struct {params_ty} {{");
-    if e.params.is_empty() {
-        let _ = write!(h, " uint8_t onsa_empty;");
-    }
     let mut params_fields = Vec::new();
-    for (name, ty, _) in &e.params {
-        let tn = scalar_c(cx, *ty, e.at, name);
-        let _ = write!(h, " {tn} {};", ident(name));
-        params_fields.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
+    if fns.params.is_some() {
+        let _ = write!(h, "typedef struct {params_ty} {{");
+        for (name, ty, _) in &e.params {
+            let tn = scalar_c(cx, *ty, e.at, name);
+            let _ = write!(h, " {tn} {};", ident(name));
+            params_fields.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
+        }
+        let _ = writeln!(h, " }} {params_ty};");
     }
-    let _ = writeln!(h, " }} {params_ty};\n");
+    h.push('\n');
     let cfg = config_args(cx, e)?;
     let _ = writeln!(
         h,
@@ -134,7 +134,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
         h,
         "/* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair\n * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */"
     );
-    let _ = writeln!(h, "int  {process_name}({sym}* s, const {params_ty}* p, {}uint32_t frames);", io.decls);
+    let _ = writeln!(h, "int  {process_name}({sym}* s, {}uint32_t frames);", io.decls);
     if !e.params.is_empty() {
         let param_info = e.name(ParamInfo);
         let _ = writeln!(h, "extern const onsa_param_info {param_info}[{}];", e.params.len());
@@ -287,6 +287,9 @@ fn spans_local(p: &IoParam) -> String {
 /// The C parameters in signal order, grouped for the call of `process` (§11.6).
 fn process_io(cx: &mut Cx, e: &FlowExport) -> R<ProcessIo> {
     let (mut params, mut groups, mut decls) = (Vec::new(), Vec::new(), String::new());
+    if cx.m.flows[e.flow].fns.params.is_some() {
+        let _ = write!(decls, "const {}* p, ", e.name(Params));
+    }
     for (arg, output) in e.input.iter().map(|i| (i, false)).chain([(&e.output, true)]) {
         let start = params.len();
         for signal in &arg.signals {
@@ -401,7 +404,6 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
     let process_name = e.name(Process);
     let state = cx.names.def(fns.state);
     let config = cx.names.def(fns.config);
-    let params = cx.names.def(fns.params);
     let bulk = e.bulk.map(|(id, _)| id);
     let fields = cx.fields(fns.state);
     let poisoned = ident(&fields[e.marks.poisoned].0);
@@ -458,8 +460,10 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
     }
 
     // process
-    let _ = writeln!(s, "int {process_name}({sym}* s, const {params_ty}* p, {}uint32_t frames) {{", io.decls);
-    let _ = writeln!(s, "  {params} q;");
+    let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
+    if let Some(id) = fns.params {
+        let _ = writeln!(s, "  {} q;", cx.names.def(id));
+    }
     // The order of the entry (spec §14.2, §11.6): a poisoned or uninitialized instance outputs
     // silence and returns 1 (R-12, S-199); the overlap checks (2); then the call. A call of 0
     // frames reads none of the signal pointers (they may be NULL) and checks no overlap (S-204).
@@ -477,7 +481,11 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     let _ = writeln!(s, "{zero}    return 1;\n  }}");
     s.push_str(&overlap_checks(cx, io));
-    let _ = writeln!(s, "  q = *p;");
+    let mut args = vec!["s".to_string()];
+    if fns.params.is_some() {
+        let _ = writeln!(s, "  q = *p;");
+        args.push("&q".to_string());
+    }
     for (name, ty, pm) in &e.params {
         let Some(pm) = pm else { continue };
         let (Some(min), Some(max)) = (table_number(pm.number(ParamKey::Min))?, table_number(pm.number(ParamKey::Max))?)
@@ -524,7 +532,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
     }
-    let args = process_args(cx, io, &mut s);
+    args.extend(process_args(cx, io, &mut s));
     let process = fns.process.ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))?;
     // Under poison the call follows the `setjmp`: the guarded twin (R-167).
     let _ = writeln!(s, "  {}({});", cx.after_setjmp(process), args.join(", "));
@@ -649,7 +657,7 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
             }
         }
     }
-    let mut args = vec!["s".to_string(), "&q".to_string()];
+    let mut args = Vec::new();
     for (k, g) in io.groups.iter().enumerate() {
         let Some(id) = g.of else {
             // `[Span[T]; N]` parameters are aggregates: borrowed → `const T*`, `inout` → `T*`.

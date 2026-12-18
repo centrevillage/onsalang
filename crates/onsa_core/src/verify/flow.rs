@@ -19,9 +19,9 @@ fn inputs(m: &Module, params: &[Param], sig: &[(String, CTy)]) -> bool {
         n == count && *m.tys.kind(span) == TyKind::Span(elem)
     };
     match (params, sig) {
-        ([_, _, _], []) => true,
-        ([_, _, p, _], [(_, t)]) => signal(p.ty, *t),
-        ([_, _, p, _], [_, _, ..]) => match *m.tys.kind(p.ty) {
+        ([_], []) => true,
+        ([p, _], [(_, t)]) => signal(p.ty, *t),
+        ([p, _], [_, _, ..]) => match *m.tys.kind(p.ty) {
             TyKind::Struct(id) => fields(m, id).is_some_and(|fs| {
                 fs.len() == sig.len() && fs.iter().zip(sig).all(|(f, s)| f.0 == s.0 && signal(f.1, s.1))
             }),
@@ -39,8 +39,14 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
         span: Some(fl.name_span),
         message: msg.into(),
     };
-    if !fields(m, f.params).is_some_and(|fs| fs.iter().map(|p| (&p.0, p.1)).eq(fl.params.iter().map(|p| (&p.0, p.1)))) {
-        return Err(fail(&m.ty(f.params).name, "flow parameters"));
+    if let Some(id) = f.params {
+        if fl.params.is_empty()
+            || !fields(m, id).is_some_and(|fs| fs.iter().map(|p| (&p.0, p.1)).eq(fl.params.iter().map(|p| (&p.0, p.1))))
+        {
+            return Err(fail(&m.ty(id).name, "flow parameters"));
+        }
+    } else if !fl.params.is_empty() {
+        return Err(fail(&m.fn_(f.ctl).name, "flow parameters"));
     }
     if !fields(m, f.out).is_some_and(|fs| {
         fs.len() == fl.outputs.len()
@@ -61,20 +67,24 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
             return Err(fail(&g.name, "inout state"));
         }
     }
-    let params = TyKind::Struct(f.params);
-    for id in [Some(f.ctl), f.process, f.process_inplace, f.render].into_iter().flatten() {
+    let params = f.params.map(TyKind::Struct);
+    let prefix = 1 + params.is_some() as usize;
+    for (id, rest) in
+        [(Some(f.ctl), 0), (f.process, 1 + !fl.sig_inputs.is_empty() as usize), (f.process_inplace, 1), (f.render, 2)]
+    {
+        let Some(id) = id else { continue };
         let g = m.fn_(id);
-        if !g.params.get(1).is_some_and(|p| *m.tys.kind(p.ty) == params) {
+        if g.params.len() != prefix + rest || params.as_ref().is_some_and(|ty| m.tys.kind(g.params[1].ty) != ty) {
             return Err(fail(&g.name, "parameter struct"));
         }
     }
     if let Some(g) = f.process.map(|id| m.fn_(id))
-        && !inputs(m, &g.params, &fl.sig_inputs)
+        && !inputs(m, &g.params[prefix..], &fl.sig_inputs)
     {
         return Err(fail(&g.name, "process inputs"));
     }
     if let Some(g) = f.params_default.map(|id| m.fn_(id))
-        && *m.tys.kind(g.ret) != params
+        && Some(m.tys.kind(g.ret)) != params.as_ref()
     {
         return Err(fail(&g.name, "params_default result"));
     }

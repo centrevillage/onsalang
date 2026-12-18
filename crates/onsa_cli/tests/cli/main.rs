@@ -146,6 +146,7 @@ mod package_naming;
 mod package_tests_dir;
 mod package_tree;
 mod panic_insertions;
+mod params_without_block_input;
 mod paren_head_twins;
 mod pattern_guard_candidates;
 mod pattern_rows;

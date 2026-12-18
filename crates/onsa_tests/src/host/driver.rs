@@ -159,7 +159,9 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                 writeln!(b, "    onsa_host_step({k}u);\n    int st = {call};\n    onsa_driver_write(&st, sizeof st);");
         }
         (Op::Process { params, frames, inputs, outputs, .. }, Callee::Flow(api)) => {
-            let _ = writeln!(b, "    {} p; memset(&p, 0, sizeof p);", capi::params_type(api));
+            if let Some(ty) = capi::params_type(api) {
+                let _ = writeln!(b, "    {ty} p; memset(&p, 0, sizeof p);");
+            }
             for x in params {
                 let f = &x.field.c_name;
                 let _ = writeln!(b, "    onsa_driver_need(&p.{f}, sizeof p.{f});");

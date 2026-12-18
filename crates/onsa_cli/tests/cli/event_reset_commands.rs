@@ -329,13 +329,11 @@ int main(void) {
   static _Alignas(16) unsigned char mem[DM_W_SIZE];
   dm_w* s = (dm_w*)mem;
   if (dm_w_init(s, NULL, 8.0f) != 0) return 2;
-  dm_w_params prm;
-  dm_w_params_default(&prm);
   uint32_t a[3] = {1, 6, 0}, oa[3] = {7, 7, 7}, b[4] = {3, 4, 2, 5}, ob[4] = {7, 7, 7, 7};
-  int r1 = dm_w_process(s, &prm, a, oa, 3);
-  int r2 = dm_w_process(s, &prm, a, oa, 3);
+  int r1 = dm_w_process(s, a, oa, 3);
+  int r2 = dm_w_process(s, a, oa, 3);
   dm_w_reset(s);
-  int r3 = dm_w_process(s, &prm, b, ob, 4);
+  int r3 = dm_w_process(s, b, ob, 4);
   printf("%d %d %d | %u %u %u | %u %u %u %u\n", r1, r2, r3, oa[0], oa[1], oa[2], ob[0], ob[1], ob[2], ob[3]);
   return 0;
 }

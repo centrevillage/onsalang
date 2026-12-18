@@ -10,19 +10,19 @@ use crate::test_support;
 
 use test_support::*;
 
-const SRC_TARGET: &str = "\n[targets.src]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n";
+pub const SRC_TARGET: &str = "\n[targets.src]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n";
 const LIB_TARGET: &str = "\n[targets.lib]\nkind = \"staticlib\"\nplatform = \"host\"\n";
 
 /// A function and a flow with a sample input in one module.
 const TONE_AND_VERSION: &str =
     "@export\npub fn version() -> U32 { 2 }\n\n@export\npub flow tone(x: F32 at sample) -> F32 at sample { x * 0.5 }\n";
 
-fn manifest(name: &str, prefix: Option<&str>, targets: &str) -> String {
+pub fn manifest(name: &str, prefix: Option<&str>, targets: &str) -> String {
     let export = prefix.map_or(String::new(), |p| format!("\n[export]\nprefix = \"{p}\"\n"));
     format!("[package]\nname = \"{name}\"\nedition = \"2026\"\n{export}{targets}")
 }
 
-fn package(tag: &str, manifest: &str, files: &[(&str, &str)]) -> Dir {
+pub fn package(tag: &str, manifest: &str, files: &[(&str, &str)]) -> Dir {
     let d = Dir::bare(tag);
     d.write("onsa.toml", manifest);
     files.iter().for_each(|(f, text)| d.write(f, text));
@@ -38,12 +38,12 @@ pub flow voice(@param(min: 20.0, max: 2000.0, default: 110.0) f0: F32 at block) 
     package(tag, &manifest("voice", Some("vc_"), targets), &[("dsp.onsa", dsp), ("util.onsa", util)])
 }
 
-fn build(d: &Dir, target: &str) -> Out {
+pub fn build(d: &Dir, target: &str) -> Out {
     run(d.root(), &["build", "--target", target, &d.arg()])
 }
 
 /// A build that ends with exit code 0 and reports no diagnostic.
-fn built(d: &Dir, target: &str) -> Out {
+pub fn built(d: &Dir, target: &str) -> Out {
     let out = build(d, target);
     assert_eq!(out.code, 0, "build {target}: {}{}", out.stdout, out.stderr);
     assert!(!out.stdout.contains("error[") && !out.stderr.contains("error["), "{}{}", out.stdout, out.stderr);
@@ -65,13 +65,13 @@ fn with_extension(names: &[String], ext: &str) -> Vec<String> {
     names.iter().filter(|n| Path::new(n).extension().is_some_and(|e| e == ext)).cloned().collect()
 }
 
-fn read(d: &Dir, target: &str, name: &str) -> String {
+pub fn read(d: &Dir, target: &str, name: &str) -> String {
     std::fs::read_to_string(d.path(&format!("target/{target}/{name}"))).unwrap_or_else(|e| panic!("no {name}: {e}"))
 }
 
 /// Compiles the program `text` (written as `name`) with `compiler`, `std` and `-pedantic -Werror`, the build directory of `target` on the include path, no linking:
 /// whether it compiled, and what the compiler said.
-fn compile(d: &Dir, target: &str, compiler: &str, std: &str, name: &str, text: &str) -> (bool, String) {
+pub fn compile(d: &Dir, target: &str, compiler: &str, std: &str, name: &str, text: &str) -> (bool, String) {
     let src = d.file(name, text);
     let include = d.path(&format!("target/{target}"));
     let out = Command::new(compiler)
@@ -81,7 +81,7 @@ fn compile(d: &Dir, target: &str, compiler: &str, std: &str, name: &str, text: &
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
-fn compiles_in_c99_and_cpp11(d: &Dir, target: &str, text: &str) {
+pub fn compiles_in_c99_and_cpp11(d: &Dir, target: &str, text: &str) {
     let (ok, said) = compile(d, target, "clang", "-std=c99", "use.c", text);
     assert!(ok, "clang -std=c99 -pedantic:\n{said}");
     let (ok, said) = compile(d, target, "clang++", "-std=c++11", "use.cpp", text);
@@ -226,7 +226,7 @@ pub flow gain(x: F32 at sample) -> F32 at sample { x * 0.5 }
 }
 
 /// The codes of the diagnostics in the text of a command, sorted, each once.
-fn codes_of(out: &Out) -> Vec<String> {
+pub fn codes_of(out: &Out) -> Vec<String> {
     let lines = out.stdout.lines().chain(out.stderr.lines());
     let mut codes: Vec<String> =
         lines.filter_map(|l| Some(l.split_once(": error[")?.1.split_once(']')?.0.to_string())).collect();

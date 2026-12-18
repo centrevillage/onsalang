@@ -49,7 +49,7 @@ fn process_types(lw: &Lowerer, process: FnId) -> Vec<CTy> {
     lw.m.fn_(process).params.iter().map(|p| p.ty).collect()
 }
 
-/// `process(inout s, params, [input], inout output)` (§11.6): `input` and
+/// `process(inout s, [params], [input], inout output)` (§11.6): `input` and
 /// `output` one `Span` (planar `[Span; N]`) or the `In` and `Out` of more.
 pub(super) fn gen_process<'b>(
     lw: &mut Lowerer<'b>,
@@ -60,13 +60,15 @@ pub(super) fn gen_process<'b>(
     let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, Types::UNIT)?;
     let span = g.span;
     let ps = generated::member_params(lw, &shape.flow, FlowFn::Process, span)?;
-    let (s, p, i, o) = match ps.as_slice() {
-        [s, p, o] => (s, p, None, o),
-        [s, p, i, o] => (s, p, Some(i), o),
+    let (s, p, i, o) = match (fns.params, ps.as_slice()) {
+        (None, [s, o]) => (s, None, None, o),
+        (None, [s, i, o]) => (s, None, Some(i), o),
+        (Some(_), [s, p, o]) => (s, Some(p), None, o),
+        (Some(_), [s, p, i, o]) => (s, Some(p), Some(i), o),
         _ => return Err(internal(span, "`process` with another number of parameters")),
     };
     let mut bind = |(name, mode, ty): &(String, Mode, CTy)| g.param(name, *mode, *ty);
-    let (s, params, input, output) = (bind(s), bind(p), i.map(&mut bind), bind(o));
+    let (s, params, input, output) = (bind(s), p.map(&mut bind), i.map(&mut bind), bind(o));
     let sig_inputs: Vec<(String, CTy)> = (shape.inputs.iter().filter(|i| i.stage == ClockStage::SAMPLE))
         .map(|Input { decl: i, .. }| Ok((i.name.clone(), lw.core_ty(i.ty, &[], i.span)?)))
         .collect::<R<_>>()?;
@@ -115,7 +117,9 @@ pub(super) fn gen_process<'b>(
         };
         g.stmts.push(stmt(span, StmtKind::If(bad, panic, Block::default())));
     }
-    expr_stmt(&mut g.stmts, call(fns.ctl, Types::UNIT, span, vec![inout(s.clone()), borrow(params)]));
+    let mut args = vec![inout(s.clone())];
+    args.extend(params.map(borrow));
+    expr_stmt(&mut g.stmts, call(fns.ctl, Types::UNIT, span, args));
     // Sample loop: run the slower ticks due, read every input, tick, write every output. Its indices
     // are known in range (S-196): `i` is below the length every channel was
     // compared to, a channel `c` below the `N` of its type.
@@ -180,7 +184,7 @@ pub(super) fn gen_process<'b>(
     Ok(views)
 }
 
-/// `process_inplace(inout s, params, inout output)`: `process` with the
+/// `process_inplace(inout s, [params], inout output)`: `process` with the
 /// input made of the signals of `output` in their order (§11.6: they pair
 /// up by type, S-197, S-220).
 pub(super) fn gen_process_inplace<'b>(
@@ -192,14 +196,14 @@ pub(super) fn gen_process_inplace<'b>(
     let Some(fid) = fns.process_inplace else { return Ok(()) };
     let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, Types::UNIT)?;
     let span = g.span;
-    let [s, params, output] = &g.member_params(lw, shape, FlowFn::ProcessInplace)?[..] else {
+    let [s, params @ .., output] = &g.member_params(lw, shape, FlowFn::ProcessInplace)?[..] else {
         return Err(internal(span, "`process_inplace` with another number of parameters"));
     };
     let outs = signals(lw, output)?;
     let unpaired = || internal(span, "`process_inplace` whose output does not pair up with the input");
     let process = process_of(fns, span)?;
     let input = match process_types(lw, process).as_slice() {
-        &[_, _, t, _] => match (lw.m.tys.kind(t), outs.as_slice()) {
+        &[_, .., t, _] => match (lw.m.tys.kind(t), outs.as_slice()) {
             (&TyKind::Struct(id), _) => {
                 if lw.struct_fields(id).iter().map(|&(_, t)| t).ne(outs.iter().map(|e| e.ty)) {
                     return Err(unpaired());
@@ -211,36 +215,39 @@ pub(super) fn gen_process_inplace<'b>(
         },
         _ => return Err(unpaired()),
     };
-    let args = vec![inout(s.clone()), borrow(params.clone()), borrow(input), inout(output.clone())];
+    let mut args = vec![inout(s.clone())];
+    args.extend(params.iter().cloned().map(borrow));
+    args.extend([borrow(input), inout(output.clone())]);
     expr_stmt(&mut g.stmts, call(process, Types::UNIT, span, args));
     g.finish(lw, fid, Types::UNIT, true, None);
     Ok(())
 }
 
-/// `render(cfg, params, [input], [frames], sample_rate) -> Rendered`
+/// `render(cfg, [params], [input], [frames], sample_rate) -> Rendered`
 /// (interpreter only): `process` on zeroed `Buf`s, whose views it makes.
 pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let out_ty = lw.ty(TyKind::Struct(shape.out_ty));
     let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, out_ty)?;
     let span = g.span;
-    // The third is `input` (views), or the `U32` `frames` of a flow with no `sample` input, as the
+    // Before `sample_rate` is `input` (views), or the `U32` `frames` of a flow with no `sample` input, as the
     // signature the types stage made reads (§11.6).
-    let [cfg, params, third, sample_rate] = &g.member_params(lw, shape, FlowFn::Render)?[..] else {
+    let [cfg, params @ .., source, sample_rate] = &g.member_params(lw, shape, FlowFn::Render)?[..] else {
         return Err(internal(span, "`render` with another number of parameters"));
     };
     let init = vec![borrow(cfg.clone()), borrow(sample_rate.clone())];
     let state_ty = lw.ty(TyKind::Struct(shape.state_ty));
     let st = g.let_("s", call(fns.init, state_ty, span, init));
-    let input = (third.ty != Types::U32).then_some(third);
+    let input = (source.ty != Types::U32).then_some(source);
     let n = match input {
         Some(i) => {
             let first = signals(lw, i)?.into_iter().next();
             span_len(&first.ok_or_else(|| internal(span, "an `In` with no field"))?, span, &lw.m.tys)?
         }
-        None => third.clone(),
+        None => source.clone(),
     };
     let n = g.let_("n", n);
-    let mut args = vec![inout(st), borrow(params.clone())];
+    let mut args = vec![inout(st)];
+    args.extend(params.iter().cloned().map(borrow));
     args.extend(input.cloned().map(borrow));
     let mut out_fields = Vec::new();
     let mut views = Vec::new();
@@ -298,14 +305,15 @@ pub(super) fn gen_params_default<'b>(
     defaults: Option<Vec<(CTy, ConstId)>>,
 ) -> R<()> {
     let (Some(fid), Some(defaults)) = (fns.params_default, defaults) else { return Ok(()) };
-    let ty = lw.ty(TyKind::Struct(shape.params_ty));
+    let params = fns.params.ok_or_else(|| internal(shape.span, "`params_default` without `Params`"))?;
+    let ty = lw.ty(TyKind::Struct(params));
     let g = Gen::new(lw, shape, info, ClockStage::Init, ty)?;
     let span = g.span;
     let mut fields = Vec::new();
     for (t, d) in defaults {
         fields.push(Expr::new(t, span, ExprKind::Const(d)));
     }
-    let v = Expr::new(ty, span, ExprKind::Struct { ty: shape.params_ty, fields: (0..).zip(fields).collect() });
+    let v = Expr::new(ty, span, ExprKind::Struct { ty: params, fields: (0..).zip(fields).collect() });
     g.finish(lw, fid, ty, false, Some(v));
     Ok(())
 }

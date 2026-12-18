@@ -25,7 +25,7 @@ fn module(bad: Option<Rule>) -> Module {
     m.fill_all_facts();
     #[rustfmt::skip]
     let fns = FlowFns {
-        flow: DefId(0), state: s, config: s, params: s, out: s, init: FnId(0),
+        flow: DefId(0), state: s, config: s, params: None, out: s, init: FnId(0),
         reset: FnId(1), ctl: FnId(1), tick: FnId(1), stages: vec![], events: vec![], ranges: vec![],
         process: None, process_inplace: None, render: None, params_default: None, reset_kept: None,
     };

@@ -1027,7 +1027,7 @@ struct Near {{ x: F64 }}"
         );
         place_module(&mut m, &Target { ptr: 4, ..Default::default() });
         verify(&m).unwrap();
-        let id = m.flows[0].fns.params;
+        let id = m.flows[0].fns.params.unwrap();
         let t = m.tys.find(&TyKind::Struct(id)).unwrap();
         let reject = |change: &dyn Fn(&mut Layouts), message: &str| {
             let mut broken = m.clone();

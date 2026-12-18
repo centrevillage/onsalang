@@ -80,7 +80,9 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         let f = &m.flows[e.flow].fns;
         cx.names.def(f.state);
         cx.names.def(f.config);
-        cx.names.def(f.params);
+        if let Some(id) = f.params {
+            cx.names.def(id);
+        }
     }
 
     // 4. The package header and the translation unit.
@@ -303,7 +305,9 @@ fn name_items(cx: &mut Cx, reach: &onsa_core::Reach, consts: &BTreeSet<ConstId>)
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
         cx.names.tags.insert(f.state, e.name(State).to_owned());
-        cx.header_params.insert(f.params, e.name(Params).to_owned());
+        if let Some(id) = f.params {
+            cx.header_params.insert(id, e.name(Params).to_owned());
+        }
     }
 }
 

@@ -145,7 +145,9 @@ pub(super) fn own_stage(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id
     let fields: Vec<_> = (0..).zip(fields).collect();
     let arg = |lw: &mut Lowerer, ty| Expr::new(lw.ty(TyKind::Struct(ty)), span, ExprKind::Struct { ty, fields });
     if stage(cx) == ClockStage::Block {
-        expr_stmt(out, call(sub.ctl, Types::UNIT, span, vec![inout(st), borrow(arg(lw, sub.params))]));
+        let mut args = vec![inout(st)];
+        args.extend(sub.params.map(|ty| borrow(arg(lw, ty))));
+        expr_stmt(out, call(sub.ctl, Types::UNIT, span, args));
         return Ok(());
     }
     let sr = super::child_rate(&cx.flow.as_ref().expect("flow context").now.sample_rate, n, span, &lw.m.tys)?;
@@ -312,14 +314,16 @@ fn node_flags(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
     Ok(())
 }
 
-/// `ctl(inout s, p: Params)`.
+/// `ctl(inout s, [p: Params])`.
 pub(super) fn gen_ctl<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let mut g = Gen::new(lw, shape, info, ClockStage::Block, Types::UNIT)?;
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(shape.state_ty)));
-    let p = g.param("p", Mode::Borrow, lw.ty(TyKind::Struct(shape.params_ty)));
+    let p = fns.params.map(|ty| g.param("p", Mode::Borrow, lw.ty(TyKind::Struct(ty))));
     g.flow().push_scope(s.clone());
     g.slots(info, lw)?;
-    g.inputs_from(lw, shape, info, &p, &s)?;
+    if let Some(p) = p {
+        g.inputs_from(lw, shape, info, &p, &s)?;
+    }
     g.state_overrides(lw, info, &s)?;
     g.stage_lets(lw, info, &s)?;
     end(lw, &mut g, info, &s)?;

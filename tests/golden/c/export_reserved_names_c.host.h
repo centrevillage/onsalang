@@ -15,7 +15,6 @@ extern "C" {
 #define ERN_REGISTER_PARAM_COUNT 0
 
 typedef struct ern_register ern_register;   /* the state (fast region); opaque */
-typedef struct ern_register_params { uint8_t onsa_empty; } ern_register_params;
 
 /* Memory is the caller's: `s` has ERN_REGISTER_SIZE bytes aligned to ERN_REGISTER_ALIGN.
  * `bulk` has ERN_REGISTER_BULK_SIZE bytes aligned to ERN_REGISTER_BULK_ALIGN (NULL allowed when size is 0).
@@ -24,10 +23,9 @@ typedef struct ern_register_params { uint8_t onsa_empty; } ern_register_params;
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  ern_register_init(ern_register* s, void* bulk, float sample_rate);
 void ern_register_reset(ern_register* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
-void ern_register_params_default(ern_register_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
-int  ern_register_process(ern_register* s, const ern_register_params* p, const float* x, float* out, uint32_t frames);
+int  ern_register_process(ern_register* s, const float* x, float* out, uint32_t frames);
 
 uint32_t ern_double(uint32_t a);
 uint32_t ern_case(uint32_t a, uint32_t b);

@@ -80,6 +80,7 @@ pub fn build_flows(tag: &str, flows: &str) -> Dir {
 /// (a place twice is a call of 0 frames). The frames of the junk have `x = 101` and `p = 5`, the run `x = 1, 2, 3 ...` (`x = c + 1`) and `p = 10`; it prints the frames of the run on one line, each as an integer.
 pub fn driver(dir: &Dir, flow: &str, has_input: bool) -> String {
     let up = flow.to_uppercase();
+    // A flow with a `sample` input has no `block` input in these packages, so its `process` takes no `params`; one with the `block` input `p` takes them (§14.2).
     let (xs, set_junk, set_run) = if has_input {
         (
             "xs + a, ",
@@ -88,6 +89,11 @@ pub fn driver(dir: &Dir, flow: &str, has_input: bool) -> String {
         )
     } else {
         ("", "prm.p = 5.0f;", "prm.p = 10.0f;")
+    };
+    let (decl, arg) = if has_input {
+        (String::new(), "")
+    } else {
+        (format!("dm_{flow}_params prm;\n  dm_{flow}_params_default(&prm);"), "&prm, ")
     };
     let c = format!(
         r#"#include <stdio.h>
@@ -101,20 +107,19 @@ int main(int argc, char** argv) {{
   if (argc < 3) return 9;
   dm_{flow}* s = (dm_{flow}*)mem;
   if (dm_{flow}_init(s, NULL, 8.0f) != 0) return 2;
-  dm_{flow}_params prm;
-  dm_{flow}_params_default(&prm);
+  {decl}
   uint32_t junk = (uint32_t)strtoul(argv[1], NULL, 10), frames = (uint32_t)strtoul(argv[2], NULL, 10);
   {set_junk}
   {{
     uint32_t a = 0, b = junk;
-    if (dm_{flow}_process(s, &prm, {xs}out, b - a) != 0) return 3;
+    if (dm_{flow}_process(s, {arg}{xs}out, b - a) != 0) return 3;
   }}
   dm_{flow}_reset(s);
   {set_run}
   uint32_t a = 0;
   for (int k = 3; k <= argc; k++) {{
     uint32_t b = k < argc ? (uint32_t)strtoul(argv[k], NULL, 10) : frames;
-    if (dm_{flow}_process(s, &prm, {xs}out + a, b - a) != 0) return 4;
+    if (dm_{flow}_process(s, {arg}{xs}out + a, b - a) != 0) return 4;
     a = b;
   }}
   for (uint32_t i = 0; i < frames; i++) printf("%.0f ", out[i]);

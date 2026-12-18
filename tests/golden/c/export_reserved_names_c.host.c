@@ -11,7 +11,6 @@
 /* ---- types ---- */
 struct ern_register { bool onsa_poisoned; bool onsa_initialized; };
 typedef struct ern_register export_reserved_names_c__register__State;
-typedef ern_register_params export_reserved_names_c__register__Params;
 struct export_reserved_names_c__register__Config { uint8_t onsa_empty; };
 typedef struct export_reserved_names_c__register__Config export_reserved_names_c__register__Config;
 ONSA_DEFINE_SPAN(f32, float)
@@ -24,12 +23,11 @@ ONSA_STATIC_ASSERT(offsetof(export_reserved_names_c__register__State, onsa_initi
 /* ---- functions ---- */
 ONSA_INLINE uint32_t export_reserved_names_c__double(uint32_t a);
 ONSA_INLINE uint32_t export_reserved_names_c__case(uint32_t a, uint32_t b);
-ONSA_INLINE void export_reserved_names_c__register____ctl(export_reserved_names_c__register__State* s, const export_reserved_names_c__register__Params* p);
+ONSA_INLINE void export_reserved_names_c__register____ctl(export_reserved_names_c__register__State* s);
 ONSA_INLINE float export_reserved_names_c__register____tick(export_reserved_names_c__register__State* s, float x);
 ONSA_INLINE void export_reserved_names_c__register__init(export_reserved_names_c__register__State* out, const export_reserved_names_c__register__Config* cfg, float sample_rate);
 ONSA_INLINE void export_reserved_names_c__register__reset(export_reserved_names_c__register__State* s);
-ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_names_c__register__State* s, const export_reserved_names_c__register__Params* params, onsa_span_f32 input, onsa_span_f32 output);
-ONSA_INLINE void export_reserved_names_c__register____params_default(export_reserved_names_c__register__Params* out);
+ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_names_c__register__State* s, onsa_span_f32 input, onsa_span_f32 output);
 
 ONSA_INLINE uint32_t export_reserved_names_c__double(uint32_t a) {
   return onsa_mul_u32(a, UINT32_C(2), "export_reserved_names_c.onsa", 25);
@@ -39,9 +37,8 @@ ONSA_INLINE uint32_t export_reserved_names_c__case(uint32_t a, uint32_t b) {
   return onsa_add_u32(a, b, "export_reserved_names_c.onsa", 30);
 }
 
-ONSA_INLINE void export_reserved_names_c__register____ctl(export_reserved_names_c__register__State* s, const export_reserved_names_c__register__Params* p) {
+ONSA_INLINE void export_reserved_names_c__register____ctl(export_reserved_names_c__register__State* s) {
   (void)s;
-  (void)p;
 }
 
 ONSA_INLINE float export_reserved_names_c__register____tick(export_reserved_names_c__register__State* s, float x) {
@@ -63,12 +60,12 @@ ONSA_INLINE void export_reserved_names_c__register__reset(export_reserved_names_
   s->onsa_poisoned = false;
 }
 
-ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_names_c__register__State* s, const export_reserved_names_c__register__Params* params, onsa_span_f32 input, onsa_span_f32 output) {
+ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_names_c__register__State* s, onsa_span_f32 input, onsa_span_f32 output) {
   uint32_t len = input.len;
   if (output.len != len) {
     onsa_panic("span lengths differ", "export_reserved_names_c.onsa", 33);
   }
-  export_reserved_names_c__register____ctl(&(*s), &(*params));
+  export_reserved_names_c__register____ctl(&(*s));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
     float v = export_reserved_names_c__register____tick(&(*s), x);
@@ -76,15 +73,11 @@ ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_name
   }
 }
 
-ONSA_INLINE void export_reserved_names_c__register____params_default(export_reserved_names_c__register__Params* out) {
-  (*out) = ((export_reserved_names_c__register__Params){ .onsa_empty = 0 });
-}
-
 /* ---- called after the setjmp of a wrapper, never inlined there (R-167) ---- */
 static ONSA_NOINLINE ONSA_UNUSED uint32_t export_reserved_names_c__double__guarded(uint32_t a) { return export_reserved_names_c__double(a); }
 static ONSA_NOINLINE ONSA_UNUSED uint32_t export_reserved_names_c__case__guarded(uint32_t a, uint32_t b) { return export_reserved_names_c__case(a, b); }
 static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__init__guarded(export_reserved_names_c__register__State* out, const export_reserved_names_c__register__Config* cfg, float sample_rate) { export_reserved_names_c__register__init(out, cfg, sample_rate); }
-static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__process__guarded(export_reserved_names_c__register__State* s, const export_reserved_names_c__register__Params* params, onsa_span_f32 input, onsa_span_f32 output) { export_reserved_names_c__register__process(s, params, input, output); }
+static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__process__guarded(export_reserved_names_c__register__State* s, onsa_span_f32 input, onsa_span_f32 output) { export_reserved_names_c__register__process(s, input, output); }
 
 /* ---- panic = "poison": the last exported function call panicked (spec §9.2) ---- */
 static ONSA_THREAD_LOCAL int onsa_last_panic = 0;
@@ -110,10 +103,7 @@ int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
 
 void ern_register_reset(ern_register* s) { if (!s->onsa_initialized) return; export_reserved_names_c__register__reset(s); }
 
-void ern_register_params_default(ern_register_params* p) { export_reserved_names_c__register____params_default(p); }
-
-int ern_register_process(ern_register* s, const ern_register_params* p, const float* x, float* out, uint32_t frames) {
-  export_reserved_names_c__register__Params q;
+int ern_register_process(ern_register* s, const float* x, float* out, uint32_t frames) {
   if (!s->onsa_initialized || s->onsa_poisoned) {
     if (frames != 0) {
       memset(out, 0, (size_t)frames * sizeof(float));
@@ -126,7 +116,6 @@ int ern_register_process(ern_register* s, const ern_register_params* p, const fl
       return 2;
     }
   }
-  q = *p;
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
   if (setjmp(onsa_jb)) {
@@ -138,7 +127,7 @@ int ern_register_process(ern_register* s, const ern_register_params* p, const fl
     return 1;
   }
   onsa_current_jmp = &onsa_jb;
-  export_reserved_names_c__register__process__guarded(s, &q, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
+  export_reserved_names_c__register__process__guarded(s, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
   onsa_current_jmp = onsa_prev;
   return 0;
 }

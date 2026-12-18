@@ -159,7 +159,7 @@ impl Shape {
             .iter()
             .map(|(n, t)| Ok((n.clone(), scalar_of(m, *t, &format!("the `init` input `{n}`"))?)))
             .collect::<Result<_, String>>()?;
-        let pfields = struct_fields(m, meta.fns.params);
+        let pfields = meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default();
         if pfields.len() != meta.params.len() {
             return Err(format!("{} `block` inputs but {} fields in its params", meta.params.len(), pfields.len()));
         }
@@ -336,7 +336,7 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
         Err(onsa_interp::Failure::Unsupported(u)) => reached(&u),
         Err(onsa_interp::Failure::Upstream(at)) => return Err(format!("failed constant reached a flow at {at:?}")),
     };
-    let params = Value::Struct(shape.params.iter().map(|(_, _, v)| v.clone()).collect());
+    let params = fns.params.map(|_| Value::Struct(shape.params.iter().map(|(_, _, v)| v.clone()).collect()));
     let mut inputs = stimuli.into_iter();
     let ins: Vec<Vec<onsa_interp::Slot>> = shape
         .inputs
@@ -359,7 +359,7 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
         })
         .collect();
     // The number of the signals of each `In` or `Out` the Core `process` takes.
-    let groups: Vec<Option<usize>> = (module.fn_(process).params.iter().skip(2))
+    let groups: Vec<Option<usize>> = (module.fn_(process).params.iter().skip(1 + params.is_some() as usize))
         .map(|p| match module.tys.kind(p.ty) {
             TyKind::Struct(id) => match &module.ty(*id).kind {
                 TypeDefKind::Struct { fields } => Some(fields.len()),
@@ -377,7 +377,7 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
             Some(_) => Value::Array(ArrayData::Any(slots.iter().map(span).collect())),
         };
         let mut signals = shape.inputs.iter().zip(&ins).chain(shape.outputs.iter().zip(&outs)).map(|(s, x)| arg(s, x));
-        let mut args = vec![params.clone()];
+        let mut args: Vec<_> = params.clone().into_iter().collect();
         // An `In` or `Out` of the Core `process` holds its signals (§11.6).
         for of in &groups {
             args.extend(match of {
@@ -467,7 +467,9 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
     d.push_str(&capi::storage(api, "mem", "bulk"));
     let _ = writeln!(d, "int main(void) {{");
     let _ = writeln!(d, "  if (!onsa_driver_signals()) return {};", c::SETUP_EXIT);
-    let _ = writeln!(d, "  {} p;\n  memset(&p, 0, sizeof p);", capi::params_type(api));
+    if let Some(ty) = capi::params_type(api) {
+        let _ = writeln!(d, "  {ty} p;\n  memset(&p, 0, sizeof p);");
+    }
     for (i, (name, _)) in shape.config.iter().enumerate() {
         let t = api.init_args.iter().find(|f| &f.name == name).map_or_else(
             || format!("onsa_conformance_no_init_input_{}", onsa_backend_c::c_ident(name)),
@@ -776,6 +778,9 @@ mod tests {
             [("n", Scalar::Int(IntKind::I32))]
         );
         assert_eq!(shape.inputs.len(), 1);
+        assert!(shape.params.is_empty());
+        let driver = c_driver(&out.unit.flows[0], &shape, PanicMode::Trap);
+        assert!(!driver.contains("&p,") && !driver.contains("t_f_params"));
         // A type the harness cannot feed: the flow is skipped with the reason, never dropped.
         let mut odd = meta.clone();
         odd.sig_inputs[0].1 = out.module.tys.intern(TyKind::Tuple(Box::new([])));

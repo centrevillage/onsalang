@@ -513,7 +513,7 @@ fn each_function_and_type_of_a_flow_is_checked() {
     type Set = fn(&mut FlowMeta, CTy);
     let sets: [(&str, Set); 16] = [
         ("config", |fl, _| fl.fns.config = TypeId(999)),
-        ("params", |fl, _| fl.fns.params = TypeId(999)),
+        ("params", |fl, _| fl.fns.params = Some(TypeId(999))),
         ("out", |fl, _| fl.fns.out = TypeId(999)),
         ("init", |fl, _| fl.fns.init = FnId(999)),
         ("reset", |fl, _| fl.fns.reset = FnId(999)),

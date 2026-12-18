@@ -721,6 +721,8 @@ mod tests {
         assert_eq!(m.consts.iter().filter(|c| matches!(c.outcome(), Some(onsa_core::Outcome::Skipped))).count(), 2);
         let opts = EmitOptions { package: "t".into(), prefix: Some("t_".into()), ..Default::default() };
         let unit = onsa_backend_c::emit(&m, &opts.plan(&m, Default::default(), false), &opts).unwrap();
+        assert_eq!(unit.flows.len(), 3);
+        assert!(unit.flows.iter().all(|api| crate::capi::params_type(api).is_none()));
         let dir = scratch_dir("onsa_test", "clock_paths");
         write_files(&dir, &unit.files(&opts)).unwrap();
         for cc in ["clang", "gcc-15"] {

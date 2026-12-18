@@ -11,7 +11,6 @@
 /* ---- types ---- */
 struct const_call_scaled { bool onsa_poisoned; bool onsa_initialized; };
 typedef struct const_call_scaled const_call__scaled__State;
-typedef const_call_scaled_params const_call__scaled__Params;
 struct const_call__scaled__Config { uint8_t onsa_empty; };
 typedef struct const_call__scaled__Config const_call__scaled__Config;
 ONSA_DEFINE_SPAN(f32, float)
@@ -25,16 +24,14 @@ ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, onsa_initialized) == 1, "
 static const float const_call__HALF = 0.5f;
 
 /* ---- functions ---- */
-ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s, const const_call__scaled__Params* p);
+ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s);
 ONSA_INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x);
 ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, const const_call__scaled__Config* cfg, float sample_rate);
 ONSA_INLINE void const_call__scaled__reset(const_call__scaled__State* s);
-ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, const const_call__scaled__Params* params, onsa_span_f32 input, onsa_span_f32 output);
-ONSA_INLINE void const_call__scaled____params_default(const_call__scaled__Params* out);
+ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa_span_f32 input, onsa_span_f32 output);
 
-ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s, const const_call__scaled__Params* p) {
+ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s) {
   (void)s;
-  (void)p;
 }
 
 ONSA_INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x) {
@@ -56,21 +53,17 @@ ONSA_INLINE void const_call__scaled__reset(const_call__scaled__State* s) {
   s->onsa_poisoned = false;
 }
 
-ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, const const_call__scaled__Params* params, onsa_span_f32 input, onsa_span_f32 output) {
+ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa_span_f32 input, onsa_span_f32 output) {
   uint32_t len = input.len;
   if (output.len != len) {
     onsa_panic("span lengths differ", "const_call.onsa", 29);
   }
-  const_call__scaled____ctl(&(*s), &(*params));
+  const_call__scaled____ctl(&(*s));
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
     float v = const_call__scaled____tick(&(*s), x);
     output.ptr[i] = v;
   }
-}
-
-ONSA_INLINE void const_call__scaled____params_default(const_call__scaled__Params* out) {
-  (*out) = ((const_call__scaled__Params){ .onsa_empty = 0 });
 }
 
 /* ---- export: const_call.scaled ---- */
@@ -84,10 +77,7 @@ int const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate) 
 
 void const_call_scaled_reset(const_call_scaled* s) { if (!s->onsa_initialized) return; const_call__scaled__reset(s); }
 
-void const_call_scaled_params_default(const_call_scaled_params* p) { const_call__scaled____params_default(p); }
-
-int const_call_scaled_process(const_call_scaled* s, const const_call_scaled_params* p, const float* x, float* out, uint32_t frames) {
-  const_call__scaled__Params q;
+int const_call_scaled_process(const_call_scaled* s, const float* x, float* out, uint32_t frames) {
   if (!s->onsa_initialized || s->onsa_poisoned) {
     if (frames != 0) {
       memset(out, 0, (size_t)frames * sizeof(float));
@@ -100,8 +90,7 @@ int const_call_scaled_process(const_call_scaled* s, const const_call_scaled_para
       return 2;
     }
   }
-  q = *p;
-  const_call__scaled__process(s, &q, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
+  const_call__scaled__process(s, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
   return 0;
 }
 

@@ -68,8 +68,10 @@ fn bits(v: &Value, out: &mut Vec<u64>) {
 
 fn render(m: &Module, id: FnId) -> Result<Vec<u64>, (onsa_diag::Span, String)> {
     let p = &m.fn_(id).params;
-    let third = if p[2].ty == Types::U32 { Value::U32(N) } else { input(m, p[2].ty, 0) };
-    let args = vec![input(m, p[0].ty, 0), input(m, p[1].ty, 1), third, Value::F32(8.0)];
+    let [prefix @ .., src, _] = &p[..] else { panic!("render signature") };
+    let mut args: Vec<_> = prefix.iter().enumerate().map(|(i, p)| input(m, p.ty, i as u32)).collect();
+    args.push(if src.ty == Types::U32 { Value::U32(N) } else { input(m, src.ty, 0) });
+    args.push(Value::F32(8.0));
     let v = Interp::new(m).call(id, args).map_err(|e| match e {
         onsa_interp::Failure::Panic(p) => (p.span, p.message),
         _ => panic!("{e:?}"),
@@ -171,7 +173,7 @@ fn blocks(m: &Module, flow: usize, reset: bool) -> Vec<u64> {
             it.call_inout(f.reset, &state, vec![]).unwrap();
         }
         let p = &m.fn_(id).params;
-        let mut args = vec![zero(m, p[1].ty, None), input(m, p[2].ty, step * 2)];
+        let mut args = vec![input(m, p[1].ty, step * 2)];
         let dst = slot(Value::Array(ArrayData::Unset(N)));
         args.push(Value::Span(SpanRef { root: dst.clone(), projs: vec![], start: 0, len: N }));
         it.call_inout(id, &state, args).unwrap();
@@ -306,7 +308,7 @@ fn split_c() {
         }
         use onsa_core::export::{ApiName::*, name};
         let p = capi::state_type(api);
-        let params = capi::params_type(api);
+        assert!(capi::params_type(api).is_none());
         let bulk_size = name(&api.symbol, BulkSize);
         let new = name(&api.symbol, New);
         let free = name(&api.symbol, Free);
@@ -319,7 +321,6 @@ fn split_c() {
     {storage}
     enum {{ N = {N} }};
     {p}* s = ({p}*)mem;
-    {params} params = {{0}};
     {ty} x[N] = {{0}}, y[N];
     memset(mem, 0xab, sizeof mem);
     memset(y, 0xab, sizeof y);

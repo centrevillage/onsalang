@@ -14,7 +14,7 @@
 //! ```text
 //! int  <p>_init(<p>* s, void* bulk, <the Init inputs by value>, float sample_rate);
 //! void <p>_reset(<p>* s);
-//! int  <p>_process(<p>* s, const <p>_params* p, <a pointer per input>, <a pointer per output>, uint32_t frames);
+//! int  <p>_process(<p>* s, [const <p>_params* p,] <a pointer per input>, <a pointer per output>, uint32_t frames);
 //! T    <f>(<args>);   int <prefix>take_panic(void);   /* panic = "poison" */
 //! ```
 
@@ -58,8 +58,8 @@ pub fn state_type(api: &FlowApi) -> String {
 }
 
 /// The C type of the `block` inputs.
-pub fn params_type(api: &FlowApi) -> String {
-    name(&api.symbol, Params)
+pub fn params_type(api: &FlowApi) -> Option<String> {
+    (!api.params_fields.is_empty()).then(|| name(&api.symbol, Params))
 }
 
 /// The expression of an `init` call (its status, an `int`).
@@ -89,7 +89,10 @@ pub fn reset(api: &FlowApi, s: &str) -> String {
 /// a pointer (`const T*` / `T*`), an array of channel pointers for `[Span[T]; N]`,
 /// or `NULL`.
 pub fn process(api: &FlowApi, s: &str, params: &str, io: &dyn Fn(&IoArg) -> String, frames: &str) -> String {
-    let mut args = vec![s.to_string(), params.to_string()];
+    let mut args = vec![s.to_string()];
+    if !api.params_fields.is_empty() {
+        args.push(params.to_string());
+    }
     args.extend(api.process_args.iter().map(io));
     args.push(frames.to_string());
     format!("{}({})", name(&api.symbol, Process), args.join(", "))

@@ -742,9 +742,9 @@ fn the_program_and_its_input() {
     let src = driver::program(&out, &plans).source;
     let has = |needle: &str| assert!(src.contains(needle), "{needle:?} not in the program:\n{src}");
     // in place: the same buffers as input and output (swap, step 3; mirror, step 3)
-    has("s_swap_process(s, &p, in2_0_0, in2_1_0, in2_0_0, in2_1_0, 2u)");
+    has("s_swap_process(s, in2_0_0, in2_1_0, in2_0_0, in2_1_0, 2u)");
     has("float* out2_0[2] = { in2_0_0, in2_0_1 };");
-    has("s_mirror_process(s, &p, in2_0, out2_0, 1u)");
+    has("s_mirror_process(s, in2_0, out2_0, 1u)");
     // fill: read into the output buffers before the call
     has("static float out3_0_0[1]; onsa_driver_need(out3_0_0, sizeof(float) * 1u);");
     // reset is called, and its end is marked
@@ -789,12 +789,14 @@ fn the_records_are_the_headers() {
     for api in &out.unit.flows {
         let h = header(&api.header);
         let sym = &api.symbol;
-        let fields: String = if api.params_fields.is_empty() {
-            " uint8_t onsa_empty;".into()
+        let params = if api.params_fields.is_empty() {
+            assert!(!h.contains(&format!("{sym}_params")));
+            String::new()
         } else {
-            api.params_fields.iter().map(|f| format!(" {} {};", f.c_type, f.c_name)).collect()
+            let fields: String = api.params_fields.iter().map(|f| format!(" {} {};", f.c_type, f.c_name)).collect();
+            assert!(h.contains(&format!("typedef struct {sym}_params {{{fields} }} {sym}_params;")));
+            format!("const {sym}_params* p, ")
         };
-        let params = format!("typedef struct {sym}_params {{{fields} }} {sym}_params;");
         let init_args: String = api.init_args.iter().map(|f| format!("{} {}, ", f.c_type, f.c_name)).collect();
         let init = format!("int  {sym}_init({sym}* s, void* bulk, {init_args}float sample_rate);");
         let io: String = api
@@ -807,8 +809,8 @@ fn the_records_are_the_headers() {
                 (Some(_), true) => format!("{}* const* {}, ", a.c_type, a.c_name),
             })
             .collect();
-        let process = format!("int  {sym}_process({sym}* s, const {sym}_params* p, {io}uint32_t frames);");
-        for line in [params, init, process] {
+        let process = format!("int  {sym}_process({sym}* s, {params}{io}uint32_t frames);");
+        for line in [init, process] {
             assert!(h.contains(&line), "{line:?} not in {}:\n{h}", api.header);
         }
     }

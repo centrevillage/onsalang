@@ -241,7 +241,7 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
         fields.iter().map(|&(ref n, t)| Ok((n.clone(), scalar_of(m, t, &format!("the {what} `{n}`"))?))).collect()
     };
     let config = named(struct_fields(m, meta.fns.config), "`init` input")?;
-    let params = named(struct_fields(m, meta.fns.params), "`block` input")?;
+    let params = named(meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default(), "`block` input")?;
     let inputs = meta
         .sig_inputs
         .iter()

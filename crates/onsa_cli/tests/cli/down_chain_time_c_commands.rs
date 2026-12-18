@@ -106,13 +106,11 @@ int main(int argc, char** argv) {{
   uint32_t frames = (uint32_t)strtoul(argv[3], NULL, 10);
   memcpy(mem + {off_tick}, &tick, 4);
   {write_hi}
-  dm_{flow}_params p;
-  dm_{flow}_params_default(&p);
   uint32_t done = 0;
   while (done < frames) {{
     uint32_t n = frames - done;
     if (n > 4096) n = 4096;
-    if (dm_{flow}_process(s, &p, out, n) != 0) return 3;
+    if (dm_{flow}_process(s, out, n) != 0) return 3;
     for (int k = 4; k < argc; k++) {{
       uint32_t w = (uint32_t)strtoul(argv[k], NULL, 10);
       if (w >= done && w - done < n) printf("v %u %u\n", w, out[w - done]);
@@ -128,7 +126,7 @@ int main(int argc, char** argv) {{
   memcpy(&tick, mem + {off_tick}, 4);
   {read_hi}
   printf("reset %u %u\n", tick, hi);
-  if (dm_{flow}_process(s, &p, out, 1) != 0) return 4;
+  if (dm_{flow}_process(s, out, 1) != 0) return 4;
   printf("first %u\n", out[0]);
   return 0;
 }}
