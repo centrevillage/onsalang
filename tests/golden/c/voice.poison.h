@@ -13,6 +13,10 @@ extern "C" {
 #define VOICE_VOICE_ALIGN     4
 #define VOICE_VOICE_BULK_ALIGN 1
 #define VOICE_VOICE_PARAM_COUNT 4
+#define VOICE_VOICE_HOST_COUNT 0
+#define VOICE_VOICE_EVENT_IN_COUNT 0
+#define VOICE_VOICE_EVENT_OUT_KIND ONSA_EVENT_NONE
+#define VOICE_VOICE_OUT_EVENTS_PER_FRAME 0
 
 typedef struct voice_voice voice_voice;   /* the state (fast region); opaque */
 typedef struct voice_voice_params { float f0; float vowel_f1; float vowel_f2; float gain; } voice_voice_params;
@@ -28,7 +32,11 @@ void voice_voice_params_default(voice_voice_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
 int  voice_voice_process(voice_voice* s, const voice_voice_params* params, float* output, uint32_t frames);
-extern const onsa_param_info voice_voice_param_info[4];
+extern const onsa_param_info voice_voice_param_info[];
+extern const onsa_host_info voice_voice_host_info[];
+extern const onsa_event_in_info voice_voice_event_in_info[];
+int voice_voice_param_index(uint32_t number);
+uint32_t voice_voice_latency(const voice_voice* s);
 
 /* flow `voice.echo` */
 #define VOICE_ECHO_SIZE      384024   /* bytes of the fast region (spec §12.4) */
@@ -36,6 +44,10 @@ extern const onsa_param_info voice_voice_param_info[4];
 #define VOICE_ECHO_ALIGN     4
 #define VOICE_ECHO_BULK_ALIGN 1
 #define VOICE_ECHO_PARAM_COUNT 2
+#define VOICE_ECHO_HOST_COUNT 0
+#define VOICE_ECHO_EVENT_IN_COUNT 0
+#define VOICE_ECHO_EVENT_OUT_KIND ONSA_EVENT_NONE
+#define VOICE_ECHO_OUT_EVENTS_PER_FRAME 0
 
 typedef struct voice_echo voice_echo;   /* the state (fast region); opaque */
 typedef struct voice_echo_params { float time; float feedback; } voice_echo_params;
@@ -51,7 +63,11 @@ void voice_echo_params_default(voice_echo_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
 int  voice_echo_process(voice_echo* s, const voice_echo_params* params, const float* input, float* output, uint32_t frames);
-extern const onsa_param_info voice_echo_param_info[2];
+extern const onsa_param_info voice_echo_param_info[];
+extern const onsa_host_info voice_echo_host_info[];
+extern const onsa_event_in_info voice_echo_event_in_info[];
+int voice_echo_param_index(uint32_t number);
+uint32_t voice_echo_latency(const voice_echo* s);
 
 /* panic = "poison" (spec §9.2): a panic inside `process` zeroes the outputs, poisons the instance
  * (`process` returns 1 until `reset`); a panic inside an exported function returns a zero value and

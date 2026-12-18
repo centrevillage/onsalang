@@ -235,8 +235,8 @@ fn value_init_nested_and_packed() {
 /// local to the header (e.g. parameters and members) do not hide calls in C.
 #[test]
 fn runtime_external_names_are_reserved() {
-    let local = "a an b bn cond d default_ f f32 f64 file from hi i i16 i32 i64 i8 id l label len line lo max min msg n
-        name p pa pb ptr q r s scale step t to u16 u32 u64 u8 unit v w x";
+    let local = "a an b bn cond d def f f32 f64 file from hi i i16 i32 i64 i8 id kind l label len line lo max min msg n
+        name number offset p pa pb ptr q r s scale step t to u16 u32 u64 u8 unit v w x";
     let directives = "define defined elif endif error fp_contract h ifdef ifndef include math noinline noreturn off
         optimize pragma stdbool stddef stdint string thread unused";
     let known: HashSet<_> = local.split_whitespace().chain(directives.split_whitespace()).collect();

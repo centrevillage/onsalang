@@ -17,18 +17,38 @@
 /* The version of the C ABI of the generated code (spec §14.2, R-121). */
 #define ONSA_ABI_VERSION 1
 
-/* ---- parameter metadata (spec §11.7, §14.2) ------------------------------ */
+/* ---- flow metadata (spec §11.7, §14.2) ------------------------------ */
+typedef enum onsa_param_kind {
+  ONSA_PARAM_F32, ONSA_PARAM_F64, ONSA_PARAM_I8, ONSA_PARAM_I16, ONSA_PARAM_I32,
+  ONSA_PARAM_U8, ONSA_PARAM_U16, ONSA_PARAM_U32, ONSA_PARAM_BOOL
+} onsa_param_kind;
+typedef enum onsa_param_scale { ONSA_PARAM_LINEAR, ONSA_PARAM_LOG } onsa_param_scale;
 typedef struct onsa_param_info {
   const char* name;
   const char* id;
-  float min;      /* NAN when not given */
-  float max;      /* NAN when not given */
-  float default_; /* NAN when not given */
-  float step;     /* NAN when not given */
-  const char* unit;  /* "" when not given */
-  const char* scale; /* "linear" or "log" */
-  const char* label; /* "" when not given */
+  uint32_t number;     /* the numeric ID (spec §11.7), for hosts and plugin wrappers */
+  uint32_t offset;     /* the offset in Params, for hosts that write values without knowing the flow */
+  const char* unit;    /* "" when not given */
+  const char* label;   /* "" when not given */
+  uint32_t kind;       /* onsa_param_kind */
+  union {
+    struct { double  min, max, def, step; uint32_t scale; } f;  /* F32, F64; scale is an onsa_param_scale */
+    struct { int64_t min, max, def, step; uint32_t scale; } i;  /* integers */
+    struct { bool def; } b;                                             /* Bool */
+  } v;
 } onsa_param_info;
+
+typedef enum onsa_event_kind {
+  ONSA_EVENT_NONE,     /* no event output */
+  ONSA_EVENT_F32, ONSA_EVENT_F64, ONSA_EVENT_I8, ONSA_EVENT_I16, ONSA_EVENT_I32,
+  ONSA_EVENT_U8, ONSA_EVENT_U16, ONSA_EVENT_U32, ONSA_EVENT_BOOL,
+  ONSA_EVENT_UNIT, ONSA_EVENT_MIDI_MESSAGE, ONSA_EVENT_TRANSPORT_EVENT
+} onsa_event_kind;
+typedef enum onsa_host_kind {
+  ONSA_HOST_TEMPO, ONSA_HOST_BEAT, ONSA_HOST_BAR_START, ONSA_HOST_SIG_NUM, ONSA_HOST_SIG_DEN
+} onsa_host_kind;
+typedef struct onsa_event_in_info { const char* name; uint32_t kind; /* onsa_event_kind */ } onsa_event_in_info;
+typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind; /* onsa_host_kind */ } onsa_host_info;
 
 /* Provided by the firmware for panic = "reset". Does not return. */
 #ifdef __cplusplus

@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§14.2", "§18.1"]
+
+// W10-03 U2/t, S-104 (spec §11.7: an `id` is "空でなく、ASCII の英字・数字・`_`・`.` からなり、同じ flow の中で重複してはならない（E0809）", "同じ flow の中で数値が衝突すると E0809", the number being the low 31 bits of
+// FNV-1a of the bytes of the `id`; the name of an input is its `id` when it has no `id` key), in a flow that is exported and in one that is not (`onsa check` reports it, whatever the target is). The heading of each flow is on
+// one line, so the line of the mark is the line of the `id`, of the input and of the attribute, wherever the report is in them; the place and the words are not decided here. One error in each flow (§18.1). Worked by hand
+// (FNV-1a 32 bits, then `& 0x7FFFFFFF`): `podpy` is 0xeec55017 and `pieaxa` is 0x6ec55017, which differ in the top bit only; `dsbjm` is 0x3bba6d8b and `hraba` is 0xbbba6d8b (the same way);
+// `glbvs` and `yacxa` are both 0xa1bc9a4f. The right forms are in flow_semantics/param_id_ok.onsa.
+
+pub flow id_empty(x: F32 at sample, @param(default: 0.5, id: "") p: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow id_with_a_hyphen(x: F32 at sample, @param(default: 0.5, id: "bad-id") p: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow id_not_ascii(x: F32 at sample, @param(default: 0.5, id: "caf\u{e9}") p: F32 at block) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow id_empty_exported(x: F32 at sample, @param(default: 0.5, id: "") p: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow name_and_id(x: F32 at sample, @param(default: 0.5) a: F32 at block, @param(default: 0.5, id: "a") b: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow id_and_the_later_name(x: F32 at sample, @param(default: 0.5, id: "b") a: F32 at block, @param(default: 0.5) b: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow two_ids_the_same(x: F32 at sample, @param(default: 0.5, id: "gain") a: F32 at block, @param(default: 0.5, id: "gain") b: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow the_third_input_repeats_the_first(x: F32 at sample, @param(default: 0.5) a: F32 at block, @param(default: 0.5) b: F32 at block, @param(default: 0.5, id: "a") c: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow the_types_do_not_matter(x: F32 at sample, @param(default: 0.5) a: F32 at block, @param(default: true, id: "a") b: Bool at block) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow name_and_id_exported(x: F32 at sample, @param(default: 0.5) a: F32 at block, @param(default: 0.5, id: "a") b: F32 at block) -> F32 at sample { x }   //~ E0809
+
+@export
+pub flow two_ids_the_same_exported(x: F32 at sample, @param(default: 0.5, id: "gain") a: F32 at block, @param(default: 0.5, id: "gain") b: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow numbers_of_two_names(x: F32 at sample, @param(default: 0.5) podpy: F32 at block, @param(default: 0.5) pieaxa: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow numbers_of_two_ids(x: F32 at sample, @param(default: 0.5, id: "dsbjm") a: F32 at block, @param(default: 0.5, id: "hraba") b: F32 at block) -> F32 at sample { x }   //~ E0809
+
+pub flow number_of_a_name_and_an_id(x: F32 at sample, @param(default: 0.5) glbvs: F32 at block, @param(default: 0.5, id: "yacxa") b: F32 at block) -> F32 at sample { x }   //~ E0809

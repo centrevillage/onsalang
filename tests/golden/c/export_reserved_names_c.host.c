@@ -127,6 +127,12 @@ int ern_register_process(ern_register* s, const float* input, float* output, uin
   return 0;
 }
 
+const onsa_host_info ern_register_host_info[1] = { { 0 } };
+const onsa_event_in_info ern_register_event_in_info[1] = { { 0 } };
+uint32_t ern_register_latency(const ern_register* s) { (void)s; return 0; }
+const onsa_param_info ern_register_param_info[1] = { { 0 } };
+int ern_register_param_index(uint32_t number) { (void)number; return -1; }
+
 /* ---- export: export_reserved_names_c.double ---- */
 uint32_t ern_double(uint32_t a) {
   jmp_buf onsa_jb;

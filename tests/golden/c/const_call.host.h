@@ -13,6 +13,10 @@ extern "C" {
 #define CONST_CALL_SCALED_ALIGN     1
 #define CONST_CALL_SCALED_BULK_ALIGN 1
 #define CONST_CALL_SCALED_PARAM_COUNT 0
+#define CONST_CALL_SCALED_HOST_COUNT 0
+#define CONST_CALL_SCALED_EVENT_IN_COUNT 0
+#define CONST_CALL_SCALED_EVENT_OUT_KIND ONSA_EVENT_NONE
+#define CONST_CALL_SCALED_OUT_EVENTS_PER_FRAME 0
 
 typedef struct const_call_scaled const_call_scaled;   /* the state (fast region); opaque */
 
@@ -26,6 +30,11 @@ void const_call_scaled_reset(const_call_scaled* s);   /* clears `_poisoned`; no 
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
 int  const_call_scaled_process(const_call_scaled* s, const float* input, float* output, uint32_t frames);
+extern const onsa_param_info const_call_scaled_param_info[];
+extern const onsa_host_info const_call_scaled_host_info[];
+extern const onsa_event_in_info const_call_scaled_event_in_info[];
+int const_call_scaled_param_index(uint32_t number);
+uint32_t const_call_scaled_latency(const const_call_scaled* s);
 
 #ifdef __cplusplus
 }

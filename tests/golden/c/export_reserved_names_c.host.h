@@ -13,6 +13,10 @@ extern "C" {
 #define ERN_REGISTER_ALIGN     1
 #define ERN_REGISTER_BULK_ALIGN 1
 #define ERN_REGISTER_PARAM_COUNT 0
+#define ERN_REGISTER_HOST_COUNT 0
+#define ERN_REGISTER_EVENT_IN_COUNT 0
+#define ERN_REGISTER_EVENT_OUT_KIND ONSA_EVENT_NONE
+#define ERN_REGISTER_OUT_EVENTS_PER_FRAME 0
 
 typedef struct ern_register ern_register;   /* the state (fast region); opaque */
 
@@ -26,6 +30,11 @@ void ern_register_reset(ern_register* s);   /* clears `_poisoned`; no effect on 
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
 int  ern_register_process(ern_register* s, const float* input, float* output, uint32_t frames);
+extern const onsa_param_info ern_register_param_info[];
+extern const onsa_host_info ern_register_host_info[];
+extern const onsa_event_in_info ern_register_event_in_info[];
+int ern_register_param_index(uint32_t number);
+uint32_t ern_register_latency(const ern_register* s);
 
 uint32_t ern_double(uint32_t a);
 uint32_t ern_case(uint32_t a, uint32_t b);

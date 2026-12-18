@@ -418,9 +418,12 @@ pub enum ParamNumber {
 /// The values of the `@param` of an input, evaluated, in the order written.
 #[derive(Debug, Clone)]
 pub struct ParamInfo {
+    /// Resolved by Core, including the implicit ID (§11.7).
+    pub id: String,
+    pub number: u32,
     pub kind: ParamKind,
     pub numbers: Vec<(ParamKey, ParamNumber)>,
-    /// Of the text keys and `scale`.
+    /// Of the text keys other than `id`, and `scale`.
     pub texts: Vec<(ParamKey, String)>,
 }
 

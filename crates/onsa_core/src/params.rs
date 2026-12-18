@@ -1,16 +1,24 @@
 //! Numeric keys of `@param` are constants. Text keys keep their literal (§11.7).
 
 use crate::{ConstId, Lit, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, values};
+use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{Def, DefId, def::ParamMeta};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
 pub struct Params {
+    id: String,
     kind: ParamKind,
     pub(crate) numbers: Vec<(ParamKey, ConstId)>,
     texts: Vec<(ParamKey, String)>,
 }
 
 impl Params {
+    fn new(name: &str, meta: &ParamMeta) -> Option<Self> {
+        let id = meta.values.iter().find(|v| v.key == ParamKey::Id).map_or(Some(name), |v| v.text.as_deref())?;
+        Some(Self { id: id.to_owned(), kind: meta.kind, numbers: Vec::new(), texts: Vec::new() })
+    }
+
     pub(crate) fn default_id(&self) -> ConstId {
         self.numbers.iter().find(|(k, _)| *k == ParamKey::Default).expect("required default").1
     }
@@ -18,12 +26,12 @@ impl Params {
 
 /// Bind the keys to their roots, also for an interface whose flow itself
 /// could not be lowered.
-pub fn bind<E>(meta: &ParamMeta, mut id: impl FnMut(DefId) -> Result<ConstId, E>) -> Result<Params, E> {
-    let mut p = Params { kind: meta.kind, numbers: Vec::new(), texts: Vec::new() };
+pub fn bind<E>(name: &str, meta: &ParamMeta, mut id: impl FnMut(DefId) -> Result<ConstId, E>) -> Result<Params, E> {
+    let mut p = Params::new(name, meta).expect("checked string literal");
     for v in &meta.values {
         if v.key.is_number() {
             p.numbers.push((v.key, id(v.def.expect("numeric parameter definition"))?));
-        } else {
+        } else if v.key != ParamKey::Id {
             p.texts.push((v.key, v.text.clone().expect("checked string literal")));
         }
     }
@@ -48,7 +56,9 @@ pub fn info(m: &Module, p: &Params) -> ParamInfo {
         };
         numbers.push((key, number));
     }
-    ParamInfo { kind: p.kind, numbers, texts: p.texts.clone() }
+    // FNV-1a, low 31 bits (§11.7).
+    let hash = p.id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x01000193));
+    ParamInfo { id: p.id.clone(), number: hash & 0x7fff_ffff, kind: p.kind, numbers, texts: p.texts.clone() }
 }
 
 /// Check only evaluated values, including those of independent units (§18.1).
@@ -57,8 +67,12 @@ pub fn check(m: &Module, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnost
         return;
     }
     for flow in defs.iter().filter_map(Def::as_flow) {
-        for meta in flow.inputs.iter().filter_map(|i| i.param.as_ref()) {
-            let mut p = Params { kind: meta.kind, numbers: Vec::new(), texts: Vec::new() };
+        let mut ids = Ids::default();
+        for input in &flow.inputs {
+            let Some(meta) = &input.param else { continue };
+            let id = meta.values.iter().find(|v| v.key == ParamKey::Id);
+            // In a partial module a rejected ID expression need not be a literal.
+            let Some(mut p) = Params::new(&input.name, meta) else { continue };
             for v in &meta.values {
                 if let Some(&id) = v.def.and_then(|d| m.const_ids.get(&d)) {
                     p.numbers.push((v.key, id));
@@ -70,7 +84,38 @@ pub fn check(m: &Module, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnost
                 continue;
             }
             p.numbers.retain(|&(_, id)| m.const_value(id).is_some());
-            check_values(&info(m, &p), meta, defs, diagnostics);
+            let p = info(m, &p);
+            let span = id.and_then(|v| v.def).map_or(input.name_span, |d| defs[d.0 as usize].span);
+            ids.check(&p, span, diagnostics);
+            check_values(&p, meta, defs, diagnostics);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Ids {
+    strings: HashMap<String, Span>,
+    numbers: HashMap<u32, Span>,
+}
+
+impl Ids {
+    fn check(&mut self, p: &ParamInfo, span: Span, diagnostics: &mut Vec<Diagnostic>) {
+        let error =
+            |message: String| Diagnostic::new(Stage::Build, Code::E0809, span, format!("`@param` {message} (§11.7)"));
+        if p.id.is_empty() || !p.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.')) {
+            diagnostics.push(error("`id` must be nonempty and contain only ASCII letters, digits, `_` and `.`".into()));
+        } else if let Some(&first) = self.strings.get(&p.id) {
+            diagnostics.push(error(format!("duplicate `id` {:?}", p.id)).with_note(first, "first used here"));
+        } else {
+            self.strings.insert(p.id.clone(), span);
+            if let Some(&first) = self.numbers.get(&p.number) {
+                diagnostics.push(
+                    error(format!("numeric ID {} collides with another parameter", p.number))
+                        .with_note(first, "change `id` to avoid the collision with this parameter"),
+                );
+            } else {
+                self.numbers.insert(p.number, span);
+            }
         }
     }
 }
@@ -78,7 +123,6 @@ pub fn check(m: &Module, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnost
 /// Each comparison depends only on its operands (§11.7).
 fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     use ParamKey::*;
-    use onsa_diag::{Code, Diagnostic, Stage};
 
     let key = |k| meta.values.iter().find(|v| v.key == k);
     let mut error = |k, message: String| {

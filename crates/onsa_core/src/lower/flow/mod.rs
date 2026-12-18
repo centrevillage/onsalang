@@ -747,7 +747,7 @@ fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<BlockParam>, Vec<
                 let param = i
                     .param
                     .as_ref()
-                    .map(|meta| crate::params::bind(meta, |d| lw.const_id(d, Vec::new(), lw.a.def(d).span)))
+                    .map(|meta| crate::params::bind(&i.name, meta, |d| lw.const_id(d, Vec::new(), lw.a.def(d).span)))
                     .transpose()?;
                 params.push((i.name.clone(), ty, param));
             }

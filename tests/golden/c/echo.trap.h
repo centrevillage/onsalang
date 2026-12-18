@@ -13,6 +13,10 @@ extern "C" {
 #define ECHO_ECHO_ALIGN     4
 #define ECHO_ECHO_BULK_ALIGN 1
 #define ECHO_ECHO_PARAM_COUNT 2
+#define ECHO_ECHO_HOST_COUNT 0
+#define ECHO_ECHO_EVENT_IN_COUNT 0
+#define ECHO_ECHO_EVENT_OUT_KIND ONSA_EVENT_NONE
+#define ECHO_ECHO_OUT_EVENTS_PER_FRAME 0
 
 typedef struct echo_echo echo_echo;   /* the state (fast region); opaque */
 typedef struct echo_echo_params { float time; float feedback; } echo_echo_params;
@@ -28,7 +32,11 @@ void echo_echo_params_default(echo_echo_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
 int  echo_echo_process(echo_echo* s, const echo_echo_params* params, const float* input, float* output, uint32_t frames);
-extern const onsa_param_info echo_echo_param_info[2];
+extern const onsa_param_info echo_echo_param_info[];
+extern const onsa_host_info echo_echo_host_info[];
+extern const onsa_event_in_info echo_echo_event_in_info[];
+int echo_echo_param_index(uint32_t number);
+uint32_t echo_echo_latency(const echo_echo* s);
 
 #ifdef __cplusplus
 }

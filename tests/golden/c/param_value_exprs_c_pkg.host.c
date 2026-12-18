@@ -154,10 +154,20 @@ int pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* in
   return 0;
 }
 
+const onsa_host_info pve_gain_host_info[1] = { { 0 } };
+const onsa_event_in_info pve_gain_event_in_info[1] = { { 0 } };
+uint32_t pve_gain_latency(const pve_gain* s) { (void)s; return 0; }
 const onsa_param_info pve_gain_param_info[2] = {
-  { "level", "level", (-0x1.ep+5f), 0x1.8p+3f, (-0x1.ep+4f), 0x1p-1f, "dB", "linear", "" },
-  { "taps", "taps", 0x0p+0f, 0x1.9p+7f, 0x1.9p+6f, 0x1p+2f, "", "linear", "" },
+  { "level", "level", UINT32_C(463071197), (uint32_t)offsetof(pve_gain_params, level), "dB", "", ONSA_PARAM_F32, { .f = { (-0x1.ep+5), 0x1.8p+3, (-0x1.ep+4), 0x1p-1, ONSA_PARAM_LINEAR } } },
+  { "taps", "taps", UINT32_C(1951057667), (uint32_t)offsetof(pve_gain_params, taps), "", "", ONSA_PARAM_U8, { .i = { INT64_C(0), INT64_C(200), INT64_C(100), INT64_C(4), ONSA_PARAM_LINEAR } } },
 };
+int pve_gain_param_index(uint32_t number) {
+  switch (number) {
+    case UINT32_C(463071197): return 0;
+    case UINT32_C(1951057667): return 1;
+    default: return -1;
+  }
+}
 
 /* ---- export: main.wide ---- */
 int pve_wide_init(pve_wide* s, void* bulk, float sample_rate) {
@@ -187,7 +197,16 @@ int pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* i
   return 0;
 }
 
+const onsa_host_info pve_wide_host_info[1] = { { 0 } };
+const onsa_event_in_info pve_wide_event_in_info[1] = { { 0 } };
+uint32_t pve_wide_latency(const pve_wide* s) { (void)s; return 0; }
 const onsa_param_info pve_wide_param_info[1] = {
-  { "level", "level", 0x1p-1f, 0x1p+1f, 0x1p+0f, NAN, "", "linear", "" },
+  { "level", "level", UINT32_C(463071197), (uint32_t)offsetof(pve_wide_params, level), "", "", ONSA_PARAM_F64, { .f = { 0x1p-1, 0x1p+1, 0x1p+0, 0, ONSA_PARAM_LINEAR } } },
 };
+int pve_wide_param_index(uint32_t number) {
+  switch (number) {
+    case UINT32_C(463071197): return 0;
+    default: return -1;
+  }
+}
 

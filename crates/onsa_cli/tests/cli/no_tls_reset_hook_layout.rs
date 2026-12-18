@@ -75,9 +75,10 @@ fn a_cpp_reset_hook_links_with_the_generated_c() {
 /// `platform`, compiles for that platform (`-fsyntax-only`, so the assertions of the size and the alignment hold).
 fn compiles_for(platform: &str) {
     let source =
-        "@repr(c)\npub struct P { a: U32, b: F64 }\n\n@repr(c)\npub struct Q { a: U8, b: U64, c: I64 }\n\n@export
+        "@repr(c)\npub struct P { a: U32, b: F64 }\n\n@repr(c)\npub struct Q { a: U8, b: U64, c: I64 }\n\n@repr(c)\npub struct R { a: U8, pair: [F64; 2] }\n\n@export
 pub flow f(x: F64 at sample) -> F64 at sample { prev~(P { a: 1, b: x }, P { a: 0, b: 0.0 }).b }\n\n@export
-pub flow g(x: I64 at sample) -> I64 at sample { prev~(Q { a: 1, b: 2, c: x }, Q { a: 0, b: 0, c: 0 }).c }\n";
+pub flow g(x: I64 at sample) -> I64 at sample { prev~(Q { a: 1, b: 2, c: x }, Q { a: 0, b: 0, c: 0 }).c }\n\n@export
+pub flow h(x: F64 at sample) -> F64 at sample { prev~(R { a: 1, pair: [x, x] }, R { a: 0, pair: [0.0, 0.0] }).pair[0] }\n";
     let target = format!("\n[targets.t]\nkind = \"source\"\nlang = \"c\"\nplatform = \"{platform}\"\n");
     let d = package("repr_c_layout", &manifest("rc", Some("rc_"), &target), &[("rc.onsa", source)]);
     built(&d, "t");
@@ -101,7 +102,11 @@ fn the_state_asserts_of_a_repr_c_struct_hold_for_x86_64_linux() {
 }
 
 #[test]
-#[ignore = "W10-03 U5: R-618 alignment of 64-bit fields in @repr(c) on i686 Linux"]
 fn the_state_asserts_of_a_repr_c_struct_hold_for_i686_linux() {
     compiles_for("i686-unknown-linux-gnu");
+}
+
+#[test]
+fn the_state_asserts_of_a_repr_c_struct_hold_for_armv7_darwin() {
+    compiles_for("armv7-apple-darwin");
 }

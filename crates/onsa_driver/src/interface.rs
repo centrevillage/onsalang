@@ -678,7 +678,7 @@ impl Builder<'_> {
     fn param_meta(&self, input: &FlowInput) -> Option<ParamIfaceMeta> {
         let meta = input.param.as_ref()?;
         let m = self.values.expect("bound parameter roots");
-        let ids = onsa_core::params::bind(meta, |d| m.const_ids.get(&d).copied().ok_or(d))
+        let ids = onsa_core::params::bind(&input.name, meta, |d| m.const_ids.get(&d).copied().ok_or(d))
             .unwrap_or_else(|d| onsa_diag::internal::bug(Some(self.a.def(d).span), "missing parameter root"));
         let p = onsa_core::params::info(m, &ids);
         let width = match p.kind {
@@ -703,6 +703,11 @@ impl Builder<'_> {
         });
         let mut shown: Vec<(ParamKey, String)> =
             numbers.chain(p.texts.iter().map(|(k, t)| (*k, onsa_syntax::quote_str(t)))).collect();
+        // §11.7: show only written keys, even when the implicit ID is the same.
+        let id = meta.values.iter().any(|v| v.key == ParamKey::Id).then(|| p.id.clone());
+        if let Some(id) = &id {
+            shown.push((ParamKey::Id, onsa_syntax::quote_str(id)));
+        }
         shown.sort_by_key(|&(k, _)| k as u8);
         Some(ParamIfaceMeta {
             min: number(ParamKey::Min),
@@ -712,7 +717,7 @@ impl Builder<'_> {
             unit: text(ParamKey::Unit),
             scale: text(ParamKey::Scale),
             label: text(ParamKey::Label),
-            id: text(ParamKey::Id),
+            id,
             shown: shown.into_iter().map(|(k, v)| format!("{}: {v}", k.name())).collect(),
         })
     }

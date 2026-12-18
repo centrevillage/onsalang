@@ -127,8 +127,18 @@ int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float*
   return 0;
 }
 
+const onsa_host_info echo_echo_host_info[1] = { { 0 } };
+const onsa_event_in_info echo_echo_event_in_info[1] = { { 0 } };
+uint32_t echo_echo_latency(const echo_echo* s) { (void)s; return 0; }
 const onsa_param_info echo_echo_param_info[2] = {
-  { "time", "time", 0x1.47ae14p-7f, 0x1p+0f, 0x1.333334p-2f, NAN, "s", "linear", "" },
-  { "feedback", "feedback", 0x0p+0f, 0x1.e66666p-1f, 0x1p-1f, NAN, "", "linear", "" },
+  { "time", "time", UINT32_C(1564253156), (uint32_t)offsetof(echo_echo_params, time), "s", "", ONSA_PARAM_F32, { .f = { 0x1.47ae14p-7, 0x1p+0, 0x1.333334p-2, 0, ONSA_PARAM_LINEAR } } },
+  { "feedback", "feedback", UINT32_C(914662914), (uint32_t)offsetof(echo_echo_params, feedback), "", "", ONSA_PARAM_F32, { .f = { 0x0p+0, 0x1.e66666p-1, 0x1p-1, 0, ONSA_PARAM_LINEAR } } },
 };
+int echo_echo_param_index(uint32_t number) {
+  switch (number) {
+    case UINT32_C(1564253156): return 0;
+    case UINT32_C(914662914): return 1;
+    default: return -1;
+  }
+}
 

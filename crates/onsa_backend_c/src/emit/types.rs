@@ -84,7 +84,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
                         let _ = write!(s, " uint8_t onsa_empty;");
                     }
                     for (i, (_, fty)) in fields.iter().enumerate() {
-                        let tn = if m.repr_c.contains(id) { cx.names.name(*fty) } else { field_type(cx, *fty) };
+                        let tn = field_type(cx, *fty);
                         let _ = write!(s, " {tn} {};", cx.names.member(*id, i));
                     }
                     let _ = writeln!(s, " }};");

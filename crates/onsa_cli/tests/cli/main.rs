@@ -149,6 +149,7 @@ mod package_tests_dir;
 mod package_tree;
 mod panic_handler_messages;
 mod panic_insertions;
+mod param_table_c;
 mod params_without_block_input;
 mod paren_head_twins;
 mod pattern_guard_candidates;

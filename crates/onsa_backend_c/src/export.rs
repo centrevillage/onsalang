@@ -3,14 +3,15 @@
 
 use std::fmt::Write as _;
 
-use onsa_core::{CTy, ParamKey, ParamKind, ParamNumber, TyKind};
+use onsa_core::{CTy, TyKind};
 
-use crate::emit::{Cx, R, f32_lit};
+use crate::emit::{Cx, R};
 use crate::names::wrapper_ident;
 use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnExport, FnParamKind, ProcessArg, Signal};
-use onsa_diag::unsupported::Feature;
 
-use crate::{IoArg, IoShape, PanicMode, ProcessArgs, unsupported};
+use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
+
+mod table;
 
 const ABI_VERSION: u32 = 1;
 
@@ -63,17 +64,6 @@ pub(crate) fn package_header(
     bodies
 }
 
-/// A number of `@param` in the `float` of the table (§14.2, until W10-03); a
-/// `Bool` is the E0200 of [`wrappers`].
-fn table_number(n: Option<ParamNumber>) -> R<Option<f64>> {
-    match n {
-        Some(ParamNumber::Float(x)) => Ok(Some(x)),
-        Some(ParamNumber::Int(x)) => Ok(Some(x as f64)),
-        Some(ParamNumber::Bool(_)) => Err(crate::emit::internal("a `Bool` value in the table of the parameters")),
-        None => Ok(None),
-    }
-}
-
 #[test]
 fn init_note_names_only_required_arguments() {
     assert_eq!(init_note(false, false), "");
@@ -111,7 +101,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
     let _ = writeln!(h, "#define {bulk_size_name} {bulk_size}   /* bytes of the bulk region */");
     let _ = writeln!(h, "#define {align_name}     {align}");
     let _ = writeln!(h, "#define {bulk_align_name} {bulk_align}");
-    let _ = writeln!(h, "#define {} {}\n", e.name(ParamCount), e.params.len());
+    table::macros(h, e);
     let _ = writeln!(h, "typedef struct {sym} {sym};   /* the state (fast region); opaque */");
     let params_fields = fns.params.map(|_| input_struct(cx, e, h, Params, e.params.iter().map(|(n, t, _)| (n, *t))));
     let config_fields = fns.config.map(|_| input_struct(cx, e, h, Config, e.init.iter().map(|(n, t)| (n, *t))));
@@ -142,10 +132,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         "/* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair\n * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */"
     );
     let _ = writeln!(h, "int  {process_name}({sym}* s, {}uint32_t frames);", io.decls);
-    if !e.params.is_empty() {
-        let param_info = e.name(ParamInfo);
-        let _ = writeln!(h, "extern const onsa_param_info {param_info}[{}];", e.params.len());
-    }
+    table::declarations(h, e);
     if cx.plan.alloc {
         let new = e.name(New);
         let free = e.name(Free);
@@ -464,55 +451,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
 
-    // Parameter metadata table.
-    // §14.2: the table writes no truth value as a number; the field of a `Bool` is W10-03's.
-    if let Some((name, _, _)) = e.params.iter().find(|(_, _, p)| p.as_ref().is_some_and(|p| p.kind == ParamKind::Bool))
-    {
-        return Err(unsupported(e.at, Feature::ParamBoolTable, &[name]));
-    }
-    if !e.params.is_empty() {
-        let param_info = e.name(ParamInfo);
-        let _ = writeln!(s, "const onsa_param_info {param_info}[{}] = {{", e.params.len());
-        for (name, _, pm) in &e.params {
-            let f = |k: ParamKey| -> R<String> {
-                Ok(table_number(pm.as_ref().and_then(|p| p.number(k)))?
-                    .map_or_else(|| "NAN".into(), |x| f32_lit(x as f32)))
-            };
-            let t = |k: ParamKey| pm.as_ref().and_then(|p| p.text(k)).map(str::to_string);
-            let (min, max, def, step, unit, scale, label, id) = match pm {
-                Some(_) => (
-                    f(ParamKey::Min)?,
-                    f(ParamKey::Max)?,
-                    f(ParamKey::Default)?,
-                    f(ParamKey::Step)?,
-                    t(ParamKey::Unit).unwrap_or_default(),
-                    t(ParamKey::Scale).unwrap_or_else(|| "linear".into()),
-                    t(ParamKey::Label).unwrap_or_default(),
-                    t(ParamKey::Id).unwrap_or_else(|| name.clone()),
-                ),
-                None => (
-                    "NAN".into(),
-                    "NAN".into(),
-                    "NAN".into(),
-                    "NAN".into(),
-                    String::new(),
-                    "linear".into(),
-                    String::new(),
-                    name.clone(),
-                ),
-            };
-            let _ = writeln!(
-                s,
-                "  {{ {}, {}, {min}, {max}, {def}, {step}, {}, {}, {} }},",
-                crate::emit::c_string(name),
-                crate::emit::c_string(&id),
-                crate::emit::c_string(&unit),
-                crate::emit::c_string(&scale),
-                crate::emit::c_string(&label)
-            );
-        }
-        let _ = writeln!(s, "}};\n");
-    }
+    table::definitions(&mut s, e);
 
     // _new / _free
     if cx.plan.alloc {

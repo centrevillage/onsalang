@@ -163,9 +163,6 @@ features! {
 
     // ----------------------------------------------------------- the C backend
     Buf: CBackend, "`Buf` (heap buffers)", None;
-    /// `{}`: the input. §14.2: the table writes no truth value as a number
-    /// (W10-03).
-    ParamBoolTable: CBackend, "the `Bool` input `{}` of `@param` in the table of the parameters", None;
     /// `{}`: the type's name.
     OpaqueType: CBackend, "the opaque type `{}`", None;
     /// `{}`: the function's name.

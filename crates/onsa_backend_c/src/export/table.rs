@@ -1,0 +1,93 @@
+//! Public metadata of every exported flow (§14.2).
+use std::fmt::Write as _;
+
+use crate::emit::{c_string, f64_lit, int_lit};
+use onsa_core::export::{ApiName::*, FlowExport};
+use onsa_core::{IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
+
+fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Info)> {
+    e.params.iter().filter_map(|(name, _, p)| Some((name.as_str(), p.as_ref()?)))
+}
+
+pub(super) fn macros(h: &mut String, e: &FlowExport) {
+    let _ = writeln!(h, "#define {} {}", e.name(ParamCount), parameters(e).count());
+    let _ = writeln!(h, "#define {} 0", e.name(HostCount));
+    let _ = writeln!(h, "#define {} 0", e.name(EventInCount));
+    let _ = writeln!(h, "#define {} ONSA_EVENT_NONE", e.name(EventOutKind));
+    let _ = writeln!(h, "#define {} 0\n", e.name(OutEventsPerFrame));
+}
+
+pub(super) fn declarations(h: &mut String, e: &FlowExport) {
+    let _ = writeln!(h, "extern const onsa_param_info {}[];", e.name(ParamInfo));
+    let _ = writeln!(h, "extern const onsa_host_info {}[];", e.name(HostInfo));
+    let _ = writeln!(h, "extern const onsa_event_in_info {}[];", e.name(EventInInfo));
+    let _ = writeln!(h, "int {}(uint32_t number);", e.name(ParamIndex));
+    let _ = writeln!(h, "uint32_t {}(const {}* s);", e.name(Latency), e.name(State));
+}
+
+pub(super) fn definitions(s: &mut String, e: &FlowExport) {
+    // ISO C has no empty arrays. Only the first COUNT entries are public.
+    let empty = "[1] = { { 0 } };";
+    let _ = writeln!(s, "const onsa_host_info {}{empty}", e.name(HostInfo));
+    let _ = writeln!(s, "const onsa_event_in_info {}{empty}", e.name(EventInInfo));
+    let _ = writeln!(s, "uint32_t {}(const {}* s) {{ (void)s; return 0; }}", e.name(Latency), e.name(State));
+    let table = e.name(ParamInfo);
+    let index = e.name(ParamIndex);
+    let count = parameters(e).count();
+    if count == 0 {
+        let _ = writeln!(s, "const onsa_param_info {table}{empty}");
+        let _ = writeln!(s, "int {index}(uint32_t number) {{ (void)number; return -1; }}\n");
+        return;
+    }
+    let _ = writeln!(s, "const onsa_param_info {table}[{count}] = {{");
+    for (name, p) in parameters(e) {
+        let (kind, value) = value(p);
+        let _ = writeln!(
+            s,
+            "  {{ {}, {}, UINT32_C({}), (uint32_t)offsetof({}, {name}), {}, {}, ONSA_PARAM_{kind}, {{ {value} }} }},",
+            c_string(name),
+            c_string(&p.id),
+            p.number,
+            e.name(Params),
+            c_string(p.text(Unit).unwrap_or_default()),
+            c_string(p.text(Label).unwrap_or_default())
+        );
+    }
+    let _ = writeln!(s, "}};\nint {index}(uint32_t number) {{\n  switch (number) {{");
+    for (i, (_, p)) in parameters(e).enumerate() {
+        let _ = writeln!(s, "    case UINT32_C({}): return {i};", p.number);
+    }
+    s.push_str("    default: return -1;\n  }\n}\n\n");
+}
+
+fn value(p: &Info) -> (&'static str, String) {
+    let scale = if p.text(Scale) == Some(Info::LOG_SCALE) { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
+    let def = p.number(Default).expect("required parameter default");
+    match p.kind {
+        ParamKind::Float(k) => {
+            let lit = |n| match n {
+                ParamNumber::Float(x) => f64_lit(x),
+                _ => unreachable!("checked floating-point parameter"),
+            };
+            let min = p.number(Min).map_or_else(|| f64_lit(f64::NEG_INFINITY), lit);
+            let max = p.number(Max).map_or_else(|| f64_lit(f64::INFINITY), lit);
+            let step = p.number(Step).map_or_else(|| "0".into(), lit);
+            (k.name(), format!(".f = {{ {min}, {max}, {}, {step}, {scale} }}", lit(def)))
+        }
+        ParamKind::Int(k) => {
+            let lit = |n| match n {
+                ParamNumber::Int(x) => int_lit(IntKind::I64, x),
+                _ => unreachable!("checked integer parameter"),
+            };
+            let (lo, hi) = k.range();
+            let min = lit(p.number(Min).unwrap_or(ParamNumber::Int(lo)));
+            let max = lit(p.number(Max).unwrap_or(ParamNumber::Int(hi)));
+            let step = lit(p.number(Step).unwrap_or(ParamNumber::Int(1)));
+            (k.name(), format!(".i = {{ {min}, {max}, {}, {step}, {scale} }}", lit(def)))
+        }
+        ParamKind::Bool => {
+            let ParamNumber::Bool(x) = def else { unreachable!("checked boolean parameter") };
+            ("BOOL", format!(".b = {{ {x} }}"))
+        }
+    }
+}

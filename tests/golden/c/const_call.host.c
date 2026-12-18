@@ -89,3 +89,9 @@ int const_call_scaled_process(const_call_scaled* s, const float* input, float* o
   return 0;
 }
 
+const onsa_host_info const_call_scaled_host_info[1] = { { 0 } };
+const onsa_event_in_info const_call_scaled_event_in_info[1] = { { 0 } };
+uint32_t const_call_scaled_latency(const const_call_scaled* s) { (void)s; return 0; }
+const onsa_param_info const_call_scaled_param_info[1] = { { 0 } };
+int const_call_scaled_param_index(uint32_t number) { (void)number; return -1; }
+

@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7"]
+
+// W10-03 U2/t, S-104 (spec §11.7: an `id` is "空でなく、ASCII の英字・数字・`_`・`.` からなり、同じ flow の中で重複してはならない", the name of an input is its `id` when it has no `id` key, and "入力の名前を変えても
+// … 元の名前を `id` に書く（`id: "cutoff"`）"): the forms that `onsa check` accepts. The characters of the set, an `id` that renames an input and one that is the name of the other input, the same `id` in two flows (an `id`
+// is only in its flow), an `id` that is the name of its own input, and the two names whose numbers are the same in two flows. The errors are in negative/param_id_rules.onsa.
+
+pub flow characters(
+  x: F32 at sample,
+  @param(default: 0.5, id: "a.b_1")
+  a: F32 at block,
+  @param(default: 0.5, id: "9Gain.DB_2")
+  b: F32 at block,
+) -> F32 at sample {
+  x * a * b
+}
+
+@export
+pub flow renamed(
+  x: F32 at sample,
+  @param(default: 0.5, id: "cutoff")
+  freq: F32 at block,
+  @param(default: 0.5, id: "freq")
+  amount: F32 at block,
+) -> F32 at sample {
+  x * freq * amount
+}
+
+pub flow same_id_and_same_name(
+  x: F32 at sample,
+  @param(default: 0.5, id: "cutoff")
+  cutoff: F32 at block,
+  @param(default: 0.5)
+  podpy: F32 at block,
+) -> F32 at sample {
+  x * cutoff * podpy
+}
+
+pub flow same_number_in_another_flow(
+  x: F32 at sample,
+  @param(default: 0.5)
+  pieaxa: F32 at block,
+) -> F32 at sample {
+  x * pieaxa
+}

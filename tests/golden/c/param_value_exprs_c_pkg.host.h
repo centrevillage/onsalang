@@ -13,6 +13,10 @@ extern "C" {
 #define PVE_GAIN_ALIGN     4
 #define PVE_GAIN_BULK_ALIGN 1
 #define PVE_GAIN_PARAM_COUNT 2
+#define PVE_GAIN_HOST_COUNT 0
+#define PVE_GAIN_EVENT_IN_COUNT 0
+#define PVE_GAIN_EVENT_OUT_KIND ONSA_EVENT_NONE
+#define PVE_GAIN_OUT_EVENTS_PER_FRAME 0
 
 typedef struct pve_gain pve_gain;   /* the state (fast region); opaque */
 typedef struct pve_gain_params { float level; uint8_t taps; } pve_gain_params;
@@ -28,7 +32,11 @@ void pve_gain_params_default(pve_gain_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
 int  pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* input, float* output, uint32_t frames);
-extern const onsa_param_info pve_gain_param_info[2];
+extern const onsa_param_info pve_gain_param_info[];
+extern const onsa_host_info pve_gain_host_info[];
+extern const onsa_event_in_info pve_gain_event_in_info[];
+int pve_gain_param_index(uint32_t number);
+uint32_t pve_gain_latency(const pve_gain* s);
 
 /* flow `main.wide` */
 #define PVE_WIDE_SIZE      16   /* bytes of the fast region (spec §12.4) */
@@ -36,6 +44,10 @@ extern const onsa_param_info pve_gain_param_info[2];
 #define PVE_WIDE_ALIGN     8
 #define PVE_WIDE_BULK_ALIGN 1
 #define PVE_WIDE_PARAM_COUNT 1
+#define PVE_WIDE_HOST_COUNT 0
+#define PVE_WIDE_EVENT_IN_COUNT 0
+#define PVE_WIDE_EVENT_OUT_KIND ONSA_EVENT_NONE
+#define PVE_WIDE_OUT_EVENTS_PER_FRAME 0
 
 typedef struct pve_wide pve_wide;   /* the state (fast region); opaque */
 typedef struct pve_wide_params { double level; } pve_wide_params;
@@ -51,7 +63,11 @@ void pve_wide_params_default(pve_wide_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
 int  pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* input, double* output, uint32_t frames);
-extern const onsa_param_info pve_wide_param_info[1];
+extern const onsa_param_info pve_wide_param_info[];
+extern const onsa_host_info pve_wide_host_info[];
+extern const onsa_event_in_info pve_wide_event_in_info[];
+int pve_wide_param_index(uint32_t number);
+uint32_t pve_wide_latency(const pve_wide* s);
 
 #ifdef __cplusplus
 }
