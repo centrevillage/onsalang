@@ -504,6 +504,11 @@ impl Analysis {
         *err == ResolveError::Failed || self.through_partly_read(from, path)
     }
 
+    /// Only exports of this package reach the target (§14.2).
+    pub fn has_exports(&self) -> bool {
+        !self.exports.is_empty()
+    }
+
     fn collect_exports(&self) -> Vec<DefId> {
         let module = |d: &DefId| self.def(*d).module;
         let mut out: Vec<DefId> = (0..self.defs.len() as u32)

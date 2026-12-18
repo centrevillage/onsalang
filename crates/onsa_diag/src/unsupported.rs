@@ -74,6 +74,8 @@ macro_rules! features {
     };
 }
 
+const C_SOURCE: Option<&str> = Some("`kind = \"source\"` with `lang = \"c\"` gives the C sources for any platform");
+
 features! {
     // ------------------------------------------------------------ the language
     TraitDefinitions: Language, "trait definitions", None;
@@ -191,7 +193,8 @@ features! {
     ManifestPlatform: Manifest, "the platform `\"{}\"`", None;
     /// `{}`: the kind; `{}`: the platform (§15.3, S-161).
     ManifestCross: Manifest, "`kind = \"{}\"` for a platform other than the host (`{}`)",
-        Some("`kind = \"source\"` with `lang = \"c\"` gives the C sources for any platform");
+        C_SOURCE;
+    ManifestMsvc: Manifest, "the MSVC toolchain for `kind = \"staticlib\"` on the host", C_SOURCE;
     /// `{}`: the package (§15.3: reported by the check of the manifest, for every command).
     ManifestDependency: Manifest, "dependencies other than `std` (`{}`)", None;
 }

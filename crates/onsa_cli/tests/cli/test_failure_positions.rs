@@ -491,7 +491,7 @@ test \"assigned\" {
     assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
     let out = run(d.root(), &["build", "--target", "host"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    let c = std::fs::read_to_string(d.path("target/host/onsa_demo.c")).unwrap();
+    let c = std::fs::read_to_string(d.path("target/host/dm_demo.c")).unwrap();
     for (name, line) in [("planar", 16), ("assigned", 26)] {
         let f = failure_of(record(&doc, "m", name));
         assert_eq!(span_of(&f["span"]).line, line, "{name}: {f}");

@@ -42,18 +42,6 @@ use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use onsa_backend_c::CUnit;
-
-/// `onsa_voice.h` etc. joined into one golden file.
-pub fn join_headers(unit: &CUnit) -> String {
-    let mut s = String::new();
-    for (name, text) in &unit.headers {
-        s.push_str(&format!("/* ==== {name} ==== */\n"));
-        s.push_str(text);
-    }
-    s
-}
-
 /// The warnings every compile of generated C uses (spec §13.4: no warning
 /// under `-Wall -Wextra -pedantic`, so a host may build with `-Werror`).
 pub const WARNINGS: &[&str] = &["-Wall", "-Wextra", "-Werror", "-pedantic"];
@@ -715,7 +703,7 @@ mod tests {
 
     #[test]
     fn clock_paths_compile_with_skipped_scalars_and_indexed_arrays() {
-        use onsa_backend_c::EmitOptions;
+        use onsa_backend_c::{CUnit, EmitOptions};
         use onsa_driver::{Loaded, PackageInput, Purpose, analyze_loaded, lower_evaluated};
         let src = "const Z: I32 = 0
 @export pub flow treedead(x: I32 at sample) -> I32 at sample {
@@ -734,10 +722,10 @@ mod tests {
         let opts = EmitOptions { package: "t".into(), prefix: Some("t_".into()), ..Default::default() };
         let unit = onsa_backend_c::emit(&m, &opts.plan(&m, Default::default(), false), &opts).unwrap();
         let dir = scratch_dir("onsa_test", "clock_paths");
-        write_files(&dir, &unit.files("t")).unwrap();
+        write_files(&dir, &unit.files(&opts)).unwrap();
         for cc in ["clang", "gcc-15"] {
             let mut cmd = Command::new(cc);
-            cmd.current_dir(&dir).args(CFLAGS).arg("-c").arg(CUnit::source_name("t"));
+            cmd.current_dir(&dir).args(CFLAGS).arg("-c").arg(CUnit::source_name("t_", "t"));
             compile(&mut cmd, cc).unwrap();
         }
         std::fs::remove_dir_all(dir).unwrap();

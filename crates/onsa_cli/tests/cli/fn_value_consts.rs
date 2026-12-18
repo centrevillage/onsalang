@@ -47,7 +47,7 @@ fn consts_of_function_values_are_checked_run_and_built() {
     assert!(out.stdout.contains("1 passed, 0 failed"), "{}", out.stdout);
     let out = run(d.root(), &["build", "--target", "host", "."]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    let c = std::fs::read_to_string(d.root().join("target/host/onsa_demo.c")).expect("the C source");
+    let c = std::fs::read_to_string(d.root().join("target/host/fv_demo.c")).expect("the C source");
     let (protos, consts) = (c.find("ONSA_INLINE uint32_t m__inc(uint32_t x);"), c.find("static const onsa_P1_U32_U32"));
     assert!(protos.is_some() && protos < consts, "{c}");
 }

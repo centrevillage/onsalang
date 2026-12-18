@@ -504,7 +504,7 @@ fn graph_with_a_path_that_is_not_a_package_input_is_a_usage_error() {
 // ---- build --target <name> [<path>] (S-323) ----------------------------------------------------------
 
 fn built(d: &Dir) -> bool {
-    d.root().join("target/host/onsa.h").is_file()
+    d.root().join("target/host/onsa_build.json").is_file()
 }
 
 /// §15.1, §18.2: `build` without a path searches for `onsa.toml` upwards like the other commands and

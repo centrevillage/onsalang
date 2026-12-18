@@ -19,6 +19,10 @@ use crate::{ManifestForm, ManifestSource, STD_PACKAGE, STD_VERSION};
 /// diagnostics are every one of its check, each independent of the others
 /// (E1101, E1102, E1103, E1104, the E0200 of a dependency, §18.1).
 pub fn read(source: &ManifestSource, file: FileId) -> ManifestRead {
+    read_on(source, file, &crate::platform::host_triple())
+}
+
+fn read_on(source: &ManifestSource, file: FileId, host: &str) -> ManifestRead {
     let done = |manifest, diagnostics| ManifestRead { file, form: source.form, manifest, diagnostics };
     let doc = match ImDocument::parse(source.text.as_str()) {
         Ok(doc) => doc,
@@ -44,6 +48,7 @@ pub fn read(source: &ManifestSource, file: FileId) -> ManifestRead {
         }
     };
     let reader = Reader {
+        host,
         source,
         file,
         diagnostics: RefCell::default(),
@@ -72,6 +77,7 @@ fn escaped(mut d: Diagnostic) -> Diagnostic {
 }
 
 struct Reader<'s> {
+    host: &'s str,
     source: &'s ManifestSource,
     file: FileId,
     diagnostics: RefCell<Vec<Diagnostic>>,
@@ -429,19 +435,21 @@ impl<'s> Reader<'s> {
     /// The E0200 of the build of a target with the platform `p`, written
     /// whether it is required or not (§15.3): a platform this version does
     /// not know (S-824); a known one other than the host for a kind of
-    /// [`table::TOOLCHAIN`] the version supports, at the kind (S-161).
+    /// [`table::TOOLCHAIN`] the version supports, or MSVC on the host,
+    /// at the kind (S-161, S-840).
     fn platform(&self, kind: &Spanned<String>, p: &Spanned<String>) {
         let (k, kinds) = (kind.value.as_str(), row(Table::Target, Field::Kind).unsupported);
         let supported = matches!(kinds, Some((Unsupported::Except(vs), _)) if vs.contains(&k));
-        let d = match crate::platform::platform(&p.value) {
+        let host = self.host;
+        let d = match crate::platform::platform_on(&p.value, host) {
             Err(_) => Feature::ManifestPlatform
                 .diagnostic(Stage::Manifest, self.span(p.span.clone()), &[&p.value])
                 .with_rule(crate::platform::platforms_note()),
-            Ok(t) if !t.is_host() && supported && table::TOOLCHAIN.contains(&k) => {
-                let host = crate::platform::host_triple();
-                Feature::ManifestCross
-                    .diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[k, &p.value])
-                    .with_rule(format!("the host is `\"host\"`, or its triple written letter for letter: `{host}`"))
+            Ok(t) if !t.is_host() && supported && table::TOOLCHAIN.contains(&k) => Feature::ManifestCross
+                .diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[k, &p.value])
+                .with_rule(format!("the host is `\"host\"`, or its triple written letter for letter: `{host}`")),
+            Ok(t) if t.msvc && k == table::STATICLIB => {
+                Feature::ManifestMsvc.diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[])
             }
             Ok(_) => return,
         };
@@ -763,6 +771,27 @@ mod tests {
 
     fn read_as(text: &str, form: ManifestForm) -> ManifestRead {
         read(&source(text, form), FileId(0))
+    }
+
+    #[test]
+    fn msvc_host_requires_source_instead_of_staticlib() {
+        let host = "x86_64-pc-windows-msvc";
+        for platform in ["host", host] {
+            let text = format!(
+                "[package]\nname = \"p\"\nedition = \"2026\"\n[targets.lib]\nkind = \"staticlib\"\nplatform = \"{platform}\"\n\
+                 [targets.src]\nkind = \"source\"\nlang = \"c\"\nplatform = \"{platform}\"\n"
+            );
+            let r = read_on(&source(&text, ManifestForm::File), FileId(0), host);
+            assert!(r.diagnostics.is_empty());
+            let targets = &r.manifest.targets;
+            assert!(targets["src"].value.build_diagnostics.is_empty());
+            let ds = &targets["lib"].value.build_diagnostics;
+            assert!(
+                matches!(&ds[..], [d] if d.code == Code::E0200 && d.message.contains("MSVC")
+                && d.notes.iter().any(|n| n.message.contains("kind = \"source\""))),
+                "{ds:?}"
+            );
+        }
     }
 
     /// The manifest of `text`, which has no diagnostic.

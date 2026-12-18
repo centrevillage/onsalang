@@ -352,7 +352,7 @@ pub fn lower_selected(
     })?;
     // A literal shares its enclosing declaration. Only the instance table
     // identifies the exported function itself.
-    if !a.exports.is_empty() {
+    if a.has_exports() {
         let flows: HashMap<_, _> = lw.m.flows.iter().enumerate().map(|(i, fl)| (fl.fns.flow, i)).collect();
         for &d in &a.exports {
             let at = a.def(d).name_span;

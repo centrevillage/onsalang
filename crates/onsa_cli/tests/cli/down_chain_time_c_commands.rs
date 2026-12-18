@@ -95,7 +95,7 @@ impl Driver {
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "dm_{flow}.h"
+#include "dm_demo.h"
 int main(int argc, char** argv) {{
   static _Alignas(16) unsigned char mem[DM_{up}_SIZE];
   static uint32_t out[4096];
@@ -137,7 +137,7 @@ int main(int argc, char** argv) {{
         let src = b.dir.file(&format!("drv_{flow}.c"), &c);
         let exe = b.dir.path(&format!("drv_{flow}"));
         let host = b.dir.path("target/host");
-        let unit = b.dir.path("target/host/onsa_demo.c");
+        let unit = b.dir.path("target/host/dm_demo.c");
         let cc = Command::new("clang")
             .args(["-std=c11", "-O1", "-I", &host, &src, &unit, "-o", &exe])
             .output()

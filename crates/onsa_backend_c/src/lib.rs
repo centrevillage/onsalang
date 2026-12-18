@@ -146,7 +146,8 @@ impl EmitOptions {
 
     /// Plan the exports of the package (§14.2).
     pub fn plan(&self, module: &Module, panic: PanicMode, alloc: bool) -> ExportPlan {
-        onsa_core::export::plan(module, panic, alloc, self.prefix.as_deref())
+        let names = onsa_core::export::ExportNames::from_core(module, self.prefix.as_deref(), alloc);
+        onsa_core::export::plan(module, panic, names)
     }
 }
 
@@ -162,12 +163,14 @@ impl std::fmt::Debug for EmitOptions {
     }
 }
 
-/// The generated files.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The generated files. Empty for a package without exports (§14.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CUnit {
-    /// `onsa_<package>.c`
+    /// The plan's prefix, present exactly when this package exports items.
+    pub export_prefix: Option<String>,
+    /// `<prefix><package>.c`
     pub source: String,
-    /// `(file name, contents)` — one `onsa_<flow>.h` per exported flow.
+    /// `(file name, contents)` — one `<prefix><package>.h` for all exports.
     pub headers: Vec<(String, String)>,
     /// `onsa.h`: the public runtime header ([`PUBLIC_HEADER`]), the one a host
     /// reads (not the runtime of the generated code, which is `internal_header`).
@@ -190,7 +193,7 @@ pub struct FlowApi {
     pub flow: String,
     /// The prefix of every name of the API (`onsa_voice`: `onsa_voice_init`, `onsa_voice_params`).
     pub symbol: String,
-    /// Its header (`onsa_voice.h`).
+    /// The package header (`vc_voice.h`).
     pub header: String,
     /// The `Init` inputs `<symbol>_init` takes after `s` and `bulk`, by value
     /// and in order (this version; spec §14.2 passes a `const <p>_config*`, W10-02).
@@ -253,29 +256,37 @@ pub struct FnParam {
 pub use onsa_core::export::FnParamKind;
 
 impl CUnit {
-    pub fn source_name(package: &str) -> String {
-        format!("onsa_{}.c", names::ident(package))
+    pub fn stem(prefix: &str, package: &str) -> String {
+        format!("{prefix}{package}")
+    }
+
+    pub fn source_name(prefix: &str, package: &str) -> String {
+        format!("{}.c", Self::stem(prefix, package))
     }
 
     /// The headers a host includes (spec §14.2), as `(file name, text)`: the
-    /// runtime header and one per export. The internal header (S-53) is not
+    /// runtime header and the package header. The internal header (S-53) is not
     /// one of them.
     pub fn public_headers(&self) -> Vec<(&str, &str)> {
+        if self.export_prefix.is_none() {
+            return Vec::new();
+        }
         let mut v = vec![(RUNTIME_HEADER_NAME, self.runtime_header.as_str())];
         v.extend(self.headers.iter().map(|(n, t)| (n.as_str(), t.as_str())));
         v
     }
 
     /// Every file of the unit, as `(file name, text)`, in the order a build
-    /// writes them: the public headers, the internal header, the `.c` last
+    /// writes them: the runtime headers, the package header, the `.c` last
     /// (spec §14.2: `kind = "source"` writes the internal header too).
-    pub fn files(&self, package: &str) -> Vec<(String, String)> {
+    pub fn files(&self, opts: &EmitOptions) -> Vec<(String, String)> {
+        let Some(prefix) = &self.export_prefix else { return Vec::new() };
         let mut v = vec![
             (RUNTIME_HEADER_NAME.to_string(), self.runtime_header.clone()),
             (INTERNAL_HEADER_NAME.to_string(), self.internal_header.clone()),
         ];
         v.extend(self.headers.iter().cloned());
-        v.push((Self::source_name(package), self.source.clone()));
+        v.push((Self::source_name(prefix, &opts.package), self.source.clone()));
         v
     }
 }

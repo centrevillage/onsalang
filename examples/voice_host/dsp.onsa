@@ -1,5 +1,5 @@
 // Spec §17.3–§17.4: the voice flow (saw + two resonators + smooth). Module
-// `dsp`, so the manifest exports it as `dsp.voice` (symbol `onsa_voice`).
+// `dsp` exports `dsp.voice` with the manifest's prefix `voice_` (C name `voice_voice`).
 use std.math.{exp, cos, floor}
 
 /// 二極レゾネータ。極は r·e^{±jw} にあり、bw > 0 なら |r| < 1 で安定。

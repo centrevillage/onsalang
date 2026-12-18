@@ -47,7 +47,7 @@ fn build_of_constants_with_local_bindings_has_static_data() {
     d.write("m.onsa", SRC);
     let out = run(d.root(), &["build", "--target", "host", "."]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    let c = std::fs::read_to_string(d.root().join("target/host/onsa_demo.c")).expect("the C source");
+    let c = std::fs::read_to_string(d.root().join("target/host/ci_demo.c")).expect("the C source");
     let defs: Vec<&str> = c.lines().filter(|l| l.starts_with("static const ") && l.contains(" = ")).collect();
     assert!(
         defs.iter().any(|l| l.contains("22") && l.contains("33")),

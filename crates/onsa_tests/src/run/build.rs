@@ -133,8 +133,12 @@ pub(super) fn build_target(
     }
     if t.golden.contains(&GoldenKind::C) {
         let [c, h] = golden::c_paths(&case.name, target);
-        for (rel, actual) in [(c, out.unit.source.clone()), (h, crate::c::join_headers(&out.unit))] {
-            if let Some(p) = golden::compare(root, &rel, &actual, update) {
+        let [(_, header)] = out.unit.headers.as_slice() else {
+            run.problems.push(Problem::Case(format!("golden C needs one package header for target `{target}`")));
+            return None;
+        };
+        for (rel, actual) in [(c, &out.unit.source), (h, header)] {
+            if let Some(p) = golden::compare(root, &rel, actual, update) {
                 run.problems.push(Problem::Failed(p));
             }
         }

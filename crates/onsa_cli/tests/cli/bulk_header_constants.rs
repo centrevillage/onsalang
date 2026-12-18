@@ -116,7 +116,7 @@ pub flow brk(x: F32 at sample, n: U32 at init) -> F32 at sample {
 /// on the instance and its output, and the same two of a second `init` that does not panic.
 const DRIVER: &str = r#"#include <stdio.h>
 #include <string.h>
-#include "bh_brk.h"
+#include "bh_hdr.h"
 static _Alignas(16) unsigned char mem[BH_BRK_SIZE], bulk[BH_BRK_BULK_SIZE];
 static int nonzero(const unsigned char* p, size_t n) { int c = 0; while (n--) c += *p++ != 0; return c; }
 int main(void) {
@@ -144,7 +144,7 @@ fn a_panic_in_init_zeroes_both_regions() {
     let out = run(dir.root(), &["build", "--target", "bulk"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
     let src = dir.file("drv.c", DRIVER);
-    let (exe, host, unit) = (dir.path("drv"), dir.path("target/bulk"), dir.path("target/bulk/onsa_hdr.c"));
+    let (exe, host, unit) = (dir.path("drv"), dir.path("target/bulk"), dir.path("target/bulk/bh_hdr.c"));
     let cc = Command::new("clang")
         .args(["-std=c11", "-O1", "-I", &host, &src, &unit, "-o", &exe])
         .output()

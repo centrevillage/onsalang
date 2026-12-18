@@ -23,7 +23,7 @@ fn voice_host_writes_a_wav() {
         ) => panic!("build: {}", onsa_diag::to_text(&sources, &diagnostics)),
         Err(onsa_driver::BuildError::Internal { sources, error }) => panic!("build: {}", error.render(&sources)),
     };
-    assert_eq!(report.archive.as_deref(), Some("libonsa_voice.a"), "{report:?}");
+    assert_eq!(report.archive.as_deref(), Some("libvoice_voice.a"), "{report:?}");
     assert!(report.files.iter().any(|f| f == "voice_voice.h"), "{report:?}");
     let exe = dir.join("voice_host");
     let out = Command::new("cc")
@@ -34,7 +34,7 @@ fn voice_host_writes_a_wav() {
         .arg(dir.join("lib"))
         .arg("-L")
         .arg(dir.join("lib"))
-        .arg("-lonsa_voice")
+        .arg("-lvoice_voice")
         .arg("-lm")
         .arg("-o")
         .arg(&exe)

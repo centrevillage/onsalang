@@ -345,11 +345,11 @@ fn split_c() {
     }
     driver.push_str("  return 0;\n}\n");
     let dir = c::scratch_dir("onsa_test", "split");
-    let mut files = unit.files("dsp");
+    let mut files = unit.files(&opts);
     files.push(("driver.c".into(), driver));
     c::write_files(&dir, &files).unwrap();
     let mut cmd = Command::new("clang");
-    cmd.current_dir(&dir).args(c::CFLAGS).arg(CUnit::source_name("dsp")).args(["driver.c", "-o", "run", "-lm"]);
+    cmd.current_dir(&dir).args(c::CFLAGS).arg(CUnit::source_name("t_", "dsp")).args(["driver.c", "-o", "run", "-lm"]);
     c::compile(&mut cmd, "split").unwrap();
     let run =
         c::run_program(&dir.join("run"), &[], c::Runner::Native, vec![], std::time::Duration::from_secs(5)).unwrap();

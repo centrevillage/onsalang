@@ -7,6 +7,7 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Platform {
     pub triple: String,
+    is_host: bool,
     pub arch: String,
     pub os: String,
     pub ptr_size: u32,
@@ -68,7 +69,11 @@ pub fn platforms_note() -> String {
 
 /// Resolve a target triple (`"host"` is the compiler's own machine).
 pub fn platform(triple: &str) -> Result<Platform, String> {
-    let triple = if triple == "host" { host_triple() } else { triple.to_string() };
+    platform_on(triple, &host_triple())
+}
+
+pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> {
+    let triple = if triple == "host" { host } else { triple }.to_string();
     let parts: Vec<&str> = triple.split('-').collect();
     if parts.len() < 2 {
         return Err(format!("`{triple}` is not a target triple (`<arch>-<vendor>-<os>[-<abi>]`)"));
@@ -99,14 +104,14 @@ pub fn platform(triple: &str) -> Result<Platform, String> {
         }
         _ => {}
     }
-    Ok(Platform { triple, arch, os, ptr_size, hosted: !bare, msvc, cflags })
+    Ok(Platform { is_host: triple == host, triple, arch, os, ptr_size, hosted: !bare, msvc, cflags })
 }
 
 impl Platform {
     /// The compiler runs on this platform (so `cc` can build for it): its
     /// triple is the host's, letter for letter (§15.3, S-837).
     pub fn is_host(&self) -> bool {
-        self.triple == host_triple()
+        self.is_host
     }
 }
 

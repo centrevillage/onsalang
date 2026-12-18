@@ -6,7 +6,7 @@
 //! tests/golden/core/<case>.core              onsa dump --core
 //! tests/golden/interface/<case>.txt          onsa interface
 //! tests/golden/graph/<case>.<flow>.dot       onsa graph
-//! tests/golden/c/<case>.<target>.c / .h      the C of a target (headers joined)
+//! tests/golden/c/<case>.<target>.c / .h      the C source and package header of a target
 //! ```
 //!
 //! `UPDATE_GOLDEN=1` rewrites them; the parent approves the change. The

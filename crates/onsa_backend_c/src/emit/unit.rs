@@ -3,7 +3,7 @@
 //! order), and the entries it starts from ([`onsa_core::export::roots`]).
 
 use super::*;
-use onsa_core::export::{ApiName::*, name};
+use onsa_core::export::ApiName::*;
 
 // ------------------------------------------------------------ the unit
 
@@ -11,6 +11,9 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     // The C reads the normal form of the order (V-09, V-10, V-24, V-30, V-31), not checked again here.
     if m.form != onsa_core::verify::Form::Normal {
         onsa_diag::internal::bug(None, "internal C backend error: a Core not in the normal form of the order");
+    }
+    if plan.export_prefix.is_none() {
+        return Ok(CUnit::default());
     }
     let mut diags = Vec::new();
     let mut cx = Cx {
@@ -41,44 +44,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     let consts = named_consts(m, &reach);
 
     // 2. Names of functions and constants.
-    for f in &reach.fns {
-        cx.fn_names.insert(*f, qualified(&m.fn_(*f).name));
-    }
-    for c in &consts {
-        cx.const_names.insert(*c, qualified(&m.const_(*c).name));
-    }
-    // The guarded twins (R-167): the functions a `poison` wrapper calls after
-    // its `setjmp`, named here with the other names so that no name of the
-    // unit is taken twice (a function of the source may be called `f__guarded`).
-    if plan.panic == PanicMode::Poison {
-        let mut called: Vec<FnId> = plan.fns.iter().map(|e| e.fn_).collect();
-        for e in &plan.flows {
-            let f = &m.flows[e.flow].fns;
-            called.extend([f.init].into_iter().chain(f.process));
-        }
-        let mut taken: HashSet<String> = cx.fn_names.values().chain(cx.const_names.values()).cloned().collect();
-        taken.extend(m.types.iter().map(|t| qualified(&t.name)));
-        for f in called {
-            if cx.guarded_names.contains_key(&f) {
-                continue;
-            }
-            let base = format!("{}{GUARDED_SUFFIX}", cx.fn_name(f));
-            let mut name = base.clone();
-            let mut n = 1;
-            while taken.contains(&name) {
-                name = format!("{base}_{n}");
-                n += 1;
-            }
-            taken.insert(name.clone());
-            cx.guarded_names.insert(f, name);
-        }
-    }
-    // Exported states keep the public tag; exported params come from the header.
-    for e in &plan.flows {
-        let f = &m.flows[e.flow].fns;
-        cx.names.tags.insert(f.state, name(&e.symbol, State));
-        cx.header_params.insert(f.params, name(&e.symbol, Params));
-    }
+    name_items(&mut cx, &reach, &consts);
 
     // 3. Register every type the unit needs (dependency order falls out),
     //    and the pairs of `narrow_from` the runtime instantiates.
@@ -117,49 +83,9 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         cx.names.def(f.params);
     }
 
-    // 4. Headers (T4-3) and the translation unit.
-    let mut headers = Vec::new();
-    let mut flows = Vec::new();
-    let mut wrappers = Vec::new();
-    for e in &plan.flows {
-        match crate::export::header(&mut cx, e) {
-            Ok((h, parts)) => {
-                let header = format!("{}.h", e.symbol);
-                flows.push(crate::FlowApi {
-                    flow: m.flows[e.flow].name.clone(),
-                    symbol: e.symbol.clone(),
-                    header: header.clone(),
-                    init_args: parts.init_args,
-                    params_fields: parts.params_fields,
-                    process_args: parts.process_args,
-                });
-                headers.push((header, h));
-                wrappers.push(parts.wrappers);
-            }
-            Err(d) => {
-                // A bad argument name is reported in both the header and the wrapper.
-                wrappers.push(Err(d.clone()));
-                diags.push(d);
-            }
-        }
-    }
-    let mut fns = Vec::new();
-    if !plan.fns.is_empty() {
-        let header = format!("{}{}.h", opts.prefix(), ident(&opts.package));
-        let (h, apis, bodies) = crate::export::fn_header(&mut cx, &plan.fns, &header);
-        headers.push((header, h));
-        fns = apis;
-        wrappers.push(Ok(bodies));
-    }
-
-    // Keep wrapper errors after header errors, even when the unit stops here.
-    let mut wrapper_bodies = Vec::new();
-    for wrapper in wrappers {
-        match wrapper {
-            Ok(s) => wrapper_bodies.push(s),
-            Err(d) => diags.push(d),
-        }
-    }
+    // 4. The package header and the translation unit.
+    let mut unit = CUnit { export_prefix: plan.export_prefix.clone(), ..Default::default() };
+    let wrapper_bodies = crate::export::package_header(&mut cx, &mut unit, &mut diags);
     diags.extend(crate::prims::check(m, &roots, crate::prims::supports, crate::prims::unsupported_type));
     if !diags.is_empty() {
         return Err(diags);
@@ -175,7 +101,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
          * In a GNU mode, GCC also needs -ffp-contract=off with the define ONSA_FP_CONTRACT_OFF.\n \
          * {} stops the compile when a flag the code needs is seen to be missing; the define\n \
          * ONSA_ALLOW_INEXACT_FP removes those checks and gives up the bit-exact results. */",
-        CUnit::source_name(&opts.package),
+        CUnit::source_name(opts.prefix(), &opts.package),
         opts.package,
         opts.cflags.join(" "),
         crate::INTERNAL_HEADER_NAME
@@ -185,7 +111,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     if plan.alloc {
         let _ = writeln!(out, "#include <stdlib.h>");
     }
-    for (name, _) in &headers {
+    for (name, _) in &unit.headers {
         let _ = writeln!(out, "#include \"{name}\"");
     }
     out.push('\n');
@@ -209,20 +135,20 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
         let state = cx.names.defs[&f.state].clone();
-        let up = e.symbol.to_ascii_uppercase();
+        let up = e.name(State).to_ascii_uppercase();
         // The C compiler verifies the header's SIZE / ALIGN against the real
         // struct (spec §12.4). The `poison` jmp_buf is a wrapper local (S-26),
         // so the layout is the same on every target.
         let _ = writeln!(
             out,
             "ONSA_STATIC_ASSERT(sizeof({state}) == {}, \"{} fast region size (spec §12.4)\");",
-            name(&e.symbol, Size),
+            e.name(Size),
             up
         );
         let _ = writeln!(
             out,
             "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({state}) == {}, \"{} alignment (spec §12.4)\");",
-            name(&e.symbol, Align),
+            e.name(Align),
             up
         );
         for i in [e.marks.poisoned, e.marks.initialized] {
@@ -235,8 +161,8 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
             );
         }
         if let Some((b, i)) = e.bulk {
-            let bulk_size = name(&e.symbol, BulkSize);
-            let bulk_align = name(&e.symbol, BulkAlign);
+            let bulk_size = e.name(BulkSize);
+            let bulk_align = e.name(BulkAlign);
             let bulk = &cx.names.defs[&b];
             let ptr = ident(&cx.fields(f.state)[i].0);
             let _ =
@@ -326,24 +252,59 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         out.push('\n');
     }
 
-    // Export wrappers; `<prefix>take_panic` is theirs (a build without exports has no prefix).
-    let poison = plan.panic == PanicMode::Poison && (!plan.flows.is_empty() || !plan.fns.is_empty());
-    if poison {
+    // Export wrappers.
+    if unit.take_panic.is_some() {
         out.push_str(&crate::export::take_panic(&cx));
     }
     for wrapper in wrapper_bodies {
         out.push_str(&wrapper);
     }
-    let take_panic = poison.then(|| crate::export::take_panic_name(opts));
-    Ok(CUnit {
-        source: out,
-        headers,
-        runtime_header: crate::PUBLIC_HEADER.to_string(),
-        internal_header: crate::internal_header(),
-        flows,
-        fns,
-        take_panic,
-    })
+    unit.source = out;
+    unit.runtime_header = crate::PUBLIC_HEADER.to_string();
+    unit.internal_header = crate::internal_header();
+    Ok(unit)
+}
+
+fn name_items(cx: &mut Cx, reach: &onsa_core::Reach, consts: &BTreeSet<ConstId>) {
+    let (m, plan) = (cx.m, cx.plan);
+    for f in &reach.fns {
+        cx.fn_names.insert(*f, qualified(&m.fn_(*f).name));
+    }
+    for c in consts {
+        cx.const_names.insert(*c, qualified(&m.const_(*c).name));
+    }
+    // The guarded twins (R-167): the functions a `poison` wrapper calls after
+    // its `setjmp`, named here with the other names so that no name of the
+    // unit is taken twice (a function of the source may be called `f__guarded`).
+    if plan.panic == PanicMode::Poison {
+        let mut called: Vec<FnId> = plan.fns.iter().map(|e| e.fn_).collect();
+        for e in &plan.flows {
+            let f = &m.flows[e.flow].fns;
+            called.extend([f.init].into_iter().chain(f.process));
+        }
+        let mut taken: HashSet<String> = cx.fn_names.values().chain(cx.const_names.values()).cloned().collect();
+        taken.extend(m.types.iter().map(|t| qualified(&t.name)));
+        for f in called {
+            if cx.guarded_names.contains_key(&f) {
+                continue;
+            }
+            let base = format!("{}{GUARDED_SUFFIX}", cx.fn_name(f));
+            let mut name = base.clone();
+            let mut n = 1;
+            while taken.contains(&name) {
+                name = format!("{base}_{n}");
+                n += 1;
+            }
+            taken.insert(name.clone());
+            cx.guarded_names.insert(f, name);
+        }
+    }
+    // Exported states keep the public tag; exported params come from the header.
+    for e in &plan.flows {
+        let f = &m.flows[e.flow].fns;
+        cx.names.tags.insert(f.state, e.name(State).to_owned());
+        cx.header_params.insert(f.params, e.name(Params).to_owned());
+    }
 }
 
 // S-1378: a scalar stays out of the section, so that the C compiler can fold it (§12.4).

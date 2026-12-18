@@ -267,7 +267,7 @@ fn u3_the_sizes_at_four_targets_agree_with_the_header_of_the_build() {
         let b = run(d.root(), &["build", "--target", target]);
         assert_eq!(b.code, 0, "{}{}", b.stdout, b.stderr);
         for flow in ["echo", "nest", "twin", "wide"] {
-            let h = std::fs::read_to_string(d.path(&format!("target/{target}/sz_{flow}.h"))).unwrap();
+            let h = std::fs::read_to_string(d.path(&format!("target/{target}/sz_sz.h"))).unwrap();
             let f = |k: &str| {
                 let key = format!("SZ_{}_{k} ", flow.to_uppercase());
                 h[h.find(&key).unwrap() + key.len()..].split_whitespace().next().unwrap().to_string()

@@ -223,13 +223,17 @@ pub fn collect_builds(root: &Path) -> Result<(Vec<(String, Built)>, String), Str
     let cases: Vec<case::Case> = cases.into_iter().filter(|c| count(c) > 0).collect();
     let targets: usize = cases.iter().map(count).sum();
     let runs = run::run_each(root, &cases, |_| crate::golden::Update::Off, run::HostSteps::Skip);
-    let builds: Vec<(String, Built)> =
-        runs.into_iter().flat_map(|r| r.builds.into_iter().map(move |b| (r.path.clone(), b))).collect();
+    // §14.2: a target without exports has no C to check (S-838).
+    let builds: Vec<(String, Built)> = runs
+        .into_iter()
+        .flat_map(|r| r.builds.into_iter().map(move |b| (r.path.clone(), b)))
+        .filter(|(_, b)| b.output.unit.export_prefix.is_some())
+        .collect();
     if builds.is_empty() {
-        return Err("no case builds a target; the C checks have nothing to check".into());
+        return Err("no case builds a target with exports; the C checks have nothing to check".into());
     }
     let note = format!(
-        "builds: {} of the {targets} targets of {} cases ({} expect build diagnostics or do not build yet; \
+        "builds: {} of the {targets} targets of {} cases ({} have no exports, expect build diagnostics or do not build yet; \
          the case runner reports them)",
         builds.len(),
         cases.len(),

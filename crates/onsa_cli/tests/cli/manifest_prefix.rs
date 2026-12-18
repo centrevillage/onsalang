@@ -232,7 +232,6 @@ pub flow gain(x: F32 at sample) -> F32 at sample { x * 0.5 }
 /// `<prefix><package>.c`"), S-95 (4): the C source of the package `synth` with `prefix = "demo_"` is
 /// `demo_synth.c`.
 #[test]
-#[ignore = "W10-02: the C source is written as onsa_<package>.c whatever the prefix (§14.2 names it <prefix><package>.c)"]
 fn the_c_source_is_named_after_the_prefix() {
     let manifest = manifest("synth", "2026", "[export]\nprefix = \"demo_\"\n\n", "");
     let d = package("prefix_c_source_name", &manifest, EXPORTING);
@@ -245,8 +244,7 @@ fn the_c_source_is_named_after_the_prefix() {
 
 /// §14.2 ("`@export` の項目が無いパッケージでは要らず"), §15.3 (`[export]` row), S-639 (q1): a package with
 /// no `@export` item builds with exit code 0 and no diagnostic without `prefix`: with no `[export]` table, and
-/// with an empty `[export]` heading. (The names of the files it writes are not fixed, since there is no
-/// prefix to put in front of the package name.)
+/// with an empty `[export]` heading. (What it writes is checked in `package_header_files.rs`, S-838.)
 #[test]
 fn a_package_without_export_items_builds_without_a_prefix() {
     for (tag, export) in [("absent", ""), ("heading", "[export]\n\n")] {

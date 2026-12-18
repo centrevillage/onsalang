@@ -5,5 +5,5 @@ set -e
 cd "$(dirname "$0")"
 ONSA=${ONSA:-$(command -v onsa || echo ../../target/debug/onsa)}
 "$ONSA" build --target host
-cc -std=c11 -O2 -ffp-contract=off -fno-fast-math host.c -Itarget/host -Ltarget/host -lonsa_voice -o voice_host -lm
+cc -std=c11 -O2 -ffp-contract=off -fno-fast-math host.c -Itarget/host -Ltarget/host -lvoice_voice -o voice_host -lm
 ./voice_host && echo "wrote out.wav"

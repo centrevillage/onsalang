@@ -138,6 +138,7 @@ mod nesting;
 mod nesting_boundary;
 mod operator_groups;
 mod outside_flow_held_operands;
+mod package_header_files;
 mod package_input;
 mod package_links;
 mod package_model;

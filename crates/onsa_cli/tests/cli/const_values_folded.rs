@@ -74,7 +74,7 @@ fn consts_of_one_type_and_value_are_one_definition() {
     d.write("m.onsa", SRC);
     let out = run(d.root(), &["build", "--target", "host", "."]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    let c = std::fs::read_to_string(d.root().join("target/host/onsa_demo.c")).expect("the C source");
+    let c = std::fs::read_to_string(d.root().join("target/host/fo_demo.c")).expect("the C source");
     let defs: Vec<&str> = c.lines().filter(|l| l.starts_with("static const ") && l.contains(" = ")).collect();
     assert_eq!(defs.len(), 9, "the definitions of the constants: {defs:#?}");
 }

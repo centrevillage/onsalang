@@ -324,7 +324,7 @@ pub flow w(x: U32 at sample) -> U32 at sample {
 /// the outputs of the first run and the outputs of the last.
 const PANIC_DRIVER: &str = r#"#include <stdio.h>
 #include <stdint.h>
-#include "dm_w.h"
+#include "dm_demo.h"
 int main(void) {
   static _Alignas(16) unsigned char mem[DM_W_SIZE];
   dm_w* s = (dm_w*)mem;
@@ -352,7 +352,7 @@ fn a_reset_after_a_panic_gives_a_new_instance_with_the_state_of_an_event_delay_i
     let src = dir.file("drv_panic.c", PANIC_DRIVER);
     let exe = dir.path("drv_panic");
     let host = dir.path("target/host");
-    let unit = dir.path("target/host/onsa_demo.c");
+    let unit = dir.path("target/host/dm_demo.c");
     let cc = Command::new("clang")
         .args(["-std=c11", "-O1", "-I", &host, &src, &unit, "-o", &exe])
         .output()

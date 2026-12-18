@@ -3,6 +3,7 @@
 use crate::{CTy, DefId, FixedField, FnId, Mode, Module, ParamInfo, TyKind, TypeId, Types};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
+use onsa_sema::{Analysis, def::FlowTy};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
@@ -24,6 +25,8 @@ pub fn roots(m: &Module) -> Vec<FnId> {
 
 #[derive(Debug)]
 pub struct ExportPlan {
+    /// Present exactly when this package exports items.
+    pub export_prefix: Option<String>,
     pub panic: PanicMode,
     pub alloc: bool,
     pub flows: Vec<FlowExport>,
@@ -35,7 +38,7 @@ pub struct FlowExport {
     pub def: DefId,
     pub at: Span,
     pub flow: usize,
-    pub symbol: String,
+    names: FlowNames,
     pub init: Vec<(String, CTy)>,
     pub params: Vec<(String, CTy, Option<ParamInfo>)>,
     pub input: Option<ProcessArg>,
@@ -43,6 +46,12 @@ pub struct FlowExport {
     pub marks: Marks,
     /// The bulk type and the index of its pointer in the fast state.
     pub bulk: Option<(TypeId, usize)>,
+}
+
+impl FlowExport {
+    pub fn name(&self, row: ApiName) -> &str {
+        &self.names.0[row as usize]
+    }
 }
 
 #[derive(Debug)]
@@ -153,16 +162,56 @@ pub fn name(symbol: &str, row: ApiName) -> String {
     s
 }
 
-impl ExportPlan {
-    /// Merge the two lists in Analysis.exports order. Keep all earlier owners
-    /// of each name, reporting each pair once, at its first shared name.
-    pub fn check_names(&self, a: &onsa_sema::Analysis, out: &mut Vec<Diagnostic>) {
-        let mut flows = self.flows.iter().peekable();
-        let mut fns = self.fns.iter();
-        let mut owners: HashMap<String, Vec<(DefId, Span)>> = HashMap::new();
+#[derive(Debug)]
+struct FlowNames(Vec<String>);
+
+impl FlowNames {
+    fn new(symbol: &str) -> Self {
+        Self(API.iter().map(|&(row, ..)| name(symbol, row)).collect())
+    }
+}
+
+/// Target names keyed by the declarations lowering records in [`Exports`].
+#[derive(Default)]
+pub struct ExportNames {
+    prefix: Option<String>,
+    alloc: bool,
+    flows: HashMap<DefId, FlowNames>,
+    fns: HashMap<DefId, String>,
+}
+
+fn symbol(prefix: &str, qualified: &str) -> String {
+    format!("{prefix}{}", qualified.rsplit('.').next().unwrap_or(qualified))
+}
+
+impl ExportNames {
+    pub fn checked(a: &Analysis, prefix: Option<&str>, alloc: bool, out: &mut Vec<Diagnostic>) -> Self {
+        if !a.has_exports() {
+            return Self { alloc, ..Self::default() };
+        }
+        let prefix = prefix.unwrap_or_else(|| bug(Some(a.def(a.exports[0]).name_span), "an export without a `prefix`"));
+        let mut names = Self { prefix: Some(prefix.to_owned()), alloc, ..Self::default() };
+        for &def in &a.exports {
+            let d = a.def(def);
+            let sym = symbol(prefix, &d.name);
+            if d.as_flow().is_some() {
+                names.flows.insert(def, FlowNames::new(&sym));
+            } else {
+                names.fns.insert(def, sym);
+            }
+        }
+        names.check_names(a, out);
+        names
+    }
+
+    /// Report each pair once, at its first shared name (§14.2).
+    fn check_names(&self, a: &Analysis, out: &mut Vec<Diagnostic>) {
+        let mut owners: HashMap<&str, Vec<(DefId, Span)>> = HashMap::new();
         for &def in &a.exports {
             let mut reported = HashSet::new();
-            let mut add = |symbol: String, at| {
+            let d = a.def(def);
+            let at = d.name_span;
+            let mut add = |symbol| {
                 let entry = owners.entry(symbol);
                 if let Entry::Occupied(earlier) = &entry {
                     let symbol = earlier.key();
@@ -180,40 +229,58 @@ impl ExportPlan {
                 }
                 entry.or_default().push((def, at));
             };
-            if let Some(e) = flows.next_if(|e| e.def == def) {
+            if let Some(flow) = d.as_flow() {
+                let names = &self.flows[&def];
+                let has = |ty| {
+                    flow.members.iter().any(|&(_, id)| a.def(id).as_struct().is_some_and(|s| s.flow_ty == Some(ty)))
+                };
                 for &(row, _, _, when) in API {
                     let present = match when {
                         When::Always => true,
-                        When::Config => !e.init.is_empty(),
-                        When::Params => !e.params.is_empty(),
-                        When::In => e.input.as_ref().is_some_and(|i| i.of.is_some()),
-                        When::Out => e.output.of.is_some(),
+                        When::Config => has(FlowTy::Config),
+                        When::Params => has(FlowTy::Params),
+                        When::In => has(FlowTy::In),
+                        When::Out => has(FlowTy::Out),
                         When::Alloc => self.alloc,
                     };
                     if present {
-                        add(name(&e.symbol, row), e.at);
+                        add(names.0[row as usize].as_str());
                     }
                 }
             } else {
-                let f = fns.next().expect("exported function in the plan");
-                add(f.symbol.clone(), f.at);
+                add(self.fns[&def].as_str());
             }
         }
     }
+
+    /// For callers with only Core (including hand-built modules in backend tests).
+    pub fn from_core(m: &Module, prefix: Option<&str>, alloc: bool) -> Self {
+        let mut names = Self { alloc, ..Self::default() };
+        let mut make = |qualified: &str, at| {
+            let p = names.prefix.get_or_insert_with(|| {
+                prefix.unwrap_or_else(|| bug(Some(at), "an export without a `prefix`")).to_owned()
+            });
+            symbol(p, qualified)
+        };
+        for &(def, i) in &m.exports.flows {
+            let meta = &m.flows[i];
+            names.flows.insert(def, FlowNames::new(&make(&meta.name, meta.name_span)));
+        }
+        for &(def, f, at) in &m.exports.fns {
+            names.fns.insert(def, make(&m.fn_(f).name, at));
+        }
+        names
+    }
 }
 
-pub fn plan(m: &Module, panic: PanicMode, alloc: bool, prefix: Option<&str>) -> ExportPlan {
-    let symbol = |name: &str, at| {
-        let prefix = prefix.unwrap_or_else(|| bug(Some(at), "an export without a `prefix`"));
-        format!("{prefix}{}", name.rsplit('.').next().unwrap_or(name))
-    };
+pub fn plan(m: &Module, panic: PanicMode, mut names: ExportNames) -> ExportPlan {
     let flows = m
         .exports
         .flows
         .iter()
         .map(|&(def, flow)| {
-            let meta = &m.flows[flow];
-            flow_export(m, def, flow, symbol(&meta.name, meta.name_span))
+            let rows = names.flows.remove(&def).unwrap_or_else(|| bug(Some(m.flows[flow].name_span), "unnamed export"));
+            flow_export(m, def, flow, rows)
         })
         .collect();
     let fns = m
@@ -221,6 +288,7 @@ pub fn plan(m: &Module, panic: PanicMode, alloc: bool, prefix: Option<&str>) -> 
         .fns
         .iter()
         .map(|&(def, fn_, at)| {
+            let symbol = names.fns.remove(&def).unwrap_or_else(|| bug(Some(at), "unnamed export"));
             let f = m.fn_(fn_);
             let tys = &m.tys;
             if f.sret || !(tys.is_scalar(f.ret) || f.ret == Types::UNIT) {
@@ -240,13 +308,13 @@ pub fn plan(m: &Module, panic: PanicMode, alloc: bool, prefix: Option<&str>) -> 
                 params.push(FnArg { name, ty, kind });
             }
             let ret = (f.ret != Types::UNIT).then_some(f.ret);
-            FnExport { def, at, fn_, symbol: symbol(&f.name, at), params, ret }
+            FnExport { def, at, fn_, symbol, params, ret }
         })
         .collect();
-    ExportPlan { panic, alloc, flows, fns }
+    ExportPlan { export_prefix: names.prefix, panic, alloc: names.alloc, flows, fns }
 }
 
-fn flow_export(m: &Module, def: DefId, flow: usize, symbol: String) -> FlowExport {
+fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExport {
     let meta = &m.flows[flow];
     let at = meta.name_span;
     let state = meta.states.iter().find(|(id, _)| *id == meta.fns.state);
@@ -291,7 +359,7 @@ fn flow_export(m: &Module, def: DefId, flow: usize, symbol: String) -> FlowExpor
     let output = arg(output, meta.out_is_struct.then_some(output.ty), signals);
     let init = meta.init.clone();
     let bulk = m.bulk_of(m.fn_(meta.fns.init).ret).map(|b| (b.id, mark(FixedField::Bulk)));
-    FlowExport { def, at, flow, symbol, init, params, input, output, marks, bulk }
+    FlowExport { def, at, flow, names, init, params, input, output, marks, bulk }
 }
 
 /// Target `panic` setting (spec §9.2).

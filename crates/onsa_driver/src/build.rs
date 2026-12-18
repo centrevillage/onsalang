@@ -1,6 +1,6 @@
 //! `onsa build --target <name>` (T4-5, spec §15.3, §14.2, §13.4): reads the
-//! manifest's `[export]` and `[targets.<name>]`, checks the effects of the
-//! items with `@export` (E0610), lowers with the target's memory settings, emits C, writes the
+//! manifest's `[export]` and `[targets.<name>]`, checks the effects and C names of
+//! exports (E0610, E1011), lowers with the target's memory settings, emits C, writes the
 //! files and, when the platform is the host and the kind is `staticlib`,
 //! compiles them with `cc` and archives them with `ar`. Cross targets get
 //! the sources and the intended flags (`onsa_build.json`).
@@ -8,14 +8,14 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use onsa_backend_c::EmitOptions;
-use onsa_core::export::PanicMode;
+use onsa_backend_c::{CUnit, EmitOptions};
+use onsa_core::export::{ExportNames, PanicMode};
 use onsa_core::{InterpRoots, Module};
 use onsa_diag::{Code, Diagnostic, SourceMap, Stage};
 use onsa_sema::package_tree::{BUILD_DIR, MANIFEST};
 
 use crate::manifest::table::After;
-use crate::platform::{Platform, host_triple, platform};
+use crate::platform::{Platform, platform};
 use crate::{
     Analyzed, InternalError, Loaded, LowerError, Manifest, ManifestTarget, Spanned, guard, read_package_input,
 };
@@ -54,7 +54,7 @@ pub struct BuildReport {
     pub cflags: Vec<String>,
     /// The archive, when compiled on the host.
     pub archive: Option<String>,
-    /// Why nothing was compiled (cross target, `source` kind).
+    /// Why nothing was compiled (no exports, `source` kind).
     pub note: Option<String>,
 }
 
@@ -101,7 +101,7 @@ pub struct BuildOutput {
     pub settings: TargetSettings,
     /// Prefix of the exported names, if supplied.
     pub prefix: Option<String>,
-    pub unit: onsa_backend_c::CUnit,
+    pub unit: CUnit,
     /// `(file name, text)` in the order `build` writes them.
     pub files: Vec<(String, String)>,
 }
@@ -160,11 +160,29 @@ fn build_stages(
         crate::lower_evaluated(analyzed, crate::Purpose::Check).map_err(diagnostics)?;
         return Err(BuildError::Manifest { sources: loaded.sources.clone(), diagnostics: late, after_sources: true });
     }
-    let module = crate::lower_evaluated(analyzed, crate::Purpose::Build(settings, roots)).map_err(diagnostics)?;
+    // Partial analysis returns its diagnostics here. An instance limit stops
+    // lowering with just that diagnostic (§18.1).
+    let checked = crate::lower_for_check(analyzed, crate::Purpose::Build(settings, roots)).map_err(diagnostics)?;
+    let lowered = match checked.into_core() {
+        Err(ds) if ds.iter().any(|d| matches!(d.code, Code::E0422 | Code::E0423)) => {
+            return Err(diagnostics(LowerError::Diagnostics(ds)));
+        }
+        result => result,
+    };
+    let prefix = loaded.manifest().and_then(|m| text(&m.export.value.prefix));
+    let (names, mut target_diags) = check_target(&analyzed.analysis, settings, prefix);
+    let module = match lowered {
+        Ok(module) if target_diags.is_empty() => module,
+        Ok(_) => return Err(diagnostics(LowerError::reported(target_diags))),
+        Err(mut ds) => {
+            ds.append(&mut target_diags);
+            return Err(diagnostics(LowerError::reported(ds)));
+        }
+    };
     let sources = loaded.sources.clone();
     let emit_opts = EmitOptions {
         package: loaded.name.clone(),
-        prefix: loaded.manifest().and_then(|m| text(&m.export.value.prefix)).map(str::to_owned),
+        prefix: prefix.map(str::to_owned),
         panic_messages: settings.panic_messages,
         hot_section: settings.hot_section.clone(),
         locate: Some(Box::new(move |span: onsa_diag::Span| {
@@ -173,15 +191,9 @@ fn build_stages(
         })),
         cflags: settings.platform.cflags.clone(),
     };
-    let plan = emit_opts.plan(&module, settings.panic, settings.provides_alloc);
-    let mut export_diags = check_exports(analyzed, settings);
-    plan.check_names(&analyzed.analysis, &mut export_diags);
-    if !export_diags.is_empty() {
-        return Err(diagnostics(LowerError::reported(export_diags)));
-    }
-
+    let plan = onsa_core::export::plan(&module, settings.panic, names);
     let unit = onsa_backend_c::emit(&module, &plan, &emit_opts).map_err(|d| diagnostics(LowerError::reported(d)))?;
-    let files = unit.files(&loaded.name);
+    let files = unit.files(&emit_opts);
     Ok(BuildOutput { module, settings: settings.clone(), prefix: emit_opts.prefix, unit, files })
 }
 
@@ -190,7 +202,7 @@ fn build_stages(
 /// [`After`] holds of the package. The one place of them.
 pub(crate) fn after_sources(manifest: Option<&Manifest>, analyzed: &Analyzed) -> Vec<Diagnostic> {
     let holds = |when: &After| match when {
-        After::Exports => !analyzed.analysis.exports.is_empty(),
+        After::Exports => analyzed.analysis.has_exports(),
     };
     let all = manifest.into_iter().flat_map(|m| &m.after_sources);
     all.filter(|(when, _)| holds(when)).map(|(_, d)| d.clone()).collect()
@@ -229,7 +241,6 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
             .map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", out_dir.join(name).display())))?;
         files.push(name.clone());
     }
-    let source_name = onsa_backend_c::CUnit::source_name(&loaded.name);
 
     let mut report = BuildReport {
         target: opts.target.clone(),
@@ -242,52 +253,49 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         note: None,
     };
 
-    // Compile on the host.
-    if settings.kind == crate::manifest::table::STATICLIB {
-        if settings.platform.is_host() && !settings.platform.msvc {
-            let obj = format!("onsa_{}.o", loaded.name);
-            let lib = format!("libonsa_{}.a", loaded.name);
-            let cc = Command::new("cc")
-                .args(&settings.platform.cflags)
-                .arg("-c")
-                .arg(out_dir.join(&source_name))
-                .arg("-I")
-                .arg(&out_dir)
-                .arg("-o")
-                .arg(out_dir.join(&obj))
-                .output()
-                .map_err(|e| BuildError::Usage(format!("cannot run cc: {e}")))?;
-            if !cc.status.success() {
-                // The C is the compiler's output: rejecting it is a bug of the compiler.
-                return Err(BuildError::Internal {
-                    sources: loaded.sources,
-                    error: Box::new(InternalError::generated_c(format!(
-                        "the C compiler rejected the generated C (`cc` exited with {}):\n{}",
-                        cc.status,
-                        String::from_utf8_lossy(&cc.stderr).trim_end()
-                    ))),
-                });
-            }
-            let ar = Command::new("ar")
-                .arg("rcs")
-                .arg(out_dir.join(&lib))
-                .arg(out_dir.join(&obj))
-                .output()
-                .map_err(|e| BuildError::Usage(format!("cannot run ar: {e}")))?;
-            if !ar.status.success() {
-                return Err(BuildError::Usage(format!("ar failed:\n{}", String::from_utf8_lossy(&ar.stderr))));
-            }
-            report.files.push(obj);
-            report.files.push(lib.clone());
-            report.archive = Some(lib);
-        } else {
-            report.note = Some(format!(
-                "sources only: `{}` is not the host ({}); compile with: cc {} -c {source_name}",
-                settings.platform.triple,
-                host_triple(),
-                settings.platform.cflags.join(" ")
-            ));
+    if let Some(prefix) = output.unit.export_prefix.as_deref()
+        && settings.kind == crate::manifest::table::STATICLIB
+    {
+        // The manifest admits only hosts with a supported toolchain.
+        let stem = CUnit::stem(prefix, &loaded.name);
+        let source_name = CUnit::source_name(prefix, &loaded.name);
+        let obj = format!("{stem}.o");
+        let lib = format!("lib{stem}.a");
+        let cc = Command::new("cc")
+            .args(&settings.platform.cflags)
+            .arg("-c")
+            .arg(out_dir.join(&source_name))
+            .arg("-I")
+            .arg(&out_dir)
+            .arg("-o")
+            .arg(out_dir.join(&obj))
+            .output()
+            .map_err(|e| BuildError::Usage(format!("cannot run cc: {e}")))?;
+        if !cc.status.success() {
+            // The C is the compiler's output: rejecting it is a bug of the compiler.
+            return Err(BuildError::Internal {
+                sources: loaded.sources,
+                error: Box::new(InternalError::generated_c(format!(
+                    "the C compiler rejected the generated C (`cc` exited with {}):\n{}",
+                    cc.status,
+                    String::from_utf8_lossy(&cc.stderr).trim_end()
+                ))),
+            });
         }
+        let ar = Command::new("ar")
+            .arg("rcs")
+            .arg(out_dir.join(&lib))
+            .arg(out_dir.join(&obj))
+            .output()
+            .map_err(|e| BuildError::Usage(format!("cannot run ar: {e}")))?;
+        if !ar.status.success() {
+            return Err(BuildError::Usage(format!("ar failed:\n{}", String::from_utf8_lossy(&ar.stderr))));
+        }
+        report.files.push(obj);
+        report.files.push(lib.clone());
+        report.archive = Some(lib);
+    } else if output.unit.export_prefix.is_none() {
+        report.note = Some("no `@export` items in this package, so no C was generated".into());
     } else {
         report.note = Some("kind = \"source\": C sources only".into());
     }
@@ -362,11 +370,14 @@ fn text(v: &Option<Spanned<String>>) -> Option<&str> {
     v.as_ref().map(|s| s.value.as_str())
 }
 
-/// E0610: an exported function uses only the effects the target provides
-/// (§14.2). The checks of the declarations are the check's (§14.2).
-fn check_exports(analyzed: &Analyzed, settings: &TargetSettings) -> Vec<Diagnostic> {
-    let a = &analyzed.analysis;
+/// Add target checks decided by analysis and the manifest here (§14.2, R-619, R-623).
+fn check_target(
+    a: &onsa_sema::Analysis,
+    settings: &TargetSettings,
+    prefix: Option<&str>,
+) -> (ExportNames, Vec<Diagnostic>) {
     let mut out = Vec::new();
+    // E0610: an exported function uses only the effects the target provides.
     for &d in &a.exports {
         let Some(f) = a.def(d).as_fn() else { continue };
         let error = |uses: &str| {
@@ -384,7 +395,8 @@ fn check_exports(analyzed: &Analyzed, settings: &TargetSettings) -> Vec<Diagnost
         }
         out.extend(f.effects.not_effects.iter().map(|e| error(&format!("`{e}`"))));
     }
-    out
+    let names = ExportNames::checked(a, prefix, settings.provides_alloc, &mut out);
+    (names, out)
 }
 
 #[cfg(test)]
