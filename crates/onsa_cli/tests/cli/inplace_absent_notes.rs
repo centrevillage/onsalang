@@ -428,11 +428,10 @@ fn a_flow_whose_heading_does_not_read_has_no_e0302_of_process_inplace_and_no_not
 
 // ---- the words of the E0200 of the C names (S-30, R-15, §14.2, §18.1) -------------------------------------
 
-/// The build of a target stops with an E0200 at a flow whose names in the C are another's (until W10-03). The words name the
-/// signal that the user wrote (`int`), not alone the name that it has in the C (`int_`, the name of the signal turned into a
-/// C name when the C word `int` is one that the C reserves: the user does not write that name).
+/// The name of an input of an exported flow that is a keyword of C (`int`) is an E0320 of the check (§14.2, S-1386): the build of the target stops with it and says no E0200 (the C names of the public fields are
+/// the names of the inputs, so no C name of `int` is written that could meet the input `int_`, W10-02 U2b).
 #[test]
-fn the_e0200_of_a_name_in_the_c_names_the_signal_the_user_wrote() {
+fn the_build_of_an_input_named_by_a_c_keyword_stops_with_an_e0320_and_no_e0200() {
     let d = Dir::bare("inplace_absent_e0200");
     d.write(
         "onsa.toml",
@@ -442,6 +441,6 @@ fn the_e0200_of_a_name_in_the_c_names_the_signal_the_user_wrote() {
     let out = run(d.root(), &["build", "--target", "host"]);
     assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
     let text = format!("{}{}", out.stdout, out.stderr);
-    assert!(text.contains("E0200"), "{text}");
-    assert!(text.contains("`int`"), "the E0200 does not name the signal `int` that the user wrote: {text}");
+    assert!(text.contains("E0320"), "{text}");
+    assert!(!text.contains("E0200"), "{text}");
 }

@@ -97,7 +97,7 @@ impl StepPlan {
 #[derive(Debug, Clone)]
 pub enum Op {
     Init {
-        /// In [`FlowApi::init_args`] order; `None`: a NULL `cfg`.
+        /// In [`FlowApi::config_fields`] order; `None`: a NULL `cfg`.
         config: Option<Vec<Val>>,
         null_bulk: bool,
         sample_rate: f32,
@@ -240,7 +240,7 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
     let named = |fields: &[(String, CTy)], what: &str| -> Result<Vec<(String, Scalar)>, String> {
         fields.iter().map(|&(ref n, t)| Ok((n.clone(), scalar_of(m, t, &format!("the {what} `{n}`"))?))).collect()
     };
-    let config = named(struct_fields(m, meta.fns.config), "`init` input")?;
+    let config = named(meta.fns.config.map(|id| struct_fields(m, id)).unwrap_or_default(), "`init` input")?;
     let params = named(meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default(), "`block` input")?;
     let inputs = meta
         .sig_inputs
@@ -358,7 +358,9 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
     Ok(match st.call {
         Call::Init => {
             let config = match &st.config {
-                Some(c) => Some(table_values(c, "config", &t.config, &api.init_args)?),
+                Some(c) => {
+                    Some(table_values(c, "config", &t.config, api.config_fields.as_deref().unwrap_or_default())?)
+                }
                 None => None,
             };
             let sr = st.sample_rate.as_ref().ok_or("no `sample_rate`")?;
@@ -369,8 +371,12 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
             Op::Init { config, null_bulk: st.is_null(NullArg::Bulk), sample_rate, status: status(st)? }
         }
         Call::Process => {
-            let params =
-                table_values(st.params.as_ref().ok_or("no `params`")?, "params", &t.params, &api.params_fields)?;
+            let params = table_values(
+                st.params.as_ref().ok_or("no `params`")?,
+                "params",
+                &t.params,
+                api.params_fields.as_deref().unwrap_or_default(),
+            )?;
             let frames = st.frames.ok_or("no `frames`")?;
             let (in_place, out_place) = placement(st, t)?;
             let inputs = if st.is_null(NullArg::Input) {

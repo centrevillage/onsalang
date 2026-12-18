@@ -79,8 +79,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
         cx.names.def(f.state);
-        cx.names.def(f.config);
-        if let Some(id) = f.params {
+        for id in f.config.into_iter().chain(f.params) {
             cx.names.def(id);
         }
     }
@@ -301,12 +300,14 @@ fn name_items(cx: &mut Cx, reach: &onsa_core::Reach, consts: &BTreeSet<ConstId>)
             cx.guarded_names.insert(f, name);
         }
     }
-    // Exported states keep the public tag; exported params come from the header.
+    // Exported states keep the public tag; exported input structs come from the header.
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
         cx.names.tags.insert(f.state, e.name(State).to_owned());
-        if let Some(id) = f.params {
-            cx.header_params.insert(id, e.name(Params).to_owned());
+        for (id, row) in [(f.config, Config), (f.params, Params)] {
+            if let Some(id) = id {
+                cx.header_params.insert(id, e.name(row).to_owned());
+            }
         }
     }
 }

@@ -455,6 +455,7 @@ impl<'p> Sema<'p> {
             let Some((cx, f)) = cx.as_ref().and_then(|cx| Some((cx, flow_decl(cx, self.a.def(h.flow).item?)?))) else {
                 onsa_diag::internal::bug(Some(self.a.def(h.flow).name_span), "a flow lowered with no declaration")
             };
+            self.check_exported_fields(h.flow, h.out);
             // What the loops do not see: a port whose clock or type is in error.
             let lost = |i: &FlowInput| i.clock == Clock::Error || self.a.types.has_error(i.ty);
             let mut in_error = h.out.is_none() || self.flow_def(h.flow).inputs.iter().any(lost);

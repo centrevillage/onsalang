@@ -154,7 +154,7 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                 None => capi::Cfg::Null,
             };
             let bulk = if *null_bulk { "NULL" } else { bulk };
-            let call = capi::init(api, "s", bulk, cfg, "sr").map_err(|e| e.0)?;
+            let call = capi::init(&mut b, api, "s", bulk, cfg, "sr").map_err(|e| e.0)?;
             let _ =
                 writeln!(b, "    onsa_host_step({k}u);\n    int st = {call};\n    onsa_driver_write(&st, sizeof st);");
         }

@@ -62,10 +62,7 @@ fn the_arms_of_a_merge_of_a_fn_bang_are_closures() {
     assert!(go.contains("panic(\"no\")") && !go.contains("as_closure(panic"), "{go}");
 }
 
-/// F2, F3: a member a flow generates of a parameter in Core alone and the
-/// `default` of a type of no declaration are values of a wrapper of their
-/// type, one each whatever the uses, whose body calls the member or is the
-/// default.
+/// Flow members are direct function values, a structural default still has one wrapper.
 #[test]
 fn a_value_of_another_core_signature_is_one_wrapper() {
     let src = "pub flow fan(l: F32 at sample) -> F32 at sample {\n  l\n}\n\n\
@@ -74,13 +71,9 @@ fn gen[T: Default]() -> T {\n  let d = T.default\n  d.()\n}\n\n\
 pub fn go() -> U32 {\n  let _ = make(fan.init)\n  var st = make(fan.init)\n  let r = fan.reset\n  r.(inout st)\n  gen::[U32]() + gen::[U32]()\n}\n";
     let m = core(src);
     let d = dump(&m);
-    let init = m.fns.iter().filter(|f| f.name == "__value.t.fan.init").collect::<Vec<_>>();
-    assert_eq!(init.len(), 1, "{d}");
-    assert!(m.fns.iter().all(|f| f.name != "__value.t.fan.reset"), "a member of no parameter in Core alone: {d}");
+    assert_eq!(d.matches("fn t.fan.init)").count(), 2, "{d}");
+    assert!(!d.contains("__value.t.fan."), "{d}");
     assert_eq!(m.fns.iter().filter(|f| f.name == "__default.U32").count(), 1, "{d}");
-    let w = &d[d.find("fn __value.t.fan.init(").unwrap()..];
-    assert!(w.starts_with("fn __value.t.fan.init(a0: F32) -> t.fan.State sret"), "{w}");
-    assert!(w[..w.find("\n}\n").unwrap()].contains("t.fan.init("), "{w}");
     assert!(d.contains("fn __default.U32() -> U32 {\n  0:U32\n}"), "{d}");
     assert!(d.contains("let r: fn(inout t.fan.State) -> () = fn t.fan.reset"), "{d}");
 }

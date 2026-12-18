@@ -1,0 +1,22 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§2.3"]
+
+// W10-02 U2b/t, S-1386 (spec §14.2, §2.3): no E0320 for `errno`, `uint32_t`, names with a `_` at the end or a keyword inside, `final` and `override` (words of a context, not keywords of the standard),
+// and for the keywords where the flow is not exported.
+
+pub struct Pair {
+  default: F32,
+  class: F32,
+}
+@export
+pub flow std_names(errno: F32 at init, uint32_t: F32 at sample) -> F32 at sample { uint32_t * errno }
+@export
+pub flow close_names(default_: F32 at init, newer: F32 at sample, final: F32 at sample) -> F32 at sample {
+  newer * default_ + final
+}
+@export
+pub flow context_word(override: F32 at sample) -> F32 at sample { override }
+pub flow not_exported(new: F32 at init, register: F32 at sample) -> Pair at sample {
+  Pair { default: register * new, class: new }
+}

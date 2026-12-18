@@ -213,11 +213,8 @@ pub(super) fn lower_call(
 
 /// The call of the instance `(def, gargs)` of a function item, of the
 /// type `ty`, of the arguments `args` lowers: of a `target` declaration
-/// its primitive, else its function, the implicit arguments put in. Of a
-/// call written and of one `array.from_fn` makes (D-15). `args` lowers after
-/// the implicit arguments, whose empty types are thus numbered before the
-/// types it makes (of a `const` before the flow; the test
-/// `the_implicit_parameters_of_a_call_are_made_before_its_arguments`).
+/// its primitive, else its function. Of a call written and of one
+/// `array.from_fn` makes (D-15).
 fn item_call(
     lw: &mut Lowerer,
     (def, gargs): (DefId, Vec<GenericArg>),
@@ -228,9 +225,7 @@ fn item_call(
         let args = args(lw, &gargs)?;
         return Ok(Expr::new(ty, span, ExprKind::Prim { prim: row_prim(lw, def, row, &gargs, span)?, args }));
     }
-    let implicit = super::super::flow::implicit_params(lw, def, span)?;
-    let mut args = args(lw, &gargs)?;
-    with_implicit(lw, &mut args, &implicit, span);
+    let args = args(lw, &gargs)?;
     Ok(Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(lw.fn_id(def, gargs, span)?), args }))
 }
 
@@ -242,15 +237,6 @@ fn no_decl_default(lw: &mut Lowerer, cx: &FnCx, def: DefId, of: Option<TyId>, sp
     match lw.a.def(def).name == onsa_sema::def::DerivedFn::Default.name() {
         true => Ok(derived::structural_default(lw, of, span)),
         false => Ok(None),
-    }
-}
-
-/// The arguments `args` of a member a flow generates with the empty values
-/// of its parameters in Core alone (`implicit_params`), at their places.
-fn with_implicit(lw: &mut Lowerer, args: &mut Vec<Arg>, implicit: &[(usize, &str, TypeId)], span: Span) {
-    for &(at, _, id) in implicit {
-        let empty = Expr::new(lw.ty(TyKind::Struct(id)), span, ExprKind::Struct { ty: id, fields: Vec::new() });
-        args.insert(at, Arg { mode: Mode::Borrow, expr: empty });
     }
 }
 
@@ -273,16 +259,7 @@ pub(super) fn fn_value(
     if matches!(&lw.a.def(def).kind, DefKind::Fn(f) if f.target) {
         return Ok(value(target_value(lw, def, &gargs, ty, span)?));
     }
-    let implicit = super::super::flow::implicit_params(lw, def, span)?;
-    let g = lw.fn_id(def, gargs, span)?;
-    if implicit.is_empty() {
-        return Ok(value(g));
-    }
-    let w = lw.wrapper(Wrapped::Implicit(g), ty, span, |lw, mut args, ret| {
-        with_implicit(lw, &mut args, &implicit, span);
-        Ok(Expr::new(ret, span, ExprKind::Call { callee: Callee::Fn(g), args }))
-    })?;
-    Ok(value(w))
+    Ok(value(lw.fn_id(def, gargs, span)?))
 }
 
 /// A variant of a payload as a value (§4.4), of the type `ty`: the wrapper

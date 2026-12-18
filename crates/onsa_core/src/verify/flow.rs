@@ -39,6 +39,9 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
         span: Some(fl.name_span),
         message: msg.into(),
     };
+    if f.config.is_some() == fl.init.is_empty() || f.config.is_some_and(|id| fields(m, id) != Some(&fl.init)) {
+        return Err(fail(&m.fn_(f.init).name, "flow config"));
+    }
     if let Some(id) = f.params {
         if fl.params.is_empty()
             || !fields(m, id).is_some_and(|fs| fs.iter().map(|p| (&p.0, p.1)).eq(fl.params.iter().map(|p| (&p.0, p.1))))
@@ -69,13 +72,24 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
     }
     let params = f.params.map(TyKind::Struct);
     let prefix = 1 + params.is_some() as usize;
-    for (id, rest) in
-        [(Some(f.ctl), 0), (f.process, 1 + !fl.sig_inputs.is_empty() as usize), (f.process_inplace, 1), (f.render, 2)]
-    {
+    for (id, rest) in [(Some(f.ctl), 0), (f.process, 1 + !fl.sig_inputs.is_empty() as usize), (f.process_inplace, 1)] {
         let Some(id) = id else { continue };
         let g = m.fn_(id);
         if g.params.len() != prefix + rest || params.as_ref().is_some_and(|ty| m.tys.kind(g.params[1].ty) != ty) {
             return Err(fail(&g.name, "parameter struct"));
+        }
+    }
+    let cfg = usize::from(f.config.is_some());
+    for (id, rest) in
+        [(Some(f.init), 1 + usize::from(m.bulk_of(init.ret).is_some() && init.body.is_some())), (f.render, prefix + 1)]
+    {
+        let Some(id) = id else { continue };
+        let g = m.fn_(id);
+        if g.params.len() != cfg + rest
+            || f.config.is_some_and(|t| *m.tys.kind(g.params[0].ty) != TyKind::Struct(t))
+            || (Some(id) == f.render && params.as_ref().is_some_and(|t| m.tys.kind(g.params[cfg].ty) != t))
+        {
+            return Err(fail(&g.name, "config or parameter struct"));
         }
     }
     if let Some(g) = f.process.map(|id| m.fn_(id))

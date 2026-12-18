@@ -16,22 +16,6 @@ pub(super) fn sfield(lw: &Lowerer, info: &FlowInfo, state: &Expr, of: FieldOf, s
     field(lw, state.clone(), at)
 }
 
-/// Parameters of a generated member as declared by sema (§11.6), with
-/// those Core keeps ([`implicit_params`]).
-pub(super) fn member_params(lw: &mut Lowerer, fd: &FlowDef, f: FlowFn, span: Span) -> R<Vec<(String, Mode, CTy)>> {
-    let d = generated_fn(lw.a, fd, f).ok_or_else(|| internal(span, format!("flow without {f:?}")))?;
-    let def = lw.a.def(d).clone();
-    let DefKind::Fn(f) = &def.kind else { return Err(internal(span, "member is not a function")) };
-    let mut out = Vec::new();
-    for p in &f.params {
-        out.push((p.name.clone(), core_mode(p.mode), lw.core_ty(p.ty, &[], p.span)?));
-    }
-    for (at, name, ty) in implicit_params(lw, d, span)? {
-        out.insert(at, (name.to_string(), Mode::Borrow, lw.ty(TyKind::Struct(ty))));
-    }
-    Ok(out)
-}
-
 /// A node's `init` value: a shared constant, the default of its type
 /// (§11.4, made again at `reset`: it has no effect), or what `of` gives of
 /// the `Init`-rate expression (lowered in `init`; `reset` reads the stored
@@ -292,7 +276,7 @@ impl Replicas {
 /// A generated function under construction.
 pub(super) struct Gen<'b> {
     pub(super) cx: FnCx<'b>,
-    params: Vec<Param>,
+    pub(super) params: Vec<Param>,
     pub(super) stmts: Vec<Stmt>,
     pub(super) span: Span,
 }
@@ -364,9 +348,10 @@ impl<'b> Gen<'b> {
 
     /// Parameters as declared by sema for a member (§11.6), as expressions
     /// in their order.
-    pub(super) fn member_params(&mut self, lw: &mut Lowerer, shape: &FlowShape, f: FlowFn) -> R<Vec<Expr>> {
-        let ps = member_params(lw, &shape.flow, f, self.span)?;
-        Ok(ps.into_iter().map(|(n, mode, ty)| self.param(&n, mode, ty)).collect())
+    pub(super) fn bind_member(&mut self, lw: &mut Lowerer, shape: &FlowShape, f: FlowFn) -> R<Vec<Expr>> {
+        let d = generated_fn(lw.a, &shape.flow, f).ok_or_else(|| internal(self.span, format!("flow without {f:?}")))?;
+        let DefKind::Fn(f) = &lw.a.def(d).kind else { return Err(internal(self.span, "member is not a function")) };
+        f.params.iter().map(|p| Ok(self.param(&p.name, core_mode(p.mode), lw.core_ty(p.ty, &[], p.span)?))).collect()
     }
 
     pub(super) fn temp(&mut self, name: &str, ty: CTy) -> Expr {

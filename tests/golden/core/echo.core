@@ -1,5 +1,4 @@
 type echo.echo.State = struct { _sample_rate: F32, feedback: F32, d: F32, y.vdelay_0.buf: [F32; 96001], y.vdelay_0.w: U32, _poisoned: Bool, _initialized: Bool }
-type echo.echo.Config = struct {}
 type echo.echo.Params = struct { time: F32, feedback: F32 }
 type echo.echo.Rendered = struct { out: Buf[F32] }
 const echo.MAX_ECHO: U32 = 96000:U32
@@ -38,7 +37,7 @@ rt fn echo.echo.__tick(inout s: echo.echo.State, x: F32) -> F32 {
   s.4 = ((s.4 + 1:U32) % 96001:U32)
   __out
 }
-fn echo.echo.init(cfg: echo.echo.Config, sample_rate: F32) -> echo.echo.State sret s {
+fn echo.echo.init(sample_rate: F32) -> echo.echo.State sret s {
   s.0 = sample_rate
   s.3 = [0.0:F32; 96001]
   s.4 = 0:U32
@@ -66,8 +65,8 @@ rt fn echo.echo.process(inout s: echo.echo.State, params: echo.echo.Params, inpu
 rt fn echo.echo.process_inplace(inout s: echo.echo.State, params: echo.echo.Params, inout output: Span[F32]) -> () {
   echo.echo.process(inout s, params, output, inout output)
 }
-fn echo.echo.render(cfg: echo.echo.Config, params: echo.echo.Params, input: Span[F32], sample_rate: F32) -> echo.echo.Rendered sret {
-  let s: echo.echo.State = echo.echo.init(cfg, sample_rate)
+fn echo.echo.render(params: echo.echo.Params, input: Span[F32], sample_rate: F32) -> echo.echo.Rendered sret {
+  let s: echo.echo.State = echo.echo.init(sample_rate)
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   echo.echo.process(inout s, params, input, inout span(out))

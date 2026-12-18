@@ -82,9 +82,9 @@ pub(super) fn table(m: &Module) -> R<()> {
     let fn_out = |f: FnId| (f.0 as usize >= m.fns.len()).then(|| format!("fn {} out of range", f.0));
     for fl in &m.flows {
         let (fns, ins) = (&fl.fns, fl.params.iter().map(|p| p.1).chain(fl.sig_inputs.iter().map(|p| p.1)));
-        let defs = [fns.state, fns.config, fns.out].into_iter().chain(fns.params).find(|&id| def(id).is_none());
+        let defs = [fns.state, fns.out].into_iter().chain(fns.config).chain(fns.params).find(|&id| def(id).is_none());
         let defs = defs.map(|id| format!("type {} out of range", id.0));
-        let tys = out(n, ins.chain(fl.outputs.iter().map(|o| o.1)));
+        let tys = out(n, ins.chain(fl.init.iter().map(|i| i.1)).chain(fl.outputs.iter().map(|o| o.1)));
         let constants = fl
             .params
             .iter()

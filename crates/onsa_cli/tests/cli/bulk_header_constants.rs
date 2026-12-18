@@ -124,10 +124,11 @@ int main(void) {
   memset(bulk, 0xAA, sizeof bulk);
   bh_brk* s = (bh_brk*)mem;
   float x = 1.0f, y = 7.0f, z = 7.0f;
-  int r1 = bh_brk_init(s, bulk, 0, 8.0f);
+  bh_brk_config c0 = { 0 }, c4 = { 4 };
+  int r1 = bh_brk_init(s, bulk, &c0, 8.0f);
   int fast_left = nonzero(mem, sizeof mem), bulk_left = nonzero(bulk, sizeof bulk);
   int r2 = bh_brk_process(s, &x, &y, 1);
-  int r3 = bh_brk_init(s, bulk, 4, 8.0f);
+  int r3 = bh_brk_init(s, bulk, &c4, 8.0f);
   int r4 = bh_brk_process(s, &x, &z, 1);
   printf("%d %d %d | %d %g | %d %d %g\n", r1, fast_left, bulk_left, r2, y, r3, r4, z);
   return 0;
@@ -135,7 +136,8 @@ int main(void) {
 "#;
 
 /// §14.2 "`init` の中の panic は … 1 を返し、状態をゼロで埋めて未初期化の印を付ける": the state is both regions (§12.4). `100 / 0` panics: 1, no byte left in
-/// either region; `process` gives 1 and 0. A second `init` (`100 / 4`) gives 0, and the first frame is the stored 0.25 + 25.
+/// either region; `process` gives 1 and 0. A second `init` (`100 / 4`) gives 0, and the first frame is the stored 0.25 + 25. The value of the `init` input `n` is the field of the config that `init` takes
+/// by pointer (§14.2, W10-02 U2b).
 #[test]
 fn a_panic_in_init_zeroes_both_regions() {
     let dir = Dir::bare("bulk_init_panic");
@@ -152,4 +154,39 @@ fn a_panic_in_init_zeroes_both_regions() {
     assert!(cc.status.success(), "clang: {}", String::from_utf8_lossy(&cc.stderr));
     let ran = Command::new(&exe).output().expect("run the driver");
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "1 0 0 | 1 0 | 0 0 25.25", "{ran:?}");
+}
+
+/// §14.2: a NULL config fails init after new has allocated both regions.
+#[test]
+fn new_with_null_config_frees_both_regions() {
+    let dir = Dir::bare("bulk_new_null_config");
+    dir.write("onsa.toml", &MANIFEST.replace("[targets.bulk]", "[targets.bulk]\nprovides = [\"Alloc\"]"));
+    dir.write("main.onsa", BROKEN);
+    let out = run(dir.root(), &["build", "--target", "bulk"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let src = dir.file(
+        "drv.c",
+        r#"#include <stdio.h>
+#include <stdlib.h>
+static int allocs, frees;
+static void* counted_malloc(size_t n) { void* p = malloc(n); if (p) ++allocs; return p; }
+static void counted_free(void* p) { if (p) ++frees; free(p); }
+#define malloc counted_malloc
+#define free counted_free
+#include "bh_hdr.c"
+int main(void) {
+  bh_brk* s = bh_brk_new(NULL, 48000.0f);
+  printf("%d %d %d\n", s == NULL, allocs, frees);
+  return 0;
+}
+"#,
+    );
+    let exe = dir.path("drv");
+    let cc = Command::new("clang")
+        .args(["-std=c11", "-I", &dir.path("target/bulk"), &src, "-o", &exe])
+        .output()
+        .expect("run clang");
+    assert!(cc.status.success(), "clang: {}", String::from_utf8_lossy(&cc.stderr));
+    let ran = Command::new(&exe).output().expect("run the driver");
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "1 2 2", "{ran:?}");
 }

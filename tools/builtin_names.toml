@@ -238,7 +238,6 @@
 
 [same_spelling."crates/onsa_backend_c/src/export.rs"]
 "NAN" = { count = 5, note = "C の <math.h> のマクロ名（生成する C の字面）" }
-"cfg" = { count = 1, note = "生成する C の _init の局所変数の名前（W10-03 まで、§14.2。生成される init の引数 cfg と同じ綴り）" }
 "frames" = { count = 1, note = "生成する C の process の引数の名前（W10-03 まで、§14.2。生成される render の引数 frames と同じ綴り）" }
 
 [same_spelling."crates/onsa_backend_c/src/names.rs"]
@@ -273,6 +272,10 @@
 "default" = { count = 1, note = "@param のキー（`default` のメンバと同じ綴り）" }
 "max" = { count = 1, note = "@param のキー（std.math.max と同じ綴り）" }
 "min" = { count = 1, note = "@param のキー（std.math.min と同じ綴り）" }
+
+[same_spelling."crates/onsa_sema/src/sig/export.rs"]
+"default" = { count = 1, note = "C・C++ のキーワードの表の語（E0320、S-1386、§14.2。@param のキー default と同じ綴り）" }
+"export" = { count = 1, note = "C++ のキーワードの表の語（E0320、S-1386、§14.2。属性 @export と同じ綴り）" }
 
 [same_spelling."crates/onsa_sema/src/sig/param.rs"]
 "log" = { count = 1, note = "@param の scale の値（std.math.log と同じ綴り）" }

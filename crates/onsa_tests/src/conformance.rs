@@ -155,7 +155,11 @@ fn signal(m: &Module, name: &str, ty: CTy, planar: Option<u32>, what: &str) -> R
 impl Shape {
     /// The shape of a flow, or why the harness cannot drive it.
     fn of(m: &Module, meta: &FlowMeta) -> Result<Shape, String> {
-        let config = struct_fields(m, meta.fns.config)
+        let config = meta
+            .fns
+            .config
+            .map(|id| struct_fields(m, id))
+            .unwrap_or_default()
             .iter()
             .map(|(n, t)| Ok((n.clone(), scalar_of(m, *t, &format!("the `init` input `{n}`"))?)))
             .collect::<Result<_, String>>()?;
@@ -325,9 +329,13 @@ fn interp_run(module: &Module, meta: &FlowMeta, shape: &Shape, stimuli: Vec<Vec<
     let interp = Interp::new(module);
     let fns = &meta.fns;
     let process = fns.process.ok_or("an exported flow with no `process`")?;
-    let mut args = vec![Value::Struct(shape.config_values()), Value::F32(SAMPLE_RATE)];
+    let mut args = Vec::new();
+    if fns.config.is_some() {
+        args.push(Value::Struct(shape.config_values()));
+    }
+    args.push(Value::F32(SAMPLE_RATE));
     // The bulk region of a split state (§12.4), not initialized as the C's is not.
-    if let Some(p) = module.fn_(fns.init).params.get(2) {
+    if let Some(p) = module.fn_(fns.init).params.get(args.len()) {
         args.push(onsa_interp::value::unset(module, &onsa_interp::value::state_types(module), p.ty));
     }
     let state = match interp.call(fns.init, args) {
@@ -471,7 +479,7 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
         let _ = writeln!(d, "  {ty} p;\n  memset(&p, 0, sizeof p);");
     }
     for (i, (name, _)) in shape.config.iter().enumerate() {
-        let t = api.init_args.iter().find(|f| &f.name == name).map_or_else(
+        let t = api.config_fields.iter().flatten().find(|f| &f.name == name).map_or_else(
             || format!("onsa_conformance_no_init_input_{}", onsa_backend_c::c_ident(name)),
             |f| f.c_type.clone(),
         );
@@ -479,7 +487,7 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
     }
     for (name, _, _) in &shape.params {
         // An undeclared field where the record is missing: the program does not compile.
-        let f = api.params_fields.iter().find(|f| &f.name == name).map_or_else(
+        let f = api.params_fields.iter().flatten().find(|f| &f.name == name).map_or_else(
             || format!("onsa_conformance_no_param_{}", onsa_backend_c::c_ident(name)),
             |f| f.c_name.clone(),
         );
@@ -498,7 +506,7 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
         // An undeclared name: the program does not compile (never a silent value).
         None => format!("onsa_conformance_no_value_for_{}", f.c_name),
     };
-    let init = capi::init(api, "s", &bulk, capi::Cfg::Values(&cfg), &format!("{SAMPLE_RATE:.1}f"))
+    let init = capi::init(&mut d, api, "s", &bulk, capi::Cfg::Values(&cfg), &format!("{SAMPLE_RATE:.1}f"))
         .unwrap_or_else(|e| format!("/* {} */ -1", e.0));
     let _ = writeln!(d, "  if ({init} != 0) return {};", c::API_ERROR_EXIT);
     let _ = writeln!(d, "  for (uint32_t b = 0; b < {}; b++) {{", FRAMES / BLOCK);

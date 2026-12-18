@@ -16,13 +16,6 @@
 
 # --- 仕様の例（tests/spec の写しが古い形のまま。C-63、C-72、計画 §6）
 
-[[pending]]
-kind = "spec-example"
-target = "§14.2 f532efc2: @export"
-reasons = ["S-1386"]
-until = "W10-02"
-note = "export する flow の入力の名前が C++ のキーワード（new）の E0320。U2b で実装"
-
 # --- 否定例が 3 件に届かない診断コード（K-13。照合は tools/diag_codes.py、W1-02）
 # 規則 1: コードの規則を作るか変える W の作業（複数なら最後に仕上げる作業）
 

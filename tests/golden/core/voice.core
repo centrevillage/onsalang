@@ -1,9 +1,7 @@
 type voice.resonator.State = struct { _sample_rate: F32, b1: F32, b2: F32, y1: F32, y2: F32, y._hoist_0: F32, _poisoned: Bool, _initialized: Bool }
-type voice.resonator.Config = struct {}
 type voice.resonator.Params = struct { fc: F32, bw: F32 }
 type voice.resonator.Rendered = struct { out: Buf[F32] }
 type voice.saw.State = struct { _sample_rate: F32, phase.prev_0: F32, phase._hoist_0: F32, _poisoned: Bool, _initialized: Bool }
-type voice.saw.Config = struct {}
 type voice.saw.Params = struct { f0: F32 }
 type voice.saw.Rendered = struct { out: Buf[F32] }
 type voice.smooth.State = struct { x: F32, a: F32, y.prev_0: F32, _poisoned: Bool, _initialized: Bool }
@@ -11,11 +9,9 @@ type voice.smooth.Config = struct { time: F32 }
 type voice.smooth.Params = struct { x: F32 }
 type voice.smooth.Rendered = struct { out: Buf[F32] }
 type voice.voice.State = struct { src: voice.saw.State, f1: voice.resonator.State, f2: voice.resonator.State, _out.smooth_0: voice.smooth.State, _poisoned: Bool, _initialized: Bool }
-type voice.voice.Config = struct {}
 type voice.voice.Params = struct { f0: F32, vowel_f1: F32, vowel_f2: F32, gain: F32 }
 type voice.voice.Rendered = struct { out: Buf[F32] }
 type voice.echo.State = struct { _sample_rate: F32, feedback: F32, d: F32, line.buf: [F32; 96001], line.w: U32, _poisoned: Bool, _initialized: Bool }
-type voice.echo.Config = struct {}
 type voice.echo.Params = struct { time: F32, feedback: F32 }
 type voice.echo.Rendered = struct { out: Buf[F32] }
 type voice.Poly = struct { voices: [voice.voice.State; 8], params: [voice.voice.Params; 8], notes: [std.core.Option__U8; 8], next: U32 }
@@ -62,7 +58,7 @@ rt fn voice.resonator.__tick(inout s: voice.resonator.State, x: F32) -> F32 {
   s.4 = y1@7
   __out
 }
-fn voice.resonator.init(cfg: voice.resonator.Config, sample_rate: F32) -> voice.resonator.State sret s {
+fn voice.resonator.init(sample_rate: F32) -> voice.resonator.State sret s {
   s.0 = sample_rate
   s.3 = 0.0:F32
   s.4 = 0.0:F32
@@ -90,18 +86,17 @@ rt fn voice.resonator.process(inout s: voice.resonator.State, params: voice.reso
 rt fn voice.resonator.process_inplace(inout s: voice.resonator.State, params: voice.resonator.Params, inout output: Span[F32]) -> () {
   voice.resonator.process(inout s, params, output, inout output)
 }
-fn voice.resonator.render(cfg: voice.resonator.Config, params: voice.resonator.Params, input: Span[F32], sample_rate: F32) -> voice.resonator.Rendered sret {
-  let s: voice.resonator.State = voice.resonator.init(cfg, sample_rate)
+fn voice.resonator.render(params: voice.resonator.Params, input: Span[F32], sample_rate: F32) -> voice.resonator.Rendered sret {
+  let s: voice.resonator.State = voice.resonator.init(sample_rate)
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   voice.resonator.process(inout s, params, input, inout span(out))
   voice.resonator.Rendered { out: move out }
 }
 fn test voice "resonator decays"() -> () {
-  let __t@3: voice.resonator.Config = voice.resonator.Config {}
-  let __t@4: voice.resonator.Params = voice.resonator.Params { fc: 500.0:F32, bw: 100.0:F32 }
+  let __t: voice.resonator.Params = voice.resonator.Params { fc: 500.0:F32, bw: 100.0:F32 }
   let __tmp: Buf[F32] = std.dsp.test.impulse(48000:U32)
-  let o: voice.resonator.Rendered = voice.resonator.render(__t@3, __t@4, span(__tmp), 48000.0:F32)
+  let o: voice.resonator.Rendered = voice.resonator.render(__t, span(__tmp), 48000.0:F32)
   drop __tmp
   let __shown: F64 = std.dsp.test.energy(span(o.0), 47000:U32, 48000:U32)
   if (!(__shown < 1e-12:F64)) {
@@ -119,7 +114,7 @@ rt fn voice.saw.__tick(inout s: voice.saw.State) -> F32 {
   s.1 = phase
   __out
 }
-fn voice.saw.init(cfg: voice.saw.Config, sample_rate: F32) -> voice.saw.State sret s {
+fn voice.saw.init(sample_rate: F32) -> voice.saw.State sret s {
   s.0 = sample_rate
   s.1 = 0.0:F32
   s.3 = false
@@ -138,8 +133,8 @@ rt fn voice.saw.process(inout s: voice.saw.State, params: voice.saw.Params, inou
     output[known i] = v
   }
 }
-fn voice.saw.render(cfg: voice.saw.Config, params: voice.saw.Params, frames: U32, sample_rate: F32) -> voice.saw.Rendered sret {
-  let s: voice.saw.State = voice.saw.init(cfg, sample_rate)
+fn voice.saw.render(params: voice.saw.Params, frames: U32, sample_rate: F32) -> voice.saw.Rendered sret {
+  let s: voice.saw.State = voice.saw.init(sample_rate)
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   voice.saw.process(inout s, params, inout span(out))
@@ -206,15 +201,12 @@ rt fn voice.voice.__tick(inout s: voice.voice.State) -> F32 {
   let __out: F32 = ((f1@5 + f2@6) * _out.smooth_0)
   __out
 }
-fn voice.voice.init(cfg: voice.voice.Config, sample_rate: F32) -> voice.voice.State sret s {
-  let __t@10: voice.saw.Config = voice.saw.Config {}
-  s.0 = voice.saw.init(__t@10, sample_rate)
-  let __t@11: voice.resonator.Config = voice.resonator.Config {}
-  s.1 = voice.resonator.init(__t@11, sample_rate)
-  let __t@12: voice.resonator.Config = voice.resonator.Config {}
-  s.2 = voice.resonator.init(__t@12, sample_rate)
-  let __t@13: voice.smooth.Config = voice.smooth.Config { time: 0.01:F32 }
-  s.3 = voice.smooth.init(__t@13, sample_rate)
+fn voice.voice.init(sample_rate: F32) -> voice.voice.State sret s {
+  s.0 = voice.saw.init(sample_rate)
+  s.1 = voice.resonator.init(sample_rate)
+  s.2 = voice.resonator.init(sample_rate)
+  let __t: voice.smooth.Config = voice.smooth.Config { time: 0.01:F32 }
+  s.3 = voice.smooth.init(__t, sample_rate)
   s.4 = false
   s.5 = true
   move s
@@ -234,8 +226,8 @@ rt fn voice.voice.process(inout s: voice.voice.State, params: voice.voice.Params
     output[known i] = v
   }
 }
-fn voice.voice.render(cfg: voice.voice.Config, params: voice.voice.Params, frames: U32, sample_rate: F32) -> voice.voice.Rendered sret {
-  let s: voice.voice.State = voice.voice.init(cfg, sample_rate)
+fn voice.voice.render(params: voice.voice.Params, frames: U32, sample_rate: F32) -> voice.voice.Rendered sret {
+  let s: voice.voice.State = voice.voice.init(sample_rate)
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   voice.voice.process(inout s, params, inout span(out))
@@ -274,7 +266,7 @@ rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
   s.4 = ((s.4 + 1:U32) % 96001:U32)
   __out
 }
-fn voice.echo.init(cfg: voice.echo.Config, sample_rate: F32) -> voice.echo.State sret s {
+fn voice.echo.init(sample_rate: F32) -> voice.echo.State sret s {
   s.0 = sample_rate
   s.3 = [0.0:F32; 96001]
   s.4 = 0:U32
@@ -302,8 +294,8 @@ rt fn voice.echo.process(inout s: voice.echo.State, params: voice.echo.Params, i
 rt fn voice.echo.process_inplace(inout s: voice.echo.State, params: voice.echo.Params, inout output: Span[F32]) -> () {
   voice.echo.process(inout s, params, output, inout output)
 }
-fn voice.echo.render(cfg: voice.echo.Config, params: voice.echo.Params, input: Span[F32], sample_rate: F32) -> voice.echo.Rendered sret {
-  let s: voice.echo.State = voice.echo.init(cfg, sample_rate)
+fn voice.echo.render(params: voice.echo.Params, input: Span[F32], sample_rate: F32) -> voice.echo.Rendered sret {
+  let s: voice.echo.State = voice.echo.init(sample_rate)
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   voice.echo.process(inout s, params, input, inout span(out))
@@ -317,8 +309,7 @@ rt fn voice.midi_to_hz(note: U8) -> F32 {
 }
 fn voice.Poly.new(sample_rate: F32) -> voice.Poly sret {
   voice.Poly { voices: build __i < 8 call {
-    let __t: voice.voice.Config = voice.voice.Config {}
-    voice.voice.init(__t, sample_rate)
+    voice.voice.init(sample_rate)
   }, params: [voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }; 8], notes: [std.core.Option__U8.None; 8], next: 0:U32 }
 }
 rt fn voice.Poly.note_on(inout self: voice.Poly, note: U8, velocity: F32) -> () {
@@ -349,9 +340,8 @@ rt fn voice.Poly.process(inout self: voice.Poly, inout out: Span[F32], inout scr
   }
 }
 fn test voice "voice renders a second of sound"() -> () {
-  let __t@3: voice.voice.Config = voice.voice.Config {}
-  let __t@4: voice.voice.Params = voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }
-  let o: voice.voice.Rendered = voice.voice.render(__t@3, __t@4, 48000:U32, 48000.0:F32)
+  let __t: voice.voice.Params = voice.voice.Params { f0: 110.0:F32, vowel_f1: 700.0:F32, vowel_f2: 1220.0:F32, gain: 0.5:F32 }
+  let o: voice.voice.Rendered = voice.voice.render(__t, 48000:U32, 48000.0:F32)
   let __shown@1: F64 = std.dsp.test.energy(span(o.0), 0:U32, 48000:U32)
   if (!(__shown@1 > 0.0:F64)) {
     panic("assert energy(o.out, 0, 48000) > 0.0"; __shown@1, 0.0:F64)

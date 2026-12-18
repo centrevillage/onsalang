@@ -102,28 +102,23 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
     let _ = writeln!(h, "#define {bulk_align_name} {bulk_align}");
     let _ = writeln!(h, "#define {} {}\n", e.name(ParamCount), e.params.len());
     let _ = writeln!(h, "typedef struct {sym} {sym};   /* the state (fast region); opaque */");
-    // Params struct with the input names (spec §14.2).
-    let mut params_fields = Vec::new();
-    if fns.params.is_some() {
-        let _ = write!(h, "typedef struct {params_ty} {{");
-        for (name, ty, _) in &e.params {
-            let tn = scalar_c(cx, *ty, e.at, name);
-            let _ = write!(h, " {tn} {};", ident(name));
-            params_fields.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
-        }
-        let _ = writeln!(h, " }} {params_ty};");
-    }
+    let params_fields = fns.params.map(|_| input_struct(cx, e, h, Params, e.params.iter().map(|(n, t, _)| (n, *t))));
+    let config_fields = fns.config.map(|_| input_struct(cx, e, h, Config, e.init.iter().map(|(n, t)| (n, *t))));
     h.push('\n');
-    let cfg = config_args(cx, e)?;
+    let (cfg_decl, required, failure) = match config_fields {
+        Some(_) => (Some(format!("const {}* cfg, ", e.name(Config))), "`bulk` or `cfg`", "failed"),
+        None => (None, "`bulk`", "panicked"),
+    };
+    let cfg = cfg_decl.as_deref().unwrap_or_default();
     let _ = writeln!(
         h,
         "/* Memory is the caller's: `s` has {size_name} bytes aligned to {align_name}.\n * `bulk` has {bulk_size_name} bytes aligned to {bulk_align_name} (NULL allowed when size is 0).\n * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */"
     );
     let _ = writeln!(
         h,
-        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only), 2: required `bulk` is NULL.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
+        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only), 2: required {required} is NULL.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
-    let _ = writeln!(h, "int  {init}({sym}* s, void* bulk, {}float sample_rate);", cfg.decls);
+    let _ = writeln!(h, "int  {init}({sym}* s, void* bulk, {cfg}float sample_rate);");
     let _ = writeln!(h, "void {reset}({sym}* s);   /* clears `_poisoned`; no effect on an uninitialized instance */");
     if fns.params_default.is_some() {
         let params_default = e.name(ParamsDefault);
@@ -143,14 +138,11 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
         let new = e.name(New);
         let free = e.name(Free);
         let _ = writeln!(h, "\n/* Convenience on targets with a heap. */");
-        let _ = writeln!(
-            h,
-            "{sym}* {new}({}float sample_rate);   /* NULL when out of memory or `init` panicked */",
-            cfg.decls
-        );
+        let _ =
+            writeln!(h, "{sym}* {new}({cfg}float sample_rate);   /* NULL when out of memory or `init` {failure} */");
         let _ = writeln!(h, "void {free}({sym}* s);");
     }
-    let wrappers = wrappers(cx, e, &cfg, &io);
+    let wrappers = wrappers(cx, e, cfg_decl.as_deref(), &io);
     let process_args = io
         .params
         .into_iter()
@@ -166,39 +158,30 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
         flow: meta.name.clone(),
         symbol: sym.to_owned(),
         header: header.to_string(),
-        init_args: cfg.api,
+        config_fields,
         params_fields,
         process_args,
     };
     Ok((api, wrappers))
 }
 
-struct ConfigArgs {
-    /// `float time, ` (empty when the config has no fields)
-    decls: String,
-    /// `(name, field)` pairs
-    fields: Vec<(String, String)>,
-    /// The arguments, for [`crate::FlowApi::init_args`].
-    api: Vec<crate::ApiField>,
-}
-
-/// The arguments of `_init` and `_new` of the flow of `e`: the inputs of
-/// `init`. A C name that is another's there is an E0200 ([`own_names`]).
-fn config_args(cx: &mut Cx, e: &FlowExport) -> R<ConfigArgs> {
-    let at = e.at;
-    let mut decls = String::new();
-    let mut out = Vec::new();
-    let mut api = Vec::new();
-    for (name, ty) in &e.init {
-        let tn = scalar_c(cx, *ty, at, name);
-        let _ = write!(decls, "{tn} {}, ", ident(name));
-        out.push((ident(name), ident(name)));
-        api.push(crate::ApiField { name: name.clone(), c_name: ident(name), c_type: tn });
+fn input_struct<'a>(
+    cx: &mut Cx,
+    e: &FlowExport,
+    h: &mut String,
+    row: ApiName,
+    inputs: impl Iterator<Item = (&'a String, CTy)>,
+) -> Vec<crate::ApiField> {
+    let ty = e.name(row);
+    let _ = write!(h, "typedef struct {ty} {{");
+    let mut fields = Vec::new();
+    for (name, t) in inputs {
+        let tn = scalar_c(cx, t, e.at, name);
+        let _ = write!(h, " {tn} {name};");
+        fields.push(crate::ApiField { name: name.clone(), c_name: name.clone(), c_type: tn });
     }
-    let of: &[ApiName] = if cx.plan.alloc { &[Init, New] } else { &[Init] };
-    let user = api.iter().map(|a| (a.c_name.clone(), format!("the `init` input `{}`", a.name))).collect();
-    own_names(e, at, of, e.bulk.is_some(), user)?;
-    Ok(ConfigArgs { decls, fields: out, api })
+    let _ = writeln!(h, " }} {ty};");
+    fields
 }
 
 fn scalar_c(cx: &mut Cx, ty: CTy, at: onsa_diag::Span, name: &str) -> String {
@@ -243,41 +226,9 @@ struct ProcessIo {
     groups: Vec<IoGroup>,
 }
 
-/// The names the wrappers give their own parameters and locals beside the
-/// signals and the inputs of `init` (their other locals begin with `onsa_`,
-/// as no name of the program does, [`ident`]): (the wrapper, of a flow with
-/// a bulk region alone, the name, what it is). The one list the C names of
-/// the user are checked against ([`own_names`]); the `sample_rate` of
-/// `_init` and `_new` is a name of the flow (E0304).
-const WRAPPER_OWN: &[(ApiName, bool, &str, &str)] = &[
-    (Process, false, "s", "the state"),
-    (Process, false, "p", "the parameters"),
-    (Process, false, "q", "the clamped parameters"),
-    (Process, false, "frames", "the number of frames"),
-    (Init, false, "s", "the state"),
-    (Init, false, "bulk", "the bulk region"),
-    (Init, false, "cfg", "the struct of the `init` inputs"),
-    (New, false, "s", "the state"),
-    (New, true, "b", "the bulk region"),
-];
-
-/// The C names `user` (with what the user wrote they are of) of the flow of
-/// `e` in its wrappers `of`: a name that is another's in one of them is an
-/// E0200 at the flow's name until W10-03 names the C API apart (R-15, §14.2).
-fn own_names(e: &FlowExport, at: onsa_diag::Span, of: &[ApiName], bulk: bool, user: Vec<(String, String)>) -> R<()> {
-    for &w in of {
-        let own = WRAPPER_OWN.iter().filter(|o| o.0 == w && (bulk || !o.1));
-        let mut seen: std::collections::HashMap<_, _> =
-            own.map(|&(_, _, n, it)| (n.to_string(), format!("{it} `{n}`"))).collect();
-        for (c, what) in &user {
-            if let Some(other) = seen.insert(c.clone(), what.clone()) {
-                let f = e.name(w);
-                return Err(unsupported(at, Feature::ApiNames, &[c, f, &other, what]));
-            }
-        }
-    }
-    Ok(())
-}
+/// Names of the process wrapper until W10-03 names its parameters apart (R-15, §14.2).
+const WRAPPER_OWN: &[(&str, &str)] =
+    &[("s", "the state"), ("p", "the parameters"), ("q", "the clamped parameters"), ("frames", "the number of frames")];
 
 /// The local of the channels of the planar signal `p` in the wrapper.
 fn spans_local(p: &IoParam) -> String {
@@ -306,7 +257,13 @@ fn process_io(cx: &mut Cx, e: &FlowExport) -> R<ProcessIo> {
         let spans = p.planar.map(|_| (spans_local(p), format!("the channels of the signal `{}`", p.onsa)));
         std::iter::once((p.name.clone(), format!("the signal `{}`", p.onsa))).chain(spans)
     });
-    own_names(e, e.at, &[Process], false, user.collect())?;
+    let mut seen: std::collections::HashMap<_, _> =
+        WRAPPER_OWN.iter().map(|&(n, it)| (n.to_string(), format!("{it} `{n}`"))).collect();
+    for (c, what) in user {
+        if let Some(other) = seen.insert(c.clone(), what.clone()) {
+            return Err(unsupported(e.at, Feature::ApiNames, &[&c, e.name(Process), &other, &what]));
+        }
+    }
     Ok(ProcessIo { decls, params, groups })
 }
 
@@ -394,7 +351,7 @@ fn overlap_checks(cx: &mut Cx, io: &ProcessIo) -> String {
 }
 
 /// The wrappers of one exported flow in the translation unit.
-fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<String> {
+fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo) -> R<String> {
     let meta = &cx.m.flows[e.flow];
     let fns = &meta.fns;
     let sym = e.name(State);
@@ -403,7 +360,6 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
     let reset = e.name(Reset);
     let process_name = e.name(Process);
     let state = cx.names.def(fns.state);
-    let config = cx.names.def(fns.config);
     let bulk = e.bulk.map(|(id, _)| id);
     let fields = cx.fields(fns.state);
     let poisoned = ident(&fields[e.marks.poisoned].0);
@@ -412,12 +368,14 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
     let _ = writeln!(s, "/* ---- export: {} ---- */", meta.name);
 
     // init
-    let _ = writeln!(s, "int {init}({sym}* s, void* bulk, {}float sample_rate) {{", cfg.decls);
-    let _ = writeln!(s, "  {config} cfg;");
-    let _ = writeln!(s, "  memset(&cfg, 0, sizeof cfg);");
-    for (arg, field) in &cfg.fields {
-        let _ = writeln!(s, "  cfg.{field} = {arg};");
-    }
+    let cfg = cfg_decl.unwrap_or_default();
+    let _ = writeln!(s, "int {init}({sym}* s, void* bulk, {cfg}float sample_rate) {{");
+    let config = if cfg_decl.is_some() {
+        let _ = writeln!(s, "  if (!cfg) {{ memset(s, 0, sizeof(*s)); return 2; }}");
+        "cfg, "
+    } else {
+        ""
+    };
     let arg = if let Some(b) = bulk {
         let _ = writeln!(s, "  if (!bulk) {{ memset(s, 0, sizeof(*s)); return 2; }}");
         format!(", ({}*)bulk", cx.names.def(b))
@@ -442,10 +400,10 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
-        let _ = writeln!(s, "  {}(s, &cfg, sample_rate{arg});", cx.after_setjmp(fns.init));
+        let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.after_setjmp(fns.init));
         let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
     } else {
-        let _ = writeln!(s, "  {}(s, &cfg, sample_rate{arg});", cx.fn_name(fns.init));
+        let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.fn_name(fns.init));
     }
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
@@ -497,8 +455,8 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
                 let _ = writeln!(
                     s,
                     "  q.{} = onsa_clamp_f32(q.{}, {}, {});",
-                    ident(name),
-                    ident(name),
+                    name,
+                    name,
                     f32_lit(min as f32),
                     f32_lit(max as f32)
                 );
@@ -507,8 +465,8 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
                 let _ = writeln!(
                     s,
                     "  q.{} = onsa_clamp_f64(q.{}, {}, {});",
-                    ident(name),
-                    ident(name),
+                    name,
+                    name,
                     crate::emit::f64_lit(min),
                     crate::emit::f64_lit(max)
                 );
@@ -596,25 +554,16 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg: &ConfigArgs, io: &ProcessIo) -> R<
     if cx.plan.alloc {
         let new = e.name(New);
         let free = e.name(Free);
-        let _ = writeln!(s, "{sym}* {new}({}float sample_rate) {{", cfg.decls);
+        let _ = writeln!(s, "{sym}* {new}({cfg}float sample_rate) {{");
         let _ = writeln!(s, "  {sym}* s = ({sym}*)malloc(sizeof({state}));");
         let _ = writeln!(s, "  if (!s) return NULL;");
         if bulk.is_some() {
             let bulk_size_name = e.name(BulkSize);
             let _ = writeln!(s, "  {{ void* b = malloc({bulk_size_name}); if (!b) {{ free(s); return NULL; }}");
-            let args: Vec<String> = cfg.fields.iter().map(|(a, _)| a.clone()).collect();
-            let _ = writeln!(
-                s,
-                "    if ({init}(s, b, {}sample_rate) != 0) {{ free(b); free(s); return NULL; }} }}",
-                args.iter().map(|a| format!("{a}, ")).collect::<String>()
-            );
+            let _ =
+                writeln!(s, "    if ({init}(s, b, {config}sample_rate) != 0) {{ free(b); free(s); return NULL; }} }}");
         } else {
-            let args: Vec<String> = cfg.fields.iter().map(|(a, _)| a.clone()).collect();
-            let _ = writeln!(
-                s,
-                "  if ({init}(s, NULL, {}sample_rate) != 0) {{ free(s); return NULL; }}",
-                args.iter().map(|a| format!("{a}, ")).collect::<String>()
-            );
+            let _ = writeln!(s, "  if ({init}(s, NULL, {config}sample_rate) != 0) {{ free(s); return NULL; }}");
         }
         let _ = writeln!(s, "  return s;");
         let _ = writeln!(s, "}}\n");

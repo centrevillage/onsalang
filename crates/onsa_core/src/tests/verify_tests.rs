@@ -512,7 +512,7 @@ fn each_function_and_type_of_a_flow_is_checked() {
     let far = foreign(m.tys.kinds().len() + 7);
     type Set = fn(&mut FlowMeta, CTy);
     let sets: [(&str, Set); 16] = [
-        ("config", |fl, _| fl.fns.config = TypeId(999)),
+        ("config", |fl, _| fl.fns.config = Some(TypeId(999))),
         ("params", |fl, _| fl.fns.params = Some(TypeId(999))),
         ("out", |fl, _| fl.fns.out = TypeId(999)),
         ("init", |fl, _| fl.fns.init = FnId(999)),
@@ -1364,4 +1364,47 @@ pub flow g(x: F32 at sample) -> F32 at sample { x }
     reject(&|m| m.flows[0].sig_inputs.swap(0, 1), "inputs");
     reject(&|m| m.fns[reset.0 as usize].params[0].ty = other, "state");
     reject(&|m| m.flows[0].outputs.clear(), "outputs");
+}
+
+#[test]
+fn rejects_spurious_flow_inputs_and_parameters() {
+    let mut m = crate::tests::core(
+        "pub flow f(x: F32 at sample) -> F32 at sample { x }
+pub flow g(p: F32 at block, c: F32 at init) -> F32 at sample { p * c }
+",
+    );
+    crate::target::place_module(&mut m, &Default::default());
+    crate::verify::target(&m).unwrap();
+    let reject = |change: &dyn Fn(&mut Module)| {
+        let mut broken = m.clone();
+        change(&mut broken);
+        let (e, _) = crate::verify::target(&broken).expect_err("invalid flow signature");
+        assert_eq!(e.rule, Rule::V16);
+    };
+    let f = &m.flows[0].fns;
+    let g = &m.flows[1].fns;
+    reject(&|m| m.flows[0].params.push(("p".into(), Types::U32, None)));
+    reject(&|m| m.flows[0].init.push(("c".into(), Types::U32)));
+    let c = &m.flows[1].init[0];
+    for fields in [vec![c.clone(), ("extra".into(), c.1)], vec![("other".into(), c.1)], vec![(c.0.clone(), Types::U32)]]
+    {
+        reject(&|m| {
+            m.types[g.config.unwrap().0 as usize].kind = TypeDefKind::Struct { fields: fields.clone() };
+            crate::target::place_module(m, &Default::default());
+        });
+    }
+    reject(&|m| {
+        m.flows[1].params.clear();
+        m.types[g.params.unwrap().0 as usize].kind = TypeDefKind::Struct { fields: vec![] };
+        crate::target::place_module(m, &Default::default());
+    });
+    for id in [f.init, f.ctl, f.process.unwrap(), f.process_inplace.unwrap(), f.render.unwrap()] {
+        reject(&|m| {
+            let ps = &mut m.fns[id.0 as usize].params;
+            ps.push(ps[0].clone());
+        });
+    }
+    reject(&|m| m.fns[g.ctl.0 as usize].params[1].ty = Types::U32);
+    reject(&|m| m.fns[g.init.0 as usize].params[0].ty = Types::U32);
+    reject(&|m| m.flows[0].fns.params_default = Some(f.init));
 }

@@ -1,5 +1,4 @@
 type resonator.resonator.State = struct { _sample_rate: F32, b1: F32, b2: F32, y1: F32, y2: F32, y._hoist_0: F32, _poisoned: Bool, _initialized: Bool }
-type resonator.resonator.Config = struct {}
 type resonator.resonator.Params = struct { fc: F32, bw: F32 }
 type resonator.resonator.Rendered = struct { out: Buf[F32] }
 const std.core.num.F32.PI: F32 = 3.1415927:F32
@@ -24,7 +23,7 @@ rt fn resonator.resonator.__tick(inout s: resonator.resonator.State, x: F32) -> 
   s.4 = y1@7
   __out
 }
-fn resonator.resonator.init(cfg: resonator.resonator.Config, sample_rate: F32) -> resonator.resonator.State sret s {
+fn resonator.resonator.init(sample_rate: F32) -> resonator.resonator.State sret s {
   s.0 = sample_rate
   s.3 = 0.0:F32
   s.4 = 0.0:F32
@@ -52,8 +51,8 @@ rt fn resonator.resonator.process(inout s: resonator.resonator.State, params: re
 rt fn resonator.resonator.process_inplace(inout s: resonator.resonator.State, params: resonator.resonator.Params, inout output: Span[F32]) -> () {
   resonator.resonator.process(inout s, params, output, inout output)
 }
-fn resonator.resonator.render(cfg: resonator.resonator.Config, params: resonator.resonator.Params, input: Span[F32], sample_rate: F32) -> resonator.resonator.Rendered sret {
-  let s: resonator.resonator.State = resonator.resonator.init(cfg, sample_rate)
+fn resonator.resonator.render(params: resonator.resonator.Params, input: Span[F32], sample_rate: F32) -> resonator.resonator.Rendered sret {
+  let s: resonator.resonator.State = resonator.resonator.init(sample_rate)
   let n: U32 = len(input)
   let out: Buf[F32] = buf.zeroed(n)
   resonator.resonator.process(inout s, params, input, inout span(out))

@@ -1,4 +1,4 @@
-//! The types of an exported function and of an exported flow's `init`
+//! Public field names and the types of an exported function and of an exported flow's `init`
 //! inputs (§14.2, S-640, S-1124). The signal channels are §11.6's.
 
 use super::*;
@@ -118,7 +118,48 @@ fn error(a: &Analysis, ty: TyId, at: Span, place: Place) -> Option<Diagnostic> {
     })
 }
 
+// C through C23 and C++ through C++23, including alternative tokens, fixed per edition (§14.2).
+#[rustfmt::skip]
+const KEYWORDS: &[&str] = &[
+    "_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex", "_Decimal128", "_Decimal32", "_Decimal64",
+    "_Generic", "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local",
+    "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break",
+    "case", "catch", "char", "char8_t", "char16_t", "char32_t", "class", "co_await", "co_return", "co_yield",
+    "compl", "concept", "const", "const_cast", "consteval", "constexpr", "constinit", "continue",
+    "decltype", "default", "delete", "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern",
+    "false", "float", "for", "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace", "new",
+    "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq", "private", "protected", "public",
+    "register", "reinterpret_cast", "requires", "restrict", "return", "short", "signed", "sizeof", "static",
+    "static_assert", "static_cast", "struct", "switch", "template", "this", "thread_local", "throw", "true", "try",
+    "typedef", "typeid", "typename", "typeof", "typeof_unqual", "union", "unsigned", "using", "virtual", "void",
+    "volatile", "wchar_t", "while", "xor", "xor_eq",
+];
+
 impl Sema<'_> {
+    pub(super) fn check_exported_fields(&mut self, flow: DefId, out: Option<Span>) {
+        let def = self.a.def(flow);
+        if def.export.is_none() {
+            return;
+        }
+        let Some(f) = def.as_flow() else { return };
+        let message = "a public field of an exported flow cannot be a C or C++ keyword (§14.2)";
+        if let Some(i) = f.inputs.iter().find(|i| KEYWORDS.contains(&i.name.as_str())) {
+            let d = Diagnostic::new(Stage::Names, Code::E0320, i.name_span, message)
+                .with_found(i.name.clone())
+                .with_fix(Fix::replace("rename by the naming rule", i.name_span, format!("{}_", i.name)));
+            self.report(flow, d);
+        } else if let Some(span) = out
+            && f.out_clock == Clock::SAMPLE
+            && let Ty::Named(id, _) = self.a.types.get(f.out)
+            && let Some(StructDef { fields: Fields::Named(fs), .. }) = self.a.def(*id).as_struct()
+            && let Some(field) = fs.iter().find(|x| KEYWORDS.contains(&x.name.as_str()))
+        {
+            let d = Diagnostic::new(Stage::Types, Code::E0320, span, message)
+                .with_rule(format!("rename the output field `{}`", field.name));
+            self.report(flow, d);
+        }
+    }
+
     pub(super) fn check_exported_fns(&mut self) {
         for id in self.a.new_defs() {
             let def = self.a.def(id);

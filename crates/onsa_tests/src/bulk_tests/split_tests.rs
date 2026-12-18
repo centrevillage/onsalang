@@ -161,8 +161,12 @@ fn blocks(m: &Module, flow: usize, reset: bool) -> Vec<u64> {
     let f = &m.flows[flow].fns;
     let it = Interp::new(m);
     let init = m.fn_(f.init);
-    let mut args = vec![zero(m, init.params[0].ty, None), Value::F32(8.0)];
-    if let Some(p) = init.params.get(2) {
+    let mut args = Vec::new();
+    if f.config.is_some() {
+        args.push(zero(m, init.params[0].ty, None));
+    }
+    args.push(Value::F32(8.0));
+    if let Some(p) = init.params.get(args.len()) {
         args.push(onsa_interp::value::unset(m, &onsa_interp::value::state_types(m), p.ty));
     }
     let state = slot(it.call(f.init, args).unwrap());
@@ -313,7 +317,9 @@ fn split_c() {
         let new = name(&api.symbol, New);
         let free = name(&api.symbol, Free);
         let storage = capi::storage(api, "mem", "bulk");
-        let init = |b| capi::init(api, "s", b, capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
+        assert!(api.config_fields.is_none());
+        let init =
+            |b| capi::init(&mut String::new(), api, "s", b, capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
         let process = capi::process(api, "s", "&params", &|a| if a.output { "y".into() } else { "x".into() }, "N");
         let reset = capi::reset(api, "s");
         driver.push_str(&format!(

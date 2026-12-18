@@ -59,30 +59,29 @@ pub(super) fn gen_process<'b>(
 ) -> R<(Option<ProcessView>, ProcessView)> {
     let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, Types::UNIT)?;
     let span = g.span;
-    let ps = generated::member_params(lw, &shape.flow, FlowFn::Process, span)?;
-    let (s, p, i, o) = match (fns.params, ps.as_slice()) {
+    let ps = g.bind_member(lw, shape, FlowFn::Process)?;
+    let (s, params, input, output) = match (fns.params, ps.as_slice()) {
         (None, [s, o]) => (s, None, None, o),
         (None, [s, i, o]) => (s, None, Some(i), o),
         (Some(_), [s, p, o]) => (s, Some(p), None, o),
         (Some(_), [s, p, i, o]) => (s, Some(p), Some(i), o),
         _ => return Err(internal(span, "`process` with another number of parameters")),
     };
-    let mut bind = |(name, mode, ty): &(String, Mode, CTy)| g.param(name, *mode, *ty);
-    let (s, params, input, output) = (bind(s), p.map(&mut bind), i.map(&mut bind), bind(o));
     let sig_inputs: Vec<(String, CTy)> = (shape.inputs.iter().filter(|i| i.stage == ClockStage::SAMPLE))
         .map(|Input { decl: i, .. }| Ok((i.name.clone(), lw.core_ty(i.ty, &[], i.span)?)))
         .collect::<R<_>>()?;
-    let ins = input.as_ref().map(|i| signals(lw, i)).transpose()?.unwrap_or_default();
-    let outs = signals(lw, &output)?;
+    let ins = input.map(|i| signals(lw, i)).transpose()?.unwrap_or_default();
+    let outs = signals(lw, output)?;
     if ins.len() != sig_inputs.len() || outs.len() != shape.outputs.len() {
         return Err(internal(span, "`process` with another number of signals than the flow"));
     }
-    let view = |&(_, mode, ty): &(String, Mode, CTy), signals: &[Expr]| ProcessView {
-        mode,
-        ty,
+    let view = |p: &Param, signals: &[Expr]| ProcessView {
+        mode: p.mode,
+        ty: p.ty,
         signals: signals.iter().map(|e| e.ty).collect(),
     };
-    let views = (i.map(|p| view(p, &ins)), view(o, &outs));
+    let last = g.params.len() - 1;
+    let views = (input.map(|_| view(&g.params[last - 1], &ins)), view(&g.params[last], &outs));
     // The fields of an `In` are read once, before the loop, as a `Span`
     // parameter is; those of an `Out` are written at their places.
     let in_struct = views.0.as_ref().and_then(|v| v.struct_ty(&lw.m.tys));
@@ -118,7 +117,7 @@ pub(super) fn gen_process<'b>(
         g.stmts.push(stmt(span, StmtKind::If(bad, panic, Block::default())));
     }
     let mut args = vec![inout(s.clone())];
-    args.extend(params.map(borrow));
+    args.extend(params.cloned().map(borrow));
     expr_stmt(&mut g.stmts, call(fns.ctl, Types::UNIT, span, args));
     // Sample loop: run the slower ticks due, read every input, tick, write every output. Its indices
     // are known in range (S-196): `i` is below the length every channel was
@@ -132,7 +131,7 @@ pub(super) fn gen_process<'b>(
     let words = [("t", FieldOf::Tick), ("t_hi", FieldOf::TickHi)];
     for (name, of) in words.into_iter().take(info.most_time_words()) {
         let t = g.cx.temp(name, Types::U32);
-        body.push(stmt(span, StmtKind::Let(t, sfield(lw, info, &s, of, span)?)));
+        body.push(stmt(span, StmtKind::Let(t, sfield(lw, info, s, of, span)?)));
         time.push(local_expr(&g.cx, t, span));
     }
     // The slower ticks due (S-578, S-1079): a run of the function of each on the state.
@@ -143,7 +142,7 @@ pub(super) fn gen_process<'b>(
         due.push((x, vec![stmt(span, StmtKind::Expr(call_stage(run, span)?))]));
     }
     if !due.is_empty() {
-        drive(due, &sfield(lw, info, &s, FieldOf::Tick, span)?, span, &mut body)?;
+        drive(due, &sfield(lw, info, s, FieldOf::Tick, span)?, span, &mut body)?;
     }
     let mut inputs = Vec::new();
     for (sp, &(ref name, ty)) in ins.into_iter().zip(&sig_inputs) {
@@ -165,7 +164,7 @@ pub(super) fn gen_process<'b>(
     let v = call_stage(StageRun { g: info, f: fns.tick, ret, x, state: s.clone(), time, lets, inputs }, span)?;
     let vl = g.cx.temp("v", shape.out_val);
     body.push(stmt(span, StmtKind::Let(vl, v)));
-    super::phases::advance(lw, info, &s, span, &mut body)?;
+    super::phases::advance(lw, info, s, span, &mut body)?;
     let v_e = local_expr(&g.cx, vl, span);
     for (k, (sp, (_, _, planar))) in outs.into_iter().zip(&shape.outputs).enumerate() {
         let val = if shape.out_is_struct { field(lw, v_e.clone(), k as u32)? } else { v_e.clone() };
@@ -196,7 +195,7 @@ pub(super) fn gen_process_inplace<'b>(
     let Some(fid) = fns.process_inplace else { return Ok(()) };
     let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, Types::UNIT)?;
     let span = g.span;
-    let [s, params @ .., output] = &g.member_params(lw, shape, FlowFn::ProcessInplace)?[..] else {
+    let [s, params @ .., output] = &g.bind_member(lw, shape, FlowFn::ProcessInplace)?[..] else {
         return Err(internal(span, "`process_inplace` with another number of parameters"));
     };
     let outs = signals(lw, output)?;
@@ -223,7 +222,7 @@ pub(super) fn gen_process_inplace<'b>(
     Ok(())
 }
 
-/// `render(cfg, [params], [input], [frames], sample_rate) -> Rendered`
+/// `render([cfg], [params], [input], [frames], sample_rate) -> Rendered`
 /// (interpreter only): `process` on zeroed `Buf`s, whose views it makes.
 pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let out_ty = lw.ty(TyKind::Struct(shape.out_ty));
@@ -231,10 +230,11 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
     let span = g.span;
     // Before `sample_rate` is `input` (views), or the `U32` `frames` of a flow with no `sample` input, as the
     // signature the types stage made reads (§11.6).
-    let [cfg, params @ .., source, sample_rate] = &g.member_params(lw, shape, FlowFn::Render)?[..] else {
+    let [prefix @ .., source, sample_rate] = &g.bind_member(lw, shape, FlowFn::Render)?[..] else {
         return Err(internal(span, "`render` with another number of parameters"));
     };
-    let init = vec![borrow(cfg.clone()), borrow(sample_rate.clone())];
+    let (cfg, params) = prefix.split_at(usize::from(fns.config.is_some()));
+    let init = cfg.iter().chain([sample_rate]).cloned().map(borrow).collect();
     let state_ty = lw.ty(TyKind::Struct(shape.state_ty));
     let st = g.let_("s", call(fns.init, state_ty, span, init));
     let input = (source.ty != Types::U32).then_some(source);

@@ -789,15 +789,17 @@ fn the_records_are_the_headers() {
     for api in &out.unit.flows {
         let h = header(&api.header);
         let sym = &api.symbol;
-        let params = if api.params_fields.is_empty() {
-            assert!(!h.contains(&format!("{sym}_params")));
-            String::new()
-        } else {
-            let fields: String = api.params_fields.iter().map(|f| format!(" {} {};", f.c_type, f.c_name)).collect();
-            assert!(h.contains(&format!("typedef struct {sym}_params {{{fields} }} {sym}_params;")));
-            format!("const {sym}_params* p, ")
+        let input = |ty: &str, arg: &str, fields: &Option<Vec<onsa_backend_c::ApiField>>| {
+            let Some(fields) = fields else {
+                assert!(!h.contains(&format!("{sym}_{ty}")));
+                return String::new();
+            };
+            let fields: String = fields.iter().map(|f| format!(" {} {};", f.c_type, f.name)).collect();
+            assert!(h.contains(&format!("typedef struct {sym}_{ty} {{{fields} }} {sym}_{ty};")));
+            format!("const {sym}_{ty}* {arg}, ")
         };
-        let init_args: String = api.init_args.iter().map(|f| format!("{} {}, ", f.c_type, f.c_name)).collect();
+        let params = input("params", "p", &api.params_fields);
+        let init_args = input("config", "cfg", &api.config_fields);
         let init = format!("int  {sym}_init({sym}* s, void* bulk, {init_args}float sample_rate);");
         let io: String = api
             .process_args
@@ -818,7 +820,7 @@ fn the_records_are_the_headers() {
     let io: Vec<(&str, bool)> = swap.process_args.iter().map(|a| (a.name.as_str(), a.output)).collect();
     assert_eq!(io, [("l", false), ("r", false), ("a", true), ("b", true)]);
     let lin = out.unit.flows.iter().find(|a| a.flow == "s.lin").unwrap();
-    assert_eq!(lin.init_args.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(lin.config_fields.iter().flatten().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
     let f = &out.unit.fns[0];
     assert_eq!((f.fn_.as_str(), f.symbol.as_str(), f.ret.as_deref()), ("s.first", "s_first", Some("float")));
     assert!(header(&f.header).contains("float s_first(const float* xs, uint32_t xs_len);"));

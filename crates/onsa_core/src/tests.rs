@@ -155,18 +155,14 @@ fn text(src: &str) -> String {
     dump(&core(src))
 }
 
-/// The implicit `cfg` of `init` is made before the arguments of its call are
-/// lowered (`item_call`): of a `const` before the flow, which lowers first,
-/// the empty `Config` is before the instance its argument makes.
 #[test]
-fn the_implicit_parameters_of_a_call_are_made_before_its_arguments() {
+fn a_call_in_a_constant_before_the_flow_needs_no_empty_config() {
     let d = text(
         "struct W[T] {\n  v: T,\n}\nfn unwrap(w: W[F32]) -> F32 {\n  w.v\n}\nfn one(s: osc.State) -> U32 {\n  1\n}\n\
          const C: U32 = one(osc.init(unwrap(W { v: 1.0 })))\n\
          pub flow osc(x: F32 at sample) -> F32 at sample {\n  x\n}\npub fn go() -> U32 {\n  C\n}\n",
     );
-    let at = |s: &str| d.find(s).unwrap_or_else(|| panic!("no `{s}`:\n{d}"));
-    assert!(at("type t.osc.Config = struct {}") < at("type t.W__F32 ="), "{d}");
+    assert!(!d.contains("t.osc.Config") && d.contains("type t.W__F32 ="), "{d}");
 }
 
 #[test]
@@ -416,7 +412,7 @@ fn flow_members_are_lowered_when_referenced() {
         "pub flow one(x: F32 at sample) -> F32 at sample {\n  x\n}\n\npub fn mk(sr: F32) -> one.State {\n  one.init(sr)\n}\n",
     );
     assert!(d.contains("type t.one.State = struct { _poisoned: Bool, _initialized: Bool }"), "{d}");
-    assert!(d.contains("fn t.one.init(cfg: t.one.Config, sample_rate: F32) -> t.one.State sret s {"), "{d}");
+    assert!(d.contains("fn t.one.init(sample_rate: F32) -> t.one.State sret s {"), "{d}");
     assert!(d.contains("rt fn t.one.__tick(inout s: t.one.State, x: F32) -> F32 {"), "{d}");
 }
 
@@ -804,10 +800,7 @@ fn resonator_lowers_to_the_five_functions() {
     let store_y2 = pos(&d, "  s.4 = y1");
     assert!(read_y1 < read_y2 && read_y2 < out && out < store_y1 && store_y1 < store_y2, "{d}");
     // init / reset / process / process_inplace / render exist with the §11.6 shapes.
-    assert!(
-        d.contains("fn t.resonator.init(cfg: t.resonator.Config, sample_rate: F32) -> t.resonator.State sret s {"),
-        "{d}"
-    );
+    assert!(d.contains("fn t.resonator.init(sample_rate: F32) -> t.resonator.State sret s {"), "{d}");
     assert!(d.contains("rt fn t.resonator.reset(inout s: t.resonator.State) -> () {\n  s.3 = 0.0:F32\n  s.4 = 0.0:F32\n  s.6 = false\n}"), "{d}");
     assert!(d.contains("rt fn t.resonator.process_inplace("), "{d}");
     assert!(d.contains("t.resonator.process(inout s, params, output, inout output)"), "{d}");
@@ -958,9 +951,9 @@ fn sub_instances_are_wired_per_phase() {
         "{d}"
     );
     // init: sub inits with Config from the Init args; ctl: sub ctls with Params from the Ctl args; tick: sub ticks.
-    // The borrowed `Config` and `Params` go to a `let` each (N6).
-    assert!(d.contains("t.saw.Config = t.saw.Config {}\n  s.0 = t.saw.init(__t@6, sample_rate)"), "{d}");
-    let config = "t.smooth.Config = t.smooth.Config { time: 0.01:F32 }\n  s.1 = t.smooth.init(__t@7, sample_rate)";
+    // Borrowed structs go to a `let` each (N6).
+    assert!(d.contains("s.0 = t.saw.init(sample_rate)"), "{d}");
+    let config = "t.smooth.Config = t.smooth.Config { time: 0.01:F32 }\n  s.1 = t.smooth.init(__t, sample_rate)";
     assert!(d.contains(config), "{d}");
     assert!(d.contains("t.saw.Params = t.saw.Params { f0: p.0 }\n  t.saw.__ctl(inout s.0, __t@5)"), "{d}");
     assert!(d.contains("t.smooth.Params = t.smooth.Params { x: p.1 }\n  t.smooth.__ctl(inout s.1, __t@6)"), "{d}");
@@ -998,8 +991,8 @@ fn par_replicates_state_and_loops() {
     // in the one loop of the body, before the `init` of the call (S-1233).
     assert!(d.contains("type t.uni.saws.__State = struct { saw_0: t.saw.State, _hoist_0: F32 }"), "{d}");
     let field = "for i in 0:U32..4:U32 {\n    s.0[known i].1 = (1.0:F32 + (round.U32.F32(i) * 0.01:F32))\n";
-    // The borrowed `Config` and `Params` go to a `let` each (N6).
-    let init = "    let __t: t.saw.Config = t.saw.Config {}\n    s.0[known i].0 = t.saw.init(__t, sample_rate)";
+    // Borrowed structs go to a `let` each (N6).
+    let init = "    s.0[known i].0 = t.saw.init(sample_rate)";
     assert!(d.contains(&format!("{field}{init}")), "{d}");
     let params = "let __t: t.saw.Params = t.saw.Params { f0: (p.0 * s.0[known i].1) }\n    t.saw.__ctl(inout s.0[known i].0, __t)";
     assert!(d.contains(params), "{d}");

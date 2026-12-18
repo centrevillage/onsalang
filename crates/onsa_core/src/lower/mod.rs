@@ -243,8 +243,6 @@ pub(crate) struct Lowerer<'a> {
     /// Fields of each State until its flow takes them into FlowMeta.
     flow_states: HashMap<DefId, flow::States>,
     pub(crate) flow_fns: HashMap<DefId, flow::FlowFns>,
-    /// The empty `Config` of the flows with none ([`Lowerer::flow_ty`]).
-    implicit_tys: HashMap<(DefId, onsa_sema::def::FlowTy), TypeId>,
     pub(crate) flows_in_progress: HashSet<DefId>,
     /// Of the flows being lowered, the innermost last ([`flow::HoistUses`]).
     pub(crate) hoist_uses: Vec<flow::HoistUses>,
@@ -585,7 +583,6 @@ impl<'a> Lowerer<'a> {
             clock_inits: HashMap::new(),
             flow_states: HashMap::new(),
             flow_fns: HashMap::new(),
-            implicit_tys: HashMap::new(),
             flows_in_progress: HashSet::new(),
             hoist_uses: Vec::new(),
             holes: HashSet::new(),

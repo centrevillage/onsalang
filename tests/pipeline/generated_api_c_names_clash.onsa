@@ -64,6 +64,10 @@ pub flow planar_x_and_x_spans(x: [F32; 2] at sample, x_spans: F32 at sample) -> 
   x[0] + x_spans
 }
 
+// A name of `init` is a field of the config (`generated_api_c_init_names_clash.onsa`), so the one report of the flow is for the name `p` of `sample`.
+@export
+pub flow in_p_beside_init(bulk: F32 at init, p: F32 at sample) -> F32 at sample { p * bulk }   //~ E0200 [host]
+
 // Controls: the names are not the names of the C.
 @export
 pub flow ok_swap(a: F32 at sample, b: F32 at sample) -> Stereo at sample {

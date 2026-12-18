@@ -6,14 +6,13 @@ use super::*;
 use crate::effects::steady;
 use onsa_sema::flow::EventFrom;
 
-/// `init(cfg, sample_rate) -> State`.
+/// `init([cfg], sample_rate) -> State`.
 pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let state_ty = lw.ty(TyKind::Struct(shape.state_ty));
     let mut g = Gen::new(lw, shape, info, ClockStage::Init, state_ty)?;
-    let [cfg, sr] = &g.member_params(lw, shape, FlowFn::Init)?[..] else {
+    let [cfg @ .., sr] = &g.bind_member(lw, shape, FlowFn::Init)?[..] else {
         return Err(internal(g.span, "`init` with another number of parameters"));
     };
-    let (cfg, sr) = (cfg.clone(), sr.clone());
     // The local of the result, written field by field, with no `let`
     // (`ResultBy::Fields`, D-03): of the fields `Later`, not at all.
     let s = g.temp("s", state_ty);
@@ -28,7 +27,9 @@ pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b Fl
     restart(lw, &mut g.cx, &mut g.stmts, &s)?;
     let nodes: Vec<NodeId> = info.top().collect();
     each_node(lw, &mut g.cx, &mut g.stmts, &nodes, &s, &mut node_flags)?;
-    g.inputs_from(lw, shape, info, &cfg, &s)?;
+    if let [cfg] = cfg {
+        g.inputs_from(lw, shape, info, cfg, &s)?;
+    }
     g.state_overrides(lw, info, &s)?;
     g.stage_lets(lw, info, &s)?;
     end(lw, &mut g, info, &s)?;
@@ -151,8 +152,10 @@ pub(super) fn own_stage(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id
         return Ok(());
     }
     let sr = super::child_rate(&cx.flow.as_ref().expect("flow context").now.sample_rate, n, span, &lw.m.tys)?;
-    let config = arg(lw, sub.config);
-    let c = call(sub.init, lw.ty(TyKind::Struct(sub.state)), span, vec![borrow(config), borrow(sr)]);
+    let mut args = Vec::new();
+    args.extend(sub.config.map(|ty| borrow(arg(lw, ty))));
+    args.push(borrow(sr));
+    let c = call(sub.init, lw.ty(TyKind::Struct(sub.state)), span, args);
     assign(out, &st, c)
 }
 
@@ -199,7 +202,7 @@ fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Fiel
 pub(super) fn gen_reset<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let mut g = Gen::new(lw, shape, info, ClockStage::Init, Types::UNIT)?;
     let span = g.span;
-    let [s] = &g.member_params(lw, shape, FlowFn::Reset)?[..] else {
+    let [s] = &g.bind_member(lw, shape, FlowFn::Reset)?[..] else {
         return Err(internal(span, "`reset` with another number of parameters"));
     };
     let s = s.clone();

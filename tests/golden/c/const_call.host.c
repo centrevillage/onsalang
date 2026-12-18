@@ -11,8 +11,6 @@
 /* ---- types ---- */
 struct const_call_scaled { bool onsa_poisoned; bool onsa_initialized; };
 typedef struct const_call_scaled const_call__scaled__State;
-struct const_call__scaled__Config { uint8_t onsa_empty; };
-typedef struct const_call__scaled__Config const_call__scaled__Config;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
 ONSA_STATIC_ASSERT(sizeof(const_call__scaled__State) == CONST_CALL_SCALED_SIZE, "CONST_CALL_SCALED fast region size (spec §12.4)");
@@ -26,7 +24,7 @@ static const float const_call__HALF = 0.5f;
 /* ---- functions ---- */
 ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s);
 ONSA_INLINE float const_call__scaled____tick(const_call__scaled__State* s, float x);
-ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, const const_call__scaled__Config* cfg, float sample_rate);
+ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, float sample_rate);
 ONSA_INLINE void const_call__scaled__reset(const_call__scaled__State* s);
 ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa_span_f32 input, onsa_span_f32 output);
 
@@ -40,8 +38,7 @@ ONSA_INLINE float const_call__scaled____tick(const_call__scaled__State* s, float
   return onsa__out;
 }
 
-ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, const const_call__scaled__Config* cfg, float sample_rate) {
-  (void)cfg;
+ONSA_INLINE void const_call__scaled__init(const_call__scaled__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_poisoned = false;
@@ -68,10 +65,8 @@ ONSA_INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa_
 
 /* ---- export: const_call.scaled ---- */
 int const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate) {
-  const_call__scaled__Config cfg;
-  memset(&cfg, 0, sizeof cfg);
   (void)bulk;
-  const_call__scaled__init(s, &cfg, sample_rate);
+  const_call__scaled__init(s, sample_rate);
   return 0;
 }
 

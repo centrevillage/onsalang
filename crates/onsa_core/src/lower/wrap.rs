@@ -15,8 +15,6 @@ use crate::prim::Prim;
 pub(crate) enum Wrapped {
     /// `T.default` of a type of no declaration (§6.3, F3): of the type.
     Default(CTy),
-    /// A member a flow generates, of parameters in Core alone (§11.6, F2).
-    Implicit(FnId),
     /// A variant of a payload (§4.4): of the type of the value and its tag.
     Ctor(CTy, u32),
     /// A `target` declaration of std (§6.1): of its primitive and the type.
@@ -64,7 +62,6 @@ impl Lowerer<'_> {
         };
         let name = match &key {
             Wrapped::Default(t) => format!("default.{}", self.mangle(*t)),
-            Wrapped::Implicit(g) => format!("value.{}", self.m.fn_(*g).name),
             Wrapped::Ctor(_, tag) => format!("ctor.{}.{tag}", self.mangle(sig.ret)),
             Wrapped::Prim(p, _) => {
                 let tys = sig.params.iter().map(|&(_, t)| t).chain([sig.ret]);

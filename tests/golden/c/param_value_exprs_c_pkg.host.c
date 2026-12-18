@@ -12,15 +12,11 @@
 struct pve_gain { float level; bool onsa_out___hoist_0; bool onsa_poisoned; bool onsa_initialized; };
 typedef struct pve_gain main__gain__State;
 typedef pve_gain_params main__gain__Params;
-struct main__gain__Config { uint8_t onsa_empty; };
-typedef struct main__gain__Config main__gain__Config;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
 struct pve_wide { double level; bool onsa_poisoned; bool onsa_initialized; };
 typedef struct pve_wide main__wide__State;
 typedef pve_wide_params main__wide__Params;
-struct main__wide__Config { uint8_t onsa_empty; };
-typedef struct main__wide__Config main__wide__Config;
 ONSA_DEFINE_SPAN(f64, double)
 ONSA_DEFINE_SPAN_ADD_F64(f64)
 ONSA_STATIC_ASSERT(sizeof(main__gain__State) == PVE_GAIN_SIZE, "PVE_GAIN fast region size (spec §12.4)");
@@ -35,13 +31,13 @@ ONSA_STATIC_ASSERT(offsetof(main__wide__State, onsa_initialized) == 9, "PVE_WIDE
 /* ---- functions ---- */
 ONSA_INLINE void main__gain____ctl(main__gain__State* s, const main__gain__Params* p);
 ONSA_INLINE float main__gain____tick(main__gain__State* s, float x);
-ONSA_INLINE void main__gain__init(main__gain__State* out, const main__gain__Config* cfg, float sample_rate);
+ONSA_INLINE void main__gain__init(main__gain__State* out, float sample_rate);
 ONSA_INLINE void main__gain__reset(main__gain__State* s);
 ONSA_INLINE void main__gain__process(main__gain__State* s, const main__gain__Params* params, onsa_span_f32 input, onsa_span_f32 output);
 ONSA_INLINE void main__gain____params_default(main__gain__Params* out);
 ONSA_INLINE void main__wide____ctl(main__wide__State* s, const main__wide__Params* p);
 ONSA_INLINE double main__wide____tick(main__wide__State* s, double x);
-ONSA_INLINE void main__wide__init(main__wide__State* out, const main__wide__Config* cfg, float sample_rate);
+ONSA_INLINE void main__wide__init(main__wide__State* out, float sample_rate);
 ONSA_INLINE void main__wide__reset(main__wide__State* s);
 ONSA_INLINE void main__wide__process(main__wide__State* s, const main__wide__Params* params, onsa_span_f64 input, onsa_span_f64 output);
 ONSA_INLINE void main__wide____params_default(main__wide__Params* out);
@@ -62,8 +58,7 @@ ONSA_INLINE float main__gain____tick(main__gain__State* s, float x) {
   return onsa__out;
 }
 
-ONSA_INLINE void main__gain__init(main__gain__State* out, const main__gain__Config* cfg, float sample_rate) {
-  (void)cfg;
+ONSA_INLINE void main__gain__init(main__gain__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_poisoned = false;
@@ -102,8 +97,7 @@ ONSA_INLINE double main__wide____tick(main__wide__State* s, double x) {
   return onsa__out;
 }
 
-ONSA_INLINE void main__wide__init(main__wide__State* out, const main__wide__Config* cfg, float sample_rate) {
-  (void)cfg;
+ONSA_INLINE void main__wide__init(main__wide__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_poisoned = false;
@@ -134,10 +128,8 @@ ONSA_INLINE void main__wide____params_default(main__wide__Params* out) {
 
 /* ---- export: main.gain ---- */
 int pve_gain_init(pve_gain* s, void* bulk, float sample_rate) {
-  main__gain__Config cfg;
-  memset(&cfg, 0, sizeof cfg);
   (void)bulk;
-  main__gain__init(s, &cfg, sample_rate);
+  main__gain__init(s, sample_rate);
   return 0;
 }
 
@@ -172,10 +164,8 @@ const onsa_param_info pve_gain_param_info[2] = {
 
 /* ---- export: main.wide ---- */
 int pve_wide_init(pve_wide* s, void* bulk, float sample_rate) {
-  main__wide__Config cfg;
-  memset(&cfg, 0, sizeof cfg);
   (void)bulk;
-  main__wide__init(s, &cfg, sample_rate);
+  main__wide__init(s, sample_rate);
   return 0;
 }
 

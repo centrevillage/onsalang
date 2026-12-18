@@ -56,7 +56,7 @@ pub(crate) struct Cx<'m> {
     pub consts_named: BTreeSet<ConstId>,
     pub facts: onsa_core::values::ValueFacts,
     pub plan: &'m ExportPlan,
-    /// Params struct types of exported flows: typedef'd from the header.
+    /// Config and Params struct types of exported flows: typedef'd from the header.
     pub header_params: HashMap<TypeId, String>,
     /// The guarded twins of the functions a `poison` wrapper calls (R-167).
     pub guarded_names: HashMap<FnId, String>,
@@ -95,9 +95,16 @@ impl<'m> Cx<'m> {
         }
     }
 
+    fn field_ident(&self, id: TypeId, name: &str) -> String {
+        if self.header_params.contains_key(&id) { name.to_owned() } else { ident(name) }
+    }
+
     /// The C name of the field `k` of the struct `id`.
     pub fn field_name(&self, id: TypeId, k: u32) -> R<String> {
-        self.fields(id).get(k as usize).map(|(n, _)| ident(n)).ok_or_else(|| internal("a field out of range"))
+        self.fields(id)
+            .get(k as usize)
+            .map(|(n, _)| self.field_ident(id, n))
+            .ok_or_else(|| internal("a field out of range"))
     }
 
     pub fn variants(&self, id: TypeId) -> &'m [(String, Vec<CTy>)] {

@@ -1,9 +1,7 @@
 type unison.unison.State = struct { saws: [unison.unison.saws.__State; 4], _poisoned: Bool, _initialized: Bool }
-type unison.unison.Config = struct {}
 type unison.unison.Params = struct { f0: F32, detune: F32 }
 type unison.unison.Rendered = struct { out: Buf[F32] }
 type unison.saw.State = struct { _sample_rate: F32, phase.prev_0: F32, phase._hoist_0: F32, _poisoned: Bool, _initialized: Bool }
-type unison.saw.Config = struct {}
 type unison.saw.Params = struct { f0: F32 }
 type unison.saw.Rendered = struct { out: Buf[F32] }
 type unison.unison.saws.__State = struct { saw_0: unison.saw.State, _hoist_0: F32 }
@@ -19,7 +17,7 @@ rt fn unison.saw.__tick(inout s: unison.saw.State) -> F32 {
   s.1 = phase
   __out
 }
-fn unison.saw.init(cfg: unison.saw.Config, sample_rate: F32) -> unison.saw.State sret s {
+fn unison.saw.init(sample_rate: F32) -> unison.saw.State sret s {
   s.0 = sample_rate
   s.1 = 0.0:F32
   s.3 = false
@@ -38,8 +36,8 @@ rt fn unison.saw.process(inout s: unison.saw.State, params: unison.saw.Params, i
     output[known i] = v
   }
 }
-fn unison.saw.render(cfg: unison.saw.Config, params: unison.saw.Params, frames: U32, sample_rate: F32) -> unison.saw.Rendered sret {
-  let s: unison.saw.State = unison.saw.init(cfg, sample_rate)
+fn unison.saw.render(params: unison.saw.Params, frames: U32, sample_rate: F32) -> unison.saw.Rendered sret {
+  let s: unison.saw.State = unison.saw.init(sample_rate)
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   unison.saw.process(inout s, params, inout span(out))
@@ -62,11 +60,10 @@ rt fn unison.unison.__tick(inout s: unison.unison.State) -> F32 {
   let __out: F32 = (std.math.sum__F32__4(saws@2) * 0.25:F32)
   __out
 }
-fn unison.unison.init(cfg: unison.unison.Config, sample_rate: F32) -> unison.unison.State sret s {
+fn unison.unison.init(sample_rate: F32) -> unison.unison.State sret s {
   for i in 0:U32..4:U32 {
     s.0[known i].1 = unison.spread(i, const unison.UNISON)
-    let __t: unison.saw.Config = unison.saw.Config {}
-    s.0[known i].0 = unison.saw.init(__t, sample_rate)
+    s.0[known i].0 = unison.saw.init(sample_rate)
   }
   s.1 = false
   s.2 = true
@@ -86,8 +83,8 @@ rt fn unison.unison.process(inout s: unison.unison.State, params: unison.unison.
     output[known i@8] = v
   }
 }
-fn unison.unison.render(cfg: unison.unison.Config, params: unison.unison.Params, frames: U32, sample_rate: F32) -> unison.unison.Rendered sret {
-  let s: unison.unison.State = unison.unison.init(cfg, sample_rate)
+fn unison.unison.render(params: unison.unison.Params, frames: U32, sample_rate: F32) -> unison.unison.Rendered sret {
+  let s: unison.unison.State = unison.unison.init(sample_rate)
   let n: U32 = frames
   let out: Buf[F32] = buf.zeroed(n)
   unison.unison.process(inout s, params, inout span(out))

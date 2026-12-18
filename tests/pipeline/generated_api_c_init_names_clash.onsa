@@ -23,13 +23,10 @@
 // [test]
 // spec = ["§11.6", "§14.2", "§18.1"]
 
-// W7-12 U3b, S-30, R-15, §11.6, §14.2, §18.1: the C that the compiler writes for an exported flow (§14.2) has, beside `<p>_process` (`generated_api_c_names_clash.onsa`), the function
-// `<p>_init` (the state `s`, the area `bulk`, the inputs of `init`, the sample rate) and, for a target that provides `Alloc`, `<p>_new` (the inputs of `init` and the sample rate, and the
-// locals of its wrapper). An input of `init` named `s`, `bulk` or `cfg` has the name of an argument or of a local of them, and the C of such a flow does not compile. The names of the C API of such
-// a flow are decided in W10-03 (R-15). Until then the build of the target stops with E0200 at the flow (the heading), one report for each flow, as it does for the names of `process`, and
-// this holds for the target that provides `Alloc` (`host`, which has `_new`) and the one that does not (`bare`). The flows with no such name build (the controls at the end of the file): the
-// names `p`, `q`, `frames` and `x_spans` are names in `<p>_process` and not in `<p>_init`, and an input of `block` is a field of the struct of the parameters and not an argument. The check has
-// nothing to report: the E0200 is of the target. The `sample_rate` is the name of the flow itself (E0304) and `memory.bulk` is no E0200 of this file.
+// W10-02 U2b/t, S-112, R-140, §14.2 (was W7-12 U3b, S-30, R-15): the inputs of `init` are the fields of `<p>_config`, and `<p>_init` and `<p>_new` take `const <p>_config* cfg`, so an input of `init`
+// named `s`, `bulk` or `cfg` (the names of the state, of the area of bulk and of the config in the function) is a field and clashes with nothing: these flows build, for the target that provides `Alloc`
+// (`host`, which has `_new`) and for the one that does not (`bare`). The names of `process` are another's (`generated_api_c_names_clash.onsa`, W10-03). The `sample_rate` is the name of the flow
+// itself (E0304) and `memory.bulk` is no E0200 of this file.
 
 pub struct Stereo {
   l: F32,
@@ -37,53 +34,48 @@ pub struct Stereo {
 }
 
 @export
-pub flow init_s(s: F32 at init, x: F32 at sample) -> F32 at sample {   //~ E0200 [host, bare]
+pub flow init_s(s: F32 at init, x: F32 at sample) -> F32 at sample {
   x + s
 }
 
 @export
-pub flow init_bulk(bulk: F32 at init, x: F32 at sample) -> F32 at sample {   //~ E0200 [host, bare]
+pub flow init_bulk(bulk: F32 at init, x: F32 at sample) -> F32 at sample {
   x + bulk
 }
 
 @export
-pub flow init_cfg(cfg: F32 at init, x: F32 at sample) -> F32 at sample {   //~ E0200 [host, bare]
+pub flow init_cfg(cfg: F32 at init, x: F32 at sample) -> F32 at sample {
   x + cfg
 }
 
 // The name is the second of the inputs of `init`.
 @export
-pub flow init_second(a: F32 at init, bulk: F32 at init, x: F32 at sample) -> F32 at sample {   //~ E0200 [host, bare]
+pub flow init_second(a: F32 at init, bulk: F32 at init, x: F32 at sample) -> F32 at sample {
   x * a + bulk
 }
 
 // No input of `sample`: the flow is a source.
 @export
-pub flow source_cfg(cfg: F32 at init) -> F32 at sample {   //~ E0200 [host, bare]
+pub flow source_cfg(cfg: F32 at init) -> F32 at sample {
   cfg
 }
 
 // A parameter of `block` and a struct for the output beside it.
 @export
-pub flow init_s_stereo(s: F32 at init, a: F32 at sample, b: F32 at sample, @param(default: 0.5) k: F32 at block) -> Stereo at sample {   //~ E0200 [host, bare]
+pub flow init_s_stereo(s: F32 at init, a: F32 at sample, b: F32 at sample, @param(default: 0.5) k: F32 at block) -> Stereo at sample {
   Stereo { l: a * k + s, r: b }
 }
 
 // A state beside it.
 @export
-pub flow init_cfg_state(cfg: F32 at init, x: F32 at sample) -> F32 at sample {   //~ E0200 [host, bare]
+pub flow init_cfg_state(cfg: F32 at init, x: F32 at sample) -> F32 at sample {
   prev~(x) * cfg
 }
 
 // Two of the names in one flow, and a name of `init` and a name of `process` in one flow: one report for the flow (the heading).
 @export
-pub flow init_two_names(s: F32 at init, cfg: F32 at init, x: F32 at sample) -> F32 at sample {   //~ E0200 [host, bare]
+pub flow init_two_names(s: F32 at init, cfg: F32 at init, x: F32 at sample) -> F32 at sample {
   x * s + cfg
-}
-
-@export
-pub flow init_and_process_names(bulk: F32 at init, p: F32 at sample) -> F32 at sample {   //~ E0200 [host, bare]
-  p * bulk
 }
 
 // Controls: the names of `process` are not names in `_init` and in `_new`.

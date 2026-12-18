@@ -229,13 +229,6 @@ impl Owners {
             generated.extend(fl.fns.generated());
             inits.insert(fl.fns.init);
         }
-        // With an implicit config the value of init is a shared wrapper.
-        // Report each reached reference, never the wrapper's first-use span.
-        for (i, f) in m.fns.iter().enumerate() {
-            if f.wrapper && states.contains(&f.ret) {
-                inits.insert(FnId(i as u32));
-            }
-        }
         inits.retain(|&g| bulk[m.fn_(g).ret.index()].is_some());
         // §15.2: a reference can come from an evaluated constant. Inspect
         // the value read by the build, not its initializer.

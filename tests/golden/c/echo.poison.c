@@ -14,8 +14,6 @@ typedef struct onsa_arr_f32_96001 { float a[96001]; } onsa_arr_f32_96001;
 struct echo_echo { float onsa_sample_rate; float feedback; float d; onsa_arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; bool onsa_poisoned; bool onsa_initialized; };
 typedef struct echo_echo echo__echo__State;
 typedef echo_echo_params echo__echo__Params;
-struct echo__echo__Config { uint8_t onsa_empty; };
-typedef struct echo__echo__Config echo__echo__Config;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
 ONSA_STATIC_ASSERT(sizeof(echo__echo__State) == ECHO_ECHO_SIZE, "ECHO_ECHO fast region size (spec §12.4)");
@@ -26,7 +24,7 @@ ONSA_STATIC_ASSERT(offsetof(echo__echo__State, onsa_initialized) == 384021, "ECH
 /* ---- functions ---- */
 ONSA_INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p);
 ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x);
-ONSA_INLINE void echo__echo__init(echo__echo__State* out, const echo__echo__Config* cfg, float sample_rate);
+ONSA_INLINE void echo__echo__init(echo__echo__State* out, float sample_rate);
 ONSA_INLINE void echo__echo__reset(echo__echo__State* s);
 ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output);
 ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out);
@@ -63,8 +61,7 @@ ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   return onsa__out;
 }
 
-ONSA_INLINE void echo__echo__init(echo__echo__State* out, const echo__echo__Config* cfg, float sample_rate) {
-  (void)cfg;
+ONSA_INLINE void echo__echo__init(echo__echo__State* out, float sample_rate) {
   memset(&(*out), 0, sizeof (*out));
   out->onsa_sample_rate = sample_rate;
   {
@@ -104,7 +101,7 @@ ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out) {
 }
 
 /* ---- called after the setjmp of a wrapper, never inlined there (R-167) ---- */
-static ONSA_NOINLINE ONSA_UNUSED void echo__echo__init__guarded(echo__echo__State* out, const echo__echo__Config* cfg, float sample_rate) { echo__echo__init(out, cfg, sample_rate); }
+static ONSA_NOINLINE ONSA_UNUSED void echo__echo__init__guarded(echo__echo__State* out, float sample_rate) { echo__echo__init(out, sample_rate); }
 static ONSA_NOINLINE ONSA_UNUSED void echo__echo__process__guarded(echo__echo__State* s, const echo__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output) { echo__echo__process(s, params, input, output); }
 
 /* ---- panic = "poison": the last exported function call panicked (spec §9.2) ---- */
@@ -113,8 +110,6 @@ int echo_take_panic(void) { int p = onsa_last_panic; onsa_last_panic = 0; return
 
 /* ---- export: echo.echo ---- */
 int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
-  echo__echo__Config cfg;
-  memset(&cfg, 0, sizeof cfg);
   (void)bulk;
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
@@ -124,7 +119,7 @@ int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
     return 1;
   }
   onsa_current_jmp = &onsa_jb;
-  echo__echo__init__guarded(s, &cfg, sample_rate);
+  echo__echo__init__guarded(s, sample_rate);
   onsa_current_jmp = onsa_prev;
   return 0;
 }

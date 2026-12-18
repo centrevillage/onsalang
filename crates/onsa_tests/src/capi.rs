@@ -5,14 +5,13 @@
 //!
 //! The names come from what the C backend recorded ([`FlowApi`], [`FnApi`],
 //! plan D-15); this module only knows how this version passes them. When the
-//! API changes (W10-02: `init` takes a `const <p>_config*`; W10-03: `In` /
-//! `Out`, the status of an exported function, NULL `bulk` / `cfg`), this
+//! API changes (W10-03: `In` / `Out`, the status of an exported function), this
 //! module is what changes: the steps of the cases and the comparisons do not.
 //!
 //! This version:
 //!
 //! ```text
-//! int  <p>_init(<p>* s, void* bulk, <the Init inputs by value>, float sample_rate);
+//! int  <p>_init(<p>* s, void* bulk, [const <p>_config* cfg,] float sample_rate);
 //! void <p>_reset(<p>* s);
 //! int  <p>_process(<p>* s, [const <p>_params* p,] <a pointer per input>, <a pointer per output>, uint32_t frames);
 //! T    <f>(<args>);   int <prefix>take_panic(void);   /* panic = "poison" */
@@ -23,7 +22,7 @@ use onsa_core::export::{ApiName::*, name};
 
 /// The `init` inputs of an `init` call.
 pub enum Cfg<'a> {
-    /// The C expression of each input ([`FlowApi::init_args`]).
+    /// The C expression of each input ([`FlowApi::config_fields`]).
     Values(&'a dyn Fn(&ApiField) -> String),
     /// A NULL `cfg` (spec §14.2).
     Null,
@@ -59,21 +58,28 @@ pub fn state_type(api: &FlowApi) -> String {
 
 /// The C type of the `block` inputs.
 pub fn params_type(api: &FlowApi) -> Option<String> {
-    (!api.params_fields.is_empty()).then(|| name(&api.symbol, Params))
+    api.params_fields.as_ref().map(|_| name(&api.symbol, Params))
 }
 
-/// The expression of an `init` call (its status, an `int`).
-pub fn init(api: &FlowApi, s: &str, bulk: &str, cfg: Cfg<'_>, sample_rate: &str) -> Result<String, Unsupported> {
+/// Declare the config when needed and return the expression of an `init` call (its status, an `int`).
+pub fn init(
+    out: &mut String,
+    api: &FlowApi,
+    s: &str,
+    bulk: &str,
+    cfg: Cfg<'_>,
+    sample_rate: &str,
+) -> Result<String, Unsupported> {
     let mut args = vec![s.to_string(), bulk.to_string()];
-    match cfg {
-        Cfg::Values(value) => args.extend(api.init_args.iter().map(value)),
-        Cfg::Null => {
-            return Err(Unsupported(
-                "this version's `init` takes the `init` inputs by value: there is no `cfg` pointer to pass NULL \
-                 (W10-02, W10-03)"
-                    .into(),
-            ));
+    match (&api.config_fields, cfg) {
+        (Some(fields), Cfg::Values(value)) => {
+            let values: Vec<_> = fields.iter().map(|f| format!(".{} = {}", f.c_name, value(f))).collect();
+            out.push_str(&format!("  {} cfg = {{ {} }};\n", name(&api.symbol, Config), values.join(", ")));
+            args.push("&cfg".into());
         }
+        (Some(_), Cfg::Null) => args.push("NULL".into()),
+        (None, Cfg::Values(_)) => {}
+        (None, Cfg::Null) => return Err(Unsupported("a flow without `init` inputs has no `cfg` pointer".into())),
     }
     args.push(sample_rate.to_string());
     Ok(format!("{}({})", name(&api.symbol, Init), args.join(", ")))
@@ -90,7 +96,7 @@ pub fn reset(api: &FlowApi, s: &str) -> String {
 /// or `NULL`.
 pub fn process(api: &FlowApi, s: &str, params: &str, io: &dyn Fn(&IoArg) -> String, frames: &str) -> String {
     let mut args = vec![s.to_string()];
-    if !api.params_fields.is_empty() {
+    if api.params_fields.is_some() {
         args.push(params.to_string());
     }
     args.extend(api.process_args.iter().map(io));

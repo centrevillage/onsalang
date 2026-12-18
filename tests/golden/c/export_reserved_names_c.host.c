@@ -11,8 +11,6 @@
 /* ---- types ---- */
 struct ern_register { bool onsa_poisoned; bool onsa_initialized; };
 typedef struct ern_register export_reserved_names_c__register__State;
-struct export_reserved_names_c__register__Config { uint8_t onsa_empty; };
-typedef struct export_reserved_names_c__register__Config export_reserved_names_c__register__Config;
 ONSA_DEFINE_SPAN(f32, float)
 ONSA_DEFINE_SPAN_ADD_F32(f32)
 ONSA_STATIC_ASSERT(sizeof(export_reserved_names_c__register__State) == ERN_REGISTER_SIZE, "ERN_REGISTER fast region size (spec §12.4)");
@@ -25,7 +23,7 @@ ONSA_INLINE uint32_t export_reserved_names_c__double(uint32_t a);
 ONSA_INLINE uint32_t export_reserved_names_c__case(uint32_t a, uint32_t b);
 ONSA_INLINE void export_reserved_names_c__register____ctl(export_reserved_names_c__register__State* s);
 ONSA_INLINE float export_reserved_names_c__register____tick(export_reserved_names_c__register__State* s, float x);
-ONSA_INLINE void export_reserved_names_c__register__init(export_reserved_names_c__register__State* out, const export_reserved_names_c__register__Config* cfg, float sample_rate);
+ONSA_INLINE void export_reserved_names_c__register__init(export_reserved_names_c__register__State* out, float sample_rate);
 ONSA_INLINE void export_reserved_names_c__register__reset(export_reserved_names_c__register__State* s);
 ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_names_c__register__State* s, onsa_span_f32 input, onsa_span_f32 output);
 
@@ -47,8 +45,7 @@ ONSA_INLINE float export_reserved_names_c__register____tick(export_reserved_name
   return onsa__out;
 }
 
-ONSA_INLINE void export_reserved_names_c__register__init(export_reserved_names_c__register__State* out, const export_reserved_names_c__register__Config* cfg, float sample_rate) {
-  (void)cfg;
+ONSA_INLINE void export_reserved_names_c__register__init(export_reserved_names_c__register__State* out, float sample_rate) {
   (void)sample_rate;
   memset(&(*out), 0, sizeof (*out));
   out->onsa_poisoned = false;
@@ -76,7 +73,7 @@ ONSA_INLINE void export_reserved_names_c__register__process(export_reserved_name
 /* ---- called after the setjmp of a wrapper, never inlined there (R-167) ---- */
 static ONSA_NOINLINE ONSA_UNUSED uint32_t export_reserved_names_c__double__guarded(uint32_t a) { return export_reserved_names_c__double(a); }
 static ONSA_NOINLINE ONSA_UNUSED uint32_t export_reserved_names_c__case__guarded(uint32_t a, uint32_t b) { return export_reserved_names_c__case(a, b); }
-static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__init__guarded(export_reserved_names_c__register__State* out, const export_reserved_names_c__register__Config* cfg, float sample_rate) { export_reserved_names_c__register__init(out, cfg, sample_rate); }
+static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__init__guarded(export_reserved_names_c__register__State* out, float sample_rate) { export_reserved_names_c__register__init(out, sample_rate); }
 static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__process__guarded(export_reserved_names_c__register__State* s, onsa_span_f32 input, onsa_span_f32 output) { export_reserved_names_c__register__process(s, input, output); }
 
 /* ---- panic = "poison": the last exported function call panicked (spec §9.2) ---- */
@@ -85,8 +82,6 @@ int ern_take_panic(void) { int p = onsa_last_panic; onsa_last_panic = 0; return 
 
 /* ---- export: export_reserved_names_c.register ---- */
 int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
-  export_reserved_names_c__register__Config cfg;
-  memset(&cfg, 0, sizeof cfg);
   (void)bulk;
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
@@ -96,7 +91,7 @@ int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
     return 1;
   }
   onsa_current_jmp = &onsa_jb;
-  export_reserved_names_c__register__init__guarded(s, &cfg, sample_rate);
+  export_reserved_names_c__register__init__guarded(s, sample_rate);
   onsa_current_jmp = onsa_prev;
   return 0;
 }

@@ -195,11 +195,10 @@ pub struct FlowApi {
     pub symbol: String,
     /// The package header (`vc_voice.h`).
     pub header: String,
-    /// The `Init` inputs `<symbol>_init` takes after `s` and `bulk`, by value
-    /// and in order (this version; spec §14.2 passes a `const <p>_config*`, W10-02).
-    pub init_args: Vec<ApiField>,
-    /// The fields of `<symbol>_params`, in order.
-    pub params_fields: Vec<ApiField>,
+    /// The fields of `<symbol>_config`, in order, when present.
+    pub config_fields: Option<Vec<ApiField>>,
+    /// The fields of `<symbol>_params`, in order, when present.
+    pub params_fields: Option<Vec<ApiField>>,
     /// The `sample` inputs and outputs `<symbol>_process` takes after `s` and
     /// `params`, in order (this version: one argument each; spec §11.6 groups
     /// two or more in `In` / `Out`, W10-03).

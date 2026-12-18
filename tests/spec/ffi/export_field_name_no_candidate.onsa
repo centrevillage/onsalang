@@ -1,0 +1,28 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§2.3", "§18.1"]
+// fixes = 0
+
+// W10-02 U2b/t, S-1386 (spec §2.3): no candidate where the name with a `_` at its end is already an input of the flow, and for the field of the struct of the output (the position is the type that the flow writes).
+@export
+pub flow clash(new: F32 at init, new_: F32 at init, x: F32 at sample) -> F32 at sample { x * new + new_ } //~ E0320 @16
+@export
+pub flow clash_kinds(@param(min: 0.0, max: 1.0, default: 0.5) class: F32 at block, class_: F32 at sample) -> F32 at sample { class_ * class } //~ E0320 @63
+
+pub struct Taken {
+  class: F32,
+  y: F32,
+}
+@export
+pub flow fields(x: F32 at sample) -> Taken at sample { Taken { class: x, y: x } } //~ E0320 @38
+
+// Check past the first input and the first output field.
+@export
+pub flow later(new_: F32 at sample, new: F32 at sample) -> F32 at sample { new_ + new } //~ E0320 @37
+
+pub struct Mixed {
+  ok: F32,
+  and: F32,
+}
+@export
+pub flow mixed(x: F32 at sample) -> Mixed at sample { Mixed { ok: x, and: x } } //~ E0320 @37
