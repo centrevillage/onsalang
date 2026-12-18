@@ -5,7 +5,7 @@
 
 // S-614 (W5-12 U2, C1; a reading that is derived, not written in the spec): the field of a generic struct whose type is `FixedStr[N]` gives the literal the expected type
 // `FixedStr[N]` with the `N` of the struct. When the struct is annotated (`Label[8]`) the literal has the capacity 8. When it is not decided (`let m = Label { name: "warm" }`,
-// and an argument of a function whose parameter is `Label[N]`) the length of the literal is `N` (§4.2: "`N` が決まっていなければリテラルの長さを `N` にする"). The case is in a file
+// and an argument of a function whose parameter is `Label[N]`) the length of the literal is `N` (§4.2: "容量が決まっていなければ（待っている等式があるだけの形を含む）、リテラルの長さを容量とし、式の容量は §4.5 の等式として解く"). The case is in a file
 // of its own because the spec says the rule for the type `FixedStr[N]` and not for a struct that holds one.
 
 use std.text.FixedStr

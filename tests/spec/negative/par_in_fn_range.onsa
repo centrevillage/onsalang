@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§7", "§11.5", "§4.5", "§18.1"]
 
-// W8-12 U1/t, S-1177 (§7: "範囲と N の規則（端は定数式、空の範囲は E0808）は flow の `par` と同じである（§11.5）"; §11.5: "`a` と `b` は定数式（§4.5。でなければ E0417）で、範囲は空であって
+// W8-12 U1/t, S-1177 (§7: "範囲の規則（端は定数式、空の範囲は E0808）は flow の `par` と同じで（§11.5）"; §11.5: "`a` と `b` は定数式（§4.5。でなければ E0417）で、範囲は空であって
 // はならない（`a ..< b` は `a < b`、`a ..= b` は `a <= b` を要し、空の範囲は E0808）"). The range of a `par` in an `fn`, a `test` and an anonymous function: an empty range (an end that
 // equals the start for `..<`, an end that is below the start for either, an end that is a constant name that makes the range empty) is E0808, and an end that is
 // not a constant expression (a parameter, a `let` of the function, a call, an expression that holds one) is E0417; an end that is negative or not an integer is E0401 as for the length of an array (§4.5:

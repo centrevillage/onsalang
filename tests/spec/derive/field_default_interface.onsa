@@ -3,7 +3,7 @@
 // spec = ["§4.4", "§18.2", "§6.6"]
 // golden = ["interface"]
 
-// W5-22 U3/t, W9-14 D3/t, S-697, S-920 (spec §18.2: `onsa interface` writes "struct のフィールドの既定値(§4.4)"; "並べる struct の `priv` のフィールドは `priv` の語を付けて出す"; "型パラメータか const パラメータを持つ struct の既定値は値を出さない").
+// W5-22 U3/t, W9-14 D3/t, S-697, S-920 (spec §18.2: `onsa interface` writes "struct のフィールドの既定値（§4.4。出さない値は `const` と同じで、型パラメータか const パラメータを持つ struct の既定値も出さない）"; "並べる struct の `priv` のフィールドは `priv` の語を付けて出す").
 // The default of a field is shown as the value that the evaluation made, as a literal of its type (`y: F32 = 0.0`, `y: U32 = 3` for `1 + 2`, a call, an operation, a struct literal with `...`), a `priv` field too; the default of a struct with a type parameter
 // or a const parameter (`Generic`, `OfTheInstance`) is shown without a value, whether the expression reads the parameter or not. The input of the listing: the defaults that fold (a literal, a negative number, a read of a constant, `F32.ZERO`, a struct
 // literal), the ones that are computed (an operation, a call), a `priv` field of each kind, a field without a default, a generic struct, and a struct literal with `...` (as a constant, `PARTIAL`, and as a default, `Holder.r`; the fields it leaves

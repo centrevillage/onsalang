@@ -18,8 +18,8 @@
 // spec = ["§7", "§11.5", "§5.3", "§12.7", "§13.4"]
 //
 // # W8-12 U1/t, S-1177: the values of `par i in a ..< b { e }` written in an `fn`, an `rt fn`, a method, a generic function, a branch, an anonymous
-// # function and a `test` (spec §7: "`e` を添字 `i`（`U32`）ごとに評価した N 個の値の配列 `[T; N]` で、`array.from_fn` と同じ値"; §11.5: "`a ..< b` は
-// # N = b - a 個、`a ..= b` は N = b - a + 1 個", `i` goes from a to the last value, the ends are constant expressions (§4.5; here literals and constant names: a computed end, `HI - 2`, is E0200 for a flow's `par` in this version, W9-03, and no case of a computed end is written here); §7: the body reads what is outside
+// # function and a `test` (spec §7: "`e` を添字 `i`（`U32`）ごとに評価した値の配列で、`array.from_fn` と同じ値"; §11.5: "`par~ i in a ..< b { e }`（と `~` の無い `par i in a ..< b { e }`、下記）は、
+// # `e` を `N = b - a` 個並べ、`par~ i in a ..= b { e }` は `N = b - a + 1` 個並べる", `i` goes from a to the last value, the ends are constant expressions (§4.5; here literals and constant names: a computed end, `HI - 2`, is E0200 for a flow's `par` in this version, W9-03, and no case of a computed end is written here); §7: the body reads what is outside
 // # as an anonymous function does (§5.3) and writes only what it declares; §12.7: the value is built in the place it is put; §13.4: the interpreter (`test`
 // # blocks) and C (the `[[test.host]]` steps) give the same values). The values do not depend on the order of the replicas (§7 does not fix it): each is worked out
 // # from the value of one replica, by hand, never from an output. A fold of the elements gives one number for the host steps (acc * 100 + x unless the case says
