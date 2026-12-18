@@ -5,8 +5,9 @@
 // W7-09 U4a/t, S-566, S-574 (spec §11.9: "誤りの位置は、その flow の `process`・`process_inplace`・`render` を使う所と `@export` の印で、`init`・`reset`・`State` は使える（変換の flow を `.down~(N)` で中に置くため）…
 // E0810 の note で、中の部品を `.down~(N)`・`.up~(N)` で包み、一番外を `sample` にする書き方を示す"): what the border of the outermost flow does not refuse. A flow with a derived clock in a port is no error
 // by itself (`pub` or not), the functions of it that do not cross the border (`init`, `reset`, the type `State`) are usable, and a flow that is exported has its ports at `sample` and runs the conversion flow
-// inside as an instance (`.down~(N)`, `.up~(N)`, or with no modifier when the conversion flow's own body runs the chain). The places that are an error are in e0200_conversion_flow_boundary_until_w10_01.onsa.
-// No diagnostic.
+// inside as an instance (`.down~(N)`, `.up~(N)`, or with no modifier when the conversion flow's own body runs the chain). The places that are an error are in e0810_conversion_flow_boundary.onsa.
+// W10-01 U3/t, S-1205 (spec §11.6: "`State`・`init`・`reset`・`Config`・`Params` は今のまま作る" for such a flow): its `Config` and `Params` are there too, and the wrapper at `sample` has the functions and the types that a flow
+// of `sample` has (`process`, `process_inplace`, `render`, `Rendered`, and `In` and `Out` when it has two inputs and a struct output) with no diagnostic. No diagnostic.
 
 flow fold2(x: F32 at (sample * 2)) -> F32 at sample {
   (x[0] + x[1]) * 0.5
@@ -59,4 +60,64 @@ pub flow wrapper_of_the_slow_output_of_a_flow(x: F32 at sample) -> F32 at sample
 @export
 pub flow wrapper_of_a_slow_input(x: F32 at sample) -> F32 at sample {
   ramp2~(decim~(x))
+}
+
+// ---------------------------------------------------------------- `Config` and `Params` of the flows with a derived clock in a port
+
+flow slow_with_params(p: F32 at block, lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
+  lf * p
+}
+
+flow gather_with_config(c: F32 at init, x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * c
+}
+
+fn params_of_a_conversion_flow() -> slow_with_params.Params {
+  slow_with_params.Params { p: 0.5 }
+}
+
+fn state_with_a_config() -> gather_with_config.State {
+  gather_with_config.init(gather_with_config.Config { c: 0.5 }, 8.0)
+}
+
+// ---------------------------------------------------------------- the wrappers at `sample` have the functions and the types
+
+flow thru(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+pub flow wrapper_of_an_up(p: F32 at block) -> F32 at sample {
+  fold2~(thru~(p).up~(2))
+}
+
+fn run_wrapper_of_a_gather(inout st: wrapper_of_a_gather.State, xs: Span[F32], inout ys: Span[F32]) {
+  wrapper_of_a_gather.process(inout st, xs, inout ys)
+}
+
+fn run_wrapper_of_a_deal_inplace(inout st: wrapper_of_a_deal.State, inout buf: Span[F32]) {
+  wrapper_of_a_deal.process_inplace(inout st, inout buf)
+}
+
+fn run_wrapper_of_an_up(inout st: wrapper_of_an_up.State, params: wrapper_of_an_up.Params, inout ys: Span[F32]) {
+  wrapper_of_an_up.process(inout st, params, inout ys)
+}
+
+pub struct Pair {
+  l: F32,
+  r: F32,
+}
+
+pub flow wrapper_of_a_pair(a: F32 at sample, b: F32 at sample) -> Pair at sample {
+  let m = fold2~(a).down~(2) at sample
+  Pair { l: m, r: b }
+}
+
+fn types_of_a_wrapper(r: wrapper_of_a_gather.Rendered, i: wrapper_of_a_pair.In, o: wrapper_of_a_pair.Out) {}
+
+test "render of the wrappers at sample" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let o = wrapper_of_a_gather.render(xs, 8.0)
+  assert o.out.len() > 0
+  let q = wrapper_of_the_slow_output_of_a_flow.render(xs, 8.0)
+  assert q.out.len() > 0
 }

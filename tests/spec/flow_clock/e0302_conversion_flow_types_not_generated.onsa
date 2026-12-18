@@ -1,0 +1,136 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.9", "§15.1", "§18.1"]
+
+// W10-01 U3/t, S-574, S-1205, S-1087 (spec §11.6: "`sample / N`・`sample * N` の入出力を持つ flow（§11.9）には、`In`・`Out`・`Rendered` と `process`・`process_inplace`・`render` を生成しない。型は E0302（型の段。
+// `use` も `Out` と同じ）、関数は使う所の E0810"; "型の位置に一覧の関数の名前を書けば、生成されていなくても型でない名前の誤り（E0308）"; §18.1: "型の位置と経路に書いた無い `Out` も型の段の E0302 で、その型は
+// 誤りの型として読む（第二級の位置の E0710 より先）"): the types of the generated functions are not there for a flow with a port at `sample / N` or `sample * N`. `wide2`, `slow_out` and `gather` would have
+// `In`, `Out` and `Rendered` with their ports at `sample` only (`wide2` has two `sample` inputs and an output that is a struct), and the names are E0302 in every place of a type: an argument, a result, a field, an
+// alias, a type argument, the heading of an `impl`, the annotation of a `let`. A name that failed is an error type, so the place that uses it (the alias) has no diagnostic. A function of the list written in the place
+// of a type is E0308 whatever the flow has, and the flow that has all its ports at `sample` (`plain2`) is the control that has the types. One error for each unit. The `use` of the names and of the functions across
+// the modules is in e0810_conversion_flow_boundary_modules_pkg.
+
+pub struct Stereo {
+  l: F32,
+  r: F32,
+}
+
+flow wide2(a: F32 at sample, b: F32 at sample, lf: F32 at (sample / 2)) -> Stereo at sample {
+  Stereo { l: a * (lf at sample), r: b }
+}
+
+flow slow_out(lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
+  lf
+}
+
+flow gather(x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+
+flow plain2(a: F32 at sample, b: F32 at sample) -> Stereo at sample {
+  Stereo { l: a, r: b }
+}
+
+// ---------------------------------------------------------------- the control: a flow with all its ports at `sample` has the types
+
+fn control_of_the_types(i: plain2.In, o: plain2.Out, r: plain2.Rendered) {
+}
+
+// ---------------------------------------------------------------- `In`
+
+fn in_in_an_argument(i: wide2.In) {                                  //~ E0302
+}
+
+fn in_in_a_result() -> wide2.In {                                    //~ E0302
+  0
+}
+
+struct HoldsIn {
+  i: wide2.In,                                                       //~ E0302
+}
+
+type AliasOfIn = wide2.In                                            //~ E0302
+
+// ---------------------------------------------------------------- `Out` (before the E0710 of a second class type in a field)
+
+fn out_in_an_argument(o: wide2.Out) {                                //~ E0302
+}
+
+struct HoldsOut {
+  o: wide2.Out,                                                      //~ E0302
+}
+
+fn out_in_a_let() {
+  let o: wide2.Out = 0                                               //~ E0302
+}
+
+impl wide2.Out {                                                     //~ E0302
+  fn size() -> U32 {
+    0
+  }
+}
+
+// ---------------------------------------------------------------- `Rendered`
+
+fn rendered_in_an_argument(r: slow_out.Rendered) {                   //~ E0302
+}
+
+fn rendered_of_an_input_at_sample_times(r: gather.Rendered) {        //~ E0302
+}
+
+fn rendered_of_a_flow_with_a_struct_output(r: wide2.Rendered) {      //~ E0302
+}
+
+fn rendered_in_a_result() -> slow_out.Rendered {                     //~ E0302
+  0
+}
+
+struct HoldsRendered {
+  r: gather.Rendered,                                                //~ E0302
+}
+
+type AliasOfRendered = slow_out.Rendered                             //~ E0302
+
+fn through_the_alias(r: AliasOfRendered) {
+}
+
+fn rendered_as_a_type_argument(r: Option[gather.Rendered]) {         //~ E0302
+}
+
+fn rendered_in_a_let() {
+  let r: slow_out.Rendered = 0                                       //~ E0302
+}
+
+impl slow_out.Rendered {                                             //~ E0302
+  fn count() -> U32 {
+    0
+  }
+}
+
+// ---------------------------------------------------------------- a function of the list in the place of a type
+
+fn process_as_a_type(x: wide2.process) {                             //~ E0308
+}
+
+fn process_inplace_as_a_type(x: slow_out.process_inplace) {          //~ E0308
+}
+
+fn render_as_a_type(x: gather.render) {                              //~ E0308
+}
+
+fn render_as_the_type_of_a_result() -> slow_out.render {             //~ E0308
+  0
+}
+
+struct HoldsProcess {
+  p: gather.process,                                                 //~ E0308
+}
+
+type AliasOfRender = wide2.render                                    //~ E0308
+
+// The missing element precedes the Copy requirement and the position of Span.
+fn span(i: Span[wide2.Rendered]) { //~ E0302 @17
+}
+
+fn nested(i: Option[Span[wide2.Rendered]]) { //~ E0302 @26
+}

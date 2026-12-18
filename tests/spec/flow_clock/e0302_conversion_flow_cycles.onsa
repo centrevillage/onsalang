@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.9", "§18.1"]
+
+// Read every heading in a cycle as written. A missing type is the error type to later users.
+flow a(x: a.Out at (sample / 2)) -> F32 at sample { //~ E0302 @11
+  0.0
+}
+
+flow b(y: F32 at (sample / 2)) -> b.In at sample { //~ E0302 @35
+  0.0
+}
+
+struct S {
+  o: c.Out, //~ E0302 @6
+}
+
+flow c(x: F32 at sample) -> S at (sample / 2) {
+  S { o: 0 }
+}
+
+flow g(y: h.In at (sample / 2)) -> F32 at sample { //~ E0302 @11
+  0.0
+}
+
+flow h(y: g.In at (sample / 2)) -> F32 at sample { //~ E0302 @11
+  0.0
+}
+
+struct W[T] {
+  v: T,
+}
+
+flow k(x: F32 at sample) -> W[k.Out] at (sample / 2) { //~ E0302 @31
+  W { v: 0 }
+}
+
+fn after(i: a.In, o: b.Out, r: c.Rendered) {}

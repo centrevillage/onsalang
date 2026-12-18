@@ -9,7 +9,7 @@
 // `sample / N` output is read at its own clock. N may be the name of a constant or an associated constant (the constant of
 // another module is in packages/conversion_flow_modules). Several ports may have different ratios, and a port of the
 // parameter kinds stands next to one. No diagnostic: a flow with such a declaration is an error only where its `process` is
-// used or it is exported (E0810 and the E0200 until W10-01, §11.9, flow_clock/e0200_conversion_flow_boundary_until_w10_01.onsa),
+// used or it is exported (E0810, §11.9, flow_clock/e0810_conversion_flow_boundary.onsa),
 // and nothing here does. The bodies and the calls are in conversion_flow_bodies.onsa and conversion_flow_calls.onsa.
 
 const K: U32 = 4

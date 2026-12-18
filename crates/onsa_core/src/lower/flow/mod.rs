@@ -489,15 +489,15 @@ fn child_rate(sr: &Expr, n: &PlanNode, span: Span, tys: &Types) -> R<Expr> {
     Ok(rate)
 }
 
-/// The function `f` among the members of `fd`, by its role (§11.6), not its name.
+/// The function `f` by role, including the defs kept for a conversion flow (§11.9).
 fn generated_fn(a: &onsa_sema::Analysis, fd: &FlowDef, f: FlowFn) -> Option<DefId> {
-    let mut ds = fd.members.iter().map(|&(_, d)| d);
+    let mut ds = fd.members.iter().chain(&fd.absent).map(|&(_, d)| d);
     ds.find(|&d| matches!(&a.def(d).kind, DefKind::Fn(x) if x.flow_fn == Some(f)))
 }
 
-/// The type `t` among the members of `fd`, by its role (§11.6), not its name.
+/// The type `t` by role, including `Rendered` for the outputs of a conversion flow.
 fn generated_type(a: &onsa_sema::Analysis, fd: &FlowDef, t: FlowTy) -> Option<DefId> {
-    let mut ds = fd.members.iter().map(|&(_, d)| d);
+    let mut ds = fd.members.iter().chain(&fd.absent).map(|&(_, d)| d);
     ds.find(|&d| matches!(&a.def(d).kind, DefKind::Struct(s) if s.flow_ty == Some(t)))
 }
 
@@ -737,7 +737,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Typ
     }
     let init = lw.fn_id(need(FlowFn::Init)?, Vec::new(), span)?;
     let reset = lw.fn_id(need(FlowFn::Reset)?, Vec::new(), span)?;
-    // None of a flow with a port of a derived clock: their uses are an E0200 (E0810 from W10-01),
+    // None of a flow with a port of a derived clock: their uses are E0810,
     // nor with one at `event`, until W10-07.
     let made = |f: FlowFn| {
         let d = need(f)?;

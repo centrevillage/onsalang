@@ -221,6 +221,12 @@ impl<'p> Sema<'p> {
                     inputs: Vec::new(),
                     out: at.error,
                     out_clock: crate::clock::Clock::Error,
+                    has_ratio: f
+                        .params
+                        .iter()
+                        .filter_map(|p| p.clock.as_ref())
+                        .chain(&f.ret_clock)
+                        .any(|c| c.ratio.is_some()),
                     out_clock_span: None,
                     body: f.body,
                     members: Vec::new(),

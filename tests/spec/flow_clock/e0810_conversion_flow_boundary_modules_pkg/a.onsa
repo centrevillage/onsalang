@@ -1,0 +1,44 @@
+pub struct Stereo {
+  l: F32,
+  r: F32,
+}
+
+pub flow fold2(x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+
+pub flow dup2(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+
+pub flow decim(x: F32 at sample) -> F32 at (sample / 2) {
+  fold2~(x).down~(2)
+}
+
+pub flow wide2(a: F32 at sample, b: F32 at sample, lf: F32 at (sample / 2)) -> Stereo at sample {
+  Stereo { l: a * (lf at sample), r: b }
+}
+
+pub flow plain2(a: F32 at sample, b: F32 at sample) -> Stereo at sample {
+  Stereo { l: a, r: b }
+}
+
+pub flow wrapper(x: F32 at sample) -> F32 at sample {
+  fold2~(x).down~(2) at sample
+}
+
+// the mark `@export` in a module that is not the one the use is in
+@export                                                         //~ E0810
+pub flow exported_in(x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+
+@export
+pub flow exported_wrapper(x: F32 at sample) -> F32 at sample {
+  fold2~(x).down~(2) at sample
+}
+
+// a use in the module of the flow itself
+fn own_use() {
+  let f = decim.process                                         //~ E0810
+}

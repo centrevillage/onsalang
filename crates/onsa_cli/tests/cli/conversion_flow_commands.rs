@@ -260,6 +260,104 @@ fn interface_json_gives_the_clock_of_the_output_of_a_flow() {
     assert_eq!(of("fold4"), "sample", "the input of a flow is at sample * 4, its output is not");
 }
 
+// ----------------------------------------------------------------------------- the functions and the types that a flow with a derived clock does not have
+
+/// Flows of the shapes that the border of §11.9 is about, with `plain` that has every generated name: `plain` and `slow_in` have two inputs at `sample` and an output that is a struct (so `In`, `Out`, `Rendered`,
+/// `process`, `process_inplace` and `render` would all be there if `slow_in` had no port at `sample / 2`), `gather` has an `init` input and a port at `sample * 2`, `deal` a `block` input and an output at
+/// `sample * 2`, `slow_out` a port at `sample / 2` in and out. `wrapper` has all its ports at `sample` and a conversion flow inside, so it is a flow like `plain`.
+const BORDER_SOURCE: &str = "\
+pub struct Pair {
+  l: F32,
+  r: F32,
+}
+
+pub flow plain(a: F32 at sample, b: F32 at sample) -> Pair at sample {
+  Pair { l: a, r: b }
+}
+
+pub flow slow_in(a: F32 at sample, b: F32 at sample, lf: F32 at (sample / 2)) -> Pair at sample {
+  Pair { l: a * (lf at sample), r: b }
+}
+
+flow gather(c: F32 at init, x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * c
+}
+
+pub flow deal(p: F32 at block, x: F32 at sample) -> F32 at (sample * 2) {
+  [x * p, x * p]
+}
+
+flow slow_out(lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
+  lf
+}
+
+pub flow wrapper(x: F32 at sample) -> F32 at sample {
+  gather~(1.0, x).down~(2) at sample
+}
+";
+
+/// The lines of `onsa interface` under the heading of the flow `flow` (the heading is the line that starts `flow <name>(` or `pub flow <name>(`, and the lines that follow it are the ones that start with a space or `)`).
+fn lines_of_a_flow<'a>(stdout: &'a str, flow: &str) -> Vec<&'a str> {
+    let heads = [format!("flow {flow}("), format!("pub flow {flow}(")];
+    let mut lines = stdout.lines().skip_while(|l| !heads.iter().any(|h| l.starts_with(h.as_str())));
+    let mut out: Vec<&str> = lines.next().into_iter().collect();
+    assert!(!out.is_empty(), "no heading of `{flow}`:\n{stdout}");
+    out.extend(lines.take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with(')')));
+    out
+}
+
+/// Whether `line` has the name `name` as a whole word (`slow_in.In` is in `fn slow_in.In(` and not in `slow_in.Init`).
+fn has_name(line: &str, name: &str) -> bool {
+    line.match_indices(name).any(|(at, _)| {
+        let before = line[..at].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.'));
+        let after = line[at + name.len()..].chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        before && after
+    })
+}
+
+/// A flow with a port at `sample / N` or `sample * N` has no `process`, `process_inplace` and `render` and no `In`, `Out` and `Rendered` in `onsa interface` (§11.6, S-1205: they are not generated, so the writer is not shown a name
+/// that no program can use), and a line under the heading says why, with the section of the reason (§11.9; S-1215, §18.2: "別のレートの入出力のために生成しないものの代わりの一行（§11.9）"; the words of the line are
+/// not read, only that it is one line that has `§11.9`). `State`, `init` and `reset` are listed, and so are `Config` and `Params` where the flow has an `init` input and a `block` input. A flow whose ports are all at
+/// `sample` (`plain`, and `wrapper`, which has a conversion flow inside) is listed as it is, with every name and with no such line.
+#[test]
+fn interface_of_a_flow_with_a_derived_clock_lists_no_border_names_and_says_why_in_a_line() {
+    let d = Dir::pkg("conversion_interface_border");
+    let file = d.file("m.onsa", BORDER_SOURCE);
+    let out = run(d.root(), &["interface", &file]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
+    let absent = ["process", "process_inplace", "render", "In", "Out", "Rendered"];
+    for flow in ["slow_in", "gather", "deal", "slow_out"] {
+        let lines = lines_of_a_flow(&out.stdout, flow);
+        let reasons: Vec<&&str> = lines.iter().filter(|l| l.contains("§11.9")).collect();
+        assert_eq!(reasons.len(), 1, "{flow}: one line has the section of the reason: {lines:#?}");
+        for line in lines.iter().filter(|l| !l.contains("§11.9")) {
+            for name in absent {
+                assert!(!has_name(line, &format!("{flow}.{name}")), "{flow}.{name} is listed: {line}");
+            }
+        }
+        let text = lines.join("\n");
+        for must in [format!("struct {flow}.State"), format!("fn {flow}.init("), format!("fn {flow}.reset(")] {
+            assert!(text.contains(&must), "{flow}: no `{must}`:\n{text}");
+        }
+    }
+    assert!(lines_of_a_flow(&out.stdout, "gather").join("\n").contains("struct gather.Config"), "{}", out.stdout);
+    assert!(lines_of_a_flow(&out.stdout, "deal").join("\n").contains("struct deal.Params"), "{}", out.stdout);
+    for flow in ["plain", "wrapper"] {
+        let lines = lines_of_a_flow(&out.stdout, flow);
+        assert!(lines.iter().all(|l| !l.contains("§11.9")), "{flow}: a line of the reason: {lines:#?}");
+        let text = lines.join("\n");
+        let names: &[&str] =
+            if flow == "plain" { &absent } else { &["process", "process_inplace", "render", "Rendered"] };
+        for name in names {
+            assert!(
+                text.lines().any(|l| has_name(l, &format!("{flow}.{name}"))),
+                "{flow}.{name} is not listed:\n{text}"
+            );
+        }
+    }
+}
+
 // ----------------------------------------------------------------------------- the graph
 
 /// The statement of the vertex with the name `id` (the line that starts with `"id" [`).

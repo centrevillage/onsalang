@@ -54,6 +54,15 @@ const GENERATED: &[(&str, Generated)] = &[
 ];
 
 impl Generated {
+    /// The six items of the boundary (§11.6, §11.9).
+    fn boundary(self) -> bool {
+        match self {
+            Self::Fn(f) => f.crosses_boundary(),
+            Self::Type(FlowTy::In | FlowTy::Out | FlowTy::Rendered) => true,
+            _ => false,
+        }
+    }
+
     /// Of an item the inputs of a flow decide (§11.6), whether the clocks
     /// `rates` of the inputs give it: `Config` and `Params` of an input of
     /// their rate (S-112), `In` of two `sample` inputs or more (S-30); `init`
@@ -75,6 +84,19 @@ impl Generated {
 fn name_of(g: Generated) -> &'static str {
     let named = GENERATED.iter().find(|(_, x)| *x == g);
     named.map_or_else(|| onsa_diag::internal::bug(None, format!("no name of {g:?}")), |(n, _)| n)
+}
+
+impl FlowDef {
+    fn omits(&self, g: Generated) -> bool {
+        self.has_ratio && g.boundary()
+    }
+
+    /// The boundary items omitted by §11.9, functions first for the interface.
+    pub fn omitted_boundary(&self) -> Vec<&'static str> {
+        let mut items: Vec<_> = GENERATED.iter().filter(|(_, g)| self.omits(*g)).collect();
+        items.sort_by_key(|(_, g)| matches!(g, Generated::Type(_)));
+        items.into_iter().map(|&(name, _)| name).collect()
+    }
 }
 
 impl FlowTy {
@@ -102,6 +124,15 @@ pub(crate) fn listed_fn(name: &str) -> bool {
 }
 
 impl Analysis {
+    /// The owner of a boundary item of a conversion flow, even before
+    /// its ports have been judged and its namespace trimmed.
+    pub(crate) fn conversion_member(&self, d: DefId) -> Option<DefId> {
+        let def = self.def(d);
+        let owner = def.owner?;
+        let flow = self.def(owner).as_flow()?;
+        GENERATED.iter().any(|&(name, g)| name == def.name && flow.omits(g)).then_some(owner)
+    }
+
     /// §11.6: the scalar and, of an array, the length of the channel a value
     /// of the type `t` crosses the boundary as: the one judgment of the type
     /// of an input and of each part of an output.
@@ -136,9 +167,16 @@ impl Analysis {
     /// path of a body.
     pub(crate) fn with_ungenerated_notes(&self, d: Diagnostic, flow: DefId, name: &str) -> Diagnostic {
         let generated = GENERATED.iter().find(|&&(n, _)| n == name).map(|&(_, g)| g);
-        let (Some(Generated::Fn(FlowFn::ProcessInplace)), Some(f)) = (generated, self.def(flow).as_flow()) else {
+        let Some(f) = self.def(flow).as_flow() else { return d };
+        if generated.is_some_and(|g| f.omits(g)) {
+            return d.with_rule(format!(
+                "`{}.{name}` is not generated because an input or output is at `sample / N` or `sample * N` (§11.9)",
+                self.def(flow).name
+            ));
+        }
+        if generated != Some(Generated::Fn(FlowFn::ProcessInplace)) {
             return d;
-        };
+        }
         let (k, process) = (&self.def(flow).name, name_of(Generated::Fn(FlowFn::Process)));
         if f.gives_events() {
             return d
@@ -181,11 +219,12 @@ impl<'p> Sema<'p> {
         let (module, vis, span, name_span) = (d.module, d.vis, d.span, d.name_span);
         let (u32, unit) = (self.a.types.int(IntKind::U32), self.a.types.unit());
         let known = !self.a.heading_failed(flow) && rates.iter().all(Option::is_some);
+        // A conversion flow decides even `In` in the types stage (S-1205).
         let mut members = Vec::new();
         for &(name, g) in GENERATED {
             let by_inputs = g.of_inputs(rates);
             let kind = match g {
-                _ if known && by_inputs == Some(false) => continue,
+                _ if known && by_inputs == Some(false) && !self.flow_def(flow).omits(g) => continue,
                 Generated::Type(t) => {
                     let fields = if t == FlowTy::State { Fields::Opaque } else { Fields::Named(Vec::new()) };
                     let derives = Some(Vec::new());
@@ -231,7 +270,7 @@ impl<'p> Sema<'p> {
 
     /// Whether the items `flow` generates by the types of its signature are
     /// not known (§18.1, R-50, S-1087): the output, and when `inputs` an
-    /// input too (`process_inplace`; `Out` is of the output alone), has the
+    /// input too (`process_inplace` and the six items of a conversion flow), has the
     /// error type in it (a type not found, a clock not read, a cut heading;
     /// also as an element, a field or a type argument), or is a `sample`
     /// type that does not cross the boundary (its E0810), or an event output
@@ -240,8 +279,7 @@ impl<'p> Sema<'p> {
     fn members_unknown(&mut self, flow: DefId, inputs: bool) -> bool {
         let f = self.flow_def(flow);
         let (out, events) = (f.out, f.gives_events());
-        let ins =
-            f.inputs.iter().filter(|_| inputs).map(|i| (i.ty, (i.host() == Some(ClockName::Sample)).then_some(true)));
+        let ins = f.inputs.iter().filter(|_| inputs).map(|i| (i.ty, matches!(i.clock, Clock::Tick(_)).then_some(true)));
         let tys: Vec<(TyId, Option<bool>)> = std::iter::once((out, (!events).then_some(false))).chain(ins).collect();
         let mut seen = HashSet::default();
         self.unfit_event(flow)
@@ -401,16 +439,18 @@ impl<'p> Sema<'p> {
     /// in the order of the heading, then what `@param` gives
     /// ([`Self::check_generated`], after the well-formedness of the types
     /// written, which reads an alias with an error in an input as the error
-    /// type, S-757). Whether each flow's inputs and output pair up.
-    pub(super) fn lower_generated(&mut self, flows: &[FlowHeading]) -> Vec<bool> {
+    /// type, S-757).
+    pub(super) fn lower_generated(&mut self, flows: &[FlowHeading]) {
         for h in flows {
             self.fill_by_inputs(h.flow);
         }
-        flows.iter().map(|h| self.fill_by_output(h.flow)).collect()
+        for h in flows {
+            self.fill_by_output(h.flow);
+        }
     }
 
-    pub(super) fn check_generated(&mut self, flows: Vec<FlowHeading>, pairs: Vec<bool>) {
-        for (h, pairs) in flows.iter().zip(pairs) {
+    pub(super) fn check_generated(&mut self, flows: Vec<FlowHeading>) {
+        for h in flows {
             let cx = self.cx_for(h.flow, Vec::new(), None);
             let Some((cx, f)) = cx.as_ref().and_then(|cx| Some((cx, flow_decl(cx, self.a.def(h.flow).item?)?))) else {
                 onsa_diag::internal::bug(Some(self.a.def(h.flow).name_span), "a flow lowered with no declaration")
@@ -461,7 +501,9 @@ impl<'p> Sema<'p> {
             if let Some(d) = self.a.def(h.flow).export.and_then(|at| self.a.boundary_gate(h.flow, at)) {
                 self.report(h.flow, d);
             }
-            self.trim_members(h.flow, pairs);
+            if !self.flow_def(h.flow).has_ratio {
+                self.trim_members(h.flow);
+            }
         }
     }
 
@@ -603,9 +645,8 @@ impl<'p> Sema<'p> {
     /// and `Params` alone (S-112). `Out` is of an output that is a struct
     /// and no event (S-1087); of an output not known, it and `Rendered` are
     /// not known.
-    /// Whether `process_inplace` is generated (its inputs and outputs pair
-    /// up, and it gives no events).
-    fn fill_by_output(&mut self, flow: DefId) -> bool {
+    /// Record a mismatch of inputs and outputs in `unpaired`.
+    fn fill_by_output(&mut self, flow: DefId) {
         let (out, events) = (self.flow_def(flow).out, self.flow_def(flow).gives_events());
         let name_span = self.a.def(flow).name_span;
         // The E0810 of an output that does not cross is of `check_generated`.
@@ -619,11 +660,14 @@ impl<'p> Sema<'p> {
         });
         let bufs = self.channel_fields(flow, BuiltinTy::Buf, events_out.as_ref().unwrap_or(&outputs));
         self.fill_struct(flow, FlowTy::Rendered, bufs);
-        if self.members_unknown(flow, false) {
-            self.unknown_member(flow, Generated::Type(FlowTy::Out));
-            self.unknown_member(flow, Generated::Type(FlowTy::Rendered));
-        } else if events || !matches!(self.a.types.get(out), Ty::Named(..)) {
-            self.absent_member(flow, Generated::Type(FlowTy::Out));
+        // A conversion flow decides all six together, after reading its ports.
+        if !self.flow_def(flow).has_ratio {
+            if self.members_unknown(flow, false) {
+                self.unknown_member(flow, Generated::Type(FlowTy::Out));
+                self.unknown_member(flow, Generated::Type(FlowTy::Rendered));
+            } else if events || !matches!(self.a.types.get(out), Ty::Named(..)) {
+                self.absent_member(flow, Generated::Type(FlowTy::Out));
+            }
         }
 
         let u32 = self.a.types.int(IntKind::U32);
@@ -689,38 +733,47 @@ impl<'p> Sema<'p> {
         let mut ps: Vec<ParamSig> = cfg.into_iter().chain(params).chain(input).chain(frames).collect();
         ps.push(sp(self, "sample_rate", Mode::Borrow, f32));
         self.fill_fn(flow, ps, rendered_ty, false, true, FlowFn::Render);
-        pairs
     }
 
-    /// The members of `flow`: the items its types give. `process_inplace`,
-    /// when it is not generated (`pairs`), is not in its namespace,
+    /// The members of `flow`: the items its types give. A conversion flow
+    /// loses all six boundary items together, even an unpaired `process_inplace`.
+    /// For other flows, `process_inplace` when not generated (`unpaired`) is not in its namespace,
     /// and a `use` of it fails ([`Sema::fail_ungenerated`]); when that is not
     /// known, it is kept ([`Self::members_unknown`]), and it, `process` and
     /// `render`, whose parameters are not known, get no diagnostic at their
     /// calls (§18.1, R-471).
-    fn trim_members(&mut self, flow: DefId, pairs: bool) {
-        if self.members_unknown(flow, true) {
-            let crosses = |g: &Generated| matches!(g, Generated::Fn(f) if f.crosses_boundary());
-            for g in GENERATED.iter().map(|&(_, g)| g).filter(crosses) {
-                self.unknown_member(flow, g);
+    pub(super) fn trim_members(&mut self, flow: DefId) {
+        let conversion = self.flow_def(flow).has_ratio;
+        let unknown = self.members_unknown(flow, true);
+        if conversion || unknown {
+            for &(_, g) in GENERATED {
+                if self.flow_def(flow).omits(g) || unknown && matches!(g, Generated::Fn(f) if f.crosses_boundary()) {
+                    if unknown {
+                        self.unknown_member(flow, g);
+                    } else {
+                        self.absent_member(flow, g);
+                    }
+                }
             }
             return;
         }
         let inplace = self.generated(flow, Generated::Fn(FlowFn::ProcessInplace));
-        if let (false, DefKind::Flow(fd)) = (pairs, &mut self.a.defs[flow.0 as usize].kind) {
+        if let DefKind::Flow(fd) = &mut self.a.defs[flow.0 as usize].kind
+            && fd.unpaired.is_some()
+        {
             fd.members.retain(|&(_, d)| Some(d) != inplace);
         }
     }
 
-    /// The item `g` of `flow`, which its types decide it has not (`Out`,
-    /// S-1087): out of its namespace, and kept apart so that its name still
+    /// The item `g` of `flow`, which its types decide it has not (S-1087,
+    /// S-1205): out of its namespace, and kept apart so that its name still
     /// finds it in the types stage, which reports it
     /// ([`crate::Analysis::not_generated`]).
     fn absent_member(&mut self, flow: DefId, g: Generated) {
-        let d = self.generated(flow, g);
-        if let DefKind::Flow(fd) = &mut self.a.defs[flow.0 as usize].kind {
-            let (absent, kept) = fd.members.drain(..).partition(|&(_, m)| Some(m) == d);
-            (fd.absent, fd.members) = (absent, kept);
+        if let DefKind::Flow(fd) = &mut self.a.defs[flow.0 as usize].kind
+            && let Some(at) = fd.members.iter().position(|(n, _)| n == name_of(g))
+        {
+            fd.absent.push(fd.members.remove(at));
         }
     }
 

@@ -618,6 +618,12 @@ impl Analysis {
         false
     }
 
+    /// A conversion flow whose port failed after the names stage keeps
+    /// its boundary items as failed headings (§18.1).
+    pub(crate) fn unknown_conversion_member(&self, d: DefId) -> bool {
+        self.heading_failed(d) && self.conversion_member(d).is_some()
+    }
+
     /// The flow of `d` when `d` is an item it made but did not generate: not
     /// in its members once its signature is lowered (§11.6, S-1087).
     pub(crate) fn not_generated(&self, d: DefId) -> Option<DefId> {
@@ -626,23 +632,32 @@ impl Analysis {
         (!members.iter().any(|&(_, x)| x == d)).then_some(flow)
     }
 
-    /// The E0302 at `span` of `d` when its flow does not generate it
+    /// The E0302 or E0810 at `span` of `d` when its flow does not generate it
     /// ([`Self::not_generated`]): of the types stage, which decides it, at a
     /// `use`, a type and a path of a body alike (§11.6, §18.1, S-1087).
     pub(crate) fn not_generated_error(&self, d: DefId, span: Span) -> Option<Diagnostic> {
-        let flow = self.not_generated(d)?;
-        let msg = format!("cannot find `{}`", self.shown_name(d));
-        let err = Diagnostic::new(onsa_diag::Stage::Types, onsa_diag::Code::E0302, span, msg);
-        Some(self.with_ungenerated_notes(err, flow, &self.def(d).name))
+        Some(self.missing_member_error(self.not_generated(d)?, d, span))
     }
 
-    /// The E0200 at `span` of the boundary of a flow with a port of a
-    /// derived clock (§11.9: E0810 from W10-01, at the same places; X26-23)
-    /// or of an event (§11.11, until W10-07): of `d`, a generated function
-    /// that crosses it (`process`, `process_inplace`, `render`) at a path of
-    /// a body, or the flow itself at its `@export`; of the first such port
-    /// of the heading, and none of a flow with a port in error (§18.1,
-    /// [`def::FlowDef::ports_in_error`]). The one test of it (D-15).
+    fn missing_member_error(&self, flow: DefId, d: DefId, span: Span) -> Diagnostic {
+        if self.def(d).as_fn().is_some() && self.conversion_member(d).is_some() {
+            let what = format!("the use of `{}`", self.shown_name(d));
+            return Self::conversion_error(onsa_diag::Stage::Types, span, &what);
+        }
+        let msg = format!("cannot find `{}`", self.shown_name(d));
+        let err = Diagnostic::new(onsa_diag::Stage::Types, onsa_diag::Code::E0302, span, msg);
+        self.with_ungenerated_notes(err, flow, &self.def(d).name)
+    }
+
+    fn conversion_error(stage: onsa_diag::Stage, span: Span, what: &str) -> Diagnostic {
+        let msg = format!("{what} requires a flow with no input or output at `sample / N` or `sample * N` (§11.9)");
+        Diagnostic::new(stage, onsa_diag::Code::E0810, span, msg)
+            .with_rule("run the flow inside a flow at `sample` with `.down~(N)` or `.up~(N)`")
+    }
+
+    /// The E0810 of a derived clock (§11.9) takes precedence over the
+    /// E0200 of an event (§11.11, until W10-07). At a use of a boundary
+    /// function (including a `use`) or the flow's `@export` (§18.1).
     pub(crate) fn boundary_gate(&self, d: DefId, span: Span) -> Option<Diagnostic> {
         use onsa_diag::unsupported::Feature;
         let (flow, what, stage) = match self.def(d).as_fn().and_then(|f| f.flow_fn) {
@@ -654,9 +669,15 @@ impl Analysis {
             _ => return None,
         };
         let fd = self.def(flow).as_flow().filter(|fd| !fd.ports_in_error)?;
-        let (clock, _) = fd.first_port(|c| c.is_event() || c.of_ratio())?;
-        let feature = if clock.is_event() { Feature::EventBoundary } else { Feature::ConversionFlowBoundary };
-        Some(feature.diagnostic(stage, span, &[&what]))
+        if flow != d {
+            if let Some(err) = self.not_generated_error(d, span) {
+                return Some(err);
+            }
+        } else if fd.has_ratio {
+            return Some(Self::conversion_error(stage, span, &what));
+        }
+        fd.first_port(Clock::is_event)?;
+        Some(Feature::EventBoundary.diagnostic(stage, span, &[&what]))
     }
 
     /// The def is an alias of the error type (§18.1, R-271): a struct, a

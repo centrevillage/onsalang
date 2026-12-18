@@ -1,0 +1,234 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.9", "§18.1"]
+
+// W10-01 U3/t, S-574, S-1205 (spec §11.9: "境界（一番外の flow の入出力）: 入出力のクロックは `init`・`block`・`sample`・イベントだけで、`sample / N`・`sample * N` は E0810 である。誤りの位置は、その flow の
+// `process`・`process_inplace`・`render` を使う所と `@export` の印で、`init`・`reset`・`State` は使える"; §11.6: "関数は使う所の E0810"; §18.1: "`@export` の印では flow の検査の段、使う所では型の段"): the border of the
+// outermost flow takes only the clocks `init`, `block`, `sample` and the events. The error is E0810 at the places that use the functions that cross it (a call, a path bound with `let`) and at the mark
+// `@export`, for a flow with a port at `sample / N` or `sample * N` (an input only, an output only, both, mixed with `sample` ports, the two ratios in one flow). The functions are not generated for such a flow
+// (S-1205), so the error is of the flow and not of the types of the arguments. A use is an error of its own: each use is a function or a `test` of its own (a unit stops at its first error), and so is the use
+// of the same flow in another unit. The forms that are no error are in conversion_flow_boundary_accepted.onsa, the types that are not generated in e0302_conversion_flow_types_not_generated.onsa, the flows
+// whose ports are in error in conversion_flow_ports_in_error_quiet.onsa, the events in the head too in e0200_event_boundary_uses.onsa, and the `use` of the functions across the modules in
+// e0810_conversion_flow_boundary_modules_pkg.
+
+flow fold2(x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+
+flow dup2(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+
+flow decim(x: F32 at sample) -> F32 at (sample / 2) {
+  fold2~(x).down~(2)
+}
+
+flow slow_source(p: F32 at block) -> F32 at (sample / 2) {
+  p
+}
+
+flow ramp2(lf: F32 at (sample / 2)) -> F32 at sample {
+  lf at sample
+}
+
+flow both_slow(lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
+  lf
+}
+
+flow mixed_in(x: F32 at sample, lf: F32 at (sample / 2)) -> F32 at sample {
+  x * (lf at sample)
+}
+
+flow both_ratios(x: F32 at (sample * 2), lf: F32 at (sample / 2)) -> F32 at sample {
+  (x[0] + x[1]) * (lf at sample)
+}
+
+// ---------------------------------------------------------------- `render` and `process`
+
+test "render of a flow with an input at sample times" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let o = fold2.render(xs, 8.0)                             //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of a flow with an output at sample times" {
+  let xs: [F32; 2] = [1.0, 2.0]
+  let o = dup2.render(xs, 8.0)                              //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of a flow with an output at a slow clock" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let o = decim.render(xs, 8.0)                             //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of a flow with no sample input and an output at a slow clock" {
+  let o = slow_source.render(slow_source.Params { p: 1.0 }, 4, 8.0)   //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of a flow with a slow input only" {
+  let o = ramp2.render(4, 8.0)                              //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of a flow with a slow input and a slow output" {
+  let o = both_slow.render(4, 8.0)                          //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of a flow with a sample input and a slow input" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let o = mixed_in.render(xs, 8.0)                          //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of a flow with both ratios" {
+  let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let o = both_ratios.render(xs, 8.0)                       //~ E0810
+  assert o.out.len() > 0
+}
+
+fn run_decim(inout st: decim.State, xs: Span[F32], inout ys: Span[F32]) {
+  decim.process(inout st, xs, inout ys)                     //~ E0810
+}
+
+fn run_fold2(inout st: fold2.State, xs: Span[F32], inout ys: Span[F32]) {
+  fold2.process(inout st, xs, inout ys)                     //~ E0810
+}
+
+fn run_dup2(inout st: dup2.State, xs: Span[F32], inout ys: Span[F32]) {
+  dup2.process(inout st, xs, inout ys)                      //~ E0810
+}
+
+fn run_mixed_in(inout st: mixed_in.State, xs: Span[F32], inout ys: Span[F32]) {
+  mixed_in.process(inout st, xs, inout ys)                  //~ E0810
+}
+
+fn run_both_ratios(inout st: both_ratios.State, inout ys: Span[F32]) {
+  both_ratios.process(inout st, inout ys)                   //~ E0810
+}
+
+fn run_both_slow(inout st: both_slow.State, inout ys: Span[F32]) {
+  both_slow.process(inout st, inout ys)                     //~ E0810
+}
+
+// ---------------------------------------------------------------- `process_inplace` (the sample ports of `mixed_in` are one input and one output of one type)
+
+fn inplace_of_a_mixed_flow(inout st: mixed_in.State, inout buf: Span[F32]) {
+  mixed_in.process_inplace(inout st, inout buf)             //~ E0810
+}
+
+// ---------------------------------------------------------------- the path of a function bound with `let`
+
+fn path_of_process() {
+  let f = decim.process                                     //~ E0810
+}
+
+fn path_of_render() {
+  let f = fold2.render                                      //~ E0810
+}
+
+fn path_of_process_inplace() {
+  let f = mixed_in.process_inplace                          //~ E0810
+}
+
+fn path_of_a_flow_with_both_ratios() {
+  let f = both_ratios.process                               //~ E0810
+}
+
+fn path_with_an_unused_name() {
+  let unused = ramp2.render                                 //~ E0810
+}
+
+// ---------------------------------------------------------------- the place of the use: a branch, a closure, a generic function, a method, the same flow in two units
+
+flow in_branch(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+
+flow in_closure(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+
+flow in_generic(x: F32 at sample) -> F32 at (sample / 2) {
+  decim~(x)
+}
+
+flow in_method(lf: F32 at (sample / 2)) -> F32 at sample {
+  lf at sample
+}
+
+struct Holder {
+  n: U32,
+}
+
+impl Holder {
+  fn go(self) {
+    let f = in_method.process                               //~ E0810
+  }
+}
+
+fn in_a_branch(c: Bool) {
+  if c {
+    let f = in_branch.process                               //~ E0810
+  }
+}
+
+fn in_a_closure() {
+  let h = fn() {
+    let f = in_closure.process                              //~ E0810
+  }
+  h.()
+}
+
+fn in_a_generic[T](x: T) -> T {
+  let f = in_generic.process                                //~ E0810
+  x
+}
+
+fn first_use() {
+  let f = dup2.process                                      //~ E0810
+}
+
+fn second_use() {
+  let f = dup2.process                                      //~ E0810
+}
+
+// ---------------------------------------------------------------- `@export`
+
+@export                                                     //~ E0810
+pub flow exported_with_an_input_at_sample_times(x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+
+@export                                                     //~ E0810
+pub flow exported_with_an_output_at_sample_times(x: F32 at sample) -> F32 at (sample * 2) {
+  [x, x]
+}
+
+@export                                                     //~ E0810
+pub flow exported_with_an_output_at_a_slow_clock(x: F32 at sample) -> F32 at (sample / 2) {
+  fold2~(x).down~(2)
+}
+
+@export                                                     //~ E0810
+pub flow exported_with_an_input_at_a_slow_clock(lf: F32 at (sample / 2)) -> F32 at sample {
+  lf at sample
+}
+
+@export                                                     //~ E0810
+pub flow exported_with_a_sample_input_and_a_slow_input(x: F32 at sample, lf: F32 at (sample / 2)) -> F32 at sample {
+  x * (lf at sample)
+}
+
+@export                                                     //~ E0810
+pub flow exported_with_both_ratios(x: F32 at (sample * 2), lf: F32 at (sample / 2)) -> F32 at sample {
+  (x[0] + x[1]) * (lf at sample)
+}
+
+@export                                                     //~ E0810
+pub flow exported_slow_in_and_out(lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
+  lf
+}

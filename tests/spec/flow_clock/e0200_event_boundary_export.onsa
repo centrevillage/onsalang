@@ -4,10 +4,10 @@
 // fixes = 0
 
 // W7-11 U2g/t, S-560 (spec §11.9: "誤りの位置は、その flow の `process`・`process_inplace`・`render` を使う所と `@export` の印で"; §11.11: "export の境界のイベントの入出力に出せる型は、§11.7 の `@param` と同じスカラ…"): until
-// the events run (W7-11 U2) this version reports E0200 at the mark `@export` of a flow that has an event input or an event output in its head (as it does at the mark of a flow with `sample * N`, the file
-// conversion_flow_boundary_until_w10_01). One error for each flow, at the line of the mark. The flows have the types of the events that §11.11 allows at the border (`U32`, `Bool`, `()`), no `block` input (that needs
+// the events run (W7-11 U2) this version reports E0200 at the mark `@export` of a flow that has an event input or an event output in its head (the mark of a flow with `sample * N` is E0810, the file
+// e0810_conversion_flow_boundary). One error for each flow, at the line of the mark. The flows have the types of the events that §11.11 allows at the border (`U32`, `Bool`, `()`), no `block` input (that needs
 // `@param`, E0809) and are `pub` (E0303), so the error is the only one of the flow. The flows that have no event in their head (a `sample` flow, a flow that calls the flows with an event in its body) are exported
-// with no diagnostic, next to them. A flow that has both an event and `sample * N` in its ports has one E0200 and not two, whichever of the two it is that the compiler names (the text is not read).
+// with no diagnostic, next to them. A flow that has both an event and `sample * N` or `sample / N` in its ports has one E0810 and no E0200 (W10-01 U3/t, S-574: the error of the border of a derived clock comes first, and the program is wrong whatever the events do).
 
 flow det(x: F32 at sample) -> U32 at event {
   if x > 0.5 {
@@ -58,25 +58,35 @@ pub flow exported_with_a_second_event(a: U32 at event, b: Bool at event) -> U32 
   a
 }
 
-// ---------------------------------------------------------------- a flow with both an event and `sample * N`: one error
+// ---------------------------------------------------------------- a flow with both an event and a derived clock in a port: one E0810
 
-@export                                                         //~ E0200
+@export                                                         //~ E0810
 pub flow exported_event_then_gather(m: U32 at event, x: F32 at (sample * 2)) -> F32 at sample {
   (x[0] + x[1]) * 0.5
 }
 
-@export                                                         //~ E0200
+@export                                                         //~ E0810
 pub flow exported_gather_then_event(x: F32 at (sample * 2), m: U32 at event) -> F32 at sample {
   (x[0] + x[1]) * 0.5
 }
 
-@export                                                         //~ E0200
+@export                                                         //~ E0810
 pub flow exported_gather_and_event_output(x: F32 at (sample * 2)) -> U32 at event {
   if x[0] + x[1] > 1.0 {
     Some(1)
   } else {
     None
   }
+}
+
+@export                                                         //~ E0810
+pub flow exported_event_and_a_slow_input(m: U32 at event, lf: F32 at (sample / 2)) -> F32 at sample {
+  lf at sample
+}
+
+@export                                                         //~ E0810
+pub flow exported_event_and_a_slow_input_and_output(m: U32 at event, lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
+  lf
 }
 
 // ---------------------------------------------------------------- no event in the head: no error

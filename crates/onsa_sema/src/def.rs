@@ -537,13 +537,17 @@ pub struct FlowDef {
     /// has a diagnostic ([`FlowDef::body_out_clock`] is the body's). Of an
     /// event output [`EventSrc::OUTPUT`]: at a call, the clock of the call.
     pub out_clock: Clock,
+    /// A port is written with a ratio (§11.9), even if its N is in error.
+    /// The names stage keeps all six boundary items until their types are known.
+    /// Clock::of_ratio needs a checked clock and loses ratios with an invalid N.
+    pub has_ratio: bool,
     /// The name of that clock as written.
     pub(crate) out_clock_span: Option<Span>,
     pub body: ExprId,
     /// Generated namespace items (§11.6): `State`, `Config`, ..., `process`, ...
     pub members: Vec<(String, DefId)>,
-    /// The items of the list its types decide it has not (`Out` of an output
-    /// that is no struct or an event, S-1087): not in its namespace, but a
+    /// The items of the list its types decide it has not (S-1087, S-1205):
+    /// not in its namespace, but a
     /// path in a body finds them, so that the types stage reports them
     /// ([`crate::Analysis::not_generated`]).
     pub absent: Vec<(String, DefId)>,
@@ -553,7 +557,7 @@ pub struct FlowDef {
     pub unpaired: Option<(Vec<TyId>, Vec<TyId>)>,
     /// A port of its heading has a diagnostic (its clock, its type or its
     /// value type at the boundary), or its heading was not checked: its uses
-    /// report nothing of its ports (§18.1), the E0200 of its boundary
+    /// report nothing of its ports (§18.1), the E0200 or E0810 of its boundary
     /// ([`crate::Analysis::boundary_gate`]) and the E0816 of a gather or a
     /// deal. Set once, with the E0810 of the value types of the ports
     /// (`check_generated`).

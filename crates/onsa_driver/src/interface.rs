@@ -211,6 +211,9 @@ pub struct FlowIface {
     pub out: String,
     /// The clock after `->` (§11.6, §11.9), written as that of an input.
     pub out_clock: String,
+    /// Why the boundary items are absent (§11.9, S-1215).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boundary_note: Option<String>,
     pub members: Vec<Item>,
 }
 
@@ -687,6 +690,9 @@ impl Builder<'_> {
             inputs,
             out: self.ty(f.out, &[]),
             out_clock: f.out_clock.written(def.name_span),
+            boundary_note: f.omitted_boundary().split_last().map(|(last, names)| {
+                format!("no {} or {last}: an input or output at another rate (§11.9)", names.join(", "))
+            }),
             members,
         })
     }
@@ -960,6 +966,9 @@ fn render_item(item: &Item, out: &mut String, indent: &str) {
                 let _ = writeln!(out, "{indent}  {}: {ty} at {},", i.name, i.clock);
             }
             let _ = writeln!(out, "{indent}) -> {} at {}", f.out, f.out_clock);
+            if let Some(note) = &f.boundary_note {
+                let _ = writeln!(out, "{indent}  // {note}");
+            }
             for m in &f.members {
                 render_item(m, out, &format!("{indent}  "));
             }

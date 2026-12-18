@@ -470,13 +470,16 @@ impl<'a> Checker<'a> {
     /// The E0302 of the path at `span` in the body to `d`, an item its flow
     /// does not generate (`Out`, S-1087): of the types stage, as in a type.
     pub(crate) fn generated_at(&mut self, d: DefId, span: Span) -> R<()> {
+        if self.a.unknown_conversion_member(d) {
+            return Err(self.held_stop());
+        }
         match self.a.not_generated_error(d, span) {
             Some(err) => Err(self.diag(err.with_found(self.src(span)))),
             None => Ok(()),
         }
     }
 
-    /// The E0200 of the path at `span` in the body to `d`, a generated
+    /// The E0810 or E0200 of the path at `span` in the body to `d`, a generated
     /// function that crosses the boundary of a flow with a port of a derived
     /// clock or of an event ([`crate::Analysis::boundary_gate`]).
     pub(crate) fn boundary_at(&mut self, d: DefId, span: Span) -> R<()> {

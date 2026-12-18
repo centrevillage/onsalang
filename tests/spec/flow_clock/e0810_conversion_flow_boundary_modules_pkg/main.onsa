@@ -1,0 +1,86 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.9", "§15.1", "§18.1"]
+
+// W10-01 U3/t, S-574, S-1205, S-1087 (spec §11.6: "型は E0302（型の段。`use` も `Out` と同じ）、関数は使う所の E0810（§11.9）"; §18.1: a name of a `use` that failed is an error in the places that use it; §15.1: the path of a use is
+// a path of the modules): the border of a flow with a port at `sample / N` or `sample * N` across the modules of a package, whose flows are in `a.onsa`. The use of a function of such a flow of another module is E0810 at
+// the line of the use, by the path of the module (`a.decim.process`) and by the name that a `use` of the flow brings in (`use a.decim`, `decim.render`). The `use` of `process` and of `render` of such a flow is the
+// use of the function (E0810 at the `use`), and the places that use the name that the `use` brings in have no diagnostic (the name is an error). The `use` of `In`, `Out` and `Rendered` is E0302 (the type is not there),
+// and the places that use those names have no diagnostic. `State`, `init` and `reset` are taken, and a flow with all its ports at `sample` (`plain2`, `wrapper`) has no diagnostic by any of the forms. The mark
+// `@export` and the use in the module of the flow itself are E0810 in `a.onsa`. One error for each use.
+use a
+use a.decim
+use a.fold2.process                                             //~ E0810
+use a.dup2.render                                               //~ E0810
+use a.wide2.In                                                  //~ E0302
+use a.wide2.Out                                                 //~ E0302
+use a.wide2.Rendered                                            //~ E0302
+use a.decim.{State, init, reset}
+
+// ---------------------------------------------------------------- the places that use the names of the failed `use`
+
+fn use_of_the_name_of_process(inout st: a.fold2.State, xs: Span[F32], inout ys: Span[F32]) {
+  process(inout st, xs, inout ys)
+}
+
+fn use_of_the_name_of_render() {
+  let _ = render
+}
+
+fn use_of_the_names_of_the_types(i: In, o: Out, r: Rendered) {
+}
+
+// ---------------------------------------------------------------- the path of the module and the name of a `use` of the flow
+
+fn by_the_path_of_the_module() {
+  let f = a.dup2.process                                        //~ E0810
+}
+
+fn by_the_name_of_a_use_of_the_flow() {
+  let f = decim.render                                          //~ E0810
+}
+
+fn by_the_path_of_the_module_inplace() {
+  let f = a.wide2.process_inplace                               //~ E0810
+}
+
+fn a_type_by_the_path_of_the_module(i: a.wide2.In) {            //~ E0302
+}
+
+fn a_type_by_the_name_of_a_use_of_the_flow() -> decim.Rendered {   //~ E0302
+  0
+}
+
+// ---------------------------------------------------------------- what does not cross the border, and the flows with all their ports at `sample`
+
+fn state_by_the_path_of_the_module() -> a.decim.State {
+  a.decim.init(8.0)
+}
+
+fn reset_by_the_path_of_the_module(inout st: a.fold2.State) {
+  a.fold2.reset(inout st)
+}
+
+fn state_by_the_names_of_a_use() -> State {
+  init(8.0)
+}
+
+fn plain_by_the_path(inout st: a.wrapper.State, xs: Span[F32], inout ys: Span[F32]) {
+  a.wrapper.process(inout st, xs, inout ys)
+}
+
+fn plain_inplace_by_the_path(inout st: a.wrapper.State, inout buf: Span[F32]) {
+  a.wrapper.process_inplace(inout st, inout buf)
+}
+
+fn plain_path_of_the_module() {
+  let _ = a.plain2.process
+}
+
+fn plain_types_by_the_names_of_a_use(i: a.plain2.In, o: a.plain2.Out, r: a.plain2.Rendered) {
+}
+
+test "render of a wrapper at sample" {
+  let xs: [F32; 4] = [0.1, 0.9, 0.2, 0.8]
+  let _ = a.wrapper.render(xs, 8.0)
+}

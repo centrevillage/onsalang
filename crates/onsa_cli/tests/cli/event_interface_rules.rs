@@ -2,7 +2,8 @@
 //!
 //! - `process`, `process_inplace` and `render` of a flow with an event input or an event output are the functions that the border of the events stops (E0200 in `check`, until W10-07), so `onsa interface` does not list
 //!   them; it lists `State`, `init` and `reset` (the border stops only the three), and the types that are generated: `Rendered` of every flow, `Out` of a struct at `sample`, `In` of two inputs at `sample`
-//!   (the `Rendered` of an event output has the positions and the values, §11.6: `out: Buf[(U32, E)]`). A flow with no event and a flow at `sample * N` are listed as they are.
+//!   (the `Rendered` of an event output has the positions and the values, §11.6: `out: Buf[(U32, E)]`). A flow with no event is listed as it is. A flow with a derived clock in a port (`slow_first`, `wide`) has none of the functions of
+//!   the border and none of `In`, `Out` and `Rendered` (W10-01 U3, S-1205): that is in `conversion_flow_commands.rs`.
 //! - The E0302 of the `process_inplace` of a flow with an event output says that the flow gives events (a note with the word `event`; the words are not fixed, §18.1).
 //!
 //! The texts are written from the spec; no expectation is taken from the output of the compiler.
@@ -126,7 +127,7 @@ fn state_init_and_reset_are_listed_for_a_flow_with_an_event() {
 #[test]
 fn the_generated_types_are_listed_where_they_are_generated() {
     let doc = interface_doc("event_interface_types");
-    for flow in ["in_only", "in_two", "in_struct", "slow_first"] {
+    for flow in ["in_only", "in_two", "in_struct"] {
         assert!(listed(&doc, flow, "Rendered"), "{flow}.Rendered: {:?}", members(&doc, flow));
     }
     for (flow, event) in
@@ -141,14 +142,14 @@ fn the_generated_types_are_listed_where_they_are_generated() {
     assert!(!listed(&doc, "in_only", "Out") && !listed(&doc, "in_only", "In"), "{:?}", members(&doc, "in_only"));
 }
 
-/// A flow with no event is listed with the three functions (and `process_inplace` where the types agree), and so is a flow at `sample * N` (the border of that is a later work, §11.9).
+/// A flow with no event is listed with the three functions (and `process_inplace` where the types agree). A flow at `sample * N` (`wide`) is not: its functions and types are not generated (W10-01 U3, S-1205; in `conversion_flow_commands.rs`).
 #[test]
-fn a_flow_with_no_event_and_a_flow_at_sample_times_n_are_listed_as_they_are() {
+fn a_flow_with_no_event_is_listed_as_it_is() {
     let doc = interface_doc("event_interface_plain");
     for name in ["State", "init", "reset", "process", "process_inplace", "render", "Rendered"] {
         assert!(listed(&doc, "plain", name), "plain.{name}: {:?}", members(&doc, "plain"));
     }
-    for name in ["State", "init", "reset", "process", "render"] {
+    for name in ["State", "init", "reset"] {
         assert!(listed(&doc, "wide", name), "wide.{name}: {:?}", members(&doc, "wide"));
     }
 }
@@ -185,24 +186,22 @@ fn interface_of_a_package_with_a_heading_in_error_is_stopped_by_that_error_alone
 
 // ---------------------------------------------------------------- the port that the E0200 of the border is of
 
-/// The E0200 of the border is of the port of the heading written first (§11.9, §11.11), of the event or of the derived clock: the text has its clock, and only that of a derived clock has the note of `.down~(N)`.
+/// A flow with a derived clock in a port and an event in its head: the use of its `process` and of its `render` is E0810, whichever of the two ports is written first, and there is no E0200 of the border of the events
+/// (§11.9: "`sample / N`・`sample * N` は E0810 である。誤りの位置は、その flow の `process`・`process_inplace`・`render` を使う所"; W10-01 U3, S-574: the border of a derived clock comes first). Before W10-01 this was an E0200 of
+/// the port written first (the text had its clock, and the note of `.down~(N)` was only for a derived clock).
 #[test]
-fn the_e0200_of_the_border_is_of_the_first_port_of_the_heading() {
+fn the_use_of_a_flow_with_a_derived_clock_and_an_event_is_e0810() {
     let flows = [
-        ("flow k(m: U32 at event, x: F32 at (sample / 4)) -> F32 at sample {\n  0.0\n}\n", true),
-        ("flow k(x: F32 at (sample / 4), m: U32 at event) -> F32 at sample {\n  0.0\n}\n", false),
-        ("flow k(x: F32 at (sample / 4)) -> U32 at event {\n  None\n}\n", false),
+        "flow k(m: U32 at event, x: F32 at (sample / 4)) -> F32 at sample {\n  0.0\n}\n",
+        "flow k(x: F32 at (sample / 4), m: U32 at event) -> F32 at sample {\n  0.0\n}\n",
+        "flow k(x: F32 at (sample / 4)) -> U32 at event {\n  None\n}\n",
     ];
-    for (flow, event) in flows {
+    for flow in flows {
         for name in ["process", "render"] {
             let src = format!("{flow}\nfn u() {{\n  let _ = k.{name}\n}}\n");
             let diags = check_main(&src);
             let codes: Vec<&str> = diags.iter().map(code_of).collect();
-            assert_eq!(codes, ["E0200"], "{src}\n{diags:?}");
-            let text = str_of(&diags[0], "message");
-            assert_eq!((text.contains("at `event`"), text.contains("sample / N")), (event, !event), "{text}\n{src}");
-            let notes = notes_of(&diags[0]);
-            assert_eq!(notes.iter().any(|n| str_of(n, "message").contains(".down~(N)")), !event, "{notes:?}\n{src}");
+            assert_eq!(codes, ["E0810"], "{src}\n{diags:?}");
         }
     }
 }

@@ -133,7 +133,7 @@ pub(crate) fn collect_and_lower(pkg: &Package, mut a: Analysis) -> Result<Analys
     let flows = s.lower_signatures()?;
     crate::prim::record(s.a);
     s.fill_derived();
-    let pairs = s.lower_generated(&flows);
+    s.lower_generated(&flows);
     // A `use` of an `Out` not generated fails before the types that name
     // it are judged (S-1087); of `process_inplace`, after `check_generated`.
     s.fail_ungenerated();
@@ -151,7 +151,7 @@ pub(crate) fn collect_and_lower(pkg: &Package, mut a: Analysis) -> Result<Analys
         }
     }
     s.check_exported_fns();
-    s.check_generated(flows, pairs);
+    s.check_generated(flows);
     s.fail_ungenerated();
     s.name_non_copy_fields();
     s.derived_fields(pkg);

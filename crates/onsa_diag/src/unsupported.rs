@@ -104,14 +104,8 @@ features! {
     ParamFieldDefaults: Language, "the default of a field of the type `{}`, which depends on a parameter of its struct", None;
     /// `{}`: the derived trait.
     Derive: Language, "deriving `{}` at the head of a type", None;
-    /// §11.9, X26-23: `{}`: the use. A flow with a port of a derived clock
-    /// at the boundary, its `process`, `process_inplace` and `render` and
-    /// `@export`, which is E0810 from W10-01.
-    ConversionFlowBoundary: Language, "{} of a flow with an input or an output at `(sample / N)` or `(sample * N)`",
-        Some("run the flow inside a flow at `sample` with `.down~(N)` or `.up~(N)`");
     /// §11.11, §11.6: `{}`: the use. A flow with an input or an output at
-    /// `event` at the boundary, as [`Feature::ConversionFlowBoundary`], until
-    /// W10-07 makes the events of the generated API.
+    /// `event` at the boundary, until W10-07 makes the events of the generated API.
     EventBoundary: Language, "{} of a flow with an input or an output at `event`", None;
     /// §11.3, S-1195: `{}`: the clock of the part. A computed part of a tick
     /// of a type that is not Copy read at a faster stage (provisional).

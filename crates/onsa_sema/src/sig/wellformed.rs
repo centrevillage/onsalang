@@ -215,26 +215,31 @@ impl<'p> Sema<'p> {
     /// change no kind.
     pub(super) fn wellformed(&mut self) {
         let first = self.types_first();
-        let mut held = Vec::new();
-        for (k, &(d, comp, cycle)) in first.iter().enumerate() {
-            if k == 0 || first[k - 1].1 != comp {
-                self.read_as(std::mem::take(&mut held));
-                let decls =
-                    first[k..].iter().take_while(|f| f.1 == comp && cycle).flat_map(|f| match &self.a.def(f.0).kind {
-                        DefKind::Flow(flow) => flow.members.iter().map(|m| m.1).chain([f.0]).collect(),
-                        _ => vec![f.0],
-                    });
-                let decls = decls.collect();
-                self.a.known.summaries.get_mut().begin(decls);
+        for component in first.chunk_by(|a, b| a.1 == b.1) {
+            let decls = component.iter().filter(|f| f.2).flat_map(|f| match &self.a.def(f.0).kind {
+                DefKind::Flow(flow) => flow.members.iter().map(|m| m.1).chain([f.0]).collect(),
+                _ => vec![f.0],
+            });
+            let decls = decls.collect();
+            self.a.known.summaries.get_mut().begin(decls);
+            let mut held = Vec::new();
+            for &(d, _, _) in component {
+                match self.a.def(d).kind {
+                    // An alias of a cycle is read otherwise at once, and the others of
+                    // the cycle read its right side as written in their fields: S-1072 (2).
+                    DefKind::Alias(_) => self.wellformed_alias(d),
+                    _ => held.extend(self.wellformed_def(d)),
+                }
             }
-            match self.a.def(d).kind {
-                // An alias of a cycle is read otherwise at once, and the others of
-                // the cycle read its right side as written in their fields: S-1072 (2).
-                DefKind::Alias(_) => self.wellformed_alias(d),
-                _ => held.extend(self.wellformed_def(d)),
+            // Only after the whole cycle has read the ports as written can
+            // a failed port silence later uses of its boundary items.
+            self.read_as(held);
+            for &(d, _, _) in component {
+                if self.a.def(d).as_flow().is_some_and(|f| f.has_ratio) {
+                    self.trim_members(d);
+                }
             }
         }
-        self.read_as(held);
         let first: HashSet<DefId> = first.into_iter().map(|f| f.0).collect();
         self.a.known.summaries.get_mut().begin(HashSet::default());
         for d in self.a.new_defs().filter(|d| !first.contains(d)) {
@@ -491,16 +496,26 @@ impl<'p> Sema<'p> {
             },
             Written::Elsewhere => (None, span, ty),
         };
-        // A type its flow does not generate (`Out`, S-1087) is not found,
+        // The signature may have been lowered before its flow's ports were checked.
+        if let &Ty::Named(d, _) = self.a.types.get(ty)
+            && self.a.unknown_conversion_member(d)
+        {
+            return Ok(self.a.types.error());
+        }
+        // A type its flow does not generate (S-1087, S-1205) is not found,
         // before its place is judged: of the types stage, as it is decided
         // there. Through a `use` of it (failed, `fail_ungenerated`), or not
         // written here, the error type with no diagnostic (§18.1).
         if let &Ty::Named(d, _) = self.a.types.get(ty)
-            && let Some(err) = self.a.not_generated_error(d, span)
+            // In a cycle the flow still has its untrimmed namespace.
+            && let Some(flow) = self.a.not_generated(d).or_else(|| self.a.conversion_member(d))
         {
+            let err = self.a.missing_member_error(flow, d, span);
             let failed = |path: &Path| self.a.resolve_path(cx.m, path) == Err(crate::ResolveError::Failed);
             return match here.map(|t| &cx.ast.ty(t).kind) {
-                Some(TypeKind::Path { path, .. }) if !failed(path) => {
+                // A bare member came through a `use`: fail_ungenerated
+                // reports it there, after this pass for conversion flows.
+                Some(TypeKind::Path { path, .. }) if path.segments.len() > 1 && !failed(path) => {
                     Err(Unread(Why::Absent, err.with_found(src(cx, span))))
                 }
                 _ => Ok(self.a.types.error()),
@@ -532,9 +547,6 @@ impl<'p> Sema<'p> {
         (here, kids): (bool, Vec<Written>),
         cyclic: Option<TyId>,
     ) -> Result<TyId, Unread> {
-        if second_class(&Bounds { a: self.a, generics: &cx.generics }, ty) && !fits(self.a, ty, at) {
-            return Err(self.misplaced(cx, ty, at, span).into());
-        }
         let shape = self.a.types.get(ty).clone();
         let parts = places(self.a, &shape, at);
         // The parts are read first (each, so that none is judged as lowered),
@@ -544,8 +556,15 @@ impl<'p> Sema<'p> {
         let mut first = Ok(());
         for ((t, at), &w) in parts.into_iter().zip(&kids) {
             let r = self.part(cx, w, t, at, span);
+            // A missing type precedes the enclosing position and bounds (§18.1).
+            if matches!(r, Err(Unread(Why::Absent, _))) {
+                return r;
+            }
             read.push(*r.as_ref().unwrap_or(&t));
             first = first.and(r.map(drop));
+        }
+        if second_class(&Bounds { a: self.a, generics: &cx.generics }, ty) && !fits(self.a, ty, at) {
+            return Err(self.misplaced(cx, ty, at, span).into());
         }
         if here {
             self.required(cx, &shape, &read, &kids, span)?;

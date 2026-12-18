@@ -407,6 +407,9 @@ fn a_port_of_a_derived_clock_is_no_port_of_the_host_whatever_its_n() {
     };
     assert!(members("k").contains(&"In".to_string()), "two `sample` inputs: {:?}", members("k"));
     assert!(!members("m").contains(&"In".to_string()), "one `sample` input: {:?}", members("m"));
+    let m = a.def(def(&a, "m")).as_flow().unwrap();
+    let absent: HashSet<_> = m.absent.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(absent, HashSet::from(["In", "Out", "Rendered", "process", "process_inplace", "render"]));
     let k = a.def(def(&a, "k")).as_flow().unwrap();
     let hosts: Vec<_> = k.inputs.iter().map(|i| i.host()).collect();
     use crate::clock::ClockName::Sample;
@@ -419,6 +422,41 @@ fn a_port_of_a_derived_clock_is_no_port_of_the_host_whatever_its_n() {
         _ => Vec::new(),
     };
     assert_eq!(fields, ["a", "y"]);
+}
+
+/// §11.9: an unpaired function and an In with too few sample inputs
+/// still get the conversion diagnostic. Only the export is of the flow stage.
+#[test]
+fn conversion_boundary_stages_and_notes() {
+    use onsa_diag::Stage;
+    let a = check(
+        "@export\npub flow g(x: F32 at (sample / 2)) -> F32 at sample { x at sample }\n\
+         fn f(i: g.In) {}\nfn h() { let _ = g.process_inplace }\n",
+    );
+    assert_eq!(codes(&a), [Code::E0302, Code::E0810, Code::E0810]);
+    for d in &a.diagnostics {
+        let has = |s: &str| d.notes.iter().any(|n| n.message.contains(s));
+        if d.code == Code::E0302 {
+            assert_eq!(d.stage, Stage::Types);
+            assert!(has("§11.9"));
+        } else {
+            assert_eq!(d.stage, if d.span.start == 0 { Stage::Flow } else { Stage::Types });
+            assert!(has(".down~(N)") && has(".up~(N)"));
+        }
+    }
+}
+
+#[test]
+fn conversion_boundary_is_unknown_when_a_port_fails() {
+    let a = check(
+        "flow g(x: F32 at (sample / 2), b: Buf[F32] at block) -> F32 at sample { x at sample }\n\
+         struct S { i: g.In }\nfn f(o: g.Out, r: g.Rendered) {}\n\
+         fn h() { let _ = g.process_inplace }\n\
+         struct P { a: F32 }\nstruct G[T: Default] { t: T }\n\
+         flow k(x: F32 at (sample / 2), b: G[P] at block) -> F32 at sample { x at sample }\n\
+         fn use_k(i: k.In, o: k.Out, r: k.Rendered) {}\n",
+    );
+    assert_eq!(codes(&a), [Code::E0416, Code::E0810], "{:?}", a.diagnostics);
 }
 
 /// The def of the member `member` of the flow `flow`.
