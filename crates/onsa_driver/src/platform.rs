@@ -83,10 +83,10 @@ pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> 
     let Some(&(ptr_size, _)) = ARCHS.iter().find(|(_, a)| a.iter().any(|a| word_is(&arch, a))) else {
         return Err(format!("unknown architecture `{arch}` in `{triple}`"));
     };
-    let bare = words.contains(&"none");
+    let hosted = !words.contains(&"none");
     let msvc = rest.contains("msvc");
     let os = match SYSTEMS.iter().find(|(name, _)| words.iter().any(|w| word_is(w, name))) {
-        _ if bare => "none".to_string(),
+        _ if !hosted => "none".to_string(),
         Some((_, os)) => os.to_string(),
         None => return Err(format!("unknown operating system in `{triple}`")),
     };
@@ -94,17 +94,19 @@ pub(crate) fn platform_on(triple: &str, host: &str) -> Result<Platform, String> 
     // the optimization level, then the flags of the architecture.
     let (fp, opt) = if msvc { (onsa_backend_c::FP_CFLAGS_MSVC, "/O2") } else { (onsa_backend_c::FP_CFLAGS, "-O2") };
     let mut cflags: Vec<String> = fp.iter().chain([&opt]).map(|f| f.to_string()).collect();
-    match arch.as_str() {
-        "i686" | "i586" | "i386" if !msvc => cflags.extend(["-m32".into(), "-msse2".into(), "-mfpmath=sse".into()]),
-        a if a.starts_with("thumbv") => {
-            cflags.extend(["-mthumb".into(), "-ffreestanding".into(), "-DONSA_NO_TLS".into()]);
-            if rest.ends_with("hf") {
-                cflags.push("-mfloat-abi=hard".into());
-            }
-        }
-        _ => {}
+    let thumb = arch.starts_with("thumbv");
+    if matches!(arch.as_str(), "i686" | "i586" | "i386") && !msvc {
+        cflags.extend(["-m32".into(), "-msse2".into(), "-mfpmath=sse".into()]);
+    } else if thumb {
+        cflags.extend(["-mthumb".into(), "-ffreestanding".into()]);
     }
-    Ok(Platform { is_host: triple == host, triple, arch, os, ptr_size, hosted: !bare, msvc, cflags })
+    if !hosted {
+        cflags.push("-DONSA_NO_TLS".into());
+    }
+    if thumb && rest.ends_with("hf") {
+        cflags.push("-mfloat-abi=hard".into());
+    }
+    Ok(Platform { is_host: triple == host, triple, arch, os, ptr_size, hosted, msvc, cflags })
 }
 
 impl Platform {
@@ -135,6 +137,14 @@ mod tests {
         assert!(p.msvc && p.cflags.iter().any(|f| f == "/fp:strict"));
         assert!(platform("sparc-sun-solaris").is_err());
         assert!(platform("nonsense").is_err());
+    }
+
+    #[test]
+    fn no_tls_without_an_os() {
+        for (triple, no_tls) in [("riscv32imac-unknown-none-elf", true), ("x86_64-unknown-linux-gnu", false)] {
+            let p = platform(triple).unwrap();
+            assert_eq!(p.cflags.iter().any(|f| f == "-DONSA_NO_TLS"), no_tls, "{triple}");
+        }
     }
 
     /// S-837 (1): the host is `"host"` and its triple letter for letter; another

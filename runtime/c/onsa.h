@@ -30,4 +30,13 @@ typedef struct onsa_param_info {
   const char* label; /* "" when not given */
 } onsa_param_info;
 
+/* Provided by the firmware for panic = "reset". Does not return. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+void onsa_reset_hook(void);
+#ifdef __cplusplus
+}
+#endif
+
 #endif /* ONSA_H */

@@ -58,12 +58,12 @@ pub(crate) struct Cx<'m> {
 
 impl<'m> Cx<'m> {
     pub fn loc(&self, span: Span) -> String {
-        match (&self.opts.locate, self.opts.panic_messages) {
-            (Some(l), true) => {
+        match &self.opts.locate {
+            Some(l) => {
                 let (f, line) = l(span);
-                format!("{}, {line}", c_string(&f))
+                format!("{}, {line}", self.msg(&f))
             }
-            _ => "\"\", 0".into(),
+            None => "\"\", 0".into(),
         }
     }
 

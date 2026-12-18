@@ -20,7 +20,7 @@ typedef struct pve_gain_params { float level; uint8_t taps; } pve_gain_params;
 /* Memory is the caller's: `s` has PVE_GAIN_SIZE bytes aligned to PVE_GAIN_ALIGN.
  * `bulk` has PVE_GAIN_BULK_SIZE bytes aligned to PVE_GAIN_BULK_ALIGN (NULL allowed when size is 0).
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
-/* 0: ok, 1: `init` panicked (panic = "poison" only), 2: required `bulk` is NULL.
+/* 0: ok, 1: `init` panicked (panic = "poison" only).
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  pve_gain_init(pve_gain* s, void* bulk, float sample_rate);
 void pve_gain_reset(pve_gain* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
@@ -43,7 +43,7 @@ typedef struct pve_wide_params { double level; } pve_wide_params;
 /* Memory is the caller's: `s` has PVE_WIDE_SIZE bytes aligned to PVE_WIDE_ALIGN.
  * `bulk` has PVE_WIDE_BULK_SIZE bytes aligned to PVE_WIDE_BULK_ALIGN (NULL allowed when size is 0).
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
-/* 0: ok, 1: `init` panicked (panic = "poison" only), 2: required `bulk` is NULL.
+/* 0: ok, 1: `init` panicked (panic = "poison" only).
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  pve_wide_init(pve_wide* s, void* bulk, float sample_rate);
 void pve_wide_reset(pve_wide* s);   /* clears `_poisoned`; no effect on an uninitialized instance */

@@ -102,6 +102,9 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         crate::INTERNAL_HEADER_NAME
     );
     let _ = writeln!(out, "#define {}", crate::panic_define(plan.panic));
+    if !opts.panic_messages {
+        let _ = writeln!(out, "#define ONSA_MSG(s) \"\"");
+    }
     let _ = writeln!(out, "#include \"{}\"", crate::INTERNAL_HEADER_NAME);
     if plan.alloc {
         let _ = writeln!(out, "#include <stdlib.h>");

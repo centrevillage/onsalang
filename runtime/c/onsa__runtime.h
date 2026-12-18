@@ -136,6 +136,10 @@ typedef struct onsa_unit {
 } onsa_unit;
 
 /* ---- panic (spec §9.2) --------------------------------------------------- */
+#ifndef ONSA_MSG
+#define ONSA_MSG(s) s
+#endif
+
 #ifdef ONSA_PANIC_HANDLER
 void ONSA_PANIC_HANDLER(const char* msg, const char* file, uint32_t line);
 #endif
@@ -202,7 +206,7 @@ ONSA_NORETURN ONSA_INLINE void onsa_panic(const char* msg, const char* file, uin
 
 /* ---- bounds checks (spec §9.2) ------------------------------------------- */
 ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t line) {
-  if (i >= n) onsa_panic("index out of range", file, line);
+  if (i >= n) onsa_panic(ONSA_MSG("index out of range"), file, line);
   return i;
 }
 
@@ -343,27 +347,27 @@ ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t
 #define ONSA_INT_OPS(N, T, UT, BITS, MIN, MAX, SIGNED, MAXP1)                                             \
   ONSA_INLINE T onsa_add_##N(T a, T b, const char* f, uint32_t l) {                                       \
     T r;                                                                                                  \
-    if (!onsa_cadd_##N(a, b, &r)) onsa_panic("integer overflow in `+`", f, l);                            \
+    if (!onsa_cadd_##N(a, b, &r)) onsa_panic(ONSA_MSG("integer overflow in `+`"), f, l);                  \
     return r;                                                                                             \
   }                                                                                                       \
   ONSA_INLINE T onsa_sub_##N(T a, T b, const char* f, uint32_t l) {                                       \
     T r;                                                                                                  \
-    if (!onsa_csub_##N(a, b, &r)) onsa_panic("integer overflow in `-`", f, l);                            \
+    if (!onsa_csub_##N(a, b, &r)) onsa_panic(ONSA_MSG("integer overflow in `-`"), f, l);                  \
     return r;                                                                                             \
   }                                                                                                       \
   ONSA_INLINE T onsa_mul_##N(T a, T b, const char* f, uint32_t l) {                                       \
     T r;                                                                                                  \
-    if (!onsa_cmul_##N(a, b, &r)) onsa_panic("integer overflow in `*`", f, l);                            \
+    if (!onsa_cmul_##N(a, b, &r)) onsa_panic(ONSA_MSG("integer overflow in `*`"), f, l);                  \
     return r;                                                                                             \
   }                                                                                                       \
   ONSA_INLINE T onsa_div_##N(T a, T b, const char* f, uint32_t l) {                                       \
     T r;                                                                                                  \
-    if (b == 0) onsa_panic("division by zero", f, l);                                                     \
-    if (!onsa_cdiv_##N(a, b, &r)) onsa_panic("integer overflow in `/`", f, l);                            \
+    if (b == 0) onsa_panic(ONSA_MSG("division by zero"), f, l);                                           \
+    if (!onsa_cdiv_##N(a, b, &r)) onsa_panic(ONSA_MSG("integer overflow in `/`"), f, l);                  \
     return r;                                                                                             \
   }                                                                                                       \
   ONSA_INLINE T onsa_shl_##N(T a, uint32_t n, const char* f, uint32_t l) {                                \
-    if (n >= (BITS)) onsa_panic("shift amount exceeds the bit width", f, l);                              \
+    if (n >= (BITS)) onsa_panic(ONSA_MSG("shift amount exceeds the bit width"), f, l);                    \
     return (T)(UT)(1u * (UT)a << n);                                                                      \
   }                                                                                                       \
   ONSA_INLINE T onsa_wadd_##N(T a, T b) { return (T)(UT)(1u * (UT)a + (UT)b); }                           \
@@ -384,7 +388,7 @@ ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t
   /* `MIN % -1` is 0 (spec §3.4, R-19): every remainder by -1 is, and C's     \
    * `MIN % -1` is undefined, so -1 never reaches `%`. */                                                 \
   ONSA_INLINE T onsa_rem_##N(T a, T b, const char* f, uint32_t l) {                                       \
-    if (b == 0) onsa_panic("division by zero", f, l);                                                     \
+    if (b == 0) onsa_panic(ONSA_MSG("division by zero"), f, l);                                           \
     if (b == (T)-1) return 0;                                                                             \
     return (T)(a % b);                                                                                    \
   }
@@ -395,7 +399,7 @@ ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t
     return true;                                                                                          \
   }                                                                                                       \
   ONSA_INLINE T onsa_rem_##N(T a, T b, const char* f, uint32_t l) {                                       \
-    if (b == 0) onsa_panic("division by zero", f, l);                                                     \
+    if (b == 0) onsa_panic(ONSA_MSG("division by zero"), f, l);                                           \
     return (T)(a % b);                                                                                    \
   }
 
@@ -404,18 +408,18 @@ ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t
 /* A signed type. */
 #define ONSA_INT_SIGNED_1(N, T, UT, MIN, MAX)                                                             \
   ONSA_INLINE T onsa_neg_##N(T a, const char* f, uint32_t l) {                                            \
-    if (a == (MIN)) onsa_panic("integer overflow in negation", f, l);                                     \
+    if (a == (MIN)) onsa_panic(ONSA_MSG("integer overflow in negation"), f, l);                           \
     return (T)(0u - (UT)a);                                                                               \
   }                                                                                                       \
   ONSA_INLINE T onsa_abs_##N(T a, const char* f, uint32_t l) {                                            \
-    if (a == (MIN)) onsa_panic("integer overflow in `abs`", f, l);                                        \
+    if (a == (MIN)) onsa_panic(ONSA_MSG("integer overflow in `abs`"), f, l);                              \
     return a < 0 ? (T)(0u - (UT)a) : a;                                                                   \
   }                                                                                                       \
   /* Arithmetic for a negative `a` (spec §3.4): -1 - ((-1 - a) >> n), where   \
    * -1 - a is in [0, MAX], so nothing overflows or shifts a negative value,  \
    * and a narrow T promoted to int stays arithmetic. */                                                  \
   ONSA_INLINE T onsa_shr_##N(T a, uint32_t n, const char* f, uint32_t l) {                                \
-    if (n >= 8u * sizeof(T)) onsa_panic("shift amount exceeds the bit width", f, l);                      \
+    if (n >= 8u * sizeof(T)) onsa_panic(ONSA_MSG("shift amount exceeds the bit width"), f, l);            \
     if (a < 0) return (T)((T)-1 - (T)((T)((T)-1 - a) >> n));                                              \
     return (T)((UT)a >> n);                                                                               \
   }                                                                                                       \
@@ -449,7 +453,7 @@ ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t
 /* An unsigned type: nothing is below 0. */
 #define ONSA_INT_SIGNED_0(N, T, UT, MIN, MAX)                                                             \
   ONSA_INLINE T onsa_neg_##N(T a, const char* f, uint32_t l) {                                            \
-    if (a != 0) onsa_panic("negation of an unsigned value", f, l);                                        \
+    if (a != 0) onsa_panic(ONSA_MSG("negation of an unsigned value"), f, l);                              \
     return a;                                                                                             \
   }                                                                                                       \
   ONSA_INLINE T onsa_abs_##N(T a, const char* f, uint32_t l) {                                            \
@@ -458,7 +462,7 @@ ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t
     return a;                                                                                             \
   }                                                                                                       \
   ONSA_INLINE T onsa_shr_##N(T a, uint32_t n, const char* f, uint32_t l) {                                \
-    if (n >= 8u * sizeof(T)) onsa_panic("shift amount exceeds the bit width", f, l);                      \
+    if (n >= 8u * sizeof(T)) onsa_panic(ONSA_MSG("shift amount exceeds the bit width"), f, l);            \
     return (T)(a >> n);                                                                                   \
   }                                                                                                       \
   ONSA_INLINE T onsa_sadd_##N(T a, T b) {                                                                 \
@@ -489,9 +493,10 @@ ONSA_INLINE uint32_t onsa_idx(uint32_t i, uint32_t n, const char* file, uint32_t
 #define ONSA_TRUNC(N, T, MIN, MAX, MAXP1, F, FT)                                                          \
   ONSA_INLINE T onsa_trunc_##N##_##F(FT x, const char* f, uint32_t l) {                                   \
     double t;                                                                                             \
-    if (isnan(x)) onsa_panic("conversion of NaN to an integer", f, l);                                    \
+    if (isnan(x)) onsa_panic(ONSA_MSG("conversion of NaN to an integer"), f, l);                          \
     t = trunc((double)x);                                                                                 \
-    if (t < (double)(MIN) || t >= (MAXP1)) onsa_panic("float out of range for the integer type", f, l);   \
+    if (t < (double)(MIN) || t >= (MAXP1))                                                                \
+      onsa_panic(ONSA_MSG("float out of range for the integer type"), f, l);                              \
     return (T)t;                                                                                          \
   }                                                                                                       \
   ONSA_INLINE T onsa_trunc_sat_##N##_##F(FT x) {                                                          \
@@ -604,7 +609,7 @@ ONSA_INLINE double onsa_clamp_f64(double x, double lo, double hi) { return x < l
   }                                                                                                       \
   ONSA_INLINE onsa_span_##N onsa_slice_##N(onsa_span_##N s, uint32_t from, uint32_t to, const char* f,    \
                                            uint32_t l) {                                                  \
-    if (from > to || to > s.len) onsa_panic("slice out of range", f, l);                                  \
+    if (from > to || to > s.len) onsa_panic(ONSA_MSG("slice out of range"), f, l);                        \
     return onsa_span_##N##_of(s.ptr + from, to - from);                                                   \
   }                                                                                                       \
   ONSA_INLINE void onsa_fill_##N(onsa_span_##N s, T v) {                                                  \
@@ -612,26 +617,26 @@ ONSA_INLINE double onsa_clamp_f64(double x, double lo, double hi) { return x < l
     for (i = 0; i < s.len; i++) s.ptr[i] = v;                                                             \
   }                                                                                                       \
   ONSA_INLINE void onsa_copy_from_##N(onsa_span_##N d, onsa_span_##N s, const char* f, uint32_t l) {      \
-    if (d.len != s.len) onsa_panic("span lengths differ", f, l);                                          \
+    if (d.len != s.len) onsa_panic(ONSA_MSG("span lengths differ"), f, l);                                \
     if (d.len) memmove(d.ptr, s.ptr, (size_t)d.len * sizeof(T));                                          \
   }
 
 #define ONSA_DEFINE_SPAN_ADD_F32(N)                                                                       \
   ONSA_INLINE void onsa_add_from_##N(onsa_span_##N d, onsa_span_##N s, const char* f, uint32_t l) {       \
     uint32_t i;                                                                                           \
-    if (d.len != s.len) onsa_panic("span lengths differ", f, l);                                          \
+    if (d.len != s.len) onsa_panic(ONSA_MSG("span lengths differ"), f, l);                                \
     for (i = 0; i < d.len; i++) d.ptr[i] = (float)(d.ptr[i] + s.ptr[i]);                                  \
   }
 #define ONSA_DEFINE_SPAN_ADD_F64(N)                                                                       \
   ONSA_INLINE void onsa_add_from_##N(onsa_span_##N d, onsa_span_##N s, const char* f, uint32_t l) {       \
     uint32_t i;                                                                                           \
-    if (d.len != s.len) onsa_panic("span lengths differ", f, l);                                          \
+    if (d.len != s.len) onsa_panic(ONSA_MSG("span lengths differ"), f, l);                                \
     for (i = 0; i < d.len; i++) d.ptr[i] = d.ptr[i] + s.ptr[i];                                           \
   }
 #define ONSA_DEFINE_SPAN_ADD_INT(N, IN)                                                                   \
   ONSA_INLINE void onsa_add_from_##N(onsa_span_##N d, onsa_span_##N s, const char* f, uint32_t l) {       \
     uint32_t i;                                                                                           \
-    if (d.len != s.len) onsa_panic("span lengths differ", f, l);                                          \
+    if (d.len != s.len) onsa_panic(ONSA_MSG("span lengths differ"), f, l);                                \
     for (i = 0; i < d.len; i++) d.ptr[i] = onsa_add_##IN(d.ptr[i], s.ptr[i], f, l);                       \
   }
 

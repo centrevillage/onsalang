@@ -80,6 +80,23 @@ fn table_number(n: Option<ParamNumber>) -> R<Option<f64>> {
     }
 }
 
+#[test]
+fn init_note_names_only_required_arguments() {
+    assert_eq!(init_note(false, false), "");
+    assert_eq!(init_note(true, false), ", 2: required `bulk` is NULL");
+    assert_eq!(init_note(false, true), ", 2: required `cfg` is NULL");
+    assert_eq!(init_note(true, true), ", 2: required `bulk` or `cfg` is NULL");
+}
+
+fn init_note(bulk: bool, cfg: bool) -> &'static str {
+    match (bulk, cfg) {
+        (true, true) => ", 2: required `bulk` or `cfg` is NULL",
+        (true, false) => ", 2: required `bulk` is NULL",
+        (false, true) => ", 2: required `cfg` is NULL",
+        (false, false) => "",
+    }
+}
+
 fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(crate::FlowApi, R<String>)> {
     let meta = &cx.m.flows[e.flow];
     let fns = &meta.fns;
@@ -105,10 +122,11 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
     let params_fields = fns.params.map(|_| input_struct(cx, e, h, Params, e.params.iter().map(|(n, t, _)| (n, *t))));
     let config_fields = fns.config.map(|_| input_struct(cx, e, h, Config, e.init.iter().map(|(n, t)| (n, *t))));
     h.push('\n');
-    let (cfg_decl, required, failure) = match config_fields {
-        Some(_) => (Some(format!("const {}* cfg, ", e.name(Config))), "`bulk` or `cfg`", "failed"),
-        None => (None, "`bulk`", "panicked"),
+    let (cfg_decl, failure) = match config_fields {
+        Some(_) => (Some(format!("const {}* cfg, ", e.name(Config))), "failed"),
+        None => (None, "panicked"),
     };
+    let required = init_note(e.bulk.is_some(), cfg_decl.is_some());
     let cfg = cfg_decl.as_deref().unwrap_or_default();
     let _ = writeln!(
         h,
@@ -116,7 +134,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
     );
     let _ = writeln!(
         h,
-        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only), 2: required {required} is NULL.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
+        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only){required}.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
     let _ = writeln!(h, "int  {init}({sym}* s, void* bulk, {cfg}float sample_rate);");
     let _ = writeln!(h, "void {reset}({sym}* s);   /* clears `_poisoned`; no effect on an uninitialized instance */");

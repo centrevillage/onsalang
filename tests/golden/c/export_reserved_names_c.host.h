@@ -19,7 +19,7 @@ typedef struct ern_register ern_register;   /* the state (fast region); opaque *
 /* Memory is the caller's: `s` has ERN_REGISTER_SIZE bytes aligned to ERN_REGISTER_ALIGN.
  * `bulk` has ERN_REGISTER_BULK_SIZE bytes aligned to ERN_REGISTER_BULK_ALIGN (NULL allowed when size is 0).
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
-/* 0: ok, 1: `init` panicked (panic = "poison" only), 2: required `bulk` is NULL.
+/* 0: ok, 1: `init` panicked (panic = "poison" only).
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  ern_register_init(ern_register* s, void* bulk, float sample_rate);
 void ern_register_reset(ern_register* s);   /* clears `_poisoned`; no effect on an uninitialized instance */

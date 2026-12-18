@@ -19,7 +19,7 @@ typedef struct const_call_scaled const_call_scaled;   /* the state (fast region)
 /* Memory is the caller's: `s` has CONST_CALL_SCALED_SIZE bytes aligned to CONST_CALL_SCALED_ALIGN.
  * `bulk` has CONST_CALL_SCALED_BULK_SIZE bytes aligned to CONST_CALL_SCALED_BULK_ALIGN (NULL allowed when size is 0).
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
-/* 0: ok, 1: `init` panicked (panic = "poison" only), 2: required `bulk` is NULL.
+/* 0: ok, 1: `init` panicked (panic = "poison" only).
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate);
 void const_call_scaled_reset(const_call_scaled* s);   /* clears `_poisoned`; no effect on an uninitialized instance */

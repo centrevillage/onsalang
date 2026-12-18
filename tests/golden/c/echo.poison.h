@@ -20,7 +20,7 @@ typedef struct echo_echo_params { float time; float feedback; } echo_echo_params
 /* Memory is the caller's: `s` has ECHO_ECHO_SIZE bytes aligned to ECHO_ECHO_ALIGN.
  * `bulk` has ECHO_ECHO_BULK_SIZE bytes aligned to ECHO_ECHO_BULK_ALIGN (NULL allowed when size is 0).
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
-/* 0: ok, 1: `init` panicked (panic = "poison" only), 2: required `bulk` is NULL.
+/* 0: ok, 1: `init` panicked (panic = "poison" only).
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  echo_echo_init(echo_echo* s, void* bulk, float sample_rate);
 void echo_echo_reset(echo_echo* s);   /* clears `_poisoned`; no effect on an uninitialized instance */

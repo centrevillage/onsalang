@@ -436,6 +436,22 @@ fn each_panic_mode_has_one_name() {
     assert_eq!(PanicMode::parse("Poison"), None);
 }
 
+/// §9.2, R-107: disabling panic messages must also erase the runtime's literals.
+#[test]
+fn runtime_panic_literals_are_wrapped_in_onsa_msg() {
+    let header = crate::internal_header();
+    let mut literals = header
+        .split("onsa_panic(")
+        .skip(1)
+        .map(|args| args.split_once(',').unwrap().0.trim())
+        .filter(|arg| arg.contains('"'))
+        .peekable();
+    assert!(literals.peek().is_some());
+    for arg in literals {
+        assert!(arg.starts_with("ONSA_MSG("), "unwrapped panic message: {arg}");
+    }
+}
+
 /// The `onsa_panic` of `mode` in the runtime header: the text of its branch
 /// of the `#if defined(ONSA_PANIC_POISON)` chain.
 fn panic_branch(header: &str, mode: crate::PanicMode) -> &str {
