@@ -443,7 +443,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
 
-    table::definitions(&mut s, e);
+    table::definitions(cx, &mut s, e);
 
     // _new / _free
     if cx.plan.alloc {

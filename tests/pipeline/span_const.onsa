@@ -16,11 +16,11 @@
 // [test]
 // spec = ["§13.4", "§5.3"]
 
-// R-109 (S-94), the test part (W1-06): a borrowed `Span` is a `const T*` in the
-// generated C, so a `const` table passes to it without dropping `const`, and
-// the C compiles under `-Wall -Wextra -Werror -pedantic` (§13.4). The C checks
-// of the gate (`c-clang` etc.) compile it; the reproduction input is
-// `tests/review-phase1/parent/r109`.
+// R-109 (S-94), the test part (W1-06): a `const` table passed to a borrowed
+// `Span`. The generated C casts the array to the element type (R-431; S-94
+// keeps the cast, and the type check of Onsa stops a write), and the C compiles
+// under `-Wall -Wextra -Werror -pedantic` (§13.4; `-Wcast-qual` is outside the
+// promise). The C checks of the gate (`c-clang` etc.) compile it.
 const TABLE: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
 
 fn sum(xs: Span[F32]) -> F32 {

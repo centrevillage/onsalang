@@ -11,7 +11,7 @@
 //! This file holds what the parts share; the parts are `unit` (the order of
 //! the unit), `types`, `consts` and `fns` (the function bodies).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use onsa_core::export::ExportPlan;
@@ -52,12 +52,13 @@ pub(crate) struct Cx<'m> {
     /// fold of what C writes (`fold::decided`) and the values a panic shows
     /// leave some candidates unnamed.
     pub consts_named: BTreeSet<ConstId>,
+    pub long_strings: BTreeMap<String, usize>,
     pub facts: onsa_core::values::ValueFacts,
     pub plan: &'m ExportPlan,
 }
 
 impl<'m> Cx<'m> {
-    pub fn loc(&self, span: Span) -> String {
+    pub fn loc(&mut self, span: Span) -> String {
         match &self.opts.locate {
             Some(l) => {
                 let (f, line) = l(span);
@@ -67,8 +68,35 @@ impl<'m> Cx<'m> {
         }
     }
 
-    pub fn msg(&self, text: &str) -> String {
-        if self.opts.panic_messages { c_string(text) } else { "\"\"".into() }
+    pub fn msg(&mut self, text: &str) -> String {
+        if self.opts.panic_messages { self.string(text) } else { "\"\"".into() }
+    }
+
+    /// C counts bytes after concatenating adjacent literals (R-614).
+    pub fn string(&mut self, text: &str) -> String {
+        if text.len() <= 4095 {
+            return c_string(text);
+        }
+        let next = self.long_strings.len();
+        let id = self.long_strings.entry(text.to_owned()).or_insert(next);
+        format!("onsa__s{id}")
+    }
+
+    fn write_long_strings(&self, out: &mut String) {
+        for (text, id) in &self.long_strings {
+            // A file name can be requested even for an operation that needs no check.
+            let _ = write!(out, "static const char onsa__s{id}[] ONSA__UNUSED = {{");
+            for chunk in text.as_bytes().chunks(32) {
+                out.push_str("\n  ");
+                for b in chunk {
+                    if !b.is_ascii() {
+                        out.push_str("(char)");
+                    }
+                    let _ = write!(out, "{b},");
+                }
+            }
+            out.push_str("0\n};\n");
+        }
     }
 
     pub fn fn_name(&self, f: FnId) -> &str {

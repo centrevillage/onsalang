@@ -1,7 +1,7 @@
 //! Public metadata of every exported flow (§14.2).
 use std::fmt::Write as _;
 
-use crate::emit::{c_string, f64_lit, int_lit};
+use crate::emit::{Cx, f64_lit, int_lit};
 use onsa_core::export::{ApiName::*, FlowExport};
 use onsa_core::{IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
 
@@ -25,7 +25,7 @@ pub(super) fn declarations(h: &mut String, e: &FlowExport) {
     let _ = writeln!(h, "uint32_t {}(const {}* s);", e.name(Latency), e.name(State));
 }
 
-pub(super) fn definitions(s: &mut String, e: &FlowExport) {
+pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
     // ISO C has no empty arrays. Only the first COUNT entries are public.
     let empty = "[1] = { { 0 } };";
     let _ = writeln!(s, "const onsa_host_info {}{empty}", e.name(HostInfo));
@@ -45,12 +45,12 @@ pub(super) fn definitions(s: &mut String, e: &FlowExport) {
         let _ = writeln!(
             s,
             "  {{ {}, {}, UINT32_C({}), (uint32_t)offsetof({}, {name}), {}, {}, ONSA_PARAM_{kind}, {{ {value} }} }},",
-            c_string(name),
-            c_string(&p.id),
+            cx.string(name),
+            cx.string(&p.id),
             p.number,
             e.name(Params),
-            c_string(p.text(Unit).unwrap_or_default()),
-            c_string(p.text(Label).unwrap_or_default())
+            cx.string(p.text(Unit).unwrap_or_default()),
+            cx.string(p.text(Label).unwrap_or_default())
         );
     }
     let _ = writeln!(s, "}};\nint {index}(uint32_t number) {{\n  switch (number) {{");

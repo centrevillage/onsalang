@@ -36,6 +36,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         names: Names::new(m, plan, &reach, &consts),
         short: short_variants(m),
         consts_named: BTreeSet::new(),
+        long_strings: Default::default(),
         facts: m.values.facts(),
         plan,
     };
@@ -116,16 +117,14 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
 
     // Types.
     let _ = writeln!(out, "/* ---- types ---- */");
-    // Both regions of a split state can live in caller-owned byte arrays (§13.4).
+    // Both regions of a split state can live in caller-owned byte arrays (§13.4). The states of
+    // the other flows get the attribute in W10-12 (d) (S-94 (1)): on them it slows delay lines.
     let aliases: HashSet<_> = m
         .flows
         .iter()
         .filter(|fl| m.bulk_of(m.fn_(fl.fns.init).ret).is_some())
         .flat_map(|fl| fl.states.iter().map(|x| x.0))
         .collect();
-    if !aliases.is_empty() {
-        out.push_str("#if defined(__GNUC__) || defined(__clang__)\n#define ONSA__MAY_ALIAS __attribute__((__may_alias__))\n#else\n#define ONSA__MAY_ALIAS\n#endif\n");
-    }
     let order = cx.names.order.clone();
     for entry in &order {
         out.push_str(&type_def(&mut cx, entry, &aliases));
@@ -215,6 +214,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
             Err(d) => return Err(vec![d]),
         }
     }
+    cx.write_long_strings(&mut out);
     // Only names actually written count. In id order the first is the
     // representative of its whole (typed value, placement) group (§6.6, §12.4).
     let group = |c| (m.const_value(c).unwrap(), hot_section(m, opts, c).is_some());

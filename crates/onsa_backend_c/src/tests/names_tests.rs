@@ -24,6 +24,7 @@ fn cx<'m>(m: &'m Module, opts: &'m EmitOptions, plan: &'m export::ExportPlan) ->
         names: super::names(m),
         short: HashSet::new(),
         consts_named: Default::default(),
+        long_strings: Default::default(),
         facts: m.values.facts(),
         plan,
     }
@@ -287,6 +288,38 @@ fn internal_runtime_names_have_two_underscores() {
         }
     }
     assert!(sources > 0);
+}
+
+/// A host switch misspelled with two underscores would silently disable its branch.
+#[test]
+fn internal_macro_conditions_have_definitions() {
+    use crate::PanicMode;
+    let ty = Types::int(IntKind::I32);
+    let m = super::one_fn(ty, local(0, ty), vec![]);
+    let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };
+    // The generated header includes the definitions inserted at the marker in the source.
+    let mut sources = vec![crate::INTERNAL_HEADER_SOURCE.to_owned(), crate::internal_header()];
+    for name in PanicMode::NAMES {
+        sources.push(emit(&m, &[0], PanicMode::parse(name).unwrap(), &opts).unwrap().source);
+    }
+    let mut defined = HashSet::new();
+    let mut tested = HashSet::new();
+    for line in sources.iter().flat_map(|s| s.lines()) {
+        let Some(directive) = line.trim_start().strip_prefix('#') else { continue };
+        match c_words(directive).as_slice() {
+            ["define", name, ..] => {
+                defined.insert(*name);
+            }
+            ["if" | "ifdef" | "ifndef" | "elif", rest @ ..] => {
+                tested.extend(rest.iter().copied().filter(|w| w.starts_with("ONSA__")));
+            }
+            _ => {}
+        }
+    }
+    assert!(!tested.is_empty());
+    for name in tested {
+        assert!(defined.contains(name), "no #define for {name}");
+    }
 }
 
 /// Every lowercase token in the runtime code must be accounted for. Names

@@ -437,7 +437,19 @@ impl Item {
     /// Why the item cannot run on this machine (a program missing, no way to
     /// run x86_64 code): errors of the item, never of a case.
     pub fn cannot_run(&self) -> Vec<String> {
-        let mut errors: Vec<String> = self.programs().into_iter().filter_map(|p| require(p).err()).collect();
+        self.check_programs(&mut Vec::new())
+    }
+
+    /// Keep the first line of each compiler's --version in the item report (§13.4).
+    pub(crate) fn check_programs(&self, notes: &mut Vec<String>) -> Vec<String> {
+        let mut errors = Vec::new();
+        for p in self.programs() {
+            match require(p) {
+                Ok(version) if p != "arch" => notes.push(format!("{p}: {version}")),
+                Ok(_) => {}
+                Err(e) => errors.push(e),
+            }
+        }
         if errors.is_empty() && matches!(self.check, Check::Unit(Toolchain { runner: Runner::Rosetta, .. })) {
             errors.extend(require_x86_64().err());
         }
@@ -524,12 +536,16 @@ pub fn item(name: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|i| i.name == name)
 }
 
-/// Whether `program` runs (`<program> --version`); the error when it does not.
-pub fn require(program: &str) -> Result<(), String> {
+/// The first line of `<program> --version`, or why it could not run.
+pub fn require(program: &str) -> Result<String, String> {
     // `arch` takes no `--version`; alone, it prints the machine's architecture.
     let args: &[&str] = if program == "arch" { &[] } else { &["--version"] };
     match Command::new(program).args(args).output() {
-        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .next()
+            .map(str::to_owned)
+            .ok_or_else(|| format!("`{program} {}` produced no output", args.join(" "))),
         Ok(o) => Err(format!(
             "`{program} {}` failed ({}): {}",
             args.join(" "),

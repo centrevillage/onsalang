@@ -90,6 +90,18 @@
 #define ONSA__STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #endif
 
+/* §13.4: conversion to signed keeps the low N bits, in two's complement. */
+ONSA__STATIC_ASSERT((int8_t)UINT8_MAX == -1 && (int8_t)UINT8_C(0x80) == INT8_MIN &&
+                    (int8_t)INT16_C(0x17f) == 127, "Onsa requires modulo 2^8 conversion to int8_t");
+ONSA__STATIC_ASSERT((int16_t)UINT16_MAX == -1 && (int16_t)UINT16_C(0x8000) == INT16_MIN &&
+                    (int16_t)INT32_C(0x18000) == INT16_MIN,
+                    "Onsa requires modulo 2^16 conversion to int16_t");
+ONSA__STATIC_ASSERT((int32_t)UINT32_MAX == -1 && (int32_t)UINT32_C(0x80000000) == INT32_MIN &&
+                    (int32_t)INT64_C(0x180000000) == INT32_MIN,
+                    "Onsa requires modulo 2^32 conversion to int32_t");
+ONSA__STATIC_ASSERT((int64_t)UINT64_MAX == -1 && (int64_t)UINT64_C(0x8000000000000000) == INT64_MIN,
+                    "Onsa requires modulo 2^64 conversion to int64_t");
+
 #if defined(_MSC_VER) && !defined(__clang__)
 #define ONSA__NORETURN __declspec(noreturn)
 #define ONSA__NOINLINE __declspec(noinline)
@@ -103,8 +115,10 @@
 #endif
 #if defined(__GNUC__) || defined(__clang__)
 #define ONSA__UNUSED __attribute__((unused))
+#define ONSA__MAY_ALIAS __attribute__((__may_alias__))
 #else
 #define ONSA__UNUSED
+#define ONSA__MAY_ALIAS
 #endif
 /* Every helper and every generated internal function is `static inline`; the
  * unused attribute keeps instantiated-but-unused helpers warning-free. */

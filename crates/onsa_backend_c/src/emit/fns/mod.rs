@@ -174,7 +174,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         (name, tn)
     }
 
-    fn loc(&self, span: Span) -> String {
+    fn loc(&mut self, span: Span) -> String {
         self.cx.loc(span)
     }
 

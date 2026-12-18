@@ -244,7 +244,8 @@ pub fn collect_builds(root: &Path) -> Result<(Vec<(String, Built)>, String), Str
 
 /// Run the checks of `item` over `builds` (the list is not applied).
 pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
-    let mut out = ItemRun { errors: item.cannot_run(), ..Default::default() };
+    let mut out = ItemRun::default();
+    out.errors = item.check_programs(&mut out.notes);
     if !out.errors.is_empty() {
         return out;
     }

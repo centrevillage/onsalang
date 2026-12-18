@@ -15,6 +15,8 @@ mod bound_list_model;
 mod boundary_channels;
 mod bulk_header_constants;
 mod bursts_c_commands;
+mod c_promise_alias_storage;
+mod c_promise_long_strings;
 mod call_forms_syntax;
 mod candidate_headings;
 mod candidate_shapes;
