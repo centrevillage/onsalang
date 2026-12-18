@@ -1,0 +1,83 @@
+// onsa.toml
+// [package]
+// name = "neg_literal_twice"
+// edition = "2026"
+//
+// [export]
+// prefix = "nlt_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.4", "§13.4"]
+// conformance = true
+
+// W10-02 U4/t, R-505 (spec §3.4, §13.4): a negation of a negation of a literal (`-(-3.0)`, `-(-0.0)`, `-(-3)`) is valid C in the generated
+// program and has the value of the interpreter. `-(-0.0)` is +0.0 (the sum of two zeros is -0.0 only when both are, so -0.0 * 3.0 + 0.0 is +0.0).
+
+const D3: F64 = -(-3.0)
+const D0: F64 = -(-0.0)
+
+rt fn tw32(x: F32) -> F32 {
+  x * (-(-3.0)) + -(-0.0)
+}
+
+rt fn tw64(x: F64) -> F64 {
+  x * (-(-3.0)) + -(-0.0)
+}
+
+@export
+pub flow neg32(x: F32 at sample) -> F32 at sample {
+  x * (-(-3.0)) + -(-0.0)
+}
+
+@export
+pub flow neg64(x: F64 at sample) -> F64 at sample {
+  x * D3 + D0
+}
+
+@export
+pub flow via_fn32(x: F32 at sample) -> F32 at sample {
+  tw32(-(-x))
+}
+
+@export
+pub flow via_fn64(x: F64 at sample) -> F64 at sample {
+  tw64(-(-x))
+}
+
+@export
+pub flow neg_i32(i: I32 at sample) -> I32 at sample {
+  (i % 1000) * (-(-3)) + -(-(-4)) + (-(-7))
+}
+
+test "F32: 1.5 gives 4.5 and -0.0 gives +0.0, in the flow and through the fn" {
+  let a = neg32.render([1.5, -0.0], 8.0)
+  let b = via_fn32.render([1.5, -0.0], 8.0)
+  assert a.out[0].to_bits() == 0x40900000
+  assert a.out[1].to_bits() == 0x00000000
+  assert b.out[0].to_bits() == 0x40900000
+  assert b.out[1].to_bits() == 0x00000000
+}
+
+test "F64: the same, with constants in the flow and literals in the fn" {
+  let a = neg64.render([1.5, -0.0], 8.0)
+  let b = via_fn64.render([1.5, -0.0], 8.0)
+  assert a.out[0].to_bits() == 0x4012000000000000
+  assert a.out[1].to_bits() == 0x0000000000000000
+  assert b.out[0].to_bits() == 0x4012000000000000
+  assert b.out[1].to_bits() == 0x0000000000000000
+}
+
+test "I32: (i % 1000) * 3 - 4 + 7 is 24 for 7, -12 for -5 and 3 for -1000" {
+  let a = neg_i32.render([7, -5, -1000], 8.0)
+  assert a.out[0] == 24
+  assert a.out[1] == -12
+  assert a.out[2] == 3
+}

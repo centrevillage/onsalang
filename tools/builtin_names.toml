@@ -233,8 +233,8 @@
 "Escape" = 1
 
 [same_spelling."crates/onsa_backend_c/src/emit.rs"]
-"INFINITY" = { count = 2, note = "C の <math.h> のマクロ名（生成する C の字面）" }
-"NAN" = { count = 2, note = "C の <math.h> のマクロ名（生成する C の字面）" }
+"INFINITY" = { count = 1, note = "C の <math.h> のマクロ名（生成する C の字面）" }
+"NAN" = { count = 1, note = "C の <math.h> のマクロ名（生成する C の字面）" }
 
 [same_spelling."crates/onsa_backend_c/src/export.rs"]
 "NAN" = { count = 5, note = "C の <math.h> のマクロ名（生成する C の字面）" }

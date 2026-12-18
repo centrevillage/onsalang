@@ -227,7 +227,7 @@ fn value_init_nested_and_packed() {
     let init = |v| crate::emit::value_init(&cx, v);
     assert_eq!(init(b), "{ { { { ((int8_t)-128), ((int8_t)-1) } }, { { ((int8_t)-128), ((int8_t)-1) } } } }");
     assert_eq!(init(zero), "{ { { { 0 } } } }");
-    assert_eq!(init(fs), "{ { NAN, -0.0 } }");
+    assert_eq!(init(fs), "{ { NAN, (-0x0p+0) } }");
     assert_eq!(init(v), "{ .tag = 1, .u = { .v_B = { .f0 = { .u = { 0 }, .g = m__g }, .f1 = INT64_MIN } } }");
 }
 

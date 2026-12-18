@@ -84,7 +84,7 @@ ONSA_INLINE void main__gain__process(main__gain__State* s, const main__gain__Par
 }
 
 ONSA_INLINE void main__gain____params_default(main__gain__Params* out) {
-  (*out) = ((main__gain__Params){ .level = -30.0f, .taps = ((uint8_t)100) });
+  (*out) = ((main__gain__Params){ .level = (-0x1.ep+4f), .taps = ((uint8_t)100) });
 }
 
 ONSA_INLINE void main__wide____ctl(main__wide__State* s, const main__wide__Params* p) {
@@ -123,7 +123,7 @@ ONSA_INLINE void main__wide__process(main__wide__State* s, const main__wide__Par
 }
 
 ONSA_INLINE void main__wide____params_default(main__wide__Params* out) {
-  (*out) = ((main__wide__Params){ .level = 1.0 });
+  (*out) = ((main__wide__Params){ .level = 0x1p+0 });
 }
 
 /* ---- export: main.gain ---- */
@@ -152,14 +152,14 @@ int pve_gain_process(pve_gain* s, const pve_gain_params* p, const float* x, floa
     }
   }
   q = *p;
-  q.level = onsa_clamp_f32(q.level, -60.0f, 12.0f);
+  q.level = onsa_clamp_f32(q.level, (-0x1.ep+5f), 0x1.8p+3f);
   main__gain__process(s, &q, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
   return 0;
 }
 
 const onsa_param_info pve_gain_param_info[2] = {
-  { "level", "level", -60.0f, 12.0f, -30.0f, 0.5f, "dB", "linear", "" },
-  { "taps", "taps", 0.0f, 200.0f, 100.0f, 4.0f, "", "linear", "" },
+  { "level", "level", (-0x1.ep+5f), 0x1.8p+3f, (-0x1.ep+4f), 0x1p-1f, "dB", "linear", "" },
+  { "taps", "taps", 0x0p+0f, 0x1.9p+7f, 0x1.9p+6f, 0x1p+2f, "", "linear", "" },
 };
 
 /* ---- export: main.wide ---- */
@@ -188,12 +188,12 @@ int pve_wide_process(pve_wide* s, const pve_wide_params* p, const double* x, dou
     }
   }
   q = *p;
-  q.level = onsa_clamp_f64(q.level, 0.5, 2.0);
+  q.level = onsa_clamp_f64(q.level, 0x1p-1, 0x1p+1);
   main__wide__process(s, &q, onsa_span_f64_of((double*)x, frames), onsa_span_f64_of(out, frames));
   return 0;
 }
 
 const onsa_param_info pve_wide_param_info[1] = {
-  { "level", "level", 0.5f, 2.0f, 1.0f, NAN, "", "linear", "" },
+  { "level", "level", 0x1p-1f, 0x1p+1f, 0x1p+0f, NAN, "", "linear", "" },
 };
 

@@ -158,11 +158,18 @@ fn names_are_mangled() {
 
 #[test]
 fn literals_round_trip() {
-    assert_eq!(f32_lit(std::f32::consts::PI), "3.1415927f");
-    assert_eq!(f32_lit(1.0), "1.0f");
-    assert_eq!(f32_lit(1e-7), "1e-7f");
+    assert_eq!(f32_lit(std::f32::consts::PI), "0x1.921fb6p+1f");
+    assert_eq!(f32_lit(1.0), "0x1p+0f");
+    assert_eq!(f32_lit(1e-7), "0x1.ad7f2ap-24f");
+    assert_eq!(f32_lit(f32::from_bits(1)), "0x0.000002p-126f");
+    assert_eq!(f32_lit(f32::MAX), "0x1.fffffep+127f");
+    assert_eq!(f64_lit(-0.0), "(-0x0p+0)");
+    assert_eq!(f64_lit(-f64::from_bits(1)), "(-0x0.0000000000001p-1022)");
+    assert_eq!(f64_lit(f64::MIN_POSITIVE), "0x1p-1022");
+    assert_eq!(f64_lit(f64::NEG_INFINITY), "(-INFINITY)");
+    assert_eq!(f32_lit(f32::NAN), "NAN");
     assert_eq!(f32_lit(f32::INFINITY), "INFINITY");
-    assert_eq!(f64_lit(2.5e-3), "0.0025");
+    assert_eq!(f64_lit(2.5e-3), "0x1.47ae147ae147bp-9");
     assert_eq!(int_lit(IntKind::I32, i32::MIN as i128), "INT32_MIN");
     assert_eq!(int_lit(IntKind::U64, 7), "UINT64_C(7)");
     assert_eq!(int_lit(IntKind::I8, -5), "((int8_t)-5)");
@@ -190,11 +197,83 @@ fn f32_ops_are_wrapped_and_f64_are_not() {
         lit_f32(2.0),
     );
     let c = emit_fn(&one_fn(f32t, body, vec![]));
-    assert!(c.contains("return (float)((float)(x + y) * 2.0f);"), "{c}");
+    assert!(c.contains("return (float)((float)(x + y) * 0x1p+1f);"), "{c}");
     let f64t = Types::float(FloatKind::F64);
     let body = binary(BinOp::Add, Overflow::Checked, f64t, local(0, f64t), local(1, f64t));
     let c = emit_fn(&one_fn(f64t, body, vec![]));
     assert!(c.contains("return (x + y);"), "{c}");
+}
+
+#[test]
+fn deep_c_expressions_stay_within_bracket_limits() {
+    use onsa_core::prim::{MathFn, Prim};
+
+    fn check(name: &str, arg: CTy, body: Expr) {
+        let ret = body.ty;
+        let mut m = one_fn(arg, body, vec![]);
+        m.fns[0].ret = ret;
+        let c = emit_fn(&m);
+        let (mut all, mut peak) = (0, 0);
+        for line in c.lines() {
+            let mut parens = 0;
+            for ch in line.bytes() {
+                match ch {
+                    b'(' => parens += 1,
+                    b')' => parens -= 1,
+                    b'[' | b'{' => all += 1,
+                    b']' | b'}' => all -= 1,
+                    _ => continue,
+                }
+                peak = peak.max(parens);
+                assert!(parens <= 32 + 3 && all + parens <= 200, "{name}: {line}");
+            }
+        }
+        assert!(peak > 0 && c.contains("onsa_t"), "{name}: {c}");
+    }
+
+    onsa_diag::stack::run(|| {
+        let (f, d, u) = (Types::float(FloatKind::F32), Types::float(FloatKind::F64), Types::U32);
+        let x = || local(0, f);
+        let bin = |op, a: Expr, b| binary(op, Overflow::Checked, a.ty, a, b);
+        let cmp = |op, a, b| e(Types::BOOL, ExprKind::Cmp { op, lhs: Box::new(a), rhs: Box::new(b) });
+        let lt = |v| cmp(CmpOp::Lt, x(), lit_f32(v));
+        let cast = |v| e(d, ExprKind::Cast(Box::new(v)));
+        let (mut neg, mut bits, mut sqrt, mut equal) = (x(), local(0, u), x(), lt(0.5));
+        let (mut sum, mut right, mut casts) = (cast(x()), x(), x());
+        for i in 0..100 {
+            neg = e(f, ExprKind::Unary(UnOp::Neg, Box::new(bin(BinOp::Add, neg, x()))));
+            let mask = bin(BinOp::BitXor, local(0, u), e(u, ExprKind::Lit(Lit::Int(i))));
+            bits = bin(BinOp::BitAnd, mask, bits);
+            let args = vec![Arg { mode: Mode::Borrow, expr: bin(BinOp::Add, sqrt, lit_f32(1.0)) }];
+            sqrt = e(f, ExprKind::Prim { prim: Prim::Math(MathFn::Sqrt, FloatKind::F32), args });
+            equal = cmp(CmpOp::Eq, equal, lt(i as f32 + 0.5));
+            sum = bin(BinOp::Add, sum, cast(x()));
+            right = bin(BinOp::Add, lit_f32(0.5), bin(BinOp::Mul, x(), right));
+            casts = cast(casts);
+        }
+        check("neg", f, neg);
+        check("bits", u, bits);
+        check("sqrt", f, sqrt);
+        check("cmp", f, equal);
+        check("sum", f, sum);
+        check("right", f, right);
+        check("cast", f, casts);
+    });
+}
+
+#[test]
+fn deep_operands_stay_in_the_short_circuit_arm() {
+    onsa_diag::stack::run(|| {
+        let b = Types::BOOL;
+        for (op, test) in [(LogicOp::And, "if (onsa_t2) {"), (LogicOp::Or, "if (!onsa_t2) {")] {
+            let rhs = (0..33).fold(local(1, b), |v, _| e(b, ExprKind::Unary(UnOp::Not, Box::new(v))));
+            let body = e(b, ExprKind::Logic { op, lhs: Box::new(local(0, b)), rhs: Box::new(rhs) });
+            let c = emit_fn(&one_fn(b, body, vec![]));
+            let (_, arm) = c.split_once(test).unwrap_or_else(|| panic!("{c}"));
+            assert!(arm.trim_start().starts_with("const bool onsa_t1 = "), "{c}");
+            assert_eq!(arm.matches("(!").count(), 33, "{c}");
+        }
+    });
 }
 
 #[test]
@@ -758,7 +837,7 @@ fn value_init_groups_only_written_names_by_typed_root() {
     let c = emit_fn(&m);
     assert_eq!(
         c.lines().filter(|l| l.starts_with("static const ")).collect::<Vec<_>>(),
-        ["static const float m__K1 = 0;", "static const float m__K3 = -0.0f;", "static const uint32_t m__K4 = 0;",]
+        ["static const float m__K1 = 0;", "static const float m__K3 = (-0x0p+0f);", "static const uint32_t m__K4 = 0;",]
     );
     assert_eq!(body_of_f(&c).matches("m__K1").count(), 2);
     assert!(!c.contains("m__K2") && !c.contains("m__K0"));
@@ -1251,15 +1330,15 @@ fn a_build_is_a_loop_that_makes_each_element_in_place() {
     let f = body_of_f(&c);
     for line in [
         "for (uint32_t v2 = UINT32_C(0); v2 < UINT32_C(4); v2++) {",
-        "xs.a[v2] = 1.5f;",
+        "xs.a[v2] = 0x1.8p+0f;",
         "zs = (onsa_arr_f32_0){ { 0 } };",
-        "onsa_t1.a[v4] = 3.5f;",
+        "onsa_t1.a[v4] = 0x1.cp+1f;",
         "(void)onsa_t1;",
         "m__g(&ps.a[v5], x);",
     ] {
         assert!(f.contains(line), "{line}\n{c}");
     }
-    assert!(!f.contains("2.5f") && !f.contains("onsa_idx("), "{c}");
+    assert!(!f.contains("0x1.4p+1f") && !f.contains("onsa_idx("), "{c}");
 }
 
 /// The obligation of a backend the stage of the intervals reads (W8-20 U4,

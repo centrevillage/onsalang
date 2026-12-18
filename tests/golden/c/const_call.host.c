@@ -19,7 +19,7 @@ ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, _poisoned) == 0, "CONST_C
 ONSA_STATIC_ASSERT(offsetof(const_call__scaled__State, _initialized) == 1, "CONST_CALL_SCALED layout prefix (spec §12.4)");
 
 /* ---- constants ---- */
-static const float const_call__HALF = 0.5f;
+static const float const_call__HALF = 0x1p-1f;
 
 /* ---- functions ---- */
 ONSA_INLINE void const_call__scaled____ctl(const_call__scaled__State* s);

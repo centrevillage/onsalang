@@ -1,0 +1,84 @@
+// onsa.toml
+// [package]
+// name = "float_literal_bits"
+// edition = "2026"
+//
+// [export]
+// prefix = "flb_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§2.4", "§6.6", "§13.4"]
+// conformance = true
+
+// W10-02 U4/t, R-164, S-211 (spec §2.4, §6.6, §13.4): the F32 and F64 constants that are written and that are folded have the same bits in the
+// interpreter and in C: decimals a little above and below a tie (rounded once, not through F64, §2.4), subnormals, -0.0, the largest finite
+// values, and folded results that round to a subnormal or to a signed zero (§3.4). The bits are worked out by hand (exact rounding, ties to even).
+
+const LITS32: [F32; 24] = [
+  0.1, 16777217.000000001, 16777218.999999999, 1.0e-45,
+  7.1e-46, 1.17549421e-38, 1.17549435e-38, 3.4028235e38,
+  3.40282356e38, -0.0, 8388608.5, -1.0e-45,
+  1.0e-40, 3.14159265358979323846, 0.1 + 0.2, 16777216.0 + 1.0,
+  1.0e-20 * 1.0e-20, -1.0e-30 * 1.0e-30, 0.0 * -1.0, -F32.MAX,
+  F32.EPSILON, F32.MAX + F32.EPSILON, 1.0 / 3.0, F32.PI * 2.0,
+]
+const BITS32: [U32; 24] = [
+  0x3DCCCCCD, 0x4B800001, 0x4B800001, 0x00000001, 0x00000001, 0x007FFFFF,
+  0x00800000, 0x7F7FFFFF, 0x7F7FFFFF, 0x80000000, 0x4B000000, 0x80000001,
+  0x000116C2, 0x40490FDB, 0x3E99999A, 0x4B800000, 0x000116C2, 0x80000000,
+  0x80000000, 0xFF7FFFFF, 0x34000000, 0x7F7FFFFF, 0x3EAAAAAB, 0x40C90FDB,
+]
+const LITS64: [F64; 15] = [
+  0.1, 9007199254740993.0, 9007199254740993.0000001, 5.0e-324,
+  2.2250738585072014e-308, 1.7976931348623157e308, 1.7976931348623158e308, -0.0,
+  -5.0e-324, 0.1 + 0.2, F64.PI, 1.0e-200 * 1.0e-200,
+  5.0e-324 / 2.0, 5.0e-324 * 1.5, 1.0 / 3.0,
+]
+const BITS64: [U64; 15] = [
+  0x3FB999999999999A, 0x4340000000000000, 0x4340000000000001,
+  0x0000000000000001, 0x0010000000000000, 0x7FEFFFFFFFFFFFFF,
+  0x7FEFFFFFFFFFFFFF, 0x8000000000000000, 0x8000000000000001,
+  0x3FD3333333333334, 0x400921FB54442D18, 0x0000000000000000,
+  0x0000000000000000, 0x0000000000000002, 0x3FD5555555555555,
+]
+const IDX: [U32; 24] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+
+@export
+pub flow lits32(i: U32 at sample) -> F32 at sample {
+  LITS32[i % 24]
+}
+
+@export
+pub flow lits64(i: U32 at sample) -> F64 at sample {
+  LITS64[i % 15]
+}
+
+@export
+pub flow inline32(x: F32 at sample) -> F32 at sample {
+  (x + 16777217.000000001) - 16777216.0
+}
+
+test "the written and the folded constants have the bits that are worked out" {
+  let a = lits32.render(IDX, 8.0)
+  let b = lits64.render(IDX, 8.0)
+  for k in 0 ..< 24 {
+    assert a.out[k].to_bits() == BITS32[k]
+  }
+  for k in 0 ..< 15 {
+    assert b.out[k].to_bits() == BITS64[k]
+  }
+}
+
+test "a literal is rounded once (16777217.000000001 is 16777218, not a tie through F64): 2.0, and 4.0 for 16777219, a tie that goes to 16777220" {
+  let a = inline32.render([0.0, 1.0], 8.0)
+  assert a.out[0].to_bits() == 0x40000000
+  assert a.out[1].to_bits() == 0x40800000
+}

@@ -160,27 +160,43 @@ pub fn c_string(s: &str) -> String {
     out
 }
 
-/// Format a float so that C reads back the same value.
 pub fn f32_lit(x: f32) -> String {
-    if x.is_nan() {
-        "NAN".into()
-    } else if x.is_infinite() {
-        if x > 0.0 { "INFINITY".into() } else { "(-INFINITY)".into() }
-    } else {
-        let s = format!("{x:?}");
-        if s.contains('.') || s.contains('e') { format!("{s}f") } else { format!("{s}.0f") }
-    }
+    float_lit(x.to_bits().into(), FloatKind::F32)
 }
 
 pub fn f64_lit(x: f64) -> String {
-    if x.is_nan() {
-        "NAN".into()
-    } else if x.is_infinite() {
-        if x > 0.0 { "INFINITY".into() } else { "(-INFINITY)".into() }
+    float_lit(x.to_bits(), FloatKind::F64)
+}
+
+/// Spell the bits exactly (§13.4). Subnormals have the minimum exponent
+/// and no implicit one. Pad the 23 bits of the F32 fraction on the right.
+fn float_lit(bits: u64, kind: FloatKind) -> String {
+    let (frac_bits, exp_bits, suffix) = match kind {
+        FloatKind::F32 => (23usize, 8, "f"),
+        FloatKind::F64 => (52, 11, ""),
+    };
+    let negative = bits >> (frac_bits + exp_bits) != 0;
+    let mask = (1 << exp_bits) - 1;
+    let exp = ((bits >> frac_bits) & mask) as i32;
+    let frac = bits & ((1 << frac_bits) - 1);
+    let value = if exp == mask as i32 {
+        if frac != 0 {
+            return "NAN".into();
+        }
+        "INFINITY".to_owned()
     } else {
-        let s = format!("{x:?}");
-        if s.contains('.') || s.contains('e') { s } else { format!("{s}.0") }
-    }
+        let lead = u8::from(exp != 0);
+        let power = if exp == 0 && frac == 0 { 0 } else { exp.max(1) - (mask >> 1) as i32 };
+        if frac == 0 {
+            format!("0x{lead}p{power:+}{suffix}")
+        } else {
+            let width = frac_bits.div_ceil(4);
+            let digits = format!("{:0width$x}", frac << (width * 4 - frac_bits));
+            format!("0x{lead}.{}p{power:+}{suffix}", digits.trim_end_matches('0'))
+        }
+    };
+    // The unary minus of a surrounding expression must not form `--` (R-505).
+    if negative { format!("(-{value})") } else { value }
 }
 
 pub fn int_lit(k: IntKind, v: i128) -> String {
@@ -224,8 +240,8 @@ fn lit(l: &Lit, ty: &TyKind) -> String {
 fn zero_scalar(ty: &TyKind) -> Option<String> {
     Some(match ty {
         TyKind::Int(k) => int_lit(*k, 0),
-        TyKind::Float(FloatKind::F32) => "0.0f".into(),
-        TyKind::Float(FloatKind::F64) => "0.0".into(),
+        TyKind::Float(FloatKind::F32) => f32_lit(0.0),
+        TyKind::Float(FloatKind::F64) => f64_lit(0.0),
         TyKind::Bool => "false".into(),
         TyKind::Char => "UINT32_C(0)".into(),
         TyKind::Unit => "((onsa_unit){0})".into(),

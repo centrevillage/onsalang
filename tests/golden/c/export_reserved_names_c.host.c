@@ -41,7 +41,7 @@ ONSA_INLINE void export_reserved_names_c__register____ctl(export_reserved_names_
 
 ONSA_INLINE float export_reserved_names_c__register____tick(export_reserved_names_c__register__State* s, float x) {
   (void)s;
-  float g__out = (float)(x * 2.0f);
+  float g__out = (float)(x * 0x1p+1f);
   return g__out;
 }
 

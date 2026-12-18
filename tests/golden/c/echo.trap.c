@@ -37,14 +37,14 @@ ONSA_INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Param
 ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   float y__vdelay_0__d = s->d;
   float y__vdelay_0__dc;
-  if (y__vdelay_0__d >= 1.0f) {
-    if (y__vdelay_0__d <= 96000.0f) {
+  if (y__vdelay_0__d >= 0x1p+0f) {
+    if (y__vdelay_0__d <= 0x1.77p+16f) {
       y__vdelay_0__dc = y__vdelay_0__d;
     } else {
-      y__vdelay_0__dc = 96000.0f;
+      y__vdelay_0__dc = 0x1.77p+16f;
     }
   } else {
-    y__vdelay_0__dc = 1.0f;
+    y__vdelay_0__dc = 0x1p+0f;
   }
   uint32_t y__vdelay_0__k = onsa_trunc_u32_f32(y__vdelay_0__dc, "echo.onsa", 39);
   float y__vdelay_0__f = (float)(y__vdelay_0__dc - ((float)y__vdelay_0__k));
@@ -52,7 +52,7 @@ ONSA_INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   uint32_t y__vdelay_0__wlk = onsa_sub_u32(g__t, y__vdelay_0__k, "echo.onsa", 30);
   float y__vdelay_0__a = s->y__vdelay_0__buf.a[onsa_rem_u32(y__vdelay_0__wlk, UINT32_C(96001), "echo.onsa", 39)];
   float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa_rem_u32(onsa_sub_u32(y__vdelay_0__wlk, UINT32_C(1), "echo.onsa", 39), UINT32_C(96001), "echo.onsa", 39)];
-  float y__vdelay_0 = (float)((float)((float)(1.0f - y__vdelay_0__f) * y__vdelay_0__a) + (float)(y__vdelay_0__f * y__vdelay_0__b));
+  float y__vdelay_0 = (float)((float)((float)(0x1p+0f - y__vdelay_0__f) * y__vdelay_0__a) + (float)(y__vdelay_0__f * y__vdelay_0__b));
   float y = (float)(x + (float)(s->feedback * y__vdelay_0));
   float g__out = y;
   s->y__vdelay_0__buf.a[s->y__vdelay_0__w] = y;
@@ -65,7 +65,7 @@ ONSA_INLINE void echo__echo__init(echo__echo__State* out, float sample_rate) {
   out->_sample_rate = sample_rate;
   {
     uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = 0.0f;
+    for (onsa_i = 0; onsa_i < 96001; onsa_i++) out->y__vdelay_0__buf.a[onsa_i] = 0x0p+0f;
   }
   out->y__vdelay_0__w = UINT32_C(0);
   out->_poisoned = false;
@@ -76,7 +76,7 @@ ONSA_INLINE void echo__echo__reset(echo__echo__State* s) {
   (void)s;
   {
     uint32_t onsa_i;
-    for (onsa_i = 0; onsa_i < 96001; onsa_i++) s->y__vdelay_0__buf.a[onsa_i] = 0.0f;
+    for (onsa_i = 0; onsa_i < 96001; onsa_i++) s->y__vdelay_0__buf.a[onsa_i] = 0x0p+0f;
   }
   s->y__vdelay_0__w = UINT32_C(0);
   s->_poisoned = false;
@@ -96,7 +96,7 @@ ONSA_INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Par
 }
 
 ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out) {
-  (*out) = ((echo__echo__Params){ .time = 0.3f, .feedback = 0.5f });
+  (*out) = ((echo__echo__Params){ .time = 0x1.333334p-2f, .feedback = 0x1p-1f });
 }
 
 /* ---- export: echo.echo ---- */
@@ -125,14 +125,14 @@ int echo_echo_process(echo_echo* s, const echo_echo_params* p, const float* x, f
     }
   }
   q = *p;
-  q.time = onsa_clamp_f32(q.time, 0.01f, 1.0f);
-  q.feedback = onsa_clamp_f32(q.feedback, 0.0f, 0.95f);
+  q.time = onsa_clamp_f32(q.time, 0x1.47ae14p-7f, 0x1p+0f);
+  q.feedback = onsa_clamp_f32(q.feedback, 0x0p+0f, 0x1.e66666p-1f);
   echo__echo__process(s, &q, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
   return 0;
 }
 
 const onsa_param_info echo_echo_param_info[2] = {
-  { "time", "time", 0.01f, 1.0f, 0.3f, NAN, "s", "linear", "" },
-  { "feedback", "feedback", 0.0f, 0.95f, 0.5f, NAN, "", "linear", "" },
+  { "time", "time", 0x1.47ae14p-7f, 0x1p+0f, 0x1.333334p-2f, NAN, "s", "linear", "" },
+  { "feedback", "feedback", 0x0p+0f, 0x1.e66666p-1f, 0x1p-1f, NAN, "", "linear", "" },
 };
 

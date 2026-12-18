@@ -4,12 +4,44 @@ use super::text::{ENV, if_, whole};
 use super::*;
 use onsa_core::effects::steady;
 
+/// Leave room below C11's 63 levels for the enclosing statement, a
+/// call (including the closure dispatch), and the last operation (S-183).
+const MAX_DEPTH: usize = 32;
+
 impl<'a, 'm> FnEmitter<'a, 'm> {
     // -------------------------------------------------------- expressions
 
     pub(super) fn expr(&mut self, e: &Expr) -> R<String> {
-        if let Some(t) = self.bare(e)? {
-            return Ok(whole(t));
+        Ok(whole(self.condition(e)?))
+    }
+
+    /// The text (as for a condition) and its depth as a whole operand.
+    fn measured(&mut self, e: &Expr) -> R<((String, bool), usize)> {
+        let mut wrapped = false;
+        let text = (self.render(e, &mut wrapped)?, wrapped);
+        // Count the assembled operand, ignoring quoted file names. Splitting
+        // here bounds the number of enclosing operations that see each name.
+        let mut level = usize::from(wrapped);
+        let mut depth = level;
+        let (mut quoted, mut escaped) = (false, false);
+        for b in text.0.bytes() {
+            match b {
+                _ if escaped => escaped = false,
+                b'\\' if quoted => escaped = true,
+                b'"' => quoted = !quoted,
+                b'(' if !quoted => level += 1,
+                b')' if !quoted => level -= 1,
+                _ => continue,
+            }
+            depth = depth.max(level);
+        }
+        Ok((text, depth))
+    }
+
+    fn render(&mut self, e: &Expr, wrapped: &mut bool) -> R<String> {
+        if let Some((s, wrap)) = self.bare(e)? {
+            *wrapped = wrap;
+            return Ok(s);
         }
         match &e.kind {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty))),
@@ -64,6 +96,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     TyKind::Int(k) => {
                         let t = int_tag(*k);
                         let c = crate::names::int_c(*k);
+                        let bitwise = |sign: &str| format!("(({c})({a} {sign} {b}))");
                         match (op, overflow) {
                             (BinOp::Add, Overflow::Checked) => format!("onsa_add_{t}({a}, {b}, {loc})"),
                             (BinOp::Sub, Overflow::Checked) => format!("onsa_sub_{t}({a}, {b}, {loc})"),
@@ -76,9 +109,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                             (BinOp::Mul, Overflow::Sat) => format!("onsa_smul_{t}({a}, {b})"),
                             (BinOp::Div, _) => format!("onsa_div_{t}({a}, {b}, {loc})"),
                             (BinOp::Rem, _) => format!("onsa_rem_{t}({a}, {b}, {loc})"),
-                            (BinOp::BitAnd, _) => format!("(({c})({a} & {b}))"),
-                            (BinOp::BitOr, _) => format!("(({c})({a} | {b}))"),
-                            (BinOp::BitXor, _) => format!("(({c})({a} ^ {b}))"),
+                            (BinOp::BitAnd, _) => bitwise("&"),
+                            (BinOp::BitOr, _) => bitwise("|"),
+                            (BinOp::BitXor, _) => bitwise("^"),
                             (BinOp::Shl, _) => format!("onsa_shl_{t}({a}, {b}, {loc})"),
                             (BinOp::Shr, _) => format!("onsa_shr_{t}({a}, {b}, {loc})"),
                         }
@@ -120,13 +153,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok(t)
             }
             ExprKind::Prim { prim, args } => self.prim(prim, args, e),
-            ExprKind::Field { .. } | ExprKind::Payload { .. } => self.lvalue(e),
-            ExprKind::Index { base, index, bounds } => {
-                let bs = self.lvalue(base)?;
-                let idx = self.expr(index)?;
-                let bt = base.ty;
-                self.index_access(&bs, bt, &idx, e.span, *bounds)
-            }
+            ExprKind::Field { .. } | ExprKind::Payload { .. } | ExprKind::Index { .. } => self.lvalue(e),
             ExprKind::SpanOf(x) => {
                 let xs = self.lvalue(x)?;
                 match self.kind(x.ty) {
@@ -284,7 +311,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             }
             ExprKind::Prim { prim: p @ (Prim::IsNan(_) | Prim::IsFinite(_)), args } => {
                 let f = if matches!(p, Prim::IsNan(_)) { "isnan" } else { "isfinite" };
-                (format!("(bool){f}({})", self.expr(&args[0].expr)?), true)
+                let v = self.expr(&args[0].expr)?;
+                (format!("(bool){f}({v})"), true)
             }
             _ => return Ok(None),
         }))
@@ -325,9 +353,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// parentheses around the whole of it (`if ((a == b))` is clang's
     /// `-Wparentheses-equality`, R-142), and whether `expr` puts them.
     pub(super) fn condition(&mut self, e: &Expr) -> R<(String, bool)> {
-        Ok(match self.bare(e)? {
-            Some(t) => t,
-            None => (self.expr(e)?, false),
-        })
+        let (text, depth) = self.measured(e)?;
+        if depth <= MAX_DEPTH {
+            return Ok(text);
+        }
+        let (t, tn) = self.temp(e.ty);
+        self.line(&format!("const {tn} {t} = {};", whole(text)));
+        Ok((t, false))
     }
 }
