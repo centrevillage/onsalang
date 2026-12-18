@@ -130,7 +130,7 @@ fn emit_fn(m: &Module) -> String {
 fn names(m: &Module) -> Names<'_> {
     let opts = EmitOptions::default();
     let plan = opts.plan(m, Default::default(), false);
-    Names::new(m, &plan, &opts, &Reach::default(), &Default::default())
+    Names::new(m, &plan, &Reach::default(), &Default::default())
 }
 
 #[test]
@@ -397,11 +397,10 @@ fn exported_functions_are_recorded() {
         [("x", "x", "int32_t", crate::FnParamKind::Scalar), ("y", "y", "int32_t", crate::FnParamKind::Scalar)]
     );
     let header = &unit.headers.iter().find(|(n, _)| n == "vc_pk.h").expect("the header").1;
-    assert!(header.contains("int32_t vc_f(int32_t x, int32_t y);"), "{header}");
-    assert_eq!(unit.take_panic.as_deref(), Some("vc_take_panic"));
-    assert!(header.contains("int vc_take_panic(void);"), "{header}");
+    assert!(header.contains("int vc_f(int32_t x, int32_t y, int32_t* out);"), "{header}");
+    assert!(!header.contains("take_panic"), "{header}");
     let trap = emit(&m, &[0], crate::PanicMode::Trap, &opts).unwrap_or_else(|d| panic!("{d:?}"));
-    assert_eq!(trap.take_panic, None);
+    assert_eq!(trap.headers, unit.headers);
 }
 
 /// R-121 (1), S-95: a unit without exports reads no prefix (it has none):
@@ -413,7 +412,6 @@ fn a_unit_without_exports_reads_no_prefix() {
     assert_eq!(opts.prefix, None);
     let unit = emit(&m, &[], crate::PanicMode::Poison, &opts).unwrap_or_else(|d| panic!("{d:?}"));
     assert!(unit.headers.is_empty(), "{:?}", unit.headers);
-    assert_eq!(unit.take_panic, None);
     assert!(!unit.source.contains("take_panic"), "{}", unit.source);
 }
 

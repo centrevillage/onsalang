@@ -1,13 +1,14 @@
 //! Export wrappers and headers (T4-3, spec §14.2): the public C API of each
 //! exported flow and function.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use onsa_core::{CTy, TyKind};
 
 use crate::emit::{Cx, R};
-use crate::names::wrapper_ident;
-use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnExport, FnParamKind, ProcessArg, Signal};
+use crate::names::{Scope, reserved, runtime_prefix};
+use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnCArg, FnExport, ProcessArg, Signal};
 
 use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
 
@@ -49,15 +50,6 @@ pub(crate) fn package_header(
         let (apis, body) = fn_header(cx, &cx.plan.fns, &header, &mut h);
         unit.fns = apis;
         bodies.push(body);
-    }
-    if cx.plan.panic == PanicMode::Poison {
-        let symbol = take_panic_name(cx.opts);
-        let _ = writeln!(
-            h,
-            "\n/* panic = \"poison\" (spec §9.2): a panic inside `process` zeroes the outputs, poisons the instance\n * (`process` returns 1 until `reset`); a panic inside an exported function returns a zero value and\n * {symbol}() reports it once. */"
-        );
-        let _ = writeln!(h, "int {symbol}(void);");
-        unit.take_panic = Some(symbol);
     }
     h.push_str("\n#ifdef __cplusplus\n}\n#endif\n");
     unit.headers.push((header, h));
@@ -527,132 +519,120 @@ fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
 }
 
 fn fn_header(cx: &mut Cx, fns: &[FnExport], header: &str, h: &mut String) -> (Vec<crate::FnApi>, String) {
+    h.push_str(concat!(
+        "/* 0: ok, 1: panic (out is not written).\n",
+        " * The host must provide correct Span lengths and non-NULL pointers.\n",
+        " * Each inout range must be disjoint from all other pointer arguments.\n",
+        " * These conditions are not checked. Violations have undefined behavior. */\n",
+    ));
     let mut apis = Vec::new();
     let mut wrappers = String::new();
     for f in fns {
-        let sig = fn_signature(cx, f);
-        wrappers.push_str(&fn_wrapper(cx, f, &sig));
-        let _ = writeln!(h, "{};", sig.proto);
-        apis.push(crate::FnApi {
-            fn_: cx.m.fn_(f.fn_).name.clone(),
-            symbol: f.symbol.clone(),
-            header: header.to_string(),
-            params: sig.params,
-            ret: sig.ret,
-        });
+        let (api, body) = fn_wrapper(cx, f, header, h);
+        apis.push(api);
+        wrappers.push_str(&body);
     }
     (apis, wrappers)
 }
 
-/// The signature of an exported function.
-struct FnSignature {
-    proto: String,
-    /// The arguments the wrapper forwards to the inner function.
-    fwd: Vec<String>,
-    params: Vec<crate::FnParam>,
-    ret: Option<String>,
+// SPEC-GAP(S-1392): claim source names before generated lengths and the result.
+// A wildcard has no name in a prototype, including either half of a span.
+fn header_name(used: &mut HashSet<String>, name: &str, length: bool) -> String {
+    if name == "_" {
+        return String::new();
+    }
+    let join = |s: &str| if s.ends_with('_') { "" } else { "_" };
+    let mut base = if length { format!("{name}{}len", join(name)) } else { name.to_owned() };
+    if runtime_prefix(&base) {
+        base.insert(0, 'g');
+    }
+    let mut candidate = base.clone();
+    let mut n = 1;
+    while reserved(&candidate) || !used.insert(candidate.clone()) {
+        candidate = format!("{base}{}{n}", join(&base));
+        n += 1;
+    }
+    candidate
 }
 
-/// The prototype, the argument forwarding and the API of an exported function.
-fn fn_signature(cx: &mut Cx, f: &FnExport) -> FnSignature {
-    let sym = &f.symbol;
-    let ret = f.ret.map(|ty| cx.names.name(ty));
-    let mut decls = Vec::new();
-    let mut fwd = Vec::new();
+fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate::FnApi, String) {
+    let mut used = HashSet::new();
     let mut params = Vec::new();
-    for p in &f.params {
-        let name = wrapper_ident(&p.name);
-        let et = cx.names.name(p.ty);
-        let field = crate::ApiField { name: p.name.clone(), c_name: name.clone(), c_type: et.clone() };
+    let mut scope = Scope::default();
+    let mut locals = Vec::new();
+    for (i, p) in f.params.iter().enumerate() {
+        let c_name = if p.name != "_" && !reserved(&p.name) && !runtime_prefix(&p.name) && used.insert(p.name.clone()) {
+            p.name.clone()
+        } else {
+            String::new()
+        };
+        let field = crate::ApiField { name: p.name.clone(), c_name, c_type: cx.names.name(p.ty) };
         params.push(crate::FnParam { field, kind: p.kind });
-        match p.kind {
-            FnParamKind::Scalar | FnParamKind::InoutScalar => {
-                let star = if p.kind == FnParamKind::InoutScalar { "*" } else { "" };
-                decls.push(format!("{et}{star} {name}"));
-                fwd.push(name);
-            }
-            FnParamKind::Span { inout } => {
-                let tag = cx.names.tag(p.ty);
-                let c = if inout { "" } else { "const " };
-                decls.push(format!("{c}{et}* {name}, uint32_t {name}_len"));
-                fwd.push(format!("onsa_span_{tag}_of(({et}*){name}, {name}_len)"));
-            }
+        // Use the backend's reserved prefix in the definition, just like its temporaries.
+        locals.push(scope.claim(format!("onsa_arg{i}"), None));
+    }
+    for p in &mut params {
+        if p.field.c_name.is_empty() {
+            p.field.c_name = header_name(&mut used, &p.field.name, false);
         }
     }
-    let plist = if decls.is_empty() { "void".into() } else { decls.join(", ") };
-    let proto = format!("{} {sym}({plist})", ret.as_deref().unwrap_or("void"));
-    FnSignature { proto, fwd, params, ret }
-}
-
-fn fn_wrapper(cx: &Cx, f: &FnExport, sig: &FnSignature) -> String {
-    let FnSignature { proto, fwd, ret, .. } = sig;
-    let f = f.fn_;
-    let def = cx.m.fn_(f);
-    let inner = cx.fn_name(f).to_string();
-    let mut s = String::new();
-    let _ = writeln!(s, "/* ---- export: {} ---- */", def.name);
-    let _ = writeln!(s, "{proto} {{");
-    if cx.plan.panic == PanicMode::Poison {
-        // T4-4 (spec §9.2): panics do not cross the FFI boundary; the call
-        // returns a zero value and `<prefix>take_panic()` reports it.
-        // The previous slot is restored on every exit so that a wrapper entered from an
-        // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
+    let ret = f.ret.map(|ty| cx.names.name(ty));
+    let c_args = f.c_args();
+    let mut proto = Vec::new();
+    let mut def = Vec::new();
+    let mut fwd = Vec::new();
+    let mut assign = String::new();
+    for &arg in &c_args {
+        let (ty, name, local) = match arg {
+            FnCArg::Value(i) | FnCArg::InoutPtr(i) => {
+                let field = &params[i].field;
+                let star = if arg == FnCArg::InoutPtr(i) { "*" } else { "" };
+                fwd.push(locals[i].clone());
+                (format!("{}{star}", field.c_type), field.c_name.clone(), locals[i].clone())
+            }
+            FnCArg::SpanData { param: i, inout } => {
+                let field = &params[i].field;
+                let qualifier = if inout { "" } else { "const " };
+                (format!("{qualifier}{}*", field.c_type), field.c_name.clone(), locals[i].clone())
+            }
+            FnCArg::SpanLen(i) => {
+                let len = scope.claim(format!("{}_len", locals[i]), None);
+                let tag = cx.names.tag(f.params[i].ty);
+                let field = &params[i].field;
+                fwd.push(format!("onsa_span_{tag}_of(({}*){}, {len})", field.c_type, locals[i]));
+                ("uint32_t".into(), header_name(&mut used, &field.name, true), len)
+            }
+            FnCArg::Out => {
+                let out = scope.claim("onsa_out".into(), None);
+                assign = format!("*{out} = ");
+                (format!("{}*", ret.as_ref().unwrap()), header_name(&mut used, "out", false), out)
+            }
+        };
+        def.push(format!("{ty} {local}"));
+        proto.push(if name.is_empty() { ty } else { format!("{ty} {name}") });
+    }
+    let signature = |args: Vec<String>| {
+        let list = if args.is_empty() { "void".into() } else { args.join(", ") };
+        format!("int {}({list})", f.symbol)
+    };
+    let _ = writeln!(h, "{};", signature(proto));
+    let fn_ = cx.m.fn_(f.fn_).name.clone();
+    let mut s = format!("/* ---- export: {fn_} ---- */\n{} {{\n", signature(def));
+    let poison = cx.plan.panic == PanicMode::Poison;
+    if poison {
+        // Restore the outer wrapper's target on both exits (S-26).
         let _ = writeln!(s, "  jmp_buf onsa_jb;");
         let _ = writeln!(s, "  jmp_buf* volatile onsa_prev = onsa_current_jmp;");
-        match ret {
-            Some(r) => {
-                let _ = writeln!(s, "  {r} onsa_r;");
-                let _ = writeln!(
-                    s,
-                    "  if (setjmp(onsa_jb)) {{ onsa_current_jmp = onsa_prev; onsa_last_panic = 1; memset(&onsa_r, 0, sizeof onsa_r); return onsa_r; }}"
-                );
-            }
-            None => {
-                let _ = writeln!(
-                    s,
-                    "  if (setjmp(onsa_jb)) {{ onsa_current_jmp = onsa_prev; onsa_last_panic = 1; return; }}"
-                );
-            }
-        }
+        let _ = writeln!(s, "  if (setjmp(onsa_jb)) {{ onsa_current_jmp = onsa_prev; return 1; }}");
         let _ = writeln!(s, "  onsa_current_jmp = &onsa_jb;");
-        match ret {
-            Some(_) => {
-                let _ = writeln!(s, "  onsa_r = {}({});", cx.after_setjmp(f), fwd.join(", "));
-                let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
-                let _ = writeln!(s, "  return onsa_r;");
-            }
-            None => {
-                let _ = writeln!(s, "  {}({});", cx.after_setjmp(f), fwd.join(", "));
-                let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
-            }
-        }
-    } else if ret.is_none() {
-        let _ = writeln!(s, "  {inner}({});", fwd.join(", "));
-    } else {
-        let _ = writeln!(s, "  return {inner}({});", fwd.join(", "));
     }
-    let _ = writeln!(s, "}}\n");
-    s
-}
-
-/// The name of `<prefix>take_panic`, how an exported function reports a
-/// panic in this version (W10-03 removes it): the one place that makes it,
-/// for the headers, the definition and [`crate::CUnit::take_panic`].
-pub(crate) fn take_panic_name(opts: &crate::EmitOptions) -> String {
-    format!("{}take_panic", opts.prefix())
-}
-
-/// `<prefix>take_panic` and its flag (one per translation unit, T4-4).
-pub(crate) fn take_panic(cx: &Cx) -> String {
-    let mut s = String::new();
-    let _ = writeln!(s, "/* ---- panic = \"poison\": the last exported function call panicked (spec §9.2) ---- */");
-    let _ = writeln!(s, "static ONSA_THREAD_LOCAL int onsa_last_panic = 0;");
-    let _ = writeln!(
-        s,
-        "int {}(void) {{ int p = onsa_last_panic; onsa_last_panic = 0; return p; }}\n",
-        take_panic_name(cx.opts)
-    );
-    s
+    // A panic leaves via longjmp before the assignment (§9.2).
+    let _ = writeln!(s, "  {assign}{}({});", cx.after_setjmp(f.fn_), fwd.join(", "));
+    if poison {
+        let _ = writeln!(s, "  onsa_current_jmp = onsa_prev;");
+    }
+    s.push_str("  return 0;\n}\n\n");
+    (crate::FnApi { fn_, symbol: f.symbol.clone(), header: header.into(), params, c_args, ret }, s)
 }
 
 #[cfg(test)]

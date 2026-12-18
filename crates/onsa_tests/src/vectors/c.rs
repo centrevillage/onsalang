@@ -321,8 +321,9 @@ fn api_of<'a>(out: &'a BuildOutput, callee: &Callee) -> Result<&'a FnApi, String
 /// The program that makes the calls of the operations of `b` (numbered as
 /// `b.ops` in order).
 pub fn program(out: &BuildOutput, b: &Bound) -> Result<String, String> {
-    let take_panic =
-        out.unit.take_panic.as_deref().ok_or("the build has no `take_panic`: the vectors need `panic = \"poison\"`")?;
+    if out.settings.panic != PanicMode::Poison {
+        return Err("the vectors need `panic = \"poison\"`".into());
+    }
     let headers: Vec<&str> = out.unit.headers.iter().map(|(n, _)| n.as_str()).collect();
     let mut d = c::driver_preamble(&headers);
     let _ = writeln!(
@@ -336,9 +337,9 @@ pub fn program(out: &BuildOutput, b: &Bound) -> Result<String, String> {
     let call = |callee: &Callee, args: &[capi::FnArg]| -> Result<String, String> {
         let api = api_of(out, callee)?;
         let ret = api.ret.as_deref().expect("checked");
-        let c = capi::call_fn(api, Some(take_panic), args, "st", Some("r")).map_err(|e| e.0)?;
+        let c = capi::call_fn(api, args, "st", Some("r")).map_err(|e| e.0)?;
         Ok(format!(
-            "{{ int st; {ret} r;\n        onsa_vec_panicked = 0;\n        {c}\n        \
+            "{{ int st; {ret} r = 0;\n        onsa_vec_panicked = 0;\n        {c}\n        \
              int32_t s32 = (int32_t)st; unsigned char h = (unsigned char)onsa_vec_panicked;\n        \
              onsa_driver_write(&s32, sizeof s32); onsa_driver_write(&h, 1); onsa_driver_write(&r, sizeof r);"
         ))

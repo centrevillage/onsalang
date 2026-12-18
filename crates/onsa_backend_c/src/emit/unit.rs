@@ -33,7 +33,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     let mut cx = Cx {
         m,
         opts,
-        names: Names::new(m, plan, opts, &reach, &consts),
+        names: Names::new(m, plan, &reach, &consts),
         short: short_variants(m),
         consts_named: BTreeSet::new(),
         facts: m.values.facts(),
@@ -251,9 +251,6 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     }
 
     // Export wrappers.
-    if unit.take_panic.is_some() {
-        out.push_str(&crate::export::take_panic(&cx));
-    }
     for wrapper in wrapper_bodies {
         out.push_str(&wrapper);
     }

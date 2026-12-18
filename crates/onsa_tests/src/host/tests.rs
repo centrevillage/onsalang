@@ -836,8 +836,8 @@ fn the_records_are_the_headers() {
     assert_eq!(lin.config_fields.iter().flatten().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
     let f = &out.unit.fns[0];
     assert_eq!((f.fn_.as_str(), f.symbol.as_str(), f.ret.as_deref()), ("s.first", "s_first", Some("float")));
-    assert!(header(&f.header).contains("float s_first(const float* xs, uint32_t xs_len);"));
-    assert_eq!(out.unit.take_panic.as_deref(), Some("s_take_panic"));
+    assert!(header(&f.header).contains("int s_first(const float* xs, uint32_t xs_len, float* out);"));
+    assert!(!header(&f.header).contains("s_take_panic"));
 }
 
 /// The plans of `hosts` on the module of [`case`].

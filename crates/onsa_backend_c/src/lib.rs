@@ -181,9 +181,6 @@ pub struct CUnit {
     pub flows: Vec<FlowApi>,
     /// The C API of each exported function (`@export`), as the backend named it.
     pub fns: Vec<FnApi>,
-    /// `<prefix>take_panic`: how an exported function reports a panic in this
-    /// version (`panic = "poison"` only; spec §14.2 replaces it by the status, W10-03).
-    pub take_panic: Option<String>,
 }
 
 /// The names of an exported flow's C API (spec §11.6, §14.2).
@@ -268,6 +265,8 @@ pub struct FnApi {
     pub header: String,
     /// The parameters, in order.
     pub params: Vec<FnParam>,
+    /// The C argument order from the export plan.
+    pub c_args: Vec<onsa_core::export::FnCArg>,
     /// The C type of the returned value; `None` for a function without one.
     pub ret: Option<String>,
 }

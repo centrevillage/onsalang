@@ -2,28 +2,15 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::{EmitOptions, PanicMode};
+use crate::PanicMode;
 use onsa_core::export::{ApiName::*, ExportPlan};
 use onsa_core::prim::{FLOATS, MathFn};
 use onsa_core::{CTy, ConstId, FloatKind, FnId, IntKind, Module, Reach, TyKind, TypeDefKind, TypeId};
 
-const WRAPPER_EXTERNAL: &[&str] = &["main", "NULL", "NAN", "INFINITY"];
-
-// The wrapper parameters retain their old spellings until W10-03 (R-621).
-pub fn wrapper_ident(name: &str) -> String {
-    let mut s = spelling(name);
-    let mut words = onsa_diag::C_WRAPPER_KEYWORDS.split_ascii_whitespace().chain(WRAPPER_EXTERNAL.iter().copied());
-    if s.starts_with('_') {
-        s.insert_str(0, "onsa");
-    } else if s.starts_with("onsa_") || words.any(|word| word == s) {
-        s.push('_');
-    }
-    s
-}
-
 // External names of the unit and runtime (§14.2).
 #[rustfmt::skip]
 const C_RESERVED: &[&str] = &[
+    "main", "NULL", "NAN", "INFINITY",
     "math_errhandling", "errno", "size_t", "offsetof", "uintptr_t", "int8_t", "int16_t", "int32_t", "int64_t",
     "uint8_t", "uint16_t", "uint32_t", "uint64_t", "malloc", "free", "memcpy", "memmove", "memset",
     "longjmp", "setjmp", "jmp_buf", "isfinite", "isnan", "signbit", "abs",
@@ -49,10 +36,13 @@ fn libm_name(base: &str, k: FloatKind) -> String {
     }
 }
 
+pub fn runtime_prefix(s: &str) -> bool {
+    s.starts_with("onsa_") || s.starts_with("ONSA_")
+}
+
 pub fn reserved(s: &str) -> bool {
     static ALL: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(|| {
-        let external = WRAPPER_EXTERNAL.iter().chain(C_RESERVED);
-        let words = onsa_diag::C_KEYWORDS.iter().chain(external);
+        let words = onsa_diag::C_KEYWORDS.iter().chain(C_RESERVED);
         let math = MathFn::ALL.into_iter().chain([MathFn::Fmod]);
         let mut all: HashSet<_> = words.map(|&s| s.to_owned()).collect();
         all.extend(math.flat_map(|f| FLOATS.map(|k| math_name(f, k))));
@@ -89,7 +79,7 @@ impl Scope {
 
     fn choose(&mut self, name: &str, field: bool, file: Option<&Scope>) -> String {
         let mut s = spelling(name);
-        if s.starts_with("onsa_") || s.starts_with("ONSA_") || (!field && s.starts_with('_')) {
+        if runtime_prefix(&s) || (!field && s.starts_with('_')) {
             s.insert(0, 'g');
         }
         self.claim(s, file)
@@ -200,13 +190,7 @@ struct Unregistered(TypeId);
 type N<T> = Result<T, Unregistered>;
 
 impl<'m> Names<'m> {
-    pub fn new(
-        m: &'m Module,
-        plan: &ExportPlan,
-        opts: &EmitOptions,
-        reach: &Reach,
-        consts: &BTreeSet<ConstId>,
-    ) -> Self {
+    pub fn new(m: &'m Module, plan: &ExportPlan, reach: &Reach, consts: &BTreeSet<ConstId>) -> Self {
         let mut file = Scope::default();
         let mut tags = HashMap::new();
         let mut header_params = HashMap::new();
@@ -221,9 +205,6 @@ impl<'m> Names<'m> {
             }
         }
         file.0.extend(plan.fns.iter().map(|e| (e.symbol.clone(), 1)));
-        if plan.panic == PanicMode::Poison {
-            file.0.insert(crate::export::take_panic_name(opts), 1);
-        }
 
         let mut chosen = vec![String::new(); m.types.len()];
         let mut fn_names = HashMap::new();

@@ -281,6 +281,15 @@ fn onsa_h_does_not_depend_on_the_package_or_the_target() {
         "fw",
     );
     assert_eq!(a.text("onsa.h"), b.text("onsa.h"), "onsa.h is the same for every package and target (§14.2)");
+    // W10-03 U3/t2: also with the messages off and for a platform with no OS (§9.2, §15.3).
+    let bare = "[package]\nname = \"bare\"\nedition = \"2026\"\n\n[export]\nprefix = \"bz_\"\n\n[targets.bare]\nkind = \"source\"\n\
+                lang = \"c\"\nplatform = \"thumbv7em-none-eabihf\"\npanic = \"reset\"\npanic_messages = false\n";
+    let c = inline_package(
+        "hdr_same_c",
+        &[("onsa.toml", bare), ("bare.onsa", "@export\npub fn f(x: U32) -> U32 {\n  x + 1\n}\n")],
+        "bare",
+    );
+    assert_eq!(a.text("onsa.h"), c.text("onsa.h"), "onsa.h is the same with panic_messages = false and no OS (§14.2)");
 }
 
 #[test]
@@ -322,12 +331,12 @@ fn a_host_that_reads_the_public_headers_only_builds_in_every_mode() {
     let b = fixture("hdr_host");
     std::fs::write(
         b.out.join("host.c"),
-        "#include \"fx_fx.h\"\nfloat host_call(float a, float b) { return fx_add(a, b); }\n",
+        "#include \"fx_fx.h\"\nint host_call(float a, float b, float* out) { return fx_add(a, b, out); }\n",
     )
     .unwrap();
     std::fs::write(
         b.out.join("host.cpp"),
-        "#include \"fx_fx.h\"\nfloat host_call(float a, float b) { return fx_add(a, b); }\n",
+        "#include \"fx_fx.h\"\nint host_call(float a, float b, float* out) { return fx_add(a, b, out); }\n",
     )
     .unwrap();
     let c_flags: &[&[&str]] = &[
@@ -828,18 +837,29 @@ const CONTRACT_DRIVER: &str = r#"
 static uint32_t bits32(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 static uint64_t bits64(double f) { uint64_t u; memcpy(&u, &f, 8); return u; }
 int main(void) {
+  float f; double d; uint32_t u;
   float x = 1.0001220703125f, p = 1.000244140625f;
   double y = 1.0000000074505806, q = 1.0000000149011612;
-  printf("muladd %08x\n", (unsigned)bits32(cfc_muladd_f32(x, x, -p)));
-  printf("mulsub %08x\n", (unsigned)bits32(cfc_mulsub_f32(x, x, p)));
-  printf("nmuladd %08x\n", (unsigned)bits32(cfc_nmuladd_f32(x, x, p)));
-  printf("negmul_add %08x\n", (unsigned)bits32(cfc_negmul_add_f32(x, x, p)));
-  printf("dot2 %08x\n", (unsigned)bits32(cfc_dot2_f32(x, x, -p, 1.0f)));
-  printf("via_helper %08x\n", (unsigned)bits32(cfc_via_helper_f32(x, x, -p)));
-  printf("mac_loop %08x\n", (unsigned)bits32(cfc_mac_loop_f32(x, x, -p, 1)));
-  printf("zero_sign %08x\n", (unsigned)cfc_zero_sign_bits_f32(8.271806125530277e-25f, -8.271806125530277e-25f));
-  printf("muladd64 %016llx\n", (unsigned long long)bits64(cfc_muladd_f64(y, y, -q)));
-  printf("mulsub64 %016llx\n", (unsigned long long)bits64(cfc_mulsub_f64(y, y, q)));
+  if (cfc_muladd_f32(x, x, -p, &f) != 0) return 1;
+  printf("muladd %08x\n", (unsigned)bits32(f));
+  if (cfc_mulsub_f32(x, x, p, &f) != 0) return 1;
+  printf("mulsub %08x\n", (unsigned)bits32(f));
+  if (cfc_nmuladd_f32(x, x, p, &f) != 0) return 1;
+  printf("nmuladd %08x\n", (unsigned)bits32(f));
+  if (cfc_negmul_add_f32(x, x, p, &f) != 0) return 1;
+  printf("negmul_add %08x\n", (unsigned)bits32(f));
+  if (cfc_dot2_f32(x, x, -p, 1.0f, &f) != 0) return 1;
+  printf("dot2 %08x\n", (unsigned)bits32(f));
+  if (cfc_via_helper_f32(x, x, -p, &f) != 0) return 1;
+  printf("via_helper %08x\n", (unsigned)bits32(f));
+  if (cfc_mac_loop_f32(x, x, -p, 1, &f) != 0) return 1;
+  printf("mac_loop %08x\n", (unsigned)bits32(f));
+  if (cfc_zero_sign_bits_f32(8.271806125530277e-25f, -8.271806125530277e-25f, &u) != 0) return 1;
+  printf("zero_sign %08x\n", (unsigned)u);
+  if (cfc_muladd_f64(y, y, -q, &d) != 0) return 1;
+  printf("muladd64 %016llx\n", (unsigned long long)bits64(d));
+  if (cfc_mulsub_f64(y, y, q, &d) != 0) return 1;
+  printf("mulsub64 %016llx\n", (unsigned long long)bits64(d));
   return 0;
 }
 "#;
@@ -901,14 +921,20 @@ const RELAXED_DRIVER: &str = r#"
 static uint32_t bits32(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 static uint64_t bits64(double f) { uint64_t u; memcpy(&u, &f, 8); return u; }
 int main(void) {
+  float f; double d;
   float x = 1.0001220703125f, p = 1.000244140625f;
   double y = 1.0000000074505806, q = 1.0000000149011612;
-  printf("before %08x\n", (unsigned)bits32(cfr_strict_before_f32(x, x, -p)));
-  printf("after %08x\n", (unsigned)bits32(cfr_strict_after_f32(x, x, -p)));
-  printf("loop_after %08x\n", (unsigned)bits32(cfr_strict_loop_after_f32(x, x, -p, 1)));
-  printf("after64 %016llx\n", (unsigned long long)bits64(cfr_strict_after_f64(y, y, -q)));
+  if (cfr_strict_before_f32(x, x, -p, &f) != 0) return 1;
+  printf("before %08x\n", (unsigned)bits32(f));
+  if (cfr_strict_after_f32(x, x, -p, &f) != 0) return 1;
+  printf("after %08x\n", (unsigned)bits32(f));
+  if (cfr_strict_loop_after_f32(x, x, -p, 1, &f) != 0) return 1;
+  printf("loop_after %08x\n", (unsigned)bits32(f));
+  if (cfr_strict_after_f64(y, y, -q, &d) != 0) return 1;
+  printf("after64 %016llx\n", (unsigned long long)bits64(d));
   /* the relaxed functions: values that every allowed rewriting leaves alone */
-  printf("rel %08x\n", (unsigned)bits32(cfr_rel_muladd_f32(2.0f, 3.0f, 1.0f)));
+  if (cfr_rel_muladd_f32(2.0f, 3.0f, 1.0f, &f) != 0) return 1;
+  printf("rel %08x\n", (unsigned)bits32(f));
   return 0;
 }
 "#;
@@ -935,14 +961,19 @@ const REASSOC_DRIVER: &str = r#"
 #include "ra_reassoc.h"
 static uint32_t bits32(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 int main(void) {
+  float f; uint32_t u;
   /* (1.0 + 1e8) - 1e8: 1e8 + 1 rounds to 1e8 in F32 (the spacing there is 8), so the strict result is 0.0 */
-  printf("sub_back %08x\n", (unsigned)bits32(ra_rel_sub_back(1.0f, 100000000.0f)));
+  if (ra_rel_sub_back(1.0f, 100000000.0f, &f) != 0) return 1;
+  printf("sub_back %08x\n", (unsigned)bits32(f));
   /* -0.0 + 0.0 is +0.0 */
-  printf("add_zero %08x\n", (unsigned)ra_rel_add_zero_bits(-0.0f));
+  if (ra_rel_add_zero_bits(-0.0f, &u) != 0) return 1;
+  printf("add_zero %08x\n", (unsigned)u);
   /* ((1e8 + 1) + -1e8) + 1: 1e8 + 1 = 1e8, 1e8 + -1e8 = 0, 0 + 1 = 1.0; a reassociation gives 2.0 */
-  printf("sum4 %08x\n", (unsigned)bits32(ra_rel_sum4(100000000.0f, 1.0f, -100000000.0f, 1.0f)));
+  if (ra_rel_sum4(100000000.0f, 1.0f, -100000000.0f, 1.0f, &f) != 0) return 1;
+  printf("sum4 %08x\n", (unsigned)bits32(f));
   /* the same shapes in a strict function: the control */
-  printf("strict_sub_back %08x\n", (unsigned)bits32(ra_strict_sub_back(1.0f, 100000000.0f)));
+  if (ra_strict_sub_back(1.0f, 100000000.0f, &f) != 0) return 1;
+  printf("strict_sub_back %08x\n", (unsigned)bits32(f));
   return 0;
 }
 "#;

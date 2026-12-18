@@ -42,11 +42,6 @@ uint32_t echo_echo_latency(const echo_echo* s);
 echo_echo* echo_echo_new(float sample_rate);   /* NULL when out of memory or `init` panicked */
 void echo_echo_free(echo_echo* s);
 
-/* panic = "poison" (spec §9.2): a panic inside `process` zeroes the outputs, poisons the instance
- * (`process` returns 1 until `reset`); a panic inside an exported function returns a zero value and
- * echo_take_panic() reports it once. */
-int echo_take_panic(void);
-
 #ifdef __cplusplus
 }
 #endif

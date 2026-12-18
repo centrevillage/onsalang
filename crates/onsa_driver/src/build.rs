@@ -671,7 +671,8 @@ pub fn kept() -> U32 { f(Choice.A) }";
         assert_eq!(codes(build(&format!("{budget}[export]\nprefix = \"vc_\"\n"), flow)), [Code::E0820]);
         // No `@export`: no prefix, none read, and no name of the export (no header, no `take_panic`).
         let out = build("", "pub fn f() -> I32 {\n  1\n}\n").unwrap_or_else(|e| panic!("{e:?}"));
-        assert_eq!((out.prefix, out.unit.headers.len(), out.unit.take_panic), (None, 0, None));
+        assert_eq!((out.prefix, out.unit.headers.len()), (None, 0));
+        assert!(!out.unit.source.contains("take_panic"));
     }
 
     /// §14.2, §18.1: even after S-67 reduction, three exports sharing all

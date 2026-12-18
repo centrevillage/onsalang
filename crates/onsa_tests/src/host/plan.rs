@@ -74,8 +74,7 @@ pub struct SeqPlan {
 #[derive(Debug, Clone)]
 pub enum Callee {
     Flow(FlowApi),
-    /// The function, and how this version reports its panic ([`onsa_backend_c::CUnit::take_panic`]).
-    Fn(FnApi, Option<String>),
+    Fn(FnApi),
 }
 
 #[derive(Debug, Clone)]
@@ -284,7 +283,7 @@ pub fn plan(s: &Seq, out: &BuildOutput) -> Result<SeqPlan, PlanError> {
             let api = out.unit.fns.iter().find(|a| &a.fn_ == f).ok_or_else(|| {
                 head(s.line, format!("the function `{f}` is not exported for target `{}` (no `@export`)", s.target))
             })?;
-            (Callee::Fn(api.clone(), out.unit.take_panic.clone()), None)
+            (Callee::Fn(api.clone()), None)
         }
         _ => return Err(head(s.line, "write exactly one of `flow` and `fn`".into()).into()),
     };
@@ -293,7 +292,7 @@ pub fn plan(s: &Seq, out: &BuildOutput) -> Result<SeqPlan, PlanError> {
         let at = |m: String| format!("line {}: host \"{}\" step {}: {m}", st.line, s.name, k + 1);
         let op = match (&callee, &flow) {
             (Callee::Flow(api), Some(t)) => flow_step(st, api, t),
-            (Callee::Fn(api, _), _) => fn_step(st, api, m),
+            (Callee::Fn(api), _) => fn_step(st, api, m),
             _ => Err("a flow without its types".into()),
         }
         .map_err(|e| e.map(at))?;

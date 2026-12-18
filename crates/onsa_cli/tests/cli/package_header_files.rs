@@ -300,9 +300,7 @@ fn export_name_and_effect_errors_are_reported_beside_the_budget_error() {
 }
 
 /// §14.2 (the wrapper of an exported function returns the status and writes the result to the last `T* out`): `vc_version(&v)` of the example package compiles in C99 and C++11.
-/// The call was in the program of the test above; it waits for W10-03, which makes this form of the wrapper.
 #[test]
-#[ignore = "W10-03: the wrapper of an exported fn returns the status and writes T* out (§14.2)"]
 fn the_function_of_the_example_package_is_called_with_its_out_pointer() {
     let d = voice("header_fn_out", SRC_TARGET);
     built(&d, "src");

@@ -69,11 +69,6 @@ extern const onsa_event_in_info voice_echo_event_in_info[];
 int voice_echo_param_index(uint32_t number);
 uint32_t voice_echo_latency(const voice_echo* s);
 
-/* panic = "poison" (spec §9.2): a panic inside `process` zeroes the outputs, poisons the instance
- * (`process` returns 1 until `reset`); a panic inside an exported function returns a zero value and
- * voice_take_panic() reports it once. */
-int voice_take_panic(void);
-
 #ifdef __cplusplus
 }
 #endif

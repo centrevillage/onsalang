@@ -385,6 +385,18 @@ fn a_package_that_does_not_build() {
 }
 
 #[test]
+fn the_c_program_rejects_a_trap_build() {
+    let root = Root::new(DATA_TEXT, "");
+    let manifest = root.0.join(item::package_path("p")).join("onsa.toml");
+    std::fs::write(manifest, MANIFEST_P.replace("poison", "trap")).unwrap();
+    let fixture = item::load_fixture(&root.0, "p").unwrap();
+    let build = onsa_driver::build_analyzed(&fixture.loaded, &fixture.analyzed, "host").unwrap();
+    let data = Data::load(&root.0).unwrap();
+    let bound = bind::bind(&data, "p", &build.module, &fixture.exported).unwrap();
+    assert!(c::program(&build, &bound).is_err());
+}
+
+#[test]
 fn the_c_against_the_data() {
     if crate::c::require("clang").is_err() {
         panic!("clang is needed (the C checks need it too, Q-07)");

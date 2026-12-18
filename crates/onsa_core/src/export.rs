@@ -92,6 +92,37 @@ pub struct FnExport {
     pub ret: Option<CTy>,
 }
 
+/// One argument of an exported function in C (§14.2). Indices refer to
+/// the Onsa parameters, before a span is split into data and length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FnCArg {
+    Value(usize),
+    InoutPtr(usize),
+    SpanData { param: usize, inout: bool },
+    SpanLen(usize),
+    Out,
+}
+
+impl FnExport {
+    pub fn c_args(&self) -> Vec<FnCArg> {
+        let mut args = Vec::new();
+        for (i, p) in self.params.iter().enumerate() {
+            match p.kind {
+                FnParamKind::Scalar => args.push(FnCArg::Value(i)),
+                FnParamKind::InoutScalar => args.push(FnCArg::InoutPtr(i)),
+                FnParamKind::Span { inout } => {
+                    args.push(FnCArg::SpanData { param: i, inout });
+                    args.push(FnCArg::SpanLen(i));
+                }
+            }
+        }
+        if self.ret.is_some() {
+            args.push(FnCArg::Out);
+        }
+        args
+    }
+}
+
 #[derive(Debug)]
 pub struct FnArg {
     pub name: String,

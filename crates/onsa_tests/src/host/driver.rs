@@ -258,7 +258,7 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                 capi::reset(api, "s")
             );
         }
-        (Op::Fn { args, ret, .. }, Callee::Fn(api, take_panic)) => {
+        (Op::Fn { args, ret, .. }, Callee::Fn(api)) => {
             let mut fargs = Vec::new();
             for (j, a) in args.iter().enumerate() {
                 let t = &a.param.field.c_type;
@@ -282,10 +282,9 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
             }
             let _ = writeln!(b, "    int st;");
             if let Some((_, c)) = ret {
-                let _ = writeln!(b, "    {c} r;");
+                let _ = writeln!(b, "    {c} r = 0;");
             }
-            let call =
-                capi::call_fn(api, take_panic.as_deref(), &fargs, "st", ret.as_ref().map(|_| "r")).map_err(|e| e.0)?;
+            let call = capi::call_fn(api, &fargs, "st", ret.as_ref().map(|_| "r")).map_err(|e| e.0)?;
             let _ = writeln!(b, "    onsa_host_step({k}u);\n    {call}\n    onsa_driver_write(&st, sizeof st);");
             if ret.is_some() {
                 let _ = writeln!(b, "    onsa_driver_write(&r, sizeof r);");

@@ -5,7 +5,7 @@
 //!
 //! The names come from what the C backend recorded ([`FlowApi`], [`FnApi`],
 //! plan D-15); this module only knows how this version passes them. When the
-//! API changes (W10-03: the status of an exported function), this
+//! API changes, this
 //! module is what changes: the steps of the cases and the comparisons do not.
 //!
 //! This version:
@@ -14,11 +14,11 @@
 //! int  <p>_init(<p>* s, void* bulk, [const <p>_config* cfg,] float sample_rate);
 //! void <p>_reset(<p>* s);
 //! int  <p>_process(<p>* s, [const <p>_params* params,] [input,] output, uint32_t frames);
-//! T    <f>(<args>);   int <prefix>take_panic(void);   /* panic = "poison" */
+//! int  <f>(<args>, [T* out]);
 //! ```
 
-use onsa_backend_c::{ApiField, FlowApi, FnApi, FnParamKind, IoArg, IoShape};
-use onsa_core::export::{ApiName::*, name};
+use onsa_backend_c::{ApiField, FlowApi, FnApi, IoArg, IoShape};
+use onsa_core::export::{ApiName::*, FnCArg, name};
 
 /// The `init` inputs of an `init` call.
 pub enum Cfg<'a> {
@@ -132,41 +132,29 @@ pub enum FnArg {
     Span(String, String),
 }
 
-/// The statements of a call of an exported function: the status into
-/// `status` (an `int`), the result into `result` (when the function returns
-/// one). This version reports a panic through `<prefix>take_panic()` (`None`
-/// when the target's `panic` is not `"poison"`: a panicking call does not
-/// return, so the status is 0, spec §14.2).
-pub fn call_fn(
-    api: &FnApi,
-    take_panic: Option<&str>,
-    args: &[FnArg],
-    status: &str,
-    result: Option<&str>,
-) -> Result<String, Unsupported> {
+/// Store the status and pass the result by address when present (§14.2).
+pub fn call_fn(api: &FnApi, args: &[FnArg], status: &str, result: Option<&str>) -> Result<String, Unsupported> {
+    if result.is_some() != api.ret.is_some() {
+        return Err(Unsupported("a result that does not match the function's return type".into()));
+    }
     let mut c = Vec::new();
-    for (p, a) in api.params.iter().zip(args) {
-        match (p.kind, a) {
-            (FnParamKind::Scalar, FnArg::Scalar(e)) => c.push(e.clone()),
-            (FnParamKind::Span { .. }, FnArg::Span(ptr, len)) => {
-                c.push(ptr.clone());
-                c.push(len.clone());
+    for &role in &api.c_args {
+        let i = match role {
+            FnCArg::Out => {
+                c.push(format!("&{}", result.unwrap()));
+                continue;
             }
-            (FnParamKind::InoutScalar, _) => {
-                return Err(Unsupported(format!("the `inout` parameter `{}`", p.field.name)));
+            FnCArg::InoutPtr(i) => {
+                return Err(Unsupported(format!("the `inout` parameter `{}`", api.params[i].field.name)));
             }
-            _ => return Err(Unsupported(format!("the parameter `{}` in this form", p.field.name))),
+            FnCArg::Value(i) | FnCArg::SpanData { param: i, .. } | FnCArg::SpanLen(i) => i,
+        };
+        match (role, args.get(i)) {
+            (FnCArg::Value(_), Some(FnArg::Scalar(e))) => c.push(e.clone()),
+            (FnCArg::SpanData { .. }, Some(FnArg::Span(ptr, _))) => c.push(ptr.clone()),
+            (FnCArg::SpanLen(_), Some(FnArg::Span(_, len))) => c.push(len.clone()),
+            _ => return Err(Unsupported(format!("the parameter `{}` in this form", api.params[i].field.name))),
         }
     }
-    let call = format!("{}({})", api.symbol, c.join(", "));
-    let mut s = match (result, &api.ret) {
-        (Some(r), Some(_)) => format!("{r} = {call};"),
-        (None, None) => format!("{call};"),
-        _ => return Err(Unsupported("a result that does not match the function's return type".into())),
-    };
-    match take_panic {
-        Some(t) => s.push_str(&format!(" {status} = {t}();")),
-        None => s.push_str(&format!(" {status} = 0;")),
-    }
-    Ok(s)
+    Ok(format!("{status} = {}({});", api.symbol, c.join(", ")))
 }

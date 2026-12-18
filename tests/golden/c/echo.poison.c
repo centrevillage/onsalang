@@ -104,10 +104,6 @@ ONSA_INLINE void echo__echo____params_default(echo__echo__Params* out) {
 static ONSA_NOINLINE ONSA_UNUSED void echo__echo__init__guarded(echo__echo__State* out, float sample_rate) { echo__echo__init(out, sample_rate); }
 static ONSA_NOINLINE ONSA_UNUSED void echo__echo__process__guarded(echo__echo__State* s, const echo__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output) { echo__echo__process(s, params, input, output); }
 
-/* ---- panic = "poison": the last exported function call panicked (spec §9.2) ---- */
-static ONSA_THREAD_LOCAL int onsa_last_panic = 0;
-int echo_take_panic(void) { int p = onsa_last_panic; onsa_last_panic = 0; return p; }
-
 /* ---- export: echo.echo ---- */
 int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
   (void)bulk;

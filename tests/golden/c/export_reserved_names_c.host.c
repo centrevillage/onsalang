@@ -76,10 +76,6 @@ static ONSA_NOINLINE ONSA_UNUSED uint32_t export_reserved_names_c__case__guarded
 static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__init__guarded(export_reserved_names_c__register__State* out, float sample_rate) { export_reserved_names_c__register__init(out, sample_rate); }
 static ONSA_NOINLINE ONSA_UNUSED void export_reserved_names_c__register__process__guarded(export_reserved_names_c__register__State* s, onsa_span_f32 input, onsa_span_f32 output) { export_reserved_names_c__register__process(s, input, output); }
 
-/* ---- panic = "poison": the last exported function call panicked (spec §9.2) ---- */
-static ONSA_THREAD_LOCAL int onsa_last_panic = 0;
-int ern_take_panic(void) { int p = onsa_last_panic; onsa_last_panic = 0; return p; }
-
 /* ---- export: export_reserved_names_c.register ---- */
 int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
   (void)bulk;
@@ -134,26 +130,24 @@ const onsa_param_info ern_register_param_info[1] = { { 0 } };
 int ern_register_param_index(uint32_t number) { (void)number; return -1; }
 
 /* ---- export: export_reserved_names_c.double ---- */
-uint32_t ern_double(uint32_t a) {
+int ern_double(uint32_t onsa_arg0, uint32_t* onsa_out) {
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
-  uint32_t onsa_r;
-  if (setjmp(onsa_jb)) { onsa_current_jmp = onsa_prev; onsa_last_panic = 1; memset(&onsa_r, 0, sizeof onsa_r); return onsa_r; }
+  if (setjmp(onsa_jb)) { onsa_current_jmp = onsa_prev; return 1; }
   onsa_current_jmp = &onsa_jb;
-  onsa_r = export_reserved_names_c__double__guarded(a);
+  *onsa_out = export_reserved_names_c__double__guarded(onsa_arg0);
   onsa_current_jmp = onsa_prev;
-  return onsa_r;
+  return 0;
 }
 
 /* ---- export: export_reserved_names_c.case ---- */
-uint32_t ern_case(uint32_t a, uint32_t b) {
+int ern_case(uint32_t onsa_arg0, uint32_t onsa_arg1, uint32_t* onsa_out) {
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
-  uint32_t onsa_r;
-  if (setjmp(onsa_jb)) { onsa_current_jmp = onsa_prev; onsa_last_panic = 1; memset(&onsa_r, 0, sizeof onsa_r); return onsa_r; }
+  if (setjmp(onsa_jb)) { onsa_current_jmp = onsa_prev; return 1; }
   onsa_current_jmp = &onsa_jb;
-  onsa_r = export_reserved_names_c__case__guarded(a, b);
+  *onsa_out = export_reserved_names_c__case__guarded(onsa_arg0, onsa_arg1);
   onsa_current_jmp = onsa_prev;
-  return onsa_r;
+  return 0;
 }
 

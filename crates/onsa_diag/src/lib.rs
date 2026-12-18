@@ -33,18 +33,18 @@ pub use source::{FileId, LineCol, LineIndex, SHARED_BASE, SharedFiles, SourceFil
 
 use serde::{Deserialize, Serialize};
 
-/// C through C23 and C++ through C++23 (§14.2, E0320). Wrappers use only this first group until W10-03.
-pub const C_WRAPPER_KEYWORDS: &str = "auto break case char const continue default do double else enum extern float
-    for goto if inline int long register restrict return short signed sizeof static struct switch typedef union
-    unsigned void volatile while bool true false";
+/// C through C23 and C++ through C++23 (§14.2, E0320).
 pub static C_KEYWORDS: std::sync::LazyLock<std::collections::HashSet<&str>> = std::sync::LazyLock::new(|| {
-    let rest = "_Alignas _Alignof _Atomic _BitInt _Bool _Complex _Decimal128 _Decimal32 _Decimal64 _Generic _Imaginary
+    let words = "auto break case char const continue default do double else enum extern float
+        for goto if inline int long register restrict return short signed sizeof static struct switch typedef union
+        unsigned void volatile while bool true false
+        _Alignas _Alignof _Atomic _BitInt _Bool _Complex _Decimal128 _Decimal32 _Decimal64 _Generic _Imaginary
         _Noreturn _Static_assert _Thread_local alignas alignof and and_eq asm bitand bitor catch char8_t char16_t
         char32_t class co_await co_return co_yield compl concept const_cast consteval constexpr constinit decltype
         delete dynamic_cast explicit export friend mutable namespace new noexcept not not_eq nullptr operator or or_eq
         private protected public reinterpret_cast requires static_assert static_cast template this thread_local throw
         try typeid typename typeof typeof_unqual using virtual wchar_t xor xor_eq";
-    C_WRAPPER_KEYWORDS.split_ascii_whitespace().chain(rest.split_ascii_whitespace()).collect()
+    words.split_ascii_whitespace().collect()
 });
 
 /// A byte range `[start, end)` in one file.

@@ -36,13 +36,12 @@ extern const onsa_event_in_info ern_register_event_in_info[];
 int ern_register_param_index(uint32_t number);
 uint32_t ern_register_latency(const ern_register* s);
 
-uint32_t ern_double(uint32_t a);
-uint32_t ern_case(uint32_t a, uint32_t b);
-
-/* panic = "poison" (spec §9.2): a panic inside `process` zeroes the outputs, poisons the instance
- * (`process` returns 1 until `reset`); a panic inside an exported function returns a zero value and
- * ern_take_panic() reports it once. */
-int ern_take_panic(void);
+/* 0: ok, 1: panic (out is not written).
+ * The host must provide correct Span lengths and non-NULL pointers.
+ * Each inout range must be disjoint from all other pointer arguments.
+ * These conditions are not checked. Violations have undefined behavior. */
+int ern_double(uint32_t a, uint32_t* out);
+int ern_case(uint32_t a, uint32_t b, uint32_t* out);
 
 #ifdef __cplusplus
 }

@@ -300,10 +300,6 @@ static ONSA_NOINLINE ONSA_UNUSED void voice__voice__process__guarded(voice__voic
 static ONSA_NOINLINE ONSA_UNUSED void voice__echo__init__guarded(voice__echo__State* out, float sample_rate) { voice__echo__init(out, sample_rate); }
 static ONSA_NOINLINE ONSA_UNUSED void voice__echo__process__guarded(voice__echo__State* s, const voice__echo__Params* params, onsa_span_f32 input, onsa_span_f32 output) { voice__echo__process(s, params, input, output); }
 
-/* ---- panic = "poison": the last exported function call panicked (spec §9.2) ---- */
-static ONSA_THREAD_LOCAL int onsa_last_panic = 0;
-int voice_take_panic(void) { int p = onsa_last_panic; onsa_last_panic = 0; return p; }
-
 /* ---- export: voice.voice ---- */
 int voice_voice_init(voice_voice* s, void* bulk, float sample_rate) {
   (void)bulk;

@@ -24,7 +24,8 @@ ONSA_INLINE uint32_t export_fn_modes__f(uint32_t x, uint32_t* y, onsa_span_f32 z
 }
 
 /* ---- export: export_fn_modes.f ---- */
-uint32_t g_f(uint32_t x, uint32_t* y, float* z, uint32_t z_len, const uint8_t* w, uint32_t w_len, uint32_t n) {
-  return export_fn_modes__f(x, y, onsa_span_f32_of((float*)z, z_len), onsa_span_u8_of((uint8_t*)w, w_len), n);
+int g_f(uint32_t onsa_arg0, uint32_t* onsa_arg1, float* onsa_arg2, uint32_t onsa_arg2_len, const uint8_t* onsa_arg3, uint32_t onsa_arg3_len, uint32_t onsa_arg4, uint32_t* onsa_out) {
+  *onsa_out = export_fn_modes__f(onsa_arg0, onsa_arg1, onsa_span_f32_of((float*)onsa_arg2, onsa_arg2_len), onsa_span_u8_of((uint8_t*)onsa_arg3, onsa_arg3_len), onsa_arg4);
+  return 0;
 }
 
