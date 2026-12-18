@@ -143,7 +143,7 @@ pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
   `reset` は `void` を返す。保存した `init` の値を戻すだけで panic しないので、知らせることが無い（未初期化のインスタンスに何もしなかったことは、次の `process` が 1 を返して知らせる）。
 - `process` の入出力の引数は §11.6 と同じく数で形が決まり、名前は `input` / `output`。
   単一の `Span` はポインタ（`const T*` / `T*`）、`[Span[T]; N]` はポインタの配列、`In` / `Out` は `<prefix><name>_in` / `<prefix><name>_out`（各フィールドがポインタの struct）へのポインタになる。
-  例: `vc_swap_process(s, &params, &(vc_swap_in){ inl, inr }, &(vc_swap_out){ outl, outr }, frames)`。
+  例: `vc_swap_process(s, &(vc_swap_in){ inl, inr }, &(vc_swap_out){ outl, outr }, frames)`。
   イベントの入力のある flow の `_process` は、`params`（あれば）の後に `const <p>_event* events, uint32_t events_len` を取り、イベントの出力のある flow は出力の位置に `<p>_events_out*` を取って `len` を書く（`frames` が 0 の呼び出しでもポインタは要り、`len` に 0 を書く）。どちらも、無い flow は取らない（§11.6 の数の規則）。
 - `<p>_event` は `uint32_t pos`、`uint32_t input`（入力の番号。マクロ `<P>_EV_<入力の名前の大文字>` が宣言の順に 0 から振る）、入力ごとの欄を持つ union `v`（全ての入力の値が `()` なら `v` を置かない）を持つ。入力をまたいだ順は列の順だけで決まる（ホストの列が一つならその順を写し、分かれていればラッパーが宣言の順で混ぜる）。
   列の前提（`pos < frames`、列の順に `pos` が減らない、`input` は入力の数より小さい）を破れば 2 を返す（状態を進めず、出力を 0 で埋め、poisoned にしない。重なりと同じ）。`frames` が 0 の呼び出しはイベントを持てない（あれば同じ扱い）。
