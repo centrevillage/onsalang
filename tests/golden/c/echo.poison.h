@@ -27,7 +27,7 @@ void echo_echo_reset(echo_echo* s);   /* clears `_poisoned`; no effect on an uni
 void echo_echo_params_default(echo_echo_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
-int  echo_echo_process(echo_echo* s, const echo_echo_params* p, const float* x, float* out, uint32_t frames);
+int  echo_echo_process(echo_echo* s, const echo_echo_params* params, const float* input, float* output, uint32_t frames);
 extern const onsa_param_info echo_echo_param_info[2];
 
 /* Convenience on targets with a heap. */

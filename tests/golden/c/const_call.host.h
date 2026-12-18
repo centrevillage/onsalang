@@ -25,7 +25,7 @@ int  const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate)
 void const_call_scaled_reset(const_call_scaled* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
-int  const_call_scaled_process(const_call_scaled* s, const float* x, float* out, uint32_t frames);
+int  const_call_scaled_process(const_call_scaled* s, const float* input, float* output, uint32_t frames);
 
 #ifdef __cplusplus
 }

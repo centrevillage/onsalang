@@ -235,10 +235,10 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                 let list = if a.output { &out_expr } else { &in_expr };
                 let null = if a.output { outputs.is_none() } else { inputs.is_none() };
                 match list.iter().find(|(n, _)| *n == a.name) {
-                    Some((_, e)) => e.clone(),
-                    None if null => "NULL".into(),
+                    Some((_, e)) => Some(e.clone()),
+                    None if null => None,
                     // An undeclared name: the program does not compile (never a silent NULL).
-                    None => format!("onsa_host_no_signal_{}", a.c_name),
+                    None => Some(format!("onsa_host_no_signal_{}", a.c_name)),
                 }
             };
             let call = capi::process(api, "s", "&p", &io, &format!("{frames}u"));

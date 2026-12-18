@@ -10,19 +10,78 @@
 // kind = "source"
 // lang = "c"
 // platform = "host"
-// panic = "trap"
+// panic = "poison"
 // provides = []
 //
 // [test]
-// spec = ["§11.6", "§14.2", "§18.1"]
-
-// W7-12 U3a, S-30, R-15, §11.6, §14.2, §18.1: the generated functions of Onsa take `input` and `output` or `In` and `Out`, so the names of the signals and of the fields of the output are
-// not the names of the arguments (`generated_api_args_names.onsa`). The C that the compiler writes for an exported flow (§14.2: the function `<p>_process`, the pointer for each
-// input and for each field of the output) still names the pointers and the locals of its wrapper by the names of the signals, and a signal or an output field whose name is the name of one
-// of them makes a wrong C: the name of the state `s`, the locals `p` and `q`, the number of the frames `frames`, the pointer of a planar input `x` and the array of its channels `x_spans`,
-// the pointer `out`, and an input and a field of the output of one name (`swap(l, r) -> Stereo { l, r }`). The names of the C API of such a flow are decided in W10-03 (R-15). Until then the build
-// of the target stops with E0200 at the flow (the heading), one report for each flow, and the flows that have no such name build (the controls at the end of the file; they are also in
-// `conformance/generated_api_shapes.onsa`). The check has nothing to report: the E0200 is of the target, `[host]`. The interpreter has the same flows without the error (`flow/generated_api_args_names.onsa`).
+// spec = ["§11.6", "§14.2"]
+//
+// # S-30, R-15, R-144. The C arguments are input and output. Even matching names in the two
+// # structs and names used by the wrapper cannot hide a signal.
+// [[test.host]]
+// name = "swap"
+// target = "host"
+// flow = "generated_api_c_names_clash.swap"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = { l = [1.0, 2.0], r = [3.0, 4.0] }, status = 0, output = { l = [3.0, 4.0], r = [1.0, 2.0] } },
+// ]
+// [[test.host]]
+// name = "in_s"
+// target = "host"
+// flow = "generated_api_c_names_clash.in_s"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, -3.0], status = 0, output = [2.0, -6.0] },
+// ]
+// [[test.host]]
+// name = "in_p"
+// target = "host"
+// flow = "generated_api_c_names_clash.in_p"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, -3.0], status = 0, output = [2.0, -6.0] },
+// ]
+// [[test.host]]
+// name = "in_q"
+// target = "host"
+// flow = "generated_api_c_names_clash.in_q"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, -3.0], status = 0, output = [2.0, -6.0] },
+// ]
+// [[test.host]]
+// name = "in_frames"
+// target = "host"
+// flow = "generated_api_c_names_clash.in_frames"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, -3.0], status = 0, output = [2.0, -6.0] },
+// ]
+// [[test.host]]
+// name = "in_out"
+// target = "host"
+// flow = "generated_api_c_names_clash.in_out"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, -3.0], status = 0, output = [2.0, -6.0] },
+// ]
+// [[test.host]]
+// name = "planar_x_and_x_spans"
+// target = "host"
+// flow = "generated_api_c_names_clash.planar_x_and_x_spans"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = { x = [[1.0, 2.0], [3.0, 4.0]], x_spans = [5.0, 6.0] }, status = 0, output = [6.0, 8.0] },
+// ]
+// [[test.host]]
+// name = "in_p_beside_init"
+// target = "host"
+// flow = "generated_api_c_names_clash.in_p_beside_init"
+// steps = [
+//   { call = "init", config = { bulk = 3.0 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 2.0], status = 0, output = [3.0, 6.0] },
+// ]
 
 pub struct Stereo {
   l: F32,
@@ -30,43 +89,43 @@ pub struct Stereo {
 }
 
 @export
-pub flow swap(l: F32 at sample, r: F32 at sample) -> Stereo at sample {   //~ E0200 [host]
+pub flow swap(l: F32 at sample, r: F32 at sample) -> Stereo at sample {
   Stereo { l: r, r: l }
 }
 
 @export
-pub flow in_s(s: F32 at sample) -> F32 at sample {   //~ E0200 [host]
+pub flow in_s(s: F32 at sample) -> F32 at sample {
   s * 2.0
 }
 
 @export
-pub flow in_p(p: F32 at sample) -> F32 at sample {   //~ E0200 [host]
+pub flow in_p(p: F32 at sample) -> F32 at sample {
   p * 2.0
 }
 
 @export
-pub flow in_q(q: F32 at sample) -> F32 at sample {   //~ E0200 [host]
+pub flow in_q(q: F32 at sample) -> F32 at sample {
   q * 2.0
 }
 
 @export
-pub flow in_frames(frames: F32 at sample) -> F32 at sample {   //~ E0200 [host]
+pub flow in_frames(frames: F32 at sample) -> F32 at sample {
   frames * 2.0
 }
 
 @export
-pub flow in_out(out: F32 at sample) -> F32 at sample {   //~ E0200 [host]
+pub flow in_out(out: F32 at sample) -> F32 at sample {
   out * 2.0
 }
 
 @export
-pub flow planar_x_and_x_spans(x: [F32; 2] at sample, x_spans: F32 at sample) -> F32 at sample {   //~ E0200 [host]
+pub flow planar_x_and_x_spans(x: [F32; 2] at sample, x_spans: F32 at sample) -> F32 at sample {
   x[0] + x_spans
 }
 
-// A name of `init` is a field of the config (`generated_api_c_init_names_clash.onsa`), so the one report of the flow is for the name `p` of `sample`.
+// The init input is a field of the config, separate from the sample input.
 @export
-pub flow in_p_beside_init(bulk: F32 at init, p: F32 at sample) -> F32 at sample { p * bulk }   //~ E0200 [host]
+pub flow in_p_beside_init(bulk: F32 at init, p: F32 at sample) -> F32 at sample { p * bulk }
 
 // Controls: the names are not the names of the C.
 @export

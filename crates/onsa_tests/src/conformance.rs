@@ -525,12 +525,12 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
     }
     let io = |a: &onsa_backend_c::IoArg| {
         let (list, prefix) = if a.output { (&shape.outputs, "out") } else { (&shape.inputs, "in") };
-        match list.iter().position(|s| s.name == a.name) {
+        Some(match list.iter().position(|s| s.name == a.name) {
             Some(i) if list[i].planar.is_some() => format!("{prefix}{i}_ch"),
             Some(i) => format!("{prefix}{i}[0] + b * {BLOCK}"),
             // An undeclared name: the program does not compile (never a silent NULL).
             None => format!("onsa_conformance_no_signal_{}", a.c_name),
-        }
+        })
     };
     let process = capi::process(api, "s", "&p", &io, &BLOCK.to_string());
     let _ = writeln!(d, "    if ({process} != 0) return {};", c::API_ERROR_EXIT);

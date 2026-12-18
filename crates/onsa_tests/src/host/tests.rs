@@ -659,8 +659,7 @@ const SHAPES_HOSTS: &str = "// [[test.host]]\n// name = \"swap /* in C */ \\\\\"
 //   { call = \"fn\", args = { xs = [] }, status = 1 },\n\
 // ]\n";
 
-/// The output fields are not named as the inputs: this version's C API puts
-/// both in one parameter list, where the names collide.
+/// The public fields of the swap input are l and r, those of the output a and b.
 const SHAPES_SRC: &str = "\npub struct Stereo {\n  a: F32,\n  b: F32,\n}\n\n\
 @export\npub flow swap(l: F32 at sample, r: F32 at sample) -> Stereo at sample {\n  Stereo { a: r, b: l }\n}\n\n\
 @export\npub flow mirror(x: [F32; 2] at sample) -> [F32; 2] at sample {\n  [x[1], x[0]]\n}\n\n\
@@ -742,7 +741,9 @@ fn the_program_and_its_input() {
     let src = driver::program(&out, &plans).source;
     let has = |needle: &str| assert!(src.contains(needle), "{needle:?} not in the program:\n{src}");
     // in place: the same buffers as input and output (swap, step 3; mirror, step 3)
-    has("s_swap_process(s, in2_0_0, in2_1_0, in2_0_0, in2_1_0, 2u)");
+    has(
+        "s_swap_process(s, &(s_swap_in){ .l = in2_0_0, .r = in2_1_0 }, &(s_swap_out){ .a = in2_0_0, .b = in2_1_0 }, 2u)",
+    );
     has("float* out2_0[2] = { in2_0_0, in2_0_1 };");
     has("s_mirror_process(s, in2_0, out2_0, 1u)");
     // fill: read into the output buffers before the call
@@ -798,19 +799,31 @@ fn the_records_are_the_headers() {
             assert!(h.contains(&format!("typedef struct {sym}_{ty} {{{fields} }} {sym}_{ty};")));
             format!("const {sym}_{ty}* {arg}, ")
         };
-        let params = input("params", "p", &api.params_fields);
+        let params = input("params", "params", &api.params_fields);
         let init_args = input("config", "cfg", &api.config_fields);
         let init = format!("int  {sym}_init({sym}* s, void* bulk, {init_args}float sample_rate);");
-        let io: String = api
-            .process_args
-            .iter()
-            .map(|a| match (a.planar, a.output) {
-                (None, false) => format!("const {}* {}, ", a.c_type, a.c_name),
-                (None, true) => format!("{}* {}, ", a.c_type, a.c_name),
-                (Some(_), false) => format!("const {}* const* {}, ", a.c_type, a.c_name),
-                (Some(_), true) => format!("{}* const* {}, ", a.c_type, a.c_name),
-            })
-            .collect();
+        let mut io = String::new();
+        let args = &api.process_args;
+        for shape in args.input.iter().chain([&args.output]) {
+            use onsa_backend_c::IoShape;
+            let first = &shape.signals()[0];
+            let (name, qualifier) = if first.output { ("output", "") } else { ("input", "const ") };
+            match shape {
+                IoShape::Single(a) => {
+                    let star = if a.planar.is_some() { "* const*" } else { "*" };
+                    io += &format!("{qualifier}{}{star} {name}, ", a.c_type);
+                }
+                IoShape::Struct { c_type, fields } => {
+                    let mut decl = format!("typedef struct {c_type} {{");
+                    for a in fields {
+                        let array = a.planar.map_or(String::new(), |n| format!("[{n}]"));
+                        decl += &format!(" {qualifier}{}* {}{array};", a.c_type, a.name);
+                    }
+                    assert!(h.contains(&format!("{decl} }} {c_type};")));
+                    io += &format!("const {c_type}* {name}, ");
+                }
+            }
+        }
         let process = format!("int  {sym}_process({sym}* s, {params}{io}uint32_t frames);");
         for line in [init, process] {
             assert!(h.contains(&line), "{line:?} not in {}:\n{h}", api.header);

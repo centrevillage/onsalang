@@ -10,7 +10,7 @@
 //   gain.level   min -60.0 (FLOOR), max 12.0 (mid(0.0, 24.0)), default -30.0 (mid(FLOOR, 0.0)), step 0.5, unit "dB"
 //   gain.taps    min 0, max 200 (TOP), default 100 (the `priv const` of limits, read by a function), step 4
 //   wide.level   min 0.5 (F64.EPSILON * 2^51), max 2.0, default 1.0 (F64.ONE)
-// A `Bool` is not here (its C table is W10-03, param_value_bool_c_table.onsa).
+// The bounds are metadata only. The wrapper passes params unchanged. See param_value_bool_c_table.onsa for Bool (W10-03 U2).
 
 use limits
 

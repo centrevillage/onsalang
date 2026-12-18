@@ -5,7 +5,7 @@
 //!
 //! The names come from what the C backend recorded ([`FlowApi`], [`FnApi`],
 //! plan D-15); this module only knows how this version passes them. When the
-//! API changes (W10-03: `In` / `Out`, the status of an exported function), this
+//! API changes (W10-03: the status of an exported function), this
 //! module is what changes: the steps of the cases and the comparisons do not.
 //!
 //! This version:
@@ -13,11 +13,11 @@
 //! ```text
 //! int  <p>_init(<p>* s, void* bulk, [const <p>_config* cfg,] float sample_rate);
 //! void <p>_reset(<p>* s);
-//! int  <p>_process(<p>* s, [const <p>_params* p,] <a pointer per input>, <a pointer per output>, uint32_t frames);
+//! int  <p>_process(<p>* s, [const <p>_params* params,] [input,] output, uint32_t frames);
 //! T    <f>(<args>);   int <prefix>take_panic(void);   /* panic = "poison" */
 //! ```
 
-use onsa_backend_c::{ApiField, FlowApi, FnApi, FnParamKind, IoArg};
+use onsa_backend_c::{ApiField, FlowApi, FnApi, FnParamKind, IoArg, IoShape};
 use onsa_core::export::{ApiName::*, name};
 
 /// The `init` inputs of an `init` call.
@@ -93,13 +93,33 @@ pub fn reset(api: &FlowApi, s: &str) -> String {
 /// The expression of a `process` call (its status, an `int`). `io` gives the
 /// C expression of each `sample` input and output ([`FlowApi::process_args`]):
 /// a pointer (`const T*` / `T*`), an array of channel pointers for `[Span[T]; N]`,
-/// or `NULL`.
-pub fn process(api: &FlowApi, s: &str, params: &str, io: &dyn Fn(&IoArg) -> String, frames: &str) -> String {
+/// or `None` to pass NULL for the whole input or output (S-204).
+pub fn process(api: &FlowApi, s: &str, params: &str, io: &dyn Fn(&IoArg) -> Option<String>, frames: &str) -> String {
     let mut args = vec![s.to_string()];
     if api.params_fields.is_some() {
         args.push(params.to_string());
     }
-    args.extend(api.process_args.iter().map(io));
+    let argument = |shape: &IoShape| {
+        let (c_type, fields) = match shape {
+            IoShape::Single(a) => return io(a),
+            IoShape::Struct { c_type, fields } => (c_type, fields),
+        };
+        let mut values = Vec::new();
+        for a in fields {
+            let mut value = io(a)?;
+            if let Some(n) = a.planar {
+                // S-1391: the field holds the pointers themselves.
+                let channels: Vec<_> = (0..n).map(|i| format!("{value}[{i}]")).collect();
+                value = format!("{{ {} }}", channels.join(", "));
+            }
+            values.push(format!(".{} = {value}", a.c_name));
+        }
+        Some(format!("&({c_type}){{ {} }}", values.join(", ")))
+    };
+    let process = &api.process_args;
+    for shape in process.input.iter().chain([&process.output]) {
+        args.push(argument(shape).unwrap_or_else(|| "NULL".into()));
+    }
     args.push(frames.to_string());
     format!("{}({})", name(&api.symbol, Process), args.join(", "))
 }

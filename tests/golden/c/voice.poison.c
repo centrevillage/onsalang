@@ -324,31 +324,25 @@ void voice_voice_reset(voice_voice* s) { if (!s->_initialized) return; voice__vo
 
 void voice_voice_params_default(voice_voice_params* p) { voice__voice____params_default(p); }
 
-int voice_voice_process(voice_voice* s, const voice_voice_params* p, float* out, uint32_t frames) {
-  voice__voice__Params q;
+int voice_voice_process(voice_voice* s, const voice_voice_params* params, float* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     return 1;
   }
-  q = *p;
-  q.f0 = onsa_clamp_f32(q.f0, 0x1.4p+4f, 0x1.f4p+10f);
-  q.vowel_f1 = onsa_clamp_f32(q.vowel_f1, 0x1.9p+7f, 0x1.2cp+10f);
-  q.vowel_f2 = onsa_clamp_f32(q.vowel_f2, 0x1.2cp+9f, 0x1.77p+11f);
-  q.gain = onsa_clamp_f32(q.gain, 0x0p+0f, 0x1p+0f);
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
   if (setjmp(onsa_jb)) {
     onsa_current_jmp = onsa_prev;
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     s->_poisoned = true;
     return 1;
   }
   onsa_current_jmp = &onsa_jb;
-  voice__voice__process__guarded(s, &q, onsa_span_f32_of(out, frames));
+  voice__voice__process__guarded(s, params, onsa_span_f32_of((frames != 0 ? output : NULL), frames));
   onsa_current_jmp = onsa_prev;
   return 0;
 }
@@ -380,35 +374,31 @@ void voice_echo_reset(voice_echo* s) { if (!s->_initialized) return; voice__echo
 
 void voice_echo_params_default(voice_echo_params* p) { voice__echo____params_default(p); }
 
-int voice_echo_process(voice_echo* s, const voice_echo_params* p, const float* x, float* out, uint32_t frames) {
-  voice__echo__Params q;
+int voice_echo_process(voice_echo* s, const voice_echo_params* params, const float* input, float* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(x, (size_t)frames * sizeof(float), out, (size_t)frames * sizeof(float))) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+      memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  q = *p;
-  q.time = onsa_clamp_f32(q.time, 0x1.47ae14p-7f, 0x1p+0f);
-  q.feedback = onsa_clamp_f32(q.feedback, 0x0p+0f, 0x1.e66666p-1f);
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
   if (setjmp(onsa_jb)) {
     onsa_current_jmp = onsa_prev;
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     s->_poisoned = true;
     return 1;
   }
   onsa_current_jmp = &onsa_jb;
-  voice__echo__process__guarded(s, &q, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
+  voice__echo__process__guarded(s, params, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
   onsa_current_jmp = onsa_prev;
   return 0;
 }

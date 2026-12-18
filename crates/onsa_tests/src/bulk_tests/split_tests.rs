@@ -301,7 +301,7 @@ fn split_c() {
     assert_eq!(unit.flows.len(), m.exports.flows.len());
     for (api, &(_, i)) in unit.flows.iter().zip(&m.exports.flows) {
         assert_eq!(m.flows[i].name, api.flow);
-        let ty = &api.process_args[0].c_type;
+        let ty = &api.process_args.input.as_ref().unwrap().signals()[0].c_type;
         let reset = blocks(&m, i, true);
         for x in blocks(&m, i, false).iter().chain(&reset[N as usize..]) {
             match ty.as_str() {
@@ -320,7 +320,8 @@ fn split_c() {
         assert!(api.config_fields.is_none());
         let init =
             |b| capi::init(&mut String::new(), api, "s", b, capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
-        let process = capi::process(api, "s", "&params", &|a| if a.output { "y".into() } else { "x".into() }, "N");
+        let process =
+            capi::process(api, "s", "&params", &|a| Some(if a.output { "y".into() } else { "x".into() }), "N");
         let reset = capi::reset(api, "s");
         driver.push_str(&format!(
             r#"  {{

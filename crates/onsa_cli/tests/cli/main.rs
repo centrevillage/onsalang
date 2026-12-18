@@ -155,6 +155,7 @@ mod pattern_guard_candidates;
 mod pattern_rows;
 mod planar_caller_generics;
 mod prelude_names;
+mod process_io_shapes;
 mod range_syntax;
 mod repeat_zero_model;
 mod reset_if_c_commands;

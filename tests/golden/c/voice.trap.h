@@ -27,7 +27,7 @@ void voice_voice_reset(voice_voice* s);   /* clears `_poisoned`; no effect on an
 void voice_voice_params_default(voice_voice_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
-int  voice_voice_process(voice_voice* s, const voice_voice_params* p, float* out, uint32_t frames);
+int  voice_voice_process(voice_voice* s, const voice_voice_params* params, float* output, uint32_t frames);
 extern const onsa_param_info voice_voice_param_info[4];
 
 /* Convenience on targets with a heap. */
@@ -54,7 +54,7 @@ void voice_echo_reset(voice_echo* s);   /* clears `_poisoned`; no effect on an u
 void voice_echo_params_default(voice_echo_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
-int  voice_echo_process(voice_echo* s, const voice_echo_params* p, const float* x, float* out, uint32_t frames);
+int  voice_echo_process(voice_echo* s, const voice_echo_params* params, const float* input, float* output, uint32_t frames);
 extern const onsa_param_info voice_echo_param_info[2];
 
 /* Convenience on targets with a heap. */

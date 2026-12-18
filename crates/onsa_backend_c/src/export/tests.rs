@@ -15,7 +15,7 @@ fn a_signal_keeps_the_samples_channels_and_view_of_the_plan() {
         for output in [false, true] {
             for (view, channels) in [(span, None), (planar, Some(2))] {
                 let signal = Signal { name: "a".into(), elem: el, channels, view };
-                let p = IoParam::new(&signal, output);
+                let p = IoParam::new(&signal, output, "a".into());
                 assert_eq!((p.elem, p.planar, p.ty, p.output), (el, channels, view, output));
             }
             let mode = if output { Mode::Inout } else { Mode::Borrow };

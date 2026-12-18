@@ -137,23 +137,20 @@ void pve_gain_reset(pve_gain* s) { if (!s->_initialized) return; main__gain__res
 
 void pve_gain_params_default(pve_gain_params* p) { main__gain____params_default(p); }
 
-int pve_gain_process(pve_gain* s, const pve_gain_params* p, const float* x, float* out, uint32_t frames) {
-  main__gain__Params q;
+int pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* input, float* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(x, (size_t)frames * sizeof(float), out, (size_t)frames * sizeof(float))) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+      memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  q = *p;
-  q.level = onsa_clamp_f32(q.level, (-0x1.ep+5f), 0x1.8p+3f);
-  main__gain__process(s, &q, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
+  main__gain__process(s, params, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 
@@ -173,23 +170,20 @@ void pve_wide_reset(pve_wide* s) { if (!s->_initialized) return; main__wide__res
 
 void pve_wide_params_default(pve_wide_params* p) { main__wide____params_default(p); }
 
-int pve_wide_process(pve_wide* s, const pve_wide_params* p, const double* x, double* out, uint32_t frames) {
-  main__wide__Params q;
+int pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* input, double* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(double));
+      memset(output, 0, (size_t)frames * sizeof(double));
     }
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(x, (size_t)frames * sizeof(double), out, (size_t)frames * sizeof(double))) {
-      memset(out, 0, (size_t)frames * sizeof(double));
+    if (onsa_overlaps(input, (size_t)frames * sizeof(double), output, (size_t)frames * sizeof(double))) {
+      memset(output, 0, (size_t)frames * sizeof(double));
       return 2;
     }
   }
-  q = *p;
-  q.level = onsa_clamp_f64(q.level, 0x1p-1, 0x1p+1);
-  main__wide__process(s, &q, onsa_span_f64_of((double*)x, frames), onsa_span_f64_of(out, frames));
+  main__wide__process(s, params, onsa_span_f64_of((double*)(frames != 0 ? input : NULL), frames), onsa_span_f64_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 

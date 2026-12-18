@@ -238,7 +238,9 @@
 
 [same_spelling."crates/onsa_backend_c/src/export.rs"]
 "NAN" = { count = 5, note = "C の <math.h> のマクロ名（生成する C の字面）" }
-"frames" = { count = 1, note = "生成する C の process の引数の名前（W10-03 まで、§14.2。生成される render の引数 frames と同じ綴り）" }
+"input" = { count = 1, note = "生成する C の process の入力引数の名前（§14.2）" }
+"output" = { count = 1, note = "生成する C の process の出力引数の名前（§14.2）" }
+"params" = { count = 1, note = "生成する C の process から内部に渡す引数の名前（§14.2）" }
 
 [same_spelling."crates/onsa_backend_c/src/names.rs"]
 "INFINITY" = { count = 1, note = "C の予約された名前の表" }

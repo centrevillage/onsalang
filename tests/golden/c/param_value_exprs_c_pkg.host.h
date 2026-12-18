@@ -27,7 +27,7 @@ void pve_gain_reset(pve_gain* s);   /* clears `_poisoned`; no effect on an unini
 void pve_gain_params_default(pve_gain_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
-int  pve_gain_process(pve_gain* s, const pve_gain_params* p, const float* x, float* out, uint32_t frames);
+int  pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* input, float* output, uint32_t frames);
 extern const onsa_param_info pve_gain_param_info[2];
 
 /* flow `main.wide` */
@@ -50,7 +50,7 @@ void pve_wide_reset(pve_wide* s);   /* clears `_poisoned`; no effect on an unini
 void pve_wide_params_default(pve_wide_params* p);
 /* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
  * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
-int  pve_wide_process(pve_wide* s, const pve_wide_params* p, const double* x, double* out, uint32_t frames);
+int  pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* input, double* output, uint32_t frames);
 extern const onsa_param_info pve_wide_param_info[1];
 
 #ifdef __cplusplus

@@ -163,10 +163,6 @@ features! {
 
     // ----------------------------------------------------------- the C backend
     Buf: CBackend, "`Buf` (heap buffers)", None;
-    /// `{}`: the C name, the C function, and the two things it names, one
-    /// of the user's. R-15: the names of the C API are W10-03's (§14.2).
-    ApiNames: CBackend, "the name `{}` twice in the C function `{}` of its flow, for {} and {}",
-        Some("rename the input or the field of the output");
     /// `{}`: the input. §14.2: the table writes no truth value as a number
     /// (W10-03).
     ParamBoolTable: CBackend, "the `Bool` input `{}` of `@param` in the table of the parameters", None;

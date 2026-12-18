@@ -15,5 +15,8 @@ static int start(void) {
 }
 
 static int step(uint32_t at, uint32_t n) {
-  return voices_voices_process((voices_voices*)mem, &params, bench_out + at, bench_out + FRAMES + at, n);
+  voices_voices_out out;
+  out.l = bench_out + at;
+  out.r = bench_out + FRAMES + at;
+  return voices_voices_process((voices_voices*)mem, &params, &out, n);
 }

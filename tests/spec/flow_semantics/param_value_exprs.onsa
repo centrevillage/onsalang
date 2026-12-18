@@ -11,7 +11,7 @@
 //   F64.EPSILON is 2^-52, so 2^51 times it is 0.5 and 2^52 times it is 1.0; U8.MAX / 2 = 127, U8.MAX / 51 = 5, -(I8.MAX - 100) = -27;
 //   -0.0 stays the negative zero and -(-0.0) is 0.0; the branch that is not taken is not evaluated (a division by a constant zero, `panic`);
 //   dive(127) is 128 nested calls, the limit (a deeper call is E0419, negative/const_depth_flow.onsa); the keys of all_text_keys are not in the order of the list.
-// The `Bool` flow is not exported: the C table of a `Bool` is W10-03 (pipeline/param_value_bool_c_table.onsa).
+// As in the exported API, the bounds are metadata only. The C table for Bool is covered separately (pipeline/param_value_bool_c_table.onsa, W10-03 U2).
 
 priv const LOW: F32 = -6.0
 

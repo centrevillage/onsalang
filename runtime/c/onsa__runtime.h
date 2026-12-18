@@ -588,9 +588,6 @@ ONSA_INLINE double onsa_from_bits_f64(uint64_t b) {
   memcpy(&x, &b, 8);
   return x;
 }
-/* Parameter saturation (spec §11.7): NaN passes through. */
-ONSA_INLINE float onsa_clamp_f32(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
-ONSA_INLINE double onsa_clamp_f64(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? hi : x); }
 
 /* ---- spans (spec §5.3, S-12) ----------------------------------------------
  * ONSA_DEFINE_SPAN(N, T) defines onsa_span_N { T* ptr; uint32_t len; } and

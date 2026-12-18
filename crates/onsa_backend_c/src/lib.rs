@@ -199,10 +199,37 @@ pub struct FlowApi {
     pub config_fields: Option<Vec<ApiField>>,
     /// The fields of `<symbol>_params`, in order, when present.
     pub params_fields: Option<Vec<ApiField>>,
-    /// The `sample` inputs and outputs `<symbol>_process` takes after `s` and
-    /// `params`, in order (this version: one argument each; spec §11.6 groups
-    /// two or more in `In` / `Out`, W10-03).
-    pub process_args: Vec<IoArg>,
+    /// The sample arguments between the optional parameters and `frames`.
+    pub process_args: ProcessArgs,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessArgs {
+    pub input: Option<IoShape>,
+    pub output: IoShape,
+}
+
+impl ProcessArgs {
+    /// All signals in declaration order, inputs first.
+    pub fn iter(&self) -> impl Iterator<Item = &IoArg> {
+        self.input.iter().chain([&self.output]).flat_map(IoShape::signals)
+    }
+}
+
+/// A struct output keeps its public type even with just one field (§14.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IoShape {
+    Single(IoArg),
+    Struct { c_type: String, fields: Vec<IoArg> },
+}
+
+impl IoShape {
+    pub fn signals(&self) -> &[IoArg] {
+        match self {
+            Self::Single(a) => std::slice::from_ref(a),
+            Self::Struct { fields, .. } => fields,
+        }
+    }
 }
 
 /// A scalar value of the API: a field of a struct or an argument.
@@ -216,16 +243,16 @@ pub struct ApiField {
     pub c_type: String,
 }
 
-/// A `Span` argument of `<p>_process`.
+/// One signal of `<p>_process`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IoArg {
     /// The Onsa name: the `sample` input, or the output (`out`, or a field of a struct output).
     pub name: String,
-    /// The C parameter name.
+    /// The C parameter or field name.
     pub c_name: String,
     /// The C type of an element.
     pub c_type: String,
-    /// `Some(n)`: `[Span[T]; n]`, an array of `n` channel pointers (`T* const*`).
+    /// `Some(n)`: `[Span[T]; n]`, an array of `n` channel pointers.
     pub planar: Option<u32>,
     pub output: bool,
 }

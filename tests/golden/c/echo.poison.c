@@ -128,35 +128,31 @@ void echo_echo_reset(echo_echo* s) { if (!s->_initialized) return; echo__echo__r
 
 void echo_echo_params_default(echo_echo_params* p) { echo__echo____params_default(p); }
 
-int echo_echo_process(echo_echo* s, const echo_echo_params* p, const float* x, float* out, uint32_t frames) {
-  echo__echo__Params q;
+int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float* input, float* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(x, (size_t)frames * sizeof(float), out, (size_t)frames * sizeof(float))) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+      memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  q = *p;
-  q.time = onsa_clamp_f32(q.time, 0x1.47ae14p-7f, 0x1p+0f);
-  q.feedback = onsa_clamp_f32(q.feedback, 0x0p+0f, 0x1.e66666p-1f);
   jmp_buf onsa_jb;
   jmp_buf* volatile onsa_prev = onsa_current_jmp;
   if (setjmp(onsa_jb)) {
     onsa_current_jmp = onsa_prev;
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     s->_poisoned = true;
     return 1;
   }
   onsa_current_jmp = &onsa_jb;
-  echo__echo__process__guarded(s, &q, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
+  echo__echo__process__guarded(s, params, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
   onsa_current_jmp = onsa_prev;
   return 0;
 }

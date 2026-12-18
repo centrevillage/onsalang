@@ -7,10 +7,10 @@ use onsa_core::{CTy, ParamKey, ParamKind, ParamNumber, TyKind};
 
 use crate::emit::{Cx, R, f32_lit};
 use crate::names::wrapper_ident;
-use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnExport, FnParamKind, Signal};
+use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnExport, FnParamKind, ProcessArg, Signal};
 use onsa_diag::unsupported::Feature;
 
-use crate::{PanicMode, unsupported};
+use crate::{IoArg, IoShape, PanicMode, ProcessArgs, unsupported};
 
 const ABI_VERSION: u32 = 1;
 
@@ -35,20 +35,14 @@ pub(crate) fn package_header(
         crate::RUNTIME_HEADER_NAME
     );
     let mut bodies = Vec::new();
-    let mut errors = Vec::new();
     for e in &cx.plan.flows {
-        match flow_header(cx, e, &header, &mut h) {
-            Ok((api, body)) => {
-                unit.flows.push(api);
-                match body {
-                    Ok(body) => bodies.push(body),
-                    Err(d) => errors.push(d),
-                }
-            }
+        let (api, body) = flow_header(cx, e, &header, &mut h);
+        unit.flows.push(api);
+        match body {
+            Ok(body) => bodies.push(body),
             Err(d) => diags.push(d),
         }
     }
-    diags.extend(errors);
     if !cx.plan.fns.is_empty() {
         h.push('\n');
         let (apis, body) = fn_header(cx, &cx.plan.fns, &header, &mut h);
@@ -97,7 +91,7 @@ fn init_note(bulk: bool, cfg: bool) -> &'static str {
     }
 }
 
-fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(crate::FlowApi, R<String>)> {
+fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (crate::FlowApi, R<String>) {
     let meta = &cx.m.flows[e.flow];
     let fns = &meta.fns;
     let sym = e.name(State);
@@ -121,6 +115,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
     let _ = writeln!(h, "typedef struct {sym} {sym};   /* the state (fast region); opaque */");
     let params_fields = fns.params.map(|_| input_struct(cx, e, h, Params, e.params.iter().map(|(n, t, _)| (n, *t))));
     let config_fields = fns.config.map(|_| input_struct(cx, e, h, Config, e.init.iter().map(|(n, t)| (n, *t))));
+    let io = process_io(cx, e, h);
     h.push('\n');
     let (cfg_decl, failure) = match config_fields {
         Some(_) => (Some(format!("const {}* cfg, ", e.name(Config))), "failed"),
@@ -142,7 +137,6 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
         let params_default = e.name(ParamsDefault);
         let _ = writeln!(h, "void {params_default}({params_ty}* p);");
     }
-    let io = process_io(cx, e)?;
     let _ = writeln!(
         h,
         "/* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair\n * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */"
@@ -161,26 +155,15 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> R<(
         let _ = writeln!(h, "void {free}({sym}* s);");
     }
     let wrappers = wrappers(cx, e, cfg_decl.as_deref(), &io);
-    let process_args = io
-        .params
-        .into_iter()
-        .map(|p| crate::IoArg {
-            c_type: cx.names.name(p.elem),
-            planar: p.planar,
-            name: p.onsa,
-            c_name: p.name,
-            output: p.output,
-        })
-        .collect();
     let api = crate::FlowApi {
         flow: meta.name.clone(),
         symbol: sym.to_owned(),
         header: header.to_string(),
         config_fields,
         params_fields,
-        process_args,
+        process_args: io.api,
     };
-    Ok((api, wrappers))
+    (api, wrappers)
 }
 
 fn input_struct<'a>(
@@ -211,9 +194,8 @@ fn scalar_c(cx: &mut Cx, ty: CTy, at: onsa_diag::Span, name: &str) -> String {
 
 /// One signal of `process`: a `Span` / planar parameter of the C API.
 struct IoParam {
-    name: String,
-    /// The Onsa name (of the input or the field of the output).
-    onsa: String,
+    /// C expression of the signal in the wrapper, e.g. `input->left`.
+    path: String,
     /// The type of the parameter or field: `Span[T]` or `[Span[T]; n]`.
     ty: CTy,
     elem: CTy,
@@ -222,9 +204,9 @@ struct IoParam {
 }
 
 impl IoParam {
-    fn new(signal: &Signal, output: bool) -> Self {
-        let Signal { name, elem, channels, view } = signal;
-        Self { name: wrapper_ident(name), onsa: name.clone(), elem: *elem, planar: *channels, ty: *view, output }
+    fn new(signal: &Signal, output: bool, path: String) -> Self {
+        let Signal { elem, channels, view, .. } = signal;
+        Self { path, elem: *elem, planar: *channels, ty: *view, output }
     }
 }
 
@@ -239,50 +221,56 @@ struct IoGroup {
 }
 
 struct ProcessIo {
+    api: ProcessArgs,
     decls: String,
     params: Vec<IoParam>,
     groups: Vec<IoGroup>,
 }
 
-/// Names of the process wrapper until W10-03 names its parameters apart (R-15, §14.2).
-const WRAPPER_OWN: &[(&str, &str)] =
-    &[("s", "the state"), ("p", "the parameters"), ("q", "the clamped parameters"), ("frames", "the number of frames")];
-
-/// The local of the channels of the planar signal `p` in the wrapper.
-fn spans_local(p: &IoParam) -> String {
-    format!("{}_spans", p.name)
-}
-
-/// The C parameters in signal order, grouped for the call of `process` (§11.6).
-fn process_io(cx: &mut Cx, e: &FlowExport) -> R<ProcessIo> {
+/// The `sample` arguments of `<p>_process` (§14.2): writes the public `<p>_in` / `<p>_out`
+/// to the header when the plan's `of` asks for one, and returns the declarations, the
+/// reads of the wrapper and the record for the callers. The user's names are only
+/// fields, so they never meet a name of the wrapper (R-15, R-144).
+fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
     let (mut params, mut groups, mut decls) = (Vec::new(), Vec::new(), String::new());
     if cx.m.flows[e.flow].fns.params.is_some() {
-        let _ = write!(decls, "const {}* p, ", e.name(Params));
+        let _ = write!(decls, "const {}* params, ", e.name(Params));
     }
-    for (arg, output) in e.input.iter().map(|i| (i, false)).chain([(&e.output, true)]) {
+    let mut group = |arg: &ProcessArg, output: bool| {
+        let (name, row, qualifier) = if output { ("output", Out, "") } else { ("input", In, "const ") };
         let start = params.len();
+        let ty = arg.of.map(|_| e.name(row));
+        if let Some(ty) = ty {
+            let _ = write!(h, "typedef struct {ty} {{");
+        }
+        let mut fields = Vec::new();
         for signal in &arg.signals {
-            let p = IoParam::new(signal, output);
-            let et = scalar_c(cx, p.elem, e.at, &p.name);
-            let c = if output { "" } else { "const " };
-            let star = if p.planar.is_some() { "* const*" } else { "*" };
-            let _ = write!(decls, "{c}{et}{star} {}, ", p.name);
-            params.push(p);
+            let elem = scalar_c(cx, signal.elem, e.at, &signal.name);
+            let (c_name, path) = if ty.is_some() {
+                let field = &signal.name;
+                let array = signal.channels.map_or(String::new(), |n| format!("[{n}]"));
+                let _ = write!(h, " {qualifier}{elem}* {field}{array};");
+                (field.clone(), format!("{name}->{field}"))
+            } else {
+                let star = if signal.channels.is_some() { "* const*" } else { "*" };
+                let _ = write!(decls, "{qualifier}{elem}{star} {name}, ");
+                (name.into(), name.into())
+            };
+            fields.push(IoArg { name: signal.name.clone(), c_name, c_type: elem, planar: signal.channels, output });
+            params.push(IoParam::new(signal, output, path));
         }
         groups.push(IoGroup { signals: start..params.len(), of: arg.of, by_ptr: arg.by_ptr });
-    }
-    let user = params.iter().flat_map(|p| {
-        let spans = p.planar.map(|_| (spans_local(p), format!("the channels of the signal `{}`", p.onsa)));
-        std::iter::once((p.name.clone(), format!("the signal `{}`", p.onsa))).chain(spans)
-    });
-    let mut seen: std::collections::HashMap<_, _> =
-        WRAPPER_OWN.iter().map(|&(n, it)| (n.to_string(), format!("{it} `{n}`"))).collect();
-    for (c, what) in user {
-        if let Some(other) = seen.insert(c.clone(), what.clone()) {
-            return Err(unsupported(e.at, Feature::ApiNames, &[&c, e.name(Process), &other, &what]));
+        if let Some(ty) = ty {
+            let _ = writeln!(h, " }} {ty};");
+            // SPEC-GAP(S-1393): the wrapper only reads the struct, including for output.
+            let _ = write!(decls, "const {ty}* {name}, ");
+            IoShape::Struct { c_type: ty.into(), fields }
+        } else {
+            IoShape::Single(fields.remove(0))
         }
-    }
-    Ok(ProcessIo { decls, params, groups })
+    };
+    let api = ProcessArgs { input: e.input.as_ref().map(|arg| group(arg, false)), output: group(&e.output, true) };
+    ProcessIo { api, decls, params, groups }
 }
 
 /// One channel of a signal of `process`: one pointer and its range.
@@ -303,7 +291,7 @@ fn io_ranges(cx: &mut Cx, io: &ProcessIo) -> Vec<IoRange> {
         let c_type = cx.names.name(elem);
         let range = |ptr: String| IoRange { ptr, output: p.output, elem, c_type: c_type.clone() };
         match p.planar {
-            None => ranges.push(range(p.name.clone())),
+            None => ranges.push(range(p.path.clone())),
             Some(n) => ranges.extend((0..n).map(|k| range(channel_ptr(p, k)))),
         }
     }
@@ -312,7 +300,7 @@ fn io_ranges(cx: &mut Cx, io: &ProcessIo) -> Vec<IoRange> {
 
 /// The pointer of channel `k` of a planar `[Span[T]; N]` parameter.
 fn channel_ptr(p: &IoParam, k: u32) -> String {
-    format!("{}[{k}]", p.name)
+    format!("{}[{k}]", p.path)
 }
 
 /// `body` guarded by `frames != 0` (S-204: a call of 0 frames reads no signal
@@ -436,60 +424,19 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
 
     // process
     let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
-    if let Some(id) = fns.params {
-        let _ = writeln!(s, "  {} q;", cx.names.def(id));
-    }
     // The order of the entry (spec §14.2, §11.6): a poisoned or uninitialized instance outputs
     // silence and returns 1 (R-12, S-199); the overlap checks (2); then the call. A call of 0
     // frames reads none of the signal pointers (they may be NULL) and checks no overlap (S-204).
     // S-404: an instance that is poisoned or uninitialized returns 1 even when the
     // buffers overlap (the 1 is decided first).
-    for p in io.params.iter().filter(|p| p.planar == Some(0)) {
-        // `[Span[T]; 0]`: no channel pointer is read (S-407), so the parameter is not referenced.
-        let _ = writeln!(s, "  (void){};", p.name);
-    }
-    if io_ranges(cx, io).is_empty() {
-        // No channel at all (S-407): only the Core `process` reads `frames`, through no span.
-        let _ = writeln!(s, "  (void)frames;");
-    }
     let zero = zero_outputs(cx, io);
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     let _ = writeln!(s, "{zero}    return 1;\n  }}");
     s.push_str(&overlap_checks(cx, io));
     let mut args = vec!["s".to_string()];
     if fns.params.is_some() {
-        let _ = writeln!(s, "  q = *p;");
-        args.push("&q".to_string());
-    }
-    for (name, ty, pm) in &e.params {
-        let Some(pm) = pm else { continue };
-        let (Some(min), Some(max)) = (table_number(pm.number(ParamKey::Min))?, table_number(pm.number(ParamKey::Max))?)
-        else {
-            continue;
-        };
-        match cx.kind(*ty) {
-            TyKind::Float(onsa_core::FloatKind::F32) => {
-                let _ = writeln!(
-                    s,
-                    "  q.{} = onsa_clamp_f32(q.{}, {}, {});",
-                    name,
-                    name,
-                    f32_lit(min as f32),
-                    f32_lit(max as f32)
-                );
-            }
-            TyKind::Float(onsa_core::FloatKind::F64) => {
-                let _ = writeln!(
-                    s,
-                    "  q.{} = onsa_clamp_f64(q.{}, {}, {});",
-                    name,
-                    name,
-                    crate::emit::f64_lit(min),
-                    crate::emit::f64_lit(max)
-                );
-            }
-            _ => {}
-        }
+        // SPEC-GAP(S-1393): pass the host's params directly. Bounds are metadata (§11.7).
+        args.push("params".to_string());
     }
     if cx.plan.panic == PanicMode::Poison {
         // T4-4 (spec §9.2): a panic inside `process` lands here; the outputs
@@ -601,23 +548,20 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
 /// or `Out` made of them.
 fn process_args(cx: &mut Cx, io: &ProcessIo, s: &mut String) -> Vec<String> {
     let mut views = Vec::new();
-    for p in &io.params {
+    for (i, p) in io.params.iter().enumerate() {
         let elem = p.elem;
         let tag = cx.names.tag(elem);
         let cast = if p.output { String::new() } else { format!("({}*)", cx.names.name(elem)) };
+        // S-204: even a struct pointer may be NULL when frames is zero.
+        let span = |ptr: &str| format!("onsa_span_{tag}_of({cast}(frames != 0 ? {ptr} : NULL), frames)");
         match p.planar {
-            None => views.push(format!("onsa_span_{tag}_of({cast}{}, frames)", p.name)),
+            None => views.push(span(&p.path)),
             Some(n) => {
                 let arr = cx.names.name(p.ty);
-                let spans = spans_local(p);
+                let spans = format!("onsa_spans{i}");
                 let _ = writeln!(s, "  {arr} {spans};");
                 for k in 0..n {
-                    // With 0 frames the array of channel pointers is not read (S-204).
-                    let _ = writeln!(
-                        s,
-                        "  {spans}.a[{k}] = onsa_span_{tag}_of({cast}(frames != 0 ? {} : NULL), frames);",
-                        channel_ptr(p, k)
-                    );
+                    let _ = writeln!(s, "  {spans}.a[{k}] = {};", span(&channel_ptr(p, k)));
                 }
                 views.push(spans);
             }

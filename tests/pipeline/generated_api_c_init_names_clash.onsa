@@ -25,7 +25,7 @@
 
 // W10-02 U2b/t, S-112, R-140, §14.2 (was W7-12 U3b, S-30, R-15): the inputs of `init` are the fields of `<p>_config`, and `<p>_init` and `<p>_new` take `const <p>_config* cfg`, so an input of `init`
 // named `s`, `bulk` or `cfg` (the names of the state, of the area of bulk and of the config in the function) is a field and clashes with nothing: these flows build, for the target that provides `Alloc`
-// (`host`, which has `_new`) and for the one that does not (`bare`). The names of `process` are another's (`generated_api_c_names_clash.onsa`, W10-03). The `sample_rate` is the name of the flow
+// (`host`, which has `_new`) and for the one that does not (`bare`). See `generated_api_c_names_clash.onsa` for the separate names of the inputs and outputs of `process`. The `sample_rate` is the name of the flow
 // itself (E0304) and `memory.bulk` is no E0200 of this file.
 
 pub struct Stereo {
@@ -72,13 +72,13 @@ pub flow init_cfg_state(cfg: F32 at init, x: F32 at sample) -> F32 at sample {
   prev~(x) * cfg
 }
 
-// Two of the names in one flow, and a name of `init` and a name of `process` in one flow: one report for the flow (the heading).
+// Both names are fields of the same config.
 @export
 pub flow init_two_names(s: F32 at init, cfg: F32 at init, x: F32 at sample) -> F32 at sample {
   x * s + cfg
 }
 
-// Controls: the names of `process` are not names in `_init` and in `_new`.
+// Controls: config and params have separate fields.
 @export
 pub flow ok_init_p(p: F32 at init, x: F32 at sample) -> F32 at sample {
   x * p

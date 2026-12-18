@@ -72,20 +72,20 @@ int const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate) 
 
 void const_call_scaled_reset(const_call_scaled* s) { if (!s->_initialized) return; const_call__scaled__reset(s); }
 
-int const_call_scaled_process(const_call_scaled* s, const float* x, float* out, uint32_t frames) {
+int const_call_scaled_process(const_call_scaled* s, const float* input, float* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(x, (size_t)frames * sizeof(float), out, (size_t)frames * sizeof(float))) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+      memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
-  const_call__scaled__process(s, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
+  const_call__scaled__process(s, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
   return 0;
 }
 

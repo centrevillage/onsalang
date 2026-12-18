@@ -49,7 +49,7 @@
 | `flow/e2/`、`flow/e17/` | R-14（`e2` は R-06 の `match` も）。W7-06 で期待値付きのテストへ移した: `e2` の `sel`（`if`）の値の形は `tests/spec/flow_semantics/if_tilde_all_branches.onsa` の `state_in_the_then_branch`、E0811 は `rules_negative.onsa` の `if_with_instance`。`sel2`（`match`）の値の形は `match_tilde_all_arms.onsa` の `a_bool_target`、E0811 は `rules_negative.onsa` の `match_with_instance`。`e17` の `sc`（`&&` の右辺）の E0806 は `rules_negative.onsa` の `and_with_state_on_the_right`。入力は R-06 の `match` の形のため残す（0.3 の草案の書き方のまま） |
 | `flow/e4/` | R-17。W7-05 U1/t で期待値付きのテストへ移し、入力は消した: `tests/spec/flow_semantics/hoist_non_rt_calls.onsa` の `at_sample`（部分式に書いた rt でない関数の呼び出し）・`in_a_let`・`nested`・`of_the_rate_in_a_let`・`of_the_rate`（`g2` の `sample_rate()` を引数にする形、親が足した）、panic の段は `hoist_panic_init.onsa`。実装は W7-05 U1 |
 | `flow/e5/` | R-03（`par` の中の look-back）。W7-07 U1 で期待値付きのテストへ移し、入力は消した: `tests/spec/flow_semantics/par_lookback.onsa` の `lookback_in_par`（`par~ … { prev~(^y) … }`）、`par_lookback_forms.onsa`（複製ごとの帰還、複製の間の帰還、入れ子の `par~`） |
-| `flow/e8/`、`flow/e9/`、`flow/e18/` | R-15 |
+| `flow/e8/`、`flow/e9/`、`flow/e18/` | R-15。W10-03 U1/t で期待値付きのテストへ移し、入力は消した: `crates/onsa_cli/tests/cli/process_io_shapes.rs`（実装は W10-03 U1） の `the_host_calls_process_with_the_pointers_and_the_in_and_out_structs_of_the_spec`（入力名 `s`・`out`、`swap(l, r) -> Stereo` と R-144 の `l`・`r` の重なり。`sample_rate` は組込みの名前で入力に書けない、§11.6） |
 | `flow/e10/` | R-03（自分をインスタンスにする flow）。W4-05 U5 で期待値付きのテストへ移した: `tests/spec/flow_semantics/instance_cycle_groups.onsa`・`instance_cycle_forms.onsa`（E0817）。今: `check` は `rec` と、`a`・`b` の集まりの `a` に E0817（`b` は古い構文 `Sig[F32]` の E0020）で、降下に進む命令も E0817 で止まる（降下の E0200「a flow that instantiates itself」は内部エラーの守りになった） |
 | `flow/e11/` | R-22。W2-08 で期待値付きのテストへ移した: `tests/spec/flow_semantics/export_planar_lengths_in.onsa`、`planar_length_bufs.onsa`・`planar_length_bufs_late.onsa`（全てのチャンネルの長さの比較） |
 | `flow/e12/` | R-41 |
@@ -71,12 +71,12 @@
 | `cback/p1/` | R-10、R-11、R-48、R-93（§3.5 の場所が先の順で `ops.order()` は 2000）。R-10 と R-11 の部分（`narrow_u32`、`shr_i8` / `shr_i16`、`wmul_u16` / `wmul_i16`、`cmul_u32`、`sat_i64` / `sat_u64`）は W2-05 で期待値付きのテストへ移した: テストベクトル（`tests/vectors/` の `u32.narrow_i32`、`i8.shr`、`i16.shr`、`u16.wmul`、`i16.wmul`、`u32.checked_mul`、`f64.trunc_i64_sat`、`f64.trunc_u64_sat` などを gate の `vectors-c` が全てのツールチェーンで）、`tests/spec/c_runtime/` の `c_narrow_u2s.onsa`・`c_shift.onsa`・`c_mul.onsa`・`c_trunc.onsa`・`c_int_modules/` |
 | `cback/p2/` | R-09、R-48 |
 | `cback/p3/` | R-47、R-64 |
-| `cback/p4/` | R-12、R-21。R-12 は W2-08 で期待値付きのテストへ移した: `tests/spec/flow_semantics/export_silence_shapes.onsa`、`poison_boundary.onsa`、`tests/host/poison.onsa`（poisoned と未初期化の出力は全て 0）。R-141（入出力の重なりの検査）の決定的な事例は `tests/spec/flow_semantics/export_overlap_place.onsa` |
+| `cback/p4/` | R-12、R-21。R-21 は W10-03 U1/t で期待値付きのテストへ移し、入力は消した: `crates/onsa_cli/tests/cli/process_io_shapes.rs`（実装は W10-03 U1） の同じテストの `clampf`（F32 の `max: 1.0` に 5.0）と `clampi`（I32 の `max: 4` に 100）。R-12 は W2-08 で期待値付きのテストへ移した: `tests/spec/flow_semantics/export_silence_shapes.onsa`、`poison_boundary.onsa`、`tests/host/poison.onsa`（poisoned と未初期化の出力は全て 0）。R-141（入出力の重なりの検査）の決定的な事例は `tests/spec/flow_semantics/export_overlap_place.onsa` |
 | `cback/p5/`、`cback/p13/` | R-48 |
 | `cback/p6/` | R-66 |
 | `cback/p8/` | R-09、R-109 |
 | `cback/p10/` | R-11。W2-05 で期待値付きのテストへ移した: テストベクトルの `u32.narrow_i8`〜`u64.narrow_i64`（`vectors-c`）、`tests/spec/c_runtime/c_narrow_u2s.onsa`、`crates/onsa_backend_c/src/tests.rs` の `narrow_from_unsigned_compares_the_upper_bound_alone`。符号付きから符号無しへは `c_narrow_s2u.onsa`（-Werror の警告は W2-09） |
-| `cback/p11/` | R-15、R-48 |
+| `cback/p11/` | R-15、R-48。R-15 の形（入力名 `params`）は W10-03 U1/t で `crates/onsa_cli/tests/cli/process_io_shapes.rs` の `nin`・`no_params`・`bk_params` へ移した。R-48 の形（`init` の入力 `g`）のため入力は残す |
 | `cback/p12/` | R-93 |
 | `cback/p14/` | R-10。W2-05 で期待値付きのテストへ移した: テストベクトルの `u32.mul`・`u32.smul`・`u32.checked_mul`（`vectors-c` の `c-gcc` が、gcc の -O2 で消えていた検査を確かめる）、`tests/spec/c_runtime/c_mul.onsa` |
 | `cback/fma.c` | R-67。W2-09/t で期待値付きのテストへ移した: `tests/spec/c_runtime/c_fp_contract.onsa`（FMA で値が変わる行。全ての C の検査が -ffp-contract=off の下で）、`c_fp_relaxed.onsa`・`c_fp_flow.onsa`（緩和した関数や flow の前後の厳密な関数）、`crates/onsa_tests/tests/c_fp_flags.rs`（GNU モードの gcc・fast-math・FLT_EVAL_METHOD の `#error`、`ONSA_ALLOW_INEXACT_FP`、STDC のプラグマ、公開と内部のヘッダ、フラグなしの GCC / Clang での結果）。W2-09 で実装し、この再現（`cback/fma.c`）を消した |
@@ -124,7 +124,7 @@
 | `parent/t1.onsa` | R-30。W4-05 U1 と W4-16 U3 で直した（今の `onsa check` は 7 行の E0704）。期待値付きのテストは `tests/spec/types/affine_generic_holder_used_after.onsa` |
 | `parent/p2/` | R-09 |
 | `parent/r13*.onsa` | R-13（`prev(prev(x))` を含む）。W7-07 U1 で期待値付きのテストへ移し、入力は消した: `tests/spec/flow_semantics/lookback_nesting.onsa` の `two`（`prev~(prev~(x))` は x[n-2]、`two_inline`）・`prev_of_delay`（`nd`）、`lookback_feedback.onsa` の `inner_and_self`（`np`、`r13t.onsa` も同じ形）、`lookback_instance_args.onsa` の `prev~(lp~(x))`（`inst_in_prev` のインスタンスを遅延する形）。`two_lets` は今も通る形で、`tests/spec/flow_semantics/lookback_nesting.onsa` の `named_chain` |
-| `parent/r15*.onsa` | R-15 |
+| `parent/r15*.onsa` | R-15。W10-03 U1/t で期待値付きのテストへ移し、入力は消した: `crates/onsa_cli/tests/cli/process_io_shapes.rs`（実装は W10-03 U1） の同じテスト（`swap`、入力名 `s`・`frames`・`out` は `no_<名前>`・`bk_<名前>`、`nin`・`nout`・`nblk`）。入力は消した |
 | `parent/r17.onsa` | R-17。W7-05 U1/t で期待値付きのテストへ移し、入力は消した: `tests/spec/flow_semantics/hoist_non_rt_calls.onsa` の `at_sample`（`g_inline`）・`in_a_let`（`g_let`） |
 | `parent/r18.onsa` | R-18。名指すテストは無い。A-02 で不採用にした `unwrap_or` は W5-03 の U2 で E0413 になった（R-96。期待値付きのテストは `tests/spec/negative/option_methods_e0413.onsa`）。下の「今」は U2 の前の記録である。今: `check` は 19 行の E0309（`_` に直すと通る）、直すと `test` の 1 つ目は ok、2 つ目は 20 行の assert で失敗。W5-03 の後に期待値付きのテスト（E0413）へ移して消す |
 | `parent/r19.onsa` | R-19。W2-03 で期待値付きのテストへ移した: `tests/spec/semantics/trunc_range.onsa`・`trunc64_edges.onsa`・`trunc64_range_contexts.onsa`・`min_rem_neg1.onsa`、`crates/onsa_interp/src/tests.rs` の `trunc_to_64_bits_at_the_powers_of_two`。元の入力は旧い期待値のまま失敗するので消した（W2-06 のコミット、W2-03/b の F-6） |

@@ -98,16 +98,16 @@ int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
 
 void ern_register_reset(ern_register* s) { if (!s->_initialized) return; export_reserved_names_c__register__reset(s); }
 
-int ern_register_process(ern_register* s, const float* x, float* out, uint32_t frames) {
+int ern_register_process(ern_register* s, const float* input, float* output, uint32_t frames) {
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     return 1;
   }
   if (frames != 0) {
-    if (onsa_overlaps(x, (size_t)frames * sizeof(float), out, (size_t)frames * sizeof(float))) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+    if (onsa_overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
+      memset(output, 0, (size_t)frames * sizeof(float));
       return 2;
     }
   }
@@ -116,13 +116,13 @@ int ern_register_process(ern_register* s, const float* x, float* out, uint32_t f
   if (setjmp(onsa_jb)) {
     onsa_current_jmp = onsa_prev;
     if (frames != 0) {
-      memset(out, 0, (size_t)frames * sizeof(float));
+      memset(output, 0, (size_t)frames * sizeof(float));
     }
     s->_poisoned = true;
     return 1;
   }
   onsa_current_jmp = &onsa_jb;
-  export_reserved_names_c__register__process__guarded(s, onsa_span_f32_of((float*)x, frames), onsa_span_f32_of(out, frames));
+  export_reserved_names_c__register__process__guarded(s, onsa_span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa_span_f32_of((frames != 0 ? output : NULL), frames));
   onsa_current_jmp = onsa_prev;
   return 0;
 }
