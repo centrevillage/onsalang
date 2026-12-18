@@ -12,9 +12,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// an `Unset`, alone (V-27: it is written before it is read).
     pub(super) fn declare(&mut self, name: &str, ty: CTy, e: &Expr) -> R<()> {
         let tn = self.cx.names.name(ty);
-        if matches!(self.kind(ty), TyKind::Buf(_)) {
-            return Err(unsupported(e.span, Feature::Buf, &[]));
-        }
         if let ExprKind::Unset = e.kind {
             self.line(&format!("{tn} {name};"));
             return Ok(());

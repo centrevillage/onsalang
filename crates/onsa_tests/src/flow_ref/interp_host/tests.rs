@@ -309,6 +309,8 @@ fn small_module() -> Module {
         type_decls: Default::default(),
         repr_c: Default::default(),
         type_args: Default::default(),
+        written: Default::default(),
+        field_spans: Default::default(),
         given: Default::default(),
         fns: vec![],
         messages: vec![],

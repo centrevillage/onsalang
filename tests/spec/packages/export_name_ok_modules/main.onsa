@@ -1,0 +1,21 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§15.1", "§15.3"]
+
+// W10-01 U4b/t, S-112 (§14.2): no overlap. `voice` has no input of `init`, so no `eno_voice_config`. The module `util` has the same names (`voice`, `version`) with no `@export`.
+use util
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample {
+  x * 2.0
+}
+
+@export
+pub fn voice_config() -> U32 {
+  4
+}
+
+@export
+pub fn version() -> U32 {
+  2
+}

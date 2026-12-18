@@ -497,8 +497,19 @@ impl TestMark {
     }
 }
 
+/// Source positions of a user-written function or flow phase (§18.1).
+#[derive(Debug, Clone, Default)]
+pub struct WrittenFn {
+    pub params: Vec<Span>,
+    pub ret: Option<Span>,
+    pub instance: Option<(Span, Vec<crate::GenericArg>)>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Module {
+    pub written: HashMap<FnId, WrittenFn>,
+    /// In declaration order, flattening the variants of an enum.
+    pub field_spans: HashMap<TypeId, Vec<Span>>,
     /// The types every id of the module refers to.
     pub tys: Types,
     pub types: Vec<TypeDef>,

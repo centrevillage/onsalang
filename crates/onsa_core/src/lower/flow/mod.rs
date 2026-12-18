@@ -736,6 +736,11 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Typ
         ranges.extend(vars.map(|(_, (var, from, count))| Given { fn_: f, param: LocalId(var.0), from, count }));
     }
     let init = lw.fn_id(need(FlowFn::Init)?, Vec::new(), span)?;
+    if !a.modules.is_std(a.def(shape.def).module) {
+        for f in [init, ctl, tick].into_iter().chain(stages.iter().chain(&events).map(|s| s.1)) {
+            lw.m.written.insert(f, WrittenFn::default());
+        }
+    }
     let reset = lw.fn_id(need(FlowFn::Reset)?, Vec::new(), span)?;
     // None of a flow with a port of a derived clock: their uses are E0810,
     // nor with one at `event`, until W10-07.

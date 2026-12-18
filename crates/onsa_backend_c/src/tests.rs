@@ -16,6 +16,7 @@ fn emit(
     opts: &EmitOptions,
 ) -> Result<crate::CUnit, Vec<onsa_diag::Diagnostic>> {
     let mut m = m.clone();
+    m.written = (0..m.fns.len()).map(|i| (FnId(i as u32), WrittenFn::default())).collect();
     m.graph = ItemGraph::of(&m);
     // The shared table in tys() reserves E even when a test never uses it.
     if m.types.is_empty() && m.tys.kinds().contains(&TyKind::Enum(TypeId(0))) {
@@ -86,6 +87,8 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
         type_decls: Default::default(),
         repr_c: Default::default(),
         type_args: Default::default(),
+        written: Default::default(),
+        field_spans: Default::default(),
         given: Default::default(),
         fns: vec![FnDef {
             env: 0,
@@ -492,6 +495,8 @@ fn narrow_from_unsigned_compares_the_upper_bound_alone() {
             type_decls: Default::default(),
             repr_c: Default::default(),
             type_args: Default::default(),
+            written: Default::default(),
+            field_spans: Default::default(),
             given: Default::default(),
             fns: vec![FnDef {
                 env: 0,
@@ -1296,13 +1301,32 @@ fn the_e0200_of_a_buf_type_is_at_the_item_that_needs_it() {
     assert_eq!(buf_e0200s(&[("m.f", at)], &[0]), [at]);
 }
 
-/// Of two functions that need the same `Buf` type, its one E0200 is at the
-/// one declared first (of the smaller id), not at the last nor at the first
-/// export.
+/// Each written function needs its own diagnostic (S-1339).
 #[test]
-fn the_e0200_of_a_buf_type_two_items_need_is_at_the_first_declared() {
+fn two_functions_needing_the_same_buf_each_report_it() {
     let (first, second) = (Span::new(FileId(0), 20, 30), Span::new(FileId(0), 40, 50));
-    assert_eq!(buf_e0200s(&[("m.f", first), ("m.g", second)], &[1, 0]), [first]);
+    assert_eq!(buf_e0200s(&[("m.f", first), ("m.g", second)], &[1, 0]), [first, second]);
+}
+
+/// S-1339: only the innermost generated function needs a Buf. Report it
+/// at the written call through the generated wrapper.
+#[test]
+fn buf_in_generated_callee_reaches_the_written_call() {
+    let ty = Types::U32;
+    let at = Span::new(FileId(0), 20, 30);
+    let args = vec![Arg { mode: Mode::Borrow, expr: local(0, ty) }];
+    let (mut m, call_g) = with_g(ty, Expr::new(ty, at, ExprKind::Call { callee: Callee::Fn(FnId(2)), args }));
+    let mut wrapper = m.fns[1].clone();
+    wrapper.name = "wrapper".into();
+    wrapper.body.as_mut().unwrap().value = Some(Box::new(call_g(local(0, ty))));
+    m.fns.push(wrapper);
+    m.fns[1].locals.push(Local::value("b", tys().1[3]));
+    m.written.insert(FnId(0), WrittenFn::default());
+    m.graph = ItemGraph::of(&m);
+
+    let ds = crate::prims::check(&m, &[FnId(0)], crate::prims::supports, crate::prims::unsupported_type);
+    assert_eq!(ds.len(), 1);
+    assert_eq!((ds[0].code, ds[0].span), (onsa_diag::Code::E0200, at));
 }
 
 /// The places of the E0200s of [`emit`] of the functions `fns` (a name and

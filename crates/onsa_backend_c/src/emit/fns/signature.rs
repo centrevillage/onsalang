@@ -10,7 +10,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     pub fn emit(mut self) -> R<(String, String, Option<String>)> {
         let def = self.def;
         let Some(body) = &def.body else {
-            return Err(unsupported(def.span, Feature::TargetFn, &[&def.name]));
+            return Err(internal("a target function after the C unit check"));
         };
         // Signature.
         let name = self.cx.fn_name(self.f).to_string();
@@ -47,9 +47,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // here, and its `let` assigns it.
         for &l in &def.hoisted {
             let ty = self.local_ty(l);
-            if matches!(self.kind(ty), TyKind::Buf(_)) {
-                return Err(unsupported(def.span, Feature::Buf, &[]));
-            }
             let name = self.fresh_local(l);
             let tn = self.cx.names.name(ty);
             self.line(&format!("{tn} {name};"));
@@ -103,9 +100,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         let written = env_split(def).0.len();
         for (i, p) in def.params.iter().enumerate() {
             let cname = self.fresh_local(p.local);
-            if let TyKind::Buf(_) = self.kind(p.ty) {
-                return Err(unsupported(def.span, Feature::Buf, &[]));
-            }
             let (ct, ptr) = crate::emit::param_c(self.cx, p.mode, p.ty);
             let decl = format!("{ct} {cname}");
             match i.checked_sub(written) {

@@ -1,0 +1,36 @@
+// onsa.toml
+// [package]
+// name = "c_export_reserved_flow"
+// edition = "2026"
+//
+// [export]
+// prefix = "cerw_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.6", "§14.2"]
+//
+// # W10-01 U4b/t, S-112 (§14.2): the names of an exported flow are the prefix and its name, also for a word of C (`register`: `cerw_register_init`, `cerw_register_params`).
+// [[test.host]]
+// name = "a flow named register"
+// target = "host"
+// flow = "c_export_reserved_flow.register"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = { level = 0.5 }, frames = 3, input = [1.0, 2.0, -4.0], status = 0, output = [0.5, 1.0, -2.0] },
+// ]
+
+@export
+pub flow register(
+  x: F32 at sample,
+  @param(min: 0.0, max: 2.0, default: 1.0)
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}

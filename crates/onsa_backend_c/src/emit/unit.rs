@@ -3,6 +3,7 @@
 //! order), and the entries it starts from ([`onsa_core::export::roots`]).
 
 use super::*;
+use onsa_core::export::{ApiName::*, name};
 
 // ------------------------------------------------------------ the unit
 
@@ -37,7 +38,6 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     }
     let roots = onsa_core::export::roots(m);
     let reach = onsa_core::reach(m, &roots);
-    let (lacking, lacking_fns) = crate::prims::check(m, &roots);
     let consts = named_consts(m, &reach);
 
     // 2. Names of functions and constants.
@@ -76,26 +76,14 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     // Exported states keep the public tag; exported params come from the header.
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
-        cx.names.tags.insert(f.state, e.symbol.clone());
-        cx.header_params.insert(f.params, format!("{}_params", e.symbol));
+        cx.names.tags.insert(f.state, name(&e.symbol, State));
+        cx.header_params.insert(f.params, name(&e.symbol, Params));
     }
 
     // 3. Register every type the unit needs (dependency order falls out),
-    //    and the pairs of `narrow_from` the runtime instantiates; of each
-    //    synthetic type, the item that registered it first, where an E0200
-    //    of it is ([`type_def`]).
-    let (mut first, mut seen) = (HashMap::new(), cx.names.order.len());
-    let mut item = |cx: &Cx, span: Span| {
-        for e in &cx.names.order[seen..] {
-            if let Entry::Synth(t, _) = e {
-                first.insert(*t, span);
-            }
-        }
-        seen = cx.names.order.len();
-    };
+    //    and the pairs of `narrow_from` the runtime instantiates.
     for c in &consts {
         cx.names.name(m.const_(*c).ty);
-        item(&cx, m.const_(*c).span);
     }
     let mut narrows: Vec<(IntKind, IntKind)> = Vec::new();
     for f in &reach.fns {
@@ -121,7 +109,6 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
                 cx.names.name(t);
             }
         }
-        item(&cx, def.span);
     }
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
@@ -141,7 +128,6 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
                 flows.push(crate::FlowApi {
                     flow: m.flows[e.flow].name.clone(),
                     symbol: e.symbol.clone(),
-                    upper: e.upper.clone(),
                     header: header.clone(),
                     init_args: parts.init_args,
                     params_fields: parts.params_fields,
@@ -164,6 +150,19 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         headers.push((header, h));
         fns = apis;
         wrappers.push(Ok(bodies));
+    }
+
+    // Keep wrapper errors after header errors, even when the unit stops here.
+    let mut wrapper_bodies = Vec::new();
+    for wrapper in wrappers {
+        match wrapper {
+            Ok(s) => wrapper_bodies.push(s),
+            Err(d) => diags.push(d),
+        }
+    }
+    diags.extend(crate::prims::check(m, &roots, crate::prims::supports, crate::prims::unsupported_type));
+    if !diags.is_empty() {
+        return Err(diags);
     }
 
     let mut out = String::new();
@@ -205,26 +204,26 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     }
     let order = cx.names.order.clone();
     for entry in &order {
-        match type_def(&mut cx, entry, &first, &aliases) {
-            Ok(s) => out.push_str(&s),
-            Err(d) => diags.push(d),
-        }
+        out.push_str(&type_def(&mut cx, entry, &aliases));
     }
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
         let state = cx.names.defs[&f.state].clone();
+        let up = e.symbol.to_ascii_uppercase();
         // The C compiler verifies the header's SIZE / ALIGN against the real
         // struct (spec §12.4). The `poison` jmp_buf is a wrapper local (S-26),
         // so the layout is the same on every target.
         let _ = writeln!(
             out,
-            "ONSA_STATIC_ASSERT(sizeof({state}) == {}_SIZE, \"{} fast region size (spec §12.4)\");",
-            e.upper, e.upper
+            "ONSA_STATIC_ASSERT(sizeof({state}) == {}, \"{} fast region size (spec §12.4)\");",
+            name(&e.symbol, Size),
+            up
         );
         let _ = writeln!(
             out,
-            "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({state}) == {}_ALIGN, \"{} alignment (spec §12.4)\");",
-            e.upper, e.upper
+            "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({state}) == {}, \"{} alignment (spec §12.4)\");",
+            name(&e.symbol, Align),
+            up
         );
         for i in [e.marks.poisoned, e.marks.initialized] {
             let _ = writeln!(
@@ -232,18 +231,19 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
                 "ONSA_STATIC_ASSERT(offsetof({state}, {}) == {}, \"{} layout prefix (spec §12.4)\");",
                 ident(&cx.fields(f.state)[i].0),
                 m.layouts().offsets[f.state.0 as usize][i],
-                e.upper
+                up
             );
         }
         if let Some((b, i)) = e.bulk {
-            let up = &e.upper;
+            let bulk_size = name(&e.symbol, BulkSize);
+            let bulk_align = name(&e.symbol, BulkAlign);
             let bulk = &cx.names.defs[&b];
             let ptr = ident(&cx.fields(f.state)[i].0);
             let _ =
-                writeln!(out, "ONSA_STATIC_ASSERT(sizeof({bulk}) == {up}_BULK_SIZE, \"{up} bulk size (spec §12.4)\");");
+                writeln!(out, "ONSA_STATIC_ASSERT(sizeof({bulk}) == {bulk_size}, \"{up} bulk size (spec §12.4)\");");
             let _ = writeln!(
                 out,
-                "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({bulk}) == {up}_BULK_ALIGN, \"{up} bulk alignment (spec §12.4)\");"
+                "ONSA_STATIC_ASSERT(ONSA_ALIGNOF({bulk}) == {bulk_align}, \"{up} bulk alignment (spec §12.4)\");"
             );
             let _ =
                 writeln!(out, "ONSA_STATIC_ASSERT(offsetof({state}, {ptr}) == 0, \"{up} bulk pointer (spec §12.4)\");");
@@ -272,8 +272,8 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     // The definitions of the functions, first: a `const` is defined if they
     // name it (`Cx::consts_named`, R-596), of those that name a function
     // after the prototypes. The diagnostics stay in the order of the unit.
-    let (mut protos, mut bodies, mut twins, mut fn_diags) = (String::new(), String::new(), String::new(), Vec::new());
-    for f in reach.fns.difference(&lacking_fns) {
+    let (mut protos, mut bodies, mut twins) = (String::new(), String::new(), String::new());
+    for f in &reach.fns {
         let def = m.fn_(*f);
         // A panic names this function (S-67).
         let _scope = onsa_diag::internal::item_scope(def.span);
@@ -286,12 +286,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
                     let _ = writeln!(twins, "{twin}");
                 }
             }
-            Err(d) => fn_diags.push(Diagnostic::new(
-                d.stage,
-                d.code,
-                if d.span == no_span() { def.span } else { d.span },
-                d.message,
-            )),
+            Err(d) => return Err(vec![d]),
         }
     }
     // Only names actually written count. In id order the first is the
@@ -313,7 +308,6 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     for f in reach.fns.iter().filter(|f| m.fn_(**f).env > 0) {
         out.push_str(&env_def(&mut cx, *f));
     }
-    diags.extend(fn_diags);
     out.push_str(&protos);
     out.push('\n');
     out.push_str(&constants(&mut cx, &late));
@@ -337,16 +331,8 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     if poison {
         out.push_str(&crate::export::take_panic(&cx));
     }
-    for wrapper in wrappers {
-        match wrapper {
-            Ok(s) => out.push_str(&s),
-            Err(d) => diags.push(d),
-        }
-    }
-
-    diags.extend(lacking);
-    if !diags.is_empty() {
-        return Err(diags);
+    for wrapper in wrapper_bodies {
+        out.push_str(&wrapper);
     }
     let take_panic = poison.then(|| crate::export::take_panic_name(opts));
     Ok(CUnit {

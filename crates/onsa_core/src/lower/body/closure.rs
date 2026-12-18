@@ -74,7 +74,7 @@ pub(crate) fn lower_closure(lw: &mut Lowerer, lit: &Literal, g: FnId) -> R<()> {
     let (a, span) = (lw.a, lit.span);
     let Some(info) = a.bodies.get(&lit.decl) else { return Err(internal(span, "a body that was not checked")) };
     let Some(m) = a.ast(lw.pkg, a.def(lit.decl).module) else { return Err(internal(span, "module source not found")) };
-    let AK::Closure { params, body, .. } = &m.parsed.ast.expr(lit.expr).kind else {
+    let AK::Closure { params, body, ret, .. } = &m.parsed.ast.expr(lit.expr).kind else {
         return Err(internal(span, "an anonymous function of no literal"));
     };
     let Some(STy::Fn(f)) = info.expr_types.get(&lit.expr).map(|&t| a.types.get(t)) else {
@@ -86,6 +86,13 @@ pub(crate) fn lower_closure(lw: &mut Lowerer, lit: &Literal, g: FnId) -> R<()> {
     let wild = params.iter().zip(&f.params).map(|(p, &(_, ty))| {
         matches!(p.name, ast::ParamName::Wild(_)).then_some(Binding { ty, at: p.span, decl: p.span })
     });
+    if !a.modules.is_std(a.def(lit.decl).module) {
+        let ast = &m.parsed.ast;
+        let params = params.iter().map(|p| p.ty.map_or(p.span, |t| ast.ty(t).span)).collect();
+        let ret = ret.map(|t| ast.ty(t).span);
+        let instance = lw.m.written.get(&lit.outer).and_then(|w| w.instance.clone());
+        lw.m.written.insert(g, WrittenFn { params, ret, instance });
+    }
     let ret = Binding { ty: f.ret, at: span, decl: span };
     let mut cx = FnCx::of(lw, (lit.decl, lit.args.clone()), info, Ret::Of(ret), wild.collect())?;
     cx.fid = Some(g);

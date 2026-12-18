@@ -1,0 +1,4 @@
+@export
+pub fn w() -> U32 {
+  1
+}

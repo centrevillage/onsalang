@@ -1,0 +1,35 @@
+// onsa.toml
+// [package]
+// name = "export_name_clash_two_earlier"
+// edition = "2026"
+//
+// [export]
+// prefix = "encw_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-01 U4b/t, S-112 (§14.2): one later item that overlaps two earlier items is two reports (`encw_voice_init` of `voice_init`, `encw_voice_reset` of `voice_reset`), both at the name of
+// the flow. The check says nothing.
+
+@export
+pub fn voice_init() -> U32 {
+  1
+}
+
+@export
+pub fn voice_reset() -> U32 {
+  2
+}
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample {   //~ E1011 [host] //~ E1011 [host]
+  x
+}

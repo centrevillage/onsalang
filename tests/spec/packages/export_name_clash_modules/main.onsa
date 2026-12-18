@@ -1,0 +1,15 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§15.1", "§15.3", "§18.1"]
+
+// W10-01 U4b/t, S-112, S-655 (§14.2, §18.1): the same name in two modules is one C name. One E1011 for each pair at the later name
+// in diagnostic order (file in code point order, then line and column). This puts `b` after `a` whatever the `use` lines and `util` after `main`.
+// The flows `tone` overlap in all their names and give one report. The check says nothing.
+use b
+use a
+use util
+
+@export
+pub fn version() -> U32 {
+  2
+}

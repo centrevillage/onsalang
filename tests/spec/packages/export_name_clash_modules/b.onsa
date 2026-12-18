@@ -1,0 +1,4 @@
+@export
+pub flow tone(x: F32 at sample) -> F32 at sample {   //~ E1011 [host]
+  x * 3.0
+}

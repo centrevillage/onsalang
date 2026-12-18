@@ -132,7 +132,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 match self.kind(x.ty) {
                     TyKind::Array(el, n) => Ok(self.array_span(&xs, e.ty, *el, *n)),
                     TyKind::Span(_) => Ok(xs),
-                    TyKind::Buf(_) => Err(unsupported(e.span, Feature::Buf, &[])),
                     _ => Err(internal("span of a non-sequence")),
                 }
             }

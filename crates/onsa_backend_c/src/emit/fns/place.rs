@@ -108,7 +108,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             (TyKind::Span(_), Bounds::Known) => Ok(format!("{base}.ptr[{idx}]")),
             (TyKind::Array(_, n), Bounds::Checked) => Ok(format!("{base}.a[onsa_idx({idx}, UINT32_C({n}), {loc})]")),
             (TyKind::Span(_), Bounds::Checked) => Ok(format!("{base}.ptr[onsa_idx({idx}, {base}.len, {loc})]")),
-            (TyKind::Buf(_), _) => Err(unsupported(span, Feature::Buf, &[])),
             _ => Err(internal("index of a non-sequence")),
         }
     }

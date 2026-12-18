@@ -1,0 +1,51 @@
+// onsa.toml
+// [package]
+// name = "export_name_clash_flow_fn"
+// edition = "2026"
+//
+// [export]
+// prefix = "encf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-01 U4b/t, S-112, S-655 (§14.2): the flow `voice` generates `encf_voice_init` and `encf_voice_latency`, the names of the functions `voice_init` and `voice_latency`: two E1011, each at the
+// name of the later item (the function). The check says nothing.
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample {
+  x * 2.0
+}
+
+@export
+pub fn voice_init() -> U32 {   //~ E1011 [host]
+  1
+}
+
+@export
+pub fn voice_latency() -> U32 {   //~ E1011 [host]
+  2
+}
+
+// Two sample inputs and a scalar output give mix_in only (§14.2).
+@export
+pub flow mix(l: F32 at sample, r: F32 at sample) -> F32 at sample {
+  l + r
+}
+
+@export
+pub fn mix_in() -> U32 {   //~ E1011 [host]
+  1
+}
+
+@export
+pub fn mix_out() -> U32 {
+  2
+}

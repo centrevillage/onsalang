@@ -1,0 +1,4 @@
+@export
+pub fn version() -> U32 {   //~ E1011 [host]
+  3
+}

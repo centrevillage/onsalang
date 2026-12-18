@@ -304,7 +304,12 @@ fn split_c() {
                 _ => panic!("unexpected sample type {ty}"),
             }
         }
-        let (p, up) = (&api.symbol, &api.upper);
+        use onsa_core::export::{ApiName::*, name};
+        let p = capi::state_type(api);
+        let params = capi::params_type(api);
+        let bulk_size = name(&api.symbol, BulkSize);
+        let new = name(&api.symbol, New);
+        let free = name(&api.symbol, Free);
         let storage = capi::storage(api, "mem", "bulk");
         let init = |b| capi::init(api, "s", b, capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
         let process = capi::process(api, "s", "&params", &|a| if a.output { "y".into() } else { "x".into() }, "N");
@@ -314,7 +319,7 @@ fn split_c() {
     {storage}
     enum {{ N = {N} }};
     {p}* s = ({p}*)mem;
-    {p}_params params = {{0}};
+    {params} params = {{0}};
     {ty} x[N] = {{0}}, y[N];
     memset(mem, 0xab, sizeof mem);
     memset(y, 0xab, sizeof y);
@@ -322,16 +327,16 @@ fn split_c() {
     for (size_t i = 0; i < sizeof mem; ++i) if (mem[i]) return 3;
     for (int i = 0; i < N; ++i) if (y[i] != 0) return 4;
     memset(bulk, 0xab, sizeof bulk);
-    if (!{up}_BULK_SIZE || {init}) return 5;
+    if (!{bulk_size} || {init}) return 5;
     for (int k = 0; k < 3; ++k) {{
       if (k == 2) {reset}
       for (int i = 0; i < N; ++i) x[i] = (i + (k ? 3 : 1)) * 0.25f;
-      if ({process} || bulk[{up}_BULK_SIZE] != 0xab) return 6;
+      if ({process} || bulk[{bulk_size}] != 0xab) return 6;
       onsa_driver_write(y, sizeof y);
     }}
-    s = {p}_new(8.0f);
+    s = {new}(8.0f);
     if (!s || {process}) return 7;
-    {p}_free(s);
+    {free}(s);
   }}
 "#,
             null = init("NULL"),

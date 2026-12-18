@@ -1,0 +1,11 @@
+// onsa.toml
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// In diagnostic order a.onsa precedes main.onsa, so the root owns the later export.
+use a
+
+@export
+pub fn w() -> U32 {   //~ E1011 [host]
+  2
+}

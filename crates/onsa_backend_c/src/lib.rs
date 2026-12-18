@@ -31,7 +31,7 @@ mod prims;
 use onsa_core::Module;
 use onsa_core::export::{ExportPlan, PanicMode};
 use onsa_diag::unsupported::Feature;
-use onsa_diag::{Diagnostic, FileId, Span, Stage};
+use onsa_diag::{Diagnostic, Span, Stage};
 
 /// The public runtime header (spec §14.2, S-53): the types and the ABI
 /// version a host reads through the header of a package. The same text for
@@ -144,9 +144,9 @@ impl EmitOptions {
         self.prefix.as_deref().unwrap_or_else(|| onsa_diag::internal::bug(None, "an export without a `prefix`"))
     }
 
-    /// Apply the existing C spelling to the names of the package (§14.2).
+    /// Plan the exports of the package (§14.2).
     pub fn plan(&self, module: &Module, panic: PanicMode, alloc: bool) -> ExportPlan {
-        onsa_core::export::plan(module, panic, alloc, |name| format!("{}{}", self.prefix(), names::ident(name)))
+        onsa_core::export::plan(module, panic, alloc, self.prefix.as_deref())
     }
 }
 
@@ -190,8 +190,6 @@ pub struct FlowApi {
     pub flow: String,
     /// The prefix of every name of the API (`onsa_voice`: `onsa_voice_init`, `onsa_voice_params`).
     pub symbol: String,
-    /// The prefix of its macros (`ONSA_VOICE`: `ONSA_VOICE_SIZE`).
-    pub upper: String,
     /// Its header (`onsa_voice.h`).
     pub header: String,
     /// The `Init` inputs `<symbol>_init` takes after `s` and `bulk`, by value
@@ -298,10 +296,6 @@ pub fn c_ident(name: &str) -> String {
 /// E0200 for `feature` (S-224), with the details its phrase takes.
 pub(crate) fn unsupported(span: Span, feature: Feature, details: &[&str]) -> Diagnostic {
     feature.diagnostic(Stage::Build, span, details)
-}
-
-pub(crate) fn no_span() -> Span {
-    Span::new(FileId(0), 0, 0)
 }
 
 /// Emit the C translation unit and headers for `module`: what

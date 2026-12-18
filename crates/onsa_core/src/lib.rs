@@ -34,7 +34,7 @@ mod tests;
 
 pub use dump::{dump, dump_item};
 pub use ir::*;
-pub use item_graph::{EvalRoots, ItemGraph};
+pub use item_graph::{BuildSites, EvalRoots, ItemGraph};
 pub use layout::TyFacts;
 pub use lower::flow::{FlowFns, FlowMeta};
 pub use lower::{

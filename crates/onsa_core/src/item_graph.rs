@@ -33,6 +33,18 @@ pub struct ItemGraph {
     pub(crate) const_node: Vec<u32>,
     out: Vec<Vec<Edge>>,
     pub(crate) uses: Vec<Vec<(Prim, Span)>>,
+    sites: Vec<BuildSites>,
+}
+
+/// The uses a build checks before folding (§15.2), including repeated
+/// calls to the same function and uses in loops later removed.
+#[derive(Clone, Debug, Default)]
+pub struct BuildSites {
+    pub calls: Vec<(FnId, Span)>,
+    pub reads: Vec<(ConstId, Span)>,
+    pub drops: Vec<(Place, Span, Option<FnId>)>,
+    pub types: Vec<(CTy, Span)>,
+    pub results: Vec<CTy>,
 }
 
 /// Which initializers to visit in the pre-fold graph (§15.2).
@@ -60,9 +72,11 @@ impl ItemGraph {
             if let Some(b) = &f.body {
                 item.block(b);
             }
+            let sites = std::mem::take(&mut item.sites);
             let (out, uses) = item.finish();
             self.out.push(out);
             self.uses.push(uses);
+            self.sites.push(sites);
         }
         for c in &m.consts[cs..] {
             let mut item = Item::new(self);
@@ -135,16 +149,19 @@ impl ItemGraph {
         self.follow(fs.iter().map(|f| self.fn_node[f.0 as usize]).collect(), Some(m), |k| k != Kind::Drops)
     }
 
-    /// Uses in functions reached before folding, in function id order (§15.2).
-    pub fn build_uses<'a>(m: &'a Module, fs: &[FnId]) -> impl Iterator<Item = (FnId, &'a Prim, Span)> {
+    /// The functions of a build, including their drops, in id order.
+    pub fn build_sites<'a>(
+        m: &'a Module,
+        fs: &[FnId],
+    ) -> impl Iterator<Item = (FnId, &'a BuildSites, &'a [(Prim, Span)])> {
         let graph = &m.graph;
-        let seen = graph.reach_from_entries(m, fs);
+        let seen = graph.follow(fs.iter().map(|f| graph.fn_node[f.0 as usize]).collect(), Some(m), |_| true);
         graph
             .fn_node
             .iter()
             .enumerate()
             .filter(move |&(_, &n)| seen[n as usize])
-            .flat_map(|(i, &n)| graph.uses[n as usize].iter().map(move |(p, at)| (FnId(i as u32), p, *at)))
+            .map(|(i, &n)| (FnId(i as u32), &graph.sites[i], graph.uses[n as usize].as_slice()))
     }
 
     /// Uses the interpreter cannot provide, once per source position.
@@ -282,13 +299,15 @@ impl ItemGraph {
 /// the item (V-22), visiting statements too for the implicit drops.
 struct Item<'a> {
     graph: &'a ItemGraph,
+    sites: BuildSites,
+    types: HashSet<CTy>,
     out: Vec<Edge>,
     uses: Vec<(Prim, Span)>,
 }
 
 impl<'a> Item<'a> {
     fn new(graph: &'a ItemGraph) -> Self {
-        Self { graph, out: Vec::new(), uses: Vec::new() }
+        Self { graph, sites: BuildSites::default(), types: HashSet::new(), out: Vec::new(), uses: Vec::new() }
     }
 
     fn finish(mut self) -> (Vec<Edge>, Vec<(Prim, Span)>) {
@@ -299,6 +318,9 @@ impl<'a> Item<'a> {
     }
 
     fn function(&mut self, g: FnId, kind: Kind, span: Span) {
+        if kind != Kind::Drops {
+            self.sites.calls.push((g, span));
+        }
         self.out.push(Edge { to: self.graph.fn_node[g.0 as usize], kind, span });
     }
 
@@ -306,8 +328,11 @@ impl<'a> Item<'a> {
         walk::block_children(b, Role::Read, &mut |part| match part {
             Part::Value(e, _) => self.expr(e),
             Part::Stmt(s) => {
-                if let StmtKind::Drop { via: Some(g), .. } = s.kind {
-                    self.function(g, Kind::Drops, s.span);
+                if let StmtKind::Drop { ref place, via, .. } = s.kind {
+                    self.sites.drops.push((place.clone(), s.span, via));
+                    if let Some(g) = via {
+                        self.function(g, Kind::Drops, s.span);
+                    }
                 }
                 walk::stmt_children(s, &mut |c| self.child(c));
             }
@@ -316,13 +341,20 @@ impl<'a> Item<'a> {
 
     fn expr(&mut self, e: &Expr) {
         let span = e.span;
+        if Types::builtin(e.ty).is_none() && self.types.insert(e.ty) {
+            self.sites.types.push((e.ty, span));
+        }
         match &e.kind {
             ExprKind::Const(c) | ExprKind::ConstOnPath(c) => {
+                self.sites.reads.push((*c, span));
                 self.out.push(Edge { to: self.graph.const_node[c.0 as usize], kind: Kind::Reads, span });
             }
             ExprKind::Call { callee: Callee::Fn(g), .. } => self.function(*g, Kind::Calls, span),
             ExprKind::FnRef(g) | ExprKind::Closure { fn_: g, .. } => self.function(*g, Kind::Takes, span),
-            ExprKind::Prim { prim, .. } => self.uses.push((prim.clone(), span)),
+            ExprKind::Prim { prim, .. } => {
+                self.sites.results.push(e.ty);
+                self.uses.push((prim.clone(), span));
+            }
             _ => {}
         }
         walk::expr_children(e, &mut |c| self.child(c));

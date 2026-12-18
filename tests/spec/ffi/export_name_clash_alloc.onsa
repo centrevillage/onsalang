@@ -1,0 +1,37 @@
+// onsa.toml
+// [package]
+// name = "export_name_clash_alloc"
+// edition = "2026"
+//
+// [export]
+// prefix = "enca_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = ["Alloc"]
+//
+// [targets.bare]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-01 U4b/t, S-112, S-655 (§14.2): `<p>_new` is generated only for a target that provides `Alloc`, so `voice_new` overlaps with the flow `voice`
+// in `host` (E1011 at the function) and not in `bare`.
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample {
+  x * 2.0
+}
+
+@export
+pub fn voice_new() -> U32 {   //~ E1011 [host]
+  1
+}

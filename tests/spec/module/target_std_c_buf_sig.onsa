@@ -1,0 +1,87 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_buf_sig"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_bsig_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = ["Alloc"]
+//
+// [test]
+// spec = ["§18.1", "§15.2", "§14.2", "§4.5"]
+
+// W10-01 U5/t, S-1339, R-358: the type of a `Buf` in the build of the C target, in a function that has no use of
+// `Buf` that is itself an E0200 (creating or dropping one, §15.2). The unit cannot be lowered (§18.1): its one E0200
+// is at the type as written, where it is first needed (an argument or the return type), once for the type; not at the
+// head of the item or once for the build. The `@export` functions create the values (the use is their E0200).
+
+// Only an argument (borrowed).
+fn only_arg(b: Buf[F32]) -> U32 {   //~ E0200 [host]
+  1
+}
+
+// Only a return type.
+fn only_ret() -> Buf[F32] {   //~ E0200 [host]
+  panic("no buffer here")
+}
+
+// The same type in an argument and in the return type: one E0200, at the first.
+fn pass(move b: Buf[F32]) -> Buf[F32] {   //~ E0200 [host]
+  b
+}
+
+// A type that holds a `Buf` through two fields, written as `Outer`: one E0200, at `Outer`.
+struct Inner {
+  b: Buf[F32],
+}
+
+struct Outer {
+  i: Inner,
+}
+
+fn peek(o: Outer) -> U32 {   //~ E0200 [host]
+  1
+}
+
+// A tuple that holds a `Buf`.
+fn pair_arg(p: (U32, Buf[F32])) -> U32 {   //~ E0200 [host]
+  p.0
+}
+
+// A generic function at `U32` and at `Buf[F32]`: each instantiation is a unit (§18.1). The type as written is `T`,
+// so the E0200 of the one at `Buf[F32]` is at the heading (the line of `T`); the one at `U32` has none.
+fn borrow_any[T: ?Dup](x: T) -> U32 {   //~ E0200 [host]
+  1
+}
+
+@export
+pub fn from_generic(n: U32) -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  borrow_any(n) + borrow_any(b)
+}
+
+@export
+pub fn from_buf(n: U32) -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  let c = pass(move b)
+  let _ = only_ret()
+  only_arg(c)
+}
+
+@export
+pub fn from_outer(n: U32) -> U32 uses {Alloc} {
+  let o = Outer { i: Inner { b: Buf.zeroed(n) } }   //~ E0200 [host]
+  peek(o)
+}
+
+@export
+pub fn from_pair(n: U32) -> U32 uses {Alloc} {
+  let p = (n, Buf.zeroed(n))   //~ E0200 [host]
+  pair_arg(p)
+}

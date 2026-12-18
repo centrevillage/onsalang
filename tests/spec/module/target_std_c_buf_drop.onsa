@@ -22,6 +22,7 @@
 // which ends the value where its scope ends, an arm takes it apart, or an assignment overwrites it. The function needs
 // no other use of a `Buf` for it: `Q.D` and `None` hold none and are still values of those types. Each function is
 // reported once, at the first thing it cannot give C (the line of the mark); `bz` at its use of `Buf.zeroed`.
+// W10-01 U5/t, S-1339: none has the E0200 of the type of `Buf` as well (not at the head of the item).
 
 pub enum Q {
   A(U32),
@@ -101,6 +102,7 @@ fn rounds(n: U32) -> U32 uses {Alloc} {
 
 @export
 pub fn tot() -> U32 uses {Alloc} {
+  let seed: Buf[F32] = Buf.zeroed(4)   //~ E0200 [host]
   let a = wild(Q.C(bz(3)), 1) + wild(Q.D, 2) + unread(Q.D) + overwrite(4)
-  a + field(S { n: 1, b: bz(2) }) + part(2) + opt() + gen(Q.D) + rounds(3)
+  a + field(S { n: 1, b: bz(2) }) + part(2) + opt() + gen(Q.D) + rounds(3) + seed.len()
 }

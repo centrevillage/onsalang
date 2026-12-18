@@ -113,7 +113,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     Some(args[0].expr.span),
                     "internal C backend error: the length of an array of an expression that does something",
                 ),
-                _ => Err(unsupported(e.span, Feature::Buf, &[])),
+                _ => Err(internal("unexpected sequence type after the C unit check")),
             },
             Prim::Slice => {
                 let s = self.span_arg(&args[0].expr)?;
@@ -148,7 +148,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn span_arg(&mut self, e: &Expr) -> R<String> {
         match self.kind(e.ty) {
             TyKind::Span(_) => self.expr(e),
-            _ => Err(unsupported(e.span, Feature::Buf, &[])),
+            _ => Err(internal("unexpected sequence type after the C unit check")),
         }
     }
 
@@ -165,7 +165,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn span_tag(&mut self, ty: CTy) -> R<String> {
         match self.kind(ty) {
             TyKind::Span(el) => Ok(self.cx.names.tag(*el)),
-            _ => Err(unsupported(no_span(), Feature::Buf, &[])),
+            _ => Err(internal("unexpected sequence type after the C unit check")),
         }
     }
 }

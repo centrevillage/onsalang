@@ -1,0 +1,57 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_buf_calls"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_bcalls_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = ["Alloc"]
+//
+// [test]
+// spec = ["§18.1", "§15.2", "§11.6", "§11.8"]
+
+use std.dsp.test.impulse
+
+// W10-01 U5/t, S-1339: calls of what the program did not write and that holds a `Buf`, in the C build: a function
+// generated for a flow (`render` returns the `Buf` of each output, §11.6) and a `std` function (`impulse`, §11.8).
+// The E0200 is not in the generated function, the flow or `std`: it is at the call, once (the drop is not a second).
+
+pub flow one() -> F32 at sample {
+  1.0
+}
+
+@export
+pub fn rendered(n: U32) -> U32 uses {Alloc} {
+  let _ = one.render(n, 48000.0)   //~ E0200 [host]
+  n
+}
+
+@export
+pub fn from_std(n: U32) -> U32 uses {Alloc} {
+  let _ = impulse(n)   //~ E0200 [host]
+  n
+}
+
+// Two calls: two E0200. A function that calls and is called: the E0200 is at its call, nothing where it is called.
+@export
+pub fn both(n: U32) -> U32 uses {Alloc} {
+  let _ = one.render(n, 48000.0)   //~ E0200 [host]
+  let _ = impulse(n)   //~ E0200 [host]
+  n
+}
+
+fn helper(n: U32) -> U32 uses {Alloc} {
+  let _ = one.render(n, 48000.0)   //~ E0200 [host]
+  n
+}
+
+@export
+pub fn via_helper(n: U32) -> U32 uses {Alloc} {
+  helper(n) + helper(n + 1)
+}

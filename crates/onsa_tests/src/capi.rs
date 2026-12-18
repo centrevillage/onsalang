@@ -19,6 +19,7 @@
 //! ```
 
 use onsa_backend_c::{ApiField, FlowApi, FnApi, FnParamKind, IoArg};
+use onsa_core::export::{ApiName::*, name};
 
 /// The `init` inputs of an `init` call.
 pub enum Cfg<'a> {
@@ -37,10 +38,14 @@ pub struct Unsupported(pub String);
 /// to `<P>_ALIGN`) and `bulk` (`<P>_BULK_SIZE` bytes, one more so that the
 /// array is never empty, aligned to `<P>_BULK_ALIGN`).
 pub fn storage(api: &FlowApi, mem: &str, bulk: &str) -> String {
-    let up = &api.upper;
+    let sym = &api.symbol;
     format!(
-        "static _Alignas({up}_ALIGN) unsigned char {mem}[{up}_SIZE];\n\
-         static _Alignas({up}_BULK_ALIGN) unsigned char {bulk}[{up}_BULK_SIZE + 1];\n"
+        "static _Alignas({}) unsigned char {mem}[{}];\n\
+         static _Alignas({}) unsigned char {bulk}[{} + 1];\n",
+        name(sym, Align),
+        name(sym, Size),
+        name(sym, BulkAlign),
+        name(sym, BulkSize)
     )
 }
 
@@ -49,12 +54,12 @@ pub const SAMPLE_RATE_C: &str = "float";
 
 /// The C type of the state.
 pub fn state_type(api: &FlowApi) -> String {
-    api.symbol.clone()
+    name(&api.symbol, State)
 }
 
 /// The C type of the `block` inputs.
 pub fn params_type(api: &FlowApi) -> String {
-    format!("{}_params", api.symbol)
+    name(&api.symbol, Params)
 }
 
 /// The expression of an `init` call (its status, an `int`).
@@ -71,12 +76,12 @@ pub fn init(api: &FlowApi, s: &str, bulk: &str, cfg: Cfg<'_>, sample_rate: &str)
         }
     }
     args.push(sample_rate.to_string());
-    Ok(format!("{}_init({})", api.symbol, args.join(", ")))
+    Ok(format!("{}({})", name(&api.symbol, Init), args.join(", ")))
 }
 
 /// The statement of a `reset` call (spec §14.2: `void`, S-198).
 pub fn reset(api: &FlowApi, s: &str) -> String {
-    format!("{}_reset({s});", api.symbol)
+    format!("{}({s});", name(&api.symbol, Reset))
 }
 
 /// The expression of a `process` call (its status, an `int`). `io` gives the
@@ -87,7 +92,7 @@ pub fn process(api: &FlowApi, s: &str, params: &str, io: &dyn Fn(&IoArg) -> Stri
     let mut args = vec![s.to_string(), params.to_string()];
     args.extend(api.process_args.iter().map(io));
     args.push(frames.to_string());
-    format!("{}_process({})", api.symbol, args.join(", "))
+    format!("{}({})", name(&api.symbol, Process), args.join(", "))
 }
 
 /// An argument of an exported function, as the caller holds it.

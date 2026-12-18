@@ -174,7 +174,8 @@ fn build_stages(
         cflags: settings.platform.cflags.clone(),
     };
     let plan = emit_opts.plan(&module, settings.panic, settings.provides_alloc);
-    let export_diags = check_exports(analyzed, settings);
+    let mut export_diags = check_exports(analyzed, settings);
+    plan.check_names(&analyzed.analysis, &mut export_diags);
     if !export_diags.is_empty() {
         return Err(diagnostics(LowerError::reported(export_diags)));
     }
@@ -659,6 +660,36 @@ pub fn kept() -> U32 { f(Choice.A) }";
         // No `@export`: no prefix, none read, and no name of the export (no header, no `take_panic`).
         let out = build("", "pub fn f() -> I32 {\n  1\n}\n").unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!((out.prefix, out.unit.headers.len(), out.unit.take_panic), (None, 0, None));
+    }
+
+    /// §14.2, §18.1: even after S-67 reduction, three exports sharing all
+    /// their names give three pairs, the last two with the same primary span.
+    #[test]
+    fn each_pair_of_exports_sharing_a_name_is_reported() {
+        let text = "[package]\nname = \"p\"\nedition = \"2026\"\n[export]\nprefix = \"p_\"\n\
+                    [targets.t]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n";
+        let manifest =
+            crate::ManifestSource { path: MANIFEST.into(), text: text.into(), form: crate::ManifestForm::File };
+        let flow = "@export pub flow tone(x: F32 at sample) -> F32 at sample { x }\n";
+        let files = ["a.onsa", "b.onsa", "c.onsa"]
+            .into_iter()
+            .map(|path| crate::SourceFile { path: path.into(), text: flow.into() })
+            .collect();
+        let mut loaded =
+            Loaded::from_input(PackageInput { manifest: Some(manifest), files, ..Default::default() }).unwrap();
+        let analyzed = crate::analyze_loaded(&mut loaded).unwrap();
+        let Err(BuildError::Diagnostics { diagnostics, .. }) = build_analyzed(&loaded, &analyzed, "t") else {
+            panic!("expected conflicting exports");
+        };
+        let a = &analyzed.analysis;
+        let at = |i: usize| a.def(a.exports[i]).name_span;
+        assert_eq!(diagnostics.len(), 3, "{diagnostics:?}");
+        for (later, earlier) in [(1, 0), (2, 0), (2, 1)] {
+            assert!(diagnostics.iter().any(|d| d.code == Code::E1011
+                && d.span == at(later)
+                && d.notes[0].span == Some(at(earlier))
+                && d.fixes.is_empty()));
+        }
     }
 
     #[test]

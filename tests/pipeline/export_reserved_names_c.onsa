@@ -1,0 +1,36 @@
+// onsa.toml
+// [package]
+// name = "export_reserved_names_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "ern_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2"]
+// golden = ["c"]
+
+// W10-01 U4b/t, S-112 (§14.2): the C name is the prefix and the name also for a word of C (`double`, `case`, `register`; no keywords of Onsa, §2.2): `ern_double`, `ern_case`,
+// `ern_register_init`. The golden C shows them (the host sequences in `c_runtime/c_export_reserved_*.onsa` take the names from the build).
+
+@export
+pub fn double(a: U32) -> U32 {
+  a * 2
+}
+
+@export
+pub fn case(a: U32, b: U32) -> U32 {
+  a + b
+}
+
+@export
+pub flow register(x: F32 at sample) -> F32 at sample {
+  x * 2.0
+}

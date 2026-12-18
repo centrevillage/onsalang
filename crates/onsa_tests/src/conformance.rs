@@ -23,7 +23,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use onsa_backend_c::FlowApi;
-use onsa_core::export::PanicMode;
+use onsa_core::export::{ApiName, PanicMode, name};
 use onsa_core::prim::Prim;
 use onsa_core::{CTy, Expr, ExprKind, FlowMeta, Module, TyKind, TypeDefKind, TypeId};
 use onsa_driver::BuildOutput;
@@ -490,7 +490,7 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
     let _ = writeln!(d, "  memset(bulk, 0xA5, sizeof bulk);");
     let _ = writeln!(d, "  {state}* s = ({state}*)mem;");
     // Without a bulk region the harness passes NULL (spec §14.2).
-    let bulk = format!("{}_BULK_SIZE ? bulk : NULL", api.upper);
+    let bulk = format!("{} ? bulk : NULL", name(&api.symbol, ApiName::BulkSize));
     let cfg = |f: &onsa_backend_c::ApiField| match shape.config.iter().position(|(n, _)| *n == f.name) {
         Some(i) => format!("c{i}"),
         // An undeclared name: the program does not compile (never a silent value).

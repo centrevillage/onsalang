@@ -21,6 +21,7 @@
 // does not handle `Buf` (heap buffers): it is E0200 "検出した位置で" (§18.1), the use `Buf.zeroed(n)`. §15.2 reads the
 // same for a built-in associated function that the target does not provide as for a `std` function: reached from an
 // exported item and reported at the use (one report for the use; the mark is on the line of the use).
+// W10-01 U5/t, S-1339: the item has no E0200 at its head (the use is the function's E0200, not the type of `b`).
 @export
 pub fn len_of(n: U32) -> U32 uses {Alloc} {
   let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]

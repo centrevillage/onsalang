@@ -1,0 +1,40 @@
+// onsa.toml
+// [package]
+// name = "export_name_clash_flows"
+// edition = "2026"
+//
+// [export]
+// prefix = "encl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-01 U4b/t, S-112, S-655 (§14.2): flows whose generated names overlap, one pair each (one E1011 at the later flow). `voice` has an input of `block`, so it generates the type
+// `encl_voice_params`, the state type of the flow `voice_params`. `pad` generates the macro `ENCL_PAD_BULK_SIZE`, the size macro of `pad_bulk`. The check says nothing.
+
+@export
+pub flow voice(x: F32 at sample, @param(min: 0.0, max: 2.0, default: 1.0) level: F32 at block) -> F32 at sample {
+  x * level
+}
+
+@export
+pub flow voice_params(x: F32 at sample) -> F32 at sample {   //~ E1011 [host]
+  x
+}
+
+@export
+pub flow pad(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+@export
+pub flow pad_bulk(x: F32 at sample) -> F32 at sample {   //~ E1011 [host]
+  x
+}

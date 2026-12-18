@@ -16,9 +16,8 @@ fn field_type(cx: &mut Cx, t: CTy) -> String {
     }
 }
 
-/// The definition of `entry`; an E0200 of a synthetic type at the item
-/// that registered it `first` (of none, at no place).
-pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>, aliases: &HashSet<TypeId>) -> R<String> {
+/// The definition of a type accepted by the unit check.
+pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) -> String {
     let mut s = String::new();
     match entry {
         Entry::Synth(ty, name) => match cx.kind(*ty) {
@@ -68,10 +67,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>, a
             TyKind::Closure(_) => {
                 let _ = writeln!(s, "typedef struct {name} {{ void (*f)(void); const void* env; }} {name};");
             }
-            TyKind::Buf(_) => {
-                let at = first.get(ty).copied().unwrap_or_else(no_span);
-                return Err(unsupported(at, Feature::Buf, &[]));
-            }
+            TyKind::Buf(_) => onsa_diag::internal::bug(None, "Buf after C unit check"),
             _ => {}
         },
         Entry::Def(id) => {
@@ -114,13 +110,11 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, first: &HashMap<CTy, Span>, a
                     }
                     let _ = writeln!(s, " }} {name};");
                 }
-                TypeDefKind::Opaque => {
-                    return Err(unsupported(no_span(), Feature::OpaqueType, &[&cx.m.ty(*id).name]));
-                }
+                TypeDefKind::Opaque => onsa_diag::internal::bug(None, "opaque type after C unit check"),
             }
         }
     }
-    Ok(s)
+    s
 }
 
 /// The declaration of the C type `t` before its definition, as [`type_def`]

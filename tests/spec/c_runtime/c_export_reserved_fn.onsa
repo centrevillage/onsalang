@@ -1,0 +1,32 @@
+// onsa.toml
+// [package]
+// name = "c_export_reserved_fn"
+// edition = "2026"
+//
+// [export]
+// prefix = "cerf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2"]
+//
+// # W10-01 U4b/t, S-112 (§14.2): the C name of an exported function is the prefix and its name, also for a word of C (`double`): `cerf_double`.
+// [[test.host]]
+// name = "functions with the names of C words are called with the prefix"
+// target = "host"
+// fn = "c_export_reserved_fn.double"
+// steps = [
+//   { call = "fn", args = { a = 21 }, status = 0, result = 42 },
+//   { call = "fn", args = { a = 2147483648 }, status = 1 },
+// ]
+
+@export
+pub fn double(a: U32) -> U32 {
+  a * 2
+}

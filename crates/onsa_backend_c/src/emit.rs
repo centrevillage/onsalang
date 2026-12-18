@@ -22,11 +22,10 @@ use onsa_core::{
     LocalId, LogicOp, Mode, Module, Overflow, Place, ResultBy, ResultLocal, Stmt, StmtKind, TyKind, TypeDefKind,
     TypeId, Types, UnOp,
 };
-use onsa_diag::unsupported::Feature;
 use onsa_diag::{Diagnostic, Span};
 
 use crate::names::{Entry, TypeNames, float_tag, ident, int_tag, qualified};
-use crate::{CUnit, EmitOptions, PanicMode, no_span, unsupported};
+use crate::{CUnit, EmitOptions, PanicMode};
 
 mod consts;
 mod fns;

@@ -328,6 +328,7 @@ impl Lowerer<'_> {
     /// Write the fields of the instance `fill`, all converted.
     fn finish(&mut self, fill: Fill) {
         let a = self.a;
+        self.m.field_spans.insert(fill.id, fill.parts.iter().map(|p| p.1).collect());
         let mut done = fill.done.into_iter();
         let kind = match &a.def(fill.d).kind {
             DefKind::Struct(s) => match &s.fields {

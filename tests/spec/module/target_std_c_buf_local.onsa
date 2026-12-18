@@ -1,0 +1,56 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_buf_local"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_blocal_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = ["Alloc"]
+//
+// [test]
+// spec = ["§18.1", "§15.2", "§5.4"]
+
+// W10-01 U5/t, S-1339: a function that has no use of `Buf` that is an E0200 (it creates none and drops none: the values
+// are moved on) but binds a local of that type, in the build of the C target. Its E0200 is at the local's expression,
+// once for the type, at the first. (A creation or a drop in the same function is the use: target_std_c_buf_uses.onsa.)
+
+// Its use is its one E0200.
+fn bz(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)   //~ E0200 [host]
+}
+
+// The drop of the argument at its end is its one E0200.
+fn consume(move b: Buf[F32]) -> U32 uses {Alloc} {
+  1
+}   //~ E0200 [host]
+
+@export
+pub fn local_only(n: U32) -> U32 uses {Alloc} {
+  let b = bz(n)   //~ E0200 [host]
+  consume(move b)
+}
+
+// Two locals of the same type: one E0200, at the first.
+@export
+pub fn two_locals(n: U32) -> U32 uses {Alloc} {
+  let a = bz(n)   //~ E0200 [host]
+  let c = bz(n + 1)
+  consume(move a) + consume(move c)
+}
+
+// A local in the body of a loop.
+@export
+pub fn in_loop(n: U32) -> U32 uses {Alloc} {
+  var s: U32 = 0
+  for i in 0..<n {
+    let t = bz(i)   //~ E0200 [host]
+    s = s + consume(move t)
+  }
+  s
+}

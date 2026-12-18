@@ -1,0 +1,108 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_buf_uses"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_buses_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = ["Alloc"]
+//
+// [test]
+// spec = ["§18.1", "§15.2", "§12.2", "§11.8"]
+
+use std.dsp.test.assert_near
+
+// W10-01 U5/t, S-1339, R-358: a function that has a use of `Buf` that is itself an E0200 in the build of the C target
+// (`Buf.zeroed(n)`, §15.2; a drop, §12.2) is reported at each use, not at the type of `Buf` as well, and the drop at
+// its end is not reported when it has another use. Each function is counted alone; so is an E0200 not about `Buf`.
+
+// Two creations: two E0200; on one line, two at two columns; in a branch and in a loop body.
+@export
+pub fn two_creations(n: U32) -> U32 uses {Alloc} {
+  let a: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  let b: Buf[F32] = Buf.zeroed(n + 1)   //~ E0200 [host]
+  let t: (Buf[F32], Buf[F32]) = (Buf.zeroed(n), Buf.zeroed(n))   //~ E0200 [host] //~ E0200 [host]
+  var s: U32 = 0
+  if n > 3 {
+    let c: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+    s = s + c.len()
+  }
+  for i in 0..<n {
+    let d: Buf[F32] = Buf.zeroed(i)   //~ E0200 [host]
+    s = s + d.len()
+  }
+  s + a.len() + b.len() + t.0.len() + t.1.len()
+}
+
+// Created and dropped at the end: one E0200, at the creation.
+@export
+pub fn create_and_end(n: U32) -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  b.len()
+}
+
+// The argument and a creation: the use only. The function that has the argument only: its own report.
+fn arg_and_use(b: Buf[F32], n: U32) -> U32 uses {Alloc} {
+  let c: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  b.len() + c.len()
+}
+
+fn arg_only(b: Buf[F32]) -> U32 {   //~ E0200 [host]
+  b.len()
+}
+
+// The argument and its drop at the end: the drop only (a drop is a use).
+fn arg_and_drop(move b: Buf[F32]) -> U32 uses {Alloc} {
+  b.len()
+}   //~ E0200 [host]
+
+@export
+pub fn caller(n: U32) -> U32 uses {Alloc} {
+  let a: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  let c: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  arg_and_use(a, n) + arg_only(b) + arg_and_drop(move c)
+}
+
+// R-358: the argument and `assert_near` (a `std` function that the C target does not provide, §15.2): both. The
+// return type only and `assert_near`: both. A use and `assert_near`: both.
+fn h(b: Buf[F32]) -> U32 {   //~ E0200 [host]
+  assert_near(1.0, 1.0, 0.1)   //~ E0200 [host]
+  b.len()
+}
+
+fn m(n: U32) -> Buf[F32] {   //~ E0200 [host]
+  assert_near(3.0, 3.0, 0.1)   //~ E0200 [host]
+  panic("no buffer here")
+}
+
+fn k(n: U32) -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  assert_near(2.0, 2.0, 0.1)   //~ E0200 [host]
+  b.len()
+}
+
+@export
+pub fn e(n: U32) -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  let _ = m(n)
+  h(b) + k(n)
+}
+
+// S-1339, S-1385 (2): creating a Buf[F32] suppresses only that type's report.
+fn other_type(bytes: Buf[U8], n: U32) -> U32 uses {Alloc} {   //~ E0200 [host]
+  let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
+  bytes.len() + b.len()
+}
+
+@export
+pub fn mixed(n: U32) -> U32 uses {Alloc} {
+  let bytes: Buf[U8] = Buf.zeroed(n)   //~ E0200 [host]
+  other_type(bytes, n)
+}
