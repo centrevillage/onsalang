@@ -127,6 +127,7 @@ fix|E0020|remove the space|E0002	expected newline or `…`, found `…`
 fix|E0020|remove the space|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|take the `…` out|E0002	expected a pattern, found `…`
 fix|E0020|take the `…` out|E0011	`…` and `…` are not chained; parenthesize the inner one (§#.#)
+fix|E0020|write `…` before the name|E0002	expected a type, found integer literal
 fix|E0020|write `…`|E0002	expected `…` (parameter types are always written, P#), found `…`
 fix|E0020|write `…`|E0002	expected `…`, found `…`
 fix|E0020|write a doc comment `…`|E0004	this doc comment documents no declaration; `…` goes right before an item, a memb
