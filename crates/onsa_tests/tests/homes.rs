@@ -254,7 +254,7 @@ fn span(xs: Vec<Value>) -> Value {
     Value::Span(SpanRef { root: new_slot(Value::Array(ArrayData::Any(xs))), projs: vec![], start: 0, len })
 }
 
-// The two copies_* host inputs use U32 channels, a single block parameter
+// These host inputs use U32 channels, a single block parameter
 // or a sample input, and scalar arguments. Preserve state across blocks.
 fn records(it: &Interp, seq: &host::Seq) -> Vec<String> {
     let mut state = new_slot(Value::Unit);
@@ -313,10 +313,11 @@ fn records(it: &Interp, seq: &host::Seq) -> Vec<String> {
 fn host_and_prev_homes() {
     onsa_diag::stack::run(|| {
         let root = case::repo_root();
-        let (cases, errors) =
-            case::collect_files(&root, &|p| p.starts_with("tests/host/copies_") && p.ends_with("_c.onsa"));
+        let (cases, errors) = case::collect_files(&root, &|p| {
+            p.starts_with("tests/host/copies_") && p.ends_with("_c.onsa") || p == "tests/host/no_fill_c.onsa"
+        });
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(cases.len(), 2);
+        assert_eq!(cases.len(), 3);
         for c in cases {
             let setup = c.setup.unwrap();
             let mut loaded = onsa_driver::Loaded::from_input(setup.input).unwrap();
@@ -333,7 +334,52 @@ fn host_and_prev_homes() {
             let homes: usize = m.fns.iter().map(|f| f.homes.len()).sum();
             eprintln!("{}: {n} records, {homes} homes", c.name);
             assert!(n > 0 && homes > 0);
-            if c.name == "copies_fn_c" {
+            if c.name == "no_fill_c" {
+                let functions = m.fns.iter().filter(|f| !f.no_fill.is_empty()).count();
+                eprintln!("{}: {functions} no_fill functions", c.name);
+                assert!(functions > 0);
+                let named = |name| plain.fn_by_name(&format!("no_fill_c.{name}")).unwrap();
+                let marked = |name| {
+                    let f = m.fn_(named(name));
+                    f.no_fill.iter().map(|l| f.locals[l.0 as usize].name.as_str()).collect::<Vec<_>>()
+                };
+                assert_eq!(marked("tube"), ["r", "l"]);
+                assert_eq!(marked("joined"), ["a"]);
+                assert_eq!(marked("full"), ["flags", "unused"]);
+                assert_eq!(marked("step"), ["a"]);
+                assert!(marked("near").is_empty());
+                let tick = m.fn_(named("pipe.__tick"));
+                assert!(!tick.homes_of(local(tick, "next")).is_empty());
+
+                // The firmware hook never returns. The host driver reports
+                // its exit as an interrupted step, after the first good block.
+                let mut seq = setup.test.host.iter().find(|s| s.flow.is_some() && s.target == "host").unwrap().clone();
+                seq.target = "fw".into();
+                let out = onsa_driver::build_analyzed(&loaded, &a, "fw").unwrap();
+                let c = &out.unit.source;
+                // The delay itself is still filled on init and reset.
+                for dst in ["(*out)", "out->r", "out->l"] {
+                    assert!(!c.contains(&format!("{dst}.a[onsa__i]")));
+                }
+                assert!(c.contains("no_fill_c__step(&s->old,"));
+                assert!(c.contains(" flags;") && c.contains("(void)&unused;"));
+                let run = host::run_target("fw", &[&seq], &out);
+                assert!(
+                    matches!(&run.results[..], [host::SeqResult { outcome: host::Outcome::Failed(msg), .. }]
+                    if msg.starts_with("step 3 (process") && msg.contains("the reset hook was called")),
+                    "{run:?}"
+                );
+
+                let id = named("near");
+                let f = &mut m.fns[id.0 as usize];
+                f.no_fill = vec![local(f, "early")];
+                let bad = onsa_interp::with_homes(&m);
+                let read = || Interp::new(&bad).call(id, vec![Value::U32(0)]);
+                let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_err();
+                let bug = err.downcast::<onsa_diag::internal::InternalBug>().unwrap();
+                assert!(bug.span.is_some());
+                assert_eq!(bug.message, "a read of a place not yet written");
+            } else if c.name == "copies_fn_c" {
                 let seq = setup.test.host.iter().find(|s| s.fn_.as_deref() == Some("copies_fn_c.w_orig")).unwrap();
                 let want = records(&plain, seq);
                 let id = plain.fn_by_name(seq.fn_.as_ref().unwrap()).unwrap();

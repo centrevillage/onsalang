@@ -39,26 +39,30 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     // Only the projections have lvalues, even inside a choice.
                     return self.assign_to(("", e.ty, Some(&Place::Local(*l))), e);
                 }
+                // V-39 keeps the binding, but needs no initial store.
+                let init =
+                    (self.def.no_fill.binary_search(l).is_err() && !matches!(e.kind, ExprKind::Unset)).then_some(e);
+                let name;
                 if let [h] = homes {
-                    let (_, name) = self.place(&h.at)?;
+                    (_, name) = self.place(&h.at)?;
                     self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
-                    if !matches!(e.kind, ExprKind::Unset) {
+                    if let Some(e) = init {
                         self.store_in(*l, e)?;
                     }
-                    if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
+                } else if self.def.hoisted.contains(l) || Some(*l) == self.def.result_local() {
+                    return init.map_or(Ok(()), |e| self.store_in(*l, e));
+                } else {
+                    let ty = self.local_ty(*l);
+                    name = self.fresh_local(*l);
+                    self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
+                    self.declare(&name, ty, init)?;
+                }
+                if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
+                    if init.is_none() {
+                        self.line(&format!("(void)&{name};"));
+                    } else {
                         self.line(&void);
                     }
-                    return Ok(());
-                }
-                if self.def.hoisted.contains(l) || Some(*l) == self.def.result_local() {
-                    return self.store_in(*l, e);
-                }
-                let ty = self.local_ty(*l);
-                let name = self.fresh_local(*l);
-                self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
-                self.declare(&name, ty, e)?;
-                if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
-                    self.line(&void);
                 }
                 Ok(())
             }

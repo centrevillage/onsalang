@@ -37,6 +37,7 @@ fn func(name: &str, params: &[CTy], locals: &[CTy], stmts: Vec<StmtKind>, value:
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 

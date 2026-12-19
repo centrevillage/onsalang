@@ -565,6 +565,7 @@ fn a_cycle_of_what_lowering_makes_is_not_reported() {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     };
     let mut m = Module { fns: vec![generated], ..Module::default() };
     assert!(crate::rt_cycles::rt_cycles(&m, &a, &flat).is_empty());
@@ -600,6 +601,7 @@ fn verifier_rejects_bad_modules() {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     });
     let err = verify(&m).unwrap_err();
     assert!(err.message.contains("read before definition"), "{err}");
@@ -663,6 +665,7 @@ fn the_verifier_rejects_an_index_known_in_range_outside_the_sample_loop() {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     });
     let err = verify(&m).unwrap_err();
     assert!(err.message.contains("outside the sample loop") && err.fn_name == "other", "{err}");

@@ -45,6 +45,7 @@ fn def(name: &str, params: Vec<Param>, ret: CTy, locals: Vec<Local>, stmts: Vec<
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 

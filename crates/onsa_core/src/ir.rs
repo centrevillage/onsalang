@@ -423,6 +423,8 @@ pub struct FnDef {
     pub ret_local: Option<ResultLocal>,
     /// Resolved storage, ordered by (local, part). Empty before normalization.
     pub homes: Vec<Home>,
+    /// Array fills proved dead (V-39), in increasing local order.
+    pub no_fill: Vec<LocalId>,
     pub rt: bool,
     pub locals: Vec<Local>,
     /// `None`: declared only (`target` functions the backend provides).

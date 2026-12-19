@@ -51,6 +51,7 @@ fn f(name: &str, params: Vec<Param>, ret: CTy, locals: Vec<Local>, stmts: Vec<St
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 
@@ -1411,3 +1412,4 @@ pub flow g(p: F32 at block, c: F32 at init) -> F32 at sample { p * c }
 }
 
 mod homes;
+mod no_fill;

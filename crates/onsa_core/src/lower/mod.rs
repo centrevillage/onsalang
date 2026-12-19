@@ -526,11 +526,13 @@ fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, Lowe
 }
 
 pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
+    let mut tables = None;
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
         if module.form == Form::Normal {
             module.fns[i].homes.clear();
             module.fns[i].homes = homes::collect(module, &module.fns[i]);
+            module.fns[i].no_fill = crate::bounds::collect_no_fill(module, &module.fns[i], &mut tables);
         }
     }
     module.moves = moves::collect_except(module, init);
@@ -923,6 +925,7 @@ impl<'a> Lowerer<'a> {
             wrapper: false,
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         });
         self.made_by.insert(id, call);
         id

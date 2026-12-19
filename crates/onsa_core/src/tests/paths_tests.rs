@@ -73,6 +73,7 @@ fn aliases() -> Table {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     };
     table(&f, &Types::default())
 }
@@ -280,6 +281,7 @@ fn with_lets(lets: Vec<(&str, Expr)>) -> FnDef {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 

@@ -132,6 +132,7 @@ fn module(stmts: impl FnOnce(&mut Module) -> Vec<Stmt>, normal: bool) -> Module 
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     });
     m.form = if normal { crate::verify::Form::Normal } else { crate::verify::Form::Lowered };
     m.fill_all_facts();

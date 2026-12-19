@@ -11,6 +11,7 @@ pub struct FnDef {
     hoisted: Vec<LocalId>,                // 記憶域を関数の高さに置く局所変数（R-481。下の注）
     env: u32,                             // 組（`Closure`）の環境から受ける最後の引数の数（捕捉ごとに借用の引数一つ）。0 は組で呼ばない関数
     homes: Vec<Home>,                     // Home { local, part: Option<u32>, at: Place }。局所変数かタプルの欄の記憶域（V-38）
+    no_fill: Vec<LocalId>,                // 読む前に全要素を書くため初期化を省ける配列（V-39）
     ret_local: Option<ResultLocal>,       // 本体を持つ sret の関数の返り値の置き場所の局所変数と作られ方 Let|Fields|Unnamed（V-14、`lower::result`）
 }
 pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),  // Assign は場所の添字を基から各段の検査まで順に評価し、値を評価してから書く（§3.5）
@@ -60,7 +61,8 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 - `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。
   スコープ（`IfExpr`・`Switch` の腕と、`If`・`While`・`ForRange` のブロック）の外へ出る値（腕の値と、外の場所への代入）が届くビューの根のうち、そのスコープが宣言した局所変数と、`Let` のスコープの外の `Drop` の根（腕の一時、W8-04）と、`Closure` が番地で捕捉する局所変数のうちスコープの中で `Let` したもの（組が外へ出るかを見ない。W8-09）を、`LocalId` の昇順で並べる。
   ブロック式は中の局所変数の寿命を閉じない。`Let` は腕の中のままで、バックエンドは記憶域を関数の頭に置き、`Let` を代入にする。判定は `lower/storage.rs` の一か所で、降下の `fold` の後に関数ごとに一度行う。
-- 正規化した関数の `homes` は、`lower/homes.rs` が `hoisted` を決めた後に、同じブロックの中で写しを省ける局所変数について記録する（V-38）。定数の評価で区間や本体が変わった後と bulk の分割の後にも、`hoisted`・`moves` とともに作り直す。
+- 正規化した関数の `homes` は、`lower/homes.rs` が `hoisted` を決めた後に、同じブロックの中で写しを省ける局所変数について記録する（V-38）。その後に `bounds::no_fill` が配列の初期化を省ける局所変数を記録する（V-39）。
+  定数の評価で区間や本体が変わった後と bulk の分割の後にも、両方を `hoisted`・`moves` とともに作り直す。
   ビューを含む根と局所変数は除く。引数の場所では `inout` に書け、借用の場所と、`ForRange`・`Build` の変数を添字にした `Known` の場所は読むだけにする。
   全ての末尾がタプルのリテラルで射影でしか読まない局所変数には、欄ごとに `Home.part` を記録できる。C では重ねなかった欄だけを宣言する。
 - 範囲の内と示せる配列の添字を `Known` にするのは区間の段（`bounds/`）の一か所で、`fold` の直後と、正規化（`fold_normal`）の後に関数ごとに行う（§9.2、S-1264。`LowerOptions::skip_normalize` では前の回だけ）。
@@ -90,12 +92,12 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   作った名前と、事実を持つ局所変数への書き込みを足さず、評価順と型を保つ。
   子の節点の形を見る規則は、合流（値が panic の腕と抜ける腕を数えない）、返り値の表（本体が文を持たず値がリテラルか定数）、定数の表の要素（添字の鎖の基が定数か、表を名付けた局所変数。正規化が名付けた行は (1) が覆う）、`for` の端（V-24）に限る。
   値を出す腕が全て消える合流と、要素が 0 個の `Build` は、ソースから作られない。
-  その後に正規化の段（`crates/onsa_core/src/order/`、`order::normalize`）、`result`・`storage`・`homes`・`moves` の順に関数ごとに一度ずつ行う。
+  その後に正規化の段（`crates/onsa_core/src/order/`、`order::normalize`）、`result`・`storage`・`homes`・`no_fill`・`moves` の順に関数ごとに一度ずつ行う。
   正規化の後には `fold` をもう一度当て、正規化が作った形のうち畳んでも文が残らないもの（効果の無い被演算子の比較、文の自己代入、空の `for`）を畳む（R-540、S-288）。文の自己代入は Core の畳みが消し、腕とブロックの値が代入先そのものの形は C の後端が書かない（R-539）。
 - `Prim` は `std.math` の `target` 宣言と組込みのメンバ（`trunc_sat_from`、`to_bits`、`Span.len` など）。`Prim` の一覧は `onsa_sema::prim` に置き（`onsa_core::prim` が再輸出する）、各バックエンドはこの一覧に対して対応表（`supports`）を持つ（表の欠けはテストで検出、`design/06-placement.md` の「`Prim` の表」の行）。
 - `verify(Module)` は、常に（release も）段の境目ごとに走らせる（降下と正規化の後、ターゲットの pass の後）。失敗は内部エラー（終了コード 101、診断コード無し。S-67）で、破った規則の番号、関数名、Core の位置を報告し、その関数の Core のダンプを不具合の報告用に残す（レビュー R-82）。検証器は D-15 に従い、Core の構造から性質を確かめる。
   規則は次の一覧で全てである。規則ごとに、その規則だけを破った Core を手で作って検証器が拒むことを確かめる否定のテストを置く。Core の形を変えるときは、一覧・検証器・テストを一緒に直す。
-  V-09・V-10・V-24・V-30・V-38 と V-13 の代入の分は、正規化した Core にだけ当てる。Core は自分の形（`Module::form`: 降下の後は `Lowered`、正規化の後は `Normal`）を持ち、段の境目の検証（定数の段を含む）はその形で行う（W8-03 C4a、2026-11-30）。正規化を外した Core（差分テストの `LowerOptions::skip_normalize`）は `Lowered` のまま。
+  V-09・V-10・V-24・V-30・V-38・V-39 と V-13 の代入の分は、正規化した Core にだけ当てる。Core は自分の形（`Module::form`: 降下の後は `Lowered`、正規化の後は `Normal`）を持ち、段の境目の検証（定数の段を含む）はその形で行う（W8-03 C4a、2026-11-30）。正規化を外した Core（差分テストの `LowerOptions::skip_normalize`）は `Lowered` のまま。
   正規化は全ての関数を書き終える。受け持てない Core（名付けの型が引けない場所、場所でも視点でもない `inout` を取る、平らにしていない子のブロック）は `order::Halt` で内部エラー（`LowerFailure::Order`、終了コード 101）とする。
 
 | 番号 | 規則 | 出典 |
@@ -138,6 +140,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-36 | `Build { var, n, body }` の型は `[T; n]`（`n` は配列の長さ）で本体の値の型は `T`。`var` は `U32` の `LocalKind::Value` の局所変数で、引数でなく、`hoisted` に無く、この `Build` だけが定め（`Let`・他の `Build`・`ForRange` の変数でない）、本体の中でだけ使う（V-04）。本体は値を持つか全ての道が発散する。本体から外へ出る文が無い（`Return`、`Build` かその外の輪を的にする `Break`・`Continue`、外の `Exits` への `Leave`）。宛先の位置にだけある（V-09）。オーダーは本体の歩きに相乗り | R-92、W8-07 |
 | V-37 | 引数の区間の記録（`FlowFns::ranges`: flow のイベントの段の関数の、囲む `par~` の変数の引数ごとの最初の値と複製の数）を持つのは、その flow の events の関数でホストが呼ばない（`FlowFns::entries` に無い）ものの、`U32` の値の引数だけ。その関数の全ての名前の呼び出しで（値の呼び出しは見ない）、その引数の実引数は区間の段と同じ関数（`Env::interval`）で記録の区間の内と示せる。区間の段は、本体が書かないその引数を入口で記録の区間とみなす。オーダーは呼び出しごとに O(引数) | S-1298、W8-19 |
 | V-38 | `homes` は正規化後にだけあり、局所変数と欄の順で重複しない。Copy の集成体の局所変数かタプルの欄を、同じ型で見える場所（返り値の置き場所も含む）に重ねる。読みはその場所の別名として V-21 で検査する。写しでない `Let` から同じブロックでの書き戻しまでだけ書け、その間は元の場所を使わず、ブロックを抜けない。同じブロックの返り値の局所の `Let`（`ResultBy::Let`）も、全ての末尾が同じ記憶域の読み（欄ならリテラルの同じ欄の要素がその読み）のとき、書き戻しに数える。重ねた先で呼び出しの `inout` と出力は他の番地渡し・ビュー・捕捉と重ならず、構築は自分への写しを除いて V-13 を満たす | W10-09 |
+| V-39 | `no_fill` は正規化した本体のある関数にだけあり、範囲内の局所番号の昇順で重複しない。引数でも他の局所の `Home.at` の根でもない値の局所で、本体直下の一度だけの `Let` が、数か真偽のリテラルの `Repeat` で正の長さの配列を作る。初めて読む前の全域の書きを `bounds::no_fill` で示し直せる。記録のない局所は初期化を残す | W10-10 |
 
 正規形の R3（評価順に並べる）と R4（条件の内側に出す）の順は、Core から元の順序が分からないので検証器では確かめない（V-30 は R3 のうち代入の値と場所の重なりだけを見る）。
 評価順の期待値付きテスト（§3.5 の oracle の生成器 `tools/evalorder.py` の事例と、C の `[[test.host]]` の `panic_message`・`panic_line`）と、正規化の前後の Core を解釈器で走らせて記録を比べる差分テスト（`onsa_tests` の `normalized.rs` と `tests/interp.rs`。インタプリタと C の差分テストは同じ正規化の後の Core を読むので、正規化の誤りを見ない）で押さえる（R-81）。

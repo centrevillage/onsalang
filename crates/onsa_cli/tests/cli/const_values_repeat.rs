@@ -187,6 +187,7 @@ fn the_expressions_of_a_function_body_keep_their_text() {
         body_of("make4"),
         [
             "fn m.make4() -> [U32; 4] sret a {",
+            "  no_fill a",
             "  let a: [U32; 4] = [0:U32; 4]",
             "  for i in 0:U32..4:U32 {",
             "    a[known i] = 6:U32",

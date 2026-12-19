@@ -85,6 +85,7 @@ fn eval(e: Expr) -> Result<Value, Panic> {
             hoisted: Vec::new(),
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         }],
         ..Default::default()
     };
@@ -345,6 +346,7 @@ fn recursive_fn(name: &str, zero: Expr, deeper: Expr, extra: Vec<CTy>) -> FnDef 
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 
@@ -915,6 +917,7 @@ fn values_of_the_wrong_type_are_internal_errors() {
             hoisted: Vec::new(),
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         }],
         ..Default::default()
     };
@@ -948,6 +951,7 @@ fn an_internal_failure_is_not_a_panic() {
             hoisted: Vec::new(),
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         }],
         ..Default::default()
     };
@@ -990,6 +994,7 @@ fn index_out_of_range(bounds: Bounds, of_local: bool) -> Module {
             hoisted: Vec::new(),
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         }],
         ..Default::default()
     }
@@ -1051,6 +1056,7 @@ fn a_call_of_a_function_without_a_body_is_an_internal_error() {
             hoisted: Vec::new(),
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         }],
         ..Default::default()
     };
@@ -1087,6 +1093,7 @@ fn an_unimplemented_std_function_is_unsupported() {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     };
     let mut m = Module {
         tys: tys(),
@@ -1227,6 +1234,7 @@ fn a_panic_carries_its_origin() {
             hoisted: Vec::new(),
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         });
         let p = panic_of(Interp::new(&m).call(FnId(0), Vec::new()).unwrap_err());
         assert_eq!((p.message.as_str(), p.origin), ("boom", origin));
@@ -1325,6 +1333,7 @@ fn jumps(jump: StmtKind, in_head: bool, outer: bool) -> u32 {
             hoisted: Vec::new(),
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         }],
         ..Default::default()
     };
@@ -1377,6 +1386,7 @@ fn eval_with(locals: Vec<Local>, stmts: Vec<Stmt>, e: Expr) -> Result<Value, Pan
         hoisted: vec![],
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     };
     let m = Module { tys, fns: vec![f], ..Default::default() };
     Interp::new(&m).call(FnId(0), Vec::new()).map_err(panic_of)

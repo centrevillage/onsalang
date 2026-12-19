@@ -476,10 +476,13 @@ impl<'a> Dumper<'a> {
         };
         self.out.push_str(" {");
         self.indent += 1;
-        if !f.hoisted.is_empty() {
+        for (label, locals) in [("hoisted ", &f.hoisted), ("no_fill ", &f.no_fill)] {
+            if locals.is_empty() {
+                continue;
+            }
             self.nl();
-            self.out.push_str("hoisted ");
-            for (i, l) in f.hoisted.iter().enumerate() {
+            self.out.push_str(label);
+            for (i, l) in locals.iter().enumerate() {
                 self.out.push_str(if i > 0 { ", " } else { "" });
                 self.local(*l);
             }

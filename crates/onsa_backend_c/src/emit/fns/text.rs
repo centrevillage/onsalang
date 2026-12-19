@@ -15,7 +15,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// The value of `e` in a new temporary, declared as a `let` is.
     pub(super) fn named(&mut self, e: &Expr) -> R<String> {
         let (t, _) = self.temp(e.ty);
-        self.declare(&t, e.ty, e)?;
+        self.declare(&t, e.ty, Some(e))?;
         Ok(t)
     }
 

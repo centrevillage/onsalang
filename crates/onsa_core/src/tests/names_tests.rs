@@ -306,6 +306,7 @@ fn unit_fn(name: &str) -> FnDef {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 

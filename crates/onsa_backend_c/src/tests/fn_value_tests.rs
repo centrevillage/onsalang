@@ -36,6 +36,7 @@ fn func(name: &str, params: Vec<(Mode, CTy)>, ret: CTy, locals: Vec<Local>, body
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 

@@ -12,6 +12,17 @@ use std::collections::HashMap;
 /// For use with Interp::new only, after verification and constant evaluation.
 pub fn with_homes(m: &Module) -> Module {
     let mut out = m.clone();
+    // Replace the top-level fills (V-39) before binding aliases, so
+    // even a reused slot starts with every element unset.
+    for f in out.fns.iter_mut().filter(|f| !f.no_fill.is_empty()) {
+        for s in &mut f.body.as_mut().unwrap().stmts {
+            if let StmtKind::Let(l, e) = &mut s.kind
+                && f.no_fill.binary_search(l).is_ok()
+            {
+                e.kind = ExprKind::Unset;
+            }
+        }
+    }
     for f in out.fns.iter_mut().filter(|f| !f.homes.is_empty()) {
         let mut split = HashMap::new();
         for h in &f.homes {

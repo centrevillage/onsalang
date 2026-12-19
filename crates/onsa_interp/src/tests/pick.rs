@@ -118,6 +118,7 @@ fn module(stmts: Vec<Stmt>, value: Expr) -> Module {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     });
     m.fill_all_facts();
     m

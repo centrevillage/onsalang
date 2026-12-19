@@ -76,6 +76,7 @@ fn run_exits(make: impl FnOnce(&mut Types) -> (Vec<Local>, Block), c: bool) -> u
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     };
     m.fns.push(f);
     m.fill_all_facts();

@@ -8,14 +8,14 @@ use super::*;
 pub(super) type Dest<'d> = (&'d str, CTy, Option<&'d Place>);
 
 impl<'a, 'm> FnEmitter<'a, 'm> {
-    /// `T name = e;` or `T name;` followed by construction in place, or of
-    /// an `Unset`, alone (V-27: it is written before it is read).
-    pub(super) fn declare(&mut self, name: &str, ty: CTy, e: &Expr) -> R<()> {
+    /// `T name = e;` or `T name;` followed by construction in place, or
+    /// just the declaration for an omitted initializer (V-27, V-39).
+    pub(super) fn declare(&mut self, name: &str, ty: CTy, init: Option<&Expr>) -> R<()> {
         let tn = self.cx.names.name(ty);
-        if let ExprKind::Unset = e.kind {
+        let Some(e) = init else {
             self.line(&format!("{tn} {name};"));
             return Ok(());
-        }
+        };
         if let Some(set) = self.apart(e) {
             return self.build_new(name, ty, e, &set);
         }

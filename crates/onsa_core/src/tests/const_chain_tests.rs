@@ -127,6 +127,7 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
             hoisted,
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         });
     }
     crate::lower::result::place(&mut m);

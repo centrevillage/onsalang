@@ -31,6 +31,7 @@
 | 状態の欄を推さず V-26 が拒む形 | `bounds::Env::unbounded` 一つ（`inout` の引数、書く別名と `Pick` の選択肢が名付ける欄）。区間の段の前の回の推しと検証器の V-26 が読む | W8-20 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
 | 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。§12.7 の保証（NRVO）は `lower/result.rs`（`FnDef.ret_local`、V-14）が決める。保証の外は `lower/homes.rs` が `ret_local` を読むだけで、重ねる場所を `FnDef.homes`（V-38）に記録する。状態の欄とタプルの欄にも同じ規則を使う。両方を `lower/moves.rs`・C の後端・dump・検証器が読む。解釈器は差分試験の `with_homes` でだけ `homes` を別名として読む | R-80 (2)、R-81、W10-09 |
+| 読む前に全要素を書く配列 | Core の `bounds::no_fill`（`FnDef.no_fill`、V-39）。`Known` の直接の要素代入を先頭から連続する範囲に足す。端が確定した `..<` の書きは反復後に足す（§3.5、V-24・V-28）。全域を埋める前の書きの基以外の使用や分岐、途中の脱出で打ち切る。C の後端は記録のある `Let` の初期化だけを省く。解釈器は本体の `Repeat` をそのまま評価し（§12.5）、差分試験の `with_homes` でだけ `Unset` に替える | W10-10 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
 | 到達と `walk` | Core の `reach` | R-80 (3) |
 | Core の項目の名前（型・関数・定数の表の名前） | 項目の経路は `Lowerer::qual_name`、名前に入る型は `onsa_core::mangle`（`names.rs`、接頭の符号）、具体化の名前は `Lowerer::instance_name`、生成した部分の区切り `__` は `names::GEN` の一か所（W8-18 C3a）。処理系が作る区切りは `__` で始める（flow の `lower/flow/mod.rs::generated_name`、無名関数の `__fn_<k>`、`__eq`・`__ord`・`__drop`、包みの `__ctor`・`__prim`・`__value`・`__default`）。一意は検証器の V-33 | R-48、W8-11 |

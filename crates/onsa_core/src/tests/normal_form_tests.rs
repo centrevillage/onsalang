@@ -458,6 +458,7 @@ fn a_core_of_the_depth_limit_is_verified_in_the_normal_form() {
             hoisted,
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         });
         m.fill_all_facts();
         let r = (verify(&m), verify_form(&m, Form::Normal), normal_errors(&m).len());
@@ -502,6 +503,7 @@ fn shows(shown: Vec<Expr>) -> Module {
         hoisted,
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     });
     m.fill_all_facts();
     m
@@ -905,6 +907,7 @@ fn a_deep_index_and_deep_forms_are_verified_in_the_normal_form() {
             hoisted,
             ret_local: None,
             homes: Vec::new(),
+            no_fill: Vec::new(),
         });
         forms.fill_all_facts();
         let forms_r = (verify(&forms), normal_errors(&forms).len());

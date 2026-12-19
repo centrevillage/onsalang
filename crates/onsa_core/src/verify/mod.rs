@@ -34,7 +34,7 @@ mod values;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39,
 }
 
 impl fmt::Display for Rule {
@@ -203,6 +203,14 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         }
     }
     for (i, (f, &process)) in m.fns.iter().zip(&process).enumerate() {
+        if !f.no_fill.is_empty() && (form != Form::Normal || f.body.is_none()) {
+            return Err(VerifyError {
+                rule: Rule::V39,
+                fn_name: f.name.clone(),
+                span: Some(f.span),
+                message: "no_fill requires a normalized body".into(),
+            });
+        }
         let Some(body) = &f.body else { continue };
         let aliases = crate::alias::with_views(f, &m.tys, &|t| m.facts(t).views);
         let aliased = aliased::Aliased::of(f, &aliases);
@@ -254,6 +262,16 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         walked?;
         v.owned_exit()?;
         v.home_exit()?;
+        if !f.no_fill.is_empty() {
+            // A subsequence: omissions are safe. This also checks order,
+            // uniqueness and range without indexing by an unchecked id.
+            let mut proved = crate::bounds::no_fill(f, body, &tables).into_iter();
+            for &l in &f.no_fill {
+                if !proved.any(|p| p == l) {
+                    return Err(v.err(Rule::V39, format!("invalid or out-of-order no_fill local {}", l.0)));
+                }
+            }
+        }
         if let Some(fl) = inits[i] {
             v.init_sets(fl, f, body)?;
         }

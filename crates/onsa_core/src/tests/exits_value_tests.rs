@@ -96,6 +96,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     };
     let mut m = Module { tys, fns: vec![f], ..Module::default() };
     m.fill_all_facts();

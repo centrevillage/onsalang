@@ -62,6 +62,7 @@
 
 mod facts;
 mod mark;
+mod no_fill;
 mod states;
 mod tables;
 
@@ -88,6 +89,9 @@ const HERE: Q<'static> = Some(&[]);
 
 pub(crate) use mark::fixed;
 pub use mark::module;
+#[cfg(test)]
+pub(crate) use no_fill::VISITS;
+pub(crate) use no_fill::{collect_no_fill, no_fill};
 pub use states::Unbounded;
 use tables::Atom;
 pub use tables::{Tables, const_int, tables};

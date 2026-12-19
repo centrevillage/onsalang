@@ -62,6 +62,7 @@ fn fn_def(name: &str, params: usize, locals: Vec<Local>, env: u32, body: Block) 
         hoisted: Vec::new(),
         ret_local: None,
         homes: Vec::new(),
+        no_fill: Vec::new(),
     }
 }
 
