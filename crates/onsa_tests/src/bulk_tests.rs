@@ -61,6 +61,7 @@ fn module(bad: Option<Rule>) -> Module {
         locals: vec![Local::value("p", ty), Local::value("s", state), Local::value("i", U)],
         body: Some(Block { stmts, value: Some(Box::new(value)) }),
         fp_relaxed: false, test: None, hoisted: vec![], ret_local: None,
+        homes: Vec::new(),
     };
     let mut child = make("init", bulk, init, take());
     child.ret_local = Some(ResultLocal { local: r, by: ResultBy::Fields });

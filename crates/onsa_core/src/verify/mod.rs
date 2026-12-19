@@ -14,6 +14,7 @@ mod aliased;
 mod build;
 pub(crate) mod depth;
 mod flow;
+mod homes;
 mod ids;
 mod init;
 mod normal;
@@ -33,7 +34,7 @@ mod values;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38,
 }
 
 impl fmt::Display for Rule {
@@ -146,6 +147,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             visible: Vec::new(),
             aliases: &none,
             aliased: aliased::Aliased::default(),
+            homes: homes::Homes::default(),
             owned: owned::Owned::default(),
             normal: normal::Normal::default(),
             undo: Vec::new(),
@@ -212,6 +214,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             visible: vec![false; f.locals.len()],
             aliases: &aliases,
             aliased,
+            homes: homes::Homes::default(),
             owned,
             normal: normal::Normal::new(form == Form::Normal, found.is_some(), f, m),
             undo: Vec::new(),
@@ -240,6 +243,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         }
         v.owned_start()?;
         v.result(f, body)?;
+        v.home_start(f, body)?;
         // `onsa test` calls a test with nothing and keeps no value (§11.8).
         if f.test.is_some() && (!f.params.is_empty() || f.ret != Types::UNIT) {
             return Err(v.err(Rule::V01, "a test function with parameters or a value"));
@@ -249,6 +253,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         found.as_deref_mut().into_iter().for_each(|all| all.append(v.normal.found.as_mut().expect("collected")));
         walked?;
         v.owned_exit()?;
+        v.home_exit()?;
         if let Some(fl) = inits[i] {
             v.init_sets(fl, f, body)?;
         }
@@ -302,6 +307,7 @@ struct V<'a> {
     aliases: &'a crate::alias::Table,
     /// Whether the aliases may be used where a node is (V-21).
     aliased: aliased::Aliased,
+    homes: homes::Homes,
     /// The states the owned locals may be in where a node is (V-11).
     owned: owned::Owned,
     /// The trees of the normal form and what is written in them (`normal.rs`).

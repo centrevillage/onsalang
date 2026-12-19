@@ -145,6 +145,7 @@ fn the_place_of_an_element_of_a_tuple_has_its_type() {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     };
     let m = Module { fns: vec![f], ..module(tys, Vec::new()) };
     let opts = EmitOptions { prefix: Some("t_".into()), ..Default::default() };

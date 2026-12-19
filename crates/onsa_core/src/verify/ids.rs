@@ -76,6 +76,19 @@ pub(super) fn table(m: &Module) -> R<()> {
         let local = |l: LocalId| l.0 as usize >= f.locals.len();
         let params = f.params.iter().any(|p| local(p.local)).then(|| "parameter local out of range".to_string());
         let hoisted = f.hoisted.iter().find(|&&h| local(h)).map(|h| format!("hoisted local {} out of range", h.0));
+        for h in &f.homes {
+            if local(h.local) || local(h.at.root()) {
+                return fail(&f.name, Some(f.span), "home local out of range".into());
+            }
+            if f.body.is_none() {
+                return Err(VerifyError {
+                    rule: Rule::V38,
+                    fn_name: f.name.clone(),
+                    span: Some(f.span),
+                    message: "home without body".into(),
+                });
+            }
+        }
         let ret = f.result_local().filter(|&r| local(r)).map(|r| format!("result local {} out of range", r.0));
         if let Some(e) = out(n, tys).or(params).or(hoisted).or(ret) {
             return fail(&f.name, Some(f.span), e);

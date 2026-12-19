@@ -128,7 +128,7 @@ pub fn with_views(f: &FnDef, tys: &Types, views: &dyn Fn(CTy) -> bool) -> Table 
         t.record(s, view.0, view.1);
     }
     let mut t = Table::default();
-    let any = f.locals.iter().any(|l| !l.kind.holds_value() || views(l.ty));
+    let any = !f.homes.is_empty() || f.locals.iter().any(|l| !l.kind.holds_value() || views(l.ty));
     if let Some(b) = f.body.as_ref().filter(|_| any) {
         t.3 = vec![0; f.locals.len()];
         child(&mut t, Child::Block(b, Scope::Opens, Eval::Always), (tys, views));

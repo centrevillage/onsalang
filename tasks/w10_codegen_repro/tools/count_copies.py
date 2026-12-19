@@ -5,7 +5,8 @@ from pathlib import Path
 import re
 import sys
 
-BASE = {'repro__cycle_osc____tick': 5, 'tract__pipe____tick': 3, 'tract__tract_step': 1}
+BASE = {'repro__cycle_osc____tick': 5, 'tract__pipe____tick': 3, 'tract__tract_step': 1,
+        'tract__pipe1____tick': 2, 'tract__pipe2____tick': 2, 'tract__tract_step2': 1, 'tract__small____tick': 3}
 PLACE = r'(?:\w+|\(\*\w+\))(?:(?:->|\.)\w+(?:\[[^]]+\])?)*'
 ASSIGN = re.compile(r'(?<![<>=!])=(?!=)')
 SCALARS = {'float', 'bool', 'uint32_t'}

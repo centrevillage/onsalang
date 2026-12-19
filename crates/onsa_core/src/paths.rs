@@ -257,17 +257,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
     for e in ends {
         match &e.kind {
             ExprKind::Call { args, .. } | ExprKind::Prim { args, .. } => {
-                let callee = match &e.kind {
-                    ExprKind::Call { callee: Callee::Value(x), .. } if views(x.ty) => Some(&**x),
-                    _ => None,
-                };
-                let by_ref = args.iter().filter(|a| views(a.expr.ty) || a.mode.by_address(tys, a.expr.ty));
-                for x in callee.into_iter().chain(by_ref.map(|a| &a.expr)) {
-                    match whole(x) {
-                        Some((p, _)) => Path::of_place(t, p).into_iter().for_each(|p| resolved(t, p, f)),
-                        None => _ = tails(t, x, &mut Vec::new(), tys, views, f),
-                    }
-                }
+                addressed(t, e, args, tys, views, &mut |_, _, p| f(p));
             }
             ExprKind::Struct { .. }
             | ExprKind::Event { .. }
@@ -291,6 +281,29 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
             ExprKind::EventRead(..) => {}
             ExprKind::Tag(_) | ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::RefOf(_) | ExprKind::Panic { .. } => {}
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. } | ExprKind::Block(_) => {}
+        }
+    }
+}
+
+/// The places passed by address, including views and captures (V-13, V-38).
+pub(crate) fn addressed(
+    t: &Table,
+    e: &Expr,
+    args: &[crate::ir::Arg],
+    tys: &Types,
+    views: &dyn Fn(CTy) -> bool,
+    each: &mut dyn FnMut(&Expr, Mode, Option<Path>),
+) {
+    let callee = match &e.kind {
+        ExprKind::Call { callee: Callee::Value(x), .. } if views(x.ty) => Some(&**x),
+        _ => None,
+    };
+    let by_ref = args.iter().filter(|a| views(a.expr.ty) || a.mode.by_address(tys, a.expr.ty));
+    for (x, mode) in callee.into_iter().map(|x| (x, Mode::Borrow)).chain(by_ref.map(|a| (&a.expr, a.mode))) {
+        let f = &mut |p| each(x, mode, p);
+        match whole(x) {
+            Some((p, _)) => Path::of_place(t, p).into_iter().for_each(|p| resolved(t, p, f)),
+            None => _ = tails(t, x, &mut Vec::new(), tys, views, f),
         }
     }
 }

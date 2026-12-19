@@ -161,6 +161,9 @@ impl<'a> V<'a> {
     /// one of no owned local) leaves out each event of it, or none.
     fn event(&mut self, e: Event) -> R<()> {
         self.reach.step(e);
+        if let Event::Jump(j) = e {
+            self.home_jump(Some(j), self.reach.exits.len())?;
+        }
         self.alias_event(e)?;
         self.owned_event(e)
     }
@@ -196,6 +199,9 @@ impl<'a> V<'a> {
     /// end of an arm of an `Exits` when it is (`V::end`) and has no value.
     pub(super) fn block(&mut self, b: &'a Block, dest: bool) -> R<()> {
         let (mut r, end, mut n) = (Ok(()), std::mem::take(&mut self.end), b.stmts.len());
+        if self.homes.on() {
+            self.homes.blocks.push((self.reach.depth(), self.reach.exits.len(), 0));
+        }
         block_children(b, Role::Read, &mut |p| {
             if r.is_ok() {
                 r = match p {
@@ -214,6 +220,9 @@ impl<'a> V<'a> {
                 }
             }
         });
+        if self.homes.blocks.pop().is_some_and(|b| b.2 > 0) && r.is_ok() {
+            return Err(self.err(Rule::V38, "block exit with open home window"));
+        }
         r
     }
 
@@ -221,6 +230,7 @@ impl<'a> V<'a> {
     /// but in its parts. `pair`: `s` is the `Drop` of an overwrite (V-11).
     pub(super) fn stmt(&mut self, s: &'a Stmt, pair: bool) -> R<()> {
         let outer = self.at.replace(s.span);
+        self.home_stmt(s)?;
         let (var, begun) = (self.env.variable(Of::Stmt(s)), self.stmt_begin(s));
         // V-04: a `hoisted` local is dropped if live out of the scope of its
         // `let` too (W8-04 U4-2, a temporary of an arm), nor read nor written there.
@@ -243,6 +253,7 @@ impl<'a> V<'a> {
         let way = match s.kind.way() {
             None => None,
             Some(Way::Return) => {
+                self.home_jump(None, 0)?;
                 self.owned_exit()?;
                 Some(Event::Stop)
             }
@@ -264,10 +275,14 @@ impl<'a> V<'a> {
             self.alias_chain(|t| Some(Path::of_place(t, p)));
             self.alias_used(p.root(), true)?;
         }
-        if let Some(p) = stmt_written(s) {
+        // With homes each assignment tail records its non-copy writes.
+        if let Some(p) = stmt_written(s)
+            && !(self.homes.on() && matches!(s.kind, StmtKind::Assign(..)))
+        {
             self.alias_assigned(p)?;
         }
         if let StmtKind::Let(l, e) = &s.kind {
+            self.home_let(*l)?;
             self.unwritten(*l)?;
             self.define(*l, false)?;
             self.lets[l.0 as usize] = Some(self.opens);
@@ -316,8 +331,10 @@ impl<'a> V<'a> {
         if let Some(p) = expr_written(e) {
             self.alias_moved(e, p)?;
         }
+        self.home_call(e)?;
         self.alias_call(e);
         self.alias_written(mark)?;
+        self.home_tail(e)?;
         self.at = outer;
         Ok(())
     }

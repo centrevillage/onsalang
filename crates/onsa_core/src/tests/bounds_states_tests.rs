@@ -114,6 +114,7 @@ fn h(m: &mut Module, mode: Mode, ty: CTy) -> FnId {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     });
     FnId(m.fns.len() as u32 - 1)
 }

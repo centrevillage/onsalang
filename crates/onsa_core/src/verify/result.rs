@@ -34,7 +34,9 @@ impl V<'_> {
                 }
                 (ResultBy::Let, false, None) => "made by a `let` the body does not have",
                 (ResultBy::Fields, true, None) => "made field by field, and by a `let`",
-                (ResultBy::Unnamed, ..) if found.named => "named by the body, and made by none",
+                (ResultBy::Unnamed, ..) if found.named => {
+                    "named by the body, and made by none (only homes may name it)"
+                }
                 (ResultBy::Let, true, None) | (ResultBy::Fields, false, None) | (ResultBy::Unnamed, ..) => {
                     return Ok(());
                 }

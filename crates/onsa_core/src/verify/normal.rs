@@ -241,6 +241,10 @@ impl<'a> V<'a> {
                 self.fail(Rule::V30, None, msg)?;
             }
         }
+        // V-38 checks each tail with its resolved destination, omitting copies.
+        if self.homes.on() {
+            return Ok(());
+        }
         let (to, mut meets) = (Path::of_place(self.aliases, p), false);
         paths::built_reads(self.aliases, e, &self.m.tys, &views, &mut |r| {
             meets |= to.iter().any(|to| paths::meets(r.as_ref(), Some(to)))

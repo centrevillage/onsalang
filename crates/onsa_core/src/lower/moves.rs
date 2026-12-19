@@ -105,7 +105,12 @@ impl Cx<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        let local;
         let dest = match &s.kind {
+            StmtKind::Let(l, _) => {
+                local = Place::Local(*l);
+                Some(&local)
+            }
             StmtKind::Assign(p, _) => Some(p),
             StmtKind::Return(_) => self.ret,
             _ => None,
@@ -123,7 +128,7 @@ impl Cx<'_> {
     fn site(&mut self, e: &Expr, role: Role, dest: Option<&Place>) {
         let mut tails = Vec::new();
         tails_of(e, &mut |v| tails.push(v));
-        let itself = |v: &&Expr| dest.zip(v.read_place()).is_some_and(|(p, q)| p.same_path(&q));
+        let itself = |v: &&Expr| dest.is_some_and(|p| self.m.fns[self.f.0 as usize].same_storage(p, v));
         let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
         let Some(one) = tails.iter().find_map(|v| self.copied(v)) else { return };
         let kind = match role {

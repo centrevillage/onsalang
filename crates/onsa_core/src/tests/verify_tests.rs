@@ -50,6 +50,7 @@ fn f(name: &str, params: Vec<Param>, ret: CTy, locals: Vec<Local>, stmts: Vec<St
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     }
 }
 
@@ -1408,3 +1409,5 @@ pub flow g(p: F32 at block, c: F32 at init) -> F32 at sample { p * c }
     reject(&|m| m.fns[g.init.0 as usize].params[0].ty = Types::U32);
     reject(&|m| m.flows[0].fns.params_default = Some(f.init));
 }
+
+mod homes;

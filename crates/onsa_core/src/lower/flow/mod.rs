@@ -904,6 +904,7 @@ fn push_fn(lw: &mut Lowerer, name: String, rt: bool, span: Span) -> FnId {
         env: 0,
         wrapper: false,
         ret_local: None,
+        homes: Vec::new(),
     });
     id
 }

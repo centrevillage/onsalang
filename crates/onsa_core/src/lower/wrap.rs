@@ -86,6 +86,7 @@ impl Lowerer<'_> {
             env: 0,
             wrapper: true,
             ret_local: None,
+            homes: Vec::new(),
         });
         self.wrappers.insert(key, id);
         Ok(id)

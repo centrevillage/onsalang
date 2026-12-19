@@ -99,6 +99,7 @@ struct Dumper<'a> {
     indent: usize,
     defs: Option<&'a [onsa_sema::Def]>,
     locals: &'a [Local],
+    def: Option<&'a FnDef>,
     /// The names of more than one of `locals`, made once for the function (R-498).
     dups: HashSet<&'a str>,
     /// The id of the type whose part is being written: a part is before it.
@@ -107,7 +108,16 @@ struct Dumper<'a> {
 
 impl<'a> Dumper<'a> {
     fn new(m: &'a Module) -> Self {
-        Dumper { m, out: String::new(), indent: 0, defs: None, locals: &[], dups: HashSet::new(), below: usize::MAX }
+        Dumper {
+            m,
+            out: String::new(),
+            indent: 0,
+            defs: None,
+            locals: &[],
+            def: None,
+            dups: HashSet::new(),
+            below: usize::MAX,
+        }
     }
 
     fn nl(&mut self) {
@@ -432,6 +442,7 @@ impl<'a> Dumper<'a> {
 
     fn fn_def(&mut self, f: &'a FnDef) {
         self.locals = &f.locals;
+        self.def = Some(f);
         let mut seen = HashSet::new();
         self.dups = f.locals.iter().map(|l| l.name.as_str()).filter(|n| !seen.insert(*n)).collect();
         self.out.push_str(if f.rt { "rt fn " } else { "fn " });
@@ -602,6 +613,13 @@ impl<'a> Dumper<'a> {
     /// `l: T`, the local and its type.
     fn typed(&mut self, l: LocalId) {
         self.local(l);
+        for h in self.def.map_or(&[][..], |f| f.homes_of(l)) {
+            if let Some(i) = h.part {
+                let _ = write!(self.out, ".{i}");
+            }
+            self.out.push_str(" at ");
+            self.place(&h.at);
+        }
         self.out.push_str(": ");
         match self.locals.get(l.0 as usize) {
             Some(local) => self.ty(local.ty),

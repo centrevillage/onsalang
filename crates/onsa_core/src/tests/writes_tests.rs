@@ -177,6 +177,7 @@ fn def(name: &str, params: Vec<Param>, locals: Vec<Local>, stmts: Vec<Stmt>) -> 
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     }
 }
 

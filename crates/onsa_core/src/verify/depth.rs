@@ -92,7 +92,9 @@ pub(crate) fn deepest(m: &Module) -> u32 {
 fn roots(m: &Module) -> impl Iterator<Item = (&String, Node<'_>, Span)> {
     let consts = m.consts.iter().filter_map(|c| Some((&c.name, Node::Expr(c.init_expr()?), c.span)));
     let fns = m.fns.iter().filter_map(|f| Some((&f.name, Node::Block(f.body.as_ref()?), f.span)));
-    consts.chain(fns)
+    let homes =
+        m.fns.iter().flat_map(|f| f.homes.iter().map(|h| (&f.name, Node::Place(&h.at, PlaceRole::Alias), f.span)));
+    consts.chain(fns).chain(homes)
 }
 
 /// The depth under `root`, or the position of the first node found deeper

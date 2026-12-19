@@ -99,6 +99,7 @@ fn with_g(mut m: Module, params: &[CTy], stmts: Vec<Stmt>) -> Module {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     });
     m
 }

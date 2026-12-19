@@ -89,6 +89,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     };
     let locals = ["i", "j", "k"].map(|n| Local::value(n, Types::U32));
     let locals = [vec![Local::value("xs", a)], locals.to_vec(), vec![Local::value("ys", a)]].concat();

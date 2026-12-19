@@ -98,6 +98,7 @@ fn func(t: &Tys, stmts: Vec<Stmt>, value: Expr, param: Option<Mode>) -> FnDef {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     }
 }
 

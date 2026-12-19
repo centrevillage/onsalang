@@ -118,6 +118,32 @@ static void ref_pipe2_run(const float* x, float* out, int blocks) {
   for (int b = 0; b < blocks; b++) ref_pipe2_process(&s, x + b * BLOCK, out + b * BLOCK, BLOCK);
 }
 
+static void onsa_pipe1(const float* x, float* out, int blocks) {
+  static _Alignas(REPRO_PIPE1_ALIGN) unsigned char state[REPRO_PIPE1_SIZE];
+  repro_pipe1* s = (repro_pipe1*)state;
+  if (repro_pipe1_init(s, NULL, SR)) exit(EXIT_FAILURE);
+  for (int b = 0; b < blocks; b++)
+    if (repro_pipe1_process(s, x + b * BLOCK, out + b * BLOCK, BLOCK)) exit(EXIT_FAILURE);
+}
+static void ref_pipe1_run(const float* x, float* out, int blocks) {
+  ref_tube s = {0};
+  for (int b = 0; b < blocks; b++) ref_pipe1_process(&s, x + b * BLOCK, out + b * BLOCK, BLOCK);
+}
+static void onsa_small(const float* x, float* out, int blocks) {
+  static _Alignas(REPRO_SMALL_ALIGN) unsigned char state[REPRO_SMALL_SIZE];
+  repro_small* s = (repro_small*)state;
+  if (repro_small_init(s, NULL, SR)) exit(EXIT_FAILURE);
+  for (int b = 0; b < blocks; b++)
+    if (repro_small_process(s, x + b * BLOCK, out + b * BLOCK, BLOCK)) exit(EXIT_FAILURE);
+}
+static void ref_small_run(const float* x, float* out, int blocks) {
+  float a = 0, b = 0, c = 0;
+  for (int i = 0; i < blocks * BLOCK; i++) {
+    float v = x[i];
+    for (int j = 1; j < 32; j++) v = ((v * 0.5f + a) + b) * 0.25f + c;
+    out[i] = v; c = b; b = a; a = x[i];
+  }
+}
 static double timed(run_fn f, const float* x, float* out, int blocks, int repeats) {
   double* t = malloc(sizeof(double) * (size_t)repeats);
   if (!t) exit(EXIT_FAILURE);
@@ -160,6 +186,8 @@ int main(int argc, char** argv) {
     { "cycle", onsa_cycle, ref_cycle_run },
     { "tuned", onsa_tuned, ref_tuned_run },
     { "pipe", onsa_pipe, ref_pipe_run },
+    { "small", onsa_small, ref_small_run },
+    { "pipe1", onsa_pipe1, ref_pipe1_run },
     { "pipe2", onsa_pipe2, ref_pipe2_run },
   };
   FILE* df = dump ? fopen(dump, "wb") : NULL;

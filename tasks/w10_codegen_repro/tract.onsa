@@ -34,3 +34,24 @@ pub flow pipe2(x: F32 at sample) -> F32 at sample {
   let s2 = tract_step2(s1, x)
   (s1.r[43] + s2.r[43]) * 0.5
 }
+
+@export
+pub flow pipe1(x: F32 at sample) -> F32 at sample {
+  let next = tract_step2(prev~(^next), x)
+  next.r[43]
+}
+pub struct Trio: Default { a: F32, b: F32, c: F32 }
+pub rt fn taps(s: Trio, x: F32) -> F32 {
+  var v = [x; 32]
+  for i in 1 ..< 32 {
+    v[i] = v[i - 1] * 0.5 + s.a
+    v[i] = (v[i] + s.b) * 0.25 + s.c
+  }
+  v[31]
+}
+@export
+pub flow small(x: F32 at sample) -> F32 at sample {
+  let s: Trio = prev~(^next)
+  let next = Trio { a: x, b: s.a, c: s.b }
+  taps(s, x)
+}

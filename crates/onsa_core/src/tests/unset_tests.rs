@@ -61,6 +61,7 @@ fn module(stmts: Vec<Stmt>, decl: bool) -> Module {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     };
     let locals = vec![Local::value("n", Types::U32), Local::value("a", a), Local::value("b", b)];
     let n = Expr::new(Types::U32, sp(), ExprKind::Local(N));

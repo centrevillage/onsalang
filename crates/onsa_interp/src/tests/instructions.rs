@@ -132,6 +132,7 @@ pub(super) fn function(locals: &[CTy], stmts: Vec<Stmt>, value: Expr) -> FnDef {
         decl: None,
         hoisted: vec![],
         ret_local: None,
+        homes: Vec::new(),
     }
 }
 

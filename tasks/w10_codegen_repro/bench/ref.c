@@ -170,3 +170,11 @@ void ref_pipe2_process(ref_tube* s, const float* x, float* out, int n) {
     out[i] = (mid.r[43] + s->r[43]) * 0.5f;
   }
 }
+
+void ref_pipe1_process(ref_tube* s, const float* x, float* out, int n) {
+  ref_tube next;
+  for (int i = 0; i < n; i++) {
+    tract_step2(&next, s, x[i]);
+    *s = next; out[i] = s->r[43];
+  }
+}

@@ -917,6 +917,7 @@ impl<'a> Lowerer<'a> {
             env: 0,
             wrapper: false,
             ret_local: None,
+            homes: Vec::new(),
         });
         self.made_by.insert(id, call);
         id

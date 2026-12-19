@@ -49,6 +49,7 @@ fn def(stmts: Vec<Stmt>, value: Option<Expr>) -> FnDef {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     }
 }
 

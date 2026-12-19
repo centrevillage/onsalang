@@ -66,7 +66,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     pub(super) fn assign_to(&mut self, d @ (_, _, place): Dest<'_>, e: &Expr) -> R<()> {
         // The place itself (`p = if c { … } else { p }`): read, not written
         // (S-288); of the result, the local built in it (NRVO), nothing.
-        let itself = place.zip(e.read_place()).is_some_and(|(p, q)| p.same_path(&q));
+        let itself = place.is_some_and(|p| self.def.same_storage(p, e));
         let result = matches!(place, Some(Place::Local(l)) if Some(*l) == self.def.result_local());
         if result && itself {
             return Ok(());

@@ -160,12 +160,17 @@ impl Aliased {
     /// `LocalKind::Alias`.
     pub(super) fn of(f: &FnDef, t: &crate::alias::Table) -> Aliased {
         let mut a = Aliased::default();
-        if f.locals.iter().any(|l| !l.kind.holds_value()) {
+        if !f.homes.is_empty() || f.locals.iter().any(|l| !l.kind.holds_value()) {
             for (i, l) in f.locals.iter().enumerate() {
-                let alias = !l.kind.holds_value();
+                let id = LocalId(i as u32);
+                let alias = !l.kind.holds_value()
+                    || !f.homes.is_empty()
+                        && (!f.homes_of(id).is_empty()
+                            || t.views(id)
+                                .is_some_and(|ps| ps.iter().flatten().any(|p| !f.homes_of(p.root).is_empty())));
                 a.slot.push(alias.then_some(a.locals.len()));
                 if alias {
-                    a.locals.push(LocalId(i as u32));
+                    a.locals.push(id);
                 }
             }
             let n = a.locals.len();
@@ -233,11 +238,12 @@ impl Aliased {
 
     /// Alias `k` out of `roots`: no write looks at it again.
     fn forget(&mut self, k: usize) {
-        let Some(root) = self.named[k].path.first().map(|p| p.root) else { return };
-        if let Some(ks) = self.roots.get_mut(&root)
-            && let Ok(i) = ks.binary_search(&k)
-        {
-            ks.remove(i);
+        for p in &self.named[k].path {
+            if let Some(ks) = self.roots.get_mut(&p.root)
+                && let Ok(i) = ks.binary_search(&k)
+            {
+                ks.remove(i);
+            }
         }
     }
 
@@ -297,7 +303,15 @@ impl V<'_> {
                     l.cond = end;
                 }
             }
-            Event::Looped => return self.looped(),
+            Event::Looped => {
+                return self.looped().map_err(|mut err| {
+                    if self.homes.on() {
+                        err.rule = Rule::V38;
+                        err.message.insert_str(0, "home read: ");
+                    }
+                    err
+                });
+            }
             Event::Exits => a.exits.push((a.log.len(), None)),
             Event::Exited => {
                 if let Some((mark, left)) = a.exits.pop() {
@@ -365,15 +379,27 @@ impl V<'_> {
     pub(super) fn alias_named(&mut self, l: LocalId, p: &Place) {
         let a = &mut self.aliased;
         let Some(k) = a.slot(l) else { return };
-        let path = Path::of_place(self.aliases, p);
-        // Named once: a second `Alias` is rejected first (`V::stmt`), a loop walked once.
-        // One with no use is no alias any write looks at. The alts of a `Pick` are of one root.
-        if let Some(root) = path.first().map(|p| p.root).filter(|_| a.left[k] > 0) {
-            let ks = a.roots.entry(root).or_default();
-            ks.insert(ks.partition_point(|&j| j < k), k);
+        let mut path = match self.aliases.views(l) {
+            Some(ps) => ps.iter().flatten().cloned().collect(),
+            None if l == p.root() => self.homes.named(self.f.unwrap(), l),
+            None => Path::of_place(self.aliases, p),
+        };
+        if self.homes.on() {
+            for q in &mut path {
+                self.homes.resolve(q);
+            }
         }
-        // Of none remembered yet: only one named is.
-        a.named[k] = Named { path, via: a.slot(p.root()), depth: a.loops.len() };
+        // A split tuple may name more than one root.
+        if a.left[k] > 0 {
+            for q in &path {
+                let ks = a.roots.entry(q.root).or_default();
+                if let Err(i) = ks.binary_search(&k) {
+                    ks.insert(i, k);
+                }
+            }
+        }
+        let via = a.slot(p.root()).filter(|&j| j != k);
+        a.named[k] = Named { path, via, depth: a.loops.len() };
     }
 
     /// Before the parts of a `Field` or an `Index` of place `path`: of the
@@ -392,13 +418,33 @@ impl V<'_> {
     /// A target is checked at evaluation and again at the write, where
     /// alone the use ends (`finish`).
     pub(super) fn alias_used(&mut self, l: LocalId, finish: bool) -> R<()> {
-        let chain = self.aliased.chain.take();
+        let mut chain = self.aliased.chain.take();
+        if self.homes.on() {
+            if let Some(ps) = self.aliases.views(l) {
+                if ps.contains(&None) && self.homes.blocks.iter().any(|b| b.2 > 0) {
+                    return Err(self.err(Rule::V38, "unknown view in home window"));
+                }
+                chain = Some(ps.iter().flatten().cloned().collect());
+            }
+            let paths = chain.get_or_insert_with(|| Path::of_place(self.aliases, &Place::Local(l)));
+            for p in paths {
+                // The target is checked again after its value, which can close a window.
+                if finish {
+                    self.home_use(p, false)?;
+                } else {
+                    self.homes.resolve(p);
+                }
+            }
+        }
         let Some(k) = self.aliased.slot(l) else { return Ok(()) };
         let (a, dead) = (&mut self.aliased, self.reach.dead);
         let depth = a.named[k].depth;
         let at = chain.unwrap_or_else(|| a.named[k].path.clone());
         if !dead {
             if a.lost[k].iter().any(|w| at.iter().any(|at| !disjoint(w, at))) {
+                if self.homes.on() {
+                    return Err(self.err(Rule::V38, "home read after write"));
+                }
                 let msg = format!("the alias {} used after a place it names was written not through it", l.0);
                 return Err(self.err(Rule::V21, msg));
             }
@@ -432,7 +478,8 @@ impl V<'_> {
         if self.aliased.lost.is_empty() {
             return Ok(());
         }
-        for path in Path::of_place(self.aliases, p) {
+        for mut path in Path::of_place(self.aliases, p) {
+            self.home_use(&mut path, true)?;
             self.alias_write(p.root(), &path);
         }
         Ok(())
@@ -483,7 +530,8 @@ impl V<'_> {
     /// Of the call being walked, the places its `inout` arguments write,
     /// those after `mark`.
     pub(super) fn alias_written(&mut self, mark: usize) -> R<()> {
-        for (root, path) in self.aliased.pending.split_off(mark) {
+        for (root, mut path) in self.aliased.pending.split_off(mark) {
+            self.home_use(&mut path, true)?;
             self.alias_write(root, &path);
         }
         Ok(())

@@ -26,5 +26,6 @@ void ref_tuned_process(ref_tuned* s, float f1, float f2, float f3, float bw, con
 
 typedef struct { float r[44], l[44]; } ref_tube;
 void ref_pipe_process(ref_tube* s, const float* x, float* out, int n);
+void ref_pipe1_process(ref_tube* s, const float* x, float* out, int n);
 void ref_pipe2_process(ref_tube* s, const float* x, float* out, int n);
 #endif

@@ -421,6 +421,8 @@ pub struct FnDef {
     /// (V-14, `lower::result`): the local every value returned is a whole
     /// read of (NRVO), else one the body does not name; and how it is made.
     pub ret_local: Option<ResultLocal>,
+    /// Resolved storage, ordered by (local, part). Empty before normalization.
+    pub homes: Vec<Home>,
     pub rt: bool,
     pub locals: Vec<Local>,
     /// `None`: declared only (`target` functions the backend provides).
@@ -470,7 +472,58 @@ pub enum ResultBy {
     Unnamed,
 }
 
+/// Storage of a value local or one field of a tuple (V-38).
+#[derive(Debug, Clone)]
+pub struct Home {
+    pub local: LocalId,
+    pub part: Option<u32>,
+    pub at: Place,
+}
+
 impl FnDef {
+    pub(crate) fn homes_of(&self, l: LocalId) -> &[Home] {
+        let i = self.homes.partition_point(|h| h.local < l);
+        &self.homes[i..i + self.homes[i..].partition_point(|h| h.local == l)]
+    }
+
+    /// A copy a backend can omit. Never erase an index check.
+    pub fn same_storage(&self, dest: &Place, value: &Expr) -> bool {
+        fn resolve(f: &FnDef, p: &mut Place) -> bool {
+            let part = match p {
+                Place::Field(b, i) if matches!(**b, Place::Local(_)) => Some(*i),
+                Place::Local(_) => None,
+                Place::Field(b, _) | Place::Index(b, ..) | Place::Payload(b, ..) => return resolve(f, b),
+                Place::Pick { .. } => return false,
+            };
+            let homes = f.homes_of(p.root());
+            if let Ok(i) = homes.binary_search_by_key(&part, |h| h.part) {
+                *p = homes[i].at.clone();
+                return true;
+            }
+            if let Place::Field(b, _) = p { resolve(f, b) } else { false }
+        }
+        let source = match &value.kind {
+            ExprKind::Payload { base, tag, index } if !self.homes.is_empty() => {
+                base.as_place().map(|b| Place::Payload(Box::new(b), *tag, *index))
+            }
+            _ => value.read_place(),
+        };
+        let Some(mut q) = source else { return false };
+        let same = dest.same_path(&q);
+        if self.homes.is_empty() || same {
+            return same;
+        }
+        fn checked(p: &Place) -> bool {
+            match p {
+                Place::Index(_, _, _, Bounds::Checked) => true,
+                Place::Field(b, _) | Place::Index(b, ..) | Place::Payload(b, ..) => checked(b),
+                _ => false,
+            }
+        }
+        let mut p = dest.clone();
+        (resolve(self, &mut p) | resolve(self, &mut q)) && p.same_text(&q) && !checked(&p) && !checked(&q)
+    }
+
     /// The local of the result ([`FnDef::ret_local`]).
     pub fn result_local(&self) -> Option<LocalId> {
         self.ret_local.map(|r| r.local)

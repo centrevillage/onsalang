@@ -240,6 +240,7 @@ fn module(ns: &[N]) -> Module {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     });
     m.fill_all_facts();
     m

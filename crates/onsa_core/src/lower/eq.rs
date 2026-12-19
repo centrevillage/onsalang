@@ -80,6 +80,7 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
         env: 0,
         wrapper: false,
         ret_local: None,
+        homes: Vec::new(),
     });
     if let Some(todo) = &mut lw.cmp_fns.todo {
         todo.push_back((made, id, ty, span));

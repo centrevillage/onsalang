@@ -45,6 +45,7 @@ fn module(value: Expr, init: Expr) -> Module {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     });
     m.consts.push(ConstDef::new("K".into(), Types::BOOL, init.span, onsa_sema::DefId(0), ConstInit::Expr(init)));
     m.fill_all_facts();

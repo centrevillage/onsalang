@@ -84,6 +84,7 @@ fn module(base: TyKind, tys: &[CTy], make: impl FnOnce(CTy) -> Vec<Stmt>) -> Mod
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        homes: Vec::new(),
     });
     m.fill_all_facts();
     m
@@ -786,6 +787,7 @@ fn a_struct_literal_and_an_inout_argument_of_the_write_position() {
             decl: None,
             hoisted: Vec::new(),
             ret_local: None,
+            homes: Vec::new(),
         });
         tick_with(m, |s| {
             let args = vec![Arg { mode: Mode::Inout, expr: arg(s) }];
