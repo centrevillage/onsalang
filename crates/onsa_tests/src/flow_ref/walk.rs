@@ -297,7 +297,7 @@ impl<'a> Walk<'_, 'a> {
         self.generated += 1;
         let ExprKind::Call { args, .. } = &body.ast.expr(e).kind else { return Err(Fault::Internal("a call").into()) };
         let (view, decl) = (body.view, body.view.flow(flow)?);
-        if kind == FlowFn::ProcessInplace {
+        if kind == FlowFn::ProcessInplace || event_border(body, e) {
             return Err(Halt::Skip(Skip::Layout));
         }
         let args = self.split(body, &callee, args)?;
@@ -663,5 +663,15 @@ fn views(body: Body, e: ExprId) -> bool {
         }
         body.view.flow_ty(t).is_some_and(|(_, f)| f.views()) || matches!(body.view.ty(t), Ty::Builtin(..))
     });
-    of || body.ast.sub_exprs(e).into_iter().any(|x| views(body, x))
+    of || event_border(body, e) || body.ast.sub_exprs(e).into_iter().any(|x| views(body, x))
+}
+
+/// Whether `e` calls `process` or `render` of a flow with an event at its border: the events cross it in a `Span`
+/// (§11.6, W10-07 U2b), a view.
+fn event_border(body: Body, e: ExprId) -> bool {
+    let callee = matches!(body.ast.expr(e).kind, ExprKind::Call { .. }).then(|| body.callee(e).ok()).flatten();
+    callee.and_then(|c| body.view.flow_fn(c.def)).is_some_and(|(kind, flow)| {
+        matches!(kind, FlowFn::Process | FlowFn::ProcessInplace | FlowFn::Render)
+            && body.view.flow(flow).is_ok_and(|f| f.out_clock.is_event() || f.event_inputs().next().is_some())
+    })
 }

@@ -1,0 +1,13 @@
+# flow_ref 1 source=tests/spec/flow_semantics/events_run_output.onsa tests=12 evaluated=0 unavailable=0 skipped=12 waiting=0
+- an output at an input event: the capacity events_len is enough	skipped nocall
+- an output at an input event: a capacity of events_len - 1 panics	skipped nocall
+- an output at sample: the capacity frames is enough	skipped layout
+- an output at sample: a capacity of frames - 1 panics	skipped layout
+- an output made in up~(4): the capacity 4 * frames is enough and the events are in order	skipped layout
+- an output made in up~(4): a capacity of 4 * frames - 1 panics	skipped layout
+- an output made in down~(2): the capacity frames is enough	skipped layout
+- an output made in down~(2): a capacity of frames - 1 panics	skipped layout
+- an output at sample / 4: the events are every 4th position and the capacity is frames	skipped layout
+- an output at sample / 4: a capacity of frames - 1 panics	skipped layout
+- an output of () has the positions only	skipped nocall
+- render gives the events that process gives	skipped nocall

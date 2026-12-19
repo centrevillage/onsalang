@@ -622,15 +622,6 @@ impl FlowDef {
         ports.find(|&(c, _)| of(c))
     }
 
-    /// Whether Core leaves out the generated item `item` until
-    /// the events cross the boundary (§11.11, W10-07): of a heading with an
-    /// event, the functions whose uses the E0200 of the boundary stops
-    /// ([`crate::Analysis::boundary_gate`]).
-    pub fn awaits_events(&self, item: &Def) -> bool {
-        let crosses = item.as_fn().and_then(|f| f.flow_fn).is_some_and(FlowFn::crosses_boundary);
-        crosses && self.first_port(Clock::is_event).is_some()
-    }
-
     /// Whether the generated item `item` of a flow (of its `members` or
     /// `absent`) is in the namespace of the flow (§11.6): the sizes of the
     /// state (`SIZE`, `BULK_SIZE`, the consts of the list) are not, the C

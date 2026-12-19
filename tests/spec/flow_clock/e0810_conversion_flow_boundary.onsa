@@ -8,7 +8,7 @@
 // `@export`, for a flow with a port at `sample / N` or `sample * N` (an input only, an output only, both, mixed with `sample` ports, the two ratios in one flow). The functions are not generated for such a flow
 // (S-1205), so the error is of the flow and not of the types of the arguments. A use is an error of its own: each use is a function or a `test` of its own (a unit stops at its first error), and so is the use
 // of the same flow in another unit. The forms that are no error are in conversion_flow_boundary_accepted.onsa, the types that are not generated in e0302_conversion_flow_types_not_generated.onsa, the flows
-// whose ports are in error in conversion_flow_ports_in_error_quiet.onsa, the events in the head too in e0200_event_boundary_uses.onsa, and the `use` of the functions across the modules in
+// whose ports are in error in conversion_flow_ports_in_error_quiet.onsa, the events in the head too in event_boundary_uses.onsa, and the `use` of the functions across the modules in
 // e0810_conversion_flow_boundary_modules_pkg.
 
 flow fold2(x: F32 at (sample * 2)) -> F32 at sample {

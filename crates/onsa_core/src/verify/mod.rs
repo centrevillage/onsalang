@@ -191,8 +191,10 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
     for fl in &m.flows {
         ranges(m, fl)?;
         fl.fns.generated().for_each(|f| made.get_mut(f.0 as usize).into_iter().for_each(|x| *x = true));
-        if let Some(p) = fl.fns.process.and_then(|f| process.get_mut(f.0 as usize)) {
-            *p = true;
+        for f in fl.fns.process.into_iter().chain(fl.fns.process_body) {
+            if let Some(p) = process.get_mut(f.0 as usize) {
+                *p = true;
+            }
         }
         if let Some(i) = inits.get_mut(fl.fns.init.0 as usize) {
             *i = Some(fl);

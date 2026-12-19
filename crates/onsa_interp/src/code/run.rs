@@ -178,6 +178,16 @@ impl<'i, 'm> Run<'i, 'm> {
                     self,
                     match &e.kind {
                         E::Unary(op, _) => self.it.unary(*op, v, e.span).or_else(|s| self.it.own_panic(e, s))?,
+                        E::EventRead(_, part) => {
+                            use onsa_core::EventPart::{Input, Pos, Value as Payload};
+                            let Value::Event { pos, input, value } = v else { internal(e.span, "expected event") };
+                            match *part {
+                                Pos => Value::U32(pos),
+                                Input => Value::U32(input),
+                                Payload(i) if i == input => *value,
+                                Payload(_) => internal(e.span, "wrong event input"),
+                            }
+                        }
                         E::Cast(x) => self.it.cast(v, self.it.kind(x.ty), self.it.kind(e.ty), e.span)?,
                         E::Repeat { elem, n } => self.it.repeat(elem, *n, v)?,
                         E::Logic { rhs, .. } => Value::Bool(bool_of(&v, rhs.span)),

@@ -36,9 +36,13 @@ fn input(m: &Module, t: CTy, i: u32) -> Value {
         }
         TyKind::Array(e, n) => Value::Array(ArrayData::Any((0..n).map(|k| input(m, e, i + k)).collect())),
         TyKind::Span(e) => {
-            let xs = (0..N).map(|k| input(m, e, k + i)).collect();
+            let len = match m.tys.kind(e) {
+                TyKind::Struct(id) if matches!(m.ty(*id).kind, TypeDefKind::Event { .. }) => 0,
+                _ => N,
+            };
+            let xs = (0..len).map(|k| input(m, e, k + i)).collect();
             let root = slot(Value::Array(ArrayData::from_values(e, xs, None)));
-            Value::Span(SpanRef { root, projs: vec![], start: 0, len: N })
+            Value::Span(SpanRef { root, projs: vec![], start: 0, len })
         }
         TyKind::Bool => Value::Bool(i % 2 == 1),
         TyKind::Int(k) => onsa_interp::value::int_value(k, (i % 3 + 1).into()),
@@ -66,7 +70,7 @@ fn bits(v: &Value, out: &mut Vec<u64>) {
     }
 }
 
-fn render(m: &Module, id: FnId) -> Result<Vec<u64>, (onsa_diag::Span, String)> {
+fn render(m: &Module, id: FnId, fns: &FlowFns) -> Result<Vec<u64>, (onsa_diag::Span, String)> {
     let p = &m.fn_(id).params;
     let [prefix @ .., src, _] = &p[..] else { panic!("render signature") };
     let mut args: Vec<_> = prefix.iter().enumerate().map(|(i, p)| input(m, p.ty, i as u32)).collect();
@@ -77,6 +81,13 @@ fn render(m: &Module, id: FnId) -> Result<Vec<u64>, (onsa_diag::Span, String)> {
         _ => panic!("{e:?}"),
     })?;
     let mut out = vec![];
+    // An event output can be empty. Compare its length even then (§11.6).
+    if m.fn_(fns.process.unwrap()).ret == Types::U32 {
+        let Value::Struct(fields) = &v else { panic!("Rendered") };
+        let [Value::Buf(buf)] = &fields[..] else { panic!("event output") };
+        let Value::Array(a) = &*buf.borrow() else { panic!("event buffer") };
+        out.push(a.len().into());
+    }
     bits(&v, &mut out);
     Ok(out)
 }
@@ -114,10 +125,10 @@ fn sweep(all: bool) {
                 continue;
             }
             split += 1;
-            // Event and derived-port flows have no render entry.
+            // Derived-port flows have no render entry.
             let Some(id) = fl.fns.render else { continue };
-            let want = render(&m, id);
-            assert_eq!(want, render(&b, id), "{} {}", c.path, fl.name);
+            let want = render(&m, id, &fl.fns);
+            assert_eq!(want, render(&b, id, &fl.fns), "{} {}", c.path, fl.name);
             if let Ok(values) = want {
                 assert!(!values.is_empty(), "{} {}", c.path, fl.name);
                 runs += 1;

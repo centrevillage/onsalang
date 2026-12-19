@@ -372,11 +372,11 @@ pub flow f(x: U32 at sample) -> U32 at sample { cnt~(line~(x)) }";
     );
     in_order(&a, &[&format!("let __out: {option} = {option}.None"), "__out = t.line.__ev_1(", "= n\n", "  __out\n}"]);
     in_order(&b, &[&format!("let __out: {option} = {option}.Some(b)"), "  __out\n}"]);
-    // No function of the boundary of a flow with an event (W10-07).
+    // Both flows have their boundary functions (§11.6).
     let m = crate::tests::core(&events(f));
     let made =
         |n: &str| m.flows.iter().find(|x| x.name == n).map(|x| (x.fns.process.is_some(), x.fns.render.is_some()));
-    assert_eq!([made("t.line"), made("t.f")], [Some((false, false)), Some((true, true))]);
+    assert_eq!([made("t.line"), made("t.f")], [Some((true, true)), Some((true, true))]);
 }
 
 /// §3.5, S-1241: a condition read where it is written is kept in a local

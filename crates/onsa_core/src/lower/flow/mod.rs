@@ -161,8 +161,10 @@ pub struct FlowFns {
     pub constructors: Vec<FnId>,
     /// `process`, `process_inplace` and `render`: none of a flow with a
     /// port of a derived clock (`FlowInfo::derived_port`), which runs as an
-    /// instance only (§11.9), or at `event` ([`FlowDef::awaits_events`]).
+    /// instance only (§11.9).
     pub process: Option<FnId>,
+    /// The event boundary after the Onsa preconditions, also callable by the host (§14.2).
+    pub process_body: Option<FnId>,
     pub process_inplace: Option<FnId>,
     pub render: Option<FnId>,
     pub params_default: Option<FnId>,
@@ -178,6 +180,7 @@ impl FlowFns {
         [self.init, self.reset, self.ctl, self.tick]
             .into_iter()
             .chain(self.process)
+            .chain(self.process_body)
             .chain(self.reset_kept)
             .chain(self.render)
             .chain(self.stages.iter().chain(&self.events).map(|s| s.1))
@@ -707,16 +710,18 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         }
     }
     let reset = lw.fn_id(need(FlowFn::Reset)?, Vec::new(), span)?;
-    // None of a flow with a port of a derived clock: their uses are E0810,
-    // nor with one at `event`, until W10-07.
+    // None of a flow with a port of a derived clock: their uses are E0810.
     let made = |f: FlowFn| {
         let d = need(f)?;
-        Ok((info.derived_port.is_none() && !fd.awaits_events(a.def(d))).then_some(d))
+        Ok(info.derived_port.is_none().then_some(d))
     };
     let mut id = |d: Option<DefId>| d.map(|d| lw.fn_id(d, Vec::new(), span)).transpose();
     let process = id(made(FlowFn::Process)?)?;
     let process_inplace = id(generated_fn(a, fd, FlowFn::ProcessInplace).filter(|_| process.is_some()))?;
     let render = id(made(FlowFn::Render)?)?;
+    let constructors = event_constructors(lw, fd)?;
+    let process_body = (process.is_some() && (info.emit.is_some() || !constructors.is_empty()))
+        .then(|| push_fn(lw, generated_name(base, "process_body"), true, span));
     Ok(FlowFns {
         flow: shape.def,
         state: shape.state_ty,
@@ -730,8 +735,9 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         stages,
         events,
         ranges,
-        constructors: event_constructors(lw, fd)?,
+        constructors,
         process,
+        process_body,
         process_inplace,
         render,
         params_default: None,

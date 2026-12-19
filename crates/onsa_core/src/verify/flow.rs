@@ -72,7 +72,10 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
     }
     let params = f.params.map(TyKind::Struct);
     let prefix = 1 + params.is_some() as usize;
-    for (id, rest) in [(Some(f.ctl), 0), (f.process, 1 + !fl.sig_inputs.is_empty() as usize), (f.process_inplace, 1)] {
+    let events = usize::from(!f.constructors.is_empty());
+    let frames = fl.sig_inputs.is_empty() && f.process.is_some_and(|id| m.fn_(id).ret == Types::U32);
+    let rest = 1 + events + usize::from(frames || !fl.sig_inputs.is_empty());
+    for (id, rest) in [(Some(f.ctl), 0), (f.process, rest), (f.process_inplace, 1 + events)] {
         let Some(id) = id else { continue };
         let g = m.fn_(id);
         if g.params.len() != prefix + rest || params.as_ref().is_some_and(|ty| m.tys.kind(g.params[1].ty) != ty) {
@@ -80,9 +83,10 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
         }
     }
     let cfg = usize::from(f.config.is_some());
-    for (id, rest) in
-        [(Some(f.init), 1 + usize::from(m.bulk_of(init.ret).is_some() && init.body.is_some())), (f.render, prefix + 1)]
-    {
+    for (id, rest) in [
+        (Some(f.init), 1 + usize::from(m.bulk_of(init.ret).is_some() && init.body.is_some())),
+        (f.render, prefix + events + 1),
+    ] {
         let Some(id) = id else { continue };
         let g = m.fn_(id);
         if g.params.len() != cfg + rest
@@ -93,7 +97,8 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
         }
     }
     if let Some(g) = f.process.map(|id| m.fn_(id))
-        && !inputs(m, &g.params[prefix..], &fl.sig_inputs)
+        && (frames && g.params[prefix + events].ty != Types::U32
+            || !inputs(m, &g.params[prefix + events + usize::from(frames)..], &fl.sig_inputs))
     {
         return Err(fail(&g.name, "process inputs"));
     }

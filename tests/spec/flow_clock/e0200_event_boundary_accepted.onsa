@@ -6,7 +6,7 @@
 // W7-11 U2g/t, S-560 (spec §11.9: "誤りの位置は、その flow の `process`・`process_inplace`・`render` を使う所と `@export` の印で、`init`・`reset`・`State` は使える"; §11.6: `Params` and `Config`): what the border of
 // the events does not refuse. The flows with an event in the head are read with no diagnostic (W7-11 U1a); `init`, `reset`, the types `State`, `Params` and `Config` of them are usable; and a flow with no event in its
 // head, whose body calls a flow with an event output or gives an event to a flow (`acc~(det~(x))`), has its `process`, `process_inplace` and `render` and may be exported: the events do not cross its border. The places that
-// are an error (the uses of the generated functions of a flow that has an event in the head, and the mark `@export` on it) are in e0200_event_boundary_uses.onsa and e0200_event_boundary_export.onsa.
+// are an error (the mark `@export` on a flow that has an event in the head, until W10-07 U3) are in e0200_event_boundary_export.onsa; the uses of the generated functions of such a flow are in event_boundary_uses.onsa.
 // No diagnostic.
 
 flow det(x: F32 at sample) -> U32 at event {

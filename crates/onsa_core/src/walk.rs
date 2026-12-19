@@ -203,7 +203,7 @@ macro_rules! lists {
                 | ExprKind::Unset | ExprKind::FnRef(_) => {}
                 ExprKind::Unary(_, x) | ExprKind::Cast(x) | ExprKind::AsClosure(x) => f($child::Expr(x, Always, Role::Read)),
                 ExprKind::SpanOf(x)
-                | ExprKind::Tag(x)
+                | ExprKind::EventRead(x, _) | ExprKind::Tag(x)
                 | ExprKind::Field { base: x, .. }
                 | ExprKind::Payload { base: x, .. } => f($child::Expr(x, Always, Role::Base)),
                 ExprKind::Binary { lhs, rhs, .. } | ExprKind::Cmp { lhs, rhs, .. } => {
@@ -503,6 +503,7 @@ pub fn shape(e: &Expr) -> Shape {
         | ExprKind::Field { .. }
         | ExprKind::Index { .. }
         | ExprKind::SpanOf(_)
+        | ExprKind::EventRead(..)
         | ExprKind::Tag(_)
         | ExprKind::Payload { .. }
         | ExprKind::Move(_)
@@ -530,6 +531,7 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         ExprKind::Field { .. }
         | ExprKind::Index { .. }
         | ExprKind::Payload { .. }
+        | ExprKind::EventRead(..)
         | ExprKind::Tag(_)
         | ExprKind::SpanOf(_) => *role == Role::Base,
         // Its one child of an expression; its arms are blocks.
@@ -590,6 +592,7 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::Call { .. }
         | ExprKind::Prim { .. }
         | ExprKind::SpanOf(_)
+        | ExprKind::EventRead(..)
         | ExprKind::Tag(_)
         | ExprKind::Struct { .. }
         | ExprKind::Variant { .. }

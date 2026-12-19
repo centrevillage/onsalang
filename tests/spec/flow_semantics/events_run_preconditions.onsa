@@ -1,0 +1,58 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.6", "§11.8"]
+
+// W10-07 U2b/t, S-570, S-573 (spec §11.6: "イベントの列の前提: `pos < frames`、列の順に `pos` が減らない。破れば呼び出しの最初に panic する"、"`frames` が 0 の呼び出しはイベントを持てない"、"`frames` が 0 の `render`
+// はイベントを持てない"): the list a call may be given, and the calls that break it (one panic in each test, at the line of the call). The last position, equal positions, and a call with no frames and no events are
+// valid.
+flow gate(m: U32 at event, x: F32 at sample) -> F32 at sample {
+  x * F32.round_from(m)
+}
+
+flow big(m: U32 at event) -> U32 at event {
+  if m > 5 { Some(m) } else { None }
+}
+
+// the positions 0, 2, 2 of 3 frames are valid; m = 1 from 0, then 3 and 4 at 2: x * m = 1, 1, 4. frames 0 with no event is valid: no event out, `render` of it has no event
+test "the last position, equal positions and no frames are valid" {
+  var st = gate.init(8.0)
+  let evs: [gate.Event; 3] = [gate.Event.m(0, 1), gate.Event.m(2, 3), gate.Event.m(2, 4)]
+  let xs: [F32; 3] = [1.0; 3]
+  var ys: [F32; 3] = [0.0; 3]
+  gate.process(inout st, evs, xs, inout ys)
+  assert ys == [1.0, 1.0, 4.0]
+  var sb = big.init(8.0)
+  let none: [big.Event; 0] = []
+  var out: [(U32, U32); 1] = [(7, 7)]
+  assert big.process(inout sb, none, 0, inout out) == 0
+  assert big.render(none, 0, 8.0).out.len() == 0
+}
+
+test "an event at the position frames panics" {
+  var st = gate.init(8.0)
+  let evs: [gate.Event; 1] = [gate.Event.m(3, 1)]
+  let xs: [F32; 3] = [1.0; 3]
+  var ys: [F32; 3] = [0.0; 3]
+  gate.process(inout st, evs, xs, inout ys) //~ PANIC "an event at the position frames panics"
+}
+
+test "a position that goes back panics" {
+  var st = gate.init(8.0)
+  let evs: [gate.Event; 2] = [gate.Event.m(2, 1), gate.Event.m(1, 1)]
+  let xs: [F32; 3] = [1.0; 3]
+  var ys: [F32; 3] = [0.0; 3]
+  gate.process(inout st, evs, xs, inout ys) //~ PANIC "a position that goes back panics"
+}
+
+test "a call with no frames and an event panics" {
+  var st = big.init(8.0)
+  let evs: [big.Event; 1] = [big.Event.m(0, 9)]
+  var out: [(U32, U32); 4] = [(0, 0); 4]
+  let _ = big.process(inout st, evs, 0, inout out) //~ PANIC "a call with no frames and an event panics"
+}
+
+test "a render with no frames and an event panics" {
+  let evs: [big.Event; 1] = [big.Event.m(0, 9)]
+  let _ = big.render(evs, 0, 8.0) //~ PANIC "a render with no frames and an event panics"
+}

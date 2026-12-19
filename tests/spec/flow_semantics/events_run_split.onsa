@@ -1,0 +1,80 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.6", "§11.9", "§11.11"]
+
+// W10-07 U2b/t, S-570, S-571 (spec §11.6: "呼び出しを位置 k で分けると、`pos >= k` のイベントは次の呼び出しの `pos - k` に移り、出力は分けない呼び出しとビットで同じである（`params` が同じとき。位相のカウンタはホストの区切りに依らない）"):
+// the same events in one call and in two calls split at the position 3 (the state goes on, the positions of the events after the split are less by 3, the positions of the events made are from the start of
+// the call). The audio and the events made are the same.
+flow vox(m: U32 at event, x: F32 at sample) -> F32 at sample {
+  let n = prev~(^n) + m
+  let g = F32.round_from(n)
+  let y = prev~(^y) * 0.5 + x * (g at sample)
+  y
+}
+
+flow tag(m: U32 at event, x: U32 at sample) -> U32 at event {
+  let n = prev~(^n) + m
+  if x != 0 { Some((n at sample) * 10 + x) } else { None }
+}
+
+flow slow4(p: U32 at block) -> U32 at event {
+  Some(p at (sample / 4))
+}
+
+// n = 0, 2, 2, 3, 4, 4 at the positions 0 .. 5 (m = 2 at 1, 1 at 3 and at 4), y = y / 2 + n with x = 1: 0, 2, 3, 4.5, 6.25, 7.125; the second call has m = 1 at 0 and at 1 and the state of the first
+test "an audio output is the same when the call is split" {
+  var s1 = vox.init(8.0)
+  var s2 = vox.init(8.0)
+  let all: [vox.Event; 3] = [vox.Event.m(1, 2), vox.Event.m(3, 1), vox.Event.m(4, 1)]
+  let head: [vox.Event; 1] = [vox.Event.m(1, 2)]
+  let tail: [vox.Event; 2] = [vox.Event.m(0, 1), vox.Event.m(1, 1)]
+  let xs: [F32; 6] = [1.0; 6]
+  let x3: [F32; 3] = [1.0; 3]
+  var y: [F32; 6] = [0.0; 6]
+  var y_head: [F32; 3] = [0.0; 3]
+  var y_tail: [F32; 3] = [0.0; 3]
+  vox.process(inout s1, all, xs, inout y)
+  vox.process(inout s2, head, x3, inout y_head)
+  vox.process(inout s2, tail, x3, inout y_tail)
+  assert y == [0.0, 2.0, 3.0, 4.5, 6.25, 7.125]
+  assert y_head == [0.0, 2.0, 3.0]
+  assert y_tail == [4.5, 6.25, 7.125]
+}
+
+// x != 0 at 0, 2, 4 makes (n * 10 + x): (0, 1), (2, 22), (4, 43) with n = 0, 2, 4 (m as above); split: (0, 1), (2, 22), then in the second call (1, 43) at 1 = 4 - 3; the capacities are the bounds
+// 6 + 3, 3 + 1 and 3 + 2
+test "events made are the same when the call is split" {
+  var s1 = tag.init(8.0)
+  var s2 = tag.init(8.0)
+  let all: [tag.Event; 3] = [tag.Event.m(1, 2), tag.Event.m(3, 1), tag.Event.m(4, 1)]
+  let head: [tag.Event; 1] = [tag.Event.m(1, 2)]
+  let tail: [tag.Event; 2] = [tag.Event.m(0, 1), tag.Event.m(1, 1)]
+  let xs: [U32; 6] = [1, 0, 2, 0, 3, 0]
+  let x_head: [U32; 3] = [1, 0, 2]
+  let x_tail: [U32; 3] = [0, 3, 0]
+  var out: [(U32, U32); 9] = [(0, 0); 9]
+  var o_head: [(U32, U32); 4] = [(0, 0); 4]
+  var o_tail: [(U32, U32); 5] = [(0, 0); 5]
+  assert tag.process(inout s1, all, xs, inout out) == 3
+  assert tag.process(inout s2, head, x_head, inout o_head) == 2
+  assert tag.process(inout s2, tail, x_tail, inout o_tail) == 1
+  assert out[0] == (0, 1) && out[1] == (2, 22) && out[2] == (4, 43)
+  assert o_head[0] == (0, 1) && o_head[1] == (2, 22)
+  assert o_tail[0] == (1, 43)
+}
+
+// the phase of sample / 4 does not depend on the calls: one call of 9 frames has the ticks at 0, 4, 8; split at 3 the first call has 0 and the second 4 - 3 = 1 and 8 - 3 = 5
+test "the phase of sample / 4 goes on over the calls" {
+  var s1 = slow4.init(8.0)
+  var s2 = slow4.init(8.0)
+  var out: [(U32, U32); 9] = [(0, 0); 9]
+  var o_head: [(U32, U32); 3] = [(0, 0); 3]
+  var o_tail: [(U32, U32); 6] = [(0, 0); 6]
+  assert slow4.process(inout s1, slow4.Params { p: 7 }, 9, inout out) == 3
+  assert slow4.process(inout s2, slow4.Params { p: 7 }, 3, inout o_head) == 1
+  assert slow4.process(inout s2, slow4.Params { p: 7 }, 6, inout o_tail) == 2
+  assert out[0] == (0, 7) && out[1] == (4, 7) && out[2] == (8, 7)
+  assert o_head[0] == (0, 7)
+  assert o_tail[0] == (1, 7) && o_tail[1] == (5, 7)
+}

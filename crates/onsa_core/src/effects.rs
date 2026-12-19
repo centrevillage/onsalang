@@ -38,6 +38,7 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
         | ExprKind::Unset
         | ExprKind::Cast(_)
         | ExprKind::Field { .. }
+        | ExprKind::EventRead(..)
         | ExprKind::Tag(_)
         | ExprKind::Payload { .. }
         | ExprKind::SpanOf(_)

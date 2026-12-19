@@ -1,0 +1,136 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.6", "§11.11", "§14.2"]
+
+// W10-07 U2b/t, S-571, S-573 (spec §11.6: "イベントの出力は `inout output: Span[(U32, E)]` で受け、`process` は出した数を返す"、"`sample` の入力が無くイベントを出す flow の `process` は、`<入力>` の位置（`output` の直前）に
+// `frames: U32` を取る"、"出力のイベントの容量が上限に足りないときも、呼び出しの最初に panic する"; §14.2: the capacity is A * frames + events_len, A = 1 for an output at `sample` or at `sample / 4`, the product of the
+// `.up~` ratios for an output made in `.up~`, 0 for an output at an input event). A capacity that is exactly the bound is enough, and one less panics although fewer events are made.
+flow big(m: U32 at event) -> U32 at event {
+  if m > 5 { Some(m) } else { None }
+}
+
+flow above(x: U32 at sample) -> U32 at event {
+  if x > 5 { Some(x) } else { None }
+}
+
+flow leaf(p: U32 at block) -> U32 at event {
+  Some(p + sample_tick())
+}
+
+flow fast4(p: U32 at block) -> U32 at event {
+  Some(leaf~(p).up~(4))
+}
+
+flow half2(p: U32 at block) -> U32 at event {
+  Some(leaf~(p).down~(2))
+}
+
+flow slow4(p: U32 at block) -> U32 at event {
+  Some(p at (sample / 4))
+}
+
+flow pulse(m: U32 at event) -> () at event {
+  if m > 0 { Some(()) } else { None }
+}
+
+// the event of m > 5 is made at the position of the event: (1, 9) and (3, 7); the bound is A * frames + events_len = 0 * 4 + 4 and the capacity 4 is it, though 2 are made
+test "an output at an input event: the capacity events_len is enough" {
+  var st = big.init(8.0)
+  let evs: [big.Event; 4] = [big.Event.m(0, 1), big.Event.m(1, 9), big.Event.m(1, 2), big.Event.m(3, 7)]
+  var out: [(U32, U32); 4] = [(0, 0); 4]
+  let n = big.process(inout st, evs, 4, inout out)
+  assert n == 2
+  assert out[0] == (1, 9) && out[1] == (3, 7)
+}
+
+test "an output at an input event: a capacity of events_len - 1 panics" {
+  var st = big.init(8.0)
+  let evs: [big.Event; 4] = [big.Event.m(0, 1), big.Event.m(1, 9), big.Event.m(1, 2), big.Event.m(3, 7)]
+  var out: [(U32, U32); 3] = [(0, 0); 3]
+  let _ = big.process(inout st, evs, 4, inout out) //~ PANIC "an output at an input event: a capacity of events_len - 1 panics"
+}
+
+// x = 1, 9, 2, 7 at `sample`: (1, 9) and (3, 7); the bound is 1 * 4 + 0 = 4
+test "an output at sample: the capacity frames is enough" {
+  var st = above.init(8.0)
+  let xs: [U32; 4] = [1, 9, 2, 7]
+  var out: [(U32, U32); 4] = [(0, 0); 4]
+  let n = above.process(inout st, xs, inout out)
+  assert n == 2
+  assert out[0] == (1, 9) && out[1] == (3, 7)
+}
+
+test "an output at sample: a capacity of frames - 1 panics" {
+  var st = above.init(8.0)
+  let xs: [U32; 4] = [1, 9, 2, 7]
+  var out: [(U32, U32); 3] = [(0, 0); 3]
+  let _ = above.process(inout st, xs, inout out) //~ PANIC "an output at sample: a capacity of frames - 1 panics"
+}
+
+// `leaf` runs 4 times in each `sample` of fast4 and makes an event each time, at the position of fast4, in the order of the runs; the time of a body of `.up~(4)` is 4 * t + j: p + 0 .. 3 at position 0
+// and p + 4 .. 7 at 1 (p = 100); the bound is 4 * 2 + 0 = 8
+test "an output made in up~(4): the capacity 4 * frames is enough and the events are in order" {
+  var st = fast4.init(8.0)
+  var out: [(U32, U32); 8] = [(0, 0); 8]
+  let n = fast4.process(inout st, fast4.Params { p: 100 }, 2, inout out)
+  assert n == 8
+  assert out == [(0, 100), (0, 101), (0, 102), (0, 103), (1, 104), (1, 105), (1, 106), (1, 107)]
+}
+
+test "an output made in up~(4): a capacity of 4 * frames - 1 panics" {
+  var st = fast4.init(8.0)
+  var out: [(U32, U32); 7] = [(0, 0); 7]
+  let _ = fast4.process(inout st, fast4.Params { p: 100 }, 2, inout out) //~ PANIC "an output made in up~(4): a capacity of 4 * frames - 1 panics"
+}
+
+// `leaf` runs at the positions 0 and 2 of 4 frames, and the time of a body of `.down~(2)` counts its own runs: p + 0 and p + 1 (p = 100); only the ratios of `.up~` are in A (§14.2), so the bound is 1 * 4 + 0 = 4
+test "an output made in down~(2): the capacity frames is enough" {
+  var st = half2.init(8.0)
+  var out: [(U32, U32); 4] = [(0, 0); 4]
+  let n = half2.process(inout st, half2.Params { p: 100 }, 4, inout out)
+  assert n == 2
+  assert out[0] == (0, 100) && out[1] == (2, 101)
+}
+
+test "an output made in down~(2): a capacity of frames - 1 panics" {
+  var st = half2.init(8.0)
+  var out: [(U32, U32); 3] = [(0, 0); 3]
+  let _ = half2.process(inout st, half2.Params { p: 100 }, 4, inout out) //~ PANIC "an output made in down~(2): a capacity of frames - 1 panics"
+}
+
+// `p at (sample / 4)` is made at the positions 0, 4, 8 of 9 frames (the first tick of sample / 4 is at 0), 3 events; the bound is 1 * 9 + 0 = 9, A is 1 for sample / 4
+test "an output at sample / 4: the events are every 4th position and the capacity is frames" {
+  var st = slow4.init(8.0)
+  var out: [(U32, U32); 9] = [(0, 0); 9]
+  let n = slow4.process(inout st, slow4.Params { p: 7 }, 9, inout out)
+  assert n == 3
+  assert out[0] == (0, 7) && out[1] == (4, 7) && out[2] == (8, 7)
+}
+
+test "an output at sample / 4: a capacity of frames - 1 panics" {
+  var st = slow4.init(8.0)
+  var out: [(U32, U32); 8] = [(0, 0); 8]
+  let _ = slow4.process(inout st, slow4.Params { p: 7 }, 9, inout out) //~ PANIC "an output at sample / 4: a capacity of frames - 1 panics"
+}
+
+// an event of () is only a position: m = 5 and 4 make one at 1 and 3, m = 0 none; the bound is 0 * 4 + 3 = 3
+test "an output of () has the positions only" {
+  var st = pulse.init(8.0)
+  let evs: [pulse.Event; 3] = [pulse.Event.m(1, 5), pulse.Event.m(2, 0), pulse.Event.m(3, 4)]
+  var out: [(U32, ()); 3] = [(0, ()); 3]
+  let n = pulse.process(inout st, evs, 4, inout out)
+  assert n == 2
+  assert out[0].0 == 1 && out[1].0 == 3
+}
+
+// `render` makes one `process` of the whole length with the capacity of the bound: the positions are from the head, and the length of `out` is the number made (2 of 3 events; 8 of the up~(4))
+test "render gives the events that process gives" {
+  let evs: [big.Event; 3] = [big.Event.m(1, 9), big.Event.m(2, 3), big.Event.m(3, 7)]
+  let o = big.render(evs, 4, 8.0)
+  assert o.out.len() == 2
+  assert o.out[0] == (1, 9) && o.out[1] == (3, 7)
+  let q = fast4.render(fast4.Params { p: 100 }, 2, 8.0)
+  assert q.out.len() == 8
+  assert q.out[0] == (0, 100) && q.out[7] == (1, 107)
+}

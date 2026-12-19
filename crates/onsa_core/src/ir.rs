@@ -1143,8 +1143,18 @@ pub struct Expr {
     pub kind: ExprKind,
 }
 
+/// A read of an opaque event inside the generated boundary (§11.6).
+#[derive(Debug, Clone, Copy)]
+pub enum EventPart {
+    Pos,
+    Input,
+    /// Only under the matching input number.
+    Value(u32),
+}
+
 #[derive(Debug, Clone)]
 pub enum ExprKind {
+    EventRead(Box<Expr>, EventPart),
     Lit(Lit),
     Local(LocalId),
     Const(ConstId),

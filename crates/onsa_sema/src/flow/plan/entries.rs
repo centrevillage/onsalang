@@ -149,12 +149,12 @@ fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
         None => unmade_at.into_iter().map(|u| past_u32(pkg, a, f, u)).collect(),
     };
     let gives = a.def(f).as_flow().is_some_and(FlowDef::gives_events);
-    let burst_of = |g| a.flows.get(&g).map_or(1, |g| g.burst);
+    let limits_of = |g| a.flows.get(&g).map_or((1, 0), |g| (g.burst, g.out_per_frame));
     let ast = || match crate::module_of_def(pkg, a, f) {
         Some(m) => &m.parsed.ast,
         None => onsa_diag::internal::bug(None, "a flow of no module"),
     };
-    let ticked = match events::table(info, gives, &tables, burst_of, &mut time) {
+    let ticked = match events::table(info, gives, &tables, limits_of, &mut time) {
         Ok(ticked) => ticked,
         // Before `late_resets` and the walk of `emit`, which go up the parents of no loop.
         Err(ring) => {
@@ -172,6 +172,7 @@ fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
     flow.nodes.iter_mut().zip(tables).for_each(|(n, t)| t.into_iter().for_each(|t| set(n, t)));
     (flow.stages, flow.time) = (stages.into_iter().collect(), time);
     (flow.events, flow.emit, flow.burst) = (ticked.events, ticked.emit, ticked.burst);
+    flow.out_per_frame = ticked.out_per_frame;
     if let Some(ast) = ast {
         let late: Vec<Vec<u32>> = (0..flow.nodes.len() as u32).map(|id| flow.late_resets(ast, NodeId(id))).collect();
         flow.nodes.iter_mut().zip(late).for_each(|(n, late)| n.late = late);

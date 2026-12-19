@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6"]
+
+// W10-07 U2b/t, S-570, S-1407 (spec §11.6: "引数は flow のシグネチャにある入力と出力だけである"、"シグネチャと違う呼び出しは型の誤りになる"; the `events` after `params`, `frames` in the place of the input of a flow with
+// no `sample` input that makes events): the calls of the generated `process` of a flow with events that differ from its signature. A number of arguments that is not the signature's is E0412, a type that is not
+// the signature's is E0401 (the same as the calls of other functions, §4.5). One error in each function.
+flow with_e(m: U32 at event, x: F32 at sample) -> F32 at sample {
+  x
+}
+
+flow out_e(m: U32 at event) -> U32 at event {
+  Some(m)
+}
+
+fn no_frames(inout s: out_e.State, e: Span[out_e.Event], inout o: Span[(U32, U32)]) {
+  let _ = out_e.process(inout s, e, inout o) //~ E0412
+}
+
+fn no_events(inout s: with_e.State, x: Span[F32], inout o: Span[F32]) {
+  with_e.process(inout s, x, inout o) //~ E0412
+}
+
+fn frames_of_a_flow_with_an_input(inout s: with_e.State, e: Span[with_e.Event], x: Span[F32], inout o: Span[F32]) {
+  with_e.process(inout s, e, x, 4, inout o) //~ E0412
+}
+
+fn events_of_a_wrong_type(inout s: with_e.State, e: Span[U32], x: Span[F32], inout o: Span[F32]) {
+  with_e.process(inout s, e, x, inout o) //~ E0401
+}
+
+fn output_events_of_a_wrong_type(inout s: out_e.State, e: Span[out_e.Event], inout o: Span[(U32, F32)]) {
+  let _ = out_e.process(inout s, e, 4, inout o) //~ E0401
+}
+
+fn frames_of_a_wrong_type(inout s: out_e.State, e: Span[out_e.Event], inout o: Span[(U32, U32)]) {
+  let _ = out_e.process(inout s, e, 4.0, inout o) //~ E0401
+}

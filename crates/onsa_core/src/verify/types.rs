@@ -453,6 +453,16 @@ impl<'a> V<'a> {
                     self.same(x.ty, *t, "tuple element")?;
                 }
             }
+            ExprKind::EventRead(x, part) => {
+                let bad = || self.err(Rule::V01, "invalid event read");
+                let TyKind::Struct(id) = *self.kind(x.ty)? else { return Err(bad()) };
+                let TypeDefKind::Event { inputs } = &self.ty(id)?.kind else { return Err(bad()) };
+                let t = match part {
+                    EventPart::Input | EventPart::Pos => Types::U32,
+                    EventPart::Value(i) => inputs.get(*i as usize).ok_or_else(bad)?.1,
+                };
+                self.same(t, ty, "event read")?;
+            }
             ExprKind::Tag(x) => {
                 let TyKind::Enum(id) = *self.kind(x.ty)? else { return Err(self.err(Rule::V01, "tag of a non-enum")) };
                 let n = self.variants(id)?.len();

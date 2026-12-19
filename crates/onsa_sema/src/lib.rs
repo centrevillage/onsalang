@@ -664,29 +664,21 @@ impl Analysis {
             .with_rule("run the flow inside a flow at `sample` with `.down~(N)` or `.up~(N)`")
     }
 
-    /// The E0810 of a derived clock (§11.9) takes precedence over the
-    /// E0200 of an event (§11.11, until W10-07). At a use of a boundary
-    /// function (including a `use`) or the flow's `@export` (§18.1).
+    /// Uses of boundary functions of a derived clock and the flow's `@export` (§18.1).
     pub(crate) fn boundary_gate(&self, d: DefId, span: Span) -> Option<Diagnostic> {
         use onsa_diag::unsupported::Feature;
-        let (flow, what, stage) = match self.def(d).as_fn().and_then(|f| f.flow_fn) {
-            Some(f) if f.crosses_boundary() => {
-                let flow = self.def(d).owner?;
-                (flow, format!("the use of `{}.{}`", self.def(flow).name, self.def(d).name), onsa_diag::Stage::Types)
-            }
-            None if self.def(d).as_flow().is_some() => (d, "`@export`".to_string(), onsa_diag::Stage::Flow),
-            _ => return None,
-        };
-        let fd = self.def(flow).as_flow().filter(|fd| !fd.ports_in_error)?;
-        if flow != d {
-            if let Some(err) = self.not_generated_error(d, span) {
-                return Some(err);
-            }
-        } else if fd.has_ratio {
-            return Some(Self::conversion_error(stage, span, &what));
+        if self.def(d).as_fn().and_then(|f| f.flow_fn).is_some_and(def::FlowFn::crosses_boundary) {
+            let flow = self.def(d).owner?;
+            self.def(flow).as_flow().filter(|fd| !fd.ports_in_error)?;
+            return self.not_generated_error(d, span);
+        }
+        let fd = self.def(d).as_flow().filter(|fd| !fd.ports_in_error)?;
+        let stage = onsa_diag::Stage::Flow;
+        if fd.has_ratio {
+            return Some(Self::conversion_error(stage, span, "`@export`"));
         }
         fd.first_port(Clock::is_event)?;
-        Some(Feature::EventBoundary.diagnostic(stage, span, &[&what]))
+        Some(Feature::EventBoundary.diagnostic(stage, span, &[]))
     }
 
     /// The def is an alias of the error type (§18.1, R-271): a struct, a

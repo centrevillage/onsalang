@@ -115,7 +115,7 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         ExprKind::Field { index, .. } => Some(Some(Step::Field(*index))),
         ExprKind::Index { .. } => Some(Some(Step::Index)),
         &ExprKind::Payload { tag, index, .. } => Some(Some(Step::Payload(tag, index))),
-        ExprKind::SpanOf(_) | ExprKind::Tag(_) => Some(None),
+        ExprKind::SpanOf(_) | ExprKind::EventRead(..) | ExprKind::Tag(_) => Some(None),
         ExprKind::Prim { prim: Prim::Slice, .. } => Some(None),
         ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::ConstOnPath(_) | ExprKind::Unset => None,
         ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => None,
@@ -288,6 +288,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
             ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => {}
             ExprKind::Cast(_) | ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => {}
             ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Payload { .. } | ExprKind::SpanOf(_) => {}
+            ExprKind::EventRead(..) => {}
             ExprKind::Tag(_) | ExprKind::Move(_) | ExprKind::Dup(_) | ExprKind::RefOf(_) | ExprKind::Panic { .. } => {}
             ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. } | ExprKind::Block(_) => {}
         }

@@ -238,6 +238,17 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 let parts: Vec<String> = vs.iter().enumerate().map(|(i, v)| format!(".f{i} = {v}")).collect();
                 Ok(format!("(({tn}){{ {} }})", parts.join(", ")))
             }
+            ExprKind::EventRead(x, part) => {
+                use onsa_core::EventPart;
+                let TyKind::Struct(id) = *self.kind(x.ty) else { return Err(internal("event type")) };
+                let base = self.lvalue(x)?;
+                Ok(match *part {
+                    EventPart::Pos => format!("{base}.pos"),
+                    EventPart::Input => format!("{base}.input"),
+                    EventPart::Value(_) if e.ty == Types::UNIT => super::super::lit(&Lit::Unit, self.kind(e.ty), false),
+                    EventPart::Value(i) => format!("{base}.v.{}", self.cx.names.member(id, i as usize)),
+                })
+            }
             ExprKind::Tag(x) => {
                 let xs = self.lvalue(x)?;
                 Ok(format!("{xs}.tag"))

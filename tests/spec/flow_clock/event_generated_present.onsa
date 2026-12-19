@@ -6,7 +6,7 @@
 // W7-11 U2h/t, S-564 (spec §11.6: the namespace of a flow has `State`, `init` and `reset` for every flow, `In` when the `sample` inputs are two or more, `Out` when the output at `sample` is a struct, `Rendered`
 // always; §11.11: an event of the type of a user can be received by a flow): what a flow with an event in its head still has. A flow with an event input has `In`, `State`, `init` and `reset`, a flow
 // with an event input and a struct at `sample` has `Out`, a flow with a struct (or an enum) as the value of its event output has `State`, `init`, `reset` and `Rendered`, and a flow receives the struct event of another
-// (`let p = mk~(x)`). The `Rendered` of an event output holds the positions and the values in one `Buf` (§11.6: "イベントの出力は `o.out: Buf[(U32, E)]`"), whatever the type of the event is. The uses of `process`, `process_inplace` and `render` of these flows are not here (event_generated_border_e0200_until_w10_07.onsa, event_generated_inplace_absent.onsa). No diagnostic.
+// (`let p = mk~(x)`). The `Rendered` of an event output holds the positions and the values in one `Buf` (§11.6: "イベントの出力は `o.out: Buf[(U32, E)]`"), whatever the type of the event is. The uses of `process`, `process_inplace` and `render` of these flows are not here (event_generated_border.onsa, event_generated_inplace_absent.onsa). No diagnostic.
 
 pub struct Pair: Default {
   l: F32,

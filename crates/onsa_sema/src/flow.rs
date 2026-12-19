@@ -76,9 +76,9 @@
 //!   those of `sample_tick()` (the `time` comes of them), and the `let`s that
 //!   hold work of a stage ([`FlowInfo::work_in`]; `late`, what is of its end,
 //!   and `back`, by a `^name` of its own).
-//! - `events`, `emit`, `burst` — the event clocks (§11.11, [`plan`]'s `events`): their
+//! - `events`, `emit`, `burst`, `out_per_frame` — the event clocks (§11.11, [`plan`]'s `events`): their
 //!   sources, the stage that ticks each, the one that gives the output out and the
-//!   most events a run of it gives.
+//!   most events a run of it gives, and the coefficient of the output capacity (§14.2).
 //! - `read_at: HashMap<LocalId, BTreeSet<ClockStage>>` — the stages at which
 //!   each local is read (inputs, `let`s, `par` variables, match bindings;
 //!   S-05): each argument of a node at the stage of its clock
@@ -458,6 +458,8 @@ pub struct FlowInfo {
     /// (§11.9, §11.11), 1 but of an `.up~` on the way to it: that many
     /// `Option`s, of a tick alone (an event ticks a stage once).
     pub burst: u32,
+    /// A of §14.2: product of the up ratios to the periodic event source, zero otherwise.
+    pub out_per_frame: u32,
     /// The tables are not made: of calls that nothing outside them ticks, an
     /// E0815 (§11.11, S-1237; `plan`'s `events`). [`FlowInfo::planned`].
     pub(crate) unticked: bool,

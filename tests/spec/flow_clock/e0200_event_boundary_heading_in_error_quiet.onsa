@@ -4,8 +4,8 @@
 // fixes = 0
 
 // W7-11 U2g/t, S-560 (spec §18.1: a part that could not be read is an error that nothing reads; §11.6: a `sample` input is a scalar or an array of scalars): a flow that has an event in its head and whose head is in
-// error for another reason reports that error alone. The mark `@export` of it and a use of its `process`, `process_inplace` or `render` have no E0200 of the border of the events (the same flows with a right head
-// are E0200 in e0200_event_boundary_export.onsa and e0200_event_boundary_uses.onsa). One error for each flow. No candidate (`fixes = 0`). `m` is the event input and `x` the `sample` input.
+// error for another reason reports that error alone. The mark `@export` of it has no E0200 of the border of the events, and a use of its `process`, `process_inplace` or `render` no diagnostic (the marks of the same flows with a right head
+// are E0200 in e0200_event_boundary_export.onsa). One error for each flow. No candidate (`fixes = 0`). `m` is the event input and `x` the `sample` input.
 
 pub struct Two {
   a: F32,

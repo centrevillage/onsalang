@@ -273,7 +273,7 @@ impl<'m> Translation<'_, 'm> {
         let op = match &e.kind {
             E::Local(_) | E::Lit(_) | E::Const(_) | E::ConstOnPath(_) | E::FnRef(_) => Op::Value(ValueOp::Leaf(e)),
             E::Unset => Op::Value(ValueOp::Unset(e)),
-            E::Unary(_, x) | E::Cast(x) | E::AsClosure(x) | E::Repeat { elem: x, .. } => {
+            E::Unary(_, x) | E::EventRead(x, _) | E::Cast(x) | E::AsClosure(x) | E::Repeat { elem: x, .. } => {
                 self.todo.push(WExpr(x));
                 Op::Value(ValueOp::Apply(e))
             }

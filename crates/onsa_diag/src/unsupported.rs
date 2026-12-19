@@ -106,9 +106,9 @@ features! {
     ParamFieldDefaults: Language, "the default of a field of the type `{}`, which depends on a parameter of its struct", None;
     /// `{}`: the derived trait.
     Derive: Language, "deriving `{}` at the head of a type", None;
-    /// §11.11, §11.6: `{}`: the use. A flow with an input or an output at
-    /// `event` at the boundary, until W10-07 makes the events of the generated API.
-    EventBoundary: Language, "{} of a flow with an input or an output at `event`", None;
+    /// §11.11, §11.6: A flow with an input or an output at
+    /// `event` at the boundary, until W10-07 U3.
+    EventBoundary: Language, "`@export` of a flow with an input or an output at `event`", None;
     /// §11.3, S-1195: `{}`: the clock of the part. A computed part of a tick
     /// of a type that is not Copy read at a faster stage (provisional).
     NonCopyTickParts: Language, "a value that is not Copy computed at the clock `{}` and read at a faster clock",

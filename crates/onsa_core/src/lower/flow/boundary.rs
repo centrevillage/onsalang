@@ -49,27 +49,195 @@ fn process_types(lw: &Lowerer, process: FnId) -> Vec<CTy> {
     lw.m.fn_(process).params.iter().map(|p| p.ty).collect()
 }
 
-/// `process(inout s, [params], [input], inout output)` (§11.6): `input` and
-/// `output` one `Span` (planar `[Span; N]`) or the `In` and `Out` of more.
+fn read(e: &Expr, part: EventPart, ty: CTy) -> Expr {
+    Expr::new(ty, e.span, ExprKind::EventRead(Box::new(e.clone()), part))
+}
+
+fn reject(lw: &mut Lowerer, bad: Expr, message: &str) -> Stmt {
+    let (span, msg) = (bad.span, lw.msg(message));
+    let panic = ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() };
+    let stmts = vec![stmt(span, StmtKind::Expr(Expr::new(Types::UNIT, span, panic)))];
+    stmt(span, StmtKind::If(bad, Block { stmts, value: None }, Block::default()))
+}
+
+fn wide(x: Expr) -> Expr {
+    Expr::new(Types::int(IntKind::U64), x.span, ExprKind::Cast(Box::new(x)))
+}
+
+/// §14.2: A <= 2^24 (S-1089), both lengths U32.
+fn capacity(info: &FlowInfo, frames: Expr, events: Option<&Expr>) -> Expr {
+    let span = frames.span;
+    let a = wide(u32_lit(span, info.out_per_frame));
+    let n = checked_binary(BinOp::Mul, a, wide(frames));
+    match events {
+        Some(es) => checked_binary(BinOp::Add, n, wide(len_of(es.clone(), span))),
+        None => n,
+    }
+}
+
+/// All checks in the Onsa entry, before even ctl. The host guarantees these (§14.2).
+fn admits(
+    lw: &mut Lowerer,
+    g: &mut Gen,
+    info: &FlowInfo,
+    frames: Expr,
+    events: Option<&Expr>,
+    inputs: u32,
+    output: &Expr,
+) -> R<()> {
+    let span = g.span;
+    if let Some(es) = events {
+        let last = g.let_("last", u32_lit(span, 0));
+        let k = g.cx.temp("k", Types::U32);
+        let e = index_as(es.clone(), local_expr(&g.cx, k, span), Bounds::Known, &lw.m.tys)?;
+        let pos = read(&e, EventPart::Pos, Types::U32);
+        let tag = read(&e, EventPart::Input, Types::U32);
+        let mut stmts = vec![];
+        for bad in [
+            cmp(CmpOp::Ge, pos.clone(), frames.clone()),
+            cmp(CmpOp::Lt, pos.clone(), last.clone()),
+            cmp(CmpOp::Ge, tag, u32_lit(span, inputs)),
+        ] {
+            stmts.push(reject(lw, bad, "invalid event list"));
+        }
+        assign(&mut stmts, &last, pos)?;
+        let body = Block { stmts, value: None };
+        g.stmts.push(stmt(span, StmtKind::for_excluded(k, u32_lit(span, 0), len_of(es.clone(), span), body)));
+    }
+    if info.emit.is_some() {
+        let bad = cmp(CmpOp::Gt, capacity(info, frames, events), wide(len_of(output.clone(), span)));
+        g.stmts.push(reject(lw, bad, "event output too small"));
+    }
+    Ok(())
+}
+
+/// The one stage that emits returns an Option or an array of them. Only
+/// present values take a slot. The bound checked at entry covers all runs.
+fn emit(lw: &Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, dst: (&Expr, &Expr), pos: &Expr, value: Expr) -> R<()> {
+    let ((output, count), span) = (dst, pos.span);
+    let value = super::chain::hold(cx, out, value, "given");
+    if let TyKind::Array(_, n) = *lw.m.tys.kind(value.ty) {
+        let i = cx.temp("j", Types::U32);
+        let one = index_as(value, local_expr(cx, i, span), Bounds::Known, &lw.m.tys)?;
+        let mut body = Block::default();
+        emit(lw, cx, &mut body.stmts, dst, pos, one)?;
+        out.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), u32_lit(span, n), body)));
+        return Ok(());
+    }
+    let some = event_option(lw.a, span)?.keep;
+    let v = payload(lw, value.clone(), some, 0)?;
+    let place = index_as(output.clone(), count.clone(), Bounds::Known, &lw.m.tys)?;
+    let mut arm = Block::default();
+    assign(&mut arm.stmts, &place, Expr::new(place.ty, span, ExprKind::Tuple(vec![pos.clone(), v])))?;
+    assign(&mut arm.stmts, count, phases::wrap_add(count.clone(), span))?;
+    let switch =
+        ExprKind::Switch { scrutinee: Box::new(value), arms: vec![(some, arm)], default: Some(Block::default()) };
+    expr_stmt(out, Expr::new(Types::UNIT, span, switch));
+    Ok(())
+}
+
+/// Run one range ending just before each event, then the tail (k == len).
+/// Equal positions give empty ranges, preserving the list order (§11.11).
+fn segments(
+    lw: &mut Lowerer,
+    g: &mut Gen,
+    shape: &FlowShape,
+    fns: &FlowFns,
+    events: &Expr,
+    dst: Option<(&Expr, &Expr)>,
+    samples: (LocalId, Expr, Block),
+) -> R<()> {
+    let (i, frames, body) = samples;
+    let (span, info) = (g.span, g.flow().info);
+    let s = local_expr(&g.cx, g.params[0].local, span);
+    let start = g.let_("start", u32_lit(span, 0));
+    let len = g.let_("events_len", len_of(events.clone(), span));
+    let k = g.cx.temp("k", Types::U32);
+    let idx = local_expr(&g.cx, k, span);
+    let e = index_as(events.clone(), idx.clone(), Bounds::Known, &lw.m.tys)?;
+    let mut outer = Block::default();
+    let more = cmp(CmpOp::Lt, idx, len.clone());
+    let end = g.cx.temp("end", Types::U32);
+    let pos = read(&e, EventPart::Pos, Types::U32);
+    let choose = ExprKind::IfExpr {
+        cond: Box::new(more.clone()),
+        then: Block { stmts: vec![], value: Some(Box::new(pos)) },
+        else_: Block { stmts: vec![], value: Some(Box::new(frames)) },
+    };
+    outer.stmts.push(stmt(span, StmtKind::Let(end, Expr::new(Types::U32, span, choose))));
+    let end = local_expr(&g.cx, end, span);
+    outer.stmts.push(stmt(span, StmtKind::for_excluded(i, start.clone(), end.clone(), body)));
+    assign(&mut outer.stmts, &start, end.clone())?;
+    let mut dispatch = Block::default();
+    let tag = read(&e, EventPart::Input, Types::U32);
+    for (at, num, input) in shape.flow.event_inputs() {
+        let x = shape.inputs[at].stage;
+        let f = fns.stage_fn(x).ok_or_else(|| internal(span, "missing event stage"))?;
+        let ret = lw.m.fn_(f).ret;
+        let ty = lw.core_ty(input.ty, &[], input.span)?;
+        let v = read(&e, EventPart::Value(num), ty);
+        let mut arm = Block::default();
+        let mut time = Vec::new();
+        for of in [FieldOf::Tick, FieldOf::TickHi].into_iter().take(info.time_words(x)) {
+            let t = sfield(lw, info, &s, of, span)?;
+            time.push(super::chain::hold(&mut g.cx, &mut arm.stmts, t, "t"));
+        }
+        let run = StageRun { g: info, f, ret, x, state: s.clone(), time, lets: vec![], inputs: vec![v] };
+        let call = call_stage(run, span)?;
+        if let Some(dst) = dst.filter(|_| info.emit == Some(x)) {
+            emit(lw, &mut g.cx, &mut arm.stmts, dst, &end, call)?;
+        } else {
+            expr_stmt(&mut arm.stmts, call);
+        }
+        let test = cmp(CmpOp::Eq, tag.clone(), u32_lit(span, num));
+        dispatch.stmts.push(stmt(span, StmtKind::If(test, arm, Block::default())));
+    }
+    outer.stmts.push(stmt(span, StmtKind::If(more, dispatch, Block::default())));
+    let range = StmtKind::ForRange { local: k, lo: u32_lit(span, 0), hi: len, body: outer, inclusive: true };
+    g.stmts.push(stmt(span, range));
+    Ok(())
+}
+
+/// §11.6. Only event boundaries have a separate unchecked body for §14.2.
 pub(super) fn gen_process<'b>(
     lw: &mut Lowerer<'b>,
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
 ) -> R<(Option<ProcessView>, ProcessView)> {
-    let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, Types::UNIT)?;
+    if matches!(info.emit, Some(ClockStage::Tick(_))) && info.burst > info.out_per_frame {
+        return Err(internal(shape.span, "event burst exceeds the capacity per frame"));
+    }
+    let views = process(lw, shape, info, fns, process_of(fns, shape.span)?)?;
+    if let Some(body) = fns.process_body {
+        process(lw, shape, info, fns, body)?;
+    }
+    Ok(views)
+}
+
+fn process<'b>(
+    lw: &mut Lowerer<'b>,
+    shape: &FlowShape,
+    info: &'b FlowInfo,
+    fns: &FlowFns,
+    fid: FnId,
+) -> R<(Option<ProcessView>, ProcessView)> {
+    let gives = info.emit.is_some();
+    let ret = if gives { Types::U32 } else { Types::UNIT };
+    let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, ret)?;
     let span = g.span;
     let ps = g.bind_member(lw, shape, FlowFn::Process)?;
-    let (s, params, input, output) = match (fns.params, ps.as_slice()) {
-        (None, [s, o]) => (s, None, None, o),
-        (None, [s, i, o]) => (s, None, Some(i), o),
-        (Some(_), [s, p, o]) => (s, Some(p), None, o),
-        (Some(_), [s, p, i, o]) => (s, Some(p), Some(i), o),
-        _ => return Err(internal(span, "`process` with another number of parameters")),
+    let [s, middle @ .., output] = ps.as_slice() else {
+        return Err(internal(span, "`process` without state or output"));
     };
+    let (params, middle) = middle.split_at(usize::from(fns.params.is_some()));
+    let (events, source) = middle.split_at(usize::from(!fns.constructors.is_empty()));
+    let events = events.first();
     let sig_inputs: Vec<(String, CTy)> = (shape.inputs.iter().filter(|i| i.stage == ClockStage::SAMPLE))
         .map(|Input { decl: i, .. }| Ok((i.name.clone(), lw.core_ty(i.ty, &[], i.span)?)))
         .collect::<R<_>>()?;
+    // Of a flow with no `sample` input, `source` is the `frames` of an event output (S-1407).
+    let input = source.first().filter(|_| !sig_inputs.is_empty());
     let ins = input.map(|i| signals(lw, i)).transpose()?.unwrap_or_default();
     let outs = signals(lw, output)?;
     if ins.len() != sig_inputs.len() || outs.len() != shape.outputs.len() {
@@ -90,34 +258,32 @@ pub(super) fn gen_process<'b>(
     } else {
         ins
     };
-    // All spans, every channel of the planar ones, must have the same length (§11.6, R-22):
-    // compared once, before any state moves (S-196); panic otherwise (poisoned at the export).
+    // Event spans have their own lengths (§11.6). Only an event output without
+    // sample inputs has an explicit frame count (S-1407).
     let mut lens = Vec::new();
-    for sp in ins.iter().chain(&outs) {
+    for sp in ins.iter().chain(outs.iter().filter(|_| !gives)) {
         lens.extend(channel_lens(sp, span, &lw.m.tys)?);
     }
     let mut lens = lens.into_iter();
-    // A flow with no channel is an E0810 (§11.6, S-1110, S-407): the length is of a channel.
-    let first = lens.next().ok_or_else(|| internal(span, "flow without channels"))?;
+    let first =
+        lens.next().or_else(|| source.first().cloned()).ok_or_else(|| internal(span, "flow without channels"))?;
     let len = g.let_("len", first);
-    let msg = lw.msg("span lengths differ");
-    for other in lens {
-        let bad = cmp(CmpOp::Ne, other, len.clone());
-        let panic = Block {
-            stmts: vec![stmt(
-                span,
-                StmtKind::Expr(Expr::new(
-                    Types::UNIT,
-                    span,
-                    ExprKind::Panic { msg, origin: PanicOrigin::Panic, shown: Vec::new() },
-                )),
-            )],
-            value: None,
-        };
-        g.stmts.push(stmt(span, StmtKind::If(bad, panic, Block::default())));
+    if Some(fid) == fns.process {
+        for other in lens {
+            g.stmts.push(reject(lw, cmp(CmpOp::Ne, other, len.clone()), "span lengths differ"));
+        }
+        if let Some(body) = fns.process_body {
+            admits(lw, &mut g, info, len, events, fns.constructors.len() as u32, output)?;
+            let args = g.params.iter().zip(&ps).map(|(p, x)| Arg { mode: p.mode, expr: x.clone() }).collect();
+            let run = call(body, ret, span, args);
+            g.finish(lw, fid, ret, true, Some(run));
+            return Ok(views);
+        }
     }
+    let count = gives.then(|| g.let_("n", u32_lit(span, 0)));
+    let dst = count.as_ref().map(|n| (output, n));
     let mut args = vec![inout(s.clone())];
-    args.extend(params.cloned().map(borrow));
+    args.extend(params.iter().cloned().map(borrow));
     expr_stmt(&mut g.stmts, call(fns.ctl, Types::UNIT, span, args));
     // Sample loop: run the slower ticks due, read every input, tick, write every output. Its indices
     // are known in range (S-196): `i` is below the length every channel was
@@ -137,9 +303,16 @@ pub(super) fn gen_process<'b>(
     // The slower ticks due (S-578, S-1079): a run of the function of each on the state.
     let mut due = Vec::new();
     for &(x, f) in &fns.stages {
-        let (state, time, ret) = (s.clone(), time.clone(), Types::UNIT);
+        let (state, time, ret) = (s.clone(), time.clone(), lw.m.fn_(f).ret);
         let run = StageRun { g: info, f, ret, x, state, time, lets: Vec::new(), inputs: Vec::new() };
-        due.push((x, vec![stmt(span, StmtKind::Expr(call_stage(run, span)?))]));
+        let call = call_stage(run, span)?;
+        let mut stmts = Vec::new();
+        if let Some(dst) = dst.filter(|_| info.emit == Some(x)) {
+            emit(lw, &mut g.cx, &mut stmts, dst, &i_e, call)?;
+        } else {
+            expr_stmt(&mut stmts, call);
+        }
+        due.push((x, stmts));
     }
     if !due.is_empty() {
         drive(due, &sfield(lw, info, s, FieldOf::Tick, span)?, span, &mut body)?;
@@ -160,13 +333,16 @@ pub(super) fn gen_process<'b>(
         body.push(stmt(span, StmtKind::Let(l, v)));
         inputs.push(local_expr(&g.cx, l, span));
     }
-    let (x, ret, lets) = (ClockStage::SAMPLE, shape.out_val, Vec::new());
-    let v = call_stage(StageRun { g: info, f: fns.tick, ret, x, state: s.clone(), time, lets, inputs }, span)?;
-    let vl = g.cx.temp("v", shape.out_val);
+    let (x, tick_ty, lets) = (ClockStage::SAMPLE, lw.m.fn_(fns.tick).ret, Vec::new());
+    let v = call_stage(StageRun { g: info, f: fns.tick, ret: tick_ty, x, state: s.clone(), time, lets, inputs }, span)?;
+    let vl = g.cx.temp("v", tick_ty);
     body.push(stmt(span, StmtKind::Let(vl, v)));
     super::phases::advance(lw, info, s, span, &mut body)?;
     let v_e = local_expr(&g.cx, vl, span);
-    for (k, (sp, (_, _, planar))) in outs.into_iter().zip(&shape.outputs).enumerate() {
+    if let Some(dst) = dst.filter(|_| info.emit == Some(x)) {
+        emit(lw, &mut g.cx, &mut body, dst, &i_e, v_e.clone())?;
+    }
+    for (k, (sp, (_, _, planar))) in outs.into_iter().filter(|_| !gives).zip(&shape.outputs).enumerate() {
         let val = if shape.out_is_struct { field(lw, v_e.clone(), k as u32)? } else { v_e.clone() };
         match planar {
             Some(n) => {
@@ -178,12 +354,17 @@ pub(super) fn gen_process<'b>(
             None => assign(&mut body, &index_as(sp, i_e.clone(), Bounds::Known, &lw.m.tys)?, val)?,
         }
     }
-    g.stmts.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), len, Block { stmts: body, value: None })));
-    g.finish(lw, process_of(fns, span)?, Types::UNIT, true, None);
+    let body = Block { stmts: body, value: None };
+    if let Some(events) = events {
+        segments(lw, &mut g, shape, fns, events, dst, (i, len, body))?;
+    } else {
+        g.stmts.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), len, body)));
+    }
+    g.finish(lw, fid, ret, true, count);
     Ok(views)
 }
 
-/// `process_inplace(inout s, [params], inout output)`: `process` with the
+/// `process_inplace(inout s, [params], [events], inout output)`: `process` with the
 /// input made of the signals of `output` in their order (§11.6: they pair
 /// up by type, S-197, S-220).
 pub(super) fn gen_process_inplace<'b>(
@@ -222,7 +403,7 @@ pub(super) fn gen_process_inplace<'b>(
     Ok(())
 }
 
-/// `render([cfg], [params], [input], [frames], sample_rate) -> Rendered`
+/// `render([cfg], [params], [events], [input], [frames], sample_rate) -> Rendered`
 /// (interpreter only): `process` on zeroed `Buf`s, whose views it makes.
 pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let out_ty = lw.ty(TyKind::Struct(shape.out_ty));
@@ -248,8 +429,24 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
     let n = g.let_("n", n);
     let mut args = vec![inout(st)];
     args.extend(params.iter().cloned().map(borrow));
-    args.extend(input.cloned().map(borrow));
+    // SPEC-GAP(S-1411): panic if the event capacity cannot be a U32;
+    // keep only the prefix actually written by process.
+    let n = if info.emit.is_some() {
+        args.push(borrow(source.clone()));
+        let events = params.get(usize::from(fns.params.is_some()));
+        let cap = capacity(info, n, events);
+        let ty = lw.ty(TyKind::Tuple(vec![Types::BOOL, Types::U32].into()));
+        let prim = Prim::NarrowParts { from: IntKind::U64, to: IntKind::U32 };
+        let parts = g.let_("capacity", Expr::new(ty, span, ExprKind::Prim { prim, args: vec![borrow(cap)] }));
+        let bad = Expr::new(Types::BOOL, span, ExprKind::Unary(UnOp::Not, Box::new(field(lw, parts.clone(), 0)?)));
+        g.stmts.push(reject(lw, bad, "event capacity exceeds U32"));
+        field(lw, parts, 1)?
+    } else {
+        args.extend(input.cloned().map(borrow));
+        n
+    };
     let mut out_fields = Vec::new();
+    let mut temporary = None;
     let mut views = Vec::new();
     for &(ref name, elem, planar) in &shape.outputs {
         let buf_ty = lw.ty(TyKind::Buf(elem));
@@ -277,8 +474,12 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
             None => span_of(lw, &mut g.cx, buf.clone(), Mode::Inout)?,
         };
         views.push(view);
-        let copy = lw.m.copy(buf.ty);
-        out_fields.push(crate::owns::taken(buf, copy));
+        if info.emit.is_some() {
+            temporary = Some(buf);
+        } else {
+            let copy = lw.m.copy(buf.ty);
+            out_fields.push(crate::owns::taken(buf, copy));
+        }
     }
     let process = process_of(fns, span)?;
     let output = match process_types(lw, process).last().map(|&t| (t, lw.m.tys.kind(t))) {
@@ -287,8 +488,22 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
         }
         _ => views.pop().filter(|_| views.is_empty()).ok_or_else(|| internal(span, "outputs of no `Out`"))?,
     };
-    args.push(inout(output));
-    expr_stmt(&mut g.stmts, call(process, Types::UNIT, span, args));
+    if let Some(temp) = temporary {
+        args.push(inout(output.clone()));
+        let used = g.let_("used", call(process, Types::U32, span, args));
+        let size = vec![borrow(used.clone())];
+        let buf = g.let_("prefix", Expr::new(temp.ty, span, ExprKind::Prim { prim: Prim::BufZeroed, args: size }));
+        let dst = span_of(lw, &mut g.cx, buf.clone(), Mode::Inout)?;
+        let args = vec![borrow(output.clone()), borrow(u32_lit(span, 0)), borrow(used)];
+        let src = Expr::new(output.ty, span, ExprKind::Prim { prim: Prim::Slice, args });
+        let copy = ExprKind::Prim { prim: Prim::CopyFrom, args: vec![inout(dst), borrow(src)] };
+        expr_stmt(&mut g.stmts, Expr::new(Types::UNIT, span, copy));
+        g.stmts.extend(super::super::drop::drop_stmt(lw, place_of(&temp)?, temp.ty, DropWhen::Sure, span)?);
+        out_fields.push(crate::owns::taken(buf, false));
+    } else {
+        args.push(inout(output));
+        expr_stmt(&mut g.stmts, call(process, Types::UNIT, span, args));
+    }
     let out = Expr::new(out_ty, span, ExprKind::Struct { ty: shape.out_ty, fields: (0..).zip(out_fields).collect() });
     let render = fns.render.ok_or_else(|| internal(span, "a flow with no `render`"))?;
     g.finish(lw, render, out_ty, false, Some(out));

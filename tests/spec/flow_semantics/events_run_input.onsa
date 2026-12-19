@@ -1,0 +1,110 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.6", "§11.9", "§11.11"]
+
+// W10-07 U2b/t, S-570 (spec §11.6: the events of a call are one list with the input marked; the event stage reads the `params` of its own call; `process_inplace` takes `events` after `params`; §11.9: at one
+// position the events come first, then the slow ticks, then `sample`; §11.11: one stage for each event, in the order of the list). The values are derived in the comment of each test.
+
+flow scaled(m: U32 at event, k: F32 at block) -> F32 at sample {
+  let g = k * 0.5 + 1.0
+  let r = F32.round_from(m) * k + g
+  r at sample
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow hit(a: U32 at event, b: U32 at event) -> U32 at sample {
+  acc~(a).reset_if~(b != 0)
+}
+
+flow stages(m: U32 at event) -> U32 at sample {
+  let lo = m at (sample / 2)
+  (lo at sample) * 10 + (m at sample)
+}
+
+flow trio(a: U32 at event, b: () at event, c: U32 at event) -> U32 at sample {
+  let ta = prev~(^ta) + a
+  let nb = prev~(^nb) + (match b { () => 1 })
+  let lc = prev~(c)
+  (ta at sample) * 100 + (nb at sample) * 10 + (lc at sample)
+}
+
+flow vol(k: F32 at block, m: F32 at event, x: F32 at sample) -> F32 at sample {
+  x * m * k
+}
+
+const EA: trio.Event = trio.Event.a(0, 3)
+const EB1: trio.Event = trio.Event.b(1, ())
+const EB2: trio.Event = trio.Event.b(2, ())
+const EC1: trio.Event = trio.Event.c(2, 5)
+const EC2: trio.Event = trio.Event.c(3, 7)
+
+// §11.11: the event stage reads the `block` input and the `block` let of its own call (r = m * k + (k * 0.5 + 1.0)) and the value stays to the next event, over the calls too:
+// no event yet: F32.default() = 0; call 2: m = 3, k = 2 -> 3 * 2 + 2 = 8; call 3: no event, 8 stays (k = 10 is not read); call 4: m = 2 at 1, k = 4 -> 2 * 4 + 3 = 11, 8 before it
+test "an event reads the params of its own call" {
+  var st = scaled.init(8.0)
+  var ys: [F32; 3] = [1.0; 3]
+  let ev0: [scaled.Event; 1] = [scaled.Event.m(0, 3)]
+  let ev1: [scaled.Event; 1] = [scaled.Event.m(1, 2)]
+  let none = ev0.slice(0, 0)
+  scaled.process(inout st, scaled.Params { k: 10.0 }, none, inout ys)
+  assert ys == [0.0, 0.0, 0.0]
+  scaled.process(inout st, scaled.Params { k: 2.0 }, ev0, inout ys)
+  assert ys == [8.0, 8.0, 8.0]
+  scaled.process(inout st, scaled.Params { k: 10.0 }, none, inout ys)
+  assert ys == [8.0, 8.0, 8.0]
+  scaled.process(inout st, scaled.Params { k: 4.0 }, ev1, inout ys)
+  assert ys == [8.0, 11.0, 11.0]
+}
+
+// §11.11: the events of two inputs at one position run in the order of the list: a (n = 5) then b (reset, the held n goes back to 0) gives 0; b (reset of nothing) then a gives 5 from position 1
+test "events of two inputs at one position run in the order of the list" {
+  var s1 = hit.init(8.0)
+  var s2 = hit.init(8.0)
+  let ab: [hit.Event; 2] = [hit.Event.a(1, 5), hit.Event.b(1, 1)]
+  let ba: [hit.Event; 2] = [hit.Event.b(1, 1), hit.Event.a(1, 5)]
+  var y1: [U32; 3] = [9; 3]
+  var y2: [U32; 3] = [9; 3]
+  hit.process(inout s1, ab, inout y1)
+  hit.process(inout s2, ba, inout y2)
+  assert y1 == [0, 0, 0]
+  assert y2 == [0, 5, 5]
+}
+
+// §11.9: at one position the events, then the slow ticks (positions 0, 2, 4: lo reads the last m), then `sample` (which sees the new lo): 0: m = 1, lo = 1 -> 11; 1: 11; 2: m = 7, lo = 7 -> 77;
+// 3: m = 9 but lo stays 7 -> 79; 4: lo = 9 -> 99; 5: 99
+test "at one position the events come before the slow ticks and the sample" {
+  var st = stages.init(8.0)
+  let evs: [stages.Event; 3] = [stages.Event.m(0, 1), stages.Event.m(2, 7), stages.Event.m(3, 9)]
+  var ys: [U32; 6] = [0; 6]
+  stages.process(inout st, evs, inout ys)
+  assert ys == [11, 11, 77, 79, 99, 99]
+}
+
+// §11.6: the events made in `const` items carry the number of their input (a is 0, b is 1 and has no value, c is 2) and move the right input when they are passed later: a adds 3 (ta = 3); b counts (nb = 2 at
+// position 1, 3 at 2); c gives the `prev~` of its events, 0 at the first (position 2), 5 at the second (position 3): 300, 320, 330, 335
+test "events made in const items move the input of their number" {
+  var st = trio.init(8.0)
+  let evs: [trio.Event; 6] = [EA, EB1, EB1, EB2, EC1, EC2]
+  var ys: [U32; 4] = [0; 4]
+  trio.process(inout st, evs, inout ys)
+  assert ys == [300, 320, 330, 335]
+}
+
+// §11.6: `process_inplace(inout s, params, events, inout buf)` gives what `process` gives: m = 0.0 before position 1 and 4.0 from it, x * m * k with k = 0.5 -> 0, 2, 2
+test "process_inplace takes the events after the params" {
+  var s1 = vol.init(8.0)
+  var s2 = vol.init(8.0)
+  let evs: [vol.Event; 1] = [vol.Event.m(1, 4.0)]
+  let xs: [F32; 3] = [1.0; 3]
+  var buf: [F32; 3] = [1.0; 3]
+  var ys: [F32; 3] = [9.0; 3]
+  vol.process_inplace(inout s1, vol.Params { k: 0.5 }, evs, inout buf)
+  vol.process(inout s2, vol.Params { k: 0.5 }, evs, xs, inout ys)
+  assert buf == [0.0, 2.0, 2.0]
+  assert ys == [0.0, 2.0, 2.0]
+}

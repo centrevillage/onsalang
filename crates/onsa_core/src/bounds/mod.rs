@@ -687,6 +687,7 @@ impl<'m> Env<'m> {
             | ExprKind::Array(_)
             | ExprKind::Repeat { .. }
             | ExprKind::Tuple(_)
+            | ExprKind::EventRead(..)
             | ExprKind::Tag(_)
             | ExprKind::Payload { .. }
             | ExprKind::Build { .. }

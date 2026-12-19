@@ -32,7 +32,7 @@ pub flow caller(x: F32 at sample) -> U32 at sample {
 }
 
 // the mark `@export` in a module that is not the one the use is in
-@export                                                         //~ E0200
+@export //~ E0200
 pub flow exported_in(m: U32 at event) -> U32 at sample {
   m
 }
@@ -44,5 +44,5 @@ pub flow exported_caller(x: F32 at sample) -> U32 at sample {
 
 // a use in the module of the flow itself
 fn own_use() {
-  let _ = in_event.process                                      //~ E0200
+  let _ = in_event.process
 }

@@ -187,6 +187,7 @@ pub(super) struct Ticked {
     pub emit: Option<ClockStage>,
     /// [`FlowInfo::burst`].
     pub burst: u32,
+    pub out_per_frame: u32,
 }
 
 /// The events of `info` with the stage that ticks each, of the tables of its
@@ -199,7 +200,7 @@ pub(super) fn table(
     info: &FlowInfo,
     gives: bool,
     tables: &[Table],
-    burst_of: impl Fn(DefId) -> u32,
+    limits_of: impl Fn(DefId) -> (u32, u32),
     time: &mut BTreeMap<ClockStage, Words>,
 ) -> Result<Ticked, Vec<NodeId>> {
     let mut plans = info.events.clone();
@@ -216,18 +217,28 @@ pub(super) fn table(
         }
     }
     let (mut emit, mut burst) = (info.out_stage.filter(|_| gives), 1);
+    let mut out_per_frame = u32::from(matches!(emit, Some(ClockStage::Tick(_))));
     while let Some(k) = find(&plans, emit) {
         plans[k].gives = true;
         let EventFrom::Call(id) = plans[k].from else { break };
         emit = plans[k].parent;
         let (n, entries) = (info.node(id), of(id).map_or(&[][..], |t| &t.0));
         let ops = entries.iter().find(|e| Some(e.caller) == emit).map_or(&[][..], |e| &e.ops);
-        let inner = if let PlanKind::Instance { callee, .. } = n.kind { burst_of(callee) } else { 1 };
+        let (inner, a) = if let PlanKind::Instance { callee, .. } = n.kind { limits_of(callee) } else { (1, 0) };
+        // §14.2: follow forwarded inputs to their parent. At a periodic source count
+        // every up, even if a slower tick or a down reduces the actual burst.
+        if matches!(emit, Some(ClockStage::Tick(_))) {
+            out_per_frame = n
+                .bounds
+                .iter()
+                .filter(|b| b.ratio.faster_than_body())
+                .fold(a, |v, b| v.saturating_mul(b.ratio.made_n().map_or(u32::MAX, |n| n as u32)));
+        }
         // Of the first of them, which a tick runs (the others an event, once): 2^24 at
         // most of a flow with no E0808 (S-1089).
         burst = most(n, ops).saturating_mul(inner);
     }
-    Ok(Ticked { events: plans, emit, burst })
+    Ok(Ticked { events: plans, emit, burst, out_per_frame })
 }
 
 impl FlowInfo {

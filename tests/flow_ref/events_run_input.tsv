@@ -1,0 +1,6 @@
+# flow_ref 1 source=tests/spec/flow_semantics/events_run_input.onsa tests=5 evaluated=0 unavailable=0 skipped=5 waiting=0
+- an event reads the params of its own call	skipped nocall
+- events of two inputs at one position run in the order of the list	skipped nocall
+- at one position the events come before the slow ticks and the sample	skipped nocall
+- events made in const items move the input of their number	skipped nocall
+- process_inplace takes the events after the params	skipped nocall

@@ -1,0 +1,219 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.9", "§11.11", "§18.1"]
+// fixes = 0
+
+// W7-11 U2g/t, S-560, W10-07 U2b (spec §11.6, §11.11: the events of a flow are given at the border through the generated functions `process`, `process_inplace` and `render`): the places that use them of a flow whose head
+// has an event input or an event output have no diagnostic, as a path bound with `let`, in a call of a `test`, in a branch, in a closure and in a generic function. What is left in error is the border of a derived clock in
+// the same head (E0810, §11.9) and a function that is not generated (E0302, §11.6). The mark `@export` is in e0200_event_boundary_export.onsa (E0200 until W10-07 U3).
+
+flow in_process(m: U32 at event) -> U32 at sample {
+  m
+}
+
+flow in_inplace(m: U32 at event, x: F32 at sample) -> F32 at sample {
+  x
+}
+
+flow in_render(m: U32 at event) -> U32 at sample {
+  m
+}
+
+flow in_relay(m: U32 at event) -> U32 at event {
+  Some(m)
+}
+
+flow out_process(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+flow out_path(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+flow out_render(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+// ---------------------------------------------------------------- an event input
+
+fn use_in_process() {
+  let _ = in_process.process
+}
+
+fn use_in_inplace() {
+  let _ = in_inplace.process_inplace
+}
+
+fn use_in_render() {
+  let _ = in_render.render
+}
+
+fn use_in_relay_process() {
+  let _ = in_relay.process
+}
+
+// ---------------------------------------------------------------- an event output
+
+fn use_out_process() {
+  let _ = out_process.process
+}
+
+fn use_out_path() {
+  let _ = out_path.process
+}
+
+test "render of a flow with an event output" {
+  let xs: [F32; 4] = [0.1, 0.9, 0.2, 0.8]
+  let _ = out_render.render(xs, 8.0)
+}
+
+// ---------------------------------------------------------------- the place of the use: a branch, a closure, a generic function
+
+flow out_branch(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+flow out_closure(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+flow out_generic(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+flow in_nested(m: U32 at event) -> U32 at sample {
+  m
+}
+
+fn in_a_branch(c: Bool) {
+  if c {
+    let _ = out_branch.process
+  }
+}
+
+fn in_a_closure() {
+  let h = fn() {
+    let _ = out_closure.process
+  }
+  h.()
+}
+
+fn in_a_generic[T](x: T) -> T {
+  let _ = out_generic.process
+  x
+}
+
+fn in_nested_blocks(c: Bool, d: Bool) {
+  if c {
+    if d {
+      let _ = in_nested.render
+    }
+  }
+}
+
+// ---------------------------------------------------------------- two uses of one flow
+
+flow out_twice(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+fn first_use() {
+  let _ = out_twice.process
+}
+
+fn second_use() {
+  let _ = out_twice.process
+}
+
+// ---------------------------------------------------------------- a flow with both an event and `sample * N` in its ports: one E0810 at the use (W10-01 U3/t, S-574: the border of a derived clock)
+
+flow gather_then_event(x: F32 at (sample * 2), m: U32 at event) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+
+flow event_then_gather(m: U32 at event, x: F32 at (sample * 2)) -> F32 at sample {
+  (x[0] + x[1]) * 0.5
+}
+
+flow gather_and_event_output(x: F32 at (sample * 2)) -> U32 at event {
+  if x[0] + x[1] > 1.0 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+fn use_gather_then_event() {
+  let _ = gather_then_event.process //~ E0810
+}
+
+fn use_event_then_gather() {
+  let _ = event_then_gather.process //~ E0810
+}
+
+fn use_gather_and_event_output() {
+  let _ = gather_and_event_output.process //~ E0810
+}
+
+flow event_and_a_slow_input(m: U32 at event, lf: F32 at (sample / 2)) -> F32 at sample {
+  lf at sample
+}
+
+flow event_output_of_a_slow_input(lf: F32 at (sample / 2)) -> U32 at event {
+  if lf > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+fn use_event_and_a_slow_input() {
+  let _ = event_and_a_slow_input.render //~ E0810
+}
+
+fn use_event_output_of_a_slow_input() {
+  let _ = event_output_of_a_slow_input.process //~ E0810
+}
+
+// ---------------------------------------------------------------- not generated: no border error, the name is not found (spec §11.6)
+
+flow no_inplace_of_an_event_output(x: F32 at sample) -> U32 at event {
+  if x > 0.5 {
+    Some(1)
+  } else {
+    None
+  }
+}
+
+fn use_of_a_function_that_is_not_generated() {
+  let _ = no_inplace_of_an_event_output.process_inplace //~ E0302
+}

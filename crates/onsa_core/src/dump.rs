@@ -875,6 +875,10 @@ impl<'a> Dumper<'a> {
                 self.exprs(es);
                 self.out.push(')');
             }
+            ExprKind::EventRead(x, part) => {
+                self.expr(x);
+                let _ = write!(self.out, ".{part:?}");
+            }
             ExprKind::Tag(x) => {
                 self.out.push_str("tag(");
                 self.expr(x);
