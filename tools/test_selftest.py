@@ -76,6 +76,37 @@ class Pick(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stderr[-500:])
 
 
+class Files(unittest.TestCase):
+    """The files side by side, each in a process of its own (the time of the sweep, 2026-12-20)."""
+
+    PASSES = "import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        {}\nunittest.main()\n"
+
+    def run_files(self, **bodies):
+        with tempfile.TemporaryDirectory() as d:
+            paths = [Path(d) / f"{name}.py" for name in bodies]
+            for path, body in zip(paths, bodies.values()):
+                path.write_text(body, encoding="utf-8")
+            said = []
+            return selftest.run_files(paths, 2, said.append), "\n".join(said)
+
+    def test_each_file_runs_and_is_counted(self):
+        ok, said = self.run_files(test_a=self.PASSES.format("pass"), test_b=self.PASSES.format("print('quiet')"))
+        self.assertTrue(ok, said)
+        self.assertIn("self-tests: 2 tests of 2 files in ", said)
+        self.assertNotIn("quiet", said)
+
+    def test_a_file_that_fails_or_runs_nothing_fails(self):
+        good = self.PASSES.format("pass")
+        for body in (self.PASSES.format("self.fail('why it fails')"), "print('why it fails')\n",
+                     "print('why it fails')\nraise SystemExit(3)\n"):
+            ok, said = self.run_files(test_a=good, test_bad=body)
+            self.assertFalse(ok, said)
+            self.assertIn("=== test_bad: FAILED", said)
+            self.assertIn("why it fails", said)
+            self.assertTrue(said.endswith("FAILED: test_bad"), said)
+        self.assertFalse(selftest.run_files([], 2, lambda _: None))  # none is a failure
+
+
 class RealReads(unittest.TestCase):
     """(c) of W4-18 U10b: the self-tests read made-up inputs; the repository is the gate items'."""
 

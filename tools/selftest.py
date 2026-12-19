@@ -4,7 +4,7 @@ of the forms of `repo.NOT_CODE` (tools/test_*.py, tools/*/test_*.py), found by t
 The self-test of `tools/<tool>.py` is `tools/test_<tool>.py`; this collector and the helpers
 (tools/selftest_support.py) are not of that form.
 
-    python3 -B tools/selftest.py                          every self-test
+    python3 -B tools/selftest.py                          every self-test, each file in a process of its own
     python3 -B tools/selftest.py --changed-since auto     the ones the diff since `git merge-base HEAD dev` reads
 
 With `--changed-since REV|auto` (the work check passes it, `gate_steps`: `picks`) it runs the self-test of each
@@ -18,9 +18,13 @@ is checked of the repository itself is the gate's items' (`builtin-names`, `docs
 import argparse
 import ast
 import importlib
+import os
 import re
+import subprocess
 import sys
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -126,6 +130,32 @@ def load_tests(loader, tests, pattern):
     return suite
 
 
+RAN = re.compile(r"(?m)^Ran (\d+) tests? in ")
+
+
+def run_files(paths, jobs, out=print):
+    """Run each self-test file in a process of its own, `jobs` at once; True if each ran a test and passed. Shows the
+    output of a file that did not."""
+    def one(path):
+        t0 = time.monotonic()
+        r = subprocess.run([sys.executable, "-B", str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors="replace")
+        n = sum(int(n) for n in RAN.findall(r.stdout))
+        return path.stem, r.returncode == 0 and n > 0, n, time.monotonic() - t0, r.stdout
+
+    t0 = time.monotonic()
+    with ThreadPoolExecutor(jobs) as ex:
+        results = list(ex.map(one, paths))
+    for name, ok, n, _, text in results:
+        if not ok:
+            out(f"=== {name}: FAILED ({n} tests ran)\n{text}")
+    longest = max(results, key=lambda r: r[3], default=("none", False, 0, 0.0, ""))
+    bad = [r[0] for r in results if not r[1]]
+    out(f"self-tests: {sum(r[2] for r in results)} tests of {len(results)} files in {time.monotonic() - t0:.1f}s, the longest "
+        f"{longest[0]} {longest[3]:.1f}s: " + (f"FAILED: {', '.join(bad)}" if bad else "OK"))
+    return bool(results) and not bad
+
+
 def main(argv=None):
     global picked
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -139,6 +169,8 @@ def main(argv=None):
             print(f"selftest: cannot read the diff: {e}", file=sys.stderr)
             return 2
         print(line, flush=True)
+    if not rest:  # the names and the options of unittest run in this process
+        return 0 if run_files(self_tests(repo.ROOT) if picked is None else picked, os.cpu_count() or 4) else 1
     result = unittest.main(argv=[sys.argv[0], *rest], verbosity=1, exit=False).result
     return 0 if result.wasSuccessful() and result.testsRun else 1  # none run is a failure
 
