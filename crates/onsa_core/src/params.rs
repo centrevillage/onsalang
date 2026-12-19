@@ -189,6 +189,11 @@ fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &[Def], diagnostics: &mut
     if let Some(x) = step.filter(|&x| x <= 0.0) {
         error(Step, format!("`step` must be positive, found {}", show(x)));
     }
+    for k in [Unit, Label] {
+        if key(k).and_then(|v| v.text.as_ref()).is_some_and(|s| s.contains('\0')) {
+            error(k, format!("`{}` must not contain U+0000, which ends a string of the C API", k.name()));
+        }
+    }
     if p.text(Scale) == Some(ParamInfo::LOG_SCALE) {
         if key(Min).is_none() {
             error(Scale, "`scale: \"log\"` requires a positive `min`".into());
