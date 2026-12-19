@@ -15,16 +15,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         Ok(whole(self.condition(e)?))
     }
 
-    /// Both `as` and `round_from` can widen F32 to a software double (§15.5).
+    /// Under `strict-ftz`, F64 to F32 goes through `ONSA__D2F`; on a software
+    /// double it tests for tininess before rounding (§15.5).
     pub(super) fn cast(&mut self, from: CTy, to: CTy, v: &str) -> String {
-        if self.cx.opts.fp_ftz {
-            let (f32, f64) = (Types::float(FloatKind::F32), Types::float(FloatKind::F64));
-            if (from, to) == (f32, f64) {
-                return format!("ONSA__F2D({v})");
-            }
-            if (from, to) == (f64, f32) {
-                return format!("ONSA__D2F({v})");
-            }
+        if self.cx.opts.fp_ftz && from == Types::float(FloatKind::F64) && to == Types::float(FloatKind::F32) {
+            return format!("ONSA__D2F({v})");
         }
         format!("(({}){v})", self.cx.names.name(to))
     }
@@ -285,11 +280,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     CmpOp::Gt => ">",
                     CmpOp::Ge => ">=",
                 };
-                if self.cx.opts.fp_ftz && lhs.ty == Types::float(FloatKind::F64) {
-                    (format!("ONSA__F64_INPUT({}) {c} ONSA__F64_INPUT({})", ops[0], ops[1]), true)
-                } else {
-                    (format!("{} {c} {}", ops[0], ops[1]), true)
-                }
+                (format!("{} {c} {}", ops[0], ops[1]), true)
             }
             ExprKind::Logic { op, lhs, rhs } => {
                 let a = self.expr(lhs)?;

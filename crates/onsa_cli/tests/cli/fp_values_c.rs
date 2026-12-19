@@ -223,7 +223,7 @@ fn software_f64_flushes_before_rounding() {
         r#"#define ONSA__F64_SOFT 1
 #include "fv_fv.c"
 int main(void) {
-  const double m = 0x1p-1022, tiny = 0x1p-1023;
+  const double m = 0x1p-1022;
   for (int s = -1; s <= 1; s += 2) {
     uint64_t z = s < 0 ? UINT64_C(0x8000000000000000) : 0;
     uint32_t z32 = s < 0 ? UINT32_C(0x80000000) : 0;
@@ -238,12 +238,6 @@ int main(void) {
     if (onsa__bits_f64(ONSA__F64_SUB(s * 1.5 * m, s * m)) != z) return 8;
     if (onsa__bits_f64(ONSA__F64_MUL(m, s * 0.5)) != z) return 9;
     if (onsa__bits_f64(ONSA__F64_DIV(s * m, 2)) != z) return 10;
-    if (onsa__bits_f64(ONSA__F64_MUL(2, s * tiny)) != z) return 11;
-    if (onsa__bits_f64(ONSA__F64_DIV(s * tiny, 0.5)) != z) return 12;
-    if (onsa__bits_f64(ONSA__F64_ADD(s * tiny, s * m)) != min) return 13;
-    if (onsa__bits_f64(ONSA__F64_SUB(s * m, s * tiny)) != min) return 14;
-    if (onsa__bits_f64(ONSA__F2D(s * 0x1p-127f)) != z) return 15;
-    if (onsa__bits_f64(ONSA__F64_INPUT(s * tiny)) != z) return 16;
   }
   return 0;
 }

@@ -236,7 +236,7 @@ fn strict_ftz_selects_software_f64_operations() {
     }
 
     let strict = emit_fn(&m);
-    for name in ["ONSA__F64_", "ONSA__F2D", "ONSA__D2F"] {
+    for name in ["ONSA__F64_", "ONSA__D2F"] {
         assert!(!strict.contains(name), "{strict}");
     }
     let opts = EmitOptions { prefix: Some("t_".into()), fp_ftz: true, ..Default::default() };
@@ -245,10 +245,14 @@ fn strict_ftz_selects_software_f64_operations() {
         assert!(c.contains(&format!("ONSA__F64_{op}(x, y)")), "{c}");
     }
     for op in ["<", "<=", ">", ">=", "==", "!="] {
-        assert!(c.contains(&format!("ONSA__F64_INPUT(x) {op} ONSA__F64_INPUT(y)")), "{c}");
+        assert!(c.contains(&format!("x {op} y")), "{c}");
     }
-    assert_eq!(c.matches("ONSA__F64_").count(), 4 + 2 * 6, "{c}");
-    assert_eq!(c.matches("ONSA__F2D(").count(), 2, "{c}"); // as and round_from
+    // F32 to F64 stays plain C, as in strict (§15.5: the inputs are not zeroed).
+    let widen =
+        |s: &str| s.lines().filter(|l| l.contains("(double)z")).map(|l| l.trim().to_string()).collect::<Vec<_>>();
+    assert_eq!(widen(&c), widen(&strict), "{c}");
+    assert_eq!(widen(&c).len(), 2, "{c}");
+    assert_eq!(c.matches("ONSA__F64_").count(), 4, "{c}");
     assert_eq!(c.matches("ONSA__D2F(").count(), 1, "{c}");
 }
 

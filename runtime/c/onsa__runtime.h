@@ -761,10 +761,6 @@ ONSA__INLINE uint64_t onsa__raw_f64(double a) {
 ONSA__INLINE double onsa__soft_flush(double a) {
   return onsa__from_bits_f64(onsa__raw_f64(a));
 }
-ONSA__INLINE double onsa__soft_f2d(float a) {
-  union { float v; uint32_t b; } x = { a };
-  return (double)onsa__from_bits_f32(x.b);
-}
 
 #define ONSA__F64_SIGN (UINT64_C(1) << 63)
 #define ONSA__F64_MIN (UINT64_C(1) << 52)
@@ -780,7 +776,9 @@ ONSA__INLINE float onsa__soft_d2f(double a) {
 }
 
 /* Only a product or quotient rounded to +/-MIN can hide a tiny result.
- * Sums and differences this small are exact multiples of 2^-1074. */
+ * Sums and differences this small are exact multiples of 2^-1074.
+ * Both helpers assume normal inputs: Onsa makes no subnormal value, and a
+ * subnormal input is one of the values exempt from agreement (§15.5). */
 static ONSA__NOINLINE ONSA__UNUSED double onsa__mul_min(double r, double a, double b) {
   /* The product of the 53-bit significands is within 2^52 of 2^104 or
    * 2^105. Both boundaries have 64 low zero bits, so bit 63 of the low
@@ -794,22 +792,18 @@ static ONSA__NOINLINE ONSA__UNUSED double onsa__div_min(double r, double a, doub
   return onsa__mag_f64(a) + 1022 * ONSA__F64_MIN < onsa__mag_f64(b) ? onsa__zero_f64(r) : r;
 }
 ONSA__INLINE double onsa__soft_mul(double a, double b) {
-  a = onsa__soft_flush(a);
-  b = onsa__soft_flush(b);
   double r = a * b;
   return onsa__mag_f64(r) == ONSA__F64_MIN ? onsa__mul_min(r, a, b) : onsa__soft_flush(r);
 }
 ONSA__INLINE double onsa__soft_div(double a, double b) {
-  a = onsa__soft_flush(a);
-  b = onsa__soft_flush(b);
   double r = a / b;
   return onsa__mag_f64(r) == ONSA__F64_MIN ? onsa__div_min(r, a, b) : onsa__soft_flush(r);
 }
 ONSA__INLINE double onsa__soft_add(double a, double b) {
-  return onsa__soft_flush(onsa__soft_flush(a) + onsa__soft_flush(b));
+  return onsa__soft_flush(a + b);
 }
 ONSA__INLINE double onsa__soft_sub(double a, double b) {
-  return onsa__soft_flush(onsa__soft_flush(a) - onsa__soft_flush(b));
+  return onsa__soft_flush(a - b);
 }
 #endif
 
@@ -820,16 +814,12 @@ ONSA__INLINE double onsa__soft_sub(double a, double b) {
 #define ONSA__F64_SUB onsa__soft_sub
 #define ONSA__F64_MUL onsa__soft_mul
 #define ONSA__F64_DIV onsa__soft_div
-#define ONSA__F64_INPUT onsa__soft_flush
-#define ONSA__F2D onsa__soft_f2d
 #define ONSA__D2F onsa__soft_d2f
 #else
 #define ONSA__F64_ADD(a, b) (a + b)
 #define ONSA__F64_SUB(a, b) (a - b)
 #define ONSA__F64_MUL(a, b) (a * b)
 #define ONSA__F64_DIV(a, b) (a / b)
-#define ONSA__F64_INPUT(a) (a)
-#define ONSA__F2D(a) ((double)a)
 #define ONSA__D2F(a) ((float)a)
 #endif
 
