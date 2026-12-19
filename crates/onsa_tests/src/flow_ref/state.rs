@@ -937,7 +937,12 @@ impl<'a> Frame<'a> {
         self.in_child(key, |f, inst, decl| {
             let at = f.body.ast.expr(decl.body).span;
             let here = |fault| Stop { fault, at };
-            let slow = |c: Clock| matches!(c.rooted(), Clock::Tick(r) if r < 0) || matches!(c, Clock::Event(_));
+            // §11.3, §11.10: use the stage that wrote the value, even for a parameter with a tick clock attached.
+            let resets = |stage: Clock, between: bool| match stage.rooted() {
+                Clock::Const | Clock::Init | Clock::Block => false,
+                Clock::Event(_) => true,
+                Clock::Tick(r) => r < 0 || between,
+            };
             let levels = inst.levels.clone();
             let top = levels.last().ok_or(here(Internal("an instance with no parts")))?;
             for (g, gate) in levels.iter().map(|l| l.guard).zip(&mut inst.whens) {
@@ -960,9 +965,9 @@ impl<'a> Frame<'a> {
                     f.locals.insert(f.body.input(&i.name).ok_or(here(Internal("an input with no local")))?, d);
                 }
             }
-            // The output of an instance made at a tick slower than `sample`. Without it nothing shows (a mutant passes the gate and `heavy_`): the condition of a `reset_if~` is not faster than the output (E0815), so the work that makes it comes after the reset, and one that a `when~` stops reads `held`.
-            let between = inst.levels.last().is_some_and(|top| top.made < 0);
-            for st in inst.steps.iter().filter(|st| !st.emits && (slow(st.clock) || (st.pat.is_none() && between))) {
+            // The caller can also read a tick output between the ticks of a slowed instance.
+            let between = top.made < 0;
+            for st in inst.steps.iter().filter(|st| !st.emits && resets(st.clock, st.pat.is_none() && between)) {
                 let ty = f.body.ty(st.init).map_err(here)?;
                 match (st.pat, f.shape(ty, at)?.default_value()) {
                     (Some(pat), Some(d)) => f.destructure(pat, &d, ty)?,
@@ -970,7 +975,7 @@ impl<'a> Frame<'a> {
                     _ => {}
                 }
             }
-            let made: Vec<ExprId> = f.hoisted.iter().filter(|(_, (c, _))| slow(*c)).map(|(e, _)| *e).collect();
+            let made: Vec<ExprId> = f.hoisted.iter().filter(|(_, (c, _))| resets(*c, false)).map(|(e, _)| *e).collect();
             for e in made {
                 let d = f.shape(f.body.ty(e).map_err(here)?, at)?.default_value();
                 if let (Some(d), Some((_, vs))) = (d, f.hoisted.get_mut(&e)) {

@@ -1,0 +1,8 @@
+# flow_ref 1 source=tests/spec/flow_semantics/reset_down_stages.onsa tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
+@ reset inside and outside down keeps parameters and clears tick fields
+init 0 reset_down_stages.inside sr=0x41000000
+init 1 reset_down_stages.outside sr=0x41000000
+process 0 params p=0x40000000 frames=6
+out=[0x43590000 0x43590000 0x43580000 0x43580000 0x43630000 0x43630000]
+process 1 params p=0x40000000 frames=6
+out=[0x43590000 0x43590000 0x43580000 0x43580000 0x43630000 0x43630000]
