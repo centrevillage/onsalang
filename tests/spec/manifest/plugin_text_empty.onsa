@@ -1,0 +1,39 @@
+// onsa.toml
+// [package]
+// name = "plugin_text_empty"
+// edition = "2026"
+// [[plugin]]
+// flow = "tone"
+// id = "com.v.ok"
+// name = " "
+// vendor = "V"
+// version = "1.0.0"
+// category = "effect"
+// [[plugin]]
+// flow = "tone"
+// id = ""   #~ E1103
+// name = "Tone"
+// vendor = "V"
+// version = "1.0.0"
+// category = "effect"
+// [[plugin]]
+// flow = "tone"
+// id = "com.v.name"
+// name = ""   #~ E1103
+// vendor = "V"
+// version = "1.0.0"
+// category = "effect"
+// [[plugin]]
+// flow = "tone"
+// id = "com.v.vendor"
+// name = "Tone"
+// vendor = ""   #~ E1103
+// version = "1.0.0"
+// category = "effect"
+// [test]
+// spec = ["§15.3"]
+// mode = "check"
+// fixes = 0
+
+// S-1420 (§15.3): `id`, `name` and `vendor` of `[[plugin]]` are not empty (E1103 at the value, in `check` too). A value
+// of a space alone is a string as any other (the first entry has none).

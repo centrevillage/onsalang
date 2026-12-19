@@ -107,6 +107,9 @@ pub enum Rule {
     StdVersion,
     /// The name of the section for frequently read constants (§12.4).
     HotSection,
+    /// A text the wrapper of a plugin gives to the host as a C string: not
+    /// empty (S-1420), and no U+0000, which ends it (§15.3, S-1414).
+    CText,
     /// A number of bytes: 0 or more (S-827).
     Bytes,
     /// `major.minor.patch`: three numbers joined by `.` (§14.3, §15.3).
@@ -265,9 +268,9 @@ pub static ROWS: &[Row] = &[
     row(Table::Memory, "bulk_budget", Field::BulkBudget, Int, Yes).with(Rule::Bytes),
     // The path of `flow` is a string here; what it names is S-641's (M10).
     row(Table::Plugin, "flow", Field::Flow, Str, Yes).need(Need::Always),
-    row(Table::Plugin, "id", Field::Id, Str, Yes).need(Need::Always),
-    row(Table::Plugin, "name", Field::Name, Str, Yes).need(Need::Always),
-    row(Table::Plugin, "vendor", Field::Vendor, Str, Yes).need(Need::Always),
+    row(Table::Plugin, "id", Field::Id, Str, Yes).with(Rule::CText).need(Need::Always),
+    row(Table::Plugin, "name", Field::Name, Str, Yes).with(Rule::CText).need(Need::Always),
+    row(Table::Plugin, "vendor", Field::Vendor, Str, Yes).with(Rule::CText).need(Need::Always),
     // SPEC-GAP(S-841): the AU's "each 255 or less" is not checked in this version.
     row(Table::Plugin, "version", Field::Version, Str, Yes).with(Rule::Version).need(Need::Always),
     row(Table::Plugin, "category", Field::Category, Str, Yes)

@@ -1,0 +1,39 @@
+// onsa.toml
+// [package]
+// name = "plugin_text_nul"
+// edition = "2026"
+// [[plugin]]
+// flow = "tone"
+// id = "com.v.ok"
+// name = "音\t色"
+// vendor = "V\u0001"
+// version = "1.0.0"
+// category = "effect"
+// [[plugin]]
+// flow = "tone"
+// id = "com.v.tone\u0000a"   #~ E1103
+// name = "Tone"
+// vendor = "V"
+// version = "1.0.0"
+// category = "effect"
+// [[plugin]]
+// flow = "tone"
+// id = "com.v.name"
+// name = "Tone\u0000Pro"   #~ E1103
+// vendor = "V"
+// version = "1.0.0"
+// category = "effect"
+// [[plugin]]
+// flow = "tone"
+// id = "com.v.vendor"
+// name = "Tone"
+// vendor = "\u0000"   #~ E1103
+// version = "1.0.0"
+// category = "effect"
+// [test]
+// spec = ["§15.3"]
+// mode = "check"
+// fixes = 0
+
+// S-1414 (§15.3): `id`, `name` and `vendor` of `[[plugin]]` have no U+0000 (E1103 at the value, in `check` too): the
+// host gets each as a C string, which ends there. Every other character is as before (the first entry has none).

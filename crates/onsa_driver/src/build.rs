@@ -276,11 +276,14 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
             // The C is the compiler's output: rejecting it is a bug of the compiler.
             return Err(BuildError::Internal {
                 sources: loaded.sources,
-                error: Box::new(InternalError::generated_c(format!(
-                    "the C compiler rejected the generated C (`cc` exited with {}):\n{}",
-                    cc.status,
-                    String::from_utf8_lossy(&cc.stderr).trim_end()
-                ))),
+                error: Box::new(InternalError::generated_c(
+                    format!(
+                        "the C compiler rejected the generated C (`cc` exited with {}):\n{}",
+                        cc.status,
+                        String::from_utf8_lossy(&cc.stderr).trim_end()
+                    ),
+                    settings.hot_section.is_some(),
+                )),
             });
         }
         let ar = Command::new("ar")

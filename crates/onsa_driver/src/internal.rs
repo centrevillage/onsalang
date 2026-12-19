@@ -36,8 +36,9 @@ pub enum Origin {
     Order,
     /// The Core verifier rejected the output of a stage (R-82).
     Verify(Box<VerifyFailure>),
-    /// The C compiler rejected the generated C.
-    GeneratedC,
+    /// The C compiler rejected the generated C. `hot_section`: the target
+    /// gives a section name, which nothing checks against the C compiler (S-1419).
+    GeneratedC { hot_section: bool },
     /// The output of `onsa fmt` is not the program of its input
     /// (`spec/tools.md` §3.5, R-204).
     Unverified,
@@ -64,8 +65,8 @@ impl InternalError {
         InternalError { origin: Origin::Unverified, span: Some(d.at), message }
     }
 
-    pub fn generated_c(message: String) -> InternalError {
-        InternalError { origin: Origin::GeneratedC, span: None, message }
+    pub fn generated_c(message: String, hot_section: bool) -> InternalError {
+        InternalError { origin: Origin::GeneratedC { hot_section }, span: None, message }
     }
 
     /// The text form, on standard error (S-67). An internal error has no JSON
@@ -86,9 +87,14 @@ impl InternalError {
             let _ = writeln!(out, "  = at {l}");
         }
         out.push_str("  = note: this is a bug in the compiler, not in the program\n");
-        if self.origin == Origin::GeneratedC {
+        if let Origin::GeneratedC { hot_section } = self.origin {
             // The C toolchain is outside the compiler.
             out.push_str("  = note: when the C toolchain itself is broken, this may not be a bug in the compiler\n");
+            if hot_section {
+                out.push_str(
+                    "  = note: when the C compiler does not take the section name of `memory.hot_section`, change it in `onsa.toml`\n",
+                );
+            }
         }
         out
     }
@@ -260,8 +266,13 @@ mod tests {
 
     #[test]
     fn generated_c_names_the_toolchain() {
-        let e = InternalError::generated_c("the C compiler rejected the generated C (`cc` exited with 1)".into());
-        let text = e.render(&sources());
+        let render = |hot_section| {
+            let message = "the C compiler rejected the generated C (`cc` exited with 1)".into();
+            InternalError::generated_c(message, hot_section).render(&sources())
+        };
+        assert!(render(true).contains("`memory.hot_section`"), "{}", render(true));
+        let text = render(false);
+        assert!(!text.contains("hot_section"), "{text}");
         assert!(text.contains("`cc` exited with 1"), "{text}");
         assert!(text.contains("the C toolchain itself is broken"), "{text}");
     }

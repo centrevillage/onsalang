@@ -381,6 +381,18 @@ impl<'s> Reader<'s> {
             (Rule::HotSection, Typed::Str(v)) if v.is_empty() => {
                 (format!("`{path}` is empty"), vec!["a section name must be a nonempty string (§15.3)".to_string()])
             }
+            (Rule::HotSection, Typed::Str(v)) if !v.bytes().all(|b| matches!(b, b' '..=b'~')) => (
+                format!("`{path}` has a character that is not printable ASCII"),
+                vec!["a section name is of the characters U+0020 to U+007E (§15.3)".to_string()],
+            ),
+            (Rule::CText, Typed::Str(v)) if v.is_empty() => (
+                format!("`{path}` is empty"),
+                vec!["`id`, `name` and `vendor` of a plugin are nonempty strings (§15.3)".to_string()],
+            ),
+            (Rule::CText, Typed::Str(v)) if v.contains(char::from(0)) => (
+                format!("`{path}` has the character U+0000"),
+                vec!["the host gets it as a C string, which ends at U+0000 (§14.3, §15.3)".to_string()],
+            ),
             (Rule::Bytes, Typed::Int(n)) if *n < 0 => (
                 format!("`{path}` is `{n}`, not a number of bytes"),
                 vec!["a number of bytes is 0 or more".to_string()],

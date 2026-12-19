@@ -189,11 +189,11 @@ fast_budget = 262144    # 任意。export する flow の fast 領域がこれ�
 | | `panic_messages` | 真偽値。既定は `true`（§9.2） |
 | | `main_frame` | `"stack"`（既定）、`"static"`（§12.5） |
 | `[targets.<名前>.memory]` | `bulk` | 真偽値。既定は `false`（§12.4） |
-| | `hot_section` | C の節の名前（`".data"` など）。任意（§12.4）。起動時に初期値が書き込まれる節でなければならない（コンパイラは確かめない） |
+| | `hot_section` | C の処理系の `section` 属性に渡す節の名前（ELF の `".data"`、Mach-O の `"__DATA,__hot"` など）。任意（§12.4）。空でなく、U+0020〜U+007E の字だけ（E1103）。ターゲットの処理系が受ける名前で、起動時に初期値が書き込まれる節でなければならない（コンパイラは確かめない） |
 | | `fast_budget`、`bulk_budget` | バイト数。任意 |
 | `[targets.<名前>.bind]` | `"<モジュール>"` | 実装モジュールの経路（§15.2） |
 | `[[plugin]]` | `flow` | 必須。プラグインにする flow の経路で、`@export` を付けた flow でなければ E1103（§14.3）。名指した名前の E0320 は候補なし（§2.3） |
-| | `id`、`name`、`vendor` | 必須。文字列。同じ `id` の重複は誤り |
+| | `id`、`name`、`vendor` | 必須。空でなく、U+0000 を含まない文字列（E1103）。同じ `id` の重複は誤り |
 | | `version` | 必須。`major.minor.patch`（AU は各 255 以下） |
 | | `category` | 必須。`instrument`・`effect`・`note-effect` |
 | | `au` | AU のターゲットで必須。`{ subtype, manufacturer }` |

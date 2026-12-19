@@ -1,0 +1,56 @@
+// onsa.toml
+// [package]
+// name = "hot_section_chars"
+// edition = "2026"
+// [targets.elf]
+// kind = "source"
+// lang = "c"
+// [targets.elf.memory]
+// hot_section = ".data"
+// [targets.macho]
+// kind = "source"
+// lang = "c"
+// [targets.macho.memory]
+// hot_section = "__DATA,__hot,regular"
+// [targets.edges]
+// kind = "source"
+// lang = "c"
+// [targets.edges.memory]
+// hot_section = " a~"
+// [targets.escaped]
+// kind = "source"
+// lang = "c"
+// [targets.escaped.memory]
+// hot_section = "a\"b\\c"
+// [targets.nul]
+// kind = "source"
+// lang = "c"
+// [targets.nul.memory]
+// hot_section = ".data\u0000"   #~ E1103
+// [targets.tab]
+// kind = "source"
+// lang = "c"
+// [targets.tab.memory]
+// hot_section = "a\tb"   #~ E1103
+// [targets.last_control]
+// kind = "source"
+// lang = "c"
+// [targets.last_control.memory]
+// hot_section = "a\u001F"   #~ E1103
+// [targets.del]
+// kind = "source"
+// lang = "c"
+// [targets.del.memory]
+// hot_section = "a\u007F"   #~ E1103
+// [targets.letter]
+// kind = "source"
+// lang = "c"
+// [targets.letter.memory]
+// hot_section = "__DATA,__日本"   #~ E1103
+// [test]
+// spec = ["§15.3"]
+// mode = "check"
+// fixes = 0
+
+// S-1412 (§15.3): `hot_section` is of the characters U+0020 to U+007E; any other is an E1103 at the value, in `check`
+// too. Whether the C compiler of the target takes the name is the writer's (`regular`, the space, the quote).

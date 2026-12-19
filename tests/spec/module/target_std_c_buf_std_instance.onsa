@@ -1,0 +1,30 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_buf_std_instance"
+// edition = "2026"
+//
+// [export]
+// prefix = "bi_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = ["Alloc"]
+//
+// [test]
+// spec = ["§18.1", "§15.2"]
+
+// R-597 (S-1339, S-1385): the instance of a generic function of std (`map_err`) holds a `Buf` in its body.
+// Each E0200 of the C build is at the code the user wrote, none is in std.
+
+@export
+pub fn x_l7(k: U32) -> U32 uses {Alloc} {
+  let r: Result[U32, Buf[U32]] = Err(Buf.zeroed(k)) //~ E0200 [host]
+  let s = r.map_err(fn(move b) { (move b, k) })     //~ E0200 [host] //~ E0200 [host]
+  match s {
+    Ok(v) => v,
+    Err(e) => e.0.len(),
+  }
+}
