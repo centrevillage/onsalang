@@ -1,10 +1,75 @@
 //! §5.1–5.4, §7, §12.7. The interpreter uses the logical locals. Compare
 //! both paths of each function to one C program using the chosen storage.
-use onsa_interp::{Interp, Value};
-use onsa_tests::{fragment, host};
+use onsa_core::{Home, LocalId, Place};
+use onsa_interp::{ArrayData, Interp, SpanRef, Value, new_slot};
+use onsa_tests::{case, fragment, host, normalized};
 use std::fmt::Write as _;
 
 const CASES: usize = 60;
+const TUPLES: &[(&str, &str)] = &[
+    (
+        "par_element",
+        "let ts = par i in 0 ..< 2 { (i, x) }
+  var acc = x
+  for t in ts { acc = acc + t.0 }
+  acc",
+    ),
+    (
+        "whole_tuple",
+        "let a = [x; 1]
+  let t = (a, x)
+  let b = [t; 1]
+  b[0].0[0]",
+    ),
+    (
+        "write_field",
+        "var s = Pair { l: mk(x), r: mk(x) }
+  var t = (mk(x + 1), mk(x + 2))
+  t.0 = mk(x + 3)
+  s.l = t.0
+  s.r = t.1
+  pair_sig(s)",
+    ),
+    (
+        "other_field",
+        "let a = mk(x)
+  let t = (a, mk(x + 1))
+  let b = t.1
+  sig(t.0) + sig(b)",
+    ),
+    (
+        "extra_read",
+        "let a = mk(x)
+  let t = if x > 2 { (a.n, a) } else { (x, a) }
+  t.0 + sig(t.1)",
+    ),
+    (
+        "one_arm",
+        "let a = mk(x)
+  let t = if x > 2 { (a, x) } else { (mk(x + 3), x) }
+  sig(t.0) + sig(a)",
+    ),
+    (
+        "old_after_tuple",
+        "var s = mk(x)
+  let a = s
+  let t = if x > 2 { (a, x) } else { (mk(x + 3), x) }
+  let n = a.n
+  s = t.0
+  n + sig(s)",
+    ),
+    // If a and t.0 both share s.l, the initial copy opens no write window.
+    (
+        "write_copy",
+        "var s = Pair { l: mk(x), r: mk(x) }
+  let a = s.l
+  var t = (a, mk(x + 2))
+  t.0 = mk(x + 3)
+  s.l = t.0
+  s.r = t.1
+  pair_sig(s)",
+    ),
+];
 const INPUTS: [u32; 4] = [0, 1, 6, 9];
 
 fn program() -> String {
@@ -25,8 +90,8 @@ fn program() -> String {
 // host = [
 "#,
     );
-    for i in 0..CASES {
-        writeln!(text, "// {{ name = \"f{i}\", target = \"t\", fn = \"copies.f{i}\", steps = [").unwrap();
+    for name in (0..CASES).map(|i| format!("f{i}")).chain(TUPLES.iter().map(|(name, _)| name.to_string())) {
+        writeln!(text, "// {{ name = \"{name}\", target = \"t\", fn = \"copies.{name}\", steps = [").unwrap();
         for x in INPUTS {
             writeln!(text, "// {{ call = \"fn\", args = {{ x = {x} }}, status = 0, result = 0 }},").unwrap();
         }
@@ -69,6 +134,9 @@ fn view(s: Span[U32]) -> U32 { s[1] + 9*s[3] }
         (("U32", "r"), "pair_sig(Pair { l: v, r: wrap(w) })"),
         (pair, "if x > 2 { let a = wrap(w)\n let b = a\n Pair { l: a, r: wrap(b) } } else { Pair { l: w, r: v } }"),
     ];
+    for (name, body) in TUPLES {
+        writeln!(text, "@export\npub fn {name}(x: U32) -> U32 {{\n  {body}\n}}").unwrap();
+    }
     let mut seed = 1009u32;
     for i in 0..CASES {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -131,23 +199,172 @@ fn copies_agree_with_the_interpreter() {
     assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
     let out = onsa_driver::build_analyzed(&loaded, &analyzed, "t").unwrap();
     let interp = Interp::new(&out.module);
-    let mut homes = 0;
+    let bound = onsa_interp::with_homes(&out.module);
+    let alias = Interp::new(&bound);
+    for name in ["copies.par_element", "copies.whole_tuple"] {
+        let f = out.module.fn_(interp.fn_by_name(name).unwrap());
+        let t = local(f, "t");
+        assert!(f.homes_of(t).is_empty(), "{name}");
+    }
+    let homes: usize = out.module.fns.iter().map(|f| f.homes.len()).sum();
     for seq in &mut frag.test.host {
         let id = interp.fn_by_name(seq.fn_.as_ref().unwrap()).unwrap();
-        homes += out.module.fn_(id).homes.len();
         assert_eq!(seq.steps.len(), INPUTS.len());
         for (step, x) in seq.steps.iter_mut().zip(INPUTS) {
             let v = interp.call(id, vec![Value::U32(x)]).unwrap();
+            assert_eq!(v.to_i128(), alias.call(id, vec![Value::U32(x)]).unwrap().to_i128(), "{id:?} {x}");
             step.result = Some(toml::Value::Integer(v.to_i128().unwrap().try_into().unwrap()));
         }
     }
     assert!(homes > 0);
+    let count = CASES + TUPLES.len();
+    eprintln!("seed: {} calls, {homes} homes", count * INPUTS.len());
     let run = host::run_target("t", &frag.test.host.iter().collect::<Vec<_>>(), &out);
-    assert_eq!(run.results.len(), CASES, "{run:?}");
+    assert_eq!(run.results.len(), count, "{run:?}");
     for seq in &run.results {
         assert!(
             matches!(seq.outcome, host::Outcome::Passed { compared } if compared == 2 * INPUTS.len()),
             "{seq:?} {run:?}"
         );
     }
+    // The write to s.l would destroy the still-live second field.
+    let id = interp.fn_by_name("copies.write_field").unwrap();
+    let seq = frag.test.host.iter().find(|s| s.fn_.as_deref() == Some("copies.write_field")).unwrap();
+    let expected = records(&interp, seq);
+    let mut m = out.module;
+    let f = &mut m.fns[id.0 as usize];
+    f.homes =
+        vec![Home { local: local(f, "t"), part: Some(1), at: Place::Field(Box::new(Place::Local(local(f, "s"))), 0) }];
+    assert_ne!(expected, records(&Interp::new(&onsa_interp::with_homes(&m)), seq));
+}
+
+fn local(f: &onsa_core::FnDef, name: &str) -> LocalId {
+    LocalId(f.locals.iter().position(|l| l.name == name).unwrap() as u32)
+}
+
+fn scalar(v: &toml::Value) -> Value {
+    match v {
+        toml::Value::Boolean(b) => Value::Bool(*b),
+        _ => Value::U32(v.as_integer().unwrap().try_into().unwrap()),
+    }
+}
+
+fn span(xs: Vec<Value>) -> Value {
+    let len = xs.len() as u32;
+    Value::Span(SpanRef { root: new_slot(Value::Array(ArrayData::Any(xs))), projs: vec![], start: 0, len })
+}
+
+// The two copies_* host inputs use U32 channels, a single block parameter
+// or a sample input, and scalar arguments. Preserve state across blocks.
+fn records(it: &Interp, seq: &host::Seq) -> Vec<String> {
+    let mut state = new_slot(Value::Unit);
+    let mut poisoned = false;
+    let mut out = vec![];
+    for s in &seq.steps {
+        let id = |name: &str| it.fn_by_name(name).unwrap();
+        let flow = |op: &str| id(&format!("{}.{op}", seq.flow.as_ref().unwrap()));
+        match s.call {
+            host::Call::Fn => {
+                let g = id(seq.fn_.as_ref().unwrap());
+                let f = it.m.fn_(g);
+                let args = f
+                    .params
+                    .iter()
+                    .map(|p| scalar(&s.args.as_ref().unwrap()[&f.locals[p.local.0 as usize].name]))
+                    .collect();
+                out.push(format!("{:?}", it.call(g, args)));
+            }
+            host::Call::Init => {
+                let sr = s.sample_rate.as_ref().unwrap().as_float().unwrap();
+                state = new_slot(it.call(flow("init"), vec![Value::F32(sr as f32)]).unwrap());
+            }
+            host::Call::Reset => {
+                it.call_inout(flow("reset"), &state, vec![]).unwrap();
+                poisoned = false;
+            }
+            host::Call::Process if poisoned => {}
+            host::Call::Process => {
+                let input = match &s.input {
+                    Some(v) => span(v.as_array().unwrap().iter().map(scalar).collect()),
+                    None => Value::Struct(vec![scalar(&s.params.as_ref().unwrap()["k"])]),
+                };
+                let g = flow("process");
+                let ty = it.m.fn_(g).params.last().unwrap().ty;
+
+                let channel = || span(vec![Value::Unset; s.frames.unwrap() as usize]);
+                let output = match it.m.tys.kind(ty) {
+                    onsa_core::TyKind::Array(_, n) => {
+                        Value::Array(ArrayData::Any((0..*n).map(|_| channel()).collect()))
+                    }
+                    onsa_core::TyKind::Span(_) => channel(),
+                    _ => unreachable!(),
+                };
+                let r = it.call_inout(g, &state, vec![input, output.clone()]);
+                poisoned = matches!(r, Err(onsa_interp::Failure::Panic(_)));
+                assert!(poisoned || r.is_ok(), "{r:?}");
+                out.push(format!("{r:?} {output:?}"));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn host_and_prev_homes() {
+    onsa_diag::stack::run(|| {
+        let root = case::repo_root();
+        let (cases, errors) =
+            case::collect_files(&root, &|p| p.starts_with("tests/host/copies_") && p.ends_with("_c.onsa"));
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(cases.len(), 2);
+        for c in cases {
+            let setup = c.setup.unwrap();
+            let mut loaded = onsa_driver::Loaded::from_input(setup.input).unwrap();
+            let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+            let mut m = onsa_driver::lower_evaluated(&a, onsa_driver::Purpose::Test).unwrap();
+            let bound = onsa_interp::with_homes(&m);
+            let (plain, alias) = (Interp::new(&m), Interp::new(&bound));
+            let mut n = 0;
+            for seq in &setup.test.host {
+                let want = records(&plain, seq);
+                assert_eq!(want, records(&alias, seq), "{}", seq.name);
+                n += want.len();
+            }
+            let homes: usize = m.fns.iter().map(|f| f.homes.len()).sum();
+            eprintln!("{}: {n} records, {homes} homes", c.name);
+            assert!(n > 0 && homes > 0);
+            if c.name == "copies_fn_c" {
+                let seq = setup.test.host.iter().find(|s| s.fn_.as_deref() == Some("copies_fn_c.w_orig")).unwrap();
+                let want = records(&plain, seq);
+                let id = plain.fn_by_name(seq.fn_.as_ref().unwrap()).unwrap();
+                let f = &mut m.fns[id.0 as usize];
+                f.homes = vec![Home { local: local(f, "c"), part: None, at: Place::Local(local(f, "a")) }];
+                assert_ne!(want, records(&Interp::new(&onsa_interp::with_homes(&m)), seq));
+            } else {
+                // shift outputs the old p after constructing the new state.
+                let seq = setup.test.host.iter().find(|s| s.flow.as_deref() == Some("copies_flow_c.shift")).unwrap();
+                let want = records(&plain, seq);
+                let id = plain.fn_by_name("copies_flow_c.shift.__tick").unwrap();
+                let f = &mut m.fns[id.0 as usize];
+                f.homes.push(Home {
+                    local: local(f, "p"),
+                    part: None,
+                    at: Place::Field(Box::new(Place::Local(f.params[0].local)), 0),
+                });
+                f.homes.sort_by_key(|h| (h.local, h.part));
+                assert_ne!(want, records(&Interp::new(&onsa_interp::with_homes(&m)), seq));
+            }
+        }
+        let (mut count, mut homes) = (0, 0);
+        for c in normalized::cases(&root).unwrap().into_iter().filter(|c| c.path.starts_with("tests/spec/")) {
+            let input = c.setup.unwrap().input;
+            if input.files.iter().any(|f| f.text.contains("prev~")) {
+                let (n, h) = normalized::compare_homes(&c.path, input);
+                count += n;
+                homes += h;
+            }
+        }
+        eprintln!("prev: {count} tests, {homes} homes");
+        assert!(count > 0 && homes > 0);
+    });
 }

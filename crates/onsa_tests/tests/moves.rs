@@ -264,7 +264,7 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
         // R-80 (`tests/review-phase1/parent/r80/`): `return b` and the tail
         // `b` are the NRVO's, built in the result (W8-05 U4).
         ("t.early2", &[]),
-        ("t.copy_let", &[Copy]),
+        ("t.copy_let", &[]),
         ("t.passmove", &[MoveArg]),
         ("t.let_table", &[Copy]),
         // A view and the elements of a loop read the constant where it is.
@@ -304,6 +304,7 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
 fn a_block_of_a_statement_is_counted_once() {
     let mut m = source(TABLE_SRC);
     let f = m.fns.iter_mut().find(|f| f.name == "t.copy_let").expect("t.copy_let");
+    f.homes.clear(); // Count the logical copies in the hand-built body.
     let body = f.body.as_mut().expect("a body");
     let StmtKind::Let(_, ref x) = body.stmts[0].kind else { panic!("{:?}", body.stmts[0]) };
     let (lets, span) = (body.stmts[0].clone(), body.stmts[0].span);
@@ -410,5 +411,99 @@ pub fn result_pair(x: U32) -> Pair {
     assert_eq!(kinds(&m, "t.twice"), [MoveKind::Copy; 2]);
     for name in ["t.pair", "t.choose", "t.chain", "t.short", "t.result_chain", "t.result_pair"] {
         assert_eq!(kinds(&m, name), [], "{name}");
+    }
+}
+
+#[test]
+fn state_and_partial_writebacks() {
+    let m = source(
+        r#"
+use std.array
+pub struct P: Default { a: U32 }
+rt fn mk(x: U32) -> P { P { a:x } }
+rt fn step(p: P) -> P { mk(p.a + 1) }
+pub flow twice(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s = step(step(p))
+  s.a + x
+}
+pub flow once(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s = step(p)
+  s.a + x
+}
+pub flow cycle(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let (s, n) = if x > 0 { (mk(x), x) } else { (p, 1) }
+  n
+}
+pub fn split(a: P, b: P) -> U32 {
+  let t = (a, b)
+  t.0.a + t.1.a
+}
+pub fn split_both(inout a: P, inout b: P, c: Bool) {
+  let (x, y) = if c { (mk(1), mk(2)) } else { (mk(3), mk(4)) }
+  a = x
+  b = y
+}
+pub fn observe(c: Bool) -> U32 {
+  var a = mk(10)
+  var b = mk(20)
+  split_both(inout a, inout b, c)
+  split(a, b)
+}
+pub fn ranged(xs: [P; 2]) -> U32 {
+  var n: U32 = 0
+  for i in 0 ..< 2 {
+    let p = xs[i]
+    n = n + p.a
+  }
+  n
+}
+pub flow replicated(x: U32 at sample) -> U32 at sample {
+  let ys: [P; 2] = par~ i in 0 ..< 2 { step(prev~(^ys[i])) }
+  ys[0].a + x
+}
+pub fn built(xs: [P; 2]) -> [U32; 2] {
+  array.from_fn(fn(i: U32) -> U32 {
+    let p = xs[i]
+    p.a
+  })
+}
+pub fn partial(inout p: P, c: Bool) {
+  let t = mk(1)
+  if c { p = t }
+}
+pub fn early(inout p: P, c: Bool) {
+  let t = mk(1)
+  if c { return }
+  p = t
+}
+"#,
+    );
+    for (name, n) in [
+        ("twice.__tick", 0),
+        ("once.__tick", 1),
+        ("cycle.__tick", 0),
+        ("split", 0),
+        ("split_both", 0),
+        ("ranged", 0),
+        // Build's own index in par~ permits a read. The separate save stays.
+        ("replicated.__tick", 1),
+        // array.from_fn binds i with a Let, so it is not Build's variable (V-38).
+        ("built", 1),
+        ("partial", 1),
+        ("early", 1),
+    ] {
+        assert_eq!(kinds(&m, &format!("t.{name}")).len(), n, "{name}\n{}", onsa_core::dump(&m));
+    }
+    let bound = onsa_interp::with_homes(&m);
+    for module in [&m, &bound] {
+        let it = onsa_interp::Interp::new(module);
+        let id = it.fn_by_name("t.observe").unwrap();
+        for (c, expect) in [(true, 3), (false, 7)] {
+            let value = it.call(id, vec![onsa_interp::Value::Bool(c)]).unwrap();
+            assert_eq!(value.to_i128(), Some(expect));
+        }
     }
 }

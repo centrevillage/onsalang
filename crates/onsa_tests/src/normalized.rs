@@ -127,3 +127,25 @@ pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, S
     }
     Ok(Some(normal))
 }
+
+/// §12.7. Run the tests with logical locals and with the recorded aliases.
+pub fn compare_homes(path: &str, input: PackageInput) -> (usize, usize) {
+    let mut loaded = Loaded::from_input(input).unwrap();
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    if !analyzed.diagnostics.is_empty() {
+        return (0, 0);
+    }
+    let m = match onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Test) {
+        Ok(m) => m,
+        Err(LowerError::Diagnostics(_)) => return (0, 0),
+        Err(e) => panic!("{path}: {}", e.render(&loaded.sources)),
+    };
+    let run = |m| {
+        let tests = onsa_driver::run_tests(&loaded.sources, m, &Default::default()).unwrap();
+        let TestRun::Ran(r) = tests else { panic!("{path}: {tests:?}") };
+        r.tests.iter().map(|t| format!("{} {:?}", t.full_name(), t.failure)).collect::<Vec<_>>()
+    };
+    let plain = run(&m);
+    assert_eq!(plain, run(&onsa_interp::with_homes(&m)), "{path}");
+    (plain.len(), m.fns.iter().map(|f| f.homes.len()).sum())
+}

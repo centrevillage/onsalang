@@ -791,7 +791,7 @@ fn a_sibling_is_taken_by_what_the_callee_writes() {
     let g = "pub fn g(q0: Q) -> U32 {\n  var q = q0\n  let t = (q.p, up(inout q))\n  let u = (q.p, up_p(inout q))\n  t.0.a + t.1 + u.0.b + u.1\n}\n";
     let (normal, _) = both(&format!("{q}{g}"), "g");
     has(&normal, ": U32 = t.up(inout q)\n  let t: (t.P, U32) = (q.0, __t)\n");
-    has(&normal, "  let __t: t.P = q.0\n  let __t: U32 = t.up_p(inout q)\n  let u: (t.P, U32) = (__t, __t)\n");
+    has(&normal, "  let __t: t.P = q.0\n  let __t: U32 = t.up_p(inout q)\n  let u.0 at __t: (t.P, U32) = (__t, __t)\n");
 }
 
 /// R-538: the `tick` of `struct_below` (`tests/spec/flow_semantics/

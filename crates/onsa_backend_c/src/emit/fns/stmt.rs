@@ -20,7 +20,26 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             StmtKind::Let(l, e) => {
                 // A home is never hoisted (V-38). Bind its lvalue where
                 // the Let sees it, before emitting the initializer.
-                if let [h] = self.def.homes_of(*l) {
+                let homes = self.def.homes_of(*l);
+                if homes.first().is_some_and(|h| h.part.is_some()) {
+                    let TyKind::Tuple(ts) = self.kind(e.ty) else { unreachable!() };
+                    let mut names = vec![];
+                    let mut fields = homes.iter().peekable();
+                    for (k, &t) in (0..).zip(ts.iter()) {
+                        if let Some(h) = fields.next_if(|h| h.part == Some(k)) {
+                            names.push(self.place(&h.at)?.1);
+                        } else {
+                            let (name, tn) = self.temp(t);
+                            self.line(&format!("{tn} {name};"));
+                            self.line(&format!("(void)&{name};"));
+                            names.push(name);
+                        }
+                    }
+                    self.split.insert(*l, names);
+                    // Only the projections have lvalues, even inside a choice.
+                    return self.assign_to(("", e.ty, Some(&Place::Local(*l))), e);
+                }
+                if let [h] = homes {
                     let (_, name) = self.place(&h.at)?;
                     self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
                     if !matches!(e.kind, ExprKind::Unset) {

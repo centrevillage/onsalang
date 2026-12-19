@@ -552,3 +552,15 @@ impl V<'_> {
         }
     }
 }
+
+#[test]
+fn forget_all_split_roots() {
+    let mut a = Aliased::default();
+    a.named.push(Named::default());
+    for root in [LocalId(0), LocalId(1)] {
+        a.named[0].path.push(Path { root, steps: vec![] });
+        a.roots.insert(root, vec![0, 1]);
+    }
+    a.forget(0);
+    assert!(a.roots.values().all(|ks| ks == &[1]));
+}

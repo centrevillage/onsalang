@@ -78,6 +78,16 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         }
         let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. });
         self.out_named.set(self.out_named.get() || result && !form && !matches!(e.kind, ExprKind::Panic { .. }));
+        if let (Some(Place::Local(l)), ExprKind::Tuple(xs)) = (place, &e.kind)
+            && self.split.contains_key(l)
+        {
+            for (k, x) in (0..).zip(xs) {
+                let field = Place::Field(Box::new(Place::Local(*l)), k);
+                let (ty, target) = self.place(&field)?;
+                self.assign_to((&target, ty, Some(&field)), x)?;
+            }
+            return Ok(());
+        }
         let mut skip = HashSet::new();
         if let Some(p) = place {
             self.def.same_fields(p, e, |x| {

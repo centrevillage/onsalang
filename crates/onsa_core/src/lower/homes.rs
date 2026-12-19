@@ -21,16 +21,29 @@ struct Point {
 enum Access {
     Use(Option<Path>, bool),
     Jump,
-    End(BlockId, Option<Path>),
+    End(BlockId, Vec<(Path, Option<LocalId>)>),
 }
 
 #[derive(Default)]
 struct LocalInfo {
     def: Option<Point>,
-    last: usize,
-    previous: Option<usize>,
+    param: Option<Mode>,
+    looped: bool,
+    whole: bool,
+    built: bool,
+    split: bool,
     fixed: bool,
     written: bool,
+    slot: Slot,
+    parts: Vec<Slot>,
+}
+
+#[derive(Default)]
+struct Slot {
+    // Whole locals copied into this field at tuple tails.
+    copies: Vec<LocalId>,
+    last: usize,
+    previous: Option<usize>,
     home: Option<Home>,
     // The writer's closing statement, inherited through read-only copies.
     close: Option<Point>,
@@ -46,8 +59,8 @@ struct Scan<'a> {
     unknown: Option<usize>,
     panic: HashMap<BlockId, usize>,
     targets: HashMap<*const Expr, Place>,
-    backs: Vec<(LocalId, Place, Point, bool)>,
-    reads: Vec<(LocalId, Place)>,
+    backs: Vec<(LocalId, Option<u32>, Place, Point, bool)>,
+    reads: Vec<(LocalId, Option<u32>, Place)>,
     budget: usize,
 }
 
@@ -70,6 +83,9 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
         reads: vec![],
         budget: 0,
     };
+    for p in &f.params {
+        s.locals[p.local.0 as usize].param = Some(p.mode);
+    }
     for l in f.hoisted.iter().copied().chain(f.result_local()) {
         s.locals[l.0 as usize].fixed = true;
     }
@@ -80,7 +96,7 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
     // Bound the total work even for a long row of overlapping windows.
     // Once spent, leave the remaining copies in place.
     s.budget = 32 * s.log.len();
-    for (l, p, back, chain) in std::mem::take(&mut s.backs).into_iter().rev() {
+    for (l, part, p, back, chain) in std::mem::take(&mut s.backs).into_iter().rev() {
         // An ordinary copy Let can pass on a later window. The copied
         // name must stay read-only until then.
         if chain {
@@ -88,17 +104,20 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
             if next.written {
                 continue;
             }
-            if let Some(h) = &next.home {
-                s.try_home(l, h.at.clone(), Some(back));
+            if let Some(h) = &next.slot.home {
+                s.try_home(l, part, h.at.clone(), Some(back));
             }
         } else {
-            s.try_home(l, p, Some(back));
+            s.try_home(l, part, p, Some(back));
         }
     }
-    for (l, p) in std::mem::take(&mut s.reads) {
-        s.try_home(l, p, None);
+    for (l, part, p) in std::mem::take(&mut s.reads) {
+        s.try_home(l, part, p, None);
     }
-    s.locals.into_iter().filter_map(|x| x.home).collect()
+    s.locals
+        .into_iter()
+        .flat_map(|x| x.slot.home.into_iter().chain(x.parts.into_iter().filter_map(|y| y.home)))
+        .collect()
 }
 
 fn fields_only(p: &Place) -> bool {
@@ -109,39 +128,68 @@ fn fields_only(p: &Place) -> bool {
     }
 }
 
+impl LocalInfo {
+    fn info(&self, part: Option<u32>) -> Option<&Slot> {
+        match part {
+            None => Some(&self.slot),
+            Some(k) => self.parts.get(k as usize),
+        }
+    }
+}
+
 impl Scan<'_> {
     fn resolve(&self, p: &mut Place) -> bool {
-        FnDef::resolve_home(p, &|l, part| {
-            let h = self.locals[l.0 as usize].home.as_ref()?;
-            (part == h.part).then_some(&h.at)
-        })
+        FnDef::resolve_home(p, &|l, part| Some(&self.locals[l.0 as usize].info(part)?.home.as_ref()?.at))
     }
 
-    fn try_home(&mut self, l: LocalId, mut at: Place, back: Option<Point>) {
+    fn readable(&self, p: &Place) -> bool {
+        match p {
+            Place::Local(_) => true,
+            Place::Field(b, _) => self.readable(b),
+            Place::Index(b, j, _, Bounds::Known) if j.ty == Types::U32 => {
+                matches!(j.kind, ExprKind::Local(k) if self.locals[k.0 as usize].looped) && self.readable(b)
+            }
+            _ => false,
+        }
+    }
+
+    fn try_home(&mut self, l: LocalId, part: Option<u32>, mut at: Place, back: Option<Point>) {
         let i = l.0 as usize;
         let x = &self.locals[i];
         let Some(def) = x.def else { return };
         let local = &self.f.locals[i];
+        let ty = match (part, self.m.tys.kind(local.ty)) {
+            (Some(k), TyKind::Tuple(ts)) if !x.whole && !x.written => ts[k as usize],
+            (None, _) => local.ty,
+            _ => return,
+        };
         if x.fixed
-            || x.home.is_some()
+            || x.slot.home.is_some()
             || local.kind != LocalKind::Value
-            || !fields_only(&at)
-            || !self.m.tys.is_aggregate(local.ty)
-            || !self.m.facts(local.ty).copy
+            || !self.readable(&at)
+            || !self.m.tys.is_aggregate(ty)
+            || !self.m.facts(ty).copy
             || self.m.facts(local.ty).views
             || self.panic.get(&def.block).is_some_and(|&k| k >= def.start)
         {
             return;
         }
-        let close = back.or(self.locals[at.root().0 as usize].close);
+        let source = at.root();
+        let from = &self.locals[source.0 as usize];
+        // Never use a par result element as storage (S5).
+        if at.indexed() && from.built {
+            return;
+        }
+        let close = back.or(from.slot.close);
         let through = self.resolve(&mut at);
         let root = at.root();
         let r = root.0 as usize;
         let base = &self.f.locals[r];
         // A local visible at the copy is visible at this Let if defined
-        // earlier (the Let and copy are siblings). Exclude parameters.
+        // earlier (the Let and copy are siblings).
         if root == l
             || base.kind != LocalKind::Value
+            || self.locals[r].split
             || self.m.facts(base.ty).views
             || match self.locals[r].def {
                 // A result Let can close this window or the chain it feeds.
@@ -151,68 +199,139 @@ impl Scan<'_> {
                             && p.block == def.block
                             && back.is_some_and(|b| b.end <= p.end))
                 }
-                None => Some(root) != self.f.result_local(),
+                None => {
+                    Some(root) != self.f.result_local()
+                        && !matches!(self.locals[r].param, Some(Mode::Inout | Mode::Borrow))
+                }
             }
         {
             return;
         }
-        let Some(dest) = Path::one(Path::of_place(&self.aliases, &at)) else { return };
+        let home = Home { local: l, part, at };
+        if (back.is_some() && through) || !self.reserve_window(&home, def, source, back, close) {
+            return;
+        }
+        self.locals[r].fixed = true;
+        let x = &mut self.locals[i];
+        let slot = match part {
+            Some(k) => {
+                x.split = true;
+                &mut x.parts[k as usize]
+            }
+            None => &mut x.slot,
+        };
+        slot.close = close;
+        slot.home = Some(home);
+    }
+
+    fn reserve_window(
+        &mut self,
+        home: &Home,
+        def: Point,
+        source: LocalId,
+        back: Option<Point>,
+        close: Option<Point>,
+    ) -> bool {
+        let Home { local: l, part, ref at } = *home;
+        let x = &self.locals[l.0 as usize];
+        let Some(slot) = x.info(part) else { return false };
+        if slot.home.is_some() {
+            return false;
+        }
+        let Some(dest) = Path::one(Path::of_place(&self.aliases, at)) else { return false };
         let (start, end) = if let Some(p) = back {
-            if through || p.block != def.block || p.start < def.end || x.last >= p.end || self.unknown.is_some_and(|k| k >= p.end)
+            if p.block != def.block || p.start < def.end || slot.last >= p.end || self.unknown.is_some_and(|k| k >= p.end)
                 // Another element of the closing literal reads this local.
-                || x.previous.is_some_and(|k| k >= p.start)
+                || slot.previous.is_some_and(|k| k >= p.start)
             {
-                return;
+                return false;
             }
             (def.start, p.start)
         } else {
             if x.written || self.unknown.is_some_and(|k| k >= def.start) {
-                return;
+                return false;
             }
-            (def.end, self.log.len())
+            (if part.is_some() { def.start } else { def.end }, self.log.len())
         };
+        let mut copies = slot.copies.len();
         for k in start..end {
-            if self.budget == 0 {
-                return;
+            let cost = match &self.log[k] {
+                Access::End(_, writes) => 1 + writes.len(),
+                _ => 1,
+            };
+            if self.budget < cost {
+                return false;
             }
-            self.budget -= 1;
+            self.budget -= cost;
             match &self.log[k] {
-                Access::End(_, Some(q)) if !paths::disjoint(&dest, q) => return,
-                Access::End(b, _) if back.is_none() && *b == def.block && k >= x.last => break,
+                Access::End(b, writes)
+                    if writes.iter().any(|(q, copy)| {
+                        !paths::disjoint(&dest, q) && (*b != def.block || *copy != Some(l) || dest != *q)
+                    }) =>
+                {
+                    return false;
+                }
+                Access::End(b, _) if back.is_none() && *b == def.block && k >= slot.last => break,
                 // A read through the writer (even of a subfield) would read
                 // the destination in another element of the closing literal.
                 Access::Use(Some(p), false)
                     if back.is_none() && p.root == l && close.is_some_and(|c| c.start <= k && k < c.end) =>
                 {
-                    return;
+                    return false;
                 }
-                Access::Jump if back.is_some() => return,
-                Access::Use(p, write) if back.is_some() || *write => {
-                    let Some(p) = p else { return };
+                Access::Jump if back.is_some() => return false,
+                // A field copied from the same local on every arm may
+                // share it. Each tail accounts for one whole read, so
+                // any extra read (even of a field) exhausts the count.
+                Access::Use(Some(p), false) if back.is_none() && k < def.end && copies > 0 && p.root == source => {
+                    copies -= 1
+                }
+                Access::Use(p, write) if back.is_some() || *write || k < def.end => {
+                    let Some(p) = p else { return false };
                     if p.root == l {
                         continue;
                     }
-                    let mut q = Place::Local(p.root);
-                    if self.resolve(&mut q) {
-                        let Some(mut path) = Path::one(Path::of_place(&self.aliases, &q)) else { return };
-                        path.steps.extend(&p.steps);
-                        if !paths::disjoint(&dest, &path) {
-                            return;
-                        }
-                    } else if !paths::disjoint(&dest, p) {
-                        return;
+                    if !self.apart(&dest, p) {
+                        return false;
                     }
                 }
                 _ => {}
             }
         }
-        self.locals[r].fixed = true;
-        self.locals[i].close = close;
-        self.locals[i].home = Some(Home { local: l, part: None, at });
         if back.is_some() {
-            // Later decisions must see this write at the Let.
-            self.log[def.end - 1] = Access::End(def.block, Some(dest));
+            // The only read in the initializer may be the old value
+            // itself, copied to this very field in one of the arms.
+            // A later use would put at least this copy in previous.
+            let copy = slot
+                .copies
+                .iter()
+                .copied()
+                .find(|v| self.locals[v.0 as usize].slot.previous.is_none_or(|k| k < def.start));
+            let Access::End(_, writes) = &mut self.log[def.end - 1] else { unreachable!() };
+            if self.budget < writes.len() || writes.iter().any(|(q, _)| !paths::disjoint(q, &dest)) {
+                return false;
+            }
+            self.budget -= writes.len();
+            writes.push((dest, copy));
         }
+        true
+    }
+
+    fn apart(&self, dest: &Path, p: &Path) -> bool {
+        let mut q = Place::Local(p.root);
+        let mut steps = &p.steps[..];
+        if let [paths::Step::Field(i), rest @ ..] = steps
+            && self.locals[p.root.0 as usize].info(Some(*i)).is_some_and(|x| x.home.is_some())
+        {
+            q = Place::Field(Box::new(q), *i);
+            steps = rest;
+        }
+        if !self.resolve(&mut q) {
+            return paths::disjoint(dest, p);
+        }
+        let Some(mut path) = Path::one(Path::of_place(&self.aliases, &q)) else { return false };
+        path.steps.extend(steps);
+        paths::disjoint(dest, &path)
     }
 
     fn target(&mut self, p: Place, v: &Expr) {
@@ -225,13 +344,17 @@ impl Scan<'_> {
 
     fn back(&mut self, e: &Expr, point: Point, p: Place, result_let: bool) {
         if let Some(l) = super::result::whole(e) {
-            self.backs.push((l, p, point, false));
+            self.backs.push((l, None, p, point, false));
+        } else if let Some(Place::Field(b, k)) = e.as_place()
+            && let Place::Local(l) = *b
+        {
+            self.backs.push((l, Some(k), p, point, false));
         } else if result_let
             || matches!(self.f.ret_local, Some(ResultLocal {local,by: ResultBy::Unnamed}) if local == p.root())
         {
             let mut field = |i, x: &Expr| {
                 if let Some(l) = super::result::whole(x) {
-                    self.backs.push((l, Place::Field(Box::new(p.clone()), i), point, false));
+                    self.backs.push((l, None, Place::Field(Box::new(p.clone()), i), point, false));
                 }
             };
             match &e.kind {
@@ -260,6 +383,10 @@ impl Scan<'_> {
                             Some(v)
                         }
                         StmtKind::Leave(Some(v)) => Some(v),
+                        StmtKind::ForRange { local, .. } => {
+                            self.locals[local.0 as usize].looped = true;
+                            None
+                        }
                         _ => None,
                     };
                     walk::stmt_children(s, &mut |c| self.child(c, false));
@@ -271,14 +398,42 @@ impl Scan<'_> {
                         x.fixed |= x.def.is_some();
                         let point = Point { block: b, start, end: self.log.len() + 1 };
                         x.def = Some(point);
+                        x.built = matches!(e.kind, ExprKind::Build { call: false, .. });
                         if Some(*l) == self.f.result_local() {
                             // Only a direct name or literal, never just one arm.
                             self.back(e, point, Place::Local(*l), true);
                         } else if let Some(src) = e.as_place() {
                             if let Place::Local(from) = src {
-                                self.backs.push((from, Place::Local(*l), point, true));
+                                self.backs.push((from, None, Place::Local(*l), point, true));
+                            } else if let Place::Field(b, k) = &src
+                                && let Place::Local(from) = **b
+                            {
+                                self.backs.push((from, Some(*k), Place::Local(*l), point, true));
                             }
-                            self.reads.push((*l, src));
+                            self.reads.push((*l, None, src));
+                        } else if matches!(self.m.tys.kind(e.ty), TyKind::Tuple(_)) {
+                            let mut tails = 0;
+                            crate::owns::tails(e, &mut |v| {
+                                tails += 1;
+                                if let ExprKind::Tuple(xs) = &v.kind {
+                                    x.parts.resize_with(xs.len(), Slot::default);
+                                    for (slot, elem) in x.parts.iter_mut().zip(xs) {
+                                        if let ExprKind::Local(from) = elem.kind {
+                                            slot.copies.push(from);
+                                        }
+                                    }
+                                } else {
+                                    x.whole = true;
+                                }
+                            });
+                            for (k, slot) in (0..).zip(&x.parts) {
+                                if let Some(&from) = slot.copies.first()
+                                    && slot.copies.len() == tails
+                                    && slot.copies.iter().all(|&v| v == from)
+                                {
+                                    self.reads.push((*l, Some(k), Place::Local(from)));
+                                }
+                            }
                         }
                     }
                     v
@@ -288,7 +443,7 @@ impl Scan<'_> {
                     Some(v)
                 }
             };
-            self.log.push(Access::End(b, None));
+            self.log.push(Access::End(b, vec![]));
             if let Some(v) = v
                 && let Some(p) = self.targets.remove(&std::ptr::from_ref(v))
             {
@@ -306,9 +461,17 @@ impl Scan<'_> {
     fn access(&mut self, p: Option<Path>, write: bool) {
         if let Some(p) = &p {
             let x = &mut self.locals[p.root.0 as usize];
-            x.previous = Some(x.last);
-            x.last = self.log.len();
+            x.slot.previous = Some(x.slot.last);
+            x.slot.last = self.log.len();
             x.written |= write;
+            if let Some(paths::Step::Field(k)) = p.steps.first() {
+                if let Some(y) = x.parts.get_mut(*k as usize) {
+                    y.previous = Some(y.last);
+                    y.last = x.slot.last;
+                }
+            } else {
+                x.whole = true;
+            }
         } else {
             // An unknown view may be a later use of any copied local.
             self.unknown = Some(self.log.len());
@@ -329,6 +492,9 @@ impl Scan<'_> {
                 walk::place_children(p, role, &mut |c| self.child(c, matches!(c, Child::Place(..))));
             }
             Child::Expr(e, ..) => {
+                if let ExprKind::Build { var, .. } = e.kind {
+                    self.locals[var.0 as usize].looped = true;
+                }
                 let mut uses = vec![];
                 let link = paths::outermost(t, e, base, &self.m.tys, &|ty| self.m.facts(ty).views, &mut |p| {
                     uses.push((p, false))

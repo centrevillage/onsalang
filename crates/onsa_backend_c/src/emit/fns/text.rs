@@ -36,6 +36,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match &e.kind {
             ExprKind::Local(_) | ExprKind::Const(_) => self.expr(e),
             ExprKind::Field { base, index } => {
+                if let ExprKind::Local(l) = base.kind
+                    && let Some(names) = self.split.get(&l)
+                {
+                    return Ok(names[*index as usize].clone());
+                }
                 let bs = match &base.kind {
                     ExprKind::Local(l) => self.base_of_local(*l)?,
                     _ => (self.lvalue(base)?, false),

@@ -33,6 +33,11 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match p {
             Place::Local(l) => Ok((self.local_ty(*l), self.local(*l)?.lvalue())),
             Place::Field(b, i) => {
+                if let Place::Local(l) = **b
+                    && let Some(names) = self.split.get(&l)
+                {
+                    return Ok((part(parts.field(self.local_ty(l), *i))?, names[*i as usize].clone()));
+                }
                 let (bt, bs) = match &**b {
                     Place::Local(l) => (self.local_ty(*l), self.base_of_local(*l)?),
                     _ => self.place(b).map(|(t, s)| (t, (s, false)))?,

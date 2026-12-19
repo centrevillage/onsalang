@@ -26,6 +26,8 @@ mod code;
 pub mod consts;
 mod exec;
 mod fp;
+mod homes;
+pub use homes::with_homes;
 mod numeric;
 mod place;
 mod prim;

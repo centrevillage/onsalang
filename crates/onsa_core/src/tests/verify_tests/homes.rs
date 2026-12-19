@@ -548,3 +548,35 @@ fn only_a_copy_type_has_a_home() {
     let err = check(&m).expect_err("a home of an owner");
     assert!(err.rule == Rule::V38 && err.message.contains("invalid home local"), "{err}");
 }
+
+#[test]
+fn call_unknown_root() {
+    let (mut m, a) = start();
+    // More than alias::MOST distinct captures give a view of unknown storage.
+    let sig = FnSig { params: vec![(Mode::Inout, a)], ret: Types::UNIT };
+    let c = m.tys.intern(TyKind::Closure(Box::new(sig)));
+    let caps = (0..9).map(|i| local_at(a, i)).collect();
+    let mut body: Vec<_> = (1..9).map(|i| bind(i, fresh(a))).collect();
+    body.push(bind(9, local_at(a, 0)));
+    body.push(bind(10, Expr::new(c, at(), ExprKind::Closure { fn_: FnId(1), caps })));
+    let args = vec![Arg { mode: Mode::Inout, expr: local_at(a, 0) }];
+    let callee_value = Callee::Value(Box::new(local_at(c, 10)));
+    body.push(read(Expr::new(Types::UNIT, at(), ExprKind::Call { callee: callee_value, args })));
+    tick(&mut m, &[&[a; 10][..], &[c]].concat(), vec![home(9, root(0))], body);
+    let mut ps = [(Mode::Borrow, a); 10];
+    ps[0].0 = Mode::Inout;
+    callee(&mut m, &ps, Types::UNIT);
+    m.fns[1].env = 9;
+    bad(&m, "argument");
+}
+
+#[test]
+fn split_second_root_overwritten() {
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
+    let homes = (0..2).map(|i| Home { local: LocalId(2), part: Some(i), at: root(i) }).collect();
+    let value = Expr::new(pair, at(), ExprKind::Tuple(vec![local_at(a, 0), local_at(a, 1)]));
+    let body = vec![bind(1, fresh(a)), bind(2, value), put(root(1), fresh(a)), read(get(a, local_at(pair, 2), 1))];
+    tick(&mut m, &[a, a, pair], homes, body);
+    bad(&m, "home read after write");
+}

@@ -1,0 +1,120 @@
+//! Differential tests only. Express the chosen storage with the interpreter's
+//! ordinary Alias and Assign instructions in a private copy of the module.
+//! This catches overlaps that change values when the entire RHS is evaluated
+//! before writing, while comparison with C checks its field-by-field stores.
+//! The default interpreter never needs a lookup or a mode check.
+use onsa_core::{
+    walk::{self, ChildMut},
+    *,
+};
+use std::collections::HashMap;
+
+/// For use with Interp::new only, after verification and constant evaluation.
+pub fn with_homes(m: &Module) -> Module {
+    let mut out = m.clone();
+    for f in out.fns.iter_mut().filter(|f| !f.homes.is_empty()) {
+        let mut split = HashMap::new();
+        for h in &f.homes {
+            if let Some(k) = h.part {
+                let TyKind::Tuple(ts) = m.tys.kind(f.locals[h.local.0 as usize].ty) else { unreachable!() };
+                split.insert((h.local, k), LocalId(f.locals.len() as u32));
+                f.locals.push(Local::value("", ts[k as usize]));
+            }
+        }
+        let mut body = f.body.take().unwrap();
+        let result = f.ret_local.filter(|r| r.by != ResultBy::Fields && f.homes.iter().any(|h| h.at.root() == r.local));
+        let mut cx = Bind { f, split, result: result.map(|r| r.local) };
+        cx.block(&mut body);
+        // The result can already be addressed before its Let. Reserve
+        // its slot and, for a literal, the slots of its individual fields.
+        if let Some(r) = result {
+            let span = f.span;
+            let empty = |ty| Expr::new(ty, span, ExprKind::Unset);
+            let init = match *m.tys.kind(f.ret) {
+                TyKind::Tuple(ref ts) => ExprKind::Tuple(ts.iter().copied().map(empty).collect()),
+                TyKind::Struct(ty) => {
+                    let TypeDefKind::Struct { fields } = &m.ty(ty).kind else { unreachable!() };
+                    ExprKind::Struct { ty, fields: (0..).zip(fields.iter().map(|x| empty(x.1))).collect() }
+                }
+                _ => ExprKind::Unset,
+            };
+            body.stmts.insert(0, Stmt { span, kind: StmtKind::Let(r.local, Expr::new(f.ret, span, init)) });
+        }
+        f.body = Some(body);
+    }
+    out
+}
+
+struct Bind<'a> {
+    f: &'a FnDef,
+    split: HashMap<(LocalId, u32), LocalId>,
+    result: Option<LocalId>,
+}
+
+impl Bind<'_> {
+    fn child(&mut self, c: ChildMut<'_>) {
+        match c {
+            ChildMut::Block(b, ..) => self.block(b),
+            ChildMut::Place(p, r) => {
+                if let Place::Field(b, k) = p
+                    && let Place::Local(l) = **b
+                    && let Some(&a) = self.split.get(&(l, *k))
+                {
+                    *p = Place::Local(a);
+                } else {
+                    walk::place_children_mut(p, r, &mut |c| self.child(c));
+                }
+            }
+            ChildMut::Expr(e, ..) => {
+                if let ExprKind::Field { base, index } = &e.kind
+                    && let ExprKind::Local(l) = base.kind
+                    && let Some(&a) = self.split.get(&(l, *index))
+                {
+                    e.kind = ExprKind::Local(a);
+                } else {
+                    walk::expr_children_mut(e, &mut |c| self.child(c));
+                }
+            }
+        }
+    }
+
+    fn block(&mut self, b: &mut Block) {
+        use StmtKind::{Alias, Assign, Let};
+        for mut s in std::mem::take(&mut b.stmts) {
+            walk::stmt_children_mut(&mut s, &mut |c| self.child(c));
+            let span = s.span;
+            let mut emit = |kind| b.stmts.push(Stmt { span, kind });
+            let Let(l, ref x) = s.kind else {
+                b.stmts.push(s);
+                continue;
+            };
+            let homes = self.f.homes_of(l);
+            if self.result == Some(l) {
+                emit(Assign(Place::Local(l), x.clone()));
+            } else if let [h] = homes
+                && h.part.is_none()
+            {
+                emit(Alias(l, h.at.clone()));
+                if !self.f.same_storage(&Place::Local(l), x) {
+                    emit(Assign(Place::Local(l), x.clone()));
+                }
+            } else {
+                let ty = x.ty;
+                emit(s.kind);
+                // Evaluate the tuple once. Only the projections backed by
+                // homes use an alias from here on.
+                for h in homes {
+                    let index = h.part.unwrap();
+                    let a = self.split[&(l, index)];
+                    let base = Box::new(Expr::new(ty, span, ExprKind::Local(l)));
+                    let field = ExprKind::Field { base, index };
+                    emit(Alias(a, h.at.clone()));
+                    emit(Assign(Place::Local(a), Expr::new(self.f.locals[a.0 as usize].ty, span, field)));
+                }
+            }
+        }
+        if let Some(v) = &mut b.value {
+            self.child(ChildMut::Expr(v, walk::Eval::Always, walk::Role::Dest));
+        }
+    }
+}
