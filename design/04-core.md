@@ -23,7 +23,7 @@ pub enum Stmt { Let(LocalId, Expr), Assign(Place, Expr), Expr(Expr),  // Assign 
 pub enum Expr { Lit(Lit, Ty), Local(LocalId), Const(ConstId),
                 Unary(UnOp, Ty, Box<Expr>), Binary(BinOp, NumTy, Overflow, Box<Expr>, Box<Expr>),  // Overflow: Checked|Wrap|Sat
                 Cmp(CmpOp, Ty, ..), Cast(Ty, Ty, ..), Call(Callee, Vec<Arg>), Prim(PrimId, Vec<Expr>),  // Callee: Fn(FnId)（名前）| Value(Box<Expr>)（関数型の値、引数より先に評価）
-                Field(Box<Expr>, u32), Index(Box<Expr>, Box<Expr>, Bounds),  // Bounds: Checked は境界検査付き、Known は範囲の内と決まった添字（区間の段が示したもの（§9.2）と process のサンプルループの入出力（S-196）。dump は `xs[known i]`）
+                Field(Box<Expr>, u32), Index(Box<Expr>, Box<Expr>, Bounds),  // Bounds: Checked は境界検査付き、Known は範囲の内と決まった添字（区間の段が示したもの（§9.2）と、`process` と、イベントの入出力のある flow の本体（`FlowFns::process`・`FlowFns::process_body`）の `ForRange` の入出力（S-196）。dump は `xs[known i]`）
                 Struct(Ty, Vec<(u32, Expr)>), Array(Vec<Expr>),  // Struct: （欄の番号, 式）を書いた順に（§3.5）
                 Repeat(Box<Expr>, u32), Tuple(Vec<Expr>),
                 Build { var: LocalId, n: u32, body: Block, call: bool },  // 添字で配列を作る式: 変数の 0..n の増える順に本体の値を宛先の要素に作る（V-36）。call は展開した `array.from_fn` の無名関数の本体で、その中の panic の calls に呼び出しが入る（R-363。§12.5 の深さには数えない）
@@ -56,7 +56,8 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 - `hoisted` は局所変数の記憶域の高さ（R-481、R-484、S-1118 (2)）。
   スコープ（`IfExpr`・`Switch` の腕と、`If`・`While`・`ForRange` のブロック）の外へ出る値（腕の値と、外の場所への代入）が届くビューの根のうち、そのスコープが宣言した局所変数と、`Let` のスコープの外の `Drop` の根（腕の一時、W8-04）と、`Closure` が番地で捕捉する局所変数のうちスコープの中で `Let` したもの（組が外へ出るかを見ない。W8-09）を、`LocalId` の昇順で並べる。
   ブロック式は中の局所変数の寿命を閉じない。`Let` は腕の中のままで、バックエンドは記憶域を関数の頭に置き、`Let` を代入にする。判定は `lower/storage.rs` の一か所で、降下の `fold` の後に関数ごとに一度行う。
-- 範囲の内と示せる配列の添字を `Known` にするのは区間の段（`bounds/`）の一か所で、`fold` の直後と、正規化（`fold_normal`）の後に関数ごとに行う（§9.2、S-1264。`LowerOptions::skip_normalize` では前の回だけ）。前の回は正規化が読む `fixed` を返し、後の回だけが条件の事実を使う（`Tables::facts`、W8-20）。降下は `process` のサンプルループのほかに `Known` を作らない。
+- 範囲の内と示せる配列の添字を `Known` にするのは区間の段（`bounds/`）の一か所で、`fold` の直後と、正規化（`fold_normal`）の後に関数ごとに行う（§9.2、S-1264。`LowerOptions::skip_normalize` では前の回だけ）。
+  前の回は正規化が読む `fixed` を返し、後の回だけが条件の事実を使う（`Tables::facts`、W8-20）。降下は、flow に生成した `process` と、イベントの入出力のある flow の本体（`FlowFns::process`・`FlowFns::process_body`）の `ForRange` の中のほかに `Known` を作らない。
   段は、規則の無い `U8`・`U16`・`U32` の節点を型の全ての値（`U8` なら 0〜255）とみなす。後端が狭い型の演算の結果を型の幅に収めることは、ここでメモリの安全の条件になる。
   各後端は、狭い型の全ての演算の結果が型へ戻ることを確かめる単体テストを持つ（C は `onsa_backend_c` の `every_operation_of_a_narrow_type_converts_back_to_it`）。
   `/` と `%` の区間が除数 0 を数えないのは、panic の後は評価が続かないことに頼る（S-1298、W8-19）。値を出さない腕（値が panic、抜ける腕）を数えない合流も同じ。
@@ -110,7 +111,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
 | V-17 | flow の `init`（`FlowFns::init`、名前で比べない）の返り値の置き場所（`FnDef.ret_local`）について、`FlowMeta.states` が `Set` とする各欄を、本体の一番上の文か、全域の複製の輪（端は二つともリテラルで配列の全ての添字を一度ずつ取る `ForRange`、添字は輪の変数そのものか `v -% from`）の一番上の文で、少なくとも一度書く（欄の全体の代入、またはその欄の下の `Set` の欄を全て書く複製の輪。入れ子は同じ規則で下りる。bulk を分けた flow では、`_bulk` の `Ref` を書き、その先の `__Bulk` の欄も同じ規則で書く）。二度書きは誤りにしない。`Later` の欄（計画の `FlowInfo::init_by`: `block` の段の入力・`let`・巻き上げ、`init` の段で条件の下で書く巻き上げ、`_ran`）は書いても書かなくてもよい。あわせて、`states` の欄の数が型の欄の数と合い、`below` の欄は `Set`。書く順（`init` の中で書く前に読む形）は見ない（解釈器の未設定の読みが網）。O(本体 + 欄) | R-92、W8-07 |
 | V-18 | `hoisted` の局所変数は、本体のどこかの `Let` で定義し、本体の一番上の `Let` では定義しない（引数と `ForRange` の変数は `Let` を持たず、返り値の置き場所の局所変数は `hoisted` に入らない（V-14）） | R-481 |
 | V-19 | 欠番（V-25 の前半に移した） | |
-| V-20 | ID（`FnId`・`ConstId`・`TypeId`・`LocalId`・`MsgId`・`CTy`）と、欄・組の要素・列挙子・`Payload` の番号が範囲の内で（`Switch` の腕のタグは V-08）、型の表の部分の `CTy` は自分より前にあり、型の事実の表（`Module.facts`）が型の表の全ての型を覆い、フィールドを読む型と構造体のリテラルの型が `Opaque` でない | R-82、W8-02 |
+| V-20 | ID（`FnId`・`ConstId`・`TypeId`・`LocalId`・`MsgId`・`CTy`）と、欄・組の要素・列挙子・`Payload` の番号が範囲の内で（`Switch` の腕のタグは V-08）、型の表の部分の `CTy` は自分より前にあり、型の事実の表（`Module.facts`）が型の表の全ての型を覆い、フィールドを読む型と構造体のリテラルの型が `Opaque` でも `Event`（W10-07）でもない | R-82、W8-02 |
 | V-21 | `Alias` の局所変数（`LocalKind::Alias`）は一つの `Alias` の文だけで定義し、`write: false` なら代入・`inout` の引数・`write: true` の `Alias` の根にならない。V-05・V-28 は別名を参照先の場所（`alias::resolve`）で見る。代入先の別名の使いは場所の評価から書き込みまで続く。代入によって他の別名が指す場所に書くのは値の評価後である。別名を通さずに書いた場所（代入の宛先、`inout` の引数、`Move`・`Drop` の場所）と、その後の別名の使いの場所（別名を根とする最も外の `Field`・`Index` の鎖の場所。鎖の無い使いは参照先の全体）が重なれば（`paths::disjoint`）、その使いを拒む（sema の E0702 と同じ比べ方。構造化した制御の上の一回の歩きで、道の届かない所（`Return`・`Panic`・`Break`・`Continue`・`Leave` の後）は見ない。合流は届いて終わった腕ごとに書いた場所の和、`Exits` とループの後は抜けた道ごとの和。ループの戻りの辺（本体の終わりと `continue`）の書きが、ループの前に名付けた別名のそのループの中の使いの場所と重なることも拒む）。`Pick`（V-35）の場所は、別名の参照先も、全ての alt の場所の和で見る。呼び出しの `inout` の引数が書く場所は、呼び先の表（V-29）で狭める。呼び出しの `inout` の引数と、`move` の引数の値の `Move`（引数そのものか、引数のブロックの末尾の値。ブロックの文はその場で書く）は、その呼び出しの引数を全て評価した後に書く（§7。根の状態（V-11）は `Move` の節点で消えたになる） | R-81、W8-03、R-554、R-572 |
 | V-22 | 式と文の入れ子の深さ（節点は `Block`・文・式・`Place`、関数の本体と定数の初期化式が 1）が `CORE_DEPTH_LIMIT`（`NODES_PER_LEVEL` 16 × §2.5 の 256 + 128 = 4224。ソースの 1 段は測りで最大 11 節点、R-592）以下。上限 × 後の段の 1 節点の上限（`STACK_PER_NODE` 33 K）が `STACK_SIZE`（160 MiB）から予備を引いた内に収まることを `const` の assert で結ぶ（解釈器は命令列で走り、Core の深さに Rust のスタックを使わない、W9-11）。深い形の一覧（`onsa_tests` の `deep_forms`）を深さ 256 で降ろす試験が 1 段 12 節点を超える形を落とす。降下の直後と各段の検証の頭で、明示のスタックで数える。§2.5 の深さの内の正しいプログラムは通る。定数の値は表（`Module.values`）にあり、深さに数えない | R-319、W8-02、R-591、R-592、R-594 |
 | V-23 | `Panic` の表示する値（`shown`）は、空か二つで、二つなら `origin` が `Assert`。各値は繰り返せる（`effects::repeatable`: 書き込み・呼び出し・効果のある `Prim`・文の形を含まない）。表示する値は比べの後に読み直す（S-1261） | S-1261、W8-03 |
