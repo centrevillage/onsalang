@@ -187,6 +187,7 @@ mod test_file_selection;
 mod test_identity;
 mod test_json_document;
 mod test_reach;
+mod test_target;
 mod time_cost_commands;
 mod type_args_syntax;
 mod type_argument_requirements;

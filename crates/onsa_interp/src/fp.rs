@@ -2,8 +2,9 @@
 use crate::Value;
 use onsa_core::BinOp;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FpMode {
+    #[default]
     Strict,
     Ftz(Tiny),
 }

@@ -27,9 +27,9 @@ use onsa_backend_c::FlowApi;
 use onsa_core::export::{ApiName, PanicMode, name};
 use onsa_core::prim::Prim;
 use onsa_core::{CTy, Expr, ExprKind, FlowMeta, FnId, Module, TyKind, TypeDefKind, TypeId, Types};
-use onsa_driver::BuildOutput;
+use onsa_driver::{BuildOutput, FpArch};
 use onsa_interp::value::{int_value, zero_array};
-use onsa_interp::{ArrayData, FpMode, Interp, Proj, SpanRef, Tiny, Value, slot};
+use onsa_interp::{ArrayData, FpMode, Interp, Proj, SpanRef, Value, slot};
 
 use crate::c::{self, Toolchain};
 use crate::capi;
@@ -824,13 +824,14 @@ pub fn run(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
 fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
     let module = &out.module;
     let mut outcome = Outcome::default();
-    let Some(mut fp) = out.settings.fp_mode() else {
+    let mode = out.settings.fp_mode().and_then(|fp| match t.runner {
+        c::Runner::Rosetta => FpArch::X86.fp_mode(out.settings.fp_ftz),
+        _ => Some(fp),
+    });
+    let Some(fp) = mode else {
         outcome.problems.push(format!("unsupported strict-ftz target: {}", out.settings.platform.triple));
         return outcome;
     };
-    if t.runner == c::Runner::Rosetta && fp != FpMode::Strict {
-        fp = FpMode::Ftz(Tiny::After);
-    }
     for api in &out.unit.flows {
         let Some((i, meta)) = module.flows.iter().enumerate().find(|(_, m)| m.name == api.flow) else {
             outcome.problems.push(format!("exported flow `{}` is not in the module", api.flow));

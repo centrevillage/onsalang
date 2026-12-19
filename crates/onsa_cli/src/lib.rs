@@ -91,6 +91,9 @@ pub enum Command {
         /// Run only the tests whose full name (`dsp.voice "decays"`) contains this text
         #[arg(long)]
         filter: Option<String>,
+        /// Use the named target's floating-point profile and platform (default: strict)
+        #[arg(long)]
+        target: Option<String>,
         #[command(flatten)]
         path: PackagePath,
     },
@@ -303,7 +306,7 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
                 dump(io, core, &paths)
             }
         }
-        Command::Test { json, filter, path } => test(io, json, filter, &path.paths),
+        Command::Test { json, filter, target, path } => test(io, json, filter, target.as_deref(), &path.paths),
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
         Command::Build { target, out, paths } => build(io, &target, out, &paths),
@@ -657,13 +660,11 @@ fn checked(
 fn lowered(
     io: &mut Io<'_>,
     form: Form,
-    paths: &[PathBuf],
+    loaded: &mut onsa_driver::Loaded,
     purpose: Purpose<'_>,
-) -> Result<(onsa_driver::Loaded, onsa_core::Module), Outcome> {
-    let mut loaded = load(io, form, paths)?;
-    let (_, check) = checked(io, &mut loaded, purpose)?;
-    let m = check.into_core().map_err(|d| print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems))?;
-    Ok((loaded, m))
+) -> Result<onsa_core::Module, Outcome> {
+    let (_, check) = checked(io, loaded, purpose)?;
+    check.into_core().map_err(|d| print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems))
 }
 
 /// `onsa dump --cst [--tree] <file>`: the CST of one file (R-86). Exit 0
@@ -703,9 +704,25 @@ fn dump(io: &mut Io<'_>, core: bool, paths: &[PathBuf]) -> Done {
     if !core {
         return Err(cannot_work(io, "`dump` needs `--core`"));
     }
-    let (_, module) = lowered(io, Form::Text, paths, Purpose::Dump)?;
+    let mut loaded = load(io, Form::Text, paths)?;
+    let module = lowered(io, Form::Text, &mut loaded, Purpose::Dump)?;
     out!(io, "{}", onsa_core::dump(&module));
     Ok(Outcome::Ok)
+}
+
+/// Report manifest and target diagnostics together before analysis (§18.1).
+fn load_target(
+    io: &mut Io<'_>,
+    form: Form,
+    target: Option<&str>,
+    paths: &[PathBuf],
+) -> Result<(onsa_driver::Loaded, Option<onsa_driver::TargetSettings>), Outcome> {
+    let Some(name) = target else {
+        return Ok((load(io, form, paths)?, None));
+    };
+    let loaded = read_package(io, paths)?;
+    let resolved = onsa_driver::resolve_target(&loaded, name).map_err(|e| build_error(io, form, e))?;
+    Ok((loaded, Some(resolved.settings)))
 }
 
 /// `onsa interface [--json] [--target <name>] [<path>]`. With `--json`, diagnostics
@@ -714,14 +731,7 @@ fn dump(io: &mut Io<'_>, core: bool, paths: &[PathBuf]) -> Done {
 /// command are not narrowed (only `check` narrows its diagnostics).
 fn interface(io: &mut Io<'_>, json: bool, target: Option<&str>, paths: &[PathBuf]) -> Done {
     let form = Form::json(json);
-    let (mut loaded, selected) = if let Some(name) = target {
-        // Report manifest and target diagnostics together before analysis (§18.1).
-        let loaded = read_package(io, paths)?;
-        let resolved = onsa_driver::resolve_target(&loaded, name).map_err(|e| build_error(io, form, e))?;
-        (loaded, Some(resolved.settings))
-    } else {
-        (load(io, form, paths)?, None)
-    };
+    let (mut loaded, selected) = load_target(io, form, target, paths)?;
     let (analyzed, checked) = checked(io, &mut loaded, Purpose::Interface)?;
     let result = onsa_driver::interface::checked_interface_for(&loaded.sources, &analyzed, &checked, selected.as_ref());
     let narrowed = result.and_then(|mut iface| {
@@ -767,18 +777,24 @@ fn graph(io: &mut Io<'_>, svg: bool, flow: &str, paths: &[PathBuf]) -> Done {
     Ok(Outcome::Ok)
 }
 
-/// `onsa test <paths> [--json] [--filter <text>]` (T3-8, §18.2): check, lower,
+/// `onsa test [--target <name>] [--json] [--filter <text>] [<path>]` (§18.2): check, lower,
 /// match `--filter`, run the selected tests. The checks and the E0200 of
 /// lowering stop the run before the filter is matched; a filter that selects
 /// no test of the package is a usage error (exit 2, nothing on the standard
 /// output). A file passed inside a package selects the tests of its module
 /// (S-286); the filter is still matched on the whole package (S-311), and
 /// the diagnostics that stop the run are all those of the package.
-fn test(io: &mut Io<'_>, json: bool, filter: Option<String>, paths: &[PathBuf]) -> Done {
+fn test(io: &mut Io<'_>, json: bool, filter: Option<String>, target: Option<&str>, paths: &[PathBuf]) -> Done {
     let form = if json { Form::TestJson } else { Form::Text };
-    let (loaded, module) = lowered(io, form, paths, Purpose::Test)?;
+    let (mut loaded, selected) = load_target(io, form, target, paths)?;
+    let fp = selected.map_or_else(Default::default, |settings| {
+        settings.fp_mode().unwrap_or_else(|| {
+            onsa_diag::internal::bug(None, format!("unsupported strict-ftz target: {}", settings.platform.triple))
+        })
+    });
+    let module = lowered(io, form, &mut loaded, Purpose::Test)?;
     let focus = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let opts = onsa_driver::TestOptions { filter, module: focus };
+    let opts = onsa_driver::TestOptions { filter, module: focus, fp };
     let report = match onsa_driver::run_tests(&loaded.sources, &module, &opts) {
         Ok(onsa_driver::TestRun::Ran(r)) => r,
         Ok(onsa_driver::TestRun::NoMatch) => {

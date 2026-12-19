@@ -322,18 +322,25 @@ pub struct TargetSettings {
     pub hot_section: Option<String>,
 }
 
-impl TargetSettings {
+impl crate::FpArch {
     /// Interpreter environment (§15.5), or None for an unsupported FTZ target (E0200).
-    pub fn fp_mode(&self) -> Option<onsa_interp::FpMode> {
+    pub fn fp_mode(self, ftz: bool) -> Option<onsa_interp::FpMode> {
         use onsa_interp::{FpMode, Tiny};
-        if !self.fp_ftz {
+        if !ftz {
             return Some(FpMode::Strict);
         }
-        match self.platform.fp_arch() {
+        match self {
             crate::FpArch::Arm => Some(FpMode::Ftz(Tiny::Before)),
             crate::FpArch::X86 => Some(FpMode::Ftz(Tiny::After)),
             crate::FpArch::Other => None,
         }
+    }
+}
+
+impl TargetSettings {
+    /// Interpreter environment (§15.5), or None for an unsupported FTZ target (E0200).
+    pub fn fp_mode(&self) -> Option<onsa_interp::FpMode> {
+        self.platform.fp_arch().fp_mode(self.fp_ftz)
     }
 
     pub(crate) fn layout_target(&self) -> onsa_core::target::Target {

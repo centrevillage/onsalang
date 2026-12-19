@@ -30,7 +30,7 @@
 //!   inside the package) selects every test of the package (§15.1, §18.2).
 //!
 //! Not written here: two or more paths and the `tests/` of the root (`package_input.rs`,
-//! `package_tests_dir.rs`), `--flows`, `--backends`, `--target`, `--seed`, a single file with no
+//! `package_tests_dir.rs`), `--flows`, `--backends`, `--seed`, `--target` (`test_target.rs`), a single file with no
 //! manifest (`test_identity.rs`), the shapes of reaching (`test_reach.rs`), and the wording of a
 //! diagnostic.
 //!

@@ -84,7 +84,7 @@ fn judge(path: &str, input: PackageInput, placed: &HashMap<String, Placed>, out:
         Ok(m) => m,
         Err(e) => return out.failures.push(format!("{path}: {}", e.render(&loaded.sources))),
     };
-    let opts = TestOptions { filter: Some(PREFIX.to_string()), module: None };
+    let opts = TestOptions { filter: Some(PREFIX.to_string()), ..Default::default() };
     let report = match run_tests(&loaded.sources, &module, &opts) {
         Ok(Ran::Ran(r)) => r,
         Ok(Ran::NoMatch) => return out.failures.push(format!("{path}: no printed test was selected")),

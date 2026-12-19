@@ -24,6 +24,8 @@ pub struct TestOptions {
     /// Run only the tests of this module (`dsp.voice`), not of the modules
     /// below it: that of the file passed inside a package (§18.2, S-286).
     pub module: Option<String>,
+    /// The selected target's floating-point environment, strict by default (§18.2).
+    pub fp: onsa_interp::FpMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,7 +269,7 @@ pub fn run_tests(
         let roots: Vec<onsa_core::FnId> = selected.iter().map(|&(id, _)| id).collect();
         let unsupported = onsa_interp::unsupported(module, &roots);
         if unsupported.is_empty() {
-            return TestRun::Ran(run_selected(module, &selected));
+            return TestRun::Ran(run_selected(module, &selected, opts.fp));
         }
         // A use that several tests, or several instances of a generic
         // function, reach is one E0200: the same position, code and message
@@ -294,8 +296,12 @@ fn select<'m>(module: &'m onsa_core::Module, filter: Option<&str>) -> Vec<(onsa_
     tests
 }
 
-fn run_selected(module: &onsa_core::Module, tests: &[(onsa_core::FnId, &onsa_core::TestMark)]) -> TestReport {
-    let interp = onsa_interp::Interp::new(module);
+fn run_selected(
+    module: &onsa_core::Module,
+    tests: &[(onsa_core::FnId, &onsa_core::TestMark)],
+    fp: onsa_interp::FpMode,
+) -> TestReport {
+    let interp = onsa_interp::Interp::with_fp(module, fp);
     let mut report = TestReport::default();
     for &(id, mark) in tests {
         let made = interp.bufs();
