@@ -43,7 +43,7 @@ impl Found {
 
     /// The clock of the `let` `name`, the same in the two stages.
     fn let_(&self, name: &str) -> Clock {
-        let lets = &self.a.flows[&self.flow].lets;
+        let lets = &self.a.plan(crate::FlowId::decl(self.flow)).unwrap().lets;
         let k = lets.iter().position(|l| l.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no let {name}"));
         assert_eq!(self.walked.lets[k], self.walked.checked[k], "the two stages of {name}");
         self.walked.lets[k]
@@ -55,7 +55,7 @@ impl Found {
     }
 
     fn local(&self, name: &str) -> Clock {
-        let locals = &self.a.flows[&self.flow].body.locals;
+        let locals = &self.a.plan(crate::FlowId::decl(self.flow)).unwrap().body.locals;
         let l = locals.iter().position(|l| l.name == name).unwrap_or_else(|| panic!("no local {name}"));
         self.walked.info.locals[&crate::body::LocalId(l as u32)]
     }
@@ -474,7 +474,8 @@ fn a_loop_of_two_ratios_is_one_e0815_at_the_let_the_second_enters() {
         "g",
     );
     assert!(g.complete, "{:?}", g.walked.diag);
-    let paths: Vec<&str> = g.a.flows[&g.flow].nodes.iter().map(|n| n.path.as_str()).collect();
+    let paths: Vec<&str> =
+        g.a.plan(crate::FlowId::decl(g.flow)).unwrap().nodes.iter().map(|n| n.path.as_str()).collect();
     assert_eq!(paths, ["d.prev_0"]);
 }
 
@@ -630,7 +631,7 @@ fn a_port_of_a_derived_clock_is_of_the_body_in_the_body_and_of_the_frame_at_a_ca
     let g = walk_of(src, "g");
     assert!(g.complete);
     assert_eq!((g.local("x"), g.local("lf")), (S, Clock::Tick(Ratio(-2))));
-    let locals = &g.a.flows[&g.flow].body.locals;
+    let locals = &g.a.plan(crate::FlowId::decl(g.flow)).unwrap().body.locals;
     let x = locals.iter().find(|l| l.name == "x").unwrap();
     assert_eq!(g.a.display_type(x.ty), "[F32; 2]");
     let f = walk_of(src, "f");
@@ -701,11 +702,12 @@ fn sample_tick_takes_the_clock_of_its_place() {
     assert_eq!((f.let_("t"), f.let_("u")), (S, Clock::Tick(Ratio(-2))));
     let l4 = Clock::Tick(Ratio(-2));
     assert_eq!((f.expr("sample_tick() + 1"), f.expr("sample_tick() * 2")), (l4, l4));
-    let port = f.a.flows[&f.flow].derived_port.map(|s| &src[s.start as usize..s.end as usize]);
+    let port =
+        f.a.plan(crate::FlowId::decl(f.flow)).unwrap().derived_port.map(|s| &src[s.start as usize..s.end as usize]);
     assert_eq!(port, Some("lf: F32 at (sample / 4)"), "a port of a derived clock");
     let o = walk_of(src, "o");
     assert!(o.complete, "{:?}", o.walked.diag);
-    let out = o.a.flows[&o.flow].output.expect("the output");
+    let out = o.a.plan(crate::FlowId::decl(o.flow)).unwrap().output.expect("the output");
     assert_eq!(o.walked.info.exprs[&out], Clock::Tick(Ratio(-2)));
 }
 
@@ -731,7 +733,7 @@ fn an_event_to_a_block_input_of_another_package_has_no_candidate() {
 /// The edges of the walk that `to` reads, by the name of the local read
 /// (`from`) and whether it is read a tick later.
 fn reads_of(f: &Found, to: crate::flow::Vertex) -> Vec<(String, bool)> {
-    let locals = &f.a.flows[&f.flow].body.locals;
+    let locals = &f.a.plan(crate::FlowId::decl(f.flow)).unwrap().body.locals;
     let named = |v: crate::flow::Vertex| match v {
         crate::flow::Vertex::Local(l) => locals[l.0 as usize].name.clone(),
         other => format!("{other:?}"),

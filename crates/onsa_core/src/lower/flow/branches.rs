@@ -120,14 +120,14 @@ pub(super) struct Pick {
 #[derive(Clone, Copy)]
 pub(super) enum At<'a> {
     Stage(ClockStage, &'a Expr),
-    Clock(&'a BTreeSet<onsa_sema::LocalId>),
+    Clock(&'a BTreeSet<onsa_sema::LocalId>, &'a FlowInfo),
 }
 
 impl At<'_> {
     fn condition(self, lw: &mut Lowerer, cx: &mut FnCx, e: ExprId) -> R<Expr> {
         match self {
             At::Stage(s, state) => cond_value(lw, cx, cx.flow.as_ref().unwrap().info, e, s, state),
-            At::Clock(_) => lower_expr(lw, cx, e),
+            At::Clock(..) => lower_expr(lw, cx, e),
         }
     }
 }
@@ -156,7 +156,10 @@ pub(super) fn choose(
     out: &mut Vec<Stmt>,
 ) -> R<Expr> {
     let (ast, span) = (cx.ast, cx.ast.expr(m).span);
-    let info = &lw.a.flows[&cx.def];
+    let info = match at {
+        At::Stage(..) => cx.flow.as_ref().unwrap().info,
+        At::Clock(_, info) => info,
+    };
     let (AK::Match { scrutinee, arms, .. }, Some(t)) = (&ast.expr(m).kind, info.tilde_matches.get(&m)) else {
         return Err(internal(span, "a `match~` the plan did not record"));
     };
@@ -196,7 +199,7 @@ pub(super) fn choose(
     for (i, (arm, bound)) in arms.iter().zip(&t.arms).enumerate().take(pick.eval) {
         let needed = |b: &&onsa_sema::LocalId| match at {
             At::Stage(..) => has_slot(lw, cx, b),
-            At::Clock(reads) => reads.contains(b),
+            At::Clock(reads, _) => reads.contains(b),
         };
         let slots: Vec<_> = bound.iter().filter(needed).copied().collect();
         if slots.is_empty() || !binds[i] {
@@ -207,7 +210,7 @@ pub(super) fn choose(
         for name in slots {
             let (b, slot) = match at {
                 At::Stage(..) => (LocalId(name.0), cx.flow.as_ref().unwrap().now.local_override[&name.0].clone()),
-                At::Clock(_) => {
+                At::Clock(..) => {
                     let b = cx.clock_bindings.as_ref().unwrap()[&name.0];
                     let local = &cx.locals[b.0 as usize];
                     let (label, ty) = (format!("__bind.{}", local.name), local.ty);

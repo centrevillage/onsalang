@@ -209,7 +209,7 @@ impl Graph<'_> {
         let what = match (&node.kind, node.kind.delay()) {
             // A delay is its kind, with no length (§1.1).
             (_, Some(d)) => format!("{}~{chain}", d.name()),
-            (PlanKind::Instance { callee, .. }, None) => format!("{}~{chain}", self.a.def(*callee).name),
+            (PlanKind::Instance { callee, .. }, None) => format!("{}~{chain}", self.a.def(callee.flow).name),
             // S-1170: as written and with its range, as the heading of its frame.
             (PlanKind::Par { .. }, None) => format!("{} {}", spelling(self.ast, node.expr), range(node)),
             // `PlanKind::delay` names every delay.
@@ -347,7 +347,7 @@ fn graph_of(analyzed: &Analyzed, flow: &str, scope: Option<&str>) -> Result<Stri
 fn draw(analyzed: &Analyzed, id: DefId) -> Result<Drawing, String> {
     let a = &analyzed.analysis;
     let def = a.def(id);
-    let Some(info) = a.flows.get(&id) else {
+    let Some(info) = a.plan(onsa_sema::FlowId::decl(id)) else {
         return Err(format!("flow `{}` was not checked (it has diagnostics)", def.name));
     };
     if !info.planned() {
@@ -518,7 +518,7 @@ pub fn check_graphs(analyzed: &Analyzed) -> Result<GraphCheck, crate::InternalEr
     crate::guard(|| {
         let a = &analyzed.analysis;
         let mut check = GraphCheck::default();
-        for id in own_flows(a).filter(|id| a.flows.get(id).is_some_and(|f| f.planned())) {
+        for id in own_flows(a).filter(|id| a.plan(onsa_sema::FlowId::decl(*id)).is_some_and(|f| f.planned())) {
             match draw(analyzed, id).map(|d| d.solid_cycle()) {
                 Ok(cycle) => {
                     check.flows += 1;

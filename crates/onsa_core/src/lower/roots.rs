@@ -33,7 +33,7 @@ impl<'a> Lowerer<'a> {
             let span = a.def(id).span;
             self.lower_item(span, |lw| match root {
                 Root::Function => lw.fn_id(id, Vec::new(), span).map(drop),
-                Root::Flow => lw.ensure_flow(id).map(drop),
+                Root::Flow => lw.ensure_flow(FlowId::decl(id)).map(drop),
                 Root::Constant => lw.const_id(id, Vec::new(), span).map(drop),
             })?;
         }

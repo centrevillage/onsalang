@@ -1,7 +1,8 @@
 ### 3.5 flow の降下の形
 
 - 追記（2026-10-05、レビュー R-92）: flow の計画は、状態のフィールドごとに「`init` で設定する値（遅延の初期値、`T.default()`、0、`false` など）」か「段の順で読む前に必ず書かれる（`init` では設定しない）」かを記録する。`init` の降下はこれ（`FlowMeta.states` の `Set`・`Later`）を読み、`Set` の欄を欄ごとに書く（W8-07。`design/04-core.md` §3.4 の追記、検証器の V-17）。
-- 追記（2026-10-05、レビュー R-91、D-15）: sema の flow の検査が、flow ごとに「flow の計画」を一つ作って記録する。
+- 追記（2026-10-05、レビュー R-91、D-15）: sema の flow の検査が、宣言と入力の段の組を表す `FlowId` ごとに計画 `FlowInfo` を作る。今は宣言のまま（`at = 0`）の一組だけである。
+  クロックの歩きで決まる節点の名前・枠・境界・守りは `NodeShape` に置き、呼び先と引数の読みは組ごとの `PlanNode` に置く。
   計画は、ノードの一覧（`let`、巻き上げた部分式（S-33）、インスタンス、遅延の組込み、`par`）、各ノードのレートと評価の段（`init` / `ctl` / `tick`）、状態のフィールドの一覧（§11.6 / S-65 の名前。名前を作る処理は一つの関数）、ノードの所属（スパンの包含ではなく木の構造で）、依存と帰還（`^`）の辺を持つ。
   `let` と入力を状態に入れる判断は、計画を作るときに一度だけ行う（追記 2026-11-18、W7-03 U1b `ba630624`: sema の走査（`onsa_sema/src/flow/reads.rs` の `mark_all`）が読む段の集合 `FlowInfo.read_at` を出し、状態に入れる判断は `FlowInfo::stored` の一か所（`FlowLet.state`、入力の欄、`sample_rate` の欄。`onsa_sema/src/flow/plan.rs`）で行い、欄の一覧は計画が struct ごとに作る（`plan/fields.rs`）。定数の `let` の相は、W7-08 U1（`7958c63f`）から Core の降下が計画の問い合わせ `FlowInfo::consts_at`・`lets_at`（`onsa_sema/src/flow/plan/stage.rs`）で読む。追記 2026-12-16、W9-12 B5′ `67bbe7e9`: 定数の `let` と条件の無い定数の式は、段で作り直さず flow ごとの合成の定数（`FlowInfo::konsts`、`lower/flow/constants.rs`）になり、`consts_at` は無くなった。X-6 の RF-8 (B)、2026-10-19）。
   Core の降下、`onsa graph`、`onsa interface` は計画を読むだけにする。子の列挙は一つの関数にする（`onsa_syntax` の `Ast::sub_exprs` を sema の `mark` が呼ぶ。X-6 の RF-8 (A)、2026-10-19）。

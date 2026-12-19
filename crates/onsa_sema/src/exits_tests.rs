@@ -111,7 +111,7 @@ pub fn f(q: U32) -> [U32; 2] {
     // A `par` of a flow body has no entry.
     let flow = "pub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  par i in 0 ..< 2 { x }\n}\n";
     let (a, got) = texts(flow, |a, ast| {
-        let info = &a.flows[&def(a, "f")].body;
+        let info = &a.plan(crate::FlowId::decl(def(a, "f"))).unwrap().body;
         assert!(info.expr_types.keys().any(|&e| matches!(ast.expr(e).kind, ExprKind::Par { .. })));
         info.expr_types.keys().copied().filter(|&e| info.capturer(ast, e).is_some()).collect()
     });

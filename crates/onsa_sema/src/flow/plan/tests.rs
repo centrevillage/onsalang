@@ -23,7 +23,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 
 fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {
     let id = DefId(a.defs.iter().position(|d| d.name == name).expect("the flow") as u32);
-    &a.flows[&id]
+    a.plan(crate::FlowId::decl(id)).unwrap()
 }
 
 /// The paths of the nodes of `ids`.
@@ -576,7 +576,7 @@ pub flow m8u(p: F32 at block) -> F32 at sample { g4~(mk8~(p).down~(2).up~(2).dow
         assert_eq!(drawn(n), want, "{name}");
     }
     let mut seen = 0;
-    for f in a.flows.values() {
+    for f in a.flows.plans.values() {
         for n in &f.nodes {
             for e in &n.entries {
                 super::Op::walk(&e.ops, &mut |op| {

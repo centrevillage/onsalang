@@ -29,7 +29,7 @@ fn held(src: &str, flow: &str) -> (Vec<(onsa_diag::Code, onsa_diag::Stage)>, boo
     let a = crate::tests::check(src);
     let id = a.defs.iter().position(|d| d.name == flow).expect("the flow") as u32;
     let ds = a.diagnostics.iter().map(|d| (d.code, d.stage)).collect();
-    (ds, a.flows[&crate::DefId(id)].complete)
+    (ds, a.plan(crate::FlowId::decl(crate::DefId(id))).unwrap().complete)
 }
 
 const HEAD: &str = "pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {\n";

@@ -700,7 +700,7 @@ fn head_inputs(lw: &Lowerer, w: &Walk, body: ClockStage) -> R<Vec<u32>> {
     let (a, PlanKind::Instance { callee, .. }) = (lw.a, &w.n.kind) else {
         return if w.n.kind.delay().is_some() { Ok(Vec::new()) } else { Err(internal(w.span, "a run of no instance")) };
     };
-    let (Some(g), Some(fd)) = (a.flows.get(callee), a.def(*callee).as_flow()) else {
+    let (Some(g), Some(fd)) = (a.plan(*callee), a.def(callee.flow).as_flow()) else {
         return Err(internal(w.span, "an instance of no checked flow"));
     };
     Ok((0u32..).zip(inputs(g, fd, w.span)?).filter(|(_, i)| i.stage == body).map(|(k, _)| k).collect())
@@ -813,7 +813,7 @@ fn run(lw: &mut Lowerer, cx: &mut FnCx, w: &Walk, body: ClockStage) -> R<Expr> {
         return Err(internal(span, format!("a run of {body:?} of no instance")));
     };
     let sub = lw.ensure_flow(callee)?;
-    let g = a.flows.get(&callee).ok_or_else(|| internal(span, "an instance of no checked flow"))?;
+    let g = a.plan(callee).ok_or_else(|| internal(span, "an instance of no checked flow"))?;
     let f = sub.stage_fn(body).ok_or_else(|| internal(span, format!("a callee with no stage {body:?}")))?;
     let own = w.field(lw, Part::Own)?;
     let (words, mut lets) = (g.time_words(body), Vec::new());

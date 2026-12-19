@@ -41,7 +41,7 @@ pub flow top(x: F32 at sample) -> F32 at sample {
 
 fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {
     let id = DefId(a.defs.iter().position(|d| d.name == name).expect("the flow") as u32);
-    &a.flows[&id]
+    a.plan(crate::FlowId::decl(id)).unwrap()
 }
 
 /// The paths of the nodes of `owner` and, after each `par~`, of its body

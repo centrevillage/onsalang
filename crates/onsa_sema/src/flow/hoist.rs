@@ -91,6 +91,7 @@ pub struct HoistId(pub u32);
 
 /// A hoisted subexpression and its field of the state (§11.3, §11.6).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct Hoist {
     pub expr: ExprId,
     /// The stage it is evaluated at, `init`, `block` ([`ClockInfo::stage`]

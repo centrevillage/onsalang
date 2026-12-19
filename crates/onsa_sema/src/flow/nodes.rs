@@ -82,17 +82,7 @@ impl NodeBuilder {
 
     /// The nodes of the body, in the order of their [`NodeId`]s, and the
     /// edges in the order of the text.
-    pub(super) fn finish(mut self, clocks: &ClockInfo) -> (Vec<Recorded>, Vec<Edge>) {
-        // Only now are the stages through lets known (§11.3).
-        for node in &mut self.nodes {
-            if let PlanKind::Prev { init, .. } | PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. } =
-                &mut node.kind
-                && let InitArg::Init(e) = *init
-                && clocks.stage(e) == Some(Clock::Const)
-            {
-                *init = InitArg::Const(e);
-            }
-        }
+    pub(super) fn finish(self) -> (Vec<Recorded>, Vec<Edge>) {
         (self.nodes, self.edges)
     }
 
@@ -178,7 +168,9 @@ impl NodeBuilder {
         span: Span,
     ) -> Result<(), Diagnostic> {
         let kind = match call.kind {
-            NodeKind::Instance(callee) => PlanKind::Instance { callee, args: call.args.clone(), span },
+            NodeKind::Instance(callee) => {
+                PlanKind::Instance { callee: FlowId::decl(callee), args: call.args.clone(), span }
+            }
             NodeKind::Delay(delay, len) => {
                 let (arg, d_e, init_e) = call.delay_parts();
                 let ty = body.expr_types.get(&e).copied().unwrap_or(call.ty);

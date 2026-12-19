@@ -13,7 +13,7 @@
 //! runs out the stack of `check`), each flow open while its callees are
 //! walked and done after. A callee open (a loop of calls, which the names
 //! stage reports, E0817), not done or with no table (in error) gives its
-//! caller nothing: no run and no count. Each flow and each node once:
+//! caller nothing: no run and no count. Each flow once, its nodes for the path check and the entries:
 //! O(flows + nodes + runs), a run per stage of the callee (32 at most).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,7 +47,7 @@ type Unmade = (NodeId, Span, Ratio, Over);
 /// The walk of the table of every flow of `a` (the module docs), in the
 /// order of their [`DefId`]s, so that the diagnostics come in one order.
 pub(crate) fn walk(pkg: &Package, a: &mut Analysis) {
-    let mut roots: Vec<DefId> = a.flows.keys().copied().collect();
+    let mut roots: Vec<DefId> = a.flows.plans.keys().map(|id| id.flow).collect();
     roots.sort();
     let mut marks: HashMap<DefId, Mark> = HashMap::default();
     let mut most: HashMap<DefId, NExp> = HashMap::default();
@@ -60,71 +60,43 @@ pub(crate) fn walk(pkg: &Package, a: &mut Analysis) {
         let mut stack = vec![(root, 0usize)];
         while let Some(top) = stack.last_mut() {
             let f = top.0;
-            let Some(n) = a.flows.get(&f).and_then(|info| info.nodes.get(top.1)) else {
+            let Some(n) = a.plan(FlowId::decl(f)).and_then(|info| info.nodes.get(top.1)) else {
                 stack.pop();
-                let m = close(pkg, a, f, &marks, &most);
+                let m = paths(pkg, a, f, &marks, &most);
+                close(pkg, a, FlowId::decl(f), &marks);
                 most.insert(f, m);
                 marks.insert(f, Mark::Done);
                 continue;
             };
             top.1 += 1;
             if let PlanKind::Instance { callee, .. } = n.kind
-                && a.flows.contains_key(&callee)
-                && !marks.contains_key(&callee)
+                && a.plan(callee).is_some()
+                && !marks.contains_key(&callee.flow)
             {
-                marks.insert(callee, Mark::Open);
-                stack.push((callee, 0));
+                marks.insert(callee.flow, Mark::Open);
+                stack.push((callee.flow, 0));
             }
         }
     }
 }
 
-/// Closes the flow `f`, whose callees are done (but those in a loop of
-/// calls): writes the entries of its instances, its stages, the time they
-/// take and its fields, reports the first of its nodes past 2^24 on a path
-/// through flows (by the place of the modifier, §18.1), else each chain that
-/// composes a clock past `U32`, and gives its count.
-fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>, most: &HashMap<DefId, NExp>) -> NExp {
-    let info = a.flows.get(&f)?;
-    let mut time = own_time(info);
-    // A flow in error, whose entries nothing reads.
-    if !info.planned() {
-        if let Some(info) = a.flows.get_mut(&f) {
-            info.time = time;
-        }
-        return None;
-    }
-    let table = |g: DefId| a.flows.get(&g).filter(|t| marks.get(&g) == Some(&Mark::Done) && t.planned());
-    let mut tables = Vec::with_capacity(info.nodes.len());
-    let mut stages: BTreeSet<ClockStage> = info.stages.iter().copied().collect();
+/// E0808 is a check of the declaration paths, not of a rebuilt plan.
+/// Report the first path past 2^24, else each clock past U32.
+fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>, most: &HashMap<DefId, NExp>) -> NExp {
+    let info = a.plan(FlowId::decl(f)).filter(|info| info.planned())?;
     let (mut count, mut counted) = ((0, None), true);
     let mut past_at: Option<Past> = None;
     let mut unmade_at = Vec::new();
     for (i, n) in info.nodes.iter().enumerate() {
         let id = NodeId(i as u32);
-        let PlanKind::Instance { callee, .. } = n.kind else {
-            // A delay with a chain runs at its one stage (§11.10), a stage of this flow.
-            let stage = n.clock.stage().filter(|_| n.chained_delay());
-            let mut table = stage.map(|s| steps::table(n, &[s], Some((s, Out::Value))));
-            table.iter_mut().for_each(|t| events::entries(n, None, &mut t.0));
-            tables.push(table);
-            continue;
-        };
-        let Some(g) = table(callee) else {
-            tables.push(None);
-            // S-1212: a callee in error leaves the whole flow not counted (its
-            // other paths too), so the flows that run it say nothing until the
-            // error is mended.
+        let PlanKind::Instance { callee, .. } = n.kind else { continue };
+        let Some(g) = done(a, marks, FlowId::decl(callee.flow)) else {
+            // S-1212: a callee in error leaves the whole flow not counted.
             counted = false;
             continue;
         };
-        let heads: Vec<ClockStage> = g.stages.iter().copied().chain([ClockStage::SAMPLE]).collect();
-        let (mut entries, read) = steps::table(n, &heads, events::out(g));
-        events::entries(n, Some(g), &mut entries);
         unmade_at.extend(unmade(n, g).map(|(at, k, over)| (id, at, k, over)));
-        callee_time(&mut time, info, n, g, &entries);
-        tables.push(Some((entries, read)));
-        let Some((inner, via)) = most.get(&callee).copied().flatten() else {
+        let Some((inner, via)) = most.get(&callee.flow).copied().flatten() else {
             counted = false;
             continue;
         };
@@ -148,10 +120,51 @@ fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
         Some(p) => vec![past_path(pkg, a, f, p, most)],
         None => unmade_at.into_iter().map(|u| past_u32(pkg, a, f, u)).collect(),
     };
+    a.diagnostics.extend(found);
+    counted.then_some(count)
+}
+
+fn done<'a>(a: &'a Analysis, marks: &HashMap<DefId, Mark>, g: FlowId) -> Option<&'a FlowInfo> {
+    a.plan(g).filter(|t| marks.get(&g.flow) == Some(&Mark::Done) && t.planned())
+}
+
+/// Close a plan from its own stages and its callees' tables.
+fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<DefId, Mark>) {
+    let f = key.flow;
+    let info = a.plan(key).expect("flow being closed");
+    let mut time = own_time(info);
+    // A flow in error, whose entries nothing reads.
+    if !info.planned() {
+        if let Some(info) = a.flows.plans.get_mut(&key) {
+            info.time = time;
+        }
+        return;
+    }
+    let mut tables = Vec::with_capacity(info.nodes.len());
+    let mut stages: BTreeSet<ClockStage> = info.stages.iter().copied().collect();
+    for n in &info.nodes {
+        let PlanKind::Instance { callee, .. } = n.kind else {
+            // A delay with a chain runs at its one stage (§11.10), a stage of this flow.
+            let stage = n.clock.stage().filter(|_| n.chained_delay());
+            let mut table = stage.map(|s| steps::table(n, &[s], Some((s, Out::Value))));
+            table.iter_mut().for_each(|t| events::entries(n, None, &mut t.0));
+            tables.push(table);
+            continue;
+        };
+        let Some(g) = done(a, marks, callee) else {
+            tables.push(None);
+            continue;
+        };
+        let heads: Vec<ClockStage> = g.stages.iter().copied().chain([ClockStage::SAMPLE]).collect();
+        let (mut entries, read) = steps::table(n, &heads, events::out(g));
+        events::entries(n, Some(g), &mut entries);
+        callee_time(&mut time, info, n, g, &entries);
+        tables.push(Some((entries, read)));
+    }
     let fd = a.def(f).as_flow();
     let gives = fd.is_some_and(FlowDef::gives_events);
     let latency = fd.is_some_and(|f| f.latency.is_some());
-    let limits_of = |g| a.flows.get(&g).map_or((1, 0), |g| (g.burst, g.out_per_frame));
+    let limits_of = |g| a.plan(g).map_or((1, 0), |g| (g.burst, g.out_per_frame));
     let ast = || match crate::module_of_def(pkg, a, f) {
         Some(m) => &m.parsed.ast,
         None => onsa_diag::internal::bug(None, "a flow of no module"),
@@ -161,15 +174,17 @@ fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
         // Before `late_resets` and the walk of `emit`, which go up the parents of no loop.
         Err(ring) => {
             let (d, time) = (unticked(a, info, ast(), &ring, &tables), own_time(info));
-            a.diagnostics.extend(found.into_iter().chain([d]));
-            a.flows.entry(f).and_modify(|info| (info.unticked, info.time) = (true, time));
-            return None;
+            a.diagnostics.push(d);
+            a.flows.plans.entry(key).and_modify(|info| (info.unticked, info.time) = (true, time));
+            return;
         }
     };
     let ast = (!ticked.events.is_empty()).then(ast);
     let callers = tables.iter().flatten().flat_map(|t| &t.0).map(|e| e.caller);
     stages.extend(callers.filter(|s| s.slow_tick()));
-    let Some(flow) = a.flows.get_mut(&f) else { onsa_diag::internal::bug(None, "a flow closed out of the table") };
+    let Some(flow) = a.flows.plans.get_mut(&key) else {
+        onsa_diag::internal::bug(None, "a flow closed out of the table")
+    };
     let set = |n: &mut PlanNode, (e, read)| (n.entries, n.read) = (e, read);
     flow.nodes.iter_mut().zip(tables).for_each(|(n, t)| t.into_iter().for_each(|t| set(n, t)));
     (flow.stages, flow.time) = (stages.into_iter().collect(), time);
@@ -181,8 +196,16 @@ fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
     }
     node_work(flow);
     fields::build(flow, latency);
-    a.diagnostics.extend(found);
-    counted.then_some(count)
+}
+
+#[cfg(test)]
+pub(in crate::flow) fn reclose(pkg: &Package, a: &mut Analysis, plans: &mut [(FlowId, FlowInfo)]) {
+    let marks = plans.iter().map(|(id, _)| (id.flow, Mark::Done)).collect();
+    for (id, f) in plans {
+        std::mem::swap(a.flows.plans.get_mut(id).unwrap(), f);
+        close(pkg, a, *id, &marks);
+        std::mem::swap(a.flows.plans.get_mut(id).unwrap(), f);
+    }
 }
 
 /// The E0815 of the loop `ring` of calls of `info` that nothing outside it
@@ -196,17 +219,17 @@ fn unticked(a: &Analysis, info: &FlowInfo, ast: &Ast, ring: &[NodeId], tables: &
         let n = info.node(id);
         let PlanKind::Instance { callee, .. } = n.kind else { onsa_diag::internal::bug(Some(n.span), "no call") };
         let body = tables.get(id.0 as usize).and_then(Option::as_ref).and_then(|t| events::giving(&t.0));
-        let i = a.flows.get(&callee).zip(body).and_then(|(g, (_, body))| {
+        let i = a.plan(callee).zip(body).and_then(|(g, (_, body))| {
             match g.events.get(events::find(&g.events, Some(body))?)?.from {
                 EventFrom::Input(i) => Some(i as usize),
                 EventFrom::Call(_) => None,
             }
         });
-        let found = i.and_then(|i| Some((n.args.get(i)?, a.def(callee).as_flow()?.inputs.get(i)?)));
+        let found = i.and_then(|i| Some((n.args.get(i)?, a.def(callee.flow).as_flow()?.inputs.get(i)?)));
         let Some((arg, input)) = found else {
             onsa_diag::internal::bug(Some(n.span), "a call in a loop of events not at an input")
         };
-        (ast.expr(arg.expr).span, callee, input)
+        (ast.expr(arg.expr).span, callee.flow, input)
     };
     let (at, callee, input) = arg(ring[0]);
     let msg = if ring.len() == 1 {
@@ -288,7 +311,7 @@ fn past_u32(pkg: &Package, a: &Analysis, f: DefId, (id, at, k, mut over): Unmade
         format!("this chain makes the clock `sample {op} 2^{}`, past `U32`: an N is 2^31 at most (§11.9)", k.0.abs());
     let (d, callee) = down_path(a, e0808(pkg, a, f, at, msg), (f, id), |g| match over {
         Over::Stage(s) => {
-            let (id, o) = source(&a.flows[&g], s)?;
+            let (id, o) = source(a.plan(FlowId::decl(g)).expect("a closed declaration"), s)?;
             over = o;
             Some((g, id))
         }
@@ -373,15 +396,15 @@ fn down_path(
     mut next: impl FnMut(DefId) -> Option<(DefId, NodeId)>,
 ) -> (Diagnostic, DefId) {
     loop {
-        let n = a.flows[&caller].node(id);
+        let n = a.plan(FlowId::decl(caller)).expect("path of a flow").node(id);
         let PlanKind::Instance { callee, .. } = n.kind else {
             onsa_diag::internal::bug(Some(n.span), "a step of the path of an E0808 that is no instance")
         };
         if !n.bounds.is_empty() {
-            let (name, called) = (&a.def(caller).name, &a.def(callee).name);
+            let (name, called) = (&a.def(caller).name, &a.def(callee.flow).name);
             d = d.with_note(n.span, format!("on the path: in `{name}`, `{called}` runs under `{}`", shown(&n.chain)));
         }
-        let Some(step) = next(callee) else { return (d, callee) };
+        let Some(step) = next(callee.flow) else { return (d, callee.flow) };
         (caller, id) = step;
     }
 }

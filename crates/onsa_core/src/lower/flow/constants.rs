@@ -205,7 +205,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
                         };
                         let mut stmts = Vec::new();
                         let pick = branches::Pick { upto, eval: upto, write: false };
-                        branches::choose(lw, cx, m, pick, branches::At::Clock(reads), &mut stmts)?;
+                        branches::choose(lw, cx, m, pick, branches::At::Clock(reads, info), &mut stmts)?;
                         let slots = cx.clock_bindings.as_ref().unwrap();
                         let mut parts = Vec::with_capacity(reads.len());
                         for b in reads {

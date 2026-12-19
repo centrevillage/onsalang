@@ -200,7 +200,7 @@ impl Lowerer<'_> {
                 && let Some(&(def, _)) = self.type_defs.get(&TypeId(i as u32))
                 && let Some(flow) = self.a.generating_flow(def)
             {
-                self.flow_state(flow)?;
+                self.flow_state(onsa_sema::FlowId::decl(flow))?;
             }
         }
         Ok(())

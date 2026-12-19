@@ -200,7 +200,7 @@ pub(super) fn table(
     info: &FlowInfo,
     gives: bool,
     tables: &[Table],
-    limits_of: impl Fn(DefId) -> (u32, u32),
+    limits_of: impl Fn(FlowId) -> (u32, u32),
     time: &mut BTreeMap<ClockStage, Words>,
 ) -> Result<Ticked, Vec<NodeId>> {
     let mut plans = info.events.clone();

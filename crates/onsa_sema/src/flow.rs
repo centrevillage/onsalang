@@ -4,7 +4,7 @@
 //! of [`crate::clock`], checks the flow rules, and collects the state nodes
 //! for lowering (T3-5).
 //!
-//! # Output tables (`Analysis.flows[flow] = FlowInfo`)
+//! # Output tables (`Analysis::plan(FlowId)`)
 //!
 //! - `body: BodyInfo` — the typed body: `expr_types` (resolved), `locals`
 //!   (inputs are `LocalKind::Param(Borrow)` locals in input order, `let`
@@ -126,14 +126,16 @@ mod loops;
 mod nodes;
 mod plan;
 mod reads;
+mod special;
+pub use special::{FlowBody, FlowId, Flows};
 #[cfg(test)]
 mod tests;
 
 pub use branching::{Chain, Link, Pos, Positions, chain, positions};
 pub use hoist::{Cond, Hoist, HoistId, Written};
 pub use plan::{
-    CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, Op, Out, Owner, Part, PlanBound,
-    PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, Vertex,
+    CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, NodeShape, Op, Out, Owner, Part,
+    PlanBound, PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, Vertex,
 };
 pub use plan::{Counter, FieldInit, FieldTy, Words};
 
@@ -190,6 +192,7 @@ pub enum FlowStep {
 
 /// One constant initializer or computed part (§11.3), in source order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct FlowConst {
     pub expr: ExprId,
     /// All conditions, including runtime ones. The path keeps only the
@@ -227,6 +230,7 @@ impl Cond {
 
 /// A top-level `let` of a flow body.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct FlowLet {
     pub pat: PatId,
     /// Locals bound by the pattern (one for `let y = ...`).
@@ -264,6 +268,7 @@ fn binds_none(locals: &[LocalId]) -> bool {
 /// The `init` argument of `prev~` / `delay~` / `vdelay~` (§11.4), or the
 /// value of an omitted one (`nodes::default_init`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub enum InitArg {
     /// A compile-time constant: no storage needed.
     Const(ExprId),
@@ -278,6 +283,7 @@ pub enum InitArg {
 /// The clocks of the expressions and the locals of a flow body (§11.3).
 /// The clocks of the nodes are in the plan ([`PlanNode`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct ClockInfo {
     pub exprs: HashMap<ExprId, Clock>,
     pub locals: HashMap<LocalId, Clock>,
@@ -334,6 +340,7 @@ pub(super) struct NodeClock {
 /// its input. Which reads are a tick later is of [`FlowInfo::edges`]
 /// (RF-8 (C)).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct ArgRead {
     pub expr: ExprId,
     pub at: Clock,
@@ -347,8 +354,10 @@ pub struct ArgRead {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FlowInfo {
-    pub body: BodyInfo,
+    pub(crate) decl: FlowBody,
     pub clocks: ClockInfo,
+    /// Nonconstant calls of non-`rt` functions at `init` (E0815).
+    pub(crate) non_rt: HashSet<ExprId>,
     pub inputs: Vec<LocalId>,
     pub lets: Vec<FlowLet>,
     pub nodes: Vec<PlanNode>,
@@ -572,7 +581,7 @@ pub(crate) struct ModifierChain {
     ratio: Option<Ratio>,
     /// The sum of the exponents of the N of its `.down~(N)` and `.up~(N)`,
     /// either way (§11.9, S-1089): counted once, here, and kept in the plan
-    /// ([`PlanNode::size`]).
+    /// ([`NodeShape::size`]).
     size: u32,
     /// Its modifiers in the order they are written (the check reads the
     /// receiver first).

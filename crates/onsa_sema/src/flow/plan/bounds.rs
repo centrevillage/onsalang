@@ -3,7 +3,7 @@
 //! part, so the ports of that part are those of the head moved by the
 //! ratios inside it, and it gathers and deals at them by the rule of one
 //! `.down~` (§11.9). The one place of the judgement (D-15): the check of
-//! E0816 and the plan ([`PlanNode::bounds`]) read it.
+//! E0816 and the plan ([`super::NodeShape::bounds`]) read it.
 
 use super::*;
 use crate::def::FlowDef;

@@ -13,7 +13,7 @@ use crate::tests::check;
 fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let id = crate::DefId(a.defs.iter().position(|d| d.name == name).expect("the flow") as u32);
-    let f = &a.flows[&id];
+    let f = a.plan(crate::FlowId::decl(id)).unwrap();
     assert!(f.complete);
     f
 }
@@ -274,7 +274,7 @@ fn the_replicas_that_start_at_default_are_those_the_walk_of_their_fields_finds()
             cases += 1;
             let p = crate::tests::pkg(&[("main", &std::fs::read_to_string(&path).expect("a case"))]);
             let a = crate::tests::analyze(&p);
-            for f in a.flows.values().filter(|f| f.planned()) {
+            for f in a.flows.plans.values().filter(|f| f.planned()) {
                 for (k, n) in f.nodes.iter().enumerate() {
                     let PlanKind::Par { fields, .. } = &n.kind else { continue };
                     let want = defaults_walked(f, fields);

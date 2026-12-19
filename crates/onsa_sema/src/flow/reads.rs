@@ -2,7 +2,7 @@
 //! (`FlowInfo::read_at`), the stages it evaluates at and those of
 //! `sample_tick()` (`FlowInfo::eval_at`, `FlowInfo::time_at`) and the
 //! stage at which `sample_rate()` is read,
-//! from the clocks of the walk ([`Walked`], the `let`s), which tell what
+//! from the clocks of the walk ([`FlowInfo`], the `let`s), which tell what
 //! the state keeps ([`FlowInfo::stored`]); and, in the same walk, the
 //! subexpressions hoisted to a slower stage, whose parts are read there
 //! ([`super::hoist`], §11.3). The lowering reads these and does not walk
@@ -11,8 +11,8 @@
 use onsa_diag::hash::HashSet;
 use onsa_syntax::ast::Ast;
 
-use super::clocks::Walked;
 use super::hoist::{Choose, Cond, Place};
+use super::special::{Inputs, Missing};
 use super::*;
 use crate::body::LocalKind;
 use crate::names::body::Binding;
@@ -50,11 +50,11 @@ struct Marker<'a> {
     ast: &'a Ast,
     text: &'a str,
     body: &'a BodyInfo,
-    clocks: &'a Walked,
+    info: &'a FlowInfo,
     choose: Choose<'a>,
     /// The walk had a diagnostic: it did not record the nodes it did not
     /// reach (in a branch, in `match~`).
-    partial: bool,
+    missing: Option<&'a Missing>,
     non_rt: &'a HashSet<ExprId>,
     /// The number of the `let`s, the `consumer` of the output.
     lets: usize,
@@ -132,35 +132,30 @@ fn read_stage(c: Clock) -> Option<ClockStage> {
 }
 
 /// The stages each local is read at and the stage at which `sample_rate()`
-/// is read (S-05), in the module of `ast` and `text`, from the walk `walked`, also
-/// one with a diagnostic, of the output the body writes at `out` (§11.9: the
+/// is read (S-05), in the module of `ast` and `text`, from the recorded body, also
+/// one with a diagnostic, of the output the body writes at `out_stage` (§11.9: the
 /// tick of an output at `sample / N`). A `let` in error is not marked.
 pub(super) fn mark_all(
     (a, id): (&Analysis, DefId),
     (ast, text): (&Ast, &str),
-    body: &BodyInfo,
-    cx: &FlowCx,
-    walked: &Walked,
-    lets: &[FlowLet],
-    out: Clock,
+    info: &FlowInfo,
+    inputs: &Inputs,
+    missing: Option<&Missing>,
 ) -> Marked {
-    let nodes = cx.node_exprs();
-    let [sample_rate, sample_tick] =
-        [&cx.sample_rate_calls, &cx.sample_tick_calls].map(|x| x.iter().copied().collect());
-    let (sample_rate, sample_tick) = (&sample_rate, &sample_tick);
-    let choose = Choose { a, ast, body, clocks: &walked.info, nodes: &nodes, sample_rate, sample_tick };
-    let recorded = walked.recorded.iter().enumerate();
-    let par_of = recorded.filter(|(_, r)| matches!(r.kind, PlanKind::Par { .. }));
+    let (body, lets) = (&info.body, &info.lets);
+    let Inputs { nodes, sample_rate, sample_tick, .. } = inputs;
+    let choose = Choose { a, ast, body, clocks: &info.clocks, nodes, sample_rate, sample_tick };
+    let par_of = info.nodes.iter().enumerate().filter(|(_, r)| matches!(r.kind, PlanKind::Par { .. }));
     let par_of = par_of.map(|(i, r)| (r.expr, NodeId(i as u32))).collect();
-    let firsts = walked.recorded.iter().filter_map(|r| r.kind.stored()).collect();
+    let firsts = info.nodes.iter().filter_map(|r| r.kind.stored()).collect();
     let mut m = Marker {
         ast,
         text,
         body,
-        clocks: walked,
+        info,
         choose,
-        partial: walked.diag.is_some(),
-        non_rt: &walked.non_rt,
+        missing,
+        non_rt: &info.non_rt,
         lets: lets.len(),
         consumer: lets.len(),
         conds: Vec::new(),
@@ -168,8 +163,8 @@ pub(super) fn mark_all(
         cond_read: HashSet::default(),
         seen: HashSet::default(),
         konst: false,
-        initializers: walked
-            .recorded
+        initializers: info
+            .nodes
             .iter()
             .filter_map(|r| match r.kind {
                 PlanKind::Prev { init: InitArg::Const(e), .. }
@@ -209,9 +204,9 @@ pub(super) fn mark_all(
             m.mark(l.init, s, Cond::None);
         }
     }
-    if let Some(e) = cx.output {
+    if let Some(e) = info.output {
         m.consumer = lets.len();
-        m.mark(e, read_stage(out).unwrap_or(ClockStage::SAMPLE), Cond::None);
+        m.mark(e, info.out_stage.expect("output of the walk"), Cond::None);
     }
     m.choices();
     // A constant let is one entry, including an unused or destructured value.
@@ -381,7 +376,7 @@ impl Marker<'_> {
                 if let Some(&Target::Local(id)) = self.body.targets.get(&e) {
                     self.out.read_at.entry(id).or_default().insert(at);
                     self.read_select(id, at);
-                    let own = self.clocks.info.own_stage(id).filter(|s| s.stored_slower_than(at));
+                    let own = self.info.clocks.own_stage(id).filter(|s| s.stored_slower_than(at));
                     if let Some(s) = own.filter(|_| self.body.locals[id.0 as usize].kind != LocalKind::MatchBind) {
                         let name = expr.span.text_in(self.text);
                         self.no_default(e, s, SlowField::Name(name));
@@ -398,16 +393,15 @@ impl Marker<'_> {
                 if let Some(&Some(receiver)) = self.choose.nodes.get(&e) {
                     self.mark(receiver, at, g);
                 } else if self.choose.nodes.contains_key(&e) {
-                    let clocks = self.clocks;
-                    let Some(&k) = clocks.node_of.get(&e) else {
-                        if self.partial {
-                            return;
-                        }
-                        onsa_diag::internal::bug(Some(expr.span), "a node the walk of the clocks did not reach")
+                    let info = self.info;
+                    let args = match (info.node_of.get(&e), self.missing) {
+                        (Some(&id), _) => info.node(id).args.as_slice(),
+                        (_, Some(missing)) => missing.get(&e).map_or(&[][..], Vec::as_slice),
+                        _ => onsa_diag::internal::bug(Some(expr.span), "a node the walk of the clocks did not reach"),
                     };
                     // A node is in no branch (K-08): its arguments are roots
                     // of their own, under the body of a `par~` around it.
-                    for r in &clocks.nodes[k].args {
+                    for r in args {
                         // The `init` of a delay in the first argument of another.
                         if r.at == Clock::Init && self.back(r.expr) {
                             self.out.late.insert(r.expr);
@@ -442,7 +436,7 @@ impl Marker<'_> {
                     self.mark(*body, at, g);
                     self.pars.pop();
                 }
-                None if self.partial => self.mark(*body, at, g),
+                None if self.missing.is_some() => self.mark(*body, at, g),
                 None => onsa_diag::internal::bug(Some(expr.span), "a `par~` the walk of the clocks did not reach"),
             },
             // The bindings of the arms of a `match` / `match~`, then its positions.
@@ -452,7 +446,7 @@ impl Marker<'_> {
                     let mut bind = |q, _: &_| past.extend(body.pat_locals.get(&q));
                     arms.iter().for_each(|a| crate::pat::each_bind(ast, a.pat, true, &mut bind));
                 }
-                let arms_of = self.clocks.tilde.get(&e).filter(|_| tilde.is_some());
+                let arms_of = self.info.tilde_matches.get(&e).filter(|_| tilde.is_some());
                 if arms_of.is_some_and(|t| t.arms.iter().flatten().any(|b| self.past.contains(b))) {
                     self.out.late.insert(e);
                 }
@@ -574,7 +568,7 @@ impl Marker<'_> {
         for (&x, target) in &self.body.targets {
             if let Target::Local(b) = target
                 && self.binding_of.contains_key(b)
-                && self.clocks.info.locals.get(b) == Some(&Clock::Const)
+                && self.info.clocks.locals.get(b) == Some(&Clock::Const)
             {
                 todo.push(x);
             }
@@ -595,7 +589,7 @@ impl Marker<'_> {
                                 arms[*start..end]
                                     .iter()
                                     .filter_map(|a| a.guard)
-                                    .filter(|&g| self.clocks.info.constant_guard(g)),
+                                    .filter(|&g| self.info.clocks.constant_guard(g)),
                             );
                             *start = end;
                         }
@@ -747,7 +741,7 @@ impl Marker<'_> {
             return;
         }
         self.out.bound_at.entry(b).or_default().insert(s);
-        let ready = self.clocks.info.locals.get(&b).and_then(|&c| read_stage(c)).is_some_and(|c| c <= s);
+        let ready = self.info.clocks.locals.get(&b).and_then(|&c| read_stage(c)).is_some_and(|c| c <= s);
         if s == at || !ready || !self.selected.insert((m, arm, s)) {
             return;
         }
@@ -801,7 +795,7 @@ impl Marker<'_> {
         self.konst = k;
     }
 
-    /// A non-`rt` call with a value at `init` ([`Walked::non_rt`]) cannot
+    /// A non-`rt` call with a value at `init` ([`FlowInfo::non_rt`]) cannot
     /// be hoisted there if a later condition selects it (R-17, S-1157).
     /// A result that is not Copy already gives E0805 or E0810 (S-1160).
     fn non_rt_here(&mut self, e: ExprId, callee: ExprId, at: ClockStage, g: Cond) {

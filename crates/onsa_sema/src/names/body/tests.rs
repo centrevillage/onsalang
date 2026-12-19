@@ -458,7 +458,8 @@ fn a_flow_body_binds_its_inputs_then_its_lets_and_walks_no_assignment() {
     assert_eq!(n.bindings[0].origin, Origin::FlowInput(0));
     assert!(matches!(n.bindings[2].origin, Origin::Let(_)) && matches!(n.bindings[4].origin, Origin::Par(_)));
     // The names of the types stage, in its order (the `let`s before the body).
-    let locals: Vec<&str> = a.flows[&def(&a, "f")].body.locals.iter().map(|l| l.name.as_str()).collect();
+    let locals: Vec<&str> =
+        a.plan(crate::FlowId::decl(def(&a, "f"))).unwrap().body.locals.iter().map(|l| l.name.as_str()).collect();
     assert_eq!(locals, binding_names(n));
     use crate::flow_names::{Delay, FlowBuiltin};
     let at = |text: &str| n.paths.get(&node(&module, text)).cloned();

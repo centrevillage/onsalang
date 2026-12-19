@@ -71,7 +71,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use onsa_diag::Span;
-use onsa_sema::DefId;
 use onsa_sema::clock::{Clock, ClockStage, Ratio};
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy, InputMeta};
 use onsa_sema::flow::{Counter, EventFrom, FieldInit};
@@ -79,6 +78,7 @@ use onsa_sema::flow::{
     Feed, Field, FieldOf, FlowInfo, InitArg, Kept, NodeId, Op, Out, Owner, Part, PlanKind, PlanNode, Port, Read, To,
 };
 use onsa_sema::ty::{BuiltinTy, ConstArg, Ty as STy};
+use onsa_sema::{DefId, FlowId};
 use onsa_syntax::ast::ExprId;
 
 use super::body::{Binding, FnCx, Ret, bind_irrefutable, bind_tys, lower_expr, of_type, span_of};
@@ -139,7 +139,7 @@ pub struct Given {
 /// The Core items generated for one flow.
 #[derive(Debug, Clone)]
 pub struct FlowFns {
-    pub flow: DefId,
+    pub flow: FlowId,
     pub state: TypeId,
     pub config: Option<TypeId>,
     pub params: Option<TypeId>,
@@ -454,7 +454,7 @@ impl FlowLowerCx<'_> {
 
 /// What all generated functions of one flow share.
 struct FlowShape {
-    def: DefId,
+    id: FlowId,
     span: Span,
     flow: FlowDef,
     inputs: Vec<Input>,
@@ -473,15 +473,15 @@ impl<'a> Lowerer<'a> {
     /// defs (`fn_id`) and through [`Module::flows`]. A flow a type stops,
     /// and one that makes an instance of it, is reported once (S-67), and
     /// each use is [`super::FailKind::Stopped`].
-    pub(crate) fn ensure_flow(&mut self, flow: DefId) -> R<FlowFns> {
-        self.available(flow, self.a.def(flow).span)?;
+    pub(crate) fn ensure_flow(&mut self, flow: FlowId) -> R<FlowFns> {
+        self.available(flow.flow, self.a.def(flow.flow).span)?;
         if let Some(f) = self.flow_fns.get(&flow) {
             return Ok(f.clone());
         }
-        if self.stopped.contains(&Stop::Flow(flow)) {
-            return Err(stopped(self.a.def(flow).span));
+        if self.stopped.contains(&Stop::Flow(flow.flow)) {
+            return Err(stopped(self.a.def(flow.flow).span));
         }
-        let def = self.a.def(flow).clone();
+        let def = self.a.def(flow.flow).clone();
         let DefKind::Flow(fd) = &def.kind else { return Err(internal(def.span, "not a flow")) };
         if !self.flows_in_progress.insert(flow) {
             // The names stage reports the cycle (E0817, §11.5), which stops lowering.
@@ -489,7 +489,7 @@ impl<'a> Lowerer<'a> {
         }
         let r = lower_flow(self, flow, fd.clone(), def.span);
         self.flows_in_progress.remove(&flow);
-        let fns = r.map_err(|f| self.stop_unit(Stop::Flow(flow), def.span, f))?;
+        let fns = r.map_err(|f| self.stop_unit(Stop::Flow(flow.flow), def.span, f))?;
         self.flow_fns.insert(flow, fns.clone());
         Ok(fns)
     }
@@ -528,34 +528,34 @@ fn generated_type(a: &onsa_sema::Analysis, fd: &FlowDef, t: FlowTy) -> Option<De
 impl Lowerer<'_> {
     /// A State needs only the plan and its types. Never lower a body
     /// here: it can read the constant whose initializer asks for the State.
-    pub(super) fn flow_state(&mut self, flow: DefId) -> R<TypeId> {
-        let def = self.a.def(flow);
+    pub(super) fn flow_state(&mut self, flow: FlowId) -> R<TypeId> {
+        let def = self.a.def(flow.flow);
         let span = def.span;
-        if self.stopped.contains(&Stop::Flow(flow)) {
+        if self.stopped.contains(&Stop::Flow(flow.flow)) {
             return Err(stopped(span));
         }
-        let id = self.flow_ty(flow, FlowTy::State, span)?;
+        let id = self.flow_ty(flow.flow, FlowTy::State, span)?;
         // A row with no types: its fields are being written. They convert
         // types alone, which read no facts of it.
         if matches!(self.m.ty(id).kind, TypeDefKind::Opaque) && !self.flow_states.contains_key(&flow) {
             self.flow_states.insert(flow, States::new());
             if let Err(f) = self.write_state(flow, id, span) {
                 self.flow_states.remove(&flow);
-                return Err(self.stop_unit(Stop::Flow(flow), span, f));
+                return Err(self.stop_unit(Stop::Flow(flow.flow), span, f));
             }
         }
         Ok(id)
     }
 
-    fn write_state(&mut self, flow: DefId, id: TypeId, span: Span) -> R<()> {
-        let fd = self.a.def(flow).as_flow().ok_or_else(|| internal(span, "not a flow"))?;
-        let info = self.a.flows.get(&flow).ok_or_else(|| internal(span, "flow body was not checked"))?;
+    fn write_state(&mut self, flow: FlowId, id: TypeId, span: Span) -> R<()> {
+        let fd = self.a.def(flow.flow).as_flow().ok_or_else(|| internal(span, "not a flow"))?;
+        let info = self.a.plan(flow).ok_or_else(|| internal(span, "flow body was not checked"))?;
         if !self.flows_in_progress.contains(&flow) {
             bind_flow(self, info, fd, span)?;
         }
         let decls = state::decls(info, &inputs(info, fd, span)?);
         let mut states = Vec::new();
-        let fields = state_fields(self, (flow, &mut states), &decls, info, &info.fields)?;
+        let fields = state_fields(self, (flow.flow, &mut states), &decls, info, &info.fields)?;
         let (fields, known) = fields.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
         states.push((id, known));
         self.set_state_fields(id, fields, span)?;
@@ -592,11 +592,11 @@ fn bind_flow(lw: &mut Lowerer, info: &FlowInfo, fd: &FlowDef, span: Span) -> R<(
 /// The Core items of the flow `flow` (§11.4–§11.6): its types, the ids of
 /// its functions in their one order ([`flow_fns`], then `params_default`), the
 /// functions ([`generate`]), and its [`FlowMeta`].
-fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) -> R<FlowFns> {
+fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -> R<FlowFns> {
     let a: &'b onsa_sema::Analysis = lw.a;
-    let Some(info) = a.flows.get(&flow) else { return Err(internal(span, "flow body was not checked")) };
+    let Some(info) = a.plan(flow) else { return Err(internal(span, "flow body was not checked")) };
     bind_flow(lw, info, &fd, span)?;
-    let state_ty = lw.flow_ty(flow, FlowTy::State, span)?;
+    let state_ty = lw.flow_ty(flow.flow, FlowTy::State, span)?;
     let mut optional = |ty| generated_type(a, &fd, ty).map(|d| lw.bare_ty(d, Vec::new(), span)).transpose();
     let config_ty = optional(FlowTy::Config)?;
     let params_ty = optional(FlowTy::Params)?;
@@ -628,7 +628,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
     lw.flow_state(flow)?;
 
     let shape = FlowShape {
-        def: flow,
+        id: flow,
         span,
         flow: fd.clone(),
         inputs,
@@ -639,8 +639,8 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
         outputs,
         out_is_struct,
     };
-    let base = lw.qual_name(flow);
-    constants::lower(lw, flow, info, &base)?;
+    let base = lw.qual_name(flow.flow);
+    constants::lower(lw, flow.flow, info, &base)?;
     let mut fns = flow_fns(lw, &shape, info, config_ty, &base)?;
     let (params, sig_inputs) = param_values(lw, &shape)?;
     // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).
@@ -659,7 +659,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
         latency: shape.flow.latency,
         sig_inputs,
         outputs: shape.outputs,
-        name_span: a.def(flow).name_span,
+        name_span: a.def(flow.flow).name_span,
         states: lw.flow_states.remove(&flow).ok_or_else(|| internal(span, "flow without its state fields"))?,
     });
     Ok(fns)
@@ -726,7 +726,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         ranges.extend(vars.map(|(_, (var, from, count))| Given { fn_: f, param: LocalId(var.0), from, count }));
     }
     let init = lw.fn_id(need(FlowFn::Init)?, Vec::new(), span)?;
-    if !a.modules.is_std(a.def(shape.def).module) {
+    if !a.modules.is_std(a.def(shape.id.flow).module) {
         for f in [init, ctl, tick].into_iter().chain(stages.iter().chain(&events).map(|s| s.1)) {
             lw.m.written.insert(f, WrittenFn::default());
         }
@@ -744,7 +744,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
     let constructors = event_constructors(lw, fd)?;
     let process_body = (process.is_some() && (info.emit.is_some() || !constructors.is_empty()))
         .then(|| push_fn(lw, generated_name(base, "process_body"), true, span));
-    let def = a.def(shape.def);
+    let def = a.def(shape.id.flow);
     let c_output = if info.emit.is_some() && def.export.is_some() && a.modules.is_own(def.module) {
         let value = lw.core_ty(fd.out, &[], span)?;
         let mut fields = vec![("pos".into(), Types::U32)];
@@ -758,7 +758,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         None
     };
     Ok(FlowFns {
-        flow: shape.def,
+        flow: shape.id,
         state: shape.state_ty,
         config: config_ty,
         params: shape.params_ty,

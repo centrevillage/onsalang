@@ -21,7 +21,7 @@ fn def(a: &Analysis, name: &str) -> DefId {
 }
 
 fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {
-    let f = &a.flows[&def(a, name)];
+    let f = a.plan(crate::FlowId::decl(def(a, name))).unwrap();
     assert!(f.complete, "flow {name} incomplete");
     f
 }
@@ -144,7 +144,7 @@ fn voice_instances_are_named() {
     let f = flow(&a, "voice");
     assert_eq!(top_names(f), vec!["src", "f1", "f2", "_out.smooth_0"]);
     assert!(
-        matches!(top_kind(f, 1), PlanKind::Instance { callee, args, .. } if a.def(*callee).name == "resonator" && args.len() == 3)
+        matches!(top_kind(f, 1), PlanKind::Instance { callee, args, .. } if a.def(callee.flow).name == "resonator" && args.len() == 3)
     );
     assert_eq!(f.node_of.len(), 4);
     // `saw`: the `prev` inside `wrap01(...)` is qualified by its `let`;

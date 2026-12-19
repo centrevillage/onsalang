@@ -127,7 +127,7 @@ pub use cast::widens;
 pub use clock::{Clock, ClockName, ClockStage};
 pub use constarg::{ConstInputs, ConstKey, Given, Need, Through, TyKey};
 pub use def::{Def, DefId, DefKind, ModId};
-pub use flow::{ClockInfo, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
+pub use flow::{ClockInfo, FlowId, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
 pub use kind::Kind;
 pub use lazy_ast::LazyAst;
 pub use names::body::{named, receiver};
@@ -324,7 +324,7 @@ pub struct Analysis {
     #[serde(skip)]
     pub bodies: DefTable<BodyInfo>,
     /// Typed and rated flow bodies (T3-1), the input of flow lowering (T3-5).
-    pub flows: HashMap<DefId, FlowInfo>,
+    pub flows: flow::Flows,
     /// The defs of failed items (`onsa_syntax::ast::Item::failed`, S-59):
     /// their bodies are not checked, and a use of what was not read gets no
     /// diagnostic (R-71, S-260). A name the names stage holds as an error is

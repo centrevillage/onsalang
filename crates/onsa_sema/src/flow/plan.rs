@@ -61,6 +61,7 @@ pub struct Edge {
 
 /// What a stateful node is (§11.4, §11.5).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub enum PlanKind {
     Prev {
         arg: ExprId,
@@ -81,7 +82,7 @@ pub enum PlanKind {
         ty: TyId,
     },
     Instance {
-        callee: DefId,
+        callee: FlowId,
         args: Vec<ExprId>,
         span: Span,
     },
@@ -125,21 +126,19 @@ impl PlanKind {
     }
 }
 
-/// A stateful node of a flow body.
+/// The part of a node fixed by its declaration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PlanNode {
+#[cfg_attr(test, derive(PartialEq))]
+pub struct NodeShape {
     /// The delay whose buffer is marked `@mem(bulk)` (§12.4).
     pub bulk: bool,
     /// The call or the `par~` expression.
     pub expr: ExprId,
-    pub kind: PlanKind,
     pub owner: Owner,
     /// The clock of the node: of a delay its output, of an instance the
     /// output of the callee in the frame of the call, of a `par~` its
     /// expression's.
     pub clock: Clock,
-    /// The arguments and the clocks they are read at (none of a `par~`).
-    pub args: Vec<ArgRead>,
     /// The name in the part of the body that holds it (§11.6): the name of
     /// the `let` of a single name whose whole value it is, else `<kind>_<n>`
     /// (`prev_0`), numbered per kind in that part in the order of the text.
@@ -152,14 +151,11 @@ pub struct PlanNode {
     /// ([`FlowInfo::whole`]).
     pub whole: bool,
     pub span: Span,
-    /// The place of its first field in the struct that holds it
-    /// ([`FlowInfo::fields_of`]); none of a `par~` with no state.
-    pub field: Option<u32>,
     /// The ratio of the ports of its callee as this flow reads them over
     /// the `sample` of the body (§11.9): of the head of a chain, the sum of
     /// the ratios of the chain, else 0: the frame the walk read the clocks
     /// of its arguments and its output in. Not the stages it runs in nor
-    /// its time, which are of each boundary ([`PlanNode::bounds`],
+    /// its time, which are of each boundary ([`NodeShape::bounds`],
     /// [`PlanNode::entries`]; S-1207).
     pub frame: Ratio,
     /// The modifiers after its call, in the order they are written (§11.9,
@@ -175,6 +171,27 @@ pub struct PlanNode {
     /// The guards of its chain, inner first (§11.10, S-1209): one of each
     /// `.when~` of `chain`, of the same walk as `bounds`.
     pub guards: Vec<PlanGuard>,
+}
+
+impl std::ops::Deref for PlanNode {
+    type Target = NodeShape;
+
+    fn deref(&self) -> &NodeShape {
+        &self.shape
+    }
+}
+
+/// A stateful node of a flow body, with the callee and reads of this plan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct PlanNode {
+    pub shape: NodeShape,
+    pub kind: PlanKind,
+    /// The arguments and the clocks they are read at (none of a `par~`).
+    pub args: Vec<ArgRead>,
+    /// The place of its first field in the struct that holds it
+    /// ([`FlowInfo::fields_of`]); none of a `par~` with no state.
+    pub field: Option<u32>,
     /// Of an instance, its work in each stage of this flow (§11.9, S-1088,
     /// S-1207), one entry of a stage, slowest first, then of each event an
     /// input of it is bound to (§11.11, by its source); of a delay with a chain,
@@ -450,6 +467,7 @@ pub(super) fn past<'a>(chain: impl IntoIterator<Item = &'a PlanModifier>, from: 
 
 /// A modifier of the chain of a node (§11.10).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct PlanModifier {
     pub modifier: Modifier,
     /// The ratio of `.down~(N)` and `.up~(N)` (S-1077), none of `.when~`
@@ -461,7 +479,7 @@ pub struct PlanModifier {
     pub name: Span,
     /// Of `.reset_if~`, the stage its condition resets at (§11.10): the tick
     /// R in its frame, or the event of its condition; written by the walk of
-    /// the clocks (the one writer of it, [`build`]); none of another and of a
+    /// the clocks (the one writer of it, [`record`]); none of another and of a
     /// chain in error.
     pub reset: Option<ClockStage>,
     /// Of `.when~` and `.reset_if~`, the exponent in its frame of the clock
@@ -570,19 +588,8 @@ impl FlowInfo {
     }
 }
 
-/// The table of the nodes of `info` from the nodes the walk `w` recorded,
-/// in the order of their [`NodeId`]s, with the clocks the walk gave them;
-/// the table of the subexpressions the marking hoisted (`hoisted`, of the
-/// module of `ast`); its own slow stages; and what of its events is of its
-/// body ([`events`]). The walk of the table ([`entries`]) adds those of its
-/// callees and makes the fields of the state after.
-pub(super) fn build(
-    info: &mut FlowInfo,
-    recorded: Vec<Recorded>,
-    w: &Walked,
-    ast: &onsa_syntax::ast::Ast,
-    hoisted: Vec<super::hoist::Marked>,
-) {
+/// Fix the shape of the nodes once, before deciding the stages of their reads.
+pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walked) {
     let mut roots = Roots { lets: vec![Vec::new(); info.lets.len()], output: Vec::new() };
     let mut children = vec![Vec::new(); recorded.len()];
     for (i, r) in recorded.iter().enumerate() {
@@ -611,7 +618,7 @@ pub(super) fn build(
                     (r.bounds, r.guards, _) = bounds::bounds(&r.chain, bounds::Ports::delay(w.nodes[k].clock));
                 }
                 bounds::conds(&r.chain, &mut r.bounds);
-                (w.nodes[k].clock, w.nodes[k].args.clone())
+                (w.nodes[k].clock, std::mem::take(&mut w.nodes[k].args))
             }
             (None, Some(&c)) => (c, Vec::new()),
             (None, None) => onsa_diag::internal::bug(Some(r.span), "a node the walk gave no clock"),
@@ -622,23 +629,26 @@ pub(super) fn build(
             }
             kind => kind,
         };
-        PlanNode {
+        let shape = NodeShape {
             bulk: false,
             expr: r.expr,
-            kind,
             owner: r.owner,
             clock,
-            args,
             name: r.name,
             path: r.path,
             whole: r.whole,
             span: r.span,
-            field: None,
             frame: r.frame,
             chain: r.chain,
             size: r.size,
             bounds: r.bounds,
             guards: r.guards,
+        };
+        PlanNode {
+            shape,
+            kind,
+            args,
+            field: None,
             entries: Vec::new(),
             read: Read::Run,
             saved: Vec::new(),
@@ -648,6 +658,11 @@ pub(super) fn build(
     info.nodes = nodes.collect();
     info.node_of = info.nodes.iter().enumerate().map(|(i, n)| (n.expr, NodeId(i as u32))).collect();
     info.roots = roots;
+}
+
+/// The hoisted fields, slow stages and events of the body. The walk of
+/// the entries adds the callees' stages and makes the state fields.
+pub(super) fn build(info: &mut FlowInfo, ast: &onsa_syntax::ast::Ast, hoisted: Vec<super::hoist::Marked>) {
     super::hoist::table(info, ast, hoisted);
     info.stages = stage::slow_stages(info);
     info.events = events::sources(info);

@@ -718,9 +718,9 @@ fn plan_of<'a>(
     name: &str,
 ) -> (onsa_sema::DefId, &'a onsa_sema::flow::FlowInfo) {
     let file = pkg.modules[0].file;
-    let (&id, info) =
+    let (&id, _) =
         a.flows.iter().find(|(d, _)| a.def(**d).name == name && a.def(**d).name_span.file == file).expect("the flow");
-    (id, info)
+    (id, a.plan(onsa_sema::FlowId::decl(id)).unwrap())
 }
 
 /// The field `_ran` of a delay a guard stops is placed and read by the one
@@ -741,10 +741,10 @@ fn a_delay_a_guard_stops_with_no_field_of_its_run_is_an_internal_error() {
     let lowered = crate::dump::dump(&crate::lower::lower(&pkg, &a).expect("the lowering"));
     assert!(lowered.contains("a._ran: Bool") && !lowered.contains("b._ran"), "{lowered}");
     let (id, _) = plan_of(&pkg, &a, "f");
-    let info = a.flows.get_mut(&id).expect("the plan");
+    let (_, info) = a.flows.plans_mut().find(|(k, _)| **k == onsa_sema::FlowId::decl(id)).expect("the plan");
     let guards = info.nodes.iter().find(|n| n.runs_guarded()).expect("the delay of `.when~`").guards.clone();
     let reset = info.nodes.iter_mut().find(|n| n.chained_delay() && !n.runs_guarded()).expect("that of `.reset_if~`");
-    reset.guards = guards;
+    reset.shape.guards = guards;
     match crate::lower::lower(&pkg, &a) {
         Err(crate::LowerFailure::Internal { message, .. }) => assert!(message.contains("Ran"), "{message}"),
         Err(f) => panic!("another failure: {}", crate::tests::failure_text(&sources, &f)),
@@ -769,7 +769,7 @@ fn the_scope_of_a_replica_is_popped_after_its_body_and_an_empty_body_makes_no_lo
     let par = (0..info.nodes.len() as u32).map(NodeId).find(|&p| matches!(info.node(p).kind, PlanKind::Par { .. }));
     let (par, span) = (par.expect("the `par~`"), a.def(flow).span);
     let mut lw = Lowerer::new(&pkg, &a, &crate::lower::LowerOptions::default(), 1);
-    let Ok(fns) = lw.ensure_flow(flow) else { panic!("the flow lowered") };
+    let Ok(fns) = lw.ensure_flow(FlowId::decl(flow)) else { panic!("the flow lowered") };
     let Ok(mut g) = Gen::of(&mut lw, (flow, span), info, ClockStage::SAMPLE, Types::UNIT) else { panic!("a function") };
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(fns.state)));
     g.flow().push_scope(s.clone());
@@ -974,8 +974,8 @@ fn clock_path_stops_before_the_inner_test_and_shares_it() {
 pub flow f(x: I32 at sample) -> I32 at sample {
   if false { if 1 / Z > 0 { x + (2 / Z) } else { x + (3 / Z) } } else { x }
 }";
-    let (_, _, a) = crate::tests::checked(src);
-    let entries = &a.flows.values().next().unwrap().konsts;
+    let (_, pkg, a) = crate::tests::checked(src);
+    let entries = &plan_of(&pkg, &a, "f").1.konsts;
     let [inner, yes, no] = entries.as_slice() else { panic!("{entries:?}") };
     let [outer @ Test { take: true, .. }] = inner.path.as_slice() else { panic!("{inner:?}") };
     let m = crate::tests::core(src);
@@ -997,7 +997,7 @@ fn clock_path_retries_keep_the_completed_entry_and_the_reserved_init() {
     {
         let src = format!("const K: U32 = \"abc\".len()\npub flow f(x: U32 at sample) -> U32 at sample {{ {body} }}");
         let (_, pkg, a) = crate::tests::checked(&src);
-        let flow = *a.flows.keys().next().unwrap();
+        let flow = *a.flows.iter().next().unwrap().0;
         let lw = Lowerer::new(&pkg, &a, &LowerOptions::default(), pkg.modules[0].parsed.places())
             .lower_batch(&[(flow, Root::Flow)], None)
             .unwrap()
@@ -1027,7 +1027,7 @@ pub flow f(x: I32 at sample) -> I32 at sample {
 #[test]
 fn clock_path_records_the_arm_of_a_guard_and_of_an_unconditional_body() {
     use onsa_sema::flow::FlowStep::{Arm, Test};
-    let (_, _, a) = crate::tests::checked(
+    let (_, pkg, a) = crate::tests::checked(
         "const K: I32 = 3
 pub flow f(x: I32 at sample) -> I32 at sample {
   match~ K {
@@ -1037,7 +1037,7 @@ pub flow f(x: I32 at sample) -> I32 at sample {
   }
 }",
     );
-    let entries = &a.flows.values().next().unwrap().konsts;
+    let entries = &plan_of(&pkg, &a, "f").1.konsts;
     let [guard, body] = entries.as_slice() else { panic!("{entries:?}") };
     let [Arm { head, index: 1, guard: true }] = guard.path.as_slice() else { panic!("{guard:?}") };
     let [arm, Test { take: true, .. }] = body.path.as_slice() else { panic!("{body:?}") };

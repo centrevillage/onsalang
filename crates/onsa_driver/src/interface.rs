@@ -565,7 +565,10 @@ impl Builder<'_> {
                 {
                     iface.bulk_size = Some(l.bulk_size);
                     iface.bulk_align = Some(l.bulk_align);
-                    let info = &self.a.flows[&def.owner.expect("owner of State")];
+                    let info = self
+                        .a
+                        .plan(onsa_sema::FlowId::decl(def.owner.expect("owner of State")))
+                        .expect("plan of State");
                     let (pointer, placed) = fields.split_at(usize::from(l.bulk_size > 0));
                     iface.fields = self.state_fields(info, &info.fields, Some(placed));
                     if let Some(p) = pointer.first() {
@@ -654,7 +657,7 @@ impl Builder<'_> {
                 };
                 format!("[{elem}; {len}]")
             }
-            Some(FieldTy::State(d)) => format!("{}.{}", self.display_name(d), FlowTy::State.name()),
+            Some(FieldTy::State(d)) => format!("{}.{}", self.display_name(d.flow), FlowTy::State.name()),
             // S-1382: use the same replica type for a plain par holding only hoists (§11.5).
             Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}~; {count}]"),
         };

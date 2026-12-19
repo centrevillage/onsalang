@@ -19,7 +19,7 @@ const SRC: &str = "pub flow f(x: F32 at sample, k: F32 at block, t: F32 at init)
 
 fn flow(a: &Analysis) -> &FlowInfo {
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
-    let f = a.flows.values().next().expect("the flow");
+    let f = a.flows.plans.values().next().expect("the flow");
     assert!(f.complete);
     f
 }
@@ -127,7 +127,7 @@ pub flow bare(v: V at event, x: F32 at sample) -> F32 at sample {
     let a = check(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let later = |flow: &str| {
-        let f = &a.flows[&crate::tests::def(&a, flow)];
+        let f = a.plan(crate::FlowId::decl(crate::tests::def(&a, flow))).unwrap();
         let reps =
             f.nodes.iter().filter_map(|n| if let PlanKind::Par { fields, .. } = &n.kind { Some(fields) } else { None });
         let all = f.fields.iter().chain(reps.flatten());

@@ -117,11 +117,11 @@ impl Analysis {
                     r.deps.insert(child);
                 }
                 // Instance calls have no Target in the body.
-                if let Some(f) = self.flows.get(&id) {
+                if let Some(f) = self.plan(crate::FlowId::decl(id)) {
                     for node in &f.nodes {
                         match node.kind {
                             PlanKind::Instance { callee, args: _, span: _ } => {
-                                r.deps.insert(callee);
+                                r.deps.insert(callee.flow);
                             }
                             PlanKind::Prev { ty, arg: _, init: _ }
                             | PlanKind::Delay { ty, arg: _, n: _, init: _ }
@@ -218,7 +218,7 @@ impl Analysis {
         self.bodies
             .get(&id)
             .map(|b| (b, b.complete))
-            .or_else(|| self.flows.get(&id).map(|f| (&f.body, f.planned() && f.body.complete)))
+            .or_else(|| self.plan(crate::FlowId::decl(id)).map(|f| (&f.body, f.planned() && f.body.complete)))
     }
 
     // A constant can also refer back through a function, outside the

@@ -233,18 +233,20 @@ pub(super) enum Keep {
 /// tick read faster at `T.default()` ([`defaults`]) and each node back to
 /// its start ([`reset_node`] that keeps), of an instance its own (made
 /// first, a tree of calls with no loop, E0817). No counter, no `_poisoned`.
-pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: DefId, span: Span) -> R<FnId> {
+pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: FlowId, span: Span) -> R<FnId> {
     let fns = lw.ensure_flow(flow)?;
     if let Some(f) = fns.reset_kept {
         return Ok(f);
     }
     let a: &onsa_sema::Analysis = lw.a;
-    let info = a.flows.get(&flow).ok_or_else(|| internal(span, "an instance of no checked flow"))?;
-    let at = a.def(flow).span;
-    let f = super::push_fn(lw, super::generated_name(&lw.qual_name(flow), "reset_kept"), true, at);
-    lw.flow_fns.get_mut(&flow).into_iter().for_each(|x| x.reset_kept = Some(f));
-    lw.m.flows.iter_mut().filter(|m| m.fns.flow == flow).for_each(|m| m.fns.reset_kept = Some(f));
-    let mut g = Gen::of(lw, (flow, at), info, ClockStage::Init, Types::UNIT)?;
+    let info = a.plan(flow).ok_or_else(|| internal(span, "an instance of no checked flow"))?;
+    let at = a.def(flow.flow).span;
+    let f = super::push_fn(lw, super::generated_name(&lw.qual_name(flow.flow), "reset_kept"), true, at);
+    lw.flow_fns.get_mut(&flow).ok_or_else(|| internal(at, "missing flow functions"))?.reset_kept = Some(f);
+    let row =
+        lw.m.flows.iter_mut().find(|m| m.fns.flow == flow).ok_or_else(|| internal(at, "missing flow metadata"))?;
+    row.fns.reset_kept = Some(f);
+    let mut g = Gen::of(lw, (flow.flow, at), info, ClockStage::Init, Types::UNIT)?;
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(fns.state)));
     g.flow().push_scope(s.clone());
     defaults(lw, &mut g.cx, &mut g.stmts, &info.fields, &s)?;

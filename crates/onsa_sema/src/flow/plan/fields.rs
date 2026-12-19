@@ -21,7 +21,7 @@ pub enum Part {
     /// The write index of the ring.
     W,
     /// The ring that gathers the port `port` at the boundary `bound` of
-    /// the chain of an instance ([`PlanNode::bounds`], §11.9, S-1208).
+    /// the chain of an instance ([`NodeShape::bounds`], §11.9, S-1208).
     Gather {
         bound: u32,
         port: Port,
@@ -75,6 +75,7 @@ impl FieldOf {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct Field {
     pub name: String,
     pub of: FieldOf,
@@ -88,7 +89,7 @@ pub enum FieldTy<'a> {
     Value(TyId),
     /// The node and part determine the length.
     Array(&'a PlanNode, Part, TyId),
-    State(DefId),
+    State(FlowId),
     Replicas(&'a str, &'a [Field], u32),
 }
 
@@ -118,11 +119,11 @@ impl FlowInfo {
                     (PlanKind::Delay { .. } | PlanKind::Vdelay { .. }, Part::W) => U32,
                     (PlanKind::Instance { callee, .. }, Part::Own) => State(*callee),
                     (PlanKind::Instance { callee, .. }, Part::Held(_)) => {
-                        Value(a.def(*callee).as_flow().ok_or("a held output of no flow")?.out)
+                        Value(a.def(callee.flow).as_flow().ok_or("a held output of no flow")?.out)
                     }
                     // Gather an input or condition, deal the output (§11.9, §11.10).
                     (PlanKind::Instance { callee, .. }, Part::Gather { .. } | Part::Deal(_)) => {
-                        let flow = a.def(*callee).as_flow();
+                        let flow = a.def(callee.flow).as_flow();
                         let ty = match part {
                             Part::Gather { port: Port::Input(i), .. } => {
                                 flow.and_then(|f| f.inputs.get(i as usize)).map(|i| i.ty)

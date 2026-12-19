@@ -152,7 +152,7 @@ fn report_regions(m: &Module, defs: &[Def], reached: Vec<usize>, ds: &mut Vec<Di
     for i in reached {
         let fl = &m.flows[i];
         let state = m.fn_(fl.fns.init).ret;
-        let def = &defs[fl.fns.flow.0 as usize];
+        let def = &defs[fl.fns.flow.flow.0 as usize];
         if let Some(d) = m.layouts().region_error(m, state, fl.fns.state, def) {
             let contains = fl.states.iter().any(|(id, _)| {
                 fields(m, *id).unwrap().iter().any(|(_, t)| {
@@ -523,7 +523,7 @@ fn uses(
     let mut generated = vec![None; m.fns.len()];
     for fl in &m.flows {
         for g in fl.fns.generated() {
-            generated[g.0 as usize] = Some(fl.fns.flow);
+            generated[g.0 as usize] = Some(fl.fns.flow.flow);
         }
     }
     for (i, (f, flow)) in m.fns.iter().zip(generated).enumerate() {
@@ -872,12 +872,12 @@ pub flow top(x: F64 at sample) -> F64 at sample {
                 let b = m.bulk_of(t).unwrap();
                 assert_eq!((l.size, l.align), size_align(&m, t));
                 assert_eq!((l.bulk_size, l.bulk_align), size_align(&m, b.ty));
-                if a.def(fl.fns.flow).name == "tap" {
+                if a.def(fl.fns.flow.flow).name == "tap" {
                     assert_eq!((l.size, l.bulk_size, l.align, l.bulk_align), (ptr + 8, 24, ptr, 8));
                 }
                 let fields = l.state.as_ref().unwrap();
                 assert_eq!((&*fields[0].name, fields[0].size, fields[0].offset), ("_bulk", ptr, 0));
-                let plan = &a.flows[&fl.fns.flow].fields;
+                let plan = &a.plan(fl.fns.flow).unwrap().fields;
                 assert!(fields[1..].iter().map(|f| &f.name).eq(plan.iter().map(|f| &f.name)));
                 let mut fast = m.layouts().field_layouts(&m, id, false).into_iter();
                 let mut bulk = m.layouts().field_layouts(&m, b.id, true).into_iter().peekable();

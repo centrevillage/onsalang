@@ -367,7 +367,7 @@ fn check_one(a: &mut Analysis, flat: &[&Package], bound: &mut HashMap<ModId, Has
     if names.reported || a.failures.skips(id, Stage::Types) {
         let body = BodyInfo::default();
         match a.body_kind(id) {
-            Some(BodyKind::Flow(_)) => drop(a.flows.insert(id, crate::flow::FlowInfo { body, ..Default::default() })),
+            Some(BodyKind::Flow(_)) => drop(a.flows.plans.insert(crate::FlowId::decl(id), Default::default())),
             Some(BodyKind::Fn(_) | BodyKind::Test(_) | BodyKind::Initializer(_)) | None => {
                 drop(a.bodies.insert(id, body))
             }

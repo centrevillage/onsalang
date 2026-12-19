@@ -41,7 +41,7 @@ use crate::names::body::BodyNames;
 
 mod checks;
 mod mix;
-mod stages;
+pub(super) mod stages;
 mod to_sample;
 
 use checks::Branching;
@@ -86,8 +86,8 @@ pub(crate) fn finish_flow(
         {
             a.diagnostics.push(d);
         }
-        info.body = body;
-        a.flows.insert(id, info);
+        info.decl.body = body;
+        a.flows.plans.insert(FlowId::decl(id), info);
         return;
     }
     let error = a.types.error();
@@ -98,58 +98,60 @@ pub(crate) fn finish_flow(
     }
     let ty = |p: &PendingLet| body.expr_types.get(&p.init).copied().unwrap_or(error);
     let lets = fcx.pending.iter().zip(&w.checked);
-    let lets = lets.zip(&w.stages).map(|((p, &clock), &stage)| FlowLet {
+    let lets = lets.map(|(p, &clock)| FlowLet {
         pat: p.pat,
         locals: p.locals.clone(),
         name: p.name.clone(),
         ty: ty(p),
         clock,
-        stage,
+        stage: clock,
         init: p.init,
         span: p.span,
         state: false,
     });
     info.lets = lets.collect();
-    let out = w.output;
-    let mut m = super::reads::mark_all((a, id), (ast, text), &body, &fcx, &w, &info.lets, out);
-    (info.read_at, info.bound_at, info.sample_rate_at) = (m.read_at, m.bound_at, m.sample_rate_at);
-    (info.eval_at, info.time_at, info.work) = (m.eval_at, m.time_at, m.work);
-    (info.late, info.back) = (m.late, m.back);
-    info.complete = w.diag.is_none() && m.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread;
     #[cfg(test)]
-    WALKED.with(|x| x.borrow_mut().push((id, w.clone(), info.complete)));
+    let checked = w.clone();
+    info.decl.body = body;
     info.clocks = std::mem::take(&mut w.info);
-    info.body = body;
-    let state: Vec<bool> = info.lets.iter().map(|l| l.locals.iter().any(|&v| info.stored(Kept::Local(v)))).collect();
-    info.lets.iter_mut().zip(state).for_each(|(l, s)| l.state = s);
+    info.non_rt = std::mem::take(&mut w.non_rt);
+    info.tilde_matches = std::mem::take(&mut w.tilde);
+    info.complete = w.diag.is_none() && w.inout_call.is_none() && fcx.held.is_none() && !fcx.unread;
+    super::plan::record(&mut info, std::mem::take(&mut w.recorded), &mut w);
+    // An erroneous walk may have read arguments without recording their node (E0816).
+    let partial = w.diag.as_ref().map(|_| {
+        let args = w.node_of.iter().filter(|(e, _)| !info.node_of.contains_key(e));
+        (fcx.node_exprs(), args.map(|(&e, &k)| (e, w.nodes[k].args.clone())).collect())
+    });
+    info.out_stage = Some(w.output.stage().unwrap_or(ClockStage::SAMPLE));
+    let diag = super::special::build(a, id, module, &mut info, partial);
+    #[cfg(test)]
+    WALKED.with(|x| x.borrow_mut().push((id, checked, info.complete)));
     if info.complete {
-        let recorded = std::mem::take(&mut w.recorded);
-        info.edges = std::mem::take(&mut w.edges);
-        (info.tilde_matches, info.store_bindings) = (std::mem::take(&mut w.tilde), std::mem::take(&mut w.store));
-        let out = match out {
-            Clock::Tick(k) => ClockStage::Tick(k),
-            Clock::Event(s) => ClockStage::Event(s),
-            _ => ClockStage::SAMPLE,
-        };
-        info.out_stage = Some(info.run_stage(out));
-        super::plan::build(&mut info, recorded, &w, ast, std::mem::take(&mut m.hoisted));
+        info.edges = w.edges;
+        info.store_bindings = w.store;
         // The only attribute of a checked `let` is `@mem(bulk)` (§12.4).
         for p in &fcx.pending {
             if matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()) {
                 let id = info.node_of[&p.init];
-                info.nodes[id.0 as usize].bulk = true;
+                info.nodes[id.0 as usize].shape.bulk = true;
             }
         }
-        (info.checks, info.konsts) = (m.checks, m.konsts);
         let unused = super::reads::unused(a, id, ast, &info, &fcx);
         a.diagnostics.extend(unused);
+    } else {
+        info.out_stage = None;
+        info.nodes.clear();
+        info.node_of.clear();
+        info.roots = Default::default();
+        info.tilde_matches.clear();
     }
-    let diag = Diagnostic::first_in_file([w.diag, m.diag, fcx.held].into_iter().flatten(), ast.bare());
+    let diag = Diagnostic::first_in_file([w.diag, diag, fcx.held].into_iter().flatten(), ast.bare());
     let diag = diag.or(w.inout_call);
     if let Some(d) = diag {
         a.diagnostics.push(d);
     }
-    a.flows.insert(id, info);
+    a.flows.plans.insert(FlowId::decl(id), info);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,8 +178,6 @@ pub(super) struct Walked {
     /// Stage 2: the clock the body writes the output at
     /// ([`crate::def::FlowDef::body_out_clock`]).
     pub(super) output: Clock,
-    /// The stage of each `let` ([`FlowLet::stage`]).
-    pub(super) stages: Vec<Clock>,
     /// Stage 2: the clocks of the expressions and the locals.
     pub(super) info: ClockInfo,
     /// Stage 2: the clocks of the delays and the instance calls in the order
@@ -389,15 +389,12 @@ pub(super) fn walk(
     }
     w.check();
     mix::check(&mut w);
-    let stages;
-    (w.out.stages, w.out.local_stages, stages) = stages::of_walk(&w);
     let solved = |c: Option<Clock>| c.unwrap_or_else(|| onsa_diag::internal::bug(span, "a `let` left unsolved"));
-    let (recorded, edges) = w.recorder.finish(&w.out);
+    let (recorded, edges) = w.recorder.finish();
     Walked {
         lets: w.lets.into_iter().map(solved).collect(),
         checked: w.checked.into_iter().map(solved).collect(),
         output: w.output,
-        stages,
         info: w.out,
         diag: w.diag,
         inout_call: w.inout_call,

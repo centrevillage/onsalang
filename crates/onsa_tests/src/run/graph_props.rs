@@ -43,7 +43,7 @@ pub fn check(analyzed: &Analyzed, drawn: usize) -> Found {
     for (i, def) in own {
         let id = onsa_sema::DefId(i as u32);
         total += 1;
-        if !a.flows.get(&id).is_some_and(|f| f.planned()) {
+        if !a.plan(onsa_sema::FlowId::decl(id)).is_some_and(|f| f.planned()) {
             continue;
         }
         complete += 1;

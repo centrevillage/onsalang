@@ -23,8 +23,12 @@ fn param(c: Clock) -> Option<u8> {
     }
 }
 
-struct Stages<'w, 'a> {
-    w: &'w Walk<'a>,
+struct Stages<'a> {
+    ast: &'a Ast,
+    body: &'a BodyInfo,
+    out: &'a ClockInfo,
+    let_of_local: &'a HashMap<LocalId, usize>,
+    fixed: &'a dyn Fn(ExprId) -> bool,
     memo: HashMap<ExprId, Clock>,
     /// The stages of the `let`s made, in their order: a name reads an
     /// earlier one, `^y` a later one, with no recursion through the chain of
@@ -32,20 +36,33 @@ struct Stages<'w, 'a> {
     lets: Vec<Clock>,
 }
 
-/// The stages of the expressions and the locals the walk `w` recorded,
+/// The stages of the expressions and the locals the walk recorded,
 /// those that differ from their clocks ([`ClockInfo::stages`]), and of its
 /// `let`s in their order. Each expression is made once (memoized), of the
 /// stages of its parts: linear in the body.
-pub(super) fn of_walk(w: &Walk) -> (HashMap<ExprId, Clock>, HashMap<LocalId, Clock>, Vec<Clock>) {
-    let mut s = Stages::new(w);
-    for &e in w.out.exprs.keys() {
+pub(in crate::flow) fn of_walk(info: &mut FlowInfo, ast: &Ast, inputs: &super::super::special::Inputs) {
+    let fixed =
+        |e| inputs.nodes.get(&e) == Some(&None) || inputs.sample_rate.contains(&e) || inputs.sample_tick.contains(&e);
+    let mut s = Stages {
+        ast,
+        body: &info.decl.body,
+        out: &info.clocks,
+        let_of_local: &inputs.let_of_local,
+        fixed: &fixed,
+        memo: HashMap::default(),
+        lets: Vec::with_capacity(info.lets.len()),
+    };
+    for l in &mut info.lets {
+        l.stage = s.of_let(l.init, l.clock);
+        s.lets.push(l.stage);
+    }
+    for &e in info.clocks.exprs.keys() {
         s.of(e);
     }
-    let lets = std::mem::take(&mut s.lets);
-    s.memo.retain(|e, c| w.out.exprs.get(e) != Some(c));
-    let locals = w.cx.pending.iter().zip(&lets).flat_map(|(p, &c)| p.locals.iter().map(move |&l| (l, c)));
-    let locals = locals.filter(|(l, c)| w.out.locals.get(l) != Some(c)).collect();
-    (s.memo, locals, lets)
+    s.memo.retain(|e, c| info.clocks.exprs.get(e) != Some(c));
+    let locals = info.lets.iter().flat_map(|l| l.locals.iter().map(move |&v| (v, l.stage)));
+    info.clocks.stages = s.memo;
+    info.clocks.local_stages = locals.filter(|(l, c)| info.clocks.locals.get(l) != Some(c)).collect();
 }
 
 /// Whether `e`, recorded by the walk `w`, is of a stage of the parameter
@@ -56,9 +73,18 @@ pub(super) fn of_walk(w: &Walk) -> (HashMap<ExprId, Clock>, HashMap<LocalId, Clo
 // stage of the signal: the whole condition is gathered.
 pub(super) fn of_params(w: &mut Walk, e: ExprId) -> bool {
     let lets = std::mem::take(&mut w.let_stages);
-    let mut s = Stages { w: &*w, memo: HashMap::default(), lets };
-    while s.w.checked.get(s.lets.len()).is_some_and(Option::is_some) {
-        let c = s.of_let(s.lets.len());
+    let fixed = |e| w.calls.contains_key(&e) || w.time.contains_key(&e);
+    let mut s = Stages {
+        ast: w.ast,
+        body: w.body,
+        out: &w.out,
+        let_of_local: &w.cx.let_of_local,
+        fixed: &fixed,
+        memo: HashMap::default(),
+        lets,
+    };
+    while let Some(&Some(own)) = w.checked.get(s.lets.len()) {
+        let c = s.of_let(w.cx.pending[s.lets.len()].init, own);
         s.lets.push(c);
     }
     let of = s.of(e).and_then(param).is_some();
@@ -66,20 +92,10 @@ pub(super) fn of_params(w: &mut Walk, e: ExprId) -> bool {
     of
 }
 
-impl<'w, 'a> Stages<'w, 'a> {
-    /// The stages of the `let`s of the walk `w`, in their order.
-    fn new(w: &'w Walk<'a>) -> Self {
-        let mut s = Stages { w, memo: HashMap::default(), lets: Vec::with_capacity(w.cx.pending.len()) };
-        for k in 0..w.cx.pending.len() {
-            let c = s.of_let(k);
-            s.lets.push(c);
-        }
-        s
-    }
-
+impl Stages<'_> {
     /// The stage of `e`, as a clock; none of one the walk did not record.
     fn of(&mut self, e: ExprId) -> Option<Clock> {
-        let c = *self.w.out.exprs.get(&e)?;
+        let c = *self.out.exprs.get(&e)?;
         if let Some(&s) = self.memo.get(&e) {
             return Some(s);
         }
@@ -88,24 +104,23 @@ impl<'w, 'a> Stages<'w, 'a> {
         Some(s)
     }
 
-    /// The stage of the `let` k: of its initializer, of its clock when that
+    /// The stage of the `let`: of its initializer, of its clock when that
     /// reads a tick.
-    fn of_let(&mut self, k: usize) -> Clock {
-        let own = self.w.checked[k].or(self.w.lets[k]).unwrap_or(Clock::Const);
-        self.of(self.w.cx.pending[k].init).filter(|&s| param(s).is_some()).unwrap_or(own)
+    fn of_let(&mut self, init: ExprId, own: Clock) -> Clock {
+        self.of(init).filter(|&s| param(s).is_some()).unwrap_or(own)
     }
 
     /// The stage of `e` of the clock `c` (§11.3): of its parts, its
     /// conditions by their clocks; `c` when one reads a tick.
     fn rule(&mut self, e: ExprId, c: Clock) -> Clock {
-        let (w, ast) = (self.w, self.w.ast);
+        let ast = self.ast;
         let (mut conds, mut parts, mut init) = (Vec::new(), Vec::new(), false);
         match &ast.expr(e).kind {
             ExprKind::Path(_) | ExprKind::Feedback(_) => return self.name(e, c),
-            ExprKind::Field { .. } if w.body.targets.contains_key(&e) => return self.name(e, c),
+            ExprKind::Field { .. } if self.body.targets.contains_key(&e) => return self.name(e, c),
             ExprKind::At { expr, .. } => return self.of(*expr).filter(|&s| param(s).is_some()).unwrap_or(c),
             // A node, `sample_rate()` and `sample_tick()` have the clock of what they make.
-            ExprKind::Call { .. } if w.calls.contains_key(&e) || w.time.contains_key(&e) => return c,
+            ExprKind::Call { .. } if (self.fixed)(e) => return c,
             ExprKind::Call { callee, args, .. } => {
                 parts.extend(crate::names::body::receiver(ast, *callee));
                 parts.extend(args.iter().map(|x| x.expr));
@@ -123,7 +138,8 @@ impl<'w, 'a> Stages<'w, 'a> {
             ExprKind::Par { body, .. } => (parts, init) = (vec![*body], true),
             _ => parts = ast.sub_exprs(e),
         }
-        let conds = conds.into_iter().filter_map(|x| w.out.exprs.get(&x).copied());
+        let out = self.out;
+        let conds = conds.into_iter().filter_map(|x| out.exprs.get(&x).copied());
         let parts: Vec<Clock> = parts.into_iter().filter_map(|x| self.of(x)).collect();
         let mut s = if init { Clock::Init } else { Clock::Const };
         for k in conds.chain(parts) {
@@ -137,7 +153,7 @@ impl<'w, 'a> Stages<'w, 'a> {
     }
 
     /// A name: of a `let`, the stage of the `let`, `^y` too (made before the
-    /// expressions, [`Stages::new`]: the first argument of a delay, where
+    /// expressions, [`of_walk`]: the first argument of a delay, where
     /// `^y` is, is not walked for a `let`); of an input, a binding of an arm
     /// (whose stage is the clock its choice is decided by) and the index of a
     /// `par`, its clock.
@@ -145,8 +161,8 @@ impl<'w, 'a> Stages<'w, 'a> {
     // S-1200: a name a `let` destructures is of the stage of the whole `let`.
     // S-1326: `^y` counts as `y` does (§11.3); `^q` of its own delay reads a tick.
     fn name(&mut self, e: ExprId, c: Clock) -> Clock {
-        let Some(Target::Local(id)) = self.w.body.targets.get(&e) else { return c };
-        match self.w.cx.let_of_local.get(id) {
+        let Some(Target::Local(id)) = self.body.targets.get(&e) else { return c };
+        match self.let_of_local.get(id) {
             Some(&k) => self.lets.get(k).copied().filter(|&s| param(s).is_some()).unwrap_or(c),
             None => c,
         }

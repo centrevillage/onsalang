@@ -289,7 +289,7 @@ impl<'b> Gen<'b> {
         stage: ClockStage,
         ret: CTy,
     ) -> R<Gen<'b>> {
-        Gen::of(lw, (shape.def, shape.span), info, stage, ret)
+        Gen::of(lw, (shape.id.flow, shape.span), info, stage, ret)
     }
 
     /// [`Gen::new`] of the flow `def` declared at `span`, with no shape.
