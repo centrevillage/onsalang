@@ -682,6 +682,7 @@ impl<'m> Env<'m> {
             | ExprKind::Closure { .. }
             | ExprKind::AsClosure(_)
             | ExprKind::Struct { .. }
+            | ExprKind::Event { .. }
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Repeat { .. }

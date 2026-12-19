@@ -272,6 +272,11 @@ pub enum TypeDefKind {
     Enum {
         variants: Vec<(String, Vec<CTy>)>,
     },
+    /// §11.6: two U32s (position, input number) followed by a union.
+    /// Unit inputs have a number but no member in the union (§14.2).
+    Event {
+        inputs: Vec<(String, CTy)>,
+    },
     /// Fields not known (`target` / `extern` opaque types).
     Opaque,
 }
@@ -910,7 +915,7 @@ impl<'m> Parts<'m> {
             TyKind::Struct(id) | TyKind::Ref(id) => match &self.types.get(id.0 as usize).ok_or(NoPart::Type(*id))?.kind
             {
                 TypeDefKind::Struct { fields } => fields.get(i as usize).map(|f| f.1).ok_or(NoPart::Field),
-                TypeDefKind::Opaque => Err(NoPart::Opaque),
+                TypeDefKind::Opaque | TypeDefKind::Event { .. } => Err(NoPart::Opaque),
                 TypeDefKind::Enum { .. } => Err(NoPart::EnumField),
             },
             TyKind::Tuple(ts) => ts.get(i as usize).copied().ok_or(NoPart::TupleField),
@@ -1214,6 +1219,11 @@ pub enum ExprKind {
     Struct {
         ty: TypeId,
         fields: Vec<(u32, Expr)>,
+    },
+    /// The position and the value of event input `input`, in declaration order.
+    Event {
+        input: u32,
+        fields: Box<[Expr; 2]>,
     },
     Variant {
         ty: TypeId,

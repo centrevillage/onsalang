@@ -1,0 +1,41 @@
+// onsa.toml
+// [package]
+// name = "event_in_state_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "es_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§11.6", "§12.4", "§14.2", "§13.4"]
+// conformance = true
+
+// W10-07 U1+U2a fix 2/t (spec §11.6: `voice.Event` is a Copy type that holds the position and the value of an event input; §12.4: "SIZE / ALIGN はこの規則でコンパイラが計算し、生成コードに _Static_assert で検証を出す", the fields
+// in the natural alignment of each type; §14.2: `<p>_event` is a `uint32_t pos`, a `uint32_t input` and a union of the values, none when all are `()`): an exported flow keeps events in its state with `prev~`, and the
+// size and the alignment of the state that the compiler computes agree with the C compiler's (the `_Static_assert` of the generated C is the check: the build fails if they differ). The `Event` of an `F64` is 16 bytes of align 8
+// and the one of `()` only is 8 bytes of align 4 (an event with no union). A `Bool` before, between and after them gives the padding that makes a wrong size or a wrong align of one of them show in the size of the whole state.
+
+flow wide_event(m: F64 at event) -> F64 at sample { 0.0 }
+
+flow unit_event(m: () at event) -> F64 at sample { 0.0 }
+
+flow small_event(m: U8 at event) -> F64 at sample { 0.0 }
+
+@export
+pub flow holder(x: U32 at sample) -> U32 at sample {
+  let _ = prev~(x > 1)
+  let _ = prev~(wide_event.Event.m(x, 1.0), wide_event.Event.m(0, 0.0))
+  let _ = prev~(x > 2)
+  let _ = prev~(unit_event.Event.m(x, ()), unit_event.Event.m(0, ()))
+  let _ = prev~(x > 3)
+  let _ = prev~(small_event.Event.m(x, 7), small_event.Event.m(0, 0))
+  let _ = prev~(x > 4)
+  x
+}

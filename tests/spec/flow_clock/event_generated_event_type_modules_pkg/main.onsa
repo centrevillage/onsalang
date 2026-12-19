@@ -1,0 +1,29 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.11", "§15.1"]
+// fixes = 0
+
+// W10-07 U1/t, S-570, S-1409 (spec §11.6: "`use dsp.synth.voice` で名前空間を、`use dsp.synth.voice.{State, Params}` で中の項目を取り込める"; the names of the namespace follow the visibility of the flow, §15.1): the type
+// `Event` and the constructors of a flow of another module by the path of the module, by the name that a `use` of the flow brings in and by the type that a `use` of the item brings in
+// (the constructor is an `rt fn` there too). No diagnostic, but the two E0302 at the end: the type and the constructor of a flow with no event input in another module.
+use voice
+use voice.syn
+use voice.gate.{Event}
+
+fn by_the_path_of_the_module() -> voice.syn.Event { voice.syn.Event.note(0, 1) }
+
+fn by_the_name_of_a_use() -> syn.Event { syn.Event.note(2, 3) }
+
+fn by_the_type_of_a_use() -> Event { Event.go(4, ()) }
+
+fn from_the_other_module() -> syn.Event { voice.one() }
+
+rt fn in_an_rt_fn(n: U32) -> voice.syn.Event { voice.one_in_rt(n) }
+
+rt fn made_here_in_an_rt_fn(n: U32) -> syn.Event { syn.Event.note(0, n) }
+
+pub flow of_another_module(x: F32 at sample) -> syn.Event at event { Some(syn.Event.note(0, U32.trunc_sat_from(x * 100.0))) }
+
+fn no_event_input_type(e: voice.no_events.Event) -> U32 { 0 }                //~ E0302
+
+fn no_event_input_call() { let _ = voice.no_events.Event.x(0, 1) }           //~ E0302

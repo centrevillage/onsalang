@@ -725,13 +725,12 @@ impl Builder<'_> {
     fn flow_item(&self, d: DefId) -> Item {
         let def = self.a.def(d);
         let f = def.as_flow().expect("flow def");
-        let mut events = 0..;
-        let inputs = f
+        let mut inputs: Vec<_> = f
             .inputs
             .iter()
             .map(|i| FlowInputIface {
                 doc: self.element_doc(i.span, NodeKind::Param),
-                event: if i.caller_clock().is_event() { events.next() } else { None },
+                event: None,
                 name: i.name.clone(),
                 clock: i.caller_clock().written(i.span),
                 ty: self.ty(i.ty, &[]),
@@ -739,9 +738,13 @@ impl Builder<'_> {
                 param: self.param_meta(i),
             })
             .collect();
+        for (k, number, _) in f.event_inputs() {
+            inputs[k].event = Some(number);
+        }
         let mut members = Vec::new();
         for (name, m) in &f.members {
-            if !FlowDef::in_namespace(self.a.def(*m)) || f.awaits_events(self.a.def(*m)) {
+            // SPEC-GAP(S-1411): show the opaque Event and its constructors like the other generated items.
+            if !FlowDef::in_namespace(self.a.def(*m)) {
                 continue;
             }
             let display = format!("{}.{}", def.name, name);

@@ -111,7 +111,7 @@ fn needs(m: &Module, roots: impl Iterator<Item = (CTy, Span, bool)>, missing: Mi
                     stack.push((ty, Some((t, Some(name), loc))));
                 };
                 match &m.ty(*id).kind {
-                    TypeDefKind::Struct { fields } => {
+                    TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
                         for (name, ty) in fields {
                             field(*ty, name.clone());
                         }

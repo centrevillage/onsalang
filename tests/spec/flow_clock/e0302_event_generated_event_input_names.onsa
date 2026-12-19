@@ -1,0 +1,23 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§15.1", "§18.1"]
+// fixes = 0
+
+// W10-07 U1/t, S-570 (spec §11.6: "中の項目の名前は上の一覧に固定され、利用者の項目は入らない"; the constructors are "イベントの入力ごと"): a flow with an event input has a constructor for each of its event inputs and no
+// other function in `Event`: the name of a `sample`, `block` or `init` input, of the flow, of a function of the flow, and a name that is no input are not found (E0302, one at each place).
+
+pub flow syn(note: U32 at event, x: F32 at sample, p: F32 at block, c: U32 at init) -> F32 at sample { x }
+
+fn the_constructor_of_the_event_input(n: U32) -> syn.Event { syn.Event.note(0, n) }
+
+fn a_sample_input() { let _ = syn.Event.x(0, 1.0) }                          //~ E0302
+
+fn a_block_input() { let _ = syn.Event.p(0, 1.0) }                           //~ E0302
+
+fn an_init_input() { let _ = syn.Event.c(0, 1) }                             //~ E0302
+
+fn a_name_that_is_no_input() { let _ = syn.Event.nope(0, 1) }                //~ E0302
+
+fn the_name_of_the_flow() { let _ = syn.Event.syn(0, 1) }                    //~ E0302
+
+fn a_function_of_the_flow() { let _ = syn.Event.init(8.0) }                  //~ E0302

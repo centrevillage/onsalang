@@ -230,6 +230,7 @@ macro_rules! lists {
                 // Each as a borrowed argument (`FnDef::env`).
                 ExprKind::Closure { caps, .. } => each(&mut caps.$iter(), Role::Read),
                 ExprKind::Struct { fields, .. } => each(&mut fields.$iter().map(|(_, x)| x), Role::Dest),
+                ExprKind::Event { fields, .. } => each(&mut fields.$iter(), Role::Read),
                 ExprKind::Variant { fields: xs, .. } | ExprKind::Array(xs) | ExprKind::Tuple(xs) => {
                     each(&mut xs.$iter(), Role::Dest)
                 }
@@ -484,6 +485,7 @@ pub fn shape(e: &Expr) -> Shape {
         | ExprKind::Build { .. } => Shape::Form,
         ExprKind::Struct { .. }
         | ExprKind::Variant { .. }
+        | ExprKind::Event { .. }
         | ExprKind::Array(_)
         | ExprKind::Repeat { .. }
         | ExprKind::Tuple(_) => Shape::Literal,
@@ -550,6 +552,7 @@ pub fn read_as_place(of: Of<'_>, c: &Child<'_>, tys: &Types) -> bool {
         | ExprKind::Prim { .. }
         | ExprKind::Struct { .. }
         | ExprKind::Variant { .. }
+        | ExprKind::Event { .. }
         | ExprKind::Array(_)
         | ExprKind::Repeat { .. }
         | ExprKind::Tuple(_)
@@ -590,6 +593,7 @@ pub fn chain(e: &Expr) -> bool {
         | ExprKind::Tag(_)
         | ExprKind::Struct { .. }
         | ExprKind::Variant { .. }
+        | ExprKind::Event { .. }
         | ExprKind::Array(_)
         | ExprKind::Repeat { .. }
         | ExprKind::Tuple(_)

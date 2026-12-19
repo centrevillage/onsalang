@@ -350,6 +350,10 @@ impl<'m> Translation<'_, 'm> {
                 self.todo.extend(xs.iter().map(WExpr));
                 Op::Construct(ConstructOp::Pack(e, xs.len()))
             }
+            E::Event { fields, .. } => {
+                self.todo.extend(fields.iter().map(WExpr));
+                Op::Construct(ConstructOp::Pack(e, fields.len()))
+            }
             E::Struct { fields, .. } => {
                 for (_, x) in fields {
                     self.todo.push(WExpr(x));

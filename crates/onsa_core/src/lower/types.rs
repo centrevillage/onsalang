@@ -12,7 +12,7 @@
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Diagnostic, Span, Stage};
 use onsa_sema::Kind;
-use onsa_sema::def::{DefKind, Fields};
+use onsa_sema::def::{DefKind, Fields, FlowInput, FlowTy};
 use onsa_sema::ty::{Measure, TyId};
 use onsa_sema::{Analysis, DefId, Package};
 
@@ -20,6 +20,12 @@ use super::{Fail, FailKind, GenericArg, LowerOptions, Lowerer, R, gated, interna
 use crate::ir::*;
 use crate::target::{NamedLayout, Target, bulk_states, place_module};
 use std::collections::HashMap;
+
+/// The alternatives of the generated Event, in the order of §14.2.
+fn event_inputs(a: &Analysis, d: DefId) -> impl Iterator<Item = &FlowInput> {
+    let flow = a.def(d).owner.and_then(|o| a.def(o).as_flow()).expect("Event belongs to a flow");
+    flow.event_inputs().map(|(_, _, i)| i)
+}
 
 /// Lay out non-generic type declarations (including generated States) for
 /// `interface` alone (§12.1). No function bodies or ordinary lowering roots.
@@ -261,6 +267,9 @@ impl Lowerer<'_> {
         let parts: Option<Vec<(TyId, Span)>> = match &a.def(d).kind {
             DefKind::Struct(s) => match &s.fields {
                 Fields::Named(fs) => Some(fs.iter().map(|f| (f.ty, f.ty_span)).collect()),
+                Fields::Opaque if s.flow_ty == Some(FlowTy::Event) => {
+                    Some(event_inputs(a, d).map(|i| (i.ty, i.span)).collect())
+                }
                 // A flow's state: its fields are written after (`set_state_fields`).
                 Fields::Opaque => None,
             },
@@ -342,6 +351,9 @@ impl Lowerer<'_> {
                         self.m.repr_c.insert(fill.id);
                     }
                     TypeDefKind::Struct { fields: fs.iter().map(|f| f.name.clone()).zip(done).collect() }
+                }
+                Fields::Opaque if s.flow_ty == Some(FlowTy::Event) => {
+                    TypeDefKind::Event { inputs: event_inputs(a, fill.d).map(|i| i.name.clone()).zip(done).collect() }
                 }
                 Fields::Opaque => TypeDefKind::Opaque,
             },

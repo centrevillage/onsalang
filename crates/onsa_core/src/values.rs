@@ -24,6 +24,11 @@ pub enum ValueNode {
     Parts(Box<[ValueId]>),
     Repeat(ValueId, u32),
     Variant(u32, Box<[ValueId]>),
+    Event {
+        pos: u32,
+        input: u32,
+        value: ValueId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -56,7 +61,7 @@ impl ValueFacts {
 impl ValueNode {
     fn children(&self) -> &[ValueId] {
         match self {
-            Repeat(e, _) => std::slice::from_ref(e),
+            Repeat(e, _) | Event { value: e, .. } => std::slice::from_ref(e),
             Parts(xs) | Variant(_, xs) => xs,
             _ => &[],
         }
@@ -182,6 +187,12 @@ impl Values {
                     invalid();
                 }
             }
+            (TyKind::Struct(id), Event { input, value, .. }) => {
+                let TypeDefKind::Event { inputs } = def(*id) else { invalid() };
+                if inputs.get(*input as usize).map(|i| i.1) != Some(self.ty(*value)) {
+                    invalid();
+                }
+            }
             (TyKind::Enum(id), Variant(tag, xs)) => {
                 let TypeDefKind::Enum { variants } = def(*id) else { invalid() };
                 let Some((_, ts)) = variants.get(*tag as usize) else { invalid() };
@@ -220,6 +231,7 @@ impl Values {
                 Scalar(b) => *b == 0,
                 Scalars(xs) => (0..xs.len()).all(|i| xs.get(i) == 0),
                 Variant(tag, _) => *tag == 0,
+                Event { pos, input, .. } => *pos == 0 && *input == 0,
                 Fn(_) => false,
                 _ => true,
             } && node.children().iter().all(|&x| facts.all_zero(x));

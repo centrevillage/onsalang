@@ -208,7 +208,9 @@ impl Module {
             TyKind::Array(e, _) => vec![*e],
             TyKind::Tuple(ts) => ts.to_vec(),
             TyKind::Struct(id) | TyKind::Enum(id) => match &self.ty(*id).kind {
-                TypeDefKind::Struct { fields } => fields.iter().map(|&(_, t)| t).collect(),
+                TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
+                    fields.iter().map(|&(_, t)| t).collect()
+                }
                 TypeDefKind::Enum { variants } => variants.iter().flat_map(|(_, ts)| ts.iter().copied()).collect(),
                 TypeDefKind::Opaque => Vec::new(),
             },
@@ -260,6 +262,13 @@ fn combine(m: &Module, t: CTy) -> TyFacts {
             *id,
             match &m.ty(*id).kind {
                 TypeDefKind::Struct { fields } => held(record(&mut fields.iter().map(|&(_, t)| t))),
+                TypeDefKind::Event { inputs } => {
+                    let mut f = record(&mut inputs.iter().map(|i| i.1));
+                    let largest =
+                        inputs.iter().filter(|i| i.1 != crate::Types::UNIT).map(|i| m.facts(i.1).leaves).max();
+                    f.leaves = largest.unwrap_or(0).saturating_add(2);
+                    f
+                }
                 _ => leaf,
             },
         ),

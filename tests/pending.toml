@@ -219,3 +219,11 @@ target = "tests/spec/negative/init_exit_latency_values.onsa"
 reasons = ["S-890"]
 until = "W10-08"
 note = "W9-03 U3: `@latency` の項の初期化式の関数の無い `return`・`?` の E0002（S-890）。今は `@latency` が無い属性の E0005。W10-08 が属性を入れる"
+
+# --- W10-07 U1/t: 境界のイベントの型の E0810（S-572）。E0810 は U1 で入り、`@export` の E0200 は U3 で外す。
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_clock/e0810_event_export_boundary_types.onsa"
+reasons = ["S-572"]
+until = "W10-07"
+note = "W10-07 U3: `@export` のイベントの入出力のある flow の E0200 は U3 で外す（E0810 は U1 で入った）"

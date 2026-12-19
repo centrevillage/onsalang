@@ -133,6 +133,7 @@
 [allow."crates/onsa_sema/src/sig/generated.rs"]
 "BULK_SIZE" = 1
 "Config" = 1
+"Event" = 1
 "In" = 1
 "Out" = 1
 "Params" = 1
@@ -140,11 +141,13 @@
 "SIZE" = 1
 "State" = 1
 "cfg" = 1
+"events" = 1
 "frames" = 1
 "init" = 1
 "input" = 1
 "output" = 1
 "params" = 1
+"pos" = 1
 "process" = 1
 "process_inplace" = 1
 "render" = 1

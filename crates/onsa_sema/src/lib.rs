@@ -616,8 +616,12 @@ impl Analysis {
     pub fn through_partly_read(&self, from: ModId, path: &onsa_syntax::ast::Path) -> bool {
         for k in (1..path.segments.len()).rev() {
             let prefix = onsa_syntax::ast::Path { segments: path.segments[..k].to_vec(), span: path.span };
-            if let Ok(Entity::Def(d)) = self.resolve_path(from, &prefix) {
-                return self.partly_read(d) || self.error_alias(d);
+            match self.resolve_path(from, &prefix) {
+                Ok(Entity::Def(d)) => return self.partly_read(d) || self.error_alias(d),
+                // A generated type may have a failed heading of its own
+                // (§18.1, S-1411). Otherwise keep looking for its owner.
+                Ok(Entity::Member(d)) if self.heading_failed(d) => return true,
+                _ => {}
             }
         }
         false

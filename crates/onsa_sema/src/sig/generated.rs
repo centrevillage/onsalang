@@ -16,12 +16,13 @@ enum Unfit {
 }
 
 /// Where the value type of an input or the output of a flow is, of the
-/// boundary (§11.6, §11.9): an input of a periodic tick, the output, at
-/// their clocks, or neither.
+/// boundary (§11.6, §11.9, §11.11): a periodic input or output at
+/// its clock, an event, or neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Boundary {
     Input(Clock),
     Output(Clock),
+    Event,
     Inside,
 }
 
@@ -41,6 +42,7 @@ const GENERATED: &[(&str, Generated)] = &[
     ("State", Generated::Type(FlowTy::State)),
     ("Config", Generated::Type(FlowTy::Config)),
     ("Params", Generated::Type(FlowTy::Params)),
+    ("Event", Generated::Type(FlowTy::Event)),
     ("In", Generated::Type(FlowTy::In)),
     ("Out", Generated::Type(FlowTy::Out)),
     ("Rendered", Generated::Type(FlowTy::Rendered)),
@@ -72,6 +74,7 @@ impl Generated {
     fn of_inputs(self, rates: &[Option<ClockRef>]) -> Option<bool> {
         let host = || rates.iter().map(|r| r.and_then(ClockRef::host));
         match self {
+            Generated::Type(FlowTy::Event) => Some(rates.contains(&Some(ClockRef::Event))),
             Generated::Type(FlowTy::In) => Some(host().filter(|&r| r == Some(ClockName::Sample)).count() >= 2),
             Generated::Type(t) => t.input_clock().map(|r| host().any(|h| h == Some(r))),
             Generated::Fn(FlowFn::Init) => Some(true),
@@ -112,7 +115,7 @@ impl FlowTy {
         match self {
             FlowTy::Config => Some("cfg"),
             FlowTy::Params => Some("params"),
-            FlowTy::State | FlowTy::In | FlowTy::Out | FlowTy::Rendered => None,
+            FlowTy::State | FlowTy::Event | FlowTy::In | FlowTy::Out | FlowTy::Rendered => None,
         }
     }
 }
@@ -209,12 +212,12 @@ impl<'p> Sema<'p> {
     /// `In` of one with two `sample` inputs or more (S-30), by the clocks of
     /// `rates` (of the inputs, `None` of a clock not read); of a clock not
     /// read or a cut heading, all, as what the flow has is not known (§18.1,
-    /// R-471), and those the inputs decide (`Config`, `Params`, `In`,
+    /// R-471), and those the inputs decide (`Config`, `Params`, `Event`, `In`,
     /// `init`) are kept as of a cut heading: their uses get no diagnostic
     /// (`Out` is of the output alone, S-1087). Whether it has `Out` and
     /// `process_inplace` its types decide (S-1087: [`Sema::fill_by_output`],
     /// [`Sema::trim_members`]).
-    pub(crate) fn generated_defs(&mut self, flow: DefId, rates: &[Option<ClockRef>]) {
+    pub(crate) fn generated_defs(&mut self, flow: DefId, params: &[Param], rates: &[Option<ClockRef>]) {
         let d = self.a.def(flow);
         let (module, vis, span, name_span) = (d.module, d.vis, d.span, d.name_span);
         let (u32, unit) = (self.a.types.int(IntKind::U32), self.a.types.unit());
@@ -226,7 +229,11 @@ impl<'p> Sema<'p> {
             let kind = match g {
                 _ if known && by_inputs == Some(false) && !self.flow_def(flow).omits(g) => continue,
                 Generated::Type(t) => {
-                    let fields = if t == FlowTy::State { Fields::Opaque } else { Fields::Named(Vec::new()) };
+                    let fields = if matches!(t, FlowTy::State | FlowTy::Event) {
+                        Fields::Opaque
+                    } else {
+                        Fields::Named(Vec::new())
+                    };
                     let derives = Some(Vec::new());
                     DefKind::Struct(StructDef { generics: Vec::new(), fields, derives, flow_ty: Some(t) })
                 }
@@ -239,20 +246,7 @@ impl<'p> Sema<'p> {
                     of_attr: None,
                     hot: false,
                 }),
-                Generated::Fn(which) => DefKind::Fn(FnDef {
-                    generics: Vec::new(),
-                    self_mode: None,
-                    params: Vec::new(),
-                    ret: unit,
-                    ret_span: None,
-                    rt: false,
-                    effects: EffectSet::default(),
-                    body: None,
-                    target: false,
-                    flow_fn: Some(which),
-                    derived: None,
-                    fp_relaxed: false,
-                }),
+                Generated::Fn(which) => generated_fn(which, Vec::new(), unit, false, EffectSet::default()),
             };
             let owner = Some(flow);
             let def =
@@ -262,6 +256,28 @@ impl<'p> Sema<'p> {
                 self.a.failed.insert(m, onsa_syntax::ast::Failed::Heading);
             }
             members.push((name.to_string(), m));
+        }
+        if known && let Some(&(_, event)) = members.iter().find(|(n, _)| n == FlowTy::Event.name()) {
+            // SPEC-GAP(S-1411): enter these before the user's impls so that
+            // name_members reports a duplicate like any associated item.
+            for (k, (p, rate)) in params.iter().zip(rates).enumerate() {
+                let (ParamName::Ident(input), Some(ClockRef::Event)) = (&p.name, rate) else { continue };
+                let name = format!("{}.{}", FlowTy::Event.name(), input.name);
+                let kind = generated_fn(FlowFn::Event(k), Vec::new(), unit, true, EffectSet::default());
+                let d = self.add_def(Def {
+                    name: name.clone(),
+                    module,
+                    vis,
+                    span: p.span,
+                    name_span: input.span,
+                    kind,
+                    item: None,
+                    owner: Some(flow),
+                    export: None,
+                });
+                self.a.modules.assoc.entry(event).or_default().insert(input.name.clone(), d);
+                members.push((name, d));
+            }
         }
         if let DefKind::Flow(fd) = &mut self.a.defs[flow.0 as usize].kind {
             fd.members = members;
@@ -283,9 +299,19 @@ impl<'p> Sema<'p> {
         let tys: Vec<(TyId, Option<bool>)> = std::iter::once((out, (!events).then_some(false))).chain(ins).collect();
         let mut seen = HashSet::default();
         self.unfit_event(flow)
+            || events && self.unfit_exported_event(flow, out)
             || tys.into_iter().any(|(t, edge)| {
                 self.has_error(t, &mut seen) || edge.is_some_and(|input| self.boundary_outputs(t, input).is_err())
             })
+    }
+
+    /// §11.11, S-572: only the nine scalars of `@param` and unit cross
+    /// the export boundary. The generated Onsa API has no such restriction.
+    fn unfit_exported_event(&self, flow: DefId, ty: TyId) -> bool {
+        self.a.def(flow).export.is_some()
+            && !self.a.types.has_error(ty)
+            && !matches!(self.a.types.get(ty), Ty::Unit)
+            && param::param_kind(self.a.types.get(ty)).is_none()
     }
 
     /// Whether `flow` has an event output of a type no event has: no signal's
@@ -347,8 +373,8 @@ impl<'p> Sema<'p> {
 
     /// The E0810 of the value type `ty` of an input or the output of `id`
     /// ([`Self::signal_type_error`]), and at the boundary, §11.6: only
-    /// scalars, `[scalar; N]`, and (an output) structs of those. Whether it
-    /// reports one.
+    /// scalars, `[scalar; N]`, and (an output) structs of those, or an
+    /// event (§11.11). Whether it reports one.
     fn check_rate_value_type(&mut self, id: DefId, ty: TyId, span: Span, boundary: Boundary) -> bool {
         if let Some(mut d) = self.signal_type_error(ty, span) {
             if matches!(boundary, Boundary::Output(_))
@@ -361,6 +387,18 @@ impl<'p> Sema<'p> {
         }
         let (input, clock) = match boundary {
             Boundary::Inside => return false,
+            Boundary::Event => {
+                if !self.unfit_exported_event(id, ty) {
+                    return false;
+                }
+                // SPEC-GAP(S-1411): at the written type in the flow stage, like an init input.
+                let t = self.a.display_type(ty);
+                let msg = format!(
+                    "`{t}` cannot cross the boundary: an exported event has type `()` or a scalar allowed by `@param` (§11.11)"
+                );
+                self.report(id, Diagnostic::new(Stage::Flow, Code::E0810, span, msg));
+                return true;
+            }
             Boundary::Input(c) => (true, c.shown(span)),
             Boundary::Output(c) => (false, c.shown(span)),
         };
@@ -396,12 +434,17 @@ impl<'p> Sema<'p> {
 
     /// The `process` outputs for an output value type (§11.6): `(name, elem, array len)`.
     /// An element of the error type may be a scalar (§18.1, R-271); the error type, none.
-    /// Of an `input`, a struct is none of the forms (R-41, R-279), known to be
+    /// Of an `input`, a struct with named fields is none of the forms (R-41, R-279), known to be
     /// a struct with the error type in its fields too. The fields of a struct
     /// are read with its type arguments applied (R-491).
     fn boundary_outputs(&mut self, ty: TyId, input: bool) -> Result<Vec<(String, TyId, Option<TyId>)>, Unfit> {
         let fields: Option<Vec<(String, TyId)>> = match self.a.types.get(ty).clone() {
-            Ty::Named(d, _) if input && matches!(self.a.def(d).kind, DefKind::Struct(_)) => return Err(Unfit::Struct),
+            Ty::Named(d, _)
+                if input
+                    && matches!(self.a.def(d).kind, DefKind::Struct(StructDef { fields: Fields::Named(_), .. })) =>
+            {
+                return Err(Unfit::Struct);
+            }
             // S-1111: the private representation of std's text is not a list of channels.
             Ty::Named(d, _) if self.a.modules.lang.fixed_str(d).is_some() => return Err(Unfit::Form(false, None)),
             Ty::Named(d, args) => match &self.a.def(d).kind {
@@ -455,6 +498,7 @@ impl<'p> Sema<'p> {
             let Some((cx, f)) = cx.as_ref().and_then(|cx| Some((cx, flow_decl(cx, self.a.def(h.flow).item?)?))) else {
                 onsa_diag::internal::bug(Some(self.a.def(h.flow).name_span), "a flow lowered with no declaration")
             };
+            self.fill_event_constructors(h.flow);
             self.check_exported_fields(h.flow, h.out);
             // What the loops do not see: a port whose clock or type is in error.
             let lost = |i: &FlowInput| i.clock == Clock::Error || self.a.types.has_error(i.ty);
@@ -466,7 +510,11 @@ impl<'p> Sema<'p> {
                 // of an input of the E0810 of [`Self::signal_type_error`] too.
                 // S-1204 (2): an input of any periodic tick, `sample / N` and
                 // `sample * N` too, has the value types of the `sample` input.
-                let place = if matches!(caller, Clock::Tick(_)) { Boundary::Input(caller) } else { Boundary::Inside };
+                let place = match caller {
+                    Clock::Tick(_) => Boundary::Input(caller),
+                    Clock::Event(_) => Boundary::Event,
+                    _ => Boundary::Inside,
+                };
                 let unfit = self.check_rate_value_type(h.flow, ty, span, place) || self.a.types.has_error(ty);
                 in_error |= unfit;
                 if clock == Clock::Init {
@@ -492,8 +540,7 @@ impl<'p> Sema<'p> {
             if let Some(span) = h.out {
                 let out = self.flow_def(h.flow).out;
                 let f = self.flow_def(h.flow);
-                // The forms of the boundary of an event are W10-07's (§11.11).
-                let place = if f.gives_events() { Boundary::Inside } else { Boundary::Output(f.out_clock) };
+                let place = if f.gives_events() { Boundary::Event } else { Boundary::Output(f.out_clock) };
                 in_error |= self.check_rate_value_type(h.flow, out, span, place) || self.unfit_event(h.flow);
             }
             if let DefKind::Flow(fd) = &mut self.a.defs[h.flow.0 as usize].kind {
@@ -641,6 +688,32 @@ impl<'p> Sema<'p> {
         }
     }
 
+    /// §11.6, S-1409. Read the value type after well-formedness, so that
+    /// an input in error gives the constructor the error type too.
+    fn fill_event_constructors(&mut self, flow: DefId) {
+        let Some(ret) = self.generated_ty(flow, FlowTy::Event) else { return };
+        let u32 = self.a.types.int(IntKind::U32);
+        let f = self.flow_def(flow);
+        let constructors: Vec<_> = f
+            .members
+            .iter()
+            .filter_map(|&(_, d)| {
+                let FlowFn::Event(k) = self.a.def(d).as_fn()?.flow_fn? else { return None };
+                let i = f.inputs.get(k)?;
+                Some((d, i.name_span, i.ty))
+            })
+            .collect();
+        for (d, span, ty) in constructors {
+            let param =
+                |name: &str, ty| ParamSig { name: name.to_string(), ty, mode: Mode::Borrow, span, name_span: span };
+            let params = vec![param("pos", u32), param("v", ty)];
+            if let DefKind::Fn(f) = &mut self.a.defs[d.0 as usize].kind {
+                f.params = params;
+                f.ret = ret;
+            }
+        }
+    }
+
     /// The items the output of `flow` gives (§11.6): `Out`, `Rendered` and
     /// the functions, whose `cfg` and `params` are of a flow with `Config`
     /// and `Params` alone (S-112). `Out` is of an output that is a struct
@@ -651,15 +724,16 @@ impl<'p> Sema<'p> {
         let (out, events) = (self.flow_def(flow).out, self.flow_def(flow).gives_events());
         let name_span = self.a.def(flow).name_span;
         // The E0810 of an output that does not cross is of `check_generated`.
-        let outputs = self.boundary_outputs(out, false).unwrap_or_default();
+        let u32 = self.a.types.int(IntKind::U32);
+        let outputs = if events {
+            // The same positions and values for process and render (§11.6).
+            vec![("out".to_string(), self.a.types.intern(Ty::Tuple(vec![u32, out])), None)]
+        } else {
+            self.boundary_outputs(out, false).unwrap_or_default()
+        };
         let views = self.channel_fields(flow, BuiltinTy::Span, &outputs);
         self.fill_struct(flow, FlowTy::Out, views);
-        // Of an event output, its positions and values, of any type (§11.6).
-        let events_out = events.then(|| {
-            let pos = self.a.types.int(IntKind::U32);
-            vec![("out".to_string(), self.a.types.intern(Ty::Tuple(vec![pos, out])), None)]
-        });
-        let bufs = self.channel_fields(flow, BuiltinTy::Buf, events_out.as_ref().unwrap_or(&outputs));
+        let bufs = self.channel_fields(flow, BuiltinTy::Buf, &outputs);
         self.fill_struct(flow, FlowTy::Rendered, bufs);
         // A conversion flow decides all six together, after reading its ports.
         if !self.flow_def(flow).has_ratio {
@@ -671,7 +745,6 @@ impl<'p> Sema<'p> {
             }
         }
 
-        let u32 = self.a.types.int(IntKind::U32);
         let f32 = self.a.types.float(FloatKind::F32);
         let unit = self.a.types.unit();
         let generated = (self.generated_ty(flow, FlowTy::State), self.generated_ty(flow, FlowTy::Rendered));
@@ -691,6 +764,11 @@ impl<'p> Sema<'p> {
             named.map(|(ty, name)| sp(self, name, Mode::Borrow, ty))
         };
         let (cfg, params) = (by_input(FlowTy::Config), by_input(FlowTy::Params));
+        let event_input = self.generated_ty(flow, FlowTy::Event).map(|t| {
+            let span = self.a.types.builtin(BuiltinTy::Span, vec![t]);
+            sp(self, "events", Mode::Borrow, span)
+        });
+        let controls = params.into_iter().chain(event_input);
         // The `sample` inputs and the output as §11.6 counts them (S-30): no
         // input, one `Span`, or the `In` the names stage made of two or more;
         // the output a `Span`, or the `Out` of a struct.
@@ -704,8 +782,8 @@ impl<'p> Sema<'p> {
         };
         let input = input.map(|t| sp(self, "input", Mode::Borrow, t));
         let output = match self.generated_ty(flow, FlowTy::Out) {
-            Some(t) => t,
-            None => one(self, &outputs).unwrap_or_else(|| self.a.types.error()),
+            Some(t) if !events => t,
+            _ => one(self, &outputs).unwrap_or_else(|| self.a.types.error()),
         };
         let output = sp(self, "output", Mode::Inout, output);
 
@@ -713,9 +791,13 @@ impl<'p> Sema<'p> {
         self.fill_fn(flow, ps, state_ty, false, false, FlowFn::Init);
         let ps = vec![sp(self, "s", Mode::Inout, state_ty)];
         self.fill_fn(flow, ps, unit, true, false, FlowFn::Reset);
-        let head: Vec<ParamSig> = [sp(self, "s", Mode::Inout, state_ty)].into_iter().chain(params.clone()).collect();
-        let ps = head.iter().cloned().chain(input.clone()).chain([output.clone()]).collect();
-        self.fill_fn(flow, ps, unit, true, false, FlowFn::Process);
+        let head: Vec<_> = [sp(self, "s", Mode::Inout, state_ty)].into_iter().chain(controls.clone()).collect();
+        // Without sample input, render always takes frames, process only
+        // for an event output, immediately before output (S-1407).
+        let frames = input.is_none().then(|| sp(self, "frames", Mode::Borrow, u32));
+        let source = input.as_ref().or(frames.as_ref().filter(|_| events)).cloned();
+        let ps = head.iter().cloned().chain(source).chain([output.clone()]).collect();
+        self.fill_fn(flow, ps, if events { u32 } else { unit }, true, false, FlowFn::Process);
         // `process_inplace` only when inputs and outputs pair up by type (§11.6).
         let pairs = !events
             && sig_inputs.len() == outputs.len()
@@ -729,9 +811,7 @@ impl<'p> Sema<'p> {
                 fd.unpaired = unpaired;
             }
         }
-        // `frames` of a flow with no `input` (§11.6).
-        let frames = input.is_none().then(|| sp(self, "frames", Mode::Borrow, u32));
-        let mut ps: Vec<ParamSig> = cfg.into_iter().chain(params).chain(input).chain(frames).collect();
+        let mut ps: Vec<ParamSig> = cfg.into_iter().chain(controls).chain(input).chain(frames).collect();
         ps.push(sp(self, "sample_rate", Mode::Borrow, f32));
         self.fill_fn(flow, ps, rendered_ty, false, true, FlowFn::Render);
     }
@@ -785,22 +865,25 @@ impl<'p> Sema<'p> {
         if let (true, Some(d)) = (alloc, self.a.alloc()) {
             effects.insert(d);
         }
-        let f = FnDef {
-            generics: Vec::new(),
-            self_mode: None,
-            params,
-            ret,
-            ret_span: None,
-            rt,
-            effects,
-            body: None,
-            target: false,
-            flow_fn: Some(which),
-            derived: None,
-            fp_relaxed: false,
-        };
-        self.fill_generated(flow, Generated::Fn(which), DefKind::Fn(f));
+        self.fill_generated(flow, Generated::Fn(which), generated_fn(which, params, ret, rt, effects));
     }
+}
+
+fn generated_fn(which: FlowFn, params: Vec<ParamSig>, ret: TyId, rt: bool, effects: EffectSet) -> DefKind {
+    DefKind::Fn(FnDef {
+        generics: Vec::new(),
+        self_mode: None,
+        params,
+        ret,
+        ret_span: None,
+        rt,
+        effects,
+        body: None,
+        target: false,
+        flow_fn: Some(which),
+        derived: None,
+        fp_relaxed: false,
+    })
 }
 
 /// The declaration of a flow item (also `target flow`).

@@ -68,6 +68,11 @@ impl<'m> Interp<'m> {
             }
             E::Array(_) => self.array(e, args.map(value).collect()),
             E::Tuple(_) => Value::Tuple(args.map(value).collect()),
+            E::Event { input, .. } => {
+                let mut vs = args.map(value);
+                let Some(Value::U32(pos)) = vs.next() else { unreachable!() };
+                Value::Event { pos, input: *input, value: Box::new(vs.next().unwrap()) }
+            }
             E::Variant { tag, .. } => Value::Enum { tag: *tag, fields: args.map(value).collect() },
             _ => unreachable!(),
         }

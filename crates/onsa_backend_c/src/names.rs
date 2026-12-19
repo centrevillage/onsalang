@@ -248,7 +248,7 @@ impl<'m> Names<'m> {
             let mut scope = Scope::default();
             let public = header_params.contains_key(&TypeId(i as u32));
             members.push(match &t.kind {
-                TypeDefKind::Struct { fields } => {
+                TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
                     fields.iter().map(|(n, _)| if public { n.clone() } else { scope.choose(n, true, None) }).collect()
                 }
                 TypeDefKind::Enum { variants } => {
@@ -412,7 +412,9 @@ impl<'m> Names<'m> {
         let def = m.ty(id);
         self.defs.insert(id, self.chosen[id.0 as usize].clone());
         let parts = match &def.kind {
-            TypeDefKind::Struct { fields } => fields.iter().map(|(_, t)| *t).collect(),
+            TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
+                fields.iter().map(|(_, t)| *t).collect()
+            }
             TypeDefKind::Enum { variants } => variants.iter().flat_map(|(_, ts)| ts.iter().copied()).collect(),
             TypeDefKind::Opaque => Vec::new(),
         };

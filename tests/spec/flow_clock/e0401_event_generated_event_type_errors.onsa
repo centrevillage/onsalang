@@ -1,0 +1,45 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§6.4", "§3.3"]
+// fixes = 0
+
+// W10-07 U1/t, S-570 (spec §11.6: "シグネチャと違う呼び出しは型の誤りになる"; "生成された型は ... `p == q` は E0401、`struct S: PartialEq { p: voice.Params }` は E0416（§6.4）"): a call of a constructor that does
+// not agree with `(pos: U32, v: T)` is E0401: a value of another type for `v` (a float for `U32`, an integer for `F32`, a value for `()`, `()` for `U32`), a `pos` that is not `U32`, the result
+// used as another type. `Event` has no `==` and `!=` (E0401), and a derive of a standard trait of a struct that holds it is E0416.
+
+pub flow syn(note: U32 at event, vel: F32 at event) -> F32 at sample { 0.0 }
+
+pub flow gate(go: () at event) -> U32 at sample { 0 }
+
+fn float_for_an_integer() -> syn.Event { syn.Event.note(0, 1.5) }            //~ E0401
+
+fn integer_for_a_float(n: U32) -> syn.Event { syn.Event.vel(0, n) }          //~ E0401
+
+fn integer_literal_for_a_float() -> syn.Event { syn.Event.vel(0, 1) }        //~ E0401
+
+fn a_value_for_the_unit() -> gate.Event { gate.Event.go(0, 1) }              //~ E0401
+
+fn unit_for_an_integer() -> syn.Event { syn.Event.note(0, ()) }              //~ E0401
+
+fn float_position(p: F32) -> syn.Event { syn.Event.note(p, 1) }             //~ E0401
+
+fn signed_position(p: I32) -> syn.Event { syn.Event.note(p, 1) }            //~ E0401
+
+fn bool_position() -> gate.Event { gate.Event.go(true, ()) }                 //~ E0401
+
+fn result_as_a_number() -> U32 {
+  let e: U32 = syn.Event.note(0, 1)                                          //~ E0401
+  e
+}
+
+fn result_of_one_flow_for_another() -> gate.Event { syn.Event.note(0, 1) }   //~ E0401
+
+fn equal(a: syn.Event, b: syn.Event) -> Bool { a == b }                      //~ E0401
+
+fn not_equal(a: syn.Event, b: syn.Event) -> Bool { a != b }                  //~ E0401
+
+fn equal_to_a_made_one(a: syn.Event) -> Bool { a == syn.Event.note(0, 1) }   //~ E0401
+
+fn equal_in_a_branch(a: gate.Event, b: gate.Event) -> U32 { if a == b { 1 } else { 0 } }   //~ E0401
+
+pub struct HoldsAnEvent: PartialEq { e: syn.Event }                          //~ E0416

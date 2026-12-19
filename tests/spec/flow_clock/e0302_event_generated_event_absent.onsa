@@ -1,0 +1,44 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§15.1", "§18.1"]
+// fixes = 0
+
+// W10-07 U1/t, S-570 (spec §11.6: `voice.Event` is of "イベントの入力のある flow だけ"; "生成されていない型の名前と、値の位置の生成されていない関数の名前は E0302（§15.1）"): the type `f.Event` and the function
+// `f.Event.<name>` of a flow that has no event input are not found: a flow of `sample` only, a flow with an event output only, a flow with `block` and `init` inputs. One error at each place.
+
+pub flow plain(x: F32 at sample) -> F32 at sample { x }
+
+pub flow only_out(x: F32 at sample) -> U32 at event { if x > 0.5 { Some(1) } else { None } }
+
+pub flow only_out_block(p: U32 at block) -> U32 at event { Some(p) }
+
+pub flow with_params(c: U32 at init, p: F32 at block, x: F32 at sample) -> F32 at sample { x * p }
+
+fn type_of_a_sample_flow(e: plain.Event) -> U32 { 0 }                        //~ E0302
+
+fn type_of_an_event_output_flow(e: only_out.Event) -> U32 { 0 }              //~ E0302
+
+fn type_of_a_block_output_flow(e: only_out_block.Event) -> U32 { 0 }         //~ E0302
+
+fn type_of_a_flow_with_params(e: with_params.Event) -> U32 { 0 }             //~ E0302
+
+fn type_as_a_result() -> plain.Event { panic("never") }                      //~ E0302
+
+pub struct HoldsIt { e: plain.Event }                                        //~ E0302
+
+fn call_of_a_sample_flow() { let _ = plain.Event.x(0, 1) }                   //~ E0302
+
+fn call_of_an_event_output_flow() { let _ = only_out.Event.x(0, 1) }         //~ E0302
+
+fn call_in_a_branch(c: Bool) {
+  if c {
+    let _ = with_params.Event.p(0, 1.0)                                      //~ E0302
+  }
+}
+
+fn call_in_a_closure() {
+  let h = fn() {
+    let _ = only_out_block.Event.p(0, 1)                                     //~ E0302
+  }
+  h.()
+}

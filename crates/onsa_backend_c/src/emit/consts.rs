@@ -52,6 +52,20 @@ pub(crate) fn value_init(cx: &Cx, root: ValueId) -> String {
                 }
                 out.push_str(" } }");
             }
+            Event { pos, input, value } => {
+                if i == 0 {
+                    let _ = write!(out, "{{ .pos = {pos}, .input = {input}");
+                    if values.ty(*value) != Types::UNIT {
+                        let TyKind::Struct(id) = *kind else { unreachable!() };
+                        let member = cx.names.member(id, *input as usize);
+                        let _ = write!(out, ", .v.{member} = ");
+                        stack.push((v, 1));
+                        stack.push((*value, 0));
+                        continue;
+                    }
+                }
+                out.push_str(" }");
+            }
             Parts(_) | Repeat(..) | Variant(..) => {
                 let child = match node {
                     Repeat(x, n) => (i < *n as usize).then_some(x),

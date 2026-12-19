@@ -304,6 +304,7 @@ fn recorded(m: &Module, v: ValueId) -> Expected {
         }
         Repeat(x, n) => Expected::Array(vec![recorded(m, x); n as usize]),
         Variant(k, ref xs) => Expected::Variant(k, fields(xs)),
+        Event { .. } => panic!("the constant model generates no event types"),
         Parts(ref xs) => match m.tys.kind(m.values.ty(v)) {
             TyKind::Array(..) => Expected::Array(fields(xs)),
             TyKind::Tuple(_) => Expected::Tuple(fields(xs)),

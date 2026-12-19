@@ -1,0 +1,75 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.11"]
+// fixes = 0
+
+// W10-07 U1/t, S-570, S-1409 (spec §11.6: `voice.Event` is a Copy type that hides its content, of a flow with an event input; `rt fn voice.Event.<入力の名前>(pos: U32, v: T) -> voice.Event` for each event
+// input): the type and the constructors, with the type of `v` the type of the input (`()`, a struct, an enum, `Bool` too: the user's types are free inside, §11.11). The value is Copy, and the constructor
+// is an `rt fn` (S-1409): no E0901 in an `rt fn`, in a branch, a closure, and no E0815 in the body of a flow from a value of `sample`. The modules are in event_generated_event_type_modules_pkg. No diagnostic.
+
+pub struct Pair: Default { l: F32, r: F32 }
+
+pub enum Mode { A, B }
+
+pub flow syn(note: U32 at event, vel: F32 at event, x: F32 at sample) -> F32 at sample { x }
+
+pub flow gate(go: () at event) -> U32 at sample { 0 }
+
+pub flow bank(p: Pair at event, mode: Mode at event, flag: Bool at event) -> F32 at sample { 0.0 }
+
+fn one() -> syn.Event { syn.Event.note(0, 60) }
+
+fn of_the_second_input() -> syn.Event { syn.Event.vel(3, 0.5) }
+
+fn of_a_unit_input() -> gate.Event { gate.Event.go(7, ()) }
+
+fn of_a_struct_input(l: F32) -> bank.Event { bank.Event.p(0, Pair { l: l, r: 0.0 }) }
+
+fn of_an_enum_input() -> bank.Event { bank.Event.mode(1, Mode.B) }
+
+fn of_a_bool_input(c: Bool) -> bank.Event { bank.Event.flag(2, c) }
+
+fn in_an_array(n: U32) -> [syn.Event; 2] { [syn.Event.note(0, n), syn.Event.vel(4, 0.5)] }
+
+fn of_a_span(evs: Span[syn.Event]) -> U32 { evs.len() }
+
+// ---------------------------------------------------------------- Copy
+
+fn passed_twice(e: syn.Event) -> [syn.Event; 2] {
+  let a = e
+  let b = e
+  [a, b]
+}
+
+fn first[T: Copy](xs: [T; 2]) -> T { xs[0] }
+
+fn through_a_generic_function() -> syn.Event { first([one(), of_the_second_input()]) }
+
+fn in_an_option(c: Bool) -> Option[syn.Event] { if c { Some(one()) } else { None } }
+
+// ---------------------------------------------------------------- an rt fn (S-1409)
+
+rt fn made_in_rt(n: U32) -> syn.Event { syn.Event.note(0, n) }
+
+rt fn made_in_a_branch(c: Bool, n: U32) -> syn.Event { if c { syn.Event.note(0, n) } else { syn.Event.vel(1, 0.5) } }
+
+rt fn put_into_a_span(inout evs: Span[syn.Event], n: U32) { evs[0] = syn.Event.note(0, n) }
+
+rt fn made_in_a_closure(n: U32) -> syn.Event {
+  let mk: rt fn(U32) -> syn.Event = fn(k: U32) -> syn.Event { syn.Event.note(0, k) }
+  mk.(n)
+}
+
+// ---------------------------------------------------------------- the body of a flow: from a value of `sample`, no E0815
+
+pub flow gen(x: F32 at sample) -> syn.Event at event { Some(syn.Event.note(0, U32.trunc_sat_from(x * 100.0))) }
+
+pub flow gen_in_a_branch(x: F32 at sample) -> syn.Event at event {
+  if x > 0.5 { Some(syn.Event.note(0, U32.trunc_sat_from(x * 100.0))) } else { None }
+}
+
+pub flow relay(n: U32 at event) -> syn.Event at event { Some(syn.Event.note(0, n)) }
+
+pub flow gen_unit(x: F32 at sample) -> gate.Event at event { Some(gate.Event.go(0, ())) }
+
+pub flow gen_by_an_rt_fn(x: F32 at sample) -> syn.Event at event { Some(made_in_rt(U32.trunc_sat_from(x * 100.0))) }

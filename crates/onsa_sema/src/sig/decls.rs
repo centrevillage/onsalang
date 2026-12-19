@@ -474,14 +474,15 @@ impl<'p> Sema<'p> {
                 walk(g, (true, gs, this), &mut heading.map(|i| i.self_ty).into_iter().chain(consts));
             }
             (DefKind::Struct(sd), None) => {
-                let (Some(clock), Some(flow)) = (sd.flow_ty.and_then(FlowTy::input_clock), def.owner) else { return };
+                let clock = match sd.flow_ty {
+                    Some(FlowTy::Event) => Some(ClockRef::Event),
+                    other => other.and_then(FlowTy::input_clock).map(ClockRef::Name),
+                };
+                let (Some(clock), Some(flow)) = (clock, def.owner) else { return };
                 let Some(ItemKind::Flow(f)) = self.a.def(flow).item.map(|i| item_kind(&ast.item(i).kind)) else {
                     return;
                 };
-                let rated = |p: &&Param| {
-                    p.clock.as_ref().and_then(|c| crate::clock::resolve_at(c).ok()).and_then(ClockRef::host)
-                        == Some(clock)
-                };
+                let rated = |p: &&Param| p.clock.as_ref().and_then(|c| crate::clock::resolve_at(c).ok()) == Some(clock);
                 walk(g, (false, &[], None), &mut f.params.iter().filter(rated).filter_map(|p| p.ty));
             }
             (DefKind::Alias(_) | DefKind::Const(_), _) => _ = g.point((d, true)),

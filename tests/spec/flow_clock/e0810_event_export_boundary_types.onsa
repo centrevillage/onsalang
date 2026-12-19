@@ -1,0 +1,116 @@
+// onsa.toml
+// [test]
+// spec = ["§11.11", "§14.2", "§11.7"]
+// fixes = 0
+
+// W10-07 U3/t, S-572 (spec §11.11: "export の境界のイベントの入出力に出せる型は、§11.7 の `@param` と同じスカラ（`F32 F64 I8 I16 I32 U8 U16 U32 Bool`）、`()`、std のイベントの型だけで、それ以外は E0810。flow の中と、
+// Onsa のコードから呼ぶ生成する API では、利用者の型も含めて自由"; §14.2: the position is the type that is written): the event types of a flow marked `@export`. A struct, an enum, an `Option`, a tuple, an array,
+// `I64` and `U64` are E0810 at the type, as input and as output (one for each type written); the nine scalars and `()` are not; a flow that is not exported takes every one of them. This is the final form with no E0200
+// of the border (until W10-07 U3 the mark `@export` of a flow with an event is E0200 too; the E0810 beside it is in event_interface_rules.rs). The std types are not here (M5).
+
+pub struct Pair: Default { l: F32, r: F32 }
+
+pub enum Mode { A, B }
+
+@export
+pub flow in_struct(m: Pair at event) -> F32 at sample { 0.0 }   //~ E0810
+
+@export
+pub flow in_enum(m: Mode at event) -> F32 at sample { 0.0 }   //~ E0810
+
+@export
+pub flow in_option(m: Option[U32] at event) -> F32 at sample { 0.0 }   //~ E0810
+
+@export
+pub flow in_tuple(m: (U32, U32) at event) -> F32 at sample { 0.0 }   //~ E0810
+
+@export
+pub flow in_array(m: [F32; 2] at event) -> F32 at sample { 0.0 }   //~ E0810
+
+@export
+pub flow in_i64(m: I64 at event) -> F32 at sample { 0.0 }   //~ E0810
+
+@export
+pub flow in_u64(m: U64 at event) -> F32 at sample { 0.0 }   //~ E0810
+
+@export
+pub flow out_struct(x: F32 at sample) -> Pair at event { Some(Pair { l: x, r: x }) }   //~ E0810
+
+@export
+pub flow out_enum(x: F32 at sample) -> Mode at event { if x > 0.5 { Some(Mode.A) } else { None } }   //~ E0810
+
+@export
+pub flow out_tuple(x: F32 at sample) -> (F32, F32) at event { Some((x, x)) }   //~ E0810
+
+@export
+pub flow out_array(x: F32 at sample) -> [F32; 2] at event { Some([x, x]) }   //~ E0810
+
+@export
+pub flow out_i64(x: F32 at sample) -> I64 at event { Some(1) }   //~ E0810
+
+@export
+// §18.1: 一つの単位（flow）の中では最初のエラーで検査を止めるので、E0810 は最初の一つだけ
+pub flow both_bad(
+  a: Pair at event,   //~ E0810
+  b: U32 at event,
+  c: Mode at event,
+) -> Pair at event {
+  Some(a)
+}
+
+@export
+pub flow bad_in_good_out(m: Mode at event) -> U32 at event { Some(1) }   //~ E0810
+
+@export
+pub flow good_in_bad_out(m: U32 at event) -> Mode at event { Some(Mode.A) }   //~ E0810
+
+@export
+pub flow ok_f32(m: F32 at event) -> F32 at event { Some(m) }
+
+@export
+pub flow ok_f64(m: F64 at event) -> F64 at event { Some(m) }
+
+@export
+pub flow ok_i8(m: I8 at event) -> I8 at event { Some(m) }
+
+@export
+pub flow ok_i16(m: I16 at event) -> I16 at event { Some(m) }
+
+@export
+pub flow ok_i32(m: I32 at event) -> I32 at event { Some(m) }
+
+@export
+pub flow ok_u8(m: U8 at event) -> U8 at event { Some(m) }
+
+@export
+pub flow ok_u16(m: U16 at event) -> U16 at event { Some(m) }
+
+@export
+pub flow ok_u32(m: U32 at event) -> U32 at event { Some(m) }
+
+@export
+pub flow ok_bool(m: Bool at event) -> Bool at event { Some(m) }
+
+@export
+pub flow ok_unit(m: () at event) -> () at event { Some(m) }
+
+@export
+pub flow ok_scalar_in_unit_out(m: F32 at event) -> () at event { Some(()) }
+
+@export
+pub flow ok_two_inputs(a: U32 at event, b: Bool at event, x: F32 at sample) -> F32 at sample { x }
+
+@export
+pub flow ok_out_of_sample(x: F32 at sample) -> U8 at event { if x > 0.5 { Some(1) } else { None } }
+
+// not exported: every type is free
+
+pub flow free_struct(m: Pair at event) -> Pair at event { Some(m) }
+
+pub flow free_enum(m: Mode at event) -> Mode at event { Some(m) }
+
+pub flow free_option(m: Option[U32] at event) -> Option[U32] at event { Some(m) }
+
+pub flow free_tuple(m: (U32, U32) at event) -> (U32, U32) at event { Some(m) }
+
+pub flow free_i64(m: I64 at event) -> U64 at event { Some(1) }

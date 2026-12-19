@@ -120,7 +120,11 @@ pub fn link(e: &Expr) -> Option<Option<Step>> {
         ExprKind::Lit(_) | ExprKind::Local(_) | ExprKind::Const(_) | ExprKind::ConstOnPath(_) | ExprKind::Unset => None,
         ExprKind::Unary(..) | ExprKind::Binary { .. } | ExprKind::Cmp { .. } | ExprKind::Logic { .. } => None,
         ExprKind::Cast(_) | ExprKind::FnRef(_) | ExprKind::Closure { .. } | ExprKind::AsClosure(_) => None,
-        ExprKind::Call { .. } | ExprKind::Prim { .. } | ExprKind::Struct { .. } | ExprKind::Variant { .. } => None,
+        ExprKind::Call { .. }
+        | ExprKind::Prim { .. }
+        | ExprKind::Struct { .. }
+        | ExprKind::Event { .. }
+        | ExprKind::Variant { .. } => None,
         ExprKind::Array(_) | ExprKind::Repeat { .. } | ExprKind::Tuple(_) | ExprKind::IfExpr { .. } => None,
         ExprKind::Switch { .. } | ExprKind::Block(_) | ExprKind::Build { .. } | ExprKind::Panic { .. } => None,
         ExprKind::Exits { .. } => None,
@@ -266,6 +270,7 @@ pub fn built_reads(t: &Table, v: &Expr, tys: &Types, views: &dyn Fn(CTy) -> bool
                 }
             }
             ExprKind::Struct { .. }
+            | ExprKind::Event { .. }
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_)

@@ -1,0 +1,63 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§15.1", "§18.1"]
+// fixes = 0
+
+// W10-07 U1+U2a fix 2/t, S-1411 (spec §11.6: `voice.Event` and `voice.Event.<入力の名前>` are of a flow with an event input; §18.1: "署名に誤りのある flow で有無が分からないときは、E0302 も出さない", and
+// the use of what such a flow generates has no diagnostic): a flow whose heading is in error has one error, the one of the heading, and the constructor of its event input, written right (`note(pos: U32, v: U32)`),
+// is not an error at the places where it is used: a clock that is not found (`at nope`) in another input and in the event input itself, an `at` that is not written in the input of `sample`, in the event input and in
+// the output. The use is a call in the body of a `fn`, in a branch, in a closure, in an argument, and the type `f.Event` in a signature. A name that is no input of a flow with a right heading is E0302
+// (e0302_event_generated_event_input_names.onsa). No candidate (`fixes = 0`).
+
+pub flow cut_sample_clock(note: U32 at event, x: F32 at nope) -> F32 at sample { x } //~ E0302
+
+pub flow cut_event_clock(note: U32 at nope, x: F32 at sample) -> F32 at sample { x } //~ E0302
+
+pub flow cut_two_inputs(note: U32 at event, vel: F32 at event, x: F32 at nope) -> F32 at sample { x } //~ E0302
+
+pub flow missing_at_of_sample(note: U32 at event, x: F32) -> F32 at sample { x } //~ E0810
+
+pub flow missing_at_of_event(note: U32, x: F32 at sample) -> F32 at sample { x } //~ E0810
+
+pub flow missing_at_of_output(note: U32 at event, x: F32 at sample) -> F32 { x } //~ E0810
+
+fn after_a_sample_clock() -> cut_sample_clock.Event { cut_sample_clock.Event.note(0, 60) }
+
+fn after_an_event_clock() -> cut_event_clock.Event { cut_event_clock.Event.note(0, 60) }
+
+fn of_the_two_inputs(n: U32) -> [cut_two_inputs.Event; 2] {
+  [cut_two_inputs.Event.note(0, n), cut_two_inputs.Event.vel(4, 0.5)]
+}
+
+fn after_a_missing_at_of_sample() -> missing_at_of_sample.Event { missing_at_of_sample.Event.note(0, 60) }
+
+fn after_a_missing_at_of_event() -> missing_at_of_event.Event { missing_at_of_event.Event.note(0, 60) }
+
+fn after_a_missing_at_of_output() -> missing_at_of_output.Event { missing_at_of_output.Event.note(0, 60) }
+
+fn in_a_branch(c: Bool) {
+  if c {
+    let _ = cut_sample_clock.Event.note(0, 60)
+  } else {
+    let _ = missing_at_of_sample.Event.note(1, 61)
+  }
+}
+
+fn in_a_closure() {
+  let h = fn() {
+    let _ = cut_event_clock.Event.note(0, 60)
+  }
+  h.()
+}
+
+fn pick[T: Copy](a: T, b: T) -> T { a }
+
+fn in_an_argument(n: U32) -> cut_two_inputs.Event {
+  pick(cut_two_inputs.Event.note(0, n), cut_two_inputs.Event.vel(1, 0.5))
+}
+
+fn of_a_span(evs: Span[cut_two_inputs.Event]) -> U32 { evs.len() }
+
+fn type_in_a_parameter(e: missing_at_of_event.Event) -> U32 { 0 }
+
+pub struct HoldsIt { e: cut_sample_clock.Event }

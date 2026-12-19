@@ -215,8 +215,8 @@ impl<'a> Dumper<'a> {
     fn type_def(&mut self, t: &TypeDef) {
         let _ = write!(self.out, "type {} = ", t.name);
         match &t.kind {
-            TypeDefKind::Struct { fields } => {
-                self.out.push_str("struct {");
+            TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
+                self.out.push_str(if matches!(t.kind, TypeDefKind::Event { .. }) { "event {" } else { "struct {" });
                 for (i, (n, ty)) in fields.iter().enumerate() {
                     self.out.push_str(if i > 0 { ", " } else { " " });
                     let _ = write!(self.out, "{n}: ");
@@ -369,6 +369,18 @@ impl<'a> Dumper<'a> {
                         scalar(self, e, m.values.scalar(v, j));
                     }
                     self.out.push(']');
+                }
+                Event { pos, input, value } => {
+                    if i == 0 {
+                        let TyKind::Struct(id) = *m.tys.kind(ty) else { unreachable!() };
+                        let TypeDefKind::Event { inputs } = &m.ty(id).kind else { unreachable!() };
+                        type_name(&mut self.out, id, ".");
+                        let _ = write!(self.out, "{}({pos}, ", inputs[input as usize].0);
+                        stack.push((v, 1));
+                        stack.push((value, 0));
+                    } else {
+                        self.out.push(')');
+                    }
                 }
                 Parts(ref xs) | Variant(_, ref xs) => {
                     let (open, close) = match *m.tys.kind(ty) {
@@ -833,6 +845,11 @@ impl<'a> Dumper<'a> {
                     self.expr(f);
                 }
                 self.out.push_str(if fields.is_empty() { "}" } else { " }" });
+            }
+            ExprKind::Event { input, fields } => {
+                let _ = write!(self.out, "event[{input}](");
+                self.exprs(fields.as_ref());
+                self.out.push(')');
             }
             ExprKind::Variant { ty, tag, fields } => {
                 let vname = Self::variant_name(self.type_def_of(*ty), *tag);

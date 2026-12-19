@@ -130,6 +130,11 @@ pub enum Value {
     Array(ArrayData),
     Tuple(Vec<Value>),
     Struct(Vec<Value>),
+    Event {
+        pos: u32,
+        input: u32,
+        value: Box<Value>,
+    },
     Enum {
         tag: u32,
         fields: Vec<Value>,
@@ -312,6 +317,12 @@ pub fn zero(m: &Module, ty: CTy, at: Option<Span>) -> Value {
                 TypeDefKind::Struct { fields } => {
                     return Open::Parts(Value::Struct, fields.iter().map(|f| f.1).collect());
                 }
+                TypeDefKind::Event { inputs } => {
+                    return Open::Parts(
+                        |mut vs| Value::Event { pos: 0, input: 0, value: Box::new(vs.remove(0)) },
+                        vec![inputs[0].1],
+                    );
+                }
                 _ => onsa_diag::internal::bug(at, "the zero value of a struct type whose definition is not a struct"),
             },
             TyKind::Enum(id) => match &m.ty(*id).kind {
@@ -393,6 +404,7 @@ pub fn show(v: &Value) -> String {
         Value::Array(ArrayData::Any(xs)) => format!("[{}]", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
         Value::Array(ArrayData::Unset(n)) => format!("[{}]", vec![show(&Value::Unset); *n as usize].join(", ")),
         Value::Tuple(xs) => format!("({})", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
+        Value::Event { .. } => "<event>".into(),
         Value::Struct(xs) => format!("{{ {} }}", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
         Value::Enum { tag, fields } => {
             format!("#{tag}({})", fields.iter().map(show).collect::<Vec<_>>().join(", "))

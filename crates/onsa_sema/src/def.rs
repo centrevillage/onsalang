@@ -209,6 +209,8 @@ pub enum FlowFn {
     Process,
     ProcessInplace,
     Render,
+    /// Constructor of an event, indexed among all inputs of the flow (§11.6).
+    Event(usize),
 }
 
 impl FlowFn {
@@ -238,7 +240,7 @@ pub struct FieldDef {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Fields {
     Named(Vec<FieldDef>),
-    /// `target type` / `extern` opaque types, and flow `State` until M3.
+    /// `target type` / `extern` opaque types, and flow `State` and `Event`.
     Opaque,
 }
 
@@ -272,6 +274,7 @@ pub enum FlowTy {
     State,
     Config,
     Params,
+    Event,
     In,
     Out,
     Rendered,
@@ -289,7 +292,7 @@ impl FlowTy {
         match self {
             FlowTy::Config => Some(ClockName::Init),
             FlowTy::Params => Some(ClockName::Block),
-            FlowTy::State | FlowTy::In | FlowTy::Out | FlowTy::Rendered => None,
+            FlowTy::State | FlowTy::Event | FlowTy::In | FlowTy::Out | FlowTy::Rendered => None,
         }
     }
 }
@@ -547,7 +550,8 @@ pub struct FlowDef {
     /// The name of that clock as written.
     pub(crate) out_clock_span: Option<Span>,
     pub body: ExprId,
-    /// Generated namespace items (§11.6): `State`, `Config`, ..., `process`, ...
+    /// Generated items (§11.6), including the constructors under their
+    /// qualified names (`Event.note`), in declaration order.
     pub members: Vec<(String, DefId)>,
     /// The items of the list its types decide it has not (S-1087, S-1205):
     /// not in its namespace, but a
@@ -568,6 +572,17 @@ pub struct FlowDef {
 }
 
 impl FlowDef {
+    /// Event inputs in declaration order: index among all inputs
+    /// ([`FlowFn::Event`]), number among event inputs (§14.2), and input.
+    pub fn event_inputs(&self) -> impl Iterator<Item = (usize, u32, &FlowInput)> {
+        self.inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.caller_clock().is_event())
+            .zip(0..)
+            .map(|((k, i), number)| (k, number, i))
+    }
+
     /// The clock the body writes the output of the expression at the clock
     /// `c` at ([`body_view`]): of an event output, the one whose ticks give
     /// out the events (§11.11).
@@ -607,7 +622,7 @@ impl FlowDef {
         ports.find(|&(c, _)| of(c))
     }
 
-    /// Whether `onsa interface` leaves out its generated item `item` until
+    /// Whether Core leaves out the generated item `item` until
     /// the events cross the boundary (§11.11, W10-07): of a heading with an
     /// event, the functions whose uses the E0200 of the boundary stops
     /// ([`crate::Analysis::boundary_gate`]).

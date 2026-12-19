@@ -64,6 +64,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             | ExprKind::SpanOf(_)
             | ExprKind::Tag(_)
             | ExprKind::Struct { .. }
+            | ExprKind::Event { .. }
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Repeat { .. }

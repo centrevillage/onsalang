@@ -1,15 +1,17 @@
-//! The generated API of the flows with an event in their head in `onsa interface` and in the notes (W7-11 U2h/t; spec §11.6, §11.9, §11.11, §15.1, §18.1, §18.2; S-564, S-1087, S-560).
+//! The generated API of the flows with an event in their head in `onsa interface` and in the notes (W7-11 U2h/t, W10-07 U1/t; spec §11.6, §11.9, §11.11, §14.2, §15.1, §18.1, §18.2; S-564, S-570, S-571, S-572, S-1087, S-560, S-1407, S-1409).
 //!
-//! - `process`, `process_inplace` and `render` of a flow with an event input or an event output are the functions that the border of the events stops (E0200 in `check`, until W10-07), so `onsa interface` does not list
-//!   them; it lists `State`, `init` and `reset` (the border stops only the three), and the types that are generated: `Rendered` of every flow, `Out` of a struct at `sample`, `In` of two inputs at `sample`
+//! - `onsa interface` lists `process`, `render` (and `process_inplace` where the `sample` inputs and outputs agree and the flow gives no event) of a flow with an event input or an event output with the signatures of §11.6: `events: Span[f.Event]`
+//!   after `params` and before the `sample` inputs, the event output as `inout output: Span[(U32, E)]` with `-> U32`, and `frames: U32` in the place of the `sample` inputs of the `process` of a flow that gives events and has none (S-1407);
+//!   `Event` and the constructors `f.Event.<input>` (`rt fn`, S-1409) of a flow with an event input; the types `Rendered` of every flow, `Out` of a struct at `sample`, `In` of two inputs at `sample`
 //!   (the `Rendered` of an event output has the positions and the values, §11.6: `out: Buf[(U32, E)]`). A flow with no event is listed as it is. A flow with a derived clock in a port (`slow_first`, `wide`) has none of the functions of
 //!   the border and none of `In`, `Out` and `Rendered` (W10-01 U3, S-1205): that is in `conversion_flow_commands.rs`.
+//! - The event types of an exported flow are E0810 (S-572; the E0200 of `@export` of a flow with an event stays until W10-07 U3, so it is not read here).
 //! - The E0302 of the `process_inplace` of a flow with an event output says that the flow gives events (a note with the word `event`; the words are not fixed, §18.1).
 //!
 //! The texts are written from the spec; no expectation is taken from the output of the compiler.
 
 use crate::test_support::sweep::{Texts, check_input_out, input_of};
-use crate::test_support::{Dir, code_of, diagnostics, doc_of, notes_of, run, str_of};
+use crate::test_support::{Dir, code_of, diagnostics, doc_of, notes_of, run, span_of, str_of};
 use serde_json::Value;
 
 const SOURCE: &str = "\
@@ -66,6 +68,20 @@ pub flow both(m: U32 at event) -> U32 at event {
 pub flow slow_first(x: F32 at (sample / 4), m: U32 at event) -> F32 at sample {
   0.0
 }
+
+pub flow fx(x: F32 at sample, m: U32 at event) -> F32 at sample { x }
+
+pub flow fx_p(x: F32 at sample, g: F32 at block, m: U32 at event) -> F32 at sample { x }
+
+pub flow syn(note: U32 at event, vel: F32 at event) -> U32 at sample { note }
+
+pub flow gate(go: () at event) -> U32 at sample { 0 }
+
+pub flow cfg_ev(c: U32 at init, m: U32 at event) -> U32 at sample { c + m }
+
+pub flow tick(rate: F32 at block) -> () at event { Some(()) }
+
+pub flow mixed(x: F32 at sample, m: U32 at event) -> U32 at event { Some(m) }
 ";
 
 /// The names of the members that `onsa interface --json` lists under the flow `flow`.
@@ -103,13 +119,74 @@ fn interface_doc(tag: &str) -> Value {
 const EVENT_FLOWS: [&str; 9] =
     ["in_only", "in_two", "in_struct", "out_only", "out_same", "out_pair", "out_mode", "both", "slow_first"];
 
+/// `process` and `render` are listed for each of them but `slow_first` (a derived clock in a port: none of the three, §11.6, §11.9). `process_inplace` is listed for none: the numbers or the types of the `sample` inputs and outputs do not agree,
+/// or the flow gives events.
 #[test]
-fn the_functions_of_the_border_are_not_listed_for_a_flow_with_an_event() {
+fn the_functions_of_the_border_are_listed_for_a_flow_with_an_event() {
     let doc = interface_doc("event_interface_border");
     for flow in EVENT_FLOWS {
-        for name in ["process", "process_inplace", "render"] {
-            assert!(!listed(&doc, flow, name), "{flow}.{name} is listed: {:?}", members(&doc, flow));
+        for name in ["process", "render"] {
+            assert_eq!(listed(&doc, flow, name), flow != "slow_first", "{flow}.{name}: {:?}", members(&doc, flow));
         }
+        assert!(!listed(&doc, flow, "process_inplace"), "{flow}.process_inplace: {:?}", members(&doc, flow));
+    }
+}
+
+/// `Event` is listed for a flow with an event input and for no other (§11.6).
+#[test]
+fn the_event_type_is_listed_for_a_flow_with_an_event_input_only() {
+    let doc = interface_doc("event_interface_event_type");
+    for flow in ["in_only", "in_two", "in_struct", "both", "fx", "fx_p", "syn", "gate", "cfg_ev", "mixed"] {
+        assert!(listed(&doc, flow, "Event"), "{flow}.Event: {:?}", members(&doc, flow));
+    }
+    for flow in ["plain", "wide", "out_only", "out_same", "out_pair", "out_mode", "tick"] {
+        assert!(!listed(&doc, flow, "Event"), "{flow}.Event: {:?}", members(&doc, flow));
+    }
+}
+
+/// The lines of the signatures of §11.6, each whole (the form of a line is the one of the other items: `pub rt fn` / `pub fn`, `uses {Alloc}` of `render`): the place of `events` (after `params`, before the `sample` inputs), `In` and `Out`,
+/// the event output (`inout output: Span[(U32, E)]`, `-> U32`), `frames` in the place of the `sample` inputs of the `process` that gives events and has none (S-1407; `render` has `frames` after the inputs, and `cfg` before `params`),
+/// and the constructors (`rt fn`, S-1409; `v: ()` for an input of `()`).
+#[test]
+fn the_signatures_of_the_generated_functions_are_the_ones_of_the_spec() {
+    let d = Dir::pkg("event_interface_signatures");
+    d.write("main.onsa", SOURCE);
+    let out = run(d.root(), &["interface"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let lines: Vec<&str> = out.stdout.lines().map(str::trim).collect();
+    let want = [
+        "pub rt fn fx.process(inout s: fx.State, events: Span[fx.Event], input: Span[F32], inout output: Span[F32])",
+        "pub rt fn fx.process_inplace(inout s: fx.State, events: Span[fx.Event], inout output: Span[F32])",
+        "pub fn fx.render(events: Span[fx.Event], input: Span[F32], sample_rate: F32) -> fx.Rendered uses {Alloc}",
+        "pub rt fn fx.Event.m(pos: U32, v: U32) -> fx.Event",
+        "pub rt fn fx_p.process(inout s: fx_p.State, params: fx_p.Params, events: Span[fx_p.Event], input: Span[F32], inout output: Span[F32])",
+        "pub rt fn fx_p.process_inplace(inout s: fx_p.State, params: fx_p.Params, events: Span[fx_p.Event], inout output: Span[F32])",
+        "pub fn fx_p.render(params: fx_p.Params, events: Span[fx_p.Event], input: Span[F32], sample_rate: F32) -> fx_p.Rendered uses {Alloc}",
+        "pub rt fn syn.process(inout s: syn.State, events: Span[syn.Event], inout output: Span[U32])",
+        "pub fn syn.render(events: Span[syn.Event], frames: U32, sample_rate: F32) -> syn.Rendered uses {Alloc}",
+        "pub rt fn syn.Event.note(pos: U32, v: U32) -> syn.Event",
+        "pub rt fn syn.Event.vel(pos: U32, v: F32) -> syn.Event",
+        "pub rt fn gate.Event.go(pos: U32, v: ()) -> gate.Event",
+        "pub rt fn in_two.process(inout s: in_two.State, events: Span[in_two.Event], input: in_two.In, inout output: Span[F32])",
+        "pub fn in_two.render(events: Span[in_two.Event], input: in_two.In, sample_rate: F32) -> in_two.Rendered uses {Alloc}",
+        "pub rt fn in_struct.process(inout s: in_struct.State, events: Span[in_struct.Event], input: Span[F32], inout output: in_struct.Out)",
+        "pub rt fn cfg_ev.process(inout s: cfg_ev.State, events: Span[cfg_ev.Event], inout output: Span[U32])",
+        "pub fn cfg_ev.render(cfg: cfg_ev.Config, events: Span[cfg_ev.Event], frames: U32, sample_rate: F32) -> cfg_ev.Rendered uses {Alloc}",
+        "pub rt fn out_only.process(inout s: out_only.State, input: Span[F32], inout output: Span[(U32, U32)]) -> U32",
+        "pub fn out_only.render(input: Span[F32], sample_rate: F32) -> out_only.Rendered uses {Alloc}",
+        "pub rt fn mixed.process(inout s: mixed.State, events: Span[mixed.Event], input: Span[F32], inout output: Span[(U32, U32)]) -> U32",
+        // S-1407: no `sample` input and events given: `frames` is in the place of the inputs, before `output`.
+        "pub rt fn tick.process(inout s: tick.State, params: tick.Params, frames: U32, inout output: Span[(U32, ())]) -> U32",
+        "pub fn tick.render(params: tick.Params, frames: U32, sample_rate: F32) -> tick.Rendered uses {Alloc}",
+        "pub rt fn both.process(inout s: both.State, events: Span[both.Event], frames: U32, inout output: Span[(U32, U32)]) -> U32",
+        "pub fn both.render(events: Span[both.Event], frames: U32, sample_rate: F32) -> both.Rendered uses {Alloc}",
+    ];
+    for line in want {
+        assert!(lines.contains(&line), "no line `{line}`:\n{}", out.stdout);
+    }
+    for flow in ["syn", "in_two", "in_struct", "cfg_ev", "out_only", "mixed", "tick", "both"] {
+        let at = format!("fn {flow}.process_inplace(");
+        assert!(!out.stdout.contains(&at), "`{at}` is listed:\n{}", out.stdout);
     }
 }
 
@@ -154,7 +231,7 @@ fn a_flow_with_no_event_is_listed_as_it_is() {
     }
 }
 
-/// The text output has the same: no line of a function of the border under a flow with an event, and the lines of the flow beside it.
+/// The text output has the same: the lines of `process` and `render` under a flow with an event (not `slow_first`) and the lines of the flow beside it, and no line of `process_inplace`.
 #[test]
 fn the_text_of_interface_has_the_same_lists() {
     let d = Dir::pkg("event_interface_text");
@@ -163,10 +240,11 @@ fn the_text_of_interface_has_the_same_lists() {
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
     assert!(!out.stdout.contains("E0200") && !out.stderr.contains("internal error"), "{}{}", out.stdout, out.stderr);
     for flow in EVENT_FLOWS {
-        for name in ["process", "process_inplace", "render"] {
+        for name in ["process", "render"] {
             let at = format!("fn {flow}.{name}(");
-            assert!(!out.stdout.contains(&at), "`{at}` is listed:\n{}", out.stdout);
+            assert_eq!(out.stdout.contains(&at), flow != "slow_first", "`{at}`:\n{}", out.stdout);
         }
+        assert!(!out.stdout.contains(&format!("fn {flow}.process_inplace(")), "{flow}:\n{}", out.stdout);
         assert!(out.stdout.contains(&format!("fn {flow}.init(")), "no `{flow}.init`:\n{}", out.stdout);
     }
     assert!(out.stdout.contains("fn plain.process_inplace("), "{}", out.stdout);
@@ -236,5 +314,69 @@ fn the_e0302_of_a_flow_with_an_event_output_says_that_it_gives_events() {
         assert_eq!(codes, ["E0302"], "{src}\n{diags:?}");
         let notes: Vec<String> = notes_of(&diags[0]).iter().map(|n| str_of(n, "message").to_string()).collect();
         assert!(notes.iter().any(|n| n.contains("event")), "no note with `event`: {notes:?}\n{src}");
+    }
+}
+
+// ---------------------------------------------------------------- the event types at the border (S-572)
+
+/// The case file e0810_event_export_boundary_types.onsa: the event types of the flows marked `@export` (§11.11: the scalars, `()` and the std types, E0810 for the others; §14.2: the position is the type that is written). Until
+/// W10-07 U3 the mark `@export` of a flow with an event is E0200 as well, so this reads only the E0810: the lines of the E0810 are the lines of the `//~ E0810` marks of the case file (one for each), and no other code but E0200.
+#[test]
+fn the_event_types_of_an_exported_flow_are_e0810_at_the_written_type() {
+    let case = include_str!("../../../../tests/spec/flow_clock/e0810_event_export_boundary_types.onsa");
+    let src: String = case
+        .lines()
+        .map(|l| if l.starts_with("//") && !l.contains("//~") { "" } else { l })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let want: Vec<u64> =
+        case.lines().enumerate().filter(|(_, l)| l.contains("//~ E0810")).map(|(i, _)| i as u64 + 1).collect();
+    let diags = check_main(&src);
+    let mut got: Vec<u64> = diags.iter().filter(|d| code_of(d) == "E0810").map(|d| span_of(&d["span"]).line).collect();
+    got.sort();
+    assert_eq!(got, want, "{diags:?}");
+    assert!(diags.iter().all(|d| ["E0810", "E0200"].contains(&code_of(d))), "{diags:?}");
+}
+
+// ---------------------------------------------------------------- the size and the align of `Event` (W10-07 U1+U2a fix 2/t; spec §14.2)
+
+const EVENT_LAYOUT_SOURCE: &str = "\
+pub struct Wide {
+  d: F64,
+  u: U8,
+}
+
+pub flow ev_f64(m: F64 at event) -> F64 at sample { 0.0 }
+
+pub flow ev_unit(a: () at event, b: () at event) -> F64 at sample { 0.0 }
+
+pub flow ev_unit_u8(a: () at event, b: U8 at event) -> F64 at sample { 0.0 }
+
+pub flow ev_u8_f32(a: U8 at event, b: F32 at event) -> F64 at sample { 0.0 }
+
+pub flow ev_wide(a: Wide at event, b: U8 at event) -> F64 at sample { 0.0 }
+";
+
+/// The `size` and the `align` of `f.Event` that `onsa interface` lists are the ones of the C struct `<p>_event` (§14.2: a `uint32_t pos`, a `uint32_t input` and a union `v` of the types of the inputs, none when all
+/// the inputs are `()`; the natural alignment of C, and the size rounded up to the largest alignment): the 8 bytes of the two `U32` and then the union. One flow for each shape of the union, in one run: an `F64` (8 bytes
+/// of union, align 8: 16, 8), all `()` (no union: 8, 4), `()` and `U8` (a union of 1 byte: 12, 4), `U8` and `F32` (the largest is 4 bytes: 12, 4), and a struct of `F64` and `U8` with a `U8` (the union of 16 bytes, align 8: 24, 8).
+#[test]
+fn the_size_and_the_align_of_the_event_are_the_ones_of_the_c_struct() {
+    let d = Dir::pkg("event_interface_layout");
+    d.write("main.onsa", EVENT_LAYOUT_SOURCE);
+    let out = run(d.root(), &["interface", "--json"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert!(!out.stderr.contains("internal error"), "{}", out.stderr);
+    let doc = doc_of(&out);
+    let items = doc["modules"][0]["items"].as_array().expect("items");
+    let want = [("ev_f64", 16, 8), ("ev_unit", 8, 4), ("ev_unit_u8", 12, 4), ("ev_u8_f32", 12, 4), ("ev_wide", 24, 8)];
+    for (flow, size, align) in want {
+        let item =
+            items.iter().find(|i| i["kind"] == "flow" && i["name"] == flow).unwrap_or_else(|| panic!("no flow {flow}"));
+        let name = format!("{flow}.Event");
+        let members = item["members"].as_array().expect("members");
+        let event = members.iter().find(|m| m["name"] == name.as_str()).unwrap_or_else(|| panic!("no {name}"));
+        assert_eq!(event["size"].as_u64(), Some(size), "{name}: size");
+        assert_eq!(event["align"].as_u64(), Some(align), "{name}: align");
     }
 }

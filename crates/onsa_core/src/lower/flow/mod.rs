@@ -157,6 +157,8 @@ pub struct FlowFns {
     /// the parameter of the variable of each `par~` around the call
     /// (`generated::around`), the values its callers give it (V-37).
     pub ranges: Vec<Given>,
+    /// One Event constructor per event input, in declaration order (§11.6).
+    pub constructors: Vec<FnId>,
     /// `process`, `process_inplace` and `render`: none of a flow with a
     /// port of a derived clock (`FlowInfo::derived_port`), which runs as an
     /// instance only (§11.9), or at `event` ([`FlowDef::awaits_events`]).
@@ -179,6 +181,7 @@ impl FlowFns {
             .chain(self.reset_kept)
             .chain(self.render)
             .chain(self.stages.iter().chain(&self.events).map(|s| s.1))
+            .chain(self.constructors.iter().copied())
             .chain(self.process_inplace)
             .chain(self.params_default)
     }
@@ -727,12 +730,46 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         stages,
         events,
         ranges,
+        constructors: event_constructors(lw, fd)?,
         process,
         process_inplace,
         render,
         params_default: None,
         reset_kept: None,
     })
+}
+
+/// Match constructors by their index among all inputs, then lower them
+/// in event input order (§14.2).
+fn event_constructors(lw: &mut Lowerer, fd: &FlowDef) -> R<Vec<FnId>> {
+    let mut constructors = HashMap::new();
+    for &(_, d) in &fd.members {
+        let def = lw.a.def(d);
+        if let Some(f) = def.as_fn()
+            && let Some(FlowFn::Event(k)) = f.flow_fn
+        {
+            constructors.insert(k, (d, f, def.span));
+        }
+    }
+    let mut ids = Vec::new();
+    for (k, input, i) in fd.event_inputs() {
+        let &(d, f, span) = constructors.get(&k).ok_or_else(|| internal(i.span, "event input without constructor"))?;
+        let id = lw.fn_id(d, Vec::new(), span)?;
+        let ret = lw.core_ty(f.ret, &[], span)?;
+        let mut params = Vec::new();
+        let mut locals = Vec::new();
+        for p in &f.params {
+            let ty = lw.core_ty(p.ty, &[], p.span)?;
+            params.push(Param { local: LocalId(locals.len() as u32), mode: core_mode(p.mode), ty });
+            locals.push(Local::value(&p.name, ty));
+        }
+        let fields = [0, 1].map(|i| Expr::new(params[i].ty, span, ExprKind::Local(params[i].local)));
+        let event = ExprKind::Event { input, fields: Box::new(fields) };
+        let body = Block { stmts: Vec::new(), value: Some(Box::new(Expr::new(ret, span, event))) };
+        lw.fill_fn(id, params, ret, f.rt, locals, Some(body));
+        ids.push(id);
+    }
+    Ok(ids)
 }
 
 /// The `block` inputs of the flow of `shape` with their `@param` values,

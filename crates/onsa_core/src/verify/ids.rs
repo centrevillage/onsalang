@@ -20,7 +20,7 @@ pub(super) fn table(m: &Module) -> R<()> {
             return fail("the type table", None, format!("ty {i} has the part {} not before it", t.index()));
         }
         let of_its_kind = match *k {
-            TyKind::Struct(id) => matches!(def(id), Some(TypeDefKind::Struct { .. } | TypeDefKind::Opaque)),
+            TyKind::Struct(id) => matches!(def(id), Some(TypeDefKind::Struct { .. } | TypeDefKind::Event { .. } | TypeDefKind::Opaque)),
             // Only a split state has both the handle and its bulk record.
             TyKind::Ref(id) => matches!(def(id), Some(TypeDefKind::Struct { .. })) && m.flows.iter().any(|fl| {
                 fl.states.iter().any(|(t, _)| *t == id) && fl.states.iter().any(|(t, _)| {
@@ -36,7 +36,9 @@ pub(super) fn table(m: &Module) -> R<()> {
     }
     for d in &m.types {
         let tys: Box<dyn Iterator<Item = CTy>> = match &d.kind {
-            TypeDefKind::Struct { fields } => Box::new(fields.iter().map(|f| f.1)),
+            TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
+                Box::new(fields.iter().map(|f| f.1))
+            }
             TypeDefKind::Enum { variants } => Box::new(variants.iter().flat_map(|v| v.1.iter().copied())),
             TypeDefKind::Opaque => Box::new(std::iter::empty()),
         };

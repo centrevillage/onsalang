@@ -267,7 +267,7 @@ impl<'p> Sema<'p> {
         let d = self.add_def(at.def(name.name.clone(), name.span, kind));
         if let Some(f) = flow {
             let clocks = f.params.iter().map(|p| p.clock.as_ref().and_then(|c| crate::clock::resolve_at(c).ok()));
-            self.generated_defs(d, &clocks.collect::<Vec<_>>());
+            self.generated_defs(d, &f.params, &clocks.collect::<Vec<_>>());
         }
         if let Some(list) = list {
             self.derived_defs(d, list);

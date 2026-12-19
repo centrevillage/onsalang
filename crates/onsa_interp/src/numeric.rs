@@ -224,6 +224,7 @@ fn value_kind(v: &Value) -> String {
         Value::Array(_) => "an array".into(),
         Value::Tuple(_) => "a tuple".into(),
         Value::Struct(_) => "a struct".into(),
+        Value::Event { .. } => "an event".into(),
         Value::Enum { .. } => "an enum".into(),
         Value::Span(_) => "a `Span`".into(),
         Value::Ref(_) => "a bulk pointer".into(),

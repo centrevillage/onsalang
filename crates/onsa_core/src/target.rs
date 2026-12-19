@@ -418,7 +418,7 @@ impl Layouts {
         let mut span = def.name_span;
         // max_by_key takes the last maximum, so visit ties backwards.
         match &m.ty(id).kind {
-            TypeDefKind::Struct { fields } => {
+            TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
                 let (i, (field, _)) = fields
                     .iter()
                     .enumerate()
@@ -682,18 +682,23 @@ impl Layouts {
                 }
                 TypeDefKind::Enum { variants } => {
                     let tag = word(crate::layout::tag_kind(variants.len()).bits() / 8);
-                    let mut payload = Extent { size: 0, align: 1 };
-                    for (_, ts) in variants {
-                        let e = self.record(ts);
-                        payload.size = payload.size.max(e.size);
-                        payload.align = payload.align.max(e.align);
-                    }
+                    let payload = payload_extent(variants.iter().map(|(_, ts)| self.record(ts)));
                     extent([tag, payload].into_iter(), |_| {})
+                }
+                TypeDefKind::Event { inputs } => {
+                    let values = inputs.iter().filter(|&&(_, t)| t != crate::Types::UNIT);
+                    let payload = payload_extent(values.map(|&(_, t)| self.of[t.index()]));
+                    extent([word(4), word(4), payload].into_iter(), |_| {})
                 }
                 TypeDefKind::Opaque => Extent { size: 0, align: 1 },
             },
         }
     }
+}
+
+/// Space and alignment for any one of the alternatives, or no payload.
+fn payload_extent(parts: impl Iterator<Item = Extent>) -> Extent {
+    parts.fold(Extent { size: 0, align: 1 }, |a, b| Extent { size: a.size.max(b.size), align: a.align.max(b.align) })
 }
 
 /// Place parts in order at their natural alignment and pad the record.

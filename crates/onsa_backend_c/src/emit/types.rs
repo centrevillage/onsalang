@@ -90,6 +90,20 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
                     let _ = writeln!(s, " }};");
                     let _ = writeln!(s, "{}", def_head(cx, *id));
                 }
+                TypeDefKind::Event { inputs } => {
+                    let _ = write!(s, "typedef struct {name} {{ uint32_t pos; uint32_t input;");
+                    if inputs.iter().any(|i| i.1 != Types::UNIT) {
+                        let _ = write!(s, " union {{");
+                        for (i, &(_, ty)) in inputs.iter().enumerate() {
+                            if ty != Types::UNIT {
+                                let tn = field_type(cx, ty);
+                                let _ = write!(s, " {tn} {};", cx.names.member(*id, i));
+                            }
+                        }
+                        let _ = write!(s, " }} v;");
+                    }
+                    let _ = writeln!(s, " }} {name};");
+                }
                 TypeDefKind::Enum { variants } => {
                     let tag_ty = cx.tag_c(*id);
                     let _ = write!(s, "typedef struct {name} {{ {tag_ty} tag;");

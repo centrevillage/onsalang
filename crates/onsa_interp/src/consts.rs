@@ -138,6 +138,7 @@ fn record(m: &Module, table: &mut Values, c: &ConstDef, root: &Value) -> ValueId
     enum Work<'a> {
         Read(CTy, &'a Value),
         Finish(CTy, Option<u32>, usize),
+        Event(CTy, u32, u32),
     }
     let invalid = || crate::internal(c.span, "unrepresentable constant value");
     let parts = onsa_core::Parts { tys: &m.tys, types: &m.types };
@@ -146,6 +147,11 @@ fn record(m: &Module, table: &mut Values, c: &ConstDef, root: &Value) -> ValueId
     while let Some(work) = stack.pop() {
         let (ty, v) = match work {
             Work::Read(t, v) => (t, v),
+            Work::Event(t, pos, input) => {
+                let value = ids.pop().expect("event value");
+                ids.push(table.intern(m, t, Event { pos, input, value }));
+                continue;
+            }
             Work::Finish(t, tag, start) => {
                 let xs = ids.split_off(start).into_boxed_slice();
                 let node = match tag {
@@ -179,6 +185,13 @@ fn record(m: &Module, table: &mut Values, c: &ConstDef, root: &Value) -> ValueId
                     }
                     _ => ScalarBits::B32(bits.map(|x| x as u32).collect()),
                 })
+            }
+            Value::Event { pos, input, value } => {
+                let TyKind::Struct(id) = *m.tys.kind(ty) else { invalid() };
+                let onsa_core::TypeDefKind::Event { inputs } = &m.ty(id).kind else { invalid() };
+                stack.push(Work::Event(ty, *pos, *input));
+                stack.push(Work::Read(inputs[*input as usize].1, value));
+                continue;
             }
             Value::Tuple(xs) | Value::Struct(xs) | Value::Enum { fields: xs, .. } => {
                 let tag = match v {
@@ -242,11 +255,12 @@ pub(super) fn restore(interp: &Interp, root: ValueId, at: onsa_diag::Span) -> Va
                     ArrayData::Any(bits.map(|b| scalar(e, b)).collect())
                 })
             }
-            Repeat(x, _) if start.is_none() => {
+            Repeat(x, _) | Event { value: x, .. } if start.is_none() => {
                 stack.push((v, Some(values.len())));
                 stack.push((x, None));
                 continue;
             }
+            Event { pos, input, .. } => Value::Event { pos, input, value: Box::new(values.pop().unwrap()) },
             Repeat(_, n) => match values.pop().unwrap() {
                 Value::F32(x) => Value::Array(ArrayData::F32(vec![x; n as usize])),
                 x => Value::Array(ArrayData::Any(vec![x; n as usize])),

@@ -185,6 +185,20 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     .collect::<R<_>>()?;
                 Ok(format!("(({tn}){{ {} }})", parts.join(", ")))
             }
+            ExprKind::Event { input, fields } => {
+                let TyKind::Struct(id) = *self.kind(e.ty) else { return Err(internal("event type")) };
+                let tn = self.cx.names.name(e.ty);
+                let pos = self.expr(&fields[0])?;
+                let mut init = format!(".pos = {pos}, .input = {input}");
+                let v = self.expr(&fields[1])?;
+                if fields[1].ty == Types::UNIT {
+                    self.line(&format!("(void){v};"));
+                } else {
+                    let member = self.cx.names.member(id, *input as usize);
+                    init.push_str(&format!(", .v.{member} = {v}"));
+                }
+                Ok(format!("(({tn}){{ {init} }})"))
+            }
             ExprKind::Variant { ty, tag, fields } => {
                 let tn = self.cx.names.name(e.ty);
                 if fields.is_empty() {

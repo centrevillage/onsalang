@@ -1,0 +1,3 @@
+[package]
+name = "event_generated_event_type_modules_pkg"
+edition = "2026"

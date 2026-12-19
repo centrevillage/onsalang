@@ -45,6 +45,7 @@ pub fn own(e: &Expr, tys: &Types) -> Own {
         | ExprKind::Closure { .. }
         | ExprKind::AsClosure(_)
         | ExprKind::Struct { .. }
+        | ExprKind::Event { .. }
         | ExprKind::Variant { .. }
         | ExprKind::Array(_)
         | ExprKind::Repeat { .. }

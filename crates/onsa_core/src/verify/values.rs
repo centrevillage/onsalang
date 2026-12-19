@@ -30,7 +30,9 @@ pub(super) fn table(m: &Module) -> R<()> {
     }
     for d in &m.types {
         let fields: Vec<CTy> = match &d.kind {
-            TypeDefKind::Struct { fields } => fields.iter().map(|f| f.1).collect(),
+            TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
+                fields.iter().map(|f| f.1).collect()
+            }
             TypeDefKind::Enum { variants } => variants.iter().flat_map(|v| v.1.iter().copied()).collect(),
             TypeDefKind::Opaque => Vec::new(),
         };

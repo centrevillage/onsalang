@@ -369,7 +369,9 @@ impl<'a> V<'a> {
             ExprKind::Struct { ty: id, fields } => {
                 let defs = match &self.ty(*id)?.kind {
                     TypeDefKind::Struct { fields } => fields,
-                    TypeDefKind::Opaque => return Err(self.err(Rule::V20, "struct literal of an opaque type")),
+                    TypeDefKind::Opaque | TypeDefKind::Event { .. } => {
+                        return Err(self.err(Rule::V20, "struct literal of an opaque type"));
+                    }
                     TypeDefKind::Enum { .. } => return Err(self.err(Rule::V01, "struct literal of a non-struct")),
                 };
                 if defs.len() != fields.len() {
@@ -390,6 +392,18 @@ impl<'a> V<'a> {
                 for (k, f) in fields {
                     self.below(ty, *k, f)?;
                 }
+            }
+            ExprKind::Event { input, fields } => {
+                let TyKind::Struct(id) = tys.kind(ty) else {
+                    return Err(self.err(Rule::V01, "event of a non-struct type"));
+                };
+                let TypeDefKind::Event { inputs } = &self.ty(*id)?.kind else {
+                    return Err(self.err(Rule::V01, "event of a non-event type"));
+                };
+                let (_, value) =
+                    inputs.get(*input as usize).ok_or_else(|| self.err(Rule::V20, "event input out of range"))?;
+                self.same(fields[0].ty, Types::U32, "event position")?;
+                self.same(fields[1].ty, *value, "event value")?;
             }
             ExprKind::Variant { ty: id, tag, fields } => {
                 let TypeDefKind::Enum { variants } = &self.ty(*id)?.kind else {
