@@ -48,7 +48,7 @@ use onsa_sema::def::{
 use onsa_sema::flow::{Field, FieldOf, FieldTy, FlowInfo, Part, PlanKind};
 use onsa_sema::flow_names::{Delay, PAR};
 use onsa_sema::ty::{BOOL_NAME, FloatKind, IntKind};
-use onsa_sema::{Analysis, DefId, ModId, Ty, TyId};
+use onsa_sema::{Analysis, DefId, Entity, ModId, Ty, TyId};
 use onsa_syntax::ast::{Mode, Vis};
 use onsa_syntax::cst::{NodeId, NodeKind};
 use serde::Serialize;
@@ -342,6 +342,7 @@ fn mode_prefix(m: Mode) -> &'static str {
 }
 
 struct Builder<'a> {
+    module: ModId,
     tree: &'a onsa_syntax::Tree,
     text: &'a str,
     a: &'a Analysis,
@@ -377,9 +378,17 @@ impl Builder<'_> {
         self.a.types.display(t, &|d| self.display_name(d), &Analysis::param_names(generics))
     }
 
-    /// Flow members print as `voice.State` (§11.6); everything else by its name.
+    /// Keep the flow in a generated name (`voice.State`, §11.6) after any module path.
     fn display_name(&self, d: DefId) -> String {
-        self.a.shown_name(d)
+        let def = self.a.def(d);
+        let name = self.a.shown_name(d);
+        // SPEC-GAP(S-1418): qualify every nonlocal name except the prelude, even after a use (§18.2).
+        if def.module == self.module || self.a.prelude.get(&def.name) == Some(&Entity::Def(d)) {
+            return name;
+        }
+        let mut path = self.a.modules.abs_path(self.module, def.module);
+        path.push(name);
+        path.join(".")
     }
 
     fn generics(&self, gs: &[onsa_sema::def::GenericDef]) -> Vec<String> {
@@ -814,9 +823,9 @@ impl Builder<'_> {
         }
     }
 
-    fn module_items(&self, m: ModId) -> Vec<Item> {
+    fn module_items(&self) -> Vec<Item> {
         let mut defs: Vec<(DefId, &onsa_sema::Def)> =
-            self.a.defs_of_module(m).filter(|(_, d)| d.owner.is_none()).collect();
+            self.a.defs_of_module(self.module).filter(|(_, d)| d.owner.is_none()).collect();
         defs.sort_by_key(|(_, d)| d.span.start);
         let mut items = Vec::new();
         for (id, def) in defs {
@@ -943,9 +952,17 @@ fn interface_of(
         let tree = m.tree.as_ref().unwrap_or_else(|| {
             onsa_diag::internal::bug(Some(Span::empty(m.file, 0)), "missing syntax tree of a user module")
         });
-        let b =
-            Builder { tree, text: &m.text, a, sources, target_selected: selected.is_some(), layouts: &layouts, values };
-        modules.push(ModuleIface { path: m.path(), doc: b.doc(tree.cst.root()), items: b.module_items(id) });
+        let b = Builder {
+            module: id,
+            tree,
+            text: &m.text,
+            a,
+            sources,
+            target_selected: selected.is_some(),
+            layouts: &layouts,
+            values,
+        };
+        modules.push(ModuleIface { path: m.path(), doc: b.doc(tree.cst.root()), items: b.module_items() });
     }
     modules.sort_by(|a, b| a.path.cmp(&b.path));
     Some(Interface { package: analyzed.pkg.name.clone(), modules })

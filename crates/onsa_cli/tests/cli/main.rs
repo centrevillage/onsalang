@@ -119,6 +119,7 @@ mod interface_docs_export;
 mod interface_fields;
 mod interface_fn_return;
 mod interface_generic_kinds;
+mod interface_module_names;
 mod interface_param_values;
 mod interface_state_size;
 mod interface_target;

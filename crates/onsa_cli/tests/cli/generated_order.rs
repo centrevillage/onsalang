@@ -122,14 +122,17 @@ fn the_interface_is_the_same_when_the_types_are_in_other_modules_in_both_orders(
         ],
     );
     let (a, b) = (interface(&flow_first), interface(&types_first));
+    // The module declaring Pair changes with the order (§18.2, S-1418).
     for name in ["tone", "spread"] {
         let (x, y) = (flow_block(&a, name), flow_block(&b, name));
         assert_eq!(
-            x, y,
+            x.replace("third.Pair", "first.Pair"),
+            y,
             "the flow {name} differs with the order of the modules:\n--- flow first\n{x}\n--- flow last\n{y}"
         );
     }
     let tone = flow_block(&a, "tone");
+    assert!(tone.contains("-> third.Pair at sample"), "{tone}");
     assert!(tone.contains("l:") && tone.contains("r:"), "the fields of Pair are not in the flow:\n{tone}");
 }
 

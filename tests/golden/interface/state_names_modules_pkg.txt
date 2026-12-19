@@ -6,7 +6,7 @@ pub flow qualified_call(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct qualified_call.State  // Affine; size 12, bulk 0, align 4, bulk align 1
-    a.lp_0: lp.State  // offset 0, size 8
+    a.lp_0: util.lp.State  // offset 0, size 8
     _poisoned: Bool  // implicit; offset 8, size 1
     _initialized: Bool  // implicit; offset 9, size 1
   pub struct qualified_call.Rendered  // Affine; size depends on the pointer width
@@ -21,7 +21,7 @@ pub flow imported_call(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct imported_call.State  // Affine; size 12, bulk 0, align 4, bulk align 1
-    a.lp_0: lp.State  // offset 0, size 8
+    a.lp_0: util.lp.State  // offset 0, size 8
     _poisoned: Bool  // implicit; offset 8, size 1
     _initialized: Bool  // implicit; offset 9, size 1
   pub struct imported_call.Rendered  // Affine; size depends on the pointer width
@@ -36,8 +36,8 @@ pub flow both_calls(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct both_calls.State  // Affine; size 20, bulk 0, align 4, bulk align 1
-    a.lp_0: lp.State  // offset 0, size 8
-    a.lp_1: lp.State  // offset 8, size 8
+    a.lp_0: util.lp.State  // offset 0, size 8
+    a.lp_1: util.lp.State  // offset 8, size 8
     _poisoned: Bool  // implicit; offset 16, size 1
     _initialized: Bool  // implicit; offset 17, size 1
   pub struct both_calls.Rendered  // Affine; size depends on the pointer width
@@ -52,7 +52,7 @@ pub flow whole_value(
   x: F32 at sample,
 ) -> F32 at sample
   pub struct whole_value.State  // Affine; size 12, bulk 0, align 4, bulk align 1
-    c: lp.State  // offset 0, size 8
+    c: util.lp.State  // offset 0, size 8
     _poisoned: Bool  // implicit; offset 8, size 1
     _initialized: Bool  // implicit; offset 9, size 1
   pub struct whole_value.Rendered  // Affine; size depends on the pointer width
