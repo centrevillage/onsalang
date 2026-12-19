@@ -1,0 +1,256 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.9", "§11.10", "§11.11", "§9.2"]
+
+// W10-11 U3t/t, S-1286 (spec §11.3: the input a call gives a value of `block` is read at the stage of the call and at the clock of its declaration: "`at` が時機を決める所は、刻みの値を読む式のクロック、組込みの遅延の第 1 引数（刻む時機）、帰還の輪（輪のクロック）、
+// `reset_if~` の条件（初期化の刻み）、イベントの出力の式（出す刻み）、条件の位置を選ぶ条件（選ぶ段）"). Each pair is a part called with a value of `block` (`e1a` to `e7a`) and the flow that says what it comes to (`e1b` to `e7b`: the input declared at `block` and
+// `at <the clock of the declaration>` written where the part reads it): the two give the same values, which the tests below work out by hand. Every run of the clocks is 13 frames in the calls of 5, 4 and 4 frames with `block` input 1, 2, 3 (the ticks of `sample / 4`
+// at the frames 0, 4, 8, 12 read 1, 1, 2, 3). What a stage changes is when a part panics (the pairs 1 and 7 have a call of 0 frames), not the values here.
+
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+flow pulse(x: U32 at sample) -> U32 at event {
+  if x > 0 {
+    Some(x)
+  } else {
+    None
+  }
+}
+
+// 1: a condition that reads the input is chosen at the declared clock, so the part in its branch is made where it holds
+flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+}
+
+pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  p1~(x, n)
+}
+
+pub flow e1b(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  if (n != 0) at sample { x * F32.round_from(100 / (n - 1)) } else { x }
+}
+
+// 2: an event value mixed with the input stays an expression of the clock of the event
+flow p2(m: U32 at event, g: U32 at sample) -> U32 at sample {
+  let v = m + g
+  v
+}
+
+pub flow e2a(x: U32 at sample, g: U32 at block) -> U32 at sample {
+  p2~(pulse~(x), g)
+}
+
+pub flow e2b(x: U32 at sample, g: U32 at block) -> U32 at sample {
+  let m = pulse~(x)
+  let v = m + (g at sample)
+  v
+}
+
+// 3: the loop ticks at the declared clock
+flow p3(c: U32 at (sample / 4)) -> U32 at sample {
+  let n = prev~(^n) + c
+  n at sample
+}
+
+pub flow e3a(p: U32 at block) -> U32 at sample {
+  p3~(p)
+}
+
+pub flow e3b(p: U32 at block) -> U32 at sample {
+  let n = prev~(^n) + (p at (sample / 4))
+  n at sample
+}
+
+// 4: sample_tick() takes the declared clock
+flow p4(c: U32 at (sample / 4)) -> U32 at sample {
+  let t = sample_tick() + c
+  t at sample
+}
+
+pub flow e4a(p: U32 at block) -> U32 at sample {
+  p4~(p)
+}
+
+pub flow e4b(p: U32 at block) -> U32 at sample {
+  let t = sample_tick() + (p at (sample / 4))
+  t at sample
+}
+
+// 5: the output of events ticks at the declared clock
+flow p5(c: U32 at (sample / 4)) -> U32 at event {
+  Some(c)
+}
+
+flow d5(p: U32 at block) -> U32 at event {
+  Some(p at (sample / 4))
+}
+
+pub flow e5a(p: U32 at block) -> U32 at sample {
+  acc~(p5~(p))
+}
+
+pub flow e5b(p: U32 at block) -> U32 at sample {
+  acc~(d5~(p))
+}
+
+// 6: the tick of the condition of a reset_if~ is the declared clock
+flow p6(r: Bool at (sample / 4)) -> F32 at sample {
+  cnt~().reset_if~(r)
+}
+
+pub flow e6a(p: Bool at block) -> F32 at sample {
+  p6~(p)
+}
+
+pub flow e6b(p: Bool at block) -> F32 at sample {
+  cnt~().reset_if~(p at (sample / 4))
+}
+
+// 7: a reset_if~ and a when~ outside the part leave the value of block and the part of it that is made once alone
+flow p7(x: F32 at sample, g: F32 at sample) -> F32 at sample {
+  prev~(x) * (g * 2.0)
+}
+
+flow q7(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  prev~(x) * (g * 2.0)
+}
+
+pub flow e7a(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+  p7~(x, g).reset_if~(r).when~(c)
+}
+
+pub flow e7b(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+  q7~(x, g).reset_if~(r).when~(c)
+}
+
+test "1: n = 0 gives x, n = 2 gives 100 x, in both" {
+  let xs: [F32; 2] = [2.0, 3.0]
+  var a0: [F32; 2] = [-1.0; 2]
+  var b0: [F32; 2] = [-1.0; 2]
+  var a2: [F32; 2] = [-1.0; 2]
+  var b2: [F32; 2] = [-1.0; 2]
+  var sa0 = e1a.init(8.0)
+  var sb0 = e1b.init(8.0)
+  var sa2 = e1a.init(8.0)
+  var sb2 = e1b.init(8.0)
+  e1a.process(inout sa0, e1a.Params { n: 0 }, xs, inout a0)
+  e1b.process(inout sb0, e1b.Params { n: 0 }, xs, inout b0)
+  e1a.process(inout sa2, e1a.Params { n: 2 }, xs, inout a2)
+  e1b.process(inout sb2, e1b.Params { n: 2 }, xs, inout b2)
+  assert a0 == [2.0, 3.0]
+  assert b0 == a0
+  assert a2 == [200.0, 300.0]
+  assert b2 == a2
+}
+
+test "1: n = 1 panics at the frame that takes the branch, in both" {
+  let xs: [F32; 2] = [2.0, 3.0]
+  var a: [F32; 2] = [-1.0; 2]
+  var sa = e1a.init(8.0)
+  e1a.process(inout sa, e1a.Params { n: 1 }, xs, inout a) //~ PANIC "1: n = 1 panics at the frame that takes the branch, in both"
+  assert a[0] == -1.0
+}
+
+test "1: n = 1 in a call of 0 frames does not panic: the condition is decided at sample, so the part in the branch is not made at block" {
+  let xs: [F32; 2] = [2.0, 3.0]
+  var a: [F32; 2] = [-1.0; 2]
+  var b: [F32; 2] = [-1.0; 2]
+  var sa = e1a.init(8.0)
+  var sb = e1b.init(8.0)
+  e1a.process(inout sa, e1a.Params { n: 1 }, xs.slice(0, 0), inout a.slice(0, 0))
+  e1b.process(inout sb, e1b.Params { n: 1 }, xs.slice(0, 0), inout b.slice(0, 0))
+  assert a == [-1.0, -1.0]
+  assert b == a
+}
+
+test "2: the last event value and the block value, every frame" {
+  // The events are at the frames 2 and 5 (5 and 7): 0 before the first, then 5, then 7; g = 10.
+  let xs: [U32; 6] = [0, 0, 5, 0, 0, 7]
+  var a: [U32; 6] = [9; 6]
+  var b: [U32; 6] = [9; 6]
+  var sa = e2a.init(8.0)
+  var sb = e2b.init(8.0)
+  e2a.process(inout sa, e2a.Params { g: 10 }, xs, inout a)
+  e2b.process(inout sb, e2b.Params { g: 10 }, xs, inout b)
+  assert a == [10, 10, 15, 15, 15, 17]
+  assert b == a
+}
+
+test "3 and 4 and 5: the loop, sample_tick() and the event of the ticks of sample / 4 run at the ticks, which read 1, 1, 2, 3" {
+  // 3: the sums at the ticks 1, 2, 4, 7. 4: sample_tick() + the value at the ticks 0 + 1, 4 + 1, 8 + 2, 12 + 3. 5: the events at the ticks sum to 1, 2, 4, 7 (an event is seen at its frame).
+  var a3: [U32; 13] = [9; 13]
+  var b3: [U32; 13] = [9; 13]
+  var a4: [U32; 13] = [9; 13]
+  var b4: [U32; 13] = [9; 13]
+  var a5: [U32; 13] = [9; 13]
+  var b5: [U32; 13] = [9; 13]
+  var s3a = e3a.init(8.0)
+  var s3b = e3b.init(8.0)
+  var s4a = e4a.init(8.0)
+  var s4b = e4b.init(8.0)
+  var s5a = e5a.init(8.0)
+  var s5b = e5b.init(8.0)
+  e3a.process(inout s3a, e3a.Params { p: 1 }, inout a3.slice(0, 5))
+  e3a.process(inout s3a, e3a.Params { p: 2 }, inout a3.slice(5, 9))
+  e3a.process(inout s3a, e3a.Params { p: 3 }, inout a3.slice(9, 13))
+  e3b.process(inout s3b, e3b.Params { p: 1 }, inout b3.slice(0, 5))
+  e3b.process(inout s3b, e3b.Params { p: 2 }, inout b3.slice(5, 9))
+  e3b.process(inout s3b, e3b.Params { p: 3 }, inout b3.slice(9, 13))
+  e4a.process(inout s4a, e4a.Params { p: 1 }, inout a4.slice(0, 5))
+  e4a.process(inout s4a, e4a.Params { p: 2 }, inout a4.slice(5, 9))
+  e4a.process(inout s4a, e4a.Params { p: 3 }, inout a4.slice(9, 13))
+  e4b.process(inout s4b, e4b.Params { p: 1 }, inout b4.slice(0, 5))
+  e4b.process(inout s4b, e4b.Params { p: 2 }, inout b4.slice(5, 9))
+  e4b.process(inout s4b, e4b.Params { p: 3 }, inout b4.slice(9, 13))
+  e5a.process(inout s5a, e5a.Params { p: 1 }, inout a5.slice(0, 5))
+  e5a.process(inout s5a, e5a.Params { p: 2 }, inout a5.slice(5, 9))
+  e5a.process(inout s5a, e5a.Params { p: 3 }, inout a5.slice(9, 13))
+  e5b.process(inout s5b, e5b.Params { p: 1 }, inout b5.slice(0, 5))
+  e5b.process(inout s5b, e5b.Params { p: 2 }, inout b5.slice(5, 9))
+  e5b.process(inout s5b, e5b.Params { p: 3 }, inout b5.slice(9, 13))
+  assert a3 == [1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 7]
+  assert b3 == a3
+  assert a4 == [1, 1, 1, 1, 5, 5, 5, 5, 10, 10, 10, 10, 15]
+  assert b4 == a4
+  assert a5 == [1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 7]
+  assert b5 == a5
+}
+
+test "6: reset_if~ with the value of block resets at the ticks where it is true: the frames 0, 4 and 12, not 8 (the call of the frames 5 to 8 says false)" {
+  var a: [F32; 13] = [-1.0; 13]
+  var b: [F32; 13] = [-1.0; 13]
+  var sa = e6a.init(8.0)
+  var sb = e6b.init(8.0)
+  e6a.process(inout sa, e6a.Params { p: true }, inout a.slice(0, 5))
+  e6a.process(inout sa, e6a.Params { p: false }, inout a.slice(5, 9))
+  e6a.process(inout sa, e6a.Params { p: true }, inout a.slice(9, 13))
+  e6b.process(inout sb, e6b.Params { p: true }, inout b.slice(0, 5))
+  e6b.process(inout sb, e6b.Params { p: false }, inout b.slice(5, 9))
+  e6b.process(inout sb, e6b.Params { p: true }, inout b.slice(9, 13))
+  assert a == [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 1.0]
+  assert b == a
+}
+
+test "7: reset_if~ and when~ outside a part with a part made at block: the value of g is not put back, the part held while stopped" {
+  // prev~(x) * 20. The reset at the frame 2 puts prev~ back (0), the part is stopped at the frame 3 (the output 0 is held), the frame 4 reads what the frame 2 saved (3).
+  let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let r: [Bool; 6] = [false, false, true, false, false, false]
+  let c: [Bool; 6] = [true, true, true, false, true, true]
+  var a: [F32; 6] = [-1.0; 6]
+  var b: [F32; 6] = [-1.0; 6]
+  var sa = e7a.init(8.0)
+  var sb = e7b.init(8.0)
+  e7a.process(inout sa, e7a.Params { g: 10.0 }, e7a.In { x: xs, r: r, c: c }, inout a)
+  e7b.process(inout sb, e7b.Params { g: 10.0 }, e7b.In { x: xs, r: r, c: c }, inout b)
+  assert a == [0.0, 20.0, 0.0, 0.0, 60.0, 100.0]
+  assert b == a
+}

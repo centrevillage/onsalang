@@ -14,7 +14,7 @@ use super::flow::{Clock, Ctx, Inst, enter};
 use super::hoist::{forget_early, gather_args, hoisted_calls, keep_early};
 use super::rate::{Guard, Level, counted, dealt, elements, n_of, on_tick, phase, port_exprs, slice, time_of};
 use super::scalar::{Fault, Fault::Internal};
-use super::sema_view::{Called, Stage, input_stage, output_stage};
+use super::sema_view::{Called, Stage, input_stage_in, output_stage};
 use super::stage::operands;
 use super::state::{NodeKey, Role, Store};
 use super::value::Value;
@@ -107,9 +107,10 @@ impl<'a> Frame<'a> {
         let run = self.run.as_ref().ok_or(here(Internal("no run")))?;
         let child = run.state.children.get(key).ok_or(here(Internal("an instance with no state")))?;
         let (def, levels, caller, done) = (child.def, child.levels.clone(), run.ctx, child.done);
+        let stages = child.stages.clone();
         let decl = self.body.view.flow(def).map_err(here)?;
         let Stage::Tick(sx) = s else {
-            let params = self.param_inputs(key, decl, s)?;
+            let params = self.param_inputs(key, (decl, &stages), s)?;
             return match s {
                 Stage::Block => self.in_child(key, |f, inst, decl| enter(f, inst, decl, s, &params)),
                 _ => Ok(()),
@@ -423,7 +424,7 @@ impl<'a> Frame<'a> {
         let stage = Stage::Tick(s);
         let mut now = Vec::new();
         for (n, i) in decl.inputs.iter().enumerate() {
-            if input_stage(i).map_err(here)? == stage {
+            if input_stage_in(decl, &child.stages, n).map_err(here)? == stage {
                 if matches!(ins[n], Value::Unit) {
                     return Err(here(Internal("an input of the head that was not made before its stage")));
                 }

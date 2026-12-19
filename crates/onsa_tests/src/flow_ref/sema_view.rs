@@ -26,6 +26,8 @@ fn need<T>(x: Option<T>, what: &'static str) -> Result<T, Fault> {
 pub struct View<'a> {
     analysis: &'a Analysis,
     pkg: &'a Package,
+    /// Whether the inputs of a part are read at the stage of the caller's argument (S-1286, `reread.rs`).
+    reread: bool,
 }
 
 /// A body (of a flow, a function, a test or a `const`) with its syntax tree and tables.
@@ -40,8 +42,17 @@ pub struct Body<'a> {
 }
 
 impl<'a> View<'a> {
+    /// The same view with the inputs of a part read at the stage of the caller's argument (S-1286).
+    pub fn reread(self) -> View<'a> {
+        View { reread: true, ..self }
+    }
+
+    pub(super) fn rereads(self) -> bool {
+        self.reread
+    }
+
     pub fn new(checked: &'a Analyzed) -> View<'a> {
-        View { analysis: &checked.analysis, pkg: &checked.pkg }
+        View { analysis: &checked.analysis, pkg: &checked.pkg, reread: false }
     }
 
     pub fn ty(self, id: TyId) -> &'a Ty {
@@ -448,11 +459,29 @@ pub fn input_stage(input: &FlowInput) -> Result<Stage, Fault> {
     stage_of(input.body_clock())
 }
 
+/// The stage the input number `n` is read in by a call (`reread::Stages`): the stage its argument is made at where that is slower than its declaration, else its declaration's.
+pub fn input_stage_in(decl: &FlowDef, stages: &[Option<super::flow::Clock>], n: usize) -> Result<Stage, Fault> {
+    match stages.get(n).copied().flatten() {
+        Some(super::flow::Clock::Init) => Ok(Stage::Init),
+        Some(_) => Ok(Stage::Block),
+        None => input_stage(decl.inputs.get(n).ok_or(Fault::Internal("an input that is not there"))?),
+    }
+}
+
 /// The inputs of `decl` that are at `stage`, in the order of the heading.
 pub fn inputs_at(decl: &FlowDef, stage: Stage) -> Result<Vec<&FlowInput>, Fault> {
+    inputs_in(decl, &[], stage)
+}
+
+/// The inputs of `decl` that a call with the stages `stages` reads at `stage`.
+pub(super) fn inputs_in<'d>(
+    decl: &'d FlowDef,
+    stages: &[Option<super::flow::Clock>],
+    stage: Stage,
+) -> Result<Vec<&'d FlowInput>, Fault> {
     let mut mine = Vec::new();
     for (n, i) in decl.inputs.iter().enumerate() {
-        let here = match (input_stage(i)?, stage) {
+        let here = match (input_stage_in(decl, stages, n)?, stage) {
             (Stage::Event(_), Stage::Event(k)) => k == n as u32,
             (s, t) => s == t,
         };

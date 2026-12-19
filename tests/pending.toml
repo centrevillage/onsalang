@@ -198,3 +198,38 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_part/part_stage_panic_changes.onsa"
+reasons = ["S-1286"]
+until = "W10-11"
+note = "部品の入力の段の読み替え（U3a で通る。panic の時機）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_part/part_stage_slow_values.onsa::an input of sample / 4 given block is the value of the call at every frame, and an input of sample / 2 and of sample too"
+reasons = ["S-1286"]
+until = "W10-11"
+note = "`sample / N` の入力の段の読み替え（U3b で通る）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_part/part_stage_slow_values.onsa::an expression of block, a value of init and a constant as the argument"
+reasons = ["S-1286"]
+until = "W10-11"
+note = "`sample / N` の入力の段の読み替え（U3b で通る）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_part/part_stage_slow_values.onsa::a part that gives the input to a part of its own passes the stage on"
+reasons = ["S-1286"]
+until = "W10-11"
+note = "`sample / N` の入力の段の読み替え（U3b で通る）"
+
+[[pending]]
+kind = "test-case"
+target = "tests/spec/flow_part/part_stage_slow_values.onsa::a reset_if~ outside the part does not touch the value of block that the input is: no default is read until the next tick"
+reasons = ["S-1286"]
+until = "W10-11"
+note = "`sample / N` の入力の段の読み替え（U3b で通る）"

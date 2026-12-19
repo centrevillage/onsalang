@@ -109,7 +109,7 @@ fn show(plan: &StagePlan, items: &[Item], text: &dyn Fn(ExprId) -> String, keeps
 fn plans_of(src: &'static str, step: usize, at: fn(Clock) -> bool, keeps: bool) -> Vec<Vec<String>> {
     with_flow(src, "f", move |view, def| {
         let (body, plans) = (view.body(def).expect("body"), Plans::default());
-        let plan = Inst::planned(view, def, &plans).expect("the plan of the flow");
+        let plan = Inst::planned(view, def, &Default::default(), &plans).expect("the plan of the flow");
         let text = |e: ExprId| {
             let s = body.ast.expr(e).span;
             src[s.start as usize..s.end as usize].to_string()
@@ -349,7 +349,7 @@ fn a_plan_is_made_once_for_a_flow() {
     let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { (k * 2) + x }";
     with_flow(src, "f", |view, def| {
         let (body, plans) = (view.body(def).expect("body"), Plans::default());
-        let plan = Inst::planned(view, def, &plans).expect("the plan of the flow");
+        let plan = Inst::planned(view, def, &Default::default(), &plans).expect("the plan of the flow");
         let s = &plan.steps[0];
         let ask = |here, source| {
             stage_plan(&plan.stages, (&body, &s.known), (s.init, s.init), (here, source)).expect("the plan")
@@ -358,7 +358,7 @@ fn a_plan_is_made_once_for_a_flow() {
         assert!(Rc::ptr_eq(&first, &again), "the same plan");
         assert!(!Rc::ptr_eq(&first, &ask(Clock::Init, false)), "another stage, another plan");
         // The flow's plan, taken again from the plans of the tree, has the same ones.
-        let kept = Inst::planned(view, def, &plans).expect("the plan of the flow");
+        let kept = Inst::planned(view, def, &Default::default(), &plans).expect("the plan of the flow");
         assert!(Rc::ptr_eq(
             &first,
             &stage_plan(&kept.stages, (&body, &s.known), (s.init, s.init), (Clock::Block, false)).expect("the plan")
@@ -373,7 +373,7 @@ fn the_audit_sees_a_late_part_that_holds_an_instance_and_a_work_under_a_conditio
     let src = "flow g(y: U32 at sample) -> U32 at sample { prev~(y) }\nflow f(x: U32 at sample) -> U32 at sample { g~(x) + 1 }";
     with_flow(src, "f", |view, def| {
         let (body, plans) = (view.body(def).expect("body"), Plans::default());
-        let plan = Inst::planned(view, def, &plans).expect("the plan of the flow");
+        let plan = Inst::planned(view, def, &Default::default(), &plans).expect("the plan of the flow");
         let call = operands(&body, plan.steps[0].init)[0];
         let run = |late, path| {
             let known = Rc::<crate::flow_ref::flow::Known>::default();
@@ -401,7 +401,7 @@ flow f(y: F32 at sample) -> F32 at sample {
 }";
     with_flow(src, "f", |view, def| {
         let (body, plans) = (view.body(def).expect("body"), Plans::default());
-        let plan = Inst::planned(view, def, &plans).expect("the plan of the flow");
+        let plan = Inst::planned(view, def, &Default::default(), &plans).expect("the plan of the flow");
         let s = &plan.steps[0];
         // The sum is the argument: the first binary expression whose second operand is a call.
         fn sum_of_call(body: &super::sema_view::Body, e: ExprId) -> Option<ExprId> {

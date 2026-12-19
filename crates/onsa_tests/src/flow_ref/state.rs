@@ -23,8 +23,9 @@ use super::expr::{Eval, Frame, LOW_STACK, Stop, evaluates};
 use super::flow::{Clock, Ctx, Inst, Known, Plans, enter};
 use super::hoist::{Late, caret, gather_args};
 use super::rate::{Bound, Level, args_of, chain_of, child_time, counted, levels, n_of, on_tick, port_exprs};
+use super::reread::Stages;
 use super::scalar::{Fault, Fault::Internal};
-use super::sema_view::{Called, Stage, input_stage};
+use super::sema_view::{Called, Stage, input_stage_in};
 use super::stage::has_state;
 use super::value::{IntKind, Scalar, Shape, Value};
 
@@ -148,6 +149,8 @@ pub struct Run {
     pub ctx: Ctx,
     pub(super) used: usize,
     pub(super) plans: Plans,
+    /// The stages its caller reads the inputs of this body in (S-1286): which plan of the flow is this body's.
+    pub(super) stages: Stages,
     /// The replica of each `par~` the evaluation is inside of, and the bindings of those (`i`, an arm of a `match~`).
     pub(super) replicas: Vec<u32>,
     pub(super) scope: Vec<(LocalId, Value)>,
@@ -182,13 +185,14 @@ impl Run {
         self.saves.get_mut(slot)
     }
 
-    pub(super) fn new(state: InstState, ctx: Ctx, used: usize, plans: Plans) -> Run {
+    pub(super) fn new(state: InstState, ctx: Ctx, used: usize, (plans, stages): (Plans, Stages)) -> Run {
         Run {
             state,
             saves: Vec::new(),
             ctx,
             used,
             plans,
+            stages,
             replicas: Vec::new(),
             scope: Vec::new(),
             pin: None,
@@ -657,7 +661,7 @@ impl<'a> Frame<'a> {
                     return Err(here(Internal("a chain whose head is not a call of a flow or a delay")));
                 }
             };
-            let parts = self.parts_of(def, &chain.bounds, at)?;
+            let parts = self.parts_of(def, chain.head, &chain.bounds, at)?;
             let ports = port_exprs(args.iter().map(|a| a.expr), &parts);
             for (b, lv) in parts.iter().enumerate().skip(1) {
                 for &input in &lv.gathers {
@@ -677,7 +681,7 @@ impl<'a> Frame<'a> {
                 Called::Builtin(FlowBuiltin::Delay(d)) => out.push(Site::Node(e, Node::Delay(d), args.as_slice())),
                 Called::Builtin(_) => {}
                 Called::Flow(def) => {
-                    out.push(Site::Node(e, Node::Instance(def, self.parts_of(def, &[], at)?), args.as_slice()))
+                    out.push(Site::Node(e, Node::Instance(def, self.parts_of(def, e, &[], at)?), args.as_slice()))
                 }
             }
         }
@@ -854,36 +858,53 @@ impl<'a> Frame<'a> {
 
     /// A new instance of the flow `def` for a call at `at`: its places (8 and one for each step of its body) are held first.
     #[inline(never)]
-    fn new_child(&mut self, def: DefId, at: Span) -> Result<(Inst, &'a FlowDef), Stop> {
+    fn new_child(&mut self, def: DefId, stages: &Stages, at: Span) -> Result<(Inst, &'a FlowDef), Stop> {
         let plans = self.run.as_ref().map(|r| r.plans.clone()).ok_or(Stop { fault: Internal("no run"), at })?;
-        let (inst, _, decl) = Inst::plan(self.body.view, def, &plans)?;
+        let (inst, _, decl) = Inst::plan(self.body.view, def, stages, &plans)?;
         self.hold(Some(INSTANCE + inst.steps.len()), at)?;
         Ok((inst, decl))
     }
 
-    /// The parts of the chain of the boundaries `bounds` (innermost first) of the flow `def`.
-    fn parts_of(&self, def: DefId, bounds: &[Bound], at: Span) -> Result<Rc<[Level]>, Stop> {
-        let plans = self.run.as_ref().map(|r| r.plans.clone()).ok_or(Stop { fault: Internal("no run"), at })?;
-        let slow = Inst::planned(self.body.view, def, &plans)?.slow;
+    /// The stages the inputs of the instance that the call `head` makes are read in (S-1286): those the plan of this body has for the call (`rate::slow_ticks`).
+    fn child_stages(&self, head: ExprId, at: Span) -> Result<Stages, Stop> {
+        let run = self.run.as_ref().ok_or(Stop { fault: Internal("no run"), at })?;
+        let keys = Inst::planned(self.body.view, self.body.def, &run.stages, &run.plans)?.keys;
+        match keys.get(&head) {
+            Some(stages) => Ok(stages.clone()),
+            None if !self.body.view.rereads() => Ok(Stages::default()),
+            None => Err(Stop { fault: Internal("a call with no stages of its inputs"), at }),
+        }
+    }
+
+    /// The parts of the chain of the boundaries `bounds` (innermost first) of the flow `def`, called by `head`.
+    fn parts_of(&self, def: DefId, head: ExprId, bounds: &[Bound], at: Span) -> Result<Rc<[Level]>, Stop> {
+        let (plans, mine) = self
+            .run
+            .as_ref()
+            .map(|r| (r.plans.clone(), r.stages.clone()))
+            .ok_or(Stop { fault: Internal("no run"), at })?;
+        let stages = self.child_stages(head, at)?;
+        let slow = Inst::planned(self.body.view, def, &stages, &plans)?.slow;
         let decl = self.body.view.flow(def).map_err(|fault| Stop { fault, at })?;
         // The clock of a condition of a modifier is that of the plan of this body (`rate::slow_ticks`).
         let clock = |c| {
-            let conds = Inst::planned(self.body.view, self.body.def, &plans).map_err(|stop| stop.fault)?.conds;
+            let conds = Inst::planned(self.body.view, self.body.def, &mine, &plans).map_err(|stop| stop.fault)?.conds;
             conds.get(&c).copied().ok_or(Internal("a condition of a modifier with no clock"))
         };
-        levels(decl, &slow, bounds, &clock).map_err(|fault| Stop { fault, at })
+        levels(decl, (&slow, &stages), bounds, &clock).map_err(|fault| Stop { fault, at })
     }
 
     /// The instance of the flow `def` that the call `e` makes: kept in the state, then its `init` (the arguments of that clock).
     fn make_child(&mut self, e: ExprId, def: DefId, parts: Rc<[Level]>) -> Result<(), Stop> {
         let at = self.body.ast.expr(e).span;
-        let (mut inst, decl) = self.new_child(def, at)?;
+        let stages = self.child_stages(e, at)?;
+        let (mut inst, decl) = self.new_child(def, &stages, at)?;
         inst.bursts = vec![Vec::new(); parts.len()];
         inst.fed = vec![Value::Unit; parts[parts.len() - 1].ins.len()];
         inst.whens = self.gates(e, &parts, at)?;
         inst.levels = parts;
         let key = self.key(e, Role::Child);
-        let config = self.param_inputs(&key, decl, Stage::Init)?;
+        let config = self.param_inputs(&key, (decl, &stages), Stage::Init)?;
         inst.scope = self.run.as_ref().map(|r| r.scope.clone()).unwrap_or_default();
         let run = self.run.as_mut().ok_or(Stop { fault: Internal("no run"), at })?;
         run.state.children.insert(key.clone(), inst);
@@ -926,8 +947,8 @@ impl<'a> Frame<'a> {
                 }
             }
             for (n, i) in decl.inputs.iter().enumerate() {
-                let mine = matches!(input_stage(i).map_err(here)?, Stage::Tick(r) if r < 0)
-                    || matches!(input_stage(i).map_err(here)?, Stage::Event(_));
+                let stage = input_stage_in(decl, &inst.stages, n).map_err(here)?;
+                let mine = matches!(stage, Stage::Tick(r) if r < 0) || matches!(stage, Stage::Event(_));
                 let theirs = fed && top.ins[n].is_some_and(|q| q < 0) && !top.gathers.contains(&n);
                 let Some(d) = f.shape(f.body.view.ty(i.ty), at)?.default_value().filter(|_| mine || theirs) else {
                     continue;
@@ -979,14 +1000,14 @@ impl<'a> Frame<'a> {
     pub(super) fn param_inputs(
         &mut self,
         key: &NodeKey,
-        decl: &'a FlowDef,
+        (decl, stages): (&'a FlowDef, &[Option<Clock>]),
         stage: Stage,
     ) -> Result<Vec<(&'a str, Value)>, Stop> {
         let here = |fault| Stop { fault, at: self.body.ast.expr(key.call).span };
         let args = self.args_of_call(key.call, decl)?;
         let mut mine = Vec::new();
-        for (i, a) in decl.inputs.iter().zip(args) {
-            if input_stage(i).map_err(here)? == stage {
+        for (n, (i, a)) in decl.inputs.iter().zip(args).enumerate() {
+            if input_stage_in(decl, stages, n).map_err(here)? == stage {
                 mine.push((i.name.as_str(), self.eval_staged(key.call, a.expr, stage)?));
             }
         }

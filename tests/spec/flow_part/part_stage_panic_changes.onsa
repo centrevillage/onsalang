@@ -1,0 +1,135 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.6", "§11.10", "§9.2", "§11.9"]
+
+// The tests of the stages that the implementation changes (U3a of W10-11, the list of things pending has this file as a whole: a test that is marked PANIC cannot be listed by itself). W10-11 U3t/t, S-1286 (spec §11.3: "巻き上げても値は変わらない。panic は、評価する段が動けば起きる。0 フレームの呼び出しと止まっている部品（§11.10）でも panic しうり、`init` の段の式の panic は `init` で起きる"; §11.10: "頭の引数と `block` の段は呼び出し側の
+// もので、止まっている間も評価する"; §11.5: "束縛を読む式は、他の式と同じく、その式の段で評価する"): the input of a part given a value of `block` is a value of `block` for the body, so `100 / n` of it is made in the `block` stage of `process`, in a call of 0 frames and in a part that is
+// stopped, and one given a constant, a value of `init` or the index of a `par~` is made at `init`. The same flow called with its own input at `sample` (`pa` below) panics at the frame. `100 / n` is the poison: it panics when n is 0. Each test has one call that panics, marked.
+
+flow pa(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / n)
+}
+
+pub flow fa(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  pa~(x, n)
+}
+
+pub flow fw(x: F32 at sample, n: I32 at block, c: Bool at sample) -> F32 at sample {
+  pa~(x, n).when~(c)
+}
+
+flow leafk(x: F32 at sample, k: U32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / k)
+}
+
+pub flow fan_ok(x: F32 at sample) -> F32 at sample {
+  let r = par~ i in 1 ..< 3 { leafk~(x, i) }
+  r[0] + r[1]
+}
+
+pub flow fan_zero(x: F32 at sample) -> F32 at sample {
+  let r = par~ i in 0 ..< 2 { leafk~(x, i) }
+  r[0] + r[1]
+}
+
+flow leafn(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / (n - 1))
+}
+
+pub flow by_const(x: F32 at sample) -> F32 at sample {
+  leafn~(x, 1)
+}
+
+pub flow by_init(x: F32 at sample, n: I32 at init) -> F32 at sample {
+  leafn~(x, n)
+}
+
+flow pr(x: F32 at sample, u: I32 at sample, v: I32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / (u - 1)) + F32.round_from(v)
+}
+
+pub flow sw(x: F32 at sample, a: I32 at block, b: I32 at init) -> F32 at sample {
+  pr~(x, a, b) + pr~(x, b, a)
+}
+
+flow mid2(x: F32 at sample, h: I32 at sample) -> F32 at sample {
+  leafn~(x, h)
+}
+
+pub flow nest(x: F32 at sample, p: I32 at block, c: I32 at init) -> F32 at sample {
+  mid2~(x, p) + mid2~(x, c)
+}
+
+test "a part given n of block panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames" {
+  let x: [F32; 0] = []
+  var a: [F32; 0] = []
+  var fine = fa.init(8.0)
+  var own = pa.init(8.0)
+  let n0: [I32; 0] = []
+  pa.process(inout own, pa.In { x: x, n: n0 }, inout a)
+  fa.process(inout fine, fa.Params { n: 5 }, x, inout a)
+  var bad = fa.init(8.0)
+  fa.process(inout bad, fa.Params { n: 0 }, x, inout a) //~ PANIC "a part given n of block panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames"
+  assert a == []
+}
+
+test "a part that is stopped is made at block: n = 0 panics in a frame that its when~ stops" {
+  let x: [F32; 2] = [2.0, 3.0]
+  let c: [Bool; 2] = [false, false]
+  var a: [F32; 2] = [-1.0; 2]
+  var s = fw.init(8.0)
+  fw.process(inout s, fw.Params { n: 0 }, fw.In { x: x, c: c }, inout a) //~ PANIC "a part that is stopped is made at block: n = 0 panics in a frame that its when~ stops"
+  assert a[0] == -1.0
+}
+
+test "the index of a par~ given to an input of sample is made at init: a body that divides by it panics there with 0, and gives 150 x with 1 and 2" {
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var ok = fan_ok.init(8.0)
+  fan_ok.process(inout ok, x, inout a)
+  assert a == [300.0]
+  var bad = fan_zero.init(8.0) //~ PANIC "the index of a par~ given to an input of sample is made at init: a body that divides by it panics there with 0, and gives 150 x with 1 and 2"
+  fan_zero.reset(inout bad)
+}
+
+test "a constant given to an input of sample is made at init" {
+  var bad = by_const.init(8.0) //~ PANIC "a constant given to an input of sample is made at init"
+  by_const.reset(inout bad)
+}
+
+test "a value of init given to an input of sample is made at init: n = 1 panics there, n = 2 gives 100 x" {
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var ok = by_init.init(by_init.Config { n: 2 }, 8.0)
+  by_init.process(inout ok, x, inout a)
+  assert a == [200.0]
+  var bad = by_init.init(by_init.Config { n: 1 }, 8.0) //~ PANIC "a value of init given to an input of sample is made at init: n = 1 panics there, n = 2 gives 100 x"
+  by_init.reset(inout bad)
+}
+
+test "the one of block is u in the first call: a = 1 panics in a call of 0 frames" {
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var s = sw.init(sw.Config { b: 5 }, 8.0)
+  sw.process(inout s, sw.Params { a: 1 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "the one of block is u in the first call: a = 1 panics in a call of 0 frames"
+  assert a == [-1.0]
+}
+
+test "the one of init is u in the second call: b = 1 panics at init" {
+  var s = sw.init(sw.Config { b: 1 }, 8.0) //~ PANIC "the one of init is u in the second call: b = 1 panics at init"
+  sw.reset(inout s)
+}
+
+test "the middle one of block gives the one inside the stage of block: p = 1 panics in a call of 0 frames" {
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var s = nest.init(nest.Config { c: 5 }, 8.0)
+  nest.process(inout s, nest.Params { p: 1 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "the middle one of block gives the one inside the stage of block: p = 1 panics in a call of 0 frames"
+  assert a == [-1.0]
+}
+
+test "the middle one of init gives the one inside the stage of init: c = 1 panics at init" {
+  var s = nest.init(nest.Config { c: 1 }, 8.0) //~ PANIC "the middle one of init gives the one inside the stage of init: c = 1 panics at init"
+  nest.reset(inout s)
+}

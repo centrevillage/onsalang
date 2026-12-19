@@ -27,8 +27,9 @@ use super::expr::{Frame, Hoisted, Stop};
 use super::hoist::{pre, run_plan, source_clock};
 use super::host::FnHost;
 use super::rate::{Conds, Level, chain_of, components, derived, levels, on_tick, ring_clock, slow_ticks};
+use super::reread::Stages;
 use super::scalar::{Fault, PanicKind};
-use super::sema_view::{Body, Called, Stage, View, clock_stage, input_clock, inputs_at, output_stage};
+use super::sema_view::{Body, Called, Stage, View, clock_stage, input_clock, inputs_at, inputs_in, output_stage};
 use super::stage::{has_state, kids_in, seen_of, stage_of};
 use super::state::{InstState, Run};
 use super::value::Value;
@@ -36,7 +37,7 @@ use super::value::Value;
 /// When a value is made: once for good (a constant), at `init`, for each `process` call (`block`), for each tick of a ratio `2^r` of the `sample` of the
 /// body (`Tick(0)` is `sample`, `Tick(-2)` is `sample / 4`, §11.9). The order is that of §11.3 (a constant < `init` < `block` < `sample / N` <
 /// `sample` < `sample * N`): the order of the derive is that of the variants, and of `r`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Clock {
     Const,
     Init,
@@ -66,12 +67,14 @@ impl Clock {
 pub(super) struct Seen {
     pub stage: Clock,
     pub read: Option<Clock>,
+    /// An input that its call reads at a slower stage than it is declared at (S-1286, `reread::stages_of`).
+    pub rewritten: bool,
 }
 
 impl Seen {
     /// A name whose stage and clock are the same.
     pub(super) fn both(c: Clock) -> Seen {
-        Seen { stage: c, read: Some(c) }
+        Seen { stage: c, read: Some(c), rewritten: false }
     }
 
     /// The clock the name is read at; a derived clock is one the evaluator has not.
@@ -294,18 +297,25 @@ pub(super) struct Plan {
     pub(super) steps: Rc<[Step]>,
     pub(super) slow: Rc<[i32]>,
     pub(super) conds: Conds,
+    /// The stages of the inputs of each instance the body calls, by the head of the call (`reread::stages_of`, made by `rate::slow_ticks`).
+    pub(super) keys: Keys,
     /// The plans of the stages that walk the steps (`plan::stage_plan`), made when asked.
     pub(super) stages: super::plan::Stages,
 }
 
-/// The plans made so far for a tree of instances, one for each flow: the clocks of a body are the same at each call.
-pub(super) type Plans = Rc<RefCell<HashMap<DefId, Plan>>>;
+/// The plans made so far for a tree of instances, one for each flow and set of stages of its inputs (S-1286): the clocks of a body are the same at each call that gives its inputs the same stages.
+pub(super) type Plans = Rc<RefCell<HashMap<(DefId, Stages), Plan>>>;
+
+/// The stages of the inputs of the instances a body calls, by the head of the call.
+pub(super) type Keys = Rc<HashMap<ExprId, Stages>>;
 
 /// What an instance of a flow keeps between its entries, with no lifetime: one a flow calls is kept whole in the state of
 /// its caller (`InstState::children`), the outermost in an [`Instance`]; the entry `enter` is the same.
 #[derive(Debug)]
 pub struct Inst {
     pub(super) def: DefId,
+    /// The stages its caller reads its inputs in (S-1286): the key of its plan.
+    pub(super) stages: Stages,
     pub(super) steps: Rc<[Step]>,
     /// The ticks slower than `sample` that its stages are of (the larger N first).
     pub(super) slow: Rc<[i32]>,
@@ -359,7 +369,7 @@ impl PanicAt {
 pub fn stage_at(view: View, at: Span) -> Option<Stage> {
     let plans = Plans::default();
     view.flows().into_iter().find_map(|def| {
-        let (me, body, _) = Inst::plan(view, def, &plans).ok()?;
+        let (me, body, _) = Inst::plan(view, def, &Stages::default(), &plans).ok()?;
         let within = |e: ExprId| {
             let s = body.ast.expr(e).span;
             s.file == at.file && s.start <= at.start && at.end <= s.end
@@ -429,9 +439,14 @@ pub struct Instance<'a> {
 
 /// The inputs of `decl` at `stage` and the `names` given: an input left out, one added and one of another clock are
 /// internal errors (§11.6 decides the number), a call of 0 frames too.
-fn check<'n>(at: Span, decl: &FlowDef, stage: Stage, names: impl Iterator<Item = &'n str> + Clone) -> Result<(), Stop> {
+fn check<'n>(
+    at: Span,
+    (decl, stages): (&FlowDef, &[Option<Clock>]),
+    stage: Stage,
+    names: impl Iterator<Item = &'n str> + Clone,
+) -> Result<(), Stop> {
     let wrong = |what| Stop { fault: Fault::Internal(what), at };
-    let mine = inputs_at(decl, stage).map_err(|fault| Stop { fault, at })?;
+    let mine = inputs_in(decl, stages, stage).map_err(|fault| Stop { fault, at })?;
     if names.clone().count() != mine.len() {
         return Err(wrong("the inputs given are not the inputs of the clock"));
     }
@@ -444,14 +459,14 @@ fn check<'n>(at: Span, decl: &FlowDef, stage: Stage, names: impl Iterator<Item =
 /// The inputs of `decl` that are at `stage`, bound to their values in `given` by name (checked by [`check`]).
 fn give<V: std::borrow::Borrow<Value>>(
     f: &mut Frame,
-    decl: &FlowDef,
+    (decl, stages): (&FlowDef, &[Option<Clock>]),
     stage: Stage,
     given: &[(&str, V)],
 ) -> Result<(), Stop> {
     let at = f.body.ast.expr(decl.body).span;
-    check(at, decl, stage, given.iter().map(|(n, _)| *n))?;
+    check(at, (decl, stages), stage, given.iter().map(|(n, _)| *n))?;
     let wrong = |what| Stop { fault: Fault::Internal(what), at };
-    for i in inputs_at(decl, stage).map_err(|fault| Stop { fault, at })? {
+    for i in inputs_in(decl, stages, stage).map_err(|fault| Stop { fault, at })? {
         let (_, v) = given.iter().find(|(n, _)| *n == i.name).ok_or(wrong("an input that was not given"))?;
         f.locals.insert(f.body.input(&i.name).ok_or(wrong("an input with no local"))?, v.borrow().clone());
     }
@@ -498,7 +513,7 @@ pub(super) fn enter<V: std::borrow::Borrow<Value>>(
     at: Stage,
     given: &[(&str, V)],
 ) -> Result<(), Stop> {
-    give(f, decl, at, given)?;
+    give(f, (decl, &inst.stages), at, given)?;
     f.run.as_mut().iter_mut().for_each(|run| {
         run.stage = at;
         if matches!(at, Stage::Event(_)) {
@@ -561,31 +576,37 @@ pub(super) fn run_frame<V: std::borrow::Borrow<Value>>(
 }
 
 impl Inst {
-    /// The plan of the flow `def` (one for each flow in `plans`, made at the first instance).
-    pub(super) fn planned(view: View, def: DefId, plans: &Plans) -> Result<Plan, Stop> {
-        let known = plans.borrow().get(&def).cloned();
+    /// The plan of the flow `def` for the stages `stages` of its inputs (one for each in `plans`, made at the first instance).
+    pub(super) fn planned(view: View, def: DefId, stages: &Stages, plans: &Plans) -> Result<Plan, Stop> {
+        let known = plans.borrow().get(&(def, stages.clone())).cloned();
         if let Some(plan) = known {
             return Ok(plan);
         }
         let unavailable = |fault| Stop { fault, at: view.name_span(def) };
         let (body, decl) = (view.body(def).map_err(unavailable)?, view.flow(def).map_err(unavailable)?);
-        let steps = Inst::steps(&body, decl)?;
-        let (slow, conds) = slow_ticks(view, &body, &steps, plans)?;
-        let plan = Plan { slow, conds, steps, stages: Default::default() };
-        plans.borrow_mut().insert(def, plan.clone());
+        let steps = Inst::steps(&body, decl, stages)?;
+        let (slow, conds, keys) = slow_ticks(view, &body, &steps, plans)?;
+        let plan = Plan { slow, conds, keys, steps, stages: Default::default() };
+        plans.borrow_mut().insert((def, stages.clone()), plan.clone());
         Ok(plan)
     }
 
     /// The instance of the flow `def` with its body and declaration, and the plan of the flow.
-    pub(super) fn plan<'a>(view: View<'a>, def: DefId, plans: &Plans) -> Result<(Inst, Body<'a>, &'a FlowDef), Stop> {
+    pub(super) fn plan<'a>(
+        view: View<'a>,
+        def: DefId,
+        stages: &Stages,
+        plans: &Plans,
+    ) -> Result<(Inst, Body<'a>, &'a FlowDef), Stop> {
         let unavailable = |fault| Stop { fault, at: view.name_span(def) };
         let (body, decl) = (view.body(def).map_err(unavailable)?, view.flow(def).map_err(unavailable)?);
-        let Plan { steps, slow, .. } = Inst::planned(view, def, plans)?;
-        let levels =
-            levels(decl, &slow, &[], &|_| Err(Fault::Internal("a modifier of no chain"))).map_err(unavailable)?;
+        let Plan { steps, slow, .. } = Inst::planned(view, def, stages, plans)?;
+        let levels = levels(decl, (&slow, stages), &[], &|_| Err(Fault::Internal("a modifier of no chain")))
+            .map_err(unavailable)?;
         Ok((
             Inst {
                 def,
+                stages: stages.clone(),
                 steps,
                 slow,
                 bursts: vec![Vec::new(); levels.len()],
@@ -607,7 +628,7 @@ impl Inst {
 
     /// The clock of each `let` and of the output (§11.2), made once, the `let`s that others read before those that read them (`components`): one that no loop goes through has the clock its operands give,
     /// a loop the clock of what enters it from outside when that is a tick slower than `sample` (§11.3, `ring_clock`), the same for all its steps. The output of a tick that `sample_tick()` alone makes is made at that tick.
-    fn steps(body: &Body, decl: &FlowDef) -> Result<Rc<[Step]>, Stop> {
+    fn steps(body: &Body, decl: &FlowDef, stages: &[Option<Clock>]) -> Result<Rc<[Step]>, Stop> {
         let wrong = |e, what| Stop { fault: Fault::Internal(what), at: body.ast.expr(e).span };
         let at = |e| move |fault| Stop { fault, at: body.ast.expr(e).span };
         let ExprKind::Block(b) = &body.ast.expr(decl.body).kind else { return Err(wrong(decl.body, "a body")) };
@@ -622,9 +643,12 @@ impl Inst {
         let mut inputs = Known::new();
         for i in &decl.inputs {
             let n = inputs.len();
+            // S-1286: an input a call reads at a slower stage is made there and read at its declared clock.
+            let read = input_clock(decl, n).map_err(at(decl.body))?;
+            let stage = stages.get(n).copied().flatten();
             inputs.insert(
                 body.input(&i.name).ok_or(wrong(decl.body, "an input with no local"))?,
-                Seen::both(input_clock(decl, n).map_err(at(decl.body))?),
+                Seen { stage: stage.unwrap_or(read), read: Some(read), rewritten: stage.is_some() },
             );
         }
         let (mut known, mut seen) = (inputs.clone(), vec![None; lets.len()]);
@@ -693,7 +717,7 @@ impl Inst {
         let mut f = Frame::new(body);
         f.locals = std::mem::take(&mut self.locals);
         f.hoisted = std::mem::take(&mut self.hoisted);
-        f.run = Some(Run::new(std::mem::take(&mut self.state), ctx, used, plans));
+        f.run = Some(Run::new(std::mem::take(&mut self.state), ctx, used, (plans, self.stages.clone())));
         f.host = host;
         f
     }
@@ -721,7 +745,7 @@ impl<'a> Instance<'a> {
         'a: 'h,
     {
         let plans = Plans::default();
-        let (mut me, body, decl) = Inst::plan(view, def, &plans)?;
+        let (mut me, body, decl) = Inst::plan(view, def, &Stages::default(), &plans)?;
         let ctx = Ctx::at(sample_rate, 0);
         let mut f = me.frame(body, ctx, 0, plans.clone(), host);
         let done = enter(&mut f, &mut me, decl, Stage::Init, config);
@@ -779,7 +803,7 @@ impl<'a> Instance<'a> {
         }
         let mut f = self.me.frame(self.body, self.ctx, self.used, self.plans.clone(), host);
         let done = (|| {
-            check(at, decl, Stage::Sample, inputs.iter().map(|(n, _)| *n))?;
+            check(at, (decl, &[]), Stage::Sample, inputs.iter().map(|(n, _)| *n))?;
             stage = PanicAt::Start;
             if inputs.iter().any(|(_, column)| column.len() != frames) {
                 return Err(Stop { fault: Fault::Panic(PanicKind::Length), at });

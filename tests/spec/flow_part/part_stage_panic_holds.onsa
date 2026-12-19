@@ -1,0 +1,171 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.5", "§11.6", "§11.10", "§9.2", "§11.9"]
+
+// The tests that hold today and after the reading (the values, the panics that are at the same stage in both, and the shapes that the reading leaves alone). W10-11 U3t/t, S-1286 (spec §11.3: "巻き上げても値は変わらない。panic は、評価する段が動けば起きる。0 フレームの呼び出しと止まっている部品（§11.10）でも panic しうり、`init` の段の式の panic は `init` で起きる"; §11.10: "頭の引数と `block` の段は呼び出し側の
+// もので、止まっている間も評価する"; §11.5: "束縛を読む式は、他の式と同じく、その式の段で評価する"): the input of a part given a value of `block` is a value of `block` for the body, so `100 / n` of it is made in the `block` stage of `process`, in a call of 0 frames and in a part that is
+// stopped, and one given a constant, a value of `init` or the index of a `par~` is made at `init`. The same flow called with its own input at `sample` (`pa` below) panics at the frame. `100 / n` is the poison: it panics when n is 0. Each test has one call that panics, marked.
+
+flow pa(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / n)
+}
+
+flow pb(x: F32 at sample, m: I32 at block) -> F32 at sample {
+  let n = m at sample
+  x * F32.round_from(100 / n)
+}
+
+pub flow fa(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  pa~(x, n)
+}
+
+pub flow fb(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  pb~(x, n)
+}
+
+pub flow fw(x: F32 at sample, n: I32 at block, c: Bool at sample) -> F32 at sample {
+  pa~(x, n).when~(c)
+}
+
+flow leafn(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / (n - 1))
+}
+
+flow mt(x: F32 at sample, k: I32 at sample) -> F32 at sample {
+  match~ k {
+    n => x * F32.round_from(100 / (n - 1)) + prev~(x),
+  }
+}
+
+pub flow mt_part(x: F32 at sample, k: I32 at block) -> F32 at sample {
+  mt~(x, k)
+}
+
+flow pr(x: F32 at sample, u: I32 at sample, v: I32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / (u - 1)) + F32.round_from(v)
+}
+
+pub flow sw(x: F32 at sample, a: I32 at block, b: I32 at init) -> F32 at sample {
+  pr~(x, a, b) + pr~(x, b, a)
+}
+
+flow mid2(x: F32 at sample, h: I32 at sample) -> F32 at sample {
+  leafn~(x, h)
+}
+
+pub flow nest(x: F32 at sample, p: I32 at block, c: I32 at init) -> F32 at sample {
+  mid2~(x, p) + mid2~(x, c)
+}
+
+flow loopy(g: F32 at sample) -> F32 at sample {
+  let n = if~ g > 0.0 { prev~(^n) + 1.0 } else { 0.0 }
+  n
+}
+
+pub flow loop_flag(g: F32 at block) -> F32 at sample {
+  loopy~(g)
+}
+
+flow p7(x: F32 at sample, g: F32 at sample) -> F32 at sample {
+  prev~(x) * (g * 2.0)
+}
+
+pub flow rst(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  p7~(x, g)
+}
+
+test "the same when the part reads n as m at sample" {
+  let x: [F32; 0] = []
+  var a: [F32; 0] = []
+  var bad = fb.init(8.0)
+  fb.process(inout bad, fb.Params { n: 0 }, x, inout a) //~ PANIC "the same when the part reads n as m at sample"
+  assert a == []
+}
+
+test "values: x = 2 and n = 4 give 50 in the part and with its own input" {
+  let x: [F32; 1] = [2.0]
+  let n: [I32; 1] = [4]
+  var a: [F32; 1] = [-1.0]
+  var b: [F32; 1] = [-1.0]
+  var sa = fa.init(8.0)
+  var sb = pa.init(8.0)
+  fa.process(inout sa, fa.Params { n: 4 }, x, inout a)
+  pa.process(inout sb, pa.In { x: x, n: n }, inout b)
+  assert a == [50.0]
+  assert b == a
+}
+
+test "a part that is stopped gives its default, a part that runs the value" {
+  let x: [F32; 2] = [2.0, 3.0]
+  let off: [Bool; 2] = [false, false]
+  let on: [Bool; 2] = [true, true]
+  var a: [F32; 2] = [-1.0; 2]
+  var b: [F32; 2] = [-1.0; 2]
+  var sa = fw.init(8.0)
+  var sb = fw.init(8.0)
+  fw.process(inout sa, fw.Params { n: 5 }, fw.In { x: x, c: off }, inout a)
+  fw.process(inout sb, fw.Params { n: 5 }, fw.In { x: x, c: on }, inout b)
+  assert a == [0.0, 0.0]
+  assert b == [40.0, 60.0]
+}
+
+test "a match~ binding of a part given a value of block is a value of sample, as the object is decided at its declared clock: k = 1 does not panic in a call of 0 frames" {
+  // §11.3: "条件・対象・ガードは、下の条件が決まる段で数える" and the clock of the object is the one of its declaration, so the binding is of `sample` (the `let n = if~ …` of §11.5 is made at the clock of its condition).
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var ok = mt_part.init(8.0)
+  mt_part.process(inout ok, mt_part.Params { k: 2 }, x, inout a)
+  assert a == [200.0]
+  var none = mt_part.init(8.0)
+  mt_part.process(inout none, mt_part.Params { k: 1 }, x.slice(0, 0), inout a.slice(0, 0))
+  assert a == [200.0]
+}
+
+test "the same binding panics at the frame with k = 1" {
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var bad = mt_part.init(8.0)
+  mt_part.process(inout bad, mt_part.Params { k: 1 }, x, inout a) //~ PANIC "the same binding panics at the frame with k = 1"
+  assert a == [-1.0]
+}
+
+test "the same flow called twice with its arguments the other way round: each call has its stages, so the poison of the one of block panics at block and the one of init at init" {
+  // a = 3, b = 5, x = 2: pr(2, 3, 5) = 2 * 50 + 5 = 105 and pr(2, 5, 3) = 2 * 25 + 3 = 53.
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var s = sw.init(sw.Config { b: 5 }, 8.0)
+  sw.process(inout s, sw.Params { a: 3 }, x, inout a)
+  assert a == [158.0]
+}
+
+test "a part inside a part: the two calls of the middle one have each its own stage for the one inside" {
+  // p = 3, c = 5, x = 2: mid2(2, 3) = 2 * 50 = 100 and mid2(2, 5) = 2 * 25 = 50.
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var s = nest.init(nest.Config { c: 5 }, 8.0)
+  nest.process(inout s, nest.Params { p: 3 }, x, inout a)
+  assert a == [150.0]
+}
+
+test "a condition that reads only the input of a loop: the loop counts while g is positive and is 0 else" {
+  // g = 1 for 3 frames, 0 for 2, 1 for 3: 1 2 3, 0 0, then the delay holds 0 so it counts again from 1.
+  var a: [F32; 8] = [-1.0; 8]
+  var s = loop_flag.init(8.0)
+  loop_flag.process(inout s, loop_flag.Params { g: 1.0 }, inout a.slice(0, 3))
+  loop_flag.process(inout s, loop_flag.Params { g: 0.0 }, inout a.slice(3, 5))
+  loop_flag.process(inout s, loop_flag.Params { g: 1.0 }, inout a.slice(5, 8))
+  assert a == [1.0, 2.0, 3.0, 0.0, 0.0, 1.0, 2.0, 3.0]
+}
+
+test "reset puts the part back and the next call makes its block stage again: g = 5 after g = 10" {
+  let x: [F32; 3] = [1.0, 2.0, 3.0]
+  var a: [F32; 3] = [-1.0; 3]
+  var b: [F32; 3] = [-1.0; 3]
+  var s = rst.init(8.0)
+  rst.process(inout s, rst.Params { g: 10.0 }, x, inout a)
+  rst.reset(inout s)
+  rst.process(inout s, rst.Params { g: 5.0 }, x, inout b)
+  assert a == [0.0, 20.0, 40.0]
+  assert b == [0.0, 10.0, 20.0]
+}

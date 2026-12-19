@@ -11,7 +11,8 @@ use onsa_syntax::ast::{CallKind, ClockRatio, ExprId, ExprKind, PatId, RatioOp};
 
 use super::call::parts;
 use super::expr::{Frame, LIMITS, LOW_STACK, Stop};
-use super::flow::{Clock, Ctx, Inst, Known, Plans, Seen, Step, clock_of, join};
+use super::flow::{Clock, Ctx, Inst, Keys, Known, Plans, Seen, Step, clock_of, join};
+use super::reread::{Stages, reads_rewritten, stages_of};
 use super::scalar::Fault;
 use super::sema_view::{Body, Called, Stage, View, input_ratio, output_stage};
 use super::stage::{feedback, kids, stage_of};
@@ -285,7 +286,7 @@ pub(super) fn cond_tick(clock: Clock, out: i32, outside: &[Bound]) -> i32 {
 
 /// Does a boundary of `outside` gather a port at `k` (moved out by each, as an input of the head is)? §11.10: "境界の内に書いた修飾子の条件は、同じクロックの頭の入力と同じ時点の値を読む（`sample_tick()` の他に刻みの値もイベントの値も読まない条件は W の周期の値で（§11.4）、境界の刻みより速い周期の値は頭の入力と
 /// 同じに境界で集め、…）": the condition of a modifier is a port of its part where a boundary gathers it, else the caller reads it at its tick (`Guard::at`); a value of the parameter kinds (an `at` on one too, §11.3) is not a port.
-fn gathered(k: i32, outside: &[Bound]) -> bool {
+pub(super) fn gathered(k: i32, outside: &[Bound]) -> bool {
     outside.iter().scan(k, |k, b| Some((gathers(*k, b.ratio()), *k += b.ratio()).0)).any(|g| g)
 }
 
@@ -293,14 +294,20 @@ fn gathered(k: i32, outside: &[Bound]) -> bool {
 /// a modifier in the caller. The ports of each part (`ins`) are the inputs of the head, then one for the condition of each `when~` and `reset_if~` (innermost first, `gathered`): `None` where it has none, and in the parts inside it.
 pub(super) fn levels(
     decl: &FlowDef,
-    slow: &[i32],
+    (slow, stages): (&[i32], &[Option<Clock>]),
     bounds: &[Bound],
     clock: &dyn Fn(ExprId) -> Result<CondClock, Fault>,
 ) -> Result<Rc<[Level]>, Fault> {
     let m = out_ratio(decl)?;
     let head = Level {
         ratio: 0,
-        ins: decl.inputs.iter().map(input_ratio).collect(),
+        // An input that its call reads at a slower stage is no port of a tick (S-1286).
+        ins: decl
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(n, i)| input_ratio(i).filter(|_| stages.get(n).copied().flatten().is_none()))
+            .collect(),
         out: m,
         gathers: Vec::new(),
         deals: false,
@@ -424,15 +431,20 @@ pub(super) fn child_time(levels: &[Level], ctx: Ctx) -> Ctx {
 /// The ticks slower than `sample` that the stages of a body are of, in the order they run: the larger N (the slower tick) first (§11.9, S-1079): the clock of each step, the clocks of its parts,
 /// and the stage of the body of each instance it calls that is in this one (`caller_stage` of each of its slow ticks and of its `sample`, moved out of each boundary of the chain it is called by, `levels`).
 /// With them, the clock of the condition of each modifier of the body (`CondClock`, which `levels` reads).
-pub(super) fn slow_ticks(view: View, body: &Body, steps: &[Step], plans: &Plans) -> Result<(Rc<[i32]>, Conds), Stop> {
-    let (mut all, mut conds) = (BTreeSet::new(), HashMap::new());
+pub(super) fn slow_ticks(
+    view: View,
+    body: &Body,
+    steps: &[Step],
+    plans: &Plans,
+) -> Result<(Rc<[i32]>, Conds, Keys), Stop> {
+    let (mut all, mut conds, mut keys) = (BTreeSet::new(), HashMap::new(), HashMap::new());
     for s in steps {
         all.extend(Some(s.clock).into_iter().filter_map(slow));
-        visit(view, body, &s.known, s.init, s.init, plans, &mut (&mut all, &mut conds))?;
+        visit(view, body, &s.known, s.init, s.init, plans, &mut (&mut all, &mut conds, &mut keys))?;
     }
     let mut ticks: Vec<i32> = all.into_iter().collect();
     ticks.sort_by_key(|r| std::cmp::Reverse(n_of(*r)));
-    Ok((ticks.into(), Rc::new(conds)))
+    Ok((ticks.into(), Rc::new(conds), Rc::new(keys)))
 }
 
 /// The clock of the condition of each `.when~` and `.reset_if~` of a body, in the caller (`CondClock`), and of the delay at the head of a chain on one (its K).
@@ -586,7 +598,7 @@ fn visit(
     root: ExprId,
     e: ExprId,
     plans: &Plans,
-    out: &mut (&mut BTreeSet<i32>, &mut HashMap<ExprId, CondClock>),
+    out: &mut (&mut BTreeSet<i32>, &mut HashMap<ExprId, CondClock>, &mut HashMap<ExprId, Stages>),
 ) -> Result<(), Stop> {
     let at = body.ast.expr(e).span;
     let here = |fault| Stop { fault, at };
@@ -599,17 +611,25 @@ fn visit(
     let chain = chain_of(body, e).map_err(here)?;
     // The stages of an instance that is called here are stages of this one: those of the last part of its chain (`levels`; of the head alone for no modifier).
     let (call, bounds) = chain.as_ref().map_or((e, &[][..]), |c| (c.head, &c.bounds[..]));
-    let tick = |c| Ok(matches!(stage_of(body, known, root, c)?, Clock::Tick(_)));
-    let clock = |c| Ok(CondClock { clock: clock_of(body, known, root, c)?, tick: tick(c)? });
+    // S-1421 (2): a condition that reads an input read at a slower stage is a value of a tick if its declared clock is one (the boundary gathers it).
+    let clock = |c| {
+        let clock = clock_of(body, known, root, c)?;
+        let tick = matches!(stage_of(body, known, root, c)?, Clock::Tick(_))
+            || (matches!(clock, Clock::Tick(_)) && reads_rewritten(body, known, c));
+        Ok(CondClock { clock, tick })
+    };
     // The clock K of a delay a chain is on is kept with them (§11.10: its W).
     let delay = |c: &&Chain| matches!(body.called(c.head), Ok(Called::Builtin(FlowBuiltin::Delay(_))));
     for c in chain.iter().flat_map(Chain::conds).chain(chain.iter().filter(delay).map(|c| c.head)) {
         out.1.insert(c, clock(c).map_err(here)?);
     }
     if let Ok(Called::Flow(def)) = body.called(call) {
-        let body_ticks = Inst::planned(view, def, plans)?.slow;
-        let parts = levels(view.flow(def).map_err(here)?, &body_ticks, bounds, &clock).map_err(here)?;
+        let decl = view.flow(def).map_err(here)?;
+        let stages = stages_of(body, known, root, (decl, call, bounds)).map_err(here)?;
+        let body_ticks = Inst::planned(view, def, &stages, plans)?.slow;
+        let parts = levels(decl, (&body_ticks, &stages), bounds, &clock).map_err(here)?;
         out.0.extend(parts[parts.len() - 1].stages.iter().copied().filter(|s| *s < 0));
+        out.2.insert(call, stages);
     }
     // The arms of a `match` see their bindings with the clocks the object and the guards give them (§11.5): a condition of a modifier that reads one is of that clock (`stage::kids`).
     if matches!(body.ast.expr(e).kind, ExprKind::Match { .. }) {

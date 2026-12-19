@@ -465,5 +465,5 @@ pub(super) fn seen_of_in(
         Err(Fault::Unavailable(_)) => None,
         Err(fault) => return Err(fault),
     };
-    Ok(Seen { stage, read })
+    Ok(Seen { stage, read, rewritten: false })
 }

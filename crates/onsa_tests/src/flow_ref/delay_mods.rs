@@ -72,7 +72,8 @@ impl<'a> Frame<'a> {
         let at = self.body.ast.expr(head).span;
         let here = |fault| Stop { fault, at };
         let plans = self.run.as_ref().map(|r| r.plans.clone()).ok_or(here(Internal("no run")))?;
-        let conds = Inst::planned(self.body.view, self.body.def, &plans)?.conds;
+        let mine = self.run.as_ref().map(|r| r.stages.clone()).ok_or(here(Internal("no run")))?;
+        let conds = Inst::planned(self.body.view, self.body.def, &mine, &plans)?.conds;
         let clock = |c: ExprId| conds.get(&c).copied().ok_or(here(Internal("a condition of a modifier with no clock")));
         let own = clock(head)?.clock.rooted();
         let (k, event) = match own {

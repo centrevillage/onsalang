@@ -1,0 +1,133 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.3", "§11.9", "§11.10"]
+
+// W10-11 U3t/t, S-1286 (spec §11.3: "flow のインスタンスの呼び出しで、入力に渡した引数の式の全体の段（定数は `init` に数える）が、入力の宣言のクロックより遅い `init`・`block` なら、そのインスタンスの本体は、その入力を、その段の入力に
+// 宣言のクロックの `at` を付けて読んだものとして評価する"): the input of a part that is declared at a tick (`sample / 4`, `sample / 2`, `sample`) and is given a value of `block` or `init` is a value of that stage that the body reads at the clock of its declaration,
+// so what reads it at `sample` between two ticks has the value of the call (the one of the `block` stage of `process`), not the one the last tick read. What a tick reads (a delay at the clock of the input, a loop ticking with it) is the same value. Every run is 13 frames in
+// the calls of 5, 4 and 4 frames with the `block` input 1, 2, 3 (the cut at the frame 5 is inside the window of a tick): the ticks of `sample / 4` are at the frames 0, 4, 8, 12 and read 1, 1, 2, 3. Worked out by hand.
+
+flow keep4(x: F32 at (sample / 4)) -> F32 at sample {
+  x at sample
+}
+
+flow keep2(x: F32 at (sample / 2)) -> F32 at sample {
+  x at sample
+}
+
+flow keep1(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+flow lag4(x: F32 at (sample / 4)) -> F32 at (sample / 4) {
+  prev~(x, 100.0)
+}
+
+flow mid4(x: F32 at (sample / 4)) -> F32 at sample {
+  keep4~(x)
+}
+
+pub flow v4(p: F32 at block) -> F32 at sample {
+  keep4~(p)
+}
+
+pub flow v2(p: F32 at block) -> F32 at sample {
+  keep2~(p)
+}
+
+pub flow v1(p: F32 at block) -> F32 at sample {
+  keep1~(p)
+}
+
+pub flow twice4(p: F32 at block) -> F32 at sample {
+  keep4~(p * 2.0)
+}
+
+pub flow nested4(p: F32 at block) -> F32 at sample {
+  mid4~(p)
+}
+
+pub flow konst4() -> F32 at sample {
+  keep4~(3.0)
+}
+
+pub flow init4(c: F32 at init) -> F32 at sample {
+  keep4~(c)
+}
+
+pub flow lagged(p: F32 at block) -> F32 at sample {
+  lag4~(p) at sample
+}
+
+pub flow reset4(p: F32 at block, r: Bool at sample) -> F32 at sample {
+  keep4~(p).reset_if~(r)
+}
+
+test "an input of sample / 4 given block is the value of the call at every frame, and an input of sample / 2 and of sample too" {
+  var a: [F32; 13] = [-1.0; 13]
+  var b: [F32; 13] = [-1.0; 13]
+  var c: [F32; 13] = [-1.0; 13]
+  var s4 = v4.init(8.0)
+  var s2 = v2.init(8.0)
+  var s1 = v1.init(8.0)
+  v4.process(inout s4, v4.Params { p: 1.0 }, inout a.slice(0, 5))
+  v4.process(inout s4, v4.Params { p: 2.0 }, inout a.slice(5, 9))
+  v4.process(inout s4, v4.Params { p: 3.0 }, inout a.slice(9, 13))
+  v2.process(inout s2, v2.Params { p: 1.0 }, inout b.slice(0, 5))
+  v2.process(inout s2, v2.Params { p: 2.0 }, inout b.slice(5, 9))
+  v2.process(inout s2, v2.Params { p: 3.0 }, inout b.slice(9, 13))
+  v1.process(inout s1, v1.Params { p: 1.0 }, inout c.slice(0, 5))
+  v1.process(inout s1, v1.Params { p: 2.0 }, inout c.slice(5, 9))
+  v1.process(inout s1, v1.Params { p: 3.0 }, inout c.slice(9, 13))
+  assert a == [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
+  assert b == a
+  assert c == a
+}
+
+test "an expression of block, a value of init and a constant as the argument" {
+  var a: [F32; 13] = [-1.0; 13]
+  var s = twice4.init(8.0)
+  twice4.process(inout s, twice4.Params { p: 1.0 }, inout a.slice(0, 5))
+  twice4.process(inout s, twice4.Params { p: 2.0 }, inout a.slice(5, 9))
+  twice4.process(inout s, twice4.Params { p: 3.0 }, inout a.slice(9, 13))
+  assert a == [2.0, 2.0, 2.0, 2.0, 2.0, 4.0, 4.0, 4.0, 4.0, 6.0, 6.0, 6.0, 6.0]
+  var k: [F32; 13] = [-1.0; 13]
+  var sk = konst4.init(8.0)
+  konst4.process(inout sk, inout k)
+  assert k == [3.0; 13]
+  var i: [F32; 13] = [-1.0; 13]
+  var si = init4.init(init4.Config { c: 7.0 }, 8.0)
+  init4.process(inout si, inout i)
+  assert i == [7.0; 13]
+}
+
+test "a part that gives the input to a part of its own passes the stage on" {
+  var a: [F32; 13] = [-1.0; 13]
+  var s = nested4.init(8.0)
+  nested4.process(inout s, nested4.Params { p: 1.0 }, inout a.slice(0, 5))
+  nested4.process(inout s, nested4.Params { p: 2.0 }, inout a.slice(5, 9))
+  nested4.process(inout s, nested4.Params { p: 3.0 }, inout a.slice(9, 13))
+  assert a == [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
+}
+
+test "what a tick reads is the value of the call at the tick: a delay at the clock of the input is the same" {
+  // x at the ticks 0, 4, 8, 12 is 1, 1, 2, 3, so the delay gives 100, 1, 1, 2 at them.
+  var a: [F32; 13] = [-1.0; 13]
+  var s = lagged.init(8.0)
+  lagged.process(inout s, lagged.Params { p: 1.0 }, inout a.slice(0, 5))
+  lagged.process(inout s, lagged.Params { p: 2.0 }, inout a.slice(5, 9))
+  lagged.process(inout s, lagged.Params { p: 3.0 }, inout a.slice(9, 13))
+  assert a == [100.0, 100.0, 100.0, 100.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0]
+}
+
+test "a reset_if~ outside the part does not touch the value of block that the input is: no default is read until the next tick" {
+  // §11.10: "パラメータの種類の値（`block` の入力の写しと巻き上げのフィールド）には触れない". The resets at the frames 2 and 7 are inside the windows of the ticks 0 and 4.
+  let r: [Bool; 13] = [false, false, true, false, false, false, false, true, false, false, false, false, false]
+  var a: [F32; 13] = [-1.0; 13]
+  var s = reset4.init(8.0)
+  reset4.process(inout s, reset4.Params { p: 1.0 }, r.slice(0, 5), inout a.slice(0, 5))
+  reset4.process(inout s, reset4.Params { p: 2.0 }, r.slice(5, 9), inout a.slice(5, 9))
+  reset4.process(inout s, reset4.Params { p: 3.0 }, r.slice(9, 13), inout a.slice(9, 13))
+  assert a == [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
+}

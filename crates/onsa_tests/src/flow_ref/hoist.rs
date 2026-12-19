@@ -292,7 +292,8 @@ pub(super) fn run_plan(
 ) -> Result<(), Stop> {
     let stop = |fault| Stop { fault, at: f.body.ast.expr(top).span };
     let plans = f.run.as_ref().map(|r| r.plans.clone()).ok_or(stop(Fault::Internal("no run")))?;
-    let stages = Inst::planned(f.body.view, f.body.def, &plans)?.stages;
+    let mine = f.run.as_ref().map(|r| r.stages.clone()).ok_or(stop(Fault::Internal("no run")))?;
+    let stages = Inst::planned(f.body.view, f.body.def, &mine, &plans)?.stages;
     let plan = stage_plan(&stages, (&f.body, known), (root, top), (here, source)).map_err(stop)?;
     f.items(&plan, (root, here), None, &plan.items)
 }
