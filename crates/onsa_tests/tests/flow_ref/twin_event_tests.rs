@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::twin_event::{Ran, cover, covers, make, run};
-use super::twin_tests::heavy_seeds;
+use super::twin_tests::{heavy_inputs, heavy_seeds};
 
 /// The seeds of the gate: chosen again when a change of the generator moves what they make and `COVER` breaks.
 const GATE: [u64; 53] = [
@@ -57,7 +57,7 @@ fn the_twins_of_the_gate_seeds_agree_in_the_interpreter() {
 #[test]
 #[ignore = "heavy: the gate item `heavy` runs it"]
 fn heavy_event_twins_on_the_evaluator() {
-    println!("{:?}", check(&heavy_seeds(300)));
+    println!("{:?}", check(&heavy_inputs(heavy_seeds(300))));
 }
 
 #[test]

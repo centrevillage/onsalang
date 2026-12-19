@@ -2,7 +2,7 @@
 
 The history, `target/gate/history.jsonl` of each tree: one JSON line per gate run in a git tree
 (`repo.tree_kind`; in the main tree not `--quick`, in a worktree every form): `time`, `commit` (the full SHA of HEAD), `dirty` (`git
-status --porcelain` shows something), `form` (`whole`, `stage-end W3`, `work W3-13`, `sweep 0/2`,
+status --porcelain` shows something), `form` (`whole`, `stage-end W3`, `work W3-13`, `sweep 0/4`,
 `only fuzz,static`, `quick`), `works`, `verdict`, `seconds` (the sum of the items, without the wait
 for the lock), `items` ({name: [status, seconds]}), `tree` (the git tree the items read,
 `repo.tree_hash`: the whole of a worktree, `narrowing.SWEPT` of the main tree; null when it changed
@@ -150,10 +150,10 @@ def _sweeps(rows, k):
     return out
 
 
-def fmt_passes(rows, name, k):
+def shard_passes(rows, name, cycle, k):
     """Newest clean PASS per shard, newest first. A failed diff could belong to any shard."""
     passed = {}
-    for shard, row in reversed(_sweeps(rows, k)):
+    for shard, row in reversed(_sweeps(rows, cycle)):
         items = row.get("items")
         status = items.get(name) if isinstance(items, dict) else None
         if not isinstance(status, list) or row.get("dirty"):
@@ -162,7 +162,7 @@ def fmt_passes(rows, name, k):
             break
         if status[:1] == ["PASS"] and isinstance(row.get("commit"), str) and row["commit"]:
             diff = row.get("fmt_diff")
-            for i in range(k) if isinstance(diff, list) and name in diff else (shard,):
+            for i in range(k) if isinstance(diff, list) and name in diff else (shard % k,):
                 passed.setdefault(i, row["commit"])
             if len(passed) == k:
                 return passed
@@ -176,7 +176,7 @@ def next_shard(rows, k):
 
 
 def sweep_line(root, rows, bad, k):
-    """`sweep: next 1/2 (0/2 last at 628f8ec, 3 commits ago; 1/2 never)`."""
+    """`sweep: next 1/4 (0/4 last at 628f8ec, 3 commits ago; 1/4 never; ...)`."""
     last = dict(_sweeps(rows, k))
     parts = []
     for i in range(k):

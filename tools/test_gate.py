@@ -367,17 +367,18 @@ class GateForms(GateRun):
                 self.assertEqual(self.saved, [self.root] if saves else [])
         h = git_in(self.root, "rev-parse", "HEAD").strip()[:7]
         out = self.run_main([], steps)[1]
-        self.assertIn(f"sweep: next 0/2 (0/2 last at {h}, 0 commits ago; 1/2 last at {h}, 0 commits ago)", out)
+        all_four = "; ".join(f"{i}/4 last at {h}, 0 commits ago" for i in range(4))
+        self.assertIn(f"sweep: next 0/4 ({all_four})", out)
         self.assertIn(f"  auto sweep: last PASS at {h} (0 commits ago)", out)
         (self.root / "crates").mkdir()
         writer = gate_steps.Step("w", (sys.executable, "-B", "-c", "open('crates/x.rs', 'w').write('x')"), static=True)
         out = self.run_main(["--sweep"], [writer])[1]
-        self.assertIn("tree changed during the run: the shard 0/2 is not counted", out)
-        self.assertEqual(gate_runs.next_shard(self.history(), 2), 0)
+        self.assertIn("tree changed during the run: the shard 0/4 is not counted", out)
+        self.assertEqual(gate_runs.next_shard(self.history(), 4), 0)
         self.run_main([], steps)  # crates/x.rs is untracked: a dirty whole run counts as none
         self.assertTrue(self.history()[-1]["dirty"])
         self.assertFalse(gate_runs.whole_run(self.history()[-1]))
-        self.assertEqual(gate_runs.next_shard(self.history(), 2), 0)
+        self.assertEqual(gate_runs.next_shard(self.history(), 4), 0)
 
     def test_a_commit_while_it_runs(self):
         """The row keeps the HEAD and the dirt of the start of the run, not a commit made meanwhile (X-1 U4)."""
@@ -434,36 +435,39 @@ class GateForms(GateRun):
         self.assertTrue(self.ran("test"))
 
     def test_fmt_between_shards(self):
-        steps = [fake("fuzz", narrows=gate_steps.FUZZ_TOOLS),
+        steps = [fake("fuzz", narrows=gate_steps.FUZZ_TOOLS, shards=2),
                  *(fake(n, narrows=gate_steps.FMT_TOOLS) for n in ("fmt-props", "fmt-cst"))]
 
         def sweep(i):
             self.forget()
             code, out = self.run_main(["--sweep"], steps)
             self.assertEqual(code, 0, out)
-            self.assertEqual(self.argv_of("fuzz"), ["--shard", f"{i}/2"])
-            self.assertIn(f"sweep: next {1 - i}/2", out)
+            self.assertEqual(self.argv_of("fuzz"), ["--shard", f"{i % 2}/2"])
+            self.assertIn(f"sweep: next {(i + 1) % 4}/4", out)
             return out
 
         first = git_in(self.root, "rev-parse", "HEAD").strip()
         sweep(0)  # no history
-        self.assertEqual(self.argv_of("fmt-props"), ["--shard", "0/2"])
-        path = next(p for i in range(100) if narrowing.in_shard(p := f"tests/spec/{i}.onsa", (0, 2)))
+        self.assertEqual(self.argv_of("fmt-props"), ["--shard", "0/4"])
+        path = next(p for i in range(100) if narrowing.in_shard(p := f"tests/spec/{i}.onsa", (0, 4)))
         self.repo.write(path, "new")
         git_in(self.root, "add", path)
         git_in(self.root, "commit", "-qm", "case of shard 0 after its PASS")
         sweep(1)  # only shard 0 passed, shard 1 does not see the new case
-        self.assertEqual(self.argv_of("fmt-cst"), ["--shard", "1/2"])
+        self.assertEqual(self.argv_of("fmt-cst"), ["--shard", "1/4"])
+        for i in (2, 3):
+            sweep(i)
+            self.assertEqual(self.argv_of("fmt-props"), ["--shard", f"{i}/4"])
         self.assertIn(first[:7], sweep(0))
         for name in ("fmt-props", "fmt-cst"):
             self.assertEqual(self.argv_of(name), ["--changed-since", first, "--code-cap", "0"])
             last = self.history()[-1]["commit"]
-            self.assertEqual(gate_runs.fmt_passes(self.history(), name, 2), {0: last, 1: last})
+            self.assertEqual(gate_runs.shard_passes(self.history(), name, 4, 4), dict.fromkeys(range(4), last))
         self.assertIn("SKIPPED fmt-props", sweep(1))
         self.assertFalse(self.ran("fmt-cst"))
         self.repo.write("crates/onsa_syntax/src/lib.rs", "changed")
-        sweep(0)
-        self.assertEqual(self.argv_of("fmt-props"), ["--shard", "0/2"])
+        sweep(2)
+        self.assertEqual(self.argv_of("fmt-props"), ["--shard", "2/4"])
 
     def test_fmt_needs_two_clean_passes_with_this_syntax(self):
         step = fake("fmt-props", narrows=gate_steps.FMT_TOOLS)
@@ -487,7 +491,7 @@ class GateForms(GateRun):
         # Reverting a change between passes can leave a path missing from the older diff.
         paths = [next(p for i in range(100) if narrowing.in_shard(p := f"tests/{i}.onsa", (s, 2))) for s in range(2)]
         check([a, b], [{paths[1]}, {paths[0]}])
-        self.assertEqual(gate_runs.fmt_passes([{**a, "form": "stage-end W3"}], step.name, 2), {0: "a", 1: "a"})
+        self.assertEqual(gate_runs.shard_passes([{**a, "form": "stage-end W3"}], step.name, 2, 2), {0: "a", 1: "a"})
 
     def test_the_work_check_narrows_the_heavy_items(self):
         steps = [fake("fz", narrows=("tools/fuzz.py", "tools/narrowing.py")), fake("st", touches=("tools/",)),
@@ -649,33 +653,73 @@ class GateForms(GateRun):
                 self.assertEqual(self.run_main(argv, steps)[0], 2)
                 self.assertEqual(list(self.root.glob("argv-*")), [])
 
+    def test_heavy_needs_both_passes(self):
+        step = next(s for s in gate_steps.STEPS if s.name == "heavy")
+        a, b = ({"form": f"sweep {i}/4", "commit": c, "items": {"heavy": ["PASS", 1]}}
+                for i, c in enumerate(("a", "b")))
+
+        def skipped(rows, paths=()):
+            form = gate.Form(sweep=(gate_runs.next_shard(rows, 4), 4))
+            with mock.patch.object(narrowing, "changed_paths", side_effect=lambda _, c: paths if c == "a" else []):
+                gate.read_since([step], form, self.root, rows)
+            return gate._skipped(step, None, form)
+
+        old = [{**r, "form": r["form"].replace("/4", "/2")} for r in (a, b)]
+        self.assertEqual(gate_runs.next_shard(old, 4), 0)
+        self.assertIsNone(skipped(old + [a]))
+        self.assertIsNone(skipped([a, dict(b, form="sweep 2/4")]))
+        self.assertIsNone(skipped([a, dict(b, dirty=True)]))
+        self.assertIsNone(skipped([a, b, dict(a, items={"heavy": ["FAIL", 1]})]))
+        self.assertIn("unchanged", skipped([dict(a, form="whole")]))
+        self.assertIn("unchanged", skipped([a, b], [p + "x.rs" for p in step.touches_except]))
+        for path in ("crates/onsa_driver/src/lib.rs", "std/a", "runtime/a", "tests/heavy/x", "Cargo.toml",
+                     "Cargo.lock", "rust-toolchain.toml", "tools/heavy.py"):
+            self.assertIsNone(skipped([a, b], [path]), path)
+
+    def test_four_sweeps_and_the_whole(self):
+        steps = [s for s in gate_steps.STEPS if s.name in ("heavy", "c-x86", "c-header-strict")]
+        for i in range(4):
+            form = gate.Form(sweep=(i, 4))
+            with mock.patch.object(gate.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+                results = gate.run_steps(steps, {}, form=form, out=io.StringIO())
+            self.assertEqual([r.step.name for r in results if not r.skipped],
+                             ["heavy", ("c-x86", "c-header-strict")[i % 2]])
+            self.assertEqual(run.call_args_list[0].kwargs["env"]["ONSA_HEAVY_SHARD"], f"{i % 2}/2")
+        for form in (gate.Form(), gate.Form(stage_end="W3")):
+            with mock.patch.dict(os.environ, ONSA_HEAVY_SHARD="0/2"), mock.patch.object(gate.subprocess, "run") as run:
+                gate.run_steps(steps, {}, form=form, out=io.StringIO())
+                self.assertEqual(run.call_count, 3)
+                self.assertNotIn("ONSA_HEAVY_SHARD", run.call_args_list[0].kwargs["env"])
+
     def test_the_sweep(self):
         steps = [fake("sv", sweep=True, sweep_only=True), fake("plain"), fake("b", static=True),
-                 fake("fz", narrows=("tools/fuzz.py",)), fake("st", touches=("tools/",), sweep=True)]  # fmt: skip
+                 fake("fz", narrows=("tools/fuzz.py",), shards=2), fake("st", touches=("tools/",), sweep=True)]  # fmt: skip
         head = git_in(self.root, "rev-parse", "HEAD").strip()
         code, out = self.run_main(["--sweep"], steps)
-        self.assertEqual((code, out.splitlines()[-1]), (0, "gate (sweep 0/2): PASS"))
+        self.assertEqual((code, out.splitlines()[-1]), (0, "gate (sweep 0/4): PASS"))
         self.assertEqual(sorted(p.name for p in self.root.glob("argv-*")), ["argv-b", "argv-fz", "argv-st", "argv-sv"])
         self.assertLess(out.index("=== sv"), out.index("=== b"))
         self.assertEqual(self.argv_of("fz"), ["--shard", "0/2"])
         self.assertNotIn("plain", out)
-        self.assertIn(f"sweep: next 1/2 (0/2 last at {head[:7]}, 0 commits ago; 1/2 never)", out)
-        self.assertEqual(self.history()[-1]["form"], "sweep 0/2")
+        self.assertIn(f"sweep: next 1/4 (0/4 last at {head[:7]}, 0 commits ago; 1/4 never; 2/4 never; 3/4 never)", out)
+        self.assertEqual(self.history()[-1]["form"], "sweep 0/4")
         self.run_main(["--sweep"], steps)
         self.assertEqual(self.argv_of("fz"), ["--shard", "1/2"])
         git_in(self.root, "commit", "-q", "--allow-empty", "-m", "next")
         with open(self.root / gate_runs.HISTORY, "a") as f:
             f.write("not json\n")
-        code, out = self.run_main(["--sweep"], [fake("fz", 1, narrows=("tools/fuzz.py",))])
-        self.assertEqual((code, out.splitlines()[-1]), (1, "gate (sweep 0/2): FAIL (fz)"))
-        self.assertIn(f"sweep: next 1/2 (0/2 last at", out)
-        self.assertIn(f"1/2 last at {head[:7]}, 1 commit ago); 1 unreadable line", out)
+        code, out = self.run_main(["--sweep"], [fake("fz", 1, narrows=("tools/fuzz.py",), shards=2)])
+        self.assertEqual((code, out.splitlines()[-1]), (1, "gate (sweep 2/4): FAIL (fz)"))
+        self.assertIn(f"sweep: next 3/4 (0/4 last at", out)
+        self.assertIn(f"1/4 last at {head[:7]}, 1 commit ago; 2/4 last at", out)
+        self.assertIn("0 commits ago; 3/4 never); 1 unreadable line", out)
         self.run_main(["--sweep"], steps)  # a failed sweep counts: the next shard
         self.assertEqual(self.argv_of("fz"), ["--shard", "1/2"])
+        self.assertEqual(gate_runs.next_shard(self.history(), 4), 0)
         # another K starts again
         with mock.patch.object(gate_steps, "SHARDS", 3):
             self.run_main(["--sweep"], steps)
-            self.assertEqual(self.argv_of("fz"), ["--shard", "0/3"])
+            self.assertEqual(self.argv_of("fz"), ["--shard", "0/2"])
         # alone, and in the main tree only
         for argv in (["--sweep", "--work", "W3-07"], ["--sweep", "--quick"], ["--sweep", "--only", "b"]):
             self.assertEqual(self.run_main(argv, steps)[0], 2)

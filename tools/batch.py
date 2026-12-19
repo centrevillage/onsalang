@@ -98,13 +98,15 @@ class Pool:
         self.lock = threading.Lock()
         self.idle = []
         self.deaths = 0
+        self.shared_deaths = None  # fmt workers share the limit; the parent reports the total
         self.failures = []
 
     def run(self, words, files):
         """The `Result` of the command of `words` (a tuple) on `files` (pairs of a name, the path the command shows,
         and the bytes)."""
         with self.lock:
-            served = self.serve is not None and self.deaths <= self.max_deaths
+            deaths = self.deaths if self.shared_deaths is None else self.shared_deaths.value
+            served = self.serve is not None and deaths <= self.max_deaths
             server = self.idle.pop() if served and self.idle else None
         if not served:
             return self.alone(words, files)
@@ -119,7 +121,11 @@ class Pool:
             return result
         result = self.alone(words, files)
         with self.lock:
-            self.deaths += 1
+            if self.shared_deaths is None:
+                self.deaths += 1
+            else:
+                with self.shared_deaths.get_lock():
+                    self.shared_deaths.value += 1
             if not self.crashed(words, result):
                 self.failures.append(f"the server of onsa_cases ended ({why}) on {' '.join(words)} of "
                                      f"{', '.join(name for name, _ in files)}, where the command does not crash")

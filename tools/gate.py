@@ -29,17 +29,19 @@ summary. Exit 0 if every item passes, 1 if one fails, 2 on a usage error.
                 gate's verdict (rules/process.md 8.3 8).
 --sweep         the main tree only: saves the base binaries, runs the static
                 items, the self-test (unless `tools/` is as at its last clean PASS)
-                and the next shard of the heavy items (the history, `gate_runs`).
-                A fmt item takes only changed sources once every shard passed
-                with this syntax. Its last line is `gate (sweep k/K): ...`.
+                and the next of four sweeps. Each runs a quarter of fmt-props and
+                fmt-cst, half of fuzz and of the flow_ref inputs of heavy, and
+                alternates c-x86 with c-header-strict. Heavy skips after both
+                shards pass with its inputs unchanged. A fmt item takes only
+                changed sources once all four shards passed with this syntax.
+                Its last line is `gate (sweep k/4): ...`.
 --only NAMES    runs the items named (`a,b`; `static`: the static items) as the
                 other options would; the last line is `gate (only): ...`.
 --save-base     the main tree only: copies the binaries of HEAD to
                 `target/base/` (`gate_runs.save_base`); takes no lock.
 
-The work check and the sweep warn, right before the last line, when the items
-took longer than `gate_steps.BUDGET_WORK` / `BUDGET_SWEEP` seconds (the wait for
-the lock does not count); the warning does not fail. A run in the main tree adds
+The work check and the sweep warn right before the last line when the items
+take over `gate_steps.BUDGET_WORK` / `BUDGET_SWEEP` seconds, excluding the wait for the lock. The warning does not fail. A run in the main tree adds
 a line to `target/gate/history.jsonl` and shows the shards of the sweep; a run in
 a worktree adds one to its own (`--quick` too), with the git tree it checked, for
 `tools/work.py patch` to tell whether the parent need run it again (X-1 U3).
@@ -222,7 +224,10 @@ def run_steps(steps, listed, stage_end=None, cwd=ROOT, out=sys.stdout, works=(),
         print(f"\n=== {step.name}: {' '.join(argv)}", file=out, flush=True)
         t0 = time.monotonic()
         try:
-            code = subprocess.run(argv, cwd=cwd, env=_env()).returncode
+            env = _env()
+            if step.shard_env and form.sweep:
+                env[step.shard_env] = _shard(step, form)
+            code = subprocess.run(argv, cwd=cwd, env=env).returncode
         except OSError as e:
             print(f"cannot run: {e}", file=out, flush=True)
             code = 127
@@ -244,25 +249,32 @@ def syntax_changed(paths):
                for p in paths)
 
 
+def _shard(step, form):
+    number, cycle = form.sweep
+    k = step.shards or cycle
+    return f"{number % k}/{k}"
+
+
 def _narrowing(step, form):
     """The options of a heavy item in this form, and the note of how it runs."""
     if step.picks and form.work:  # the self-tests the diff reads (S2), all when it is not known
         return (["--changed-since", "auto"], "the self-tests the diff reads") if form.changed is not None else \
             ([], "all: the diff is not known")
     if step.touches and form.sweep is not None:
-        return [], form.since.get(step.name, (None, None, ""))[2]
+        note = form.since.get(step.name, (None, None, ""))[2]
+        return [], f"shard {_shard(step, form)}" if step.shards else note
     if not step.narrows:
         return [], ""
     if step.narrows == gate_steps.FMT_TOOLS:
         if step.name in form.fmt_base:
             base = form.fmt_base[step.name]
             return ["--changed-since", base, "--code-cap", "0"], (
-                f"the diff alone: the syntax side unchanged since both shards passed (from {base[:narrowing.SHORT]})")
+                f"the diff alone: the syntax side unchanged since all shards passed (from {base[:narrowing.SHORT]})")
         if form.work and form.base and form.changed is not None and not syntax_changed(form.changed):
             return ["--changed-since", "auto", "--code-cap", "0"], (
                 f"the diff and tests/spec/fmt: the syntax side unchanged since {form.base[:narrowing.SHORT]}")
     if form.sweep is not None:
-        return ["--shard", f"{form.sweep[0]}/{form.sweep[1]}"], f"shard {form.sweep[0]}/{form.sweep[1]}"
+        return ["--shard", _shard(step, form)], f"shard {_shard(step, form)}"
     if not form.work:
         return [], ""
     if form.changed is None:
@@ -286,6 +298,10 @@ def _skipped(step, entry, form, named=None):
     if step.touches and form.work and named is None and form.changed is not None and _untouched(step, form.changed):
         return f"the diff does not touch {_places(step)}"
     if form.sweep is not None:
+        pair = gate_steps.ALTERNATE
+        chosen = pair[form.sweep[0] % len(pair)]
+        if step.name in pair and step.name != chosen:
+            return f"alternates with {chosen}"
         return form.since.get(step.name, (None, None, None))[1]
     return None
 
@@ -302,10 +318,11 @@ def _places(step):
 
 def _fmt_since(steps, form, root, rows):
     """Find a single diff covering the outstanding sources of all shards of each fmt item."""
-    k = form.sweep[1]
+    cycle = form.sweep[1]
     diffs = {}
     for step in (s for s in steps if s.narrows == gate_steps.FMT_TOOLS):
-        passed = gate_runs.fmt_passes(rows, step.name, k)
+        k = step.shards or cycle
+        passed = gate_runs.shard_passes(rows, step.name, cycle, k)
         if not passed:
             continue
         try:
@@ -317,7 +334,7 @@ def _fmt_since(steps, form, root, rows):
         if any(syntax_changed(diffs[c]) for c in passed.values()):
             continue
         # Prefer the latest diff covering every shard's unverified paths. Usually the older
-        # PASS covers both. A revert can leave neither diff sufficient: keep the shard then.
+        # PASS covers all. A revert can leave no diff sufficient: keep the shard then.
         needed = {p for i, c in passed.items() for p in diffs[c]
                   if p.endswith(".onsa") and narrowing.in_shard(p, (i, k))}
         if not needed:
@@ -331,12 +348,21 @@ def _fmt_since(steps, form, root, rows):
 
 
 def read_since(steps, form, root, rows):
-    """Narrow the fmt items in a sweep. Each item with `touches` is skipped when its last clean run
-    (`gate_runs.last_ran`) passed and its places have not changed since that commit (X-1 (1))."""
+    """Narrow fmt and skip unchanged items since the last clean PASS of each shard."""
     if form.sweep is None:
         return
     _fmt_since(steps, form, root, rows)
     for step in (s for s in steps if s.touches):
+        if step.shards:
+            passed = gate_runs.shard_passes(rows, step.name, form.sweep[1], step.shards)
+            commits = dict.fromkeys(passed.values())
+            try:
+                if commits and all(_untouched(step, narrowing.changed_paths(root, c)) for c in commits):
+                    at = ", ".join(c[:narrowing.SHORT] for c in commits)
+                    form.since[step.name] = (None, f"inputs unchanged since all shards passed at {at}", "")
+            except narrowing.NarrowError:
+                continue  # cannot establish that the item may be skipped
+            continue
         row = gate_runs.last_ran(rows, step.name)
         if row is None:
             form.since[step.name] = (None, None, "ran: no clean run of it in the history")
@@ -405,7 +431,7 @@ def hash_seed():
 
 # The variables of development that narrow or change a check (`crates/onsa_tests/tests/precision.rs`; the seeds of the
 # twins of `crates/onsa_tests/tests/flow_ref/`): not passed to the items.
-DEV_ENV = ("ONSA_PRECISION_SOURCE", "ONSA_PRECISION_ONLY", "ONSA_FLOW_GEN")
+DEV_ENV = ("ONSA_PRECISION_SOURCE", "ONSA_PRECISION_ONLY", "ONSA_FLOW_GEN", "ONSA_HEAVY_SHARD")
 
 
 def _env():
@@ -464,10 +490,14 @@ def time_warning(results, form):
     return f"warning: {what} took {total:.0f}s, {total - budget:.0f}s over its {budget}s; the longest: {longest}"
 
 
-EPILOG = """\
+EPILOG = f"""\
 examples:
   tools/gate.sh --work X-1/U3     the work check of the unit U3 of X-1, before its report
   tools/gate.sh --quick           in the middle of a work (not the verdict)
+A sweep warns over {gate_steps.BUDGET_SWEEP} seconds. In {gate_steps.SHARDS} sweeps, fmt-props and fmt-cst run four shards each,
+fuzz and the generated flow_ref inputs of heavy run two each, and c-x86 alternates with
+c-header-strict. After every shard passes, fmt checks only changed sources if the syntax side
+is unchanged, and heavy skips if its inputs are unchanged. Whole runs and --stage-end do not split.
 A worktree keeps its runs in its target/gate/history.jsonl: `tools/work.py patch` reads the last
 work check there and says whether the parent need run it again.
 In the main tree, the summary shows `fuzz new: …` (the inputs in target/fuzz/new/ that tests/fuzz/
@@ -548,7 +578,7 @@ def main(argv=None, steps=None, root=ROOT, out=sys.stdout):
                          "or a unit of an item of issues/X/ (X-3/U1); may repeat. Also runs the items listed "
                          "whole until a W ID given")  # fmt: skip
     ap.add_argument("--quick", action="store_true", help="leave out the slow items (not the gate's verdict)")
-    ap.add_argument("--sweep", action="store_true", help="the main tree only: the static items and the next shard")
+    ap.add_argument("--sweep", action="store_true", help="the main tree only: the static items and the next of four sweeps")
     ap.add_argument("--only", metavar="NAMES", help=f"run only these items (a,b; {STATIC}: the static items)")
     ap.add_argument("--save-base", action="store_true", help="the main tree only: keep the binaries of HEAD")
     ap.add_argument("--golden", action="store_true", help=argparse.SUPPRESS)

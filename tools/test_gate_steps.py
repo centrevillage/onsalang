@@ -83,19 +83,27 @@ class RealSteps(unittest.TestCase):
             for p in s.narrows:
                 self.assertTrue((gate.TOOLS / Path(p).relative_to("tools")).is_file(), p)
         self.assertEqual({s.name: s.touches for s in steps if s.touches},
-                         {"heavy": ("crates/", "tests/heavy/"), "gate-selftest": ("tools/",)})
+                         {"heavy": ("crates/", "std/", "runtime/", "tests/", "Cargo.toml", "Cargo.lock",
+                                    "rust-toolchain.toml", "tools/heavy.py"), "gate-selftest": ("tools/",)})
         # the self-test is not run by a diff of the table of the allowed names alone (X-1 U10)
         self.assertEqual({s.name: s.touches_except for s in steps if s.touches_except},
-                         {"gate-selftest": ("tools/builtin_names.toml",)})  # fmt: skip
+                         {"heavy": ("crates/onsa_lsp/", "crates/onsa_web/", "crates/onsa_backend_js/",
+                                    "crates/onsa_backend_wasm/"),
+                          "gate-selftest": ("tools/builtin_names.toml",)})  # fmt: skip
+        # every shard of an item comes in a cycle of the sweeps, as often as the others
+        for k in [len(gate_steps.ALTERNATE), *(s.shards for s in steps if s.shards)]:
+            self.assertEqual(gate_steps.SHARDS % k, 0)
         for s in steps:
             for p in s.touches_except:
+                if not p.startswith("tools/"):
+                    continue
                 self.assertTrue((gate.TOOLS / Path(p).relative_to("tools")).is_file(), p)
         self.assertEqual([s.name for s in steps if s.parent], ["docs-due", "gap-marks"])
         # the documents changed after the last docs check (X-9 U1): `--stage-end` makes it fail
         due = next(s for s in steps if s.name == "docs-due")
         self.assertEqual(due.argv[-2:], (str(gate_steps.TOOLS / "docs.py"), "due"))
         self.assertTrue(due.stage_args and not due.pendable and not due.slow)
-        sweep = [s.name for s in steps if gate._in_form(s, gate.Form(sweep=(0, 2)), None)]
+        sweep = [s.name for s in steps if gate._in_form(s, gate.Form(sweep=(0, 4)), None)]
         self.assertEqual(sweep[0], "save-base")
         self.assertEqual(sorted(sweep), sorted(["save-base", "heavy", "gate-selftest", "fuzz", "fmt-props", "fmt-cst"]
                                                + [c for c in self.c_items() if c != "c-clang"] + ["vectors-c"]

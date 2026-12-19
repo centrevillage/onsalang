@@ -10,7 +10,7 @@
 
 use super::twin::{Family, run};
 use super::twin_reset::{chains, exotic_count, make, make_exotic};
-use super::twin_tests::{check, heavy_seeds};
+use super::twin_tests::{check, heavy_inputs, heavy_seeds};
 use super::twin_when_tests::{analysis, assert_covered, assert_held, interpreter_failures, shown};
 
 const RESET: Family = ("reset_twins", make);
@@ -68,12 +68,12 @@ fn a_mutant_of_each_twin_is_caught_by_its_asserts_in_the_interpreter() {
     assert_held(make_exotic, &EXOTIC_GATE, true);
 }
 
-/// Every chain of up to `len` modifiers over the heads: the checker passes (and lowers) every one, a `reset_if~` with an `.up~` and
+/// Every given chain of modifiers over the heads: the checker passes (and lowers) every one, a `reset_if~` with an `.up~` and
 /// then a `.down~` outside it and a `when~` of a burst with an `.up~` outside it too (they were E0200 before U3a). How many
 /// there are, and what is wrong.
-fn matrix(len: usize) -> (usize, Vec<String>) {
+fn matrix(inputs: Vec<(String, String)>) -> (usize, Vec<String>) {
     let (mut made, mut wrong) = (0, Vec::new());
-    for (what, src) in chains(len) {
+    for (what, src) in inputs {
         match analysis(&src) {
             Ok(()) => made += 1,
             Err(e) => wrong.push(format!("{what}: {}", e.lines().next().unwrap_or_default())),
@@ -84,7 +84,7 @@ fn matrix(len: usize) -> (usize, Vec<String>) {
 
 #[test]
 fn the_checker_passes_every_chain_of_up_to_three_modifiers_the_forms_that_u2b_stopped_too() {
-    let (made, wrong) = matrix(3);
+    let (made, wrong) = matrix(chains(3));
     assert!(wrong.is_empty() && made > 260, "{made} made: {}", wrong.join("\n"));
 }
 
@@ -137,8 +137,13 @@ fn heavy_reset_exotic_in_the_interpreter() {
 #[test]
 #[ignore = "heavy: the gate item `heavy` runs it"]
 fn heavy_the_checker_passes_every_chain_of_up_to_four_modifiers() {
-    let (made, wrong) = matrix(4);
-    assert!(wrong.is_empty() && made > 1100, "{made} made: {:?}", &wrong[..wrong.len().min(5)]);
+    let all = chains(4);
+    assert!(all.len() > 1100, "{} chains", all.len());
+    let inputs = heavy_inputs(all);
+    let expected = inputs.len();
+    let (made, wrong) = matrix(inputs);
+    assert!(wrong.is_empty() && made > 0, "{made} made: {:?}", &wrong[..wrong.len().min(5)]);
+    assert_eq!(made, expected);
 }
 
 #[test]

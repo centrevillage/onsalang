@@ -49,9 +49,9 @@ if os.path.exists("target/meanwhile"):
     import after_commit
     after_commit.on_commit(root)
 code = int(open("target/gate-code").read()) if os.path.exists("target/gate-code") else 0
-shard = gate_runs.next_shard(gate_runs.read_history(root)[0], 2)
+shard = gate_runs.next_shard(gate_runs.read_history(root)[0], 4)
 verdict = "FAIL" if code else "PASS"
-gate_runs.record(root, f"sweep {shard}/2", [], {"fuzz": [verdict, 0.1]}, verdict, 0.1)
+gate_runs.record(root, f"sweep {shard}/4", [], {"fuzz": [verdict, 0.1]}, verdict, 0.1)
 sys.exit(code)
 """
 
@@ -118,7 +118,7 @@ class AutoSweep(unittest.TestCase):
         return p.read_text().split() if p.exists() else []
 
     def line(self):
-        return gate_runs.auto_line(self.root, gate_runs.read_history(self.root)[0], 2)
+        return gate_runs.auto_line(self.root, gate_runs.read_history(self.root)[0], 4)
 
     def test_on_commit(self):
         self.commit("docs/e.md")  # documents only: nothing
@@ -259,13 +259,13 @@ class AutoSweep(unittest.TestCase):
         gate_runs.write_json(self.root, "state", {"time": time.time(), "state": "done", "commit": h, "code": 2, "out": "o"})
         self.assertEqual(self.line(), f"auto sweep: gate exit 2 at {h[:7]} (o); no sweep yet")
         # a failure stays until its shard passes
-        gate_runs.record(self.root, "sweep 0/2", [], {"fuzz": ["FAIL", 1.0], "a": ["PASS", 1.0]}, "FAIL", 1.0)
-        gate_runs.record(self.root, "sweep 1/2", [], {"fuzz": ["PASS", 1.0]}, "PASS", 1.0)
+        gate_runs.record(self.root, "sweep 0/4", [], {"fuzz": ["FAIL", 1.0], "a": ["PASS", 1.0]}, "FAIL", 1.0)
+        gate_runs.record(self.root, "sweep 1/4", [], {"fuzz": ["PASS", 1.0]}, "PASS", 1.0)
         self.assertTrue(self.line().endswith(f"FAILED at {h[:7]}: fuzz (no output kept)"), self.line())
         self.write(f"target/gate/auto/runs/20261018-000000-{h[:7]}.out")
         self.assertTrue(self.line().endswith(f"(target/gate/auto/runs/20261018-000000-{h[:7]}.out)".replace(
             "target", str(self.root / "target"), 1)), self.line())  # fmt: skip
-        gate_runs.record(self.root, "sweep 0/2", [], {"fuzz": ["PASS", 1.0]}, "PASS", 1.0)
+        gate_runs.record(self.root, "sweep 0/4", [], {"fuzz": ["PASS", 1.0]}, "PASS", 1.0)
         self.assertTrue(self.line().endswith(f"last PASS at {h[:7]} (0 commits ago)"), self.line())
 
     def test_work_commit(self):
@@ -410,7 +410,7 @@ class AutoSweep(unittest.TestCase):
                      "commits start it: tools/work.py commit (the main tree; --no-sweep: the base binaries alone)",
                      "save-base exit N at <commit> the base binaries were not saved",
                      "right after --now it says so too", "the inputs the fuzzing made small, in target/fuzz/new/",
-                     "until the class is in tests/fuzz/allowed.toml or in an R", "it can take 2 sweeps",
+                     "until the class is in tests/fuzz/allowed.toml or in an R", "it can take 4 sweeps",
                      "--wait wait for the sweep of the last commit", "--max S with --wait", "default 3600 s) for the sweep",
                      "later commits of the documents alone do not move it", "Exit 0: it passed; 1: it failed",
                      "3: it does not come", "example: python3 -B tools/after_commit.py --now "

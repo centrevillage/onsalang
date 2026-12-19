@@ -128,7 +128,7 @@ which formats with the function of `onsa fmt` and ends as it does, but
 writes no file: `onsa fmt p` would replace the file and sync it to the disk
 (`spec/tools.md` §3.6) for nearly every input (X-1 U12). Every command gets
 its inputs as texts, asked of `onsa_cases --serve` (`tools/batch.py`: one
-process per thread, no file written, W4-18 U10c); an input whose server
+server per worker process, no file written, W4-18 U10c); an input whose server
 ends runs alone, in files under the work directory.
 
 The perturbations come from a generator seeded with the version, the path,
@@ -159,12 +159,13 @@ the compiler or the list of cases cannot be had).
 import argparse
 import difflib
 import functools
+import multiprocessing
 import os
 import re
 import shutil
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1308,6 +1309,54 @@ def sources(root, cmd):
     return out
 
 
+def _init_worker(deaths, continuing_symbols, symbols, files, index):
+    global _DEATHS, _CONTINUING, _LONG, _FILES, _INDEX
+    _FILES, _INDEX = files, index
+    _DEATHS, _CONTINUING, _LONG = deaths, continuing_symbols, symbols
+
+
+def _part(argv, tmp, fmt_argv, args):
+    onsa = Onsa(argv, tmp / str(os.getpid()), fmt_argv)
+    onsa.pool.shared_deaths = _DEATHS
+    results, failed_at = [], []
+    try:
+        while True:
+            with _INDEX.get_lock():
+                i = _INDEX.value
+                _INDEX.value += 1
+            if i >= len(_FILES):
+                break
+            results.append((i, _one_source(onsa, _FILES[i], *args)))
+            failed_at.extend([i] * (len(onsa.pool.failures) - len(failed_at)))
+    finally:
+        errors = onsa.close()
+    return results, list(zip(failed_at, errors, strict=True))
+
+
+def _one_source(onsa, src, deadline, per_kind, version, prop):
+    if time.monotonic() > deadline:
+        return None
+    name = Path(src.path).name
+    inputs = inputs_of(src.path, src.text, per_kind, version)
+    fails, base = check_input(onsa, "0", name, src.path, *inputs[0], None, prop)
+    if base is None and prop != "cst":
+        if fails:  # it failed inside
+            return ("ran", fails, 1)
+        if src.unread_ok:
+            return ("skipped", [], 0)
+        why = ("fmt does not read it, and it is not a pending test case, a negative example of a "
+               "syntax code or of mode none")
+        return ("ran", [Failure("unread", src.path, "source", why, src.text)], 1)
+    ran = 1
+    for k, (label, kind, p) in enumerate(inputs[1:], 1):
+        if time.monotonic() > deadline:
+            return None
+        f, _ = check_input(onsa, str(k), name, src.path, label, kind, p, base, prop)
+        fails += f
+        ran += 1
+    return ("ran", fails, ran)
+
+
 def run(root, argv, prop, per_kind, version, jobs, cases_cmd, fmt_argv, out=print, target_dir=None,
         time_budget=TIME_BUDGET, minimize=False, show=20, verbose=False, selection=None, sweep_diff=False):
     """The gate item. `argv` runs the compiler, `fmt_argv` `onsa_cases` (`--serve`, `--fmt`); `selection`
@@ -1346,31 +1395,24 @@ def run(root, argv, prop, per_kind, version, jobs, cases_cmd, fmt_argv, out=prin
         out(f"fmt-props: cannot read the symbols of the lexer: {e}")
         return 2
 
-    def one_source(src):
-        if time.monotonic() > deadline:
-            return None
-        name = Path(src.path).name
-        inputs = inputs_of(src.path, src.text, per_kind, version)
-        fails, base = check_input(onsa, "0", name, src.path, *inputs[0], None, prop)
-        if base is None and prop != "cst":
-            if fails:  # it failed inside
-                return ("ran", fails, 1)
-            if src.unread_ok:
-                return ("skipped", [], 0)
-            why = ("fmt does not read it, and it is not a pending test case, a negative example of a "
-                   "syntax code or of mode none")
-            return ("ran", [Failure("unread", src.path, "source", why, src.text)], 1)
-        ran = 1
-        for k, (label, kind, p) in enumerate(inputs[1:], 1):
-            if time.monotonic() > deadline:
-                return None
-            f, _ = check_input(onsa, str(k), name, src.path, label, kind, p, base, prop)
-            fails += f
-            ran += 1
-        return ("ran", fails, ran)
-
-    with ThreadPoolExecutor(jobs) as ex:
-        results = list(ex.map(one_source, files))
+    args = (deadline, per_kind, version, prop)
+    if jobs == 1 or len(files) < 2:
+        results = [_one_source(onsa, src, *args) for src in files]
+    else:
+        jobs = min(jobs, len(files))
+        deaths = multiprocessing.Value("i", 0)
+        init = (deaths, continuing(), long_symbols(), files, multiprocessing.Value("i", 0))
+        # Workers take the next source as they finish. Restore source order for both kinds of failure.
+        results, server_errors = [None] * len(files), []
+        with ProcessPoolExecutor(jobs, initializer=_init_worker, initargs=init) as ex:
+            parts = [ex.submit(_part, argv, tmp, fmt_argv, args) for _ in range(jobs)]
+            for part in parts:
+                indexed, errors = part.result()
+                for i, result in indexed:
+                    results[i] = result
+                server_errors.extend(errors)
+        onsa.pool.failures = [e for _, e in sorted(server_errors, key=lambda pair: pair[0])]
+        onsa.pool.deaths = deaths.value  # close reports the total once, including any later shrink
 
     problems = []
     skipped = [f"{s.path} ({s.unread_ok})" for s, r in zip(files, results) if r and r[0] == "skipped"]

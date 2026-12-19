@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use onsa_driver::{Loaded, PackageInput, TestOptions, TestRun, analyze_loaded, lower_core, run_tests};
 
 use super::twin::{Family, Maker, run};
-use super::twin_tests::{check, heavy_seeds};
+use super::twin_tests::{check, heavy_inputs, heavy_seeds};
 use super::twin_when::{chains, delay_count, exotic_count, make, make_delay, make_exotic};
 
 const WHEN: Family = ("when_twins", make);
@@ -85,7 +85,9 @@ pub fn analysis(src: &str) -> Result<(), String> {
 /// The seeds of a family run in the interpreter alone: the number of tests that ran, and a message for each seed that is wrong
 /// (the program does not run; or, for a mutant (`rot`), no assert fails, and otherwise one does).
 pub fn interpreter_failures(make: Maker, seeds: impl IntoIterator<Item = u64>, rot: bool) -> (usize, Vec<String>) {
-    let parts = super::twin::in_parts(seeds.into_iter().collect(), |part| interpreter_part(make, part, rot));
+    let seeds = seeds.into_iter().collect();
+    let seeds = if rot { seeds } else { heavy_inputs(seeds) };
+    let parts = super::twin::in_parts(seeds, |part| interpreter_part(make, part, rot));
     parts.into_iter().fold((0, Vec::new()), |(ran, mut bad), (r, b)| {
         bad.extend(b);
         (ran + r, bad)
@@ -235,7 +237,9 @@ fn heavy_when_exotic_in_the_interpreter() {
 fn heavy_the_checker_passes_every_chain_in_range_of_up_to_five_modifiers() {
     let mut wrong = Vec::new();
     for cond in ["sig", "ci"] {
-        for (what, src, form) in chains(5, cond) {
+        let inputs = heavy_inputs(chains(5, cond));
+        assert!(!inputs.is_empty());
+        for (what, src, form) in inputs {
             if let Err(e) = analysis(&src) {
                 wrong.push(format!("{what} ({form:?}): {}", e.lines().next().unwrap_or_default()));
             }

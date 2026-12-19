@@ -37,10 +37,11 @@ The forms of a run (X-1; `tools/gate.py` builds the arguments):
   (the self-test: `tools/` other than SELFTEST_UNREAD, the data it does not read), and
   passes `--changed-since auto` to an item with `picks` (the self-tests the diff reads);
 - the sweep (`--sweep`, the main tree only) runs `save-base`, the `static` items,
-  the next of the SHARDS shards of the items with `narrows` (`--shard k/K`), and the
-  items with `sweep`, but an item with `touches` only when its places changed since its
-  last clean PASS in the history (`gate.read_since`). Once both shards of a fmt item
-  passed with this syntax, it takes only the changed sources. Fuzz keeps the shard;
+  the items with `narrows` and those with `sweep`. In a cycle of SHARDS sweeps the
+  number modulo each item's shard count picks its shard (fmt 4, fuzz and heavy 2)
+  and alternates c-x86 with c-header-strict. Once all shards of a fmt item passed
+  with this syntax it takes only changed sources. An item with `touches` runs
+  unless its places are unchanged since every shard's last clean PASS (`gate.read_since`);
 - `--only NAMES` runs the items named (`static`: the static items) in the form of
   the other options.
 The work check warns past BUDGET_WORK seconds, a sweep past BUDGET_SWEEP. The
@@ -58,9 +59,10 @@ import repo
 TOOLS = Path(__file__).resolve().parent
 PY = (sys.executable, "-B")
 SAMPLE = 0.1  # the fraction of the sample of the work check (X-1 M-1)
-SHARDS = 2  # the shards of the sweep, K (M-2): one sweep within BUDGET_SWEEP
+SHARDS = 4  # sweeps in a cycle
+ALTERNATE = ("c-x86", "c-header-strict")
 BUDGET_WORK = 300  # seconds of the items of a work check before the warning (M-8)
-BUDGET_SWEEP = 600  # seconds of the items of a sweep before the warning
+BUDGET_SWEEP = 300  # seconds of the items of a sweep before the warning
 BASES_KEPT = 8  # the base binaries kept in target/base (M-3; 8 for the narrowed fuzzing of the worktrees, X-1 U4)
 # The size of the main tree's `target/debug` past which a run of the main tree warns: cargo keeps the
 # outputs of the builds before (about 5 times a build from nothing, 1.6 GB on 2026-10-16).
@@ -104,6 +106,8 @@ class Step:
     stage_end_only: bool = False  # runs only at a stage end (`--stage-end`)
     not_in_work: bool = False  # a work check leaves it out: the sweeps after a commit, a stage end and `--only` run it
     narrows: tuple = ()  # its tools: narrowed in a work check, a shard in a sweep (X-1)
+    shards: int = 0  # a shorter cycle for this item (0 uses the sweep cycle)
+    shard_env: str = ""  # the variable that gives the item its shard in a sweep
     touches: tuple = ()  # a work check runs it only when the diff touches one of these
     touches_except: tuple = ()  # the places in `touches` that do not count
     picks: bool = False  # a work check passes it `--changed-since auto` (it picks what the diff reads)
@@ -122,10 +126,14 @@ STEPS = [
     Step("test", ("cargo", "test", "--workspace", "--no-fail-fast")),
     # X-24: the tests and the cases too slow for every run, the ignored tests named `heavy_…`. The sweeps run them when
     # what they try changed; a work check leaves them out (190th session: the work check was past its budget, X-20).
-    Step("heavy", ("cargo", "test", "--workspace", "--no-fail-fast", "--", "--ignored", "heavy_"),
-         slow=True, touches=("crates/", "tests/heavy/"), sweep=True, not_in_work=True),
+    Step("heavy", (*PY, str(TOOLS / "heavy.py")), slow=True, sweep=True, not_in_work=True, shards=2,
+         shard_env="ONSA_HEAVY_SHARD",
+         touches=("crates/", "std/", "runtime/", "tests/", "Cargo.toml", "Cargo.lock",
+                  "rust-toolchain.toml", "tools/heavy.py"),
+         touches_except=("crates/onsa_lsp/", "crates/onsa_web/", "crates/onsa_backend_js/",
+                         "crates/onsa_backend_wasm/")),
     # The compiler does not fail inside on mutated inputs (Q-06, W1-04).
-    Step("fuzz", (*PY, str(TOOLS / "fuzz.py")), slow=True, narrows=FUZZ_TOOLS),
+    Step("fuzz", (*PY, str(TOOLS / "fuzz.py")), slow=True, narrows=FUZZ_TOOLS, shards=2),
     # The mutants that nest thousands deep (S-183, W3-14), with the replay: heavy on the machine
     # (1 to 2.5 minutes on 10 cores), so only at a stage end (W3-03, 2026-10-08).
     Step("fuzz-deep", (*PY, str(TOOLS / "fuzz.py"), "--deep"), slow=True, stage_end_only=True),

@@ -26,6 +26,7 @@ const MATCH: Family = ("match_twins", twin_match::make);
 /// The seeds run, and what they came to: nothing is run without a failure, and what the generator made is all evaluated,
 /// printed and run again (the numbers of the evaluator and of the interpreter are the same, and are not 0).
 pub fn check(seeds: Vec<u64>, family: Family) -> Stats {
+    let seeds = heavy_inputs(seeds);
     assert!(!seeds.is_empty(), "no seed was run");
     let (s, bad) = run(seeds.clone(), family, false);
     assert!(bad.is_empty(), "{}", bad.join("\n\n"));
@@ -61,6 +62,17 @@ fn a_twin_that_selects_the_next_branch_is_caught_in_every_seed_of_the_gate() {
     let (s, bad) = run(GATE.to_vec(), IF, true);
     let caught = bad.iter().filter(|m| m.contains("does not hold")).count();
     assert_eq!((s.programs, caught), (GATE.len(), GATE.len()), "{bad:?}");
+}
+
+/// Set only for the ignored flow_ref tests of a sweep. Split before counting
+/// the programs. Tests of a mutation rate or of coverage keep the whole set.
+pub fn heavy_inputs<T>(inputs: Vec<T>) -> Vec<T> {
+    let Ok(shard) = std::env::var("ONSA_HEAVY_SHARD") else { return inputs };
+    let (i, k) = shard.split_once('/').expect("ONSA_HEAVY_SHARD is i/k");
+    let i: usize = i.parse().expect("a shard number");
+    let k: usize = k.parse().expect("a shard count");
+    assert!(i < k);
+    inputs.into_iter().skip(i).step_by(k).collect()
 }
 
 /// The seeds of `heavy_`: `ONSA_FLOW_GEN=<lo>..<hi>` runs a range again (what a failure tells how to).
@@ -203,7 +215,8 @@ fn the_panic_seeds_of_the_gate_hold_every_form_of_the_table_of_what_is_covered()
 #[test]
 #[ignore = "heavy: the gate item `heavy` runs it"]
 fn heavy_panic_stages() {
-    println!("{:?}", pan_check(pan_progs(heavy_seeds(150).into_iter().filter(|s| !PAN_ORDER.contains(s)).collect())));
+    let seeds = heavy_seeds(150).into_iter().filter(|s| !PAN_ORDER.contains(s)).collect();
+    println!("{:?}", pan_check(pan_progs(heavy_inputs(seeds))));
 }
 
 #[test]

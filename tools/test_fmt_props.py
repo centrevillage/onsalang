@@ -120,15 +120,15 @@ class FmtProps(TempRepo):
         self.argv = [sys.executable, "-B", str(self.fake)]
         fmt_props.load_symbols(self.repo.root, self.cases_cmd([]))
 
-    def go(self, prop="core", per_kind=1, cases=None, minimize=False):
+    def go(self, prop="core", per_kind=1, cases=None, minimize=False, jobs=2, **options):
         """Run the item over `tests/spec/a.onsa` (or `cases`: [(path, mode, syntax_errors)])."""
         cases = cases or [("tests/spec/a.onsa", "check", False)]
         listed = [{"path": p, "kind": "file", "mode": m, "files": [{"path": p, "syntax_errors": s}]}
                   for p, m, s in cases]
         cmd = self.cases_cmd(listed)
         lines = []
-        code = fmt_props.run(self.repo.root, self.argv, prop, per_kind, "t", 2, cmd, self.argv, out=lines.append,
-                             minimize=minimize)
+        code = fmt_props.run(self.repo.root, self.argv, prop, per_kind, "t", jobs, cmd, self.argv, out=lines.append,
+                             minimize=minimize, **options)
         return code, "\n".join(lines)
 
     def gaps(self, text):
@@ -338,6 +338,42 @@ class FmtProps(TempRepo):
             problems = fmt_props.comment_problems(body(before), body(after))
             self.assertEqual(len(problems), 1, problems)
             self.assertIn(want, problems[0])
+
+    def test_processes_keep_the_order_and_failures(self):
+        cases = [(f"tests/spec/{i}.onsa", "check", False) for i in (3, 1, 2)]
+        for path, _, _ in cases:
+            self.repo.write(path, "fn f() {  } // NOT_IDEMPOTENT\n")
+
+        def result(jobs):
+            code, text = self.go(cases=cases, jobs=jobs)
+            self.assertEqual(code, 1, text)
+            self.assertIn("FAIL idempotence", text)
+            return re.sub(r"; [0-9.]+ s\n", "\n", text)
+
+        self.assertEqual(result(2), result(1))
+
+    def test_processes_share_the_time_budget(self):
+        cases = [(f"tests/spec/{i}.onsa", "check", False) for i in range(3)]
+        for path, _, _ in cases:
+            self.repo.write(path, "fn f() {}\n")
+        code, text = self.go(cases=cases, time_budget=0.000001)
+        self.assertEqual(code, 1, text)
+        self.assertIn("ran out: 3 of 3 sources did not run", text)
+        self.assertIn("FAIL no source ran", text)
+
+    def test_processes_count_dead_servers_together(self):
+        self.fake.write_text('import sys\nif "--serve" in sys.argv: sys.exit(2)\n' + FAKE_FMT)
+        cases = [(f"tests/spec/{i}.onsa", "check", False) for i in range(10)]
+        for path, _, _ in cases:
+            self.repo.write(path, "fn f() {}\n")
+        code, text = self.go("cst", per_kind=0, cases=cases)
+        self.assertEqual(code, 1, text)
+        self.assertRegex(text, r"FAIL onsa_cases --serve ended (9|10) times")
+        self.assertEqual(text.count("the server of onsa_cases ended"), 9 + ("ended 10 times" in text))
+
+        paths = re.findall(r"on dump --cst of 0/a/(\d+)\.onsa", text)
+        self.assertEqual(len(paths), text.count("the server of onsa_cases ended"))
+        self.assertEqual(paths, sorted(paths))
 
     def test_run(self):
         self.repo.write("tests/spec/a.onsa", "fn f() {\n  let x = g(a, b) // c\n  x\n}\n")
