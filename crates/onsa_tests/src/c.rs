@@ -471,8 +471,15 @@ pub fn require_x86_64() -> Result<(), String> {
     }
 }
 
-pub const SANITIZE: &[&str] =
-    &["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g", "-O1"];
+/// The lines of a report need the line tables alone: with `-g`, clang takes a
+/// minute for the 254 nested checked additions of `expr_forms_c` (R-625).
+pub const SANITIZE: &[&str] = &[
+    "-fsanitize=address,undefined",
+    "-fno-sanitize-recover=all",
+    "-fno-omit-frame-pointer",
+    "-gline-tables-only",
+    "-O1",
+];
 
 const HEADER_C11: &[&str] = &["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-fsyntax-only"];
 const HEADER_C99: &[&str] = &["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-fsyntax-only"];
