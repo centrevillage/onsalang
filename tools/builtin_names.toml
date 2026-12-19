@@ -304,6 +304,8 @@
 "events" = { count = 1, note = "生成する C のホストの入力列の変数名（§14.2）" }
 
 [same_spelling."crates/onsa_tests/src/conformance.rs"]
+"event" = { count = 1, note = "イベント値の型を示すエラーメッセージの語（W10-07）" }
+"frames" = { count = 1, note = "比較用の C の変数名（分けた呼び出しのフレーム数、§11.6）" }
 "mem" = { count = 1, note = "生成する driver の C の変数名（状態の記憶域）" }
 
 [same_spelling."crates/onsa_tests/src/deep_forms.rs"]

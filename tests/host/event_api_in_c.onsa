@@ -15,6 +15,7 @@
 //
 // [test]
 // spec = ["§11.6", "§11.9", "§11.11", "§14.2", "§9.2"]
+// conformance = true
 //
 // # W10-07 U3b/t, S-570, S-1408: _process takes events and events_len after params (§14.2); one stage for each event in the order of the list, a call split at k gives the one call (§11.6, §11.11). By hand; the interpreter runs the same flows in tests/spec/flow_semantics/events_run_input.onsa.
 // # gain: g is 0.0 before the first event; the events of one call; a call with no events (events NULL, events_len 0) keeps the value; a second init starts again; the call split at 4 gives the output of one call of 8 (the events at pos >= 4 move to pos - 4)

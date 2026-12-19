@@ -17,8 +17,10 @@
 //! int  <f>(<args>, [T* out]);
 //! ```
 
+use std::fmt::Write as _;
+
 use onsa_backend_c::{ApiField, FlowApi, FnApi, IoArg, IoShape};
-use onsa_core::export::{ApiName::*, FnCArg, name};
+use onsa_core::export::{ApiName::*, FnCArg, event_macro, name};
 
 /// What this version of the API cannot express: a failure of the run that
 /// waits for the work that changes the API (not an error of the case).
@@ -77,6 +79,54 @@ pub fn reset(api: &FlowApi, s: &str) -> String {
     format!("{}({s});", name(&api.symbol, Reset))
 }
 
+/// The tagged input array. Only the payloads come from stdin (none for unit).
+pub fn events<'a>(
+    d: &mut String,
+    api: &FlowApi,
+    es: impl ExactSizeIterator<Item = (u32, &'a str, bool)>,
+) -> &'static str {
+    if es.len() == 0 {
+        return "NULL";
+    }
+    let _ = writeln!(d, "    static {} events[{}];", name(&api.symbol, Event), es.len());
+    for (i, (pos, input, payload)) in es.enumerate() {
+        let id = event_macro(&api.symbol, input);
+        let _ = writeln!(d, "    events[{i}].pos = {pos}u; events[{i}].input = {id};");
+        if payload {
+            let x = format!("events[{i}].v.{input}");
+            let _ = writeln!(d, "    onsa_driver_need(&{x}, sizeof {x});");
+        }
+    }
+    "events"
+}
+
+/// The guard belongs to the driver, outside the capacity advertised to C (§14.2).
+/// With a capacity of 0 the list has no storage: `data` is NULL (S-1410).
+pub fn events_out(d: &mut String, api: &FlowApi, cap: &str) {
+    let _ = writeln!(d, "    {} events_out = {{ NULL, {cap}, UINT32_MAX }};", name(&api.symbol, EventsOut));
+    let _ = writeln!(
+        d,
+        "    enum {{ guard_count = 16 }};
+    void *events_mem = calloc((size_t)events_out.cap + guard_count, sizeof *events_out.data);
+    if (!events_mem) _Exit({});
+    if (events_out.cap) events_out.data = events_mem;
+    unsigned char guard[guard_count * sizeof *events_out.data];
+    memset(guard, 0xA5, sizeof guard);
+    void *tail = (unsigned char*)events_mem + (size_t)events_out.cap * sizeof *events_out.data;
+    memcpy(tail, guard, sizeof guard);",
+        crate::c::SETUP_EXIT
+    );
+}
+
+pub fn check_events_out(d: &mut String) {
+    d.push_str(
+        "    if (memcmp(tail, guard, sizeof guard)) {
+        fprintf(stderr, \"events_out: wrote outside cap\\n\");
+        _Exit(EXIT_FAILURE);
+    }\n",
+    );
+}
+
 /// The expression of a `process` call (its status, an `int`). `io` gives the
 /// C expression of each `sample` input and output ([`FlowApi::process_args`]):
 /// a pointer (`const T*` / `T*`), an array of channel pointers for `[Span[T]; N]`,
@@ -85,7 +135,7 @@ pub fn process(
     api: &FlowApi,
     s: &str,
     params: &str,
-    events_len: Option<usize>,
+    events: Option<(&str, String)>,
     io: &dyn Fn(&IoArg) -> Option<String>,
     frames: &str,
 ) -> String {
@@ -93,9 +143,9 @@ pub fn process(
     if api.params_fields.is_some() {
         args.push(params.to_string());
     }
-    if let Some(n) = events_len {
-        args.push(if n == 0 { "NULL".into() } else { "events".into() });
-        args.push(format!("{n}u"));
+    if let Some((ptr, len)) = events {
+        args.push(ptr.into());
+        args.push(len);
     }
     let argument = |shape: &IoShape| {
         let (c_type, fields) = match shape {

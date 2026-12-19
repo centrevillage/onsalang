@@ -15,6 +15,7 @@
 //
 // [test]
 // spec = ["§11.6", "§11.9", "§11.11", "§14.2", "§9.2"]
+// conformance = true
 //
 // # W10-07 U3b/t, S-571, S-572, S-1408: the events of an output are in a list of the host, <p>_events_out (data, cap, len), with the bound A * frames + events_len (§14.2); a call that returns 1 has len 0 (§9.2); the scalar types of the boundary and () (§11.11). By hand; events_run_output.onsa and events_run_input.onsa run the same flows in the interpreter.
 // # output at sample: the bound A * frames + events_len = 4 is the default cap; a larger cap is as good; no event is len 0; a call of 0 frames is len 0 (input NULL, the events_out pointer still given)
