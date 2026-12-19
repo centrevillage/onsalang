@@ -522,7 +522,10 @@ mod tests {
         let a = analyze_loaded(&mut loaded).unwrap();
         let m = lower_evaluated(&a, Purpose::Check).unwrap();
         let ps = &m.flows[0].params;
-        let info = |i: usize| params::info(&m, ps[i].2.as_ref().unwrap());
+        let info = |i: usize| {
+            let Some(params::BlockMeta::Param(p)) = &ps[i].2 else { panic!() };
+            params::info(&m, p)
+        };
         for (index, value) in
             [Int(-5), Int(2), Float(0.5), Float(-0.0), Float(1.0000000000000002), Bool(true)].into_iter().enumerate()
         {

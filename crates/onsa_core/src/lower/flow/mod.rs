@@ -13,7 +13,7 @@
 //! | `process(inout s, [p], [input], inout output)` | none of a port of a derived clock; `input` and `output` one `Span` (planar `[Span; N]`) or the `In` and `Out` of more (§11.6); length check, `ctl` once, per sample: the time `t = s._tick` (and `t_hi`), the slower ticks due ([`phases::drive`]), read all inputs, `tick`, the time advanced ([`phases::advance`]), write all outputs |
 //! | `process_inplace(inout s, [p], inout output)` | `process` with the input made of the signals of `output` (they pair up) |
 //! | `render` | `init`, `Buf.zeroed` outputs, one `process`, `Rendered` (interpreter only, D-08) |
-//! | `params_default() -> Params` | the `@param` defaults, of the C API alone (§11.6, S-625) |
+//! | `params_default() -> Params` | the `@param` and `@host` defaults, of the C API alone (§11.6, S-625) |
 //!
 //! The functions not of §11.6 are named `<flow>.__<name>` ([`generated_name`]).
 //!
@@ -73,7 +73,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use onsa_diag::Span;
 use onsa_sema::DefId;
 use onsa_sema::clock::{Clock, ClockStage, Ratio};
-use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy};
+use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy, InputMeta};
 use onsa_sema::flow::{Counter, EventFrom, FieldInit};
 use onsa_sema::flow::{
     Feed, Field, FieldOf, FlowInfo, InitArg, Kept, NodeId, Op, Out, Owner, Part, PlanKind, PlanNode, Port, Read, To,
@@ -88,6 +88,7 @@ use super::build::{
 };
 use super::{GenericArg, Lowerer, R, Stop, core_mode, internal, stopped};
 use crate::ir::*;
+use crate::params::{BlockMeta, Params};
 use crate::prim::Prim;
 
 mod boundary;
@@ -232,8 +233,8 @@ impl FlowFns {
     }
 }
 
-/// A `block` input of a flow: its name, its Core type and its `@param` values (§11.7).
-pub type BlockParam = (String, CTy, Option<crate::params::Params>);
+/// A `block` input of a flow: its name, its Core type and its input metadata (§11.7).
+pub type BlockParam = (String, CTy, Option<BlockMeta<Params>>);
 /// A `Sig` input of a flow: its name and its Core type.
 pub type SigInput = (String, CTy);
 
@@ -262,7 +263,7 @@ pub struct FlowMeta {
     /// The input (if any) and output views of `process` (§11.6).
     pub process_views: Option<(Option<ProcessView>, ProcessView)>,
     pub out_is_struct: bool,
-    /// `Ctl` inputs with their `@param` metadata, in input order.
+    /// `block` inputs with their metadata, in input order.
     pub params: Vec<BlockParam>,
     /// `Sig` inputs: name and value type.
     pub sig_inputs: Vec<SigInput>,
@@ -642,8 +643,8 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
     let mut fns = flow_fns(lw, &shape, info, config_ty, &base)?;
     let (params, sig_inputs) = param_values(lw, &shape)?;
     // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).
-    let defaults: Option<Vec<(CTy, ConstId)>> =
-        params_ty.and_then(|_| params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?.default_id()))).collect());
+    let defaults: Option<Vec<_>> =
+        params_ty.and_then(|_| params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?))).collect());
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
     let process_views = generate(lw, &shape, info, &fns, defaults)?;
     let init = config_ty.map(|id| lw.struct_fields(id).to_vec()).unwrap_or_default();
@@ -811,7 +812,7 @@ fn event_constructors(lw: &mut Lowerer, fd: &FlowDef) -> R<Vec<FnId>> {
     Ok(ids)
 }
 
-/// The `block` inputs of the flow of `shape` with their `@param` values,
+/// The `block` inputs of the flow of `shape` with their metadata,
 /// and its `Sig` inputs, by name and Core type, made after the ids of
 /// [`flow_fns`] ([`FlowMeta`]).
 fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<BlockParam>, Vec<SigInput>)> {
@@ -820,12 +821,14 @@ fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<BlockParam>, Vec<
         let ty = lw.core_ty(i.ty, &[], i.span)?;
         match stage {
             ClockStage::Block => {
-                let param = i
-                    .param
-                    .as_ref()
-                    .map(|meta| crate::params::bind(&i.name, meta, |d| lw.const_id(d, Vec::new(), lw.a.def(d).span)))
-                    .transpose()?;
-                params.push((i.name.clone(), ty, param));
+                let meta = match &i.meta {
+                    Some(InputMeta::Param(p)) => Some(BlockMeta::Param(crate::params::bind(&i.name, p, |d| {
+                        lw.const_id(d, Vec::new(), lw.a.def(d).span)
+                    })?)),
+                    Some(InputMeta::Host(k)) => Some(BlockMeta::Host(*k)),
+                    None => None,
+                };
+                params.push((i.name.clone(), ty, meta));
             }
             &ClockStage::SAMPLE => sig_inputs.push((i.name.clone(), ty)),
             ClockStage::Init | ClockStage::Event(_) | ClockStage::Tick(_) => {}
@@ -843,7 +846,7 @@ fn generate<'b>(
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
-    defaults: Option<Vec<(CTy, ConstId)>>,
+    defaults: Option<Vec<(CTy, &BlockMeta<Params>)>>,
 ) -> R<Option<(Option<ProcessView>, ProcessView)>> {
     hoist::checked(lw, info, |lw| {
         gen_init(lw, shape, info, fns)?;

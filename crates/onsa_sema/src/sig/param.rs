@@ -18,7 +18,7 @@ const PARAM_KINDS: [ParamKind; 9] = [
 ];
 
 impl ParamKind {
-    fn ty(self) -> Ty {
+    pub(super) fn ty(self) -> Ty {
         match self {
             ParamKind::Float(k) => Ty::Float(k),
             ParamKind::Int(k) => Ty::Int(k),

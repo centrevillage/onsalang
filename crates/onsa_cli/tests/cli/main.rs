@@ -105,6 +105,8 @@ mod generated_view_notes;
 mod graph_par_frames;
 mod heading_names;
 mod heading_reach_grid;
+mod host_interface_diff_notes;
+mod host_table_c;
 mod if_tilde_candidates;
 mod if_tilde_order;
 mod index_range_sweep;

@@ -1,0 +1,72 @@
+// onsa.toml
+// [package]
+// name = "host_params_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "hp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3"]
+//
+// # W10-08 U1/t, S-575 (§11.7: a `@host` input of `block` is a field of `Params`, an export needs no `@param` for it; §14.3: "C の API と `render`・`onsa test` は値をそのまま渡す", so a value out of the range of its kind is read as it is).
+// # By hand: follow x * bpm / 120.0 (60: 0.5 1 1.5 2; 0: 0 0); in_bar x + (beat - bar) (5.5 - 4.0 = 1.5; 1.0 - 4.0 = -3); meter x * num + den (3, 4: 7 10; 0, 0: 0 0).
+// [[test.host]]
+// name = "tempo"
+// target = "host"
+// flow = "host_params_c.follow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { bpm = 60.0 }, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [0.5, 1.0, 1.5, 2.0] },
+//   { call = "process", params = { bpm = 0.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [0.0, 0.0] },
+// ]
+// [[test.host]]
+// name = "beat and bar_start"
+// target = "host"
+// flow = "host_params_c.in_bar"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { beat = 5.5, bar = 4.0 }, frames = 2, input = [0.0, 1.0], status = 0, output = [1.5, 2.5] },
+//   { call = "process", params = { beat = 1.0, bar = 4.0 }, frames = 2, input = [0.0, 1.0], status = 0, output = [-3.0, -2.0] },
+// ]
+// [[test.host]]
+// name = "sig_num and sig_den"
+// target = "host"
+// flow = "host_params_c.meter"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { num = 3, den = 4 }, frames = 2, input = [1, 2], status = 0, output = [7, 10] },
+//   { call = "process", params = { num = 0, den = 0 }, frames = 2, input = [1, 2], status = 0, output = [0, 0] },
+// ]
+
+@export
+pub flow follow(x: F64 at sample, @host(tempo) bpm: F64 at block) -> F64 at sample { x * bpm / 120.0 }
+
+@export
+pub flow in_bar(
+  x: F64 at sample,
+  @host(beat)
+  beat: F64 at block,
+  @host(bar_start)
+  bar: F64 at block,
+) -> F64 at sample {
+  x + (beat - bar)
+}
+
+@export
+pub flow meter(
+  x: U16 at sample,
+  @host(sig_num)
+  num: U16 at block,
+  @host(sig_den)
+  den: U16 at block,
+) -> U16 at sample {
+  x * num + den
+}

@@ -14,11 +14,11 @@ impl Walk<'_> {
     /// input `input` of `g`: its declaration `at sample`, of a flow of this
     /// package (§18.1) with no error before its body is checked, when the
     /// call then reads the event there, the type is one a `sample` input takes
-    /// (§11.6), with no `@param`, and the body stays with no new error at the
+    /// (§11.6), with neither `@param` nor `@host`, and the body stays with no new error at the
     /// clock `sample` ([`joined_to_output`]).
     pub(super) fn to_sample_input(&self, c: Clock, input: &FlowInput, g: DefId) -> Option<Fix> {
         let (a, def) = (self.a, self.a.def(g));
-        let at = input.clock_span.filter(|_| input.caller_clock() == Clock::Block && input.param.is_none())?;
+        let at = input.clock_span.filter(|_| input.caller_clock() == Clock::Block && input.meta.is_none())?;
         let own = a.modules.is_own(def.module) && !a.failures.failed(g);
         let reads = matches!(c, Clock::Event(_)) && readable_at(c, self.frame.tick()).is_ok();
         if !(own && reads && a.crosses_as_input(input.ty)) {

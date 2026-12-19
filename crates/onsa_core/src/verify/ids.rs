@@ -90,7 +90,10 @@ pub(super) fn table(m: &Module) -> R<()> {
         let constants = fl
             .params
             .iter()
-            .filter_map(|p| p.2.as_ref())
+            .filter_map(|p| match &p.2 {
+                Some(crate::params::BlockMeta::Param(meta)) => Some(meta),
+                _ => None,
+            })
             .flat_map(|p| &p.numbers)
             .find(|(_, c)| c.0 as usize >= m.consts.len())
             .map(|(_, c)| format!("constant {} out of range", c.0));

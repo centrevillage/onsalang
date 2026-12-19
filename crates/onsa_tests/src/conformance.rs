@@ -200,8 +200,13 @@ impl Shape {
             .zip(&meta.params)
             .map(|((n, t), (_, _, pm))| {
                 let s = scalar_of(m, *t, &format!("the `block` input `{n}`"))?;
-                let pm = pm.as_ref().map(|p| onsa_core::params::info(m, p));
-                Ok((n.clone(), s, s.param_value(pm.as_ref().and_then(|p| p.number(onsa_core::ParamKey::Default)))))
+                use onsa_core::params::BlockMeta;
+                let default = match pm {
+                    Some(BlockMeta::Param(p)) => onsa_core::params::info(m, p).number(onsa_core::ParamKey::Default),
+                    Some(BlockMeta::Host(k)) => Some(k.default()),
+                    None => None,
+                };
+                Ok((n.clone(), s, s.param_value(default)))
             })
             .collect::<Result<_, String>>()?;
         let inputs = meta

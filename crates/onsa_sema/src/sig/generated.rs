@@ -1,4 +1,4 @@
-//! The items a flow generates (§11.6) and `@param` (§11.7), the stage after
+//! The items a flow generates (§11.6) and `@param` / `@host` (§11.7), the stage after
 //! the signatures: what they read of the types is lowered by then.
 
 use super::*;
@@ -472,13 +472,13 @@ impl<'p> Sema<'p> {
         }
     }
 
-    /// The stage of the items flows generate and of `@param` (§11.6, §11.7),
+    /// The stage of the items flows generate and of input attributes (§11.6, §11.7),
     /// after every signature (R-273). Each step is done for every flow before
     /// the next, so that what a step reads is made, whatever the order of the
     /// declarations: the items of the inputs, then those of the output (they
     /// read the fields of the output's type: a struct, lowered, or an item of
     /// the inputs of a flow; an `Out` has no scalar field, so that it gives no
-    /// output, made or not), then the check of the value types and `@param`
+    /// output, made or not), then the check of the value types and input attributes
     /// in the order of the heading, then what `@param` gives
     /// ([`Self::check_generated`], after the well-formedness of the types
     /// written, which reads an alias with an error in an input as the error
@@ -503,6 +503,7 @@ impl<'p> Sema<'p> {
             // What the loops do not see: a port whose clock or type is in error.
             let lost = |i: &FlowInput| i.clock == Clock::Error || self.a.types.has_error(i.ty);
             let mut in_error = h.out.is_none() || self.flow_def(h.flow).inputs.iter().any(lost);
+            let mut hosts = [None; HostKind::ALL.len()];
             for &(k, at, span) in &h.inputs {
                 let input = &self.flow_def(h.flow).inputs[k];
                 let (clock, caller, ty) = (input.clock, input.caller_clock(), input.ty);
@@ -520,21 +521,33 @@ impl<'p> Sema<'p> {
                 if clock == Clock::Init {
                     self.check_exported_init(h.flow, ty, span);
                 }
-                let attr = Attr::find(&f.params[at].attrs, onsa_syntax::attrs::PARAM);
-                // The `@param` of an input of a type no signal has, or with a
-                // diagnostic, is not read (§6.5: as the arguments of an
-                // attribute in excess).
-                // S-1121: its other E0809 are not reported either.
-                let param = attr.filter(|_| !unfit).and_then(|a| {
-                    let name = self.flow_def(h.flow).inputs[k].name.clone();
-                    self.lower_param_attr(cx, (h.flow, &name), a, clock, (ty, span))
-                });
-                // R-489: nor is the `@param` it must have.
-                if attr.is_none() && !unfit {
-                    self.check_exported_input(h.flow, k);
+                // SPEC-GAP(S-1415): skip both attributes and the export requirement
+                // when the input type has a diagnostic (S-1121, R-489).
+                if unfit {
+                    continue;
                 }
+                let attrs = &f.params[at].attrs;
+                let param = Attr::find(attrs, onsa_syntax::attrs::PARAM);
+                let host = Attr::find(attrs, onsa_syntax::attrs::HOST);
+                let meta = match (param, host) {
+                    (Some(p), Some(hst)) => {
+                        self.report(h.flow, host::overlap(p, hst));
+                        None
+                    }
+                    (Some(p), None) => {
+                        let name = self.flow_def(h.flow).inputs[k].name.clone();
+                        self.lower_param_attr(cx, (h.flow, &name), p, clock, (ty, span)).map(InputMeta::Param)
+                    }
+                    (None, Some(a)) => {
+                        self.lower_host_attr(h.flow, a, clock, (ty, span), &mut hosts).map(InputMeta::Host)
+                    }
+                    (None, None) => {
+                        self.check_exported_input(h.flow, k);
+                        None
+                    }
+                };
                 if let DefKind::Flow(fd) = &mut self.a.defs[h.flow.0 as usize].kind {
-                    fd.inputs[k].param = param;
+                    fd.inputs[k].meta = meta;
                 }
             }
             if let Some(span) = h.out {
@@ -555,18 +568,20 @@ impl<'p> Sema<'p> {
         }
     }
 
-    /// The E0809 of the `block` input `k`, with no `@param`, of a flow with
-    /// `@export` (§11.7, §14.2: the check reports it), with no candidate (S-833: `@param` or `@host`, and the values are
-    /// the writer's). `@host` is not in the table of the attributes yet (§6.5).
+    /// A missing attribute on an exported `block` input (§11.7, §14.2).
+    /// No candidate (S-833): the writer chooses the attribute and values.
     fn check_exported_input(&mut self, flow: DefId, k: usize) {
         let input = &self.flow_def(flow).inputs[k];
         if self.a.def(flow).export.is_none() || input.clock != Clock::Block {
             return;
         }
         let name = &self.a.def(flow).name;
-        let msg = format!("the `block` input `{}` of the exported flow `{name}` has no `@param`", input.name);
+        let msg = format!(
+            "the `block` input `{}` of the exported flow `{name}` has neither `@param` nor `@host`",
+            input.name
+        );
         let d = Diagnostic::new(Stage::Flow, Code::E0809, input.span, msg)
-            .with_rule("a `block` input of a flow with `@export` takes `@param` (§11.7)");
+            .with_rule("a `block` input of a flow with `@export` takes `@param` or `@host` (§11.7)");
         self.report(flow, d);
     }
 

@@ -6,8 +6,8 @@
 //!
 //! The attributes of one place are a set too (S-993, W5-24 U8): their order is no difference, an attribute that
 //! the other file does not have, or with other arguments, is. This version has `@export` and `@fp(relaxed)` on
-//! an item to put in two orders; `@host` and `@latency` (W10-08) will give an input and a flow more than one, and
-//! their pairs are to be added then.
+//! an item to put in two orders. The pair `@param` and `@host` on an input is in host_interface_diff_notes.rs.
+//! The pairs with `@latency` on a flow are to be added in W10-08 U2.
 
 use onsa_diag::SourceMap;
 use onsa_driver::AstDiff;

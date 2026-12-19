@@ -5,6 +5,13 @@ use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{Def, DefId, def::ParamMeta};
 use std::collections::HashMap;
 
+/// Metadata of a `block` input, before (`Params`) or after (`ParamInfo`) evaluation.
+#[derive(Clone, Debug)]
+pub enum BlockMeta<P> {
+    Param(P),
+    Host(crate::HostKind),
+}
+
 #[derive(Clone, Debug)]
 pub struct Params {
     id: String,
@@ -69,7 +76,7 @@ pub fn check(m: &Module, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnost
     for flow in defs.iter().filter_map(Def::as_flow) {
         let mut ids = Ids::default();
         for input in &flow.inputs {
-            let Some(meta) = &input.param else { continue };
+            let Some(onsa_sema::def::InputMeta::Param(meta)) = &input.meta else { continue };
             let id = meta.values.iter().find(|v| v.key == ParamKey::Id);
             // In a partial module a rejected ID expression need not be a literal.
             let Some(mut p) = Params::new(&input.name, meta) else { continue };

@@ -1,0 +1,29 @@
+// onsa.toml
+// [test]
+// spec = ["§6.5", "§11.7", "§18.1"]
+// fixes = 5
+
+// W10-08 U1/t, S-588, S-834 (spec §6.5: "`@host` の種類の誤りは E0005 で、修正候補は一覧の値"; "括弧の中は、閉じた括弧の中のトークンによらず値として扱い"; "`@param` と `@host` は flow の入力"): a kind that is not
+// one of the five of §11.7 is E0005 however it is written, with the five kinds as its candidates; so is `@host` at a place that is not an input of a flow. One error in each unit.
+
+pub flow misspelled(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+
+pub flow capital(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+
+pub flow without_a_kind(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+
+pub flow empty_parens(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+
+pub flow a_number(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+
+pub flow two_kinds(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+
+@host(tempo)   //~ E0005
+pub struct OnAStruct {
+  x: F64,
+}
+
+@host(tempo)   //~ E0005
+pub flow on_a_flow(x: F64 at sample) -> F64 at sample { x }
+
+pub fn on_an_argument(@host(tempo) bpm: F64) -> F64 { bpm }   //~ E0005

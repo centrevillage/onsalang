@@ -1,5 +1,6 @@
 //! Exports of the package (§14.2), before and after target placement.
 
+use crate::params::BlockMeta;
 use crate::{CTy, DefId, FixedField, FnId, Mode, Module, ParamInfo, TyKind, TypeId, Types};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
@@ -41,7 +42,7 @@ pub struct FlowExport {
     pub flow: usize,
     names: FlowNames,
     pub init: Vec<(String, CTy)>,
-    pub params: Vec<(String, CTy, Option<ParamInfo>)>,
+    pub params: Vec<(String, CTy, Option<BlockMeta<ParamInfo>>)>,
     pub input: Option<ProcessArg>,
     pub output: Option<ProcessArg>,
     /// Input number is the index in declaration order (§14.2).
@@ -394,7 +395,13 @@ fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExp
     let params = meta
         .params
         .iter()
-        .map(|(name, ty, p)| (name.clone(), *ty, p.as_ref().map(|p| crate::params::info(m, p))))
+        .map(|(name, ty, p)| {
+            let meta = p.as_ref().map(|p| match p {
+                BlockMeta::Param(p) => BlockMeta::Param(crate::params::info(m, p)),
+                BlockMeta::Host(k) => BlockMeta::Host(*k),
+            });
+            (name.clone(), *ty, meta)
+        })
         .collect();
     let (input, output) = meta.process_views.as_ref().unwrap_or_else(|| bug(Some(at), "export without `process`"));
     let arg = |p: &crate::lower::flow::ProcessView, of, signals| ProcessArg {

@@ -130,6 +130,7 @@ file hoist_par_panic_stage.tsv rows=62 tests=9 evaluated=9 unavailable=0 skipped
 file hoist_par_values.tsv rows=82 tests=20 evaluated=20 unavailable=0 skipped=0 waiting=0
 file hoist_values.tsv rows=28 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file hoisting.tsv rows=13 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file host_inputs_run.tsv rows=18 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
 file if_tilde_all_branches.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file if_tilde_hoist.tsv rows=46 tests=13 evaluated=13 unavailable=0 skipped=0 waiting=0
 file if_tilde_select_order.tsv rows=34 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
@@ -267,4 +268,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=268 rows=12212 tests=2337 evaluated=2248 unavailable=3 skipped=86 waiting=0
+total files=269 rows=12230 tests=2340 evaluated=2251 unavailable=3 skipped=86 waiting=0

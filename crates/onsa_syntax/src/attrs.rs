@@ -1,7 +1,7 @@
 //! The table of the attributes (spec §6.5, S-103, S-133, R-36): the one place
 //! that knows their names, the places each may be attached to and the closed
 //! lists of their values. An attribute out of the table, in a place it cannot
-//! be attached to, with a value out of its list (`@repr`, `@fp`) or with
+//! be attached to, with a value out of its list (`@repr`, `@fp`, `@host`) or with
 //! arguments it does not take (`@export`) is E0005
 //! of the syntax stage; the parser asks [`check`] where it knows the place
 //! (`Parser::check_attrs`). The conditions inside a place and the values of
@@ -20,6 +20,9 @@ pub const REPR: &str = "repr";
 pub const FP: &str = "fp";
 /// `@param(…)`: the metadata of an input of a flow (§11.7).
 pub const PARAM: &str = "param";
+/// `@host(…)`: information supplied by the host (§11.7).
+pub const HOST: &str = "host";
+pub const HOST_KINDS: &[&str] = &["tempo", "beat", "bar_start", "sig_num", "sig_den"];
 /// `@mem(…)`: the storage of a delay line or a constant (§12.4).
 pub const MEM: &str = "mem";
 /// `@export`: the item goes out on the C ABI (§14.2).
@@ -104,6 +107,7 @@ pub static ATTRIBUTES: &[Attribute] = &[
         ],
     },
     Attribute { name: PARAM, places: &[Place::FlowInput], args: Args::Free, unset: &[] },
+    Attribute { name: HOST, places: &[Place::FlowInput], args: Args::OneOf(HOST_KINDS), unset: &[] },
     Attribute { name: MEM, places: &[Place::Let, Place::Const], args: Args::Free, unset: &[] },
     Attribute { name: EXPORT, places: &[Place::Fn, Place::Flow], args: Args::None, unset: &[] },
 ];
@@ -191,7 +195,7 @@ pub struct Written<'a> {
 /// [`ATTRIBUTES`].
 macro_rules! attributes_rule {
     () => {
-        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` on an input of a flow, `@mem(bulk)` on a `let`, `@mem(hot)` on a constant with a value and `@export` on a fn or a flow of the top level, and no others (§6.5)"
+        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` or `@host(…)` on an input of a flow, `@mem(bulk)` on a `let`, `@mem(hot)` on a constant with a value and `@export` on a fn or a flow of the top level, and no others (§6.5)"
     };
 }
 pub(crate) use attributes_rule;

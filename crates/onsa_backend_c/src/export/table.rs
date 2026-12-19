@@ -3,10 +3,22 @@ use std::fmt::Write as _;
 
 use crate::emit::{Cx, f64_lit, int_lit};
 use onsa_core::export::{ApiName::*, FlowExport};
-use onsa_core::{IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
+use onsa_core::params::BlockMeta;
+use onsa_core::{HostKind, IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
 
 fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Info)> {
-    e.params.iter().filter_map(|(name, _, p)| Some((name.as_str(), p.as_ref()?)))
+    e.params.iter().filter_map(|(name, _, p)| match p {
+        Some(BlockMeta::Param(info)) => Some((name.as_str(), info)),
+        _ => None,
+    })
+}
+
+/// The rows of the table of hosts, in the order of the fields of `Params` (§14.2).
+fn hosts(e: &FlowExport) -> impl Iterator<Item = (&str, HostKind)> {
+    e.params.iter().filter_map(|(name, _, p)| match p {
+        Some(BlockMeta::Host(k)) => Some((name.as_str(), *k)),
+        _ => None,
+    })
 }
 
 fn event_kind(cx: &mut Cx, t: onsa_core::CTy) -> String {
@@ -15,7 +27,7 @@ fn event_kind(cx: &mut Cx, t: onsa_core::CTy) -> String {
 
 pub(super) fn macros(cx: &mut Cx, h: &mut String, e: &FlowExport) {
     let _ = writeln!(h, "#define {} {}", e.name(ParamCount), parameters(e).count());
-    let _ = writeln!(h, "#define {} 0", e.name(HostCount));
+    let _ = writeln!(h, "#define {} {}", e.name(HostCount), hosts(e).count());
     let _ = writeln!(h, "#define {} {}", e.name(EventInCount), e.events.len());
     for (i, (n, _)) in e.events.iter().enumerate() {
         let _ = writeln!(h, "#define {} {i}", onsa_core::export::event_macro(e.name(State), n));
@@ -36,7 +48,23 @@ pub(super) fn declarations(h: &mut String, e: &FlowExport) {
 pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
     // ISO C has no empty arrays. Only the first COUNT entries are public.
     let empty = "[1] = { { 0 } };";
-    let _ = writeln!(s, "const onsa_host_info {}{empty}", e.name(HostInfo));
+    let info = e.name(HostInfo);
+    let count = hosts(e).count();
+    if count == 0 {
+        let _ = writeln!(s, "const onsa_host_info {info}{empty}");
+    } else {
+        let _ = writeln!(s, "const onsa_host_info {info}[{count}] = {{");
+        for (name, k) in hosts(e) {
+            let kind = k.name().to_ascii_uppercase();
+            let _ = writeln!(
+                s,
+                "  {{ {}, (uint32_t)offsetof({}, {name}), ONSA_HOST_{kind} }},",
+                cx.string(name),
+                e.name(Params)
+            );
+        }
+        s.push_str("};\n");
+    }
     let info = e.name(EventInInfo);
     if e.events.is_empty() {
         let _ = writeln!(s, "const onsa_event_in_info {info}{empty}");

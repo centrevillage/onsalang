@@ -99,7 +99,7 @@ fn flow_namespace_items() {
     let process = voice.members.iter().find(|(n, _)| n == "process").map(|(_, d)| a.def(*d).as_fn().unwrap()).unwrap();
     assert_eq!(process.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["s", "params", "output"]);
     assert!(process.rt);
-    let meta = voice.inputs[0].param.as_ref().unwrap();
+    let Some(crate::def::InputMeta::Param(meta)) = &voice.inputs[0].meta else { panic!() };
     assert!(meta.values.iter().all(|v| v.def.is_some()));
 }
 

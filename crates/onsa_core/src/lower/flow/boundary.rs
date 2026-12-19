@@ -536,14 +536,14 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
     Ok(())
 }
 
-/// `params_default() -> Params` from the `@param` defaults (§11.7), of the
+/// `params_default() -> Params` from the `@param` and `@host` defaults (§11.7), of the
 /// type of each `block` input.
 pub(super) fn gen_params_default<'b>(
     lw: &mut Lowerer<'b>,
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
-    defaults: Option<Vec<(CTy, ConstId)>>,
+    defaults: Option<Vec<(CTy, &BlockMeta<Params>)>>,
 ) -> R<()> {
     let (Some(fid), Some(defaults)) = (fns.params_default, defaults) else { return Ok(()) };
     let params = fns.params.ok_or_else(|| internal(shape.span, "`params_default` without `Params`"))?;
@@ -552,7 +552,15 @@ pub(super) fn gen_params_default<'b>(
     let span = g.span;
     let mut fields = Vec::new();
     for (t, d) in defaults {
-        fields.push(Expr::new(t, span, ExprKind::Const(d)));
+        let value = match d {
+            BlockMeta::Param(p) => ExprKind::Const(p.default_id()),
+            BlockMeta::Host(k) => ExprKind::Lit(match k.default() {
+                crate::ParamNumber::Float(x) => Lit::F64(x),
+                crate::ParamNumber::Int(x) => Lit::Int(x),
+                crate::ParamNumber::Bool(x) => Lit::Bool(x),
+            }),
+        };
+        fields.push(Expr::new(t, span, value));
     }
     let v = Expr::new(ty, span, ExprKind::Struct { ty: params, fields: (0..).zip(fields).collect() });
     g.finish(lw, fid, ty, false, Some(v));

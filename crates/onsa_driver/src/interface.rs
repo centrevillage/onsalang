@@ -1,5 +1,5 @@
 //! `onsa interface` (T3-11; spec §18.2): the signatures of a package, of the
-//! items and members of `pub` and of no word (not `priv`, S-660), each type's kind (§4.6) and size (§12.1), `@param` metadata (§11.7) and
+//! items and members of `pub` and of no word (not `priv`, S-660), each type's kind (§4.6) and size (§12.1), `@param` and `@host` metadata (§11.7) and
 //! the generated API of every flow in the form of §11.6. The data lives in
 //! [`Interface`]; `render_text` / `render_json` print it, so the LSP and the
 //! web API can reuse it.
@@ -42,7 +42,9 @@ use std::fmt::Write as _;
 
 use onsa_core::target::{FieldLayout, NamedLayout, Target};
 use onsa_diag::{SourceMap, Span};
-use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, ParamKey, ParamKind, ParamNumber};
+use onsa_sema::def::{
+    DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, InputMeta, ParamKey, ParamKind, ParamNumber,
+};
 use onsa_sema::flow::{Field, FieldOf, FieldTy, FlowInfo, Part, PlanKind};
 use onsa_sema::flow_names::{Delay, PAR};
 use onsa_sema::ty::{BOOL_NAME, FloatKind, IntKind};
@@ -257,6 +259,9 @@ pub struct FlowInputIface {
     pub parens: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub param: Option<ParamIfaceMeta>,
+    // SPEC-GAP(S-1415): the name of the kind as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<&'static str>,
 }
 
 /// The metadata of `@param`, its values evaluated, in the form of the
@@ -676,7 +681,7 @@ impl Builder<'_> {
     /// type ([`onsa_syntax::show_float`]), each text
     /// as a literal ([`onsa_syntax::quote_str`], R-487).
     fn param_meta(&self, input: &FlowInput) -> Option<ParamIfaceMeta> {
-        let meta = input.param.as_ref()?;
+        let InputMeta::Param(meta) = input.meta.as_ref()? else { return None };
         let m = self.values.expect("bound parameter roots");
         let ids = onsa_core::params::bind(&input.name, meta, |d| m.const_ids.get(&d).copied().ok_or(d))
             .unwrap_or_else(|d| onsa_diag::internal::bug(Some(self.a.def(d).span), "missing parameter root"));
@@ -736,6 +741,10 @@ impl Builder<'_> {
                 ty: self.ty(i.ty, &[]),
                 parens: self.a.types.parens_before_uses(i.ty, true),
                 param: self.param_meta(i),
+                host: match &i.meta {
+                    Some(InputMeta::Host(k)) => Some(k.name()),
+                    _ => None,
+                },
             })
             .collect();
         for (k, number, _) in f.event_inputs() {
@@ -1066,6 +1075,9 @@ fn render_item(item: &Item, out: &mut String, indent: &str) {
                 render_doc(&i.doc, out, &format!("{indent}  "));
                 if let Some(p) = &i.param {
                     let _ = writeln!(out, "{indent}  @param({})", p.shown.join(", "));
+                }
+                if let Some(kind) = i.host {
+                    let _ = writeln!(out, "{indent}  @host({kind})");
                 }
                 let ty = if i.parens { format!("({})", i.ty) } else { i.ty.clone() };
                 let _ = write!(out, "{indent}  {}: {ty} at {},", i.name, i.clock);

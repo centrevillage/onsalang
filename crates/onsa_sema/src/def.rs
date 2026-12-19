@@ -440,6 +440,46 @@ impl ParamInfo {
     }
 }
 
+/// Information supplied by the host (§11.7), in the order of `HOST_KINDS`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HostKind {
+    Tempo,
+    Beat,
+    BarStart,
+    SigNum,
+    SigDen,
+}
+
+impl HostKind {
+    pub(crate) const ALL: [Self; onsa_syntax::attrs::HOST_KINDS.len()] =
+        [Self::Tempo, Self::Beat, Self::BarStart, Self::SigNum, Self::SigDen];
+
+    pub fn name(self) -> &'static str {
+        onsa_syntax::attrs::HOST_KINDS[self as usize]
+    }
+
+    pub fn kind(self) -> ParamKind {
+        match self {
+            Self::Tempo | Self::Beat | Self::BarStart => ParamKind::Float(crate::ty::FloatKind::F64),
+            Self::SigNum | Self::SigDen => ParamKind::Int(crate::ty::IntKind::U16),
+        }
+    }
+
+    pub fn default(self) -> ParamNumber {
+        match self {
+            Self::Tempo => ParamNumber::Float(120.0),
+            Self::Beat | Self::BarStart => ParamNumber::Float(0.0),
+            Self::SigNum | Self::SigDen => ParamNumber::Int(4),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum InputMeta {
+    Param(ParamMeta),
+    Host(HostKind),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlowInput {
     pub name: String,
@@ -456,7 +496,7 @@ pub struct FlowInput {
     pub(crate) clock_span: Option<Span>,
     /// Value type (without the clock).
     pub ty: TyId,
-    pub param: Option<ParamMeta>,
+    pub meta: Option<InputMeta>,
     pub span: Span,
     /// The name, which a binding of the body is declared at (§5.1).
     pub name_span: Span,

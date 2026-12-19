@@ -1,0 +1,18 @@
+# flow_ref 1 source=tests/spec/flow_semantics/host_inputs_run.onsa tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
+@ the tempo is read as it is given, also 0 and a negative one
+render host_inputs_run.tempo_scaled sr=0x41000000 params bpm=0x404e000000000000 in x=[0x3ff0000000000000 0x4000000000000000]
+out=[0x3fe0000000000000 0x3ff0000000000000]
+render host_inputs_run.tempo_scaled sr=0x41000000 params bpm=0x0000000000000000 in x=[0x3ff0000000000000 0x4000000000000000]
+out=[0x0000000000000000 0x0000000000000000]
+render host_inputs_run.tempo_scaled sr=0x41000000 params bpm=0xc05e000000000000 in x=[0x3ff0000000000000 0x4000000000000000]
+out=[0xbff0000000000000 0xc000000000000000]
+@ the numerator and the denominator are read as they are given, also 0 and 0
+render host_inputs_run.meter sr=0x41000000 params num=3 den=4 in x=[1 2]
+out=[7 10]
+render host_inputs_run.meter sr=0x41000000 params num=0 den=0 in x=[1 2]
+out=[0 0]
+@ a @param input and the beat and the start of the bar are the fields of one Params
+render host_inputs_run.mixed sr=0x41000000 params gain=0x3fe0000000000000 beat=0x4016000000000000 bar=0x4010000000000000 in x=[0x4000000000000000 0x4010000000000000]
+out=[0x4004000000000000 0x400c000000000000]
+render host_inputs_run.mixed sr=0x41000000 params gain=0x3fe0000000000000 beat=0x3ff0000000000000 bar=0x4010000000000000 in x=[0x4000000000000000 0x4010000000000000]
+out=[0xc000000000000000 0xbff0000000000000]

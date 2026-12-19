@@ -205,6 +205,7 @@
 [allow."crates/onsa_syntax/src/attrs.rs"]
 "export" = 1
 "fp" = 1
+"host" = 1
 "mem" = 1
 "param" = 1
 "repr" = 1

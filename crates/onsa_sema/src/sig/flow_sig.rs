@@ -90,7 +90,7 @@ impl<'p> Sema<'p> {
             // An input of the error type keeps its clock (§18.1, S-692).
             let clock_span = p.clock.as_ref().map(|c| c.name.span);
             let input =
-                |clock, ty| FlowInput { name, clock, written, clock_span, ty, param: None, span: p.span, name_span };
+                |clock, ty| FlowInput { name, clock, written, clock_span, ty, meta: None, span: p.span, name_span };
             let Some(clock) = clock else {
                 inputs.push(input(Clock::Error, self.a.types.error()));
                 continue;

@@ -5,7 +5,7 @@
 //! The stages, in the order of [`collect_and_lower`], each reading the
 //! tables of the one before: the names stage, the types of the signatures
 //! ([`Sema::lower_signatures`], here: every def in its order, a flow's
-//! inputs and output by `flow_sig`), the items flows generate and `@param`
+//! inputs and output by `flow_sig`), the items flows generate and `@param` / `@host`
 //! (`generated`), the `use` of an item a flow does not generate
 //! ([`Sema::fail_ungenerated`]), then the fields of the types that derive
 //! ([`Sema::derived_fields`]). The parts are in a module each, an `impl` of
@@ -39,6 +39,7 @@ mod export;
 mod flow_sig;
 mod generated;
 mod heading;
+mod host;
 mod impl_items;
 mod impls;
 pub(crate) mod param;

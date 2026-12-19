@@ -145,7 +145,6 @@ fn a_package_with_flows_of_both_kinds_gives_each_the_form_of_its_signature() {
 /// §11.7 ("`block` の入力に `@host(<種類>)` を付けると、export でも `@param` が要らず"; "C の `<p>_params_default` は `@host` の欄を既定の値にし"; `tempo` is `F64` and 120.0 by default), §14.2: a flow whose only `block` input is a
 /// `@host` has `<p>_params` with the field `bpm`, `<p>_params_default` that writes 120.0 into it, and a `process` that takes `params`. `x * bpm / 120.0` of 1, 2, 3, 4 at `bpm` 60 is 0.5, 1, 1.5, 2 (exact).
 #[test]
-#[ignore = "W10-08: `@host` (the attribute and the defaults of its fields; with W10-02 U2a the Params of a flow whose only block input is a @host) (§11.7, §14.2)"]
 fn a_flow_with_only_a_host_block_input_has_params_and_process_takes_them() {
     let flow = "@export\npub flow follow(x: F64 at sample, @host(tempo) bpm: F64 at block) -> F64 at sample { x * bpm / 120.0 }\n";
     let d = package("params_host", &manifest("hosty", Some("hy_"), SRC_TARGET), &[("main.onsa", flow)]);

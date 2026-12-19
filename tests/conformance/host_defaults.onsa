@@ -1,0 +1,31 @@
+// onsa.toml
+// [package]
+// name = "host_defaults"
+// edition = "2026"
+//
+// [export]
+// prefix = "hd_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.7", "§13.4"]
+// conformance = true
+
+// W10-08 U1/b: the harness gives a `@host` input the default of its kind (§11.7: 4 of `sig_den` and `sig_num`, 120.0 of `tempo`), as the host that calls `_params_default` first. With 0 the
+// division panics at the first sample of every stimulus, and a flow that always panics is an error of the case, so the case sees the value the harness gives.
+
+@export
+pub flow meter(x: U16 at sample, @host(sig_den) den: U16 at block, @host(sig_num) num: U16 at block) -> U16 at sample {
+  x / den + 100 / num
+}
+
+@export
+pub flow beats(x: U32 at sample, @host(tempo) bpm: F64 at block) -> U32 at sample {
+  x / U32.trunc_sat_from(bpm)
+}

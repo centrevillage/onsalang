@@ -1,0 +1,57 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.6", "§11.7", "§14.3"]
+
+// W10-08 U1/t, S-575 (§11.7: a `@host` input of `block` is a field of `Params` like a `@param` one, also of a flow that is not exported; §14.3: "`render`・`onsa test` は値をそのまま渡す"). By hand: the body reads the
+// value as it is given, in the range of its kind or not (a tempo of 0.0 gives 0.0 and not the 120.0 of the default; a meter 0/0 gives 0, not the 4/4 of the default).
+
+pub flow tempo_scaled(x: F64 at sample, @host(tempo) bpm: F64 at block) -> F64 at sample { x * bpm / 120.0 }
+
+pub flow meter(
+  x: U16 at sample,
+  @host(sig_num)
+  num: U16 at block,
+  @host(sig_den)
+  den: U16 at block,
+) -> U16 at sample {
+  x * num + den
+}
+
+pub flow mixed(
+  x: F64 at sample,
+  @param(min: 0.0, max: 2.0, default: 1.0)
+  gain: F64 at block,
+  @host(beat)
+  beat: F64 at block,
+  @host(bar_start)
+  bar: F64 at block,
+) -> F64 at sample {
+  x * gain + (beat - bar)
+}
+
+test "the tempo is read as it is given, also 0 and a negative one" {
+  let xs: [F64; 2] = [1.0, 2.0]
+  let a = tempo_scaled.render(tempo_scaled.Params { bpm: 60.0 }, xs, 8.0)
+  assert a.out[0] == 0.5 && a.out[1] == 1.0
+  let b = tempo_scaled.render(tempo_scaled.Params { bpm: 0.0 }, xs, 8.0)
+  assert b.out[0] == 0.0 && b.out[1] == 0.0
+  let c = tempo_scaled.render(tempo_scaled.Params { bpm: -120.0 }, xs, 8.0)
+  assert c.out[0] == -1.0 && c.out[1] == -2.0
+}
+
+test "the numerator and the denominator are read as they are given, also 0 and 0" {
+  let xs: [U16; 2] = [1, 2]
+  let a = meter.render(meter.Params { num: 3, den: 4 }, xs, 8.0)
+  assert a.out[0] == 7 && a.out[1] == 10
+  let b = meter.render(meter.Params { num: 0, den: 0 }, xs, 8.0)
+  assert b.out[0] == 0 && b.out[1] == 0
+}
+
+test "a @param input and the beat and the start of the bar are the fields of one Params" {
+  let xs: [F64; 2] = [2.0, 4.0]
+  let a = mixed.render(mixed.Params { gain: 0.5, beat: 5.5, bar: 4.0 }, xs, 8.0)
+  assert a.out[0] == 2.5 && a.out[1] == 3.5
+  let b = mixed.render(mixed.Params { gain: 0.5, beat: 1.0, bar: 4.0 }, xs, 8.0)
+  assert b.out[0] == -2.0 && b.out[1] == -1.0
+}
