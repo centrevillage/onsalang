@@ -1,4 +1,4 @@
-/* ref.c の型。repro.onsa の 4 つの flow を普通に書いた C */
+/* ref.c の型。repro.onsa と tract.onsa の flow を普通に書いた C */
 #ifndef REF_H
 #define REF_H
 #include <stdint.h>
@@ -23,4 +23,8 @@ typedef struct { float b0, a1, a2, y1, y2; } ref_res;
 typedef struct { float sr; float last_freq[3], last_bw[3]; ref_res res[3]; } ref_tuned;
 void ref_tuned_init(ref_tuned* s, float sr);
 void ref_tuned_process(ref_tuned* s, float f1, float f2, float f3, float bw, const float* x, float* out, int n);
+
+typedef struct { float r[44], l[44]; } ref_tube;
+void ref_pipe_process(ref_tube* s, const float* x, float* out, int n);
+void ref_pipe2_process(ref_tube* s, const float* x, float* out, int n);
 #endif

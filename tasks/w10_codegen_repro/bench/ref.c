@@ -1,4 +1,4 @@
-/* repro.onsa の 4 つの flow を、同じ計算の順で普通に書いた C。比べる相手。
+/* repro.onsa と tract.onsa の flow を、同じ計算の順で普通に書いた C。比べる相手。
  * 浮動小数の演算の順は Onsa のソースと同じにしてあるので、-ffp-contract=off なら出力はビットで同じになる。 */
 #include <math.h>
 #include <stdint.h>
@@ -140,5 +140,33 @@ void ref_tuned_process(ref_tuned* s, float f1, float f2, float f3, float bw, con
       v = y;
     }
     out[j] = v;
+  }
+}
+
+/* ---- tract.onsa: pipe は動く 2 要素だけ、pipe2 は二つの置き場所を交互に使う ---- */
+void ref_pipe_process(ref_tube* s, const float* x, float* out, int n) {
+  for (int i = 0; i < n; i++) {
+    float r = s->l[0] + x[i];
+    s->l[0] = s->r[0];
+    out[i] = s->r[0] = r;
+  }
+}
+
+static void tract_step2(ref_tube* out, const ref_tube* s, float x) {
+  out->r[0] = (s->l[0] * 0.75f + x) * 0.999f;
+  for (int i = 1; i < 44; i++) {
+    float w = 0.125f * (s->r[i - 1] + s->l[i]);
+    out->r[i] = (s->r[i - 1] - w) * 0.999f;
+    out->l[i - 1] = (s->l[i] + w) * 0.999f;
+  }
+  out->l[43] = s->r[43] * -0.85f * 0.999f;
+}
+
+void ref_pipe2_process(ref_tube* s, const float* x, float* out, int n) {
+  ref_tube mid;
+  for (int i = 0; i < n; i++) {
+    tract_step2(&mid, s, x[i]);
+    tract_step2(s, &mid, x[i]);
+    out[i] = (mid.r[43] + s->r[43]) * 0.5f;
   }
 }

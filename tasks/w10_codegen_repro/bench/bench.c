@@ -1,17 +1,15 @@
-/* repro.onsa の生成 C と ref.c を、同じ入力で回して 1 サンプルの ns を比べる。出力がビットで同じかも見る。
+/* repro.onsa と tract.onsa の生成 C と ref.c を、同じ入力で回して 1 サンプルの ns を比べる。出力がビットで同じかも見る。
  *   bench [秒数] [回数] [出力を書くファイル]
- * 1 つの flow ごとに、初めから終わりまで回すのを「回数」繰り返し、その中央値を出す。 */
-#define _POSIX_C_SOURCE 199309L
+ * 1 つの flow ごとに、初めから終わりまで回すのを「回数」繰り返し、その中央値を出す。回数 0 は比較だけ。 */
+#define _POSIX_C_SOURCE 200809L
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "repro_table_osc.h"
-#include "repro_res_bank.h"
-#include "repro_cycle_osc.h"
-#include "repro_tuned.h"
+#include "repro_repro.h"
 #include "ref.h"
 
 #define SR 48000
@@ -43,10 +41,10 @@ static _Alignas(16) unsigned char st_tuned[REPRO_TUNED_SIZE];
 static void onsa_table(const float* x, float* out, int blocks) {
   (void)x;
   repro_table_osc* s = (repro_table_osc*)st_table;
-  if (repro_table_osc_init(s, NULL, SR) != 0) abort();
+  if (repro_table_osc_init(s, NULL, SR) != 0) exit(EXIT_FAILURE);
   for (int b = 0; b < blocks; b++) {
     repro_table_osc_params p = { 220.0f, morph_at(b) };
-    if (repro_table_osc_process(s, &p, out + b * BLOCK, BLOCK) != 0) abort();
+    if (repro_table_osc_process(s, &p, out + b * BLOCK, BLOCK) != 0) exit(EXIT_FAILURE);
   }
 }
 static void ref_table_run(const float* x, float* out, int blocks) {
@@ -57,10 +55,10 @@ static void ref_table_run(const float* x, float* out, int blocks) {
 }
 static void onsa_bank(const float* x, float* out, int blocks) {
   repro_res_bank* s = (repro_res_bank*)st_bank;
-  if (repro_res_bank_init(s, NULL, SR) != 0) abort();
+  if (repro_res_bank_init(s, NULL, SR) != 0) exit(EXIT_FAILURE);
   repro_res_bank_params p = { 0.5f };
   for (int b = 0; b < blocks; b++) {
-    if (repro_res_bank_process(s, &p, x + b * BLOCK, out + b * BLOCK, BLOCK) != 0) abort();
+    if (repro_res_bank_process(s, &p, x + b * BLOCK, out + b * BLOCK, BLOCK) != 0) exit(EXIT_FAILURE);
   }
 }
 static void ref_bank_run(const float* x, float* out, int blocks) {
@@ -71,10 +69,10 @@ static void ref_bank_run(const float* x, float* out, int blocks) {
 static void onsa_cycle(const float* x, float* out, int blocks) {
   (void)x;
   repro_cycle_osc* s = (repro_cycle_osc*)st_cycle;
-  if (repro_cycle_osc_init(s, NULL, SR) != 0) abort();
+  if (repro_cycle_osc_init(s, NULL, SR) != 0) exit(EXIT_FAILURE);
   for (int b = 0; b < blocks; b++) {
     repro_cycle_osc_params p = { 110.0f, shape_at(b) };
-    if (repro_cycle_osc_process(s, &p, out + b * BLOCK, BLOCK) != 0) abort();
+    if (repro_cycle_osc_process(s, &p, out + b * BLOCK, BLOCK) != 0) exit(EXIT_FAILURE);
   }
 }
 static void ref_cycle_run(const float* x, float* out, int blocks) {
@@ -85,10 +83,10 @@ static void ref_cycle_run(const float* x, float* out, int blocks) {
 }
 static void onsa_tuned(const float* x, float* out, int blocks) {
   repro_tuned* s = (repro_tuned*)st_tuned;
-  if (repro_tuned_init(s, NULL, SR) != 0) abort();
+  if (repro_tuned_init(s, NULL, SR) != 0) exit(EXIT_FAILURE);
   for (int b = 0; b < blocks; b++) {
     repro_tuned_params p = { f1_at(b), 1200.0f, 2600.0f, 100.0f };
-    if (repro_tuned_process(s, &p, x + b * BLOCK, out + b * BLOCK, BLOCK) != 0) abort();
+    if (repro_tuned_process(s, &p, x + b * BLOCK, out + b * BLOCK, BLOCK) != 0) exit(EXIT_FAILURE);
   }
 }
 static void ref_tuned_run(const float* x, float* out, int blocks) {
@@ -97,8 +95,32 @@ static void ref_tuned_run(const float* x, float* out, int blocks) {
   for (int b = 0; b < blocks; b++) ref_tuned_process(&s, f1_at(b), 1200.0f, 2600.0f, 100.0f, x + b * BLOCK, out + b * BLOCK, BLOCK);
 }
 
+static void onsa_pipe(const float* x, float* out, int blocks) {
+  static _Alignas(REPRO_PIPE_ALIGN) unsigned char state[REPRO_PIPE_SIZE];
+  repro_pipe* s = (repro_pipe*)state;
+  if (repro_pipe_init(s, NULL, SR)) exit(EXIT_FAILURE);
+  for (int b = 0; b < blocks; b++)
+    if (repro_pipe_process(s, x + b * BLOCK, out + b * BLOCK, BLOCK)) exit(EXIT_FAILURE);
+}
+static void ref_pipe_run(const float* x, float* out, int blocks) {
+  ref_tube s = {0};
+  for (int b = 0; b < blocks; b++) ref_pipe_process(&s, x + b * BLOCK, out + b * BLOCK, BLOCK);
+}
+static void onsa_pipe2(const float* x, float* out, int blocks) {
+  static _Alignas(REPRO_PIPE2_ALIGN) unsigned char state[REPRO_PIPE2_SIZE];
+  repro_pipe2* s = (repro_pipe2*)state;
+  if (repro_pipe2_init(s, NULL, SR)) exit(EXIT_FAILURE);
+  for (int b = 0; b < blocks; b++)
+    if (repro_pipe2_process(s, x + b * BLOCK, out + b * BLOCK, BLOCK)) exit(EXIT_FAILURE);
+}
+static void ref_pipe2_run(const float* x, float* out, int blocks) {
+  ref_tube s = {0};
+  for (int b = 0; b < blocks; b++) ref_pipe2_process(&s, x + b * BLOCK, out + b * BLOCK, BLOCK);
+}
+
 static double timed(run_fn f, const float* x, float* out, int blocks, int repeats) {
   double* t = malloc(sizeof(double) * (size_t)repeats);
+  if (!t) exit(EXIT_FAILURE);
   f(x, out, blocks); /* 温め */
   for (int r = 0; r < repeats; r++) {
     double t0 = now_ns();
@@ -115,12 +137,18 @@ int main(int argc, char** argv) {
   double seconds = argc > 1 ? atof(argv[1]) : 10.0;
   int repeats = argc > 2 ? atoi(argv[2]) : 7;
   const char* dump = argc > 3 ? argv[3] : NULL;
-  const char* only = getenv("ONLY"); /* callgrind 用に 1 つだけ回す: table / bank / cycle / tuned と onsa / ref */
+  const char* only = getenv("ONLY"); /* 例を一つに絞る。/onsa と /ref で先に回す側を選ぶ。 */
+  if (!(seconds >= 0 && seconds <= (double)INT_MAX / SR) || repeats < 0) return EXIT_FAILURE;
   int blocks = (int)(seconds * SR / BLOCK);
+  if (!blocks) {
+    fprintf(stderr, "0 samples\n");
+    return EXIT_FAILURE;
+  }
   int n = blocks * BLOCK;
   float* x = malloc(sizeof(float) * (size_t)n);
   float* a = malloc(sizeof(float) * (size_t)n);
   float* b = malloc(sizeof(float) * (size_t)n);
+  if (!x || !a || !b) return EXIT_FAILURE;
   uint32_t seed = 12345u;
   for (int i = 0; i < n; i++) {
     seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
@@ -131,27 +159,43 @@ int main(int argc, char** argv) {
     { "bank", onsa_bank, ref_bank_run },
     { "cycle", onsa_cycle, ref_cycle_run },
     { "tuned", onsa_tuned, ref_tuned_run },
+    { "pipe", onsa_pipe, ref_pipe_run },
+    { "pipe2", onsa_pipe2, ref_pipe2_run },
   };
   FILE* df = dump ? fopen(dump, "wb") : NULL;
-  if (only) {
-    for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+  if (!only && repeats) {
+    printf("# ns per sample (median of %d runs, %.0f s each, block %d, %d Hz)\n", repeats, seconds, BLOCK, SR);
+    printf("%-6s %8s %8s %6s %s\n", "flow", "onsa", "ref", "ratio", "bit-exact samples");
+  }
+  for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+    if (only) {
       char key[32];
       snprintf(key, sizeof key, "%s/onsa", cases[c].name);
-      if (strcmp(only, key) == 0) cases[c].onsa(x, a, blocks);
-      snprintf(key, sizeof key, "%s/ref", cases[c].name);
-      if (strcmp(only, key) == 0) cases[c].ref(x, a, blocks);
+      if (strcmp(only, key) == 0) {
+        cases[c].onsa(x, a, blocks);
+        cases[c].ref(x, b, blocks);
+      } else {
+        snprintf(key, sizeof key, "%s/ref", cases[c].name);
+        if (strcmp(only, key) != 0) continue;
+        cases[c].ref(x, b, blocks);
+        cases[c].onsa(x, a, blocks);
+      }
+      printf("%-6s ", cases[c].name);
+    } else if (repeats) {
+      double to = timed(cases[c].onsa, x, a, blocks, repeats);
+      double tr = timed(cases[c].ref, x, b, blocks, repeats);
+      printf("%-6s %8.2f %8.2f %6.2f ", cases[c].name, to, tr, to / tr);
+    } else {
+      cases[c].onsa(x, a, blocks);
+      cases[c].ref(x, b, blocks);
+      printf("%-6s ", cases[c].name);
     }
-    return 0;
-  }
-  printf("# ns per sample (median of %d runs, %.0f s each, block %d, %d Hz)\n", repeats, seconds, BLOCK, SR);
-  printf("%-6s %8s %8s %6s %s\n", "flow", "onsa", "ref", "ratio", "bit-exact");
-  for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
-    double to = timed(cases[c].onsa, x, a, blocks, repeats);
-    double tr = timed(cases[c].ref, x, b, blocks, repeats);
     int same = memcmp(a, b, sizeof(float) * (size_t)n) == 0;
-    printf("%-6s %8.2f %8.2f %6.2f %s\n", cases[c].name, to, tr, to / tr, same ? "yes" : "NO");
+    printf("%s %d\n", same ? "yes" : "NO", n);
+    if (!same) return EXIT_FAILURE;
+    if (only) return 0;
     if (df) fwrite(a, sizeof(float), (size_t)n, df);
   }
   if (df) fclose(df);
-  return 0;
+  return only ? EXIT_FAILURE : 0;
 }

@@ -1,0 +1,36 @@
+pub struct Tube: Default { r: [F32; 44], l: [F32; 44] }
+
+pub rt fn tract_step(s: Tube, x: F32) -> Tube {
+  var o = s
+  o.r[0] = s.l[0] + x
+  o.l[0] = s.r[0]
+  o
+}
+
+@export
+pub flow pipe(x: F32 at sample) -> F32 at sample {
+  let s: Tube = prev~(^next)
+  let next = tract_step(s, x)
+  next.r[0]
+}
+
+// 歌声 v2 の管。反射係数を一定にして、左右の波を一度の走査で作る。
+pub rt fn tract_step2(s: Tube, x: F32) -> Tube {
+  var r = [0.0; 44]
+  var l = [0.0; 44]
+  r[0] = (s.l[0] * 0.75 + x) * 0.999
+  for i in 1 ..< 44 {
+    let w = 0.125 * (s.r[i - 1] + s.l[i])
+    r[i] = (s.r[i - 1] - w) * 0.999
+    l[i - 1] = (s.l[i] + w) * 0.999
+  }
+  l[43] = s.r[43] * -0.85 * 0.999
+  Tube { r: r, l: l }
+}
+
+@export
+pub flow pipe2(x: F32 at sample) -> F32 at sample {
+  let s1 = tract_step2(prev~(^s2), x)
+  let s2 = tract_step2(s1, x)
+  (s1.r[43] + s2.r[43]) * 0.5
+}
