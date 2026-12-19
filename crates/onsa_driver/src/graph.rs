@@ -289,10 +289,8 @@ pub(crate) fn own_flows(a: &Analysis) -> impl Iterator<Item = DefId> + '_ {
 /// or the whole package (`None`). A name with `.` is a module-qualified one
 /// (`dsp.voice`), which must name a flow of `scope`; another name must be
 /// one flow's name in `scope`, else the candidates are listed.
-// SPEC-GAP(S-658): only the flows a module declares are in its scope: a
-// flow the module of the file passed takes in by `use`, and a name that is
-// not a flow (a `fn`), are not found (exit 2). A name with no flow in the
-// scope lists no candidates, even when other modules have a flow of that name.
+/// Only declarations count. For a short name absent from the module,
+/// list the flows declared under that name elsewhere in the package.
 fn find_flow(analyzed: &Analyzed, name: &str, scope: Option<&str>) -> Result<DefId, String> {
     let a = &analyzed.analysis;
     let module_of = |id: DefId| a.modules.get(a.def(id).module).path.as_str();
@@ -310,15 +308,18 @@ fn find_flow(analyzed: &Analyzed, name: &str, scope: Option<&str>) -> Result<Def
             _ => Ok(id),
         };
     }
-    let hits: Vec<DefId> =
-        flows.filter(|&id| a.def(id).name == name && scope.is_none_or(|m| module_of(id) == m)).collect();
+    let (hits, others): (Vec<_>, Vec<_>) =
+        flows.filter(|&id| a.def(id).name == name).partition(|&id| scope.is_none_or(|m| module_of(id) == m));
+    let paths = |ids: &[DefId]| ids.iter().map(|&d| a.qualified_name(d)).collect::<Vec<_>>().join(", ");
     match hits.as_slice() {
         [one] => Ok(*one),
-        [] => Err(format!("no flow named `{name}` in {place}")),
-        many => Err(format!(
-            "`{name}` names more than one flow in {place}; use the module path: {}",
-            many.iter().map(|&d| a.qualified_name(d)).collect::<Vec<_>>().join(", ")
+        [] if !others.is_empty() => Err(format!(
+            "no flow named `{name}` in {place}. Other modules declare {}. \
+             Omit the file argument or pass the file for the module you want.",
+            paths(&others)
         )),
+        [] => Err(format!("no flow named `{name}` in {place}")),
+        many => Err(format!("`{name}` names more than one flow in {place}; use the module path: {}", paths(many))),
     }
 }
 

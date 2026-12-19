@@ -540,7 +540,7 @@ fn read_package(io: &mut Io<'_>, paths: &[PathBuf]) -> Result<onsa_driver::Loade
 }
 
 /// Load the package of the one path of `paths` ([`one_path`]). The
-/// diagnostics of its manifest stop the command before the sources are read
+/// diagnostics of its manifest stop the command before the sources are parsed
 /// (§18.1): printed in `form`, exit 2.
 fn load(io: &mut Io<'_>, form: Form, paths: &[PathBuf]) -> Result<onsa_driver::Loaded, Outcome> {
     let loaded = read_package(io, paths)?;
@@ -554,6 +554,11 @@ fn load(io: &mut Io<'_>, form: Form, paths: &[PathBuf]) -> Result<onsa_driver::L
 fn check(io: &mut Io<'_>, json: bool, paths: &[PathBuf]) -> Done {
     let mut loaded = load(io, Form::json(json), paths)?;
     let result = onsa_driver::check_loaded(&mut loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
+    let n = result.omitted_errors;
+    if n > 0 {
+        let errors = if n == 1 { "error" } else { "errors" };
+        errln!(io, "onsa: omitted {n} {errors} in other files. Run `onsa check` on the package directory for details.");
+    }
     Ok(print_diagnostics(io, Form::json(json), &loaded.sources, &result.diagnostics, Outcome::of(&result.diagnostics)))
 }
 
@@ -707,9 +712,6 @@ fn dump(io: &mut Io<'_>, core: bool, paths: &[PathBuf]) -> Done {
 /// are the document of `check --json` (§18.1). A file inside a package
 /// narrows the output to its module (§15.1); the diagnostics that stop the
 /// command are not narrowed (only `check` narrows its diagnostics).
-// SPEC-GAP(S-657): with a file passed inside a package, the diagnostics
-// that stop `interface` and `graph` are all those of the package (exit 1),
-// also those of the other modules; only the results are narrowed.
 fn interface(io: &mut Io<'_>, json: bool, target: Option<&str>, paths: &[PathBuf]) -> Done {
     let form = Form::json(json);
     let (mut loaded, selected) = if let Some(name) = target {
@@ -748,7 +750,7 @@ fn interface(io: &mut Io<'_>, json: bool, target: Option<&str>, paths: &[PathBuf
 
 /// `onsa graph [--svg] <flow> [<path>]` (T3-12, §18.2): the flow is named in
 /// the module of a file passed inside a package, else in the package.
-// SPEC-GAP(S-657): the diagnostics that stop it are not narrowed, as for `interface`.
+/// As for `interface`, all stopping diagnostics are shown (§15.1).
 fn graph(io: &mut Io<'_>, svg: bool, flow: &str, paths: &[PathBuf]) -> Done {
     let (loaded, analyzed) = analyzed(io, Form::Text, paths)?;
     let scope = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;

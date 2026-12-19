@@ -17,23 +17,27 @@ pub const SUFFIX: &str = ".onsa";
 
 /// Whether `dir` has an `onsa.toml`: an item of any kind by that name, a link
 /// too. It is opened only where it is read as the manifest.
-// SPEC-GAP(S-634): an `onsa.toml` that is a broken link, a directory or a
-// FIFO is there: a child directory with one is a nested package and is not
-// opened; found above a passed file, it is read as the manifest and fails
-// (exit 2).
+/// A successful lookup may ignore case. Check the entry's exact name (§15.1).
 pub fn has_manifest(dir: &Path) -> Result<bool, String> {
     let manifest = dir.join(MANIFEST);
     match manifest.symlink_metadata() {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("cannot read {}: {e}", manifest.display())),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("cannot read {}: {e}", manifest.display())),
     }
+    let cannot_read = |e| format!("cannot read {}: {e}", dir.display());
+    for entry in std::fs::read_dir(dir).map_err(cannot_read)? {
+        if entry.map_err(cannot_read)?.file_name() == OsStr::new(MANIFEST) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The `.onsa` files under `root`, as paths relative to it, sorted part by
 /// part. As §15.1 collects a package: names that start with `.` and the
 /// root's `tests/` and `target/` are left out before their kind is looked
-/// at; a directory with an `onsa.toml` is another package and is not opened;
+/// at; a directory with an `onsa.toml` is another package and is not traversed;
 /// links are not followed; files and links whose names do not end in `.onsa`
 /// are left out. An item named `….onsa` that is neither a regular file nor a
 /// directory (a link, a FIFO) is an error, and so is a directory or an entry
@@ -41,7 +45,7 @@ pub fn has_manifest(dir: &Path) -> Result<bool, String> {
 /// is opened here (a FIFO does not block).
 ///
 /// A work list, not a recursion: no link is followed, so every directory is
-/// opened once, and the stack does not grow with the depth of the tree.
+/// visited once, and the stack does not grow with the depth of the tree.
 pub fn onsa_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     collect(root, root.to_path_buf())
 }
@@ -50,13 +54,8 @@ pub fn onsa_files(root: &Path) -> Result<Vec<PathBuf>, String> {
 /// S-96), relative to `root` and sorted as [`onsa_files`], walked by the same
 /// rule. None when `tests` is not there, is not a directory (a link is not
 /// followed) or is a nested package (it has an `onsa.toml`).
-// SPEC-GAP(S-646): §15.1 does not open the directories it leaves out by name,
-// and the root's `tests/` is one, but its files are E0200: it is opened, and
-// what cannot be read in it is an error (exit 2), as in the modules' tree.
-// SPEC-GAP(S-638): the directory is the entry of the root whose name is
-// `tests` byte for byte, as [`onsa_files`] leaves it out: on a file system
-// that ignores case, `Tests/` is not looked up by `root/tests` (that would
-// read its files twice, as modules and as these).
+/// Match the entry name exactly so `Tests/` cannot be read twice on a
+/// case-insensitive file system. Read errors under `tests/` also stop the command.
 pub fn root_tests_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = std::fs::read_dir(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     for e in entries {
@@ -97,9 +96,7 @@ fn collect(root: &Path, start: PathBuf) -> Result<Vec<PathBuf>, String> {
             if !ty.is_dir() && !name.as_encoded_bytes().ends_with(SUFFIX.as_bytes()) {
                 continue;
             }
-            // SPEC-GAP(S-633): a name that is not UTF-8 is left out like the
-            // other items when it is not a directory and does not end in
-            // `.onsa`; otherwise it would be part of a module path: exit 2.
+            // §15.1 requires UTF-8 only for directories and `.onsa` entries left after filtering.
             if name.to_str().is_none() {
                 return Err(format!("{}: the name is not UTF-8", path.display()));
             }

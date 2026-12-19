@@ -50,6 +50,8 @@ pub use onsa_sema::{STD_PACKAGE, STD_VERSION, StdModule, std_modules};
 #[derive(Debug, Default)]
 pub struct CheckResult {
     pub diagnostics: Vec<Diagnostic>,
+    /// Errors in other files omitted by a file argument (§15.1).
+    pub omitted_errors: usize,
 }
 
 /// What the build made of the embedded std (`build.rs`, W5-19).
@@ -122,13 +124,12 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
     let analyzed = analyze_loaded(loaded)?;
     let checked = check_analyzed_with(&loaded.sources, &analyzed, |a| lower_for_check(a, Purpose::Check))?;
-    let mut result = CheckResult { diagnostics: checked.diagnostics().to_vec() };
-    // SPEC-GAP(S-636): the outcome is that of the kept diagnostics: none in
-    // the passed file is exit 0, whatever the other files have.
+    let mut diagnostics = checked.diagnostics;
+    let total = diagnostics.len();
     if let Some(focus) = loaded.focus {
-        result.diagnostics.retain(|d| d.span.file == focus);
+        diagnostics.retain(|d| d.span.file == focus);
     }
-    Ok(result)
+    Ok(CheckResult { omitted_errors: total - diagnostics.len(), diagnostics })
 }
 
 /// What `onsa check` makes of an analysis (S-224, [`check_analyzed_with`]).

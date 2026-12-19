@@ -194,8 +194,7 @@ impl<'p> Sema<'p> {
                 .flat_map(|&m| self.a.modules.get(m).deps.iter().map(move |&d| (m, d)))
                 .filter(|(_, d)| comp[point(n, d.target)] == c)
                 .collect();
-            // SPEC-GAP(S-645): one E0310 per cycle, in the file of its first
-            // `use`: a `check` of another file of the cycle does not see it.
+            // One E0310 per cycle, at its first `use` in diagnostic order (§15.1, §18.1).
             let Some(&(first, at)) = deps.iter().min_by_key(|(m, d)| (self.file_key(*m), d.span.start)) else {
                 onsa_diag::internal::bug(None, "a cycle with no `use` in it")
             };

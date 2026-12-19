@@ -5,7 +5,7 @@
 // fixes = 0
 
 // The E1104 of `name` stops the command before the source is read: the type error below has no marker and
-// is not reported (§18.1 "ソースを読む前にマニフェスト全体を検査し"; S-99, S-827).
+// is not reported (§18.1 "ソースを構文解析する前にマニフェスト全体を検査し"; S-99, S-827).
 
 pub fn f() -> I32 {
   true

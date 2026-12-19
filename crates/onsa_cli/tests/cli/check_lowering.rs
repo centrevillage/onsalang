@@ -18,8 +18,8 @@
 //! - the lowering is run for the units that pass the checks whatever another unit has (§18.2 the row of
 //!   `check`: "検査を全て通った単位の Core への降下の診断（§18.1）", S-1362, which replaced "(2) パッケージに検査の誤りが
 //!   あれば降ろさない" of S-1337): a mistake of the check and the E0200 of another unit come together, in one file and in
-//!   a package, and the unit that has the mistake has no diagnostic of the lowering of its own. The exit code of a file with no
-//!   diagnostic of its own while another file has one is S-636 (open), so it is not read here.
+//!   a package, and the unit that has the mistake has no diagnostic of the lowering of its own. A file with no diagnostic of its own
+//!   while another file has one is a success (S-636), with a line that tells how many were left out (S-647).
 //!   The commands that share this judgment, the evaluation diagnostics and `build` and `graph` are in `check_lowering_commands.rs`.
 //!
 //! Not written here: the case runner (`tests/spec` marks, the `unlowered` key), the E0423 of the limit of
@@ -226,7 +226,7 @@ fn the_e0200_of_the_given_file_alone_is_printed() {
 /// §15.1, §18.1 (b): the call in `a.onsa` makes an instance of the generic of `b.onsa`, whose body has the
 /// `Str`: the E0200 is at the source of the cause, in `b.onsa` ("原因のソースの位置"), so it is printed for
 /// `b.onsa` and the package and not for `a.onsa`; and it is the diagnostic `test` reports.
-// The exit code of `check a.onsa` (no diagnostic of its own, one in another file) is S-636 and is not read.
+// `check a.onsa` (no diagnostic of its own, one in another file) is a success (S-636), and the line on the standard error counts the E0200 (S-647).
 #[test]
 fn an_e0200_of_an_instance_is_printed_where_its_cause_is_written() {
     let p = Dir::pkg("focus_instance");
@@ -239,7 +239,10 @@ fn an_e0200_of_an_instance_is_printed_where_its_cause_is_written() {
     let span = span_of(&diagnostics(&doc)[0]["span"]);
     assert_eq!(span.line, line_of(GENERIC_WITH_STR, "\"hi\""), "the place of the cause: {doc}");
 
-    let (_, for_a) = json(&["check", "--json", &a]);
+    let (out, for_a) = json(&["check", "--json", &a]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let notice: Vec<&str> = out.stderr.lines().collect();
+    assert!(notice.len() == 1 && notice[0].contains('1'), "one left out: {}", out.stderr);
     assert_eq!(
         only_codes(&for_a),
         Vec::<(String, String)>::new(),

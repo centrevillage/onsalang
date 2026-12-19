@@ -146,7 +146,7 @@ impl Loaded {
     }
 
     /// The diagnostics of the manifest's check (§18.1): every command stops
-    /// on them before it reads the sources, with exit code 2 (§18.2).
+    /// on them before it parses the sources, with exit code 2 (§18.2).
     pub fn manifest_diagnostics(&self) -> &[Diagnostic] {
         self.manifest.as_ref().map_or(&[], |m| &m.diagnostics)
     }
@@ -184,8 +184,6 @@ impl Loaded {
     /// root's `tests/`, at any depth, is an E0200 and not a module: its names
     /// are not checked (S-643). With each, the module path its name ends
     /// (empty for an E0200), which a `[[plugin]]` may name (S-718).
-    // SPEC-GAP(S-645): a directory's E0320 is at its first file, so `check`
-    // narrowed to another file under it (`Bad-Dir/b.onsa`) does not show it.
     pub fn input_diagnostics(&self) -> Vec<(Diagnostic, Vec<String>)> {
         let head = |file| Span::empty(file, 0);
         let mut out = Vec::new();
@@ -296,20 +294,17 @@ fn read_input_as(path: Option<&Path>, takes: Takes) -> Result<PackageInput, Stri
         return read_package(&root, None);
     };
     let meta = std::fs::metadata(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    // SPEC-GAP(S-637): the kind of a passed file is that of the name as it
-    // was passed, not of the place a link points at: `cut -> b.onsa` is
-    // neither a `.onsa` file nor `onsa.toml` (exit 2).
+    // §15.1 uses the file name as passed, even for a link.
     // The name `onsa.toml` comes first: what it names is read as the
     // manifest, so a link to a directory is not that directory (exit 2).
     let name = path.file_name().unwrap_or_default();
-    if name == OsStr::new(MANIFEST) {
-        return read_package(manifest_dir(path), None);
-    }
-    if meta.is_dir() {
-        if !package_tree::has_manifest(path)? {
-            return Err(format!("{} has no onsa.toml", path.display()));
+    let manifest = name == OsStr::new(MANIFEST);
+    if manifest || meta.is_dir() {
+        let dir = if manifest { manifest_dir(path) } else { path };
+        if !package_tree::has_manifest(dir)? {
+            return Err(format!("{} has no onsa.toml", dir.display()));
         }
-        return read_package(path, None);
+        return read_package(dir, None);
     }
     if !name.as_encoded_bytes().ends_with(SUFFIX.as_bytes()) {
         return Err(format!("{}: not a `.onsa` file or onsa.toml", path.display()));
@@ -321,8 +316,7 @@ fn read_input_as(path: Option<&Path>, takes: Takes) -> Result<PackageInput, Stri
             path.display()
         ));
     }
-    // SPEC-GAP(S-635): a passed `.onsa` that is not a regular file (a FIFO,
-    // a link to one) is looked at before it is opened and is a usage error (2).
+    // Check before opening a possible FIFO (§15.1).
     if !meta.is_file() {
         return Err(format!("{}: not a regular file", path.display()));
     }

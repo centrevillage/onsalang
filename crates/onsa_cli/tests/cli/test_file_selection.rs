@@ -367,9 +367,9 @@ fn a_check_error_in_another_module_stops_the_run_and_check_does_not_show_it() {
             assert_eq!(positions(&doc, "E0302"), [("c.onsa".to_string(), 2)], "{label}: {doc}");
         }
 
-        // `check` on this file: nothing of the other module (its exit code then is S-636, not
-        // looked at here).
+        // `check` on this file: nothing of the other module, and a success (S-636).
         let out = run(d.root(), &["check", "--json", &f]);
+        assert_eq!(out.code, 0, "check {rel}: {}{}", out.stdout, out.stderr);
         let doc = doc_of(&out);
         assert!(diagnostics(&doc).is_empty(), "check {rel}: {}", out.stdout);
     }

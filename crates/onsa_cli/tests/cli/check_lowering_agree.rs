@@ -18,7 +18,7 @@
 //!   the diagnostics of lowering; `interface` leaves the E0200 of lowering out, a name or a syntax E0200 stays),
 //!   exits with 0 when there is none of its own and with 1 when it prints one;
 //! - for a package, `check --json <package>` has the diagnostics of the files given one by one
-//!   (§15.1: "そのファイルの診断だけを出す", S-636): the diagnostics of the package are the union of those
+//!   (§15.1: "位置がそのファイルにある診断だけを出す", S-636): the diagnostics of the package are the union of those
 //!   of its files.
 //!
 //! The sample is not vacuous: each pick must show a diagnostic of its group. An input that ends in 2

@@ -199,8 +199,6 @@ impl<'p> Sema<'p> {
     /// it depends on (§15.1, S-246): at the head of the module, outside every
     /// unit. The heads of `use` name the package
     /// ([`crate::resolve::Modules::heads`]).
-    // SPEC-GAP(S-645): at the head of one file (`Sema::module_head`), outside
-    // every unit.
     fn head_clashes(&mut self) {
         let flat = self.flat.clone();
         for (pkg, p) in self.a.new_pkgs(&flat) {
@@ -227,8 +225,6 @@ impl<'p> Sema<'p> {
     /// (a directory), the head of the first `.onsa` under it in the order of
     /// the diagnostics (the paths of the files, as the E0320 of a directory,
     /// S-313, S-666).
-    // SPEC-GAP(S-645): the E0304 of a directory is on its first file alone, so
-    // a `check` of another file under it does not show it.
     fn module_head(&self, m: ModId) -> Span {
         if let Some(file) = self.a.modules.get(m).file {
             return Span::empty(file, 0);

@@ -16,7 +16,7 @@
 //!   cannot hold both markers;
 //! - the errors of the manifest come first as well: an error that every command reports and an error in the
 //!   value of the target end the build with exit code 2 before the source is read, so the E1104 (which needs the
-//!   source to tell whether `prefix` is needed) is not in the report (§18.1 "ソースを読む前に…止まる");
+//!   source to tell whether `prefix` is needed) is not in the report (§18.1 "ソースを構文解析する前に…止まる");
 //! - with `prefix = "demo_"` the build passes, and the names that the build writes start with `demo_`, not with
 //!   the `onsa_` that was the default before (§14.2 "既定は無い", "C の名前は `prefix` と名前の最後の要素をつなげたもの");
 //! - a package with no `@export` item and no `prefix` builds with exit code 0 (§14.2 "`@export` の項目が無い
@@ -160,7 +160,7 @@ fn a_check_error_in_the_source_comes_before_the_missing_prefix() {
     assert_eq!(text_diagnostics(&out), vec![at("E0401", "m.onsa", 2)], "build: {}{}", out.stdout, out.stderr);
 }
 
-/// §18.1 (the same sentence, and "マニフェストを読む全てのコマンド…は、ソースを読む前にマニフェスト全体を検査し、誤りが
+/// §18.1 (the same sentence, and "マニフェストを読む全てのコマンド…は、ソースを構文解析する前にマニフェスト全体を検査し、誤りが
 /// あれば終了コード 2 で止まる"), S-832: an error that every command reports (`edition = "2025"`, an E1103 on
 /// line 3), and an error of the value of the target (an E0200 for a `platform` this version cannot tell), each
 /// with a missing `prefix` and an `@export` item: `build --target t` ends with exit code 2 with that error

@@ -3,7 +3,7 @@
 // spec = ["§11.6", "§11.9", "§15.1", "§18.1"]
 
 // W10-01 U3/t, S-574, S-1205, S-1087 (spec §11.6: "`sample / N`・`sample * N` の入出力を持つ flow（§11.9）には、`In`・`Out`・`Rendered` と `process`・`process_inplace`・`render` を生成しない。型は E0302（型の段。
-// `use` も `Out` と同じ）、関数は使う所の E0810"; "型の位置に一覧の関数の名前を書けば、生成されていなくても型でない名前の誤り（E0308）"; §18.1: "型の位置と経路に書いた無い `Out` も型の段の E0302 で、その型は
+// `use` も `Out` と同じ）、関数は使う所の E0810"; "型の位置に一覧の関数の名前を書けば、生成されていなくても型でない名前の誤り（E0308）"; §18.1: "型の位置と経路に書いた無い型（`Out`、別のレートの入出力を持つ flow の `In`・`Out`・`Rendered`）も型の段の E0302 で、その型は
 // 誤りの型として読む（第二級の位置の E0710 より先）"): the types of the generated functions are not there for a flow with a port at `sample / N` or `sample * N`. `wide2`, `slow_out` and `gather` would have
 // `In`, `Out` and `Rendered` with their ports at `sample` only (`wide2` has two `sample` inputs and an output that is a struct), and the names are E0302 in every place of a type: an argument, a result, a field, an
 // alias, a type argument, the heading of an `impl`, the annotation of a `let`. A name that failed is an error type, so the place that uses it (the alias) has no diagnostic. A function of the list written in the place
