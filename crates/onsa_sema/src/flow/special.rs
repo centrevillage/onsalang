@@ -13,6 +13,10 @@ impl FlowId {
     pub fn decl(flow: DefId) -> Self {
         Self { flow, at: 0 }
     }
+
+    pub fn is_decl(self) -> bool {
+        self.at == 0
+    }
 }
 
 /// A declaration lookup exposes only the typed body, never the plan.
@@ -60,21 +64,45 @@ impl std::ops::Index<&DefId> for Flows {
 
 impl Analysis {
     pub fn plan(&self, id: FlowId) -> Option<&FlowInfo> {
-        if id.at == 0 { self.flows.plans.get(&id) } else { self.flows.special(id).map(|s| &s.info) }
+        if id.is_decl() { self.flows.plans.get(&id) } else { self.flows.special(id).map(|s| &s.info) }
     }
 }
 
 // SPEC-GAP(S-1423): each distinct non-declaration plan counts once (§4.5).
 pub const INSTANCE_LIMIT: u32 = 65536;
 
-#[cfg(test)]
-thread_local! { static ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+pub fn instance_limit_diagnostic(span: Span, limit: u32) -> Diagnostic {
+    let msg = format!("the package makes more than {limit} instances of its items (§4.5)");
+    Diagnostic::new(Stage::Build, Code::E0423, span, msg)
+}
 
-fn enabled() -> bool {
-    #[cfg(test)]
-    return ENABLED.get();
-    #[cfg(not(test))]
-    false
+#[doc(hidden)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Specialization {
+    Off,
+    SampleBlock,
+    All,
+}
+
+const DEFAULT: Specialization = Specialization::Off;
+thread_local! { static ENABLED: std::cell::Cell<Specialization> = const { std::cell::Cell::new(DEFAULT) }; }
+
+impl Specialization {
+    /// Call inside `onsa_diag::stack::run` because the thread-local setting has no effect from outside it.
+    pub fn with<T>(self, run: impl FnOnce() -> T) -> T {
+        struct Restore(Specialization);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                ENABLED.set(self.0);
+            }
+        }
+        let _restore = Restore(ENABLED.replace(self));
+        run()
+    }
+}
+
+fn enabled() -> Specialization {
+    ENABLED.get()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -111,7 +139,7 @@ impl Flows {
     }
 
     pub(super) fn plan_mut(&mut self, id: FlowId) -> Option<&mut FlowInfo> {
-        if id.at == 0 {
+        if id.is_decl() {
             return self.plans.get_mut(&id);
         }
         self.specials.get_mut((id.at - 1) as usize).filter(|s| s.id == id).map(|s| &mut s.info)
@@ -156,7 +184,7 @@ fn stage(arg: Option<Clock>, port: Clock) -> Option<ParamStage> {
     };
     match port {
         Clock::Block if s == ParamStage::Init => Some(s),
-        Clock::Tick(k) if !k.faster_than_body() => Some(s),
+        Clock::Tick(k) if k == Ratio(0) || k.slower_than_body() && enabled() == Specialization::All => Some(s),
         _ => None,
     }
 }
@@ -168,7 +196,7 @@ pub(super) struct Requests {
 }
 
 impl Requests {
-    fn calls(&mut self, a: &Analysis, info: &mut FlowInfo) -> Option<Diagnostic> {
+    fn calls(&mut self, a: &Analysis, info: &mut FlowInfo, limit: u32) -> Option<Diagnostic> {
         for n in &mut info.nodes {
             let PlanKind::Instance { callee, .. } = n.kind else { continue };
             if !a.plan(callee).is_some_and(FlowInfo::planned) {
@@ -200,8 +228,8 @@ impl Requests {
                 self.queue.push((id, stages));
                 id
             });
-            if id.at > INSTANCE_LIMIT {
-                return Some(self.limit(a, n.span));
+            if id.at > limit {
+                return Some(self.limit(a, n.span, limit));
             }
             if let PlanKind::Instance { callee, .. } = &mut n.kind {
                 *callee = id;
@@ -210,15 +238,14 @@ impl Requests {
         None
     }
 
-    fn limit(&self, a: &Analysis, span: Span) -> Diagnostic {
+    fn limit(&self, a: &Analysis, span: Span, limit: u32) -> Diagnostic {
         let mut counts = BTreeMap::new();
         for (id, _) in &self.queue {
             *counts.entry(id.flow).or_insert(0) += 1;
         }
         let (top, count) = counts.into_iter().max_by_key(|&(d, n)| (n, std::cmp::Reverse(d))).unwrap();
         let d = a.def(top);
-        let msg = format!("the package makes more than {INSTANCE_LIMIT} instances of its items (§4.5)");
-        Diagnostic::new(Stage::Build, Code::E0423, span, msg)
+        instance_limit_diagnostic(span, limit)
             .with_rule("pass arguments of the same stages to corresponding inputs across calls")
             .with_note(d.name_span, format!("`{}` has the most sets of input stages: {count}", d.name))
     }
@@ -272,7 +299,7 @@ fn expand(pkg: &Package, a: &Analysis) -> Result<Flows, Box<Diagnostic>> {
             break;
         };
         let d = a.plan(FlowId::decl(id.flow)).expect("declared plan");
-        if id.at == 0 && (!d.complete || !d.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. }))) {
+        if id.is_decl() && (!d.complete || !d.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. }))) {
             flows.plans.insert(id, d.clone());
             continue;
         }
@@ -289,7 +316,7 @@ fn expand(pkg: &Package, a: &Analysis) -> Result<Flows, Box<Diagnostic>> {
             }
             onsa_diag::internal::bug(Some(diag.span), format!("diagnostic replanning a flow: {diag:?}"));
         }
-        if id.at == 0 {
+        if id.is_decl() {
             flows.plans.insert(id, info);
         } else {
             flows.specials.push(Special { id, stages, info });
@@ -299,7 +326,7 @@ fn expand(pkg: &Package, a: &Analysis) -> Result<Flows, Box<Diagnostic>> {
 }
 
 pub(crate) fn walk_entries(pkg: &Package, a: &mut Analysis) {
-    let expanded = enabled().then(|| expand(pkg, a));
+    let expanded = (enabled() != Specialization::Off).then(|| expand(pkg, a));
     // SPEC-GAP(S-1424): check the complete declaration paths, including
     // ticks that disappear several calls below the offending boundary.
     plan::entries::walk(pkg, a, true);
@@ -356,7 +383,7 @@ pub(super) fn build(
     };
     clocks::stages::of_walk(info, ast, &inputs);
     if let Some(requests) = requests
-        && let Some(d) = requests.calls(a, info)
+        && let Some(d) = requests.calls(a, info, INSTANCE_LIMIT)
     {
         return Some(d);
     }

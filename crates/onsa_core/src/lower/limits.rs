@@ -162,9 +162,8 @@ impl Lowerer<'_> {
         if self.instances <= limit {
             return Ok(());
         }
-        let msg = format!("the package makes more than {limit} instances of its items (§4.5)");
         let rule = "each set of type arguments makes an instance of its item: use fewer of them";
-        let mut report = Diagnostic::new(Stage::Build, Code::E0423, self.place(span), msg).with_rule(rule);
+        let mut report = onsa_sema::flow::instance_limit_diagnostic(self.place(span), limit).with_rule(rule);
         if let Some((top, n)) = self.most_instances() {
             let note = format!("`{}` has the most instances: {n}", self.qual_name(top));
             report = report.with_note(self.a.def(top).name_span, note);

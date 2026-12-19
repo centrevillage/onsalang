@@ -1413,3 +1413,46 @@ pub flow g(p: F32 at block, c: F32 at init) -> F32 at sample { p * c }
 
 mod homes;
 mod no_fill;
+
+#[test]
+fn rejects_misplaced_flow_inputs() {
+    use onsa_sema::flow::Specialization;
+    let mut m = Specialization::All.with(|| {
+        crate::tests::core(
+            "flow child(a: F32 at sample, b: F32 at sample, c: F32 at sample, d: F32 at sample,
+                     x: F32 at sample, y: F32 at (sample / 4), e: F32 at event) -> F32 at sample {
+             a + b + c + d + x + (y at sample) + e
+         }
+         pub flow top(x: F32 at sample, b: F32 at block, y: F32 at (sample / 4), e: F32 at event) -> F32 at sample {
+             child~(1.0, b, 2.0, b, x, y, e)
+         }",
+        )
+    });
+    crate::target::place_module(&mut m, &Default::default());
+    crate::verify::target(&m).unwrap();
+    let k = m.flows.iter().position(|p| p.name.ends_with("child.__at_ibibxxx")).unwrap();
+    let reject = |change: &dyn Fn(&mut Module)| {
+        let mut broken = m.clone();
+        change(&mut broken);
+        let (e, _) = crate::verify::target(&broken).unwrap_err();
+        assert_eq!(e.rule, Rule::V16, "{e}");
+    };
+    for (i, j) in [(0, 2), (1, 3)] {
+        reject(&|m| m.flows[k].inputs.swap(i, j));
+    }
+    let f = &m.flows[k].fns;
+    for id in [f.tick, f.stages[0].1, f.events[0].1] {
+        reject(&|m| {
+            m.fns[id.0 as usize].params.pop();
+        });
+        reject(&|m| {
+            let ps = &mut m.fns[id.0 as usize].params;
+            ps.push(ps.last().unwrap().clone());
+        });
+    }
+    reject(&|m| m.flows[k].fns.stages.clear());
+    reject(&|m| {
+        m.flows[k].inputs.remove(4);
+    });
+    reject(&|m| m.flows[k].inputs[1].0 = m.flows[k].inputs[0].0);
+}

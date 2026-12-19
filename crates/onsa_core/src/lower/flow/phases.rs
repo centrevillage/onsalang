@@ -10,7 +10,17 @@ use onsa_sema::flow::EventFrom;
 pub(super) fn gen_init<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let state_ty = lw.ty(TyKind::Struct(shape.state_ty));
     let mut g = Gen::new(lw, shape, info, ClockStage::Init, state_ty)?;
-    let [cfg @ .., sr] = &g.bind_member(lw, shape, FlowFn::Init)?[..] else {
+    let args = if shape.id.is_decl() {
+        g.bind_member(lw, shape, FlowFn::Init)?
+    } else {
+        let mut args = Vec::new();
+        if let Some(ty) = fns.config {
+            args.push(g.param(FlowTy::Config.param_name().unwrap(), Mode::Borrow, lw.ty(TyKind::Struct(ty))));
+        }
+        args.push(g.param("sr", Mode::Borrow, Types::float(FloatKind::F32)));
+        args
+    };
+    let [cfg @ .., sr] = &args[..] else {
         return Err(internal(g.span, "`init` with another number of parameters"));
     };
     // The local of the result, written field by field, with no `let`
@@ -202,10 +212,7 @@ fn defaults(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, fields: &[Fiel
 pub(super) fn gen_reset<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
     let mut g = Gen::new(lw, shape, info, ClockStage::Init, Types::UNIT)?;
     let span = g.span;
-    let [s] = &g.bind_member(lw, shape, FlowFn::Reset)?[..] else {
-        return Err(internal(span, "`reset` with another number of parameters"));
-    };
-    let s = s.clone();
+    let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(fns.state)));
     g.flow().push_scope(s.clone());
     restart(lw, &mut g.cx, &mut g.stmts, &s)?;
     let nodes: Vec<NodeId> = info.top().collect();
@@ -241,7 +248,7 @@ pub(super) fn ensure_reset_kept(lw: &mut Lowerer, flow: FlowId, span: Span) -> R
     let a: &onsa_sema::Analysis = lw.a;
     let info = a.plan(flow).ok_or_else(|| internal(span, "an instance of no checked flow"))?;
     let at = a.def(flow.flow).span;
-    let f = super::push_fn(lw, super::generated_name(&lw.qual_name(flow.flow), "reset_kept"), true, at);
+    let f = super::push_fn(lw, super::generated_name(&lw.plan_name(flow), "reset_kept"), true, at);
     lw.flow_fns.get_mut(&flow).ok_or_else(|| internal(at, "missing flow functions"))?.reset_kept = Some(f);
     let row =
         lw.m.flows.iter_mut().find(|m| m.fns.flow == flow).ok_or_else(|| internal(at, "missing flow metadata"))?;

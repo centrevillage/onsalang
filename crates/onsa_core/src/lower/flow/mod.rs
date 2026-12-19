@@ -259,6 +259,8 @@ pub struct FlowMeta {
     /// Qualified flow name (`voice.voice`).
     pub name: String,
     pub fns: FlowFns,
+    /// Input locals, names and function stages in declaration order (V-16).
+    pub inputs: Vec<(LocalId, String, ClockStage)>,
     pub init: Vec<(String, CTy)>,
     /// The input (if any) and output views of `process` (§11.6).
     pub process_views: Option<(Option<ProcessView>, ProcessView)>,
@@ -534,7 +536,7 @@ impl Lowerer<'_> {
         if self.stopped.contains(&Stop::Flow(flow.flow)) {
             return Err(stopped(span));
         }
-        let id = self.flow_ty(flow.flow, FlowTy::State, span)?;
+        let id = self.state_id(flow, span)?;
         // A row with no types: its fields are being written. They convert
         // types alone, which read no facts of it.
         if matches!(self.m.ty(id).kind, TypeDefKind::Opaque) && !self.flow_states.contains_key(&flow) {
@@ -555,7 +557,7 @@ impl Lowerer<'_> {
         }
         let decls = state::decls(info, &inputs(info, fd, span)?);
         let mut states = Vec::new();
-        let fields = state_fields(self, (flow.flow, &mut states), &decls, info, &info.fields)?;
+        let fields = state_fields(self, (flow, &mut states), &decls, info, &info.fields)?;
         let (fields, known) = fields.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
         states.push((id, known));
         self.set_state_fields(id, fields, span)?;
@@ -572,9 +574,27 @@ impl Lowerer<'_> {
         Ok(())
     }
 
-    fn flow_ty(&mut self, flow: DefId, t: FlowTy, span: Span) -> R<TypeId> {
+    fn plan_name(&self, flow: FlowId) -> String {
+        self.a.plan_name(flow, &self.qual_name(flow.flow))
+    }
+
+    fn state_id(&mut self, id: FlowId, span: Span) -> R<TypeId> {
+        let flow = id.flow;
+        let t = FlowTy::State;
         let Some(fd) = self.a.def(flow).as_flow() else { return Err(internal(span, "not a flow")) };
         let d = generated_type(self.a, fd, t).ok_or_else(|| internal(span, format!("flow without `{}`", t.name())))?;
+        if !id.is_decl() {
+            if let Some(&ty) = self.special_states.get(&id) {
+                return Ok(ty);
+            }
+            let name = format!("{}.{}", self.plan_name(id), t.name());
+            let ty = self.new_type(name, TypeDefKind::Opaque, false);
+            // The bulk split needs the source State. The type itself is
+            // internal, so it is not a named declaration for ensure_states.
+            self.m.type_decls.insert(ty, d);
+            self.special_states.insert(id, ty);
+            return Ok(ty);
+        }
         self.bare_ty(d, Vec::new(), span)
     }
 }
@@ -596,10 +616,24 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     let a: &'b onsa_sema::Analysis = lw.a;
     let Some(info) = a.plan(flow) else { return Err(internal(span, "flow body was not checked")) };
     bind_flow(lw, info, &fd, span)?;
-    let state_ty = lw.flow_ty(flow.flow, FlowTy::State, span)?;
-    let mut optional = |ty| generated_type(a, &fd, ty).map(|d| lw.bare_ty(d, Vec::new(), span)).transpose();
-    let config_ty = optional(FlowTy::Config)?;
-    let params_ty = optional(FlowTy::Params)?;
+    let state_ty = lw.state_id(flow, span)?;
+    let inputs = inputs(info, &fd, span)?;
+    let base = lw.plan_name(flow);
+    let declared = flow.is_decl();
+    let mut optional = |ty: FlowTy, stage| -> R<_> {
+        if declared {
+            return generated_type(a, &fd, ty).map(|d| lw.bare_ty(d, Vec::new(), span)).transpose();
+        }
+        let mut fields = Vec::new();
+        for i in inputs.iter().filter(|i| i.stage == stage) {
+            let d = &i.decl;
+            fields.push((d.name.clone(), lw.core_ty(d.ty, &[], d.span)?));
+        }
+        Ok((!fields.is_empty())
+            .then(|| lw.new_type(format!("{base}.{}", ty.name()), TypeDefKind::Struct { fields }, true)))
+    };
+    let config_ty = optional(FlowTy::Config, ClockStage::Init)?;
+    let params_ty = optional(FlowTy::Params, ClockStage::Block)?;
     let out_def = generated_type(a, &fd, FlowTy::Rendered).ok_or_else(|| internal(span, "flow without `Rendered`"))?;
     let out_ty = lw.bare_ty(out_def, Vec::new(), span)?;
     // The body makes an output at `sample * N` in an array of N (§11.9), one at `event` in an `Option` (§11.11).
@@ -616,7 +650,6 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     let out_is_struct = matches!(lw.m.tys.kind(out_val), TyKind::Struct(_));
 
     check_stages(info, span)?;
-    let inputs = inputs(info, &fd, span)?;
     // Plan nodes follow the order of the instance fields, including
     // inside replicas. Keep the function ids in that order even if a
     // constant has already asked for the fields.
@@ -639,19 +672,20 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
         outputs,
         out_is_struct,
     };
-    let base = lw.qual_name(flow.flow);
-    constants::lower(lw, flow.flow, info, &base)?;
+    constants::lower(lw, flow.flow, info, &lw.qual_name(flow.flow))?;
     let mut fns = flow_fns(lw, &shape, info, config_ty, &base)?;
     let (params, sig_inputs) = param_values(lw, &shape)?;
     // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).
+    // A group may keep all defaulted block inputs while specializing another input to init.
     let defaults: Option<Vec<_>> =
-        params_ty.and_then(|_| params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?))).collect());
+        params_ty.filter(|_| declared).and_then(|_| params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?))).collect());
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
     let process_views = generate(lw, &shape, info, &fns, defaults)?;
     let init = config_ty.map(|id| lw.struct_fields(id).to_vec()).unwrap_or_default();
     lw.m.flows.push(FlowMeta {
         name: base,
         fns: fns.clone(),
+        inputs: shape.inputs.iter().map(|i| (LocalId(i.local.0), i.decl.name.clone(), i.stage)).collect(),
         init,
         process_views,
         out_is_struct: shape.out_is_struct,
@@ -725,27 +759,37 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         let vars = around(info, info.node(id).owner, span)?.into_iter().filter(|(_, (.., count))| *count > 0);
         ranges.extend(vars.map(|(_, (var, from, count))| Given { fn_: f, param: LocalId(var.0), from, count }));
     }
-    let init = lw.fn_id(need(FlowFn::Init)?, Vec::new(), span)?;
+    let declared = shape.id.is_decl();
+    let member = |lw: &mut Lowerer, role, rt| {
+        let d = need(role)?;
+        if declared {
+            lw.fn_id(d, Vec::new(), span)
+        } else {
+            Ok(push_fn(lw, generated_name(base, &a.def(d).name), rt, span))
+        }
+    };
+    let init = member(lw, FlowFn::Init, false)?;
     if !a.modules.is_std(a.def(shape.id.flow).module) {
         for f in [init, ctl, tick].into_iter().chain(stages.iter().chain(&events).map(|s| s.1)) {
             lw.m.written.insert(f, WrittenFn::default());
         }
     }
-    let reset = lw.fn_id(need(FlowFn::Reset)?, Vec::new(), span)?;
+    let reset = member(lw, FlowFn::Reset, true)?;
     // None of a flow with a port of a derived clock: their uses are E0810.
     let made = |f: FlowFn| {
         let d = need(f)?;
-        Ok(info.derived_port.is_none().then_some(d))
+        Ok((declared && info.derived_port.is_none()).then_some(d))
     };
     let mut id = |d: Option<DefId>| d.map(|d| lw.fn_id(d, Vec::new(), span)).transpose();
     let process = id(made(FlowFn::Process)?)?;
     let process_inplace = id(generated_fn(a, fd, FlowFn::ProcessInplace).filter(|_| process.is_some()))?;
     let render = id(made(FlowFn::Render)?)?;
-    let constructors = event_constructors(lw, fd)?;
+    // Groups keep the event inputs, but their public constructors belong to the declaration alone.
+    let constructors = if declared { event_constructors(lw, fd)? } else { Vec::new() };
     let process_body = (process.is_some() && (info.emit.is_some() || !constructors.is_empty()))
         .then(|| push_fn(lw, generated_name(base, "process_body"), true, span));
     let def = a.def(shape.id.flow);
-    let c_output = if info.emit.is_some() && def.export.is_some() && a.modules.is_own(def.module) {
+    let c_output = if declared && info.emit.is_some() && def.export.is_some() && a.modules.is_own(def.module) {
         let value = lw.core_ty(fd.out, &[], span)?;
         let mut fields = vec![("pos".into(), Types::U32)];
         if value != Types::UNIT {

@@ -35,7 +35,7 @@ pub(crate) type States = Vec<(TypeId, Vec<StateField>)>;
 /// known of them; the types of the replicas inside, in `states`.
 pub(super) fn state_fields(
     lw: &mut Lowerer,
-    (flow, states): (DefId, &mut States),
+    (flow, states): (FlowId, &mut States),
     decls: &Decls,
     info: &FlowInfo,
     fs: &[Field],
@@ -44,7 +44,9 @@ pub(super) fn state_fields(
         let ty = field_ty(lw, (flow, &mut *states), decls, info, f.of)?;
         // The write position of a delay is below the length of its ring (V-26).
         let below = match f.of {
-            FieldOf::Node(id, Part::W) => Some(ring_len(&info.node(id).kind, ast_span(lw, flow, info.node(id).expr)?)?),
+            FieldOf::Node(id, Part::W) => {
+                Some(ring_len(&info.node(id).kind, ast_span(lw, flow.flow, info.node(id).expr)?)?)
+            }
             _ => None,
         };
         let bulk = matches!(f.of, FieldOf::Node(id, Part::Buf) if info.node(id).bulk);
@@ -58,18 +60,18 @@ pub(super) fn state_fields(
 
 fn field_ty(
     lw: &mut Lowerer,
-    (flow, states): (DefId, &mut States),
+    (flow, states): (FlowId, &mut States),
     decls: &Decls,
     info: &FlowInfo,
     of: FieldOf,
 ) -> R<CTy> {
     let span = match of {
         FieldOf::Input(l) | FieldOf::Let(l) => {
-            *decls.get(&l).ok_or_else(|| internal(lw.a.def(flow).span, "a stored local of no declaration"))?
+            *decls.get(&l).ok_or_else(|| internal(lw.a.def(flow.flow).span, "a stored local of no declaration"))?
         }
         FieldOf::Hoist(h) => info.hoist(h).span,
-        FieldOf::Node(id, _) => ast_span(lw, flow, info.node(id).expr)?,
-        _ => lw.a.def(flow).span,
+        FieldOf::Node(id, _) => ast_span(lw, flow.flow, info.node(id).expr)?,
+        _ => lw.a.def(flow.flow).span,
     };
     match info.field_ty(lw.a, of).map_err(|msg| internal(span, msg))? {
         FieldTy::F32 => Ok(Types::float(FloatKind::F32)),
@@ -88,7 +90,7 @@ fn field_ty(
         FieldTy::Replicas(path, fields, count) => {
             let inner = state_fields(lw, (flow, &mut *states), decls, info, fields)?;
             let (inner, known) = inner.into_iter().map(|(name, t, f)| ((name, t), f)).unzip();
-            let tname = super::generated_name(&format!("{}.{}", lw.qual_name(flow), path), FlowTy::State.name());
+            let tname = super::generated_name(&format!("{}.{}", lw.plan_name(flow), path), FlowTy::State.name());
             // The state of a replica is a flow's state (§4.6).
             let tid = lw.new_type(tname, TypeDefKind::Struct { fields: inner }, false);
             states.push((tid, known));

@@ -4,6 +4,8 @@ use super::{R, Rule, VerifyError};
 use crate::FlowMeta;
 use crate::ir::*;
 use crate::target::fields;
+use onsa_sema::clock::ClockStage;
+use std::collections::{HashMap, HashSet};
 
 fn planar(m: &Module, t: CTy) -> (CTy, Option<u32>) {
     match *m.tys.kind(t) {
@@ -31,6 +33,38 @@ fn inputs(m: &Module, params: &[Param], sig: &[(String, CTy)]) -> bool {
     }
 }
 
+/// Stage arguments use the original input locals. State, time, replica
+/// indices and events from calls have other locals even when names coincide.
+fn partition(m: &Module, fl: &FlowMeta) -> bool {
+    let f = &fl.fns;
+    let names = |stage| fl.inputs.iter().filter(move |i| i.2 == stage).map(|i| &i.1);
+    if !names(ClockStage::Init).eq(fl.init.iter().map(|i| &i.0))
+        || !names(ClockStage::Block).eq(fl.params.iter().map(|i| &i.0))
+        || !names(ClockStage::SAMPLE).eq(fl.sig_inputs.iter().map(|i| &i.0))
+    {
+        return false;
+    }
+    let mut locals = HashSet::new();
+    let mut expected = HashMap::<_, Vec<_>>::new();
+    for &(local, _, stage) in &fl.inputs {
+        if !locals.insert(local) {
+            return false;
+        }
+        if !matches!(stage, ClockStage::Init | ClockStage::Block) {
+            expected.entry(stage).or_default().push(local);
+        }
+    }
+    let tick = (ClockStage::SAMPLE, f.tick);
+    let stages = std::iter::once(&tick);
+    for &(stage, id) in stages.chain(&f.stages).chain(&f.events) {
+        let actual = m.fn_(id).params.iter().map(|p| p.local).filter(|l| locals.contains(l));
+        if !actual.eq(expected.remove(&stage).unwrap_or_default()) {
+            return false;
+        }
+    }
+    expected.is_empty()
+}
+
 pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
     let f = &fl.fns;
     let fail = |name: &str, msg: &str| VerifyError {
@@ -50,6 +84,9 @@ pub(super) fn metadata(m: &Module, fl: &FlowMeta) -> R<()> {
         }
     } else if !fl.params.is_empty() {
         return Err(fail(&m.fn_(f.ctl).name, "flow parameters"));
+    }
+    if !partition(m, fl) {
+        return Err(fail(&m.fn_(f.tick).name, "flow inputs by stage"));
     }
     if !fields(m, f.out).is_some_and(|fs| {
         fs.len() == fl.outputs.len()

@@ -1,0 +1,581 @@
+// onsa.toml
+// [package]
+// name = "special"
+// edition = "2026"
+//
+// [export]
+// prefix = "sp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+//
+// [targets.host.memory]
+// bulk = true
+//
+// [test]
+// spec = ["§11.3", "§11.6", "§11.10", "§12.4"]
+// mode = "test"
+//
+// [[test.host]]
+// name = "e1a"
+// target = "host"
+// flow = "special.e1a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { n = 1 }, frames = 0, input = [], output = [], status = 0 },
+//   { call = "process", params = { n = 3 }, frames = 2, input = [1.0, 2.0], status = 0, output = [50.0, 100.0] },
+// ]
+//
+// [[test.host]]
+// name = "e1b"
+// target = "host"
+// flow = "special.e1b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { n = 1 }, frames = 0, input = [], output = [], status = 0 },
+//   { call = "process", params = { n = 3 }, frames = 2, input = [1.0, 2.0], status = 0, output = [50.0, 100.0] },
+// ]
+//
+// [[test.host]]
+// name = "e2a"
+// target = "host"
+// flow = "special.e2a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { g = 5 }, frames = 4, status = 0, output = [5, 5, 5, 5] },
+//   { call = "process", params = { g = 7 }, frames = 4, events = [[1, "m", 100]], status = 0, output = [7, 107, 107, 107] },
+// ]
+//
+// [[test.host]]
+// name = "e2b"
+// target = "host"
+// flow = "special.e2b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { g = 5 }, frames = 4, status = 0, output = [5, 5, 5, 5] },
+//   { call = "process", params = { g = 7 }, frames = 4, events = [[1, "m", 100]], status = 0, output = [7, 107, 107, 107] },
+// ]
+//
+// [[test.host]]
+// name = "e3a"
+// target = "host"
+// flow = "special.e3a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 6, status = 0, output = [1, 1, 1, 1, 2, 2] },
+//   { call = "process", params = { p = 10 }, frames = 6, status = 0, output = [2, 2, 12, 12, 12, 12] },
+// ]
+//
+// [[test.host]]
+// name = "e3b"
+// target = "host"
+// flow = "special.e3b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 6, status = 0, output = [1, 1, 1, 1, 2, 2] },
+//   { call = "process", params = { p = 10 }, frames = 6, status = 0, output = [2, 2, 12, 12, 12, 12] },
+// ]
+//
+// [[test.host]]
+// name = "e4a"
+// target = "host"
+// flow = "special.e4a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 100 }, frames = 6, status = 0, output = [100, 100, 100, 100, 104, 104] },
+//   { call = "process", params = { p = 200 }, frames = 6, status = 0, output = [104, 104, 208, 208, 208, 208] },
+// ]
+//
+// [[test.host]]
+// name = "e4b"
+// target = "host"
+// flow = "special.e4b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 100 }, frames = 6, status = 0, output = [100, 100, 100, 100, 104, 104] },
+//   { call = "process", params = { p = 200 }, frames = 6, status = 0, output = [104, 104, 208, 208, 208, 208] },
+// ]
+//
+// [[test.host]]
+// name = "e5a"
+// target = "host"
+// flow = "special.e5a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 6, status = 0, output = [1, 1, 1, 1, 2, 2] },
+// ]
+//
+// [[test.host]]
+// name = "e5b"
+// target = "host"
+// flow = "special.e5b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 6, status = 0, output = [1, 1, 1, 1, 2, 2] },
+// ]
+//
+// [[test.host]]
+// name = "e6a"
+// target = "host"
+// flow = "special.e6a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = true }, frames = 6, status = 0, output = [1.0, 2.0, 3.0, 4.0, 1.0, 2.0] },
+// ]
+//
+// [[test.host]]
+// name = "e6b"
+// target = "host"
+// flow = "special.e6b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = true }, frames = 6, status = 0, output = [1.0, 2.0, 3.0, 4.0, 1.0, 2.0] },
+// ]
+//
+// [[test.host]]
+// name = "e7a"
+// target = "host"
+// flow = "special.e7a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { g = 1.0 }, frames = 4, input = { x = [1.0, 2.0, 3.0, 4.0], r = [false, false, true, false], c = [true, false, true, true] }, status = 0, output = [0.0, 0.0, 0.0, 6.0] },
+//   { call = "process", params = { g = 5.0 }, frames = 4, input = { x = [1.0, 2.0, 3.0, 4.0], r = [false, false, true, false], c = [true, false, true, true] }, status = 0, output = [40.0, 40.0, 0.0, 30.0] },
+// ]
+//
+// [[test.host]]
+// name = "e7b"
+// target = "host"
+// flow = "special.e7b"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { g = 1.0 }, frames = 4, input = { x = [1.0, 2.0, 3.0, 4.0], r = [false, false, true, false], c = [true, false, true, true] }, status = 0, output = [0.0, 0.0, 0.0, 6.0] },
+//   { call = "process", params = { g = 5.0 }, frames = 4, input = { x = [1.0, 2.0, 3.0, 4.0], r = [false, false, true, false], c = [true, false, true, true] }, status = 0, output = [40.0, 40.0, 0.0, 30.0] },
+// ]
+//
+// [[test.host]]
+// name = "e8a"
+// target = "host"
+// flow = "special.e8a"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = true }, frames = 8, status = 0, output = [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] },
+// ]
+//
+// [[test.host]]
+// name = "e8s"
+// target = "host"
+// flow = "special.e8s"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = true }, frames = 8, input = [false, false, false, false, false, false, false, false], status = 0, output = [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] },
+// ]
+//
+// [[test.host]]
+// name = "e8d"
+// target = "host"
+// flow = "special.e8d"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = true }, frames = 8, status = 0, output = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] },
+// ]
+//
+// [[test.host]]
+// name = "fa"
+// target = "host"
+// flow = "special.fa"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { n = 0 }, frames = 0, input = [], output = [], status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "fb"
+// target = "host"
+// flow = "special.fb"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { n = 0 }, frames = 0, input = [], output = [], status = 1 },
+// ]
+//
+// [[test.host]]
+// name = "swap"
+// target = "host"
+// flow = "special.swap"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 3.0 }, frames = 4, status = 0, output = [0.0, 0.0, 36.0, 36.0] },
+//   { call = "process", params = { p = 2.0 }, frames = 4, status = 0, output = [36.0, 36.0, 18.0, 18.0] },
+// ]
+//
+// [[test.host]]
+// name = "reset_pair"
+// target = "host"
+// flow = "special.reset_pair"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 3.0 }, frames = 6, input = [false, false, false, true, true, true], status = 0, output = [0.0, 0.0, 31.0, 0.0, -13.0, -13.0] },
+// ]
+//
+// [[test.host]]
+// name = "tap"
+// target = "host"
+// flow = "special.tap"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {  }, frames = 4, input = { x = [3.0, 3.0, 3.0, 3.0], y = [1.0, 1.0, 1.0, 1.0] }, status = 0, output = [0.0, 0.0, 31.0, 31.0] },
+// ]
+
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+// 1: a condition that reads the input is chosen at the declared clock
+flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+}
+
+@export
+pub flow e1a(x: F32 at sample, @param(min: 0, max: 1000, default: 1) n: I32 at block) -> F32 at sample {
+  p1~(x, n)
+}
+
+@export
+pub flow e1b(x: F32 at sample, @param(min: 0, max: 1000, default: 1) n: I32 at block) -> F32 at sample {
+  if (n != 0) at sample { x * F32.round_from(100 / (n - 1)) } else { x }
+}
+
+// 2: an event value mixed with the input stays an expression of sample
+flow p2(m: U32 at event, g: U32 at sample) -> U32 at sample {
+  let v = m + g
+  v
+}
+
+@export
+pub flow e2a(m: U32 at event, @param(min: 0, max: 1000, default: 1) g: U32 at block) -> U32 at sample {
+  p2~(m, g)
+}
+
+@export
+pub flow e2b(m: U32 at event, @param(min: 0, max: 1000, default: 1) g: U32 at block) -> U32 at sample {
+  let v = m + (g at sample)
+  v
+}
+
+// 3: the loop ticks at the declared clock
+flow p3(c: U32 at (sample / 4)) -> U32 at sample {
+  let n = prev~(^n) + c
+  n at sample
+}
+
+@export
+pub flow e3a(@param(min: 0, max: 1000, default: 1) p: U32 at block) -> U32 at sample {
+  p3~(p)
+}
+
+@export
+pub flow e3b(@param(min: 0, max: 1000, default: 1) p: U32 at block) -> U32 at sample {
+  let n = prev~(^n) + (p at (sample / 4))
+  n at sample
+}
+
+// 4: sample_tick() takes the declared clock
+flow p4(c: U32 at (sample / 4)) -> U32 at sample {
+  let t = sample_tick() + c
+  t at sample
+}
+
+@export
+pub flow e4a(@param(min: 0, max: 1000, default: 1) p: U32 at block) -> U32 at sample {
+  p4~(p)
+}
+
+@export
+pub flow e4b(@param(min: 0, max: 1000, default: 1) p: U32 at block) -> U32 at sample {
+  let t = sample_tick() + (p at (sample / 4))
+  t at sample
+}
+
+// 5: the output of events ticks at the declared clock
+flow p5(c: U32 at (sample / 4)) -> U32 at event {
+  Some(c)
+}
+
+flow d5(p: U32 at block) -> U32 at event {
+  Some(p at (sample / 4))
+}
+
+@export
+pub flow e5a(@param(min: 0, max: 1000, default: 1) p: U32 at block) -> U32 at sample {
+  acc~(p5~(p))
+}
+
+@export
+pub flow e5b(@param(min: 0, max: 1000, default: 1) p: U32 at block) -> U32 at sample {
+  acc~(d5~(p))
+}
+
+// 6: the tick of the condition of reset_if~ is the declared clock
+flow p6(r: Bool at (sample / 4)) -> F32 at sample {
+  cnt~().reset_if~(r)
+}
+
+@export
+pub flow e6a(@param(default: true) p: Bool at block) -> F32 at sample {
+  p6~(p)
+}
+
+@export
+pub flow e6b(@param(default: true) p: Bool at block) -> F32 at sample {
+  cnt~().reset_if~(p at (sample / 4))
+}
+
+// 7: reset_if~ and when~ outside the part leave the values of block alone
+flow p7(x: F32 at sample, g: F32 at sample) -> F32 at sample {
+  prev~(x) * (g * 2.0)
+}
+
+flow q7(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  prev~(x) * (g * 2.0)
+}
+
+@export
+pub flow e7a(x: F32 at sample, @param(min: 0.0, max: 24000.0, default: 1.0) g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+  p7~(x, g).reset_if~(r).when~(c)
+}
+
+@export
+pub flow e7b(x: F32 at sample, @param(min: 0.0, max: 24000.0, default: 1.0) g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+  q7~(x, g).reset_if~(r).when~(c)
+}
+
+// 8: a condition inside a border is gathered by the declared clock (S-1421 (2))
+flow p8(c: Bool at sample) -> F32 at sample {
+  cnt~().when~(c).up~(2).down~(2)
+}
+
+@export
+pub flow e8a(@param(default: true) p: Bool at block) -> F32 at sample {
+  p8~(p)
+}
+
+@export
+pub flow e8s(@param(default: true) p: Bool at block, z: Bool at sample) -> F32 at sample {
+  p8~(p || z)
+}
+
+@export
+pub flow e8d(@param(default: true) p: Bool at block) -> F32 at sample {
+  cnt~().when~(p at sample).up~(2).down~(2)
+}
+
+test "1 zero frames" {
+  var sa = e1a.init(8.0)
+  var sb = e1b.init(8.0)
+  let x: [F32; 0] = []
+  var a: [F32; 0] = []
+  var b: [F32; 0] = []
+  e1a.process(inout sa, e1a.Params { n: 1 }, x, inout a)
+  e1b.process(inout sb, e1b.Params { n: 1 }, x, inout b)
+  let y: [F32; 2] = [1.0, 2.0]
+  var c: [F32; 2] = [9.0; 2]
+  var d: [F32; 2] = [9.0; 2]
+  e1a.process(inout sa, e1a.Params { n: 3 }, y, inout c)
+  e1b.process(inout sb, e1b.Params { n: 3 }, y, inout d)
+  assert c == d
+  assert c == [50.0, 100.0]
+}
+
+test "2" {
+  var sa = e2a.init(8.0)
+  var sb = e2b.init(8.0)
+  var a: [U32; 4] = [9; 4]
+  var b: [U32; 4] = [9; 4]
+  var c: [U32; 4] = [9; 4]
+  var d: [U32; 4] = [9; 4]
+  e2a.process(inout sa, e2a.Params { g: 5 }, [], inout a)
+  e2b.process(inout sb, e2b.Params { g: 5 }, [], inout b)
+  e2a.process(inout sa, e2a.Params { g: 7 }, [e2a.Event.m(1, 100)], inout c)
+  e2b.process(inout sb, e2b.Params { g: 7 }, [e2b.Event.m(1, 100)], inout d)
+  assert a == b
+  assert c == d
+  assert a == [5, 5, 5, 5]
+  assert c == [7, 107, 107, 107]
+}
+
+test "3" {
+  var sa = e3a.init(8.0)
+  var sb = e3b.init(8.0)
+  var a: [U32; 6] = [9; 6]
+  var b: [U32; 6] = [9; 6]
+  var c: [U32; 6] = [9; 6]
+  var d: [U32; 6] = [9; 6]
+  e3a.process(inout sa, e3a.Params { p: 1 }, inout a)
+  e3b.process(inout sb, e3b.Params { p: 1 }, inout b)
+  e3a.process(inout sa, e3a.Params { p: 10 }, inout c)
+  e3b.process(inout sb, e3b.Params { p: 10 }, inout d)
+  assert a == b
+  assert c == d
+  assert a == [1, 1, 1, 1, 2, 2]
+  assert c == [2, 2, 12, 12, 12, 12]
+}
+
+test "4" {
+  var sa = e4a.init(8.0)
+  var sb = e4b.init(8.0)
+  var a: [U32; 6] = [9; 6]
+  var b: [U32; 6] = [9; 6]
+  var c: [U32; 6] = [9; 6]
+  var d: [U32; 6] = [9; 6]
+  e4a.process(inout sa, e4a.Params { p: 100 }, inout a)
+  e4b.process(inout sb, e4b.Params { p: 100 }, inout b)
+  e4a.process(inout sa, e4a.Params { p: 200 }, inout c)
+  e4b.process(inout sb, e4b.Params { p: 200 }, inout d)
+  assert a == b
+  assert c == d
+  assert a == [100, 100, 100, 100, 104, 104]
+  assert c == [104, 104, 208, 208, 208, 208]
+}
+
+test "5" {
+  var sa = e5a.init(8.0)
+  var sb = e5b.init(8.0)
+  var a: [U32; 6] = [9; 6]
+  var b: [U32; 6] = [9; 6]
+  e5a.process(inout sa, e5a.Params { p: 1 }, inout a)
+  e5b.process(inout sb, e5b.Params { p: 1 }, inout b)
+  assert a == b
+  assert a == [1, 1, 1, 1, 2, 2]
+}
+
+test "6" {
+  var sa = e6a.init(8.0)
+  var sb = e6b.init(8.0)
+  var a: [F32; 6] = [9.0; 6]
+  var b: [F32; 6] = [9.0; 6]
+  e6a.process(inout sa, e6a.Params { p: true }, inout a)
+  e6b.process(inout sb, e6b.Params { p: true }, inout b)
+  assert a == b
+  assert a == [1.0, 2.0, 3.0, 4.0, 1.0, 2.0]
+}
+
+test "7" {
+  var sa = e7a.init(8.0)
+  var sb = e7b.init(8.0)
+  let x: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
+  let r: [Bool; 4] = [false, false, true, false]
+  let c: [Bool; 4] = [true, false, true, true]
+  var a: [F32; 4] = [9.0; 4]
+  var b: [F32; 4] = [9.0; 4]
+  var a2: [F32; 4] = [9.0; 4]
+  var b2: [F32; 4] = [9.0; 4]
+  e7a.process(inout sa, e7a.Params { g: 1.0 }, e7a.In { x: x, r: r, c: c }, inout a)
+  e7b.process(inout sb, e7b.Params { g: 1.0 }, e7b.In { x: x, r: r, c: c }, inout b)
+  e7a.process(inout sa, e7a.Params { g: 5.0 }, e7a.In { x: x, r: r, c: c }, inout a2)
+  e7b.process(inout sb, e7b.Params { g: 5.0 }, e7b.In { x: x, r: r, c: c }, inout b2)
+  assert a == b
+  assert a2 == b2
+  assert a == [0.0, 0.0, 0.0, 6.0]
+  assert a2 == [40.0, 40.0, 0.0, 30.0]
+}
+
+test "8" {
+  var sa = e8a.init(8.0)
+  var ss = e8s.init(8.0)
+  var sd = e8d.init(8.0)
+  let z: [Bool; 8] = [false; 8]
+  var a: [F32; 8] = [9.0; 8]
+  var s: [F32; 8] = [9.0; 8]
+  var d: [F32; 8] = [9.0; 8]
+  e8a.process(inout sa, e8a.Params { p: true }, inout a)
+  e8s.process(inout ss, e8s.Params { p: true }, z, inout s)
+  e8d.process(inout sd, e8d.Params { p: true }, inout d)
+  assert a == s
+  assert a == [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  assert d == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+}
+
+flow pa(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / n)
+}
+
+flow pb(x: F32 at sample, m: I32 at block) -> F32 at sample {
+  let n = m at sample
+  x * F32.round_from(100 / n)
+}
+
+@export
+pub flow fa(x: F32 at sample, @param(min: 0, max: 1000, default: 1) n: I32 at block) -> F32 at sample {
+  pa~(x, n)
+}
+
+@export
+pub flow fb(x: F32 at sample, @param(min: 0, max: 1000, default: 1) n: I32 at block) -> F32 at sample {
+  pb~(x, n)
+}
+
+test "fa zero frames" {
+  var s = fa.init(8.0)
+  let x: [F32; 0] = []
+  var a: [F32; 0] = []
+  fa.process(inout s, fa.Params { n: 0 }, x, inout a) //~ PANIC "fa zero frames"
+}
+
+test "fb zero frames" {
+  var s = fb.init(8.0)
+  let x: [F32; 0] = []
+  var a: [F32; 0] = []
+  fb.process(inout s, fb.Params { n: 0 }, x, inout a) //~ PANIC "fb zero frames"
+}
+
+@export
+pub flow tap(x: F32 at sample, y: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x * 10.0 + y, 2)
+  d
+}
+
+flow mid(x: F32 at sample, y: F32 at sample) -> F32 at sample {
+  let pair = par~ i in 0 ..< 2 { tap~(x, y + F32.round_from(i)) }
+  pair[0] + pair[1]
+}
+
+@export
+pub flow swap(@param(min: 0.0, max: 24000.0, default: 1.0) p: F32 at block) -> F32 at sample {
+  mid~(p, 1.0) - mid~(1.0, p)
+}
+
+@export
+pub flow reset_pair(@param(min: 0.0, max: 24000.0, default: 1.0) p: F32 at block, r: Bool at sample) -> F32 at sample {
+  tap~(p, 1.0).reset_if~(r) - tap~(1.0, p).reset_if~(!r)
+}
+
+test "reset the two groups independently" {
+  var s = reset_pair.init(8.0)
+  var out: [F32; 6] = [9.0; 6]
+  let r: [Bool; 6] = [false, false, false, true, true, true]
+  reset_pair.process(inout s, reset_pair.Params { p: 3.0 }, r, inout out)
+  // The second tap writes 13 after its last reset at frame 2, due at frame 4 (§11.10).
+  assert out == [0.0, 0.0, 31.0, 0.0, -13.0, -13.0]
+}
+
+test "nested groups, swapped arguments and replicas" {
+  var s = swap.init(8.0)
+  var out: [F32; 4] = [9.0; 4]
+  swap.process(inout s, swap.Params { p: 3.0 }, inout out)
+  assert out == [0.0, 0.0, 36.0, 36.0]
+  swap.process(inout s, swap.Params { p: 2.0 }, inout out)
+  assert out == [36.0, 36.0, 18.0, 18.0]
+  var t = tap.init(8.0)
+  let x: [F32; 4] = [3.0; 4]
+  let y: [F32; 4] = [1.0; 4]
+  tap.process(inout t, tap.In { x: x, y: y }, inout out)
+  assert out == [0.0, 0.0, 31.0, 31.0]
+}

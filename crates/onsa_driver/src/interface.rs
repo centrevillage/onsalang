@@ -657,7 +657,7 @@ impl Builder<'_> {
                 };
                 format!("[{elem}; {len}]")
             }
-            Some(FieldTy::State(d)) => format!("{}.{}", self.display_name(d.flow), FlowTy::State.name()),
+            Some(FieldTy::State(d)) => self.a.state_name(d, &self.display_name(d.flow)),
             // S-1382: use the same replica type for a plain par holding only hoists (§11.5).
             Some(FieldTy::Replicas(_, _, count)) => format!("[{PAR}~; {count}]"),
         };

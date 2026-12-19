@@ -96,10 +96,7 @@ fn rebuilding_from_recorded_clocks_gives_the_same_plan() {
 }
 
 fn specialized(pkg: &Package) -> Analysis {
-    ENABLED.set(true);
-    let a = crate::tests::analyze(pkg);
-    ENABLED.set(false);
-    a
+    Specialization::All.with(|| crate::tests::analyze(pkg))
 }
 
 fn analyze(src: &str) -> Analysis {
@@ -174,6 +171,66 @@ pub flow top(x: F32 at sample, p: F32 at block) -> [F32; 2] at sample {
     let d = FlowId::decl(id.flow);
     assert_eq!(a.plan_name(d, "resonator"), "resonator");
     assert_eq!(a.state_name(d, "resonator"), "resonator.State");
+}
+
+#[test]
+fn block_at_block_and_fast_port_keep_the_declaration() {
+    let a = good(
+        "flow same(x: F32 at block) -> F32 at sample { x }
+flow pair(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
+pub flow top(p: F32 at block) -> F32 at sample { same~(p) + pair~(p) }",
+    );
+    let f = a.plan(decl(&a, "top")).unwrap();
+    assert_eq!(calls(f), [decl(&a, "same"), decl(&a, "pair")]);
+    assert_eq!(a.flows.instance_count(), 0);
+}
+
+#[test]
+fn rereading_clears_the_stage_moved_by_when() {
+    let src = "flow g(x: F32 at (sample / 2)) -> F32 at sample { x at sample }
+pub flow top(p: F32 at block, c: Bool at sample) -> F32 at sample {
+  g~(p).reset_if~(c).when~(c)
+}";
+    let pkg = crate::tests::pkg(&[("main", src)]);
+    let arg = |a: &Analysis| a.plan(decl(a, "top")).unwrap().nodes[0].args[0];
+    let d = Specialization::Off.with(|| crate::tests::analyze(&pkg));
+    assert!(d.diagnostics.is_empty());
+    assert_eq!(arg(&d).stage, Some(ClockStage::SAMPLE));
+    let r = arg(&good(src));
+    assert_eq!((r.at, r.stage), (Clock::Block, None));
+}
+
+#[test]
+fn unticked_declaration_discards_other_groups() {
+    let a = analyze(
+        "flow fwd(e: U32 at event) -> U32 at event { Some(e) }
+flow g(x: F32 at sample) -> F32 at sample { x }
+pub flow top() -> U32 at sample {
+  let d = fwd~(prev~(^d))
+  d at sample
+}
+pub flow other(p: F32 at block) -> F32 at sample { g~(p) }",
+    );
+    assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0815]);
+    assert_eq!(a.flows.instance_count(), 0);
+    assert_eq!(calls(a.plan(decl(&a, "other")).unwrap()), [decl(&a, "g")]);
+}
+
+#[test]
+fn group_limit_allows_the_last_group_and_reuses_it() {
+    let src = "flow z(x: F32 at sample) -> F32 at sample { x }
+flow a(x: F32 at sample) -> F32 at sample { x }
+pub flow top(p: F32 at block) -> F32 at sample { a~(p) + a~(p) + z~(p) }";
+    let pkg = crate::tests::pkg(&[("main", src)]);
+    let a = Specialization::Off.with(|| crate::tests::analyze(&pkg));
+    assert!(a.diagnostics.is_empty());
+    let f = a.plan(decl(&a, "top")).unwrap();
+    let check = |limit| Requests::default().calls(&a, &mut f.clone(), limit);
+    assert_eq!(check(2), None);
+    let d = check(1).unwrap();
+    assert_eq!((d.code, d.span), (Code::E0423, f.nodes[2].span));
+    // Equal counts select the earlier declaration, even when called last.
+    assert_eq!(d.notes.last().unwrap().span, Some(a.def(decl(&a, "z").flow).name_span));
 }
 
 #[test]

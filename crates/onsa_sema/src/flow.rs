@@ -128,6 +128,8 @@ mod nodes;
 mod plan;
 mod reads;
 mod special;
+#[doc(hidden)]
+pub use special::Specialization;
 pub use special::{FlowBody, FlowId, Flows};
 #[cfg(test)]
 mod tests;
@@ -141,8 +143,8 @@ pub use plan::{
 pub use plan::{Counter, FieldInit, FieldTy, Words};
 
 pub(crate) use clocks::finish_flow;
-pub use special::INSTANCE_LIMIT;
 pub(crate) use special::walk_entries;
+pub use special::{INSTANCE_LIMIT, instance_limit_diagnostic};
 
 /// The places of `@mem` (§12.4). Only a flow needs the call of the initializer.
 pub(crate) enum MemSite {
