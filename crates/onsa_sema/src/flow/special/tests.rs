@@ -15,9 +15,9 @@ fn same(old: &FlowInfo, new: &FlowInfo, path: &Path, name: &str) {
     compare!(events, emit, burst, out_per_frame, unticked, complete);
 }
 
-fn check(path: &Path, files: &[(String, String)]) -> usize {
+fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
     if !files.iter().any(|(_, text)| text.contains("flow")) {
-        return 0;
+        return (0, 0);
     }
     let files: Vec<_> = files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
     let pkg = crate::tests::pkg(&files);
@@ -28,32 +28,7 @@ fn check(path: &Path, files: &[(String, String)]) -> usize {
             continue;
         }
         let module = crate::module_of_def(&pkg, &a, id.flow).unwrap();
-        // Copy only inputs of the body plan and start with empty output tables.
-        let mut f = FlowInfo {
-            decl: original.decl.clone(),
-            clocks: ClockInfo {
-                exprs: original.clocks.exprs.clone(),
-                locals: original.clocks.locals.clone(),
-                ..Default::default()
-            },
-            non_rt: original.non_rt.clone(),
-            inputs: original.inputs.clone(),
-            lets: original.lets.clone(),
-            nodes: original.nodes.clone(),
-            node_of: original.node_of.clone(),
-            modifiers: original.modifiers.clone(),
-            roots: original.roots.clone(),
-            edges: original.edges.clone(),
-            sample_rate_calls: original.sample_rate_calls.clone(),
-            sample_tick_calls: original.sample_tick_calls.clone(),
-            tilde_matches: original.tilde_matches.clone(),
-            store_bindings: original.store_bindings.clone(),
-            output: original.output,
-            out_stage: original.out_stage,
-            derived_port: original.derived_port,
-            complete: true,
-            ..Default::default()
-        };
+        let mut f = original.for_plan();
         for l in &mut f.lets {
             l.stage = Clock::Error;
             l.state = false;
@@ -68,19 +43,21 @@ fn check(path: &Path, files: &[(String, String)]) -> usize {
                 fields.clear();
             }
         }
-        let diag = build(&a, id.flow, module, &mut f, None);
+        let diag = build(&a, id.flow, module, &mut f, None, None);
         assert!(diag.is_none(), "{} {diag:?}", path.display());
         rebuilt.push((id, f));
     }
     // The callees already have their final tables. Close each fresh plan
     // with those callees, without rechecking the declaration paths (E0808).
-    a.diagnostics.clear();
+    let original_diags = std::mem::take(&mut a.diagnostics);
     plan::entries::reclose(&pkg, &mut a, &mut rebuilt);
     assert!(a.diagnostics.is_empty(), "{} {:?}", path.display(), a.diagnostics);
     for (id, new) in &rebuilt {
         same(a.plan(*id).unwrap(), new, path, &a.def(id.flow).name);
     }
-    rebuilt.len()
+    let enabled = specialized(&pkg);
+    assert_eq!(enabled.diagnostics, original_diags, "{}", path.display());
+    (rebuilt.len(), enabled.flows.specials.len())
 }
 
 #[test]
@@ -88,7 +65,11 @@ fn rebuilding_from_recorded_clocks_gives_the_same_plan() {
     onsa_diag::stack::run(|| {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
         let mut todo = vec![root.clone()];
-        let mut plans = 0;
+        let mut counts = (0, 0);
+        let mut add = |(n, m)| {
+            counts.0 += n;
+            counts.1 += m;
+        };
         while let Some(path) = todo.pop() {
             if path.is_dir() && !package_tree::has_manifest(&path).unwrap() {
                 for entry in std::fs::read_dir(&path).unwrap() {
@@ -102,12 +83,415 @@ fn rebuilding_from_recorded_clocks_gives_the_same_plan() {
                     let name = p.with_extension("").to_str().unwrap().replace('/', ".");
                     (name, std::fs::read_to_string(path.join(p)).unwrap())
                 });
-                plans += check(&path, &files.collect::<Vec<_>>());
+                add(check(&path, &files.collect::<Vec<_>>()));
             } else if path.extension().is_some_and(|x| x == "onsa") {
-                plans += check(&path, &[("main".into(), std::fs::read_to_string(&path).unwrap())]);
+                add(check(&path, &[("main".into(), std::fs::read_to_string(&path).unwrap())]));
             }
         }
-        eprintln!("{plans} flow plans compared");
+        let (plans, groups) = counts;
+        eprintln!("{plans} flow plans compared, {groups} specializations");
+        assert!(groups > 0);
         assert!(plans >= 100);
     });
+}
+
+fn specialized(pkg: &Package) -> Analysis {
+    ENABLED.set(true);
+    let a = crate::tests::analyze(pkg);
+    ENABLED.set(false);
+    a
+}
+
+fn analyze(src: &str) -> Analysis {
+    let p = crate::tests::pkg(&[("main", src)]);
+    assert!(p.modules[0].parsed.diagnostics.is_empty());
+    specialized(&p)
+}
+
+fn good(src: &str) -> Analysis {
+    let a = analyze(src);
+    assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+    a
+}
+
+fn decl(a: &Analysis, name: &str) -> FlowId {
+    FlowId::decl(*a.flows.iter().find(|(d, _)| a.def(**d).name == name).unwrap().0)
+}
+
+fn calls(f: &FlowInfo) -> Vec<FlowId> {
+    f.nodes
+        .iter()
+        .filter_map(|n| match n.kind {
+            PlanKind::Instance { callee, .. } => Some(callee),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn nested_requests_follow_declarations_then_calls() {
+    let src = "flow leaf(x: F32 at sample) -> F32 at sample { x }
+flow mid(x: F32 at sample) -> F32 at sample { leaf~(x) }
+pub flow z(p: F32 at block) -> F32 at sample { mid~(p) + mid~(1.0) }
+pub flow a() -> F32 at sample { mid~(2.0) }";
+    for _ in 0..4 {
+        let a = good(src);
+        let plan = |id| a.plan(id).unwrap();
+        let mid = calls(plan(decl(&a, "z")));
+        assert_eq!(mid[0].at, 1);
+        assert_eq!(mid[1].at, 2);
+        assert_eq!(calls(plan(decl(&a, "a"))), [mid[1]]);
+        assert_eq!(a.flows.iter().count(), 4);
+        assert_eq!(a.flows.specials.len(), 4);
+        for (k, stage) in [Clock::Block, Clock::Init].into_iter().enumerate() {
+            let leaf = calls(plan(mid[k]))[0];
+            assert_eq!(leaf.at, k as u32 + 3);
+            let p = plan(leaf);
+            assert_eq!(p.clocks.local_stage(p.inputs[0]), Some(stage));
+            let arg = plan(mid[k]).nodes[0].args[0];
+            assert_eq!((arg.at, arg.stage), (stage, None));
+            let d = plan(FlowId::decl(mid[k].flow));
+            let f = plan(mid[k]);
+            assert!(Arc::ptr_eq(&f.decl, &d.decl) && Arc::ptr_eq(&f.edges, &d.edges));
+            assert!(Arc::ptr_eq(&f.clocks.exprs, &d.clocks.exprs) && Arc::ptr_eq(&f.clocks.locals, &d.clocks.locals));
+            assert!(Arc::ptr_eq(&f.nodes[0].shape, &d.nodes[0].shape));
+        }
+    }
+}
+
+#[test]
+fn names_and_one_group_for_all_replicas() {
+    let a = good(
+        "flow resonator(x: F32 at sample, f: F32 at sample, bw: F32 at block) -> F32 at sample { x * f * bw }
+pub flow top(x: F32 at sample, p: F32 at block) -> [F32; 2] at sample {
+  par~ i in 0..<2 { resonator~(x, p, F32.round_from(i)) }
+}",
+    );
+    let id = calls(a.plan(decl(&a, "top")).unwrap())[0];
+    assert_eq!(a.flows.specials.len(), 1);
+    assert_eq!(a.plan_name(id, "main.resonator"), "main.resonator.__at_xbi");
+    assert_eq!(a.state_name(id, "resonator"), "resonator.State[f: block, bw: init]");
+    let d = FlowId::decl(id.flow);
+    assert_eq!(a.plan_name(d, "resonator"), "resonator");
+    assert_eq!(a.state_name(d, "resonator"), "resonator.State");
+}
+
+#[test]
+fn no_feedback_argument() {
+    let a = analyze(
+        "flow g(x: F32 at sample) -> F32 at sample { x }
+pub flow top(p: F32 at block) -> F32 at sample {
+  let x = g~(^v)
+  let v = p at sample
+  x
+}",
+    );
+    assert!(a.diagnostics.iter().any(|d| d.code == Code::E0801));
+    assert!(a.flows.specials.is_empty());
+}
+
+#[test]
+fn limit_counts_the_declared_slow_tick() {
+    let a = analyze(
+        r#"flow d(c: F32 at (sample / 1048576)) -> F32 at sample {
+  c at sample
+}
+
+flow cw(g: F32 at block) -> F32 at sample {
+  d~(g)
+}
+
+pub flow top(p: F32 at block) -> F32 at sample {
+  cw~(p).down~(4096) at sample
+}
+"#,
+    );
+    assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0808]);
+    let id = calls(a.plan(decl(&a, "cw")).unwrap())[0];
+    assert!(a.plan(id).unwrap().stages.is_empty());
+    assert_eq!(a.plan(FlowId::decl(id.flow)).unwrap().stages, [ClockStage::Tick(Ratio(-20))]);
+}
+
+#[test]
+fn stages_fields_and_entries_of_the_eight_pairs() {
+    let a = good(
+        r#"flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow acc(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+// 1: a condition that reads the input is chosen at the declared clock
+flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
+  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+}
+
+pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  p1~(x, n)
+}
+
+pub flow e1b(x: F32 at sample, n: I32 at block) -> F32 at sample {
+  if (n != 0) at sample { x * F32.round_from(100 / (n - 1)) } else { x }
+}
+
+// 2: an event value mixed with the input stays an expression of sample
+flow p2(m: U32 at event, g: U32 at sample) -> U32 at sample {
+  let v = m + g
+  v
+}
+
+pub flow e2a(m: U32 at event, g: U32 at block) -> U32 at sample {
+  p2~(m, g)
+}
+
+pub flow e2b(m: U32 at event, g: U32 at block) -> U32 at sample {
+  let v = m + (g at sample)
+  v
+}
+
+// 3: the loop ticks at the declared clock
+flow p3(c: U32 at (sample / 4)) -> U32 at sample {
+  let n = prev~(^n) + c
+  n at sample
+}
+
+pub flow e3a(p: U32 at block) -> U32 at sample {
+  p3~(p)
+}
+
+pub flow e3b(p: U32 at block) -> U32 at sample {
+  let n = prev~(^n) + (p at (sample / 4))
+  n at sample
+}
+
+// 4: sample_tick() takes the declared clock
+flow p4(c: U32 at (sample / 4)) -> U32 at sample {
+  let t = sample_tick() + c
+  t at sample
+}
+
+pub flow e4a(p: U32 at block) -> U32 at sample {
+  p4~(p)
+}
+
+pub flow e4b(p: U32 at block) -> U32 at sample {
+  let t = sample_tick() + (p at (sample / 4))
+  t at sample
+}
+
+// 5: the output of events ticks at the declared clock
+flow p5(c: U32 at (sample / 4)) -> U32 at event {
+  Some(c)
+}
+
+flow d5(p: U32 at block) -> U32 at event {
+  Some(p at (sample / 4))
+}
+
+pub flow e5a(p: U32 at block) -> U32 at sample {
+  acc~(p5~(p))
+}
+
+pub flow e5b(p: U32 at block) -> U32 at sample {
+  acc~(d5~(p))
+}
+
+// 6: the tick of the condition of reset_if~ is the declared clock
+flow p6(r: Bool at (sample / 4)) -> F32 at sample {
+  cnt~().reset_if~(r)
+}
+
+pub flow e6a(p: Bool at block) -> F32 at sample {
+  p6~(p)
+}
+
+pub flow e6b(p: Bool at block) -> F32 at sample {
+  cnt~().reset_if~(p at (sample / 4))
+}
+
+// 7: reset_if~ and when~ outside the part leave the values of block alone
+flow p7(x: F32 at sample, g: F32 at sample) -> F32 at sample {
+  prev~(x) * (g * 2.0)
+}
+
+flow q7(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  prev~(x) * (g * 2.0)
+}
+
+pub flow e7a(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+  p7~(x, g).reset_if~(r).when~(c)
+}
+
+pub flow e7b(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+  q7~(x, g).reset_if~(r).when~(c)
+}
+
+// 8: a condition inside a border is gathered by the declared clock (S-1421 (2))
+flow p8(c: Bool at sample) -> F32 at sample {
+  cnt~().when~(c).up~(2).down~(2)
+}
+
+pub flow e8a(p: Bool at block) -> F32 at sample {
+  p8~(p)
+}
+
+pub flow e8s(p: Bool at block, z: Bool at sample) -> F32 at sample {
+  p8~(p || z)
+}
+
+pub flow e8d(p: Bool at block) -> F32 at sample {
+  cnt~().when~(p at sample).up~(2).down~(2)
+}
+
+flow twin1(x: F32 at sample, arg: I32 at block) -> F32 at sample {
+  let n = arg at sample
+  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+}
+
+flow twin2(m: U32 at event, arg: U32 at block) -> U32 at sample {
+  let g = arg at sample
+  let v = m + g
+  v
+}
+
+flow twin3(arg: U32 at block) -> U32 at sample {
+  let c = arg at (sample / 4)
+  let n = prev~(^n) + c
+  n at sample
+}
+
+flow twin4(arg: U32 at block) -> U32 at sample {
+  let c = arg at (sample / 4)
+  let t = sample_tick() + c
+  t at sample
+}
+
+flow twin5(arg: U32 at block) -> U32 at event {
+  let c = arg at (sample / 4)
+  Some(c)
+}
+
+flow twin6(arg: Bool at block) -> F32 at sample {
+  let r = arg at (sample / 4)
+  cnt~().reset_if~(r)
+}
+
+flow twin7(x: F32 at sample, arg: F32 at block) -> F32 at sample {
+  let g = arg at sample
+  prev~(x) * (g * 2.0)
+}
+
+flow twin8(arg: Bool at block) -> F32 at sample {
+  let c = arg at sample
+  cnt~().when~(c).up~(2).down~(2)
+}
+"#,
+    );
+    let plan = |name: &str| a.plan(decl(&a, name)).unwrap();
+    for i in 1..=8 {
+        let d = decl(&a, &format!("p{i}"));
+        let caller = plan(&format!("e{i}a"));
+        let id = calls(caller).into_iter().find(|k| k.flow == d.flow).unwrap();
+        assert_ne!(id, d);
+        let f = a.plan(id).unwrap();
+        let t = plan(&format!("twin{i}"));
+        let local = *f.inputs.last().unwrap();
+        assert_eq!(f.clocks.local_stage(local), Some(Clock::Block));
+        assert_eq!(t.lets[0].stage, Clock::Block);
+        assert_eq!(f.clocks.locals[&local], t.lets[0].clock);
+        assert_eq!(f.stages, t.stages);
+        assert_eq!(f.time, t.time);
+        assert_eq!(f.out_stage, t.out_stage);
+        assert_eq!(f.emit, t.emit);
+        assert_eq!(f.nodes.len(), t.nodes.len());
+        let other = plan(&format!("e{i}{}", if i == 8 { "s" } else { "b" }));
+        if i == 8 {
+            // S-1421 (2): unlike the twin and e8d, both calls gather c.
+            assert_eq!(calls(other), [d]);
+            let gathers = |p: &FlowInfo| p.fields.iter().any(|x| matches!(x.of, FieldOf::Node(_, Part::Gather { .. })));
+            assert!(gathers(f) && gathers(a.plan(d).unwrap()));
+            assert!(!gathers(t) && !gathers(plan("e8d")));
+            assert_eq!(caller.nodes[0].entries, other.nodes[0].entries);
+            assert_eq!(f.nodes[0].entries, a.plan(d).unwrap().nodes[0].entries);
+            assert_ne!(f.nodes[0].entries, t.nodes[0].entries);
+            assert_eq!(t.nodes[0].entries, plan("e8d").nodes[0].entries);
+            continue;
+        }
+        // The twin's first let stands for the last input. Remaining locals
+        // have one higher id. The fields still have the same names.
+        assert_eq!(
+            f.fields.iter().map(|x| &x.name).collect::<Vec<_>>(),
+            t.fields.iter().map(|x| &x.name).collect::<Vec<_>>(),
+            "p{i}"
+        );
+        assert_eq!(f.lets.len() + 1, t.lets.len());
+        for (l, r) in f.lets.iter().zip(&t.lets[1..]) {
+            assert_eq!((l.clock, l.stage, l.state), (r.clock, r.stage, r.state));
+        }
+        for (l, r) in f.nodes.iter().zip(&t.nodes) {
+            assert_eq!((&l.entries, &l.read), (&r.entries, &r.read));
+        }
+        let direct = match i {
+            5 => plan("d5"),
+            7 => plan("q7"),
+            _ => other,
+        };
+        // The direct forms may rename the last input, but keep its position.
+        let fields = |p: &FlowInfo| p.fields.iter().map(|x| x.of).collect::<Vec<_>>();
+        assert_eq!(fields(f), fields(direct), "direct p{i}");
+        if matches!(i, 5 | 7) {
+            assert_eq!(fields(caller), fields(other));
+            assert_eq!(caller.nodes.len(), other.nodes.len());
+            for (l, r) in caller.nodes.iter().zip(&other.nodes) {
+                assert_eq!(l.entries, r.entries);
+            }
+        }
+        let hoists = |p: &FlowInfo| p.hoists.iter().map(|h| h.stage).collect::<Vec<_>>();
+        assert_eq!(hoists(f), hoists(t));
+        assert_eq!(hoists(f), hoists(direct));
+        assert_eq!(f.stages, direct.stages);
+        assert_eq!(f.time, direct.time);
+        assert_eq!(f.nodes.len(), direct.nodes.len());
+        for (l, r) in f.nodes.iter().zip(&direct.nodes) {
+            assert_eq!(l.entries, r.entries);
+        }
+    }
+}
+
+#[test]
+fn gathered_and_array_inputs_keep_their_declared_stage() {
+    let a = good(
+        "flow g(x: F32 at sample, y: F32 at (sample / 2)) -> F32 at sample { x + (y at sample) }
+flow pair(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
+pub flow top(p: F32 at block) -> F32 at sample {
+  g~(p, p).up~(2).down~(2) + (pair~(p).down~(2) at sample)
+}",
+    );
+    let f = a.plan(decl(&a, "top")).unwrap();
+    let ids = calls(f);
+    assert_eq!(a.plan_name(ids[0], "g"), "g.__at_xb");
+    assert_eq!(ids[1], decl(&a, "pair"));
+    assert_eq!(f.nodes[0].args[0].at, Clock::SAMPLE);
+    assert_eq!(f.nodes[0].args[1].at, Clock::Block);
+    assert!(f.nodes[0].ring_of(0, Port::Input(0)).is_some());
+}
+
+#[test]
+fn entire_argument_and_rebased_sample() {
+    let a = good(
+        "flow g(x: F32 at sample) -> F32 at sample { x }
+flow pair(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
+pub flow top(p: F32 at block, c: Bool at sample) -> F32 at sample {
+  pair~(g~(p).up~(2)) + g~(if c { p } else { 1.0 })
+}",
+    );
+    let f = a.plan(decl(&a, "top")).unwrap();
+    assert_eq!(a.flows.instance_count(), 1);
+    assert_eq!(calls(f).last(), Some(&decl(&a, "g")));
+    let arg = f.nodes[1].args[0];
+    assert_eq!((arg.at, arg.stage), (Clock::Block, None));
 }

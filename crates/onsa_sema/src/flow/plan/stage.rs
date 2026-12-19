@@ -28,7 +28,7 @@ impl FlowInfo {
         }
     }
 
-    /// The stage of the local `l` (of an input its `body_clock`, of a `let`
+    /// The stage of the local `l` (of an input its specialized stage or `body_clock`, of a `let`
     /// its stage, S-1196); `None` of a constant or a local the walk gave no
     /// clock ([`ClockInfo::own_stage`]).
     pub fn own_stage(&self, l: LocalId) -> Option<ClockStage> {

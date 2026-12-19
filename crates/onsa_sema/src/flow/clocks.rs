@@ -86,7 +86,7 @@ pub(crate) fn finish_flow(
         {
             a.diagnostics.push(d);
         }
-        info.decl.body = body;
+        info.decl = Arc::new(FlowBody { body });
         a.flows.plans.insert(FlowId::decl(id), info);
         return;
     }
@@ -112,7 +112,7 @@ pub(crate) fn finish_flow(
     info.lets = lets.collect();
     #[cfg(test)]
     let checked = w.clone();
-    info.decl.body = body;
+    info.decl = Arc::new(FlowBody { body });
     info.clocks = std::mem::take(&mut w.info);
     info.non_rt = std::mem::take(&mut w.non_rt);
     info.tilde_matches = std::mem::take(&mut w.tilde);
@@ -124,17 +124,17 @@ pub(crate) fn finish_flow(
         (fcx.node_exprs(), args.map(|(&e, &k)| (e, w.nodes[k].args.clone())).collect())
     });
     info.out_stage = Some(w.output.stage().unwrap_or(ClockStage::SAMPLE));
-    let diag = super::special::build(a, id, module, &mut info, partial);
+    let diag = super::special::build(a, id, module, &mut info, partial, None);
     #[cfg(test)]
     WALKED.with(|x| x.borrow_mut().push((id, checked, info.complete)));
     if info.complete {
-        info.edges = w.edges;
+        info.edges = Arc::new(w.edges);
         info.store_bindings = w.store;
         // The only attribute of a checked `let` is `@mem(bulk)` (§12.4).
         for p in &fcx.pending {
             if matches!(&ast.stmt(p.stmt).kind, StmtKind::Let { attrs, .. } if !attrs.is_empty()) {
                 let id = info.node_of[&p.init];
-                info.nodes[id.0 as usize].shape.bulk = true;
+                Arc::make_mut(&mut info.nodes[id.0 as usize].shape).bulk = true;
             }
         }
         let unused = super::reads::unused(a, id, ast, &info, &fcx);
@@ -378,7 +378,7 @@ pub(super) fn walk(
         output: Clock::SAMPLE,
     };
     for (l, input) in cx.inputs.iter().zip(&decl.inputs) {
-        w.out.locals.insert(*l, input.body_clock());
+        Arc::make_mut(&mut w.out.locals).insert(*l, input.body_clock());
     }
     w.solve();
     // S-1139 (a): of the clocks of stage 1 (a ratio or an event), before the nodes are named.
@@ -470,7 +470,7 @@ impl Walk<'_> {
             self.settle(p.init, c);
             self.checked[k] = Some(c);
             for &l in &p.locals {
-                self.out.locals.insert(l, c);
+                Arc::make_mut(&mut self.out.locals).insert(l, c);
             }
             if let Some(x) = self.loop_clash[k] {
                 self.report_clash(p.init, x, true);
@@ -501,7 +501,7 @@ impl Walk<'_> {
         if self.cx.sample_tick_calls.is_empty() {
             return;
         }
-        let at = match self.out.exprs.get_mut(&e) {
+        let at = match Arc::make_mut(&mut self.out.exprs).get_mut(&e) {
             Some(c) => {
                 *c = rooted(*c, at);
                 *c
@@ -552,7 +552,7 @@ impl Walk<'_> {
             return c;
         }
         let c = c.unwrap_or(Clock::Const);
-        self.out.exprs.insert(e, c);
+        Arc::make_mut(&mut self.out.exprs).insert(e, c);
         Some(c)
     }
 
@@ -720,7 +720,7 @@ impl Walk<'_> {
     fn bind_local(&mut self, l: LocalId, c: Option<Clock>) {
         self.scoped.insert(l, c);
         if self.mode == Mode::Check {
-            self.out.locals.insert(l, c.unwrap_or(Clock::Const));
+            Arc::make_mut(&mut self.out.locals).insert(l, c.unwrap_or(Clock::Const));
         }
     }
 
@@ -743,7 +743,7 @@ impl Walk<'_> {
         for (k, l) in chain.links.iter().enumerate().take(later).skip(1).rev() {
             c = self.join(l.at, &[(rest, c), ops[2 * k], ops[2 * k + 1]]);
             rest = Some(l.at);
-            self.out.exprs.insert(l.at, c.unwrap_or(Clock::Const));
+            Arc::make_mut(&mut self.out.exprs).insert(l.at, c.unwrap_or(Clock::Const));
         }
         self.join(e, &ops)
     }

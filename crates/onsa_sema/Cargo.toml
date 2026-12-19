@@ -10,7 +10,7 @@ onsa_workspace_hack.workspace = true
 onsa_diag.workspace = true
 onsa_syntax.workspace = true
 postcard.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 
 [lints]
 workspace = true

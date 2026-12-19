@@ -62,13 +62,14 @@ pub(in crate::flow) fn of_walk(info: &mut FlowInfo, ast: &Ast, inputs: &super::s
     s.memo.retain(|e, c| info.clocks.exprs.get(e) != Some(c));
     let locals = info.lets.iter().flat_map(|l| l.locals.iter().map(move |&v| (v, l.stage)));
     info.clocks.stages = s.memo;
-    info.clocks.local_stages = locals.filter(|(l, c)| info.clocks.locals.get(l) != Some(c)).collect();
+    info.clocks.local_stages.extend(locals.filter(|(l, c)| info.clocks.locals.get(l) != Some(c)));
 }
 
 /// Whether `e`, recorded by the walk `w`, is of a stage of the parameter
 /// kinds, of the `let`s it checked: of a condition of a modifier as it is
 /// checked ([`Walk::guard_cond`]). The stages of those `let`s are kept in
 /// the walk and each made once: linear in the body over all the calls.
+// SPEC-GAP(S-1421): gathering a condition uses the declaration walk, before input specialization.
 // S-1227: of `c && b` (a signal and a value of the parameter kinds), the
 // stage of the signal: the whole condition is gathered.
 pub(super) fn of_params(w: &mut Walk, e: ExprId) -> bool {
@@ -154,7 +155,7 @@ impl Stages<'_> {
 
     /// A name: of a `let`, the stage of the `let`, `^y` too (made before the
     /// expressions, [`of_walk`]: the first argument of a delay, where
-    /// `^y` is, is not walked for a `let`); of an input, a binding of an arm
+    /// `^y` is, is not walked for a `let`); of a specialized input, its argument stage; of a binding of an arm
     /// (whose stage is the clock its choice is decided by) and the index of a
     /// `par`, its clock.
     // S-1199: a binding of an arm is of its clock, not of the stage of its value.
@@ -164,7 +165,7 @@ impl Stages<'_> {
         let Some(Target::Local(id)) = self.body.targets.get(&e) else { return c };
         match self.let_of_local.get(id) {
             Some(&k) => self.lets.get(k).copied().filter(|&s| param(s).is_some()).unwrap_or(c),
-            None => c,
+            None => self.out.local_stages.get(id).copied().unwrap_or(c),
         }
     }
 }

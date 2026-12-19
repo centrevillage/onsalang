@@ -25,8 +25,7 @@ use onsa_sema::ty::{ConstArg, Measure, Shape, Ty, TyId, form_count};
 use super::{Fail, FailKind, GenericArg, Lowerer, R};
 use crate::ir::*;
 
-/// The instances a package may have (§4.5): the one place.
-pub const INSTANCE_LIMIT: u32 = 65536;
+pub use onsa_sema::flow::INSTANCE_LIMIT;
 
 /// The notes of the path of an E0422.
 const MAX_PATH_NOTES: usize = 3;

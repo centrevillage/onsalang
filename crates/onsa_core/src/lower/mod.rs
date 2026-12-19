@@ -572,7 +572,7 @@ impl<'a> Lowerer<'a> {
             active_consts: HashSet::new(),
             type_measures: HashMap::new(),
             measures: Vec::new(),
-            instances: 0,
+            instances: a.flows.instance_count(),
             instance_limit: Some(opts.instance_limit),
             made_by: HashMap::new(),
             lowering: None,

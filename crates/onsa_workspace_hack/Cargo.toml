@@ -16,8 +16,8 @@ publish = false
 
 # The libraries the code links.
 [dependencies]
-# `alloc`: from `postcard`.
-serde = { workspace = true, features = ["alloc"] }
+# `alloc`: from `postcard`. `rc`: of `onsa_sema` (the parts the plans of a flow share).
+serde = { workspace = true, features = ["alloc", "rc"] }
 toml_edit = { workspace = true, features = ["serde"] }
 
 # The libraries under the proc-macros (a build script is not needed for these

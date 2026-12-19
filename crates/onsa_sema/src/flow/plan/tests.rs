@@ -143,7 +143,7 @@ pub flow f(x: F32 at sample, k: F32 at block, t: F32 at init) -> F32 at sample {
     let [d0, d1, d2] = [0, 1, 2].map(|k| Node(node(k)));
     let edges = [(d0, Output, false), (x, d0, true), (t, d0, false), (d1, Output, false), (x, d1, true)];
     let edges = edges.into_iter().chain([(d2, Output, false), (x, d2, false), (k, d2, false)]);
-    assert_eq!(f.edges, edges.map(|(from, to, lookback)| Edge { from, to, lookback }).collect::<Vec<_>>());
+    assert_eq!(*f.edges, edges.map(|(from, to, lookback)| Edge { from, to, lookback }).collect::<Vec<_>>());
 }
 
 /// The edges of the plan: each read by the innermost node, `let` or output
@@ -173,7 +173,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
     let edges = [(x, Let(0), false), (h, y, true), (la, h, false), (ly, y, true)];
     let edges = edges.into_iter().chain([(sh, s, false), (x, sh, false), (Local(var), sh, false)]);
     let edges = edges.chain([(la, Output, false), (ly, Output, false), (ls, Output, false)]);
-    assert_eq!(f.edges, edges.map(|(from, to, lookback)| Edge { from, to, lookback }).collect::<Vec<_>>());
+    assert_eq!(*f.edges, edges.map(|(from, to, lookback)| Edge { from, to, lookback }).collect::<Vec<_>>());
 }
 
 /// S-1131, §11.4: the record of each `match~` (the bindings of its arms in

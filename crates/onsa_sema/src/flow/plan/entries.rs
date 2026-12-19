@@ -8,7 +8,8 @@
 //! the flow stage, and the loops of calls nothing outside them ticks
 //! (S-1237), E0815.
 //!
-//! One walk after the bodies of all the flows are checked, the callees
+//! Walk the declaration paths first. If there are specialized plans, close
+//! the new tables in the same order without rechecking paths. The callees
 //! before their callers: depth first with a stack of its own (a body never
 //! runs out the stack of `check`), each flow open while its callees are
 //! walked and done after. A callee open (a loop of calls, which the names
@@ -46,10 +47,10 @@ type Unmade = (NodeId, Span, Ratio, Over);
 
 /// The walk of the table of every flow of `a` (the module docs), in the
 /// order of their [`DefId`]s, so that the diagnostics come in one order.
-pub(crate) fn walk(pkg: &Package, a: &mut Analysis) {
-    let mut roots: Vec<DefId> = a.flows.plans.keys().map(|id| id.flow).collect();
+pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, check_paths: bool) {
+    let mut roots: Vec<_> = a.flows.plans.keys().copied().collect();
     roots.sort();
-    let mut marks: HashMap<DefId, Mark> = HashMap::default();
+    let mut marks: HashMap<FlowId, Mark> = HashMap::default();
     let mut most: HashMap<DefId, NExp> = HashMap::default();
     for root in roots {
         if marks.contains_key(&root) {
@@ -60,21 +61,23 @@ pub(crate) fn walk(pkg: &Package, a: &mut Analysis) {
         let mut stack = vec![(root, 0usize)];
         while let Some(top) = stack.last_mut() {
             let f = top.0;
-            let Some(n) = a.plan(FlowId::decl(f)).and_then(|info| info.nodes.get(top.1)) else {
+            let Some(n) = a.plan(f).and_then(|info| info.nodes.get(top.1)) else {
                 stack.pop();
-                let m = paths(pkg, a, f, &marks, &most);
-                close(pkg, a, FlowId::decl(f), &marks);
-                most.insert(f, m);
+                if check_paths {
+                    let m = paths(pkg, a, f.flow, &marks, &most);
+                    most.insert(f.flow, m);
+                }
+                close(pkg, a, f, &marks);
                 marks.insert(f, Mark::Done);
                 continue;
             };
             top.1 += 1;
             if let PlanKind::Instance { callee, .. } = n.kind
                 && a.plan(callee).is_some()
-                && !marks.contains_key(&callee.flow)
+                && !marks.contains_key(&callee)
             {
-                marks.insert(callee.flow, Mark::Open);
-                stack.push((callee.flow, 0));
+                marks.insert(callee, Mark::Open);
+                stack.push((callee, 0));
             }
         }
     }
@@ -82,7 +85,13 @@ pub(crate) fn walk(pkg: &Package, a: &mut Analysis) {
 
 /// E0808 is a check of the declaration paths, not of a rebuilt plan.
 /// Report the first path past 2^24, else each clock past U32.
-fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>, most: &HashMap<DefId, NExp>) -> NExp {
+fn paths(
+    pkg: &Package,
+    a: &mut Analysis,
+    f: DefId,
+    marks: &HashMap<FlowId, Mark>,
+    most: &HashMap<DefId, NExp>,
+) -> NExp {
     let info = a.plan(FlowId::decl(f)).filter(|info| info.planned())?;
     let (mut count, mut counted) = ((0, None), true);
     let mut past_at: Option<Past> = None;
@@ -124,18 +133,18 @@ fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
     counted.then_some(count)
 }
 
-fn done<'a>(a: &'a Analysis, marks: &HashMap<DefId, Mark>, g: FlowId) -> Option<&'a FlowInfo> {
-    a.plan(g).filter(|t| marks.get(&g.flow) == Some(&Mark::Done) && t.planned())
+fn done<'a>(a: &'a Analysis, marks: &HashMap<FlowId, Mark>, g: FlowId) -> Option<&'a FlowInfo> {
+    a.plan(g).filter(|t| marks.get(&g) == Some(&Mark::Done) && t.planned())
 }
 
 /// Close a plan from its own stages and its callees' tables.
-fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<DefId, Mark>) {
+fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, Mark>) {
     let f = key.flow;
     let info = a.plan(key).expect("flow being closed");
     let mut time = own_time(info);
     // A flow in error, whose entries nothing reads.
     if !info.planned() {
-        if let Some(info) = a.flows.plans.get_mut(&key) {
+        if let Some(info) = a.flows.plan_mut(key) {
             info.time = time;
         }
         return;
@@ -175,16 +184,15 @@ fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<DefId, Ma
         Err(ring) => {
             let (d, time) = (unticked(a, info, ast(), &ring, &tables), own_time(info));
             a.diagnostics.push(d);
-            a.flows.plans.entry(key).and_modify(|info| (info.unticked, info.time) = (true, time));
+            let info = a.flows.plan_mut(key).expect("flow being closed");
+            (info.unticked, info.time) = (true, time);
             return;
         }
     };
     let ast = (!ticked.events.is_empty()).then(ast);
     let callers = tables.iter().flatten().flat_map(|t| &t.0).map(|e| e.caller);
     stages.extend(callers.filter(|s| s.slow_tick()));
-    let Some(flow) = a.flows.plans.get_mut(&key) else {
-        onsa_diag::internal::bug(None, "a flow closed out of the table")
-    };
+    let Some(flow) = a.flows.plan_mut(key) else { onsa_diag::internal::bug(None, "a flow closed out of the table") };
     let set = |n: &mut PlanNode, (e, read)| (n.entries, n.read) = (e, read);
     flow.nodes.iter_mut().zip(tables).for_each(|(n, t)| t.into_iter().for_each(|t| set(n, t)));
     (flow.stages, flow.time) = (stages.into_iter().collect(), time);
@@ -200,7 +208,7 @@ fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<DefId, Ma
 
 #[cfg(test)]
 pub(in crate::flow) fn reclose(pkg: &Package, a: &mut Analysis, plans: &mut [(FlowId, FlowInfo)]) {
-    let marks = plans.iter().map(|(id, _)| (id.flow, Mark::Done)).collect();
+    let marks = plans.iter().map(|(id, _)| (*id, Mark::Done)).collect();
     for (id, f) in plans {
         std::mem::swap(a.flows.plans.get_mut(id).unwrap(), f);
         close(pkg, a, *id, &marks);

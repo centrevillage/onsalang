@@ -234,7 +234,7 @@ pub(super) fn mark_all(
 pub(super) fn deps(info: &FlowInfo, let_of_local: &HashMap<LocalId, usize>) -> Vec<HashSet<LocalId>> {
     let (out, outer) = (info.lets.len(), info.outer());
     let mut deps = vec![HashSet::default(); out + 1];
-    for e in &info.edges {
+    for e in info.edges.iter() {
         let Vertex::Local(v) = e.from else { continue };
         let k = match e.to {
             _ if !let_of_local.contains_key(&v) => continue,

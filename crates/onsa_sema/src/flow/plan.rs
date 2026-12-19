@@ -185,7 +185,7 @@ impl std::ops::Deref for PlanNode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct PlanNode {
-    pub shape: NodeShape,
+    pub shape: Arc<NodeShape>,
     pub kind: PlanKind,
     /// The arguments and the clocks they are read at (none of a `par~`).
     pub args: Vec<ArgRead>,
@@ -645,7 +645,7 @@ pub(super) fn record(info: &mut FlowInfo, recorded: Vec<Recorded>, w: &mut Walke
             guards: r.guards,
         };
         PlanNode {
-            shape,
+            shape: Arc::new(shape),
             kind,
             args,
             field: None,

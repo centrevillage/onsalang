@@ -3,7 +3,7 @@
 use super::*;
 
 /// The plan of a flow. Zero is the declaration as written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct FlowId {
     pub flow: DefId,
     at: u32,
@@ -31,20 +31,22 @@ impl std::ops::Deref for FlowInfo {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Flows {
+    /// Declaration rows alone. A special's id indexes the separate dense table.
     pub(crate) plans: HashMap<FlowId, FlowInfo>,
+    specials: Vec<Special>,
 }
 
 impl Flows {
     pub fn get(&self, def: &DefId) -> Option<&FlowBody> {
-        self.plans.get(&FlowId::decl(*def)).map(|f| &f.decl)
+        self.plans.get(&FlowId::decl(*def)).map(|f| f.decl.as_ref())
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&DefId, &FlowBody)> {
-        self.plans.iter().map(|(id, f)| (&id.flow, &f.decl))
+        self.plans.iter().map(|(id, f)| (&id.flow, f.decl.as_ref()))
     }
 
     pub fn plans_mut(&mut self) -> impl Iterator<Item = (&FlowId, &mut FlowInfo)> {
-        self.plans.iter_mut()
+        self.plans.iter_mut().chain(self.specials.iter_mut().map(|s| (&s.id, &mut s.info)))
     }
 }
 
@@ -58,7 +60,262 @@ impl std::ops::Index<&DefId> for Flows {
 
 impl Analysis {
     pub fn plan(&self, id: FlowId) -> Option<&FlowInfo> {
-        self.flows.plans.get(&id)
+        if id.at == 0 { self.flows.plans.get(&id) } else { self.flows.special(id).map(|s| &s.info) }
+    }
+}
+
+// SPEC-GAP(S-1423): each distinct non-declaration plan counts once (§4.5).
+pub const INSTANCE_LIMIT: u32 = 65536;
+
+#[cfg(test)]
+thread_local! { static ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+fn enabled() -> bool {
+    #[cfg(test)]
+    return ENABLED.get();
+    #[cfg(not(test))]
+    false
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+enum ParamStage {
+    Init,
+    Block,
+}
+
+impl ParamStage {
+    fn clock(self) -> Clock {
+        match self {
+            Self::Init => Clock::Init,
+            Self::Block => Clock::Block,
+        }
+    }
+}
+
+type Stages = Arc<[Option<ParamStage>]>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Special {
+    id: FlowId,
+    stages: Stages,
+    info: FlowInfo,
+}
+
+impl Flows {
+    pub fn instance_count(&self) -> u32 {
+        self.specials.len() as u32
+    }
+
+    fn special(&self, id: FlowId) -> Option<&Special> {
+        self.specials.get(id.at.checked_sub(1)? as usize).filter(|s| s.id == id)
+    }
+
+    pub(super) fn plan_mut(&mut self, id: FlowId) -> Option<&mut FlowInfo> {
+        if id.at == 0 {
+            return self.plans.get_mut(&id);
+        }
+        self.specials.get_mut((id.at - 1) as usize).filter(|s| s.id == id).map(|s| &mut s.info)
+    }
+}
+
+impl Analysis {
+    /// Core's qualified name (§11.6).
+    pub fn plan_name(&self, id: FlowId, base: &str) -> String {
+        let Some(s) = self.flows.special(id) else { return base.into() };
+        let code: String = s
+            .stages
+            .iter()
+            .map(|p| match p {
+                None => 'x',
+                Some(ParamStage::Init) => 'i',
+                Some(ParamStage::Block) => 'b',
+            })
+            .collect();
+        format!("{base}.__at_{code}")
+    }
+
+    /// The pseudo-type of the state in the interface (§12.4).
+    pub fn state_name(&self, id: FlowId, base: &str) -> String {
+        let Some(s) = self.flows.special(id) else { return format!("{base}.State") };
+        let inputs = &self.def(id.flow).as_flow().expect("flow signature").inputs;
+        let parts: Vec<_> = inputs
+            .iter()
+            .zip(s.stages.iter())
+            .filter_map(|(i, p)| Some(format!("{}: {}", i.name, p.as_ref()?.clock().shown(i.span))))
+            .collect();
+        format!("{base}.State[{}]", parts.join(", "))
+    }
+}
+
+/// The whole argument and its port as declared, before rebasing and gathering (§11.3, §11.9, S-1286).
+fn stage(arg: Option<Clock>, port: Clock) -> Option<ParamStage> {
+    let s = match arg? {
+        Clock::Const | Clock::Init => ParamStage::Init,
+        Clock::Block => ParamStage::Block,
+        _ => return None,
+    };
+    match port {
+        Clock::Block if s == ParamStage::Init => Some(s),
+        Clock::Tick(k) if !k.faster_than_body() => Some(s),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Requests {
+    ids: HashMap<(DefId, Stages), FlowId>,
+    queue: Vec<(FlowId, Stages)>,
+}
+
+impl Requests {
+    fn calls(&mut self, a: &Analysis, info: &mut FlowInfo) -> Option<Diagnostic> {
+        for n in &mut info.nodes {
+            let PlanKind::Instance { callee, .. } = n.kind else { continue };
+            if !a.plan(callee).is_some_and(FlowInfo::planned) {
+                continue;
+            }
+            let inputs = &a.def(callee.flow).as_flow().expect("flow signature").inputs;
+            let mut stages: Vec<_> = inputs
+                .iter()
+                .enumerate()
+                .map(|(i, p)| stage(info.clocks.stage(n.args[i].expr), p.caller_clock()))
+                .collect();
+            // A single pass even if the boundary gathers every input.
+            for &(port, _) in n.bounds.iter().flat_map(|b| &b.gathers) {
+                if let Port::Input(i) = port {
+                    stages[i as usize] = None;
+                }
+            }
+            if stages.iter().all(Option::is_none) {
+                continue;
+            }
+            for (r, p) in n.args.iter_mut().zip(stages.iter()) {
+                if let Some(s) = p {
+                    (r.at, r.stage) = (s.clock(), None);
+                }
+            }
+            let stages: Stages = stages.into();
+            let id = *self.ids.entry((callee.flow, stages.clone())).or_insert_with(|| {
+                let id = FlowId { flow: callee.flow, at: self.queue.len() as u32 + 1 };
+                self.queue.push((id, stages));
+                id
+            });
+            if id.at > INSTANCE_LIMIT {
+                return Some(self.limit(a, n.span));
+            }
+            if let PlanKind::Instance { callee, .. } = &mut n.kind {
+                *callee = id;
+            }
+        }
+        None
+    }
+
+    fn limit(&self, a: &Analysis, span: Span) -> Diagnostic {
+        let mut counts = BTreeMap::new();
+        for (id, _) in &self.queue {
+            *counts.entry(id.flow).or_insert(0) += 1;
+        }
+        let (top, count) = counts.into_iter().max_by_key(|&(d, n)| (n, std::cmp::Reverse(d))).unwrap();
+        let d = a.def(top);
+        let msg = format!("the package makes more than {INSTANCE_LIMIT} instances of its items (§4.5)");
+        Diagnostic::new(Stage::Build, Code::E0423, span, msg)
+            .with_rule("pass arguments of the same stages to corresponding inputs across calls")
+            .with_note(d.name_span, format!("`{}` has the most sets of input stages: {count}", d.name))
+    }
+}
+
+impl FlowInfo {
+    fn for_plan(&self) -> FlowInfo {
+        // Copy only inputs of the body plan and start with empty output tables.
+        FlowInfo {
+            decl: self.decl.clone(),
+            clocks: ClockInfo {
+                exprs: self.clocks.exprs.clone(),
+                locals: self.clocks.locals.clone(),
+                ..Default::default()
+            },
+            non_rt: self.non_rt.clone(),
+            inputs: self.inputs.clone(),
+            lets: self.lets.clone(),
+            nodes: self.nodes.clone(),
+            node_of: self.node_of.clone(),
+            modifiers: self.modifiers.clone(),
+            roots: self.roots.clone(),
+            edges: self.edges.clone(),
+            sample_rate_calls: self.sample_rate_calls.clone(),
+            sample_tick_calls: self.sample_tick_calls.clone(),
+            tilde_matches: self.tilde_matches.clone(),
+            store_bindings: self.store_bindings.clone(),
+            output: self.output,
+            out_stage: self.out_stage,
+            derived_port: self.derived_port,
+            complete: true,
+            ..Default::default()
+        }
+    }
+}
+
+/// Requests start in declaration order. Only the first use appends a key,
+/// so nested calls visit each body once per group, without recursion.
+fn expand(pkg: &Package, a: &Analysis) -> Result<Flows, Box<Diagnostic>> {
+    let mut flows = Flows::default();
+    let mut requests = Requests::default();
+    let mut roots: Vec<_> = a.flows.plans.keys().copied().collect();
+    roots.sort();
+    let mut roots = roots.into_iter();
+    loop {
+        let (id, stages) = if let Some(id) = roots.next() {
+            (id, Arc::from([]))
+        } else if let Some(next) = requests.queue.get(flows.specials.len()) {
+            next.clone()
+        } else {
+            break;
+        };
+        let d = a.plan(FlowId::decl(id.flow)).expect("declared plan");
+        if id.at == 0 && (!d.complete || !d.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. }))) {
+            flows.plans.insert(id, d.clone());
+            continue;
+        }
+        let mut info = d.for_plan();
+        for (&l, p) in info.inputs.iter().zip(stages.iter()) {
+            if let Some(s) = p {
+                info.clocks.local_stages.insert(l, s.clock());
+            }
+        }
+        let module = crate::module_of_def(pkg, a, id.flow).expect("flow module");
+        if let Some(diag) = build(a, id.flow, module, &mut info, None, Some(&mut requests)) {
+            if diag.code == Code::E0423 {
+                return Err(Box::new(diag));
+            }
+            onsa_diag::internal::bug(Some(diag.span), format!("diagnostic replanning a flow: {diag:?}"));
+        }
+        if id.at == 0 {
+            flows.plans.insert(id, info);
+        } else {
+            flows.specials.push(Special { id, stages, info });
+        }
+    }
+    Ok(flows)
+}
+
+pub(crate) fn walk_entries(pkg: &Package, a: &mut Analysis) {
+    let expanded = enabled().then(|| expand(pkg, a));
+    // SPEC-GAP(S-1424): check the complete declaration paths, including
+    // ticks that disappear several calls below the offending boundary.
+    plan::entries::walk(pkg, a, true);
+    let flows = match expanded {
+        Some(Ok(f)) if !f.specials.is_empty() => f,
+        Some(Err(d)) => return a.diagnostics.push(*d),
+        _ => return,
+    };
+    if a.flows.plans.values().any(|f| f.unticked) {
+        return;
+    }
+    a.flows = flows;
+    let before = a.diagnostics.len();
+    plan::entries::walk(pkg, a, false);
+    if let Some(d) = a.diagnostics.get(before) {
+        onsa_diag::internal::bug(Some(d.span), format!("diagnostic closing a flow plan: {d:?}"));
     }
 }
 
@@ -81,6 +338,7 @@ pub(super) fn build(
     module: &Module,
     info: &mut FlowInfo,
     partial: Option<PartialWalk>,
+    requests: Option<&mut Requests>,
 ) -> Option<Diagnostic> {
     let ast = &module.parsed.ast;
     let (nodes, missing) = match partial {
@@ -97,6 +355,11 @@ pub(super) fn build(
         let_of_local: info.lets.iter().enumerate().flat_map(|(k, l)| l.locals.iter().map(move |&v| (v, k))).collect(),
     };
     clocks::stages::of_walk(info, ast, &inputs);
+    if let Some(requests) = requests
+        && let Some(d) = requests.calls(a, info)
+    {
+        return Some(d);
+    }
     // Only now are the stages through lets known (§11.3).
     for node in &mut info.nodes {
         if let PlanKind::Prev { init, .. } | PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. } =

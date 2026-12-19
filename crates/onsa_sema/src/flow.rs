@@ -82,7 +82,7 @@
 //! - `read_at: HashMap<LocalId, BTreeSet<ClockStage>>` — the stages at which
 //!   each local is read (inputs, `let`s, `par` variables, match bindings;
 //!   S-05): each argument of a node at the stage of its clock
-//!   ([`ArgRead::at`]: of an instance, the callee input's clock; the first
+//!   ([`ArgRead::at`]: of an instance, the callee input's clock or specialized stage; the first
 //!   argument and the `d` of a delay, the clock of the delay; an `init`,
 //!   `Init`), and the parts of a hoisted subexpression at its stage.
 //!   The state keeps an input or a `let` read at a stage not its own
@@ -102,6 +102,7 @@
 //! nodes) and `reads` (the state marking). The tables are here.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use onsa_diag::hash::{HashMap, HashSet};
 use onsa_diag::unsupported::Feature;
@@ -140,7 +141,8 @@ pub use plan::{
 pub use plan::{Counter, FieldInit, FieldTy, Words};
 
 pub(crate) use clocks::finish_flow;
-pub(crate) use plan::entries::walk as walk_entries;
+pub use special::INSTANCE_LIMIT;
+pub(crate) use special::walk_entries;
 
 /// The places of `@mem` (§12.4). Only a flow needs the call of the initializer.
 pub(crate) enum MemSite {
@@ -285,8 +287,8 @@ pub enum InitArg {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct ClockInfo {
-    pub exprs: HashMap<ExprId, Clock>,
-    pub locals: HashMap<LocalId, Clock>,
+    pub exprs: Arc<HashMap<ExprId, Clock>>,
+    pub locals: Arc<HashMap<LocalId, Clock>>,
     /// The stages of the expressions and the locals that differ from their
     /// clocks ([`ClockInfo::stage`]).
     pub stages: HashMap<ExprId, Clock>,
@@ -309,7 +311,7 @@ impl ClockInfo {
     }
 
     /// The stage of the local `l` ([`ClockInfo::stage`]): of a local of a
-    /// `let`, that of the `let`; else its clock.
+    /// `let`, that of the `let`; of a specialized input, its argument stage; else its clock.
     pub fn local_stage(&self, l: LocalId) -> Option<Clock> {
         self.local_stages.get(&l).or(self.locals.get(&l)).copied()
     }
@@ -337,7 +339,7 @@ pub(super) struct NodeClock {
 /// An argument of a node and the clock of the place it is read at (§11.3,
 /// §11.4): the first argument and the `d` of a delay at the clock of the
 /// delay, an `init` at `init`, an argument of an instance at the clock of
-/// its input. Which reads are a tick later is of [`FlowInfo::edges`]
+/// its input or its specialized stage (then `stage` is `None`). Which reads are a tick later is of [`FlowInfo::edges`]
 /// (RF-8 (C)).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -354,7 +356,7 @@ pub struct ArgRead {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FlowInfo {
-    pub(crate) decl: FlowBody,
+    pub(crate) decl: Arc<FlowBody>,
     pub clocks: ClockInfo,
     /// Nonconstant calls of non-`rt` functions at `init` (E0815).
     pub(crate) non_rt: HashSet<ExprId>,
@@ -370,7 +372,7 @@ pub struct FlowInfo {
     /// body, each once, in the order of the text (a node before its
     /// arguments'); empty when the flow is not `complete`. `onsa graph` and
     /// the E0309 of a `let` not reached read them.
-    pub edges: Vec<Edge>,
+    pub edges: Arc<Vec<Edge>>,
     pub(crate) roots: plan::Roots,
     /// The hoisted subexpressions (§11.3), in the order of their fields
     /// ([`hoist`]'s `table`); [`FlowInfo::hoist_of`] finds the one of an

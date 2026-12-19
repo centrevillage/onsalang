@@ -81,7 +81,7 @@ impl Graph<'_> {
 
     /// The edges of the plan as edges of the graph, in their order.
     fn copy_edges(&mut self) {
-        for e in &self.info.edges {
+        for e in self.info.edges.iter() {
             // A binding of an arm has no vertex (none in spec/tools.md §1.1).
             let Some(from) = self.vertex(e.from) else { continue };
             let Some(to) = self.vertex(e.to) else { onsa_diag::internal::bug(None, "an edge read by a local") };

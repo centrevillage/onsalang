@@ -744,7 +744,7 @@ fn a_delay_a_guard_stops_with_no_field_of_its_run_is_an_internal_error() {
     let (_, info) = a.flows.plans_mut().find(|(k, _)| **k == onsa_sema::FlowId::decl(id)).expect("the plan");
     let guards = info.nodes.iter().find(|n| n.runs_guarded()).expect("the delay of `.when~`").guards.clone();
     let reset = info.nodes.iter_mut().find(|n| n.chained_delay() && !n.runs_guarded()).expect("that of `.reset_if~`");
-    reset.shape.guards = guards;
+    std::sync::Arc::make_mut(&mut reset.shape).guards = guards;
     match crate::lower::lower(&pkg, &a) {
         Err(crate::LowerFailure::Internal { message, .. }) => assert!(message.contains("Ran"), "{message}"),
         Err(f) => panic!("another failure: {}", crate::tests::failure_text(&sources, &f)),

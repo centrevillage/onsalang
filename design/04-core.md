@@ -48,6 +48,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   降下は降ろせない型（この版の `Str`・Shared を含む型など）の代わりの型を作らない: そういう型を束縛か式の型に持つ単位は降下せず、E0200 を出す（束縛の段 `lower/body/mod.rs::bind_tys`、S-67 の判断、W8-16 B1）。
 
 - flow の降下は、関数の表（`FlowFns`）と状態の表を sema の `FlowId` で引く。公開する行は宣言の組だけで、公開名と定数の式の鍵は宣言の `DefId` を使う。
+  具体化の上限（§4.5、E0423）は sema と共有する。Core の数え始めは、sema が作った宣言と異なる入力の段の組の数（S-1423 の仮の扱い）。
 
 - bulk の分割（§12.4、W9-05）は、`Target.bulk` が真で、印の付いた欄（`StateField.bulk`）を持つ flow があるときだけ、`target.rs` の `lay_out` の頭で `bulk.rs` の `split` が一度に行う。それまでの段（評価、区間、正規化）は、分けない Core だけを見る。
   状態の `TypeId` は変えず、欄 0 に `_bulk: Ref(__Bulk)` を足し、印の付いた `.buf` を生成する struct `__Bulk` へ移す。`__Bulk` は欄の順に、自分の `.buf`、子の `__Bulk`、複製の `__Bulk` の配列を持つ。複製の struct は `_bulk` を持たない（S-1376）。
