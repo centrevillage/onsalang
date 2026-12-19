@@ -1,0 +1,122 @@
+// onsa.toml
+// [package]
+// name = "copies_flow_c"
+// edition = "2026"
+// [export]
+// prefix = "cpl_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+// [test]
+// spec = ["§9.2", "§11.3", "§11.4", "§11.5", "§11.6", "§11.9", "§11.10", "§12.7", "§13.4"]
+// # W10-09 U3/t: the output of a flow that keeps an aggregate (`S`: an array and a counter) in a delay does not change when the compiler leaves a copy of it out (§12.7). The values are worked out by hand from §11.4 (all the stored values are made from the old ones, and then stored),
+// # §11.10 (`when~`, `reset_if~`), §11.9 (`.down~`), §11.5 (`par~`) and §9.2 (poison, `reset`), never from an output. Each call of the host is a block (§11.6): the state goes on between them. `fo` folds `S` in base 100 (v0, v1, v2, v3) and 10^8 for `n`.
+// host = [
+//   { name = "c: the new state reads the old fields, the old state is the output", target = "host", flow = "copies_flow_c.shift", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [0, 100000003, 200000307, 300030701, 403070109] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [507010906, 601090608, 709060804, 806080405] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [908040502, 1004050210, 1105021003] }] },
+//   { name = "c: every field reads another field of the old state", target = "host", flow = "copies_flow_c.rot3", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [103000000, 207030000, 301070300, 409010703, 509090107] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [615090901, 705150909, 814051509, 911140515] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [1025111405, 1108251114, 1220082511] }] },
+//   { name = "c: a later store reads the old value of an earlier delay", target = "host", flow = "copies_flow_c.chain2", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [0, 100000000, 200000000, 300000000, 400000003] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [500000307, 600030701, 703070109, 807010906] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [901090608, 1009060804, 1106080405] }] },
+//   { name = "c: the old state is kept in some cycles and made again in others", target = "host", flow = "copies_flow_c.keep", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [100000003, 100000003, 100000003, 200000309, 300030906] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [300030906, 300030906, 300030906, 300030906] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [300030906, 403090603, 509060306] }] },
+//   { name = "c: a stopped cycle skips the store, holds the output and still evaluates the store expression", target = "host", flow = "copies_flow_c.held", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [100000004, 200000401, 300040112, 404011201, 501120102] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [501120101, 501120103, 612010202, 701020206] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [802020601, 902060104, 1006010402] }, { call = "process", params = {}, frames = 3, input = [4, 0, 5], status = 1, output = [0, 0, 0] }] },
+//   { name = "c: the same step twice in one cycle", target = "host", flow = "copies_flow_c.twice", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [200000304, 403040708, 607080102, 801020910, 1009100607] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [1206070809, 1408090405, 1604050506, 1805060203] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [2002031011, 2210110304, 2403040607] }] },
+//   { name = "c: reset_if~ makes the state the initial one", target = "host", flow = "copies_flow_c.rst", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [100000003, 200000307, 300030701, 403070109, 507010906] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [601090608, 709060804, 100000005, 200000502] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [100000010, 200001003, 300100306] }] },
+//   { name = "c: a state in each replica, each reads the old output of the next", target = "host", flow = "copies_flow_c.rep", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, input = [3, 7, 1, 9, 6], status = 0, output = [[100000003, 200000311, 300031104, 403110413, 511041310], [100000004, 200000413, 300041304, 404130414, 513041412], [100000005, 200000512, 300051204, 405120415, 512041511]] }, { call = "process", params = {}, frames = 4, input = [8, 4, 5, 2], status = 0, output = [[604131010, 713101004, 810100410, 910041004], [604141210, 714121005, 812100512, 910051204], [604151110, 715111006, 811100611, 910061104]] }, { call = "process", params = {}, frames = 3, input = [10, 3, 6], status = 0, output = [[1004100414, 1110041408, 1204140806], [1005120415, 1112041510, 1204151016], [1006110416, 1111041609, 1204160916]] }] },
+//   { name = "c: a state in a slower stage", target = "host", flow = "copies_flow_c.slow", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = { k = 3 }, frames = 5, status = 0, output = [101000003, 101000003, 204010003, 204010003, 304040103] }, { call = "process", params = { k = 10 }, frames = 4, status = 0, output = [304040103, 404040411, 404040411, 512040414] }, { call = "process", params = { k = 1 }, frames = 3, status = 0, output = [512040414, 615120405, 615120405] }] },
+//   { name = "c: after a panic, reset gives the sequence of a new instance", target = "host", flow = "copies_flow_c.pz", steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, input = [3, 7, 1, 9], status = 0, output = [100000004, 200000401, 300040112, 404011201] }, { call = "process", params = {}, frames = 3, input = [5, 0, 2], status = 1, output = [0, 0, 0] }, { call = "process", params = {}, frames = 2, input = [4, 6], status = 1, output = [0, 0] }, { call = "reset" }, { call = "process", params = {}, frames = 4, input = [3, 7, 1, 9], status = 0, output = [100000004, 200000401, 300040112, 404011201] }, { call = "process", params = {}, frames = 2, input = [5, 6], status = 0, output = [501120102, 612010202] }] },
+// ]
+
+pub struct S: Default { v: [U32; 4], n: U32 }
+rt fn fo(s: S) -> U32 { s.v[0] + 100 * s.v[1] + 10000 * s.v[2] + 1000000 * s.v[3] + 100000000 * s.n }
+// `step` shifts in `x`. It makes its result in steps, so it reads `s` after it writes `r`.
+rt fn step(s: S, x: U32) -> S {
+  var r = s
+  r.v[0] = x
+  r.v[1] = s.v[0]
+  r.v[2] = s.v[1]
+  r.v[3] = s.v[2]
+  r.n = s.n + 1
+  r
+}
+flow cell(z: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s = step(p, z)
+  fo(s)
+}
+// The new state reads the fields of the old one (a shift register); the output is the old state, read after the store.
+@export
+pub flow shift(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s: S = S { v: [x, p.v[0], p.v[1], p.v[2]], n: p.n + 1 }
+  fo(p)
+}
+// Every field reads another field of the old state (a rotation); the output is the new state.
+@export
+pub flow rot3(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s: S = S { v: [p.v[1], p.v[2], p.v[3], p.v[0] + x], n: p.n + 1 }
+  fo(s)
+}
+// `s2` is made from `p1`, the old value of the delay that `s1` is stored in: it is not the new `s1`.
+@export
+pub flow chain2(x: U32 at sample) -> U32 at sample {
+  let p1 = prev~(^s1)
+  let s1 = step(p1, x)
+  let p2 = prev~(^s2)
+  let s2 = step(p2, p1.v[2])
+  fo(p2)
+}
+// The old state is kept (x % 3 != 0) or made again (x % 3 == 0).
+@export
+pub flow keep(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s = if x % 3 == 0 { step(p, x) } else { p }
+  fo(s)
+}
+// `when~` (§11.10): in a stopped cycle (x % 4 == 0) the store is skipped and `p` is the last output (the state before the last store), but `s` is still evaluated (§11.3): 12 / 0 panics at x = 0.
+@export
+pub flow held(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s).when~(x % 4 != 0)
+  let s = step(p, 12 / x)
+  fo(s)
+}
+// The same `step` twice in one cycle: the second reads the result of the first.
+@export
+pub flow twice(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s = step(step(p, x), x + 1)
+  fo(s)
+}
+flow tri(k: U32 at block) -> U32 at sample {
+  let p = prev~(^s)
+  let s: S = S { v: [p.v[1] + k, p.v[2], p.v[3], p.v[0] + 1], n: p.n + 1 }
+  fo(s)
+}
+// `.down~(2)` (§11.9): `tri` runs at the cycles 0, 2, 4, .. of the instance (counted over the calls), with the `block` value of its call; the other cycles hold the last output.
+@export
+pub flow slow(
+  @param(min: 0, max: 20, default: 1)
+  k: U32 at block,
+) -> U32 at sample {
+  tri~(k).down~(2) at sample
+}
+// `par~` (§11.5): a state in each replica; each reads the old output of the next one (`q`, the delay of the array) plus its own index.
+@export
+pub flow rep(x: U32 at sample) -> [U32; 3] at sample {
+  let q: [U32; 3] = prev~(^ys)
+  let ys: [U32; 3] = par~ i in 0 ..< 3 { cell~(x + i + (q[(i + 1) % 3] % 10)) }
+  ys
+}
+// `reset_if~` (§11.10): when x % 5 == 0 the state is the initial one before the cycle.
+@export
+pub flow rst(x: U32 at sample) -> U32 at sample {
+  cell~(x).reset_if~(x % 5 == 0)
+}
+// §9.2: a panic (x = 0) zeroes the call and poisons the instance; `reset` makes the state the initial one again.
+@export
+pub flow pz(x: U32 at sample) -> U32 at sample {
+  let p = prev~(^s)
+  let s = step(p, 12 / x)
+  fo(s)
+}

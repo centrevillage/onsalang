@@ -273,8 +273,8 @@ fn one_copy_a_choice_at_the_places_a_value_is_put() {
         ("t.eat_big", &[MoveArg]),
         // `?`: one tail, a payload (the arm that returns gives none).
         ("t.tryit", &[Payload]),
-        // A local declared in an arm is copied from where it is built.
-        ("t.arm_local", &[Branch]),
+        // The local arm is built in the result. Only the borrowed arm is copied.
+        ("t.arm_local", &[Copy]),
         // The arm that reads the place assigned is not written (R-539).
         ("t.self_arm", &[]),
         // The elements of the two `__t` the compare reads; none of the values
@@ -351,5 +351,64 @@ pub fn held(xs: [[F32; 4]; 2], n: U32) -> H {
     ];
     for (name, want) in table {
         assert_eq!(kinds(&m, name), *want, "{name}\n{}", onsa_core::dump(&m));
+    }
+}
+
+/// §12.7, V-38. The elements of a returned literal already in their
+/// fields are not copies. Two uses of a single local must stay apart.
+#[test]
+fn copies_in_returns() {
+    let m = source(
+        r#"
+pub struct P { a: U32, b: U32 }
+pub struct Pair { l: P, r: P }
+pub fn mk(x: U32) -> P { P { a:x, b:x } }
+pub fn twice(x: U32) -> Pair {
+  let a = mk(x)
+  Pair { l:a, r:a }
+}
+pub fn pair(x: U32) -> Pair {
+  let a = mk(x)
+  let b = mk(x + 1)
+  Pair { l:a, r:b }
+}
+pub fn choose(x: U32) -> P {
+  if x > 1 {
+    let a = mk(x)
+    let b = a
+    b
+  } else {
+    let c = mk(4)
+    c
+  }
+}
+pub fn chain(x: U32) -> U32 {
+  let a = mk(x)
+  let b = a
+  let c = b
+  c.a + a.b
+}
+pub fn short(x: U32) -> P {
+  let a = mk(x)
+  let b = a
+  b
+}
+pub fn result_chain(x: U32) -> P {
+  let a = mk(x)
+  let b = a
+  let c = b
+  c
+}
+pub fn result_pair(x: U32) -> Pair {
+  let a = mk(x)
+  let b = mk(x + 1)
+  let c = Pair { l:a, r:b }
+  c
+}
+"#,
+    );
+    assert_eq!(kinds(&m, "t.twice"), [MoveKind::Copy; 2]);
+    for name in ["t.pair", "t.choose", "t.chain", "t.short", "t.result_chain", "t.result_pair"] {
+        assert_eq!(kinds(&m, name), [], "{name}");
     }
 }

@@ -24,8 +24,8 @@
 //!   (`if c { a } else { b }`, `if c { a } else { mk() }`);
 //! - else, of its one tail, `Payload` (a payload, `?`, `match`) or `Copy`.
 //!
-//! A local declared in an arm is counted too: it is copied from where it is
-//! built. Not counted: calls, literals, a `Build` (built where
+//! Omit tails and literal elements already at their destination (V-38).
+//! Not counted: calls, literals, a `Build` (built where
 //! they go; the value of the body of a `Build` is put in its element). A
 //! value returned goes to the local of the result (`FnDef::ret_local`): a
 //! tail that reads it (NRVO) is none, as of an assignment.
@@ -48,7 +48,7 @@ pub(super) fn collect_except(m: &Module, init: &std::collections::HashSet<FnId>)
         }
         let Some(body) = &f.body else { continue };
         let ret = f.result_local().map(Place::Local);
-        let mut cx = Cx { m, f: FnId(i as u32), out: &mut out, ret: ret.as_ref() };
+        let mut cx = Cx { m, f: FnId(i as u32), out: &mut out, ret: ret.as_ref(), placed: Default::default() };
         block_children(body, Role::Dest, &mut |p| match p {
             Part::Stmt(s) => cx.stmt(s),
             Part::Value(v, role) => cx.expr(v, role, ret.as_ref(), false),
@@ -59,6 +59,7 @@ pub(super) fn collect_except(m: &Module, init: &std::collections::HashSet<FnId>)
 
 struct Cx<'a> {
     m: &'a Module,
+    placed: std::collections::HashSet<*const Expr>,
     f: FnId,
     out: &'a mut Vec<MoveSite>,
     /// The place a value returned is put in.
@@ -72,7 +73,7 @@ impl Cx<'_> {
     /// judged with it.
     fn expr(&mut self, e: &Expr, role: Role, dest: Option<&Place>, judged: bool) {
         let put = matches!(role, Role::Dest | Role::Consume);
-        if put && !judged {
+        if put && !judged && !self.placed.remove(&std::ptr::from_ref(e)) {
             self.site(e, role, dest);
         }
         // The value of its body is put in an element: judged there, not with it.
@@ -128,7 +129,15 @@ impl Cx<'_> {
     fn site(&mut self, e: &Expr, role: Role, dest: Option<&Place>) {
         let mut tails = Vec::new();
         tails_of(e, &mut |v| tails.push(v));
-        let itself = |v: &&Expr| dest.is_some_and(|p| self.m.fns[self.f.0 as usize].same_storage(p, v));
+        let f = self.m.fn_(self.f);
+        if let Some(p) = dest {
+            for v in &tails {
+                f.same_fields(p, v, |x| {
+                    self.placed.insert(x);
+                });
+            }
+        }
+        let itself = |v: &&Expr| dest.is_some_and(|p| f.same_storage(p, v));
         let tails: Vec<&Expr> = tails.into_iter().filter(|v| !itself(v)).collect();
         let Some(one) = tails.iter().find_map(|v| self.copied(v)) else { return };
         let kind = match role {

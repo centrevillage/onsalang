@@ -18,6 +18,19 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn stmt_of(&mut self, s: &Stmt) -> R<()> {
         match &s.kind {
             StmtKind::Let(l, e) => {
+                // A home is never hoisted (V-38). Bind its lvalue where
+                // the Let sees it, before emitting the initializer.
+                if let [h] = self.def.homes_of(*l) {
+                    let (_, name) = self.place(&h.at)?;
+                    self.locals.insert(*l, LocalC { name: name.clone(), ptr: false });
+                    if !matches!(e.kind, ExprKind::Unset) {
+                        self.store_in(*l, e)?;
+                    }
+                    if let Some(void) = self.unread_use(Bound::Stmt(s), &name) {
+                        self.line(&void);
+                    }
+                    return Ok(());
+                }
                 if self.def.hoisted.contains(l) || Some(*l) == self.def.result_local() {
                     return self.store_in(*l, e);
                 }

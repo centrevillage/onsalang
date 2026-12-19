@@ -82,7 +82,7 @@ pub flow h() -> [F32; 2] at sample {
   let vs = par~ i in 0 ..< 3 { ramp~(F32.round_from(i + 1)) }
   [vs[0] + vs[2], vs[1]]
 }";
-    let first = "  let _out.par_0: [F32; 4] = build __i < 4 {\n    (x * s.0[known __i].0)\n  }\n";
+    let first = "  let _out.par_0 at __out: [F32; 4] = build __i < 4 {\n    (x * s.0[known __i].0)\n  }\n";
     assert!(tick(src, "f").contains(first), "{}", tick(src, "f"));
     let from = "build __k < 4 {\n    let __i: U32 = (__k +% 2:U32)\n    (x + s.0[known (__i -% 2:U32)].0)\n  }\n";
     assert!(tick(src, "g").contains(from), "{}", tick(src, "g"));

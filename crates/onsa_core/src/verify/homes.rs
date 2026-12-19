@@ -14,6 +14,8 @@ pub(super) struct Homes {
     slots: HashMap<Key, Path>,
     split: HashSet<LocalId>,
     dest: HashMap<*const Expr, (Place, bool)>,
+    // Check every tail before closing windows at the result Let itself.
+    result_let: Option<LocalId>,
     // Locals with a non-copy tail, until their Let.
     written: HashSet<Key>,
     open: HashMap<LocalId, Vec<(Key, usize, Place)>>,
@@ -113,6 +115,22 @@ impl V<'_> {
     pub(super) fn home_stmt(&mut self, s: &Stmt) -> R<()> {
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
         match (&s.kind, f.result_local()) {
+            (StmtKind::Let(l, v), Some(r)) if *l == r && self.homes.open.get(&r).is_some_and(|ws| !ws.is_empty()) => {
+                let h = &mut self.homes;
+                if !matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Let, .. }))
+                    || self.lets[r.0 as usize].is_some()
+                    || h.result_let.is_some()
+                    || h.open[&r].iter().any(|w| w.1 != h.blocks.len())
+                {
+                    return Err(self.home_error("result let outside home window"));
+                }
+                h.result_let = Some(r);
+                let before = h.dest.len();
+                h.to(Place::Local(r), v, true);
+                if h.dest.len() == before {
+                    return Err(self.home_error("no value to close home window"));
+                }
+            }
             (StmtKind::Let(l, v), result) if !f.homes_of(*l).is_empty() => {
                 for x in f.homes_of(*l) {
                     let r = x.at.root();
@@ -167,7 +185,11 @@ impl V<'_> {
     pub(super) fn home_let(&mut self, l: LocalId) -> R<()> {
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
         let local = Place::Local(l);
-        if f.homes_of(l).is_empty() {
+        if self.homes.result_let == Some(l) {
+            let h = &mut self.homes;
+            h.result_let = None;
+            h.blocks.last_mut().unwrap().2 -= h.open.remove(&l).unwrap().len();
+        } else if f.homes_of(l).is_empty() {
             self.alias_assigned(&local)?;
         } else if self.lets[l.0 as usize].is_some() {
             return Err(self.home_error("second home let"));
@@ -302,6 +324,13 @@ impl V<'_> {
                     h.written.insert((x.local, x.part));
                 }
             }
+        }
+        if h.result_let == Some(p.root()) {
+            // A whole copy cannot close a window on a field or vice versa.
+            if h.open[&p.root()].iter().any(|(_, _, at)| !copies.iter().any(|d| d.same_text(at))) {
+                return Err(self.home_error("result tail does not close home window"));
+            }
+            copies.clear();
         }
         for d in copies {
             if let Some(ws) = h.open.get_mut(&d.root()) {

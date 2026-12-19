@@ -68,13 +68,24 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         // (S-288); of the result, the local built in it (NRVO), nothing.
         let itself = place.is_some_and(|p| self.def.same_storage(p, e));
         let result = matches!(place, Some(Place::Local(l)) if Some(*l) == self.def.result_local());
-        if result && itself {
+        // A plain self-assignment still supplies a C use (R-539).
+        if itself
+            && (result
+                || place.is_some_and(|p| !self.def.homes_of(p.root()).is_empty())
+                || e.read_place().is_some_and(|p| !self.def.homes_of(p.root()).is_empty()))
+        {
             return Ok(());
         }
         let form = matches!(e.kind, ExprKind::IfExpr { .. } | ExprKind::Switch { .. } | ExprKind::Exits { .. });
         self.out_named.set(self.out_named.get() || result && !form && !matches!(e.kind, ExprKind::Panic { .. }));
-        if let Some(set) = self.apart(e) {
-            return self.build(d, e, &set);
+        let mut skip = HashSet::new();
+        if let Some(p) = place {
+            self.def.same_fields(p, e, |x| {
+                skip.insert(std::ptr::from_ref(x));
+            });
+        }
+        if let Some(set) = self.apart(e).or_else(|| (!skip.is_empty()).then(HashSet::new)) {
+            return self.build(d, e, &set, &skip);
         }
         self.assign_value(d, e, itself)
     }

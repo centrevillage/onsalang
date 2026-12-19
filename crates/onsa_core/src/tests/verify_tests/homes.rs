@@ -307,6 +307,70 @@ fn chain() {
     tick(&mut m, &[a, a, a, a], vec![home(1, root(3)), home(2, root(3))], body);
     returning(&mut m, a, local_at(a, 2));
     check(&m).unwrap();
+    result_let(&mut m, a, local_at(a, 2));
+    check(&m).unwrap();
+    let body = &mut m.fns[0].body.as_mut().unwrap().stmts;
+    body.push(read(local_at(a, 1)));
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts.extend([put(root(3), fresh(a)), read(local_at(a, 1))]);
+    bad(&m, "home read after write");
+}
+
+fn result_let(m: &mut Module, ty: CTy, init: Expr) {
+    returning(m, ty, local_at(ty, 3));
+    let g = &mut m.fns[0];
+    g.ret_local.as_mut().unwrap().by = ResultBy::Let;
+    g.body.as_mut().unwrap().stmts.push(bind(3, init));
+}
+
+#[test]
+fn result_let_needs_every_tail() {
+    let (mut m, a) = start();
+    let body = vec![bind(1, fresh(a)), bind(2, local_at(a, 1))];
+    tick(&mut m, &[a; 4], vec![home(1, root(3)), home(2, root(3))], body);
+    let choice = |x| {
+        Expr::new(
+            a,
+            at(),
+            ExprKind::IfExpr { cond: Box::new(yes()), then: block(vec![], local_at(a, 2)), else_: block(vec![], x) },
+        )
+    };
+    result_let(&mut m, a, choice(local_at(a, 1)));
+    check(&m).unwrap();
+    m.fns[0].body.as_mut().unwrap().stmts[2] = bind(3, choice(fresh(a)));
+    bad(&m, "window");
+}
+
+#[test]
+fn nested_result_let() {
+    let (mut m, a) = start();
+    tick(&mut m, &[a; 4], vec![home(1, root(3))], vec![bind(1, fresh(a))]);
+    let inner = block(vec![bind(3, local_at(a, 1))], local_at(a, 3));
+    returning(&mut m, a, Expr::new(a, at(), ExprKind::Block(inner)));
+    m.fns[0].ret_local.as_mut().unwrap().by = ResultBy::Let;
+    bad(&m, "window");
+}
+
+#[test]
+fn result_let_needs_the_same_field() {
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
+    let literal = |x| Expr::new(pair, at(), ExprKind::Tuple(vec![x, fresh(a)]));
+    let body = vec![bind(1, fresh(a)), bind(2, literal(fresh(a)))];
+    tick(&mut m, &[pair, a, pair, pair], vec![home(1, field(root(3), 0))], body);
+    result_let(&mut m, pair, literal(local_at(a, 1)));
+    check(&m).unwrap();
+    let mixed = ExprKind::IfExpr {
+        cond: Box::new(yes()),
+        then: block(vec![], literal(local_at(a, 1))),
+        else_: block(vec![], literal(fresh(a))),
+    };
+    m.fns[0].body.as_mut().unwrap().stmts[2] = bind(3, Expr::new(pair, at(), mixed));
+    bad(&m, "window");
+    m.fns[0].body.as_mut().unwrap().stmts[2] = bind(3, local_at(pair, 2));
+    bad(&m, "window");
+    m.fns[0].homes.push(home(2, root(3)));
+    bad(&m, "window");
 }
 #[test]
 fn choose() {

@@ -47,13 +47,13 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// Build the literal `e` of `set` into `d`, [`Self::written_apart`]: of
     /// a variant, its tag first (`(E){ .tag = N }`, which initializes the
     /// union, R-550), then its elements ([`Self::fill`]).
-    pub(super) fn build(&mut self, d @ (_, ty, _): Dest<'_>, e: &Expr, set: &Apart) -> R<()> {
+    pub(super) fn build(&mut self, d @ (_, ty, _): Dest<'_>, e: &Expr, set: &Apart, skip: &Apart) -> R<()> {
         let target = self.written_apart(d);
         if let ExprKind::Variant { tag, .. } = e.kind {
             let tn = self.cx.names.name(ty);
             self.line(&format!("{target} = (({tn}){{ .tag = {tag} }});"));
         }
-        self.fill(&target, e, set)
+        self.fill(&target, e, set, skip)
     }
 
     /// The C lvalue of `d`, written in its parts ([`Self::build`],
@@ -81,7 +81,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             ExprKind::Variant { tag, .. } => self.line(&format!("{tn} {name} = {{ .tag = {tag} }};")),
             _ => self.line(&format!("{tn} {name};")),
         }
-        self.fill(name, e, set)
+        self.fill(name, e, set, &Apart::new())
     }
 
     /// The elements of the literal `e` into their parts of `target`, in the
@@ -90,7 +90,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// its element, evaluated once (§3.5).
     /// A panic may leave earlier parts written: §9.2 promises no value
     /// for places written by the interrupted call.
-    fn fill(&mut self, target: &str, e: &Expr, set: &Apart) -> R<()> {
+    fn fill(&mut self, target: &str, e: &Expr, set: &Apart, skip: &Apart) -> R<()> {
         let base = (target.to_string(), false);
         let parts: Vec<(String, &Expr)> = match &e.kind {
             ExprKind::Struct { fields, .. } => {
@@ -120,9 +120,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             _ => return Err(internal("a literal built apart that is no literal")),
         };
         for (t, x) in parts {
+            if skip.contains(&std::ptr::from_ref(x)) {
+                continue;
+            }
             let d = (t.as_str(), x.ty, None);
             if set.contains(&(x as *const Expr)) {
-                self.build(d, x, set)?;
+                self.build(d, x, set, skip)?;
             } else {
                 self.assign_value(d, x, false)?;
             }

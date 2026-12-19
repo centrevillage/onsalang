@@ -30,7 +30,7 @@
 | ブロックの後に何も走らないか（区間の段） | `bounds` の `leaves` 一つ（抜ける・値か最後の文が panic）。値の合流、`if` 式の腕、抜ける腕の後の持ち越しが読む（`Exits` の値の `walk::leaving` とは別の判断） | W8-20 |
 | 状態の欄を推さず V-26 が拒む形 | `bounds::Env::unbounded` 一つ（`inout` の引数、書く別名と `Pick` の選択肢が名付ける欄）。区間の段の前の回の推しと検証器の V-26 が読む | W8-20 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
-| 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。NRVO の判定と記録は `lower/result.rs`（`FnDef.ret_local`、V-14）で、`lower/moves.rs`・C の後端・dump・V-14 が読む | R-80 (2)、R-81 |
+| 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。§12.7 の保証（NRVO）は `lower/result.rs`（`FnDef.ret_local`、V-14）が決める。保証の外は `lower/homes.rs` が `ret_local` を読むだけで、重ねる場所を `FnDef.homes`（V-38）に記録する。両方を `lower/moves.rs`・C の後端・dump・検証器が読む | R-80 (2)、R-81、W10-09 |
 | 局所変数の記憶域の高さ（腕・ブロックの外へ出るビューが読む局所変数） | Core の一か所（`lower/storage.rs`）。降下の後に関数ごとに一度、`FnDef::hoisted` に記録し、C の後端が読む | R-481、R-484、S-1118 |
 | 到達と `walk` | Core の `reach` | R-80 (3) |
 | Core の項目の名前（型・関数・定数の表の名前） | 項目の経路は `Lowerer::qual_name`、名前に入る型は `onsa_core::mangle`（`names.rs`、接頭の符号）、具体化の名前は `Lowerer::instance_name`、生成した部分の区切り `__` は `names::GEN` の一か所（W8-18 C3a）。処理系が作る区切りは `__` で始める（flow の `lower/flow/mod.rs::generated_name`、無名関数の `__fn_<k>`、`__eq`・`__ord`・`__drop`、包みの `__ctor`・`__prim`・`__value`・`__default`）。一意は検証器の V-33 | R-48、W8-11 |

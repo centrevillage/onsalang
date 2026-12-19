@@ -39,6 +39,7 @@ mod eq;
 mod fixed_str;
 pub mod flow;
 pub mod fold;
+mod homes;
 mod limits;
 pub mod moves;
 mod ord;
@@ -527,6 +528,10 @@ fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, Lowe
 pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
+        if module.form == Form::Normal {
+            module.fns[i].homes.clear();
+            module.fns[i].homes = homes::collect(module, &module.fns[i]);
+        }
     }
     module.moves = moves::collect_except(module, init);
 }

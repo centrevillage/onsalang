@@ -481,27 +481,28 @@ pub struct Home {
 }
 
 impl FnDef {
-    pub(crate) fn homes_of(&self, l: LocalId) -> &[Home] {
+    pub fn homes_of(&self, l: LocalId) -> &[Home] {
         let i = self.homes.partition_point(|h| h.local < l);
         &self.homes[i..i + self.homes[i..].partition_point(|h| h.local == l)]
     }
 
+    /// Resolve a place against the homes chosen so far or the final sorted table.
+    pub(crate) fn resolve_home<'a>(p: &mut Place, lookup: &dyn Fn(LocalId, Option<u32>) -> Option<&'a Place>) -> bool {
+        let part = match p {
+            Place::Field(b, i) if matches!(**b, Place::Local(_)) => Some(*i),
+            Place::Local(_) => None,
+            Place::Field(b, _) | Place::Index(b, ..) | Place::Payload(b, ..) => return Self::resolve_home(b, lookup),
+            Place::Pick { .. } => return false,
+        };
+        if let Some(at) = lookup(p.root(), part) {
+            *p = at.clone();
+            return true;
+        }
+        if let Place::Field(b, _) = p { Self::resolve_home(b, lookup) } else { false }
+    }
+
     /// A copy a backend can omit. Never erase an index check.
     pub fn same_storage(&self, dest: &Place, value: &Expr) -> bool {
-        fn resolve(f: &FnDef, p: &mut Place) -> bool {
-            let part = match p {
-                Place::Field(b, i) if matches!(**b, Place::Local(_)) => Some(*i),
-                Place::Local(_) => None,
-                Place::Field(b, _) | Place::Index(b, ..) | Place::Payload(b, ..) => return resolve(f, b),
-                Place::Pick { .. } => return false,
-            };
-            let homes = f.homes_of(p.root());
-            if let Ok(i) = homes.binary_search_by_key(&part, |h| h.part) {
-                *p = homes[i].at.clone();
-                return true;
-            }
-            if let Place::Field(b, _) = p { resolve(f, b) } else { false }
-        }
         let source = match &value.kind {
             ExprKind::Payload { base, tag, index } if !self.homes.is_empty() => {
                 base.as_place().map(|b| Place::Payload(Box::new(b), *tag, *index))
@@ -521,7 +522,31 @@ impl FnDef {
             }
         }
         let mut p = dest.clone();
-        (resolve(self, &mut p) | resolve(self, &mut q)) && p.same_text(&q) && !checked(&p) && !checked(&q)
+        let lookup = |l, part| {
+            let homes = self.homes_of(l);
+            homes.binary_search_by_key(&part, |h| h.part).ok().map(|i| &homes[i].at)
+        };
+        (Self::resolve_home(&mut p, &lookup) | Self::resolve_home(&mut q, &lookup))
+            && p.same_text(&q)
+            && !checked(&p)
+            && !checked(&q)
+    }
+
+    /// Elements of a literal already built in the corresponding field.
+    pub fn same_fields<'a>(&self, dest: &Place, e: &'a Expr, mut skip: impl FnMut(&'a Expr)) {
+        if self.homes.is_empty() {
+            return;
+        }
+        let mut field = |i, x: &'a Expr| {
+            if self.same_storage(&Place::Field(Box::new(dest.clone()), i), x) {
+                skip(x);
+            }
+        };
+        match &e.kind {
+            ExprKind::Struct { fields, .. } => fields.iter().for_each(|(i, x)| field(*i, x)),
+            ExprKind::Tuple(xs) => (0..).zip(xs).for_each(|(i, x)| field(i, x)),
+            _ => {}
+        }
     }
 
     /// The local of the result ([`FnDef::ret_local`]).

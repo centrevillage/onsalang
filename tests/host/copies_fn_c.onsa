@@ -1,0 +1,339 @@
+// onsa.toml
+// [package]
+// name = "copies_fn_c"
+// edition = "2026"
+// [export]
+// prefix = "cpf_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+// [test]
+// spec = ["§12.7", "§5.1", "§5.2", "§5.3", "§5.4", "§7", "§9.1", "§13.4"]
+// # W10-09 U2/t: the values of the `rt fn`s below do not change when the compiler leaves a copy of an aggregate out (§12.7: it may, where the result does not change). A form that must keep the copy changes a value in the C only,
+// # so the host calls (the C) are compared with values worked out here by hand from the value semantics, never from an output. Each result is folded by `mix`.
+// host = [
+//   { name = "c: a copy read before a write on the next iteration", target = "host", fn = "copies_fn_c.loop_read", steps = [{ call = "fn", args = { x = 1 }, status = 0, result = 352614 }] },
+//   { name = "c: a copy live across the start of a write window", target = "host", fn = "copies_fn_c.before_store", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 11468 }] },
+//   { name = "c: write to the source after a copy", target = "host", fn = "copies_fn_c.w_orig", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 11266 }, { call = "fn", args = { x = 5, y = 9 }, status = 0, result = 13591 }] },
+//   { name = "c: write to the copy", target = "host", fn = "copies_fn_c.w_copy", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 11172 }, { call = "fn", args = { x = 5, y = 9 }, status = 0, result = 13500 }] },
+//   { name = "c: a copy read in the next turn of a loop", target = "host", fn = "copies_fn_c.loop_prev", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 888541 }, { call = "fn", args = { x = 4, y = 7 }, status = 0, result = 309961 }] },
+//   { name = "c: an arm binding read after the subject is overwritten", target = "host", fn = "copies_fn_c.match_over", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 11028 }, { call = "fn", args = { x = 6, y = 3 }, status = 0, result = 13829 }] },
+//   { name = "c: inout and a borrowed copy of it", target = "host", fn = "copies_fn_c.inout_copy", steps = [{ call = "fn", args = { x = 1 }, status = 0, result = 10926 }, { call = "fn", args = { x = 5 }, status = 0, result = 13230 }] },
+//   { name = "c: a Span of the source and an inout copy", target = "host", fn = "copies_fn_c.view_inout", steps = [{ call = "fn", args = { x = 1 }, status = 0, result = 884087 }, { call = "fn", args = { x = 4 }, status = 0, result = 16163 }] },
+//   { name = "c: a small struct: write after a copy", target = "host", fn = "copies_fn_c.small_w", steps = [{ call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1109 }, { call = "fn", args = { x = 7, y = 1 }, status = 0, result = 2230 }] },
+//   { name = "c: a small struct: inout and a copy", target = "host", fn = "copies_fn_c.small_inout", steps = [{ call = "fn", args = { x = 3, y = 4 }, status = 0, result = 1367 }, { call = "fn", args = { x = 5, y = 5 }, status = 0, result = 1760 }] },
+//   { name = "c: inout written on one branch", target = "host", fn = "copies_fn_c.pw_if", steps = [{ call = "fn", args = { x = 1, c = true }, status = 0, result = 11360 }, { call = "fn", args = { x = 1, c = false }, status = 0, result = 11360 }, { call = "fn", args = { x = 3, c = true }, status = 0, result = 12512 }] },
+//   { name = "c: inout written before an early return", target = "host", fn = "copies_fn_c.pw_ret", steps = [{ call = "fn", args = { x = 1, k = 2 }, status = 0, result = 11409 }, { call = "fn", args = { x = 1, k = 5 }, status = 0, result = 11409 }, { call = "fn", args = { x = 3, k = 4 }, status = 0, result = 12559 }] },
+//   { name = "c: inout written before a break", target = "host", fn = "copies_fn_c.pw_brk", steps = [{ call = "fn", args = { x = 1, k = 0 }, status = 0, result = 11419 }, { call = "fn", args = { x = 1, k = 2 }, status = 0, result = 11419 }, { call = "fn", args = { x = 1, k = 9 }, status = 0, result = 11537 }] },
+//   { name = "c: inout written before a `?` that leaves", target = "host", fn = "copies_fn_c.pw_q", steps = [{ call = "fn", args = { x = 1, k = 3 }, status = 0, result = 343421 }, { call = "fn", args = { x = 1, k = 6 }, status = 0, result = 349166 }, { call = "fn", args = { x = 2, k = 0 }, status = 0, result = 360251 }] },
+//   { name = "c: return f(a) and the tail a", target = "host", fn = "copies_fn_c.ret_both", steps = [{ call = "fn", args = { x = 1, c = true }, status = 0, result = 11346 }, { call = "fn", args = { x = 1, c = false }, status = 0, result = 11360 }, { call = "fn", args = { x = 4, c = true }, status = 0, result = 13074 }] },
+//   { name = "c: two fields exchanged through a temporary", target = "host", fn = "copies_fn_c.swap_tmp", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 11918 }, { call = "fn", args = { x = 5, y = 3 }, status = 0, result = 12548 }] },
+//   { name = "c: two fields exchanged by a literal", target = "host", fn = "copies_fn_c.swap_lit", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 11918 }, { call = "fn", args = { x = 5, y = 3 }, status = 0, result = 12548 }] },
+//   { name = "c: xs[0] = f(xs[1])", target = "host", fn = "copies_fn_c.idx_f", steps = [{ call = "fn", args = { x = 1 }, status = 0, result = 11502 }, { call = "fn", args = { x = 4 }, status = 0, result = 13230 }] },
+//   { name = "c: xs[i] = f(xs[j])", target = "host", fn = "copies_fn_c.idx_ij", steps = [{ call = "fn", args = { x = 1, i = 0, j = 1 }, status = 0, result = 11502 }, { call = "fn", args = { x = 1, i = 1, j = 1 }, status = 0, result = 11364 }, { call = "fn", args = { x = 1, i = 1, j = 0 }, status = 0, result = 11346 }, { call = "fn", args = { x = 1, i = 0, j = 0 }, status = 0, result = 10944 }, { call = "fn", args = { x = 3, i = 1, j = 1 }, status = 0, result = 12516 }] },
+//   { name = "c: a destination captured by the closure", target = "host", fn = "copies_fn_c.clos_dest", steps = [{ call = "fn", args = { x = 1 }, status = 0, result = 469 }, { call = "fn", args = { x = 5 }, status = 0, result = 565 }] },
+//   { name = "c: a closure that reads a copy and its source", target = "host", fn = "copies_fn_c.clos_cap", steps = [{ call = "fn", args = { x = 1, y = 9 }, status = 0, result = 572084 }, { call = "fn", args = { x = 4, y = 2 }, status = 0, result = 583002 }] },
+//   { name = "c: arms that return their own local (a chain of lets and a write)", target = "host", fn = "copies_fn_c.arms_ret", steps = [{ call = "fn", args = { x = 1, y = 2, k = 0 }, status = 0, result = 353073 }, { call = "fn", args = { x = 1, y = 2, k = 1 }, status = 0, result = 353091 }, { call = "fn", args = { x = 1, y = 2, k = 2 }, status = 0, result = 353013 }, { call = "fn", args = { x = 3, y = 5, k = 2 }, status = 0, result = 389309 }] },
+//   { name = "c: a tuple taken apart and an Option payload read", target = "host", fn = "copies_fn_c.tup", steps = [{ call = "fn", args = { x = 1, y = 2 }, status = 0, result = 380836 }, { call = "fn", args = { x = 4, y = 3 }, status = 0, result = 401500 }] },
+//   { name = "c: an array local put in a field", target = "host", fn = "copies_fn_c.hold", steps = [{ call = "fn", args = { x = 1 }, status = 0, result = 352721 }, { call = "fn", args = { x = 5 }, status = 0, result = 424145 }] },
+// ]
+
+use std.array
+pub struct P { a: U32, b: U32 }
+pub struct Big { v: [U32; 8], a: U32, b: U32 }
+pub struct Pair { l: Big, r: Big }
+pub struct Hold { bs: [Big; 2], n: U32 }
+pub enum E { A(Big), B(P), C }
+rt fn mk(x: U32) -> Big { Big { v: [x, x + 1, x + 2, x + 3, x + 4, x + 5, x + 6, x + 7], a: x + 20, b: x + 30 } }
+rt fn sg(b: Big) -> U32 { b.v[0] + 2 * b.v[3] + 3 * b.v[7] + 5 * b.a + 7 * b.b }
+rt fn mix(h: U32, v: U32) -> U32 { (h * 31 + v) % 1000003 }
+rt fn fv(v: [U32; 8]) -> U32 {
+  var h: U32 = 7
+  for i in 0 ..< 8 { h = mix(h, v[i]) }
+  h
+}
+// `rot2` makes its result in steps (it reads `a` after it writes `r`): the result is `a` with v[0] and v[7] exchanged.
+rt fn rot2(a: Big) -> Big {
+  var r = a
+  r.v[0] = a.v[7]
+  r.v[7] = a.v[0]
+  r
+}
+// §5.1: a copy does not follow its source. `let c = a` and a write to `a`: `c` stays mk(x).
+@export
+pub rt fn w_orig(x: U32, y: U32) -> U32 {
+  var a = mk(x)
+  let c = a
+  a.v[3] = y
+  a.a = y + 1
+  mix(sg(c), sg(a))
+}
+// A write to the copy `c`: `a` stays mk(x).
+@export
+pub rt fn w_copy(x: U32, y: U32) -> U32 {
+  var a = mk(x)
+  var c = a
+  c.v[0] = y
+  c.b = y + 2
+  mix(sg(a), sg(c))
+}
+// Turn i reads `prev` as it was set in turn i - 1 (mk(y) at i = 0; `cur` before the write of that turn).
+@export
+pub rt fn loop_prev(x: U32, y: U32) -> U32 {
+  var cur = mk(x)
+  var prev = mk(y)
+  var acc: U32 = 0
+  for i in 0 ..< 3 {
+    acc = mix(acc, prev.v[i] + prev.a)
+    prev = cur
+    cur.v[i] = cur.v[i] + 100
+    cur.a = cur.a + 1
+  }
+  mix(mix(acc, sg(prev)), sg(cur))
+}
+// Both reads of b give sg(mk(1)) = 355. Only v[0] of the three writes affects sg(a), adding 99.
+@export
+pub rt fn loop_read(x: U32) -> U32 {
+  var a = mk(x)
+  let b = a
+  var h = 0
+  for i in 0 ..< 3 {
+    if i > 0 { h = mix(h, sg(b)) }
+    a.v[i] = 100 + i
+  }
+  mix(h, sg(a))
+}
+// b still holds mk(1) when t = mk(7) is built. The final mix combines 355 and 463.
+@export
+pub rt fn before_store(x: U32, y: U32) -> U32 {
+  var h = 0
+  var a = mk(x)
+  let b = a
+  let t = mk(y + 5)
+  h = mix(h, sg(b))
+  a = t
+  mix(h, sg(a))
+}
+// §5.4, §7: the arm binds a Copy payload when it is taken, so the write of `e` in the arm does not change it: `b` is mk(x) and `e` is B(P { y, y + 1 }) after.
+@export
+pub rt fn match_over(x: U32, y: U32) -> U32 {
+  var e = E.A(mk(x))
+  let r = match e {
+    E.A(b) => {
+      e = E.B(P { a: y, b: y + 1 })
+      sg(b)
+    },
+    _ => 0,
+  }
+  match e {
+    E.B(p) => mix(r, p.a * 10 + p.b),
+    _ => 0,
+  }
+}
+rt fn swp(inout b: Big, a: Big) {
+  b.v[0] = a.v[7]
+  b.v[7] = a.v[0]
+}
+// §5.2: `a` is a copy of `b` and `swp` reads `a` after it writes `b`: `a` is mk(x), `b` has v[0] = x + 7 and v[7] = x.
+@export
+pub rt fn inout_copy(x: U32) -> U32 {
+  var b = mk(x)
+  let a = b
+  swp(inout b, a)
+  mix(sg(b), sg(a))
+}
+rt fn rev(xs: Span[U32], inout out: [U32; 8]) {
+  for i in 0 ..< 8 { out[i] = xs[7 - i] }
+}
+// §5.3: `a` is passed as a `Span` and its copy `c` is written: `c` is `a` reversed, `a` is not changed.
+@export
+pub rt fn view_inout(x: U32) -> U32 {
+  var a: [U32; 8] = mk(x).v
+  var c = a
+  rev(a, inout c)
+  mix(fv(a), fv(c))
+}
+// Small aggregates (§5.1, §5.2): the same two forms with a `P` of two fields: `q` is the copy, written after by `p`.
+@export
+pub rt fn small_w(x: U32, y: U32) -> U32 {
+  var p = P { a: x, b: y }
+  let q = p
+  p.a = q.b + 1
+  p.b = q.a + 2
+  mix(q.a * 10 + q.b, p.a * 10 + p.b)
+}
+rt fn swp_p(inout p: P, q: P) {
+  p.a = q.b
+  p.b = q.a
+}
+@export
+pub rt fn small_inout(x: U32, y: U32) -> U32 {
+  var p = P { a: x, b: y }
+  let q = p
+  swp_p(inout p, q)
+  mix(p.a * 10 + p.b, q.a * 10 + q.b)
+}
+// §5.2, §7: an `inout` argument written on some paths only; `a`, the copy, shows what was written.
+rt fn upd_if(inout b: Big, c: Bool) {
+  if c { b.v[2] = 78 }
+}
+@export
+pub rt fn pw_if(x: U32, c: Bool) -> U32 {
+  var b = mk(x)
+  let a = b
+  upd_if(inout b, c)
+  mix(sg(a), sg(b))
+}
+// The early `return` (k > 3) leaves v[1] as it was; v[0] = 50 is written on every path.
+rt fn upd_ret(inout b: Big, k: U32) {
+  b.v[0] = 50
+  if k > 3 { return }
+  b.v[1] = 51
+}
+@export
+pub rt fn pw_ret(x: U32, k: U32) -> U32 {
+  var b = mk(x)
+  let a = b
+  upd_ret(inout b, k)
+  mix(sg(a), sg(b))
+}
+// `break` at i = k: v[0..=min(k, 3)] are 60 + i, the others are as they were.
+rt fn upd_brk(inout b: Big, k: U32) {
+  for i in 0 ..< 4 {
+    b.v[i] = 60 + i
+    if i == k { break }
+  }
+}
+@export
+pub rt fn pw_brk(x: U32, k: U32) -> U32 {
+  var b = mk(x)
+  let a = b
+  upd_brk(inout b, k)
+  mix(sg(a), sg(b))
+}
+// §9.1: `?` leaves at k > 5 after `b.a = 1` (the write stays, `b.b` is not written, t = 100 + k); otherwise `b.b = 2 + k` and t = k.
+rt fn chk(k: U32) -> Result[U32, U32] { if k > 5 { Err(k) } else { Ok(k) } }
+rt fn upd_q(inout b: Big, k: U32) -> Result[U32, U32] {
+  b.a = 1
+  let n = chk(k)?
+  b.b = 2 + n
+  Ok(n)
+}
+@export
+pub rt fn pw_q(x: U32, k: U32) -> U32 {
+  var b = mk(x)
+  let a = b
+  let r = upd_q(inout b, k)
+  let t = match r {
+    Ok(n) => n,
+    Err(e) => 100 + e,
+  }
+  mix(mix(sg(a), sg(b)), t)
+}
+// §12.7: the result is rot2(a) when c and `a` itself otherwise; `a` is not changed.
+rt fn pick(a: Big, c: Bool) -> Big {
+  if c { return rot2(a) }
+  a
+}
+@export
+pub rt fn ret_both(x: U32, c: Bool) -> U32 {
+  let a = mk(x)
+  let r = pick(a, c)
+  mix(sg(a), sg(r))
+}
+// Two fields exchanged through a temporary: l is mk(y) and r is mk(x).
+@export
+pub rt fn swap_tmp(x: U32, y: U32) -> U32 {
+  var s = Pair { l: mk(x), r: mk(y) }
+  let t = s.l
+  s.l = s.r
+  s.r = t
+  mix(sg(s.l), sg(s.r))
+}
+// The same through a literal that reads both fields (§3.5: the literal is made, and then assigned).
+@export
+pub rt fn swap_lit(x: U32, y: U32) -> U32 {
+  var s = Pair { l: mk(x), r: mk(y) }
+  s = Pair { l: s.r, r: s.l }
+  mix(sg(s.l), sg(s.r))
+}
+// §12.7, §5.2: `bs[0] = rot2(bs[1])`: place 0 is rot2 of mk(x + 1), place 1 is not changed.
+@export
+pub rt fn idx_f(x: U32) -> U32 {
+  var bs = [mk(x), mk(x + 1)]
+  bs[0] = rot2(bs[1])
+  mix(sg(bs[0]), sg(bs[1]))
+}
+// `bs[i] = rot2(bs[j])` (the same element when i = j): place i is rot2 of the old place j.
+@export
+pub rt fn idx_ij(x: U32, i: U32, j: U32) -> U32 {
+  var bs = [mk(x), mk(x + 1)]
+  bs[i] = rot2(bs[j])
+  mix(sg(bs[0]), sg(bs[1]))
+}
+// §12.7, §5.3: the closure captures `s` and the destination is a part of it: v[k] becomes the old v[7 - k] + a. (`from_fn` is not `rt`, so this and the next are not either.)
+@export
+pub fn clos_dest(x: U32) -> U32 {
+  var s = mk(x)
+  s.v = array.from_fn(fn(i: U32) -> U32 { s.v[7 - i] + s.a })
+  sg(s)
+}
+// The closure reads `c` (the copy) and `a` (written after it): v[i] = 10 c.v[i] + a.v[i], with a.v[0] = y.
+@export
+pub fn clos_cap(x: U32, y: U32) -> U32 {
+  var a = mk(x)
+  let c = a
+  a.v[0] = y
+  let r: [U32; 8] = array.from_fn(fn(i: U32) -> U32 { c.v[i] * 10 + a.v[i] })
+  fv(r)
+}
+// The forms that may share, whose values are those of the sources: a chain of `let`s, an arm that returns its own local (the last one writes it).
+rt fn arms(a: Big, b: Big, k: U32) -> Big {
+  match k {
+    0 => {
+      let l = a
+      let l2 = l
+      l2
+    },
+    1 => {
+      let m = b
+      m
+    },
+    _ => {
+      var n = a
+      n.a = 9
+      n
+    },
+  }
+}
+@export
+pub rt fn arms_ret(x: U32, y: U32, k: U32) -> U32 {
+  let a = mk(x)
+  let b = mk(y)
+  let r = arms(a, b, k)
+  mix(mix(sg(a), sg(b)), sg(r))
+}
+// A tuple built and taken apart, and an `Option` payload read: the values of mk(x) and mk(y).
+@export
+pub rt fn tup(x: U32, y: U32) -> U32 {
+  let t = (mk(x), mk(y))
+  let (p, q) = t
+  let w = match Some(q) {
+    Some(b) => sg(b),
+    None => 0,
+  }
+  mix(mix(sg(q), sg(p)), mix(sg(t.0), w))
+}
+// An array made in a local, put in a field and returned.
+rt fn wrap(x: U32) -> Hold {
+  let arr = [mk(x), mk(x + 1)]
+  Hold { bs: arr, n: 3 }
+}
+@export
+pub rt fn hold(x: U32) -> U32 {
+  let h = wrap(x)
+  mix(mix(sg(h.bs[0]), sg(h.bs[1])), h.n)
+}
