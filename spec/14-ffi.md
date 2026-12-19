@@ -248,7 +248,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - 種類と `scale` の欄は `uint32_t` で持つ（列挙の大きさは C のコンパイラで違う）。
 
 - `double` と `int64_t` は、§11.7 の全ての型の値を正確に表す。書かれていない `min` / `max` / `step` は、制約が無いことを表す値で埋める（浮動小数は `-INFINITY` / `INFINITY` / `0`、整数は型の範囲の両端と `1`）。`@param` の値は有限で `step > 0` なので、書かれていないことも見分けられる。
-- `onsa_host_info`（`onsa.h`）は、`@host` の入力（§11.7）の名前、種類（列挙 `onsa_host_kind`）、`Params` の中の位置 `uint32_t offset` を持つ。`@host` の入力は `_param_info` に入れない。`onsa_event_in_info` は、イベントの入力の名前と種類（`onsa_event_kind`）を持つ。
+- `onsa_host_info`（`onsa.h`）は、`@host` の入力（§11.7）の名前、種類（列挙 `onsa_host_kind`）、`Params` の中の位置 `uint32_t offset` を持つ。行は `Params` の欄の順に並ぶ。ホストは行を `kind` で見分ける。`@host` の入力は `_param_info` に入れない。`onsa_event_in_info` は、イベントの入力の名前と種類（`onsa_event_kind`）を持つ。
 - `void <p>_params_default(<p>_params* params)` は、`@param` の入力の欄に `default` を、`@host` の入力の欄に種類の既定の値（§11.7）を書く（Onsa の名前空間には同じ関数が無い、§11.6）。
 - `uint32_t <p>_latency(const <p>* s)` は、`_init` が §11.6 の式で計算して状態に書いた遅れのサンプル数（`@latency` が無ければ 0。未初期化なら 0）を返す。
 - ホストやファームウェアが定義するマクロと関数は、次の表で全てである。
