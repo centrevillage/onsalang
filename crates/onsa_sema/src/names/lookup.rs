@@ -303,7 +303,7 @@ impl Modules {
     }
 
     fn builtin_member(&self, key: TyId, name: &Ident, from: ModId, defs: &[Def]) -> Result<Entity, ResolveError> {
-        if let Some(a) = self.assoc_member(self.assoc_builtin.get(&key), &name.name)? {
+        if let Some(a) = self.assoc_member(self.assoc_builtin.get(&key), &name.name, from)? {
             self.builtin_reach(&defs[a.0 as usize], name, from)?;
             return Ok(Entity::Member(a));
         }
@@ -387,7 +387,7 @@ impl Modules {
             Entity::Def(d) => {
                 let def = &defs[d.0 as usize];
                 // Of an E0304, neither the members nor the variant (§18.1, S-737).
-                let assoc = self.assoc_member(self.assoc.get(&d), &name.name)?;
+                let assoc = self.assoc_member(self.assoc.get(&d), &name.name, from)?;
                 match &def.kind {
                     DefKind::Flow(f) => {
                         let named = |(n, m): &&(String, crate::DefId)| {

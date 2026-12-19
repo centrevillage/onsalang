@@ -216,7 +216,7 @@ impl<'a> Checker<'a> {
         };
         if table.is_some() || owner.is_some() {
             // Of an E0304, an unknown callee too (§18.1, S-737).
-            let Ok(assoc) = self.a.modules.assoc_member(table, &name.name) else {
+            let Ok(assoc) = self.a.modules.assoc_member(table, &name.name, self.m) else {
                 return self.args_of_unknown_callee(args);
             };
             if let Some(md) = assoc {

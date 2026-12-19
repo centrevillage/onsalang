@@ -219,11 +219,3 @@ target = "tests/spec/negative/init_exit_latency_values.onsa"
 reasons = ["S-890"]
 until = "W10-08"
 note = "W9-03 U3: `@latency` の項の初期化式の関数の無い `return`・`?` の E0002（S-890）。今は `@latency` が無い属性の E0005。W10-08 が属性を入れる"
-
-# --- R-624: ファズの入力（W10-07 の前からの内部エラー。W10-07 の中の別の単位で直す）
-[[pending]]
-kind = "fuzz-input"
-target = "tests/fuzz/098a2107.onsa"
-reasons = ["R-624"]
-until = "W10-07"
-note = "check: internal|crates/onsa_interp/src/prim.rs|math.exp.F# lowered without a soft binding"

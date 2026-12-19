@@ -1,0 +1,27 @@
+// onsa.toml
+// [test]
+// spec = ["§6.3", "§13.4", "§18.1"]
+
+// R-624: a member of an inherent `impl` of a type of std out of std (E0307, §6.3) with the name of a member of std: the error is of the user's unit alone (§18.1), and std reads its own member. The
+// implementation of `exp` in std (§13.4) calls `Option.unwrap` and `F32.from_bits`, and the constants below are evaluated with it, so the check gives the two E0307 and nothing for the constants. The uses of
+// the name in this module are of an error name (`Bool` is no type of `unwrap` of `Option[U32]`) and are quiet.
+
+use std.math.exp
+
+impl[T] Option[T] { //~ E0307
+  pub fn unwrap(self) -> T { panic("none") }
+}
+
+impl F32 { //~ E0307
+  pub fn from_bits(x: U32) -> F32 { 0.0 }
+}
+
+const E: F32 = exp(1.0)
+
+pub fn use_of_the_name(o: Option[U32]) -> Bool {
+  o.unwrap()
+}
+
+pub flow scaled(x: F32 at sample) -> F32 at sample {
+  x * exp(1.0) + E
+}

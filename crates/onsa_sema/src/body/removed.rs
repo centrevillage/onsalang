@@ -229,7 +229,7 @@ impl<'a> Checker<'a> {
             Some(d) => self.a.modules.assoc.get(&d),
             None => key.and_then(|k| self.a.modules.assoc_builtin.get(&k)),
         };
-        match self.a.modules.assoc_member(table, name) {
+        match self.a.modules.assoc_member(table, name, self.m) {
             Ok(Some(md)) => matches!(&self.a.def(md).kind, DefKind::Fn(f) if f.self_mode.is_some()),
             Ok(None) => false,
             // Two declarations clash on it: no method a candidate can call.

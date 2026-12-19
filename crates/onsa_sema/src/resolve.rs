@@ -568,15 +568,19 @@ impl Modules {
     }
 
     /// The member `name` of the table `t` of an `impl` (`assoc`,
-    /// `assoc_builtin`): `Failed` of an E0304 (§18.1, S-737). The one test of
-    /// the readers of a table (D-15).
+    /// `assoc_builtin`), named in `from`: `Failed` of an E0304 (§18.1, S-737).
+    /// In std it is std's, the first of its table: a member of the user of the
+    /// same name is an error of the user alone (R-624). The one test of the
+    /// readers of a table (D-15).
     pub(crate) fn assoc_member(
         &self,
         t: Option<&HashMap<String, DefId>>,
         name: &str,
+        from: ModId,
     ) -> Result<Option<DefId>, ResolveError> {
         match t.and_then(|t| t.get(name)) {
-            Some(a) if self.clashed_assoc.contains(a) => Err(ResolveError::Failed),
+            // SPEC-GAP(S-1416): an error of the user's `impl` does not reach the paths in std.
+            Some(a) if self.clashed_assoc.contains(a) && !self.is_std(from) => Err(ResolveError::Failed),
             a => Ok(a.copied()),
         }
     }
