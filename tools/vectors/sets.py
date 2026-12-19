@@ -250,6 +250,11 @@ def conv_floats(src, dst):
     v = set(float_wide(src))
     if dst in INTS:
         dlo, dhi = int_range(dst)
+        if src == "f32" and dhi < 1 << 32:
+            # The spacing changes to 1 and then 2 at these powers of two.
+            for e in (23, 24):
+                bits = fq(src, Fraction(1 << e))
+                v.update((bits - 1, bits + 1))
         for b in (dlo, dhi + 1, dlo - 1, 0):
             for d in (Fraction(-3, 2), Fraction(-1), Fraction(-9, 10), Fraction(-1, 2), Fraction(0),
                       Fraction(1, 2), Fraction(9, 10), Fraction(1), Fraction(3, 2)):

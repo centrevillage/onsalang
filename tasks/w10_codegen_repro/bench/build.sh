@@ -1,17 +1,16 @@
 #!/bin/sh
 # 生成 C を手で直した版ごとに bench を組む。
 #   GEN=<onsa build --target host の出力> OUT=<出力先> sh build.sh
-# OUT の下に、版（gen, a, b, ab, c, copy, ev, all）ごと・フラグ（o2, o3）ごとの bench_<版>_<フラグ> ができる。
+# OUT の下に、版（gen, b, c, ev, all）ごと・フラグ（o2, o3）ごとの bench_<版>_<フラグ> ができる。
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 GEN=${GEN:-$HERE/../target/host}
 OUT=${OUT:-/tmp/reprobench}
 CC=${CC:-gcc}
 mkdir -p "$OUT/src"
-for v in gen a b ab c copy ev all; do
+for v in gen b c ev all; do
   case $v in
-    gen) f="" ;; a) f="--a" ;; b) f="--b" ;; ab) f="--a --b" ;; c) f="--c" ;;
-    copy) f="--copy" ;; ev) f="--ev" ;; all) f="--a --b --c --copy --ev" ;;
+    gen) f="" ;; b) f="--b" ;; c) f="--c" ;; ev) f="--ev" ;; all) f="--b --c --ev" ;;
   esac
   if [ -z "$f" ]; then cp "$GEN/repro_repro.c" "$OUT/src/repro_repro_$v.c"; else python3 -B -I "$HERE/../tools/variants.py" $f "$GEN/repro_repro.c" "$OUT/src/repro_repro_$v.c"; fi
   for o in o2 o3; do

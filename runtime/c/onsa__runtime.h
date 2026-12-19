@@ -612,32 +612,43 @@ ONSA__INLINE uint32_t onsa__idx(uint32_t i, uint32_t n, const char* file, uint32
   ONSA__INLINE T onsa__rem_euclid_##N(T a, T b, const char* f, uint32_t l) { return onsa__rem_##N(a, b, f, l); }
 
 /* `I32.trunc_from(x)` panics out of range or on NaN; `I32.trunc_sat_from(x)`
- * saturates and maps NaN to 0 (spec §3.3, §3.4). The value truncated toward
- * zero is compared in double against exactly representable limits: MIN, and
- * MAX + 1 (a power of two; MAX itself is not a double for 64 bits, R-19), so
- * `U64.trunc_from(-0.9)` is 0 (S-189). Above the range `_sat` returns the
- * constant MAX: converting MAXP1 - 1.0, which is MAXP1 again for 64 bits,
- * would be out of range (R-10). */
-#define ONSA__TRUNC(N, T, MIN, MAX, MAXP1, F, FT)                                                          \
-  ONSA__INLINE T onsa__trunc_##N##_##F(FT x, const char* f, uint32_t l) {                                   \
-    double t;                                                                                             \
-    if (isnan(x)) onsa__panic(ONSA__MSG("conversion of NaN to an integer"), f, l);                          \
-    t = trunc((double)x);                                                                                 \
-    if (t < (double)(MIN) || t >= (MAXP1))                                                                \
-      onsa__panic(ONSA__MSG("float out of range for the integer type"), f, l);                              \
-    return (T)t;                                                                                          \
+ * saturates and maps NaN to 0 (spec §3.3, §3.4). Only cast values whose
+ * integral part fits (C11 6.3.1.4). MAXP1 is exact in either format, unlike
+ * MAX in general (R-19); saturation returns the integer constant MAX (R-10). */
+#define ONSA__TRUNC(N, T, MIN, MAX, MAXP1, F, FT, WT, VALUE, LOW_BAD)                                     \
+  ONSA__INLINE T onsa__trunc_##N##_##F(FT v, const char* f, uint32_t l) {                                 \
+    WT x;                                                                                                 \
+    if (isnan(v)) onsa__panic(ONSA__MSG("conversion of NaN to an integer"), f, l);                        \
+    x = VALUE;                                                                                            \
+    if ((LOW_BAD) || x >= (WT)(MAXP1))                                                                    \
+      onsa__panic(ONSA__MSG("float out of range for the integer type"), f, l);                            \
+    return (T)x;                                                                                          \
   }                                                                                                       \
-  ONSA__INLINE T onsa__trunc_sat_##N##_##F(FT x) {                                                          \
-    double t;                                                                                             \
-    if (isnan(x)) return 0;                                                                               \
-    t = trunc((double)x);                                                                                 \
-    if (t <= (double)(MIN)) return (MIN);                                                                 \
-    if (t >= (MAXP1)) return (MAX);                                                                       \
-    return (T)t;                                                                                          \
+  ONSA__INLINE T onsa__trunc_sat_##N##_##F(FT v) {                                                        \
+    WT x;                                                                                                 \
+    if (isnan(v)) return 0;                                                                               \
+    x = VALUE;                                                                                            \
+    if (x <= (WT)(MIN)) return (MIN);                                                                     \
+    if (x >= (WT)(MAXP1)) return (MAX);                                                                   \
+    return (T)x;                                                                                          \
   }
-#define ONSA__INT_TRUNC(N, T, UT, BITS, MIN, MAX, SIGNED, MAXP1)                                           \
-  ONSA__TRUNC(N, T, MIN, MAX, MAXP1, f32, float)                                                           \
-  ONSA__TRUNC(N, T, MIN, MAX, MAXP1, f64, double)
+
+/* In float the open interval (MIN - 1, MAXP1) includes e.g. -0.9 for
+ * unsigned types (S-189). For i32, MIN - 1 rounds to MIN and the next
+ * float below MIN is already out of range, so test x < MIN instead. */
+#define ONSA__TRUNC_F32_8(N, T, MIN, MAX, MAXP1, SIGNED)                                                  \
+  ONSA__TRUNC(N, T, MIN, MAX, MAXP1, f32, float, float, v, x <= (float)(MIN) - 1.0f)
+#define ONSA__TRUNC_F32_16 ONSA__TRUNC_F32_8
+#define ONSA__TRUNC_F32_32(N, T, MIN, MAX, MAXP1, SIGNED)                                                 \
+  ONSA__TRUNC(N, T, MIN, MAX, MAXP1, f32, float, float, v, SIGNED ? x < (float)(MIN) : x <= -1.0f)
+
+/* For double inputs or 64-bit results compare after truncation in double. */
+#define ONSA__TRUNC_WIDE(N, T, MIN, MAX, MAXP1, F, FT)                                                    \
+  ONSA__TRUNC(N, T, MIN, MAX, MAXP1, F, FT, double, trunc((double)v), x < (double)(MIN))
+#define ONSA__TRUNC_F32_64(N, T, MIN, MAX, MAXP1, SIGNED) ONSA__TRUNC_WIDE(N, T, MIN, MAX, MAXP1, f32, float)
+#define ONSA__INT_TRUNC(N, T, UT, BITS, MIN, MAX, SIGNED, MAXP1)                                          \
+  ONSA__TRUNC_F32_##BITS(N, T, MIN, MAX, MAXP1, SIGNED)                                                   \
+  ONSA__TRUNC_WIDE(N, T, MIN, MAX, MAXP1, f64, double)
 
 ONSA__INT_TYPES(ONSA__INT_CHECKED)
 ONSA__INT_TYPES(ONSA__INT_DIV)
