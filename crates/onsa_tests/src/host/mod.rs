@@ -102,6 +102,9 @@ pub struct Step {
     pub sample_rate: Option<toml::Value>,
     pub params: Option<toml::Table>,
     pub frames: Option<u32>,
+    pub events: Option<Vec<Vec<toml::Value>>>,
+    pub events_out: Option<Vec<Vec<toml::Value>>>,
+    pub cap: Option<u32>,
     pub input: Option<toml::Value>,
     pub fill: Option<toml::Value>,
     pub inplace: Option<bool>,
@@ -273,10 +276,13 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
         _ => {}
     }
     // (field, written, allowed for this call)
-    let fields: [(&str, bool, &[Call]); 15] = [
+    let fields: [(&str, bool, &[Call]); 18] = [
         ("config", st.config.is_some(), &[Call::Init]),
         ("sample_rate", st.sample_rate.is_some(), &[Call::Init]),
         ("params", st.params.is_some(), &[Call::Process]),
+        ("events", st.events.is_some(), &[Call::Process]),
+        ("events_out", st.events_out.is_some(), &[Call::Process]),
+        ("cap", st.cap.is_some(), &[Call::Process]),
         ("frames", st.frames.is_some(), &[Call::Process]),
         ("input", st.input.is_some(), &[Call::Process]),
         ("fill", st.fill.is_some(), &[Call::Process]),
@@ -326,9 +332,9 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
                 if st.config.is_some() {
                     return Err("`config` with `null = [\"cfg\"]`: the call passes no `Config`".into());
                 }
-            } else {
-                need("config", st.config.is_some())?;
+                return Err("NULL cfg is not a valid init argument".into());
             }
+            need("config", st.config.is_some())?;
             need("sample_rate", st.sample_rate.is_some())?;
             need("status", st.status.is_some())?;
         }
@@ -344,7 +350,11 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
             if st.is_null(NullArg::Input) && st.input.is_some() {
                 return Err("`input` with `null = [\"input\"]`: the call passes no input".into());
             }
-            if st.is_null(NullArg::Output) {
+            if st.events_out.is_some() {
+                if st.output.is_some() || st.fill.is_some() || st.inplace.is_some() || st.is_null(NullArg::Output) {
+                    return Err("events_out cannot have a sample output buffer".into());
+                }
+            } else if st.is_null(NullArg::Output) {
                 if st.output.is_some() || st.fill.is_some() {
                     return Err("`output` or `fill` with `null = [\"output\"]`: the call passes no output".into());
                 }

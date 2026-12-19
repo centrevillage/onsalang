@@ -76,7 +76,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
     let _ = writeln!(h, "#define {bulk_size_name} {bulk_size}   /* bytes of the bulk region */");
     let _ = writeln!(h, "#define {align_name}     {align}");
     let _ = writeln!(h, "#define {bulk_align_name} {bulk_align}");
-    table::macros(h, e);
+    table::macros(cx, h, e);
     let _ = writeln!(h, "typedef struct {sym} {sym};   /* the state (fast region); opaque */");
     let params_fields = fns.params.map(|_| input_struct(cx, e, h, Params, e.params.iter().map(|(n, t, _)| (n, *t))));
     let config_fields = fns.config.map(|_| input_struct(cx, e, h, Config, e.init.iter().map(|(n, t)| (n, *t))));
@@ -193,6 +193,27 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
     if cx.m.flows[e.flow].fns.params.is_some() {
         let _ = write!(decls, "const {}* params, ", e.name(Params));
     }
+    if !e.events.is_empty() {
+        let ty = e.name(Event);
+        // SPEC-GAP(S-1410): pos, input, then v with only the non-unit fields.
+        let _ = write!(h, "typedef struct {ty} {{ uint32_t pos; uint32_t input;");
+        let mut fields = String::new();
+        for (n, t) in &e.events {
+            if *t != onsa_core::Types::UNIT {
+                let _ = write!(fields, " {} {n};", cx.names.name(*t));
+            }
+        }
+        if !fields.is_empty() {
+            let _ = write!(h, " union {{{fields} }} v;");
+        }
+        let _ = writeln!(h, " }} {ty};");
+        let _ = writeln!(
+            h,
+            "/* Host: nondecreasing pos < frames, input < {}. NULL if empty is OK. */",
+            e.name(EventInCount)
+        );
+        let _ = write!(decls, "const {ty}* events, uint32_t events_len, ");
+    }
     let mut group = |arg: &ProcessArg, output: bool| {
         let (name, row, qualifier) = if output { ("output", Out, "") } else { ("input", In, "const ") };
         let start = params.len();
@@ -226,7 +247,25 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
             IoShape::Single(fields.remove(0))
         }
     };
-    let api = ProcessArgs { input: e.input.as_ref().map(|arg| group(arg, false)), output: group(&e.output, true) };
+    let api = ProcessArgs {
+        input: e.input.as_ref().map(|arg| group(arg, false)),
+        output: e.output.as_ref().map(|arg| group(arg, true)),
+    };
+    if let Some(o) = e.event_out {
+        let (item, list) = (e.name(OutEvent), e.name(EventsOut));
+        let _ = write!(h, "typedef struct {item} {{ uint32_t pos;");
+        if o.value != onsa_core::Types::UNIT {
+            let _ = write!(h, " {} value;", cx.names.name(o.value));
+        }
+        let _ = writeln!(h, " }} {item};");
+        let _ = writeln!(h, "typedef struct {list} {{ {item}* data; uint32_t cap; uint32_t len; }} {list};");
+        let _ = writeln!(
+            h,
+            "/* Host: supply output even for zero frames. cap >= {} * frames + events_len (64-bit, absent events_len = 0). On 1, len = 0. */",
+            e.name(OutEventsPerFrame)
+        );
+        let _ = write!(decls, "{list}* output, ");
+    }
     ProcessIo { api, decls, params, groups }
 }
 
@@ -331,7 +370,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     // process
     let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
     // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
-    let zero = zero_outputs(cx, io);
+    let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     let _ = writeln!(s, "{zero}    return 1;\n  }}");
     let mut args = vec!["s".to_string()];
@@ -357,10 +396,26 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
     }
+    if let Some(&ctor) = fns.constructors.first() {
+        let tag = cx.names.tag(cx.m.fn_(ctor).ret);
+        args.push(format!("onsa__span_{tag}_of(({}*)events, events_len)", e.name(Event)));
+    }
     args.extend(process_args(cx, io, &mut s));
-    let process = fns.process.ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))?;
+    let store = if let Some(o) = e.event_out {
+        if e.input.is_none() {
+            args.push("frames".into());
+        }
+        let output = cx.m.fn_(o.body).params.last().unwrap();
+        let TyKind::Span(elem) = *cx.kind(output.ty) else { unreachable!() };
+        let tag = cx.names.tag(elem);
+        args.push(format!("onsa__span_{tag}_of(output->data, output->cap)"));
+        "output->len = "
+    } else {
+        ""
+    };
+    let process = fns.c_process().ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))?;
     // Under poison the call follows the `setjmp`: the guarded twin (R-167).
-    let _ = writeln!(s, "  {}({});", cx.after_setjmp(process), args.join(", "));
+    let _ = writeln!(s, "  {store}{}({});", cx.after_setjmp(process), args.join(", "));
     if cx.plan.panic == PanicMode::Poison {
         let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     }

@@ -1,0 +1,56 @@
+// onsa.toml
+// [package]
+// name = "export_event_name_clash"
+// edition = "2026"
+//
+// [export]
+// prefix = "eec_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§14.2", "§18.1"]
+
+// W10-07 U3b/t, S-570, S-571, S-655 (§14.2: "この表から作る全ての名前と export した関数の名前のどれかが重なると、ビルドで E1011"): the names made for the events collide with other names of the package. <P>_EV_<NAME> of the input a_ev_z of cue and of the input z of cue_ev_a (one macro), of the input size of rack and the SIZE of rack_ev; the <p>_event of voice and the state type of voice_event; <p>_out_event and <p>_events_out of an event output and two functions. The position is the name of the later item, as in export_name_clash_flow_fn.onsa; the check says nothing. The names that clash with nothing are at the end.
+
+@export
+pub flow cue(a_ev_z: U32 at event) -> U32 at sample { 0 }
+
+@export
+pub flow cue_ev_a(z: U32 at event) -> U32 at sample { 0 } //~ E1011 [host]
+
+@export
+pub flow rack(size: U32 at event) -> U32 at sample { 0 }
+
+@export
+pub flow rack_ev(x: F32 at sample) -> F32 at sample { x } //~ E1011 [host]
+
+@export
+pub flow voice(m: U32 at event) -> U32 at sample { m }
+
+@export
+pub flow voice_event(x: F32 at sample) -> F32 at sample { x } //~ E1011 [host]
+
+@export
+pub flow emit(x: F32 at sample) -> U8 at event { Some(7) }
+
+@export
+pub fn emit_out_event() -> U32 { 1 } //~ E1011 [host]
+
+@export
+pub fn emit_events_out() -> U32 { 2 } //~ E1011 [host]
+
+// no clash: a flow with no event makes no `_event`, and a name of an event input that no other name is made of
+@export
+pub flow plain(x: F32 at sample) -> F32 at sample { x }
+
+@export
+pub fn plain_event() -> U32 { 3 }
+
+@export
+pub flow lone(size: U32 at event, align: U32 at event) -> U32 at sample { 0 }

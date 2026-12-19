@@ -165,8 +165,39 @@ fn step(p: &SeqPlan, k: usize, rec: &Record<'_>, lines: &mut Vec<String>) -> usi
     };
     match &st.op {
         Op::Init { status: want, .. } => status(*want, lines),
-        Op::Process { status: want, frames, outputs, .. } => {
+        Op::Process { status: want, frames, outputs, events_out, .. } => {
             status(*want, lines);
+            if let Some(o) = events_out {
+                let mut bytes = rec.payload;
+                let read = |b: &mut &[u8]| {
+                    let (head, rest) = b.split_at(4);
+                    *b = rest;
+                    u32::from_le_bytes(head.try_into().unwrap())
+                };
+                let len = read(&mut bytes) as usize;
+                n += 1;
+                if len != o.expected.len() {
+                    lines.push(format!("{label}: events_out length: expected {}, got {len}", o.expected.len()));
+                    return n;
+                }
+                for (i, (pos, want)) in o.expected.iter().enumerate() {
+                    let got = read(&mut bytes);
+                    n += 1;
+                    if got != *pos {
+                        lines.push(format!("{label}: events_out[{i}] position: expected {pos}, got {got}"));
+                    }
+                    if let (Some(s), Some(want)) = (o.scalar, want) {
+                        n += 1;
+                        let (value, rest) = bytes.split_at(s.size());
+                        bytes = rest;
+                        let got = s.read(value);
+                        if !matches!(&got, Ok(g) if same(g,want)) {
+                            let got = got.map_or_else(|e| e, |v| show(&v));
+                            lines.push(format!("{label}: events_out[{i}] value: expected {}, got {got}", show(want)));
+                        }
+                    }
+                }
+            }
             let mut at = 0;
             for o in outputs.iter().flatten() {
                 n += output(&label, o, *frames, rec.payload, &mut at, lines);

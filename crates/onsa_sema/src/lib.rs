@@ -666,7 +666,6 @@ impl Analysis {
 
     /// Uses of boundary functions of a derived clock and the flow's `@export` (§18.1).
     pub(crate) fn boundary_gate(&self, d: DefId, span: Span) -> Option<Diagnostic> {
-        use onsa_diag::unsupported::Feature;
         if self.def(d).as_fn().and_then(|f| f.flow_fn).is_some_and(def::FlowFn::crosses_boundary) {
             let flow = self.def(d).owner?;
             self.def(flow).as_flow().filter(|fd| !fd.ports_in_error)?;
@@ -677,8 +676,7 @@ impl Analysis {
         if fd.has_ratio {
             return Some(Self::conversion_error(stage, span, "`@export`"));
         }
-        fd.first_port(Clock::is_event)?;
-        Some(Feature::EventBoundary.diagnostic(stage, span, &[]))
+        None
     }
 
     /// The def is an alias of the error type (§18.1, R-271): a struct, a

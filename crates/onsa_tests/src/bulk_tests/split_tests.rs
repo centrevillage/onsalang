@@ -329,10 +329,9 @@ fn split_c() {
         let free = name(&api.symbol, Free);
         let storage = capi::storage(api, "mem", "bulk");
         assert!(api.config_fields.is_none());
-        let init =
-            capi::init(&mut String::new(), api, "s", "bulk", capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
+        let init = capi::init(&mut String::new(), api, "s", "bulk", &|_| unreachable!(), "8.0f");
         let process =
-            capi::process(api, "s", "&params", &|a| Some(if a.output { "y".into() } else { "x".into() }), "N");
+            capi::process(api, "s", "&params", None, &|a| Some(if a.output { "y".into() } else { "x".into() }), "N");
         let reset = capi::reset(api, "s");
         driver.push_str(&format!(
             r#"  {{

@@ -21,7 +21,7 @@
 use std::fmt::Write as _;
 
 use onsa_backend_c::IoArg;
-use onsa_core::export::PanicMode;
+use onsa_core::export::{ApiName::*, PanicMode, event_macro, name};
 use onsa_driver::BuildOutput;
 
 use super::plan::{Before, Callee, Op, SeqPlan, region_len};
@@ -136,12 +136,12 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
     let _ = writeln!(b, "  {{ /* step {} */", k + 1);
     match (op, callee) {
         (Op::Init { config, null_bulk, .. }, Callee::Flow(api)) => {
-            for (j, x) in config.iter().flatten().enumerate() {
+            for (j, x) in config.iter().enumerate() {
                 let _ = writeln!(b, "    {} {}; onsa_driver_need(&{}, sizeof {});", x.field.c_type, v(j), v(j), v(j));
             }
             let _ = writeln!(b, "    {} sr; onsa_driver_need(&sr, sizeof sr);", capi::SAMPLE_RATE_C);
             let names: Vec<(String, String)> =
-                config.iter().flatten().enumerate().map(|(j, x)| (x.field.name.clone(), v(j))).collect();
+                config.iter().enumerate().map(|(j, x)| (x.field.name.clone(), v(j))).collect();
             let lookup = |f: &onsa_backend_c::ApiField| {
                 names
                     .iter()
@@ -149,22 +149,38 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                     // An undeclared name: the program does not compile (never a silent value).
                     .map_or_else(|| format!("onsa_host_no_value_for_{}", f.c_name), |(_, e)| e.clone())
             };
-            let cfg = match config {
-                Some(_) => capi::Cfg::Values(&lookup),
-                None => capi::Cfg::Null,
-            };
             let bulk = if *null_bulk { "NULL" } else { bulk };
-            let call = capi::init(&mut b, api, "s", bulk, cfg, "sr").map_err(|e| e.0)?;
+            let call = capi::init(&mut b, api, "s", bulk, &lookup, "sr");
             let _ =
                 writeln!(b, "    onsa_host_step({k}u);\n    int st = {call};\n    onsa_driver_write(&st, sizeof st);");
         }
-        (Op::Process { params, frames, inputs, outputs, .. }, Callee::Flow(api)) => {
+        (Op::Process { params, frames, inputs, outputs, events, events_out, .. }, Callee::Flow(api)) => {
             if let Some(ty) = capi::params_type(api) {
                 let _ = writeln!(b, "    {ty} p; memset(&p, 0, sizeof p);");
             }
             for x in params {
                 let f = &x.field.c_name;
                 let _ = writeln!(b, "    onsa_driver_need(&p.{f}, sizeof p.{f});");
+            }
+            let sym = &api.symbol;
+            if let Some(es) = events.as_ref().filter(|es| !es.is_empty()) {
+                let _ = writeln!(b, "    static {} events[{}];", name(sym, Event), es.len());
+                for (i, e) in es.iter().enumerate() {
+                    let id = event_macro(sym, &e.input);
+                    let _ = writeln!(b, "    events[{i}].pos = {}u; events[{i}].input = {id};", e.pos);
+                    if e.value.is_some() {
+                        let x = format!("events[{i}].v.{}", e.input);
+                        let _ = writeln!(b, "    onsa_driver_need(&{x}, sizeof {x});");
+                    }
+                }
+            }
+            if let Some(o) = events_out {
+                let cap = o.cap;
+                let _ = writeln!(b, "    {} events_out = {{ NULL, {cap}u, UINT32_MAX }};", name(sym, EventsOut));
+                if cap > 0 {
+                    let _ = writeln!(b, "    events_out.data = calloc({cap}u, sizeof({}));", name(sym, OutEvent));
+                    let _ = writeln!(b, "    if (!events_out.data) _Exit({});", c::SETUP_EXIT);
+                }
             }
             let n = (*frames).max(1);
             let buf = |kind: &str, j: usize, ch: u32| format!("{kind}{k}_{j}_{ch}");
@@ -241,9 +257,21 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                     None => Some(format!("onsa_host_no_signal_{}", a.c_name)),
                 }
             };
-            let call = capi::process(api, "s", "&p", &io, &format!("{frames}u"));
+            let call = capi::process(api, "s", "&p", events.as_ref().map(Vec::len), &io, &format!("{frames}u"));
             let _ =
                 writeln!(b, "    onsa_host_step({k}u);\n    int st = {call};\n    onsa_driver_write(&st, sizeof st);");
+            if let Some(o) = events_out {
+                let _ = writeln!(b, "    onsa_driver_write(&events_out.len, sizeof events_out.len);");
+                // Keep the record size fixed even if the returned length is wrong.
+                for i in 0..o.expected.len() {
+                    let x = format!("events_out.data[{i}]");
+                    let _ = writeln!(b, "    onsa_driver_write(&{x}.pos, sizeof {x}.pos);");
+                    if o.scalar.is_some() {
+                        let _ = writeln!(b, "    onsa_driver_write(&{x}.value, sizeof {x}.value);");
+                    }
+                }
+                let _ = writeln!(b, "    free(events_out.data);");
+            }
             for (x, t) in &out_bufs {
                 let _ = writeln!(b, "    onsa_driver_write({x}, sizeof({t}) * {frames}u);");
             }

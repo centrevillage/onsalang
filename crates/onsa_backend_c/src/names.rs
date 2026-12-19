@@ -198,7 +198,12 @@ impl<'m> Names<'m> {
             let f = &m.flows[e.flow].fns;
             file.0.extend(e.names().iter().map(|n| (n.clone(), 1)));
             tags.insert(f.state, e.name(State).to_owned());
-            for (id, row) in [(f.config, Config), (f.params, Params)] {
+            let event = f.constructors.first().map(|&ctor| {
+                let TyKind::Struct(id) = *m.tys.kind(m.fn_(ctor).ret) else { unreachable!() };
+                id
+            });
+            let out = e.event_out.map(|o| o.element);
+            for (id, row) in [(f.config, Config), (f.params, Params), (event, Event), (out, OutEvent)] {
                 if let Some(id) = id {
                     header_params.insert(id, e.name(row).to_owned());
                 }
@@ -235,7 +240,7 @@ impl<'m> Names<'m> {
             let mut called: HashSet<_> = plan.fns.iter().map(|e| e.fn_).collect();
             for e in &plan.flows {
                 let f = &m.flows[e.flow].fns;
-                called.extend([f.init, f.reset].into_iter().chain(f.process));
+                called.extend([f.init, f.reset].into_iter().chain(f.c_process()));
             }
             for &f in reach.fns.iter().filter(|f| called.contains(f)) {
                 let base = format!("{}{}", fn_names[&f], crate::emit::GUARDED_SUFFIX);

@@ -128,7 +128,17 @@ fn emit(lw: &Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, dst: (&Expr, &Expr), p
     let v = payload(lw, value.clone(), some, 0)?;
     let place = index_as(output.clone(), count.clone(), Bounds::Known, &lw.m.tys)?;
     let mut arm = Block::default();
-    assign(&mut arm.stmts, &place, Expr::new(place.ty, span, ExprKind::Tuple(vec![pos.clone(), v])))?;
+    let item = match *lw.m.tys.kind(place.ty) {
+        TyKind::Struct(ty) => {
+            let mut fields = vec![(0, pos.clone())];
+            if v.ty != Types::UNIT {
+                fields.push((1, v));
+            }
+            ExprKind::Struct { ty, fields }
+        }
+        _ => ExprKind::Tuple(vec![pos.clone(), v]),
+    };
+    assign(&mut arm.stmts, &place, Expr::new(place.ty, span, item))?;
     assign(&mut arm.stmts, count, phases::wrap_add(count.clone(), span))?;
     let switch =
         ExprKind::Switch { scrutinee: Box::new(value), arms: vec![(some, arm)], default: Some(Block::default()) };
@@ -212,6 +222,9 @@ pub(super) fn gen_process<'b>(
     if let Some(body) = fns.process_body {
         process(lw, shape, info, fns, body)?;
     }
+    if let Some(o) = fns.c_output {
+        process(lw, shape, info, fns, o.body)?;
+    }
     Ok(views)
 }
 
@@ -226,7 +239,20 @@ fn process<'b>(
     let ret = if gives { Types::U32 } else { Types::UNIT };
     let mut g = Gen::new(lw, shape, info, ClockStage::SAMPLE, ret)?;
     let span = g.span;
-    let ps = g.bind_member(lw, shape, FlowFn::Process)?;
+    // The public element has its own C layout, in particular no unit field.
+    let ps = if let Some(o) = fns.c_output.filter(|o| o.body == fid) {
+        let elem = lw.ty(TyKind::Struct(o.element));
+        let output = lw.ty(TyKind::Span(elem));
+        let body = lw.m.fn_(process_of(fns, span)?);
+        let mut ps = Vec::new();
+        for (i, p) in body.params.iter().enumerate() {
+            let ty = if i + 1 == body.params.len() { output } else { p.ty };
+            ps.push(g.param(&body.locals[p.local.0 as usize].name, p.mode, ty));
+        }
+        ps
+    } else {
+        g.bind_member(lw, shape, FlowFn::Process)?
+    };
     let [s, middle @ .., output] = ps.as_slice() else {
         return Err(internal(span, "`process` without state or output"));
     };

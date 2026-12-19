@@ -5,7 +5,7 @@
 
 // W7-11 U2g/t, S-560, W10-07 U2b (spec §11.6, §15.1: the path of a use is a path of the modules): the border of the events across the modules of a package. The use of the generated functions of an event flow of another
 // module has no diagnostic, by the path of the module (`voice.in_event.process`) and by the name that a `use` of the flow brings in (`use voice.out_event`, `out_event.render`), nor has the use in the module of the flow itself.
-// The mark `@export` in the module of the flow is E0200 in `voice.onsa` (until W10-07 U3).
+// The mark `@export` in the module of the flow, in `voice.onsa`, has no diagnostic either.
 use voice
 use voice.out_event
 use voice.in_render

@@ -1,0 +1,85 @@
+// onsa.toml
+// [package]
+// name = "event_values_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "evc_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.6", "§13.4"]
+//
+// # W10-07 U3b/b: the position and the number of the input of an Event value in the C, for a constant whose position and value are 0 (its input is not the first one, so it is not all zero), constants
+// # with other positions, and values made at run time. `pair` counts the events of each input (ca + cb * 10 at each of the 4 frames) and `pack` puts the 4 outputs in one number, two digits each. By hand:
+// # zero: b at 0, so cb is 1 from frame 0: 10, 10, 10, 10. constants: a at 2 and b at 3: 0, 0, 1, 11. run time, k = 1: a at 1 and b at 2: 0, 1, 11, 11. The test runs the same in the interpreter.
+// [[test.host]]
+// name = "a constant event of the second input at 0 with the value 0"
+// target = "host"
+// fn = "event_values_c.zero_of_second"
+// steps = [ { call = "fn", args = {}, status = 0, result = 10101010 } ]
+//
+// [[test.host]]
+// name = "constant events with positions"
+// target = "host"
+// fn = "event_values_c.constants"
+// steps = [ { call = "fn", args = {}, status = 0, result = 111 } ]
+//
+// [[test.host]]
+// name = "events made at run time"
+// target = "host"
+// fn = "event_values_c.run_time"
+// steps = [ { call = "fn", args = { k = 1 }, status = 0, result = 11111 } ]
+
+flow pair(a: U32 at event, b: U32 at event) -> U32 at sample {
+  let ca = prev~(^ca) + (if a >= 0 { 1 } else { 0 })
+  let cb = prev~(^cb) + (if b >= 0 { 1 } else { 0 })
+  (ca at sample) + (cb at sample) * 10
+}
+
+const ZERO_OF_B: pair.Event = pair.Event.b(0, 0)
+const A_AT_2: pair.Event = pair.Event.a(2, 5)
+const B_AT_3: pair.Event = pair.Event.b(3, 7)
+const BOTH: [pair.Event; 2] = [A_AT_2, B_AT_3]
+
+fn pack(out: [U32; 4]) -> U32 {
+  out[0] * 1000000 + out[1] * 10000 + out[2] * 100 + out[3]
+}
+
+@export
+pub fn zero_of_second() -> U32 {
+  var st = pair.init(8.0)
+  var out: [U32; 4] = [0; 4]
+  let events: [pair.Event; 1] = [ZERO_OF_B]
+  pair.process(inout st, events, inout out)
+  pack(out)
+}
+
+@export
+pub fn constants() -> U32 {
+  var st = pair.init(8.0)
+  var out: [U32; 4] = [0; 4]
+  pair.process(inout st, BOTH, inout out)
+  pack(out)
+}
+
+@export
+pub fn run_time(k: U32) -> U32 {
+  var st = pair.init(8.0)
+  var out: [U32; 4] = [0; 4]
+  let events: [pair.Event; 2] = [pair.Event.a(k, 5), pair.Event.b(k + 1, 7)]
+  pair.process(inout st, events, inout out)
+  pack(out)
+}
+
+test "the values in the interpreter" {
+  assert zero_of_second() == 10101010
+  assert constants() == 111
+  assert run_time(1) == 11111
+}

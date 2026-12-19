@@ -5,7 +5,7 @@
 //!   `Event` and the constructors `f.Event.<input>` (`rt fn`, S-1409) of a flow with an event input; the types `Rendered` of every flow, `Out` of a struct at `sample`, `In` of two inputs at `sample`
 //!   (the `Rendered` of an event output has the positions and the values, §11.6: `out: Buf[(U32, E)]`). A flow with no event is listed as it is. A flow with a derived clock in a port (`slow_first`, `wide`) has none of the functions of
 //!   the border and none of `In`, `Out` and `Rendered` (W10-01 U3, S-1205): that is in `conversion_flow_commands.rs`.
-//! - The event types of an exported flow are E0810 (S-572; the E0200 of `@export` of a flow with an event stays until W10-07 U3, so it is not read here).
+//! - The event types of an exported flow are E0810 (S-572).
 //! - The E0302 of the `process_inplace` of a flow with an event output says that the flow gives events (a note with the word `event`; the words are not fixed, §18.1).
 //!
 //! The texts are written from the spec; no expectation is taken from the output of the compiler.
@@ -319,8 +319,8 @@ fn the_e0302_of_a_flow_with_an_event_output_says_that_it_gives_events() {
 
 // ---------------------------------------------------------------- the event types at the border (S-572)
 
-/// The case file e0810_event_export_boundary_types.onsa: the event types of the flows marked `@export` (§11.11: the scalars, `()` and the std types, E0810 for the others; §14.2: the position is the type that is written). Until
-/// W10-07 U3 the mark `@export` of a flow with an event is E0200 as well, so this reads only the E0810: the lines of the E0810 are the lines of the `//~ E0810` marks of the case file (one for each), and no other code but E0200.
+/// The case file e0810_event_export_boundary_types.onsa: the event types of the flows marked `@export` (§11.11: the scalars, `()` and the std types, E0810 for the others; §14.2: the position is the type that is written). The
+/// lines of the E0810 are the lines of the `//~ E0810` marks of the case file (one for each), and there is no other code.
 #[test]
 fn the_event_types_of_an_exported_flow_are_e0810_at_the_written_type() {
     let case = include_str!("../../../../tests/spec/flow_clock/e0810_event_export_boundary_types.onsa");
@@ -335,7 +335,7 @@ fn the_event_types_of_an_exported_flow_are_e0810_at_the_written_type() {
     let mut got: Vec<u64> = diags.iter().filter(|d| code_of(d) == "E0810").map(|d| span_of(&d["span"]).line).collect();
     got.sort();
     assert_eq!(got, want, "{diags:?}");
-    assert!(diags.iter().all(|d| ["E0810", "E0200"].contains(&code_of(d))), "{diags:?}");
+    assert!(diags.iter().all(|d| code_of(d) == "E0810"), "{diags:?}");
 }
 
 // ---------------------------------------------------------------- the size and the align of `Event` (W10-07 U1+U2a fix 2/t; spec §14.2)

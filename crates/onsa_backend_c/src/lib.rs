@@ -213,13 +213,13 @@ pub struct FlowApi {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessArgs {
     pub input: Option<IoShape>,
-    pub output: IoShape,
+    pub output: Option<IoShape>,
 }
 
 impl ProcessArgs {
     /// All signals in declaration order, inputs first.
     pub fn iter(&self) -> impl Iterator<Item = &IoArg> {
-        self.input.iter().chain([&self.output]).flat_map(IoShape::signals)
+        self.input.iter().chain(&self.output).flat_map(IoShape::signals)
     }
 }
 

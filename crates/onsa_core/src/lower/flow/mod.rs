@@ -165,6 +165,8 @@ pub struct FlowFns {
     pub process: Option<FnId>,
     /// The event boundary after the Onsa preconditions, also callable by the host (§14.2).
     pub process_body: Option<FnId>,
+    /// Only for an exported event output (§14.2).
+    pub c_output: Option<EventOutput>,
     pub process_inplace: Option<FnId>,
     pub render: Option<FnId>,
     pub params_default: Option<FnId>,
@@ -174,13 +176,26 @@ pub struct FlowFns {
     pub reset_kept: Option<FnId>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct EventOutput {
+    pub body: FnId,
+    pub element: TypeId,
+    pub value: CTy,
+    pub per_frame: u32,
+}
+
 impl FlowFns {
+    pub fn c_process(&self) -> Option<FnId> {
+        self.c_output.map(|o| o.body).or(self.process_body).or(self.process)
+    }
+
     /// Every function generated for the flow.
     pub fn generated(&self) -> impl Iterator<Item = FnId> {
         [self.init, self.reset, self.ctl, self.tick]
             .into_iter()
             .chain(self.process)
             .chain(self.process_body)
+            .chain(self.c_output.map(|o| o.body))
             .chain(self.reset_kept)
             .chain(self.render)
             .chain(self.stages.iter().chain(&self.events).map(|s| s.1))
@@ -192,14 +207,18 @@ impl FlowFns {
     /// The functions a host calls to run an instance of the flow (spec
     /// §11.6, §15.2): `init`, `reset`, `ctl`, `tick` and those of the
     /// slower ticks, `process` and the default of its parameters. The
-    /// entries of a run of the flow for the reach ([`crate::reach`]): the C unit of an exported flow, the
+    /// entries of a run of the flow for the reach ([`crate::reach`]): the
     /// interpreter that runs a flow outside `onsa test`. `render` and
     /// `process_inplace` are not among them: the C unit does not give them
     /// (`render` needs `Buf`, D-08), and Onsa code that calls them reaches
     /// them as any call.
     pub fn entries(&self) -> impl Iterator<Item = FnId> {
+        self.entries_with(self.process)
+    }
+
+    pub(crate) fn entries_with(&self, process: Option<FnId>) -> impl Iterator<Item = FnId> {
         let ticks = self.stages.iter().map(|s| s.1);
-        let fns = [self.init, self.reset, self.ctl, self.tick].into_iter().chain(self.process);
+        let fns = [self.init, self.reset, self.ctl, self.tick].into_iter().chain(process);
         fns.chain(ticks).chain(self.params_default)
     }
 
@@ -722,6 +741,19 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
     let constructors = event_constructors(lw, fd)?;
     let process_body = (process.is_some() && (info.emit.is_some() || !constructors.is_empty()))
         .then(|| push_fn(lw, generated_name(base, "process_body"), true, span));
+    let def = a.def(shape.def);
+    let c_output = if info.emit.is_some() && def.export.is_some() && a.modules.is_own(def.module) {
+        let value = lw.core_ty(fd.out, &[], span)?;
+        let mut fields = vec![("pos".into(), Types::U32)];
+        if value != Types::UNIT {
+            fields.push(("value".into(), value));
+        }
+        let element = lw.new_type(generated_name(base, "out_event"), TypeDefKind::Struct { fields }, true);
+        let body = push_fn(lw, generated_name(base, "process_c"), true, span);
+        Some(EventOutput { body, element, value, per_frame: info.out_per_frame })
+    } else {
+        None
+    };
     Ok(FlowFns {
         flow: shape.def,
         state: shape.state_ty,
@@ -738,6 +770,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         constructors,
         process,
         process_body,
+        c_output,
         process_inplace,
         render,
         params_default: None,

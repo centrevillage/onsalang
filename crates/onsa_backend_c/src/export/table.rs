@@ -9,12 +9,20 @@ fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Info)> {
     e.params.iter().filter_map(|(name, _, p)| Some((name.as_str(), p.as_ref()?)))
 }
 
-pub(super) fn macros(h: &mut String, e: &FlowExport) {
+fn event_kind(cx: &mut Cx, t: onsa_core::CTy) -> String {
+    format!("ONSA_EVENT_{}", cx.names.tag(t).to_ascii_uppercase())
+}
+
+pub(super) fn macros(cx: &mut Cx, h: &mut String, e: &FlowExport) {
     let _ = writeln!(h, "#define {} {}", e.name(ParamCount), parameters(e).count());
     let _ = writeln!(h, "#define {} 0", e.name(HostCount));
-    let _ = writeln!(h, "#define {} 0", e.name(EventInCount));
-    let _ = writeln!(h, "#define {} ONSA_EVENT_NONE", e.name(EventOutKind));
-    let _ = writeln!(h, "#define {} 0\n", e.name(OutEventsPerFrame));
+    let _ = writeln!(h, "#define {} {}", e.name(EventInCount), e.events.len());
+    for (i, (n, _)) in e.events.iter().enumerate() {
+        let _ = writeln!(h, "#define {} {i}", onsa_core::export::event_macro(e.name(State), n));
+    }
+    let kind = e.event_out.map_or_else(|| "ONSA_EVENT_NONE".into(), |o| event_kind(cx, o.value));
+    let _ = writeln!(h, "#define {} {kind}", e.name(EventOutKind));
+    let _ = writeln!(h, "#define {} {}\n", e.name(OutEventsPerFrame), e.event_out.map_or(0, |o| o.per_frame));
 }
 
 pub(super) fn declarations(h: &mut String, e: &FlowExport) {
@@ -29,7 +37,16 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
     // ISO C has no empty arrays. Only the first COUNT entries are public.
     let empty = "[1] = { { 0 } };";
     let _ = writeln!(s, "const onsa_host_info {}{empty}", e.name(HostInfo));
-    let _ = writeln!(s, "const onsa_event_in_info {}{empty}", e.name(EventInInfo));
+    let info = e.name(EventInInfo);
+    if e.events.is_empty() {
+        let _ = writeln!(s, "const onsa_event_in_info {info}{empty}");
+    } else {
+        let _ = writeln!(s, "const onsa_event_in_info {info}[] = {{");
+        for (n, t) in &e.events {
+            let _ = writeln!(s, "  {{ {}, {} }},", cx.string(n), event_kind(cx, *t));
+        }
+        s.push_str("};\n");
+    }
     let _ = writeln!(s, "uint32_t {}(const {}* s) {{ (void)s; return 0; }}", e.name(Latency), e.name(State));
     let table = e.name(ParamInfo);
     let index = e.name(ParamIndex);

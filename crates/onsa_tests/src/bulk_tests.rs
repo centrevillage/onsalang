@@ -27,7 +27,7 @@ fn module(bad: Option<Rule>) -> Module {
     let fns = FlowFns {
         flow: DefId(0), state: s, config: None, params: None, out: s, init: FnId(0),
         reset: FnId(1), ctl: FnId(1), tick: FnId(1), stages: vec![], events: vec![], constructors: vec![], ranges: vec![],
-        process: None, process_body: None, process_inplace: None, render: None, params_default: None, reset_kept: None,
+        process: None, process_body: None, c_output: None, process_inplace: None, render: None, params_default: None, reset_kept: None,
     };
     let set = StateField { fixed: None, bulk: false, below: None, inferred: None, init: FieldInit::Set };
     #[rustfmt::skip]

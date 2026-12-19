@@ -1,7 +1,6 @@
 //! Doc comments, "@export" and the numbers of the event inputs in "onsa interface" (W10-01 U6/t; spec §2.1, §14.2, §18.2; R-63, S-639), from the spec, not from the output.
 //! Not read, as the spec does not fix them: the indentation, the place of a doc among the attributes, where a number stands (it is read from the lines that name one event
-//! input), and the columns of "--json" (a fact there is a value of the object of the item). An "@export" flow with an event is E0200 until W10-07, so it is not here.
-
+//! input), and the columns of "--json" (a fact there is a value of the object of the item).
 use crate::test_support::{Dir, doc_of, run};
 use serde_json::Value;
 use std::sync::OnceLock;

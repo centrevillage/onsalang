@@ -5,7 +5,7 @@
 
 // W7-11 U2g/t, S-560, W10-07 U2b (spec §11.6, §11.11: the events of a flow are given at the border through the generated functions `process`, `process_inplace` and `render`): the places that use them of a flow whose head
 // has an event input or an event output have no diagnostic, as a path bound with `let`, in a call of a `test`, in a branch, in a closure and in a generic function. What is left in error is the border of a derived clock in
-// the same head (E0810, §11.9) and a function that is not generated (E0302, §11.6). The mark `@export` is in e0200_event_boundary_export.onsa (E0200 until W10-07 U3).
+// the same head (E0810, §11.9) and a function that is not generated (E0302, §11.6). The mark `@export` is in event_boundary_export.onsa.
 
 flow in_process(m: U32 at event) -> U32 at sample {
   m

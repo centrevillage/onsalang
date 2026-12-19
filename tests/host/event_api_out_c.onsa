@@ -1,0 +1,190 @@
+// onsa.toml
+// [package]
+// name = "event_api_out_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "eao_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.6", "§11.9", "§11.11", "§14.2", "§9.2"]
+//
+// # W10-07 U3b/t, S-571, S-572, S-1408: the events of an output are in a list of the host, <p>_events_out (data, cap, len), with the bound A * frames + events_len (§14.2); a call that returns 1 has len 0 (§9.2); the scalar types of the boundary and () (§11.11). By hand; events_run_output.onsa and events_run_input.onsa run the same flows in the interpreter.
+// # output at sample: the bound A * frames + events_len = 4 is the default cap; a larger cap is as good; no event is len 0; a call of 0 frames is len 0 (input NULL, the events_out pointer still given)
+// [[test.host]]
+// name = "above"
+// target = "host"
+// flow = "event_api_out_c.above"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1, 9, 2, 7], status = 0, events_out = [[1, 9], [3, 7]] },
+//   { call = "process", params = {}, frames = 4, cap = 16, input = [6, 6, 6, 6], status = 0, events_out = [[0, 6], [1, 6], [2, 6], [3, 6]] },
+//   { call = "process", params = {}, frames = 4, input = [1, 2, 3, 5], status = 0, events_out = [] },
+//   { call = "process", params = {}, frames = 0, null = ["input"], status = 0, events_out = [] },
+// ]
+// # output at an input event: A is 0, the capacity events_len = 4 is the bound (2 events are made); an event of m <= 5 makes none
+// [[test.host]]
+// name = "big"
+// target = "host"
+// flow = "event_api_out_c.big"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, events = [[0, "m", 1], [1, "m", 9], [1, "m", 2], [3, "m", 7]], cap = 4, status = 0, events_out = [[1, 9], [3, 7]] },
+//   { call = "process", params = {}, frames = 2, events = [[0, "m", 1]], cap = 1, status = 0, events_out = [] },
+// ]
+// # up~(4): 4 events at each position, in the order of the runs (the time of the body is 4 * t + j), bound 4 * frames; the time goes on in the next call (t = 2: 108..111)
+// [[test.host]]
+// name = "fast4"
+// target = "host"
+// flow = "event_api_out_c.fast4"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 100 }, frames = 2, status = 0, events_out = [[0, 100], [0, 101], [0, 102], [0, 103], [1, 104], [1, 105], [1, 106], [1, 107]] },
+//   { call = "process", params = { p = 100 }, frames = 1, status = 0, events_out = [[0, 108], [0, 109], [0, 110], [0, 111]] },
+// ]
+// # at sample / 4: every 4th position of the whole run (0, 4, 8), whatever the calls: 5 frames, 0 frames (no event, no tick), 4 frames: the tick at 8 is at 3 of the last call
+// [[test.host]]
+// name = "slow4"
+// target = "host"
+// flow = "event_api_out_c.slow4"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 7 }, frames = 5, status = 0, events_out = [[0, 7], [4, 7]] },
+//   { call = "process", params = { p = 7 }, frames = 0, status = 0, events_out = [] },
+//   { call = "process", params = { p = 7 }, frames = 4, status = 0, events_out = [[3, 7]] },
+// ]
+// # a panic after two events were made (100 / 0 at position 2): 1 and len 0, the events of the call are dropped; the next calls, also of 0 frames, are 1 and len 0; reset brings it back (§9.2, §14.2)
+// [[test.host]]
+// name = "rec"
+// target = "host"
+// flow = "event_api_out_c.rec"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [5, 10, 20, 50], status = 0, events_out = [[0, 20], [1, 10], [2, 5], [3, 2]] },
+//   { call = "process", params = {}, frames = 4, input = [5, 10, 0, 50], status = 1, events_out = [] },
+//   { call = "process", params = {}, frames = 4, input = [5, 10, 20, 50], status = 1, events_out = [] },
+//   { call = "process", params = {}, frames = 0, null = ["input"], status = 1, events_out = [] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [5, 10, 20, 50], status = 0, events_out = [[0, 20], [1, 10], [2, 5], [3, 2]] },
+// ]
+// # the nine scalar types and () as input and output of events, with the values at the ends of the type (compared by bits: -0.0 is not 0.0, NaN equals NaN); events of one position are in the order of the list
+// [[test.host]]
+// name = "f32"
+// target = "host"
+// flow = "event_api_out_c.relay_f32"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", -0.0], [1, "m", 1.5], [2, "m", 3.4028234663852886e38], [3, "m", inf]], status = 0, events_out = [[0, -0.0], [1, 1.5], [2, 3.4028234663852886e38], [3, inf]] }]
+// [[test.host]]
+// name = "f64"
+// target = "host"
+// flow = "event_api_out_c.relay_f64"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", 5e-324], [1, "m", 1.7976931348623157e308], [2, "m", -2.5], [3, "m", nan]], status = 0, events_out = [[0, 5e-324], [1, 1.7976931348623157e308], [2, -2.5], [3, nan]] }]
+// [[test.host]]
+// name = "i8"
+// target = "host"
+// flow = "event_api_out_c.relay_i8"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[1, "m", -128], [1, "m", 127], [3, "m", 0]], status = 0, events_out = [[1, -128], [1, 127], [3, 0]] }]
+// [[test.host]]
+// name = "i16"
+// target = "host"
+// flow = "event_api_out_c.relay_i16"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", -32768], [3, "m", 32767]], status = 0, events_out = [[0, -32768], [3, 32767]] }]
+// [[test.host]]
+// name = "i32"
+// target = "host"
+// flow = "event_api_out_c.relay_i32"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", -2147483648], [3, "m", 2147483647]], status = 0, events_out = [[0, -2147483648], [3, 2147483647]] }]
+// [[test.host]]
+// name = "u8"
+// target = "host"
+// flow = "event_api_out_c.relay_u8"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", 0], [3, "m", 255]], status = 0, events_out = [[0, 0], [3, 255]] }]
+// [[test.host]]
+// name = "u16"
+// target = "host"
+// flow = "event_api_out_c.relay_u16"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", 0], [3, "m", 65535]], status = 0, events_out = [[0, 0], [3, 65535]] }]
+// [[test.host]]
+// name = "u32"
+// target = "host"
+// flow = "event_api_out_c.relay_u32"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", 0], [3, "m", 4294967295]], status = 0, events_out = [[0, 0], [3, 4294967295]] }]
+// [[test.host]]
+// name = "bool"
+// target = "host"
+// flow = "event_api_out_c.relay_bool"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m", true], [1, "m", false], [3, "m", true]], status = 0, events_out = [[0, true], [1, false], [3, true]] }]
+// [[test.host]]
+// name = "relay_unit"
+// target = "host"
+// flow = "event_api_out_c.relay_unit"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "m"], [0, "m"], [3, "m"]], status = 0, events_out = [[0], [0], [3]] }]
+// # a () input beside two with a value (the union has a and c): a adds 3 at 0; b counts (2 at 1, 3 at 2); c gives its previous value, 0 at 2, 5 at 3: 300, 320, 330, 335
+// [[test.host]]
+// name = "trio"
+// target = "host"
+// flow = "event_api_out_c.trio"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 4, events = [[0, "a", 3], [1, "b"], [1, "b"], [2, "b"], [2, "c", 5], [3, "c", 7]], status = 0, output = [300, 320, 330, 335] }]
+// # the names of the inputs are the fields of the union v: pos, input, v, events and events_len
+// [[test.host]]
+// name = "names"
+// target = "host"
+// flow = "event_api_out_c.names"
+// steps = [{ call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", params = {}, frames = 5, events = [[0, "pos", 1], [1, "input", 2], [2, "v", 3], [3, "events", 4], [4, "events_len", 5]], status = 0, output = [10000, 12000, 12300, 12340, 12345] }]
+
+@export
+pub flow above(x: U32 at sample) -> U32 at event {
+  if x > 5 { Some(x) } else { None }
+}
+
+@export
+pub flow big(m: U32 at event) -> U32 at event {
+  if m > 5 { Some(m) } else { None }
+}
+
+flow leaf(p: U32 at block) -> U32 at event { Some(p + sample_tick()) }
+@export
+pub flow fast4(@param(default: 100) p: U32 at block) -> U32 at event { Some(leaf~(p).up~(4)) }
+@export
+pub flow slow4(@param(default: 7) p: U32 at block) -> U32 at event { Some(p at (sample / 4)) }
+@export
+pub flow rec(x: U32 at sample) -> U32 at event { Some(100 / x) }
+
+@export
+pub flow relay_f32(m: F32 at event) -> F32 at event { Some(m) }
+@export
+pub flow relay_f64(m: F64 at event) -> F64 at event { Some(m) }
+@export
+pub flow relay_i8(m: I8 at event) -> I8 at event { Some(m) }
+@export
+pub flow relay_i16(m: I16 at event) -> I16 at event { Some(m) }
+@export
+pub flow relay_i32(m: I32 at event) -> I32 at event { Some(m) }
+@export
+pub flow relay_u8(m: U8 at event) -> U8 at event { Some(m) }
+@export
+pub flow relay_u16(m: U16 at event) -> U16 at event { Some(m) }
+@export
+pub flow relay_u32(m: U32 at event) -> U32 at event { Some(m) }
+@export
+pub flow relay_bool(m: Bool at event) -> Bool at event { Some(m) }
+@export
+pub flow relay_unit(m: () at event) -> () at event { Some(m) }
+@export
+pub flow trio(a: U32 at event, b: () at event, c: U32 at event) -> U32 at sample {
+  let ta = prev~(^ta) + a
+  let nb = prev~(^nb) + (match b { () => 1 })
+  let lc = prev~(c)
+  (ta at sample) * 100 + (nb at sample) * 10 + (lc at sample)
+}
+
+@export
+pub flow names(pos: U32 at event, input: U32 at event, v: U32 at event, events: U32 at event, events_len: U32 at event) -> U32 at sample {
+  (pos at sample) * 10000 + (input at sample) * 1000 + (v at sample) * 100 + (events at sample) * 10 + (events_len at sample)
+}

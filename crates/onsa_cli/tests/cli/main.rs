@@ -59,6 +59,7 @@ mod effect_names;
 mod effect_notes;
 mod empty_brackets;
 mod error_type_sweep;
+mod event_api_header_c;
 mod event_burst_commands;
 mod event_head_commands;
 mod event_insertions;

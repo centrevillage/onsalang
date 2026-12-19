@@ -1,8 +1,8 @@
 //! The flows with an event in their head in the commands of `onsa` (W7-11 U1a/t, U2g/t, U2/t and U2r/t; spec §11.2, §11.9, §11.10, §11.11, §18.1, `spec/tools.md` §1 and §4; S-560, S-562, S-564, S-67, Q-09): what the case files in
 //! `tests/spec/flow_clock/` and `tests/spec/flow_semantics/event_*.onsa` cannot pin.
 //!
-//! - `check` reads a package whose flows have an event input or an event output, and a flow that calls one, with no diagnostic (the event clock is found and the heads and the bodies are right, U1a). The error of a form that
-//!   does not run is E0200 at the uses of the generated functions and at the marks `@export` in `check` (`e0200_event_boundary_*.onsa`); this file has the commands that go on to the Core.
+//! - `check` reads a package whose flows have an event input or an event output, and a flow that calls one, with no diagnostic (the event clock is found and the heads and the bodies are right, U1a). The uses of
+//!   the generated functions and the marks `@export` are in `event_boundary_*.onsa`; this file has the commands that go on to the Core.
 //! - From W7-11 U2 the forms in a straight line run: a producer, a receiver, a flow that gives or takes an event, a delay of an event, a `let` and the `at` of an event, one event given to two inputs. `test` and `dump --core`
 //!   go on (the package is run, a test that calls them gives the values of the case files); `onsa graph` draws them (a `let` of an event is `名前: 型 at event`, `spec/tools.md` §1.1), and `onsa interface` has the size of the
 //!   state of each (§12.4).

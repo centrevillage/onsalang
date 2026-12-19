@@ -78,6 +78,20 @@
 //   { call = "reset" },
 //   { call = "process", params = {}, frames = 8, input = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], status = 1, output = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
 // ]
+//
+// # A failed `init` over an instance that ran: the state is zeroed and uninitialized again (§14.2), so process is 1 with silence, and the next good `init` recovers it.
+// [[test.host]]
+// name = "a failed init over an instance that ran"
+// target = "host"
+// flow = "poison.fragile"
+// steps = [
+//   { call = "init", config = { n = 2 }, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 1.0], status = 0, output = [3.0, 3.0] },
+//   { call = "init", config = { n = 2147483647 }, sample_rate = 48000.0, status = 1 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 1.0], status = 1, output = [0.0, 0.0] },
+//   { call = "init", config = { n = 2 }, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 1.0], status = 0, output = [3.0, 3.0] },
+// ]
 
 // The poison wrappers of `panic = "poison"` end to end (T4-4, spec §9.2, §14.2), moved from
 // crates/onsa_tests/tests/poison.rs (K-14).

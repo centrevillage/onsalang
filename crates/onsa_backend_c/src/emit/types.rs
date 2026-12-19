@@ -75,7 +75,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
             let m = cx.m;
             match &m.ty(*id).kind {
                 // The struct of the header of an exported flow is its typedef alone.
-                TypeDefKind::Struct { .. } if cx.names.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
+                _ if cx.names.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
                 TypeDefKind::Struct { fields } => {
                     let tag = cx.names.tags.get(id).cloned().unwrap_or_else(|| name.clone());
                     let alias = if aliases.contains(id) { "ONSA__MAY_ALIAS " } else { "" };

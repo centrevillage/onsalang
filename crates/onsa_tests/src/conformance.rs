@@ -534,8 +534,7 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
         // An undeclared name: the program does not compile (never a silent value).
         None => format!("onsa_conformance_no_value_for_{}", f.c_name),
     };
-    let init = capi::init(&mut d, api, "s", &bulk, capi::Cfg::Values(&cfg), &format!("{SAMPLE_RATE:.1}f"))
-        .unwrap_or_else(|e| format!("/* {} */ -1", e.0));
+    let init = capi::init(&mut d, api, "s", &bulk, &cfg, &format!("{SAMPLE_RATE:.1}f"));
     let _ = writeln!(d, "  if ({init} != 0) return {};", c::API_ERROR_EXIT);
     let _ = writeln!(d, "  for (uint32_t b = 0; b < {}; b++) {{", FRAMES / BLOCK);
     let _ = writeln!(d, "    onsa_conformance_at = (int)b;");
@@ -560,7 +559,7 @@ fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
             None => format!("onsa_conformance_no_signal_{}", a.c_name),
         })
     };
-    let process = capi::process(api, "s", "&p", &io, &BLOCK.to_string());
+    let process = capi::process(api, "s", "&p", None, &io, &BLOCK.to_string());
     let _ = writeln!(d, "    if ({process} != 0) return {};", c::API_ERROR_EXIT);
     let _ = writeln!(d, "  }}");
     for (o, s) in shape.outputs.iter().enumerate() {

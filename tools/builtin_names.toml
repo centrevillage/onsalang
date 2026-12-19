@@ -240,6 +240,7 @@
 "NAN" = { count = 1, note = "C の <math.h> のマクロ名（生成する C の字面）" }
 
 [same_spelling."crates/onsa_backend_c/src/export.rs"]
+"frames" = { count = 1, note = "生成する C の process から内部に渡すフレーム数の引数名（§14.2）" }
 "input" = { count = 1, note = "生成する C の process の入力引数の名前（§14.2）" }
 "output" = { count = 1, note = "生成する C の process の出力引数の名前（§14.2）" }
 "params" = { count = 1, note = "生成する C の process から内部に渡す引数の名前（§14.2）" }
@@ -259,6 +260,9 @@
 
 [same_spelling."crates/onsa_core/src/ir.rs"]
 "panic" = { count = 1, note = "onsa test --json の failure の kind の値（§18.1、S-554。組込みの関数の呼び出しの判定ではない）" }
+
+[same_spelling."crates/onsa_core/src/lower/flow/mod.rs"]
+"pos" = { count = 1, note = "C の公開型 <p>_out_event の位置の欄（§14.2）" }
 
 [same_spelling."crates/onsa_core/src/verify/types.rs"]
 "block" = { count = 1, note = "検証器のメッセージの文脈の名前（クロックの block と同じ綴り）" }
@@ -296,6 +300,9 @@
 "f32" = { count = 1, note = "Rust の型名（数値リテラルの型の接尾辞の閉じた一覧、§18.1、S-62）" }
 "u32" = { count = 1, note = "Rust の型名（数値リテラルの型の接尾辞の閉じた一覧、§18.1、S-62）" }
 
+[same_spelling."crates/onsa_tests/src/capi.rs"]
+"events" = { count = 1, note = "生成する C のホストの入力列の変数名（§14.2）" }
+
 [same_spelling."crates/onsa_tests/src/conformance.rs"]
 "mem" = { count = 1, note = "生成する driver の C の変数名（状態の記憶域）" }
 
@@ -307,6 +314,7 @@
 
 [same_spelling."crates/onsa_tests/src/host/mod.rs"]
 "cfg" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）: null の値" }
+"events" = { count = 1, note = "[[test.host]] の入力列の欄の名前（W10-07）" }
 "fill" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
 "frames" = { count = 2, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
 "init" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）: call の値" }
@@ -318,6 +326,7 @@
 "sample_rate" = { count = 2, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
 
 [same_spelling."crates/onsa_tests/src/host/plan.rs"]
+"event" = { count = 1, note = "イベント値の型を示すエラーメッセージの語（W10-07）" }
 "fill" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
 "input" = { count = 3, note = "[[test.host]] の欄の名前（K-14、W1-11）と、place の中のキー（W2-08）" }
 "output" = { count = 3, note = "[[test.host]] の欄の名前（K-14、W1-11）と、place の中のキー（W2-08）と、出力を指すメッセージの語" }

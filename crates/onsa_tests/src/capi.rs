@@ -13,20 +13,12 @@
 //! ```text
 //! int  <p>_init(<p>* s, void* bulk, [const <p>_config* cfg,] float sample_rate);
 //! void <p>_reset(<p>* s);
-//! int  <p>_process(<p>* s, [const <p>_params* params,] [input,] output, uint32_t frames);
+//! int  <p>_process(<p>* s, [const <p>_params* params,] [events, events_len,] [input,] output, uint32_t frames);
 //! int  <f>(<args>, [T* out]);
 //! ```
 
 use onsa_backend_c::{ApiField, FlowApi, FnApi, IoArg, IoShape};
 use onsa_core::export::{ApiName::*, FnCArg, name};
-
-/// The `init` inputs of an `init` call.
-pub enum Cfg<'a> {
-    /// The C expression of each input ([`FlowApi::config_fields`]).
-    Values(&'a dyn Fn(&ApiField) -> String),
-    /// A request for NULL on a flow with no `cfg` argument (unsupported).
-    Null,
-}
 
 /// What this version of the API cannot express: a failure of the run that
 /// waits for the work that changes the API (not an error of the case).
@@ -67,21 +59,17 @@ pub fn init(
     api: &FlowApi,
     s: &str,
     bulk: &str,
-    cfg: Cfg<'_>,
+    value: &dyn Fn(&ApiField) -> String,
     sample_rate: &str,
-) -> Result<String, Unsupported> {
+) -> String {
     let mut args = vec![s.to_string(), bulk.to_string()];
-    match (&api.config_fields, cfg) {
-        (Some(fields), Cfg::Values(value)) => {
-            let values: Vec<_> = fields.iter().map(|f| format!(".{} = {}", f.c_name, value(f))).collect();
-            out.push_str(&format!("  {} cfg = {{ {} }};\n", name(&api.symbol, Config), values.join(", ")));
-            args.push("&cfg".into());
-        }
-        (None, Cfg::Values(_)) => {}
-        (_, Cfg::Null) => return Err(Unsupported("a flow without `init` inputs has no `cfg` pointer".into())),
+    if let Some(fields) = &api.config_fields {
+        let values: Vec<_> = fields.iter().map(|f| format!(".{} = {}", f.c_name, value(f))).collect();
+        out.push_str(&format!("  {} cfg = {{ {} }};\n", name(&api.symbol, Config), values.join(", ")));
+        args.push("&cfg".into());
     }
     args.push(sample_rate.to_string());
-    Ok(format!("{}({})", name(&api.symbol, Init), args.join(", ")))
+    format!("{}({})", name(&api.symbol, Init), args.join(", "))
 }
 
 /// The statement of a `reset` call (spec §14.2: `void`, S-198).
@@ -93,10 +81,21 @@ pub fn reset(api: &FlowApi, s: &str) -> String {
 /// C expression of each `sample` input and output ([`FlowApi::process_args`]):
 /// a pointer (`const T*` / `T*`), an array of channel pointers for `[Span[T]; N]`,
 /// or `None` to pass NULL for the whole input or output (S-204).
-pub fn process(api: &FlowApi, s: &str, params: &str, io: &dyn Fn(&IoArg) -> Option<String>, frames: &str) -> String {
+pub fn process(
+    api: &FlowApi,
+    s: &str,
+    params: &str,
+    events_len: Option<usize>,
+    io: &dyn Fn(&IoArg) -> Option<String>,
+    frames: &str,
+) -> String {
     let mut args = vec![s.to_string()];
     if api.params_fields.is_some() {
         args.push(params.to_string());
+    }
+    if let Some(n) = events_len {
+        args.push(if n == 0 { "NULL".into() } else { "events".into() });
+        args.push(format!("{n}u"));
     }
     let argument = |shape: &IoShape| {
         let (c_type, fields) = match shape {
@@ -116,8 +115,11 @@ pub fn process(api: &FlowApi, s: &str, params: &str, io: &dyn Fn(&IoArg) -> Opti
         Some(format!("&({c_type}){{ {} }}", values.join(", ")))
     };
     let process = &api.process_args;
-    for shape in process.input.iter().chain([&process.output]) {
+    for shape in process.input.iter().chain(&process.output) {
         args.push(argument(shape).unwrap_or_else(|| "NULL".into()));
+    }
+    if process.output.is_none() {
+        args.push("&events_out".into());
     }
     args.push(frames.to_string());
     format!("{}({})", name(&api.symbol, Process), args.join(", "))

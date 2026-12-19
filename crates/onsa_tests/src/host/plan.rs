@@ -96,8 +96,8 @@ impl StepPlan {
 #[derive(Debug, Clone)]
 pub enum Op {
     Init {
-        /// In [`FlowApi::config_fields`] order; `None`: a NULL `cfg`.
-        config: Option<Vec<Val>>,
+        /// In [`FlowApi::config_fields`] order.
+        config: Vec<Val>,
         null_bulk: bool,
         sample_rate: f32,
         status: i32,
@@ -106,6 +106,8 @@ pub enum Op {
         /// In [`FlowApi::params_fields`] order.
         params: Vec<Val>,
         frames: u32,
+        events: Option<Vec<EventIn>>,
+        events_out: Option<EventList>,
         /// `None`: NULL.
         inputs: Option<Vec<SigIn>>,
         /// `None`: NULL.
@@ -122,6 +124,20 @@ pub enum Op {
         /// The result compared (status 0).
         result: Option<Value>,
     },
+}
+
+#[derive(Debug, Clone)]
+pub struct EventIn {
+    pub pos: u32,
+    pub input: String,
+    pub value: Option<(Scalar, Value)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EventList {
+    pub cap: u32,
+    pub scalar: Option<Scalar>,
+    pub expected: Vec<(u32, Option<Value>)>,
 }
 
 /// A scalar of the API with its value.
@@ -184,6 +200,7 @@ pub fn region_len(inputs: &[SigIn], outputs: &[SigOut], frames: u32) -> usize {
 pub fn record_len(op: &Op) -> usize {
     match op {
         Op::Init { .. } => 4,
+        Op::Process { events_out: Some(o), .. } => 8 + o.expected.len() * (4 + o.scalar.map_or(0, Scalar::size)),
         Op::Process { frames, outputs, .. } => 4 + outputs.iter().flatten().map(|o| o.byte_len(*frames)).sum::<usize>(),
         Op::Reset => 4,
         Op::Fn { ret, .. } => 4 + ret.as_ref().map_or(0, |(s, _)| s.size()),
@@ -216,6 +233,8 @@ struct FlowTypes {
     params: Vec<(String, Scalar)>,
     inputs: Vec<(String, Scalar, Option<u32>)>,
     outputs: Vec<(String, Scalar, Option<u32>)>,
+    events: Vec<(String, Option<Scalar>)>,
+    event_out: Option<(Option<Scalar>, u32)>,
     /// The output is a struct (spec §11.6: `Out`, written as a table by field).
     out_struct: bool,
     /// The flow has `process_inplace` (spec §11.6: its inputs and outputs pair up, as the compiler decides).
@@ -253,15 +272,22 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
             Ok((n.clone(), scalar_of(m, e, &format!("the `sample` input `{n}`"))?, planar))
         })
         .collect::<Result<_, String>>()?;
+    let event_type = |t| (t != Types::UNIT).then(|| scalar_of(m, t, "event")).transpose();
+    let events = onsa_core::export::event_inputs(m, &meta.fns)
+        .iter()
+        .map(|(n, t)| Ok((n.clone(), event_type(*t)?)))
+        .collect::<Result<_, String>>()?;
+    let event_out = meta.fns.c_output.map(|o| event_type(o.value).map(|s| (s, o.per_frame))).transpose()?;
     let outputs = meta
         .outputs
         .iter()
+        .filter(|_| event_out.is_none())
         .map(|&(ref n, t, p)| Ok((n.clone(), scalar_of(m, t, &format!("the output `{n}`"))?, p)))
         .collect::<Result<_, String>>()?;
     let out_struct = matches!(m.tys.kind(m.fn_(meta.fns.tick).ret), TyKind::Struct(_));
     let inplace = meta.fns.process_inplace.is_some();
     let (bulk_size, _) = onsa_core::target::bulk_size_align(m, m.fn_(meta.fns.init).ret);
-    Ok(FlowTypes { bulk_size, config, params, inputs, outputs, out_struct, inplace })
+    Ok(FlowTypes { bulk_size, config, params, inputs, outputs, events, event_out, out_struct, inplace })
 }
 
 /// Type the sequence `s` against the build `out`.
@@ -361,13 +387,12 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
             if st.is_null(NullArg::Bulk) && t.bulk_size != 0 {
                 return Err("NULL `bulk` requires `BULK_SIZE` of zero (spec §14.2)".into());
             }
-            let config = match &st.config {
-                None if api.config_fields.is_some() => return Err("required `cfg` cannot be NULL (spec §14.2)".into()),
-                Some(c) => {
-                    Some(table_values(c, "config", &t.config, api.config_fields.as_deref().unwrap_or_default())?)
-                }
-                None => None,
-            };
+            let config = table_values(
+                st.config.as_ref().ok_or("missing config")?,
+                "config",
+                &t.config,
+                api.config_fields.as_deref().unwrap_or_default(),
+            )?;
             let sr = st.sample_rate.as_ref().ok_or("no `sample_rate`")?;
             let sample_rate = match scalar_value(sr, Scalar::F32).map_err(|e| format!("`sample_rate`: {e}"))? {
                 Value::F32(x) => x,
@@ -396,7 +421,9 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
                 }
                 Some(ins)
             };
-            let outputs = if st.is_null(NullArg::Output) {
+            let events = event_inputs(st, t, frames)?;
+            let events_out = event_output(st, t, frames, events.as_ref().map_or(0, Vec::len))?;
+            let outputs = if events_out.is_some() || st.is_null(NullArg::Output) {
                 None
             } else {
                 let mut outs = outputs(st, api, t, frames)?;
@@ -405,11 +432,71 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
                 }
                 Some(outs)
             };
-            Op::Process { params, frames, inputs, outputs, status: status(st)? }
+            Op::Process { params, frames, inputs, outputs, events, events_out, status: status(st)? }
         }
         Call::Reset => Op::Reset,
         Call::Fn => return Err("`call = \"fn\"` in a sequence of `flow`".into()),
     })
+}
+
+fn position(row: &[toml::Value], frames: u32) -> Result<u32, String> {
+    row.first()
+        .and_then(|p| p.as_integer())
+        .and_then(|p| u32::try_from(p).ok())
+        .filter(|&p| p < frames)
+        .ok_or_else(|| format!("event position must be in 0..{frames}"))
+}
+
+fn event_value(fields: &[toml::Value], ty: Option<Scalar>) -> Result<Option<Value>, String> {
+    match (fields, ty) {
+        ([], None) => Ok(None),
+        ([x], Some(s)) => scalar_value(x, s).map(Some),
+        _ => Err("wrong number of fields in event".into()),
+    }
+}
+
+fn event_inputs(st: &Step, t: &FlowTypes, frames: u32) -> Result<Option<Vec<EventIn>>, String> {
+    if t.events.is_empty() {
+        return if st.events.is_some() { Err("flow has no event input".into()) } else { Ok(None) };
+    }
+    let mut list = Vec::new();
+    let mut last = 0;
+    for row in st.events.iter().flatten() {
+        let pos = position(row, frames)?;
+        if pos < last {
+            return Err("events must have nondecreasing positions".into());
+        }
+        last = pos;
+        let input = row.get(1).and_then(|v| v.as_str()).ok_or("event needs an input name")?;
+        let (_, ty) =
+            t.events.iter().find(|(n, _)| n == input).ok_or_else(|| format!("unknown event input {input}"))?;
+        let value = ty.zip(event_value(&row[2..], *ty)?);
+        list.push(EventIn { pos, input: input.into(), value });
+    }
+    Ok(Some(list))
+}
+
+fn event_output(st: &Step, t: &FlowTypes, frames: u32, len: usize) -> Result<Option<EventList>, String> {
+    let Some((scalar, a)) = t.event_out else {
+        if st.events_out.is_some() || st.cap.is_some() {
+            return Err("flow has no event output".into());
+        }
+        return Ok(None);
+    };
+    let rows = st.events_out.as_ref().ok_or("event output requires events_out")?;
+    let bound = u32::try_from(a as u64 * frames as u64 + len as u64).map_err(|_| "capacity exceeds U32")?;
+    let cap = st.cap.unwrap_or(bound);
+    if cap < bound {
+        return Err(format!("cap must be at least {bound}"));
+    }
+    if rows.len() > bound as usize || (st.status != Some(0) && !rows.is_empty()) {
+        return Err("too many expected events for this call".into());
+    }
+    let mut expected = Vec::new();
+    for row in rows {
+        expected.push((position(row, frames)?, event_value(&row[1..], scalar)?));
+    }
+    Ok(Some(EventList { cap, scalar, expected }))
 }
 
 /// The C type the backend recorded for the input or output `name`.
@@ -741,14 +828,19 @@ pub fn input_bytes(p: &SeqPlan, steps: usize) -> Vec<u8> {
     for st in p.steps.iter().take(steps) {
         match &st.op {
             Op::Init { config, sample_rate, .. } => {
-                for v in config.iter().flatten() {
+                for v in config {
                     v.scalar.bytes(&v.value, &mut b);
                 }
                 b.extend(sample_rate.to_le_bytes());
             }
-            Op::Process { params, frames, inputs, outputs, .. } => {
+            Op::Process { params, frames, inputs, outputs, events, .. } => {
                 for v in params {
                     v.scalar.bytes(&v.value, &mut b);
+                }
+                for e in events.iter().flatten() {
+                    if let Some((s, v)) = &e.value {
+                        s.bytes(v, &mut b);
+                    }
                 }
                 // The outputs' contents, then the inputs: where `place` overlaps them, the input holds its values.
                 for o in outputs.iter().flatten() {

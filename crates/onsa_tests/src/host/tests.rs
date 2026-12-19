@@ -490,13 +490,6 @@ fn the_runner_runs_and_compares() {
         "{ call = \"init\", null = [\"cfg\"], sample_rate = 48000.0, status = 0 }",
         1,
     );
-    // W1-11/b `un1`: a step the C API cannot express after a wrong value: both are reported
-    let mid = GOOD.replacen("output = [2.0, -1.0, 0.5]", "output = [2.0, -1.0, 0.75]", 1).replacen(
-        "null = [\"input\", \"output\"], status = 0 },\n",
-        "null = [\"input\", \"output\"], status = 0 },\n\
-             //   { call = \"init\", null = [\"cfg\"], sample_rate = 8.0, status = 0 },\n//   { call = \"reset\" },\n",
-        1,
-    );
     let trap = case(GOOD).replace("panic = \"poison\"", "panic = \"trap\"");
     let halt = case(GOOD).replace("panic = \"poison\"", "panic = \"halt\"");
     let no_target = case(&GOOD.replace("target = \"t\"", "target = \"u\""));
@@ -520,7 +513,6 @@ fn the_runner_runs_and_compares() {
             ("tests/wrong_status/m.onsa", &case(&wrong_status)),
             ("tests/wrong_result/m.onsa", &case(&wrong_result)),
             ("tests/null_cfg/m.onsa", &case(&null_cfg)),
-            ("tests/mid/m.onsa", &case(&mid)),
             ("tests/trap/m.onsa", &trap),
             ("tests/halt/m.onsa", &halt),
             ("tests/no_target/m.onsa", &no_target),
@@ -561,12 +553,7 @@ fn the_runner_runs_and_compares() {
     );
     has("tests/wrong_status/m.onsa", "step 2 (fn, line 36): status: expected 0, got 1");
     has("tests/wrong_result/m.onsa", "step 1 (fn, line 35): result: expected 4, got 3");
-    has("tests/null_cfg/m.onsa", "step 1 (init, line 24): this version's C API cannot express it");
-    let mid = failures(&r, "tests/mid/m.onsa");
-    let m = mid.iter().find(|x| x.contains("host \"scale\"")).unwrap_or_else(|| panic!("{mid:#?}"));
-    assert!(m.contains("step 2 (process, line 25): output `out` frame 2: expected 0.75"), "{m}");
-    assert!(m.contains("step 5 (init, line 28): this version's C API cannot express it"), "{m}");
-    assert!(m.contains("step 6 did not run"), "{m}");
+    has("tests/null_cfg/m.onsa", "NULL cfg is not a valid init argument");
     has("tests/trap/m.onsa", "`panic = \"trap\"` never returns from a panic");
     has("tests/halt/m.onsa", "`panic = \"halt\"` never returns from a panic");
     has("tests/no_target/m.onsa", "`target = \"u\"` is not a target of the case");
@@ -803,7 +790,7 @@ fn the_records_are_the_headers() {
         let init = format!("int  {sym}_init({sym}* s, void* bulk, {init_args}float sample_rate);");
         let mut io = String::new();
         let args = &api.process_args;
-        for shape in args.input.iter().chain([&args.output]) {
+        for shape in args.input.iter().chain(&args.output) {
             use onsa_backend_c::IoShape;
             let first = &shape.signals()[0];
             let (name, qualifier) = if first.output { ("output", "") } else { ("input", "const ") };
