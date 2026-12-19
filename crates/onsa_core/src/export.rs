@@ -1,7 +1,7 @@
 //! Exports of the package (§14.2), before and after target placement.
 
 use crate::params::BlockMeta;
-use crate::{CTy, DefId, FixedField, FnId, Mode, Module, ParamInfo, TyKind, TypeId, Types};
+use crate::{CTy, ConstId, DefId, FixedField, FnId, Mode, Module, ParamInfo, TyKind, TypeId, Types};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{Analysis, def::FlowTy};
@@ -49,8 +49,16 @@ pub struct FlowExport {
     pub events: Vec<(String, CTy)>,
     pub event_out: Option<crate::lower::flow::EventOutput>,
     pub marks: Marks,
+    pub latency: Option<LatencyExport>,
     /// The bulk type and the index of its pointer in the fast state.
     pub bulk: Option<(TypeId, usize)>,
+}
+
+#[derive(Debug)]
+pub struct LatencyExport {
+    pub field: usize,
+    pub samples: Option<ConstId>,
+    pub seconds: Option<ConstId>,
 }
 
 impl FlowExport {
@@ -391,6 +399,11 @@ fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExp
         let i = fields.iter().position(|f| f.fixed == Some(role));
         i.unwrap_or_else(|| bug(Some(at), format!("flow state without {role:?}")))
     };
+    let latency = meta.latency.map(|l| LatencyExport {
+        field: mark(FixedField::Latency),
+        samples: l.samples.map(|d| m.const_ids[&d]),
+        seconds: l.seconds.map(|d| m.const_ids[&d]),
+    });
     let marks = Marks { poisoned: mark(FixedField::Poisoned), initialized: mark(FixedField::Initialized) };
     let params = meta
         .params
@@ -435,7 +448,7 @@ fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExp
     let output = event_out.is_none().then(|| arg(output, meta.out_is_struct.then_some(output.ty), signals));
     let init = meta.init.clone();
     let bulk = m.bulk_of(m.fn_(meta.fns.init).ret).map(|b| (b.id, mark(FixedField::Bulk)));
-    FlowExport { def, at, flow, names, init, params, input, output, events, event_out, marks, bulk }
+    FlowExport { def, at, flow, names, init, params, input, output, events, event_out, marks, latency, bulk }
 }
 
 /// Target `panic` setting (spec §9.2).

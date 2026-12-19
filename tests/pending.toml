@@ -181,20 +181,6 @@ note = "核から extern への到達。§20 は第 1 期を核（§13.2）に�
 # --- W4-03 U2a/t: 木と収集と use の規則（tests/spec/packages/use_*、module_*、tests/spec/module/use_binding_*。2026-10-24）。
 # --- W4-03 U3b2: 名前の段の E0200 と生成項目の事例のうち、後の単位・作業の機能で通るもの（2026-10-25）。
 # --- W4-03 U5b/t: prelude の trait の名前を境界に書く形のうち、境界の意味を入れる作業で通るもの（2026-10-26）。
-[[pending]]
-kind = "fix-contract"
-target = "tests/spec/fixes/e0320_uses_latency_value.onsa:18:7 E0320 fix1"
-reasons = ["S-82", "R-87"]
-until = "W10-08"
-note = "E0320 の候補が宣言だけを改名し、使用箇所に E0302 などが残る（S-82、R-87 (5)。W4-04 U9）"
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/fixes/e0320_uses_latency_value.onsa"
-reasons = ["S-82"]
-until = "W10-08"
-note = "@latency が無い属性の E0005（W10-08）"
-
 # --- W4-05 U4a/t: 整形性の段。項目は U4a で外し、S-217 の 1 件は W4-07 で外した。
 
 # --- W4-05 U4b/t: `impl Drop` の型の `const`（S-755）。W5-04 で外す（2026-10-29）。
@@ -212,10 +198,3 @@ note = "@latency が無い属性の E0005（W10-08）"
 # --- W5-10 U2a: 関数自身の `::[…]` の事例のうち、後の作業を待つもの（2026-11-10）
 # --- W5-24 U6a: const 引数と型の引数の中の `X::[…]`・`X[a, b]`、入れ子、他言語の数の形の事例と、W5-16 U1d の控えの事例（2026-11-11）
 # --- W5-12 U3a: FixedStr の Span[U8] の引数とパターンの事例のうち、この作業の後も落ちるもの（2026-11-11）
-
-[[pending]]
-kind = "test-case"
-target = "tests/spec/negative/init_exit_latency_values.onsa"
-reasons = ["S-890"]
-until = "W10-08"
-note = "W9-03 U3: `@latency` の項の初期化式の関数の無い `return`・`?` の E0002（S-890）。今は `@latency` が無い属性の E0005。W10-08 が属性を入れる"

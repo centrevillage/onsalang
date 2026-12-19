@@ -75,7 +75,11 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
         }
         s.push_str("};\n");
     }
-    let _ = writeln!(s, "uint32_t {}(const {}* s) {{ (void)s; return 0; }}", e.name(Latency), e.name(State));
+    let body = match &e.latency {
+        Some(l) => format!("return s->{};", cx.names.member(cx.m.flows[e.flow].fns.state, l.field)),
+        None => "(void)s; return 0;".into(),
+    };
+    let _ = writeln!(s, "uint32_t {}(const {}* s) {{ {body} }}", e.name(Latency), e.name(State));
     let table = e.name(ParamInfo);
     let index = e.name(ParamIndex);
     let count = parameters(e).count();

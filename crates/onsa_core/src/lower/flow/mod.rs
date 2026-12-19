@@ -265,6 +265,7 @@ pub struct FlowMeta {
     pub out_is_struct: bool,
     /// `block` inputs with their metadata, in input order.
     pub params: Vec<BlockParam>,
+    pub latency: Option<onsa_sema::def::LatencyMeta>,
     /// `Sig` inputs: name and value type.
     pub sig_inputs: Vec<SigInput>,
     /// Outputs: name, element type, planar channel count (§11.6).
@@ -655,6 +656,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: DefId, fd: FlowDef, span: Span) ->
         process_views,
         out_is_struct: shape.out_is_struct,
         params,
+        latency: shape.flow.latency,
         sig_inputs,
         outputs: shape.outputs,
         name_span: a.def(flow).name_span,

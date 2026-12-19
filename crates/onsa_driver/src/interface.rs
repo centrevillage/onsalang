@@ -1,5 +1,5 @@
 //! `onsa interface` (T3-11; spec §18.2): the signatures of a package, of the
-//! items and members of `pub` and of no word (not `priv`, S-660), each type's kind (§4.6) and size (§12.1), `@param` and `@host` metadata (§11.7) and
+//! items and members of `pub` and of no word (not `priv`, S-660), each type's kind (§4.6) and size (§12.1), `@latency`, `@param` and `@host` metadata (§11.6–7) and
 //! the generated API of every flow in the form of §11.6. The data lives in
 //! [`Interface`]; `render_text` / `render_json` print it, so the LSP and the
 //! web API can reuse it.
@@ -225,7 +225,18 @@ pub struct VariantIface {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct LatencyIface {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub samples: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct FlowIface {
+    // SPEC-GAP(S-1415): an object containing only the written terms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latency: Option<LatencyIface>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub doc: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -764,7 +775,22 @@ impl Builder<'_> {
             };
             members.push(item);
         }
+        let latency = f.latency.map(|l| {
+            let m = self.values.expect("bound latency roots");
+            let term = |d| onsa_core::params::attr_literal(m, m.const_ids[&d]);
+            LatencyIface {
+                samples: l.samples.map(|d| {
+                    let onsa_core::Lit::Int(n) = term(d) else { unreachable!() };
+                    n as u32
+                }),
+                seconds: l.seconds.map(|d| {
+                    let onsa_core::Lit::F32(t) = term(d) else { unreachable!() };
+                    onsa_syntax::float_shown(t.into(), onsa_syntax::FloatWidth::F32)
+                }),
+            }
+        });
         Item::Flow(FlowIface {
+            latency,
             doc: self.item_doc(def),
             export: def.export.is_some(),
             name: def.name.clone(),
@@ -889,7 +915,7 @@ fn interface_of(
     // lowering E0200. A missing layout alone does not stop the interface.
     if core.is_none()
         && a.defs.iter().enumerate().any(|(i, d)| {
-            matches!(&d.kind, DefKind::Const(c) if c.is_param_number())
+            matches!(&d.kind, DefKind::Const(c) if c.is_attr_number())
                 && a.modules.is_own(d.module)
                 && values.is_none_or(|m| !m.const_ids.contains_key(&DefId(i as u32)))
         })
@@ -1068,6 +1094,17 @@ fn render_item(item: &Item, out: &mut String, indent: &str) {
         }
         Item::Flow(f) => {
             render_doc(&f.doc, out, indent);
+            if let Some(l) = &f.latency {
+                let mut terms = Vec::new();
+                if let Some(n) = l.samples {
+                    terms.push(format!("samples: {n}"));
+                }
+                if let Some(t) = l.seconds {
+                    let t = onsa_syntax::show_float(t, onsa_syntax::FloatWidth::F32);
+                    terms.push(format!("seconds: {t}"));
+                }
+                let _ = writeln!(out, "{indent}@latency({})", terms.join(", "));
+            }
             render_export(f.export, out, indent);
             let v = if f.vis.is_empty() { String::new() } else { format!("{} ", f.vis) };
             let _ = writeln!(out, "{indent}{v}flow {}(", f.name);

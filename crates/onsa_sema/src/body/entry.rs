@@ -69,7 +69,8 @@ impl<'a> Checker<'a> {
             self.diag(d);
             return;
         }
-        if let Some(crate::def::AttrValue::Param(_)) = of_attr {
+        // SPEC-GAP(S-1415): the same numeric literal fixes for both attributes.
+        if of_attr.is_some() {
             self.literal_fix = crate::sig::param::candidate(self.ast, value, self.a.types.get(ty));
         }
         self.frames.push(Frame { ret: ty, fn_: false, loop_depth: 0, par: false, exits: false });

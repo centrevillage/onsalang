@@ -1,0 +1,53 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§6.6", "§15.1", "§18.1"]
+
+// W10-08 U2/t, S-576, S-588 (§11.6: the value is written by the rule of a const initializer, "型の合わない値は E0401、評価の panic は E0419", samples U32 and seconds F32, no implicit conversion, §3.3).
+// An init input and sample_rate() are not seen by a const initializer (§11.6 "init の入力に依る遅れは書けない", §11.4): E0302. The call .latency(…) is not in the namespace of a flow that has the attribute (§6.5): E0302.
+
+const ZERO: U32 = 0
+
+const SECS: F32 = 0.5
+
+fn inc(a: U32) -> U32 {
+  a + 1
+}
+
+fn div(a: U32, b: U32) -> U32 {
+  a / b
+}
+
+@latency(samples: 1.5)                               //~ E0401
+pub flow samples_float(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: SECS)                              //~ E0401
+pub flow samples_f32_const(x: F32 at sample) -> F32 at sample { x }
+
+@latency(seconds: 1)                                 //~ E0401
+pub flow seconds_integer(x: F32 at sample) -> F32 at sample { x }
+
+@latency(seconds: true)                              //~ E0401
+pub flow seconds_bool(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: inc(4294967295))                   //~ E0419
+pub flow samples_overflow(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: div(1, ZERO))                      //~ E0419
+pub flow samples_divides_by_zero(x: F32 at sample) -> F32 at sample { x }
+
+@latency(seconds: F32.round_from(div(1, ZERO)))      //~ E0419
+pub flow seconds_divides_by_zero(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: k)                                 //~ E0302
+pub flow init_input_name(x: F32 at sample, k: U32 at init) -> F32 at sample { x }
+
+@latency(seconds: sample_rate() * 0.001)             //~ E0302
+pub flow reads_the_sample_rate(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: 8)
+pub flow has_a_latency(x: F32 at sample) -> F32 at sample { x }
+
+pub fn calls_latency() -> I32 {
+  let _ = has_a_latency.latency(48000.0)             //~ E0302
+  1
+}

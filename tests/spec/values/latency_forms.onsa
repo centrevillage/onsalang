@@ -1,0 +1,52 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§6.5", "§6.6", "§11.7"]
+
+// W10-08 U2/t, S-576, S-588 (§11.6: one or both terms in any order, 0.0 too, a value of the const initializer rule: a name, an associated constant, a call (generic, with a closure); §6.5: @latency goes with
+// @export, @fp and the inputs with @param and @host, in either order). No diagnostic. The note attr_twice_boundary_latency_host.onsa is three_attributes.
+
+const BASE: U32 = 60
+
+const HALF: F32 = 0.5
+
+pub struct Taps {
+  a: U32,
+}
+
+impl Taps {
+  pub const LOOK: U32 = 32
+  pub const SECONDS: F32 = 0.25
+}
+
+fn twice(n: U32) -> U32 {
+  n * 2
+}
+
+fn keep[T: AnyNum](a: T) -> T {
+  a
+}
+
+@latency(samples: 64)
+pub flow samples_only(x: F32 at sample) -> F32 at sample { x }
+
+@latency(seconds: 0.5, samples: 8)
+pub flow the_other_order(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: BASE + Taps.LOOK + twice(2), seconds: HALF * Taps.SECONDS)
+pub flow constants_and_calls(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: keep((fn(n: U32) -> U32 { n + 1 }).(7)), seconds: keep(0.5))
+pub flow generic_and_closure(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: 64, seconds: 0.0)
+@export
+@fp(relaxed)
+pub flow three_attributes(
+  x: F32 at sample,
+  @host(tempo)
+  bpm: F64 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}

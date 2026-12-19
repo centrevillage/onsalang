@@ -36,6 +36,8 @@ pub enum FixedField {
     Tick,
     /// The upper word of the time (§11.4, §12.4, S-1211).
     TickHi,
+    // SPEC-GAP(S-1415): the hidden field `_latency` (§12.4).
+    Latency,
     Poisoned,
     Initialized,
     /// The pointer to the bulk region (§12.4).
@@ -48,6 +50,7 @@ impl FixedField {
             FixedField::SampleRate => "_sample_rate",
             FixedField::Tick => "_tick",
             FixedField::TickHi => "_tick_hi",
+            FixedField::Latency => "_latency",
             FixedField::Poisoned => "_poisoned",
             FixedField::Initialized => "_initialized",
             FixedField::Bulk => "_bulk",

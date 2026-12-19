@@ -286,6 +286,7 @@ pub enum ConstKind {
     Declaration,
     FieldDefault,
     Param,
+    Latency,
     /// A flow expression at the constant clock (§11.3).
     Clock,
 }

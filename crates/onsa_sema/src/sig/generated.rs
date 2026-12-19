@@ -1,4 +1,4 @@
-//! The items a flow generates (§11.6) and `@param` / `@host` (§11.7), the stage after
+//! The items a flow generates (§11.6) including `@latency`, and `@param` / `@host` (§11.7), the stage after
 //! the signatures: what they read of the types is lowered by then.
 
 use super::*;
@@ -498,6 +498,9 @@ impl<'p> Sema<'p> {
             let Some((cx, f)) = cx.as_ref().and_then(|cx| Some((cx, flow_decl(cx, self.a.def(h.flow).item?)?))) else {
                 onsa_diag::internal::bug(Some(self.a.def(h.flow).name_span), "a flow lowered with no declaration")
             };
+            let item = cx.ast.item(self.a.def(h.flow).item.expect("flow declaration"));
+            let latency = Attr::find(&item.attrs, onsa_syntax::attrs::LATENCY)
+                .and_then(|attr| self.lower_latency_attr(cx, h.flow, attr));
             self.fill_event_constructors(h.flow);
             self.check_exported_fields(h.flow, h.out);
             // What the loops do not see: a port whose clock or type is in error.
@@ -557,6 +560,7 @@ impl<'p> Sema<'p> {
                 in_error |= self.check_rate_value_type(h.flow, out, span, place) || self.unfit_event(h.flow);
             }
             if let DefKind::Flow(fd) = &mut self.a.defs[h.flow.0 as usize].kind {
+                fd.latency = latency;
                 fd.ports_in_error = in_error;
             }
             if let Some(d) = self.a.def(h.flow).export.and_then(|at| self.a.boundary_gate(h.flow, at)) {

@@ -55,6 +55,7 @@ pub enum FieldOf {
     Let(LocalId),
     Node(NodeId, Part),
     Hoist(HoistId),
+    Latency,
     Poisoned,
     Initialized,
 }
@@ -65,6 +66,7 @@ impl FieldOf {
             Self::SampleRate => Some(FixedField::SampleRate),
             Self::Tick => Some(FixedField::Tick),
             Self::TickHi => Some(FixedField::TickHi),
+            Self::Latency => Some(FixedField::Latency),
             Self::Poisoned => Some(FixedField::Poisoned),
             Self::Initialized => Some(FixedField::Initialized),
             _ => None,
@@ -96,7 +98,7 @@ impl FlowInfo {
         use FieldTy::*;
         Ok(match of {
             FieldOf::SampleRate => F32,
-            FieldOf::Tick | FieldOf::TickHi => U32,
+            FieldOf::Tick | FieldOf::TickHi | FieldOf::Latency => U32,
             FieldOf::Poisoned | FieldOf::Initialized => Bool,
             FieldOf::Input(l) | FieldOf::Let(l) => Value(self.body.locals[l.0 as usize].ty),
             FieldOf::Hoist(h) => {
@@ -174,10 +176,10 @@ impl FlowInfo {
 /// when it takes the upper word of the time (S-1211), the kept inputs in their order, then for each `let` in its
 /// order its kept locals and the fields of its nodes, the fields of the
 /// nodes of the output, the hoisted fields of the `let`s and the output in
-/// their order, `_poisoned` and `_initialized`; and the fields of the
+/// their order, the declared latency if any, `_poisoned` and `_initialized`; and the fields of the
 /// replica of each `par~`: of its `children`, then those hoisted in its
 /// body (S-1140). The names are of [`names`] and [`FixedField`].
-pub(super) fn build(info: &mut FlowInfo) {
+pub(super) fn build(info: &mut FlowInfo, latency: bool) {
     let n = info.nodes.len();
     let mut s = Structs { info, at: vec![None; n], pars: vec![Vec::new(); n] };
     let p = s.info;
@@ -208,6 +210,9 @@ pub(super) fn build(info: &mut FlowInfo) {
     }
     let hoists = p.hoists.iter().enumerate().filter(|(_, x)| !matches!(x.owner, Owner::Par(_)));
     top.extend(hoists.map(|(h, x)| field(FieldOf::Hoist(HoistId(h as u32)), &x.path)));
+    if latency {
+        top.push(fixed(FieldOf::Latency));
+    }
     top.push(fixed(FieldOf::Poisoned));
     top.push(fixed(FieldOf::Initialized));
     let (at, pars) = (s.at, s.pars);
@@ -261,7 +266,12 @@ fn unique(info: &FlowInfo, fields: &[Field]) {
         FieldOf::Node(id, _) => Some(info.node(id).span),
         FieldOf::Input(l) | FieldOf::Let(l) => Some(info.body.locals[l.0 as usize].span),
         FieldOf::Hoist(h) => Some(info.hoist(h).span),
-        FieldOf::SampleRate | FieldOf::Tick | FieldOf::TickHi | FieldOf::Poisoned | FieldOf::Initialized => None,
+        FieldOf::SampleRate
+        | FieldOf::Tick
+        | FieldOf::TickHi
+        | FieldOf::Latency
+        | FieldOf::Poisoned
+        | FieldOf::Initialized => None,
     };
     let mut seen: HashMap<&str, FieldOf> = HashMap::default();
     for f in fields {

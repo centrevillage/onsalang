@@ -218,6 +218,7 @@ impl<'p> Sema<'p> {
             ItemKind::Flow(f) => (
                 &f.name,
                 DefKind::Flow(FlowDef {
+                    latency: None,
                     inputs: Vec::new(),
                     out: at.error,
                     out_clock: crate::clock::Clock::Error,

@@ -32,7 +32,7 @@ mod fns;
 mod types;
 mod unit;
 
-pub(crate) use consts::value_init;
+pub(crate) use consts::{inline_literal, value_init};
 use fns::FnEmitter;
 pub(crate) use fns::GUARDED_SUFFIX;
 pub(crate) use fns::internal;

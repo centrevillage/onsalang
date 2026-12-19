@@ -337,8 +337,12 @@ pub struct ConstDef {
 }
 
 impl ConstDef {
-    pub fn is_param_number(&self) -> bool {
-        matches!(self.of_attr, Some(AttrValue::Param(k)) if k.is_number())
+    pub fn is_attr_number(&self) -> bool {
+        match self.of_attr {
+            Some(AttrValue::Param(k)) => k.is_number(),
+            Some(AttrValue::Latency) => true,
+            None => false,
+        }
     }
 }
 
@@ -346,6 +350,14 @@ impl ConstDef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttrValue {
     Param(ParamKey),
+    Latency,
+}
+
+/// The written terms of `@latency`, each a constant owned by the flow (§11.6).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct LatencyMeta {
+    pub samples: Option<DefId>,
+    pub seconds: Option<DefId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -575,6 +587,7 @@ pub(crate) fn body_out_ty(events: bool, c: Clock, ty: TyId, types: &mut Types, o
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlowDef {
+    pub latency: Option<LatencyMeta>,
     pub inputs: Vec<FlowInput>,
     /// Output value type (its clock is `out_clock`, §11.6).
     pub out: TyId,

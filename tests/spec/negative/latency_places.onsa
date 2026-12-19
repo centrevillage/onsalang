@@ -1,0 +1,47 @@
+// onsa.toml
+// [test]
+// spec = ["§4.5", "§6.5", "§11.6", "§18.1"]
+// fixes = 0
+
+// W10-08 U2/t, S-576, S-588, S-490, S-495 (§6.5: "@latency は flow"; another place, and the same attribute twice at one place (on the second, "引数によらない"), are E0005 with no candidate; the terms are not looked at).
+// One error in each declaration (§18.1). Replaces the note attr_twice_latency.onsa (the same three flows of the twice).
+
+@latency(samples: 1)                                 //~ E0005
+pub fn on_a_fn() -> U32 {
+  1
+}
+
+@latency(samples: 1)                                 //~ E0005
+pub struct OnAStruct {
+  a: U32,
+}
+
+pub flow on_an_input(
+  x: F32 at sample,
+  @latency(samples: 1)                               //~ E0005
+  level: F32 at block,
+) -> F32 at sample {
+  x * level
+}
+
+pub flow on_a_let(x: F32 at sample) -> F32 at sample {
+  @latency(samples: 1)                               //~ E0005
+  let y = x * 0.5
+  y
+}
+
+@latency(samples: 64) @latency(samples: 64) pub flow same_line(x: F32 at sample) -> F32 at sample {   //~ E0005
+  x
+}
+
+@latency(samples: 64)
+@latency(seconds: 0.005)                            //~ E0005
+pub flow other_terms(x: F32 at sample) -> F32 at sample { x }
+
+@export
+@latency(samples: 64)
+@latency(samples: 64)                               //~ E0005
+pub flow exported(x: F32 at sample) -> F32 at sample { x }
+
+@latency(samples: 64, seconds: 0.005)
+pub flow one_attribute_is_fine(x: F32 at sample) -> F32 at sample { x }

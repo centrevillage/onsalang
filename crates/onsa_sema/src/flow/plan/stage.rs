@@ -60,7 +60,7 @@ impl FlowInfo {
                 FieldOf::Node(_, Part::Own | Part::Init | Part::Buf | Part::W) => false,
                 FieldOf::Node(_, Part::On(_) | Part::Count(_) | Part::Ran | Part::Open | Part::Back(_)) => false,
                 FieldOf::SampleRate | FieldOf::Tick | FieldOf::TickHi => false,
-                FieldOf::Poisoned | FieldOf::Initialized => false,
+                FieldOf::Latency | FieldOf::Poisoned | FieldOf::Initialized => false,
             }
     }
 
@@ -69,7 +69,7 @@ impl FlowInfo {
     /// at `init` under conditions: of `block` an input, a `let` and a
     /// hoisted field; a field hoisted to `init` and written under the
     /// conditions on its path or by arms ([`Hoist::written`]); `_ran`,
-    /// which the entry of each tick writes first. That of a write position
+    /// which the entry of each tick writes first, and `_latency`. That of a write position
     /// of a delay ([`Part::W`]) is `Set`.
     pub fn init_by(&self, of: FieldOf) -> FieldInit {
         let block =
@@ -81,7 +81,7 @@ impl FlowInfo {
                 (ClockStage::Init, Written::Guarded | Written::Arm) | (ClockStage::Block, _) => FieldInit::Later,
                 (ClockStage::Event(_) | ClockStage::Tick(_), _) => FieldInit::Set,
             },
-            FieldOf::Node(_, Part::Ran) => FieldInit::Later,
+            FieldOf::Latency | FieldOf::Node(_, Part::Ran) => FieldInit::Later,
             FieldOf::Node(_, Part::Own | Part::Init | Part::Buf | Part::W | Part::Gather { .. } | Part::Deal(_)) => {
                 FieldInit::Set
             }
@@ -279,7 +279,8 @@ pub(super) fn slow_stages(info: &FlowInfo) -> Vec<ClockStage> {
 pub enum FieldInit {
     /// Its value, before it returns (at the top of its body, V-17).
     Set,
-    /// Nothing it need write: the field is written before it is read.
+    /// Nothing it need write: the field is written before it is read,
+    /// or Onsa never reads it (`_latency`, written by C only, §11.6).
     Later,
 }
 

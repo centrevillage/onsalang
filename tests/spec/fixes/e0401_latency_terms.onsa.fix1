@@ -1,0 +1,17 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.7", "§3.3", "§18.1"]
+// fixes = 1
+
+// W10-08 U2/b, S-1415 (g), S-200: the candidate of the E0401 of a term of `@latency` is that of a value of `@param`: the literal of the kind of the type with the same value, when the whole of the value
+// is a number of the other kind. A value with a fraction has none (tests/spec/negative/latency_term_values.onsa).
+
+@latency(seconds: 1.0) //~ E0401
+pub flow whole_seconds(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+@latency(samples: 2) //~ E0401
+pub flow float_samples(x: F32 at sample) -> F32 at sample {
+  x
+}

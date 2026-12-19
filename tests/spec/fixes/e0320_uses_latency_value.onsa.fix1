@@ -1,0 +1,38 @@
+// onsa.toml
+// [test]
+// spec = ["§2.3", "§11.6", "§18.1"]
+// fixes = 1
+// [[test.fix]]
+// at = "18:7"
+// code = "E0320"
+// candidate = 1
+// clean = true
+
+// W4-04 U9, S-82, R-87 (5): the value of a term of `@latency` is a compile-time constant written by
+// the rule of a `const` initializer (§11.6), and it may be the name of a constant. So the name of a
+// constant in `@latency` is a use, and the one candidate of an E0320 on the constant renames the
+// declaration and all three uses below. The file must be clean after applying the candidate
+// (`clean`), including both flows that use the constant in the samples term.
+// See also negative/latency_term_values.onsa for names outside the initializer's scope.
+
+const LOOKAHEAD_SAMPLES: U32 = 64 //~ E0320
+
+const LOOKAHEAD_SECONDS: F32 = 0.001
+
+@latency(samples: LOOKAHEAD_SAMPLES, seconds: LOOKAHEAD_SECONDS)
+pub flow limiter(
+  x: F32 at sample,
+) -> F32 at sample {
+  x * 0.5
+}
+
+@latency(samples: LOOKAHEAD_SAMPLES)
+pub flow limiter_again(
+  x: F32 at sample,
+) -> F32 at sample {
+  x * 0.25
+}
+
+pub fn lookahead() -> U32 {
+  LOOKAHEAD_SAMPLES
+}

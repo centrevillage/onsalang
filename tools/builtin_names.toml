@@ -206,6 +206,7 @@
 "export" = 1
 "fp" = 1
 "host" = 1
+"latency" = 1
 "mem" = 1
 "param" = 1
 "repr" = 1
@@ -245,6 +246,7 @@
 "input" = { count = 1, note = "生成する C の process の入力引数の名前（§14.2）" }
 "output" = { count = 1, note = "生成する C の process の出力引数の名前（§14.2）" }
 "params" = { count = 1, note = "生成する C の process から内部に渡す引数の名前（§14.2）" }
+"sample_rate" = { count = 1, note = "生成する C の init の引数の名前（§14.2。遅れの計算の前に FP の環境に結び付ける）" }
 
 [same_spelling."crates/onsa_backend_c/src/names.rs"]
 "INFINITY" = { count = 1, note = "C の予約された名前の表" }

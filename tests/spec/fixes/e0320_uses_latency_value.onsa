@@ -11,9 +11,9 @@
 // W4-04 U9, S-82, R-87 (5): the value of a term of `@latency` is a compile-time constant written by
 // the rule of a `const` initializer (§11.6), and it may be the name of a constant. So the name of a
 // constant in `@latency` is a use, and the one candidate of an E0320 on the constant renames the
-// declaration and the uses in the two terms and in the body, and the file is clean after it
-// (`clean`). Today `@latency` is the E0005 "there is no attribute" (W10-08), so this case waits
-// for the attribute.
+// declaration and all three uses below. The file must be clean after applying the candidate
+// (`clean`), including both flows that use the constant in the samples term.
+// See also negative/latency_term_values.onsa for names outside the initializer's scope.
 
 const lookahead_samples: U32 = 64 //~ E0320
 

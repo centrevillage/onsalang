@@ -1,5 +1,4 @@
-//! `@param` (§11.7): the metadata of a `block` input, in the stage of the
-//! items flows generate.
+//! Metadata of a flow (`@latency`, §11.6) and its `block` inputs (`@param`, §11.7).
 
 use super::*;
 use onsa_syntax::ast::ExprId;
@@ -83,8 +82,8 @@ pub(crate) fn literal(ast: &Ast, e: ExprId) -> Option<String> {
     }
 }
 
-/// The candidate of the E0401 at the value `e` of `@param` on an input of
-/// the type `ty` (§11.7, S-200): when the whole of `e` is a number literal
+/// The candidate of the E0401 at an attribute value `e` of expected
+/// type `ty` (§11.6–7, S-200): when the whole of `e` is a number literal
 /// (under a prefix `-` and parentheses too, §3.1) of the other kind, the
 /// literal of the kind of `ty` with the same value (`1` → `1.0`, `0x10` →
 /// `16.0`, `2.00` → `2`), and none for a fraction, a value out of the
@@ -138,7 +137,63 @@ fn e0809(span: Span, msg: String) -> Diagnostic {
     Diagnostic::new(Stage::Flow, Code::E0809, span, msg)
 }
 
+/// Check the closed list and keep the keys in source order (§11.6–7).
+fn keyed_args<'a>(
+    attr: &'a Attr,
+    names: &[&str],
+    section: &str,
+    seen: &mut [Option<Span>],
+    errs: &mut Vec<Diagnostic>,
+) -> Vec<(usize, &'a onsa_syntax::ast::Ident, ExprId)> {
+    let name = &attr.name.name;
+    let mut args = Vec::new();
+    for arg in &attr.args {
+        let AttrArg::Named { key, value } = arg else {
+            errs.push(e0809(attr.span, format!("`@{name}` takes `key: value` pairs")));
+            continue;
+        };
+        let Some(k) = names.iter().position(|&n| n == key.name) else {
+            let msg = format!("unknown `@{name}` key `{}`; keys are {} ({section})", key.name, names.join(" "));
+            errs.push(e0809(key.span, msg).with_found(key.name.clone()));
+            continue;
+        };
+        if let Some(first) = seen[k] {
+            let msg = format!("the `@{name}` key `{}` is written twice; a key is written once ({section})", key.name);
+            errs.push(e0809(key.span, msg).with_note(first, "written first here"));
+            continue;
+        }
+        seen[k] = Some(key.span);
+        args.push((k, key, *value));
+    }
+    args
+}
+
 impl<'p> Sema<'p> {
+    pub(super) fn lower_latency_attr(&mut self, cx: &Cx<'p>, flow: DefId, attr: &Attr) -> Option<LatencyMeta> {
+        let names = ["samples", "seconds"];
+        let mut errs = Vec::new();
+        let args = keyed_args(attr, &names, "§11.6", &mut [None; 2], &mut errs);
+        // SPEC-GAP(S-1415): bare and empty declarations both lack a term.
+        if attr.args.is_empty() {
+            errs.push(e0809(attr.span, "`@latency` needs `samples` or `seconds` (§11.6)".into()));
+        }
+        if !errs.is_empty() || self.a.failed.contains_key(&flow) {
+            errs.into_iter().for_each(|d| self.report(flow, d));
+            return None;
+        }
+        let mut meta = LatencyMeta { samples: None, seconds: None };
+        for (k, key, value) in args {
+            let (term, ty) = match k {
+                0 => (&mut meta.samples, Ty::Int(IntKind::U32)),
+                _ => (&mut meta.seconds, Ty::Float(FloatKind::F32)),
+            };
+            let name = format!("__latency_{}", key.name);
+            let ty = self.a.types.intern(ty);
+            *term = Some(self.attr_value_def(cx, flow, name, AttrValue::Latency, value, ty));
+        }
+        Some(meta)
+    }
+
     /// The metadata of the `@param` `attr` of an input of the flow `id`, of
     /// the clock `clock` and of the value type `ty` written at `ty_span`
     /// (§11.7), and its E0809s. An attribute with an E0809 is not read
@@ -166,40 +221,24 @@ impl<'p> Sema<'p> {
         };
         let mut seen: [Option<Span>; KEYS.len()] = [None; KEYS.len()];
         let (mut errs, mut values) = (Vec::new(), Vec::new());
-        for arg in &attr.args {
-            let AttrArg::Named { key, value } = arg else {
-                errs.push(e0809(attr.span, "`@param` takes `key: value` pairs".into()));
-                continue;
-            };
-            let named = |k: &Key| k.key.name() == key.name;
-            let Some(k) = KEYS.iter().position(named) else {
-                let names: Vec<&str> = KEYS.iter().map(|k| k.key.name()).collect();
-                let msg = format!("unknown `@param` key `{}`; keys are {} (§11.7)", key.name, names.join(" "));
-                errs.push(e0809(key.span, msg).with_found(key.name.clone()));
-                continue;
-            };
-            if let Some(first) = seen[k] {
-                let msg = format!("the `@param` key `{}` is written twice; a key is written once (§11.7)", key.name);
-                errs.push(e0809(key.span, msg).with_note(first, "written first here"));
-                continue;
-            }
-            seen[k] = Some(key.span);
+        let names = KEYS.each_ref().map(|k| k.key.name());
+        for (k, key, value) in keyed_args(attr, &names, "§11.7", &mut seen, &mut errs) {
             if kind == ParamKind::Bool && !KEYS[k].of_bool {
                 let of_bool: Vec<&str> = KEYS.iter().filter(|k| k.of_bool).map(|k| k.key.name()).collect();
                 let msg = format!("a `Bool` input takes the `@param` keys {} alone (§11.7)", of_bool.join(" "));
                 errs.push(e0809(key.span, msg).with_found(key.name.clone()));
                 continue;
             }
-            let text = literal(cx.ast, *value);
+            let text = literal(cx.ast, value);
             if let Takes::Word(words) = KEYS[k].takes
                 && !text.as_deref().is_some_and(|t| words.contains(&t))
             {
                 let listed: Vec<String> = words.iter().map(|c| format!("\"{c}\"")).collect();
                 let msg = format!("`@param` `{}` must be {}", key.name, listed.join(" or "));
-                errs.push(e0809(cx.ast.expr(*value).span, msg));
+                errs.push(e0809(cx.ast.expr(value).span, msg));
                 continue;
             }
-            values.push((k, key.span, *value, text));
+            values.push((k, key.span, value, text));
         }
         if errs.is_empty()
             && let Some(k) = KEYS.iter().zip(&seen).find_map(|(k, s)| (k.required && s.is_none()).then_some(k))
@@ -217,36 +256,35 @@ impl<'p> Sema<'p> {
                 Takes::Text => self.a.types.intern(Ty::Builtin(BuiltinTy::Str, Vec::new())),
                 Takes::Word(_) => return ParamValue { key: KEYS[k].key, key_span, def: None, text },
             };
-            let def = self.param_value_def(cx, id, input, KEYS[k].key, value, ty);
+            let name = format!("__param_{input}_{}", KEYS[k].key.name());
+            let def = self.attr_value_def(cx, id, name, AttrValue::Param(KEYS[k].key), value, ty);
             ParamValue { key: KEYS[k].key, key_span, def: Some(def), text }
         });
         Some(ParamMeta { kind, values: values.collect(), span: attr.span })
     }
 
-    /// The def of the value `value` of the key `key` of `@param` on an
-    /// input of the flow `flow`: a `const` of the type `ty`, of the flow's
+    /// The def of an attribute value of the flow `flow`: a `const` of the type `ty`, of the flow's
     /// item and unit (§18.1), in the scope of its module.
-    fn param_value_def(
+    fn attr_value_def(
         &mut self,
         cx: &Cx<'p>,
         flow: DefId,
-        input: &str,
-        key: ParamKey,
+        name: String,
+        of_attr: AttrValue,
         value: ExprId,
         ty: TyId,
     ) -> DefId {
         let span = cx.ast.expr(value).span;
-        let of_attr = Some(AttrValue::Param(key));
         let kind = DefKind::Const(ConstDef {
             ty,
             ty_span: None,
             value: Some(value),
             int_value: None,
             param: None,
-            of_attr,
+            of_attr: Some(of_attr),
             hot: false,
         });
-        let (name, module, item) = (format!("__param_{input}_{}", key.name()), cx.m, self.a.def(flow).item);
+        let (module, item) = (cx.m, self.a.def(flow).item);
         self.add_def(Def {
             name,
             module,

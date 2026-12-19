@@ -5,7 +5,7 @@
 //! arguments it does not take (`@export`) is E0005
 //! of the syntax stage; the parser asks [`check`] where it knows the place
 //! (`Parser::check_attrs`). The conditions inside a place and the values of
-//! `@param` and `@mem` are the codes of their own, checked later (E0809,
+//! `@param`, `@latency` and `@mem` are the codes of their own, checked later (E0809,
 //! E0818). The old attributes (`@derive`, `@relaxed`, `@bulk`, `@mem(fast)`)
 //! are rows of the table of the forms of other languages ([`crate::foreign`]),
 //! asked first.
@@ -23,6 +23,8 @@ pub const PARAM: &str = "param";
 /// `@host(…)`: information supplied by the host (§11.7).
 pub const HOST: &str = "host";
 pub const HOST_KINDS: &[&str] = &["tempo", "beat", "bar_start", "sig_num", "sig_den"];
+/// `@latency(…)`: the declared delay of a flow (§11.6).
+pub const LATENCY: &str = "latency";
 /// `@mem(…)`: the storage of a delay line or a constant (§12.4).
 pub const MEM: &str = "mem";
 /// `@export`: the item goes out on the C ABI (§14.2).
@@ -90,7 +92,7 @@ pub enum Args {
     None,
     /// One value of the closed list, written as a name in the parentheses.
     OneOf(&'static [&'static str]),
-    /// What this table does not check (`@param(…)`, `@mem(…)`).
+    /// What this table does not check (`@param(…)`, `@latency(…)`, `@mem(…)`).
     Free,
 }
 
@@ -108,6 +110,7 @@ pub static ATTRIBUTES: &[Attribute] = &[
     },
     Attribute { name: PARAM, places: &[Place::FlowInput], args: Args::Free, unset: &[] },
     Attribute { name: HOST, places: &[Place::FlowInput], args: Args::OneOf(HOST_KINDS), unset: &[] },
+    Attribute { name: LATENCY, places: &[Place::Flow], args: Args::Free, unset: &[] },
     Attribute { name: MEM, places: &[Place::Let, Place::Const], args: Args::Free, unset: &[] },
     Attribute { name: EXPORT, places: &[Place::Fn, Place::Flow], args: Args::None, unset: &[] },
 ];
@@ -195,7 +198,7 @@ pub struct Written<'a> {
 /// [`ATTRIBUTES`].
 macro_rules! attributes_rule {
     () => {
-        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` or `@host(…)` on an input of a flow, `@mem(bulk)` on a `let`, `@mem(hot)` on a constant with a value and `@export` on a fn or a flow of the top level, and no others (§6.5)"
+        "the attributes are `@repr(c)` on a struct, `@fp(relaxed)` on a fn or a flow, `@param(…)` or `@host(…)` on an input of a flow, `@latency(…)` on a flow, `@mem(bulk)` on a `let`, `@mem(hot)` on a constant with a value and `@export` on a fn or a flow of the top level, and no others (§6.5)"
     };
 }
 pub(crate) use attributes_rule;

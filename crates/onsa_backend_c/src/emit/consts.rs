@@ -3,10 +3,12 @@
 use super::*;
 use onsa_core::values::{ValueId, ValueNode::*, integer};
 
-/// Clock and parameter scalars need no static object. Unit only has a brace initializer.
-pub(super) fn inline_literal(cx: &Cx, c: ConstId) -> Option<String> {
+/// Clock and attribute scalars need no static object. Unit only has a brace initializer.
+pub(crate) fn inline_literal(cx: &Cx, c: ConstId) -> Option<String> {
     let def = cx.m.const_(c);
-    if !matches!(def.kind, onsa_core::ConstKind::Clock | onsa_core::ConstKind::Param) || def.ty == Types::UNIT {
+    if !matches!(def.kind, onsa_core::ConstKind::Clock | onsa_core::ConstKind::Param | onsa_core::ConstKind::Latency)
+        || def.ty == Types::UNIT
+    {
         return None;
     }
     let Scalar(bits) = cx.m.values.node(cx.m.const_value(c)?) else { return None };

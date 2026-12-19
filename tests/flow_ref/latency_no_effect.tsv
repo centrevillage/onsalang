@@ -1,0 +1,14 @@
+# flow_ref 1 source=tests/spec/flow_semantics/latency_no_effect.onsa tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
+@ the attribute changes no value of a flow or of its parent
+render latency_no_effect.acc sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
+out=[0x3f800000 0x40000000 0x40400000]
+render latency_no_effect.acc_late sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
+out=[0x3f800000 0x40000000 0x40400000]
+render latency_no_effect.parent_of_late sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
+out=[0x40000000 0x40800000 0x40c00000]
+render latency_no_effect.late_parent_of_late sr=0x473b8000 in x=[0x3f800000 0x3f800000 0x3f800000]
+out=[0x40000000 0x40800000 0x40c00000]
+@ each replica of a par~ keeps its own state under the attribute
+render latency_no_effect.par_of_late sr=0x41000000 in x=[0x3f800000 0x3f800000 0x3f800000]
+out[0]=[0x3f800000 0x40000000 0x40400000]
+out[1]=[0x40000000 0x40800000 0x40c00000]

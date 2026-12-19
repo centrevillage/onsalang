@@ -124,6 +124,8 @@ mod interface_state_size;
 mod interface_target;
 mod interface_visibility;
 mod kind_heading_notes;
+mod latency_c;
+mod latency_interface;
 mod lexical_syntax;
 mod lift_candidates;
 mod linked_packages_and_reset;

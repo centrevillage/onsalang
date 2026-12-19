@@ -33,7 +33,7 @@ fn module(bad: Option<Rule>) -> Module {
     #[rustfmt::skip]
     let flow = FlowMeta {
         name: "child".into(), fns, init: vec![], process_views: None, out_is_struct: false,
-        params: vec![], sig_inputs: vec![], outputs: vec![], name_span: S,
+        params: vec![], latency: None, sig_inputs: vec![], outputs: vec![], name_span: S,
         states: vec![(s, vec![set]), (b, vec![set])],
     };
     m.flows.push(flow);

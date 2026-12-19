@@ -148,7 +148,9 @@ fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
         Some(p) => vec![past_path(pkg, a, f, p, most)],
         None => unmade_at.into_iter().map(|u| past_u32(pkg, a, f, u)).collect(),
     };
-    let gives = a.def(f).as_flow().is_some_and(FlowDef::gives_events);
+    let fd = a.def(f).as_flow();
+    let gives = fd.is_some_and(FlowDef::gives_events);
+    let latency = fd.is_some_and(|f| f.latency.is_some());
     let limits_of = |g| a.flows.get(&g).map_or((1, 0), |g| (g.burst, g.out_per_frame));
     let ast = || match crate::module_of_def(pkg, a, f) {
         Some(m) => &m.parsed.ast,
@@ -178,7 +180,7 @@ fn close(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<DefId, Mark>
         flow.nodes.iter_mut().zip(late).for_each(|(n, late)| n.late = late);
     }
     node_work(flow);
-    fields::build(flow);
+    fields::build(flow, latency);
     a.diagnostics.extend(found);
     counted.then_some(count)
 }

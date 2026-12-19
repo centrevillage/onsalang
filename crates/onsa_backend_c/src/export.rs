@@ -349,6 +349,23 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     if cx.plan.panic == PanicMode::Poison {
         let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     }
+    // §11.6: only the successful C init, still in the body's FP environment.
+    if let Some(l) = &e.latency {
+        let literal = |id| crate::emit::inline_literal(cx, id).expect("evaluated latency term");
+        let samples = l.samples.map(literal);
+        let seconds = l.seconds.map(|id| format!("onsa__trunc_sat_u32_f32({} * sample_rate)", literal(id)));
+        let value = match (samples, seconds) {
+            (Some(n), Some(t)) => format!("onsa__sadd_u32({n}, {t})"),
+            (Some(x), None) | (None, Some(x)) => x,
+            (None, None) => unreachable!(),
+        };
+        let field = cx.names.member(fns.state, l.field);
+        // The product stays between the changes of the FP environment, as in the wrapper of a function.
+        let mark = |x: &str| if l.seconds.is_some() { format!("  ONSA__FP_VALUE({x});\n") } else { String::new() };
+        s.push_str(&mark("sample_rate"));
+        let _ = writeln!(s, "  s->{field} = {value};");
+        s.push_str(&mark(&format!("s->{field}")));
+    }
     let _ = writeln!(s, "  {FP_LEAVE}");
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");

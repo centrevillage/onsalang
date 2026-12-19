@@ -333,7 +333,7 @@ pub fn lower_selected(
             DefKind::Flow(_) => Root::Flow,
             DefKind::Const(c)
                 if c.value.is_some()
-                    && (c.of_attr.is_none() || c.is_param_number())
+                    && (c.of_attr.is_none() || c.is_attr_number())
                     && def.owner.is_none_or(|o| a.def(o).generics().is_empty()) =>
             {
                 Root::Constant
@@ -1053,8 +1053,11 @@ impl<'a> Lowerer<'a> {
         }
         let mut entry = ConstDef::new(name, ty, at, d, init);
         entry.hot = c.hot;
-        if c.is_param_number() {
-            entry.kind = ConstKind::Param;
+        if c.is_attr_number() {
+            entry.kind = match c.of_attr.expect("numeric attribute") {
+                onsa_sema::def::AttrValue::Param(_) => ConstKind::Param,
+                onsa_sema::def::AttrValue::Latency => ConstKind::Latency,
+            };
         } else if self.is_field_default(d) {
             entry.kind = ConstKind::FieldDefault;
         }

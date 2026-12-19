@@ -1,4 +1,4 @@
-//! Numeric keys of `@param` are constants. Text keys keep their literal (§11.7).
+//! Numeric keys of `@param` and `@latency` are constants. Text keys keep their literal (§11.7).
 
 use crate::{ConstId, Lit, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, values};
 use onsa_diag::{Code, Diagnostic, Span, Stage};
@@ -45,21 +45,26 @@ pub fn bind<E>(name: &str, meta: &ParamMeta, mut id: impl FnMut(DefId) -> Result
     Ok(p)
 }
 
+/// A numeric attribute value after evaluation (§11.6–7).
+pub fn attr_literal(m: &Module, id: ConstId) -> Lit {
+    let c = m.const_(id);
+    let bug = || -> ! { onsa_diag::internal::bug(Some(c.span), "missing scalar attribute value") };
+    let Some(v) = m.const_value(id) else { bug() };
+    let values::ValueNode::Scalar(bits) = *m.values.node(v) else { bug() };
+    values::literal(c.ty, bits)
+}
+
 /// Read only after successful evaluation. The scalar's type determines
 /// signedness and the width of the float (§11.7).
 pub fn info(m: &Module, p: &Params) -> ParamInfo {
     let mut numbers = Vec::new();
     for &(key, id) in &p.numbers {
-        let c = m.const_(id);
-        let bug = || -> ! { onsa_diag::internal::bug(Some(c.span), "missing scalar value of `@param`") };
-        let Some(v) = m.const_value(id) else { bug() };
-        let values::ValueNode::Scalar(bits) = *m.values.node(v) else { bug() };
-        let number = match values::literal(c.ty, bits) {
+        let number = match attr_literal(m, id) {
             Lit::Int(x) => ParamNumber::Int(x),
             Lit::F32(x) => ParamNumber::Float(x.into()),
             Lit::F64(x) => ParamNumber::Float(x),
             Lit::Bool(x) => ParamNumber::Bool(x),
-            _ => bug(),
+            _ => onsa_diag::internal::bug(Some(m.const_(id).span), "invalid number of `@param`"),
         };
         numbers.push((key, number));
     }
@@ -70,10 +75,24 @@ pub fn info(m: &Module, p: &Params) -> ParamInfo {
 
 /// Check only evaluated values, including those of independent units (§18.1).
 pub fn check(m: &Module, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
-    if !m.consts.iter().any(|c| c.kind == crate::ConstKind::Param) {
+    if !m.consts.iter().any(|c| matches!(c.kind, crate::ConstKind::Param | crate::ConstKind::Latency)) {
         return;
     }
     for flow in defs.iter().filter_map(Def::as_flow) {
+        if let Some(d) = flow.latency.and_then(|l| l.seconds)
+            && let Some(&id) = m.const_ids.get(&d)
+            && m.const_value(id).is_some()
+        {
+            let Lit::F32(seconds) = attr_literal(m, id) else { unreachable!() };
+            if !seconds.is_finite() || seconds < 0.0 {
+                diagnostics.push(Diagnostic::new(
+                    Stage::Build,
+                    Code::E0809,
+                    m.const_(id).span,
+                    "`@latency` needs a finite, non-negative `seconds` value (§11.6)",
+                ));
+            }
+        }
         let mut ids = Ids::default();
         for input in &flow.inputs {
             let Some(onsa_sema::def::InputMeta::Param(meta)) = &input.meta else { continue };
