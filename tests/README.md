@@ -69,7 +69,7 @@
 | `vectors/` | テストベクトルの表（形式は [`vectors/FORMAT.md`](vectors/FORMAT.md)） |
 | `precision/` | 超越関数の精度の表（D-12）。`tools/gen_precision_tables.py` が mpmath で作る正しく丸めた値で、`crates/onsa_tests/tests/precision.rs` が `std/math/soft.onsa` と比べる（事例ではない。形式は [`precision/FORMAT.md`](precision/FORMAT.md)） |
 | `flow_ref/` | 参照評価器が flow の事例の test を評価した結果のデータと、生成した固定の入力 `corpus/`（事例ではない。`crates/onsa_tests/tests/flow_ref.rs` が読み、インタプリタと比べる。形式は [`flow_ref/FORMAT.md`](flow_ref/FORMAT.md)） |
-| `flow_part/` | 部品の入力の段の読み替え（S-1286、§11.3）の手書きの事例。値と panic の時機は仕様から手で導いた。参照評価器の読み替えありの走り（`twin_part_tests.rs`）が確かめ、解釈器は実装の後に通る（それまでは実装待ちの一覧）。二つの形（境界が集める頭の入力、境界の内の条件に読む入力、S-1421）もここで固定する |
+| `spec/flow_part/` | 部品の入力の段の読み替え（S-1286、§11.3）の手書きの事例。値と panic の時機は仕様から手で導いた。参照評価器の読み替えありの走り（`twin_part_tests.rs`）が確かめ、解釈器は実装の後に通る（それまでは実装待ちの一覧）。二つの形（境界が集める頭の入力、境界の内の条件に読む入力、S-1421）もここで固定する |
 | `heavy/` | 1 件で約 1 秒を超える事例。既定の走査から外し、gate の項目 `heavy` だけが回す（X-24）。印は `diag-negatives` が走らせずに数える。同じ重さの Rust のテストは、名前を `heavy_` で始めて `#[ignore = "heavy: …"]` を付ける |
 | `fuzz/` | ファズが保存した入力（事例ではない。`tools/fuzz.py` と `fix-loop` が読む） |
 | `review-phase1/` | レビューの再現の入力（事例ではない。[`review-phase1/README.md`](review-phase1/README.md)） |
