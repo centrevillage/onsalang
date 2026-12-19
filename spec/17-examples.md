@@ -184,7 +184,7 @@ static vc_voice_params params;
 void setup(void) {
   voice = (vc_voice*)voice_mem;
   if (vc_voice_init(voice, NULL, 48000.0f) != 0) {   /* BULK_SIZE が 0 なので NULL。init の入力が無いので cfg は取らない */
-    return;                                          /* init が失敗した（1: panic、2: 引数の誤り）。使い始めない */
+    return;                                          /* init が失敗した（panic）。使い始めない */
   }
   vc_voice_params_default(&params);
 }

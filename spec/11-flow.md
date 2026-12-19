@@ -334,7 +334,7 @@ rt fn voice.process_inplace(inout s: voice.State, params: voice.Params, events: 
 fn voice.render(cfg: voice.Config, params: voice.Params, events: Span[voice.Event], <入力>,
                 frames: U32, sample_rate: F32) -> voice.Rendered uses {Alloc}
                                             // frames は sample の入力の無い flow にだけある
-fn voice.Event.<入力の名前>(pos: U32, v: T) -> voice.Event   // イベントの入力ごと
+rt fn voice.Event.<入力の名前>(pos: U32, v: T) -> voice.Event   // イベントの入力ごと
 ```
 
 - 名前空間はモジュールと同じ扱いで、関数は `voice.process(inout st, ...)` のように前置で呼ぶ（`fs.read(p)` と同じ形）。`use dsp.synth.voice` で名前空間を、`use dsp.synth.voice.{State, Params}` で中の項目を取り込める。
@@ -349,16 +349,16 @@ fn voice.Event.<入力の名前>(pos: U32, v: T) -> voice.Event   // イベン�
 - `process` の `<入力>` と `<出力>` は、数で形が決まる。
   - 入力: `sample` の入力が無ければ引数は無い。1 つなら `input: Span[T]`（値型が `[T; N]` なら `input: [Span[T]; N]`、チャンネルごとのバッファ、§5.3）。2 つ以上なら `input: voice.In`。`In` は `sample` の入力の名前をフィールドに持ち、各フィールドは `Span[T]` か `[Span[T]; N]`。
   - 出力: 単一の値なら `inout output: Span[T]`、`[T; N]` なら `inout output: [Span[T]; N]`、struct なら `inout output: voice.Out`。`Out` は出力の struct と同じフィールド名を持ち、各フィールドは `Span[T]` か `[Span[T]; N]`。
-    イベントの出力（§11.11）は `inout output: Span[(U32, E)]`（長さが容量）で受け、`process` は出した数を返す（`-> U32`）。`sample` の入力が無くイベントを出す flow の `process` は `frames: U32` を取る（`render` と同じ）。
+    イベントの出力（§11.11）は `inout output: Span[(U32, E)]`（長さが容量）で受け、`process` は出した数を返す（`-> U32`）。`sample` の入力が無くイベントを出す flow の `process` は、`<入力>` の位置（`output` の直前）に `frames: U32` を取る（`render` と同じ位置）。
   - イベント: イベントの入力のある flow の `process` は、`params`（あれば）の後、`sample` の入力の前に `events: Span[voice.Event]` を取る。列は入力の印の付いた一つの列で、入力をまたいだ順は列の順だけで決まる。要素は入力ごとの作る関数 `voice.Event.<入力の名前>(pos: U32, v: T)` で作る。
   - 引数は flow のシグネチャにある入力と出力だけである（この数の規則を、`sample` の入出力、イベントの入出力、`block` の入力、`init` の入力の全てに当てる）。`block` の入力の無い flow は `params` の引数と `Params` を持たず、`init` の入力の無い flow は `cfg` の引数と `Config` を持たない（`process`・`process_inplace`・`render`・`init` で同じ）。
     シグネチャと違う呼び出しは型の誤りになる。
-  - 引数の名前は `s`、`params`、`events`、`input`、`output` に固定する。利用者の名前（`sample` の入力の名前、出力の struct のフィールド名）は `In` / `Out` のフィールドにだけ現れるので、生成 API の引数の名前と衝突しない。
+  - 引数の名前は `s`、`params`、`events`、`input`、`frames`、`output` に固定する。利用者の名前（`sample` の入力の名前、出力の struct のフィールド名）は `In` / `Out` のフィールドにだけ現れるので、生成 API の引数の名前と衝突しない。
   - `In` と `Out` は第二級のビューで、引数の位置と、`Span` と同じ借用束縛にだけ現れる（§5.3）。引数の位置に struct リテラルを書いて作り、排他性はフィールドの場所ごとに検査する（`inout [a, b]` と同じ）。
     例: `swap.process(inout st, swap.In { l: a, r: b }, inout swap.Out { l: x, r: y })`。入出力が複数あるときは名前で対応が見えるので、左右の取り違えが見た目に出る。よく使う形（入力が 0 か 1、出力が単一の値か配列）は、struct を作らずに `Span` をそのまま渡す。
   - `sample` の入出力の全ての `Span` の長さは等しくなければならず（イベントの列とイベントの出力は含まない）、違えば panic（poisoned）する。長さは呼び出しの最初に、どの状態も進める前に一度だけ比べる。サンプルループの中の入出力の `Span` への添字には検査を置かない（最初の比較が、それらの添字が範囲内であることを保証する。§11.3 の巻き上げと同じく、性能の約束である。サンプルの段から呼ぶ関数の中の添字は §9.2 のとおり検査する）。
   - 長さが 0 の呼び出し（ホストが 0 フレームで呼ぶ場合）も正しい呼び出しで、`block` の段は他の呼び出しと同じく 1 回評価し、`sample` の段は評価しない。
-  - イベントの列の前提: `pos < frames`（`frames` は `sample` の入出力の長さ）、列の順に `pos` が減らない。破れば呼び出しの最初に panic する（poisoned。`Span` の長さの不一致と同じ）。`frames` が 0 の呼び出しはイベントを持てない（あれば同じ扱い）。出力のイベントの容量が上限（§14.2）に足りないときも、呼び出しの最初に panic する（黙って捨てない）。
+  - イベントの列の前提: `pos < frames`（`frames` は `sample` の入出力の長さか、`frames` の引数）、列の順に `pos` が減らない。破れば呼び出しの最初に panic する（poisoned。`Span` の長さの不一致と同じ）。`frames` が 0 の呼び出しはイベントを持てない（あれば同じ扱い）。出力のイベントの容量が上限（§14.2）に足りないときも、呼び出しの最初に panic する（黙って捨てない）。
     呼び出しを位置 k で分けると、`pos >= k` のイベントは次の呼び出しの `pos - k` に移り、出力は分けない呼び出しとビットで同じである（`params` が同じとき。`block` は状態を持たず、位相のカウンタはホストの区切りに依らない。`@host` の値はラッパーが分けた位置で進めるので、`@host` を読む flow の出力は最後の桁が変わりうる）。
     呼び出しのイベントの段は、その呼び出しの `params` を読む（同じ位置のパラメータの変化とイベントの順は言語が約束しない。ラッパーは位置 p のパラメータの変化の直前で呼び出しを分け、p のイベントは新しい値を見る）。
 - `sample` の入出力の値型は、スカラ、`[スカラ; N]`（N は 1 以上）、または（出力のみ）それらを一つ以上フィールドに持つ struct。入れ子の配列、長さ 0 の配列、フィールドの無い struct、std の中身を見せない型（`FixedStr` など）は境界に出せない（E0810）。総称の struct は、型引数を当てたフィールドで見る。変換の flow の `sample / N`・`sample * N` の入出力（§11.9）の値型も同じである。`process` の長さは入出力の `Span` から取るので、`Span` を一つも持たない入出力は作らない（値を出さずに知らせるにはイベントの出力を使う、§11.11）。
