@@ -416,7 +416,7 @@ pub flow gain(
 - キーは `min max default step unit scale label id` の閉じた一覧で、同じキーは一度だけ書ける。`default` は必須（E0809）。
   数値のキー（`min max default step`）の値は入力の値型 `T` の値、文字列のキー（`unit label id`）の値は `Str` で、どちらも `const` の初期化式と同じ規則で書き、コンパイル時に評価する（§6.6。`const` の名前、関連定数、関数の呼び出し、補間を書ける。評価の panic は E0419）。
   範囲を本体でも守るとき（下記）は、同じ定数を使える。型の合わない値は E0401（暗黙の変換は無い、§3.3。`F32` の入力の `min: 0` は修正候補 `0.0`、整数の入力の `min: 2.0` は修正候補 `2` で、`2.5` には候補が無い）。`scale` は `"linear"`（既定）か `"log"`。
-- 値の制約（違反は E0809）: 数値は有限（NaN と無限大は不可）。両方あれば `min < max`。`default` は範囲の中。`step > 0`。`scale: "log"` は `min > 0` を要する。`Bool` の入力に書けるのは `default`（`true` / `false`）、`unit`、`label`、`id` だけである。
+- 値の制約（違反は E0809）: 数値は有限（NaN と無限大は不可）。両方あれば `min < max`。`default` は範囲の中。`step > 0`。`scale: "log"` は `min > 0` を要する。`unit` と `label` は U+0000 を含められない。`Bool` の入力に書けるのは `default`（`true` / `false`）、`unit`、`label`、`id` だけである。
   制約が無ければ `min` / `max` / `step` を書かない（`step` が無ければ、浮動小数は連続、整数は全ての整数の値）。`onsa interface` も、書かれていないキーを出さない。
 - 用途: IDE の自動 UI、プラグイン（CLAP / VST3 / AU）のパラメータ情報、C の `<p>_params_default` とメタデータ表（§14.2）。Onsa のコードは値を読めない（§6.5）。
 - export する flow（`@export`、§14.2）の `block` の入力には `@param` か `@host`（下記）が必須（E0809）。この必須も `onsa check` が出す（§14.2）。
