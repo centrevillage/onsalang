@@ -206,7 +206,7 @@ const HOST_NAMED: &str = r##"  { NEW(st, no_@n@, NO_@N@); float i[2] = {@k@, @k1
   { NEW(st, bk_@n@, BK_@N@); sh_bk_@n@_params bp; float i[2] = {@k@, @k1@}, o[2]; bp.g = 3.0f; int rc = sh_bk_@n@_process(st, &bp, i, o, 2); res("bk_@n@", rc, o, 2); }
 "##;
 
-/// A call of 0 frames (6), the in-place calls and the overlaps (7), and `@param` that is no saturation (8).
+/// A call of 0 frames (6), the in-place calls (7), and `@param` that is no saturation (8).
 const HOST_CALLS: &str = r##"  { NEW(st, swap, SWAP); printf("swap frames=0 rc=%d\n", sh_swap_process(st, NULL, NULL, 0)); }
   { NEW(st, gain, GAIN); printf("gain frames=0 rc=%d\n", sh_gain_process(st, NULL, NULL, 0)); }
   { NEW(st, five, FIVE); printf("five frames=0 rc=%d\n", sh_five_process(st, NULL, 0)); }
@@ -219,11 +219,7 @@ const HOST_CALLS: &str = r##"  { NEW(st, swap, SWAP); printf("swap frames=0 rc=%
     p.k = 0; printf("zf2 k=0 frames=0 rc=%d\n", sh_zf2_process(bad, &p, NULL, NULL, 0)); }
   { NEW(st, ms, MS); float a[3] = {1, 2, 3}, b[3] = {10, 20, 30}, x[3] = {1, 2, 3}, y[3] = {10, 20, 30}, sum[3], diff[3];
     int rc = sh_ms_process(st, &(sh_ms_in){ a, b }, &(sh_ms_out){ a, b }, 3); res("ms in place sum", rc, a, 3); pr("ms in place diff", b, 3);
-    rc = sh_ms_process(st, &(sh_ms_in){ x, y }, &(sh_ms_out){ sum, diff }, 3); res("ms separate sum", rc, sum, 3); pr("ms separate diff", diff, 3);
-    float buf[8] = {1, 2, 3, 4, 5, 6, 7, 8}, o2[3] = {9, 9, 9}, o3[3] = {9, 9, 9};
-    rc = sh_ms_process(st, &(sh_ms_in){ buf, buf + 4 }, &(sh_ms_out){ buf + 1, o2 }, 3); res("ms partial overlap sum", rc, buf + 1, 3); pr("ms partial overlap diff", o2, 3);
-    rc = sh_ms_process(st, &(sh_ms_in){ x, y }, &(sh_ms_out){ o3, o3 }, 3); res("ms outputs at one pointer", rc, o3, 3);
-    rc = sh_ms_process(st, &(sh_ms_in){ x, y }, &(sh_ms_out){ sum, diff }, 3); res("ms after the errors", rc, sum, 3); }
+    rc = sh_ms_process(st, &(sh_ms_in){ x, y }, &(sh_ms_out){ sum, diff }, 3); res("ms separate sum", rc, sum, 3); pr("ms separate diff", diff, 3); }
   { NEW(st, dup2, DUP2); float a[3] = {1, 2, 3}, b[3] = {4, 5, 6}; const float* ich[2] = { a, b }; float* och[2] = { a, b };
     int rc = sh_dup2_process(st, ich, och, 3); res("dup2 in place 0", rc, a, 3); pr("dup2 in place 1", b, 3); }
   { NEW(st, clampf, CLAMPF); sh_clampf_params p; float i[2] = {1, 2}, o[2]; p.k = 5.0f; int rc = sh_clampf_process(st, &p, i, o, 2); res("clampf 5.0", rc, o, 2);
@@ -266,7 +262,6 @@ nm1 rc=0: 2 4\nnm2 rc=0: 4 4\nnm2 by name rc=0: 4 4\nnm3 rc=0: 3 6\nnm4 rc=0: 2 
     let calls = "swap frames=0 rc=0\ngain frames=0 rc=0\nfive frames=0 rc=0\nzf1 k=5 frames=0 rc=0\nzf1 k=5 frames=2 rc=0: 2 4\nzf1 k=0 frames=0 rc=1
 zf2 k=5 frames=0 rc=0\nzf2.l rc=0: 2 4\nzf2.r: 3 4\nzf2 k=0 frames=0 rc=1
 ms in place sum rc=0: 11 22 33\nms in place diff: -9 -18 -27\nms separate sum rc=0: 11 22 33\nms separate diff: -9 -18 -27
-ms partial overlap sum rc=2: 0 0 0\nms partial overlap diff: 0 0 0\nms outputs at one pointer rc=2: 0 0 0\nms after the errors rc=0: 11 22 33
 dup2 in place 0 rc=0: 2 4 6\ndup2 in place 1: 12 15 18\nclampf 5.0 rc=0: 5 10\nclampf -2.0 rc=0: -2 -4\nclampi 100 rc=0: 100 200\nclampi -3 rc=0: -3 -6";
     format!("{shapes}{nout}\nnblk rc=0: 1793 1794{}\n{calls}", named.collect::<String>())
 }
@@ -277,8 +272,7 @@ dup2 in place 0 rc=0: 2 4 6\ndup2 in place 1: 12 15 18\nclampf 5.0 rc=0: 5 10\nc
 /// prints the values. (1) `swap` of `l=[1,2] r=[3,4]` is `l=[3,4] r=[1,2]`. (2) the inputs named `s`, `params`, `p`, `q`, `frames`, `out`, `input`, `output` as sample inputs (one or eight), block inputs and
 /// fields of the output, with a block input and with none. (3) an input named like the C name of its own flow (`sh_nm1`). (4) the shapes: no input, one `Span`, one `[Span; 2]`, two or more inputs, a single output, a
 /// `[Span; 2]` output, a struct of one field and with a `[Span; 2]` field. (5) the fields of `Pair[F32]` and `Pair[I32]`. (6) 0 frames with NULL for the input, the output and the pointers to `In` and `Out` is 0, and the
-/// block stage is evaluated (a panic of `10 / k` with `k = 0` is 1). (7) the same pointer for the input and the output field, and for a planar channel, gives the values of separate buffers; a partial overlap and two outputs at
-/// one pointer are 2 and every output is 0, and the instance goes on. (8) `@param(min: 0.0, max: 1.0)` called with 5.0 and `-2.0`, and `max: 4` with 100 and -3, are seen by the body. (9) the order of the fields is the order of the
+/// block stage is evaluated (a panic of `10 / k` with `k = 0` is 1). (7) the same pointer for the input and the output field, and for a planar channel, gives the values of separate buffers (the other overlaps are the duty of the host, S-1408, and no call here makes one). (8) `@param(min: 0.0, max: 1.0)` called with 5.0 and `-2.0`, and `max: 4` with 100 and -3, are seen by the body. (9) the order of the fields is the order of the
 /// declaration (a positional initialiser, with the names `z, a, m`), and the designated initialiser gives them by name.
 #[test]
 fn the_host_calls_process_with_the_pointers_and_the_in_and_out_structs_of_the_spec() {

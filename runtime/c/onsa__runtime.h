@@ -871,16 +871,4 @@ ONSA__INLINE double onsa__soft_sub(double a, double b) {
     for (i = 0; i < d.len; i++) d.ptr[i] = onsa__add_##IN(d.ptr[i], s.ptr[i], f, l);                       \
   }
 
-/* ---- export wrappers (spec §14.2) ----------------------------------------- */
-/* Partial overlap of two byte ranges [a, a + an) and [b, b + bn): the same range is in place
- * (allowed); the same start with lengths that differ is a partial overlap (S-403). Compared as
- * integers (the ranges may be distinct objects, which C's `<` on pointers does not order), by the
- * distance from the lower start, so that a range at the top of the address space does not wrap. */
-ONSA__INLINE bool onsa__overlaps(const void* a, size_t an, const void* b, size_t bn) {
-  uintptr_t pa = (uintptr_t)a;
-  uintptr_t pb = (uintptr_t)b;
-  if (pa == pb && an == bn) return false;
-  return pa >= pb ? pa - pb < bn : pb - pa < an;
-}
-
 #endif /* ONSA__RUNTIME_H */

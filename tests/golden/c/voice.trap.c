@@ -395,12 +395,6 @@ int voice_echo_process(voice_echo* s, const voice_echo_params* params, const flo
     }
     return 1;
   }
-  if (frames != 0) {
-    if (onsa__overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
-      memset(output, 0, (size_t)frames * sizeof(float));
-      return 2;
-    }
-  }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   voice__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));

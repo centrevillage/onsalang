@@ -131,12 +131,6 @@ int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float*
     }
     return 1;
   }
-  if (frames != 0) {
-    if (onsa__overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
-      memset(output, 0, (size_t)frames * sizeof(float));
-      return 2;
-    }
-  }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   echo__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));

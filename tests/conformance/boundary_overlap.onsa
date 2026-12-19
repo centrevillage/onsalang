@@ -17,9 +17,8 @@
 // spec = ["§11.6", "§14.2"]
 // conformance = true
 
-// Inputs and outputs of different element types (§11.6). The overlap check of the
-// exported `process` (§14.2: 2 only for partially overlapping buffers) must measure
-// each buffer by its own element type; distinct buffers never overlap (R-141).
+// Inputs and outputs of different element types, planar and with a `Bool` and a `U8` output (§11.6, §14.2).
+// The host gives each buffer apart (the generated code checks no overlap, S-1408); the C and the interpreter give the same values.
 @export
 pub flow split(x: F32 at sample) -> [Bool; 2] at sample {
   [x > 0.0, x < 0.0]

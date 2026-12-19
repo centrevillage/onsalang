@@ -161,12 +161,6 @@ int pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* in
     }
     return 1;
   }
-  if (frames != 0) {
-    if (onsa__overlaps(input, (size_t)frames * sizeof(float), output, (size_t)frames * sizeof(float))) {
-      memset(output, 0, (size_t)frames * sizeof(float));
-      return 2;
-    }
-  }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__gain__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
@@ -215,12 +209,6 @@ int pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* i
       memset(output, 0, (size_t)frames * sizeof(double));
     }
     return 1;
-  }
-  if (frames != 0) {
-    if (onsa__overlaps(input, (size_t)frames * sizeof(double), output, (size_t)frames * sizeof(double))) {
-      memset(output, 0, (size_t)frames * sizeof(double));
-      return 2;
-    }
   }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);

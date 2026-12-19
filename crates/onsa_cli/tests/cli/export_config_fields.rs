@@ -128,40 +128,26 @@ fn the_init_inputs_are_the_fields_of_a_config_that_init_and_new_take_by_pointer(
     assert_eq!(run_c(&d, "tn_tone", USE_CONFIG), want);
 }
 
-const USE_NULL: &str = r#"#include <stdio.h>
+const USE_BULK: &str = r#"#include <stdio.h>
 #include "tn_tone.h"
 #define MEM(n, size) static union { double d; void* p; unsigned char b[size]; } n
 int main(void) {
-  MEM(t, TN_TAP_SIZE); MEM(tb, TN_TAP_BULK_SIZE); MEM(m, TN_MIX_SIZE);
+  MEM(t, TN_TAP_SIZE); MEM(tb, TN_TAP_BULK_SIZE);
   float in[4] = {1.0f, 2.0f, -4.0f, 0.5f}, out[4] = {7.0f, 7.0f, 7.0f, 7.0f};
   tn_tap_config c = { 2.0f };
-  tn_mix_config mc = { 1.0f, 1u };
   tn_tap* s = (tn_tap*)t.b;
-  tn_mix* h;
-  size_t i, left = 0;
-  int r1, r3, r4, r5, r6;
-  for (i = 0; i < sizeof t.b; i++) t.b[i] = 0xAA;
-  r1 = tn_tap_init(s, tb.b, NULL, 48000.0f);
-  for (i = 0; i < sizeof t.b; i++) left += t.b[i] != 0;
-  r3 = tn_tap_process(s, in, out, 4);
-  printf("%d %d %d | %g %g %g %g\n", r1, (int)left, r3, out[0], out[1], out[2], out[3]);
-  r4 = tn_tap_init(s, NULL, &c, 48000.0f);
-  r5 = tn_tap_init(s, tb.b, &c, 48000.0f);
-  r6 = tn_tap_process(s, in, out, 4);
-  printf("%d %d %d | %g %g %g %g\n", r4, r5, r6, out[0], out[1], out[2], out[3]);
-  h = tn_mix_new(&mc, 48000.0f);
-  printf("%d %d %d %d\n", tn_mix_init((tn_mix*)m.b, NULL, NULL, 48000.0f), tn_mix_new(NULL, 48000.0f) == NULL, tn_tap_new(NULL, 48000.0f) == NULL, h != NULL);
-  tn_mix_free(h);
+  int r1 = tn_tap_init(s, tb.b, &c, 48000.0f);
+  int r2 = tn_tap_process(s, in, out, 4);
+  printf("%d %d | %g %g %g %g\n", r1, r2, out[0], out[1], out[2], out[3]);
   return 0;
 }
 "#;
 
-/// §14.2 ("要るのに NULL なら `_init` は 2 を返し、状態をゼロで埋めて未初期化の印を付ける（`_new` は NULL を返す）", "未初期化のインスタンスに対する `process` は…1 を返し"): a NULL `cfg` gives 2, no byte of the 0xAA state is left,
-/// `process` gives 1 and 0s; a NULL `bulk` gives 2; both given: 0, and 0 0 2 4 (1, 2, -4, 0.5 delayed by 2, doubled). `mix` (no bulk) with a NULL `cfg`: 2; `_new` of a NULL `cfg`: NULL.
+/// §14.2 (the bulk and the config are the host's to give; a NULL `bulk` of a flow with no bulk region is in the test above): `tap` has both; `_init` is 0, `process` is 0 with 0 0 2 4 (1, 2, -4, 0.5 delayed by 2, doubled).
 #[test]
-fn a_null_config_is_a_2_of_init_and_a_null_of_new_and_the_state_is_not_initialized() {
-    let d = package("config_null", ("tone", "tn_"), TONE);
-    assert_eq!(run_c(&d, "tn_tone", USE_NULL), "2 0 1 | 0 0 0 0\n2 0 0 | 0 0 2 4\n2 1 1 1");
+fn a_flow_with_a_bulk_region_and_a_config_runs_on_what_the_host_gives() {
+    let d = package("config_bulk", ("tone", "tn_"), TONE);
+    assert_eq!(run_c(&d, "tn_tone", USE_BULK), "0 0 | 0 0 2 4");
 }
 
 const USE_PLAIN: &str = r#"#include "pl_plain.h"

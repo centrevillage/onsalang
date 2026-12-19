@@ -18,18 +18,14 @@
 // [test]
 // spec = ["§12.4", "§14.2", "§17.4"]
 // conformance = true
-// # §14.2: BULK_SIZE > 0 and a NULL bulk: _init returns 2, process returns 1 with the output 0, init again recovers it (the delay 0.25 * 48000 is long, so 4 frames give the input).
+// # §14.2, §12.4: a flow with a bulk area runs on the bulk that the host gives: init is 0, and the delay 0.25 * 48000 is long, so 4 frames give the input.
 // [[test.host]]
-// name = "NULL bulk of a flow with a bulk area: init is 2, process is 1, init again recovers; NULL again stops the live state"
+// name = "a flow with a bulk area runs on the bulk of the host"
 // target = "host"
 // flow = "mem_bulk_echo.echo"
 // steps = [
-//   { call = "init", config = {}, null = ["bulk"], sample_rate = 48000.0, status = 2 },
-//   { call = "process", params = { time = 0.25, feedback = 0.5 }, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 1, output = [0.0, 0.0, 0.0, 0.0] },
 //   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
 //   { call = "process", params = { time = 0.25, feedback = 0.5 }, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 0, output = [1.0, 2.0, 3.0, 4.0] },
-//   { call = "init", config = {}, null = ["bulk"], sample_rate = 48000.0, status = 2 },
-//   { call = "process", params = { time = 0.25, feedback = 0.5 }, frames = 4, input = [1.0, 2.0, 3.0, 4.0], status = 1, output = [0.0, 0.0, 0.0, 0.0] },
 // ]
 // [[test.host]]
 // name = "NULL bulk of a flow with no bulk area (BULK_SIZE 0) is 0"

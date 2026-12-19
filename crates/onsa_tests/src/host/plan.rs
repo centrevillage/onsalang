@@ -211,6 +211,7 @@ pub struct Arg {
 
 /// The type of each `init` input, `block` input, `sample` input and output of a flow.
 struct FlowTypes {
+    bulk_size: u32,
     config: Vec<(String, Scalar)>,
     params: Vec<(String, Scalar)>,
     inputs: Vec<(String, Scalar, Option<u32>)>,
@@ -259,7 +260,8 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
         .collect::<Result<_, String>>()?;
     let out_struct = matches!(m.tys.kind(m.fn_(meta.fns.tick).ret), TyKind::Struct(_));
     let inplace = meta.fns.process_inplace.is_some();
-    Ok(FlowTypes { config, params, inputs, outputs, out_struct, inplace })
+    let (bulk_size, _) = onsa_core::target::bulk_size_align(m, m.fn_(meta.fns.init).ret);
+    Ok(FlowTypes { bulk_size, config, params, inputs, outputs, out_struct, inplace })
 }
 
 /// Type the sequence `s` against the build `out`.
@@ -356,7 +358,11 @@ fn table_values(
 fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
     Ok(match st.call {
         Call::Init => {
+            if st.is_null(NullArg::Bulk) && t.bulk_size != 0 {
+                return Err("NULL `bulk` requires `BULK_SIZE` of zero (spec §14.2)".into());
+            }
             let config = match &st.config {
+                None if api.config_fields.is_some() => return Err("required `cfg` cannot be NULL (spec §14.2)".into()),
                 Some(c) => {
                     Some(table_values(c, "config", &t.config, api.config_fields.as_deref().unwrap_or_default())?)
                 }

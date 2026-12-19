@@ -105,8 +105,8 @@ fn the_forms_of_a_sequence() {
             flow_seq(&[INIT, "{ call = \"process\", params = {}, frames = 0, input = [], status = 0 }"]),
         ),
         (
-            "needs `output`",
-            flow_seq(&[INIT, "{ call = \"process\", params = {}, frames = 0, input = [], status = 2 }"]),
+            "`status = 2`",
+            flow_seq(&[INIT, "{ call = \"process\", params = {}, frames = 0, input = [], status = 2, output = [] }"]),
         ),
         (
             "needs `frames = 0`",
@@ -309,15 +309,14 @@ fn values_are_checked_against_the_build() {
         let e = p[0].as_ref().map(|_| ()).unwrap_err();
         assert!(e.contains(needle), "{needle}: {e}");
     }
-    // `place` (W2-08): the region reaches the end of the last placed channel; a step of status 2
-    // records and compares its outputs like any other (S-206: they are zero).
-    let step2 = "{ call = \"process\", params = { k = 1.0 }, frames = 3, input = [1.0, 2.0, 3.0], place = { input = 4, output = 0 }, status = 2, output = [0.0, 0.0, 0.0] }";
+    // Adjacent buffers: the region reaches the end of the last placed channel.
+    let step2 = "{ call = \"process\", params = { k = 1.0 }, frames = 3, input = [1.0, 2.0, 3.0], place = { input = 12, output = 0 }, status = 0, output = [1.0, 2.0, 3.0] }";
     let (_, p) = plans(&flow_seq(&[INIT, step2]));
     let op = &p[0].as_ref().unwrap().steps[1].op;
     let plan::Op::Process { inputs: Some(ins), outputs: Some(outs), .. } = op else { panic!("{op:?}") };
-    assert_eq!(plan::region_len(ins, outs, 3), 16);
+    assert_eq!(plan::region_len(ins, outs, 3), 24);
     assert_eq!(plan::record_len(op), 16);
-    assert!(outs[0].place == Some(vec![0]) && ins[0].place == Some(vec![4]));
+    assert!(outs[0].place == Some(vec![0]) && ins[0].place == Some(vec![12]));
     let unexported = GOOD.replacen("fn = \"m.sub\"", "fn = \"m.nope\"", 1);
     let (_, p) = plans(&unexported);
     assert!(p[1].as_ref().map(|_| ()).unwrap_err().contains("is not exported for target `t`"));

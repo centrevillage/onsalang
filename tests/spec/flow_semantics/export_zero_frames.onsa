@@ -19,11 +19,9 @@
 // # S-204 (§11.6 "長さが 0 の呼び出し", §14.2 "`frames` が 0 の `process`"): a call with 0 frames is a
 // # valid call. It evaluates the `block` stage once (so a panic of the block stage still poisons
 // # the instance), evaluates the `sample` stage 0 times (the state does not advance), reads no
-// # input or output pointer (they may be NULL: the step field `null`) and does not check the
-// # buffers for overlap, so the return value is 0 (not 2). A poisoned or uninitialized instance
+// # input or output pointer (they may be NULL: the step field `null`), so the return value is 0. A poisoned or uninitialized instance
 // # returns 1 without evaluating anything. Only mono signals here: the planar and the struct
-// # shapes with NULL pointers are in export_zero_frames_null.onsa, and the same pointer for two
-// # outputs is in export_overlap_place.onsa.
+// # shapes with NULL pointers are in export_zero_frames_null.onsa.
 //
 // # The state is the running sum; the block stage gives `100 / d` (d = 100 gives 1), added to the
 // # output. Frames 1 1 1 give the sums 1 2 3 (outputs 2 3 4), the 0-frame call changes nothing,

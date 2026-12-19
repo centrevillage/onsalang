@@ -56,23 +56,6 @@ pub(crate) fn package_header(
     bodies
 }
 
-#[test]
-fn init_note_names_only_required_arguments() {
-    assert_eq!(init_note(false, false), "");
-    assert_eq!(init_note(true, false), ", 2: required `bulk` is NULL");
-    assert_eq!(init_note(false, true), ", 2: required `cfg` is NULL");
-    assert_eq!(init_note(true, true), ", 2: required `bulk` or `cfg` is NULL");
-}
-
-fn init_note(bulk: bool, cfg: bool) -> &'static str {
-    match (bulk, cfg) {
-        (true, true) => ", 2: required `bulk` or `cfg` is NULL",
-        (true, false) => ", 2: required `bulk` is NULL",
-        (false, true) => ", 2: required `cfg` is NULL",
-        (false, false) => "",
-    }
-}
-
 fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (crate::FlowApi, R<String>) {
     let meta = &cx.m.flows[e.flow];
     let fns = &meta.fns;
@@ -99,11 +82,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
     let config_fields = fns.config.map(|_| input_struct(cx, e, h, Config, e.init.iter().map(|(n, t)| (n, *t))));
     let io = process_io(cx, e, h);
     h.push('\n');
-    let (cfg_decl, failure) = match config_fields {
-        Some(_) => (Some(format!("const {}* cfg, ", e.name(Config))), "failed"),
-        None => (None, "panicked"),
-    };
-    let required = init_note(e.bulk.is_some(), cfg_decl.is_some());
+    let cfg_decl = config_fields.as_ref().map(|_| format!("const {}* cfg, ", e.name(Config)));
     let cfg = cfg_decl.as_deref().unwrap_or_default();
     let _ = writeln!(
         h,
@@ -111,7 +90,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
     );
     let _ = writeln!(
         h,
-        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only){required}.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
+        "/* 0: ok, 1: `init` panicked (panic = \"poison\" only).\n * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
     let _ = writeln!(h, "int  {init}({sym}* s, void* bulk, {cfg}float sample_rate);");
     let _ = writeln!(h, "void {reset}({sym}* s);   /* clears `_poisoned`; no effect on an uninitialized instance */");
@@ -121,7 +100,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
     }
     let _ = writeln!(
         h,
-        "/* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair\n * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */"
+        "/* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.\n * Host duties (unchecked): non-NULL `s` and `params` (if present), at least `frames` elements per sample buffer.\n * No overlap except between read-only arguments or an in-place input/output pair\n * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */"
     );
     let _ = writeln!(h, "int  {process_name}({sym}* s, {}uint32_t frames);", io.decls);
     table::declarations(h, e);
@@ -129,8 +108,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         let new = e.name(New);
         let free = e.name(Free);
         let _ = writeln!(h, "\n/* Convenience on targets with a heap. */");
-        let _ =
-            writeln!(h, "{sym}* {new}({cfg}float sample_rate);   /* NULL when out of memory or `init` {failure} */");
+        let _ = writeln!(h, "{sym}* {new}({cfg}float sample_rate);   /* NULL when out of memory or `init` panicked */");
         let _ = writeln!(h, "void {free}({sym}* s);");
     }
     let wrappers = wrappers(cx, e, cfg_decl.as_deref(), &io);
@@ -252,87 +230,30 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
     ProcessIo { api, decls, params, groups }
 }
 
-/// One channel of a signal of `process`: one pointer and its range.
-struct IoRange {
-    ptr: String,
-    output: bool,
-    /// The type of its elements, and its C spelling.
-    elem: CTy,
-    c_type: String,
-}
-
-/// Every channel of every signal of `process` (one range per pointer), from
-/// the parameters of the Core `process` (R-141: by structure, not by name).
-fn io_ranges(cx: &mut Cx, io: &ProcessIo) -> Vec<IoRange> {
-    let mut ranges = Vec::new();
-    for p in &io.params {
-        let elem = p.elem;
-        let c_type = cx.names.name(elem);
-        let range = |ptr: String| IoRange { ptr, output: p.output, elem, c_type: c_type.clone() };
-        match p.planar {
-            None => ranges.push(range(p.path.clone())),
-            Some(n) => ranges.extend((0..n).map(|k| range(channel_ptr(p, k)))),
-        }
-    }
-    ranges
-}
-
 /// The pointer of channel `k` of a planar `[Span[T]; N]` parameter.
 fn channel_ptr(p: &IoParam, k: u32) -> String {
     format!("{}[{k}]", p.path)
 }
 
-/// `body` guarded by `frames != 0` (S-204: a call of 0 frames reads no signal
-/// pointer); nothing when `body` is empty.
-fn when_frames(body: &str, indent: &str) -> String {
-    if body.is_empty() { String::new() } else { format!("{indent}if (frames != 0) {{\n{body}{indent}}}\n") }
-}
-
-/// The statements that zero every channel of every output, all `frames`
-/// (R-12, S-199, S-206): every call that does not return 0 outputs silence.
-fn zero_lines(cx: &mut Cx, io: &ProcessIo) -> String {
-    let mut s = String::new();
-    for r in io_ranges(cx, io).iter().filter(|r| r.output) {
-        let _ = writeln!(s, "      memset({}, 0, (size_t)frames * sizeof({}));", r.ptr, r.c_type);
-    }
-    s
-}
-
-/// [`zero_lines`] when `frames != 0` (S-204: no pointer is read then).
+/// Silence every output on status 1. With zero frames even the signal
+/// pointers may be NULL (spec §9.2, §14.2).
 fn zero_outputs(cx: &mut Cx, io: &ProcessIo) -> String {
-    when_frames(&zero_lines(cx, io), "    ")
-}
-
-/// The overlap checks (spec §14.2, R-141): every output against every input
-/// and every other output, each range measured by its own element type. Two
-/// outputs at the same pointer are an error; an input and an output are
-/// in place only when their byte ranges are the same. A call that returns 2
-/// zeroes every output, where they overlap too, and evaluates nothing (S-206).
-fn overlap_checks(cx: &mut Cx, io: &ProcessIo) -> String {
-    let ranges = io_ranges(cx, io);
-    let mut conds = Vec::new();
-    for (i, a) in ranges.iter().enumerate() {
-        for b in ranges.iter().skip(i + 1) {
-            // S-409: two inputs are not checked (they are only read); every pair with an output is.
-            if !(a.output || b.output) {
-                continue;
+    let mut s = String::new();
+    for p in io.params.iter().filter(|p| p.output) {
+        let ty = cx.names.name(p.elem);
+        let mut zero = |ptr: &str| {
+            let _ = writeln!(s, "      memset({ptr}, 0, (size_t)frames * sizeof({ty}));");
+        };
+        match p.planar {
+            None => zero(&p.path),
+            Some(n) => {
+                for k in 0..n {
+                    zero(&channel_ptr(p, k));
+                }
             }
-            // S-403: the one pair that may share a pointer is an input and an output of the same
-            // element type (in place); any other pair at the same pointer returns 2.
-            let in_place = a.output != b.output && a.elem == b.elem;
-            let same =
-                if in_place { String::new() } else { format!("(const void*){} == (const void*){} || ", a.ptr, b.ptr) };
-            conds.push(format!(
-                "{same}onsa__overlaps({}, (size_t)frames * sizeof({}), {}, (size_t)frames * sizeof({}))",
-                a.ptr, a.c_type, b.ptr, b.c_type
-            ));
         }
     }
-    if conds.is_empty() {
-        return String::new();
-    }
-    let body = format!("    if ({}) {{\n{}      return 2;\n    }}\n", conds.join(" ||\n        "), zero_lines(cx, io));
-    when_frames(&body, "  ")
+    if s.is_empty() { s } else { format!("    if (frames != 0) {{\n{s}    }}\n") }
 }
 
 // Save before setjmp so the saved environment is unchanged across longjmp.
@@ -358,14 +279,8 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     // init
     let cfg = cfg_decl.unwrap_or_default();
     let _ = writeln!(s, "int {init}({sym}* s, void* bulk, {cfg}float sample_rate) {{");
-    let config = if cfg_decl.is_some() {
-        let _ = writeln!(s, "  if (!cfg) {{ memset(s, 0, sizeof(*s)); return 2; }}");
-        "cfg, "
-    } else {
-        ""
-    };
+    let config = if cfg_decl.is_some() { "cfg, " } else { "" };
     let arg = if let Some(b) = bulk {
-        let _ = writeln!(s, "  if (!bulk) {{ memset(s, 0, sizeof(*s)); return 2; }}");
         format!(", ({}*)bulk", cx.names.def(b))
     } else {
         let _ = writeln!(s, "  (void)bulk;");
@@ -415,15 +330,10 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
 
     // process
     let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
-    // The order of the entry (spec §14.2, §11.6): a poisoned or uninitialized instance outputs
-    // silence and returns 1 (R-12, S-199); the overlap checks (2); then the call. A call of 0
-    // frames reads none of the signal pointers (they may be NULL) and checks no overlap (S-204).
-    // S-404: an instance that is poisoned or uninitialized returns 1 even when the
-    // buffers overlap (the 1 is decided first).
+    // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
     let zero = zero_outputs(cx, io);
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     let _ = writeln!(s, "{zero}    return 1;\n  }}");
-    s.push_str(&overlap_checks(cx, io));
     let mut args = vec!["s".to_string()];
     if fns.params.is_some() {
         // SPEC-GAP(S-1393): pass the host's params directly. Bounds are metadata (§11.7).

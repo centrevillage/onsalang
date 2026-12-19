@@ -71,7 +71,7 @@
 | `cback/p1/` | R-10、R-11、R-48、R-93（§3.5 の場所が先の順で `ops.order()` は 2000）。R-10 と R-11 の部分（`narrow_u32`、`shr_i8` / `shr_i16`、`wmul_u16` / `wmul_i16`、`cmul_u32`、`sat_i64` / `sat_u64`）は W2-05 で期待値付きのテストへ移した: テストベクトル（`tests/vectors/` の `u32.narrow_i32`、`i8.shr`、`i16.shr`、`u16.wmul`、`i16.wmul`、`u32.checked_mul`、`f64.trunc_i64_sat`、`f64.trunc_u64_sat` などを gate の `vectors-c` が全てのツールチェーンで）、`tests/spec/c_runtime/` の `c_narrow_u2s.onsa`・`c_shift.onsa`・`c_mul.onsa`・`c_trunc.onsa`・`c_int_modules/` |
 | `cback/p2/` | R-09、R-48 |
 | `cback/p3/` | R-47、R-64 |
-| `cback/p4/` | R-12、R-21。R-21 は W10-03 U1/t で期待値付きのテストへ移し、入力は消した: `crates/onsa_cli/tests/cli/process_io_shapes.rs`（W10-03 U1 で実装） の同じテストの `clampf`（F32 の `max: 1.0` に 5.0）と `clampi`（I32 の `max: 4` に 100）。R-12 は W2-08 で期待値付きのテストへ移した: `tests/spec/flow_semantics/export_silence_shapes.onsa`、`poison_boundary.onsa`、`tests/host/poison.onsa`（poisoned と未初期化の出力は全て 0）。R-141（入出力の重なりの検査）の決定的な事例は `tests/spec/flow_semantics/export_overlap_place.onsa` |
+| `cback/p4/` | R-12、R-21。R-21 は W10-03 U1/t で期待値付きのテストへ移し、入力は消した: `crates/onsa_cli/tests/cli/process_io_shapes.rs`（W10-03 U1 で実装） の同じテストの `clampf`（F32 の `max: 1.0` に 5.0）と `clampi`（I32 の `max: 4` に 100）。R-12 は W2-08 で期待値付きのテストへ移した: `tests/spec/flow_semantics/export_silence_shapes.onsa`、`poison_boundary.onsa`、`tests/host/poison.onsa`（poisoned と未初期化の出力は全て 0）。R-141（入出力の重なりの検査）は S-1408 で検査ごと外した（W10-07 U3a）。残る約束（同じ型の in-place と入力どうしの重なり）の事例は `tests/spec/flow_semantics/export_overlap_place.onsa` |
 | `cback/p5/`、`cback/p13/` | R-48 |
 | `cback/p6/` | R-66 |
 | `cback/p8/` | R-09、R-109。借用の配列を `Span` に渡す形は `tests/pipeline/span_const.onsa` でも確かめる。R-09 のため入力は残す |

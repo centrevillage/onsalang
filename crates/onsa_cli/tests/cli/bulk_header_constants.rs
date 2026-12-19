@@ -156,11 +156,12 @@ fn a_panic_in_init_zeroes_both_regions() {
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "1 0 0 | 1 0 | 0 0 25.25", "{ran:?}");
 }
 
-/// §14.2: a NULL config fails init after new has allocated both regions.
+/// §14.2 ("`_new` は状態と bulk の領域を確保して `_init` を呼び…失敗したら NULL"): an `init` that panics (`100 / 0`, the config `{ 0 }`) fails `_new` after it has allocated both regions: NULL, and both are freed.
 #[test]
-fn new_with_null_config_frees_both_regions() {
-    let dir = Dir::bare("bulk_new_null_config");
-    dir.write("onsa.toml", &MANIFEST.replace("[targets.bulk]", "[targets.bulk]\nprovides = [\"Alloc\"]"));
+fn new_with_an_init_that_panics_frees_both_regions() {
+    let dir = Dir::bare("bulk_new_init_panic");
+    let poison = MANIFEST.replace("platform = \"host\"\n", "platform = \"host\"\npanic = \"poison\"\n");
+    dir.write("onsa.toml", &poison.replace("[targets.bulk]", "[targets.bulk]\nprovides = [\"Alloc\"]"));
     dir.write("main.onsa", BROKEN);
     let out = run(dir.root(), &["build", "--target", "bulk"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
@@ -175,7 +176,8 @@ static void counted_free(void* p) { if (p) ++frees; free(p); }
 #define free counted_free
 #include "bh_hdr.c"
 int main(void) {
-  bh_brk* s = bh_brk_new(NULL, 48000.0f);
+  bh_brk_config c0 = { 0 };
+  bh_brk* s = bh_brk_new(&c0, 48000.0f);
   printf("%d %d %d\n", s == NULL, allocs, frees);
   return 0;
 }

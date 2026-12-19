@@ -133,6 +133,25 @@ fn the_example_package_writes_one_header_and_one_c_source_named_from_the_prefix_
     compiles_in_c99_and_cpp11(&d, "src", USE_VOICE);
 }
 
+/// §14.2 ("0: ok, 1: poisoned か未初期化" of `_process`; "生成したコードは重なりを検査しない…ホストの責務"), S-1408 (the status is 0 or 1; "ホストの決まりは仕様とヘッダのコメントに書く"): `vc_voice.h` has no `2:` of a status (not the end of
+/// a longer name or number), and the lines around the declaration of `vc_voice_process` (3 before, 5 after) have a comment with the word `overlap` (any case: the host keeps the buffers apart but in place).
+#[test]
+fn the_header_comments_have_no_state_2_and_say_that_the_overlap_of_the_buffers_is_the_hosts_duty() {
+    let d = voice("header_comments", SRC_TARGET);
+    built(&d, "src");
+    let header = read(&d, "src", "vc_voice.h");
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    let state_2 = header.match_indices("2:").any(|(at, _)| !word(header[..at].chars().next_back()));
+    assert!(!state_2, "a `2:` in vc_voice.h (the status of `_init` and `_process` is 0 or 1):\n{header}");
+    let lines: Vec<&str> = header.lines().collect();
+    let at = lines.iter().position(|l| l.contains("vc_voice_process(")).expect("vc_voice.h declares vc_voice_process");
+    let near = lines[at.saturating_sub(3)..(at + 6).min(lines.len())].join("\n");
+    assert!(
+        near.to_lowercase().contains("overlap"),
+        "no comment on the overlap of the buffers at vc_voice_process:\n{near}"
+    );
+}
+
 /// R-556, §14.2: a flow with the name of the package (`gain` in `gain`) beside two functions is one header `gc_gain.h` with the names of both, and the `staticlib` compiles the generated C; a function with
 /// the name of the package (`version` in `version`, the C name `vc_version`) beside a flow is the same.
 #[test]

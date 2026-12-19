@@ -16,13 +16,14 @@
 //! ```
 //!
 //! `place` (a `process` step) puts buffers in one shared region at byte
-//! offsets, to make partial overlaps and adjacent buffers (spec §14.2):
-//! `place = { input = 0, output = 4 }`; by name when there are several
+//! offsets, e.g. for overlapping inputs or adjacent buffers (spec §14.2):
+//! `place = { input = 0, output = 0 }`; by name when there are several
 //! (`input = { l = 0, r = 16 }`, a struct `output = { a = 32 }`); one offset
 //! per channel for `[T; N]` (`output = [0, 12]`). The buffers it does not
 //! name keep their own storage. Before the call the outputs' contents
 //! (`fill` or the pattern) are written first, then the inputs, so an input
-//! holds its values where buffers overlap.
+//! holds its values where buffers overlap. Except for same-type, same-pointer
+//! in-place pairs, overlap with an output violates the host contract (S-1408).
 //!
 //! `panic_message` (a step that panics) is the message the program's panic handler
 //! writes in that step, once, and `panic_line` its line (optional):
@@ -314,14 +315,11 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
             return Err(format!("`null`: `{}` is not an argument of `{}`", n.name(), c.name()));
         }
     }
-    let status = |allowed: &[i64]| match st.status {
-        Some(v) if !allowed.contains(&v) => Err(format!(
-            "`status = {v}`: `{}` returns {}",
-            c.name(),
-            allowed.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
-        )),
-        _ => Ok(()),
-    };
+    if let Some(v) = st.status
+        && !matches!(v, 0 | 1)
+    {
+        return Err(format!("`status = {v}`: `{}` returns 0, 1", c.name()));
+    }
     match c {
         Call::Init => {
             if st.is_null(NullArg::Cfg) {
@@ -333,13 +331,11 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
             }
             need("sample_rate", st.sample_rate.is_some())?;
             need("status", st.status.is_some())?;
-            status(&[0, 1, 2])?;
         }
         Call::Process => {
             need("params", st.params.is_some())?;
             need("frames", st.frames.is_some())?;
             need("status", st.status.is_some())?;
-            status(&[0, 1, 2])?;
             if !nulls.is_empty() && st.frames != Some(0) {
                 return Err(
                     "`null` needs `frames = 0`: with frames, every pointer must point to them (spec §14.2)".into()
@@ -376,7 +372,6 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
         Call::Fn => {
             need("args", st.args.is_some())?;
             need("status", st.status.is_some())?;
-            status(&[0, 1])?;
         }
     }
     Ok(())

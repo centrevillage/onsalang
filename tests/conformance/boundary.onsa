@@ -21,8 +21,8 @@
 // inputs (`I32`, `F64`, `Bool`, `Char`, `U64`), integer, `Char` and `Bool` signals, an
 // `F64` output and a planar input. `wrap` overflows on the noise stimulus only: the
 // interpreter and the C must both panic there, with the same check in the same block
-// (§13.4, the integer checks are the same everywhere). The outputs of mixed types
-// that the overlap check of `process` measures wrongly are in `boundary_overlap.onsa`.
+// (§13.4, the integer checks are the same everywhere). The planar outputs of
+// `Bool` and `U8` and a planar input of `I64` are in `boundary_overlap.onsa`.
 
 @export
 pub flow ints(

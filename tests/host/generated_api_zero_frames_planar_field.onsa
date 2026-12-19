@@ -16,7 +16,7 @@
 // [test]
 // spec = ["§11.6", "§14.2"]
 //
-// # W7-12 U3a, S-204, §14.2 ("`frames` が 0 の `process`…入出力のポインタ（`In` / `Out` の構造体へのポインタを含む）は読まないので NULL でよく、重なりの検査もしない"),
+// # W7-12 U3a, S-204, §14.2 ("`frames` が 0 の `process`…入出力のポインタ（`In` / `Out` の構造体へのポインタを含む）は読まないので NULL でよい"),
 // # §11.6 ("長さが 0 の呼び出し（ホストが 0 フレームで呼ぶ場合）も正しい呼び出しで、`block` の段は他の呼び出しと同じく 1 回評価し、`sample` の段は評価しない"):
 // # the generated `process` of a flow whose input `In` has a planar field and a scalar field, and whose output `Out` has a planar field and a scalar field, is called
 // # with 0 frames and NULL for the pointers of all of them. The planar field is an array of channels, and each of its pointers is NULL, so the code that builds `In` and `Out`

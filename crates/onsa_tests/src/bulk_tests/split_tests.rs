@@ -330,7 +330,7 @@ fn split_c() {
         let storage = capi::storage(api, "mem", "bulk");
         assert!(api.config_fields.is_none());
         let init =
-            |b| capi::init(&mut String::new(), api, "s", b, capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
+            capi::init(&mut String::new(), api, "s", "bulk", capi::Cfg::Values(&|_| unreachable!()), "8.0f").unwrap();
         let process =
             capi::process(api, "s", "&params", &|a| Some(if a.output { "y".into() } else { "x".into() }), "N");
         let reset = capi::reset(api, "s");
@@ -342,9 +342,6 @@ fn split_c() {
     {ty} x[N] = {{0}}, y[N];
     memset(mem, 0xab, sizeof mem);
     memset(y, 0xab, sizeof y);
-    if ({null} != 2 || {process} != 1) return 2;
-    for (size_t i = 0; i < sizeof mem; ++i) if (mem[i]) return 3;
-    for (int i = 0; i < N; ++i) if (y[i] != 0) return 4;
     memset(bulk, 0xab, sizeof bulk);
     if (!{bulk_size} || {init}) return 5;
     for (int k = 0; k < 3; ++k) {{
@@ -357,9 +354,7 @@ fn split_c() {
     if (!s || {process}) return 7;
     {free}(s);
   }}
-"#,
-            null = init("NULL"),
-            init = init("bulk")
+"#
         ));
     }
     driver.push_str("  return 0;\n}\n");

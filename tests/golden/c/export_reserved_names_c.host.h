@@ -24,11 +24,14 @@ typedef struct ern_register ern_register;   /* the state (fast region); opaque *
  * `bulk` has ERN_REGISTER_BULK_SIZE bytes aligned to ERN_REGISTER_BULK_ALIGN (NULL allowed when size is 0).
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
 /* 0: ok, 1: `init` panicked (panic = "poison" only).
+ * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  ern_register_init(ern_register* s, void* bulk, float sample_rate);
 void ern_register_reset(ern_register* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
-/* 0: ok, 1: poisoned or uninitialized, 2: overlapping buffers that are not an in-place pair (an in-place pair
- * is an input and an output of the same element type at the same pointer). On 1 and 2 all outputs are zero. */
+/* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.
+ * Host duties (unchecked): non-NULL `s` and `params` (if present), at least `frames` elements per sample buffer.
+ * No overlap except between read-only arguments or an in-place input/output pair
+ * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */
 int  ern_register_process(ern_register* s, const float* input, float* output, uint32_t frames);
 extern const onsa_param_info ern_register_param_info[];
 extern const onsa_host_info ern_register_host_info[];

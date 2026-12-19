@@ -24,7 +24,7 @@ use onsa_core::export::{ApiName::*, FnCArg, name};
 pub enum Cfg<'a> {
     /// The C expression of each input ([`FlowApi::config_fields`]).
     Values(&'a dyn Fn(&ApiField) -> String),
-    /// A NULL `cfg` (spec §14.2).
+    /// A request for NULL on a flow with no `cfg` argument (unsupported).
     Null,
 }
 
@@ -77,9 +77,8 @@ pub fn init(
             out.push_str(&format!("  {} cfg = {{ {} }};\n", name(&api.symbol, Config), values.join(", ")));
             args.push("&cfg".into());
         }
-        (Some(_), Cfg::Null) => args.push("NULL".into()),
         (None, Cfg::Values(_)) => {}
-        (None, Cfg::Null) => return Err(Unsupported("a flow without `init` inputs has no `cfg` pointer".into())),
+        (_, Cfg::Null) => return Err(Unsupported("a flow without `init` inputs has no `cfg` pointer".into())),
     }
     args.push(sample_rate.to_string());
     Ok(format!("{}({})", name(&api.symbol, Init), args.join(", ")))

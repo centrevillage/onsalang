@@ -17,11 +17,8 @@
 // spec = ["§14.2", "§11.6"]
 //
 // # S-204 (§14.2 "`frames` が 0 の `process`…入出力のポインタ（`In` / `Out` の構造体へのポインタを含む）は
-// # 読まないので NULL でよく、重なりの検査もしない"): the pointers of the shapes that are not a plain
-// # mono signal. WARNING: the process of the implementation before W2-08 reads `x[0]` of a NULL
-// # planar input in its overlap check and dies with SIGSEGV (the machine shows a crash dialog,
-// # rules/common.md 3), so this file must not be run before that is fixed: it is kept apart from
-// # export_zero_frames.onsa (the mono shapes) for that reason. A name in `null` passes NULL for that argument,
+// # 読まないので NULL でよい"): the pointers of the shapes that are not a plain mono signal (the mono shapes are in
+// # export_zero_frames.onsa). A name in `null` passes NULL for that argument,
 // # including the pointer to the `In` or `Out` struct for multiple inputs or a struct output.
 //
 // # A planar flow: channel 0 is the input of the previous sample, channel 1 passes. The NULL
