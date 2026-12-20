@@ -3,8 +3,33 @@ use Value::*;
 use onsa_core::{CTy, FloatKind, Module, TyKind, TypeDefKind, Types};
 use onsa_interp::{ArrayData, Rendered, SpanRef, Value, show, slot};
 
-pub fn request(r: &Rendered) -> Vec<u8> {
+// The source of render is frames, or the first channel of the first input (§11.6).
+fn frames(v: &Value) -> u32 {
+    match v {
+        U32(n) => *n,
+        Span(s) => s.len,
+        Struct(xs) | Array(ArrayData::Any(xs)) => frames(&xs[0]),
+        _ => unreachable!(),
+    }
+}
+
+pub fn request(m: &Module, r: &Rendered) -> Vec<u8> {
     let mut b = u32::try_from(r.flow).unwrap().to_le_bytes().to_vec();
+    let flow = &m.flows[r.flow];
+    if let Some(per_frame) = flow.out_per_frame {
+        // gen_render has already checked that this fits U32 (S-1411).
+        let f = &flow.fns;
+        let mut args = r.args().skip(usize::from(f.config.is_some()) + usize::from(f.params.is_some()));
+        let count = if f.constructors.is_empty() {
+            0
+        } else {
+            let (_, events) = args.next().unwrap();
+            let Span(s) = &*events else { unreachable!() };
+            s.len
+        };
+        let capacity = per_frame * frames(&args.next().unwrap().1) + count;
+        b.extend(capacity.to_le_bytes());
+    }
     for (_, v) in r.args() {
         write(&mut b, &v);
     }

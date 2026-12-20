@@ -8,13 +8,30 @@ use onsa_core::export::ApiName::*;
 // ------------------------------------------------------------ the unit
 
 pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
+    check_form(m);
+    let Some(prefix) = &plan.export_prefix else { return Ok(CUnit::default()) };
+    emit_roots(m, plan, opts, &onsa_core::export::roots(m), |cx, unit, diags| {
+        crate::export::package_header(cx, prefix, unit, diags)
+    })
+}
+
+pub(crate) fn check_form(m: &Module) {
     // The C reads the normal form of the order (V-09, V-10, V-24, V-30, V-31), not checked again here.
     if m.form != onsa_core::verify::Form::Normal {
         onsa_diag::internal::bug(None, "internal C backend error: a Core not in the normal form of the order");
     }
-    let Some(prefix) = &plan.export_prefix else { return Ok(CUnit::default()) };
+}
+
+pub(crate) fn emit_roots(
+    m: &Module,
+    plan: &ExportPlan,
+    opts: &EmitOptions,
+    roots: &[FnId],
+    wrappers: impl FnOnce(&mut Cx, &mut CUnit, &mut Vec<Diagnostic>) -> Vec<String>,
+) -> Result<CUnit, Vec<Diagnostic>> {
+    let prefix = plan.export_prefix.as_deref().unwrap_or_default();
     let mut diags = Vec::new();
-    // 1. Exports, and what they reach ([`onsa_core::export::roots`]).
+    // 1. Roots and what they reach.
     for def in &m.consts {
         if !matches!(
             def.outcome(),
@@ -23,15 +40,14 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
             onsa_diag::internal::bug(Some(def.span), "unevaluated constant in C backend");
         }
     }
-    let roots = onsa_core::export::roots(m);
-    let reach = onsa_core::reach(m, &roots);
+    let reach = onsa_core::reach(m, roots);
     let consts = named_consts(m, &reach);
 
     // 2. Names of functions and constants.
     let mut cx = Cx {
         m,
         opts,
-        names: Names::new(m, plan, &reach, &consts),
+        names: Names::new(m, plan, &reach, &consts, roots),
         short: short_variants(m),
         consts_named: BTreeSet::new(),
         long_strings: Default::default(),
@@ -44,8 +60,8 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
 
     // 4. The package header and the translation unit.
     let mut unit = CUnit { export_prefix: plan.export_prefix.clone(), ..Default::default() };
-    let wrapper_bodies = crate::export::package_header(&mut cx, prefix, &mut unit, &mut diags);
-    diags.extend(crate::prims::check(m, &roots, crate::prims::supports, crate::prims::unsupported_type));
+    let wrapper_bodies = wrappers(&mut cx, &mut unit, &mut diags);
+    diags.extend(crate::prims::check(m, roots, crate::prims::supports, crate::prims::unsupported_type));
     if !diags.is_empty() {
         return Err(diags);
     }
@@ -155,7 +171,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         out.push('\n');
     }
 
-    // Export wrappers.
+    // Entry wrappers.
     for wrapper in wrapper_bodies {
         out.push_str(&wrapper);
     }

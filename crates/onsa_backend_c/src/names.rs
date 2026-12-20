@@ -192,7 +192,7 @@ struct Unregistered(TypeId);
 type N<T> = Result<T, Unregistered>;
 
 impl<'m> Names<'m> {
-    pub fn new(m: &'m Module, plan: &ExportPlan, reach: &Reach, consts: &BTreeSet<ConstId>) -> Self {
+    pub fn new(m: &'m Module, plan: &ExportPlan, reach: &Reach, consts: &BTreeSet<ConstId>, roots: &[FnId]) -> Self {
         let mut file = Scope::default();
         let mut tags = HashMap::new();
         let mut header_types = HashMap::new();
@@ -244,6 +244,10 @@ impl<'m> Names<'m> {
                 guarded_processes.extend(f.c_process().map(|p| (p, f.state)));
             }
             called.extend(guarded_processes.keys());
+            // The test unit enters every root directly, without an export.
+            if plan.export_prefix.is_none() {
+                called.extend(roots);
+            }
             for &f in reach.fns.iter().filter(|f| called.contains(f)) {
                 let base = format!("{}{}", fn_names[&f], crate::emit::GUARDED_SUFFIX);
                 guarded_names.insert(f, file.claim(base, None));

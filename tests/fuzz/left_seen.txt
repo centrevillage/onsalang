@@ -162,6 +162,7 @@ fix|E0411|call `…`|E0401	expected `…`, found `…`
 fix|E0411|call `…`|E0418	the type of this statement is `…`, not `…`; a statement gives no value (§#.#)
 fix|E0411|remove `…`|E0418	the type of this statement is `…`, not `…`; a statement gives no value (§#.#)
 fix|E0413|remove the call|E0418	the type of this statement is `…`, not `…`; a statement gives no value (§#.#)
+fix|E0413|write `…`|E0418	the type of this statement is `…`, not `…`; a statement gives no value (§#.#)
 fix|E0418|discard the value with `…`|E0405	the type of this float literal cannot be determined; annotate it (§#.#)
 fix|E0418|discard the value with `…`|E0406	the const parameter `…` of `…` cannot be determined by the end of the function;
 fix|E0418|discard the value with `…`|E0406	the element type of `…` cannot be determined by the end of the function; annotat

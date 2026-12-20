@@ -264,6 +264,8 @@ pub struct FlowMeta {
     pub init: Vec<(String, CTy)>,
     /// The input (if any) and output views of `process` (§11.6).
     pub process_views: Option<(Option<ProcessView>, ProcessView)>,
+    /// Event output capacity per frame, excluding the input event count (§11.6).
+    pub out_per_frame: Option<u32>,
     /// `block` inputs with their metadata, in input order.
     pub params: Vec<BlockParam>,
     pub latency: Option<onsa_sema::def::LatencyMeta>,
@@ -687,6 +689,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
         inputs: shape.inputs.iter().map(|i| (LocalId(i.local.0), i.decl.name.clone(), i.stage)).collect(),
         init,
         process_views,
+        out_per_frame: info.emit.map(|_| info.out_per_frame),
         params,
         latency: shape.flow.latency,
         sig_inputs,

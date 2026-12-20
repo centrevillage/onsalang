@@ -132,7 +132,7 @@ fn emit_fn(m: &Module) -> String {
 fn names(m: &Module) -> Names<'_> {
     let opts = EmitOptions::default();
     let plan = opts.plan(m, Default::default(), false);
-    Names::new(m, &plan, &Reach::default(), &Default::default())
+    Names::new(m, &plan, &Reach::default(), &Default::default(), &[])
 }
 
 #[test]

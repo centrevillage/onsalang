@@ -300,7 +300,7 @@ test "gain" {
     let seen = Cell::new(false);
     let observe = |r: Rendered| {
         assert!(!seen.replace(true));
-        assert_eq!(request(&r), [0, 0, 0, 0, 0, 0, 0, 64, 2, 0, 0, 0, 0, 0, 128, 63, 0, 0, 0, 0, 0, 0, 0, 65]);
+        assert_eq!(request(&m, &r), [0, 0, 0, 0, 0, 0, 0, 64, 2, 0, 0, 0, 0, 0, 128, 63, 0, 0, 0, 0, 0, 0, 0, 65]);
         let bytes = [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0];
         assert_eq!(response(0, r.out), bytes);
         let ty = m.fn_(m.flows[r.flow].fns.render.unwrap()).ret;
@@ -385,4 +385,143 @@ fn zero_frames_and_f64_nan() {
     let mut s = Stats::default();
     assert!(compare(&m, ty, &v, &bytes, Some(&mut s)).unwrap_err().contains("left[0]"));
     assert_eq!((s.max_error, s.db(), s.other), (0., None, false));
+}
+
+/// §11.6, §13.4. One translation unit, including the non-exported flows of wire.md §9 A–D.
+#[test]
+fn c_render_calls() {
+    use crate::{Loaded, PackageInput, Purpose, analyze_loaded, lower_evaluated};
+    use onsa_backend_c::{EmitOptions, INTERNAL_HEADER_NAME, RUNTIME_HEADER_NAME, test_unit};
+    use std::{
+        cell::RefCell,
+        fs,
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let src = r#"
+pub enum Shape { Circle(F32), Rect(F32, F32), Off }
+pub struct Tap { delay: U32, gain: F32 }
+pub struct Stereo { l: F32, r: F32 }
+flow probe(x: F32 at sample, taps: [Tap; 2] at init, shape: Shape at init,
+           mix: F32 at block, on: Bool at block, tag: Char at block) -> F32 at sample {
+  let k = match shape {
+    Shape.Circle(r) => r,
+    Shape.Rect(w, h) => w * h,
+    Shape.Off => 0.0,
+  }
+  let t = if tag == 'A' { 1.0 } else { 0.0 }
+  if on { x * mix + k + taps[1].gain + t } else { x }
+}
+flow hold(m: U32 at event) -> U32 at sample { m }
+flow echo_ev(m: U32 at event) -> U32 at event { Some(m) }
+flow split(x: F32 at sample) -> Stereo at sample { Stereo { l: x, r: -x } }
+flow widen(x: F32 at sample) -> [F32; 2] at sample { [x, x * 2.0] }
+flow merge(a: U32 at event, b: U32 at event) -> U32 at sample { (a at sample) + b }
+flow send(x: U32 at sample) -> Shape at event {
+  if x == 0 { None } else { Some(Shape.Circle(F32.from(x))) }
+}
+flow big(x: F32 at sample, taps: [Tap; 2] at block) -> F32 at sample {
+  delay~(x, 131072) + taps[0].gain
+}
+test "calls" {
+  let taps = [Tap { delay: 1, gain: 0.5 }, Tap { delay: 2, gain: 0.25 }]
+  let cfg = probe.Config { taps: taps, shape: Shape.Rect(2.0, 3.0) }
+  let p = probe.render(cfg, probe.Params { mix: 0.5, on: true, tag: 'A' }, [1.0, 2.0], 48000.0)
+  assert p.out[0] == 7.75 && p.out[1] == 8.25
+  let _ = hold.render([hold.Event.m(1, 7), hold.Event.m(3, 9)], 5, 48000.0)
+  let _ = echo_ev.render([echo_ev.Event.m(1, 7), echo_ev.Event.m(3, 9)], 5, 48000.0)
+  let _ = split.render([2.0, 2.0], 48000.0)
+  let _ = widen.render([2.0, 2.0], 48000.0)
+  let _ = merge.render([merge.Event.a(0, 1), merge.Event.b(2, 10), merge.Event.a(3, 5)], 5, 48000.0)
+  let _ = send.render([1, 0], 48000.0)
+  let _ = big.render(big.Params { taps: taps }, [1.0], 48000.0)
+  let _ = split.render(Buf.filled(0, 0.0), 48000.0)
+  let _ = echo_ev.render([], 0, 48000.0)
+}"#;
+    let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+    let a = analyze_loaded(&mut loaded).unwrap();
+    assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+    let m = lower_evaluated(&a, Purpose::Test).unwrap();
+    assert!(m.exports.flows.is_empty());
+    let flows: Vec<_> = (0..m.flows.len()).rev().collect();
+    assert_eq!(flows.len(), 8);
+    let opts = EmitOptions { locate: Some(Box::new(|_| ("t.onsa".into(), 7))), ..Default::default() };
+    let unit = test_unit::emit(&m, &flows, &opts).unwrap();
+    assert!(unit.headers.is_empty() && unit.source.contains("__guarded"));
+    let dir = std::env::temp_dir().join(format!("onsa-wire-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("unit.c"), unit.source).unwrap();
+    fs::write(dir.join("host.c"), test_unit::HOST).unwrap();
+    fs::write(dir.join(INTERNAL_HEADER_NAME), unit.internal_header).unwrap();
+    fs::write(dir.join(RUNTIME_HEADER_NAME), unit.runtime_header).unwrap();
+    assert!(
+        Command::new("cc")
+            .current_dir(&dir)
+            .args(crate::platform("host").unwrap().cflags)
+            .args([
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-pedantic",
+                "-DONSA_PANIC_HANDLER=onsa__test_panic",
+                "unit.c",
+                "host.c",
+                "-o",
+                "run",
+                "-lm"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let run = |input: &[u8], code| {
+        let mut child = Command::new(dir.join("run")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(code), "{:?}", output.stdout);
+        output.stdout
+    };
+    // Snapshot the bytes while the interpreter still owns the Bufs. Close
+    // stdin before checking replies so a short reply cannot hang the test.
+    let calls = RefCell::new(vec![]);
+    let observe = |r: Rendered| {
+        let ty = m.fn_(m.flows[r.flow].fns.render.unwrap()).ret;
+        calls.borrow_mut().push((request(&m, &r), ty, response(0, r.out)));
+        Ok(())
+    };
+    let mut it = onsa_interp::Interp::new(&m);
+    it.on_render(&observe);
+    let test = m.fns.iter().position(|f| f.test.is_some()).unwrap();
+    it.call(onsa_core::FnId(test as u32), vec![]).unwrap();
+    let calls = calls.borrow();
+    assert_eq!(calls.len(), 10);
+    assert_eq!(&calls[2].0[4..8], &[2, 0, 0, 0]);
+    assert_eq!(&calls[6].0[4..8], &[2, 0, 0, 0]);
+    let input: Vec<u8> = calls.iter().flat_map(|c| c.0.iter().copied()).collect();
+    let replies = run(&input, 0);
+    let mut rest = replies.as_slice();
+    for (_, ty, bytes) in calls.iter() {
+        let (one, next) = rest.split_at(bytes.len());
+        let out = read(&m, *ty, &mut &bytes[4..]);
+        compare(&m, *ty, &out, one, None).unwrap();
+        rest = next;
+    }
+    assert!(rest.is_empty());
+
+    let mut short = calls[2].0.clone();
+    short[4..8].fill(0);
+    let mut expected = 1u32.to_le_bytes().to_vec();
+    for text in ["event output too small", "t.onsa"] {
+        expected.extend((text.len() as u32).to_le_bytes());
+        expected.extend(text.as_bytes());
+    }
+    expected.extend(7u32.to_le_bytes());
+    assert_eq!(run(&short, 75), expected);
+    assert!(run(&calls[0].0[..2], 4).is_empty());
+    assert!(run(&calls[0].0[..7], 4).is_empty());
+    assert!(run(&u32::MAX.to_le_bytes(), 4).is_empty());
+    let mut invalid = calls[0].0.clone();
+    invalid[4 + 28 + 4] = 2; // probe.Params.on
+    assert!(run(&invalid, 4).is_empty());
+    fs::remove_dir_all(dir).unwrap();
 }

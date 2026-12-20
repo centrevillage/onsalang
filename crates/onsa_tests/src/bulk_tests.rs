@@ -32,7 +32,7 @@ fn module(bad: Option<Rule>) -> Module {
     let set = StateField { fixed: None, bulk: false, below: None, inferred: None, init: FieldInit::Set };
     #[rustfmt::skip]
     let flow = FlowMeta {
-        name: "child".into(), fns, inputs: vec![], init: vec![], process_views: None,
+        name: "child".into(), fns, inputs: vec![], init: vec![], process_views: None, out_per_frame: None,
         params: vec![], latency: None, sig_inputs: vec![], outputs: vec![], name_span: S,
         states: vec![(s, vec![set]), (b, vec![set])],
     };

@@ -27,6 +27,7 @@ mod emit;
 mod export;
 mod names;
 mod prims;
+pub mod test_unit;
 
 use onsa_core::Module;
 use onsa_core::export::{ExportPlan, PanicMode};

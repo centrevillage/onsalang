@@ -30,7 +30,7 @@ use crate::{CUnit, EmitOptions};
 mod consts;
 mod fns;
 mod types;
-mod unit;
+pub(crate) mod unit;
 
 pub(crate) use consts::{inline_literal, value_init};
 use fns::FnEmitter;

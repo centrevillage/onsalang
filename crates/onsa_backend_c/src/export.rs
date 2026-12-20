@@ -308,8 +308,8 @@ fn zero_outputs(cx: &mut Cx, io: &ProcessIo) -> String {
 }
 
 // Save before setjmp so the saved environment is unchanged across longjmp.
-const FP_ENTER: &str = "  onsa__fpenv onsa__fp;\n  onsa__fp_enter(&onsa__fp);\n";
-const FP_LEAVE: &str = "onsa__fp_leave(&onsa__fp);";
+pub(crate) const FP_ENTER: &str = "  onsa__fpenv onsa__fp;\n  onsa__fp_enter(&onsa__fp);\n";
+pub(crate) const FP_LEAVE: &str = "onsa__fp_leave(&onsa__fp);";
 
 // S-26: the wrapper owns its jmp_buf. Restore the previous target on both exits
 // so a nested host call or interrupt leaves the outer wrapper's target intact.
