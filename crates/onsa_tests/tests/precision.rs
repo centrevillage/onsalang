@@ -3,6 +3,8 @@
 //! tables of correctly rounded values (D-12, `tests/precision/FORMAT.md`,
 //! made by `tools/gen_precision_tables.py`): the target of spec §13.4 is
 //! 2 ULP for F32 and F64.
+//! `host_libm` checks the same tables and Annex F through the normal C build
+//! on the host (S-1431, S-1442), independently of the interpreter settings.
 //!
 //! The file is read as a package of one module (spec §15.1), so the
 //! functions that are not `pub` are found by `<module>.<name>` (the module
@@ -519,12 +521,16 @@ fn soft_names() {
     assert_eq!(names, FUNCTIONS);
 }
 
+fn math_wrapper(table: &str, name: &str, k: &str, arity: usize) -> String {
+    let (params, args) = if arity == 1 { (String::new(), "") } else { (format!(", y: {k}"), ", y") };
+    format!("fn via_{name}(x: {k}{params}) -> {k} {{ math.{table}(x{args}) }}\n")
+}
+
 fn bound_math() -> onsa_core::Module {
     let mut src = String::from("use std.math\n");
     for (table, single, double, arity) in FUNCTIONS {
         for (name, k) in [(single, "F32"), (double, "F64")] {
-            let (params, args) = if arity == 1 { (String::new(), "") } else { (format!(", y: {k}"), ", y") };
-            src += &format!("fn via_{name}(x: {k}{params}) -> {k} {{ math.{table}(x{args}) }}\n");
+            src += &math_wrapper(table, name, k, arity);
             // Make each entry called from Rust reachable from an Onsa test too.
             let inputs = if arity == 1 { "1.0" } else { "1.0, 2.0" };
             src += &format!("test \"via_{name}\" {{ let _ = via_{name}({inputs}) }}\n");
@@ -612,4 +618,148 @@ fn bound_math_matches_soft() {
         Ok(())
     })
     .unwrap();
+}
+
+fn host_build() -> onsa_driver::BuildOutput {
+    let mut src = String::from("use std.math\n");
+    for (table, single, double, arity) in FUNCTIONS {
+        for (name, k) in [(single, "F32"), (double, "F64")] {
+            src += "@export pub ";
+            src += &math_wrapper(table, name, k, arity);
+        }
+    }
+    let input = onsa_driver::PackageInput {
+        manifest: Some(onsa_driver::ManifestSource {
+            path: "onsa.toml".into(),
+            form: onsa_driver::ManifestForm::File,
+            text: "[package]\nname = \"m\"\nedition = \"2026\"\n[export]\nprefix = \"p_\"\n\
+                   [targets.host]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n"
+                .into(),
+        }),
+        ..onsa_driver::PackageInput::single_file("m.onsa", src)
+    };
+    let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+    onsa_driver::build_analyzed(&loaded, &a, "host").unwrap()
+}
+
+fn run_host(out: &onsa_driver::BuildOutput, driver: String, input: Vec<u8>) -> Vec<u8> {
+    use onsa_tests::c;
+    let dir = c::scratch_dir("onsa_test", "libm");
+    c::write_files(&dir, &out.files).unwrap();
+    std::fs::write(dir.join("driver.c"), driver).unwrap();
+    let mut cmd = std::process::Command::new("cc");
+    cmd.current_dir(&dir).args(&out.settings.platform.cflags).arg(&out.files.last().unwrap().0);
+    c::compile(cmd.args(["driver.c", "-o", "run", "-lm"]), "cc (libm)").unwrap();
+    let done = c::run_program(&dir.join("run"), &[], c::Runner::Native, input, c::RUN_TIMEOUT).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(done.status.is_some_and(|s| s.success()), "libm: {:?} {}", done.status, done.stderr);
+    done.stdout
+}
+
+/// S-1442: tan(±14.92256510455152) on arm64 macOS only. A fix also passes.
+fn host_limit(name: &str, wide: bool, args: &[u64]) -> u64 {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && wide
+        && name == onsa_core::prim::MathFn::Tan.name()
+        && matches!(args, [0x402d_d85a_7410_f58e | 0xc02d_d85a_7410_f58e])
+    {
+        3
+    } else {
+        TARGET_ULP
+    }
+}
+
+/// Compile all exports once. Only the loop lengths are known to cc; the
+/// arguments and results travel on stdin and stdout in host byte order.
+#[test]
+fn host_libm() {
+    use onsa_tests::{c, capi};
+    let out = onsa_diag::stack::run(host_build);
+    assert_eq!(out.unit.fns.len(), 18);
+    let headers: Vec<_> = out.unit.headers.iter().map(|(n, _)| n.as_str()).collect();
+    let mut driver = c::driver_preamble(&headers);
+    driver += &format!("int main(void) {{\n  if (!onsa_driver_signals()) return {};\n", c::SETUP_EXIT);
+    let mut input = Vec::new();
+    let mut batches = Vec::new();
+    for (table, single, double, arity) in FUNCTIONS {
+        for (name, wide, width) in [(single, false, "f32"), (double, true, "f64")] {
+            let mut t = read_table(&root().join(format!("tests/precision/{table}.{width}.bin"))).unwrap();
+            assert_eq!((t.wide, t.arity), (wide, arity), "{name}");
+            let points = t.records.len();
+            let bits = |x: f64| if wide { x.to_bits() } else { (x as f32).to_bits() as u64 };
+            for &(_, xs, want) in SPECIAL.iter().filter(|(f, ..)| *f == table) {
+                assert_eq!(xs.len(), arity, "{name}");
+                t.records.push(xs.iter().copied().chain([want]).map(bits).collect());
+            }
+            let count = t.records.len();
+            assert!(count > points, "{name}: no Annex F points");
+            for rec in &t.records {
+                for &x in &rec[..arity] {
+                    if wide {
+                        input.extend(x.to_ne_bytes());
+                    } else {
+                        input.extend((x as u32).to_ne_bytes());
+                    }
+                }
+            }
+            let full = format!("m.via_{name}");
+            let api = out.unit.fns.iter().find(|f| f.fn_ == full).unwrap_or_else(|| panic!("missing {full}"));
+            let ty = api.ret.as_ref().unwrap();
+            let args: Vec<_> = (0..arity).map(|i| capi::FnArg::Scalar(format!("x[{i}]"))).collect();
+            let call = capi::call_fn(api, &args, "st", Some("y")).unwrap();
+            driver += &format!(
+                "  for (size_t i = 0; i < {count}; ++i) {{\n    {ty} x[{arity}], y; int st;\n    \
+                 onsa_driver_need(x, sizeof x);\n    {call}\n    if (st) return {};\n    \
+                 onsa_driver_write(&y, sizeof y);\n  }}\n",
+                c::API_ERROR_EXIT
+            );
+            batches.push((name, t, points));
+        }
+    }
+    driver += "  return 0;\n}\n";
+    let output = run_host(&out, driver, input);
+    let mut reply = output.as_slice();
+    let mut failures = vec![];
+    let mut special_points = 0;
+    assert_eq!(batches.len(), out.unit.fns.len());
+    for (name, t, points) in batches {
+        let wide = t.wide;
+        let mut measured = 0;
+        for (i, rec) in t.records.iter().enumerate() {
+            let (args, want) = (&rec[..t.arity], rec[t.arity]);
+            let (bytes, rest) = reply
+                .split_at_checked(if wide { 8 } else { 4 })
+                .unwrap_or_else(|| panic!("{name}: short reply at {i}"));
+            reply = rest;
+            let got = if wide {
+                u64::from_ne_bytes(bytes.try_into().unwrap())
+            } else {
+                u32::from_ne_bytes(bytes.try_into().unwrap()) as u64
+            };
+            let d = ulps(want, got, wide);
+            let ok = if i < points {
+                measured += 1;
+                d.is_some_and(|n| n <= host_limit(name, wide, args))
+            } else {
+                special_points += 1;
+                got == want || is_nan(want, wide) && is_nan(got, wide)
+            };
+            if !ok && failures.len() < SHOWN {
+                let xs: Vec<_> = args.iter().map(|&x| show(x, wide)).collect();
+                let distance = d.map_or("unbounded".into(), |n| format!("{n} ULP"));
+                failures.push(format!(
+                    "{name}({}) want {} got {} ({distance})",
+                    xs.join(", "),
+                    show(want, wide),
+                    show(got, wide)
+                ));
+            }
+        }
+        assert_eq!(measured, points, "{name}");
+    }
+    assert_eq!(special_points, SPECIAL.len() * 2);
+    assert!(reply.is_empty(), "{} extra bytes", reply.len());
+    assert!(failures.is_empty(), "host libm (§13.4):\n  {}", failures.join("\n  "));
 }
