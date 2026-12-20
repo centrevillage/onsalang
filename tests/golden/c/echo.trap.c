@@ -56,7 +56,12 @@ ONSA__INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   float y = (float)(x + (float)(s->feedback * y__vdelay_0));
   float g__out = y;
   s->y__vdelay_0__buf.a[s->y__vdelay_0__w] = y;
-  s->y__vdelay_0__w = onsa__rem_u32(onsa__wadd_u32(s->y__vdelay_0__w, UINT32_C(1)), UINT32_C(96001), "echo.onsa", 30);
+  uint32_t g__w = s->y__vdelay_0__w;
+  if (g__w < UINT32_C(96000)) {
+    s->y__vdelay_0__w = onsa__wadd_u32(onsa__min_u32(g__w, UINT32_C(95999)), UINT32_C(1));
+  } else {
+    s->y__vdelay_0__w = UINT32_C(0);
+  }
   return g__out;
 }
 

@@ -302,7 +302,12 @@ rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
   let y: F32 = (x + (s.1 * line@4))
   let __out: F32 = y
   s.3[known s.4] = y
-  s.4 = ((s.4 +% 1:U32) % 96001:U32)
+  let __w: U32 = s.4
+  s.4 = if (__w < 96000:U32) {
+    (min.U32(__w, 95999:U32) +% 1:U32)
+  } else {
+    0:U32
+  }
   __out
 }
 fn voice.echo.init(sample_rate: F32) -> voice.echo.State sret s {

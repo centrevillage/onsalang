@@ -280,6 +280,50 @@ test "process runs block by block with reset" {
     );
 }
 
+/// §11.4: three turns with distinct inputs. A one-tick delay is `prev~`
+/// (E0807) and has only the saved value, no write position.
+#[test]
+fn delay_write_position_and_output() {
+    onsa_diag::stack::run(|| {
+        for n in 1u32..=17 {
+            let fixed = if n == 1 { "prev~(x)".into() } else { format!("delay~(x, {n})") };
+            check_delay(&fixed, n, n);
+            if n > 1 {
+                let max = n - 1;
+                check_delay(&format!("vdelay~(x, {max}.0, {max})"), n, max);
+            }
+        }
+    });
+}
+
+fn check_delay(expr: &str, n: u32, lag: u32) {
+    use onsa_driver::Purpose;
+    let (loaded, a) = load(&format!("pub flow f(x: F32 at sample) -> F32 at sample {{\n  let y = {expr}\n  y\n}}"));
+    assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+    for purpose in [Purpose::Test, Purpose::TestUnnormalized] {
+        let m = onsa_driver::lower_evaluated(&a, purpose).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        let it = Interp::new(&m);
+        let init = it.fn_by_name("t.f.init").unwrap();
+        let tick = it.fn_by_name("t.f.__tick").unwrap();
+        let state = onsa_interp::new_slot(it.call(init, vec![Value::F32(48000.0)]).unwrap());
+        let onsa_core::TypeDefKind::Struct { fields } = &m.ty(m.flows[0].states[0].0).kind else { panic!() };
+        let w = fields.iter().position(|(name, _)| name == "y.w");
+        assert_eq!(w.is_some(), n > 1, "{expr}");
+        if n > 1 {
+            let body = onsa_core::dump_item(&m, "t.f.__tick");
+            assert_eq!(body.contains("+% 1:U32) %"), n.is_power_of_two(), "{body}");
+        }
+        for t in 1..=3 * n {
+            let y = it.call_inout(tick, &state, vec![Value::F32(t as f32)]).unwrap();
+            assert_eq!(y.as_f32(), Some(t.saturating_sub(lag) as f32), "{expr} tick {t}");
+            if let Some(i) = w {
+                let Value::Struct(values) = &*state.borrow() else { panic!() };
+                assert_eq!(values[i].to_i128(), Some((t % n).into()), "{expr} tick {t}");
+            }
+        }
+    }
+}
+
 #[test]
 fn interp_api_calls_functions_directly() {
     let (_, analyzed) = load("pub fn twice(x: I32) -> I32 { x * 2 }\n");

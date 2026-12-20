@@ -898,7 +898,17 @@ fn vdelay_formula_order() {
     // The store and advance come after the output is materialised.
     let out = pos(t, "let __out");
     let store = pos(t, "s.2[known s.3] = y\n");
-    let advance = pos(t, "s.3 = ((s.3 +% 1:U32) % 9:U32)\n  __out\n}");
+    let advance = pos(
+        t,
+        "let __w: U32 = s.3
+  s.3 = if (__w < 8:U32) {
+    (min.U32(__w, 7:U32) +% 1:U32)
+  } else {
+    0:U32
+  }
+  __out
+}",
+    );
     assert!(out < store && store < advance, "{t}");
 }
 

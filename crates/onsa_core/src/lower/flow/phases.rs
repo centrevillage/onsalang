@@ -571,9 +571,21 @@ fn store_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
             let buf = sfield(lw, info, state, at(Part::Buf), span)?;
             let w = sfield(lw, info, state, at(Part::W), span)?;
             assign(&mut store, &index(buf, w.clone(), &lw.m.tys)?, v)?;
-            // From zero and after each remainder, w < len (V-26), so w + 1 fits U32.
-            let one = wrap_add(w.clone(), w.span);
-            assign(&mut store, &w, checked_binary(BinOp::Rem, one, u32_lit(span, len)))?;
+            let next = if len.is_power_of_two() {
+                checked_binary(BinOp::Rem, wrap_add(w.clone(), w.span), u32_lit(span, len))
+            } else {
+                let pos = cx.temp("__w", Types::U32);
+                store.push(stmt(span, StmtKind::Let(pos, w.clone())));
+                let pos = local_expr(cx, pos, span);
+                let cond = Box::new(cmp(CmpOp::Lt, pos.clone(), u32_lit(span, len - 1)));
+                // w < len (V-26), so w + 1 fits. The min proves the new bound even without branch facts.
+                let args = vec![borrow(pos), borrow(u32_lit(span, len - 2))];
+                let min = Expr::new(Types::U32, span, ExprKind::Prim { prim: Prim::IntMin(IntKind::U32), args });
+                let value = |v| Block { stmts: Vec::new(), value: Some(Box::new(v)) };
+                let then = value(wrap_add(min, span));
+                Expr::new(Types::U32, span, ExprKind::IfExpr { cond, then, else_: value(u32_lit(span, 0)) })
+            };
+            assign(&mut store, &w, next)?;
         }
     }
     match ran {

@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.6", "§11.10", "§9.2", "§11.9"]
 
-// The tests that hold today and after the reading (the values, the panics that are at the same stage in both, and the shapes that the reading leaves alone). W10-11 U3t/t, S-1286 (spec §11.3: "巻き上げても値は変わらない。panic は、評価する段が動けば起きる。0 フレームの呼び出しと止まっている部品（§11.10）でも panic しうり、`init` の段の式の panic は `init` で起きる"; §11.10: "頭の引数と `block` の段は呼び出し側の
+// The tests that hold with the reading and without it (the values, the panics that are at the same stage in both, and the shapes that the reading leaves alone). W10-11 U3t/t, S-1286 (spec §11.3: "巻き上げても値は変わらない。panic は、評価する段が動けば起きる。0 フレームの呼び出しと止まっている部品（§11.10）でも panic しうり、`init` の段の式の panic は `init` で起きる"; §11.10: "頭の引数と `block` の段は呼び出し側の
 // もので、止まっている間も評価する"; §11.5: "束縛を読む式は、他の式と同じく、その式の段で評価する"): the input of a part given a value of `block` is a value of `block` for the body, so `100 / n` of it is made in the `block` stage of `process`, in a call of 0 frames and in a part that is
 // stopped, and one given a constant, a value of `init` or the index of a `par~` is made at `init`. The same flow called with its own input at `sample` (`pa` below) panics at the frame. `100 / n` is the poison: it panics when n is 0. Each test has one call that panics, marked.
 
