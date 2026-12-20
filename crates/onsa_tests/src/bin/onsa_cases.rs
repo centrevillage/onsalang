@@ -38,10 +38,13 @@
 //!
 //! ```text
 //! [{"path": "tests/spec/fn/mean.onsa", "kind": "file", "name": "mean",
-//!   "mode": "check", "spec": ["§6.1"], "golden": [], "golden_graph": [],
-//!   "conformance": false, "targets": [], "manifest": null,
+//!   "mode": "check", "spec": ["§6.1"], "golden_files": [],
+//!   "conformance": false, "manifest": null,
 //!   "files": [{"path": "tests/spec/fn/mean.onsa", "syntax_errors": false}]}, ...]
 //! ```
+//!
+//! `golden_files` lists the paths the case declares, from the repository
+//! root (`onsa_tests::golden::declared`, read by `tools/run_cases.py`).
 //!
 //! `manifest` is the manifest of a file's fragment without its `[test]`
 //! table, as TOML (an `onsa.toml` does not take it; `tools/compare.py c`
@@ -475,18 +478,19 @@ fn cases(root: &std::path::Path) -> ExitCode {
         failed = true;
     }
     for c in cases {
-        let read = c.setup.clone().and_then(|s| Ok((s.targets()?, fragment_manifest(&s)?, s)));
+        let read = c.setup.clone().and_then(|s| {
+            s.targets()?; // Still report an unreadable manifest, even without a C golden file.
+            Ok((fragment_manifest(&s)?, s))
+        });
         match read {
-            Ok((targets, manifest, s)) => items.push(serde_json::json!({
+            Ok((manifest, s)) => items.push(serde_json::json!({
                 "path": c.path,
                 "kind": c.kind,
                 "name": c.name,
                 "mode": s.test.mode,
                 "spec": s.test.spec,
-                "golden": s.test.golden,
-                "golden_graph": s.test.golden_graph,
+                "golden_files": onsa_tests::golden::declared(&c),
                 "conformance": s.test.conformance,
-                "targets": targets,
                 "manifest": manifest,
                 "files": files(&c, &s),
             })),

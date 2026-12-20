@@ -71,6 +71,7 @@ file event_stage_values.tsv rows=60 tests=17 evaluated=17 unavailable=0 skipped=
 file event_time_values.tsv rows=32 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
 file event_times_block_at_values.tsv rows=12 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file event_two_inputs_block.tsv rows=8 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
+file event_when_order.tsv rows=19 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file event_when_rate_values.tsv rows=6 tests=1 evaluated=1 unavailable=0 skipped=0 waiting=0
 file event_when_receiver_values.tsv rows=49 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
 file event_when_values.tsv rows=58 tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
@@ -271,4 +272,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=272 rows=12413 tests=2359 evaluated=2270 unavailable=3 skipped=86 waiting=0
+total files=273 rows=12432 tests=2361 evaluated=2272 unavailable=3 skipped=86 waiting=0

@@ -1,0 +1,46 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.9", "§11.10", "§18.1"]
+
+// Chains that neither gather nor deal a type without `Default`: inputs at `block` (§11.3), an
+// input and an output as fast as the boundary and not faster, and a chain without `.down~`.
+
+pub struct N {
+  f: F32,
+}
+
+flow b(x: Char at block) -> F32 at sample {
+  if x == 'a' { 1.0 } else { 0.0 }
+}
+
+flow n(x: N at block) -> F32 at sample {
+  x.f
+}
+
+flow q(x: Char at (sample / 4)) -> Char at (sample / 4) {
+  x
+}
+
+flow slow4() -> N at (sample / 4) {
+  N { f: 1.0 }
+}
+
+pub flow block_char() -> F32 at sample {
+  b~('a').up~(2).down~(2)
+}
+
+pub flow block_struct() -> F32 at sample {
+  n~(N { f: 1.0 }).up~(2).down~(2)
+}
+
+pub flow quarter() -> Char at (sample / 2) {
+  q~('a').up~(4).down~(2)
+}
+
+pub flow ups_only() -> Char at sample {
+  q~('a').up~(2).up~(2)
+}
+
+pub flow slow_keep() -> N at (sample / 4) {
+  slow4~().up~(4).down~(4)
+}

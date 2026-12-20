@@ -29,7 +29,6 @@ pub struct Boundary<'a> {
     def: DefId,
     sample_rate: f32,
     inst: Option<Instance<'a>>,
-    poisoned: bool,
     last: Option<(PanicAt, Stop)>,
 }
 
@@ -57,7 +56,7 @@ fn zero(view: View, ty: &Ty) -> Result<Value, Fault> {
 impl<'a> Boundary<'a> {
     /// An instance of the flow `def` that has not run its `init`.
     pub fn new(view: View<'a>, def: DefId, sample_rate: f32) -> Boundary<'a> {
-        Boundary { view, def, sample_rate, inst: None, poisoned: false, last: None }
+        Boundary { view, def, sample_rate, inst: None, last: None }
     }
 
     /// `_init`: the instance as `init` makes it, `Ok` (a call that is made again starts the state from the beginning, and a
@@ -68,7 +67,7 @@ impl<'a> Boundary<'a> {
     where
         'a: 'h,
     {
-        (self.inst, self.poisoned, self.last) = (None, false, None);
+        (self.inst, self.last) = (None, None);
         match Instance::init(self.view, self.def, self.sample_rate, config, host) {
             Ok(inst) => {
                 self.inst = Some(inst);
@@ -94,18 +93,17 @@ impl<'a> Boundary<'a> {
     where
         'a: 'h,
     {
-        let live = self.inst.as_mut().filter(|_| !self.poisoned);
-        let panic = match live {
-            Some(inst) => match inst.process_outcome(params, inputs, frames, host)? {
-                Outcome::Ok(outs) => return Ok((Status::Ok, outs)),
-                Outcome::Panic { at, stop } => Some((at, stop)),
-            },
-            None => None,
-        };
-        if panic.is_some() {
-            (self.poisoned, self.last) = (true, panic);
+        let here = self.view.name_span(self.def);
+        if !LIMITS.holds(frames) {
+            return Err(Stop { fault: Fault::Unavailable("more frames than the evaluator holds"), at: here });
         }
-        let (decl, here) = (self.view.flow(self.def), self.view.name_span(self.def));
+        if let (Some(inst), None) = (&mut self.inst, &self.last) {
+            match inst.process_outcome(params, inputs, frames, host)? {
+                Outcome::Ok(outs) => return Ok((Status::Ok, outs)),
+                Outcome::Panic { at, stop } => self.last = Some((at, stop)),
+            }
+        }
+        let decl = self.view.flow(self.def);
         let ty = decl.and_then(|d| self.view.body(self.def)?.ty(d.body)).map_err(|fault| Stop { fault, at: here })?;
         let zero = zero(self.view, ty).map_err(|fault| Stop { fault, at: here })?;
         Ok((Status::Poisoned, vec![zero; frames]))
@@ -115,7 +113,7 @@ impl<'a> Boundary<'a> {
     pub fn reset(&mut self) {
         if let Some(inst) = self.inst.as_mut() {
             inst.reset();
-            (self.poisoned, self.last) = (false, None);
+            self.last = None;
         }
     }
 

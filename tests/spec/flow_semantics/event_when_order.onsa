@@ -1,0 +1,86 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.10", "§11.11"]
+
+// Both makers give 1 at positions 0, 4 and 8. A when~ moves its maker's slow tick to the sample
+// stage even when always true. Within a stage the makers run in source order. Each event acts
+// immediately, so the count after position 8 is 1 if x follows the reset by y, 0 otherwise.
+flow quarter(p: U32 at block) -> U32 at event {
+  Some(p) at (sample / 4)
+}
+
+flow count(e: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+pub flow xy_when_none() -> U32 at sample {
+  let ex = quarter~(1)
+  let ey = quarter~(1)
+  count~(ex).reset_if~(ey > 0)
+}
+
+pub flow xy_when_x() -> U32 at sample {
+  let ex = quarter~(1).when~(true)
+  let ey = quarter~(1)
+  count~(ex).reset_if~(ey > 0)
+}
+
+pub flow xy_when_y() -> U32 at sample {
+  let ex = quarter~(1)
+  let ey = quarter~(1).when~(true)
+  count~(ex).reset_if~(ey > 0)
+}
+
+pub flow xy_when_xy() -> U32 at sample {
+  let ex = quarter~(1).when~(true)
+  let ey = quarter~(1).when~(true)
+  count~(ex).reset_if~(ey > 0)
+}
+
+test "x before y with when~ on neither, x, y or both" {
+  let none = xy_when_none.render(9, 8.0)
+  let x = xy_when_x.render(9, 8.0)
+  let y = xy_when_y.render(9, 8.0)
+  let xy = xy_when_xy.render(9, 8.0)
+  assert none.out[8] == 0
+  assert x.out[8] == 1
+  assert y.out[8] == 0
+  assert xy.out[8] == 0
+}
+
+pub flow yx_when_none() -> U32 at sample {
+  let ey = quarter~(1)
+  let ex = quarter~(1)
+  count~(ex).reset_if~(ey > 0)
+}
+
+pub flow yx_when_x() -> U32 at sample {
+  let ey = quarter~(1)
+  let ex = quarter~(1).when~(true)
+  count~(ex).reset_if~(ey > 0)
+}
+
+pub flow yx_when_y() -> U32 at sample {
+  let ey = quarter~(1).when~(true)
+  let ex = quarter~(1)
+  count~(ex).reset_if~(ey > 0)
+}
+
+pub flow yx_when_xy() -> U32 at sample {
+  let ey = quarter~(1).when~(true)
+  let ex = quarter~(1).when~(true)
+  count~(ex).reset_if~(ey > 0)
+}
+
+test "y before x with when~ on neither, x, y or both" {
+  let none = yx_when_none.render(9, 8.0)
+  let x = yx_when_x.render(9, 8.0)
+  let y = yx_when_y.render(9, 8.0)
+  let xy = yx_when_xy.render(9, 8.0)
+  assert none.out[8] == 1
+  assert x.out[8] == 1
+  assert y.out[8] == 0
+  assert xy.out[8] == 1
+}

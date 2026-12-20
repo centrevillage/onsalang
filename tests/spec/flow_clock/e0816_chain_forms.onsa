@@ -1,0 +1,89 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.9", "§11.10", "§18.1"]
+
+// Chains that gather an input or deal an output of a type without `Default` (`Char`, §6.4, and
+// `N`), in forms the other cases do not have: `when~` and `reset_if~` after the `.up~`, a callee
+// with modifiers of its own, two boundaries, a `block` input beside a `sample` one, an output at
+// `sample * N` under a lone `.down~(N)`, and a fast read of a slow struct (§11.3). A flow reports
+// one error (§18.1), so `both`, which gathers and deals, has one.
+
+pub struct N {
+  f: F32,
+}
+
+flow t(x: Char at sample) -> F32 at sample {
+  if x == 'a' { 1.0 } else { 0.0 }
+}
+
+flow h(x: Char at sample) -> Char at sample {
+  x
+}
+
+flow c() -> Char at sample {
+  'a'
+}
+
+flow take(x: Char at (sample * 2)) -> Char at sample {
+  x[0]
+}
+
+flow mid(x: Char at sample) -> F32 at sample {
+  t~(x).down~(2).up~(2)
+}
+
+flow slow() -> N at (sample / 2) {
+  N { f: 1.0 }
+}
+
+flow wide() -> Char at (sample * 4) {
+  ['a', 'a', 'a', 'a']
+}
+
+flow mix(a: Char at block, z: Char at sample) -> F32 at sample {
+  if a == z { 1.0 } else { 0.0 }
+}
+
+flow small() -> N at (sample * 2) {
+  [N { f: 1.0 }, N { f: 1.0 }]
+}
+
+pub flow both() -> Char at sample {
+  h~('a').up~(2).down~(2) //~ E0816
+}
+
+pub flow gate(w: Bool at block) -> F32 at sample {
+  t~('a').up~(2).when~(w).down~(2) //~ E0816
+}
+
+pub flow reset(w: Bool at block) -> F32 at sample {
+  t~('a').up~(2).reset_if~(w).down~(2) //~ E0816
+}
+
+pub flow fast() -> Char at sample {
+  take~(c~().up~(4).down~(2)) //~ E0816
+}
+
+pub flow outer() -> F32 at sample {
+  mid~('a').up~(2).down~(2) //~ E0816
+}
+
+pub flow twice() -> F32 at sample {
+  t~('a').up~(2).down~(2).up~(2).down~(2) //~ E0816
+}
+
+pub flow slow_read() -> F32 at sample {
+  (slow~().up~(2).down~(2) at sample).f //~ E0816
+}
+
+pub flow wide_deal() -> Char at sample {
+  wide~().down~(4) //~ E0816
+}
+
+pub flow mixed() -> F32 at sample {
+  mix~('a', 'b').up~(2).down~(2) //~ E0816
+}
+
+pub flow small_deal() -> N at sample {
+  small~().down~(2) //~ E0816
+}

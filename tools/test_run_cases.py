@@ -38,9 +38,8 @@ root, ran = sys.argv[-1], sys.argv[2:-1] == ["--hosts"]
 paths = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs if "golden" not in d)
 text = lambda p: open(os.path.join(root, p)).read()
 if len(sys.argv) == 2:
-    gold = {{"golden": ["core", "c"], "targets": ["host"], "golden_graph": ["voice"]}}
-    print(json.dumps([dict(gold if "golden" in text(p) else {{}}, path=p, name=p.split("/")[-1].split(".")[0])
-                      for p in paths]))
+    gold = ["tests/golden/" + g for g in {golden}]
+    print(json.dumps([dict(path=p, golden_files=gold if "golden" in text(p) else []) for p in paths]))
     sys.exit(0)
 hosts = lambda p: ["one", "two"] if p.endswith("fix1") else []
 outcomes = lambda p: [{{"name": n, "outcome": "passed" if n == "one" else "failed"}} for n in hosts(p)] if ran else []

@@ -23,7 +23,7 @@ many passed, and one that fails or does not run is a problem of the case (withou
 --work  a scratch directory of the caller, emptied first: an absolute path outside the tree and this repository
         (and its main tree, run from a work tree), neither in them nor holding them; any other is refused with
         exit 1, nothing removed
-The golden files a case declares (`golden`, `golden_graph`, read from the runner's list of the cases copied) are
+The golden files a case declares (`golden_files` in the runner's list of the cases copied) are
 copied to the same places under the work directory, so they are compared as in the test.
 The runner does not read tests/pending.toml, so a case listed there fails here as it fails without the list.
 It writes no copy either (the `.fixK` of a case, a golden file): they are made by
@@ -74,15 +74,6 @@ def host_note(case, ran) -> str:
         return f" ({len(names)} host sequence(s) not run: pass --hosts, or `{HOST_STEPS}` runs them)"
     passed = sum(h.get("outcome") == "passed" for h in case.get("hosts", []))
     return f" ({passed} of {len(names)} host sequence(s) passed)"
-
-
-def declared(case):
-    """The golden files under tests/golden/ that `case` (of the runner's list) declares, as `golden::declared` of
-    crates/onsa_tests/src/golden.rs names them."""
-    n, kinds = case["name"], case.get("golden", [])
-    out = [{"core": f"core/{n}.core", "interface": f"interface/{n}.txt"}[k] for k in kinds if k != "c"]
-    out += [f"c/{n}.{t}.{e}" for t in case.get("targets", []) if "c" in kinds for e in "ch"]
-    return out + [f"graph/{n}.{f}.dot" for f in case.get("golden_graph", [])]
 
 
 def code_files(tree):
@@ -146,13 +137,13 @@ def main(argv=None) -> int:
             shutil.copy(f, dst)
     listed = subprocess.run([runner, a.work], capture_output=True, text=True, timeout=600)
     try:
-        golden = sorted({g for c in json.loads(listed.stdout) for g in declared(c)})
-    except json.JSONDecodeError:
+        golden = sorted({g for c in json.loads(listed.stdout) for g in c["golden_files"]})
+    except (json.JSONDecodeError, KeyError):
         print("the runner did not list the cases:", listed.stdout[:2000], listed.stderr[:2000])
         return 1
     for g in golden:
-        if os.path.isfile(src := os.path.join(tests, "golden", g)):  # one missing is the run's problem
-            os.makedirs(os.path.dirname(dst := os.path.join(a.work, "tests", "golden", g)), exist_ok=True)
+        if os.path.isfile(src := os.path.join(a.tree, g)):  # one missing is the run's problem
+            os.makedirs(os.path.dirname(dst := os.path.join(a.work, g)), exist_ok=True)
             shutil.copy(src, dst)
     if a.c:  # the item reads the list (its exit 2 when no case copied builds a target)
         Path(a.work, "tests", "pending.toml").write_text("")

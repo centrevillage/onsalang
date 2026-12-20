@@ -1,0 +1,19 @@
+# flow_ref 1 source=tests/spec/flow_semantics/event_when_order.onsa tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
+@ x before y with when~ on neither, x, y or both
+render event_when_order.xy_when_none sr=0x41000000 frames=9
+out=[0 0 0 0 0 0 0 0 0]
+render event_when_order.xy_when_x sr=0x41000000 frames=9
+out=[1 1 1 1 1 1 1 1 1]
+render event_when_order.xy_when_y sr=0x41000000 frames=9
+out=[0 0 0 0 0 0 0 0 0]
+render event_when_order.xy_when_xy sr=0x41000000 frames=9
+out=[0 0 0 0 0 0 0 0 0]
+@ y before x with when~ on neither, x, y or both
+render event_when_order.yx_when_none sr=0x41000000 frames=9
+out=[1 1 1 1 1 1 1 1 1]
+render event_when_order.yx_when_x sr=0x41000000 frames=9
+out=[1 1 1 1 1 1 1 1 1]
+render event_when_order.yx_when_y sr=0x41000000 frames=9
+out=[0 0 0 0 0 0 0 0 0]
+render event_when_order.yx_when_xy sr=0x41000000 frames=9
+out=[1 1 1 1 1 1 1 1 1]

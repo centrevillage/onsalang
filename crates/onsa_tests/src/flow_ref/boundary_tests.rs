@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use super::boundary::{Boundary, Status};
-use super::expr::Stop;
+use super::expr::{LIMITS, Stop};
 use super::expr_tests::{def_named, i32v, with_checked};
 use super::flow::{Ctx, PanicAt};
 use super::flow_tests::{counted, counter, host, with_flow};
@@ -363,6 +363,24 @@ fn a_form_the_evaluator_has_not_is_an_error_of_the_call_and_not_a_status() {
     let src = "flow p(x: F32 at sample) -> F32 at sample { x + F32.from(\"ab\".len()) }";
     let r = with_flow(src, "p", |view, def| Boundary::new(view, def, 48000.0).init(&[], None));
     assert!(matches!(r, Err(Stop { fault: Fault::Unavailable(_), .. })), "{r:?}");
+}
+
+#[test]
+fn the_frame_limit_applies_before_init_while_live_and_after_a_panic() {
+    with_flow("flow f(x: I32 at sample) -> I32 at sample { x }", "f", |view, def| {
+        let mut b = Boundary::new(view, def, 48000.0);
+        let input = [("x", &[][..])];
+        let over = |b: &mut Boundary| {
+            let r = b.process(&[], &input, LIMITS.most + 1, None);
+            assert!(matches!(r, Err(Stop { fault: Fault::Unavailable(_), .. })));
+        };
+        over(&mut b);
+        assert_eq!(ok(b.init(&[], None)), Status::Ok);
+        over(&mut b);
+        assert_eq!(ok(b.process(&[], &input, 1, None)).0, Status::Poisoned);
+        over(&mut b);
+        assert!(matches!(b.last_panic(), Some((PanicAt::Start, _))));
+    });
 }
 
 /// A call stopped at the limit of the tree leaves the count of the places as it was: the calls after it stop at the
