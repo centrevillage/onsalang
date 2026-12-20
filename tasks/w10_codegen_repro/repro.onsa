@@ -21,8 +21,10 @@ pub rt fn read2(u: F32, v: F32) -> F32 {
 /// 表を読む発振器
 @export
 pub flow table_osc(
-  @param(min: 1.0, max: 2000.0, default: 110.0) freq: F32 at block,
-  @param(min: 0.0, max: 1.0, default: 0.5) morph: F32 at block,
+  @param(min: 1.0, max: 2000.0, default: 110.0)
+  freq: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  morph: F32 at block,
 ) -> F32 at sample {
   let ph: F32 = prev~(^ph_next)
   let p = ph + freq / sample_rate()
@@ -73,7 +75,8 @@ pub rt fn weighted_sum(ys: [F32; M], gains: [F32; M]) -> F32 {
 @export
 pub flow res_bank(
   x: F32 at sample,
-  @param(min: 0.0, max: 1.0, default: 1.0) g: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  g: F32 at block,
 ) -> F32 at sample {
   let cs = bank_coeffs(sample_rate())
   let gains = [g, 1.0, 1.0, 1.0, 1.0, 1.0]
@@ -104,8 +107,10 @@ pub rt fn make_cycle(shape: F32, gain: F32) -> Cycle {
 /// 周期ごとに波形を作り直す発振器（周期ごとに利得を 1.0 と 0.9 で交互に変える）
 @export
 pub flow cycle_osc(
-  @param(min: 1.0, max: 2000.0, default: 110.0) freq: F32 at block,
-  @param(min: 0.0, max: 1.0, default: 0.5) shape: F32 at block,
+  @param(min: 1.0, max: 2000.0, default: 110.0)
+  freq: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  shape: F32 at block,
 ) -> F32 at sample {
   let t: F32 = prev~(^t_next)
   let cyc: Cycle = prev~(^cyc_next, make_cycle(0.0, 1.0))
@@ -161,13 +166,38 @@ pub flow resonator(x: F32 at sample, b: Band at event) -> F32 at sample {
 @export
 pub flow tuned(
   x: F32 at sample,
-  @param(min: 50.0, max: 8000.0, default: 700.0) f1: F32 at block,
-  @param(min: 50.0, max: 8000.0, default: 1200.0) f2: F32 at block,
-  @param(min: 50.0, max: 8000.0, default: 2600.0) f3: F32 at block,
-  @param(min: 10.0, max: 2000.0, default: 100.0) bw: F32 at block,
+  @param(min: 50.0, max: 8000.0, default: 700.0)
+  f1: F32 at block,
+  @param(min: 50.0, max: 8000.0, default: 1200.0)
+  f2: F32 at block,
+  @param(min: 50.0, max: 8000.0, default: 2600.0)
+  f3: F32 at block,
+  @param(min: 10.0, max: 2000.0, default: 100.0)
+  bw: F32 at block,
 ) -> F32 at sample {
   let t = on_change~(Tune { b: [Band { freq: f1, bw: bw }, Band { freq: f2, bw: bw }, Band { freq: f3, bw: bw }] })
   let y0 = resonator~(x, t.b[0])
   let y1 = resonator~(y0, t.b[1])
   resonator~(y1, t.b[2])
+}
+
+/// 2 次の共振器。周波数だけをイベントで受ける（帯域幅は 100 Hz に固定）
+pub flow resonator_ev(x: F32 at sample, f: F32 at event) -> F32 at sample {
+  let w = 2.0 * F32.PI * f / sample_rate()
+  let r = exp(-F32.PI * 100.0 / sample_rate())
+  let a1 = -2.0 * r * cos(w)
+  let a2 = r * r
+  let b0 = 1.0 + a1 + a2
+  let y1: F32 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = (b0 at sample) * x - (a1 at sample) * y1 - (a2 at sample) * y2
+  y
+}
+
+/// tuned と同じ縦続。つまみはホストが変わった時だけイベントで送る
+@export
+pub flow tuned_ev(x: F32 at sample, f1: F32 at event, f2: F32 at event, f3: F32 at event) -> F32 at sample {
+  let y0 = resonator_ev~(x, f1)
+  let y1 = resonator_ev~(y0, f2)
+  resonator_ev~(y1, f3)
 }

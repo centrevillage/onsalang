@@ -101,6 +101,10 @@ fn public_state_accesses_are_fenced() {
     use onsa_core::export::{ApiName::*, ExportNames, plan};
     use onsa_driver::{Loaded, ManifestForm, ManifestSource, PackageInput, analyze_loaded, build_analyzed};
 
+    // The address as an input and `memory` make the fence: no run of a host in the contract tells the first.
+    let runtime = include_str!("../../../../runtime/c/onsa__runtime.h");
+    assert!(runtime.contains("#define ONSA__FENCE(p) __asm__ volatile(\"\" : : \"r\"(p) : \"memory\")\n"));
+
     let src = format!(
         "{FLOWS}
 @export
@@ -143,7 +147,15 @@ pub flow big(m: U32 at event) -> U32 at event {{
                 let body = c.split_once(&call).unwrap().1.split_once('{').unwrap().1;
                 let end = if body.starts_with('\n') { "\n}" } else { "}" };
                 let body = body.split_once(end).unwrap().0.trim();
-                if name == flow.name(Free) || (name == flow.name(Latency) && flow.latency.is_none()) {
+                if name == flow.name(Free) {
+                    // It reads the bulk address only, and the state ends here.
+                    let reads = usize::from(flow.bulk.is_some());
+                    assert_eq!(body.matches("s->").count(), reads, "{name}: {body}");
+                    assert_eq!(body.matches("ONSA__FENCE(s);\n  free(s->").count(), reads, "{name}: {body}");
+                    total += reads;
+                    continue;
+                }
+                if name == flow.name(Latency) && flow.latency.is_none() {
                     continue;
                 }
                 let bulk = name == flow.name(Init) && flow.bulk.is_some();
@@ -162,8 +174,9 @@ pub flow big(m: U32 at event) -> U32 at event {{
                 total += exits + 1;
             }
         }
-        // Four flows, one with latency. Poison adds init and process failure exits.
-        assert_eq!(total, 4 * (8 + 2 * usize::from(mode == "poison")) + 2);
+        // Four flows, one with latency, two whose `_free` reads the bulk address.
+        // Poison adds init and process failure exits.
+        assert_eq!(total, 4 * (8 + 2 * usize::from(mode == "poison")) + 2 + 2);
         assert_eq!(c.matches("ONSA__FENCE(s)").count(), total);
         assert_eq!(c.matches("ONSA__FENCE(bulk)").count(), if mode == "poison" { 6 } else { 4 });
     }

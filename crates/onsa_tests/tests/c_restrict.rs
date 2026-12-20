@@ -128,9 +128,10 @@ fn heavy_restrict() {
     });
 }
 
-// §13.4, §14.2, R-109. A failed init leaves zero bytes. Restore a good
-// snapshot after the early exit. The word copy is a compiler regression
-// probe outside the host contract. Struct assignment is within it.
+// §13.4, §14.2, R-109. A state of zero bytes (never initialized) takes the
+// early exits of `process` and `reset`. Restore a good snapshot after them.
+// The word copy is a compiler regression probe outside the host contract.
+// Struct assignment is within it (the restore itself: S-1429).
 const RESTORE: &str = r#"
 #ifdef ONE
 #include "al_al.c"

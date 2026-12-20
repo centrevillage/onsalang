@@ -487,6 +487,8 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "void {free}({sym}* s) {{");
         let _ = writeln!(s, "  if (!s) return;");
         if let Some((_, i)) = e.bulk {
+            // The state ends here, so only the read of the bulk address needs the order.
+            let _ = writeln!(s, "  {state_fence}");
             let _ = writeln!(s, "  free(s->{});", cx.names.member(fns.state, i));
         }
         let _ = writeln!(s, "  free(s);");

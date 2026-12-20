@@ -95,6 +95,20 @@ static void ref_tuned_run(const float* x, float* out, int blocks) {
   for (int b = 0; b < blocks; b++) ref_tuned_process(&s, f1_at(b), 1200.0f, 2600.0f, 100.0f, x + b * BLOCK, out + b * BLOCK, BLOCK);
 }
 
+/* つまみが変わったブロックの頭でだけ、ホストがイベントで送る */
+static void onsa_tuned_ev(const float* x, float* out, int blocks) {
+  static _Alignas(REPRO_TUNED_EV_ALIGN) unsigned char state[REPRO_TUNED_EV_SIZE];
+  repro_tuned_ev* s = (repro_tuned_ev*)state;
+  if (repro_tuned_ev_init(s, NULL, SR) != 0) exit(EXIT_FAILURE);
+  for (int b = 0; b < blocks; b++) {
+    const repro_tuned_ev_event ev[3] = { { .input = REPRO_TUNED_EV_EV_F1, .v.f1 = f1_at(b) },
+                                         { .input = REPRO_TUNED_EV_EV_F2, .v.f2 = 1200.0f },
+                                         { .input = REPRO_TUNED_EV_EV_F3, .v.f3 = 2600.0f } };
+    uint32_t n = b == 0 ? 3 : f1_at(b) != f1_at(b - 1) ? 1 : 0;
+    if (repro_tuned_ev_process(s, ev, n, x + b * BLOCK, out + b * BLOCK, BLOCK) != 0) exit(EXIT_FAILURE);
+  }
+}
+
 static void onsa_pipe(const float* x, float* out, int blocks) {
   static _Alignas(REPRO_PIPE_ALIGN) unsigned char state[REPRO_PIPE_SIZE];
   repro_pipe* s = (repro_pipe*)state;
@@ -185,6 +199,7 @@ int main(int argc, char** argv) {
     { "bank", onsa_bank, ref_bank_run },
     { "cycle", onsa_cycle, ref_cycle_run },
     { "tuned", onsa_tuned, ref_tuned_run },
+    { "tunedev", onsa_tuned_ev, ref_tuned_run },
     { "pipe", onsa_pipe, ref_pipe_run },
     { "small", onsa_small, ref_small_run },
     { "pipe1", onsa_pipe1, ref_pipe1_run },

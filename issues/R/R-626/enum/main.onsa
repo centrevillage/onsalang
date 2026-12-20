@@ -1,0 +1,56 @@
+enum Same { A(F32), B(I32) }
+enum Sizes { A(F32, F32), B(U8), C(I32, F64) }
+enum Arr { A([F32; 3]), B(U32, U8), N }
+enum Swap { A(I32, F32), B(F32, I32) }
+
+rt fn same_val(e: Same) -> F32 { match e { Same.A(x) => x, Same.B(k) => F32.round_from(k) } }
+rt fn sizes_val(e: Sizes) -> F32 {
+  match e { Sizes.A(x, y) => x + y, Sizes.B(k) => k as F32, Sizes.C(k, d) => F32.round_from(k) + F32.round_from(d) }
+}
+rt fn arr_val(e: Arr) -> F32 {
+  match e { Arr.A(xs) => xs[0] + (xs[1] * 2.0) + (xs[2] * 3.0), Arr.B(k, b) => F32.round_from(k) + (b as F32), Arr.N => 0.25 }
+}
+rt fn swap_val(e: Swap) -> F32 { match e { Swap.A(k, x) => F32.round_from(k) + x, Swap.B(x, k) => x - F32.round_from(k) } }
+
+@export
+pub flow same(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^e, Same.A(1.0))
+  let e = match p { Same.A(v) => Same.B(I32.trunc_sat_from((v + x) * 8.0)), Same.B(k) => Same.A(F32.round_from(k) * 0.5) }
+  same_val(p) + (same_val(e) * 3.0)
+}
+
+@export
+pub flow sizes(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^e, Sizes.B(3))
+  let e = match p {
+    Sizes.A(a, b) => Sizes.C(I32.trunc_sat_from(a * 100.0), (b as F64) * 0.5),
+    Sizes.B(k) => Sizes.A((k as F32) * 0.01, x),
+    Sizes.C(k, _) => Sizes.B(if k > 0 { 7 } else { 9 }),
+  }
+  sizes_val(p) + (sizes_val(e) * 3.0)
+}
+
+@export
+pub flow arr(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^e, Arr.N)
+  let e = match p {
+    Arr.A(xs) => Arr.B(U32.trunc_sat_from((xs[2] * xs[2]) * 50.0), 5),
+    Arr.B(k, b) => if k > 20 { Arr.N } else { Arr.A([x, F32.round_from(k), b as F32]) },
+    Arr.N => Arr.A([x, x * 2.0, 1.5]),
+  }
+  arr_val(p) + (arr_val(e) * 3.0)
+}
+
+@export
+pub flow swap(x: F32 at sample) -> F32 at sample {
+  let p = prev~(^e, Swap.A(1, 2.0))
+  let e = match p { Swap.A(k, v) => Swap.B(v * x, k + 1), Swap.B(v, k) => Swap.A(if k > 1000 { 0 } else { k }, v + 0.5) }
+  swap_val(p) + (swap_val(e) * 3.0)
+}
+
+@export
+pub flow line(x: F32 at sample) -> F32 at sample {
+  let p = delay~(^e, 5, Same.B(2))
+  let e = match p { Same.A(v) => Same.B(I32.trunc_sat_from((v + x) * 8.0)), Same.B(k) => Same.A((F32.round_from(k) * 0.25) + x) }
+  same_val(p) + (same_val(e) * 3.0)
+}
