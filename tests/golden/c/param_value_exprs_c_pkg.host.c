@@ -136,35 +136,42 @@ static ONSA__NOINLINE ONSA__UNUSED void main__wide__process__guarded(main__wide_
 
 /* ---- export: main.gain ---- */
 int pve_gain_init(pve_gain* s, void* bulk, float sample_rate) {
+  ONSA__FENCE(s);
   (void)bulk;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__gain__init__guarded(s, sample_rate);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 
 void pve_gain_reset(pve_gain* s) {
-  if (!s->_initialized) return;
+  ONSA__FENCE(s);
+  if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__gain__reset__guarded(s);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
 }
 
 void pve_gain_params_default(pve_gain_params* p) { main__gain____params_default(p); }
 
 int pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* input, float* output, uint32_t frames) {
+  ONSA__FENCE(s);
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__gain__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 
@@ -185,35 +192,42 @@ int pve_gain_param_index(uint32_t number) {
 
 /* ---- export: main.wide ---- */
 int pve_wide_init(pve_wide* s, void* bulk, float sample_rate) {
+  ONSA__FENCE(s);
   (void)bulk;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__wide__init__guarded(s, sample_rate);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 
 void pve_wide_reset(pve_wide* s) {
-  if (!s->_initialized) return;
+  ONSA__FENCE(s);
+  if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__wide__reset__guarded(s);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
 }
 
 void pve_wide_params_default(pve_wide_params* p) { main__wide____params_default(p); }
 
 int pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* input, double* output, uint32_t frames) {
+  ONSA__FENCE(s);
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(double));
     }
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__wide__process__guarded(s, params, onsa__span_f64_of((double*)(frames != 0 ? input : NULL), frames), onsa__span_f64_of((frames != 0 ? output : NULL), frames));
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 

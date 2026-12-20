@@ -23,6 +23,8 @@ typedef struct echo_echo_params { float time; float feedback; } echo_echo_params
 
 /* Memory is the caller's: `s` has ECHO_ECHO_SIZE bytes aligned to ECHO_ECHO_ALIGN.
  * `bulk` has ECHO_ECHO_BULK_SIZE bytes aligned to ECHO_ECHO_BULK_ALIGN (NULL allowed when size is 0).
+ * Use character arrays (including struct or union members) or storage with no declared type (e.g. malloc).
+ * Access bytes via character types, memcpy or assignment of a struct containing the array.
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
 /* The state must not overlap the memory of any other argument (cfg, params, events, buffers). Not checked. */
 /* While init, reset, process or free runs on a state, nothing else (the panic handler, an interrupt, another thread) may touch that state; latency may run beside reset and process. Not checked. */

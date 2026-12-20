@@ -23,6 +23,8 @@ typedef struct pve_gain_params { float level; uint8_t taps; } pve_gain_params;
 
 /* Memory is the caller's: `s` has PVE_GAIN_SIZE bytes aligned to PVE_GAIN_ALIGN.
  * `bulk` has PVE_GAIN_BULK_SIZE bytes aligned to PVE_GAIN_BULK_ALIGN (NULL allowed when size is 0).
+ * Use character arrays (including struct or union members) or storage with no declared type (e.g. malloc).
+ * Access bytes via character types, memcpy or assignment of a struct containing the array.
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
 /* The state must not overlap the memory of any other argument (cfg, params, events, buffers). Not checked. */
 /* While init, reset, process or free runs on a state, nothing else (the panic handler, an interrupt, another thread) may touch that state; latency may run beside reset and process. Not checked. */
@@ -59,6 +61,8 @@ typedef struct pve_wide_params { double level; } pve_wide_params;
 
 /* Memory is the caller's: `s` has PVE_WIDE_SIZE bytes aligned to PVE_WIDE_ALIGN.
  * `bulk` has PVE_WIDE_BULK_SIZE bytes aligned to PVE_WIDE_BULK_ALIGN (NULL allowed when size is 0).
+ * Use character arrays (including struct or union members) or storage with no declared type (e.g. malloc).
+ * Access bytes via character types, memcpy or assignment of a struct containing the array.
  * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */
 /* The state must not overlap the memory of any other argument (cfg, params, events, buffers). Not checked. */
 /* While init, reset, process or free runs on a state, nothing else (the panic handler, an interrupt, another thread) may touch that state; latency may run beside reset and process. Not checked. */

@@ -17,7 +17,7 @@ fn field_type(cx: &mut Cx, t: CTy) -> String {
 }
 
 /// The definition of a type accepted by the unit check.
-pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) -> String {
+pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> String {
     let mut s = String::new();
     match entry {
         Entry::Synth(ty, name) => match cx.kind(*ty) {
@@ -78,8 +78,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry, aliases: &HashSet<TypeId>) ->
                 _ if cx.names.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
                 TypeDefKind::Struct { fields } => {
                     let tag = cx.names.tags.get(id).cloned().unwrap_or_else(|| name.clone());
-                    let alias = if aliases.contains(id) { "ONSA__MAY_ALIAS " } else { "" };
-                    let _ = write!(s, "struct {alias}{tag} {{");
+                    let _ = write!(s, "struct {tag} {{");
                     if fields.is_empty() {
                         let _ = write!(s, " uint8_t onsa__empty;");
                     }

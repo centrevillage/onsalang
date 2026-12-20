@@ -70,33 +70,40 @@ static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__process__guarded(con
 
 /* ---- export: const_call.scaled ---- */
 int const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate) {
+  ONSA__FENCE(s);
   (void)bulk;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   const_call__scaled__init__guarded(s, sample_rate);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 
 void const_call_scaled_reset(const_call_scaled* s) {
-  if (!s->_initialized) return;
+  ONSA__FENCE(s);
+  if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   const_call__scaled__reset__guarded(s);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
 }
 
 int const_call_scaled_process(const_call_scaled* s, const float* input, float* output, uint32_t frames) {
+  ONSA__FENCE(s);
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   const_call__scaled__process__guarded(s, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 

@@ -125,10 +125,12 @@ ONSA__STATIC_ASSERT((int64_t)UINT64_MAX == -1 && (int64_t)UINT64_C(0x80000000000
 #endif
 #if defined(__GNUC__) || defined(__clang__)
 #define ONSA__UNUSED __attribute__((unused))
-#define ONSA__MAY_ALIAS __attribute__((__may_alias__))
+/* Keep host and generated accesses in order across the call.
+ * This compiler fence does not change C's effective type rules. */
+#define ONSA__FENCE(p) __asm__ volatile("" : : "r"(p) : "memory")
 #else
 #define ONSA__UNUSED
-#define ONSA__MAY_ALIAS
+#define ONSA__FENCE(p) ((void)0)
 #endif
 /* Every helper and every generated internal function is `static inline`; the
  * unused attribute keeps instantiated-but-unused helpers warning-free. */

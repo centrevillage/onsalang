@@ -76,7 +76,11 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
         s.push_str("};\n");
     }
     let body = match &e.latency {
-        Some(l) => format!("return s->{};", cx.names.member(cx.m.flows[e.flow].fns.state, l.field)),
+        Some(l) => {
+            let fence = super::fence(false);
+            let field = cx.names.member(cx.m.flows[e.flow].fns.state, l.field);
+            format!("{fence} uint32_t latency = s->{field}; {fence} return latency;")
+        }
         None => "(void)s; return 0;".into(),
     };
     let _ = writeln!(s, "uint32_t {}(const {}* s) {{ {body} }}", e.name(Latency), e.name(State));

@@ -86,7 +86,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
     let cfg = cfg_decl.as_deref().unwrap_or_default();
     let _ = writeln!(
         h,
-        "/* Memory is the caller's: `s` has {size_name} bytes aligned to {align_name}.\n * `bulk` has {bulk_size_name} bytes aligned to {bulk_align_name} (NULL allowed when size is 0).\n * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */"
+        "/* Memory is the caller's: `s` has {size_name} bytes aligned to {align_name}.\n * `bulk` has {bulk_size_name} bytes aligned to {bulk_align_name} (NULL allowed when size is 0).\n * Use character arrays (including struct or union members) or storage with no declared type (e.g. malloc).\n * Access bytes via character types, memcpy or assignment of a struct containing the array.\n * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */"
     );
     // §14.2, S-1425: the host keeps the regions of a state and the other arguments apart.
     let state = if e.bulk.is_some() {
@@ -308,6 +308,12 @@ fn zero_outputs(cx: &mut Cx, io: &ProcessIo) -> String {
 const FP_ENTER: &str = "  onsa__fpenv onsa__fp;\n  onsa__fp_enter(&onsa__fp);\n";
 const FP_LEAVE: &str = "onsa__fp_leave(&onsa__fp);";
 
+/// §13.4: bracket every public state access, including early returns.
+/// A failed init clears the bulk pointer in the state, so pass bulk separately.
+fn fence(bulk: bool) -> &'static str {
+    if bulk { "ONSA__FENCE(s); ONSA__FENCE(bulk);" } else { "ONSA__FENCE(s);" }
+}
+
 /// The wrappers of one exported flow in the translation unit.
 fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo) -> R<String> {
     let meta = &cx.m.flows[e.flow];
@@ -327,6 +333,8 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     // init
     let cfg = cfg_decl.unwrap_or_default();
     let _ = writeln!(s, "int {init}({sym}* s, void* bulk, {cfg}float sample_rate) {{");
+    let init_fence = fence(bulk.is_some());
+    let _ = writeln!(s, "  {init_fence}");
     let config = if cfg_decl.is_some() { "cfg, " } else { "" };
     let arg = if let Some(b) = bulk {
         format!(", ({}*)bulk", cx.names.def(b))
@@ -350,6 +358,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         if let Some(b) = bulk {
             let _ = writeln!(s, "    memset(bulk, 0, sizeof({}));", cx.names.def(b));
         }
+        let _ = writeln!(s, "    {init_fence}");
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
@@ -376,15 +385,19 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         s.push_str(&mark(&format!("s->{field}")));
     }
     let _ = writeln!(s, "  {FP_LEAVE}");
+    let _ = writeln!(s, "  {init_fence}");
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
 
     // reset
+    let state_fence = fence(false);
     let _ = writeln!(s, "void {reset}({sym}* s) {{");
-    let _ = writeln!(s, "  if (!s->{initialized}) return;");
+    let _ = writeln!(s, "  {state_fence}");
+    let _ = writeln!(s, "  if (!s->{initialized}) {{ {state_fence} return; }}");
     s.push_str(FP_ENTER);
     let _ = writeln!(s, "  {}(s);", cx.after_setjmp(fns.reset));
     let _ = writeln!(s, "  {FP_LEAVE}");
+    let _ = writeln!(s, "  {state_fence}");
     let _ = writeln!(s, "}}\n");
 
     // params_default
@@ -395,10 +408,11 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
 
     // process
     let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
+    let _ = writeln!(s, "  {state_fence}");
     // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
     let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
-    let _ = writeln!(s, "{zero}    return 1;\n  }}");
+    let _ = writeln!(s, "{zero}    {state_fence}\n    return 1;\n  }}");
     let mut args = vec!["s".to_string()];
     if fns.params.is_some() {
         // SPEC-GAP(S-1393): pass the host's params directly. Bounds are metadata (§11.7).
@@ -418,6 +432,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "    {FP_LEAVE}");
         s.push_str(&zero);
         let _ = writeln!(s, "    s->{poisoned} = true;");
+        let _ = writeln!(s, "    {state_fence}");
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
@@ -446,6 +461,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
     }
     let _ = writeln!(s, "  {FP_LEAVE}");
+    let _ = writeln!(s, "  {state_fence}");
     let _ = writeln!(s, "  return 0;");
     let _ = writeln!(s, "}}\n");
 

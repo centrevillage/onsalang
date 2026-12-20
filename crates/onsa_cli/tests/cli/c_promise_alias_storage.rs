@@ -1,11 +1,10 @@
-//! The promises of the generated C on the storage of a state (spec §13.4 "警告なしの約束", "状態と bulk 領域を、別名を許す型で読み書きする"; §14.2 "SIZE と ALIGN を満たす記憶域なら、何でも状態に使える"; §17.5;
-//! S-94 (1), S-167, R-109; W10-04 U2/t). By hand from the text: `acc` (`s = prev~(^s) + x`) on 1 2 3 4, 5 6 7 8 gives 1 3 6 10, 15 21 28 36; `echo` adds `delay~(x, 2)` (0 0, then the input 2 samples back): 1 3 7 12, 18 25 33 42; `pair` is two `echo~` (a nested state with a bulk
-//! region in it) added: twice that. After `reset` on 1 1 1 1: 1 2 3 4, 1 2 4 5, 2 4 8 10; after a second `init` on 1 1: 1 2, 1 2, 2 4. Not written, because the spec does not fix it: the form of the attribute (the check below takes the word
-//! `__may_alias__` and the macros that a directive defines with it), the C name of the bulk type, and `-Wcast-qual` (outside the promise).
+//! State storage in generated C (§13.4, §14.2, §17.5, R-109).
+//! By hand from the text: `acc` (`s = prev~(^s) + x`) on 1 2 3 4, 5 6 7 8 gives 1 3 6 10, 15 21 28 36; `echo` adds `delay~(x, 2)` (0 0, then the input 2 samples back): 1 3 7 12, 18 25 33 42; `pair` is two `echo~` (a nested state with a bulk
+//! region in it) added: twice that. After `reset` on 1 1 1 1: 1 2 3 4, 1 2 4 5, 2 4 8 10; after a second `init` on 1 1: 1 2, 1 2, 2 4.
 
 use std::process::Command;
 
-use crate::package_header_files::{built, manifest, package, read};
+use crate::package_header_files::{built, manifest, package};
 use crate::test_support::Dir;
 
 /// §13.4: the flags the generated C needs, and every warning of `-Wall -Wextra -pedantic` an error.
@@ -96,53 +95,76 @@ fn a_state_in_a_uint8_array_runs_with_and_without_a_bulk_region_at_o2() {
     }
 }
 
-/// `struct <tag> { … };` in `text`: from the `struct` before the tag to the `;` after its `}` (an attribute stands before the tag or after the brace).
-fn definition<'a>(text: &'a str, tag: &str) -> &'a str {
-    let at =
-        text.find(&format!("{tag} {{")).unwrap_or_else(|| panic!("no `struct {tag} {{` in the generated C:\n{text}"));
-    let close = at + text[at..].find('}').expect("a } after the tag");
-    &text[text[..at].rfind("struct").expect("a struct before the tag")..close + text[close..].find(';').expect("a ;")]
-}
+/// §13.4, §14.2: enumerate the API table, including any new entry that takes state.
+#[test]
+fn public_state_accesses_are_fenced() {
+    use onsa_core::export::{ApiName::*, ExportNames, plan};
+    use onsa_driver::{Loaded, ManifestForm, ManifestSource, PackageInput, analyze_loaded, build_analyzed};
 
-fn check_alias(text: &str, target: &str, tag: &str) {
-    let word = |c: char| !(c.is_alphanumeric() || c == '_');
-    let mut names = vec!["__may_alias__".to_string()];
-    let defined =
-        text.lines().filter_map(|l| l.trim_start().strip_prefix("#define ").filter(|r| r.contains("__may_alias__")));
-    names.extend(defined.filter_map(|r| r.split(word).next().map(str::to_string)));
-    let def = definition(text, tag);
-    assert!(
-        def.split(word).any(|w| names.iter().any(|n| n == w)),
-        "{target}: no aliasing attribute {names:?} in:\n{def}"
+    let src = format!(
+        "{FLOWS}
+@export
+@latency(samples: 3)
+pub flow big(m: U32 at event) -> U32 at event {{
+  if m > 5 {{ Some(m) }} else {{ None }}
+}}
+"
     );
-}
-
-/// §13.4, §14.2, S-94 (1), R-109: both regions of each split flow can live in byte arrays.
-#[test]
-fn split_flows_have_the_aliasing_attribute_on_state_and_bulk() {
-    let d = alias_package("alias_split");
-    built(&d, "bulk");
-    let text = ["al_pkg.c", "al_pkg.h", "onsa__runtime.h", "onsa.h"].map(|f| read(&d, "bulk", f)).join("\n");
-    for state in ["al_echo", "al_pair"] {
-        check_alias(&text, "bulk", state);
-        // The first member points to the bulk struct (§12.4). Its tag is private.
-        let (_, fields) = definition(&text, state).split_once('{').unwrap();
-        let (bulk, _) = fields.split_once('*').expect("a bulk pointer");
-        check_alias(&text, "bulk", bulk.trim());
-    }
-}
-
-/// §13.4 ("GCC / Clang は `__may_alias__`"), §14.2, S-94 (1), R-109: in every target the definition of the state of each flow, `al_acc` and `al_echo`, has the attribute of the aliasing types:
-/// the word `__may_alias__` or a macro that a directive defines with it.
-#[test]
-#[ignore = "W10-12 (d): the aliasing attribute on the state of every flow (S-94 (1)); for now only the flows with a bulk region have it (W9-05 U3)"]
-fn the_state_of_every_flow_has_the_attribute_of_the_aliasing_types() {
-    let d = alias_package("alias_attribute");
-    for target in ["plain", "bulk"] {
-        built(&d, target);
-        let text = ["al_pkg.c", "al_pkg.h", "onsa__runtime.h", "onsa.h"].map(|f| read(&d, target, f)).join("\n");
-        for tag in ["al_acc", "al_echo", "al_pair"] {
-            check_alias(&text, target, tag);
+    for mode in ["poison", "trap"] {
+        let targets = TARGETS.replace(
+            "platform = \"host\"",
+            &format!("platform = \"host\"\npanic = \"{mode}\"\nprovides = [\"Alloc\"]"),
+        );
+        let input = PackageInput {
+            manifest: Some(ManifestSource {
+                path: "onsa.toml".into(),
+                text: manifest("pkg", Some("al_"), &targets),
+                form: ManifestForm::File,
+            }),
+            ..PackageInput::single_file("main.onsa", &src)
+        };
+        let mut loaded = Loaded::from_input(input).unwrap();
+        let analyzed = analyze_loaded(&mut loaded).unwrap();
+        let out = build_analyzed(&loaded, &analyzed, "bulk").unwrap();
+        let mut errors = vec![];
+        let names = ExportNames::checked(&analyzed.analysis, out.prefix.as_deref(), true, &mut errors);
+        assert!(errors.is_empty());
+        let api = plan(&out.module, out.settings.panic, names);
+        let c = &out.unit.source;
+        let h = &out.unit.headers[0].1;
+        let mut total = 0;
+        for flow in &api.flows {
+            let state = format!("{}* s", flow.name(State));
+            for name in flow.names() {
+                let call = format!(" {name}(");
+                if !h.lines().any(|l| l.contains(&call) && l.contains(&state)) {
+                    continue;
+                }
+                let body = c.split_once(&call).unwrap().1.split_once('{').unwrap().1;
+                let end = if body.starts_with('\n') { "\n}" } else { "}" };
+                let body = body.split_once(end).unwrap().0.trim();
+                if name == flow.name(Free) || (name == flow.name(Latency) && flow.latency.is_none()) {
+                    continue;
+                }
+                let bulk = name == flow.name(Init) && flow.bulk.is_some();
+                let fence = if bulk { "ONSA__FENCE(s); ONSA__FENCE(bulk);" } else { "ONSA__FENCE(s);" };
+                assert!(body.starts_with(fence), "{name}: {body}");
+                let mut exits = 0;
+                for (at, _) in body.match_indices("return") {
+                    assert!(body[..at].trim_end().ends_with(fence), "{name}: {body}");
+                    exits += 1;
+                }
+                if name == flow.name(Reset) {
+                    assert!(body.ends_with(fence), "{name}: {body}");
+                    exits += 1;
+                }
+                assert!(exits > 0, "{name}");
+                total += exits + 1;
+            }
         }
+        // Four flows, one with latency. Poison adds init and process failure exits.
+        assert_eq!(total, 4 * (8 + 2 * usize::from(mode == "poison")) + 2);
+        assert_eq!(c.matches("ONSA__FENCE(s)").count(), total);
+        assert_eq!(c.matches("ONSA__FENCE(bulk)").count(), if mode == "poison" { 6 } else { 4 });
     }
 }

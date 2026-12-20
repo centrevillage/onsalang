@@ -112,6 +112,7 @@ static ONSA__NOINLINE ONSA__UNUSED void echo__echo__process__guarded(echo__echo_
 
 /* ---- export: echo.echo ---- */
 int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
+  ONSA__FENCE(s);
   (void)bulk;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
@@ -121,30 +122,36 @@ int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
     onsa__current_jmp = onsa__prev;
     onsa__fp_leave(&onsa__fp);
     memset(s, 0, sizeof(*s));
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__current_jmp = &onsa__jb;
   echo__echo__init__guarded(s, sample_rate);
   onsa__current_jmp = onsa__prev;
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 
 void echo_echo_reset(echo_echo* s) {
-  if (!s->_initialized) return;
+  ONSA__FENCE(s);
+  if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   echo__echo__reset__guarded(s);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
 }
 
 void echo_echo_params_default(echo_echo_params* p) { echo__echo____params_default(p); }
 
 int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float* input, float* output, uint32_t frames) {
+  ONSA__FENCE(s);
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__fpenv onsa__fp;
@@ -158,12 +165,14 @@ int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float*
       memset(output, 0, (size_t)frames * sizeof(float));
     }
     s->_poisoned = true;
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__current_jmp = &onsa__jb;
   echo__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   onsa__current_jmp = onsa__prev;
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 

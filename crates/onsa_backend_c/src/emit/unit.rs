@@ -120,17 +120,9 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
 
     // Types.
     let _ = writeln!(out, "/* ---- types ---- */");
-    // Both regions of a split state can live in caller-owned byte arrays (§13.4). The states of
-    // the other flows get the attribute in W10-12 (d) (S-94 (1)): on them it slows delay lines.
-    let aliases: HashSet<_> = m
-        .flows
-        .iter()
-        .filter(|fl| m.bulk_of(m.fn_(fl.fns.init).ret).is_some())
-        .flat_map(|fl| fl.states.iter().map(|x| x.0))
-        .collect();
     let order = cx.names.order.clone();
     for entry in &order {
-        out.push_str(&type_def(&mut cx, entry, &aliases));
+        out.push_str(&type_def(&mut cx, entry));
     }
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;

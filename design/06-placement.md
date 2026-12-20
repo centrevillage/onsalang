@@ -30,6 +30,7 @@
 | ブロックの後に何も走らないか（区間の段） | `bounds` の `leaves` 一つ（抜ける・値か最後の文が panic）。値の合流、`if` 式の腕、抜ける腕の後の持ち越しが読む（`Exits` の値の `walk::leaving` とは別の判断） | W8-20 |
 | 状態の欄を推さず V-26 が拒む形 | `bounds::Env::unbounded` 一つ（`inout` の引数、書く別名と `Pick` の選択肢が名付ける欄）。区間の段の前の回の推しと検証器の V-26 が読む | W8-20 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
+| ホストと生成した C の状態の読み書きの順 | C の後端の `export.rs` の `fence` が、公開の `init`・`reset`・`process` と状態を読む `latency` の入口と全ての出口に `ONSA__FENCE` を出す。`init` は分けた bulk の番地も渡す。GCC・Clang で順を保つが、実効型の規則は変えない | §13.4、§14.2、W10-12 |
 | C の `restrict` を付ける引数 | C の後端の `names.rs` が `plan.flows` の `FlowFns::c_process()` を `Names::guarded_processes` に集め、`signature.rs` がその `__guarded` の先頭の状態ポインタにだけ付ける | W10-09、S-1425、S-1426 |
 | 評価順・移動・コピー・破棄・結果の置き場所・NRVO | Core の一か所。§12.7 の保証（NRVO）は `lower/result.rs`（`FnDef.ret_local`、V-14）が決める。保証の外は `lower/homes.rs` が `ret_local` を読むだけで、重ねる場所を `FnDef.homes`（V-38）に記録する。状態の欄とタプルの欄にも同じ規則を使う。両方を `lower/moves.rs`・C の後端・dump・検証器が読む。解釈器は差分試験の `with_homes` でだけ `homes` を別名として読む | R-80 (2)、R-81、W10-09 |
 | 読む前に全要素を書く配列 | Core の `bounds::no_fill`（`FnDef.no_fill`、V-39）。`Known` の直接の要素代入を先頭から連続する範囲に足す。端が確定した `..<` の書きは反復後に足す（§3.5、V-24・V-28）。全域を埋める前の書きの基以外の使用や分岐、途中の脱出で打ち切る。C の後端は記録のある `Let` の初期化だけを省く。解釈器は本体の `Repeat` をそのまま評価し（§12.5）、差分試験の `with_homes` でだけ `Unset` に替える | W10-10 |

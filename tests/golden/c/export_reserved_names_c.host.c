@@ -79,6 +79,7 @@ static ONSA__NOINLINE ONSA__UNUSED void export_reserved_names_c__register__proce
 
 /* ---- export: export_reserved_names_c.register ---- */
 int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
+  ONSA__FENCE(s);
   (void)bulk;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
@@ -88,28 +89,34 @@ int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
     onsa__current_jmp = onsa__prev;
     onsa__fp_leave(&onsa__fp);
     memset(s, 0, sizeof(*s));
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__current_jmp = &onsa__jb;
   export_reserved_names_c__register__init__guarded(s, sample_rate);
   onsa__current_jmp = onsa__prev;
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 
 void ern_register_reset(ern_register* s) {
-  if (!s->_initialized) return;
+  ONSA__FENCE(s);
+  if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   export_reserved_names_c__register__reset__guarded(s);
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
 }
 
 int ern_register_process(ern_register* s, const float* input, float* output, uint32_t frames) {
+  ONSA__FENCE(s);
   if (!s->_initialized || s->_poisoned) {
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__fpenv onsa__fp;
@@ -123,12 +130,14 @@ int ern_register_process(ern_register* s, const float* input, float* output, uin
       memset(output, 0, (size_t)frames * sizeof(float));
     }
     s->_poisoned = true;
+    ONSA__FENCE(s);
     return 1;
   }
   onsa__current_jmp = &onsa__jb;
   export_reserved_names_c__register__process__guarded(s, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
   onsa__current_jmp = onsa__prev;
   onsa__fp_leave(&onsa__fp);
+  ONSA__FENCE(s);
   return 0;
 }
 
