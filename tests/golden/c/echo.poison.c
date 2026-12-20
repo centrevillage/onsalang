@@ -103,7 +103,7 @@ ONSA__INLINE void echo__echo____params_default(echo__echo__Params* out) {
 /* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */
 static ONSA__NOINLINE ONSA__UNUSED void echo__echo__init__guarded(echo__echo__State* out, float sample_rate) { echo__echo__init(out, sample_rate); }
 static ONSA__NOINLINE ONSA__UNUSED void echo__echo__reset__guarded(echo__echo__State* s) { echo__echo__reset(s); }
-static ONSA__NOINLINE ONSA__UNUSED void echo__echo__process__guarded(echo__echo__State* s, const echo__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output) { echo__echo__process(s, params, input, output); }
+static ONSA__NOINLINE ONSA__UNUSED void echo__echo__process__guarded(echo__echo__State* ONSA__RESTRICT s, const echo__echo__Params* params, onsa__span_f32 input, onsa__span_f32 output) { echo__echo__process(s, params, input, output); }
 
 /* ---- export: echo.echo ---- */
 int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {

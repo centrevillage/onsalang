@@ -66,7 +66,7 @@ ONSA__INLINE void const_call__scaled__process(const_call__scaled__State* s, onsa
 /* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */
 static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__init__guarded(const_call__scaled__State* out, float sample_rate) { const_call__scaled__init(out, sample_rate); }
 static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__reset__guarded(const_call__scaled__State* s) { const_call__scaled__reset(s); }
-static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__process__guarded(const_call__scaled__State* s, onsa__span_f32 input, onsa__span_f32 output) { const_call__scaled__process(s, input, output); }
+static ONSA__NOINLINE ONSA__UNUSED void const_call__scaled__process__guarded(const_call__scaled__State* ONSA__RESTRICT s, onsa__span_f32 input, onsa__span_f32 output) { const_call__scaled__process(s, input, output); }
 
 /* ---- export: const_call.scaled ---- */
 int const_call_scaled_init(const_call_scaled* s, void* bulk, float sample_rate) {

@@ -52,6 +52,11 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   `FlowMeta` は宣言順に入力の局所・名前と、その組で入力を受ける関数の段を持つ。
   具体化の上限（§4.5、E0423）は sema と共有する。Core の数え始めは、sema が作った宣言と異なる入力の段の組の数（S-1423 の仮の扱い）。
 
+- 公開の `process` の包みから呼ぶ内部関数（`__guarded`）の先頭の状態ポインタだけに、C の後端が `ONSA__RESTRICT` を付ける（W10-09）。
+  子の状態の番地はこの引数から作る。`_bulk` から読む番地は別の領域を指し、ホストは呼び出し中に別の経路から状態に触れない（S-1425・S-1426 の仮の扱い。遅れの読みは許す）。
+  入出力の in-place は妨げない。GCC・Clang の展開しない関数に限り（GCC PR128818）、処理系の種類か版を変えたときは `heavy_restrict` で値を比べる。
+  処理系の誤りが疑わしいときは、`-DONSA__RESTRICT=` を渡せば印なしで組める（調査用で、公開の約束には含めない）。
+
 - bulk の分割（§12.4、W9-05）は、`Target.bulk` が真で、印の付いた欄（`StateField.bulk`）を持つ flow があるときだけ、`target.rs` の `lay_out` の頭で `bulk.rs` の `split` が一度に行う。それまでの段（評価、区間、正規化）は、分けない Core だけを見る。
   状態の `TypeId` は変えず、欄 0 に `_bulk: Ref(__Bulk)` を足し、印の付いた `.buf` を生成する struct `__Bulk` へ移す。`__Bulk` は欄の順に、自分の `.buf`、子の `__Bulk`、複製の `__Bulk` の配列を持つ。複製の struct は `_bulk` を持たない（S-1376）。
   型 `Ref` は 1 語で Copy、`Buf` と同じく持ち主が一つの取っ手である。`Field` の基が `Ref` なら先の欄を読み（dump は `s.0->1`）、値が持つ部分（`Parts::each`）には数えない。

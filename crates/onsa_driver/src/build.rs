@@ -431,6 +431,39 @@ mod tests {
     use crate::PackageInput;
     use onsa_core::LowerOptions;
 
+    /// §14.2, W10-09: only the guarded entry from each public process owns its state.
+    #[test]
+    fn restrict_only_on_guarded_process_state() {
+        let src = "flow child(x: F32 at sample) -> F32 at sample { prev~(x) }
+@export
+pub flow parent(x: F32 at sample) -> F32 at sample { child~(x) }
+@export
+pub flow events(x: U32 at sample) -> U32 at event { Some(x) }
+@export
+pub rt fn gain(x: F32) -> F32 { x * 2.0 }
+";
+        let text = "[package]\nname = \"m\"\nedition = \"2026\"\n[export]\nprefix = \"t_\"\n\
+                    [targets.t]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n";
+        let manifest =
+            crate::ManifestSource { path: MANIFEST.into(), text: text.into(), form: crate::ManifestForm::File };
+        let files = vec![crate::SourceFile { path: "m.onsa".into(), text: src.into() }];
+        let mut loaded =
+            Loaded::from_input(PackageInput { manifest: Some(manifest), files, ..Default::default() }).unwrap();
+        let analyzed = crate::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        let unit = build_analyzed(&loaded, &analyzed, "t").unwrap().unit;
+        let c = &unit.source;
+        assert_eq!(unit.flows.len(), 2);
+        assert_eq!(c.matches("ONSA__RESTRICT").count(), unit.flows.len());
+        assert!(unit.headers.iter().all(|(_, h)| !h.contains("ONSA__RESTRICT")));
+        assert!(c.contains(" m__gain__guarded("));
+        for (flow, process) in [("m__parent", "process"), ("m__events", "__process_c")] {
+            assert!(c.contains(&format!(" {flow}__init__guarded(")));
+            assert!(c.contains(&format!(" {flow}__reset__guarded(")));
+            let state = format!(" {flow}__{process}__guarded({flow}__State* ONSA__RESTRICT s,");
+            assert!(c.contains(&state), "{state}");
+        }
+    }
+
     /// §12.4: each instance carries its declaration's mark. A copy does not inherit it.
     #[test]
     fn hot_section_of_generic_associated_constants() {

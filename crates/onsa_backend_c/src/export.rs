@@ -88,6 +88,15 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         h,
         "/* Memory is the caller's: `s` has {size_name} bytes aligned to {align_name}.\n * `bulk` has {bulk_size_name} bytes aligned to {bulk_align_name} (NULL allowed when size is 0).\n * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */"
     );
+    // SPEC-GAP(S-1425): the host keeps the state regions and other arguments disjoint.
+    let state = if e.bulk.is_some() {
+        "The fast and bulk regions of a state must not overlap each other or"
+    } else {
+        "The state must not overlap"
+    };
+    let _ = writeln!(h, "/* {state} the memory of any other argument (cfg, params, events, buffers). Not checked. */");
+    // SPEC-GAP(S-1426): exclusive access during mutable calls, except for latency.
+    h.push_str("/* While init, reset, process or free runs on a state, nothing else (the panic handler, an interrupt, another thread) may touch that state; latency may run beside reset and process. Not checked. */\n");
     let _ = writeln!(
         h,
         "/* 0: ok, 1: `init` panicked (panic = \"poison\" only).\n * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"

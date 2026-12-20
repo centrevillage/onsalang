@@ -75,7 +75,7 @@ static ONSA__NOINLINE ONSA__UNUSED uint32_t export_reserved_names_c__double__gua
 static ONSA__NOINLINE ONSA__UNUSED uint32_t export_reserved_names_c__case__guarded(uint32_t a, uint32_t b) { return export_reserved_names_c__case(a, b); }
 static ONSA__NOINLINE ONSA__UNUSED void export_reserved_names_c__register__init__guarded(export_reserved_names_c__register__State* out, float sample_rate) { export_reserved_names_c__register__init(out, sample_rate); }
 static ONSA__NOINLINE ONSA__UNUSED void export_reserved_names_c__register__reset__guarded(export_reserved_names_c__register__State* s) { export_reserved_names_c__register__reset(s); }
-static ONSA__NOINLINE ONSA__UNUSED void export_reserved_names_c__register__process__guarded(export_reserved_names_c__register__State* s, onsa__span_f32 input, onsa__span_f32 output) { export_reserved_names_c__register__process(s, input, output); }
+static ONSA__NOINLINE ONSA__UNUSED void export_reserved_names_c__register__process__guarded(export_reserved_names_c__register__State* ONSA__RESTRICT s, onsa__span_f32 input, onsa__span_f32 output) { export_reserved_names_c__register__process(s, input, output); }
 
 /* ---- export: export_reserved_names_c.register ---- */
 int ern_register_init(ern_register* s, void* bulk, float sample_rate) {

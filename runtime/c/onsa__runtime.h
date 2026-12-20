@@ -109,9 +109,19 @@ ONSA__STATIC_ASSERT((int64_t)UINT64_MAX == -1 && (int64_t)UINT64_C(0x80000000000
 #define ONSA__NORETURN _Noreturn
 #if defined(__GNUC__) || defined(__clang__)
 #define ONSA__NOINLINE __attribute__((noinline))
+/* Use only on noinline functions so the compiler cannot carry an inlined
+ * callee's restrict assumptions past the end of the call (GCC PR128818).
+ * For suspected compiler bugs, build with -DONSA__RESTRICT= to omit the
+ * qualifier (for diagnosis only, outside the public API). */
+#ifndef ONSA__RESTRICT
+#define ONSA__RESTRICT restrict
+#endif
 #else
 #define ONSA__NOINLINE
 #endif
+#endif
+#ifndef ONSA__RESTRICT
+#define ONSA__RESTRICT
 #endif
 #if defined(__GNUC__) || defined(__clang__)
 #define ONSA__UNUSED __attribute__((unused))

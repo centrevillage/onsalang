@@ -129,10 +129,10 @@ ONSA__INLINE void main__wide____params_default(main__wide__Params* out) {
 /* ---- called by a wrapper, never inlined there (R-167, §15.5) ---- */
 static ONSA__NOINLINE ONSA__UNUSED void main__gain__init__guarded(main__gain__State* out, float sample_rate) { main__gain__init(out, sample_rate); }
 static ONSA__NOINLINE ONSA__UNUSED void main__gain__reset__guarded(main__gain__State* s) { main__gain__reset(s); }
-static ONSA__NOINLINE ONSA__UNUSED void main__gain__process__guarded(main__gain__State* s, const main__gain__Params* params, onsa__span_f32 input, onsa__span_f32 output) { main__gain__process(s, params, input, output); }
+static ONSA__NOINLINE ONSA__UNUSED void main__gain__process__guarded(main__gain__State* ONSA__RESTRICT s, const main__gain__Params* params, onsa__span_f32 input, onsa__span_f32 output) { main__gain__process(s, params, input, output); }
 static ONSA__NOINLINE ONSA__UNUSED void main__wide__init__guarded(main__wide__State* out, float sample_rate) { main__wide__init(out, sample_rate); }
 static ONSA__NOINLINE ONSA__UNUSED void main__wide__reset__guarded(main__wide__State* s) { main__wide__reset(s); }
-static ONSA__NOINLINE ONSA__UNUSED void main__wide__process__guarded(main__wide__State* s, const main__wide__Params* params, onsa__span_f64 input, onsa__span_f64 output) { main__wide__process(s, params, input, output); }
+static ONSA__NOINLINE ONSA__UNUSED void main__wide__process__guarded(main__wide__State* ONSA__RESTRICT s, const main__wide__Params* params, onsa__span_f64 input, onsa__span_f64 output) { main__wide__process(s, params, input, output); }
 
 /* ---- export: main.gain ---- */
 int pve_gain_init(pve_gain* s, void* bulk, float sample_rate) {
