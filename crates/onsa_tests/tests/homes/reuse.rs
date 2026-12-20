@@ -79,7 +79,7 @@ rt fn both(b: [F32; 64], c: [F32; 64], p: U32, x: F32) -> [F32; 64] {
 const ROWS: &[(usize, &str, &str, &str)] = &[
     (1, "double_write(old, q, x)", "rebuild(rebuild(old,q,x),q+32,x)", "b[q] + b[q+32] + b[(q+1)%32]"),
     (1, "put(old,p,x)", "rebuild(old,p,x)", "b[p]"),
-    (0, "put(old,p,x)", "rebuild(old,p,x)", "old[p]"),
+    (1, "put(old,p,x)", "rebuild(old,p,x)", "old[p]"),
     (1, "put(old,p,x)", "rebuild(old,p,x)", "y"),
     (2, "put(old,p,x)", "rebuild(old,p,x)", "b[p] + r[p]"),
     (1, "push(old,x)", "Ring { buf: rebuild(old.buf,old.w,x), w: (old.w+1)%64 }", "b.buf[b.w]"),
@@ -100,6 +100,17 @@ const ROWS: &[(usize, &str, &str, &str)] = &[
     (0, "put(old,p,x)", "rebuild(old,p,x)", "old[(p+63)%64]"),
     (0, "through(old,p,x)", "rebuild(old,p,old[p]+x)", "b[p]"),
     (0, "via_view(old,p,x)", "rebuild(old,p,old[p]+x)", "b[p]"),
+    (0, "push(old,x)", "Ring { buf: rebuild(old.buf,old.w,x), w: (old.w+1)%64 }", "old.buf[0]"),
+    (1, "three(old,q,x)", "rebuild(rebuild(rebuild(old,q,x),q+1,x*0.5),q+2,x*0.25)", "old[q]"),
+    (1, "four(old,q,[x,x,x,x])", "par i in 0 ..< 64 { if i >= q && i < q+4 { x } else { old[i] } }", "old[p]"),
+    (1, "maybe(old,p,x)", "rebuild(old,p,if x > 0.0 { x } else { old[p] })", "old[p]"),
+    (1, "modulo(x,old,p+64)", "rebuild(old,p,x)", "old[p]"),
+    (1, "put(old,p,x)", "rebuild(old,p,x)", "y + b[p]"),
+    (1, "put(old,p,x)", "rebuild(old,p,x)", "old[0]"),
+    (0, "put(old,p,x)", "rebuild(old,p,x)", "let y = old[p]\n y + old[0]"),
+    (0, "put(old,p,x)", "rebuild(old,p,x)", "if x > 0.0 { old[p] } else { x }"),
+    (0, "put(old,p,x)", "rebuild(old,p,x)", "let j = p\n old[j]"),
+    (0, "put(old,p,x)", "rebuild(old,p,x)", "let v = old.slice(0,64)\n v[p]"),
     (0, "both(old,old,p,x)", "rebuild(old,p,old[p]+x)", "b[p]"),
 ];
 
@@ -126,10 +137,15 @@ fn source() -> String {
     for (i, &(_, change, rebuild, result)) in ROWS.iter().enumerate() {
         for (prefix, expr) in [("run", change), ("full", rebuild)] {
             let name = format!("{prefix}{i}");
-            if i == 10 {
+            if matches!(i, 10 | 23) {
+                let update = if i == 23 {
+                    format!("let old = b\n let next = {expr}\n let y = old[p]\n b = next")
+                } else {
+                    format!("b = {expr}")
+                };
                 writeln!(
                     code,
-                    "@export\npub fn {name}(x: F32, p: U32) -> F32 {{\n var b = [1.0; 64]\n b = {expr}\n {result}\n}}"
+                    "@export\npub fn {name}(x: F32, p: U32) -> F32 {{\n var b = [1.0; 64]\n {update}\n {result}\n}}"
                 )
                 .unwrap();
                 writeln!(src, r#"// {{ name = "{name}", target = "t", fn = "rings.{name}", steps = ["#).unwrap();
@@ -139,13 +155,13 @@ fn source() -> String {
                 }
             } else {
                 writeln!(code, "@export\npub flow {name}(x: F32 at sample) -> F32 at sample {{").unwrap();
-                if i != 5 {
+                if !matches!(i, 5 | 18) {
                     code.push_str(" let p0: U32 = prev~(^p, 0)\n let p = if p0 == 63 { 0 } else { p0 + 1 }\n");
                 }
-                if matches!(i, 0 | 6 | 7 | 12) {
+                if matches!(i, 0 | 6 | 7 | 12 | 19 | 20) {
                     code.push_str(" let q = p % 32\n");
                 }
-                let ty = if i == 5 { "Ring" } else { "[F32; 64]" };
+                let ty = if matches!(i, 5 | 18) { "Ring" } else { "[F32; 64]" };
                 writeln!(code, " let old: {ty} = prev~(^b)").unwrap();
                 if i == 3 {
                     code.push_str(" let y = old[p]\n");
@@ -257,9 +273,14 @@ fn reuse_rings() {
         }
         assert_eq!(frag.test.host.len(), ROWS.len() * 2);
         for (i, pair) in frag.test.host.chunks_exact_mut(2).enumerate() {
-            let name = if i == 10 { format!("rings.run{i}") } else { format!("rings.run{i}.__tick") };
+            let name = if matches!(i, 10 | 23) { format!("rings.run{i}") } else { format!("rings.run{i}.__tick") };
             let id = plain.fn_by_name(&name).unwrap();
             let f = m.fn_(id);
+            assert_eq!(
+                f.homes.iter().filter(|h| h.save.is_some()).count(),
+                usize::from(matches!(i, 2 | 19..=24)),
+                "{name}"
+            );
             let mut recorded = 0;
             walk::walk_decls(f.body.as_ref().unwrap(), &mut |decl| {
                 if let walk::Met::Decl(stmt, l) = decl
@@ -284,7 +305,7 @@ fn reuse_rings() {
             });
             assert_eq!(shared, ROWS[i].0, "{name}");
             let want = samples(&plain, &pair[1]);
-            assert_eq!(want.len(), if i == 10 { 3 } else { 195 });
+            assert_eq!(want.len(), if matches!(i, 10 | 23) { 3 } else { 195 });
             for seq in pair {
                 assert_eq!(samples(&plain, seq), want, "{}", seq.name);
                 assert_eq!(samples(&alias, seq), want, "{}", seq.name);
@@ -302,6 +323,14 @@ fn reuse_rings() {
                 assert!(values.next().is_none());
             }
         }
+        let seq = &frag.test.host[4];
+        let mut missing = m.clone();
+        let id = plain.fn_by_name("rings.run2.__tick").unwrap();
+        for h in &mut missing.fns[id.0 as usize].homes {
+            h.save = None;
+        }
+        let wrong = onsa_interp::with_homes(&missing);
+        assert_ne!(samples(&plain, seq), samples(&Interp::new(&wrong), seq));
         // Force the forbidden overlap in both(old,old). The second
         // argument must see the first store only in the cloned callee.
         let seq = &frag.test.host[(ROWS.len() - 1) * 2];
@@ -311,7 +340,7 @@ fn reuse_rings() {
         let at = f.homes_of(local(f, "b"))[0].at.clone();
         let old = local(f, "old");
         assert!(f.homes_of(old).is_empty());
-        f.homes.push(Home { local: old, part: None, at });
+        f.homes.push(Home { save: None, local: old, part: None, at });
         f.homes.sort_by_key(|h| h.local.0);
         let wrong = onsa_interp::with_homes(&broken);
         assert_ne!(samples(&plain, seq), samples(&Interp::new(&wrong), seq));
@@ -321,4 +350,71 @@ fn reuse_rings() {
             assert!(matches!(seq.outcome, host::Outcome::Passed { compared } if compared>0), "{seq:?} {run:?}");
         }
     });
+}
+
+// §11.3. The call's index check must still precede the saved element's.
+#[test]
+fn saved_panic_order() {
+    let text = r#"// onsa.toml
+// [package]
+// name = "order"
+// edition = "2026"
+// [export]
+// prefix = "r_"
+// [targets.t]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+// [test]
+// spec = ["§11.3", "§12.7"]
+// host = [
+// { name = "order", target = "t", fn = "order.run", steps = [
+// { call = "fn", args = { p = 4, i = 4 }, status = 1, panic_message = "index out of range", panic_line = 24 },
+// { call = "fn", args = { p = 0, i = 4 }, status = 1, panic_message = "index out of range", panic_line = 32 },
+// ] },
+// ]
+
+fn put(a: [U32;4], p: U32) -> [U32;4] {
+ var o = a
+ o[p] = 9
+ o
+}
+@export
+pub fn run(p: U32, i: U32) -> U32 {
+ var a = [1;4]
+ let old = a
+ let b = put(old,p)
+ let y = old[i]
+ a = b
+ y + a[0]
+}
+"#;
+    let frag = fragment::parse(text).unwrap().unwrap();
+    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput {
+        manifest: frag.manifest_source("order.onsa"),
+        files: vec![onsa_driver::SourceFile { path: "order.onsa".into(), text: text.into() }],
+        ..Default::default()
+    })
+    .unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+    let out = onsa_driver::build_analyzed(&loaded, &a, "t").unwrap();
+    let m = &out.module;
+    let id = Interp::new(m).fn_by_name("order.run").unwrap();
+    assert_eq!(m.fn_(id).saved_reads().len(), 1);
+    let bound = onsa_interp::with_homes(m);
+    for it in [Interp::new(m), Interp::new(&bound)] {
+        for (p, site) in [(4, "o[p]"), (0, "old[i]")] {
+            let err = it.call(id, vec![Value::U32(p), Value::U32(4)]).unwrap_err();
+            assert_eq!(err.span().start as usize, text.find(site).unwrap());
+        }
+    }
+    // A missing guard may appear to pass both panic cases by reading
+    // beyond the array. Check before executing the generated C.
+    assert!(out.unit.source.contains("i < UINT32_C(4) ? a.a[i] : 0;"), "{}", out.unit.source);
+    let run = host::run_target("t", &[&frag.test.host[0]], &out);
+    assert_eq!(run.results.len(), 1);
+    assert!(matches!(run.results[0].outcome, host::Outcome::Passed { .. }), "{run:?}");
 }

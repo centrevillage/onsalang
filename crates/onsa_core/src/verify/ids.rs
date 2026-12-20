@@ -77,7 +77,7 @@ pub(super) fn table(m: &Module) -> R<()> {
         let params = f.params.iter().any(|p| local(p.local)).then(|| "parameter local out of range".to_string());
         let hoisted = f.hoisted.iter().find(|&&h| local(h)).map(|h| format!("hoisted local {} out of range", h.0));
         for h in &f.homes {
-            if local(h.local) || local(h.at.root()) {
+            if h.save.is_some_and(local) || local(h.local) || local(h.at.root()) {
                 return fail(&f.name, Some(f.span), "home local out of range".into());
             }
             if f.body.is_none() {

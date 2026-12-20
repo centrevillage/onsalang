@@ -491,6 +491,15 @@ impl<'a> Dumper<'a> {
                 self.local(*l);
             }
         }
+        for h in &f.homes {
+            if let Some(y) = h.save {
+                self.nl();
+                self.out.push_str("save ");
+                self.local(y);
+                self.out.push_str(" before ");
+                self.local(h.local);
+            }
+        }
         self.block_body(body);
         self.indent -= 1;
         self.nl();

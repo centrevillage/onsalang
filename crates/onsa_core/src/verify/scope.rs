@@ -200,7 +200,7 @@ impl<'a> V<'a> {
     pub(super) fn block(&mut self, b: &'a Block, dest: bool) -> R<()> {
         let (mut r, end, mut n) = (Ok(()), std::mem::take(&mut self.end), b.stmts.len());
         if self.homes.on() {
-            self.homes.blocks.push((self.reach.depth(), self.reach.exits.len(), 0));
+            self.homes.blocks.push((self.reach.depth(), self.reach.exits.len(), 0, b));
         }
         block_children(b, Role::Read, &mut |p| {
             if r.is_ok() {

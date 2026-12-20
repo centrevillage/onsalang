@@ -63,6 +63,8 @@ struct Scan<'a> {
     targets: HashMap<*const Expr, Place>,
     backs: Vec<(LocalId, Option<u32>, Place, Point, bool)>,
     reads: Vec<(LocalId, Option<u32>, Place)>,
+    elements: HashMap<LocalId, (LocalId, Option<LocalId>)>,
+    saves: Vec<(LocalId, LocalId, LocalId)>,
     budget: usize,
 }
 
@@ -73,6 +75,15 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
     }
     let mut s = scan(m, f, body);
     finish(&mut s);
+    // Only a later read home actually puts the argument in the output.
+    for (call, old, y) in s.saves {
+        let i = call.0 as usize;
+        if let Some(h) = &s.locals[i].slot.home
+            && s.locals[old.0 as usize].slot.home.as_ref().is_some_and(|o| o.at.same_text(&h.at))
+        {
+            s.locals[i].slot.home.as_mut().unwrap().save = Some(y);
+        }
+    }
     s.locals
         .into_iter()
         .flat_map(|x| x.slot.home.into_iter().chain(x.parts.into_iter().filter_map(|y| y.home)))
@@ -142,6 +153,8 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         targets: HashMap::new(),
         backs: vec![],
         reads: vec![],
+        elements: HashMap::new(),
+        saves: vec![],
         budget: 0,
     };
     for p in &f.params {
@@ -268,7 +281,7 @@ impl Scan<'_> {
         {
             return;
         }
-        let home = Home { local: l, part, at };
+        let home = Home { local: l, part, at, save: None };
         if (back.is_some() && through) || !self.reserve_window(&home, def, source, back, close) {
             return;
         }
@@ -293,7 +306,7 @@ impl Scan<'_> {
         back: Option<Point>,
         close: Option<Point>,
     ) -> bool {
-        let Home { local: l, part, ref at } = *home;
+        let Home { local: l, part, ref at, .. } = *home;
         let x = &self.locals[l.0 as usize];
         let Some(slot) = x.info(part) else { return false };
         if slot.home.is_some() {
@@ -317,9 +330,51 @@ impl Scan<'_> {
         // One read in the initializer. In a flow this authorizes a
         // later read home (End.copy); in buf = put(buf, ...) it is
         // the destination itself. No other argument may see it.
+        let mut save = None;
         let reuse = slot.reuse.filter(|a| {
             let old = &self.locals[a.0 as usize].slot;
-            (dest.root == *a && dest.steps.is_empty()) || old.last < def.end
+            if (dest.root == *a && dest.steps.is_empty()) || old.last < def.end {
+                return true;
+            }
+            // The argument and exactly one later direct element read.
+            if back.is_none()
+                || old.previous.is_none_or(|k| k >= def.end)
+                || self.unknown.is_some_and(|k| k >= def.start)
+            {
+                return false;
+            }
+            let Some(&(y, index)) = self.elements.get(a) else { return false };
+            let read = &self.locals[y.0 as usize];
+            let Some(p) = read.def else { return false };
+            if read.fixed
+                || read.looped
+                || p.block != def.block
+                || p.start < def.end
+                || old.last < p.start
+                || old.last >= p.end
+            {
+                return false;
+            }
+            if let Some(i) = index {
+                let j = &self.locals[i.0 as usize];
+                if self.f.locals[i.0 as usize].kind != LocalKind::Value
+                    || j.def.is_some_and(|d| d.end > def.start)
+                    || j.fixed && (j.def.is_some() || j.looped)
+                {
+                    return false;
+                }
+            }
+            let Some(left) = self.budget.checked_sub(p.start - def.start) else { return false };
+            self.budget = left;
+            for entry in &self.log[def.start..p.start] {
+                match entry {
+                    Access::Jump => return false,
+                    Access::Use(Some(q), true) if index == Some(q.root) => return false,
+                    _ => {}
+                }
+            }
+            save = Some((*a, y));
+            true
         });
         let mut copies = slot.copies.len();
         for k in start..end {
@@ -384,6 +439,9 @@ impl Scan<'_> {
             }
             self.budget -= writes.len();
             writes.push((dest, copy.or(reuse)));
+            if let Some((a, y)) = save {
+                self.saves.push((l, a, y));
+            }
         }
         true
     }
@@ -451,7 +509,9 @@ impl Scan<'_> {
                         }
                         StmtKind::Leave(Some(v)) => Some(v),
                         StmtKind::ForRange { local, .. } => {
-                            self.locals[local.0 as usize].looped = true;
+                            let x = &mut self.locals[local.0 as usize];
+                            x.fixed |= x.looped || x.def.is_some() || x.param.is_some();
+                            x.looped = true;
                             None
                         }
                         _ => None,
@@ -461,6 +521,20 @@ impl Scan<'_> {
                         self.log.push(Access::Jump);
                     }
                     if let StmtKind::Let(l, e) = &s.kind {
+                        if let ExprKind::Index { base, index, .. } = &e.kind
+                            && let ExprKind::Local(a) = base.kind
+                            && (self.m.tys.is_int(e.ty) || self.m.tys.is_float(e.ty))
+                        {
+                            let i = match index.kind {
+                                ExprKind::Local(i) => Some(Some(i)),
+                                ExprKind::Lit(_) => Some(None),
+                                ExprKind::Const(c) if self.m.const_value(c).is_some() => Some(None),
+                                _ => None,
+                            };
+                            if let Some(i) = i {
+                                self.elements.insert(a, (*l, i));
+                            }
+                        }
                         let reuse = match &e.kind {
                             ExprKind::Call { callee: Callee::Fn(g), args } => {
                                 self.m.fn_(*g).reuse_index().and_then(|i| {

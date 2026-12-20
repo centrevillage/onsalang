@@ -51,9 +51,10 @@ pub fn with_homes(m: &Module) -> Module {
                 f.locals.push(Local::value("", ts[k as usize]));
             }
         }
+        let saved = f.saved_reads().into_iter().map(|(l, x)| (l, x.clone())).collect();
         let mut body = f.body.take().unwrap();
         let result = f.ret_local.filter(|r| r.by != ResultBy::Fields && f.homes.iter().any(|h| h.at.root() == r.local));
-        let mut cx = Bind { m, clones: &mut clones, f, split, result: result.map(|r| r.local) };
+        let mut cx = Bind { m, saved, clones: &mut clones, f, split, result: result.map(|r| r.local) };
         cx.block(&mut body);
         // The result can already be addressed before its Let. Reserve
         // its slot and, for a literal, the slots of its individual fields.
@@ -90,6 +91,7 @@ struct Bind<'a> {
     f: &'a FnDef,
     split: HashMap<(LocalId, u32), LocalId>,
     result: Option<LocalId>,
+    saved: HashMap<LocalId, Expr>,
 }
 
 impl Bind<'_> {
@@ -119,6 +121,13 @@ impl Bind<'_> {
         }
     }
 
+    fn in_range(&self, x: &Expr, op: CmpOp) -> Expr {
+        let ExprKind::Index { base, index, .. } = &x.kind else { unreachable!() };
+        let TyKind::Array(_, n) = self.m.tys.kind(base.ty) else { unreachable!() };
+        let rhs = Box::new(Expr::new(Types::U32, x.span, ExprKind::Lit(Lit::Int((*n).into()))));
+        Expr::new(Types::BOOL, x.span, ExprKind::Cmp { op, lhs: index.clone(), rhs })
+    }
+
     fn block(&mut self, b: &mut Block) {
         use StmtKind::{Alias, Assign, Let};
         for mut s in std::mem::take(&mut b.stmts) {
@@ -130,6 +139,26 @@ impl Bind<'_> {
                 continue;
             };
             let homes = self.f.homes_of(l);
+            // On the invalid path only the original expression can panic.
+            if let Some(y) = homes.first().and_then(|h| h.save) {
+                let read = &self.saved[&y];
+                let tail = |e| Block { stmts: vec![], value: Some(Box::new(e)) };
+                let guard = ExprKind::IfExpr {
+                    cond: Box::new(self.in_range(read, CmpOp::Lt)),
+                    then: tail(read.clone()),
+                    else_: tail(unset(self.m, read.ty, span)),
+                };
+                emit(Let(y, Expr::new(read.ty, span, guard)));
+            }
+            if self.saved.contains_key(&l) {
+                let fail = Stmt { span, kind: StmtKind::Expr(x.clone()) };
+                emit(StmtKind::If(
+                    self.in_range(x, CmpOp::Ge),
+                    Block { stmts: vec![fail], value: None },
+                    Block { stmts: vec![], value: None },
+                ));
+                continue;
+            }
             if self.result == Some(l) {
                 emit(Assign(Place::Local(l), x.clone()));
             } else if let [h] = homes

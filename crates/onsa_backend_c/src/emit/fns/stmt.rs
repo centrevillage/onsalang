@@ -28,6 +28,40 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 // A home is never hoisted (V-38). Bind its lvalue where
                 // the Let sees it, before emitting the initializer.
                 let homes = self.def.homes_of(*l);
+                if let Some(y) = homes.first().and_then(|h| h.save) {
+                    let x = self.saved[&y];
+                    let ExprKind::Index { base, index, bounds } = &x.kind else { unreachable!() };
+                    let TyKind::Array(_, n) = self.kind(base.ty) else { unreachable!() };
+                    let (a, i) = (self.lvalue(base)?, self.expr(index)?);
+                    let (temp, tn) = self.temp(x.ty);
+                    let value = match bounds {
+                        Bounds::Checked => format!("{i} < UINT32_C({n}) ? {a}.a[{i}] : 0"),
+                        Bounds::Known => format!("{a}.a[{i}]"),
+                    };
+                    self.line(&format!("{tn} {temp} = {value};"));
+                    self.saved_names.insert(y, temp);
+                }
+                if let Some(temp) = self.saved_names.remove(l) {
+                    let ExprKind::Index { base, index, bounds } = &e.kind else { unreachable!() };
+                    if *bounds == Bounds::Checked {
+                        let TyKind::Array(_, n) = self.kind(base.ty) else { unreachable!() };
+                        let i = self.expr(index)?;
+                        let loc = self.loc(e.span);
+                        self.line(&format!("(void)onsa__idx({i}, UINT32_C({n}), {loc});"));
+                    }
+                    if self.def.hoisted.contains(l) {
+                        self.line(&format!("{} = {temp};", self.local(*l)?.lvalue()));
+                        return Ok(());
+                    }
+                    let name = self.fresh_local(*l);
+                    let tn = self.cx.names.name(e.ty);
+                    self.line(&format!("{tn} {name} = {temp};"));
+                    self.locals.insert(*l, LocalC { name, ptr: false });
+                    if let Some(void) = self.unread_use(Bound::Stmt(s), &self.local(*l)?.name) {
+                        self.line(&void);
+                    }
+                    return Ok(());
+                }
                 if homes.first().is_some_and(|h| h.part.is_some()) {
                     let TyKind::Tuple(ts) = self.kind(e.ty) else { unreachable!() };
                     let mut names = vec![];

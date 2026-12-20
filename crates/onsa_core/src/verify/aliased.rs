@@ -435,15 +435,19 @@ impl V<'_> {
                 }
             }
         }
+        let saved = self.homes.saving.take() == Some(l);
         if self.homes.on() {
             if let Some(ps) = self.aliases.views(l) {
-                if ps.contains(&None) && self.homes.blocks.iter().any(|b| b.2 > 0) {
+                if ps.contains(&None) && (!self.homes.stale.is_empty() || self.homes.blocks.iter().any(|b| b.2 > 0)) {
                     return Err(self.err(Rule::V38, "unknown view in home window"));
                 }
                 chain = Some(ps.iter().flatten().cloned().collect());
             }
             let paths = chain.get_or_insert_with(|| Path::of_place(self.aliases, &Place::Local(l)));
             for p in paths {
+                if !saved && self.homes.stale.contains(&p.root) {
+                    return Err(self.err(Rule::V38, "extra use after saved reuse"));
+                }
                 // The target is checked again after its value, which can close a window.
                 if finish {
                     self.home_use(p, false)?;
@@ -456,7 +460,8 @@ impl V<'_> {
         let (a, dead) = (&mut self.aliased, self.reach.dead);
         let depth = a.named[k].depth;
         let at = chain.unwrap_or_else(|| a.named[k].path.clone());
-        if !dead {
+        // The whole argument at the call already checked the saved read.
+        if !dead && !saved {
             if a.lost[k].iter().any(|w| at.iter().any(|at| !disjoint(w, at))) {
                 if self.homes.on() {
                     return Err(self.err(Rule::V38, "home read after write"));

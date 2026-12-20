@@ -479,12 +479,33 @@ pub enum ResultBy {
 /// Storage of a value local or one field of a tuple (V-38).
 #[derive(Debug, Clone)]
 pub struct Home {
+    /// The element Let to save immediately before this reuse call (V-38).
+    pub save: Option<LocalId>,
     pub local: LocalId,
     pub part: Option<u32>,
     pub at: Place,
 }
 
 impl FnDef {
+    /// Index the recorded reads by their Let, for consumers of V-38.
+    pub fn saved_reads(&self) -> HashMap<LocalId, &Expr> {
+        let wanted: HashSet<_> = self.homes.iter().filter_map(|h| h.save).collect();
+        let mut reads = HashMap::new();
+        if !wanted.is_empty()
+            && let Some(b) = &self.body
+        {
+            crate::walk::walk_decls(b, &mut |d| {
+                if let crate::walk::Met::Decl(s, l) = d
+                    && wanted.contains(&l)
+                    && let StmtKind::Let(_, e) = &s.kind
+                {
+                    reads.insert(l, e);
+                }
+            });
+        }
+        reads
+    }
+
     pub fn skips_fill(&self, l: LocalId) -> bool {
         self.no_fill.binary_search(&l).is_ok()
     }

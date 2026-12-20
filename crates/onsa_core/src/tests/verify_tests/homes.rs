@@ -13,7 +13,7 @@ fn get(t: CTy, b: Expr, index: u32) -> Expr {
     Expr::new(t, at(), ExprKind::Field { base: Box::new(b), index })
 }
 fn home(l: u32, at: Place) -> Home {
-    Home { local: LocalId(l), part: None, at }
+    Home { save: None, local: LocalId(l), part: None, at }
 }
 fn bind(l: u32, x: Expr) -> Stmt {
     st(at(), Let(LocalId(l), x))
@@ -574,7 +574,7 @@ fn call_unknown_root() {
 fn split_second_root_overwritten() {
     let (mut m, a) = start();
     let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
-    let homes = (0..2).map(|i| Home { local: LocalId(2), part: Some(i), at: root(i) }).collect();
+    let homes = (0..2).map(|i| Home { save: None, local: LocalId(2), part: Some(i), at: root(i) }).collect();
     let value = Expr::new(pair, at(), ExprKind::Tuple(vec![local_at(a, 0), local_at(a, 1)]));
     let body = vec![bind(1, fresh(a)), bind(2, value), put(root(1), fresh(a)), read(get(a, local_at(pair, 2), 1))];
     tick(&mut m, &[a, a, pair], homes, body);
@@ -801,4 +801,211 @@ fn reuse_needs_identical_storage() {
     tick(&mut m, &[rows, a, a], homes, body);
     m.fns.push(reusable(a));
     bad(&m, "construction");
+}
+
+#[test]
+fn saved_element() {
+    let (mut m, a) = start();
+    let u = Types::U32;
+    let element = |b, i| {
+        Expr::new(
+            u,
+            at(),
+            ExprKind::Index { base: Box::new(local_at(a, b)), index: Box::new(i), bounds: Bounds::Checked },
+        )
+    };
+    let mut writer = home(2, root(0));
+    writer.save = Some(LocalId(4));
+    let body = vec![
+        bind(1, local_at(a, 0)),
+        bind(3, int(0)),
+        bind(2, call(a, vec![(Mode::Borrow, local_at(a, 1))])),
+        bind(4, element(1, local_at(u, 3))),
+        put(root(0), local_at(a, 2)),
+    ];
+    tick(&mut m, &[a, a, a, u, u], vec![home(1, root(0)), writer], body);
+    m.fns.push(reusable(a));
+    check(&m).unwrap();
+    let recorded = |mut m: Module, want| {
+        m.form = Form::Normal;
+        crate::lower::storage_and_moves(&mut m, &Default::default());
+        check(&m).unwrap();
+        assert_eq!(m.fns[0].saved_reads().len(), want, "{}", crate::dump(&m));
+    };
+    recorded(m.clone(), 1);
+    let mut constant = m.clone();
+    constant.consts.push(ConstDef::new("I".into(), u, at(), DefId(0), ConstInit::Expr(int(0))));
+    constant.fns[0].body.as_mut().unwrap().stmts[3] =
+        bind(4, element(1, Expr::new(u, at(), ExprKind::Const(ConstId(0)))));
+    bad(&constant, "saved");
+    recorded(constant.clone(), 0);
+    let mut values = crate::values::Values::default();
+    let v = values.intern(&constant, u, crate::values::ValueNode::Scalar(0));
+    constant.values = values;
+    constant.settle(ConstId(0), Outcome::Value(v));
+    check(&constant).unwrap();
+    recorded(constant, 1);
+
+    // The original index is known only after a guard which can panic.
+    let mut guarded = m.clone();
+    guarded.form = Form::Normal;
+    guarded.messages.push("late".into());
+    let b = &mut guarded.fns[0].body.as_mut().unwrap().stmts;
+    b[1] = bind(3, known_at(u, local_at(a, 0), int(0)));
+    b[3] = bind(4, known_at(u, local_at(a, 1), local_at(u, 3)));
+    let cond = Expr::new(
+        Types::BOOL,
+        at(),
+        ExprKind::Cmp { op: CmpOp::Ge, lhs: Box::new(local_at(u, 3)), rhs: Box::new(one()) },
+    );
+    let stop = read(Expr::new(
+        Types::UNIT,
+        at(),
+        ExprKind::Panic { msg: MsgId(0), origin: PanicOrigin::Panic, shown: vec![] },
+    ));
+    b.insert(
+        3,
+        st(at(), StmtKind::If(cond, Block { stmts: vec![stop], value: None }, Block { stmts: vec![], value: None })),
+    );
+    bad(&guarded, "saved index not known");
+    recorded(guarded, 0);
+    let reject = |edit: &dyn Fn(&mut Vec<Stmt>)| {
+        let mut wrong = m.clone();
+        edit(&mut wrong.fns[0].body.as_mut().unwrap().stmts);
+        bad(&wrong, "saved");
+        recorded(wrong, 0);
+    };
+    let arm = |stmt| {
+        st(at(), StmtKind::If(yes(), Block { stmts: vec![stmt], value: None }, Block { stmts: vec![], value: None }))
+    };
+    reject(&|s| s.insert(3, put(root(3), one())));
+    for local in [LocalId(3), LocalId(4)] {
+        let body = Block { stmts: vec![], value: None };
+        let repeat = st(at(), StmtKind::ForRange { local, lo: int(0), hi: int(2), inclusive: false, body });
+        reject(&|s| s.insert(3, repeat.clone()));
+    }
+    reject(&|s| s.insert(1, bind(4, int(0))));
+    reject(&|s| s.insert(1, arm(bind(4, int(0)))));
+    let mut late = m.clone();
+    late.fns[0].body.as_mut().unwrap().stmts.swap(1, 2);
+    bad(&late, "invalid saved index");
+    recorded(late, 0);
+    reject(&|s| s.swap(2, 3));
+    reject(&|s| s[3] = bind(4, int(0)));
+    reject(&|s| s[3] = arm(s[3].clone()));
+    reject(&|s| s.insert(3, arm(st(at(), StmtKind::Return(None)))));
+    reject(&|s| s[3] = bind(4, element(2, int(0))));
+    reject(&|s| s[3] = bind(4, known_at(u, local_at(a, 1), binary(BinOp::Add, int(0), int(0)))));
+    reject(&|s| s.insert(4, read(local_at(a, 1))));
+    reject(&|s| s.insert(3, read(element(1, int(0)))));
+    let mut wrong = m.clone();
+    wrong.fns[0].homes[1].save = Some(LocalId(3));
+    bad(&wrong, "saved");
+    let mut wrong = m.clone();
+    wrong.fns[0].locals.push(Local::value("missing", u));
+    wrong.fns[0].homes[1].save = Some(LocalId(5));
+    bad(&wrong, "saved");
+    for t in [Types::BOOL, a] {
+        let outer = m.tys.intern(TyKind::Array(t, 1));
+        let mut wrong = m.clone();
+        let g = &mut wrong.fns[0];
+        for l in &mut g.locals[..3] {
+            l.ty = outer;
+        }
+        g.params[0].ty = outer;
+        g.locals[4].ty = t;
+        let body = &mut g.body.as_mut().unwrap().stmts;
+        body[0] = bind(1, local_at(outer, 0));
+        body[2] = bind(2, call(outer, vec![(Mode::Borrow, local_at(outer, 1))]));
+        body[3] = bind(4, known_at(t, local_at(outer, 1), int(0)));
+        body[4] = put(root(0), local_at(outer, 2));
+        wrong.fns[1] = reusable(outer);
+        wrong.fill_all_facts();
+        bad(&wrong, "saved");
+        recorded(wrong, 0);
+    }
+    m.fill_all_facts();
+    let mut wrong = m.clone();
+    let g = &mut wrong.fns[0];
+    g.locals.push(Local { name: "alias".into(), ty: a, kind: LocalKind::Alias { write: false } });
+    let body = &mut g.body.as_mut().unwrap().stmts;
+    body[3] = bind(4, element(5, int(0)));
+    body.insert(2, st(at(), StmtKind::Alias(LocalId(5), root(1))));
+    bad(&wrong, "saved");
+    recorded(wrong, 0);
+    let mut wrong = m.clone();
+    let span = wrong.tys.intern(TyKind::Span(u));
+    let g = &mut wrong.fns[0];
+    g.locals.push(Local::value("v", span));
+    let body = &mut g.body.as_mut().unwrap().stmts;
+    body.insert(2, bind(5, Expr::new(span, at(), ExprKind::SpanOf(Box::new(local_at(a, 1))))));
+    body.push(read(local_at(span, 5)));
+    wrong.fill_all_facts();
+    bad(&wrong, "saved");
+    recorded(wrong, 0);
+    let mut wrong = m.clone();
+    // A different logical copy on the same storage cannot own this save.
+    let g = &mut wrong.fns[0];
+    g.locals.push(Local::value("other", a));
+    let b = &mut g.body.as_mut().unwrap().stmts;
+    b[3] = bind(4, element(5, int(0)));
+    b.insert(1, bind(5, local_at(a, 0)));
+    g.homes.push(home(5, root(0)));
+    bad(&wrong, "saved");
+    let mut wrong = m.clone();
+    // A real home of the argument, but on another array.
+    let g = &mut wrong.fns[0];
+    g.locals.push(Local::value("other", a));
+    let b = &mut g.body.as_mut().unwrap().stmts;
+    b[0] = bind(1, local_at(a, 5));
+    b.insert(0, bind(5, fresh(a)));
+    g.homes[0].at = root(5);
+    bad(&wrong, "saved");
+    recorded(wrong, 0);
+    let mut wrong = m.clone();
+    let closure = wrong.tys.intern(TyKind::Closure(Box::new(FnSig { params: vec![], ret: Types::UNIT })));
+    callee(&mut wrong, &[(Mode::Borrow, a)], Types::UNIT);
+    wrong.fns[2].env = 1;
+    let g = &mut wrong.fns[0];
+    g.locals.push(Local::value("captured", closure));
+    let b = &mut g.body.as_mut().unwrap().stmts;
+    b.insert(2, bind(5, Expr::new(closure, at(), ExprKind::Closure { fn_: FnId(2), caps: vec![local_at(a, 1)] })));
+    b.push(read(local_at(closure, 5)));
+    wrong.fill_all_facts();
+    bad(&wrong, "saved");
+    recorded(wrong, 0);
+    let mut wrong = m.clone();
+    wrong.fns[0].homes.remove(0);
+    bad(&wrong, "saved");
+    let b = &mut wrong.fns[0].body.as_mut().unwrap().stmts;
+    b[2] = bind(2, call(a, vec![(Mode::Borrow, local_at(a, 0))]));
+    b[3] = bind(4, element(0, int(0)));
+    bad(&wrong, "invalid saved element");
+    let mut wrong = m.clone();
+    let g = &mut wrong.fns[0];
+    g.locals.push(Local { name: "index".into(), ty: u, kind: LocalKind::Alias { write: false } });
+    let b = &mut g.body.as_mut().unwrap().stmts;
+    b[3] = bind(4, element(1, local_at(u, 5)));
+    b.insert(2, st(at(), StmtKind::Alias(LocalId(5), root(3))));
+    bad(&wrong, "saved");
+    recorded(wrong, 0);
+    let mut wrong = m.clone();
+    wrong.fns[1].reuse = None;
+    bad(&wrong, "saved");
+    wrong.fns[1].body.as_mut().unwrap().stmts[0] = bind(1, fresh(a));
+    recorded(wrong, 0);
+    let mut wrong = m.clone();
+    let g = &mut wrong.fns[1];
+    g.params.push(Param { local: LocalId(2), mode: Mode::Inout, ty: u });
+    g.locals.push(Local::value("p", u));
+    g.body.as_mut().unwrap().stmts.push(put(root(2), one()));
+    wrong.fns[0].body.as_mut().unwrap().stmts[2] =
+        bind(2, call(a, vec![(Mode::Borrow, local_at(a, 1)), (Mode::Inout, local_at(u, 3))]));
+    let mut narrow = wrong.clone();
+    narrow.fns[1].body.as_mut().unwrap().stmts.pop();
+    narrow.writes = crate::writes::module(&narrow);
+    bad(&narrow, "saved");
+    recorded(narrow, 0);
+    bad(&wrong, "saved");
+    recorded(wrong, 0);
 }
