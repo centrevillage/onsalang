@@ -437,8 +437,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "  }}");
         let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
     }
-    if let Some(&ctor) = fns.constructors.first() {
-        let tag = cx.names.tag(cx.m.fn_(ctor).ret);
+    if let Some(tag) = e.event_ty.map(|(ty, _)| cx.names.tag(ty)) {
         args.push(format!("onsa__span_{tag}_of(({}*)events, events_len)", e.name(Event)));
     }
     args.extend(process_args(cx, io, &mut s));

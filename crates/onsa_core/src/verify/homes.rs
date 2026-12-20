@@ -289,16 +289,15 @@ impl V<'_> {
             let r = h.resolved(r);
             hit |= to.iter().any(|d| paths::meets(Some(d), r.as_ref()));
         };
-        let mut fields = Vec::new();
-        match &e.kind {
-            ExprKind::Tuple(es) => fields.extend((0..).zip(es)),
-            ExprKind::Struct { fields: es, .. } => fields.extend(es.iter().map(|(i, x)| (*i, x))),
-            _ => paths::built_reads(self.aliases, e, &self.m.tys, &views, &mut check),
+        let fields = e.literal_fields();
+        if fields.is_none() {
+            paths::built_reads(self.aliases, e, &self.m.tys, &views, &mut check);
         }
         let mut copies = vec![];
         let mut writes = vec![];
-        let literal = !fields.is_empty();
-        for (i, x) in fields {
+        let mut has_fields = false;
+        for (i, x) in fields.into_iter().flatten() {
+            has_fields = true;
             let d = Place::Field(Box::new(p.clone()), i);
             if f.same_storage(&d, x) {
                 copies.push(d)
@@ -314,7 +313,7 @@ impl V<'_> {
         }
         if f.same_storage(&p, e) {
             copies.push(p.clone());
-        } else if assign && !literal {
+        } else if assign && !has_fields {
             writes.push(target);
         }
         if !assign {

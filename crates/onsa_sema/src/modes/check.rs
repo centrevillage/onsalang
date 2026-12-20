@@ -354,7 +354,7 @@ impl<'a> Walker<'a> {
     /// the steps `more`; on more than one line, its name and path (an index
     /// `[_]`).
     pub(super) fn place_text(&self, at: Span, more: &[Proj], p: &Place) -> String {
-        let text = &self.text[at.start as usize..at.end as usize];
+        let text = at.text_in(self.text);
         match text.contains('\n') {
             false => path_text(text, more),
             true => path_text(&self.info.locals[p.root.0 as usize].name, &p.proj),

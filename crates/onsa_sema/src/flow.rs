@@ -402,8 +402,8 @@ pub struct FlowInfo {
     pub(crate) default_pars: HashSet<NodeId>,
     /// The first port of the flow of a derived clock (§11.9,
     /// [`crate::def::FlowDef::derived_port`]): the Core makes no `process`,
-    /// `process_inplace` and `render` of it, whose uses the check stops
-    /// (E0200, E0810 from W10-01).
+    /// `process_inplace` and `render` of it. Using the flow at the outer
+    /// boundary is E0810.
     pub derived_port: Option<Span>,
     pub sample_rate_at: Option<ClockStage>,
     pub sample_rate_calls: Vec<ExprId>,
@@ -602,6 +602,17 @@ pub(crate) struct ChainModifier {
 }
 
 impl FlowCx {
+    /// The unannotated `let` that binds a matching local after `at` or
+    /// around it: a `^` reads it above the `let` or in its own value, before
+    /// the value gives it a type (§4.7, S-395).
+    pub(crate) fn unannotated_let_below(&self, at: Span, matches: impl Fn(LocalId) -> bool) -> Option<Span> {
+        self.pending
+            .iter()
+            .filter(|p| p.annotation.is_none() && p.span.end > at.start)
+            .find(|p| p.locals.iter().copied().any(&matches))
+            .map(|p| p.span)
+    }
+
     /// The calls of the nodes, and the calls of the modifiers of a chain
     /// whose head is one, each with its receiver (§11.9: the value of the
     /// chain is the output of its head, a node): the one set of the

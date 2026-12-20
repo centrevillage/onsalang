@@ -753,7 +753,8 @@ impl<'a> Checker<'a> {
         if matches!(self.ty(s), Ty::Var(_)) {
             let msg = format!("the type of this {what} must be known here; add an annotation (§4.7)");
             let mut d = Diagnostic::new(Stage::Types, Code::E0420, span, msg).with_found(self.src(span));
-            if let Some(at) = self.unannotated_let_below(s, span) {
+            let same_type = |l| self.shallow(self.local_ty(l)) == s;
+            if let Some(at) = self.flow.as_ref().and_then(|cx| cx.unannotated_let_below(span, same_type)) {
                 d = d.with_note(
                     at,
                     "a `^` reads this `let` before its value gives its type: write its type on it (§4.7, §11.2)",

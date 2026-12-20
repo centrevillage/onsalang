@@ -42,6 +42,14 @@ pub fn chain(ast: &Ast, head: ExprId) -> Chain {
     Chain { links, last: x }
 }
 
+/// What chooses arm `arm` of `m` (S-1131): the scrutinee and the guards up
+/// to and including that arm, each guard with its original arm number.
+pub(super) fn selection(ast: &Ast, m: ExprId, arm: usize) -> Option<impl Iterator<Item = (ExprId, Option<usize>)>> {
+    let ExprKind::Match { scrutinee, arms, .. } = &ast.expr(m).kind else { return None };
+    let guards = arms[..=arm].iter().enumerate().filter_map(|(i, a)| Some((a.guard?, Some(i))));
+    Some(std::iter::once((*scrutinee, None)).chain(guards))
+}
+
 /// Where a part of an expression is evaluated, of the expression (§11.3,
 /// §11.5), which [`positions`] gives: the one judgment of the conditional
 /// positions that the walk of the clocks, the state marking and the lowering

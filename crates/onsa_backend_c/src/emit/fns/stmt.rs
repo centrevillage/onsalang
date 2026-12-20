@@ -40,8 +40,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                     return self.assign_to(("", e.ty, Some(&Place::Local(*l))), e);
                 }
                 // V-39 keeps the binding, but needs no initial store.
-                let init =
-                    (self.def.no_fill.binary_search(l).is_err() && !matches!(e.kind, ExprKind::Unset)).then_some(e);
+                let init = (!self.def.skips_fill(*l) && !matches!(e.kind, ExprKind::Unset)).then_some(e);
                 let name;
                 if let [h] = homes {
                     (_, name) = self.place(&h.at)?;

@@ -352,15 +352,11 @@ impl Scan<'_> {
         } else if result_let
             || matches!(self.f.ret_local, Some(ResultLocal {local,by: ResultBy::Unnamed}) if local == p.root())
         {
-            let mut field = |i, x: &Expr| {
+            let Some(fields) = e.literal_fields() else { return };
+            for (i, x) in fields {
                 if let Some(l) = super::result::whole(x) {
                     self.backs.push((l, None, Place::Field(Box::new(p.clone()), i), point, false));
                 }
-            };
-            match &e.kind {
-                ExprKind::Struct { fields, .. } => fields.iter().for_each(|(i, x)| field(*i, x)),
-                ExprKind::Tuple(xs) => (0..).zip(xs).for_each(|(i, x)| field(i, x)),
-                _ => {}
             }
         }
     }

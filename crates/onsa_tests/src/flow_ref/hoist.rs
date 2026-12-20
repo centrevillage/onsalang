@@ -105,7 +105,7 @@ fn free(f: &mut Frame, known: &Known, (root, top): (ExprId, ExprId), e: ExprId, 
     }
     if let Some(name) = field_of(&body, e) {
         let within = matches!(body.target(name), Ok(Target::Local(l)) if body.bound_within(*l, top));
-        if within || stage_of(&body, known, root, e).map_err(stop)? != here {
+        if within {
             return Ok(());
         }
         return make_field(f, known, root, e, here);

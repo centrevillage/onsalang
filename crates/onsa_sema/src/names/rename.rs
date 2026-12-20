@@ -97,7 +97,7 @@ pub fn rename_fixes(pkg: &Package, a: &Analysis, diagnostics: &mut [Diagnostic])
             by_token.entry(t.filter(|t| t.start <= s.start && s.end <= t.end).unwrap_or(s)).or_default().push(s);
         }
         let edits = by_token.into_iter().map(|(t, names)| {
-            let mut text = texts[&t.file][t.start as usize..t.end as usize].to_string();
+            let mut text = t.text_in(texts[&t.file]).to_string();
             for s in names.iter().rev() {
                 text.replace_range((s.start - t.start) as usize..(s.end - t.start) as usize, &to);
             }

@@ -745,14 +745,12 @@ impl Marker<'_> {
         if s == at || !ready || !self.selected.insert((m, arm, s)) {
             return;
         }
-        let ExprKind::Match { scrutinee, arms, .. } = &self.ast.expr(m).kind else { return };
+        let Some(parts) = branching::selection(self.ast, m, arm) else { return };
         let rest = self.conds.split_off(depth);
         let path = self.path.split_off(path_depth);
-        let mut inner = self.enter(*scrutinee, s, g, None);
-        for (i, a) in arms[..=arm].iter().enumerate() {
-            if let Some(x) = a.guard {
-                inner = self.enter(x, s, inner, Some((m, i)));
-            }
+        let mut inner = g;
+        for (x, guard) in parts {
+            inner = self.enter(x, s, inner, guard.map(|i| (m, i)));
         }
         self.path.extend(path);
         self.conds.truncate(depth);

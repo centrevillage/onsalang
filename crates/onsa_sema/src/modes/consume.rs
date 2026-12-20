@@ -122,7 +122,7 @@ impl Walker<'_> {
         // The error type. Not live, its E0704 above (and a move recorded only, S-799).
         let Some(movable) = self.movable(&place, ty) else { return };
         let (text, local) = (self.text, &self.info.locals[l.0 as usize]);
-        let (name, root) = (&text[at.start as usize..at.end as usize], &local.name);
+        let (name, root) = (at.text_in(text), &local.name);
         let plain = |message: String| Diagnostic::new(Stage::Modes, Code::E0711, at, message);
         let error = |message: String| match pos {
             Pos::Extract => plain(message).with_rule(EXTRACT),
@@ -193,7 +193,7 @@ impl Walker<'_> {
             return false;
         }
         let at = self.ast.expr(e).span;
-        let name = &self.text[at.start as usize..at.end as usize];
+        let name = at.text_in(self.text);
         let message =
             format!("cannot move `{name}` out of an array: an element is not taken out of an array value (§5.2)");
         self.report(Diagnostic::new(Stage::Modes, Code::E0711, at, message).with_rule(BORROW_THE_ELEMENT));

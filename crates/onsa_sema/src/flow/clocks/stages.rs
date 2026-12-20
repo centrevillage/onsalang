@@ -126,16 +126,15 @@ impl Stages<'_> {
                 parts.extend(crate::names::body::receiver(ast, *callee));
                 parts.extend(args.iter().map(|x| x.expr));
             }
-            ExprKind::If { .. } => {
-                let chain = crate::flow::branching::chain(ast, e);
-                conds.extend(chain.links.iter().map(|l| l.cond));
-                parts.extend(chain.links.iter().map(|l| l.then).chain(chain.last));
+            ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Binary { .. } => {
+                for (x, pos) in positions(ast, e) {
+                    match pos {
+                        Pos::Cond | Pos::Choose => conds.push(x),
+                        Pos::Link => {}
+                        Pos::Always | Pos::Branch { .. } | Pos::Right => parts.push(x),
+                    }
+                }
             }
-            ExprKind::Match { scrutinee, arms, .. } => {
-                conds.extend(std::iter::once(*scrutinee).chain(arms.iter().filter_map(|a| a.guard)));
-                parts.extend(arms.iter().map(|a| a.body));
-            }
-            ExprKind::Binary { op: BinOp::And | BinOp::Or, lhs, rhs, .. } => (conds, parts) = (vec![*lhs], vec![*rhs]),
             ExprKind::Par { body, .. } => (parts, init) = (vec![*body], true),
             _ => parts = ast.sub_exprs(e),
         }

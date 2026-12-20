@@ -264,7 +264,6 @@ pub struct FlowMeta {
     pub init: Vec<(String, CTy)>,
     /// The input (if any) and output views of `process` (§11.6).
     pub process_views: Option<(Option<ProcessView>, ProcessView)>,
-    pub out_is_struct: bool,
     /// `block` inputs with their metadata, in input order.
     pub params: Vec<BlockParam>,
     pub latency: Option<onsa_sema::def::LatencyMeta>,
@@ -680,7 +679,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     let defaults: Option<Vec<_>> =
         params_ty.filter(|_| declared).and_then(|_| params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?))).collect());
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
-    let process_views = generate(lw, &shape, info, &fns, defaults)?;
+    let process_views = generate(lw, &shape, info, &fns, &sig_inputs, defaults)?;
     let init = config_ty.map(|id| lw.struct_fields(id).to_vec()).unwrap_or_default();
     lw.m.flows.push(FlowMeta {
         name: base,
@@ -688,7 +687,6 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
         inputs: shape.inputs.iter().map(|i| (LocalId(i.local.0), i.decl.name.clone(), i.stage)).collect(),
         init,
         process_views,
-        out_is_struct: shape.out_is_struct,
         params,
         latency: shape.flow.latency,
         sig_inputs,
@@ -892,6 +890,7 @@ fn generate<'b>(
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
+    sig_inputs: &[SigInput],
     defaults: Option<Vec<(CTy, &BlockMeta<Params>)>>,
 ) -> R<Option<(Option<ProcessView>, ProcessView)>> {
     hoist::checked(lw, info, |lw| {
@@ -905,7 +904,7 @@ fn generate<'b>(
         Ok(())
     })?;
     let views = if fns.process.is_some() {
-        let views = gen_process(lw, shape, info, fns)?;
+        let views = gen_process(lw, shape, info, fns, sig_inputs)?;
         gen_process_inplace(lw, shape, info, fns)?;
         gen_render(lw, shape, info, fns)?;
         Some(views)

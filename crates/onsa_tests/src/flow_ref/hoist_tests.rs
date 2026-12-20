@@ -252,6 +252,26 @@ fn the_arm_of_a_match_is_guarded_by_the_object_and_the_patterns_up_to_it() {
 }
 
 #[test]
+fn a_constant_panic_is_made_at_its_sample_or_event_guard() {
+    use super::flow::Clock;
+    use super::stage::made_at;
+    use onsa_syntax::ast::ExprKind;
+
+    // §11.3: the condition decides when to evaluate the panic. The literal needs no field of its own.
+    let src = r#"flow f(x: I32 at sample) -> I32 at sample { match x { 0 => panic("zero"), _ => 1 } }"#;
+    with_flow(src, "f", |view, def| {
+        let body = view.body(def).expect("body");
+        let root = view.flow(def).expect("flow").body;
+        let ExprKind::Block(b) = &body.ast.expr(root).kind else { panic!("a body") };
+        let ExprKind::Match { arms, .. } = &body.ast.expr(b.tail.expect("output")).kind else { panic!("a match") };
+        for guard in [Clock::Sample, Clock::Event(0)] {
+            assert_eq!(made_at(&body, arms[0].body, (Clock::Const, guard)), guard);
+            assert_eq!(made_at(&body, arms[1].body, (Clock::Const, guard)), Clock::Const);
+        }
+    });
+}
+
+#[test]
 fn a_panic_under_a_condition_is_a_panic_of_the_stage_that_decides_it() {
     let block =
         "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { if d == 0 { panic(\"bad d\") } else { x } }";

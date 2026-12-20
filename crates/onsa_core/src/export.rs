@@ -35,9 +35,10 @@ pub struct ExportPlan {
     pub fns: Vec<FnExport>,
 }
 
+type EventType = (CTy, TypeId);
+
 #[derive(Debug)]
 pub struct FlowExport {
-    pub def: DefId,
     pub at: Span,
     pub flow: usize,
     names: FlowNames,
@@ -45,6 +46,8 @@ pub struct FlowExport {
     pub params: Vec<(String, CTy, Option<BlockMeta<ParamInfo>>)>,
     pub input: Option<ProcessArg>,
     pub output: Option<ProcessArg>,
+    /// The element type of the event input span and its struct definition.
+    pub event_ty: Option<EventType>,
     /// Input number is the index in declaration order (§14.2).
     pub events: Vec<(String, CTy)>,
     pub event_out: Option<crate::lower::flow::EventOutput>,
@@ -62,12 +65,17 @@ pub struct LatencyExport {
 }
 
 impl FlowExport {
-    /// Names of the public rows, including those reserved for later emission.
+    /// Names reserved for the public API, including rows absent from this flow.
     pub fn names(&self) -> &[String] {
         if self.events.is_empty() && self.event_out.is_none() {
             return &self.names.0[..ApiName::Event as usize];
         }
         &self.names.0
+    }
+
+    /// One public macro per event input, in declaration order.
+    pub fn event_macros(&self) -> &[String] {
+        self.names.event_macros()
     }
 
     pub fn name(&self, row: ApiName) -> &str {
@@ -100,8 +108,6 @@ pub struct Marks {
 
 #[derive(Debug)]
 pub struct FnExport {
-    pub def: DefId,
-    pub at: Span,
     pub fn_: FnId,
     pub symbol: String,
     pub params: Vec<FnArg>,
@@ -178,7 +184,7 @@ macro_rules! api_names {
     };
 }
 
-// §14.2, including names reserved before the backend emits them.
+// §14.2. E1011 checks only the rows present for each flow.
 api_names! {
     State, "", false, Always;
     Params, "_params", false, Params;
@@ -223,6 +229,10 @@ pub fn name(symbol: &str, row: ApiName) -> String {
 struct FlowNames(Vec<String>);
 
 impl FlowNames {
+    fn event_macros(&self) -> &[String] {
+        &self.0[API.len()..]
+    }
+
     fn new<'a>(symbol: &str, inputs: impl Iterator<Item = &'a str>) -> Self {
         let macros = inputs.map(|n| event_macro(symbol, n));
         Self(API.iter().map(|&(row, ..)| name(symbol, row)).chain(macros).collect())
@@ -234,10 +244,15 @@ pub fn event_macro(symbol: &str, input: &str) -> String {
 }
 
 pub fn event_inputs<'a>(m: &'a Module, f: &crate::FlowFns) -> &'a [(String, CTy)] {
-    let Some(&first) = f.constructors.first() else { return &[] };
-    let TyKind::Struct(id) = *m.tys.kind(m.fn_(first).ret) else { unreachable!() };
+    event_layout(m, f).1
+}
+
+fn event_layout<'a>(m: &'a Module, f: &crate::FlowFns) -> (Option<EventType>, &'a [(String, CTy)]) {
+    let Some(&first) = f.constructors.first() else { return (None, &[]) };
+    let ty = m.fn_(first).ret;
+    let TyKind::Struct(id) = *m.tys.kind(ty) else { unreachable!() };
     let crate::TypeDefKind::Event { inputs } = &m.ty(id).kind else { unreachable!() };
-    inputs
+    (Some((ty, id)), inputs)
 }
 
 /// Target names keyed by the declarations lowering records in [`Exports`].
@@ -319,7 +334,7 @@ impl ExportNames {
                         add(names.0[row as usize].as_str());
                     }
                 }
-                for n in &names.0[API.len()..] {
+                for n in names.event_macros() {
                     add(n.as_str());
                 }
             } else {
@@ -356,7 +371,7 @@ pub fn plan(m: &Module, panic: PanicMode, mut names: ExportNames) -> ExportPlan 
         .iter()
         .map(|&(def, flow)| {
             let rows = names.flows.remove(&def).unwrap_or_else(|| bug(Some(m.flows[flow].name_span), "unnamed export"));
-            flow_export(m, def, flow, rows)
+            flow_export(m, flow, rows)
         })
         .collect();
     let fns = m
@@ -384,13 +399,13 @@ pub fn plan(m: &Module, panic: PanicMode, mut names: ExportNames) -> ExportPlan 
                 params.push(FnArg { name, ty, kind });
             }
             let ret = (f.ret != Types::UNIT).then_some(f.ret);
-            FnExport { def, at, fn_, symbol, params, ret }
+            FnExport { fn_, symbol, params, ret }
         })
         .collect();
     ExportPlan { export_prefix: names.prefix, panic, alloc: names.alloc, flows, fns }
 }
 
-fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExport {
+fn flow_export(m: &Module, flow: usize, names: FlowNames) -> FlowExport {
     let meta = &m.flows[flow];
     let at = meta.name_span;
     let state = meta.states.iter().find(|(id, _)| *id == meta.fns.state);
@@ -417,9 +432,9 @@ fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExp
         })
         .collect();
     let (input, output) = meta.process_views.as_ref().unwrap_or_else(|| bug(Some(at), "export without `process`"));
-    let arg = |p: &crate::lower::flow::ProcessView, of, signals| ProcessArg {
+    let arg = |p: &crate::lower::flow::ProcessView, signals| ProcessArg {
         signals,
-        of,
+        of: p.struct_ty(&m.tys),
         by_ptr: p.mode.by_address(&m.tys, p.ty),
     };
     let input = input.as_ref().map(|p| {
@@ -435,7 +450,7 @@ fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExp
                 Signal { name: name.clone(), elem, channels, view }
             })
             .collect();
-        arg(p, p.struct_ty(&m.tys), signals)
+        arg(p, signals)
     });
     let signals = meta
         .outputs
@@ -443,12 +458,13 @@ fn flow_export(m: &Module, def: DefId, flow: usize, names: FlowNames) -> FlowExp
         .zip(&output.signals)
         .map(|((name, elem, channels), &view)| Signal { name: name.clone(), elem: *elem, channels: *channels, view })
         .collect();
-    let events = event_inputs(m, &meta.fns).to_vec();
+    let (event_ty, inputs) = event_layout(m, &meta.fns);
+    let events = inputs.to_vec();
     let event_out = meta.fns.c_output;
-    let output = event_out.is_none().then(|| arg(output, meta.out_is_struct.then_some(output.ty), signals));
+    let output = event_out.is_none().then(|| arg(output, signals));
     let init = meta.init.clone();
     let bulk = m.bulk_of(m.fn_(meta.fns.init).ret).map(|b| (b.id, mark(FixedField::Bulk)));
-    FlowExport { def, at, flow, names, init, params, input, output, events, event_out, marks, latency, bulk }
+    FlowExport { at, flow, names, init, params, input, output, event_ty, events, event_out, marks, latency, bulk }
 }
 
 /// Target `panic` setting (spec §9.2).

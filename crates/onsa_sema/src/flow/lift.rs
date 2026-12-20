@@ -8,6 +8,7 @@ use onsa_diag::hash::HashSet;
 use onsa_diag::{Edit, Fix};
 use onsa_syntax::ast::{Ast, ExprId, ExprKind, Ident};
 
+use super::branching::{Pos, positions};
 use super::nodes::{holds_state, holds_state_but};
 use crate::names::body::{BindingKind, BodyNames, PathRes};
 use crate::{Analysis, DefId};
@@ -91,15 +92,11 @@ fn around(ast: &Ast, root: ExprId, thing: ExprId) -> Vec<ExprId> {
 /// Whether `x` is an `if~` / `match~` whose branches or arm bodies hold
 /// state, and none without `thing` ([`holds_state_but`]).
 fn emptied(ast: &Ast, x: ExprId, thing: ExprId) -> bool {
-    let bodies: Vec<ExprId> = match &ast.expr(x).kind {
-        ExprKind::If { tilde: Some(_), .. } => {
-            let chain = super::branching::chain(ast, x);
-            chain.links.iter().map(|l| l.then).chain(chain.last).collect()
-        }
-        ExprKind::Match { arms, tilde: Some(_), .. } => arms.iter().map(|a| a.body).collect(),
-        _ => return false,
-    };
-    bodies.iter().any(|&y| holds_state(ast, y)) && !bodies.iter().any(|&y| holds_state_but(ast, y, Some(thing)))
+    if !matches!(ast.expr(x).kind, ExprKind::If { tilde: Some(_), .. } | ExprKind::Match { tilde: Some(_), .. }) {
+        return false;
+    }
+    let mut bodies = positions(ast, x).filter_map(|(y, p)| (p == Pos::Always).then_some(y));
+    bodies.clone().any(|y| holds_state(ast, y)) && !bodies.any(|y| holds_state_but(ast, y, Some(thing)))
 }
 
 /// Whether every binding `thing` reads is an input or a `let` of the body,

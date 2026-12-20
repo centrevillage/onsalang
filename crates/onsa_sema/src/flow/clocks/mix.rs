@@ -133,9 +133,9 @@ impl<'w, 'a> Mix<'w, 'a> {
                 (ExprKind::At { .. }, _) => {}
                 (_, Some(&Target::Local(l))) => out.extend(self.of_name(l).filter(|&x| seen.insert(x))),
                 (ExprKind::If { .. }, _) => {
-                    let chain = crate::flow::branching::chain(w.ast, x);
-                    todo.extend(chain.last);
-                    todo.extend(chain.links.iter().rev().flat_map(|l| [l.then, l.cond]));
+                    let start = todo.len();
+                    todo.extend(positions(w.ast, x).filter_map(|(y, p)| (p != Pos::Link).then_some(y)));
+                    todo[start..].reverse();
                 }
                 _ => todo.extend(w.ast.sub_exprs(x).into_iter().rev()),
             }
@@ -158,11 +158,10 @@ impl<'w, 'a> Mix<'w, 'a> {
         if let Some(&made) = self.chosen.get(&(e, arm)) {
             return made;
         }
-        let ExprKind::Match { scrutinee, arms, .. } = &self.w.ast.expr(e).kind else { return None };
+        let parts = branching::selection(self.w.ast, e, arm)?;
         // The guard of the arm reads the binding too, which adds no other.
         self.chosen.insert((e, arm), None);
-        let parts = std::iter::once(*scrutinee).chain(arms[..=arm].iter().filter_map(|a| a.guard));
-        let first = parts.filter_map(|x| self.first(x)).next();
+        let first = parts.filter_map(|(x, _)| self.first(x)).next();
         self.chosen.insert((e, arm), first);
         first
     }

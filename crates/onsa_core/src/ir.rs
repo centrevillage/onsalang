@@ -483,6 +483,10 @@ pub struct Home {
 }
 
 impl FnDef {
+    pub fn skips_fill(&self, l: LocalId) -> bool {
+        self.no_fill.binary_search(&l).is_ok()
+    }
+
     pub fn homes_of(&self, l: LocalId) -> &[Home] {
         let i = self.homes.partition_point(|h| h.local < l);
         &self.homes[i..i + self.homes[i..].partition_point(|h| h.local == l)]
@@ -539,15 +543,11 @@ impl FnDef {
         if self.homes.is_empty() {
             return;
         }
-        let mut field = |i, x: &'a Expr| {
+        let Some(fields) = e.literal_fields() else { return };
+        for (i, x) in fields {
             if self.same_storage(&Place::Field(Box::new(dest.clone()), i), x) {
                 skip(x);
             }
-        };
-        match &e.kind {
-            ExprKind::Struct { fields, .. } => fields.iter().for_each(|(i, x)| field(*i, x)),
-            ExprKind::Tuple(xs) => (0..).zip(xs).for_each(|(i, x)| field(i, x)),
-            _ => {}
         }
     }
 
@@ -1069,6 +1069,16 @@ impl<'m> Parts<'m> {
 }
 
 impl Expr {
+    /// Fields in evaluation order. An empty literal still has a field list.
+    pub(crate) fn literal_fields(&self) -> Option<impl Iterator<Item = (u32, &Expr)>> {
+        let (fields, items): (&[(u32, Expr)], &[Expr]) = match &self.kind {
+            ExprKind::Struct { fields, .. } => (fields, &[]),
+            ExprKind::Tuple(xs) => (&[], xs),
+            _ => return None,
+        };
+        Some(fields.iter().map(|(i, x)| (*i, x)).chain((0..).zip(items)))
+    }
+
     /// Of an atom of a tag `tag(q) == k` (either order), `q` and `k`: what
     /// V-11 reads a fact of, and the lowering keeps of the test of an arm
     /// it wraps (R-590).

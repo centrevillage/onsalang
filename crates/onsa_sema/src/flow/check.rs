@@ -113,7 +113,7 @@ impl<'a> Checker<'a> {
                     // With no annotation the locals stay unknown above the
                     // `let` and in its value, so `^s.l` there is E0420 (§4.7,
                     // S-395), whose note shows the `let`
-                    // ([`Self::unannotated_let_below`]).
+                    // ([`FlowCx::unannotated_let_below`]).
                     None => None,
                 };
                 let name = match &ast.pat(pat).kind {
@@ -134,15 +134,6 @@ impl<'a> Checker<'a> {
             }
             None => Err(self.flow_syntax(span)),
         }
-    }
-
-    /// The statement of a `let` of the flow body after `at`, or around it,
-    /// with no annotation whose local is of the type variable `t`: what a `^`
-    /// at `at` reads before the value types it (§4.7, S-395), a `^` above the
-    /// `let` or in its own value.
-    pub(crate) fn unannotated_let_below(&self, t: TyId, at: Span) -> Option<Span> {
-        let lets = self.flow.as_ref()?.pending.iter().filter(|p| p.annotation.is_none() && p.span.end > at.start);
-        lets.filter(|p| p.locals.iter().any(|&l| self.shallow(self.local_ty(l)) == t)).map(|p| p.span).next()
     }
 
     /// Whether every constructor the pattern `pat` names has its record.

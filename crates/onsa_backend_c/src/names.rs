@@ -200,10 +200,7 @@ impl<'m> Names<'m> {
             let f = &m.flows[e.flow].fns;
             file.0.extend(e.names().iter().map(|n| (n.clone(), 1)));
             tags.insert(f.state, e.name(State).to_owned());
-            let event = f.constructors.first().map(|&ctor| {
-                let TyKind::Struct(id) = *m.tys.kind(m.fn_(ctor).ret) else { unreachable!() };
-                id
-            });
+            let event = e.event_ty.map(|(_, id)| id);
             let out = e.event_out.map(|o| o.element);
             for (id, row) in [(f.config, Config), (f.params, Params), (event, Event), (out, OutEvent)] {
                 if let Some(id) = id {

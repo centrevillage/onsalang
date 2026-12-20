@@ -495,10 +495,13 @@ impl<'p> Sema<'p> {
     pub(super) fn check_generated(&mut self, flows: Vec<FlowHeading>) {
         for h in flows {
             let cx = self.cx_for(h.flow, Vec::new(), None);
-            let Some((cx, f)) = cx.as_ref().and_then(|cx| Some((cx, flow_decl(cx, self.a.def(h.flow).item?)?))) else {
+            let decl = cx.as_ref().and_then(|cx| {
+                let item = cx.ast.item(self.a.def(h.flow).item?);
+                Some((cx, item, item_kind(&item.kind)))
+            });
+            let Some((cx, item, ItemKind::Flow(f))) = decl else {
                 onsa_diag::internal::bug(Some(self.a.def(h.flow).name_span), "a flow lowered with no declaration")
             };
-            let item = cx.ast.item(self.a.def(h.flow).item.expect("flow declaration"));
             let latency = Attr::find(&item.attrs, onsa_syntax::attrs::LATENCY)
                 .and_then(|attr| self.lower_latency_attr(cx, h.flow, attr));
             self.fill_event_constructors(h.flow);
@@ -903,16 +906,4 @@ fn generated_fn(which: FlowFn, params: Vec<ParamSig>, ret: TyId, rt: bool, effec
         derived: None,
         fp_relaxed: false,
     })
-}
-
-/// The declaration of a flow item (also `target flow`).
-fn flow_decl<'p>(cx: &Cx<'p>, item: onsa_syntax::ast::ItemId) -> Option<&'p onsa_syntax::ast::FlowDecl> {
-    match &cx.ast.item(item).kind {
-        ItemKind::Flow(f) => Some(f),
-        ItemKind::Target(inner) => match &**inner {
-            ItemKind::Flow(f) => Some(f),
-            _ => None,
-        },
-        _ => None,
-    }
 }

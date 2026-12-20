@@ -146,6 +146,23 @@ fn emit(lw: &Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, dst: (&Expr, &Expr), p
     Ok(())
 }
 
+fn stage_stmt(
+    lw: &Lowerer,
+    cx: &mut FnCx,
+    out: &mut Vec<Stmt>,
+    dst: Option<(&Expr, &Expr)>,
+    pos: &Expr,
+    run: StageRun,
+) -> R<()> {
+    let dst = dst.filter(|_| run.g.emit == Some(run.x));
+    let call = call_stage(run, pos.span)?;
+    if let Some(dst) = dst {
+        return emit(lw, cx, out, dst, pos, call);
+    }
+    expr_stmt(out, call);
+    Ok(())
+}
+
 /// Run one range ending just before each event, then the tail (k == len).
 /// Equal positions give empty ranges, preserving the list order (§11.11).
 fn segments(
@@ -193,12 +210,7 @@ fn segments(
             time.push(super::chain::hold(&mut g.cx, &mut arm.stmts, t, "t"));
         }
         let run = StageRun { g: info, f, ret, x, state: s.clone(), time, lets: vec![], inputs: vec![v] };
-        let call = call_stage(run, span)?;
-        if let Some(dst) = dst.filter(|_| info.emit == Some(x)) {
-            emit(lw, &mut g.cx, &mut arm.stmts, dst, &end, call)?;
-        } else {
-            expr_stmt(&mut arm.stmts, call);
-        }
+        stage_stmt(lw, &mut g.cx, &mut arm.stmts, dst, &end, run)?;
         let test = cmp(CmpOp::Eq, tag.clone(), u32_lit(span, num));
         dispatch.stmts.push(stmt(span, StmtKind::If(test, arm, Block::default())));
     }
@@ -214,18 +226,52 @@ pub(super) fn gen_process<'b>(
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
+    sig_inputs: &[SigInput],
 ) -> R<(Option<ProcessView>, ProcessView)> {
     if matches!(info.emit, Some(ClockStage::Tick(_))) && info.burst > info.out_per_frame {
         return Err(internal(shape.span, "event burst exceeds the capacity per frame"));
     }
-    let views = process(lw, shape, info, fns, process_of(fns, shape.span)?)?;
+    let views = process(lw, shape, info, fns, sig_inputs, process_of(fns, shape.span)?)?;
     if let Some(body) = fns.process_body {
-        process(lw, shape, info, fns, body)?;
+        process(lw, shape, info, fns, sig_inputs, body)?;
     }
     if let Some(o) = fns.c_output {
-        process(lw, shape, info, fns, o.body)?;
+        process(lw, shape, info, fns, sig_inputs, o.body)?;
     }
     Ok(views)
+}
+
+fn slow_ticks(
+    lw: &Lowerer,
+    g: &mut Gen,
+    fns: &FlowFns,
+    s: &Expr,
+    dst: Option<(&Expr, &Expr)>,
+    pos: &Expr,
+    body: &mut Vec<Stmt>,
+) -> R<Vec<Expr>> {
+    let (span, info) = (g.span, g.flow().info);
+    // The time of the root (§11.4, S-1129 (1)): the counter of the phase, copied before the calls that move it.
+    let mut time = Vec::new();
+    let words = [("t", FieldOf::Tick), ("t_hi", FieldOf::TickHi)];
+    for (name, of) in words.into_iter().take(info.most_time_words()) {
+        let t = g.cx.temp(name, Types::U32);
+        body.push(stmt(span, StmtKind::Let(t, sfield(lw, info, s, of, span)?)));
+        time.push(local_expr(&g.cx, t, span));
+    }
+    // The slower ticks due (S-578, S-1079): a run of the function of each on the state.
+    let mut due = Vec::new();
+    for &(x, f) in &fns.stages {
+        let (state, time, ret) = (s.clone(), time.clone(), lw.m.fn_(f).ret);
+        let run = StageRun { g: info, f, ret, x, state, time, lets: Vec::new(), inputs: Vec::new() };
+        let mut stmts = Vec::new();
+        stage_stmt(lw, &mut g.cx, &mut stmts, dst, pos, run)?;
+        due.push((x, stmts));
+    }
+    if !due.is_empty() {
+        drive(due, &sfield(lw, info, s, FieldOf::Tick, span)?, span, body)?;
+    }
+    Ok(time)
 }
 
 fn process<'b>(
@@ -233,6 +279,7 @@ fn process<'b>(
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
+    sig_inputs: &[SigInput],
     fid: FnId,
 ) -> R<(Option<ProcessView>, ProcessView)> {
     let gives = info.emit.is_some();
@@ -259,9 +306,6 @@ fn process<'b>(
     let (params, middle) = middle.split_at(usize::from(fns.params.is_some()));
     let (events, source) = middle.split_at(usize::from(!fns.constructors.is_empty()));
     let events = events.first();
-    let sig_inputs: Vec<(String, CTy)> = (shape.inputs.iter().filter(|i| i.stage == ClockStage::SAMPLE))
-        .map(|Input { decl: i, .. }| Ok((i.name.clone(), lw.core_ty(i.ty, &[], i.span)?)))
-        .collect::<R<_>>()?;
     // Of a flow with no `sample` input, `source` is the `frames` of an event output (S-1407).
     let input = source.first().filter(|_| !sig_inputs.is_empty());
     let ins = input.map(|i| signals(lw, i)).transpose()?.unwrap_or_default();
@@ -280,7 +324,7 @@ fn process<'b>(
     // parameter is; those of an `Out` are written at their places.
     let in_struct = views.0.as_ref().and_then(|v| v.struct_ty(&lw.m.tys));
     let ins = if in_struct.is_some() {
-        ins.into_iter().zip(&sig_inputs).map(|(e, (n, _))| g.let_(n, e)).collect()
+        ins.into_iter().zip(sig_inputs).map(|(e, (n, _))| g.let_(n, e)).collect()
     } else {
         ins
     };
@@ -318,33 +362,9 @@ fn process<'b>(
     let i = g.cx.temp("i", Types::U32);
     let i_e = local_expr(&g.cx, i, span);
     let mut body = Vec::new();
-    // The time of the root (§11.4, S-1129 (1)): the counter of the phase, copied before the calls that move it.
-    let mut time = Vec::new();
-    let words = [("t", FieldOf::Tick), ("t_hi", FieldOf::TickHi)];
-    for (name, of) in words.into_iter().take(info.most_time_words()) {
-        let t = g.cx.temp(name, Types::U32);
-        body.push(stmt(span, StmtKind::Let(t, sfield(lw, info, s, of, span)?)));
-        time.push(local_expr(&g.cx, t, span));
-    }
-    // The slower ticks due (S-578, S-1079): a run of the function of each on the state.
-    let mut due = Vec::new();
-    for &(x, f) in &fns.stages {
-        let (state, time, ret) = (s.clone(), time.clone(), lw.m.fn_(f).ret);
-        let run = StageRun { g: info, f, ret, x, state, time, lets: Vec::new(), inputs: Vec::new() };
-        let call = call_stage(run, span)?;
-        let mut stmts = Vec::new();
-        if let Some(dst) = dst.filter(|_| info.emit == Some(x)) {
-            emit(lw, &mut g.cx, &mut stmts, dst, &i_e, call)?;
-        } else {
-            expr_stmt(&mut stmts, call);
-        }
-        due.push((x, stmts));
-    }
-    if !due.is_empty() {
-        drive(due, &sfield(lw, info, s, FieldOf::Tick, span)?, span, &mut body)?;
-    }
+    let time = slow_ticks(lw, &mut g, fns, s, dst, &i_e, &mut body)?;
     let mut inputs = Vec::new();
-    for (sp, &(ref name, ty)) in ins.into_iter().zip(&sig_inputs) {
+    for (sp, &(ref name, ty)) in ins.into_iter().zip(sig_inputs) {
         let v = match *lw.m.tys.kind(ty) {
             TyKind::Array(_, n) => {
                 let mut items = Vec::new();

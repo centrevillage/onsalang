@@ -617,7 +617,7 @@ pub struct FlowDef {
     pub unpaired: Option<(Vec<TyId>, Vec<TyId>)>,
     /// A port of its heading has a diagnostic (its clock, its type or its
     /// value type at the boundary), or its heading was not checked: its uses
-    /// report nothing of its ports (§18.1), the E0200 or E0810 of its boundary
+    /// report nothing of its ports (§18.1), the E0810 at the outer boundary
     /// ([`crate::Analysis::boundary_gate`]) and the E0816 of a gather or a
     /// deal. Set once, with the E0810 of the value types of the ports
     /// (`check_generated`).
