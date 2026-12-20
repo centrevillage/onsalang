@@ -28,4 +28,5 @@ typedef struct { float r[44], l[44]; } ref_tube;
 void ref_pipe_process(ref_tube* s, const float* x, float* out, int n);
 void ref_pipe1_process(ref_tube* s, const float* x, float* out, int n);
 void ref_pipe2_process(ref_tube* s, const float* x, float* out, int n);
+void ref_pipe3_process(ref_tube* s, const float* x, float* out, int n);
 #endif

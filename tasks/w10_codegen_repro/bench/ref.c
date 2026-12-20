@@ -178,3 +178,28 @@ void ref_pipe1_process(ref_tube* s, const float* x, float* out, int n) {
     *s = next; out[i] = s->r[43];
   }
 }
+
+/* pipe3: tract_step3 と同じ二度の走査（中間の配列 jr・jl に作ってから写す）。0 埋めと s の写しは持たない */
+static void tract_step3(ref_tube* out, const ref_tube* s, float x) {
+  float jr[45], jl[45];
+  jr[0] = s->l[0] * 0.75f + x;
+  jl[44] = s->r[43] * -0.85f;
+  for (int i = 1; i < 44; i++) {
+    float w = 0.125f * (s->r[i - 1] + s->l[i]);
+    jr[i] = s->r[i - 1] - w;
+    jl[i] = s->l[i] + w;
+  }
+  for (int i = 0; i < 44; i++) {
+    out->r[i] = jr[i] * 0.999f;
+    out->l[i] = jl[i + 1] * 0.999f;
+  }
+}
+
+void ref_pipe3_process(ref_tube* s, const float* x, float* out, int n) {
+  ref_tube mid;
+  for (int i = 0; i < n; i++) {
+    tract_step3(&mid, s, x[i]);
+    tract_step3(s, &mid, x[i]);
+    out[i] = (mid.r[43] + s->r[43]) * 0.5f;
+  }
+}

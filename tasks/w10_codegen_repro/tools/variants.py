@@ -3,17 +3,19 @@
 Onsa のソースは変えない。「コンパイラや実行時の関数がこう出すようになったら、どれだけ速くなるか」を測るためだけのもの。
 出力は元とビットで同じになる（bench の compare で確かめる）。
 
-  python3 variants.py [--b] [--ev] <元の repro_repro.c> <書き出し先>
+  python3 variants.py [--b] [--ev] [--over] [--fill] <元の repro_repro.c> <書き出し先>
 
 --b    (W10-12 b) u32 の +、-、* から桁あふれの検査を外す。このソースでは全て区間から結果が型に収まると分かる所。
 --ev   (W10-07) tuned の変化の検査を毎サンプルからブロックの頭（____ctl）へ移す。ホストが「変わった」イベントを送る形の真似。
+--over (R-629) tract_step3 の var o = s の写し（(*out) = (*s)）を外す。続く輪が、out の全ての要素を読む前に書く。
+--fill (R-630, R-631) tract_step2n の l と、tract_step3 の jr・jl の 0 埋めを外す。どれも、埋めた値は読まれない。
 """
 import re
 import sys
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 flags = {a for a in sys.argv[1:] if a.startswith('--')}
-if len(args) != 2 or flags - {'--b', '--ev'}:
+if len(args) != 2 or flags - {'--b', '--ev', '--over', '--fill'}:
     sys.exit(__doc__)
 src = open(args[0]).read()
 
@@ -50,7 +52,7 @@ def split_call(text, start):
 
 
 if '--b' in flags:
-    ops = [('onsa__add_u32', '+', 6), ('onsa__sub_u32', '-', 7), ('onsa__mul_u32', '*', 2)]
+    ops = [('onsa__add_u32', '+', 7), ('onsa__sub_u32', '-', 14), ('onsa__mul_u32', '*', 2)]
     for name, op, expected in ops:
         count = 0
         while call := re.search(r'\b' + name + r'\(', src):
@@ -74,5 +76,16 @@ if '--ev' in flags:
     ctl_tail = '''  repro__on_change____ctl(&s->t__on_change_0, &g__t);
 '''
     src = must_replace(src, ctl_tail, ctl_tail + check, '--ev ctl')
+
+if '--over' in flags:
+    copy = '  (*out) = (*s);\n'
+    after = '  for (uint32_t i__1 = UINT32_C(0); i__1 < UINT32_C(44); i__1++) {\n    out->r.a[i__1] = (float)(jr.a'
+    src = must_replace(src, copy + after, after, '--over tract_step3')
+
+if '--fill' in flags:
+    for arr, n in (('jr', 45), ('jl', 45), ('out->l', 44)):
+        fill = ('  {\n    uint32_t onsa__i;\n'
+                f'    for (onsa__i = 0; onsa__i < {n}; onsa__i++) {arr}.a[onsa__i] = 0x0p+0f;\n  }}\n')
+        src = must_replace(src, fill, '', f'--fill {arr}')
 
 open(args[1], 'w').write(src)

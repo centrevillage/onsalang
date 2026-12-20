@@ -131,6 +131,25 @@ static void ref_pipe2_run(const float* x, float* out, int blocks) {
   ref_tube s = {0};
   for (int b = 0; b < blocks; b++) ref_pipe2_process(&s, x + b * BLOCK, out + b * BLOCK, BLOCK);
 }
+/* pipe3 と pipe2n は pipe2 と同じ値になる書き方。手書きの側は、pipe2n は pipe2 と同じ、pipe3 は同じ二度の走査 */
+static void onsa_pipe3(const float* x, float* out, int blocks) {
+  static _Alignas(REPRO_PIPE3_ALIGN) unsigned char state[REPRO_PIPE3_SIZE];
+  repro_pipe3* s = (repro_pipe3*)state;
+  if (repro_pipe3_init(s, NULL, SR)) exit(EXIT_FAILURE);
+  for (int b = 0; b < blocks; b++)
+    if (repro_pipe3_process(s, x + b * BLOCK, out + b * BLOCK, BLOCK)) exit(EXIT_FAILURE);
+}
+static void ref_pipe3_run(const float* x, float* out, int blocks) {
+  ref_tube s = {0};
+  for (int b = 0; b < blocks; b++) ref_pipe3_process(&s, x + b * BLOCK, out + b * BLOCK, BLOCK);
+}
+static void onsa_pipe2n(const float* x, float* out, int blocks) {
+  static _Alignas(REPRO_PIPE2N_ALIGN) unsigned char state[REPRO_PIPE2N_SIZE];
+  repro_pipe2n* s = (repro_pipe2n*)state;
+  if (repro_pipe2n_init(s, NULL, SR)) exit(EXIT_FAILURE);
+  for (int b = 0; b < blocks; b++)
+    if (repro_pipe2n_process(s, x + b * BLOCK, out + b * BLOCK, BLOCK)) exit(EXIT_FAILURE);
+}
 
 static void onsa_pipe1(const float* x, float* out, int blocks) {
   static _Alignas(REPRO_PIPE1_ALIGN) unsigned char state[REPRO_PIPE1_SIZE];
@@ -204,6 +223,8 @@ int main(int argc, char** argv) {
     { "small", onsa_small, ref_small_run },
     { "pipe1", onsa_pipe1, ref_pipe1_run },
     { "pipe2", onsa_pipe2, ref_pipe2_run },
+    { "pipe2n", onsa_pipe2n, ref_pipe2_run },
+    { "pipe3", onsa_pipe3, ref_pipe3_run },
   };
   FILE* df = dump ? fopen(dump, "wb") : NULL;
   if (!only && repeats) {
