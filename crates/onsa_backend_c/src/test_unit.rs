@@ -1,17 +1,29 @@
 //! C entries for the render calls of tests (§11.6, §13.4).
-use crate::{CUnit, EmitOptions, emit::Cx, emit::unit};
+use crate::{
+    CUnit, EmitOptions,
+    emit::Cx,
+    emit::unit,
+    names::{float_c, math_name},
+};
 use onsa_core::{
-    CTy, Module, TyKind, TypeDefKind, Types,
+    CTy, FloatKind, Module, TyKind, TypeDefKind, Types,
     export::{ExportPlan, PanicMode},
+    prim::MathFn,
+    reach::FlowFp,
 };
 use onsa_diag::Diagnostic;
-use std::{collections::HashSet, fmt::Write as _};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fmt::Write as _,
+};
+
+const PLAN: ExportPlan =
+    ExportPlan { export_prefix: None, panic: PanicMode::Trap, alloc: false, flows: vec![], fns: vec![] };
 
 /// Emit the selected renderable flows (distinct indices in `m.flows`).
 /// Link the source with [`HOST`], defining `ONSA_PANIC_HANDLER=onsa__test_panic`.
 pub fn emit(m: &Module, flows: &[usize], opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
     unit::check_form(m);
-    let plan = ExportPlan { export_prefix: None, panic: PanicMode::Trap, alloc: false, flows: vec![], fns: vec![] };
     let roots: Vec<_> = flows
         .iter()
         .flat_map(|&i| {
@@ -19,7 +31,7 @@ pub fn emit(m: &Module, flows: &[usize], opts: &EmitOptions) -> Result<CUnit, Ve
             [f.init, f.process.unwrap()]
         })
         .collect();
-    unit::emit_roots(m, &plan, opts, &roots, |cx, _, _| {
+    unit::emit_roots(m, &PLAN, opts, &roots, |cx, _, _| {
         let mut io = Codecs::default();
         let mut entry = String::from("void onsa__test_render(uint32_t flow) {\n  switch (flow) {\n");
         for &i in flows {
@@ -27,6 +39,55 @@ pub fn emit(m: &Module, flows: &[usize], opts: &EmitOptions) -> Result<CUnit, Ve
         }
         entry.push_str("  default: _Exit(4);\n  }\n}\n");
         vec![PRELUDE.into(), io.defs, entry]
+    })
+}
+
+/// The prototype at the call site and the definition in the strict unit.
+pub(crate) fn soft_signature(f: MathFn, k: FloatKind) -> (String, String) {
+    let name = format!("onsa__test_{}", math_name(f, k));
+    let t = float_c(k);
+    let params = if f.arity() == 2 { format!("{t} x, {t} y") } else { format!("{t} x") };
+    let signature = format!("{t} {name}({params})");
+    (name, signature)
+}
+
+/// Emit the soft bindings of the selected flows, using the same
+/// [reachability](onsa_core::reach::flow_fp) as their selection (§13.4).
+/// Only the arguments and result follow the caller's FTZ mode (S-1431).
+pub fn emit_soft(m: &Module, flows: &[usize], fp: &[FlowFp], fp_ftz: bool) -> Result<CUnit, Vec<Diagnostic>> {
+    unit::check_form(m);
+    let mut bindings = BTreeMap::new();
+    for &i in flows {
+        for &key in &fp[i].transcendentals {
+            let Some(&id) = m.soft.get(&key) else {
+                onsa_diag::internal::bug(Some(m.flows[i].name_span), format!("missing soft binding for {key:?}"));
+            };
+            bindings.insert(key, id);
+        }
+    }
+    let roots: Vec<_> = bindings.values().copied().collect();
+    unit::emit_roots(m, &PLAN, &EmitOptions::default(), &roots, |cx, _, _| {
+        bindings
+            .into_iter()
+            .map(|((f, k), id)| {
+                let (_, signature) = soft_signature(f, k);
+                let mut s = format!("{signature} {{\n{}", crate::export::FP_ENTER);
+                let flush = |s: &mut String, x: &str| {
+                    if fp_ftz {
+                        let _ = writeln!(s, "  if (fpclassify({x}) == FP_SUBNORMAL) {x} = copysign(0.0, {x});");
+                    }
+                };
+                let args = &["x", "y"][..f.arity()];
+                for x in args {
+                    let _ = writeln!(s, "  ONSA__FP_VALUE({x});");
+                    flush(&mut s, x);
+                }
+                let _ = writeln!(s, "  {} r = {}({});", float_c(k), cx.after_setjmp(id), args.join(", "));
+                flush(&mut s, "r");
+                let _ = writeln!(s, "  ONSA__FP_VALUE(r);\n  {}\n  return r;\n}}", crate::export::FP_LEAVE);
+                s
+            })
+            .collect()
     })
 }
 

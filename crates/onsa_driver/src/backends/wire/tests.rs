@@ -387,7 +387,7 @@ fn zero_frames_and_f64_nan() {
     assert_eq!((s.max_error, s.db(), s.other), (0., None, false));
 }
 
-/// §11.6, §13.4. One translation unit, including the non-exported flows of wire.md §9 A–D.
+/// §11.6, §13.4, §15.5. Both FP modes, including the non-exported flows of wire.md §9 A–D.
 #[test]
 fn c_render_calls() {
     use crate::{Loaded, PackageInput, Purpose, analyze_loaded, lower_evaluated};
@@ -399,6 +399,13 @@ fn c_render_calls() {
         process::{Command, Stdio},
     };
     let src = r#"
+use std.math.{exp, exp2, log, log2, sin, cos, tan, tanh, pow, sqrt}
+flow math32(x: F32 at sample) -> [F32; 11] at sample {
+  [exp(x), exp2(x), log(x), log2(x), sin(x), cos(x), tan(x), tanh(x), pow(x, 3.0), pow(0.0, x), sqrt(x)]
+}
+flow math64(x: F64 at sample) -> [F64; 11] at sample {
+  [exp(x), exp2(x), log(x), log2(x), sin(x), cos(x), tan(x), tanh(x), pow(x, 3.0), pow(0.0, x), sqrt(x)]
+}
 pub enum Shape { Circle(F32), Rect(F32, F32), Off }
 pub struct Tap { delay: U32, gain: F32 }
 pub struct Stereo { l: F32, r: F32 }
@@ -437,91 +444,139 @@ test "calls" {
   let _ = big.render(big.Params { taps: taps }, [1.0], 48000.0)
   let _ = split.render(Buf.filled(0, 0.0), 48000.0)
   let _ = echo_ev.render([], 0, 48000.0)
+  let _ = math32.render([0.5], 48000.0)
+  let _ = math64.render([0.5], 48000.0)
 }"#;
     let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
     let a = analyze_loaded(&mut loaded).unwrap();
     assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
-    let m = lower_evaluated(&a, Purpose::Test).unwrap();
+    let mut m = lower_evaluated(&a, Purpose::Test).unwrap();
     assert!(m.exports.flows.is_empty());
     let flows: Vec<_> = (0..m.flows.len()).rev().collect();
-    assert_eq!(flows.len(), 8);
-    let opts = EmitOptions { locate: Some(Box::new(|_| ("t.onsa".into(), 7))), ..Default::default() };
-    let unit = test_unit::emit(&m, &flows, &opts).unwrap();
-    assert!(unit.headers.is_empty() && unit.source.contains("__guarded"));
+    assert_eq!(flows.len(), 10);
+    let fp = onsa_core::reach::flow_fp(&m);
+    let math = |name: &str| m.flows.iter().position(|f| f.name == name).unwrap();
+    let (math32, math64) = (math("t.math32"), math("t.math64"));
+    let only = test_unit::emit_soft(&m, &[math32], &fp, false).unwrap();
+    assert!(only.source.contains("onsa__test_sinf(") && !only.source.contains("onsa__test_sin("));
     let dir = std::env::temp_dir().join(format!("onsa-wire-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
-    fs::write(dir.join("unit.c"), unit.source).unwrap();
-    fs::write(dir.join("host.c"), test_unit::HOST).unwrap();
-    fs::write(dir.join(INTERNAL_HEADER_NAME), unit.internal_header).unwrap();
-    fs::write(dir.join(RUNTIME_HEADER_NAME), unit.runtime_header).unwrap();
-    assert!(
-        Command::new("cc")
-            .current_dir(&dir)
-            .args(crate::platform("host").unwrap().cflags)
-            .args([
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-pedantic",
-                "-DONSA_PANIC_HANDLER=onsa__test_panic",
-                "unit.c",
-                "host.c",
-                "-o",
-                "run",
-                "-lm"
-            ])
-            .status()
-            .unwrap()
-            .success()
-    );
-    let run = |input: &[u8], code| {
-        let mut child = Command::new(dir.join("run")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert_eq!(output.status.code(), Some(code), "{:?}", output.stdout);
-        output.stdout
-    };
-    // Snapshot the bytes while the interpreter still owns the Bufs. Close
-    // stdin before checking replies so a short reply cannot hang the test.
-    let calls = RefCell::new(vec![]);
-    let observe = |r: Rendered| {
-        let ty = m.fn_(m.flows[r.flow].fns.render.unwrap()).ret;
-        calls.borrow_mut().push((request(&m, &r), ty, response(0, r.out)));
-        Ok(())
-    };
-    let mut it = onsa_interp::Interp::new(&m);
-    it.on_render(&observe);
-    let test = m.fns.iter().position(|f| f.test.is_some()).unwrap();
-    it.call(onsa_core::FnId(test as u32), vec![]).unwrap();
-    let calls = calls.borrow();
-    assert_eq!(calls.len(), 10);
-    assert_eq!(&calls[2].0[4..8], &[2, 0, 0, 0]);
-    assert_eq!(&calls[6].0[4..8], &[2, 0, 0, 0]);
-    let input: Vec<u8> = calls.iter().flat_map(|c| c.0.iter().copied()).collect();
-    let replies = run(&input, 0);
-    let mut rest = replies.as_slice();
-    for (_, ty, bytes) in calls.iter() {
-        let (one, next) = rest.split_at(bytes.len());
-        let out = read(&m, *ty, &mut &bytes[4..]);
-        compare(&m, *ty, &out, one, None).unwrap();
-        rest = next;
-    }
-    assert!(rest.is_empty());
+    for ftz in [false, true] {
+        let opts = EmitOptions {
+            test_soft: true,
+            fp_ftz: ftz,
+            locate: Some(Box::new(|_| ("t.onsa".into(), 7))),
+            ..Default::default()
+        };
+        let unit = test_unit::emit(&m, &flows, &opts).unwrap();
+        assert!(unit.headers.is_empty() && unit.source.contains("__guarded"));
+        assert!(unit.source.contains("onsa__test_expf(") && !unit.source.contains("onsa__test_sqrt"));
+        let soft = test_unit::emit_soft(&m, &flows, &fp, ftz).unwrap();
+        assert_eq!(soft.source.matches(" onsa__test_").count(), 18);
+        assert!(!soft.source.contains("ONSA__FP_FTZ"));
+        assert_eq!(soft.source.contains("FP_SUBNORMAL"), ftz);
+        fs::write(dir.join("soft.c"), soft.source).unwrap();
+        fs::write(dir.join("unit.c"), unit.source).unwrap();
+        if !ftz {
+            fs::write(dir.join("host.c"), test_unit::HOST).unwrap();
+            fs::write(dir.join(INTERNAL_HEADER_NAME), unit.internal_header).unwrap();
+            fs::write(dir.join(RUNTIME_HEADER_NAME), unit.runtime_header).unwrap();
+        }
+        assert!(
+            Command::new("cc")
+                .current_dir(&dir)
+                .args(crate::platform("host").unwrap().cflags)
+                .args([
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-pedantic",
+                    "-DONSA_PANIC_HANDLER=onsa__test_panic",
+                    "unit.c",
+                    "soft.c",
+                    "host.c",
+                    "-o",
+                    "run",
+                    "-lm"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let run = |input: &[u8], code| {
+            let mut child = Command::new(dir.join("run")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(input).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert_eq!(output.status.code(), Some(code), "{:?}", output.stdout);
+            output.stdout
+        };
+        // Snapshot the bytes while the interpreter still owns the Bufs. Close
+        // stdin before checking replies so a short reply cannot hang the test.
+        let calls = RefCell::new(vec![]);
+        let observe = |r: Rendered| {
+            let ty = m.fn_(m.flows[r.flow].fns.render.unwrap()).ret;
+            calls.borrow_mut().push((request(&m, &r), ty, response(0, r.out)));
+            Ok(())
+        };
+        let mode = crate::platform("host").unwrap().fp_arch().fp_mode(ftz).unwrap();
+        let mut it = onsa_interp::Interp::with_fp(&m, mode);
+        it.on_render(&observe);
+        let test = m.fns.iter().position(|f| f.test.is_some()).unwrap();
+        it.call(onsa_core::FnId(test as u32), vec![]).unwrap();
+        // Pass raw subnormals in the input buffers even under FTZ. log(x) and
+        // pow(0,x) expose missed argument flushes. exp(-90/-710) and the negative
+        // cube expose missed result flushes and the sign of zero.
+        for (i, tiny, underflow, cube) in
+            [(math32, f32::from_bits(1) as f64, -90., -1e-14), (math64, f64::from_bits(1), -710., -1e-105)]
+        {
+            let xs = [0.5, -1.25, 0., -0., f64::INFINITY, f64::NEG_INFINITY, f64::NAN, tiny, -tiny, underflow, cube];
+            let a = if i == math32 {
+                ArrayData::F32(xs.map(|x| x as f32).to_vec())
+            } else {
+                ArrayData::Any(xs.map(F64).to_vec())
+            };
+            let span = Span(SpanRef { root: slot(Array(a)), projs: vec![], start: 0, len: xs.len() as u32 });
+            it.call(m.flows[i].fns.render.unwrap(), vec![span, F32(48000.)]).unwrap();
+        }
+        let calls = calls.borrow();
+        assert_eq!(calls.len(), 14);
+        assert_eq!(&calls[2].0[4..8], &[2, 0, 0, 0]);
+        assert_eq!(&calls[6].0[4..8], &[2, 0, 0, 0]);
+        let input: Vec<u8> = calls.iter().flat_map(|c| c.0.iter().copied()).collect();
+        let replies = run(&input, 0);
+        let mut rest = replies.as_slice();
+        for (_, ty, bytes) in calls.iter() {
+            let (one, next) = rest.split_at(bytes.len());
+            let out = read(&m, *ty, &mut &bytes[4..]);
+            compare(&m, *ty, &out, one, None).unwrap();
+            rest = next;
+        }
+        assert!(rest.is_empty());
 
-    let mut short = calls[2].0.clone();
-    short[4..8].fill(0);
-    let mut expected = 1u32.to_le_bytes().to_vec();
-    for text in ["event output too small", "t.onsa"] {
-        expected.extend((text.len() as u32).to_le_bytes());
-        expected.extend(text.as_bytes());
+        if ftz {
+            continue;
+        }
+        let mut short = calls[2].0.clone();
+        short[4..8].fill(0);
+        let mut expected = 1u32.to_le_bytes().to_vec();
+        for text in ["event output too small", "t.onsa"] {
+            expected.extend((text.len() as u32).to_le_bytes());
+            expected.extend(text.as_bytes());
+        }
+        expected.extend(7u32.to_le_bytes());
+        assert_eq!(run(&short, 75), expected);
+        assert!(run(&calls[0].0[..2], 4).is_empty());
+        assert!(run(&calls[0].0[..7], 4).is_empty());
+        assert!(run(&u32::MAX.to_le_bytes(), 4).is_empty());
+        let mut invalid = calls[0].0.clone();
+        invalid[4 + 28 + 4] = 2; // probe.Params.on
+        assert!(run(&invalid, 4).is_empty());
     }
-    expected.extend(7u32.to_le_bytes());
-    assert_eq!(run(&short, 75), expected);
-    assert!(run(&calls[0].0[..2], 4).is_empty());
-    assert!(run(&calls[0].0[..7], 4).is_empty());
-    assert!(run(&u32::MAX.to_le_bytes(), 4).is_empty());
-    let mut invalid = calls[0].0.clone();
-    invalid[4 + 28 + 4] = 2; // probe.Params.on
-    assert!(run(&invalid, 4).is_empty());
     fs::remove_dir_all(dir).unwrap();
+
+    m.soft.clear();
+    let err = std::panic::catch_unwind(|| test_unit::emit_soft(&m, &[math32], &fp, false)).unwrap_err();
+    let bug = err.downcast::<onsa_diag::internal::InternalBug>().unwrap();
+    assert_eq!(bug.span, Some(m.flows[math32].name_span));
+    assert!(bug.message.contains("missing soft binding"));
 }

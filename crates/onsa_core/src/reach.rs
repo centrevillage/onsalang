@@ -17,9 +17,12 @@
 
 use std::collections::BTreeSet;
 
-use crate::ItemGraph;
 use crate::ir::{ConstId, Expr, FnId, Module};
 use crate::walk::{walk_block, walk_expr};
+use crate::{
+    FloatKind, ItemGraph,
+    prim::{MathFn, Prim},
+};
 
 /// What the roots reach, each in the order of its ids.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -62,6 +65,48 @@ pub fn reach(m: &Module, roots: &[FnId]) -> Reach {
             .map(|(i, _)| ConstId(i as u32))
             .collect(),
     }
+}
+
+/// FP properties reached from the test entries of one flow (§13.4).
+#[derive(Debug, Default)]
+pub struct FlowFp {
+    pub transcendentals: BTreeSet<(MathFn, FloatKind)>,
+    pub relaxed: bool,
+}
+
+/// In `m.flows` order. Use the evaluated Core, as for C emission, without
+/// the interpreter's implicit edges from math primitives into soft.
+pub fn flow_fp(m: &Module) -> Vec<FlowFp> {
+    let graph = ItemGraph::of(m);
+    let mut relaxed: Vec<_> = m.fns.iter().map(|f| f.fp_relaxed).collect();
+    for flow in m.flows.iter().filter(|f| f.fp_relaxed) {
+        for f in flow.fns.generated() {
+            relaxed[f.0 as usize] = true;
+        }
+    }
+    m.flows
+        .iter()
+        .map(|flow| {
+            let f = &flow.fns;
+            let roots: Vec<_> = std::iter::once(f.init).chain(f.process).collect();
+            let seen = graph.reach_from_entries(m, &roots);
+            let mut fp = FlowFp::default();
+            for (&node, &marked) in graph.fn_node.iter().zip(&relaxed) {
+                if !seen[node as usize] {
+                    continue;
+                }
+                fp.relaxed |= marked;
+                for (prim, _) in &graph.uses[node as usize] {
+                    if let Prim::Math(mf, k) = *prim
+                        && !mf.is_exact()
+                    {
+                        fp.transcendentals.insert((mf, k));
+                    }
+                }
+            }
+            fp
+        })
+        .collect()
 }
 
 /// The entries that will run in the interpreter (§6.6, §18.2).

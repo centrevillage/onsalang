@@ -25,8 +25,7 @@ use std::path::Path;
 
 use onsa_backend_c::FlowApi;
 use onsa_core::export::{ApiName, PanicMode, name};
-use onsa_core::prim::Prim;
-use onsa_core::{CTy, Expr, ExprKind, FlowMeta, FnId, Module, TyKind, TypeDefKind, TypeId, Types};
+use onsa_core::{CTy, FlowMeta, FnId, Module, TyKind, TypeDefKind, TypeId, Types};
 use onsa_driver::{BuildOutput, FpArch};
 use onsa_interp::value::{int_value, zero_array};
 use onsa_interp::{ArrayData, FpMode, Interp, Proj, SpanRef, Value, slot};
@@ -109,21 +108,6 @@ impl Scalar {
             (s, _) => s.zero(),
         }
     }
-}
-
-/// Whether the flow reaches a transcendental primitive ([`onsa_core::reach`]
-/// from the entries of the flow, R-80 (3)).
-fn reaches_transcendental(m: &Module, meta: &FlowMeta) -> bool {
-    let roots: Vec<_> = meta.fns.entries().collect();
-    let mut found = false;
-    onsa_core::reach(m, &roots).walk(m, &mut |e: &Expr| {
-        if let ExprKind::Prim { prim: Prim::Math(mf, _), .. } = &e.kind
-            && !mf.is_exact()
-        {
-            found = true;
-        }
-    });
-    found
 }
 
 /// A `sample` input or an output: its scalar type and its channels (`None`:
@@ -832,6 +816,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
         outcome.problems.push(format!("unsupported strict-ftz target: {}", out.settings.platform.triple));
         return outcome;
     };
+    let reached = onsa_core::reach::flow_fp(module);
     for api in &out.unit.flows {
         let Some((i, meta)) = module.flows.iter().enumerate().find(|(_, m)| m.name == api.flow) else {
             outcome.problems.push(format!("exported flow `{}` is not in the module", api.flow));
@@ -845,7 +830,8 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
                 continue;
             }
         };
-        match compare_flow(out, api, i, &shape, t, fp, (dir, &mut outcome.sorted)) {
+        let exact = reached[i].transcendentals.is_empty();
+        match compare_flow(out, api, (i, exact), &shape, t, fp, (dir, &mut outcome.sorted)) {
             Ok(line) => {
                 outcome.compared += 1;
                 outcome.report.push(format!("{}: {line}", meta.name));
@@ -862,14 +848,13 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
 fn compare_flow(
     out: &BuildOutput,
     api: &FlowApi,
-    i: usize,
+    (i, exact): (usize, bool),
     shape: &Shape,
     t: &Toolchain,
     fp: FpMode,
     (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<String, String> {
     let meta = &out.module.flows[i];
-    let exact = !reaches_transcendental(&out.module, meta);
     let exe = c_build(out, api, shape, t, (dir, sorted))?;
     let labels: Vec<String> = shape
         .outputs
@@ -1203,146 +1188,6 @@ mod tests {
             }
             let n = Scalar::Int(IntKind::U8).noise(x).to_i128().unwrap();
             assert!((0..=255).contains(&n));
-        }
-    }
-
-    /// The package of `the_flows_that_reach_a_transcendental`: one flow for each way that §13.4 says a flow does or
-    /// does not reach a transcendental primitive (the source of the build is `REACH`).
-    const REACH: &str = r#"use std.math.{abs, cos, exp, floor, max, min, sin, sqrt}
-
-const K: F32 = sin(0.5)
-
-pub struct Holder {
-  gain: F32,
-  curve: rt fn(F32) -> F32,
-}
-
-rt fn decay(x: F32) -> F32 {
-  exp(x)
-}
-
-rt fn plain(x: F32) -> F32 {
-  x + 1.0
-}
-
-rt fn wrap[T: Float](x: T) -> T {
-  exp(x)
-}
-
-rt fn apply(f: rt fn(F32) -> F32, x: F32) -> F32 {
-  f.(x)
-}
-
-rt fn through_value(x: F32) -> F32 {
-  apply(decay, x)
-}
-
-rt fn through_closure(x: F32) -> F32 {
-  apply(fn(y) { sin(y) }, x)
-}
-
-rt fn formed_only(x: F32) -> F32 {
-  let h = Holder { gain: 2.0, curve: decay }
-  x * h.gain
-}
-
-pub flow in_process(x: F32 at sample) -> F32 at sample {
-  sin(x)
-}
-
-pub flow in_a_branch(x: F32 at sample) -> F32 at sample {
-  if x > 0.0 { sin(x) } else { x }
-}
-
-pub flow in_an_rt_fn(x: F32 at sample) -> F32 at sample {
-  decay(x)
-}
-
-pub flow in_a_generic(x: F32 at sample) -> F32 at sample {
-  wrap(x)
-}
-
-flow inner(x: F32 at sample) -> F32 at sample {
-  cos(x)
-}
-
-pub flow in_an_instance(x: F32 at sample) -> F32 at sample {
-  inner~(x)
-}
-
-pub flow in_init(x: F32 at sample, f0: F32 at init) -> F32 at sample {
-  let w = sin(f0)
-  x * w
-}
-
-pub flow in_block(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at block) -> F32 at sample {
-  let c = exp(g)
-  x * c
-}
-
-pub flow in_a_value(x: F32 at sample) -> F32 at sample {
-  through_value(x)
-}
-
-pub flow in_a_closure(x: F32 at sample) -> F32 at sample {
-  through_closure(x)
-}
-
-pub flow in_a_value_not_called(x: F32 at sample) -> F32 at sample {
-  formed_only(x)
-}
-
-pub flow exact_ops(x: F32 at sample) -> F32 at sample {
-  max(min(abs(floor(sqrt(x))), 4.0), 0.0)
-}
-
-pub flow unreached(x: F32 at sample) -> F32 at sample {
-  plain(x)
-}
-
-pub flow reads_a_const(x: F32 at sample) -> F32 at sample {
-  x + K
-}
-"#;
-
-    /// §13.4: the judgment is per flow, from the entries of the flow ("Core の到達解析で超越関数のプリミティブに到達する
-    /// flow は全ての出力を許容誤差で、到達しない flow はビット一致で比べる"). `exp exp2 log log2 sin cos tan tanh pow` are
-    /// the transcendental ones; `sqrt floor ceil trunc round abs min max` are exact (the first paragraph of §13.4).
-    /// "Reach" is the one of §15.2: the functions and the `const` that the entries read, the instances of the flows
-    /// they make, and the functions used as values (§6.1). One build for all the rows.
-    #[test]
-    fn the_flows_that_reach_a_transcendental() {
-        // (flow, whether it reaches one, where the text says so)
-        let rows: &[(&str, bool, &str)] = &[
-            ("in_process", true, "`sin` in `process`"),
-            ("in_a_branch", true, "`sin` in one arm of an `if` in `process`"),
-            ("in_an_rt_fn", true, "`process` calls an `rt fn` that calls `exp`"),
-            ("in_a_generic", true, "`process` calls a generic `rt fn` that calls `exp`"),
-            ("in_an_instance", true, "the flow makes an instance of a flow that calls `cos`"),
-            ("in_init", true, "`sin` of an `init` input: only the `init` stage reaches it (the unit is the flow)"),
-            ("in_block", true, "`exp` of a `block` input: only the `block` stage reaches it"),
-            ("in_a_value", true, "an `rt fn` passes a function value to one that calls it; `exp` is in the value"),
-            ("in_a_closure", true, "an `rt fn` passes an anonymous function that calls `sin`"),
-            ("in_a_value_not_called", true, "an `rt fn` makes a function value (a field) that nothing calls"),
-            ("exact_ops", false, "`sqrt`, `floor`, `abs`, `min`, `max` only"),
-            ("unreached", false, "`decay` (with `exp`) is in the module, and this flow does not reach it"),
-            // §13.4 ("Core の到達解析") and §6.6 (S-1336): a transcendental in the initializer of a `const` that the flow reads does not count: the initializer is evaluated at build time, and the harness judges the module after it.
-            (
-                "reads_a_const",
-                false,
-                "reads `const K: F32 = sin(0.5)`: the initializer is evaluated at build time (§6.6)",
-            ),
-        ];
-        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
-        let out = build(REACH, &names);
-        for &(name, want, why) in rows {
-            let meta = out
-                .module
-                .flows
-                .iter()
-                .find(|f| f.name == format!("m.{name}"))
-                .unwrap_or_else(|| panic!("no flow `{name}`"));
-            assert_eq!(reaches_transcendental(&out.module, meta), want, "{name}: {why}");
         }
     }
 }

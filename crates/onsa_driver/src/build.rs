@@ -184,6 +184,7 @@ fn build_stages(
         package: loaded.name.clone(),
         prefix: prefix.map(str::to_owned),
         fp_ftz: settings.fp_ftz,
+        test_soft: false,
         panic_messages: settings.panic_messages,
         hot_section: settings.hot_section.clone(),
         locate: Some(Box::new(move |span: onsa_diag::Span| {

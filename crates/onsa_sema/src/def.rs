@@ -587,6 +587,7 @@ pub(crate) fn body_out_ty(events: bool, c: Clock, ty: TyId, types: &mut Types, o
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlowDef {
+    pub fp_relaxed: bool,
     pub latency: Option<LatencyMeta>,
     pub inputs: Vec<FlowInput>,
     /// Output value type (its clock is `out_clock`, §11.6).

@@ -22,7 +22,14 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match prim {
             Prim::Math(f, k) => {
                 let vs = self.operands(&refs)?;
-                Ok(format!("{}({})", math_name(*f, *k), vs.join(", ")))
+                let name = if self.cx.opts.test_soft && !f.is_exact() {
+                    let (name, signature) = crate::test_unit::soft_signature(*f, *k);
+                    self.line(&format!("extern {signature};"));
+                    name
+                } else {
+                    math_name(*f, *k)
+                };
+                Ok(format!("{name}({})", vs.join(", ")))
             }
             Prim::IntAbs(k) => {
                 let vs = self.operands(&refs)?;

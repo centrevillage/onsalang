@@ -256,6 +256,8 @@ impl ProcessView {
 /// backends and the conformance tools.
 #[derive(Debug, Clone)]
 pub struct FlowMeta {
+    /// The flow’s own annotation, independent of its generated functions (§13.4).
+    pub fp_relaxed: bool,
     /// Qualified flow name (`voice.voice`).
     pub name: String,
     pub fns: FlowFns,
@@ -684,6 +686,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     let process_views = generate(lw, &shape, info, &fns, &sig_inputs, defaults)?;
     let init = config_ty.map(|id| lw.struct_fields(id).to_vec()).unwrap_or_default();
     lw.m.flows.push(FlowMeta {
+        fp_relaxed: fd.fp_relaxed,
         name: base,
         fns: fns.clone(),
         inputs: shape.inputs.iter().map(|i| (LocalId(i.local.0), i.decl.name.clone(), i.stage)).collect(),

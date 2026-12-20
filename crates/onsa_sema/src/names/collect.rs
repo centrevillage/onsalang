@@ -218,6 +218,7 @@ impl<'p> Sema<'p> {
             ItemKind::Flow(f) => (
                 &f.name,
                 DefKind::Flow(FlowDef {
+                    fp_relaxed: item.attrs.iter().any(|a| a.is_fp_relaxed()),
                     latency: None,
                     inputs: Vec::new(),
                     out: at.error,

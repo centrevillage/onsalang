@@ -121,6 +121,8 @@ pub struct EmitOptions {
     pub prefix: Option<String>,
     /// Flush subnormals at exported entries (`strict-ftz`, §15.5).
     pub fp_ftz: bool,
+    /// Bind transcendental primitives to the test unit (§13.4).
+    pub test_soft: bool,
     /// `panic_messages = false` strips the message strings (spec §9.2).
     pub panic_messages: bool,
     /// The section for constants marked `@mem(hot)` (§12.4).
@@ -138,6 +140,7 @@ impl Default for EmitOptions {
             package: "onsa".into(),
             prefix: None,
             fp_ftz: false,
+            test_soft: false,
             panic_messages: true,
             hot_section: None,
             locate: None,
@@ -160,6 +163,7 @@ impl std::fmt::Debug for EmitOptions {
             .field("package", &self.package)
             .field("prefix", &self.prefix)
             .field("fp_ftz", &self.fp_ftz)
+            .field("test_soft", &self.test_soft)
             .field("panic_messages", &self.panic_messages)
             .field("hot_section", &self.hot_section)
             .field("cflags", &self.cflags)
