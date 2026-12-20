@@ -1272,7 +1272,7 @@ class DocsCommands(DocsTree):
     def test_the_stage_of_a_work_and_the_order_of_the_stages(self):
         # RF-18 (A), (C2): the one place that reads a stage out of a work's ID, and the one order of the stages
         works = ("W3-05", "W10-1", "W3", "M5-1", "T5-8", "W3-", "W3-x", "PH2", "S-1", None, 3)
-        self.assertEqual([repo.split_work(x) for x in works], [("W3", 5), ("W10", 1)] + [None] * 9)
+        self.assertEqual([repo.split_work(x) for x in works], [("W3", 5), ("W10", 1), None, ("M5", 1)] + [None] * 7)
         order = ("W2", "W1", "M5", "PH2", "M7", "W3", "W10", "?", "x")
         self.assertEqual(sorted(reversed(order), key=lambda s: repo.stage_key(s, ("W2", "W1", "M5"))), list(order))
         # two names of one number are two keys: the order does not follow the input's
@@ -1293,12 +1293,12 @@ class DocsCommands(DocsTree):
     def test_the_order_of_before(self):
         # the stages in the order of the table (X-2 U6), an M stage after the W ones, PH2 after every stage
         stages = ("W1", "W2", "W10", "M5")
-        order = ["W1-02", "W1-10", "W1-99", "W1", "W2-01", "W2", "W10-01", "W10", "M5", "PH2"]
+        order = ["W1-02", "W1-10", "W1-99", "W1", "W2-01", "W2", "W10-01", "W10", "M5-01", "M5", "PH2"]
         keys = [docs_tool.due_key(d, stages) for d in order]
         self.assertEqual(keys, sorted(keys))
         self.assertEqual(len(set(keys)), len(keys))
         self.assertLess(docs_tool.due_key("W2", ("W2", "W1")), docs_tool.due_key("W1-01", ("W2", "W1")))
-        for other in ("S-1", "T1-1", "X4", "W3", "W3-01", "M5-1", "W", "W1-", None, 3):
+        for other in ("S-1", "T1-1", "X4", "W3", "W3-01", "M9", "M9-1", "X4-1", "W", "W1-", None, 3):
             self.assertIsNone(docs_tool.due_key(other, stages), other)
 
     def test_list_by_the_stage_and_before(self):
@@ -1610,6 +1610,7 @@ class DocsCommands(DocsTree):
         self.assertEqual(self.read("decisions/S/S-8.md"), '+++\nstatus = "OPEN"\n+++\n# S-8\n\n- 空白:\n- 決定:\n')
         self.assertEqual(self.run_("new", "W", "--stage", "W1", "--title", "次")[1], ["tasks/W/W1-03.md"])
         self.assertEqual(self.read("tasks/W/W1-03.md"), '+++\nstatus = "PLAN"\n+++\n# W1-03 次\n')
+        self.assertEqual(self.run_("new", "W", "--stage", "M5", "depends=W1-03")[1], ["tasks/W/M5-01.md"])  # a stage that is not a W one
         # X-2 U7c: a stage not in the table of the stages is refused; so is a work of `depends` that is not there
         self.assertEqual(self.run_("new", "W", "--stage", "W12"), (2, ["docs.py new: W12: not a stage of tasks/stages.md (W1, W2, M5, M9)"]))
         self.assertRefused(("new", "W", "--stage", "W1", "depends=W1-09"), ["tasks/W/W1-04.md:3: depends: W1-09 is not found (tasks/W/)"])

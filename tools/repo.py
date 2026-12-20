@@ -337,7 +337,7 @@ KINDS = (
     Kind("R", r"R-\d+", "issues/R"),
     Kind("RF", r"RF-\d+", "issues/RF"),
     Kind("X", r"X-\d+", "issues/X"),
-    Kind("W", r"W\d+-\d+", "tasks/W"),
+    Kind("W", r"[WM]\d+-\d+", "tasks/W"),  # a work is named by its stage: `W3-05`, `M5-01`
     # the kinds whose files are in the history: their IDs are not checked (X-2 DF-6 `refs`)
     Kind("C", r"C-\d+"),
     Kind("T", r"T\d+-\d+"),
