@@ -366,10 +366,26 @@ impl PanicAt {
 /// The stage of the code written at `at` (§11.3): that of the clock of the part of a `let` (or the output) of a flow it is
 /// within that a slower stage makes (`hoist::part_clock`), else of the `let`, a constant's as `init`'s. `None` where no flow
 /// has it (the call a test makes, whose panic is the start of a `process`).
-pub fn stage_at(view: View, at: Span) -> Option<Stage> {
+/// Follow the calls from outside in: the same expression may be made at different stages (§11.3).
+pub fn stage_at(view: View, at: Span, callers: &[Span]) -> Option<Stage> {
     let plans = Plans::default();
-    view.flows().into_iter().find_map(|def| {
-        let (me, body, _) = Inst::plan(view, def, &Stages::default(), &plans).ok()?;
+    let mut stages = Stages::default();
+    let containing = |place: Span| {
+        view.flows().into_iter().find_map(|def| {
+            let body = view.body(def).ok()?;
+            let s = body.ast.expr(view.flow(def).ok()?.body).span;
+            (s.file == place.file && s.start <= place.start && place.end <= s.end).then_some(body)
+        })
+    };
+    for body_call in callers.iter().rev() {
+        let Some(body) = containing(*body_call) else { continue };
+        let plan = Inst::planned(view, body.def, &stages, &plans).ok()?;
+        if let Some((_, key)) = plan.keys.iter().find(|(e, _)| body.ast.expr(**e).span == *body_call) {
+            stages = key.clone();
+        }
+    }
+    containing(at).and_then(|body| {
+        let me = Inst::planned(view, body.def, &stages, &plans).ok()?;
         let within = |e: ExprId| {
             let s = body.ast.expr(e).span;
             s.file == at.file && s.start <= at.start && at.end <= s.end

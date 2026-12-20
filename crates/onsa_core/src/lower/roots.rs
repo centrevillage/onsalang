@@ -301,7 +301,8 @@ mod tests {
                         continue;
                     }
                     let m = result.unwrap();
-                    let f = m.flows.iter().find(|f| f.name == "t.f").unwrap();
+                    let name = if reader.contains("f~(x, true)") { "t.f.__at_xi" } else { "t.f" };
+                    let f = m.flows.iter().find(|f| f.name == name).unwrap();
                     let count = 1 + usize::from(body.contains("par~"));
                     assert_eq!(f.states.len(), count, "{src}");
                     for (id, known) in &f.states {

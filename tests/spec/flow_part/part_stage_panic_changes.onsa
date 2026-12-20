@@ -61,6 +61,28 @@ pub flow nest(x: F32 at sample, p: I32 at block, c: I32 at init) -> F32 at sampl
   mid2~(x, p) + mid2~(x, c)
 }
 
+// the part inside has the input in another place than the part that calls it
+flow leafm(n: I32 at sample, x: F32 at sample) -> F32 at sample {
+  x * F32.round_from(100 / n)
+}
+
+flow mid3(x: F32 at sample, h: I32 at sample) -> F32 at sample {
+  leafm~(h, x)
+}
+
+pub flow nest3(x: F32 at sample, p: I32 at block) -> F32 at sample {
+  mid3~(x, p)
+}
+
+test "a value of block goes through two parts to an input in another place: p = 0 panics in a call of 0 frames, p = 5 gives 20 x" {
+  let x: [F32; 1] = [2.0]
+  var a: [F32; 1] = [-1.0]
+  var s = nest3.init(8.0)
+  nest3.process(inout s, nest3.Params { p: 5 }, x, inout a)
+  assert a == [40.0]
+  nest3.process(inout s, nest3.Params { p: 0 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "a value of block goes through two parts to an input in another place: p = 0 panics in a call of 0 frames, p = 5 gives 20 x"
+}
+
 test "a part given n of block panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames" {
   let x: [F32; 0] = []
   var a: [F32; 0] = []

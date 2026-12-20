@@ -259,36 +259,32 @@ mod tests {
     fn specialized_flow_inputs() {
         use crate::golden::Update;
         use crate::run::{HostSteps, RunOptions, run_case};
-        use onsa_sema::flow::Specialization;
         onsa_diag::stack::run(|| {
             let root = Path::new(env!("CARGO_MANIFEST_DIR"));
             let case = read_file(root, &root.join("src/case/special.onsa"));
-            for mode in [Specialization::SampleBlock, Specialization::All] {
-                let opts = RunOptions { golden: Update::Off, host_steps: HostSteps::Run };
-                let run = mode.with(|| run_case(root, &case, opts));
-                assert!(run.problems.is_empty(), "{:?}", run.problems);
-                assert_eq!((run.tests.len(), run.hosts.len()), (12, 22));
-                let out = &run.builds[0].output;
-                let groups = out.module.flows.iter().filter(|fl| !fl.fns.flow.is_decl());
-                let names: Vec<_> = groups
-                    .map(|fl| {
-                        let f = &fl.fns;
-                        assert!(f.process.is_none() && f.process_inplace.is_none() && f.render.is_none());
-                        assert!(f.params_default.is_none() && f.c_output.is_none());
-                        if fl.name.ends_with("tap.__at_bi") || fl.name.ends_with("tap.__at_ib") {
-                            let reset = out.module.fn_(f.reset_kept.unwrap());
-                            assert_eq!(reset.name, format!("{}.__reset_kept", fl.name));
-                        }
-                        fl.name.as_str()
-                    })
-                    .collect();
-                assert!(!names.is_empty());
-                for name in ["mid.__at_bi", "mid.__at_ib", "tap.__at_bi", "tap.__at_ib"] {
-                    assert!(names.iter().any(|s| s.ends_with(name)), "{names:?}");
-                }
-                assert_eq!(names.iter().any(|s| s.ends_with("p3.__at_b")), mode == Specialization::All);
-                assert!(!out.unit.source.contains("mid____tick("));
+            let opts = RunOptions { golden: Update::Off, host_steps: HostSteps::Run };
+            let run = run_case(root, &case, opts);
+            assert!(run.problems.is_empty(), "{:?}", run.problems);
+            assert_eq!((run.tests.len(), run.hosts.len()), (12, 22));
+            let out = &run.builds[0].output;
+            let groups = out.module.flows.iter().filter(|fl| !fl.fns.flow.is_decl());
+            let names: Vec<_> = groups
+                .map(|fl| {
+                    let f = &fl.fns;
+                    assert!(f.process.is_none() && f.process_inplace.is_none() && f.render.is_none());
+                    assert!(f.params_default.is_none() && f.c_output.is_none());
+                    if fl.name.ends_with("tap.__at_bi") || fl.name.ends_with("tap.__at_ib") {
+                        let reset = out.module.fn_(f.reset_kept.unwrap());
+                        assert_eq!(reset.name, format!("{}.__reset_kept", fl.name));
+                    }
+                    fl.name.as_str()
+                })
+                .collect();
+            assert!(!names.is_empty());
+            for name in ["mid.__at_bi", "mid.__at_ib", "tap.__at_bi", "tap.__at_ib", "p3.__at_b"] {
+                assert!(names.iter().any(|s| s.ends_with(name)), "{names:?}");
             }
+            assert!(!out.unit.source.contains("mid____tick("));
         });
     }
 }

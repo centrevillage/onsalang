@@ -1,7 +1,4 @@
-//! The inputs of a part read at the stage of the caller's argument (W10-11 U3t/t; S-1286, §11.3): the hand-written cases of `tests/spec/flow_part/` on the evaluator that reads them so
-//! (`View::reread`), and the twins of `twin_part.rs`. The interpreter has not the reading yet, so it is not run on them: the cases are in the list of things pending (what the interpreter
-//! gives differently) and the twins are compared on the evaluator alone, `fa` (the part called) with `fb` (the flow whose inputs are declared at the stage of the argument, and that reads them at the
-//! clock of the part's declaration).
+//! The stage of a part (§11.3, S-1286). Compare the twins on the evaluator, then replay its calls in the interpreter and C.
 
 use std::collections::BTreeSet;
 
@@ -10,7 +7,7 @@ use onsa_tests::Mode;
 use onsa_tests::case::{self, repo_root};
 use onsa_tests::flow_ref::flow::PanicAt;
 use onsa_tests::flow_ref::interp_host::Wrappers;
-use onsa_tests::flow_ref::walk::{Event, Expect, Panic, TestRun, Verdict, run_case, run_case_in, run_case_reread};
+use onsa_tests::flow_ref::walk::{Event, Expect, Panic, TestRun, Verdict, run_case, run_case_with};
 
 use super::twin_part::make;
 use super::twin_tests::heavy_seeds;
@@ -27,16 +24,17 @@ fn cases() -> Vec<(String, PackageInput)> {
     mine.filter(|(_, s)| s.test.mode == Mode::Test).map(|(p, s)| (p, s.input)).collect()
 }
 
-/// What each test of each case came to on the evaluator that reads the inputs at the stage of the argument: every one has to be evaluated, with its asserts and marks holding.
+/// What each test of each case came to on the evaluator that reads the inputs at the stage of the argument: every one has to be evaluated, with its asserts and marks holding, and the interpreter gives the same values and panics at the same stage and place.
 #[test]
 fn the_hand_cases_of_the_stage_of_a_part_hold_on_the_evaluator_that_reads_it() {
     let (tests, bad) = onsa_diag::stack::run(|| {
         let (wrappers, mut bad, mut tests) = (Wrappers::default(), Vec::new(), 0);
         for (path, input) in cases() {
-            match run_case_reread(input, &wrappers) {
+            match run_case(input.clone(), &wrappers) {
                 Err(e) => bad.push(format!("{path}: not read: {e}")),
                 Ok(run) => {
                     tests += run.tests.len();
+                    bad.extend(super::compare::compare_case(&path, input, &run).failures);
                     for r in run.tests {
                         match r.verdict {
                             Verdict::Ok => {}
@@ -52,42 +50,6 @@ fn the_hand_cases_of_the_stage_of_a_part_hold_on_the_evaluator_that_reads_it() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// The tests of the hand cases that the evaluator without the reading fails (the interpreter fails the same ones: the list of things pending has them, until the work that makes the reading
-/// removes each): `S-1286` of `W10-11`, those of a `sample / N` input with U3b, the others with U3a. The list is empty when the reading is the evaluator's own.
-const CHANGED: [&str; 13] = [
-    "a part given n of block panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames",
-    "a part that is stopped is made at block: n = 0 panics in a frame that its when~ stops",
-    "a constant given to an input of sample is made at init",
-    "a value of init given to an input of sample is made at init: n = 1 panics there, n = 2 gives 100 x",
-    "the index of a par~ given to an input of sample is made at init: a body that divides by it panics there with 0, and gives 150 x with 1 and 2",
-    "the one of block is u in the first call: a = 1 panics in a call of 0 frames",
-    "the one of init is u in the second call: b = 1 panics at init",
-    "the middle one of block gives the one inside the stage of block: p = 1 panics in a call of 0 frames",
-    "the middle one of init gives the one inside the stage of init: c = 1 panics at init",
-    "an input of sample / 4 given block is the value of the call at every frame, and an input of sample / 2 and of sample too",
-    "an expression of block, a value of init and a constant as the argument",
-    "a part that gives the input to a part of its own passes the stage on",
-    "a reset_if~ outside the part does not touch the value of block that the input is: no default is read until the next tick",
-];
-
-/// The reading is what the cases are about: without it exactly the tests of `CHANGED` fail.
-#[test]
-fn the_hand_cases_that_the_reading_changes_fail_on_the_evaluator_without_it() {
-    let mut failed = onsa_diag::stack::run(|| {
-        let wrappers = Wrappers::default();
-        let mut failed = Vec::new();
-        for (path, input) in cases() {
-            let run = run_case(input, &wrappers).unwrap_or_else(|e| panic!("{path}: not read: {e}"));
-            failed.extend(run.tests.into_iter().filter(|r| matches!(r.verdict, Verdict::Failed(_))).map(|r| r.name));
-        }
-        failed
-    });
-    let mut want: Vec<String> = CHANGED.iter().map(|s| s.to_string()).collect();
-    failed.sort();
-    want.sort();
-    assert_eq!(failed, want);
-}
-
 /// What a test did, with the name of its flow left out: where it panicked, and each call with what it was given and gave.
 fn signature(t: &TestRun) -> String {
     let calls: Vec<String> = (t.events.iter())
@@ -101,6 +63,84 @@ fn signature(t: &TestRun) -> String {
         })
         .collect();
     format!("{:?} | {}", t.panic, calls.join("; "))
+}
+
+/// Replay exactly the calls of the twins, including zero frames and resets. Poison reports a panic by the status of that call.
+fn replay_c(seed: u64, src: &str, tests: &[TestRun]) {
+    use onsa_driver::{Loaded, ManifestForm, ManifestSource, analyze_loaded, build_analyzed};
+    use onsa_tests::flow_ref::value::Value;
+    use onsa_tests::{c, capi};
+
+    let src = src
+        .replace("pub flow", "@export\npub flow")
+        .replace("nb: U32 at block", "@param(min: 0, max: 3, default: 0) nb: U32 at block");
+    let mut input = PackageInput::single_file("m.onsa", src);
+    input.manifest = Some(ManifestSource {
+        path: "onsa.toml".into(), form: ManifestForm::File,
+        text: "[package]\nname = \"m\"\nedition = \"2026\"\n[export]\nprefix = \"t_\"\n[targets.host]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\npanic = \"poison\"\n".into(),
+    });
+    let mut loaded = Loaded::from_input(input).unwrap();
+    let a = analyze_loaded(&mut loaded).unwrap();
+    assert!(a.diagnostics.is_empty(), "seed {seed}: {:?}", a.diagnostics);
+    let out = build_analyzed(&loaded, &a, "host").unwrap_or_else(|e| panic!("seed {seed}: {e:?}"));
+    let mut d = c::driver_preamble(&[&out.unit.flows[0].header]);
+    d += "void part_panic(const char *m, const char *f, uint32_t l) { (void)m; (void)f; (void)l; }\n";
+    d += "int main(void) { if (!onsa_driver_signals()) return 2;\n";
+    let (mut data, mut expected) = (Vec::new(), Vec::new());
+    for t in tests {
+        let Event::Init { written: Some(f), config, sample_rate, .. } = &t.events[0] else { panic!("expected init") };
+        let api = out.unit.flows.iter().find(|a| a.flow == format!("m.{f}")).unwrap();
+        let Value::Int(_, ni, _) = config[0].1 else { panic!("expected ni") };
+        d += "{\n";
+        d += &capi::storage(api, "mem", "bulk");
+        let ty = capi::state_type(api);
+        d += &format!("{ty} *s = ({ty}*)mem;\n");
+        let init = capi::init(&mut d, api, "s", "bulk", &|_| ni.to_string(), &sample_rate.to_string());
+        let fail = format!("{{ fprintf(stderr, \"{} line %d\\n\", __LINE__); return 1; }}", t.name);
+        d += &format!("if ({init} != {}) {fail}\n", u8::from(t.panic.is_some() && t.events.len() == 1));
+        for ev in &t.events[1..] {
+            if let Event::Reset { .. } = ev {
+                d += &capi::reset(api, "s");
+                continue;
+            }
+            let Event::Process { run, .. } = ev else { panic!("expected process") };
+            let Value::Int(_, nb, _) = run.params[0].1 else { panic!("expected nb") };
+            let n = run.inputs[0].1.len();
+            let params = capi::params_type(api).unwrap();
+            d += &format!("{{ {params} p = {{ {nb} }}; float out[{}] = {{0}};\n", n.max(1));
+            for (name, values) in &run.inputs {
+                let ty = &api.process_args.iter().find(|a| a.name == *name).unwrap().c_type;
+                d += &format!("{ty} {name}[{}]; onsa_driver_need({name}, {n} * sizeof({ty}));\n", n.max(1));
+                for v in values {
+                    match v {
+                        Value::F32(x) => data.extend(x.to_ne_bytes()),
+                        Value::Bool(x) => data.push(u8::from(*x)),
+                        _ => panic!("unexpected input"),
+                    }
+                }
+            }
+            let call = capi::process(api, "s", "&p", None, &|x| Some(x.name.clone()), &n.to_string());
+            d += &format!("if ({call} != {}) {fail}\n", u8::from(run.outs.is_none()));
+            if let Some(ys) = &run.outs {
+                assert_eq!(ys.len(), n);
+                d += &format!("onsa_driver_write(out, {n} * sizeof(float));\n");
+                for y in ys {
+                    let Value::F32(y) = y else { panic!("expected F32") };
+                    expected.extend(y.to_ne_bytes());
+                }
+            }
+            d += "}\n";
+        }
+        d += "}\n";
+    }
+    d += "return 0; }\n";
+    let c::Check::Unit(cc) = c::item("c-clang").unwrap().check else { unreachable!() };
+    let dir = c::scratch_dir("onsa_test", "part");
+    let exe = c::compile_driver(&cc, &out, &dir, "part.c", &d, "part_panic", &[], None).unwrap();
+    let got = c::run_program(&exe, &[], cc.runner, data, std::time::Duration::from_secs(10)).unwrap();
+    c::keep_or_remove(&dir, "twins");
+    assert_eq!(got.status.and_then(|s| s.code()), Some(0), "seed {seed}: {}", got.stderr);
+    assert_eq!(got.stdout, expected, "seed {seed}");
 }
 
 /// What the seeds of a run came to: the pairs of tests, those that panic and where, and the forms the programs hold.
@@ -124,7 +164,7 @@ fn run_seeds(seeds: &[u64], rot: bool) -> Pairs {
             let (src, tags) = make(seed, rot);
             out.tags.extend(tags.iter().map(|t| t.to_string()));
             let input = PackageInput::single_file(format!("seed_{seed}.onsa"), &src);
-            let run = match run_case_in(input, &wrappers, Expect::Evaluator, true) {
+            let run = match run_case_with(input.clone(), &wrappers, Expect::Evaluator) {
                 Ok(run) => run,
                 Err(e) => {
                     out.bad.push(format!("seed {seed} {tags:?}: not read: {e}\n{src}"));
@@ -134,6 +174,11 @@ fn run_seeds(seeds: &[u64], rot: bool) -> Pairs {
             if let Some(t) = run.tests.iter().find(|t| t.verdict != Verdict::Ok) {
                 out.bad.push(format!("seed {seed} {tags:?}: \"{}\": {:?}\n{src}", t.name, t.verdict));
                 continue;
+            }
+            if !rot {
+                let cmp = super::compare::compare_case(&format!("seed {seed}"), input, &run);
+                assert!(cmp.ran == 20 && cmp.failures.is_empty() && cmp.unprintable.is_empty(), "seed {seed}: {cmp:?}");
+                replay_c(seed, &src, &run.tests);
             }
             for a in run.tests.iter().filter(|t| t.name.starts_with('a')) {
                 let b = run.tests.iter().find(|b| b.name[1..] == a.name[1..] && b.name.starts_with('b'));
@@ -179,7 +224,7 @@ const COVER: &str = "c_sample c_half c_quarter c_block a_const a_init a_block s_
     m_when m_reset down par nest nest&init nest&block nest&sample par&init par&block par&sample down&init down&block down&sample m_when&init m_when&block m_when&sample m_reset&block";
 
 #[test]
-fn the_twins_of_the_gate_seeds_agree_on_the_evaluator_that_reads_the_stages() {
+fn the_twins_of_the_gate_seeds_agree_on_the_evaluator_interpreter_and_c() {
     let p = run_seeds(&GATE, false);
     assert!(p.bad.is_empty(), "{}", p.bad.join("\n\n"));
     assert_eq!((p.pairs, p.differ), (GATE.len() * 10, 0), "{p:?}");
@@ -187,11 +232,7 @@ fn the_twins_of_the_gate_seeds_agree_on_the_evaluator_that_reads_the_stages() {
         p.quiet > 0 && p.panics == BTreeSet::from(["init", "block", "sample"]),
         "a pair that panics in each stage and one that does not: {p:?}"
     );
-}
 
-#[test]
-fn the_gate_seeds_hold_every_form_of_the_table_of_what_is_covered() {
-    let p = run_seeds(&GATE, false);
     let missing: Vec<_> = COVER.split_whitespace().filter(|t| !p.tags.contains(*t)).collect();
     assert!(missing.is_empty(), "the seeds of the gate do not hold {missing:?}: choose them again");
 }

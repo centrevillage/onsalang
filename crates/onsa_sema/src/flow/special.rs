@@ -68,7 +68,7 @@ impl Analysis {
     }
 }
 
-// SPEC-GAP(S-1423): each distinct non-declaration plan counts once (§4.5).
+// S-1423: each distinct non-declaration plan counts once (§4.5).
 pub const INSTANCE_LIMIT: u32 = 65536;
 
 pub fn instance_limit_diagnostic(span: Span, limit: u32) -> Diagnostic {
@@ -80,11 +80,10 @@ pub fn instance_limit_diagnostic(span: Span, limit: u32) -> Diagnostic {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Specialization {
     Off,
-    SampleBlock,
     All,
 }
 
-const DEFAULT: Specialization = Specialization::Off;
+const DEFAULT: Specialization = Specialization::All;
 thread_local! { static ENABLED: std::cell::Cell<Specialization> = const { std::cell::Cell::new(DEFAULT) }; }
 
 impl Specialization {
@@ -184,7 +183,7 @@ fn stage(arg: Option<Clock>, port: Clock) -> Option<ParamStage> {
     };
     match port {
         Clock::Block if s == ParamStage::Init => Some(s),
-        Clock::Tick(k) if k == Ratio(0) || k.slower_than_body() && enabled() == Specialization::All => Some(s),
+        Clock::Tick(k) if k == Ratio(0) || k.slower_than_body() => Some(s),
         _ => None,
     }
 }
@@ -327,7 +326,7 @@ fn expand(pkg: &Package, a: &Analysis) -> Result<Flows, Box<Diagnostic>> {
 
 pub(crate) fn walk_entries(pkg: &Package, a: &mut Analysis) {
     let expanded = (enabled() != Specialization::Off).then(|| expand(pkg, a));
-    // SPEC-GAP(S-1424): check the complete declaration paths, including
+    // §11.9, S-1424: check the complete declaration paths, including
     // ticks that disappear several calls below the offending boundary.
     plan::entries::walk(pkg, a, true);
     let flows = match expanded {

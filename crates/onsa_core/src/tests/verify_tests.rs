@@ -1416,18 +1416,15 @@ mod no_fill;
 
 #[test]
 fn rejects_misplaced_flow_inputs() {
-    use onsa_sema::flow::Specialization;
-    let mut m = Specialization::All.with(|| {
-        crate::tests::core(
-            "flow child(a: F32 at sample, b: F32 at sample, c: F32 at sample, d: F32 at sample,
+    let mut m = crate::tests::core(
+        "flow child(a: F32 at sample, b: F32 at sample, c: F32 at sample, d: F32 at sample,
                      x: F32 at sample, y: F32 at (sample / 4), e: F32 at event) -> F32 at sample {
              a + b + c + d + x + (y at sample) + e
          }
          pub flow top(x: F32 at sample, b: F32 at block, y: F32 at (sample / 4), e: F32 at event) -> F32 at sample {
              child~(1.0, b, 2.0, b, x, y, e)
          }",
-        )
-    });
+    );
     crate::target::place_module(&mut m, &Default::default());
     crate::verify::target(&m).unwrap();
     let k = m.flows.iter().position(|p| p.name.ends_with("child.__at_ibibxxx")).unwrap();

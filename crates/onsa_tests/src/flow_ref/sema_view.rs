@@ -26,8 +26,6 @@ fn need<T>(x: Option<T>, what: &'static str) -> Result<T, Fault> {
 pub struct View<'a> {
     analysis: &'a Analysis,
     pkg: &'a Package,
-    /// Whether the inputs of a part are read at the stage of the caller's argument (S-1286, `reread.rs`).
-    reread: bool,
 }
 
 /// A body (of a flow, a function, a test or a `const`) with its syntax tree and tables.
@@ -42,17 +40,8 @@ pub struct Body<'a> {
 }
 
 impl<'a> View<'a> {
-    /// The same view with the inputs of a part read at the stage of the caller's argument (S-1286).
-    pub fn reread(self) -> View<'a> {
-        View { reread: true, ..self }
-    }
-
-    pub(super) fn rereads(self) -> bool {
-        self.reread
-    }
-
     pub fn new(checked: &'a Analyzed) -> View<'a> {
-        View { analysis: &checked.analysis, pkg: &checked.pkg, reread: false }
+        View { analysis: &checked.analysis, pkg: &checked.pkg }
     }
 
     pub fn ty(self, id: TyId) -> &'a Ty {

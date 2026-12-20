@@ -2,7 +2,7 @@
 //! called by `fa` with a constant, a value of `init` or one of `block` (a chain of `when~`, `reset_if~`, `.down~(2)`, and a `par~` or a part that calls it between), and `fb`, which calls `w2`, the same body with the input declared at the stage of the argument and `let v = q at <the clock of
 //! the declaration>` at its head (§11.3: the input is read so). Every flow that `fb` reaches is declared at the stage it is given (a part that `fb` calls with a value of `block` for an input declared at `block` is not read again), so a stage that the evaluator gives
 //! wrongly in `fa` and not in `fb` shows. The tests run `fa` and `fb` over the same calls (0 frames, a call cut in three with a `reset`, the values of `init` and `block` that make the poison `100 / (v - K)` panic): the outputs and where each panics have to be the same.
-//! No part with a chain `.up~(M).down~(N)` is made: it gathers the input of its head (§11.9), which the reading leaves, and a condition inside it, which S-1421 has not decided (`tests/spec/flow_part/`).
+//! No part with a chain `.up~(M).down~(N)` is made: it gathers the input of its head (§11.9) and a condition inside it by the declared clock (S-1421), so the twin does not have its values (`tests/spec/flow_part/` has them by hand).
 
 use std::collections::BTreeSet;
 

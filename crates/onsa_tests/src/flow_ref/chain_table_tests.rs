@@ -1,6 +1,6 @@
 //! The table of the chains of boundaries (W7-21 U2, S-1207, S-1214): what a flow with an input at `sample * 2^k` or an output at `sample * 2^m` (k, m = -2 .. 2) gives when it is run by a chain of any
 //! length of `.down~(N)` and `.up~(N)` (`ratios`, innermost first, each -2, -1, 1, 2), the table of `port_table_tests.rs` for the chains of two and more (U2c has the ones of one).
-//! The expected values are those of a small model written here from §11.9 only, one boundary at a time (the model is not the evaluator and not a copy of its tables): a `.down~(N)` or `.up~(N)` wraps the whole part on its left, so a part is
+//! The expected values are those of a small model written here from §11.3 and §11.9, one boundary at a time (the model is not the evaluator and not a copy of its tables): a `.down~(N)` or `.up~(N)` wraps the whole part on its left, so a part is
 //! the head, or a part wrapped by one boundary, and a frame of it is run by `step`:
 //! - `.down~(N)` (n = log2 N) on a part P: P runs in the frames of the counter `t` that are multiples of N, with the counter `t / N`. An input of P at `sample * 2^k` (k > 0) is gathered: P reads the `2^k` elements of the stream
 //!   that came before the position (`T.default()` = 0 at first), and after the run the elements of the frame go into the ring (position c gathers c - N .. c - 1). An output of P at `sample * 2^m` (m > 0) is dealt: the
@@ -204,11 +204,14 @@ fn feed(q: i32, arg: Arg, p: &[f32], c: usize) -> Io {
 
 /// What the caller reads of the call in each of its frames, the frames in a row: a burst is spread, the others are the one value.
 fn model_run(head: Head, ratios: &[i32], arg: Arg, p: &[f32]) -> Vec<f32> {
+    // §11.3: a slow port given a value of the parameter kinds reads p at the run. A port a boundary gathers eats only the frames of its grid, where both readings give the same value.
+    let block = arg == Arg::Param && head.ks[0] < 0;
     let mut part = Part::build(head, ratios);
     let ks = part.ks();
     let mut got = Vec::new();
     for c in 0..p.len() {
-        let ins: Vec<Io> = ks.iter().map(|q| feed(*q, arg, p, c)).collect();
+        let ins: Vec<Io> =
+            ks.iter().map(|q| if block && *q < 0 { Io::One(p[c]) } else { feed(*q, arg, p, c) }).collect();
         got.extend(part.step(c as u64, c, &ins).elems());
     }
     got

@@ -21,7 +21,7 @@ fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
     }
     let files: Vec<_> = files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
     let pkg = crate::tests::pkg(&files);
-    let mut a = crate::tests::analyze(&pkg);
+    let mut a = Specialization::Off.with(|| crate::tests::analyze(&pkg));
     let mut rebuilt = Vec::new();
     for (&id, original) in &a.flows.plans {
         if !original.planned() {
@@ -96,7 +96,7 @@ fn rebuilding_from_recorded_clocks_gives_the_same_plan() {
 }
 
 fn specialized(pkg: &Package) -> Analysis {
-    Specialization::All.with(|| crate::tests::analyze(pkg))
+    crate::tests::analyze(pkg)
 }
 
 fn analyze(src: &str) -> Analysis {

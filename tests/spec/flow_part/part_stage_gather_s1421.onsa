@@ -3,10 +3,10 @@
 // mode = "test"
 // spec = ["§11.3", "§11.9", "§11.10"]
 
-// W10-11 U3t/t, S-1286 and S-1421 (the provisional (2), which is not decided: whether the condition of a modifier inside a boundary that is an input of the part is gathered by the boundary is decided by the clock the input is declared at,
+// W10-11 U3t/t, S-1286 and S-1421 ((2): whether the condition of a modifier inside a boundary that is an input of the part is gathered by the boundary is decided by the clock the input is declared at,
 // and the value it takes in is the one the input is read as). `.when~(c).up~(2).down~(2)` gathers a condition of `sample` at the boundary: the 2 values of the frames before the tick, the first tick the default (false), so a part that is given `true` all
 // the time gives 0, 0, then runs (1, 2, then 3, 4). A value of `block` with an `at sample` written in the body is read when the run is made (§11.3, §11.10: "パラメータの種類の値は走りの時点で読む"), not gathered: 1, 2, 3, 4, 5, 6. This is the one case
-// where the part called and the flow with the `at` written in it (`e8d`) are not twins (§11.3 and S-1421 (2); with (1) the part gives what `e8d` gives). A decision other than (2) changes the values of `e8a`.
+// where the part called and the flow with the `at` written in it (`e8d`) are not twins (§11.3, S-1421).
 
 flow cnt() -> F32 at sample {
   let n = prev~(^n) + 1.0

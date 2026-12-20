@@ -50,16 +50,6 @@ pub enum Expect {
 
 /// [`run_case`] with the panics of the tests judged by `expect`.
 pub fn run_case_with(input: PackageInput, wrappers: &Wrappers, expect: Expect) -> Result<CaseRun, String> {
-    run_case_in(input, wrappers, expect, false)
-}
-
-/// [`run_case`] with the inputs of a part read at the stage of the caller's argument (S-1286, `reread.rs`): what the cases and twins of the stage are run with, until the implementation has it.
-pub fn run_case_reread(input: PackageInput, wrappers: &Wrappers) -> Result<CaseRun, String> {
-    run_case_in(input, wrappers, Expect::Marks, true)
-}
-
-/// [`run_case_with`], the inputs of a part read at the stage of the argument or at the declared one.
-pub fn run_case_in(input: PackageInput, wrappers: &Wrappers, expect: Expect, reread: bool) -> Result<CaseRun, String> {
     let marks: Vec<Markers> = input.files.iter().map(|f| parse_markers(&f.text)).collect::<Result<_, _>>()?;
     let mut loaded = Loaded::from_input(input)?;
     let analyzed = analyze_loaded(&mut loaded).map_err(|e| e.render(&loaded.sources))?;
@@ -69,7 +59,7 @@ pub fn run_case_in(input: PackageInput, wrappers: &Wrappers, expect: Expect, rer
     }
     let core = lower_evaluated(&analyzed, Purpose::Test).ok();
     let mut host = InterpHost::new(core.as_ref(), wrappers);
-    let view = if reread { View::new(&analyzed).reread() } else { View::new(&analyzed) };
+    let view = View::new(&analyzed);
     let marked = |name: &str| {
         marks.iter().any(|m| m.testfails.iter().any(|n| n == name) || m.panics.iter().any(|p| p.name == name))
     };

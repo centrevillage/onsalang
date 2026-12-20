@@ -69,7 +69,7 @@ pub(in crate::flow) fn of_walk(info: &mut FlowInfo, ast: &Ast, inputs: &super::s
 /// kinds, of the `let`s it checked: of a condition of a modifier as it is
 /// checked ([`Walk::guard_cond`]). The stages of those `let`s are kept in
 /// the walk and each made once: linear in the body over all the calls.
-// SPEC-GAP(S-1421): gathering a condition uses the declaration walk, before input specialization.
+// S-1421: whether a condition inside a border is gathered goes by the declared clock of the input, before input specialization.
 // S-1227: of `c && b` (a signal and a value of the parameter kinds), the
 // stage of the signal: the whole condition is gathered.
 pub(super) fn of_params(w: &mut Walk, e: ExprId) -> bool {

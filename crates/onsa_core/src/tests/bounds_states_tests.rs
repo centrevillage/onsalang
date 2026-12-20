@@ -288,7 +288,7 @@ fn the_state_of_one_flow_in_two() {
     );
     let of = |v: Option<i128>| {
         let mut m = crate::tests::core_unnormalized(&src);
-        let inner = params(&mut m, "t.f.__tick").0.ty;
+        let inner = params(&mut m, "t.f.__at_xi.__tick").0.ty;
         let s = params(&mut m, "t.b.__tick").0;
         let TyKind::Struct(id) = *m.tys.kind(s.ty) else { panic!("a state") };
         let TypeDefKind::Struct { fields } = &m.types[id.0 as usize].kind else { panic!("a struct") };

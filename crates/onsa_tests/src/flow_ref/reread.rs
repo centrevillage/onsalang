@@ -3,7 +3,6 @@
 //! with the input declared at the stage and a `let p = q at <the declared clock>` at its head does. A flow is planned for each such set of
 //! stages ([`Stages`], one entry for each input: `None` for the declared one; empty for none), which `Plans` keys, `Inst` keeps and
 //! `stages_of` makes at the call. The inputs that are left out are `init` ones, the events, `sample * N`, and what a boundary of the chain gathers (§11.3).
-//! It is off ([`View::rereads`]) until the implementation has it: the cases of the flow semantics are run without it, the cases and twins of this stage with it.
 
 use std::rc::Rc;
 
@@ -27,9 +26,6 @@ pub(super) fn stages_of(
     root: ExprId,
     (decl, head, bounds): (&FlowDef, ExprId, &[Bound]),
 ) -> Result<Stages, Fault> {
-    if !body.view.rereads() {
-        return Ok(Stages::default());
-    }
     let mut out = Vec::new();
     for (n, (input, arg)) in decl.inputs.iter().zip(args_of(body, head)).enumerate() {
         let (declared, given) = (input_clock(decl, n)?, stage_of(body, known, root, arg)?);

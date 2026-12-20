@@ -871,7 +871,6 @@ impl<'a> Frame<'a> {
         let keys = Inst::planned(self.body.view, self.body.def, &run.stages, &run.plans)?.keys;
         match keys.get(&head) {
             Some(stages) => Ok(stages.clone()),
-            None if !self.body.view.rereads() => Ok(Stages::default()),
             None => Err(Stop { fault: Internal("a call with no stages of its inputs"), at }),
         }
     }

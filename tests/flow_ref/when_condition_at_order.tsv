@@ -1,0 +1,151 @@
+# flow_ref 1 source=tests/spec/flow_semantics/when_condition_at_order.onsa tests=15 evaluated=15 unavailable=0 skipped=0 waiting=0
+@ example
+init 0 when_condition_at_order.example sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x42cc0000 0x434a0000]
+process 0 params p=true k=true frames=2
+out=[0x434b0000 0x434c0000]
+process 0 params p=true k=true frames=2
+out=[0x43988000 0x43cb0000]
+@ right_of_and
+init 0 when_condition_at_order.right_of_and sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+process 0 params p=true k=true frames=2
+out=[0x40a00000 0x40c00000]
+@ left_of_and
+init 0 when_condition_at_order.left_of_and sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x00000000 0x00000000]
+process 0 params p=false k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+@ right_of_or
+init 0 when_condition_at_order.right_of_or sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+process 0 params p=true k=true frames=2
+out=[0x40a00000 0x40c00000]
+@ left_of_or
+init 0 when_condition_at_order.left_of_or sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x00000000 0x00000000]
+process 0 params p=false k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+@ branch_of_if
+init 0 when_condition_at_order.branch_of_if sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+process 0 params p=true k=true frames=2
+out=[0x40a00000 0x40c00000]
+@ condition_of_if
+init 0 when_condition_at_order.condition_of_if sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x00000000 0x00000000]
+process 0 params p=false k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+@ let_right
+init 0 when_condition_at_order.let_right sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+process 0 params p=true k=true frames=2
+out=[0x40a00000 0x40c00000]
+@ let_left
+init 0 when_condition_at_order.let_left sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x00000000 0x00000000]
+process 0 params p=false k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+@ tuple_right
+init 0 when_condition_at_order.tuple_right sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+process 0 params p=true k=true frames=2
+out=[0x40a00000 0x40c00000]
+@ tuple_left
+init 0 when_condition_at_order.tuple_left sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x00000000 0x00000000]
+process 0 params p=false k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+@ arm_plain
+init 0 when_condition_at_order.arm_plain sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+process 0 params p=true k=true frames=2
+out=[0x40a00000 0x40c00000]
+@ arm_at
+init 0 when_condition_at_order.arm_at sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x00000000 0x00000000]
+process 0 params p=false k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40000000 0x40000000]
+process 0 params p=true k=true frames=2
+out=[0x40400000 0x40800000]
+@ reset_right
+init 0 when_condition_at_order.reset_right sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x3f800000]
+process 0 params p=false k=true frames=2
+out=[0x40000000 0x40400000]
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x3f800000]
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x3f800000]
+@ reset_left
+init 0 when_condition_at_order.reset_left sr=0x41000000
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x40000000]
+process 0 params p=false k=true frames=2
+out=[0x3f800000 0x3f800000]
+process 0 params p=true k=true frames=2
+out=[0x40000000 0x40400000]
+process 0 params p=true k=true frames=2
+out=[0x3f800000 0x3f800000]

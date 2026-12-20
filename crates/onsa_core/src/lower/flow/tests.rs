@@ -87,8 +87,7 @@ pub flow h() -> [F32; 2] at sample {
     let from = "build __k < 4 {\n    let __i: U32 = (__k +% 2:U32)\n    (x + s.0[known (__i -% 2:U32)].0)\n  }\n";
     assert!(tick(src, "g").contains(from), "{}", tick(src, "g"));
     let t = tick(src, "h");
-    let made =
-        "  let vs@0: [F32; 3] = build __i < 3 {\n    let vs.ramp_0: F32 = t.ramp.__tick(inout s.0[known __i].0)\n";
+    let made = "  let vs@0: [F32; 3] = build __i < 3 {\n    let vs.ramp_0: F32 = t.ramp.__at_i.__tick(inout s.0[known __i].0)\n";
     assert!(t.contains(made) && t.matches(": [F32; 3] = ").count() == 1, "{t}");
 }
 

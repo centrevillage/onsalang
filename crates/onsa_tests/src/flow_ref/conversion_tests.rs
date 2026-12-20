@@ -326,17 +326,16 @@ flow tpar(x: F32 at sample) -> F32 at sample {{
 }
 
 #[test]
-fn a_chain_with_an_instance_at_two_ticks_reads_each_input_at_its_own_tick() {
-    // §11.9: `two~(p at (sample / 4), p at (sample / 8)).down~(2)`: the body's `a` at `sample / 2` ticks at the instance's frames 0, 2, 4 (the caller's c = 0, 4, 8: its `p at (sample / 4)`) and `b` at
-    // `sample / 4` at the instance's frames 0, 4 (c = 0, 8: its `p at (sample / 8)`), each read in the frame of the call at its own tick. The output at `sample` runs at c = 0, 2, 4, 6 and holds. p = 10
-    // for 8 frames: a + b = 20 all the way. p = 10 for the first 4 frames and 20 for the next 4: `a` is 10 at c = 0 and 20 at c = 4, `b` stays 10 (its next tick is c = 8): 20 20 20 20 30 30 30 30.
+fn a_chain_with_an_instance_at_two_ticks_reads_both_parameters_at_block() {
+    // §11.3: both arguments are p of block through `at`. The runs at frames 0, 2, 4, 6 (§11.9) give 2p:
+    // 20 throughout for p = 10, or 20 then 40 when p changes at frame 4.
     let src =
         "flow two(a: F32 at (sample / 2), b: F32 at (sample / 4)) -> F32 at sample { (a at sample) + (b at sample) }
 flow t(p: F32 at block) -> F32 at sample { two~(p at (sample / 4), p at (sample / 8)).down~(2) at sample }";
     same(&f32s(&run(src, "t", vec![(p(10.0), 8)], &[], &[])), &[20.0; 8]);
     same(&f32s(&run(src, "t", vec![(p(10.0), 3), (p(10.0), 5)], &[], &[])), &[20.0; 8]);
     let changing = vec![(p(10.0), 4), (p(20.0), 4)];
-    same(&f32s(&run(src, "t", changing, &[], &[])), &rep(&[(20.0, 4), (30.0, 4)]));
+    same(&f32s(&run(src, "t", changing, &[], &[])), &rep(&[(20.0, 4), (40.0, 4)]));
 }
 
 #[test]

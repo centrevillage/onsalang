@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 /* flow `voice.voice` */
-#define VOICE_VOICE_SIZE      92   /* bytes of the fast region (spec §12.4) */
+#define VOICE_VOICE_SIZE      100   /* bytes of the fast region (spec §12.4) */
 #define VOICE_VOICE_BULK_SIZE 0   /* bytes of the bulk region */
 #define VOICE_VOICE_ALIGN     4
 #define VOICE_VOICE_BULK_ALIGN 1

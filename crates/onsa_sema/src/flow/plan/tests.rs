@@ -244,7 +244,7 @@ pub flow u(x: F32 at sample) -> F32 at sample {
     assert_eq!(drawn(d), "0: Each(1,j)[-1: R(0,V)]   read=Run");
     let b = f.node(named(f, "b.lp_0"));
     assert_eq!((b.frame, b.clock, b.chain.len()), (Ratio(-3), Clock::Tick(Ratio(-3)), 2));
-    assert_eq!(b.args.iter().map(|r| r.at).collect::<Vec<_>>(), [Clock::Tick(Ratio(-3))]);
+    assert_eq!(b.args.iter().map(|r| r.at).collect::<Vec<_>>(), [Clock::Block]);
     let out = f.node(named(f, "_out.lp_0"));
     let hoisted: Vec<_> = f.hoists.iter().map(|h| (h.span, h.stage)).collect();
     let chain = src.find("lp~(p).down~(4) at").unwrap();

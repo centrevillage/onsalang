@@ -276,6 +276,9 @@ fn model_in(k: i32, r: i32, arg: Arg, p: &[f32]) -> Vec<f32> {
             // the tick n of a run slower than its stream takes the elements before its position
             let start = if r < 0 { (n - 1) * width } else { n * width };
             (0..width).map(|u| feed.at(start + u) * 10f32.powi(u as i32)).sum()
+        } else if arg == Arg::Param {
+            // §11.3: read p at this run of the body. Only the output holds between runs.
+            p[(if r < 0 { n << -r } else { n >> r }) as usize]
         } else {
             // the last tick of the port at `sample / 2^-k`, at the run n rounded down to a multiple of `2^-k`
             feed.at(n >> -k)

@@ -263,6 +263,7 @@ file vdelay_varying_d.tsv rows=4 tests=1 evaluated=1 unavailable=0 skipped=0 wai
 file when_block_values.tsv rows=81 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_boundary_hold_values.tsv rows=21 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_burst_up_values.tsv rows=24 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
+file when_condition_at_order.tsv rows=151 tests=15 evaluated=15 unavailable=0 skipped=0 waiting=0
 file when_condition_slow_delay_values.tsv rows=20 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file when_condition_values.tsv rows=91 tests=11 evaluated=11 unavailable=0 skipped=0 waiting=0
 file when_grid_and_time_values.tsv rows=13 tests=3 evaluated=3 unavailable=0 skipped=0 waiting=0
@@ -270,4 +271,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=271 rows=12252 tests=2343 evaluated=2254 unavailable=3 skipped=86 waiting=0
+total files=272 rows=12403 tests=2358 evaluated=2269 unavailable=3 skipped=86 waiting=0

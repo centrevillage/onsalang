@@ -27,9 +27,8 @@ pub flow named(
 ) -> F32 at sample
   pub struct named.State  // Affine; size 52, bulk 0, align 4, bulk align 1
     saws: [par~; 3]  // offset 0, size 48
-      saw_0: saw.State
+      saw_0: saw.State[f: block]
       _hoist_0: F32  // implicit
-      _hoist_1: F32  // implicit
     _poisoned: Bool  // implicit; offset 48, size 1
     _initialized: Bool  // implicit; offset 49, size 1
   pub struct named.Params  // Copy; size 4, align 4
@@ -48,9 +47,8 @@ pub flow in_a_value(
 ) -> F32 at sample
   pub struct in_a_value.State  // Affine; size 36, bulk 0, align 4, bulk align 1
     a.par_0: [par~; 2]  // offset 0, size 32
-      saw_0: saw.State
+      saw_0: saw.State[f: block]
       _hoist_0: F32  // implicit
-      _hoist_1: F32  // implicit
     _poisoned: Bool  // implicit; offset 32, size 1
     _initialized: Bool  // implicit; offset 33, size 1
   pub struct in_a_value.Params  // Copy; size 4, align 4
@@ -69,9 +67,8 @@ pub flow in_the_output(
 ) -> F32 at sample
   pub struct in_the_output.State  // Affine; size 36, bulk 0, align 4, bulk align 1
     _out.par_0: [par~; 2]  // offset 0, size 32
-      saw_0: saw.State
+      saw_0: saw.State[f: block]
       _hoist_0: F32  // implicit
-      _hoist_1: F32  // implicit
     _poisoned: Bool  // implicit; offset 32, size 1
     _initialized: Bool  // implicit; offset 33, size 1
   pub struct in_the_output.Params  // Copy; size 4, align 4
@@ -91,9 +88,8 @@ pub flow nested(
   pub struct nested.State  // Affine; size 68, bulk 0, align 4, bulk align 1
     m: [par~; 2]  // offset 0, size 64
       par_0: [par~; 2]
-        saw_0: saw.State
+        saw_0: saw.State[f: block]
         _hoist_0: F32  // implicit
-        _hoist_1: F32  // implicit
     _poisoned: Bool  // implicit; offset 64, size 1
     _initialized: Bool  // implicit; offset 65, size 1
   pub struct nested.Params  // Copy; size 4, align 4
@@ -112,8 +108,7 @@ pub flow without_the_index(
 ) -> F32 at sample
   pub struct without_the_index.State  // Affine; size 40, bulk 0, align 4, bulk align 1
     saws: [par~; 3]  // offset 0, size 36
-      saw_0: saw.State
-      _hoist_0: F32  // implicit
+      saw_0: saw.State[f: block]
     _poisoned: Bool  // implicit; offset 36, size 1
     _initialized: Bool  // implicit; offset 37, size 1
   pub struct without_the_index.Params  // Copy; size 4, align 4
@@ -133,10 +128,9 @@ pub flow two_parts(
 ) -> F32 at sample
   pub struct two_parts.State  // Affine; size 44, bulk 0, align 4, bulk align 1
     saws: [par~; 2]  // offset 0, size 40
-      saw_0: saw.State
+      saw_0: saw.State[f: block]
       _hoist_0: F32  // implicit
       _hoist_1: F32  // implicit
-      _hoist_2: F32  // implicit
     _poisoned: Bool  // implicit; offset 40, size 1
     _initialized: Bool  // implicit; offset 41, size 1
   pub struct two_parts.Params  // Copy; size 8, align 4
@@ -157,9 +151,8 @@ pub flow own_and_par(
 ) -> F32 at sample
   pub struct own_and_par.State  // Affine; size 40, bulk 0, align 4, bulk align 1
     s.par_0: [par~; 2]  // offset 0, size 32
-      saw_0: saw.State
+      saw_0: saw.State[f: block]
       _hoist_0: F32  // implicit
-      _hoist_1: F32  // implicit
     s._hoist_0: F32  // implicit; offset 32, size 4
     _poisoned: Bool  // implicit; offset 36, size 1
     _initialized: Bool  // implicit; offset 37, size 1
@@ -200,8 +193,7 @@ pub flow init_only(
 ) -> F32 at sample
   pub struct init_only.State  // Affine; size 28, bulk 0, align 4, bulk align 1
     saws: [par~; 2]  // offset 0, size 24
-      saw_0: saw.State
-      _hoist_0: F32  // implicit
+      saw_0: saw.State[f: init]
     _poisoned: Bool  // implicit; offset 24, size 1
     _initialized: Bool  // implicit; offset 25, size 1
   pub struct init_only.Config  // Copy; size 4, align 4

@@ -2,8 +2,8 @@
 //! S-1380, R-75; W9-07 U1..U3/t). A line is the example of S-1380; a reason is at the name of the declaration (the E0200 of a flow: where `check` has
 //! it, §18.1). A test passes when its unit is done. By hand (§12.4: natural alignment, declaration order, `_bulk` (a pointer) first if the bulk region
 //! is not empty, the fields, 2 flags; a delay of N `F32` is 4N bytes + `w` 4, `vdelay` 4(N+1)): echo 12+384004+4+2 -> 384024; with bulk P+12+4+2 =
-//! 22 -> 24, width 8: 26 -> 32 (align 8), bulk 384004; nest (one echo) 384026 -> 384028, with bulk P+24+2 -> 32 (width 8: 8+32+2 -> 48); twin (`par~` of
-//! two, none in the container) 2*384024+2 -> 768052, bulk 768008, P+48+2 -> 56 (width 8: 8+64+2 -> 80); wide (`F64`, delay 1000) 8000+4+2 -> 8008, align
+//! 22 -> 24, width 8: 26 -> 32 (align 8), bulk 384004. With time and feedback at init (§11.3), d replaces time and the sample rate: echo 384020, with bulk 20 / 24.
+//! nest adds 2 flags (and P with bulk): 384024, 28 / 40; twin has two such echoes: 768044, 48 / 64, bulk 768008; wide (`F64`, delay 1000) 8000+4+2 -> 8008, align
 //! 8; with bulk 4+4+2 -> 12 (width 8: 16), bulk 8000, bulk align 8; tap 16+4+2 -> 24; Poly 4*24+4; Rack 2*384024; Chest 384024+1 -> 384028; bulky (delay
 //! 8) 4+4+2 -> 12 (width 8: 16), bulk 32. A handle (`Buf`) is a pointer (§12.1): Holder {Buf, F32} 8 / 16; Pair {Holder, U8} 9 -> 12, 17 -> 24; Rendered
 //! {out: Buf} 4 / 8; Both {Buf, echo.State} without bulk 4+384024, or 8+384024 -> 384032. A function value (Hook {fn, U8} 8 / 16) is a pointer by §12.1; Ptrs
@@ -67,14 +67,14 @@ const COMMON: &str = "pub struct tap.State  // Affine; size 24, bulk 0, align 4,
 pub struct Poly  // Affine; size 100, align 4";
 /// Without bulk (at any width, and without the flag, where each of them also has the note of bulk).
 const NONE: &str = "pub struct echo.State  // Affine; size 384024, bulk 0, align 4, bulk align 1
-pub struct nest.State  // Affine; size 384028, bulk 0, align 4, bulk align 1
-pub struct twin.State  // Affine; size 768052, bulk 0, align 4, bulk align 1
+pub struct nest.State  // Affine; size 384024, bulk 0, align 4, bulk align 1
+pub struct twin.State  // Affine; size 768044, bulk 0, align 4, bulk align 1
 pub struct wide.State  // Affine; size 8008, bulk 0, align 8, bulk align 1
 pub struct Rack  // Affine; size 768048, align 4
 pub struct Chest  // Affine; size 384028, align 4";
 const DAISY: &str = "pub struct echo.State  // Affine; size 24, bulk 384004, align 4, bulk align 4
-pub struct nest.State  // Affine; size 32, bulk 384004, align 4, bulk align 4
-pub struct twin.State  // Affine; size 56, bulk 768008, align 4, bulk align 4
+pub struct nest.State  // Affine; size 28, bulk 384004, align 4, bulk align 4
+pub struct twin.State  // Affine; size 48, bulk 768008, align 4, bulk align 4
 pub struct wide.State  // Affine; size 12, bulk 8000, align 4, bulk align 8
 pub struct Rack  // Affine; no size: E0819 at dsp.onsa:18:12
 pub struct Chest  // Affine; no size: E0819 at util.onsa:2:12
@@ -82,8 +82,8 @@ pub struct Both  // Affine; no size: E0819 at util.onsa:6:12
 pub struct Holder  // Affine; size 8, align 4
 pub struct Pair  // Affine; size 12, align 4";
 const BIG8: &str = "pub struct echo.State  // Affine; size 32, bulk 384004, align 8, bulk align 4
-pub struct nest.State  // Affine; size 48, bulk 384004, align 8, bulk align 4
-pub struct twin.State  // Affine; size 80, bulk 768008, align 8, bulk align 4
+pub struct nest.State  // Affine; size 40, bulk 384004, align 8, bulk align 4
+pub struct twin.State  // Affine; size 64, bulk 768008, align 8, bulk align 4
 pub struct wide.State  // Affine; size 16, bulk 8000, align 8, bulk align 8
 pub struct Rack  // Affine; no size: E0819 at dsp.onsa:18:12
 pub struct Both  // Affine; no size: E0819 at util.onsa:6:12

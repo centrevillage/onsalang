@@ -83,13 +83,13 @@ pub flow voice(
   @param(min: 0.0, max: 1.0, default: 0.5)
   gain: F32 at block,
 ) -> F32 at sample
-  pub struct voice.State  // Affine; size 92, bulk 0, align 4, bulk align 1
+  pub struct voice.State  // Affine; size 100, bulk 0, align 4, bulk align 1
     src: saw.State  // offset 0, size 16
-    f1: resonator.State  // offset 16, size 28
-    f2: resonator.State  // offset 44, size 28
-    _out.smooth_0: smooth.State  // offset 72, size 16
-    _poisoned: Bool  // implicit; offset 88, size 1
-    _initialized: Bool  // implicit; offset 89, size 1
+    f1: resonator.State[bw: init]  // offset 16, size 32
+    f2: resonator.State[bw: init]  // offset 48, size 32
+    _out.smooth_0: smooth.State  // offset 80, size 16
+    _poisoned: Bool  // implicit; offset 96, size 1
+    _initialized: Bool  // implicit; offset 97, size 1
   pub struct voice.Params  // Copy; size 16, align 4
     f0: F32  // offset 0
     vowel_f1: F32  // offset 4
@@ -134,11 +134,11 @@ pub flow echo(
 
 const MAX_VOICES: U32 = 8
 
-pub struct Poly  // Affine; size 884, align 4
+pub struct Poly  // Affine; size 948, align 4
   voices: [voice.State; 8]  // offset 0
-  params: [voice.Params; 8]  // offset 736
-  notes: [Option[U8]; 8]  // offset 864
-  next: U32  // offset 880
+  params: [voice.Params; 8]  // offset 800
+  notes: [Option[U8]; 8]  // offset 928
+  next: U32  // offset 944
 
 pub rt fn midi_to_hz(note: U8) -> F32
 

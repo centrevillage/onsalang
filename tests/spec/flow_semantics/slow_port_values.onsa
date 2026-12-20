@@ -6,7 +6,7 @@
 // W7-16 U5b2/t, S-566, S-567, S-578, S-1079, S-1088 (spec §11.9: "変換の flow: 入出力の宣言に `at (sample / N)` を書ける（基準はインスタンスの本体の `sample`）。… `sample / N` の入力は遅い値（速い式で使うには
 // `at sample`）"、"同じ位置では、… 遅い刻み、`sample` の刻みの順に並ぶ"、"修飾子の無い部品の中の遅い刻みは、呼び出し側の同じ比の段に呼び出しの位置で入る（… `ctl` は、同じ位置で新しい平均を読む）"; §11.3: 遅いクロックの値を速い式で
 // 使うのは、次に変わるまで同じ値): a flow with an input at `sample / 2` or `sample / 4`, an output at those clocks, or both, called with no modifier (its `sample` is the one of the caller). The argument of a slow
-// input is read at the ticks of the input (a value of `block` is the one of the call that holds the frame of the tick), the body sees it as a slow value, and the caller reads a slow output at `sample` as the
+// input is read at its ticks for a stream, but at the stage of the argument for a parameter (§11.3, S-1286). The caller reads a slow output at `sample` as the
 // last value made, the value of the tick at the frame of the tick (the new value at the same position). The model is the one of the rows (k, 0) and (m, 0) of the table of the ports (k, m = -1, -2) of
 // the evaluator's tests. Every run is 13 frames in the calls of 5, 4 and 4 frames with the `block` input 1, 2, 3 (the cut at the frame 5 is inside the window of a tick, so a value read between two ticks shows):
 // the ticks of `sample / 4` are at the frames 0, 4, 8, 12 and read 1, 1, 2, 3; those of `sample / 2` are at the frames 0, 2, …, 12 and read 1, 1, 1, 2, 2, 3, 3. Worked out by hand.
@@ -102,24 +102,24 @@ pub flow feeds_a_stage(p: F32 at block) -> F32 at sample {
   plus_one~(prev~(p at (sample / 4)))
 }
 
-test "a slow input of sample / 4 given a value of block reads it at the ticks and holds it between" {
-  // The ticks read 1, 1, 2, 3, so the frames 5 to 7 (p = 2) read the value of the tick 4 (1).
+test "a slow input of sample / 4 given a value of block reads the current call at every frame" {
+  // §11.3: x at sample reads p of block, which changes at frames 5 and 9, even between ticks.
   var out: [F32; 13] = [-1.0; 13]
   var st = param_in4.init(8.0)
   param_in4.process(inout st, param_in4.Params { p: 1.0 }, inout out.slice(0, 5))
   param_in4.process(inout st, param_in4.Params { p: 2.0 }, inout out.slice(5, 9))
   param_in4.process(inout st, param_in4.Params { p: 3.0 }, inout out.slice(9, 13))
-  assert out == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0]
+  assert out == [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
 }
 
 test "a slow input of sample / 2 given a value of block" {
-  // The ticks at 0, 2, …, 12 read 1, 1, 1, 2, 2, 3, 3, each held for two frames.
+  // The same cuts at frames 5 and 9 apply to keep2.
   var out: [F32; 13] = [-1.0; 13]
   var st = param_in2.init(8.0)
   param_in2.process(inout st, param_in2.Params { p: 1.0 }, inout out.slice(0, 5))
   param_in2.process(inout st, param_in2.Params { p: 2.0 }, inout out.slice(5, 9))
   param_in2.process(inout st, param_in2.Params { p: 3.0 }, inout out.slice(9, 13))
-  assert out == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0]
+  assert out == [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
 }
 
 test "a slow input given a tick of the caller that is made at the same tick" {
