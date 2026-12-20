@@ -14,11 +14,10 @@
 // provides = []
 //
 // [test]
-// spec = ["§17.3"]
+// spec = ["§17.3", "§13.4"]
 // conformance = true
 
-// Conformance (T4-7): spec §17.3 resonator. `exp` / `cos` run at the `block` clock, so
-// the flow is compared within the precision target (S-14).
+// Conformance (T4-7): spec §17.3 resonator. `exp` / `cos` run at the `block` clock.
 use std.math.{exp, cos}
 
 @export
@@ -37,4 +36,10 @@ pub flow resonator(
   let y2 = prev~(y1)
   let y = ((1.0 - r) * x) + (b1 * y1) - (b2 * y2)
   y
+}
+
+// A small difference in the coefficients grows through feedback (S-1431).
+@export
+pub flow narrow(x: F32 at sample) -> F32 at sample {
+  resonator~(x, 6025.16357, 1.0)
 }

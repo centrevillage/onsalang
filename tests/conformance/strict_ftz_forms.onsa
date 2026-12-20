@@ -19,7 +19,7 @@
 // spec = ["§15.5", "§13.4"]
 // conformance = true
 
-// An operation after a transcendental call must run in strict-ftz again. Compare with C on the same architecture (§15.5), within 2 ULP (§13.4).
+// An operation after a transcendental call must run in strict-ftz again. Compare with C on the same architecture (§15.5), bit for bit (§13.4, S-1431).
 use std.math.{sin, cos, exp, tanh}
 
 @export

@@ -1,0 +1,26 @@
+// onsa.toml
+// [package]
+// name = "relax_ev"
+// edition = "2026"
+//
+// [export]
+// prefix = "rx_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§11.6", "§13.4"]
+// conformance = true
+
+@fp(relaxed)
+@export
+pub flow gain(x: F32 at sample, g: F32 at event) -> F32 at sample { x * g }
+
+@fp(relaxed)
+@export
+pub flow scaled(x: F32 at sample) -> F32 at event { Some(x * 0.5) }

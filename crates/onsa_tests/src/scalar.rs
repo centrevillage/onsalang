@@ -5,6 +5,7 @@
 //! ([`crate::conformance`]) and the host steps ([`crate::host`]).
 
 use onsa_core::{CTy, FloatKind, IntKind, TyKind, Types};
+use onsa_driver::backends::wire;
 use onsa_interp::Value;
 use onsa_interp::value::int_value;
 
@@ -107,76 +108,37 @@ impl Scalar {
 
     /// The little-endian bytes of `v` (of this type), as C holds it.
     pub fn bytes(self, v: &Value, out: &mut Vec<u8>) {
-        match (self, v) {
-            (Scalar::F32, Value::F32(x)) => out.extend(x.to_le_bytes()),
-            (Scalar::F64, Value::F64(x)) => out.extend(x.to_le_bytes()),
-            (Scalar::Bool, Value::Bool(b)) => out.push(*b as u8),
-            (Scalar::Char, Value::Char(c)) => out.extend((*c as u32).to_le_bytes()),
-            (Scalar::Int(k), v) => {
-                let n = v.to_i128().expect("an integer value");
-                out.extend(&n.to_le_bytes()[..k.bits() as usize / 8]);
-            }
-            (s, v) => panic!("a {s:?} value expected, got {v:?}"),
-        }
+        assert!(self.holds(v), "a {self:?} value expected, got {v:?}");
+        wire::write(out, v);
     }
 
     /// The value of `b` (`self.size()` bytes, little-endian).
-    pub fn read(self, b: &[u8]) -> Result<Value, String> {
-        let mut w = [0u8; 16];
-        w[..b.len()].copy_from_slice(b);
-        Ok(match self {
-            Scalar::F32 => Value::F32(f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-            Scalar::F64 => Value::F64(f64::from_le_bytes(w[..8].try_into().expect("8 bytes"))),
-            Scalar::Bool => match b[0] {
-                0 => Value::Bool(false),
-                1 => Value::Bool(true),
-                x => return Err(format!("a `bool` byte {x} (neither 0 nor 1)")),
-            },
+    pub fn read(self, mut b: &[u8]) -> Result<Value, String> {
+        // Report malformed C output as a case failure before wire::read assumes valid data.
+        static BUILTINS: std::sync::LazyLock<onsa_core::Module> = std::sync::LazyLock::new(onsa_core::Module::default);
+        match self {
+            Scalar::Bool if b[0] > 1 => return Err(format!("a `bool` byte {} (neither 0 nor 1)", b[0])),
             Scalar::Char => {
-                let u = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                Value::Char(char::from_u32(u).ok_or_else(|| format!("a `Char` {u:#x} that is not a scalar value"))?)
+                let u = u32::from_le_bytes(b.try_into().unwrap());
+                if char::from_u32(u).is_none() {
+                    return Err(format!("a `Char` {u:#x} that is not a scalar value"));
+                }
             }
-            Scalar::Int(k) => {
-                let raw = u128::from_le_bytes(w) as i128;
-                let bits = k.bits();
-                // Sign-extend from the width of the kind.
-                let n = if k.signed() && raw >> (bits - 1) & 1 == 1 { raw - (1i128 << bits) } else { raw };
-                int_value(k, n)
-            }
-        })
+            _ => {}
+        }
+        Ok(wire::read(&BUILTINS, self.ty(), &mut b))
     }
 }
 
-/// Whether two outputs are the same sample: bit for bit, NaNs equal
-/// (§13.4, S-106: the sign and payload of a NaN are not compared); the ULP
-/// distance of two floats otherwise. A NaN and a value that is not a NaN
-/// are never close, whatever their bits (`None`): a NaN next to an infinity
-/// in the bits is not within a tolerance of it.
-pub fn distance(a: &Value, b: &Value) -> Option<u64> {
-    match (a, b) {
-        (Value::F32(x), Value::F32(y)) if x.is_nan() || y.is_nan() => (x.is_nan() && y.is_nan()).then_some(0),
-        (Value::F64(x), Value::F64(y)) if x.is_nan() || y.is_nan() => (x.is_nan() && y.is_nan()).then_some(0),
-        (Value::F32(x), Value::F32(y)) => Some((x.to_bits() as i64 - y.to_bits() as i64).unsigned_abs()),
-        (Value::F64(x), Value::F64(y)) => {
-            Some(u64::try_from((x.to_bits() as i128 - y.to_bits() as i128).unsigned_abs()).unwrap_or(u64::MAX))
-        }
-        (a, b) => {
-            let same = match (a, b) {
-                (Value::Bool(x), Value::Bool(y)) => x == y,
-                (Value::Char(x), Value::Char(y)) => x == y,
-                _ => a.to_i128().is_some() && a.to_i128() == b.to_i128() && a.int_kind() == b.int_kind(),
-            };
-            if same { Some(0) } else { None }
-        }
-    }
-}
-
-/// Whether `a` is `b` by the comparison of spec §13.4 ([`distance`] 0):
-/// bit for bit, `0.0` and `-0.0` differ, any NaN equals any NaN, and an
-/// integer equals only an integer of the same kind. The one comparison of
-/// the conformance harness, the host steps and the test vectors.
+/// Bit equality (§13.4): signed zeros differ, NaN signs and payloads do not.
 pub fn same(a: &Value, b: &Value) -> bool {
-    distance(a, b) == Some(0)
+    match (a, b) {
+        (Value::F32(x), Value::F32(y)) => x.to_bits() == y.to_bits() || x.is_nan() && y.is_nan(),
+        (Value::F64(x), Value::F64(y)) => x.to_bits() == y.to_bits() || x.is_nan() && y.is_nan(),
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Char(x), Value::Char(y)) => x == y,
+        _ => a.to_i128().is_some() && a.to_i128() == b.to_i128() && a.int_kind() == b.int_kind(),
+    }
 }
 
 /// A value with its bits, for messages: `2.0 (0x40000000)`.

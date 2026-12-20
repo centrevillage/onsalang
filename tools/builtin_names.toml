@@ -307,9 +307,15 @@
 "events" = { count = 1, note = "生成する C のホストの入力列の変数名（§14.2）" }
 
 [same_spelling."crates/onsa_tests/src/conformance.rs"]
-"event" = { count = 1, note = "イベント値の型を示すエラーメッセージの語（W10-07）" }
+"events" = { count = 1, note = "比べた数の単位を示す報告の語（M5-05 U5）" }
+
+[same_spelling."crates/onsa_tests/src/conformance/driver.rs"]
 "frames" = { count = 1, note = "比較用の C の変数名（分けた呼び出しのフレーム数、§11.6）" }
 "mem" = { count = 1, note = "生成する driver の C の変数名（状態の記憶域）" }
+"soft" = { count = 1, note = "検査用の C を組む作業ディレクトリかファイルの名前（M5-05 U5）" }
+
+[same_spelling."crates/onsa_tests/src/conformance/shape.rs"]
+"event" = { count = 1, note = "イベント値の型を示すエラーメッセージの語（W10-07）" }
 
 [same_spelling."crates/onsa_tests/src/deep_forms.rs"]
 "Bool" = { count = 3, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }

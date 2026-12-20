@@ -2,11 +2,11 @@
 //! through the interpreter and through the generated C with the same stimuli
 //! (impulse, silence, deterministic noise per `sample` input channel; two
 //! blocks of 2048 frames so `ctl` runs twice; `@param` defaults, fixed
-//! `init` values). With event ports, also run the same stream in one call
-//! and compare both ways of dividing it (§11.6). Flows that reach a
-//! transcendental primitive are compared within 2 ULP (S-14); the others must match bit for bit; NaNs compare
-//! equal (§13.4). A panic is part of the result: both must panic, or
-//! neither. The interpreter runs the same Core module the C was emitted
+//! `init` values). Also check the normal C build in one call against
+//! two calls for every flow (§11.6). Require bit equality
+//! (NaNs equal) with Onsa math, except for relaxed flows. For relaxed or
+//! transcendental flows check finite samples and panics in the normal build
+//! (§13.4, S-1431). The interpreter runs the same Core module the C was emitted
 //! from (`build_analyzed` evaluates constants and binds soft for the flow
 //! entries as well, R-89 (3)).
 //!
@@ -20,288 +20,22 @@
 //! output; the stimuli are made once, here. It never ends by a signal
 //! (`crate::c`): a panic exits with [`crate::c::PANIC_EXIT`].
 
-use std::fmt::Write as _;
+mod driver;
+mod shape;
+
+use driver::{c_build, c_exec};
+use shape::{BLOCK, FRAMES, SAMPLE_RATE, STIMULI, Shape, Signal};
 use std::path::Path;
 
 use onsa_backend_c::FlowApi;
-use onsa_core::export::{ApiName, PanicMode, name};
-use onsa_core::{CTy, FlowMeta, FnId, Module, TyKind, TypeDefKind, TypeId, Types};
+use onsa_core::reach::FlowFp;
+use onsa_core::{FlowMeta, Module, TyKind, TypeDefKind};
 use onsa_driver::{BuildOutput, FpArch};
-use onsa_interp::value::{int_value, zero_array};
+use onsa_interp::value::zero_array;
 use onsa_interp::{ArrayData, FpMode, Interp, Proj, SpanRef, Value, slot};
 
 use crate::c::{self, Toolchain};
-use crate::capi;
-use crate::scalar::{Scalar, distance, same};
-
-const FRAMES: u32 = 4096;
-const BLOCK: u32 = 2048;
-const STIMULI: u32 = 3;
-const SAMPLE_RATE: f32 = 48000.0;
-
-/// The stimuli and the fixed values the harness feeds (the codec is [`crate::scalar`]).
-impl Scalar {
-    /// Only normal factors and signed zeros (§15.5, S-1400). Adjacent
-    /// channels pair MIN and its successor with factors just below one.
-    fn boundary(self, i: usize) -> Value {
-        macro_rules! sample {
-            ($f:ident) => {{
-                let m = $f::MIN_POSITIVE;
-                let u = $f::EPSILON;
-                [m, 1.0 - u / 2.0, m * (1.0 + u), 1.0 - u, -m, 0.0, -0.0][i % 7]
-            }};
-        }
-        match self {
-            Scalar::F32 => Value::F32(sample!(f32)),
-            Scalar::F64 => Value::F64(sample!(f64)),
-            _ => self.zero(),
-        }
-    }
-
-    /// One: the value of an impulse.
-    fn one(self) -> Value {
-        match self {
-            Scalar::F32 => Value::F32(1.0),
-            Scalar::F64 => Value::F64(1.0),
-            Scalar::Int(k) => int_value(k, 1),
-            Scalar::Bool => Value::Bool(true),
-            Scalar::Char => Value::Char('\u{1}'),
-        }
-    }
-
-    /// A noise sample from the 32-bit state `x`: in [-0.5, 0.5) for the
-    /// floats (exact in `f32`); a small range for the integers (-128..=127,
-    /// 0..=255 unsigned) so that ordinary arithmetic does not overflow at
-    /// once; ASCII for `Char`.
-    fn noise(self, x: u32) -> Value {
-        let f = ((x >> 8) as f32) / 16777216.0 - 0.5;
-        match self {
-            Scalar::F32 => Value::F32(f),
-            Scalar::F64 => Value::F64(f as f64),
-            Scalar::Int(k) => int_value(k, (x >> 24) as i128 - if k.signed() { 128 } else { 0 }),
-            Scalar::Bool => Value::Bool(x >> 31 == 1),
-            Scalar::Char => Value::Char(char::from((x >> 25) as u8)),
-        }
-    }
-
-    /// The value the harness gives an `init` input (no default exists): a
-    /// fixed value other than zero.
-    fn init_value(self) -> Value {
-        match self {
-            Scalar::F32 => Value::F32(0.25),
-            Scalar::F64 => Value::F64(0.25),
-            Scalar::Int(k) => int_value(k, 3),
-            Scalar::Bool => Value::Bool(true),
-            Scalar::Char => Value::Char('a'),
-        }
-    }
-
-    /// The value of a `block` input: its `@param` default, a value of its
-    /// type (§11.7), else zero.
-    fn param_value(self, default: Option<onsa_core::ParamNumber>) -> Value {
-        use onsa_core::ParamNumber as N;
-        match (self, default) {
-            (Scalar::F32, Some(N::Float(d))) => Value::F32(d as f32),
-            (Scalar::F64, Some(N::Float(d))) => Value::F64(d),
-            (Scalar::Int(k), Some(N::Int(d))) => int_value(k, d),
-            (Scalar::Bool, Some(N::Bool(b))) => Value::Bool(b),
-            (s, _) => s.zero(),
-        }
-    }
-}
-
-/// A `sample` input or an output: its scalar type and its channels (`None`:
-/// one buffer; `Some(n)`: `[T; n]`, a buffer per channel).
-#[derive(Debug, Clone)]
-struct Signal {
-    name: String,
-    scalar: Scalar,
-    planar: Option<u32>,
-}
-
-impl Signal {
-    fn channels(&self) -> u32 {
-        self.planar.unwrap_or(1)
-    }
-}
-
-/// What the harness feeds and reads of one flow.
-#[derive(Debug, Clone)]
-struct Shape {
-    config: Vec<(String, Scalar)>,
-    params: Vec<(String, Scalar, Value)>,
-    inputs: Vec<Signal>,
-    outputs: Vec<Signal>,
-    events: Vec<Event>,
-    event_out: Option<(Option<Scalar>, u32)>, // unit has no payload; A (§14.2)
-}
-
-#[derive(Debug, Clone)]
-struct Event {
-    pos: u32,
-    input: String,
-    make: FnId,
-    payload: Option<(Scalar, Value)>,
-}
-
-fn struct_fields(m: &Module, id: TypeId) -> &[(String, CTy)] {
-    match &m.ty(id).kind {
-        TypeDefKind::Struct { fields } => fields,
-        _ => &[],
-    }
-}
-
-fn scalar_of(m: &Module, ty: CTy, what: &str) -> Result<Scalar, String> {
-    let name = || onsa_core::dump::type_name(m, ty);
-    Scalar::of(m.tys.kind(ty)).ok_or_else(|| format!("{what} of type {} is not a scalar", name()))
-}
-
-fn signal(m: &Module, name: &str, ty: CTy, planar: Option<u32>, what: &str) -> Result<Signal, String> {
-    let (elem, planar) = match (m.tys.kind(ty), planar) {
-        (TyKind::Array(e, n), None) => (*e, Some(*n)),
-        (_, p) => (ty, p),
-    };
-    Ok(Signal { name: name.to_string(), scalar: scalar_of(m, elem, &format!("{what} `{name}`"))?, planar })
-}
-
-impl Shape {
-    /// The shape of a flow, or why the harness cannot drive it.
-    fn of(m: &Module, meta: &FlowMeta) -> Result<Shape, String> {
-        let config = meta
-            .fns
-            .config
-            .map(|id| struct_fields(m, id))
-            .unwrap_or_default()
-            .iter()
-            .map(|(n, t)| Ok((n.clone(), scalar_of(m, *t, &format!("the `init` input `{n}`"))?)))
-            .collect::<Result<_, String>>()?;
-        let pfields = meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default();
-        if pfields.len() != meta.params.len() {
-            return Err(format!("{} `block` inputs but {} fields in its params", meta.params.len(), pfields.len()));
-        }
-        let params = pfields
-            .iter()
-            .zip(&meta.params)
-            .map(|((n, t), (_, _, pm))| {
-                let s = scalar_of(m, *t, &format!("the `block` input `{n}`"))?;
-                use onsa_core::params::BlockMeta;
-                let default = match pm {
-                    Some(BlockMeta::Param(p)) => onsa_core::params::info(m, p).number(onsa_core::ParamKey::Default),
-                    Some(BlockMeta::Host(k)) => Some(k.default()),
-                    None => None,
-                };
-                Ok((n.clone(), s, s.param_value(default)))
-            })
-            .collect::<Result<_, String>>()?;
-        let inputs = meta
-            .sig_inputs
-            .iter()
-            .map(|(n, t)| signal(m, n, *t, None, "the `sample` input"))
-            .collect::<Result<_, _>>()?;
-        let event_type = |ty| (ty != Types::UNIT).then(|| scalar_of(m, ty, "event")).transpose();
-        let ports = onsa_core::export::event_inputs(m, &meta.fns);
-        let mut events = Vec::new();
-        // Both sides of the cut; two ticks at the cut even for a single input.
-        // Reverse the ports on the second tick to exercise host order (§11.11).
-        for (k, pos) in [0, BLOCK - 1, BLOCK, BLOCK, FRAMES - 1].into_iter().enumerate() {
-            for j in 0..ports.len() {
-                let i = if k == 3 { ports.len() - 1 - j } else { j };
-                let (input, ty) = &ports[i];
-                let payload = event_type(*ty)?.map(|s| {
-                    let n = (i + k) % 5;
-                    let f = [0.25, -0.5, 1.0, -0.0, 0.75][n];
-                    let v = match s {
-                        Scalar::Int(t) => int_value(t, [7, 2, 9, 1, 6][n]),
-                        Scalar::Bool => Value::Bool([true, false, true, false, true][n]),
-                        Scalar::F32 => Value::F32(f),
-                        Scalar::F64 => Value::F64(f.into()),
-                        Scalar::Char => s.one(),
-                    };
-                    (s, v)
-                });
-                events.push(Event { pos, input: input.clone(), make: meta.fns.constructors[i], payload });
-            }
-        }
-        let event_out = if let Some(o) = meta.fns.c_output {
-            u32::try_from(u64::from(o.per_frame) * u64::from(FRAMES) + events.len() as u64)
-                .map_err(|_| "event capacity exceeds U32")?;
-            Some((event_type(o.value)?, o.per_frame))
-        } else {
-            None
-        };
-        let outputs = meta
-            .outputs
-            .iter()
-            .filter(|_| event_out.is_none())
-            .map(|(n, t, p)| signal(m, n, *t, *p, "the output"))
-            .collect::<Result<_, _>>()?;
-        Ok(Shape { config, params, inputs, outputs, events, event_out })
-    }
-
-    fn has_events(&self) -> bool {
-        !self.events.is_empty() || self.event_out.is_some()
-    }
-
-    /// The stimulus `k` of every input channel, in order (inputs, then channels).
-    fn stimuli(&self, k: u32) -> Vec<Vec<Value>> {
-        let mut out = Vec::new();
-        let mut j = 0u32;
-        for s in &self.inputs {
-            for _ in 0..s.channels() {
-                let mut v = vec![s.scalar.zero(); FRAMES as usize];
-                match k {
-                    0 => v[0] = s.scalar.one(),
-                    1 => {}
-                    // A nonzero stream for event producers that divide by the sample.
-                    k if k > STIMULI => v.fill(s.scalar.one()),
-                    STIMULI => {
-                        for (i, e) in v.iter_mut().enumerate() {
-                            *e = s.scalar.boundary(i + j as usize);
-                        }
-                    }
-                    _ => {
-                        let mut x: u32 = 12345 + j * 7919;
-                        for e in v.iter_mut() {
-                            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
-                            *e = s.scalar.noise(x);
-                        }
-                    }
-                }
-                out.push(v);
-                j += 1;
-            }
-        }
-        out
-    }
-
-    fn config_values(&self) -> Vec<Value> {
-        self.config.iter().map(|(_, s)| s.init_value()).collect()
-    }
-
-    /// The standard input of the C program: `init` values, `block` values, inputs.
-    fn stdin(&self, stimuli: &[Vec<Value>], block: u32) -> Vec<u8> {
-        let mut b = Vec::new();
-        for ((_, s), v) in self.config.iter().zip(self.config_values()) {
-            s.bytes(&v, &mut b);
-        }
-        for (_, s, v) in &self.params {
-            s.bytes(v, &mut b);
-        }
-        let scalars = self.inputs.iter().flat_map(|s| (0..s.channels()).map(move |_| s.scalar));
-        for (s, ch) in scalars.zip(stimuli) {
-            for v in ch {
-                s.bytes(v, &mut b);
-            }
-        }
-        if self.has_events() {
-            b.extend(block.to_le_bytes());
-            for (s, v) in self.events.iter().filter_map(|e| e.payload.as_ref()) {
-                s.bytes(v, &mut b);
-            }
-        }
-        b
-    }
-}
+use crate::scalar::same;
 
 #[derive(Debug, Default)]
 struct Output {
@@ -544,238 +278,6 @@ fn reached(u: &onsa_interp::Unsupported) -> ! {
     )
 }
 
-/// The line the C program's panic handler writes to stderr.
-const PANIC_LINE: &str = "onsa-conformance-panic:";
-
-/// The panic the C program reported on stderr (`PANIC_LINE at=<n> msg=<m>`;
-/// `n` is -1 for `init`, the block otherwise).
-fn c_panic(stderr: &str) -> Result<Panic, String> {
-    let line = stderr
-        .lines()
-        .find_map(|l| l.strip_prefix(PANIC_LINE))
-        .ok_or_else(|| format!("the program exited as panicking but wrote no `{PANIC_LINE}` line:\n{stderr}"))?;
-    let rest = line.trim_start().strip_prefix("at=").ok_or("no `at=` in the panic line")?;
-    let (at, msg) = rest.split_once(" msg=").ok_or("no ` msg=` in the panic line")?;
-    let at = match at.parse::<i64>().map_err(|e| format!("bad `at={at}`: {e}"))? {
-        -1 => At::Init,
-        b => At::Block(u32::try_from(b).map_err(|_| format!("bad `at={b}`"))?),
-    };
-    Ok(Panic { at, message: msg.to_string() })
-}
-
-/// The C program: reads the `init` values, the `block` values and the inputs
-/// from stdin, runs the blocks, writes the outputs to stdout. The names come
-/// from the C backend (`FlowApi`); the form of the calls from
-/// [`crate::capi`]; the start of the program is [`c::driver_preamble`].
-fn c_driver(api: &FlowApi, shape: &Shape, panic: PanicMode) -> String {
-    let mut d = c::driver_preamble(&[&api.header]);
-    // A panic exits with a code (the trap is never reached), and says which check and where.
-    let _ = writeln!(d, "static volatile int onsa_conformance_at = -1;   /* -1: init; else the block */");
-    let _ = writeln!(
-        d,
-        "void onsa_conformance_panic(const char* msg, const char* file, uint32_t line) {{\n  \
-         fprintf(stderr, \"{PANIC_LINE} at=%d msg=%s\\n(%s:%lu)\\n\", onsa_conformance_at, msg, file, (unsigned long)line);\n  \
-         _Exit({});\n}}",
-        c::PANIC_EXIT
-    );
-    if panic == PanicMode::Reset {
-        let _ = writeln!(d, "_Noreturn void onsa_reset_hook(void) {{ _Exit({}); }}", c::PANIC_EXIT);
-    }
-    // The C types are the backend's records (D-15); an undeclared name where
-    // a record is missing: the program does not compile (never a silent type).
-    let io_type = |name: &str, output: bool| {
-        api.process_args.iter().find(|a| a.name == name && a.output == output).map_or_else(
-            || format!("onsa_conformance_no_signal_{}", onsa_backend_c::c_ident(name)),
-            |a| a.c_type.clone(),
-        )
-    };
-    for (i, s) in shape.inputs.iter().enumerate() {
-        let _ = writeln!(d, "static {} in{i}[{}][{FRAMES}];", io_type(&s.name, false), s.channels());
-    }
-    for (o, s) in shape.outputs.iter().enumerate() {
-        let _ = writeln!(d, "static {} out{o}[{}][{FRAMES}];", io_type(&s.name, true), s.channels());
-    }
-    d.push_str(&capi::storage(api, "mem", "bulk"));
-    let _ = writeln!(d, "int main(void) {{");
-    let _ = writeln!(d, "  if (!onsa_driver_signals()) return {};", c::SETUP_EXIT);
-    if let Some(ty) = capi::params_type(api) {
-        let _ = writeln!(d, "  {ty} p;\n  memset(&p, 0, sizeof p);");
-    }
-    for (i, (name, _)) in shape.config.iter().enumerate() {
-        let t = api.config_fields.iter().flatten().find(|f| &f.name == name).map_or_else(
-            || format!("onsa_conformance_no_init_input_{}", onsa_backend_c::c_ident(name)),
-            |f| f.c_type.clone(),
-        );
-        let _ = writeln!(d, "  {t} c{i};\n  onsa_driver_need(&c{i}, sizeof c{i});");
-    }
-    for (name, _, _) in &shape.params {
-        // An undeclared field where the record is missing: the program does not compile.
-        let f = api.params_fields.iter().flatten().find(|f| &f.name == name).map_or_else(
-            || format!("onsa_conformance_no_param_{}", onsa_backend_c::c_ident(name)),
-            |f| f.c_name.clone(),
-        );
-        let _ = writeln!(d, "  onsa_driver_need(&p.{f}, sizeof p.{f});");
-    }
-    for i in 0..shape.inputs.len() {
-        let _ = writeln!(d, "  onsa_driver_need(in{i}, sizeof in{i});");
-    }
-    let frames = if shape.has_events() {
-        d.push_str("  uint32_t frames; onsa_driver_need(&frames, sizeof frames);\n");
-        capi::events(&mut d, api, shape.events.iter().map(|e| (e.pos, e.input.as_str(), e.payload.is_some())));
-        if !shape.events.is_empty() {
-            d.push_str("  uint32_t next = 0;\n");
-        }
-        "frames".to_string()
-    } else {
-        BLOCK.to_string()
-    };
-    let state = capi::state_type(api);
-    let _ = writeln!(d, "  memset(bulk, 0xA5, sizeof bulk);");
-    let _ = writeln!(d, "  {state}* s = ({state}*)mem;");
-    // Without a bulk region the harness passes NULL (spec §14.2).
-    let bulk = format!("{} ? bulk : NULL", name(&api.symbol, ApiName::BulkSize));
-    let cfg = |f: &onsa_backend_c::ApiField| match shape.config.iter().position(|(n, _)| *n == f.name) {
-        Some(i) => format!("c{i}"),
-        // An undeclared name: the program does not compile (never a silent value).
-        None => format!("onsa_conformance_no_value_for_{}", f.c_name),
-    };
-    let init = capi::init(&mut d, api, "s", &bulk, &cfg, &format!("{SAMPLE_RATE:.1}f"));
-    let _ = writeln!(d, "  if ({init} != 0) return {};", c::API_ERROR_EXIT);
-    let _ = writeln!(d, "  for (uint32_t b = 0; b < {FRAMES} / {frames}; b++) {{");
-    let _ = writeln!(d, "    onsa_conformance_at = (int)b;");
-    for (i, s) in shape.inputs.iter().enumerate() {
-        if let Some(n) = s.planar {
-            let chans: Vec<String> = (0..n).map(|c| format!("in{i}[{c}] + b * {frames}")).collect();
-            let _ = writeln!(d, "    const {}* in{i}_ch[{n}] = {{ {} }};", io_type(&s.name, false), chans.join(", "));
-        }
-    }
-    for (o, s) in shape.outputs.iter().enumerate() {
-        if let Some(n) = s.planar {
-            let chans: Vec<String> = (0..n).map(|c| format!("out{o}[{c}] + b * {frames}")).collect();
-            let _ = writeln!(d, "    {}* out{o}_ch[{n}] = {{ {} }};", io_type(&s.name, true), chans.join(", "));
-        }
-    }
-    let io = |a: &onsa_backend_c::IoArg| {
-        let (list, prefix) = if a.output { (&shape.outputs, "out") } else { (&shape.inputs, "in") };
-        Some(match list.iter().position(|s| s.name == a.name) {
-            Some(i) if list[i].planar.is_some() => format!("{prefix}{i}_ch"),
-            Some(i) => format!("{prefix}{i}[0] + b * {frames}"),
-            // An undeclared name: the program does not compile (never a silent NULL).
-            None => format!("onsa_conformance_no_signal_{}", a.c_name),
-        })
-    };
-    let events = (!shape.events.is_empty()).then(|| {
-        let _ = writeln!(
-            d,
-            "    uint32_t first = next;
-    while (next < {}u && events[next].pos < (b + 1) * frames) {{
-        events[next++].pos -= b * frames;
-    }}",
-            shape.events.len()
-        );
-        ("events + first", "(next - first)".to_string())
-    });
-    if shape.event_out.is_some() {
-        let n = events.as_ref().map_or("0", |(_, n)| n.as_str());
-        let a = name(&api.symbol, ApiName::OutEventsPerFrame);
-        capi::events_out(&mut d, api, &format!("{a} * frames + {n}"));
-    }
-    let process = capi::process(api, "s", "&p", events, &io, &frames);
-    let _ = writeln!(d, "    int status = {process};");
-    if let Some((scalar, _)) = shape.event_out {
-        capi::check_events_out(&mut d);
-        d.push_str("    if (events_out.len > events_out.cap) { fprintf(stderr, \"event count exceeds cap\\n\"); return EXIT_FAILURE; }
-    onsa_driver_write(&events_out.len, sizeof events_out.len);
-    for (uint32_t j = 0; j < events_out.len; j++) {
-        onsa_driver_write(&events_out.data[j].pos, sizeof events_out.data[j].pos);\n");
-        if scalar.is_some() {
-            d.push_str("        onsa_driver_write(&events_out.data[j].value, sizeof events_out.data[j].value);\n");
-        }
-        d.push_str("    }\n    free(events_mem);\n");
-    }
-    let _ = writeln!(d, "    if (status != 0) return {};", c::API_ERROR_EXIT);
-    let _ = writeln!(d, "  }}");
-    for (o, s) in shape.outputs.iter().enumerate() {
-        let _ = writeln!(
-            d,
-            "  for (uint32_t c = 0; c < {}; c++) fwrite(out{o}[c], sizeof out{o}[c][0], {FRAMES}, stdout);",
-            s.channels()
-        );
-    }
-    let _ = writeln!(d, "  return 0;\n}}");
-    d
-}
-
-/// Compile the program of one flow; its path.
-fn c_build(
-    out: &BuildOutput,
-    api: &FlowApi,
-    shape: &Shape,
-    t: &Toolchain,
-    (dir, sorted): (&Path, &mut Vec<String>),
-) -> Result<std::path::PathBuf, String> {
-    let dir = dir.join(&api.symbol);
-    let driver = c_driver(api, shape, out.settings.panic);
-    c::compile_driver(t, out, &dir, "driver.c", &driver, "onsa_conformance_panic", &[], Some(sorted))
-}
-
-/// Run the program with `input` on stdin, within [`c::RUN_TIMEOUT`].
-fn c_exec(exe: &Path, t: &Toolchain, input: Vec<u8>, shape: &Shape, block: u32) -> Result<Run, String> {
-    let done = c::run_program(exe, &[], t.runner, input, c::RUN_TIMEOUT)?;
-    let Some(status) = done.status else {
-        return Err(format!("the program ran longer than {}s", c::RUN_TIMEOUT.as_secs()));
-    };
-    let (bytes, err) = (done.stdout, done.stderr);
-    match status.code() {
-        Some(0) => {}
-        Some(c::PANIC_EXIT) => return Ok(Run::Panicked(c_panic(&err)?)),
-        Some(code) => {
-            let what = c::exit_meaning(c::DriverKind::Conformance, code)
-                .map_or_else(|| format!("exit {code}"), str::to_string);
-            return Err(format!("the program failed: {what}\n{err}"));
-        }
-        None => return Err(format!("the program ended by a signal ({status})\n{err}")),
-    }
-    let mut output = Output::default();
-    let mut at = 0;
-    if let Some((scalar, _)) = shape.event_out {
-        let mut take = |n| {
-            let b = bytes.get(at..at + n).ok_or_else(|| format!("short event output at byte {at}"))?;
-            at += n;
-            Ok::<_, String>(b)
-        };
-        for b in 0..FRAMES / block {
-            let n = u32::from_le_bytes(take(4)?.try_into().unwrap());
-            for j in 0..n {
-                let pos = u32::from_le_bytes(take(4)?.try_into().unwrap());
-                if pos >= block {
-                    return Err(format!("C event {j} pos {pos} outside block {b}"));
-                }
-                let v = match scalar {
-                    Some(s) => s.read(take(s.size())?).map_err(|e| format!("event {j} value: {e}"))?,
-                    None => Value::Unit,
-                };
-                output.events.push((b * block + pos, v));
-            }
-        }
-    }
-    for s in &shape.outputs {
-        let n = s.scalar.size();
-        for _ in 0..s.channels() {
-            let len = n * FRAMES as usize;
-            let Some(b) = bytes.get(at..at + len) else {
-                return Err(format!("the program wrote {} bytes, fewer than its outputs", bytes.len()));
-            };
-            output.channels.push(b.chunks_exact(n).map(|x| s.scalar.read(x)).collect::<Result<Vec<_>, _>>()?);
-            at += len;
-        }
-    }
-    if at != bytes.len() {
-        return Err(format!("the program wrote {} bytes, more than its outputs ({at})", bytes.len()));
-    }
-    Ok(Run::Done(output))
-}
-
 /// The result of one build.
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -830,8 +332,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
                 continue;
             }
         };
-        let exact = reached[i].transcendentals.is_empty();
-        match compare_flow(out, api, (i, exact), &shape, t, fp, (dir, &mut outcome.sorted)) {
+        match compare_flow(out, api, (i, &reached), &shape, t, fp, (dir, &mut outcome.sorted)) {
             Ok(line) => {
                 outcome.compared += 1;
                 outcome.report.push(format!("{}: {line}", meta.name));
@@ -848,164 +349,179 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
 fn compare_flow(
     out: &BuildOutput,
     api: &FlowApi,
-    (i, exact): (usize, bool),
+    (i, reached): (usize, &[FlowFp]),
     shape: &Shape,
     t: &Toolchain,
     fp: FpMode,
     (dir, sorted): (&Path, &mut Vec<String>),
 ) -> Result<String, String> {
     let meta = &out.module.flows[i];
-    let exe = c_build(out, api, shape, t, (dir, sorted))?;
-    let labels: Vec<String> = shape
-        .outputs
-        .iter()
-        .flat_map(|s| {
-            (0..s.channels()).map(move |c| match s.planar {
-                None => format!("`{}`", s.name),
-                Some(_) => format!("`{}` channel {c}", s.name),
-            })
-        })
-        .collect();
-    let mut stats = Stats::default();
+    let normal = c_build(out, api, shape, t, (dir, sorted), None)?;
+    let trans = !reached[i].transcendentals.is_empty();
+    let relaxed = reached[i].relaxed;
+    let soft =
+        (trans && !relaxed).then(|| c_build(out, api, shape, t, (dir, sorted), Some((i, reached)))).transpose()?;
+    let (mut exact, mut finite) = (0, 0);
     let mut panics = 0u32;
-    let count = STIMULI + u32::from(exact && fp != FpMode::Strict);
+    let count = STIMULI + u32::from(!trans && fp != FpMode::Strict);
     let extra = (shape.event_out.is_some() && !shape.inputs.is_empty()).then_some(STIMULI + 1);
     for k in (0..count).chain(extra) {
-        let run = |block| {
-            let stimuli = shape.stimuli(k);
-            let input = shape.stdin(&stimuli, block);
-            let i = interp_run(&out.module, meta, shape, stimuli, block, fp)?;
-            let c = c_exec(&exe, t, input, shape, block)?;
-            Ok::<_, String>((i, c))
+        let stimuli = shape.stimuli(k);
+        let input = shape.stdin(&stimuli);
+        let run = |exe: &Path, side: &str, both: bool| {
+            let context = format!("stimulus {k}, {side}");
+            let exec =
+                |block| c_exec(exe, t, &input, shape, block).map_err(|e| format!("{context}, block size {block}: {e}"));
+            let split = exec(BLOCK)?;
+            if both {
+                compare_divisions(exec(FRAMES)?, &split, shape, &context)?;
+            }
+            Ok::<_, String>(split)
         };
-        let (i, c) = run(BLOCK).map_err(|e| format!("stimulus {k}: {e}"))?;
-        // Compare the two divisions exactly within each backend, then the split
-        // results across backends under §13.4. This also covers the unsplit pair.
+        let c = run(&normal, "normal build", true)?;
+        let test = soft.as_ref().map(|exe| run(exe, "test build", shape.has_events())).transpose()?;
+        let interp = |input, block| interp_run(&out.module, meta, shape, input, block, fp);
+        let i = interp(stimuli, BLOCK).map_err(|e| format!("stimulus {k}: {e}"))?;
         if shape.has_events() {
-            let (wi, wc) = run(FRAMES).map_err(|e| format!("stimulus {k}, one call: {e}"))?;
-            for (side, whole, split) in [("interpreter", wi, &i), ("C", wc, &c)] {
-                let context = format!("stimulus {k}, {side}");
-                match (whole, split) {
-                    (Run::Done(x), Run::Done(y)) => {
-                        Stats::default().compare(&x, y, &labels, true, &context, ("one call", "two calls"))?;
-                    }
-                    (Run::Panicked(mut a), Run::Panicked(b)) => {
-                        if matches!(a.at, At::Block(0)) && matches!(b.at, At::Block(_)) {
-                            a.at = b.at;
-                        }
-                        if !same_panic(&a, b) {
-                            return Err(format!("{context}: different panics in one and two calls: {a:?} vs {b:?}"));
-                        }
-                    }
-                    _ => return Err(format!("{context}: panic in only one of the two divisions")),
-                }
+            let whole = interp(shape.stimuli(k), FRAMES).map_err(|e| format!("stimulus {k}, one call: {e}"))?;
+            compare_divisions(whole, &i, shape, &format!("stimulus {k}, interpreter"))?;
+        }
+        panics += u32::from(matches!(i, Run::Panicked(_)));
+        // Count each value once per cross-backend check, on the split stream.
+        if trans || relaxed {
+            finite += compare_normal(&i, &c, shape).map_err(|e| format!("stimulus {k}: {e}"))?;
+            if let Some(test) = test {
+                exact += compare_exact(i, test, shape, k)?;
+            }
+        } else {
+            exact += compare_exact(i, c, shape, k)?;
+        }
+    }
+    report(shape, relaxed, (exact, finite), panics, count + u32::from(extra.is_some()))
+}
+
+fn compare_divisions(whole: Run, split: &Run, shape: &Shape, context: &str) -> Result<(), String> {
+    match (whole, split) {
+        (Run::Done(x), Run::Done(y)) => {
+            compare(&x, y, shape, true, context, ("one call", "two calls"))?;
+        }
+        (Run::Panicked(mut a), Run::Panicked(b)) => {
+            if matches!(a.at, At::Block(0)) && matches!(b.at, At::Block(_)) {
+                a.at = b.at;
+            }
+            if !same_panic(&a, b) {
+                return Err(format!("{context}: different panics in one and two calls: {a:?} vs {b:?}"));
             }
         }
-        let (i, c) = match (i, c) {
-            (Run::Panicked(a), Run::Panicked(b)) if same_panic(&a, &b) => {
-                panics += 1;
-                continue;
-            }
-            (Run::Panicked(a), Run::Panicked(b)) => {
-                return Err(format!(
-                    "stimulus {k}: both panic, but differently: the interpreter in {} ({}), the C in {} ({})",
-                    a.at, a.message, b.at, b.message
-                ));
-            }
-            (Run::Panicked(m), Run::Done(_)) => {
-                return Err(format!(
-                    "stimulus {k}: the interpreter panics in {} ({}), the C does not",
-                    m.at, m.message
-                ));
-            }
-            (Run::Done(_), Run::Panicked(m)) => {
-                return Err(format!(
-                    "stimulus {k}: the C panics in {} ({}), the interpreter does not",
-                    m.at, m.message
-                ));
-            }
-            (Run::Done(i), Run::Done(c)) => (i, c),
-        };
-        stats.compare(&c, &i, &labels, exact, &format!("stimulus {k}"), ("C", "interpreter"))?;
+        _ => return Err(format!("{context}: panic in only one of the two divisions")),
     }
-    let Stats { samples, differ, worst, events } = stats;
-    let count = count + u32::from(extra.is_some());
+    Ok(())
+}
+
+fn report(shape: &Shape, relaxed: bool, counts: (usize, usize), panics: u32, count: u32) -> Result<String, String> {
+    let (exact, finite) = counts;
+    let compared = if relaxed { finite } else { exact };
     // A successful call can legitimately emit an empty list: its count is still compared.
-    if samples == 0 && (shape.event_out.is_none() || panics == count) {
+    if compared == 0 && (shape.event_out.is_none() || panics == count) {
         return Err(format!(
-            "compared no sample: every stimulus panics in both ({panics} of {count}); give the flow inputs that do not \
-             always panic"
+            "compared no sample: {exact} bit-exact, {finite} finite ({panics} of {count} stimuli panic)"
         ));
     }
-    if worst > 2 {
-        return Err(format!("worst difference {worst} ULP exceeds the precision target (2 ULP, S-14)"));
+    let unit = if shape.event_out.is_some() { "events" } else { "samples" };
+    let panic = if panics > 0 { format!(", {panics} stimuli panic") } else { String::new() };
+    Ok(format!("{exact} {unit} bit-exact, {finite} finite in the normal build{panic}"))
+}
+
+fn compare_normal(i: &Run, c: &Run, shape: &Shape) -> Result<usize, String> {
+    if let Run::Done(expected) = i {
+        match c {
+            Run::Done(got) => return compare(got, expected, shape, false, "normal build", ("C", "interpreter")),
+            Run::Panicked(m) => return Err(format!("the normal build panics in {} ({})", m.at, m.message)),
+        }
     }
-    let compared = if shape.event_out.is_some() { format!("{events} events") } else { format!("{samples} samples") };
-    Ok(format!(
-        "{compared}, {differ} differ, max {worst} ULP{} ({})",
-        if panics > 0 { format!(", {panics} stimuli panic in both") } else { String::new() },
-        if exact { "bit-exact required" } else { "2 ULP tolerance" }
-    ))
+    Ok(0)
 }
 
-#[derive(Default)]
-struct Stats {
-    samples: usize,
-    events: usize,
-    differ: usize,
-    worst: u64,
+fn compare_exact(i: Run, c: Run, shape: &Shape, k: u32) -> Result<usize, String> {
+    let (i, c) = match (i, c) {
+        (Run::Panicked(a), Run::Panicked(b)) if same_panic(&a, &b) => return Ok(0),
+        (Run::Panicked(a), Run::Panicked(b)) => {
+            return Err(format!(
+                "stimulus {k}: both panic, but differently: the interpreter in {} ({}), the C in {} ({})",
+                a.at, a.message, b.at, b.message
+            ));
+        }
+        (Run::Panicked(m), Run::Done(_)) => {
+            return Err(format!("stimulus {k}: the interpreter panics in {} ({}), the C does not", m.at, m.message));
+        }
+        (Run::Done(_), Run::Panicked(m)) => {
+            return Err(format!("stimulus {k}: the C panics in {} ({}), the interpreter does not", m.at, m.message));
+        }
+        (Run::Done(i), Run::Done(c)) => (i, c),
+    };
+    compare(&c, &i, shape, true, &format!("stimulus {k}"), ("C", "interpreter"))
 }
 
-impl Stats {
-    fn compare(
-        &mut self,
-        a: &Output,
-        b: &Output,
-        labels: &[String],
-        exact: bool,
-        context: &str,
-        (left, right): (&str, &str),
-    ) -> Result<(), String> {
-        let mut value = |x: &Value, y: &Value, field: &dyn Fn() -> String| {
-            if same(x, y) || matches!((x, y), (Value::Unit, Value::Unit)) {
-                return Ok(());
-            }
-            // Retain the worst ULP report for audio. For events, name the failing field.
-            if !exact
-                && let Some(d) = distance(x, y)
-                && (d <= 2 || !labels.is_empty())
-            {
-                self.differ += 1;
-                self.worst = self.worst.max(d);
-                return Ok(());
-            }
-            Err(format!("{context}, {} differs: {left} {x:?} vs {right} {y:?}", field()))
-        };
-        for (ch, (xs, ys)) in a.channels.iter().zip(&b.channels).enumerate() {
+fn compare(
+    a: &Output,
+    b: &Output,
+    shape: &Shape,
+    exact: bool,
+    context: &str,
+    (left, right): (&str, &str),
+) -> Result<usize, String> {
+    let finite = |v: &Value| match v {
+        Value::F32(x) => x.is_finite(),
+        Value::F64(x) => x.is_finite(),
+        _ => true,
+    };
+    let mut compared = 0;
+    let mut value = |x: &Value, y: &Value, field: &dyn Fn() -> String| {
+        let ok =
+            if exact { same(x, y) || matches!((x, y), (Value::Unit, Value::Unit)) } else { !finite(y) || finite(x) };
+        if ok {
+            compared += usize::from(exact || finite(y));
+            return Ok(());
+        }
+        Err(format!("{context}, {} differs: {left} {x:?} vs {right} {y:?}", field()))
+    };
+    if shape.event_out.is_none() {
+        let channels = shape.outputs.iter().flat_map(|s| (0..s.channels()).map(move |c| (s, c)));
+        for ((s, c), (xs, ys)) in channels.zip(a.channels.iter().zip(&b.channels)) {
             for (n, (x, y)) in xs.iter().zip(ys).enumerate() {
-                self.samples += 1;
-                value(x, y, &|| format!("output {}, sample {n}", labels[ch]))?;
+                value(x, y, &|| match s.planar {
+                    None => format!("output `{}`, sample {n}", s.name),
+                    Some(_) => format!("output `{}` channel {c}, sample {n}", s.name),
+                })?;
             }
         }
-        let (n, m) = (a.events.len(), b.events.len());
-        if n != m {
-            return Err(format!("{context}, event count differs: {left} {n} vs {right} {m}"));
-        }
-        for (j, ((p, x), (q, y))) in a.events.iter().zip(&b.events).enumerate() {
-            self.events += 1;
-            if p != q {
-                return Err(format!("{context}, event {j} pos differs: {left} {p} vs {right} {q}"));
-            }
-            value(x, y, &|| format!("event {j} value"))?;
-        }
-        Ok(())
+        return Ok(compared);
     }
+    let (n, m) = (a.events.len(), b.events.len());
+    if exact && n != m {
+        return Err(format!("{context}, event count differs: {left} {n} vs {right} {m}"));
+    }
+    for (j, ((p, x), (q, y))) in a.events.iter().zip(&b.events).enumerate() {
+        if p != q {
+            // Only the aligned prefix has corresponding samples (S-1445).
+            if !exact {
+                break;
+            }
+            return Err(format!("{context}, event {j} pos differs: {left} {p} vs {right} {q}"));
+        }
+        value(x, y, &|| format!("event {j} value"))?;
+    }
+    Ok(compared)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::driver::{c_driver, c_panic};
+    use super::shape::signal;
     use super::*;
     use crate::c::Runner;
+    use crate::scalar::Scalar;
+    use onsa_core::export::PanicMode;
     use onsa_core::{FloatKind, IntKind, TyKind, Types};
 
     /// The build of `src` (package `m`, every flow exported) for a host target.
@@ -1033,6 +549,65 @@ mod tests {
     }
 
     const FLOWS: &str = "pub flow f(x: F32 at sample, n: I32 at init) -> F32 at sample {\n  x * F32.from(n)\n}\n";
+
+    fn sample_shape() -> Shape {
+        Shape {
+            config: vec![],
+            params: vec![],
+            inputs: vec![],
+            outputs: vec![Signal { name: "y".into(), scalar: Scalar::F32, planar: None }],
+            events: vec![],
+            event_out: None,
+        }
+    }
+
+    fn sample(x: f32) -> Run {
+        Run::Done(Output { channels: vec![vec![Value::F32(x)]], events: vec![] })
+    }
+
+    #[test]
+    fn exact_and_normal_samples() {
+        let shape = sample_shape();
+        let next = 1.0 + f32::EPSILON;
+        assert!(compare_exact(sample(1.0), sample(next), &shape, 0).is_err());
+        assert_eq!(compare_exact(sample(f32::NAN), sample(-f32::NAN), &shape, 0), Ok(1));
+        assert_eq!(compare_normal(&sample(1.0), &sample(next), &shape), Ok(1));
+        assert!(compare_normal(&sample(1.0), &sample(f32::INFINITY), &shape).is_err());
+        assert!(compare_normal(&sample(1.0), &sample(f32::NAN), &shape).is_err());
+        assert_eq!(compare_normal(&sample(f32::NAN), &sample(1.0), &shape), Ok(0));
+        let panic = Run::Panicked(Panic { at: At::Block(0), message: "overflow".into() });
+        assert!(compare_normal(&sample(1.0), &panic, &shape).is_err());
+        assert_eq!(compare_normal(&panic, &sample(1.0), &shape), Ok(0));
+        assert!(compare_divisions(sample(next), &sample(1.0), &shape, "normal build").is_err());
+    }
+
+    #[test]
+    fn event_count_and_positions() {
+        let shape = Shape { outputs: vec![], event_out: Some((Some(Scalar::F32), 1)), ..sample_shape() };
+        let events = |pos: &[u32]| {
+            Run::Done(Output { channels: vec![], events: pos.iter().map(|&p| (p, Value::F32(1.0))).collect() })
+        };
+        let expected = || events(&[1, 2, 3]);
+        assert_eq!(compare_exact(expected(), expected(), &shape, 0), Ok(3));
+        for got in [events(&[1]), events(&[1, 3, 3])] {
+            assert_eq!(compare_normal(&expected(), &got, &shape), Ok(1));
+            assert!(compare_divisions(expected(), &got, &shape, "normal build").is_err());
+            assert!(compare_exact(expected(), got, &shape, 0).is_err());
+        }
+    }
+
+    #[test]
+    fn require_the_right_comparisons() {
+        let mut shape = sample_shape();
+        assert!(report(&shape, false, (0, 1), 0, 1).is_err());
+        assert!(report(&shape, true, (1, 0), 0, 1).is_err());
+        assert_eq!(report(&shape, false, (3, 2), 0, 1).unwrap(), "3 samples bit-exact, 2 finite in the normal build");
+        shape.event_out = Some((None, 1));
+        for relaxed in [true, false] {
+            assert!(report(&shape, relaxed, (0, 0), 0, 1).is_ok());
+            assert!(report(&shape, relaxed, (0, 0), 1, 1).is_err());
+        }
+    }
 
     #[test]
     fn shapes_and_the_flows_that_are_skipped() {
@@ -1145,7 +720,7 @@ mod tests {
                 let mut b = Vec::new();
                 s.bytes(&v, &mut b);
                 assert_eq!(b.len(), s.size(), "{s:?}");
-                assert_eq!(distance(&s.read(&b).unwrap(), &v), Some(0), "{s:?} {v:?}");
+                assert!(same(&s.read(&b).unwrap(), &v), "{s:?} {v:?}");
             }
         }
         // the extremes of the signed kinds
@@ -1158,25 +733,17 @@ mod tests {
     }
 
     #[test]
-    fn distances() {
-        assert_eq!(distance(&Value::F32(f32::NAN), &Value::F32(-f32::NAN)), Some(0));
-        assert_eq!(distance(&Value::F64(f64::NAN), &Value::F64(f64::NAN)), Some(0));
-        assert_eq!(distance(&Value::F32(1.0), &Value::F32(f32::from_bits(1.0f32.to_bits() + 2))), Some(2));
-        assert_ne!(distance(&Value::F32(0.0), &Value::F32(-0.0)), Some(0));
-        // A NaN is never within a tolerance of a value that is not a NaN, even
-        // when the bits are next to each other (S-106).
-        assert_eq!(distance(&Value::F32(f32::from_bits(0x7f80_0001)), &Value::F32(f32::INFINITY)), None);
-        assert_eq!(distance(&Value::F32(f32::MAX), &Value::F32(f32::from_bits(0x7f80_0001))), None);
-        assert_eq!(distance(&Value::F64(f64::from_bits(0x7ff0_0000_0000_0001)), &Value::F64(f64::INFINITY)), None);
-        assert_eq!(distance(&Value::F64(f64::from_bits(0xfff8_0000_0000_0000)), &Value::F64(1.0)), None);
-        assert_eq!(
-            distance(&Value::F32(f32::from_bits(0x7fc0_0001)), &Value::F32(f32::from_bits(0xff80_0001))),
-            Some(0)
-        );
-        assert_eq!(distance(&Value::I32(3), &Value::I32(3)), Some(0));
-        assert_eq!(distance(&Value::I32(3), &Value::I32(4)), None);
-        assert_eq!(distance(&Value::I32(3), &Value::U32(3)), None);
-        assert_eq!(distance(&Value::Bool(true), &Value::Bool(false)), None);
+    fn scalar_equality() {
+        assert!(same(&Value::F32(f32::from_bits(0x7fc0_0001)), &Value::F32(f32::from_bits(0xff80_0001))));
+        assert!(same(&Value::F64(f64::NAN), &Value::F64(-f64::NAN)));
+        assert!(!same(&Value::F32(1.0), &Value::F32(f32::from_bits(1.0f32.to_bits() + 1))));
+        assert!(!same(&Value::F32(0.0), &Value::F32(-0.0)));
+        assert!(!same(&Value::F32(f32::from_bits(0x7f80_0001)), &Value::F32(f32::INFINITY)));
+        assert!(!same(&Value::F64(f64::from_bits(0x7ff0_0000_0000_0001)), &Value::F64(f64::INFINITY)));
+        assert!(same(&Value::I32(3), &Value::I32(3)));
+        assert!(!same(&Value::I32(3), &Value::I32(4)));
+        assert!(!same(&Value::I32(3), &Value::U32(3)));
+        assert!(!same(&Value::Bool(true), &Value::Bool(false)));
     }
 
     #[test]

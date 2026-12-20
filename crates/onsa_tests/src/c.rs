@@ -301,7 +301,8 @@ pub fn run_program(
             let _ = child.wait();
             break None;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        // Conformance runs a short process for each division of each stimulus.
+        std::thread::sleep(Duration::from_millis(1));
     };
     // A program that stops reading early closes the pipe: not an error of the run.
     let _ = writer.join();
