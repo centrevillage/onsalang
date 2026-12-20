@@ -234,7 +234,7 @@ pub struct LatencyIface {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FlowIface {
-    // SPEC-GAP(S-1415): an object containing only the written terms.
+    // S-1415: an object containing only the written terms.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latency: Option<LatencyIface>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -270,7 +270,7 @@ pub struct FlowInputIface {
     pub parens: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub param: Option<ParamIfaceMeta>,
-    // SPEC-GAP(S-1415): the name of the kind as written.
+    // S-1415: the name of the kind as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<&'static str>,
 }
@@ -382,7 +382,7 @@ impl Builder<'_> {
     fn display_name(&self, d: DefId) -> String {
         let def = self.a.def(d);
         let name = self.a.shown_name(d);
-        // SPEC-GAP(S-1418): qualify every nonlocal name except the prelude, even after a use (§18.2).
+        // S-1418: qualify every nonlocal name except the prelude, even after a use (§18.2).
         if def.module == self.module || self.a.is_prelude(d) {
             return name;
         }
@@ -775,7 +775,7 @@ impl Builder<'_> {
         }
         let mut members = Vec::new();
         for (name, m) in &f.members {
-            // SPEC-GAP(S-1411): show the opaque Event and its constructors like the other generated items.
+            // S-1411: show the opaque Event and its constructors like the other generated items.
             if !FlowDef::in_namespace(self.a.def(*m)) {
                 continue;
             }

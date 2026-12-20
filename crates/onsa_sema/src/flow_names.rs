@@ -36,7 +36,7 @@ pub enum FixedField {
     Tick,
     /// The upper word of the time (§11.4, §12.4, S-1211).
     TickHi,
-    // SPEC-GAP(S-1415): the hidden field `_latency` (§12.4).
+    // S-1415: the hidden field `_latency` (§12.4).
     Latency,
     Poisoned,
     Initialized,

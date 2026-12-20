@@ -69,7 +69,7 @@ impl<'a> Checker<'a> {
             self.diag(d);
             return;
         }
-        // SPEC-GAP(S-1415): the same numeric literal fixes for both attributes.
+        // S-1415: the same numeric literal fixes for both attributes.
         if of_attr.is_some() {
             self.literal_fix = crate::sig::param::candidate(self.ast, value, self.a.types.get(ty));
         }

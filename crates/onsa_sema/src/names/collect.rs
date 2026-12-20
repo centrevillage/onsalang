@@ -267,7 +267,7 @@ impl<'p> Sema<'p> {
         };
         let d = self.add_def(at.def(name.name.clone(), name.span, kind));
         if let Some(f) = flow {
-            // SPEC-GAP(S-1430): with `self` the inputs are unknown, even for
+            // S-1430: with `self` the inputs are unknown, even for
             // the arity of a call. Report it before considering its mode;
             // lower_flow still checks the inputs before it for an earlier error.
             for p in &f.params {

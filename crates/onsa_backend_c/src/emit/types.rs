@@ -17,7 +17,7 @@ fn field_type(cx: &mut Cx, t: CTy) -> String {
 }
 
 impl Cx<'_> {
-    // SPEC-GAP(S-1410): pos, input, then v with only the non-unit fields.
+    // S-1410: pos, input, then v with only the non-unit fields.
     // Only internal types use the backend's member names and explicit alignment.
     pub(crate) fn event_typedef(
         &mut self,

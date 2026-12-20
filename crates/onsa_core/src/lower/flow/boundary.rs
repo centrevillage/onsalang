@@ -475,7 +475,7 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
     let n = g.let_("n", n);
     let mut args = vec![inout(st)];
     args.extend(params.iter().cloned().map(borrow));
-    // SPEC-GAP(S-1411): panic if the event capacity cannot be a U32;
+    // S-1411: panic if the event capacity cannot be a U32;
     // keep only the prefix actually written by process.
     let n = if info.emit.is_some() {
         args.push(borrow(source.clone()));

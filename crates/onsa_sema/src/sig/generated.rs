@@ -258,7 +258,7 @@ impl<'p> Sema<'p> {
             members.push((name.to_string(), m));
         }
         if known && let Some(&(_, event)) = members.iter().find(|(n, _)| n == FlowTy::Event.name()) {
-            // SPEC-GAP(S-1411): enter these before the user's impls so that
+            // S-1411: enter these before the user's impls so that
             // name_members reports a duplicate like any associated item.
             for (k, (p, rate)) in params.iter().zip(rates).enumerate() {
                 let (ParamName::Ident(input), Some(ClockRef::Event)) = (&p.name, rate) else { continue };
@@ -391,7 +391,7 @@ impl<'p> Sema<'p> {
                 if !self.unfit_exported_event(id, ty) {
                     return false;
                 }
-                // SPEC-GAP(S-1411): at the written type in the flow stage, like an init input.
+                // S-1411: at the written type in the flow stage, like an init input.
                 let t = self.a.display_type(ty);
                 let msg = format!(
                     "`{t}` cannot cross the boundary: an exported event has type `()` or a scalar allowed by `@param` (§11.11)"
@@ -527,7 +527,7 @@ impl<'p> Sema<'p> {
                 if clock == Clock::Init {
                     self.check_exported_init(h.flow, ty, span);
                 }
-                // SPEC-GAP(S-1415): skip both attributes and the export requirement
+                // S-1415: skip both attributes and the export requirement
                 // when the input type has a diagnostic (S-1121, R-489).
                 if unfit {
                     continue;

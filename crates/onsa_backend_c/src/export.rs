@@ -249,7 +249,7 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
         }
         groups.push(IoGroup { signals: start..params.len(), of: arg.of, by_ptr: arg.by_ptr });
         if let Some(ty) = ty {
-            // SPEC-GAP(S-1393): the wrapper only reads the struct, including for output.
+            // S-1393: the wrapper only reads the struct, including for output.
             let _ = write!(decls, "const {ty}* {name}, ");
             IoShape::Struct { c_type: ty.into(), fields }
         } else {
@@ -458,7 +458,7 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, initialized: &st
     let _ = writeln!(s, "{zero}    {state_fence}\n    return 1;\n  }}");
     let mut args = vec!["s".to_string()];
     if fns.params.is_some() {
-        // SPEC-GAP(S-1393): pass the host's params directly. Bounds are metadata (§11.7).
+        // S-1393: pass the host's params directly. Bounds are metadata (§11.7).
         args.push("params".to_string());
     }
     s.push_str(FP_ENTER);
@@ -567,7 +567,7 @@ fn fn_header(cx: &mut Cx, fns: &[FnExport], header: &str, h: &mut String) -> (Ve
     (apis, wrappers)
 }
 
-// SPEC-GAP(S-1392): claim source names before generated lengths and the result.
+// S-1392: claim source names before generated lengths and the result.
 // A wildcard has no name in a prototype, including either half of a span.
 fn header_name(used: &mut HashSet<String>, name: &str, length: bool) -> String {
     if name == "_" {

@@ -23,7 +23,7 @@ flow self_all(self: F32 at sample, n: U32 at init, g: F32 at block, m: F32 at ev
 flow self_then_unknown_clock(self: F32 at sample, m: F32 at foo) -> F32 at sample { 0.0 }                                       //~ E0002
 flow self_then_unknown_type(self: F32 at sample, m: Nope at sample) -> F32 at sample { 0.0 }                                    //~ E0002
 flow self_then_unknown_output(self: F32 at sample) -> Nope at sample { 0.0 }                                                    //~ E0002
-// SPEC-GAP(S-1430): an error of an input before `self` is the one reported.
+// S-1430: an error of an input before `self` is the one reported.
 flow unknown_type_then_self(a: Nope at sample, self: F32 at sample) -> F32 at sample { 0.0 }                                    //~ E0302
 flow unknown_clock_then_self(a: F32 at foo, self: F32 at sample) -> F32 at sample { 0.0 }                                       //~ E0302
 flow mode_then_self(inout a: F32 at sample, self: F32 at sample) -> F32 at sample { 0.0 }                                       //~ E0806

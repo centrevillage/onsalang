@@ -3,7 +3,7 @@
 // spec = ["§11.6", "§6.5", "§18.1"]
 
 // W10-08 U2/t, S-576, S-588, S-1415 (d) (§11.6: terms are the closed list samples and seconds, a repeated or unknown term is E0809, "seconds は有限で 0 以上", "項の無い @latency() も誤り").
-// The bare @latency and @latency(foo) are E0809 too (S-1415 (d), provisional); @latency(1) stays E0002 (attr_value_tokens_keyed.onsa). One error in each flow; 0.0 is fine (values/latency_forms.onsa).
+// The bare @latency and @latency(foo) are E0809 too (S-1415 (d)); @latency(1) stays E0002 (attr_value_tokens_keyed.onsa). One error in each flow; 0.0 is fine (values/latency_forms.onsa).
 
 @latency(foo: 1)                                     //~ E0809
 pub flow unknown_term(x: F32 at sample) -> F32 at sample { x }

@@ -579,7 +579,7 @@ impl Modules {
         from: ModId,
     ) -> Result<Option<DefId>, ResolveError> {
         match t.and_then(|t| t.get(name)) {
-            // SPEC-GAP(S-1416): an error of the user's `impl` does not reach the paths in std.
+            // S-1416: an error of the user's `impl` does not reach the paths in std.
             Some(a) if self.clashed_assoc.contains(a) && !self.is_std(from) => Err(ResolveError::Failed),
             a => Ok(a.copied()),
         }

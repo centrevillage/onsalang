@@ -2,7 +2,7 @@
 
 use super::*;
 
-// SPEC-GAP(S-1415): report the later attribute without reading either value.
+// S-1415: report the later attribute without reading either value.
 pub(super) fn overlap(param: &Attr, host: &Attr) -> Diagnostic {
     let (first, last) = if param.span.start < host.span.start { (param, host) } else { (host, param) };
     Diagnostic::new(Stage::Flow, Code::E0809, last.span, "an input cannot have both `@param` and `@host` (§11.7)")

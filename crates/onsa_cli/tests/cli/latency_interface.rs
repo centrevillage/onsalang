@@ -101,7 +101,7 @@ fn state(doc: &Value, name: &str) -> (u64, Vec<(String, String, u64, u64)>) {
     (f(s, "size"), fields.collect())
 }
 
-/// S-1415 (c) (provisional): the flow item has '"latency": {"samples": 64, "seconds": 0.25}' with the written terms only; a flow with no attribute has no 'latency'.
+/// S-1415 (c): the flow item has '"latency": {"samples": 64, "seconds": 0.25}' with the written terms only; a flow with no attribute has no 'latency'.
 #[test]
 fn the_json_has_the_written_terms_of_the_latency_and_nothing_for_a_flow_without_it() {
     let doc: Value = serde_json::from_str(&interface("latency_json", true)).unwrap();

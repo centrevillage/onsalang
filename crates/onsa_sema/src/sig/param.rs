@@ -173,7 +173,7 @@ impl<'p> Sema<'p> {
         let names = ["samples", "seconds"];
         let mut errs = Vec::new();
         let args = keyed_args(attr, &names, "§11.6", &mut [None; 2], &mut errs);
-        // SPEC-GAP(S-1415): bare and empty declarations both lack a term.
+        // S-1415: bare and empty declarations both lack a term.
         if attr.args.is_empty() {
             errs.push(e0809(attr.span, "`@latency` needs `samples` or `seconds` (§11.6)".into()));
         }

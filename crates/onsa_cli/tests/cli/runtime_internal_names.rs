@@ -17,7 +17,7 @@ const DECLARED: &str = "onsa_param_kind onsa_param_scale onsa_param_info onsa_ev
     ONSA_PARAM_BOOL ONSA_PARAM_LINEAR ONSA_PARAM_LOG ONSA_EVENT_NONE ONSA_EVENT_F32 ONSA_EVENT_F64 ONSA_EVENT_I8 ONSA_EVENT_I16 ONSA_EVENT_I32 ONSA_EVENT_U8
     ONSA_EVENT_U16 ONSA_EVENT_U32 ONSA_EVENT_BOOL ONSA_EVENT_UNIT ONSA_EVENT_MIDI_MESSAGE ONSA_EVENT_TRANSPORT_EVENT ONSA_HOST_TEMPO ONSA_HOST_BEAT
     ONSA_HOST_BAR_START ONSA_HOST_SIG_NUM ONSA_HOST_SIG_DEN";
-/// The macros that the host defines (the table of §14.2) and the guard of `onsa.h` (S-1398, provisional: the spelling stays, the word counts as public).
+/// The macros that the host defines (the table of §14.2) and the guard of `onsa.h` (S-1398: the spelling stays, the word counts as public).
 const HOST_AND_GUARD: &str = "ONSA_PANIC_HANDLER ONSA_NO_TLS ONSA_FP_CONTRACT_OFF ONSA_ALLOW_INEXACT_FP ONSA_H";
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
