@@ -464,6 +464,9 @@ pub flow replicated(x: U32 at sample) -> U32 at sample {
   let ys: [P; 2] = par~ i in 0 ..< 2 { step(prev~(^ys[i])) }
   ys[0].a + x
 }
+pub flow parts(k: U32 at block) -> U32 at sample {
+  twice~(1) + once~(k) + cycle~(k) + replicated~(1)
+}
 pub fn built(xs: [P; 2]) -> [U32; 2] {
   array.from_fn(fn(i: U32) -> U32 {
     let p = xs[i]
@@ -490,6 +493,11 @@ pub fn early(inout p: P, c: Bool) {
         ("ranged", 0),
         // Build's own index in par~ permits a read. The separate save stays.
         ("replicated.__tick", 1),
+        // The same flows as parts, made for the stage of the argument (S-1286).
+        ("twice.__at_i.__tick", 0),
+        ("once.__at_b.__tick", 1),
+        ("cycle.__at_b.__tick", 0),
+        ("replicated.__at_i.__tick", 1),
         // array.from_fn binds i with a Let, so it is not Build's variable (V-38).
         ("built", 1),
         ("partial", 1),
