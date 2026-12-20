@@ -1,0 +1,432 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.10", "§11.6", "§11.4", "§13.4"]
+
+// M5-03 U5/t, S-577, S-1449 (the doc comments of std.dsp cut_down / avg_down / lin_up; spec 11.6 `reset`, 11.10 `reset_if~`, 11.9 "位相のカウンタ"; the expectations are worked out from their words only):
+//   cut_down / avg_down: "Before the first N samples, and after reset and reset_if~, missing samples count as 0."
+//   lin_up: "a is 0 at the first slow tick, and again after reset and reset_if~ (the samples still to be read are cleared, and the output is 0 until the next slow tick)."
+// 11.10: `x.reset_if~(r)`: "at the tick where r is true, before the stage of x that follows that tick, the state of x goes back to its initial value", which takes in "the collecting ring and the dealt array of a `.down~` on its left"
+// and the held outputs (what a part writes at `sample` for a slower value goes back to T.default(), 11.3), "the counter of the phase is not touched", so the next slow tick is the next multiple of N and not N samples after the reset
+// ("カウンタは進んだままなので、次のその刻みまで T.default() が読まれる"); the generated `reset` (11.6) goes back to the phase 0. The sample c = p of the reset is processed after the reset (the first sample of the new state, as in
+// tests/spec/flow_fir), so a sample at p is a real one of the next window. A condition at `sample` is read at every sample (the wrapper has `sample` output: the clock of the modifier, W = P); a `block` condition on a part with a slower
+// output (the std flow itself) is read at the slow ticks of W = sample / N, as a level (11.10).
+// What is not written (the spec decides it by no sentence): a reset at p = a multiple of N, the position of the slow tick itself with a `sample` condition, i.e. whether the slow stage of c comes before or after the reset of the same position
+// (the doc says "the samples still to be read" only; reported).
+// The expected bits of the partial windows are from the exact model (model/ctlrate_model.py): the sum of the samples that remain, in order, times 1 / N (the cleared ones are 0, the sum starts from the earliest and is the same).
+
+use std.dsp.{cut_down16, cut_down32, cut_down64, avg_down16, avg_down32, avg_down64, lin_up16, lin_up32, lin_up64}
+
+flow cut16(x: F32 at sample) -> F32 at sample {
+  cut_down16~(x) at sample
+}
+
+flow avg16(x: F32 at sample) -> F32 at sample {
+  avg_down16~(x) at sample
+}
+
+flow lin16(p: F32 at block) -> F32 at sample {
+  lin_up16~(p)
+}
+
+flow cut16_r(x: F32 at sample) -> F32 at sample {
+  cut16~(x).reset_if~(sample_tick() == 100)
+}
+
+flow avg16_r(x: F32 at sample) -> F32 at sample {
+  avg16~(x).reset_if~(sample_tick() == 100)
+}
+
+flow lin16_r(p: F32 at block) -> F32 at sample {
+  lin16~(p).reset_if~(sample_tick() == 100)
+}
+
+flow cut32(x: F32 at sample) -> F32 at sample {
+  cut_down32~(x) at sample
+}
+
+flow avg32(x: F32 at sample) -> F32 at sample {
+  avg_down32~(x) at sample
+}
+
+flow lin32(p: F32 at block) -> F32 at sample {
+  lin_up32~(p)
+}
+
+flow cut32_r(x: F32 at sample) -> F32 at sample {
+  cut32~(x).reset_if~(sample_tick() == 100)
+}
+
+flow avg32_r(x: F32 at sample) -> F32 at sample {
+  avg32~(x).reset_if~(sample_tick() == 100)
+}
+
+flow lin32_r(p: F32 at block) -> F32 at sample {
+  lin32~(p).reset_if~(sample_tick() == 100)
+}
+
+flow cut64(x: F32 at sample) -> F32 at sample {
+  cut_down64~(x) at sample
+}
+
+flow avg64(x: F32 at sample) -> F32 at sample {
+  avg_down64~(x) at sample
+}
+
+flow lin64(p: F32 at block) -> F32 at sample {
+  lin_up64~(p)
+}
+
+flow cut64_r(x: F32 at sample) -> F32 at sample {
+  cut64~(x).reset_if~(sample_tick() == 100)
+}
+
+flow avg64_r(x: F32 at sample) -> F32 at sample {
+  avg64~(x).reset_if~(sample_tick() == 100)
+}
+
+flow lin64_r(p: F32 at block) -> F32 at sample {
+  lin64~(p).reset_if~(sample_tick() == 100)
+}
+
+flow cut16_r111(x: F32 at sample) -> F32 at sample {
+  cut16~(x).reset_if~(sample_tick() == 111)
+}
+
+flow avg16_r111(x: F32 at sample) -> F32 at sample {
+  avg16~(x).reset_if~(sample_tick() == 111)
+}
+
+// the condition is a `block` value: read at the slow ticks of the part (W = sample / 16), as a level
+flow cut16_rb(x: F32 at sample, r: Bool at block) -> F32 at sample {
+  cut_down16~(x).reset_if~(r) at sample
+}
+
+flow avg16_rb(x: F32 at sample, r: Bool at block) -> F32 at sample {
+  avg_down16~(x).reset_if~(r) at sample
+}
+
+// the condition is a `block` value on a part with a `sample` output: read at every sample
+flow lin16_rb(p: F32 at block, r: Bool at block) -> F32 at sample {
+  lin_up16~(p).reset_if~(r)
+}
+
+fn pat(n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.from((i * 5 + 3) % 17) * 0.1 + 0.05
+  }
+  b
+}
+
+fn part(x: Span[F32], from: U32, n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = x[from + i]
+  }
+  b
+}
+
+fn store(inout all: Buf[F32], p: Span[F32], start: U32, n: U32) {
+  for i in 0 ..< n {
+    all[start + i] = p[i]
+  }
+}
+
+test "the generated reset goes back to the phase 0: after 50, 70 and 100 samples (not multiples of the ratio) a reset and the same input give the bits of a fresh render, cut_down16, avg_down32, lin_up64" {
+  let x1 = pat(50)
+  let x2 = pat(80)
+  var o1: Buf[F32] = Buf.zeroed(50)
+  var o2: Buf[F32] = Buf.zeroed(80)
+  var sc = cut16.init(48000.0)
+  cut16.process(inout sc, x1, inout o1)
+  cut16.reset(inout sc)
+  cut16.process(inout sc, x2, inout o2)
+  let fc = cut16.render(x2, 48000.0)
+  for i in 0 ..< 80 {
+    assert o2[i].to_bits() == fc.out[i].to_bits()
+  }
+  let y1 = pat(70)
+  let y2 = pat(100)
+  var p1: Buf[F32] = Buf.zeroed(70)
+  var p2: Buf[F32] = Buf.zeroed(100)
+  var sa = avg32.init(48000.0)
+  avg32.process(inout sa, y1, inout p1)
+  avg32.reset(inout sa)
+  avg32.process(inout sa, y2, inout p2)
+  let fa = avg32.render(y2, 48000.0)
+  for i in 0 ..< 100 {
+    assert p2[i].to_bits() == fa.out[i].to_bits()
+  }
+  var q1: Buf[F32] = Buf.zeroed(100)
+  var q2: Buf[F32] = Buf.zeroed(100)
+  var sl = lin64.init(48000.0)
+  lin64.process(inout sl, lin64.Params { p: 0.9 }, inout q1)
+  lin64.reset(inout sl)
+  lin64.process(inout sl, lin64.Params { p: 0.4 }, inout q2)
+  let fl = lin64.render(lin64.Params { p: 0.4 }, 100, 48000.0)
+  for i in 0 ..< 100 {
+    assert q2[i].to_bits() == fl.out[i].to_bits()
+  }
+  assert fl.out[0] == 0.4 / 64.0
+}
+
+test "reset_if~ at 100 on cut_down16: the samples before it and the held output are gone (0 from 100 to 111), the tick of 112 is the next one (the phase is kept) and reads x[111], later ticks are untouched" {
+  let x = pat(148)
+  let p = cut16.render(x, 48000.0)
+  let o = cut16_r.render(x, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 112 {
+    assert o.out[i] == 0.0
+  }
+  for i in 112 ..< 148 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  assert o.out[112].to_bits() == 0x3FB99999
+}
+
+test "reset_if~ at 100 on avg_down16: the ring is cleared (0 from 100 to 111), the tick of 112 is the mean of the samples 100 to 111 only (the cleared ones count as 0, the sample 100 is real), later windows are whole" {
+  let x = pat(148)
+  let p = avg16.render(x, 48000.0)
+  let o = avg16_r.render(x, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 112 {
+    assert o.out[i] == 0.0
+  }
+  for i in 112 ..< 128 {
+    assert o.out[i].to_bits() == 0x3F399999
+  }
+  for i in 128 ..< 148 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+}
+
+test "reset_if~ at 100 on cut_down32: the samples before it and the held output are gone (0 from 100 to 127), the tick of 128 is the next one (the phase is kept) and reads x[127], later ticks are untouched" {
+  let x = pat(196)
+  let p = cut32.render(x, 48000.0)
+  let o = cut32_r.render(x, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 128 {
+    assert o.out[i] == 0.0
+  }
+  for i in 128 ..< 196 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  assert o.out[128].to_bits() == 0x3F733334
+}
+
+test "reset_if~ at 100 on avg_down32: the ring is cleared (0 from 100 to 127), the tick of 128 is the mean of the samples 100 to 127 only (the cleared ones count as 0, the sample 100 is real), later windows are whole" {
+  let x = pat(196)
+  let p = avg32.render(x, 48000.0)
+  let o = avg32_r.render(x, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 128 {
+    assert o.out[i] == 0.0
+  }
+  for i in 128 ..< 160 {
+    assert o.out[i].to_bits() == 0x3F44CCCD
+  }
+  for i in 160 ..< 196 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+}
+
+test "reset_if~ at 100 on cut_down64: the samples before it and the held output are gone (0 from 100 to 127), the tick of 128 is the next one (the phase is kept) and reads x[127], later ticks are untouched" {
+  let x = pat(260)
+  let p = cut64.render(x, 48000.0)
+  let o = cut64_r.render(x, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 128 {
+    assert o.out[i] == 0.0
+  }
+  for i in 128 ..< 260 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  assert o.out[128].to_bits() == 0x3F733334
+}
+
+test "reset_if~ at 100 on avg_down64: the ring is cleared (0 from 100 to 127), the tick of 128 is the mean of the samples 100 to 127 only (the cleared ones count as 0, the sample 100 is real), later windows are whole" {
+  let x = pat(260)
+  let p = avg64.render(x, 48000.0)
+  let o = avg64_r.render(x, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 128 {
+    assert o.out[i] == 0.0
+  }
+  for i in 128 ..< 192 {
+    assert o.out[i].to_bits() == 0x3EC4CCCD
+  }
+  for i in 192 ..< 260 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+}
+
+test "reset_if~ at 100 on lin_up16: the samples still to be read are cleared (0 from 100 to 111), a is 0 again at the tick of 112 (the ramp is w * b from 0), the phase is kept, then b" {
+  let p = lin16.render(lin16.Params { p: 0.5 }, 150, 48000.0)
+  let o = lin16_r.render(lin16_r.Params { p: 0.5 }, 150, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 112 {
+    assert o.out[i] == 0.0
+  }
+  for j in 0 ..< 16 {
+    assert o.out[112 + j].to_bits() == ((F32.from(j + 1) / 16.0) * 0.5).to_bits()
+  }
+  for i in 128 ..< 150 {
+    assert o.out[i] == 0.5
+  }
+}
+
+test "reset_if~ at 100 on lin_up32: the samples still to be read are cleared (0 from 100 to 127), a is 0 again at the tick of 128 (the ramp is w * b from 0), the phase is kept, then b" {
+  let p = lin32.render(lin32.Params { p: 0.5 }, 200, 48000.0)
+  let o = lin32_r.render(lin32_r.Params { p: 0.5 }, 200, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 128 {
+    assert o.out[i] == 0.0
+  }
+  for j in 0 ..< 32 {
+    assert o.out[128 + j].to_bits() == ((F32.from(j + 1) / 32.0) * 0.5).to_bits()
+  }
+  for i in 160 ..< 200 {
+    assert o.out[i] == 0.5
+  }
+}
+
+test "reset_if~ at 100 on lin_up64: the samples still to be read are cleared (0 from 100 to 127), a is 0 again at the tick of 128 (the ramp is w * b from 0), the phase is kept, then b" {
+  let p = lin64.render(lin64.Params { p: 0.5 }, 260, 48000.0)
+  let o = lin64_r.render(lin64_r.Params { p: 0.5 }, 260, 48000.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == p.out[i].to_bits()
+  }
+  for i in 100 ..< 128 {
+    assert o.out[i] == 0.0
+  }
+  for j in 0 ..< 64 {
+    assert o.out[128 + j].to_bits() == ((F32.from(j + 1) / 64.0) * 0.5).to_bits()
+  }
+  for i in 192 ..< 260 {
+    assert o.out[i] == 0.5
+  }
+}
+
+test "reset_if~ at 111, the last sample before the tick of 112: the output is 0 from 111, the sample 111 is a real one (only it is in the window of 112): cut_down16 gives x[111], avg_down16 gives x[111] / 16, the tick of 128 is whole" {
+  let x = pat(150)
+  let pc = cut16.render(x, 48000.0)
+  let pa = avg16.render(x, 48000.0)
+  let oc = cut16_r111.render(x, 48000.0)
+  let oa = avg16_r111.render(x, 48000.0)
+  for i in 0 ..< 111 {
+    assert oc.out[i].to_bits() == pc.out[i].to_bits()
+    assert oa.out[i].to_bits() == pa.out[i].to_bits()
+  }
+  assert oc.out[111] == 0.0
+  assert oa.out[111] == 0.0
+  for i in 112 ..< 128 {
+    assert oc.out[i].to_bits() == 0x3FB99999
+    assert oa.out[i].to_bits() == 0x3DB99999
+  }
+  for i in 128 ..< 150 {
+    assert oc.out[i].to_bits() == pc.out[i].to_bits()
+    assert oa.out[i].to_bits() == pa.out[i].to_bits()
+  }
+}
+
+// the calls: 40 samples with r = false, 10 with r = true, 50 with r = false (the slow tick 48 is inside the block of true)
+test "a block condition on cut_down16 and avg_down16 is a level read at the slow ticks: true for 40 .. 49 holds the tick of 48 only (0 from 48 to 63, the tick of 64 is whole); true for 32 .. 47 holds the tick of 32 (0 from 32 to 47)" {
+  let x = pat(100)
+  let pc = cut16.render(x, 48000.0)
+  let pa = avg16.render(x, 48000.0)
+  var oc: Buf[F32] = Buf.zeroed(100)
+  var oa: Buf[F32] = Buf.zeroed(100)
+  var sc = cut16_rb.init(48000.0)
+  var sa = avg16_rb.init(48000.0)
+  let lens: [U32; 3] = [40, 10, 50]
+  let flags: [Bool; 3] = [false, true, false]
+  var pos: U32 = 0
+  for b in 0 ..< 3 {
+    let xs = part(x, pos, lens[b])
+    var cb: Buf[F32] = Buf.zeroed(lens[b])
+    var ab: Buf[F32] = Buf.zeroed(lens[b])
+    cut16_rb.process(inout sc, cut16_rb.Params { r: flags[b] }, xs, inout cb)
+    avg16_rb.process(inout sa, avg16_rb.Params { r: flags[b] }, xs, inout ab)
+    store(inout oc, cb, pos, lens[b])
+    store(inout oa, ab, pos, lens[b])
+    pos = pos + lens[b]
+  }
+  for i in 0 ..< 100 {
+    if i >= 48 && i < 64 {
+      assert oc[i] == 0.0
+      assert oa[i] == 0.0
+    } else {
+      assert oc[i].to_bits() == pc.out[i].to_bits()
+      assert oa[i].to_bits() == pa.out[i].to_bits()
+    }
+  }
+  var sc2 = cut16_rb.init(48000.0)
+  var sa2 = avg16_rb.init(48000.0)
+  var oc2: Buf[F32] = Buf.zeroed(100)
+  var oa2: Buf[F32] = Buf.zeroed(100)
+  let lens2: [U32; 3] = [32, 16, 52]
+  pos = 0
+  for b in 0 ..< 3 {
+    let xs = part(x, pos, lens2[b])
+    var cb: Buf[F32] = Buf.zeroed(lens2[b])
+    var ab: Buf[F32] = Buf.zeroed(lens2[b])
+    cut16_rb.process(inout sc2, cut16_rb.Params { r: flags[b] }, xs, inout cb)
+    avg16_rb.process(inout sa2, avg16_rb.Params { r: flags[b] }, xs, inout ab)
+    store(inout oc2, cb, pos, lens2[b])
+    store(inout oa2, ab, pos, lens2[b])
+    pos = pos + lens2[b]
+  }
+  for i in 0 ..< 100 {
+    if i >= 32 && i < 48 {
+      assert oc2[i] == 0.0
+      assert oa2[i] == 0.0
+    } else {
+      assert oc2[i].to_bits() == pc.out[i].to_bits()
+      assert oa2[i].to_bits() == pa.out[i].to_bits()
+    }
+  }
+}
+
+test "a block condition on lin_up16 (a part with a sample output) is read at every sample: true for 34 .. 47 clears at every sample (0 there), the tick of 48 starts from a = 0, then b" {
+  let pl = lin16.render(lin16.Params { p: 0.5 }, 100, 48000.0)
+  var o: Buf[F32] = Buf.zeroed(100)
+  var st = lin16_rb.init(48000.0)
+  let lens: [U32; 3] = [34, 14, 52]
+  let flags: [Bool; 3] = [false, true, false]
+  var pos: U32 = 0
+  for b in 0 ..< 3 {
+    var ob: Buf[F32] = Buf.zeroed(lens[b])
+    lin16_rb.process(inout st, lin16_rb.Params { p: 0.5, r: flags[b] }, inout ob)
+    store(inout o, ob, pos, lens[b])
+    pos = pos + lens[b]
+  }
+  for i in 0 ..< 34 {
+    assert o[i].to_bits() == pl.out[i].to_bits()
+  }
+  for i in 34 ..< 48 {
+    assert o[i] == 0.0
+  }
+  for j in 0 ..< 16 {
+    assert o[48 + j].to_bits() == ((F32.from(j + 1) / 16.0) * 0.5).to_bits()
+  }
+  for i in 64 ..< 100 {
+    assert o[i] == 0.5
+  }
+}

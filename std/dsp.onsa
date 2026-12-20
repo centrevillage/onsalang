@@ -186,3 +186,154 @@ pub flow trig(e: Bool at event) -> Bool at sample {
   let n: U32 = prev~(^n) +% (if e { 1 } else { 0 })
   (n at sample) != prev~(n at sample)
 }
+
+priv rt fn lin_point(a: F32, b: F32, w: F32) -> F32 {
+  (1.0 - w) * a + w * b
+}
+
+priv flow cut_last16(x: F32 at (sample * 16)) -> F32 at sample {
+  x[15]
+}
+
+/// Takes the last of every 16 samples of a control signal: at the slow tick
+/// of sample c the output is the input at c - 1. The other samples are
+/// dropped, so nothing prevents aliasing. Before the first 16 samples, and
+/// after `reset` and `reset_if~`, missing samples count as 0.
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `cut_down16~(cut_down16~(x)).down~(16)` takes one of every 256 samples.
+pub flow cut_down16(x: F32 at sample) -> F32 at (sample / 16) {
+  cut_last16~(x).down~(16)
+}
+
+priv flow avg_mean16(x: F32 at (sample * 16)) -> F32 at sample {
+  sum(x) * (1.0 / 16.0)
+}
+
+/// Averages every 16 samples of a control signal: at the slow tick of
+/// sample c the output is the mean of the inputs from c - 16 through c - 1
+/// (centred 8.5 samples behind), computed as `sum(x) * (1.0 / 16.0)` with
+/// the sum taken from the earliest sample. The sum can overflow before the
+/// scaling. Averaging does not prevent aliasing. Before the first 16
+/// samples, and after `reset` and `reset_if~`, missing samples count as 0.
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `avg_down16~(avg_down16~(x)).down~(16)` averages 256 samples.
+pub flow avg_down16(x: F32 at sample) -> F32 at (sample / 16) {
+  avg_mean16~(x).down~(16)
+}
+
+priv flow lin_ramp16(b: F32 at sample) -> F32 at (sample * 16) {
+  let a = prev~(b)
+  par j in 0 ..< 16 { lin_point(a, b, F32.from(j + 1) / 16.0) }
+}
+
+/// Interpolates a control signal over 16 samples, from the previous slow
+/// value a to the current b: for j = 0 through 15, `w = (j + 1) / 16` and
+/// `y[j] = (1 - w) * a + w * b`, which stays finite even when `b - a` would
+/// overflow. The last sample gives b when a is finite.
+/// a is 0 at the first slow tick, and again after `reset` and `reset_if~`
+/// (the samples still to be read are cleared, and the output is 0 until the
+/// next slow tick).
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `lin_up16~(lin_up16~(x).down~(16))` interpolates over 256 samples.
+/// For smoothing without a rate change, use `smooth` or `line`.
+pub flow lin_up16(x: F32 at (sample / 16)) -> F32 at sample {
+  lin_ramp16~(x).down~(16)
+}
+
+priv flow cut_last32(x: F32 at (sample * 32)) -> F32 at sample {
+  x[31]
+}
+
+/// Takes the last of every 32 samples of a control signal: at the slow tick
+/// of sample c the output is the input at c - 1. The other samples are
+/// dropped, so nothing prevents aliasing. Before the first 32 samples, and
+/// after `reset` and `reset_if~`, missing samples count as 0.
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `cut_down32~(cut_down32~(x)).down~(32)` takes one of every 1024 samples.
+pub flow cut_down32(x: F32 at sample) -> F32 at (sample / 32) {
+  cut_last32~(x).down~(32)
+}
+
+priv flow avg_mean32(x: F32 at (sample * 32)) -> F32 at sample {
+  sum(x) * (1.0 / 32.0)
+}
+
+/// Averages every 32 samples of a control signal: at the slow tick of
+/// sample c the output is the mean of the inputs from c - 32 through c - 1
+/// (centred 16.5 samples behind), computed as `sum(x) * (1.0 / 32.0)` with
+/// the sum taken from the earliest sample. The sum can overflow before the
+/// scaling. Averaging does not prevent aliasing. Before the first 32
+/// samples, and after `reset` and `reset_if~`, missing samples count as 0.
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `avg_down32~(avg_down32~(x)).down~(32)` averages 1024 samples.
+pub flow avg_down32(x: F32 at sample) -> F32 at (sample / 32) {
+  avg_mean32~(x).down~(32)
+}
+
+priv flow lin_ramp32(b: F32 at sample) -> F32 at (sample * 32) {
+  let a = prev~(b)
+  par j in 0 ..< 32 { lin_point(a, b, F32.from(j + 1) / 32.0) }
+}
+
+/// Interpolates a control signal over 32 samples, from the previous slow
+/// value a to the current b: for j = 0 through 31, `w = (j + 1) / 32` and
+/// `y[j] = (1 - w) * a + w * b`, which stays finite even when `b - a` would
+/// overflow. The last sample gives b when a is finite.
+/// a is 0 at the first slow tick, and again after `reset` and `reset_if~`
+/// (the samples still to be read are cleared, and the output is 0 until the
+/// next slow tick).
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `lin_up32~(lin_up32~(x).down~(32))` interpolates over 1024 samples.
+/// For smoothing without a rate change, use `smooth` or `line`.
+pub flow lin_up32(x: F32 at (sample / 32)) -> F32 at sample {
+  lin_ramp32~(x).down~(32)
+}
+
+priv flow cut_last64(x: F32 at (sample * 64)) -> F32 at sample {
+  x[63]
+}
+
+/// Takes the last of every 64 samples of a control signal: at the slow tick
+/// of sample c the output is the input at c - 1. The other samples are
+/// dropped, so nothing prevents aliasing. Before the first 64 samples, and
+/// after `reset` and `reset_if~`, missing samples count as 0.
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `cut_down64~(cut_down64~(x)).down~(64)` takes one of every 4096 samples.
+pub flow cut_down64(x: F32 at sample) -> F32 at (sample / 64) {
+  cut_last64~(x).down~(64)
+}
+
+priv flow avg_mean64(x: F32 at (sample * 64)) -> F32 at sample {
+  sum(x) * (1.0 / 64.0)
+}
+
+/// Averages every 64 samples of a control signal: at the slow tick of
+/// sample c the output is the mean of the inputs from c - 64 through c - 1
+/// (centred 32.5 samples behind), computed as `sum(x) * (1.0 / 64.0)` with
+/// the sum taken from the earliest sample. The sum can overflow before the
+/// scaling. Averaging does not prevent aliasing. Before the first 64
+/// samples, and after `reset` and `reset_if~`, missing samples count as 0.
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `avg_down64~(avg_down64~(x)).down~(64)` averages 4096 samples.
+pub flow avg_down64(x: F32 at sample) -> F32 at (sample / 64) {
+  avg_mean64~(x).down~(64)
+}
+
+priv flow lin_ramp64(b: F32 at sample) -> F32 at (sample * 64) {
+  let a = prev~(b)
+  par j in 0 ..< 64 { lin_point(a, b, F32.from(j + 1) / 64.0) }
+}
+
+/// Interpolates a control signal over 64 samples, from the previous slow
+/// value a to the current b: for j = 0 through 63, `w = (j + 1) / 64` and
+/// `y[j] = (1 - w) * a + w * b`, which stays finite even when `b - a` would
+/// overflow. The last sample gives b when a is finite.
+/// a is 0 at the first slow tick, and again after `reset` and `reset_if~`
+/// (the samples still to be read are cleared, and the output is 0 until the
+/// next slow tick).
+/// Call without a rate modifier. Other ratios nest with `.down~`:
+/// `lin_up64~(lin_up64~(x).down~(64))` interpolates over 4096 samples.
+/// For smoothing without a rate change, use `smooth` or `line`.
+pub flow lin_up64(x: F32 at (sample / 64)) -> F32 at sample {
+  lin_ramp64~(x).down~(64)
+}

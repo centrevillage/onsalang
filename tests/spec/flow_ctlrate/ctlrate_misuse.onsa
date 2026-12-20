@@ -1,0 +1,227 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.4", "§11.5", "§11.6", "§11.9", "§11.10", "§3.3"]
+
+// M5-03 U5/t, S-577, S-1449 (the headings of std.dsp `cut_down16`/`32`/`64`, `avg_down16`/`32`/`64`: `(x: F32 at sample) -> F32 at (sample / N)`, and `lin_up16`/`32`/`64`: `(x: F32 at (sample / N)) -> F32 at sample`; the doc
+// of each: "Call without a rate modifier, and nest conversions for other ratios."): the wrong uses; one error per flow (a unit stops at its first error), the marker on the line of the error, the column is not asked.
+// The codes are those of the spec:
+//   E0811  a flow called without the `~` (2.6, 11.2), and a state in an arm of `if` or `match` (11.5);
+//   E0806  a state on the right of `&&` / `||` (11.5);
+//   E0815  the clock of an argument is not below the one of the input, which is read from the call and its chain (11.5, 11.9: "昇格の逆は無い"): a slow value for the fast input (`x: F32 at sample`) of `cut_down` / `avg_down`, a fast
+//          value or the value of another slow ratio for the slow input of `lin_up` (11.3: "周期の刻みのクロックの間は at が要り"), a modifier `.down~(N)` / `.up~(N)` that changes the rate of the part so that the argument is faster than the
+//          input (the std flows are written to be called without it, the nesting form `avg_down16~(avg_down16~(x)).down~(16)` has a slow argument), and a condition of `reset_if~` / `when~` faster than W = sample / N, the clock
+//          of the slow output of the receiver (11.10);
+//   E0412  the number of arguments is not the one of the heading (11.4: "the same E0412 as a function and a user flow");
+//   E0401  a type that is not the one of the heading (3.3: no implicit conversion): a F64, a Bool, an integer literal, an output declared F64;
+//   E0810  the generated `render`, `process`, `process_inplace` of a flow with a `sample / N` input or output (11.6, 11.9: "関数は使う所の E0810"); `init`, `reset` and `State` are generated (11.9).
+// The right forms stay accepted (no marker): the output `at sample` of a slow output, a slow output declared by the flow itself, a `block` value, a constant and a slow input declared `at (sample / N)` for the slow input of `lin_up`,
+// the chain, the nesting with a modifier on a slow argument, `when~` and `reset_if~` with a `block` condition (read at the slow ticks).
+
+use std.dsp.{cut_down16, cut_down32, cut_down64, avg_down16, avg_down32, avg_down64, lin_up16, lin_up32, lin_up64}
+
+// ---------------------------------------------------------------- the right forms
+
+pub flow ok_cut(x: F32 at sample) -> F32 at sample {
+  cut_down16~(x) at sample
+}
+
+pub flow ok_slow_output(x: F32 at sample) -> F32 at (sample / 32) {
+  avg_down32~(x)
+}
+
+pub flow ok_lin_block(p: F32 at block) -> F32 at sample {
+  lin_up64~(p)
+}
+
+pub flow ok_lin_constant() -> F32 at sample {
+  lin_up16~(1.0)
+}
+
+pub flow ok_lin_slow_input(s: F32 at (sample / 32)) -> F32 at sample {
+  lin_up32~(s)
+}
+
+pub flow ok_chain(x: F32 at sample) -> F32 at sample {
+  lin_up16~(avg_down16~(x))
+}
+
+pub flow ok_nesting(x: F32 at sample) -> F32 at sample {
+  cut_down16~(cut_down64~(x)).down~(64) at sample
+}
+
+pub flow ok_promoted(x: F32 at sample) -> F32 at sample {
+  lin_up16~(avg_down32~(x) at (sample / 16))
+}
+
+pub flow ok_when_block(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  cut_down32~(x).when~(c) at sample
+}
+
+pub flow ok_reset_if_block(x: F32 at sample, r: Bool at block) -> F32 at sample {
+  avg_down64~(x).reset_if~(r) at sample
+}
+
+pub flow ok_reset_if_sample_on_a_sample_output(p: F32 at block, r: Bool at sample) -> F32 at sample {
+  lin_up16~(p).reset_if~(r)
+}
+
+test "init, reset and State of a std flow with a slow port are generated" {
+  var s: cut_down16.State = cut_down16.init(48000.0)
+  cut_down16.reset(inout s)
+  var t: lin_up32.State = lin_up32.init(48000.0)
+  lin_up32.reset(inout t)
+  var u: avg_down64.State = avg_down64.init(48000.0)
+  avg_down64.reset(inout u)
+}
+
+// ---------------------------------------------------------------- the flow called without the ~ (E0811)
+
+pub flow cut_without_tilde(x: F32 at sample) -> F32 at sample {
+  cut_down16(x) at sample //~ E0811
+}
+
+pub flow avg_without_tilde(x: F32 at sample) -> F32 at sample {
+  avg_down32(x) at sample //~ E0811
+}
+
+pub flow lin_without_tilde(p: F32 at block) -> F32 at sample {
+  lin_up64(p) //~ E0811
+}
+
+pub flow cut_without_tilde_in_a_let(x: F32 at sample) -> F32 at sample {
+  let y = cut_down64(x) //~ E0811
+  y at sample
+}
+
+// ---------------------------------------------------------------- a state in an arm that is not always taken (E0811)
+
+pub flow cut_in_an_if_arm(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  if c { cut_down16~(x) at sample } else { x } //~ E0811
+}
+
+pub flow lin_in_an_else_arm(p: F32 at block, c: Bool at block) -> F32 at sample {
+  if c { 0.0 } else { lin_up16~(p) } //~ E0811
+}
+
+pub flow avg_in_a_match_arm(x: F32 at sample, n: U32 at block) -> F32 at sample {
+  match n {
+    0 => x,
+    _ => avg_down32~(x) at sample, //~ E0811
+  }
+}
+
+// ---------------------------------------------------------------- a state on the right of && and || (E0806)
+
+pub flow cut_on_the_right_of_and(x: F32 at sample, c: Bool at sample) -> Bool at sample {
+  c && (cut_down16~(x) at sample) > 0.5 //~ E0806
+}
+
+pub flow avg_on_the_right_of_or(x: F32 at sample, c: Bool at sample) -> Bool at sample {
+  c || (avg_down32~(x) at sample) > 0.5 //~ E0806
+}
+
+pub flow lin_on_the_right_of_and(p: F32 at block, c: Bool at sample) -> Bool at sample {
+  c && lin_up64~(p) > 0.5 //~ E0806
+}
+
+// ---------------------------------------------------------------- a slow value for the fast input, a fast one or another ratio for the slow input, a modifier (E0815)
+
+pub flow slow_to_the_fast_input_of_cut(x: F32 at sample) -> F32 at sample {
+  cut_down16~(cut_down16~(x)) at sample //~ E0815
+}
+
+pub flow slow_to_the_fast_input_of_avg(x: F32 at sample) -> F32 at sample {
+  avg_down16~(avg_down32~(x)) at sample //~ E0815
+}
+
+pub flow fast_to_the_slow_input_of_lin(x: F32 at sample) -> F32 at sample {
+  lin_up16~(x) //~ E0815
+}
+
+pub flow fast_expression_to_the_slow_input_of_lin(x: F32 at sample) -> F32 at sample {
+  lin_up32~(x * 0.5) //~ E0815
+}
+
+pub flow another_slow_ratio_to_the_slow_input_of_lin(x: F32 at sample) -> F32 at sample {
+  lin_up16~(cut_down32~(x)) //~ E0815
+}
+
+pub flow down_on_a_fast_argument(x: F32 at sample) -> F32 at sample {
+  avg_down16~(x).down~(2) at sample //~ E0815
+}
+
+pub flow down_on_a_slow_argument_of_lin(s: F32 at (sample / 16)) -> F32 at sample {
+  lin_up16~(s).down~(2) //~ E0815
+}
+
+pub flow up_on_a_slow_argument_of_lin(s: F32 at (sample / 16)) -> F32 at sample {
+  lin_up16~(s).up~(2) //~ E0815
+}
+
+pub flow reset_if_with_a_condition_faster_than_the_slow_output(x: F32 at sample, r: Bool at sample) -> F32 at sample {
+  cut_down16~(x).reset_if~(r) at sample //~ E0815
+}
+
+pub flow reset_if_of_avg_with_a_sample_condition(x: F32 at sample, r: Bool at sample) -> F32 at sample {
+  avg_down32~(x).reset_if~(r) at sample //~ E0815
+}
+
+pub flow when_with_a_condition_faster_than_the_slow_output(x: F32 at sample, c: Bool at sample) -> F32 at sample {
+  avg_down32~(x).when~(c) at sample //~ E0815
+}
+
+// ---------------------------------------------------------------- the number of arguments (E0412)
+
+pub flow cut_with_two_arguments(x: F32 at sample) -> F32 at sample {
+  cut_down16~(x, x) at sample //~ E0412
+}
+
+pub flow avg_without_an_argument() -> F32 at sample {
+  avg_down32~() at sample //~ E0412
+}
+
+pub flow lin_with_two_arguments(a: F32 at block, b: F32 at block) -> F32 at sample {
+  lin_up64~(a, b) //~ E0412
+}
+
+// ---------------------------------------------------------------- a type that is not the one of the heading (E0401)
+
+pub flow cut_of_a_f64(x: F64 at sample) -> F32 at sample {
+  cut_down16~(x) at sample //~ E0401
+}
+
+pub flow avg_of_a_bool(g: Bool at sample) -> F32 at sample {
+  avg_down16~(g) at sample //~ E0401
+}
+
+pub flow cut_of_an_integer_literal() -> F32 at sample {
+  cut_down32~(1) at sample //~ E0401
+}
+
+pub flow lin_of_a_f64(p: F64 at block) -> F32 at sample {
+  lin_up16~(p) //~ E0401
+}
+
+pub flow avg_declared_f64(x: F32 at sample) -> F64 at sample {
+  avg_down64~(x) at sample //~ E0401
+}
+
+// ---------------------------------------------------------------- the generated functions of a flow with a slow port (E0810 at the use)
+
+test "render of cut_down16 is not generated" {
+  let o = cut_down16.render(Buf.zeroed(64), 48000.0) //~ E0810
+}
+
+test "render of avg_down32 is not generated" {
+  let o = avg_down32.render(Buf.zeroed(64), 48000.0) //~ E0810
+}
+
+test "render of lin_up64 is not generated" {
+  let o = lin_up64.render(100, 48000.0) //~ E0810
+}
+
+test "process_inplace of cut_down64 is not generated" {
+  var s: cut_down64.State = cut_down64.init(48000.0)
+  var b: Buf[F32] = Buf.zeroed(64)
+  cut_down64.process_inplace(inout s, inout b) //~ E0810
+}

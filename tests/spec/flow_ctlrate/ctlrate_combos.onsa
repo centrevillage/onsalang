@@ -1,0 +1,350 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.10", "§11.5", "§11.3", "§13.4"]
+
+// M5-03 U5/t, S-577, S-1449 (the doc comments of std.dsp cut_down / avg_down / lin_up; spec 11.9 "集めて配る時点", 11.10 `when~`, 11.5 `par~`; the expectations are worked out from them only): the flows
+// in combination. "Call without a rate modifier, and nest conversions for other ratios."
+//   1. the chain `lin_up32~(ctl~(avg_down32~(x)))` of 11.9: the slow values of a part with no modifier come into the stage of the same ratio of the caller, at the position of the call, so `ctl` reads the new mean at the tick
+//      where it is made, and `lin_up32` reads the new value of `ctl` there (the first sample of the ramp already moves towards it). `ctl` is a flow of the user with a slow input and a slow output (11.9: "入出力の宣言に at (sample / N)
+//      を書ける"), with a state at the slow clock (`prev~` of a slow value is the one of the last tick, 11.4). The same chain for 16 and 64 is checked against the mean of the same input.
+//   2. other ratios by nesting: `avg_down16` of `avg_down16` run by `.down~(16)` (256), and `cut_down16` of a user `cut4` run by `.down~(4)` (64); the tick of the outer part is before the inner of the same position (11.9: "比の違う遅い刻みどうしは
+//      遅い方から並ぶ"; the inner of the same position is read by the outer one only at its next body sample), so the outer tick of the position c reads the inner values of the ticks up to c - 16 (c - 4), not the one made at c.
+//   3. a slower value promoted to a faster slow input: `lin_up16~(avg_down32~(x) at (sample / 16))` (11.3: `at` makes the value of the slower clock the one of the faster, held; the tick of 32 is before the one of 16).
+//   4. `par~`: the replicas have their own state (11.5).
+//   5. `when~`: 11.10: "x.when~(c): the receiver reads c at the ticks of W [the slow clock of its output, for cut_down and avg_down; sample for lin_up] and runs until the next tick if c is true, else it stops ... the sample of the
+//      receiver is the one of the running ticks ... the part holds the last output while it stops (0 if it never ran)"; so the window of a slow tick is the last N running samples: after a stop of the positions 32 .. 63 of a
+//      cut_down16, the tick of 64 (the 32nd running sample) reads the running samples 16 .. 31, that is x[31] (not x[63]), the tick of 80 reads x[79] (11.10: "集める窓は格子に揃い、遅れは N のまま").
+// Each case calls `render` or `process`, run by `onsa test --backends all` on C as well (13.4).
+
+use std.dsp.{cut_down16, cut_down32, cut_down64, avg_down16, avg_down32, avg_down64, lin_up16, lin_up32, lin_up64}
+
+flow cut16(x: F32 at sample) -> F32 at sample {
+  cut_down16~(x) at sample
+}
+
+flow avg16(x: F32 at sample) -> F32 at sample {
+  avg_down16~(x) at sample
+}
+
+flow avg32(x: F32 at sample) -> F32 at sample {
+  avg_down32~(x) at sample
+}
+
+flow avg64(x: F32 at sample) -> F32 at sample {
+  avg_down64~(x) at sample
+}
+
+flow lin16(p: F32 at block) -> F32 at sample {
+  lin_up16~(p)
+}
+
+// a state at the slow clock: the sum of the new value and the one of the tick before
+flow ctl(a: F32 at (sample / 32)) -> F32 at (sample / 32) {
+  a + prev~(a)
+}
+
+flow chain32(x: F32 at sample) -> F32 at sample {
+  lin_up32~(ctl~(avg_down32~(x)))
+}
+
+flow chain16(x: F32 at sample) -> F32 at sample {
+  lin_up16~(avg_down16~(x))
+}
+
+flow chain64(x: F32 at sample) -> F32 at sample {
+  lin_up64~(avg_down64~(x))
+}
+
+flow avg256(x: F32 at sample) -> F32 at sample {
+  avg_down16~(avg_down16~(x)).down~(16) at sample
+}
+
+priv flow last4(x: F32 at (sample * 4)) -> F32 at sample {
+  x[3]
+}
+
+flow cut4(x: F32 at sample) -> F32 at (sample / 4) {
+  last4~(x).down~(4)
+}
+
+flow cut64_by_nesting(x: F32 at sample) -> F32 at sample {
+  cut_down16~(cut4~(x)).down~(4) at sample
+}
+
+flow mixed(x: F32 at sample) -> F32 at sample {
+  lin_up16~(avg_down32~(x) at (sample / 16))
+}
+
+flow two_avg(x: F32 at sample) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    avg_down16~(x * F32.from(i + 1)) at sample
+  }
+}
+
+flow two_lin(p: F32 at block) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    lin_up16~(p * F32.from(i + 1))
+  }
+}
+
+flow cut16_w(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  cut_down16~(x).when~(c) at sample
+}
+
+flow avg16_w(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  avg_down16~(x).when~(c) at sample
+}
+
+flow lin16_w(p: F32 at block, c: Bool at block) -> F32 at sample {
+  lin_up16~(p).when~(c)
+}
+
+fn pat(n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.from((i * 5 + 3) % 17) * 0.1 + 0.05
+  }
+  b
+}
+
+fn ramp(n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.from(i)
+  }
+  b
+}
+
+fn part(x: Span[F32], from: U32, n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = x[from + i]
+  }
+  b
+}
+
+fn store(inout all: Buf[F32], p: Span[F32], start: U32, n: U32) {
+  for i in 0 ..< n {
+    all[start + i] = p[i]
+  }
+}
+
+// the mean of the doc over x[from .. from + n - 1]
+fn win_avg(x: Span[F32], from: U32, n: U32) -> F32 {
+  var s: F32 = x[from]
+  for k in 1 ..< n {
+    s = s + x[from + k]
+  }
+  s * (1.0 / F32.from(n))
+}
+
+// the line of the doc from a to b at the sample j of n
+fn line_at(a: F32, b: F32, j: U32, n: U32) -> F32 {
+  let w = F32.from(j + 1) / F32.from(n)
+  ((1.0 - w) * a) + (w * b)
+}
+
+const V: [F32; 5] = [0.5, 1.0, 2.0, 4.0, 4.0]
+const CTL: [F32; 5] = [0.0, 0.5, 1.5, 3.0, 6.0]
+const B16: [F32; 8] = [0.0, 0.0, 15.5, 15.5, 47.5, 47.5, 79.5, 79.5]
+
+test "lin_up32~(ctl~(avg_down32~(x))): ctl reads the mean made at the same tick (the means of the windows 0.5, 1, 2, 4, 4 are 0, 0.5, 1, 2, 4; ctl adds the one of the tick before: 0, 0.5, 1.5, 3, 6) and the line goes from the last ctl to the new one" {
+  var x: Buf[F32] = Buf.zeroed(160)
+  for i in 0 ..< 160 {
+    x[i] = V[i / 32]
+  }
+  let o = chain32.render(x, 48000.0)
+  for i in 0 ..< 160 {
+    let k = i / 32
+    var a: F32 = 0.0
+    if k > 0 {
+      a = CTL[k - 1]
+    }
+    assert o.out[i].to_bits() == line_at(a, CTL[k], i % 32, 32).to_bits()
+  }
+  assert o.out[0] == 0.0
+  assert o.out[63] == 0.5
+  assert o.out[95] == 1.5
+  assert o.out[159] == 6.0
+}
+
+test "lin_up16~(avg_down16~(x)) and lin_up64~(avg_down64~(x)): at the tick of c the line goes from the mean of the tick before to the one made at c, bit for bit" {
+  let x = pat(300)
+  let a16 = avg16.render(x, 48000.0)
+  let c16 = chain16.render(x, 48000.0)
+  for i in 0 ..< 300 {
+    let c = i - (i % 16)
+    var a: F32 = 0.0
+    if c > 0 {
+      a = a16.out[c - 16]
+    }
+    assert c16.out[i].to_bits() == line_at(a, a16.out[c], i % 16, 16).to_bits()
+  }
+  let a64 = avg64.render(x, 48000.0)
+  let c64 = chain64.render(x, 48000.0)
+  for i in 0 ..< 300 {
+    let c = i - (i % 64)
+    var a: F32 = 0.0
+    if c > 0 {
+      a = a64.out[c - 64]
+    }
+    assert c64.out[i].to_bits() == line_at(a, a64.out[c], i % 64, 64).to_bits()
+  }
+}
+
+test "avg_down16 of avg_down16 run by .down~(16) is a ratio of 256: the tick of 256 m is the mean of the 16 inner values of the ticks 256 (m - 1) .. 256 m - 16, each the mean of 16 inputs (the ramp x[i] = i: 0, 112.03125, 367.5)" {
+  let o = avg256.render(ramp(600), 48000.0)
+  for i in 0 ..< 256 {
+    assert o.out[i] == 0.0
+  }
+  for i in 256 ..< 512 {
+    assert o.out[i] == 112.03125
+  }
+  for i in 512 ..< 600 {
+    assert o.out[i] == 367.5
+  }
+}
+
+test "cut_down16 of a user cut4 run by .down~(4) is a ratio of 64: the tick of 64 m reads the sample 64 m - 5 (the last of the last, with the inner tick of the same position not yet read)" {
+  var x: Buf[F32] = Buf.zeroed(200)
+  for i in 0 ..< 200 {
+    x[i] = F32.from(i) + 1.0
+  }
+  let o = cut64_by_nesting.render(x, 48000.0)
+  for i in 0 ..< 64 {
+    assert o.out[i] == 0.0
+  }
+  for i in 64 ..< 128 {
+    assert o.out[i] == 60.0
+  }
+  for i in 128 ..< 192 {
+    assert o.out[i] == 124.0
+  }
+  for i in 192 ..< 200 {
+    assert o.out[i] == 188.0
+  }
+}
+
+test "lin_up16 of a slower value promoted by at (sample / 16): the ticks of 16 read the mean of avg_down32 held (0, 0, 15.5, 15.5, 47.5, ... on the ramp x[i] = i, the mean of 32 inputs is c - 16.5), the tick of 32 reads the one made at 32" {
+  let o = mixed.render(ramp(128), 48000.0)
+  for i in 0 ..< 128 {
+    let k = i / 16
+    var a: F32 = 0.0
+    if k > 0 {
+      a = B16[k - 1]
+    }
+    assert o.out[i].to_bits() == line_at(a, B16[k], i % 16, 16).to_bits()
+  }
+  assert o.out[47] == 15.5
+  assert o.out[79] == 47.5
+}
+
+test "par~ of avg_down16 and of lin_up16: each replica has its own state (the second, with twice the input, gives twice the output to the bit; the first is the single flow)" {
+  let x = pat(200)
+  let one = avg16.render(x, 48000.0)
+  let two = two_avg.render(x, 48000.0)
+  for i in 0 ..< 200 {
+    assert two.out[0][i].to_bits() == one.out[i].to_bits()
+    assert two.out[1][i] == 2.0 * two.out[0][i]
+  }
+  let l1 = lin16.render(lin16.Params { p: 0.7 }, 100, 48000.0)
+  let l2 = two_lin.render(two_lin.Params { p: 0.7 }, 100, 48000.0)
+  for i in 0 ..< 100 {
+    assert l2.out[0][i].to_bits() == l1.out[i].to_bits()
+    assert l2.out[1][i] == 2.0 * l2.out[0][i]
+  }
+}
+
+test "when~ always true is the part itself, to the bit (cut_down16, avg_down16, lin_up16)" {
+  let x = pat(120)
+  let pc = cut16.render(x, 48000.0)
+  let pa = avg16.render(x, 48000.0)
+  let pl = lin16.render(lin16.Params { p: 0.7 }, 120, 48000.0)
+  let oc = cut16_w.render(cut16_w.Params { c: true }, x, 48000.0)
+  let oa = avg16_w.render(avg16_w.Params { c: true }, x, 48000.0)
+  let ol = lin16_w.render(lin16_w.Params { p: 0.7, c: true }, 120, 48000.0)
+  for i in 0 ..< 120 {
+    assert oc.out[i].to_bits() == pc.out[i].to_bits()
+    assert oa.out[i].to_bits() == pa.out[i].to_bits()
+    assert ol.out[i].to_bits() == pl.out[i].to_bits()
+  }
+}
+
+test "when~ false from the start: the part never ran, the output is 0 (T.default())" {
+  let x = pat(100)
+  let oc = cut16_w.render(cut16_w.Params { c: false }, x, 48000.0)
+  let oa = avg16_w.render(avg16_w.Params { c: false }, x, 48000.0)
+  let ol = lin16_w.render(lin16_w.Params { p: 0.7, c: false }, 100, 48000.0)
+  for i in 0 ..< 100 {
+    assert oc.out[i] == 0.0
+    assert oa.out[i] == 0.0
+    assert ol.out[i] == 0.0
+  }
+}
+
+test "when~ stops cut_down16 and avg_down16 for 32 .. 63 (the condition is read at the ticks 0, 16, ...): the output is held (the tick of 16) to 63, the tick of 64 reads the running samples 16 .. 31 and the tick of 80 the running samples 64 .. 79" {
+  let x = pat(160)
+  let pc = cut16.render(x, 48000.0)
+  let pa = avg16.render(x, 48000.0)
+  var oc: Buf[F32] = Buf.zeroed(160)
+  var oa: Buf[F32] = Buf.zeroed(160)
+  var sc = cut16_w.init(48000.0)
+  var sa = avg16_w.init(48000.0)
+  let lens: [U32; 3] = [32, 32, 96]
+  let flags: [Bool; 3] = [true, false, true]
+  var pos: U32 = 0
+  for b in 0 ..< 3 {
+    let xs = part(x, pos, lens[b])
+    var cb: Buf[F32] = Buf.zeroed(lens[b])
+    var ab: Buf[F32] = Buf.zeroed(lens[b])
+    cut16_w.process(inout sc, cut16_w.Params { c: flags[b] }, xs, inout cb)
+    avg16_w.process(inout sa, avg16_w.Params { c: flags[b] }, xs, inout ab)
+    store(inout oc, cb, pos, lens[b])
+    store(inout oa, ab, pos, lens[b])
+    pos = pos + lens[b]
+  }
+  for i in 0 ..< 32 {
+    assert oc[i].to_bits() == pc.out[i].to_bits()
+    assert oa[i].to_bits() == pa.out[i].to_bits()
+  }
+  for i in 32 ..< 64 {
+    assert oc[i].to_bits() == x[15].to_bits()
+    assert oa[i].to_bits() == win_avg(x, 0, 16).to_bits()
+  }
+  for i in 64 ..< 80 {
+    assert oc[i].to_bits() == x[31].to_bits()
+    assert oa[i].to_bits() == win_avg(x, 16, 16).to_bits()
+  }
+  for i in 80 ..< 160 {
+    let c = i - (i % 16)
+    assert oc[i].to_bits() == x[c - 1].to_bits()
+    assert oa[i].to_bits() == win_avg(x, c - 16, 16).to_bits()
+  }
+}
+
+test "when~ stops lin_up16 for 5 .. 8 (the condition is read at every sample): the output is held for 4 samples, the ramp goes on from where it stopped, 4 samples late" {
+  var o: Buf[F32] = Buf.zeroed(60)
+  var st = lin16_w.init(48000.0)
+  let lens: [U32; 3] = [5, 4, 51]
+  let flags: [Bool; 3] = [true, false, true]
+  var pos: U32 = 0
+  for b in 0 ..< 3 {
+    var ob: Buf[F32] = Buf.zeroed(lens[b])
+    lin16_w.process(inout st, lin16_w.Params { p: 0.5, c: flags[b] }, inout ob)
+    store(inout o, ob, pos, lens[b])
+    pos = pos + lens[b]
+  }
+  for i in 0 ..< 5 {
+    assert o[i].to_bits() == ((F32.from(i + 1) / 16.0) * 0.5).to_bits()
+  }
+  for i in 5 ..< 9 {
+    assert o[i].to_bits() == o[4].to_bits()
+  }
+  for i in 9 ..< 20 {
+    assert o[i].to_bits() == ((F32.from(i - 3) / 16.0) * 0.5).to_bits()
+  }
+  for i in 20 ..< 60 {
+    assert o[i] == 0.5
+  }
+}
