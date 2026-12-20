@@ -6,7 +6,7 @@
 // W5-14 S1/t: the places where a conversion function is called, in the positions of an expected type and the
 // others: the initializer of a `const` (6.6, the compile-time evaluation runs it), an operand of `?` and the two
 // branches of an `if` and the arms of a `match` (the type of the position is known), a binding with a type, a
-// struct field, a nested call, an operand, a loop, a closure that `array.from_fn` runs (4.7: `F32.round_from(i)`
+// struct field, a nested call, an operand, a loop, a closure that `array.from_fn` runs (4.7: `F32.from(i)`
 // with `i: U32`), an `rt` function (10: the conversions are `rt`), and a member of a user `impl`. Every value is
 // worked out by hand.
 
@@ -16,11 +16,11 @@ const TIE: F64 = 16777217.0
 const LOUD: F32 = 300.5
 const NEG: F64 = -2.9
 const TWO_HUNDRED: I32 = 200
-const ROUNDED: F32 = F32.round_from(TIE)
-const SATURATED: I8 = I8.trunc_sat_from(LOUD)
-const CUT: I32 = I32.trunc_from(NEG)
-const FITS: Option[U8] = U8.narrow_from(TWO_HUNDRED)
-const MISSES: Option[I8] = I8.narrow_from(TWO_HUNDRED)
+const ROUNDED: F32 = F32.from(TIE)
+const SATURATED: I8 = I8.trunc_sat(LOUD)
+const CUT: I32 = I32.trunc(NEG)
+const FITS: Option[U8] = U8.narrow(TWO_HUNDRED)
+const MISSES: Option[I8] = I8.narrow(TWO_HUNDRED)
 
 test "a const initializer calls the conversions" {
   assert ROUNDED == 16777216.0
@@ -31,13 +31,13 @@ test "a const initializer calls the conversions" {
 }
 
 fn halve(x: I32) -> Option[U8] {
-  let v = U8.narrow_from(x)?
+  let v = U8.narrow(x)?
   Some(v / 2)
 }
 
 fn pick(c: Bool, x: I32) -> Option[I8] {
   if c {
-    I8.narrow_from(x)
+    I8.narrow(x)
   } else {
     None
   }
@@ -47,13 +47,13 @@ fn other_branch(c: Bool, x: I32) -> Option[I8] {
   if c {
     None
   } else {
-    I8.narrow_from(x)
+    I8.narrow(x)
   }
 }
 
 fn blend(c: Bool, k: I32) -> F32 {
   let y: F32 = if c {
-    F32.round_from(k)
+    F32.from(k)
   } else {
     0.5
   }
@@ -62,13 +62,13 @@ fn blend(c: Bool, k: I32) -> F32 {
 
 fn arm(o: Option[I64]) -> F32 {
   match o {
-    Some(v) => F32.round_from(v),
+    Some(v) => F32.from(v),
     None => 0.0,
   }
 }
 
 fn typed(x: I32) -> Option[I8] {
-  let o: Option[I8] = I8.narrow_from(x)
+  let o: Option[I8] = I8.narrow(x)
   o
 }
 
@@ -96,21 +96,21 @@ pub struct Level {
 }
 
 fn make(n: I32, g: F64, w: I64) -> Level {
-  Level { gain: F32.round_from(n), steps: I8.trunc_sat_from(g), wide: w }
+  Level { gain: F32.from(n), steps: I8.trunc_sat(g), wide: w }
 }
 
 fn chain(n: I32) -> U8 {
-  U8.trunc_sat_from(F32.round_from(n))
+  U8.trunc_sat(F32.from(n))
 }
 
 fn mixed(n: I32, m: I64) -> F32 {
-  F32.round_from(n) * 0.5 + F32.round_from(m)
+  F32.from(n) * 0.5 + F32.from(m)
 }
 
 fn total(count: U32) -> F32 {
   var acc: F32 = 0.0
   for i in 0 ..< count {
-    acc = acc + F32.round_from(i)
+    acc = acc + F32.from(i)
   }
   acc
 }
@@ -127,34 +127,34 @@ test "a struct field, a nested call, an operand and a loop call the conversions"
 }
 
 test "a closure that array.from_fn runs calls the conversions" {
-  let xs: [F32; 4] = array.from_fn(fn(i) { F32.round_from(i) * 0.5 })
+  let xs: [F32; 4] = array.from_fn(fn(i) { F32.from(i) * 0.5 })
   assert xs[0] == 0.0
   assert xs[1] == 0.5
   assert xs[2] == 1.0
   assert xs[3] == 1.5
   let k: F32 = 3.0
-  let ys: [F32; 3] = array.from_fn(fn(i) { k * F32.round_from(i) })
+  let ys: [F32; 3] = array.from_fn(fn(i) { k * F32.from(i) })
   assert ys[2] == 6.0
 }
 
 pub rt fn quantize(x: F32) -> I32 {
-  I32.trunc_sat_from(x)
+  I32.trunc_sat(x)
 }
 
 pub rt fn small(x: I32) -> Option[U8] {
-  U8.narrow_from(x)
+  U8.narrow(x)
 }
 
 pub rt fn exact(x: F64) -> I32 {
-  I32.trunc_from(x)
+  I32.trunc(x)
 }
 
 pub rt fn back(x: F32) -> F32 {
-  F32.round_from(quantize(x))
+  F32.from(quantize(x))
 }
 
 pub rt fn wide(n: I64) -> F64 {
-  F64.round_from(n)
+  F64.from(n)
 }
 
 test "an rt function calls every kind of conversion" {
@@ -168,22 +168,22 @@ test "an rt function calls every kind of conversion" {
   assert wide(9007199254740993) == 9007199254740992.0
 }
 
-test "trunc_from in an rt function panics out of the range" {
-  let v = exact(2147483648.0) //~ PANIC "trunc_from in an rt function panics out of the range"
+test "trunc in an rt function panics out of the range" {
+  let v = exact(2147483648.0) //~ PANIC "trunc in an rt function panics out of the range"
   assert v == 0
 }
 
 impl Level {
   pub fn bits(self) -> U32 {
-    U32.trunc_sat_from(self.gain)
+    U32.trunc_sat(self.gain)
   }
 
   pub fn fits_i32(self) -> Option[I32] {
-    I32.narrow_from(self.wide)
+    I32.narrow(self.wide)
   }
 
   pub fn wide_f64(self) -> F64 {
-    F64.round_from(self.wide)
+    F64.from(self.wide)
   }
 }
 

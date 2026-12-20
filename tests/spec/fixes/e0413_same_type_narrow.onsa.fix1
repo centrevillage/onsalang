@@ -3,7 +3,7 @@
 // spec = ["§3.3", "§4.7", "§18.1"]
 // fixes = 1
 
-// E0413 for a call of `narrow_from` to the same type (§3.3, the supplement of S-231): `I32.narrow_from(n)` of an
+// E0413 for a call of `narrow` to the same type (§3.3, the supplement of S-231): `I32.narrow(n)` of an
 // `I32`. The call has an `Option` as its result, so the candidate follows the expected type (§4.7), with the call
 // removed: the argument alone, `n`, where `I32` is expected, and `Some(n)` where `Option[I32]` is expected. An alias
 // resolves before the types are compared. The positions that give no expected type have no candidate

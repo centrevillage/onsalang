@@ -226,7 +226,7 @@ const ASSERT_EFFECTFUL: U32 = {
 const BUF_TO_ARRAY: [F32; 4] = {
   var b: Buf[F32] = Buf.zeroed(4)
   for i in 0 ..< 4 {
-    b[i] = F32.round_from(i) * 2.0
+    b[i] = F32.from(i) * 2.0
   }
   [b[0], b[1], b[2], b[3]]
 }

@@ -162,19 +162,19 @@
 // I64 to F32 conversion that rounds once.
 
 fn to_f32[T: Num](x: T) -> F32 {
-  F32.round_from(x)
+  F32.from(x)
 }
 
 fn to_f64[T: Num](x: T) -> F64 {
-  F64.round_from(x)
+  F64.from(x)
 }
 
 fn to_u32[T: Float](x: T) -> U32 {
-  U32.trunc_from(x)
+  U32.trunc(x)
 }
 
 fn to_i8_sat[T: Float](x: T) -> I8 {
-  I8.trunc_sat_from(x)
+  I8.trunc_sat(x)
 }
 
 @export
@@ -239,7 +239,7 @@ pub fn f64_cut_sat(x: F64) -> I8 {
 
 @export
 pub fn narrow_or_neg(n: I32) -> I32 {
-  match U8.narrow_from(n) {
+  match U8.narrow(n) {
     Some(v) => v as I32,
     None => -1,
   }
@@ -271,7 +271,7 @@ test "F32 to F32, F64 to F32, I32 to F32 and I64 to F32 round to the nearest eve
   assert i64_to_f32(1099511693312) == 1099511627776.0
 }
 
-test "trunc_from of a type parameter cuts toward zero" {
+test "trunc of a type parameter cuts toward zero" {
   assert f32_cut(2.5) == 2
   assert f32_cut(-0.5) == 0
   assert f32_cut(4294967040.0) == 4294967040
@@ -279,17 +279,17 @@ test "trunc_from of a type parameter cuts toward zero" {
   assert f64_cut(-0.9) == 0
 }
 
-test "trunc_from of a type parameter panics out of the range" {
-  let n = f32_cut(4294967296.0) //~ PANIC "trunc_from of a type parameter panics out of the range"
+test "trunc of a type parameter panics out of the range" {
+  let n = f32_cut(4294967296.0) //~ PANIC "trunc of a type parameter panics out of the range"
   assert n == 0
 }
 
-test "trunc_from of a type parameter panics below zero" {
-  let n = f64_cut(-1.0) //~ PANIC "trunc_from of a type parameter panics below zero"
+test "trunc of a type parameter panics below zero" {
+  let n = f64_cut(-1.0) //~ PANIC "trunc of a type parameter panics below zero"
   assert n == 0
 }
 
-test "trunc_sat_from of a type parameter clamps" {
+test "trunc_sat of a type parameter clamps" {
   assert f32_cut_sat(300.5) == 127
   assert f32_cut_sat(-300.5) == -128
   assert f32_cut_sat(2.5) == 2
@@ -299,7 +299,7 @@ test "trunc_sat_from of a type parameter clamps" {
   assert f64_cut_sat(-2.9) == -2
 }
 
-test "narrow_from gives an Option that a match turns into a number" {
+test "narrow gives an Option that a match turns into a number" {
   assert narrow_or_neg(200) == 200
   assert narrow_or_neg(255) == 255
   assert narrow_or_neg(256) == -1

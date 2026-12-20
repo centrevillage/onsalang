@@ -134,7 +134,7 @@ const MORE: [(bool, &str); 22] = [
     ),
     (
         true,
-        "pub fn {N}() -> F32 {\n  var xs = [1.0, 2.0, 3.0, 4.0]\n  var n: U32 = 0\n  while apply2(fn(i: U32) -> F32 { xs[i] }, bump(inout xs)) > 1.0 { n = n + 1 }\n  F32.round_from(n)\n}",
+        "pub fn {N}() -> F32 {\n  var xs = [1.0, 2.0, 3.0, 4.0]\n  var n: U32 = 0\n  while apply2(fn(i: U32) -> F32 { xs[i] }, bump(inout xs)) > 1.0 { n = n + 1 }\n  F32.from(n)\n}",
     ),
     (
         true,

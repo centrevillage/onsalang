@@ -257,7 +257,7 @@ fn a_part_of_a_tick_that_reads_a_name_below_is_kept_until_the_next_tick_and_goes
 
 #[test]
 fn each_replica_of_a_par_has_the_field_of_its_own_for_the_part_that_reads_a_name_below() {
-    // S-1244, S-1140: `k = p + 1` = 3 (p = 2) is of `block`; the parts `^k * round_from(i)` are 0 and 3 (replica 0, 1), each made at the end of `block` and kept by its replica. The delay of replica 1 gives x * 3 a sample late
+    // S-1244, S-1140: `k = p + 1` = 3 (p = 2) is of `block`; the parts `^k * from(i)` are 0 and 3 (replica 0, 1), each made at the end of `block` and kept by its replica. The delay of replica 1 gives x * 3 a sample late
     // (x = 1 2 3 4: 0 3 6 9), the one of replica 0 gives 0.
     let src = "flow f(x: U32 at sample, p: U32 at block) -> U32 at sample {\n  let qs = par~ i in 0 ..< 2 { prev~(x * (^k * i)) }\n  let k = p + 1\n  qs[0] + qs[1]\n}";
     let got = with_flow(&format!("{KIDS}{src}"), "f", move |view, def| {

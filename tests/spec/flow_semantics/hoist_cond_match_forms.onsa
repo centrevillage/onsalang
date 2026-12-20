@@ -16,7 +16,7 @@ pub struct Wrap {
 
 pub flow guard(x: F32 at sample, o: Option[I32] at block, d: I32 at block) -> F32 at sample {
   match o {
-    Some(v) if F32.round_from(100 / d) > F32.round_from(v) => x * 2.0,
+    Some(v) if F32.from(100 / d) > F32.from(v) => x * 2.0,
     Some(_) => x,
     None => 0.0,
   }
@@ -25,13 +25,13 @@ pub flow guard(x: F32 at sample, o: Option[I32] at block, d: I32 at block) -> F3
 pub flow literal(x: F32 at sample, m: I32 at block) -> F32 at sample {
   match m {
     0 => x,
-    _ => x * F32.round_from(100 / (m - 1)),
+    _ => x * F32.from(100 / (m - 1)),
   }
 }
 
 pub flow copy_struct_object(x: F32 at sample, d: I32 at block) -> F32 at sample {
   match (Wrap { a: d }) {
-    Wrap { a: k } => x * F32.round_from(100 / (k - 1)),
+    Wrap { a: k } => x * F32.from(100 / (k - 1)),
   }
 }
 

@@ -78,21 +78,21 @@ pub flow vdelay_past_the_limit_of_f32(x: F32 at sample, d: F32 at sample) -> F32
 
 pub flow par_empty_by_a_function(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< ZERO_C { //~ E0808
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
 
 pub flow par_tilde_reversed_by_functions(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in THREE_C ..< ONE_C { //~ E0808
-    prev~(x * F32.round_from(i))
+    prev~(x * F32.from(i))
   }
   ys[0]
 }
 
 pub flow par_closed_reversed_by_functions(x: F32 at sample) -> F32 at sample {
   let ys = par i in THREE_C ..= ONE_C { //~ E0808
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
@@ -141,7 +141,7 @@ pub flow fine(x: F32 at sample, d: F32 at sample, p: F32 at block) -> F32 at sam
   let a = delay~(x, THREE_C)
   let b = vdelay~(x, d, THREE_C, 0.5)
   let ys = par i in ONE_C ..< THREE_C {
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   let c = lp~(p).down~(THREE_C + 1) at sample
   let e = p at (sample / (THREE_C + 1))

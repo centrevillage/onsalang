@@ -51,7 +51,7 @@ pub flow a_state_in_one_arm_only(k: U32 at sample) -> F32 at sample {
 pub flow a_plain_if_in_an_arm(d: I32 at sample) -> F32 at sample {
   match~ d {
     0 => acc~(1.0),
-    _ => if d != 0 { F32.round_from(100 / d) } else { 0.0 },
+    _ => if d != 0 { F32.from(100 / d) } else { 0.0 },
   }
 }
 
@@ -128,7 +128,7 @@ pub flow a_match_tilde_in_a_par(k: U32 at sample) -> [F32; 2] at sample {
 pub flow the_arm_reads_the_index_of_the_replica(k: U32 at sample) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
     match~ k {
-      0 => acc~(F32.round_from(i) + 1.0),
+      0 => acc~(F32.from(i) + 1.0),
       _ => 0.0,
     }
   }

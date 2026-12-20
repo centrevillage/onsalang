@@ -13,25 +13,25 @@ type Tiny = I8
 type Same = Sm
 
 pub fn alias_target(y: F32) -> F64 {
-  Sm.round_from(y) //~ E0413
+  Sm.from(y) //~ E0413
 }
 
 pub fn alias_source(n: Idx) -> Option[I64] {
-  I64.narrow_from(n) //~ E0413
+  I64.narrow(n) //~ E0413
 }
 
 pub fn alias_both(n: Idx) -> Option[Wide] {
-  Wide.narrow_from(n) //~ E0413
+  Wide.narrow(n) //~ E0413
 }
 
 pub fn alias_same_type(y: Sm) -> F64 {
-  F64.round_from(y) //~ E0413
+  F64.from(y) //~ E0413
 }
 
 pub fn alias_of_an_alias(y: Same) -> Sm {
-  Same.round_from(y) //~ E0413
+  Same.from(y) //~ E0413
 }
 
 pub fn alias_small_source(n: Tiny) -> F32 {
-  F32.round_from(n) //~ E0413
+  F32.from(n) //~ E0413
 }

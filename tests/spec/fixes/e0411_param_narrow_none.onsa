@@ -4,8 +4,8 @@
 // fixes = 0
 
 // E0411 of an integer `as` that is a narrowing or may be one, where an end is a type parameter with the bound `Int` (§3.3:
-// "整数の縮小は…修正候補を出さず、note で `narrow_from` の形を示す"; "型パラメータへの `as` と型パラメータからの `as` も、
-// 境界が与える関連関数で同じに選ぶ"). `narrow_from` returns an `Option` and not the value, which is not what `as` of Rust and
+// "整数の縮小は…修正候補を出さず、note で `narrow` の形を示す"; "型パラメータへの `as` と型パラメータからの `as` も、
+// 境界が与える関連関数で同じに選ぶ"). `narrow` returns an `Option` and not the value, which is not what `as` of Rust and
 // C means (the low bits), so no candidate is offered (`fixes = 0`). The width of the parameter is not known in the
 // definition, so every integer pair with a parameter is read as a possible narrowing. The note is not asked here. One
 // error in each function (P-01). The last functions are fine.
@@ -48,9 +48,9 @@ pub fn between_parameters[T: Int, U: Int](x: T) -> U {
 }
 
 pub fn fine_into[T: Int](n: I64) -> Option[T] {
-  T.narrow_from(n)
+  T.narrow(n)
 }
 
 pub fn fine_from[T: Int](x: T) -> Option[I32] {
-  I32.narrow_from(x)
+  I32.narrow(x)
 }

@@ -59,28 +59,28 @@ pub flow vdelay_division_by_zero(x: F32 at sample, d: F32 at sample) -> F32 at s
 
 pub flow par_subtraction(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< ONE - 2 { //~ E0419
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
 
 pub flow par_start_subtraction(x: F32 at sample) -> F32 at sample {
   let ys = par i in ONE - 2 ..< 2 { //~ E0419
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
 
 pub flow par_closed_division_by_zero(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..= TWO / ZERO { //~ E0419
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
 
 pub flow par_tilde_subtraction(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 0 ..< ONE - 2 { //~ E0419
-    prev~(x * F32.round_from(i))
+    prev~(x * F32.from(i))
   }
   ys[0]
 }
@@ -122,7 +122,7 @@ pub flow fine(x: F32 at sample, p: F32 at block) -> F32 at sample {
   let a = delay~(x, TWO * TWO - TWO)
   let b = delay~(x, BIG - BIG + 2, 0.5)
   let ys = par i in ONE - 1 ..< TWO {
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   let c = lp~(p).down~(TWO * TWO) at sample
   let d = p at (sample / (TWO * TWO))

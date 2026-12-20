@@ -10,7 +10,7 @@
 
 pub flow guard_at_sample(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
   match o {
-    Some(v) if (v != 0) at sample => x * F32.round_from(100 / (v - 1)),
+    Some(v) if (v != 0) at sample => x * F32.from(100 / (v - 1)),
     Some(_) => x,
     None => 0.0,
   }

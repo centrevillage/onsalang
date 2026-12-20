@@ -67,11 +67,11 @@ const D: U32 = 2                                    //~ E0304
 // ---------------------------------------------------------------- the forms that pass
 
 pub fn a_type_before_an_associated_function(x: I32) -> F32 {
-  (F32).round_from(x)
+  (F32).from(x)
 }
 
 pub fn a_type_before_an_associated_function_in_two_pairs(x: I32) -> F32 {
-  ((F32)).round_from(x)
+  ((F32)).from(x)
 }
 
 pub fn a_struct_before_an_associated_function() -> P {
@@ -125,7 +125,7 @@ pub fn an_associated_function_called_with_a_dot() -> P {
 }
 
 pub fn a_conversion_called_with_a_dot(y: F32) -> F64 {
-  F64.round_from(y)                              //~ E0020
+  F64.from(y)                              //~ E0020
 }
 
 pub fn a_variant_called_with_a_dot() -> E {

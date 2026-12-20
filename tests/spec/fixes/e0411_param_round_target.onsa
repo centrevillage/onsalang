@@ -5,9 +5,9 @@
 
 // E0411 of an `as` whose target is a type parameter with the bound `Float`: from a concrete number (`k as T`) or from another
 // type parameter (`x as U`) (§3.3: "型パラメータへの `as` と型パラメータからの `as` も、境界が与える関連関数で
-// 同じに選ぶ（`k as T` は、`T: Float` なら `T.round_from(k)`）"). One reading, so one candidate, which replaces the whole `as`
-// expression with the conversion function of the target: `T.round_from(k)` and `U.round_from(x)` (the target's name, the
-// operand as written: `-k as T` is `(-k) as T`, §3.1, so `T.round_from(-k)`). The source bound of `round_from` is `AnyNum`:
+// 同じに選ぶ（`k as T` は、`T: Float` なら `T.from(k)`）"). One reading, so one candidate, which replaces the whole `as`
+// expression with the conversion function of the target: `T.from(k)` and `U.from(x)` (the target's name, the
+// operand as written: `-k as T` is `(-k) as T`, §3.1, so `T.from(-k)`). The source bound of `from` is `AnyNum`:
 // a concrete number of any type satisfies it, and so do the parameters `T: AnyNum`, `T: Num`, `T: Int` and `T: Float`. The
 // places are a function, a `let`, an operand, a closure, a branch and a method of an `impl` with a bounded parameter. One
 // error in each function (P-01), so no error is left after the candidate. The last function is fine.
@@ -87,5 +87,5 @@ pub fn between_int[T: Int, U: Float](x: T) -> U {
 }
 
 pub fn fine[T: Float](k: I32) -> T {
-  T.round_from(k)
+  T.from(k)
 }

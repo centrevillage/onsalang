@@ -54,7 +54,7 @@ fn the_name_is_none_of_the_body_the_heading_and_the_module() {
 
 pub flow f(prev_0: F32 at sample, c: Bool at sample) -> F32 at sample {
   let prev_1 = prev_0 * 2.0
-  let ys = par~ prev_3 in 0 ..< 2 { prev~(prev_0 * F32.round_from(prev_3)) }
+  let ys = par~ prev_3 in 0 ..< 2 { prev~(prev_0 * F32.from(prev_3)) }
   let o: Option[F32] = if prev_0 > 2.0 { Some(prev_0) } else { None }
   let z = match o { Some(prev_4) => prev_4, None => 0.0 }
   if c { prev~(prev_1) } else { ys[0] + z }
@@ -74,11 +74,11 @@ fn the_name_is_of_the_kind_of_the_node() {
     let want = src.replace("  if c { acc~(x) }", "  let acc_0 = acc~(x)\n  if c { acc_0 }");
     assert_eq!(lifted(src, Code::E0811), format!("{HEAD}{want}"));
     let src = "pub flow f(x: F32 at sample) -> Bool at sample {
-  x > 0.0 && pair_sum(par~ i in 0 ..< 2 { prev~(x * F32.round_from(i)) }) > 1.0
+  x > 0.0 && pair_sum(par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }) > 1.0
 }
 ";
     let want = "pub flow f(x: F32 at sample) -> Bool at sample {
-  let par_0 = par~ i in 0 ..< 2 { prev~(x * F32.round_from(i)) }
+  let par_0 = par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }
   x > 0.0 && pair_sum(par_0) > 1.0
 }
 ";
@@ -144,19 +144,19 @@ fn no_lift_where_the_let_would_not_see_what_the_thing_reads_or_would_leave_a_rep
     // in the body of a `par~`: a branch has the `~` only, a right of `&&`
     // nothing, though they read no index
     let branch = "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { if c { acc~(x) } else { F32.round_from(i) } }
+  par~ i in 0 ..< 2 { if c { acc~(x) } else { F32.from(i) } }
 }
 ";
     assert_eq!(kinds(branch), (Code::E0811, 1, 0));
     let right = "pub flow f(x: F32 at sample) -> [Bool; 2] at sample {
-  par~ i in 0 ..< 2 { x > F32.round_from(i) && acc~(x) > 1.0 }
+  par~ i in 0 ..< 2 { x > F32.from(i) && acc~(x) > 1.0 }
 }
 ";
     assert_eq!(kinds(right), (Code::E0806, 0, 0));
     // in the body of a `par`, which is itself the E0811 of a `par` with
     // state (§11.5), the first by place (§18.1): its one candidate the `~`
     let par = "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  par i in 0 ..< 2 { if c { acc~(x) } else { F32.round_from(i) } }
+  par i in 0 ..< 2 { if c { acc~(x) } else { F32.from(i) } }
 }
 ";
     assert_eq!(kinds(par), (Code::E0811, 1, 0));

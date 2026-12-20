@@ -354,7 +354,7 @@ pub(crate) enum PathRes {
         owner: Option<TyId>,
     },
     /// A member the bounds of the type parameter `param` give (`T.ZERO`,
-    /// `T.round_from`, §15.1, §3.3): `member` is the declaration of the
+    /// `T.from`, §15.1, §3.3): `member` is the declaration of the
     /// representative type of its row ([`crate::traits::MEMBERS`]), and the
     /// types stage reads it as a member of the parameter.
     BoundMember {

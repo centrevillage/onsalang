@@ -22,7 +22,7 @@ rt fn in_an_rt_fn(n: U32) -> voice.syn.Event { voice.one_in_rt(n) }
 
 rt fn made_here_in_an_rt_fn(n: U32) -> syn.Event { syn.Event.note(0, n) }
 
-pub flow of_another_module(x: F32 at sample) -> syn.Event at event { Some(syn.Event.note(0, U32.trunc_sat_from(x * 100.0))) }
+pub flow of_another_module(x: F32 at sample) -> syn.Event at event { Some(syn.Event.note(0, U32.trunc_sat(x * 100.0))) }
 
 fn no_event_input_type(e: voice.no_events.Event) -> U32 { 0 }                //~ E0302
 

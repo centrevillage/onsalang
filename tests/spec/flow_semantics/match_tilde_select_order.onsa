@@ -58,7 +58,7 @@ pub flow the_guard_of_an_arm_whose_pattern_does_not_match(k: I32 at sample) -> F
 // The first arm is not taken for `k <= 0`, and its body is evaluated all the same: `100 / k`.
 pub flow the_first_arm_that_is_not_taken(k: I32 at sample) -> F32 at sample {
   match~ k {
-    n if n > 0 => acc~(F32.round_from(100 / k)),
+    n if n > 0 => acc~(F32.from(100 / k)),
     _ => 0.0,
   }
 }
@@ -67,7 +67,7 @@ pub flow the_first_arm_that_is_not_taken(k: I32 at sample) -> F32 at sample {
 pub flow the_middle_arm_that_is_not_taken(k: I32 at sample) -> F32 at sample {
   match~ k {
     7 => acc~(1.0),
-    n if n > 0 => F32.round_from(100 / k),
+    n if n > 0 => F32.from(100 / k),
     _ => 0.0,
   }
 }
@@ -76,7 +76,7 @@ pub flow the_middle_arm_that_is_not_taken(k: I32 at sample) -> F32 at sample {
 pub flow the_last_arm_that_is_not_taken(k: I32 at sample) -> F32 at sample {
   match~ k {
     0 => acc~(1.0),
-    _ => F32.round_from(100 / k),
+    _ => F32.from(100 / k),
   }
 }
 
@@ -97,7 +97,7 @@ pub flow the_target_of_a_nested_match_tilde(a: I32 at sample) -> F32 at sample {
 pub flow a_guard_after_a_guard_of_the_sample(x: F32 at sample, k: U32 at block, ki: I32 at block) -> F32 at sample {
   match~ k {
     _ if x > 0.0 => acc~(x),
-    m if 100 / ki > 3 => 2.0 + F32.round_from(m),
+    m if 100 / ki > 3 => 2.0 + F32.from(m),
     _ => 3.0,
   }
 }

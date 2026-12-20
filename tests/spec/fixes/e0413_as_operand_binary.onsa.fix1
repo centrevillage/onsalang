@@ -6,13 +6,13 @@
 // E0413 for a conversion function of a pair that `as` can write (§3.3, S-98, R-158), as the operand of a binary
 // operator. The candidate is the `as` form. `as` is weaker than a postfix call and stronger than a binary operator
 // (§3.1), so an `as` expression is an operand of a binary operator only in parentheses (E0011: `acc + (x as F64)`),
-// and the candidate carries them: `F64.round_from(x) + a` becomes `(x as F64) + a`. The runner applies the candidate and
+// and the candidate carries them: `F64.from(x) + a` becomes `(x as F64) + a`. The runner applies the candidate and
 // checks that no error is left in the function, so a candidate without the parentheses fails here (E0011). The
 // operand is the left or the right one of an arithmetic operator or a comparison, or sits in a longer chain or in
 // parentheses of its own. When the call is already the whole content of the parentheses of the writer
-// (`(F64.round_from(x)) + a`), they are the parentheses that `as` needs, so the candidate adds none (its copy, .fix1, is
-// the check). `round_from` returns the type that `as` gives, so the position needs no expected type (S-875). The call to the same
-// type is removed, with no parentheses (`F32.round_from(x) + a` is `x + a`).
+// (`(F64.from(x)) + a`), they are the parentheses that `as` needs, so the candidate adds none (its copy, .fix1, is
+// the check). `from` returns the type that `as` gives, so the position needs no expected type (S-875). The call to the same
+// type is removed, with no parentheses (`F32.from(x) + a` is `x + a`).
 // One error in each function (P-01).
 
 pub fn left_of_add(x: F32, a: F64) -> F64 {

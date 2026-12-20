@@ -1,5 +1,5 @@
 //! The conversions that are associated functions of the number types
-//! (`F32.round_from`, `I8.narrow_from`, §3.3): a pair of concrete types `as`
+//! (`F32.from`, `I8.narrow`, §3.3): a pair of concrete types `as`
 //! converts has none (E0413, S-231). A use is judged when its source is
 //! decided, which a later statement may do (§4.7). A call rejected at once
 //! has the candidate of the `as` form, or a note of it where none keeps the
@@ -11,7 +11,7 @@ use onsa_syntax::ast::{OperandPlace, TypeId, TypeKind};
 use super::*;
 use crate::cast::{Instead, cast_instead};
 use crate::lang;
-use crate::prim::NARROW_FROM;
+use crate::prim::NARROW;
 use crate::slot::{Form, Slot, opens_a_brace};
 
 /// The call a candidate replaces: the expression and the type expected of it
@@ -26,7 +26,7 @@ impl<'a> Checker<'a> {
     /// `to` that `as` does not write (§3.3). Only the number types have
     /// another way to convert, so only their text names one (`Char`, R-257).
     /// A candidate keeps the operand as it is written and the target as `ty`
-    /// writes it, a type parameter too (`T.round_from(k)`).
+    /// writes it, a type parameter too (`T.from(k)`).
     pub(super) fn cast_error(&mut self, e: ExprId, inner: ExprId, ty: TypeId, from: TyId, to: TyId) -> Diagnostic {
         let (span, at) = (self.expr(e).span, self.ast.inside(e));
         let (source, target) = (self.display(from), self.display(to));
@@ -54,13 +54,56 @@ impl<'a> Checker<'a> {
             0 => Edit::replace(rest, ")"),
             _ => Edit::delete(Span { end: rest.end - 1, ..rest }),
         };
-        match cast_instead(&self.bounds(), from, to) {
-            Instead::Calls(names) => names.iter().fold(d, |d, name| {
+        self.conversion_instead(
+            d,
+            from,
+            to,
+            &written,
+            Some(|name: &str| {
                 let head = Edit::insert(at.file, at.start, format!("{written}.{name}("));
-                d.with_fix(Fix::new(format!("call `{written}.{name}`"), vec![head, close.clone()]))
+                vec![head, close.clone()]
             }),
+        )
+    }
+
+    /// An integer has no `from`, even for a pair without an `as` (§3.3).
+    /// A call keeps its argument and changes just the function name.
+    pub(crate) fn integer_from_error(&mut self, span: Span, from: TyId, to: TyId, call: Option<ExprId>) -> Diagnostic {
+        let target = self.display(to);
+        let d =
+            self.conversion_error(span, format!("the integer type `{target}` has no `{}` (§3.3)", crate::prim::FROM));
+        let written = call.and_then(|call| {
+            let ExprKind::Call { callee, .. } = self.expr(call).kind else { return None };
+            let base = crate::names::body::receiver(self.ast, callee)?;
+            Some(self.src(self.expr(base).span))
+        });
+        let edits = written.as_ref().map(|_| move |name: &str| vec![Edit::replace(span, name)]);
+        self.conversion_instead(d, from, to, written.as_deref().unwrap_or(&target), edits)
+    }
+
+    /// The alternatives to a rejected `as` or integer `from`. No edits
+    /// for a value or a source decided later.
+    fn conversion_instead(
+        &mut self,
+        d: Diagnostic,
+        from: TyId,
+        to: TyId,
+        written: &str,
+        edits: Option<impl Fn(&str) -> Vec<Edit>>,
+    ) -> Diagnostic {
+        let target = self.display(to);
+        match cast_instead(&self.bounds(), from, to) {
+            Instead::Calls(names) => match edits {
+                Some(edits) => names.iter().fold(d, |d, name| {
+                    d.with_fix(Fix::new(format!("call `{written}.{name}`"), edits(name)))
+                }),
+                None => {
+                    let forms = names.iter().map(|name| format!("`{written}.{name}(…)`")).collect::<Vec<_>>();
+                    d.with_rule(format!("choose {} (§3.3)", forms.join(" or ")))
+                }
+            },
             Instead::Narrowing => d.with_rule(format!(
-                "`{written}.{NARROW_FROM}(…)` gives an `Option[{target}]`, `None` out of range; it does not keep the low bits as `as` does in Rust or C (§3.3)"
+                "`{written}.{NARROW}(…)` gives an `Option[{target}]`, `None` out of range; it does not keep the low bits as `as` does in Rust or C (§3.3)"
             )),
             Instead::Nothing => d,
         }
@@ -72,16 +115,23 @@ impl<'a> Checker<'a> {
     /// the use (S-883). `call`: the call, none of a function taken as a value.
     pub(super) fn conversion_use(
         &mut self,
-        span: Span,
+        name: &Ident,
         from: TyId,
         to: TyId,
         ret: TyId,
         call: Option<ConversionCall>,
     ) -> R<()> {
+        let span = name.span;
+        let missing = crate::prim::integer_from(self.a, to, &name.name);
         match self.conversion_verdict(from, to) {
+            Verdict::Met if missing => {
+                let from = self.infer.resolve(&mut self.a.types, from);
+                let d = self.integer_from_error(span, from, to, call.map(|c| c.e));
+                Err(self.diag(d))
+            }
             Verdict::Met => Ok(()),
             Verdict::Wait => {
-                self.defer(span, from, DeferredKind::Conversion { to, ret, value: call.is_none() });
+                self.defer(span, from, DeferredKind::Conversion { to, ret, missing, value: call.is_none() });
                 Ok(())
             }
             Verdict::Unmet(why) => {
@@ -104,11 +154,11 @@ impl<'a> Checker<'a> {
     /// [`cast_allowed`](crate::cast::cast_allowed), of every kind of the
     /// source: a type parameter, which `as` does not convert, passes (§3.3),
     /// and so does a type that is no number, whose bound is its error; the
-    /// same type does not, a type parameter too (`T.round_from(x)`, `x: T`). A
+    /// same type does not, a type parameter too (`T.from(x)`, `x: T`). A
     /// pair `as` converts is this error also when the source breaks the bound
-    /// of the function (`I64.trunc_from(n)`, `n: I32`, S-883), and an integer
+    /// of the function (`I64.trunc(n)`, `n: I32`, S-883), and an integer
     /// literal is judged at the type of its default at the end of the body
-    /// (`F64.round_from(1)`, `I32` to `F64`, S-884).
+    /// (`F64.from(1)`, `I32` to `F64`, S-884).
     pub(crate) fn conversion_verdict(&mut self, from: TyId, to: TyId) -> Verdict {
         if self.infer.has_vars(&self.a.types, from) {
             return Verdict::Wait;
@@ -181,7 +231,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The candidate of a call rejected at once (§3.3), else the rule of its
-    /// note: `x as T`, or `x` of the same type; of a `narrow_from`, which
+    /// note: `x as T`, or `x` of the same type; of a `narrow`, which
     /// gives `Option[T]`, that or the same in `Some`, the one that fits the
     /// expected type (S-875, S-880). `T` stays as it is written. The source
     /// is decided, so the operand of `as` is too (§4.7). None where neither

@@ -35,7 +35,7 @@ fn eat(move s: acc.State) -> U32 {
   let xs: [F32; 1] = [0.0]
   var o: [F32; 1] = [0.0]
   acc.process(inout t, xs, inout o)
-  U32.trunc_from(o[0])
+  U32.trunc(o[0])
 }
 
 // Branch 1 `(s, _, _, 0)` binds the first state when the last number is 0 and leaves the Buf and the second state; branch 2 `(_, _, s, 1)` binds the second state when the

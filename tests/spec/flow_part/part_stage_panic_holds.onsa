@@ -8,12 +8,12 @@
 // stopped, and one given a constant, a value of `init` or the index of a `par~` is made at `init`. The same flow called with its own input at `sample` (`pa` below) panics at the frame. `100 / n` is the poison: it panics when n is 0. Each test has one call that panics, marked.
 
 flow pa(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / n)
+  x * F32.from(100 / n)
 }
 
 flow pb(x: F32 at sample, m: I32 at block) -> F32 at sample {
   let n = m at sample
-  x * F32.round_from(100 / n)
+  x * F32.from(100 / n)
 }
 
 pub flow fa(x: F32 at sample, n: I32 at block) -> F32 at sample {
@@ -29,12 +29,12 @@ pub flow fw(x: F32 at sample, n: I32 at block, c: Bool at sample) -> F32 at samp
 }
 
 flow leafn(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / (n - 1))
+  x * F32.from(100 / (n - 1))
 }
 
 flow mt(x: F32 at sample, k: I32 at sample) -> F32 at sample {
   match~ k {
-    n => x * F32.round_from(100 / (n - 1)) + prev~(x),
+    n => x * F32.from(100 / (n - 1)) + prev~(x),
   }
 }
 
@@ -43,7 +43,7 @@ pub flow mt_part(x: F32 at sample, k: I32 at block) -> F32 at sample {
 }
 
 flow pr(x: F32 at sample, u: I32 at sample, v: I32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / (u - 1)) + F32.round_from(v)
+  x * F32.from(100 / (u - 1)) + F32.from(v)
 }
 
 pub flow sw(x: F32 at sample, a: I32 at block, b: I32 at init) -> F32 at sample {

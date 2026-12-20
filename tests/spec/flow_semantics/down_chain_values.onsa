@@ -127,7 +127,7 @@ pub flow mixed(f: F32 at block) -> F32 at sample {
 }
 
 pub flow par_down(f: F32 at block) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { acc~(f * F32.round_from(i + 1)).down~(2) at sample }
+  let ys = par~ i in 0 ..< 3 { acc~(f * F32.from(i + 1)).down~(2) at sample }
   ys[0] + ys[1] * 10.0 + ys[2] * 100.0
 }
 
@@ -138,7 +138,7 @@ pub flow if_down(c: Bool at block) -> F32 at sample {
 pub flow match_down(k: U32 at block) -> F32 at sample {
   match~ k {
     0 => acc~(1.0).down~(2) at sample,
-    n => acc~(F32.round_from(n)).down~(2) at sample,
+    n => acc~(F32.from(n)).down~(2) at sample,
   }
 }
 

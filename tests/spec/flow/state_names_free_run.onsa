@@ -39,7 +39,7 @@ pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
 }
 
 pub flow par_named(x: F32 at sample) -> F32 at sample {
-  let par_0 = par~ i in 0 ..< 2 { prev~(x) * F32.round_from(i + 1) }
+  let par_0 = par~ i in 0 ..< 2 { prev~(x) * F32.from(i + 1) }
   pair_sum(par~ i in 0 ..< 2 { par_0[i] + prev~(x * 10.0) })
 }
 

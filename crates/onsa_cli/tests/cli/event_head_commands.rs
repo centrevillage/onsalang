@@ -68,7 +68,7 @@ const DELAY_MODIFIER: &str =
     "pub flow delay_modifier(m: U32 at event, c: Bool at block) -> U32 at sample {\n  prev~(m).reset_if~(c)\n}\n";
 const PAR_EVENT: &str = "pub flow par_event(m: U32 at event) -> U32 at sample {\n  let ys = par~ i in 0 ..< 2 {\n    prev~(m)\n  }\n  ys[0] + ys[1]\n}\n";
 /// The makers of events in a `par~`, the parts of events in a `par` (one a delay stores), an event in a condition and a guard, and a level of an event in a `par~`.
-const PAR_MAKER: &str = "pub flow par_maker(x: F32 at sample) -> U32 at sample {\n  let ys = par~ i in 0 ..< 2 {\n    par~ j in 1 ..= 3 {\n      acc~(with_event_out~(x + F32.round_from(i * j)))\n    }\n  }\n  ys[0][1] + ys[1][2]\n}\n";
+const PAR_MAKER: &str = "pub flow par_maker(x: F32 at sample) -> U32 at sample {\n  let ys = par~ i in 0 ..< 2 {\n    par~ j in 1 ..= 3 {\n      acc~(with_event_out~(x + F32.from(i * j)))\n    }\n  }\n  ys[0][1] + ys[1][2]\n}\n";
 const PAR_PARTS: &str = "pub flow par_parts(x: U32 at sample, m: U32 at event) -> U32 at sample {\n  let ys = par i in 0 ..< 2 {\n    x + ((m * i) at sample)\n  }\n  prev~((par i in 0 ..< 2 {\n    x + ((m * (i + 1)) at sample)\n  })[1]) + ys[1]\n}\n";
 const COND_EVENT: &str = "pub flow cond_event(x: F32 at sample) -> F32 at sample {\n  if~ acc~(with_event_out~(x)) > 3 {\n    lp~(x)\n  } else {\n    prev~(x)\n  }\n}\n";
 const GUARD_EVENT: &str = "pub flow guard_event(m: U32 at event) -> U32 at sample {\n  let y = match~ m {\n    n if m > 3 => prev~(n),\n    n => n,\n  }\n  y\n}\n";

@@ -15,7 +15,7 @@ const TINY: F32 = 1.0e-40
 const B: U32 = TINY.to_bits()
 @export pub fn mul(a: F32, b: F32) -> F32 { a * b }
 @export pub fn mul64(a: F64, b: F64) -> F64 { a * b }
-@export pub fn narrow(x: F64) -> F32 { F32.round_from(x) }
+@export pub fn narrow(x: F64) -> F32 { F32.from(x) }
 @export pub fn rem(a: F32, b: F32) -> F32 { a % b }
 @export pub fn same(x: F32) -> F32 { x }
 @export pub fn same64(x: F64) -> F64 { x }
@@ -63,7 +63,7 @@ const ROWS: &[Row] = &[
     ("ops", 'd', "mul64", "D(0x0010000000000000ULL), D(0x3FEFFFFFFFFFFFFFULL)", "0010000000000000", "0000000000000000", ""),
     ("ops", 'd', "mul64", "D(0x0010000000000001ULL), D(0x3FEFFFFFFFFFFFFEULL)", "0010000000000000", "0000000000000000", "0010000000000000"),
     ("ops", 'd', "mul64", "D(0x8010000000000001ULL), D(0x3FEFFFFFFFFFFFFEULL)", "8010000000000000", "8000000000000000", "8010000000000000"),
-    // F32.round_from of an F64: 0x1.ffffffp-127 (and its negative) is the boundary, 2^-127 is tiny, 1.0 stays.
+    // F32.from of an F64: 0x1.ffffffp-127 (and its negative) is the boundary, 2^-127 is tiny, 1.0 stays.
     ("ops", 'f', "narrow", "D(0x380FFFFFF0000000ULL)", "00800000", "00000000", "00800000"),
     ("ops", 'f', "narrow", "D(0xB80FFFFFF0000000ULL)", "80800000", "80000000", "80800000"),
     ("ops", 'f', "narrow", "D(0x3800000000000000ULL)", "00400000", "00000000", ""),
@@ -191,7 +191,7 @@ fn strict_keeps_the_denormal_values_and_the_boundary_is_the_same_on_every_archit
 }
 
 /// §15.5 (the table: "結果の非正規化数は符号を保った 0"; "演算の入力の非正規化数は、符号を保った 0 として扱う（DAZ）"; "最小の正規化数の境界の結果だけが違いうる（小さすぎるかの判定を丸めの前に行うか後に行うかが、アーキテクチャで違う）"), §3.4 (`%`), S-1399:
-/// the F32 and F64 products, `F32.round_from`, `%`, a denormal input, and the forms around them (an arm of an `if`, a result that a second operation reads, a generic function, a closure) give 0 of the sign of the result, and on the boundary 0 (ARM) or `m` (x86).
+/// the F32 and F64 products, `F32.from`, `%`, a denormal input, and the forms around them (an arm of an `if`, a result that a second operation reads, a generic function, a closure) give 0 of the sign of the result, and on the boundary 0 (ARM) or `m` (x86).
 #[test]
 fn strict_ftz_flushes_the_results_and_the_inputs_of_the_operations() {
     assert_eq!(wrong(true, "ops"), Vec::<String>::new());

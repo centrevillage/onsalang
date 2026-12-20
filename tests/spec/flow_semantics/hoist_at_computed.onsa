@@ -39,7 +39,7 @@ pub flow delay_of_a_computed_value(x: F32 at sample, g: F32 at block) -> F32 at 
 }
 
 pub flow division_at_sample(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  x * F32.round_from((100 / d) at sample)
+  x * F32.from((100 / d) at sample)
 }
 
 test "a computed block expression made sample with at" {

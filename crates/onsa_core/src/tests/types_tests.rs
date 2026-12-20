@@ -182,7 +182,7 @@ fn a_stopped_constant_or_flow_is_reported_once() {
     let consts =
         "const L: U32 = \"abc\".len()\npub fn a(x: U32) -> U32 {\n  L + x\n}\npub fn b(x: U32) -> U32 {\n  L * x\n}\n";
     assert_eq!(lines(consts), [(1, onsa_diag::Code::E0200)]);
-    let flows = "pub flow g(x: F32 at sample) -> F32 at sample {\n  let n = \"abc\".len()\n  x * F32.round_from(n)\n}\n\
+    let flows = "pub flow g(x: F32 at sample) -> F32 at sample {\n  let n = \"abc\".len()\n  x * F32.from(n)\n}\n\
                  pub flow f(x: F32 at sample) -> F32 at sample {\n  g~(x) + g~(x)\n}\n\
                  pub flow h(x: F32 at sample) -> F32 at sample {\n  f~(x) + g~(x)\n}\n";
     let clock = "pub flow g(x: U32 at sample) -> U32 at sample {

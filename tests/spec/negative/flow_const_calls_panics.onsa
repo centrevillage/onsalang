@@ -73,16 +73,16 @@ pub flow tilde_arm_not_taken(x: F32 at sample) -> F32 at sample { if~ ON { prev~
 pub flow tilde_match_arm_not_taken(x: F32 at sample) -> F32 at sample { match~ MODE { 2 => prev~(x), _ => prev~(x) * boom() } } //~ E0419
 
 pub flow depth_128_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(127) { x } else { -x } }
-pub flow depth_128_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 2 => x * F32.round_from(dive(127)), _ => x } }
+pub flow depth_128_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 2 => x * F32.from(dive(127)), _ => x } }
 pub flow depth_129_in_a_branch(x: F32 at sample) -> F32 at sample { if ON && is_even(128) { x } else { -x } } //~ E0419
-pub flow depth_129_in_an_else(x: F32 at sample) -> F32 at sample { if OFF { x } else { x * F32.round_from(dive(128)) } } //~ E0419
-pub flow depth_over_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 1 => x, _ => x * F32.round_from(dive(300)) } } //~ E0419
+pub flow depth_129_in_an_else(x: F32 at sample) -> F32 at sample { if OFF { x } else { x * F32.from(dive(128)) } } //~ E0419
+pub flow depth_over_in_an_arm(x: F32 at sample) -> F32 at sample { match MODE { 1 => x, _ => x * F32.from(dive(300)) } } //~ E0419
 
-pub flow steps_in_a_taken_branch(x: F32 at sample) -> F32 at sample { if ON { x + F32.round_from(spin(1100000)) } else { x } } //~ E0419
+pub flow steps_in_a_taken_branch(x: F32 at sample) -> F32 at sample { if ON { x + F32.from(spin(1100000)) } else { x } } //~ E0419
 pub flow steps_under_a_block_condition(x: F32 at sample, n: I32 at block) -> F32 at sample {
-  if n != 0 { x + F32.round_from(spin(1100000)) } else { x } //~ E0419
+  if n != 0 { x + F32.from(spin(1100000)) } else { x } //~ E0419
 }
 
 pub flow panic_under_a_block_condition(x: F32 at sample, n: I32 at block) -> F32 at sample { if n != 0 { x * boom() } else { x } }
-pub flow depth_under_a_sample_condition(x: F32 at sample) -> F32 at sample { if x > 1.5 { x * F32.round_from(dive(300)) } else { x } }
+pub flow depth_under_a_sample_condition(x: F32 at sample) -> F32 at sample { if x > 1.5 { x * F32.from(dive(300)) } else { x } }
 pub flow panic_in_the_right_of_a_block_and(x: F32 at sample, n: I32 at block) -> F32 at sample { if n != 0 && gate_boom() { x } else { 0.0 } }

@@ -43,7 +43,7 @@ pub flow slot(f: F32 at block) -> F32 at sample {
   (s at sample) * 100.0 + n
 }
 pub flow tk() -> F32 at sample {
-  F32.round_from(sample_tick())
+  F32.from(sample_tick())
 }
 pub flow lp(x: F32 at sample) -> F32 at sample {
   x * 0.5 + prev~(x) * 0.5
@@ -158,7 +158,7 @@ impl Head {
             Head::Mk2 => ("mk2~()", "h_mk2"),
             Head::Mk4 => ("mk4~()", "h_mk4"),
             Head::Sl => ("sl~(q)", "h_sl"),
-            Head::SlTk => ("sl~(F32.round_from(sample_tick()))", "h_sltk"),
+            Head::SlTk => ("sl~(F32.from(sample_tick()))", "h_sltk"),
             Head::Outer => ("outer2~(c)", "h_outer"),
             Head::Prev => ("prev~(xv)", "h_prev"),
             Head::PrevFlow => ("pv~(xv)", "h_prev"),

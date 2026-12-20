@@ -213,11 +213,16 @@ impl<'a> Checker<'a> {
         let args = self.fresh_args(d);
         let of = match by {
             Use::Path { owner, own } => {
-                self.of_owner(d, &args, owner, span)?;
+                // Like a type parameter, an integer naming the missing
+                // `from` takes the place of the representative type (§3.3).
+                let integer = owner.filter(|&t| crate::prim::integer_from(self.a, t, &self.a.def(d).name));
+                if integer.is_none() {
+                    self.of_owner(d, &args, owner, span)?;
+                }
                 if let Some(e) = own {
                     self.own_args(e, d, &args, span)?;
                 }
-                self.param_of(owner)
+                integer.or_else(|| self.param_of(owner))
             }
             Use::Method { callee, recv } => {
                 self.method_args(callee, d, &args, span)?;
@@ -332,18 +337,19 @@ impl<'a> Checker<'a> {
                             self.fit_at(name.span, fty, exp, Found::Item(self.expr(e).span, self.written(e)))?;
                         }
                         // The value of a conversion function is judged as a
-                        // call of it is (`F64.round_from` at `fn(F32) -> F64`,
+                        // call of it is (`F64.from` at `fn(F32) -> F64`,
                         // §3.3, S-885).
-                        if let Some(to) = self.conversion_to(d, of) {
+                        let conversion = self.conversion_to(d, of);
+                        if let Some(to) = conversion {
                             let ret = self.member_ty(d, f.ret, &args, of);
-                            self.conversion_use(name.span, args[0], to, ret, None)?;
+                            self.conversion_use(name, args[0], to, ret, None)?;
                         }
                         // Put with no type arguments, those of its own parameters
                         // are written after its name (S-303: one its type does not
                         // show is decided by no annotation).
                         let own = (!self.names.own.contains_key(&e))
                             .then(|| format!("write the type arguments after the name: `{}::[…]` (§4.5)", name.name));
-                        let inst = self.instance(d, args, span, (self.buf_element(d), own))?;
+                        let inst = self.instance(d, args, span, conversion, (self.buf_element(d), own))?;
                         self.info.targets.insert(e, Target::Fn { def: d, of, inst });
                         Ok(Some(fty))
                     }

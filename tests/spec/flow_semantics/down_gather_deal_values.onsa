@@ -81,13 +81,13 @@ pub flow chain_8(f: F32 at block) -> F32 at sample {
   g4~(h).down~(8) at sample
 }
 pub flow par_gather(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { g4~(x * F32.round_from(i + 1)).down~(4) at sample }
+  let ys = par~ i in 0 ..< 3 { g4~(x * F32.from(i + 1)).down~(4) at sample }
   ys[0] + ys[1] * 10.0 + ys[2] * 100.0
 }
 pub flow match_gather(k: U32 at block, x: F32 at sample) -> F32 at sample {
   match~ k {
     0 => g4~(x).down~(4) at sample,
-    n => g4~(x + F32.round_from(n)).down~(4) at sample,
+    n => g4~(x + F32.from(n)).down~(4) at sample,
   }
 }
 flow mid(p: F32 at block) -> F32 at sample { g4~(p).down~(4) at sample }

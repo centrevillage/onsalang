@@ -94,7 +94,7 @@ pub flow chain_through_an_arm(x: F32 at sample, n: I32 at sample) -> F32 at samp
   let a = x * 2.0 //~ E0309 @7
   let k = match n {
     0 => a,
-    m => F32.round_from(m),
+    m => F32.from(m),
   }
   x
 }

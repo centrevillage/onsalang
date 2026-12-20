@@ -92,25 +92,25 @@ pub rt fn total(xs: [F32; 4]) -> F32 {
 }
 
 pub fn in_a_let(x: F32) -> F32 {
-  let ys: [F32; 4] = par i in 0 ..< 4 { x * F32.round_from(i) }
+  let ys: [F32; 4] = par i in 0 ..< 4 { x * F32.from(i) }
   ys[0]
 }
 
 pub fn as_the_tail(x: F32) -> [F32; 2] {
-  par i in 0 ..< 2 { x * F32.round_from(i) }
+  par i in 0 ..< 2 { x * F32.from(i) }
 }
 
 pub fn as_an_argument(x: F32) -> F32 {
-  total(par i in 0 ..< 4 { x * F32.round_from(i) })
+  total(par i in 0 ..< 4 { x * F32.from(i) })
 }
 
 pub rt fn in_an_rt_fn(x: F32) -> [F32; 2] {
-  par i in 0 ..< 2 { x * F32.round_from(i) }
+  par i in 0 ..< 2 { x * F32.from(i) }
 }
 
 impl Voice {
   pub fn in_a_pure_method(self, x: F32) -> [F32; 2] {
-    par i in 0 ..< 2 { x * self.v * F32.round_from(i) }
+    par i in 0 ..< 2 { x * self.v * F32.from(i) }
   }
 }
 
@@ -120,7 +120,7 @@ pub fn in_a_generic[T: Copy](x: T) -> [T; 2] {
 
 pub fn in_a_branch(c: Bool, x: F32) -> F32 {
   if c {
-    let ys: [F32; 2] = par i in 0 ..< 2 { x * F32.round_from(i) }
+    let ys: [F32; 2] = par i in 0 ..< 2 { x * F32.from(i) }
     ys[0]
   } else {
     x
@@ -129,18 +129,18 @@ pub fn in_a_branch(c: Bool, x: F32) -> F32 {
 
 pub fn nested_in_an_fn(x: F32) -> F32 {
   let rows: [F32; 2] = par i in 0 ..< 2 {
-    pair_total(par j in 0 ..< 2 { x * F32.round_from(i + j) })
+    pair_total(par j in 0 ..< 2 { x * F32.from(i + j) })
   }
   rows[0]
 }
 
 test "a par in a test" {
-  let ys: [F32; 2] = par i in 0 ..< 2 { 1.0 * F32.round_from(i) }
+  let ys: [F32; 2] = par i in 0 ..< 2 { 1.0 * F32.from(i) }
   assert ys[0] == 0.0
 }
 
 pub flow right_form(x: F32 at sample) -> [F32; 2] at sample {
-  par i in 0 ..< 2 { x * F32.round_from(i) }
+  par i in 0 ..< 2 { x * F32.from(i) }
 }
 
 pub flow right_form_with_state(x: F32 at sample) -> [F32; 2] at sample {

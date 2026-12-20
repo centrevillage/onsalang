@@ -6,11 +6,11 @@
 // pair is judged before the bound for a value as for a call (S-883, S-885). One function for each form (P-01).
 
 pub fn value_of_a_pair_against_the_bound(n: I32) -> I64 {
-  let g: fn(I32) -> I64 = I64.trunc_from //~ E0413
+  let g: fn(I32) -> I64 = I64.trunc //~ E0413
   g.(n)
 }
 
 pub fn value_of_the_same_type_against_the_bound(n: I32) -> I32 {
-  let g: fn(I32) -> I32 = I32.trunc_from //~ E0413
+  let g: fn(I32) -> I32 = I32.trunc //~ E0413
   g.(n)
 }

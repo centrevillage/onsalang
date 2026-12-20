@@ -5,9 +5,9 @@
 
 // E0411 of an `as` with a type parameter where no conversion function follows from the bounds (§3.3: "境界から変換の
 // 関連関数が決まらない型パラメータには候補を出さない"), so there is no candidate (`fixes = 0`). A conversion function
-// is given by a bound, and only when the source satisfies the bound of the function: `round_from` needs `AnyNum` (a
-// source without a numeric bound has none), `trunc_from` and `trunc_sat_from` need `Float` (`Num` is not one, and an
-// integer source has none), and `narrow_from` needs `Int` (no bound here is one). A target that is a type parameter
+// is given by a bound, and only when the source satisfies the bound of the function: `from` needs `AnyNum` (a
+// source without a numeric bound has none), `trunc` and `trunc_sat` need `Float` (`Num` is not one, and an
+// integer source has none), and `narrow` needs `Int` (no bound here is one). A target that is a type parameter
 // without a bound has no associated function at all. The two ends being type parameters of their own (`x: T` to `U`)
 // leaves no candidate when `U` has no bound. One error in each function (P-01). The last functions are fine.
 
@@ -74,9 +74,9 @@ pub fn single_to_num[T: Num](x: F32) -> T {
 }
 
 pub fn fine_float[T: Float](x: T) -> F32 {
-  F32.round_from(x)
+  F32.from(x)
 }
 
 pub fn fine_num[T: Num](x: T) -> F64 {
-  F64.round_from(x)
+  F64.from(x)
 }

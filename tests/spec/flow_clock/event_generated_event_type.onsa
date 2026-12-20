@@ -62,14 +62,14 @@ rt fn made_in_a_closure(n: U32) -> syn.Event {
 
 // ---------------------------------------------------------------- the body of a flow: from a value of `sample`, no E0815
 
-pub flow gen(x: F32 at sample) -> syn.Event at event { Some(syn.Event.note(0, U32.trunc_sat_from(x * 100.0))) }
+pub flow gen(x: F32 at sample) -> syn.Event at event { Some(syn.Event.note(0, U32.trunc_sat(x * 100.0))) }
 
 pub flow gen_in_a_branch(x: F32 at sample) -> syn.Event at event {
-  if x > 0.5 { Some(syn.Event.note(0, U32.trunc_sat_from(x * 100.0))) } else { None }
+  if x > 0.5 { Some(syn.Event.note(0, U32.trunc_sat(x * 100.0))) } else { None }
 }
 
 pub flow relay(n: U32 at event) -> syn.Event at event { Some(syn.Event.note(0, n)) }
 
 pub flow gen_unit(x: F32 at sample) -> gate.Event at event { Some(gate.Event.go(0, ())) }
 
-pub flow gen_by_an_rt_fn(x: F32 at sample) -> syn.Event at event { Some(made_in_rt(U32.trunc_sat_from(x * 100.0))) }
+pub flow gen_by_an_rt_fn(x: F32 at sample) -> syn.Event at event { Some(made_in_rt(U32.trunc_sat(x * 100.0))) }

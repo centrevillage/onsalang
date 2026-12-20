@@ -12,15 +12,15 @@ use units
 use units.{bias, widen, narrow}
 
 pub fn sum(x: F32) -> F64 {
-  F64.round_from(x) + bias()                        //~ E0413
+  F64.from(x) + bias()                        //~ E0413
 }
 
 pub fn expected_option(n: I32) -> Option[I64] {
-  I64.narrow_from(n)                                //~ E0413
+  I64.narrow(n)                                //~ E0413
 }
 
 pub fn expected_t(n: I32) -> I64 {
-  I64.narrow_from(n)                                //~ E0413
+  I64.narrow(n)                                //~ E0413
 }
 
 pub fn fine(x: F32, n: I32) -> F64 {

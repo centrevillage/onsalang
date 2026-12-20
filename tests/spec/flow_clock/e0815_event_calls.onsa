@@ -10,7 +10,7 @@
 // (event_arms_periodic_condition_s1239.onsa).
 
 pub rt fn limit_of(i: U32) -> F32 {
-  F32.round_from(i) * 0.5
+  F32.from(i) * 0.5
 }
 
 pub flow det(x: F32 at sample, limit: F32 at block) -> U32 at event {

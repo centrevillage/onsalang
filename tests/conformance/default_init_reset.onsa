@@ -38,7 +38,7 @@ pub flow rs_default(x: F32 at sample) -> F32 at sample {
   let b = prev~(x > 1.0)
   let top = if g.open { 100.0 } else { 0.0 }
   let flag = if b { 1000.0 } else { 0.0 }
-  top + g.level + F32.round_from(g.n) + a[0] + a[1] + flag
+  top + g.level + F32.from(g.n) + a[0] + a[1] + flag
 }
 
 // Expected for rs_default with x = 1 2 3 4 (g from x[n - 1], a from x[n - 2], b from x[n - 1]):
@@ -55,7 +55,7 @@ pub struct Lvl: Default {
 // Replica 0 holds x, replica 1 holds 2 x, each from its own default level 0.5.
 @export
 pub flow par_default(x: F32 at sample) -> F32 at sample {
-  let q = par~ i in 0 ..< 2 { prev~(Lvl { level: x * F32.round_from(i + 1), other: x }) }
+  let q = par~ i in 0 ..< 2 { prev~(Lvl { level: x * F32.from(i + 1), other: x }) }
   q[0].level + q[1].level * 10.0
 }
 

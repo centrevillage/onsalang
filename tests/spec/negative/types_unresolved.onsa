@@ -57,5 +57,5 @@ pub fn known_types(n: U32, xs: [F32; 2], flag: Bool) -> F32 {
     _ => xs[0],
   }
   acc = v.x + r
-  if flag { acc } else { F32.round_from(w) }
+  if flag { acc } else { F32.from(w) }
 }

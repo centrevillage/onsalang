@@ -259,14 +259,14 @@ def expr_inputs(t, name):
 # --------------------------------------------------------------- registry
 def _vdelay_body(t, name):
     T = onsa_type(t)
-    mx = "F32.round_from(top)" if t == "f32" else "top as F64"
-    ki = "F32.round_from(k)" if t == "f32" else "(k as F64)"
+    mx = "F32.from(top)" if t == "f32" else "top as F64"
+    ki = "F32.from(k)" if t == "f32" else "(k as F64)"
     lets = [("m", mx), ("dc", "if d >= 1.0 { if d <= m { d } else { m } } else { 1.0 }")]
     if name == "vdelay_f":
-        lets.append(("k", "U32.trunc_from(dc)"))
+        lets.append(("k", "U32.trunc(dc)"))
     head = f"pub fn {t}_{name}(d: {T}, top: U32) -> {'U32' if name == 'vdelay_k' else T} {{\n"
     body = "".join(f"  let {n} = {v}\n" for n, v in lets)  # one space on each side of `=` (S-970)
-    return head + body + ("  U32.trunc_from(dc)\n}" if name == "vdelay_k" else f"  dc - {ki}\n}}")
+    return head + body + ("  U32.trunc(dc)\n}" if name == "vdelay_k" else f"  dc - {ki}\n}}")
 
 
 def registry():
@@ -338,16 +338,16 @@ def registry():
                     else:
                         model = lambda a, src=src, dst=dst: M.float_widen(src, dst, a[0])
                 elif form == "narrow":
-                    name, onsa, tok, ret = f"narrow_{dst}", f"{D}.narrow_from(a)", ("narrow_from",), f"opt:{dst}"
+                    name, onsa, tok, ret = f"narrow_{dst}", f"{D}.narrow(a)", ("narrow",), f"opt:{dst}"
                     model = lambda a, dst=dst: M.int_narrow(dst, a[0])
                 elif form in ("trunc", "trunc_sat"):
                     sat = form == "trunc_sat"
                     name = f"trunc_{dst}" + ("_sat" if sat else "")
-                    fn = "trunc_sat_from" if sat else "trunc_from"
+                    fn = "trunc_sat" if sat else "trunc"
                     onsa, tok, ret = f"{D}.{fn}(a)", (fn,), dst
                     model = lambda a, src=src, dst=dst, sat=sat: M.float_to_int(src, a[0], dst, sat)
                 else:
-                    name, onsa, tok, ret = f"round_{dst}", f"{D}.round_from(a)", ("round_from",), dst
+                    name, onsa, tok, ret = f"round_{dst}", f"{D}.from(a)", ("from",), dst
                     if src in INTS:
                         model = lambda a, dst=dst: M.int_to_float(dst, a[0])
                     else:

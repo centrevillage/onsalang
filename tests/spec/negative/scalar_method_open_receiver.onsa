@@ -40,5 +40,5 @@ pub fn var_of_a_literal() -> I32 {
 pub fn fine() -> I32 {
   let a: I32 = 7
   let x: F32 = 2.5
-  a.div_euclid(2) + I32.trunc_from(x) + a.checked_add(1).unwrap()
+  a.div_euclid(2) + I32.trunc(x) + a.checked_add(1).unwrap()
 }

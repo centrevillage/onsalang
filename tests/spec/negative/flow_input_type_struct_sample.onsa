@@ -117,7 +117,7 @@ pub flow generated_params_at_block(p: inner.Params at block, x: F32 at sample) -
 }
 
 pub flow generated_config_at_init(c: inner.Config at init, x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(c.c)
+  x * F32.from(c.c)
 }
 
 pub flow array_input(x: [F32; 2] at sample) -> F32 at sample {

@@ -29,7 +29,7 @@ flow lagged() -> U32 at sample {
 }
 
 flow stamped(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(sample_tick() % 3)
+  x * F32.from(sample_tick() % 3)
 }
 
 flow relay() -> U32 at sample {

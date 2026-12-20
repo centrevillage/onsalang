@@ -28,7 +28,7 @@ flow pulse(x: U32 at sample) -> U32 at event {
 
 // 1: a condition that reads the input is chosen at the declared clock, so the part in its branch is made where it holds
 flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+  if n != 0 { x * F32.from(100 / (n - 1)) } else { x }
 }
 
 pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
@@ -36,7 +36,7 @@ pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
 }
 
 pub flow e1b(x: F32 at sample, n: I32 at block) -> F32 at sample {
-  if (n != 0) at sample { x * F32.round_from(100 / (n - 1)) } else { x }
+  if (n != 0) at sample { x * F32.from(100 / (n - 1)) } else { x }
 }
 
 // 2: an event value mixed with the input stays an expression of the clock of the event

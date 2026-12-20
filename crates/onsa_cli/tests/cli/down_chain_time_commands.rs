@@ -82,7 +82,7 @@ pub flow runs_a_chain() -> U32 at sample {
 }
 
 pub flow with_the_rate(x: F32 at sample) -> F32 at sample {
-  x * sample_rate() * F32.round_from(tk~().down~(2) at sample)
+  x * sample_rate() * F32.from(tk~().down~(2) at sample)
 }
 ";
 

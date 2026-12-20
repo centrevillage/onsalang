@@ -11,37 +11,37 @@
 
 
 pub flow g1(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 { x * F32.round_from(100 / d) } else { x }
+  if d != 0 { x * F32.from(100 / d) } else { x }
 }
 
 pub flow g2(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  if d == 0 { x } else if e != 0 { x * F32.round_from(100 / e) } else { x + 1.0 }
+  if d == 0 { x } else if e != 0 { x * F32.from(100 / e) } else { x + 1.0 }
 }
 
 pub flow g3(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 && F32.round_from(100 / d) > x { 1.0 } else { 0.0 }
+  if d != 0 && F32.from(100 / d) > x { 1.0 } else { 0.0 }
 }
 
 pub flow g4(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d == 0 || F32.round_from(100 / d) > x { 1.0 } else { 0.0 }
+  if d == 0 || F32.from(100 / d) > x { 1.0 } else { 0.0 }
 }
 
 pub flow g5(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
-  match o { Some(v) => x * F32.round_from(100 / v), None => x }
+  match o { Some(v) => x * F32.from(100 / v), None => x }
 }
 
 pub flow g6(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  if d != 0 { if F32.round_from(100 / d) > F32.round_from(e) { x * F32.round_from(100 / e) } else { x } } else { x }
+  if d != 0 { if F32.from(100 / d) > F32.from(e) { x * F32.from(100 / e) } else { x } } else { x }
 }
 
 pub flow g7(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  let u = if d != 0 { x * F32.round_from(100 / d) } else { x }
-  let v = if e != 0 { u * F32.round_from(100 / e) } else { u }
+  let u = if d != 0 { x * F32.from(100 / d) } else { x }
+  let v = if e != 0 { u * F32.from(100 / e) } else { u }
   v
 }
 
 pub flow g8(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if x > 0.0 { if d != 0 { x * F32.round_from(100 / d) } else { x } } else { 0.0 }
+  if x > 0.0 { if d != 0 { x * F32.from(100 / d) } else { x } } else { 0.0 }
 }
 
 test "g1 d=0" {

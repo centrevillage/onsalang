@@ -162,7 +162,7 @@ const NEST: &str = r#"flow line(x: F32 at sample) -> F32 at sample {
 pub flow voice(x: F32 at sample) -> F32 at sample {
   let a = line~(x)
   let b = line~(a)
-  let bank = par~ i in 1..<3 { line~(x * F32.round_from(i)) }
+  let bank = par~ i in 1..<3 { line~(x * F32.from(i)) }
   let c = if~ true { delay~(x, 3) } else { 0.0 }
   a + b + bank[0] + bank[1] + c
 }

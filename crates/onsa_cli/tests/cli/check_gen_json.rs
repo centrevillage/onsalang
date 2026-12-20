@@ -135,7 +135,7 @@ fn the_text_of_a_failed_check_shows_its_input() {
     assert_eq!(values("an assert in the property"), ["left: 5", "right: 6", "input: 5"]);
 }
 
-const CONVERSION: &str = "test \"a conversion out of range\" {\n  let x: F32 = -1.1\n  let _ = U8.trunc_from(x)\n}\n";
+const CONVERSION: &str = "test \"a conversion out of range\" {\n  let x: F32 = -1.1\n  let _ = U8.trunc(x)\n}\n";
 
 /// S-552, spec/tools.md §4, §6.3: the value in the message of a panic is the `Show` of the F32, the shortest decimal that reads
 /// back, not the F64 that it widens to (`-1.100000023841858`). The words around it are the ones of the decision S-552

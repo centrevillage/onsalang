@@ -233,7 +233,7 @@ flow digits(e: Bool at event) -> U32 at sample {
 }
 
 flow half() -> F32 at event {
-  Some(F32.round_from(sample_tick()) * 0.5)
+  Some(F32.from(sample_tick()) * 0.5)
 }
 
 flow facc(e: F32 at event) -> F32 at sample {

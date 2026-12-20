@@ -251,8 +251,8 @@
 // ]
 
 // Float to integer conversion on a target that is built to C (spec §3.3, §3.4, §9.2, §14.2):
-// `trunc_from` truncates toward zero and panics when the truncated value is outside the type and
-// for a NaN or an infinity; `trunc_sat_from` clamps to the type and maps NaN to 0. The 64-bit
+// `trunc` truncates toward zero and panics when the truncated value is outside the type and
+// for a NaN or an infinity; `trunc_sat` clamps to the type and maps NaN to 0. The 64-bit
 // types are the point: 2^63 and 2^64 are exact floats whose conversion a host cast gets wrong, and a
 // value in (-1, 0) truncates to 0 for the unsigned types too (S-189: `-0.9` is 0, `-1.0` panics).
 // The vectors (tests/vectors) call one conversion on one literal; this file adds the places around it.
@@ -290,7 +290,7 @@ fn part_of(x: U64, part: U32) -> U32 {
     x & 4294967295
   }
   var r: U32 = 0
-  match U32.narrow_from(y) {
+  match U32.narrow(y) {
     Some(v) => {
       r = v
     },
@@ -305,10 +305,10 @@ fn trunc_arm(o: Option[F64], y: F64) -> I64 {
   var r: I64 = 5
   match o {
     Some(v) => {
-      r = I64.trunc_from(v)
+      r = I64.trunc(v)
     },
     None => {
-      r = I64.trunc_sat_from(y)
+      r = I64.trunc_sat(y)
     },
   }
   r
@@ -317,66 +317,66 @@ fn trunc_arm(o: Option[F64], y: F64) -> I64 {
 @export
 pub fn trunc_i64_f64(n: F64, d: F64) -> I64 {
   let x = n / d
-  I64.trunc_from(x)
+  I64.trunc(x)
 }
 
 @export
 pub fn trunc_sat_i64_f64(n: F64, d: F64) -> I64 {
   let x = n / d
-  I64.trunc_sat_from(x)
+  I64.trunc_sat(x)
 }
 
 @export
 pub fn trunc_u64_f64(n: F64, d: F64, part: U32) -> U32 {
   let x = n / d
-  let r = U64.trunc_from(x)
+  let r = U64.trunc(x)
   part_of(r, part)
 }
 
 @export
 pub fn trunc_sat_u64_f64(n: F64, d: F64, part: U32) -> U32 {
   let x = n / d
-  let r = U64.trunc_sat_from(x)
+  let r = U64.trunc_sat(x)
   part_of(r, part)
 }
 
 @export
 pub fn trunc_sat_u64_f32(n: F32, d: F32, part: U32) -> U32 {
   let x = n / d
-  let r = U64.trunc_sat_from(x)
+  let r = U64.trunc_sat(x)
   part_of(r, part)
 }
 
 @export
 pub fn trunc_u8_f64(n: F64, d: F64) -> U8 {
   let x = n / d
-  U8.trunc_from(x)
+  U8.trunc(x)
 }
 
 @export
 pub fn trunc_sat_u32_f32(n: F32, d: F32) -> U32 {
   let x = n / d
-  U32.trunc_sat_from(x)
+  U32.trunc_sat(x)
 }
 
 @export
 pub fn trunc_neg09_u32_f64(k: F64) -> Bool {
   let x: F64 = -0.9 * k
-  let r = U32.trunc_from(x)
+  let r = U32.trunc(x)
   r == 0
 }
 
 @export
 pub fn trunc_neg09_u64_f64(k: F64) -> Bool {
   let x: F64 = -0.9 * k
-  let r = U64.trunc_from(x)
+  let r = U64.trunc(x)
   r == 0
 }
 
 @export
 pub fn trunc_neg09_u64_f32(k: F32) -> Bool {
   let x: F32 = -0.9 * k
-  let r = U64.trunc_from(x)
+  let r = U64.trunc(x)
   r == 0
 }
 
@@ -385,7 +385,7 @@ pub fn trunc_sum_loop_i64(n: U32) -> I64 {
   var acc: I64 = 0
   for _ in 0..<n {
     let top: F64 = 2305843009213693952.0
-    acc = acc + I64.trunc_from(top)
+    acc = acc + I64.trunc(top)
   }
   acc
 }
@@ -395,14 +395,14 @@ pub fn trunc_sat_sum_loop_u64(n: U32, part: U32) -> U32 {
   var acc: U64 = 0
   for _ in 0..<n {
     let top: F64 = 9223372036854775808.0
-    acc = acc +| U64.trunc_sat_from(top)
+    acc = acc +| U64.trunc_sat(top)
   }
   part_of(acc, part)
 }
 
 @export
 pub fn parts_u_f64(x: F64) -> U32 {
-  let p = Parts { i: I64.trunc_from(x), u: U32.trunc_from(x) }
+  let p = Parts { i: I64.trunc(x), u: U32.trunc(x) }
   p.u
 }
 
@@ -425,7 +425,7 @@ pub fn trunc_in_closure_i64(base: F64) -> I64 {
     } else {
       -base
     }
-    I64.trunc_from(y)
+    I64.trunc(y)
   })
   ys[2]
 }

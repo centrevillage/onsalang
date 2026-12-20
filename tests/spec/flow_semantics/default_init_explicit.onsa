@@ -27,7 +27,7 @@ pub flow char_with_a_char(x: F32 at sample) -> F32 at sample {
 pub flow empty_char_array(x: F32 at sample) -> F32 at sample {
   let c: Char = if x > 0.0 { 'a' } else { 'b' }
   let p = prev~([c; 0], [])
-  x + F32.round_from(p.len())
+  x + F32.from(p.len())
 }
 
 pub struct Plain {

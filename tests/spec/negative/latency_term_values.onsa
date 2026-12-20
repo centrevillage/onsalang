@@ -35,7 +35,7 @@ pub flow samples_overflow(x: F32 at sample) -> F32 at sample { x }
 @latency(samples: div(1, ZERO))                      //~ E0419
 pub flow samples_divides_by_zero(x: F32 at sample) -> F32 at sample { x }
 
-@latency(seconds: F32.round_from(div(1, ZERO)))      //~ E0419
+@latency(seconds: F32.from(div(1, ZERO)))      //~ E0419
 pub flow seconds_divides_by_zero(x: F32 at sample) -> F32 at sample { x }
 
 @latency(samples: k)                                 //~ E0302

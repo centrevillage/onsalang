@@ -67,8 +67,8 @@ const LOWERING: [&str; 5] = [
     "pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  let lf = prev~(p at (sample / 4))\n  x * (lf at sample)\n}\n",
     "pub flow f(p: F32 at block, q: F32 at block, x: F32 at sample) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let c = prev~(q at (sample / 4))\n  let b = (a * 2.0) at sample\n  x * b + (c at sample)\n}\n",
     "pub flow f(p: F32 at block) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let b = (a at (sample / 2)) + 1.0\n  b at sample\n}\n",
-    "pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {\n  let y = if~ c { prev~(p at (sample / 4)) } else { prev~((p * 2.0) at (sample / 4)) }\n  let zs = par~ i in 0 ..< 2 { prev~((p * F32.round_from(i + 1)) at (sample / 8)) }\n  (y at sample) + (zs[1] at sample)\n}\n",
-    "pub flow f(x: F32 at sample) -> F32 at sample {\n  let t4 = sample_tick() at (sample / 4)\n  x + F32.round_from(t4 at sample) + F32.round_from(sample_tick())\n}\n",
+    "pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {\n  let y = if~ c { prev~(p at (sample / 4)) } else { prev~((p * 2.0) at (sample / 4)) }\n  let zs = par~ i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 8)) }\n  (y at sample) + (zs[1] at sample)\n}\n",
+    "pub flow f(x: F32 at sample) -> F32 at sample {\n  let t4 = sample_tick() at (sample / 4)\n  x + F32.from(t4 at sample) + F32.from(sample_tick())\n}\n",
 ];
 
 /// The flows above are read by `check`, lowered by the commands, and the package runs its tests (U5a: the Core of the stages of one flow).
@@ -99,7 +99,7 @@ fn a_child_with_a_stage_of_its_own_is_lowered_by_build_dump_core_and_test() {
             vec![],
         ),
         (
-            format!("{SLOW_CHILD}pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {{\n  let ys = par~ i in 0 ..< 2 {{ ch~(p) * F32.round_from(i + 1) }}\n  let y = if~ c {{ ch~(p) }} else {{ ys[1] }}\n  y + ys[0]\n}}\n"),
+            format!("{SLOW_CHILD}pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {{\n  let ys = par~ i in 0 ..< 2 {{ ch~(p) * F32.from(i + 1) }}\n  let y = if~ c {{ ch~(p) }} else {{ ys[1] }}\n  y + ys[0]\n}}\n"),
             vec![],
         ),
         (
@@ -127,7 +127,7 @@ fn a_flow_with_a_slow_port_called_with_no_modifier_is_lowered_by_build_dump_core
         "pub flow f(p: F32 at block) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  lag4~(a) at sample\n}\n",
         "pub flow f(i: F32 at init) -> F32 at sample {\n  (lag4~(lag4~(i)) at sample) + keep4~(1.0)\n}\n",
         "pub flow f() -> U32 at sample {\n  let t = ticks4~()\n  ((t at (sample / 2)) + 1) at sample\n}\n",
-        "pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {\n  let ys = par~ i in 0 ..< 2 { lag4~(p * F32.round_from(i + 1)) at sample }\n  if~ c { keep4~(p) } else { ys[1] }\n}\n",
+        "pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {\n  let ys = par~ i in 0 ..< 2 { lag4~(p * F32.from(i + 1)) at sample }\n  if~ c { keep4~(p) } else { ys[1] }\n}\n",
     ];
     for (k, body) in bodies.iter().enumerate() {
         assert_lowers(&format!("slow_stage_ports_{k}"), &format!("{callees}{body}"), &[]);

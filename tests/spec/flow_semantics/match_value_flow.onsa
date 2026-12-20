@@ -79,7 +79,7 @@ pub flow const_arms(k: U32 at sample) -> F32 at sample {
 pub flow block_option(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
   match o {
     Some(v) if v > 3 => x * 3.0,
-    Some(v) if v > 0 => x * F32.round_from(v),
+    Some(v) if v > 0 => x * F32.from(v),
     Some(_) => -x,
     None => 0.0,
   }

@@ -53,7 +53,7 @@ pub rt fn pick(x: F32, y: F32) -> Pick {
 pub rt fn ramp(v: F32, k: F32) -> [F32; N] {
   var a: [F32; N] = [0.0; N]
   for j in 0 ..< N {
-    a[j] = v + (k * F32.round_from(j))
+    a[j] = v + (k * F32.from(j))
   }
   a
 }
@@ -61,7 +61,7 @@ pub rt fn ramp(v: F32, k: F32) -> [F32; N] {
 pub rt fn ramp8(v: F32, k: F32) -> [F32; 8] {
   var a: [F32; 8] = [0.0; 8]
   for j in 0 ..< 8 {
-    a[j] = v + (k * F32.round_from(j))
+    a[j] = v + (k * F32.from(j))
   }
   a
 }
@@ -71,23 +71,23 @@ pub rt fn mk2(v: F32) -> [[F32; N]; 2] {
 }
 
 pub rt fn index(x: F32) -> U32 {
-  U32.trunc_sat_from((x * 8.0) + 8.0) % N
+  U32.trunc_sat((x * 8.0) + 8.0) % N
 }
 
 pub rt fn probe(s: Span[F32], i: U32) -> F32 {
-  s[i % s.len()] + F32.round_from(s.len())
+  s[i % s.len()] + F32.from(s.len())
 }
 
 pub rt fn two(xs: [Span[F32]; 2], i: U32) -> F32 {
-  xs[0][i % xs[0].len()] + (xs[1][i % xs[1].len()] * 3.0) + F32.round_from(xs[0].len() + (xs[1].len() * 100))
+  xs[0][i % xs[0].len()] + (xs[1][i % xs[1].len()] * 3.0) + F32.from(xs[0].len() + (xs[1].len() * 100))
 }
 
 pub rt fn count_gen[T: Copy](s: Span[T]) -> F32 {
-  F32.round_from(s.len())
+  F32.from(s.len())
 }
 
 pub rt fn byte_view(s: Span[U8], i: U32) -> F32 {
-  (s[i % s.len()] as F32) + F32.round_from(s.len())
+  (s[i % s.len()] as F32) + F32.from(s.len())
 }
 
 impl Gauge {

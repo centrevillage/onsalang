@@ -21,7 +21,7 @@
 
 pub flow g(x: F32 at sample) -> F32 at sample {
   let n = "abc".len()   //~ E0200
-  x * F32.round_from(n)
+  x * F32.from(n)
 }
 
 pub flow f(x: F32 at sample) -> F32 at sample {

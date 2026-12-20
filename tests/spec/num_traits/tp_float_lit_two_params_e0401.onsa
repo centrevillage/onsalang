@@ -44,5 +44,5 @@ fn compared_with_both[T: Float, S: Float](x: T, y: S) -> Bool {
 fn each_has_its_own_literal[T: Float, S: Float](x: T, y: S) -> T {
   let a = x * 0.5
   let b = y * 0.25
-  a + T.round_from(b)
+  a + T.from(b)
 }

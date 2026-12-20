@@ -59,5 +59,5 @@ pub fn ring_of_eight_to_four(r: Ring[F32, R8.CAP]) -> U32 {
 pub fn the_values_that_agree(a: [F32; 4], r: Ring[F32, 4]) -> F32 {
   let b: [F32; R4.CAP] = a
   let n = takes_a_ring_of_four(r)
-  takes_four(b) + takes_four(a) + F32.round_from(n)
+  takes_four(b) + takes_four(a) + F32.from(n)
 }

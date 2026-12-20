@@ -64,7 +64,7 @@ fn no_value_is_of_no_bytes() {
 fn a_delay_of_no_elements_takes_one() {
     let mut m = crate::tests::core(
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  let z: [F32; 0] = ([] at sample)\n  \
-         let p = prev~(z, [])\n  x + F32.round_from(p.len())\n}\n",
+         let p = prev~(z, [])\n  x + F32.from(p.len())\n}\n",
     );
     place_module(&mut m, &Target::default());
     let f = &m.flows[0].fns;

@@ -16,7 +16,7 @@ pub flow grid(x: F32 at sample, p: F32 at block) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let b = prev~((p * 2.0) at (sample / 2))
   let t = sample_tick()
-  x * F32.round_from(t) + (a at sample) * 10.0 + (b at sample) * 100.0
+  x * F32.from(t) + (a at sample) * 10.0 + (b at sample) * 100.0
 }
 
 fn is_grid(o: [F32; 7]) -> Bool {

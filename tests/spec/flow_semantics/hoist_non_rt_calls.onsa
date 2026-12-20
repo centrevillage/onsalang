@@ -46,11 +46,11 @@ pub flow nested(x: F32 at sample, n: F32 at block, a: F32 at init) -> F32 at sam
 
 // The call that panics is an `init` part: it panics at `init`.
 pub flow panics_at_init(x: F32 at sample, n: I32 at init) -> F32 at sample {
-  x * F32.round_from(inv(n))
+  x * F32.from(inv(n))
 }
 
 pub flow panics_inside_a_block_part(x: F32 at sample, a: I32 at init, e: I32 at block) -> F32 at sample {
-  x * F32.round_from(e + inv(a))
+  x * F32.from(e + inv(a))
 }
 
 test "a call of a function that is not rt of an init input in a sample expression" {

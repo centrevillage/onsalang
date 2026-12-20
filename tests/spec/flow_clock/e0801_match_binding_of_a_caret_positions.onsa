@@ -102,7 +102,7 @@ pub flow nested_condition(x: F32 at sample) -> F32 at sample {
 pub flow par_around_the_match(x: F32 at sample) -> F32 at sample {
   let y = prev~(par~ i in 0 ..< 2 {
     match~ ^v {
-      V.A(b) => g~(b * F32.round_from(i + 1)),                             //~ E0801
+      V.A(b) => g~(b * F32.from(i + 1)),                             //~ E0801
       V.B => 0.0,
     }
   })
@@ -112,7 +112,7 @@ pub flow par_around_the_match(x: F32 at sample) -> F32 at sample {
 
 pub flow par_in_the_delay(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 0 ..< 2 {
-    prev~(match~ ^v { V.A(b) => g~(b * F32.round_from(i + 1)), V.B => 0.0 }) //~ E0801
+    prev~(match~ ^v { V.A(b) => g~(b * F32.from(i + 1)), V.B => 0.0 }) //~ E0801
   }
   let v: V = if x > 0.0 { V.A(x) } else { V.B }
   ys[0] + ys[1] * 10.0
@@ -120,7 +120,7 @@ pub flow par_in_the_delay(x: F32 at sample) -> F32 at sample {
 
 pub flow par_with_a_condition(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 0 ..< 2 {
-    prev~(match~ ^v { V.A(b) => g~(x).when~(b > F32.round_from(i)), V.B => 0.0 }) //~ E0801
+    prev~(match~ ^v { V.A(b) => g~(x).when~(b > F32.from(i)), V.B => 0.0 }) //~ E0801
   }
   let v: V = if x > 0.0 { V.A(x) } else { V.B }
   ys[0] + ys[1] * 10.0

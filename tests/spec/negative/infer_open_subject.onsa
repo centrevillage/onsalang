@@ -100,7 +100,7 @@ pub fn decided_by_the_annotation() -> F32 {
 pub fn decided_by_an_argument(x: F32) -> F32 {
   let v = make()
   let _ = pass_f64(v)
-  let r = F32.round_from(v)
+  let r = F32.from(v)
   r + x
 }
 

@@ -109,10 +109,10 @@ fn the_lift_cases() -> Vec<(&'static str, String, &'static str, &'static str)> {
         (
             "par_tilde_as_a_whole",
             flow(
-                "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { pair_sum(par~ i in 0 ..< 2 { prev~(x * F32.round_from(i)) }) } else { 0.0 }\n}\n",
+                "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  if c { pair_sum(par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }) } else { 0.0 }\n}\n",
             ),
             "E0811",
-            "par~ i in 0 ..< 2 { prev~(x * F32.round_from(i)) }",
+            "par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }",
         ),
         (
             "guard",
@@ -259,7 +259,7 @@ fn the_lift_is_not_made_where_it_cannot_be() {
     assert_eq!((code.as_str(), fixes.len()), ("E0811", 0), "a guard that reads a binding has no candidate: {fixes:?}");
 
     let guard_in_par = program(
-        "pub flow f(k: U32 at sample, x: F32 at sample) -> [F32; 2] at sample {\n  par~ i in 0 ..< 2 {\n    match k {\n      0 if acc~(x * F32.round_from(i)) > 1.0 => 1.0,\n      _ => 0.0,\n    }\n  }\n}\n",
+        "pub flow f(k: U32 at sample, x: F32 at sample) -> [F32; 2] at sample {\n  par~ i in 0 ..< 2 {\n    match k {\n      0 if acc~(x * F32.from(i)) > 1.0 => 1.0,\n      _ => 0.0,\n    }\n  }\n}\n",
     );
     let (code, fixes) = the_error("guard_in_par", &guard_in_par);
     assert_eq!(
@@ -280,7 +280,7 @@ fn the_lift_is_not_made_where_it_cannot_be() {
     );
 
     let branch_in_par = program(
-        "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {\n  par~ i in 0 ..< 2 {\n    if c { acc~(x * F32.round_from(i)) } else { 0.0 }\n  }\n}\n",
+        "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {\n  par~ i in 0 ..< 2 {\n    if c { acc~(x * F32.from(i)) } else { 0.0 }\n  }\n}\n",
     );
     let (code, fixes) = the_error("branch_in_par", &branch_in_par);
     let (lifts, tildes) = split(&fixes);
@@ -291,7 +291,7 @@ fn the_lift_is_not_made_where_it_cannot_be() {
     );
 
     let right_in_par = program(
-        "pub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  par~ i in 0 ..< 2 {\n    if x > 0.0 && acc~(x) > F32.round_from(i) { 1.0 } else { 0.0 }\n  }\n}\n",
+        "pub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  par~ i in 0 ..< 2 {\n    if x > 0.0 && acc~(x) > F32.from(i) { 1.0 } else { 0.0 }\n  }\n}\n",
     );
     let (code, fixes) = the_error("right_in_par", &right_in_par);
     assert_eq!(

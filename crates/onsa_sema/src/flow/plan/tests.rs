@@ -159,7 +159,7 @@ fn the_edges_are_the_reads_in_the_order_of_the_text() {
 pub flow f(x: F32 at sample) -> F32 at sample {
   let a = x * x
   let y = prev~(h~(a) + ^y)
-  let s = par~ i in 0..<2 { h~(x * F32.round_from(i)) }
+  let s = par~ i in 0..<2 { h~(x * F32.from(i)) }
   a + y + s[0]
 }
 ";
@@ -187,7 +187,7 @@ fn the_plan_records_the_match_tildes_and_the_bindings_stored() {
 pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
   let o = if x > 0.0 { Some(x) } else { None }
   let a = match~ o { Some(v) => acc~(v), None => acc~(x) }
-  let s = (par~ i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.round_from(n)) } })[0]
+  let s = (par~ i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.from(n)) } })[0]
   a + s
 }
 ";
@@ -1151,7 +1151,7 @@ fn the_slower_ticks_of_one_flow_and_an_instance_of_one() {
   x * sample_rate() + (a at sample) + (b at sample) + (prev~(b) at sample)
 }
 pub flow tk(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(sample_tick())
+  x * F32.from(sample_tick())
 }
 pub flow plain(x: F32 at sample) -> F32 at sample {
   prev~(x)
@@ -1190,7 +1190,7 @@ fn the_table_gives_the_runs_of_the_stages_of_the_callees() {
   x + (a at sample)
 }
 pub flow ch(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  gc~(x, p) * F32.round_from(sample_tick())
+  gc~(x, p) * F32.from(sample_tick())
 }
 pub flow top(x: F32 at sample, p: F32 at block) -> F32 at sample {
   let d = prev~(p at (sample / 2))

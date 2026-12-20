@@ -39,7 +39,7 @@ pub flow in_a_par() -> U32 at sample {
 }
 
 pub flow gain_by_tick(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(sample_tick() % 3)
+  x * F32.from(sample_tick() % 3)
 }
 
 test "the output reads 0, 1, 2, … from the first frame" {

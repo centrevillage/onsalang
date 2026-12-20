@@ -159,12 +159,12 @@ impl<'a> Checker<'a> {
                 if let Some(to) = conversion {
                     self.literal_source(args, of);
                     let call = ConversionCall { e, expected };
-                    self.conversion_use(name.span, targs[0], to, ret, Some(call))?;
+                    self.conversion_use(name, targs[0], to, ret, Some(call))?;
                     if let Some(exp) = expected {
                         self.fit_at(span, ret, exp, Found::Other)?;
                     }
                 }
-                let inst = self.instance(d, targs, span, (self.buf_element(d), None))?;
+                let inst = self.instance(d, targs, span, conversion, (self.buf_element(d), None))?;
                 self.info.targets.insert(e, Target::Fn { def: d, of, inst });
                 let (rt, effects) = (f.rt, f.effects.clone());
                 let fty = self.a.types.intern(Ty::Fn(FnTy { rt, may_capture: false, params, ret, effects }));
@@ -237,6 +237,9 @@ impl<'a> Checker<'a> {
                     return Err(self.err(Code::E0413, name.span, format!("`{}` is not a method", name.name)));
                 };
                 if f.self_mode.is_none() {
+                    if crate::prim::conversion_target(self.a, md).is_some() {
+                        return Err(self.removed_method(e, recv, name, args, expected, kind));
+                    }
                     let tname = self.type_head(recv);
                     return Err(self.err(
                         Code::E0413,
@@ -274,7 +277,7 @@ impl<'a> Checker<'a> {
                     self.fit_at(span, ret, exp, Found::Other)?;
                 }
                 self.check_args(args, (&params, Decl::Item(&f.params)), e)?;
-                let inst = self.instance(md, targs, span, (element, None))?;
+                let inst = self.instance(md, targs, span, None, (element, None))?;
                 self.a.note_use(self.a.def(md).name_span, name.span);
                 self.info.targets.insert(e, Target::Method { def: md, of, inst });
                 return Ok(ret);

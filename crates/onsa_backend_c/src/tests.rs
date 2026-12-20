@@ -618,7 +618,7 @@ fn the_runtime_header_takes_the_nan_bits_from_core() {
 /// value fall outside, R-11); the generated function compares no limit itself
 /// (no `-Wsign-compare` or `-Wtype-limits`, R-145).
 #[test]
-fn narrow_from_unsigned_compares_the_upper_bound_alone() {
+fn narrow_unsigned_compares_the_upper_bound_alone() {
     let parts = tys().1[1];
     for (from, fits, define) in [
         (

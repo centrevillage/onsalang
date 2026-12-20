@@ -24,13 +24,13 @@ pub flow in_match(n: U32 at block, p: F32 at block) -> F32 at sample {
 }
 
 pub flow in_replicas(p: F32 at block) -> F32 at sample {
-  let zs = par~ i in 0 ..< 2 { held~(p * F32.round_from(i + 1)) }
+  let zs = par~ i in 0 ..< 2 { held~(p * F32.from(i + 1)) }
   zs[0] + zs[1] * 10.0
 }
 
 pub flow replicas_in_an_arm(c: Bool at block, p: F32 at block) -> F32 at sample {
   if~ c {
-    (par~ i in 0 ..< 2 { held~(p * F32.round_from(i + 1)) })[1]
+    (par~ i in 0 ..< 2 { held~(p * F32.from(i + 1)) })[1]
   } else {
     held~(p * 100.0)
   }
@@ -39,7 +39,7 @@ pub flow replicas_in_an_arm(c: Bool at block, p: F32 at block) -> F32 at sample 
 pub flow arm_binding(k: U32 at block) -> F32 at sample {
   let o: Option[U32] = if k > 0 { Some(k) } else { None }
   match~ o {
-    Some(n) => held~(F32.round_from(n)),
+    Some(n) => held~(F32.from(n)),
     None => -1.0,
   }
 }

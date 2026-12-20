@@ -31,20 +31,20 @@ pub fn design(v: F32) -> F32 {
 pub flow no_guard_keeps_the_target_clock(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match~ k {
     0 => x,
-    n => lp~(x, F32.round_from(n)),
+    n => lp~(x, F32.from(n)),
   }
 }
 
 pub flow a_guard_at_the_target_clock(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match~ k {
-    n if n > 5 => lp~(x, F32.round_from(n)),
+    n if n > 5 => lp~(x, F32.from(n)),
     _ => x,
   }
 }
 
 pub flow a_guard_on_block(x: F32 at sample, k: U32 at block, b: Bool at block) -> F32 at sample {
   match~ k {
-    n if b => lp~(x, F32.round_from(n)),
+    n if b => lp~(x, F32.from(n)),
     _ => x,
   }
 }
@@ -52,20 +52,20 @@ pub flow a_guard_on_block(x: F32 at sample, k: U32 at block, b: Bool at block) -
 pub flow an_init_scrutinee_to_an_init_input(x: F32 at sample, k: U32 at init) -> F32 at sample {
   match~ k {
     0 => x,
-    n => cfg~(x, F32.round_from(n)),
+    n => cfg~(x, F32.from(n)),
   }
 }
 
 pub flow an_init_scrutinee_and_an_init_guard(x: F32 at sample, k: U32 at init, i: Bool at init) -> F32 at sample {
   match~ k {
-    n if i => cfg~(x, F32.round_from(n)),
+    n if i => cfg~(x, F32.from(n)),
     _ => x,
   }
 }
 
 pub flow an_init_binding_to_a_function_that_is_not_rt(x: F32 at sample, k: U32 at init) -> F32 at sample {
   match~ k {
-    n => acc~(x) + design(F32.round_from(n)),
+    n => acc~(x) + design(F32.from(n)),
   }
 }
 
@@ -83,14 +83,14 @@ pub flow a_tuple_scrutinee_of_blocks(x: F32 at sample, p: F32 at block, q: F32 a
 
 pub flow a_match_in_an_arm_of_a_block_scrutinee(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match~ k {
-    n => (match~ n { m => lp~(x, F32.round_from(m)) }),
+    n => (match~ n { m => lp~(x, F32.from(m)) }),
   }
 }
 
 pub flow in_a_par_tilde_body(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
     match~ k {
-      n => lp~(x * F32.round_from(i), F32.round_from(n)),
+      n => lp~(x * F32.from(i), F32.from(n)),
     }
   }
 }
@@ -99,7 +99,7 @@ pub flow in_a_par_tilde_body(x: F32 at sample, k: U32 at block) -> [F32; 2] at s
 
 pub flow a_later_guard_on_sample_does_not_reach_an_earlier_arm(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {
   match~ k {
-    n if n > 5 => lp~(x, F32.round_from(n)),
+    n if n > 5 => lp~(x, F32.from(n)),
     _ if s => x,
     _ => 0.0,
   }
@@ -119,20 +119,20 @@ pub flow a_guard_after_a_guard_on_sample_reads_the_binding_at_block(x: F32 at sa
 
 pub flow a_sample_binding_to_a_delay(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {
   match~ k {
-    n if s => prev~(F32.round_from(n)),
+    n if s => prev~(F32.from(n)),
     _ => x,
   }
 }
 
 pub flow a_sample_binding_as_an_operand(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {
   match~ k {
-    n if s => acc~(x) + F32.round_from(n),
+    n if s => acc~(x) + F32.from(n),
     _ => 0.0,
   }
 }
 
 pub flow a_sample_binding_of_a_sample_scrutinee_to_a_delay(x: F32 at sample, k: U32 at sample) -> F32 at sample {
   match~ k {
-    n => prev~(F32.round_from(n)),
+    n => prev~(F32.from(n)),
   }
 }

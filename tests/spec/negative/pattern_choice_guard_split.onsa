@@ -272,7 +272,7 @@ test "a split choice in a test" {
 
 pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match (k, k % 2) {
-    (n, _) | (_, n) if n > 5 => x * F32.round_from(n),   //~ E0504 @24
+    (n, _) | (_, n) if n > 5 => x * F32.from(n),   //~ E0504 @24
     _ => x,
   }
 }
@@ -280,7 +280,7 @@ pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
 pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
   par i in 0 ..< 2 {
     match (i, k) {
-      (j, _) | (_, j) if j > 5 => x * F32.round_from(j),   //~ E0504 @26
+      (j, _) | (_, j) if j > 5 => x * F32.from(j),   //~ E0504 @26
       _ => x,
     }
   }
@@ -288,7 +288,7 @@ pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
 
 pub flow in_a_let_of_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
   let w = match (k, k + 1) {
-    (n, _) | (_, n) if n > 5 => F32.round_from(n),  //~ E0504 @24
+    (n, _) | (_, n) if n > 5 => F32.from(n),  //~ E0504 @24
     _ => 0.0,
   }
   x * w
@@ -298,22 +298,22 @@ pub flow in_a_let_of_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample 
 
 pub flow tilde(k: U32 at sample, j: U32 at sample) -> F32 at sample {
   match~ (k, j) {
-    (n, _) | (_, n) if n > 5 => acc~(F32.round_from(n)),   //~ E0504 @24
+    (n, _) | (_, n) if n > 5 => acc~(F32.from(n)),   //~ E0504 @24
     _ => acc~(0.0),
   }
 }
 
 pub flow tilde_with_a_literal(k: U32 at sample, j: U32 at sample) -> F32 at sample {
   match~ (k, j, 1) {
-    (n, _, 1) | (_, n, 1) if n > 5 => acc~(F32.round_from(n)),   //~ E0504 @30
+    (n, _, 1) | (_, n, 1) if n > 5 => acc~(F32.from(n)),   //~ E0504 @30
     _ => acc~(0.0),
   }
 }
 
 pub flow tilde_in_a_later_arm(k: U32 at sample, j: U32 at sample) -> F32 at sample {
   match~ (k, j) {
-    (1, n) | (2, n) if n > 9 => acc~(F32.round_from(n)),
-    (n, _) | (_, n) if n > 5 => acc~(F32.round_from(n) + 1.0),   //~ E0504 @24
+    (1, n) | (2, n) if n > 9 => acc~(F32.from(n)),
+    (n, _) | (_, n) if n > 5 => acc~(F32.from(n) + 1.0),   //~ E0504 @24
     _ => acc~(0.0),
   }
 }

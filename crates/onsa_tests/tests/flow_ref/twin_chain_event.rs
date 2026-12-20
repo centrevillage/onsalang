@@ -23,7 +23,7 @@ flow ord(e: F32 at event) -> F32 at sample {
   let n = prev~(^n) * 3.0 + e
   n
 }
-flow tkf() -> F32 at event { Some(F32.round_from(sample_tick())) }
+flow tkf() -> F32 at event { Some(F32.from(sample_tick())) }
 flow wk() -> F32 at event { Some(tkf~().up~(2)) }
 flow wcn(e: F32 at event, c: Bool at sample) -> F32 at sample { cn~(e).when~(c) }
 flow lane() -> F32 at sample { ord~(tkf~().up~(2)) }

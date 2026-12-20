@@ -88,21 +88,21 @@ pub flow vdelays(x: F32 at sample) -> [F32; 3] at sample {
 @export
 pub flow par_delays(x: F32 at sample) -> [F32; 3] at sample {
   par~ i in 2 ..< 5 {
-    delay~(x * F32.round_from(i), 3)
+    delay~(x * F32.from(i), 3)
   }
 }
 
 @export
 pub flow par_accs(x: F32 at sample) -> [F32; 3] at sample {
   par~ i in 2 ..< 5 {
-    acc~(x + F32.round_from(i))
+    acc~(x + F32.from(i))
   }
 }
 
 fn input() -> [F32; 24] {
   var xs: [F32; 24] = [0.0; 24]
   for n in 0 ..< 24 {
-    xs[n] = F32.round_from(n) + 1.0
+    xs[n] = F32.from(n) + 1.0
   }
   xs
 }
@@ -110,7 +110,7 @@ fn input() -> [F32; 24] {
 /// e[n - lag] of the input x[m] = m + 1, 0 before the first frame.
 fn late(n: U32, lag: U32) -> F32 {
   if n >= lag {
-    F32.round_from(n - lag) + 1.0
+    F32.from(n - lag) + 1.0
   } else {
     0.0
   }
@@ -149,7 +149,7 @@ test "par_delays: the replicas of a range that starts at 2 keep a state each" {
 test "par_accs: the running sum of each replica of a range that starts at 2 is its own" {
   let o = par_accs.render(input(), 8.0)
   for n in 0 ..< 24 {
-    let m = F32.round_from(n) + 1.0
+    let m = F32.from(n) + 1.0
     let tri = m * (m + 1.0) * 0.5
     assert o.out[0][n] == tri + 2.0 * m
     assert o.out[1][n] == tri + 3.0 * m

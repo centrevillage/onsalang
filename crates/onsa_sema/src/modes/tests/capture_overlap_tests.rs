@@ -281,10 +281,10 @@ fn the_capture_is_noted_at_the_first_name_of_its_variable() {
     let src = "pub fn first_name() -> F32 {
   var xs = [1.0, 2.0, 3.0, 4.0]
   xs[1] = 2.0
-  app(fn(i: U32) -> F32 { F32.round_from(i) + xs[i] + xs[0] }, inout xs)
+  app(fn(i: U32) -> F32 { F32.from(i) + xs[i] + xs[0] }, inout xs)
 }
 ";
     let found = seen(src);
     let at: Vec<_> = found.iter().map(|(c, at, notes, ..)| (*c, *at, notes[1..].to_vec())).collect();
-    assert_eq!(at, [(Code::E0702, (4, 70), vec![(4, 47, "captured here".to_string())])]);
+    assert_eq!(at, [(Code::E0702, (4, 64), vec![(4, 41, "captured here".to_string())])]);
 }

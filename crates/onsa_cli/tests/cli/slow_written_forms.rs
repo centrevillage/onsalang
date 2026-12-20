@@ -100,7 +100,7 @@ const FORMS: &[(&str, &str)] = &[
     ("time_expr", "((sample_tick() at (sample / 2)) + h) at sample"),
     ("mixed", "((h + 1) at sample) + xx"),
     ("guard_init", "xx + (if c0 > 2 { p * 7 } else { p * 2 })"),
-    ("sr", "U32.trunc_from(sample_rate()) + p"),
+    ("sr", "U32.trunc(sample_rate()) + p"),
     ("nested_at", "((h * 2) at sample) * 3 + p * 2"),
     ("inst", "(sl~(h + 1) + 1)"),
     ("inst_block", "idn~(p * 3 + xx) + p * 5"),

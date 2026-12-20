@@ -76,7 +76,7 @@ pub flow option_delay(x: F32 at sample) -> F32 at sample {
 pub flow empty_char_array(x: F32 at sample) -> F32 at sample {
   let c: Char = if x > 0.0 { 'a' } else { 'b' }
   let e = prev~([c; 0])                                          //~ E0816
-  x + F32.round_from(e.len())
+  x + F32.from(e.len())
 }
 
 pub flow char_array_of_two(x: F32 at sample) -> F32 at sample {
@@ -124,5 +124,5 @@ pub flow in_a_call_argument(x: F32 at sample) -> F32 at sample {
 
 pub flow in_a_par_body(x: F32 at sample) -> [F32; 2] at sample {
   let c: Char = if x > 0.0 { 'a' } else { 'b' }
-  par~ i in 0 ..< 2 { pick(prev~(c)) + x * F32.round_from(i) }   //~ E0816
+  par~ i in 0 ..< 2 { pick(prev~(c)) + x * F32.from(i) }   //~ E0816
 }

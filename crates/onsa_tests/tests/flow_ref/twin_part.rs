@@ -23,15 +23,15 @@ const ARGS: [(&str, &str, &str); 7] = [
 ];
 /// The forms of the body, by the tag: what each does with the input (`V` is the input as a value of `sample`, `K` the number that makes the poison panic, `H` the helper flow of events).
 const FORMS: [(&str, &str); 9] = [
-    ("f_plain", "X * F32.round_from(V)"),
-    ("f_prev", "prev~(X) * F32.round_from(V)"),
-    ("f_delay", "F32.round_from(prev~(D) at sample) + X"),
-    ("f_loop", "let n = prev~(^n) + F32.round_from(v)\n  (n at sample) + X"),
-    ("f_tick", "let t = F32.round_from(sample_tick()) + F32.round_from(v)\n  (t at sample) * X"),
-    ("f_cond", "if ((v != 0) at sample) { X * F32.round_from(100 / (V - K)) } else { X }"),
-    ("f_poison", "X * F32.round_from(100 / (V - K))"),
-    ("f_match", "match~ V {\n    k => X * F32.round_from(100 / (k - K)) + prev~(X),\n  }"),
-    ("f_event", "let m = H\n  (F32.round_from(acci~(m)) + F32.round_from(V)) * X"),
+    ("f_plain", "X * F32.from(V)"),
+    ("f_prev", "prev~(X) * F32.from(V)"),
+    ("f_delay", "F32.from(prev~(D) at sample) + X"),
+    ("f_loop", "let n = prev~(^n) + F32.from(v)\n  (n at sample) + X"),
+    ("f_tick", "let t = F32.from(sample_tick()) + F32.from(v)\n  (t at sample) * X"),
+    ("f_cond", "if ((v != 0) at sample) { X * F32.from(100 / (V - K)) } else { X }"),
+    ("f_poison", "X * F32.from(100 / (V - K))"),
+    ("f_match", "match~ V {\n    k => X * F32.from(100 / (k - K)) + prev~(X),\n  }"),
+    ("f_event", "let m = H\n  (F32.from(acci~(m)) + F32.from(V)) * X"),
 ];
 /// The modifiers of the call, with the condition each reads: a signal, a value of `block`.
 const MODS: [(&str, &str); 5] = [
@@ -89,7 +89,7 @@ fn call(p: &Plan, name: &str, rot: bool) -> String {
     // A condition of a signal is faster than the rate of `.down~(2)` (E0815, §11.10): only one of `block` is under it.
     let chain: String =
         p.mods.iter().filter(|m| !p.down || MODS[**m].0.contains("nb")).map(|m| format!(".{}", MODS[*m].0)).collect();
-    let xa = if p.down { "F32.round_from(nb)" } else { "x" };
+    let xa = if p.down { "F32.from(nb)" } else { "x" };
     let one = format!("{name}~({xa}, {arg}){chain}");
     let one = if p.down { format!("({one}.down~(2)) at sample") } else { one };
     if p.par { format!("let rr = par~ j in 0 ..< 2 {{ {one} }}\n  rr[0] + rr[1] * 2.0") } else { one }

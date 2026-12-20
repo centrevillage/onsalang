@@ -18,7 +18,7 @@ pub flow unread_let(x: F32 at sample, d: I32 at block) -> F32 at sample {
 // The `let` of `block` is read only in a branch that is not taken: it is evaluated (not guarded, it is not in the
 // branch).
 pub flow let_for_a_branch(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  let k = F32.round_from(100 / d)
+  let k = F32.from(100 / d)
   if x > 100.0 { k } else { x }
 }
 

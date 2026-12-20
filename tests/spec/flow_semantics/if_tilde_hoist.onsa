@@ -22,7 +22,7 @@ pub flow scale(x: F32 at sample, k: F32 at block) -> F32 at sample {
 }
 
 pub flow shift(x: F32 at sample, n: I32 at init) -> F32 at sample {
-  x + F32.round_from(n)
+  x + F32.from(n)
 }
 
 // ---- values: a part of `block` or `init` in an arm ----
@@ -75,7 +75,7 @@ pub flow second_condition_of_block(x: F32 at sample, b: Bool at block, d: I32 at
 // although the `if~` is decided by `sample` and the arm may never be chosen.
 pub flow block_part_in_an_arm_panics(x: F32 at sample, d: I32 at block) -> F32 at sample {
   let c = x > 100.0
-  if~ c { scale~(x, F32.round_from(100 / d)) } else { 0.0 }
+  if~ c { scale~(x, F32.from(100 / d)) } else { 0.0 }
 }
 
 pub flow init_part_in_an_arm_panics(x: F32 at sample, n: I32 at init) -> F32 at sample {
@@ -86,7 +86,7 @@ pub flow init_part_in_an_arm_panics(x: F32 at sample, n: I32 at init) -> F32 at 
 // The contrast: in a plain `if` the same part is under a condition of `sample` and is evaluated only when the branch is reached.
 pub flow block_part_in_a_plain_branch(x: F32 at sample, d: I32 at block) -> F32 at sample {
   let c = x > 100.0
-  let y = if c { x * F32.round_from(100 / d) } else { 0.0 }
+  let y = if c { x * F32.from(100 / d) } else { 0.0 }
   y
 }
 

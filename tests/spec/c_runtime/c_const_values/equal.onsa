@@ -134,9 +134,9 @@ pub fn floats(sel: U32) -> U32 {
       r = 1
     }
   } else if sel == 10 {
-    r = val(U32.narrow_from(ZD.to_bits() >> 32), 0)
+    r = val(U32.narrow(ZD.to_bits() >> 32), 0)
   } else if sel == 11 {
-    r = val(U32.narrow_from(NZD.to_bits() >> 32), 0)
+    r = val(U32.narrow(NZD.to_bits() >> 32), 0)
   } else if sel == 12 {
     r = ZA[0].to_bits()
   } else if sel == 13 {

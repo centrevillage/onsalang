@@ -460,7 +460,7 @@ fn as_converts_only_without_losing_information() {
     assert!(c(Scalar::F64, Value::F32(f32::NAN)).unwrap().same(&Value::F64(f64::NAN)));
     assert!(c(Scalar::F64, f32b(INF)).unwrap().same(&Value::F64(f64::INFINITY)));
     assert!(c(f, Value::F32(1.5)).unwrap().same(&Value::F32(1.5)));
-    // Everything else is `narrow_from`, `trunc_from` or `round_from` (E0411): not given to the evaluator.
+    // Everything else is `narrow`, `trunc` or `from` (E0411): not given to the evaluator.
     for (to, v) in [
         (i(I32), int(I64, 1)),
         (i(U32), int(I32, 1)),

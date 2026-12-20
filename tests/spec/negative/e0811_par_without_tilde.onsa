@@ -52,53 +52,53 @@ pub flow as_an_argument(f0: F32 at block) -> F32 at sample {
 }
 
 pub flow with_a_delay_in_the_body(x: F32 at sample) -> [F32; 4] at sample {
-  par i in 0 ..< 4 { prev~(x * F32.round_from(i)) } //~ E0811
+  par i in 0 ..< 4 { prev~(x * F32.from(i)) } //~ E0811
 }
 
 pub flow with_a_constant_count(f0: F32 at block) -> [F32; N] at sample {
-  par i in 0 ..< N { saw~(f0 * (1.0 + F32.round_from(i))) } //~ E0811
+  par i in 0 ..< N { saw~(f0 * (1.0 + F32.from(i))) } //~ E0811
 }
 
 pub flow with_a_lower_bound(f0: F32 at block) -> [F32; 3] at sample {
-  par i in 2 ..< 5 { saw~(f0 * F32.round_from(i)) } //~ E0811
+  par i in 2 ..< 5 { saw~(f0 * F32.from(i)) } //~ E0811
 }
 
 pub flow with_a_block_body(f0: F32 at block, detune: F32 at block) -> [F32; 4] at sample {
   let saws = par i in 0 ..< 4 { //~ E0811
-    saw~(f0 * (1.0 + detune * F32.round_from(i)))
+    saw~(f0 * (1.0 + detune * F32.from(i)))
   }
   saws
 }
 
 pub flow after_a_par_with_the_tilde(f0: F32 at block) -> F32 at sample {
-  let lows = par~ i in 0 ..< 4 { saw~(f0 * (1.0 + F32.round_from(i))) }
-  let highs = par i in 0 ..< 4 { saw~(f0 * (5.0 + F32.round_from(i))) } //~ E0811
+  let lows = par~ i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) }
+  let highs = par i in 0 ..< 4 { saw~(f0 * (5.0 + F32.from(i))) } //~ E0811
   total(lows) + total(highs)
 }
 
 pub flow two_without_the_tilde_in_one_flow(f0: F32 at block) -> F32 at sample {
-  let lows = par i in 0 ..< 4 { saw~(f0 * (1.0 + F32.round_from(i))) } //~ E0811
-  let highs = par i in 0 ..< 4 { saw~(f0 * (5.0 + F32.round_from(i))) }
+  let lows = par i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) } //~ E0811
+  let highs = par i in 0 ..< 4 { saw~(f0 * (5.0 + F32.from(i))) }
   total(lows) + total(highs)
 }
 
 // ---- Not errors ----
 
 pub flow fine(f0: F32 at block, x: F32 at sample) -> F32 at sample {
-  let lows = par~ i in 0 ..< 4 { saw~(f0 * (1.0 + F32.round_from(i))) }
-  let highs = par i in 0 ..< 4 { x * F32.round_from(i) }
+  let lows = par~ i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) }
+  let highs = par i in 0 ..< 4 { x * F32.from(i) }
   total(lows) + total(highs)
 }
 
 pub flow without_state_in_a_let(x: F32 at sample) -> [F32; 4] at sample {
-  let ys = par i in 0 ..< 4 { x * F32.round_from(i) }
+  let ys = par i in 0 ..< 4 { x * F32.from(i) }
   ys
 }
 
 pub flow without_state_as_the_tail(x: F32 at sample) -> [F32; 4] at sample {
-  par i in 0 ..< 4 { x * F32.round_from(i) }
+  par i in 0 ..< 4 { x * F32.from(i) }
 }
 
 pub flow without_state_as_an_argument(x: F32 at sample) -> F32 at sample {
-  total(par i in 0 ..< 4 { x * F32.round_from(i) })
+  total(par i in 0 ..< 4 { x * F32.from(i) })
 }

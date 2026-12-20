@@ -5,7 +5,7 @@
 
 use crate::bounds::Bounds;
 use crate::def::Bound;
-use crate::prim::{ROUND_FROM, Scalar, TRUNC_FROM, TRUNC_SAT_FROM};
+use crate::prim::{FROM, Scalar, TRUNC, TRUNC_SAT};
 use crate::ty::{FloatKind, TyId, Types};
 
 /// Whether `from as to` is a lossless widening (§3.3). Both resolved scalars.
@@ -42,7 +42,7 @@ pub enum Instead {
     /// The functions of the target to suggest, one for each reading.
     Calls(&'static [&'static str]),
     /// An integer narrowing, whose `Option` no `as` gives: no candidate, a
-    /// note of `narrow_from`.
+    /// note of `narrow`.
     Narrowing,
     /// No function follows.
     Nothing,
@@ -57,9 +57,9 @@ pub enum Instead {
 pub fn cast_instead(bounds: &Bounds, from: TyId, to: TyId) -> Instead {
     let is = |t, b| !bounds.traits_unknown(t) && bounds.satisfies(t, b);
     if is(to, Bound::Float) && is(from, Bound::AnyNum) {
-        Instead::Calls(&[ROUND_FROM])
+        Instead::Calls(&[FROM])
     } else if is(to, Bound::Int) && is(from, Bound::Float) {
-        Instead::Calls(&[TRUNC_SAT_FROM, TRUNC_FROM])
+        Instead::Calls(&[TRUNC_SAT, TRUNC])
     } else if is(to, Bound::Int) && is(from, Bound::Int) {
         Instead::Narrowing
     } else {

@@ -9,7 +9,7 @@
 // value is `sample`). The `match~` form is E0812 when no arm holds a state (§11.5), so it is not here. Checked only (`onsa test` does not run a `Str` in this version, E0200).
 
 pub rt fn nm(s: Str) -> F32 {
-  F32.round_from(s.len())
+  F32.from(s.len())
 }
 
 // ---------------------------------------------------------------- a Shared value that is static
@@ -30,7 +30,7 @@ pub flow static_option_chosen_by_a_block_value(x: F32 at sample, c: Bool at bloc
 
 pub flow static_tuple_arm(x: F32 at sample) -> F32 at sample {
   match ("on", 2) {
-    (s, n) => x * nm(s) * F32.round_from(n),
+    (s, n) => x * nm(s) * F32.from(n),
   }
 }
 

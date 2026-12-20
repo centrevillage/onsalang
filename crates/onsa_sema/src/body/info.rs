@@ -112,7 +112,7 @@ pub enum Target {
     /// `x.m(...)` on a user type: the method def; the receiver is the callee's `base`.
     ///
     /// `of` is the type parameter of a member of its bounds (`T.ZERO`,
-    /// `T.round_from(k)`, `x.checked_add(y)`). Then `def` is the member of the
+    /// `T.from(k)`, `x.checked_add(y)`). Then `def` is the member of the
     /// representative type ([`crate::traits::MEMBERS`]), and only the form of
     /// its declaration may be read (its kind, `self`, the modes, `rt`, the
     /// effects), which is the same for every type of the bound. What depends

@@ -58,12 +58,12 @@ const CONS: [Cons; 6] = [Cons::Block, Cons::Init, Cons::DelayInit, Cons::DelayFi
 impl Cons {
     fn body(self) -> &'static str {
         match self {
-            Cons::Block => "lp~(x, F32.round_from(n))",
-            Cons::Init => "cfg~(x, F32.round_from(n))",
-            Cons::DelayInit => "prev~(x, F32.round_from(n))",
-            Cons::DelayFirst => "prev~(F32.round_from(n))",
-            Cons::NonRt => "acc~(x) + design(F32.round_from(n))",
-            Cons::Plain => "acc~(x) + F32.round_from(n)",
+            Cons::Block => "lp~(x, F32.from(n))",
+            Cons::Init => "cfg~(x, F32.from(n))",
+            Cons::DelayInit => "prev~(x, F32.from(n))",
+            Cons::DelayFirst => "prev~(F32.from(n))",
+            Cons::NonRt => "acc~(x) + design(F32.from(n))",
+            Cons::Plain => "acc~(x) + F32.from(n)",
         }
     }
 
@@ -89,7 +89,7 @@ enum Guard {
     Const,
     /// `(n > 0)`: reads the binding, which has the clock of the target.
     ReadsN,
-    /// `(F32.round_from(n) > 0.5 && gb)`.
+    /// `(F32.from(n) > 0.5 && gb)`.
     ReadsNAndBlock,
 }
 
@@ -101,7 +101,7 @@ impl Guard {
             Guard::Promoted => " if (gb at sample)".into(),
             Guard::Const => " if true".into(),
             Guard::ReadsN => " if (n > 0)".into(),
-            Guard::ReadsNAndBlock => " if (F32.round_from(n) > 0.5 && gb)".into(),
+            Guard::ReadsNAndBlock => " if (F32.from(n) > 0.5 && gb)".into(),
         }
     }
 

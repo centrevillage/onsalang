@@ -27,7 +27,7 @@ const FLOW: &str = "pub flow g(
   level: F32 at block,
   n: I32 at init,
 ) -> F32 at sample {
-  x * level + F32.round_from(100 / n)
+  x * level + F32.from(100 / n)
 }
 
 pub struct Plain {

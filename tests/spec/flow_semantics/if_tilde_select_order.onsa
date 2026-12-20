@@ -40,17 +40,17 @@ pub flow an_if_tilde_in_the_else(x: I32 at sample) -> F32 at sample {
 
 // The branch that is not chosen is evaluated: `100 / x` for x = 0, where the condition is false.
 pub flow the_untaken_then_branch(x: I32 at sample) -> F32 at sample {
-  if~ x > 0 { acc~(F32.round_from(100 / x)) } else { 0.0 }
+  if~ x > 0 { acc~(F32.from(100 / x)) } else { 0.0 }
 }
 
 // The same for the `else`: `100 / x` for x = 0, where the condition `x >= 0` is true.
 pub flow the_untaken_else_branch(x: I32 at sample) -> F32 at sample {
-  if~ x >= 0 { acc~(1.0) } else { F32.round_from(100 / x) }
+  if~ x >= 0 { acc~(1.0) } else { F32.from(100 / x) }
 }
 
 // A branch in the middle of a chain that is not chosen.
 pub flow the_untaken_middle_branch(x: I32 at sample) -> F32 at sample {
-  if~ x > 5 { acc~(1.0) } else if x > 0 { F32.round_from(100 / x) } else { 0.0 }
+  if~ x > 5 { acc~(1.0) } else if x > 0 { F32.from(100 / x) } else { 0.0 }
 }
 
 test "the condition after a true one is not evaluated" {

@@ -72,7 +72,7 @@ pub flow an_instance_of_a_flow_without_state(x: F32 at sample) -> F32 at sample 
 // A plain `if` in a branch takes one of its branches: `100 / d` is not evaluated when `d` is 0, although the branch is.
 pub flow a_plain_if_in_a_branch(d: I32 at sample) -> F32 at sample {
   let positive = d > 0
-  if~ positive { acc~(1.0) } else { if d != 0 { F32.round_from(100 / d) } else { 0.0 } }
+  if~ positive { acc~(1.0) } else { if d != 0 { F32.from(100 / d) } else { 0.0 } }
 }
 
 test "the counter of the then branch runs on the samples where it is not chosen" {

@@ -35,7 +35,7 @@ pub flow given_to_an_instance(
   x: F32 at sample,
 ) -> F32 at sample {
   let some_level = x * 0.5 //~ E0320
-  let y         = smoothing~(some_level)
+  let y = smoothing~(some_level)
   y + some_level
 }
 
@@ -51,6 +51,6 @@ pub flow pattern_in_a_match(
 ) -> F32 at sample {
   match k {
     0 => 0.0,
-    some_n => F32.round_from(some_n), //~ E0320
+    some_n => F32.from(some_n), //~ E0320
   }
 }

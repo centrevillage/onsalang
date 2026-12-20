@@ -63,5 +63,5 @@ pub fn the_dup_of_a_buf(v: V) -> U32 uses {Alloc} {
 pub fn right(v: V, w: W[U8]) -> F32 {
   let a = v.both::[I32, F32](1, 2.0)
   let z = v.zero::[F32]()
-  w.scaled::[F32](z) + F32.round_from(a)
+  w.scaled::[F32](z) + F32.from(a)
 }

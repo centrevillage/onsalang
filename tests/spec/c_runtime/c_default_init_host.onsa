@@ -68,8 +68,8 @@ impl Default for Bad {
 
 @export
 pub flow bad(x: F32 at sample) -> F32 at sample {
-  let p = prev~(Bad { x: I32.trunc_from(x) })
-  F32.round_from(p.x)
+  let p = prev~(Bad { x: I32.trunc(x) })
+  F32.from(p.x)
 }
 
 @export

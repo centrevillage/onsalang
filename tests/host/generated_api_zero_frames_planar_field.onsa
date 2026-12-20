@@ -62,6 +62,6 @@ pub flow bus_of(a: [F32; 2] at sample, b: F32 at sample) -> Bus at sample {
 /// Panics for a NaN in `b` (the conversion to I32 of a NaN is a panic).
 @export
 pub flow guard_bus(a: [F32; 2] at sample, b: F32 at sample) -> Bus at sample {
-  let n = I32.trunc_from(b)
-  Bus { main: F32.round_from(n), aux: [a[1], a[0]] }
+  let n = I32.trunc(b)
+  Bus { main: F32.from(n), aux: [a[1], a[0]] }
 }

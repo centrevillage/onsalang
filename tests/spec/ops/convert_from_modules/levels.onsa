@@ -2,20 +2,20 @@
 // functions, an `rt` function and a constant that is a conversion of another constant.
 
 pub const CAP: F64 = 255.5
-pub const CAPPED: U8 = U8.trunc_from(CAP)
+pub const CAPPED: U8 = U8.trunc(CAP)
 
 pub fn to_steps[T: Float](x: T) -> U32 {
-  U32.trunc_sat_from(x)
+  U32.trunc_sat(x)
 }
 
 pub fn widen(x: I64) -> F64 {
-  F64.round_from(x)
+  F64.from(x)
 }
 
 pub fn small(x: I32) -> Option[U8] {
-  U8.narrow_from(x)
+  U8.narrow(x)
 }
 
 pub rt fn cut(x: F32) -> I16 {
-  I16.trunc_sat_from(x)
+  I16.trunc_sat(x)
 }

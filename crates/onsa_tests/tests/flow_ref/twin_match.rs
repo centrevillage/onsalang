@@ -111,7 +111,7 @@ const SCRS: &[S] = &[
     ("int", "k", &[], Block, "U32", T_U32), ("int", "n", &[], Init, "U32", T_U32), ("int", "ku", &[KU], Sample, "U32", T_U32),
     ("i32", "ki", &[], Block, "I32", T_I32), ("arr", "[k, n]", &[], Block, "[U32; 2]", T_ARR), ("arr", "[ku, k]", &[KU], Sample, "[U32; 2]", T_ARR),
     ("gt", "(Gt { open: x > 0.0, level: x, tag: k })", &[], Sample, "Gt", T_GT),
-    ("gt", "(Gt { open: k > 1, level: F32.round_from(n), tag: k })", &[], Block, "Gt", T_GT),
+    ("gt", "(Gt { open: k > 1, level: F32.from(n), tag: k })", &[], Block, "Gt", T_GT),
     ("bool", "(x > 0.25)", &[], Sample, "Bool", T_BOOL), ("bool", "(k > 1)", &[], Block, "Bool", T_BOOL), ("bool", "(n > 0)", &[], Init, "Bool", T_BOOL),
     ("wide", "(k, ki as I64, x as F64, x > 0.25)", &[], Sample, "(U32, I64, F64, Bool)", T_WIDE),
     ("wide", "(k, ki as I64, (n as F64), k > 1)", &[], Block, "(U32, I64, F64, Bool)", T_WIDE),
@@ -121,12 +121,12 @@ const SCRS: &[S] = &[
     ("opt", "ok", &[SOME_K], Block, "Option[U32]", T_OPT), ("opt", "on", &[SOME_N], Init, "Option[U32]", T_OPT),
     ("opt", "ou", &[KU, SOME_U], Sample, "Option[U32]", T_OPT), ("mode", "md", &[MODE], Sample, "Mode", T_MODE),
     ("tup", "(k, n)", &[], Block, "(U32, U32)", T_TUP), ("tup", "(k, ku)", &[KU], Sample, "(U32, U32)", T_TUP),
-    ("hd", "(Hd { a: k, b: x })", &[], Sample, "Hd", T_HD), ("hd", "(Hd { a: k, b: F32.round_from(n) })", &[], Block, "Hd", T_HD),
-    ("pt", "(Pt { a: k, b: F32.round_from(n) })", &[], Block, "Pt", T_PT), ("pt", "(Pt { a: k, b: x })", &[], Sample, "Pt", T_PT),
+    ("hd", "(Hd { a: k, b: x })", &[], Sample, "Hd", T_HD), ("hd", "(Hd { a: k, b: F32.from(n) })", &[], Block, "Hd", T_HD),
+    ("pt", "(Pt { a: k, b: F32.from(n) })", &[], Block, "Pt", T_PT), ("pt", "(Pt { a: k, b: x })", &[], Sample, "Pt", T_PT),
     ("idx int", "(k + IDX)", &[], Block, "U32", T_U32), ("idx int", "(n + IDX)", &[], Init, "U32", T_U32),
     ("idx int", "(if x > 0.25 { IDX + 1 } else { IDX })", &[], Sample, "U32", T_U32),
-    ("idx bool", "(x > F32.round_from(IDX) * 0.5)", &[], Sample, "Bool", T_BOOL),
-    ("idx opt", "(if x > F32.round_from(IDX) * 0.25 { Some(k + IDX) } else { None })", &[], Sample, "Option[U32]", T_OPT),
+    ("idx bool", "(x > F32.from(IDX) * 0.5)", &[], Sample, "Bool", T_BOOL),
+    ("idx opt", "(if x > F32.from(IDX) * 0.25 { Some(k + IDX) } else { None })", &[], Sample, "Option[U32]", T_OPT),
 ];
 
 /// The bodies that read a binding in a stage before the sample (a state of an input of `init` or `block`), and those with a state.
@@ -143,10 +143,10 @@ fn flt(b: &str, t: &str) -> String {
     match t {
         "F32" => b.into(),
         "Bool" => format!("bf({b})"),
-        "[U32; 2]" => format!("F32.round_from({b}[0] + {b}[1] * 2)"),
-        "Gt" => format!("({b}.level + F32.round_from({b}.tag))"),
-        "Hd" => format!("({b}.b + F32.round_from({b}.a))"),
-        _ => format!("F32.round_from({b})"),
+        "[U32; 2]" => format!("F32.from({b}[0] + {b}[1] * 2)"),
+        "Gt" => format!("({b}.level + F32.from({b}.tag))"),
+        "Hd" => format!("({b}.b + F32.from({b}.a))"),
+        _ => format!("F32.from({b})"),
     }
 }
 
@@ -269,7 +269,7 @@ impl Gen {
         let j = s.max(Block);
         let plain = [("k > 1", Block), ("n > 0", Init), ("x > 0.0", Sample), ("k == 2 || x > 0.5", Sample)];
         let mut o: Vec<(String, Clk, bool)> = plain.iter().map(|&(t, c)| (t.to_string(), c, false)).collect();
-        let of_idx = [("x > F32.round_from(IDX) * 0.5", Sample), ("k > IDX", Block)];
+        let of_idx = [("x > F32.from(IDX) * 0.5", Sample), ("k > IDX", Block)];
         o.extend(of_idx.iter().filter(|_| self.idx).map(|&(t, c)| (t.to_string(), c, false)));
         for (b, t) in binds {
             let (i, f) = (*t == "I32", flt(b, t));
@@ -281,7 +281,7 @@ impl Gen {
                     (format!("{b} < {}", if i { "ki" } else { "k" }), j),
                     (format!("{b} + {} > 1", if i { "ki" } else { "n" }), if i { j } else { s }),
                     (format!("{f} + x > 0.5"), Sample),
-                    (format!("{f} * F32.round_from(k) > 1.0"), j),
+                    (format!("{f} * F32.from(k) > 1.0"), j),
                 ],
                 "F32" | "F64" => vec![(format!("{b} > 0.5"), s)],
                 "I64" => vec![(format!("{b} > 1"), s)],
@@ -331,7 +331,7 @@ impl Gen {
             "acc_x" => return flat("acc~(x)".into(), None, k),
             "twice" => return flat("twice~(x + 1.0)".into(), None, k),
             "plain" => return flat("if k != 0 { x * 2.0 } else { 0.0 }".into(), None, k),
-            "acc_i" => return flat("acc~(x * F32.round_from(IDX + 1))".into(), None, k),
+            "acc_i" => return flat("acc~(x * F32.from(IDX + 1))".into(), None, k),
             "nif" => {
                 let floats = env.iter().map(|(b, t, _)| flt(b, t)).collect();
                 let sfx = format!("_{}", self.nm("n"));
@@ -362,22 +362,22 @@ impl Gen {
             "prev_b" => format!("prev~({f} + x)"),
             "delay_b" if c == Sample => format!("delay~({f}, 2)"),
             "delay_b" => format!("delay~({f} + x, 2)"),
-            "par_b" => format!("sum2(par~ jj in 0 ..< 2 {{ prev~({f} + F32.round_from(jj) + x) }})"),
+            "par_b" => format!("sum2(par~ jj in 0 ..< 2 {{ prev~({f} + F32.from(jj) + x) }})"),
             "prev_init" => format!("prev~(x, {f})"),
             "delay_init" => format!("delay~(x, 2, {f})"),
             "gsum" => format!("gsum~(x, {f})"),
             "shift" => format!("shift~(x, {b})"),
             "ifk" => [
-                format!("if {f} > 1.0 {{ x * F32.round_from(k + 1) }} else {{ x }}"),
-                format!("if {f} > 0.5 {{ x * F32.round_from(n + 1) }} else {{ 0.25 }}"),
-                format!("if k > 1 && {f} > 0.5 {{ x * F32.round_from(ki + 5) }} else {{ x }}"),
+                format!("if {f} > 1.0 {{ x * F32.from(k + 1) }} else {{ x }}"),
+                format!("if {f} > 0.5 {{ x * F32.from(n + 1) }} else {{ 0.25 }}"),
+                format!("if k > 1 && {f} > 0.5 {{ x * F32.from(ki + 5) }} else {{ x }}"),
             ][v % 3]
                 .clone(),
             "ifh" => [
-                format!("if k > 0 {{ x * ({f} + F32.round_from(k)) }} else {{ x }}"),
-                format!("if n > 0 {{ x * ({f} + F32.round_from(n)) }} else {{ 0.5 }}"),
-                format!("if {f} > 0.5 {{ x * ({f} * F32.round_from(k + 1)) }} else {{ x }}"),
-                format!("if k > 1 && n > 0 {{ x * F32.round_from(n + k) * {f} }} else {{ x }}"),
+                format!("if k > 0 {{ x * ({f} + F32.from(k)) }} else {{ x }}"),
+                format!("if n > 0 {{ x * ({f} + F32.from(n)) }} else {{ 0.5 }}"),
+                format!("if {f} > 0.5 {{ x * ({f} * F32.from(k + 1)) }} else {{ x }}"),
+                format!("if k > 1 && n > 0 {{ x * F32.from(n + k) * {f} }} else {{ x }}"),
             ][v]
                 .clone(),
             _ => panic!("a kind of body that is not known: {k}"),

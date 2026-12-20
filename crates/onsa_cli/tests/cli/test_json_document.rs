@@ -383,18 +383,18 @@ test \"below\" {
 }
 
 /// Spec §18.1, S-1304 (W8-09 U2b): a panic in the value of a `target` declaration of std called
-/// through `.(` (`T.trunc_from` out of its range) is at the declaration in std, and `calls` has
+/// through `.(` (`T.trunc` out of its range) is at the declaration in std, and `calls` has
 /// the call through the value and the call in the test, no call of the wrapper the value is.
 #[test]
 fn a_panic_in_a_target_value_is_at_its_declaration() {
     let src = include_str!("../../../../tests/spec/num_traits/tp_conv_value_form.onsa");
     let (_d, _out, doc) = pkg_run("target_value", &[("m.onsa", src)]);
-    let f = failure_of(record(&doc, "m", "the value form of T.trunc_from panics out of the range"));
+    let f = failure_of(record(&doc, "m", "the value form of T.trunc panics out of the range"));
     let at = span_of(&f["span"]);
     let std = include_str!("../../../../std/core/num.onsa");
     assert_eq!(at.file, "std/core/num.onsa", "{f}");
     let line = std.lines().nth(at.line as usize - 1).unwrap();
-    assert!(line.contains("target rt fn trunc_from"), "{line}: {f}");
+    assert!(line.contains("target rt fn trunc"), "{line}: {f}");
     let s = |line, col, end| span("m.onsa", line, col, line, end);
     assert_eq!(call_spans(f), [s(24, 3, 8), s(63, 11, 33)], "{f}");
 }

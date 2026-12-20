@@ -103,12 +103,12 @@ pub flow pass(y: F32 at sample) -> F32 at sample {
 // ---------------------------------------------------------------- the result of a call
 
 pub flow a_call_in_a_let(x: F32 at sample) -> F32 at sample {
-  let n = F32.round_from(mk(1).len())                           //~ E0805 @26
+  let n = F32.from(mk(1).len())                           //~ E0805 @20
   x * n
 }
 
 pub flow a_call_in_the_output(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(mk(1).len())                               //~ E0805 @22
+  x * F32.from(mk(1).len())                               //~ E0805 @16
 }
 
 pub flow the_result_is_borrowed_by_a_call(x: F32 at sample) -> F32 at sample {
@@ -116,7 +116,7 @@ pub flow the_result_is_borrowed_by_a_call(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow a_generic_call_of_a_string(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(id("abc").len())                           //~ E0805 @22
+  x * F32.from(id("abc").len())                           //~ E0805 @16
 }
 
 pub flow a_generic_call_of_an_option(x: F32 at sample) -> F32 at sample {
@@ -129,11 +129,11 @@ pub flow a_tuple_result_and_its_field(x: F32 at sample) -> F32 at sample {
 
 pub flow a_method_result(x: F32 at sample) -> F32 at sample {
   let p = Pt { n: 1 }
-  x * F32.round_from(p.name().len())                            //~ E0805
+  x * F32.from(p.name().len())                            //~ E0805
 }
 
 pub flow a_result_moved_to_a_callee(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(same(mk(1)).len())                         //~ E0805
+  x * F32.from(same(mk(1)).len())                         //~ E0805
 }
 
 pub flow a_result_of_a_result(x: F32 at sample) -> F32 at sample {
@@ -175,7 +175,7 @@ pub flow a_struct_that_holds_a_buf(x: F32 at sample) -> F32 at sample {
 // ---------------------------------------------------------------- the places of the value
 
 pub flow in_a_branch(x: F32 at sample) -> F32 at sample {
-  if x > 0.0 { x * F32.round_from(mk(1).len()) } else { 0.0 }   //~ E0805 @35
+  if x > 0.0 { x * F32.from(mk(1).len()) } else { 0.0 }   //~ E0805 @29
 }
 
 pub flow in_a_condition(x: F32 at sample) -> F32 at sample {
@@ -202,11 +202,11 @@ pub flow on_the_right_of_and(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow in_an_instance_argument(x: F32 at sample) -> F32 at sample {
-  pass~(F32.round_from(mk(1).len()))                            //~ E0805 @24
+  pass~(F32.from(mk(1).len()))                            //~ E0805 @18
 }
 
 pub flow in_a_delay_value(x: F32 at sample) -> F32 at sample {
-  prev~(x * F32.round_from(mk(1).len()))                        //~ E0805 @28
+  prev~(x * F32.from(mk(1).len()))                        //~ E0805 @22
 }
 
 pub flow in_a_delay_init(x: F32 at sample, k: U32 at init) -> F32 at sample {
@@ -214,7 +214,7 @@ pub flow in_a_delay_init(x: F32 at sample, k: U32 at init) -> F32 at sample {
 }
 
 pub flow in_an_init_computation(x: F32 at sample, k: U32 at init) -> F32 at sample {
-  let n = F32.round_from(mk(k).len())                           //~ E0805 @26
+  let n = F32.from(mk(k).len())                           //~ E0805 @20
   x * n
 }
 
@@ -225,7 +225,7 @@ pub flow in_an_init_call_of_a_function_that_is_not_rt(x: F32 at sample, k: U32 a
 
 pub flow in_a_par_body(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< 2 {
-    x * F32.round_from(mk(i).len())                             //~ E0805 @24
+    x * F32.from(mk(i).len())                             //~ E0805 @18
   }
   ys[0]
 }
@@ -246,13 +246,13 @@ pub flow a_call_of_a_flow_that_has_the_error(x: F32 at sample) -> F32 at sample 
 // ---------------------------------------------------------------- not errors: nothing that is dropped with `Alloc`
 
 pub flow not_errors(x: F32 at sample, c: Bool at sample, k: U32 at sample) -> F32 at sample {
-  let a = F32.round_from("abc".len())
+  let a = F32.from("abc".len())
   let b = pick(Some("a"))
   let d = pick(Some(if c { "a" } else { "b" }))
   let e = pick(Some({ "a" }))
   let f = pick(Some(match k { 0 => "a", _ => "b" }))
   let g = pick(None)
-  let h = F32.round_from(["a", "bc"][k].len())
+  let h = F32.from(["a", "bc"][k].len())
   let i = param_value(Param { name: "gain", value: twice(x) })
   let j = sq_len(("gain", x))
   let l = id(1.0) + id::[F32](x)

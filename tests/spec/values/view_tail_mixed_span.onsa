@@ -20,19 +20,19 @@ const Z: [F32; 8] = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0]
 
 // The first element times ten, and the length.
 pub fn probe(s: Span[F32]) -> F32 {
-  (s[0] * 10.0) + F32.round_from(s.len())
+  (s[0] * 10.0) + F32.from(s.len())
 }
 
 pub fn count(s: Span[F32]) -> F32 {
-  F32.round_from(s.len())
+  F32.from(s.len())
 }
 
 pub fn count_gen[T: Copy](s: Span[T]) -> F32 {
-  F32.round_from(s.len())
+  F32.from(s.len())
 }
 
 pub fn byte_view(s: Span[U8]) -> F32 {
-  ((s[0] as F32) * 1000.0) + F32.round_from(s.len())
+  ((s[0] as F32) * 1000.0) + F32.from(s.len())
 }
 
 pub enum Which {

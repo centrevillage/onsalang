@@ -203,7 +203,7 @@ impl Gen<'_> {
             // a `par~` (an array of three), written `par` when the body holds nothing with state (§11.5, S-1177)
             11 | 12 => {
                 let e = self.expr(1, true, &[]);
-                let text = if self.rng.chance(50) { format!("({} + F32.round_from(i))", e.0) } else { e.0 };
+                let text = if self.rng.chance(50) { format!("({} + F32.from(i))", e.0) } else { e.0 };
                 let tilde = if text.contains("~(") { "~" } else { "" };
                 Let {
                     line: format!("  let {nm}: [F32; 3] = par{tilde} i in 0 ..< 3 {{ {text} }}"),

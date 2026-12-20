@@ -4,13 +4,13 @@
 // spec = ["§3.3", "§15.1"]
 
 // W5-14 S1/t: conversion functions across modules. `levels` converts and main converts what it returns:
-// F64 to F32 with `round_from` on the result of `widen`, an Option from another module read with `?`, and
+// F64 to F32 with `from` on the result of `widen`, an Option from another module read with `?`, and
 // a generic function of another module called with F32 and F64.
 
 use levels.{CAPPED, cut, small, to_steps, widen}
 
 fn through(n: I64) -> F32 {
-  F32.round_from(widen(n))
+  F32.from(widen(n))
 }
 
 fn half(x: I32) -> Option[U8] {

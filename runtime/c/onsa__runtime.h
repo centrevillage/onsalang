@@ -623,7 +623,7 @@ ONSA__INLINE uint32_t onsa__idx(uint32_t i, uint32_t n, const char* file, uint32
   ONSA__INLINE T onsa__div_euclid_##N(T a, T b, const char* f, uint32_t l) { return onsa__div_##N(a, b, f, l); } \
   ONSA__INLINE T onsa__rem_euclid_##N(T a, T b, const char* f, uint32_t l) { return onsa__rem_##N(a, b, f, l); }
 
-/* `I32.trunc_from(x)` panics out of range or on NaN; `I32.trunc_sat_from(x)`
+/* `I32.trunc(x)` panics out of range or on NaN; `I32.trunc_sat(x)`
  * saturates and maps NaN to 0 (spec §3.3, §3.4). Only cast values whose
  * integral part fits (C11 6.3.1.4). MAXP1 is exact in either format, unlike
  * MAX in general (R-19); saturation returns the integer constant MAX (R-10). */
@@ -668,7 +668,7 @@ ONSA__INT_TYPES(ONSA__INT_OPS)
 ONSA__INT_TYPES(ONSA__INT_SIGNED)
 ONSA__INT_TYPES(ONSA__INT_TRUNC)
 
-/* `<to>.narrow_from(x)` (spec §3.3): onsa__narrow_<from>_<to>(x, &r) is true and
+/* `<to>.narrow(x)` (spec §3.3): onsa__narrow_<from>_<to>(x, &r) is true and
  * stores the value when it is in the range of the target type. The generated
  * file instantiates the pairs it uses with ONSA__DEFINE_NARROW(from, its C
  * type, its sign, to, its C type, its sign). The test of each pair of signs

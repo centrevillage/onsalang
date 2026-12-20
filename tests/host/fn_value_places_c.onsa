@@ -237,7 +237,7 @@
 //   { call = "fn", args = { x = 0 }, status = 0, result = 1 },
 // ]
 //
-// # `a: fn(F32) -> F32 = id` and `b: fn(U32) -> U32 = id` are two values of two instantiations: `a.(x) + F32.round_from(b.(7))`: x = 1.5 gives 1.5 + 7.0 = 8.5; x = 0.25 gives 7.25.
+// # `a: fn(F32) -> F32 = id` and `b: fn(U32) -> U32 = id` are two values of two instantiations: `a.(x) + F32.from(b.(7))`: x = 1.5 gives 1.5 + 7.0 = 8.5; x = 0.25 gives 7.25.
 // [[test.host]]
 // name = "c: one generic function put at two types"
 // target = "host"
@@ -300,9 +300,9 @@
 //   { call = "fn", args = { a = 5, b = 5 }, status = 0, result = 5005 },
 // ]
 //
-// # `r: fn(U32) -> F32 = F32.round_from` (§3.3: the nearest, ties to even): 5 gives 5.0; 16777217 is half way between 16777216 and 16777218 (spacing 2 above 2^24), the even mantissa is 16777216; 16777219 is half way between 16777218 and 16777220 (an odd and an even mantissa): 16777220.
+// # `r: fn(U32) -> F32 = F32.from` (§3.3: the nearest, ties to even): 5 gives 5.0; 16777217 is half way between 16777216 and 16777218 (spacing 2 above 2^24), the even mantissa is 16777216; 16777219 is half way between 16777218 and 16777220 (an odd and an even mantissa): 16777220.
 // [[test.host]]
-// name = "c: F32.round_from as a value"
+// name = "c: F32.from as a value"
 // target = "host"
 // fn = "fn_value_places_c.std_round"
 // steps = [
@@ -311,9 +311,9 @@
 //   { call = "fn", args = { x = 16777219 }, status = 0, result = 16777220.0 },
 // ]
 //
-// # `conv(F32.round_from, x)` passes the function of the standard library to a parameter of a function type: the same values as above.
+// # `conv(F32.from, x)` passes the function of the standard library to a parameter of a function type: the same values as above.
 // [[test.host]]
-// name = "c: F32.round_from passed as an argument"
+// name = "c: F32.from passed as an argument"
 // target = "host"
 // fn = "fn_value_places_c.std_round_arg"
 // steps = [
@@ -633,7 +633,7 @@ pub fn gen_expected(x: U32) -> U32 {
 pub fn gen_two(x: F32) -> F32 {
   let a: fn(F32) -> F32 = id
   let b: fn(U32) -> U32 = id
-  a.(x) + F32.round_from(b.(7))
+  a.(x) + F32.from(b.(7))
 }
 
 @export
@@ -666,13 +666,13 @@ pub fn std_minmax(a: U32, b: U32) -> U32 {
 
 @export
 pub fn std_round(x: U32) -> F32 {
-  let r: fn(U32) -> F32 = F32.round_from
+  let r: fn(U32) -> F32 = F32.from
   r.(x)
 }
 
 @export
 pub fn std_round_arg(x: U32) -> F32 {
-  conv(F32.round_from, x)
+  conv(F32.from, x)
 }
 
 @export
@@ -865,13 +865,13 @@ test "std_minmax: functions of std.math with two arguments as values" {
   assert std_minmax(5, 5) == 5005
 }
 
-test "std_round: F32.round_from as a value" {
+test "std_round: F32.from as a value" {
   assert std_round(5) == 5.0
   assert std_round(16777217) == 16777216.0
   assert std_round(16777219) == 16777220.0
 }
 
-test "std_round_arg: F32.round_from passed as an argument" {
+test "std_round_arg: F32.from passed as an argument" {
   assert std_round_arg(7) == 7.0
   assert std_round_arg(16777217) == 16777216.0
   assert std_round_arg(16777219) == 16777220.0

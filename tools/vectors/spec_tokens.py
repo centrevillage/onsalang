@@ -92,8 +92,8 @@ def check(ops, spec):
         problems.append(f"the left-out constant {c!r} is no longer in the table of 6.6: remove it from CONSTANTS_LEFT_OUT")
     # 11.4: the formulas the registry writes out
     f114 = section(spec, "### 11.4 組込み", "### 11.5 呼び出しと複製")
-    for line in ("dc = if d >= T.ONE { if d <= m { d } else { m } } else { T.ONE }", "k  = U32.trunc_from(dc)",
-                 "f  = dc - T.round_from(k)", "y  = (T.ONE - f) * a + f * b"):
+    for line in ("dc = if d >= T.ONE { if d <= m { d } else { m } } else { T.ONE }", "k  = U32.trunc(dc)",
+                 "f  = dc - T.from(k)", "y  = (T.ONE - f) * a + f * b"):
         if line not in f114:
             problems.append(f"11.4 no longer has the line {line!r} that the vdelay vectors are built on")
     for o in ops:

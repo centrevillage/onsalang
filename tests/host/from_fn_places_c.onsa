@@ -183,7 +183,7 @@
 //   { call = "fn", args = { k = 2 }, status = 0, result = 2302 },
 // ]
 //
-// # `F32.round_from(i) * 0.5` for i = 0..3 is [0.0, 0.5, 1.0, 1.5] (exact); 0 + 2 * 0.5 + 4 * 1.0 + 8 * 1.5 = 17.0.
+// # `F32.from(i) * 0.5` for i = 0..3 is [0.0, 0.5, 1.0, 1.5] (exact); 0 + 2 * 0.5 + 4 * 1.0 + 8 * 1.5 = 17.0.
 // [[test.host]]
 // name = "c: the elements are F32"
 // target = "host"
@@ -529,7 +529,7 @@ pub fn lit_array(k: U32) -> U32 {
 
 @export
 pub fn f32_elems() -> F32 {
-  let fs: [F32; 4] = array.from_fn(fn(i) { F32.round_from(i) * 0.5 })
+  let fs: [F32; 4] = array.from_fn(fn(i) { F32.from(i) * 0.5 })
   fs[0] + 2.0 * fs[1] + 4.0 * fs[2] + 8.0 * fs[3]
 }
 

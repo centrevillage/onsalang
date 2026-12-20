@@ -11,29 +11,29 @@
 const VOICES: U32 = 4
 
 pub flow scaled(x: F32 at sample, n: U32 at block) -> F32 at sample {
-  x * F32.round_from(n)
+  x * F32.from(n)
 }
 
 pub flow lifted(x: F32 at sample, n: U32 at block) -> F32 at sample {
-  let c = F32.round_from(n)
+  let c = F32.from(n)
   let k = c at sample
   x + k
 }
 
 pub flow lifted_argument(x: F32 at sample, n: U32 at block) -> F32 at sample {
-  x + F32.round_from(n at sample)
+  x + F32.from(n at sample)
 }
 
 pub flow offset(x: F32 at sample, k: I32 at init) -> F32 at sample {
-  x + F32.round_from(k)
+  x + F32.from(k)
 }
 
 pub flow quantized(x: F32 at sample) -> F32 at sample {
-  F32.round_from(I32.trunc_sat_from(x))
+  F32.from(I32.trunc_sat(x))
 }
 
 pub flow index_of(k: I32 at sample) -> U8 at sample {
-  match U8.narrow_from(k) {
+  match U8.narrow(k) {
     Some(v) => v,
     None => 255,
   }
@@ -41,13 +41,13 @@ pub flow index_of(k: I32 at sample) -> U8 at sample {
 
 pub flow fan(x: F32 at sample) -> F32 at sample {
   let ws = par i in 0 ..< VOICES {
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ws[0] + ws[1] + ws[2] + ws[3]
 }
 
 pub flow wide(x: F64 at sample) -> F32 at sample {
-  F32.round_from(x)
+  F32.from(x)
 }
 
 test "a conversion of a block value is used in a sample expression" {
@@ -84,7 +84,7 @@ test "a conversion of a sample value is evaluated at every sample" {
   assert o.out[3] == 0.0
 }
 
-test "narrow_from in a flow body gives an Option that a match reads at every sample" {
+test "narrow in a flow body gives an Option that a match reads at every sample" {
   let ks: [I32; 4] = [0, 255, 256, -1]
   let o = index_of.render(ks, 48000.0)
   assert o.out[0] == 0
@@ -100,7 +100,7 @@ test "a par~ copies a body that converts its index" {
   assert o.out[1] == 12.0
 }
 
-test "round_from of an F64 sample is rounded to the nearest even binary32" {
+test "from of an F64 sample is rounded to the nearest even binary32" {
   let xs: [F64; 3] = [16777217.0, 16777219.0, 0.5]
   let o = wide.render(xs, 48000.0)
   assert o.out[0] == 16777216.0

@@ -89,23 +89,23 @@ pub flow clamped(x: F32 at sample, d: F32 at block) -> F32 at sample {
 
 // The replicas are x * 1, x * 2, x * 3, and the type of the output, which is the length of the array that `par` makes, is the computed constant `THREE` (the value 3).
 pub flow replicated(x: F32 at sample) -> [F32; THREE] at sample {
-  par i in 0 ..< THREE { x * F32.round_from(i + 1) }
+  par i in 0 ..< THREE { x * F32.from(i + 1) }
 }
 
 pub flow replicated_by_a_closed_range(x: F32 at sample) -> [F32; FOUR - 1] at sample {
-  par i in 1 ..= FOUR - 1 { x * F32.round_from(i) }
+  par i in 1 ..= FOUR - 1 { x * F32.from(i) }
 }
 
 pub flow replicated_in_both_levels(x: F32 at sample) -> F32 at sample {
   let rows = par i in 0 ..< THREE {
-    pair_sum(par j in 0 ..< THREE - 1 { x * F32.round_from(10 * i + j) })
+    pair_sum(par j in 0 ..< THREE - 1 { x * F32.from(10 * i + j) })
   }
   rows[0] + rows[1] + rows[2]
 }
 
 // Each replica has its own accumulator of x + i.
 pub flow accumulators(x: F32 at sample) -> [F32; THREE] at sample {
-  par~ i in 0 ..< THREE { acc~(x + F32.round_from(i)) }
+  par~ i in 0 ..< THREE { acc~(x + F32.from(i)) }
 }
 
 // ---------------------------------------------------------------- the N of a modifier
@@ -178,7 +178,7 @@ const PROBED: F32 = probe()
 
 // A length that needs the constant that runs a flow: `PROBED` is 12.0, so the size is 12 - 9 = 3.
 fn size_from_the_probe() -> U32 uses {Alloc} {
-  U32.trunc_from(PROBED) - 9
+  U32.trunc(PROBED) - 9
 }
 
 const LATER: U32 = size_from_the_probe()

@@ -19,9 +19,9 @@ use crate::test_support::{Dir, diagnostics, doc_of, record, run, str_of, test_js
 
 /// The bodies of `main.onsa` that read `sample_tick()` in the places of §11.4 (a `let`, the output, a `par`, the first argument of a delay), with no modifier and no child.
 const LOWERING: [&str; 4] = [
-    "pub flow f(x: F32 at sample) -> F32 at sample {\n  let t = sample_tick()\n  x * F32.round_from(t)\n}\n",
+    "pub flow f(x: F32 at sample) -> F32 at sample {\n  let t = sample_tick()\n  x * F32.from(t)\n}\n",
     "pub flow f(x: F32 at sample) -> U32 at sample {\n  sample_tick()\n}\n",
-    "pub flow f(x: F32 at sample) -> F32 at sample {\n  let ys = par i in 0 ..< 2 { x * F32.round_from(sample_tick() + i) }\n  ys[0] + ys[1]\n}\n",
+    "pub flow f(x: F32 at sample) -> F32 at sample {\n  let ys = par i in 0 ..< 2 { x * F32.from(sample_tick() + i) }\n  ys[0] + ys[1]\n}\n",
     "pub flow f(x: F32 at sample) -> U32 at sample {\n  sample_tick() -% prev~(sample_tick())\n}\n",
 ];
 
@@ -82,7 +82,7 @@ fn a_chain_over_a_part_that_reads_sample_tick_gives_the_time_divided_by_n() {
 /// gathers the 2 frames before the tick (`x[1]` is the latest, the first tick has the default 0). x = 1 2 3 ... 8: the tick at T = 0 gives 0 * 0, T = 2 gives x(1) * 1 = 2, T = 4 gives x(3) * 2 = 8, T = 6 gives x(5) * 3 = 18.
 #[test]
 fn a_chain_over_a_conversion_flow_that_reads_sample_tick_gives_its_time_and_gathers_before_the_tick() {
-    let flows = "flow g(x: F32 at (sample * 2)) -> F32 at sample {\n  x[1] * F32.round_from(sample_tick())\n}\n\npub flow f(x: F32 at sample) -> F32 at sample {\n  g~(x).down~(2) at sample\n}\n\ntest \"conversion time\" {\n  let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\n  var out: [F32; 8] = [-1.0; 8]\n  var st = f.init(8.0)\n  f.process(inout st, xs.slice(0, 8), inout out)\n  assert out == [0.0, 0.0, 2.0, 2.0, 8.0, 8.0, 18.0, 18.0]\n}\n";
+    let flows = "flow g(x: F32 at (sample * 2)) -> F32 at sample {\n  x[1] * F32.from(sample_tick())\n}\n\npub flow f(x: F32 at sample) -> F32 at sample {\n  g~(x).down~(2) at sample\n}\n\ntest \"conversion time\" {\n  let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\n  var out: [F32; 8] = [-1.0; 8]\n  var st = f.init(8.0)\n  f.process(inout st, xs.slice(0, 8), inout out)\n  assert out == [0.0, 0.0, 2.0, 2.0, 8.0, 8.0, 18.0, 18.0]\n}\n";
     assert_lowers_and_passes("sample_tick_conversion_values", flows, "conversion time");
 }
 
@@ -108,7 +108,7 @@ fn a_chain_with_an_up_over_a_part_that_reads_sample_tick_gives_n_times_the_time_
 /// c = 12: 7 8 9 10: 7 + 10 * 3 = 37; each held 4 frames. A head that reads the time and takes nothing of its port gives c / 4 as it is: 0 1 2.
 #[test]
 fn a_chain_with_a_second_gathering_boundary_over_a_part_that_reads_sample_tick_gives_the_time_divided_by_the_product() {
-    let flows = "flow g4(x: F32 at (sample * 4)) -> F32 at sample {\n  x[0] + x[3] * F32.round_from(sample_tick())\n}\n\nflow t4(x: F32 at (sample * 4)) -> U32 at sample {\n  sample_tick()\n}\n\npub flow f(x: F32 at sample) -> F32 at sample {\n  g4~(x).down~(2).down~(2) at sample\n}\n\npub flow t(x: F32 at sample) -> U32 at sample {\n  t4~(x).down~(2).down~(2) at sample\n}\n\ntest \"time over 4 with two boundaries\" {\n  let xs: [F32; 16] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]\n  var a: [F32; 16] = [-1.0; 16]\n  var b: [U32; 16] = [9; 16]\n  var sa = f.init(8.0)\n  var sb = t.init(8.0)\n  f.process(inout sa, xs.slice(0, 16), inout a)\n  t.process(inout sb, xs.slice(0, 16), inout b)\n  assert a == [0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0, 2.0, 15.0, 15.0, 15.0, 15.0, 37.0, 37.0, 37.0, 37.0]\n  assert b == [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]\n}\n";
+    let flows = "flow g4(x: F32 at (sample * 4)) -> F32 at sample {\n  x[0] + x[3] * F32.from(sample_tick())\n}\n\nflow t4(x: F32 at (sample * 4)) -> U32 at sample {\n  sample_tick()\n}\n\npub flow f(x: F32 at sample) -> F32 at sample {\n  g4~(x).down~(2).down~(2) at sample\n}\n\npub flow t(x: F32 at sample) -> U32 at sample {\n  t4~(x).down~(2).down~(2) at sample\n}\n\ntest \"time over 4 with two boundaries\" {\n  let xs: [F32; 16] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]\n  var a: [F32; 16] = [-1.0; 16]\n  var b: [U32; 16] = [9; 16]\n  var sa = f.init(8.0)\n  var sb = t.init(8.0)\n  f.process(inout sa, xs.slice(0, 16), inout a)\n  t.process(inout sb, xs.slice(0, 16), inout b)\n  assert a == [0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0, 2.0, 15.0, 15.0, 15.0, 15.0, 37.0, 37.0, 37.0, 37.0]\n  assert b == [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]\n}\n";
     assert_lowers_and_passes("sample_tick_gather2_values", flows, "time over 4 with two boundaries");
 }
 

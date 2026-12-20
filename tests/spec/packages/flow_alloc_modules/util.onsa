@@ -43,5 +43,5 @@ pub flow noisy_string(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow noisy_call(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(mk(1).len())                               //~ E0805 @22
+  x * F32.from(mk(1).len())                               //~ E0805 @16
 }

@@ -16,7 +16,7 @@ const M64: F64 = F64.from_bits(0x0010000000000000)
 fn half(x: F32) -> F32 { x * 0.5 }
 fn half64(x: F64) -> F64 { x * 0.5 }
 fn made(u: U32) -> F32 { F32.from_bits(u) }
-fn narrow(x: F64) -> F32 { F32.round_from(x) }
+fn narrow(x: F64) -> F32 { F32.from(x) }
 test "a const" { assert TINY.to_bits() == 0 }
 test "half of the smallest normal number" { assert half(M).to_bits() == 0 }
 test "the sign of a flushed zero" { assert half(-M).to_bits() == 0x80000000 }

@@ -5,8 +5,8 @@
 
 // E0411 of an `as` with a type parameter whose bounds give no conversion function, so there is no candidate (§3.3: "境界から
 // 変換の関連関数が決まらない型パラメータには候補を出さない"). A bound gives a function only through the numeric trait that
-// has it: `round_from` is in `Float` (as a target) and needs a source of `AnyNum` or more; `trunc_from` and `trunc_sat_from`
-// are in `Int` (as a target) and need a source of `Float`; `narrow_from` is in `Int` and needs a source of `Int`. A target
+// has it: `from` is in `Float` (as a target) and needs a source of `AnyNum` or more; `trunc` and `trunc_sat`
+// are in `Int` (as a target) and need a source of `Float`; `narrow` is in `Int` and needs a source of `Int`. A target
 // parameter with no bound, with `Show` or with `AnyNum` has none of the functions; a source with no bound or with `Show`
 // is not an `AnyNum`; a source with `AnyNum` is neither a `Float` nor an `Int`. One error in each function (P-01). The last
 // functions are fine.
@@ -64,9 +64,9 @@ pub fn anynum_source_for_int[T: AnyNum, U: Int](x: T) -> U {
 }
 
 pub fn fine_float[T: Float](x: T) -> F32 {
-  F32.round_from(x)
+  F32.from(x)
 }
 
 pub fn fine_int[T: Int](x: T) -> F64 {
-  F64.round_from(x)
+  F64.from(x)
 }

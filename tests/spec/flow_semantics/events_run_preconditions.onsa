@@ -7,7 +7,7 @@
 // はイベントを持てない"): the list a call may be given, and the calls that break it (one panic in each test, at the line of the call). The last position, equal positions, and a call with no frames and no events are
 // valid.
 flow gate(m: U32 at event, x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(m)
+  x * F32.from(m)
 }
 
 flow big(m: U32 at event) -> U32 at event {

@@ -183,8 +183,8 @@
 // ]
 
 // The type parameter reaching its associated constants, conversions, methods and the ends of a range, on a target that is built to C (spec §3.3, §3.4, §6.3, §6.6,
-// §7): `T.ZERO` `T.ONE` `T.MIN` `T.MAX` `T.BITS`, `T.round_from(k)`, `T.narrow_from(n)` (also with `T` and the type of `n` the same, `I32`), `T.trunc_from(y)`,
-// `T.trunc_sat_from(y)`, the floor division and the checked methods of `T: Int`, and `T.ZERO ..< n`. A generic function is lowered once for
+// §7): `T.ZERO` `T.ONE` `T.MIN` `T.MAX` `T.BITS`, `T.from(k)`, `T.narrow(n)` (also with `T` and the type of `n` the same, `I32`), `T.trunc(y)`,
+// `T.trunc_sat(y)`, the floor division and the checked methods of `T: Int`, and `T.ZERO ..< n`. A generic function is lowered once for
 // each type it is used with, so the same body has to give the value of each type. Every result is worked out by hand: `-0.0 + ZERO` is `+0.0` (bits 0); 16777217 is the tie of 2^24 and 2^24 + 2 and the even one, 2^24, wins; 16777219 is the tie of 16777218 and 16777220 and the
 // even one is 16777220; 0 + 1 + ... + 22 = 253 and the sum up to 23 is 276, which does not fit a `U8` and panics (status 1 on the poison target); `-7 = (-4) * 2 + 1`,
 // `7 = (-3) * (-2) + 1`, `-7 = 4 * (-2) + 1`; `MIN.rem_euclid(-1)` is 0 and `MIN.div_euclid(-1)` and a division by 0 panic; `checked_*` gives -1 or 1000 or 100000 as the
@@ -207,23 +207,23 @@ fn bits_of[T: Int](x: T) -> U32 {
 }
 
 fn round_to[T: Float](k: U32) -> T {
-  T.round_from(k)
+  T.from(k)
 }
 
 fn round_from_f64[T: Float](x: F64) -> T {
-  T.round_from(x)
+  T.from(x)
 }
 
 fn narrow[T: Int, S: Int](n: S) -> Option[T] {
-  T.narrow_from(n)
+  T.narrow(n)
 }
 
 fn trunc[T: Int](y: F32) -> T {
-  T.trunc_from(y)
+  T.trunc(y)
 }
 
 fn trunc_sat[T: Int](y: F32) -> T {
-  T.trunc_sat_from(y)
+  T.trunc_sat(y)
 }
 
 fn c_add[T: Int](a: T, b: T) -> Option[T] {

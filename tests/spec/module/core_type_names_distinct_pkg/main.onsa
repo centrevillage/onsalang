@@ -94,7 +94,7 @@ fn deep2(o: Option[Option[a.b.P]]) -> F32 {
 
 fn pair1(o: Option[(a_b.P, F32)]) -> F32 {
   match o {
-    Some(t) => F32.round_from(t.0.x) + t.1,
+    Some(t) => F32.from(t.0.x) + t.1,
     None => 0.0,
   }
 }
@@ -390,7 +390,7 @@ test "Option of moving and borrowing function types of the structs of two module
 
 fn res1(r: Result[a_b.P, a.b.P]) -> F32 {
   match r {
-    Ok(p) => F32.round_from(p.x),
+    Ok(p) => F32.from(p.x),
     Err(q) => q.y + 100.0,
   }
 }
@@ -398,16 +398,16 @@ fn res1(r: Result[a_b.P, a.b.P]) -> F32 {
 fn res2(r: Result[a.b.P, a_b.P]) -> F32 {
   match r {
     Ok(q) => q.z,
-    Err(p) => F32.round_from(p.x) + 200.0,
+    Err(p) => F32.from(p.x) + 200.0,
   }
 }
 
 fn pr1(q: Pair[a_b.P, a.b.P]) -> F32 {
-  F32.round_from(q.a.x) + q.b.y
+  F32.from(q.a.x) + q.b.y
 }
 
 fn pr2(q: Pair[a.b.P, a_b.P]) -> F32 {
-  q.a.z + F32.round_from(q.b.x)
+  q.a.z + F32.from(q.b.x)
 }
 
 fn pair_of_pairs(q: Pair[Pair[a_b.P, a.b.P], Pair[a.b.P, a_b.P]]) -> F32 {

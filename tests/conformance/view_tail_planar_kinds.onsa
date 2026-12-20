@@ -38,7 +38,7 @@ pub rt fn side(c: Bool) -> Side {
 pub rt fn ramp(v: F32, k: F32) -> [F32; N] {
   var a: [F32; N] = [0.0; N]
   for j in 0 ..< N {
-    a[j] = v + (k * F32.round_from(j))
+    a[j] = v + (k * F32.from(j))
   }
   a
 }
@@ -46,13 +46,13 @@ pub rt fn ramp(v: F32, k: F32) -> [F32; N] {
 pub rt fn short_ramp(v: F32) -> [F32; 8] {
   var a: [F32; 8] = [0.0; 8]
   for j in 0 ..< 8 {
-    a[j] = v - F32.round_from(j)
+    a[j] = v - F32.from(j)
   }
   a
 }
 
 pub rt fn index(x: F32) -> U32 {
-  U32.trunc_sat_from((x * 8.0) + 8.0) % N
+  U32.trunc_sat((x * 8.0) + 8.0) % N
 }
 
 pub rt fn planes(xs: [Span[F32]; 2], i: U32) -> F32 {

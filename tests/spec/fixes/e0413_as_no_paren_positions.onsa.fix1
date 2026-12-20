@@ -6,7 +6,7 @@
 // E0413 for a conversion function of a pair that `as` can write (§3.3), in the positions that are not an operand of an
 // operator: an argument, a `let`, an assignment, a return, an element, a field, an arm. `as` needs no parentheses
 // there (§3.1 puts the operand positions of an operator, a prefix symbol, a postfix call, `as` and `at` apart from
-// these), so the candidate is `x as F64` alone (and `x` alone for the call to the same type), and its copy (.fix1) has none. `round_from` returns the type that `as`
+// these), so the candidate is `x as F64` alone (and `x` alone for the call to the same type), and its copy (.fix1) has none. `from` returns the type that `as`
 // gives, so each candidate is one. One error in each function (P-01).
 
 pub struct Pair {

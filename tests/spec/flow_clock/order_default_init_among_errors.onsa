@@ -21,5 +21,5 @@ pub flow length_then_later_default_init(x: F32 at sample) -> F32 at sample {
 pub flow default_init_then_later_element_type(x: F32 at sample, k: I32 at sample) -> F32 at sample {
   let a = prev~(St { a: x })
   let b = vdelay~(k, 1, 8)                                       //~ E0416
-  a.a + F32.round_from(b)
+  a.a + F32.from(b)
 }

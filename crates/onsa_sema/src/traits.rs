@@ -9,7 +9,7 @@
 use onsa_syntax::ast::{BinOp, Mode};
 
 use crate::def::{Bound, DefKind, Derive, DerivedFn};
-use crate::prim::{NARROW_FROM, ROUND_FROM, TRUNC_FROM, TRUNC_SAT_FROM};
+use crate::prim::{FROM, NARROW, TRUNC, TRUNC_SAT};
 use crate::ty::{BuiltinTy, FloatKind, IntKind, Ty, TyId};
 use crate::{Analysis, DefId};
 
@@ -161,9 +161,9 @@ const FROM_ORDINAL: &str = "from_ordinal";
 #[rustfmt::skip]
 pub(crate) const MEMBERS: &[(Bound, Rep, &[&str])] = &[
     (Bound::AnyNum, Rep::I32, &["ZERO"]),
-    (Bound::Float, Rep::F32, &["ONE", "PI", MAX, "EPSILON", "INFINITY", "NAN", ROUND_FROM]),
+    (Bound::Float, Rep::F32, &["ONE", "PI", MAX, "EPSILON", "INFINITY", "NAN", FROM]),
     (Bound::Int, Rep::I32, &[
-        "ONE", MIN, MAX, "BITS", NARROW_FROM, TRUNC_FROM, TRUNC_SAT_FROM,
+        "ONE", MIN, MAX, "BITS", NARROW, TRUNC, TRUNC_SAT,
         "div_euclid", "rem_euclid", "checked_add", "checked_sub", "checked_mul", "checked_div",
         "checked_rem", "checked_div_euclid", "checked_rem_euclid", "checked_shl", "checked_shr",
     ]),

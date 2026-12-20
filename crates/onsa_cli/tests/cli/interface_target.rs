@@ -46,7 +46,7 @@ const RS: &str = r#"pub struct Huge { a: [F64; 536870912] }
 pub struct Small { a: F32 }
 pub flow shout(x: F32 at sample) -> F32 at sample {
   let y = prev~(x)
-  y * F32.round_from("ab".len())
+  y * F32.from("ab".len())
 }
 pub flow calm(x: F32 at sample) -> F32 at sample {
   let y = prev~(x)

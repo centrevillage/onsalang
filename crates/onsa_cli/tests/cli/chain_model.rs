@@ -358,7 +358,7 @@ fn head_src(i: usize, f: &Form) -> String {
     if f.time {
         terms.push(if f.m < 0 { format!("((sample_tick() at {oc}) *% 13)") } else { "(sample_tick() *% 13)".into() });
     }
-    terms.extend(f.rate.then(|| "(U32.trunc_sat_from(sample_rate()) *% 5)".to_string()));
+    terms.extend(f.rate.then(|| "(U32.trunc_sat(sample_rate()) *% 5)".to_string()));
     let base = terms.join(" +% ");
     let out = if f.m > 0 {
         format!("[{}]", (0..1u32 << f.m).map(|j| format!("({base}) +% {}", 7919 * j)).collect::<Vec<_>>().join(", "))

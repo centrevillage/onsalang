@@ -130,7 +130,7 @@ fn an_alias_that_has_a_mistake_in_its_arguments_stops_the_units_that_read_it() {
         (
             "E0302",
             "struct Sh[T] { x: U32 }\nimpl[T] Sh[T] { const B: U32 = 2 }\ntype C = Sh[Nope]\n\
-             flow f(x: F32 at sample) -> F32 at sample { x * F32.round_from(C.B) }\n\
+             flow f(x: F32 at sample) -> F32 at sample { x * F32.from(C.B) }\n\
              fn read($t: f.Rendered) -> U32 { 0 }",
             "",
         ),

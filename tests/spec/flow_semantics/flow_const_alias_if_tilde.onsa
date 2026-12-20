@@ -17,13 +17,13 @@ pub flow facc(x: F32 at sample) -> F32 at sample {
 
 pub flow tilde_direct(x: F32 at sample) -> F32 at sample {
   let l0 = K
-  if~ x > 2.0 { facc~(F32.round_from(l0)) } else { 0.0 }
+  if~ x > 2.0 { facc~(F32.from(l0)) } else { 0.0 }
 }
 
 pub flow tilde_derived(x: F32 at sample) -> F32 at sample {
   let l0 = K
   let c = l0 + l0
-  if~ x > 2.0 { facc~(F32.round_from(c)) } else { 0.0 }
+  if~ x > 2.0 { facc~(F32.from(c)) } else { 0.0 }
 }
 
 test "the alias in a branch of if~ whose state moves in every branch" {

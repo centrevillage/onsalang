@@ -135,7 +135,7 @@ fn v27_rejects_each_rule_broken_alone() {
 #[test]
 fn v27_allows_the_members_a_flow_generates() {
     let acc = "flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n";
-    let fa = "pub flow fa(x: F32 at sample, n: U32 at init) -> F32 at sample {\n  match~ n { _ if n == 0 => x, b0 => acc~(x) + F32.round_from(b0) }\n}\n";
+    let fa = "pub flow fa(x: F32 at sample, n: U32 at init) -> F32 at sample {\n  match~ n { _ if n == 0 => x, b0 => acc~(x) + F32.from(b0) }\n}\n";
     let src = format!("{acc}{fa}");
     let m = crate::tests::core(&src);
     let init = m.fns.iter().find(|f| f.name == "t.fa.init").expect("the `init` of `fa`");

@@ -1,0 +1,72 @@
+// onsa.toml
+// [test]
+// spec = ["§3.3", "§6.3", "§18.1"]
+// fixes = 2
+
+// S-1438: `from` of an integer type with a float as the source is E0413 (§3.3: an integer type has no `from`), and the
+// candidate is chosen as for the `as` of the same pair (E0411): a float to an integer is read in two ways in other
+// languages, so both are listed, `trunc_sat` first (the meaning of Rust's `as`) and `trunc` second (out of range and NaN
+// panic). The call is replaced as a whole and the argument stays as written, so the parentheses of the place stay as
+// they are (`I32.from(y) + k` is `I32.trunc_sat(y) + k` and `I32.trunc(y) + k`). The source can be an alias of a float or
+// a type parameter with the bound `Float` (§6.3: `Float` is the bound that gives `trunc` its source, and `T: Float`
+// satisfies it). A target that is an alias of an integer keeps its name. One error in each function (P-01), so no error
+// is left after either candidate. The last function is fine.
+
+use std.array
+
+type Idx = U32
+type Sample = F32
+
+pub struct Level[T] {
+  v: T,
+}
+
+impl[T: Float] Level[T] {
+  pub fn whole(self) -> I32 {
+    I32.trunc_sat(self.v)                                //~ E0413
+  }
+}
+
+pub fn take(n: I32) -> I32 {
+  n
+}
+
+pub fn to_i32(y: F32) -> I32 {
+  I32.trunc_sat(y)                                       //~ E0413
+}
+
+pub fn to_u8(y: F64) -> U8 {
+  U8.trunc_sat(y)                                        //~ E0413
+}
+
+pub fn alias_as_the_target(y: F32) -> Idx {
+  Idx.trunc_sat(y)                                       //~ E0413
+}
+
+pub fn alias_as_the_source(s: Sample) -> I32 {
+  I32.trunc_sat(s)                                       //~ E0413
+}
+
+pub fn left_operand(y: F32, k: I32) -> I32 {
+  I32.trunc_sat(y) + k                                   //~ E0413
+}
+
+pub fn in_a_branch(c: Bool, y: F32, k: I32) -> I32 {
+  if c { I32.trunc_sat(y) } else { k }                   //~ E0413
+}
+
+pub fn in_a_closure(ys: [F32; 4]) -> [I32; 4] {
+  array.from_fn(fn(i) { I32.trunc_sat(ys[i]) })          //~ E0413
+}
+
+pub fn in_a_par(ys: [F32; 4]) -> [I32; 4] {
+  par i in 0 ..< 4 { I32.trunc_sat(ys[i]) }              //~ E0413
+}
+
+pub fn a_type_parameter_as_the_source[T: Float](x: T) -> I32 {
+  I32.trunc_sat(x)                                       //~ E0413
+}
+
+pub fn fine(y: F32, z: F64) -> I32 {
+  I32.trunc_sat(y) + I32.trunc(z) + take(I32.trunc(y))
+}

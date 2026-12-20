@@ -4,7 +4,7 @@
 // fixes = 1
 
 // E0413 for a conversion function of a pair that `as` can write (§3.3), as the operand of a prefix `-`. A prefix `-`
-// binds stronger than `as` (`-x as F64` is `(-x) as F64`, §3.1), so the candidate for `-F64.round_from(x)` is
+// binds stronger than `as` (`-x as F64` is `(-x) as F64`, §3.1), so the candidate for `-F64.from(x)` is
 // `-(x as F64)`, not `-x as F64` (R-239). Most functions have an unsigned source, which has no unary `-` (§3.4), so
 // the wrong candidate leaves an E0401 and the runner rejects it. `signed_widened` cannot show the difference by an
 // error (the two readings give the same value); its copy (.fix1) is the check. `signed_receiver` is the call to the

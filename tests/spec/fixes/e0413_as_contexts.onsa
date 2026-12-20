@@ -23,24 +23,24 @@ pub fn id64(v: F64) -> F64 {
 }
 
 pub fn in_a_closure_that_captures(a: F64) -> F64 {
-  apply(fn(y: F32) -> F64 { F64.round_from(y) + a })    //~ E0413
+  apply(fn(y: F32) -> F64 { F64.from(y) + a })    //~ E0413
 }
 
 pub fn in_the_tail_of_a_closure() -> I64 {
-  apply_wide(fn(m: I32) -> I64 { I64.narrow_from(m) })  //~ E0413
+  apply_wide(fn(m: I32) -> I64 { I64.narrow(m) })  //~ E0413
 }
 
 pub fn in_the_first_branch(c: Bool, n: I32) -> I64 {
-  if c { I64.narrow_from(n) } else { 0 }            //~ E0413
+  if c { I64.narrow(n) } else { 0 }            //~ E0413
 }
 
 pub fn in_the_first_branch_of_an_option(c: Bool, n: I32) -> Option[I64] {
-  if c { I64.narrow_from(n) } else { None }         //~ E0413
+  if c { I64.narrow(n) } else { None }         //~ E0413
 }
 
 pub fn in_the_first_arm(o: Option[I32]) -> I64 {
   match o {
-    Some(v) => I64.narrow_from(v),                  //~ E0413
+    Some(v) => I64.narrow(v),                  //~ E0413
     None => 0,
   }
 }
@@ -48,30 +48,30 @@ pub fn in_the_first_arm(o: Option[I32]) -> I64 {
 pub fn in_a_loop(n: U32, a: F64) -> F64 {
   var acc = a
   for i in 0 ..< n {
-    acc = acc + F64.round_from(i)                   //~ E0413
+    acc = acc + F64.from(i)                   //~ E0413
   }
   acc
 }
 
 pub fn in_a_nested_call(x: F32, a: F64) -> F64 {
-  id64(F64.round_from(x) + a)                       //~ E0413
+  id64(F64.from(x) + a)                       //~ E0413
 }
 
 pub fn with_a_type_parameter[T](x: F32, t: T) -> F64 {
   let _ = t
-  F64.round_from(x) + 1.0                           //~ E0413
+  F64.from(x) + 1.0                           //~ E0413
 }
 
 pub fn in_a_condition(x: F32, a: F64) -> F64 {
-  if F64.round_from(x) < a { 1.0 } else { 2.0 }     //~ E0413
+  if F64.from(x) < a { 1.0 } else { 2.0 }     //~ E0413
 }
 
 pub flow in_a_par(x: F32 at sample) -> F64 at sample {
-  let ys = par i in 0 ..< 2 { F64.round_from(x) + 1.0 }  //~ E0413
+  let ys = par i in 0 ..< 2 { F64.from(x) + 1.0 }  //~ E0413
   ys[0]
 }
 
 test "widen" {
   let x: F32 = 1.5
-  assert F64.round_from(x) == 1.5                   //~ E0413
+  assert F64.from(x) == 1.5                   //~ E0413
 }

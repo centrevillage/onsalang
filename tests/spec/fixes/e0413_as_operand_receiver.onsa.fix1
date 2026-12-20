@@ -4,9 +4,9 @@
 // fixes = 1
 
 // E0413 for a conversion function of a pair that `as` can write (§3.3), as the receiver of a method call. A postfix
-// call binds stronger than `as` (§3.1), so the candidate puts the `as` expression in parentheses: `F64.round_from(x).to_bits()`
+// call binds stronger than `as` (§3.1), so the candidate puts the `as` expression in parentheses: `F64.from(x).to_bits()`
 // becomes `(x as F64).to_bits()` (`x as F64.to_bits()` is a syntax error, which the runner would find). The call to the
-// same type is removed and its argument is the receiver: `F32.round_from(x).to_bits()` (`x: F32`) is `x.to_bits()`. The
+// same type is removed and its argument is the receiver: `F32.from(x).to_bits()` (`x: F32`) is `x.to_bits()`. The
 // conversion that is the argument of another conversion (`truncation`) needs no parentheses. One error in each function (P-01).
 
 pub fn id_u64(v: U64) -> U64 {
@@ -26,7 +26,7 @@ pub fn to_bits_of_an_integer(x: I16) -> U32 {
 }
 
 pub fn truncation(x: F32) -> I32 {
-  I32.trunc_sat_from(x as F64)             //~ E0413
+  I32.trunc_sat(x as F64)             //~ E0413
 }
 
 pub fn receiver_in_a_sum(x: F32, k: U64) -> U64 {

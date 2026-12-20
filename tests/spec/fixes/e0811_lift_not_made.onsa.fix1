@@ -33,7 +33,7 @@ pub flow arm_reads_an_option_binding(x: F32 at sample) -> F32 at sample {
 pub flow arm_reads_a_variable_pattern(k: U32 at sample) -> F32 at sample {
   match~ k {
     0 => 0.0,
-    n => prev~(F32.round_from(n)), //~ E0811
+    n => prev~(F32.from(n)), //~ E0811
   }
 }
 
@@ -47,14 +47,14 @@ pub flow arm_reads_a_binding_inside_a_call(x: F32 at sample) -> F32 at sample {
 
 pub flow branch_in_a_par_body(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
-    if~ c { acc~(x * F32.round_from(i)) } else { 0.0 } //~ E0811
+    if~ c { acc~(x * F32.from(i)) } else { 0.0 } //~ E0811
   }
 }
 
 pub flow arm_in_a_par_body(x: F32 at sample, k: U32 at sample) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
     match~ k {
-      0 => prev~(x * F32.round_from(i)), //~ E0811
+      0 => prev~(x * F32.from(i)), //~ E0811
       _ => 0.0,
     }
   }

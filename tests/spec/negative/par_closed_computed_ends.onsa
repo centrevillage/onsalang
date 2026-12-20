@@ -15,32 +15,32 @@ const N: U32 = 3
 
 pub flow sums_in_both_ends(x: F32 at sample) -> [F32; 4] at sample {
   par i in N - 2 ..= N + 1 {
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
 }
 
 pub flow computed_upper_end(x: F32 at sample) -> [F32; 5] at sample {
   par i in 0 ..= N + 1 {
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
 }
 
 pub flow computed_lower_end(x: F32 at sample) -> [F32; 3] at sample {
   par i in N - 1 ..= 4 {
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
 }
 
 pub flow computed_end_bound_by_let(x: F32 at sample) -> [F32; 2] at sample {
   let rows = par i in 2 ..= N * 1 {
-    x + F32.round_from(i)
+    x + F32.from(i)
   }
   rows
 }
 
 pub flow computed_ends_of_a_par_tilde(x: F32 at sample) -> [F32; 4] at sample {
   par~ i in N - 2 ..= N + 1 {
-    prev~(x * F32.round_from(i))
+    prev~(x * F32.from(i))
   }
 }
 
@@ -48,25 +48,25 @@ pub flow computed_ends_of_a_par_tilde(x: F32 at sample) -> [F32; 4] at sample {
 
 pub flow sums_in_both_ends_are_not_three(x: F32 at sample) -> [F32; 3] at sample {
   par i in N - 2 ..= N + 1 {                          //~ E0401
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
 }
 
 pub flow computed_upper_end_is_not_four(x: F32 at sample) -> [F32; 4] at sample {
   par i in 0 ..= N + 1 {                              //~ E0401
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
 }
 
 pub flow computed_lower_end_is_not_four(x: F32 at sample) -> [F32; 4] at sample {
   par i in N - 1 ..= 4 {                              //~ E0401
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
 }
 
 pub flow computed_end_bound_by_let_is_not_three(x: F32 at sample) -> [F32; 3] at sample {
   let rows = par i in 2 ..= N * 1 {
-    x + F32.round_from(i)
+    x + F32.from(i)
   }
   rows                                                //~ E0401
 }
@@ -75,21 +75,21 @@ pub flow computed_end_bound_by_let_is_not_three(x: F32 at sample) -> [F32; 3] at
 
 pub flow computed_ends_reversed(x: F32 at sample) -> F32 at sample {
   let ys = par i in N + 1 ..= N - 2 {                 //~ E0808
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
 
 pub flow computed_start_past_the_end(x: F32 at sample) -> F32 at sample {
   let ys = par i in N * 2 ..= N {                     //~ E0808
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
 
 pub flow computed_end_before_a_literal_start(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 5 ..= N + 1 {                    //~ E0808
-    prev~(x * F32.round_from(i))
+    prev~(x * F32.from(i))
   }
   ys[0]
 }

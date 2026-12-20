@@ -42,7 +42,7 @@ pub fn through_the_package(a: I32, b: I32) -> I32 {
 }
 
 pub fn in_a_closure() -> [F32; 3] {
-  array.from_fn(fn(i: U32) -> F32 { sqrt(F32.round_from(i * i)) })
+  array.from_fn(fn(i: U32) -> F32 { sqrt(F32.from(i * i)) })
 }
 
 test "the names a list of one name brings in are the names of the path without the list" {

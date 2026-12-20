@@ -44,7 +44,7 @@ pub flow an_instance_and_a_delay(x: F32 at sample, k: U32 at sample) -> F32 at s
 
 pub flow a_par_tilde_in_an_arm(x: F32 at sample, k: U32 at sample) -> [F32; 2] at sample {
   match~ k {
-    0 => par~ i in 0 ..< 2 { acc~(x * F32.round_from(i)) },
+    0 => par~ i in 0 ..< 2 { acc~(x * F32.from(i)) },
     _ => [x, x],
   }
 }
@@ -54,7 +54,7 @@ pub flow a_par_tilde_in_an_arm(x: F32 at sample, k: U32 at sample) -> [F32; 2] a
 pub flow guards_without_state(x: F32 at sample, k: U32 at sample) -> F32 at sample {
   match~ k {
     n if n > 4 => acc~(x),
-    n if wrap(F32.round_from(n)) > 1.0 => prev~(x),
+    n if wrap(F32.from(n)) > 1.0 => prev~(x),
     _ => 0.0,
   }
 }
@@ -161,13 +161,13 @@ pub flow a_match_tilde_in_an_arm_of_a_match_tilde(x: F32 at sample, k: U32 at sa
 
 pub flow a_match_tilde_in_a_par_tilde_body(x: F32 at sample, k: U32 at sample) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
-    match~ k { 0 => acc~(x * F32.round_from(i)), _ => 0.0 }
+    match~ k { 0 => acc~(x * F32.from(i)), _ => 0.0 }
   }
 }
 
 pub flow a_match_tilde_in_a_par_body_that_has_state(x: F32 at sample, k: U32 at sample) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
-    prev~((match~ k { 0 => acc~(x), _ => 0.0 }) * F32.round_from(i))
+    prev~((match~ k { 0 => acc~(x), _ => 0.0 }) * F32.from(i))
   }
 }
 

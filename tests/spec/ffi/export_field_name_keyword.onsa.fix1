@@ -19,6 +19,6 @@ pub flow neither(not_: F32 at sample, x: F32 at sample) -> F32 at sample { //~ E
 }
 @export
 pub flow nest(default_: F32 at init, x: F32 at sample) -> F32 at sample { //~ E0320 @15
-  let ys = par i in 0 ..< 2 { x * default_ + F32.round_from(i) }
+  let ys = par i in 0 ..< 2 { x * default_ + F32.from(i) }
   if ys[0] > default_ { ys[1] } else { default_ }
 }

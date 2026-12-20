@@ -36,8 +36,8 @@ pub flow delayed_binding(a: U32 at sample, b: U32 at sample) -> U32 at sample {
 // Two arms that both hold a choice and a counter: the counter of an arm that is not taken adds its default 0.
 pub flow two_choice_arms(a: U32 at sample, b: U32 at sample) -> F32 at sample {
   match~ (a, b) {
-    (n, 0) | (0, n) => acc~(F32.round_from(n)),
-    (m, 1) | (1, m) => acc~(F32.round_from(m) * 10.0),
+    (n, 0) | (0, n) => acc~(F32.from(n)),
+    (m, 1) | (1, m) => acc~(F32.from(m) * 10.0),
     _ => -1.0,
   }
 }
@@ -46,7 +46,7 @@ pub flow two_choice_arms(a: U32 at sample, b: U32 at sample) -> F32 at sample {
 // arm is not taken too, with the default 0 of both names (a binding that kept its value where the guard is false would underflow).
 pub flow guard_two_names(t: U32 at sample, a: U32 at sample, b: U32 at sample) -> F32 at sample {
   match~ (t, a, b) {
-    (0, n, k) | (1, k, n) if n > k => acc~(F32.round_from(n - k)),
+    (0, n, k) | (1, k, n) if n > k => acc~(F32.from(n - k)),
     _ => -1.0,
   }
 }
@@ -54,7 +54,7 @@ pub flow guard_two_names(t: U32 at sample, a: U32 at sample, b: U32 at sample) -
 // The binding is read by the input of the instance that is of `block`: the part of the target where the arm is taken, and the default where it is not, at each call.
 pub flow block_choice(x: F32 at sample, a: U32 at block, b: U32 at block) -> F32 at sample {
   match~ (a, b) {
-    (n, 0) | (0, n) => gsum~(x, F32.round_from(n)),
+    (n, 0) | (0, n) => gsum~(x, F32.from(n)),
     _ => -1.0,
   }
 }

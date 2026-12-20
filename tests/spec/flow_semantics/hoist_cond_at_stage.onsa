@@ -9,44 +9,44 @@
 // so d = 1 is the panic of each flow. A condition of `init` that `at block` makes `block` is in hoist_cond_at_stage_init_block.onsa; the guard of a `match` with `at sample` in hoist_cond_at_guard.onsa.
 
 pub flow direct(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if (d != 0) at sample { x * F32.round_from(100 / (d - 1)) } else { x }
+  if (d != 0) at sample { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 pub flow through_let(x: F32 at sample, d: I32 at block) -> F32 at sample {
   let g = (d != 0) at sample
-  if g { x * F32.round_from(100 / (d - 1)) } else { x }
+  if g { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 pub flow match_object_at_sample(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
   match (o at sample) {
-    Some(v) => x * F32.round_from(100 / v),
+    Some(v) => x * F32.from(100 / v),
     None => x,
   }
 }
 
 pub flow and_left_at_sample(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if ((d != 0) at sample) && F32.round_from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
+  if ((d != 0) at sample) && F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
 // The second condition is under the first, which is decided at `sample`, so it is reached by the frame.
 pub flow tilde_second_condition(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if~ (d == 0) at sample { prev~(x) + 10.0 } else if F32.round_from(100 / (d - 1)) > x { 2.0 } else { 3.0 }
+  if~ (d == 0) at sample { prev~(x) + 10.0 } else if F32.from(100 / (d - 1)) > x { 2.0 } else { 3.0 }
 }
 
 pub flow block_outside_at_sample_inside(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  if e != 0 { if (d != 0) at sample { x * F32.round_from(100 / (d - 1)) } else { x } } else { 0.0 }
+  if e != 0 { if (d != 0) at sample { x * F32.from(100 / (d - 1)) } else { x } } else { 0.0 }
 }
 
 pub flow in_a_par(x: F32 at sample, d: I32 at block) -> F32 at sample {
   let ys = par i in 0 ..< 2 {
-    if (d != 0) at sample { x * F32.round_from(100 / (d - 1)) + F32.round_from(i) } else { x }
+    if (d != 0) at sample { x * F32.from(100 / (d - 1)) + F32.from(i) } else { x }
   }
   ys[0] + ys[1]
 }
 
 pub flow whole_if(x: F32 at sample, d: I32 at block) -> F32 at sample {
   let y = if (d != 0) at sample { 100 / (d - 1) } else { 0 }
-  x + F32.round_from(y)
+  x + F32.from(y)
 }
 
 test "direct: d = 1 does not panic in a call of 0 frames, and the values are x for d = 0 and x * 20 for d = 6" {

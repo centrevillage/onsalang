@@ -468,7 +468,7 @@ fn pair_i(a: I32, b: I32) -> I32 {
 }
 
 fn to_u(r: I64) -> U32 {
-  match U32.narrow_from(r) {
+  match U32.narrow(r) {
     Some(v) => v,
     None => 0,
   }

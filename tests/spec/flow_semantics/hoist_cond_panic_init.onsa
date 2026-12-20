@@ -9,32 +9,32 @@
 // The divisor `a - 1` is 0 for a = 1. The guard of `block` over a part of `init` is in hoist_cond_panic_block.onsa.
 
 pub flow guard_true(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if a != 0 { x * F32.round_from(100 / (a - 1)) } else { x }
+  if a != 0 { x * F32.from(100 / (a - 1)) } else { x }
 }
 
 pub flow else_branch(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if a == 0 { x } else { x * F32.round_from(100 / (a - 1)) }
+  if a == 0 { x } else { x * F32.from(100 / (a - 1)) }
 }
 
 pub flow two_conditions(x: F32 at sample, a: I32 at init, b: I32 at init) -> F32 at sample {
-  if a != 0 && b > 2 { x * F32.round_from(100 / (b - 3)) } else { x }
+  if a != 0 && b > 2 { x * F32.from(100 / (b - 3)) } else { x }
 }
 
 pub flow nested_conditions(x: F32 at sample, a: I32 at init, b: I32 at init) -> F32 at sample {
   if a != 0 {
-    if b != 0 { x * F32.round_from(100 / (a - b)) } else { x }
+    if b != 0 { x * F32.from(100 / (a - b)) } else { x }
   } else {
     x
   }
 }
 
 pub flow and_right(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if a != 0 && F32.round_from(100 / (a - 1)) > x { 1.0 } else { 0.0 }
+  if a != 0 && F32.from(100 / (a - 1)) > x { 1.0 } else { 0.0 }
 }
 
 pub flow match_arm(x: F32 at sample, o: Option[I32] at init) -> F32 at sample {
   match o {
-    Some(v) => x * F32.round_from(100 / (v - 1)),
+    Some(v) => x * F32.from(100 / (v - 1)),
     None => x,
   }
 }

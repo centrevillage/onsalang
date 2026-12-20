@@ -173,7 +173,7 @@ impl<'a> View<'a> {
         &self.analysis.modules.get(self.analysis.def(def).module).path
     }
 
-    /// The name a module writes for a declaration, with its type when it is a member (`F32.round_from`).
+    /// The name a module writes for a declaration, with its type when it is a member (`F32.from`).
     pub fn shown_name(self, def: DefId) -> String {
         self.analysis.shown_name(def)
     }

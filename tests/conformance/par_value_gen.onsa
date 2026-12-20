@@ -39,13 +39,13 @@ fn ends[const N: U32](v: [F32; N]) -> F32 {
 
 @export
 pub flow f0_s101(x: F32 at sample) -> F32 at sample {
-  let o = [par~ q in 5 ..= 6 { acc~(x).reset_if~(x > 4.5 && x < 5.5) + F32.round_from(q) }, par~ q in 5 ..= 6 { acc~(x).reset_if~(x > 4.5 && x < 5.5) + F32.round_from(q) }]
+  let o = [par~ q in 5 ..= 6 { acc~(x).reset_if~(x > 4.5 && x < 5.5) + F32.from(q) }, par~ q in 5 ..= 6 { acc~(x).reset_if~(x > 4.5 && x < 5.5) + F32.from(q) }]
   o[0][0] * o[1][1]
 }
 
 @export
 pub flow f2_s101(x: F32 at sample) -> F32 at sample {
-  let (a, c) = (par~ i in 1 ..< 5 { sum(delay~(par j in 0 ..< 2 { x * F32.round_from(i + j) }, 2)) }, x * 2.0)
+  let (a, c) = (par~ i in 1 ..< 5 { sum(delay~(par j in 0 ..< 2 { x * F32.from(i + j) }, 2)) }, x * 2.0)
   a[0] + c
 }
 
@@ -57,12 +57,12 @@ pub flow f4_s101(x: F32 at sample) -> [F32; 2] at sample {
 
 @export
 pub flow f6_s101(x: F32 at sample) -> [F32; 3] at sample {
-  let d = delay~(par~ i in 0 ..= 2 { sum(prev~(par~ j in 0 ..< 2 { acc~(x + F32.round_from(i + j)) })) + F32.round_from(i) }, 2)
+  let d = delay~(par~ i in 0 ..= 2 { sum(prev~(par~ j in 0 ..< 2 { acc~(x + F32.from(i + j)) })) + F32.from(i) }, 2)
   par j in 0 ..< 3 { d[j] + x }
 }
 
 @export
 pub flow f10_s103(x: F32 at sample) -> F32 at sample {
-  let o = (par~ q in 0 ..= 1 { prev~(x * F32.round_from(q + 1)) }, x, par~ q in 0 ..= 1 { prev~(x * F32.round_from(q + 1)) })
+  let o = (par~ q in 0 ..= 1 { prev~(x * F32.from(q + 1)) }, x, par~ q in 0 ..= 1 { prev~(x * F32.from(q + 1)) })
   o.0[0] + o.1 + o.2[1]
 }

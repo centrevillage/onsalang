@@ -100,5 +100,5 @@ test "a function field called like a method" {
 
 pub fn fine(s: Shaper, r: RtShaper, w: Wrap[I32], t: Table[2], x: F32) -> F32 {
   let n = w.f.(1)
-  s.curve.(x) + r.curve.(x) + t.fs[0].(x) + F32.round_from(n)
+  s.curve.(x) + r.curve.(x) + t.fs[0].(x) + F32.from(n)
 }

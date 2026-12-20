@@ -9,7 +9,7 @@
 use ticks
 
 pub flow a_flow_of_a_module(x: F32 at sample) -> F32 at sample {
-  ticks.timed~(x) + F32.round_from(ticks.elapsed~(x))
+  ticks.timed~(x) + F32.from(ticks.elapsed~(x))
 }
 
 pub flow the_builtin_of_its_own_with_the_one_of_a_module(x: F32 at sample) -> U32 at sample {

@@ -73,7 +73,7 @@ fn the_e0812_has_the_one_candidate_that_takes_the_tilde_out() {
     let forms = [
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  if~ x > 0.0 { 1.0 } else { 0.0 }\n}\n",
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  if~ x > 1.0 { 1.0 } else if x > 0.0 { 2.0 } else { 3.0 }\n}\n",
-        "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {\n  if~ c { par i in 0 ..< 2 { x * F32.round_from(i) } } else { [x, x] }\n}\n",
+        "pub flow f(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {\n  if~ c { par i in 0 ..< 2 { x * F32.from(i) } } else { [x, x] }\n}\n",
         "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  let a = if~ c { x } else { 0.0 }\n  a\n}\n",
     ];
     for (n, flow) in forms.iter().enumerate() {

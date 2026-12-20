@@ -205,15 +205,15 @@ test "a match~ and an if~ that read the event in the scrutinee or the condition 
 
 pub flow saved_vdelay(x: U32 at sample) -> U32 at sample {
   let q = prev~(^z)
-  let w = prev~(U32.trunc_from(vdelay~(F32.round_from(x), F32.round_from(q at sample), 8)))
+  let w = prev~(U32.trunc(vdelay~(F32.from(x), F32.from(q at sample), 8)))
   let z = gen~(x)
   w
 }
 
 pub flow saved_vdelay_let(x: U32 at sample) -> U32 at sample {
   let q = prev~(^z)
-  let l = F32.round_from(q at sample)
-  let w = prev~(U32.trunc_from(vdelay~(F32.round_from(x), l, 8)))
+  let l = F32.from(q at sample)
+  let w = prev~(U32.trunc(vdelay~(F32.from(x), l, 8)))
   let z = gen~(x)
   w
 }
@@ -221,7 +221,7 @@ pub flow saved_vdelay_let(x: U32 at sample) -> U32 at sample {
 // Not in the first argument of another delay: `d` is read where the delay is written.
 pub flow vdelay_direct(x: U32 at sample) -> U32 at sample {
   let q = prev~(^z)
-  let w = U32.trunc_from(vdelay~(F32.round_from(x), F32.round_from(q at sample), 8))
+  let w = U32.trunc(vdelay~(F32.from(x), F32.from(q at sample), 8))
   let z = gen~(x)
   w
 }

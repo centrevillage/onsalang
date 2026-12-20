@@ -33,7 +33,7 @@ flow tick2() -> U32 at sample {
 }
 
 flow tkf() -> F32 at sample {
-  F32.round_from(sample_tick())
+  F32.from(sample_tick())
 }
 
 // `a` counts the runs of its child under `.down~(4)` (which tick at the runs 0, 4, 8), `t` is the time that child reads (the time of the caller divided by 4): 100 a + t.

@@ -10,7 +10,7 @@
 // the marker on the `let`.
 
 pub rt fn mk(x: F32) -> Str { "x" }
-pub rt fn str_len(s: Str) -> F32 { F32.round_from(s.len()) }
+pub rt fn str_len(s: Str) -> F32 { F32.from(s.len()) }
 pub rt fn pick_opt(x: F32) -> Option[Str] { Some("x") }
 pub rt fn opt_len(o: Option[Str]) -> F32 { 1.0 }
 

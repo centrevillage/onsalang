@@ -52,7 +52,7 @@ fn run_c(d: &Dir, stem: &str, text: &str) -> String {
 
 /// `init` inputs of different types between and after the other inputs (`mix`, `blend`), a bulk region (`tap`), a `block` input too (`amp`), and the names `s`, `bulk`, `cfg`, `main`, `onsa_gain` (`named`).
 const TONE: &str = r#"@export
-pub flow mix(k: F32 at init, x: F32 at sample, n: U32 at init) -> F32 at sample { x * k + F32.round_from(n) }
+pub flow mix(k: F32 at init, x: F32 at sample, n: U32 at init) -> F32 at sample { x * k + F32.from(n) }
 
 @export
 pub flow tap(x: F32 at sample, g: F32 at init) -> F32 at sample {
@@ -65,7 +65,7 @@ pub flow amp(@param(min: 0.0, max: 4.0, default: 1.0) a: F32 at block, x: F32 at
 
 @export
 pub flow blend(a: I32 at init, x: F32 at sample, b: F32 at init, c: U32 at init, d: F64 at init) -> F32 at sample {
-  x * b + F32.round_from(a) * 1000.0 + F32.round_from(c) * 10.0 + F32.round_from(d)
+  x * b + F32.from(a) * 1000.0 + F32.from(c) * 10.0 + F32.from(d)
 }
 
 @export

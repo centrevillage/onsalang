@@ -23,7 +23,7 @@ const WS: [[F32; 8]; 2] = [[2.0; 8], [3.0; 8]]
 
 // The first element and the length of each channel: 1000 a0 + 100 n0 + 10 a1 + n1.
 pub fn two(xs: [Span[F32]; 2]) -> F32 {
-  ((xs[0][0] * 1000.0) + (F32.round_from(xs[0].len()) * 100.0)) + ((xs[1][0] * 10.0) + F32.round_from(xs[1].len()))
+  ((xs[0][0] * 1000.0) + (F32.from(xs[0].len()) * 100.0)) + ((xs[1][0] * 10.0) + F32.from(xs[1].len()))
 }
 
 pub fn two_inout(xs: [Span[F32]; 2], inout t: Span[F32]) {

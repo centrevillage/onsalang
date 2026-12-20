@@ -133,7 +133,7 @@ const N: U32 = 1024
 fn make_sine() -> [F32; N] {
   var t: [F32; N] = [0.0; N]
   for i in 0 ..< N {
-    t[i] = sin((F32.round_from(i) / F32.round_from(N)) * 6.2831855)
+    t[i] = sin((F32.from(i) / F32.from(N)) * 6.2831855)
   }
   t
 }
@@ -154,12 +154,12 @@ pub fn f32_bits(i: U32) -> U32 {
 
 @export
 pub fn f64_hi(i: U32) -> U32 {
-  U32.narrow_from(TAB64[i].to_bits() >> 32).unwrap()
+  U32.narrow(TAB64[i].to_bits() >> 32).unwrap()
 }
 
 @export
 pub fn f64_lo(i: U32) -> U32 {
-  U32.narrow_from(TAB64[i].to_bits() & 0xFFFFFFFF).unwrap()
+  U32.narrow(TAB64[i].to_bits() & 0xFFFFFFFF).unwrap()
 }
 
 @export

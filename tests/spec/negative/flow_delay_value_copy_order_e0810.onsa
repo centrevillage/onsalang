@@ -13,7 +13,7 @@
 // are the delay call (§11.3).
 
 pub rt fn mk(x: F32) -> Str { "x" }
-pub rt fn str_len(s: Str) -> F32 { F32.round_from(s.len()) }
+pub rt fn str_len(s: Str) -> F32 { F32.from(s.len()) }
 
 pub struct Holder {
   b: Option[Buf[F32]],
@@ -23,7 +23,7 @@ pub rt fn pick_buf(x: F32) -> Option[Buf[F32]] { None }
 pub rt fn held(h: Holder) -> F32 { 1.0 }
 
 pub flow prev_owned_call_in_the_output(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(prev~(mk(x), "z").len())                    //~ E0810 @22
+  x * F32.from(prev~(mk(x), "z").len())                    //~ E0810 @16
 }
 
 pub flow prev_owned_call_in_a_call_argument(x: F32 at sample) -> F32 at sample {

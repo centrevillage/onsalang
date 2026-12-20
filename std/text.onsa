@@ -45,14 +45,14 @@ impl[const N: U32] FixedStr[N] {
   /// Appends `v` in decimal, with `-` before a negative value (`-12`, and
   /// `-9223372036854775808` for `I64.MIN`). What does not fit is dropped.
   pub rt fn put_int[T: Int](inout self, v: T) {
-    match U64.narrow_from(v) {
+    match U64.narrow(v) {
       Some(n) => self.put_digits!(n, 0),
       None => {
         // Only a negative value is out of `U64`, and every one is an `I64`;
         // `-(n + 1)` keeps `I64.MIN` in range.
-        let n = I64.narrow_from(v).unwrap()
+        let n = I64.narrow(v).unwrap()
         self.put_byte!(45)
-        self.put_digits!(U64.narrow_from(-(n + 1)).unwrap() + 1, 0)
+        self.put_digits!(U64.narrow(-(n + 1)).unwrap() + 1, 0)
       },
     }
   }
@@ -78,7 +78,7 @@ impl[const N: U32] FixedStr[N] {
   /// A float literal passed as `v` alone leaves `T` undecided (E0405, §4.7):
   /// write `put_float::[F64]!(1.5, 2)` or pass a typed value.
   pub rt fn put_float[T: Float](inout self, v: T, d: U32) {
-    let x = F64.round_from(v)
+    let x = F64.from(v)
     if is_nan(x) {
       self.put_str!("NaN")
       return
@@ -104,7 +104,7 @@ impl[const N: U32] FixedStr[N] {
       self.put_byte!(42)
       return
     }
-    let n = U64.trunc_from(r)
+    let n = U64.trunc(r)
     if x < 0.0 && n != 0 {
       self.put_byte!(45)
     }
@@ -138,7 +138,7 @@ impl[const N: U32] FixedStr[N] {
     var k: U32 = 0
     var m = n
     while m != 0 {
-      digits[k] = 48 + U8.narrow_from(m % 10).unwrap()
+      digits[k] = 48 + U8.narrow(m % 10).unwrap()
       m = m / 10
       k = k + 1
     }

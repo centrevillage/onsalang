@@ -184,7 +184,7 @@ fn heavy_state_fences() {
     let src = "@export
 pub flow mix(x: F32 at sample) -> F32 at sample {
   let n: U32 = prev~(^n) +% 1
-  let y = x + (delay~(^y, 5) * 0.5) + (F32.round_from(n % 4) * 0.25)
+  let y = x + (delay~(^y, 5) * 0.5) + (F32.from(n % 4) * 0.25)
   y
 }
 @export

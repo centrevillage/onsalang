@@ -111,7 +111,7 @@
 //   { call = "fn", args = { d = 0 }, status = 0, result = -12 },
 // ]
 //
-// # `par i in 0 ..< 4 { F32.round_from(i) * a }`: a = 0.5 gives [0.0, 0.5, 1.0, 1.5], sum 3.0; a = 2.0 gives [0.0, 2.0, 4.0, 6.0], sum 12.0 (all exact in F32).
+// # `par i in 0 ..< 4 { F32.from(i) * a }`: a = 0.5 gives [0.0, 0.5, 1.0, 1.5], sum 3.0; a = 2.0 gives [0.0, 2.0, 4.0, 6.0], sum 12.0 (all exact in F32).
 // [[test.host]]
 // name = "c: elements of F32"
 // target = "host"
@@ -519,7 +519,7 @@ pub fn i64s(d: I64) -> I64 {
 
 @export
 pub fn floats(a: F32) -> F32 {
-  let ys: [F32; 4] = par i in 0 ..< 4 { F32.round_from(i) * a }
+  let ys: [F32; 4] = par i in 0 ..< 4 { F32.from(i) * a }
   var acc: F32 = 0.0
   for y in ys {
     acc = acc + y
@@ -807,7 +807,7 @@ test "the element types" {
   assert a == [-3, -3, -3]
   let b: [I64; 3] = par i in 0 ..< 3 { (i as I64) * 3 - 4 }
   assert b == [-4, -1, 2]
-  let c: [F32; 4] = par i in 0 ..< 4 { F32.round_from(i) * 0.5 }
+  let c: [F32; 4] = par i in 0 ..< 4 { F32.from(i) * 0.5 }
   assert c == [0.0, 0.5, 1.0, 1.5]
   let d: [Bool; 5] = par i in 0 ..< 5 { i < 2 }
   assert d == [true, true, false, false, false]

@@ -101,7 +101,7 @@ impl LangItems {
     }
 }
 
-/// The variant of `Option` that holds a value, which a `narrow_from` of a
+/// The variant of `Option` that holds a value, which a `narrow` of a
 /// pair `as` converts always gives. Asked of what std declares, so with no
 /// std a bug.
 pub(crate) fn some(a: &Analysis) -> String {

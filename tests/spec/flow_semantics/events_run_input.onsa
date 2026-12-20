@@ -8,7 +8,7 @@
 
 flow scaled(m: U32 at event, k: F32 at block) -> F32 at sample {
   let g = k * 0.5 + 1.0
-  let r = F32.round_from(m) * k + g
+  let r = F32.from(m) * k + g
   r at sample
 }
 

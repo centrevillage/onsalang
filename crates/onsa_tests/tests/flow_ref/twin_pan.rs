@@ -50,9 +50,9 @@ pub enum Cond {
 pub enum Leaf {
     X,
     State,
-    /// A state of an argument that divides: `acc~(x * F32.round_from(100 / d))`.
+    /// A state of an argument that divides: `acc~(x * F32.from(100 / d))`.
     StateDiv(D),
-    /// A state of an argument of `block` that divides: `scale~(x, F32.round_from(100 / d))`.
+    /// A state of an argument of `block` that divides: `scale~(x, F32.from(100 / d))`.
     Block(D),
     Div(D),
     If(Cond, D),
@@ -188,12 +188,12 @@ fn dtag(d: D) -> &'static str {
 
 impl Leaf {
     fn text(&self) -> String {
-        let div = |d: &D| format!("x * F32.round_from(100 / {})", d.text());
+        let div = |d: &D| format!("x * F32.from(100 / {})", d.text());
         match self {
             Leaf::X => "x".into(),
             Leaf::State => "acc~(x)".into(),
             Leaf::StateDiv(d) => format!("acc~({})", div(d)),
-            Leaf::Block(d) => format!("scale~(x, F32.round_from(100 / {}))", d.text()),
+            Leaf::Block(d) => format!("scale~(x, F32.from(100 / {}))", d.text()),
             Leaf::Div(d) => div(d),
             Leaf::If(c, d) => format!("if {} {{ {} }} else {{ x }}", c.text(), div(d)),
             Leaf::Raw(t) => t.to_string(),
@@ -238,7 +238,7 @@ impl Node {
                     );
                     // A binding that neither the guard nor the body reads is read by the body (`0.0 *` it).
                     let read = !bind || guard.contains(&name) || body.contains(&name);
-                    let body = if read { body } else { format!("({body}) + 0.0 * F32.round_from({name})") };
+                    let body = if read { body } else { format!("({body}) + 0.0 * F32.from({name})") };
                     format!("{pat}{guard} => {body}")
                 };
                 let scr = match scr {
@@ -565,7 +565,7 @@ pub fn fixed() -> Vec<(Option<u64>, Prog, BTreeSet<&'static str>)> {
     };
     let guarded = |g1, d| {
         let arm = |pat, guard, body| Arm { pat, guard, body: Node::Leaf(body) };
-        let second = Leaf::Raw("2.0 + F32.round_from(b0)");
+        let second = Leaf::Raw("2.0 + F32.from(b0)");
         let arms = vec![
             arm(Pat::Wild, Some(g1), Leaf::State),
             arm(Pat::Bind, Some(Cond::Div(d)), second),
@@ -574,7 +574,7 @@ pub fn fixed() -> Vec<(Option<u64>, Prog, BTreeSet<&'static str>)> {
         Node::Match(Scr::K, arms)
     };
     let (x, k) = (Cond::X("0.0"), Cond::Raw("k > 1"));
-    // `match~ k { 0 => acc~(x), b0 => match~ b0 { 0 => x, b1 => scale~(x, F32.round_from(100 / b1)) } }`: where `k` is 0 the outer
+    // `match~ k { 0 => acc~(x), b0 => match~ b0 { 0 => x, b1 => scale~(x, F32.from(100 / b1)) } }`: where `k` is 0 the outer
     // arm `b0` is not taken, so it is 0 and the inner arm of `b1` is taken with 0 (the arms are chosen from the outside in): the
     // division is by 0 at `block`, in a call of no frame too. Where `k` is not 0, `b1` is `k`.
     let nested = {

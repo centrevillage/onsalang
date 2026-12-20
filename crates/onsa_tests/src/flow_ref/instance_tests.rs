@@ -381,7 +381,7 @@ flow top3(a: I32 at init, x: I32 at sample) -> I32 at sample { idiv~(a, x) }";
 fn a_form_the_evaluator_has_not_in_a_child_is_unavailable_at_the_init_of_the_parent() {
     // The instance of a flow that has a string literal (§11.5) cannot be made, and the parent's `init` says so
     // (`Unavailable`), not a frame later; the flow that has none is made.
-    let src = "flow p(x: F32 at sample) -> F32 at sample { x + F32.round_from(\"ab\".len()) }
+    let src = "flow p(x: F32 at sample) -> F32 at sample { x + F32.from(\"ab\".len()) }
 flow q(x: F32 at sample) -> F32 at sample { p~(x) }
 flow r(x: F32 at sample) -> F32 at sample { x }
 flow s(x: F32 at sample) -> F32 at sample { r~(x) }";

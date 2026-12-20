@@ -113,7 +113,7 @@ pub rt fn is_full[T: ?Dup](s: Slot[T]) -> F32 {
 }
 
 pub rt fn pair_n[T: ?Dup](p: Pair[T]) -> F32 {
-  F32.round_from(p.n)
+  F32.from(p.n)
 }
 
 // ---------------------------------------------------------------- the binding of an arm (R-551)
@@ -155,7 +155,7 @@ pub flow arm_binding_not_used(x: F32 at sample) -> F32 at sample {
 
 pub flow arm_of_a_tuple_in_an_option(x: F32 at sample) -> F32 at sample {
   match mkpo() {                                                //~ E0810 @9
-    Some((st, n)) => x * peek(st) * F32.round_from(n),
+    Some((st, n)) => x * peek(st) * F32.from(n),
     None => 0.0,
   }
 }
@@ -193,7 +193,7 @@ pub flow element_of_a_tuple(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow number_of_a_tuple(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(mkp().1)                                   //~ E0810 @22
+  x * F32.from(mkp().1)                                   //~ E0810 @16
 }
 
 pub flow field_of_a_literal(x: F32 at sample) -> F32 at sample {

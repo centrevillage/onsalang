@@ -50,13 +50,13 @@ pub flow in_a_flow_argument(x: F32 at sample) -> F32 at sample {
 
 pub flow in_a_par(x: F32 at sample) -> F32 at sample {
   let c4 = tk~().down~(4) == 3
-  let ys = par~ i in 0 ..< 2 { prev~(x * F32.round_from(i + 1)).reset_if~(c4 && i == 0) }
+  let ys = par~ i in 0 ..< 2 { prev~(x * F32.from(i + 1)).reset_if~(c4 && i == 0) }
   ys[0] + ys[1] * 100.0
 }
 
 pub flow in_a_par_in_a_delay(x: F32 at sample) -> F32 at sample {
   let c4 = tk~().down~(4) == 3
-  let ys = par~ i in 0 ..< 2 { prev~(prev~(x * F32.round_from(i + 1)).reset_if~(c4 && i == 0)) }
+  let ys = par~ i in 0 ..< 2 { prev~(prev~(x * F32.from(i + 1)).reset_if~(c4 && i == 0)) }
   ys[0] + ys[1] * 100.0
 }
 

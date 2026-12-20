@@ -122,12 +122,12 @@ fn cases() -> Vec<(String, String)> {
     }
     add("Option[I8]", "MAX_I8.checked_div(0)".into());
     add("Option[I8]", "MIN_I8.checked_neg()".into());
-    add("Option[I16]", "I16.narrow_from(32768)".into());
-    add("Option[U8]", "U8.narrow_from(200)".into());
+    add("Option[I16]", "I16.narrow(32768)".into());
+    add("Option[U8]", "U8.narrow(200)".into());
     add("I8", "abs(MIN_I8)".into());
-    add("I32", "I32.trunc_from(F32.from_bits(2143289344))".into());
-    add("I32", "I32.trunc_sat_from(F32.from_bits(2143289344))".into());
-    add("F32", "F32.round_from(16777217)".into());
+    add("I32", "I32.trunc(F32.from_bits(2143289344))".into());
+    add("I32", "I32.trunc_sat(F32.from_bits(2143289344))".into());
+    add("F32", "F32.from(16777217)".into());
     add("U32", "[1, 2, 3].len()".into());
     add("Option[U8]", "[255, 2].get(2)".into());
     add("U8", "Some(255).unwrap()".into());

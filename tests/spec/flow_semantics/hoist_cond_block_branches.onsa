@@ -50,7 +50,7 @@ pub flow whole_if_expr(x: F32 at sample, n: F32 at block, c: F32 at init) -> F32
 // An arm of a `match` written as a block.
 pub flow arm_block(x: F32 at sample, s: Sh at block, b2: F32 at block) -> F32 at sample {
   match s {
-    Sh.Circle(r) => x * F32.round_from(r),
+    Sh.Circle(r) => x * F32.from(r),
     Sh.Dot => { b2 * 2.0 },
   }
 }

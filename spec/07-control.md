@@ -98,9 +98,9 @@ break / continue / return
 - 複製 `par i in a ..< b { e }`（`a ..= b` も同じ）は、`e` を添字 `i`（`U32`）ごとに評価した値の配列で、`array.from_fn` と同じ値を範囲と本体の式で書く形である。配列の長さは複製の個数で、`a ..< b` では b - a、`a ..= b` では b - a + 1 である。範囲の規則（端は定数式、空の範囲は E0808）は flow の `par` と同じで（§11.5）、端が定数で個数が `U32` に収まらなければ E0808 である。端が const パラメータを含むときは、個数の正規の形（§4.5）が自然数の係数の式でなければ E0417、0 なら E0808 である。個数が 0 になる具体化は空の配列である。fn・`test`・無名関数の本体と `const` の初期化式に書ける（flow の本体の `par` と `par~` は §11.5）。
 
   ```onsa
-  fn ramp[const N: U32]() -> [F32; N] { par i in 0 ..< N { F32.round_from(i) } }       // N = 0 なら空の配列
-  fn grid[const N: U32]() -> [F32; N + 1] { par i in 0 ..= N { F32.round_from(i) } }
-  fn count[const N: U32]() -> [F32; N] { par i in 1 ..= N { F32.round_from(i) } }
+  fn ramp[const N: U32]() -> [F32; N] { par i in 0 ..< N { F32.from(i) } }       // N = 0 なら空の配列
+  fn grid[const N: U32]() -> [F32; N + 1] { par i in 0 ..= N { F32.from(i) } }
+  fn count[const N: U32]() -> [F32; N] { par i in 1 ..= N { F32.from(i) } }
 
   fn short[const N: U32]() -> U32 { (par i in 1 ..< N { i }).len() }   // E0417: 個数が N - 1
   fn empty[const N: U32]() -> U32 { (par i in N ..< N { i }).len() }   // E0808: いつも空

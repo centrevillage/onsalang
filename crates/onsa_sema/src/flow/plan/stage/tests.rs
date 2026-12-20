@@ -74,14 +74,14 @@ fn init_sets_each_field_but_those_written_later() {
 flow thru(x: F32 at sample) -> F32 at sample { x }
 pub flow f(x: F32 at sample, k: F32 at block, a: I32 at init, o: Option[I32] at init, c: Bool at sample) -> F32 at sample {
   let w = k * 2.0
-  let u = F32.round_from(a) * sample_rate()
+  let u = F32.from(a) * sample_rate()
   let p = prev~(x + 1.0).when~(c)
-  let g = if a != 0 { x * F32.round_from(100 / (a - 1)) } else { x }
+  let g = if a != 0 { x * F32.from(100 / (a - 1)) } else { x }
   let m = match o {
-    Some(v) => x * F32.round_from(100 / (v - 1)),
+    Some(v) => x * F32.from(100 / (v - 1)),
     None => x,
   }
-  let r = par~ i in 1 ..< 3 { prev~(x + F32.round_from(i), u).when~(c) }
+  let r = par~ i in 1 ..< 3 { prev~(x + F32.from(i), u).when~(c) }
   p + w + u + g + m + r[0] + x * (k * 3.0) + sample_rate()
 }
 pub flow late(x: U32 at sample) -> U32 at sample {

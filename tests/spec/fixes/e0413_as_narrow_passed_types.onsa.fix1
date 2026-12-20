@@ -3,7 +3,7 @@
 // spec = ["§3.3", "§3.4", "§4.7", "§7", "§18.1"]
 // fixes = 1
 
-// E0413 for a `narrow_from` of a pair that `as` can write, in the positions whose expected type is the one that the
+// E0413 for a `narrow` of a pair that `as` can write, in the positions whose expected type is the one that the
 // type check passes there (S-880, §3.3, §4.7): the later branch of an `if` and the later arm of a `match` have the
 // type of the branch or the arm before, the right of `<<` and `>>` has the type `U32` (§3.4), and the later end of a
 // range has the type of the first end (§7). The candidate follows that type: `x as T` where `T` is expected and

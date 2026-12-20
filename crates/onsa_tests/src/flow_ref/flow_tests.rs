@@ -414,14 +414,14 @@ fn a_form_the_evaluator_has_not_is_unavailable_at_init_and_not_in_a_frame() {
     // `init` of the instance that is made for it. Nothing in such a form is looked into.
     let src = "flow c6(x: F32 at sample) -> F32 at sample {
   let n = \"abc\".len()
-  prev~(x) + F32.round_from(n)
+  prev~(x) + F32.from(n)
 }
-flow g1(x: F32 at sample) -> F32 at sample { prev~(x, F32.round_from(\"ab\".len())) }
+flow g1(x: F32 at sample) -> F32 at sample { prev~(x, F32.from(\"ab\".len())) }
 flow after(x: F32 at sample) -> F32 at sample {
   let a = prev~(x)
   let b = delay~(x, 2)
   let n = \"abcd\".len()
-  a + b + F32.round_from(n)
+  a + b + F32.from(n)
 }
 flow up(x: F32 at sample) -> F32 at sample { c6~(x) }
 flow deep(x: F32 at sample) -> F32 at sample { prev~(up~(x)) }";

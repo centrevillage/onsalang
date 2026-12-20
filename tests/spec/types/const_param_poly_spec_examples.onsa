@@ -27,9 +27,9 @@ fn not_solved(m: [F32; 9]) -> F32 { first(m) }              // E0406: N * N = 9 
 struct Gaps[const N: U32] { a: [F32; N - 1] }               // E0417   //~ E0417
 struct Huge[const N: U32] { a: [F32; N * 65536 * 65536] }   // E0419: 係数が U32 を超える   //~ E0419
 
-fn ramp[const N: U32]() -> [F32; N] { par i in 0 ..< N { F32.round_from(i) } }       // N = 0 なら空の配列
-fn grid[const N: U32]() -> [F32; N + 1] { par i in 0 ..= N { F32.round_from(i) } }
-fn count[const N: U32]() -> [F32; N] { par i in 1 ..= N { F32.round_from(i) } }
+fn ramp[const N: U32]() -> [F32; N] { par i in 0 ..< N { F32.from(i) } }       // N = 0 なら空の配列
+fn grid[const N: U32]() -> [F32; N + 1] { par i in 0 ..= N { F32.from(i) } }
+fn count[const N: U32]() -> [F32; N] { par i in 1 ..= N { F32.from(i) } }
 
 fn short[const N: U32]() -> U32 { (par i in 1 ..< N { i }).len() }   // E0417: 個数が N - 1   //~ E0417
 fn empty[const N: U32]() -> U32 { (par i in N ..< N { i }).len() }   // E0808: いつも空   //~ E0808

@@ -37,12 +37,12 @@
 
 // E0413 for a conversion function of a pair that `as` can write (§3.3), where another error of the same stage is in the
 // function (S-882, §18.1). A unit reports its first type error only, so the check reports the E0413 and not the
-// error after it. The candidate puts an expression of the type that the call had (`F64` for `F64.round_from(y)`) in
+// error after it. The candidate puts an expression of the type that the call had (`F64` for `F64.from(y)`) in
 // its place, and the neighbouring operand or the later statement that takes that type is a second error of the
 // input, outside the promise of §18.1 (the candidate of a diagnostic leaves no diagnostic of the same stage in the
 // unit, where the reported one is the only error of the unit). The candidate is still offered, and the entries in the
 // header say what is left (`leaves`, the position in the fixed text). The second error is a statement that uses the
-// binding (`let _: F32 = z`), an integer literal beside the float (`1 + F64.round_from(y)`) and the like. One
+// binding (`let _: F32 = z`), an integer literal beside the float (`1 + F64.from(y)`) and the like. One
 // error in each function (P-01).
 
 pub fn a_later_statement_uses_the_binding(y: F32) -> F64 {

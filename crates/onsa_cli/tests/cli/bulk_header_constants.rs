@@ -108,7 +108,7 @@ const BROKEN: &str = "\
 pub flow brk(x: F32 at sample, n: U32 at init) -> F32 at sample {
   @mem(bulk) let d = delay~(x, 4, 0.25)
   let k = 100 / n
-  d + F32.round_from(k)
+  d + F32.from(k)
 }
 ";
 

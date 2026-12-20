@@ -67,7 +67,7 @@ rt fn used_in_arm(c: Bool, v: F32, y: [F32; 4]) -> F32 {{\n  if c {{\n    let a 
 rt fn outer_local(c: Bool, v: F32, y: [F32; 4]) -> F32 {{\n  let t = mk(v)\n  take(if c {{ t.slice(0, 2) }} else {{ y.slice(0, 2) }})\n}}\n\
 rt fn top_level(v: F32) -> F32 {{\n  let t = mk(v)\n  take(t.slice(0, 2))\n}}\n\
 rt fn bare_block(v: F32) -> F32 {{\n  take({{\n    let t = [1.0, 2.0, 3.0, 4.0]\n    t.slice(1, 3)\n  }}) + v\n}}\n\
-rt fn loop_body(v: F32) -> F32 {{\n  var acc = 0.0\n  for i in 0 ..< 4 {{\n    let a = mk(v + F32.round_from(i))\n    acc = acc + take(a.slice(0, 2))\n  }}\n  acc\n}}\n\
+rt fn loop_body(v: F32) -> F32 {{\n  var acc = 0.0\n  for i in 0 ..< 4 {{\n    let a = mk(v + F32.from(i))\n    acc = acc + take(a.slice(0, 2))\n  }}\n  acc\n}}\n\
 rt fn nrvo(c: Bool, v: F32, y: [F32; 4]) -> [F32; 4] {{\n  var r = mk(v)\n  r[0] = take(if c {{ mk(v).slice(0, 2) }} else {{ y.slice(0, 2) }})\n  r\n}}\n\
 const Z: U32 = 0\n\
 rt fn dropped_loop(c: Bool, v: F32, y: [F32; 4]) -> F32 {{\n  var acc = 0.0\n  for _ in 0 ..< Z {{\n    acc = acc + take(if c {{ mk(v).slice(0, 2) }} else {{ y.slice(0, 2) }})\n  }}\n  acc\n}}\n"

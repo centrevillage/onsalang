@@ -20,7 +20,7 @@
 rt fn ramp(v: F32, s: F32) -> [F32; 16] {
   var a: [F32; 16] = [v; 16]
   for i in 0 ..< 16 {
-    a[i] = v + s * F32.round_from(i)
+    a[i] = v + s * F32.from(i)
   }
   a
 }
@@ -60,30 +60,30 @@ rt fn arm_value(c: Bool, v: F32, k: U32, y: [F32; 16]) -> F32 {
 
 @export
 pub flow arm_storage_control_direct(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   direct(x, k)
 }
 
 @export
 pub flow arm_storage_control_used(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   used_in_arm(x > 0.0, x, k, ramp(x, 0.5))
 }
 
 @export
 pub flow arm_storage_control_outer(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   outer_local(x > 0.0, x, k, ramp(x, 0.5))
 }
 
 @export
 pub flow arm_storage_control_outer_view(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   outer_view(x > 0.0, k, ramp(x, 0.5))
 }
 
 @export
 pub flow arm_storage_control_value(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   arm_value(x > 0.0, x, k, ramp(x, 0.5))
 }

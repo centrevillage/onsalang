@@ -44,7 +44,7 @@ pub fn in_a_branch(c: Bool, x: F32) -> F32 {
 }
 
 pub fn in_a_closure() -> [F32; 3] {
-  array.from_fn(fn(i: U32) -> F32 { sqrt(F32.round_from(i * i)) })
+  array.from_fn(fn(i: U32) -> F32 { sqrt(F32.from(i * i)) })
 }
 
 pub fn in_a_generic_function[T: AnyNum](a: T, b: T) -> T {
@@ -53,7 +53,7 @@ pub fn in_a_generic_function[T: AnyNum](a: T, b: T) -> T {
 
 pub flow in_a_par(x: F32 at sample) -> [F32; 2] at sample {
   par i in 1 ..< 3 {
-    abs(x) * F32.round_from(i)
+    abs(x) * F32.from(i)
   }
 }
 

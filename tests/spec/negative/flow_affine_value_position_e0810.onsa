@@ -62,7 +62,7 @@ pub rt fn peekw(w: W) -> F32 {
 }
 
 pub rt fn blen(b: Buf[F32]) -> F32 {
-  F32.round_from(b.len())
+  F32.from(b.len())
 }
 
 pub rt fn st_buf(s: h.State, b: Buf[F32]) -> F32 {
@@ -151,7 +151,7 @@ pub flow in_an_arm_of_match_tilde(x: F32 at sample, k: U32 at sample) -> F32 at 
 
 pub flow in_the_guard_of_match_tilde(x: F32 at sample, k: U32 at sample) -> F32 at sample {
   match~ k {
-    n if peek2(mks()) > F32.round_from(n) => h~(x),             //~ E0810 @16
+    n if peek2(mks()) > F32.from(n) => h~(x),             //~ E0810 @16
     _ => x,
   }
 }
@@ -247,7 +247,7 @@ pub flow a_state_in_a_let_then_a_buf(x: F32 at sample) -> F32 at sample {
 pub flow not_errors(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   let a = x * 2.0
   let b = if c { a } else { 0.0 }
-  let d = par~ i in 0 ..< 2 { h~(x) * F32.round_from(i) }
+  let d = par~ i in 0 ..< 2 { h~(x) * F32.from(i) }
   let e = h~(a)
   b + d[0] + d[1] + e
 }

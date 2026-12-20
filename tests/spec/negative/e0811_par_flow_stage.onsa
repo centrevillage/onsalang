@@ -52,30 +52,30 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 
 pub flow clock_error_then_par(x: F32 at sample) -> [F32; 2] at sample {
   let c = x at block                                        //~ E0815
-  par i in 0 ..< 2 { lp~(x * F32.round_from(i)) }
+  par i in 0 ..< 2 { lp~(x * F32.from(i)) }
 }
 
 pub flow par_then_clock_error(x: F32 at sample) -> [F32; 2] at sample {
-  let ys = par i in 0 ..< 2 { lp~(x * F32.round_from(i)) }  //~ E0811
+  let ys = par i in 0 ..< 2 { lp~(x * F32.from(i)) }  //~ E0811
   let c = x at block
   ys
 }
 
 pub flow branch_state_then_par(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
   let a = if c { lp~(x) } else { 0.0 }                      //~ E0811
-  let ys = par i in 0 ..< 2 { lp~(x * F32.round_from(i)) }
+  let ys = par i in 0 ..< 2 { lp~(x * F32.from(i)) }
   [a, ys[0]]
 }
 
 pub flow par_then_branch_state(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  let ys = par i in 0 ..< 2 { lp~(x * F32.round_from(i)) }  //~ E0811
+  let ys = par i in 0 ..< 2 { lp~(x * F32.from(i)) }  //~ E0811
   let a = if c { lp~(x) } else { 0.0 }
   [a, ys[0]]
 }
 
 pub flow par_and_an_unused_binding(x: F32 at sample) -> [F32; 2] at sample {
   let unused = x * 2.0
-  par i in 0 ..< 2 { lp~(x * F32.round_from(i)) }           //~ E0811
+  par i in 0 ..< 2 { lp~(x * F32.from(i)) }           //~ E0811
 }
 
 pub flow a_names_error_in_another_flow(x: F32 at sample) -> F32 at sample {
@@ -83,5 +83,5 @@ pub flow a_names_error_in_another_flow(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow par_beside_a_names_error_in_another_flow(x: F32 at sample) -> [F32; 2] at sample {
-  par i in 0 ..< 2 { lp~(x * F32.round_from(i)) }           //~ E0811
+  par i in 0 ..< 2 { lp~(x * F32.from(i)) }           //~ E0811
 }

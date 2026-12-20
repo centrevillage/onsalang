@@ -9,7 +9,7 @@
 //! length of the table in it (`xs.len()`) is run with the lengths 1, 3, 4, 8 and 9 and the model says for each what happens.
 //!
 //! The families (`Fam`): `min`/`max`, `*`, `/` and `%` (a divisor that is 0 for some tuple is guarded by `if d != 0`, as the model skips that tuple), the bit operators and the shifts, `+` and `-`, the wrapping and
-//! the saturating operators, the narrow types (`U8`, `U16`: `(b +% 1) as U32`, `(!b) as U32`, `U8.trunc_sat_from(x) as U32`, `(b *| c) as U32`, `(w >> 8) as U32`), the shapes (an `if` value with an arm that
+//! the saturating operators, the narrow types (`U8`, `U16`: `(b +% 1) as U32`, `(!b) as U32`, `U8.trunc_sat(x) as U32`, `(b *| c) as U32`, `(w >> 8) as U32`), the shapes (an `if` value with an arm that
 //! returns or panics, a `match` value over the variants of an enum, a block value that writes a variable, `xs.len()`, `ys.len()`, a function that returns a constant, the elements of the tables of constants of
 //! different makes) and a mix; and by hand, the bases the normal form names (`naming`: a table of tables or its copy, each level an index
 //! of no effect, one that may panic, a call, a call that writes) and the calls at the index of functions that are not a constant (`calls`). A form puts the index in a place (`Pos`): the right-hand side of an assignment, a `let`, the condition of an `if`, the right operand of `&&`, the condition of a `while`, the place
@@ -162,7 +162,7 @@ enum Ex {
     Call(&'static str, Box<Ex>, Box<Ex>),
     Not(Box<Ex>),
     AsU32(Box<Ex>),
-    /// `T.trunc_sat_from(((x as F64) * m) - s)`.
+    /// `T.trunc_sat(((x as F64) * m) - s)`.
     Trunc(Ty, Box<Ex>, f64, f64),
     If(Box<Cond>, Box<Ex>, Box<Ex>),
     /// `match kind(sel) { K.A => e0, K.B => e1, K.C => e2 }` (the last arm is `_` when the flag is set).
@@ -381,7 +381,7 @@ impl Ex {
             Ex::Call(f, l, r) => format!("{f}({}, {})", k(l), k(r)),
             Ex::Not(x) => format!("(!{})", k(x)),
             Ex::AsU32(x) => format!("({} as U32)", k(x)),
-            Ex::Trunc(t, x, m, s) => format!("{}.trunc_sat_from((({} as F64) * {m:?}) - {s:?})", t.name(), k(x)),
+            Ex::Trunc(t, x, m, s) => format!("{}.trunc_sat((({} as F64) * {m:?}) - {s:?})", t.name(), k(x)),
             Ex::If(c, a, b) => {
                 let cond = format!("{} {} {}", k(&c.1), c.0, k(&c.2));
                 par(format!("if {cond} {{ {} }} else {{ {} }}", a.p(true, own), b.p(true, own)))

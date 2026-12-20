@@ -30,7 +30,7 @@ pub flow deep(k: U32 at sample) -> U32 at sample {
 // a guard on n whose branches cannot both fit: branch 1 has the pair (n, 0) or (n, 1) and c = 0, branch 2 has the pair (1, 2) and n = c
 pub flow deep_guard(k: U32 at sample) -> F32 at sample {
   match~ ((k % 2, k % 3), k % 5) {
-    (((n, 0) | (n, 1)), 0) | ((1, 2), n) if n > 0 => acc~(F32.round_from(n + 100) + F32.round_from(prev~(n))),
+    (((n, 0) | (n, 1)), 0) | ((1, 2), n) if n > 0 => acc~(F32.from(n + 100) + F32.from(prev~(n))),
     _ => -1.0,
   }
 }
@@ -153,8 +153,8 @@ pub flow gsum(x: F32 at sample, g: F32 at block) -> F32 at sample {
 // a guard on a choice of two names, whose body feeds a block input of an instance; a second arm with its own choice and state
 pub flow blk(x: F32 at sample, a: U32 at block, b: U32 at block, c: U32 at block) -> F32 at sample {
   match~ (a, b, c) {
-    (n, 0, _) | (_, 1, n) if n > 1 => gsum~(x, F32.round_from(n)),
-    (m, 2, _) | (_, 3, m) => acc~(F32.round_from(m)),
+    (n, 0, _) | (_, 1, n) if n > 1 => gsum~(x, F32.from(n)),
+    (m, 2, _) | (_, 3, m) => acc~(F32.from(m)),
     _ => -1.0,
   }
 }

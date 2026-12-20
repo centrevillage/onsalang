@@ -50,7 +50,7 @@ pub(crate) enum DeferredKind {
     /// statement decides (E0413, §3.3, S-231). The judgment is
     /// [`Checker::conversion_verdict`], as of a source decided at the call. `ret`: the
     /// result of the function; `value`: it is taken as a value, not called (S-885).
-    Conversion { to: TyId, ret: TyId, value: bool },
+    Conversion { to: TyId, ret: TyId, missing: bool, value: bool },
     /// A float literal `lit`: its value once the type is known (E0408, §2.4,
     /// R-45, S-211: not finite, or a literal that is not 0 rounds to 0), and
     /// E0405 when its type is still open at the end, with the way out `rule`
@@ -383,7 +383,8 @@ impl<'a> Checker<'a> {
                 }
             },
             // As above: a variable left at the end is reported as a variable.
-            DeferredKind::Conversion { to, ret, value } => match self.conversion_verdict(r, *to) {
+            DeferredKind::Conversion { to, ret, missing, value } => match self.conversion_verdict(r, *to) {
+                Verdict::Met if *missing => Look::Fail(self.integer_from_error(item.span, r, *to, None)),
                 Verdict::Met => Look::Done,
                 Verdict::Wait => Look::Wait,
                 Verdict::Unmet(why) => {

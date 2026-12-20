@@ -34,7 +34,7 @@ flow acc(f: F32 at block) -> F32 at sample {
   n
 }
 flow tk() -> U32 at sample { sample_tick() }
-flow tkf() -> F32 at sample { F32.round_from(sample_tick()) }
+flow tkf() -> F32 at sample { F32.from(sample_tick()) }
 flow rate() -> F32 at sample { sample_rate() }
 // The ticks of the head at `sample / 2` and `sample / 4`: the counter k is 0 1 2 ... at its ticks and held between them.
 flow slc2() -> F32 at sample {
@@ -81,7 +81,7 @@ pub flow nodef_chain(p: F32 at block) -> F32 at sample {
 }
 pub flow acc_up(p: F32 at block) -> F32 at sample { g2~(acc~(p).up~(2)) }
 pub flow acc_par(p: F32 at block) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.round_from(i + 1)).up~(2)) }
+  let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
   ys[0] + ys[1] * 1000.0
 }
 pub flow acc_if(c: Bool at block, p: F32 at block) -> F32 at sample {

@@ -68,12 +68,12 @@ pub flow counter(x: F32 at sample, start: F32 at init) -> F32 at sample {
   y
 }
 
-// Panics for a NaN input or one outside I32 (`I32.trunc_from`): the instance is poisoned.
+// Panics for a NaN input or one outside I32 (`I32.trunc`): the instance is poisoned.
 @export
 pub flow fragile(x: F32 at sample) -> F32 at sample {
-  let n = I32.trunc_from(x)
+  let n = I32.trunc(x)
   let c = counter~(1.0, 0.0)
-  c + F32.round_from(n)
+  c + F32.from(n)
 }
 
 // `100 / n` is computed once at init: n = 0 panics inside `init`. The sum is the state.
@@ -81,5 +81,5 @@ pub flow fragile(x: F32 at sample) -> F32 at sample {
 pub flow guarded(x: F32 at sample, n: I32 at init) -> F32 at sample {
   let k = 100 / n
   let y = x + prev~(^y)
-  y + F32.round_from(k)
+  y + F32.from(k)
 }

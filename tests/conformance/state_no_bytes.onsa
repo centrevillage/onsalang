@@ -40,21 +40,21 @@ pub struct Units {
 flow inner(x: F32 at sample) -> F32 at sample {
   let z: [F32; 0] = ([] at sample)
   let p = prev~(z, [])
-  prev~(x) + F32.round_from(p.len())
+  prev~(x) + F32.from(p.len())
 }
 
 @export
 pub flow array_none(x: F32 at sample) -> F32 at sample {
   let z: [F32; 0] = ([] at sample)
   let p = prev~(z, [])
-  x + prev~(x, 1.0) + F32.round_from(p.len())
+  x + prev~(x, 1.0) + F32.from(p.len())
 }
 
 @export
 pub flow array_nested(x: F32 at sample) -> F32 at sample {
   let z: [[F32; 0]; 4] = ([[], [], [], []] at sample)
   let p = delay~(z, 3, [[], [], [], []])
-  delay~(x, 2) + F32.round_from(p.len() + p[3].len())
+  delay~(x, 2) + F32.from(p.len() + p[3].len())
 }
 
 @export
@@ -84,6 +84,6 @@ pub flow option_none(x: F32 at sample) -> F32 at sample {
 
 @export
 pub flow nested(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 3 { inner~(x * F32.round_from(i + 1)) }
+  let ys = par~ i in 0 ..< 3 { inner~(x * F32.from(i + 1)) }
   inner~(x) + sum(ys)
 }

@@ -97,14 +97,14 @@ pub flow shifted(x: U32 at sample) -> [U32; 3] at sample {
 @export
 pub flow twice(x: F32 at sample) -> [F32; 3] at sample {
   let a = par~ i in 2 ..< 5 { delay~(x, 3) }
-  let b = par~ i in 2 ..< 5 { acc~(x + F32.round_from(i)) }
+  let b = par~ i in 2 ..< 5 { acc~(x + F32.from(i)) }
   par i in 2 ..< 5 { a[i - 2] + b[i - 2] }
 }
 
 @export
 pub flow nested(x: F32 at sample) -> [F32; 3] at sample {
   par~ i in 4 ..< 7 {
-    pair_sum(par~ j in 3 ..= 4 { delay~(x * F32.round_from(i + j), 2) })
+    pair_sum(par~ j in 3 ..= 4 { delay~(x * F32.from(i + j), 2) })
   }
 }
 
@@ -115,7 +115,7 @@ pub flow tab(x: U32 at sample) -> [U32; 3] at sample {
 
 @export
 pub flow top(x: F32 at sample) -> [F32; 3] at sample {
-  par~ i in 4294967293 ..= 4294967295 { delay~(x + F32.round_from(i - 4294967293), 2) }
+  par~ i in 4294967293 ..= 4294967295 { delay~(x + F32.from(i - 4294967293), 2) }
 }
 
 fn us() -> [U32; 9] {
@@ -129,7 +129,7 @@ fn us() -> [U32; 9] {
 fn fs() -> [F32; 9] {
   var xs: [F32; 9] = [0.0; 9]
   for n in 0 ..< 9 {
-    xs[n] = F32.round_from(n) + 1.0
+    xs[n] = F32.from(n) + 1.0
   }
   xs
 }
@@ -149,10 +149,10 @@ test "shifted: each replica of a range from 2 is its own sum, three frames late"
 test "twice: two loops over the same replicas in one function keep a state each" {
   let o = twice.render(fs(), 8.0)
   for n in 0 ..< 9 {
-    let m = F32.round_from(n) + 1.0
+    let m = F32.from(n) + 1.0
     let late = if n >= 3 { m - 3.0 } else { 0.0 }
     for c in 0 ..< 3 {
-      assert o.out[c][n] == late + m * (m + 1.0) * 0.5 + (2.0 + F32.round_from(c)) * m
+      assert o.out[c][n] == late + m * (m + 1.0) * 0.5 + (2.0 + F32.from(c)) * m
     }
   }
 }
@@ -160,9 +160,9 @@ test "twice: two loops over the same replicas in one function keep a state each"
 test "nested: the replicas of a par~ in a par~ from 4 and 3" {
   let o = nested.render(fs(), 8.0)
   for n in 0 ..< 9 {
-    let late = if n >= 2 { F32.round_from(n) - 1.0 } else { 0.0 }
+    let late = if n >= 2 { F32.from(n) - 1.0 } else { 0.0 }
     for c in 0 ..< 3 {
-      assert o.out[c][n] == (15.0 + 2.0 * F32.round_from(c)) * late
+      assert o.out[c][n] == (15.0 + 2.0 * F32.from(c)) * late
     }
   }
 }
@@ -179,9 +179,9 @@ test "tab: the table read at the variable of a replica from 2" {
 test "top: the replicas of a range to the last of U32" {
   let o = top.render(fs(), 8.0)
   for n in 0 ..< 9 {
-    let late = if n >= 2 { F32.round_from(n) - 1.0 } else { 0.0 }
+    let late = if n >= 2 { F32.from(n) - 1.0 } else { 0.0 }
     for c in 0 ..< 3 {
-      let v = if n >= 2 { late + F32.round_from(c) } else { 0.0 }
+      let v = if n >= 2 { late + F32.from(c) } else { 0.0 }
       assert o.out[c][n] == v
     }
   }

@@ -13,7 +13,7 @@
 // at = "58:17"
 // code = "E0813"
 // candidate = 1
-// leaves = ["59:26 E0805"]
+// leaves = ["59:20 E0805"]
 //
 // [[test.fix]]
 // at = "88:11"
@@ -56,12 +56,12 @@ pub flow a_string_then_a_clock_error(x: F32 at sample, p: F32 at block) -> F32 a
 
 pub flow clock_error_then_a_call(x: F32 at sample, p: F32 at block) -> F32 at sample {
   let b = prev~(p)                                              //~ E0813
-  let n = F32.round_from(mk(1).len())
+  let n = F32.from(mk(1).len())
   x
 }
 
 pub flow a_call_then_a_clock_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  let n = F32.round_from(mk(1).len())                           //~ E0805 @26
+  let n = F32.from(mk(1).len())                           //~ E0805 @20
   let b = prev~(p)
   x
 }
@@ -101,7 +101,7 @@ pub flow a_let_of_a_call_over_the_call(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow a_call_then_a_let_of_a_text(x: F32 at sample) -> F32 at sample {
-  let n = F32.round_from(mk(1).len())                           //~ E0805 @26
+  let n = F32.from(mk(1).len())                           //~ E0805 @20
   let s = "text"
   x
 }
@@ -121,7 +121,7 @@ pub flow a_type_error_then_a_string(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow a_call_then_a_type_error(x: F32 at sample) -> F32 at sample {
-  let n = F32.round_from(mk(1).len())
+  let n = F32.from(mk(1).len())
   let t: Bool = 1.0                                             //~ E0401
   x
 }
@@ -140,7 +140,7 @@ pub flow a_string_then_a_name_error(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow a_call_then_a_name_error(x: F32 at sample) -> F32 at sample {
-  let n = F32.round_from(mk(1).len())
+  let n = F32.from(mk(1).len())
   let z = nope                                                  //~ E0302
   x + z
 }
@@ -152,7 +152,7 @@ pub flow a_string_then_a_loop(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow a_call_then_a_loop(x: F32 at sample) -> F32 at sample {
-  let n = F32.round_from(mk(1).len())
+  let n = F32.from(mk(1).len())
   for i in 0 ..< 4 { }                                          //~ E0806
   x
 }
@@ -170,6 +170,6 @@ pub flow a_clock_error_alone(x: F32 at sample, p: F32 at block) -> F32 at sample
 }
 
 pub flow a_call_alone(x: F32 at sample) -> F32 at sample {
-  let n = F32.round_from(mk(1).len())                           //~ E0805 @26
+  let n = F32.from(mk(1).len())                           //~ E0805 @20
   x * n
 }

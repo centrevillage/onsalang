@@ -45,7 +45,7 @@ pub rt fn peek(s: h.State) -> F32 {
 }
 
 pub rt fn blen(b: Buf[F32]) -> F32 {
-  F32.round_from(b.len())
+  F32.from(b.len())
 }
 
 pub rt fn both_len(b: Both) -> F32 {

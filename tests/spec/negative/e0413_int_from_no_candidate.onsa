@@ -1,0 +1,86 @@
+// onsa.toml
+// [test]
+// spec = ["§3.3", "§3.4", "§4.7", "§18.1"]
+// fixes = 0
+
+// S-1438: `from` of an integer type is E0413 (§3.3), and the candidate is chosen as for the `as` of the same pair. Where
+// `as` cannot write the pair and the reading is an integer narrowing (a smaller type, or the same width with the other
+// sign, or a signed to an unsigned), `as` of Rust and C takes the low bits and `narrow` returns an `Option`, so the
+// meanings differ and there is no candidate (§3.3, E0411): a note shows the form `narrow`. `fixes = 0` checks that none
+// is offered. The same holds for a source that is a type parameter whose bound gives no one reading (`T: Int` has
+// `narrow`, `T: Num` has nothing, §6.3, E0411). The methods `n.trunc()` of an integer have no candidate either: the
+// function form `trunc(n)` of `std.math` takes a `Float`, so it would leave an E0416 (§3.4, §18.1). One error in each
+// function (P-01).
+
+use std.math.trunc
+
+pub struct Gauge {
+  v: U8,
+}
+
+type Idx = U32
+
+pub fn narrow_signed(n: I64) -> I32 {
+  I32.from(n)                                       //~ E0413
+}
+
+pub fn narrow_to_the_smallest(n: I16) -> I8 {
+  I8.from(n)                                        //~ E0413
+}
+
+pub fn narrow_unsigned(n: U32) -> U8 {
+  U8.from(n)                                        //~ E0413
+}
+
+pub fn same_width_to_unsigned(n: I32) -> U32 {
+  U32.from(n)                                       //~ E0413
+}
+
+pub fn same_width_to_signed(n: U32) -> I32 {
+  I32.from(n)                                       //~ E0413
+}
+
+pub fn signed_to_a_wider_unsigned(n: I8) -> U64 {
+  U64.from(n)                                       //~ E0413
+}
+
+pub fn signed_to_the_widest_unsigned(n: I64) -> U64 {
+  U64.from(n)                                       //~ E0413
+}
+
+pub fn alias_as_the_target(n: I64) -> Idx {
+  Idx.from(n)                                       //~ E0413
+}
+
+pub fn in_a_let(n: I64) -> I32 {
+  let k: I32 = I32.from(n)                          //~ E0413
+  k
+}
+
+pub fn left_operand(n: I64, k: I32) -> I32 {
+  I32.from(n) + k                                   //~ E0413
+}
+
+pub fn an_integer_type_parameter_as_the_source[T: Int](x: T) -> I64 {
+  I64.from(x)                                       //~ E0413
+}
+
+pub fn a_number_type_parameter_as_the_source[T: Num](x: T) -> I64 {
+  I64.from(x)                                       //~ E0413
+}
+
+pub fn method_trunc_of_an_unsigned(n: U8) -> U8 {
+  n.trunc()                                         //~ E0413
+}
+
+pub fn method_trunc_of_a_signed(n: I64) -> I64 {
+  n.trunc()                                         //~ E0413
+}
+
+pub fn method_trunc_of_a_field(g: Gauge) -> U8 {
+  g.v.trunc()                                       //~ E0413
+}
+
+pub fn fine(x: F32) -> F32 {
+  trunc(x)
+}

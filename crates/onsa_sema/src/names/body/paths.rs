@@ -238,7 +238,19 @@ impl<'a> Walker<'a> {
         {
             return (Vec::new(), Some(Fail::Report(self.panic_as_a_value(n))));
         }
-        let typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.def);
+        let mut typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.def);
+        // For E0413 only, borrow the signature of Float.from with the
+        // integer as Self. This gives the usual inference for calls and values.
+        if let Some(ResolveError::NotFound { name, .. }) = &typed.err
+            && typed.reached.len() + 2 == segs.len()
+            && let Some(to) = builtin_ty(a, typed.at)
+            && crate::prim::integer_from(a, to, name)
+            && let Some(d) = crate::traits::member(a, &[Bound::Float], name)
+        {
+            typed.reached.push(Entity::Member(d));
+            typed.owner = Some(to);
+            typed.err = None;
+        }
         let (err, owner, of) = (typed.err, typed.owner, typed.at);
         let mut out = Vec::new();
         let mut cur = first;

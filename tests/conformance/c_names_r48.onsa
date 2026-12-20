@@ -71,7 +71,7 @@ pub flow both(x: F64 at sample, n: I32 at sample) -> F64 at sample {
   let l = prev~(make_left(y))
   let r = prev~(make_right(y))
   let Math { floor: ceil, sqrt: abs } = prev~(Math { floor: x, sqrt: x * x })
-  ((shapes(y) + left(l) - right(r)) as F64) + names(x, ceil, abs) + names(ceil, abs, x) + (singles(F32.round_from(x), F32.round_from(abs)) as F64)
+  ((shapes(y) + left(l) - right(r)) as F64) + names(x, ceil, abs) + names(ceil, abs, x) + (singles(F32.from(x), F32.from(abs)) as F64)
 }
 
 rt fn libm(asm: F32) -> F32 {

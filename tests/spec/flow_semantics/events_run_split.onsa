@@ -8,7 +8,7 @@
 // the call). The audio and the events made are the same.
 flow vox(m: U32 at event, x: F32 at sample) -> F32 at sample {
   let n = prev~(^n) + m
-  let g = F32.round_from(n)
+  let g = F32.from(n)
   let y = prev~(^y) * 0.5 + x * (g at sample)
   y
 }

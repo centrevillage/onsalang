@@ -124,8 +124,8 @@ test "span writes reach the array" {
 fn view_tails_of_other_kinds_run() {
     all_pass(
         r#"
-pub fn take(s: Span[F32]) -> F32 { s[0] + F32.round_from(s.len()) }
-pub fn two(xs: [Span[F32]; 2]) -> F32 { xs[0][0] + xs[1][0] + F32.round_from(xs[0].len() + xs[1].len()) }
+pub fn take(s: Span[F32]) -> F32 { s[0] + F32.from(s.len()) }
+pub fn two(xs: [Span[F32]; 2]) -> F32 { xs[0][0] + xs[1][0] + F32.from(xs[0].len() + xs[1].len()) }
 const PS: [[F32; 4]; 2] = [[1.0; 4], [2.0; 4]]
 fn mk2(v: F32) -> [[F32; 4]; 2] { [[v; 4], [v + 1.0; 4]] }
 pub fn span_mixed(k: U32, x: [F32; 4], y: [F32; 8], b: Buf[F32]) -> F32 {
@@ -141,7 +141,7 @@ pub fn planar_temp(v: F32) -> F32 { two(mk2(v)) + two(PS) + two([[v; 2]; 2]) }
 test "each tail is passed as the view" {
   let x = [1.0; 4]
   var y = [0.0; 8]
-  for i in 0..<8 { y[i] = F32.round_from(i) }
+  for i in 0..<8 { y[i] = F32.from(i) }
   let b = Buf.zeroed(3)
   assert span_mixed(0, x, y, b) == 5.0
   assert span_mixed(1, x, y, b) == 4.0
@@ -173,7 +173,7 @@ const HALF: F32 = half_of(3.0)
 fn make_table() -> [F32; 4] {
   var t: [F32; 4] = [0.0; 4]
   for i in 0..<N {
-    t[i] = F32.round_from(i) * 2.0
+    t[i] = F32.from(i) * 2.0
   }
   t
 }
@@ -222,11 +222,11 @@ pub flow saw(f0: F32 at block) -> F32 at sample {
 }
 
 pub rt fn wrap01(x: F32) -> F32 {
-  x - (F32.round_from(I32.trunc_sat_from(x)))
+  x - (F32.from(I32.trunc_sat(x)))
 }
 
 pub rt fn spread(i: U32, n: U32) -> F32 {
-  (F32.round_from(i) / F32.round_from(n - 1)) - 0.5
+  (F32.from(i) / F32.from(n - 1)) - 0.5
 }
 
 pub flow unison(f0: F32 at block, detune: F32 at block) -> F32 at sample {
@@ -487,7 +487,7 @@ fn an_unset_state_is_unset_by_field() {
 fn an_unset_state_holds_its_rings_by_their_length() {
     use onsa_core::{TyKind, TypeId};
     use onsa_interp::ArrayData;
-    let src = "use std.math.sum\npub flow d(x: F32 at sample) -> F32 at sample {\n  sum(par~ i in 0 ..< 2 { delay~(x + F32.round_from(i), 500000) }) + delay~(x, 1000000)\n}\n";
+    let src = "use std.math.sum\npub flow d(x: F32 at sample) -> F32 at sample {\n  sum(par~ i in 0 ..< 2 { delay~(x + F32.from(i), 500000) }) + delay~(x, 1000000)\n}\n";
     let (_, analyzed) = load(src);
     let module = onsa_driver::lower_core(&analyzed).unwrap();
     let state = module.flows[0].fns.state;

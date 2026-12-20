@@ -14,11 +14,11 @@ const X: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
 const PS: [[F32; 4]; 2] = [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]]
 
 pub fn two(xs: [Span[F32]; 2]) -> F32 {
-  ((xs[0][0] * 1000.0) + (F32.round_from(xs[0].len()) * 100.0)) + ((xs[1][0] * 10.0) + F32.round_from(xs[1].len()))
+  ((xs[0][0] * 1000.0) + (F32.from(xs[0].len()) * 100.0)) + ((xs[1][0] * 10.0) + F32.from(xs[1].len()))
 }
 
 pub fn take(s: Span[F32]) -> F32 {
-  (s[0] * 10.0) + F32.round_from(s.len())
+  (s[0] * 10.0) + F32.from(s.len())
 }
 
 pub fn mk(a: F32) -> [F32; 4] {

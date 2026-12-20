@@ -70,7 +70,7 @@ pub fn tuple_left_wins(t: (Buf[F32], Buf[F32], U32)) -> U32 {
 // A borrow and a Copy name beside each other, taken from the same branch.
 pub fn mixed_kinds(t: (F32, Buf[F32], F32, Buf[F32], U32)) -> F32 {
   match t {
-    (g, b, _, _, 0) | (_, _, g, b, 1) => g * F32.round_from(b.len()),
+    (g, b, _, _, 0) | (_, _, g, b, 1) => g * F32.from(b.len()),
     _ => 0.0,
   }
 }
@@ -188,7 +188,7 @@ test "a Buf of a tuple and of a struct that two branches both name" {
 }
 
 test "a borrow and a Copy name of the same branch" {
-  // (g, b, _, _, 0) | (_, _, g, b, 1): g * F32.round_from(b.len()).
+  // (g, b, _, _, 0) | (_, _, g, b, 1): g * F32.from(b.len()).
   let t0 = (2.0, Buf.zeroed(3), 5.0, Buf.zeroed(4), 0)
   assert mixed_kinds(t0) == 6.0
   let t1 = (2.0, Buf.zeroed(3), 5.0, Buf.zeroed(4), 1)

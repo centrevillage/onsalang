@@ -159,7 +159,7 @@ pub fn in_a_closure(c: Bool) -> F32 {
   apply(fn(n) {
     var x: [F32; 4] = [0.0; 4]
     var y: [F32; 4] = [0.0; 4]
-    x[0] = F32.round_from(n)
+    x[0] = F32.from(n)
     two_pl(if c { [x, y] } else { [y, y] }, inout x) //~ E0702
     x[0]
   })

@@ -72,7 +72,7 @@ impl<'a> Checker<'a> {
     /// origin (E0406 when still open at the end) and carries the requirements of
     /// its parameter (the bounds and the implicit `Dup`, E0416, S-235).
     pub(super) fn finish_instance(&mut self, def: DefId, args: Vec<TyId>, span: Span) -> R<Option<InstId>> {
-        self.instance(def, args, span, (None, None))
+        self.instance(def, args, span, None, (None, None))
     }
 
     /// [`Self::finish_instance`]; the requirements of the parameters of an
@@ -84,6 +84,7 @@ impl<'a> Checker<'a> {
         def: DefId,
         args: Vec<TyId>,
         span: Span,
+        conversion: Option<TyId>,
         (element, own): (Option<Required>, Option<String>),
     ) -> R<Option<InstId>> {
         if args.is_empty() {
@@ -91,7 +92,11 @@ impl<'a> Checker<'a> {
         }
         let generics = self.all_generics(def);
         // A method's generics start with its `impl`'s (sig.rs): those belong to the `impl`.
-        let name = format!("`{}`", self.a.def(def).name);
+        let member = self.a.def(def).name.clone();
+        let name = match conversion {
+            Some(to) => format!("`{}.{member}`", self.type_head(to)),
+            None => format!("`{member}`"),
+        };
         let (impl_count, impl_name, way) = match self.a.def(def).owner {
             Some(o) if matches!(self.a.def(o).kind, DefKind::Impl(_)) && def != o => {
                 let DefKind::Impl(i) = &self.a.def(o).kind else { unreachable!() };

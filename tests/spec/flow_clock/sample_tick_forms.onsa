@@ -31,7 +31,7 @@ pub flow as_the_output(x: F32 at sample) -> U32 at sample {
 
 pub flow in_a_let(x: F32 at sample) -> F32 at sample {
   let t = sample_tick()
-  x * F32.round_from(t)
+  x * F32.from(t)
 }
 
 pub flow with_a_value_of_sample(x: F32 at sample, n: U32 at sample) -> U32 at sample {
@@ -78,12 +78,12 @@ pub flow in_if_tilde_and_match_tilde(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow in_the_arm_of_an_if_tilde(c: Bool at sample, x: F32 at sample) -> F32 at sample {
-  if~ c { lp~(x) } else { x * F32.round_from(sample_tick()) }
+  if~ c { lp~(x) } else { x * F32.from(sample_tick()) }
 }
 
 pub flow in_a_par_and_a_par_tilde(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< 2 { x * F32.round_from(sample_tick() + i) }
-  let zs = par~ j in 0 ..< 2 { lp~(x * F32.round_from(sample_tick() + j)) }
+  let ys = par i in 0 ..< 2 { x * F32.from(sample_tick() + i) }
+  let zs = par~ j in 0 ..< 2 { lp~(x * F32.from(sample_tick() + j)) }
   ys[0] + ys[1] + zs[0] + zs[1]
 }
 
@@ -94,17 +94,17 @@ pub flow in_the_first_argument_of_a_delay(x: F32 at sample) -> U32 at sample {
 }
 
 pub flow in_an_argument_of_an_instance(x: F32 at sample) -> F32 at sample {
-  lp~(x * F32.round_from(sample_tick()))
+  lp~(x * F32.from(sample_tick()))
 }
 
 pub flow in_a_loop_through_a_caret(x: F32 at sample) -> F32 at sample {
-  let a = prev~(^a + F32.round_from(sample_tick()))
+  let a = prev~(^a + F32.from(sample_tick()))
   a
 }
 
 pub flow in_a_loop_of_two_lets(x: F32 at sample) -> F32 at sample {
   let a = prev~(^b)
-  let b = a + F32.round_from(sample_tick())
+  let b = a + F32.from(sample_tick())
   b
 }
 
@@ -115,7 +115,7 @@ pub flow straight_to_an_input_of_a_slow_tick(x: F32 at sample) -> U32 at sample 
 }
 
 pub flow with_a_value_of_a_slow_tick(lf: F32 at (sample / 4)) -> F32 at (sample / 4) {
-  lf + F32.round_from(sample_tick())
+  lf + F32.from(sample_tick())
 }
 
 pub flow straight_to_the_head_of_a_chain(x: F32 at sample) -> U32 at sample {
@@ -125,15 +125,15 @@ pub flow straight_to_the_head_of_a_chain(x: F32 at sample) -> U32 at sample {
 // ---------------------------------------------------------------- the body of a conversion flow
 
 pub flow in_a_gather_of_sample_times(x: F32 at (sample * 4)) -> F32 at sample {
-  x[3] * F32.round_from(sample_tick() % 4)
+  x[3] * F32.from(sample_tick() % 4)
 }
 
 pub flow in_a_deal_of_sample_times(x: F32 at sample) -> F32 at (sample * 2) {
-  [x, x * F32.round_from(sample_tick())]
+  [x, x * F32.from(sample_tick())]
 }
 
 pub flow in_an_output_of_sample_with_a_slow_input(lf: F32 at (sample / 4)) -> F32 at sample {
-  (lf at sample) + F32.round_from(sample_tick() % 4)
+  (lf at sample) + F32.from(sample_tick() % 4)
 }
 
 // The parent added the two below (W7-09 U4b, spec §11.4: "使う所の刻みのクロックに合わせる"): the output of a flow whose output is at `sample / 4` is used at `sample / 4`, and `at (sample / 4)`
@@ -145,5 +145,5 @@ pub flow alone_in_an_output_of_a_slow_tick(lf: F32 at (sample / 4)) -> U32 at (s
 
 pub flow alone_at_a_slow_tick(x: F32 at sample) -> F32 at sample {
   let a = sample_tick() at (sample / 4)
-  x + F32.round_from(a at sample)
+  x + F32.from(a at sample)
 }

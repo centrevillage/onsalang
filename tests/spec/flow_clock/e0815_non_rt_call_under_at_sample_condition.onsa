@@ -14,15 +14,15 @@ pub fn mk(a: I32) -> I32 {
 }
 
 pub flow if_at_sample(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if (a != 0) at sample { x * F32.round_from(mk(a)) } else { x }              //~ E0815
+  if (a != 0) at sample { x * F32.from(mk(a)) } else { x }              //~ E0815
 }
 
 pub flow if_at_block(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if (a != 0) at block { x * F32.round_from(mk(a)) } else { x }               //~ E0815
+  if (a != 0) at block { x * F32.from(mk(a)) } else { x }               //~ E0815
 }
 
 pub flow else_branch_at_sample(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if (a == 0) at sample { x } else { x * F32.round_from(mk(a)) }              //~ E0815
+  if (a == 0) at sample { x } else { x * F32.from(mk(a)) }              //~ E0815
 }
 
 pub flow right_of_and_at_sample(x: F32 at sample, a: I32 at init) -> F32 at sample {
@@ -31,14 +31,14 @@ pub flow right_of_and_at_sample(x: F32 at sample, a: I32 at init) -> F32 at samp
 
 pub flow arm_of_an_object_at_sample(x: F32 at sample, o: Option[I32] at init) -> F32 at sample {
   match (o at sample) {
-    Some(v) => x * F32.round_from(mk(v)),                                     //~ E0815
+    Some(v) => x * F32.from(mk(v)),                                     //~ E0815
     None => x,
   }
 }
 
 pub flow nested_in_an_init_condition(x: F32 at sample, a: I32 at init, b: I32 at init) -> F32 at sample {
   if b != 0 {
-    if (a != 0) at sample { x * F32.round_from(mk(a)) } else { x }            //~ E0815
+    if (a != 0) at sample { x * F32.from(mk(a)) } else { x }            //~ E0815
   } else {
     x
   }
@@ -47,12 +47,12 @@ pub flow nested_in_an_init_condition(x: F32 at sample, a: I32 at init, b: I32 at
 // ---------------------------------------------------------------- accepted: the condition is decided at init
 
 pub flow init_condition_without_at(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if a != 0 { x * F32.round_from(mk(a)) } else { x }
+  if a != 0 { x * F32.from(mk(a)) } else { x }
 }
 
 // `at init` does not make the condition slower.
 pub flow init_condition_at_init(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if (a != 0) at init { x * F32.round_from(mk(a)) } else { x }
+  if (a != 0) at init { x * F32.from(mk(a)) } else { x }
 }
 
 // The call is in the condition, which is not a position of a condition.

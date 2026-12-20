@@ -84,7 +84,7 @@ pub flow in_a_match_tilde_arm(n: U32 at block, p: F32 at block) -> F32 at sample
 }
 
 pub flow in_a_par_tilde_replica(p: F32 at block) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { mid~(p * F32.round_from(i)).down~(8192) at sample }  //~ E0808 @60
+  let ys = par~ i in 0 ..< 2 { mid~(p * F32.from(i)).down~(8192) at sample }  //~ E0808 @54
   ys[0] + ys[1]
 }
 
@@ -154,7 +154,7 @@ pub flow the_arms_of_if_tilde_and_match_tilde_exactly(c: Bool at sample, n: U32 
 }
 
 pub flow a_par_tilde_replica_exactly(p: F32 at block) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { mid~(p * F32.round_from(i)).down~(4096) at sample }
+  let ys = par~ i in 0 ..< 2 { mid~(p * F32.from(i)).down~(4096) at sample }
   ys[0] + ys[1]
 }
 

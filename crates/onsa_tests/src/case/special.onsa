@@ -240,7 +240,7 @@ flow acc(e: U32 at event) -> U32 at sample {
 
 // 1: a condition that reads the input is chosen at the declared clock
 flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+  if n != 0 { x * F32.from(100 / (n - 1)) } else { x }
 }
 
 @export
@@ -250,7 +250,7 @@ pub flow e1a(x: F32 at sample, @param(min: 0, max: 1000, default: 1) n: I32 at b
 
 @export
 pub flow e1b(x: F32 at sample, @param(min: 0, max: 1000, default: 1) n: I32 at block) -> F32 at sample {
-  if (n != 0) at sample { x * F32.round_from(100 / (n - 1)) } else { x }
+  if (n != 0) at sample { x * F32.from(100 / (n - 1)) } else { x }
 }
 
 // 2: an event value mixed with the input stays an expression of sample
@@ -504,12 +504,12 @@ test "8" {
 }
 
 flow pa(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / n)
+  x * F32.from(100 / n)
 }
 
 flow pb(x: F32 at sample, m: I32 at block) -> F32 at sample {
   let n = m at sample
-  x * F32.round_from(100 / n)
+  x * F32.from(100 / n)
 }
 
 @export
@@ -543,7 +543,7 @@ pub flow tap(x: F32 at sample, y: F32 at sample) -> F32 at sample {
 }
 
 flow mid(x: F32 at sample, y: F32 at sample) -> F32 at sample {
-  let pair = par~ i in 0 ..< 2 { tap~(x, y + F32.round_from(i)) }
+  let pair = par~ i in 0 ..< 2 { tap~(x, y + F32.from(i)) }
   pair[0] + pair[1]
 }
 

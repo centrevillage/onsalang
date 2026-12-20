@@ -11,7 +11,7 @@
 // `par` in the branches, the guards and the right sides of `&&` / `||` is in par_in_plain_branches.onsa.
 
 pub rt fn scale(x: F32, i: U32) -> F32 {
-  x * F32.round_from(i)
+  x * F32.from(i)
 }
 
 pub rt fn total(xs: [F32; 4]) -> F32 {
@@ -27,16 +27,16 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow as_the_tail(x: F32 at sample) -> [F32; 4] at sample {
-  par i in 0 ..< 4 { x * F32.round_from(i) }
+  par i in 0 ..< 4 { x * F32.from(i) }
 }
 
 pub flow as_a_let(x: F32 at sample) -> [F32; 4] at sample {
-  let ys = par i in 0 ..< 4 { x * F32.round_from(i) }
+  let ys = par i in 0 ..< 4 { x * F32.from(i) }
   ys
 }
 
 pub flow as_an_argument(x: F32 at sample) -> F32 at sample {
-  total(par i in 0 ..< 4 { x * F32.round_from(i) })
+  total(par i in 0 ..< 4 { x * F32.from(i) })
 }
 
 pub flow with_a_function_call(x: F32 at sample) -> [F32; 4] at sample {
@@ -44,43 +44,43 @@ pub flow with_a_function_call(x: F32 at sample) -> [F32; 4] at sample {
 }
 
 pub flow with_an_if(x: F32 at sample) -> [F32; 4] at sample {
-  par i in 0 ..< 4 { if x > F32.round_from(i) { 1.0 } else { 0.0 } }
+  par i in 0 ..< 4 { if x > F32.from(i) { 1.0 } else { 0.0 } }
 }
 
 pub flow with_a_constant_body_that_reads_the_index(x: F32 at sample) -> [F32; 4] at sample {
-  par i in 1 ..< 5 { F32.round_from(i) }
+  par i in 1 ..< 5 { F32.from(i) }
 }
 
 pub flow with_a_stateless_inner(x: F32 at sample) -> [F32; 3] at sample {
   par i in 0 ..< 3 {
-    pair_sum(par j in 0 ..< 2 { x * F32.round_from(i + j) })
+    pair_sum(par j in 0 ..< 2 { x * F32.from(i + j) })
   }
 }
 
 pub flow beside_a_flow_with_state(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< 4 { x * F32.round_from(i) }
+  let ys = par i in 0 ..< 4 { x * F32.from(i) }
   lp~(total(ys))
 }
 
 pub flow stateless_beside_stateful(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< 4 { x * F32.round_from(i) }
-  let zs = par~ i in 0 ..< 4 { lp~(x) * F32.round_from(i) }
+  let ys = par i in 0 ..< 4 { x * F32.from(i) }
+  let zs = par~ i in 0 ..< 4 { lp~(x) * F32.from(i) }
   total(ys) + total(zs)
 }
 
 pub flow a_stateless_inner_in_a_replication_with_state(x: F32 at sample) -> [F32; 3] at sample {
   par~ i in 0 ..< 3 {
-    lp~(x) * pair_sum(par j in 0 ..< 2 { x * F32.round_from(i + j) })
+    lp~(x) * pair_sum(par j in 0 ..< 2 { x * F32.from(i + j) })
   }
 }
 
 pub flow a_stateless_let_of_a_stateless_inner(x: F32 at sample) -> [F32; 2] at sample {
   let rows = par i in 0 ..< 2 {
-    pair_sum(par j in 0 ..< 2 { x * F32.round_from(i + j) })
+    pair_sum(par j in 0 ..< 2 { x * F32.from(i + j) })
   }
   rows
 }
 
 pub flow with_a_closed_range(x: F32 at sample) -> [F32; 4] at sample {
-  par i in 1 ..= 4 { x * F32.round_from(i) }
+  par i in 1 ..= 4 { x * F32.from(i) }
 }

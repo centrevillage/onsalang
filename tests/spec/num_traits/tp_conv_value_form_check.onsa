@@ -6,26 +6,26 @@
 // tp_conv_value_form.onsa, checked. That case runs them, which needed the call of a function value in Core (lowered by W8-09).
 
 pub fn via_binding[T: Float](k: U32) -> T {
-  let g: fn(U32) -> T = T.round_from
+  let g: fn(U32) -> T = T.from
   g.(k)
 }
 
 pub fn via_narrow[T: Int](n: I64) -> Option[T] {
-  let g: fn(I64) -> Option[T] = T.narrow_from
+  let g: fn(I64) -> Option[T] = T.narrow
   g.(n)
 }
 
 pub fn via_trunc[T: Int](y: F64) -> T {
-  let g: fn(F64) -> T = T.trunc_from
+  let g: fn(F64) -> T = T.trunc
   g.(y)
 }
 
 pub fn via_trunc_sat[T: Int](y: F32) -> T {
-  let g: fn(F32) -> T = T.trunc_sat_from
+  let g: fn(F32) -> T = T.trunc_sat
   g.(y)
 }
 
 pub fn via_other_source[T: Float](k: I32) -> T {
-  let g: fn(I32) -> T = T.round_from
+  let g: fn(I32) -> T = T.from
   g.(k)
 }

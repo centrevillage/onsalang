@@ -8,7 +8,7 @@
 // does (the same part under `if d != 0`, with no `at`, is made at `init` and panics there, hoist_cond_panic_init.onsa). `x` is the `sample` input, `d` of `init`; `d - 1` is 0 for d = 1.
 
 pub flow init_condition_at_block(x: F32 at sample, d: I32 at init) -> F32 at sample {
-  if (d != 0) at block { x * F32.round_from(100 / (d - 1)) } else { x }
+  if (d != 0) at block { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 test "an init condition made block with at: the part is made at block, so init does not panic, and a call of 0 frames does" {

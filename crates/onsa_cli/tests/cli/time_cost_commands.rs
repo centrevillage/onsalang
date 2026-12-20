@@ -172,7 +172,7 @@ fn a_flow_that_reads_no_time_has_nothing_of_the_time() {
 /// A flow that reads the time but runs no part that does not read it: the call of the part that reads none (`plain`) carries no time, the call of the reader (`tk`) does.
 #[test]
 fn a_call_of_a_flow_that_reads_no_time_carries_no_time() {
-    let flows = "flow tk() -> U32 at sample {\n  sample_tick()\n}\n\nflow plain(x: F32 at sample) -> F32 at sample {\n  x * 0.5\n}\n\npub flow mixed(x: F32 at sample) -> F32 at sample {\n  plain~(x) * F32.round_from(tk~())\n}\n";
+    let flows = "flow tk() -> U32 at sample {\n  sample_tick()\n}\n\nflow plain(x: F32 at sample) -> F32 at sample {\n  x * 0.5\n}\n\npub flow mixed(x: F32 at sample) -> F32 at sample {\n  plain~(x) * F32.from(tk~())\n}\n";
     let fns = core_fns(&core_of("time_cost_calls", flows));
     let mixed = find(&fns, "main.mixed.__tick");
     let call = |callee: &str| -> &str {

@@ -93,9 +93,9 @@ pub flow f(x: F32 at sample, a: F32 at init, b: F32 at init, n: I32 at block, i:
         ("if n != 0 { x * make(2.0) } else { x }", None),
         ("pick(name_of(i), x)", Some(Code::E0805)),
         ("(par k in 0 ..< 2 { x * make(a) })[0]", None),
-        ("(par k in 0 ..< 2 { x * make(F32.round_from(k)) })[0]", None),
+        ("(par k in 0 ..< 2 { x * make(F32.from(k)) })[0]", None),
         ("(par k in 0 ..< 2 { if n != 0 { x * make(a) } else { x } })[0]", Some(Code::E0815)),
-        ("(par k in 0 ..< 2 { if b > 0.0 { x * make(F32.round_from(k)) } else { x } })[0]", None),
+        ("(par k in 0 ..< 2 { if b > 0.0 { x * make(F32.from(k)) } else { x } })[0]", None),
     ];
     for (body, code) in cases {
         let a = crate::tests::check(&format!("{head}  {body}\n}}\n"));
@@ -155,7 +155,7 @@ pub flow f(x: F32 at sample, c: Bool at init) -> F32 at sample {
 fn a_binding_read_in_its_guard_only_is_bound_at_no_stage() {
     let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
 pub flow f(x: F32 at sample, k: U32 at block) -> F32 at sample {
-  match~ k { b if b < 2 && x > 0.0 => acc~(x), c => acc~(x + F32.round_from(c)) }
+  match~ k { b if b < 2 && x > 0.0 => acc~(x), c => acc~(x + F32.from(c)) }
 }
 ";
     let a = crate::tests::check(src);

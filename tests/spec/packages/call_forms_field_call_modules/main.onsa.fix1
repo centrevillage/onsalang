@@ -49,5 +49,5 @@ pub fn an_element_of_the_result_of_a_function_of_a_module() -> I32 {
 
 pub fn fine(s: Shaper, b: Bank, x: F32) -> F32 {
   let n = b.ops[0].(1) + util.KB.ops[1].(2) + util.mk_bank().ops[0].(3)
-  s.curve.(x) + make(1.0).curve.(x) + util.KS.curve.(x) + F32.round_from(n)
+  s.curve.(x) + make(1.0).curve.(x) + util.KS.curve.(x) + F32.from(n)
 }

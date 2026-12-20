@@ -1,8 +1,8 @@
 //! The associated constants, functions and methods of the scalar types
 //! (spec §6.6, §3.3, §3.4, §6.3): std defines the builtin types, so it
 //! declares their members, those of the spec's lists and no other. The
-//! associated functions `round_from`, `trunc_from`, `trunc_sat_from` and
-//! `narrow_from` convert to their `Self`, only between the types `as` does
+//! associated functions `from`, `trunc`, `trunc_sat` and
+//! `narrow` convert to their `Self`, only between the types `as` does
 //! not, or from a type parameter (§3.3); `abs`, `min`, `sqrt` and the like
 //! are the functions of `std.math`, not methods (§3.4).
 //!
@@ -10,7 +10,7 @@
 //! declaration returns no `Option` (D-07), so their primitives return
 //! whether the result is defined, and the result when it is.
 
-/// Whether `x` is a value of `B`, and that value (§3.3). For `narrow_from`.
+/// Whether `x` is a value of `B`, and that value (§3.3). For `narrow`.
 target rt fn narrow_parts[A: Int, B: Int](x: A) -> (Bool, B)
 /// Whether `a + b` is a value of `T` (no overflow, §3.4), and the sum.
 target rt fn add_parts[T: Int](a: T, b: T) -> (Bool, T)
@@ -43,9 +43,9 @@ impl I8 {
   pub const BITS: U32 = 8
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -71,9 +71,9 @@ impl I16 {
   pub const BITS: U32 = 16
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -99,9 +99,9 @@ impl I32 {
   pub const BITS: U32 = 32
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -127,9 +127,9 @@ impl I64 {
   pub const BITS: U32 = 64
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -155,9 +155,9 @@ impl U8 {
   pub const BITS: U32 = 8
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -182,9 +182,9 @@ impl U16 {
   pub const BITS: U32 = 16
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -209,9 +209,9 @@ impl U32 {
   pub const BITS: U32 = 32
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -236,9 +236,9 @@ impl U64 {
   pub const BITS: U32 = 64
   pub target rt fn div_euclid(self, other: Self) -> Self
   pub target rt fn rem_euclid(self, other: Self) -> Self
-  pub rt fn narrow_from[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
-  pub target rt fn trunc_from[S: Float](x: S) -> Self
-  pub target rt fn trunc_sat_from[S: Float](x: S) -> Self
+  pub rt fn narrow[S: Int](x: S) -> Option[Self] { some_if(narrow_parts(x)) }
+  pub target rt fn trunc[S: Float](x: S) -> Self
+  pub target rt fn trunc_sat[S: Float](x: S) -> Self
   pub rt fn checked_add(self, other: Self) -> Option[Self] { some_if(add_parts(self, other)) }
   pub rt fn checked_sub(self, other: Self) -> Option[Self] { some_if(sub_parts(self, other)) }
   pub rt fn checked_mul(self, other: Self) -> Option[Self] { some_if(mul_parts(self, other)) }
@@ -267,7 +267,7 @@ impl F32 {
   pub const NAN: F32 = 0.0 / 0.0
   /// The float of the bits `u` (§3.3), the inverse of `to_bits()`.
   pub target rt fn from_bits(u: U32) -> F32
-  pub target rt fn round_from[S: AnyNum](x: S) -> Self
+  pub target rt fn from[S: AnyNum](x: S) -> Self
   pub target rt fn to_bits(self) -> U32
 }
 
@@ -283,7 +283,7 @@ impl F64 {
   pub const NAN: F64 = 0.0 / 0.0
   /// The float of the bits `u` (§3.3), the inverse of `to_bits()`.
   pub target rt fn from_bits(u: U64) -> F64
-  pub target rt fn round_from[S: AnyNum](x: S) -> Self
+  pub target rt fn from[S: AnyNum](x: S) -> Self
   pub target rt fn to_bits(self) -> U64
 }
 

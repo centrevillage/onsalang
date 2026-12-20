@@ -17,7 +17,7 @@ pub struct Wrap {
 
 pub rt fn pick2(o: Option[Wrap], x: F32) -> F32 {
   match o {
-    Some(w) => x * F32.round_from(w.a),
+    Some(w) => x * F32.from(w.a),
     None => x,
   }
 }
@@ -26,41 +26,41 @@ const ON: I32 = 1
 const OFF: I32 = 0
 
 pub flow guard_block(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 { x * F32.round_from(100 / d) } else { x }
+  if d != 0 { x * F32.from(100 / d) } else { x }
 }
 
 pub flow else_branch(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d == 0 { x } else { x * F32.round_from(100 / d) }
+  if d == 0 { x } else { x * F32.from(100 / d) }
 }
 
 pub flow else_if(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  if d == 0 { x } else if e != 0 { x * F32.round_from(100 / e) } else { x + 1.0 }
+  if d == 0 { x } else if e != 0 { x * F32.from(100 / e) } else { x + 1.0 }
 }
 
 pub flow and_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 && F32.round_from(100 / d) > x { 1.0 } else { 0.0 }
+  if d != 0 && F32.from(100 / d) > x { 1.0 } else { 0.0 }
 }
 
 pub flow or_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d == 0 || F32.round_from(100 / d) > x { 1.0 } else { 0.0 }
+  if d == 0 || F32.from(100 / d) > x { 1.0 } else { 0.0 }
 }
 
 pub flow init_guards_a_block_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
-  if a != 0 { x * F32.round_from(100 / d) } else { x }
+  if a != 0 { x * F32.from(100 / d) } else { x }
 }
 
 pub flow block_guards_an_init_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
-  if d != 0 { x * F32.round_from(100 / a) } else { x }
+  if d != 0 { x * F32.from(100 / a) } else { x }
 }
 
 pub flow init_guards_an_init_part(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if a != 0 { x * F32.round_from(100 / a) } else { x }
+  if a != 0 { x * F32.from(100 / a) } else { x }
 }
 
 // The condition `100 / a > d` of the inner `if` is a part of `block` in the branch of the outer one, guarded by `a != 0` of `init`.
 pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
   if a != 0 {
-    if F32.round_from(100 / a) > F32.round_from(d) { x * F32.round_from(100 / d) } else { x }
+    if F32.from(100 / a) > F32.from(d) { x * F32.from(100 / d) } else { x }
   } else {
     x
   }
@@ -75,22 +75,22 @@ pub flow match_binding(x: F32 at sample, o: Option[F32] at block, k: F32 at bloc
 
 pub flow match_division(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
   match o {
-    Some(v) => x * F32.round_from(100 / v),
+    Some(v) => x * F32.from(100 / v),
     None => x,
   }
 }
 
 // S-1166, S-1196 (§11.3): `at sample` makes the clock of the condition `sample`, so the condition is decided at `sample` ("条件が決まる段は、その条件を評価する段と、条件の式のクロック（`at` で付けたクロックを含む）の段のうち速い方") and the branch is evaluated where it is reached: the value is the same (hoist_cond_at_stage.onsa has the panics and the other forms).
 pub flow at_in_the_condition(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if (d != 0) at sample { x * F32.round_from(100 / d) } else { x }
+  if (d != 0) at sample { x * F32.from(100 / d) } else { x }
 }
 
 pub flow constant_condition_on(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if ON != 0 { x * F32.round_from(100 / d) } else { x }
+  if ON != 0 { x * F32.from(100 / d) } else { x }
 }
 
 pub flow constant_condition_off(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if OFF != 0 { x * F32.round_from(100 / d) } else { x }
+  if OFF != 0 { x * F32.from(100 / d) } else { x }
 }
 
 // An `Option` of a struct of Copy elements is Copy (§4.6: the kind is decided by the structure), so the `if` is a part of `block` as a whole: it is made at `block` with its condition, and `100 / d` is made only where `d > 3` holds.
@@ -99,8 +99,8 @@ pub flow copy_struct_if(x: F32 at sample, d: I32 at block) -> F32 at sample {
 }
 
 pub flow two_guarded_lets(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  let u = if d != 0 { x * F32.round_from(100 / d) } else { x }
-  let v = if e != 0 { u * F32.round_from(100 / e) } else { u }
+  let u = if d != 0 { x * F32.from(100 / d) } else { x }
+  let v = if e != 0 { u * F32.from(100 / e) } else { u }
   v
 }
 

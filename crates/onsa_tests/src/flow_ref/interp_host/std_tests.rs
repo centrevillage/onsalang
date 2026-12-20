@@ -29,14 +29,14 @@ const FL: F32 = floor(2.75)
 const FL_NEG: F32 = floor(NEG)
 const FL_D: F64 = floor(2.5)
 const FL_AGAIN: F32 = floor(1.5)
-const ROUND_BIG: F32 = F32.round_from(16777217)
-const ROUND_D: F32 = F32.round_from(D)
-const TRUNC: I32 = I32.trunc_from(X275)
-const TRUNC_NEG: I32 = I32.trunc_from(NX275)
-const TRUNC_NAN: I32 = I32.trunc_from(NAN)
-const TRUNC_BIG: I32 = I32.trunc_from(BIGF)
-const SAT_BIG: I32 = I32.trunc_sat_from(BIGF)
-const SAT_NAN: I32 = I32.trunc_sat_from(NAN)
+const ROUND_BIG: F32 = F32.from(16777217)
+const ROUND_D: F32 = F32.from(D)
+const TRUNC: I32 = I32.trunc(X275)
+const TRUNC_NEG: I32 = I32.trunc(NX275)
+const TRUNC_NAN: I32 = I32.trunc(NAN)
+const TRUNC_BIG: I32 = I32.trunc(BIGF)
+const SAT_BIG: I32 = I32.trunc_sat(BIGF)
+const SAT_NAN: I32 = I32.trunc_sat(NAN)
 const BITS_ONE: U32 = ONE.to_bits()
 const BITS_NZ: U32 = NZ.to_bits()
 const SUM_F: F32 = sum([1.0, 2.0, 3.0, 4.0])
@@ -90,11 +90,11 @@ fn a_target_function_of_a_module_gives_its_value() {
 
 #[test]
 fn the_members_of_a_type_and_the_methods_are_called() {
-    // `round_from` rounds to the nearest, a tie to the even (§3.3): 16777217 is between 16777216 and 16777218, and the
+    // `from` rounds to the nearest, a tie to the even (§3.3): 16777217 is between 16777216 and 16777218, and the
     // even one of the two is 16777216. 0.1 of an F64 is the F32 that is nearest to it, as the literal 0.1 of an F32 is.
     assert!(is(&one("ROUND_BIG"), &Value::F32(16777216.0)));
     assert!(is(&one("ROUND_D"), &Value::F32(0.1)));
-    // `trunc_from` cuts toward zero (§3.3): 2.75 -> 2, -2.75 -> -2; `trunc_sat_from` saturates and has 0 for a NaN.
+    // `trunc` cuts toward zero (§3.3): 2.75 -> 2, -2.75 -> -2; `trunc_sat` saturates and has 0 for a NaN.
     assert!(is(&one("TRUNC"), &i32v(2)));
     assert!(is(&one("TRUNC_NEG"), &i32v(-2)));
     assert!(is(&one("SAT_BIG"), &i32v(i32::MAX as i128)));
@@ -118,7 +118,7 @@ fn a_method_of_the_std_whose_body_calls_a_private_target_function_is_called_whol
 
 #[test]
 fn a_conversion_that_panics_is_a_host_panic() {
-    // §3.3: `trunc_from` panics on a NaN and on a value the type does not hold (3.0e10 is above I32::MAX).
+    // §3.3: `trunc` panics on a NaN and on a value the type does not hold (3.0e10 is above I32::MAX).
     assert!(host_panic(&one("TRUNC_NAN")));
     assert!(host_panic(&one("TRUNC_BIG")));
 }

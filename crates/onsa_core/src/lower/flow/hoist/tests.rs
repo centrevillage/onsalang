@@ -70,9 +70,9 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
 fn a_guarded_field_is_written_under_its_condition() {
     let src =
         "pub flow f(x: F32 at sample, n: I32 at block, o: Option[F32] at block, k: F32 at block) -> F32 at sample {
-  let p = if n != 0 { x * F32.round_from(100 / n) } else { x }
-  let q = n > 2 && x > F32.round_from(10 / n)
-  let r = n < 2 || x > F32.round_from(20 / n)
+  let p = if n != 0 { x * F32.from(100 / n) } else { x }
+  let q = n > 2 && x > F32.from(10 / n)
+  let r = n < 2 || x > F32.from(20 / n)
   let m = match o { Some(v) => v * k + x, None => x }
   let t = if n == 0 { panic(\"bad n\") } else { x }
   p + m + t + (if q || r { 1.0 } else { 0.0 })
@@ -104,8 +104,8 @@ fn the_fields_of_the_body_of_a_par_are_written_and_read_in_each_replica() {
     let src = "pub fn make(v: F32) -> F32 { v * 2.0 }
 pub rt fn pair(xs: [F32; 2]) -> F32 { xs[0] + xs[1] }
 pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
-  let a = par i in 0 ..< 2 { pair(par j in 0 ..< 2 { x * make(F32.round_from(i + j)) }) }
-  let b = par i in 0 ..< 2 { x * (level * F32.round_from(i)) }
+  let a = par i in 0 ..< 2 { pair(par j in 0 ..< 2 { x * make(F32.from(i + j)) }) }
+  let b = par i in 0 ..< 2 { x * (level * F32.from(i)) }
   a[0] + b[1]
 }";
     let d = crate::dump::dump(&crate::tests::core(src));
@@ -141,7 +141,7 @@ pub flow f(x: F32 at sample, o: Option[I32] at block, n: I32 at block) -> F32 at
   match~ o {
     Some(_) if n > 7 => acc~(x),
     Some(v) if v > 100 / n => acc~(x),
-    Some(_) => acc~(x) * F32.round_from(200 / n),
+    Some(_) => acc~(x) * F32.from(200 / n),
     None => x,
   }
 }";

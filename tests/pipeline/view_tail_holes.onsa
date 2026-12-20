@@ -131,11 +131,11 @@ pub fn planes(xs: [Span[F32]; 2], c: U32, j: U32) -> F32 {
 }
 
 pub fn gen(i: U32) -> F32 {
-  F32.round_from(i) * 10.0 + 1.0
+  F32.from(i) * 10.0 + 1.0
 }
 
 pub fn gen2(i: U32) -> F32 {
-  F32.round_from(i) * 2.0 + 5.0
+  F32.from(i) * 2.0 + 5.0
 }
 
 fn chans(k: F32) -> [F32; 4] {

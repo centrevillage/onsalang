@@ -21,13 +21,13 @@ pub flow in_match(n: U32 at block, p: F32 at block) -> F32 at sample {
 }
 
 pub flow in_par(p: F32 at block) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { prev~((p * F32.round_from(i + 1)) at (sample / 4)) }
+  let ys = par~ i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 4)) }
   (ys[0] at sample) + (ys[1] at sample) * 10.0
 }
 
 pub flow par_in_an_arm(c: Bool at block, p: F32 at block) -> F32 at sample {
   let y = if~ c {
-    (par~ i in 0 ..< 2 { prev~((p * F32.round_from(i + 1)) at (sample / 4)) })[1]
+    (par~ i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 4)) })[1]
   } else {
     prev~((p * 100.0) at (sample / 4))
   }

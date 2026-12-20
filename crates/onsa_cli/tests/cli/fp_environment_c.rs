@@ -23,7 +23,7 @@ pub rt fn twice(x: F32) -> F32 { x * 2.0 }
 @export
 pub flow bangi(x: F32 at sample, n: U32 at init) -> F32 at sample {
   let k = 10 / n
-  x * F32.round_from(k)
+  x * F32.from(k)
 }
 
 @export
@@ -44,8 +44,8 @@ pub flow bang(x: F32 at sample) -> F32 at sample { boomf(x) }
 @export
 pub rt fn boomf(x: F32) -> F32 {
   let y = x / 3.0
-  let n = U32.trunc_from(x)
-  y + F32.round_from(n)
+  let n = U32.trunc(x)
+  y + F32.from(n)
 }
 ";
 

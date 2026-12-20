@@ -340,7 +340,7 @@ fn vdelay_read(
         },
     );
     let dc = let_(cx, "dc", dc);
-    // k = U32.trunc_from(dc)
+    // k = U32.trunc(dc)
     let k = Expr::new(
         Types::U32,
         span,
@@ -350,7 +350,7 @@ fn vdelay_read(
         },
     );
     let k = let_(cx, "k", k);
-    // f = dc - T.round_from(k)
+    // f = dc - T.from(k)
     let kf = Expr::new(
         t,
         span,

@@ -27,7 +27,7 @@ flow gate_in(m: U32 at event) -> U32 at sample {
 }
 
 flow with_params(p: F32 at block, m: U32 at event) -> F32 at sample {
-  p * F32.round_from(m)
+  p * F32.from(m)
 }
 
 flow with_config(c: U32 at init, m: U32 at event) -> U32 at sample {
@@ -75,7 +75,7 @@ flow counter(x: F32 at sample) -> U32 at sample {
 
 flow gain_of_count(x: F32 at sample) -> F32 at sample {
   let n = acc~(det~(x))
-  x * F32.round_from(n)
+  x * F32.from(n)
 }
 
 fn run_counter(inout st: counter.State, xs: Span[F32], inout ys: Span[U32]) {
@@ -103,5 +103,5 @@ pub flow exported_counter(x: F32 at sample) -> U32 at sample {
 @export
 pub flow exported_gain_of_count(x: F32 at sample) -> F32 at sample {
   let n = acc~(det~(x))
-  x * F32.round_from(n)
+  x * F32.from(n)
 }

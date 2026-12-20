@@ -43,7 +43,7 @@ fn nested_in_a_visible_field(f: Frame) -> F32 {
 
 fn nested_and_a_field_beside(f: Frame) -> F32 {
   let Frame { ring: Ring { data: d, _ }, id: i } = f
-  d[2] + F32.round_from(i)
+  d[2] + F32.from(i)
 }
 
 fn nested_with_nothing_written(f: Frame) -> U32 {
@@ -66,7 +66,7 @@ fn in_some(o: Option[Ring]) -> F32 {
 
 fn in_a_tuple(t: (Ring, U32)) -> F32 {
   let (Ring { data: d, _ }, n) = t
-  d[0] + F32.round_from(n)
+  d[0] + F32.from(n)
 }
 
 fn in_a_match_arm(r: Ring) -> F32 {

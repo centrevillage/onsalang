@@ -1,0 +1,142 @@
+// onsa.toml
+// [test]
+// spec = ["§3.3", "§3.4", "§4.5", "§4.7", "§6.1", "§6.3", "§18.1"]
+
+// S-1438, the forms whose code is fixed by the text and whose candidates are not (so `fixes` is not written):
+// - the source bound (§3.3: `from` takes an `AnyNum`, `narrow` an `Int`, `trunc` and `trunc_sat` a `Float`; "境界に反する
+//   変換元は E0416"). A pair that `as` cannot write is judged by the bound: `I32.trunc(n)` (`n: I64`) is E0416, and so
+//   is a source that is not a number (`F32.from(b)` of a `Bool`) and a type parameter whose bound is not the one that
+//   the function needs.
+// - the function of an integer type taken as a value (§3.3: the value form is judged like the call; an integer type has
+//   no `from`, so E0413 at the place where it is taken).
+// - an integer literal as the source of an integer type's `from` (E0413: the type has no `from`).
+// - the methods `narrow()`, `trunc_sat()` and `from(x)` of a number (§3.4: the methods of the numbers are the closed list,
+//   and any other name is E0413). The calls to the conversions with a type parameter that are fine are the last functions.
+// One error in each function (P-01).
+
+use std.array
+
+pub fn trunc_of_a_narrowing_source(n: I64) -> I32 {
+  I32.trunc(n)                                      //~ E0416
+}
+
+pub fn trunc_sat_of_a_narrowing_source(n: I64) -> I32 {
+  I32.trunc_sat(n)                                  //~ E0416
+}
+
+pub fn trunc_of_an_unsigned_source(n: U64) -> U32 {
+  U32.trunc(n)                                      //~ E0416
+}
+
+pub fn narrow_of_a_float(x: F32) -> Option[U8] {
+  U8.narrow(x)                                      //~ E0416
+}
+
+pub fn from_of_a_bool(b: Bool) -> F32 {
+  F32.from(b)                                       //~ E0416
+}
+
+pub fn from_of_a_tuple(p: (I32, I32)) -> F64 {
+  F64.from(p)                                       //~ E0416
+}
+
+pub fn trunc_of_an_integer_parameter[T: Int](x: T) -> U32 {
+  U32.trunc(x)                                      //~ E0416
+}
+
+pub fn narrow_of_a_float_parameter[T: Float](x: T) -> Option[I8] {
+  I8.narrow(x)                                      //~ E0416
+}
+
+pub fn from_of_a_parameter_without_a_bound[T](x: T) -> F32 {
+  F32.from(x)                                       //~ E0416
+}
+
+pub fn value_with_a_type(n: I32) -> I64 {
+  let g: fn(I32) -> I64 = I64.from                  //~ E0413
+  g.(n)
+}
+
+pub fn value_called_later(n: I32) -> I64 {
+  let g = I64.from                                  //~ E0413
+  g.(n)
+}
+
+pub fn value_given_to_from_fn() -> [I64; 4] {
+  array.from_fn(I64.from)                           //~ E0413
+}
+
+pub fn value_of_a_float_source(y: F32) -> I32 {
+  let g: fn(F32) -> I32 = I32.from                  //~ E0413
+  g.(y)
+}
+
+pub fn value_of_a_narrowing_source(n: I64) -> I8 {
+  let g: fn(I64) -> I8 = I8.from                    //~ E0413
+  g.(n)
+}
+
+pub fn a_literal() -> I64 {
+  I64.from(1)                                       //~ E0413
+}
+
+pub fn a_literal_to_a_narrower_type() -> U8 {
+  U8.from(1)                                        //~ E0413
+}
+
+pub fn a_held_literal() -> I64 {
+  let k = 1
+  I64.from(k)                                       //~ E0413
+}
+
+pub fn narrow_method_of_an_integer(n: I64) -> Option[I32] {
+  n.narrow()                                        //~ E0413
+}
+
+pub fn narrow_method_of_a_float(x: F32) -> Option[I32] {
+  x.narrow()                                        //~ E0413
+}
+
+pub fn trunc_sat_method_of_a_float(x: F32) -> I32 {
+  x.trunc_sat()                                     //~ E0413
+}
+
+pub fn from_method_of_a_float(x: F32, y: F64) -> F32 {
+  x.from(y)                                         //~ E0413
+}
+
+pub fn from_float_parameter[T: Float](k: U32) -> T {
+  T.from(k)
+}
+
+pub fn from_between_float_parameters[T: Float, U: Float](x: U) -> T {
+  T.from(x)
+}
+
+pub fn trunc_of_a_float_parameter[T: Float](x: T) -> U32 {
+  U32.trunc(x)
+}
+
+pub fn trunc_sat_of_a_float_parameter[T: Float](x: T) -> I8 {
+  I8.trunc_sat(x)
+}
+
+pub fn trunc_into_an_integer_parameter[T: Int](x: F32) -> T {
+  T.trunc(x)
+}
+
+pub fn trunc_sat_into_an_integer_parameter[T: Int](x: F64) -> T {
+  T.trunc_sat(x)
+}
+
+pub fn narrow_into_an_integer_parameter[T: Int](n: I64) -> Option[T] {
+  T.narrow(n)
+}
+
+pub fn narrow_of_an_integer_parameter[T: Int](x: T) -> Option[I8] {
+  I8.narrow(x)
+}
+
+pub fn from_integers_into_a_float_parameter[T: Float](n: I64, k: U8) -> T {
+  T.from(n) + T.from(k)
+}

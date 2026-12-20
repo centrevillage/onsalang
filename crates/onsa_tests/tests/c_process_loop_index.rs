@@ -41,19 +41,19 @@ pub rt fn pick(xs: [F32; 4], i: U32) -> F32 {
 @export
 pub flow mono(x: F32 at sample) -> F32 at sample {
   let a = [x, x * 2.0, x * 3.0, x * 4.0]
-  a[U32.trunc_sat_from(x)] + pick(a, U32.trunc_sat_from(prev~(x)))
+  a[U32.trunc_sat(x)] + pick(a, U32.trunc_sat(prev~(x)))
 }
 
 @export
 pub flow planar(x: [F32; 2] at sample) -> [F32; 2] at sample {
   let a = [x[0], x[1], x[0] + x[1], x[0] - x[1]]
-  [a[U32.trunc_sat_from(x[0])] + prev~(x[1]), pick(a, U32.trunc_sat_from(x[1])) + x[0]]
+  [a[U32.trunc_sat(x[0])] + prev~(x[1]), pick(a, U32.trunc_sat(x[1])) + x[0]]
 }
 
 @export
 pub flow duo(a: F32 at sample, b: F32 at sample) -> Pair at sample {
   let t = [a, b, a + b, a - b]
-  Pair { l: t[U32.trunc_sat_from(a)] + prev~(b), r: pick(t, U32.trunc_sat_from(b)) }
+  Pair { l: t[U32.trunc_sat(a)] + prev~(b), r: pick(t, U32.trunc_sat(b)) }
 }
 ";
 

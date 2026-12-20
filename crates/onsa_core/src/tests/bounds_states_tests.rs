@@ -38,7 +38,7 @@ fn counter(of: &str) -> String {
         "const TAB: [F32; 8] = [0.0; 8]\npub flow f(x: F32 at sample, n: {of} at sample) -> F32 at sample {{\n  \
          let p: {of} = (prev~(^p) +% 1) % 8\n  TAB[prev~(p){cast}] * x + {n}\n}}\n",
         cast = if of == "U32" { "" } else { " as U32" },
-        n = if of == "U32" { "F32.round_from(n)" } else { "(n as F32)" }
+        n = if of == "U32" { "F32.from(n)" } else { "(n as F32)" }
     )
 }
 

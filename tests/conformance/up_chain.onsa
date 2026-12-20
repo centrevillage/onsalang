@@ -81,6 +81,6 @@ pub flow in_if(@param(min: 0, max: 1, default: 1) k: U32 at block, @param(min: 0
 
 @export
 pub flow in_par(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.round_from(i + 1)).up~(2)) }
+  let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
   ys[0] + ys[1] * 1000.0
 }

@@ -242,7 +242,7 @@ pub flow unused_name_of_a_choice_pattern(x: F32 at sample) -> F32 at sample {
 pub flow unused_let_whose_arm_binding_is_read(x: F32 at sample, n: I32 at sample) -> F32 at sample {
   let k = match n { //~ E0309 @7
     0 => 1.0,
-    m => F32.round_from(m),
+    m => F32.from(m),
   }
   x
 }

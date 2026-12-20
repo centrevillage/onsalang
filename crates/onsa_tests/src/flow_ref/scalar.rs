@@ -6,7 +6,7 @@
 //!
 //! The checked methods (`checked_add`, ...) are these operators with the panic
 //! turned into `None`; the conversions with a panic or an `Option`
-//! (`trunc_from`, `narrow_from`, ...) and `std.math` are left to the host of the
+//! (`trunc`, `narrow`, ...) and `std.math` are left to the host of the
 //! evaluator's functions.
 
 use std::cmp::Ordering;

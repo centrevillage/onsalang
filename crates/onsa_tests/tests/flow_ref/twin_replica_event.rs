@@ -18,7 +18,7 @@ flow cn(e: F32 at event) -> F32 at sample {
   let n = prev~(^n) + e
   n
 }
-flow lane(x: F32 at sample, i: U32 at init) -> F32 at sample { cn~(g~(x * F32.round_from(i + 1))) }
+flow lane(x: F32 at sample, i: U32 at init) -> F32 at sample { cn~(g~(x * F32.from(i + 1))) }
 ";
 
 /// A form: `fa` (the `let`s and the output) and `fb`, the other way of writing it. `{T}` is a number to compare with.
@@ -32,18 +32,18 @@ const A: &[&str] = &["let a = g~(x)"];
 
 #[rustfmt::skip]
 const FORMS: &[Form] = &[
-    Form { tag: "wrap_the_body", fa: (&[], "sum2(par~ i in 0 ..< 2 { cn~(g~(x * F32.round_from(i + 1))) })"), fb: (&[], "sum2(par~ i in 0 ..< 2 { lane~(x, i) })") },
-    Form { tag: "write_out_the_replicas", fa: (&[], "sum2(par~ i in 0 ..< 2 { cn~(g~(x * F32.round_from(i + 1))) })"),
+    Form { tag: "wrap_the_body", fa: (&[], "sum2(par~ i in 0 ..< 2 { cn~(g~(x * F32.from(i + 1))) })"), fb: (&[], "sum2(par~ i in 0 ..< 2 { lane~(x, i) })") },
+    Form { tag: "write_out_the_replicas", fa: (&[], "sum2(par~ i in 0 ..< 2 { cn~(g~(x * F32.from(i + 1))) })"),
         fb: (&["let a = cn~(g~(x))", "let b = cn~(g~(x * 2.0))"], "a + b") },
     Form { tag: "the_arm_in_a_let", fa: (&[], "if~ x > {T} { cn~(g~(x)) } else { cn~(g~(x * 2.0)) }"),
         fb: (&["let a = cn~(g~(x))", "let b = cn~(g~(x * 2.0))"], "if x > {T} { a } else { b }") },
     Form { tag: "the_condition_in_a_let", fa: (&[], "if~ x > {T} { cn~(g~(x)) } else { x }"), fb: (&["let c = x > {T}"], "if~ c { cn~(g~(x)) } else { x }") },
-    Form { tag: "the_event_of_a_replica_at_sample", fa: (&[], "sum2(par~ i in 0 ..< 2 { g~(x * F32.round_from(i + 1)) at sample })"),
+    Form { tag: "the_event_of_a_replica_at_sample", fa: (&[], "sum2(par~ i in 0 ..< 2 { g~(x * F32.from(i + 1)) at sample })"),
         fb: (&["let a = g~(x) at sample", "let b = g~(x * 2.0) at sample"], "a + b") },
-    Form { tag: "the_part_of_a_par_in_lets", fa: (A, "let s = par i in 0 ..< 2 { x + ((a * F32.round_from(i + 1)) at sample) }\n  s[0] + s[1]"),
+    Form { tag: "the_part_of_a_par_in_lets", fa: (A, "let s = par i in 0 ..< 2 { x + ((a * F32.from(i + 1)) at sample) }\n  s[0] + s[1]"),
         fb: (&["let a = g~(x)", "let p = a * 1.0", "let q = a * 2.0"], "(x + (p at sample)) + (x + (q at sample))") },
-    Form { tag: "the_part_of_a_delayed_event_saved_where_written", fa: (&["let e = prev~(^d)", "let q = prev~((par i in 0 ..< 2 { x + ((e + F32.round_from(i)) at sample) })[1])", "let d = g~(x)"], "q"),
-        fb: (&["let e = prev~(^d)", "let t = par i in 0 ..< 2 { x + ((e + F32.round_from(i)) at sample) }", "let q = prev~(t[1])", "let d = g~(x)"], "q") },
+    Form { tag: "the_part_of_a_delayed_event_saved_where_written", fa: (&["let e = prev~(^d)", "let q = prev~((par i in 0 ..< 2 { x + ((e + F32.from(i)) at sample) })[1])", "let d = g~(x)"], "q"),
+        fb: (&["let e = prev~(^d)", "let t = par i in 0 ..< 2 { x + ((e + F32.from(i)) at sample) }", "let q = prev~(t[1])", "let d = g~(x)"], "q") },
 ];
 
 /// The tags of the forms.

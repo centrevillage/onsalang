@@ -149,7 +149,7 @@ fn the_candidates_of_the_forms_in_parentheses() {
         form("pub fn t() -> E", "(E.B).(1)", "E0020", &["E.B(1)"]),
         form("pub fn t() -> U8", "(idf::[U8]).(1)", "E0020", &["idf::[U8](1)"]),
         form("pub fn t() -> Option[I32]", "(Some).(1)", "E0020", &["Some(1)"]),
-        form("pub fn t(y: F32) -> F64", "(F64.round_from).(y)", "E0020", &["F64.round_from(y)"]),
+        form("pub fn t(y: F32) -> F64", "(F64.from).(y)", "E0020", &["F64.from(y)"]),
         form(FLOW, "(g).(x)", "E0806", &["g(x)"]),
         // The type arguments of another language after a name in a pair: `::` before the `[`, and the pair is
         // taken out because `(Wrap)::[U8]` is an error of the syntax stage.

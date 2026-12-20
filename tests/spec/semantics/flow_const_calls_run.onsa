@@ -36,7 +36,7 @@ fn gate_boom() -> Bool { panic("gate") }
 fn dive(n: U32) -> U32 { if n == 0 { 0 } else { 1 + dive(n - 1) } }
 fn same(o: Buf[F32], xs: [F32; 3]) -> Bool { o[0] == xs[0] && o[1] == xs[1] && o[2] == xs[2] }
 fn ramp_sum() -> F32 {
-  let r: [F32; 4] = array.from_fn(fn(i) { F32.round_from(i) * 0.5 })
+  let r: [F32; 4] = array.from_fn(fn(i) { F32.from(i) * 0.5 })
   r[0] + r[1] + r[2] + r[3]
 }
 fn spin(n: U32) -> U32 {
@@ -54,7 +54,7 @@ pub flow nested_destructured(x: F32 at sample) -> F32 at sample {
 pub flow methods_generic_from_fn(x: F32 at sample) -> F32 at sample {
   let p = Pt.new(3.0, 1.0)
   let n: U32 = add2(3, 4)
-  x * p.sum() + p.diff() + add2(1.0, 2.0) + F32.round_from(n) + ramp_sum()
+  x * p.sum() + p.diff() + add2(1.0, 2.0) + F32.from(n) + ramp_sum()
 }
 pub flow std_calls(x: F32 at sample) -> F32 at sample { x * exp(1.0) + sin(0.5) }
 pub flow table_read_by_a_flow(x: F32 at sample) -> F32 at sample { x * table()[2] }
@@ -96,9 +96,9 @@ pub flow untaken_by_constants(x: F32 at sample) -> F32 at sample {
 }
 // What is not taken is not evaluated: not even 1,100,000 iterations (more than the 1,048,576 steps of an entry, §12.5).
 pub flow huge_not_taken(x: F32 at sample) -> F32 at sample {
-  let a = if OFF { x + F32.round_from(spin(1100000)) } else { x }
+  let a = if OFF { x + F32.from(spin(1100000)) } else { x }
   let b = if OFF && spin(1100000) > 0 { 1.0 } else { 0.0 }
-  let c = match MODE { 1 => x + F32.round_from(spin(1100000)), _ => x }
+  let c = match MODE { 1 => x + F32.from(spin(1100000)), _ => x }
   a + b + c
 }
 test "conditions of constants: 3x + 2 + 2 * the delay of x, and 2x" {
@@ -122,7 +122,7 @@ pub flow runtime_panics(x: F32 at sample, n: U32 at block) -> F32 at sample {
   let a = if n == 1 { x * boom() } else { x }
   let b = if n == 2 && gate_boom() { 1.0 } else { 0.0 }
   let c = match n { 3 => x * boom(), _ => x }
-  let d = if n == 4 { x * F32.round_from(dive(300)) } else { x }
+  let d = if n == 4 { x * F32.from(dive(300)) } else { x }
   let e = if~ n == 0 { prev~(x) } else if n == 5 && gate_boom() { prev~(x) + 1.0 } else { prev~(x) + 2.0 }
   let f = match~ n { 6 if gate_boom() => prev~(x) + 3.0, _ => prev~(x) + 4.0 }
   a + b + c + d + e + f

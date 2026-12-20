@@ -22,7 +22,7 @@ pub struct Wrap {
 }
 
 pub rt fn pick(w: Wrap, x: F32) -> F32 {
-  x * F32.round_from(w.a + w.b)
+  x * F32.from(w.a + w.b)
 }
 
 // A call of an `rt fn` of a `block` input in a `sample` expression.

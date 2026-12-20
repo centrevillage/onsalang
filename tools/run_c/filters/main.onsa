@@ -22,7 +22,7 @@ rt fn lowpass(fc: F32, q: F32, rate: F32) -> Coef {
 rt fn coefs(fc: F32, q: F32, rate: F32) -> [Coef; N] {
   var cs: [Coef; N] = [lowpass(fc, q, rate); N]
   for i in 0 ..< N {
-    cs[i] = lowpass(fc * (1.0 + (0.5 * F32.round_from(i))), q, rate)
+    cs[i] = lowpass(fc * (1.0 + (0.5 * F32.from(i))), q, rate)
   }
   cs
 }

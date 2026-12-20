@@ -82,15 +82,15 @@ rt fn f32_invalid(x: F32) -> F32 {
 /// The bits `u` read as `int32_t` (the cast `(int32_t)u` of musl).
 rt fn f32_signed(u: U32) -> I32 {
   if u < 0x80000000 {
-    I32.narrow_from(u).unwrap()
+    I32.narrow(u).unwrap()
   } else {
-    I32.narrow_from((u as I64) - 0x100000000).unwrap()
+    I32.narrow((u as I64) - 0x100000000).unwrap()
   }
 }
 
 /// `T[ki % N]`: the entry of the 2^(k/N) table for ki (N is 32).
 rt fn f32_exp2f_tab(ki: U64) -> U64 {
-  F32_EXP2F_TAB[U32.narrow_from(ki % 32).unwrap()]
+  F32_EXP2F_TAB[U32.narrow(ki % 32).unwrap()]
 }
 
 /// e^x (expf.c).
@@ -126,7 +126,7 @@ rt fn expf(x: F32) -> F32 {
   let r2 = r * r
   let y0 = F32_EXP2F_POLY_SCALED2 * r + 1.0
   let y1 = zc * r2 + y0
-  F32.round_from(y1 * s)
+  F32.from(y1 * s)
 }
 
 /// 2^x (exp2f.c).
@@ -160,7 +160,7 @@ rt fn exp2f(x: F32) -> F32 {
   let r2 = r * r
   let y0 = F32_EXP2F_POLY2 * r + 1.0
   let y1 = zc * r2 + y0
-  F32.round_from(y1 * s)
+  F32.from(y1 * s)
 }
 
 /// logf_data.c (LOGF_TABLE_BITS 4): the pairs `{invc, logc}`.
@@ -229,7 +229,7 @@ rt fn logf(x: F32) -> F32 {
   let r2 = r * r
   let y1 = F32_LOGF_A1 * r + F32_LOGF_A2
   let y2 = F32_LOGF_A0 * r2 + y1
-  F32.round_from(y2 * r2 + (y0 + r))
+  F32.from(y2 * r2 + (y0 + r))
 }
 
 /// log2f_data.c (LOG2F_TABLE_BITS 4): the pairs `{invc, logc}`.
@@ -288,7 +288,7 @@ rt fn log2f(x: F32) -> F32 {
   let y1 = F32_LOG2F_A1 * r + F32_LOG2F_A2
   let y2 = F32_LOG2F_A0 * r2 + y1
   let p = F32_LOG2F_A3 * r + y0
-  F32.round_from(y2 * r2 + p)
+  F32.from(y2 * r2 + p)
 }
 
 /// powf_data.c (POWF_LOG2_TABLE_BITS 4, POWF_SCALE 1): the pairs
@@ -358,7 +358,7 @@ rt fn f32_powf_exp2(xd: F64, sign_bias: U32) -> F32 {
   let r2 = r * r
   let y0 = F32_EXP2F_POLY2 * r + 1.0
   let y1 = zc * r2 + y0
-  F32.round_from(y1 * s)
+  F32.from(y1 * s)
 }
 
 /// 0 if the bits `iy` of a non-zero finite value are not an integer, 1 if
@@ -466,7 +466,7 @@ rt fn f32_sindf(x: F64) -> F32 {
   let w = z * z
   let r = F32_SINDF_S3 + z * F32_SINDF_S4
   let s = z * x
-  F32.round_from((x + s * (F32_SINDF_S1 + z * F32_SINDF_S2)) + s * w * r)
+  F32.from((x + s * (F32_SINDF_S1 + z * F32_SINDF_S2)) + s * w * r)
 }
 
 /// __cosdf.c: |cos(x) - c(x)| < 2**-34.1 (~[-5.37e-11, 5.295e-11]).
@@ -481,7 +481,7 @@ rt fn f32_cosdf(x: F64) -> F32 {
   let z = x * x
   let w = z * z
   let r = F32_COSDF_C2 + z * F32_COSDF_C3
-  F32.round_from(((1.0 + z * F32_COSDF_C0) + w * F32_COSDF_C1) + (w * z) * r)
+  F32.from(((1.0 + z * F32_COSDF_C0) + w * F32_COSDF_C1) + (w * z) * r)
 }
 
 /// __tandf.c: |tan(x)/x - t(x)| < 2**-25.5 (~[-2e-08, 2e-08]).
@@ -511,7 +511,7 @@ rt fn f32_tandf(x: F64, odd: Bool) -> F32 {
   let s = z * x
   let u = t0 + z * t1
   let r = (x + s * u) + (s * w) * (t + w * r0)
-  F32.round_from(if odd { -1.0 / r } else { r })
+  F32.from(if odd { -1.0 / r } else { r })
 }
 
 /// The constants of __rem_pio2f.c: `toint` (EPS is DBL_EPSILON), `pio4`,
@@ -530,7 +530,7 @@ rt fn f32_rem_pio2f(x: F32) -> (I32, F64) {
   if ix < 0x4DC90FDB { // |x| ~< 2^28*(pi/2), medium size
     // Use a specialized rint() to get fn.
     var fnd = (x as F64) * F32_RP_INVPIO2 + F32_RP_TOINT - F32_RP_TOINT
-    var n = I32.trunc_from(fnd)
+    var n = I32.trunc(fnd)
     var y = (x as F64) - fnd * F32_RP_PIO2_1 - fnd * F32_RP_PIO2_1T
     // Matters with directed rounding.
     if y < -F32_RP_PIO4 {
@@ -552,7 +552,7 @@ rt fn f32_rem_pio2f(x: F32) -> (I32, F64) {
   let e0 = (ix >> 23) - 150 // e0 = ilogb(|x|)-23, positive; (0x7f+23)
   let tx: [F64; 3] = [F32.from_bits(ix - (e0 << 23)) as F64, 0.0, 0.0]
   var ty: [F64; 3] = [0.0; 3]
-  let n = rem_pio2_large(tx, inout ty, I32.narrow_from(e0).unwrap(), 1, 0)
+  let n = rem_pio2_large(tx, inout ty, I32.narrow(e0).unwrap(), 1, 0)
   if sign != 0 {
     return (-n, -ty[0])
   }
@@ -735,8 +735,8 @@ rt fn f32_expm1f(x: F32) -> F32 {
       }
     } else {
       let half: F32 = if sign { -0.5 } else { 0.5 }
-      k = I32.trunc_from(F32_EXPM1F_INVLN2 * x + half)
-      let t = F32.round_from(k)
+      k = I32.trunc(F32_EXPM1F_INVLN2 * x + half)
+      let t = F32.from(k)
       hi = x - t * F32_EXPM1F_LN2_HI // t*ln2_hi is exact here
       lo = t * F32_EXPM1F_LN2_LO
     }
@@ -765,15 +765,15 @@ rt fn f32_expm1f(x: F32) -> F32 {
     }
     return 1.0 + 2.0 * (xr - e)
   }
-  let twopk = F32.from_bits(U32.narrow_from(0x7F + k).unwrap() << 23) // 2^k
-  if k < 0 || k > 56 {                                                // suffice to return exp(x)-1
+  let twopk = F32.from_bits(U32.narrow(0x7F + k).unwrap() << 23) // 2^k
+  if k < 0 || k > 56 {                                           // suffice to return exp(x)-1
     let y = xr - e + 1.0
     if k == 128 {
       return y * 2.0 * F32.from_bits(0x7F000000) - 1.0 // 0x1p127f
     }
     return y * twopk - 1.0
   }
-  let twomk = F32.from_bits(U32.narrow_from(0x7F - k).unwrap() << 23) // 2^-k
+  let twomk = F32.from_bits(U32.narrow(0x7F - k).unwrap() << 23) // 2^-k
   if k < 23 {
     return (xr - e + (1.0 - twomk)) * twopk
   }
@@ -819,32 +819,32 @@ rt fn tanhf(x: F32) -> F32 {
 // FORCE_EVAL and predict_false are dropped. The unsigned arithmetic of C
 // that wraps is written with `+%`, `-%` and `*%`; `(int64_t)u >> 52` reads
 // the bits as a signed integer through `f64_as_i64`; the conversions of
-// integral doubles to int are `I32.trunc_from`.
+// integral doubles to int are `I32.trunc`.
 
 // --- Helpers (libm.h and the __math_* files) ---
 
 /// The two's complement reading of the bits of `u`: `(int64_t)u` in C.
 rt fn f64_as_i64(u: U64) -> I64 {
   if u >= 0x8000000000000000 {
-    -I64.narrow_from(0xFFFFFFFFFFFFFFFF - u).unwrap() - 1
+    -I64.narrow(0xFFFFFFFFFFFFFFFF - u).unwrap() - 1
   } else {
-    I64.narrow_from(u).unwrap()
+    I64.narrow(u).unwrap()
   }
 }
 
 /// The top 12 bits (sign and exponent) of `x`: top12 in exp.c, exp2.c, pow.c.
 rt fn f64_top12(x: F64) -> U32 {
-  U32.narrow_from(x.to_bits() >> 52).unwrap()
+  U32.narrow(x.to_bits() >> 52).unwrap()
 }
 
 /// The top 16 bits of `x`: top16 in log.c and log2.c.
 rt fn f64_top16(x: F64) -> U32 {
-  U32.narrow_from(x.to_bits() >> 48).unwrap()
+  U32.narrow(x.to_bits() >> 48).unwrap()
 }
 
 /// The high word of `x`: GET_HIGH_WORD in libm.h.
 rt fn f64_high_word(x: F64) -> U32 {
-  U32.narrow_from(x.to_bits() >> 32).unwrap()
+  U32.narrow(x.to_bits() >> 32).unwrap()
 }
 
 /// `x` with its low word set to 0: SET_LOW_WORD(x, 0) in libm.h.
@@ -946,7 +946,7 @@ rt fn exp(x: F64) -> F64 {
   kd = kd - F64_EXP_SHIFT
   let r = x + kd * F64_EXP_NEGLN2HIN + kd * F64_EXP_NEGLN2LON
   // 2^(k/N) ~= scale * (1 + tail).
-  let idx = 2 * U32.narrow_from(ki % 128).unwrap()
+  let idx = 2 * U32.narrow(ki % 128).unwrap()
   // 52 - EXP_TABLE_BITS = 45
   let top = ki << 45
   let tail = F64.from_bits(F64_EXP_TAB[idx])
@@ -1029,7 +1029,7 @@ rt fn exp2(x: F64) -> F64 {
   kd = kd - F64_EXP2_SHIFT
   let r = x - kd
   // 2^(k/N) ~= scale * (1 + tail).
-  let idx = 2 * U32.narrow_from(ki % 128).unwrap()
+  let idx = 2 * U32.narrow(ki % 128).unwrap()
   let top = ki << 45
   let tail = F64.from_bits(F64_EXP_TAB[idx])
   // This is only a valid scale when -1023*N < k < 1024*N.
@@ -1097,7 +1097,7 @@ rt fn log(x: F64) -> F64 {
   // 0x3fe6000000000000.
   let tmp = ix -% 0x3FE6000000000000
   // 52 - LOG_TABLE_BITS = 45, N = 128
-  let i = U32.narrow_from((tmp >> 45) % 128).unwrap()
+  let i = U32.narrow((tmp >> 45) % 128).unwrap()
   // Arithmetic shift.
   let k = f64_as_i64(tmp) >> 52
   let iz = ix -% (tmp & (0xFFF << 52))
@@ -1107,7 +1107,7 @@ rt fn log(x: F64) -> F64 {
   // log(x) = log1p(z/c-1) + log(c) + k*Ln2.
   // r ~= z/c - 1, |r| < 1/(2*N). Rounding error: 0x1p-55/N + 0x1p-66.
   let r = (z - F64.from_bits(F64_LOG_TAB2[2 * i]) - F64.from_bits(F64_LOG_TAB2[2 * i + 1])) * invc
-  let kd = F64.round_from(k)
+  let kd = F64.from(k)
   // hi + lo = r + log(c) + k*Ln2.
   let w = kd * F64_LOG_LN2HI + logc
   let hi = w + r
@@ -1170,14 +1170,14 @@ rt fn log2(x: F64) -> F64 {
   // 0x3fe6000000000000.
   let tmp = ix -% 0x3FE6000000000000
   // 52 - LOG2_TABLE_BITS = 46, N = 64
-  let i = U32.narrow_from((tmp >> 46) % 64).unwrap()
+  let i = U32.narrow((tmp >> 46) % 64).unwrap()
   // Arithmetic shift.
   let k = f64_as_i64(tmp) >> 52
   let iz = ix -% (tmp & (0xFFF << 52))
   let invc = F64.from_bits(F64_LOG2_TAB[2 * i])
   let logc = F64.from_bits(F64_LOG2_TAB[2 * i + 1])
   let z = F64.from_bits(iz)
-  let kd = F64.round_from(k)
+  let kd = F64.from(k)
   // log2(x) = log2(z/c) + log2(c) + k.
   // r ~= z/c - 1, |r| < 1/(2*N). Rounding error: 0x1p-55/N + 0x1p-65.
   let r = (z - F64.from_bits(F64_LOG2_TAB2[2 * i]) - F64.from_bits(F64_LOG2_TAB2[2 * i + 1])) * invc
@@ -1208,12 +1208,12 @@ rt fn f64_pow_log_inline(ix: U64) -> (F64, F64) {
   // 0x3fe6955500000000.
   let tmp = ix -% 0x3FE6955500000000
   // 52 - POW_LOG_TABLE_BITS = 45, N = 128
-  let i = U32.narrow_from((tmp >> 45) % 128).unwrap()
+  let i = U32.narrow((tmp >> 45) % 128).unwrap()
   // Arithmetic shift.
   let k = f64_as_i64(tmp) >> 52
   let iz = ix -% (tmp & (0xFFF << 52))
   let z = F64.from_bits(iz)
-  let kd = F64.round_from(k)
+  let kd = F64.from(k)
   // log(x) = k*Ln2 + log(c) + log1p(z/c-1).
   let invc = F64.from_bits(F64_POW_TAB[3 * i])
   let logc = F64.from_bits(F64_POW_TAB[3 * i + 1])
@@ -1315,7 +1315,7 @@ rt fn f64_pow_exp_inline(x: F64, xtail: F64, sign_bias: U32) -> F64 {
   // The code assumes 2^-200 < |xtail| < 2^-8/N.
   r = r + xtail
   // 2^(k/N) ~= scale * (1 + tail).
-  let idx = 2 * U32.narrow_from(ki % 128).unwrap()
+  let idx = 2 * U32.narrow(ki % 128).unwrap()
   let top = (ki +% (sign_bias as U64)) << 45
   let tail = F64.from_bits(F64_EXP_TAB[idx])
   // This is only a valid scale when -1023*N < k < 1024*N.
@@ -1341,7 +1341,7 @@ rt fn f64_pow_checkint(iy: U64) -> I32 {
   if e > 0x3FF + 52 {
     return 2
   }
-  let s = U32.narrow_from(0x3FF + 52 - e).unwrap()
+  let s = U32.narrow(0x3FF + 52 - e).unwrap()
   if (iy & ((1 << s) - 1)) != 0 {
     return 0
   }
@@ -1596,7 +1596,7 @@ const F64_REM_PIO2_PIO2_3T: F64 = 8.4784276603689e-32
 /// The cases of __rem_pio2.c near a multiple of pi/2 (`m` in 1..=4): x -
 /// m*pi/2 as (n, y0, y1), from the first 33 bits of pi/2 and its tail.
 rt fn f64_rem_pio2_near(x: F64, sign: U64, m: F64) -> (I32, F64, F64) {
-  let n = I32.trunc_from(m)
+  let n = I32.trunc(m)
   if sign == 0 {
     // One round good to 85 bits.
     let z = x - m * F64_REM_PIO2_PIO2_1
@@ -1613,7 +1613,7 @@ rt fn f64_rem_pio2_near(x: F64, sign: U64, m: F64) -> (I32, F64, F64) {
 rt fn f64_rem_pio2_medium(x: F64, ix: U32) -> (I32, F64, F64) {
   // rint(x/(pi/2))
   var f = x * F64_REM_PIO2_INVPIO2 + F64_REM_PIO2_TOINT - F64_REM_PIO2_TOINT
-  var n = I32.trunc_from(f)
+  var n = I32.trunc(f)
   var r = x - f * F64_REM_PIO2_PIO2_1
   // 1st round, good to 85 bits.
   var w = f * F64_REM_PIO2_PIO2_1T
@@ -1630,8 +1630,8 @@ rt fn f64_rem_pio2_medium(x: F64, ix: U32) -> (I32, F64, F64) {
     w = f * F64_REM_PIO2_PIO2_1T
   }
   var y0 = r - w
-  var ey = I32.narrow_from((y0.to_bits() >> 52) & 0x7FF).unwrap()
-  let ex = I32.narrow_from(ix >> 20).unwrap()
+  var ey = I32.narrow((y0.to_bits() >> 52) & 0x7FF).unwrap()
+  let ex = I32.narrow(ix >> 20).unwrap()
   if ex - ey > 16 {
     // 2nd round, good to 118 bits.
     var t = r
@@ -1639,7 +1639,7 @@ rt fn f64_rem_pio2_medium(x: F64, ix: U32) -> (I32, F64, F64) {
     r = t - w
     w = f * F64_REM_PIO2_PIO2_2T - (t - r - w)
     y0 = r - w
-    ey = I32.narrow_from((y0.to_bits() >> 52) & 0x7FF).unwrap()
+    ey = I32.narrow((y0.to_bits() >> 52) & 0x7FF).unwrap()
     if ex - ey > 49 {
       // 3rd round, good to 151 bits, covers all cases.
       t = r
@@ -1657,7 +1657,7 @@ rt fn f64_rem_pio2_medium(x: F64, ix: U32) -> (I32, F64, F64) {
 rt fn f64_rem_pio2(x: F64) -> (I32, F64, F64) {
   let bits = x.to_bits()
   let sign = bits >> 63
-  let ix = U32.narrow_from((bits >> 32) & 0x7FFFFFFF).unwrap()
+  let ix = U32.narrow((bits >> 32) & 0x7FFFFFFF).unwrap()
   // |x| ~<= 5pi/4
   if ix <= 0x400F6A7A {
     // |x| ~= pi/2 or 2pi/2: cancellation, use the medium case.
@@ -1704,7 +1704,7 @@ rt fn f64_rem_pio2(x: F64) -> (I32, F64, F64) {
   var tx: [F64; 3] = [0.0, 0.0, 0.0]
   var i: U32 = 0
   while i < 2 {
-    tx[i] = I32.trunc_from(z) as F64
+    tx[i] = I32.trunc(z) as F64
     // 0x1p24
     z = (z - tx[i]) * 16777216.0
     i = i + 1
@@ -1714,10 +1714,10 @@ rt fn f64_rem_pio2(x: F64) -> (I32, F64, F64) {
   while tx[i] == 0.0 {
     i = i - 1
   }
-  let e0 = I32.narrow_from(ix >> 20).unwrap() - (0x3FF + 23)
+  let e0 = I32.narrow(ix >> 20).unwrap() - (0x3FF + 23)
   // prec 1 (53 bits): ty[0] and ty[1].
   var ty: [F64; 3] = [0.0, 0.0, 0.0]
-  let n = rem_pio2_large(tx, inout ty, e0, I32.narrow_from(i + 1).unwrap(), 1)
+  let n = rem_pio2_large(tx, inout ty, e0, I32.narrow(i + 1).unwrap(), 1)
   if sign != 0 {
     return (-n, -ty[0], -ty[1])
   }
@@ -1833,7 +1833,7 @@ const F64_EXPM1_Q5: F64 = -2.0109921818362437e-07
 rt fn f64_expm1(x0: F64) -> F64 {
   var x = x0
   let bits = x.to_bits()
-  let hx = U32.narrow_from((bits >> 32) & 0x7FFFFFFF).unwrap()
+  let hx = U32.narrow((bits >> 32) & 0x7FFFFFFF).unwrap()
   let sign = bits >> 63
   // Filter out huge and non-finite argument: |x| >= 56*ln2.
   if hx >= 0x4043687A {
@@ -1869,7 +1869,7 @@ rt fn f64_expm1(x0: F64) -> F64 {
       }
     } else {
       // (int) truncates.
-      k = I32.trunc_from(F64_EXPM1_INVLN2 * x + (if sign != 0 { -0.5 } else { 0.5 }))
+      k = I32.trunc(F64_EXPM1_INVLN2 * x + (if sign != 0 { -0.5 } else { 0.5 }))
       let t = k as F64
       // t*ln2_hi is exact here.
       hi = x - t * F64_EXPM1_LN2_HI
@@ -1904,7 +1904,7 @@ rt fn f64_expm1(x0: F64) -> F64 {
     return 1.0 + 2.0 * (x - e)
   }
   // 2^k
-  let twopk = F64.from_bits(U64.narrow_from(0x3FF + k).unwrap() << 52)
+  let twopk = F64.from_bits(U64.narrow(0x3FF + k).unwrap() << 52)
   // Suffice to return exp(x)-1.
   if k < 0 || k > 56 {
     var y = x - e + 1.0
@@ -1917,7 +1917,7 @@ rt fn f64_expm1(x0: F64) -> F64 {
     return y - 1.0
   }
   // 2^-k
-  let u = F64.from_bits(U64.narrow_from(0x3FF - k).unwrap() << 52)
+  let u = F64.from_bits(U64.narrow(0x3FF - k).unwrap() << 52)
   if k < 20 {
     (x - e + (1.0 - u)) * twopk
   } else {
@@ -1932,7 +1932,7 @@ rt fn tanh(x0: F64) -> F64 {
   let sign = bits >> 63
   let abits = bits & 0x7FFFFFFFFFFFFFFF
   let x = F64.from_bits(abits)
-  let w = U32.narrow_from(abits >> 32).unwrap()
+  let w = U32.narrow(abits >> 32).unwrap()
   var t = 0.0
   if w > 0x3FE193EA {
     // |x| > log(3)/2 ~= 0.5493 or nan
@@ -2846,7 +2846,7 @@ const RPL_PIO2: [U64; 8] = [
 
 /// An index of an array from a non-negative I32.
 rt fn rpl_u(i: I32) -> U32 {
-  U32.narrow_from(i).unwrap()
+  U32.narrow(i).unwrap()
 }
 
 /// x * 2^n (musl src/math/scalbn.c).
@@ -2966,8 +2966,8 @@ rt fn rem_pio2_large(x: [F64; 3], inout y: [F64; 3], e0: I32, nx: I32, prec: I32
     j = jz
     z = q[rpl_u(jz)]
     while j > 0 {
-      fw = I32.trunc_from(5.960464477539063e-08 * z) as F64 // 0x1p-24
-      iq[rpl_u(i)] = I32.trunc_from(z - 16777216.0 * fw)    // 0x1p24
+      fw = I32.trunc(5.960464477539063e-08 * z) as F64 // 0x1p-24
+      iq[rpl_u(i)] = I32.trunc(z - 16777216.0 * fw)    // 0x1p24
       z = q[rpl_u(j - 1)] + fw
       i = i + 1
       j = j - 1
@@ -2976,7 +2976,7 @@ rt fn rem_pio2_large(x: [F64; 3], inout y: [F64; 3], e0: I32, nx: I32, prec: I32
     // compute n
     z = rpl_scalbn(z, q0)              // actual value of z
     z = z - 8.0 * rpl_floor(z * 0.125) // trim off integer >= 8
-    n = I32.trunc_from(z)
+    n = I32.trunc(z)
     z = z - (n as F64)
     ih = 0
     if q0 > 0 {
@@ -3062,14 +3062,14 @@ rt fn rem_pio2_large(x: [F64; 3], inout y: [F64; 3], e0: I32, nx: I32, prec: I32
   } else {
     // break z into 24-bit if necessary
     z = rpl_scalbn(z, -q0)
-    if z >= 16777216.0 {                                    // 0x1p24
-      fw = I32.trunc_from(5.960464477539063e-08 * z) as F64 // 0x1p-24
-      iq[rpl_u(jz)] = I32.trunc_from(z - 16777216.0 * fw)   // 0x1p24
+    if z >= 16777216.0 {                               // 0x1p24
+      fw = I32.trunc(5.960464477539063e-08 * z) as F64 // 0x1p-24
+      iq[rpl_u(jz)] = I32.trunc(z - 16777216.0 * fw)   // 0x1p24
       jz = jz + 1
       q0 = q0 + 24
-      iq[rpl_u(jz)] = I32.trunc_from(fw)
+      iq[rpl_u(jz)] = I32.trunc(fw)
     } else {
-      iq[rpl_u(jz)] = I32.trunc_from(z)
+      iq[rpl_u(jz)] = I32.trunc(z)
     }
   }
 

@@ -1,0 +1,132 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.3", "§3.4", "§4.5", "§6.2", "§6.3"]
+
+// S-1438: the names of the conversions are `from`, `trunc`, `trunc_sat` and `narrow` (§3.3), and the values are the ones of
+// the old names (§3.4). `trunc(x)` of `std.math` (a float to the same float, the sign of a zero kept) and `U32.trunc(x)`
+// (a float to an unsigned integer, toward zero) are two functions with one name in one file: `trunc(2.7)` is the `F32`
+// 2.0 and `U32.trunc(2.7)` is the `U32` 2. `F32.from(i)` rounds an integer to the nearest even, and `F32.from_bits(u)` keeps
+// the bits (the same `u` gives two values). A type of the user can have `from` (an associated function), `trunc` and
+// `narrow` (methods): they are the members of that type and do not meet the ones of the numbers (§6.2: a number has no
+// such method, but a user's type has its own). Every value is worked out from the rule of §3.4: toward zero for `trunc`,
+// the range for `trunc_sat` (NaN is 0), the nearest even for `from`, and `Some` only where the value fits for `narrow`. The
+// conversions are used in a `par`, a closure, a branch, a type parameter and an `impl` member.
+
+use std.array
+use std.math.trunc
+
+pub struct Level {
+  v: F32,
+}
+
+impl Level {
+  pub fn from(x: F64) -> Level {
+    Level { v: F32.from(x) }
+  }
+
+  pub fn trunc(self) -> I32 {
+    I32.trunc(self.v)
+  }
+
+  pub fn narrow(self) -> Option[I8] {
+    I8.narrow(I32.trunc_sat(self.v))
+  }
+}
+
+fn ramp[const N: U32]() -> [F32; N] {
+  par i in 0 ..< N { F32.from(i) }
+}
+
+fn to_float[T: Float](k: U32) -> T {
+  T.from(k)
+}
+
+fn cut[T: Float](x: T) -> I32 {
+  I32.trunc(x)
+}
+
+fn pick(c: Bool, x: F32, n: I32) -> F32 {
+  if c { trunc(x) } else { F32.from(n) }
+}
+
+fn code(o: Option[I8]) -> I32 {
+  match o {
+    Some(v) => v as I32,
+    None => -1,
+  }
+}
+
+test "trunc of std.math is a float and U32.trunc is an unsigned integer" {
+  let x: F32 = 2.7
+  let a: F32 = trunc(x)
+  let b: U32 = U32.trunc(x)
+  assert a == 2.0
+  assert b == 2
+}
+
+test "trunc of std.math keeps the sign of a zero and U32.trunc gives 0" {
+  let y: F32 = -0.9
+  assert trunc(y).to_bits() == 0x80000000
+  assert U32.trunc(y) == 0
+}
+
+test "trunc_sat saturates and sends NaN to 0" {
+  assert U32.trunc_sat(F32.NAN) == 0
+  assert I32.trunc_sat(F32.MAX) == I32.MAX
+  assert I32.trunc_sat(-F32.MAX) == I32.MIN
+  let y: F32 = -1.5
+  assert U32.trunc_sat(y) == 0
+  assert I32.trunc_sat(y) == -1
+}
+
+test "F32.from rounds an integer to the nearest even and from_bits keeps the bits" {
+  let i: I32 = 16777217
+  assert F32.from(i) == 16777216.0
+  let u: U32 = 1065353216
+  assert F32.from_bits(u) == 1.0
+  assert F32.from(u) == 1065353216.0
+  assert F32.from_bits(u) != F32.from(u)
+}
+
+test "F64.from rounds a 64-bit integer and from_bits keeps the bits" {
+  let m: I64 = 9007199254740993
+  assert F64.from(m) == 9007199254740992.0
+  let w: U64 = 4607182418800017408
+  assert F64.from_bits(w) == 1.0
+}
+
+test "I8.narrow is Some where the value fits and None where it does not" {
+  let a: I32 = 127
+  let b: I32 = 128
+  let c: I32 = -128
+  assert code(I8.narrow(a)) == 127
+  assert code(I8.narrow(b)) == -1
+  assert code(I8.narrow(c)) == -128
+}
+
+test "a type of the user has its own from, trunc and narrow" {
+  let a = Level.from(2.75)
+  assert a.trunc() == 2
+  let b = Level.from(-2.75)
+  assert b.trunc() == -2
+  assert code(Level.from(100.5).narrow()) == 100
+  assert code(Level.from(1000.5).narrow()) == -1
+}
+
+test "the conversions work in a par, a closure, a branch and a type parameter" {
+  let r: [F32; 4] = ramp::[4]()
+  assert r[3] == 3.0
+  let xs: [F32; 3] = [1.5, 2.5, 3.5]
+  let ys: [U32; 3] = array.from_fn(fn(i) { U32.trunc(xs[i]) })
+  assert ys[0] == 1
+  assert ys[2] == 3
+  assert to_float::[F32](7) == 7.0
+  assert to_float::[F64](7) == 7.0
+  let d: F64 = -2.9
+  assert cut(d) == -2
+  let x: F32 = 2.9
+  assert cut(x) == 2
+  assert pick(true, x, 3) == 2.0
+  assert pick(false, x, 3) == 3.0
+}

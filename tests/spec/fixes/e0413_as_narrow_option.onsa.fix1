@@ -3,9 +3,9 @@
 // spec = ["§3.3", "§4.7", "§18.1"]
 // fixes = 1
 
-// E0413 for a `narrow_from` of a pair that `as` can write, where the expected type is `Option[T]` (§3.3, S-875). The
+// E0413 for a `narrow` of a pair that `as` can write, where the expected type is `Option[T]` (§3.3, S-875). The
 // candidate follows the expected type: when `Option[T]` is expected, it is `Some(x as T)`, which keeps the type and
-// the value (a `narrow_from` of such a pair always gives `Some`). `x as T` would leave an E0401 here, so the runner
+// the value (a `narrow` of such a pair always gives `Some`). `x as T` would leave an E0401 here, so the runner
 // rejects it. For the same type it is `Some(x)`. The positions are an argument, the annotation of a `let`, the return type (the tail and `return`),
 // the left of an assignment and the type of a field (§4.7). The plain `T` is in e0413_as_narrow_t.onsa. One error in
 // each function (P-01).

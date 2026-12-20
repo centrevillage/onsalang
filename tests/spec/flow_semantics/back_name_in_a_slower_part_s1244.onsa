@@ -33,13 +33,13 @@ pub flow with_another_part(x: F32 at sample, b: F32 at block, g: F32 at block) -
 }
 
 pub flow under_a_condition(x: F32 at sample, n: I32 at block) -> F32 at sample {
-  let q = prev~(if n != 0 { x * F32.round_from(100 / (n + ^m)) } else { x })
+  let q = prev~(if n != 0 { x * F32.from(100 / (n + ^m)) } else { x })
   let m = n - n
   q
 }
 
 pub flow in_replicas(x: F32 at sample, b: F32 at block) -> F32 at sample {
-  let qs = par~ i in 0 ..< 2 { prev~(x * (^k * F32.round_from(i))) }
+  let qs = par~ i in 0 ..< 2 { prev~(x * (^k * F32.from(i))) }
   let k = b + 1.0
   qs[0] + qs[1]
 }

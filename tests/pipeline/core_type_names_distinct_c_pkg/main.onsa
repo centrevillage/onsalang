@@ -54,7 +54,7 @@ fn deep2(o: Option[Option[a.b.P]]) -> F32 {
 
 fn pair1(o: Option[(a_b.P, F32)]) -> F32 {
   match o {
-    Some(t) => F32.round_from(t.0.x) + t.1,
+    Some(t) => F32.from(t.0.x) + t.1,
     None => 0.0,
   }
 }
@@ -103,18 +103,18 @@ fn unwrap_or[T](o: Option[T], d: T) -> T {
 
 @export
 pub fn two_options(k: I32) -> F32 {
-  F32.round_from(first(Some(a_b.make(k)))) + second(Some(a.b.make(F32.round_from(k))))
+  F32.from(first(Some(a_b.make(k)))) + second(Some(a.b.make(F32.from(k))))
 }
 
 @export
 pub fn none_options(k: I32) -> F32 {
-  F32.round_from(first(None) + k) + second(None)
+  F32.from(first(None) + k) + second(None)
 }
 
 @export
 pub fn nested_options(k: I32) -> F32 {
-  let n = F32.round_from(deep1(Some(Some(a_b.make(k))))) + deep2(Some(Some(a.b.make(1.5))))
-  n + F32.round_from(deep1(Some(None))) + deep2(None)
+  let n = F32.from(deep1(Some(Some(a_b.make(k))))) + deep2(Some(Some(a.b.make(1.5))))
+  n + F32.from(deep1(Some(None))) + deep2(None)
 }
 
 @export
@@ -124,7 +124,7 @@ pub fn tuple_options(k: I32) -> F32 {
 
 @export
 pub fn array_options(k: I32) -> F32 {
-  F32.round_from(arr1(Some([a_b.make(k), a_b.make(2)]))) + arr2(Some([a.b.make(1.0), a.b.make(2.0)]))
+  F32.from(arr1(Some([a_b.make(k), a_b.make(2)]))) + arr2(Some([a.b.make(1.0), a.b.make(2.0)]))
 }
 
 @export
@@ -136,7 +136,7 @@ pub fn module_paths(k: U8) -> I32 {
 pub fn generic_instances(k: I32) -> F32 {
   let p = unwrap_or(Some(a_b.make(k)), a_b.make(1))
   let q = unwrap_or(None, a.b.make(4.0))
-  F32.round_from(p.x) + q.z
+  F32.from(p.x) + q.z
 }
 
 // The state of the flow `f` (`f.State`, §11.6) and the struct `State` of the module `main_f` (the path `main_f.State` reads like
@@ -174,7 +174,7 @@ struct Pair[T, U] {
 
 fn res1(r: Result[a_b.P, a.b.P]) -> F32 {
   match r {
-    Ok(p) => F32.round_from(p.x),
+    Ok(p) => F32.from(p.x),
     Err(q) => q.y + 100.0,
   }
 }
@@ -182,16 +182,16 @@ fn res1(r: Result[a_b.P, a.b.P]) -> F32 {
 fn res2(r: Result[a.b.P, a_b.P]) -> F32 {
   match r {
     Ok(q) => q.z,
-    Err(p) => F32.round_from(p.x) + 200.0,
+    Err(p) => F32.from(p.x) + 200.0,
   }
 }
 
 fn pr1(q: Pair[a_b.P, a.b.P]) -> F32 {
-  F32.round_from(q.a.x) + q.b.y
+  F32.from(q.a.x) + q.b.y
 }
 
 fn pr2(q: Pair[a.b.P, a_b.P]) -> F32 {
-  q.a.z + F32.round_from(q.b.x)
+  q.a.z + F32.from(q.b.x)
 }
 
 fn pair_of_pairs(q: Pair[Pair[a_b.P, a.b.P], Pair[a.b.P, a_b.P]]) -> F32 {
@@ -247,7 +247,7 @@ pub fn rgs(k: I32) -> F32 {
   let a2 = Rg { items: [a_b.make(k), a_b.make(2)], head: 0 }
   let b2 = Rg { items: [a.b.make(1.0), a.b.make(2.0)], head: 0 }
   let a3 = Rg { items: [a_b.make(1), a_b.make(2), a_b.make(3)], head: 1 }
-  F32.round_from(rg_ab(a2) + rg_ab3(a3) + rg_first(a2).x + rg_first(a3).x) + rg_dot(b2) + rg_first(b2).y
+  F32.from(rg_ab(a2) + rg_ab3(a3) + rg_first(a2).x + rg_first(a3).x) + rg_dot(b2) + rg_first(b2).y
 }
 
 @export
@@ -283,7 +283,7 @@ pub fn arrays_and_spans(k: U32) -> F32 {
   let n = len1(xs) + len2(ys) * 10
   let p = match g1(xs, k) { Some(p) => p.x, None => 0 - 1 }
   let q = match g2(ys, k) { Some(q) => q.y, None => 0.0 - 1.0 }
-  F32.round_from(n) + F32.round_from(p) + q
+  F32.from(n) + F32.from(p) + q
 }
 
 // ---------------------------------------------------------------- an instance with a const argument and a function whose name reads alike (§4.5)

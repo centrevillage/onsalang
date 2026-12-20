@@ -184,7 +184,7 @@ pub flow all_text_keys(
 
 pub flow depth_128(
   x: F32 at sample,
-  @param(min: 0.0, max: 200.0, default: F32.round_from(dive(127)))
+  @param(min: 0.0, max: 200.0, default: F32.from(dive(127)))
   level: F32 at block,
 ) -> F32 at sample {
   x * level

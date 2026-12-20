@@ -37,7 +37,7 @@ rt fn thrice(v: F32) -> F32 { v * 3.0 }
 fn add2[T: AnyNum](a: T, b: T) -> T { a + b }
 fn boom() -> F32 { panic("boom") }
 fn gate_boom() -> Bool { panic("gate") }
-fn table() -> [F32; 3] { array.from_fn(fn(i) { F32.round_from(i) * 2.0 + 1.0 }) }
+fn table() -> [F32; 3] { array.from_fn(fn(i) { F32.from(i) * 2.0 + 1.0 }) }
 fn same(o: Buf[F32], xs: [F32; 3]) -> Bool { o[0] == xs[0] && o[1] == xs[1] && o[2] == xs[2] }
 
 @export

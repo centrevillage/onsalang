@@ -45,7 +45,7 @@ pub fn in_an_annotation[T: Int](g: G[4]) {
   h
 }
 
-pub fn a_function[T: Float](a: [F32; T.round_from]) -> F32 { //~ E0417
+pub fn a_function[T: Float](a: [F32; T.from]) -> F32 { //~ E0417
   0.0
 }
 

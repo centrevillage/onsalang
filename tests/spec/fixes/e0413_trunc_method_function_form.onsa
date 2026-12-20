@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// spec = ["§3.3", "§3.4", "§6.3", "§18.1"]
+// fixes = 1
+
+// S-1438: `trunc` is a name of two functions that do not meet: the function of `std.math` (`trunc(x)`, a float to the same
+// float, §3.4) and the conversion of an integer type (`U32.trunc(x)`, §3.3). A number has no method `trunc` (§3.4: the
+// methods of the numbers are a closed list, and the other computations are functions of `std.math`; E0413, and the
+// candidate is the function form). So `x.trunc()` of a float is `trunc(x)`, and not a call of the conversion of the
+// float's own type, and the name is imported already. The receiver can be a float, a field, a chain
+// or a type parameter with the bound `Float`. One error in each function (P-01). The last function has the function and the
+// conversion together and is fine.
+
+use std.math.trunc
+
+pub struct Pair {
+  a: F32,
+  b: F32,
+}
+
+pub fn cut_single(x: F32) -> F32 {
+  x.trunc()                                         //~ E0413
+}
+
+pub fn cut_a_field(p: Pair) -> F32 {
+  p.a.trunc()                                       //~ E0413
+}
+
+pub fn cut_before_a_method(x: F32) -> U32 {
+  x.trunc().to_bits()                               //~ E0413
+}
+
+pub fn cut_a_parameter[T: Float](x: T) -> T {
+  x.trunc()                                         //~ E0413
+}
+
+pub fn fine(x: F32, y: F64) -> U32 {
+  let a: F32 = trunc(x)
+  let b: U32 = U32.trunc(a)
+  b + U32.trunc(trunc(y))
+}

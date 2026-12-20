@@ -100,7 +100,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   値を出す腕が全て消える合流と、要素が 0 個の `Build` は、ソースから作られない。
   その後に正規化の段（`crates/onsa_core/src/order/`、`order::normalize`）、`result`・`storage`・`homes`・`no_fill`・`moves` の順に関数ごとに一度ずつ行う。
   正規化の後には `fold` をもう一度当て、正規化が作った形のうち畳んでも文が残らないもの（効果の無い被演算子の比較、文の自己代入、空の `for`）を畳む（R-540、S-288）。文の自己代入は Core の畳みが消し、腕とブロックの値が代入先そのものの形は C の後端が書かない（R-539）。
-- `Prim` は `std.math` の `target` 宣言と組込みのメンバ（`trunc_sat_from`、`to_bits`、`Span.len` など）。`Prim` の一覧は `onsa_sema::prim` に置き（`onsa_core::prim` が再輸出する）、各バックエンドはこの一覧に対して対応表（`supports`）を持つ（表の欠けはテストで検出、`design/06-placement.md` の「`Prim` の表」の行）。
+- `Prim` は `std.math` の `target` 宣言と組込みのメンバ（`trunc_sat`、`to_bits`、`Span.len` など）。`Prim` の一覧は `onsa_sema::prim` に置き（`onsa_core::prim` が再輸出する）、各バックエンドはこの一覧に対して対応表（`supports`）を持つ（表の欠けはテストで検出、`design/06-placement.md` の「`Prim` の表」の行）。
 - `verify(Module)` は、常に（release も）段の境目ごとに走らせる（降下と正規化の後、ターゲットの pass の後）。失敗は内部エラー（終了コード 101、診断コード無し。S-67）で、破った規則の番号、関数名、Core の位置を報告し、その関数の Core のダンプを不具合の報告用に残す（レビュー R-82）。検証器は D-15 に従い、Core の構造から性質を確かめる。
   規則は次の一覧で全てである。規則ごとに、その規則だけを破った Core を手で作って検証器が拒むことを確かめる否定のテストを置く。Core の形を変えるときは、一覧・検証器・テストを一緒に直す。
   V-09・V-10・V-24・V-30・V-38・V-39 と V-13 の代入の分は、正規化した Core にだけ当てる。Core は自分の形（`Module::form`: 降下の後は `Lowered`、正規化の後は `Normal`）を持ち、段の境目の検証（定数の段を含む）はその形で行う（W8-03 C4a、2026-11-30）。正規化を外した Core（差分テストの `LowerOptions::skip_normalize`）は `Lowered` のまま。

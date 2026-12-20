@@ -20,7 +20,7 @@ flow g2(x: F32 at (sample * 2)) -> F32 at sample {
 }
 
 flow t_in(t: U32 at sample) -> F32 at sample {
-  F32.round_from(t)
+  F32.from(t)
 }
 
 // (1) The condition is written inside the part: `sample_tick()` is the time of the caller at the frame of the tick.

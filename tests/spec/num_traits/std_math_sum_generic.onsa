@@ -139,7 +139,7 @@ test "the zero signs and the empty sum through a generic function" {
 test "sum from a closure that captures a value" {
   let k: F32 = 2.0
   let xs: [I8; 3] = [1, 2, 3]
-  let a: [F32; 3] = array.from_fn(fn(i) { sum([F32.round_from(i), k]) })
+  let a: [F32; 3] = array.from_fn(fn(i) { sum([F32.from(i), k]) })
   let b: [I8; 2] = array.from_fn(fn(_) { sum(xs) })
   assert a[0] == 2.0
   assert a[1] == 3.0

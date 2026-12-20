@@ -48,5 +48,5 @@ pub flow i32_element_of_a_block_input(x: I32 at sample, d: I32 at block) -> I32 
 pub flow float_elements(x: F32 at sample, y: F64 at sample, d: F32 at sample, e: F64 at sample) -> F32 at sample {
   let a = vdelay~(x, d, 8)
   let b = vdelay~(y, e, 8, 0.0)
-  a + F32.round_from(b)
+  a + F32.from(b)
 }

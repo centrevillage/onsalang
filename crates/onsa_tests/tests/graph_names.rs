@@ -33,7 +33,7 @@ fn flow(names: &[&str]) -> (String, String) {
     let title = format!("f_{}", names.join("_"));
     let mut body = String::new();
     for (depth, name) in names.iter().enumerate().rev() {
-        let arg = format!("x + F32.round_from({name})");
+        let arg = format!("x + F32.from({name})");
         let here = node(name, &arg);
         body = match body.as_str() {
             "" => here,

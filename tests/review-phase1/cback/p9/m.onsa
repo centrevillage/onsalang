@@ -1,6 +1,6 @@
 @export
 pub fn sat(x: F32) -> I32 {
-  I32.trunc_sat_from(x)
+  I32.trunc_sat(x)
 }
 
 @export

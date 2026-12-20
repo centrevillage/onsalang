@@ -581,42 +581,42 @@ pub struct Wd {
 }
 
 fn n8(x: U32) -> U8 {
-  match U8.narrow_from(x) {
+  match U8.narrow(x) {
     Some(v) => v,
     None => 0,
   }
 }
 
 fn n16(x: U32) -> U16 {
-  match U16.narrow_from(x) {
+  match U16.narrow(x) {
     Some(v) => v,
     None => 0,
   }
 }
 
 fn n32(x: U64) -> U32 {
-  match U32.narrow_from(x) {
+  match U32.narrow(x) {
     Some(v) => v,
     None => 0,
   }
 }
 
 fn ni64(x: I64) -> U32 {
-  match U32.narrow_from(x + 100) {
+  match U32.narrow(x + 100) {
     Some(v) => v,
     None => 0,
   }
 }
 
 fn ni8(x: U32) -> I8 {
-  match I8.narrow_from(x) {
+  match I8.narrow(x) {
     Some(v) => v,
     None => 0,
   }
 }
 
 fn ci8(x: I8) -> U32 {
-  match U32.narrow_from((x as I32) + 200) {
+  match U32.narrow((x as I32) + 200) {
     Some(v) => v,
     None => 0,
   }
@@ -1044,15 +1044,15 @@ fn use_ebool(e: EBool) -> U32 {
 fn use_ef32(e: EF32) -> U32 {
   match e {
     EF32.A => 1,
-    EF32.B(x0) => 2 + (U32.trunc_from(x0 * 2.5)) * 3,
-    EF32.C(x0, x1) => 3 + (U32.trunc_from(x0 * 2.5)) * 3 + ((x1 as U32)) * 4,
+    EF32.B(x0) => 2 + (U32.trunc(x0 * 2.5)) * 3,
+    EF32.C(x0, x1) => 3 + (U32.trunc(x0 * 2.5)) * 3 + ((x1 as U32)) * 4,
   }
 }
 
 fn use_ef64(e: EF64) -> U32 {
   match e {
-    EF64.A(x0) => 1 + (U32.trunc_from(x0 * 4.0)) * 3,
-    EF64.B(x0, x1) => 2 + (U32.trunc_from(x0 * 4.0)) * 3 + (U32.trunc_from(x1 * 4.0)) * 4,
+    EF64.A(x0) => 1 + (U32.trunc(x0 * 4.0)) * 3,
+    EF64.B(x0, x1) => 2 + (U32.trunc(x0 * 4.0)) * 3 + (U32.trunc(x1 * 4.0)) * 4,
     EF64.C => 3,
   }
 }
@@ -1121,7 +1121,7 @@ fn use_ewd(e: EWd) -> U32 {
 fn use_emix(e: EMix) -> U32 {
   match e {
     EMix.A => 1,
-    EMix.B(x0, x1) => 2 + ((x0 as U32)) * 3 + (U32.trunc_from(x1 * 4.0)) * 4,
+    EMix.B(x0, x1) => 2 + ((x0 as U32)) * 3 + (U32.trunc(x1 * 4.0)) * 4,
     EMix.C(x0, x1, x2) => 3 + ((x0 as U32)) * 3 + (ni64(x1)) * 4 + ((if x2 { 7 } else { 3 })) * 5,
   }
 }
@@ -1261,7 +1261,7 @@ pub fn inout_ebool(x: U32, y: U32) -> U32 {
 }
 
 fn set_inout_ef32(inout e: EF32, x: U32, y: U32) {
-  e = EF32.C(F32.round_from((x + 0) % 100), n8((x + 1) % 200))
+  e = EF32.C(F32.from((x + 0) % 100), n8((x + 1) % 200))
 }
 
 @export
@@ -1273,7 +1273,7 @@ pub fn inout_ef32(x: U32, y: U32) -> U32 {
 
 @export
 pub fn resif_ef32(x: U32, y: U32) -> U32 {
-  let o: Result[EF32, U32] = if y > 20 { Err(y) } else { Ok(EF32.B(F32.round_from((x + 0) % 100))) }
+  let o: Result[EF32, U32] = if y > 20 { Err(y) } else { Ok(EF32.B(F32.from((x + 0) % 100))) }
   match o {
     Ok(e) => use_ef32(e),
     Err(k) => k,

@@ -74,8 +74,8 @@ fn unresolved_integer_literal_defaults_to_i32() {
     assert_eq!(codes("pub fn f() -> U32 {\n  var acc = 0.0\n  acc.to_bits()\n}\n"), vec![Code::E0420]);
     // The argument of a conversion function does not (§4.7, S-231): an integer
     // literal takes its default, a float one has no source (§2.4).
-    assert_eq!(codes("pub fn f() -> F32 {\n  F32.round_from(0)\n}\n"), vec![]);
-    assert_eq!(codes("pub fn f() -> F32 {\n  var acc = 0.0\n  F32.round_from(acc)\n}\n"), vec![Code::E0405]);
+    assert_eq!(codes("pub fn f() -> F32 {\n  F32.from(0)\n}\n"), vec![]);
+    assert_eq!(codes("pub fn f() -> F32 {\n  var acc = 0.0\n  F32.from(acc)\n}\n"), vec![Code::E0405]);
 }
 
 #[test]
@@ -131,14 +131,12 @@ fn float_literal_of_a_type_parameter_notes() {
             "a float literal is a value of `{t}` by itself: write it where `{t}` is expected (`let x: {t} = {lit}`) (§6.6)"
         )
     };
-    for (src, t, lit) in
-        [("T.round_from(0.5)", "T", "0.5"), ("T.round_from(-0.5)", "T", "-0.5"), ("T.round_from((0.5))", "T", "(0.5)")]
-    {
+    for (src, t, lit) in [("T.from(0.5)", "T", "0.5"), ("T.from(-0.5)", "T", "-0.5"), ("T.from((0.5))", "T", "(0.5)")] {
         let src = format!("pub fn f[T: Float](x: T) -> T {{ {src} }}\n");
         assert_eq!(of(&src), (Code::E0405, 0, vec![to(t, lit)]), "{src}");
     }
     let plain = "a literal takes no annotation of its own: give it its type in a binding (`let x: F32 = 0.5`)";
-    let literal = of("pub fn f[T: Int](x: T) -> T { T.trunc_from(0.5) }\n");
+    let literal = of("pub fn f[T: Int](x: T) -> T { T.trunc(0.5) }\n");
     assert_eq!(literal, (Code::E0405, 0, vec![plain.to_string()]));
     // The candidate of a removed method reads the same rule as the unification (`may_fit`).
     let removed =
@@ -168,7 +166,7 @@ fn operations_need_known_types() {
     );
     // A conversion function waits for its source: here the same type, decided later (§3.3).
     assert_eq!(
-        codes("pub fn f(x: F32) -> F32 {\n  var acc = 0.0\n  let r = F32.round_from(acc)\n  acc = x\n  r\n}\n"),
+        codes("pub fn f(x: F32) -> F32 {\n  var acc = 0.0\n  let r = F32.from(acc)\n  acc = x\n  r\n}\n"),
         vec![Code::E0413]
     );
     // The element type of `[]` may be decided later; left open, it is E0406 at `[]` (S-226).
@@ -320,7 +318,7 @@ fn the_limit_of_a_match_is_4096_steps() {
 fn conversions() {
     // With std, which declares `F32.from_bits` (§3.3).
     ok_with_std(
-        "pub fn f(i: I32, x: F64, y: F32, n: U8) -> F64 {\n  let _ = i as I64\n  let _ = F32.round_from(x)\n  let _ = I32.trunc_sat_from(y)\n  let d = y.to_bits()\n  let _ = F32.from_bits(d)\n  let _ = n as F32\n  (i as F64) + x\n}\n",
+        "pub fn f(i: I32, x: F64, y: F32, n: U8) -> F64 {\n  let _ = i as I64\n  let _ = F32.from(x)\n  let _ = I32.trunc_sat(y)\n  let d = y.to_bits()\n  let _ = F32.from_bits(d)\n  let _ = n as F32\n  (i as F64) + x\n}\n",
     );
     assert_eq!(codes("pub fn f(x: I64) -> I32 { x as I32 }\n"), vec![Code::E0411]);
     assert_eq!(codes("pub fn f(x: I64) -> F64 { x as F64 }\n"), vec![Code::E0411]);
@@ -328,14 +326,14 @@ fn conversions() {
     let src = "pub fn f(x: F32) -> I32 { x as I32 }\n";
     let a = check(src);
     let d = &a.diagnostics[0];
-    assert!((0..d.fixes.len()).any(|k| crate::fixed_region(src, d, k) == "I32.trunc_from(x)"));
+    assert!((0..d.fixes.len()).any(|k| crate::fixed_region(src, d, k) == "I32.trunc(x)"));
 }
 
 /// The E0411 says what the pair is (spec §3.3): only the number types have
 /// another way to convert, so a type parameter's text says it has no `as`, and
 /// the text of another type names no way (R-159, R-257). A float to a
-/// `T: Float` has the candidate `T.round_from` (S-231). An integer narrowing
-/// has no candidate; its note has the `Option` of `narrow_from`.
+/// `T: Float` has the candidate `T.from` (S-231). An integer narrowing
+/// has no candidate; its note has the `Option` of `narrow`.
 #[test]
 fn the_text_of_the_e0411_goes_by_the_pair() {
     let of = |src: &str| {
@@ -360,7 +358,7 @@ fn the_text_of_the_e0411_goes_by_the_pair() {
     }
     let (_, fixes, notes) = of("pub fn f(n: I64) -> I32 { n as I32 }\n");
     assert_eq!(fixes, 0);
-    assert!(notes[0].starts_with("`I32.narrow_from(…)` gives an `Option[I32]`"), "{notes:?}");
+    assert!(notes[0].starts_with("`I32.narrow(…)` gives an `Option[I32]`"), "{notes:?}");
 }
 
 /// A bound a failed `use` left unknown decides no conversion function
@@ -1057,7 +1055,7 @@ fn the_text_of_function_types_and_of_an_open_literal() {
     let src = "fn c(g: fn(U32) -> Buf[F32]) -> U32 {\n  1\n}\npub fn f() -> U32 {\n  c(Buf.zeroed)\n}\n";
     let d = check(src).diagnostics.remove(0);
     assert_eq!(d.message, "expected `fn(U32) -> Buf[F32]`, found `fn(U32) -> Buf[F32] uses {Alloc}`");
-    let d = check("pub fn f() -> I32 {\n  I32.trunc_from(2.5)\n}\n").diagnostics.remove(0);
+    let d = check("pub fn f() -> I32 {\n  I32.trunc(2.5)\n}\n").diagnostics.remove(0);
     assert_eq!(d.code, Code::E0405);
     assert!(d.notes[0].message.contains("`let x: F32 = 2.5`"), "{:?}", d.notes);
 }

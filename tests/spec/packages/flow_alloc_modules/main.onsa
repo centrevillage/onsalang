@@ -15,19 +15,19 @@ use util
 use util.{mk, K}
 
 pub flow a_qualified_call(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(util.mk(1).len())                          //~ E0805 @22
+  x * F32.from(util.mk(1).len())                          //~ E0805 @16
 }
 
 pub flow a_taken_call(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(mk(1).len())                               //~ E0805 @22
+  x * F32.from(mk(1).len())                               //~ E0805 @16
 }
 
 pub flow a_generic_function_of_a_module(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(util.id("abc").len())                      //~ E0805 @22
+  x * F32.from(util.id("abc").len())                      //~ E0805 @16
 }
 
 pub flow a_method_of_a_type_of_a_module(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(util.pt(1).name().len())                   //~ E0805
+  x * F32.from(util.pt(1).name().len())                   //~ E0805
 }
 
 pub flow a_hole_of_a_constant_of_a_module(x: F32 at sample) -> F32 at sample {

@@ -273,7 +273,7 @@ impl<'a> Walker<'a> {
         let e = match r {
             PathRes::Local(_) => return To::Local,
             PathRes::TypeParam(_) | PathRes::FlowBuiltin(_) | PathRes::ConstParam(_) => return To::Nothing,
-            // As the member of the representative type (`T.round_from`).
+            // As the member of the representative type (`T.from`).
             PathRes::BoundMember { member, .. } => Entity::Member(*member),
             PathRes::Namespace(e) | PathRes::Item { entity: e, .. } => *e,
         };

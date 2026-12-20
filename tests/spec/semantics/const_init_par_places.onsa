@@ -195,7 +195,7 @@ const RATIO: U32 = {
 // the length of a delay, the count of the copies and the clock of an input are constants of local bindings
 pub flow tapped(x: F32 at sample, slow: F32 at (sample / RATIO)) -> F32 at sample {
   let d = delay~(x, TAPS)
-  let ys = par~ i in 0 ..< TAPS { delay~(x, TAPS) * F32.round_from(i) }
+  let ys = par~ i in 0 ..< TAPS { delay~(x, TAPS) * F32.from(i) }
   d + ys[0] + ys[1] + ys[2] + (slow at sample)
 }
 

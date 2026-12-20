@@ -32,7 +32,7 @@ flow ticks4() -> U32 at (sample / 4) {
 }
 
 pub flow mix(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  x * F32.round_from(elapsed~()) + quarter~(p) * 10.0 + half~(p) * 100.0 + (lag4~(p) at sample) * 1000.0 + F32.round_from(ticks4~() at sample) * 10000.0
+  x * F32.from(elapsed~()) + quarter~(p) * 10.0 + half~(p) * 100.0 + (lag4~(p) at sample) * 1000.0 + F32.from(ticks4~() at sample) * 10000.0
 }
 
 fn is_mix(o: [F32; 7]) -> Bool {

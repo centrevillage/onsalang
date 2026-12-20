@@ -22,14 +22,14 @@ pub flow vdelay_zero_by_subtraction(x: F32 at sample, d: F32 at sample) -> F32 a
 
 pub flow par_empty_by_subtraction(x: F32 at sample) -> F32 at sample {
   let ys = par i in 0 ..< ONE - 1 { //~ E0808
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
 
 pub flow par_empty_by_a_difference_of_ends(x: F32 at sample) -> F32 at sample {
   let ys = par i in TWO ..< TWO { //~ E0808
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   ys[0]
 }
@@ -39,7 +39,7 @@ pub flow par_empty_by_a_difference_of_ends(x: F32 at sample) -> F32 at sample {
 pub flow computed_lengths(x: F32 at sample) -> F32 at sample {
   let b = delay~(x, TWO + 1, 0.5)
   let ys = par i in 0 ..< TWO + 1 {
-    x * F32.round_from(i)
+    x * F32.from(i)
   }
   b + ys[0] + ys[2]
 }

@@ -259,7 +259,7 @@ test "a choice with a guard that no value can split" {
 
 pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match (k, k % 2, 1) {
-    (n, _, 1) | (_, n, 2) if n > 5 => x * F32.round_from(n),
+    (n, _, 1) | (_, n, 2) if n > 5 => x * F32.from(n),
     _ => x,
   }
 }
@@ -267,7 +267,7 @@ pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
 pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
   par i in 0 ..< 2 {
     match (1, i, k) {
-      (1, j, _) | (2, _, j) if j > 5 => x * F32.round_from(j),
+      (1, j, _) | (2, _, j) if j > 5 => x * F32.from(j),
       _ => x,
     }
   }
@@ -275,14 +275,14 @@ pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
 
 pub flow tilde(k: U32 at sample, j: U32 at sample) -> F32 at sample {
   match~ (1, k, j) {
-    (1, n, _) | (2, _, n) if n > 5 => acc~(F32.round_from(n)),
+    (1, n, _) | (2, _, n) if n > 5 => acc~(F32.from(n)),
     _ => acc~(0.0),
   }
 }
 
 pub flow tilde_the_guard_reads_no_split_name(k: U32 at sample, j: U32 at sample) -> F32 at sample {
   match~ (k, j) {
-    (n, _) | (_, n) if k > 5 => acc~(F32.round_from(n)),
+    (n, _) | (_, n) if k > 5 => acc~(F32.from(n)),
     _ => acc~(0.0),
   }
 }

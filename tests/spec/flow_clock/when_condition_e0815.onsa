@@ -65,7 +65,7 @@ pub flow in_an_arm_of_if_tilde(x: F32 at sample, c: Bool at sample) -> F32 at sa
 }
 
 pub flow in_a_par_body(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { dws4~(x * F32.round_from(i + 1)).when~(c) at sample } //~ E0815 @71
+  let ys = par~ i in 0 ..< 2 { dws4~(x * F32.from(i + 1)).when~(c) at sample } //~ E0815 @65
   ys[0] + ys[1]
 }
 

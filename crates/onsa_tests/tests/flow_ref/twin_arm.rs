@@ -9,7 +9,7 @@
 //! `reset_if~(c)`, `reset_if~(cb)`, `reset_if~(c4)` and `reset_if~(c8)` (`c4` and `c8` are signals of `sample / 4` and
 //! `sample / 8`), on `prev~`, `delay~` with an `init` and `vdelay~`, in the two wraps: the case of the wrap `w`, the head `h` and
 //! the chain `i` is the seed `w * 3 * N + h * N + i` (`N` chains). The mutants of `fb` (`rot`): the first condition negated (an
-//! even seed), or the chain not used (an odd seed: `g2~(y - y + xv)`, and in a `par~` `xv + F32.round_from(i) + <chain> * 0.0`:
+//! even seed), or the chain not used (an odd seed: `g2~(y - y + xv)`, and in a `par~` `xv + F32.from(i) + <chain> * 0.0`:
 //! the chain is read, so no binding is unused).
 
 use std::collections::BTreeSet;
@@ -97,13 +97,10 @@ pub fn make_arm(seed: u64, rot: bool) -> (String, BTreeSet<&'static str>) {
     let (fa_chain, fb_chain, unused) = (text(&mods), text(&fb_mods), rot && seed % 2 == 1);
     let (fa, fb) = if par {
         let each = |body: String| format!("let ys = par~ i in 0 ..< 2 {{ {body} }}\n  ys[0] + ys[1] * 10.0");
-        let value = if unused {
-            format!("xv + F32.round_from(i) + {fb_chain} * 0.0")
-        } else {
-            format!("{fb_chain} + F32.round_from(i)")
-        };
+        let value =
+            if unused { format!("xv + F32.from(i) + {fb_chain} * 0.0") } else { format!("{fb_chain} + F32.from(i)") };
         (
-            each(format!("match~ {fa_chain} + F32.round_from(i) {{ v => g2~(v).down~(2) at sample }}")),
+            each(format!("match~ {fa_chain} + F32.from(i) {{ v => g2~(v).down~(2) at sample }}")),
             each(format!("g2~({value}).down~(2) at sample")),
         )
     } else {

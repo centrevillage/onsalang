@@ -14,7 +14,7 @@ fn div_i8(a: I8, b: I8) -> I8 {
 }
 
 fn to_i64(f: F64) -> I64 {
-  I64.trunc_from(f)
+  I64.trunc(f)
 }
 
 pub struct Panics {

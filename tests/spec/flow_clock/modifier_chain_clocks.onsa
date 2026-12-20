@@ -135,7 +135,7 @@ pub flow chains_in_if_tilde_and_match_tilde(c: Bool at sample, n: U32 at block, 
 }
 
 pub flow chain_in_a_par_tilde(p: F32 at block, x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { x * (lp~(p * F32.round_from(i)).down~(4) at sample) }
+  let ys = par~ i in 0 ..< 2 { x * (lp~(p * F32.from(i)).down~(4) at sample) }
   ys[0] + ys[1]
 }
 

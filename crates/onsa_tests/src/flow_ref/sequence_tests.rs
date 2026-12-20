@@ -21,7 +21,7 @@ flow off(c: F32 at init, x: F32 at sample) -> F32 at sample { x + c }
 flow inv(x: I32 at sample) -> I32 at sample { 10 / x }
 flow ib(n: I32 at init, x: F32 at sample) -> F32 at sample {
   let k = 100 / n
-  x + F32.round_from(k)
+  x + F32.from(k)
 }
 flow one() -> F32 at sample { 1.0 }
 flow first2(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
@@ -101,10 +101,10 @@ fn a_state_made_in_a_loop_is_made_again_each_pass_and_the_pass_reads_its_own() {
   }
   for n in 1 ..< 3 {
     var out: [F32; 3] = [0.0; 3]
-    var st = off.init(off.Config { c: F32.round_from(n) }, 8.0)
+    var st = off.init(off.Config { c: F32.from(n) }, 8.0)
     off.process(inout st, ramp(), inout out)
-    assert out[0] == 1.0 + F32.round_from(n)
-    assert out[2] == 3.0 + F32.round_from(n)
+    assert out[0] == 1.0 + F32.from(n)
+    assert out[2] == 3.0 + F32.from(n)
   }
 }");
     assert_eq!((&r.verdict, r.asserts, r.panic), (&Verdict::Ok, 13, None));

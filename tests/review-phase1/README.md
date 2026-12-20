@@ -75,7 +75,7 @@
 | `cback/p5/`、`cback/p13/` | R-48 |
 | `cback/p6/` | R-66 |
 | `cback/p8/` | R-09、R-109。借用の配列を `Span` に渡す形は `tests/pipeline/span_const.onsa` でも確かめる。R-09 のため入力は残す |
-| `cback/p10/` | R-11。W2-05 で期待値付きのテストへ移した: テストベクトルの `u32.narrow_i8`〜`u64.narrow_i64`（`vectors-c`）、`tests/spec/c_runtime/c_narrow_u2s.onsa`、`crates/onsa_backend_c/src/tests.rs` の `narrow_from_unsigned_compares_the_upper_bound_alone`。符号付きから符号無しへは `c_narrow_s2u.onsa`（-Werror の警告は W2-09） |
+| `cback/p10/` | R-11。W2-05 で期待値付きのテストへ移した: テストベクトルの `u32.narrow_i8`〜`u64.narrow_i64`（`vectors-c`）、`tests/spec/c_runtime/c_narrow_u2s.onsa`、`crates/onsa_backend_c/src/tests.rs` の `narrow_unsigned_compares_the_upper_bound_alone`。符号付きから符号無しへは `c_narrow_s2u.onsa`（-Werror の警告は W2-09） |
 | `cback/p11/` | R-15、R-48。R-15 の形（入力名 `params`）は W10-03 U1/t で `crates/onsa_cli/tests/cli/process_io_shapes.rs` の `nin`・`no_params`・`bk_params` へ移した。R-48 の形（`init` の入力 `g`）のため入力は残す |
 | `cback/p12/` | R-93 |
 | `cback/p14/` | R-10。W2-05 で期待値付きのテストへ移した: テストベクトルの `u32.mul`・`u32.smul`・`u32.checked_mul`（`vectors-c` の `c-gcc` が、gcc の -O2 で消えていた検査を確かめる）、`tests/spec/c_runtime/c_mul.onsa` |

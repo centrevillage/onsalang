@@ -23,7 +23,7 @@ pub flow pardelays(
   fb: F32 at block,
 ) -> F32 at sample {
   let vs = par~ i in 0 ..< V {
-    comb~(x * F32.round_from(i + 1), fb)
+    comb~(x * F32.from(i + 1), fb)
   }
   sum(vs) * 0.125
 }

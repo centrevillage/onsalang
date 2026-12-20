@@ -35,7 +35,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
 @export
 pub flow a_binding_read_at_block(x: F32 at sample, @param(min: 0, max: 7, default: 2) k: U32 at block) -> F32 at sample {
   match~ k {
-    n => gsum~(x, F32.round_from(n)),
+    n => gsum~(x, F32.from(n)),
   }
 }
 

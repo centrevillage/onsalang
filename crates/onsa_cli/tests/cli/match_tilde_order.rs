@@ -54,9 +54,9 @@ fn the_target_is_evaluated_before_the_guards_and_the_bodies() {
         "pub flow f(x: I32 at sample) -> F32 at sample {
   match~ 100 / x { // C
     n if 200 / n > 5 => { // G
-      acc~(F32.round_from(300 / x)) // T
+      acc~(F32.from(300 / x)) // T
     },
-    _ => F32.round_from(400 / x), // E
+    _ => F32.from(400 / x), // E
   }
 }
 ",
@@ -73,9 +73,9 @@ fn a_guard_is_evaluated_before_the_bodies() {
         "pub flow f(x: I32 at sample) -> F32 at sample {
   match~ x {
     n if 100 / n > 5 => { // G
-      acc~(F32.round_from(200 / x)) // T
+      acc~(F32.from(200 / x)) // T
     },
-    _ => F32.round_from(300 / x), // E
+    _ => F32.from(300 / x), // E
   }
 }
 ",
@@ -92,10 +92,10 @@ fn the_second_guard_is_evaluated_before_the_first_body() {
         "pub flow f(x: I32 at sample) -> F32 at sample {
   match~ x {
     n if n < 0 => { // G1
-      F32.round_from(200 / x) // T1
+      F32.from(200 / x) // T1
     },
     n if 100 / n > 5 => { // G2
-      acc~(F32.round_from(300 / x)) // T2
+      acc~(F32.from(300 / x)) // T2
     },
     _ => 0.0,
   }
@@ -114,9 +114,9 @@ fn the_bodies_are_evaluated_in_the_order_written() {
         "pub flow f(x: I32 at sample) -> F32 at sample {
   match~ x {
     0 => { // C1
-      acc~(F32.round_from(100 / x)) // T1
+      acc~(F32.from(100 / x)) // T1
     },
-    _ => F32.round_from(200 / x), // T2
+    _ => F32.from(200 / x), // T2
   }
 }
 ",
@@ -130,7 +130,7 @@ fn the_bodies_are_evaluated_in_the_order_written() {
     0 => { // C1
       acc~(0.0) // T1
     },
-    _ => F32.round_from(200 / x), // T2
+    _ => F32.from(200 / x), // T2
   }
 }
 ",
@@ -149,9 +149,9 @@ fn the_bodies_of_three_arms_are_evaluated_in_the_order_written() {
       acc~(1.0) // T1
     },
     n if n > -1 => { // C2
-      F32.round_from(100 / x) // T2
+      F32.from(100 / x) // T2
     },
-    _ => F32.round_from(200 / x), // T3
+    _ => F32.from(200 / x), // T3
   }
 }
 ",
@@ -173,7 +173,7 @@ fn a_guard_after_the_taken_arm_is_not_evaluated_but_the_bodies_are() {
     n if 100 / n > 5 => { // G2
       2.0 // T2
     },
-    _ => F32.round_from(300 / x), // T3
+    _ => F32.from(300 / x), // T3
   }
 }
 ",
@@ -225,7 +225,7 @@ fn the_target_of_a_match_tilde_in_an_arm_is_evaluated_in_its_place() {
         "pub flow f(x: I32 at sample) -> F32 at sample {
   match~ x {
     0 => { // C1
-      acc~(F32.round_from(100 / x)) // T1
+      acc~(F32.from(100 / x)) // T1
     },
     _ => { // C2
       match~ 100 / x { // C3
@@ -255,7 +255,7 @@ fn an_if_tilde_in_an_arm_is_evaluated_in_its_place() {
         0.0
       }
     },
-    _ => F32.round_from(200 / x), // T3
+    _ => F32.from(200 / x), // T3
   }
 }
 ",

@@ -22,7 +22,7 @@ pub flow left_of_the_last(x: F32 at sample) -> F32 at sample {
 // The struct is made in the body, and two fields are read in another order.
 pub flow two_fields(x: F32 at sample) -> F32 at sample {
   let Pair { k: n, l: a, _ } = Pair { l: x, r: 100.0, k: 3 }
-  a * F32.round_from(n)
+  a * F32.from(n)
 }
 
 test "a destructuring let with a last _ in a flow" {

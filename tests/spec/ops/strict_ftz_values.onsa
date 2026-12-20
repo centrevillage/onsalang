@@ -44,7 +44,7 @@ pub flow decay(x: F32 at sample) -> F32 at sample {
 @export
 pub flow arms(x: F32 at sample) -> F32 at sample { if x > 0.0 { x * 0.5 } else { x * 0.25 } }
 @export
-pub flow spread(x: F32 at sample) -> [F32; 2] at sample { par i in 0 ..< 2 { x * F32.round_from(i + 1) * 0.25 } }
+pub flow spread(x: F32 at sample) -> [F32; 2] at sample { par i in 0 ..< 2 { x * F32.from(i + 1) * 0.25 } }
 @export
 pub flow twice(x: F32 at sample) -> F32 at sample { halve~(halve~(x)) }
 

@@ -8,7 +8,7 @@
 // stopped, and one given a constant, a value of `init` or the index of a `par~` is made at `init`. The same flow called with its own input at `sample` (`pa` below) panics at the frame. `100 / n` is the poison: it panics when n is 0. Each test has one call that panics, marked.
 
 flow pa(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / n)
+  x * F32.from(100 / n)
 }
 
 pub flow fa(x: F32 at sample, n: I32 at block) -> F32 at sample {
@@ -20,7 +20,7 @@ pub flow fw(x: F32 at sample, n: I32 at block, c: Bool at sample) -> F32 at samp
 }
 
 flow leafk(x: F32 at sample, k: U32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / k)
+  x * F32.from(100 / k)
 }
 
 pub flow fan_ok(x: F32 at sample) -> F32 at sample {
@@ -34,7 +34,7 @@ pub flow fan_zero(x: F32 at sample) -> F32 at sample {
 }
 
 flow leafn(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / (n - 1))
+  x * F32.from(100 / (n - 1))
 }
 
 pub flow by_const(x: F32 at sample) -> F32 at sample {
@@ -46,7 +46,7 @@ pub flow by_init(x: F32 at sample, n: I32 at init) -> F32 at sample {
 }
 
 flow pr(x: F32 at sample, u: I32 at sample, v: I32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / (u - 1)) + F32.round_from(v)
+  x * F32.from(100 / (u - 1)) + F32.from(v)
 }
 
 pub flow sw(x: F32 at sample, a: I32 at block, b: I32 at init) -> F32 at sample {
@@ -63,7 +63,7 @@ pub flow nest(x: F32 at sample, p: I32 at block, c: I32 at init) -> F32 at sampl
 
 // the part inside has the input in another place than the part that calls it
 flow leafm(n: I32 at sample, x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(100 / n)
+  x * F32.from(100 / n)
 }
 
 flow mid3(x: F32 at sample, h: I32 at sample) -> F32 at sample {

@@ -576,7 +576,7 @@ fn the_indices_of_nested_pars_are_qualified_by_the_name_of_their_par() {
 #[test]
 fn the_edges_of_nested_pars_go_from_the_indices_and_the_body_to_the_results() {
     let dot = graph_of(FRAMES, "nest");
-    // `acc~(x, F32.round_from((i * 10) + j))` reads the input and both indices.
+    // `acc~(x, F32.from((i * 10) + j))` reads the input and both indices.
     for from in ["x", "m.i", "m.par_0.j"] {
         dot.solid(from, "m.par_0.acc_0");
     }
@@ -780,7 +780,7 @@ fn the_indices_of_two_pars_with_one_index_name_are_two_vertices_in_two_frames() 
 #[test]
 fn an_index_named_like_a_node_of_its_body_is_not_that_node() {
     let dot = graph_of(LABELS, "shadow");
-    // S-1168: the node of `lp~(x * F32.round_from(lp_0))` is named `lps.lp_0` by §11.6 and the index `lp_0` would be
+    // S-1168: the node of `lp~(x * F32.from(lp_0))` is named `lps.lp_0` by §11.6 and the index `lp_0` would be
     // `lps.lp_0` by §1.3, the same name; they are two vertices, the index `lps._lp_0`, and the test asks only that the two
     // are different vertices and not declared twice.
     assert!(dot.declared_twice().is_empty(), "a vertex is declared twice: {:?}", dot.declared_twice());
@@ -873,7 +873,7 @@ fn a_par_calling_a_flow_of_another_module_has_the_node_with_the_name_of_the_flow
     );
     d.write(
         "voices.onsa",
-        "use filters.lp\n\npub flow voices(x: F32 at sample) -> F32 at sample {\n  let ps = par~ i in 0 ..< 2 { lp~(x * F32.round_from(i)) }\n  ps[0] + ps[1]\n}\n",
+        "use filters.lp\n\npub flow voices(x: F32 at sample) -> F32 at sample {\n  let ps = par~ i in 0 ..< 2 { lp~(x * F32.from(i)) }\n  ps[0] + ps[1]\n}\n",
     );
     let out = run(d.root(), &["graph", "voices", &d.arg()]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);

@@ -23,13 +23,13 @@ rt fn sel_x(v: U32, x: F32) -> U32 {
 
 rt fn sel_k(v: U32, k: U32) -> U32 {
   var r: U32 = 1
-  match v { b if F32.round_from(b) * F32.round_from(k) > 1.0 => { r = 0 }, _ => {} }
+  match v { b if F32.from(b) * F32.from(k) > 1.0 => { r = 0 }, _ => {} }
   r
 }
 
 rt fn sel_s(v: U32, x: F32) -> U32 {
   var r: U32 = 1
-  match v { b if F32.round_from(b) + x > 1.0 => { r = 0 }, _ => {} }
+  match v { b if F32.from(b) + x > 1.0 => { r = 0 }, _ => {} }
   r
 }
 
@@ -72,7 +72,7 @@ pub flow fb_a_block_target_and_a_sample_guard(x: F32 at sample, k: U32 at block,
 // The binding and a `block` input in one comparison (c3_round_mul).
 pub flow fa_a_guard_of_the_binding_times_a_block_input(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
   match~ n {
-    b if F32.round_from(b) * F32.round_from(k) > 1.0 => acc~(x),
+    b if F32.from(b) * F32.from(k) > 1.0 => acc~(x),
     _ => 0.5,
   }
 }
@@ -87,7 +87,7 @@ pub flow fb_a_guard_of_the_binding_times_a_block_input(x: F32 at sample, k: U32 
 // The binding and a `sample` input in one comparison (c6_b_sample).
 pub flow fa_a_guard_of_the_binding_plus_a_sample_input(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
   match~ n {
-    b if F32.round_from(b) + x > 1.0 => acc~(x),
+    b if F32.from(b) + x > 1.0 => acc~(x),
     _ => 0.5,
   }
 }
@@ -119,7 +119,7 @@ pub flow fb_the_guard_of_the_second_arm(x: F32 at sample, k: U32 at block, n: U3
 // A body that reads the binding too, at the clock of the guard (`sample`).
 pub flow fa_a_body_that_reads_the_binding_too(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
   match~ k {
-    b2 if b2 < 2 && x > 0.0 => acc~(x + F32.round_from(b2)),
+    b2 if b2 < 2 && x > 0.0 => acc~(x + F32.from(b2)),
     _ => 0.5,
   }
 }
@@ -127,7 +127,7 @@ pub flow fa_a_body_that_reads_the_binding_too(x: F32 at sample, k: U32 at block,
 pub flow fb_a_body_that_reads_the_binding_too(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
   let sel = sel_x(k, x)
   let b2 = if sel == 0 { k } else { 0 }
-  let t0 = acc~(x + F32.round_from(b2))
+  let t0 = acc~(x + F32.from(b2))
   let t1 = 0.5
   if sel == 0 { t0 } else { t1 }
 }

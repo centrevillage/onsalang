@@ -335,7 +335,7 @@ fn for_over_span_uses_len_prim() {
 #[test]
 fn from_fn_closure_is_inlined() {
     let d = text(
-        "use std.array\n\npub fn squares(k: F32) -> [F32; 3] {\n  array.from_fn(fn(i) { (F32.round_from(i)) * k })\n}\n",
+        "use std.array\n\npub fn squares(k: F32) -> [F32; 3] {\n  array.from_fn(fn(i) { (F32.from(i)) * k })\n}\n",
     );
     // A `Build` (V-36) where the value goes, the result: no array copied.
     let build = "  build __i < 3 call {\n    let i: U32 = __i\n    (round.U32.F32(i) * k)\n  }\n";
@@ -383,11 +383,11 @@ fn consts_and_assoc_consts() {
 #[test]
 fn methods_and_builtin_prims() {
     let d = text(
-        "pub fn f(x: F64, n: I64) -> I32 {\n  let a = I32.trunc_sat_from(x)\n  let b = match I32.narrow_from(n) {\n    Some(v) => v,\n    None => 0,\n  }\n  let _ = x.to_bits()\n  a + b\n}\n",
+        "pub fn f(x: F64, n: I64) -> I32 {\n  let a = I32.trunc_sat(x)\n  let b = match I32.narrow(n) {\n    Some(v) => v,\n    None => 0,\n  }\n  let _ = x.to_bits()\n  a + b\n}\n",
     );
     assert!(d.contains("trunc_sat.F64.I32(x)"), "{d}");
-    // `narrow_from` is Onsa over its primitive (S-71).
-    assert!(d.contains("std.core.num.I32.narrow_from__I64(n)"), "{d}");
+    // `narrow` is Onsa over its primitive (S-71).
+    assert!(d.contains("std.core.num.I32.narrow__I64(n)"), "{d}");
     assert!(d.contains("narrow_parts.I64.I32(x)"), "{d}");
     assert!(d.contains("to_bits.F64(x)"), "{d}");
     assert!(d.contains("switch "), "{d}");
@@ -996,7 +996,7 @@ fn sub_instances_are_wired_per_phase() {
 
 #[test]
 fn par_replicates_state_and_loops() {
-    let src = "use std.math.{sum}\n\nconst N: U32 = 4\n\npub flow saw(f0: F32 at block) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow uni(f0: F32 at block) -> F32 at sample {\n  let saws = par~ i in 0..<N {\n    saw~(f0 * (1.0 + (F32.round_from(i) * 0.01)))\n  }\n  sum(saws)\n}\n";
+    let src = "use std.math.{sum}\n\nconst N: U32 = 4\n\npub flow saw(f0: F32 at block) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow uni(f0: F32 at block) -> F32 at sample {\n  let saws = par~ i in 0..<N {\n    saw~(f0 * (1.0 + (F32.from(i) * 0.01)))\n  }\n  sum(saws)\n}\n";
     let d = text(src);
     assert!(
         d.contains("type t.uni.State = struct { saws: [t.uni.saws.__State; 4], _poisoned: Bool, _initialized: Bool }"),
@@ -1417,7 +1417,7 @@ fn a_flow_with_a_port_at_sample_over_n_has_no_process() {
 fn the_time_is_a_parameter_of_the_stages_of_a_flow_that_reads_it() {
     let m = core(
         "flow tk(x: F32 at sample) -> U32 at sample {\n  sample_tick()\n}\n\
-         pub flow top(x: F32 at sample) -> F32 at sample {\n  x + F32.round_from(tk~(x))\n}\n\
+         pub flow top(x: F32 at sample) -> F32 at sample {\n  x + F32.from(tk~(x))\n}\n\
          pub flow plain(x: F32 at sample) -> F32 at sample {\n  x\n}\n",
     );
     let fl = |name: &str| m.flows.iter().find(|f| f.name.ends_with(name)).expect("the flow");
@@ -1443,7 +1443,7 @@ fn the_counter_advances_in_tick_alone_and_sample_tick_reads_the_time_passed() {
     let m = core(
         "flow so(p: F32 at block) -> F32 at (sample / 4) {\n  prev~(p at (sample / 4))\n}\n\
          flow tk(x: F32 at sample) -> U32 at sample {\n  sample_tick()\n}\n\
-         pub flow top(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  (so~(p) at sample) + F32.round_from(tk~(x))\n}\n",
+         pub flow top(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  (so~(p) at sample) + F32.from(tk~(x))\n}\n",
     );
     let text = |end: &str| {
         let f = m.fns.iter().find(|f| f.name.ends_with(end)).unwrap_or_else(|| panic!("no {end}\n{}", dump(&m)));

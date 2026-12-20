@@ -31,36 +31,36 @@ pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
 
 pub flow whole_value(x: F32 at sample) -> F32 at sample {
   let saws = par~ i in 0 ..< 2 {
-    lp~(x * F32.round_from(i + 1))
+    lp~(x * F32.from(i + 1))
   }
   pair_sum(saws)
 }
 
 pub flow inside_value(x: F32 at sample) -> F32 at sample {
-  let a = 0.5 * pair_sum(par~ i in 0 ..< 2 { lp~(x * F32.round_from(i + 1)) })
+  let a = 0.5 * pair_sum(par~ i in 0 ..< 2 { lp~(x * F32.from(i + 1)) })
   a
 }
 
 pub flow two_kinds(x: F32 at sample) -> F32 at sample {
   let vs = par~ i in 0 ..< 2 {
-    lp~(prev~(x)) + lp~(x * F32.round_from(i))
+    lp~(prev~(x)) + lp~(x * F32.from(i))
   }
   pair_sum(vs)
 }
 
 pub flow nested(x: F32 at sample) -> F32 at sample {
   let m = par~ i in 0 ..< 2 {
-    pair_sum(par~ j in 0 ..< 2 { lp~(x * F32.round_from(i + j)) })
+    pair_sum(par~ j in 0 ..< 2 { lp~(x * F32.from(i + j)) })
   }
   pair_sum(m)
 }
 
 pub flow in_output(x: F32 at sample) -> F32 at sample {
-  pair_sum(par~ i in 0 ..< 2 { lp~(x * F32.round_from(i + 1)) })
+  pair_sum(par~ i in 0 ..< 2 { lp~(x * F32.from(i + 1)) })
 }
 
 pub flow with_a_let(x: F32 at sample) -> F32 at sample {
-  let ps = par~ i in 0 ..< 2 { prev~(x * F32.round_from(i + 1)) }
+  let ps = par~ i in 0 ..< 2 { prev~(x * F32.from(i + 1)) }
   let q = 1.0 + prev~(x)
   pair_sum(ps) + q
 }

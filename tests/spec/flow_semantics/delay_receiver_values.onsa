@@ -64,7 +64,7 @@ pub flow when_vdelay(x: F32 at sample, c: Bool at sample) -> F32 at sample {
 }
 
 pub flow when_in_par(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { prev~(x * F32.round_from(i + 1)).when~(c) }
+  let ys = par~ i in 0 ..< 2 { prev~(x * F32.from(i + 1)).when~(c) }
   ys[0] + ys[1] * 10.0
 }
 

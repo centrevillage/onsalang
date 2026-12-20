@@ -360,7 +360,7 @@ flow arms(k: I32 at sample, d: I32 at sample) -> I32 at sample { match~ k { 0 =>
 fn a_form_the_evaluator_has_not_is_an_error_of_the_call_and_not_a_status() {
     // A string literal (`"ab".len()`, §11.5) is a form the evaluator has not: `init` is `Unavailable`, whatever the values. It
     // is no panic of the program, so it is not the status 1 (that is the program's, which the C API reports).
-    let src = "flow p(x: F32 at sample) -> F32 at sample { x + F32.round_from(\"ab\".len()) }";
+    let src = "flow p(x: F32 at sample) -> F32 at sample { x + F32.from(\"ab\".len()) }";
     let r = with_flow(src, "p", |view, def| Boundary::new(view, def, 48000.0).init(&[], None));
     assert!(matches!(r, Err(Stop { fault: Fault::Unavailable(_), .. })), "{r:?}");
 }

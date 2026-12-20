@@ -33,7 +33,7 @@ pub fn pattern(v: U32) -> Bool {
 }
 
 pub flow in_a_flow(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from(C.B)
+  x * F32.from(C.B)
 }
 
 // A reader of a reader.

@@ -62,7 +62,7 @@ flow part(p: F32 at block) -> F32 at sample {
 pub flow slow_in_part(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { part~(p).down~(2) at sample }
 
 @export
-pub flow rate_and_time() -> F32 at sample { rate~() + F32.round_from(tk~()) }
+pub flow rate_and_time() -> F32 at sample { rate~() + F32.from(tk~()) }
 
 @export
 pub flow slow_branch(@param(min: 0, max: 1, default: 1) k: U32 at block, x: F32 at sample) -> F32 at sample {

@@ -33,7 +33,7 @@ fn a_value_of_the_parameter_kinds_is_of_its_stage_through_at_and_one_that_reads_
     let q = (n at sample) / m
     let l = prev~(x)
     let k = (a at block) / 2
-    x * F32.round_from(q + k) + (((p at (sample / 4)) * 2.0) at sample) + (l at sample) * 2.0
+    x * F32.from(q + k) + (((p at (sample / 4)) * 2.0) at sample) + (l at sample) * 2.0
 }";
     let got =
         stages(src, &["(n at sample) / m", "(a at block) / 2", "((p at (sample / 4)) * 2.0)", "(l at sample) * 2.0"]);
@@ -49,7 +49,7 @@ fn a_conditional_form_is_of_the_clock_of_its_conditions_and_a_let_of_its_stage()
     let z = if g { 1 } else { 2 }
     let w = match (o at sample) { Some(v) => v, None => 0 }
     let t = ((d != 0) at sample) && d > 1
-    x * F32.round_from(y + z + w) + (if t { 1.0 } else { 0.0 })
+    x * F32.from(y + z + w) + (if t { 1.0 } else { 0.0 })
 }";
     let got = stages(src, &["g", "(d != 0)", "if (d != 0) at sample { 100 / (d - 1) } else { 0 }", "100 / (d - 1)"]);
     assert_eq!(got, [(Clock::Block, S), (Clock::Block, Clock::Block), (S, S), (Clock::Block, Clock::Block)]);

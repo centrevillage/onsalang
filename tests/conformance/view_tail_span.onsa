@@ -40,13 +40,13 @@ pub rt fn side(c: Bool) -> Side {
 pub rt fn ramp(v: F32, k: F32) -> [F32; N] {
   var a: [F32; N] = [0.0; N]
   for j in 0 ..< N {
-    a[j] = v + (k * F32.round_from(j))
+    a[j] = v + (k * F32.from(j))
   }
   a
 }
 
 pub rt fn index(x: F32) -> U32 {
-  U32.trunc_sat_from((x * 8.0) + 8.0) % N
+  U32.trunc_sat((x * 8.0) + 8.0) % N
 }
 
 pub rt fn pick_at(s: Span[F32], i: U32) -> F32 {
@@ -157,13 +157,13 @@ pub rt fn receiver_slice(c: Bool, x: F32, y: F32) -> F32 {
 pub rt fn receiver_len(c: Bool, x: F32, y: F32) -> F32 {
   let a = ramp(x, 1.0)
   let b = ramp(y, 2.0)
-  F32.round_from((if c { a } else { b }).len()) + pick_at(a, index(y))
+  F32.from((if c { a } else { b }).len()) + pick_at(a, index(y))
 }
 
 pub rt fn receiver_slice_len(c: Bool, x: F32, y: F32) -> F32 {
   let a = ramp(x, 1.0)
   let b = ramp(y, 2.0)
-  F32.round_from((if c { a } else { b }).slice(3, 9).len()) + pick_at(b, index(x))
+  F32.from((if c { a } else { b }).slice(3, 9).len()) + pick_at(b, index(x))
 }
 
 // A `FixedStr` at a `Span[U8]`: the arm that is run gives the bytes in use.

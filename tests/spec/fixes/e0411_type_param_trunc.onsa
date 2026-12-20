@@ -4,10 +4,10 @@
 // fixes = 2
 
 // E0411 of an `as` from a type parameter with the bound `Float` (`x: T`) to an integer (§3.3). A float to an integer
-// reads differently in other languages, so the candidates are listed by reading, as for a concrete float: `trunc_sat_from`
-// first (the meaning of Rust's `as`, saturating, NaN is 0) and `trunc_from` second (out of range and NaN panic). The
+// reads differently in other languages, so the candidates are listed by reading, as for a concrete float: `trunc_sat`
+// first (the meaning of Rust's `as`, saturating, NaN is 0) and `trunc` second (out of range and NaN panic). The
 // source bound of both is `Float`, which `T: Float` satisfies. Each candidate replaces the whole `as` expression, the
-// operand stays as written (`-x as I32` is `(-x) as I32`, §3.1, so `I32.trunc_sat_from(-x)`), and the parentheses of
+// operand stays as written (`-x as I32` is `(-x) as I32`, §3.1, so `I32.trunc_sat(-x)`), and the parentheses of
 // the place stay. A target that is an alias of an integer keeps its name in the candidate. The positions
 // are the end of a function, a `let`, an argument, an operand, a branch, a closure and a method of an `impl` with a
 // bounded parameter. One error in each function (P-01), so no error is left after either candidate. The last function
@@ -86,5 +86,5 @@ pub fn in_a_closure[T: Float](x: T) -> [I32; 4] {
 }
 
 pub fn fine[T: Float](x: T, y: T) -> I32 {
-  I32.trunc_sat_from(x) + I32.trunc_from(-y)
+  I32.trunc_sat(x) + I32.trunc(-y)
 }

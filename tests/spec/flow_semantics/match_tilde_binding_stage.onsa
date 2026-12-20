@@ -39,7 +39,7 @@ pub flow bias(a: F32 at init, x: F32 at sample) -> F32 at sample {
 // The spec's example: the binding is read by the `block` input of the instance in the arm.
 pub flow a_binding_in_a_block_input(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match~ k {
-    n => scale~(x, F32.round_from(n)),
+    n => scale~(x, F32.from(n)),
   }
 }
 
@@ -47,7 +47,7 @@ pub flow a_binding_in_a_block_input(x: F32 at sample, k: U32 at block) -> F32 at
 pub flow an_untaken_arm_is_fed_the_default(x: F32 at sample, k: U32 at block) -> F32 at sample {
   let o: Option[U32] = if k > 0 { Some(k) } else { None }
   match~ o {
-    Some(n) => gsum~(x, F32.round_from(n)),
+    Some(n) => gsum~(x, F32.from(n)),
     None => 0.0,
   }
 }
@@ -55,8 +55,8 @@ pub flow an_untaken_arm_is_fed_the_default(x: F32 at sample, k: U32 at block) ->
 // The guard `n > 2` is of `block`, so the binding of the second arm has the clock `block` too: both arms feed their instance at `block`.
 pub flow guards_at_block(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match~ k {
-    n if n > 2 => gsum~(x, F32.round_from(n)),
-    m => gsum~(x, F32.round_from(m) * 10.0),
+    n if n > 2 => gsum~(x, F32.from(n)),
+    m => gsum~(x, F32.from(m) * 10.0),
   }
 }
 
@@ -64,14 +64,14 @@ pub flow guards_at_block(x: F32 at sample, k: U32 at block) -> F32 at sample {
 
 pub flow a_binding_in_an_init_input(x: F32 at sample, k: U32 at init) -> F32 at sample {
   match~ k {
-    n => bias~(F32.round_from(n), x),
+    n => bias~(F32.from(n), x),
   }
 }
 
 // The initial value of a delay.
 pub flow a_binding_in_the_init_of_a_delay(x: F32 at sample, k: U32 at init) -> F32 at sample {
   match~ k {
-    n => prev~(x, F32.round_from(n)),
+    n => prev~(x, F32.from(n)),
   }
 }
 
@@ -81,7 +81,7 @@ pub flow a_binding_in_the_init_of_a_delay(x: F32 at sample, k: U32 at init) -> F
 pub flow an_untaken_arm_divides_at_init(x: F32 at sample, k: I32 at init) -> F32 at sample {
   let o: Option[I32] = if k > 0 { Some(k) } else { None }
   match~ o {
-    Some(n) => bias~(F32.round_from(100 / n), x),
+    Some(n) => bias~(F32.from(100 / n), x),
     None => 0.0,
   }
 }
@@ -90,7 +90,7 @@ pub flow an_untaken_arm_divides_at_init(x: F32 at sample, k: I32 at init) -> F32
 pub flow an_untaken_arm_divides_at_block(x: F32 at sample, k: I32 at block) -> F32 at sample {
   let o: Option[I32] = if k > 0 { Some(k) } else { None }
   match~ o {
-    Some(n) => scale~(x, F32.round_from(100 / n)),
+    Some(n) => scale~(x, F32.from(100 / n)),
     None => 0.0,
   }
 }
@@ -99,7 +99,7 @@ pub flow an_untaken_arm_divides_at_block(x: F32 at sample, k: I32 at block) -> F
 pub flow the_same_in_a_plain_match(x: F32 at sample, k: I32 at block) -> F32 at sample {
   let o: Option[I32] = if k > 0 { Some(k) } else { None }
   match o {
-    Some(n) => x * F32.round_from(100 / n),
+    Some(n) => x * F32.from(100 / n),
     None => 0.0,
   }
 }
@@ -131,7 +131,7 @@ pub flow outer_binding_under_a_sample_guard(x: F32 at sample, k: U32 at block, n
   match~ n {
     b0 => match~ k {
       _ if x > 0.0 => acc~(x),
-      _ => scale~(x, F32.round_from(100 / b0)),
+      _ => scale~(x, F32.from(100 / b0)),
     },
   }
 }
@@ -141,7 +141,7 @@ pub flow outer_binding_under_a_sample_target(x: F32 at sample, n: U32 at init) -
   match~ n {
     b0 => match~ x > 0.0 {
       true => acc~(x),
-      false => scale~(x, F32.round_from(100 / b0)),
+      false => scale~(x, F32.from(100 / b0)),
     },
   }
 }
@@ -150,7 +150,7 @@ pub flow outer_binding_under_a_sample_target(x: F32 at sample, n: U32 at init) -
 pub flow outer_binding_in_a_guarded_arm(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
   match~ n {
     b0 => match~ k {
-      _ if x > 0.0 => scale~(x, F32.round_from(100 / b0)),
+      _ if x > 0.0 => scale~(x, F32.from(100 / b0)),
       _ => acc~(x),
     },
   }
@@ -160,8 +160,8 @@ pub flow outer_binding_in_a_guarded_arm(x: F32 at sample, k: U32 at block, n: U3
 pub flow outer_binding_beside_a_sample_binding(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
   match~ n {
     b0 => match~ k {
-      m if x > 0.0 => acc~(x * F32.round_from(m)),
-      _ => scale~(x, F32.round_from(100 / b0)),
+      m if x > 0.0 => acc~(x * F32.from(m)),
+      _ => scale~(x, F32.from(100 / b0)),
     },
   }
 }
@@ -169,7 +169,7 @@ pub flow outer_binding_beside_a_sample_binding(x: F32 at sample, k: U32 at block
 // The branch of an `if~` is no arm, and the condition is of `sample`.
 pub flow outer_binding_under_an_if_tilde(x: F32 at sample, n: U32 at init) -> F32 at sample {
   match~ n {
-    b0 => if~ x > 0.0 { acc~(x) } else { scale~(x, F32.round_from(100 / b0)) },
+    b0 => if~ x > 0.0 { acc~(x) } else { scale~(x, F32.from(100 / b0)) },
   }
 }
 

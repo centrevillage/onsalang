@@ -36,7 +36,7 @@ pub flow calls_in_a_delay(x: F32 at sample) -> F32 at sample {
   let v: Option[F32] = if x > 3.0 { Some(x) } else { None }
   let a = prev~(gg~(x))
   let e = prev~(pair~(x))
-  let ys = par~ i in 0 ..< 2 { prev~(gg~(x * F32.round_from(i + 1))) }
+  let ys = par~ i in 0 ..< 2 { prev~(gg~(x * F32.from(i + 1))) }
   let m = prev~(match~ v { Some(b) => gg~(x) + b, None => 0.0 })
   let d = prev~(dws4~(x))
   a + e[0] + e[1] + (ys[0] + ys[1]) * 100.0 + m * 10000.0 + (d at sample) * 1000000.0

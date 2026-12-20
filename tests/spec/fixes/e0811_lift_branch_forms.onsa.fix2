@@ -82,6 +82,6 @@ pub flow a_variable_delay(x: F32 at sample, c: Bool at sample) -> F32 at sample 
 }
 
 pub flow a_par_tilde_is_lifted_as_a_whole(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let par_0 = par~ i in 0 ..< 2 { prev~(x * F32.round_from(i)) }
+  let par_0 = par~ i in 0 ..< 2 { prev~(x * F32.from(i)) }
   if c { pair_sum(par_0) } else { 0.0 } //~ E0811
 }

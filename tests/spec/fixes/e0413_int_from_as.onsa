@@ -1,0 +1,108 @@
+// onsa.toml
+// [test]
+// spec = ["§3.1", "§3.3", "§4.7", "§18.1"]
+// fixes = 1
+
+// S-1438: an integer type has no `from` (§3.3: "整数の型に `from` は無い（E0413）"). The call of `from` of an integer type
+// is E0413 whatever the source, and the candidate is chosen as for the `as` of the same pair: for a pair that `as` can
+// write (the same type, the same sign widening, an unsigned to a wider signed) it is the `as` form, so `I64.from(n)`
+// (`n: I32`) is `n as I64`. A call to the same type (`I32.from(n)`) has the same one candidate (`n` or `n as I32`,
+// either is clean). The positions are the ones where the `as` form needs parentheses (an operand, a receiver, §3.1) and
+// where it does not (a let, an argument, a branch, a closure, a `par`). The same pairs with `trunc` and
+// `trunc_sat` are E0413 too, before the bound of the source (§3.3: `I64.trunc(n)` (`n: I32`) is E0413 and its
+// candidate is `n as I64`). A type parameter as the target and the source (`T.from(x)` of `T: Float`, `T.trunc(x)`,
+// `T.trunc_sat(x)` and `T.narrow(x)` of `T: Int`, `x: T`) is the same type, E0413 before the bound, and the candidate
+// removes the call (`narrow` by the expected type: `x` for `T`, `Some(x)` for `Option[T]`). One error in each function
+// (P-01). The last function is fine.
+
+use std.array
+
+type Idx = U32
+
+pub fn take(v: I64) -> I64 {
+  v
+}
+
+pub fn signed_to_wider(n: I32) -> I64 {
+  I64.from(n)                                       //~ E0413
+}
+
+pub fn unsigned_to_wider_signed(n: U32) -> I64 {
+  I64.from(n)                                       //~ E0413
+}
+
+pub fn unsigned_to_wider_unsigned(n: U16) -> U64 {
+  U64.from(n)                                       //~ E0413
+}
+
+pub fn same_type_signed(n: I32) -> I32 {
+  I32.from(n)                                       //~ E0413
+}
+
+pub fn alias_as_the_target(n: U16) -> Idx {
+  Idx.from(n)                                       //~ E0413
+}
+
+pub fn alias_as_the_source(i: Idx) -> U64 {
+  U64.from(i)                                       //~ E0413
+}
+
+pub fn in_an_annotated_let(n: I32) -> I64 {
+  let k: I64 = I64.from(n)                          //~ E0413
+  k
+}
+
+pub fn in_an_argument(n: I32) -> I64 {
+  take(I64.from(n))                                 //~ E0413
+}
+
+pub fn left_operand(n: I32, m: I64) -> I64 {
+  I64.from(n) * m                                   //~ E0413
+}
+
+pub fn receiver(n: I32, m: I64) -> Option[I64] {
+  I64.from(n).checked_add(m)                        //~ E0413
+}
+
+pub fn in_a_branch(c: Bool, n: I32, m: I64) -> I64 {
+  if c { I64.from(n) } else { m }                   //~ E0413
+}
+
+pub fn in_a_closure() -> [I64; 4] {
+  array.from_fn(fn(i) { I64.from(i) })              //~ E0413
+}
+
+pub fn in_a_par() -> [I64; 4] {
+  par i in 0 ..< 4 { I64.from(i) }                  //~ E0413
+}
+
+pub fn trunc_of_a_widening_source(n: I32) -> I64 {
+  I64.trunc(n)                                      //~ E0413
+}
+
+pub fn trunc_sat_of_a_widening_source(n: U8) -> U64 {
+  U64.trunc_sat(n)                                  //~ E0413
+}
+
+pub fn the_same_type_parameter_from[T: Float](x: T) -> T {
+  T.from(x)                                         //~ E0413
+}
+
+pub fn the_same_type_parameter_trunc[T: Int](x: T) -> T {
+  T.trunc(x)                                        //~ E0413
+}
+
+pub fn the_same_type_parameter_narrow_option[T: Int](x: T) -> Option[T] {
+  T.narrow(x)                                       //~ E0413
+}
+
+pub fn the_same_type_parameter_narrow_plain[T: Int](x: T) -> T {
+  T.narrow(x)                                       //~ E0413
+}
+
+pub fn fine(n: I32, y: F64, k: U32) -> F32 {
+  let a = n as I64
+  let b = F32.from(y)
+  let c = F32.from(k)
+  b + c + F32.from(a)
+}

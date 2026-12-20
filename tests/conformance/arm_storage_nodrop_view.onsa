@@ -20,7 +20,7 @@
 rt fn ramp(v: F32, s: F32) -> [F32; 16] {
   var a: [F32; 16] = [v; 16]
   for i in 0 ..< 16 {
-    a[i] = v + s * F32.round_from(i)
+    a[i] = v + s * F32.from(i)
   }
   a
 }
@@ -55,18 +55,18 @@ rt fn pick_block(v: F32, k: U32) -> F32 {
 
 @export
 pub flow arm_storage_nodrop_view_block(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   pick_block(x, k)
 }
 
 @export
 pub flow arm_storage_nodrop_view_if(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   pick(x > 0.0, k, ramp(x, 0.5))
 }
 
 @export
 pub flow arm_storage_nodrop_view_match(x: F32 at sample) -> F32 at sample {
-  let k = U32.trunc_sat_from((x * x) * 1000.0)
+  let k = U32.trunc_sat((x * x) * 1000.0)
   pick_match(if x > 0.0 { Some(x) } else { None }, k, ramp(x, 0.5))
 }

@@ -14,5 +14,5 @@
 // is taken). The main position (`at`) is the `~` (S-392, provisional). One error per flow (P-01).
 
 pub flow par_only(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  if~ c { par i in 0 ..< 2 { x * F32.round_from(i) } } else { [x, x] }  //~ E0812
+  if~ c { par i in 0 ..< 2 { x * F32.from(i) } } else { [x, x] }  //~ E0812
 }

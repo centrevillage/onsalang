@@ -24,7 +24,7 @@
 // (evaluated only where the conditions before it are false).
 
 pub rt fn make_w(n: U32) -> F32 {
-  F32.round_from(n) * 0.5
+  F32.from(n) * 0.5
 }
 
 flow acc(x: F32 at sample) -> F32 at sample {
@@ -37,7 +37,7 @@ flow scale(x: F32 at sample, k: F32 at block) -> F32 at sample {
 }
 
 flow shift(x: F32 at sample, n: U32 at init) -> F32 at sample {
-  x + F32.round_from(n)
+  x + F32.from(n)
 }
 
 @export
@@ -60,7 +60,7 @@ pub flow delay_in_the_untaken_branch(x: F32 at sample) -> F32 at sample {
 @export
 pub flow a_plain_if_in_a_branch(x: F32 at sample, @param(min: 0, max: 7, default: 1) k: U32 at block) -> F32 at sample {
   let positive = x > 0.0
-  if~ positive { acc~(1.0) } else { if k != 0 { x / F32.round_from(k) } else { 0.0 } }
+  if~ positive { acc~(1.0) } else { if k != 0 { x / F32.from(k) } else { 0.0 } }
 }
 
 @export
@@ -83,5 +83,5 @@ pub flow block_in_a_later_condition(x: F32 at sample, @param(min: 0, max: 1, def
 
 @export
 pub flow par_tilde_with_an_if_tilde(x: F32 at sample) -> [F32; 2] at sample {
-  par~ i in 0 ..< 2 { if~ x > F32.round_from(i) * 0.25 { acc~(1.0) } else { 0.0 } }
+  par~ i in 0 ..< 2 { if~ x > F32.from(i) * 0.25 { acc~(1.0) } else { 0.0 } }
 }

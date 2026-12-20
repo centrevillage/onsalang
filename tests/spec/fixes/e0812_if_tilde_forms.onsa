@@ -28,16 +28,16 @@ pub flow a_call_without_state(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow a_par_without_state_in_a_branch(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  if~ c { par i in 0 ..< 2 { x * F32.round_from(i) } } else { [x, x] } //~ E0812
+  if~ c { par i in 0 ..< 2 { x * F32.from(i) } } else { [x, x] } //~ E0812
 }
 
 pub flow a_par_without_state_in_each_branch(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  if~ c { par i in 0 ..< 2 { x * F32.round_from(i) } } else { par j in 0 ..< 2 { x + F32.round_from(j) } } //~ E0812
+  if~ c { par i in 0 ..< 2 { x * F32.from(i) } } else { par j in 0 ..< 2 { x + F32.from(j) } } //~ E0812
 }
 
 pub flow a_chain_with_a_par_only(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> [F32; 2] at sample {
   if~ c { //~ E0812
-    par i in 0 ..< 2 { x * F32.round_from(i) }
+    par i in 0 ..< 2 { x * F32.from(i) }
   } else if d {
     [x, x]
   } else {
@@ -87,7 +87,7 @@ pub flow an_instance_of_a_flow_without_state(x: F32 at sample, c: Bool at sample
 }
 
 pub flow a_par_tilde_in_a_branch(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
-  if~ c { par~ i in 0 ..< 2 { prev~(x * F32.round_from(i)) } } else { [x, x] }
+  if~ c { par~ i in 0 ..< 2 { prev~(x * F32.from(i)) } } else { [x, x] }
 }
 
 pub flow state_in_a_branch_of_an_if_tilde_in_the_else(x: F32 at sample, c: Bool at sample, d: Bool at sample) -> F32 at sample {

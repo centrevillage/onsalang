@@ -4,11 +4,11 @@
 // fixes = 1
 
 // E0413 for a conversion function of a pair that `as` can write, where the argument also breaks the bound of the
-// declaration (S-883, §3.3). `trunc_from` and `trunc_sat_from` take a `Float` (§3.3), so an integer argument breaks
+// declaration (S-883, §3.3). `trunc` and `trunc_sat` take a `Float` (§3.3), so an integer argument breaks
 // the bound (E0416, §4.5); the decision about the pair is made before the bound and before the return type are
-// checked, so the diagnostic is the E0413 and not the E0416. The candidate is the `as` form: `I64.trunc_from(n)`
-// (`n: I32`) becomes `n as I64`, `I64.trunc_sat_from(n)` becomes `n as I64`, and a call to the same type
-// (`I32.trunc_from(n)`) is `n`, with the call removed. The pairs that `as` cannot write stay the E0416
+// checked, so the diagnostic is the E0413 and not the E0416. The candidate is the `as` form: `I64.trunc(n)`
+// (`n: I32`) becomes `n as I64`, `I64.trunc_sat(n)` becomes `n as I64`, and a call to the same type
+// (`I32.trunc(n)`) is `n`, with the call removed. The pairs that `as` cannot write stay the E0416
 // (negative/convert_bound_order_e0416.onsa). One error in each function (P-01).
 
 pub fn trunc_to_a_wider_integer(n: I32) -> I64 {

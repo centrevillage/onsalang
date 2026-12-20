@@ -19,34 +19,34 @@ pub rt fn total(xs: [F32; 4]) -> F32 {
 
 pub flow type_error_then_par(x: F32 at sample) -> F32 at sample {
   let a = x + 1                                         //~ E0401
-  let ys = par i in 0 ..< 4 { prev~(x * F32.round_from(i)) }
+  let ys = par i in 0 ..< 4 { prev~(x * F32.from(i)) }
   a + total(ys)
 }
 
 pub flow par_then_a_type_error(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< 4 { prev~(x * F32.round_from(i)) }
+  let ys = par i in 0 ..< 4 { prev~(x * F32.from(i)) }
   let a = x + 1                                         //~ E0401
   a + total(ys)
 }
 
 pub flow par_then_a_name_not_found(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< 4 { prev~(x * F32.round_from(i)) }
+  let ys = par i in 0 ..< 4 { prev~(x * F32.from(i)) }
   let z = nope                                          //~ E0302
   total(ys)
 }
 
 pub flow a_name_not_found_then_par(x: F32 at sample) -> F32 at sample {
   let z = nope                                          //~ E0302
-  let ys = par i in 0 ..< 4 { prev~(x * F32.round_from(i)) }
+  let ys = par i in 0 ..< 4 { prev~(x * F32.from(i)) }
   total(ys)
 }
 
 pub flow a_name_not_found_in_the_body(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< 4 { prev~(nope * F32.round_from(i)) }  //~ E0302
+  let ys = par i in 0 ..< 4 { prev~(nope * F32.from(i)) }  //~ E0302
   total(ys)
 }
 
 pub flow a_name_not_found_in_the_header(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< NOPE { prev~(x * F32.round_from(i)) }  //~ E0302
+  let ys = par i in 0 ..< NOPE { prev~(x * F32.from(i)) }  //~ E0302
   total(ys)
 }

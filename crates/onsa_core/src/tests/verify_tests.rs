@@ -1345,7 +1345,7 @@ fn past_a_for_that_does_not_run_an_index_is_proved_as_before_it() {
 fn rejects_broken_flow_metadata() {
     let mut m = crate::tests::core(
         "pub flow f(x: F32 at sample, y: I32 at sample, p: F32 at block) -> F32 at sample {
-  x * p + F32.round_from(y)
+  x * p + F32.from(y)
 }
 pub flow g(x: F32 at sample) -> F32 at sample { x }
 ",

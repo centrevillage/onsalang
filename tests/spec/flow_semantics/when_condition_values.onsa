@@ -102,7 +102,7 @@ pub flow in_an_arm(c: Bool at sample) -> F32 at sample {
 
 pub flow in_a_par() -> F32 at sample {
   let k = acc~(1.0).down~(4)
-  let ys = par~ i in 0 ..< 2 { acc~(1.0).when~(k > F32.round_from(i + 1)) }
+  let ys = par~ i in 0 ..< 2 { acc~(1.0).when~(k > F32.from(i + 1)) }
   ys[0] * 10.0 + ys[1]
 }
 
@@ -154,7 +154,7 @@ test "a held condition that changes: the stopped stretches keep the last output,
 test "a slow condition that always holds is the same as no when~: a chain and a conversion flow" {
   var xs: [F32; 24] = [0.0; 24]
   for i in 0 ..< 24 {
-    xs[i] = F32.round_from(i + 1)
+    xs[i] = F32.from(i + 1)
   }
   var a: [F32; 24] = [9.0; 24]
   var b: [F32; 24] = [9.0; 24]
@@ -179,7 +179,7 @@ test "a conversion flow whose condition is slower than its output: the grids tha
   // frames 0 .. 7 (its samples 0 .. 7: 1 .. 8) and 16 .. 23 (its samples 8 .. 15: 17 .. 24): its ticks give 0, 10 (1 .. 4), then at the frame 16 (sample 8) 26 (5 .. 8) and at the frame 20 (sample 12) 74 (17 .. 20).
   var xs: [F32; 24] = [0.0; 24]
   for i in 0 ..< 24 {
-    xs[i] = F32.round_from(i + 1)
+    xs[i] = F32.from(i + 1)
   }
   var out: [F32; 24] = [9.0; 24]
   var st = dws_hold.init(8.0)

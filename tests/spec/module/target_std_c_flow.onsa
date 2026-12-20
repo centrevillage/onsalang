@@ -67,6 +67,6 @@ pub flow leaf(x: F32 at sample, g: F32 at init) -> F32 at sample {
 
 @export
 pub flow replicated(x: F32 at sample, g: F32 at init) -> F32 at sample {
-  let xs = par~ i in 0..<2 { leaf~(x, g) * F32.round_from(i) }
+  let xs = par~ i in 0..<2 { leaf~(x, g) * F32.from(i) }
   xs[0] + xs[1]
 }

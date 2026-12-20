@@ -32,25 +32,25 @@ pub flow in_a_let(x: I32 at sample, n: I32 at block, m: I32 at block) -> I32 at 
 }
 
 pub flow plain_guard(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 { x * F32.round_from(100 / (d - 1)) } else { x }
+  if d != 0 { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 pub flow guard_at_sample(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if (d != 0) at sample { x * F32.round_from(100 / (d - 1)) } else { x }
+  if (d != 0) at sample { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 pub flow guard_by_a_name(x: F32 at sample, d: I32 at block) -> F32 at sample {
   let g = (d != 0) at sample
-  if g { x * F32.round_from(100 / (d - 1)) } else { x }
+  if g { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 pub flow whole_if(x: F32 at sample, d: I32 at block) -> F32 at sample {
   let y = if (d != 0) at sample { 100 / (d - 1) } else { 0 }
-  x + F32.round_from(y)
+  x + F32.from(y)
 }
 
 pub flow block_guard_at_block(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if (d != 0) at block { x * F32.round_from(100 / (d - 1)) } else { x }
+  if (d != 0) at block { x * F32.from(100 / (d - 1)) } else { x }
 }
 ";
 
@@ -104,7 +104,7 @@ fn a_let_of_block_values_made_sample_with_at_has_a_field_of_its_own() {
 }
 
 /// §11.3 (S-1166, S-1196): the part in a branch under a condition of `sample` is made where it is reached, so it has no hidden field
-/// (the part is `F32.round_from(100 / (d - 1))`, 4 bytes; the control with no `at` has it). Whether the condition `d != 0` itself is a
+/// (the part is `F32.from(100 / (d - 1))`, 4 bytes; the control with no `at` has it). Whether the condition `d != 0` itself is a
 /// field (a part of `block` that `sample` reads, 1 byte) is not asked.
 #[test]
 fn a_condition_with_at_sample_has_no_hoisted_field_for_its_branch() {

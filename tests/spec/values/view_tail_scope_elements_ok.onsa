@@ -170,7 +170,7 @@ pub fn apply(g: fn!(U32) -> F32) -> F32 {
 
 pub fn part_of_a_binding_in_a_closure(c: Bool, y: [F32; 4]) -> F32 {
   apply(fn(n) {
-    var t: [F32; 4] = [F32.round_from(n); 4]
+    var t: [F32; 4] = [F32.from(n); 4]
     t[0] = 1.0
     planes(if c { [t.slice(0, 2), y] } else { [y, y] })
   })

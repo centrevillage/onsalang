@@ -203,7 +203,7 @@ pub fn a_loop_variable_is_captured(n: U32) -> F32 {
   var xs = [1.0, 2.0, 3.0, 4.0]
   var t = 0.0
   for k in 0 ..< n {
-    t = t + app(fn(i: U32) -> F32 { F32.round_from(k + i) }, inout xs)
+    t = t + app(fn(i: U32) -> F32 { F32.from(k + i) }, inout xs)
   }
   t
 }
@@ -212,7 +212,7 @@ pub fn a_par_captures_what_the_body_does_not_write() -> [F32; 4] {
   let ys = [1.0, 2.0, 3.0, 4.0]
   par i in 0 ..< 4 {
     var t = [1.0, 2.0, 3.0, 4.0]
-    app(fn(j: U32) -> F32 { ys[j] + F32.round_from(i) }, inout t)
+    app(fn(j: U32) -> F32 { ys[j] + F32.from(i) }, inout t)
   }
 }
 
@@ -301,7 +301,7 @@ pub fn a_parameter_called_with_an_argument_that_writes(f: fn!(Bool) -> F32) -> F
 
 pub fn a_closure_that_captures_nothing() -> F32 {
   var xs = [1.0, 2.0, 3.0, 4.0]
-  app(fn(i: U32) -> F32 { F32.round_from(i) }, inout xs)
+  app(fn(i: U32) -> F32 { F32.from(i) }, inout xs)
 }
 
 pub fn a_closure_that_captures_nothing_next_to_a_nested_inout() -> F32 {

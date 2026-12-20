@@ -25,7 +25,7 @@ pub fn bump(x: I32) -> I32 uses {Alloc} {
 }
 
 pub fn to_f(x: I32) -> F32 {
-  F32.round_from(x)
+  F32.from(x)
 }
 
 impl V {

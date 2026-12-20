@@ -34,7 +34,7 @@ pub flow two_planar(a: [F32; 2] at sample, c: [F32; 2] at sample) -> F32 at samp
 }
 
 pub flow typed(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  x * F32.round_from(n)
+  x * F32.from(n)
 }
 
 pub flow tuned(x: F32 at sample, y: F32 at sample, c: F32 at init, k: F32 at block) -> F32 at sample {

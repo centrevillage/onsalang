@@ -17,11 +17,11 @@ use super::twin::{HEADER, Rng, SIGNATURE};
 use super::twin_pan::scenes;
 
 /// The children that divide: in `block`, in `init`, and in a tick of `sample / 4` (at its first tick the time is 0, so `t4 + b` is `b`).
-const KIDS: &str = "pub flow kb(x: F32 at sample, b: U32 at block) -> F32 at sample { x * F32.round_from(100 / b) }
-pub flow kn(x: F32 at sample, c: U32 at init) -> F32 at sample { x * F32.round_from(100 / c) }
+const KIDS: &str = "pub flow kb(x: F32 at sample, b: U32 at block) -> F32 at sample { x * F32.from(100 / b) }
+pub flow kn(x: F32 at sample, c: U32 at init) -> F32 at sample { x * F32.from(100 / c) }
 pub flow ks(x: F32 at sample, b: U32 at block) -> F32 at sample {
   let t4 = sample_tick() at (sample / 4)
-  let q = F32.round_from(100 / (t4 + b))
+  let q = F32.from(100 / (t4 + b))
   x + (q at sample) * 0.0
 }
 ";
@@ -29,14 +29,14 @@ pub flow ks(x: F32 at sample, b: U32 at block) -> F32 at sample {
 /// The places, by tag: what is written before the output (`{i}` the number of the place, `{N}` a numerator no other has, `{D}` a divisor of any input, `{U}` and `{V}` one of `init` or `block`) and the term of the output.
 #[rustfmt::skip]
 pub const PLACES: &[(&str, &str, &str)] = &[
-    ("let", "let a{i} = x * F32.round_from({N} / {D})", "a{i}"), ("out", "", "x * F32.round_from({N} / {D})"),
+    ("let", "let a{i} = x * F32.from({N} / {D})", "a{i}"), ("out", "", "x * F32.from({N} / {D})"),
     ("read", "let r{i} = kb~(x, {U})", "r{i}"), ("unread", "let _ = kb~(x, {U})", ""),
-    ("nested", "", "kb~(kb~(x, {U}), {V})"), ("delay_arg", "", "prev~(x * F32.round_from({N} / {D}))"),
-    ("delay_call", "", "prev~(kb~(x, {U}))"), ("delay_init", "", "prev~(x, F32.round_from({N} / n))"),
+    ("nested", "", "kb~(kb~(x, {U}), {V})"), ("delay_arg", "", "prev~(x * F32.from({N} / {D}))"),
+    ("delay_call", "", "prev~(kb~(x, {U}))"), ("delay_init", "", "prev~(x, F32.from({N} / n))"),
     ("cond", "", "kb~(x, {U}).reset_if~({N} / {V} > 3)"), ("par", "", "sum2(par~ j{i} in 0 ..< 2 { kb~(x, {U}) })"),
-    ("if", "", "if~ x > 0.0 { kb~(x, {U}) } else { x * F32.round_from({N} / {D}) }"),
-    ("match", "", "match~ ku { 0 => kb~(x, {U}), _ => x * F32.round_from({N} / {D}) }"),
-    ("child_init", "", "kn~(x, n)"), ("slow", "let s{i} = ks~(x, {U})", "s{i}"), ("sample", "", "x * F32.round_from({N} / ku)"),
+    ("if", "", "if~ x > 0.0 { kb~(x, {U}) } else { x * F32.from({N} / {D}) }"),
+    ("match", "", "match~ ku { 0 => kb~(x, {U}), _ => x * F32.from({N} / {D}) }"),
+    ("child_init", "", "kn~(x, n)"), ("slow", "let s{i} = ks~(x, {U})", "s{i}"), ("sample", "", "x * F32.from({N} / ku)"),
     ("delay_if", "", "prev~(if~ x > 0.0 { kb~(x, {U}) } else { x })"), ("delay_match", "", "prev~(match~ ku { 0 => kb~(x, {U}), _ => x })"),
     ("delay_par", "", "sum2(prev~(par~ j{i} in 0 ..< 2 { kb~(x, {U}) }))"),
 ];

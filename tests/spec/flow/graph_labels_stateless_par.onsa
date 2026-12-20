@@ -8,6 +8,6 @@
 // the other flows of the tests of the graph (graph_labels.onsa) read now.
 
 pub flow stateless(x: F32 at sample) -> F32 at sample {
-  let ys = par i in 0 ..< 2 { x * F32.round_from(i) }
+  let ys = par i in 0 ..< 2 { x * F32.from(i) }
   ys[0] + ys[1]
 }

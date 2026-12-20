@@ -6,9 +6,9 @@
 // E0413 for a conversion function of a pair that `as` can write (§3.3), by the form of the argument. The candidate puts
 // the argument on the left of an `as`, and `as` binds weaker than a postfix and a prefix symbol and stronger than a
 // binary operator (§3.1), so the argument needs parentheses where it binds weaker than `as`: a binary expression
-// (`F64.round_from(a + b)` is `(a + b) as F64`), an `as` expression (`F64.round_from(x as I32)` is `(x as I32) as F64`,
+// (`F64.from(a + b)` is `(a + b) as F64`), an `as` expression (`F64.from(x as I32)` is `(x as I32) as F64`,
 // E0011), and a block-like expression (E0013). It needs none for a name, a prefix `-` (`-n as F64` is `(-n) as F64`,
-// the same value as `F64.round_from(-n)`), a call, a call of a function value, a field, an index and `?`. Where the
+// the same value as `F64.from(-n)`), a call, a call of a function value, a field, an index and `?`. Where the
 // result is also the operand of a binary operator or the receiver of a call, it gets its own parentheses over those of
 // the argument (`((a + b) as F64) * c`). One error in each function (P-01).
 

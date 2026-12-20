@@ -161,7 +161,7 @@ fn names_and_one_group_for_all_replicas() {
     let a = good(
         "flow resonator(x: F32 at sample, f: F32 at sample, bw: F32 at block) -> F32 at sample { x * f * bw }
 pub flow top(x: F32 at sample, p: F32 at block) -> [F32; 2] at sample {
-  par~ i in 0..<2 { resonator~(x, p, F32.round_from(i)) }
+  par~ i in 0..<2 { resonator~(x, p, F32.from(i)) }
 }",
     );
     let id = calls(a.plan(decl(&a, "top")).unwrap())[0];
@@ -284,7 +284,7 @@ flow acc(e: U32 at event) -> U32 at sample {
 
 // 1: a condition that reads the input is chosen at the declared clock
 flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
-  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+  if n != 0 { x * F32.from(100 / (n - 1)) } else { x }
 }
 
 pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
@@ -292,7 +292,7 @@ pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
 }
 
 pub flow e1b(x: F32 at sample, n: I32 at block) -> F32 at sample {
-  if (n != 0) at sample { x * F32.round_from(100 / (n - 1)) } else { x }
+  if (n != 0) at sample { x * F32.from(100 / (n - 1)) } else { x }
 }
 
 // 2: an event value mixed with the input stays an expression of sample
@@ -406,7 +406,7 @@ pub flow e8d(p: Bool at block) -> F32 at sample {
 
 flow twin1(x: F32 at sample, arg: I32 at block) -> F32 at sample {
   let n = arg at sample
-  if n != 0 { x * F32.round_from(100 / (n - 1)) } else { x }
+  if n != 0 { x * F32.from(100 / (n - 1)) } else { x }
 }
 
 flow twin2(m: U32 at event, arg: U32 at block) -> U32 at sample {

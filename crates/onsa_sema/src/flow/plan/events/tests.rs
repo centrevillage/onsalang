@@ -715,7 +715,7 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
     assert_eq!(stored("if ^k > 0 { p at sample } else { x }"), ["p"]);
     assert_eq!(stored("if ^k > (p at sample) { p at sample } else { x }"), ["p", "p"]);
     assert_eq!(stored("match ^k { 0 => p at sample, v => v }"), ["p"]);
-    let g4 = "  let p = prev~(^z)\n  let y = prev~(if ^h > 0 { (p * 2) at sample } else { x })\n  let h = U32.trunc_from(sample_rate())\n  let z = gen~(x)\n  y";
+    let g4 = "  let p = prev~(^z)\n  let y = prev~(if ^h > 0 { (p * 2) at sample } else { x })\n  let h = U32.trunc(sample_rate())\n  let z = gen~(x)\n  y";
     assert_eq!(saved(g4, "y"), ["(p * 2)"]);
     assert_eq!(stored("match~ x { v if v > ^k => prev~(x), v if v > (p at sample) => v, _ => 0 }"), ["p"]);
     assert_eq!(stored("if~ ^k > x { prev~(x) } else if (p at sample) > 3 { 1 } else { m at sample }"), ["p", "m"]);
@@ -724,7 +724,7 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
     // is one that reads it to choose; not the parts beside it.
     let plain = |arms: &str| {
         let body = format!(
-            "  let p = prev~(^z)\n  let n = U32.trunc_from(sample_rate())\n  let y = prev~(match {arms})\n  let h: Option[U32] = if sample_rate() > 1.0 {{ Some(n) }} else {{ None }}\n  let z = gen~(x)\n  y"
+            "  let p = prev~(^z)\n  let n = U32.trunc(sample_rate())\n  let y = prev~(match {arms})\n  let h: Option[U32] = if sample_rate() > 1.0 {{ Some(n) }} else {{ None }}\n  let z = gen~(x)\n  y"
         );
         saved(&body, "y")
     };
@@ -780,10 +780,10 @@ fn what_another_place_makes_is_not_of_the_list() {
     assert_eq!((saved(nest, "y"), saved(nest, "y.prev_0")), (none.clone(), vec!["p".to_string()]));
     let b4 = "  let p = prev~(^z)\n  let y = prev~(prev~((p at sample) + x) + cnt~(gen~(x)) + (m at sample))\n  let z = gen~(x)\n  y";
     assert_eq!((saved(b4, "y"), saved(b4, "y.prev_0")), (vec!["m".to_string()], vec!["p".to_string()]));
-    let vd = "  let p = prev~(^z)\n  let y = prev~(U32.trunc_from(vdelay~(F32.round_from(x), F32.round_from(p at sample), 8)))\n  let z = gen~(x)\n  y";
+    let vd = "  let p = prev~(^z)\n  let y = prev~(U32.trunc(vdelay~(F32.from(x), F32.from(p at sample), 8)))\n  let z = gen~(x)\n  y";
     assert_eq!((saved(vd, "y"), saved(vd, "y.vdelay_0")), (vec!["p".to_string()], none.clone()));
-    let vd = "  let p = prev~(^z)\n  let y = prev~(prev~(vdelay~(F32.round_from(m at sample), F32.round_from(p) at sample, 8)))\n  let z = gen~(x)\n  U32.trunc_from(y)";
-    assert_eq!((saved(vd, "y"), saved(vd, "y.prev_0")), (none.clone(), vec!["F32.round_from(p)".to_string()]));
+    let vd = "  let p = prev~(^z)\n  let y = prev~(prev~(vdelay~(F32.from(m at sample), F32.from(p) at sample, 8)))\n  let z = gen~(x)\n  U32.trunc(y)";
+    assert_eq!((saved(vd, "y"), saved(vd, "y.prev_0")), (none.clone(), vec!["F32.from(p)".to_string()]));
     assert_eq!(saved(vd, "y.vdelay_0"), ["m"]);
     // A delay at `sample / 4`; of an event, none, of which all is of its stage.
     let slow = "  let p = prev~(^z)\n  let y = prev~((p at (sample / 4)) + x4)\n  let z = gen4~(x4)\n  y at sample";

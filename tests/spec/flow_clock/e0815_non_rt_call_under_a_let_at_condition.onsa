@@ -14,12 +14,12 @@ pub fn mk(a: I32) -> I32 {
 
 pub flow name_at_block(x: F32 at sample, k: I32 at init, n: I32 at init) -> F32 at sample {
   let g = (k != 0) at block
-  if g { x * F32.round_from(mk(n)) } else { x }                               //~ E0815
+  if g { x * F32.from(mk(n)) } else { x }                               //~ E0815
 }
 
 pub flow name_at_sample(x: F32 at sample, k: I32 at init, n: I32 at init) -> F32 at sample {
   let g = (k != 0) at sample
-  if g { x * F32.round_from(mk(n)) } else { x }                               //~ E0815
+  if g { x * F32.from(mk(n)) } else { x }                               //~ E0815
 }
 
 pub flow name_on_the_left_of_and(x: F32 at sample, k: I32 at init, n: I32 at init) -> F32 at sample {
@@ -31,10 +31,10 @@ pub flow name_on_the_left_of_and(x: F32 at sample, k: I32 at init, n: I32 at ini
 
 pub flow name_at_init(x: F32 at sample, k: I32 at init, n: I32 at init) -> F32 at sample {
   let g = (k != 0) at init
-  if g { x * F32.round_from(mk(n)) } else { x }
+  if g { x * F32.from(mk(n)) } else { x }
 }
 
 pub flow name_with_no_at(x: F32 at sample, k: I32 at init, n: I32 at init) -> F32 at sample {
   let g = k != 0
-  if g { x * F32.round_from(mk(n)) } else { x }
+  if g { x * F32.from(mk(n)) } else { x }
 }

@@ -89,7 +89,7 @@ flow fi_let(x: F32 at sample, g: Bool at sample, p: I32 at block, n: I32 at init
 flow fb(x: F32 at sample, g: Bool at sample, p: I32 at block) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
-  let d = F32.round_from(p) * 0.5
+  let d = F32.from(p) * 0.5
   if (d > 1.0) at sample { if g { s.vel at sample } else { x } } else { s.q at sample }
 }
 
@@ -98,7 +98,7 @@ flow fb_let(x: F32 at sample, g: Bool at sample, p: I32 at block) -> F32 at samp
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let a = s.vel
   let b = s.q
-  let d = F32.round_from(p) * 0.5
+  let d = F32.from(p) * 0.5
   if (d > 1.0) at sample { if g { a at sample } else { x } } else { b at sample }
 }
 

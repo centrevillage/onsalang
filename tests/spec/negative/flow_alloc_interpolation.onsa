@@ -46,7 +46,7 @@ pub flow in_the_output(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow a_method_receiver(x: F32 at sample) -> F32 at sample {
-  x * F32.round_from("a{x}".len())                              //~ E0805 @22
+  x * F32.from("a{x}".len())                              //~ E0805 @16
 }
 
 pub flow a_call_that_is_not_rt_of_a_sample_hole(x: F32 at sample) -> F32 at sample {
@@ -176,7 +176,7 @@ pub flow a_call_that_is_not_rt_of_a_sample_value(x: F32 at sample) -> F32 at sam
 
 pub flow not_errors(x: F32 at sample, p: F32 at block) -> F32 at sample {
   let a = len_of("abc")
-  let b = F32.round_from("abc".len())
+  let b = F32.from("abc".len())
   let c = len_of("{{x}}")
   let d = len_nr("{{N}}")
   a + b + c + d + x * p

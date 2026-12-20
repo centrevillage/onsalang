@@ -30,7 +30,7 @@ rt fn up_to_max(k: I32) -> F32 {
   for j in I64.MAX - 2 ..= I64.MAX {
     m = m + (j - (I64.MAX - 2))
   }
-  F32.round_from(n) + F32.round_from(m)
+  F32.from(n) + F32.from(m)
 }
 
 @export

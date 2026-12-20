@@ -55,7 +55,7 @@ pub flow the_modified_call_and_the_call_beside_it(p: F32 at block) -> F32 at sam
 
 pub flow the_name_of_a_down_read_in_a_branch_and_a_par(p: F32 at block, c: Bool at sample, x: F32 at sample) -> F32 at sample {
   let y = lp~(p).down~(4)
-  let zs = par i in 0 ..< 2 { x * (y at sample) * F32.round_from(i) }
+  let zs = par i in 0 ..< 2 { x * (y at sample) * F32.from(i) }
   if c { zs[0] + (y at sample) } else { zs[1] }
 }
 

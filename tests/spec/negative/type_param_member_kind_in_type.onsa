@@ -5,7 +5,7 @@
 
 // W5-11 U10e (R-404, the part of a member that the bounds give): a name after a type parameter and a `.`
 // that the bounds of the type parameter give (`T: Float` gives the constants `PI`, `ONE`, `MAX`, ..., `ZERO`
-// and the associated function `round_from`; `T: Int` gives `BITS`, `MIN`, `MAX`; `T: Default` gives the
+// and the associated function `from`; `T: Int` gives `BITS`, `MIN`, `MAX`; `T: Default` gives the
 // associated function `default`; §6.3, §6.6) is a name that is found, so it is not E0302. It is a constant or
 // a function where a type, a trait or a kind constraint, or an effect is wanted, so it is E0308 "位置によらず"
 // (§15.1: "名前は見つかったが、その位置に要る種類...でなければ、位置によらず E0308"; "定数を型引数の位置に
@@ -141,11 +141,11 @@ pub fn function_as_a_result_type[T: Default](x: T) -> T.default {   //~ E0308
   x
 }
 
-pub fn function_of_float_as_a_result_type[T: Float](x: T) -> T.round_from {   //~ E0308
+pub fn function_of_float_as_a_result_type[T: Float](x: T) -> T.from {   //~ E0308
   x
 }
 
-pub fn function_of_int_as_an_argument_type[T: Int](x: T.narrow_from) -> U32 {   //~ E0308
+pub fn function_of_int_as_an_argument_type[T: Int](x: T.narrow) -> U32 {   //~ E0308
   1
 }
 

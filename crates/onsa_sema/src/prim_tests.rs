@@ -13,7 +13,7 @@ use onsa_diag::{Code, FileId};
 use crate::bounds::Bounds;
 use crate::cast::Instead;
 use crate::def::{Bound, DefId, DefKind, FnDef, GenericKind};
-use crate::prim::{INTS, MathFn, NARROW_FROM, Prim, PrimRow, Scalar, key_of, row, rows};
+use crate::prim::{INTS, MathFn, NARROW, Prim, PrimRow, Scalar, key_of, row, rows};
 use crate::tests::analyze;
 use crate::tests::std_package;
 use crate::traits::no_impl;
@@ -61,13 +61,13 @@ fn every_target_declaration_of_std_has_one_row_and_every_row_one_declaration() {
     assert_eq!(keys, row_keys);
     assert!(!keys.is_empty());
     // The members of the `impl`s of std, by their types (§6.6, §3.3, §3.4),
-    // and the helpers of `narrow_from` and `checked_*` (S-71).
+    // and the helpers of `narrow` and `checked_*` (S-71).
     for member in [
         "F32.from_bits",
         "F64.from_bits",
         "F64.to_bits",
-        "F64.round_from",
-        "U8.trunc_sat_from",
+        "F64.from",
+        "U8.trunc_sat",
         "I8.div_euclid",
         "core.num.narrow_parts",
         "core.num.div_parts",
@@ -136,7 +136,7 @@ fn every_row_gives_a_primitive_at_every_builtin_type_its_bounds_admit() {
                     // A bound that keeps no builtin type out is no bound: the
                     // walk would try every type at it (D4).
                     assert!(bounds.is_empty() || met.len() < candidates.len(), "a bound of `{key}` keeps nothing out");
-                    // The helpers of `narrow_from` and `checked_*` take the integers (`Int`, D4).
+                    // The helpers of `narrow` and `checked_*` take the integers (`Int`, D4).
                     if key.starts_with("core.num.") {
                         assert_eq!(met, ints, "`{key}` at {:?}", g.name);
                     }
@@ -194,12 +194,12 @@ fn a_row_has_no_primitive_for_what_its_family_lacks() {
     assert!(PrimRow::FromFn.provides(&[Scalar::Other, Scalar::Other]));
     // A conversion reads its `Self`, then its source (§3.3).
     let (f32, f64, i32) = (Scalar::Float(FloatKind::F32), Scalar::Float(FloatKind::F64), Scalar::Int(IntKind::I32));
-    let round = PrimRow::RoundFrom(FloatKind::F32);
+    let round = PrimRow::From(FloatKind::F32);
     assert_eq!(round.instantiate(&[f32, f32]), Some(Prim::FloatToFloat { from: FloatKind::F32, to: FloatKind::F32 }));
     assert_eq!(round.instantiate(&[f32, i32]), Some(Prim::IntToFloat { from: IntKind::I32, to: FloatKind::F32 }));
     assert!(!round.provides(&[f64, i32]));
     assert!(!round.provides(&[f32, Scalar::Other]));
-    let trunc = PrimRow::TruncFrom { to: IntKind::I32, sat: true };
+    let trunc = PrimRow::Trunc { to: IntKind::I32, sat: true };
     assert!(trunc.provides(&[i32, f64]));
     assert!(!trunc.provides(&[i32, i32]));
     assert!(!trunc.provides(&[Scalar::Int(IntKind::I8), f64]));
@@ -228,7 +228,7 @@ fn a_use_at_a_type_without_a_primitive_is_e0200() {
 
 /// The functions the E0411 of a rejected `as` names, of every pair of number
 /// types (spec §3.3): std's conversion functions of the target type, and
-/// `narrow_from` in the note of a narrowing of the integers.
+/// `narrow` in the note of a narrowing of the integers.
 #[test]
 fn the_e0411_suggests_the_conversion_functions_of_std() {
     let mut a = analyzed_std();
@@ -246,7 +246,7 @@ fn the_e0411_suggests_the_conversion_functions_of_std() {
             let instead = crate::cast::cast_instead(&Bounds { a: &a, generics: &[] }, from, to);
             let names = match instead {
                 Instead::Calls(names) => names,
-                Instead::Narrowing => &[NARROW_FROM],
+                Instead::Narrowing => &[NARROW],
                 Instead::Nothing => panic!("`{}` to `{}`", scalar_name(&a, from), scalar_name(&a, to)),
             };
             for f in names {
@@ -259,11 +259,11 @@ fn the_e0411_suggests_the_conversion_functions_of_std() {
             }
         }
     }
-    // 7 `round_from`, and 16 pairs of the two of a float to an integer.
+    // 7 `from`, and 16 pairs of the two of a float to an integer.
     assert_eq!((casts, narrowings, suggested), (39, 38, 39));
 }
 
-/// The 26 conversion functions (§3.3, S-231): `round_from` of the floats and
+/// The 26 conversion functions (§3.3, S-231): `from` of the floats and
 /// the three of the integers, none of them a method, each `rt`, each
 /// converting to its type; no other member of a number has such a name.
 #[test]
@@ -274,8 +274,8 @@ fn the_conversion_functions_of_the_numbers_are_the_list_of_the_spec() {
     let mut found = 0;
     for &to in ints.iter().chain(&floats) {
         let want: &[&str] = match a.types.get(to) {
-            Ty::Float(_) => &["round_from"],
-            _ => &["narrow_from", "trunc_from", "trunc_sat_from"],
+            Ty::Float(_) => &["from"],
+            _ => &["narrow", "trunc", "trunc_sat"],
         };
         let table = a.modules.assoc_builtin.get(&to).expect("the members of a scalar");
         let mut names: Vec<&str> = Vec::new();
@@ -379,7 +379,7 @@ const OPEN_NUMBERS: [Bound; 2] = [Bound::AnyNum, Bound::Num];
 /// says such a declaration is usable at every type of its bound as a
 /// principle, no strong promise: opening the user's number types adds an
 /// E0200 or a body to each (`tasks/phase2.md`, S-669).
-const NO_ELSE_BODY: [&str; 3] = ["F32.round_from", "F64.round_from", "Span.add_from"];
+const NO_ELSE_BODY: [&str; 3] = ["F32.from", "F64.from", "Span.add_from"];
 
 /// The bounds of a declaration not closed against the user's types have an
 /// `else` body (S-669): those of its parameters and of those of its `impl`.

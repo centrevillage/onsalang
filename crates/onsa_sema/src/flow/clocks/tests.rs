@@ -262,7 +262,7 @@ fn a_value_made_with_alloc_to_drop_is_in_error() {
     let cases = [
         ("  let a = prev~(slow(\"{x}\"))\n  x\n}\n", "\"{x}\"", Clock::Error),
         // `e at k` is at `k` (§11.3).
-        ("  let a = F32.round_from(mk(1).len()) at block\n  x\n}\n", "mk(1)", Clock::Block),
+        ("  let a = F32.from(mk(1).len()) at block\n  x\n}\n", "mk(1)", Clock::Block),
         ("  let a = pick(Some(mk(1)))\n  x\n}\n", "mk(1)", Clock::Error),
         ("  let a = has(None)\n  x\n}\n", "None", Clock::Error),
     ];
@@ -286,7 +286,7 @@ fn alloc_note_only_for_constant_arguments() {
         "pub fn noisy(x: F32, y: F32) -> F32 uses {Alloc} { x + y }\npub rt fn mk(x: F32, y: F32) -> Str { \"x\" }\n";
     let head = format!("{head}rt fn sq(v: F32) -> F32 {{ v * v }}\n");
     for (args, expected) in [("1.0, 2.0", true), ("1.0, x", false), ("sq(1.0), 2.0", true), ("sq(x), 2.0", false)] {
-        for value in [format!("noisy({args})"), format!("F32.round_from(mk({args}).len())")] {
+        for value in [format!("noisy({args})"), format!("F32.from(mk({args}).len())")] {
             let src = format!("{head}pub flow f(x: F32 at sample) -> F32 at sample {{ x + {value} }}\n");
             let a = check(&src);
             let [d] = a.diagnostics.as_slice() else { panic!("{src}: {:?}", a.diagnostics) };
@@ -431,13 +431,13 @@ fn an_if_tilde_with_no_state_in_its_branches_is_e0812() {
 #[test]
 fn the_bindings_of_a_match_tilde_have_the_clocks_of_the_guards_before_them() {
     let f = walk_of(
-        "pub flow f(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {\n  let a = match~ k {\n    n if n > 1 => prev~(x) + F32.round_from(n),\n    m if s => prev~(x) * F32.round_from(m),\n    j => prev~(x) - F32.round_from(j),\n  }\n  let b = match k {\n    v if s => F32.round_from(v),\n    _ => 0.0,\n  }\n  a + b\n}\n",
+        "pub flow f(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {\n  let a = match~ k {\n    n if n > 1 => prev~(x) + F32.from(n),\n    m if s => prev~(x) * F32.from(m),\n    j => prev~(x) - F32.from(j),\n  }\n  let b = match k {\n    v if s => F32.from(v),\n    _ => 0.0,\n  }\n  a + b\n}\n",
         "f",
     );
     assert!(f.complete, "{:?}", f.walked.diag);
     assert_eq!((f.local("n"), f.expr("n > 1")), (Clock::Block, Clock::Block));
     assert_eq!((f.local("m"), f.local("j"), f.local("v")), (S, S, Clock::Block));
-    assert_eq!(f.expr("F32.round_from(v)"), Clock::Block);
+    assert_eq!(f.expr("F32.from(v)"), Clock::Block);
 }
 
 /// §11.5, S-1177: a `match~` none of whose arm bodies holds state is E0812
@@ -695,7 +695,7 @@ fn stage_one_knows_a_let_in_error() {
 #[test]
 fn sample_tick_takes_the_clock_of_its_place() {
     let src = "flow hold4(g: U32 at (sample / 4)) -> U32 at sample {\n  g at sample\n}\n\
-               pub flow f(x: F32 at sample, lf: F32 at (sample / 4)) -> F32 at sample {\n  let t = sample_tick()\n  let u = lf + F32.round_from(sample_tick() + 1)\n  let v = hold4~(sample_tick() * 2)\n  x * F32.round_from(t + v) + (u at sample)\n}\n\
+               pub flow f(x: F32 at sample, lf: F32 at (sample / 4)) -> F32 at sample {\n  let t = sample_tick()\n  let u = lf + F32.from(sample_tick() + 1)\n  let v = hold4~(sample_tick() * 2)\n  x * F32.from(t + v) + (u at sample)\n}\n\
                pub flow o(lf: F32 at (sample / 4)) -> U32 at (sample / 4) {\n  sample_tick()\n}\n";
     let f = walk_of(src, "f");
     assert!(f.complete, "{:?}", f.walked.diag);

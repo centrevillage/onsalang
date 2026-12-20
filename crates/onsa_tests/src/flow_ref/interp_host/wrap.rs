@@ -1,5 +1,5 @@
 //! The std functions of the interpreter host (W7-19 U1b). A std function is not in the Core of the case when it is a
-//! `target` one (`floor`, `F32.round_from`), and the instance of a generic one is made for the interpreter's callers
+//! `target` one (`floor`, `F32.from`), and the instance of a generic one is made for the interpreter's callers
 //! only: so each is called through a wrapper, a package of one file that has the one function `w` whose body is the
 //! call, written in the types of the call as the checker holds them (the receiver first). The package is analyzed and
 //! lowered once for each text and kept (a test run keeps one [`Wrappers`]), and `w` is called like a function of the

@@ -4,8 +4,8 @@
 // fixes = 0
 
 // E0413 (W5-14 S2, S-231): the old conversion methods are not members of the number types any more. The
-// conversions are associated functions of the target type (`F32.round_from(x)`, `I32.trunc_from(y)`,
-// `I32.trunc_sat_from(y)`, `I8.narrow_from(n)`, §3.3), and the methods of the number types are the closed list of
+// conversions are associated functions of the target type (`F32.from(x)`, `I32.trunc(y)`,
+// `I32.trunc_sat(y)`, `I8.narrow(n)`, §3.3), and the methods of the number types are the closed list of
 // §3.4 (floor division, the checked operations and `to_bits()`). So `x.round_f32()`, `f.trunc_i32()`,
 // `f.trunc_i32_sat()` and `n.narrow_i8()` are a method that the type does not have: E0413, and no candidate
 // (S-231: an old name is not an object of the candidates), so `fixes = 0`. Each family has two integer types and two
@@ -90,10 +90,10 @@ pub fn before_a_chain(n: I32) -> I8 {
 }
 
 pub fn fine(n: I32, y: F64, f: F32) -> F32 {
-  let a = F32.round_from(n)
-  let b = F32.round_from(y)
-  let c = I32.trunc_from(f)
-  let d = I32.trunc_sat_from(f)
-  let e = I8.narrow_from(n).unwrap()
-  a + b + F32.round_from(c + d) + (e as F32)
+  let a = F32.from(n)
+  let b = F32.from(y)
+  let c = I32.trunc(f)
+  let d = I32.trunc_sat(f)
+  let e = I8.narrow(n).unwrap()
+  a + b + F32.from(c + d) + (e as F32)
 }

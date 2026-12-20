@@ -11,37 +11,37 @@
 // the panic of each flow, and the other values do not panic.
 
 pub flow guard_true(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 { x * F32.round_from(100 / (d - 1)) } else { x }
+  if d != 0 { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 pub flow else_branch(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d == 0 { x } else { x * F32.round_from(100 / (d - 1)) }
+  if d == 0 { x } else { x * F32.from(100 / (d - 1)) }
 }
 
 pub flow else_if(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  if d == 0 { x } else if e != 0 { x * F32.round_from(100 / (e - 1)) } else { x + 1.0 }
+  if d == 0 { x } else if e != 0 { x * F32.from(100 / (e - 1)) } else { x + 1.0 }
 }
 
 pub flow and_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 && F32.round_from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
+  if d != 0 && F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
 pub flow or_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d == 0 || F32.round_from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
+  if d == 0 || F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
 pub flow init_guards_a_block_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
-  if a != 0 { x * F32.round_from(100 / (d - 1)) } else { x }
+  if a != 0 { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 // The `init` part is in a position that the condition of `block` decides: it is evaluated at `block` where `d != 0` holds, so `init` does not panic with a = 1.
 pub flow block_guards_an_init_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
-  if d != 0 { x * F32.round_from(100 / (a - 1)) } else { x }
+  if d != 0 { x * F32.from(100 / (a - 1)) } else { x }
 }
 
 pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
   if a != 0 {
-    if F32.round_from(100 / a) > F32.round_from(d) { x * F32.round_from(100 / (d - 1)) } else { x }
+    if F32.from(100 / a) > F32.from(d) { x * F32.from(100 / (d - 1)) } else { x }
   } else {
     x
   }
@@ -49,24 +49,24 @@ pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 a
 
 pub flow match_division(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
   match o {
-    Some(v) => x * F32.round_from(100 / v),
+    Some(v) => x * F32.from(100 / v),
     None => x,
   }
 }
 
 // `at sample` on the condition makes it a condition of `sample` (S-1166, §11.3), so this is not a guard of `block`.
 pub flow at_in_the_condition(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if (d != 0) at sample { x * F32.round_from(100 / (d - 1)) } else { x }
+  if (d != 0) at sample { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 pub flow two_guarded_lets(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  let u = if d != 0 { x * F32.round_from(100 / (d - 1)) } else { x }
-  let v = if e != 0 { u * F32.round_from(100 / (e - 1)) } else { u }
+  let u = if d != 0 { x * F32.from(100 / (d - 1)) } else { x }
+  let v = if e != 0 { u * F32.from(100 / (e - 1)) } else { u }
   v
 }
 
 pub flow child(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 { x * F32.round_from(100 / (d - 1)) } else { x }
+  if d != 0 { x * F32.from(100 / (d - 1)) } else { x }
 }
 
 // The `block` stage of the instance is evaluated with the one of the flow that makes it (§11.3: "`block` の式は `process` の呼び出しごとに 1 回").

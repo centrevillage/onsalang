@@ -4,7 +4,7 @@
 //! - `thru~(x).up~(2).down~(2)` (a block of 2: 2 samples late): 0 0 1 2 3 ... 14.
 //! - `step2~(p).down~(2).up~(4).down~(4)` (`step2` gives [n p, n p + 1] at its n-th run): 10 11 20 21 | 30 31 40 41 | 50 51 60 61 | 70 71 80 81, the window that the up widens kept (the case file).
 //! - `g4~(step2~(p).down~(2).up~(4))` (the bundle of the up, 4 elements of 2 runs read by the caller): 11110 n + 12010 with n = 2 b + 1 in the frame b: 23120 45340 67560 89780 112000 134220 156440 178660.
-//! - `p + F32.round_from(tk)` in `.up~(2).down~(4) at sample`, the time 2 v + j of the part of the down 4 held: p + 0 0 1 1 2 2 ... (10 10 11 11 12 12 ...).
+//! - `p + F32.from(tk)` in `.up~(2).down~(4) at sample`, the time 2 v + j of the part of the down 4 held: p + 0 0 1 1 2 2 ... (10 10 11 11 12 12 ...).
 //!
 //! The package is built with the manifest of `down_two_boundaries_c_commands.rs` (prefix `dm_`).
 
@@ -25,7 +25,7 @@ flow g4(x: F32 at (sample * 4)) -> F32 at sample {
 }
 
 flow tkp(p: F32 at block) -> F32 at sample {
-  p + F32.round_from(sample_tick())
+  p + F32.from(sample_tick())
 }
 
 @export

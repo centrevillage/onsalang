@@ -174,7 +174,7 @@ enum Op {
 
 /// The operations of `k`: each operator with each overflow, `-` and `!`,
 /// `as` from each integer, and every primitive whose value is of `k` or a
-/// `(Bool, k)` (`trunc_from`, `min`, `narrow_parts`, `add_parts`, ...).
+/// `(Bool, k)` (`trunc`, `min`, `narrow_parts`, `add_parts`, ...).
 fn ops(k: IntKind) -> Vec<Op> {
     let bins = binops().into_iter().flat_map(|b| overflows().into_iter().map(move |o| Op::Bin(b, o)));
     let prims = prims().into_iter().filter(|p| shape(p).is_some_and(|s| s.1 == k)).map(Op::Prim);

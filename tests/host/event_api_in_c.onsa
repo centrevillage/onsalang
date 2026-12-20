@@ -106,12 +106,12 @@ pub flow scaled(
   m: U32 at event,
   x: F32 at sample,
 ) -> F32 at sample {
-  let r = F32.round_from(m) * k + (k * 0.5 + 1.0)
+  let r = F32.from(m) * k + (k * 0.5 + 1.0)
   x * (r at sample)
 }
 
 @export
 pub flow inv(m: U32 at event, x: F32 at sample) -> F32 at sample {
   let q = 12 / (m + 1)
-  x * F32.round_from(q)
+  x * F32.from(q)
 }

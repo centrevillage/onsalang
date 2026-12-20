@@ -39,7 +39,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
         plan,
     };
 
-    // 3. Types and narrow_from pairs.
+    // 3. Types and narrow pairs.
     let narrows = register_types(&mut cx, &reach, &consts);
 
     // 4. The package header and the translation unit.
@@ -90,7 +90,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     state_assertions(&cx, &mut out);
     out.push('\n');
 
-    // The range checks of `narrow_from` (spec §3.3), from the runtime.
+    // The range checks of `narrow` (spec §3.3), from the runtime.
     if !narrows.is_empty() {
         let _ = writeln!(out, "/* ---- narrow ---- */");
         for (from, to) in &narrows {
@@ -165,7 +165,7 @@ pub(crate) fn emit_unit(m: &Module, plan: &ExportPlan, opts: &EmitOptions) -> Re
     Ok(unit)
 }
 
-/// Register types in dependency order and collect the pairs of `narrow_from` the runtime instantiates.
+/// Register types in dependency order and collect the pairs of `narrow` the runtime instantiates.
 fn register_types(cx: &mut Cx, reach: &onsa_core::Reach, consts: &BTreeSet<ConstId>) -> Vec<(IntKind, IntKind)> {
     let m = cx.m;
     for c in consts {

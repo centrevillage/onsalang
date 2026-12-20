@@ -62,7 +62,7 @@ pub flow nested_tuple(x: F32 at sample) -> F32 at sample {
 // A struct.
 pub flow nested_struct(x: F32 at sample) -> F32 at sample {
   let q = prev~(prev~(Pair { a: x, b: 2 }, Pair { a: 1.0, b: 1 }), Pair { a: 3.0, b: 3 })
-  q.a * 10.0 + F32.round_from(q.b)
+  q.a * 10.0 + F32.from(q.b)
 }
 
 test "nested delays of I32" {

@@ -131,11 +131,11 @@ pub fn go() -> Bool uses {Alloc} {\n  let c = Sh.Circle\n  let d = Sh.Circle\n  
 
 /// W8-09 U2b, §6.1: a `target` declaration of std as a value is a wrapper
 /// whose body is its primitive, one of each primitive and type (two of
-/// `T.round_from` at two types, two of `Buf.zeroed` of one primitive), at
+/// `T.from` at two types, two of `Buf.zeroed` of one primitive), at
 /// the declaration in std (S-1304).
 #[test]
 fn a_target_value_is_one_wrapper_of_each_primitive_and_type() {
-    let src = "fn via[T: Float](k: U32) -> T {\n  let g: fn(U32) -> T = T.round_from\n  g.(k)\n}\n\n\
+    let src = "fn via[T: Float](k: U32) -> T {\n  let g: fn(U32) -> T = T.from\n  g.(k)\n}\n\n\
 pub fn go(b: U32) -> F32 uses {Alloc} {\n  let g = F32.from_bits\n  let h = F32.from_bits\n  let z = Buf::[U32].zeroed\n  let _ = z.(2)\n  let y = Buf::[F32].zeroed\n  let _ = y.(2)\n  let _ = via::[F64](b)\n  g.(b) + h.(b) + via::[F32](b)\n}\n";
     let m = core(src);
     let d = dump(&m);

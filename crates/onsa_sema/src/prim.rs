@@ -189,23 +189,23 @@ pub enum Prim {
     IntAbs(IntKind),
     IntMin(IntKind),
     IntMax(IntKind),
-    /// `narrow_parts` of `I32.narrow_from(x)`: whether `x` fits, and its value
+    /// `narrow_parts` of `I32.narrow(x)`: whether `x` fits, and its value
     /// there (0 when it does not), a `(Bool, I32)`.
     NarrowParts {
         from: IntKind,
         to: IntKind,
     },
-    /// `F32.round_from(x)` / `F64.round_from(x)` from an integer (round to nearest even).
+    /// `F32.from(x)` / `F64.from(x)` from an integer (round to nearest even).
     IntToFloat {
         from: IntKind,
         to: FloatKind,
     },
-    /// `F32.round_from(x)` / `F64.round_from(x)` from a float.
+    /// `F32.from(x)` / `F64.from(x)` from a float.
     FloatToFloat {
         from: FloatKind,
         to: FloatKind,
     },
-    /// `I32.trunc_from(x)` (panics out of range) / `I32.trunc_sat_from(x)` (saturates, NaN -> 0).
+    /// `I32.trunc(x)` (panics out of range) / `I32.trunc_sat(x)` (saturates, NaN -> 0).
     TruncToInt {
         from: FloatKind,
         to: IntKind,
@@ -295,8 +295,8 @@ impl Prim {
             Prim::FromBits(k) => PrimRow::FromBits(*k),
             Prim::NarrowParts { .. } => PrimRow::NarrowParts,
             Prim::Parts(op, _) => PrimRow::Parts(*op),
-            &Prim::IntToFloat { to, .. } | &Prim::FloatToFloat { to, .. } => PrimRow::RoundFrom(to),
-            &Prim::TruncToInt { to, sat, .. } => PrimRow::TruncFrom { to, sat },
+            &Prim::IntToFloat { to, .. } | &Prim::FloatToFloat { to, .. } => PrimRow::From(to),
+            &Prim::TruncToInt { to, sat, .. } => PrimRow::Trunc { to, sat },
             Prim::ToBits(k) => PrimRow::ToBits(*k),
             Prim::DivEuclid(k) => PrimRow::DivEuclid(*k),
             Prim::RemEuclid(k) => PrimRow::RemEuclid(*k),
@@ -444,12 +444,12 @@ pub enum PrimRow {
     /// each type, so that a primitive leads back to its own
     /// ([`Prim::std_name`]); the `Self` a use passes is that type.
     FromBits(FloatKind),
-    /// `F32.round_from` / `F64.round_from` at any number: its `Self` is the
+    /// `F32.from` / `F64.from` at any number: its `Self` is the
     /// type of its row, its type argument the source (§3.3).
-    RoundFrom(FloatKind),
-    /// `I32.trunc_from` / `I32.trunc_sat_from` and the others of the integers
+    From(FloatKind),
+    /// `I32.trunc` / `I32.trunc_sat` and the others of the integers
     /// at a float.
-    TruncFrom {
+    Trunc {
         to: IntKind,
         sat: bool,
     },
@@ -504,12 +504,12 @@ impl PrimRow {
             },
             // A member: its `Self` is the type of its row.
             PrimRow::FromBits(k) => own(args, Scalar::Float(k), Prim::FromBits(k)),
-            PrimRow::RoundFrom(to) => match *args {
+            PrimRow::From(to) => match *args {
                 [Scalar::Float(this), Scalar::Int(from)] if this == to => Some(Prim::IntToFloat { from, to }),
                 [Scalar::Float(this), Scalar::Float(from)] if this == to => Some(Prim::FloatToFloat { from, to }),
                 _ => None,
             },
-            PrimRow::TruncFrom { to, sat } => match args {
+            PrimRow::Trunc { to, sat } => match args {
                 &[Scalar::Int(this), Scalar::Float(from)] if this == to => Some(Prim::TruncToInt { from, to, sat }),
                 _ => None,
             },
@@ -591,13 +591,13 @@ pub fn rows() -> &'static [Row] {
         for k in FLOATS {
             v.push(member(k.name(), "from_bits", PrimRow::FromBits(k), 1));
             v.push(member(k.name(), "to_bits", PrimRow::ToBits(k), 0));
-            v.push(member(k.name(), ROUND_FROM, PrimRow::RoundFrom(k), 1));
+            v.push(member(k.name(), FROM, PrimRow::From(k), 1));
         }
         for k in INTS {
             v.push(member(k.name(), "div_euclid", PrimRow::DivEuclid(k), 1));
             v.push(member(k.name(), "rem_euclid", PrimRow::RemEuclid(k), 1));
-            v.push(member(k.name(), TRUNC_FROM, PrimRow::TruncFrom { to: k, sat: false }, 1));
-            v.push(member(k.name(), TRUNC_SAT_FROM, PrimRow::TruncFrom { to: k, sat: true }, 1));
+            v.push(member(k.name(), TRUNC, PrimRow::Trunc { to: k, sat: false }, 1));
+            v.push(member(k.name(), TRUNC_SAT, PrimRow::Trunc { to: k, sat: true }, 1));
         }
         // The members of `Span[T]` (§5.3).
         let span = [
@@ -618,11 +618,11 @@ pub fn rows() -> &'static [Row] {
 
 /// The associated functions of the number types that convert to their `Self`
 /// (§3.3, S-231).
-const CONVERSIONS: [&str; 4] = [ROUND_FROM, TRUNC_FROM, TRUNC_SAT_FROM, NARROW_FROM];
-pub(crate) const ROUND_FROM: &str = "round_from";
-pub(crate) const TRUNC_FROM: &str = "trunc_from";
-pub(crate) const TRUNC_SAT_FROM: &str = "trunc_sat_from";
-pub(crate) const NARROW_FROM: &str = "narrow_from";
+const CONVERSIONS: [&str; 4] = [FROM, TRUNC, TRUNC_SAT, NARROW];
+pub(crate) const FROM: &str = "from";
+pub(crate) const TRUNC: &str = "trunc";
+pub(crate) const TRUNC_SAT: &str = "trunc_sat";
+pub(crate) const NARROW: &str = "narrow";
 /// The checked negation of the signed integers, no member of `Int` (S-238).
 pub(crate) const CHECKED_NEG: &str = "checked_neg";
 
@@ -630,7 +630,13 @@ pub(crate) const CHECKED_NEG: &str = "checked_neg";
 /// [`CONVERSIONS`]: what `body/conversions.rs` judges a use of.
 pub(crate) fn conversion_target(a: &Analysis, def: DefId) -> Option<TyId> {
     let d = a.def(def);
-    (a.modules.is_std(d.module) && CONVERSIONS.contains(&d.name.as_str())).then(|| row_self(a, def)).flatten()
+    let named = a.modules.is_std(d.module) && CONVERSIONS.contains(&d.name.as_str());
+    named.then(|| row_self(a, def)).flatten().filter(|&ty| a.types.get(ty).is_number())
+}
+
+/// The missing conversion that §3.3 diagnoses as E0413.
+pub(crate) fn integer_from(a: &Analysis, ty: TyId, name: &str) -> bool {
+    name == FROM && matches!(a.types.get(ty), Ty::Int(_))
 }
 
 /// The module `std.math` (§3.4), by the path of the rows of [`MathFn`]:

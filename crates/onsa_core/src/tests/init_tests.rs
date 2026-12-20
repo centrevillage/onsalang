@@ -10,10 +10,10 @@ use onsa_sema::flow::FieldInit;
 const SRC: &str = "pub flow f(x: F32 at sample, c: Bool at sample, o: Option[I32] at init) -> F32 at sample {
   let p = prev~(x + 1.0).when~(c)
   let m = match o {
-    Some(v) => x * F32.round_from(100 / (v - 1)),
+    Some(v) => x * F32.from(100 / (v - 1)),
     None => x,
   }
-  let r = par~ i in 1 ..< 3 { prev~(x + F32.round_from(i)).when~(c) }
+  let r = par~ i in 1 ..< 3 { prev~(x + F32.from(i)).when~(c) }
   let q = delay~(x, 2)
   p + m + r[0] + q
 }
@@ -180,7 +180,7 @@ fn init_and_reset_write_the_flags_of_a_node() {
 fn the_init_of_a_delay_is_named_but_a_literal() {
     let m = crate::tests::core(
         "pub flow g(x: F32 at sample, n: I32 at init) -> F32 at sample {
-  prev~(x, F32.round_from(n * 2)) + prev~(x, -1.5) + delay~(x, 2)
+  prev~(x, F32.from(n * 2)) + prev~(x, -1.5) + delay~(x, 2)
 }",
     );
     let init = crate::dump::dump_item(&m, "t.g.init");

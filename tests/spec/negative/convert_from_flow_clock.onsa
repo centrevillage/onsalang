@@ -8,17 +8,17 @@
 // form (P-01).
 
 pub flow slow_cut(x: F32 at sample) -> F32 at sample {
-  let c = I32.trunc_sat_from(x) at block //~ E0815
-  x + F32.round_from(c)
+  let c = I32.trunc_sat(x) at block //~ E0815
+  x + F32.from(c)
 }
 
 pub flow slow_round(k: I32 at sample) -> F32 at sample {
-  let c = F32.round_from(k) at block //~ E0815
+  let c = F32.from(k) at block //~ E0815
   c
 }
 
 pub flow slow_narrow(k: I32 at block) -> U8 at sample {
-  let c = U8.narrow_from(k) at init //~ E0815
+  let c = U8.narrow(k) at init //~ E0815
   match c {
     Some(v) => v,
     None => 0,

@@ -4,7 +4,7 @@
 // spec = ["§3.3", "§6.1"]
 
 // The forms that the notes of the E0413 of a conversion function show, written out: a function taken as a value is an
-// anonymous function with the type of its parameter (§3.3, §6.1), of `narrow_from` with its result in `Some`, of the
+// anonymous function with the type of its parameter (§3.3, §6.1), of `narrow` with its result in `Some`, of the
 // same type with no `as`, and in `array.from_fn` the parameter is the `U32` of the index. A source that a later
 // statement decides is a binding with its type.
 

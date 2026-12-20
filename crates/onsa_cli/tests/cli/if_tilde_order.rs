@@ -54,9 +54,9 @@ fn the_condition_is_evaluated_before_the_branches() {
     let src = source(
         "pub flow f(x: I32 at sample) -> F32 at sample {
   if~ 100 / x > 5 { // C
-    acc~(F32.round_from(100 / x)) // T
+    acc~(F32.from(100 / x)) // T
   } else {
-    F32.round_from(100 / x) // E
+    F32.from(100 / x) // E
   }
 }
 ",
@@ -72,9 +72,9 @@ fn the_branches_are_evaluated_in_the_order_written() {
     let src = source(
         "pub flow f(x: I32 at sample) -> F32 at sample {
   if~ x > 0 { // C
-    acc~(F32.round_from(100 / x)) // T
+    acc~(F32.from(100 / x)) // T
   } else {
-    F32.round_from(200 / x) // E
+    F32.from(200 / x) // E
   }
 }
 ",
@@ -87,7 +87,7 @@ fn the_branches_are_evaluated_in_the_order_written() {
   if~ x >= 0 { // C
     acc~(1.0) // T
   } else {
-    F32.round_from(200 / x) // E
+    F32.from(200 / x) // E
   }
 }
 ",
@@ -104,9 +104,9 @@ fn the_branches_of_a_chain_are_evaluated_in_the_order_written() {
   if~ x > 5 { // C1
     acc~(1.0) // T1
   } else if x > 0 { // C2
-    F32.round_from(100 / x) // T2
+    F32.from(100 / x) // T2
   } else {
-    F32.round_from(200 / x) // E
+    F32.from(200 / x) // E
   }
 }
 ",
@@ -122,9 +122,9 @@ fn the_second_condition_is_evaluated_before_the_first_branch() {
     let src = source(
         "pub flow f(x: I32 at sample) -> F32 at sample {
   if~ x > 0 { // C1
-    acc~(F32.round_from(200 / x)) // T1
+    acc~(F32.from(200 / x)) // T1
   } else if 100 / x > 5 { // C2
-    F32.round_from(300 / x) // T2
+    F32.from(300 / x) // T2
   } else {
     0.0
   }
@@ -142,7 +142,7 @@ fn a_condition_after_a_true_one_is_not_evaluated_but_the_branches_are() {
     let src = source(
         "pub flow f(x: I32 at sample) -> F32 at sample {
   if~ x == 0 { // C1
-    F32.round_from(200 / x) // T1
+    F32.from(200 / x) // T1
   } else if 100 / x > 5 { // C2
     acc~(1.0) // T2
   } else {
@@ -194,7 +194,7 @@ fn an_if_tilde_in_the_else_has_its_condition_evaluated() {
     let src = source(
         "pub flow f(x: I32 at sample) -> F32 at sample {
   if~ x == 0 { // C1
-    acc~(F32.round_from(100 / x)) // T1
+    acc~(F32.from(100 / x)) // T1
   } else {
     if~ 100 / x > 5 { // C2
       acc~(10.0) // T2
@@ -216,7 +216,7 @@ fn a_branch_that_is_not_chosen_panics() {
     let src = source(
         "pub flow f(x: I32 at sample) -> F32 at sample {
   if~ x > 0 { // C
-    acc~(F32.round_from(100 / x)) // T
+    acc~(F32.from(100 / x)) // T
   } else {
     0.0 // E
   }

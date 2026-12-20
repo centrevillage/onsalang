@@ -65,15 +65,15 @@ pub flow tick_reset(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow tick_arg_when(c: Bool at sample) -> F32 at sample {
-  prev~(F32.round_from(sample_tick())).when~(c)
+  prev~(F32.from(sample_tick())).when~(c)
 }
 
 pub flow tick_arg_reset(r: Bool at sample) -> F32 at sample {
-  prev~(F32.round_from(sample_tick())).reset_if~(r)
+  prev~(F32.from(sample_tick())).reset_if~(r)
 }
 
 pub flow tick_both() -> F32 at sample {
-  prev~(F32.round_from(sample_tick())).when~(sample_tick() % 2 == 0)
+  prev~(F32.from(sample_tick())).when~(sample_tick() % 2 == 0)
 }
 
 flow down_when() -> F32 at sample {

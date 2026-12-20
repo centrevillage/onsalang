@@ -143,7 +143,7 @@ fn heavy_match_twins() {
 /// `PAN_TWICE` break.
 const PAN_GATE: [u64; 12] = [151, 209, 472, 486, 575, 626, 1229, 1255, 1328, 1350, 1397, 1429];
 /// The seeds of the gate and of the heavy range whose program has two divisions by zero in an order that S-1233 changes: the evaluator reports the division of the call of a flow where it is written (a division in an
-/// argument of `block` of `scale~(x, F32.round_from(100 / ki))`), and the interpreter (the Core of `562ab2e1`) the division of a part that the stage hoists, written after it, first. They are run apart (the next test),
+/// argument of `block` of `scale~(x, F32.from(100 / ki))`), and the interpreter (the Core of `562ab2e1`) the division of a part that the stage hoists, written after it, first. They are run apart (the next test),
 /// which holds the order of the Core from W7-11 U2b on.
 const PAN_ORDER: [u64; 14] = [151, 209, 1429, 9, 15, 17, 32, 36, 40, 51, 54, 75, 100, 102];
 /// The forms the seeds hold: chains and `match~`es, nested, on each kind of scrutinee; the divisions (by an input of each clock

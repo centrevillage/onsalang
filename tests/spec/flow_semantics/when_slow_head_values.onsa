@@ -46,15 +46,15 @@ pub flow head_with_a_slow_condition() -> F32 at sample {
 }
 
 pub flow head_time(c: Bool at sample) -> F32 at sample {
-  sl~(F32.round_from(sample_tick())).when~(c)
+  sl~(F32.from(sample_tick())).when~(c)
 }
 
 pub flow head_time_plain() -> F32 at sample {
-  sl~(F32.round_from(sample_tick()))
+  sl~(F32.from(sample_tick()))
 }
 
 pub flow head_time_at(c: Bool at sample) -> F32 at sample {
-  sl~(F32.round_from(sample_tick() at (sample / 2))).when~(c)
+  sl~(F32.from(sample_tick() at (sample / 2))).when~(c)
 }
 
 test "with no condition, or one that always holds, the head reads its input at the frames 0, 2, 4 ..." {

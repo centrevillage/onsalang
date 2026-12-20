@@ -11,16 +11,16 @@
 
 pub fn decided_to_i64_later() -> F64 {
   let k = 1
-  let a = F64.round_from(k)
+  let a = F64.from(k)
   let b: I64 = k
-  a + F64.round_from(b)
+  a + F64.from(b)
 }
 
 pub fn decided_to_i64_by_a_call() -> F64 {
   let k = 5
-  let a = F64.round_from(k)
+  let a = F64.from(k)
   let b = need64(k)
-  a + F64.round_from(b)
+  a + F64.from(b)
 }
 
 fn need64(v: I64) -> I64 {
@@ -29,11 +29,11 @@ fn need64(v: I64) -> I64 {
 
 pub fn default_i32_to_f32() -> F32 {
   let k = 1
-  F32.round_from(k)
+  F32.from(k)
 }
 
 pub fn literal_to_f32() -> F32 {
-  F32.round_from(2)
+  F32.from(2)
 }
 
 test "a literal decided as I64 later is an I64 for the call" {

@@ -52,7 +52,7 @@ pub const HEADER: &str = "pub flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
   y
 }
-pub flow shift(x: F32 at sample, n: U32 at init) -> F32 at sample { x + F32.round_from(n) }
+pub flow shift(x: F32 at sample, n: U32 at init) -> F32 at sample { x + F32.from(n) }
 pub flow scale(x: F32 at sample, k: F32 at block) -> F32 at sample { x * k }
 pub flow twice(x: F32 at sample) -> F32 at sample { x * 2.0 }
 pub flow ifnest(x: F32 at sample) -> F32 at sample {
@@ -70,32 +70,32 @@ const SEXPRS: &[&str] = &[
     "x * 2.0",
     "x + 1.0",
     "0.5 - x",
-    "F32.round_from(k) + x",
-    "x * F32.round_from(n)",
-    "x + F32.round_from(ki)",
-    "x * F32.round_from(IDX)",
-    "x + F32.round_from(IDX) * 0.25",
+    "F32.from(k) + x",
+    "x * F32.from(n)",
+    "x + F32.from(ki)",
+    "x * F32.from(IDX)",
+    "x + F32.from(IDX) * 0.25",
 ];
 #[rustfmt::skip]
 const STATEFUL: &[(&str, &str)] = &[
     ("acc", "acc~({s})"), ("prev", "prev~({s})"), ("prev_init", "prev~({s}, {l})"), ("delay", "delay~({s}, 2)"),
-    ("delay_init", "delay~({s}, 2, {l})"), ("scale", "scale~({s}, F32.round_from(k) * 0.5)"), ("shift", "shift~({s}, n + {i})"),
+    ("delay_init", "delay~({s}, 2, {l})"), ("scale", "scale~({s}, F32.from(k) * 0.5)"), ("shift", "shift~({s}, n + {i})"),
     ("twice", "twice~({s})"), ("ifnest", "ifnest~({s})"), ("comb", "(acc~(x) + prev~({s})) * 0.5"), ("inst", "prev~(acc~({s}))"),
-    ("par", "sum2(par~ jj in 0 ..< 2 { acc~(x * F32.round_from(jj + 1)) })"),
-    ("scale_idx", "scale~(x, F32.round_from(k + IDX))"), ("shift_idx", "shift~(x, n + IDX)"),
-    ("acc_idx", "acc~(x * F32.round_from(IDX + 1))"), ("prev_idx", "prev~(x + F32.round_from(IDX))"),
+    ("par", "sum2(par~ jj in 0 ..< 2 { acc~(x * F32.from(jj + 1)) })"),
+    ("scale_idx", "scale~(x, F32.from(k + IDX))"), ("shift_idx", "shift~(x, n + IDX)"),
+    ("acc_idx", "acc~(x * F32.from(IDX + 1))"), ("prev_idx", "prev~(x + F32.from(IDX))"),
 ];
 #[rustfmt::skip]
 const STATELESS: &[(&str, &str)] = &[
-    ("lit", "{l}"), ("guarded", "if k != 0 { x / F32.round_from(k) } else { 0.0 }"), ("block_div", "x * F32.round_from(10 / (k + 1))"),
-    ("init_in", "x * F32.round_from(n + 1)"), ("expr", "{s}"),
+    ("lit", "{l}"), ("guarded", "if k != 0 { x / F32.from(k) } else { 0.0 }"), ("block_div", "x * F32.from(10 / (k + 1))"),
+    ("init_in", "x * F32.from(n + 1)"), ("expr", "{s}"),
 ];
 #[rustfmt::skip]
 const CONDS: &[(&str, &str)] = &[
     ("x_gt", "x > {c}"), ("x_lt", "x < {c}"), ("k_gt", "k > {i}"), ("k_eq", "k == {i}"), ("ki_gt", "ki > {j}"), ("n_gt", "n > {i}"),
     ("and", "x > {c} && k > {i}"), ("or", "x > {c} || k == {i}"), ("and_paren", "(k > {i}) && (x != {c})"),
     ("ki_or_n", "ki < {j} || n == {i}"), ("idx_eq", "IDX == 1"), ("idx_gt", "IDX > 0"), ("idx_div", "10 / (IDX + 1) > 3"),
-    ("idx_x", "x > F32.round_from(IDX) * 0.5"), ("idx_k", "k > IDX"),
+    ("idx_x", "x > F32.from(IDX) * 0.5"), ("idx_k", "k > IDX"),
 ];
 const STATE_CONDS: &[&str] = &["prev~(x) > 0.0", "acc~(x) > 2.0", "prev~(x * 2.0) < 0.5"];
 /// How the program is wrapped around the chain (`{}`); the last wraps it in a `par~`.

@@ -53,9 +53,9 @@
 //   { call = "fn", args = { k = 2, x = 0 }, status = 0, result = 100 },
 // ]
 //
-// # std_f32: `takef(sqrt, x)` (§13.4: `sqrt` is computed exactly) plus `conv(F32.round_from, 100)` (§3.3: 100 is exact in `F32`), the functions of the standard library at `fn!` parameters: x = 16.0 gives 4.0 + 100.0 = 104.0; 2.25 gives 1.5 + 100.0 = 101.5; 0.0 gives 100.0.
+// # std_f32: `takef(sqrt, x)` (§13.4: `sqrt` is computed exactly) plus `conv(F32.from, 100)` (§3.3: 100 is exact in `F32`), the functions of the standard library at `fn!` parameters: x = 16.0 gives 4.0 + 100.0 = 104.0; 2.25 gives 1.5 + 100.0 = 101.5; 0.0 gives 100.0.
 // [[test.host]]
-// name = "c: sqrt and F32.round_from of the standard library go to fn! parameters"
+// name = "c: sqrt and F32.from of the standard library go to fn! parameters"
 // target = "host"
 // fn = "fn_bang_places_c.std_f32"
 // steps = [
@@ -529,7 +529,7 @@ pub fn named(k: U32, x: U32) -> U32 {
 
 @export
 pub fn std_f32(x: F32) -> F32 {
-  takef(sqrt, x) + conv(F32.round_from, 100)
+  takef(sqrt, x) + conv(F32.from, 100)
 }
 
 @export
@@ -739,7 +739,7 @@ test "named: a fn value that a function gives, a name and an anonymous function 
   assert named(2, 0) == 100
 }
 
-test "std_f32: sqrt and F32.round_from of the standard library go to fn! parameters" {
+test "std_f32: sqrt and F32.from of the standard library go to fn! parameters" {
   assert std_f32(16.0) == 104.0
   assert std_f32(2.25) == 101.5
   assert std_f32(0.0) == 100.0

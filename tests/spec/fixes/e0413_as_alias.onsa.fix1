@@ -4,8 +4,8 @@
 // fixes = 1
 
 // E0413 for a conversion function of a pair that `as` can write (§3.3), with a type alias (§4.4). An alias is
-// resolved before the types are compared (S-210, S-875): `type Sample = F32` makes `F32.round_from(s)` of a `Sample` a
-// conversion between the same type, and an expected type `Sample` is `F32`, so the candidate of a `narrow_from` is `x as T`
+// resolved before the types are compared (S-210, S-875): `type Sample = F32` makes `F32.from(s)` of a `Sample` a
+// conversion between the same type, and an expected type `Sample` is `F32`, so the candidate of a `narrow` is `x as T`
 // when the expected type is an alias of `T`, and `Some(x as T)` when it is `Option` of one. One error in each
 // function (P-01).
 

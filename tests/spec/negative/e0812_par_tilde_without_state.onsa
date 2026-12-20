@@ -23,7 +23,7 @@
 // (flow/par_stateless.onsa) and a `par` with state in its body is E0811 (negative/e0811_par_without_tilde.onsa).
 
 pub rt fn scale(x: F32, i: U32) -> F32 {
-  x * F32.round_from(i)
+  x * F32.from(i)
 }
 
 pub rt fn total(xs: [F32; 4]) -> F32 {
@@ -39,16 +39,16 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow as_a_let(x: F32 at sample) -> [F32; 4] at sample {
-  let ys = par~ i in 0 ..< 4 { x * F32.round_from(i) }  //~ E0812
+  let ys = par~ i in 0 ..< 4 { x * F32.from(i) }  //~ E0812
   ys
 }
 
 pub flow as_the_tail(x: F32 at sample) -> [F32; 4] at sample {
-  par~ i in 0 ..< 4 { x * F32.round_from(i) }          //~ E0812
+  par~ i in 0 ..< 4 { x * F32.from(i) }          //~ E0812
 }
 
 pub flow as_an_argument(x: F32 at sample) -> F32 at sample {
-  total(par~ i in 0 ..< 4 { x * F32.round_from(i) })    //~ E0812
+  total(par~ i in 0 ..< 4 { x * F32.from(i) })    //~ E0812
 }
 
 pub flow with_a_function_call(x: F32 at sample) -> [F32; 4] at sample {
@@ -56,66 +56,66 @@ pub flow with_a_function_call(x: F32 at sample) -> [F32; 4] at sample {
 }
 
 pub flow with_an_if_without_the_tilde(x: F32 at sample) -> [F32; 4] at sample {
-  par~ i in 0 ..< 4 { if x > F32.round_from(i) { 1.0 } else { 0.0 } }  //~ E0812
+  par~ i in 0 ..< 4 { if x > F32.from(i) { 1.0 } else { 0.0 } }  //~ E0812
 }
 
 pub flow with_a_constant_body(x: F32 at sample) -> [F32; 4] at sample {
-  par~ i in 1 ..< 5 { F32.round_from(i) }               //~ E0812
+  par~ i in 1 ..< 5 { F32.from(i) }               //~ E0812
 }
 
 pub flow with_a_closed_range(x: F32 at sample) -> [F32; 4] at sample {
-  par~ i in 1 ..= 4 { x * F32.round_from(i) }           //~ E0812
+  par~ i in 1 ..= 4 { x * F32.from(i) }           //~ E0812
 }
 
 pub flow the_outer_of_a_nest_with_a_par_inside(x: F32 at sample) -> [F32; 3] at sample {
   par~ i in 0 ..< 3 {                                   //~ E0812
-    pair_sum(par j in 0 ..< 2 { x * F32.round_from(i + j) })
+    pair_sum(par j in 0 ..< 2 { x * F32.from(i + j) })
   }
 }
 
 pub flow the_inner_of_a_nest(x: F32 at sample) -> [F32; 3] at sample {
   par i in 0 ..< 3 {
-    pair_sum(par~ j in 0 ..< 2 { x * F32.round_from(i + j) })  //~ E0812
+    pair_sum(par~ j in 0 ..< 2 { x * F32.from(i + j) })  //~ E0812
   }
 }
 
 pub flow the_inner_with_state_beside(x: F32 at sample) -> [F32; 3] at sample {
   par~ i in 0 ..< 3 {
-    lp~(x) * pair_sum(par~ j in 0 ..< 2 { x * F32.round_from(i + j) })  //~ E0812
+    lp~(x) * pair_sum(par~ j in 0 ..< 2 { x * F32.from(i + j) })  //~ E0812
   }
 }
 
 pub flow beside_a_flow_with_state(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 { x * F32.round_from(i) }  //~ E0812
+  let ys = par~ i in 0 ..< 4 { x * F32.from(i) }  //~ E0812
   lp~(total(ys))
 }
 
 pub flow stateless_beside_stateful(x: F32 at sample) -> F32 at sample {
-  let ys = par~ i in 0 ..< 4 { x * F32.round_from(i) }  //~ E0812
-  let zs = par~ i in 0 ..< 4 { lp~(x) * F32.round_from(i) }
+  let ys = par~ i in 0 ..< 4 { x * F32.from(i) }  //~ E0812
+  let zs = par~ i in 0 ..< 4 { lp~(x) * F32.from(i) }
   total(ys) + total(zs)
 }
 
 pub flow in_a_plain_branch(x: F32 at sample, c: Bool at sample) -> [F32; 2] at sample {
   if c {
-    par~ i in 0 ..< 2 { x * F32.round_from(i) }         //~ E0812
+    par~ i in 0 ..< 2 { x * F32.from(i) }         //~ E0812
   } else {
     [x, x]
   }
 }
 
 pub flow two_in_one_flow(x: F32 at sample) -> F32 at sample {
-  let lows = par~ i in 0 ..< 4 { x * F32.round_from(i) }  //~ E0812
-  let highs = par~ i in 0 ..< 4 { x * F32.round_from(i + 4) }
+  let lows = par~ i in 0 ..< 4 { x * F32.from(i) }  //~ E0812
+  let highs = par~ i in 0 ..< 4 { x * F32.from(i + 4) }
   total(lows) + total(highs)
 }
 
 // ---- Not errors ----
 
 pub flow with_state(x: F32 at sample) -> [F32; 4] at sample {
-  par~ i in 0 ..< 4 { lp~(x * F32.round_from(i)) }
+  par~ i in 0 ..< 4 { lp~(x * F32.from(i)) }
 }
 
 pub flow without_the_tilde(x: F32 at sample) -> [F32; 4] at sample {
-  par i in 0 ..< 4 { x * F32.round_from(i) }
+  par i in 0 ..< 4 { x * F32.from(i) }
 }

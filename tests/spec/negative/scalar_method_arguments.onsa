@@ -12,15 +12,15 @@ pub fn bits_with_an_argument(x: F32) -> U32 {
 }
 
 pub fn trunc_with_an_argument(x: F32) -> I32 {
-  I32.trunc_from(x, x)                              //~ E0412
+  I32.trunc(x, x)                              //~ E0412
 }
 
 pub fn narrow_with_an_argument(n: I32) -> Option[U8] {
-  U8.narrow_from(n, 1)                              //~ E0412
+  U8.narrow(n, 1)                              //~ E0412
 }
 
 pub fn round_with_an_argument(x: F64, y: F64) -> F32 {
-  F32.round_from(x, y)                              //~ E0412
+  F32.from(x, y)                              //~ E0412
 }
 
 pub fn floor_division_without_one(a: I32) -> I32 {
@@ -60,5 +60,5 @@ pub fn checked_with_another_sign(a: I32, b: U32) -> Option[I32] {
 }
 
 pub fn fine(a: I32, b: I32, x: F32) -> I32 {
-  a.div_euclid(b).rem_euclid(3) + a.checked_add(b).unwrap() + I32.trunc_sat_from(x)
+  a.div_euclid(b).rem_euclid(3) + a.checked_add(b).unwrap() + I32.trunc_sat(x)
 }

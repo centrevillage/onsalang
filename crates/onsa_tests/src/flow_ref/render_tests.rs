@@ -127,7 +127,7 @@ fn the_frame_of_a_panic_is_counted_in_its_call_and_not_from_init() {
 #[test]
 fn a_fault_that_is_no_panic_is_an_error_and_not_an_outcome() {
     // An unavailable form (a string literal) is `Err`, whatever the stage: it is not the program's.
-    let src = "flow p(x: F32 at sample) -> F32 at sample { x + F32.round_from(\"ab\".len()) }";
+    let src = "flow p(x: F32 at sample) -> F32 at sample { x + F32.from(\"ab\".len()) }";
     let text = src.to_string();
     let got = with_flow(src, "p", move |view, def| {
         let xs = floats(&[1.0]);

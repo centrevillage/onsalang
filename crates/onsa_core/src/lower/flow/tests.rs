@@ -55,7 +55,7 @@ fn a_delay_inside_a_delay_is_read_in_the_outer_store_before_its_own_store() {
 #[test]
 fn the_replicas_of_a_par_store_in_a_loop_after_the_output() {
     let src = "pub flow f(x: F32 at sample) -> F32 at sample {
-  let a = par~ i in 0 ..< 2 { prev~(x * F32.round_from(i) + ^y) }
+  let a = par~ i in 0 ..< 2 { prev~(x * F32.from(i) + ^y) }
   let y = a[0] + x
   y
 }";
@@ -76,10 +76,10 @@ fn the_value_of_a_par_is_built_in_its_place() {
   let p = prev~(^p) + step
   p
 }
-pub flow f(x: F32 at sample) -> [F32; 4] at sample { par i in 0 ..< 4 { x * F32.round_from(i) } }
-pub flow g(x: F32 at sample) -> [F32; 4] at sample { par i in 2 ..< 6 { x + F32.round_from(i) } }
+pub flow f(x: F32 at sample) -> [F32; 4] at sample { par i in 0 ..< 4 { x * F32.from(i) } }
+pub flow g(x: F32 at sample) -> [F32; 4] at sample { par i in 2 ..< 6 { x + F32.from(i) } }
 pub flow h() -> [F32; 2] at sample {
-  let vs = par~ i in 0 ..< 3 { ramp~(F32.round_from(i + 1)) }
+  let vs = par~ i in 0 ..< 3 { ramp~(F32.from(i + 1)) }
   [vs[0] + vs[2], vs[1]]
 }";
     let first = "  let _out.par_0 at __out: [F32; 4] = build __i < 4 {\n    (x * s.0[known __i].0)\n  }\n";
@@ -243,7 +243,7 @@ pub flow f(x: F32 at sample, o: Option[F32] at block) -> F32 at sample {
 #[test]
 fn a_binding_a_delay_stores_in_a_par_has_a_place_of_each_replica() {
     let src = "pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
-  (par~ i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.round_from(n)) } })[0]
+  (par~ i in 0..<2 { match~ k { 0 => prev~(x), n => prev~(F32.from(n)) } })[0]
 }";
     let t = tick(src, "f");
     let (place, write, store) = (
@@ -800,10 +800,10 @@ fn the_defaults_of_init_loop_over_the_replicas_that_have_one() {
     let src = "flow g4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0 }
 pub flow f(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 4294967294 ..= 4294967295 {
-    prev~(x + F32.round_from(i))
+    prev~(x + F32.from(i))
   }
   let zs = par~ i in 0 ..< 2 {
-    (g4~(x + F32.round_from(i)).down~(4) at sample)
+    (g4~(x + F32.from(i)).down~(4) at sample)
   }
   ys[0] + zs[1]
 }";

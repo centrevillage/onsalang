@@ -48,11 +48,11 @@ pub struct NmOut { sh_nm4: F32 }
 @export pub flow nm3(x: F32 at sample, @param(min: 0.0, max: 100.0, default: 1.0) sh_nm3: F32 at block) -> F32 at sample { x * sh_nm3 }
 @export pub flow nm4(x: F32 at sample) -> NmOut at sample { NmOut { sh_nm4: x + 1.0 } }
 @export pub flow zf1(x: F32 at sample, @param(min: 0, max: 100, default: 5) k: U32 at block) -> F32 at sample { let d = 10 / k
-  x * F32.round_from(d) }
+  x * F32.from(d) }
 @export pub flow zf2(a: F32 at sample, b: F32 at sample, @param(min: 0, max: 100, default: 5) k: U32 at block) -> Stereo at sample { let d = 10 / k
-  Stereo { l: a * F32.round_from(d), r: b } }
+  Stereo { l: a * F32.from(d), r: b } }
 @export pub flow clampf(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample { x * k }
-@export pub flow clampi(x: F32 at sample, @param(min: 0, max: 4, default: 1) q: I32 at block) -> F32 at sample { x * F32.round_from(q) }
+@export pub flow clampi(x: F32 at sample, @param(min: 0, max: 4, default: 1) q: I32 at block) -> F32 at sample { x * F32.from(q) }
 "##;
 
 /// A flow whose only sample input has the name `@n@`, with no block input and with one.

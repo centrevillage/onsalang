@@ -34,7 +34,7 @@ fn mk2(n: U32) -> [Buf[F32]; 2] uses {Alloc} {
 fn ramp(n: U32) -> Buf[F32] uses {Alloc} {
   var b: Buf[F32] = Buf.zeroed(n)
   for i in 0 ..< n {
-    b[i] = F32.round_from(i + 1)
+    b[i] = F32.from(i + 1)
   }
   b
 }
@@ -143,7 +143,7 @@ fn buf_rewritten(n: U32) -> F32 uses {Alloc} {
   var s: F32 = 0.0
   for x in move b {
     b = mk(9)
-    s = s + x * 100.0 + F32.round_from(b.len())
+    s = s + x * 100.0 + F32.from(b.len())
   }
   s
 }

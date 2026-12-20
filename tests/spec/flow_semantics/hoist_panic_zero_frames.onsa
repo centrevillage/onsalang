@@ -18,11 +18,11 @@ pub rt fn inv_i(d: I32) -> I32 {
 }
 
 pub flow in_sample_expr(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  x * F32.round_from(100 / d)
+  x * F32.from(100 / d)
 }
 
 pub flow in_a_let(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  let y = x + F32.round_from(100 / d)
+  let y = x + F32.from(100 / d)
   y
 }
 
@@ -33,17 +33,17 @@ pub flow output_of_block(x: F32 at sample, d: I32 at block) -> I32 at sample {
 
 // Inside the argument of a call that makes a node (a delay), whose value is of `sample`.
 pub flow in_a_node_argument(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  prev~(x * F32.round_from(100 / d))
+  prev~(x * F32.from(100 / d))
 }
 
 // A call of an `rt fn` of a `block` argument is of `block`.
 pub flow rt_call(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  x * F32.round_from(inv_i(d))
+  x * F32.from(inv_i(d))
 }
 
 // Two `block` parts: the second panics (the first is 100 / 4).
 pub flow second_part(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
-  x * F32.round_from(100 / d) + F32.round_from(100 / e)
+  x * F32.from(100 / d) + F32.from(100 / e)
 }
 
 test "a block part of a sample expression panics in a call of 0 frames" {

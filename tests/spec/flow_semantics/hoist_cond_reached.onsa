@@ -16,53 +16,53 @@ pub struct Wrap {
 
 pub rt fn pick2(o: Option[Wrap], x: F32) -> F32 {
   match o {
-    Some(w) => x * F32.round_from(w.a),
+    Some(w) => x * F32.from(w.a),
     None => x,
   }
 }
 
 pub flow sample_outside_block_inside(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if x > 0.0 { if d != 0 { x * F32.round_from(100 / (d - 1)) } else { x } } else { 0.0 }
+  if x > 0.0 { if d != 0 { x * F32.from(100 / (d - 1)) } else { x } } else { 0.0 }
 }
 
 pub flow block_outside_sample_inside(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 { if x > 0.0 { x * F32.round_from(100 / (d - 1)) } else { x } } else { 0.0 }
+  if d != 0 { if x > 0.0 { x * F32.from(100 / (d - 1)) } else { x } } else { 0.0 }
 }
 
 pub flow sample_else_branch(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if x > 0.0 { x } else { x * F32.round_from(100 / (d - 1)) }
+  if x > 0.0 { x } else { x * F32.from(100 / (d - 1)) }
 }
 
 pub flow sample_and_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if x > 0.0 && F32.round_from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
+  if x > 0.0 && F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
 pub flow sample_or_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if x < 0.0 || F32.round_from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
+  if x < 0.0 || F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
 // `(x > 0.0 && d != 0) && ...`: the left side of the last `&&` has a term of `sample`, so the right side is reached by the frame.
 pub flow sample_in_the_left_chain(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if x > 0.0 && d != 0 && F32.round_from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
+  if x > 0.0 && d != 0 && F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
 // The `block` condition `d != 0` is itself on the right side of `x > 0.0 &&`: not hoisted, evaluated by the frame that reaches it.
 pub flow sample_before_the_guard(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if x > 0.0 && (d != 0 && F32.round_from(100 / (d - 1)) > 1.0) { 1.0 } else { 0.0 }
+  if x > 0.0 && (d != 0 && F32.from(100 / (d - 1)) > 1.0) { 1.0 } else { 0.0 }
 }
 
 pub flow sample_in_a_let(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  let y = if x > 0.0 { x * F32.round_from(100 / (d - 1)) } else { x }
+  let y = if x > 0.0 { x * F32.from(100 / (d - 1)) } else { x }
   y + 1.0
 }
 
 // What is a part of `block` all the same:
 pub flow moved_out_of_a_sample_condition(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  (if x > 0.0 { x } else { 0.0 }) * F32.round_from(100 / (d - 1))
+  (if x > 0.0 { x } else { 0.0 }) * F32.from(100 / (d - 1))
 }
 
 pub flow guard_first_sample_last(x: F32 at sample, d: I32 at block) -> F32 at sample {
-  if d != 0 && F32.round_from(100 / (d - 1)) > 1.0 && x > 0.0 { 1.0 } else { 0.0 }
+  if d != 0 && F32.from(100 / (d - 1)) > 1.0 && x > 0.0 { 1.0 } else { 0.0 }
 }
 
 pub flow copy_struct_if(x: F32 at sample, d: I32 at block) -> F32 at sample {

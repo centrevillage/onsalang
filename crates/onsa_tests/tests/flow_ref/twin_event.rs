@@ -32,7 +32,7 @@ flow q2() -> F32 at event { Some(2.0) at (sample / 2) }
 flow gb(p: F32 at block) -> F32 at event { Some(p) }
 flow fw(e: F32 at event) -> F32 at event { Some(e * 2.0) }
 flow ot(e: F32 at event) -> F32 at event { if e > 1.0 { Some(e) } else { None } }
-flow ts(e: F32 at event) -> F32 at event { Some(e + F32.round_from(sample_tick())) }
+flow ts(e: F32 at event) -> F32 at event { Some(e + F32.from(sample_tick())) }
 flow ty(e: F32 at event) -> F32 at event {
   let t = prev~(^t) + e
   Some(t)
@@ -114,8 +114,8 @@ pub const FORMS: &[Form] = &[
     Form { tag: "receiver_in_arg", lets: &["let e = g~(su~(g~(x)))"], out: "ho~(e)", split: None,
         wraps: &[wrap(PRODUCER, "g~(su~(g~(x)))", ("wgsg", X, EV), "wgsg~(x)"), wrap("inner", "su~(g~(x))", ("wsg", X, SA), "wsg~(x)"), WHO] },
     Form { tag: "event_delay", lets: &["let e = g~(x)", "let m = prev~(e, 9.0)"], out: "m + ho~(e)", split: None, wraps: &[WG, WHO] },
-    Form { tag: "hoisted", lets: &["let e = gb~(F32.round_from(k))"], out: "su~(e) + x", split: None,
-        wraps: &[wrap(PRODUCER, "gb~(F32.round_from(k))", ("wgb", "k: U32 at block", EV), "wgb~(k)"), WSU] },
+    Form { tag: "hoisted", lets: &["let e = gb~(F32.from(k))"], out: "su~(e) + x", split: None,
+        wraps: &[wrap(PRODUCER, "gb~(F32.from(k))", ("wgb", "k: U32 at block", EV), "wgb~(k)"), WSU] },
     Form { tag: "two_inputs", lets: &["let e = g~(x)"], out: "tw~(e, e)", split: None,
         wraps: &[WG, wrap(RECEIVER, "tw~(e, e)", ("wt", E, SA), "wt~(e)"),
             Wrap { kind: "receiver2", text: "tw~(e, e)", name: "wt2", inputs: "a: F32 at event, b: F32 at event", out: SA, call: "wt2~(e, e)", body: "tw~(a, b)" }] },
@@ -143,8 +143,8 @@ pub const FORMS: &[Form] = &[
         split: Some((&["let p = prev~(^d)", "let t = p at sample", "let q = prev~(if~ ^c > 0.0 { prev~(x) + t } else { x })", "let c = x - 0.5", "let d = g~(x)"], "q")), wraps: &[WG] },
     Form { tag: "saved_init_branch", lets: &["let p = prev~(^d)", "let q = prev~(if ^h { (p * 2.0) at sample } else { x })", "let h = n == 1", "let d = g~(x)"], out: "q",
         split: Some((&["let p = prev~(^d)", "let t = (p * 2.0) at sample", "let q = prev~(if ^h { t } else { x })", "let h = n == 1", "let d = g~(x)"], "q")), wraps: &[WG] },
-    Form { tag: "saved_slow_part", lets: &["let p = prev~(^d)", "let q = prev~(((((p at (sample / 4)) * 2.0) + ^m)) at sample)", "let m = prev~(^m) + F32.round_from(k at (sample / 4))", "let d = q4~()"], out: "q",
-        split: Some((&["let p = prev~(^d)", "let t = p at (sample / 4)", "let q = prev~((((t * 2.0) + ^m)) at sample)", "let m = prev~(^m) + F32.round_from(k at (sample / 4))", "let d = q4~()"], "q")), wraps: &[WQ4] },
+    Form { tag: "saved_slow_part", lets: &["let p = prev~(^d)", "let q = prev~(((((p at (sample / 4)) * 2.0) + ^m)) at sample)", "let m = prev~(^m) + F32.from(k at (sample / 4))", "let d = q4~()"], out: "q",
+        split: Some((&["let p = prev~(^d)", "let t = p at (sample / 4)", "let q = prev~((((t * 2.0) + ^m)) at sample)", "let m = prev~(^m) + F32.from(k at (sample / 4))", "let d = q4~()"], "q")), wraps: &[WQ4] },
     Form { tag: "saved_match", lets: &["let p = prev~(^d)", "let q = prev~(match~ (p at sample) > 1.0 { true => prev~(x), false => x * 2.0 })", "let d = g~(x)"], out: "q",
         split: Some((&["let p = prev~(^d)", "let s = match~ (p at sample) > 1.0 { true => prev~(x), false => x * 2.0 }", "let q = prev~(s)", "let d = g~(x)"], "q")), wraps: &[WG] },
     Form { tag: "saved_mod_reset", lets: &["let p = prev~(^d)", "let q = prev~(prev~((p at sample) + 1.0).reset_if~(x < 0.0) + x)", "let d = g~(x)"], out: "q",
@@ -161,8 +161,8 @@ pub const FORMS: &[Form] = &[
         split: Some((&["let p = prev~(^d)", "let q = prev~((p at sample) + x).reset_if~(x < 0.0)", "let d = g~(x)"], "q")), wraps: &[WG] },
     Form { tag: "saved_branch_name", lets: &["let q = prev~((if x > 0.5 { x } else { (^d at sample) + 1.0 }) + x)", "let d = g~(x)"], out: "q",
         split: Some((&["let q = prev~((if x > 0.5 { x } else { (^tc at sample) + 1.0 }) + x)", "let d = g~(x)", "let tc: F32 = d at sample"], "q")), wraps: &[WG] },
-    Form { tag: "saved_init_guard", lets: &["let p = prev~(^d)", "let q = prev~(match~ n { 0 => prev~(x), v if (^c > 0.0) => (p at sample) + F32.round_from(v), _ => 1.0 })", "let c = x - 0.5", "let d = g~(x)"], out: "q",
-        split: Some((&["let p = prev~(^d)", "let t = p at sample", "let q = prev~(match~ n { 0 => prev~(x), v if (^c > 0.0) => t + F32.round_from(v), _ => 1.0 })", "let c = x - 0.5", "let d = g~(x)"], "q")), wraps: &[WG] },
+    Form { tag: "saved_init_guard", lets: &["let p = prev~(^d)", "let q = prev~(match~ n { 0 => prev~(x), v if (^c > 0.0) => (p at sample) + F32.from(v), _ => 1.0 })", "let c = x - 0.5", "let d = g~(x)"], out: "q",
+        split: Some((&["let p = prev~(^d)", "let t = p at sample", "let q = prev~(match~ n { 0 => prev~(x), v if (^c > 0.0) => t + F32.from(v), _ => 1.0 })", "let c = x - 0.5", "let d = g~(x)"], "q")), wraps: &[WG] },
     Form { tag: "mod_reset", lets: &[], out: "ev~(x).reset_if~(x < 0.0)", split: None, wraps: &[WEV] },
     Form { tag: "mod_when", lets: &[], out: "ev~(x).when~(x > 0.0)", split: None, wraps: &[WEV] },
     Form { tag: "mod_block", lets: &[], out: "ev~(x).up~(2).down~(2)", split: None, wraps: &[WEV] },

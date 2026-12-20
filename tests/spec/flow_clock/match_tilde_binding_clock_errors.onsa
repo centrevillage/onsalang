@@ -31,7 +31,7 @@ pub fn design(v: F32) -> F32 {
 
 pub flow guard_on_sample_then_a_block_input(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {
   match~ k {
-    n if s => lp~(x, F32.round_from(n)), //~ E0815
+    n if s => lp~(x, F32.from(n)), //~ E0815
     _ => x,
   }
 }
@@ -39,34 +39,34 @@ pub flow guard_on_sample_then_a_block_input(x: F32 at sample, k: U32 at block, s
 pub flow an_earlier_guard_on_sample_then_a_block_input(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {
   match~ k {
     0 if s => x,
-    n => lp~(x, F32.round_from(n)), //~ E0815
+    n => lp~(x, F32.from(n)), //~ E0815
   }
 }
 
 pub flow guard_on_block_then_an_init_argument_of_a_delay(x: F32 at sample, k: U32 at init, b: Bool at block) -> F32 at sample {
   match~ k {
-    n if b => prev~(x, F32.round_from(n)), //~ E0815
+    n if b => prev~(x, F32.from(n)), //~ E0815
     _ => x,
   }
 }
 
 pub flow guard_on_sample_then_a_function_that_is_not_rt(x: F32 at sample, k: U32 at init, s: Bool at sample) -> F32 at sample {
   match~ k {
-    n if s => acc~(x) + design(F32.round_from(n)), //~ E0815
+    n if s => acc~(x) + design(F32.from(n)), //~ E0815
     _ => 0.0,
   }
 }
 
 pub flow guard_on_sample_then_at_block(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {
   match~ k {
-    n if s => acc~(x) + F32.round_from(n at block), //~ E0815
+    n if s => acc~(x) + F32.from(n at block), //~ E0815
     _ => 0.0,
   }
 }
 
 pub flow a_binding_of_an_outer_arm_as_the_scrutinee(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {
   match~ k {
-    n if s => (match~ n { m => lp~(x, F32.round_from(m)) }), //~ E0815
+    n if s => (match~ n { m => lp~(x, F32.from(m)) }), //~ E0815
     _ => x,
   }
 }
@@ -74,7 +74,7 @@ pub flow a_binding_of_an_outer_arm_as_the_scrutinee(x: F32 at sample, k: U32 at 
 pub flow in_a_par_tilde_body(x: F32 at sample, k: U32 at block, s: Bool at sample) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
     match~ k {
-      n if s => lp~(x * F32.round_from(i), F32.round_from(n)), //~ E0815
+      n if s => lp~(x * F32.from(i), F32.from(n)), //~ E0815
       _ => x,
     }
   }
@@ -93,7 +93,7 @@ pub flow a_tuple_scrutinee_of_mixed_clocks(x: F32 at sample, p: F32 at block) ->
 pub flow a_block_binding_to_an_init_input(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match~ k {
     0 => x,
-    n => cfg~(x, F32.round_from(n)), //~ E0815
+    n => cfg~(x, F32.from(n)), //~ E0815
   }
 }
 
@@ -102,7 +102,7 @@ pub flow a_block_binding_to_an_init_input(x: F32 at sample, k: U32 at block) -> 
 pub flow a_block_binding_to_a_delay(x: F32 at sample, k: U32 at block) -> F32 at sample {
   match~ k {
     0 => x,
-    n => prev~(F32.round_from(n)), //~ E0813
+    n => prev~(F32.from(n)), //~ E0813
   }
 }
 

@@ -67,7 +67,7 @@ pub flow slower_before_an_up(l: Bool at (sample / 4)) -> F32 at sample {
 }
 
 pub flow slower_in_a_par_body(x: F32 at sample, l: Bool at (sample / 4)) -> F32 at sample {
-  let ys = par~ i in 0 ..< 2 { lp~(x * F32.round_from(i + 1)).when~(l) }
+  let ys = par~ i in 0 ..< 2 { lp~(x * F32.from(i + 1)).when~(l) }
   ys[0] + ys[1]
 }
 
@@ -128,7 +128,7 @@ pub flow a_slower_head_input_and_a_slower_condition(l: Bool at (sample / 4)) -> 
 }
 
 pub flow a_slower_head_input_of_the_time(c: Bool at sample) -> F32 at sample {
-  sl~(F32.round_from(sample_tick())).when~(c)
+  sl~(F32.from(sample_tick())).when~(c)
 }
 
 pub flow a_slower_head_input_under_two_whens(c: Bool at sample, l: Bool at (sample / 4)) -> F32 at sample {

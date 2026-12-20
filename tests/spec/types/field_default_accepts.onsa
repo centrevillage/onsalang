@@ -59,7 +59,7 @@ pub struct Forms {
   mode: Mode = Mode.On,
   alias: Gainish = 0.25,
   cmp: Bool = COUNT > 3,
-  conv: F32 = F32.round_from(COUNT),
+  conv: F32 = F32.from(COUNT),
   unit: () = (),
 }
 

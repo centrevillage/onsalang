@@ -73,13 +73,13 @@ fn take_rendered(r: mk.Rendered, q: mk_mode.Rendered, s: in_only.Rendered) -> U3
 fn rendered_scalar(r: mk_scalar.Rendered) -> F32 {
   let p: U32 = r.out[0].0
   let v: F32 = r.out[0].1
-  v + F32.round_from(p)
+  v + F32.from(p)
 }
 
 fn rendered_struct(r: mk.Rendered) -> F32 {
   let p: U32 = r.out[0].0
   let v: Pair = r.out[0].1
-  v.l + v.r + r.out[0].1.l + F32.round_from(p)
+  v.l + v.r + r.out[0].1.l + F32.from(p)
 }
 
 fn rendered_enum(r: mk_mode.Rendered) -> U32 {
@@ -93,7 +93,7 @@ fn rendered_enum(r: mk_mode.Rendered) -> U32 {
 fn rendered_tuple(r: mk_tuple.Rendered) -> F32 {
   let p: U32 = r.out[0].0
   let v: (F32, F32) = r.out[0].1
-  v.0 + r.out[0].1.1 + F32.round_from(p)
+  v.0 + r.out[0].1.1 + F32.from(p)
 }
 
 fn state_of_an_event_input() -> in_only.State {

@@ -68,7 +68,7 @@ pub flow tuple_with_array(x: F32 at sample) -> F32 at sample {
 // An array of no element has the default of a type that has one (S-1104: the element type decides).
 pub flow empty_array(x: F32 at sample) -> F32 at sample {
   let e = prev~([x; 0])
-  x + F32.round_from(e.len())
+  x + F32.from(e.len())
 }
 
 // ---- struct: the defaults of the fields and of the types
@@ -83,7 +83,7 @@ pub struct Voice: Default {
 pub flow struct_field_defaults(x: F32 at sample) -> F32 at sample {
   let v = prev~(Voice { gain: x, level: x * 2.0, on: x > 2.0, steps: 3 })
   let gate = if v.on { 1000.0 } else { 0.0 }
-  v.gain * 100.0 + v.level + gate + F32.round_from(v.steps)
+  v.gain * 100.0 + v.level + gate + F32.from(v.steps)
 }
 
 pub struct Inner: Default {
@@ -99,7 +99,7 @@ pub struct Outer: Default {
 
 pub flow struct_nested(x: F32 at sample) -> F32 at sample {
   let o = prev~(Outer { a: Inner { v: x, n: 1 }, t: [x, x], k: x })
-  o.a.v + F32.round_from(o.a.n) + o.t[0] + o.k
+  o.a.v + F32.from(o.a.n) + o.t[0] + o.k
 }
 
 // A field of a type with no `Default` takes the default of its declaration.

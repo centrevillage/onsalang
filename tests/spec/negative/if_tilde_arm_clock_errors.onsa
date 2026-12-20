@@ -15,7 +15,7 @@ pub flow acc(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub rt fn str_len(s: Str) -> F32 { F32.round_from(s.len()) }
+pub rt fn str_len(s: Str) -> F32 { F32.from(s.len()) }
 
 // ---- E0815 ----
 
