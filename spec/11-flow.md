@@ -452,7 +452,7 @@ UI の宣言を DSP の式の中に書く FAUST（`hslider(...)`）と違い、�
 テストの完全な名前のテキストは、モジュールの経路、空白一つ、名前を Onsa の文字列リテラルとして書いたもの（引用符で囲み、`\` を `\\`、`"` を `\"`、`{` を `{{`、`}` を `}}` にし、他の文字はそのまま並べる。名前は制御文字を含まないので、エスケープはこの四つで決まる）をつないだもので、`onsa test --filter` はこれと照合する（§18.2）。
 結果のテキストの形は [`spec/tools.md`](tools.md) §4、`--json` の形は §18.1 に定める。
 
-性質の検査（property-based testing）は構文ではなくライブラリで行う。`std.test` の `check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}` は、`g` から `cases` 個の値を生成して `p` を検査し、最初の反例で panic する（値は §18.1 の `input`）。
+性質の検査（property-based testing）は構文ではなくライブラリで行う。`std.test` の `check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool uses {Alloc}) uses {Random, Alloc}` は、`g` から `cases` 個の値を生成して `p` を検査し、最初の反例で panic する（値は §18.1 の `input`）。
 反例の panic は `check` の呼び出しの位置で、文面は約束しない（`p` の中の panic は、その位置で、`calls` に `check` の呼び出しが入る、§18.1）。
 生成器は次で全てである: `gen.f32(lo, hi)` と `gen.u32(lo, hi)`（`lo <= x && x <= hi` の値）、`gen.pair(g1, g2)`。`lo <= hi` でないか、`gen.f32` の端が有限でなければ、呼び出しの位置の panic である。値の分布は約束しない。
 `Random` の値の並びは、テストの完全な名前と `onsa test --seed` の値（§18.2）だけで決まり、一つのテストは始めから終わりまで一つの並びを使う。`onsa test --flows` の無作為の値は、flow の経路と `--seed` の値だけで同じに決まる。並びの作り方は約束しない（版で変わりうる）。
@@ -468,7 +468,24 @@ test "wrap01 stays in [0, 1) for x >= 0" {
 }
 ```
 
-`std.test` と `std.dsp.test` の補助は普通の std の関数で、`test` の外からも呼べる。呼べる場所は、ほかの関数と同じく効果行と変換先で決まる。`check` は `Random` を要し、`test` の本体ではテストランナーが種を決めた `Random` を与える（§8.5）。それ以外では、呼ぶ関数の効果行に `Random` が要る（E0601）。
+```onsa
+use std.dsp.test.{energy, impulse}
+use std.test.{check, gen}
+
+flow smooth(x: F32 at sample, a: F32 at block) -> F32 at sample {
+  let y: F32 = x * a + prev~(^y) * (1.0 - a)
+  y
+}
+
+test "smooth does not add energy to an impulse" {
+  check(20, gen.f32(0.0, 1.0), fn(a: F32) -> Bool {
+    let o = smooth.render(smooth.Params { a: a }, impulse(480), 48000.0)
+    energy(o.out, 0, 480) <= 1.0
+  })
+}
+```
+
+`std.test` と `std.dsp.test` の補助は普通の std の関数で、`test` の外からも呼べる。呼べる場所は、ほかの関数と同じく効果行と変換先で決まる。`check` は `Random` と `Alloc` を要し、`test` の本体ではテストランナーが両方を与える（§8.5）。それ以外では、呼ぶ関数の効果行に両方が要る（E0601）。
 変換先が与えない補助は、その変換先で E0200 になる（§15.2）。`Gen[T]` の中身は公開しない。生成器は `gen.*` で作る。
 
 ### 11.9 マルチレート

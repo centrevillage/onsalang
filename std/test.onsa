@@ -11,7 +11,7 @@ pub struct Gen[T] {
   priv hi: T,
 }
 
-/// Test the property `p` on `cases` values drawn from `g`. The first
+/// Test the property `p`, which may use `Alloc`, on `cases` values drawn from `g`. The first
 /// counterexample panics with `check failed`. Both a counterexample and
 /// a panic in `p` report the input using `Show`.
-pub target fn check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}
+pub target fn check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool uses {Alloc}) uses {Random, Alloc}

@@ -1,0 +1,121 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§11.6", "§8.1", "§8.5", "§12.2", "§15.1"]
+
+// M5-02 U3/t, S-1441 (§11.8: "`check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool uses {Alloc}) uses {Random, Alloc}` ... `check` は `Random` と `Alloc` を要し、
+// `test` の本体ではテストランナーが両方を与える"; §11.6: `render` is `uses {Alloc}`; §8.1: a function type F is used where G is expected when its row is in the row of G, so a
+// pure function and an `rt` function are used where `uses {Alloc}` is expected; an anonymous function takes the row that it is written with or the expected one; the use of an
+// anonymous function is not counted in the function around it, and a call of a function value is). The property of `check` may use `Alloc`, so it may render a flow, make
+// a `Buf` and drop it. The forms: a property that renders, a `Buf` and `impulse` in it, a named function with a row, a pure one, an `rt` one, a generic one, a written row, a capture, a
+// call through the value `check::[F32]`, a nested closure with its own row, `par`, an early exit, a branch, a loop and a pair. Each fails as a whole today (E0601 on the render of an
+// anonymous function that has no row), and the cases are listed as pending until M5-02 U3. The checks stay on `Alloc`: what a property cannot use is in
+// tests/spec/effects/check_alloc_neg.onsa. The unit response of `impulse` is 1.0 at the first sample and 0.0 after it (the name; §11.8 gives the type alone).
+
+use props.{always, first_sample, in_unit, in_unit_rt, passes_through}
+use props.gain
+use std.dsp.test.{energy, impulse}
+use std.test.{check, gen}
+
+test "a render in the property" {
+  check(20, gen.f32(0.0, 1.0), fn(g: F32) -> Bool {
+    let o = gain.render(gain.Params { g: g }, impulse(8), 48000.0)
+    let first: U32 = 0
+    o.out[first] == g && energy(o.out, 1, 8) == 0.0 && energy(o.out, 0, 8) <= 1.0
+  })
+}
+
+test "a Buf of the property is made and dropped in it" {
+  check(10, gen.u32(1, 16), fn(n: U32) -> Bool {
+    let b: Buf[F32] = Buf.zeroed(n)
+    b.len() == n && energy(b, 0, n) == 0.0
+  })
+}
+
+test "impulse and energy in the property" {
+  check(10, gen.u32(1, 64), fn(n: U32) -> Bool {
+    let xs = impulse(n)
+    energy(xs, 0, n) == 1.0
+  })
+}
+
+test "a named function with a row is the property" {
+  check(20, gen.f32(0.0, 1.0), passes_through)
+}
+
+test "a pure function, an rt function and an anonymous function with a row of each kind" {
+  check(20, gen.f32(0.0, 1.0), in_unit)
+  check(20, gen.f32(0.0, 1.0), in_unit_rt)
+  check(20, gen.f32(0.0, 1.0), fn(g: F32) -> Bool uses {} { 0.0 <= g })
+  check(20, gen.f32(0.0, 1.0), fn(g: F32) -> Bool uses {Alloc} { first_sample(g) == g })
+  check(20, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { first_sample(g) == g })
+}
+
+test "a generic function is the property" {
+  check(5, gen.u32(0, 9), always::[U32])
+  check(5, gen.f32(0.0, 1.0), always::[F32])
+}
+
+test "a property that captures a variable and a Copy value" {
+  let limit: F32 = 0.5
+  let base = gain.Params { g: 0.5 }
+  let first: U32 = 0
+  check(10, gen.u32(1, 8), fn(n: U32) -> Bool {
+    let o = gain.render(base, impulse(n), 48000.0)
+    o.out.len() == n && o.out[first] == limit
+  })
+}
+
+test "a call through the value of check" {
+  let c = check::[F32]
+  c.(10, gen.f32(0.0, 1.0), passes_through)
+  c.(10, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { first_sample(g) == g })
+}
+
+test "a nested closure with its own row" {
+  check(10, gen.f32(0.0, 1.0), fn(g: F32) -> Bool {
+    let peak = fn(k: F32) -> F32 uses {Alloc} { first_sample(k) }
+    peak.(g) == g
+  })
+}
+
+test "a par next to a render in the property" {
+  check(10, gen.f32(0.0, 1.0), fn(g: F32) -> Bool {
+    let o = gain.render(gain.Params { g: g }, impulse(4), 48000.0)
+    let xs = par i in 0 ..< 4 { g * F32.from(i) }
+    let first: U32 = 0
+    o.out[first] == g && xs[3] == g * 3.0
+  })
+}
+
+test "an early exit that drops a Buf" {
+  check(10, gen.u32(1, 8), fn(n: U32) -> Bool {
+    let o = gain.render(gain.Params { g: 1.0 }, impulse(n), 48000.0)
+    if o.out.len() != n {
+      return false
+    }
+    true
+  })
+}
+
+test "a pair of a count and a gain" {
+  check(10, gen.pair(gen.u32(1, 4), gen.f32(0.0, 1.0)), fn(p: (U32, F32)) -> Bool {
+    let o = gain.render(gain.Params { g: p.1 }, impulse(p.0), 48000.0)
+    o.out.len() == p.0
+  })
+}
+
+test "checks in a branch and in a loop" {
+  let on = true
+  if on {
+    check(5, gen.f32(0.0, 1.0), passes_through)
+  } else {
+    check(5, gen.f32(0.0, 1.0), fn(_) { false })
+  }
+  for i in 0 ..< 3 {
+    check(5, gen.f32(0.0, 1.0), fn(g: F32) -> Bool {
+      let o = gain.render(gain.Params { g: g }, impulse(i + 1), 48000.0)
+      o.out.len() == i + 1
+    })
+  }
+}

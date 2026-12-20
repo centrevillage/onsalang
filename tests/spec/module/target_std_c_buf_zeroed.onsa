@@ -27,3 +27,10 @@ pub fn len_of(n: U32) -> U32 uses {Alloc} {
   let b: Buf[F32] = Buf.zeroed(n)   //~ E0200 [host]
   b.len()
 }
+
+// M5-02 U2, S-1296: `Buf.filled`, the primitive that `Buf.zeroed` calls, is the same use.
+@export
+pub fn filled_len(n: U32) -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.filled(n, 1.0)   //~ E0200 [host]
+  b.len()
+}

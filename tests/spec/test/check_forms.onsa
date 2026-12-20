@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.8", "§6.1", "§5.3", "§7"]
 
-// M5-01 U1/t (§11.8: "`check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}`"): the forms in which `check`, a
+// M5-01 U1/t (§11.8: "`check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool uses {Alloc}) uses {Random, Alloc}`"): the forms in which `check`, a
 // generator and a property are written. `check` is called in the body of a `test`, where `Random` is given (§8.5; a function that
 // calls it needs `Random` in its row, E0601, tests/spec/effects/random_first_neg.onsa), and everything else is a function that
 // builds a generator or a property. The property `p` is a `fn!` argument (§4.1), so a function, a function in a field

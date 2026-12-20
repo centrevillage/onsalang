@@ -153,14 +153,19 @@ impl<'a> Record<'a> {
         // One E0601 for each scope and effect (S-1053); the row as written,
         // `Alloc` too in an `rt` one (E0902, S-1059).
         let (mut first, mut seen): (Vec<(u32, DefId, &Use<'a>)>, HashSet<_>) = (Vec::new(), HashSet::default());
+        let module = a.def(self.id).module;
+        let unwritable = |e| !a.effect_written(e, module);
         for u in &self.uses {
             let scope = &self.scopes[u.scope as usize];
             // An anonymous function where a type not read is expected has no known row (R-460).
             if scope.from == Some(RowFrom::Unread) {
                 continue;
             }
-            // An effect no row can have in this version (E0200) counts too (S-1054).
-            for e in u.effects(a).filter(|&e| !scope.row.admits(e)) {
+            // If this use lacks effects no row can have in this version (E0200,
+            // S-1054), report only those here. Adding the others cannot fix it (S-1441).
+            let missing = || u.effects(a).filter(|&e| !scope.row.admits(e));
+            let only_unwritable = missing().any(unwritable);
+            for e in missing().filter(|&e| !only_unwritable || unwritable(e)) {
                 if seen.insert((u.scope, e)) {
                     first.push((u.scope, e, u));
                 }

@@ -262,3 +262,83 @@ fn a_seed_that_is_not_a_u64_in_digits_is_a_usage_error() {
         assert!(!out.stderr.is_empty(), "{form:?} says nothing");
     }
 }
+
+const RENDERED: &str = r##"use std.dsp.test.impulse
+use std.test.{check, gen}
+
+flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  x * g
+}
+
+flow bad(x: F32 at sample, n: U32 at block) -> F32 at sample {
+  let k: U32 = n - 1
+  x * F32.from(k)
+}
+
+fn after_render(g: F32) -> Bool uses {Alloc} {
+  let o = gain.render(gain.Params { g: g }, impulse(4), 48000.0)
+  let first: U32 = 0
+  o.out[first] == 0.0
+}
+
+test "a counterexample after a render" {
+  check(3, gen.f32(0.5, 0.5), after_render)
+}
+
+test "an assert after a render in the property" {
+  check(3, gen.f32(0.5, 0.5), fn(g: F32) -> Bool {
+    let o = gain.render(gain.Params { g: g }, impulse(4), 48000.0)
+    let first: U32 = 0
+    assert o.out[first] == 0.0
+    true
+  })
+}
+
+test "a panic of a flow in the property" {
+  check(3, gen.u32(0, 0), fn(n: U32) -> Bool {
+    let o = bad.render(bad.Params { n: n }, impulse(4), 48000.0)
+    o.out.len() == 4
+  })
+}
+"##;
+
+/// S-1441 (1), §11.8, §18.1: a property of `check` may render a flow (`uses {Alloc}`), and the failures of such a property are the ones of
+/// any other property. A property that is false after the render is a counterexample of `check`: `kind` is `"assert"`, the span is the
+/// call of `check`, there are no `calls`, and `input` is the value the property had (`gen.f32(0.5, 0.5)` gives `0.5`). A failed `assert` after
+/// the render is at the `assert` with the call of `check` in `calls`, and `left`, `right` and `input` are the shown values. A panic in the
+/// flow that the property rendered (an overflow of `n - 1` for `n` of 0, in the block stage of `bad`) has its `kind` `"panic"` at the expression
+/// in the flow, and `calls` holds the call of `render` in the property and then the call of `check` in the body of the test, from the inside out;
+/// `input` is the value that `check` was running (`gen.u32(0, 0)` gives `0`).
+#[test]
+fn a_failed_check_that_renders_has_its_input_and_the_calls() {
+    let d = Dir::pkg("check_render_failures");
+    d.write("m.onsa", RENDERED);
+    let (out, doc) = test_json(d.root(), &[&d.arg()]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+
+    let f = failed(&doc, "a counterexample after a render");
+    assert_eq!(str_of(f, "kind"), "assert", "{f}");
+    assert_eq!(span_of(&f["span"]), span("m.onsa", 20, 3, 20, 44), "{f}");
+    assert!(call_spans(f).is_empty(), "{f}");
+    assert_eq!(str_of(f, "input"), "0.5", "{f}");
+
+    let f = failed(&doc, "an assert after a render in the property");
+    assert_eq!(str_of(f, "kind"), "assert", "{f}");
+    assert_eq!(str_of(f, "message"), "assert o.out[first] == 0.0", "{f}");
+    assert_eq!(span_of(&f["span"]), span("m.onsa", 27, 5, 27, 31), "{f}");
+    let calls = call_spans(f);
+    assert_eq!(calls.len(), 1, "{f}");
+    assert_eq!((calls[0].line, calls[0].col), (24, 3), "{f}");
+    assert_eq!(str_of(f, "left"), "0.5", "{f}");
+    assert_eq!(str_of(f, "right"), "0.0", "{f}");
+    assert_eq!(str_of(f, "input"), "0.5", "{f}");
+
+    let f = failed(&doc, "a panic of a flow in the property");
+    assert_eq!(str_of(f, "kind"), "panic", "{f}");
+    assert_eq!(span_of(&f["span"]), span("m.onsa", 9, 16, 9, 21), "{f}");
+    let calls = call_spans(f);
+    assert_eq!(calls.len(), 2, "{f}");
+    assert_eq!((calls[0].line, calls[0].col), (34, 13), "{f}");
+    assert_eq!((calls[1].line, calls[1].col), (33, 3), "{f}");
+    assert_eq!(str_of(f, "input"), "0", "{f}");
+}

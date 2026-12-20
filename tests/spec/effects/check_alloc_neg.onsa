@@ -1,0 +1,162 @@
+// onsa.toml
+// [test]
+// spec = ["§8.1", "§8.5", "§11.8", "§11.6", "§5.3", "§7", "§10", "§18.1"]
+// fixes = 0
+
+// M5-02 U3/t, S-1441 (1) ("`p` は `Alloc` を使え、`Random` は使えない"; §11.8: "`check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool uses {Alloc}) uses {Random, Alloc}` ... `check` は `Random` と `Alloc` を要し"; §8.1: a use that the row of
+// its range lacks is an E0601, a function type F is used where G is expected when its row is in the row of G (E0401 if not), an anonymous function is checked against the row of its own type
+// and the use of the function around it is not counted, the body of a `par` is a range with an empty row (§7); §5.3: an Affine value and an `inout` argument are not captured, E0712). The
+// property `p` of `check` has `Alloc` and not `Random`, and `check` has both, so what the property may not do stays an error: the use of `Random` (a `check` in it, a call of a function
+// that has `uses {Random}`, which is an E0200 at its declaration, S-74) is an E0601 at the use; a function that is not the body of a `test` has neither `Random` nor, with no row, `Alloc`,
+// and its call of `check` reports the `Random` alone, with no candidate (the report of `Alloc` has the candidate `uses {Alloc}`, which would leave the `Random` an error, S-1441 (2): `fixes = 0`);
+// a closure with no row or with `uses {}` that renders, the body of a `par` that renders and the function of `array.from_fn` that renders (S-1441 (3): they stay pure), are an E0601 as before; a property that is not `Alloc`-compatible with its place, or whose
+// type is not the one of `p`, is an E0401; the Buf that a user would hoist out of the property to use in it is an E0712. The reports hold today and after M5-02 U3 (the forms that the
+// change makes valid are in tests/spec/test/check_render_pkg and check_render_example.onsa). One error per unit (P-01): each form is a test or a function of its own.
+
+use std.array
+use std.dsp.test.impulse
+use std.random.Random
+use std.test.{check, gen, Gen}
+
+flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  x * g
+}
+
+pub fn mk(n: U32) -> U32 uses {Alloc} { n }
+
+pub fn lib_n(n: U32) -> U32 uses {Random} { n }   //~ E0200
+
+fn first_of(g: F32) -> F32 uses {Alloc} {
+  let o = gain.render(gain.Params { g: g }, impulse(4), 48000.0)
+  let at0: U32 = 0
+  o.out[at0]
+}
+
+fn peek(g: F32, xs: Span[F32]) -> Bool {
+  xs.len() > 0 && g == g
+}
+
+fn apply_pure(p: fn!(F32) -> Bool, x: F32) -> Bool {
+  p.(x)
+}
+
+// The property that uses `Random`.
+
+test "a check in the property" {
+  check(2, gen.u32(0, 9), fn(x: U32) -> Bool {
+    check(x, gen.u32(0, 9), fn(y: U32) -> Bool { y < 10 })   //~ E0601
+    true
+  })
+}
+
+test "a call of a function that uses Random in the property" {
+  check(2, gen.u32(0, 9), fn(x: U32) -> Bool { lib_n(x) == x })   //~ E0601
+}
+
+pub fn named_property_with_random(x: U32) -> Bool uses {Alloc} {
+  lib_n(x) == x   //~ E0601
+}
+
+pub fn named_property_with_check(x: U32) -> Bool uses {Alloc} {
+  check(2, gen.u32(0, 9), fn(y: U32) -> Bool { y < 10 })   //~ E0601
+  true
+}
+
+// A function that is not the body of a `test`: `Random` is lacked, and `Alloc` too when there is no row.
+
+pub fn no_row_check_then_render() {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { g == g })   //~ E0601
+  let o = gain.render(gain.Params { g: 1.0 }, impulse(4), 48000.0)
+  let _ = o.out.len()
+}
+
+pub fn alloc_row_check_then_render() uses {Alloc} {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { g == g })   //~ E0601
+  let o = gain.render(gain.Params { g: 1.0 }, impulse(4), 48000.0)
+  let _ = o.out.len()
+}
+
+pub fn no_row_check_with_a_render_property() {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { first_of(g) == g })   //~ E0601
+}
+
+pub rt fn rt_check() {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { g == g })   //~ E0601
+}
+
+pub rt fn rt_render_property(g: F32) -> Bool {
+  let o = gain.render(gain.Params { g: g }, impulse(4), 48000.0)   //~ E0601
+  o.out.len() == 4
+}
+
+// A range that has no `Alloc`.
+
+test "a closure with no row renders in the property" {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool {
+    let peak = fn(k: F32) -> F32 { first_of(k) }   //~ E0601
+    peak.(g) == g
+  })
+}
+
+test "a property with an empty row written renders" {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool uses {} { first_of(g) == g })   //~ E0601
+}
+
+test "a par in the property renders" {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool {
+    let xs = par i in 0 ..< 2 { first_of(g) }   //~ E0601
+    xs[0] == g
+  })
+}
+
+test "a from_fn in the property renders" {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool {
+    let xs: [F32; 2] = array.from_fn(fn(i) { first_of(g) })   //~ E0601
+    xs[0] == g
+  })
+}
+
+test "a closure in a pure parameter renders" {
+  let ok = apply_pure(fn(g: F32) -> Bool { first_of(g) == g }, 0.5)   //~ E0601
+  assert ok
+}
+
+// A property that is not the type of `p`, and one that is not compatible with its place.
+
+test "the old type of check" {
+  let c: fn(U32, Gen[F32], fn!(F32) -> Bool) uses {Alloc} = check::[F32]   //~ E0401
+  let _ = c
+}
+
+test "a property with a row where the parameter has none" {
+  let ok = apply_pure(passes, 0.5)   //~ E0401
+  assert ok
+}
+
+pub fn passes(g: F32) -> Bool uses {Alloc} {
+  first_of(g) == g
+}
+
+test "a property that takes its argument by move" {
+  check(2, gen.f32(0.0, 1.0), fn(move g: F32) -> Bool { g == g })   //~ E0401
+}
+
+test "a property that returns U32" {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> U32 { 0 })   //~ E0401
+}
+
+// The Buf, the value that owns Buf, and the `inout` argument are not captured.
+
+test "a property that captures a Buf" {
+  let xs = impulse(4)
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { peek(g, xs) })   //~ E0712
+}
+
+test "a property that captures a Rendered" {
+  let o = gain.render(gain.Params { g: 1.0 }, impulse(4), 48000.0)
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { peek(g, o.out) })   //~ E0712
+}
+
+pub fn captures_an_inout(inout xs: Span[F32]) {
+  check(2, gen.f32(0.0, 1.0), fn(g: F32) -> Bool { peek(g, xs) })   //~ E0712
+}

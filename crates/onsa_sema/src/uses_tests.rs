@@ -358,8 +358,7 @@ pub fn f(a: Bool, b: Bool, n: U32) -> U32 uses {{Alloc}} {{
 /// The row given to a body with none of its own (W6-03 U7b): `Alloc` and
 /// `Random` to a `test` (§8.5), `Alloc` to an initializer (§6.6, S-1055);
 /// and each effect a scope lacks is one, at its first use (S-1053): a body
-/// with no row that calls `check` and `mk` lacks both, in the order of the
-/// record.
+/// with no row reports only `Random` at `check` (S-1441), then `Alloc` at `mk`.
 #[test]
 fn a_body_with_no_row_is_given_one_and_lacks_each_effect() {
     let src = format!(
@@ -392,6 +391,8 @@ test \"t\" {{ check(1, gen.u32(0, 9), fn(x: U32) -> Bool {{ x < 10 }}) }}
     };
     let f = all.iter().find(|r| r.id == def(&a, "f")).expect("a record of f");
     let check = "check(1, gen.u32(0, 9), fn(x: U32) -> Bool { x < 10 })";
+    assert_eq!(f.uses[0].effects(&a).map(name).collect::<Vec<_>>(), ["Alloc", "Random"]);
+    assert!(a.uses_alloc(&f.scopes[1].row));
     assert_eq!(lacks(f), [("Random".to_string(), check.to_string()), ("Alloc".into(), "mk(n)".into())]);
     assert_eq!((lacks(konst), lacks(test)), (vec![("Random".to_string(), check.to_string())], vec![]));
 }

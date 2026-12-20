@@ -1,0 +1,32 @@
+// The other module of main.onsa (M5-02 U3/t, S-1441, spec §11.8, §11.6, §8.1, §15.1): a flow, a function that renders it and the
+// properties that main.onsa passes to `check`. A property of `check` has the row `uses {Alloc}` (§11.8), so a function of another
+// module that renders, a function that has no row and an `rt` function are all properties, whatever the module they are written in.
+
+use std.dsp.test.impulse
+
+pub flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {
+  x * g
+}
+
+/// The first sample of the response of `gain` to an impulse of 4 samples. The unit response is 1.0 at the first sample, so it is `g`.
+pub fn first_sample(g: F32) -> F32 uses {Alloc} {
+  let o = gain.render(gain.Params { g: g }, impulse(4), 48000.0)
+  let at0: U32 = 0
+  o.out[at0]
+}
+
+pub fn passes_through(g: F32) -> Bool uses {Alloc} {
+  first_sample(g) == g
+}
+
+pub fn in_unit(g: F32) -> Bool {
+  0.0 <= g && g <= 1.0
+}
+
+pub rt fn in_unit_rt(g: F32) -> Bool {
+  0.0 <= g && g <= 1.0
+}
+
+pub fn always[T](_: T) -> Bool uses {Alloc} {
+  true
+}

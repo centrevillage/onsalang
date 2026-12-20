@@ -45,7 +45,7 @@ pub target rt fn is_nan[T: Float](x: T) -> Bool
 pub target rt fn is_finite[T: Float](x: T) -> Bool
 
 /// Clamp `x` to the interval from `lo` to `hi`.
-/// A NaN `x` gives NaN, otherwise `lo > hi` gives `hi`.
+/// A NaN argument gives NaN, otherwise `lo > hi` gives `hi`.
 pub rt fn clamp[T: AnyNum](x: T, lo: T, hi: T) -> T {
   min(max(x, lo), hi)
 }

@@ -1,0 +1,23 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§11.6", "§8.1"]
+
+// M5-02 U3/t, S-1441 (§11.8): the example of the property that renders a flow, run. The block below is the one of §11.8, word for word. `smooth` is a one-pole smoother: its response
+// to the impulse is `a (1 - a)^n` at the sample `n`, whose energy is `a / (2 - a)`, at most 1 for `a` in [0, 1] (1 at the end `a = 1`, where the output is the impulse itself). The generator takes both ends (S-269), so `a = 1.0` and `a = 0.0` are among the values that it may draw. The property renders in its body, which `check` allows by the row
+// `uses {Alloc}` of `p`.
+
+use std.dsp.test.{energy, impulse}
+use std.test.{check, gen}
+
+flow smooth(x: F32 at sample, a: F32 at block) -> F32 at sample {
+  let y: F32 = x * a + prev~(^y) * (1.0 - a)
+  y
+}
+
+test "smooth does not add energy to an impulse" {
+  check(20, gen.f32(0.0, 1.0), fn(a: F32) -> Bool {
+    let o = smooth.render(smooth.Params { a: a }, impulse(480), 48000.0)
+    energy(o.out, 0, 480) <= 1.0
+  })
+}

@@ -1398,3 +1398,32 @@ fn buf_zeroed_requires_default_for_calls_and_values() {
         }
     }
 }
+
+/// The texts that tell a conversion of a number from the function of the same name in `std.math` (§3.3, §3.4, S-1438):
+/// E0416 names `I32.trunc` with its type, and `n.trunc()` of an integer is told of `std.math.trunc`, not of
+/// `U32.trunc`. `x.lerp(…)` has no candidate, since the receiver can be the start or the position (S-1446).
+#[test]
+fn the_conversions_and_the_functions_of_math_are_told_apart() {
+    let of = |src: &str| {
+        let a = check(src);
+        let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
+        (
+            d.code,
+            d.message.clone(),
+            d.fixes.len(),
+            d.notes.iter().map(|n| n.message.clone()).collect::<Vec<_>>().join("\n"),
+        )
+    };
+    let (code, message, ..) = of("pub fn f(n: I64) -> I32 { I32.trunc(n) }\n");
+    assert_eq!(code, Code::E0416);
+    assert!(message.contains("`I32.trunc`"), "{message}");
+    let (code, message, fixes, notes) = of("pub fn f(n: U32) -> U32 { n.trunc() }\n");
+    assert_eq!((code, fixes), (Code::E0413, 0), "{message}");
+    assert!(
+        notes.contains("`std.math.trunc`") && !format!("{message}{notes}").contains("U32.trunc"),
+        "{message}\n{notes}"
+    );
+    let (code, message, fixes, notes) = of("pub fn f(x: F32) -> F32 { x.lerp(1.0, 0.5) }\n");
+    assert_eq!((code, fixes), (Code::E0413, 0), "{message}");
+    assert!(notes.contains("`std.math.lerp`"), "{notes}");
+}
