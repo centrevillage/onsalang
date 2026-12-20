@@ -19,7 +19,7 @@ const SRC: &str = "pub flow f(x: F32 at sample, k: F32 at block, t: F32 at init)
 
 fn flow(a: &Analysis) -> &FlowInfo {
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
-    let f = a.flows.plans.values().next().expect("the flow");
+    let f = &a.flows.plans[&crate::tests::own_def(a, "f")];
     assert!(f.complete);
     f
 }

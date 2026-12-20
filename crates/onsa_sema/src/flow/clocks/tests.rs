@@ -26,7 +26,7 @@ struct Found {
 fn walk_of(src: &str, flow: &str) -> Found {
     WALKED.with(|w| w.borrow_mut().clear());
     let a = check(src);
-    let id = DefId(a.defs.iter().position(|d| d.name == flow).expect("the flow") as u32);
+    let id = crate::tests::own_def(&a, flow);
     let (_, walked, complete) =
         WALKED.with(|w| w.borrow_mut().drain(..).find(|(d, ..)| *d == id)).expect("the walk of the flow");
     let ast = onsa_syntax::parse(FileId(0), src).ast;

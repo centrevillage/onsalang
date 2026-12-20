@@ -402,6 +402,9 @@ impl<'p> Sema<'p> {
         order.sort_by_key(|&p| comp[p]);
         let order: Vec<DefId> = order.into_iter().map(|p| of[p].0).collect();
         for decls in groups.into_iter().filter(|ds| !ds.is_empty()) {
+            if !decls.iter().any(|&d| self.a.is_new(d)) {
+                continue;
+            }
             let what = (onsa_diag::Stage::Names, Code::E0311, "cyclic type, §4.4");
             let (first, d) = crate::names::cycle_diagnostic((self.a, &self.flat), what, decls, None);
             self.report(first, d);
@@ -593,7 +596,7 @@ impl<'p> Sema<'p> {
                 continue;
             }
             let Some(key) = self.member_key(d) else { continue };
-            if self.a.continues() && (key.1.is_some() || key.0.is_some_and(|t| !self.a.is_new(t))) {
+            if self.a.std_tables().is_some_and(|std| key.1.is_some() || key.0.is_some_and(|t| std.contains(t))) {
                 return Err(crate::base::Fallback);
             }
             subs.extend(imp.fns.iter().chain(&imp.consts).map(|&sub| (key, sub)));

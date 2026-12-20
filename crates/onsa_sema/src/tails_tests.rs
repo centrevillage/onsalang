@@ -148,7 +148,8 @@ fn same_table_again(src: &str) -> usize {
     let no_node = Patch::Arms(ExprId(u32::MAX), Vec::new());
     let (main, mut read) = (a.defs.last().expect("a def").module, 0);
     let walked = |id: &crate::DefId| a.def(*id).module == main && a.names.get(id).is_some_and(|n| n.complete);
-    for (&id, info) in a.bodies.new_entries().filter(|(id, _)| walked(id)) {
+    for id in a.new_defs().filter(walked) {
+        let Some(info) = a.bodies.get(&id) else { continue };
         let Some(root) = crate::body::root_of(&a, id) else { continue };
         let table = info.diverging.patched(&p.ast, root, &no_node);
         for e in (0..p.ast.exprs.len() as u32).map(ExprId) {

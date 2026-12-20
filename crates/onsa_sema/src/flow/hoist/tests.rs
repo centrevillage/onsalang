@@ -27,7 +27,7 @@ fn flow(src: &str) -> (Analysis, String) {
 }
 
 fn info(a: &Analysis) -> &FlowInfo {
-    let id = crate::DefId(a.defs.iter().position(|d| d.name == "f").expect("the flow") as u32);
+    let id = crate::tests::own_def(a, "f");
     let f = a.plan(crate::FlowId::decl(id)).unwrap();
     assert!(f.complete);
     f
@@ -505,7 +505,7 @@ fn writes_agree(name: &str, text: &str) -> (usize, usize) {
     let ast = &p.modules[0].parsed.ast;
     let (mut flows, mut yes) = (0, 0);
     for (_, f) in
-        a.flows.plans.iter().filter(|(id, f)| f.complete && a.def(id.flow).name_span.file == p.modules[0].file)
+        crate::tests::own_plans(&a).filter(|(id, f)| f.complete && a.def(id.flow).name_span.file == p.modules[0].file)
     {
         flows += 1;
         let stages: BTreeSet<ClockStage> = f.hoists.iter().map(|h| h.stage).chain(f.checks.values().copied()).collect();
@@ -552,7 +552,8 @@ fn a_part_with_a_late_write_and_an_early_one_of_one_stage_has_both() {
     assert_eq!(writes_agree("late and early", text).0, 1);
     let p = crate::tests::pkg(&[("main", text)]);
     let a = crate::tests::analyze(&p);
-    let mine = a.flows.plans.iter().find(|(id, f)| f.complete && a.def(id.flow).name_span.file == p.modules[0].file);
+    let mine =
+        crate::tests::own_plans(&a).find(|(id, f)| f.complete && a.def(id.flow).name_span.file == p.modules[0].file);
     let f = mine.expect("the flow").1;
     let (ast, q) = (&p.modules[0].parsed.ast, f.lets[0].init);
     assert!(f.writes_under(ast, q, B, true) && f.writes_under(ast, q, B, false));

@@ -71,7 +71,7 @@ fn analyzed(src: &str) -> (crate::Analysis, onsa_syntax::ast::Ast) {
 
 /// The bodies of the module of [`analyzed`].
 fn bodies(a: &crate::Analysis) -> impl Iterator<Item = &crate::body::BodyInfo> {
-    a.bodies.new_entries().filter(|(d, _)| a.def(**d).span.file == onsa_diag::FileId(0)).map(|(_, b)| b)
+    a.new_defs().filter(|&d| a.def(d).span.file == onsa_diag::FileId(0)).filter_map(|d| a.bodies.get(&d))
 }
 
 /// The value of a head: the initializer, the iterated value or the scrutinee.

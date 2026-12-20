@@ -5,10 +5,10 @@
 
 use super::Vertex::{Let, Local, Node, Output};
 use super::{Edge, NodeId, Owner, PlanKind};
+use crate::Analysis;
 use crate::clock::{Clock, ClockStage, Ratio};
 use crate::flow::FlowInfo;
 use crate::tests::check;
-use crate::{Analysis, DefId};
 
 const SRC: &str = "pub flow g(x: F32 at sample) -> F32 at sample {
   prev~(x)
@@ -22,7 +22,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 ";
 
 fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {
-    let id = DefId(a.defs.iter().position(|d| d.name == name).expect("the flow") as u32);
+    let id = crate::tests::own_def(a, name);
     a.plan(crate::FlowId::decl(id)).unwrap()
 }
 
@@ -576,7 +576,7 @@ pub flow m8u(p: F32 at block) -> F32 at sample { g4~(mk8~(p).down~(2).up~(2).dow
         assert_eq!(drawn(n), want, "{name}");
     }
     let mut seen = 0;
-    for f in a.flows.plans.values() {
+    for f in crate::tests::own_plans(&a).map(|(_, f)| f) {
         for n in &f.nodes {
             for e in &n.entries {
                 super::Op::walk(&e.ops, &mut |op| {

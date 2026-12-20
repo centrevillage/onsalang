@@ -6,6 +6,15 @@ use onsa_sema::{Module as SModule, Package};
 use crate::ir::*;
 use crate::{dump, lower, verify};
 
+pub(crate) fn own_def(a: &onsa_sema::Analysis, name: &str) -> onsa_sema::DefId {
+    let i = a
+        .defs
+        .iter()
+        .position(|d| a.modules.is_own(d.module) && d.name == name && d.owner.is_none())
+        .expect("own definition");
+    onsa_sema::DefId(i as u32)
+}
+
 mod alias_flow_tests;
 mod alias_move_arg_tests;
 mod alias_tests;
@@ -544,8 +553,7 @@ fn a_cycle_of_what_lowering_makes_is_not_reported() {
     };
     let mut m = Module { fns: vec![generated], ..Module::default() };
     assert!(crate::rt_cycles::rt_cycles(&m, &a, &flat).is_empty());
-    let w = a.defs.iter().position(|d| d.name == "w").expect("the function");
-    m.fns[0].decl = Some(onsa_sema::DefId(w as u32));
+    m.fns[0].decl = Some(own_def(&a, "w"));
     let diags = crate::rt_cycles::rt_cycles(&m, &a, &flat);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(diags[0].notes[0].message.ends_with("cycle: w -> w"), "{diags:?}");

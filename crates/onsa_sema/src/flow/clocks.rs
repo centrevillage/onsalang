@@ -87,7 +87,7 @@ pub(crate) fn finish_flow(
             a.diagnostics.push(d);
         }
         info.decl = Arc::new(FlowBody { body });
-        a.flows.plans.insert(FlowId::decl(id), info);
+        a.flows.plans.insert(id, info);
         return;
     }
     let error = a.types.error();
@@ -151,7 +151,7 @@ pub(crate) fn finish_flow(
     if let Some(d) = diag {
         a.diagnostics.push(d);
     }
-    a.flows.plans.insert(FlowId::decl(id), info);
+    a.flows.plans.insert(id, info);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

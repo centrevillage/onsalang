@@ -27,9 +27,9 @@ fn delay_parts_are_the_first_argument_the_d_of_a_vdelay_and_the_written_init() {
 /// `flow` has its tables (`complete`).
 fn held(src: &str, flow: &str) -> (Vec<(onsa_diag::Code, onsa_diag::Stage)>, bool) {
     let a = crate::tests::check(src);
-    let id = a.defs.iter().position(|d| d.name == flow).expect("the flow") as u32;
+    let id = crate::tests::own_def(&a, flow);
     let ds = a.diagnostics.iter().map(|d| (d.code, d.stage)).collect();
-    (ds, a.plan(crate::FlowId::decl(crate::DefId(id))).unwrap().complete)
+    (ds, a.plan(crate::FlowId::decl(id)).unwrap().complete)
 }
 
 const HEAD: &str = "pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {\n";

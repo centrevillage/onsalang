@@ -716,9 +716,8 @@ fn plan_of<'a>(
     a: &'a onsa_sema::Analysis,
     name: &str,
 ) -> (onsa_sema::DefId, &'a onsa_sema::flow::FlowInfo) {
-    let file = pkg.modules[0].file;
-    let (&id, _) =
-        a.flows.iter().find(|(d, _)| a.def(**d).name == name && a.def(**d).name_span.file == file).expect("the flow");
+    let id = crate::tests::own_def(a, name);
+    assert_eq!(a.def(id).name_span.file, pkg.modules[0].file);
     (id, a.plan(onsa_sema::FlowId::decl(id)).unwrap())
 }
 
@@ -740,7 +739,7 @@ fn a_delay_a_guard_stops_with_no_field_of_its_run_is_an_internal_error() {
     let lowered = crate::dump::dump(&crate::lower::lower(&pkg, &a).expect("the lowering"));
     assert!(lowered.contains("a._ran: Bool") && !lowered.contains("b._ran"), "{lowered}");
     let (id, _) = plan_of(&pkg, &a, "f");
-    let (_, info) = a.flows.plans_mut().find(|(k, _)| **k == onsa_sema::FlowId::decl(id)).expect("the plan");
+    let info = a.flows.plan_mut(onsa_sema::FlowId::decl(id)).expect("the plan");
     let guards = info.nodes.iter().find(|n| n.runs_guarded()).expect("the delay of `.when~`").guards.clone();
     let reset = info.nodes.iter_mut().find(|n| n.chained_delay() && !n.runs_guarded()).expect("that of `.reset_if~`");
     std::sync::Arc::make_mut(&mut reset.shape).guards = guards;
@@ -996,7 +995,7 @@ fn clock_path_retries_keep_the_completed_entry_and_the_reserved_init() {
     {
         let src = format!("const K: U32 = \"abc\".len()\npub flow f(x: U32 at sample) -> U32 at sample {{ {body} }}");
         let (_, pkg, a) = crate::tests::checked(&src);
-        let flow = *a.flows.iter().next().unwrap().0;
+        let flow = plan_of(&pkg, &a, "f").0;
         let lw = Lowerer::new(&pkg, &a, &LowerOptions::default(), pkg.modules[0].parsed.places())
             .lower_batch(&[(flow, Root::Flow)], None)
             .unwrap()

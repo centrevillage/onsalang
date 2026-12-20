@@ -183,8 +183,8 @@ impl<'p> Sema<'p> {
             size[c] += 1;
         }
         let mut members: Vec<Vec<ModId>> = vec![Vec::new(); comp.iter().map(|&c| c + 1).max().unwrap_or(0)];
-        for (m, &c) in comp[..n].iter().enumerate() {
-            members[c].push(ModId(m as u32));
+        for m in self.a.new_mods() {
+            members[comp[m.0 as usize]].push(m);
         }
         for mods in members.into_iter().filter(|mods| mods.len() > 1) {
             self.a.import_cycles.extend(&mods);

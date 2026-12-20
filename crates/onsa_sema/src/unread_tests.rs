@@ -41,8 +41,8 @@ fn the_users_of_an_unknown_derive_list() {
                fn helper() -> Bool {\n  true\n}\n\n\
                fn plain(x: I32) -> I32 {\n  x\n}\n";
     let a = check(src);
-    let pt = a.defs.iter().position(|d| d.name == "Pt").unwrap();
-    assert!(a.defs[pt].as_struct().unwrap().derives.is_none());
+    let pt = crate::tests::own_def(&a, "Pt");
+    assert!(a.def(pt).as_struct().unwrap().derives.is_none());
     assert_eq!(users(&a), ["Pt", "ordered", "made", "wraps"]);
 }
 
@@ -89,7 +89,7 @@ fn the_users_of_an_item_read_in_part() {
                fn field(s: S) -> I32 {\n  s.x\n}\n\n\
                fn other() -> I32 {\n  2\n}\n";
     let a = check(src);
-    let s = crate::DefId(a.defs.iter().position(|d| d.name == "S").unwrap() as u32);
+    let s = crate::tests::own_def(&a, "S");
     assert!(a.partly_read(s), "{:?}", a.failed);
     assert_eq!(users(&a), ["S", "field"]);
 }
@@ -115,7 +115,7 @@ fn the_callers_of_an_rt_function_whose_body_read_a_held_name_are_users() {
                pub rt fn r1() -> I32 {\n  let o: Option[Gone] = None\n  match o {\n    Some(v) => v.f(),\n    None => 0,\n  }\n}\n\n\
                pub fn other() -> I32 {\n  2\n}\n";
     let a = check(src);
-    let r1 = crate::DefId(a.defs.iter().position(|d| d.name == "r1").unwrap() as u32);
+    let r1 = crate::tests::own_def(&a, "r1");
     assert!(a.bodies[&r1].complete && a.bodies[&r1].read_unread, "{:?}", a.diagnostics);
     let users = users(&a);
     assert_eq!(users, ["f", "r1"], "{:?}", a.diagnostics);

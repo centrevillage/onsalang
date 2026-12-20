@@ -23,7 +23,7 @@ fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
     let pkg = crate::tests::pkg(&files);
     let mut a = Specialization::Off.with(|| crate::tests::analyze(&pkg));
     let mut rebuilt = Vec::new();
-    for (&id, original) in &a.flows.plans {
+    for (id, original) in crate::tests::own_plans(&a) {
         if !original.planned() {
             continue;
         }
@@ -57,7 +57,7 @@ fn check(path: &Path, files: &[(String, String)]) -> (usize, usize) {
     }
     let enabled = specialized(&pkg);
     assert_eq!(enabled.diagnostics, original_diags, "{}", path.display());
-    (rebuilt.len(), enabled.flows.specials.len())
+    (rebuilt.len(), groups(&enabled) as usize)
 }
 
 #[test]
@@ -111,8 +111,12 @@ fn good(src: &str) -> Analysis {
     a
 }
 
+fn groups(a: &Analysis) -> u32 {
+    a.flows.instance_count() - a.start.specials
+}
+
 fn decl(a: &Analysis, name: &str) -> FlowId {
-    FlowId::decl(*a.flows.iter().find(|(d, _)| a.def(**d).name == name).unwrap().0)
+    FlowId::decl(crate::tests::own_def(a, name))
 }
 
 fn calls(f: &FlowInfo) -> Vec<FlowId> {
@@ -135,14 +139,14 @@ pub flow a() -> F32 at sample { mid~(2.0) }";
         let a = good(src);
         let plan = |id| a.plan(id).unwrap();
         let mid = calls(plan(decl(&a, "z")));
-        assert_eq!(mid[0].at, 1);
-        assert_eq!(mid[1].at, 2);
+        assert_eq!(mid[0].at - a.start.specials, 1);
+        assert_eq!(mid[1].at - a.start.specials, 2);
         assert_eq!(calls(plan(decl(&a, "a"))), [mid[1]]);
-        assert_eq!(a.flows.iter().count(), 4);
-        assert_eq!(a.flows.specials.len(), 4);
+        assert_eq!(crate::tests::own_plans(&a).count(), 4);
+        assert_eq!(groups(&a), 4);
         for (k, stage) in [Clock::Block, Clock::Init].into_iter().enumerate() {
             let leaf = calls(plan(mid[k]))[0];
-            assert_eq!(leaf.at, k as u32 + 3);
+            assert_eq!(leaf.at - a.start.specials, k as u32 + 3);
             let p = plan(leaf);
             assert_eq!(p.clocks.local_stage(p.inputs[0]), Some(stage));
             let arg = plan(mid[k]).nodes[0].args[0];
@@ -165,7 +169,7 @@ pub flow top(x: F32 at sample, p: F32 at block) -> [F32; 2] at sample {
 }",
     );
     let id = calls(a.plan(decl(&a, "top")).unwrap())[0];
-    assert_eq!(a.flows.specials.len(), 1);
+    assert_eq!(groups(&a), 1);
     assert_eq!(a.plan_name(id, "main.resonator"), "main.resonator.__at_xbi");
     assert_eq!(a.state_name(id, "resonator"), "resonator.State[f: block, bw: init]");
     let d = FlowId::decl(id.flow);
@@ -182,7 +186,7 @@ pub flow top(p: F32 at block) -> F32 at sample { same~(p) + pair~(p) }",
     );
     let f = a.plan(decl(&a, "top")).unwrap();
     assert_eq!(calls(f), [decl(&a, "same"), decl(&a, "pair")]);
-    assert_eq!(a.flows.instance_count(), 0);
+    assert_eq!(groups(&a), 0);
 }
 
 #[test]
@@ -212,7 +216,7 @@ pub flow top() -> U32 at sample {
 pub flow other(p: F32 at block) -> F32 at sample { g~(p) }",
     );
     assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0815]);
-    assert_eq!(a.flows.instance_count(), 0);
+    assert_eq!(groups(&a), 0);
     assert_eq!(calls(a.plan(decl(&a, "other")).unwrap()), [decl(&a, "g")]);
 }
 
@@ -244,7 +248,7 @@ pub flow top(p: F32 at block) -> F32 at sample {
 }",
     );
     assert!(a.diagnostics.iter().any(|d| d.code == Code::E0801));
-    assert!(a.flows.specials.is_empty());
+    assert_eq!(groups(&a), 0);
 }
 
 #[test]
@@ -547,8 +551,20 @@ pub flow top(p: F32 at block, c: Bool at sample) -> F32 at sample {
 }",
     );
     let f = a.plan(decl(&a, "top")).unwrap();
-    assert_eq!(a.flows.instance_count(), 1);
+    assert_eq!(groups(&a), 1);
     assert_eq!(calls(f).last(), Some(&decl(&a, "g")));
     let arg = f.nodes[1].args[0];
     assert_eq!((arg.at, arg.stage), (Clock::Block, None));
+}
+
+impl Analysis {
+    /// Plans and declaration paths up to the two given table lengths.
+    pub(crate) fn plans_text(&self, n: usize, groups: u32) -> String {
+        let decls: BTreeMap<_, _> = self.flows.plans.read_all().filter(|(d, _)| (d.0 as usize) < n).collect();
+        let paths: BTreeMap<_, _> = self.flows.paths.iter().filter(|(d, _)| (d.0 as usize) < n).collect();
+        assert!(decls.keys().eq(paths.keys()));
+        let specials: Vec<_> =
+            self.flows.specials[..groups as usize].iter().map(|(id, s)| (id, s, self.plan(*id).unwrap())).collect();
+        format!("{:?}", (decls, paths, specials))
+    }
 }

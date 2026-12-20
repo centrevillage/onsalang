@@ -146,7 +146,7 @@ fn compare(what: &str, pkg: &Package) -> bool {
     let on = onsa_sema::analyze_on(pkg, &std_parsed().base);
     let shown = |a: &onsa_sema::Analysis| (format!("{:?}", a.diagnostics), format!("{:?}", a.path_diagnostics));
     assert_eq!(shown(&fresh), shown(&on), "{what}: the diagnostics");
-    assert_eq!(fresh.defs.len(), on.defs.len(), "{what}: the defs");
+    assert!(fresh.defs.iter().map(|d| &d.name).eq(on.defs.iter().map(|d| &d.name)), "{what}: the defs");
     assert_eq!(fresh.exports, on.exports, "{what}: the exports");
     let parsed = pkg.modules.iter().all(|m| m.parsed.diagnostics.is_empty());
     if parsed && fresh.diagnostics.is_empty() && fresh.path_diagnostics.is_empty() {
@@ -450,4 +450,61 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     assert!(read[4].1.iter().any(|m| m == "math.soft"));
     assert_eq!(read[5], read[2], "exact math needs no soft binding");
     assert_eq!(read[3], (none.clone(), none.clone()), "the candidates of e0320_rename");
+}
+
+#[path = "../../onsa_sema/src/base_tests/flow_tests.rs"]
+mod flow_tests;
+
+#[test]
+fn flows_of_std_lower_as_in_a_fresh_analysis() {
+    use onsa_sema::{Base, std_modules};
+    onsa_diag::stack::run(|| {
+        let mut sources = SourceMap::default();
+        let mut modules: Vec<_> = std_modules()
+            .iter()
+            .map(|m| {
+                let id = sources.add(m.file, m.text);
+                Module::new(
+                    m.segments.iter().map(|s| s.to_string()).collect(),
+                    id,
+                    m.text.into(),
+                    parse_file(id, m.text),
+                )
+            })
+            .collect();
+        modules.push(module(&mut sources, "std", "trial", flow_tests::FLOWS));
+        let package = Arc::new(Package::std(modules));
+        let base = Base::new(package.clone());
+        assert!(base.usable(), "{:?}", onsa_sema::analyze(&package).diagnostics);
+        let std = Std { files: onsa_sema::std_files(), package, base: Mutex::new(base) };
+        for &(src, error) in flow_tests::CASES {
+            let pkg = Package::new("p", vec![module(&mut sources, "p", "main", src)], vec![std.package.clone()]);
+            assert!(pkg.modules[0].parsed.diagnostics.is_empty(), "{src}");
+            let run = |base| {
+                let (a, carried, failed) = rounds::analyze(&pkg, base).unwrap();
+                assert!(
+                    carried.is_empty() && failed.is_none() && a.needs.is_empty(),
+                    "{src} {carried:?} {failed:?} {:?} {:?}",
+                    a.needs,
+                    a.diagnostics
+                );
+                a
+            };
+            // A different std forces a fresh analysis in each constant round.
+            let fresh = run(std_parsed());
+            let on = run(&std);
+            assert!(!fresh.continues());
+            assert_eq!(on.continues(), error != Some(onsa_diag::Code::E0307));
+            assert_eq!(fresh.diagnostics, on.diagnostics, "{src}");
+            assert_eq!(fresh.path_diagnostics, on.path_diagnostics, "{src}");
+            assert_eq!(fresh.exports, on.exports, "{src}");
+            assert!(fresh.defs.iter().map(|d| &d.name).eq(on.defs.iter().map(|d| &d.name)), "{src}");
+            assert!(on.diagnostics.iter().map(|d| d.code).eq(error), "{src}: {:?}", on.diagnostics);
+            if error.is_none() {
+                assert!(on.path_diagnostics.is_empty());
+                let dump = |a| onsa_core::dump(&onsa_core::lower(&pkg, a).expect("lowers"));
+                assert_eq!(dump(&fresh), dump(&on), "{src}");
+            }
+        }
+    });
 }

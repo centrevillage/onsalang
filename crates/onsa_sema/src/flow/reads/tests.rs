@@ -124,7 +124,7 @@ pub flow f(x: F32 at sample, o: Option[F32] at init, a: Bool at init, b: Bool at
 ";
     let a = crate::tests::check(&format!("{head}    Some(v) if b => lp~(x, v) + lp~(x, v * 2.0),\n{tail}"));
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
-    let id = crate::DefId(a.defs.iter().position(|d| d.name == "f").expect("the flow") as u32);
+    let id = crate::tests::own_def(&a, "f");
     let f = a.plan(crate::FlowId::decl(id)).unwrap();
     let (b, t) = (ClockStage::Block, ClockStage::Tick(Ratio(0)));
     let at = |i: usize| f.read_at[&f.inputs[i]].iter().copied().collect::<Vec<_>>();
@@ -160,7 +160,7 @@ pub flow f(x: F32 at sample, k: U32 at block) -> F32 at sample {
 ";
     let a = crate::tests::check(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
-    let id = crate::DefId(a.defs.iter().position(|d| d.name == "f").expect("the flow") as u32);
+    let id = crate::tests::own_def(&a, "f");
     let f = a.plan(crate::FlowId::decl(id)).unwrap();
     let m = f.tilde_matches.values().next().expect("the match~");
     let (b, c) = (m.arms[0][0], m.arms[1][0]);

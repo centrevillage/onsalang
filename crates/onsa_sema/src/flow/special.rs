@@ -35,22 +35,23 @@ impl std::ops::Deref for FlowInfo {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Flows {
-    /// Declaration rows alone. A special's id indexes the separate dense table.
-    pub(crate) plans: HashMap<FlowId, FlowInfo>,
-    specials: Vec<Special>,
+    #[serde(skip)]
+    pub(crate) plans: crate::DefTable<FlowInfo>,
+    /// The keys in number order. The plans themselves are in the module
+    /// chunks of the base followed by this run's dense suffix.
+    specials: Vec<(FlowId, Stages)>,
+    #[serde(skip)]
+    made: Vec<FlowInfo>,
+    pub(super) paths: HashMap<DefId, plan::entries::Paths>,
 }
 
 impl Flows {
     pub fn get(&self, def: &DefId) -> Option<&FlowBody> {
-        self.plans.get(&FlowId::decl(*def)).map(|f| f.decl.as_ref())
+        self.plans.get(def).map(|f| f.decl.as_ref())
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&DefId, &FlowBody)> {
-        self.plans.iter().map(|(id, f)| (&id.flow, f.decl.as_ref()))
-    }
-
-    pub fn plans_mut(&mut self) -> impl Iterator<Item = (&FlowId, &mut FlowInfo)> {
-        self.plans.iter_mut().chain(self.specials.iter_mut().map(|s| (&s.id, &mut s.info)))
+    pub fn read_all(&self) -> impl Iterator<Item = (&DefId, &FlowBody)> {
+        self.plans.read_all().map(|(d, f)| (d, f.decl.as_ref()))
     }
 }
 
@@ -64,7 +65,18 @@ impl std::ops::Index<&DefId> for Flows {
 
 impl Analysis {
     pub fn plan(&self, id: FlowId) -> Option<&FlowInfo> {
-        if id.is_decl() { self.flows.plans.get(&id) } else { self.flows.special(id).map(|s| &s.info) }
+        if id.is_decl() {
+            return self.flows.plans.get(&id.flow);
+        }
+        self.flows.special(id)?;
+        match (id.at as usize - 1).checked_sub(self.flows.base_count()) {
+            Some(i) => self.flows.made.get(i),
+            None => self.std_tables()?.special(id.flow, id.at),
+        }
+    }
+
+    pub(super) fn is_new_plan(&self, id: FlowId) -> bool {
+        if id.is_decl() { self.is_new(id.flow) } else { id.at > self.start.specials }
     }
 }
 
@@ -121,27 +133,32 @@ impl ParamStage {
 
 type Stages = Arc<[Option<ParamStage>]>;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Special {
-    id: FlowId,
-    stages: Stages,
-    info: FlowInfo,
-}
-
 impl Flows {
     pub fn instance_count(&self) -> u32 {
         self.specials.len() as u32
     }
 
-    fn special(&self, id: FlowId) -> Option<&Special> {
-        self.specials.get(id.at.checked_sub(1)? as usize).filter(|s| s.id == id)
+    fn special(&self, id: FlowId) -> Option<&Stages> {
+        self.specials.get(id.at.checked_sub(1)? as usize).filter(|s| s.0 == id).map(|s| &s.1)
     }
 
-    pub(super) fn plan_mut(&mut self, id: FlowId) -> Option<&mut FlowInfo> {
+    fn base_count(&self) -> usize {
+        self.specials.len() - self.made.len()
+    }
+
+    pub(crate) fn take_specials(&mut self) -> impl Iterator<Item = (DefId, u32, FlowInfo)> {
+        self.specials.iter().zip(self.made.drain(..)).map(|((id, _), info)| (id.flow, id.at, info))
+    }
+
+    pub fn plan_mut(&mut self, id: FlowId) -> Option<&mut FlowInfo> {
         if id.is_decl() {
-            return self.plans.get_mut(&id);
+            return self.plans.get_mut(&id.flow);
         }
-        self.specials.get_mut((id.at - 1) as usize).filter(|s| s.id == id).map(|s| &mut s.info)
+        let Some(i) = (id.at as usize - 1).checked_sub(self.base_count()) else {
+            onsa_diag::internal::bug(None, format!("a write of a specialized plan of std: {id:?}"))
+        };
+        self.special(id)?;
+        self.made.get_mut(i)
     }
 }
 
@@ -150,7 +167,6 @@ impl Analysis {
     pub fn plan_name(&self, id: FlowId, base: &str) -> String {
         let Some(s) = self.flows.special(id) else { return base.into() };
         let code: String = s
-            .stages
             .iter()
             .map(|p| match p {
                 None => 'x',
@@ -167,7 +183,7 @@ impl Analysis {
         let inputs = &self.def(id.flow).as_flow().expect("flow signature").inputs;
         let parts: Vec<_> = inputs
             .iter()
-            .zip(s.stages.iter())
+            .zip(s.iter())
             .filter_map(|(i, p)| Some(format!("{}: {}", i.name, p.as_ref()?.clock().shown(i.span))))
             .collect();
         format!("{base}.State[{}]", parts.join(", "))
@@ -192,6 +208,7 @@ fn stage(arg: Option<Clock>, port: Clock) -> Option<ParamStage> {
 pub(super) struct Requests {
     ids: HashMap<(DefId, Stages), FlowId>,
     queue: Vec<(FlowId, Stages)>,
+    used: bool,
 }
 
 impl Requests {
@@ -221,6 +238,7 @@ impl Requests {
                     (r.at, r.stage) = (s.clock(), None);
                 }
             }
+            self.used = true;
             let stages: Stages = stages.into();
             let id = *self.ids.entry((callee.flow, stages.clone())).or_insert_with(|| {
                 let id = FlowId { flow: callee.flow, at: self.queue.len() as u32 + 1 };
@@ -281,25 +299,34 @@ impl FlowInfo {
     }
 }
 
+#[derive(Default)]
+struct Expanded {
+    plans: Vec<(DefId, FlowInfo)>,
+    made: Vec<FlowInfo>,
+    requests: Requests,
+}
+
 /// Requests start in declaration order. Only the first use appends a key,
 /// so nested calls visit each body once per group, without recursion.
-fn expand(pkg: &Package, a: &Analysis) -> Result<Flows, Box<Diagnostic>> {
-    let mut flows = Flows::default();
-    let mut requests = Requests::default();
-    let mut roots: Vec<_> = a.flows.plans.keys().copied().collect();
-    roots.sort();
-    let mut roots = roots.into_iter();
+fn expand(pkg: &Package, a: &Analysis, roots: &[FlowId]) -> Result<Expanded, Box<Diagnostic>> {
+    let mut flows = Expanded::default();
+    let requests = &mut flows.requests;
+    for (id, stages) in &a.flows.specials {
+        requests.ids.insert((id.flow, stages.clone()), *id);
+        requests.queue.push((*id, stages.clone()));
+    }
+    let mut roots = roots.iter().copied();
     loop {
         let (id, stages) = if let Some(id) = roots.next() {
             (id, Arc::from([]))
-        } else if let Some(next) = requests.queue.get(flows.specials.len()) {
+        } else if let Some(next) = requests.queue.get(a.start.specials as usize + flows.made.len()) {
             next.clone()
         } else {
             break;
         };
         let d = a.plan(FlowId::decl(id.flow)).expect("declared plan");
         if id.is_decl() && (!d.complete || !d.nodes.iter().any(|n| matches!(n.kind, PlanKind::Instance { .. }))) {
-            flows.plans.insert(id, d.clone());
+            flows.plans.push((id.flow, d.clone()));
             continue;
         }
         let mut info = d.for_plan();
@@ -309,37 +336,44 @@ fn expand(pkg: &Package, a: &Analysis) -> Result<Flows, Box<Diagnostic>> {
             }
         }
         let module = crate::module_of_def(pkg, a, id.flow).expect("flow module");
-        if let Some(diag) = build(a, id.flow, module, &mut info, None, Some(&mut requests)) {
+        if let Some(diag) = build(a, id.flow, module, &mut info, None, Some(requests)) {
             if diag.code == Code::E0423 {
                 return Err(Box::new(diag));
             }
             onsa_diag::internal::bug(Some(diag.span), format!("diagnostic replanning a flow: {diag:?}"));
         }
         if id.is_decl() {
-            flows.plans.insert(id, info);
+            flows.plans.push((id.flow, info));
         } else {
-            flows.specials.push(Special { id, stages, info });
+            flows.made.push(info);
         }
     }
     Ok(flows)
 }
 
 pub(crate) fn walk_entries(pkg: &Package, a: &mut Analysis) {
-    let expanded = (enabled() != Specialization::Off).then(|| expand(pkg, a));
+    let roots: Vec<_> = a.new_defs().filter(|d| a.flows.plans.contains_key(d)).map(FlowId::decl).collect();
+    if roots.is_empty() {
+        return;
+    }
+    let expanded = (enabled() != Specialization::Off).then(|| expand(pkg, a, &roots));
     // §11.9, S-1424: check the complete declaration paths, including
     // ticks that disappear several calls below the offending boundary.
-    plan::entries::walk(pkg, a, true);
+    plan::entries::walk(pkg, a, &roots, true);
     let flows = match expanded {
-        Some(Ok(f)) if !f.specials.is_empty() => f,
+        // A request in this turn may reuse a number from the base.
+        Some(Ok(f)) if f.requests.used => f,
         Some(Err(d)) => return a.diagnostics.push(*d),
         _ => return,
     };
-    if a.flows.plans.values().any(|f| f.unticked) {
+    if roots.iter().any(|id| a.flows.plans[&id.flow].unticked) {
         return;
     }
-    a.flows = flows;
+    a.flows.plans.extend(flows.plans);
+    a.flows.specials = flows.requests.queue;
+    a.flows.made.extend(flows.made);
     let before = a.diagnostics.len();
-    plan::entries::walk(pkg, a, false);
+    plan::entries::walk(pkg, a, &roots, false);
     if let Some(d) = a.diagnostics.get(before) {
         onsa_diag::internal::bug(Some(d.span), format!("diagnostic closing a flow plan: {d:?}"));
     }

@@ -103,14 +103,13 @@ impl Failures {
                 }
             }
         }
-        let by_def = a
-            .new_defs()
-            .filter_map(|id| {
-                let def = a.def(id);
-                let file = a.modules.get(def.module).file?;
-                failed.get(&(file, def.item?)).map(|&s| (id, s))
-            })
-            .collect();
+        let mut by_def = a.failures.by_def.clone();
+        by_def.retain(|&id, _| !a.is_new(id));
+        by_def.extend(a.new_defs().filter_map(|id| {
+            let def = a.def(id);
+            let file = a.modules.get(def.module).file?;
+            failed.get(&(file, def.item?)).map(|&s| (id, s))
+        }));
         Failures { by_def }
     }
 

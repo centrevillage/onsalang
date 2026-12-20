@@ -37,6 +37,14 @@ enum Mark {
 /// table, past 2^24 in it, or through a callee not counted.
 type NExp = Option<(u32, Option<(DefId, NodeId)>)>;
 
+/// Facts of a declaration path. Rebuilding for argument stages can
+/// remove slow ticks, but a later package still checks the original path.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(in crate::flow) struct Paths {
+    most: NExp,
+    slow: Vec<Ratio>,
+}
+
 /// The place of an E0808 of a path (S-1089), the exponent of its N and the
 /// node of its first step.
 type Past = (Span, u32, NodeId);
@@ -47,12 +55,9 @@ type Unmade = (NodeId, Span, Ratio, Over);
 
 /// The walk of the table of every flow of `a` (the module docs), in the
 /// order of their [`DefId`]s, so that the diagnostics come in one order.
-pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, check_paths: bool) {
-    let mut roots: Vec<_> = a.flows.plans.keys().copied().collect();
-    roots.sort();
+pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, roots: &[FlowId], check_paths: bool) {
     let mut marks: HashMap<FlowId, Mark> = HashMap::default();
-    let mut most: HashMap<DefId, NExp> = HashMap::default();
-    for root in roots {
+    for &root in roots {
         if marks.contains_key(&root) {
             continue;
         }
@@ -64,8 +69,8 @@ pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, check_paths: bool) 
             let Some(n) = a.plan(f).and_then(|info| info.nodes.get(top.1)) else {
                 stack.pop();
                 if check_paths {
-                    let m = paths(pkg, a, f.flow, &marks, &most);
-                    most.insert(f.flow, m);
+                    let path = paths(pkg, a, f.flow, &marks);
+                    a.flows.paths.insert(f.flow, path);
                 }
                 close(pkg, a, f, &marks);
                 marks.insert(f, Mark::Done);
@@ -73,6 +78,7 @@ pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, check_paths: bool) 
             };
             top.1 += 1;
             if let PlanKind::Instance { callee, .. } = n.kind
+                && a.is_new_plan(callee)
                 && a.plan(callee).is_some()
                 && !marks.contains_key(&callee)
             {
@@ -85,27 +91,37 @@ pub(in crate::flow) fn walk(pkg: &Package, a: &mut Analysis, check_paths: bool) 
 
 /// E0808 is a check of the declaration paths, not of a rebuilt plan.
 /// Report the first path past 2^24, else each clock past U32.
-fn paths(
-    pkg: &Package,
-    a: &mut Analysis,
-    f: DefId,
-    marks: &HashMap<FlowId, Mark>,
-    most: &HashMap<DefId, NExp>,
-) -> NExp {
-    let info = a.plan(FlowId::decl(f)).filter(|info| info.planned())?;
+fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<FlowId, Mark>) -> Paths {
+    let Some(info) = a.plan(FlowId::decl(f)).filter(|info| info.planned()) else {
+        return Paths { most: None, slow: Vec::new() };
+    };
+    // Before close these are the declaration's own stages. A callee in
+    // an earlier package may already have lost ticks in its rebuilt plan.
+    let tick = |s| match s {
+        ClockStage::Tick(k) if k.slower_than_body() && k.made_n().is_some() => Some(k),
+        _ => None,
+    };
+    let mut slow: BTreeSet<_> = info.stages.iter().copied().filter_map(tick).collect();
     let (mut count, mut counted) = ((0, None), true);
     let mut past_at: Option<Past> = None;
     let mut unmade_at = Vec::new();
     for (i, n) in info.nodes.iter().enumerate() {
         let id = NodeId(i as u32);
         let PlanKind::Instance { callee, .. } = n.kind else { continue };
-        let Some(g) = done(a, marks, FlowId::decl(callee.flow)) else {
+        if done(a, marks, FlowId::decl(callee.flow)).is_none() {
             // S-1212: a callee in error leaves the whole flow not counted.
             counted = false;
             continue;
         };
-        unmade_at.extend(unmade(n, g).map(|(at, k, over)| (id, at, k, over)));
-        let Some((inner, via)) = most.get(&callee.flow).copied().flatten() else {
+        let path = &a.flows.paths[&callee.flow];
+        if n.chain.is_empty() {
+            slow.extend(&path.slow);
+        } else {
+            let (entries, _) = instance(n, path.slow.iter().copied().map(ClockStage::Tick), None);
+            slow.extend(entries.into_iter().filter_map(|e| tick(e.caller)));
+        }
+        unmade_at.extend(unmade(n, &path.slow).map(|(at, k, over)| (id, at, k, over)));
+        let Some((inner, via)) = path.most else {
             counted = false;
             continue;
         };
@@ -126,15 +142,22 @@ fn paths(
     }
     // The E0808 of the path first, one of the flow, as before S-1216.
     let found: Vec<Diagnostic> = match past_at {
-        Some(p) => vec![past_path(pkg, a, f, p, most)],
+        Some(p) => vec![past_path(pkg, a, f, p)],
         None => unmade_at.into_iter().map(|u| past_u32(pkg, a, f, u)).collect(),
     };
     a.diagnostics.extend(found);
-    counted.then_some(count)
+    Paths { most: counted.then_some(count), slow: slow.into_iter().collect() }
 }
 
 fn done<'a>(a: &'a Analysis, marks: &HashMap<FlowId, Mark>, g: FlowId) -> Option<&'a FlowInfo> {
-    a.plan(g).filter(|t| marks.get(&g) == Some(&Mark::Done) && t.planned())
+    a.plan(g).filter(|t| (!a.is_new_plan(g) || marks.get(&g) == Some(&Mark::Done)) && t.planned())
+}
+
+/// A call runs the slow stages and sample of its callee. The destination
+/// of its output affects the ops, not their caller stages.
+fn instance(n: &PlanNode, slow: impl Iterator<Item = ClockStage>, to: Option<(ClockStage, Out)>) -> (Vec<Entry>, Read) {
+    let heads: Vec<_> = slow.chain([ClockStage::SAMPLE]).collect();
+    steps::table(n, &heads, to)
 }
 
 /// Close a plan from its own stages and its callees' tables.
@@ -164,8 +187,7 @@ fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, M
             tables.push(None);
             continue;
         };
-        let heads: Vec<ClockStage> = g.stages.iter().copied().chain([ClockStage::SAMPLE]).collect();
-        let (mut entries, read) = steps::table(n, &heads, events::out(g));
+        let (mut entries, read) = instance(n, g.stages.iter().copied(), events::out(g));
         events::entries(n, Some(g), &mut entries);
         callee_time(&mut time, info, n, g, &entries);
         tables.push(Some((entries, read)));
@@ -210,9 +232,9 @@ fn close(pkg: &Package, a: &mut Analysis, key: FlowId, marks: &HashMap<FlowId, M
 pub(in crate::flow) fn reclose(pkg: &Package, a: &mut Analysis, plans: &mut [(FlowId, FlowInfo)]) {
     let marks = plans.iter().map(|(id, _)| (*id, Mark::Done)).collect();
     for (id, f) in plans {
-        std::mem::swap(a.flows.plans.get_mut(id).unwrap(), f);
+        std::mem::swap(a.flows.plans.get_mut(&id.flow).unwrap(), f);
         close(pkg, a, *id, &marks);
-        std::mem::swap(a.flows.plans.get_mut(id).unwrap(), f);
+        std::mem::swap(a.flows.plans.get_mut(&id.flow).unwrap(), f);
     }
 }
 
@@ -286,13 +308,9 @@ enum Over {
 /// `n` of the callee `g` composes (§11.9, S-1216), inner first, with its
 /// modifier: of a port of the part a boundary wraps, or a stage of `g` (not
 /// one past it, told in `g`), moved to that boundary ([`PlanBound::outside`]).
-fn unmade(n: &PlanNode, g: &FlowInfo) -> Option<(Span, Ratio, Over)> {
+fn unmade(n: &PlanNode, slow: &[Ratio]) -> Option<(Span, Ratio, Over)> {
     let past = |k: Ratio| k.made_n().is_none();
-    let slow = |s: &ClockStage| match *s {
-        ClockStage::Tick(k) if k.slower_than_body() && !past(k) => Some((k, k)),
-        ClockStage::Init | ClockStage::Block | ClockStage::Event(_) | ClockStage::Tick(_) => None,
-    };
-    let mut stages: Vec<(Ratio, Ratio)> = g.stages.iter().filter_map(slow).collect();
+    let mut stages: Vec<_> = slow.iter().map(|&k| (k, k)).collect();
     for b in &n.bounds {
         stages.iter_mut().for_each(|s| s.1 = b.outside(s.1));
         let ins = (0..).zip(&b.ins).filter_map(|(i, k)| Some((b.outside((*k)?), Over::Input(i))));
@@ -379,12 +397,12 @@ fn callee_time(time: &mut BTreeMap<ClockStage, Words>, info: &FlowInfo, n: &Plan
 /// the body of `f` through its node `id`, at the modifier `at` of its chain
 /// (§11.9, S-1089), with a note at each step of the path with a chain of N
 /// (25 at most, each of an N of 2 or more): the node and the N of its chain.
-fn past_path(pkg: &Package, a: &Analysis, f: DefId, (at, total, id): Past, most: &HashMap<DefId, NExp>) -> Diagnostic {
+fn past_path(pkg: &Package, a: &Analysis, f: DefId, (at, total, id): Past) -> Diagnostic {
     let msg = format!(
         "the N of the `.down~` and `.up~` on the path from the body of `{}` multiply to 2^{total}, past 2^24 (§11.9)",
         a.def(f).name
     );
-    let next = |callee| most.get(&callee).copied().flatten().and_then(|(_, via)| via);
+    let next = |callee| a.flows.paths.get(&callee).and_then(|p| p.most).and_then(|(_, via)| via);
     down_path(a, e0808(pkg, a, f, at, msg), (f, id), next).0
 }
 

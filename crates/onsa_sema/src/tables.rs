@@ -2,10 +2,8 @@
 //! `Analysis::names`) in two layers (W9-10):
 //! std's, made by the base ([`crate::Base`]) and shared with each analysis
 //! that continues it, a chunk of each module read back when first read; and
-//! the layer the stages write, all of a fresh analysis. The defs before the
-//! first after std's are std's ([`crate::Analysis::is_new`] answers the same).
-//! A reader that walks a table names its range: the new layer, or all of it,
-//! which reads every chunk of std.
+//! the layer the stages write, all of a fresh analysis. A turn visits only its defs
+//! ([`crate::Analysis::new_defs`]), which can be a subset of that layer.
 
 use std::fmt;
 use std::ops::Index;
@@ -16,17 +14,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::chunk::Chunk;
 use crate::names::body::BodyNames;
-use crate::{Analysis, BaseError, BodyInfo, DefId, ModId};
+use crate::{Analysis, BaseError, BodyInfo, DefId, FlowInfo, ModId};
 
-/// The entries of the two tables of the defs of a module, each in the
+/// The entries of the tables of the defs of a module, each in the
 /// order of the defs: a chunk of std's layer.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct ModTables {
     bodies: Vec<(DefId, BodyInfo)>,
     names: Vec<(DefId, BodyNames)>,
+    flows: Vec<(DefId, FlowInfo)>,
+    specials: Vec<(u32, FlowInfo)>,
 }
 
-/// std's layer of the two tables: the module of each def of std, and the
+/// std's layer of the tables: the module of each def of std, and the
 /// chunk of each module ([`ModId`]).
 pub(crate) struct StdTables {
     of: Vec<ModId>,
@@ -74,7 +74,7 @@ impl<V> DefTable<V> {
 
     /// The new layer, where `d` is: a def of std is an internal error.
     fn new_layer(&mut self, d: DefId) -> &mut HashMap<DefId, V> {
-        if self.std.as_ref().is_some_and(|(std, _)| (d.0 as usize) < std.of.len()) {
+        if self.std.as_ref().is_some_and(|(std, _)| std.contains(d)) {
             onsa_diag::internal::bug(None, format!("a write of {d:?}, a def of std, in a table of the bodies"));
         }
         &mut self.new
@@ -90,16 +90,6 @@ impl<V> DefTable<V> {
 
     pub fn remove(&mut self, d: &DefId) -> Option<V> {
         self.new_layer(*d).remove(d)
-    }
-
-    /// The defs of the new layer, those the stages run on (the order of the table).
-    pub fn new_keys(&self) -> impl Iterator<Item = DefId> + '_ {
-        self.new.keys().copied()
-    }
-
-    /// The entries of the new layer (the order of the table).
-    pub fn new_entries(&self) -> impl Iterator<Item = (&DefId, &V)> {
-        self.new.iter()
     }
 
     /// Every entry, std's in the order of its modules and defs and then the
@@ -148,6 +138,17 @@ impl<V: fmt::Debug> fmt::Debug for DefTable<V> {
 }
 
 impl StdTables {
+    pub(crate) fn contains(&self, d: DefId) -> bool {
+        (d.0 as usize) < self.of.len()
+    }
+
+    /// Specialized plans of the module in order of their global numbers.
+    pub(crate) fn special(&self, d: DefId, at: u32) -> Option<&FlowInfo> {
+        let m = self.of[d.0 as usize];
+        let rows = &self.chunks[m.0 as usize].get().specials;
+        rows.binary_search_by_key(&at, |e| e.0).ok().map(|i| &rows[i].1)
+    }
+
     /// Whether the chunk of the module `m` was read back, for the tests.
     pub(crate) fn read_back(&self, m: ModId) -> bool {
         self.chunks[m.0 as usize].read_back()
@@ -160,7 +161,7 @@ impl StdTables {
 }
 
 impl Analysis {
-    /// Move the two tables into std's layer (of a base, [`crate::Base::new`]):
+    /// Move the tables into std's layer (of a base, [`crate::Base::new`]):
     /// a chunk of each module, there from the start.
     pub(crate) fn share_tables(&mut self) {
         let of: Vec<ModId> = self.defs.iter().map(|d| d.module).collect();
@@ -168,7 +169,12 @@ impl Analysis {
         let at = |d: DefId| of[d.0 as usize].0 as usize;
         self.bodies.new.drain().for_each(|(d, v)| mods[at(d)].bodies.push((d, v)));
         self.names.new.drain().for_each(|(d, v)| mods[at(d)].names.push((d, v)));
+        self.flows.plans.new.drain().for_each(|(d, v)| mods[at(d)].flows.push((d, v)));
+        for (d, index, info) in self.flows.take_specials() {
+            mods[at(d)].specials.push((index, info));
+        }
         for m in &mut mods {
+            m.flows.sort_unstable_by_key(|e| e.0);
             m.bodies.sort_unstable_by_key(|e| e.0);
             m.names.sort_unstable_by_key(|e| e.0);
         }
@@ -190,7 +196,8 @@ impl Analysis {
     fn attach(&mut self, std: StdTables) {
         let std = Arc::new(std);
         self.bodies.std = Some((std.clone(), bodies));
-        self.names.std = Some((std, names));
+        self.names.std = Some((std.clone(), names));
+        self.flows.plans.std = Some((std, |t| &t.flows));
     }
 
     /// std's layer, of a base.

@@ -37,12 +37,12 @@ pub(crate) fn pkg_at(name: &str, first: u32, files: &[(&str, &str)], deps: Vec<A
 /// The embedded standard library (D-07, R-80 (4)), so that the spec examples
 /// (`use std.math.{exp, cos}`) check here as they do in the driver.
 pub(crate) fn std_package() -> Arc<Package> {
-    static STD: LazyLock<Arc<Package>> = LazyLock::new(parsed_std);
+    static STD: LazyLock<Arc<Package>> = LazyLock::new(|| Arc::new(Package::std(parsed_modules(crate::std_modules()))));
     STD.clone()
 }
 
-fn parsed_std() -> Arc<Package> {
-    let modules = crate::std_modules()
+pub(crate) fn parsed_modules(table: &[crate::StdModule]) -> Vec<Module> {
+    table
         .iter()
         .enumerate()
         .map(|(i, m)| {
@@ -54,13 +54,13 @@ fn parsed_std() -> Arc<Package> {
                 onsa_syntax::parse(id, m.text),
             )
         })
-        .collect();
-    Arc::new(Package::std(modules))
+        .collect()
 }
 
 /// The one analysis of std the tests continue, which only a test of more than
 /// that makes again.
-static BASE: LazyLock<Mutex<Base>> = LazyLock::new(|| Mutex::new(Base::new(std_package())));
+static BASE: LazyLock<Mutex<Base>> =
+    LazyLock::new(|| crate::flow::Specialization::All.with(|| Mutex::new(Base::new(std_package()))));
 
 /// The analysis of `p`, on [`BASE`] when it depends on the std of the tests.
 pub(crate) fn analyze(p: &Package) -> Analysis {
@@ -120,6 +120,21 @@ pub(crate) fn codes(a: &Analysis) -> Vec<Code> {
 /// The codes of [`check`] of `src`, sorted.
 pub(crate) fn codes_of(src: &str) -> Vec<Code> {
     codes(&check(src))
+}
+
+pub(crate) fn own_def(a: &Analysis, name: &str) -> crate::DefId {
+    let i = a
+        .defs
+        .iter()
+        .position(|d| a.modules.is_own(d.module) && d.owner.is_none() && d.name == name)
+        .unwrap_or_else(|| panic!("no def {name}"));
+    crate::DefId(i as u32)
+}
+
+pub(crate) fn own_plans(a: &Analysis) -> impl Iterator<Item = (crate::FlowId, &crate::FlowInfo)> {
+    a.new_defs()
+        .filter(|&d| a.modules.is_own(a.def(d).module))
+        .filter_map(|d| Some((crate::FlowId::decl(d), a.flows.plans.get(&d)?)))
 }
 
 pub(crate) fn def(a: &Analysis, name: &str) -> crate::DefId {

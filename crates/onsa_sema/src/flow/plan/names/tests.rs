@@ -3,9 +3,9 @@
 //! nodes of a flow in the order of the table.
 
 use super::{let_scopes, local, part, qualify};
+use crate::Analysis;
 use crate::flow::{FlowInfo, Owner, Part};
 use crate::tests::check;
-use crate::{Analysis, DefId};
 
 #[test]
 fn the_forms_of_a_name() {
@@ -40,7 +40,7 @@ pub flow top(x: F32 at sample) -> F32 at sample {
 ";
 
 fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {
-    let id = DefId(a.defs.iter().position(|d| d.name == name).expect("the flow") as u32);
+    let id = crate::tests::own_def(a, name);
     a.plan(crate::FlowId::decl(id)).unwrap()
 }
 

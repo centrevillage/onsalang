@@ -4,20 +4,17 @@ use std::path::Path;
 
 use onsa_diag::Code;
 
+use crate::Analysis;
 use crate::body::LocalId;
 use crate::clock::{Clock, ClockStage, Ratio};
 use crate::flow::{FlowInfo, InitArg, Owner, PlanKind};
+use crate::tests::own_def as def;
 use crate::tests::{check, codes_of as codes};
-use crate::{Analysis, DefId};
 
 fn ok(src: &str) -> Analysis {
     let a = check(src);
     assert!(a.diagnostics.is_empty(), "unexpected diagnostics: {:?}", a.diagnostics);
     a
-}
-
-fn def(a: &Analysis, name: &str) -> DefId {
-    DefId(a.defs.iter().position(|d| d.name == name).unwrap_or_else(|| panic!("no def {name}")) as u32)
 }
 
 fn flow<'a>(a: &'a Analysis, name: &str) -> &'a FlowInfo {

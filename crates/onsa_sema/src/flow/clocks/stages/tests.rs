@@ -16,7 +16,7 @@ const S4: Clock = Clock::Tick(Ratio(-2));
 fn stages(src: &str, texts: &[&str]) -> Vec<(Clock, Clock)> {
     let a = check(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
-    let id = crate::DefId(a.defs.iter().position(|d| d.name == "f").expect("the flow") as u32);
+    let id = crate::tests::own_def(&a, "f");
     let f: &FlowInfo = a.plan(crate::FlowId::decl(id)).unwrap();
     let ast = onsa_syntax::parse(onsa_diag::FileId(0), src).ast;
     let at = |t: &str| {

@@ -365,8 +365,8 @@ mod tests {
         );
         let a = onsa_sema::analyze(&pkg);
         let held = a.held();
-        let blocked = a.defs.iter().position(|d| d.name == "blocked").unwrap();
-        assert!(!held.defs.contains(&DefId(blocked as u32)));
+        let blocked = crate::tests::own_def(&a, "blocked");
+        assert!(!held.defs.contains(&blocked));
         let m = lower_selected(&pkg, &a, &LowerOptions::default(), Some(&held), None).unwrap();
         assert!(m.consts.is_empty());
         assert_eq!(m.fns.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["t.shared", "t.left", "t.right"]);

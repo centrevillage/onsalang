@@ -448,7 +448,7 @@ fn unconverted_view(sources: &SourceMap, a: &Analyzed) -> Option<Problem> {
         Some(m) => info.unconverted_view_tail(&m.parsed.ast).map(|x| Ok(m.parsed.ast.expr(x).span)),
         None => Some(Err(an.def(d).span)),
     };
-    let flows = an.flows.iter().map(|(d, f)| (d, &f.body));
+    let flows = an.flows.read_all().map(|(d, f)| (d, &f.body));
     let found = an.bodies.read_all().chain(flows).filter_map(at).min()?;
     let (span, message) = match found {
         Ok(s) => (s, "a tail of a value at a view the types stage did not convert (S-1113)"),

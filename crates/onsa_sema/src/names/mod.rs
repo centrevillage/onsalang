@@ -67,13 +67,11 @@ pub(crate) fn use_form<S: AsRef<str>>(path: &[S], names: Option<&[&str]>) -> Str
 /// ([`Sema::fail_ungenerated`], R-50).
 pub(crate) fn collect_names(s: &mut Sema<'_>) {
     s.build_module_tree();
-    // A continued analysis has std's prelude.
-    let fresh = !s.a.continues();
-    if fresh {
+    if !s.a.continues() {
         prelude::build(s.a);
     }
     s.collect_items();
-    if fresh {
+    if s.flat[s.a.start.pkgs.start].role == crate::PackageRole::Std {
         prelude::declared(s);
     }
     s.check_item_clashes();

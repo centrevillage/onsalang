@@ -721,11 +721,18 @@ fn fresh(pkg: &Package, inputs: &ConstInputs) -> Analysis {
 /// package writes in the base ([`base::Fallback`]).
 fn run(pkg: &Package, mut a: Analysis, inputs: &ConstInputs) -> Result<Analysis, base::Fallback> {
     a.inputs = inputs.clone();
-    let mut analysis = sig::collect_and_lower(pkg, a)?;
-    stages::check_bodies(pkg, &mut analysis);
-    analysis.exports = analysis.collect_exports();
-    analysis.inputs = ConstInputs::default();
-    Ok(analysis)
+    // Finish a dependency before collecting the next package: even defs
+    // made late (field defaults and flow attributes) keep their base ids.
+    let run = base::Start::through(&a, flatten(pkg).len());
+    for k in run.pkgs.clone() {
+        a.start = base::Start::through(&a, k + 1);
+        a = sig::collect_and_lower(pkg, a)?;
+        stages::check_bodies(pkg, &mut a);
+    }
+    a.start = run;
+    a.exports = a.collect_exports();
+    a.inputs = ConstInputs::default();
+    Ok(a)
 }
 
 /// The module (file) a def was declared in.

@@ -379,7 +379,7 @@ mod tests {
         let (_, pkg, a) = crate::tests::checked(
             "const A: U32 = 1\npub flow f(x: U32 at sample) -> U32 at sample { x }\npub flow g(x: U32 at sample) -> U32 at sample { x }",
         );
-        let def = |name| onsa_sema::DefId(a.defs.iter().position(|d| d.name == name).unwrap() as u32);
+        let def = |name| crate::tests::own_def(&a, name);
         let (decl, f, g) = (def("A"), def("f"), def("g"));
         let at = |start| Span::new(a.def(f).span.file, start, start + 1);
         for (last, expected, notes) in [(decl, a.def(decl).name_span, 2), (f, at(36), 2)] {

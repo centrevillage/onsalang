@@ -13,18 +13,30 @@ use onsa_diag::{FileId, SharedFiles, Span};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Analysis, DefId, DefKind, LazyAst, ModId, Module, Package, PackageRole, STD_PACKAGE, analyze, flatten, parse_file,
-    run, std_modules,
+    Analysis, DefId, LazyAst, ModId, Module, Package, PackageRole, STD_PACKAGE, analyze, flatten, parse_file, run,
+    std_modules,
 };
 
-/// Where the stages start in an analysis (D-15): what is before is of the
-/// base it continues, each stage done; all of a fresh one is after. Its
-/// readers are the ranges below, and [`analyze_on`] alone writes it.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+/// The packages of this turn and the first module and def of it.
+/// After the last turn, the range of the whole run, for the readers of
+/// the analysis (including held definitions and rename candidates).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Start {
-    pkgs: usize,
+    pub(crate) pkgs: std::ops::Range<usize>,
     mods: u32,
     defs: u32,
+    pub(crate) specials: u32,
+}
+
+impl Start {
+    pub(crate) fn through(a: &Analysis, end: usize) -> Self {
+        Self {
+            pkgs: a.modules.roots.len()..end,
+            mods: a.modules.mods.len() as u32,
+            defs: a.defs.len() as u32,
+            specials: a.flows.instance_count(),
+        }
+    }
 }
 
 /// A continued analysis met a package that writes in std's tables: it is
@@ -38,7 +50,7 @@ impl Analysis {
         &self,
         flat: &'f [&'p Package],
     ) -> impl Iterator<Item = (usize, &'p Package)> + use<'f, 'p> {
-        flat.iter().copied().enumerate().skip(self.start.pkgs)
+        self.start.pkgs.clone().map(move |i| (i, flat[i]))
     }
 
     /// The modules the stages run on.
@@ -58,7 +70,7 @@ impl Analysis {
 
     /// Whether this analysis continued a base (it did not fall back).
     pub fn continues(&self) -> bool {
-        self.start.defs > 0
+        self.start.pkgs.start > 0
     }
 }
 
@@ -126,9 +138,7 @@ pub struct Base {
 }
 
 impl Base {
-    /// The base of `std`. A def of a flow in it is an internal error: the
-    /// defs a flow makes are numbered after the user's in a fresh analysis,
-    /// so a std with a flow needs another order (`ModId`, `DefId` the same).
+    /// The base of `std`.
     pub fn new(std: Arc<Package>) -> Base {
         Self::checked(std).unwrap_or_else(|at| onsa_diag::internal::bug(Some(at), "std needs a computed constant"))
     }
@@ -144,12 +154,6 @@ impl Base {
         // No E0320 of a package renames a declaration of std (`crate::rename_fixes`).
         a.uses.get_mut().clear();
         a.share_tables();
-        if let Some(f) = a.defs.iter().find(|d| matches!(d.kind, DefKind::Flow(_))) {
-            onsa_diag::internal::bug(
-                Some(f.span),
-                "std declares a flow, which its base does not number as a fresh analysis",
-            );
-        }
         let clean = std.modules.iter().all(|m| m.parsed.diagnostics.is_empty())
             && a.diagnostics.is_empty()
             && a.path_diagnostics.is_empty();
@@ -166,7 +170,11 @@ impl Base {
     /// the order of its entries, so the bytes are the same from tables of the
     /// same seed ([`onsa_diag::hash::with_seed`]), and another seed reads them.
     pub fn encode(&self) -> Result<Vec<u8>, BaseError> {
-        if !is_embedded(&self.std) {
+        self.encode_with(std_modules())
+    }
+
+    pub(crate) fn encode_with(&self, table: &[crate::StdModule]) -> Result<Vec<u8>, BaseError> {
+        if !is_embedded(&self.std, table) {
             return Err(BaseError::NotEmbedded);
         }
         let Some(analysis) = &self.analysis else { return Err(BaseError::Unusable) };
@@ -201,6 +209,13 @@ impl Base {
     /// ([`Base::copy_for`]). The AST of a module is read back from `bytes`
     /// when first read: a chunk that does not read is an internal error there.
     pub fn decode(bytes: &'static [u8]) -> Result<(Arc<Package>, Base), BaseError> {
+        Self::decode_with(bytes, std_modules())
+    }
+
+    pub(crate) fn decode_with(
+        bytes: &'static [u8],
+        table: &[crate::StdModule],
+    ) -> Result<(Arc<Package>, Base), BaseError> {
         let (head, written): (Head, _) = postcard::take_from_bytes(bytes).map_err(BaseError::Format)?;
         if head != Head::now() {
             return Err(BaseError::OtherHead);
@@ -225,7 +240,6 @@ impl Base {
             return Err(BaseError::Trailing(chunks.len() - end));
         }
         analysis.read_tables(tables.into_iter().map(|(start, len)| &chunks[start..start + len]).collect())?;
-        let table = std_modules();
         if parts.len() != table.len() || parts.iter().zip(table).any(|(p, m)| p.0 != m.segments) {
             return Err(BaseError::OtherModules);
         }
@@ -268,9 +282,7 @@ impl Base {
         if !std::ptr::eq(*flatten(pkg).first()?, &*self.std) {
             return None;
         }
-        let mut a = base.clone();
-        a.start = Start { pkgs: a.modules.roots.len(), mods: a.modules.mods.len() as u32, defs: a.defs.len() as u32 };
-        Some(a)
+        Some(base.clone())
     }
 }
 
@@ -327,8 +339,7 @@ pub(crate) fn unreadable(at: Option<Span>, e: BaseError) -> ! {
 
 /// Whether `pkg` is the embedded std: what [`Base::decode`] makes from the
 /// bytes and [`std_modules`] is `pkg`.
-fn is_embedded(pkg: &Package) -> bool {
-    let table = std_modules();
+fn is_embedded(pkg: &Package, table: &[crate::StdModule]) -> bool {
     pkg.role == PackageRole::Std
         && pkg.deps.is_empty()
         && pkg.modules.len() == table.len()

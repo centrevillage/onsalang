@@ -20,16 +20,14 @@ use crate::body::{BodyInfo, Copied, CopiedWhy, DropPoint, LocalId, Outcome, Rewr
 use crate::def::{BodyKind, GenericDef};
 use crate::names::body::{BodyNames, Origin};
 use crate::ty::TyId;
-use crate::{Analysis, DefId, Kind, Package, module_of_def};
+use crate::{Analysis, Kind, Package, module_of_def};
 
 /// Check the argument modes and the moves of every body the stage reads
 /// (§5.2, §5.4, §7; §18.1: a body whose unit failed before is skipped), and
 /// the drop points of each ([`BodyInfo::drops`]).
 pub(crate) fn check_all(pkg: &Package, a: &mut Analysis) {
-    let mut ids: Vec<DefId> = a.bodies.new_keys().collect();
-    ids.sort();
     let (mut found, mut drops, mut rewritten) = (Vec::new(), Vec::new(), Vec::new());
-    for id in ids {
+    for id in a.new_defs() {
         if !a.body_checked(id, Stage::Modes) {
             continue;
         }

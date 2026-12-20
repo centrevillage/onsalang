@@ -380,7 +380,7 @@ fn the_most_events_of_a_run() {
              pub flow top(m: U32 at event, c: Bool at sample) -> U32 at event {{\n  let _ = (m, c)\n  let d = {d}\n  Some(d)\n}}\n"
         ));
         // Of every entry of each flow, the count of the Core's drive.
-        for n in a.flows.plans.values().flat_map(|g| &g.nodes) {
+        for n in crate::tests::own_plans(&a).map(|(_, f)| f).flat_map(|g| &g.nodes) {
             n.entries.iter().for_each(|e| assert_eq!(super::most(n, &e.ops), driven(n, &e.ops), "{d}: {}", n.path));
         }
         let f = flow(&a, "top");
@@ -508,7 +508,7 @@ fn form(src: &str) -> Option<String> {
     if !f.planned() {
         assert!(f.nodes.iter().all(|n| n.entries.is_empty()) && f.fields.is_empty() && f.emit.is_none(), "{src}");
     }
-    for g in a.flows.plans.values().filter(|g| g.planned()) {
+    for g in crate::tests::own_plans(&a).map(|(_, f)| f).filter(|g| g.planned()) {
         for p in &g.events {
             let EventFrom::Call(id) = p.from else { continue };
             let gives = g.node(id).entries.iter().filter(|e| super::most(g.node(id), &e.ops) > 0).count();

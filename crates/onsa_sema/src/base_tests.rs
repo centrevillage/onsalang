@@ -10,7 +10,7 @@ use onsa_diag::FileId;
 use onsa_diag::hash::with_seed;
 use onsa_diag::internal::InternalBug;
 
-use crate::tests::std_package;
+use crate::tests::{parsed_modules, std_package};
 use crate::{Analysis, Base, BaseError, DefId, Module, Package, analyze, analyze_on};
 
 /// std and its base, made once for the tests of the crate.
@@ -30,10 +30,11 @@ fn sorted<K: Debug, V: Debug>(entries: impl Iterator<Item = (K, V)>) -> String {
 
 /// The base's part of `a`, whose first `n` defs, `t` types and `m`
 /// modules are the base's: what the stages of std made, each table of its keys.
-fn std_part(a: &Analysis, n: (usize, usize, usize)) -> Vec<(&'static str, String)> {
+fn std_part(a: &Analysis, n: (usize, usize, usize, u32)) -> Vec<(&'static str, String)> {
     let std = |d: &DefId| (d.0 as usize) < n.0;
     let inner = |t: &onsa_diag::hash::HashMap<String, DefId>| sorted(t.iter());
     vec![
+        ("plans", canonical(&a.plans_text(n.0, n.3))),
         ("defs", format!("{:?}", &a.defs[..n.0])),
         ("types", format!("{:?}", (0..n.1 as u32).map(|i| a.types.get(crate::TyId(i))).collect::<Vec<_>>())),
         ("modules.mods", format!("{:?}", &a.modules.mods[..n.2])),
@@ -64,7 +65,7 @@ fn a_continued_analysis_leaves_std_part_of_the_base() {
     let (std, base) = base();
     let guard = base.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let before = guard.analysis.as_ref().expect("std alone has no diagnostic");
-    let n = (before.defs.len(), before.types.len(), before.modules.mods.len());
+    let n = (before.defs.len(), before.types.len(), before.modules.mods.len(), before.flows.instance_count());
     assert!(n.0 > 0 && n.1 > 0 && n.2 > 0, "the base has std's defs, types and modules");
     let expected = std_part(before, n);
     drop(guard);
@@ -597,4 +598,204 @@ fn a_base_keeps_no_use_of_std() {
     for base in [&*made, &read] {
         assert!(base.analysis.as_ref().expect("a base").uses.borrow().is_empty());
     }
+}
+
+/// A failed std has no usable base. A fresh analysis reports each error
+/// once, even when the following package also runs the same stage.
+#[test]
+fn a_failed_std_is_reported_once() {
+    use onsa_diag::Code;
+    for (code, files) in [
+        (Code::E0711, vec![("bad", "pub fn whole(inout b: Buf[F32]) -> Buf[F32] {\n  b\n}\n")]),
+        (
+            Code::E0310,
+            vec![
+                ("left", "use right\n\npub fn f() -> I32 { right.g() }\n"),
+                ("right", "use left\n\npub fn g() -> I32 { left.f() }\n"),
+            ],
+        ),
+        (Code::E0311, vec![("bad", "pub struct Loop {\n  next: Loop,\n}\n")]),
+    ] {
+        let mut modules = parsed_modules(crate::std_modules());
+        modules.extend(crate::tests::pkg_at("bad", 1, &files, vec![]).modules);
+        let std = Arc::new(Package::std(modules));
+        let pkg = Package::new("t", vec![crate::tests::module("")], vec![std.clone()]);
+        let base = Base::new(std);
+        assert!(!base.usable());
+        let a = analyze_on(&pkg, &Mutex::new(base));
+        assert_eq!(crate::tests::codes(&a), [code], "{:?}", a.diagnostics);
+        assert!(a.path_diagnostics.is_empty());
+        if code == Code::E0711 {
+            let whole = crate::tests::def(&a, "whole");
+            assert_eq!(a.failures.of_def(whole), Some(onsa_diag::Stage::Modes));
+        }
+    }
+}
+
+mod flow_tests;
+
+#[test]
+fn std_flow_plans_survive_continuation_and_read_back() {
+    use flow_tests::*;
+    use onsa_diag::Code;
+    let mut table = crate::std_modules().to_vec();
+    table.push(crate::StdModule { segments: &["trial"], file: "trial.onsa", text: FLOWS });
+    let std = Arc::new(Package::std(parsed_modules(&table)));
+    for m in &std.modules {
+        assert!(m.parsed.diagnostics.is_empty(), "{:?}", m.parsed.diagnostics);
+    }
+    let base = Base::new(std.clone());
+    let before = base.analysis.as_ref().unwrap_or_else(|| panic!("{:?}", analyze(&std).diagnostics));
+    let n = before.defs.len();
+    let groups = before.flows.instance_count();
+    // mid and leaf at block and init, and h with the constant argument.
+    let existing = self::base().1.lock().unwrap().analysis.as_ref().unwrap().flows.instance_count();
+    assert_eq!(groups, existing + 5);
+    let names: Vec<_> = before.defs.iter().map(|d| d.name.clone()).collect();
+    let original = canonical(&before.plans_text(n, groups));
+    let bytes = base.encode_with(&table).unwrap().leak();
+    let base = Mutex::new(base);
+    let pkg = |dep: &Arc<Package>, src| Package::new("t", vec![crate::tests::module(src)], vec![dep.clone()]);
+    for (src, expected, asts) in
+        [("", vec![], vec![]), (REUSE, vec!["trial"], vec![]), (NEW_GROUP, vec!["trial"], vec!["trial"])]
+    {
+        let (dep, decoded) = Base::decode_with(bytes, &table).unwrap();
+        let decoded = Mutex::new(decoded);
+        let mut a = analyze_on(&pkg(&dep, src), &decoded);
+        assert!(a.continues() && a.diagnostics.is_empty());
+        assert_eq!(decoded.lock().unwrap().tables_read_back(), expected);
+        assert_eq!(dep.modules.iter().filter(|m| m.parsed.read_back()).map(Module::path).collect::<Vec<_>>(), asts);
+        if src == REUSE {
+            let f = a.plan(crate::FlowId::decl(crate::tests::own_def(&a, "f"))).unwrap();
+            let crate::PlanKind::Instance { callee, .. } = f.nodes[0].kind else { panic!("call of mid") };
+            assert!(!callee.is_decl());
+            for id in [callee, crate::FlowId::decl(callee.flow)] {
+                let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    a.flows.plan_mut(id);
+                }))
+                .expect_err("a write in the base");
+                assert!(payload.downcast::<InternalBug>().is_ok());
+            }
+        }
+    }
+    let (dep, decoded) = Base::decode_with(bytes, &table).unwrap();
+    let decoded = Mutex::new(decoded);
+    for &(src, code) in CASES {
+        let p = pkg(&std, src);
+        let first = analyze(&p);
+        let mut inputs = crate::ConstInputs::default();
+        if src == TWICE {
+            assert!(!first.needs.is_empty());
+            inputs.extend(first.needs.iter().map(|need| (need.key.clone(), crate::Given::U32(3))));
+        }
+        let fresh = if inputs.is_empty() { first } else { crate::fresh(&p, &inputs) };
+        assert!(fresh.needs.is_empty() && fresh.path_diagnostics.is_empty());
+        assert!(fresh.diagnostics.iter().map(|d| d.code).eq(code), "{src}: {:?}", fresh.diagnostics);
+        let all = |a: &Analysis| canonical(&a.plans_text(a.defs.len(), a.flows.instance_count()));
+        let expected = all(&fresh);
+        for (dep, b) in [(&std, &base), (&dep, &decoded)] {
+            let a = crate::analyze_on_with(&pkg(dep, src), b, &inputs);
+            assert_eq!(a.continues(), code != Some(Code::E0307));
+            assert_eq!(a.diagnostics, fresh.diagnostics, "{src}");
+            assert_eq!(a.path_diagnostics, fresh.path_diagnostics);
+            assert!(a.defs.iter().map(|d| &d.name).eq(fresh.defs.iter().map(|d| &d.name)), "{src}");
+            assert!(a.defs[..n].iter().map(|d| &d.name).eq(&names));
+            assert_eq!(a.exports, fresh.exports);
+            let now = all(&a);
+            assert!(expected == now, "{src}: {}", parting(&expected, &now));
+            assert_eq!(canonical(&a.plans_text(n, groups)), original, "{src}");
+            if src == REUSE {
+                assert_eq!(a.flows.instance_count(), groups);
+                let f = a.plan(crate::FlowId::decl(crate::tests::own_def(&a, "f"))).unwrap();
+                assert!(matches!(f.nodes[0].kind, crate::PlanKind::Instance { callee, .. } if !callee.is_decl()));
+            }
+            if src == NEW_GROUP {
+                assert_eq!(a.flows.instance_count(), groups + 1);
+                assert!(!a.exports.is_empty());
+            }
+        }
+    }
+}
+
+/// §11.9, S-1216, S-1424. The path notes may stop at the package boundary.
+fn check_wrapper(src: &str, merged: Analysis, split: Analysis, error: Option<&str>) {
+    let diagnostics =
+        |a: &Analysis| a.diagnostics.iter().map(|d| (d.code, d.span, !d.notes.is_empty())).collect::<Vec<_>>();
+    let expected = diagnostics(&merged);
+    if let Some(at) = error {
+        assert_eq!(expected.len(), 1, "{src}: {:?}", merged.diagnostics);
+        let (code, span, notes) = expected[0];
+        assert_eq!(code, onsa_diag::Code::E0808);
+        assert_eq!(span.file, FileId(0));
+        assert_eq!(span.start as usize, src.find(at).unwrap());
+        assert_eq!(span.text_in(src), "down");
+        assert!(notes);
+    } else {
+        assert!(expected.is_empty(), "{src}: {:?}", merged.diagnostics);
+    }
+    assert_eq!(diagnostics(&split), expected, "{src}: {:?}", split.diagnostics);
+}
+
+#[test]
+fn declared_ticks_through_std_wrappers() {
+    use crate::tests::{module, pkg};
+    let mut table = crate::std_modules().to_vec();
+    table.push(crate::StdModule { segments: &["trial"], file: "trial.onsa", text: flow_tests::FLOWS });
+    let std = Arc::new(Package::std(parsed_modules(&table)));
+    let base = Mutex::new(Base::new(std.clone()));
+    let one = "flow w(x: F32 at sample) -> F32 at sample { g~(x) }";
+    let two = format!("{one}\nflow v(x: F32 at sample) -> F32 at sample {{ w~(x) }}");
+    let init = "flow w(x: F32 at sample) -> F32 at sample { g~(sample_rate()) + x }";
+    let block = "flow w(p: F32 at block) -> F32 at sample { g~(p) }";
+    let down = "flow w(p: F32 at block) -> F32 at sample { g~(p).down~(2) at sample }";
+    let over = "flow w(p: F32 at block) -> F32 at sample { g~(p).down~(4096) at sample }";
+    let guarded = "flow w(x: F32 at sample) -> F32 at sample { g~(x).when~(x > 0.0) }";
+    let past = Some("down~(4096)");
+    for (name, wrapper, call, n, error) in [
+        ("g", one, "w", 4096, past),
+        ("g", &two, "v", 4096, past),
+        ("wg", "", "wg", 4096, past),
+        ("g", init, "w", 4096, past),
+        ("g", block, "w", 4096, past),
+        ("g", down, "w", 2048, Some("down~(2048)")),
+        // The inner clock already exceeds U32. Only its own boundary reports it.
+        ("g", over, "w", 2, past),
+        ("g", one, "w", 2048, None),
+        ("mid", &one.replace("g~", "mid~"), "w", 4096, None),
+        ("g", guarded, "w", 4096, None),
+    ] {
+        let src = format!(
+            "use std.trial.{{{name}}}
+
+{wrapper}
+
+pub flow f(k: F32 at block) -> F32 at sample {{
+  let y = {call}~(k).down~({n})
+  y at sample
+}}
+"
+        );
+        // Keep the same offsets in main on both sides.
+        let merged =
+            crate::tests::analyze(&pkg(&[("main", &src.replace("std.", "lib.")), ("lib.trial", flow_tests::FLOWS)]));
+        let split = analyze_on(&Package::new("t", vec![module(&src)], vec![std.clone()]), &base);
+        assert!(split.continues());
+        check_wrapper(&src, merged, split, error);
+    }
+}
+
+#[test]
+fn e0808_via_wrapper() {
+    use crate::tests::{pkg, pkg_at};
+    let a = flow_tests::FLOWS;
+    let b = "use a.m.{g}\n\npub flow w(x: F32 at sample) -> F32 at sample { g~(x) }\n";
+    let t = "use b.m.{w}\n\npub flow f(k: F32 at block) -> F32 at sample {
+  let y = w~(k).down~(4096)
+  y at sample
+}\n";
+    let merged = crate::tests::analyze(&pkg(&[("main", t), ("b.m", b), ("a.m", a)]));
+    let a = Arc::new(pkg_at("a", 10, &[("m", a)], vec![std_package()]));
+    let b = Arc::new(pkg_at("b", 20, &[("m", b)], vec![std_package(), a]));
+    let split = analyze(&pkg_at("t", 0, &[("main", t)], vec![std_package(), b]));
+    check_wrapper(t, merged, split, Some("down~(4096)"));
 }

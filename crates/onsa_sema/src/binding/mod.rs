@@ -27,7 +27,7 @@ use crate::names::body::{BindingKind, BodyNames, Origin};
 use crate::sources::{Cx, Open, What, bare, leaves};
 use crate::tails::Tail;
 use crate::ty::TyId;
-use crate::{Analysis, DefId, Package, module_of_def};
+use crate::{Analysis, Package, module_of_def};
 
 mod literal;
 pub(crate) use literal::{aggregate, unit_variant};
@@ -130,8 +130,7 @@ pub(crate) fn row(kind: BindingKind, head: Option<&HeadRow>) -> Bind {
 
 /// Settle the bindings of every body the modes stage reads.
 pub(crate) fn settle_all(pkg: &Package, a: &mut Analysis) {
-    let ids: Vec<DefId> = a.bodies.new_keys().collect();
-    for id in ids {
+    for id in a.new_defs() {
         if !a.body_checked(id, Stage::Modes) {
             continue;
         }
