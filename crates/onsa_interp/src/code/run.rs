@@ -132,12 +132,24 @@ impl<'i, 'm> Run<'i, 'm> {
         place(self.stack.pop().unwrap())
     }
 
+    fn rendered(&self, flow: usize) -> R<()> {
+        let f = self.it.m.fn_(self.it.m.flows[flow].fns.render.unwrap());
+        let Some(A::Val(out)) = self.stack.last() else { unreachable!() };
+        let r = crate::Rendered { flow, out, params: &f.params, frame: &self.frame };
+        if let Err(msg) = self.it.observer.unwrap()(r) {
+            // Unwinding records the call of `render`, the innermost of `calls`.
+            return crate::panic(f.span, msg);
+        }
+        Ok(())
+    }
+
     fn dispatch(&mut self) -> R<Value> {
         loop {
             let op = &self.code[self.pc];
             self.pc += 1;
             match *op {
                 Op::End if self.calls.is_empty() => return Ok(self.pop()),
+                Op::Rendered(flow) => self.rendered(flow)?,
                 Op::End | Op::Return => return Err(Signal::Return(self.pop())),
                 Op::Leave => return Err(Signal::Leave(self.pop())),
                 Op::JumpLoop(cont, n) => return Err(if cont { Signal::Continue(n) } else { Signal::Break(n) }),

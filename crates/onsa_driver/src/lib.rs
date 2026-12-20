@@ -6,6 +6,7 @@
 //! diagnostic, whatever the command. The diagnostics a command reports are
 //! reduced in one place, [`reduce`] (S-59).
 
+pub mod backends;
 pub mod build;
 mod file_commands;
 pub mod graph;

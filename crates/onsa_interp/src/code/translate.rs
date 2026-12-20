@@ -29,7 +29,13 @@ impl<'m> Interp<'m> {
             for l in &f.locals {
                 self.check_depth(l.ty, 0, f.span);
             }
-            self.translate(WBlock(b, true))
+            let mut code = self.translate(WBlock(b, true));
+            if self.observer.is_some()
+                && let Some(i) = self.m.flows.iter().position(|fl| fl.fns.render == Some(g))
+            {
+                code.insert(code.len() - 1, Op::Rendered(i));
+            }
+            code
         })
     }
     pub(crate) fn execute_expr(&self, e: &'m Expr) -> R<Value> {
@@ -420,3 +426,6 @@ impl<'m> Translation<'_, 'm> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

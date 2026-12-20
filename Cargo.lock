@@ -252,6 +252,7 @@ version = "0.1.0"
 dependencies = [
  "onsa_core",
  "onsa_diag",
+ "onsa_sema",
  "onsa_syntax",
  "onsa_workspace_hack",
 ]

@@ -31,6 +31,32 @@ pub(super) struct Frame {
     pub(super) parted: Vec<bool>,
 }
 
+impl crate::Rendered<'_> {
+    pub fn args(&self) -> impl Iterator<Item = (CTy, std::cell::Ref<'_, Value>)> {
+        self.params.iter().map(|p| {
+            let v = match self.frame.locals[p.local.0 as usize].as_ref().unwrap() {
+                Loc::Slot(s) => s.borrow(),
+                // Only aggregates are borrowed by address (§11.6).
+                Loc::Alias(r) => std::cell::Ref::map(r.root.borrow(), |v| {
+                    let Some(Leaf::Val(x)) = Interp::walk(v, &r.projs) else { unreachable!() };
+                    x
+                }),
+            };
+            (p.ty, v)
+        })
+    }
+}
+
+impl SpanRef {
+    /// Borrow the backing array, including for a view into an aggregate.
+    pub fn array(&self) -> std::cell::Ref<'_, ArrayData> {
+        std::cell::Ref::map(self.root.borrow(), |v| {
+            let Some(Leaf::Val(Value::Array(a))) = Interp::walk(v, &self.projs) else { unreachable!() };
+            a
+        })
+    }
+}
+
 impl Frame {
     pub(super) fn new(locals: Vec<Option<Loc>>) -> Frame {
         Frame { locals, parted: Vec::new() }

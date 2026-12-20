@@ -31,6 +31,7 @@ pub(super) enum Operands {
 
 pub(super) enum Op<'m> {
     End,
+    Rendered(usize),
     Return,
     JumpLoop(bool, u32),
     Leave,

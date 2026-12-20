@@ -126,6 +126,7 @@ impl<'m> Interp<'m> {
     /// evaluation starts; [`Interp::begin_call`] is the one place a call is
     /// counted.
     pub(super) fn enter<T>(&self, f: impl FnOnce() -> R<T>) -> R<T> {
+        self.started.set(true);
         let _back = DepthBack { depth: &self.depth, saved: self.depth.replace(0), steps: &self.steps };
         f()
     }

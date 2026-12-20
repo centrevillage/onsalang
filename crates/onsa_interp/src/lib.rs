@@ -202,6 +202,16 @@ pub const MAX_CALL_DEPTH: u32 = 128;
 // S-1353: bound recursive value copies and drops on a 1 MiB stack.
 pub const VALUE_DEPTH_LIMIT: u32 = 1024;
 
+/// The live frame and result just before a successful return from `render`.
+pub struct Rendered<'a> {
+    pub flow: usize,
+    pub out: &'a Value,
+    params: &'a [onsa_core::Param],
+    frame: &'a place::Frame,
+}
+
+type Observer<'m> = dyn Fn(Rendered) -> Result<(), String> + 'm;
+
 pub struct Interp<'m> {
     pub m: &'m Module,
     fp: Cell<FpMode>,
@@ -209,6 +219,8 @@ pub struct Interp<'m> {
     /// The kinds of the types of `m` ([`Interp::kind`]).
     kinds: &'m [TyKind],
     code: Vec<std::cell::OnceCell<Vec<code::Op<'m>>>>,
+    observer: Option<&'m Observer<'m>>,
+    started: Cell<bool>,
     consts: Vec<RefCell<ConstState>>,
     /// Of each type of `m`, whether it is of the state of a flow
     /// ([`value::state_types`]).
@@ -245,12 +257,22 @@ impl<'m> Interp<'m> {
             rng: Cell::new(random::Rng(0)),
             kinds: m.tys.kinds(),
             code: m.fns.iter().map(|_| std::cell::OnceCell::new()).collect(),
+            observer: None,
+            started: Cell::new(false),
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
             states: value::state_types(m),
             depth: Cell::new(0),
             bufs: Cell::new(0),
             steps: Cell::new(None),
         }
+    }
+
+    /// Register before the first evaluation, since instructions are cached.
+    /// An error becomes a panic of `render`: its call is the innermost of
+    /// `Panic::calls`.
+    pub fn on_render(&mut self, f: &'m Observer<'m>) {
+        assert!(!self.started.get(), "on_render after evaluation started");
+        self.observer = Some(f);
     }
 
     /// Start a test's stream of random values (§11.8).
