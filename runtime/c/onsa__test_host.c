@@ -13,10 +13,13 @@ void onsa__test_read(void* p, size_t size, size_t n) {
   if (fread(p, size, n, stdin) != n) _Exit(4);
 }
 void onsa__test_write(const void* p, size_t size, size_t n) {
-  if (fwrite(p, size, n, stdout) != n) _Exit(4);
+  /* A reply has variable length (events, enum arms). End its chunks with zero. */
+  uint64_t bytes = (uint64_t)size * n;
+  if (bytes && (fwrite(&bytes, 8, 1, stdout) != 1 || fwrite(p, size, n, stdout) != n)) _Exit(4);
 }
 static void flush(void) {
-  if (fflush(stdout) || ferror(stdout)) _Exit(4);
+  uint64_t end = 0;
+  if (fwrite(&end, 8, 1, stdout) != 1 || fflush(stdout) || ferror(stdout)) _Exit(4);
 }
 void onsa__test_panic(const char* msg, const char* file, uint32_t line) {
   uint32_t one = 1, n = (uint32_t)strlen(msg), m = (uint32_t)strlen(file);

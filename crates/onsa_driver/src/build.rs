@@ -179,7 +179,6 @@ fn build_stages(
             return Err(diagnostics(LowerError::reported(ds)));
         }
     };
-    let sources = loaded.sources.clone();
     let emit_opts = EmitOptions {
         package: loaded.name.clone(),
         prefix: prefix.map(str::to_owned),
@@ -187,10 +186,7 @@ fn build_stages(
         test_soft: false,
         panic_messages: settings.panic_messages,
         hot_section: settings.hot_section.clone(),
-        locate: Some(Box::new(move |span: onsa_diag::Span| {
-            let f = sources.file(span.file);
-            (f.name().to_string(), f.line_col(span.start).line)
-        })),
+        locate: Some(locator(&loaded.sources)),
         cflags: settings.platform.cflags.clone(),
     };
     let plan = onsa_core::export::plan(&module, settings.panic, names);
@@ -208,6 +204,34 @@ pub(crate) fn after_sources(manifest: Option<&Manifest>, analyzed: &Analyzed) ->
     };
     let all = manifest.into_iter().flat_map(|m| &m.after_sources);
     all.filter(|(when, _)| holds(when)).map(|(_, d)| d.clone()).collect()
+}
+
+pub(crate) enum CcError {
+    Start(String),
+    Rejected(InternalError),
+}
+
+pub(crate) fn cc(cmd: &mut Command, hot_section: bool) -> Result<(), CcError> {
+    let cc = cmd.output().map_err(|e| CcError::Start(format!("cannot run cc: {e}")))?;
+    if cc.status.success() {
+        return Ok(());
+    }
+    Err(CcError::Rejected(InternalError::generated_c(
+        format!(
+            "the C compiler rejected the generated C (`cc` exited with {}):\n{}",
+            cc.status,
+            String::from_utf8_lossy(&cc.stderr).trim_end()
+        ),
+        hot_section,
+    )))
+}
+
+pub(crate) fn locator(sources: &SourceMap) -> onsa_backend_c::Locator {
+    let sources = sources.clone();
+    Box::new(move |span| {
+        let f = sources.file(span.file);
+        (f.name().to_string(), f.line_col(span.start).line)
+    })
 }
 
 /// Build the package at `path` for `target`: a package directory or its
@@ -263,30 +287,18 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         let source_name = CUnit::source_name(prefix, &loaded.name);
         let obj = format!("{stem}.o");
         let lib = format!("lib{stem}.a");
-        let cc = Command::new("cc")
-            .args(&settings.platform.cflags)
+        let mut cmd = Command::new("cc");
+        cmd.args(&settings.platform.cflags)
             .arg("-c")
             .arg(out_dir.join(&source_name))
             .arg("-I")
             .arg(&out_dir)
             .arg("-o")
-            .arg(out_dir.join(&obj))
-            .output()
-            .map_err(|e| BuildError::Usage(format!("cannot run cc: {e}")))?;
-        if !cc.status.success() {
-            // The C is the compiler's output: rejecting it is a bug of the compiler.
-            return Err(BuildError::Internal {
-                sources: loaded.sources,
-                error: Box::new(InternalError::generated_c(
-                    format!(
-                        "the C compiler rejected the generated C (`cc` exited with {}):\n{}",
-                        cc.status,
-                        String::from_utf8_lossy(&cc.stderr).trim_end()
-                    ),
-                    settings.hot_section.is_some(),
-                )),
-            });
-        }
+            .arg(out_dir.join(&obj));
+        cc(&mut cmd, settings.hot_section.is_some()).map_err(|e| match e {
+            CcError::Start(msg) => BuildError::Usage(msg),
+            CcError::Rejected(error) => BuildError::Internal { sources: loaded.sources, error: Box::new(error) },
+        })?;
         let ar = Command::new("ar")
             .arg("rcs")
             .arg(out_dir.join(&lib))

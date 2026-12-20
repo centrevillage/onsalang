@@ -508,7 +508,12 @@ test "calls" {
             child.stdin.take().unwrap().write_all(input).unwrap();
             let output = child.wait_with_output().unwrap();
             assert_eq!(output.status.code(), Some(code), "{:?}", output.stdout);
-            output.stdout
+            let mut input = output.stdout.as_slice();
+            let mut replies = vec![];
+            while !input.is_empty() {
+                replies.extend(crate::backends::c::reply(&mut input).unwrap());
+            }
+            replies
         };
         // Snapshot the bytes while the interpreter still owns the Bufs. Close
         // stdin before checking replies so a short reply cannot hang the test.

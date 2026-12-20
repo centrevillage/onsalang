@@ -22,6 +22,7 @@ pub(super) fn run_tests(
     let report = match onsa_driver::run_tests(sources, module, &onsa_driver::TestOptions::default()) {
         Ok(onsa_driver::TestRun::Ran(r)) => r,
         // Without `--filter` every test is selected.
+        Ok(onsa_driver::TestRun::CannotRunCc(_)) => unreachable!("C comparison disabled"),
         Ok(onsa_driver::TestRun::NoMatch) => {
             run.problems.push(Problem::Failed("`onsa test` without `--filter` selected no test".into()));
             return;

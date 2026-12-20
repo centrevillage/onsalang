@@ -20,18 +20,26 @@ use std::{
 const PLAN: ExportPlan =
     ExportPlan { export_prefix: None, panic: PanicMode::Trap, alloc: false, flows: vec![], fns: vec![] };
 
-/// Emit the selected renderable flows (distinct indices in `m.flows`).
-/// Link the source with [`HOST`], defining `ONSA_PANIC_HANDLER=onsa__test_panic`.
-pub fn emit(m: &Module, flows: &[usize], opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
-    unit::check_form(m);
-    let roots: Vec<_> = flows
+fn roots(m: &Module, flows: &[usize]) -> Vec<onsa_core::FnId> {
+    flows
         .iter()
         .flat_map(|&i| {
             let f = &m.flows[i].fns;
             [f.init, f.process.unwrap()]
         })
-        .collect();
-    unit::emit_roots(m, &PLAN, opts, &roots, |cx, _, _| {
+        .collect()
+}
+
+pub fn unsupported(m: &Module, flows: &[usize]) -> Vec<Diagnostic> {
+    use crate::prims;
+    prims::check(m, &roots(m, flows), prims::supports, prims::unsupported_type)
+}
+
+/// Emit the selected renderable flows (distinct indices in `m.flows`).
+/// Link the source with [`HOST`], defining `ONSA_PANIC_HANDLER=onsa__test_panic`.
+pub fn emit(m: &Module, flows: &[usize], opts: &EmitOptions) -> Result<CUnit, Vec<Diagnostic>> {
+    unit::check_form(m);
+    unit::emit_roots(m, &PLAN, opts, &roots(m, flows), |cx, _, _| {
         let mut io = Codecs::default();
         let mut entry = String::from("void onsa__test_render(uint32_t flow) {\n  switch (flow) {\n");
         for &i in flows {

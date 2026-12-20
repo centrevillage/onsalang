@@ -14,6 +14,8 @@
 use onsa_diag::{Diagnostic, SourceMap, Span};
 use serde::Serialize;
 
+use crate::backends::{self, Comparison, Difference};
+use crate::build::CcError;
 use crate::{InternalError, debug_contract, fill_found, guard_on_stack, reduce};
 
 /// Options of `onsa test`.
@@ -28,6 +30,9 @@ pub struct TestOptions {
     pub module: Option<String>,
     /// The selected target's floating-point environment, strict by default (§18.2).
     pub fp: onsa_interp::FpMode,
+    pub compare_c: bool,
+    #[cfg(test)]
+    pub(crate) edit_c: Option<fn(&std::path::Path, bool, &mut String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +72,7 @@ pub struct TestFailure {
     pub shown: Option<[String; 2]>,
     /// The value under test when a property failed (§18.1).
     pub input: Option<String>,
+    pub backend: Option<Difference>,
 }
 
 impl TestFailure {
@@ -105,6 +111,8 @@ impl TestOutcome {
 #[derive(Debug, Clone, Default)]
 pub struct TestReport {
     pub tests: Vec<TestOutcome>,
+    pub compared: Option<usize>,
+    pub stats: std::collections::BTreeMap<String, backends::wire::Stats>,
 }
 
 impl TestReport {
@@ -242,6 +250,7 @@ pub enum TestRun {
     Ran(TestReport),
     /// `--filter` selected no test: a usage error, exit code 2 (§18.2).
     NoMatch,
+    CannotRunCc(String),
     /// The selected tests reach forms the interpreter of this version cannot
     /// run: E0200 for each (spec §15.2, §18.1, S-224, S-242), and no test ran.
     Unsupported(Vec<Diagnostic>),
@@ -271,25 +280,35 @@ pub fn run_tests(
     guard_on_stack(|| {
         let selected = select(module, opts.filter.as_deref());
         if selected.is_empty() && opts.filter.as_deref().is_some_and(|f| !f.is_empty()) {
-            return TestRun::NoMatch;
+            return Ok(TestRun::NoMatch);
         }
         let selected: Vec<_> = match opts.module.as_deref() {
             Some(m) => selected.into_iter().filter(|(_, mark)| mark.module == m).collect(),
             None => selected,
         };
         let roots: Vec<onsa_core::FnId> = selected.iter().map(|&(id, _)| id).collect();
-        let unsupported = onsa_interp::unsupported(module, &roots);
-        if unsupported.is_empty() {
-            return TestRun::Ran(run_selected(module, &selected, opts));
+        let mut diagnostics: Vec<_> =
+            onsa_interp::unsupported(module, &roots).iter().map(onsa_interp::Unsupported::diagnostic).collect();
+        let flows = if opts.compare_c { backends::flows(module, &roots) } else { vec![] };
+        if !flows.is_empty() {
+            diagnostics.extend(onsa_backend_c::test_unit::unsupported(module, &flows));
+        }
+        if diagnostics.is_empty() {
+            let cmp = match Comparison::build(sources, module, opts, &flows) {
+                Ok(cmp) => cmp,
+                Err(CcError::Start(msg)) => return Ok(TestRun::CannotRunCc(msg)),
+                Err(CcError::Rejected(e)) => return Err(e),
+            };
+            return Ok(TestRun::Ran(run_selected(module, &selected, opts, cmp)));
         }
         // A use that several tests, or several instances of a generic
         // function, reach is one E0200: the same position, code and message
         // are reported once (§18.1, S-309).
-        let mut diagnostics = reduce::exact(unsupported.iter().map(onsa_interp::Unsupported::diagnostic).collect());
+        let mut diagnostics = reduce::exact(diagnostics);
         fill_found(sources, &mut diagnostics);
         debug_contract(sources, &diagnostics, None);
-        TestRun::Unsupported(diagnostics)
-    })
+        Ok(TestRun::Unsupported(diagnostics))
+    })?
 }
 
 /// The tests of `module` whose full name text holds `filter` (all of them
@@ -319,8 +338,14 @@ fn run_selected(
     module: &onsa_core::Module,
     tests: &[(onsa_core::FnId, &onsa_core::TestMark)],
     opts: &TestOptions,
+    cmp: Comparison,
 ) -> TestReport {
-    let interp = onsa_interp::Interp::with_fp(module, opts.fp);
+    let cmp = std::cell::RefCell::new(cmp);
+    let observe = |r: onsa_interp::Rendered| cmp.borrow_mut().observe(module, r);
+    let mut interp = onsa_interp::Interp::with_fp(module, opts.fp);
+    if opts.compare_c {
+        interp.on_render(&observe);
+    }
     let mut report = TestReport::default();
     for &(id, mark) in tests {
         interp.set_seed(random_seed(mark, opts.seed));
@@ -330,7 +355,7 @@ fn run_selected(
                 no_buf_left(module.fn_(id).span, mark, interp.bufs() - made);
                 None
             }
-            Err(onsa_interp::Failure::Panic(p)) => Some(failure_of(module, id, p)),
+            Err(onsa_interp::Failure::Panic(p)) => Some(failure_of(module, id, p, cmp.borrow_mut().failure.take())),
             Err(onsa_interp::Failure::Upstream(at)) => {
                 onsa_diag::internal::bug(Some(at), "failed constant reached a test")
             }
@@ -342,6 +367,9 @@ fn run_selected(
         };
         report.tests.push(TestOutcome { module: mark.module.clone(), name: mark.name.clone(), failure });
     }
+    let cmp = cmp.into_inner();
+    report.compared = opts.compare_c.then_some(cmp.compared);
+    report.stats = cmp.stats;
     report
 }
 
@@ -360,11 +388,19 @@ fn no_buf_left(at: Span, test: &onsa_core::TestMark, left: i64) {
 /// The failure of the test `test` from the panic `p`. Its message is the
 /// panic's as it is: an `assert` lowers to the panic with the message §11.8
 /// gives it (`assert <source>`, `onsa_core` lowering, R-183).
-fn failure_of(module: &onsa_core::Module, test: onsa_core::FnId, p: onsa_interp::Panic) -> TestFailure {
-    let calls = source_calls(module, test, &p.calls);
+fn failure_of(
+    module: &onsa_core::Module,
+    test: onsa_core::FnId,
+    p: onsa_interp::Panic,
+    backend: Option<Difference>,
+) -> TestFailure {
+    let mut calls = source_calls(module, test, &p.calls);
+    // SPEC-GAP(S-1445): the call of render itself is the primary location.
+    let span = if backend.is_some() { calls.remove(0) } else { p.span };
     TestFailure {
         message: p.message,
-        span: p.span,
+        span,
+        backend,
         calls,
         origin: p.origin,
         shown: p.shown.map(|v| *v),

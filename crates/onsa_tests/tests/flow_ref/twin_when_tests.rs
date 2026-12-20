@@ -63,6 +63,7 @@ pub fn interpreted(src: &str) -> Result<Vec<(String, Option<String>)>, String> {
                 Ok(r.tests.into_iter().map(|t| (t.name.clone(), t.message().map(str::to_string))).collect())
             }
             Ok(TestRun::Unsupported(d)) => Err(onsa_diag::to_text(&loaded.sources, &d)),
+            Ok(TestRun::CannotRunCc(_)) => unreachable!("C comparison disabled"),
             Ok(TestRun::NoMatch) => Err("no test was selected".to_string()),
             Err(e) => Err(e.render(&loaded.sources)),
         }

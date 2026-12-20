@@ -86,13 +86,13 @@ pub fn write(b: &mut Vec<u8>, v: &Value) {
     }
 }
 
-fn take<'b>(b: &mut &'b [u8], n: usize) -> &'b [u8] {
+pub(super) fn take<'b>(b: &mut &'b [u8], n: usize) -> &'b [u8] {
     let (v, rest) = b.split_at(n);
     *b = rest;
     v
 }
 
-fn word(b: &mut &[u8]) -> u32 {
+pub(super) fn word(b: &mut &[u8]) -> u32 {
     u32::from_le_bytes(take(b, 4).try_into().unwrap())
 }
 
@@ -146,7 +146,7 @@ pub fn read(m: &Module, ty: CTy, b: &mut &[u8]) -> Value {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Debug)]
 pub struct Stats {
     pub max_error: f64,
     pub other: bool,
@@ -155,6 +155,13 @@ pub struct Stats {
 }
 
 impl Stats {
+    pub(super) fn add(&mut self, s: Self) {
+        self.max_error = self.max_error.max(s.max_error);
+        self.other |= s.other;
+        self.signal += s.signal;
+        self.error += s.error;
+    }
+
     pub fn db(&self) -> Option<f64> {
         // SPEC-GAP(S-1445): omit the ratio when either sum is zero or past F64.
         let db = 10. * (self.signal.log10() - self.error.log10());

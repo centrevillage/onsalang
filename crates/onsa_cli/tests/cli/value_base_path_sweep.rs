@@ -903,6 +903,7 @@ fn run_package(texts: &Texts) -> Result<(), String> {
                     if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
                 }
                 Ok(onsa_driver::TestRun::Unsupported(d)) => Err(onsa_diag::to_text(&loaded.sources, &d)),
+                Ok(onsa_driver::TestRun::CannotRunCc(_)) => unreachable!("C comparison disabled"),
                 Ok(onsa_driver::TestRun::NoMatch) => Err("no test selected".to_string()),
                 Err(e) => Err(format!("internal error: {}", e.render(&loaded.sources))),
             }

@@ -814,9 +814,10 @@ fn test(
     });
     let module = lowered(io, form, &mut loaded, Purpose::Test)?;
     let focus = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let opts = onsa_driver::TestOptions { filter, seed, module: focus, fp };
+    let opts = onsa_driver::TestOptions { filter, seed, module: focus, fp, compare_c: false };
     let report = match onsa_driver::run_tests(&loaded.sources, &module, &opts) {
         Ok(onsa_driver::TestRun::Ran(r)) => r,
+        Ok(onsa_driver::TestRun::CannotRunCc(_)) => unreachable!("C comparison disabled"),
         Ok(onsa_driver::TestRun::NoMatch) => {
             let filter = opts.filter.as_deref().unwrap_or_default();
             return Err(cannot_work(io, format!("`--filter {filter:?}` matches no test")));

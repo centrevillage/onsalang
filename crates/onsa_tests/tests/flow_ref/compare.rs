@@ -87,6 +87,7 @@ fn judge(path: &str, input: PackageInput, placed: &HashMap<String, Placed>, out:
     let opts = TestOptions { filter: Some(PREFIX.to_string()), ..Default::default() };
     let report = match run_tests(&loaded.sources, &module, &opts) {
         Ok(Ran::Ran(r)) => r,
+        Ok(Ran::CannotRunCc(_)) => unreachable!("C comparison disabled"),
         Ok(Ran::NoMatch) => return out.failures.push(format!("{path}: no printed test was selected")),
         Ok(Ran::Unsupported(d)) => {
             return out.failures.push(format!(
