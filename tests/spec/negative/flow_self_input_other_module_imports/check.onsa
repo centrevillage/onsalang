@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§15.1", "§18.1"]
+
+// W10-13 U6/t (spec §18.1: "取り込む名前" of a declaration that could not be read is used with no diagnostic; "署名に誤りのある flow で有無が分からないとき … E0302 も出さない"; §11.6: the generated
+// names are imported with `use`): the flows of dsp.onsa have `self` among their inputs (E0002 there, one per flow). Another module imports their generated items with `use` (`State`, `Config`, and
+// `process_inplace`, whose presence is not known for such a flow, so there is no E0302) and uses them with no diagnostic. The contrast is the same use of `plain`, whose real error (E0412) is reported.
+// The calls that have a diagnostic of their own today are in flow_self_input_other_module/.
+
+use dsp.self_first
+use dsp.self_first.{State, process_inplace}
+use dsp.self_cfg
+use dsp.self_cfg.{Config}
+use dsp.plain
+
+test "an imported process_inplace of a flow with self" {
+  let _ = process_inplace
+}
+
+test "the Config and init of an imported flow with self" {
+  let _ = self_cfg.init(Config { n: 1 }, 8.0)
+  let _ = self_cfg.init(self_cfg.Config { n: 1 }, 8.0)
+}
+
+fn reset_it(inout s: State) {
+  self_first.reset(inout s)
+}
+
+test "render of the contrast with a third argument" {
+  let _ = plain.render([0.0], [0.0], 8.0)   //~ E0412
+}
+
+test "init of the contrast with a Config it has not" {
+  let _ = plain.init(8.0, 8.0)   //~ E0412
+}
+
+test "render of the contrast with no argument" {
+  let _ = plain.render()   //~ E0412
+}

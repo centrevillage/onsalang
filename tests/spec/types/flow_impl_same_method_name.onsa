@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.6", "§6.2", "§6.3"]
+
+// The types that two flows generate have the same last name (`State`, `Params`), and each is a type of its own (§11.6): a method of
+// the same name on each is another function (§6.2). R-628: the two had one name in the Core, which the verifier rejected (V-33).
+
+pub flow one(x: F32 at sample, g: F32 at block) -> F32 at sample { prev~(x) * g }
+pub flow two(x: F32 at sample, g: F32 at block) -> F32 at sample { prev~(x) + g }
+
+impl one.State {
+  pub fn number(self) -> I32 { 1 }
+}
+
+impl two.State {
+  pub fn number(self) -> I32 { 2 }
+}
+
+impl one.Params {
+  pub fn twice(self) -> F32 { self.g * 2.0 }
+}
+
+impl two.Params {
+  pub fn twice(self) -> F32 { self.g * 2.0 + 1.0 }
+}
+
+test "each state and each params has its own method" {
+  let s = one.init(8.0)
+  let t = two.init(8.0)
+  assert s.number() == 1
+  assert t.number() == 2
+  assert one.Params { g: 3.0 }.twice() == 6.0
+  assert two.Params { g: 3.0 }.twice() == 7.0
+}

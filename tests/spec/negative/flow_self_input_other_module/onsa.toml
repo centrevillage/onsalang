@@ -1,0 +1,3 @@
+[package]
+name = "flow_self_input_other_module"
+edition = "2026"

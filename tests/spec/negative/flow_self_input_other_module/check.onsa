@@ -1,0 +1,28 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§15.1", "§18.1"]
+
+// W10-13 U6/t (spec §18.1: "読めなかった部分 … は誤りの型として扱い、それを使う側には診断を出さない"; S-1205: a flow with a port in error does not decide which functions it has): the flows of dsp.onsa
+// have `self` among their inputs (E0002 there, one per flow). Another module imports their names with `use` and calls the generated functions through them with no diagnostic, whatever arguments the
+// calls have. Today each of these calls has a diagnostic of its own (E0412 or E0401, as if the flows had the inputs without `self`). The imports and the uses with no diagnostic today are in
+// flow_self_input_other_module_imports/.
+
+use dsp.self_first
+use dsp.self_last
+use dsp.self_event
+
+test "render of an imported flow with self, with the inputs as written" {
+  let _ = self_first.render([0.0], [0.0], 8.0)
+}
+
+test "render of an imported flow with self in the last place" {
+  let _ = self_last.render([0.0], 8.0)
+}
+
+test "the creator of an event of an imported flow with self" {
+  let _ = self_event.Event.m(0, 1.0)
+}
+
+fn process_it(inout s: self_first.State, a: Span[F32], b: Span[F32], inout o: Span[F32]) {
+  self_first.process(inout s, a, b, inout o)
+}

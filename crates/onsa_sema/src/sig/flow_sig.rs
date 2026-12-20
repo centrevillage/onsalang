@@ -24,14 +24,10 @@ impl<'p> Sema<'p> {
     // ------------------------------------------------------------ flows
 
     /// The types and rates of the inputs and the output of the flow `id`;
-    /// `None` of a heading a syntax error cut.
+    /// `None` of a failed heading.
     pub(super) fn lower_flow(&mut self, cx: Cx<'p>, id: DefId, f: &onsa_syntax::ast::FlowDecl) -> Option<FlowHeading> {
-        // A heading a syntax error cut (S-59): its users see an error.
-        if self.a.heading_failed(id) {
-            let error = self.a.types.error();
-            if let DefKind::Flow(fd) = &mut self.a.defs[id.0 as usize].kind {
-                fd.out = error;
-            }
+        // Only a heading cut by the syntax stage (S-59) is skipped whole.
+        if self.a.def(id).item.is_some_and(|i| cx.ast.item(i).failed == Some(Failed::Heading)) {
             return None;
         }
         // The inputs are values the whole heading sees (§5.1, S-741).
@@ -49,10 +45,8 @@ impl<'p> Sema<'p> {
                     self.report(id, d.with_found("_").with_rule(UNNAMED_INPUT_RULE));
                     ("_".into(), *s)
                 }
-                ParamName::SelfParam(s) => {
-                    self.report(id, Diagnostic::new(Stage::Names, Code::E0002, *s, "a flow has no `self`"));
-                    continue;
-                }
+                // collect_named already failed the heading and reported E0002.
+                ParamName::SelfParam(_) => return None,
             };
             if p.mode != Mode::Borrow {
                 self.report(

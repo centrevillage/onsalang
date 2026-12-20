@@ -267,6 +267,16 @@ impl<'p> Sema<'p> {
         };
         let d = self.add_def(at.def(name.name.clone(), name.span, kind));
         if let Some(f) = flow {
+            // SPEC-GAP(S-1430): with `self` the inputs are unknown, even for
+            // the arity of a call. Report it before considering its mode;
+            // lower_flow still checks the inputs before it for an earlier error.
+            for p in &f.params {
+                if let ParamName::SelfParam(s) = p.name {
+                    self.a.failed.insert(d, Failed::Heading);
+                    self.report(d, Diagnostic::new(Stage::Names, Code::E0002, s, "a flow has no `self`"));
+                    break;
+                }
+            }
             let clocks = f.params.iter().map(|p| p.clock.as_ref().and_then(|c| crate::clock::resolve_at(c).ok()));
             self.generated_defs(d, &f.params, &clocks.collect::<Vec<_>>());
         }

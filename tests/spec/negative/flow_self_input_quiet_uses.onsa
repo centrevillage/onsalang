@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// spec = ["§11.2", "§11.6", "§18.1"]
+
+// W10-13 U6/t (spec §18.1: "読めなかった部分 … は誤りの型として扱い、それを使う側には診断を出さない"; S-1205 as the tests of the flows with a port in error: a flow with a port in error does not decide which
+// functions it has): the uses of the generated functions of a flow that has `self` among its inputs (E0002 in its heading, one per flow) give no diagnostic, whatever arguments they have. Today each use of
+// these has a diagnostic of its own (E0412 or E0401, as if the flow had the inputs without `self`); the same uses with no diagnostic today are in flow_self_input_heading.onsa. `self` is always `at sample`.
+
+flow self_first(self: F32 at sample, m: F32 at sample) -> F32 at sample { 0.0 }   //~ E0002
+flow self_cfg(self: F32 at sample, n: U32 at init) -> F32 at sample { 0.0 }   //~ E0002
+flow self_par(self: F32 at sample, g: F32 at block) -> F32 at sample { 0.0 }   //~ E0002
+flow self_event(self: F32 at sample, m: F32 at event) -> F32 at sample { 0.0 }   //~ E0002
+
+test "render with the inputs as written" {
+  let _ = self_first.render([0.0], [0.0], 8.0)
+}
+
+test "render with the number of the inputs the flow would have without self" {
+  let _ = self_first.render([0.0], 8.0)
+}
+
+test "render with a Config" {
+  let _ = self_cfg.render(self_cfg.Config { n: 1 }, [0.0], 8.0)
+}
+
+test "render with a Params" {
+  let _ = self_par.render(self_par.Params { g: 0.5 }, [0.0], 8.0)
+}
+
+test "the creator of an event" {
+  let _ = self_event.Event.m(0, 1.0)
+}
+
+fn process_with_two_inputs(inout s: self_first.State, a: Span[F32], b: Span[F32], inout o: Span[F32]) {
+  self_first.process(inout s, a, b, inout o)
+}
+
+fn process_with_one_input(inout s: self_first.State, a: Span[F32], inout o: Span[F32]) {
+  self_first.process(inout s, a, inout o)
+}

@@ -438,12 +438,13 @@ impl Analysis {
         fields.iter().enumerate().find(|(_, f)| f.name == name)
     }
 
-    /// The name of `owner` in the path of its member: the type of an `impl`.
+    /// The name of `owner` in the path of its member: the type of an `impl`,
+    /// with its flow if a flow generates it (`voice.State`).
     pub fn owner_name(&self, owner: DefId) -> String {
         let def = self.def(owner);
         let DefKind::Impl(i) = &def.kind else { return def.name.clone() };
         if let Ty::Named(d, _) = self.types.get(i.self_ty) {
-            return self.def(*d).name.clone();
+            return self.shown_name(*d);
         }
         // `[T; N]`, `Span[T]` of std (§5.3): by the names of the parameters.
         self.display_under(i.self_ty, &i.generics)

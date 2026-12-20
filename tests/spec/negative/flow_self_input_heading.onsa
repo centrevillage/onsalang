@@ -1,0 +1,80 @@
+// onsa.toml
+// [test]
+// spec = ["§2.2", "§11.2", "§11.6", "§18.1"]
+
+// W10-13 U6/t (spec §2.2: `self` is a keyword and a name is not one; §11.2: "入力は `(名前: 値型 at クロック, ...)`"; §18.1: "読めなかった部分（引数の型、フィールドなど）は誤りの型として扱い、
+// それを使う側には診断を出さない", "署名に誤りのある flow で有無が分からないとき … E0302 も出さない"): a flow that has `self` among its inputs is in error in its heading, and that error (E0002) is the
+// only one of the flow. Here are the headings (`self` in each place, alone, bare, with every kind of port, and before another error of the same heading, so that the one error is the first by position under
+// any order of the stages), the uses that give no diagnostic already, and the contrasts: the same uses of a flow with a good heading, whose real errors (E0412, the number of the arguments, §11.6) are still
+// reported, and a line of another unit. The uses that give a diagnostic of their own today are in flow_self_input_quiet_uses.onsa. The calls `v~(…)` are not in this case or there (the number of
+// the inputs of a call is not set by the text). `self` is always `at sample` in the inputs.
+
+// ---------------------------------------------------------------- the headings
+
+flow self_first(self: F32 at sample, m: F32 at sample) -> F32 at sample { 0.0 }                                                 //~ E0002
+flow self_middle(a: F32 at sample, self: F32 at sample, m: F32 at sample) -> F32 at sample { 0.0 }                              //~ E0002
+flow self_last(a: F32 at sample, self: F32 at sample) -> F32 at sample { 0.0 }                                                  //~ E0002
+flow self_only(self: F32 at sample) -> F32 at sample { 0.0 }                                                                    //~ E0002
+flow self_bare(self) -> F32 at sample { 0.0 }                                                                                   //~ E0002
+flow self_cfg(self: F32 at sample, n: U32 at init) -> F32 at sample { 0.0 }                                                     //~ E0002
+flow self_par(self: F32 at sample, g: F32 at block) -> F32 at sample { 0.0 }                                                    //~ E0002
+flow self_event(self: F32 at sample, m: F32 at event) -> F32 at sample { 0.0 }                                                  //~ E0002
+flow self_all(self: F32 at sample, n: U32 at init, g: F32 at block, m: F32 at event, x: F32 at sample) -> F32 at sample { 0.0 } //~ E0002
+flow self_then_unknown_clock(self: F32 at sample, m: F32 at foo) -> F32 at sample { 0.0 }                                       //~ E0002
+flow self_then_unknown_type(self: F32 at sample, m: Nope at sample) -> F32 at sample { 0.0 }                                    //~ E0002
+flow self_then_unknown_output(self: F32 at sample) -> Nope at sample { 0.0 }                                                    //~ E0002
+// SPEC-GAP(S-1430): an error of an input before `self` is the one reported.
+flow unknown_type_then_self(a: Nope at sample, self: F32 at sample) -> F32 at sample { 0.0 }                                    //~ E0302
+flow unknown_clock_then_self(a: F32 at foo, self: F32 at sample) -> F32 at sample { 0.0 }                                       //~ E0302
+flow mode_then_self(inout a: F32 at sample, self: F32 at sample) -> F32 at sample { 0.0 }                                       //~ E0806
+
+// ---------------------------------------------------------------- the uses of the generated names and functions: no diagnostic
+
+test "render of a flow whose only input is self" {
+  let _ = self_only.render(4, 8.0)
+}
+
+test "init without and with a Config" {
+  let _ = self_first.init(8.0)
+  let _ = self_cfg.init(self_cfg.Config { n: 1 }, 8.0)
+}
+
+test "the Config and the Params of a flow with every port" {
+  let _ = self_all.Config { n: 1 }
+  let _ = self_all.Params { g: 1.0 }
+}
+
+fn reset_it(inout s: self_first.State) {
+  self_first.reset(inout s)
+}
+
+fn process_in_place(inout s: self_first.State, inout a: Span[F32]) {
+  self_first.process_inplace(inout s, inout a)
+}
+
+// ---------------------------------------------------------------- the contrasts: a good heading, the same uses, the real errors stay
+
+flow plain(m: F32 at sample) -> F32 at sample { m }
+flow plain_event(m: F32 at event) -> F32 at sample { m }
+
+test "render of a good heading with a third argument" {
+  let _ = plain.render([0.0], [0.0], 8.0) //~ E0412
+}
+
+test "init of a good heading with a Config it has not" {
+  let _ = plain.init(8.0, 8.0) //~ E0412
+}
+
+test "the creator of an event with no value" {
+  let _ = plain_event.Event.m(0) //~ E0412
+}
+
+test "the same uses of a good heading with the right arguments" {
+  let _ = plain.render([0.0], 8.0)
+  let _ = plain.init(8.0)
+  let _ = plain_event.Event.m(0, 1.0)
+}
+
+fn unrelated() -> I32 {
+  true //~ E0401
+}

@@ -234,11 +234,10 @@ fn fmt_stops_at_a_ratio_that_is_a_syntax_error() {
 // ------------------------------------------------------------ the regressions of W7-09 U1/b (`rules/leader.md` 4.9)
 
 /// A diagnostic of a stage after the syntax: of a code no syntax stage reports (the E0821 of a clock outside a flow, the
-/// E0810 of an input with no clock), or the gate of the derived clocks (E0200 of this version, its message names them).
+/// E0810 of an input with no clock).
 fn later(d: &Value) -> bool {
     let code = onsa_diag::Code::parse(code_of(d)).unwrap_or_else(|| panic!("a registered code: {d}"));
     !code.stages().contains(&onsa_diag::Stage::Syntax)
-        || (code_of(d) == "E0200" && str_of(d, "message").contains("derived clock"))
 }
 
 /// The candidates of the diagnostics of `text`: for each, its title and the diagnostics of its text that are of the

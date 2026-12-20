@@ -1,0 +1,7 @@
+// The flows of check.onsa (W10-13 U6/t, spec §11.2, §18.1): each has `self` among its inputs, so each is in error in its heading (E0002, one per flow); `plain` is the contrast.
+
+pub flow self_first(self: F32 at sample, m: F32 at sample) -> F32 at sample { 0.0 }   //~ E0002
+pub flow self_last(a: F32 at sample, self: F32 at sample) -> F32 at sample { 0.0 }   //~ E0002
+pub flow self_cfg(self: F32 at sample, n: U32 at init) -> F32 at sample { 0.0 }   //~ E0002
+pub flow self_event(self: F32 at sample, m: F32 at event) -> F32 at sample { 0.0 }   //~ E0002
+pub flow plain(m: F32 at sample) -> F32 at sample { m }
