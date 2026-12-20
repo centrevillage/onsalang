@@ -455,7 +455,7 @@ UI の宣言を DSP の式の中に書く FAUST（`hslider(...)`）と違い、�
 性質の検査（property-based testing）は構文ではなくライブラリで行う。`std.test` の `check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}` は、`g` から `cases` 個の値を生成して `p` を検査し、最初の反例で panic する（値は §18.1 の `input`）。
 反例の panic は `check` の呼び出しの位置で、文面は約束しない（`p` の中の panic は、その位置で、`calls` に `check` の呼び出しが入る、§18.1）。
 生成器は次で全てである: `gen.f32(lo, hi)` と `gen.u32(lo, hi)`（`lo <= x && x <= hi` の値）、`gen.pair(g1, g2)`。`lo <= hi` でないか、`gen.f32` の端が有限でなければ、呼び出しの位置の panic である。値の分布は約束しない。
-`Random` の値の並びは、テストの完全な名前と `onsa test --seed` の値（§18.2）だけで決まり、一つのテストは始めから終わりまで一つの並びを使う。並びの作り方は約束しない（版で変わりうる）。
+`Random` の値の並びは、テストの完全な名前と `onsa test --seed` の値（§18.2）だけで決まり、一つのテストは始めから終わりまで一つの並びを使う。`onsa test --flows` の無作為の値は、flow の経路と `--seed` の値だけで同じに決まる。並びの作り方は約束しない（版で変わりうる）。
 
 ```onsa
 use std.test.{check, gen}
