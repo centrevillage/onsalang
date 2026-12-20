@@ -8,16 +8,17 @@
 // Read at the time of the run: the block runs 2 ticks at the frames 0, 2, 4, 6 with the `p` of the call, so `cnt` gives 1 2, holds 2 2, then 3 4 and 5 6. Gathered: the run reads the `p` of the 2 frames before (`false` at first): 0 0, 1 2, 2 2, 3 4.
 // `.reset_if~`: a tick with a true condition starts again and gives 1: 1 1, 2 3, 1 1, 1 1 at the time of the run and 1 2, 1 1, 2 3, 1 1 gathered.
 
+// the example of §11.10
 flow cnt() -> F32 at sample {
   let n = prev~(^n) + 1.0
   n
 }
 
-// the example of §11.10
 pub flow example(p: Bool at block, k: Bool at block) -> F32 at sample {
-  let a = cnt~().when~(k && (p at sample)).up~(2).down~(2) // 走りの時点で読む（遅れない）
-  let b = cnt~().when~((p at sample) && k).up~(2).down~(2) // 左辺の at で選ぶので、境界で集める（2 サンプル遅れる）
-  a + b * 100.0
+  let a = cnt~().when~(p at sample).up~(2).down~(2)        // 走りの時点で読む（遅れない）
+  let b = cnt~().when~(k && (p at sample)).up~(2).down~(2) // 右辺の at は数えない（遅れない）
+  let c = cnt~().when~((p at sample) && k).up~(2).down~(2) // 左辺の at で選ぶので、境界で集める（2 サンプル遅れる）
+  a + b * 100.0 + c * 10000.0
 }
 
 pub flow right_of_and(p: Bool at block, k: Bool at block) -> F32 at sample {
@@ -91,7 +92,7 @@ test "example" {
   for j in 0 ..< 4 {
     example.process(inout s, example.Params { p: ps[j], k: true }, inout o.slice(j * 2, j * 2 + 2))
   }
-  assert o == [1.0, 2.0, 102.0, 202.0, 203.0, 204.0, 305.0, 406.0]
+  assert o == [101.0, 202.0, 10202.0, 20202.0, 20303.0, 20404.0, 30505.0, 40606.0]
 }
 
 test "right_of_and" {

@@ -2,13 +2,13 @@
 @ example
 init 0 when_condition_at_order.example sr=0x41000000
 process 0 params p=true k=true frames=2
-out=[0x3f800000 0x40000000]
+out=[0x42ca0000 0x434a0000]
 process 0 params p=false k=true frames=2
-out=[0x42cc0000 0x434a0000]
+out=[0x461f6800 0x469dd400]
 process 0 params p=true k=true frames=2
-out=[0x434b0000 0x434c0000]
+out=[0x469e9e00 0x469f6800]
 process 0 params p=true k=true frames=2
-out=[0x43988000 0x43cb0000]
+out=[0x46ee5200 0x471e9e00]
 @ right_of_and
 init 0 when_condition_at_order.right_of_and sr=0x41000000
 process 0 params p=true k=true frames=2

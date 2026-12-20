@@ -521,7 +521,7 @@ fn give(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, w: &Walk, v: Expr)
         Some((place, next)) => {
             assign(&mut arm, &place, call)?;
             if let Some(n) = next {
-                // From zero, at most FlowInfo::burst events per tick, so n + 1 fits U32.
+                // From zero, one for an event of a tick: E0808 and E0409 keep their number far below 2^32.
                 assign(&mut arm, &n, super::phases::wrap_add(n.clone(), n.span))?;
             }
         }
