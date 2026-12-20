@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§6.1", "§11.8", "§15.2"]
+
+use std.array
+use std.dsp.test.assert_near
+use std.test.{check, gen}
+
+test "assert_near as a value" {
+  let f = assert_near
+  f.(1.0, 1.05, 0.1)
+}
+
+test "check as a value" {
+  let c = check::[U32]
+  c.(20, gen.u32(0, 9), fn(x: U32) -> Bool { x <= 9 })
+}
+
+test "gen.u32 as a value" {
+  let g = gen.u32
+  check(20, g.(0, 9), fn(x: U32) -> Bool { x <= 9 })
+}
+
+test "gen.pair as a value" {
+  let p = gen.pair::[U32, F32]
+  check(20, p.(gen.u32(0, 1), gen.f32(0.0, 1.0)), fn(q: (U32, F32)) -> Bool { q.0 <= 1 && q.1 <= 1.0 })
+}
+
+test "array.from_fn as a value" {
+  let b = array.from_fn::[U32, 3]
+  let xs = b.(fn(i) { i * 2 })
+  let two: U32 = 2
+  assert xs[two] == 4
+}

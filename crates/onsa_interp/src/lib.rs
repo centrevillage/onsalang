@@ -31,6 +31,7 @@ pub use homes::with_homes;
 mod numeric;
 mod place;
 mod prim;
+pub mod random;
 mod std_fns;
 pub mod value;
 
@@ -44,7 +45,7 @@ use calls::ConstState;
 pub use fp::{FpMode, Tiny};
 use place::{ArgVal, PlaceRef};
 pub use std_fns::unsupported;
-pub use value::{ArrayData, Proj, Slot, SpanRef, Value, show, show_as, slot, zero};
+pub use value::{ArrayData, Proj, Slot, SpanRef, Value, show, slot, zero};
 
 /// A panic (§9.2) or a limit of §12.5, with the position of the instruction that raised it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +60,9 @@ pub struct Panic {
     pub origin: PanicOrigin,
     /// The `Show` strings of the two values a failed `assert` compared,
     /// each cut when long (§18.1, S-1261).
-    pub shown: Option<[String; 2]>,
+    pub shown: Option<Box<[String; 2]>>,
+    /// The value under test when a property failed (§18.1).
+    pub input: Option<String>,
 }
 
 /// For test output and E0419 (S-893), the innermost position outside
@@ -179,7 +182,7 @@ fn out_of_range<T>(bounds: Bounds, span: Span, msg: String) -> R<T> {
 }
 
 fn panic_from<T>(origin: PanicOrigin, span: Span, msg: impl Into<String>) -> R<T> {
-    let p = Panic { message: msg.into(), span, calls: Vec::new(), origin, shown: None };
+    let p = Panic { message: msg.into(), span, calls: Vec::new(), origin, shown: None, input: None };
     Err(Signal::Fail(Box::new(Failure::Panic(p))))
 }
 
@@ -202,6 +205,7 @@ pub const VALUE_DEPTH_LIMIT: u32 = 1024;
 pub struct Interp<'m> {
     pub m: &'m Module,
     fp: Cell<FpMode>,
+    rng: Cell<random::Rng>,
     /// The kinds of the types of `m` ([`Interp::kind`]).
     kinds: &'m [TyKind],
     code: Vec<std::cell::OnceCell<Vec<code::Op<'m>>>>,
@@ -238,6 +242,7 @@ impl<'m> Interp<'m> {
         Interp {
             m,
             fp: Cell::new(fp),
+            rng: Cell::new(random::Rng(0)),
             kinds: m.tys.kinds(),
             code: m.fns.iter().map(|_| std::cell::OnceCell::new()).collect(),
             consts: m.consts.iter().map(|_| RefCell::new(ConstState::Unevaluated)).collect(),
@@ -246,6 +251,11 @@ impl<'m> Interp<'m> {
             bufs: Cell::new(0),
             steps: Cell::new(None),
         }
+    }
+
+    /// Start a test's stream of random values (§11.8).
+    pub fn set_seed(&self, seed: u64) {
+        self.rng.set(random::Rng(seed));
     }
 
     /// The `Buf`s made and not dropped yet, of no initializer of a `const`,

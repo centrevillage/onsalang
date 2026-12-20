@@ -1,0 +1,48 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8"]
+
+// M5-01 U1/t, S-269 (§11.8: "`gen.f32(lo, hi)` と `gen.u32(lo, hi)`（`lo <= x && x <= hi` の値）"): both generators take both
+// ends, so the values are in the closed range, a range of one point gives that point, and `hi` can be the largest
+// value of the type. The distribution is not promised, so no test asks for a value that is not in the range or that
+// every value of it appears. `Random` is given in the body of a `test` (§8.5).
+
+use std.math.is_finite
+use std.test.{check, gen}
+
+test "u32 in 0 to 9" {
+  check(300, gen.u32(0, 9), fn(x: U32) -> Bool { x <= 9 })
+}
+
+test "u32 above a lower end" {
+  check(300, gen.u32(100, 200), fn(x: U32) -> Bool { 100 <= x && x <= 200 })
+}
+
+test "f32 in minus one to one" {
+  check(300, gen.f32(-1.0, 1.0), fn(x: F32) -> Bool { -1.0 <= x && x <= 1.0 })
+}
+
+test "f32 in zero to one with both ends allowed" {
+  check(300, gen.f32(0.0, 1.0), fn(x: F32) -> Bool { 0.0 <= x && x <= 1.0 })
+}
+
+test "a range of one point u32" {
+  check(50, gen.u32(5, 5), fn(x: U32) -> Bool { x == 5 })
+}
+
+test "a range of one point f32" {
+  check(50, gen.f32(1.0, 1.0), fn(x: F32) -> Bool { x == 1.0 })
+}
+
+test "u32 up to the largest value" {
+  check(300, gen.u32(0, U32.MAX), fn(x: U32) -> Bool { x <= U32.MAX })
+}
+
+test "u32 of the largest value alone" {
+  check(50, gen.u32(U32.MAX, U32.MAX), fn(x: U32) -> Bool { x == U32.MAX })
+}
+
+test "f32 of the whole finite range is finite" {
+  check(300, gen.f32(-F32.MAX, F32.MAX), fn(x: F32) -> Bool { is_finite(x) })
+}

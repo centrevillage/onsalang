@@ -1085,7 +1085,7 @@ fn a_call_of_a_function_without_a_body_is_an_internal_error() {
 /// [`crate::prim::supports`] decides both.
 #[test]
 fn an_unimplemented_std_function_is_unsupported() {
-    let gen_ = || prim(Prim::Pending(onsa_core::prim::PendingPrim::GenF32), Types::UNIT, vec![f32_(0.0), f32_(1.0)]);
+    let bytes = || prim(Prim::BytesDefault, Types::UNIT, vec![]);
     let near = prim(Prim::AssertNear, Types::UNIT, vec![f64_(1.0), f64_(1.0), f64_(0.0)]);
     let read_g = Expr::new(Types::UNIT, sp(), ExprKind::Const(ConstId(0)));
     let call = |f: u32| Expr::new(Types::UNIT, sp(), ExprKind::Call { callee: Callee::Fn(FnId(f)), args: Vec::new() });
@@ -1111,14 +1111,14 @@ fn an_unimplemented_std_function_is_unsupported() {
     let mut m = Module {
         tys: tys(),
         fns: vec![
-            fn_("f", gen_()),
+            fn_("f", bytes()),
             fn_("g", near),
-            // Reads `G`, whose initializer uses the generator.
+            // Reads `G`, whose initializer uses Bytes.default.
             fn_("h", read_g),
             // Calls `h`.
             fn_("k", call(2)),
         ],
-        consts: vec![ConstDef::new("G".into(), Types::UNIT, sp(), onsa_core::DefId(0), ConstInit::Expr(gen_()))],
+        consts: vec![ConstDef::new("G".into(), Types::UNIT, sp(), onsa_core::DefId(0), ConstInit::Expr(bytes()))],
         ..Default::default()
     };
     m.graph = ItemGraph::of(&m);
@@ -1136,12 +1136,14 @@ fn an_unimplemented_std_function_is_unsupported() {
     assert_eq!(blocked, [ConstId(0)]);
     let all = found(&[0, 1, 2, 3]);
     assert_eq!(all.len(), 1, "{all:?}");
-    assert!(all.iter().all(|u| u.std_fn == "std.test.gen.f32"));
+    assert!(all.iter().all(|u| u.std_fn == "std.Bytes.default"));
     let d = all[0].diagnostic();
     assert_eq!(d.code, onsa_diag::Code::E0200);
-    assert!(d.message.contains("std.test.gen.f32"), "{}", d.message);
+    assert!(d.message.contains("std.Bytes.default"), "{}", d.message);
     let interp = Interp::new(&m);
-    assert!(matches!(interp.call(FnId(0), Vec::new()), Err(Failure::Unsupported(u)) if u.std_fn == "std.test.gen.f32"));
+    assert!(
+        matches!(interp.call(FnId(0), Vec::new()), Err(Failure::Unsupported(u)) if u.std_fn == "std.Bytes.default")
+    );
     assert!(matches!(interp.const_value(ConstId(0)), Err(Failure::Unsupported(_))));
     assert!(matches!(interp.call(FnId(3), Vec::new()), Err(Failure::Upstream(_))));
     assert!(interp.call(FnId(1), Vec::new()).is_ok());
@@ -1176,7 +1178,7 @@ fn show_of_floats_is_the_form_of_spec_6_3() {
         (f64::NEG_INFINITY, "-inf"),
     ];
     for &(x, want) in f64s {
-        assert_eq!(crate::show(&Value::F64(x)), want, "{x:?}");
+        assert_eq!(crate::value::show_scalar(&Value::F64(x)), want, "{x:?}");
     }
     let f32s: &[(f32, &str)] = &[
         (0.1, "0.1"),
@@ -1186,7 +1188,7 @@ fn show_of_floats_is_the_form_of_spec_6_3() {
         (-0.0, "-0.0"),
     ];
     for &(x, want) in f32s {
-        assert_eq!(crate::show(&Value::F32(x)), want, "{x:?}");
+        assert_eq!(crate::value::show_scalar(&Value::F32(x)), want, "{x:?}");
     }
 }
 
@@ -1275,7 +1277,7 @@ fn a_panic_lists_the_calls_it_went_out_of() {
 /// (§6.3).
 #[test]
 fn the_zero_of_an_enum_and_a_span_and_the_show_of_a_tuple() {
-    use crate::value::{show, show_as, zero};
+    use crate::value::{show, show_scalar, zero};
     let mut m = Module::default();
     let variants = vec![("A".into(), vec![Types::U32, Types::BOOL]), ("B".into(), vec![Types::float(FloatKind::F32)])];
     m.types.push(TypeDef { name: "E".into(), kind: TypeDefKind::Enum { variants } });
@@ -1283,11 +1285,11 @@ fn the_zero_of_an_enum_and_a_span_and_the_show_of_a_tuple() {
     let span = m.tys.intern(TyKind::Span(Types::U32));
     let pair = m.tys.intern(TyKind::Tuple(Box::new([Types::U32, Types::BOOL])));
     let Value::Enum { tag, fields } = zero(&m, e, None) else { panic!("the zero of an enum") };
-    assert_eq!((tag, fields.iter().map(show).collect::<Vec<_>>()), (0, vec!["0".to_string(), "false".into()]));
+    assert_eq!((tag, fields.iter().map(show_scalar).collect::<Vec<_>>()), (0, vec!["0".to_string(), "false".into()]));
     let Value::Span(s) = zero(&m, span, None) else { panic!("the zero of a span") };
     let Value::Array(root) = &*s.root.borrow() else { panic!("the root of a span") };
     assert_eq!((root.len(), s.start, s.len), (0, 0, 0));
-    assert_eq!(show_as(&m, pair, &Value::Tuple(vec![Value::U32(1), Value::Bool(true)])), "(1, true)");
+    assert_eq!(show(&m, pair, &Value::Tuple(vec![Value::U32(1), Value::Bool(true)])), "(1, true)");
     // The payload of a variant shows each value by its own type, in order:
     // `B(X, 3)` of `enum F { B(D, U32) }` and `enum D { X }`.
     let d = m.tys.intern(TyKind::Enum(TypeId(2)));
@@ -1296,7 +1298,7 @@ fn the_zero_of_an_enum_and_a_span_and_the_show_of_a_tuple() {
     m.types.push(TypeDef { name: "D".into(), kind: TypeDefKind::Enum { variants: vec![("X".into(), Vec::new())] } });
     let f = m.tys.intern(TyKind::Enum(TypeId(1)));
     let b = Value::Enum { tag: 0, fields: vec![Value::Enum { tag: 0, fields: Vec::new() }, Value::U32(3)] };
-    assert_eq!(show_as(&m, f, &b), "B(X, 3)");
+    assert_eq!(show(&m, f, &b), "B(X, 3)");
 }
 
 /// `var t = 0; for i in 0..<3 { t += 1; while <head> { if i == 1 { <jump> }; t += 10; break }; t += 100 }; t`,

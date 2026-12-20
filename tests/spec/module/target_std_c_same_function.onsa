@@ -24,7 +24,7 @@ use std.test.gen
 // the reports of the checks to one for each unit ("最初のエラーで検査を止める"), but the E0200 of the build
 // comes after the checks, and §18.1 gives the only reduction of it: one use that several entries or several
 // instantiations reach is one report ("位置・コード・文面が同じ E0200 は一件")  — the uses below are at different
-// positions. (The test side reports every position: test_unsupported_std.onsa, test_unsupported_std_nested.onsa.)
+// positions.
 
 // Two uses of one function on two lines.
 @export

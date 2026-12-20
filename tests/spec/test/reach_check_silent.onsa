@@ -3,12 +3,12 @@
 // mode = "check"
 // spec = ["§15.2", "§11.8"]
 
-// `onsa check` does not depend on the target, so it does not report the E0200 of a
-// `std` function that a target does not provide, even where a test reaches the use
-// (spec §15.2: "`onsa check` は変換先によらないので、これを報告しない"). `onsa test` does
-// report it here (reach_calls.onsa and the files beside it); the mode of this case is
-// `check`, so the case has no marker. The use in what the initializer of a `const` calls is not
-// of this kind: the compile-time evaluation reports it in `check` too (S-866 detail 3, reach_const.onsa).
+// `onsa check` does not depend on the target (§15.2). A test calls digit,
+// which uses a generator. Checking the package neither runs that test
+// nor requires a particular backend to provide gen.u32.
+//
+// The interpreter supports generators (§11.8). A backend that does not
+// provide them reports E0200 when a build entry reaches the use (§15.2).
 
 use std.test.gen
 

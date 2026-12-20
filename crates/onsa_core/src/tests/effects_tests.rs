@@ -6,7 +6,7 @@ use onsa_diag::{FileId, Span};
 
 use crate::effects::{Own, own, pure, repeatable, takes, unnamed};
 use crate::ir::*;
-use crate::prim::{CheckedOp, MathFn, PendingPrim, Prim};
+use crate::prim::{CheckedOp, GenOp, MathFn, Prim};
 
 fn sp() -> Span {
     Span::new(FileId(0), 0, 0)
@@ -99,7 +99,9 @@ fn each_row_of_the_table_of_own() {
         (Prim::CopyFrom, Effect),
         (Prim::BufZeroed, Effect),
         (Prim::AssertNear, Effect),
-        (Prim::Pending(PendingPrim::GenU32), Effect),
+        (Prim::Check, Effect),
+        (Prim::Gen(GenOp::U32), Panics),
+        (Prim::BytesDefault, Effect),
     ];
     for (p, want) in prims {
         assert_eq!(of(prim(p.clone(), Mode::Borrow)), want, "{p:?}");

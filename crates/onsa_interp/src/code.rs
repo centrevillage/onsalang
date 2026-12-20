@@ -96,4 +96,5 @@ pub(super) enum InvokeOp<'m> {
     Callable(Span),
     Call(Option<FnId>, usize, Span),
     Prim(&'m Expr),
+    Check(&'m Expr),
 }

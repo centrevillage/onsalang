@@ -1,0 +1,164 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§7", "§6.6", "§15.2"]
+
+// M5-01 U1/t, R-604 (§11.8: a generator of a bad range panics at its call, a call that runs; §7: a loop over an empty range
+// runs its body no time; §6.6): the opposite of what tests/spec/test/reach_calls.onsa, reach_empty_loops.onsa and
+// negative/reach_paths_not_taken.onsa held. Those cases were of the E0200 of a generator that the interpreter did not give,
+// reported at every use that the walk of the source reaches, "実行時に通るかどうかは見ない" (§15.2). The interpreter gives the
+// generators now, so a use that a run does not make is no diagnostic, and no panic: `gen.u32(9, 0)` is a panic only where the
+// run calls it. Each function below builds a generator of an empty range (`gen.u32(9, 0)`, or one whose range is empty
+// by a loop variable) in a path that the run does not take, and the test that runs it passes; the last tests run the path
+// and panic at the line of the call (PANIC marks). The `const` of a function that does not take the path is no E0419.
+
+use std.test.gen
+
+fn branch_not_taken(flag: Bool) -> U32 {
+  if flag {
+    let _ = gen.u32(9, 0)
+  }
+  0
+}
+
+fn else_not_taken(flag: Bool) -> U32 {
+  if flag {
+    0
+  } else {
+    let _ = gen.u32(9, 0)
+    1
+  }
+}
+
+fn while_not_run(go: Bool) -> U32 {
+  while go {
+    let _ = gen.u32(9, 0)
+    break
+  }
+  0
+}
+
+fn after_return(n: U32) -> U32 {
+  if n == 0 {
+    return 0
+  }
+  let _ = gen.u32(9, 0)
+  n
+}
+
+fn empty_exclusive_range(n: U32) -> U32 {
+  for i in 5 ..< 0 {
+    let _ = gen.u32(9, i)
+  }
+  n
+}
+
+fn empty_equal_ends(n: U32) -> U32 {
+  for i in 0 ..< 0 {
+    let _ = gen.u32(9, i)
+  }
+  n
+}
+
+fn empty_inclusive_range(n: U32) -> U32 {
+  for i in 3 ..= 2 {
+    let _ = gen.u32(9, i)
+  }
+  n
+}
+
+fn literal_conditions(n: U32) -> U32 {
+  if false {
+    let _ = gen.u32(9, 0)
+  }
+  while false {
+    let _ = gen.u32(9, 0)
+  }
+  n
+}
+
+fn never_called(n: U32) -> U32 {
+  let _ = gen.u32(9, 0)
+  n
+}
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+const FROM_BRANCH: U32 = branch_not_taken(false)
+
+const FROM_LOOP: U32 = empty_exclusive_range(1)
+
+const FROM_RETURN: U32 = after_return(0)
+
+test "a branch that is not taken" {
+  assert branch_not_taken(false) == 0
+}
+
+test "an else that is not taken" {
+  assert else_not_taken(true) == 0
+}
+
+test "a while that does not run" {
+  assert while_not_run(false) == 0
+}
+
+test "a call after an early return" {
+  assert after_return(0) == 0
+}
+
+test "a for over an empty range, exclusive" {
+  assert empty_exclusive_range(1) == 1
+}
+
+test "a for over a range from zero to zero" {
+  assert empty_equal_ends(1) == 1
+}
+
+test "a for over an empty inclusive range" {
+  assert empty_inclusive_range(1) == 1
+}
+
+test "a for in the body of the test" {
+  for i in 5 ..< 0 {
+    let _ = gen.u32(9, i)
+  }
+  assert true
+}
+
+test "conditions that are known not to run" {
+  assert literal_conditions(1) == 1
+}
+
+test "a function that is used as a value and never called" {
+  let h = Holder { f: never_called }
+  let _ = h
+  assert true
+}
+
+test "consts of functions that do not take the path" {
+  assert FROM_BRANCH == 0
+  assert FROM_LOOP == 1
+  assert FROM_RETURN == 0
+}
+
+test "a branch that is taken panics" {
+  let n = branch_not_taken(true)   //~ PANIC "a branch that is taken panics"
+  assert n == 0
+}
+
+test "an else that is taken panics" {
+  let n = else_not_taken(false)   //~ PANIC "an else that is taken panics"
+  assert n == 1
+}
+
+test "a call after an early return that does not return panics" {
+  let n = after_return(1)   //~ PANIC "a call after an early return that does not return panics"
+  assert n == 1
+}
+
+test "a function that is called panics" {
+  let n = never_called(1)   //~ PANIC "a function that is called panics"
+  assert n == 1
+}

@@ -91,6 +91,9 @@ pub enum Command {
         /// Run only the tests whose full name (`dsp.voice "decays"`) contains this text
         #[arg(long)]
         filter: Option<String>,
+        /// Mix this unsigned decimal integer into each test's random seed
+        #[arg(long, value_parser = parse_seed, default_value_t = 0)]
+        seed: u64,
         /// Use the named target's floating-point profile and platform (default: strict)
         #[arg(long)]
         target: Option<String>,
@@ -306,7 +309,9 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
                 dump(io, core, &paths)
             }
         }
-        Command::Test { json, filter, target, path } => test(io, json, filter, target.as_deref(), &path.paths),
+        Command::Test { json, filter, seed, target, path } => {
+            test(io, json, filter, seed, target.as_deref(), &path.paths)
+        }
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
         Command::Build { target, out, paths } => build(io, &target, out, &paths),
@@ -777,14 +782,29 @@ fn graph(io: &mut Io<'_>, svg: bool, flow: &str, paths: &[PathBuf]) -> Done {
     Ok(Outcome::Ok)
 }
 
-/// `onsa test [--target <name>] [--json] [--filter <text>] [<path>]` (§18.2): check, lower,
+fn parse_seed(s: &str) -> Result<u64, &'static str> {
+    const INVALID: &str = "expected a decimal integer in the U64 range";
+    if !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(INVALID);
+    }
+    s.parse().map_err(|_| INVALID)
+}
+
+/// `onsa test [--target <name>] [--json] [--filter <text>] [--seed <seed>] [<path>]` (§18.2): check, lower,
 /// match `--filter`, run the selected tests. The checks and the E0200 of
 /// lowering stop the run before the filter is matched; a filter that selects
 /// no test of the package is a usage error (exit 2, nothing on the standard
 /// output). A file passed inside a package selects the tests of its module
 /// (S-286); the filter is still matched on the whole package (S-311), and
 /// the diagnostics that stop the run are all those of the package.
-fn test(io: &mut Io<'_>, json: bool, filter: Option<String>, target: Option<&str>, paths: &[PathBuf]) -> Done {
+fn test(
+    io: &mut Io<'_>,
+    json: bool,
+    filter: Option<String>,
+    seed: u64,
+    target: Option<&str>,
+    paths: &[PathBuf],
+) -> Done {
     let form = if json { Form::TestJson } else { Form::Text };
     let (mut loaded, selected) = load_target(io, form, target, paths)?;
     let fp = selected.map_or_else(Default::default, |settings| {
@@ -794,7 +814,7 @@ fn test(io: &mut Io<'_>, json: bool, filter: Option<String>, target: Option<&str
     });
     let module = lowered(io, form, &mut loaded, Purpose::Test)?;
     let focus = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let opts = onsa_driver::TestOptions { filter, module: focus, fp };
+    let opts = onsa_driver::TestOptions { filter, seed, module: focus, fp };
     let report = match onsa_driver::run_tests(&loaded.sources, &module, &opts) {
         Ok(onsa_driver::TestRun::Ran(r)) => r,
         Ok(onsa_driver::TestRun::NoMatch) => {

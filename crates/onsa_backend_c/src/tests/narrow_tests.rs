@@ -135,7 +135,14 @@ fn shape(p: &Prim) -> Option<(Vec<CTy>, IntKind, bool)> {
         // `U32` or wider (`to_bits`, the lengths), or no integer.
         Prim::ToBits(_) | Prim::Len | Prim::StrLen | Prim::Math(..) | Prim::FromBits(_) | Prim::Slice => None,
         Prim::IntToFloat { .. } | Prim::FloatToFloat { .. } | Prim::IsNan(_) | Prim::IsFinite(_) => None,
-        Prim::Fill | Prim::AddFrom | Prim::CopyFrom | Prim::BufZeroed | Prim::AssertNear | Prim::Pending(_) => None,
+        Prim::Fill
+        | Prim::AddFrom
+        | Prim::CopyFrom
+        | Prim::BufZeroed
+        | Prim::AssertNear
+        | Prim::Check
+        | Prim::Gen(_)
+        | Prim::BytesDefault => None,
     }
 }
 

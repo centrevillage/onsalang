@@ -3,12 +3,12 @@
 // mode = "test"
 // spec = ["§15.2", "§18.2", "§14.2", "§11.8"]
 
-// W5-02 U3a/t, S-69 (2)(3), R-79: the entries differ between the commands (§15.2: "入口は、`onsa test` では走らせる
-// テスト（渡したファイルと `--filter` で選んだもの、§18.2）、ビルドでは export する項目など"). An item with `@export`
-// is an entry of a build, not of `onsa test`, so a `std` function that the interpreter does not provide, used in an
-// exported function that no running test reaches, is not an E0200 of `onsa test`: the tests run and pass. The
-// generators of `std.test.gen` are the helpers of §11.8 that this version's interpreter does not run. The contrast
-// is reach_calls.onsa, where a test reaches the use, and target_std_c_direct.onsa (spec/module), where a build does.
+// §15.2, §18.2: the entries of `onsa test` are the selected tests.
+// The two exports here use generators, one directly and one through a helper.
+// Neither export is called by the test, which calls only plain.
+//
+// The interpreter supports these generators (§11.8). A build for C has
+// different entries: it follows the exported functions (§14.2, §15.2).
 
 use std.test.gen
 

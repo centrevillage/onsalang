@@ -83,7 +83,7 @@ fn stops(m: &Module, f: u32, args: fn() -> Vec<Value>) -> String {
 
 /// The value of `f` of `m` called with the values `args` makes, shown.
 fn runs(m: &Module, f: u32, args: impl FnOnce() -> Vec<Value> + Send) -> String {
-    crate::show(&Interp::new(m).call(FnId(f), args()).map_err(panic_of).expect("a value"))
+    crate::show(m, m.fn_(FnId(f)).ret, &Interp::new(m).call(FnId(f), args()).map_err(panic_of).expect("a value"))
 }
 
 /// A whole local moved or dropped is gone: a read of it and a `Sure` drop

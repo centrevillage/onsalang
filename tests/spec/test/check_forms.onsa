@@ -1,0 +1,115 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§6.1", "§5.3", "§7"]
+
+// M5-01 U1/t (§11.8: "`check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}`"): the forms in which `check`, a
+// generator and a property are written. `check` is called in the body of a `test`, where `Random` is given (§8.5; a function that
+// calls it needs `Random` in its row, E0601, tests/spec/effects/random_first_neg.onsa), and everything else is a function that
+// builds a generator or a property. The property `p` is a `fn!` argument (§4.1), so a function, a function in a field
+// and an anonymous function that captures are all properties (§5.3). A count of 0 runs no case and passes. These replace
+// the forms that tests/spec/test/reach_calls.onsa, reach_fn_value.onsa and reach_shared_entries.onsa held for the E0200
+// of the generators.
+
+use std.array
+use std.test.{check, gen, Gen}
+
+pub struct Holder {
+  f: fn(U32) -> Bool,
+}
+
+pub struct Dice {
+  sides: U32,
+}
+
+impl Dice {
+  pub fn faces(self) -> Gen[U32] {
+    gen.u32(1, self.sides)
+  }
+
+  pub fn of(sides: U32) -> Gen[U32] {
+    gen.u32(1, sides)
+  }
+}
+
+fn small(x: U32) -> Bool {
+  x <= 9
+}
+
+// A generator three calls away.
+fn third(n: U32) -> Gen[U32] {
+  gen.u32(0, n)
+}
+
+fn second(n: U32) -> Gen[U32] {
+  third(n)
+}
+
+fn first(n: U32) -> Gen[U32] {
+  second(n)
+}
+
+fn same[T](move g: Gen[T]) -> Gen[T] {
+  g
+}
+
+test "a count of 0 runs no case" {
+  check(0, gen.u32(0, 9), fn(_) { false })
+}
+
+test "a closure that captures a variable" {
+  let bound: U32 = 9
+  check(100, gen.u32(0, 9), fn(x: U32) -> Bool { x <= bound })
+}
+
+test "a function of a name as the property" {
+  check(100, gen.u32(0, 9), small)
+}
+
+test "a function in a field as the property" {
+  let h = Holder { f: small }
+  check(100, gen.u32(0, 9), h.f)
+}
+
+test "a generator three calls away" {
+  check(100, first(9), fn(x: U32) -> Bool { x <= 9 })
+}
+
+test "a generator through a generic function" {
+  check(100, same(gen.u32(0, 9)), small)
+  check(100, same(gen.f32(0.0, 1.0)), fn(x: F32) -> Bool { 0.0 <= x && x <= 1.0 })
+}
+
+test "a generator of a method and of an associated function" {
+  let d = Dice { sides: 6 }
+  check(100, d.faces(), fn(x: U32) -> Bool { 1 <= x && x <= 6 })
+  check(100, Dice.of(3), fn(x: U32) -> Bool { 1 <= x && x <= 3 })
+}
+
+test "a check in a loop with a generator of each count" {
+  for i in 0 ..< 3 {
+    check(30, gen.u32(i, i + 5), fn(x: U32) -> Bool { i <= x && x <= i + 5 })
+  }
+}
+
+test "a check in a branch" {
+  let on = true
+  if on {
+    check(30, gen.u32(0, 9), small)
+  } else {
+    check(30, gen.u32(0, 9), fn(_) { false })
+  }
+}
+
+test "two checks in one test" {
+  check(30, gen.u32(0, 9), small)
+  check(30, gen.f32(-1.0, 1.0), fn(x: F32) -> Bool { -1.0 <= x && x <= 1.0 })
+}
+
+test "a generator that an anonymous function of from_fn builds" {
+  let xs: [U32; 3] = array.from_fn(fn(i) {
+    let _ = gen.u32(0, i)
+    i
+  })
+  assert xs.len() == 3
+}

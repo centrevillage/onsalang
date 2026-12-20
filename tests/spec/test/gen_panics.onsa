@@ -1,0 +1,53 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§18.1"]
+
+// M5-01 U1/t, S-269 (2) (§11.8: "`lo <= hi` でないか、`gen.f32` の端が有限でなければ、呼び出しの位置の panic である"): a generator whose
+// range is empty (`lo` above `hi`) panics at the call of `gen.u32` or `gen.f32`, and `gen.f32` panics for an end that is NaN or
+// infinite, whichever end it is. The panic is at the call that builds the generator, not at `check`: with 0 cases `check` runs
+// nothing, and the call still panics (the last test). The kind of the failure is `"panic"` (§18.1, the test of the JSON is
+// crates/onsa_cli/tests/cli/check_gen_json.rs). A range of one point, and the ends `0` and the largest value, are fine
+// (gen_ranges.onsa).
+
+use std.test.{check, gen}
+
+test "u32 with lo above hi" {
+  let _ = gen.u32(9, 0)   //~ PANIC "u32 with lo above hi"
+}
+
+test "u32 with hi below lo by one" {
+  let _ = gen.u32(10, 9)   //~ PANIC "u32 with hi below lo by one"
+}
+
+test "f32 with lo above hi" {
+  let _ = gen.f32(1.0, 0.0)   //~ PANIC "f32 with lo above hi"
+}
+
+test "f32 with a NaN lo" {
+  let _ = gen.f32(F32.NAN, 1.0)   //~ PANIC "f32 with a NaN lo"
+}
+
+test "f32 with a NaN hi" {
+  let _ = gen.f32(0.0, F32.NAN)   //~ PANIC "f32 with a NaN hi"
+}
+
+test "f32 with an infinite hi" {
+  let _ = gen.f32(0.0, F32.INFINITY)   //~ PANIC "f32 with an infinite hi"
+}
+
+test "f32 with an infinite lo" {
+  let _ = gen.f32(-F32.INFINITY, 0.0)   //~ PANIC "f32 with an infinite lo"
+}
+
+test "f32 with both ends infinite" {
+  let _ = gen.f32(-F32.INFINITY, F32.INFINITY)   //~ PANIC "f32 with both ends infinite"
+}
+
+test "a bad range inside a pair" {
+  let _ = gen.pair(gen.u32(0, 1), gen.f32(1.0, 0.0))   //~ PANIC "a bad range inside a pair" @35
+}
+
+test "no cases still builds the generator" {
+  check(0, gen.u32(9, 0), fn(x: U32) -> Bool { true })   //~ PANIC "no cases still builds the generator" @12
+}

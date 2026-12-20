@@ -337,16 +337,16 @@ fn the_members_of_a_priv_type_reach_the_module() {
 
 // ---- std ----------------------------------------------------------------------------------------------
 
-/// §11.8 (S-36): `Gen[T]` of `std.test` keeps its contents to itself (`seed` is `priv`), so the user's code
+/// §11.8 (S-36): `Gen[T]` of `std.test` keeps its contents to itself (`lo` and `hi` are `priv`), so the user's code
 /// that reads, writes, builds or matches it gets E0303, and the generators of `std.test.gen` are fine.
 #[test]
 fn the_contents_of_gen_are_not_seen_by_the_user() {
     let mut problems: Vec<String> = Vec::new();
     let ops = [
-        ("read", "fn op(g: Gen[F32]) -> U64 {\n  g.seed\n}\n", true),
-        ("write", "fn op(inout g: Gen[F32]) {\n  g.seed = 1\n}\n", true),
-        ("literal", "fn op() -> Gen[F32] {\n  Gen { seed: 7 }\n}\n", true),
-        ("pattern", "fn op(g: Gen[F32]) -> U64 {\n  match g {\n    Gen { seed: s } => s,\n  }\n}\n", true),
+        ("read", "fn op(g: Gen[F32]) -> F32 {\n  g.lo\n}\n", true),
+        ("write", "fn op(inout g: Gen[F32]) {\n  g.hi = 1.0\n}\n", true),
+        ("literal", "fn op() -> Gen[F32] {\n  Gen { lo: 0.0, hi: 1.0 }\n}\n", true),
+        ("pattern", "fn op(g: Gen[F32]) -> F32 {\n  match g {\n    Gen { lo: x, hi: _ } => x,\n  }\n}\n", true),
         ("made", "fn op() -> Gen[F32] {\n  gen.f32(0.0, 1.0)\n}\n", false),
     ];
     for (label, op, bad) in ops {

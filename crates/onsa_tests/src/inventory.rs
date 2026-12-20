@@ -165,11 +165,11 @@ mod tests {
     #[test]
     fn std_names_are_declared_names() {
         let names = std_names().unwrap();
-        for n in ["std", "math", "gen", "sqrt", "db_to_amp", "Gen", "seed", "from_fn", "assert_near"] {
+        for n in ["std", "math", "gen", "sqrt", "db_to_amp", "Gen", "lo", "from_fn", "assert_near"] {
             assert!(names.iter().any(|x| x == n), "{n} not in {names:?}");
         }
         // parameters and type parameters are not declarations of std
-        for n in ["T", "x", "lo", "cases"] {
+        for n in ["T", "x", "g1", "cases"] {
             assert!(!names.iter().any(|x| x == n), "{n} in {names:?}");
         }
         let mut sorted = names.clone();

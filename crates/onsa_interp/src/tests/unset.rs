@@ -131,7 +131,7 @@ fn stops(m: &Module) -> (Option<Span>, String) {
 
 /// The value of the first function of `m` called with `args`, shown.
 fn runs(m: &Module, args: impl FnOnce() -> Vec<Value> + Send) -> String {
-    crate::show(&Interp::new(m).call(FnId(0), args()).map_err(panic_of).expect("a value"))
+    crate::show(m, m.fn_(FnId(0)).ret, &Interp::new(m).call(FnId(0), args()).map_err(panic_of).expect("a value"))
 }
 
 const READ: &str = "a read of a place not yet written";
@@ -228,12 +228,15 @@ fn unset_opens_the_arrays() {
     let st = m.tys.intern(TyKind::Struct(TypeId(1)));
     let (sts, fas) = (m.tys.intern(TyKind::Array(st, 2)), m.tys.intern(TyKind::Array(fa, 2)));
     let states = crate::value::state_types(&m);
-    let shown = |t: CTy| crate::show(&unset(&m, &states, t));
+    let shown = |t: CTy| crate::show(&m, t, &unset(&m, &states, t));
     assert_eq!(shown(st), "<unset>");
     assert_eq!(shown(sts), "[<unset>, <unset>]");
     assert_eq!(shown(fas), "[[<unset>, <unset>], [<unset>, <unset>]]");
     assert!(matches!(unset(&m, &states, fa), Value::Array(ArrayData::Unset(2))));
-    assert_eq!(crate::show(&zero(&m, st, None)), "{ { 0 }, [F32; 2] }");
+    let v = zero(&m, st, None);
+    let Some([s, Value::Array(ArrayData::F32(xs))]) = v.struct_fields() else { panic!("zero of St") };
+    assert!(matches!(s.struct_fields(), Some([Value::U32(0)])));
+    assert_eq!(xs, &[0.0, 0.0]);
 }
 
 /// W8-07 U6f: an array of no element written is held by the number of its

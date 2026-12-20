@@ -1,8 +1,16 @@
 // onsa.toml
 // [test]
-// mode = "parse"
-// spec = ["§11.8"]
+// mode = "test"
+// spec = ["§11.8", "§17.4"]
 
+// M5-01 U1/t, S-1436 (§11.8): the example of §11.8, run. `wrap01` is the function of §17.4 (`x - floor(x)`), and the property is
+// for `x >= 0` (the title of the test and the range of the generator, `gen.f32(0.0, 1.0e6)`): for `x` of 0 or more the
+// subtraction is exact, so the result is in [0, 1). The generator takes both ends (S-269), so the range is the closed
+// range `[0.0, 1.0e6]`. The second test is the reason of the title: just below 0, `x - floor(x)` is rounded to 1.0
+// (`-1.0e-9` is less than half of the gap 2^-24 under 1.0, so `1.0 - 1.0e-9` is 1.0 in F32), and the property would fail
+// there.
+
+use std.math.floor
 use std.test.{check, gen}
 
 test "wrap01 stays in [0, 1) for x >= 0" {
@@ -10,6 +18,10 @@ test "wrap01 stays in [0, 1) for x >= 0" {
     let y = wrap01(x)
     0.0 <= y && y < 1.0
   })
+}
+
+test "wrap01 of a tiny negative number is 1.0" {
+  assert wrap01(-1.0e-9) == 1.0
 }
 
 pub rt fn wrap01(x: F32) -> F32 {

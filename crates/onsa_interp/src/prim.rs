@@ -248,8 +248,10 @@ impl<'m> Interp<'m> {
                 let [a] = args(prim, vs, span);
                 Ok(Value::Bool(float_of(a, *k, span).is_finite()))
             }
+            Prim::Check => internal(span, "expected a check instruction"),
+            Prim::Gen(op) => crate::std_fns::generator(*op, vs, span),
             Prim::AssertNear => self.assert_near(prim, vs, span),
-            Prim::Pending(_) | Prim::StrLen => self.lacking(prim, span),
+            Prim::BytesDefault | Prim::StrLen => self.lacking(prim, span),
             Prim::Len | Prim::Slice | Prim::Fill | Prim::AddFrom | Prim::CopyFrom | Prim::BufZeroed => {
                 internal(span, format!("the sequence primitive `{}` on values", prim.name()))
             }
@@ -283,7 +285,7 @@ impl<'m> Interp<'m> {
 /// is E0200 before it starts ([`crate::unsupported`]).
 pub(crate) fn supports(p: &Prim) -> bool {
     match p {
-        Prim::Pending(_) | Prim::StrLen => false,
+        Prim::BytesDefault | Prim::StrLen => false,
         Prim::Math(..)
         | Prim::IntAbs(_)
         | Prim::IntMin(_)
@@ -305,6 +307,8 @@ pub(crate) fn supports(p: &Prim) -> bool {
         | Prim::AddFrom
         | Prim::CopyFrom
         | Prim::BufZeroed
+        | Prim::Check
+        | Prim::Gen(_)
         | Prim::AssertNear => true,
     }
 }

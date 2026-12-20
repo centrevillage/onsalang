@@ -1,0 +1,70 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§6.1", "§15.2"]
+
+// M5-01 U1/t (§11.8, §6.1): the function-value case of tests/spec/test/reach_fn_value.onsa, run. A function that builds a
+// generator is stored in a field, bound to a variable and passed as an argument, and a function value is called with `.(`
+// (§6.1). The generators were the E0200 of every function that those forms reach; the interpreter gives them now,
+// so each function is called as a value and passes. A function that is only placed in a value and never called does not run
+// its generator (the last test builds a bad range in one, and passes).
+
+use std.test.{check, gen}
+
+fn stored_digit(n: U32) -> U32 {
+  let _ = gen.u32(0, n)
+  n
+}
+
+fn bound_digit(n: U32) -> U32 {
+  let _ = gen.u32(1, n + 1)
+  n
+}
+
+fn passed_digit(n: U32) -> U32 {
+  let _ = gen.u32(2, n + 2)
+  n
+}
+
+fn bad_digit(n: U32) -> U32 {
+  let _ = gen.u32(9, 0)
+  n
+}
+
+pub struct Holder {
+  f: fn(U32) -> U32,
+}
+
+fn apply(f: fn(U32) -> U32, n: U32) -> U32 {
+  f.(n)
+}
+
+test "a function stored in a field" {
+  let h = Holder { f: stored_digit }
+  assert h.f.(2) == 2
+}
+
+test "a function bound to a variable" {
+  let f = bound_digit
+  assert f.(3) == 3
+}
+
+test "a function passed as an argument" {
+  assert apply(passed_digit, 4) == 4
+}
+
+test "a function value that makes the generator of a check" {
+  let f = stored_digit
+  check(30, gen.u32(0, 9), fn(x: U32) -> Bool { f.(x) == x })
+}
+
+test "a function used as a value and never called" {
+  let _ = Holder { f: bad_digit }
+  assert true
+}
+
+test "a function value that is called panics" {
+  let f = bad_digit
+  let n = f.(1)   //~ PANIC "a function value that is called panics"
+  assert n == 1
+}

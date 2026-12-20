@@ -1,13 +1,17 @@
-//! Property-based checks (spec §11.8). `Random` is given in the body of a `test`
-//! alone in this version, seeded from the test name by the runner (§8.5, S-97).
+//! Property-based testing (§11.8). In a test body the runner supplies
+//! `Random` (§8.5). The full test name and `--seed` (default 0) determine
+//! one sequence shared by all checks in that test. It may change across versions.
 
 use random.Random
 
-/// A generator of values of `T` (`std.test.gen` builds them).
+// SPEC-GAP(S-1437): the kind of Gen[T] follows T.
+/// A generator of values of `T`. Build one with `std.test.gen`.
 pub struct Gen[T] {
-  priv seed: U64,
+  priv lo: T,
+  priv hi: T,
 }
 
-/// Generate `cases` values from `g` and check `p` on each; the first
-/// counterexample is shown with `Show` and the test panics.
+/// Test the property `p` on `cases` values drawn from `g`. The first
+/// counterexample panics with `check failed`. Both a counterexample and
+/// a panic in `p` report the input using `Show`.
 pub target fn check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}

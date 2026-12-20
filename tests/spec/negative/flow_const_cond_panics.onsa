@@ -7,8 +7,6 @@
 // (§6.6), `panic("…")` of a branch too (§9.2). Each flow has one failing expression (the marker is on its line, on the guard for a `match~`); the others in it are in branches not taken or under a condition that failed,
 // where nothing is said (§18.1). `x` is the `sample` input, so the expression with it is no constant as a whole and its constant part is what is evaluated. Not here: calls (B7) and conditions of the other stages (B6b).
 
-use std.test.gen
-
 pub enum Mode { Off, Gain(U32), Trim(U32) }
 
 pub struct Pair { a: U32, b: U32 }
@@ -169,12 +167,7 @@ fn cycle_back() -> U32 {
   CYCLE + 1
 }
 
-fn digit(n: U32) -> U32 {
-  let _ = gen.u32(0, n) //~ E0200
-  n
-}
-
-const GEN: U32 = digit(1)
+const FAILED: U32 = 10 / ZERO //~ E0419
 
 pub flow condition_panics(x: U32 at sample) -> U32 at sample {
   if 10 / ZERO > 0 { x + (BIG + 1) } else { x + (BIG + 1) } //~ E0419
@@ -184,12 +177,11 @@ pub flow condition_reads_a_cycle(x: U32 at sample) -> U32 at sample {
   if CYCLE != 0 { x + (BIG + 1) } else { x + (BIG + 1) }
 }
 
-pub flow condition_reads_what_the_evaluator_does_not_give(x: U32 at sample) -> U32 at sample {
-  if GEN != 0 { x + (BIG + 1) } else { x + (BIG + 1) }
+pub flow condition_reads_a_failed_const(x: U32 at sample) -> U32 at sample {
+  if FAILED != 0 { x + (BIG + 1) } else { x + (BIG + 1) }
 }
 
-// A branch that is not taken is reached all the same (§6.6, §15.2: "評価がその道を通るかは見ない"): the flow that `LOOP` runs reads `LOOP` in a branch that does not run (E0312), and calls a function
-// that uses a generator the evaluator does not give in another one (E0200 at the use).
+// A branch that is not taken is reached all the same (§6.6, §15.2: "評価がその道を通るかは見ない"): the flow that `LOOP` runs reads `LOOP` in a branch that does not run (E0312).
 const LOOP: U32 = loop_via_a_flow() //~ E0312
 
 fn loop_via_a_flow() -> U32 uses {Alloc} {
@@ -198,13 +190,8 @@ fn loop_via_a_flow() -> U32 uses {Alloc} {
   o.out[0]
 }
 
-fn digit_two(n: U32) -> U32 {
-  let _ = gen.u32(1, n) //~ E0200
-  n
-}
-
 pub flow in_a_dead_branch(x: U32 at sample) -> U32 at sample {
-  if OFF != 0 { x + LOOP } else { x + (if OFF != 0 { digit_two(1) } else { 0 }) }
+  if OFF != 0 { x + LOOP } else { x }
 }
 
 // The flows of the corpus of the evaluator (expr_a, expr_b) that a constant condition takes into a panic.

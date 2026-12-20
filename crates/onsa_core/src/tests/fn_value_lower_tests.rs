@@ -156,23 +156,34 @@ pub fn go(b: U32) -> F32 uses {Alloc} {\n  let g = F32.from_bits\n  let h = F32.
     assert_eq!(fn_text(&d, "go").matches("fn __prim.from_bits.F32.U32_F32").count(), 2, "{d}");
 }
 
-/// §11.8, S-1304: `assert_near` panics at its call, which a wrapper is not;
-/// `array.from_fn` is expanded where it is called; the `std.test` ones have
-/// no primitive to run (M5): each as a value is an E0200 naming it. So is
-/// `Buf.zeroed` of function values as a value (S-1296), as its call is.
+/// S-1304: each helper has one wrapper at its declaration, even when
+/// taken twice. Only `array.from_fn` needs an index for its build.
 #[test]
-fn target_values_of_no_wrapper_are_not_supported() {
-    let forms = [
-        ("use std.dsp.test.assert_near\n", "assert_near", "`std.dsp.test.assert_near` as a function value"),
-        ("use std.array\n", "array.from_fn::[U32, 3]", "`std.array.from_fn` as a function value"),
-        ("use std.test.check\n", "check::[U32]", "`std.test.check` as a function value"),
-        ("", "Buf::[fn(U32) -> U32].zeroed", "`Buf.zeroed` of elements that are or hold function values"),
-    ];
-    for (head, value, says) in forms {
-        let src = format!("{head}\npub fn go() -> U32 {{\n  let _ = {value}\n  1\n}}\n");
-        let diags = core_err(&src);
-        assert_eq!(diags.len(), 1, "{src}");
-        assert_eq!(diags[0].code, onsa_diag::Code::E0200, "{src}");
-        assert!(diags[0].message.contains(says), "{src}: {}", diags[0].message);
+fn std_helpers_as_values_share_wrappers() {
+    let head = "use std.dsp.test.assert_near\nuse std.array\nuse std.test.{check, gen}\n";
+    let build = "array.from_fn::[U32, 3]";
+    for value in ["assert_near", build, "check::[U32]", "gen.f32", "gen.u32", "gen.pair::[U32, F32]"] {
+        let src = format!("{head}\npub fn go() {{\n  let _ = {value}\n  let _ = {value}\n}}\n");
+        let m = core(&src);
+        let wrappers: Vec<_> = m.fns.iter().filter(|f| f.wrapper).collect();
+        let [w] = wrappers.as_slice() else { panic!("{value}: {}", dump(&m)) };
+        assert_ne!(w.span.file, one(&m, "t.go").span.file, "{value}");
+        if value == build {
+            let e = w.body.as_ref().unwrap().value.as_deref().unwrap();
+            assert!(matches!(e.kind, ExprKind::Build { n: 3, call: false, .. }), "{}", dump(&m));
+        }
     }
+}
+
+/// S-1296: `Buf.zeroed` of function values as a value is an E0200, as its call is.
+#[test]
+fn buf_zeroed_of_function_values_as_a_value_is_not_supported() {
+    let diags = core_err("pub fn go() -> U32 {\n  let _ = Buf::[fn(U32) -> U32].zeroed\n  1\n}\n");
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, onsa_diag::Code::E0200);
+    assert!(
+        diags[0].message.contains("`Buf.zeroed` of elements that are or hold function values"),
+        "{}",
+        diags[0].message
+    );
 }

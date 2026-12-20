@@ -222,7 +222,11 @@ fn value_depth_at_translation_and_constant_restore_on_one_mib() {
                 .spawn_scoped(s, || {
                     let it = Interp::new(&m);
                     let v = it.const_value(ConstId(0)).unwrap();
-                    assert!(crate::show(&v).contains("42"));
+                    let mut leaf = &v;
+                    while let Value::Tuple(xs) = leaf {
+                        leaf = &xs[0];
+                    }
+                    assert!(matches!(leaf, Value::U32(42)));
                     for msg in [
                         internal_error_of(|| it.const_value(ConstId(1))),
                         internal_error_of(|| it.call(FnId(0), vec![])),
@@ -346,7 +350,7 @@ fn partial_build_and_tuple_release_references_on_failure() {
             assert_eq!(internal_error_of(run), "a way out of the body of a `Build`");
         } else {
             let p = panic_of(run().unwrap_err());
-            assert_eq!(p.shown, Some(["1".into(), "0".into()]));
+            assert_eq!(p.shown.as_deref(), Some(&["1".into(), "0".into()]));
             assert_eq!(p.calls.len(), 1);
             assert_eq!(p.calls[0].callee, None);
         }

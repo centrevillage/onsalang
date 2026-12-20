@@ -383,7 +383,7 @@ pub fn unset(m: &Module, states: &[bool], ty: CTy) -> Value {
 
 /// Human-readable form for panic messages and test reports. Numbers are in
 /// the `Show` form of spec §6.3 (`spec/tools.md` §4).
-pub fn show(v: &Value) -> String {
+pub(super) fn show_scalar(v: &Value) -> String {
     match v {
         Value::I8(x) => x.to_string(),
         Value::I16(x) => x.to_string(),
@@ -400,20 +400,17 @@ pub fn show(v: &Value) -> String {
         // `{:?}`; which characters are escaped, and how, is not decided.
         Value::Char(c) => format!("{c:?}"),
         Value::Unit => "()".into(),
-        Value::Array(ArrayData::F32(xs)) => format!("[F32; {}]", xs.len()),
-        Value::Array(ArrayData::Any(xs)) => format!("[{}]", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
-        Value::Array(ArrayData::Unset(n)) => format!("[{}]", vec![show(&Value::Unset); *n as usize].join(", ")),
-        Value::Tuple(xs) => format!("({})", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
-        Value::Event { .. } => "<event>".into(),
-        Value::Struct(xs) => format!("{{ {} }}", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
-        Value::Enum { tag, fields } => {
-            format!("#{tag}({})", fields.iter().map(show).collect::<Vec<_>>().join(", "))
-        }
-        Value::Span(s) => format!("Span[{}..{}]", s.start, s.start + s.len),
-        Value::Ref(_) => "<ref>".into(),
-        Value::Buf(b) => format!("Buf[{}]", b.borrow().f32_samples().map(|v| v.len()).unwrap_or(0)),
-        Value::Fn(f) | Value::Closure { fn_: f, .. } => format!("fn#{}", f.0),
-        Value::Freed => "<freed>".into(),
+        Value::Array(_)
+        | Value::Tuple(_)
+        | Value::Enum { .. }
+        | Value::Struct(_)
+        | Value::Event { .. }
+        | Value::Span(_)
+        | Value::Ref(_)
+        | Value::Buf(_)
+        | Value::Fn(_)
+        | Value::Closure { .. }
+        | Value::Freed => onsa_diag::internal::bug(None, "expected a scalar for Show"),
         Value::Unset => "<unset>".into(),
     }
 }
@@ -423,25 +420,25 @@ pub fn show(v: &Value) -> String {
 /// names of its variants. The enums with `Show` in this version are `Option`
 /// and `Result` alone (a derive of it is E0200), which §6.3 writes with no
 /// type name; no struct has it.
-pub fn show_as(m: &Module, ty: CTy, v: &Value) -> String {
+pub fn show(m: &Module, ty: CTy, v: &Value) -> String {
     let all = |xs: &mut dyn Iterator<Item = String>| xs.collect::<Vec<_>>().join(", ");
     match (m.tys.kind(ty), v) {
         (TyKind::Array(t, _), Value::Array(xs)) => {
-            format!("[{}]", all(&mut (0..xs.len()).map(|i| show_as(m, *t, &xs.get(i)))))
+            format!("[{}]", all(&mut (0..xs.len()).map(|i| show(m, *t, &xs.get(i)))))
         }
         (TyKind::Tuple(ts), Value::Tuple(xs)) => {
-            format!("({})", all(&mut ts.iter().zip(xs).map(|(t, x)| show_as(m, *t, x))))
+            format!("({})", all(&mut ts.iter().zip(xs).map(|(t, x)| show(m, *t, x))))
         }
         (TyKind::Enum(id), Value::Enum { tag, fields }) => match &m.ty(*id).kind {
             TypeDefKind::Enum { variants } if (*tag as usize) < variants.len() => {
                 let (name, tys) = &variants[*tag as usize];
                 match fields.is_empty() {
                     true => name.clone(),
-                    false => format!("{name}({})", all(&mut tys.iter().zip(fields).map(|(t, x)| show_as(m, *t, x)))),
+                    false => format!("{name}({})", all(&mut tys.iter().zip(fields).map(|(t, x)| show(m, *t, x)))),
                 }
             }
-            _ => show(v),
+            _ => show_scalar(v),
         },
-        _ => show(v),
+        _ => show_scalar(v),
     }
 }

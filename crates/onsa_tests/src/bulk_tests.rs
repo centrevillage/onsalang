@@ -3,7 +3,7 @@ use onsa_core::lower::flow::StateField;
 use onsa_core::verify::{Form, verify_form};
 use onsa_core::*;
 use onsa_diag::{FileId, Span};
-use onsa_interp::{Interp, show, slot, zero};
+use onsa_interp::{Interp, Value, slot, zero};
 use onsa_sema::flow::FieldInit;
 
 const S: Span = Span { file: FileId(0), start: 1, end: 2 };
@@ -81,21 +81,32 @@ fn module(bad: Option<Rule>) -> Module {
     m
 }
 
-fn run(k: usize) -> String {
+fn run(k: usize) -> Vec<[u32; 2]> {
     let m = module(None);
     verify_form(&m, Form::Normal).unwrap();
     assert_eq!(m.writes.of(FnId(0), 0), &[vec![]]);
     let b = slot(zero(&m, m.fns[k].params[0].ty, None));
     Interp::new(&m).call_inout(FnId(k as u32), &b, vec![]).unwrap();
-    show(&b.borrow())
+    let pair = |v: &Value| {
+        let Some([Value::Array(xs)]) = v.struct_fields() else { panic!("expected Bulk") };
+        assert_eq!(xs.len(), 2);
+        [0, 1].map(|i| match xs.get(i) {
+            Value::U32(n) => n,
+            _ => panic!("expected U32"),
+        })
+    };
+    match &*b.borrow() {
+        Value::Array(xs) => (0..xs.len()).map(|i| pair(&xs.get(i))).collect(),
+        v => vec![pair(v)],
+    }
 }
 #[test]
 fn replicas() {
-    assert_eq!(run(1), "[{ [9, 9] }, { [7, 9] }]");
+    assert_eq!(run(1), [[9, 9], [7, 9]]);
 }
 #[test]
 fn child() {
-    assert_eq!(run(0), "{ [7, 9] }");
+    assert_eq!(run(0), [[7, 9]]);
 }
 #[test]
 fn unset() {

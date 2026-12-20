@@ -1,0 +1,52 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§11.5", "§11.6"]
+
+// M5-01 U1/t (§11.8, §11.5, §11.6): the flow case of tests/spec/test/reach_flow.onsa, run. A function that the body of a flow
+// calls with an argument of the clock `init` (a function that is not `rt` takes arguments at `init` or constants only, §11.5)
+// builds a generator, a value with no effect and no clock, and the flow gives its output as it did without the generator:
+// the generator is not used by the flow. A flow that makes an instance of another flow reaches the function of that flow's
+// body the same way. The tests render the flows (§11.6). (The E0200 of the use of a generator in the flow is gone with
+// M5-01; the E0200 of the C target for the same use, in an export, is tests/spec/module/target_std_c_flow.onsa for
+// `assert_near` and target_std_c_direct.onsa for the generators.)
+
+use std.dsp.test.impulse
+use std.test.gen
+
+fn scale(g: F32) -> F32 {
+  let _ = gen.f32(0.0, 1.0)
+  g
+}
+
+pub flow tone(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let k = scale(g)
+  x * k
+}
+
+fn via_instance(g: F32) -> F32 {
+  let _ = gen.f32(1.0, 2.0)
+  g
+}
+
+pub flow inner(x: F32 at sample, g: F32 at init) -> F32 at sample {
+  let k = via_instance(g)
+  x * k
+}
+
+pub flow outer(x: F32 at sample) -> F32 at sample {
+  let a = inner~(x, 0.5)
+  a
+}
+
+test "a flow rendered by a test" {
+  let o = tone.render(tone.Config { g: 2.0 }, impulse(4), 48000.0)
+  let first: U32 = 0
+  assert o.out[first] == 2.0
+}
+
+test "a flow that a rendered flow instantiates" {
+  let o = outer.render(impulse(4), 48000.0)
+  let first: U32 = 0
+  assert o.out[first] == 0.5
+}

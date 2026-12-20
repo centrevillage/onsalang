@@ -1,0 +1,7 @@
+use std.test.{gen, Gen}
+
+pub fn small() -> Gen[U32] {
+  gen.u32(0, 9)
+}
+
+pub const WIDE: Gen[F32] = gen.f32(-1.0, 1.0)

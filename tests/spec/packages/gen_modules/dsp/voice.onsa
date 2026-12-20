@@ -1,0 +1,9 @@
+use std.test.{check, gen, Gen}
+
+pub fn pitches() -> Gen[F32] {
+  gen.f32(20.0, 2000.0)
+}
+
+test "a test of its own module" {
+  check(100, pitches(), fn(f: F32) -> Bool { 20.0 <= f && f <= 2000.0 })
+}

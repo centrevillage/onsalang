@@ -103,7 +103,7 @@ const LEN: Shape = Shape::Seq;
 
 /// The primitives of a form the table does not read (`Shape::Any`).
 fn of_no_form(p: &Prim) -> bool {
-    matches!(p, Prim::StrLen | Prim::Pending(_))
+    matches!(p, Prim::StrLen | Prim::Check | Prim::Gen(_) | Prim::BytesDefault)
 }
 
 #[test]

@@ -337,7 +337,7 @@ impl<'m> Translation<'_, 'm> {
                         self.todo.push(WExpr(&a.expr));
                     }
                 }
-                Op::Invoke(InvokeOp::Prim(e))
+                Op::Invoke(if *prim == onsa_core::prim::Prim::Check { InvokeOp::Check(e) } else { InvokeOp::Prim(e) })
             }
             E::Closure { caps, .. } => {
                 for x in caps {

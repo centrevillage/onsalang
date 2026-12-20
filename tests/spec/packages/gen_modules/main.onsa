@@ -1,0 +1,24 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§15.1", "§6.6"]
+
+// M5-01 U1/t (§11.8, §15.1): the package case of tests/spec/packages/reach_modules and tests/spec/test/reach_modules_pkg,
+// run. The generators of another module are used in the tests of this one: a function that builds one (`util.small`), a `pub const` of
+// one (`util.WIDE`) and a pair of both. The tests of `dsp.voice` run in their module, with a generator of their own. All the
+// modules run in one `onsa test` (the entries are the tests of every module, §18.2).
+
+use std.test.{check, gen}
+use util.{small, WIDE}
+
+test "a generator that a function of another module builds" {
+  check(100, small(), fn(x: U32) -> Bool { x <= 9 })
+}
+
+test "a const generator of another module" {
+  check(100, WIDE, fn(x: F32) -> Bool { -1.0 <= x && x <= 1.0 })
+}
+
+test "a pair of generators of two modules" {
+  check(100, gen.pair(small(), WIDE), fn(p: (U32, F32)) -> Bool { p.0 <= 9 && -1.0 <= p.1 && p.1 <= 1.0 })
+}

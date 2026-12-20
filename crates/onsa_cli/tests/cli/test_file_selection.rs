@@ -21,9 +21,8 @@
 //!   target) are the ones of the whole package whatever file is given, so `test a.onsa` ends with
 //!   the exit code 1 on an error in `c.onsa`, though `check a.onsa` prints only the diagnostics of
 //!   `a.onsa` (§15.1, §18.2). They come before the match of `--filter` (§18.2);
-//! - the E0200 of a `std` function that this version does not run is reported for a use that the
-//!   selected tests reach, through other modules too, and not for a use that only the tests of
-//!   another module reach (§15.2, §18.2). The match of `--filter` comes before this reach (§18.2);
+//! - a test may fail in a function of another module. Its own module determines whether
+//!   it runs, and the failure points to the expression that panicked (§11.8, §18.1, §18.2).
 //! - a test of another module that fails does not make the run fail, and a failing test of the
 //!   given module does (exit code 1, §18.2);
 //! - no file (the directory of the package, its `onsa.toml`, no path with the working directory
@@ -31,7 +30,7 @@
 //!
 //! Not written here: two or more paths and the `tests/` of the root (`package_input.rs`,
 //! `package_tests_dir.rs`), `--flows`, `--backends`, `--seed`, `--target` (`test_target.rs`), a single file with no
-//! manifest (`test_identity.rs`), the shapes of reaching (`test_reach.rs`), and the wording of a
+//! manifest (`test_identity.rs`), constant evaluation (`test_reach.rs`), and the wording of a
 //! diagnostic.
 //!
 //! Tests that the implementation does not pass yet carry `#[ignore = "<work>"]` naming the work
@@ -449,14 +448,12 @@ fn an_e0200_independent_of_the_target_in_another_module_stops_the_run() {
 
 // ---------------------------------------------------------------- 6. the reach of the selected tests
 
-/// `lib` has a function that uses a generator (`std.test.gen.u32`, which this version's
-/// interpreter does not run, so a use that a run reaches is E0200, §15.2) and a plain test; `t`
-/// has a test that calls it through `use` and a plain one; `u` has a plain test; `own` has a
-/// function with a use of its own and a test that calls it.
+/// The test in t calls lib.digit and the one in own calls own_digit. Both functions
+/// pass reversed bounds to gen.u32, which panics at the call (§11.8).
 const LIB: &str = "use std.test.gen
 
 pub fn digit(n: U32) -> U32 {
-  let _ = gen.u32(0, n)   // use-lib
+  let _ = gen.u32(n, 0)   // use-lib
   n
 }
 
@@ -484,7 +481,7 @@ const U: &str = "test \"u plain\" {
 const OWN: &str = "use std.test.gen
 
 fn own_digit(n: U32) -> U32 {
-  let _ = gen.u32(1, n)   // use-own
+  let _ = gen.u32(n, 0)   // use-own
   n
 }
 
@@ -502,51 +499,50 @@ fn reach_package(tag: &str) -> Dir {
     d
 }
 
-/// Spec §15.2, §18.2: the entries are the tests of the selection. The tests of `lib`, `t` and
-/// `own` reach the uses, and the file given selects which of them count: `u.onsa` and `lib.onsa`
-/// run (exit code 0) though the tests of `t.onsa` (which call `lib.digit`) and `own.onsa` are in
-/// the package, and with no file the uses of `lib` and `own` are both reported (regression).
+/// §18.2: selecting lib or u skips both failing tests, even though one fails inside lib.
 #[test]
-fn a_use_that_only_the_tests_of_another_module_reach_is_not_reported() {
+fn selecting_the_module_of_the_callee_does_not_run_the_callers_test() {
     let d = reach_package("reach_other");
     expect_selected(d.root(), None, Some(&file_arg(&d, "u.onsa")), &[("u", "u plain")], "u");
     expect_selected(d.root(), None, Some(&file_arg(&d, "lib.onsa")), &[("lib", "lib plain")], "lib");
-    // With no file: both uses, as the entries are every test.
-    let doc = stopped_doc(d.root(), &[&d.arg()], "whole package");
-    assert_eq!(
-        positions(&doc, "E0200"),
-        [("lib.onsa".to_string(), line_of(LIB, "use-lib")), ("own.onsa".to_string(), line_of(OWN, "use-own"))],
-        "{doc}"
-    );
+    let (out, doc) = test_json(d.root(), &[&d.arg()]);
+    assert_eq!(out.code, 1, "{doc}");
+    assert!(diagnostics(&doc).is_empty(), "{doc}");
+    for (module, name, file, src, tag) in
+        [("t", "calls digit", "lib.onsa", LIB, "use-lib"), ("own", "own reach", "own.onsa", OWN, "use-own")]
+    {
+        let span = span_of(&failure_of(record(&doc, module, name))["span"]);
+        assert_eq!((span.file.as_str(), span.line), (file, line_of(src, tag)), "{doc}");
+    }
 }
 
-/// Spec §15.2, §18.2: a test of the given file reaches the use of another module through the
-/// function it calls (`t.onsa` calls `lib.digit`): the E0200 is at the use in `lib.onsa`, the use
-/// of `own.onsa` (reached by a test not selected) is not reported, no test runs (also not the
-/// plain test of `t`), and `tests` is empty. A test of the file that reaches its own use
-/// (`own.onsa`) is the E0200 in the same file.
+/// §18.1, §18.2: the selected test fails at the generator call, even in another module.
+/// The plain test in t runs too unless the filter excludes it.
 #[test]
-fn a_use_that_a_selected_test_reaches_through_another_module_is_e0200() {
+fn a_selected_test_reports_a_failure_in_the_module_it_calls() {
     let d = reach_package("reach_through");
-    let doc = stopped_doc(d.root(), &[&file_arg(&d, "t.onsa")], "t");
-    assert_eq!(positions(&doc, "E0200"), [("lib.onsa".to_string(), line_of(LIB, "use-lib"))], "{doc}");
-    assert_eq!(codes(&doc), ["E0200"], "{doc}");
+    let t = file_arg(&d, "t.onsa");
+    let own = file_arg(&d, "own.onsa");
+    let (out, doc) = test_json(d.root(), &[&own]);
+    assert_eq!(out.code, 1, "{doc}");
+    assert!(diagnostics(&doc).is_empty(), "{doc}");
+    assert_eq!(identities(&doc), sorted_ids(&[("own", "own reach")]), "{doc}");
+    let span = span_of(&failure_of(record(&doc, "own", "own reach"))["span"]);
+    assert_eq!((span.file.as_str(), span.line), ("own.onsa", line_of(OWN, "use-own")), "{doc}");
 
-    let doc = stopped_doc(d.root(), &[&file_arg(&d, "own.onsa")], "own");
-    assert_eq!(positions(&doc, "E0200"), [("own.onsa".to_string(), line_of(OWN, "use-own"))], "{doc}");
-    assert_eq!(codes(&doc), ["E0200"], "{doc}");
-
-    // `--filter` chooses among the tests of the file: only the plain one is an entry, so it runs.
-    expect_selected(
-        d.root(),
-        Some("t plain"),
-        Some(&file_arg(&d, "t.onsa")),
-        &[("t", "t plain")],
-        "t --filter t plain",
-    );
-    // The test that calls `digit` is selected by its name: the E0200 again.
-    let doc = stopped_doc(d.root(), &["--filter", "calls digit", &file_arg(&d, "t.onsa")], "t --filter calls digit");
-    assert_eq!(positions(&doc, "E0200"), [("lib.onsa".to_string(), line_of(LIB, "use-lib"))], "{doc}");
+    let selections: &[(&[&str], &[Id])] = &[
+        (&[&t], &[("t", "calls digit"), ("t", "t plain")]),
+        (&["--filter", "calls digit", &t], &[("t", "calls digit")]),
+    ];
+    for (args, want) in selections {
+        let (out, doc) = test_json(d.root(), args);
+        assert_eq!(out.code, 1, "{doc}");
+        assert!(diagnostics(&doc).is_empty(), "{doc}");
+        assert_eq!(identities(&doc), sorted_ids(want), "{doc}");
+        let span = span_of(&failure_of(record(&doc, "t", "calls digit"))["span"]);
+        assert_eq!((span.file.as_str(), span.line), ("lib.onsa", line_of(LIB, "use-lib")), "{doc}");
+    }
+    expect_selected(d.root(), Some("t plain"), Some(&t), &[("t", "t plain")], "t --filter t plain");
 }
 
 /// Spec §15.2, §18.2: the entries are the tests that run, and the filter's match is on the whole
@@ -559,10 +555,8 @@ fn a_filter_that_selects_no_test_of_the_file_leaves_no_entry_to_reach_from() {
     expect_selected(d.root(), Some("lib plain"), Some(&file_arg(&d, "own.onsa")), &[], "own --filter lib plain");
 }
 
-/// Spec §18.2: the match of `--filter` comes before the E0200 that the selected tests reach. The
-/// file's tests reach a use, and a filter that matches nowhere is still the usage error (exit
-/// code 2, nothing on the standard output, the reason on the standard error), not the E0200
-/// (exit code 1).
+/// Spec §18.2: a filter that matches nowhere is a usage error (exit code 2)
+/// even when the file contains a failing test.
 #[test]
 fn a_filter_that_matches_nowhere_comes_before_the_reach_with_a_file() {
     let d = reach_package("reach_order");

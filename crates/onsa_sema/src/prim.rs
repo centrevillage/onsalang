@@ -237,8 +237,10 @@ pub enum Prim {
     StrLen,
     /// `std.dsp.test.assert_near(a, b, tol)` (interpreter only).
     AssertNear,
-    /// A declaration of `std.test` no backend provides until M5.
-    Pending(PendingPrim),
+    /// Property checks and generators (§11.8, interpreter only).
+    Check,
+    Gen(GenOp),
+    BytesDefault,
 }
 
 impl Prim {
@@ -269,7 +271,7 @@ impl Prim {
             Prim::CopyFrom => "copy_from".into(),
             Prim::BufZeroed => "buf.zeroed".into(),
             Prim::StrLen => "str.len".into(),
-            Prim::AssertNear | Prim::Pending(_) => match self.std_name() {
+            Prim::AssertNear | Prim::Check | Prim::Gen(_) | Prim::BytesDefault => match self.std_name() {
                 Some(name) => name,
                 None => onsa_diag::internal::bug(None, format!("the primitive {self:?} has no row")),
             },
@@ -287,7 +289,9 @@ impl Prim {
             Prim::IntMin(_) => PrimRow::Math(MathFn::Min),
             Prim::IntMax(_) => PrimRow::Math(MathFn::Max),
             Prim::AssertNear => PrimRow::AssertNear,
-            Prim::Pending(p) => PrimRow::Pending(*p),
+            Prim::Check => PrimRow::Check,
+            Prim::Gen(op) => PrimRow::Gen(*op),
+            Prim::BytesDefault => PrimRow::BytesDefault,
             Prim::FromBits(k) => PrimRow::FromBits(*k),
             Prim::NarrowParts { .. } => PrimRow::NarrowParts,
             Prim::Parts(op, _) => PrimRow::Parts(*op),
@@ -332,10 +336,15 @@ impl Prim {
             | Prim::TruncToInt { sat: false, .. }
             | Prim::DivEuclid(_)
             | Prim::RemEuclid(_)
-            | Prim::Slice => PrimEffect::Panics,
-            Prim::Fill | Prim::AddFrom | Prim::CopyFrom | Prim::BufZeroed | Prim::AssertNear | Prim::Pending(_) => {
-                PrimEffect::Effect
-            }
+            | Prim::Slice
+            | Prim::Gen(_) => PrimEffect::Panics,
+            Prim::Fill
+            | Prim::AddFrom
+            | Prim::CopyFrom
+            | Prim::BufZeroed
+            | Prim::AssertNear
+            | Prim::Check
+            | Prim::BytesDefault => PrimEffect::Effect,
         }
     }
 
@@ -363,16 +372,12 @@ impl Prim {
     }
 }
 
-/// The declarations of `std.test` no backend provides until M5 (spec §15.2,
-/// S-69, R-79), and `Bytes.default`, which `Bytes` opens with (W8): a use is
-/// E0200 wherever it runs or is built.
+/// The generators of §11.8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum PendingPrim {
-    Check,
-    GenF32,
-    GenU32,
-    GenPair,
-    BytesDefault,
+pub enum GenOp {
+    F32,
+    U32,
+    Pair,
 }
 
 /// A type argument of a `target` declaration, as its row reads it: a
@@ -432,7 +437,9 @@ pub enum PrimRow {
     AssertNear,
     /// `array.from_fn`: lowering expands it, it is no [`Prim`].
     FromFn,
-    Pending(PendingPrim),
+    Check,
+    Gen(GenOp),
+    BytesDefault,
     /// `F32.from_bits` / `F64.from_bits`. The rows of a member are one of
     /// each type, so that a primitive leads back to its own
     /// ([`Prim::std_name`]); the `Self` a use passes is that type.
@@ -484,7 +491,9 @@ impl PrimRow {
                 _ => None,
             },
             PrimRow::AssertNear => Some(Prim::AssertNear),
-            PrimRow::Pending(p) => Some(Prim::Pending(p)),
+            PrimRow::Check => Some(Prim::Check),
+            PrimRow::Gen(op) => Some(Prim::Gen(op)),
+            PrimRow::BytesDefault => Some(Prim::BytesDefault),
             PrimRow::NarrowParts => match args {
                 &[Scalar::Int(from), Scalar::Int(to)] => Some(Prim::NarrowParts { from, to }),
                 _ => None,
@@ -570,10 +579,10 @@ pub fn rows() -> &'static [Row] {
             row(&format!("{MATH}.is_finite"), PrimRow::IsFinite, 1, true),
             row("array.from_fn", PrimRow::FromFn, 1, false),
             row("dsp.test.assert_near", PrimRow::AssertNear, 3, false),
-            row("test.check", PrimRow::Pending(PendingPrim::Check), 3, false),
-            row("test.gen.f32", PrimRow::Pending(PendingPrim::GenF32), 2, false),
-            row("test.gen.u32", PrimRow::Pending(PendingPrim::GenU32), 2, false),
-            row("test.gen.pair", PrimRow::Pending(PendingPrim::GenPair), 2, false),
+            row("test.check", PrimRow::Check, 3, false),
+            row("test.gen.f32", PrimRow::Gen(GenOp::F32), 2, false),
+            row("test.gen.u32", PrimRow::Gen(GenOp::U32), 2, false),
+            row("test.gen.pair", PrimRow::Gen(GenOp::Pair), 2, false),
         ]);
         v.push(row("core.num.narrow_parts", PrimRow::NarrowParts, 1, true));
         v.extend(CheckedOp::ALL.map(|op| row(&format!("core.num.{}_parts", op.name()), PrimRow::Parts(op), 2, true)));
@@ -602,7 +611,7 @@ pub fn rows() -> &'static [Row] {
         // `Buf.zeroed` allocates (§12): no `rt`. `Str.len` (§4.2).
         v.push(row(&format!("{}.zeroed", BuiltinTy::Buf.name()), PrimRow::BufZeroed, 1, false));
         v.push(member(BuiltinTy::Str.name(), "len", PrimRow::StrLen, 0));
-        v.push(member(BuiltinTy::Bytes.name(), DEFAULT, PrimRow::Pending(PendingPrim::BytesDefault), 0));
+        v.push(member(BuiltinTy::Bytes.name(), DEFAULT, PrimRow::BytesDefault, 0));
         v
     })
 }

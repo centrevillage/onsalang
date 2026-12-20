@@ -1,0 +1,29 @@
+// onsa.toml
+// [test]
+// spec = ["§6.6", "§11.8", "§18.1"]
+
+// M5-01 U1/t, S-269 (2) (§6.6: "コンパイル時の評価（定数式、`const` の初期化式、`@param` の値）が panic すると … その式の位置で
+// E0419"; §11.8: "`lo <= hi` でないか、`gen.f32` の端が有限でなければ、呼び出しの位置の panic である"): the initializer of a `const` that builds
+// a generator of a bad range panics in the compile-time evaluation, so `onsa check` reports E0419 at the initializer, whether or
+// not anything reads the `const`. The ends are the same as the panics of the run (tests/spec/test/gen_panics.onsa). A range of
+// one point and a range that holds are no diagnostic. (The generators were E0200 in the evaluation until M5-01.)
+
+use std.test.{gen, Gen}
+
+const FINE: Gen[U32] = gen.u32(0, 9)
+
+const ONE_POINT: Gen[U32] = gen.u32(5, 5)
+
+const WHOLE: Gen[F32] = gen.f32(-F32.MAX, F32.MAX)
+
+const REVERSED_U32: Gen[U32] = gen.u32(9, 0)   //~ E0419
+
+const REVERSED_F32: Gen[F32] = gen.f32(1.0, 0.0)   //~ E0419
+
+const NAN_END: Gen[F32] = gen.f32(F32.NAN, 1.0)   //~ E0419
+
+const INFINITE_END: Gen[F32] = gen.f32(0.0, F32.INFINITY)   //~ E0419
+
+const BAD_IN_A_PAIR: Gen[(U32, F32)] = gen.pair(gen.u32(3, 2), gen.f32(0.0, 1.0))   //~ E0419
+
+const ABOVE_THE_LARGEST: Gen[U32] = gen.u32(U32.MAX, 0)   //~ E0419

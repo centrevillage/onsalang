@@ -1,0 +1,41 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§18.1"]
+
+// M5-01 U1/t, S-554 (3)(4), S-1262 (§11.8: "最初の反例で panic する"、"反例の panic は `check` の呼び出しの位置"; §18.1: the
+// `kind` of the failure of a `check`). A property that fails fails the test, in the three shapes of §18.1. A counterexample
+// of `check` is a failure of a check of the test side (`kind` is `"assert"`, at the position of the call of `check`, with no
+// `calls`), so the case marks it TESTFAIL as it marks a failed `assert_near`. A failure inside the property, a failed
+// `assert` or a panic of an index, is a failure of the code that the body called: its `calls` has the call of `check`, so it is
+// a PANIC at the line of the call (README of the cases). The JSON of each (`kind`, `span`, `calls`, `input`) is the test of
+// crates/onsa_cli/tests/cli/check_gen_json.rs; the cases do not give the value of the counterexample of a wide range.
+// A property that holds, a count of 0 and the other forms of `check` are in gen_ranges.onsa and check_forms.onsa.
+
+use std.test.{check, gen}
+
+test "a property that is always false" {   //~ TESTFAIL "a property that is always false"
+  check(10, gen.u32(0, 9), fn(_) { false })
+}
+
+test "a property that is false on a range of one point" {   //~ TESTFAIL "a property that is false on a range of one point"
+  check(3, gen.u32(5, 5), fn(x: U32) -> Bool { false })
+}
+
+test "a property that is false on a pair" {   //~ TESTFAIL "a property that is false on a pair"
+  check(3, gen.pair(gen.u32(5, 5), gen.f32(1.0, 1.0)), fn(p: (U32, F32)) -> Bool { false })
+}
+
+test "an assert in the property" {
+  check(3, gen.u32(5, 5), fn(x: U32) -> Bool {   //~ PANIC "an assert in the property"
+    assert x == 6
+    true
+  })
+}
+
+test "an index out of range in the property" {
+  check(3, gen.u32(3, 3), fn(i: U32) -> Bool {   //~ PANIC "an index out of range in the property"
+    let xs: [U32; 3] = [1, 2, 3]
+    xs[i] == 0
+  })
+}

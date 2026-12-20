@@ -3,17 +3,17 @@
 // mode = "test"
 // spec = ["§15.2", "§18.2", "§11.8"]
 
-// `onsa test` reports E0200 for a `std` function that the interpreter does not
-// provide only at a use that the tests it runs reach (spec §15.2: "届くとは、入口から、
-// 呼ぶ関数、値として使う関数、インスタンスを作る flow を静的にたどれること"; the entries of `onsa test` are the tests it runs, §18.2). The
-// generators of `std.test.gen` are the helpers of §11.8 that this version's
-// interpreter does not run (the same ones as negative/test_unsupported_std.onsa).
+// §15.2, §18.2: the entries of `onsa test` are the tests it runs.
+// The tests here call only plain functions or read the value of SECOND.
+// No call from a test leads to a generator.
 //
-// Everything below uses a generator, and none of it is reached from a test, so the
-// tests run and pass: no E0200. `onsa check` does not report it either (it does not
-// depend on the target). The reached counterpart is reach_calls.onsa. The generators in what
-// the initializer of a `const` calls are not here: the compile-time evaluation runs for every
-// `const` (spec §6.6, S-866), so they are E0200 whichever test reads it (reach_const.onsa).
+// The unused code includes a public function, a chain of calls, a pair
+// of generators, a generic function and methods. The interpreter supports
+// the generators (§11.8), so these uses cause no diagnostic.
+//
+// The initializers of BASE and SECOND are evaluated at compile time (§6.6).
+// The tests use the resulting values. The calls in the initializers belong
+// to compile-time evaluation (§15.2).
 
 use std.test.Gen
 use std.test.gen

@@ -21,6 +21,8 @@ use crate::{InternalError, debug_contract, fill_found, guard_on_stack, reduce};
 pub struct TestOptions {
     /// Run only the tests whose full name text (§11.8) holds this text.
     pub filter: Option<String>,
+    /// Mixed into each test's random seed (§11.8).
+    pub seed: u64,
     /// Run only the tests of this module (`dsp.voice`), not of the modules
     /// below it: that of the file passed inside a package (§18.2, S-286).
     pub module: Option<String>,
@@ -63,15 +65,21 @@ pub struct TestFailure {
     /// The `left` and the `right` of a failed `assert` that shows them
     /// (§18.1, S-1261).
     pub shown: Option<[String; 2]>,
+    /// The value under test when a property failed (§18.1).
+    pub input: Option<String>,
 }
 
 impl TestFailure {
     /// The lines of the values in the text, indented as the lines of the
     /// message after its first (`spec/tools.md` §4 does not fix their form):
-    /// `left: <value>` and `right: <value>`, the names of the JSON.
+    /// `left`, `right` and `input`, the names of the JSON.
     pub fn value_lines(&self) -> Vec<String> {
-        let Some(shown) = &self.shown else { return vec![] };
-        onsa_interp::value_lines(shown).iter().flat_map(|v| message_lines(v)).map(continued).collect()
+        let mut lines = Vec::new();
+        let input = self.input.iter().map(|x| format!("input: {x}"));
+        for v in self.shown.iter().flat_map(onsa_interp::value_lines).chain(input) {
+            lines.extend(message_lines(&v).map(continued));
+        }
+        lines
     }
 }
 
@@ -165,6 +173,8 @@ impl TestReport {
             left: Option<&'a str>,
             #[serde(skip_serializing_if = "Option::is_none")]
             right: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            input: Option<&'a str>,
         }
         #[derive(Serialize)]
         struct Call<'a> {
@@ -187,6 +197,7 @@ impl TestReport {
                     calls: f.calls.iter().map(|&s| Call { span: onsa_diag::json_span(sources, s) }).collect(),
                     left: f.shown.as_ref().map(|[l, _]| l.as_str()),
                     right: f.shown.as_ref().map(|[_, r]| r.as_str()),
+                    input: f.input.as_deref(),
                 }),
             })
             .collect();
@@ -269,7 +280,7 @@ pub fn run_tests(
         let roots: Vec<onsa_core::FnId> = selected.iter().map(|&(id, _)| id).collect();
         let unsupported = onsa_interp::unsupported(module, &roots);
         if unsupported.is_empty() {
-            return TestRun::Ran(run_selected(module, &selected, opts.fp));
+            return TestRun::Ran(run_selected(module, &selected, opts));
         }
         // A use that several tests, or several instances of a generic
         // function, reach is one E0200: the same position, code and message
@@ -296,14 +307,23 @@ fn select<'m>(module: &'m onsa_core::Module, filter: Option<&str>) -> Vec<(onsa_
     tests
 }
 
+/// FNV-1a over the full name followed by the eight bytes of `--seed` (S-245).
+fn random_seed(mark: &onsa_core::TestMark, seed: u64) -> u64 {
+    mark.full_name()
+        .bytes()
+        .chain(seed.to_le_bytes())
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
 fn run_selected(
     module: &onsa_core::Module,
     tests: &[(onsa_core::FnId, &onsa_core::TestMark)],
-    fp: onsa_interp::FpMode,
+    opts: &TestOptions,
 ) -> TestReport {
-    let interp = onsa_interp::Interp::with_fp(module, fp);
+    let interp = onsa_interp::Interp::with_fp(module, opts.fp);
     let mut report = TestReport::default();
     for &(id, mark) in tests {
+        interp.set_seed(random_seed(mark, opts.seed));
         let made = interp.bufs();
         let failure = match interp.call(id, Vec::new()) {
             Ok(_) => {
@@ -342,7 +362,14 @@ fn no_buf_left(at: Span, test: &onsa_core::TestMark, left: i64) {
 /// gives it (`assert <source>`, `onsa_core` lowering, R-183).
 fn failure_of(module: &onsa_core::Module, test: onsa_core::FnId, p: onsa_interp::Panic) -> TestFailure {
     let calls = source_calls(module, test, &p.calls);
-    TestFailure { message: p.message, span: p.span, calls, origin: p.origin, shown: p.shown }
+    TestFailure {
+        message: p.message,
+        span: p.span,
+        calls,
+        origin: p.origin,
+        shown: p.shown.map(|v| *v),
+        input: p.input,
+    }
 }
 
 /// The positions of the calls of `calls` (innermost first, the outermost
@@ -366,4 +393,23 @@ fn source_calls(module: &onsa_core::Module, test: onsa_core::FnId, calls: &[onsa
         })
         .map(|(_, c)| c.span)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::random_seed;
+    use onsa_core::TestMark;
+
+    /// The seed is made of `--seed`, the module path and the name (S-245). The spec promises no difference of the values
+    /// (§11.8), so this asks it of the seed and not of a run.
+    #[test]
+    fn the_random_seed_takes_the_option_the_module_and_the_name() {
+        let seed = |module: &str, name: &str, option| {
+            random_seed(&TestMark { module: module.to_string(), name: name.to_string() }, option)
+        };
+        let base = seed("m", "a", 0);
+        assert_ne!(seed("m", "a", 1), base);
+        assert_ne!(seed("n", "a", 0), base);
+        assert_ne!(seed("m", "b", 0), base);
+    }
 }

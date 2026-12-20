@@ -66,13 +66,11 @@ pub fn sig(prim: &Prim) -> Sig {
         Prim::BufZeroed => (vec![b(Int(IntKind::U32))], BufOf),
         Prim::StrLen => (vec![b(Any)], Int(IntKind::U32)),
         Prim::AssertNear => (vec![b(Float(FloatKind::F64)); 3], Unit),
-        Prim::Pending(p) => match p {
-            PendingPrim::Check => (vec![b(Int(IntKind::U32)), b(Any), b(Any)], Unit),
-            PendingPrim::GenF32 => (vec![b(Float(FloatKind::F32)); 2], Any),
-            PendingPrim::GenU32 => (vec![b(Int(IntKind::U32)); 2], Any),
-            PendingPrim::GenPair => (vec![b(Any); 2], Any),
-            PendingPrim::BytesDefault => (Vec::new(), Any),
-        },
+        Prim::Check => (vec![b(Int(IntKind::U32)), b(Any), b(Any)], Unit),
+        Prim::Gen(GenOp::F32) => (vec![b(Float(FloatKind::F32)); 2], Any),
+        Prim::Gen(GenOp::U32) => (vec![b(Int(IntKind::U32)); 2], Any),
+        Prim::Gen(GenOp::Pair) => (vec![b(Any); 2], Any),
+        Prim::BytesDefault => (Vec::new(), Any),
     };
     Sig { args, ret }
 }

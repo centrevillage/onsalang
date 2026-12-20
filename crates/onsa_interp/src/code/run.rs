@@ -147,13 +147,13 @@ impl<'i, 'm> Run<'i, 'm> {
                 Op::Construct(ref op) => self.construct(op)?,
                 Op::Invoke(ref op) => self.invoke(op)?,
                 Op::Show(l) => {
-                    let text = self.it.shown(l, &self.pop());
+                    let text = self.it.shown(l.ty, &self.pop());
                     self.mark(Mark::Shown(text));
                 }
                 Op::Panic(e) => {
                     let E::Panic { msg, origin, shown } = &e.kind else { unreachable!() };
                     let values = if let [_, r] = shown.as_slice() {
-                        let right = self.it.shown(r, &self.pop());
+                        let right = self.it.shown(r.ty, &self.pop());
                         let (_, Mark::Shown(left)) = self.marks.pop().unwrap() else { unreachable!() };
                         Some([left, right])
                     } else {
@@ -426,6 +426,13 @@ impl<'i, 'm> Run<'i, 'm> {
         Ok(())
     }
 
+    /// A call inside a wrapper uses the wrapper's depth (S-1312).
+    fn wrapper_target(&mut self) -> Option<&mut FnId> {
+        let (_, _, _, index) = self.calls.last()?;
+        let Mark::Call { body, callee: Some(target), .. } = &mut self.marks[*index].1 else { return None };
+        self.it.m.fn_(*body).wrapper.then_some(target)
+    }
+
     #[inline(always)]
     fn invoke(&mut self, op: &InvokeOp<'m>) -> R<()> {
         let mut soft = None;
@@ -451,6 +458,13 @@ impl<'i, 'm> Run<'i, 'm> {
                     _ => internal(site, "a call of a value of no function type"),
                 };
                 (g, base, site, true)
+            }
+            InvokeOp::Check(e) => {
+                let E::Prim { args, .. } = &e.kind else { unreachable!() };
+                let vs: Vec<_> = self.stack.drain(self.stack.len() - args.len()..).map(value).collect();
+                let counted = self.wrapper_target().is_none();
+                push!(self, self.it.check(&vs, e.span, counted)?);
+                return Ok(());
             }
             InvokeOp::Prim(e) => {
                 let E::Prim { prim, args } = &e.kind else { unreachable!() };
@@ -481,10 +495,7 @@ impl<'i, 'm> Run<'i, 'm> {
                 (g, self.stack.len() - 1, s.span, false)
             }
         };
-        let callee = if let Some((_, _, _, index)) = self.calls.last()
-            && let Mark::Call { body, callee: Some(target), .. } = &mut self.marks[*index].1
-            && self.it.m.fn_(*body).wrapper
-        {
+        let callee = if let Some(target) = self.wrapper_target() {
             *target = g;
             None
         } else {

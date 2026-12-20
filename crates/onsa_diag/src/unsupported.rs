@@ -131,9 +131,6 @@ features! {
     CapturedShared: Language, "the capture of a Shared value by an anonymous function (phase 2)", None;
     /// S-1301, §7: read as an anonymous function captures it.
     ParShared: Language, "the read of a Shared value from outside in the body of a `par` (phase 2)", None;
-    /// `{}`: the function's path. S-1304, §11.8: a value of one whose
-    /// primitive panics at its call, or that has none (`std.test`, M5).
-    TargetFnValues: Language, "the `std` function `{}` as a function value", None;
     /// R-294: `{}`: a name the spec gives a builtin type (`Str.from_utf8`),
     /// of the table `MISSING` of `onsa_sema`'s `builtin.rs`.
     BuiltinName: Language, "the builtin name `{}`", None;

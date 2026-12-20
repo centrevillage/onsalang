@@ -1,0 +1,40 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8"]
+
+// M5-01 U1/t (§11.8: "`gen.pair(g1, g2)`"): a pair of generators gives pairs whose first element comes of the first
+// generator and whose second comes of the second, so each element keeps the range of its own generator. A pair of pairs
+// nests, and a generator that a function builds (a function that is called, then used in `check`) is the same value as one
+// written in place. The tests run `check` in the body of a `test`, where `Random` is given (§8.5).
+
+use std.test.{check, gen, Gen}
+
+fn digit_and_sample() -> Gen[(U32, F32)] {
+  gen.pair(gen.u32(0, 9), gen.f32(-1.0, 1.0))
+}
+
+test "each element of a pair keeps its own range" {
+  check(300, gen.pair(gen.u32(0, 9), gen.f32(-1.0, 1.0)), fn(p: (U32, F32)) -> Bool {
+    p.0 <= 9 && -1.0 <= p.1 && p.1 <= 1.0
+  })
+}
+
+test "a pair of pairs" {
+  check(300, gen.pair(gen.pair(gen.u32(0, 1), gen.u32(10, 20)), gen.f32(2.0, 3.0)), fn(p: ((U32, U32), F32)) -> Bool {
+    let inner = p.0
+    inner.0 <= 1 && 10 <= inner.1 && inner.1 <= 20 && 2.0 <= p.1 && p.1 <= 3.0
+  })
+}
+
+test "ranges of one point in a pair" {
+  check(50, gen.pair(gen.u32(5, 5), gen.f32(1.0, 1.0)), fn(p: (U32, F32)) -> Bool {
+    p.0 == 5 && p.1 == 1.0
+  })
+}
+
+test "a generator built by a function" {
+  check(300, digit_and_sample(), fn(p: (U32, F32)) -> Bool {
+    p.0 <= 9 && -1.0 <= p.1 && p.1 <= 1.0
+  })
+}

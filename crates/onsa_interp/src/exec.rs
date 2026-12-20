@@ -6,7 +6,7 @@ use onsa_core::{Bounds, Expr, ExprKind, Lit, Mode, MsgId, PanicOrigin, TyKind};
 use onsa_diag::Span;
 
 use crate::place::{ArgVal, Leaf, SeqRef, written};
-use crate::value::{ArrayData, SpanRef, Value, int_value, show_as};
+use crate::value::{ArrayData, SpanRef, Value, int_value, show};
 use crate::{Failure, Interp, Panic, R, Signal, internal, out_of_range};
 
 impl<'m> Interp<'m> {
@@ -29,8 +29,8 @@ impl<'m> Interp<'m> {
         Err(s)
     }
 
-    pub(super) fn shown(&self, x: &Expr, v: &Value) -> String {
-        onsa_diag::cut(&show_as(self.m, x.ty, v))
+    pub(super) fn shown(&self, ty: onsa_core::CTy, v: &Value) -> String {
+        onsa_diag::cut(&show(self.m, ty, v))
     }
 
     pub(super) fn panic_signal(
@@ -41,7 +41,14 @@ impl<'m> Interp<'m> {
         span: Span,
     ) -> Signal {
         let message = self.m.messages[msg.0 as usize].clone();
-        Signal::Fail(Box::new(Failure::Panic(Panic { message, span, calls: Vec::new(), origin, shown })))
+        Signal::Fail(Box::new(Failure::Panic(Panic {
+            message,
+            span,
+            calls: Vec::new(),
+            origin,
+            shown: shown.map(Box::new),
+            input: None,
+        })))
     }
 
     #[inline(never)]

@@ -154,12 +154,12 @@ fn an_initializer_trial_counts_each_instance_and_literal_once() {
     let m = super::core_opts(src, crate::LowerOptions { instance_limit: 1, ..Default::default() });
     assert_eq!(made(&m), ["t.K.__init.__fn_0", "t.K.__init.__fn_1"]);
     assert_eq!(m.fns.len(), 4);
-    let src = "use std.dsp.test.assert_near\nfn pick(h: fn(F64, F64, F64)) -> U32 { 1 }\n\
-        const K: U32 = (fn() -> U32 { pick(assert_near) }).() + pick(assert_near)\n";
+    let src = "fn pick(h: fn(U32) -> Buf[fn()] uses {Alloc}) -> U32 { 1 }\n\
+        const K: U32 = (fn() -> U32 { pick(Buf::[fn()].zeroed) }).() + pick(Buf::[fn()].zeroed)\n";
     let ds = core_err(src);
     assert_eq!(ds.len(), 2, "{ds:?}");
     assert_ne!(ds[0].span, ds[1].span);
-    assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("as a function value")));
+    assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("`Buf.zeroed`")));
 }
 
 #[test]
@@ -298,17 +298,16 @@ fn the_owned_operands_of_a_value_call_at_an_exit_lower_in_an_anonymous_function(
 /// it with that one E0200, the forms of the others not reported.
 #[test]
 fn a_literal_is_made_once_over_the_attempts_and_not_lowered_in_a_stopped_unit() {
-    let inner = "ap(fn(v: U32) -> U32 {\n    let _ = assert_near\n    v\n  }, 1)";
-    let tail = "\nuse std.dsp.test.assert_near\n";
-    let src = format!("{TAKES}pub fn h() -> U32 {{\n  let a = {inner}\n  let _ = assert_near\n  a\n}}\n{tail}");
+    let inner = "ap(fn(v: U32) -> U32 {\n    let _ = Buf::[fn()].zeroed\n    v\n  }, 1)";
+    let src = format!("{TAKES}pub fn h() -> U32 {{\n  let a = {inner}\n  let _ = Buf::[fn()].zeroed\n  a\n}}\n");
     let diags = core_err(&src);
     assert_eq!(diags.len(), 2, "{diags:?}");
-    let src = format!("{TAKES}pub fn h() -> U32 {{\n  let a = {inner}\n  a + \"abc\".len()\n}}\n{tail}");
+    let src = format!("{TAKES}pub fn h() -> U32 {{\n  let a = {inner}\n  a + \"abc\".len()\n}}\n");
     let diags = core_err(&src);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(diags[0].message.contains("Shared type `Str`"), "{diags:?}");
     let src = format!(
-        "{TAKES}pub fn h() -> U32 {{\n  let _ = assert_near\n  ap(fn(v: U32) -> U32 {{ v + \"abc\".len() }}, 1)\n}}\n{tail}"
+        "{TAKES}pub fn h() -> U32 {{\n  let _ = Buf::[fn()].zeroed\n  ap(fn(v: U32) -> U32 {{ v + \"abc\".len() }}, 1)\n}}\n"
     );
     let diags = core_err(&src);
     assert_eq!(diags.len(), 1, "{diags:?}");

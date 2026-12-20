@@ -1,5 +1,5 @@
 // The module that `main` reads: the same kinds of units as in `main`, and the constants that `main` reads.
-use std.test.gen
+use std.test.{gen, Gen}
 
 pub const ZERO: U32 = 0
 
@@ -20,9 +20,4 @@ fn util_reads() -> U32 {
 
 pub const UTIL_UNDERFLOWS: U32 = ZERO - 1   //~ E0419
 
-fn util_roll() -> U32 {
-  let _ = gen.u32(0, 3)   //~ E0200
-  3
-}
-
-pub const UTIL_ROLLED: U32 = util_roll()
+pub const UTIL_ROLLED: Gen[U32] = gen.u32(3, 0)   //~ E0419

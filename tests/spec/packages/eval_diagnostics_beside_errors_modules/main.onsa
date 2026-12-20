@@ -4,11 +4,10 @@
 
 // R-606, S-1362 (W9-12 B4b-1), the package of two modules (the module of the same package: negative/eval_diagnostics_beside_check_errors.onsa): the diagnostics of the evaluation stage
 // (§6.6, §15.2, §18.1) are those of a unit, so a unit that has no error of the checks has them though a unit of the package, in its own module or in the other, has one: this
-// module has the E0312 of a constant that reads itself through a function, the E0419 of an initializer that panics and the E0200 of a function of `std` that the evaluation
-// does not give, beside its own error (an E0401), and so does `util`. A constant that reads a unit that has an error of the checks, in this module or in `util`, or a
+// module has the E0312 of a constant that reads itself through a function, the E0419 of an initializer that panics and the E0419 of a generator of a bad range, beside its own error (an E0401), and so does `util`. A constant that reads a unit that has an error of the checks, in this module or in `util`, or a
 // constant that failed in `util` (a cycle, a panic), has no diagnostic of its own (§18.1). A cycle of constants that crosses the modules is E0310 (§15.1), so each cycle is in one module.
 use util.{ZERO, UTIL_TYPED, UTIL_LOOP, UTIL_UNDERFLOWS, util_dirty}
-use std.test.gen
+use std.test.{gen, Gen}
 
 // The unit that has an error of the checks.
 pub fn wrong_type() -> U32 {
@@ -24,12 +23,7 @@ fn main_reads() -> U32 {
 
 const MAIN_UNDERFLOWS: U32 = ZERO - 1   //~ E0419
 
-fn main_roll() -> U32 {
-  let _ = gen.u32(0, 3)   //~ E0200
-  3
-}
-
-const MAIN_ROLLED: U32 = main_roll()
+const MAIN_ROLLED: Gen[U32] = gen.u32(3, 0)   //~ E0419
 
 // The readers of what failed in `util`: a unit that has an error of the checks (a `const` and a function), a cycle and an initializer that panics.
 const READS_UTIL_TYPED: U32 = UTIL_TYPED - 1
@@ -41,5 +35,5 @@ const READS_UTIL_LOOP: U32 = UTIL_LOOP + 1
 const READS_UTIL_UNDERFLOWS: U32 = UTIL_UNDERFLOWS - 1
 
 pub fn reads_them() -> U32 {
-  MAIN_LOOP + MAIN_UNDERFLOWS + MAIN_ROLLED + READS_UTIL_TYPED + READS_UTIL_DIRTY + READS_UTIL_LOOP + READS_UTIL_UNDERFLOWS
+  MAIN_LOOP + MAIN_UNDERFLOWS + READS_UTIL_TYPED + READS_UTIL_DIRTY + READS_UTIL_LOOP + READS_UTIL_UNDERFLOWS
 }

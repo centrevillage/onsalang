@@ -254,7 +254,7 @@ pub(super) fn fn_value(
     let value = |g| Expr::new(ty, span, ExprKind::FnRef(g));
     if let Some(v) = no_decl_default(lw, cx, def, of, span)? {
         let v = v?;
-        return Ok(value(lw.wrapper(Wrapped::Default(v.ty), ty, span, |_, _, _| Ok(v))?));
+        return Ok(value(lw.wrapper(Wrapped::Default(v.ty), ty, span, |_, _, _, _| Ok(v))?));
     }
     let (def, gargs) = lw.instance_target(def, of, inst, cx, span)?;
     if matches!(&lw.a.def(def).kind, DefKind::Fn(f) if f.target) {
@@ -266,7 +266,7 @@ pub(super) fn fn_value(
 /// A variant of a payload as a value (§4.4), of the type `ty`: the wrapper
 /// whose body makes it of its arguments, which it takes (`move`).
 pub(super) fn ctor_value(lw: &mut Lowerer, tag: u32, ty: CTy, span: Span) -> R<Expr> {
-    let g = lw.wrapper(Wrapped::Ctor(ty, tag), ty, span, |lw, args, ret| {
+    let g = lw.wrapper(Wrapped::Ctor(ty, tag), ty, span, |lw, args, ret, _| {
         let TyKind::Enum(id) = *lw.m.tys.kind(ret) else { return Err(internal(span, "a variant value of no enum")) };
         let fields = args.into_iter().map(|a| a.expr).collect();
         Ok(Expr::new(ret, span, ExprKind::Variant { ty: id, tag, fields }))
@@ -275,25 +275,31 @@ pub(super) fn ctor_value(lw: &mut Lowerer, tag: u32, ty: CTy, span: Span) -> R<E
 }
 
 /// The value of the `target` declaration `def` of std at `gargs` (§6.1), of
-/// the type `ty`: the wrapper whose body is its primitive, one of each
-/// primitive and type, at the declaration.
+/// the type `ty`: a wrapper of its primitive or, for `array.from_fn`, a
+/// build that calls its parameter at each index.
 fn target_value(lw: &mut Lowerer, def: DefId, gargs: &[GenericArg], ty: CTy, span: Span) -> R<FnId> {
     let Some(&row) = lw.a.prims.get(&def) else {
         return Err(internal(span, "a `target` declaration without a row"));
     };
-    // S-1304: the panic of the value is at the declaration (its `.(` in
-    // `calls`), a wrapper being of no place it is put at; `assert_near` panics at its
-    // call (§11.8), `array.from_fn` is expanded where it is called, and the
-    // `std.test` ones have no primitive to run until M5.
-    if matches!(row, PrimRow::AssertNear | PrimRow::FromFn | PrimRow::Pending(_)) {
-        let name = format!("std.{}", lw.a.qualified_name(def));
-        return Err(unsupported(span, Feature::TargetFnValues, &[&name]));
+    // S-1304: a panic in the wrapper is at the declaration, with the `.(` in `calls`.
+    let at = lw.a.def(def).span;
+    if row == PrimRow::FromFn {
+        return lw.wrapper(Wrapped::FromFn(ty), ty, at, |lw, mut args, ret, locals| {
+            let TyKind::Array(elem, n) = *lw.m.tys.kind(ret) else { return Err(internal(at, "from_fn type")) };
+            let Some(f) = args.pop() else { return Err(internal(at, "from_fn arity")) };
+            let var = LocalId(locals.len() as u32);
+            locals.push(Local::value("__i", Types::U32));
+            let callee = Callee::Value(Box::new(f.expr));
+            let args = vec![Arg { mode: Mode::Borrow, expr: Expr::new(Types::U32, at, ExprKind::Local(var)) }];
+            let body = value_block(Expr::new(elem, at, ExprKind::Call { callee, args }));
+            Ok(Expr::new(ret, at, ExprKind::Build { var, n, body, call: false }))
+        });
     }
     let TyKind::FnPtr(sig) = lw.m.tys.kind(ty) else { return Err(internal(span, "a value of no function type")) };
     let prim = target_prim(lw, (def, row), gargs, sig.ret, span)?;
-    let at = lw.a.def(def).span;
-    let body = |_: &mut Lowerer, args, ret| Ok(Expr::new(ret, at, ExprKind::Prim { prim: prim.clone(), args }));
-    lw.wrapper(Wrapped::Prim(prim.clone(), ty), ty, at, body)
+    lw.wrapper(Wrapped::Prim(prim.clone(), ty), ty, at, |_, args, ret, _| {
+        Ok(Expr::new(ret, at, ExprKind::Prim { prim, args }))
+    })
 }
 
 /// `f.(args)` (§6.1): the callee, then the arguments (§3.5), each named as

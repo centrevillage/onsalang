@@ -193,7 +193,7 @@ pub(super) fn trunc_to_int(x: f64, from: FloatKind, to: IntKind, sat: bool, span
         } else {
             // The value in the `Show` form of its own type (`spec/tools.md` §4):
             // an `F32` widened to `f64` is exact, and goes back exactly.
-            let shown = value::show(&match from {
+            let shown = value::show_scalar(&match from {
                 FloatKind::F32 => Value::F32(x as f32),
                 FloatKind::F64 => Value::F64(x),
             });

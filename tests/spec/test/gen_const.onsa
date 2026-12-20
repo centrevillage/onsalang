@@ -1,0 +1,39 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.8", "§6.6"]
+
+// M5-01 U1/t (§11.8, §6.6): a generator is a value that the compile-time evaluation builds (the generators are functions of
+// `std.test.gen`, and the evaluation of an initializer gives them), so a `const` holds one and the tests read it. Every test that
+// reads the `const` gets a generator of the same range (a `const` is a value, §6.6); the values it draws are not
+// promised to be the same (each test has its own `Random`, §11.8). A `const` of a bad range is E0419 (negative/const_gen_panics.onsa).
+
+use std.test.{check, gen, Gen}
+
+const SMALL: Gen[U32] = gen.u32(0, 9)
+
+const UNIT: Gen[F32] = gen.f32(0.0, 1.0)
+
+const BOTH: Gen[(U32, F32)] = gen.pair(gen.u32(0, 9), gen.f32(0.0, 1.0))
+
+const OF_CONSTS: Gen[(U32, F32)] = gen.pair(SMALL, UNIT)
+
+test "a const generator in a test" {
+  check(100, SMALL, fn(x: U32) -> Bool { x <= 9 })
+}
+
+test "the same const generator in another test" {
+  check(100, SMALL, fn(x: U32) -> Bool { x <= 9 })
+}
+
+test "a const generator of floats" {
+  check(100, UNIT, fn(x: F32) -> Bool { 0.0 <= x && x <= 1.0 })
+}
+
+test "a const generator of pairs" {
+  check(100, BOTH, fn(p: (U32, F32)) -> Bool { p.0 <= 9 && 0.0 <= p.1 && p.1 <= 1.0 })
+}
+
+test "a const generator built of consts" {
+  check(100, OF_CONSTS, fn(p: (U32, F32)) -> Bool { p.0 <= 9 && 0.0 <= p.1 && p.1 <= 1.0 })
+}

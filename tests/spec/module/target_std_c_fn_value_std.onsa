@@ -1,0 +1,37 @@
+// onsa.toml
+// [package]
+// name = "target_std_c_fn_value_std"
+// edition = "2026"
+//
+// [export]
+// prefix = "tsc_fvs_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§15.2", "§11.8", "§6.1"]
+
+use std.dsp.test.assert_near
+
+// M5-01 U2/t, S-1304 (§15.2: "全ての変換先が与えるのを原則とする。この版で与えない変換先があれば、その実行やビルドの入口から届く位置でそれを使うプログラムは、… 使った位置で E0200"):
+// the value of a `std` function that the C target does not give is the same use as its call. `assert_near` is not given by the C backend (target_std_c_direct.onsa), and
+// the value of it that an exported item makes is reported at the place where the value is written, with the target named; the call through the value is no other report.
+// `onsa check` does not depend on the target, and the interpreter gives the value (tests/spec/test/std_fn_values.onsa).
+
+@export
+pub fn near_by_a_value(x: F64) -> F64 {
+  let f = assert_near   //~ E0200 [host]
+  f.(x, 1.0, 0.1)
+  x
+}
+
+// An exported function that has no such value is built.
+@export
+pub fn plain(x: F64) -> F64 {
+  x + 1.0
+}
