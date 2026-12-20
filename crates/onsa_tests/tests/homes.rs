@@ -414,3 +414,6 @@ fn host_and_prev_homes() {
         assert!(count > 0 && homes > 0);
     });
 }
+
+#[path = "homes/reuse.rs"]
+mod reuse;

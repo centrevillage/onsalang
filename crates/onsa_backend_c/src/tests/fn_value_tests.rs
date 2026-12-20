@@ -35,6 +35,7 @@ fn func(name: &str, params: Vec<(Mode, CTy)>, ret: CTy, locals: Vec<Local>, body
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     }
@@ -195,6 +196,7 @@ fn a_pair_of_a_result_through_out_takes_it_first() {
     let h = FnDef {
         sret: true,
         ret_local: out(1),
+        reuse: None,
         ..func("m.h", vec![(Mode::Borrow, u)], arr, h_locals, body(call), sp())
     };
     let args = vec![Arg { mode: Mode::Borrow, expr: local(0, u) }];

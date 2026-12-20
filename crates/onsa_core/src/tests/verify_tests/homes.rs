@@ -580,3 +580,225 @@ fn split_second_root_overwritten() {
     tick(&mut m, &[a, a, pair], homes, body);
     bad(&m, "home read after write");
 }
+
+fn reusable(t: CTy) -> FnDef {
+    let p = Param { local: LocalId(0), mode: Mode::Borrow, ty: t };
+    let mut g = f(
+        "update",
+        vec![p],
+        t,
+        vec![Local::value("b", t), Local::value("o", t)],
+        vec![bind(1, local_at(t, 0))],
+        local_at(t, 1),
+    );
+    g.sret = true;
+    g.ret_local = Some(ResultLocal { local: LocalId(1), by: ResultBy::Let });
+    g.reuse = Some(LocalId(0));
+    g
+}
+
+fn v40(m: &Module) {
+    let err = check(m).expect_err("unsafe reuse");
+    assert!(err.rule == Rule::V40 && err.span.is_some(), "{err}");
+}
+
+#[test]
+fn reuse_contract() {
+    let (mut m, a) = start();
+    m.fns.push(reusable(a));
+    m.fill_all_facts();
+    check(&m).unwrap();
+    assert_eq!(verify(&m).unwrap_err().rule, Rule::V40);
+    let fail = |edit: &dyn Fn(&mut FnDef)| {
+        let mut invalid = m.clone();
+        edit(&mut invalid.fns[0]);
+        v40(&invalid);
+    };
+    fail(&|g| g.body = None);
+    fail(&|g| g.sret = false);
+    fail(&|g| g.ret_local = None);
+    fail(&|g| g.ret_local.as_mut().unwrap().by = ResultBy::Unnamed);
+    fail(&|g| g.reuse = Some(LocalId(1)));
+    fail(&|g| {
+        g.locals.push(Local::value("copy", a));
+        g.body.as_mut().unwrap().stmts = vec![bind(2, local_at(a, 0)), bind(1, local_at(a, 2))];
+        g.reuse = Some(LocalId(2));
+    });
+    fail(&|g| {
+        g.locals.push(Local::value("unused", a));
+        g.body.as_mut().unwrap().stmts = vec![bind(2, local_at(a, 0)), bind(1, fresh(a))];
+    });
+    fail(&|g| g.params[0].mode = Mode::Inout);
+    fail(&|g| g.params[0].ty = Types::U32);
+    fail(&|g| g.body.as_mut().unwrap().stmts[0] = bind(1, fresh(a)));
+    fail(&|g| {
+        let b = g.body.as_mut().unwrap();
+        b.stmts =
+            vec![read(Expr::new(Types::UNIT, at(), ExprKind::Block(block(std::mem::take(&mut b.stmts), unit()))))];
+    });
+    fail(&|g| g.body.as_mut().unwrap().stmts.push(bind(1, fresh(a))));
+    fail(&|g| g.body.as_mut().unwrap().stmts.push(read(local_at(a, 0))));
+    let span = m.tys.intern(TyKind::Span(Types::U32));
+    let view = m.tys.intern(TyKind::Tuple([span].into()));
+    let buf = m.tys.intern(TyKind::Buf(Types::U32));
+    let owner = m.tys.intern(TyKind::Tuple([buf].into()));
+    m.fill_all_facts();
+    m.fns[0].params[0].ty = view;
+    v40(&m);
+    for ty in [view, owner, Types::U32] {
+        m.fns[0] = reusable(ty);
+        // A view also makes the return look like a later read. Require
+        // rejection of the signature itself, before checking the body.
+        v40(&m);
+        assert!(check(&m).unwrap_err().message.contains("invalid reuse"));
+    }
+}
+
+#[test]
+fn reuse_indirect_reads() {
+    let (mut m, a) = start();
+    let span = m.tys.intern(TyKind::Span(Types::U32));
+    let c = m.tys.intern(TyKind::Closure(Box::new(FnSig { params: vec![], ret: Types::UNIT })));
+    m.fns.push(reusable(a));
+    callee(&mut m, &[(Mode::Borrow, a)], Types::UNIT);
+    m.fns[1].env = 1;
+    m.fill_all_facts();
+    for k in 0..4 {
+        let mut g = reusable(a);
+        let (t, def) = match k {
+            0 => (a, st(at(), StmtKind::Alias(LocalId(2), root(0)))),
+            1 => (span, bind(2, Expr::new(span, at(), ExprKind::SpanOf(Box::new(local_at(a, 0)))))),
+            2 => (c, bind(2, Expr::new(c, at(), ExprKind::Closure { fn_: FnId(1), caps: vec![local_at(a, 0)] }))),
+            _ => {
+                g.homes = vec![home(2, root(0))];
+                (a, bind(2, local_at(a, 0)))
+            }
+        };
+        g.locals.push(Local::value("before", t));
+        if k == 0 {
+            g.locals[2].kind = LocalKind::Alias { write: false };
+        }
+        let b = g.body.as_mut().unwrap();
+        b.stmts.insert(0, def);
+        b.stmts.push(read(local_at(t, 2)));
+        m.fns[0] = g;
+        v40(&m);
+        m.fns[0].reuse = None;
+        check(&m).unwrap();
+    }
+}
+
+#[test]
+fn reuse_call() {
+    let (mut m, a) = start();
+    let body = vec![
+        bind(1, local_at(a, 0)),
+        bind(2, call(a, vec![(Mode::Borrow, local_at(a, 1))])),
+        put(root(0), local_at(a, 2)),
+    ];
+    tick(&mut m, &[a, a, a], vec![home(1, root(0)), home(2, root(0))], body);
+    m.fns.push(reusable(a));
+    check(&m).unwrap();
+    let mut wrong = m.clone();
+    wrong.fns[1].reuse = None;
+    bad(&wrong, "construction");
+    let mut indirect = m.clone();
+    let ptr = indirect.tys.intern(TyKind::FnPtr(Box::new(FnSig { params: vec![(Mode::Borrow, a)], ret: a })));
+    indirect.fill_all_facts();
+    let callee_value = Callee::Value(Box::new(local_at(ptr, 3)));
+    indirect.fns[0].locals.push(Local::value("fun", ptr));
+    indirect.fns[0].body.as_mut().unwrap().stmts.insert(0, bind(3, Expr::new(ptr, at(), ExprKind::FnRef(FnId(1)))));
+    let args = vec![Arg { mode: Mode::Borrow, expr: local_at(a, 1) }];
+    indirect.fns[0].body.as_mut().unwrap().stmts[2] =
+        bind(2, Expr::new(a, at(), ExprKind::Call { callee: callee_value, args }));
+    bad(&indirect, "construction");
+    let mut nested = m.clone();
+    let step = call(a, vec![(Mode::Borrow, local_at(a, 1))]);
+    let wrapped = Expr::new(a, at(), ExprKind::Block(block(vec![], step)));
+    nested.fns[0].body.as_mut().unwrap().stmts[1] = bind(2, wrapped);
+    bad(&nested, "construction");
+    let mut stale = m.clone();
+    stale.fns[0].body.as_mut().unwrap().stmts.push(read(local_at(a, 1)));
+    bad(&stale, "read after write");
+    let span = m.tys.intern(TyKind::Span(Types::U32));
+    let c = m.tys.intern(TyKind::Closure(Box::new(FnSig { params: vec![], ret: Types::UNIT })));
+    callee(&mut m, &[(Mode::Borrow, a)], Types::UNIT);
+    m.fns[2].env = 1;
+    m.fill_all_facts();
+    for t in [a, span, c] {
+        let mut wrong = m.clone();
+        let update = &mut wrong.fns[1];
+        update.locals.push(Local::value("other", t));
+        update.params.push(Param { local: LocalId(2), mode: Mode::Borrow, ty: t });
+        let g = &mut wrong.fns[0];
+        let b = g.body.as_mut().unwrap();
+        let other = if t == a {
+            1
+        } else {
+            let x = if t == span {
+                ExprKind::SpanOf(Box::new(local_at(a, 1)))
+            } else {
+                ExprKind::Closure { fn_: FnId(2), caps: vec![local_at(a, 1)] }
+            };
+            g.locals.push(Local::value("v", t));
+            b.stmts.insert(1, bind(3, Expr::new(t, at(), x)));
+            3
+        };
+        let i = b.stmts.len() - 2;
+        b.stmts[i] = bind(2, call(a, vec![(Mode::Borrow, local_at(a, 1)), (Mode::Borrow, local_at(t, other))]));
+        bad(&wrong, "construction");
+    }
+}
+
+#[test]
+fn reuse_unknown_view() {
+    let (mut m, a) = start();
+    let c = m.tys.intern(TyKind::Closure(Box::new(FnSig { params: vec![], ret: Types::UNIT })));
+    let mut g = reusable(a);
+    let body = g.body.as_mut().unwrap();
+    for i in 2..11 {
+        g.locals.push(Local::value("a", a));
+        body.stmts.insert(0, bind(i, fresh(a)));
+    }
+    let caps = (2..11).map(|i| local_at(a, i)).collect();
+    g.locals.push(Local::value("c", c));
+    body.stmts.insert(9, bind(11, Expr::new(c, at(), ExprKind::Closure { fn_: FnId(1), caps })));
+    body.stmts.push(read(local_at(c, 11)));
+    m.fns.push(g);
+    callee(&mut m, &[(Mode::Borrow, a); 9], Types::UNIT);
+    m.fns[1].env = 9;
+    m.fill_all_facts();
+    v40(&m);
+    m.fns[0].reuse = None;
+    check(&m).unwrap();
+}
+
+#[test]
+fn reuse_whole_local_only() {
+    let (mut m, a) = start();
+    let pair = m.tys.intern(TyKind::Tuple([a, a].into()));
+    let dest = field(root(0), 0);
+    let arg = get(a, local_at(pair, 0), 0);
+    let body = vec![bind(1, call(a, vec![(Mode::Borrow, arg)])), put(dest.clone(), local_at(a, 1))];
+    tick(&mut m, &[pair, a], vec![home(1, dest)], body);
+    m.fns.push(reusable(a));
+    bad(&m, "construction");
+}
+
+#[test]
+fn reuse_needs_identical_storage() {
+    let (mut m, a) = start();
+    // V-13 paths overlap at an index. That alone does not prove the
+    // identity of the two slots required for the V-38 exception.
+    let rows = m.tys.intern(TyKind::Array(a, 2));
+    let target = known_place(root(0), int(1));
+    let body = vec![
+        bind(1, known_at(a, local_at(rows, 0), int(0))),
+        bind(2, call(a, vec![(Mode::Borrow, local_at(a, 1))])),
+        put(target.clone(), local_at(a, 2)),
+    ];
+    let homes = vec![home(1, known_place(root(0), int(0))), home(2, target)];
+    tick(&mut m, &[rows, a, a], homes, body);
+    m.fns.push(reusable(a));
+    bad(&m, "construction");
+}

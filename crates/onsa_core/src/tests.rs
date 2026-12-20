@@ -548,6 +548,7 @@ fn a_cycle_of_what_lowering_makes_is_not_reported() {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     };
@@ -583,6 +584,7 @@ fn verifier_rejects_bad_modules() {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });
@@ -647,6 +649,7 @@ fn the_verifier_rejects_an_index_known_in_range_outside_the_sample_loop() {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });

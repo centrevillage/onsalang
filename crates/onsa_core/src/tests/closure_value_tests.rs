@@ -46,6 +46,7 @@ fn def(name: &str, params: &[(&str, CTy)], locals: &[(&str, CTy)], ret: CTy, bod
         ret,
         sret: false,
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
         rt: false,

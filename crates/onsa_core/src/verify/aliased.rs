@@ -419,6 +419,22 @@ impl V<'_> {
     /// alone the use ends (`finish`).
     pub(super) fn alias_used(&mut self, l: LocalId, finish: bool) -> R<()> {
         let mut chain = self.aliased.chain.take();
+        if let Some(b) = self.homes.reused {
+            let paths = chain.get_or_insert_with(|| Path::of_place(self.aliases, &Place::Local(l)));
+            for p in paths.iter() {
+                let overlaps = |mut q: Path| {
+                    self.homes.resolve(&mut q);
+                    q.root == b
+                };
+                let hit = match self.aliases.views(p.root) {
+                    Some(ps) => ps.iter().any(|q| q.clone().is_none_or(overlaps)),
+                    None => overlaps(p.clone()),
+                };
+                if hit {
+                    return Err(self.err(Rule::V40, "use of reused parameter after result let"));
+                }
+            }
+        }
         if self.homes.on() {
             if let Some(ps) = self.aliases.views(l) {
                 if ps.contains(&None) && self.homes.blocks.iter().any(|b| b.2 > 0) {

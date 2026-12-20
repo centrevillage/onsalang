@@ -145,6 +145,7 @@ fn the_place_of_an_element_of_a_tuple_has_its_type() {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     };

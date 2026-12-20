@@ -457,6 +457,7 @@ fn a_core_of_the_depth_limit_is_verified_in_the_normal_form() {
             decl,
             hoisted,
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         });
@@ -502,6 +503,7 @@ fn shows(shown: Vec<Expr>) -> Module {
         decl,
         hoisted,
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });
@@ -906,6 +908,7 @@ fn a_deep_index_and_deep_forms_are_verified_in_the_normal_form() {
             decl,
             hoisted,
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         });

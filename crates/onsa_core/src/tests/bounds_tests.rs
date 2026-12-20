@@ -84,6 +84,7 @@ fn module(base: TyKind, tys: &[CTy], make: impl FnOnce(CTy) -> Vec<Stmt>) -> Mod
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });
@@ -788,6 +789,7 @@ fn a_struct_literal_and_an_inout_argument_of_the_write_position() {
             decl: None,
             hoisted: Vec::new(),
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         });

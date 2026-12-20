@@ -421,6 +421,8 @@ pub struct FnDef {
     /// (V-14, `lower::result`): the local every value returned is a whole
     /// read of (NRVO), else one the body does not name; and how it is made.
     pub ret_local: Option<ResultLocal>,
+    /// Borrowed parameter whose storage may also hold the result (V-40).
+    pub reuse: Option<LocalId>,
     /// Resolved storage, ordered by (local, part). Empty before normalization.
     pub homes: Vec<Home>,
     /// Array fills proved dead (V-39), in increasing local order.
@@ -549,6 +551,12 @@ impl FnDef {
                 skip(x);
             }
         }
+    }
+
+    /// Position of the parameter marked by V-40.
+    pub fn reuse_index(&self) -> Option<usize> {
+        let b = self.reuse?;
+        self.params.iter().position(|p| p.local == b)
     }
 
     /// The local of the result ([`FnDef::ret_local`]).

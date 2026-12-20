@@ -60,6 +60,7 @@ fn module(tys: Types, locals: &[CTy], consts: Vec<ConstDef>, stmts: Vec<Stmt>, v
             decl: None,
             hoisted: Vec::new(),
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         }],

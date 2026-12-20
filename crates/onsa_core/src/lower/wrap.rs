@@ -90,6 +90,7 @@ impl Lowerer<'_> {
             env: 0,
             wrapper: true,
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         });

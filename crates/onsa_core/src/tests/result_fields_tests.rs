@@ -55,6 +55,7 @@ fn module(stmts: Vec<Stmt>) -> Module {
         decl: None,
         hoisted: Vec::new(),
         ret_local: Some(ResultLocal { local: S, by: ResultBy::Fields }),
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });

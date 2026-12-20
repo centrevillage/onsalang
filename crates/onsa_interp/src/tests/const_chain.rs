@@ -66,6 +66,7 @@ fn module(body: impl Fn(CTy, CTy) -> Expr) -> Module {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     };
@@ -157,6 +158,7 @@ fn heavy_a_read_of_an_element_does_not_copy_the_constant() {
             decl: None,
             hoisted: Vec::new(),
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         };

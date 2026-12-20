@@ -9,11 +9,39 @@ use crate::{
 use std::collections::{HashMap, HashSet};
 type Key = (LocalId, Option<u32>);
 
+// V-40. Uses after this declaration are checked by the V-21 walk.
+pub(super) fn check_reuse(m: &Module, form: super::Form, f: &FnDef, b: LocalId) -> R<()> {
+    if form == super::Form::Normal
+        && f.sret
+        && m.facts(f.ret).copy
+        && !m.facts(f.ret).views
+        && f.params
+            .iter()
+            .any(|p| p.local == b && p.mode == Mode::Borrow && p.ty == f.ret && p.mode.by_address(&m.tys, p.ty))
+        && let Some(ResultLocal { local: r, by: ResultBy::Let }) = f.ret_local
+        && f.body.as_ref().is_some_and(|body| {
+            body.stmts.iter().any(
+                |s| matches!(&s.kind, StmtKind::Let(l,x) if *l == r && matches!(x.kind,ExprKind::Local(k) if k == b)),
+            )
+        })
+    {
+        return Ok(());
+    }
+
+    Err(super::VerifyError {
+        rule: Rule::V40,
+        fn_name: f.name.clone(),
+        span: Some(f.span),
+        message: "invalid reuse parameter or result initializer".into(),
+    })
+}
+
 #[derive(Default)]
 pub(super) struct Homes {
     slots: HashMap<Key, Path>,
+    pub(super) reused: Option<LocalId>,
     split: HashSet<LocalId>,
-    dest: HashMap<*const Expr, (Place, bool)>,
+    dest: HashMap<*const Expr, (Place, bool, bool)>,
     // Check every tail before closing windows at the result Let itself.
     result_let: Option<LocalId>,
     // Locals with a non-copy tail, until their Let.
@@ -52,7 +80,8 @@ impl Homes {
     }
     fn to(&mut self, p: Place, v: &Expr, assign: bool) {
         crate::owns::tails(v, &mut |e| {
-            self.dest.insert(e, (p.clone(), assign));
+            let direct_let = !assign && std::ptr::eq(e, v) && self.slots.contains_key(&(p.root(), None));
+            self.dest.insert(e, (p.clone(), assign, direct_let));
         });
     }
 }
@@ -183,6 +212,11 @@ impl V<'_> {
         Ok(())
     }
     pub(super) fn home_let(&mut self, l: LocalId) -> R<()> {
+        if let Some(b) = self.f.filter(|f| f.result_local() == Some(l)).and_then(|f| f.reuse)
+            && self.homes.reused.replace(b).is_some()
+        {
+            return Err(self.err(Rule::V40, "second result let with reuse"));
+        }
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
         let local = Place::Local(l);
         if self.homes.result_let == Some(l) {
@@ -269,7 +303,7 @@ impl V<'_> {
     }
     pub(super) fn home_tail(&mut self, e: &Expr) -> R<()> {
         let Some(f) = self.f.filter(|_| self.homes.on()) else { return Ok(()) };
-        let Some((target, assign)) = self.homes.dest.remove(&std::ptr::from_ref(e)) else { return Ok(()) };
+        let Some((target, assign, direct_let)) = self.homes.dest.remove(&std::ptr::from_ref(e)) else { return Ok(()) };
         let p = crate::alias::resolve(self.aliases, &target);
         let mut to = Path::of_place(self.aliases, &target);
         let h = &mut self.homes;
@@ -290,7 +324,20 @@ impl V<'_> {
             hit |= to.iter().any(|d| paths::meets(Some(d), r.as_ref()));
         };
         let fields = e.literal_fields();
-        if fields.is_none() {
+        if let ExprKind::Call { callee: Callee::Fn(g), args } = &e.kind
+            && direct_let
+            && let Some(i) = self.m.fn_(*g).reuse_index()
+            && let Some(a) = args.get(i)
+            && matches!(a.expr.kind, ExprKind::Local(_))
+            && f.same_storage(&p, &a.expr)
+        {
+            // Skip only this argument, even when another has identical text.
+            paths::addressed(self.aliases, e, args, &self.m.tys, &views, &mut |x, _, path| {
+                if !std::ptr::eq(x, &a.expr) {
+                    check(path);
+                }
+            });
+        } else if fields.is_none() {
             paths::built_reads(self.aliases, e, &self.m.tys, &views, &mut check);
         }
         let mut copies = vec![];

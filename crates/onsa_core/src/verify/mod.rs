@@ -34,7 +34,7 @@ mod values;
 pub enum Rule {
     V01 = 1, V02, V03, V04, V05, V06, V07, V08, V09, V10,
     V11, V12, V13, V14, V15, V16, V17, V18,
-    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39,
+    V20 = 20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
 }
 
 impl fmt::Display for Rule {
@@ -203,6 +203,9 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         }
     }
     for (i, (f, &process)) in m.fns.iter().zip(&process).enumerate() {
+        if let Some(b) = f.reuse {
+            homes::check_reuse(m, form, f, b)?;
+        }
         if !f.no_fill.is_empty() && (form != Form::Normal || f.body.is_none()) {
             return Err(VerifyError {
                 rule: Rule::V39,

@@ -467,6 +467,10 @@ impl<'a> Dumper<'a> {
             self.out.push(' ');
             self.local(r.local);
         }
+        if let Some(b) = f.reuse {
+            self.out.push_str(" reuse ");
+            self.local(b);
+        }
         if f.env > 0 {
             let _ = write!(self.out, " env {}", f.env);
         }

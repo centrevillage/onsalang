@@ -18,6 +18,13 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn stmt_of(&mut self, s: &Stmt) -> R<()> {
         match &s.kind {
             StmtKind::Let(l, e) => {
+                if Some(*l) == self.def.result_local()
+                    && let Some(b) = self.def.reuse
+                {
+                    let (out, src) = (&self.local(*l)?.name, &self.local(b)?.name);
+                    self.line(&format!("if ({out} != {src}) {{ (*{out}) = (*{src}); }}"));
+                    return Ok(());
+                }
                 // A home is never hoisted (V-38). Bind its lvalue where
                 // the Let sees it, before emitting the initializer.
                 let homes = self.def.homes_of(*l);

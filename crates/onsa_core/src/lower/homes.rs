@@ -42,6 +42,8 @@ struct LocalInfo {
 struct Slot {
     // Whole locals copied into this field at tuple tails.
     copies: Vec<LocalId>,
+    // Whole local passed to the reusable parameter of a direct call.
+    reuse: Option<LocalId>,
     last: usize,
     previous: Option<usize>,
     home: Option<Home>,
@@ -69,6 +71,65 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
     if !f.locals.iter().any(|l| m.tys.is_aggregate(l.ty) && m.facts(l.ty).copy) {
         return vec![];
     }
+    let mut s = scan(m, f, body);
+    finish(&mut s);
+    s.locals
+        .into_iter()
+        .flat_map(|x| x.slot.home.into_iter().chain(x.parts.into_iter().filter_map(|y| y.home)))
+        .collect()
+}
+
+// V-40. Decide all callees before opening any caller's window. Treat
+// potential read homes on b as aliases even before choosing the homes.
+pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
+    let ResultLocal { local: r, by: ResultBy::Let } = f.ret_local? else { return None };
+    if !f.sret || !m.facts(f.ret).copy || m.facts(f.ret).views {
+        return None;
+    }
+    let body = f.body.as_ref()?;
+    let b = body.stmts.iter().find_map(|s| match &s.kind {
+        StmtKind::Let(l, Expr { kind: ExprKind::Local(b), .. }) if *l == r => Some(*b),
+        _ => None,
+    })?;
+    let p = f.params.iter().find(|p| p.local == b)?;
+    if p.mode != Mode::Borrow || p.ty != f.ret || !p.mode.by_address(&m.tys, p.ty) {
+        return None;
+    }
+    let s = scan(m, f, body);
+    let def = s.locals[r.0 as usize].def?;
+    if !std::ptr::eq(def.block, body)
+        || s.locals[b.0 as usize].slot.last != def.start
+        || s.unknown.is_some_and(|k| k >= def.end)
+    {
+        return None;
+    }
+    // Read homes are chosen in declaration order and may pass the
+    // same storage on through more than one copy.
+    let mut shared = vec![false; f.locals.len()];
+    shared[b.0 as usize] = true;
+    for (l, part, src) in s.reads {
+        let i = l.0 as usize;
+        if shared[src.root().0 as usize] && m.tys.is_aggregate(f.locals[i].ty) {
+            if s.locals[i].info(part)?.last >= def.end {
+                return None;
+            }
+            shared[i] = true;
+        }
+    }
+    // A place naming a view (e.g. an Alias of a span) can retain
+    // the view's root in the log, unlike the reads of expressions.
+    for entry in &s.log[def.end..] {
+        if let Access::Use(Some(p), _) = entry
+            && let Some(ps) = s.aliases.views(p.root)
+            && ps.iter().any(|q| q.as_ref().is_none_or(|q| shared[q.root.0 as usize]))
+        {
+            return None;
+        }
+    }
+    Some(b)
+}
+
+fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
     let mut s = Scan {
         m,
         f,
@@ -93,6 +154,10 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
         s.target(Place::Local(l), v);
     }
     s.block(body);
+    s
+}
+
+fn finish(s: &mut Scan<'_>) {
     // Bound the total work even for a long row of overlapping windows.
     // Once spent, leave the remaining copies in place.
     s.budget = 32 * s.log.len();
@@ -114,10 +179,6 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
     for (l, part, p) in std::mem::take(&mut s.reads) {
         s.try_home(l, part, p, None);
     }
-    s.locals
-        .into_iter()
-        .flat_map(|x| x.slot.home.into_iter().chain(x.parts.into_iter().filter_map(|y| y.home)))
-        .collect()
 }
 
 fn fields_only(p: &Place) -> bool {
@@ -253,6 +314,13 @@ impl Scan<'_> {
             }
             (if part.is_some() { def.start } else { def.end }, self.log.len())
         };
+        // One read in the initializer. In a flow this authorizes a
+        // later read home (End.copy); in buf = put(buf, ...) it is
+        // the destination itself. No other argument may see it.
+        let reuse = slot.reuse.filter(|a| {
+            let old = &self.locals[a.0 as usize].slot;
+            (dest.root == *a && dest.steps.is_empty()) || old.last < def.end
+        });
         let mut copies = slot.copies.len();
         for k in start..end {
             let cost = match &self.log[k] {
@@ -291,6 +359,9 @@ impl Scan<'_> {
                     if p.root == l {
                         continue;
                     }
+                    if !*write && k < def.end && reuse == Some(p.root) && p == &dest {
+                        continue;
+                    }
                     if !self.apart(&dest, p) {
                         return false;
                     }
@@ -312,7 +383,7 @@ impl Scan<'_> {
                 return false;
             }
             self.budget -= writes.len();
-            writes.push((dest, copy));
+            writes.push((dest, copy.or(reuse)));
         }
         true
     }
@@ -390,10 +461,23 @@ impl Scan<'_> {
                         self.log.push(Access::Jump);
                     }
                     if let StmtKind::Let(l, e) = &s.kind {
+                        let reuse = match &e.kind {
+                            ExprKind::Call { callee: Callee::Fn(g), args } => {
+                                self.m.fn_(*g).reuse_index().and_then(|i| {
+                                    let ExprKind::Local(a) = args[i].expr.kind else { return None };
+                                    let old = &self.locals[a.0 as usize];
+                                    (self.f.locals[a.0 as usize].kind == LocalKind::Value
+                                        && old.slot.previous.is_none_or(|k| k < start))
+                                    .then_some(a)
+                                })
+                            }
+                            _ => None,
+                        };
                         let x = &mut self.locals[l.0 as usize];
                         x.fixed |= x.def.is_some();
                         let point = Point { block: b, start, end: self.log.len() + 1 };
                         x.def = Some(point);
+                        x.slot.reuse = reuse;
                         x.built = matches!(e.kind, ExprKind::Build { call: false, .. });
                         if Some(*l) == self.f.result_local() {
                             // Only a direct name or literal, never just one arm.

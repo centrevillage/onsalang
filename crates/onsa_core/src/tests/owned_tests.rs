@@ -242,6 +242,7 @@ fn g_bare(stmts: Vec<Stmt>, hoisted: &[u32]) -> Module {
         decl: None,
         hoisted: hoisted.iter().map(|&h| LocalId(h)).collect(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });
@@ -527,6 +528,7 @@ fn ge(stmts: Vec<Stmt>) -> Module {
         decl: None,
         hoisted: vec![],
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });
@@ -760,6 +762,7 @@ fn go(c: Expr, l: u32) -> Module {
         decl: None,
         hoisted: vec![],
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });
@@ -2148,6 +2151,7 @@ fn takes(m: &mut Module, ns: &[N], (ids, count): ([u32; 2], usize)) -> bool {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });

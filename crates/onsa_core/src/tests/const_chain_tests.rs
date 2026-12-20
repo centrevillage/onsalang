@@ -126,6 +126,7 @@ fn calls(mode: Mode, arg: impl Fn(&mut Module) -> Expr) -> Module {
             decl,
             hoisted,
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         });

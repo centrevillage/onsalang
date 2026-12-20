@@ -23,6 +23,7 @@ pub fn with_homes(m: &Module) -> Module {
             }
         }
     }
+    let mut clones = HashMap::new();
     for f in out.fns.iter_mut().filter(|f| !f.homes.is_empty()) {
         let mut split = HashMap::new();
         for h in &f.homes {
@@ -34,7 +35,7 @@ pub fn with_homes(m: &Module) -> Module {
         }
         let mut body = f.body.take().unwrap();
         let result = f.ret_local.filter(|r| r.by != ResultBy::Fields && f.homes.iter().any(|h| h.at.root() == r.local));
-        let mut cx = Bind { f, split, result: result.map(|r| r.local) };
+        let mut cx = Bind { m, clones: &mut clones, f, split, result: result.map(|r| r.local) };
         cx.block(&mut body);
         // The result can already be addressed before its Let. Reserve
         // its slot and, for a literal, the slots of its individual fields.
@@ -53,10 +54,28 @@ pub fn with_homes(m: &Module) -> Module {
         }
         f.body = Some(body);
     }
+    // Clone after binding homes, so nested calls have also been redirected.
+    let mut originals: Vec<_> = clones.into_iter().collect();
+    originals.sort_by_key(|(_, id)| id.0);
+    for (g, id) in originals {
+        let mut f = out.fn_(g).clone();
+        let i = f.reuse_index().unwrap();
+        f.params[i].mode = Mode::Inout;
+        let (r, b) = (f.result_local().unwrap(), f.reuse.unwrap());
+        for s in &mut f.body.as_mut().unwrap().stmts {
+            if matches!(s.kind, StmtKind::Let(l, _) if l == r) {
+                s.kind = StmtKind::Alias(r, Place::Local(b));
+            }
+        }
+        assert_eq!(out.fns.len(), id.0 as usize);
+        out.fns.push(f);
+    }
     out
 }
 
 struct Bind<'a> {
+    m: &'a Module,
+    clones: &'a mut HashMap<FnId, FnId>,
     f: &'a FnDef,
     split: HashMap<(LocalId, u32), LocalId>,
     result: Option<LocalId>,
@@ -107,7 +126,16 @@ impl Bind<'_> {
             {
                 emit(Alias(l, h.at.clone()));
                 if !self.f.same_storage(&Place::Local(l), x) {
-                    emit(Assign(Place::Local(l), x.clone()));
+                    let mut value = x.clone();
+                    if let ExprKind::Call { callee: Callee::Fn(g), args } = &mut value.kind
+                        && let Some(i) = self.m.fn_(*g).reuse_index()
+                        && self.f.same_storage(&Place::Local(l), &args[i].expr)
+                    {
+                        args[i].mode = Mode::Inout;
+                        let next = FnId((self.m.fns.len() + self.clones.len()) as u32);
+                        *g = *self.clones.entry(*g).or_insert(next);
+                    }
+                    emit(Assign(Place::Local(l), value));
                 }
             } else {
                 let ty = x.ty;

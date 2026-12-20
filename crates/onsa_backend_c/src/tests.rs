@@ -109,6 +109,7 @@ fn one_fn(ty: CTy, body: Expr, extra_types: Vec<TypeDef>) -> Module {
             decl: None,
             hoisted: Vec::new(),
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         }],
@@ -419,6 +420,7 @@ fn array_wrappers_are_shared_and_enums_switch() {
         decl: None,
         hoisted: Vec::new(),
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     });
@@ -679,6 +681,7 @@ fn narrow_unsigned_compares_the_upper_bound_alone() {
                 decl: None,
                 hoisted: Vec::new(),
                 ret_local: None,
+                reuse: None,
                 homes: Vec::new(),
                 no_fill: Vec::new(),
             }],
@@ -752,6 +755,7 @@ fn a_hoisted_local_is_declared_at_the_head_and_its_let_assigns_it() {
         decl: None,
         hoisted: vec![LocalId(3)],
         ret_local: Some(ResultLocal { local: LocalId(2), by: ResultBy::Let }),
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
     };

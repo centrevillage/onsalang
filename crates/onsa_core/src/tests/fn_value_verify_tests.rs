@@ -58,6 +58,7 @@ fn def(name: &str, params: &[(Mode, CTy)], locals: Vec<Local>, ret: CTy, body: B
         ret,
         sret: false,
         ret_local: None,
+        reuse: None,
         homes: Vec::new(),
         no_fill: Vec::new(),
         rt: false,

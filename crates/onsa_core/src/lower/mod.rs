@@ -521,6 +521,11 @@ fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, Lowe
 }
 
 pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
+    if module.form == Form::Normal {
+        for i in 0..module.fns.len() {
+            module.fns[i].reuse = homes::reuse(module, &module.fns[i]);
+        }
+    }
     let mut tables = None;
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
@@ -921,6 +926,7 @@ impl<'a> Lowerer<'a> {
             env: 0,
             wrapper: false,
             ret_local: None,
+            reuse: None,
             homes: Vec::new(),
             no_fill: Vec::new(),
         });
