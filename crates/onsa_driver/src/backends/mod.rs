@@ -25,10 +25,11 @@ pub fn check_host_fp(fp: onsa_interp::FpMode) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn flows(m: &Module, tests: &[FnId]) -> Vec<usize> {
-    // Static reach before folding, following evaluated constants (§15.2).
+pub(crate) fn flows(m: &Module, roots: &[FnId]) -> Vec<usize> {
+    // Static reach before folding (§15.2). Checked renders are themselves
+    // roots. Scanning in flow order includes each index once for binary_search.
     let mut reached = vec![false; m.fns.len()];
-    for (id, _, _) in onsa_core::ItemGraph::build_sites(m, tests) {
+    for (id, _, _) in onsa_core::ItemGraph::build_sites(m, roots) {
         reached[id.0 as usize] = true;
     }
     m.flows.iter().enumerate().filter_map(|(i, f)| reached[f.fns.render?.0 as usize].then_some(i)).collect()

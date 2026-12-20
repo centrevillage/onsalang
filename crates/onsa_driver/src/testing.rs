@@ -6,11 +6,11 @@
 //! path and name identify it (S-55, R-68). The order of the steps (§18.2,
 //! S-242): the checks and the E0200 that do not depend on the target come
 //! first, on the whole package (the caller has lowered it), then `--filter`
-//! is matched on every test of the package, then the tests are narrowed to
+//! is matched on tests and requested exports, then both are narrowed to
 //! the module of a file passed inside the package (§15.1, S-286, S-311),
-//! then the E0200 of the interpreter that the selected tests reach (§15.2,
-//! W2-13), then the tests run.
+//! then E0200 from the entries that will run (§15.2, S-308), then execution.
 
+use onsa_core::{FnId, Module, TestMark, TyKind};
 use onsa_diag::{Diagnostic, SourceMap, Span};
 use serde::Serialize;
 
@@ -21,16 +21,18 @@ use crate::{InternalError, debug_contract, fill_found, guard_on_stack, reduce};
 /// Options of `onsa test`.
 #[derive(Debug, Default, Clone)]
 pub struct TestOptions {
-    /// Run only the tests whose full name text (§11.8) holds this text.
+    /// Match this text in test full names (§11.8) and requested flow paths.
     pub filter: Option<String>,
     /// Mixed into each test's random seed (§11.8).
     pub seed: u64,
-    /// Run only the tests of this module (`dsp.voice`), not of the modules
+    /// Select only entries of this module (`dsp.voice`), not of the modules
     /// below it: that of the file passed inside a package (§18.2, S-286).
     pub module: Option<String>,
     /// The selected target's floating-point environment, strict by default (§18.2).
     pub fp: onsa_interp::FpMode,
     pub compare_c: bool,
+    /// Include exported flows (lower with [`crate::Purpose::TestFlows`]).
+    pub flows: bool,
     #[cfg(test)]
     pub(crate) edit_c: Option<fn(&std::path::Path, bool, &mut String)>,
 }
@@ -266,16 +268,14 @@ fn message_lines(message: &str) -> impl Iterator<Item = String> {
 /// What `onsa test` did with a lowered module.
 #[derive(Debug, Clone)]
 pub enum TestRun {
-    /// The selected tests ran: those `--filter` selected (every test without
-    /// it) of the module of [`TestOptions::module`] (of every module without
-    /// it). None of them is a success with nothing run (S-286).
+    /// The selected tests ran. An empty selection succeeds (S-286).
     Ran(TestReport),
-    /// `--filter` selected no test: a usage error, exit code 2 (§18.2).
+    /// `--filter` matched no test or requested flow: a usage error, exit code 2 (§18.2).
     NoMatch,
     /// Cannot prepare or start the C comparison (exit 2).
     EnvironmentError(String),
-    /// The selected tests reach forms the interpreter of this version cannot
-    /// run: E0200 for each (spec §15.2, §18.1, S-224, S-242), and no test ran.
+    /// The selected entries reach forms an enabled backend cannot run.
+    /// E0200 for each (spec §15.2, §18.1, S-224, S-242), and no test ran.
     Unsupported(Vec<Diagnostic>),
 }
 
@@ -283,33 +283,18 @@ pub enum TestRun {
 /// failures and panics (spec §9.2) fail the test and name the position; a
 /// failure of the interpreter itself is an internal error (S-67, R-137).
 ///
-/// `--filter` is matched first, on every test of the package (S-242,
-/// S-311): a filter that selects no test is [`TestRun::NoMatch`]; an empty
-/// one, as no filter, selects every test, so a package without tests runs
-/// nothing and is not a usage error (S-286). Then the selected tests are
-/// narrowed to [`TestOptions::module`], which may leave none: nothing runs
-/// and it is no error (S-286, S-311). Then, before any test runs, the forms
-/// the interpreter cannot run that the tests left reach (spec §15.2: the
-/// tests that run are the entries) are E0200, all at once
-/// ([`onsa_interp::unsupported`]). The interpreter
-/// evaluates a `const` only when the run reads it, so no `const` outside
-/// that reach is evaluated. The interpreter runs on the stack of a command
-/// (R-05).
+/// Selection precedes the interpreter and backend checks (§15.2). The
+/// interpreter runs on the stack of a command (R-05).
 pub fn run_tests(
     sources: &SourceMap,
     module: &onsa_core::Module,
     opts: &TestOptions,
 ) -> Result<TestRun, InternalError> {
     guard_on_stack(|| {
-        let selected = select(module, opts.filter.as_deref());
-        if selected.is_empty() && opts.filter.as_deref().is_some_and(|f| !f.is_empty()) {
+        let Some(selected) = select(module, opts) else {
             return Ok(TestRun::NoMatch);
-        }
-        let selected: Vec<_> = match opts.module.as_deref() {
-            Some(m) => selected.into_iter().filter(|(_, mark)| mark.module == m).collect(),
-            None => selected,
         };
-        let roots: Vec<onsa_core::FnId> = selected.iter().map(|&(id, _)| id).collect();
+        let roots = selected.roots(module);
         let mut diagnostics: Vec<_> =
             onsa_interp::unsupported(module, &roots).iter().map(onsa_interp::Unsupported::diagnostic).collect();
         let flows = if opts.compare_c { backends::flows(module, &roots) } else { vec![] };
@@ -322,7 +307,7 @@ pub fn run_tests(
                 Err(CcError::Environment(msg)) => return Ok(TestRun::EnvironmentError(msg)),
                 Err(CcError::Rejected(e)) => return Err(e),
             };
-            return Ok(run_selected(module, &selected, opts, cmp));
+            return Ok(run_selected(module, &selected.tests, opts, cmp));
         }
         // A use that several tests, or several instances of a generic
         // function, reach is one E0200: the same position, code and message
@@ -334,19 +319,79 @@ pub fn run_tests(
     })?
 }
 
-/// The tests of `module` whose full name text holds `filter` (all of them
-/// without one: an empty filter is a part of every text), ordered by module,
-/// then name (§18.1).
-fn select<'m>(module: &'m onsa_core::Module, filter: Option<&str>) -> Vec<(onsa_core::FnId, &'m onsa_core::TestMark)> {
-    let mut tests: Vec<(onsa_core::FnId, &onsa_core::TestMark)> = module
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Skip<'m> {
+    Init(&'m str),
+    Sample(&'m str),
+}
+
+struct SelectedFlow<'m> {
+    index: usize,
+    path: &'m str,
+    skip: Option<Skip<'m>>,
+}
+
+impl<'m> SelectedFlow<'m> {
+    fn new(m: &'m Module, index: usize) -> Self {
+        let flow = &m.flows[index];
+        let skip = flow.init.first().map(|(name, _)| Skip::Init(name)).or_else(|| {
+            flow.sig_inputs.iter().find_map(|(name, ty)| {
+                let elem = match *m.tys.kind(*ty) {
+                    TyKind::Array(elem, _) => elem,
+                    _ => *ty,
+                };
+                (!m.tys.is_float(elem)).then_some(Skip::Sample(name))
+            })
+        });
+        Self { index, path: &flow.name, skip }
+    }
+
+    fn key(&self) -> (&'m str, &'m str) {
+        self.path.rsplit_once('.').unwrap()
+    }
+}
+
+struct Selection<'m> {
+    tests: Vec<(FnId, &'m TestMark)>,
+    flows: Vec<SelectedFlow<'m>>,
+}
+
+impl Selection<'_> {
+    fn roots(&self, m: &Module) -> Vec<FnId> {
+        let checked = self.flows.iter().filter(|f| f.skip.is_none());
+        self.tests.iter().map(|&(id, _)| id).chain(checked.flat_map(|f| m.flows[f.index].fns.test_entries())).collect()
+    }
+}
+
+/// Match the whole package, including skipped exports, before narrowing
+/// to a file. Only a nonempty filter can miss (§18.2, S-286, S-308).
+fn select<'m>(module: &'m Module, opts: &TestOptions) -> Option<Selection<'m>> {
+    let filter = opts.filter.as_deref().filter(|s| !s.is_empty());
+    let mut tests: Vec<_> = module
         .fns
         .iter()
         .enumerate()
-        .filter_map(|(i, f)| Some((onsa_core::FnId(i as u32), f.test.as_ref()?)))
+        .filter_map(|(i, f)| Some((FnId(i as u32), f.test.as_ref()?)))
         .filter(|(_, mark)| filter.is_none_or(|text| mark.full_name().contains(text)))
         .collect();
+    let mut flows = Vec::new();
+    if opts.flows {
+        for &(_, i) in &module.exports.flows {
+            if filter.is_none_or(|text| module.flows[i].name.contains(text)) {
+                flows.push(SelectedFlow::new(module, i));
+            }
+        }
+    }
+    if filter.is_some() && tests.is_empty() && flows.is_empty() {
+        return None;
+    }
+    if let Some(m) = &opts.module {
+        tests.retain(|(_, mark)| &mark.module == m);
+        flows.retain(|f| f.key().0 == m);
+    }
     tests.sort_by(|a, b| (&a.1.module, &a.1.name).cmp(&(&b.1.module, &b.1.name)));
-    tests
+    flows.sort_by_key(SelectedFlow::key);
+    Some(Selection { tests, flows })
 }
 
 /// FNV-1a over the full name followed by the eight bytes of `--seed` (S-245).
@@ -461,6 +506,179 @@ fn source_calls(module: &onsa_core::Module, test: onsa_core::FnId, calls: &[onsa
 mod tests {
     use super::random_seed;
     use onsa_core::TestMark;
+
+    use super::{Skip, TestOptions, TestRun, run_tests, select};
+    use crate::{
+        Loaded, ManifestForm, ManifestSource, PackageInput, Purpose, SourceFile, analyze_loaded, lower_evaluated,
+    };
+    use onsa_core::{FloatKind, Module, prim::MathFn};
+
+    fn analyze(files: &[(&str, &str)]) -> (onsa_diag::SourceMap, crate::Analyzed) {
+        let mut loaded = Loaded::from_input(PackageInput {
+            manifest: Some(ManifestSource {
+                path: "onsa.toml".into(),
+                text: "[package]\nname = \"probe\"\nedition = \"2026\"\n".into(),
+                form: ManifestForm::File,
+            }),
+            files: files.iter().map(|&(path, text)| SourceFile { path: path.into(), text: text.into() }).collect(),
+            ..Default::default()
+        })
+        .unwrap();
+        let a = analyze_loaded(&mut loaded).unwrap();
+        assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+        (loaded.sources, a)
+    }
+
+    fn lower(files: &[(&str, &str)]) -> (onsa_diag::SourceMap, Module) {
+        let (sources, a) = analyze(files);
+        let m = lower_evaluated(&a, Purpose::TestFlows).unwrap_or_else(|e| panic!("{}", e.render(&sources)));
+        (sources, m)
+    }
+
+    // §18.2, S-1125. Sort by module then name, even when sorting the path would put dsp.sub first.
+    #[test]
+    fn exported_flows_and_skip_reasons() {
+        let (_, m) = lower(&[
+            (
+                "dsp.onsa",
+                r#"pub flow hidden() -> F32 at sample { 0.0 }
+@export pub fn plain() -> U32 { 1 }
+@export pub flow voice(x: [F32; 2] at sample) -> [F32; 2] at sample { x }
+@export pub flow timed(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }
+@export pub flow silent() -> U32 at sample { 0 }
+@export pub flow events(m: U32 at event) -> U32 at event { Some(m) }
+@export pub flow config(gain: F32 at init) -> F32 at sample { gain }
+@export pub flow bits(x: F32 at sample, word: U32 at sample) -> U32 at sample { word }"#,
+            ),
+            ("dsp/sub.onsa", "@export pub flow bus(pair: [I32; 2] at sample) -> I32 at sample { pair[0] }"),
+        ]);
+        let opts = TestOptions { flows: true, ..Default::default() };
+        let s = select(&m, &opts).unwrap();
+        assert_eq!(
+            s.flows.iter().map(|f| (f.path, f.skip)).collect::<Vec<_>>(),
+            [
+                ("dsp.bits", Some(Skip::Sample("word"))),
+                ("dsp.config", Some(Skip::Init("gain"))),
+                ("dsp.events", None),
+                ("dsp.silent", None),
+                ("dsp.timed", None),
+                ("dsp.voice", None),
+                ("dsp.sub.bus", Some(Skip::Sample("pair"))),
+            ]
+        );
+    }
+
+    // §18.2, S-308. Match across the package before restricting to the file.
+    #[test]
+    fn filter_tests_and_flows_together() {
+        let (_, m) = lower(&[
+            ("dsp.onsa", "@export pub flow voice() -> F32 at sample { 1.0 }\ntest \"plays\" { assert true }"),
+            ("dsp/sub.onsa", "@export pub flow other() -> F32 at sample { 0.0 }"),
+        ]);
+        for (filter, file, expected) in [
+            ("plays", None, Some((1, 0))),
+            ("dsp.voice", None, Some((0, 1))),
+            ("dsp", None, Some((1, 2))),
+            ("Voice", None, None),
+            ("", Some("dsp"), Some((1, 1))),
+            ("dsp", Some("dsp.sub"), Some((0, 1))),
+            ("other", Some("dsp"), Some((0, 0))),
+            ("plays", Some("dsp.sub"), Some((0, 0))),
+        ] {
+            let opts = TestOptions {
+                flows: true,
+                filter: Some(filter.into()),
+                module: file.map(String::from),
+                ..Default::default()
+            };
+            assert_eq!(select(&m, &opts).map(|s| (s.tests.len(), s.flows.len())), expected, "{filter} {file:?}");
+        }
+        assert!(select(&m, &TestOptions { filter: Some("voice".into()), ..Default::default() }).is_none());
+    }
+
+    #[test]
+    fn soft_for_tests_and_exports() {
+        let (_, a) = analyze(&[(
+            "dsp.onsa",
+            r#"use std.math.{sin, cos}
+@export pub flow voice(x: F32 at sample) -> F32 at sample { sin(x) }
+pub flow hidden(x: F64 at sample) -> F64 at sample { sin(x) }
+test "cos" {
+  let x: F32 = 1.0
+  let _ = cos(x)
+}"#,
+        )]);
+        for (purpose, flows) in [(Purpose::Test, false), (Purpose::TestFlows, true)] {
+            let m = lower_evaluated(&a, purpose).unwrap();
+            assert!(m.soft.keys().any(|(f, _)| *f == MathFn::Cos));
+            assert_eq!(m.soft.contains_key(&(MathFn::Sin, FloatKind::F32)), flows);
+            assert!(!m.soft.contains_key(&(MathFn::Sin, FloatKind::F64)));
+        }
+    }
+
+    #[test]
+    fn only_checked_flows_reach_e0200() {
+        use onsa_core::{Expr, ExprKind, ItemGraph, Types, prim::Prim};
+        let (sources, mut m) = lower(&[(
+            "dsp.onsa",
+            r#"rt fn first(x: U32) -> U32 { x }
+rt fn second(x: U32) -> U32 { x }
+@export pub flow bad(x: U32 at event) -> U32 at event { Some(first(x)) }
+@export pub flow skip(n: U32 at init) -> U32 at sample { second(n) }
+test "good" { assert true }"#,
+        )]);
+        // Put a missing primitive in a written callee of each flow (§15.2).
+        let mut inject = |name| {
+            let f = m.fns.iter_mut().find(|f| f.name == name).unwrap();
+            let expr = Expr::new(Types::UNIT, f.span, ExprKind::Prim { prim: Prim::BytesDefault, args: vec![] });
+            f.body.as_mut().unwrap().value = Some(Box::new(expr));
+            f.span
+        };
+        let at = inject("dsp.first");
+        inject("dsp.second");
+        m.graph = ItemGraph::of(&m);
+        for flow in &m.flows {
+            assert_eq!(onsa_interp::unsupported(&m, &[flow.fns.render.unwrap()]).len(), 1);
+        }
+        let run = |filter: &str, compare_c| {
+            let opts = TestOptions {
+                flows: true,
+                filter: Some(filter.into()),
+                compare_c,
+                edit_c: Some(|_, _, _| panic!("unexpected C build")),
+                ..Default::default()
+            };
+            run_tests(&sources, &m, &opts).unwrap()
+        };
+        let TestRun::Unsupported(ds) = run("", false) else { panic!() };
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].code, onsa_diag::Code::E0200);
+        assert_eq!(ds[0].span, at);
+        let TestRun::Unsupported(ds) = run("bad", true) else { panic!() };
+        assert_eq!(ds.len(), 2); // Interpreter and C.
+        assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.span == at));
+        assert!(matches!(run("missing", false), TestRun::NoMatch));
+        let TestRun::Ran(r) = run("skip", true) else { panic!() };
+        assert!(r.tests.is_empty());
+        let TestRun::Ran(r) = run("good", true) else { panic!() };
+        assert_eq!(r.tests.len(), 1);
+    }
+
+    #[test]
+    fn comparison_includes_rendered_and_checked_flows_once() {
+        let (_, m) = lower(&[(
+            "dsp.onsa",
+            r#"@export pub flow z(x: F32 at sample) -> F32 at sample { x }
+@export pub flow a(x: F32 at sample) -> F32 at sample { x }
+@export pub flow bits(n: U32 at sample) -> U32 at sample { n }
+test "renders" {
+  let _ = bits.render([1], 48000.0)
+  let _ = a.render([1.0], 48000.0)
+}"#,
+        )]);
+        let s = select(&m, &TestOptions { flows: true, ..Default::default() }).unwrap();
+        assert_eq!(super::backends::flows(&m, &s.roots(&m)), [0, 1, 2]);
+    }
 
     /// The seed is made of `--seed`, the module path and the name (S-245). The spec promises no difference of the values
     /// (§11.8), so this asks it of the seed and not of a run.

@@ -288,6 +288,8 @@ fn analyze(
 pub enum Purpose<'a> {
     Check,
     Test,
+    /// Tests and all exported flows, before selection (§18.2).
+    TestFlows,
     /// The other arm of the test runner's comparison of normalization.
     TestUnnormalized,
     /// Interpret flows without building for a target.
@@ -308,6 +310,7 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
     use onsa_core::{InterpRoots, LowerOptions, SoftFor};
     let roots = match purpose {
         Purpose::Test | Purpose::TestUnnormalized => InterpRoots::ConstsAndTests,
+        Purpose::TestFlows => InterpRoots::ConstsTestsAndExports,
         Purpose::Flows => InterpRoots::ConstsAndFlows,
         Purpose::Build(_, roots) => roots,
         _ => InterpRoots::Consts,

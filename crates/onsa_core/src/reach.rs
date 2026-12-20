@@ -114,6 +114,7 @@ pub fn flow_fp(m: &Module) -> Vec<FlowFp> {
 pub enum InterpRoots {
     Consts,
     ConstsAndTests,
+    ConstsTestsAndExports,
     /// Initializers and flow entries run by the interpreter (§11.6).
     ConstsAndFlows,
 }
@@ -123,11 +124,16 @@ impl InterpRoots {
     pub(crate) fn uses(self, m: &Module) -> impl Iterator<Item = &(crate::prim::Prim, onsa_diag::Span)> {
         let graph = &m.graph;
         let mut roots = graph.const_node.clone();
-        if matches!(self, Self::ConstsAndTests) {
+        if matches!(self, Self::ConstsAndTests | Self::ConstsTestsAndExports) {
             for (i, f) in m.fns.iter().enumerate() {
                 if f.test.is_some() {
                     roots.push(graph.fn_node[i]);
                 }
+            }
+        }
+        if matches!(self, Self::ConstsTestsAndExports) {
+            for &(_, i) in &m.exports.flows {
+                roots.extend(m.flows[i].fns.test_entries().map(|f| graph.fn_node[f.0 as usize]));
             }
         }
         if matches!(self, Self::ConstsAndFlows) {

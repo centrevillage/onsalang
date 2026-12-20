@@ -186,6 +186,11 @@ pub struct EventOutput {
 }
 
 impl FlowFns {
+    /// Interpreter entries for an exported flow under `test --flows` (§15.2).
+    pub fn test_entries(&self) -> impl Iterator<Item = FnId> {
+        std::iter::once(self.init).chain(self.process).chain(self.render).chain(self.constructors.iter().copied())
+    }
+
     pub fn c_process(&self) -> Option<FnId> {
         self.c_output.map(|o| o.body).or(self.process_body).or(self.process)
     }
