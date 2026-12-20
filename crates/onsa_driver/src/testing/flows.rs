@@ -3,7 +3,7 @@ use super::{
     Comparison, SelectedFlow, Skip, TestFailure, TestOptions,
     backends::wire,
     failure_of,
-    inputs::{Case, FRAMES, SPLIT, Stimulus, inputs, span},
+    inputs::{Case, FRAMES, Point, SPLIT, Stimulus, inputs, span},
 };
 use onsa_core::{FloatKind, FlowMeta, Module, PanicOrigin, TyKind};
 use onsa_interp::{ArrayData, Failure, Interp, Value, show, slot};
@@ -47,8 +47,8 @@ pub(super) fn run(
     for selected in flows {
         let (module, name) = selected.key();
         let reason = selected.skip.map(|skip| match skip {
-            Skip::Init(x) => format!("init input {x}"),
-            Skip::Sample(x) => format!("non-floating sample input {x}"),
+            Skip::Init(x) => format!("`init` input `{x}`"),
+            Skip::Sample(x) => format!("`sample` input `{x}` is not floating-point"),
         });
         let mut result = FlowOutcome { module: module.into(), name: name.into(), failure: None, reason };
         if selected.skip.is_none() {
@@ -56,18 +56,19 @@ pub(super) fn run(
             for (i, case) in inputs(&it, selected, opts.seed).into_iter().enumerate() {
                 let checked = check(&it, flow, &case, opts);
                 let input = request.take();
-                let mut failure = match checked {
-                    Err(f) => *f,
+                let (mut failure, split) = match checked {
+                    Err(f) => (*f, false),
+                    Ok((_, Some(msg))) => (*assertion(flow, msg), true),
                     Ok(_) if !opts.compare_c => continue,
-                    Ok(out) => {
+                    Ok((out, None)) => {
                         cmp.compared += usize::from(i == 0);
                         let Err(msg) = cmp.compare(m, selected.index, &out, &input.unwrap()) else { continue };
                         let mut f = assertion(flow, msg);
                         f.backend = Some(cmp.failure.take().unwrap()?);
-                        *f
+                        (*f, false)
                     }
                 };
-                failure.input = Some(describe(m, flow, name, &case, opts.seed));
+                failure.input = Some(describe(m, flow, name, &case, opts, split));
                 result.failure = Some(failure);
                 break;
             }
@@ -106,7 +107,12 @@ fn window(v: &mut Value, start: u32, len: u32) {
     }
 }
 
-fn check(it: &Interp, flow: &FlowMeta, case: &Case, _opts: &TestOptions) -> Result<Value, Box<TestFailure>> {
+fn check(
+    it: &Interp,
+    flow: &FlowMeta,
+    case: &Case,
+    _opts: &TestOptions,
+) -> Result<(Value, Option<String>), Box<TestFailure>> {
     let m = it.m;
     let f = &flow.fns;
     let render = f.render.unwrap();
@@ -185,12 +191,19 @@ fn check(it: &Interp, flow: &FlowMeta, case: &Case, _opts: &TestOptions) -> Resu
             written += len;
         }
     }
-    verify(m, flow, one.struct_fields().unwrap(), &joined, written).map_err(|msg| assertion(flow, msg))?;
-    Ok(one)
+    let difference =
+        verify(m, flow, one.struct_fields().unwrap(), &joined, written).map_err(|msg| assertion(flow, msg))?;
+    Ok((one, difference))
 }
 
 // Check both runs for non-finite values before reporting any difference.
-fn verify(m: &Module, flow: &FlowMeta, fields: &[Value], joined: &[Value], written: u32) -> Result<(), String> {
+fn verify(
+    m: &Module,
+    flow: &FlowMeta,
+    fields: &[Value],
+    joined: &[Value],
+    written: u32,
+) -> Result<Option<String>, String> {
     let mut difference = None;
     for ((name, ty, _), (a, b)) in flow.outputs.iter().zip(fields.iter().zip(joined)) {
         let mut channel = |path: &str, a: &Value, b: &Value| {
@@ -237,10 +250,10 @@ fn verify(m: &Module, flow: &FlowMeta, fields: &[Value], joined: &[Value], writt
             channel(name, a, b)?;
         }
     }
-    difference.map_or(Ok(()), Err)
+    Ok(difference)
 }
 
-fn describe(m: &Module, flow: &FlowMeta, name: &str, case: &Case, seed: u64) -> String {
+fn describe(m: &Module, flow: &FlowMeta, name: &str, case: &Case, opts: &TestOptions, split: bool) -> String {
     let mut args = Vec::new();
     let mut values = case.args.iter();
     if !flow.params.is_empty() {
@@ -286,12 +299,20 @@ fn describe(m: &Module, flow: &FlowMeta, name: &str, case: &Case, seed: u64) -> 
         }
     });
     args.push(show(m, onsa_core::Types::float(FloatKind::F32), case.args.last().unwrap()));
-    let stimulus = match case.stimulus {
-        Stimulus::Noise => format!("noise ({} --seed {seed})", flow.name),
+    let point = match case.point {
+        Point::Random(i) => format!("random {i}"),
         other => format!("{other:?}").to_lowercase(),
     };
+    let stimulus = match case.stimulus {
+        Stimulus::Noise => format!("noise (--filter {} --seed {})", flow.name, opts.seed),
+        Stimulus::Impulse => "impulse (with `use std.array`)".into(),
+        Stimulus::Frames => format!("{FRAMES} frames"),
+        other => format!("{other:?}").to_lowercase(),
+    };
+    let blocks = if split { format!(", [{FRAMES}] vs [{SPLIT}, {}]", FRAMES - SPLIT) } else { String::new() };
+    let fp = if matches!(opts.fp, onsa_interp::FpMode::Strict) { "" } else { ", strict-ftz" };
     let call = format!("{name}.render({})", args.join(", "));
-    format!("{:?}, {stimulus}{order}, [{FRAMES}] vs [{SPLIT}, {}], {call}", case.point, FRAMES - SPLIT)
+    format!("at {point}, {stimulus}{order}{blocks}{fp}, {call}")
 }
 
 #[cfg(test)]

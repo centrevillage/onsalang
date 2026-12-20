@@ -88,12 +88,15 @@ pub enum Command {
         /// Emit JSON
         #[arg(long)]
         json: bool,
-        /// Run only the tests whose full name (`dsp.voice "decays"`) contains this text
+        /// Run only the tests whose full name (`dsp.voice "decays"`), and with `--flows` the flows whose path, contains this text
         #[arg(long)]
         filter: Option<String>,
         /// Compare rendered flow outputs with all host backends
         #[arg(long, value_parser = ["all"])]
         backends: Option<String>,
+        /// Also check exported flows (matched by path with `--filter`)
+        #[arg(long)]
+        flows: bool,
         /// Mix this unsigned decimal integer into each test's random seed
         #[arg(long, value_parser = parse_seed, default_value_t = 0)]
         seed: u64,
@@ -312,8 +315,10 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
                 dump(io, core, &paths)
             }
         }
-        Command::Test { json, filter, backends, seed, target, path } => {
-            test(io, json, filter, backends.is_some(), seed, target.as_deref(), &path.paths)
+        Command::Test { json, filter, backends, flows, seed, target, path } => {
+            let opts =
+                onsa_driver::TestOptions { filter, seed, compare_c: backends.is_some(), flows, ..Default::default() };
+            test(io, json, opts, target.as_deref(), &path.paths)
         }
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
@@ -345,7 +350,7 @@ enum Form {
     Json,
     /// The object of `onsa test --json` when no test ran: the one of
     /// [`Form::Json`] with an empty `tests` array (§18.1, S-233).
-    TestJson,
+    TestJson { flows: bool },
 }
 
 impl Form {
@@ -365,7 +370,10 @@ fn render(
     onsa_driver::guard(|| match form {
         Form::Text => onsa_diag::to_text(sources, diagnostics),
         Form::Json => format!("{}\n", onsa_diag::to_json(sources, diagnostics)),
-        Form::TestJson => format!("{}\n", onsa_driver::TestReport::default().render_json(sources, diagnostics)),
+        Form::TestJson { flows } => {
+            let report = onsa_driver::TestReport { flows_requested: flows, ..Default::default() };
+            format!("{}\n", report.render_json(sources, diagnostics))
+        }
     })
     .map_err(|e| internal(io, sources, &e))
 }
@@ -793,41 +801,40 @@ fn parse_seed(s: &str) -> Result<u64, &'static str> {
     s.parse().map_err(|_| INVALID)
 }
 
-/// `onsa test [--target <name>] [--json] [--filter <text>] [--backends all] [--seed <seed>] [<path>]` (§18.2): check, lower,
-/// match `--filter`, run the selected tests. The checks and the E0200 of
+/// `onsa test` (§18.2): check, lower, match `--filter`, run the selected
+/// tests and requested flows. The checks and the E0200 of
 /// lowering stop the run before the filter is matched; a filter that selects
-/// no test of the package is a usage error (exit 2, nothing on the standard
+/// no entry of the package is a usage error (exit 2, nothing on the standard
 /// output). A file passed inside a package selects the tests of its module
 /// (S-286); the filter is still matched on the whole package (S-311), and
 /// the diagnostics that stop the run are all those of the package.
 fn test(
     io: &mut Io<'_>,
     json: bool,
-    filter: Option<String>,
-    compare_c: bool,
-    seed: u64,
+    mut opts: onsa_driver::TestOptions,
     target: Option<&str>,
     paths: &[PathBuf],
 ) -> Done {
-    let form = if json { Form::TestJson } else { Form::Text };
+    let form = if json { Form::TestJson { flows: opts.flows } } else { Form::Text };
     let (mut loaded, selected) = load_target(io, form, target, paths)?;
-    let fp = selected.as_ref().map_or_else(Default::default, |settings| {
+    opts.fp = selected.as_ref().map_or_else(Default::default, |settings| {
         settings.fp_mode().unwrap_or_else(|| {
             onsa_diag::internal::bug(None, format!("unsupported strict-ftz target: {}", settings.platform.triple))
         })
     });
-    if compare_c {
-        onsa_driver::backends::check_host_fp(fp).map_err(|e| cannot_work(io, e))?;
+    if opts.compare_c {
+        onsa_driver::backends::check_host_fp(opts.fp).map_err(|e| cannot_work(io, e))?;
     }
-    let module = lowered(io, form, &mut loaded, Purpose::Test)?;
-    let focus = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let opts = onsa_driver::TestOptions { filter, seed, module: focus, fp, compare_c, ..Default::default() };
+    let purpose = if opts.flows { Purpose::TestFlows } else { Purpose::Test };
+    let module = lowered(io, form, &mut loaded, purpose)?;
+    opts.module = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
     let report = match onsa_driver::run_tests(&loaded.sources, &module, &opts) {
         Ok(onsa_driver::TestRun::Ran(r)) => r,
         Ok(onsa_driver::TestRun::EnvironmentError(msg)) => return Err(cannot_work(io, msg)),
         Ok(onsa_driver::TestRun::NoMatch) => {
             let filter = opts.filter.as_deref().unwrap_or_default();
-            return Err(cannot_work(io, format!("`--filter {filter:?}` matches no test")));
+            let what = if opts.flows { "test or flow" } else { "test" };
+            return Err(cannot_work(io, format!("`--filter {filter:?}` matches no {what}")));
         }
         // E0200, as those of lowering: no test ran (S-224).
         Ok(onsa_driver::TestRun::Unsupported(diags)) => {

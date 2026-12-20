@@ -119,18 +119,22 @@ impl TestOutcome {
 #[derive(Debug, Clone, Default)]
 pub struct TestReport {
     pub tests: Vec<TestOutcome>,
+    /// Emit `flows` even for an empty selection or a diagnostic (§18.1).
+    pub flows_requested: bool,
     pub flows: Vec<FlowOutcome>,
     pub compared: Option<usize>,
     pub stats: std::collections::BTreeMap<String, backends::wire::Stats>,
 }
 
 impl TestReport {
+    // SPEC-GAP(S-1450): count tests and checked flows together, excluding skips.
     pub fn failed(&self) -> usize {
         self.tests.iter().filter(|t| t.status() == TestStatus::Failed).count()
+            + self.flows.iter().filter(|f| f.failure.is_some()).count()
     }
 
     pub fn passed(&self) -> usize {
-        self.tests.len() - self.failed()
+        self.tests.len() + self.flows.iter().filter(|f| f.reason.is_none()).count() - self.failed()
     }
 
     /// The text (`spec/tools.md` §4): a line for each test, `test <full
@@ -144,21 +148,29 @@ impl TestReport {
     /// `test` is the line of a test.
     pub fn render_text(&self, sources: &SourceMap) -> String {
         let mut out = String::new();
-        for t in &self.tests {
-            match &t.failure {
-                None => out.push_str(&format!("test {} ok\n", t.full_name())),
-                Some(f) => {
-                    let at = onsa_interp::shown_at(f.span, f.calls.iter().copied());
-                    let file = sources.file(at.file);
-                    let line = file.line_col(at.start).line;
-                    let mut lines = message_lines(&f.message);
-                    let first = lines.next().unwrap_or_default();
-                    out.push_str(&format!("test {} failed at {}:{line}: {first}\n", t.full_name(), file.name()));
-                    for rest in lines.map(continued).chain(f.value_lines()) {
-                        out.push_str(&format!("{rest}\n"));
-                    }
+        let mut result = |name: String, failure: Option<&TestFailure>, reason: Option<&str>| match failure {
+            None => match reason {
+                Some(reason) => out.push_str(&format!("{name} skipped: {reason}\n")),
+                None => out.push_str(&format!("{name} ok\n")),
+            },
+            Some(f) => {
+                let at = onsa_interp::shown_at(f.span, f.calls.iter().copied());
+                let file = sources.file(at.file);
+                let line = file.line_col(at.start).line;
+                let mut lines = message_lines(&f.message);
+                let first = lines.next().unwrap_or_default();
+                out.push_str(&format!("{name} failed at {}:{line}: {first}\n", file.name()));
+                for rest in lines.map(continued).chain(f.value_lines()) {
+                    out.push_str(&format!("{rest}\n"));
                 }
             }
+        };
+        for t in &self.tests {
+            result(format!("test {}", t.full_name()), t.failure.as_ref(), None);
+        }
+        // SPEC-GAP(S-1450): report flows by path after the tests, including skips.
+        for f in &self.flows {
+            result(format!("flow {}.{}", f.module, f.name), f.failure.as_ref(), f.reason.as_deref());
         }
         for (flow, stats) in &self.stats {
             out.push_str(&format!("compared {flow} with the normal build: "));
@@ -186,10 +198,12 @@ impl TestReport {
     /// The JSON document of `onsa test --json` (§18.1, S-233): the object of
     /// `check --json` with `diagnostics`, and the `tests` array of this
     /// report (empty when no test ran: the run stopped at a diagnostic).
-    pub fn render_json(&self, sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
+    pub fn render_json<'a>(&'a self, sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
         #[derive(Serialize)]
         struct Document<'a> {
             tests: Vec<Record<'a>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            flows: Option<Vec<Record<'a>>>,
         }
         #[derive(Serialize)]
         struct Record<'a> {
@@ -198,6 +212,8 @@ impl TestReport {
             status: &'static str,
             #[serde(skip_serializing_if = "Option::is_none")]
             failure: Option<Failure<'a>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            reason: Option<&'a str>,
         }
         #[derive(Serialize)]
         struct Failure<'a> {
@@ -218,6 +234,16 @@ impl TestReport {
         struct Call<'a> {
             span: onsa_diag::JsonSpan<'a>,
         }
+        let failure = |f: &'a TestFailure| Failure {
+            kind: if f.backend.is_some() { "backend" } else { f.origin.kind() },
+            backend: f.backend.as_ref(),
+            message: &f.message,
+            span: onsa_diag::json_span(sources, f.span),
+            calls: f.calls.iter().map(|&s| Call { span: onsa_diag::json_span(sources, s) }).collect(),
+            left: f.shown.as_ref().map(|[l, _]| l.as_str()),
+            right: f.shown.as_ref().map(|[_, r]| r.as_str()),
+            input: f.input.as_deref(),
+        };
         let tests = self
             .tests
             .iter()
@@ -228,19 +254,23 @@ impl TestReport {
                     TestStatus::Ok => "ok",
                     TestStatus::Failed => "failed",
                 },
-                failure: t.failure.as_ref().map(|f| Failure {
-                    kind: if f.backend.is_some() { "backend" } else { f.origin.kind() },
-                    backend: f.backend.as_ref(),
-                    message: &f.message,
-                    span: onsa_diag::json_span(sources, f.span),
-                    calls: f.calls.iter().map(|&s| Call { span: onsa_diag::json_span(sources, s) }).collect(),
-                    left: f.shown.as_ref().map(|[l, _]| l.as_str()),
-                    right: f.shown.as_ref().map(|[_, r]| r.as_str()),
-                    input: f.input.as_deref(),
-                }),
+                failure: t.failure.as_ref().map(failure),
+                reason: None,
             })
             .collect();
-        onsa_diag::to_json_document(sources, diagnostics, &Document { tests })
+        let flows = self.flows_requested.then(|| {
+            self.flows
+                .iter()
+                .map(|f| Record {
+                    module: &f.module,
+                    name: &f.name,
+                    status: f.status(),
+                    failure: f.failure.as_ref().map(failure),
+                    reason: f.reason.as_deref(),
+                })
+                .collect()
+        });
+        onsa_diag::to_json_document(sources, diagnostics, &Document { tests, flows })
     }
 }
 
@@ -415,7 +445,7 @@ fn run_selected(module: &onsa_core::Module, selected: &Selection, opts: &TestOpt
     if opts.compare_c {
         interp.on_render(&observe);
     }
-    let mut report = TestReport::default();
+    let mut report = TestReport { flows_requested: opts.flows, ..Default::default() };
     for &(id, mark) in &selected.tests {
         interp.set_seed(random_seed(&mark.full_name(), opts.seed));
         let made = interp.bufs();

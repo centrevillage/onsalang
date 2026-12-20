@@ -29,6 +29,7 @@ mod check_lowering_agree;
 mod check_lowering_commands;
 mod check_lowering_held;
 mod cli_backends;
+mod cli_flows;
 mod clock_mutations;
 mod command_paths;
 mod const_init_bindings;
