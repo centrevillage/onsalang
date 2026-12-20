@@ -1,0 +1,177 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§13.4", "§2.4", "§11.8"]
+
+// M5-03 U4/t, S-1433, S-568, S-1449 (the docs of std.dsp: `fir_up2` and `fir_down2` are a 23-tap half-band FIR, "the same coefficients"; "Element 0 of the output is the input six samples ago, and element 1 is the value half a
+// sample after it" (the up); "The output is the filtered signal at the time of `v[0]` six samples ago" (the down); the six nonzero coefficients on one side of the centre (1/2), outer pair first, are -0.0134298522
+// 0.0280460287 -0.0514076613 0.0979281217 -0.19194518 0.630808532 (S-1433: the F32 bits bc5c08e2 3ce5c0c9 bd5290d7 3dc88e8a be448d47 3f217cab, and the sum of the six in the written order is exactly 0.5); S-568, §2.4:
+// "和は書いた順"; §13.4: no FMA, each F32 operation rounds once): the values of the pair, by hand.
+// The sum of one output is the six pair-sums in a row from the outside in, each `C[k] * (a[k] + a[11 - k])` (the pair is added first, then the product), the sum folded from the left (the first term first, no 0.0 before it),
+// and the down is `(centre + the sum) * 0.5` with the centre of the older half (v[0] five samples ago), the whole delayed one more sample (S-1433, the doc of `fir_down2`).
+// By hand for a unit pulse at n = 0 (all states 0): the up gives element 0 = 1.0 at n = 6 only (the input six samples ago), element 1 = C0 C1 C2 C3 C4 C5 C5 C4 C3 C2 C1 C0 at n = 0 .. 11 (the pulse is at a[k] for n = k and at a[11 - k]
+// for n = 11 - k, once each, and the product with 1.0 is exact), then 0; a pulse at v[0] of the down gives 0.5 at n = 6 only, a pulse at v[1] gives 0.5 * C0 .. C5 C5 .. C0 at n = 1 .. 12 (one sample after the up, the halving is exact).
+// For the other inputs the bits come from calc.py in this directory (the F32 roundings written out one operation at a time, no library) and gen.py, nums.py. The inputs are decimal literals of 4 digits (rounded to the nearest F32
+// by §2.4); a different order of the sum (from the inside, the products first, a fused multiply-add, a tree) gives other bits in 10 to 19 of the 32 samples of the up (checked once, so the input is sensitive to the order).
+// The std flows have a port at `sample * 2`, so `render` cannot be called on them (E0810, see fir_misuse.onsa): the flows below wrap them with a flow at `sample`.
+
+use std.dsp.{fir_up2, fir_down2}
+use std.dsp.test.impulse
+
+flow take2(v: F32 at (sample * 2)) -> [F32; 2] at sample {
+  v
+}
+
+flow pack2(a: F32 at sample, b: F32 at sample) -> F32 at (sample * 2) {
+  [a, b]
+}
+
+flow up_pair(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(fir_up2~(x))
+}
+
+flow down_pair(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  fir_down2~(pack2~(a, b))
+}
+
+flow round_trip(x: F32 at sample) -> F32 at sample {
+  fir_down2~(fir_up2~(x))
+}
+
+fn zeros(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+// the first 24 samples are the table, the rest is 0
+fn padded(xs: [F32; 24], n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< 24 {
+    b[i] = xs[i]
+  }
+  b
+}
+
+fn down_unit_at(phase: U32) -> Buf[F32] uses {Alloc} {
+  // the output of down_pair for a unit pulse at v[phase] at n = 0, 16 samples
+  let one = impulse(16)
+  let zero = zeros(16)
+  if phase == 0 {
+    down_pair.render(down_pair.In { a: one, b: zero }, 48000.0).out
+  } else {
+    down_pair.render(down_pair.In { a: zero, b: one }, 48000.0).out
+  }
+}
+
+// the six coefficients, outer pair first (S-1433)
+const CBITS: [U32; 6] = [0xBC5C08E2, 0x3CE5C0C9, 0xBD5290D7, 0x3DC88E8A, 0xBE448D47, 0x3F217CAB]
+
+const UPP0: [U32; 16] = [0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3F800000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000]
+const UPP1: [U32; 16] = [0xBC5C08E2, 0x3CE5C0C9, 0xBD5290D7, 0x3DC88E8A, 0xBE448D47, 0x3F217CAB, 0x3F217CAB, 0xBE448D47, 0x3DC88E8A, 0xBD5290D7, 0x3CE5C0C9, 0xBC5C08E2, 0x00000000, 0x00000000, 0x00000000, 0x00000000]
+const DNP0: [U32; 16] = [0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3F000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000]
+const DNP1: [U32; 16] = [0x00000000, 0xBBDC08E2, 0x3C65C0C9, 0xBCD290D7, 0x3D488E8A, 0xBDC48D47, 0x3EA17CAB, 0x3EA17CAB, 0xBDC48D47, 0x3D488E8A, 0xBCD290D7, 0x3C65C0C9, 0xBBDC08E2, 0x00000000, 0x00000000, 0x00000000]
+const RTP: [U32; 26] = [0x00000000, 0x38BD1F45, 0xB9C579A6, 0x3A8E0A82, 0xBB34ADCB, 0x3BD9C3DF, 0xBC9ABD92, 0x3CC3A510, 0xBCFD96EC, 0x3D283776, 0xBD3C6D09, 0x3D55EEA0, 0x3F72ADA3, 0x3D55EEA0, 0xBD3C6D09, 0x3D283776, 0xBCFD96EC, 0x3CC3A510, 0xBC9ABD92, 0x3BD9C3DF, 0xBB34ADCB, 0x3A8E0A82, 0xB9C579A6, 0x38BD1F45, 0x00000000, 0x00000000]
+
+const XS: [F32; 24] = [0.4574, -0.2975, -0.4452, -0.0086, -0.0052, -0.0072, 0.0024, 0.0368, 0.0648, -0.5903, 0.0875, -0.0066, -0.1489, 0.3218, 0.0096, 0.0609, 0.2892, 0.0008, 0.6765, 0.0162, -0.0033, 0.7872, -0.4256, -0.4662]
+const V0S: [F32; 24] = [-0.0099, 0.0649, 0.0018, -0.2485, 0.0092, -0.7984, -0.0004, -0.0820, -0.0494, -0.0616, 0.9110, -0.1355, 0.9274, -0.0726, 0.3546, -0.0696, -0.0690, 0.8999, -0.0023, 0.0055, 0.0008, 0.0102, -0.0059, -0.5358]
+const V1S: [F32; 24] = [0.4626, -0.9334, -0.0054, -0.0076, -0.0428, 0.1945, 0.0603, -0.2935, 0.0038, 0.1761, 0.2693, 0.0720, 0.0097, 0.0005, 0.2733, 0.0197, 0.7357, 0.0639, 0.6913, -0.2050, 0.9458, -0.5341, 0.9581, 0.4730]
+
+const UPX0: [U32; 32] = [0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3EEA3055, 0xBE9851EC, 0xBEE3F141, 0xBC0CE704, 0xBBAA64C3, 0xBBEBEDFA, 0x3B1D4952, 0x3D16BB99, 0x3D84B5DD, 0xBF171DE7, 0x3DB33333, 0xBBD844D0, 0xBE18793E, 0x3EA4C2F8, 0x3C1D4952, 0x3D797247, 0x3E941206, 0x3A51B717, 0x3F2D2F1B, 0x3C84B5DD, 0xBB5844D0, 0x3F4985F0, 0xBED9E83E, 0xBEEEB1C4, 0x00000000, 0x00000000]
+const UPX1: [U32; 32] = [0xBBC949A9, 0x3C89D1B8, 0xBCD3FF55, 0x3D437156, 0xBDC0F347, 0x3E9AD838, 0x3E3DF6A9, 0xBF0E2268, 0xBE3C7340, 0x3D098264, 0xBD220F9F, 0x3D1A6A45, 0xBD62D2B4, 0x3E3B0748, 0xBEAD8047, 0xBEB69D02, 0x3E67D02E, 0xBE6C6C81, 0x3E05E6A4, 0x3E80353A, 0xBDE30E69, 0x3E9F70F1, 0x3D51EF2C, 0x3EAD6434, 0x3F0B627E, 0xBE9B8312, 0x3F19D5D9, 0x3E8FF508, 0xBF322315, 0xBE1336B4, 0x3BE64E90, 0xBAD8A400]
+const DNX: [U32; 32] = [0x00000000, 0xBB4B937B, 0x3C50F956, 0xBCCC5620, 0x3D3EF28E, 0xBDB7DEC2, 0x3E6A0C09, 0xBDE65882, 0xBEAFB10D, 0xBC060020, 0xBD9F11FE, 0xBEAE14FC, 0x3DC27CB1, 0xBE01AFBB, 0xBDEF14F7, 0x3CDE21A8, 0x3F14786E, 0x3C90C318, 0x3EFB0E2C, 0xBD9E2ADC, 0x3E9C54CC, 0xBD122F00, 0x3E67C544, 0x3F1941D5, 0x3E802608, 0x3D5EEF66, 0x3E720D44, 0x3E034DA0, 0xBD188409, 0x3E975612, 0xBA431B00, 0x3CF4D22E]
+const RTX: [U32; 48] = [0x00000000, 0x382D0249, 0xB950C83F, 0x3A14C9F7, 0xBAB9AA38, 0x3B5D86D7, 0xBC19F88A, 0x3C5EEA82, 0xBC5366B4, 0x3C8F6470, 0xBCA13240, 0x3CA213AC, 0x3EE00302, 0xBE8F1702, 0xBEED6018, 0x3C56A2A6, 0xBCDF8EC5, 0x3C739188, 0xBCC03878, 0x3D6F2E76, 0x3D35E91B, 0xBF11931E, 0x3D84BFC6, 0x3C61B8F6, 0xBE30BCDC, 0x3EAFBA43, 0xBC23C42F, 0x3D9D97DB, 0x3E9085D8, 0x3C351D21, 0x3F2CD728, 0x3C711735, 0x3B4198D8, 0x3F46EE6E, 0xBED2AC88, 0xBEF76C3E, 0x3C6EAFAC, 0xBC8313E9, 0x3C34BC4A, 0xBC225DE3, 0x3AFA2BCA, 0x3B7CE45A, 0xBA8C201C, 0x3A0A386C, 0xB98F9D0C, 0x390FE173, 0xB8305666, 0x00000000]
+
+test "up: a unit pulse: element 0 is the input six samples ago (1.0 at n = 6), element 1 is the half sample after (the coefficients out and back), as F32 bits" {
+  let o = up_pair.render(impulse(16), 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[0][i].to_bits() == UPP0[i]
+    assert o.out[1][i].to_bits() == UPP1[i]
+  }
+}
+
+test "up: the six coefficients, outer pair first, are the F32 values of the decimals (the bits of S-1433), and the pulse sees each of them twice, out and back" {
+  let o = up_pair.render(impulse(16), 48000.0)
+  for k in 0 ..< 6 {
+    assert o.out[1][k].to_bits() == CBITS[k]
+    assert o.out[1][11 - k].to_bits() == CBITS[k]
+  }
+  assert o.out[0][6].to_bits() == 0x3F800000
+}
+
+test "down: a unit pulse at v[0] gives 0.5 at n = 6 only, one at v[1] gives half of the coefficients from n = 1, as F32 bits" {
+  let p0 = down_unit_at(0)
+  let p1 = down_unit_at(1)
+  for i in 0 ..< 16 {
+    assert p0[i].to_bits() == DNP0[i]
+    assert p1[i].to_bits() == DNP1[i]
+  }
+}
+
+test "the down is the up with the same coefficients: a pulse at v[0] is half of element 0 of the up, a pulse at v[1] is half of element 1 of the up one sample later, to the bit" {
+  let u = up_pair.render(impulse(16), 48000.0)
+  let p0 = down_unit_at(0)
+  let p1 = down_unit_at(1)
+  for i in 0 ..< 16 {
+    assert p0[i] == u.out[0][i] * 0.5
+  }
+  assert p1[0].to_bits() == 0
+  for i in 0 ..< 15 {
+    assert p1[i + 1] == u.out[1][i] * 0.5
+  }
+}
+
+test "up: 24 values then zeros, as F32 bits (the order of the sum and the one rounding of each operation)" {
+  let x = padded(XS, 32)
+  let o = up_pair.render(x, 48000.0)
+  for i in 0 ..< 32 {
+    assert o.out[0][i].to_bits() == UPX0[i]
+    assert o.out[1][i].to_bits() == UPX1[i]
+  }
+}
+
+test "up: element 0 is the input of six samples ago, to the bit, for every value" {
+  let x = padded(XS, 32)
+  let o = up_pair.render(x, 48000.0)
+  for i in 0 ..< 6 {
+    assert o.out[0][i].to_bits() == 0
+  }
+  for i in 6 ..< 32 {
+    assert o.out[0][i].to_bits() == x[i - 6].to_bits()
+  }
+}
+
+test "down: two streams of 24 values then zeros, as F32 bits (the centre, the sum, the half and the delay of one sample)" {
+  let a = padded(V0S, 32)
+  let b = padded(V1S, 32)
+  let o = down_pair.render(down_pair.In { a: a, b: b }, 48000.0)
+  for i in 0 ..< 32 {
+    assert o.out[i].to_bits() == DNX[i]
+  }
+}
+
+test "round trip: the pulse response, as F32 bits (the pair as one filter: 23 samples of response, zero outside)" {
+  let o = round_trip.render(impulse(26), 48000.0)
+  for i in 0 ..< 26 {
+    assert o.out[i].to_bits() == RTP[i]
+  }
+}
+
+test "round trip: 24 values then zeros, 48 samples, as F32 bits" {
+  let x = padded(XS, 48)
+  let o = round_trip.render(x, 48000.0)
+  for i in 0 ..< 48 {
+    assert o.out[i].to_bits() == RTX[i]
+  }
+}
+
+test "silence in, silence out to the bit (no state starts with a value)" {
+  let z = zeros(64)
+  let u = up_pair.render(z, 48000.0)
+  let d = down_pair.render(down_pair.In { a: z, b: z }, 48000.0)
+  let r = round_trip.render(z, 48000.0)
+  for i in 0 ..< 64 {
+    assert u.out[0][i].to_bits() == 0
+    assert u.out[1][i].to_bits() == 0
+    assert d.out[i].to_bits() == 0
+    assert r.out[i].to_bits() == 0
+  }
+}

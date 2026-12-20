@@ -1,0 +1,12 @@
+// onsa.toml
+// [test]
+// spec = ["§11.9"]
+
+use std.dsp.{fir_down2, fir_up2}
+
+flow shape(x: F32 at sample) -> F32 at sample { x * x * x }
+
+// 4 倍: 内側の組は外側の `sample * 2` の本体を `.up~(2)` で動かす（`sample * 4` で読む）
+pub flow os4(x: F32 at sample) -> F32 at sample {
+  fir_down2~(fir_down2~(shape~(fir_up2~(fir_up2~(x)).up~(2)).up~(4)).up~(2))
+}

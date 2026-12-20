@@ -3,16 +3,16 @@
 // mode = "test"
 // spec = ["§11.4", "§11.6", "§11.8", "§13.4", "§2.4"]
 
-// M5-03 U3/t, S-579 (the doc comment of std.dsp `line`, S-1449; the expectations are worked out from its words only):
+// M5-03 U3/t (second version: n is rounded, the line does not pass x), S-579 (the doc comment of std.dsp `line`, S-1449; the expectations are worked out from its words only):
 //   "Moves to `x` along a straight line that takes `time` seconds. Each time `x` changes, a new line starts from the current output and arrives at exactly `x`
-//    on the n-th sample, where n is `time * sample_rate()` without its fraction. The output starts from 0, and again after reset and reset_if~, so
+//    on the n-th sample, where n is `time * sample_rate()` rounded to the nearest whole number. The output starts from 0, and again after reset and reset_if~, so
 //    `line~(1.0, 0.01)` is a fade-in of 10 ms. When time is not greater than 0 (a NaN included), the output is x. `time` is read when `x` changes: a later
 //    change of `time` alone does not alter the line in progress. While `x` changes at every sample, the line restarts each time and lags behind."
 // The reading of "the n-th sample" is: the sample at which `x` changed is the first one (so a fade-in of 10 ms is 480 samples at 48 kHz, 10 ms * 48000, and n = 1
 // is an immediate jump); the line starts from the output of the sample before. The first value of `x` is a change from the start value 0 (the fade-in has to start
 // at the first sample), a constant 0 is never a change. The values are worked out by hand in the rationals (tools/model.py line_exact), and compared to the bit
 // only where every value is exact in F32 (the rate 16 Hz and the times of the form n / 16 make the steps dyadic: 1 / 4, 1 / 8, 3 / 16); the others (a step of 1 / 5, 1 / 480)
-// are compared to the exact value within ten times the largest rounding error of the F32 sum of the steps (the doc does not fix the order of the roundings of a line).
+// are compared to the exact value within ten times the largest rounding error of the F32 sum of the steps (the doc does not fix the order of the roundings of a line, but the line is straight and never goes past x).
 // The input is a Buf of the values of `x` and the Params field is the `block` input `time` (§11.6); the sample rate is the last argument of render and of init.
 
 use std.dsp.line
@@ -44,6 +44,7 @@ const L3_1: [F32; 3] = [1.0, 1.0, 1.0]
 const L3_2: [F32; 3] = [0.5, 1.0, 1.0]
 const L4A: [F32; 6] = [0.25, 0.5, 0.75, 1.0, 1.0, 1.0]
 const L4B: [F64; 4] = [0.2, 0.4, 0.6, 0.8]
+const L4C: [F64; 5] = [0.16666666666666666, 0.3333333333333333, 0.5, 0.6666666666666666, 0.8333333333333334]
 const L5: [F32; 16] = [0.125, 0.25, 0.375, 0.5, 0.6875, 0.875, 1.0625, 1.25, 1.4375, 1.625, 1.8125, 2.0, 2.0, 2.0, 2.0, 2.0]
 const L6: [F32; 16] = [0.125, 0.25, 0.375, 0.5, 0.4375, 0.375, 0.3125, 0.25, 0.1875, 0.125, 0.0625, 0.0, 0.0, 0.0, 0.0, 0.0]
 const L7: [F32; 16] = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0, 0.75, 0.5, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -90,21 +91,61 @@ test "n = 1 is on the first sample (a jump), n = 2 reaches 1.0 on the second" {
   assert b.out[0] == 0.5
 }
 
-test "n is time * sample_rate() without its fraction: 4.8 gives 4 (not 5), 5.9999995 gives 5 (not 6)" {
-  // 0.3 * 16 = 4.8 in F32 (the product of a power of two is exact): n = 4, so the 4th sample is 1.0. 0.37499997 is 0.375 - 2^-25, its product with 16 is 6 - 2^-21 in F32: n = 5,
-  // a step of 0.2 (1 / 5 is not exact: the steps are compared to the exact value), and the 5th sample is exactly 1.0 (a rounding to 6 would leave 0.8333 there).
-  let a = line.render(line.Params { time: 0.3 }, filled(6, 1.0), 16.0)
+test "n is time * sample_rate() rounded to the nearest whole number: 4.16 gives 4, 4.8 gives 5, 5.9999995 gives 6" {
+  // 0.26 * 16 = 4.16 in F32: n = 4 (dyadic steps, to the bit); 0.3 * 16 = 4.8: n = 5, a step of 0.2 (1 / 5 is not exact: the values are compared to the exact line), the 5th sample is exactly 1.0
+  // (a cut would give n = 4 and 1.0 on the 4th); 0.37499997 is 0.375 - 2^-25, its product with 16 is 6 - 2^-21 in F32: n = 6, the 6th sample is exactly 1.0 (a cut would give 5).
+  let a = line.render(line.Params { time: 0.26 }, filled(6, 1.0), 16.0)
   for i in 0 ..< 6 {
     assert a.out[i].to_bits() == L4A[i].to_bits()
   }
   assert a.out[3] == 1.0
-  let b = line.render(line.Params { time: 0.37499997 }, filled(6, 1.0), 16.0)
+  let b = line.render(line.Params { time: 0.3 }, filled(7, 1.0), 16.0)
   for i in 0 ..< 4 {
     assert_near(b.out[i] as F64, L4B[i], 3e-07)
     assert b.out[i] < 1.0
   }
   assert b.out[4] == 1.0
   assert b.out[5] == 1.0
+  let c = line.render(line.Params { time: 0.37499997 }, filled(8, 1.0), 16.0)
+  for i in 0 ..< 5 {
+    assert_near(c.out[i] as F64, L4C[i], 4e-07)
+    assert c.out[i] < 1.0
+  }
+  assert c.out[5] == 1.0
+  assert c.out[6] == 1.0
+}
+
+test "0.009 s at 48 kHz is 432 samples: the product is 431.99997 in F32, which a cut would make 431; the 432nd sample is exactly 1.0 and the line is straight" {
+  let o = line.render(line.Params { time: 0.009 }, filled(500, 1.0), 48000.0)
+  for i in 0 ..< 431 {
+    assert_near(o.out[i] as F64, ((i as F64) + 1.0) / 432.0, 5e-07)
+  }
+  assert o.out[430] < 1.0
+  assert o.out[431] == 1.0
+  for i in 432 ..< 500 {
+    assert o.out[i] == 1.0
+  }
+}
+
+test "a line of 1 s at 48 kHz to 0.7: never past x, never going down, exactly 0.7 on the 48000th sample, and the rounding does not add up (every 1000th sample is on the straight line)" {
+  let x7: F32 = 0.7
+  let o = line.render(line.Params { time: 1.0 }, filled(48100, x7), 48000.0)
+  var past: U32 = 0
+  var down: U32 = 0
+  for i in 1 ..< 48100 {
+    if o.out[i] > x7 { past = past + 1 }
+    if o.out[i] < o.out[i - 1] { down = down + 1 }
+  }
+  assert past == 0
+  assert down == 0
+  assert o.out[0] <= x7
+  assert o.out[47998] < x7
+  assert o.out[47999] == x7
+  assert o.out[48099] == x7
+  for k in 0 ..< 48 {
+    let j = (k * 1000) + 999
+    assert_near(o.out[j] as F64, ((j as F64) + 1.0) * (x7 as F64) / 48000.0, 5e-07)
+  }
 }
 
 test "x changes during a line: the new line starts from the current output and takes n samples again (0 to 1, then at the 5th sample to 2)" {
@@ -188,7 +229,7 @@ test "x changing at every sample: the line restarts each time, the output lags b
 test "the fade-in line~(1.0, t): t = 0.01 at 48 kHz is 480 samples, 1.0 exactly on the 480th, and then it stays" {
   let o = fade.render(fade.Params { t: 0.01 }, 600, 48000.0)
   for i in 0 ..< 480 {
-    assert_near(o.out[i] as F64, ((i as F64) + 1.0) / 480.0, 7e-05)
+    assert_near(o.out[i] as F64, ((i as F64) + 1.0) / 480.0, 8e-07)
   }
   assert o.out[478] < 1.0
   assert o.out[479] == 1.0

@@ -1,0 +1,293 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.10", "§11.5", "§11.3", "§13.4"]
+
+// M5-03 U4/t, S-1433, S-568, S-1449 (the doc of `fir_up2`: "Nest the pair for 4x and above"; "Choose FIR to mix with dry audio or to line up delays exactly: the delay is six samples of the base rate at every frequency, so a round trip
+// is 12 samples of the outer rate (18 for 4x, 21 for 8x). Delay the dry signal by as many with `delay~`"; "In a feedback loop the round trip adds 12 samples to the loop"; §11.9 (the example of 4x, taken from the text that
+// S-1433 puts there): `fir_down2~(fir_down2~(shape~(fir_up2~(fir_up2~(x)).up~(2)).up~(4)).up~(2))`; §11.10: `reset_if~`, "範囲は受け手の … 生成する `reset` と同じ部分木 … 入れ子のインスタンス、遅延の値と書き込み位置"; §11.5: `par~`
+// has its own state in each replica, `if~` runs all arms): the std flows `fir_up2` and `fir_down2` in the shapes of a use.
+//   1. The example of §11.9 (4x, a cube between, the up at the inner rate under `.up~(2)`, the shaper under `.up~(4)`, the downs under `.up~(2)` and plain): the bits of 16 values then zeros, from the F32 model of calc.py
+//      (the up and the down run one after the other on the interleaved streams, os4 in calc.py); a constant of a power of two comes out as its cube to the bit (1.0, 2.0, -1.0 give 1.0, 8.0, -1.0), settled at the sample 34.
+//   2. The mix with the dry signal delayed as many samples as the round trip: 0.5 x[n - d] + 0.5 y is |0.5 + 0.5 A| with the real amplitude A of the linear phase response (d = 12, 18, 21 for 2x, 4x, 8x), for 2x flat to 0.58 %
+//      (0.5 * 1.16 %, from the 0.1 dB of the doc) up to 0.40 (the nested ones ripple more, 0.2 dB, and the doc gives no figure); the amplitudes at 1, 5, 10, 15, 19.2, 22 kHz (48 kHz) are those of the exact response (nums.py), tolerance 1e-5. With the dry one sample off (11 or 13) the sum
+//      combs (0.31 at 19.2 kHz, exact), the same for both sides (the mirror of the response). The nested round trips alone are at the exact amplitudes too.
+//   3. `reset_if~` on the up, on the down and on a user flow that holds both: the response after the reset (with a state full of a noise before it) is the response from the start, bit for bit. The pulse is at n = 100 and
+//      the condition is true at the tick 100 only (`sample_tick() == 100`: the tick is 0 at the first sample, §11.4); the reset comes before the step of the tick, so the pulse sees the state 0. Without it the response differs
+//      (the sanity of the input: a noise leaves a state).
+//   4. `par~` of two round trips (2x, and 4x by nesting): the replicas have a state each. The second gets twice the input, and the scaling by 2 is exact in F32 (no overflow, no subnormal in 300 samples), so each output of the
+//      second is exactly twice the one of the first, and the first is the round trip alone, to the bit.
+//   5. A loop through the round trip: y = x + 0.5 * rt(y delayed by one): the pulse comes back at the sample 13 (12 + the delay of one) with 0.5 * 0.94796 = 0.47386 and again at 26 with 0.22881 (the exact recursion from the
+//      exact response, nums.py), and nothing larger than 0.05 before the first.
+//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `block` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
+
+use std.dsp.{fir_up2, fir_down2}
+use std.dsp.test.{assert_near, impulse, magnitude_at}
+use std.math.abs
+
+flow take2(v: F32 at (sample * 2)) -> [F32; 2] at sample {
+  v
+}
+
+flow pack2(a: F32 at sample, b: F32 at sample) -> F32 at (sample * 2) {
+  [a, b]
+}
+
+flow shape(x: F32 at sample) -> F32 at sample {
+  x * x * x
+}
+
+// the example of §11.9 for 4x
+pub flow os4(x: F32 at sample) -> F32 at sample {
+  fir_down2~(fir_down2~(shape~(fir_up2~(fir_up2~(x)).up~(2)).up~(4)).up~(2))
+}
+
+flow round_trip(x: F32 at sample) -> F32 at sample {
+  fir_down2~(fir_up2~(x))
+}
+
+flow round_trip_4x(x: F32 at sample) -> F32 at sample {
+  fir_down2~(round_trip~(fir_up2~(x)).up~(2))
+}
+
+flow round_trip_8x(x: F32 at sample) -> F32 at sample {
+  fir_down2~(round_trip_4x~(fir_up2~(x)).up~(2))
+}
+
+flow up_pair(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(fir_up2~(x))
+}
+
+flow up_pair_reset(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(fir_up2~(x).reset_if~(sample_tick() == 100))
+}
+
+flow down_pair(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  fir_down2~(pack2~(a, b))
+}
+
+flow down_pair_reset(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  fir_down2~(pack2~(a, b)).reset_if~(sample_tick() == 100)
+}
+
+flow round_trip_reset(x: F32 at sample) -> F32 at sample {
+  round_trip~(x).reset_if~(sample_tick() == 100)
+}
+
+flow two_round_trips(x: F32 at sample) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    round_trip~(x * (1.0 + F32.from(i)))
+  }
+}
+
+flow two_round_trips_4x(x: F32 at sample) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    round_trip_4x~(x * (1.0 + F32.from(i)))
+  }
+}
+
+flow mix_2x(x: F32 at sample) -> F32 at sample {
+  0.5 * delay~(x, 12) + 0.5 * round_trip~(x)
+}
+
+flow mix_4x(x: F32 at sample) -> F32 at sample {
+  0.5 * delay~(x, 18) + 0.5 * round_trip_4x~(x)
+}
+
+flow mix_8x(x: F32 at sample) -> F32 at sample {
+  0.5 * delay~(x, 21) + 0.5 * round_trip_8x~(x)
+}
+
+flow mix_2x_one_early(x: F32 at sample) -> F32 at sample {
+  0.5 * delay~(x, 11) + 0.5 * round_trip~(x)
+}
+
+flow mix_2x_one_late(x: F32 at sample) -> F32 at sample {
+  0.5 * delay~(x, 13) + 0.5 * round_trip~(x)
+}
+
+flow echo(x: F32 at sample) -> F32 at sample {
+  let y = x + 0.5 * round_trip~(prev~(^y))
+  y
+}
+
+flow chosen(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  if~ c { round_trip~(x) } else { x }
+}
+
+const FS: [F32; 6] = [1000.0, 5000.0, 10000.0, 15000.0, 19200.0, 22000.0]
+const RT4: [F64; 6] = [1.002648491217622, 1.0148037025011267, 1.008000831834433, 0.9776932746454373, 0.9874464972651343, 0.681022506845262]
+const RT8: [F64; 6] = [1.0027877011032953, 1.018007912646268, 1.0173714934652798, 0.9887987811591391, 0.9942388125728104, 0.6816532921040092]
+const MIX2: [F64; 6] = [1.001049295925748, 1.0027283370425153, 1.0012651823107293, 0.9944086032078302, 0.9942849502852076, 0.837271020187909]
+const MIX4: [F64; 6] = [1.001324245608811, 1.0074018512505634, 1.0040004159172164, 0.9888466373227187, 0.9937232486325671, 0.840511253422631]
+const MIX8: [F64; 6] = [1.0013938505516475, 1.009003956323134, 1.00868574673264, 0.9943993905795696, 0.9971194062864052, 0.8408266460520046]
+const MIX2_11: [F64; 6] = [0.998905974898657, 0.949514079051633, 0.7943574502865907, 0.552483380437382, 0.3072990192531391, 0.19486649840398457]
+const MIX2_13: [F64; 6] = [0.998905974898657, 0.9495140790516328, 0.7943574502865901, 0.5524833804373805, 0.3072990192531391, 0.1948664984039834]
+
+const OS: [F32; 16] = [-0.4617, 0.0579, -0.2237, -0.4433, -0.0054, 0.5153, 0.0895, 0.6742, -0.0057, 0.0050, -0.7166, 0.0006, -0.0452, 0.6965, -0.1936, 0.0055]
+const OS4X: [U32; 64] = [0x00000000, 0x00000000, 0x25A80AA6, 0x26AEB936, 0x2BFA8684, 0xAE37BBB0, 0x2FD4599B, 0xB16C1119, 0x32F08650, 0xB4B61368, 0x36B5083C, 0xB5DA5BA1, 0x397447C2, 0xB9BF2BEA, 0x3A27A631, 0xBA1CF847, 0x3AC870C2, 0xBBE18225, 0xBD835F66, 0x3A015ED6, 0xBCA22545, 0xBDAFEF5C, 0x3CB2CAA6, 0x3DB84E93, 0x3CA74646, 0x3E4A94FA, 0x3C2D705E, 0xBC945D8C, 0xBE6C1964, 0xBC913BC2, 0x3C6B7F97, 0x3E4E2A34, 0x3AE0A868, 0xBC14A53F, 0x3B83F29C, 0xBB0328A6, 0x3A98AAEF, 0xBA568B14, 0x391808F7, 0xB7B24241, 0x3684C57A, 0xB4DE90D4, 0x333D8FF5, 0xB159DEC9, 0x30148FDE, 0xAE15F8CC, 0x29959196, 0xA5D2AF4E, 0x23AE7B01, 0x9C14EF38, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000]
+
+fn zeros(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn filled(n: U32, v: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = v
+  }
+  b
+}
+
+// a noise in (-1, 1) of n samples, the generator of the std style tests (a linear congruence of U32)
+fn noise(n: U32, seed: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  var s: U32 = seed
+  for i in 0 ..< n {
+    s = (s *% 1103515245 +% 12345) & 0x7FFFFFFF
+    b[i] = F32.from((s as F64) / 1073741824.0 - 1.0)
+  }
+  b
+}
+
+// a noise before the tick 100, a unit pulse at 100, 0 after it, 160 samples
+fn noise_then_pulse(seed: U32) -> Buf[F32] uses {Alloc} {
+  var b = noise(160, seed)
+  for i in 100 ..< 160 {
+    b[i] = 0.0
+  }
+  b[100] = 1.0
+  b
+}
+
+fn amplitude(xs: Span[F32], f: F32, n: U32) -> F64 uses {Alloc} {
+  (magnitude_at(xs, f, 48000.0) as F64) / (magnitude_at(impulse(n), f, 48000.0) as F64)
+}
+
+test "the example of §11.9, 4x with a cube between: 16 values then zeros, 64 samples, as F32 bits" {
+  var x: Buf[F32] = Buf.zeroed(64)
+  for i in 0 ..< 16 {
+    x[i] = OS[i]
+  }
+  let o = os4.render(x, 48000.0)
+  for i in 0 ..< 64 {
+    assert o.out[i].to_bits() == OS4X[i]
+  }
+}
+
+test "the example of §11.9: a constant of a power of two comes out as its cube to the bit (the pair passes a constant unchanged, the cube of it is exact)" {
+  let cs: [F32; 3] = [1.0, 2.0, -1.0]
+  for c in cs {
+    let o = os4.render(filled(100, c), 48000.0)
+    for i in 60 ..< 100 {
+      assert o.out[i] == c * c * c
+    }
+  }
+}
+
+test "nested 4x and 8x with nothing between: the amplitudes of the exact response" {
+  let b = round_trip_4x.render(impulse(64), 48000.0)
+  let d = round_trip_8x.render(impulse(64), 48000.0)
+  for i in 0 ..< 6 {
+    assert_near(amplitude(b.out, FS[i], 64), RT4[i], 1.0e-5)
+    assert_near(amplitude(d.out, FS[i], 64), RT8[i], 1.0e-5)
+  }
+}
+
+test "the mix with the dry signal delayed by the delay of the round trip (12, 18, 21): flat to 0.6 % up to 0.40 for 2x, and the amplitudes of the exact response at 1 to 22 kHz" {
+  let a = mix_2x.render(impulse(64), 48000.0)
+  let b = mix_4x.render(impulse(64), 48000.0)
+  let d = mix_8x.render(impulse(64), 48000.0)
+  for k in 1 ..< 21 {
+    let g = amplitude(a.out, 960.0 * F32.from(k), 64)
+    assert g >= 0.9942 && g <= 1.0058
+  }
+  for i in 0 ..< 6 {
+    assert_near(amplitude(a.out, FS[i], 64), MIX2[i], 1.0e-5)
+    assert_near(amplitude(b.out, FS[i], 64), MIX4[i], 1.0e-5)
+    assert_near(amplitude(d.out, FS[i], 64), MIX8[i], 1.0e-5)
+  }
+}
+
+test "the dry signal one sample off (11 or 13) combs: the mix is thin at 10 kHz and above, at the amplitudes of the exact response" {
+  let e = mix_2x_one_early.render(impulse(64), 48000.0)
+  let l = mix_2x_one_late.render(impulse(64), 48000.0)
+  for i in 0 ..< 6 {
+    assert_near(amplitude(e.out, FS[i], 64), MIX2_11[i], 1.0e-5)
+    assert_near(amplitude(l.out, FS[i], 64), MIX2_13[i], 1.0e-5)
+  }
+  assert amplitude(e.out, 19200.0, 64) < 0.31
+  assert amplitude(e.out, 10000.0, 64) < 0.8
+}
+
+test "reset_if~ on the up: after the reset the pair is the response from the start, bit for bit, whatever the noise left" {
+  let fresh = up_pair.render(impulse(60), 48000.0)
+  let o = up_pair_reset.render(noise_then_pulse(7), 48000.0)
+  for j in 0 ..< 60 {
+    assert o.out[0][100 + j].to_bits() == fresh.out[0][j].to_bits()
+    assert o.out[1][100 + j].to_bits() == fresh.out[1][j].to_bits()
+  }
+  // the sanity of the input: with no reset the noise is still in the state
+  let n = up_pair.render(noise_then_pulse(7), 48000.0)
+  assert n.out[1][101].to_bits() != fresh.out[1][1].to_bits()
+}
+
+test "reset_if~ on the down: the same, with a pulse at v[0] and a noise in both inputs before it" {
+  var a = noise_then_pulse(11)
+  var b = noise(160, 13)
+  for i in 100 ..< 160 {
+    b[i] = 0.0
+  }
+  let fresh = down_pair.render(down_pair.In { a: impulse(60), b: Buf.zeroed(60) }, 48000.0)
+  let o = down_pair_reset.render(down_pair_reset.In { a: a, b: b }, 48000.0)
+  for j in 0 ..< 60 {
+    assert o.out[100 + j].to_bits() == fresh.out[j].to_bits()
+  }
+  let n = down_pair.render(down_pair.In { a: a, b: b }, 48000.0)
+  assert n.out[101].to_bits() != fresh.out[1].to_bits()
+}
+
+test "reset_if~ on a user flow that holds both: the nested instances are reset too" {
+  let fresh = round_trip.render(impulse(60), 48000.0)
+  let o = round_trip_reset.render(noise_then_pulse(5), 48000.0)
+  for j in 0 ..< 60 {
+    assert o.out[100 + j].to_bits() == fresh.out[j].to_bits()
+  }
+  let n = round_trip.render(noise_then_pulse(5), 48000.0)
+  assert n.out[101].to_bits() != fresh.out[1].to_bits()
+}
+
+test "par~ of two round trips, 2x and 4x by nesting: each replica has its own state (the second, with twice the input, gives twice the output to the bit)" {
+  let x = noise(300, 21)
+  let o = two_round_trips.render(x, 48000.0)
+  let alone = round_trip.render(x, 48000.0)
+  let p = two_round_trips_4x.render(x, 48000.0)
+  let alone_4x = round_trip_4x.render(x, 48000.0)
+  for i in 0 ..< 300 {
+    assert o.out[0][i].to_bits() == alone.out[i].to_bits()
+    assert o.out[1][i] == 2.0 * o.out[0][i]
+    assert p.out[0][i].to_bits() == alone_4x.out[i].to_bits()
+    assert p.out[1][i] == 2.0 * p.out[0][i]
+  }
+}
+
+test "a loop through the round trip: the pulse comes back after 13 samples (12 and the delay of one) and again after 26, at the values of the exact recursion" {
+  let o = echo.render(impulse(60), 48000.0)
+  assert o.out[0] == 1.0
+  for i in 1 ..< 13 {
+    assert abs(o.out[i]) < 0.05
+  }
+  assert_near(o.out[13] as F64, 0.4738587036262934, 1.0e-5)
+  assert_near(o.out[26] as F64, 0.22881200826178572, 1.0e-5)
+}
+
+test "if~ with the round trip in an arm: all arms run, the condition picks (true: the round trip, false: the input, to the bit)" {
+  let x = noise(200, 3)
+  let alone = round_trip.render(x, 48000.0)
+  let t = chosen.render(chosen.Params { c: true }, x, 48000.0)
+  let f = chosen.render(chosen.Params { c: false }, x, 48000.0)
+  for i in 0 ..< 200 {
+    assert t.out[i].to_bits() == alone.out[i].to_bits()
+    assert f.out[i].to_bits() == x[i].to_bits()
+  }
+}

@@ -1,0 +1,297 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.8", "§13.4"]
+
+// M5-03 U4/t, S-1433, S-568, S-1449 (the docs of std.dsp: "Passes up to 0.40 of the base sample rate (the lower of the two) and attenuates by 44 dB from 0.60. A round trip with nothing between passes a constant unchanged,
+// ripples within 0.1 dB up to 0.40 and loses 0.6 dB at 20 kHz at a base rate of 48 kHz (3.0 dB at 44.1 kHz)"; "the delay is six samples of the base rate at every frequency, so a round trip is 12 samples of the outer rate (18 for 4x,
+// 21 for 8x)"; "A NaN or an infinity is gone from the output 12 samples later" (the up), "13 samples later" (the down), "24 after a round trip"; §11.8: `magnitude_at` is a Goertzel of the spans, F64, rounded to F32): the
+// properties of `fir_up2` and `fir_down2`. The scale of `magnitude_at` is not in the spec, so each amplitude is divided by the one of a unit pulse (or of a unit sine) of the same length at the same frequency.
+// The expected figures are from the six coefficients in exact arithmetic (resp.py, nums.py in this directory, written apart from any implementation); each bound is the one of the doc, the tolerance of an equality is far above the F32 error.
+//   1. A constant passes the round trip (2x, 4x, 8x by nesting) to the bit when the products of its coefficients are exact (a power of two: the sum of the six in the written order is exactly 0.5, so the up gives 2 * 0.5 * c and the
+//      down (c + c) * 0.5, no rounding); any other constant only within the rounding of the sums (the bound by hand: 6 products and 5 sums of rounding 2^-24 each, the up and the down, 2e-6 of it; the round trip of 0.3 comes out one bit off in the F32 model, so "passes a constant unchanged" is not asked to the bit for it).
+//   2. The pulse comes out largest at the sample 12 (4x: 18, 8x: 21) with the value 0.5 + the sum of the squares of the coefficients = 0.94796 (2x); the response is symmetric about it (linear phase, one delay at every frequency),
+//      and the 2x response is zero from the sample 24 on (finite memory).
+//   3. The round trip is flat to 0.1 dB (worst 0.09985 dB of the exact response, at r = 0.0725 and 0.161) on a grid of 0.02 up to 0.40; its amplitude at 1, 5, 10, 15, 19.2, 22 kHz (48 kHz) is the exact one; at 20 kHz the loss
+//      is 0.581 dB (48 kHz) and 2.992 dB (44.1 kHz), inside the doc's 0.6 and 3.0 as rounded to one digit (0.55 .. 0.65 and 2.95 .. 3.05 dB). The nested 4x and 8x ripple more (0.20 and 0.19 dB): the doc does not say, so no bound.
+//   4. The up alone and the down alone: the response is flat to 0.1 dB up to 0.40 (the exact 0.050 dB each, the same coefficients: a half of the 0.1 dB of the pair) and at most 44 dB down (6.31e-3) from 0.60 to 1.0 (the exact
+//      worst is -44.81 dB at 0.839); the down is measured with sines at the 2x rate, bin of 128, the aliased level at its bin, against the exact one.
+//   5. A NaN or an infinity at n = 0 is still in the output at the sample 11 of the up and 12 of the down (the pulse at v[1]), 23 of the round trip, and gone at 12, 13, 24 (the doc), with no reset; a later pulse sees no trace.
+// The wrappers: take2 and pack2 give a flow at sample access to the ports at sample * 2 (render cannot be called on the std flows themselves, E0810).
+
+use std.dsp.{fir_up2, fir_down2}
+use std.dsp.test.{assert_near, impulse, magnitude_at}
+use std.math.{abs, is_finite, sin}
+
+flow take2(v: F32 at (sample * 2)) -> [F32; 2] at sample {
+  v
+}
+
+flow pack2(a: F32 at sample, b: F32 at sample) -> F32 at (sample * 2) {
+  [a, b]
+}
+
+flow up_pair(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(fir_up2~(x))
+}
+
+flow down_pair(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  fir_down2~(pack2~(a, b))
+}
+
+flow round_trip(x: F32 at sample) -> F32 at sample {
+  fir_down2~(fir_up2~(x))
+}
+
+// 4x and 8x by nesting: the inner round trip runs at the rate of the up (the shape of the use in §11.9)
+flow round_trip_4x(x: F32 at sample) -> F32 at sample {
+  fir_down2~(round_trip~(fir_up2~(x)).up~(2))
+}
+
+flow round_trip_8x(x: F32 at sample) -> F32 at sample {
+  fir_down2~(round_trip_4x~(fir_up2~(x)).up~(2))
+}
+
+const FS: [F32; 6] = [1000.0, 5000.0, 10000.0, 15000.0, 19200.0, 22000.0]
+const RT2: [F64; 6] = [1.0020985918514957, 1.0054566740850306, 1.0025303646214585, 0.9888172064156603, 0.9885699005704149, 0.674542040375818]
+const PEAK: [F64; 3] = [0.9479619860649109, 0.9494562745094299, 0.9553065896034241]
+const KS: [U32; 6] = [6, 26, 51, 77, 100, 120]
+const GD: [F64; 6] = [1.0040693274565151, 1.0001204445793583, 0.9958771528143449, 0.004122847185655869, 0.0033662186199029647, 0.005457668065748307]
+
+// the bounds of the doc as amplitudes: 0.1 dB, 44 dB, and the one-digit roundings 0.55 .. 0.65 dB and 2.95 .. 3.05 dB
+const DB01_LO: F64 = 0.9885530946569389
+const DB01_HI: F64 = 1.0115794542598986
+const DB44: F64 = 0.00630957344480193
+const DB06_LO: F64 = 0.9278974901273311
+const DB06_HI: F64 = 0.9386420366721352
+const DB30_LO: F64 = 0.7038822279364568
+const DB30_HI: F64 = 0.7120327999992025
+
+fn zeros(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn filled(n: U32, v: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = v
+  }
+  b
+}
+
+fn pulse_of(v: F32, pos: U32, n: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  b[pos] = v
+  b
+}
+
+// the position of the first largest absolute value
+fn peak_at(xs: Span[F32]) -> U32 {
+  var best: U32 = 0
+  var top: F32 = 0.0
+  for i in 0 ..< xs.len() {
+    let a = abs(xs[i])
+    if a > top {
+      top = a
+      best = i
+    }
+  }
+  best
+}
+
+// every value from the sample `start` on is finite
+fn finite_from(xs: Span[F32], start: U32) -> Bool {
+  var ok = true
+  for i in start ..< xs.len() {
+    if !is_finite(xs[i]) {
+      ok = false
+    }
+  }
+  ok
+}
+
+// the amplitude of the response at f, in units of the one of a unit pulse of the same length
+fn amplitude(xs: Span[F32], f: F32, rate: F32, n: U32) -> F64 uses {Alloc} {
+  (magnitude_at(xs, f, rate) as F64) / (magnitude_at(impulse(n), f, rate) as F64)
+}
+
+// a sine of the bin k of a window of 128 (a sample of the original rate)
+fn sine(n: U32, k: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.from(sin(2.0 * F64.PI * (k as F64) * (i as F64) / 128.0))
+  }
+  b
+}
+
+// the sine of the 2x rate at r = k / 128 of the original rate, the even samples and the odd samples
+fn sine_2x(n: U32, k: U32, odd: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.from(sin(F64.PI * (k as F64) * ((2 * i + odd) as F64) / 128.0))
+  }
+  b
+}
+
+// the amplitude of the bin b of the window [64, 192) of a signal, in units of the unit sine of the same bin
+fn level(xs: Span[F32], b: U32) -> F64 uses {Alloc} {
+  let f = F32.from(b) / 128.0
+  let unit = sine(128, b)
+  let m = magnitude_at(xs.slice(64, 192), f, 1.0)
+  let u = magnitude_at(unit, f, 1.0)
+  (m as F64) / (u as F64)
+}
+
+// the response of the up as one sequence at the 2x rate: h[2 i] = v[0][i], h[2 i + 1] = v[1][i]
+fn up_response(n: U32) -> Buf[F32] uses {Alloc} {
+  let o = up_pair.render(impulse(n), 48000.0)
+  var h: Buf[F32] = Buf.zeroed(2 * n)
+  for i in 0 ..< n {
+    h[2 * i] = o.out[0][i]
+    h[2 * i + 1] = o.out[1][i]
+  }
+  h
+}
+
+// |G(r)| of the up at r times the original rate, in the scale of a unit pulse (about 2 in the pass band)
+fn g_of(h: Span[F32], cal: F32, r: F32) -> F64 {
+  (magnitude_at(h, r, 2.0) as F64) / (cal as F64)
+}
+
+test "a constant of a power of two passes the round trip unchanged to the bit, with nothing between: 2x, and 4x and 8x by nesting" {
+  let cs: [F32; 5] = [1.0, 0.5, 2.0, -1.0, 4.0]
+  for c in cs {
+    let x = filled(100, c)
+    let a = round_trip.render(x, 48000.0)
+    let b = round_trip_4x.render(x, 48000.0)
+    let d = round_trip_8x.render(x, 48000.0)
+    for i in 60 ..< 100 {
+      assert a.out[i].to_bits() == c.to_bits()
+      assert b.out[i].to_bits() == c.to_bits()
+      assert d.out[i].to_bits() == c.to_bits()
+    }
+  }
+}
+
+test "any other constant passes within the rounding of the sums (2e-6), 2x, 4x and 8x" {
+  let cs: [F32; 4] = [0.3, 0.7, 0.1, -0.9]
+  for c in cs {
+    let x = filled(100, c)
+    let a = round_trip.render(x, 48000.0)
+    let b = round_trip_4x.render(x, 48000.0)
+    let d = round_trip_8x.render(x, 48000.0)
+    for i in 60 ..< 100 {
+      assert_near(a.out[i] as F64, c as F64, 2.0e-6)
+      assert_near(b.out[i] as F64, c as F64, 2.0e-6)
+      assert_near(d.out[i] as F64, c as F64, 2.0e-6)
+    }
+  }
+}
+
+test "the delay: the pulse comes out largest at the sample 12 (4x: 18, 8x: 21), with the value 0.5 + the sum of the squares of the coefficients for 2x" {
+  let a = round_trip.render(impulse(64), 48000.0)
+  let b = round_trip_4x.render(impulse(128), 48000.0)
+  let d = round_trip_8x.render(impulse(128), 48000.0)
+  assert peak_at(a.out) == 12
+  assert peak_at(b.out) == 18
+  assert peak_at(d.out) == 21
+  assert_near(a.out[12] as F64, PEAK[0], 1.0e-6)
+  assert_near(b.out[18] as F64, PEAK[1], 1.0e-6)
+  assert_near(d.out[21] as F64, PEAK[2], 1.0e-6)
+}
+
+test "linear phase: the pulse response is symmetric about its peak (2x, 4x, 8x), one delay at every frequency, and the 2x response is zero from the sample 24 on" {
+  let a = round_trip.render(impulse(64), 48000.0)
+  let b = round_trip_4x.render(impulse(128), 48000.0)
+  let d = round_trip_8x.render(impulse(128), 48000.0)
+  for j in 1 ..< 13 {
+    assert_near(a.out[12 - j] as F64, a.out[12 + j] as F64, 1.0e-6)
+  }
+  for j in 1 ..< 19 {
+    assert_near(b.out[18 - j] as F64, b.out[18 + j] as F64, 1.0e-6)
+  }
+  for j in 1 ..< 22 {
+    assert_near(d.out[21 - j] as F64, d.out[21 + j] as F64, 1.0e-6)
+  }
+  for i in 24 ..< 64 {
+    assert a.out[i] == 0.0
+  }
+}
+
+test "round trip: flat to 0.1 dB up to 0.40 of the sample rate (the grid of 0.02 at 48 kHz), the amplitudes of the exact response, and the loss at 20 kHz" {
+  let o = round_trip.render(impulse(64), 48000.0)
+  for k in 1 ..< 21 {
+    let a = amplitude(o.out, 960.0 * F32.from(k), 48000.0, 64)
+    assert a >= DB01_LO && a <= DB01_HI
+  }
+  for i in 0 ..< 6 {
+    assert_near(amplitude(o.out, FS[i], 48000.0, 64), RT2[i], 1.0e-5)
+  }
+  let l48 = amplitude(o.out, 20000.0, 48000.0, 64)
+  assert l48 >= DB06_LO && l48 <= DB06_HI
+  let l441 = amplitude(o.out, 20000.0, 44100.0, 64)
+  assert l441 >= DB30_LO && l441 <= DB30_HI
+}
+
+test "up: flat to 0.1 dB up to 0.40 (the grid of 0.02) and at most 44 dB down from 0.60 to 0.99 (the grid of 0.01)" {
+  let h = up_response(32)
+  let cal = magnitude_at(impulse(64), 0.3, 2.0)
+  for k in 1 ..< 21 {
+    let g = g_of(h, cal, 0.02 * F32.from(k)) / 2.0
+    assert g >= DB01_LO && g <= DB01_HI
+  }
+  for k in 0 ..< 40 {
+    let g = g_of(h, cal, 0.6 + 0.01 * F32.from(k)) / 2.0
+    assert g <= DB44
+  }
+  assert_near(g_of(h, cal, 0.3) / 2.0, 0.995847902522815, 1.0e-5)
+}
+
+test "down: a sine of the 2x rate in the pass band comes out with the amplitude of the exact response (within 0.1 dB), one in the stop band with at most 44 dB down" {
+  for i in 0 ..< 6 {
+    let k = KS[i]
+    let a = sine_2x(192, k, 0)
+    let b = sine_2x(192, k, 1)
+    let o = down_pair.render(down_pair.In { a: a, b: b }, 48000.0)
+    let nb = if k > 64 { 128 - k } else { k }
+    let amp = level(o.out, nb)
+    assert_near(amp, GD[i], 2.0e-5)
+    if k <= 51 {
+      assert amp >= DB01_LO && amp <= DB01_HI
+    } else {
+      assert amp <= DB44
+    }
+  }
+}
+
+test "a NaN or an infinity at n = 0 is gone from the up at the sample 12, from the down at 13, from the round trip at 24, and not before (the up: 11, the down with the pulse at v[1]: 12, the round trip: 23)" {
+  let vs: [F32; 3] = [F32.NAN, F32.INFINITY, -F32.INFINITY]
+  for v in vs {
+    let p = pulse_of(v, 0, 64)
+    let z = zeros(64)
+    let u = up_pair.render(p, 48000.0)
+    assert !is_finite(u.out[0][6])
+    assert !is_finite(u.out[1][11])
+    assert finite_from(u.out[0], 12)
+    assert finite_from(u.out[1], 12)
+    let d = down_pair.render(down_pair.In { a: z, b: p }, 48000.0)
+    assert !is_finite(d.out[12])
+    assert finite_from(d.out, 13)
+    let e = down_pair.render(down_pair.In { a: p, b: z }, 48000.0)
+    assert finite_from(e.out, 13)
+    let r = round_trip.render(p, 48000.0)
+    assert !is_finite(r.out[23])
+    assert finite_from(r.out, 24)
+  }
+}
+
+test "no reset is needed: after a NaN a later pulse comes out as the pulse response from the start, to the bit" {
+  var x = zeros(100)
+  x[0] = F32.NAN
+  x[40] = 1.0
+  let o = round_trip.render(x, 48000.0)
+  let fresh = round_trip.render(impulse(30), 48000.0)
+  for j in 0 ..< 30 {
+    assert o.out[40 + j].to_bits() == fresh.out[j].to_bits()
+  }
+}

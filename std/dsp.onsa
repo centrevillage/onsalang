@@ -1,6 +1,7 @@
 //! DSP helpers (spec §11.7, §11.9).
 
 use math.pow
+use math.sum
 
 /// Decibels to linear amplitude: 10^(db / 20).
 pub rt fn db_to_amp(db: F32) -> F32 {
@@ -63,6 +64,69 @@ pub flow iir_down2(v: F32 at (sample * 2)) -> F32 at sample {
   (s2 + s3) * 0.5
 }
 
+// Half-band FIR: 23 taps, equiripple with an exact DC, pass edge 0.40 of the base sample rate.
+// The nonzero coefficients on one side of the centre (1/2), outer pair first.
+priv const FIR_C: [F32; 6] = [
+  -0.0134298522,
+  0.0280460287,
+  -0.0514076613,
+  0.0979281217,
+  -0.19194518,
+  0.630808532,
+]
+
+priv rt fn fir_push(x: F32, h: [F32; 11]) -> [F32; 12] { par i in 0 ..< 12 { if i == 0 { x } else { h[i - 1] } } }
+priv rt fn fir_keep(a: [F32; 12]) -> [F32; 11] { par i in 0 ..< 11 { a[i] } }
+// The pairs from the outside in.
+priv rt fn fir_pairs(a: [F32; 12]) -> F32 { sum(par k in 0 ..< 6 { FIR_C[k] * (a[k] + a[11 - k]) }) }
+
+/// Upsamples by two with a linear-phase half-band FIR filter: 23 taps,
+/// equiripple, exact at DC. Pair with `fir_down2`, which uses the same
+/// coefficients. Passes up to 0.40 of the base sample rate (the lower of the
+/// two) and attenuates by 44 dB from 0.60. A round trip with nothing between
+/// keeps a constant to within rounding, ripples within 0.1 dB up to 0.40 and loses
+/// 0.6 dB at 20 kHz at a base rate of 48 kHz (3.0 dB at 44.1 kHz). Nest the
+/// pair for 4x and above.
+/// Choose FIR to mix with dry audio or to line up delays exactly: the delay
+/// is six samples of the base rate at every frequency, so a round trip is
+/// 12 samples of the outer rate (18 for 4x, 21 for 8x; 16x is not a whole
+/// number). Delay the dry signal by as many with `delay~`. Otherwise choose
+/// `iir_up2`, which costs less, delays less and folds less. In a feedback
+/// loop the round trip adds 12 samples to the loop.
+/// Element 0 of the output is the input six samples ago, and element 1 is
+/// the value half a sample after it.
+/// A NaN or an infinity is gone from the output 12 samples later (24 after a
+/// round trip).
+@latency(samples: 6)
+pub flow fir_up2(x: F32 at sample) -> F32 at (sample * 2) {
+  let h = prev~(fir_keep(^a))
+  let a = fir_push(x, h)
+  [a[6], fir_pairs(a)]
+}
+
+/// Downsamples by two with a linear-phase half-band FIR filter: 23 taps,
+/// equiripple, exact at DC. Pair with `fir_up2`, which uses the same
+/// coefficients. Passes up to 0.40 of the base sample rate (the lower of the
+/// two) and attenuates by 44 dB from 0.60. A round trip with nothing between
+/// keeps a constant to within rounding, ripples within 0.1 dB up to 0.40 and loses
+/// 0.6 dB at 20 kHz at a base rate of 48 kHz (3.0 dB at 44.1 kHz). Nest the
+/// pair for 4x and above.
+/// Choose FIR to mix with dry audio or to line up delays exactly: the delay
+/// is six samples of the base rate at every frequency, so a round trip is
+/// 12 samples of the outer rate (18 for 4x, 21 for 8x; 16x is not a whole
+/// number). Delay the dry signal by as many with `delay~`. Otherwise choose
+/// `iir_down2`, which costs less, delays less and folds less. In a feedback
+/// loop the round trip adds 12 samples to the loop.
+/// The output is the filtered signal at the time of `v[0]` six samples ago.
+/// A NaN or an infinity is gone from the output 13 samples later (24 after a
+/// round trip).
+@latency(samples: 6)
+pub flow fir_down2(v: F32 at (sample * 2)) -> F32 at sample {
+  let h = prev~(fir_keep(^a))
+  let a = fir_push(v[1], h)
+  prev~((delay~(v[0], 5) + fir_pairs(a)) * 0.5)
+}
+
 /// Follows `x` with a one-pole low-pass filter. `time` is the time constant
 /// in seconds: after `time`, a step has covered about 63% of its height.
 /// With `T = time * sample_rate()` and `k = 1 / (1 + T)`, each output is
@@ -71,10 +135,13 @@ pub flow iir_down2(v: F32 at (sample * 2)) -> F32 at sample {
 /// smoothed frequency therefore rises from 0 Hz: to avoid that at every note,
 /// keep its smoother outside the part that is reset.
 /// When `time` is not greater than 0 (a NaN included), the output is `x`.
-/// Rounding can stop the output just short of a constant `x`. Use `line` to
-/// arrive exactly.
+/// Rounding can stop the output near a constant `x`, below or above it, and
+/// the gap grows with `time`. Use `line` to arrive exactly.
+/// In the default `strict` mode, subnormals can persist in the state during
+/// silence. `strict-ftz` flushes them to zero.
 /// A NaN or an infinity in `x` persists until `reset` or `reset_if~`, whatever the `time`.
 pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
+  // SPEC-GAP(S-1453): when `time` is not greater than 0, the output equals `x`, its sign aside.
   let t = time * sample_rate()
   let k = 1.0 / (1.0 + (if t > 0.0 { t } else { 0.0 }))
   let y = (1.0 - k) * prev~(^y) + k * x
@@ -84,7 +151,7 @@ pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
 /// Moves to `x` along a straight line that takes `time` seconds.
 /// Each time `x` changes, a new line starts from the current output and
 /// arrives at exactly `x` on the n-th sample, where n is
-/// `time * sample_rate()` without its fraction.
+/// `time * sample_rate()` rounded to the nearest whole number.
 /// The output starts from 0, and again after `reset` and `reset_if~`, so
 /// `line~(1.0, 0.01)` is a fade-in of 10 ms.
 /// When `time` is not greater than 0 (a NaN included), the output is `x`.
@@ -93,14 +160,17 @@ pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
 /// While `x` changes at every sample, the line restarts each time and lags
 /// behind. Use `smooth` for a signal that keeps moving.
 pub flow line(x: F32 at sample, time: F32 at block) -> F32 at sample {
-  let n = U32.trunc_sat(time * sample_rate())
+  // SPEC-GAP(S-1453): n of 0 gives `x` at once; the sample of a change is the first; `x` is 0 before the first sample.
+  // SPEC-GAP(S-1453): `time` alone changing to 0 or less keeps the line; a NaN `x` is a change at every sample.
+  let n = U32.trunc_sat(time * sample_rate() + 0.5)
   let turn = x != prev~(x)
   let left1: U32 = prev~(^left)
   let y1 = prev~(^y)
   let step1 = prev~(^step)
   let now = if turn { n } else { left1 }
   let step = if turn && n > 1 { (x - y1) / F32.from(n) } else { step1 }
-  let y = if now > 1 { y1 + step } else { x }
+  // From the end, so that the rounding does not add up along the line.
+  let y = if now > 1 { x - F32.from(now - 1) * step } else { x }
   let left: U32 = if now > 0 { now - 1 } else { 0 }
   y
 }
@@ -112,6 +182,7 @@ pub flow line(x: F32 at sample, time: F32 at block) -> F32 at sample {
 /// `when~(e)` reads the last value of `e` and stays true until the next
 /// event. `trig` is true for one sample only.
 pub flow trig(e: Bool at event) -> Bool at sample {
+  // SPEC-GAP(S-1453): an event at position 0 makes the pulse of the first sample.
   let n: U32 = prev~(^n) +% (if e { 1 } else { 0 })
   (n at sample) != prev~(n at sample)
 }
