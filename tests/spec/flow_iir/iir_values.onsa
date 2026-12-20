@@ -1,0 +1,132 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§13.4", "§2.4", "§11.8"]
+
+// M5-03 U2/t, S-1433, S-568 (the docs of std.dsp, S-1449: `iir_up2` and `iir_down2` are "four first-order all-pass sections" with the same coefficients; the F32 bits of the four coefficients are 3dcc449c 3eacda49
+// 3f1b83f3 3f5d84b6, §2.4: "係数は std の本体に 10 進のリテラルで書き（§2.4 の丸めで値はビットまで一つに決まり…）、和は書いた順に取る"; §13.4: no FMA, each F32 operation rounds once): the first values of the pair, by hand.
+// The four sections are the same all-pass step y[n] = a * (x[n] - y[n-1]) + x[n-1] (a subtraction, a product and a sum, each rounded to F32), with the coefficients A0..A3 in this order:
+//   up   (x -> two values a step, the older first):  v[0] = AP2(AP0(x)),  v[1] = AP3(AP1(x)).
+//   down (v[0], v[1] -> one value a step):          out = (AP2(AP0(v[1])) + AP3(AP1(v[0]))) * 0.5.
+// By hand for a unit pulse at n = 0 (all states 0): s0 = A0, so v[0][0] = AP2(A0) = A2 * A0, and v[1][0] = A3 * A1; the pulse at v[0] of the down gives 0.5 * A3 * A1 and at v[1] 0.5 * A2 * A0 (0x3e15920c is
+// 0x3e95920c one binade down). The bits come from tools in this directory: calc.py (the F32 roundings written out one operation at a time, no library) and emit.py. The form (which section stands in which branch, the
+// order of the operations) is the one of the trial package of S-1433 (the body in std fixes it, S-568). The exact F64 values are in the tests that read only the all-pass chains.
+// The std flows have a port at `sample * 2`, so `render` cannot be called on them (E0810, see iir_misuse.onsa): the flows below wrap them with a flow at `sample`.
+
+use std.dsp.{iir_up2, iir_down2}
+use std.dsp.test.{assert_near, impulse}
+
+flow take2(v: F32 at (sample * 2)) -> [F32; 2] at sample {
+  v
+}
+
+flow pack2(a: F32 at sample, b: F32 at sample) -> F32 at (sample * 2) {
+  [a, b]
+}
+
+flow up_pair(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(iir_up2~(x))
+}
+
+flow down_pair(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  iir_down2~(pack2~(a, b))
+}
+
+flow round_trip(x: F32 at sample) -> F32 at sample {
+  iir_down2~(iir_up2~(x))
+}
+
+fn zeros(n: U32) -> Buf[F32] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn down_unit_at(phase: U32) -> Buf[F32] uses {Alloc} {
+  // the output of down_pair for a unit pulse at v[phase] at n = 0, 8 samples
+  let one = impulse(8)
+  let zero = zeros(8)
+  if phase == 0 {
+    down_pair.render(down_pair.In { a: one, b: zero }, 48000.0).out
+  } else {
+    down_pair.render(down_pair.In { a: zero, b: one }, 48000.0).out
+  }
+}
+
+const UP0: [U32; 8] = [0x3D782DA7, 0x3F2A1440, 0x3F06C6C4, 0xBED33E80, 0x3E851074, 0xBE229D02, 0x3DC5C204, 0xBD704E6D]
+const UP1: [U32; 8] = [0x3E95920C, 0x3F59FC22, 0xBDE08110, 0xBDEF6192, 0x3E30C4E1, 0xBE31AC04, 0x3E22156B, 0xBE0F1193]
+const DN0: [U32; 8] = [0x3E15920C, 0x3ED9FC22, 0xBD608110, 0xBD6F6192, 0x3DB0C4E1, 0xBDB1AC04, 0x3DA2156B, 0xBD8F1193]
+const DN1: [U32; 8] = [0x3CF82DA7, 0x3EAA1440, 0x3E86C6C4, 0xBE533E80, 0x3E051074, 0xBDA29D02, 0x3D45C204, 0xBCF04E6D]
+
+const EUP0: [F64; 8] = [0.06059041214622063, 0.6643714772771829, 0.5264704297118631, -0.41258620786960554, 0.2598911363860704, -0.15880205763233743, 0.09656145685704473, -0.058668540468941745]
+const EUP1: [F64; 8] = [0.29212988794638406, 0.8515034289813814, -0.10962113040939014, -0.11688534139269538, 0.1726260542442774, -0.17350775707604654, 0.1582848372733298, -0.13971547612862736]
+const EDN0: [F64; 8] = [0.14606494397319203, 0.4257517144906907, -0.05481056520469507, -0.05844267069634769, 0.0863130271221387, -0.08675387853802327, 0.0791424186366649, -0.06985773806431368]
+const EDN1: [F64; 8] = [0.030295206073110315, 0.33218573863859147, 0.26323521485593154, -0.20629310393480277, 0.1299455681930352, -0.07940102881616871, 0.048280728428522365, -0.029334270234470872]
+const ERT: [F64; 8] = [0.01770027031090066, 0.2456757089176591, 0.7128703491863189, 0.24785133012406502, -0.40030468899208105, 0.26277377724377426, -0.10207683782823881, -0.013761145302671363]
+
+test "up: the first 8 pairs of a unit pulse, as F32 bits (v[0] then v[1] of each step)" {
+  let o = up_pair.render(impulse(8), 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[0][i].to_bits() == UP0[i]
+    assert o.out[1][i].to_bits() == UP1[i]
+  }
+}
+
+test "down: the first 8 values of a unit pulse at v[0] and of one at v[1], as F32 bits" {
+  let p0 = down_unit_at(0)
+  let p1 = down_unit_at(1)
+  for i in 0 ..< 8 {
+    assert p0[i].to_bits() == DN0[i]
+    assert p1[i].to_bits() == DN1[i]
+  }
+}
+
+test "the down is the up with the same coefficients: a pulse at v[0] gives half of the v[1] chain of the up, a pulse at v[1] half of the v[0] chain, to the bit" {
+  let u = up_pair.render(impulse(8), 48000.0)
+  let p0 = down_unit_at(0)
+  let p1 = down_unit_at(1)
+  for i in 0 ..< 8 {
+    assert p0[i] == u.out[1][i] * 0.5
+    assert p1[i] == u.out[0][i] * 0.5
+  }
+}
+
+test "the values stay within the F32 error of the exact all-pass chains (the structure alone, not the order of the roundings)" {
+  // the tolerance 3e-7 is 5 times the largest error of the F32 chain (6.3e-8 up, 3.2e-8 down, calc.py)
+  let u = up_pair.render(impulse(8), 48000.0)
+  let p0 = down_unit_at(0)
+  let p1 = down_unit_at(1)
+  for i in 0 ..< 8 {
+    assert_near(u.out[0][i] as F64, EUP0[i], 3.0e-7)
+    assert_near(u.out[1][i] as F64, EUP1[i], 3.0e-7)
+    assert_near(p0[i] as F64, EDN0[i], 3.0e-7)
+    assert_near(p1[i] as F64, EDN1[i], 3.0e-7)
+  }
+}
+
+test "the round trip with nothing between: the first 8 values of the pulse are those of the four all-pass sections in a row (the first is A0 A1 A2 A3)" {
+  // the sum of the two branches * 0.5 is AP0 AP1 AP2 AP3 of the pulse in exact arithmetic (the branches commute); h[0] = 0.0177002703, calc.py
+  let o = round_trip.render(impulse(8), 48000.0)
+  for i in 0 ..< 8 {
+    assert_near(o.out[i] as F64, ERT[i], 3.0e-7)
+  }
+}
+
+test "a constant input of 1 comes out as 1 on both sides (the gain of an all-pass at 0 Hz is 1)" {
+  var x: Buf[F32] = Buf.zeroed(400)
+  for i in 0 ..< 400 { x[i] = 1.0 }
+  let u = up_pair.render(x, 48000.0)
+  let d = down_pair.render(down_pair.In { a: x, b: x }, 48000.0)
+  assert_near(u.out[0][399] as F64, 1.0, 1.0e-6)
+  assert_near(u.out[1][399] as F64, 1.0, 1.0e-6)
+  assert_near(d.out[399] as F64, 1.0, 1.0e-6)
+}
+
+test "silence in, silence out to the bit (no state starts with a value)" {
+  let z = zeros(64)
+  let u = up_pair.render(z, 48000.0)
+  let d = down_pair.render(down_pair.In { a: z, b: z }, 48000.0)
+  for i in 0 ..< 64 {
+    assert u.out[0][i].to_bits() == 0
+    assert u.out[1][i].to_bits() == 0
+    assert d.out[i].to_bits() == 0
+  }
+}

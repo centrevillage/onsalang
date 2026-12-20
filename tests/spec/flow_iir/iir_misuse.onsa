@@ -1,0 +1,152 @@
+// onsa.toml
+// [test]
+// spec = ["§11.9", "§11.6", "§11.5", "§11.3", "§18.1"]
+
+// M5-03 U2/t, S-1433, S-568 (§11.9: `iir_up2` has its output at `sample * 2` and `iir_down2` its input at `sample * 2`, "std の変換の flow"; the example is `iir_down2~(shape~(iir_up2~(x)).up~(2))`; §11.3: "速い→遅いと、
+// `sample * N` へは、変換の flow（速い側を配列で受ける）で書く。`at` の無い形は E0815"; "flow の呼び出しの引数のクロックは、入力の宣言のクロック以下でなければならない"; §11.6: "`sample / N`・`sample * N` の入出力を持つ flow には
+// `In`・`Out`・`Rendered` と `process`・`process_inplace`・`render` を生成しない … 関数は使う所の E0810"; §11.9: §4.5: the type is `F32` only):
+// the wrong uses of the pair. One error per flow, a function or a test (a unit stops at its first error), so each form is a unit of its own. The markers are on the lines of the errors; the columns are not asked.
+//   E0815: the slow value into `iir_down2` (the input is at `sample * 2`), the two sides taken the wrong way round (`iir_up2~(iir_down2~(x))`), the shaper with no `.up~(2)` after the up, the value of the up read at
+//          `sample` (as the output, with `at sample`).
+//   E0810: `render`, `process`, `process_inplace` of the std flows themselves (a call and a path bound with `let`). The `@export` of a flow that has a port at `sample * 2` is in e0810_conversion_flow_boundary.onsa.
+//   E0401: a value that is not `F32` into either flow (a `F64` input, a `F64` pack, a `F64` taker of the up).
+//   E0811: the pair in an arm of an `if` or a `match` (a state in a branch that is not taken; `if~` runs all, see iir_combos.onsa).
+
+use std.dsp.{iir_up2, iir_down2}
+use std.dsp.test.impulse
+
+flow take2(v: F32 at (sample * 2)) -> [F32; 2] at sample {
+  v
+}
+
+flow take2_f64(v: F64 at (sample * 2)) -> [F64; 2] at sample {
+  v
+}
+
+flow pack2(a: F32 at sample, b: F32 at sample) -> F32 at (sample * 2) {
+  [a, b]
+}
+
+flow pack2_f64(a: F64 at sample, b: F64 at sample) -> F64 at (sample * 2) {
+  [a, b]
+}
+
+flow shape(x: F32 at sample) -> F32 at sample {
+  x * x * x
+}
+
+flow round_trip(x: F32 at sample) -> F32 at sample {
+  iir_down2~(iir_up2~(x))
+}
+
+// ---------------------------------------------------------------- the slow side and the fast side taken the wrong way round (E0815)
+
+pub flow slow_value_into_the_down(x: F32 at sample) -> F32 at sample {
+  iir_down2~(x)                                             //~ E0815
+}
+
+pub flow slow_value_into_the_down_in_a_let(x: F32 at sample) -> F32 at sample {
+  let y = iir_down2~(x * 0.5)                               //~ E0815
+  y
+}
+
+pub flow the_two_sides_in_the_wrong_order(x: F32 at sample) -> F32 at sample {
+  iir_up2~(iir_down2~(x))                                   //~ E0815
+}
+
+pub flow the_up_as_the_output(x: F32 at sample) -> F32 at sample {
+  iir_up2~(x)                                               //~ E0815
+}
+
+pub flow the_up_read_at_sample(x: F32 at sample) -> F32 at sample {
+  iir_up2~(x) at sample                                     //~ E0815
+}
+
+// ---------------------------------------------------------------- the `.up~(2)` of the shaper forgotten (E0815)
+
+pub flow no_up_chain_after_the_up(x: F32 at sample) -> F32 at sample {
+  iir_down2~(shape~(iir_up2~(x)))                           //~ E0815
+}
+
+pub flow no_up_chain_with_a_let(x: F32 at sample) -> F32 at sample {
+  let y = shape~(iir_up2~(x))                               //~ E0815
+  y
+}
+
+// ---------------------------------------------------------------- the right forms stay accepted (no diagnostic): the shaper with `.up~(2)`, the nested 4x, the pair inside an exported flow
+
+pub flow the_shaper_with_the_up_chain(x: F32 at sample) -> F32 at sample {
+  iir_down2~(shape~(iir_up2~(x)).up~(2))
+}
+
+pub flow nested_4x(x: F32 at sample) -> F32 at sample {
+  iir_down2~(round_trip~(iir_up2~(x)).up~(2))
+}
+
+@export
+pub flow the_pair_inside_an_exported_flow(x: F32 at sample) -> F32 at sample {
+  round_trip~(x)
+}
+
+// ---------------------------------------------------------------- render, process and process_inplace of a std flow (E0810)
+
+test "render of the up" {
+  let o = iir_up2.render(impulse(8), 48000.0)               //~ E0810
+  assert o.out.len() > 0
+}
+
+test "render of the down" {
+  let o = iir_down2.render(impulse(8), 48000.0)             //~ E0810
+  assert o.out.len() > 0
+}
+
+fn run_up(inout st: iir_up2.State, xs: Span[F32], inout ys: Span[F32]) {
+  iir_up2.process(inout st, xs, inout ys)                   //~ E0810
+}
+
+fn run_down(inout st: iir_down2.State, xs: Span[F32], inout ys: Span[F32]) {
+  iir_down2.process(inout st, xs, inout ys)                 //~ E0810
+}
+
+fn path_of_the_up_render() {
+  let f = iir_up2.render                                    //~ E0810
+}
+
+fn path_of_the_down_process_inplace() {
+  let f = iir_down2.process_inplace                         //~ E0810
+}
+
+// ---------------------------------------------------------------- the type is F32 only (E0401)
+
+pub flow f64_input_into_the_up(x: F64 at sample) -> [F32; 2] at sample {
+  take2~(iir_up2~(x))                                       //~ E0401
+}
+
+pub flow f64_pack_into_the_down(a: F64 at sample, b: F64 at sample) -> F32 at sample {
+  iir_down2~(pack2_f64~(a, b))                              //~ E0401
+}
+
+pub flow the_up_into_a_f64_taker(x: F32 at sample) -> [F64; 2] at sample {
+  take2_f64~(iir_up2~(x))                                   //~ E0401
+}
+
+pub flow f64_input_into_the_round_trip(x: F64 at sample) -> F32 at sample {
+  iir_down2~(iir_up2~(x))                                   //~ E0401
+}
+
+// ---------------------------------------------------------------- a state in a branch that is not always taken (E0811)
+
+pub flow the_pair_in_an_if_arm(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  if c { round_trip~(x) } else { x }                        //~ E0811
+}
+
+pub flow the_pair_in_the_else_arm(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  if c { x } else { iir_down2~(iir_up2~(x)) }               //~ E0811
+}
+
+pub flow the_pair_in_a_match_arm(x: F32 at sample, n: U32 at block) -> F32 at sample {
+  match n {
+    0 => x,
+    _ => round_trip~(x),                                    //~ E0811
+  }
+}

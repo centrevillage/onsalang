@@ -1,0 +1,163 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.8", "§13.4"]
+
+// M5-03 U2/t, S-1433, S-568 (the docs of std.dsp, S-1449: "Attenuates by 60 dB from 0.57 of the base sample rate", "A round trip with nothing between is all-pass"; §11.8: `magnitude_at` is a Goertzel of the spans, F64, rounded to F32): the
+// properties of `iir_up2` and `iir_down2`, by the amplitude at a frequency. The scale of `magnitude_at` is not in the spec, so each amplitude is divided by the one of a unit pulse (or of a unit sine) of the same length
+// at the same frequency (`impulse(n)` is 1 at every frequency in the usual scale). The expected figures are from the four all-pass sections in exact arithmetic (calc2.py, written apart from any implementation).
+//   1. The round trip of a pulse is flat: |H| = 1 at 100 Hz .. 23.9 kHz (48 kHz), the tolerance 1e-4 (the F32 error of the response summed over the 512 samples: below 3e-5, by the largest error of 6e-8 a sample and
+//      the sum of the magnitudes of the response, about 12; the tail after 512 samples is below 1e-30, the slowest pole is at 0.8653).
+//   2. The stop band of the up, as the 2x low pass of the interleaved response (2x rate = 2.0, a frequency r is r times the original rate): from 0.57 to 1.0 the level to the level at 0 is at most 1e-3 (-60 dB). The worst
+//      of the exact response over the grid 0.57 + 0.005 k is 9.37e-4 (-60.56 dB), at the edge 0.57; only the upper bound is asked, so a grid point near a zero of the response does no harm.
+//   3. The down has the same response: the amplitude of the aliased part of a sine at r times the original rate (the 2x input) is half of the response of the up at r (|G| / 2 = 1 in the pass band), at the bins of 512.
+//   4. The cube of the up through the pair (the 3rd harmonic of a tone at 8 .. 20 kHz at 48 kHz, which goes over the 2x Nyquist or comes back into the stop band, folds into 0 .. 20 kHz): the amplitude of the folded part
+//      at its bin is at most 1e-3 of a unit sine. Bound by hand: (3/4 + 1/4) * 9.4e-4 (the part that the image of the up makes with the tone: 3 s^2 e, 3/4 of the image amplitude e <= 9.4e-4; the 3rd harmonic of the tone
+//      through the stop band of the down: 1/4 * 9.4e-4); the exact model gives 8.9e-4 at the worst of the tones below. Without the oversampling the same fold is 1/4 (checked once as a sanity of the tool).
+// The wrappers: take2 and pack2 give a flow at sample access to the ports at sample * 2 (render cannot be called on the std flows themselves, E0810).
+
+use std.dsp.{iir_up2, iir_down2}
+use std.dsp.test.{assert_near, impulse, magnitude_at}
+use std.math.sin
+
+flow take2(v: F32 at (sample * 2)) -> [F32; 2] at sample {
+  v
+}
+
+flow pack2(a: F32 at sample, b: F32 at sample) -> F32 at (sample * 2) {
+  [a, b]
+}
+
+flow up_pair(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(iir_up2~(x))
+}
+
+flow down_pair(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  iir_down2~(pack2~(a, b))
+}
+
+flow round_trip(x: F32 at sample) -> F32 at sample {
+  iir_down2~(iir_up2~(x))
+}
+
+flow cube(x: F32 at sample) -> F32 at sample {
+  x * x * x
+}
+
+flow cube_through_the_pair(x: F32 at sample) -> F32 at sample {
+  iir_down2~(cube~(iir_up2~(x)).up~(2))
+}
+
+flow cube_plain(x: F32 at sample) -> F32 at sample {
+  cube~(x)
+}
+
+// a sine of the bin k of a window of n, with the phase of the sample i0
+fn sine(n: U32, k: U32, i0: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.from(sin(2.0 * F64.PI * (k as F64) * ((i + i0) as F64) / 512.0))
+  }
+  b
+}
+
+// the sine of the 2x rate at r = k / 512 of the original rate, the even samples and the odd samples
+fn sine_2x(n: U32, k: U32, odd: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n {
+    b[i] = F32.from(sin(F64.PI * (k as F64) * ((2 * i + odd) as F64) / 512.0))
+  }
+  b
+}
+
+// the bin to which a tone of the bin k of 512 folds after the 3rd harmonic: the distance of 3k to the nearest multiple of 512
+fn fold3(k: U32) -> U32 {
+  let m = (3 * k) % 512
+  if m > 256 { 512 - m } else { m }
+}
+
+// the amplitude of the bin b of the window [256, 768) of a signal, in units of the unit sine of the same bin
+fn level(xs: Span[F32], b: U32) -> F64 uses {Alloc} {
+  let f = F32.from(b) / 512.0
+  let unit = sine(512, b, 0)
+  let m = magnitude_at(xs.slice(256, 768), f, 1.0)
+  let u = magnitude_at(unit, f, 1.0)
+  (m as F64) / (u as F64)
+}
+
+// the response of the up as one sequence at the 2x rate: h[2 i] = v[0][i], h[2 i + 1] = v[1][i]
+fn up_response(n: U32) -> Buf[F32] uses {Alloc} {
+  let o = up_pair.render(impulse(n), 48000.0)
+  var h: Buf[F32] = Buf.zeroed(2 * n)
+  for i in 0 ..< n {
+    h[2 * i] = o.out[0][i]
+    h[2 * i + 1] = o.out[1][i]
+  }
+  h
+}
+
+// |G(r)| of the up at r times the original rate, in the scale of a unit pulse (about 2 in the pass band)
+fn g_of(h: Span[F32], cal: F32, r: F32) -> F64 {
+  (magnitude_at(h, r, 2.0) as F64) / (cal as F64)
+}
+
+test "round trip with nothing between: the pulse comes back with the amplitude 1 at every frequency (an all-pass)" {
+  let o = round_trip.render(impulse(512), 48000.0)
+  let freqs: [F32; 7] = [100.0, 1000.0, 5000.0, 10000.0, 15000.0, 20000.0, 23900.0]
+  for f in freqs {
+    let cal = magnitude_at(impulse(512), f, 48000.0)
+    let m = magnitude_at(o.out, f, 48000.0)
+    assert_near((m as F64) / (cal as F64), 1.0, 1.0e-4)
+  }
+}
+
+test "up: the response is 2 at a low frequency (a pair of unit all-pass gains) and at most 1e-3 of it from 0.57 of the original rate to the 2x Nyquist" {
+  let h = up_response(128)
+  let cal = magnitude_at(impulse(256), 0.3, 2.0)
+  assert_near(g_of(h, cal, 0.01), 2.0, 1.0e-3)
+  var worst: F64 = 0.0
+  for k in 0 ..< 87 {
+    let r = 0.57 + 0.005 * F32.from(k)
+    let g = g_of(h, cal, r) / 2.0
+    if g > worst { worst = g }
+  }
+  assert worst <= 1.0e-3
+  // the stop band is not empty of signal: the level just below the edge of the pass band is large (the all-pass pair is not 0 everywhere)
+  assert g_of(h, cal, 0.3) / 2.0 > 0.99
+}
+
+test "down: a sine in the pass band comes out with the amplitude 1, one in the stop band with at most 1e-3, and the level is that of the up (half of its response)" {
+  let h = up_response(128)
+  let cal = magnitude_at(impulse(256), 0.3, 2.0)
+  let ks: [U32; 8] = [50, 120, 220, 300, 330, 380, 440, 500]
+  for k in ks {
+    let a = sine_2x(768, k, 0)
+    let b = sine_2x(768, k, 1)
+    let o = down_pair.render(down_pair.In { a: a, b: b }, 48000.0)
+    let nb = if k > 256 { 512 - k } else { k }
+    let amp = level(o.out, nb)
+    if k < 256 {
+      assert_near(amp, 1.0, 1.0e-4)
+    } else {
+      assert amp <= 1.0e-3
+    }
+    // the same response as the up: |G (k/512)| / 2
+    let g = g_of(h, cal, F32.from(k) / 512.0) / 2.0
+    assert_near(amp, g, 2.0e-5)
+  }
+}
+
+test "the cube between the up and the down (the oversampled shaper): the part that folds into the audio band is at most 1e-3 of a unit sine, for tones of 8 .. 20 kHz at 48 kHz" {
+  let ks: [U32; 8] = [100, 112, 127, 130, 144, 176, 192, 208]
+  for k in ks {
+    let x = sine(768, k, 0)
+    let o = cube_through_the_pair.render(x, 48000.0)
+    assert level(o.out, fold3(k)) <= 1.0e-3
+  }
+}
+
+test "without the oversampling the same cube folds with the amplitude 1/4 (the sanity of the measure)" {
+  let x = sine(768, 130, 0)
+  let o = cube_plain.render(x, 48000.0)
+  assert_near(level(o.out, fold3(130)), 0.25, 1.0e-3)
+}

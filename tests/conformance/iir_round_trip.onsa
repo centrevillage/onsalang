@@ -1,0 +1,23 @@
+// onsa.toml
+// [package]
+// name = "iir_round_trip"
+// edition = "2026"
+//
+// [export]
+// prefix = "iir_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "trap"
+// provides = []
+//
+// [test]
+// spec = ["§11.6", "§11.9", "§13.4"]
+// conformance = true
+
+use std.dsp.{iir_down2, iir_up2}
+
+@export
+pub flow round_trip(x: F32 at sample) -> F32 at sample { iir_down2~(iir_up2~(x)) }

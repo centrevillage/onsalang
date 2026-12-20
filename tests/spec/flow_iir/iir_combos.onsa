@@ -1,0 +1,195 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.9", "§11.10", "§11.5", "§11.3", "§13.4"]
+
+// M5-03 U2/t, S-1433, S-568 (the doc of `iir_up2`: "Nest the pair for 4x and above"; §11.10: `reset_if~`, "範囲は受け手の … 生成する `reset` と同じ部分木 … 入れ子のインスタンス、遅延の値と書き込み位置"; §11.5: `par~` has its own state in each
+// replica, `if~` runs all arms): the std flows `iir_up2` and `iir_down2` in the shapes of a use.
+//   1. 4x by nesting (the shape of a use: `iir_down2~(drive2~(iir_up2~(x)).up~(2))` with the identity as the shaper): the round trip is flat, |H| = 1, at 1 kHz, 10 kHz and 20 kHz (48 kHz). The tolerance is 1e-4.
+//   2. `reset_if~` on the up, on the down and on a user flow that holds both: the response after the reset (with a state full of a noise before it) is the response from the start, bit for bit. The pulse is at n = 100 and
+//      the condition is true at the tick 100 only (`sample_tick() == 100`: the tick is 0 at the first sample, §11.4); the reset comes before the step of the tick, so the pulse sees the state 0. Without it the response differs
+//      (the sanity of the input: a noise leaves a state).
+//   3. `par~` of two round trips: the replicas have a state each. The second gets twice the input, and the scaling by 2 is exact in F32 (no overflow, no subnormal in 300 samples), so each output of the second is
+//      exactly twice the one of the first, and the first is the round trip alone, to the bit.
+//   4. The mix with the dry signal: the dry 0 samples late is 0.5 x + 0.5 y, and the dry 2 samples late is 0.5 x[n-2] + 0.5 y (`prev~(prev~(x))` is x[n-2], §11.4). The amplitude is |0.5 d + 0.5 H| with d = 1 and d = e^(-2 j w):
+//      at 1, 5, 10, 15, 18 kHz (48 kHz) it is 0.99430 0.85523 0.39515 0.39977 0.89617 (dry 0) and 0.99971 0.99399 0.98959 0.99983 0.94744 (dry 2), exact (calc2.py); the tolerance is 2e-4. (The doc comment of the std flows says
+//      that without the 2 samples the 10 kHz is about -8 dB: 0.395 is -8.06 dB.)
+//   5. A NaN in the input stays in the states until a reset (the doc comment of the std flows says it; a NaN in a state gives a NaN in every later value of the recursion, §13.4), and `reset_if~` clears it.
+//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `block` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
+
+use std.dsp.{iir_up2, iir_down2}
+use std.dsp.test.{assert_near, impulse, magnitude_at}
+use std.math.is_nan
+
+flow take2(v: F32 at (sample * 2)) -> [F32; 2] at sample {
+  v
+}
+
+flow pack2(a: F32 at sample, b: F32 at sample) -> F32 at (sample * 2) {
+  [a, b]
+}
+
+flow same(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+flow round_trip(x: F32 at sample) -> F32 at sample {
+  iir_down2~(iir_up2~(x))
+}
+
+flow inner(x: F32 at sample) -> F32 at sample {
+  iir_down2~(same~(iir_up2~(x)).up~(2))
+}
+
+flow round_trip_4x(x: F32 at sample) -> F32 at sample {
+  iir_down2~(inner~(iir_up2~(x)).up~(2))
+}
+
+flow up_pair(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(iir_up2~(x))
+}
+
+flow up_pair_reset(x: F32 at sample) -> [F32; 2] at sample {
+  take2~(iir_up2~(x).reset_if~(sample_tick() == 100))
+}
+
+flow down_pair(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  iir_down2~(pack2~(a, b))
+}
+
+flow down_pair_reset(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  iir_down2~(pack2~(a, b)).reset_if~(sample_tick() == 100)
+}
+
+flow round_trip_reset(x: F32 at sample) -> F32 at sample {
+  round_trip~(x).reset_if~(sample_tick() == 100)
+}
+
+flow two_round_trips(x: F32 at sample) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 { round_trip~(x * (1.0 + F32.from(i))) }
+}
+
+flow mix_dry_0(x: F32 at sample) -> F32 at sample {
+  0.5 * x + 0.5 * round_trip~(x)
+}
+
+flow mix_dry_2(x: F32 at sample) -> F32 at sample {
+  0.5 * prev~(prev~(x)) + 0.5 * round_trip~(x)
+}
+
+flow chosen(x: F32 at sample, c: Bool at block) -> F32 at sample {
+  if~ c { round_trip~(x) } else { x }
+}
+
+// a noise in (-1, 1) of n samples, the generator of the std style tests (a linear congruence of U32)
+fn noise(n: U32, seed: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  var s: U32 = seed
+  for i in 0 ..< n {
+    s = (s *% 1103515245 +% 12345) & 0x7FFFFFFF
+    b[i] = F32.from((s as F64) / 1073741824.0 - 1.0)
+  }
+  b
+}
+
+// a noise before the tick 100, a unit pulse at 100, 0 after it, 160 samples
+fn noise_then_pulse(seed: U32) -> Buf[F32] uses {Alloc} {
+  var b = noise(160, seed)
+  for i in 100 ..< 160 { b[i] = 0.0 }
+  b[100] = 1.0
+  b
+}
+
+fn amplitude(xs: Span[F32], f: F32, n: U32) -> F64 uses {Alloc} {
+  (magnitude_at(xs, f, 48000.0) as F64) / (magnitude_at(impulse(n), f, 48000.0) as F64)
+}
+
+test "4x by nesting: the round trip of a pulse is flat (|H| = 1 at 1, 10, 20 kHz)" {
+  let o = round_trip_4x.render(impulse(512), 48000.0)
+  let freqs: [F32; 3] = [1000.0, 10000.0, 20000.0]
+  for f in freqs {
+    assert_near(amplitude(o.out, f, 512), 1.0, 1.0e-4)
+  }
+}
+
+test "reset_if~ on the up: after the reset the pair is the response from the start, bit for bit, whatever the noise left" {
+  let fresh = up_pair.render(impulse(60), 48000.0)
+  let o = up_pair_reset.render(noise_then_pulse(7), 48000.0)
+  for j in 0 ..< 60 {
+    assert o.out[0][100 + j].to_bits() == fresh.out[0][j].to_bits()
+    assert o.out[1][100 + j].to_bits() == fresh.out[1][j].to_bits()
+  }
+  // the sanity of the input: with no reset the noise is still in the state
+  let n = up_pair.render(noise_then_pulse(7), 48000.0)
+  assert n.out[0][101].to_bits() != fresh.out[0][1].to_bits()
+}
+
+test "reset_if~ on the down: the same, with a pulse at v[0] and a noise in both inputs before it" {
+  var a = noise_then_pulse(11)
+  var b = noise(160, 13)
+  for i in 100 ..< 160 { b[i] = 0.0 }
+  let fresh = down_pair.render(down_pair.In { a: impulse(60), b: Buf.zeroed(60) }, 48000.0)
+  let o = down_pair_reset.render(down_pair_reset.In { a: a, b: b }, 48000.0)
+  for j in 0 ..< 60 {
+    assert o.out[100 + j].to_bits() == fresh.out[j].to_bits()
+  }
+  let n = down_pair.render(down_pair.In { a: a, b: b }, 48000.0)
+  assert n.out[101].to_bits() != fresh.out[1].to_bits()
+}
+
+test "reset_if~ on a user flow that holds both: the nested instances are reset too" {
+  let fresh = round_trip.render(impulse(60), 48000.0)
+  let o = round_trip_reset.render(noise_then_pulse(5), 48000.0)
+  for j in 0 ..< 60 {
+    assert o.out[100 + j].to_bits() == fresh.out[j].to_bits()
+  }
+  let n = round_trip.render(noise_then_pulse(5), 48000.0)
+  assert n.out[101].to_bits() != fresh.out[1].to_bits()
+}
+
+test "par~ of two round trips: each replica has its own state (the second, with twice the input, gives twice the output to the bit)" {
+  let x = noise(300, 21)
+  let o = two_round_trips.render(x, 48000.0)
+  let alone = round_trip.render(x, 48000.0)
+  for i in 0 ..< 300 {
+    assert o.out[0][i].to_bits() == alone.out[i].to_bits()
+    assert o.out[1][i] == 2.0 * o.out[0][i]
+  }
+}
+
+test "the mix with the dry signal 0 samples late is thin at 5 to 15 kHz, 2 samples late it is flat (0.99 and over up to 15 kHz)" {
+  let d0 = mix_dry_0.render(impulse(512), 48000.0)
+  let d2 = mix_dry_2.render(impulse(512), 48000.0)
+  let f: [F32; 5] = [1000.0, 5000.0, 10000.0, 15000.0, 18000.0]
+  let w0: [F64; 5] = [0.9943038173017957, 0.8552340242593209, 0.39514958348328133, 0.3997659820089047, 0.8961699937555077]
+  let w2: [F64; 5] = [0.9997092730503151, 0.9939885063666312, 0.989587919690035, 0.9998277227826206, 0.9474388496329126]
+  for i in 0 ..< 5 {
+    assert_near(amplitude(d0.out, f[i], 512), w0[i], 2.0e-4)
+    assert_near(amplitude(d2.out, f[i], 512), w2[i], 2.0e-4)
+  }
+}
+
+test "a NaN in the input stays in the states: every later output is a NaN, and the reset brings the response from the start back" {
+  var x = noise_then_pulse(5)
+  x[10] = F32.NAN
+  let n = round_trip.render(x, 48000.0)
+  assert is_nan(n.out[11])
+  assert is_nan(n.out[99])
+  assert is_nan(n.out[159])
+  let fresh = round_trip.render(impulse(60), 48000.0)
+  let o = round_trip_reset.render(x, 48000.0)
+  for j in 0 ..< 60 {
+    assert o.out[100 + j].to_bits() == fresh.out[j].to_bits()
+  }
+}
+
+test "if~ with the round trip in an arm: all arms run, the condition picks (true: the round trip, false: the input, to the bit)" {
+  let x = noise(200, 3)
+  let alone = round_trip.render(x, 48000.0)
+  let t = chosen.render(chosen.Params { c: true }, x, 48000.0)
+  let f = chosen.render(chosen.Params { c: false }, x, 48000.0)
+  for i in 0 ..< 200 {
+    assert t.out[i].to_bits() == alone.out[i].to_bits()
+    assert f.out[i].to_bits() == x[i].to_bits()
+  }
+}

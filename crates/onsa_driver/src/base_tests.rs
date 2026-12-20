@@ -452,6 +452,56 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     assert_eq!(read[3], (none.clone(), none.clone()), "the candidates of e0320_rename");
 }
 
+#[test]
+fn dsp_flows_stay_out_of_the_prelude() {
+    let local = "flow iir_up2(x: F32 at sample) -> F32 at sample { x }
+pub flow f(x: F32 at sample) -> F32 at sample { iir_up2~(x) }";
+    let db = "use std.dsp.{db_to_amp}\n\npub rt fn f(x: F32) -> F32 { db_to_amp(x) }";
+    onsa_diag::stack::run(|| {
+        assert_eq!(read_back_by(local, 0, false), (vec![], vec![]));
+        let (asts, tables) = read_back_by(db, 0, false);
+        assert_eq!(asts, ["dsp"]);
+        assert_eq!(tables, ["dsp"]);
+    });
+}
+
+/// As a dependency std only contributes the bodies a caller needs. Lower it
+/// as the package itself to exercise the latency roots (§11.6, §11.9).
+#[test]
+fn std_iir_latency_roots_and_coefficients() {
+    onsa_diag::stack::run(|| {
+        let pkg = &parsed_std().package;
+        let a = onsa_sema::analyze(pkg);
+        assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
+        // Str.default returns a Shared type (E0200). Keep the independent
+        // roots just as the driver does for constant evaluation.
+        let mut saved = Vec::new();
+        let mut m = onsa_core::lower::lower_selected(pkg, &a, &Default::default(), None, Some(&mut saved)).unwrap();
+        let shared = onsa_diag::unsupported::Feature::SharedTypes;
+        let str_file = pkg.modules.iter().find(|m| m.path() == "core.str").unwrap().file;
+        assert!(saved.iter().all(|d| d.feature == Some(shared) && d.span.file == str_file), "{saved:?}");
+        let cycles = m.graph.const_cycles(&m, &a, pkg);
+        let (_, mut diagnostics, limits) = onsa_interp::consts::evaluate(&mut m, cycles);
+        onsa_core::params::check(&m, &a.defs, &mut diagnostics);
+        assert!(diagnostics.is_empty() && limits.is_empty(), "{diagnostics:?} {limits:?}");
+
+        let dsp = a.modules.mods.iter().find(|info| info.path == "dsp").unwrap();
+        for name in ["iir_up2", "iir_down2"] {
+            let flow = m.flows.iter().find(|f| f.fns.flow.flow == dsp.items[name]).unwrap();
+            let samples = flow.latency.unwrap().samples.unwrap();
+            let id = m.const_ids[&samples];
+            assert!(matches!(m.const_(id).kind, onsa_core::ConstKind::Latency));
+            assert_eq!(m.const_u32(id), Some(Ok(1)), "{name}");
+        }
+        // S-1433 fixes the F32 bits of the four decimal literals.
+        for (i, bits) in [0x3dcc449c, 0x3eacda49, 0x3f1b83f3, 0x3f5d84b6].into_iter().enumerate() {
+            let id = m.const_ids[&dsp.items[&format!("IIR_A{i}")]];
+            let onsa_core::Lit::F32(v) = onsa_core::params::attr_literal(&m, id) else { panic!() };
+            assert_eq!(v.to_bits(), bits, "IIR_A{i}");
+        }
+    });
+}
+
 #[path = "../../onsa_sema/src/base_tests/flow_tests.rs"]
 mod flow_tests;
 

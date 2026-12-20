@@ -1,8 +1,64 @@
-//! DSP helpers (spec §11.7, S-10).
+//! DSP helpers (spec §11.7, §11.9).
 
 use math.pow
 
 /// Decibels to linear amplitude: 10^(db / 20).
 pub rt fn db_to_amp(db: F32) -> F32 {
   pow(10.0, db / 20.0)
+}
+
+// First-order all-pass sections in two branches (0, 2) and (1, 3).
+// Each first section's delayed output also feeds the next section.
+priv const IIR_A0: F32 = 0.099740238
+priv const IIR_A1: F32 = 0.337602885
+priv const IIR_A2: F32 = 0.607482125
+priv const IIR_A3: F32 = 0.865306286
+
+/// Upsamples by two with a half-band IIR filter: four first-order all-pass
+/// sections. Pair with `iir_down2`, which uses the same coefficients.
+/// Attenuates by 60 dB from 0.57 of the base sample rate (the lower of the
+/// two). A round trip with nothing between is all-pass. Nest the pair for
+/// 4x and above.
+/// Choose IIR for low cost when frequency-dependent delay is acceptable.
+/// The declared one-sample delay is approximate: the delay grows with the
+/// frequency. To mix the round trip with dry audio, pass the dry signal
+/// through the same pair, which matches the phase exactly. Delaying it by
+/// two samples matches only up to about a fifth of the sample rate.
+/// In the default `strict` mode, subnormals can persist in the state during
+/// silence. `strict-ftz` flushes them to zero.
+/// A NaN, an infinity or an overflow persists until `reset` or `reset_if~`.
+@latency(samples: 1)
+pub flow iir_up2(x: F32 at sample) -> F32 at (sample * 2) {
+  let x1 = prev~(x)
+  let p0 = prev~(^s0)
+  let p1 = prev~(^s1)
+  let s0: F32 = IIR_A0 * (x - p0) + x1
+  let s1: F32 = IIR_A1 * (x - p1) + x1
+  let s2: F32 = IIR_A2 * (s0 - prev~(^s2)) + p0
+  let s3: F32 = IIR_A3 * (s1 - prev~(^s3)) + p1
+  [s2, s3]
+}
+
+/// Downsamples by two with a half-band IIR filter: four first-order all-pass
+/// sections. Pair with `iir_up2`, which uses the same coefficients.
+/// Attenuates by 60 dB from 0.57 of the base sample rate (the lower of the
+/// two). A round trip with nothing between is all-pass. Nest the pair for
+/// 4x and above.
+/// Choose IIR for low cost when frequency-dependent delay is acceptable.
+/// The declared one-sample delay is approximate: the delay grows with the
+/// frequency. To mix the round trip with dry audio, pass the dry signal
+/// through the same pair, which matches the phase exactly. Delaying it by
+/// two samples matches only up to about a fifth of the sample rate.
+/// In the default `strict` mode, subnormals can persist in the state during
+/// silence. `strict-ftz` flushes them to zero.
+/// A NaN, an infinity or an overflow persists until `reset` or `reset_if~`.
+@latency(samples: 1)
+pub flow iir_down2(v: F32 at (sample * 2)) -> F32 at sample {
+  let p0 = prev~(^s0)
+  let p1 = prev~(^s1)
+  let s0: F32 = IIR_A0 * (v[1] - p0) + prev~(v[1])
+  let s1: F32 = IIR_A1 * (v[0] - p1) + prev~(v[0])
+  let s2: F32 = IIR_A2 * (s0 - prev~(^s2)) + p0
+  let s3: F32 = IIR_A3 * (s1 - prev~(^s3)) + p1
+  (s2 + s3) * 0.5
 }
