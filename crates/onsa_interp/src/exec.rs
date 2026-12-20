@@ -51,8 +51,9 @@ impl<'m> Interp<'m> {
         })))
     }
 
+    /// Materialize a typed Core literal in this interpreter's floating-point mode.
     #[inline(never)]
-    pub(super) fn literal(&self, l: &Lit, ty: onsa_core::CTy, at: Span) -> Value {
+    pub fn literal(&self, l: &Lit, ty: onsa_core::CTy, at: Span) -> Value {
         match l {
             Lit::Int(n) => match self.kind(ty) {
                 TyKind::Int(k) => int_value(*k, *n),

@@ -66,6 +66,7 @@ vcpkg_installed/
 
 # test output & cache
 Testing/
+!/crates/onsa_driver/src/testing/
 .cache/
 
 # Rust

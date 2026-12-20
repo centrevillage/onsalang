@@ -64,22 +64,25 @@ impl Comparison {
     }
 
     pub fn observe(&mut self, m: &Module, r: onsa_interp::Rendered) -> Result<(), String> {
-        let flow = &m.flows[r.flow];
+        self.compared += 1;
+        self.compare(m, r.flow, r.out, &wire::request(m, &r))
+    }
+
+    pub fn compare(&mut self, m: &Module, index: usize, out: &onsa_interp::Value, input: &[u8]) -> Result<(), String> {
+        let flow = &m.flows[index];
         let _scope = onsa_diag::internal::item_scope(flow.name_span);
         let ty = m.fn_(flow.fns.render.unwrap()).ret;
-        let input = wire::request(m, &r);
         let mut checked = false;
-        self.compared += 1;
         for host in &mut self.hosts {
-            if host.flows.binary_search(&r.flow).is_err() {
+            if host.flows.binary_search(&index).is_err() {
                 continue;
             }
             // A preceding panic may have ended this host.
             host.ensure_running().inspect_err(|msg| self.failure = Some(Err(msg.clone())))?;
             checked = true;
             let mut stats = wire::Stats::default();
-            let result = host.render(&input).and_then(|reply| {
-                wire::compare(m, ty, r.out, &reply, (!host.soft).then_some(&mut stats)).map_err(|diff| {
+            let result = host.render(input).and_then(|reply| {
+                wire::compare(m, ty, out, &reply, (!host.soft).then_some(&mut stats)).map_err(|diff| {
                     // A difference may precede a malformed tail.
                     let mut b = &reply[4..];
                     wire::read(m, ty, &mut b);

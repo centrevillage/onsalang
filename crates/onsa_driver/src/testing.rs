@@ -18,6 +18,10 @@ use crate::backends::{self, Comparison, Difference};
 use crate::build::CcError;
 use crate::{InternalError, debug_contract, fill_found, guard_on_stack, reduce};
 
+mod flows;
+pub use flows::FlowOutcome;
+mod inputs;
+
 /// Options of `onsa test`.
 #[derive(Debug, Default, Clone)]
 pub struct TestOptions {
@@ -33,6 +37,8 @@ pub struct TestOptions {
     pub compare_c: bool,
     /// Include exported flows (lower with [`crate::Purpose::TestFlows`]).
     pub flows: bool,
+    #[cfg(test)]
+    pub(crate) edit_split: Option<fn(&onsa_interp::Value, &mut onsa_interp::Value)>,
     #[cfg(test)]
     pub(crate) edit_c: Option<fn(&std::path::Path, bool, &mut String)>,
 }
@@ -113,6 +119,7 @@ impl TestOutcome {
 #[derive(Debug, Clone, Default)]
 pub struct TestReport {
     pub tests: Vec<TestOutcome>,
+    pub flows: Vec<FlowOutcome>,
     pub compared: Option<usize>,
     pub stats: std::collections::BTreeMap<String, backends::wire::Stats>,
 }
@@ -307,7 +314,7 @@ pub fn run_tests(
                 Err(CcError::Environment(msg)) => return Ok(TestRun::EnvironmentError(msg)),
                 Err(CcError::Rejected(e)) => return Err(e),
             };
-            return Ok(run_selected(module, &selected.tests, opts, cmp));
+            return Ok(run_selected(module, &selected, opts, cmp));
         }
         // A use that several tests, or several instances of a generic
         // function, reach is one E0200: the same position, code and message
@@ -395,19 +402,13 @@ fn select<'m>(module: &'m Module, opts: &TestOptions) -> Option<Selection<'m>> {
 }
 
 /// FNV-1a over the full name followed by the eight bytes of `--seed` (S-245).
-fn random_seed(mark: &onsa_core::TestMark, seed: u64) -> u64 {
-    mark.full_name()
-        .bytes()
+fn random_seed(name: &str, seed: u64) -> u64 {
+    name.bytes()
         .chain(seed.to_le_bytes())
         .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
 }
 
-fn run_selected(
-    module: &onsa_core::Module,
-    tests: &[(onsa_core::FnId, &onsa_core::TestMark)],
-    opts: &TestOptions,
-    cmp: Comparison,
-) -> TestRun {
+fn run_selected(module: &onsa_core::Module, selected: &Selection, opts: &TestOptions, cmp: Comparison) -> TestRun {
     let cmp = std::cell::RefCell::new(cmp);
     let observe = |r: onsa_interp::Rendered| cmp.borrow_mut().observe(module, r);
     let mut interp = onsa_interp::Interp::with_fp(module, opts.fp);
@@ -415,8 +416,8 @@ fn run_selected(
         interp.on_render(&observe);
     }
     let mut report = TestReport::default();
-    for &(id, mark) in tests {
-        interp.set_seed(random_seed(mark, opts.seed));
+    for &(id, mark) in &selected.tests {
+        interp.set_seed(random_seed(&mark.full_name(), opts.seed));
         let made = interp.bufs();
         let failure = match interp.call(id, Vec::new()) {
             Ok(_) => {
@@ -438,7 +439,13 @@ fn run_selected(
         };
         report.tests.push(TestOutcome { module: mark.module.clone(), name: mark.name.clone(), failure });
     }
-    let cmp = cmp.into_inner();
+    let mut cmp = cmp.into_inner();
+    if !selected.flows.is_empty() {
+        report.flows = match flows::run(module, &selected.flows, opts, &mut cmp) {
+            Ok(flows) => flows,
+            Err(msg) => return TestRun::EnvironmentError(msg),
+        };
+    }
     report.compared = opts.compare_c.then_some(cmp.compared);
     report.stats = cmp.stats;
     TestRun::Ran(report)
@@ -529,7 +536,7 @@ mod tests {
         (loaded.sources, a)
     }
 
-    fn lower(files: &[(&str, &str)]) -> (onsa_diag::SourceMap, Module) {
+    pub(super) fn lower(files: &[(&str, &str)]) -> (onsa_diag::SourceMap, Module) {
         let (sources, a) = analyze(files);
         let m = lower_evaluated(&a, Purpose::TestFlows).unwrap_or_else(|e| panic!("{}", e.render(&sources)));
         (sources, m)
@@ -685,7 +692,8 @@ test "renders" {
     #[test]
     fn the_random_seed_takes_the_option_the_module_and_the_name() {
         let seed = |module: &str, name: &str, option| {
-            random_seed(&TestMark { module: module.to_string(), name: name.to_string() }, option)
+            let mark = TestMark { module: module.to_string(), name: name.to_string() };
+            random_seed(&mark.full_name(), option)
         };
         let base = seed("m", "a", 0);
         assert_ne!(seed("m", "a", 1), base);
