@@ -77,8 +77,8 @@ fn every_target_declaration_of_std_has_one_row_and_every_row_one_declaration() {
         "Span.fill",
         "Span.copy_from",
         "Span.add_from",
-        // `Buf.zeroed` and `Str.len` (§5.3, §4.2, R-104, R-96).
-        "Buf.zeroed",
+        // `Buf.filled` and `Str.len` (§5.3, §4.2, R-104, R-96).
+        "Buf.filled",
         "Str.len",
         // The float predicates (§3.4, S-98 (5)).
         "math.is_nan",
@@ -168,18 +168,18 @@ fn every_row_gives_a_primitive_at_every_builtin_type_its_bounds_admit() {
     assert!(members > 0, "no member of an `impl` tried");
 }
 
-/// The declarations of `Buf.zeroed` and `Str.len` give their primitives at
+/// The declarations of `Buf.filled` and `Str.len` give their primitives at
 /// the types of their declarations (`Buf[F32]`, `Str`): what lowering reads.
 #[test]
-fn zeroed_and_the_len_of_a_str_instantiate_at_their_declarations() {
+fn filled_and_the_len_of_a_str_instantiate_at_their_declarations() {
     let mut a = analyzed_std();
     let decls = std_targets(&a);
     let f32 = a.types.float(FloatKind::F32);
-    for (key, args, prim) in [("Buf.zeroed", vec![f32], Prim::BufZeroed), ("Str.len", vec![], Prim::StrLen)] {
+    for (key, args, prim) in [("Buf.filled", vec![f32], Prim::BufFilled), ("Str.len", vec![], Prim::StrLen)] {
         let (def, f) = &decls[key];
         assert_eq!(a.prims[def].instantiate(&Scalar::of_use(&a, *def, &args).expect("closed")), Some(prim));
-        // `zeroed` allocates (§12), `len` reads (§10).
-        assert_eq!((a.uses_alloc(&f.effects), f.rt), (key == "Buf.zeroed", key == "Str.len"), "`{key}`");
+        // `filled` allocates (§12), `len` reads (§10).
+        assert_eq!((a.uses_alloc(&f.effects), f.rt), (key == "Buf.filled", key == "Str.len"), "`{key}`");
     }
 }
 
@@ -366,7 +366,7 @@ fn the_else_bodies_of_std_are_checked_as_generic_functions() {
     assert_eq!(codes_of_abs(&plain), [Code::E0901]);
     assert_eq!(codes_of_abs("pub target rt fn abs[T: ?Dup](x: T) -> (T, T) else {\n  (x, x)\n}\n"), [Code::E0711]);
     // The effects: a body out of its declared row.
-    let alloc = "pub target fn abs[T: Num](x: T) -> T else {\n  let b: Buf[T] = Buf.zeroed(1)\n  b[0] + x\n}\n";
+    let alloc = "pub target fn abs[T: Num](x: T) -> T else {\n  let b: Buf[T] = Buf.filled(1, x)\n  b[0] + x\n}\n";
     assert_eq!(codes_of_abs(alloc), [Code::E0601]);
 }
 

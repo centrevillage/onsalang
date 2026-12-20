@@ -1,0 +1,209 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§13.4", "§3.4", "§6.3", "§6.1", "§7"]
+
+// M5-02 U2/t, A-22 (§13.4: "`clamp[T: AnyNum](x: T, lo: T, hi: T) -> T` は `min(max(x, lo), hi)`"; `std.math` の全ての関数は `rt`; §3.4: "`min` / `max`
+// (どちらかが NaN なら NaN、`-0.0 < 0.0`)"): the values of `clamp`. Each expectation is worked out by hand from `min(max(x, lo), hi)`. Inside, below, above and
+// on the ends, for integers and floats; `lo > hi` gives `hi` (the `min` is outside); a NaN in any of the three arguments gives a NaN (also when the value is
+// beyond the other end: `max(2.0, NaN)` is already a NaN); the signed zeros follow the order of `min` and `max` (`-0.0 < 0.0`), seen by `to_bits()`.
+// Then the generic bounds (`AnyNum`, `Float`), nested calls, a branch, the qualified name, a closure, a `par` and an `rt fn`.
+
+use std.math
+use std.math.{clamp, is_nan}
+
+fn c_i32(x: I32, lo: I32, hi: I32) -> I32 {
+  clamp(x, lo, hi)
+}
+
+fn c_u8(x: U8, lo: U8, hi: U8) -> U8 {
+  clamp(x, lo, hi)
+}
+
+fn c_f32(x: F32, lo: F32, hi: F32) -> F32 {
+  clamp(x, lo, hi)
+}
+
+fn c_f64(x: F64, lo: F64, hi: F64) -> F64 {
+  clamp(x, lo, hi)
+}
+
+fn any_clamp[T: AnyNum](x: T, lo: T, hi: T) -> T {
+  clamp(x, lo, hi)
+}
+
+fn float_clamp[T: Float](x: T, lo: T, hi: T) -> T {
+  clamp(x, lo, hi)
+}
+
+rt fn soft(x: F32) -> F32 {
+  clamp(x, -1.0, 1.0)
+}
+
+fn apply(f: fn!(F32) -> F32, x: F32) -> F32 {
+  f.(x)
+}
+
+fn clamp_all(xs: [F32; 4]) -> [F32; 4] {
+  par i in 0 ..< 4 { clamp(xs[i], 0.0, 1.0) }
+}
+
+test "integers: inside, below, above and on the ends" {
+  assert c_i32(5, 0, 10) == 5
+  assert c_i32(-3, 0, 10) == 0
+  assert c_i32(15, 0, 10) == 10
+  assert c_i32(0, 0, 10) == 0
+  assert c_i32(10, 0, 10) == 10
+  assert c_i32(-7, -10, -2) == -7
+  assert c_i32(-20, -10, -2) == -10
+  assert c_i32(3, -10, -2) == -2
+  assert c_u8(15, 10, 20) == 15
+  assert c_u8(250, 10, 20) == 20
+  assert c_u8(0, 10, 20) == 10
+}
+
+test "the extreme values of the integer types" {
+  assert c_i32(I32.MIN, I32.MIN, I32.MAX) == I32.MIN
+  assert c_i32(I32.MAX, I32.MIN, I32.MAX) == I32.MAX
+  assert c_i32(I32.MIN, 0, I32.MAX) == 0
+  assert c_i32(I32.MAX, I32.MIN, 0) == 0
+  assert c_u8(U8.MAX, 0, U8.MAX) == U8.MAX
+  assert c_u8(U8.MAX, 0, 1) == 1
+}
+
+test "lo above hi is min(max(x, lo), hi): the result is hi" {
+  assert c_i32(5, 3, 1) == 1
+  assert c_i32(0, 3, 1) == 1
+  assert c_i32(2, 3, 1) == 1
+  assert c_i32(-5, 3, 1) == 1
+  assert c_u8(5, 20, 10) == 10
+  assert c_f32(0.5, 1.0, 0.0) == 0.0
+  assert c_f64(2.0, 3.0, -1.0) == -1.0
+}
+
+test "lo equal to hi is that value" {
+  assert c_i32(7, 4, 4) == 4
+  assert c_i32(1, 4, 4) == 4
+  assert c_f32(9.0, 0.5, 0.5) == 0.5
+}
+
+test "floats: inside, below, above and on the ends" {
+  assert c_f32(0.5, 0.0, 1.0) == 0.5
+  assert c_f32(-0.5, 0.0, 1.0) == 0.0
+  assert c_f32(1.5, 0.0, 1.0) == 1.0
+  assert c_f32(0.0, 0.0, 1.0) == 0.0
+  assert c_f32(1.0, 0.0, 1.0) == 1.0
+  assert c_f64(0.25, -1.0, 1.0) == 0.25
+  assert c_f64(-3.0, -1.0, 1.0) == -1.0
+  assert c_f64(3.0, -1.0, 1.0) == 1.0
+}
+
+test "infinities are clamped, and infinite ends let a finite value pass" {
+  assert c_f32(F32.INFINITY, 0.0, 1.0) == 1.0
+  assert c_f32(-F32.INFINITY, 0.0, 1.0) == 0.0
+  assert c_f32(3.5, -F32.INFINITY, F32.INFINITY) == 3.5
+  assert c_f64(F64.INFINITY, 0.0, F64.INFINITY) == F64.INFINITY
+  assert c_f64(-F64.INFINITY, -F64.INFINITY, 0.0) == -F64.INFINITY
+}
+
+test "a NaN in any argument is a NaN, for F32" {
+  let z: F32 = 0.0
+  let one: F32 = 1.0
+  assert is_nan(c_f32(F32.NAN, z, one))
+  assert is_nan(c_f32(0.5, F32.NAN, one))
+  assert is_nan(c_f32(0.5, z, F32.NAN))
+  // the value is above hi, below lo: the NaN end still wins (the NaN is made by max or by min)
+  assert is_nan(c_f32(2.0, F32.NAN, one))
+  assert is_nan(c_f32(-1.0, z, F32.NAN))
+  // lo above hi
+  assert is_nan(c_f32(F32.NAN, one, z))
+  assert is_nan(c_f32(F32.NAN, F32.NAN, F32.NAN))
+}
+
+test "a NaN in any argument is a NaN, for F64" {
+  let z: F64 = 0.0
+  let one: F64 = 1.0
+  assert is_nan(c_f64(F64.NAN, z, one))
+  assert is_nan(c_f64(0.5, F64.NAN, one))
+  assert is_nan(c_f64(0.5, z, F64.NAN))
+  assert is_nan(c_f64(2.0, F64.NAN, one))
+  assert is_nan(c_f64(-1.0, z, F64.NAN))
+  assert is_nan(c_f64(F64.NAN, one, z))
+}
+
+test "the signed zeros of the ends follow min and max (F32)" {
+  let p: F32 = 0.0
+  let n: F32 = -0.0
+  let one: F32 = 1.0
+  let m1: F32 = -1.0
+  // max(-0.0, 0.0) = 0.0, then min(0.0, 1.0) = 0.0
+  assert c_f32(n, p, one).to_bits() == 0
+  // max(0.0, -1.0) = 0.0, then min(0.0, -0.0) = -0.0
+  assert c_f32(p, m1, n).to_bits() == 2147483648
+  // max(-0.0, -1.0) = -0.0, then min(-0.0, 1.0) = -0.0
+  assert c_f32(n, m1, one).to_bits() == 2147483648
+  // max(0.0, -1.0) = 0.0, then min(0.0, 1.0) = 0.0
+  assert c_f32(p, m1, one).to_bits() == 0
+  // max(-0.0, 0.0) = 0.0, then min(0.0, 0.0) = 0.0
+  assert c_f32(n, p, p).to_bits() == 0
+  // max(0.0, -0.0) = 0.0, then min(0.0, -0.0) = -0.0
+  assert c_f32(p, n, n).to_bits() == 2147483648
+  // max(-0.0, -0.0) = -0.0, then min(-0.0, 0.0) = -0.0
+  assert c_f32(n, n, p).to_bits() == 2147483648
+  // max(1.0, 0.0) = 1.0, then min(1.0, -0.0) = -0.0
+  assert c_f32(one, p, n).to_bits() == 2147483648
+  // max(-0.0, 0.0) = 0.0, then min(0.0, -0.0) = -0.0
+  assert c_f32(n, p, n).to_bits() == 2147483648
+}
+
+test "the signed zeros of the ends follow min and max (F64)" {
+  let p: F64 = 0.0
+  let n: F64 = -0.0
+  let one: F64 = 1.0
+  let m1: F64 = -1.0
+  assert c_f64(n, p, one).to_bits() == 0
+  assert c_f64(p, m1, n).to_bits() == 9223372036854775808
+  assert c_f64(n, m1, one).to_bits() == 9223372036854775808
+  assert c_f64(n, p, p).to_bits() == 0
+  assert c_f64(one, p, n).to_bits() == 9223372036854775808
+}
+
+test "through the AnyNum and Float bounds, for integers and floats" {
+  let a: I16 = -300
+  assert any_clamp(a, -100, 100) == -100
+  let b: U64 = U64.MAX
+  assert any_clamp(b, 1, 5) == 5
+  let f: F32 = 7.5
+  assert any_clamp(f, 0.0, 2.5) == 2.5
+  assert float_clamp(f, 0.0, 9.0) == 7.5
+  let d: F64 = -7.5
+  assert float_clamp(d, -2.5, 2.5) == -2.5
+  assert is_nan(any_clamp(F32.NAN, 0.0, 1.0))
+  assert is_nan(float_clamp(F64.NAN, 0.0, 1.0))
+}
+
+test "nested calls, a branch and the qualified name" {
+  let x: F32 = 3.0
+  assert clamp(clamp(x, 0.0, 10.0), 1.0, 2.0) == 2.0
+  assert clamp(x, clamp(x, 0.0, 1.0), clamp(x, 5.0, 6.0)) == 3.0
+  let y = if x > 2.0 { clamp(x, 0.0, 2.0) } else { clamp(x, 2.0, 4.0) }
+  assert y == 2.0
+  assert math.clamp(x, 4.0, 5.0) == 4.0
+  let k: U32 = 9
+  assert math.clamp(k, 1, 3) == 3
+}
+
+test "a closure captures the ends" {
+  let lo: F32 = -1.0
+  let hi: F32 = 1.0
+  assert apply(fn(v) { clamp(v, lo, hi) }, 5.0) == 1.0
+  assert apply(fn(v) { clamp(v, lo, hi) }, -5.0) == -1.0
+  assert apply(fn(v) { clamp(v, lo, hi) }, 0.25) == 0.25
+}
+
+test "a par over an array and an rt fn" {
+  assert clamp_all([-0.5, 0.25, 1.0, 7.0]) == [0.0, 0.25, 1.0, 1.0]
+  assert soft(2.0) == 1.0
+  assert soft(-2.0) == -1.0
+  assert soft(0.5) == 0.5
+}

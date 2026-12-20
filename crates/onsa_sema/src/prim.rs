@@ -16,6 +16,8 @@ use crate::{Analysis, ModId};
 /// The path under std of the module of the functions of [`MathFn`] (and of
 /// `is_nan`, `is_finite`): their rows' keys and [`math_module`] read it.
 const MATH: &str = "math";
+/// In `x.lerp(a, b)`, `x` might be the weight or the first endpoint.
+pub(crate) const LERP: &str = "lerp";
 
 /// Every float type, and every integer type in the order of §3.4's table.
 pub const FLOATS: [FloatKind; 2] = [FloatKind::F32, FloatKind::F64];
@@ -231,7 +233,10 @@ pub enum Prim {
     AddFrom,
     /// `xs.copy_from!(other)`.
     CopyFrom,
-    /// `Buf.zeroed(n)` -> `Buf[T]` (needs `Alloc`; interpreter only).
+    /// `Buf.filled(n, v)` -> `Buf[T]` (needs `Alloc`; interpreter only).
+    BufFilled,
+    /// Internal output storage of `render`. Event payloads need not implement
+    /// `Default`, and only the prefix written by `process` is read.
     BufZeroed,
     /// `s.len()` of a `Str` (no backend has `Str` yet, W8).
     StrLen,
@@ -269,6 +274,7 @@ impl Prim {
             Prim::Fill => "fill".into(),
             Prim::AddFrom => "add_from".into(),
             Prim::CopyFrom => "copy_from".into(),
+            Prim::BufFilled => "buf.filled".into(),
             Prim::BufZeroed => "buf.zeroed".into(),
             Prim::StrLen => "str.len".into(),
             Prim::AssertNear | Prim::Check | Prim::Gen(_) | Prim::BytesDefault => match self.std_name() {
@@ -281,7 +287,7 @@ impl Prim {
     /// The row of the `std` `target` declaration this primitive instantiates
     /// ([`PrimRow::instantiate`] the other way), without a `_`, so that a new
     /// primitive must say which declaration gives it. Of one Core makes
-    /// itself, the family, which may have no row (the float `%`).
+    /// itself, the family, which may have no row (the float `%`, storage of `render`).
     pub fn row_prim(&self) -> PrimRow {
         match self {
             Prim::Math(f, _) => PrimRow::Math(*f),
@@ -305,6 +311,7 @@ impl Prim {
             Prim::Fill => PrimRow::Fill,
             Prim::AddFrom => PrimRow::AddFrom,
             Prim::CopyFrom => PrimRow::CopyFrom,
+            Prim::BufFilled => PrimRow::BufFilled,
             Prim::BufZeroed => PrimRow::BufZeroed,
             Prim::StrLen => PrimRow::StrLen,
             Prim::IsNan(_) => PrimRow::IsNan,
@@ -341,6 +348,7 @@ impl Prim {
             Prim::Fill
             | Prim::AddFrom
             | Prim::CopyFrom
+            | Prim::BufFilled
             | Prim::BufZeroed
             | Prim::AssertNear
             | Prim::Check
@@ -468,7 +476,9 @@ pub enum PrimRow {
     Fill,
     CopyFrom,
     AddFrom,
-    /// `Buf.zeroed` at any element its bound admits.
+    /// `Buf.filled` at any element its bound admits.
+    BufFilled,
+    /// Internal to `render`, no std declaration.
     BufZeroed,
     /// `Str.len`.
     StrLen,
@@ -520,6 +530,7 @@ impl PrimRow {
             PrimRow::Slice => Some(Prim::Slice),
             PrimRow::Fill => Some(Prim::Fill),
             PrimRow::CopyFrom => Some(Prim::CopyFrom),
+            PrimRow::BufFilled => Some(Prim::BufFilled),
             PrimRow::BufZeroed => Some(Prim::BufZeroed),
             PrimRow::StrLen => Some(Prim::StrLen),
             PrimRow::IsNan => float(args).map(Prim::IsNan),
@@ -608,8 +619,8 @@ pub fn rows() -> &'static [Row] {
             ("add_from", PrimRow::AddFrom, 1),
         ];
         v.extend(span.map(|(name, prim, arity)| member(BuiltinTy::Span.name(), name, prim, arity)));
-        // `Buf.zeroed` allocates (§12): no `rt`. `Str.len` (§4.2).
-        v.push(row(&format!("{}.zeroed", BuiltinTy::Buf.name()), PrimRow::BufZeroed, 1, false));
+        // `Buf.filled` allocates (§12): no `rt`. `Str.len` (§4.2).
+        v.push(row(&format!("{}.filled", BuiltinTy::Buf.name()), PrimRow::BufFilled, 2, false));
         v.push(member(BuiltinTy::Str.name(), "len", PrimRow::StrLen, 0));
         v.push(member(BuiltinTy::Bytes.name(), DEFAULT, PrimRow::BytesDefault, 0));
         v

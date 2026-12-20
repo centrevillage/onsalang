@@ -3,10 +3,9 @@
 //! pointer; a `fn` value where a `fn!` goes is `as_closure` (an argument,
 //! each arm of a merge of a `fn!`, a block's tail), an arm that diverges
 //! keeps its `panic`; a value whose Core signature is not its type is a
-//! wrapper made once ([`crate::lower`]'s table of them); `Buf.zeroed` of
-//! elements that hold a function value is an E0200 (S-1296).
+//! wrapper made once ([`crate::lower`]'s table of them).
 
-use super::{core, core_err, text};
+use super::{core, text};
 use crate::dump::dump;
 use crate::ir::*;
 
@@ -78,24 +77,6 @@ pub fn go() -> U32 {\n  let _ = make(fan.init)\n  var st = make(fan.init)\n  let
     assert!(d.contains("let r: fn(inout t.fan.State) -> () = fn t.fan.reset"), "{d}");
 }
 
-/// S-1296: a function value has no zero, so `Buf.zeroed` of elements that
-/// are or hold one (a part of a tuple, a field) is an E0200, not one of a
-/// number.
-#[test]
-fn buf_zeroed_of_function_values_is_not_supported() {
-    let held = "pub struct H {\n  n: U32,\n  f: fn(U32) -> U32,\n}\n\n";
-    for ty in ["fn(U32) -> U32", "(U32, H)", "[H; 2]"] {
-        let src =
-            format!("{held}pub fn go() -> U32 uses {{Alloc}} {{\n  let b = Buf::[{ty}].zeroed(2)\n  b.len()\n}}\n");
-        let diags = core_err(&src);
-        assert_eq!(diags[0].code, onsa_diag::Code::E0200, "{src}");
-        assert!(diags[0].message.contains("`Buf.zeroed`"), "{src}: {}", diags[0].message);
-    }
-    core(&format!(
-        "{held}pub fn go() -> U32 uses {{Alloc}} {{\n  let b = Buf::[(U32, Bool)].zeroed(2)\n  b.len()\n}}\n"
-    ));
-}
-
 /// The wrapper of `name` in `m`, which there is one of.
 fn one<'a>(m: &'a Module, name: &str) -> &'a FnDef {
     let found: Vec<_> = m.fns.iter().filter(|f| f.name == name).collect();
@@ -131,12 +112,12 @@ pub fn go() -> Bool uses {Alloc} {\n  let c = Sh.Circle\n  let d = Sh.Circle\n  
 
 /// W8-09 U2b, §6.1: a `target` declaration of std as a value is a wrapper
 /// whose body is its primitive, one of each primitive and type (two of
-/// `T.from` at two types, two of `Buf.zeroed` of one primitive), at
+/// `T.from` at two types, two of `Buf.filled` of one primitive), at
 /// the declaration in std (S-1304).
 #[test]
 fn a_target_value_is_one_wrapper_of_each_primitive_and_type() {
     let src = "fn via[T: Float](k: U32) -> T {\n  let g: fn(U32) -> T = T.from\n  g.(k)\n}\n\n\
-pub fn go(b: U32) -> F32 uses {Alloc} {\n  let g = F32.from_bits\n  let h = F32.from_bits\n  let z = Buf::[U32].zeroed\n  let _ = z.(2)\n  let y = Buf::[F32].zeroed\n  let _ = y.(2)\n  let _ = via::[F64](b)\n  g.(b) + h.(b) + via::[F32](b)\n}\n";
+pub fn go(b: U32) -> F32 uses {Alloc} {\n  let g = F32.from_bits\n  let h = F32.from_bits\n  let z = Buf::[U32].filled\n  let _ = z.(2, 0)\n  let y = Buf::[F32].filled\n  let _ = y.(2, 0.0)\n  let _ = via::[F64](b)\n  g.(b) + h.(b) + via::[F32](b)\n}\n";
     let m = core(src);
     let d = dump(&m);
     let user = m.fns.iter().find(|f| f.name == "t.go").unwrap().span.file;
@@ -144,8 +125,8 @@ pub fn go(b: U32) -> F32 uses {Alloc} {\n  let g = F32.from_bits\n  let h = F32.
         ("__prim.from_bits.F32.U32_F32", "from_bits.F32(a0)"),
         ("__prim.round.U32.F32.U32_F32", "round.U32.F32(a0)"),
         ("__prim.round.U32.F64.U32_F64", "round.U32.F64(a0)"),
-        ("__prim.buf.zeroed.U32_Buf_U32", "buf.zeroed(a0)"),
-        ("__prim.buf.zeroed.U32_Buf_F32", "buf.zeroed(a0)"),
+        ("__prim.buf.filled.U32_U32_Buf_U32", "buf.filled(a0, a1)"),
+        ("__prim.buf.filled.U32_F32_Buf_F32", "buf.filled(a0, a1)"),
     ] {
         let w = one(&m, name);
         assert_ne!(w.span.file, user, "{name}: at its declaration in std");
@@ -173,17 +154,4 @@ fn std_helpers_as_values_share_wrappers() {
             assert!(matches!(e.kind, ExprKind::Build { n: 3, call: false, .. }), "{}", dump(&m));
         }
     }
-}
-
-/// S-1296: `Buf.zeroed` of function values as a value is an E0200, as its call is.
-#[test]
-fn buf_zeroed_of_function_values_as_a_value_is_not_supported() {
-    let diags = core_err("pub fn go() -> U32 {\n  let _ = Buf::[fn(U32) -> U32].zeroed\n  1\n}\n");
-    assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].code, onsa_diag::Code::E0200);
-    assert!(
-        diags[0].message.contains("`Buf.zeroed` of elements that are or hold function values"),
-        "{}",
-        diags[0].message
-    );
 }

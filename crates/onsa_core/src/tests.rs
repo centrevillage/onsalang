@@ -416,26 +416,6 @@ fn flow_members_are_lowered_when_referenced() {
     assert!(d.contains("rt fn t.one.__tick(inout s: t.one.State, x: F32) -> F32 {"), "{d}");
 }
 
-/// S-67: lowering does not stop at the first unsupported feature of a
-/// function; the driver removes the duplicates (`onsa_driver::reduce`).
-#[test]
-fn every_unsupported_feature_of_a_function_is_reported() {
-    // `Buf::[fn()].zeroed` as a value: an E0200 of a form this version keeps (S-1296).
-    let src = "fn pick(h: fn(U32) -> Buf[fn()] uses {Alloc}, x: U32) -> U32 {\n  x\n}\n\n\
-               pub fn two() -> Bool {\n  (pick(Buf::[fn()].zeroed, 1) == 1) && (pick(Buf::[fn()].zeroed, 2) == 2)\n}\n\n\
-               pub fn lt[T: PartialOrd](a: T, b: T) -> Bool {\n  pick(Buf::[fn()].zeroed, 3) == 3\n}\n\n\
-               pub fn use_lt(a: [I32; 2], p: (I32, I32)) -> Bool {\n  lt(a, a) && lt(p, p)\n}\n";
-    let diags = core_err(src);
-    let mut at: Vec<u32> = diags.iter().map(|d| d.span.start).collect();
-    at.sort();
-    assert!(diags.iter().all(|d| d.code == onsa_diag::Code::E0200), "{diags:?}");
-    // The two values of `two`, and that of `lt` once: the second instance
-    // finds the expression already a placeholder
-    let at_arg = |n: &str| src.find(&format!("Buf::[fn()].zeroed, {n}")).unwrap() as u32;
-    let (first, second, generic) = (at_arg("1"), at_arg("2"), at_arg("3"));
-    assert_eq!(at, [first, second, generic], "{diags:?}");
-}
-
 /// S-67: an arm pattern that uses an unsupported feature is a placeholder
 /// too, and lowering goes on (W1-04/b M-1); a value of a type lowering does
 /// not lower is none: it stops the unit with that one E0200 (§18.1).
@@ -449,25 +429,20 @@ fn a_type_stops_the_unit_and_patterns_do_not_stop_the_item() {
         l.sort();
         l
     };
-    let locals = "pub fn f() -> I32 uses {Alloc} {\n  let _ = \"abc\"\n  let _ = \"def\"\n  \
-                  let _ = Buf::[fn()].zeroed\n  1\n}\n";
-    // A type lowering does not lower stops the unit at its first expression
-    // (§18.1, S-67): neither the second `Str` nor the value after it (an
-    // E0200 of its own, S-1296) is reported.
+    let locals = "pub fn f() -> I32 uses {Alloc} {\n  let _ = \"abc\"\n  let _ = \"def\"\n  1\n}\n";
+    // The first expression of type `Str` stops the unit (§18.1, S-67).
     let got = lines(locals);
     assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [2], "{got:?}");
     assert!(got[0].1.contains("Shared type `Str`"), "{got:?}");
     let eq = "pub fn g() -> I32 uses {Alloc} {\n  if \"a\" == \"b\" { 1 } else { 2 }\n}\n";
     assert_eq!(lines(eq).len(), 1, "{:?}", lines(eq));
     let arms = "const K: U32 = {\n  let a = \"ok\".len()\n  a\n}\n\n\
-                fn pick(h: fn(U32) -> Buf[fn()] uses {Alloc}, x: U32) -> U32 {\n  x\n}\n\n\
                 pub fn m(x: U32) -> U32 {\n  match x {\n    \
-                K => 1,\n    _ => if pick(Buf::[fn()].zeroed, 1) == 1 { 1 } else { 2 },\n  }\n}\n\n";
-    // A stopped constant makes a pattern hole. It is reported once at
-    // its own expression, and the arm after it is reported too.
+                K => 1,\n    _ => \"next\".len(),\n  }\n}\n";
+    // A stopped constant makes a pattern hole. The next arm is still checked.
     let got = lines(arms);
-    assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [2, 13], "{got:?}");
-    assert!(got[0].1.contains("Shared type `Str`") && got[1].1.contains("`Buf.zeroed`"), "{got:?}");
+    assert_eq!(got.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [2, 9], "{got:?}");
+    assert!(got.iter().all(|(_, msg)| msg.contains("Shared type `Str`")), "{got:?}");
 }
 
 #[test]

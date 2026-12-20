@@ -48,6 +48,13 @@ impl[T: AnyNum] Span[T] {
 }
 
 impl[T: Copy] Buf[T] {
-  /// A `Buf` of `n` zero elements (§5.3, §12): it allocates.
-  pub target fn zeroed(n: U32) -> Buf[T] uses {Alloc}
+  /// A `Buf` of `n` copies of `v` (§5.3, §12).
+  pub target fn filled(n: U32, v: T) -> Buf[T] uses {Alloc}
+}
+
+impl[T: Copy + Default] Buf[T] {
+  /// A `Buf` of `n` copies of the default value of `T` (§5.3, §12).
+  pub fn zeroed(n: U32) -> Buf[T] uses {Alloc} {
+    Buf.filled(n, T.default())
+  }
 }

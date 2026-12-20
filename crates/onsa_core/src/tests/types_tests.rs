@@ -196,13 +196,12 @@ pub flow f(x: U32 at sample) -> U32 at sample { g~(x) + g~(x) }";
     }
 }
 
-/// A constant that is lowered whole, with an E0200 of a form, keeps it when
-/// the unit that read it first is stopped later by a type: the E0200s that
-/// are dropped are those in the stopped unit only (ca10 of W8-16/i).
+/// A constant stopped in the reader's lowering keeps its own E0200 even
+/// when a later expression also stops the reader (ca10 of W8-16/i).
 #[test]
 fn the_e0200_of_a_constant_read_by_a_stopped_unit_is_kept() {
-    let src = "pub struct W[T] {\n  v: T,\n}\n\nfn pick(\n  h: fn(U32) -> Buf[fn()] uses {Alloc}, x: U32\n) -> U32 {\n  x\n}\n\
-               impl[T] W[T] {\n  const K: (Bool, U32) = ((fn() -> U32 { pick(Buf::[fn()].zeroed, 1) }).() == 1, 2)\n}\n\
+    let src = "pub struct W[T] {\n  v: T,\n}\n\n\
+               impl[T] W[T] {\n  const K: (Bool, U32) = ((fn() -> U32 { \"a\".len() }).() == 1, 2)\n}\n\
                pub fn reader(x: U32) -> U32 {\n  let k = W::[U32].K.1\n  k + x + \"q\".len()\n}\n";
-    assert_eq!(lines(src), [(11, onsa_diag::Code::E0200), (15, onsa_diag::Code::E0200)]);
+    assert_eq!(lines(src), [(6, onsa_diag::Code::E0200), (10, onsa_diag::Code::E0200)]);
 }

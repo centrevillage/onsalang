@@ -849,7 +849,7 @@ pub flow f(x: I32 at sample) -> I32 at sample {
             let check = |n| {
                 let decl = match pair % 3 {
                     0 => format!("let a: [{ty}; {n}] = [{value}; {n}]"),
-                    1 => format!("let a: Buf[{ty}] = Buf.zeroed({n})"),
+                    1 => format!("let a: Buf[{ty}] = Buf.filled({n}, {value})"),
                     _ => format!("let a: [{ty}; {n}] = array.from_fn(fn(_) {{ {value} }})"),
                 };
                 let src = format!(
@@ -866,7 +866,8 @@ pub flow f(x: I32 at sample) -> I32 at sample {
             };
             check(limit + 1);
             if pair % 3 == 1 {
-                check(limit - 1);
+                // Leave room for making the fill value itself (`[0; 1000]`, §12.5).
+                check(limit - 2);
             }
         }
     }

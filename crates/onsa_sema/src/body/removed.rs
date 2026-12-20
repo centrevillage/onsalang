@@ -132,6 +132,9 @@ impl<'a> Checker<'a> {
         let def = self.a.def(d).clone();
         let path = format!("{}.{}", self.a.modules.abs_path(self.m, def.module).join("."), def.name);
         let rule = format!("the computation is the function `{path}`; integers and floats have no method form (§3.4)");
+        if def.name == crate::prim::LERP {
+            return Err(rule);
+        }
         // The form `f[T: …](x: T, …)`, which takes the receiver first.
         let DefKind::Fn(f) = &def.kind else { return Err(rule) };
         let ([GenericDef { name: t, kind: GenericKind::Type { bounds, .. }, .. }], true) =

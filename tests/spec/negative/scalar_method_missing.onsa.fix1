@@ -10,8 +10,7 @@
 // type of the receiver is known in each function. One error per function (P-01). Only `x.sin()` is a
 // computation of `std.math` that is a function of a float (`sin`), and its candidate is `sin(x)` with
 // `use std.math.{sin}` added (the module has no `use`, and no binding of it is named `sin`). Every other call
-// has no candidate: `n.pow(2)` of an integer (`pow` is generic over `Float`), `x.clamp(0.0, 1.0)` and the names
-// of no list. The E0413 that have no candidate stay after the candidate is applied (`fixes = 1`). The conversions
+// has no candidate: `n.pow(2)` of an integer (`pow` is generic over `Float`) and the names of no list. `x.clamp(0.0, 1.0)` has one (fixes/clamp_method_form.onsa). The E0413 that have no candidate stay after the candidate is applied (`fixes = 1`). The conversions
 // are associated functions of the target type, not methods (§3.3); a source of the wrong family for one of them is
 // the bound of its declaration (`trunc[S: Float]`, `narrow[S: Int]`, E0416 at the call, §4.5) when the pair
 // is not one that `as` writes (the pairs that `as` writes are E0413 with a candidate, in fixes/).
@@ -79,10 +78,6 @@ pub fn transcendental(x: F32) -> F32 {
 
 pub fn power(n: I32) -> I32 {
   n.pow(2)                                          //~ E0413
-}
-
-pub fn clamped(x: F32) -> F32 {
-  x.clamp(0.0, 1.0)                                 //~ E0413
 }
 
 pub fn count(n: U32) -> U32 {

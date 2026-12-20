@@ -986,7 +986,7 @@ fn a_cast_is_a_widening() {
 }
 
 /// V-06: an `rt` function calls the primitives of the `rt` declarations
-/// alone (`Buf.zeroed` allocates; `assert_near` and the functions of
+/// alone (`Buf.filled` allocates; `assert_near` and the functions of
 /// `std.test` are no `rt`), and the float `%`.
 #[test]
 fn an_rt_function_calls_rt_primitives_alone() {
@@ -1004,7 +1004,7 @@ fn an_rt_function_calls_rt_primitives_alone() {
         }
     }
     assert!(!Prim::BufZeroed.rt() && !Prim::AssertNear.rt() && Prim::Math(MathFn::Fmod, FloatKind::F32).rt());
-    assert!(kept > 100 && out == 6, "{kept} rt, {out} not");
+    assert!(kept > 100 && out == 7, "{kept} rt, {out} not");
 }
 
 /// A type near the form `shape`: of the same family but another kind, or of

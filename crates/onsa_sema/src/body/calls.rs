@@ -461,8 +461,8 @@ impl<'a> Checker<'a> {
         Ok(error)
     }
 
-    /// Of std's `impl` of `Buf` (`Buf.zeroed`), called or as a value, the
-    /// requirements are its element's (§4.5), as of a `Buf` written (R-351).
+    /// Report the `Copy` bound of a `Buf` member as for a written `Buf` (§4.5,
+    /// R-351). The additional `Default` of `zeroed` belongs to its `impl`.
     pub(super) fn buf_element(&self, d: DefId) -> Option<Required> {
         let of_buf = self.a.self_ty_of(d).is_some_and(|t| matches!(self.ty(t), Ty::Builtin(BuiltinTy::Buf, _)));
         of_buf.then_some(Required::BufElement(BuiltinTy::Buf))

@@ -97,6 +97,7 @@ fn each_row_of_the_table_of_own() {
         (Prim::Fill, Effect),
         (Prim::AddFrom, Effect),
         (Prim::CopyFrom, Effect),
+        (Prim::BufFilled, Effect),
         (Prim::BufZeroed, Effect),
         (Prim::AssertNear, Effect),
         (Prim::Check, Effect),

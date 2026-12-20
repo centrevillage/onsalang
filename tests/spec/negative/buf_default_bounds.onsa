@@ -1,0 +1,191 @@
+// onsa.toml
+// [test]
+// spec = ["§5.3", "§4.5", "§4.7", "§6.3", "§8.1", "§10", "§12.2", "§18.1"]
+
+// M5-02 U2/t, S-1296 (§5.3: "`Buf.zeroed(n)` は `Buf.filled(n, T.default())` と同じ。要素が `Default` を満たさなければ呼び出しの位置の E0416。どちらも `Alloc` を要る"; §4.5: the elements of a
+// `Buf` are `Copy`, and a bound that the element does not meet is E0416 at the expression that made the requirement; §6.3: the types that have a `Default` are the table's, and an enum, a struct
+// and a type parameter have one only when it is written; §12.2, §8.1, §10: `Alloc` is an effect of a creation of a `Buf`, E0601 when the row has none, also in an `rt fn`):
+// the errors of `Buf.zeroed` and `Buf.filled`. `zeroed` of a `Char` (the table has no `Default` of it), an `Option`, a function type, an enum and a struct with no `Default`, a type parameter that is `Copy`
+// only or a number only (`AnyNum`, `Num` and `Float` do not bring `Default`), by an annotation, a type argument or a later statement; `filled` of an element that is not `Copy`; the types
+// of the arguments (E0401) and their number (E0412); and the creation in a function with no `Alloc`. One error per function. The units that have a `Default` are the controls at the end.
+
+pub enum Mode0 {
+  A,
+  B,
+}
+
+pub struct Plain {
+  a: U32,
+}
+
+pub struct Owner {
+  b: Buf[F32],
+}
+
+pub struct Gain {
+  level: F32,
+}
+
+impl Default for Gain {
+  rt fn default() -> Gain {
+    Gain { level: 1.0 }
+  }
+}
+
+pub fn zeroed_char() -> U32 uses {Alloc} {
+  let b: Buf[Char] = Buf.zeroed(2)                  //~ E0416
+  b.len()
+}
+
+pub fn zeroed_option() -> U32 uses {Alloc} {
+  let b: Buf[Option[U8]] = Buf.zeroed(2)            //~ E0416
+  b.len()
+}
+
+pub fn zeroed_function_type() -> U32 uses {Alloc} {
+  let b: Buf[fn(U32) -> U32] = Buf.zeroed(2)        //~ E0416
+  b.len()
+}
+
+pub fn zeroed_enum() -> U32 uses {Alloc} {
+  let b: Buf[Mode0] = Buf.zeroed(2)                 //~ E0416
+  b.len()
+}
+
+pub fn zeroed_struct() -> U32 uses {Alloc} {
+  let b: Buf[Plain] = Buf.zeroed(2)                 //~ E0416
+  b.len()
+}
+
+pub fn zeroed_by_a_type_argument() -> U32 uses {Alloc} {
+  let b = Buf::[Char].zeroed(2)                     //~ E0416
+  b.len()
+}
+
+pub fn zeroed_function_by_a_type_argument() -> U32 uses {Alloc} {
+  let b = Buf::[fn() -> U32].zeroed(1)              //~ E0416
+  b.len()
+}
+
+pub fn zeroed_by_a_later_statement() -> Char uses {Alloc} {
+  let b = Buf.zeroed(2)                             //~ E0416
+  b[0]
+}
+
+pub fn zeroed_by_the_return_type() -> Buf[Mode0] uses {Alloc} {
+  Buf.zeroed(2)                                     //~ E0416
+}
+
+pub fn zeroed_of_a_copy_parameter[T: Copy](n: U32) -> Buf[T] uses {Alloc} {
+  Buf.zeroed(n)                                     //~ E0416
+}
+
+pub fn zeroed_of_a_number_parameter[T: Num](n: U32) -> Buf[T] uses {Alloc} {
+  Buf.zeroed(n)                                     //~ E0416
+}
+
+pub fn zeroed_of_a_float_parameter[T: Float](n: U32) -> Buf[T] uses {Alloc} {
+  Buf.zeroed(n)                                     //~ E0416
+}
+
+pub fn filled_of_a_str() -> U32 uses {Alloc} {
+  let b: Buf[Str] = Buf.filled(2, "a")              //~ E0416
+  b.len()
+}
+
+pub fn filled_of_an_affine(move o: Owner) -> U32 uses {Alloc} {
+  let b = Buf.filled(2, o)                          //~ E0416
+  b.len()
+}
+
+pub fn filled_of_a_parameter_without_copy[T](n: U32, v: T) -> U32 uses {Alloc} {
+  let b: Buf[T] = Buf.filled(n, v)                  //~ E0416
+  b.len()
+}
+
+pub fn filled_value_of_another_type() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.filled(3, true)             //~ E0401
+  b.len()
+}
+
+pub fn filled_length_a_float() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.filled(2.5, 1.0)            //~ E0401
+  b.len()
+}
+
+pub fn filled_length_negative() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.filled(-1, 1.0)             //~ E0401
+  b.len()
+}
+
+pub fn zeroed_length_a_float() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(1.5)                 //~ E0401
+  b.len()
+}
+
+pub fn filled_without_the_value() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.filled(3)                   //~ E0412
+  b.len()
+}
+
+pub fn filled_with_three_arguments() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.filled(3, 1.0, 2.0)         //~ E0412
+  b.len()
+}
+
+pub fn zeroed_with_a_value() -> U32 uses {Alloc} {
+  let b: Buf[F32] = Buf.zeroed(3, 1.0)              //~ E0412
+  b.len()
+}
+
+pub fn filled_without_alloc(n: U32) -> U32 {
+  let b: Buf[F32] = Buf.filled(n, 0.5)              //~ E0601
+  b.len()
+}
+
+pub fn filled_returned_without_alloc(n: U32) -> Buf[U8] {
+  Buf.filled(n, 1)                                  //~ E0601
+}
+
+pub rt fn filled_in_an_rt_fn(n: U32) -> U32 {
+  let b: Buf[F32] = Buf.filled(n, 0.5)              //~ E0601
+  b.len()
+}
+
+pub rt fn zeroed_in_an_rt_fn(n: U32) -> U32 {
+  let b: Buf[F32] = Buf.zeroed(n)                   //~ E0601
+  b.len()
+}
+
+pub fn filled_in_an_anonymous_function() -> U32 {
+  apply(fn(k) {
+    let b: Buf[F32] = Buf.filled(k, 1.0)            //~ E0601
+    b.len()
+  }, 2)
+}
+
+fn apply(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+// The controls: a type that has a `Default`, a type parameter with `Default`, and `Alloc` in the row.
+pub fn fine_gain(n: U32) -> U32 uses {Alloc} {
+  let b: Buf[Gain] = Buf.zeroed(n)
+  b.len()
+}
+
+pub fn fine_parameter[T: Copy + Default](n: U32) -> Buf[T] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn fine_number_parameter[T: Num + Default](n: U32) -> Buf[T] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+pub fn fine_filled[T: Copy](n: U32, v: T) -> Buf[T] uses {Alloc} {
+  Buf.filled(n, v)
+}
+
+pub fn fine_char(n: U32) -> Buf[Char] uses {Alloc} {
+  Buf.filled(n, 'a')
+}

@@ -53,6 +53,7 @@ const ROOTS: &[(&str, &str, &str, &str)] = &[
     ("tests/spec/negative/paren_range_patterns.onsa", "lpat", "Some(y)", "the pattern of a `let` of another type"),
     ("tests/spec/negative/paren_range_expressions.onsa", "let", "true", "an initializer of another type"),
     ("tests/spec/negative/paren_range_expressions.onsa", "arg", "true", "an argument of another type"),
+    ("tests/spec/negative/types.onsa", "stmt", "_", "a typed hole"),
     ("tests/spec/fixes/paren_range_par_head.onsa", "let", "par~ i in 0", "the head of a `par~` that holds no state"),
     (
         "tests/spec/fixes/paren_range_par_head.onsa",

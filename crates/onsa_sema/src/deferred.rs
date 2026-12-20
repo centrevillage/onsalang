@@ -498,7 +498,8 @@ impl<'a> Checker<'a> {
                         }
                     }
                 };
-                Look::Fail(Diagnostic::new(Stage::Types, Code::E0421, item.span, msg).with_found("_"))
+                let found = self.src(item.span);
+                Look::Fail(Diagnostic::new(Stage::Types, Code::E0421, item.span, msg).with_found(found))
             }
         }
     }

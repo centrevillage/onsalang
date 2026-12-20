@@ -24,7 +24,7 @@ pub struct Param[T] {
   ok: U32 = 0,
 }
 
-pub struct ParamCopy[T: Copy] {
+pub struct ParamCopy[T: Copy + Default] {
   a: Buf[T] = 1,                                              //~ E0407
   b: (Str, Buf[T]) = ("a", 1),                                //~ E0407
   c: Buf[T] = Buf.zeroed(1),                                  //~ E0407

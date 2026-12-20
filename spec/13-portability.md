@@ -78,13 +78,14 @@
 - 超越関数のプリミティブか `@fp(relaxed)` に到達する flow は、普段のビルド（環境のプリミティブと緩和を使う）でも動かし、インタプリタの出力が有限のサンプルで変換先の出力も有限であることと、変換先だけが panic しないことを要求する。
   インタプリタとの差は、最大の絶対誤差と信号対誤差比（dB）で表示する（合否に使わず、`--json` には入れない）。flow ごとに許容の値を指定する形は §19.1。
 
-`std.math` の関数は `Float` でジェネリック（`exp[T: Float](x: T) -> T`。`abs` は `Num`、`min` / `max` は `AnyNum`。`is_nan[T: Float](x: T) -> Bool` と `is_finite` は NaN と有限の判定）で、各変換先のプリミティブに対応付ける。全て `rt` である（§10）。
-`std.math` の関数は次で全てである（閉じた一覧。名の無い関数は E0302。足すときは必要な実例を添えて議論する、[`decisions/A/`](../decisions/A/README.md)）: 正確に計算する `floor`・`ceil`・`trunc`・`round`・`abs`・`min`・`max`・`sqrt`・`is_nan`・`is_finite`（§3.4。上のビット一致の項）、超越関数 `exp`・`exp2`・`log`・`log2`・`sin`・`cos`・`tan`・`tanh`・`pow`（精度は下）、Onsa で書いた `sum`（下）。
+`std.math` の関数は `Float` でジェネリック（`exp[T: Float](x: T) -> T`。`abs` は `Num`、`min` / `max`・`clamp` は `AnyNum`。`is_nan[T: Float](x: T) -> Bool` と `is_finite` は NaN と有限の判定）で、各変換先のプリミティブに対応付ける。全て `rt` である（§10）。
+`std.math` の関数は次で全てである（閉じた一覧。名の無い関数は E0302。足すときは必要な実例を添えて議論する、[`decisions/A/`](../decisions/A/README.md)）: 正確に計算する `floor`・`ceil`・`trunc`・`round`・`abs`・`min`・`max`・`sqrt`・`is_nan`・`is_finite`（§3.4。上のビット一致の項）、超越関数 `exp`・`exp2`・`log`・`log2`・`sin`・`cos`・`tan`・`tanh`・`pow`（精度は下）、Onsa で書いた `sum`・`clamp`・`lerp`（下）。
 浮動小数の剰余は演算子 `%` で書く（§3.4）。
 `abs` / `min` / `max` は、std の `target fn` の `else` に比較と否定で書いた本体（`abs(x)` は `if x < T.ZERO { -x } else { x }`、`min(a, b)` は `if b < a { b } else { a }`、`max(a, b)` は `if a < b { b } else { a }`）を持ち、利用者の数の型ではこの本体で計算する。
 組込み型では本体の代わりにプリミティブを使い、浮動小数の 0 の符号と NaN は §3.4 の規則（`abs` は符号のビットを 0 にし、`min` / `max` は上記）に従い、整数の `abs(MIN)` は panic する（§15.2）。
 インタプリタ（`const` の評価と `onsa test` を含む）と WASM は、Onsa で書いた実装（musl の移植）に対応付けるので、結果はビルドや実行をする機械に依らない。
 `std.math.sum[T: AnyNum, const N: U32](xs: [T; N]) -> T` は Onsa で書いた関数で、`N = 0` なら `T.ZERO`（空の和は加法の単位元）、それ以外は `xs[0]` から順に左へ畳む（演算順を固定し、ビット一致させる）。
+`clamp[T: AnyNum](x: T, lo: T, hi: T) -> T` は `min(max(x, lo), hi)`、`lerp[T: Float](a: T, b: T, t: T) -> T` は `(T.ONE - t) * a + t * b` である。
 
 ### 13.5 言語全体の変換（最終目標）
 

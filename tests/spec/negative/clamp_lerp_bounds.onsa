@@ -1,0 +1,87 @@
+// onsa.toml
+// [test]
+// spec = ["§13.4", "§6.3", "§4.5", "§3.4", "§18.1"]
+
+// M5-02 U2/t, A-22 (§13.4: "`clamp[T: AnyNum](x: T, lo: T, hi: T) -> T`", "`lerp[T: Float](a: T, b: T, t: T) -> T`"; §4.5: a bound that the type argument does not meet is
+// E0416 at the call; §3.4: a computation of `std.math` has no method form, E0413): the errors at the boundary of `clamp` and `lerp`. `clamp` takes a number (`AnyNum`): not a
+// `Bool`, a `Char`, a tuple or a struct. `lerp` takes a float (`Float`): not an integer (`I32`, `U8`, `I64`), not a `Bool`. The three arguments are one type (E0401), a literal
+// of another kind does not fit an integer (E0401), the number of arguments is the declaration's (E0412), and `t.lerp(a, b)` is no method (E0413). One error per function.
+// (The candidate of the method form is not asked for here: `t.lerp(a, b)` can be read with the receiver as `a` or as `t`; see clamp_method_form.onsa for the `clamp` method.)
+
+use std.math.{clamp, lerp}
+
+pub struct V {
+  x: F32,
+}
+
+pub fn clamp_bool(x: Bool) -> Bool {
+  clamp(x, false, true)                         //~ E0416
+}
+
+pub fn clamp_char(c: Char) -> Char {
+  clamp(c, 'a', 'z')                            //~ E0416
+}
+
+pub fn clamp_tuple(p: (F32, F32), lo: (F32, F32), hi: (F32, F32)) -> (F32, F32) {
+  clamp(p, lo, hi)                              //~ E0416
+}
+
+pub fn clamp_struct(v: V, lo: V, hi: V) -> V {
+  clamp(v, lo, hi)                              //~ E0416
+}
+
+pub fn lerp_i32(a: I32, b: I32, t: I32) -> I32 {
+  lerp(a, b, t)                                 //~ E0416
+}
+
+pub fn lerp_u8(a: U8, b: U8, t: U8) -> U8 {
+  lerp(a, b, t)                                 //~ E0416
+}
+
+pub fn lerp_i64(a: I64, b: I64, t: I64) -> I64 {
+  lerp(a, b, t)                                 //~ E0416
+}
+
+pub fn lerp_bool(a: Bool, b: Bool, t: Bool) -> Bool {
+  lerp(a, b, t)                                 //~ E0416
+}
+
+pub fn clamp_two_floats(x: F32, hi: F64) -> F32 {
+  clamp(x, 0.0, hi)                             //~ E0401
+}
+
+pub fn lerp_two_floats(a: F32, b: F32, t: F64) -> F32 {
+  lerp(a, b, t)                                 //~ E0401
+}
+
+pub fn clamp_float_ends_of_an_integer(n: I32) -> I32 {
+  clamp(n, 0.5, 2.0)                            //~ E0401
+}
+
+pub fn clamp_two_arguments(x: F32) -> F32 {
+  clamp(x, 0.0)                                 //~ E0412
+}
+
+pub fn clamp_four_arguments(x: F32) -> F32 {
+  clamp(x, 0.0, 1.0, 2.0)                       //~ E0412
+}
+
+pub fn lerp_two_arguments(a: F32, b: F32) -> F32 {
+  lerp(a, b)                                    //~ E0412
+}
+
+pub fn lerp_method(t: F32, a: F32, b: F32) -> F32 {
+  t.lerp(a, b)                                  //~ E0413
+}
+
+pub fn lerp_method_f64(t: F64, a: F64, b: F64) -> F64 {
+  a.lerp(b, t)                                  //~ E0413
+}
+
+pub fn fine_int(n: I32, u: U8) -> I32 {
+  clamp(n, 0, 9) + (clamp(u, 1, 3) as I32)
+}
+
+pub fn fine_float(x: F32) -> F32 {
+  lerp(x, 1.0, 0.5) + clamp(x, 0.0, 1.0)
+}

@@ -296,7 +296,7 @@ fn any_array(vs: Vec<Value>) -> Value {
     Value::Array(ArrayData::Any(vs))
 }
 
-/// The zero value of a type (the elements of `Buf.zeroed`, of the node at
+/// The zero value of a type (output storage of `render`, of the node at
 /// `at`; of a tool, none): numbers 0, `false`,
 /// `'\0'`, zeroed aggregates, enums at tag 0 with a zeroed payload, empty
 /// buffers and spans.

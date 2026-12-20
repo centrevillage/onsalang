@@ -5,7 +5,6 @@
 //! expressions, [`call`] the calls.
 
 use onsa_diag::Span;
-use onsa_diag::unsupported::Feature;
 use onsa_sema::body::{BodyInfo, InstId, Outcome, Target, TryArms, Unbound};
 use onsa_sema::def::{DefKind, FnDef as SFnDef};
 use onsa_sema::ty::TyId;
@@ -20,7 +19,7 @@ use super::build::{
     materialize_kept, name_value, payload, stmt, tag_of, u32_lit,
 };
 use super::drops::{Owner, Slot, Waiting};
-use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped, unsupported};
+use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped};
 use crate::effects::{pure, repeatable, takes, writes_none};
 use crate::ir::*;
 use crate::prim::{MathFn, Prim, PrimRow, Scalar, row_self};

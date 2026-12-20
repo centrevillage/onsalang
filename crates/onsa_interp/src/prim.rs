@@ -44,7 +44,7 @@ impl<'m> Interp<'m> {
             }
             return Ok(result);
         }
-        if sequence(prim, 0) || *prim == Prim::BufZeroed {
+        if sequence(prim, 0) || matches!(prim, Prim::BufZeroed | Prim::BufFilled) {
             return self.seq_prim(prim, args, vs, at).map(Primitive::Value);
         }
         self.prim_values(prim, &vs, at.span).map(Primitive::Value).or_else(|s| self.own_panic(at, s))
@@ -133,11 +133,17 @@ impl<'m> Interp<'m> {
                 }
                 Ok(Value::Unit)
             }
+            Prim::BufFilled => {
+                let n = bound(next(), 0);
+                let array = self.repeat(&args[1].expr, n, next())?;
+                self.count_buf(1);
+                Ok(Value::Buf(slot(array)))
+            }
             Prim::BufZeroed => {
                 let n = bound(next(), 0);
                 let elem = match self.kind(ty) {
                     TyKind::Buf(e) => *e,
-                    _ => internal(span, "Buf.zeroed type"),
+                    _ => internal(span, "render buffer type"),
                 };
                 self.array_steps(elem, n, span)?;
                 self.count_buf(1);
@@ -252,9 +258,13 @@ impl<'m> Interp<'m> {
             Prim::Gen(op) => crate::std_fns::generator(*op, vs, span),
             Prim::AssertNear => self.assert_near(prim, vs, span),
             Prim::BytesDefault | Prim::StrLen => self.lacking(prim, span),
-            Prim::Len | Prim::Slice | Prim::Fill | Prim::AddFrom | Prim::CopyFrom | Prim::BufZeroed => {
-                internal(span, format!("the sequence primitive `{}` on values", prim.name()))
-            }
+            Prim::Len
+            | Prim::Slice
+            | Prim::Fill
+            | Prim::AddFrom
+            | Prim::CopyFrom
+            | Prim::BufFilled
+            | Prim::BufZeroed => internal(span, format!("the sequence primitive `{}` on values", prim.name())),
         }
     }
 
@@ -306,6 +316,7 @@ pub(crate) fn supports(p: &Prim) -> bool {
         | Prim::Fill
         | Prim::AddFrom
         | Prim::CopyFrom
+        | Prim::BufFilled
         | Prim::BufZeroed
         | Prim::Check
         | Prim::Gen(_)

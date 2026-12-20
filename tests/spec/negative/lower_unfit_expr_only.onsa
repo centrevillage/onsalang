@@ -23,10 +23,6 @@
 
 pub struct Mm { name: Str, n: U32 }
 
-// Takes a value of any type and does not use it: `Buf::[fn()].zeroed` as a value in the argument is a form
-// this version does not lower (S-1296, one E0200 at the value), and `pick` itself is lowered.
-fn pick[T](h: T, x: U32) -> U32 { x }
-
 pub fn mk() -> Mm {   //~ E0200 @16
   Mm { name: "a", n: 1 }
 }
@@ -57,18 +53,6 @@ pub fn same_type_often() -> U32 {
   let b = "b".len()
   let c = "c".len()
   a + b + c
-}
-
-// The unit stops at the expression type, and the E0200 of an earlier expression of a form this version does not lower
-// (`Buf::[fn()].zeroed` as a value, as the argument of `pick`) is not reported either (§18.1: "その単位の降下の診断は、降下できない型ごとに
-// 一つの E0200 だけ"): only the line with the `Str` has a diagnostic. The form alone, in a unit with no such type, is one E0200 at the value.
-pub fn earlier_form_is_not_reported() -> U32 {
-  let n = pick(Buf::[fn()].zeroed, 1)
-  if n == 1 { "x".len() } else { 0 }   //~ E0200
-}
-
-pub fn form_alone() -> U32 {
-  pick(Buf::[fn()].zeroed, 1)   //~ E0200
 }
 
 // A binding's type wins: only the parameter is reported, not the expression of the body.

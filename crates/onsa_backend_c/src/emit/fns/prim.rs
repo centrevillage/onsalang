@@ -112,9 +112,13 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 Ok("((onsa__unit){0})".into())
             }
             // `crate::prims::check` stops the unit before it is generated.
-            Prim::BufZeroed | Prim::StrLen | Prim::AssertNear | Prim::Check | Prim::Gen(_) | Prim::BytesDefault => {
-                Err(internal(&format!("the primitive `{}` C does not provide", prim.name())))
-            }
+            Prim::BufFilled
+            | Prim::BufZeroed
+            | Prim::StrLen
+            | Prim::AssertNear
+            | Prim::Check
+            | Prim::Gen(_)
+            | Prim::BytesDefault => Err(internal(&format!("the primitive `{}` C does not provide", prim.name()))),
         }
     }
 

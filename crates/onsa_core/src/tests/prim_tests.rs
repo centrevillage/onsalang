@@ -21,10 +21,11 @@ fn type_arguments() -> Vec<Vec<Scalar>> {
     [Vec::new()].into_iter().chain(one.iter().map(|&a| vec![a])).chain(pairs).collect()
 }
 
-/// Every primitive: of every row, and the float `%`, which has none.
+/// Every primitive: of every row, the float `%` and the output storage of `render`.
 pub(super) fn every_prim() -> Vec<Prim> {
     let lists = type_arguments();
     let mut out: Vec<Prim> = FLOATS.map(|k| Prim::Math(MathFn::Fmod, k)).into();
+    out.push(Prim::BufZeroed);
     for p in rows().iter().flat_map(|r| lists.iter().filter_map(|l| r.prim.instantiate(l))) {
         if !out.contains(&p) {
             out.push(p);
@@ -154,13 +155,13 @@ fn every_primitive_has_the_operands_of_its_declaration() {
     assert_eq!(declarations, rows().len(), "a declaration of every row");
     assert!(prims > declarations, "{prims} primitives");
     // The float `%`, which has no declaration, as the operator is lowered;
-    // of the primitives it alone has no row, and it is `rt`.
+    // only it and the output storage of `render` have no row.
     for k in FLOATS {
         assert_eq!(sig(&Prim::Math(MathFn::Fmod, k)).args, vec![(Mode::Borrow, Shape::Float(k)); 2]);
     }
     for p in every_prim() {
         let fmod = matches!(p, Prim::Math(MathFn::Fmod, _));
-        assert_eq!(p.std_name().is_none(), fmod, "`{}`", p.name());
+        assert_eq!(p.std_name().is_none(), fmod || p == Prim::BufZeroed, "`{}`", p.name());
         assert!(!fmod || p.rt());
     }
 }

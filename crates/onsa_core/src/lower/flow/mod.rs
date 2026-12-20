@@ -12,7 +12,7 @@
 //! | `ev_<k>(inout s, [t], <its event>) -> [Option]` | of each source of events of the body (`FlowInfo::events`, §11.11), an input at `event` or a call that gives one: as `tick`, run once for each event, by the caller or after the run of the call that gives it ([`chain`]); the event of the output or none, of those on the way to it (`FlowInfo::gives`) |
 //! | `process(inout s, [p], [input], inout output)` | none of a port of a derived clock; `input` and `output` one `Span` (planar `[Span; N]`) or the `In` and `Out` of more (§11.6); length check, `ctl` once, per sample: the time `t = s._tick` (and `t_hi`), the slower ticks due ([`phases::drive`]), read all inputs, `tick`, the time advanced ([`phases::advance`]), write all outputs |
 //! | `process_inplace(inout s, [p], inout output)` | `process` with the input made of the signals of `output` (they pair up) |
-//! | `render` | `init`, `Buf.zeroed` outputs, one `process`, `Rendered` (interpreter only, D-08) |
+//! | `render` | `init`, output buffers, one `process`, `Rendered` (interpreter only, D-08) |
 //! | `params_default() -> Params` | the `@param` and `@host` defaults, of the C API alone (§11.6, S-625) |
 //!
 //! The functions not of §11.6 are named `<flow>.__<name>` ([`generated_name`]).

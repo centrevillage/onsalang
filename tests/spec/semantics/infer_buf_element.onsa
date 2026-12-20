@@ -5,12 +5,12 @@
 
 // The element type of `Buf.zeroed(n)` is decided by the expected type or by a later statement
 // (spec §4.7), and a Copy element meets the kind constraint of `Buf` (§4.5: "`Buf[T]` と
-// `Span[T]` の要素型は `T: Copy` に限る"): scalars, tuples and arrays of them, a Copy struct, and a
-// type parameter with the bound `T: Copy`. The check waits for the type (§4.7).
+// `Span[T]` の要素型は `T: Copy` に限る"; §5.3: `Buf.zeroed(n)` is `Buf.filled(n, T.default())`, so the element has a `Default` too, S-1296): scalars, tuples and arrays of them, a Copy struct that
+// derives `Default`, and a type parameter with the bounds `T: Copy + Default`. The check waits for the type (§4.7).
 //
 // Written by the implementer of W2-06 from §4.5 and §4.7 (no test ticket had these cases).
 
-pub struct Pair {
+pub struct Pair: Default {
   a: F32,
   b: F32,
 }
@@ -27,7 +27,7 @@ fn count[T: Copy](b: Buf[T]) -> U32 {
   b.len()
 }
 
-fn zeros[T: Copy](n: U32) -> Buf[T] uses {Alloc} {
+fn zeros[T: Copy + Default](n: U32) -> Buf[T] uses {Alloc} {
   let b: Buf[T] = Buf.zeroed(n)
   b
 }
@@ -49,14 +49,14 @@ test "an element by a later index" {
   assert x.0 == 0
 }
 
-test "a Copy struct and an array as the element" {
+test "a Copy struct that derives Default and an array as the element" {
   let p: Buf[Pair] = Buf.zeroed(2)
   let q: Buf[[I32; 3]] = Buf.zeroed(2)
   assert count(p) == 2
   assert count(q) == 2
 }
 
-test "a type parameter with the bound Copy" {
+test "a type parameter with the bounds Copy and Default" {
   let b: Buf[U16] = zeros(5)
   assert count(b) == 5
 }

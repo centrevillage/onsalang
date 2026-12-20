@@ -137,7 +137,7 @@ impl Describe for Point {
 - 演算子の被演算子の型がその演算子の trait を満たさないと E0401。総称の関数での修正候補は、演算子 trait ではなく、その演算子を含む数の trait に境界を絞る形で出す。
   否定は `Num`（`T: AnyNum` は `T: Num` に、`T: Int` は `T: Int + Num` に）、ビット演算・`!`・ラップ・飽和は `Int`（`T: AnyNum` は `T: Int` に、`T: Num` は `T: Num + Int` に）。
   比較と算術の演算子では、`==` `!=` は `PartialEq`、`<` `<=` `>` `>=` は `PartialOrd`、`+ - * / %` は `Num`（数の境界の既定）に絞る。既にある境界が候補の trait に含まれるときは置き換える（`T: PartialOrd` に `+` を使えば `T: Num`）。
-  比較を数の trait に絞らないのは、数でない型も比較を持ち、`clamp` のような関数を誤った境界に導くからである。絞れないとき（`T: Unsigned` の否定、`T: Float` のビット演算）は候補を出さない。符号なし整数の否定の E0401 には、2 の補数の否定の書き方（`0 -% u`、`T.ZERO -% x`）を note で示す。
+  比較を数の trait に絞らないのは、数でない型も比較を持ち、§4.5 の `limit` のような関数を誤った境界に導くからである。絞れないとき（`T: Unsigned` の否定、`T: Float` のビット演算）は候補を出さない。符号なし整数の否定の E0401 には、2 の補数の否定の書き方（`0 -% u`、`T.ZERO -% x`）を note で示す。
   数の trait の境界を満たさない型を渡した E0416 は、その型が満たす数の trait を note で示す（`U32` なら `AnyNum`、`Int`、`Unsigned`）。
 - `Default` は関連関数 `rt fn default() -> Self` を持ち、効果行は空である（手で実装するときも `rt fn default() -> Self` と書く）。具体的な型では `P.default()`、総称の関数では `T.default()`（`T: Default`）と呼ぶ（§6.6 の `T.ZERO` と同じ形）。`rt fn` の中と `const` の初期化式でも呼べる。
 - 組込み型が実装する標準 trait と演算子 trait は、次の表で全てである（閉じた一覧）。`PartialEq` と `PartialOrd` は演算子 trait でもあり、左の欄に書いた。足すときは、必要な実例を添えて議論する（[`decisions/A/`](../decisions/A/README.md)）。`Copy` / `Dup` は種で決まる（§4.6）。

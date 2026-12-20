@@ -1,0 +1,176 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.3", "§4.5", "§4.7", "§12.2", "§6.1", "§6.4"]
+
+// M5-02 U2/t, S-1296 (§5.3: "`Buf` を作る関連関数は `Buf.filled(n, v)`（`n` 個の `v`）と `Buf.zeroed(n)` … で全てである。どちらも `Alloc` を要る"; §4.5: "`Buf[T]` と `Span[T]` の要素型は `T: Copy` に限る"):
+// the values of `Buf.filled(n, v)`: the length `n` (0, 1 and many), every element the value `v` (a number, a `Bool`, a `Char`, an enum, a struct, a tuple, an array, a function value),
+// the elements independent after the call, the element type decided by the expected type, by the value or by a later statement, and the value of a type parameter that is only `Copy`
+// (`filled` takes no `Default`, unlike `zeroed`). A test block has the `Alloc` that the call needs.
+
+pub enum Mode: PartialEq {
+  Off,
+  Low,
+  High,
+}
+
+pub struct Cell: PartialEq {
+  a: U32,
+  b: F32,
+  on: Bool,
+}
+
+fn double(x: U32) -> U32 {
+  x * 2
+}
+
+fn triple(x: U32) -> U32 {
+  x * 3
+}
+
+fn sum(b: Buf[F32]) -> F32 {
+  var s = 0.0
+  for x in b {
+    s = s + x
+  }
+  s
+}
+
+fn count(b: Buf[U8]) -> U32 {
+  var n = 0
+  for x in b {
+    n = n + (x as U32)
+  }
+  n
+}
+
+fn filled_of[T: Copy](n: U32, v: T) -> Buf[T] uses {Alloc} {
+  Buf.filled(n, v)
+}
+
+fn pick(c: Bool) -> Buf[U8] uses {Alloc} {
+  if c { Buf.filled(2, 1) } else { Buf.filled(3, 2) }
+}
+
+test "n copies of a number: the length 0, 1 and many" {
+  let e: Buf[F32] = Buf.filled(0, 1.5)
+  assert e.len() == 0
+  let one: Buf[U8] = Buf.filled(1, 7)
+  assert one.len() == 1
+  assert one[0] == 7
+  let many: Buf[F32] = Buf.filled(4096, 0.25)
+  assert many.len() == 4096
+  assert many[0] == 0.25
+  assert many[4095] == 0.25
+  assert sum(many) == 1024.0
+}
+
+test "the length and the value are expressions, and a length that is 0" {
+  let n: U32 = 3
+  let x: F32 = 2.0
+  let b: Buf[F32] = Buf.filled(n + 1, x * 2.0)
+  assert b.len() == 4
+  assert sum(b) == 16.0
+  let z: U32 = 0
+  let e: Buf[U8] = Buf.filled(z, 9)
+  assert e.len() == 0
+  assert count(e) == 0
+}
+
+test "a Bool and a Char" {
+  let t: Buf[Bool] = Buf.filled(3, true)
+  assert t[0] && t[1] && t[2]
+  let f: Buf[Bool] = Buf.filled(2, false)
+  assert !f[0] && !f[1]
+  let c: Buf[Char] = Buf.filled(2, 'x')
+  assert c.len() == 2
+  assert c[0] == 'x'
+  assert c[1] == 'x'
+}
+
+test "an enum and a struct" {
+  let m: Buf[Mode] = Buf.filled(3, Mode.High)
+  assert m[0] == Mode.High
+  assert m[1] == Mode.High
+  assert m[2] == Mode.High
+  let cell = Cell { a: 7, b: 0.5, on: true }
+  let s: Buf[Cell] = Buf.filled(2, cell)
+  assert s[0] == cell
+  assert s[1] == cell
+  assert s[1].a == 7
+  assert s[0].b == 0.5
+  assert s[1].on
+}
+
+test "a tuple and an array as the element" {
+  let t: Buf[(U8, Bool)] = Buf.filled(2, (4, true))
+  assert t[1].0 == 4
+  assert t[1].1
+  let a: Buf[[U8; 2]] = Buf.filled(3, [1, 2])
+  assert a.len() == 3
+  assert a[2][0] == 1
+  assert a[2][1] == 2
+}
+
+test "a function value as the element" {
+  let fs: Buf[fn(U32) -> U32] = Buf.filled(2, double)
+  assert fs.len() == 2
+  assert fs[0].(5) == 10
+  assert fs[1].(7) == 14
+  var gs: Buf[fn(U32) -> U32] = Buf.filled(3, double)
+  gs[1] = triple
+  assert gs[0].(2) == 4
+  assert gs[1].(2) == 6
+  assert gs[2].(2) == 4
+}
+
+test "the elements are independent after the call" {
+  var b: Buf[U32] = Buf.filled(3, 5)
+  b[1] = 9
+  assert b[0] == 5
+  assert b[1] == 9
+  assert b[2] == 5
+  var v = Cell { a: 7, b: 0.5, on: true }
+  let s: Buf[Cell] = Buf.filled(2, v)
+  v.a = 99
+  assert s[0].a == 7
+  assert s[1].a == 7
+  var w: Buf[Cell] = Buf.filled(2, v)
+  w[0].a = 1
+  assert w[0].a == 1
+  assert w[1].a == 99
+}
+
+test "the element type is decided by the value or by a later statement" {
+  let a = Buf.filled(3, 0.5)
+  assert sum(a) == 1.5
+  let b = Buf.filled(2, Mode.Low)
+  assert b[1] == Mode.Low
+  let c = Buf.filled(4, 2)
+  assert count(c) == 8
+}
+
+test "a type parameter that is only Copy, and a branch" {
+  let x: F32 = 2.5
+  let f = filled_of(3, x)
+  assert sum(f) == 7.5
+  let m = filled_of(2, Mode.Low)
+  assert m[0] == Mode.Low
+  assert m[1] == Mode.Low
+  assert count(pick(true)) == 2
+  assert count(pick(false)) == 6
+}
+
+test "slices and views of the result" {
+  let b: Buf[F32] = Buf.filled(6, 1.5)
+  assert sum_view(b.slice(1, 4)) == 4.5
+  assert b.slice(2, 2).len() == 0
+}
+
+fn sum_view(xs: Span[F32]) -> F32 {
+  var s = 0.0
+  for x in xs {
+    s = s + x
+  }
+  s
+}

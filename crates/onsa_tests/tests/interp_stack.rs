@@ -680,7 +680,7 @@ fn the_zero_of_an_empty_array_of_a_chain_of_ten_thousand_declarations_is_made() 
     assert!(long <= short, "{short} bytes of stack at 1000, {long} at 10000");
 }
 
-/// The stack the interpreter's zero of an element of `Buf.zeroed`
+/// The stack the interpreter's zero of an element of the output storage of `render`
 /// (`value::zero`) uses on a chain of `n` declarations, its value dropped
 /// after it is measured, and the value checked down to the `U32`.
 fn stack_of_the_interpreters_zero_of_a_chain(n: usize) -> usize {
@@ -703,7 +703,7 @@ fn stack_of_the_interpreters_zero_of_a_chain(n: usize) -> usize {
 }
 
 /// R-319: the interpreter's zero of a chain of 10000 declarations (of an
-/// element of `Buf.zeroed`) is made in a loop: it uses no more stack than
+/// element of the output storage of `render`) is made in a loop: it uses no more stack than
 /// of a chain of 1000.
 #[test]
 fn the_interpreters_zero_of_a_chain_of_ten_thousand_declarations_is_made_in_a_loop() {

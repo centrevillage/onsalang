@@ -119,7 +119,7 @@ type Samples = Buf[F32] // 型別名（新しい型を作らない。`onsa inter
 ### 4.5 ジェネリクス
 
 ```onsa
-pub fn clamp[T: PartialOrd](x: T, lo: T, hi: T) -> T {
+pub fn limit[T: PartialOrd](x: T, lo: T, hi: T) -> T {
   if x < lo { lo } else if x > hi { hi } else { x }
 }
 

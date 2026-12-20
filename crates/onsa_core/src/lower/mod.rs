@@ -54,7 +54,7 @@ mod wrap;
 use std::collections::{HashMap, HashSet};
 
 use onsa_diag::unsupported::Feature;
-use onsa_diag::{Diagnostic, Span, Stage};
+use onsa_diag::{Diagnostic, Span};
 use onsa_sema::def::{DefKind, DerivedFn};
 use onsa_sema::ty::{BuiltinTy, ConstArg, Measure, Ty as STy, TyId};
 use onsa_sema::{Analysis, DefId, FlowId, ModId, Package};
@@ -118,12 +118,6 @@ pub(crate) struct Fail {
 }
 
 pub(crate) type R<T> = Result<T, Fail>;
-
-/// An unsupported feature at `span` (E0200), with the details its phrase
-/// takes (`onsa_diag::unsupported`).
-pub(crate) fn unsupported(span: Span, feature: Feature, details: &[&str]) -> Fail {
-    gated(feature.diagnostic(Stage::Build, span, details))
-}
 
 /// The unsupported feature of the E0200 `d`.
 pub(crate) fn gated(d: Diagnostic) -> Fail {

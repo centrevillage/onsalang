@@ -1382,3 +1382,19 @@ fn an_operator_waiting_on_a_variable_is_judged_when_it_becomes_a_literal() {
         assert_eq!(got, [(Code::E0401, at)], "{unify}: {:?}", a.diagnostics);
     }
 }
+
+/// S-1296: a function value is Copy, but has no Default. The bound applies
+/// to the associated function as a value as well as to a call.
+#[test]
+fn buf_zeroed_requires_default_for_calls_and_values() {
+    let held = "pub struct H { n: U32, f: fn(U32) -> U32 }\n";
+    for ty in ["fn(U32) -> U32", "(U32, H)", "[H; 2]"] {
+        for call in ["", "(2)"] {
+            let src = format!("{held}pub fn go() uses {{Alloc}} {{\n  let _ = Buf::[{ty}].zeroed{call}\n}}\n");
+            let a = check(&src);
+            let [d] = &a.diagnostics[..] else { panic!("{src}: {:?}", a.diagnostics) };
+            assert_eq!(d.code, Code::E0416);
+            assert!(d.message.contains("Default"), "{src}: {}", d.message);
+        }
+    }
+}

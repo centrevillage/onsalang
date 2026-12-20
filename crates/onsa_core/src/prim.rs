@@ -63,6 +63,7 @@ pub fn sig(prim: &Prim) -> Sig {
         Prim::Fill => (vec![(Mode::Inout, SpanOf), b(Elem)], Unit),
         Prim::AddFrom => (vec![(Mode::Inout, SpanOfNum), b(SpanOf)], Unit),
         Prim::CopyFrom => (vec![(Mode::Inout, SpanOf), b(SpanOf)], Unit),
+        Prim::BufFilled => (vec![b(Int(IntKind::U32)), b(Elem)], BufOf),
         Prim::BufZeroed => (vec![b(Int(IntKind::U32))], BufOf),
         Prim::StrLen => (vec![b(Any)], Int(IntKind::U32)),
         Prim::AssertNear => (vec![b(Float(FloatKind::F64)); 3], Unit),

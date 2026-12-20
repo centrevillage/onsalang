@@ -295,8 +295,7 @@ fn target_value(lw: &mut Lowerer, def: DefId, gargs: &[GenericArg], ty: CTy, spa
             Ok(Expr::new(ret, at, ExprKind::Build { var, n, body, call: false }))
         });
     }
-    let TyKind::FnPtr(sig) = lw.m.tys.kind(ty) else { return Err(internal(span, "a value of no function type")) };
-    let prim = target_prim(lw, (def, row), gargs, sig.ret, span)?;
+    let prim = row_prim(lw, def, row, gargs, span)?;
     lw.wrapper(Wrapped::Prim(prim.clone(), ty), ty, at, |_, args, ret, _| {
         Ok(Expr::new(ret, at, ExprKind::Prim { prim, args }))
     })
@@ -356,7 +355,7 @@ fn lower_target_call(
     if row == PrimRow::FromFn {
         return lower_from_fn(lw, cx, args, ty, span);
     }
-    let prim = target_prim(lw, (def, row), gargs, ty, span)?;
+    let prim = row_prim(lw, def, row, gargs, span)?;
     let mut cargs = Vec::new();
     if let Some((recv, mode)) = recv {
         cargs.push(Arg { mode, expr: recv });
@@ -364,18 +363,6 @@ fn lower_target_call(
     let params = sig_params(lw, f, gargs, span)?;
     cargs.extend(lower_args(lw, cx, args, &params, &mut w)?);
     Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Prim { prim, args: cargs })))
-}
-
-/// [`row_prim`] at a use whose result is `ret`, of a call and of a value.
-fn target_prim(lw: &mut Lowerer, (def, row): (DefId, PrimRow), gargs: &[GenericArg], ret: CTy, span: Span) -> R<Prim> {
-    let prim = row_prim(lw, def, row, gargs, span)?;
-    // SPEC-GAP(S-1296): the zero of a function value, which a call through it reads.
-    if let (PrimRow::BufZeroed, &TyKind::Buf(elem)) = (row, lw.m.tys.kind(ret))
-        && lw.m.holds_fn(elem)
-    {
-        return Err(unsupported(span, Feature::ZeroedFnValues, &[]));
-    }
-    Ok(prim)
 }
 
 /// The primitive of the row of a `target` declaration at `gargs` (and the

@@ -1,0 +1,156 @@
+// onsa.toml
+// [package]
+// name = "clamp_lerp_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "cl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§13.4", "§3.4", "§14.2"]
+//
+// # M5-02 U2/t, A-22: `clamp` and `lerp` in the generated C (§13.4: "`min(max(x, lo), hi)`", "`(T.ONE - t) * a + t * b`", the operations one by one with no fused multiply-add; `min` / `max` give a NaN when
+// # either is a NaN and put `-0.0` before `0.0`; `to_bits()` gives a NaN as the quiet NaN of §3.4). The values are worked out by hand from those expressions, not from an output; a float is
+// # seen by its bits (the F64 by the high word where the low word is 0, or by the whole U64 where it is under 2^63). The arguments of the first group: a value inside, above, below, a NaN in
+// # each place, the zeros of the ends, and `lo > hi`.
+// [[test.host]]
+// name = "c: clamp of F32 by the bits"
+// target = "host"
+// fn = "clamp_lerp_c.clamp_f32"
+// steps = [
+//   { call = "fn", args = { x = 0.5, lo = 0.0, hi = 1.0 }, status = 0, result = 1056964608 },
+//   { call = "fn", args = { x = 2.0, lo = 0.0, hi = 1.0 }, status = 0, result = 1065353216 },
+//   { call = "fn", args = { x = -2.0, lo = 0.0, hi = 1.0 }, status = 0, result = 0 },
+//   { call = "fn", args = { x = nan, lo = 0.0, hi = 1.0 }, status = 0, result = 2143289344 },
+//   { call = "fn", args = { x = 2.0, lo = nan, hi = 1.0 }, status = 0, result = 2143289344 },
+//   { call = "fn", args = { x = -2.0, lo = 0.0, hi = nan }, status = 0, result = 2143289344 },
+//   { call = "fn", args = { x = -0.0, lo = 0.0, hi = 1.0 }, status = 0, result = 0 },
+//   { call = "fn", args = { x = 0.0, lo = -1.0, hi = -0.0 }, status = 0, result = 2147483648 },
+//   { call = "fn", args = { x = 0.5, lo = 1.0, hi = 0.0 }, status = 0, result = 0 },
+// ]
+//
+// # The F64: the high word of the bits (1.0 is 0x3FF00000, the NaN 0x7FF80000, -0.0 0x80000000).
+// [[test.host]]
+// name = "c: clamp of F64 by the high word of the bits"
+// target = "host"
+// fn = "clamp_lerp_c.clamp_f64_hi"
+// steps = [
+//   { call = "fn", args = { x = 2.0, lo = 0.0, hi = 1.0 }, status = 0, result = 1072693248 },
+//   { call = "fn", args = { x = nan, lo = 0.0, hi = 1.0 }, status = 0, result = 2146959360 },
+//   { call = "fn", args = { x = 0.5, lo = nan, hi = 1.0 }, status = 0, result = 2146959360 },
+//   { call = "fn", args = { x = -0.0, lo = 0.0, hi = 1.0 }, status = 0, result = 0 },
+//   { call = "fn", args = { x = 0.0, lo = -1.0, hi = -0.0 }, status = 0, result = 2147483648 },
+// ]
+//
+// [[test.host]]
+// name = "c: clamp of I32"
+// target = "host"
+// fn = "clamp_lerp_c.clamp_i32"
+// steps = [
+//   { call = "fn", args = { x = 5, lo = 0, hi = 10 }, status = 0, result = 5 },
+//   { call = "fn", args = { x = -3, lo = 0, hi = 10 }, status = 0, result = 0 },
+//   { call = "fn", args = { x = 15, lo = 0, hi = 10 }, status = 0, result = 10 },
+//   { call = "fn", args = { x = 5, lo = 3, hi = 1 }, status = 0, result = 1 },
+//   { call = "fn", args = { x = -2147483648, lo = -2147483648, hi = 2147483647 }, status = 0, result = -2147483648 },
+//   { call = "fn", args = { x = 2147483647, lo = -2147483648, hi = 0 }, status = 0, result = 0 },
+// ]
+//
+// # lerp of F32: 0x40000000 is 2.0, 0x40400000 is 3.0, 0x40C00000 is 6.0; the ends -MAX and MAX (b - a overflows) are 0xFF7FFFFF and 0x7F7FFFFF and the middle is +0.0; the rounded value of
+// # lerp(0.7f, 0.1f, 0.25) is 0x3F0CCCCC (the arguments are the F32 values 0.7 and 0.1 written out, as the harness takes only exact values) (the test lerp_values.onsa has the working); 0 * infinity is a NaN.
+// [[test.host]]
+// name = "c: lerp of F32 by the bits"
+// target = "host"
+// fn = "clamp_lerp_c.lerp_f32"
+// steps = [
+//   { call = "fn", args = { a = 2.0, b = 6.0, t = 0.0 }, status = 0, result = 1073741824 },
+//   { call = "fn", args = { a = 2.0, b = 6.0, t = 1.0 }, status = 0, result = 1086324736 },
+//   { call = "fn", args = { a = 2.0, b = 6.0, t = 0.25 }, status = 0, result = 1077936128 },
+//   { call = "fn", args = { a = -3.4028234663852886e38, b = 3.4028234663852886e38, t = 0.0 }, status = 0, result = 4286578687 },
+//   { call = "fn", args = { a = -3.4028234663852886e38, b = 3.4028234663852886e38, t = 1.0 }, status = 0, result = 2139095039 },
+//   { call = "fn", args = { a = -3.4028234663852886e38, b = 3.4028234663852886e38, t = 0.5 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 0.699999988079071, b = 0.10000000149011612, t = 0.25 }, status = 0, result = 1057803468 },
+//   { call = "fn", args = { a = 0.0, b = inf, t = 0.0 }, status = 0, result = 2143289344 },
+// ]
+//
+// # lerp of F64 by the whole bits: 0.7 is 0x3FE6666666666666, 0.1 is 0x3FB999999999999A, lerp(0.7, 0.1, 0.3) rounds to 4602858963157741731 (a + (b - a) * t would give the next double).
+// [[test.host]]
+// name = "c: lerp of F64 by the bits"
+// target = "host"
+// fn = "clamp_lerp_c.lerp_f64"
+// steps = [
+//   { call = "fn", args = { a = 0.7, b = 0.1, t = 0.0 }, status = 0, result = 4604480259023595110 },
+//   { call = "fn", args = { a = 0.7, b = 0.1, t = 1.0 }, status = 0, result = 4591870180066957722 },
+//   { call = "fn", args = { a = 0.7, b = 0.1, t = 0.3 }, status = 0, result = 4602858963157741731 },
+//   { call = "fn", args = { a = 0.0, b = inf, t = 0.0 }, status = 0, result = 9221120237041090560 },
+// ]
+//
+// # The flows: `clamp` of a scaled sample (2 * [0.125, 0.25, 0.5, -1.0] is [0.25, 0.5, 1.0, -2.0], clamped to [-1, 1]), and `lerp` of the previous output towards the input, which starts at 0
+// # (0.5, 0.75, 0.875, 0.9375 for an input of ones).
+// [[test.host]]
+// name = "c: a flow with clamp"
+// target = "host"
+// flow = "clamp_lerp_c.soft_clip"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = { drive = 2.0 }, frames = 4, input = [0.125, 0.25, 0.5, -1.0], status = 0, output = [0.25, 0.5, 1.0, -1.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: a flow with lerp of its previous output"
+// target = "host"
+// flow = "clamp_lerp_c.smooth"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [1.0, 1.0, 1.0, 1.0], status = 0, output = [0.5, 0.75, 0.875, 0.9375] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, input = [1.0, 1.0], status = 0, output = [0.5, 0.75] },
+// ]
+
+use std.math.{clamp, lerp}
+
+@export
+pub fn clamp_f32(x: F32, lo: F32, hi: F32) -> U32 {
+  clamp(x, lo, hi).to_bits()
+}
+
+@export
+pub fn clamp_f64_hi(x: F64, lo: F64, hi: F64) -> U64 {
+  clamp(x, lo, hi).to_bits() >> 32
+}
+
+@export
+pub fn clamp_i32(x: I32, lo: I32, hi: I32) -> I32 {
+  clamp(x, lo, hi)
+}
+
+@export
+pub fn lerp_f32(a: F32, b: F32, t: F32) -> U32 {
+  lerp(a, b, t).to_bits()
+}
+
+@export
+pub fn lerp_f64(a: F64, b: F64, t: F64) -> U64 {
+  lerp(a, b, t).to_bits()
+}
+
+@export
+pub flow soft_clip(
+  x: F32 at sample,
+  @param(min: 0.0, max: 8.0, default: 1.0)
+  drive: F32 at block,
+) -> F32 at sample {
+  clamp(x * drive, -1.0, 1.0)
+}
+
+@export
+pub flow smooth(x: F32 at sample) -> F32 at sample {
+  let y = lerp(prev~(^y), x, 0.5)
+  y
+}

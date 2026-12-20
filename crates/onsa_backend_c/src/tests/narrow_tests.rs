@@ -138,6 +138,7 @@ fn shape(p: &Prim) -> Option<(Vec<CTy>, IntKind, bool)> {
         Prim::Fill
         | Prim::AddFrom
         | Prim::CopyFrom
+        | Prim::BufFilled
         | Prim::BufZeroed
         | Prim::AssertNear
         | Prim::Check

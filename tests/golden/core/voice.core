@@ -427,7 +427,7 @@ rt fn __eq.N19_std.core.Option__U8(a: std.core.Option__U8, b: std.core.Option__U
   }
 }
 fn std.dsp.test.impulse(n: U32) -> Buf[F32] {
-  let b: Buf[F32] = buf.zeroed(n)
+  let b: Buf[F32] = std.core.seq.Buf[T].zeroed__F32(n)
   if (n > 0:U32) {
     b[0:U32] = 1.0:F32
   }
@@ -435,4 +435,7 @@ fn std.dsp.test.impulse(n: U32) -> Buf[F32] {
 }
 fn __drop.N24_voice.resonator.Rendered(move x: voice.resonator.Rendered) -> () {
   drop x.0
+}
+fn std.core.seq.Buf[T].zeroed__F32(n: U32) -> Buf[F32] {
+  buf.filled(n, 0.0:F32)
 }

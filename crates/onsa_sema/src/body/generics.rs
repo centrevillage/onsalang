@@ -125,14 +125,15 @@ impl<'a> Checker<'a> {
             let rule = if k < impl_count { way.clone() } else { own.clone().filter(|_| listed) };
             self.defer(span, arg, DeferredKind::Origin { what: what.clone(), rule });
             let Some(wants) = requirements(g, of_seq) else { continue };
-            let required = || match (&element, k < impl_count) {
-                (Some(e), true) => e.clone(),
+            let required = |bound| match (&element, k < impl_count) {
+                (Some(e @ Required::SeqElement { .. }), true) => e.clone(),
+                (Some(e @ Required::BufElement(_)), true) if bound == Bound::Copy => e.clone(),
                 _ => Required::Param { param: g.name.clone(), owner: owner.clone(), std },
             };
             for q in wants {
                 let kind = match q {
                     Requirement::Escape { rule, lifted } => DeferredKind::Escape { what: what.clone(), rule, lifted },
-                    Requirement::Bound(bound) => DeferredKind::Require { bound, what: required() },
+                    Requirement::Bound(bound) => DeferredKind::Require { bound, what: required(bound) },
                 };
                 self.defer(span, arg, kind);
             }

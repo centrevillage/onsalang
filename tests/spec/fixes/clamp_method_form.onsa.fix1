@@ -1,0 +1,49 @@
+// onsa.toml
+// [test]
+// spec = ["§3.4", "§13.4", "§6.2", "§18.1"]
+// fixes = 1
+
+// M5-02 U2/t, A-22 (§3.4: "それ以外の計算（`abs`、`min`、`max`、`sqrt`、`floor`、`is_nan` など）は `std.math` の関数で書き、メソッドの形は無い（E0413。修正候補は関数の形）"; §13.4: `clamp` is a
+// function of `std.math`): `x.clamp(lo, hi)` has no method (E0413) and the one candidate is the function form `clamp(x, lo, hi)` (the receiver is the first argument, the
+// reading is one). The module has the `use` of the name, so the candidate adds nothing but the call. A receiver of each number type. One error per function. (The
+// negative/scalar_method_missing.onsa had `x.clamp(0.0, 1.0)` with no candidate before `clamp` joined `std.math`.) The receiver can be a field, a chain's head or a type parameter with the bound
+// `AnyNum`. The last function has the call of the function and is fine.
+
+use std.math.{clamp}
+
+pub fn float_method(x: F32) -> F32 {
+  clamp(x, 0.0, 1.0)                                 //~ E0413
+}
+
+pub fn integer_method(n: I32) -> I32 {
+  clamp(n, 0, 9)                                     //~ E0413
+}
+
+pub fn double_method(y: F64, lo: F64, hi: F64) -> F64 {
+  clamp(y, lo, hi)                                   //~ E0413
+}
+
+pub fn unsigned_method(u: U8) -> U8 {
+  clamp(u, 1, 3)                                     //~ E0413
+}
+
+pub struct Range {
+  lo: F32,
+  hi: F32,
+}
+
+pub fn field_receiver(r: Range) -> F32 {
+  clamp(r.lo, 0.0, 1.0)                              //~ E0413
+}
+
+pub fn before_a_method(x: F32) -> U32 {
+  clamp(x, 0.0, 1.0).to_bits()                       //~ E0413
+}
+
+pub fn parameter_receiver[T: AnyNum](x: T, lo: T, hi: T) -> T {
+  clamp(x, lo, hi)                                   //~ E0413
+}
+
+pub fn function_form(x: F32) -> F32 {
+  clamp(x, 0.0, 1.0)
+}

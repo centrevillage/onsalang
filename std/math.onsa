@@ -1,7 +1,7 @@
-//! Mathematical functions (spec §13.4, D-07, S-09). All but `sum` are
+//! Mathematical functions (spec §13.4, D-07, S-09). All but `sum`, `clamp` and `lerp` are
 //! `target` declarations: each backend (interpreter, C, WASM, JS) provides
 //! them for the builtin types, and `abs`, `min` and `max` have an `else` body
-//! for the other numeric types (§15.2, S-669). `sum` is written in Onsa.
+//! for the other numeric types (§15.2, S-669).
 //! The IEEE-exact set (`sqrt`, `floor`, `ceil`, `trunc`, `round`, `abs`,
 //! `min`, `max`, `is_nan`, `is_finite`) is bit-exact on every target; the
 //! transcendental set matches within the precision target (2 ULP). The
@@ -43,6 +43,17 @@ pub target rt fn max[T: AnyNum](x: T, y: T) -> T else {
 
 pub target rt fn is_nan[T: Float](x: T) -> Bool
 pub target rt fn is_finite[T: Float](x: T) -> Bool
+
+/// Clamp `x` to the interval from `lo` to `hi`.
+/// A NaN `x` gives NaN, otherwise `lo > hi` gives `hi`.
+pub rt fn clamp[T: AnyNum](x: T, lo: T, hi: T) -> T {
+  min(max(x, lo), hi)
+}
+
+/// Linear interpolation from `a` to `b` at `t`.
+pub rt fn lerp[T: Float](a: T, b: T, t: T) -> T {
+  (T.ONE - t) * a + t * b
+}
 
 /// Sum of a fixed-length array: `T.ZERO` for `N = 0` (the empty sum is the
 /// additive identity), otherwise folded from `xs[0]` left to right so that the

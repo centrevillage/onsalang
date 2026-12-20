@@ -1,0 +1,156 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§5.3", "§6.3", "§6.4", "§4.5", "§4.7", "§12.2"]
+
+// M5-02 U2/t, S-1296 (§5.3: "`Buf.zeroed(n)` は `Buf.filled(n, T.default())` と同じ。要素が `Default` を満たさなければ呼び出しの位置の E0416"; §6.3: "`Default` は関連関数 `rt fn default() -> Self` を持ち"; §6.4:
+// "struct の `Default` は、各フィールドの既定値を並べたものである（宣言に既定値を書いたフィールドはその値で、型の `Default` を要らない）"): the elements of `Buf.zeroed(n)` are `T.default()`,
+// not "all bits zero". A struct whose `Default` is written by hand with a value that is not 0, a derived `Default` with a field default of 9, an enum whose default is not its first enumerator,
+// a struct made of those, and the scalars, `Bool`, tuples and arrays (their `Default` is the zero). The element type is decided by the expected type, a type argument, an alias, a type
+// parameter with the bounds `Copy + Default` and a later statement. The same elements as `Buf.filled(n, T.default())`. (The types without a `Default` are the E0416 of
+// negative/buf_default_bounds.onsa.)
+
+pub struct Gain: PartialEq {
+  level: F32,
+  steps: U32,
+}
+
+impl Default for Gain {
+  rt fn default() -> Gain {
+    Gain { level: 1.0, steps: 3 }
+  }
+}
+
+pub struct Pt: PartialEq + Default {
+  x: F32,
+  y: U8 = 9,
+}
+
+pub enum Mode: PartialEq {
+  Off,
+  Low,
+  High,
+}
+
+impl Default for Mode {
+  rt fn default() -> Mode {
+    Mode.High
+  }
+}
+
+pub struct Both: PartialEq + Default {
+  g: Gain,
+  m: Mode,
+}
+
+type Gains = Buf[Gain]
+
+fn blank_modes() -> Buf[Mode] uses {Alloc} {
+  Buf.zeroed(2)
+}
+
+fn blank_of[T: Copy + Default](n: U32) -> Buf[T] uses {Alloc} {
+  Buf.zeroed(n)
+}
+
+fn first_is_default[T: Copy + Default + PartialEq](n: U32) -> Bool uses {Alloc} {
+  let b: Buf[T] = Buf.zeroed(n)
+  b[0] == T.default()
+}
+
+test "the scalars, Bool, tuples and arrays are the zero of their type" {
+  let f: Buf[F32] = Buf.zeroed(3)
+  assert f.len() == 3
+  assert f[2].to_bits() == 0
+  let i: Buf[I32] = Buf.zeroed(2)
+  assert i[1] == 0
+  let u: Buf[U8] = Buf.zeroed(2)
+  assert u[0] == 0
+  let b: Buf[Bool] = Buf.zeroed(2)
+  assert !b[0] && !b[1]
+  let t: Buf[(U8, F32)] = Buf.zeroed(2)
+  assert t[1].0 == 0
+  assert t[1].1 == 0.0
+  let a: Buf[[U16; 3]] = Buf.zeroed(2)
+  assert a[1] == [0, 0, 0]
+}
+
+test "a struct with a Default written by hand is its default, not zero" {
+  let b: Buf[Gain] = Buf.zeroed(3)
+  let want = Gain { level: 1.0, steps: 3 }
+  assert b.len() == 3
+  assert b[0] == want
+  assert b[1] == want
+  assert b[2] == want
+  assert b[2].steps == 3
+}
+
+test "a derived Default has the field default, and the zero of the other fields" {
+  let b: Buf[Pt] = Buf.zeroed(2)
+  assert b[0].y == 9
+  assert b[1].y == 9
+  assert b[1].x == 0.0
+  let want = Pt.default()
+  assert b[0] == want
+}
+
+test "an enum is its default, not its first enumerator" {
+  let b: Buf[Mode] = Buf.zeroed(3)
+  assert b[0] == Mode.High
+  assert b[1] == Mode.High
+  assert b[2] == Mode.High
+  assert b[0] != Mode.Off
+}
+
+test "a struct of types that have a Default made by hand" {
+  let b: Buf[Both] = Buf.zeroed(2)
+  let want = Both { g: Gain { level: 1.0, steps: 3 }, m: Mode.High }
+  assert b[0] == want
+  assert b[1] == want
+}
+
+test "the same elements as filled with T.default()" {
+  let z: Buf[Gain] = Buf.zeroed(3)
+  let f: Buf[Gain] = Buf.filled(3, Gain.default())
+  for i in 0 ..< 3 {
+    assert z[i] == f[i]
+  }
+  let zm: Buf[Mode] = Buf.zeroed(2)
+  let fm: Buf[Mode] = Buf.filled(2, Mode.default())
+  assert zm[0] == fm[0]
+  assert zm[1] == fm[1]
+}
+
+test "a length of 0 and the elements are independent after the call" {
+  let e: Buf[Gain] = Buf.zeroed(0)
+  assert e.len() == 0
+  var b: Buf[Gain] = Buf.zeroed(2)
+  b[0].level = 2.0
+  assert b[0].level == 2.0
+  assert b[0].steps == 3
+  assert b[1].level == 1.0
+}
+
+test "the element type by a type argument, an alias, the return type and a later statement" {
+  let a = Buf::[Gain].zeroed(2)
+  assert a[1].level == 1.0
+  let g = Gains.zeroed(2)
+  assert g[0].steps == 3
+  let m = blank_modes()
+  assert m[1] == Mode.High
+  let later = Buf.zeroed(2)
+  let x: Gain = later[1]
+  assert x.level == 1.0
+}
+
+test "a type parameter with the bounds Copy and Default" {
+  let m: Buf[Mode] = blank_of::[Mode](2)
+  assert m[1] == Mode.High
+  let g = blank_of::[Gain](2)
+  assert g[0].level == 1.0
+  let f = blank_of::[F32](2)
+  assert f[0] == 0.0
+  assert first_is_default::[Gain](1)
+  assert first_is_default::[Mode](2)
+  assert first_is_default::[U8](3)
+}

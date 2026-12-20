@@ -17,7 +17,13 @@ use crate::unsupported;
 /// is generated ([`check`]).
 pub(crate) fn supports(p: &Prim) -> bool {
     match p {
-        Prim::BufZeroed | Prim::StrLen | Prim::AssertNear | Prim::Check | Prim::Gen(_) | Prim::BytesDefault => false,
+        Prim::BufFilled
+        | Prim::BufZeroed
+        | Prim::StrLen
+        | Prim::AssertNear
+        | Prim::Check
+        | Prim::Gen(_)
+        | Prim::BytesDefault => false,
         Prim::Math(..)
         | Prim::IntAbs(_)
         | Prim::IntMin(_)
@@ -41,13 +47,13 @@ pub(crate) fn supports(p: &Prim) -> bool {
     }
 }
 
-/// The E0200 of `prim`: `Buf` for `Buf.zeroed`, else the `std` declaration.
-fn lacking(prim: &Prim, span: Span) -> Diagnostic {
-    if *prim == Prim::BufZeroed {
-        return unsupported(span, Feature::Buf, &[]);
+/// The E0200 of `prim`: `Buf` for buffer allocation, else the `std` declaration.
+fn lacking(prim: &Prim, span: Span, ty: CTy) -> (Option<CTy>, Diagnostic) {
+    if matches!(prim, Prim::BufFilled | Prim::BufZeroed) {
+        return (Some(ty), unsupported(span, Feature::Buf, &[]));
     }
     match prim.std_name() {
-        Some(name) => unsupported(span, Feature::StdFn, &[&name]),
+        Some(name) => (None, unsupported(span, Feature::StdFn, &[&name])),
         None => internal::bug(Some(span), format!("the C backend lacks `{}`", prim.name())),
     }
 }
@@ -181,7 +187,7 @@ pub(crate) fn check(m: &Module, roots: &[FnId], supports: fn(&Prim) -> bool, mis
         }
         for ((prim, at), &ty) in prims.iter().zip(&sites.results) {
             if !supports(prim) {
-                u.uses.push(((*prim == Prim::BufZeroed).then_some(ty), lacking(prim, *at)));
+                u.uses.push(lacking(prim, *at, ty));
             }
         }
         // An overwrite and the final scope exit can drop the same binding.

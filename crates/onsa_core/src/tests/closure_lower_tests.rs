@@ -154,12 +154,10 @@ fn an_initializer_trial_counts_each_instance_and_literal_once() {
     let m = super::core_opts(src, crate::LowerOptions { instance_limit: 1, ..Default::default() });
     assert_eq!(made(&m), ["t.K.__init.__fn_0", "t.K.__init.__fn_1"]);
     assert_eq!(m.fns.len(), 4);
-    let src = "fn pick(h: fn(U32) -> Buf[fn()] uses {Alloc}) -> U32 { 1 }\n\
-        const K: U32 = (fn() -> U32 { pick(Buf::[fn()].zeroed) }).() + pick(Buf::[fn()].zeroed)\n";
+    let src = "const K: U32 = (fn() -> U32 { \"a\".len() }).() + \"b\".len()\n";
     let ds = core_err(src);
-    assert_eq!(ds.len(), 2, "{ds:?}");
-    assert_ne!(ds[0].span, ds[1].span);
-    assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0200 && d.message.contains("`Buf.zeroed`")));
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].code, onsa_diag::Code::E0200);
 }
 
 #[test]
@@ -291,24 +289,17 @@ fn the_owned_operands_of_a_value_call_at_an_exit_lower_in_an_anonymous_function(
     }
 }
 
-/// S-67: the attempts of the function a literal is in make its function
-/// once (the table of them), whose E0200s are reported once. A literal is
-/// of the unit of the declaration it is in (§18.1): a type that stops that
-/// unit (a `Str` of an expression), in its body or in the literal's, stops
-/// it with that one E0200, the forms of the others not reported.
+/// A literal belongs to the enclosing unit (§18.1). A type that stops
+/// the unit, in its body or in the literal's, is reported once.
 #[test]
-fn a_literal_is_made_once_over_the_attempts_and_not_lowered_in_a_stopped_unit() {
-    let inner = "ap(fn(v: U32) -> U32 {\n    let _ = Buf::[fn()].zeroed\n    v\n  }, 1)";
-    let src = format!("{TAKES}pub fn h() -> U32 {{\n  let a = {inner}\n  let _ = Buf::[fn()].zeroed\n  a\n}}\n");
-    let diags = core_err(&src);
-    assert_eq!(diags.len(), 2, "{diags:?}");
+fn a_literal_is_not_lowered_in_a_stopped_unit() {
+    let inner = "ap(fn(v: U32) -> U32 { v + \"x\".len() }, 1)";
     let src = format!("{TAKES}pub fn h() -> U32 {{\n  let a = {inner}\n  a + \"abc\".len()\n}}\n");
     let diags = core_err(&src);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(diags[0].message.contains("Shared type `Str`"), "{diags:?}");
-    let src = format!(
-        "{TAKES}pub fn h() -> U32 {{\n  let _ = Buf::[fn()].zeroed\n  ap(fn(v: U32) -> U32 {{ v + \"abc\".len() }}, 1)\n}}\n"
-    );
+    let src =
+        format!("{TAKES}pub fn h() -> U32 {{\n  let _ = 0\n  ap(fn(v: U32) -> U32 {{ v + \"abc\".len() }}, 1)\n}}\n");
     let diags = core_err(&src);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(src[diags[0].span.start as usize..].starts_with("\"abc\""), "{diags:?}");
