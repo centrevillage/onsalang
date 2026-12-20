@@ -26,10 +26,11 @@ fn abi_version_matches_runtime_header() {
 /// The wrappers are emitted in the same order as their declarations.
 pub(crate) fn package_header(
     cx: &mut Cx,
+    prefix: &str,
     unit: &mut crate::CUnit,
     diags: &mut Vec<onsa_diag::Diagnostic>,
 ) -> Vec<String> {
-    let header = format!("{}.h", crate::CUnit::stem(cx.opts.prefix(), &cx.opts.package));
+    let header = format!("{}.h", crate::CUnit::stem(prefix, &cx.opts.package));
     let mut h = format!(
         "#pragma once\n#include \"{}\"\n#if ONSA_ABI_VERSION != {ABI_VERSION}\n\
          #error \"{header} needs ONSA_ABI_VERSION {ABI_VERSION}\"\n#endif\n\
@@ -193,6 +194,21 @@ struct ProcessIo {
     groups: Vec<IoGroup>,
 }
 
+fn io_qualifier(output: bool) -> &'static str {
+    if output { "" } else { "const " }
+}
+
+fn io_typedef(h: &mut String, shape: &IoShape) {
+    let IoShape::Struct { c_type, fields } = shape else { return };
+    let _ = write!(h, "typedef struct {c_type} {{");
+    for field in fields {
+        let qualifier = io_qualifier(field.output);
+        let array = field.planar.map_or(String::new(), |n| format!("[{n}]"));
+        let _ = write!(h, " {qualifier}{}* {}{array};", field.c_type, field.c_name);
+    }
+    let _ = writeln!(h, " }} {c_type};");
+}
+
 /// The `sample` arguments of `<p>_process` (§14.2): writes the public `<p>_in` / `<p>_out`
 /// to the header when the plan's `of` asks for one, and returns the declarations, the
 /// reads of the wrapper and the record for the callers. The user's names are only
@@ -204,18 +220,7 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
     }
     if !e.events.is_empty() {
         let ty = e.name(Event);
-        // SPEC-GAP(S-1410): pos, input, then v with only the non-unit fields.
-        let _ = write!(h, "typedef struct {ty} {{ uint32_t pos; uint32_t input;");
-        let mut fields = String::new();
-        for (n, t) in &e.events {
-            if *t != onsa_core::Types::UNIT {
-                let _ = write!(fields, " {} {n};", cx.names.name(*t));
-            }
-        }
-        if !fields.is_empty() {
-            let _ = write!(h, " union {{{fields} }} v;");
-        }
-        let _ = writeln!(h, " }} {ty};");
+        cx.event_typedef(h, ty, &e.events, None);
         let _ = writeln!(
             h,
             "/* Host: nondecreasing pos < frames, input < {}. NULL if empty is OK. */",
@@ -224,21 +229,17 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
         let _ = write!(decls, "const {ty}* events, uint32_t events_len, ");
     }
     let mut group = |arg: &ProcessArg, output: bool| {
-        let (name, row, qualifier) = if output { ("output", Out, "") } else { ("input", In, "const ") };
+        let (name, row) = if output { ("output", Out) } else { ("input", In) };
         let start = params.len();
         let ty = arg.of.map(|_| e.name(row));
-        if let Some(ty) = ty {
-            let _ = write!(h, "typedef struct {ty} {{");
-        }
         let mut fields = Vec::new();
         for signal in &arg.signals {
             let elem = scalar_c(cx, signal.elem, e.at, &signal.name);
             let (c_name, path) = if ty.is_some() {
                 let field = &signal.name;
-                let array = signal.channels.map_or(String::new(), |n| format!("[{n}]"));
-                let _ = write!(h, " {qualifier}{elem}* {field}{array};");
                 (field.clone(), format!("{name}->{field}"))
             } else {
+                let qualifier = io_qualifier(output);
                 let star = if signal.channels.is_some() { "* const*" } else { "*" };
                 let _ = write!(decls, "{qualifier}{elem}{star} {name}, ");
                 (name.into(), name.into())
@@ -248,7 +249,6 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
         }
         groups.push(IoGroup { signals: start..params.len(), of: arg.of, by_ptr: arg.by_ptr });
         if let Some(ty) = ty {
-            let _ = writeln!(h, " }} {ty};");
             // SPEC-GAP(S-1393): the wrapper only reads the struct, including for output.
             let _ = write!(decls, "const {ty}* {name}, ");
             IoShape::Struct { c_type: ty.into(), fields }
@@ -260,11 +260,14 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
         input: e.input.as_ref().map(|arg| group(arg, false)),
         output: e.output.as_ref().map(|arg| group(arg, true)),
     };
+    for shape in api.input.iter().chain(&api.output) {
+        io_typedef(h, shape);
+    }
     if let Some(o) = e.event_out {
         let (item, list) = (e.name(OutEvent), e.name(EventsOut));
-        let _ = write!(h, "typedef struct {item} {{ uint32_t pos;");
-        if o.value != onsa_core::Types::UNIT {
-            let _ = write!(h, " {} value;", cx.names.name(o.value));
+        let _ = write!(h, "typedef struct {item} {{");
+        for (name, ty) in cx.fields(o.element) {
+            let _ = write!(h, " {} {name};", cx.names.name(*ty));
         }
         let _ = writeln!(h, " }} {item};");
         let _ = writeln!(h, "typedef struct {list} {{ {item}* data; uint32_t cap; uint32_t len; }} {list};");
@@ -308,6 +311,12 @@ fn zero_outputs(cx: &mut Cx, io: &ProcessIo) -> String {
 const FP_ENTER: &str = "  onsa__fpenv onsa__fp;\n  onsa__fp_enter(&onsa__fp);\n";
 const FP_LEAVE: &str = "onsa__fp_leave(&onsa__fp);";
 
+// S-26: the wrapper owns its jmp_buf. Restore the previous target on both exits
+// so a nested host call or interrupt leaves the outer wrapper's target intact.
+const JMP_SAVE: &str = "  jmp_buf onsa__jb;\n  jmp_buf* volatile onsa__prev = onsa__current_jmp;\n";
+const JMP_SET: &str = "  onsa__current_jmp = &onsa__jb;\n";
+const JMP_RESTORE: &str = "onsa__current_jmp = onsa__prev;";
+
 /// §13.4: bracket every public state access, including early returns.
 /// A failed init clears the bulk pointer in the state, so pass bulk separately.
 fn fence(bulk: bool) -> &'static str {
@@ -322,10 +331,8 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     let params_ty = e.name(Params);
     let init = e.name(Init);
     let reset = e.name(Reset);
-    let process_name = e.name(Process);
     let state = cx.names.def(fns.state);
     let bulk = e.bulk.map(|(id, _)| id);
-    let poisoned = cx.names.member(fns.state, e.marks.poisoned).to_owned();
     let initialized = cx.names.member(fns.state, e.marks.initialized).to_owned();
     let mut s = String::new();
     let _ = writeln!(s, "/* ---- export: {} ---- */", meta.name);
@@ -345,14 +352,11 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     s.push_str(FP_ENTER);
     if cx.plan.panic == PanicMode::Poison {
         // The state is being built, so the wrapper's own jmp_buf catches the panic (T4-4).
-        // The previous slot is restored on every exit so that a wrapper entered from an
-        // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
-        let _ = writeln!(s, "  jmp_buf onsa__jb;");
-        let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
+        s.push_str(JMP_SAVE);
         // S-27: a panic inside `init` leaves the instance uninitialized: the state, both
         // regions of it, is zeroed (§14.2), `_initialized` stays false, 1 is returned.
         let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
-        let _ = writeln!(s, "    onsa__current_jmp = onsa__prev;");
+        let _ = writeln!(s, "    {JMP_RESTORE}");
         let _ = writeln!(s, "    {FP_LEAVE}");
         let _ = writeln!(s, "    memset(s, 0, sizeof(*s));");
         if let Some(b) = bulk {
@@ -361,11 +365,11 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "    {init_fence}");
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
-        let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
+        s.push_str(JMP_SET);
     }
     let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.after_setjmp(fns.init));
     if cx.plan.panic == PanicMode::Poison {
-        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
+        let _ = writeln!(s, "  {JMP_RESTORE}");
     }
     // §11.6: only the successful C init, still in the body's FP environment.
     if let Some(l) = &e.latency {
@@ -406,64 +410,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "void {params_default}({params_ty}* p) {{ {}(p); }}\n", cx.fn_name(pd));
     }
 
-    // process
-    let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
-    let _ = writeln!(s, "  {state_fence}");
-    // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
-    let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
-    let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
-    let _ = writeln!(s, "{zero}    {state_fence}\n    return 1;\n  }}");
-    let mut args = vec!["s".to_string()];
-    if fns.params.is_some() {
-        // SPEC-GAP(S-1393): pass the host's params directly. Bounds are metadata (§11.7).
-        args.push("params".to_string());
-    }
-    s.push_str(FP_ENTER);
-    if cx.plan.panic == PanicMode::Poison {
-        // T4-4 (spec §9.2): a panic inside `process` lands here; the outputs
-        // are zeroed and the instance is poisoned until `reset`. The jmp_buf
-        // is the wrapper's own (S-26): the state layout stays host-independent.
-        // The previous slot is restored on every exit so that a wrapper entered from an
-        // interrupt (or a nested host call) does not clear the outer wrapper's target (S-26).
-        let _ = writeln!(s, "  jmp_buf onsa__jb;");
-        let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
-        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
-        let _ = writeln!(s, "    onsa__current_jmp = onsa__prev;");
-        let _ = writeln!(s, "    {FP_LEAVE}");
-        s.push_str(&zero);
-        let _ = writeln!(s, "    s->{poisoned} = true;");
-        let _ = writeln!(s, "    {state_fence}");
-        let _ = writeln!(s, "    return 1;");
-        let _ = writeln!(s, "  }}");
-        let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
-    }
-    if let Some(tag) = e.event_ty.map(|(ty, _)| cx.names.tag(ty)) {
-        args.push(format!("onsa__span_{tag}_of(({}*)events, events_len)", e.name(Event)));
-    }
-    args.extend(process_args(cx, io, &mut s));
-    let store = if let Some(o) = e.event_out {
-        if e.input.is_none() {
-            args.push("frames".into());
-        }
-        let output = cx.m.fn_(o.body).params.last().unwrap();
-        let TyKind::Span(elem) = *cx.kind(output.ty) else { unreachable!() };
-        let tag = cx.names.tag(elem);
-        args.push(format!("onsa__span_{tag}_of(output->data, output->cap)"));
-        "output->len = "
-    } else {
-        ""
-    };
-    let process = fns.c_process().ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))?;
-    // Under poison the call follows the `setjmp`: the guarded twin (R-167).
-    let _ = writeln!(s, "  {store}{}({});", cx.after_setjmp(process), args.join(", "));
-    if cx.plan.panic == PanicMode::Poison {
-        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
-    }
-    let _ = writeln!(s, "  {FP_LEAVE}");
-    let _ = writeln!(s, "  {state_fence}");
-    let _ = writeln!(s, "  return 0;");
-    let _ = writeln!(s, "}}\n");
-
+    process_wrapper(cx, e, io, &initialized, &mut s)?;
     table::definitions(cx, &mut s, e);
 
     // _new / _free
@@ -495,6 +442,68 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     }
     let _ = state;
     Ok(s)
+}
+
+fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, initialized: &str, s: &mut String) -> R<()> {
+    let fns = &cx.m.flows[e.flow].fns;
+    let sym = e.name(State);
+    let process_name = e.name(Process);
+    let poisoned = cx.names.member(fns.state, e.marks.poisoned).to_owned();
+    let state_fence = fence(false);
+    let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
+    let _ = writeln!(s, "  {state_fence}");
+    // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
+    let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
+    let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
+    let _ = writeln!(s, "{zero}    {state_fence}\n    return 1;\n  }}");
+    let mut args = vec!["s".to_string()];
+    if fns.params.is_some() {
+        // SPEC-GAP(S-1393): pass the host's params directly. Bounds are metadata (§11.7).
+        args.push("params".to_string());
+    }
+    s.push_str(FP_ENTER);
+    if cx.plan.panic == PanicMode::Poison {
+        // T4-4 (spec §9.2): a panic inside `process` lands here; the outputs
+        // are zeroed and the instance is poisoned until `reset`. The jmp_buf
+        // is the wrapper's own (S-26): the state layout stays host-independent.
+        s.push_str(JMP_SAVE);
+        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
+        let _ = writeln!(s, "    {JMP_RESTORE}");
+        let _ = writeln!(s, "    {FP_LEAVE}");
+        s.push_str(&zero);
+        let _ = writeln!(s, "    s->{poisoned} = true;");
+        let _ = writeln!(s, "    {state_fence}");
+        let _ = writeln!(s, "    return 1;");
+        let _ = writeln!(s, "  }}");
+        s.push_str(JMP_SET);
+    }
+    if let Some(tag) = e.event_ty.map(|(ty, _)| cx.names.tag(ty)) {
+        args.push(format!("onsa__span_{tag}_of(({}*)events, events_len)", e.name(Event)));
+    }
+    args.extend(process_args(cx, io, s));
+    let store = if let Some(o) = e.event_out {
+        if e.input.is_none() {
+            args.push("frames".into());
+        }
+        let output = cx.m.fn_(o.body).params.last().unwrap();
+        let TyKind::Span(elem) = *cx.kind(output.ty) else { unreachable!() };
+        let tag = cx.names.tag(elem);
+        args.push(format!("onsa__span_{tag}_of(output->data, output->cap)"));
+        "output->len = "
+    } else {
+        ""
+    };
+    let process = fns.c_process().ok_or_else(|| crate::emit::internal("an exported flow with no `process`"))?;
+    // Under poison the call follows the `setjmp`: the guarded twin (R-167).
+    let _ = writeln!(s, "  {store}{}({});", cx.after_setjmp(process), args.join(", "));
+    if cx.plan.panic == PanicMode::Poison {
+        let _ = writeln!(s, "  {JMP_RESTORE}");
+    }
+    let _ = writeln!(s, "  {FP_LEAVE}");
+    let _ = writeln!(s, "  {state_fence}");
+    let _ = writeln!(s, "  return 0;");
+    let _ = writeln!(s, "}}\n");
+    Ok(())
 }
 
 /// The arguments of the Core `process` in its wrapper, after the locals
@@ -649,11 +658,9 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
     s.push_str(&inputs);
     let poison = cx.plan.panic == PanicMode::Poison;
     if poison {
-        // Restore the outer wrapper's target on both exits (S-26).
-        let _ = writeln!(s, "  jmp_buf onsa__jb;");
-        let _ = writeln!(s, "  jmp_buf* volatile onsa__prev = onsa__current_jmp;");
-        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{ onsa__current_jmp = onsa__prev; {FP_LEAVE} return 1; }}");
-        let _ = writeln!(s, "  onsa__current_jmp = &onsa__jb;");
+        s.push_str(JMP_SAVE);
+        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{ {JMP_RESTORE} {FP_LEAVE} return 1; }}");
+        s.push_str(JMP_SET);
     }
     // A panic leaves via longjmp before the assignment (§9.2).
     let call = format!("{}({})", cx.after_setjmp(f.fn_), fwd.join(", "));
@@ -664,7 +671,7 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
         let _ = writeln!(s, "  {call};");
     }
     if poison {
-        let _ = writeln!(s, "  onsa__current_jmp = onsa__prev;");
+        let _ = writeln!(s, "  {JMP_RESTORE}");
     }
     let _ = writeln!(s, "  {FP_LEAVE}");
     s.push_str("  return 0;\n}\n\n");

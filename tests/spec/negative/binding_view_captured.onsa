@@ -7,9 +7,9 @@
 // `move` の引数へ渡すと E0710 である（§5.3）". The binding itself is legal (values/binding_view_let.onsa),
 // so the error is at the use inside the function. The same form for the element of a planar argument is
 // `captured` of negative/binding_span_let.onsa, and the other uses are in
-// negative/binding_view_span.onsa. The check of the name as second-class is the work W4-07 (S-217: "名前の
-// 第二級は W4-07"); this file is the one that waits for it. The capture of a `Span` argument that is not
-// bound (R-331) is not written here. One error per item (P-01).
+// negative/binding_view_span.onsa. Here the closure captures the second-class name of the view.
+// The capture of a `Span` argument that is not bound is in negative/closure_capture_span.onsa
+// (R-331). One error per item (P-01).
 
 pub fn apply(f: fn!(U32) -> U32) -> U32 {
   f.(1)

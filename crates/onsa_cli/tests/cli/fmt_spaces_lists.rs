@@ -30,8 +30,7 @@
 //!
 //! The texts of `fmt` are made by the function `onsa fmt` calls (`test_support::fmt`, no file written), the
 //! refused files by the binary. Expected texts are written from the spec; none is taken from the output of
-//! the compiler. The tests that wait for W3-11 are `#[ignore]`d; each ignore names the
-//! work that removes it.
+//! the compiler.
 
 use crate::test_support;
 

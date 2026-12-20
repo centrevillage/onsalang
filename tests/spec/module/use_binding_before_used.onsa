@@ -3,7 +3,7 @@
 // spec = ["§15.1"]
 
 // `review-phase1/types/useorder2.onsa` as it was reproduced: `f` calls `sin`, the name of the failed
-// `use`, which is no diagnostic of its own (§18.1). This waits for that rule (S-462, W4-03 U3b); the
+// `use`. Only the `use` gets E0302, with no further diagnostic at the call (§18.1, S-462). The
 // same two lines without the call are in `use_binding_before.onsa`.
 
 use std.math

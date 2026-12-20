@@ -8,7 +8,7 @@
 // anonymous function is not an argument position), and so is the name of a `let`, a `for` or a `match` arm that
 // binds a `Span`. The error is at the first read in the closure. The capture of the name of a view
 // (`let half = xs.slice(0, n)`) is in negative/binding_view_captured.onsa and that of the element of a planar
-// argument in negative/binding_span_let.onsa (both wait for W4-07 with these). What a closure reads out of a
+// argument in negative/binding_span_let.onsa. What a closure reads out of a
 // `Span` before it is made (`let n = xs.len()` outside, then `n` captured) is a Copy value and passes. The
 // closures are on one line (P-01, one error per item).
 

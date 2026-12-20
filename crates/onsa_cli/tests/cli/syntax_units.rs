@@ -147,8 +147,7 @@ fn assert_reports(src: &str, line: usize, want: &str) {
     no_diagnostic_on_stderr(&diff);
 }
 
-/// A case whose stop already works and whose report waits for W3-03 (the streams, one diagnostic
-/// per unit); with a sixth argument, a case that waits for that work as a whole.
+/// Test the stop and the diagnostic output separately (streams and one diagnostic per unit).
 macro_rules! stop_case {
     ($stops:ident, $reports:ident, $src:expr, $line:expr, $code:expr) => {
         #[test]
@@ -304,10 +303,8 @@ fn fmt_formats_a_type_error() {
 
 #[test]
 fn fmt_formats_an_e0020_of_the_names_stage() {
-    // `f(x)` with a parameter `f` is E0020 (a value is called with `f.(x)`, §6.1), found by the
-    // name resolution, so it is not a syntax-stage diagnostic (§18.2: "E0002 and E0020 that come
-    // after the names stage are not included"). `check` does not report it before W4-12; the
-    // test is for the day it does.
+    // The names stage reports E0020 for `f(x)` with a parameter `f` (a value is called with
+    // `f.(x)`, §6.1), so this error does not stop `fmt` (§18.2).
     assert_formats(
         "pub fn apply(f: fn(I32) -> I32, x: I32)->I32{\n  f(x)\n}\n",
         "pub fn apply(f: fn(I32) -> I32, x: I32) -> I32 {\n  f(x)\n}\n",

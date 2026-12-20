@@ -8,8 +8,8 @@
 // （…）、排他性は要素の場所ごとに検査する". A tail that is a literal of planar channels (`[x, y]`) is the places
 // of its elements, so a borrowed `[Span[F32]; 2]` argument whose tail names `x` overlaps an `inout` of `x` in the
 // same call, in the arm that is not run too. The error is at the later written of the two places, no repair
-// candidate (`fixes = 0`). One error per function (P-01). Split from overlap_args_tail_planar.onsa: the tail that
-// is a planar array literal waits for W7-12 U2c2 (tests/pending.toml). The forms that do not overlap are in
+// candidate (`fixes = 0`). One error per function (P-01). Split from overlap_args_tail_planar.onsa to check
+// overlap for each element of a planar array literal at the tail. The forms that do not overlap are in
 // values/overlap_args_tail_ok.onsa.
 
 pub fn two_pl(xs: [Span[F32]; 2], inout t: Span[F32]) {}

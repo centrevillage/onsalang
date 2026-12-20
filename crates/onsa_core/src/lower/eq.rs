@@ -8,7 +8,7 @@ use std::collections::{HashMap, VecDeque};
 use onsa_diag::Span;
 
 use super::body::push_expr_stmt;
-use super::build::balanced;
+use super::build::{balanced, bool_lit, call, field, index, lit, payload, tag_of};
 use super::{Lowerer, R, internal};
 use crate::ir::*;
 
@@ -51,15 +51,12 @@ pub(crate) fn cmp_fn(lw: &mut Lowerer, made: Made, ty: CTy, span: Span) -> R<FnI
     }
     let id = FnId(lw.m.fns.len() as u32);
     table.insert(ty, id);
-    let (prefix, ret) = match made {
-        Made::Eq => ("eq", Types::BOOL),
-        Made::Ord => ("ord", Types::int(IntKind::U8)),
-        Made::Drop => ("drop", Types::UNIT),
-    };
     // Two values borrowed to compare, one taken to drop.
-    let (names, mode): (&[&str], _) = match made {
-        Made::Eq | Made::Ord => (&["a", "b"], Mode::Borrow),
-        Made::Drop => (&["x"], Mode::Move),
+    let compared = (&["a", "b"][..], Mode::Borrow);
+    let (prefix, ret, (names, mode)) = match made {
+        Made::Eq => ("eq", Types::BOOL, compared),
+        Made::Ord => ("ord", Types::int(IntKind::U8), compared),
+        Made::Drop => ("drop", Types::UNIT, (&["x"][..], Mode::Move)),
     };
     let params = (0..names.len()).map(|i| Param { local: LocalId(i as u32), mode, ty }).collect();
     let locals = names.iter().map(|&n| Local::value(n, ty)).collect();
@@ -134,7 +131,7 @@ pub(crate) fn compare(op: CmpOp, l: Expr, r: Expr, span: Span) -> R<Expr> {
     let mut stmts = Vec::new();
     push_expr_stmt(l, &mut stmts);
     push_expr_stmt(r, &mut stmts);
-    let value = Expr::new(Types::BOOL, span, ExprKind::Lit(Lit::Bool(equal)));
+    let value = bool_lit(span, equal);
     Ok(Expr::new(Types::BOOL, span, ExprKind::Block(Block { stmts, value: Some(Box::new(value)) })))
 }
 
@@ -145,99 +142,63 @@ pub(super) fn eq_expr(lw: &mut Lowerer, a: Expr, b: Expr, span: Span, at: Span) 
         return compare(CmpOp::Eq, a, b, span);
     }
     let f = cmp_fn(lw, Made::Eq, a.ty, at)?;
-    Ok(Expr::new(
-        Types::BOOL,
-        span,
-        ExprKind::Call {
-            callee: Callee::Fn(f),
-            args: vec![Arg { mode: Mode::Borrow, expr: a }, Arg { mode: Mode::Borrow, expr: b }],
-        },
-    ))
+    let args = vec![Arg { mode: Mode::Borrow, expr: a }, Arg { mode: Mode::Borrow, expr: b }];
+    Ok(call(f, Types::BOOL, span, args))
 }
 
 fn and_all(xs: Vec<Expr>, span: Span) -> Expr {
-    balanced(LogicOp::And, xs, span).unwrap_or_else(|| Expr::new(Types::BOOL, span, ExprKind::Lit(Lit::Bool(true))))
+    balanced(LogicOp::And, xs, span).unwrap_or_else(|| bool_lit(span, true))
 }
 
 fn eq_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, a: Expr, b: Expr, span: Span) -> R<Block> {
-    let field =
-        |base: &Expr, i: u32, t: CTy| Expr::new(t, span, ExprKind::Field { base: Box::new(base.clone()), index: i });
     match lw.m.tys.kind(ty).clone() {
         TyKind::Struct(id) => {
             let mut parts = Vec::new();
-            for i in 0..lw.struct_fields(id).len() {
-                let t = lw.struct_fields(id)[i].1;
-                parts.push(eq_expr(lw, field(&a, i as u32, t), field(&b, i as u32, t), span, span)?);
+            for i in 0..lw.struct_fields(id).len() as u32 {
+                parts.push(eq_expr(lw, field(lw, a.clone(), i)?, field(lw, b.clone(), i)?, span, span)?);
             }
             Ok(Block { stmts: Vec::new(), value: Some(Box::new(and_all(parts, span))) })
         }
         TyKind::Tuple(ts) => {
             let mut parts = Vec::new();
-            for (i, &t) in ts.iter().enumerate() {
-                parts.push(eq_expr(lw, field(&a, i as u32, t), field(&b, i as u32, t), span, span)?);
+            for i in 0..ts.len() as u32 {
+                parts.push(eq_expr(lw, field(lw, a.clone(), i)?, field(lw, b.clone(), i)?, span, span)?);
             }
             Ok(Block { stmts: Vec::new(), value: Some(Box::new(and_all(parts, span))) })
         }
-        TyKind::Array(elem, n) => {
+        TyKind::Array(_, n) => {
             let i = LocalId(locals.len() as u32);
             locals.push(Local::value("i", Types::U32));
             let li = Expr::new(Types::U32, span, ExprKind::Local(i));
-            let ea = Expr::new(
-                elem,
-                span,
-                ExprKind::Index { base: Box::new(a), index: Box::new(li.clone()), bounds: Bounds::Checked },
-            );
-            let eb = Expr::new(
-                elem,
-                span,
-                ExprKind::Index { base: Box::new(b), index: Box::new(li), bounds: Bounds::Checked },
-            );
+            let ea = index(a, li.clone(), &lw.m.tys)?;
+            let eb = index(b, li, &lw.m.tys)?;
             let test = eq_expr(lw, ea, eb, span, span)?;
             let not = Expr::new(Types::BOOL, span, ExprKind::Unary(UnOp::Not, Box::new(test)));
-            let ret_false = Block {
-                stmts: vec![Stmt {
-                    span,
-                    kind: StmtKind::Return(Some(Expr::new(Types::BOOL, span, ExprKind::Lit(Lit::Bool(false))))),
-                }],
-                value: None,
-            };
+            let ret_false =
+                Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(bool_lit(span, false))) }], value: None };
             let body =
                 Block { stmts: vec![Stmt { span, kind: StmtKind::If(not, ret_false, Block::default()) }], value: None };
-            let lo = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(0)));
-            let hi = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(n as i128)));
+            let lo = lit(Types::U32, span, Lit::Int(0));
+            let hi = lit(Types::U32, span, Lit::Int(n as i128));
             Ok(Block {
                 stmts: vec![Stmt { span, kind: StmtKind::for_excluded(i, lo, hi, body) }],
-                value: Some(Box::new(Expr::new(Types::BOOL, span, ExprKind::Lit(Lit::Bool(true))))),
+                value: Some(Box::new(bool_lit(span, true))),
             })
         }
         TyKind::Enum(id) => {
-            let variants = lw.enum_variants(id);
-            let tag_ty = Types::int(crate::layout::tag_kind(variants.len()));
-            let ta = Expr::new(tag_ty, span, ExprKind::Tag(Box::new(a.clone())));
-            let tb = Expr::new(tag_ty, span, ExprKind::Tag(Box::new(b.clone())));
+            let variants = lw.enum_variants(id).to_vec();
+            let ta = tag_of(lw, a.clone())?;
+            let tb = tag_of(lw, b.clone())?;
             let tags_differ =
                 Expr::new(Types::BOOL, span, ExprKind::Cmp { op: CmpOp::Ne, lhs: Box::new(ta), rhs: Box::new(tb) });
-            let ret_false = Block {
-                stmts: vec![Stmt {
-                    span,
-                    kind: StmtKind::Return(Some(Expr::new(Types::BOOL, span, ExprKind::Lit(Lit::Bool(false))))),
-                }],
-                value: None,
-            };
+            let ret_false =
+                Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(bool_lit(span, false))) }], value: None };
             let mut arms = Vec::new();
             for (tag, (_, fields)) in variants.iter().enumerate() {
                 let mut parts = Vec::new();
-                for (i, &t) in fields.iter().enumerate() {
-                    let pa = Expr::new(
-                        t,
-                        span,
-                        ExprKind::Payload { base: Box::new(a.clone()), tag: tag as u32, index: i as u32 },
-                    );
-                    let pb = Expr::new(
-                        t,
-                        span,
-                        ExprKind::Payload { base: Box::new(b.clone()), tag: tag as u32, index: i as u32 },
-                    );
+                for i in 0..fields.len() as u32 {
+                    let pa = payload(lw, a.clone(), tag as u32, i)?;
+                    let pb = payload(lw, b.clone(), tag as u32, i)?;
                     parts.push(eq_expr(lw, pa, pb, span, span)?);
                 }
                 arms.push((tag as u32, Block { stmts: Vec::new(), value: Some(Box::new(and_all(parts, span))) }));

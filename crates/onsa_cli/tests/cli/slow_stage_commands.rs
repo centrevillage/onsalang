@@ -5,7 +5,8 @@
 //!   `build`, `dump --core` and `test` end with 0 and with no internal error, and the tests of the package are run (U5a).
 //! - A child instance with no modifier that has a stage of its own or reads `sample_tick()` (S-1088, S-1129 (1)), a grandchild, and a flow with an input or an output at `sample / N` called with no
 //!   modifier (§11.9), are lowered the same way (U5b2).
-//! - A chain with an `.up~(N)` in it is lowered beside the flows with ticks (U6b3); what stays E0200 is the border of the outermost flow (W10-01); a modifier on a built-in delay is open since W7-10 U3b, a modifier inside a block since U3a and `reset_if~` of an instance since U2b.
+//! - A chain with an `.up~(N)` in it is lowered beside the flows with ticks (U6b3). Using a flow with a derived clock port at the outer boundary is E0810 (§11.9).
+//!   A modifier on a built-in delay is open since W7-10 U3b, a modifier inside a block since U3a and `reset_if~` of an instance since U2b.
 //! - Of two ticks at one position that both panic, the slower one is the one that is reported (§11.9: "遅い方から並ぶ", S-1079), whether the two are of one flow or of the parent and a child (S-1088).
 //!   The order of a `let` of the parent and of a child at one stage, and of two children, is the order of the text: the work of a call is where the call is written (§11.3, S-1233, S-1206, S-1159).
 //! - `onsa interface` shows the phase counter of a flow that has a stage of `sample / N`, whose child has one or reads `sample_tick()`, after `_sample_rate` and before the fields of
@@ -133,7 +134,7 @@ fn a_flow_with_a_slow_port_called_with_no_modifier_is_lowered_by_build_dump_core
     }
 }
 
-// ----------------------------------------------------------------------------- what stays E0200 after U5b2
+// ----------------------------------------------------------------------------- lowering chains with conversions
 
 /// A chain with an `.up~(N)` beside a child with ticks and a flow that has none of the chain (W7-16 U6b3; it was E0200 in the flow with the chain until then): the package is read by `check` with no diagnostic and lowered,
 /// the flows `ok` and `chained` (the child `ch` called with no chain, and a chain of `.down~(4).up~(2)` over a part with a memory) beside each other, and its test runs.

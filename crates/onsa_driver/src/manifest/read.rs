@@ -465,7 +465,7 @@ impl<'s> Reader<'s> {
                 Feature::ManifestMsvc.diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[])
             }
             Ok(t) => {
-                let Some(fp) = fp.filter(|fp| fp.value == table::STRICT_FTZ && t.fp_arch() == crate::FpArch::Other)
+                let Some(fp) = fp.filter(|fp| fp.value == table::STRICT_FTZ && t.fp_arch().fp_mode(true).is_none())
                 else {
                     return;
                 };

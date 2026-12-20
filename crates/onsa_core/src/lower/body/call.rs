@@ -1,6 +1,7 @@
 //! Lowering of function bodies: calls and the `target fn`s of std (T3-3).
 
 use super::*;
+use crate::lower::build::call;
 use crate::lower::wrap::Wrapped;
 
 // ---------------------------------------------------------------- calls
@@ -189,7 +190,7 @@ pub(super) fn lower_call(
             let mut cargs = vec![Arg { mode: self_mode, expr: recv }];
             cargs.extend(lower_args(lw, cx, args, &params, &mut w)?);
             let fid = lw.fn_id(def, gargs, span)?;
-            Ok(w.finish(cx, Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(fid), args: cargs })))
+            Ok(w.finish(cx, call(fid, ty, span, cargs)))
         }
         Target::Variant { index, .. } => {
             let TyKind::Enum(id) = *lw.m.tys.kind(ty) else { return Err(internal(span, "variant call type")) };
@@ -226,7 +227,7 @@ fn item_call(
         return Ok(Expr::new(ty, span, ExprKind::Prim { prim: row_prim(lw, def, row, &gargs, span)?, args }));
     }
     let args = args(lw, &gargs)?;
-    Ok(Expr::new(ty, span, ExprKind::Call { callee: Callee::Fn(lw.fn_id(def, gargs, span)?), args }))
+    Ok(call(lw.fn_id(def, gargs, span)?, ty, span, args))
 }
 
 /// `T.default` at a number, `Bool` or a type with no declaration (`of`):
@@ -420,7 +421,7 @@ fn lower_from_fn(lw: &mut Lowerer, cx: &mut FnCx, args: &[ast::Arg], ty: CTy, sp
             let (g, caps) = super::closure::literal_fn(lw, cx, (f, span), true)?;
             let args = std::iter::once(local_expr(cx, i, span)).chain(caps);
             let args = args.map(|expr| Arg { mode: Mode::Borrow, expr }).collect();
-            (value_block(Expr::new(elem, span, ExprKind::Call { callee: Callee::Fn(g), args })), false)
+            (value_block(call(g, elem, span, args)), false)
         }
         AK::Closure { params, body, .. } => (expand_from_fn(lw, cx, (params, *body), (i, elem), span)?, true),
         _ => (value_block(call_from_fn(lw, cx, (f, farg.expr), (i, elem), &mut pre, span)?), false),
@@ -455,7 +456,7 @@ fn expand_from_fn(
     // A body of `()` has none (`scope_block`): its value is `()`.
     let value = match blk.value {
         Some(v) => *v,
-        None if elem == Types::UNIT => Expr::new(elem, span, ExprKind::Lit(Lit::Unit)),
+        None if elem == Types::UNIT => lit(elem, span, Lit::Unit),
         None => return Err(internal(span, "from_fn closure without a value")),
     };
     Ok(Block { stmts, value: Some(Box::new(value)) })

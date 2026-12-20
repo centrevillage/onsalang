@@ -8,8 +8,8 @@
 // 引数から `move` で取り出すと、呼び出し側の値が破棄済みになる" (§5.2). `move` cannot be inserted
 // (it would move out what the caller still holds), and the direction of the repair is the mode of the
 // parameter, far from the error. This is the `fixes = 0` of the same forms as
-// negative/binding_inout_not_origin.onsa; today the `let c = b` form offers the insertion of `move`
-// and `let c = move b` is accepted (R-117, the work W4-07), so this file waits for W4-07. One error
+// negative/binding_inout_not_origin.onsa. Both `let c = b` and `let c = move b` take the value
+// out of the parameter, so both are E0711 without a candidate (R-117). One error
 // per item (P-01).
 
 pub struct Holder {

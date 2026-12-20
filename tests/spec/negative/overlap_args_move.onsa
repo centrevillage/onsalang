@@ -10,8 +10,8 @@
 // arguments does not change the count; the use of `x` that comes after `move x` in the same call is not an
 // E0704 (the arguments are all evaluated before the call). There is no repair candidate (`fixes = 0`).
 // The moves of a field of an Affine value (`h(inout x.a, move x.b)`) are in negative/overlap_args_move_field.onsa
-// and the calls that do not overlap in values/overlap_args_move_ok.onsa. Today none of these is an E0702
-// (`h(inout x, move x)` passes), so this file waits for W4-07. One error per item (P-01).
+// and the calls that do not overlap in values/overlap_args_move_ok.onsa.
+// One error per item (P-01).
 
 pub struct Pair {
   a: Buf[F32],

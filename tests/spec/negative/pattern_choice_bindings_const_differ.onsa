@@ -6,8 +6,8 @@
 // S-318 with the constants of §7: a name of a constant in a pattern is no binding, so it makes up for
 // no name of another branch, and a branch of constants only binds the empty set. The sets that
 // differ are the E0314 of the names stage. The same file with the sets that agree is
-// control/pattern_choice_bindings_const_same.onsa. This version reports a constant in a pattern as an
-// E0302 (tests/pending.toml: W5-09 makes constants patterns), so the cases are listed there.
+// control/pattern_choice_bindings_const_same.onsa. Here a constant contributes no name
+// to the set of bindings, even when the other branch binds a name in its place.
 // Every name bound is read.
 
 const LIMIT: U32 = 3

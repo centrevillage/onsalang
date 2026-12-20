@@ -8,7 +8,7 @@
 // does not make `main.double` an item of `main`. In `other.onsa` the name is E0302 as a bare name, and in
 // `third.onsa` in a `use` of `main` (the names of a failed `use` are silent, S-462). `main.k` is an item of
 // `main`, so it is found. A path through `main` to the name (`main.double(1)`) is the case
-// `visibility_use_binding_path`, which waits for W4-04 (R-254).
+// `visibility_use_binding_path`, where `double` is also E0302 (R-254).
 use util.double
 
 fn in_main() -> I32 {

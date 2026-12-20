@@ -11,8 +11,8 @@
 // `inout`, a `!` receiver or a `move` of that place (or of a place that holds it) is an E0702 in either order, at
 // the later argument. The binding derived from it (`let c = b`) and its path (`hh.buf`) count the same. There is
 // no repair candidate (`fixes = 0`). The forms that do not overlap (another field of the target, a Copy binding)
-// are in values/overlap_args_derived_ok.onsa. Today both orders pass (the binding is not a place of its own), so
-// this file waits for W4-07. One error per item (P-01).
+// are in values/overlap_args_derived_ok.onsa.
+// One error per item (P-01).
 
 pub struct Holder {
   buf: Buf[F32],

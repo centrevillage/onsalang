@@ -7,11 +7,8 @@
 //! reports it, even when a diagnostic of a later stage (E0320) comes first in
 //! the same item (S-214).
 //!
-//! W3-03/t: the diagnostics of `fmt` go to the standard output (`spec/tools.md` §4, S-232),
-//! not to the standard error as they did. Two tests that checked the standard error now check
-//! the standard output; `the_syntax_diagnostic_that_stops_fmt_is_reported` waits for W3-03 as a
-//! whole (`#[ignore]`), and the stream check of the first test is a test of its own. More cases of
-//! the report are in `syntax_units.rs`.
+//! A separate test checks that `fmt` reports syntax diagnostics on standard output
+//! (`spec/tools.md` §4, S-232). More cases of the report are in `syntax_units.rs`.
 //!
 //! W5-24 U8 (S-599, `spec/tools.md` §3.1): a directory among the paths is an io error as a file that cannot be read
 //! is (exit code 2, a sentence on the standard error), and the other paths are processed; no path is a usage error.

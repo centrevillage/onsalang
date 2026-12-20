@@ -365,6 +365,10 @@ impl Analysis {
         &self.defs[id.0 as usize]
     }
 
+    pub fn is_prelude(&self, d: DefId) -> bool {
+        self.prelude.get(&self.def(d).name) == Some(&Entity::Def(d))
+    }
+
     /// The declarations of effects of the name `name`, in the order of the defs.
     pub(crate) fn effects_named(&self, name: &str) -> &[DefId] {
         self.effect_decls.get(name).map_or(&[], Vec::as_slice)

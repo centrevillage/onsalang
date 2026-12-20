@@ -52,7 +52,7 @@ pub(super) fn drop_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, span
         }
         TyKind::Enum(id) => {
             let mut arms = Vec::new();
-            for (tag, (_, fields)) in lw.enum_variants(id).into_iter().enumerate() {
+            for (tag, (_, fields)) in lw.enum_variants(id).to_vec().into_iter().enumerate() {
                 let mut arm = Vec::new();
                 for (i, t) in fields.into_iter().enumerate() {
                     let place = Place::Payload(x(), tag as u32, i as u32);

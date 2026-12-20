@@ -19,7 +19,7 @@ LF で区切る。先頭の `# flow_ref 1 source=<事例の経路> tests=… eva
 | 行 | 意味 |
 |---|---|
 | `@ <test の名前>` | 評価して事例の assert と印が成り立った test の始まり。以後の呼び出しの行が、次の節まで続く |
-| `- <名前> TAB skipped <理由>` | 評価しない test。理由は `layout`（`In`・`Out`・チャンネルの配列・`Buf`・`process_inplace`・`Span` の値、W7-12）、`statement`（取り出しの形でない文）、`nocall`（生成された関数を、test からも test が呼ぶ補助関数からも呼ばない） |
+| `- <名前> TAB skipped <理由>` | 評価しない test。理由は `layout`（`In`・`Out`・チャンネルの配列・`Buf`・`process_inplace`・`Span` の値（W7-12）、イベントを渡す呼び出し）、`statement`（取り出しの形でない文）、`nocall`（生成された関数を、test からも test が呼ぶ補助関数からも呼ばないとき、または生成した関数を式の中で評価できないとき） |
 | `? <名前> TAB unavailable <理由>` | 評価器がまだ評価しない形（理由は評価器の文） |
 | `! <名前> TAB failed <文>` | 評価器と test の assert や印が食い違う test。入口のテストは、これが一つでもあるとデータを書かずに失敗するので、置かれたデータには無い |
 

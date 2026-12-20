@@ -8,8 +8,8 @@
 // `inout` argument, the receiver of a `!`, a `move` argument or a `move self` receiver, and the error is at the
 // first use after the call. The uses inside the arguments of that call are not (the arguments are all evaluated
 // before the call; `g1(inout o, len_of(b))` and `w.sw!(Buf.zeroed(bb.len()))` are in
-// values/binding_call_change_ok.onsa). Today the binding stays usable after such a call (R-118, the work W4-07),
-// so this file waits for W4-07. One error per item (P-01).
+// values/binding_call_change_ok.onsa). The first use after the change is E0704 (R-118).
+// One error per item (P-01).
 
 pub struct W {
   buf: Buf[F32],

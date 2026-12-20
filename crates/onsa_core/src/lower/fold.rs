@@ -34,6 +34,7 @@
 //!   ([`pure`]), as a block of their statements would break the normal form
 //!   (V-09).
 
+use super::build::{bool_lit, lit};
 use crate::effects::{pure, steady};
 use crate::ir::*;
 use crate::prim::Prim;
@@ -125,7 +126,7 @@ impl Folder<'_> {
         if let StmtKind::Assign(p, e) = &mut s.kind
             && e.read_place().is_some_and(|q| p.same_path(&q))
         {
-            let mut e = std::mem::replace(e, Expr::new(Types::UNIT, s.span, ExprKind::Lit(Lit::Unit)));
+            let mut e = std::mem::replace(e, lit(Types::UNIT, s.span, Lit::Unit));
             if let ExprKind::Move(Place::Local(l)) = e.kind {
                 e.kind = ExprKind::Local(l);
             }
@@ -149,7 +150,7 @@ impl Folder<'_> {
             };
             let operands = if same_binding(&lhs, &rhs) { vec![*lhs] } else { vec![*lhs, *rhs] };
             let stmts = if self.normal { Vec::new() } else { self.effects(operands) };
-            let lit = Expr::new(Types::BOOL, e.span, ExprKind::Lit(Lit::Bool(value)));
+            let lit = bool_lit(e.span, value);
             e.kind =
                 if stmts.is_empty() { lit.kind } else { ExprKind::Block(Block { stmts, value: Some(Box::new(lit)) }) };
         }

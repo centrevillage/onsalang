@@ -13,8 +13,8 @@
 //
 // Not written: returning the bound name (the signature with a `Span` in the result type is an E0710
 // already, as in negative/binding_span_let.onsa), the capture of the bound name (negative/
-// binding_view_captured.onsa, it waits for the work W4-07), the capture of a `Span` argument that is
-// not bound (R-331), and the `Span` of a `match` arm and the wording of the E0710 (W4-07).
+// binding_view_captured.onsa), the capture of a `Span` argument that is not bound
+// (negative/closure_capture_span.onsa, R-331), and the `Span` of a `match` arm and the wording of the E0710.
 
 pub fn clear(inout s: Span[F32]) {
   s.fill!(0.0)

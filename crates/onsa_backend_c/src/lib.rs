@@ -116,8 +116,7 @@ pub type Locator = Box<dyn Fn(Span) -> (String, u32)>;
 /// What to emit and how (manifest `[export]` and the target, spec §15.3).
 pub struct EmitOptions {
     pub package: String,
-    /// The C prefix of the exported names (`[export] prefix`, §14.2): none
-    /// in a build without exports, which reads no prefix ([`Self::prefix`]).
+    /// The C prefix for [`Self::plan`] (`[export] prefix`, §14.2). None without exports.
     pub prefix: Option<String>,
     /// Flush subnormals at exported entries (`strict-ftz`, §15.5).
     pub fp_ftz: bool,
@@ -147,12 +146,6 @@ impl Default for EmitOptions {
 }
 
 impl EmitOptions {
-    /// The prefix of the exported names: a build with exports has one (the
-    /// manifest's E1104 stops one without, S-832).
-    pub(crate) fn prefix(&self) -> &str {
-        self.prefix.as_deref().unwrap_or_else(|| onsa_diag::internal::bug(None, "an export without a `prefix`"))
-    }
-
     /// Plan the exports of the package (§14.2).
     pub fn plan(&self, module: &Module, panic: PanicMode, alloc: bool) -> ExportPlan {
         let names = onsa_core::export::ExportNames::from_core(module, self.prefix.as_deref(), alloc);

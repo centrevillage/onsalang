@@ -163,7 +163,7 @@ pub struct Names<'m> {
     pub guarded_names: HashMap<FnId, String>,
     /// The state type of each guarded twin entered from a public process wrapper.
     pub guarded_processes: HashMap<FnId, TypeId>,
-    pub header_params: HashMap<TypeId, String>,
+    pub header_types: HashMap<TypeId, String>,
     /// Members by field index or variant tag.
     pub members: Vec<Vec<String>>,
     chosen: Vec<String>,
@@ -195,7 +195,7 @@ impl<'m> Names<'m> {
     pub fn new(m: &'m Module, plan: &ExportPlan, reach: &Reach, consts: &BTreeSet<ConstId>) -> Self {
         let mut file = Scope::default();
         let mut tags = HashMap::new();
-        let mut header_params = HashMap::new();
+        let mut header_types = HashMap::new();
         for e in &plan.flows {
             let f = &m.flows[e.flow].fns;
             file.0.extend(e.names().iter().map(|n| (n.clone(), 1)));
@@ -204,7 +204,7 @@ impl<'m> Names<'m> {
             let out = e.event_out.map(|o| o.element);
             for (id, row) in [(f.config, Config), (f.params, Params), (event, Event), (out, OutEvent)] {
                 if let Some(id) = id {
-                    header_params.insert(id, e.name(row).to_owned());
+                    header_types.insert(id, e.name(row).to_owned());
                 }
             }
         }
@@ -253,7 +253,7 @@ impl<'m> Names<'m> {
         let mut members = Vec::new();
         for (i, t) in m.types.iter().enumerate() {
             let mut scope = Scope::default();
-            let public = header_params.contains_key(&TypeId(i as u32));
+            let public = header_types.contains_key(&TypeId(i as u32));
             members.push(match &t.kind {
                 TypeDefKind::Struct { fields } | TypeDefKind::Event { inputs: fields } => {
                     fields.iter().map(|(n, _)| if public { n.clone() } else { scope.choose(n, true, None) }).collect()
@@ -271,7 +271,7 @@ impl<'m> Names<'m> {
             const_names,
             guarded_names,
             guarded_processes,
-            header_params,
+            header_types,
             members,
             chosen,
             synthetic: HashMap::new(),

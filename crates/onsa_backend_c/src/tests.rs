@@ -492,7 +492,7 @@ fn each_panic_mode_has_one_name() {
 
 /// §9.2, R-107: disabling panic messages must also erase the runtime's literals.
 #[test]
-fn runtime_panic_literals_are_wrapped_in_onsa_msg() {
+fn runtime_panic_literals_use_the_message_macro() {
     let header = crate::internal_header();
     let mut literals = header
         .split("onsa__panic(")

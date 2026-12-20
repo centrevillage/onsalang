@@ -16,6 +16,33 @@ fn field_type(cx: &mut Cx, t: CTy) -> String {
     }
 }
 
+impl Cx<'_> {
+    // SPEC-GAP(S-1410): pos, input, then v with only the non-unit fields.
+    // Only internal types use the backend's member names and explicit alignment.
+    pub(crate) fn event_typedef(
+        &mut self,
+        s: &mut String,
+        name: &str,
+        inputs: &[(String, CTy)],
+        internal: Option<TypeId>,
+    ) {
+        let _ = write!(s, "typedef struct {name} {{ uint32_t pos; uint32_t input;");
+        let mut fields = inputs.iter().enumerate().filter(|(_, (_, ty))| *ty != Types::UNIT).peekable();
+        if fields.peek().is_some() {
+            let _ = write!(s, " union {{");
+            for (i, (field, ty)) in fields {
+                let (tn, member) = match internal {
+                    Some(id) => (field_type(self, *ty), self.names.member(id, i)),
+                    None => (self.names.name(*ty), field.as_str()),
+                };
+                let _ = write!(s, " {tn} {member};");
+            }
+            let _ = write!(s, " }} v;");
+        }
+        let _ = writeln!(s, " }} {name};");
+    }
+}
+
 /// The definition of a type accepted by the unit check.
 pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> String {
     let mut s = String::new();
@@ -75,7 +102,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> String {
             let m = cx.m;
             match &m.ty(*id).kind {
                 // The struct of the header of an exported flow is its typedef alone.
-                _ if cx.names.header_params.contains_key(id) => s = def_head(cx, *id) + "\n",
+                _ if cx.names.header_types.contains_key(id) => s = def_head(cx, *id) + "\n",
                 TypeDefKind::Struct { fields } => {
                     let tag = cx.names.tags.get(id).cloned().unwrap_or_else(|| name.clone());
                     let _ = write!(s, "struct {tag} {{");
@@ -90,18 +117,7 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> String {
                     let _ = writeln!(s, "{}", def_head(cx, *id));
                 }
                 TypeDefKind::Event { inputs } => {
-                    let _ = write!(s, "typedef struct {name} {{ uint32_t pos; uint32_t input;");
-                    if inputs.iter().any(|i| i.1 != Types::UNIT) {
-                        let _ = write!(s, " union {{");
-                        for (i, &(_, ty)) in inputs.iter().enumerate() {
-                            if ty != Types::UNIT {
-                                let tn = field_type(cx, ty);
-                                let _ = write!(s, " {tn} {};", cx.names.member(*id, i));
-                            }
-                        }
-                        let _ = write!(s, " }} v;");
-                    }
-                    let _ = writeln!(s, " }} {name};");
+                    cx.event_typedef(&mut s, &name, inputs, Some(*id));
                 }
                 TypeDefKind::Enum { variants } => {
                     let tag_ty = cx.tag_c(*id);
@@ -144,10 +160,10 @@ fn forward(cx: &mut Cx, t: CTy) -> Option<String> {
 }
 
 /// `typedef <C type> <name>;` of the struct or the enum `id`: the struct of
-/// its tag, or the type of the header (an exported flow's parameters).
+/// its tag, or the type in the header (config, params or events).
 fn def_head(cx: &mut Cx, id: TypeId) -> String {
     let name = cx.names.def(id);
-    match cx.names.header_params.get(&id) {
+    match cx.names.header_types.get(&id) {
         Some(hdr) => format!("typedef {hdr} {name};"),
         None => format!("typedef struct {} {name};", cx.names.tags.get(&id).unwrap_or(&name)),
     }

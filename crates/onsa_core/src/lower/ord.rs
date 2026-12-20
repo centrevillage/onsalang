@@ -15,6 +15,7 @@
 
 use onsa_diag::Span;
 
+use super::build::{call, field, index, lit, payload, tag_of};
 use super::eq::{Made, cmp_fn, compared_directly};
 use super::{Lowerer, R, internal};
 use crate::ir::*;
@@ -31,7 +32,7 @@ fn u8_ty() -> CTy {
 }
 
 fn order(n: u8, span: Span) -> Expr {
-    Expr::new(u8_ty(), span, ExprKind::Lit(Lit::Int(n as i128)))
+    lit(u8_ty(), span, Lit::Int(n as i128))
 }
 
 fn cmp(op: CmpOp, l: Expr, r: Expr, span: Span) -> Expr {
@@ -66,7 +67,9 @@ pub(super) fn ordering(op: CmpOp, o: Expr, span: Span) -> R<Expr> {
 
 /// The order of `a` and `b` (a `U8`, [`LESS`] to [`UNORDERED`]), at `span`;
 /// `at`: where the `__ord` of their type is asked for. Scalars are compared
-/// by `Cmp`, an aggregate by its `__ord`.
+/// by `Cmp`, an aggregate by its `__ord`. Scalar operands must be atoms
+/// safe to read up to three times. [`step`] passes projections of the
+/// parameters, with a local as the array index.
 pub(super) fn ord_expr(lw: &mut Lowerer, a: Expr, b: Expr, span: Span, at: Span) -> R<Expr> {
     if compared_directly(a.ty, &lw.m.tys) {
         // `Bool` and `()` are not `PartialOrd` (§6.3, E0401).
@@ -86,14 +89,8 @@ pub(super) fn ord_expr(lw: &mut Lowerer, a: Expr, b: Expr, span: Span, at: Span)
         return Ok(pick(CmpOp::Lt, LESS, pick(CmpOp::Gt, GREATER, equal)));
     }
     let f = cmp_fn(lw, Made::Ord, a.ty, at)?;
-    Ok(Expr::new(
-        u8_ty(),
-        span,
-        ExprKind::Call {
-            callee: Callee::Fn(f),
-            args: vec![Arg { mode: Mode::Borrow, expr: a }, Arg { mode: Mode::Borrow, expr: b }],
-        },
-    ))
+    let args = vec![Arg { mode: Mode::Borrow, expr: a }, Arg { mode: Mode::Borrow, expr: b }];
+    Ok(call(f, u8_ty(), span, args))
 }
 
 /// `let o = <the order of x and y>; if o != EQUAL { return o }`: a part that
@@ -119,55 +116,42 @@ fn lexicographic(lw: &mut Lowerer, locals: &mut Vec<Local>, pairs: Vec<(Expr, Ex
 
 /// The body of `__ord` on `ty`, of its parameters `a` and `b`.
 pub(super) fn ord_body(lw: &mut Lowerer, locals: &mut Vec<Local>, ty: CTy, a: Expr, b: Expr, span: Span) -> R<Block> {
-    let field =
-        |base: &Expr, i: u32, t: CTy| Expr::new(t, span, ExprKind::Field { base: Box::new(base.clone()), index: i });
-    let fields = |ts: &[CTy]| -> Vec<(Expr, Expr)> {
-        ts.iter().enumerate().map(|(i, &t)| (field(&a, i as u32, t), field(&b, i as u32, t))).collect()
+    let fields = |n: usize| -> R<Vec<(Expr, Expr)>> {
+        (0..n as u32).map(|i| Ok((field(lw, a.clone(), i)?, field(lw, b.clone(), i)?))).collect()
     };
     match lw.m.tys.kind(ty).clone() {
-        TyKind::Struct(id) => {
-            let ts: Vec<CTy> = lw.struct_fields(id).iter().map(|&(_, t)| t).collect();
-            lexicographic(lw, locals, fields(&ts), span)
-        }
-        TyKind::Tuple(ts) => lexicographic(lw, locals, fields(&ts), span),
-        TyKind::Array(elem, n) => {
+        TyKind::Struct(id) => lexicographic(lw, locals, fields(lw.struct_fields(id).len())?, span),
+        TyKind::Tuple(ts) => lexicographic(lw, locals, fields(ts.len())?, span),
+        TyKind::Array(_, n) => {
             let i = LocalId(locals.len() as u32);
             locals.push(Local::value("i", Types::U32));
             let li = Expr::new(Types::U32, span, ExprKind::Local(i));
-            let at = |base: Expr| {
-                Expr::new(
-                    elem,
-                    span,
-                    ExprKind::Index { base: Box::new(base), index: Box::new(li.clone()), bounds: Bounds::Checked },
-                )
-            };
-            let pair = (at(a.clone()), at(b.clone()));
+            let pair = (index(a, li.clone(), &lw.m.tys)?, index(b, li, &lw.m.tys)?);
             let body = Block { stmts: step(lw, locals, pair, span)?.into(), value: None };
-            let lo = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(0)));
-            let hi = Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(n as i128)));
+            let lo = lit(Types::U32, span, Lit::Int(0));
+            let hi = lit(Types::U32, span, Lit::Int(n as i128));
             Ok(Block {
                 stmts: vec![Stmt { span, kind: StmtKind::for_excluded(i, lo, hi, body) }],
                 value: Some(Box::new(order(EQUAL, span))),
             })
         }
         TyKind::Enum(id) => {
-            let variants = lw.enum_variants(id);
+            let variants = lw.enum_variants(id).to_vec();
             // The tags are the variants in the order they are declared.
-            let tag_ty = Types::int(crate::layout::tag_kind(variants.len()));
-            let tag = |e: &Expr| Expr::new(tag_ty, span, ExprKind::Tag(Box::new(e.clone())));
+            let ta = tag_of(lw, a.clone())?;
+            let tb = tag_of(lw, b.clone())?;
             let early = |op: CmpOp, n: u8| {
                 let ret =
                     Block { stmts: vec![Stmt { span, kind: StmtKind::Return(Some(order(n, span))) }], value: None };
-                Stmt { span, kind: StmtKind::If(cmp(op, tag(&a), tag(&b), span), ret, Block::default()) }
+                Stmt { span, kind: StmtKind::If(cmp(op, ta.clone(), tb.clone(), span), ret, Block::default()) }
             };
             let stmts = vec![early(CmpOp::Lt, LESS), early(CmpOp::Gt, GREATER)];
             let mut arms = Vec::with_capacity(variants.len());
             for (t, (_, ts)) in variants.iter().enumerate() {
-                let payload = |base: &Expr, i: usize, ty: CTy| {
-                    let p = ExprKind::Payload { base: Box::new(base.clone()), tag: t as u32, index: i as u32 };
-                    Expr::new(ty, span, p)
-                };
-                let pairs = ts.iter().enumerate().map(|(i, &ty)| (payload(&a, i, ty), payload(&b, i, ty))).collect();
+                let mut pairs = Vec::with_capacity(ts.len());
+                for i in 0..ts.len() as u32 {
+                    pairs.push((payload(lw, a.clone(), t as u32, i)?, payload(lw, b.clone(), t as u32, i)?));
+                }
                 arms.push((t as u32, lexicographic(lw, locals, pairs, span)?));
             }
             let sw = Expr::new(u8_ty(), span, ExprKind::Switch { scrutinee: Box::new(a), arms, default: None });

@@ -466,7 +466,7 @@ fn a_flow_body_binds_its_inputs_then_its_lets_and_walks_no_assignment() {
     assert_eq!(at("prev"), Some(PathRes::FlowBuiltin(FlowBuiltin::Delay(Delay::Prev))));
     assert_eq!(at("sample_rate"), Some(PathRes::FlowBuiltin(FlowBuiltin::SampleRate)));
     assert_eq!(at("^z"), Some(PathRes::Local(BindingId(2))));
-    // The walk stops at `y = y + 1.0` (E0806 is the flow stage's until W7-04).
+    // The names stage reports E0806 and stops the walk at `y = y + 1.0`.
     let g = names(&a, "g");
     assert_eq!((binding_names(g), g.bindings[1].reads, g.complete), (vec!["x", "y"], 0, false));
     // A builtin name of a flow is none in a function body.
@@ -477,7 +477,7 @@ fn a_flow_body_binds_its_inputs_then_its_lets_and_walks_no_assignment() {
 #[test]
 fn the_walk_stops_at_what_a_flow_body_cannot_contain_and_not_in_a_function_body() {
     // A statement but a `let` at the top of a flow body, `fn`, `?` and `move`:
-    // the E0806 of the flow stage (§11.2, S-267) until W7-04.
+    // the names stage reports E0806 (§11.2, S-267).
     let forms = [
         "var v = x",
         "while false {\n  }",

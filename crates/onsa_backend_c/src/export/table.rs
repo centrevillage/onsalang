@@ -29,8 +29,8 @@ pub(super) fn macros(cx: &mut Cx, h: &mut String, e: &FlowExport) {
     let _ = writeln!(h, "#define {} {}", e.name(ParamCount), parameters(e).count());
     let _ = writeln!(h, "#define {} {}", e.name(HostCount), hosts(e).count());
     let _ = writeln!(h, "#define {} {}", e.name(EventInCount), e.events.len());
-    for (i, (n, _)) in e.events.iter().enumerate() {
-        let _ = writeln!(h, "#define {} {i}", onsa_core::export::event_macro(e.name(State), n));
+    for (i, name) in e.event_macros().iter().enumerate() {
+        let _ = writeln!(h, "#define {name} {i}");
     }
     let kind = e.event_out.map_or_else(|| "ONSA_EVENT_NONE".into(), |o| event_kind(cx, o.value));
     let _ = writeln!(h, "#define {} {kind}", e.name(EventOutKind));

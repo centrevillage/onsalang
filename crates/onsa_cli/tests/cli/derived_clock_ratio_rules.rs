@@ -8,8 +8,8 @@
 //!   cases pair with `flow_clock/tick_fields_computed_parts.onsa`).
 //!
 //! A flow with a delay or a part of a tick `sample / N` and no modifier or child is lowered by `build`, `dump --core` and `test` since W7-16 U5a: its
-//! tests are in `slow_stage_commands.rs` (what stays E0200 is there too). The texts are written from the spec; none is taken from the output of the
-//! compiler. The checks run in this process (`check_input_out`).
+//! tests are in `slow_stage_commands.rs`. For the boundary diagnostic see `event_interface_rules.rs`. The texts are written from the spec;
+//! none is taken from the output of the compiler. The checks run in this process (`check_input_out`).
 
 use crate::test_support::sweep::check_input_out;
 use crate::test_support::{code_of, diagnostics, doc_of, fixes_of, notes_of, str_of};
