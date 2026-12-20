@@ -7,10 +7,10 @@ use table.{ROWS, N, TABLE}
 
 /// 2 次元の表を双一次補間で読む（u は 0 から N - 1、v は 0 から ROWS - 1）
 pub rt fn read2(u: F32, v: F32) -> F32 {
-  let k = min(U32.trunc_sat_from(u), N - 2)
-  let r = min(U32.trunc_sat_from(v), ROWS - 2)
-  let fu = u - F32.round_from(k)
-  let fv = v - F32.round_from(r)
+  let k = min(U32.trunc_sat(u), N - 2)
+  let r = min(U32.trunc_sat(v), ROWS - 2)
+  let fu = u - F32.from(k)
+  let fv = v - F32.from(r)
   let i0 = r * N + k
   let i1 = i0 + N
   let a = TABLE[i0] * (1.0 - fu) + TABLE[i0 + 1] * fu
@@ -29,8 +29,8 @@ pub flow table_osc(
   let ph: F32 = prev~(^ph_next)
   let p = ph + freq / sample_rate()
   let ph_next = if p >= 1.0 { p - 1.0 } else { p }
-  let v = min(max(morph, 0.0), 1.0) * F32.round_from(ROWS - 1)
-  read2(ph * F32.round_from(N - 1), v)
+  let v = min(max(morph, 0.0), 1.0) * F32.from(ROWS - 1)
+  read2(ph * F32.from(N - 1), v)
 }
 
 // --- (c) par~ の出力を重みをかけて足す ------------------------------------
@@ -47,7 +47,7 @@ pub struct Coeffs: Default {
 pub rt fn bank_coeffs(sr: F32) -> [Coeffs; M] {
   var out = [Coeffs.default(); M]
   for i in 0 ..< M {
-    let w = 2.0 * F32.PI * (500.0 + 1000.0 * F32.round_from(i)) / sr
+    let w = 2.0 * F32.PI * (500.0 + 1000.0 * F32.from(i)) / sr
     let r = 0.995
     out[i] = Coeffs { b0: 1.0 - r, a1: -2.0 * r * cos(w), a2: r * r }
   }
@@ -115,9 +115,9 @@ pub flow cycle_osc(
   let t: F32 = prev~(^t_next)
   let cyc: Cycle = prev~(^cyc_next, make_cycle(0.0, 1.0))
   let g: F32 = prev~(^g_next, 1.0)
-  let x = t * F32.round_from(W - 1)
-  let k = min(U32.trunc_sat_from(x), W - 2)
-  let fx = x - F32.round_from(k)
+  let x = t * F32.from(W - 1)
+  let k = min(U32.trunc_sat(x), W - 2)
+  let fx = x - F32.from(k)
   let y = cyc.gain * (cyc.wave[k] * (1.0 - fx) + cyc.wave[k + 1] * fx)
   let t_new = t + freq / sample_rate()
   let wrapped = t_new >= 1.0
