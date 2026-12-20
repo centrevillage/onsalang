@@ -9,6 +9,24 @@ use onsa_core::{
 };
 use std::collections::HashMap;
 
+// An array Unset already has one slot per element. Structs and
+// tuples need their own field slots before a projected write.
+fn slots(m: &Module, t: CTy, span: onsa_diag::Span, empty: impl Fn(CTy) -> Expr) -> Expr {
+    let kind = match *m.tys.kind(t) {
+        TyKind::Tuple(ref ts) => ExprKind::Tuple(ts.iter().copied().map(empty).collect()),
+        TyKind::Struct(ty) => {
+            let TypeDefKind::Struct { fields } = &m.ty(ty).kind else { unreachable!() };
+            ExprKind::Struct { ty, fields: (0..).zip(fields.iter().map(|x| empty(x.1))).collect() }
+        }
+        _ => ExprKind::Unset,
+    };
+    Expr::new(t, span, kind)
+}
+
+fn unset(m: &Module, t: CTy, span: onsa_diag::Span) -> Expr {
+    slots(m, t, span, |ty| unset(m, ty, span))
+}
+
 /// For use with Interp::new only, after verification and constant evaluation.
 pub fn with_homes(m: &Module) -> Module {
     let mut out = m.clone();
@@ -19,7 +37,7 @@ pub fn with_homes(m: &Module) -> Module {
             if let StmtKind::Let(l, e) = &mut s.kind
                 && f.skips_fill(*l)
             {
-                e.kind = ExprKind::Unset;
+                *e = unset(m, e.ty, e.span);
             }
         }
     }
@@ -42,15 +60,8 @@ pub fn with_homes(m: &Module) -> Module {
         if let Some(r) = result {
             let span = f.span;
             let empty = |ty| Expr::new(ty, span, ExprKind::Unset);
-            let init = match *m.tys.kind(f.ret) {
-                TyKind::Tuple(ref ts) => ExprKind::Tuple(ts.iter().copied().map(empty).collect()),
-                TyKind::Struct(ty) => {
-                    let TypeDefKind::Struct { fields } = &m.ty(ty).kind else { unreachable!() };
-                    ExprKind::Struct { ty, fields: (0..).zip(fields.iter().map(|x| empty(x.1))).collect() }
-                }
-                _ => ExprKind::Unset,
-            };
-            body.stmts.insert(0, Stmt { span, kind: StmtKind::Let(r.local, Expr::new(f.ret, span, init)) });
+            let init = slots(m, f.ret, span, empty);
+            body.stmts.insert(0, Stmt { span, kind: StmtKind::Let(r.local, init) });
         }
         f.body = Some(body);
     }

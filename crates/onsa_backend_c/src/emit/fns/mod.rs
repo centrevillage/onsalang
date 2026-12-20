@@ -144,12 +144,30 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     /// A scope that closes does not give back the one before: neither do the
     /// C names (`locals`), and Core reads no local out of its scope.
     fn count_reads(&mut self, body: &Block) {
+        // V-39: a skipped copy contains just one Local under zero or
+        // more fields. Ignore this occurrence, not other uses of the source.
+        let mut skipped = HashSet::new();
+        if !self.def.no_fill.is_empty() {
+            for s in &body.stmts {
+                if let StmtKind::Let(l, e) = &s.kind
+                    && self.def.skips_fill(*l)
+                {
+                    let mut root = e;
+                    while let ExprKind::Field { base, .. } = &root.kind {
+                        root = base;
+                    }
+                    skipped.insert(std::ptr::from_ref(root));
+                }
+            }
+        }
         let mut last = HashMap::new();
         let mut read = |last: &HashMap<_, _>, l: &LocalId| {
             self.read.insert(last.get(l).copied().unwrap_or(Bound::Local(*l)));
         };
         built_decls(body, &mut |m| match m {
-            Met::Expr(Expr { kind: ExprKind::Local(l), .. }) => read(&last, l),
+            Met::Expr(e @ Expr { kind: ExprKind::Local(l), .. }) if !skipped.contains(&std::ptr::from_ref(e)) => {
+                read(&last, l)
+            }
             Met::Expr(Expr { kind: ExprKind::Move(p) | ExprKind::Dup(p), .. }) => read(&last, &p.root()),
             Met::Expr(_) => {}
             Met::Decl(s, l) => {

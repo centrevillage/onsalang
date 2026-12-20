@@ -108,6 +108,7 @@ impl Cx<'_> {
     fn stmt(&mut self, s: &Stmt) {
         let local;
         let dest = match &s.kind {
+            StmtKind::Let(l, _) if self.m.fn_(self.f).skips_fill(*l) => return,
             StmtKind::Let(l, _) => {
                 local = Place::Local(*l);
                 Some(&local)

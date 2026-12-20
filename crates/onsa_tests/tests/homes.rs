@@ -347,7 +347,11 @@ fn host_and_prev_homes() {
                 assert_eq!(marked("joined"), ["a"]);
                 assert_eq!(marked("full"), ["flags", "unused"]);
                 assert_eq!(marked("step"), ["a"]);
+                assert_eq!(marked("rotate"), ["l"]);
+                assert_eq!(marked("ends"), ["left", "right"]);
                 assert!(marked("near").is_empty());
+                assert!(marked("offset").is_empty());
+                assert!(marked("holes").is_empty());
                 let tick = m.fn_(named("pipe.__tick"));
                 assert!(!tick.homes_of(local(tick, "next")).is_empty());
 
@@ -417,3 +421,70 @@ fn host_and_prev_homes() {
 
 #[path = "homes/reuse.rs"]
 mod reuse;
+
+#[test]
+fn overwritten_copies() {
+    onsa_diag::stack::run(|| {
+        let (mut cases, errors) = case::collect_files(&case::repo_root(), &|p| p == "tests/host/overwrite_c.onsa");
+        assert!(errors.is_empty(), "{errors:?}");
+        let setup = cases.pop().unwrap().setup.unwrap();
+        let mut loaded = onsa_driver::Loaded::from_input(setup.input).unwrap();
+        let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+        assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+        let out = onsa_driver::build_analyzed(&loaded, &a, "host").unwrap();
+        let m = &out.module;
+        let bound = onsa_interp::with_homes(m);
+        let (plain, alias) = (Interp::new(m), Interp::new(&bound));
+        let id = |name| plain.fn_by_name(&format!("overwrite_c.{name}")).unwrap();
+        for name in ["both", "mixed", "single", "step"] {
+            let f = m.fn_(id(name));
+            assert_eq!(f.no_fill, [local(f, "o")], "{name}");
+            assert_eq!(f.reuse, None);
+            assert!(!m.moves.iter().any(|site| site.fn_ == id(name)), "{name}");
+        }
+        let live = id("live");
+        assert!(m.fn_(live).no_fill.is_empty());
+        assert_eq!(m.moves.iter().filter(|site| site.fn_ == live).count(), 6);
+        for it in [&plain, &alias] {
+            for x in 0..=16 {
+                let initial = if x == 0 { 8 } else { x };
+                let expected = 4 * x + 4 + 4 * 8 + 2 * initial;
+                let Value::U32(v) = it.call(id("run"), vec![Value::U32(x)]).unwrap() else { panic!() };
+                assert_eq!(v, expected);
+            }
+        }
+        assert_eq!(setup.test.host.len(), 2);
+        for seq in &setup.test.host {
+            let want = records(&plain, seq);
+            assert!(!want.is_empty());
+            assert_eq!(records(&alias, seq), want);
+        }
+        // §11.2 forbids source var in a flow. Write both elements
+        // directly in the tick Core, preserving the delay's value.
+        use onsa_core::{Bounds, Expr, ExprKind, Lit, Stmt, StmtKind, Types};
+        let mut tick = m.clone();
+        let f = &mut tick.fns[id("pipe.__tick").0 as usize];
+        let body = &mut f.body.as_mut().unwrap().stmts;
+        let StmtKind::Let(old, src) = body[0].kind.clone() else { panic!() };
+        let span = src.span;
+        for k in 0..2 {
+            let index = Box::new(Expr::new(Types::U32, span, ExprKind::Lit(Lit::Int(k))));
+            let dst = Place::Index(Box::new(Place::Local(old)), index.clone(), span, Bounds::Known);
+            let read = ExprKind::Index { base: Box::new(src.clone()), index, bounds: Bounds::Known };
+            let kind = StmtKind::Assign(dst, Expr::new(Types::U32, span, read));
+            body.insert(1 + k as usize, Stmt { span, kind });
+        }
+        f.no_fill = vec![old];
+        onsa_core::verify::verify_form(&tick, tick.form).unwrap();
+        let changed = onsa_interp::with_homes(&tick);
+        let flow = &setup.test.host[1];
+        assert_eq!(records(&Interp::new(&changed), flow), records(&plain, flow));
+        tick.fns[id("pipe.__tick").0 as usize].body.as_mut().unwrap().stmts.remove(2);
+        assert_eq!(onsa_core::verify::verify_form(&tick, tick.form).unwrap_err().rule, onsa_core::Rule::V39);
+        let run = host::run_target("host", &setup.test.host.iter().collect::<Vec<_>>(), &out);
+        assert_eq!(run.results.len(), 2, "{run:?}");
+        for seq in &run.results {
+            assert!(matches!(seq.outcome, host::Outcome::Passed { compared } if compared > 0), "{run:?}");
+        }
+    });
+}

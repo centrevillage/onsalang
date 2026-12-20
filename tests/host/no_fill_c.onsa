@@ -28,6 +28,16 @@
 //   { call = "fn", args = { x = 3 }, status = 0, result = 3 },
 // ]
 // [[test.host]]
+// name = "read only the written prefix and suffix"
+// target = "host"
+// fn = "no_fill_c.ends"
+// steps = [{ call = "fn", args = { x = 2 }, status = 0, result = 76 }]
+// [[test.host]]
+// name = "holes survive returns, copies, calls, views and shifted reads"
+// target = "host"
+// fn = "no_fill_c.holes"
+// steps = [{ call = "fn", args = { x = 2 }, status = 0, result = 31 }]
+// [[test.host]]
 // name = "initial values remain observable"
 // target = "host"
 // fn = "no_fill_c.near"
@@ -131,4 +141,58 @@ pub flow pipe(x: U32 at sample) -> U32 at sample {
   let old: [U32; 10] = prev~(^next)
   let next = step(x, old[0])
   next[0] + next[9]
+}
+
+const M: U32 = 8
+
+fn rotate(x: [U32; 8]) -> [U32; 8] {
+  var l = [0; 8]
+  for i in 1 ..< M { l[i - 1] = x[i] }
+  l[M - 1] = x[0]
+  l
+}
+
+@export
+pub fn ends(x: U32) -> U32 {
+  var left = [0; 9]
+  var right = [0; 9]
+  right[M] = x
+  for i in 1 ..< M { right[i] = x }
+  for i in 0 ..< M { left[i] = x + i }
+  var total = 0
+  let a = rotate([x; 8])
+  for i in 0 ..< M {
+    total = total + left[i] + right[i + 1] + a[i]
+  }
+  total
+}
+
+fn offset(x: U32) -> [U32; 3] {
+  var a = [3; 3]
+  for i in 0 ..< 2 { a[i] = x }
+  a[MID - 3] = x
+  a
+}
+
+fn last(xs: [U32; 3]) -> U32 { xs[2] }
+fn viewed(xs: Span[U32]) -> U32 { xs[2] }
+
+@export
+pub fn holes(x: U32) -> U32 {
+  var src = [4; 3]
+  src[0] = x
+  let copy = src
+  var arg = [5; 3]
+  arg[0] = x
+  var buf = [6; 3]
+  buf[0] = x
+  var shifted = [7; 3]
+  for i in 0 ..< 2 { shifted[i] = x }
+  var same = [8; 3]
+  var sum = 0
+  for i in 0 ..< 2 {
+    same[i] = x
+    sum = sum + same[i] + shifted[i + 1]
+  }
+  sum + offset(x)[2] + copy[2] + last(arg) + viewed(buf.slice(0, 3))
 }

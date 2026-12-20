@@ -1,0 +1,104 @@
+// onsa.toml
+// [package]
+// name = "overwrite_c"
+// edition = "2026"
+// [export]
+// prefix = "ow_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+// [test]
+// spec = ["§3.5", "§7", "§11.4", "§12.7", "§13.4"]
+//
+// [[test.host]]
+// name = "overwritten and live copies"
+// target = "host"
+// fn = "overwrite_c.run"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 0, result = 52 },
+//   { call = "fn", args = { x = 3 }, status = 0, result = 54 },
+// ]
+// [[test.host]]
+// name = "overwritten tick local"
+// target = "host"
+// flow = "overwrite_c.pipe"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [2, 3, 1], status = 0, output = [2, 5, 6] },
+// ]
+
+pub struct Pair { r: [U32; 2], l: [U32; 2] }
+pub struct Mix { pair: Pair, n: U32 }
+
+fn both(s: Pair, x: U32) -> Pair {
+  var o = s
+  for i in 0 ..< 2 {
+    o.r[i] = x + i
+    o.l[i] = s.r[i]
+  }
+  o
+}
+
+fn mixed(s: Mix, x: U32) -> Mix {
+  var o = s
+  o.n = x
+  o.pair.r = [o.n; 2]
+  for i in 0 ..< 2 { o.pair.l[i] = o.pair.r[i] }
+  o
+}
+
+fn single(s: Pair, x: U32) -> U32 {
+  var o = s.l
+  for i in 0 ..< 2 { o[i] = x + i }
+  o[1]
+}
+
+fn read(inout o: Pair) -> U32 { o.l[0] }
+
+fn live(s: Pair, x: U32) -> U32 {
+  var part = s
+  part.r = [x; 2]
+  var early = s
+  early.r = [x; 2]
+  let y = early.l[0]
+  early.l = [x; 2]
+  var arm = s
+  arm.r = [x; 2]
+  if x > 0 { arm.l = [x; 2] }
+  var empty = s
+  empty.r = [x; 2]
+  for i in 1 ..< 1 { empty.l = [i; 2] }
+  var passed = s
+  let z = read(inout passed)
+  passed.r = [x; 2]
+  passed.l = [x; 2]
+  let n = part.l[1] + y + arm.l[0] + empty.l[1] + z
+  var stop = s
+  stop.r = [x; 2]
+  if x == 0 { return n + stop.l[1] }
+  stop.l = [x; 2]
+  n + stop.l[1]
+}
+
+@export
+pub fn run(x: U32) -> U32 {
+  let s = Pair { r: [2; 2], l: [8; 2] }
+  let p = both(s, x)
+  let m = mixed(Mix { pair: s, n: 7 }, x)
+  p.r[1] + p.l[0] + m.n + m.pair.l[1] + single(s, x) + live(s, x)
+}
+
+rt fn step(old: [U32; 2], x: U32) -> [U32; 2] {
+  var o = old
+  for i in 0 ..< 2 { o[i] = old[i] + x }
+  o
+}
+
+@export
+pub flow pipe(x: U32 at sample) -> U32 at sample {
+  let next = step(prev~(^next), x)
+  next[0]
+}

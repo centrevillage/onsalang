@@ -268,7 +268,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         if !f.no_fill.is_empty() {
             // A subsequence: omissions are safe. This also checks order,
             // uniqueness and range without indexing by an unchecked id.
-            let mut proved = crate::bounds::no_fill(f, body, &tables).into_iter();
+            let mut proved = crate::bounds::no_fill(m, f, body, &tables).into_iter();
             for &l in &f.no_fill {
                 if !proved.any(|p| p == l) {
                     return Err(v.err(Rule::V39, format!("invalid or out-of-order no_fill local {}", l.0)));

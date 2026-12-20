@@ -425,7 +425,7 @@ pub struct FnDef {
     pub reuse: Option<LocalId>,
     /// Resolved storage, ordered by (local, part). Empty before normalization.
     pub homes: Vec<Home>,
-    /// Array fills proved dead (V-39), in increasing local order.
+    /// Initial fills and copies proved dead (V-39), in increasing local order.
     pub no_fill: Vec<LocalId>,
     pub rt: bool,
     pub locals: Vec<Local>,

@@ -46,10 +46,12 @@ fn case(n: u32, make: impl FnOnce(CTy) -> Vec<Stmt>) -> Module {
     m
 }
 
+#[track_caller]
 fn good(m: &Module) {
     verify_form(m, Form::Normal).unwrap();
 }
 
+#[track_caller]
 fn bad(mut m: Module) {
     let e = verify_form(&m, Form::Normal).expect_err("unproved no_fill");
     assert!(e.rule == Rule::V39 && e.span.is_some(), "{e}");
@@ -128,29 +130,105 @@ fn contiguous() {
     }
 }
 
+// A hole is observable on a whole-array use, even without an indexed read.
+fn copied(n: u32, mut stmts: Vec<Stmt>) -> Module {
+    case(n, |a| {
+        stmts.push(bind(2, local_at(a, 0)));
+        stmts
+    })
+}
+
 #[test]
 fn holes() {
     for k in 0..3 {
-        bad(case(3, |_| (0..3).filter(|&i| i != k).map(|i| write(int(i))).collect()));
+        let writes = (0..3).filter(|&i| i != k).map(|i| write(int(i))).collect();
+        bad(copied(3, writes));
     }
-    bad(case(2, |_| vec![write(one()), write(int(0))]));
-    bad(case(4, |_| vec![full(3)]));
+    good(&copied(2, vec![write(one()), write(int(0))]));
+    bad(copied(4, vec![full(3)]));
     let mut checked = write(int(0));
     let Assign(Place::Index(_, _, _, bounds), _) = &mut checked.kind else { unreachable!() };
     *bounds = Bounds::Checked;
-    bad(case(1, |_| vec![checked]));
-    bad(case(1, |_| vec![run(one(), one(), vec![write(int(0))])]));
-    bad(case(1, |_| vec![bind(3, one()), run(int(0), read(3), vec![write(int(0))])]));
+    bad(copied(1, vec![checked]));
+    bad(copied(1, vec![run(one(), one(), vec![write(int(0))])]));
+    bad(copied(1, vec![bind(3, one()), run(int(0), read(3), vec![write(int(0))])]));
     let mut i = binary(BinOp::Add, read(1), one());
     let ExprKind::Binary { overflow, .. } = &mut i.kind else { unreachable!() };
     *overflow = Overflow::Wrap;
-    bad(case(2, |_| vec![write(int(0)), run(int(0), one(), vec![write(i)])]));
+    bad(copied(2, vec![write(int(0)), run(int(0), one(), vec![write(i)])]));
+}
+
+#[test]
+fn two_ends() {
+    let get = |a, i| bind(3, known_at(Types::U32, local_at(a, 0), i));
+    let ends = |k| vec![write(int(4)), run(int(3), int(4), vec![write(read(1))]), full(k)];
+    good(&copied(5, ends(3)));
+    bad(copied(5, ends(2)));
+    for (i, pass) in [(1, true), (2, false), (3, true)] {
+        let m = case(5, |a| {
+            let mut body = ends(2);
+            body.push(get(a, int(i)));
+            body
+        });
+        if pass { good(&m) } else { bad(m) }
+    }
+    let shifted = |d| {
+        case(5, |a| {
+            vec![
+                run(int(3), int(5), vec![write(read(1))]),
+                run(int(0), int(2), vec![get(a, binary(BinOp::Add, read(1), int(d)))]),
+            ]
+        })
+    };
+    good(&shifted(3));
+    bad(shifted(2));
+    bad(case(2, |a| vec![run(int(0), one(), vec![write(read(1)), get(a, read(1))])]));
+    bad(case(2, |a| vec![write(int(0)), bind(1, int(0)), get(a, read(1))]));
+    let mut returned = case(2, |_| vec![full(1)]);
+    let g = &mut returned.fns[0];
+    g.ret = g.locals[0].ty;
+    g.sret = true;
+    g.ret_local = Some(ResultLocal { local: LocalId(0), by: ResultBy::Let });
+    g.body.as_mut().unwrap().value = Some(Box::new(local_at(g.ret, 0)));
+    bad(returned);
+}
+
+#[test]
+fn one_write_alias() {
+    let via = |i, rhs| {
+        vec![
+            st(at(), Alias(LocalId(3), known_place(Place::Local(LocalId(0)), i))),
+            st(at(), Assign(Place::Local(LocalId(3)), rhs)),
+        ]
+    };
+    let alias = |mut m: Module| {
+        m.fns[0].locals[3].kind = LocalKind::Alias { write: true };
+        m
+    };
+    good(&alias(copied(1, via(int(0), one()))));
+    good(&alias(copied(2, vec![run(int(0), int(2), via(read(1), one()))])));
+    bad(alias(case(1, |a| via(int(0), known_at(Types::U32, local_at(a, 0), int(0))))));
+    let mut twice = via(int(0), one());
+    twice.push(st(at(), Assign(Place::Local(LocalId(3)), one())));
+    bad(alias(case(1, |_| twice)));
+}
+
+#[test]
+fn checked_endpoints() {
+    let end = || Expr::new(Types::U32, at(), ExprKind::Const(ConstId(0)));
+    let with_end = |mut m: Module| {
+        m.consts.push(ConstDef::new("END".into(), Types::U32, sp(), onsa_sema::DefId(0), ConstInit::Expr(int(4))));
+        m
+    };
+    let last = |d| with_end(copied(4, vec![full(3), write(binary(BinOp::Sub, end(), int(d)))]));
+    good(&last(1));
+    bad(last(2));
 }
 
 #[test]
 fn before_full() {
     let get = |a| known_at(Types::U32, local_at(a, 0), int(0));
-    bad(case(2, |a| vec![write(int(0)), put(0, one(), get(a))]));
+    good(&case(2, |a| vec![write(int(0)), put(0, one(), get(a))]));
     bad(case(2, |a| vec![bind(3, known_at(Types::U32, local_at(a, 0), one())), full(2)]));
     bad(case(1, |a| vec![bind(2, local_at(a, 0)), full(1)]));
     bad(case(1, |a| vec![write(binary(BinOp::BitAnd, get(a), int(0))), full(1)]));
@@ -158,22 +236,22 @@ fn before_full() {
     let mut m = case(1, |_| vec![st(at(), Alias(LocalId(2), Place::Local(LocalId(0)))), full(1)]);
     m.fns[0].locals[2].kind = LocalKind::Alias { write: false };
     bad(m);
-    let mut m = case(1, |_| vec![full(1)]);
+    let mut m = case(2, |_| vec![full(1)]);
     let a = m.fns[0].locals[0].ty;
     let view = m.tys.intern(TyKind::Span(Types::U32));
     let x = Expr::new(view, at(), ExprKind::SpanOf(Box::new(local_at(a, 0))));
     m.fns[0].locals[2].ty = view;
-    m.fns[0].body.as_mut().unwrap().stmts.insert(1, bind(2, x));
+    m.fns[0].body.as_mut().unwrap().stmts.push(bind(2, x));
     m.fill_all_facts();
     bad(m);
-    let mut m = case(1, |a| {
+    let mut m = case(2, |a| {
         let args = vec![Arg { mode: Mode::Inout, expr: local_at(a, 0) }];
         vec![
+            full(1),
             st(
                 at(),
                 StmtKind::Expr(Expr::new(Types::UNIT, at(), ExprKind::Call { callee: Callee::Fn(FnId(1)), args })),
             ),
-            full(1),
         ]
     });
     let p = Param { local: LocalId(0), mode: Mode::Inout, ty: a };
@@ -230,12 +308,21 @@ fn process_ranges() {
         let a = m.tys.intern(TyKind::Array(Types::U32, 1));
         let mut body = vec![bind(0, repeat(a, 1, int(0)))];
         body.extend(writes);
+        body.push(bind(2, local_at(a, 0)));
         m.flows[0].fns.process_body = Some(FnId(m.fns.len() as u32));
-        mark(&mut m, &[a, Types::U32], body, &[0]);
+        mark(&mut m, &[a, Types::U32, a], body, &[0]);
         m
     };
     let shifted = write(binary(BinOp::Sub, read(1), one()));
-    for mut m in [process(vec![run(int(0), int(2), vec![shifted])]), process(vec![full(2)])] {
+    // Even a Known index must not be narrowed after overflow.
+    let overflow = binary(BinOp::Add, int(u32::MAX.into()), one());
+    let under = binary(BinOp::Sub, int(0), one());
+    for mut m in [
+        process(vec![run(int(0), int(2), vec![shifted])]),
+        process(vec![full(2)]),
+        process(vec![run(int(0), one(), vec![write(overflow)])]),
+        process(vec![run(int(0), one(), vec![write(under)])]),
+    ] {
         assert_eq!(verify_form(&m, Form::Normal).unwrap_err().rule, Rule::V39);
         m.fns.last_mut().unwrap().no_fill.clear();
         good(&m);
@@ -300,4 +387,80 @@ fn linear() {
     assert_eq!(one, 3);
     assert_eq!(one, count(1, 1 << 20));
     assert_eq!(count(2000, 1), 2000 * one);
+}
+
+#[test]
+fn copied_tuple() {
+    let make = |n: u32| {
+        let mut m = Module::default();
+        let t = m.tys.intern(TyKind::Tuple(vec![Types::U32; n as usize].into()));
+        let mut stmts = vec![bind(0, local_at(t, 1))];
+        for i in 0..n {
+            let p = Place::Field(Box::new(Place::Local(LocalId(0))), i);
+            stmts.push(st(at(), Assign(p, one())));
+        }
+        mark(&mut m, &[t, t, t], stmts, &[0]);
+        m.fns[0].params.push(Param { local: LocalId(1), mode: Mode::Borrow, ty: t });
+        m
+    };
+    good(&make(8));
+    bad(make(9));
+    let mut hole = make(2);
+    hole.fns[0].body.as_mut().unwrap().stmts.pop();
+    bad(hole);
+    let mut early = make(2);
+    let t = early.fns[0].locals[0].ty;
+    early.fns[0].body.as_mut().unwrap().stmts.insert(2, bind(2, local_at(t, 0)));
+    bad(early);
+}
+
+#[test]
+fn copied_array() {
+    let mut m = case(1, |a| vec![bind(0, local_at(a, 2)), full(1)]);
+    let a = m.fns[0].locals[0].ty;
+    let g = &mut m.fns[0];
+    g.params.push(Param { local: LocalId(2), mode: Mode::Borrow, ty: a });
+    g.body.as_mut().unwrap().stmts.remove(0);
+    good(&m);
+    let mut indexed = m.clone();
+    let rows = indexed.tys.intern(TyKind::Array(a, 1));
+    let g = &mut indexed.fns[0];
+    g.locals[2].ty = rows;
+    g.params[0].ty = rows;
+    g.body.as_mut().unwrap().stmts[0] = bind(0, known_at(a, local_at(rows, 2), int(0)));
+    indexed.fill_all_facts();
+    bad(indexed);
+    let g = &mut m.fns[0];
+    g.ret = a;
+    g.sret = true;
+    g.ret_local = Some(ResultLocal { local: LocalId(0), by: ResultBy::Let });
+    g.body.as_mut().unwrap().value = Some(Box::new(local_at(a, 0)));
+    g.reuse = Some(LocalId(2));
+    bad(m);
+}
+
+#[test]
+fn copied_struct() {
+    let mut m = Module::default();
+    let id = TypeId(0);
+    let fields = vec![("x".into(), Types::U32), ("y".into(), Types::U32)];
+    m.types.push(TypeDef { name: "Two".into(), kind: TypeDefKind::Struct { fields } });
+    let t = m.tys.intern(TyKind::Struct(id));
+    let p = |i| Place::Field(Box::new(Place::Local(LocalId(0))), i);
+    let body = vec![bind(0, local_at(t, 1)), st(at(), Assign(p(0), one())), st(at(), Assign(p(1), one()))];
+    mark(&mut m, &[t, t, Types::U32], body, &[0]);
+    m.fns[0].params.push(Param { local: LocalId(1), mode: Mode::Borrow, ty: t });
+    good(&m);
+    let mut early = m.clone();
+    let field = ExprKind::Field { base: Box::new(local_at(t, 0)), index: 1 };
+    early.fns[0].body.as_mut().unwrap().stmts[2] = st(at(), Assign(p(1), Expr::new(Types::U32, at(), field)));
+    bad(early);
+    let mut alias = m.clone();
+    alias.fns[0].locals[2].kind = LocalKind::Alias { write: false };
+    alias.fns[0].body.as_mut().unwrap().stmts.insert(2, st(at(), Alias(LocalId(2), p(1))));
+    bad(alias);
+    m.clear_facts();
+    m.facts.declare(id, false);
+    m.fill_all_facts();
+    bad(m);
 }

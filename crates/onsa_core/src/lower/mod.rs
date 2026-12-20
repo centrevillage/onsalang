@@ -521,16 +521,24 @@ fn after_bounds(mut module: Module, init: &HashSet<FnId>) -> Result<Module, Lowe
 }
 
 pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
+    let mut tables = None;
     if module.form == Form::Normal {
         for i in 0..module.fns.len() {
-            module.fns[i].reuse = homes::reuse(module, &module.fns[i]);
+            module.fns[i].homes.clear();
+            module.fns[i].reuse = None;
+            // Prefer a dead copy to a conditional one, before callers
+            // choose their homes. Prove again with the final homes below.
+            let f = &module.fns[i];
+            if let Some(b) = homes::reuse(module, f)
+                && !crate::bounds::collect_no_fill(module, f, &mut tables).contains(&f.result_local().unwrap())
+            {
+                module.fns[i].reuse = Some(b);
+            }
         }
     }
-    let mut tables = None;
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
         if module.form == Form::Normal {
-            module.fns[i].homes.clear();
             module.fns[i].homes = homes::collect(module, &module.fns[i]);
             module.fns[i].no_fill = crate::bounds::collect_no_fill(module, &module.fns[i], &mut tables);
         }
