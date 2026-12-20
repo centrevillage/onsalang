@@ -1,0 +1,13 @@
+# 普通に書いた flow の生成 C が手書きの C より遅くなる形の最小のソース（R-636〜R-643）
+[package]
+name = "survey"
+edition = "2026"
+
+[export]
+prefix = "survey_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict"
+provides = []

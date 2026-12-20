@@ -1,0 +1,158 @@
+// 生成 C が手書きの C より遅くなる形の最小のソース。どれも性能のための回避策を入れずに普通に書いた形。
+// 各 flow の頭の行に、見せる R を書く。手書きの C は bench/ref.c、測りは results/bench.txt。
+use std.math.{exp, sin, clamp, sum}
+
+// --- R-636 状態の構造体を写した後に元の値を読む fn（輪のバッファ） ----------
+
+pub struct Ring: Default {
+  buf: [F32; 4096],
+  w: U32,
+}
+
+/// 1 サンプル書いて、書く位置を進める
+pub rt fn push(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.buf[r.w] = x
+  o.w = (r.w + 1) % 4096
+  o
+}
+
+/// R-636: 1000 サンプル前の値
+@export
+pub flow ring(x: F32 at sample) -> F32 at sample {
+  let r = push(prev~(^r), x)
+  r.buf[(r.w + 4096 - 1000) % 4096]
+}
+
+// --- R-637 .down~(N) の段 --------------------------------------------------
+
+/// 32 サンプルに 1 回、揺らした一次の係数を作る（係数には外のサンプルレート sr を使う）
+pub flow coef(fc: F32 at block, sr: F32 at block) -> F32 at sample {
+  let ph: F32 = prev~(^ph_next)
+  let ph_next = if ph >= 0.99 { 0.0 } else { ph + 0.01 }
+  exp(-6.2831855 * fc * (1.0 + 0.5 * sin(6.2831855 * ph)) / sr)
+}
+
+/// R-637: 制御のレートで係数を作る一次の低域通過
+@export
+pub flow down(
+  x: F32 at sample,
+  @param(min: 20.0, max: 5000.0, default: 800.0)
+  fc: F32 at block,
+) -> F32 at sample {
+  let a = coef~(fc, sample_rate()).down~(32) at sample
+  let y = x + a * (prev~(^y) - x)
+  y
+}
+
+// --- R-638 vdelay~ ----------------------------------------------------------
+
+/// R-638: 遅延が block の値の vdelay~
+@export
+pub flow vd(
+  x: F32 at sample,
+  @param(min: 1.0, max: 48000.0, default: 12000.0)
+  d: F32 at block,
+) -> F32 at sample {
+  vdelay~(x, d, 48000)
+}
+
+// --- R-639 整数のカウンタ -----------------------------------------------------
+
+/// R-639: len サンプルごとに入力を取って保つ
+@export
+pub flow hold(
+  x: F32 at sample,
+  @param(min: 1, max: 64, default: 4)
+  len: U32 at block,
+) -> F32 at sample {
+  let n: U32 = prev~(^n_next)
+  let v: F32 = prev~(^v_next)
+  let n_next = if n + 1 >= len { 0 } else { n + 1 }
+  let v_next = if n == 0 { x } else { v }
+  v_next
+}
+
+// --- R-640 clamp ------------------------------------------------------------
+
+/// R-640: 硬い切り取り
+@export
+pub flow clip(
+  x: F32 at sample,
+  @param(min: 1.0, max: 20.0, default: 4.0)
+  g: F32 at block,
+) -> F32 at sample {
+  clamp(g * x, -1.0, 1.0)
+}
+
+// --- R-641 par~ の出力の和（複製の本体に when~ と reset_if~） ----------------
+
+/// のこぎり波に一次の低域通過
+pub flow voice(f: F32 at block) -> F32 at sample {
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + f / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  let x = 2.0 * ph - 1.0
+  let y = x + 0.6 * (prev~(^y) - x)
+  y
+}
+
+/// 1 から指数で減る
+pub flow decay(k: F32 at block) -> F32 at sample {
+  let e: F32 = prev~(^e_next, 1.0)
+  let e_next = e * k
+  e
+}
+
+/// 声 1 つ: g が th を超えている間だけ進み（when~）、超えた瞬間に減衰を頭に戻す（reset_if~）
+pub flow gated(g: F32 at sample, th: F32 at block, f: F32 at block, k: F32 at block) -> F32 at sample {
+  let on = g > th
+  let was = prev~(on)
+  let start = on && !was
+  let v = voice~(f).when~(on)
+  let e = decay~(k).reset_if~(start)
+  if on { v * e } else { 0.0 }
+}
+
+/// R-641: 8 声の和
+@export
+pub flow pargate(
+  g: F32 at sample,
+  @param(min: 20.0, max: 2000.0, default: 110.0)
+  f0: F32 at block,
+) -> F32 at sample {
+  let vs = par~ i in 0 ..< 8 { gated~(g, F32.from(i) * 0.125, f0 * F32.from(i + 1), 0.9999) }
+  sum(vs)
+}
+
+// --- R-642 par~ の複製ごとの block の段 ----------------------------------------
+
+/// 一次の低域通過（係数は fc から block の段で作る）
+pub flow lp(x: F32 at sample, fc: F32 at block, g: F32 at block) -> F32 at sample {
+  let a = exp(-6.2831855 * fc / sample_rate())
+  let y = x + a * (prev~(^y) - x)
+  y * g
+}
+
+/// R-642: 同じ fc の一次を 8 本、利得を変えて並べる（係数の exp は声によらない）
+@export
+pub flow pardup(
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 1000.0)
+  fc: F32 at block,
+) -> F32 at sample {
+  let ys = par~ i in 0 ..< 8 { lp~(x, fc, 1.0 / F32.from(i + 1)) }
+  sum(ys)
+}
+
+// --- R-643 process の呼び出しごとの手間 --------------------------------------
+
+/// R-643: 利得を掛けるだけ
+@export
+pub flow gain(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  g: F32 at block,
+) -> F32 at sample {
+  x * g
+}
