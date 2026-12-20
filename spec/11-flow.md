@@ -452,15 +452,16 @@ UI の宣言を DSP の式の中に書く FAUST（`hslider(...)`）と違い、�
 テストの完全な名前のテキストは、モジュールの経路、空白一つ、名前を Onsa の文字列リテラルとして書いたもの（引用符で囲み、`\` を `\\`、`"` を `\"`、`{` を `{{`、`}` を `}}` にし、他の文字はそのまま並べる。名前は制御文字を含まないので、エスケープはこの四つで決まる）をつないだもので、`onsa test --filter` はこれと照合する（§18.2）。
 結果のテキストの形は [`spec/tools.md`](tools.md) §4、`--json` の形は §18.1 に定める。
 
-性質の検査（property-based testing）は構文ではなくライブラリで行う。`std.test` の `check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}` は、`g` から `cases` 個の値を生成して `p` を検査し、反例を `Show` で表示して panic する。
+性質の検査（property-based testing）は構文ではなくライブラリで行う。`std.test` の `check[T: Show](cases: U32, g: Gen[T], p: fn!(T) -> Bool) uses {Random}` は、`g` から `cases` 個の値を生成して `p` を検査し、最初の反例で panic する（値は §18.1 の `input`）。
 反例の panic は `check` の呼び出しの位置で、文面は約束しない（`p` の中の panic は、その位置で、`calls` に `check` の呼び出しが入る、§18.1）。
-生成器は `gen.f32(lo, hi)`、`gen.u32(lo, hi)`、`gen.pair(g1, g2)` など。種はテストランナーが与えるので決定的で、`onsa test --seed` で変えられる。
+生成器は次で全てである: `gen.f32(lo, hi)` と `gen.u32(lo, hi)`（`lo <= x && x <= hi` の値）、`gen.pair(g1, g2)`。`lo <= hi` でないか、`gen.f32` の端が有限でなければ、呼び出しの位置の panic である。値の分布は約束しない。
+`Random` の値の並びは、テストの完全な名前と `onsa test --seed` の値（§18.2）だけで決まり、一つのテストは始めから終わりまで一つの並びを使う。並びの作り方は約束しない（版で変わりうる）。
 
 ```onsa
 use std.test.{check, gen}
 
-test "wrap01 stays in [0, 1)" {
-  check(1000, gen.f32(-1.0e6, 1.0e6), fn(x: F32) -> Bool {
+test "wrap01 stays in [0, 1) for x >= 0" {
+  check(1000, gen.f32(0.0, 1.0e6), fn(x: F32) -> Bool {
     let y = wrap01(x)
     0.0 <= y && y < 1.0
   })

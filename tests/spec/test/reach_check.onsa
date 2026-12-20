@@ -13,7 +13,7 @@
 
 use std.test.{check, gen}
 
-test "wrap01 stays in [0, 1)" {
+test "wrap01 stays in [0, 1) for x >= 0" {
   check(100, gen.f32(0.0, 1.0), fn(x: F32) -> Bool {   //~ E0200 //~ E0200
     0.0 <= x && x < 1.0
   })
