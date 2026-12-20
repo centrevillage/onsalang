@@ -92,6 +92,7 @@ test "resonator decays" {
 ```onsa
 // §17.3 と同じモジュール（resonator を参照する）
 use std.math.floor
+use std.dsp.smooth
 
 /// 素朴なのこぎり波（エイリアシングあり。例示用）
 pub flow saw(f0: F32 at block) -> F32 at sample {
@@ -101,13 +102,6 @@ pub flow saw(f0: F32 at block) -> F32 at sample {
 
 pub rt fn wrap01(x: F32) -> F32 {
   x - floor(x)
-}
-
-/// block の値を、時定数 time 秒の一次遅れでサンプルごとに滑らかにする
-pub flow smooth(x: F32 at block, time: F32 at init) -> F32 at sample {
-  let a = exp(-1.0 / (time * sample_rate())) // init: init で 1 回
-  let y = x + a * (prev~(^y) - x)
-  y
 }
 
 @export
@@ -128,7 +122,7 @@ pub flow voice(
 }
 ```
 
-flow の中で、`~` の付いた `saw` `resonator` `smooth` は状態を持つインスタンス、`wrap01` `exp` `floor` は状態を持たない関数である。呼び出しの形だけで区別できる。
+flow の中で、`~` の付いた `saw` `resonator` `smooth` は状態を持つインスタンス、`wrap01` `floor` は状態を持たない関数である。呼び出しの形だけで区別できる。
 
 遅延線を持つ例:
 

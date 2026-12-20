@@ -1,0 +1,208 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.4", "§11.6", "§11.8", "§13.4", "§2.4"]
+
+// M5-03 U3/t, S-579 (the doc comment of std.dsp `smooth`, S-1449; the expectations are worked out from its words only):
+//   "Follows `x` with a one-pole low-pass filter. `time` is the time constant in seconds: after `time`, a step has covered about 63% of its height.
+//    With T = time * sample_rate() and k = 1 / (1 + T), each output is (1 - k) * previous + k * x. The output starts from 0, and again after reset and
+//    reset_if~. When time is not greater than 0 (a NaN included), the output is x. Rounding can stop the output just short of a constant x. A NaN or an
+//    infinity in x persists until reset or reset_if~."
+// Every F32 operation of the formula is one operation rounded once (§13.4: no FMA, no regrouping), the order is the one of the formula: ((1 - k) * previous) + (k * x),
+// with T and k rounded to F32 first. The values are bit exact (the F32 model is tools/model.py, written from the words above; the arrays come from tools/gen.py).
+// The Params field of the flow is its `block` input `time` (§11.6); the sample rate is the last argument of render and of init (§11.6).
+// Times that are powers of two over the rate make T and k exact: 2^-10 s at 1024 Hz is T = 1 (k = 0.5), 3 * 2^-10 s is T = 3 (k = 0.25, 1 - k = 0.75).
+
+use std.dsp.smooth
+use std.dsp.test.assert_near
+use std.math.is_nan
+
+fn filled(n: U32, v: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n { b[i] = v }
+  b
+}
+
+const S1: [F32; 24] = [0.5, 0.75, 0.875, 0.9375, 0.96875, 0.984375, 0.9921875, 0.99609375, 0.9980469, 0.99902344, 0.9995117, 0.99975586, 0.9998779, 0.99993896, 0.9999695, 0.99998474, 0.9999924, 0.9999962, 0.9999981, 0.99999905, 0.9999995, 0.99999976, 0.9999999, 0.99999994]
+const S2: [F32; 16] = [0.0, 0.0, 0.0, 0.0, 0.25, 0.4375, 0.578125, 0.68359375, 0.7626953, 0.8220215, 0.8665161, 0.8998871, 0.9249153, 0.9436865, 0.95776486, 0.96832365]
+const S5_FIRST: [F32; 8] = [0.0, 0.125, 0.34375, 0.6328125, 0.9746094, 1.355957, 1.7669678, 2.2002258]
+const X6: [F32; 6] = [0.5, -2.0, 3.0, 0.0, 7.25, -0.125]
+const S7_HUGE: [U32; 4] = [0x05DD89BA, 0x065D89BA, 0x06A6274C, 0x06DD89BA]
+const S8_A: [F32; 6] = [0.5, 0.75, 0.875, 0.9375, 0.96875, 0.984375]
+const S8_B: [F32; 6] = [0.2, 0.36, 0.48800004, 0.59040004, 0.67232007, 0.73785603]
+const S9_A: [F32; 4] = [0.5, 0.75, 0.875, 0.9375]
+const S9_B: [F32; 4] = [0.953125, 0.96484375, 0.9736328, 0.9802246]
+const X11: [F32; 16] = [-0.55, 0.64, -0.04, 1.15, 0.47, -0.21, 0.98, 0.3, -0.38, 0.81, 0.13, -0.55, 0.64, -0.04, 1.15, 0.47]
+
+test "k = 0.5 (T = 1): a constant 1 climbs 1 - 2^-(n+1) exactly and is 1.0 from the 25th sample (the tie 1 - 2^-25 goes to even)" {
+  // y[n] = 0.5 * y[n-1] + 0.5 is exact while 1 - 2^-(n+1) has 24 bits (n <= 23, 0x3F7FFFFF at n = 23); the next sum 1 - 2^-25 is half way between 0x3F7FFFFF and
+  // 0x3F800000, and the even one (the mantissa 0) is 1.0.
+  let o = smooth.render(smooth.Params { time: 0.0009765625 }, filled(40, 1.0), 1024.0)
+  for n in 0 ..< 24 {
+    assert o.out[n].to_bits() == S1[n].to_bits()
+  }
+  assert o.out[23].to_bits() == 0x3F7FFFFF
+  for n in 24 ..< 40 {
+    assert o.out[n] == 1.0
+  }
+}
+
+test "k = 0.25 (T = 3): the output starts from 0 and a step of 1 after 4 zeros climbs 0.25, 0.4375, 0.578125, 0.68359375, ..." {
+  // y = 0.75 * previous + 0.25 * x: 0.25, 0.75 * 0.25 + 0.25 = 0.4375, 0.75 * 0.4375 + 0.25 = 0.578125, 0.75 * 0.578125 + 0.25 = 0.68359375 (all exact); the rest by the model.
+  var x: Buf[F32] = filled(16, 1.0)
+  for i in 0 ..< 4 { x[i] = 0.0 }
+  let o = smooth.render(smooth.Params { time: 0.0029296875 }, x, 1024.0)
+  for n in 0 ..< 16 {
+    assert o.out[n].to_bits() == S2[n].to_bits()
+  }
+  assert o.out[3] == 0.0
+  assert o.out[4] == 0.25
+  assert o.out[5] == 0.4375
+  assert o.out[6] == 0.578125
+  assert o.out[7] == 0.68359375
+}
+
+test "the first output is k * x, not x: a constant 1 starts from 0" {
+  let o = smooth.render(smooth.Params { time: 0.0029296875 }, filled(1, 1.0), 1024.0)
+  assert o.out[0] == 0.25
+}
+
+test "rounding stops a constant 1 just short of 1 (T = 8: 0.99999976 from the index 127 on), and the output never goes back" {
+  // The model stops at 0x3F7FFFFC (k = 1 / 9 as F32): 0.11111111 * 1.0 added to (1 - 0.11111111) * 0.99999976 rounds back to the same value.
+  let o = smooth.render(smooth.Params { time: 0.0078125 }, filled(400, 1.0), 1024.0)
+  assert o.out[399].to_bits() == 0x3F7FFFFC
+  assert o.out[399] < 1.0
+  assert o.out[399] > 0.999
+  for i in 1 ..< 400 {
+    assert o.out[i] >= o.out[i - 1]
+  }
+  assert o.out[127 - 1] < o.out[399]
+  for i in 127 ..< 400 {
+    assert o.out[i] == o.out[399]
+  }
+}
+
+test "after time (T samples) a step has covered about 63%: T = 480 (10 ms at 48 kHz), the 480th sample is 1 - (480 / 481)^480 = 0.63174" {
+  // y[n] = 1 - (1 - k)^(n + 1) for a step at n = 0; the 480th sample is n = 479. 0.63174 is 1 - 1 / e = 0.63212 within 0.0004 (the T / (1 + T) in place of e^(-1 / T)).
+  let o = smooth.render(smooth.Params { time: 0.01 }, filled(480, 1.0), 48000.0)
+  let y = o.out[479] as F64
+  assert_near(y, 0.6317376833768441, 8e-06)
+  assert y > 0.62
+  assert y < 0.64
+}
+
+test "a ramp is followed T samples late: x = 0.5 n, T = 3 gives y[n] = 0.5 (n - 3) once the start is forgotten" {
+  // (1 - k) / k = T: the lag of a unit slope is T samples, so 99.5 - 1.5 = 98.0 at n = 199 (the start 0.75^200 is gone). The first 8 values, by the model, to the bit.
+  var x: Buf[F32] = Buf.zeroed(200)
+  for i in 0 ..< 200 { x[i] = F32.from(i) * 0.5 }
+  let o = smooth.render(smooth.Params { time: 0.0029296875 }, x, 1024.0)
+  for n in 0 ..< 8 {
+    assert o.out[n].to_bits() == S5_FIRST[n].to_bits()
+  }
+  assert_near(o.out[199] as F64, 98.0, 0.0001)
+}
+
+test "time not greater than 0 (0, -0, negative, -infinity, NaN): the output is x from the first sample" {
+  let times: [F32; 5] = [0.0, -0.0, -1.0, -F32.INFINITY, F32.NAN]
+  let x: [F32; 6] = X6
+  for t in times {
+    let o = smooth.render(smooth.Params { time: t }, x, 1024.0)
+    for i in 0 ..< 6 {
+      assert o.out[i] == X6[i]
+    }
+  }
+}
+
+test "a time so small that 1 + T rounds to 1 (1e-30 s at 48 kHz: T = 4.8e-26) gives k = 1 and the output is x, as for time 0" {
+  // k = 1 / (1 + T) = 1.0 in F32, and (1 - k) * previous + k * x is 0 * previous + x = x for a finite previous.
+  let o = smooth.render(smooth.Params { time: 1.0e-30 }, filled(4, 0.75), 48000.0)
+  for i in 0 ..< 4 {
+    assert o.out[i] == 0.75
+  }
+}
+
+test "a huge time (1e30 s at 48 kHz) gives k = 2.0833334e-35, an infinite time never moves the output from 0" {
+  let o = smooth.render(smooth.Params { time: 1.0e30 }, filled(4, 1.0), 48000.0)
+  for i in 0 ..< 4 {
+    assert o.out[i].to_bits() == S7_HUGE[i]
+  }
+  // T = infinity: k = 1 / (1 + infinity) = 0, so the output is 1 * previous + 0 * x = 0 (the bits 0, the products 0 * x of finite x are +0 or -0 and 0 + -0 is +0)
+  let x: [F32; 3] = [1.0, -1.0, 2.0]
+  let p = smooth.render(smooth.Params { time: F32.INFINITY }, x, 48000.0)
+  for i in 0 ..< 3 {
+    assert p.out[i].to_bits() == 0
+  }
+}
+
+test "T is time * sample_rate(): the same time at twice and four times the rate is slower (T = 1 and T = 4: k = 0.5 and 0.2)" {
+  let a = smooth.render(smooth.Params { time: 0.0009765625 }, filled(6, 1.0), 1024.0)
+  let b = smooth.render(smooth.Params { time: 0.0009765625 }, filled(6, 1.0), 4096.0)
+  for i in 0 ..< 6 {
+    assert a.out[i].to_bits() == S8_A[i].to_bits()
+    assert b.out[i].to_bits() == S8_B[i].to_bits()
+  }
+  assert a.out[0] == 0.5
+  assert b.out[0] == 0.2
+}
+
+test "the state goes on across calls and the time of a block is the time of its samples: T = 1 for 4 samples, then T = 3 for 4 samples" {
+  let ones: [F32; 4] = [1.0, 1.0, 1.0, 1.0]
+  var a: [F32; 4] = [0.0; 4]
+  var b: [F32; 4] = [0.0; 4]
+  var st = smooth.init(1024.0)
+  smooth.process(inout st, smooth.Params { time: 0.0009765625 }, ones, inout a)
+  smooth.process(inout st, smooth.Params { time: 0.0029296875 }, ones, inout b)
+  for i in 0 ..< 4 {
+    assert a[i].to_bits() == S9_A[i].to_bits()
+    assert b[i].to_bits() == S9_B[i].to_bits()
+  }
+  assert a[3] == 0.9375
+}
+
+test "a NaN in x stays in every later output (also in the next call) until reset, and then the output starts from 0 again" {
+  let a: [F32; 3] = [1.0, F32.NAN, 1.0]
+  let ones: [F32; 3] = [1.0, 1.0, 1.0]
+  var oa: [F32; 3] = [0.0; 3]
+  var ob: [F32; 3] = [0.0; 3]
+  var st = smooth.init(1024.0)
+  smooth.process(inout st, smooth.Params { time: 0.0029296875 }, a, inout oa)
+  assert oa[0] == 0.25
+  assert is_nan(oa[1])
+  assert is_nan(oa[2])
+  smooth.process(inout st, smooth.Params { time: 0.0029296875 }, ones, inout ob)
+  for i in 0 ..< 3 {
+    assert is_nan(ob[i])
+  }
+  smooth.reset(inout st)
+  smooth.process(inout st, smooth.Params { time: 0.0029296875 }, ones, inout ob)
+  assert ob[0] == 0.25
+  assert ob[1] == 0.4375
+  assert ob[2] == 0.578125
+}
+
+test "an infinity in x stays: +inf comes out as +inf from there on, whatever follows" {
+  let x: [F32; 5] = [1.0, F32.INFINITY, 1.0, -5.0, 0.0]
+  let o = smooth.render(smooth.Params { time: 0.0029296875 }, x, 1024.0)
+  assert o.out[0] == 0.25
+  for i in 1 ..< 5 {
+    assert o.out[i] == F32.INFINITY
+  }
+}
+
+test "silence gives silence to the bit, and the filter is odd: the output for -x is minus the output for x" {
+  let z = smooth.render(smooth.Params { time: 0.0029296875 }, filled(32, 0.0), 1024.0)
+  for i in 0 ..< 32 {
+    assert z.out[i].to_bits() == 0
+  }
+  var neg: Buf[F32] = Buf.zeroed(16)
+  var pos: Buf[F32] = Buf.zeroed(16)
+  for i in 0 ..< 16 {
+    pos[i] = X11[i]
+    neg[i] = -X11[i]
+  }
+  let p = smooth.render(smooth.Params { time: 0.0078125 }, pos, 1024.0)
+  let n = smooth.render(smooth.Params { time: 0.0078125 }, neg, 1024.0)
+  for i in 0 ..< 16 {
+    assert n.out[i] == -p.out[i]
+  }
+}

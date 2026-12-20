@@ -1,0 +1,226 @@
+// onsa.toml
+// [test]
+// spec = ["§11.3", "§11.4", "§11.5", "§11.11", "§2.6", "§5.1"]
+
+// M5-03 U3/t, S-579, S-1434 (the doc comments of std.dsp `smooth`, `line`, `trig`, S-1449; the heading of each flow is the rule of the use):
+//   `smooth(x: F32 at sample, time: F32 at block) -> F32 at sample`, `line` the same, `trig(e: Bool at event) -> Bool at sample`.
+// The wrong uses; one error per flow (a unit stops at its first error), the marker on the line of the error, the column is not asked. The codes are those of the spec:
+//   E0811  a flow called without the `~` (§2.6, §11.2), and a state in an arm of `if` or `match` (§11.5);
+//   E0806  a state on the right side of `&&` / `||` (§11.5);
+//   E0815  the clock of an argument does not fit the input: a `sample` value or an event value for `time` (a `block` input, §11.5), a `sample` or a `block` value for the event input of `trig` (§11.11);
+//   E0412  the number of arguments is not the one of the heading (§11.4: "the same E0412 as a function and a user flow");
+//   E0401  a type that is not the one of the heading (no implicit conversion, §3.3): a F64, a Bool, an integer literal, an event of another type for `trig`;
+//   E0304  a `let` that has the name of the imported flow (§5.1: "a local with the name of a `use`d name").
+// The right forms stay accepted: a `block` value for `x`, a constant, the `event` value of a Bool condition (`trig~(m > 100)`), a call in a `let` of another name.
+
+use std.dsp.{smooth, line, trig}
+
+pub struct Note: Default {
+  key: U32,
+  on: Bool,
+}
+
+// ---------------------------------------------------------------- the flow called without the ~ (E0811)
+
+pub flow smooth_without_tilde(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  smooth(x, t)                                              //~ E0811
+}
+
+pub flow line_without_tilde(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  line(x, t)                                                //~ E0811
+}
+
+pub flow trig_without_tilde(e: Bool at event) -> Bool at sample {
+  trig(e)                                                   //~ E0811
+}
+
+pub flow smooth_without_tilde_in_a_let(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  let y = smooth(x, t)                                      //~ E0811
+  y
+}
+
+// ---------------------------------------------------------------- a state in an arm that is not always taken (E0811)
+
+pub flow smooth_in_an_if_arm(x: F32 at sample, t: F32 at block, c: Bool at block) -> F32 at sample {
+  if c { smooth~(x, t) } else { x }                         //~ E0811
+}
+
+pub flow line_in_an_else_arm(x: F32 at sample, t: F32 at block, c: Bool at block) -> F32 at sample {
+  if c { x } else { line~(x, t) }                           //~ E0811
+}
+
+pub flow smooth_in_a_match_arm(x: F32 at sample, t: F32 at block, n: U32 at block) -> F32 at sample {
+  match n {
+    0 => x,
+    _ => smooth~(x, t),                                     //~ E0811
+  }
+}
+
+pub flow trig_in_an_if_arm(e: Bool at event, c: Bool at block) -> Bool at sample {
+  if c { trig~(e) } else { false }                          //~ E0811
+}
+
+// ---------------------------------------------------------------- a state on the right of && and || (E0806)
+
+pub flow smooth_on_the_right_of_and(x: F32 at sample, t: F32 at block, c: Bool at sample) -> Bool at sample {
+  c && smooth~(x, t) > 0.5                                  //~ E0806
+}
+
+pub flow trig_on_the_right_of_or(e: Bool at event, c: Bool at sample) -> Bool at sample {
+  c || trig~(e)                                             //~ E0806
+}
+
+pub flow line_on_the_right_of_and(x: F32 at sample, t: F32 at block, c: Bool at sample) -> Bool at sample {
+  c && line~(x, t) > 0.5                                    //~ E0806
+}
+
+// ---------------------------------------------------------------- the time is a sample value or an event value (E0815)
+
+pub flow smooth_time_is_a_sample_input(x: F32 at sample, y: F32 at sample) -> F32 at sample {
+  smooth~(x, y)                                             //~ E0815
+}
+
+pub flow smooth_time_is_a_sample_expression(x: F32 at sample) -> F32 at sample {
+  smooth~(x, x * 0.5)                                       //~ E0815
+}
+
+pub flow line_time_is_a_sample_input(x: F32 at sample, y: F32 at sample) -> F32 at sample {
+  line~(x, y)                                               //~ E0815
+}
+
+pub flow line_time_is_a_delayed_sample(x: F32 at sample) -> F32 at sample {
+  line~(x, prev~(x))                                        //~ E0815
+}
+
+pub flow smooth_time_is_an_event_value(x: F32 at sample, m: F32 at event) -> F32 at sample {
+  smooth~(x, m)                                             //~ E0815
+}
+
+// ---------------------------------------------------------------- the event of trig is a sample value or a block value (E0815)
+
+pub flow trig_of_a_sample_condition(x: F32 at sample) -> Bool at sample {
+  trig~(x > 0.5)                                            //~ E0815
+}
+
+pub flow trig_of_a_sample_input(g: Bool at sample) -> Bool at sample {
+  trig~(g)                                                  //~ E0815
+}
+
+pub flow trig_of_a_block_input(p: Bool at block) -> Bool at sample {
+  trig~(p)                                                  //~ E0815
+}
+
+pub flow trig_of_a_block_condition(p: F32 at block) -> Bool at sample {
+  trig~(p > 0.5)                                            //~ E0815
+}
+
+// ---------------------------------------------------------------- the number of arguments (E0412)
+
+pub flow smooth_without_time(x: F32 at sample) -> F32 at sample {
+  smooth~(x)                                                //~ E0412
+}
+
+pub flow smooth_with_a_third(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  smooth~(x, t, 1.0)                                        //~ E0412
+}
+
+pub flow line_without_time(x: F32 at sample) -> F32 at sample {
+  line~(x)                                                  //~ E0412
+}
+
+pub flow line_without_arguments() -> F32 at sample {
+  line~()                                                   //~ E0412
+}
+
+pub flow trig_without_arguments() -> Bool at sample {
+  trig~()                                                   //~ E0412
+}
+
+pub flow trig_with_two_events(a: Bool at event, b: Bool at event) -> Bool at sample {
+  trig~(a, b)                                               //~ E0412
+}
+
+// ---------------------------------------------------------------- the types (E0401)
+
+pub flow smooth_of_a_f64(x: F64 at sample, t: F32 at block) -> F32 at sample {
+  smooth~(x, t)                                             //~ E0401
+}
+
+pub flow smooth_with_a_f64_time(x: F32 at sample, t: F64 at block) -> F32 at sample {
+  smooth~(x, t)                                             //~ E0401
+}
+
+pub flow smooth_with_an_integer_time(x: F32 at sample) -> F32 at sample {
+  smooth~(x, 1)                                             //~ E0401
+}
+
+pub flow line_of_a_bool(b: Bool at sample, t: F32 at block) -> F32 at sample {
+  line~(b, t)                                               //~ E0401
+}
+
+pub flow trig_of_a_number_event(n: U32 at event) -> Bool at sample {
+  trig~(n)                                                  //~ E0401
+}
+
+pub flow trig_of_a_float_event(m: F32 at event) -> Bool at sample {
+  trig~(m)                                                  //~ E0401
+}
+
+pub flow trig_of_a_struct_event(m: Note at event) -> Bool at sample {
+  trig~(m)                                                  //~ E0401
+}
+
+// ---------------------------------------------------------------- a let with the name of the flow (E0304)
+
+pub flow let_named_smooth(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  let smooth = smooth~(x, t)                                //~ E0304
+  smooth
+}
+
+pub flow let_named_line(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  let line = line~(x, t)                                    //~ E0304
+  line
+}
+
+pub flow let_named_trig(e: Bool at event) -> Bool at sample {
+  let trig = trig~(e)                                       //~ E0304
+  trig
+}
+
+// ---------------------------------------------------------------- the right forms stay accepted (no diagnostic)
+
+pub flow a_block_value_for_x(gain: F32 at block) -> F32 at sample {
+  smooth~(gain, 0.01)
+}
+
+pub flow a_block_value_for_the_line(goal: F32 at block, t: F32 at block) -> F32 at sample {
+  line~(goal, t)
+}
+
+pub flow a_constant_for_x(t: F32 at block) -> F32 at sample {
+  line~(1.0, t)
+}
+
+pub flow a_condition_of_an_event_for_trig(m: U32 at event) -> Bool at sample {
+  trig~(m > 100)
+}
+
+pub flow a_field_condition_for_trig(m: Note at event) -> Bool at sample {
+  trig~(m.on && m.key == 60)
+}
+
+pub flow the_names_in_a_let_of_another_name(x: F32 at sample, t: F32 at block, e: Bool at event) -> F32 at sample {
+  let s = smooth~(x, t)
+  let l = line~(s, t)
+  let p = trig~(e)
+  if p { l } else { s }
+}
+
+pub flow the_smooth_before_the_condition(x: F32 at sample, t: F32 at block, c: Bool at sample) -> Bool at sample {
+  let s = smooth~(x, t)
+  c && s > 0.5
+}
+
+pub flow if_tilde_runs_all_arms(x: F32 at sample, t: F32 at block, c: Bool at block) -> F32 at sample {
+  if~ c { smooth~(x, t) } else { x }
+}

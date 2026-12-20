@@ -1,6 +1,7 @@
 // Spec §17.3–§17.4: the voice flow (saw + two resonators + smooth). Module
 // `dsp` exports `dsp.voice` with the manifest's prefix `voice_` (C name `voice_voice`).
 use std.math.{exp, cos, floor}
+use std.dsp.smooth
 
 /// 二極レゾネータ。極は r·e^{±jw} にあり、bw > 0 なら |r| < 1 で安定。
 pub flow resonator(x: F32 at sample, fc: F32 at block, bw: F32 at block) -> F32 at sample {
@@ -22,13 +23,6 @@ pub flow saw(f0: F32 at block) -> F32 at sample {
 
 pub rt fn wrap01(x: F32) -> F32 {
   x - floor(x)
-}
-
-/// block の値を、時定数 time 秒の一次遅れでサンプルごとに滑らかにする
-pub flow smooth(x: F32 at block, time: F32 at init) -> F32 at sample {
-  let a = exp(-1.0 / (time * sample_rate()))
-  let y = x + (a * (prev~(^y) - x))
-  y
 }
 
 @export

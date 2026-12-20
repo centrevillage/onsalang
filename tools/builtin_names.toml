@@ -344,4 +344,5 @@
 "params" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
 
 [same_spelling."crates/onsa_tests/src/run/all.rs"]
+"line" = { count = 1, note = "onsa_cases --run の JSON のマーカの欄の鍵（行番号）" }
 "text" = { count = 1, note = "onsa_cases --json の問題の欄の鍵（文面）" }

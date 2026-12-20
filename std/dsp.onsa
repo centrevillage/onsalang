@@ -62,3 +62,56 @@ pub flow iir_down2(v: F32 at (sample * 2)) -> F32 at sample {
   let s3: F32 = IIR_A3 * (s1 - prev~(^s3)) + p1
   (s2 + s3) * 0.5
 }
+
+/// Follows `x` with a one-pole low-pass filter. `time` is the time constant
+/// in seconds: after `time`, a step has covered about 63% of its height.
+/// With `T = time * sample_rate()` and `k = 1 / (1 + T)`, each output is
+/// `(1 - k) * previous + k * x`.
+/// The output starts from 0, and again after `reset` and `reset_if~`. A
+/// smoothed frequency therefore rises from 0 Hz: to avoid that at every note,
+/// keep its smoother outside the part that is reset.
+/// When `time` is not greater than 0 (a NaN included), the output is `x`.
+/// Rounding can stop the output just short of a constant `x`. Use `line` to
+/// arrive exactly.
+/// A NaN or an infinity in `x` persists until `reset` or `reset_if~`, whatever the `time`.
+pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
+  let t = time * sample_rate()
+  let k = 1.0 / (1.0 + (if t > 0.0 { t } else { 0.0 }))
+  let y = (1.0 - k) * prev~(^y) + k * x
+  y
+}
+
+/// Moves to `x` along a straight line that takes `time` seconds.
+/// Each time `x` changes, a new line starts from the current output and
+/// arrives at exactly `x` on the n-th sample, where n is
+/// `time * sample_rate()` without its fraction.
+/// The output starts from 0, and again after `reset` and `reset_if~`, so
+/// `line~(1.0, 0.01)` is a fade-in of 10 ms.
+/// When `time` is not greater than 0 (a NaN included), the output is `x`.
+/// `time` is read when `x` changes: a later change of `time` alone does not
+/// alter the line in progress.
+/// While `x` changes at every sample, the line restarts each time and lags
+/// behind. Use `smooth` for a signal that keeps moving.
+pub flow line(x: F32 at sample, time: F32 at block) -> F32 at sample {
+  let n = U32.trunc_sat(time * sample_rate())
+  let turn = x != prev~(x)
+  let left1: U32 = prev~(^left)
+  let y1 = prev~(^y)
+  let step1 = prev~(^step)
+  let now = if turn { n } else { left1 }
+  let step = if turn && n > 1 { (x - y1) / F32.from(n) } else { step1 }
+  let y = if now > 1 { y1 + step } else { x }
+  let left: U32 = if now > 0 { now - 1 } else { 0 }
+  y
+}
+
+/// Turns events into pulses of one sample: true on a sample when at least one
+/// event with the value true has arrived since the previous sample.
+/// Pass the condition that selects the events: `trig~(is_note_on(m))`.
+/// Several events at one position make a single pulse.
+/// `when~(e)` reads the last value of `e` and stays true until the next
+/// event. `trig` is true for one sample only.
+pub flow trig(e: Bool at event) -> Bool at sample {
+  let n: U32 = prev~(^n) +% (if e { 1 } else { 0 })
+  (n at sample) != prev~(n at sample)
+}

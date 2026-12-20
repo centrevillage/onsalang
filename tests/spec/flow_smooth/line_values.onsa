@@ -1,0 +1,230 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.4", "§11.6", "§11.8", "§13.4", "§2.4"]
+
+// M5-03 U3/t, S-579 (the doc comment of std.dsp `line`, S-1449; the expectations are worked out from its words only):
+//   "Moves to `x` along a straight line that takes `time` seconds. Each time `x` changes, a new line starts from the current output and arrives at exactly `x`
+//    on the n-th sample, where n is `time * sample_rate()` without its fraction. The output starts from 0, and again after reset and reset_if~, so
+//    `line~(1.0, 0.01)` is a fade-in of 10 ms. When time is not greater than 0 (a NaN included), the output is x. `time` is read when `x` changes: a later
+//    change of `time` alone does not alter the line in progress. While `x` changes at every sample, the line restarts each time and lags behind."
+// The reading of "the n-th sample" is: the sample at which `x` changed is the first one (so a fade-in of 10 ms is 480 samples at 48 kHz, 10 ms * 48000, and n = 1
+// is an immediate jump); the line starts from the output of the sample before. The first value of `x` is a change from the start value 0 (the fade-in has to start
+// at the first sample), a constant 0 is never a change. The values are worked out by hand in the rationals (tools/model.py line_exact), and compared to the bit
+// only where every value is exact in F32 (the rate 16 Hz and the times of the form n / 16 make the steps dyadic: 1 / 4, 1 / 8, 3 / 16); the others (a step of 1 / 5, 1 / 480)
+// are compared to the exact value within ten times the largest rounding error of the F32 sum of the steps (the doc does not fix the order of the roundings of a line).
+// The input is a Buf of the values of `x` and the Params field is the `block` input `time` (§11.6); the sample rate is the last argument of render and of init.
+
+use std.dsp.line
+use std.dsp.test.assert_near
+use std.math.is_nan
+
+fn filled(n: U32, v: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n { b[i] = v }
+  b
+}
+
+// the first n values are a, the others are b
+fn steps(n: U32, len: U32, a: F32, b: F32) -> Buf[F32] uses {Alloc} {
+  var x: Buf[F32] = filled(len, b)
+  for i in 0 ..< n { x[i] = a }
+  x
+}
+
+flow fade(t: F32 at block) -> F32 at sample {
+  line~(1.0, t)
+}
+
+const L1: [F32; 12] = [0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+const L1N: [F32; 8] = [-0.25, -0.5, -0.75, -1.0, -1.0, -1.0, -1.0, -1.0]
+const L2: [F32; 12] = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0, 1.0, 1.0, 1.0, 1.0]
+const L2H: [F32; 8] = [0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0]
+const L3_1: [F32; 3] = [1.0, 1.0, 1.0]
+const L3_2: [F32; 3] = [0.5, 1.0, 1.0]
+const L4A: [F32; 6] = [0.25, 0.5, 0.75, 1.0, 1.0, 1.0]
+const L4B: [F64; 4] = [0.2, 0.4, 0.6, 0.8]
+const L5: [F32; 16] = [0.125, 0.25, 0.375, 0.5, 0.6875, 0.875, 1.0625, 1.25, 1.4375, 1.625, 1.8125, 2.0, 2.0, 2.0, 2.0, 2.0]
+const L6: [F32; 16] = [0.125, 0.25, 0.375, 0.5, 0.4375, 0.375, 0.3125, 0.25, 0.1875, 0.125, 0.0625, 0.0, 0.0, 0.0, 0.0, 0.0]
+const L7: [F32; 16] = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0, 0.75, 0.5, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0]
+const X8: [F32; 6] = [0.5, -2.0, 3.0, 0.0, 7.25, -0.125]
+const L9: [F32; 6] = [0.125, 0.25, 0.375, 0.5, 0.5, 0.5]
+const L10_FIRST: [F32; 6] = [0.0, 0.0625, 0.171875, 0.31640625, 0.4873047, 0.6779785]
+const L10: [F64; 12] = [0.0, 0.0625, 0.171875, 0.31640625, 0.4873046875, 0.677978515625, 0.88348388671875, 1.1001129150390625, 1.3250846862792969, 1.5563135147094727, 1.7922351360321045, 2.0316763520240784]
+const L12: [F32; 8] = [0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+test "n = 4 (0.25 s at 16 Hz): 0 to 1 in four equal steps, the 4th sample is exactly 1.0; the same going down to -1" {
+  let o = line.render(line.Params { time: 0.25 }, filled(12, 1.0), 16.0)
+  for i in 0 ..< 12 {
+    assert o.out[i].to_bits() == L1[i].to_bits()
+  }
+  assert o.out[2] == 0.75
+  assert o.out[3] == 1.0
+  let d = line.render(line.Params { time: 0.25 }, filled(8, -1.0), 16.0)
+  for i in 0 ..< 8 {
+    assert d.out[i].to_bits() == L1N[i].to_bits()
+  }
+}
+
+test "n = 8: 0.125 a step, 0.875 on the 7th sample and exactly 1.0 on the 8th; the same time at half the rate is n = 4" {
+  let o = line.render(line.Params { time: 0.5 }, filled(12, 1.0), 16.0)
+  for i in 0 ..< 12 {
+    assert o.out[i].to_bits() == L2[i].to_bits()
+  }
+  assert o.out[6] < 1.0
+  assert o.out[7] == 1.0
+  let h = line.render(line.Params { time: 0.5 }, filled(8, 1.0), 8.0)
+  for i in 0 ..< 8 {
+    assert h.out[i].to_bits() == L2H[i].to_bits()
+  }
+}
+
+test "n = 1 is on the first sample (a jump), n = 2 reaches 1.0 on the second" {
+  let a = line.render(line.Params { time: 0.0625 }, filled(3, 1.0), 16.0)
+  let b = line.render(line.Params { time: 0.125 }, filled(3, 1.0), 16.0)
+  for i in 0 ..< 3 {
+    assert a.out[i].to_bits() == L3_1[i].to_bits()
+    assert b.out[i].to_bits() == L3_2[i].to_bits()
+  }
+  assert a.out[0] == 1.0
+  assert b.out[0] == 0.5
+}
+
+test "n is time * sample_rate() without its fraction: 4.8 gives 4 (not 5), 5.9999995 gives 5 (not 6)" {
+  // 0.3 * 16 = 4.8 in F32 (the product of a power of two is exact): n = 4, so the 4th sample is 1.0. 0.37499997 is 0.375 - 2^-25, its product with 16 is 6 - 2^-21 in F32: n = 5,
+  // a step of 0.2 (1 / 5 is not exact: the steps are compared to the exact value), and the 5th sample is exactly 1.0 (a rounding to 6 would leave 0.8333 there).
+  let a = line.render(line.Params { time: 0.3 }, filled(6, 1.0), 16.0)
+  for i in 0 ..< 6 {
+    assert a.out[i].to_bits() == L4A[i].to_bits()
+  }
+  assert a.out[3] == 1.0
+  let b = line.render(line.Params { time: 0.37499997 }, filled(6, 1.0), 16.0)
+  for i in 0 ..< 4 {
+    assert_near(b.out[i] as F64, L4B[i], 3e-07)
+    assert b.out[i] < 1.0
+  }
+  assert b.out[4] == 1.0
+  assert b.out[5] == 1.0
+}
+
+test "x changes during a line: the new line starts from the current output and takes n samples again (0 to 1, then at the 5th sample to 2)" {
+  // n = 8. The first line is at 0.5 after 4 samples; at the 5th sample x = 2.0: the step is (2.0 - 0.5) / 8 = 0.1875, the 5th output is 0.6875 and the 12th is exactly 2.0.
+  let o = line.render(line.Params { time: 0.5 }, steps(4, 16, 1.0, 2.0), 16.0)
+  for i in 0 ..< 16 {
+    assert o.out[i].to_bits() == L5[i].to_bits()
+  }
+  assert o.out[3] == 0.5
+  assert o.out[10] == 1.8125
+  assert o.out[11] == 2.0
+}
+
+test "x goes back during a line: from 0.5 down to 0 in 8 samples (a line to the old value is a new line)" {
+  let o = line.render(line.Params { time: 0.5 }, steps(4, 16, 1.0, 0.0), 16.0)
+  for i in 0 ..< 16 {
+    assert o.out[i].to_bits() == L6[i].to_bits()
+  }
+  assert o.out[11] == 0.0
+}
+
+test "a later change of time alone does not alter the line in progress, and a new line takes the time of its own change" {
+  // block 1: x = 1, n = 8 (4 samples: 0.125 ... 0.5); block 2: x = 1 still, time is n = 2: the line goes on at the step 0.125 and arrives on the 8th sample of the line (not at once, not on the 2nd);
+  // block 3: x = 0 and n = 4: a new line from 1.0, in the steps of 0.25, with the time of this block.
+  let one: [F32; 4] = [1.0, 1.0, 1.0, 1.0]
+  let zero: [F32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  var a: [F32; 4] = [0.0; 4]
+  var b: [F32; 4] = [0.0; 4]
+  var c: [F32; 8] = [0.0; 8]
+  var st = line.init(16.0)
+  line.process(inout st, line.Params { time: 0.5 }, one, inout a)
+  line.process(inout st, line.Params { time: 0.125 }, one, inout b)
+  line.process(inout st, line.Params { time: 0.25 }, zero, inout c)
+  for i in 0 ..< 4 {
+    assert a[i].to_bits() == L7[i].to_bits()
+    assert b[i].to_bits() == L7[4 + i].to_bits()
+  }
+  for i in 0 ..< 8 {
+    assert c[i].to_bits() == L7[8 + i].to_bits()
+  }
+}
+
+test "time not greater than 0 (0, -0, negative, -infinity, NaN): the output is x from the first sample, also when x jumps" {
+  let times: [F32; 5] = [0.0, -0.0, -1.0, -F32.INFINITY, F32.NAN]
+  let x: [F32; 6] = X8
+  for t in times {
+    let o = line.render(line.Params { time: t }, x, 16.0)
+    for i in 0 ..< 6 {
+      assert o.out[i] == X8[i]
+    }
+  }
+}
+
+test "the output starts from 0: a constant 0 stays 0 to the bit, a constant 0.5 is a fade-in of its own (n = 4)" {
+  let z = line.render(line.Params { time: 0.25 }, filled(8, 0.0), 16.0)
+  for i in 0 ..< 8 {
+    assert z.out[i].to_bits() == 0
+  }
+  let o = line.render(line.Params { time: 0.25 }, filled(6, 0.5), 16.0)
+  for i in 0 ..< 6 {
+    assert o.out[i].to_bits() == L9[i].to_bits()
+  }
+}
+
+test "x changing at every sample: the line restarts each time, the output lags behind (x = 0.25 i, n = 4; the first 6 values to the bit)" {
+  // y[i] = y[i-1] + (x[i] - y[i-1]) / 4 (the first step of each new line). x[0] = 0 is no change (the start value is 0).
+  var x: Buf[F32] = Buf.zeroed(12)
+  for i in 0 ..< 12 { x[i] = F32.from(i) * 0.25 }
+  let o = line.render(line.Params { time: 0.25 }, x, 16.0)
+  for i in 0 ..< 6 {
+    assert o.out[i].to_bits() == L10_FIRST[i].to_bits()
+  }
+  for i in 0 ..< 12 {
+    assert_near(o.out[i] as F64, L10[i], 6e-07)
+  }
+  for i in 1 ..< 12 {
+    assert o.out[i] < x[i]
+  }
+}
+
+test "the fade-in line~(1.0, t): t = 0.01 at 48 kHz is 480 samples, 1.0 exactly on the 480th, and then it stays" {
+  let o = fade.render(fade.Params { t: 0.01 }, 600, 48000.0)
+  for i in 0 ..< 480 {
+    assert_near(o.out[i] as F64, ((i as F64) + 1.0) / 480.0, 7e-05)
+  }
+  assert o.out[478] < 1.0
+  assert o.out[479] == 1.0
+  for i in 480 ..< 600 {
+    assert o.out[i] == 1.0
+  }
+}
+
+test "reset starts the output from 0 again, and the same constant x is a new fade-in; without a reset nothing moves any more" {
+  let ones: [F32; 8] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  var a: [F32; 8] = [0.0; 8]
+  var b: [F32; 8] = [0.0; 8]
+  var c: [F32; 8] = [0.0; 8]
+  var st = line.init(16.0)
+  line.process(inout st, line.Params { time: 0.25 }, ones, inout a)
+  line.process(inout st, line.Params { time: 0.25 }, ones, inout b)
+  line.reset(inout st)
+  line.process(inout st, line.Params { time: 0.25 }, ones, inout c)
+  for i in 0 ..< 8 {
+    assert a[i].to_bits() == L12[i].to_bits()
+    assert b[i] == 1.0
+    assert c[i].to_bits() == L12[i].to_bits()
+  }
+}
+
+test "reset in the middle of a line drops the line: 2 samples of the fade, a reset, and the fade is again 4 samples from 0" {
+  let ones: [F32; 4] = [1.0, 1.0, 1.0, 1.0]
+  var a: [F32; 2] = [0.0; 2]
+  var b: [F32; 4] = [0.0; 4]
+  var st = line.init(16.0)
+  line.process(inout st, line.Params { time: 0.25 }, [1.0, 1.0], inout a)
+  assert a[1] == 0.5
+  line.reset(inout st)
+  line.process(inout st, line.Params { time: 0.25 }, ones, inout b)
+  assert b[0] == 0.25
+  assert b[1] == 0.5
+  assert b[2] == 0.75
+  assert b[3] == 1.0
+}

@@ -519,7 +519,7 @@ test "smooth does not add energy to an impulse" {
   上げる `lin_up16`・`lin_up32`・`lin_up64`（前の遅い値 a から今の値 b へ N サンプルの直線。`y[j] = (1 − w) * a + w * b`、`w = (j + 1) / N`。§11.4 の `vdelay` と同じ 2 乗算の形で、最後は b に一致し、`b − a` が溢れても有限）を置く。型は `F32` だけ。
   std の flow は遅い側を `at (sample / N)` で宣言し、中で公開しない変換の flow を `.down~(N)` で動かすので、呼び出しに修飾子は要らない（`lin_up32~(ctl~(avg_down32~(x)).down~(32))`）。std に無い比は入れ子で書く。
   `lin_up` の最初の刻みは既定値 0 から上がる（`init` と `reset`・`reset_if~` の後、N サンプルで今の値に届く）。今の値から始める版が要れば、総称の flow が入るまでは名前で分けて足す。
-  線形位相の FIR は制御の信号に使わない（ステップの前から動き、遅れが大きい）。トリガ（1 サンプルの脈）はイベントで書き、周期の変換に乗せない（ピークの方式は置かない）。比を持たない平滑（一次の平滑など）は未決定（§19.1）。
+  線形位相の FIR は制御の信号に使わない（ステップの前から動き、遅れが大きい）。トリガ（1 サンプルの脈）はイベントで書き、周期の変換に乗せない（ピークの方式は置かない）。比を持たない平滑は `std.dsp` の `smooth` と `line`。
 - 弱いところ: 半分のレートの音声を `at sample` で速い式に読むと保持になり、像は検査で止まらない。外で `sample_rate()` から作った係数を別のレートのインスタンスへ渡す誤りも、検査を通る。
 
 ### 11.10 インスタンスの修飾子（停止・再開・初期化）
@@ -732,7 +732,7 @@ test "smooth does not add energy to an impulse" {
   }
   ```
   `.up~`・`.down~` の部品の中から出るイベントの位置は、内側の刻みが動く呼び出し側の位置（上りを下りが包む連鎖では、どの走りが出しても境界の刻みの位置）で、同じ位置には内側の刻みの順に並ぶ（細かい時刻が要るときは値に入れる）。`when~` で止まっている間は、周期のクロックの式の出力は出さず、入力のイベントごとの出力は出る。
-- std: イベントと信号の変換（イベントのあった位置で真の脈の flow、`genv~`、`detect_zero~` など）は std の flow で書き、flow の組込み名にしない（§11.4）。イベントの型は prelude に入れず、std のモジュールに置く（後から prelude に足すと、prelude の名前は隠せないので利用者の同名の型が壊れる）。
+- std: イベントと信号の変換（`trig~`、`genv~`、`detect_zero~` など）は std の flow で書き、flow の組込み名にしない（§11.4）。イベントの型は prelude に入れず、std のモジュールに置く（後から prelude に足すと、prelude の名前は隠せないので利用者の同名の型が壊れる）。
 - 境界の型: export（`@export` の項目と C の API）の境界のイベントの入出力に出せる型は、§11.7 の `@param` と同じスカラ（`F32 F64 I8 I16 I32 U8 U16 U32 Bool`。JavaScript で 64 ビットの整数を境界に出さないため、§13.5）、`()`、std のイベントの型だけで、それ以外は E0810 である。
   flow の中と、Onsa のコードから呼ぶ生成する API（`process`・`render`）では、利用者の型も含めて自由である。
   `std.midi` の `midi.Message` は、MIDI 1.0 の短いメッセージを `U32` に詰めた中身を見せない型である（bit 16〜23 がステータス、8〜15 がデータ 1、0〜7 がデータ 2、24〜31 は 0。UMP の MIDI 1.0 の語の下位 24 ビット、Cmajor の `std::midi::Message` と同じ並び）。C では `uint32_t`。
@@ -740,7 +740,7 @@ test "smooth does not add energy to an impulse" {
   `std.transport` の `transport.Event` は、Start / Stop / Continue の中身を見せない型で、C では種類の番号の `uint32_t`。作る側は関連定数 `transport.Event.START`・`STOP`・`CONTINUE`（`continue` は予約語なので関数にしない）、判定は `transport.is_start` など。
   テンポと位置は `block` の入力で渡す（export では `@host`、§11.7）。
   `Default` は、`midi.Message` が 0 の語、`transport.Event` が Stop。値の正しさ（未知の種類、上位のビット）は検査せず、std の判定の関数が偽を返す。
-  イベントのあった位置で真の脈の flow は `std.dsp` に置き、名前は未決定（§19.1）。
+  イベントのあった位置で真の脈は `std.dsp` の `trig` で作る。
 
 ---
 

@@ -19,6 +19,7 @@
 
 // Conformance (T4-7): spec §17.4 voice (saw + two resonators + smooth).
 use std.math.{exp, cos, floor}
+use std.dsp.smooth
 
 @export
 pub flow resonator(
@@ -49,17 +50,6 @@ pub flow saw(
 
 pub rt fn wrap01(x: F32) -> F32 {
   x - floor(x)
-}
-
-@export
-pub flow smooth(
-  @param(min: 0.0, max: 1.0, default: 0.0)
-  x: F32 at block,
-  time: F32 at init,
-) -> F32 at sample {
-  let a = exp(-1.0 / (time * sample_rate()))
-  let y = x + (a * (prev~(^y) - x))
-  y
 }
 
 @export

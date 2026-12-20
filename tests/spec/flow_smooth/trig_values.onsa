@@ -1,0 +1,212 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.11", "§11.10", "§11.6", "§11.4", "§11.8"]
+
+// M5-03 U3/t, S-1434 (the doc comment of std.dsp `trig`, S-1449; the expectations are worked out from its words and §11.11 only):
+//   "Turns events into pulses of one sample: true on a sample when at least one event with the value true has arrived since the previous sample. Pass the condition
+//    that selects the events: `trig~(is_note_on(m))`. Several events at one position make a single pulse. `when~(e)` reads the last value of `e` and stays true until the next
+//    event. `trig` is true for one sample only."
+// §11.11: the events of a position come before the `sample` stage of that position, so an event at the position p is seen by the sample p (and the output of the position p is the pulse).
+// The events are given as in §11.8 / §11.6: an array of `trig.Event.e(pos, v)` (the input of `trig` is called `e`; for a wrapper flow the input has the name of its heading), the frames
+// are the last argument but one of render (a flow with no `sample` input), and the positions do not decrease. The pulse of the position 0 is on the first sample (the events at 0 came
+// before it). The split of a call at a position k moves the events to `pos - k` (§11.6): the pulse of the position 3 of the first block and the one at 0 of the next are two
+// pulses on consecutive samples.
+
+use std.dsp.trig
+
+pub struct Note: Default {
+  key: U32,
+  on: Bool,
+}
+
+flow level(e: Bool at event) -> Bool at sample {
+  e at sample
+}
+
+flow pulses(e: Bool at event) -> Bool at sample {
+  trig~(e)
+}
+
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow count_while_true(e: Bool at event) -> F32 at sample {
+  cnt~().when~(e)
+}
+
+flow count_pulses(e: Bool at event) -> F32 at sample {
+  let p = trig~(e)
+  cnt~().when~(p)
+}
+
+flow gate(m: U32 at event) -> Bool at sample {
+  trig~(m > 100)
+}
+
+flow note_on_pulse(m: Note at event) -> Bool at sample {
+  trig~(m.on && m.key == 60)
+}
+
+flow two_gates(m: U32 at event) -> [Bool; 2] at sample {
+  par~ i in 0 ..< 2 { trig~(m > 100 + 50 * i) }
+}
+
+const P1: [Bool; 8] = [false, false, false, true, false, false, false, false]
+const P2A: [Bool; 4] = [true, false, false, false]
+const P2B: [Bool; 4] = [false, false, false, true]
+const P3: [Bool; 8] = [false, false, false, false, true, false, false, false]
+const P4A: [Bool; 5] = [false, false, true, false, false]
+const P4B: [Bool; 5] = [false, false, true, false, false]
+const P4C: [Bool; 5] = [false, false, true, false, false]
+const P4D: [Bool; 5] = [false, false, false, false, false]
+const P5: [Bool; 6] = [false, false, true, true, false, false]
+const P5B: [Bool; 8] = [false, true, true, true, false, false, true, false]
+const LEVEL: [Bool; 8] = [false, false, true, true, true, false, true, true]
+const PULSE: [Bool; 8] = [false, false, true, false, false, false, true, false]
+const CNT_LEVEL: [F32; 8] = [0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 4.0, 5.0]
+const CNT_PULSE: [F32; 8] = [0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0]
+const P9: [Bool; 8] = [false, false, false, true, false, false, false, true]
+const P10: [Bool; 8] = [false, true, false, false, false, true, false, false]
+const P11A: [Bool; 8] = [false, false, true, false, true, false, true, false]
+const P11B: [Bool; 8] = [false, false, false, false, true, false, false, false]
+
+test "one event with the value true at the position 3 is a pulse on the sample 3 and on that sample only" {
+  let o = trig.render([trig.Event.e(3, true)], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == P1[i]
+  }
+  assert o.out[3]
+  assert !o.out[2]
+  assert !o.out[4]
+}
+
+test "an event at the first position is a pulse on the first sample, an event at the last position on the last" {
+  let a = trig.render([trig.Event.e(0, true)], 4, 48000.0)
+  let b = trig.render([trig.Event.e(3, true)], 4, 48000.0)
+  for i in 0 ..< 4 {
+    assert a.out[i] == P2A[i]
+    assert b.out[i] == P2B[i]
+  }
+}
+
+test "an event with the value false makes no pulse, the true one among them does" {
+  let o = trig.render([trig.Event.e(1, false), trig.Event.e(4, true), trig.Event.e(6, false)], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == P3[i]
+  }
+  let f = trig.render([trig.Event.e(2, false)], 4, 48000.0)
+  for i in 0 ..< 4 {
+    assert !f.out[i]
+  }
+}
+
+test "several events at one position make a single pulse: true true true, false then true, and true then false (any true among them)" {
+  let a = trig.render([trig.Event.e(2, true), trig.Event.e(2, true), trig.Event.e(2, true)], 5, 48000.0)
+  let b = trig.render([trig.Event.e(2, false), trig.Event.e(2, true)], 5, 48000.0)
+  let c = trig.render([trig.Event.e(2, true), trig.Event.e(2, false)], 5, 48000.0)
+  let d = trig.render([trig.Event.e(2, false), trig.Event.e(2, false)], 5, 48000.0)
+  for i in 0 ..< 5 {
+    assert a.out[i] == P4A[i]
+    assert b.out[i] == P4B[i]
+    assert c.out[i] == P4C[i]
+    assert d.out[i] == P4D[i]
+  }
+}
+
+test "events at neighbouring positions are separate pulses of one sample each, not one long pulse" {
+  let a = trig.render([trig.Event.e(2, true), trig.Event.e(3, true)], 6, 48000.0)
+  for i in 0 ..< 6 {
+    assert a.out[i] == P5[i]
+  }
+  let b = trig.render([trig.Event.e(1, true), trig.Event.e(2, true), trig.Event.e(3, true), trig.Event.e(6, true)], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert b.out[i] == P5B[i]
+  }
+}
+
+test "the pulse is of one sample however long the gap to the next event: 64 frames, one event, one true" {
+  let o = trig.render([trig.Event.e(10, true)], 64, 48000.0)
+  var n: U32 = 0
+  for i in 0 ..< 64 {
+    if o.out[i] { n = n + 1 }
+  }
+  assert n == 1
+  assert o.out[10]
+}
+
+test "no event at all gives no pulse, and a render of 0 frames gives an empty output (the events of a render of 0 frames are none)" {
+  let none: [trig.Event; 0] = []
+  let o = trig.render(none, 4, 48000.0)
+  for i in 0 ..< 4 {
+    assert !o.out[i]
+  }
+  let z = trig.render(none, 0, 48000.0)
+  assert z.out.len() == 0
+}
+
+test "a call split at a position: the event of the position 3 of the first call and the event at 0 of the next are consecutive pulses; the next call does not repeat the pulse" {
+  let e1: [trig.Event; 1] = [trig.Event.e(3, true)]
+  let e2: [trig.Event; 1] = [trig.Event.e(0, true)]
+  let e3: [trig.Event; 1] = [trig.Event.e(2, false)]
+  var a: [Bool; 4] = [false; 4]
+  var b: [Bool; 4] = [false; 4]
+  var c: [Bool; 4] = [false; 4]
+  var st = trig.init(48000.0)
+  trig.process(inout st, e1, inout a)
+  trig.process(inout st, e2, inout b)
+  trig.process(inout st, e3, inout c)
+  assert a == [false, false, false, true]
+  assert b == [true, false, false, false]
+  assert c == [false, false, false, false]
+  // the same two events in one render are the pulses of the samples 3 and 4
+  let o = trig.render([trig.Event.e(3, true), trig.Event.e(4, true)], 8, 48000.0)
+  for i in 0 ..< 4 {
+    assert o.out[i] == a[i]
+    assert o.out[4 + i] == b[i]
+  }
+}
+
+test "the difference from reading the last value: the events true at 2, false at 5, true at 6 give a level for `e at sample` and one-sample pulses for trig" {
+  let l = level.render([level.Event.e(2, true), level.Event.e(5, false), level.Event.e(6, true)], 8, 48000.0)
+  let p = pulses.render([pulses.Event.e(2, true), pulses.Event.e(5, false), pulses.Event.e(6, true)], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert l.out[i] == LEVEL[i]
+    assert p.out[i] == PULSE[i]
+  }
+}
+
+test "the difference from when~(e): a counter run by the level of e counts the samples of the true level, one run by the pulses counts the pulses" {
+  // cnt~().when~(e) runs on the samples where the last value of e is true (2, 3, 4 and 6, 7: it holds its last output on the others, 0 before the first run);
+  // cnt~().when~(p) with p = trig~(e) runs on the pulses (the samples 2 and 6 only).
+  let a = count_while_true.render([count_while_true.Event.e(2, true), count_while_true.Event.e(5, false), count_while_true.Event.e(6, true)], 8, 48000.0)
+  let b = count_pulses.render([count_pulses.Event.e(2, true), count_pulses.Event.e(5, false), count_pulses.Event.e(6, true)], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert a.out[i] == CNT_LEVEL[i]
+    assert b.out[i] == CNT_PULSE[i]
+  }
+}
+
+test "the condition selects the events: trig~(m > 100) on numbers, several above the bar at one position make one pulse" {
+  let o = gate.render([gate.Event.m(1, 50), gate.Event.m(3, 150), gate.Event.m(3, 200), gate.Event.m(5, 10), gate.Event.m(7, 101)], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == P9[i]
+  }
+}
+
+test "an event of a struct type: trig~(m.on && m.key == 60) pulses on the note 60 with on, twice at one position is one pulse" {
+  let o = note_on_pulse.render([note_on_pulse.Event.m(1, Note { key: 60, on: true }), note_on_pulse.Event.m(2, Note { key: 61, on: true }), note_on_pulse.Event.m(3, Note { key: 60, on: false }), note_on_pulse.Event.m(5, Note { key: 60, on: true }), note_on_pulse.Event.m(5, Note { key: 60, on: true }), note_on_pulse.Event.m(6, Note { key: 59, on: true })], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == P10[i]
+  }
+}
+
+test "par~ of two triggers with their own conditions (above 100, above 150): each replica has its own pulses" {
+  let o = two_gates.render([two_gates.Event.m(1, 50), two_gates.Event.m(2, 120), two_gates.Event.m(4, 170), two_gates.Event.m(6, 120)], 8, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[0][i] == P11A[i]
+    assert o.out[1][i] == P11B[i]
+  }
+}

@@ -1,0 +1,260 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.4", "§11.5", "§11.9", "§11.10", "§11.11", "§11.6", "§13.4"]
+
+// M5-03 U3/t, S-579, S-1434 (the doc comments of std.dsp `smooth`, `line` and `trig`, S-1449): the flows in the shapes of a use. The expectations are worked out from the words of the doc comments:
+//   1. `reset_if~` puts the output back to 0 (the doc: "The output starts from 0, and again after reset and reset_if~"): the response of `smooth` after the tick 8 is the response from the start, bit for bit;
+//      the fade-in `line~(1.0, t)` is a fade-in again (the doc says so: "so line~(1.0, 0.01) is a fade-in of 10 ms"), also in the middle of a fade. The reset of a tick comes before the step of that tick
+//      (§11.10), so the tick 8 is the first sample of the new response.
+//   2. "A NaN or an infinity in x persists until reset or reset_if~": the NaN of the sample 2 is in every output until the reset at the tick 6, and the output of the tick 6 is the first of a fresh response.
+//   3. `smooth~(gain, 0.01)` with a `block` value (§11.5: a `block` value is read at every sample): the smoothing of a gain, bit exact from the model; a gain of 0.5 gives exactly half (the scaling by 2 is exact);
+//      a gain that goes to 0 between two calls decays by the factor 1 - k each sample.
+//   4. inside `.down~(4)` the sample_rate() is a quarter (§11.4), so T = time * (rate / 4): at 16 Hz and 0.75 s T = 3 (k = 0.25) and the output is held for the 4 samples of a step (§11.9). With the rate
+//      of the outer flow (T = 12) the first value would be 1 / 13.
+//   5. `par~` of two: each replica has its own state (§11.5): the replicas equal the single flows run alone with the same arguments, to the bit. Two call sites of the same flow in one flow have a state each,
+//      and a chain of `smooth~(smooth~(x, t), t)` is the second run on the output of the first.
+//   6. `when~` (§11.10): a stopped instance holds its last output and does not step: the response has a gap and goes on where it stopped (`smooth` and `line`).
+//   7. a pulse of `trig` as the condition of `reset_if~` (the event of a position is seen by the sample of that position, §11.11): a new fade-in at each pulse.
+
+use std.dsp.{smooth, line, trig}
+use std.dsp.test.assert_near
+use std.math.is_nan
+
+// a noise in (-1, 1) of n samples, the generator of the std style tests (a linear congruence of U32)
+fn noise(n: U32, seed: U32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  var s: U32 = seed
+  for i in 0 ..< n {
+    s = (s *% 1103515245 +% 12345) & 0x7FFFFFFF
+    b[i] = F32.from((s as F64) / 1073741824.0 - 1.0)
+  }
+  b
+}
+
+fn filled(n: U32, v: F32) -> Buf[F32] uses {Alloc} {
+  var b: Buf[F32] = Buf.zeroed(n)
+  for i in 0 ..< n { b[i] = v }
+  b
+}
+
+flow reset_smooth(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  smooth~(x, t).reset_if~(sample_tick() == 8)
+}
+
+flow reset_smooth_at_6(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  smooth~(x, t).reset_if~(sample_tick() == 6)
+}
+
+flow reset_line(t: F32 at block) -> F32 at sample {
+  line~(1.0, t).reset_if~(sample_tick() == 8)
+}
+
+flow reset_line_at_2(t: F32 at block) -> F32 at sample {
+  line~(1.0, t).reset_if~(sample_tick() == 2)
+}
+
+flow follow(gain: F32 at block) -> F32 at sample {
+  smooth~(gain, 0.01)
+}
+
+flow slow(t: F32 at block) -> F32 at sample {
+  smooth~(1.0, t).down~(4) at sample
+}
+
+flow two_smooths(x: F32 at sample, t: F32 at block) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 { smooth~(x * (1.0 + F32.from(i)), t * (1.0 + F32.from(i))) }
+}
+
+flow two_lines(x: F32 at sample, t: F32 at block) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 { line~(x, t * (1.0 + F32.from(i))) }
+}
+
+flow chain(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  smooth~(smooth~(x, t), t)
+}
+
+flow two_sites(x: F32 at sample, t: F32 at block) -> F32 at sample {
+  smooth~(x, t) - smooth~(x * 2.0, t)
+}
+
+flow stop_smooth(c: Bool at sample, t: F32 at block) -> F32 at sample {
+  smooth~(1.0, t).when~(c)
+}
+
+flow stop_line(c: Bool at sample, t: F32 at block) -> F32 at sample {
+  line~(1.0, t).when~(c)
+}
+
+flow fade_on_pulse(e: Bool at event, t: F32 at block) -> F32 at sample {
+  let p = trig~(e)
+  line~(1.0, t).reset_if~(p)
+}
+
+const R_S: [F32; 16] = [0.25, 0.4375, 0.578125, 0.68359375, 0.7626953, 0.8220215, 0.8665161, 0.8998871, 0.25, 0.4375, 0.578125, 0.68359375, 0.7626953, 0.8220215, 0.8665161, 0.8998871]
+const R_N: [F32; 4] = [0.25, 0.4375, 0.578125, 0.68359375]
+const R_L: [F32; 16] = [0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0]
+const R_LM: [F32; 8] = [0.25, 0.5, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0]
+const F_1: [F32; 8] = [0.09090909, 0.17355372, 0.2486852, 0.31698653, 0.37907866, 0.43552604, 0.48684186, 0.53349257]
+const F_HALF: [F32; 8] = [0.045454547, 0.08677686, 0.1243426, 0.15849327, 0.18953933, 0.21776302, 0.24342093, 0.26674628]
+const F_BLOCKS: [F32; 8] = [0.09090909, 0.17355372, 0.2486852, 0.31698653, 0.28816956, 0.2619723, 0.23815663, 0.21650602]
+const D_OUT: [F32; 16] = [0.25, 0.25, 0.25, 0.25, 0.4375, 0.4375, 0.4375, 0.4375, 0.578125, 0.578125, 0.578125, 0.578125, 0.68359375, 0.68359375, 0.68359375, 0.68359375]
+const W_S: [F32; 12] = [0.25, 0.4375, 0.578125, 0.68359375, 0.68359375, 0.68359375, 0.68359375, 0.68359375, 0.7626953, 0.8220215, 0.8665161, 0.8998871]
+const W_L: [F32; 12] = [0.125, 0.25, 0.375, 0.5, 0.5, 0.5, 0.5, 0.5, 0.625, 0.75, 0.875, 1.0]
+const P_1: [F32; 12] = [0.25, 0.5, 0.75, 1.0, 1.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0]
+const P_2: [F32; 12] = [0.25, 0.5, 0.75, 1.0, 1.0, 0.25, 0.5, 0.75, 0.25, 0.5, 0.75, 1.0]
+
+test "smooth~ with reset_if~: after the tick 8 the response is the one from the start, to the bit (a reset puts the output back to 0), and without it the tick 8 goes on from 0.99" {
+  let o = reset_smooth.render(reset_smooth.Params { t: 0.0029296875 }, filled(16, 1.0), 1024.0)
+  for i in 0 ..< 16 {
+    assert o.out[i].to_bits() == R_S[i].to_bits()
+  }
+  let n = smooth.render(smooth.Params { time: 0.0029296875 }, filled(16, 1.0), 1024.0)
+  assert n.out[8] == 0.9249153
+  assert o.out[8] != n.out[8]
+}
+
+test "line~(1.0, t) with reset_if~: a fade-in again after the reset (at the tick 8, and in the middle of a fade at the tick 2)" {
+  let a = reset_line.render(reset_line.Params { t: 0.25 }, 16, 16.0)
+  for i in 0 ..< 16 {
+    assert a.out[i].to_bits() == R_L[i].to_bits()
+  }
+  let b = reset_line_at_2.render(reset_line_at_2.Params { t: 0.25 }, 8, 16.0)
+  for i in 0 ..< 8 {
+    assert b.out[i].to_bits() == R_LM[i].to_bits()
+  }
+}
+
+test "a NaN in x of smooth~ stays in the output until the reset_if~ of the tick 6, which starts a fresh response" {
+  let x: [F32; 10] = [1.0, 1.0, F32.NAN, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  let o = reset_smooth_at_6.render(reset_smooth_at_6.Params { t: 0.0029296875 }, x, 1024.0)
+  assert o.out[0] == 0.25
+  assert o.out[1] == 0.4375
+  for i in 2 ..< 6 {
+    assert is_nan(o.out[i])
+  }
+  for j in 0 ..< 4 {
+    assert o.out[6 + j].to_bits() == R_N[j].to_bits()
+  }
+  let n = smooth.render(smooth.Params { time: 0.0029296875 }, x, 1024.0)
+  for i in 2 ..< 10 {
+    assert is_nan(n.out[i])
+  }
+}
+
+test "smooth~(gain, 0.01) with a block value: the smoothing of a gain, bit exact (0.01 s at 1000 Hz is T = 10); half the gain is exactly half the output" {
+  let o = follow.render(follow.Params { gain: 1.0 }, 8, 1000.0)
+  let h = follow.render(follow.Params { gain: 0.5 }, 8, 1000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i].to_bits() == F_1[i].to_bits()
+    assert h.out[i].to_bits() == F_HALF[i].to_bits()
+    assert h.out[i] == o.out[i] * 0.5
+  }
+}
+
+test "a gain that goes from 1 to 0 between two calls: the output decays from where it was, it does not jump (the state goes on across the calls)" {
+  var a: [F32; 4] = [0.0; 4]
+  var b: [F32; 4] = [0.0; 4]
+  var st = follow.init(1000.0)
+  follow.process(inout st, follow.Params { gain: 1.0 }, inout a)
+  follow.process(inout st, follow.Params { gain: 0.0 }, inout b)
+  for i in 0 ..< 4 {
+    assert a[i].to_bits() == F_BLOCKS[i].to_bits()
+    assert b[i].to_bits() == F_BLOCKS[4 + i].to_bits()
+  }
+  assert b[0] > 0.0
+  assert b[0] < a[3]
+}
+
+test "smooth~ inside .down~(4): the rate is a quarter (T = 3, k = 0.25 at 16 Hz and 0.75 s) and each value is held for 4 samples" {
+  let o = slow.render(slow.Params { t: 0.75 }, 16, 16.0)
+  for i in 0 ..< 16 {
+    assert o.out[i].to_bits() == D_OUT[i].to_bits()
+  }
+  assert o.out[0] == 0.25
+  assert o.out[3] == 0.25
+  assert o.out[4] == 0.4375
+}
+
+test "par~ of two smooths: each replica has its own state, and equals the smooth run alone with its arguments (the second has twice the input and twice the time)" {
+  let x = noise(200, 21)
+  var x2: Buf[F32] = Buf.zeroed(200)
+  for i in 0 ..< 200 { x2[i] = x[i] * 2.0 }
+  let o = two_smooths.render(two_smooths.Params { t: 0.0029296875 }, x, 1024.0)
+  let a = smooth.render(smooth.Params { time: 0.0029296875 }, x, 1024.0)
+  let b = smooth.render(smooth.Params { time: 0.005859375 }, x2, 1024.0)
+  for i in 0 ..< 200 {
+    assert o.out[0][i].to_bits() == a.out[i].to_bits()
+    assert o.out[1][i].to_bits() == b.out[i].to_bits()
+  }
+}
+
+test "par~ of two lines with their own times (n = 4 and n = 8 on the same steps of x): each replica equals the line run alone" {
+  var x: Buf[F32] = Buf.zeroed(40)
+  for i in 0 ..< 40 { x[i] = F32.from(((i / 10) % 3) + 1) }
+  let o = two_lines.render(two_lines.Params { t: 0.25 }, x, 16.0)
+  let a = line.render(line.Params { time: 0.25 }, x, 16.0)
+  let b = line.render(line.Params { time: 0.5 }, x, 16.0)
+  for i in 0 ..< 40 {
+    assert o.out[0][i].to_bits() == a.out[i].to_bits()
+    assert o.out[1][i].to_bits() == b.out[i].to_bits()
+  }
+  assert a.out[3] == 1.0
+  assert b.out[7] == 1.0
+}
+
+test "smooth~(smooth~(x, t), t) is the second smooth run on the output of the first (two states)" {
+  let x = noise(100, 5)
+  let one = smooth.render(smooth.Params { time: 0.0078125 }, x, 1024.0)
+  let two = smooth.render(smooth.Params { time: 0.0078125 }, one.out, 1024.0)
+  let o = chain.render(chain.Params { t: 0.0078125 }, x, 1024.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == two.out[i].to_bits()
+  }
+}
+
+test "two call sites of smooth in one flow have a state each: smooth~(x, t) - smooth~(2 x, t) is the first minus the second, run alone" {
+  let x = noise(100, 9)
+  var x2: Buf[F32] = Buf.zeroed(100)
+  for i in 0 ..< 100 { x2[i] = x[i] * 2.0 }
+  let a = smooth.render(smooth.Params { time: 0.0078125 }, x, 1024.0)
+  let b = smooth.render(smooth.Params { time: 0.0078125 }, x2, 1024.0)
+  let o = two_sites.render(two_sites.Params { t: 0.0078125 }, x, 1024.0)
+  for i in 0 ..< 100 {
+    assert o.out[i].to_bits() == (a.out[i] - b.out[i]).to_bits()
+  }
+}
+
+test "when~ stops a smooth: it holds its last output while stopped and goes on where it stopped (4 running, 4 stopped, 4 running)" {
+  let c: [Bool; 12] = [true, true, true, true, false, false, false, false, true, true, true, true]
+  let o = stop_smooth.render(stop_smooth.Params { t: 0.0029296875 }, c, 1024.0)
+  for i in 0 ..< 12 {
+    assert o.out[i].to_bits() == W_S[i].to_bits()
+  }
+}
+
+test "when~ stops a line: it holds its output and the line goes on where it stopped (n = 8)" {
+  let c: [Bool; 12] = [true, true, true, true, false, false, false, false, true, true, true, true]
+  let o = stop_line.render(stop_line.Params { t: 0.5 }, c, 16.0)
+  for i in 0 ..< 12 {
+    assert o.out[i].to_bits() == W_L[i].to_bits()
+  }
+  assert o.out[7] == 0.5
+  assert o.out[11] == 1.0
+}
+
+test "a pulse of trig~ as the reset_if~ of a fade-in: a new fade at each pulse (the pulse of the position 5; and 5 and 8, the second in the middle of a fade)" {
+  let a = fade_on_pulse.render(fade_on_pulse.Params { t: 0.25 }, [fade_on_pulse.Event.e(5, true)], 12, 16.0)
+  for i in 0 ..< 12 {
+    assert a.out[i].to_bits() == P_1[i].to_bits()
+  }
+  let b = fade_on_pulse.render(fade_on_pulse.Params { t: 0.25 }, [fade_on_pulse.Event.e(5, true), fade_on_pulse.Event.e(8, true)], 12, 16.0)
+  for i in 0 ..< 12 {
+    assert b.out[i].to_bits() == P_2[i].to_bits()
+  }
+  // an event with the value false is no pulse: the fade is not restarted
+  let c = fade_on_pulse.render(fade_on_pulse.Params { t: 0.25 }, [fade_on_pulse.Event.e(5, false)], 12, 16.0)
+  for i in 5 ..< 12 {
+    assert c.out[i] == 1.0
+  }
+}

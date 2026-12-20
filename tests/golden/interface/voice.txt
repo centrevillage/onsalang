@@ -50,28 +50,6 @@ pub flow saw(
 
 pub rt fn wrap01(x: F32) -> F32
 
-/// block の値を、時定数 time 秒の一次遅れでサンプルごとに滑らかにする
-pub flow smooth(
-  x: F32 at block,
-  time: F32 at init,
-) -> F32 at sample
-  pub struct smooth.State  // Affine; size 16, bulk 0, align 4, bulk align 1
-    x: F32  // implicit; offset 0, size 4
-    a: F32  // offset 4, size 4
-    y.prev_0: prev[F32]  // offset 8, size 4
-    _poisoned: Bool  // implicit; offset 12, size 1
-    _initialized: Bool  // implicit; offset 13, size 1
-  pub struct smooth.Config  // Copy; size 4, align 4
-    time: F32  // offset 0
-  pub struct smooth.Params  // Copy; size 4, align 4
-    x: F32  // offset 0
-  pub struct smooth.Rendered  // Affine; size depends on the pointer width
-    out: Buf[F32]
-  pub fn smooth.init(cfg: smooth.Config, sample_rate: F32) -> smooth.State
-  pub rt fn smooth.reset(inout s: smooth.State)
-  pub rt fn smooth.process(inout s: smooth.State, params: smooth.Params, inout output: Span[F32])
-  pub fn smooth.render(cfg: smooth.Config, params: smooth.Params, frames: U32, sample_rate: F32) -> smooth.Rendered uses {Alloc}
-
 @export
 pub flow voice(
   @param(min: 20.0, max: 2000.0, default: 110.0, unit: "Hz", scale: "log")
@@ -83,13 +61,13 @@ pub flow voice(
   @param(min: 0.0, max: 1.0, default: 0.5)
   gain: F32 at block,
 ) -> F32 at sample
-  pub struct voice.State  // Affine; size 100, bulk 0, align 4, bulk align 1
+  pub struct voice.State  // Affine; size 108, bulk 0, align 4, bulk align 1
     src: saw.State  // offset 0, size 16
     f1: resonator.State[bw: init]  // offset 16, size 32
     f2: resonator.State[bw: init]  // offset 48, size 32
-    _out.smooth_0: smooth.State  // offset 80, size 16
-    _poisoned: Bool  // implicit; offset 96, size 1
-    _initialized: Bool  // implicit; offset 97, size 1
+    _out.smooth_0: std.dsp.smooth.State[x: block, time: init]  // offset 80, size 24
+    _poisoned: Bool  // implicit; offset 104, size 1
+    _initialized: Bool  // implicit; offset 105, size 1
   pub struct voice.Params  // Copy; size 16, align 4
     f0: F32  // offset 0
     vowel_f1: F32  // offset 4
@@ -134,11 +112,11 @@ pub flow echo(
 
 const MAX_VOICES: U32 = 8
 
-pub struct Poly  // Affine; size 948, align 4
+pub struct Poly  // Affine; size 1012, align 4
   voices: [voice.State; 8]  // offset 0
-  params: [voice.Params; 8]  // offset 800
-  notes: [Option[U8]; 8]  // offset 928
-  next: U32  // offset 944
+  params: [voice.Params; 8]  // offset 864
+  notes: [Option[U8]; 8]  // offset 992
+  next: U32  // offset 1008
 
 pub rt fn midi_to_hz(note: U8) -> F32
 
