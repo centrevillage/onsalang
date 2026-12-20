@@ -251,7 +251,7 @@ ONSA__INLINE float voice__echo____tick(voice__echo__State* s, float x) {
   float y = (float)(x + (float)(s->feedback * line__1));
   float g__out = y;
   s->line__buf.a[s->line__w] = y;
-  s->line__w = onsa__rem_u32(onsa__add_u32(s->line__w, UINT32_C(1), "voice.onsa", 90), UINT32_C(96001), "voice.onsa", 90);
+  s->line__w = onsa__rem_u32(onsa__wadd_u32(s->line__w, UINT32_C(1)), UINT32_C(96001), "voice.onsa", 90);
   return g__out;
 }
 

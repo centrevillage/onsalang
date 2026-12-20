@@ -861,7 +861,7 @@ fn delay_ring_buffer_order_of(call: &str, init: &str) {
     // `w` is below N (V-26), so its index is known in range (§9.2).
     let read = pos(&d, "= s.0[known s.1]\n");
     let store = pos(&d, "s.0[known s.1] = x\n");
-    let advance = pos(&d, "s.1 = ((s.1 + 1:U32) % 4:U32)\n");
+    let advance = pos(&d, "s.1 = ((s.1 +% 1:U32) % 4:U32)\n");
     assert!(read < store && store < advance, "{d}");
 }
 
@@ -897,8 +897,8 @@ fn vdelay_formula_order() {
     assert!(t.contains("(((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))"), "{t}");
     // The store and advance come after the output is materialised.
     let out = pos(t, "let __out");
-    let store = pos(t, "] = y\n");
-    let advance = pos(t, "% 9:U32)\n  __out\n}");
+    let store = pos(t, "s.2[known s.3] = y\n");
+    let advance = pos(t, "s.3 = ((s.3 +% 1:U32) % 9:U32)\n  __out\n}");
     assert!(out < store && store < advance, "{t}");
 }
 

@@ -628,7 +628,7 @@ pub flow f() -> U32 at sample { cnt~(four~()) }";
             "for __j",
             "Some => {",
             "__out[known (__n & 1:U32)] = t.two.__ev_0(inout s, payload(__event, Some, 0))\n",
-            "__n = (__n + 1:U32)",
+            "__n = (__n +% 1:U32)",
             "_ => {",
         ],
     );
@@ -674,7 +674,7 @@ flow w3() -> U32 at event { Some(jv~().up~(8).when~(sample_tick() % 3 == 0)) }
 pub flow f() -> U32 at sample { cnt~(w3~()) }";
     let t = event_fn(f, "w3.__tick");
     let at = "__out[known (__n & 7:U32)] = t.w3.__ev_0(";
-    in_order(&t, &["-> [std.core.Option__U32; 8]", "let __n: U32 = 0:U32", at, "__n = (__n + 1:U32)"]);
+    in_order(&t, &["-> [std.core.Option__U32; 8]", "let __n: U32 = 0:U32", at, "__n = (__n +% 1:U32)"]);
     use crate::ir::*;
     let (mut tys, span) = (Types::default(), onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0));
     let place = |n: u32, tys: &mut Types| {

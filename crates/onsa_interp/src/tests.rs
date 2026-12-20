@@ -126,6 +126,19 @@ fn checked_arithmetic_panics_on_overflow() {
 }
 
 #[test]
+fn delay_write_position_at_ring_boundaries() {
+    // §11.4: evaluate only the Core update, without allocating the buffer.
+    let u = |v: u32| int(IntKind::U32, i128::from(v));
+    for n in [2, 3, 1 << 31, u32::MAX - 1, u32::MAX] {
+        for (w, expected) in [(0, 1), (n - 2, n - 1), (n - 1, 0)] {
+            let next = bin(BinOp::Add, Overflow::Wrap, u(w), u(1));
+            let update = bin(BinOp::Rem, Overflow::Checked, next, u(n));
+            assert_eq!(as_i128(eval(update).unwrap()), i128::from(expected), "w={w}, n={n}");
+        }
+    }
+}
+
+#[test]
 fn wrapping_and_saturating() {
     assert_eq!(
         as_i128(

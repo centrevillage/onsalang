@@ -34,7 +34,7 @@ rt fn echo.echo.__tick(inout s: echo.echo.State, x: F32) -> F32 {
   let y: F32 = (x + (s.1 * y.vdelay_0))
   let __out: F32 = y
   s.3[known s.4] = y
-  s.4 = ((s.4 + 1:U32) % 96001:U32)
+  s.4 = ((s.4 +% 1:U32) % 96001:U32)
   __out
 }
 fn echo.echo.init(sample_rate: F32) -> echo.echo.State sret s {

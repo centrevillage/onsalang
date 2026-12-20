@@ -571,7 +571,8 @@ fn store_node(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
             let buf = sfield(lw, info, state, at(Part::Buf), span)?;
             let w = sfield(lw, info, state, at(Part::W), span)?;
             assign(&mut store, &index(buf, w.clone(), &lw.m.tys)?, v)?;
-            let one = checked_binary(BinOp::Add, w.clone(), u32_lit(span, 1));
+            // From zero and after each remainder, w < len (V-26), so w + 1 fits U32.
+            let one = wrap_add(w.clone(), w.span);
             assign(&mut store, &w, checked_binary(BinOp::Rem, one, u32_lit(span, len)))?;
         }
     }
