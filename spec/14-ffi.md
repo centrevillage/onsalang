@@ -16,6 +16,7 @@ extern "C" lib "fastconv" {
 - extern 宣言の **効果行と `rt` は検証されない主張**。C 側がヒープを使うなら `uses {Alloc}`、ブロックするなら `uses {Block}` と宣言する。`onsa audit` が一覧にし、ポリシー（§15.4）で許可されたパッケージにしか書けない。
   extern の関数が主張した効果を handler で処理しても、extern の関数は handler を通らない（主張の正しさは書き手が負う）。
 - `unsafe` を必要としない引数型は、スカラ、`CSize`、`@repr(c)` 構造体、`Span[T]`（ポインタ + 長さとして渡し、呼び出し中だけ有効）、借用した `Str`（読み取り専用）。
+- スカラは C の固定幅の型に対応する: `I8`〜`I64` は `int8_t`〜`int64_t`、`U8`〜`U64` は `uint8_t`〜`uint64_t`、`F32` は `float`、`F64` は `double`、`Bool` は `bool`、`Char` は `uint32_t`。
 - `CSize` は C の `size_t` で、extern の宣言の中でだけ使える。Onsa 側では `U32` として見え、`U32` に収まらない値が返ると panic する。
 - `Ptr[T]` を引数や返り値に含む extern 関数は、`unsafe { }` の中でしか呼べない。
 
@@ -120,7 +121,7 @@ int vc_version(uint32_t* out);   /* 0: ok, 1: panic。結果は out に書く */
 ```
 
 - メモリは呼び出し側が用意する。`_new` / `_free` は、ヒープのあるターゲットでの便宜にすぎない。状態に使えるのは、`SIZE` と `ALIGN`（bulk 領域は `BULK_SIZE` と `BULK_ALIGN`）を満たす、文字型の配列（静的な `uint8_t` の配列、リンカの節に置いた配列。struct・union の欄でもよい）か、宣言された型の無い記憶域（`malloc` など）である。ホストが状態のバイトを読み書きするときは、文字型か `memcpy` を使う（その配列を欄に持つ struct の代入でもよい）。
-  `init` に渡した bulk の領域は、その状態を使い終わるまで同じ番地に置き、ほかの状態に渡さない。bulk を持つ状態を写して使うことはできない。
+  `init` に渡した bulk の領域は、その状態を使い終わるまで同じ番地に置き、ほかの状態に渡さない。bulk を持つ状態を別の番地へ写して使うことはできない。
   一つの状態の fast と bulk の領域は、互いにも、その状態を渡す呼び出しのほかの引数の指す記憶域（`init` の `cfg` を含む）とも重ならないことがホストの責務で、生成したコードは検査しない。
   状態を `const` でないポインタで受ける関数（`init`・`reset`・`process`・`free`）の呼び出しの間、その状態の二つの領域にほかの経路から触れないことはホストの責務で、生成したコードは検査しない。`<p>_latency` は `init`・`free` の呼び出しの間だけ並べて呼べない。
 - export した関数は状態の `int`（0: ok、1: panic）を返し、返り値は最後の引数の出力ポインタに書く（`int vc_version(uint32_t* out)`。返り値の無い関数は状態だけを返す）。形はターゲットの `panic` 設定に依らない（`"trap"` などでは panic した呼び出しは戻らないので、常に 0 を返す）。
@@ -195,7 +196,7 @@ pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
 - `prefix` の値は、小文字の英字・数字・`_` からなり、英字で始まって `_` で終わる（`vc_`、`my_synth_`）。空は書けない（C の名前が libc や他のライブラリの名前と重なり、ヘッダの名前が `onsa.h` や標準のヘッダを隠す）。`__` を含むもの（C++ では予約の名前）と、`onsa_` で始まるものも書けない。いずれも E1103 である。
   つないだ名前が C や C++ の予約の名前や標準の名前にならない `prefix` を選ぶのは、パッケージの作者の責務である。
   `@export` の項目の名前は、同じ理由で末尾に `_` を書けない（flow の `lp_` は `t_lp__init` のように生成する名前に `__` を作るので、関数も同じ規則にする）。名前の規則の E0320（§2.3）で、ターゲットに依らないので `onsa check` が宣言の位置で出し、修正候補は末尾の `_` を除いた名前である（予約語になるか、既にある名前と重なるときは候補を出さない）。
-- 公開の struct（`<p>_params`・`<p>_config` など）の欄の C の名前は、Onsa の入力の名前と出力の struct の欄の名前のままである。export する flow の入力の名前（種類と数によらない）と `sample` の出力の struct の欄の名前が、C（C23 まで）か C++（C++23 まで）のキーワードか代替の綴り（`and`・`not` など）に当たれば E0320 である（修正候補は §2.3）。一覧は `edition`（§15.3）ごとに固定し、語を足すのは版を改めるときである。キーワードでない標準の名前（`errno`、`uint32_t`）を避けるのは、`prefix` と同じく作者の責務である。
+- 公開の struct（`<p>_params`・`<p>_config` など）の欄は宣言の順に並ぶ。欄の C の名前は、Onsa の入力の名前と出力の struct の欄の名前のままである。export する flow の入力の名前（種類と数によらない）と `sample` の出力の struct の欄の名前が、C（C23 まで）か C++（C++23 まで）のキーワードか代替の綴り（`and`・`not` など）に当たれば E0320 である（修正候補は §2.3）。一覧は `edition`（§15.3）ごとに固定し、語を足すのは版を改めるときである。キーワードでない標準の名前（`errno`、`uint32_t`）を避けるのは、`prefix` と同じく作者の責務である。
 
 ```onsa
 @export
@@ -258,7 +259,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 | 名前 | 定義する者 | 意味 |
 |---|---|---|
 | `void onsa_reset_hook(void)` | ファームウェア（`panic = "reset"` のとき） | 機器をリセットする。戻らない。名前は `prefix` に依らない |
-| `ONSA_PANIC_HANDLER` | ホスト（任意） | 関数の名前を定義すると、panic のときに、ホストの浮動小数の状態に戻した上で（§15.5）`(const char* msg, const char* file, uint32_t line)` で呼ばれ、その後で `panic` 設定の動作をする。`panic_messages = false` では `msg` と `file` は空の文字列（NULL ではない） |
+| `ONSA_PANIC_HANDLER` | ホスト（任意） | 関数の名前を定義すると、panic のときに、ホストの浮動小数の状態に戻した上で（§15.5）`(const char* msg, const char* file, uint32_t line)` で呼ばれ、その後で `panic` 設定の動作をする。`msg` は最初の U+0000 まで。`panic_messages = false` では `msg` と `file` は空の文字列（NULL ではない） |
 | `ONSA_NO_TLS` | `onsa build`（OS の無いプラットフォーム）、利用者（`kind = "source"` を自分でコンパイルするとき） | panic の飛び先をスレッドごとの記憶域ではなく静的な変数に置く。一つのパッケージの export の wrapper が並行に動かないことが前提 |
 | `ONSA_FP_CONTRACT_OFF`、`ONSA_ALLOW_INEXACT_FP` | 利用者 | 浮動小数のビルドの検査（§13.4） |
 

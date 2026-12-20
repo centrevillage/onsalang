@@ -277,3 +277,24 @@ fn a_name_by_the_rule_that_clashes_has_no_candidate_and_a_note() {
     let apart = "pub fn f() -> I32 {\n  let a = {\n    let _w = 1\n    _w\n  }\n  let w = 3\n  a + w\n}\n";
     assert_eq!(after_the_candidate("apart", apart), apart.replace("_w", "w"));
 }
+
+/// §14.2, S-1389: the fields of the output that are keywords of C or C++ are one E0320 at the type the flow writes, whose note names them all.
+#[test]
+fn the_keyword_fields_of_an_exported_output_are_one_e0320_with_all_the_names() {
+    for (tag, fields, value, names) in [
+        ("export_one_field", "class: F32, ok: F32", "class: x, ok: x", "the output field `class`"),
+        (
+            "export_two_fields",
+            "class: F32, ok: F32, new: F32",
+            "class: x, ok: x, new: x",
+            "the output fields `class`, `new`",
+        ),
+    ] {
+        let source = format!(
+            "pub struct W {{ {fields} }}\n@export\npub flow f(x: F32 at sample) -> W at sample {{ W {{ {value} }} }}\n"
+        );
+        let (out, doc) = check_file(tag, &source);
+        let d = the_e0320(tag, &out, &doc);
+        assert!(d.to_string().contains(&format!("rename {names}")), "{tag}: {d}");
+    }
+}

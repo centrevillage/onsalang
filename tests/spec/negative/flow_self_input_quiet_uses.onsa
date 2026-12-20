@@ -3,13 +3,13 @@
 // spec = ["§11.2", "§11.6", "§18.1"]
 
 // W10-13 U6/t (spec §18.1: "読めなかった部分 … は誤りの型として扱い、それを使う側には診断を出さない"; S-1205 as the tests of the flows with a port in error: a flow with a port in error does not decide which
-// functions it has): the uses of the generated functions of a flow that has `self` among its inputs (E0002 in its heading, one per flow) give no diagnostic, whatever arguments they have. Today each use of
-// these has a diagnostic of its own (E0412 or E0401, as if the flow had the inputs without `self`); the same uses with no diagnostic today are in flow_self_input_heading.onsa. `self` is always `at sample`.
+// functions it has): the uses of the generated functions of a flow that has `self` among its inputs (E0002 in its heading, one per flow) give no diagnostic, whatever arguments they have. Before W10-13 U6 each use of
+// these had a diagnostic of its own (E0412 or E0401, as if the flow had the inputs without `self`); the uses that had none are in flow_self_input_heading.onsa. `self` is always `at sample`.
 
-flow self_first(self: F32 at sample, m: F32 at sample) -> F32 at sample { 0.0 }   //~ E0002
-flow self_cfg(self: F32 at sample, n: U32 at init) -> F32 at sample { 0.0 }   //~ E0002
-flow self_par(self: F32 at sample, g: F32 at block) -> F32 at sample { 0.0 }   //~ E0002
-flow self_event(self: F32 at sample, m: F32 at event) -> F32 at sample { 0.0 }   //~ E0002
+flow self_first(self: F32 at sample, m: F32 at sample) -> F32 at sample { 0.0 } //~ E0002
+flow self_cfg(self: F32 at sample, n: U32 at init) -> F32 at sample { 0.0 }     //~ E0002
+flow self_par(self: F32 at sample, g: F32 at block) -> F32 at sample { 0.0 }    //~ E0002
+flow self_event(self: F32 at sample, m: F32 at event) -> F32 at sample { 0.0 }  //~ E0002
 
 test "render with the inputs as written" {
   let _ = self_first.render([0.0], [0.0], 8.0)

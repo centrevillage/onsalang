@@ -127,7 +127,8 @@ impl Sema<'_> {
         }
         let Some(f) = def.as_flow() else { return };
         let message = "a public field of an exported flow cannot be a C or C++ keyword (§14.2)";
-        if let Some(i) = f.inputs.iter().find(|i| KEYWORDS.contains(&i.name.as_str())) {
+        let is_keyword = |name: &str| KEYWORDS.contains(&name);
+        if let Some(i) = f.inputs.iter().find(|i| is_keyword(&i.name)) {
             let d = Diagnostic::new(Stage::Names, Code::E0320, i.name_span, message)
                 .with_found(i.name.clone())
                 .with_fix(Fix::replace("rename by the naming rule", i.name_span, format!("{}_", i.name)));
@@ -136,10 +137,13 @@ impl Sema<'_> {
             && f.out_clock == Clock::SAMPLE
             && let Ty::Named(id, _) = self.a.types.get(f.out)
             && let Some(StructDef { fields: Fields::Named(fs), .. }) = self.a.def(*id).as_struct()
-            && let Some(field) = fs.iter().find(|x| KEYWORDS.contains(&x.name.as_str()))
+            && let names =
+                fs.iter().filter(|x| is_keyword(&x.name)).map(|x| format!("`{}`", x.name)).collect::<Vec<_>>()
+            && !names.is_empty()
         {
+            let s = if names.len() == 1 { "" } else { "s" };
             let d = Diagnostic::new(Stage::Types, Code::E0320, span, message)
-                .with_rule(format!("rename the output field `{}`", field.name));
+                .with_rule(format!("rename the output field{s} {}", names.join(", ")));
             self.report(flow, d);
         }
     }

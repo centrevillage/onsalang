@@ -26,3 +26,12 @@ pub struct Mixed {
 }
 @export
 pub flow mixed(x: F32 at sample) -> Mixed at sample { Mixed { ok: x, and: x } } //~ E0320 @37
+
+// Two fields: one E0320, whose note names both (S-1389; the text in the CLI tests of naming_shapes.rs).
+pub struct Two {
+  class: F32,
+  ok: F32,
+  new: F32,
+}
+@export
+pub flow two(x: F32 at sample) -> Two at sample { Two { class: x, ok: x, new: x } } //~ E0320 @35
