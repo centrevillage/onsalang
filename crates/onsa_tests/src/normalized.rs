@@ -104,7 +104,7 @@ pub fn records(path: &str, input: PackageInput) -> Result<Option<Vec<String>>, S
         let report = match onsa_driver::run_tests(sources, &module, &onsa_driver::TestOptions::default()) {
             Ok(TestRun::Ran(r)) => r,
             Ok(TestRun::Unsupported(d)) => return Ok((vec![onsa_diag::to_text(sources, &d)], Some(entered))),
-            Ok(TestRun::CannotRunCc(_)) => unreachable!("C comparison disabled"),
+            Ok(TestRun::EnvironmentError(_)) => unreachable!("C comparison disabled"),
             Ok(TestRun::NoMatch) => return Err(format!("{path}: no test selected without `--filter`")),
             Err(e) => return Err(format!("{path} (skip_normalize {skip_normalize}): {}", e.render(sources))),
         };

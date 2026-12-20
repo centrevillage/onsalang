@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 void onsa__test_render(uint32_t flow);
+static FILE* reply;
 
 void onsa__test_read(void* p, size_t size, size_t n) {
   if (fread(p, size, n, stdin) != n) _Exit(4);
@@ -15,11 +16,11 @@ void onsa__test_read(void* p, size_t size, size_t n) {
 void onsa__test_write(const void* p, size_t size, size_t n) {
   /* A reply has variable length (events, enum arms). End its chunks with zero. */
   uint64_t bytes = (uint64_t)size * n;
-  if (bytes && (fwrite(&bytes, 8, 1, stdout) != 1 || fwrite(p, size, n, stdout) != n)) _Exit(4);
+  if (bytes && (fwrite(&bytes, 8, 1, reply) != 1 || fwrite(p, size, n, reply) != n)) _Exit(4);
 }
 static void flush(void) {
   uint64_t end = 0;
-  if (fwrite(&end, 8, 1, stdout) != 1 || fflush(stdout) || ferror(stdout)) _Exit(4);
+  if (fwrite(&end, 8, 1, reply) != 1 || fflush(reply) || ferror(reply)) _Exit(4);
 }
 void onsa__test_panic(const char* msg, const char* file, uint32_t line) {
   uint32_t one = 1, n = (uint32_t)strlen(msg), m = (uint32_t)strlen(file);
@@ -36,6 +37,8 @@ void onsa__test_panic(const char* msg, const char* file, uint32_t line) {
 static void stop(int sig) { _Exit(sig == SIGALRM ? 77 : 76); }
 
 int main(void) {
+  reply = fdopen(dup(STDOUT_FILENO), "w");
+  if (!reply || !freopen("/dev/null", "w", stdout)) return 4;
   static char alt[65536];
   stack_t st = {.ss_sp = alt, .ss_size = sizeof alt};
   struct sigaction sa = {.sa_handler = stop, .sa_flags = SA_ONSTACK};

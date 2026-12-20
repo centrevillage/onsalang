@@ -6,7 +6,11 @@ use std::{
 };
 
 fn lower(src: &str) -> (onsa_diag::SourceMap, onsa_core::Module) {
-    let mut l = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
+    lower_file("t.onsa", src)
+}
+
+fn lower_file(path: &str, src: &str) -> (onsa_diag::SourceMap, onsa_core::Module) {
+    let mut l = Loaded::from_input(PackageInput::single_file(path, src)).unwrap();
     let a = analyze_loaded(&mut l).unwrap();
     assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&l.sources, &a.diagnostics));
     (l.sources, lower_evaluated(&a, Purpose::Test).unwrap())
@@ -18,6 +22,8 @@ flow gain(x: F32 at sample) -> F32 at sample { x * 2.0 }
 flow curve(x: F32 at sample) -> F32 at sample { exp(x) }
 @fp(relaxed)
 flow loose(x: F32 at sample) -> F32 at sample { x }
+@fp(relaxed)
+flow both(x: F32 at sample) -> F32 at sample { exp(x) }
 flow echo(m: U32 at event) -> U32 at event { Some(m) }
 test "mixed" {
   check(3, gen.f32(2.0, 2.0), fn(x: F32) -> Bool {
@@ -25,6 +31,7 @@ test "mixed" {
     o.out[0] == 4.0
   })
   let _ = curve.render([0.5], 48000.0)
+  let _ = both.render([1.0], 48000.0)
   let _ = loose.render([1.0], 48000.0)
   let _ = echo.render([echo.Event.m(1, 7)], 3, 48000.0)
   let _ = echo.render([], 0, 48000.0)
@@ -38,7 +45,20 @@ fn selected_renders() {
     static BUILDS: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(vec![]);
     let mut opts = TestOptions {
         compare_c: true,
-        edit_c: Some(|dir, soft, _| BUILDS.lock().unwrap().push((dir.to_owned(), soft))),
+        edit_c: Some(|dir, soft, src| {
+            BUILDS.lock().unwrap().push((dir.to_owned(), soft));
+            for (name, checked, normal) in
+                [("gain", true, false), ("curve", true, true), ("loose", false, true), ("both", false, true)]
+            {
+                let call = format!("t__{name}__process__guarded(state,");
+                assert_eq!(src.contains(&call), if soft { checked } else { normal }, "{name} soft={soft}");
+            }
+            // If stdout leaks into the reply, an early terminator fails promptly
+            // instead of making the reader wait for a spurious chunk length.
+            src.insert_str(0, "#include <stdio.h>\n");
+            let at = src.find("switch (flow) {").unwrap();
+            src.insert_str(at, "fwrite(&(uint64_t){0}, 8, 1, stdout); fflush(stdout);\n");
+        }),
         ..Default::default()
     };
     let run = |opts: &TestOptions| {
@@ -46,8 +66,8 @@ fn selected_renders() {
         r
     };
     let r = run(&opts);
-    assert_eq!((r.failed(), r.compared), (0, Some(7)), "{r:?}");
-    assert_eq!(r.stats.keys().collect::<Vec<_>>(), ["t.curve", "t.loose"]);
+    assert_eq!((r.failed(), r.compared), (0, Some(8)), "{r:?}");
+    assert_eq!(r.stats.keys().collect::<Vec<_>>(), ["t.both", "t.curve", "t.loose"]);
     let builds = BUILDS.lock().unwrap();
     assert_eq!(builds.iter().map(|b| b.1).collect::<Vec<_>>(), [true, false]);
     assert!(builds.iter().all(|(dir, _)| !dir.exists()));
@@ -183,6 +203,7 @@ test "d" { let _ = curve.render([0.0, 0.0], 48000.0) }"#,
     assert_eq!((r.failed(), r.compared), (2, Some(4)), "{r:?}");
     let stats = &r.stats["t.curve"];
     assert_eq!(stats.max_error, 1.);
+    assert!(r.render_text(&sources).contains("compared t.curve with the normal build: max error 1e0, 4.8 dB\n"));
     assert!((stats.db().unwrap() - 10. * 3f64.log10()).abs() < 1e-10);
 }
 
@@ -215,4 +236,122 @@ test "b" { alloc() }"#,
         assert!(!ds.is_empty());
         assert!(ds.iter().all(|d| d.code == onsa_diag::Code::E0200 && sources.file(d.span.file).line_col(d.span.start).line == 2));
     }
+}
+
+#[test]
+fn zero_outputs_need_both_initialization_and_writes() {
+    let (sources, m) = lower(
+        r#"flow z(x: F32 at sample) -> F32 at sample { prev~(x * 0.0, 0.0) }
+test "z" { let _ = z.render([1.0, 2.0, 3.0], 48000.0) }"#,
+    );
+    let mut opts = TestOptions { compare_c: true, ..Default::default() };
+    let run = |opts: &TestOptions| {
+        let TestRun::Ran(r) = run_tests(&sources, &m, opts).unwrap() else { panic!() };
+        r
+    };
+    assert_eq!(run(&opts).failed(), 0);
+    for (missing, index) in [("process", 0), ("sample", 1), ("init", 0)] {
+        opts.edit_c = Some(match missing {
+            "process" => |_, _, s| *s = s.replace("t__z__process__guarded(state, a0, out);", ""),
+            "sample" => |_, _, s| *s = s.replace("output.ptr[i] = v;", "if (i != 1) output.ptr[i] = v;"),
+            _ => |_, _, s| {
+                // Leave the delay cell untouched but initialize the flags.
+                let start = s.find("memset(&(*out)").unwrap();
+                let end = start + s[start..].find('}').unwrap();
+                s.replace_range(start..end, "out->_poisoned = false; out->_initialized = true;");
+            },
+        });
+        let r = run(&opts);
+        let msg = r.tests[0].message().expect(missing);
+        assert!(msg.contains(&format!("out[{index}] is 0.0 in the interpreter and ")), "{missing}: {msg}");
+    }
+}
+
+/// §13.4, §18.1, tools §4. One changed bit, also inside check, a non-finite
+/// normal result from a nested flow, and a panic in C alone.
+#[test]
+fn backend_failure_reports() {
+    use serde_json::{Value, json};
+    const GAIN: &str = "pub flow gain(x: F32 at sample) -> F32 at sample { x }";
+    const OUTER: &str = "@fp(relaxed) flow inner(x: F32 at sample) -> F32 at sample { x }
+pub flow gain(x: F32 at sample) -> F32 at sample { inner~(x) }";
+    const CALL: &str = "let _ = gain.render([1.0], 48000.0)";
+    let property = format!("check(1, gen.u32(5, 5), fn(n: U32) -> Bool {{\n  {CALL}\n  n == 5\n}})");
+    for case in ["bit", "check", "normal", "panic", "normal panic"] {
+        let check = case == "check";
+        let normal = case.starts_with("normal");
+        let flow = if normal { OUTER } else { GAIN };
+        let body = if check { &property } else { CALL };
+        let src = format!(
+            "use std.test.{{check, gen}}\n{flow}\ntest \"diff\" {{\n  {body}\n}}\ntest \"other\" {{ assert true }}"
+        );
+        let (sources, m) = lower_file("m.onsa", &src);
+        let opts = TestOptions {
+            compare_c: true,
+            fp: crate::platform("host").unwrap().fp_arch().fp_mode(case == "bit").unwrap(),
+            edit_c: Some(match case {
+                "normal" => |_, soft, s| {
+                    assert!(!soft);
+                    *s = s.replace("output.ptr[i] = v;", "output.ptr[i] = INFINITY;");
+                },
+                "panic" | "normal panic" => |_, _, s| {
+                    let at = s.find("output.ptr[i] = v;").unwrap();
+                    s.insert_str(at, "onsa__test_panic(\"only C\", \"m.onsa\", 2);");
+                },
+                _ => |_, _, s| *s = s.replace("output.ptr[i] = v;", "output.ptr[i] = 0x1.000002p0f;"),
+            }),
+            ..Default::default()
+        };
+        let TestRun::Ran(r) = run_tests(&sources, &m, &opts).unwrap() else { panic!() };
+        let text = r.render_text(&sources);
+        assert!(text.starts_with("test m \"diff\" failed at m.onsa:"), "{case}: {text}");
+        assert!(text.contains("\ntest m \"other\" ok\n"));
+        assert!(text.ends_with("1 passed, 1 failed, 1 compared\n"));
+        assert_eq!(text.contains("    input: 5\n"), check);
+        assert!(!text.contains("compared m.gain with the normal build"), "{case}: {text}");
+        let build = if normal { "the normal build" } else { "the C" };
+        assert!(text.contains(&format!("{build} of m.gain ")), "{case}: {text}");
+        assert_eq!(text.contains("§15.5"), case == "bit");
+        assert_eq!(text.contains("only C (m.onsa:2)"), case.ends_with("panic"));
+        let doc: Value = serde_json::from_str(&r.render_json(&sources, &[])).unwrap();
+        assert_eq!(doc["diagnostics"], json!([]));
+        assert_eq!(doc["tests"][1], json!({"module":"m","name":"other","status":"ok"}));
+        let t = &doc["tests"][0];
+        assert_eq!(t["module"], "m");
+        assert_eq!(t["name"], "diff");
+        assert_eq!(t["status"], "failed");
+        let f = &t["failure"];
+        assert_eq!(f["kind"], "backend");
+        assert_eq!(f["backend"], "c");
+        assert_eq!(f["flow"], "m.gain");
+        assert!(f["message"].is_string());
+        assert_eq!(f["span"]["file"], "m.onsa");
+        assert_eq!(f["span"]["line"], if check || normal { 5 } else { 4 });
+        assert_eq!(f["calls"].as_array().unwrap().len(), usize::from(check));
+        assert!(f.get("left").is_none() && f.get("right").is_none());
+        assert_eq!(f.get("input"), check.then_some(&json!("5")));
+        assert!(doc.get("compared").is_none() && doc.get("stats").is_none());
+    }
+}
+
+#[test]
+fn cannot_write_generated_source() {
+    let (sources, m) = lower(ERRORS);
+    let opts = TestOptions {
+        compare_c: true,
+        edit_c: Some(|dir, _, _| std::fs::create_dir(dir.join("unit.c")).unwrap()),
+        ..Default::default()
+    };
+    let TestRun::EnvironmentError(msg) = run_tests(&sources, &m, &opts).unwrap() else { panic!() };
+    assert!(msg.contains("cannot write") && msg.contains("unit.c"));
+}
+
+#[test]
+fn normal_build_without_a_ratio() {
+    let mut report = crate::TestReport { compared: Some(2), ..Default::default() };
+    report.stats.entry("m.empty".into()).or_default().other = true;
+    report.stats.entry("m.silent".into()).or_default().max_error = 1.;
+    let text = report.render_text(&onsa_diag::SourceMap::default());
+    assert!(text.contains("m.empty with the normal build: no difference; other values differ\n"));
+    assert!(text.contains("m.silent with the normal build: max error 1e0\n"));
 }

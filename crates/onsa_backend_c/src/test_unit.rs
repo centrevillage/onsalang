@@ -110,8 +110,11 @@ _Static_assert(sizeof(bool) == 1, "render Bool width");
 void onsa__test_read(void*, size_t, size_t);
 void onsa__test_write(const void*, size_t, size_t);
 ONSA__INLINE void* onsa__test_alloc(size_t n, size_t size) {
-  void* p = calloc(n ? n : 1, size);
+  if (!n) n = 1;
+  if (n > SIZE_MAX / size) _Exit(4);
+  void* p = malloc(n * size);
   if (!p) _Exit(4);
+  memset(p, 0xA5, n * size);
   return p;
 }
 "#;

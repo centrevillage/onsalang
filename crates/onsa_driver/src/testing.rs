@@ -151,7 +151,26 @@ impl TestReport {
                 }
             }
         }
-        out.push_str(&format!("{} passed, {} failed\n", self.passed(), self.failed()));
+        for (flow, stats) in &self.stats {
+            out.push_str(&format!("compared {flow} with the normal build: "));
+            if stats.max_error == 0. {
+                out.push_str("no difference");
+            } else {
+                out.push_str(&format!("max error {:e}", stats.max_error));
+                if let Some(db) = stats.db() {
+                    out.push_str(&format!(", {db:.1} dB"));
+                }
+            }
+            if stats.other {
+                out.push_str("; other values differ");
+            }
+            out.push('\n');
+        }
+        out.push_str(&format!("{} passed, {} failed", self.passed(), self.failed()));
+        if let Some(k) = self.compared {
+            out.push_str(&format!(", {k} compared"));
+        }
+        out.push('\n');
         out
     }
 
@@ -174,6 +193,8 @@ impl TestReport {
         #[derive(Serialize)]
         struct Failure<'a> {
             kind: &'static str,
+            #[serde(flatten)]
+            backend: Option<&'a Difference>,
             message: &'a str,
             span: onsa_diag::JsonSpan<'a>,
             calls: Vec<Call<'a>>,
@@ -199,7 +220,8 @@ impl TestReport {
                     TestStatus::Failed => "failed",
                 },
                 failure: t.failure.as_ref().map(|f| Failure {
-                    kind: f.origin.kind(),
+                    kind: if f.backend.is_some() { "backend" } else { f.origin.kind() },
+                    backend: f.backend.as_ref(),
                     message: &f.message,
                     span: onsa_diag::json_span(sources, f.span),
                     calls: f.calls.iter().map(|&s| Call { span: onsa_diag::json_span(sources, s) }).collect(),
@@ -250,7 +272,8 @@ pub enum TestRun {
     Ran(TestReport),
     /// `--filter` selected no test: a usage error, exit code 2 (§18.2).
     NoMatch,
-    CannotRunCc(String),
+    /// Cannot prepare or start the C comparison (exit 2).
+    EnvironmentError(String),
     /// The selected tests reach forms the interpreter of this version cannot
     /// run: E0200 for each (spec §15.2, §18.1, S-224, S-242), and no test ran.
     Unsupported(Vec<Diagnostic>),
@@ -296,10 +319,10 @@ pub fn run_tests(
         if diagnostics.is_empty() {
             let cmp = match Comparison::build(sources, module, opts, &flows) {
                 Ok(cmp) => cmp,
-                Err(CcError::Start(msg)) => return Ok(TestRun::CannotRunCc(msg)),
+                Err(CcError::Environment(msg)) => return Ok(TestRun::EnvironmentError(msg)),
                 Err(CcError::Rejected(e)) => return Err(e),
             };
-            return Ok(TestRun::Ran(run_selected(module, &selected, opts, cmp)));
+            return Ok(run_selected(module, &selected, opts, cmp));
         }
         // A use that several tests, or several instances of a generic
         // function, reach is one E0200: the same position, code and message
@@ -339,7 +362,7 @@ fn run_selected(
     tests: &[(onsa_core::FnId, &onsa_core::TestMark)],
     opts: &TestOptions,
     cmp: Comparison,
-) -> TestReport {
+) -> TestRun {
     let cmp = std::cell::RefCell::new(cmp);
     let observe = |r: onsa_interp::Rendered| cmp.borrow_mut().observe(module, r);
     let mut interp = onsa_interp::Interp::with_fp(module, opts.fp);
@@ -355,7 +378,10 @@ fn run_selected(
                 no_buf_left(module.fn_(id).span, mark, interp.bufs() - made);
                 None
             }
-            Err(onsa_interp::Failure::Panic(p)) => Some(failure_of(module, id, p, cmp.borrow_mut().failure.take())),
+            Err(onsa_interp::Failure::Panic(p)) => match cmp.borrow_mut().failure.take().transpose() {
+                Ok(backend) => Some(failure_of(module, id, p, backend)),
+                Err(msg) => return TestRun::EnvironmentError(msg),
+            },
             Err(onsa_interp::Failure::Upstream(at)) => {
                 onsa_diag::internal::bug(Some(at), "failed constant reached a test")
             }
@@ -370,7 +396,7 @@ fn run_selected(
     let cmp = cmp.into_inner();
     report.compared = opts.compare_c.then_some(cmp.compared);
     report.stats = cmp.stats;
-    report
+    TestRun::Ran(report)
 }
 
 /// A test that passed leaves no `Buf` it made not dropped (`Interp::bufs`,

@@ -7,10 +7,22 @@ use onsa_core::{FnId, Module};
 use onsa_diag::SourceMap;
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct Difference {
     pub backend: &'static str,
     pub flow: String,
+}
+
+/// Check the host's tininess rule before lowering (§18.2).
+pub fn check_host_fp(fp: onsa_interp::FpMode) -> Result<(), String> {
+    if fp == onsa_interp::FpMode::Strict {
+        return Ok(());
+    }
+    let host = crate::platform(&crate::host_triple())?;
+    if host.fp_arch().fp_mode(true) != Some(fp) {
+        return Err("`--backends all` requires a strict-ftz target with the host's tininess rule".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn flows(m: &Module, tests: &[FnId]) -> Vec<usize> {
@@ -25,7 +37,8 @@ pub(crate) fn flows(m: &Module, tests: &[FnId]) -> Vec<usize> {
 #[derive(Default)]
 pub(crate) struct Comparison {
     hosts: Vec<c::Host>,
-    pub failure: Option<Difference>,
+    /// An observed difference, or an environment error on restarting a host.
+    pub failure: Option<Result<Difference, String>>,
     pub compared: usize,
     pub stats: BTreeMap<String, wire::Stats>,
 }
@@ -60,6 +73,8 @@ impl Comparison {
             if host.flows.binary_search(&r.flow).is_err() {
                 continue;
             }
+            // A preceding panic may have ended this host.
+            host.ensure_running().inspect_err(|msg| self.failure = Some(Err(msg.clone())))?;
             checked = true;
             let mut stats = wire::Stats::default();
             let result = host.render(&input).and_then(|reply| {
@@ -68,12 +83,18 @@ impl Comparison {
                     let mut b = &reply[4..];
                     wire::read(m, ty, &mut b);
                     assert!(b.is_empty(), "trailing render bytes");
-                    format!("gives another value: {diff}")
+                    let note = if host.fp_ftz && host.soft {
+                        ". Under strict-ftz, operations folded by the C compiler are exempt from bit agreement (§15.5)."
+                    } else {
+                        ""
+                    };
+                    format!("gives another value: {diff}{note}")
                 })
             });
             if let Err(msg) = result {
-                self.failure = Some(Difference { backend: "c", flow: flow.name.clone() });
-                return Err(format!("the C of {} {msg}", flow.name));
+                self.failure = Some(Ok(Difference { backend: "c", flow: flow.name.clone() }));
+                let build = if host.soft { "C" } else { "normal build" };
+                return Err(format!("the {build} of {} {msg}", flow.name));
             }
             if !host.soft {
                 self.stats.entry(flow.name.clone()).or_default().add(stats);

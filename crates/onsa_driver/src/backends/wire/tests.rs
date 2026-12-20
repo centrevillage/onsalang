@@ -321,7 +321,7 @@ fn planar_indices_and_non_float_differences() {
     let channel = |n| Buf(slot(Array(ArrayData::Any(vec![U32(n)]))));
     let out = Struct(vec![Array(ArrayData::Any(vec![channel(7), channel(8)]))]);
     let reply = [0, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0];
-    assert_eq!(compare(&m, ty, &out, &reply, None).unwrap_err(), "right[1][0] is 8 vs 9");
+    assert_eq!(compare(&m, ty, &out, &reply, None).unwrap_err(), "right[1][0] is 8 in the interpreter and 9 in C");
     let mut s = Stats::default();
     compare(&m, ty, &out, &reply, Some(&mut s)).unwrap();
     assert!(s.other);
@@ -339,7 +339,7 @@ fn event_variant_sizes_do_not_shift_the_next_value() {
     let out = Struct(vec![Buf(slot(Array(ArrayData::Any(vec![a, b]))))]);
     let reply = [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 128, 127, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 64];
     let err = compare(&m, output, &out, &reply, None).unwrap_err();
-    assert_eq!(err, "left[0].1.tag is 0 vs 1");
+    assert_eq!(err, "left[0].1.tag is 0 in the interpreter and 1 in C");
     let mut s = Stats::default();
     compare(&m, output, &out, &reply, Some(&mut s)).unwrap();
     assert_eq!((s.max_error, s.db(), s.other), (1., Some(0.), true));
@@ -483,7 +483,7 @@ test "calls" {
             fs::write(dir.join(RUNTIME_HEADER_NAME), unit.runtime_header).unwrap();
         }
         assert!(
-            Command::new("cc")
+            crate::build::cc()
                 .current_dir(&dir)
                 .args(crate::platform("host").unwrap().cflags)
                 .args([

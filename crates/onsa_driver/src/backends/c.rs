@@ -18,6 +18,7 @@ pub(super) struct Host {
     child: Option<Child>,
     pub flows: Vec<usize>,
     pub soft: bool,
+    pub fp_ftz: bool,
 }
 
 impl Drop for Host {
@@ -40,41 +41,62 @@ impl Host {
         fp: &[FlowFp],
     ) -> Result<Self, CcError> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!("onsa-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let dir = std::env::temp_dir().join(name);
-        fs::create_dir(&dir).unwrap();
-        let host = Self { dir, child: None, flows, soft };
-        let dir = &host.dir;
+        let tmp = std::path::absolute(std::env::temp_dir())
+            .map_err(|e| CcError::Environment(format!("cannot resolve temporary directory: {e}")))?;
+        let dir = loop {
+            let name = format!("onsa-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+            let dir = tmp.join(name);
+            match fs::create_dir(&dir) {
+                Ok(()) => break dir,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(CcError::Environment(format!("cannot create {}: {e}", dir.display()))),
+            }
+        };
         let fp_ftz = opts.fp != onsa_interp::FpMode::Strict;
+        let mut host = Self { dir, child: None, flows, soft, fp_ftz };
+        let dir = &host.dir;
         let emit = EmitOptions { fp_ftz, test_soft: soft, locate: Some(build::locator(sources)), ..Default::default() };
         let unit = test_unit::emit(m, &host.flows, &emit).unwrap();
         #[cfg(test)]
         let unit = super::tests::edited(unit, dir, soft, opts);
-        fs::write(dir.join("unit.c"), unit.source).unwrap();
-        fs::write(dir.join("host.c"), test_unit::HOST).unwrap();
-        fs::write(dir.join(INTERNAL_HEADER_NAME), unit.internal_header).unwrap();
-        fs::write(dir.join(RUNTIME_HEADER_NAME), unit.runtime_header).unwrap();
-        let mut cmd = Command::new("cc");
-        cmd.current_dir(dir).args(crate::platform(&crate::host_triple()).unwrap().cflags);
-        cmd.args(["-DONSA_PANIC_HANDLER=onsa__test_panic", "unit.c", "host.c", "-o", "run"]);
+        let write = |name: &str, text: &str| {
+            let path = dir.join(name);
+            fs::write(&path, text).map_err(|e| CcError::Environment(format!("cannot write {}: {e}", path.display())))
+        };
+        write("unit.c", &unit.source)?;
+        write("host.c", test_unit::HOST)?;
+        write(INTERNAL_HEADER_NAME, &unit.internal_header)?;
+        write(RUNTIME_HEADER_NAME, &unit.runtime_header)?;
+        let mut cmd = build::cc();
+        cmd.args(crate::platform(&crate::host_triple()).unwrap().cflags);
+        cmd.arg("-DONSA_PANIC_HANDLER=onsa__test_panic").arg(dir.join("unit.c")).arg(dir.join("host.c"));
+        cmd.arg("-o").arg(dir.join("run"));
         if soft && host.flows.iter().any(|&i| !fp[i].transcendentals.is_empty()) {
             let unit = test_unit::emit_soft(m, &host.flows, fp, fp_ftz).unwrap();
-            fs::write(dir.join("soft.c"), unit.source).unwrap();
-            cmd.arg("soft.c");
+            write("soft.c", &unit.source)?;
+            cmd.arg(dir.join("soft.c"));
         }
-        build::cc(cmd.arg("-lm"), false)?;
+        build::run_cc(cmd.arg("-lm"), false)?;
+        host.ensure_running().map_err(CcError::Environment)?;
         Ok(host)
     }
 
-    pub fn render(&mut self, request: &[u8]) -> Result<Vec<u8>, String> {
-        let child = self.child.get_or_insert_with(|| {
-            Command::new(self.dir.join("run"))
+    pub fn ensure_running(&mut self) -> Result<(), String> {
+        if self.child.is_none() {
+            let path = self.dir.join("run");
+            let child = Command::new(&path)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
-                .unwrap()
-        });
+                .map_err(|e| format!("cannot run {}: {e}", path.display()))?;
+            self.child = Some(child);
+        }
+        Ok(())
+    }
+
+    pub fn render(&mut self, request: &[u8]) -> Result<Vec<u8>, String> {
+        let child = self.child.as_mut().unwrap();
         let sent = child.stdin.as_mut().unwrap().write_all(request);
         let result = sent.and_then(|_| reply(&mut BufReader::new(child.stdout.as_mut().unwrap())));
         if result.as_ref().is_ok_and(|b| b.starts_with(&[0; 4])) {

@@ -91,6 +91,9 @@ pub enum Command {
         /// Run only the tests whose full name (`dsp.voice "decays"`) contains this text
         #[arg(long)]
         filter: Option<String>,
+        /// Compare rendered flow outputs with all host backends
+        #[arg(long, value_parser = ["all"])]
+        backends: Option<String>,
         /// Mix this unsigned decimal integer into each test's random seed
         #[arg(long, value_parser = parse_seed, default_value_t = 0)]
         seed: u64,
@@ -309,8 +312,8 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
                 dump(io, core, &paths)
             }
         }
-        Command::Test { json, filter, seed, target, path } => {
-            test(io, json, filter, seed, target.as_deref(), &path.paths)
+        Command::Test { json, filter, backends, seed, target, path } => {
+            test(io, json, filter, backends.is_some(), seed, target.as_deref(), &path.paths)
         }
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
@@ -790,7 +793,7 @@ fn parse_seed(s: &str) -> Result<u64, &'static str> {
     s.parse().map_err(|_| INVALID)
 }
 
-/// `onsa test [--target <name>] [--json] [--filter <text>] [--seed <seed>] [<path>]` (§18.2): check, lower,
+/// `onsa test [--target <name>] [--json] [--filter <text>] [--backends all] [--seed <seed>] [<path>]` (§18.2): check, lower,
 /// match `--filter`, run the selected tests. The checks and the E0200 of
 /// lowering stop the run before the filter is matched; a filter that selects
 /// no test of the package is a usage error (exit 2, nothing on the standard
@@ -801,23 +804,27 @@ fn test(
     io: &mut Io<'_>,
     json: bool,
     filter: Option<String>,
+    compare_c: bool,
     seed: u64,
     target: Option<&str>,
     paths: &[PathBuf],
 ) -> Done {
     let form = if json { Form::TestJson } else { Form::Text };
     let (mut loaded, selected) = load_target(io, form, target, paths)?;
-    let fp = selected.map_or_else(Default::default, |settings| {
+    let fp = selected.as_ref().map_or_else(Default::default, |settings| {
         settings.fp_mode().unwrap_or_else(|| {
             onsa_diag::internal::bug(None, format!("unsupported strict-ftz target: {}", settings.platform.triple))
         })
     });
+    if compare_c {
+        onsa_driver::backends::check_host_fp(fp).map_err(|e| cannot_work(io, e))?;
+    }
     let module = lowered(io, form, &mut loaded, Purpose::Test)?;
     let focus = onsa_driver::guard(|| loaded.focus_module()).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let opts = onsa_driver::TestOptions { filter, seed, module: focus, fp, compare_c: false };
+    let opts = onsa_driver::TestOptions { filter, seed, module: focus, fp, compare_c };
     let report = match onsa_driver::run_tests(&loaded.sources, &module, &opts) {
         Ok(onsa_driver::TestRun::Ran(r)) => r,
-        Ok(onsa_driver::TestRun::CannotRunCc(_)) => unreachable!("C comparison disabled"),
+        Ok(onsa_driver::TestRun::EnvironmentError(msg)) => return Err(cannot_work(io, msg)),
         Ok(onsa_driver::TestRun::NoMatch) => {
             let filter = opts.filter.as_deref().unwrap_or_default();
             return Err(cannot_work(io, format!("`--filter {filter:?}` matches no test")));

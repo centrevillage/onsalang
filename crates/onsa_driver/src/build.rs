@@ -207,12 +207,16 @@ pub(crate) fn after_sources(manifest: Option<&Manifest>, analyzed: &Analyzed) ->
 }
 
 pub(crate) enum CcError {
-    Start(String),
+    Environment(String),
     Rejected(InternalError),
 }
 
-pub(crate) fn cc(cmd: &mut Command, hot_section: bool) -> Result<(), CcError> {
-    let cc = cmd.output().map_err(|e| CcError::Start(format!("cannot run cc: {e}")))?;
+pub(crate) fn cc() -> Command {
+    Command::new("cc")
+}
+
+pub(crate) fn run_cc(cmd: &mut Command, hot_section: bool) -> Result<(), CcError> {
+    let cc = cmd.output().map_err(|e| CcError::Environment(format!("cannot run cc: {e}")))?;
     if cc.status.success() {
         return Ok(());
     }
@@ -287,7 +291,7 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         let source_name = CUnit::source_name(prefix, &loaded.name);
         let obj = format!("{stem}.o");
         let lib = format!("lib{stem}.a");
-        let mut cmd = Command::new("cc");
+        let mut cmd = cc();
         cmd.args(&settings.platform.cflags)
             .arg("-c")
             .arg(out_dir.join(&source_name))
@@ -295,8 +299,8 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
             .arg(&out_dir)
             .arg("-o")
             .arg(out_dir.join(&obj));
-        cc(&mut cmd, settings.hot_section.is_some()).map_err(|e| match e {
-            CcError::Start(msg) => BuildError::Usage(msg),
+        run_cc(&mut cmd, settings.hot_section.is_some()).map_err(|e| match e {
+            CcError::Environment(msg) => BuildError::Usage(msg),
             CcError::Rejected(error) => BuildError::Internal { sources: loaded.sources, error: Box::new(error) },
         })?;
         let ar = Command::new("ar")

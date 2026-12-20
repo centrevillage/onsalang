@@ -190,7 +190,7 @@ struct Compare<'a, 'b> {
 impl Compare<'_, '_> {
     fn other<T: PartialEq + std::fmt::Debug>(&mut self, a: T, b: T) -> Result<(), String> {
         if a != b {
-            let Some(s) = &mut self.stats else { return Err(format!(" is {a:?} vs {b:?}")) };
+            let Some(s) = &mut self.stats else { return Err(format!(" is {a:?} in the interpreter and {b:?} in C")) };
             s.other = true;
         }
         Ok(())
@@ -251,7 +251,7 @@ impl Compare<'_, '_> {
                     _ => return self.other(v.to_i128().unwrap(), x.to_i128().unwrap()),
                 };
                 if differs {
-                    return Err(format!(" is {} vs {}", show(m, t, v), show(m, t, &x)));
+                    return Err(format!(" is {} in the interpreter and {} in C", show(m, t, v), show(m, t, &x)));
                 }
             }
         }
