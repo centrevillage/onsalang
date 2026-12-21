@@ -2,11 +2,11 @@ use std.array
 use std.math.{sin, cos}
 
 fn make_sin(k: F32) -> [F32; 65536] {
-  array.from_fn(fn(i: U32) -> F32 { sin(F32.round_from(i) * k) })
+  array.from_fn(fn(i: U32) -> F32 { sin(F32.from(i) * k) })
 }
 
 fn make_cos(k: F32) -> [F32; 65536] {
-  array.from_fn(fn(i: U32) -> F32 { cos(F32.round_from(i) * k) })
+  array.from_fn(fn(i: U32) -> F32 { cos(F32.from(i) * k) })
 }
 
 const SIN: [F32; 65536] = make_sin(0.0000479369)
