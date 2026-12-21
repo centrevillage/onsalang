@@ -255,6 +255,7 @@ pub(super) fn checked_binary(op: BinOp, lhs: Expr, rhs: Expr) -> Expr {
     Expr::new(ty, span, ExprKind::Binary { op, overflow: Overflow::Checked, lhs: Box::new(lhs), rhs: Box::new(rhs) })
 }
 
+/// Wrapping arithmetic on two U32 operands, producing a U32.
 pub(super) fn wrapping_binary(op: BinOp, lhs: Expr, rhs: Expr, span: Span) -> Expr {
     let (lhs, rhs) = (Box::new(lhs), Box::new(rhs));
     Expr::new(Types::U32, span, ExprKind::Binary { op, overflow: Overflow::Wrap, lhs, rhs })

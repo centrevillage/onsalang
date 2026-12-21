@@ -3,6 +3,7 @@ use super::*;
 use onsa_core::{Callee, ExprKind, Mode, walk};
 
 const HELPERS: &str = r#"
+const LEN: U32 = 64
 pub struct Ring: Default { buf: [F32; 64], w: U32 }
 rt fn rebuild(b: [F32; 64], p: U32, x: F32) -> [F32; 64] {
   par i in 0 ..< 64 { if i == p { x } else { b[i] } }
@@ -111,6 +112,7 @@ const ROWS: &[(usize, &str, &str, &str)] = &[
     (0, "put(old,p,x)", "rebuild(old,p,x)", "if x > 0.0 { old[p] } else { x }"),
     (0, "put(old,p,x)", "rebuild(old,p,x)", "let j = p\n old[j]"),
     (0, "put(old,p,x)", "rebuild(old,p,x)", "let v = old.slice(0,64)\n v[p]"),
+    (1, "put(old,p,x)", "rebuild(old,p,x)", "old[LEN - 1]"),
     (0, "both(old,old,p,x)", "rebuild(old,p,old[p]+x)", "b[p]"),
 ];
 
@@ -278,7 +280,7 @@ fn reuse_rings() {
             let f = m.fn_(id);
             assert_eq!(
                 f.homes.iter().filter(|h| h.save.is_some()).count(),
-                usize::from(matches!(i, 2 | 19..=24)),
+                usize::from(matches!(i, 2 | 19..=24 | 29)),
                 "{name}"
             );
             let mut recorded = 0;
@@ -352,10 +354,7 @@ fn reuse_rings() {
     });
 }
 
-// §11.3. The call's index check must still precede the saved element's.
-#[test]
-fn saved_panic_order() {
-    let text = r#"// onsa.toml
+const ORDER: &str = r#"// onsa.toml
 // [package]
 // name = "order"
 // edition = "2026"
@@ -369,7 +368,27 @@ fn saved_panic_order() {
 // provides = []
 // [test]
 // spec = ["§11.3", "§12.7"]
-// host = [
+"#;
+
+fn build_order(text: &str) -> (fragment::Fragment, onsa_driver::BuildOutput) {
+    let frag = fragment::parse(text).unwrap().unwrap();
+    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput {
+        manifest: frag.manifest_source("order.onsa"),
+        files: vec![onsa_driver::SourceFile { path: "order.onsa".into(), text: text.into() }],
+        ..Default::default()
+    })
+    .unwrap();
+    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
+    assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+    let out = onsa_driver::build_analyzed(&loaded, &a, "t").unwrap();
+    (frag, out)
+}
+
+// §11.3. The call's index check must still precede the saved element's.
+#[test]
+fn saved_panic_order() {
+    let text = ORDER.to_owned()
+        + r#"// host = [
 // { name = "order", target = "t", fn = "order.run", steps = [
 // { call = "fn", args = { p = 4, i = 4 }, status = 1, panic_message = "index out of range", panic_line = 24 },
 // { call = "fn", args = { p = 0, i = 4 }, status = 1, panic_message = "index out of range", panic_line = 32 },
@@ -391,16 +410,7 @@ pub fn run(p: U32, i: U32) -> U32 {
  y + a[0]
 }
 "#;
-    let frag = fragment::parse(text).unwrap().unwrap();
-    let mut loaded = onsa_driver::Loaded::from_input(onsa_driver::PackageInput {
-        manifest: frag.manifest_source("order.onsa"),
-        files: vec![onsa_driver::SourceFile { path: "order.onsa".into(), text: text.into() }],
-        ..Default::default()
-    })
-    .unwrap();
-    let a = onsa_driver::analyze_loaded(&mut loaded).unwrap();
-    assert!(a.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
-    let out = onsa_driver::build_analyzed(&loaded, &a, "t").unwrap();
+    let (frag, out) = build_order(&text);
     let m = &out.module;
     let id = Interp::new(m).fn_by_name("order.run").unwrap();
     assert_eq!(m.fn_(id).saved_reads().len(), 1);
@@ -417,4 +427,90 @@ pub fn run(p: U32, i: U32) -> U32 {
     let run = host::run_target("t", &[&frag.test.host[0]], &out);
     assert_eq!(run.results.len(), 1);
     assert!(matches!(run.results[0].outcome, host::Outcome::Passed { .. }), "{run:?}");
+}
+
+const PUT: &str = "
+fn put(a: [U32;6], p: U32) -> [U32;6] {
+ var o = a
+ o[p] = 9
+ o
+}
+";
+
+#[test]
+fn saved_const_index() {
+    let mut text = ORDER.to_owned()
+        + r#"// host = [
+// { name = "hit", target = "t", fn = "order.hit", steps = [
+// { call = "fn", args = { p = 5 }, status = 0, result = 10 },
+// ] },
+// { name = "miss", target = "t", fn = "order.miss", steps = [
+// { call = "fn", args = { p = 5 }, status = 1, panic_message = "index out of range", panic_line = 68 },
+// ] },
+// ]
+"# + PUT + "
+fn size() -> U32 { 5 }
+const K: U32 = 5
+const SUM: U32 = 2 + 3
+const CALL: U32 = size()
+const BAD: U32 = 6
+const KS: [U32;2] = [0,5]
+";
+    let cases = [("hit", "K"), ("sum", "SUM"), ("call", "CALL"), ("miss", "BAD"), ("many", "KS[p % 2]")];
+    for (name, index) in cases {
+        writeln!(
+            text,
+            "@export
+pub fn {name}(p: U32) -> U32 {{
+ var a = [1;6]
+ let old = a
+ let b = put(old,p)
+ let y = old[{index}]
+ a = b
+ y + a[p]
+}}"
+        )
+        .unwrap();
+    }
+    let (frag, out) = build_order(&text);
+    let m = &out.module;
+    let plain = Interp::new(m);
+    let id = |name: &str| plain.fn_by_name(&format!("order.{name}")).unwrap();
+    let ks = m.consts.iter().position(|c| c.name == "order.KS").unwrap();
+    assert_eq!(onsa_core::bounds::const_intervals(m)[ks], Some(onsa_core::bounds::Iv { lo: 0, hi: 5 }));
+    for (name, index) in cases {
+        assert_eq!(m.fn_(id(name)).saved_reads().len(), usize::from(name != "many"), "{index}");
+    }
+    let bound = onsa_interp::with_homes(m);
+    for it in [&plain, &Interp::new(&bound)] {
+        assert!(matches!(it.call(id("hit"), vec![Value::U32(5)]).unwrap(), Value::U32(10)));
+        let err = it.call(id("miss"), vec![Value::U32(5)]).unwrap_err();
+        assert_eq!(err.span().start as usize, text.find("old[BAD]").unwrap());
+    }
+    let run = host::run_target("t", &frag.test.host.iter().collect::<Vec<_>>(), &out);
+    assert_eq!(run.results.len(), 2);
+    assert!(run.results.iter().all(|r| matches!(r.outcome, host::Outcome::Passed { .. })), "{run:?}");
+}
+
+#[test]
+fn saved_read_budget() {
+    // All calls precede all reads. Each overlapping window also pays
+    // for the interval from the call to the read, out of 32 per log entry.
+    for (n, saves) in [(29, 29), (30, 25)] {
+        let mut text = ORDER.to_owned() + PUT + "@export\npub fn run(p: U32) -> U32 {\n";
+        for i in 0..n {
+            writeln!(text, " var r{i} = [1;6]\n let o{i} = r{i}\n let b{i} = put(o{i},p)").unwrap();
+        }
+        for i in 0..n {
+            writeln!(text, " let y{i} = o{i}[p]").unwrap();
+        }
+        text.push_str(" var t: U32 = 0\n");
+        for i in 0..n {
+            writeln!(text, " r{i} = b{i}\n t = t + y{i} + r{i}[0]").unwrap();
+        }
+        text.push_str(" t\n}\n");
+        let m = build_order(&text).1.module;
+        let id = Interp::new(&m).fn_by_name("order.run").unwrap();
+        assert_eq!(m.fn_(id).saved_reads().len(), saves, "{n}");
+    }
 }

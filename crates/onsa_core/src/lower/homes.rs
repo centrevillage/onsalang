@@ -63,18 +63,20 @@ struct Scan<'a> {
     targets: HashMap<*const Expr, Place>,
     backs: Vec<(LocalId, Option<u32>, Place, Point, bool)>,
     reads: Vec<(LocalId, Option<u32>, Place)>,
-    elements: HashMap<LocalId, (LocalId, Option<LocalId>)>,
+    elements: HashMap<LocalId, (LocalId, Option<LocalId>, bool)>,
+    pending_save: bool,
     saves: Vec<(LocalId, LocalId, LocalId)>,
     budget: usize,
 }
 
-pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
+pub(super) fn collect(m: &Module, f: &FnDef, pending_save: &mut bool) -> Vec<Home> {
     let Some(body) = &f.body else { return vec![] };
     if !f.locals.iter().any(|l| m.tys.is_aggregate(l.ty) && m.facts(l.ty).copy) {
         return vec![];
     }
     let mut s = scan(m, f, body);
     finish(&mut s);
+    *pending_save |= s.pending_save;
     // Only a later read home actually puts the argument in the output.
     for (call, old, y) in s.saves {
         let i = call.0 as usize;
@@ -143,6 +145,7 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         backs: vec![],
         reads: vec![],
         elements: HashMap::new(),
+        pending_save: false,
         saves: vec![],
         budget: 0,
     };
@@ -297,6 +300,7 @@ impl Scan<'_> {
         def: Point,
         back: Option<Point>,
         budget: &mut usize,
+        pending: &mut bool,
     ) -> Option<(LocalId, Option<LocalId>)> {
         let a = slot.reuse?;
         let old = &self.locals[a.0 as usize].slot;
@@ -307,7 +311,7 @@ impl Scan<'_> {
         if back.is_none() || old.previous.is_none_or(|k| k >= def.end) || self.unknown.is_some_and(|k| k >= def.start) {
             return None;
         }
-        let &(y, index) = self.elements.get(&a)?;
+        let &(y, index, ready) = self.elements.get(&a)?;
         let read = &self.locals[y.0 as usize];
         let p = read.def?;
         if read.fixed
@@ -327,6 +331,10 @@ impl Scan<'_> {
             {
                 return None;
             }
+        }
+        if !ready {
+            *pending = true;
+            return None;
         }
         // Charge the whole interval even if a jump or write rules it out.
         *budget = budget.checked_sub(p.start - def.start)?;
@@ -370,7 +378,8 @@ impl Scan<'_> {
             (if part.is_some() { def.start } else { def.end }, self.log.len())
         };
         let mut budget = self.budget;
-        let reuse = self.reuse_candidate(slot, &dest, def, back, &mut budget);
+        let mut pending = false;
+        let reuse = self.reuse_candidate(slot, &dest, def, back, &mut budget, &mut pending);
         self.budget = budget;
         let arg = reuse.map(|(a, _)| a);
         let mut copies = slot.copies.len();
@@ -436,6 +445,7 @@ impl Scan<'_> {
             }
             self.budget -= writes.len();
             writes.push((dest, copy.or(arg)));
+            self.pending_save |= pending;
             if let Some((a, Some(y))) = reuse {
                 self.saves.push((l, a, y));
             }
@@ -523,13 +533,13 @@ impl Scan<'_> {
                             && self.m.tys.kind(e.ty).is_numeric()
                         {
                             let i = match index.kind {
-                                ExprKind::Local(i) => Some(Some(i)),
-                                ExprKind::Lit(_) => Some(None),
-                                ExprKind::Const(c) if self.m.const_value(c).is_some() => Some(None),
+                                ExprKind::Local(i) => Some((Some(i), true)),
+                                ExprKind::Lit(_) => Some((None, true)),
+                                ExprKind::Const(c) => Some((None, self.m.const_value(c).is_some())),
                                 _ => None,
                             };
-                            if let Some(i) = i {
-                                self.elements.insert(a, (*l, i));
+                            if let Some((i, ready)) = i {
+                                self.elements.insert(a, (*l, i, ready));
                             }
                         }
                         let reuse = match &e.kind {

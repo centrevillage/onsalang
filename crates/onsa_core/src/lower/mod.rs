@@ -510,10 +510,11 @@ pub fn after_evaluation(
     init: &HashSet<FnId>,
 ) -> Result<Module, LowerFailure> {
     crate::verify::depth::module(&module).map_err(|e| verify_failure(&module, e))?;
-    if !flow::constants::resolve(&mut module) && before == crate::bounds::const_intervals(&module) {
+    if flow::constants::resolve(&mut module) || before != crate::bounds::const_intervals(&module) {
+        mark_bounds(&mut module);
+    } else if !module.pending_save {
         return Ok(module);
     }
-    mark_bounds(&mut module);
     after_bounds(module, init)
 }
 
@@ -538,13 +539,15 @@ pub(crate) fn storage_and_moves(module: &mut Module, init: &HashSet<FnId>) {
             }
         }
     }
+    let mut pending_save = false;
     for i in 0..module.fns.len() {
         module.fns[i].hoisted = storage::hoisted(module, &module.fns[i]);
         if module.form == Form::Normal {
-            module.fns[i].homes = homes::collect(module, &module.fns[i]);
+            module.fns[i].homes = homes::collect(module, &module.fns[i], &mut pending_save);
             module.fns[i].no_fill = crate::bounds::collect_no_fill(module, &module.fns[i], &mut tables);
         }
     }
+    module.pending_save = pending_save;
     module.moves = moves::collect_except(module, init);
 }
 

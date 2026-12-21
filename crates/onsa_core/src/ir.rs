@@ -660,6 +660,8 @@ pub struct Module {
     pub flows: Vec<crate::lower::flow::FlowMeta>,
     /// Places where an aggregate value is copied (§12.7; `onsa audit --memory`, T4-9).
     pub moves: Vec<MoveSite>,
+    /// A candidate saved read is waiting for its constant index to be evaluated.
+    pub pending_save: bool,
     /// Placement on the target, filled after evaluation.
     pub layout: Option<crate::target::Layouts>,
     /// What is known of each type ([`Module::facts`]), filled by lowering.

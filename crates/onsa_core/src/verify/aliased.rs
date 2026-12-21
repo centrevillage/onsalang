@@ -417,6 +417,7 @@ impl V<'_> {
     /// the outermost loop its `Alias` is not in is left.
     /// A target is checked at evaluation and again at the write, where
     /// alone the use ends (`finish`).
+    /// `saved` marks the base of the one element read checked at the reuse call.
     pub(super) fn alias_used(&mut self, l: LocalId, finish: bool, saved: bool) -> R<()> {
         let mut chain = self.aliased.chain.take();
         if let Some(b) = self.homes.reused {
