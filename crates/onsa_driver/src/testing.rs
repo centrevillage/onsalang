@@ -371,21 +371,31 @@ enum Skip<'m> {
 struct SelectedFlow<'m> {
     index: usize,
     path: &'m str,
-    skip: Option<Skip<'m>>,
+    skip: Vec<Skip<'m>>,
 }
 
 impl<'m> SelectedFlow<'m> {
     fn new(m: &'m Module, index: usize) -> Self {
+        use onsa_sema::ClockStage;
         let flow = &m.flows[index];
-        let skip = flow.init.first().map(|(name, _)| Skip::Init(name)).or_else(|| {
-            flow.sig_inputs.iter().find_map(|(name, ty)| {
+        // Core lists the signal types in the order of the sample inputs (§18.2).
+        let mut signals = flow.sig_inputs.iter();
+        let skip = flow
+            .inputs
+            .iter()
+            .filter_map(|(_, name, stage)| {
+                let (_, ty) = match *stage {
+                    ClockStage::Init => return Some(Skip::Init(name)),
+                    ClockStage::SAMPLE => signals.next().expect("type of a sample input"),
+                    _ => return None,
+                };
                 let elem = match *m.tys.kind(*ty) {
                     TyKind::Array(elem, _) => elem,
                     _ => *ty,
                 };
                 (!m.tys.is_float(elem)).then_some(Skip::Sample(name))
             })
-        });
+            .collect();
         Self { index, path: &flow.name, skip }
     }
 
@@ -401,7 +411,7 @@ struct Selection<'m> {
 
 impl Selection<'_> {
     fn roots(&self, m: &Module) -> Vec<FnId> {
-        let checked = self.flows.iter().filter(|f| f.skip.is_none());
+        let checked = self.flows.iter().filter(|f| f.skip.is_empty());
         self.tests.iter().map(|&(id, _)| id).chain(checked.flat_map(|f| m.flows[f.index].fns.test_entries())).collect()
     }
 }
@@ -598,15 +608,15 @@ mod tests {
         let opts = TestOptions { flows: true, ..Default::default() };
         let s = select(&m, &opts).unwrap();
         assert_eq!(
-            s.flows.iter().map(|f| (f.path, f.skip)).collect::<Vec<_>>(),
+            s.flows.iter().map(|f| (f.path, f.skip.as_slice())).collect::<Vec<_>>(),
             [
-                ("dsp.bits", Some(Skip::Sample("word"))),
-                ("dsp.config", Some(Skip::Init("gain"))),
-                ("dsp.events", None),
-                ("dsp.silent", None),
-                ("dsp.timed", None),
-                ("dsp.voice", None),
-                ("dsp.sub.bus", Some(Skip::Sample("pair"))),
+                ("dsp.bits", &[Skip::Sample("word")][..]),
+                ("dsp.config", &[Skip::Init("gain")]),
+                ("dsp.events", &[]),
+                ("dsp.silent", &[]),
+                ("dsp.timed", &[]),
+                ("dsp.voice", &[]),
+                ("dsp.sub.bus", &[Skip::Sample("pair")]),
             ]
         );
     }

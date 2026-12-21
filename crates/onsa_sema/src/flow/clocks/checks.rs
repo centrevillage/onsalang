@@ -563,7 +563,7 @@ impl Walk<'_> {
     /// and `sample_tick()`, which is there of the `sample` of the body
     /// however the argument holds it (§11.4, S-1218), with a note of the
     /// flows that make its time or its copies.
-    pub(super) fn check_arg(&mut self, x: ExprId, c: Clock, at: Clock, input: &FlowInput, g: DefId) {
+    pub(super) fn check_arg(&mut self, e: ExprId, x: ExprId, c: Clock, at: Clock, input: &FlowInput, g: DefId) {
         let time = c == Clock::Ambient && at.burst();
         if !self.checking() || (readable_at(c, at).is_ok() && !time) {
             return;
@@ -584,7 +584,27 @@ impl Walk<'_> {
         );
         let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
         let d = self.to_sample_input(c, input, g).into_iter().fold(d, Diagnostic::with_fix);
-        self.report(if time { d.with_note(span, SAMPLE_TICK_AT_BURSTS) } else { d });
+        let mut d = if time { d.with_note(span, SAMPLE_TICK_AT_BURSTS) } else { d };
+        // §11.9: the instance runs at the combined rate. A derived input has its own ratio on top.
+        if at != input.caller_clock()
+            && let Some(chain) = self.cx.chains.get(&e)
+        {
+            let mut rates = chain.mods.iter().filter(|m| m.plan.ratio.is_some());
+            if let Some(first) = rates.next() {
+                let last = rates.next_back().unwrap_or(first);
+                let place = self.modifier_span(first).to(self.modifier_span(last));
+                let mods = super::super::plan::shown(chain.mods.iter().map(|m| &m.plan));
+                let tick = self.frame.tick().shown(place);
+                d = d.with_note(place, format!("`{mods}` runs `{name}` at `{tick}` (§11.9)"));
+            }
+        }
+        self.report(d);
+    }
+
+    // From the dot at the name through the closing parenthesis of the argument.
+    fn modifier_span(&self, m: &ChainModifier) -> Span {
+        let dot = m.plan.name.start.saturating_sub(1).max(self.ast.expr(m.receiver).span.end);
+        Span { start: dot, ..self.ast.token(m.call) }
     }
 
     /// The E0816 of the part `g` run at `e` heads, gathered and dealt at a
@@ -748,14 +768,9 @@ impl Walk<'_> {
         }
         let d = match (plan.modifier, plan.cond) {
             (crate::flow_names::Modifier::When, _) => {
-                // From the `.` at the name: what is between it and the receiver stays.
-                let whole = |m: &ChainModifier| {
-                    let dot = m.plan.name.start.saturating_sub(1).max(self.ast.expr(m.receiver).span.end);
-                    Span { start: dot, ..self.ast.token(m.call) }
-                };
                 let whens = mods().filter(|m| m.plan.modifier == crate::flow_names::Modifier::When);
-                let fix = Fix::new("remove `.when~(…)`", whens.map(|m| Edit::delete(whole(m))).collect());
-                foreign::report(RowId::EventDelayWhen, self.text, whole(m), vec![fix])
+                let fix = Fix::new("remove `.when~(…)`", whens.map(|m| Edit::delete(self.modifier_span(m))).collect());
+                foreign::report(RowId::EventDelayWhen, self.text, self.modifier_span(m), vec![fix])
             }
             (crate::flow_names::Modifier::ResetIf, Some(cond)) => {
                 let clock = self.out.exprs.get(&cond).copied();

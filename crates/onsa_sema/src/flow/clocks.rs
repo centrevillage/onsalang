@@ -1132,7 +1132,7 @@ impl Walk<'_> {
                     Clock::Event(_) => self.bound_event(x, c, input, g),
                     at => rebased(at),
                 };
-                self.check_arg(x, c, at, input, g);
+                self.check_arg(e, x, c, at, input, g);
                 reads.push(ArgRead { expr: x, at, stage: None });
             }
         }

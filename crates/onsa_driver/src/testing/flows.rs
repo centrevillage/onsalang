@@ -46,12 +46,14 @@ pub(super) fn run(
     let mut outcomes = Vec::new();
     for selected in flows {
         let (module, name) = selected.key();
-        let reason = selected.skip.map(|skip| match skip {
+        let describe_skip = |skip: &Skip| match skip {
             Skip::Init(x) => format!("`init` input `{x}`"),
             Skip::Sample(x) => format!("`sample` input `{x}` is not floating-point"),
-        });
+        };
+        let reason =
+            (!selected.skip.is_empty()).then(|| selected.skip.iter().map(describe_skip).collect::<Vec<_>>().join(", "));
         let mut result = FlowOutcome { module: module.into(), name: name.into(), failure: None, reason };
-        if selected.skip.is_none() {
+        if result.reason.is_none() {
             let flow = &m.flows[selected.index];
             for (i, case) in inputs(&it, selected, opts.seed).into_iter().enumerate() {
                 let checked = check(&it, flow, &case, opts);

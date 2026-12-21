@@ -376,6 +376,11 @@ pub flow int_sample(count: U32 at sample) -> F32 at sample {
 pub flow bool_sample(x: F32 at sample, gate: Bool at sample) -> F32 at sample {
   if gate { x } else { 0.0 }
 }
+
+@export
+pub flow mixed(gate: Bool at sample, gain: F32 at init, x: F32 at sample, n: U32 at sample) -> F32 at sample {
+  if gate { x * gain } else { F32.from(n) }
+}
 "##;
 
 /// §18.2, S-1125 (5), §18.1: a flow with an `init` input, with an integer `sample` input, and with a `Bool` `sample` input is not checked: its record is `skipped`
@@ -389,27 +394,29 @@ fn flows_that_get_no_value_are_skipped_with_the_name_of_the_input_and_do_not_fai
     let doc = doc_of(&r);
     assert_eq!(doc["diagnostics"], serde_json::json!([]), "{doc}");
     assert_eq!(tests_in(&doc).len(), 0, "{doc}");
-    let want: Vec<(String, String, String)> = ["bool_sample", "int_sample", "with_init"]
-        .iter()
-        .map(|n| ("m".to_string(), n.to_string(), "skipped".to_string()))
-        .collect();
-    assert_eq!(flow_keys(&doc), want, "{doc}");
-    for (name, input) in [("bool_sample", "gate"), ("int_sample", "count"), ("with_init", "seconds")] {
-        let f = flow_rec(&doc, "m", name);
-        assert!(f.get("failure").is_none(), "{f}");
-        assert!(str_of(f, "reason").contains(input), "the reason of {name} names {input}: {f}");
-    }
+    // S-1450 (8). Each reason names every offending input in declaration order.
+    let want = [
+        ("bool_sample", "`sample` input `gate` is not floating-point"),
+        ("int_sample", "`sample` input `count` is not floating-point"),
+        (
+            "mixed",
+            "`sample` input `gate` is not floating-point, `init` input `gain`, `sample` input `n` is not floating-point",
+        ),
+        ("with_init", "`init` input `seconds`"),
+    ];
+    assert_eq!(flow_keys(&doc), want.map(|(n, _)| ("m".to_string(), n.to_string(), "skipped".to_string())), "{doc}");
 
     // The text says so too, and counts none of them (S-1450 (5), (6)).
     let text = run(d.root(), &["test", "--flows", &d.arg()]);
     assert_eq!(text.code, 0, "{}{}", text.stdout, text.stderr);
     let out = lines(&text);
-    for (line, (name, input)) in
-        out.iter().zip([("bool_sample", "gate"), ("int_sample", "count"), ("with_init", "seconds")])
-    {
-        assert!(line.starts_with(&format!("flow m.{name} skipped: ")) && line.contains(input), "{}", text.stdout);
+    for (i, (name, reason)) in want.iter().enumerate() {
+        let f = flow_rec(&doc, "m", name);
+        assert!(f.get("failure").is_none(), "{f}");
+        assert_eq!(str_of(f, "reason"), *reason, "{f}");
+        assert_eq!(out[i], format!("flow m.{name} skipped: {reason}"));
     }
-    assert_eq!(out[3..], ["0 passed, 0 failed"], "{}", text.stdout);
+    assert_eq!(out[want.len()..], ["0 passed, 0 failed"], "{}", text.stdout);
 }
 
 const SEL_M: &str = r##"@export

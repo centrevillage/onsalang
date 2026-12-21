@@ -235,7 +235,7 @@ mod tests {
         let interp = Interp::with_fp(&m, fp);
         let [(_, i)] = m.exports.flows[..] else { panic!() };
         let selected = SelectedFlow::new(&m, i);
-        assert_eq!(selected.skip, None);
+        assert!(selected.skip.is_empty());
         let cases = inputs(&interp, &selected, seed);
         assert!(!cases.is_empty());
         for c in &cases {

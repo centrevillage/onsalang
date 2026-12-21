@@ -768,3 +768,40 @@ fn a_delay_that_is_no_node_leaves_the_look_back_of_the_reader_around_it() {
     assert_eq!(f.walked.recorded.len(), 1, "the outer delay only");
     assert_eq!(reads_of(&f, Vertex::Node(NodeId(0))), [("v".to_string(), true), ("x".to_string(), true)]);
 }
+
+/// R-644 (§11.3, §11.9). The note gives the instance's clock, even for a derived input.
+#[test]
+fn instance_clock_note_only_for_a_rebased_input() {
+    let src = "use std.dsp.cut_down16
+flow pass(v: F32 at sample) -> F32 at sample { v }
+flow slow(v: F32 at (sample / 2)) -> F32 at sample { v at sample }
+flow listen(v: F32 at event) -> F32 at sample { v at sample }
+pub flow down_case(x: F32 at sample) -> F32 at sample { cut_down16~(x).down~(16) at sample }
+pub flow up_case(y: F32 at sample) -> F32 at sample {
+  let fast = pass~(y).up~(2)
+  y
+}
+pub flow chain(z: F32 at sample) -> F32 at sample { slow~(z).down~(8).up~(2) at sample }
+pub flow plain(w: F32 at sample) -> F32 at sample { slow~(w) }
+pub flow unchanged(p: F32 at sample) -> F32 at sample { slow~(p).up~(2).down~(2) }
+pub flow events(q: F32 at sample) -> F32 at sample { listen~(q).down~(2) at sample }";
+    let a = check(src);
+    let ds = &a.diagnostics;
+    assert_eq!(ds.len(), 6, "{ds:?}");
+    for (d, arg) in ds.iter().zip(["x", "y", "z", "w", "p", "q"]) {
+        assert_eq!(d.code, onsa_diag::Code::E0815, "{d:?}");
+        assert_eq!(d.span.text_in(src), arg);
+    }
+    for (d, (mods, name, clock)) in ds.iter().zip([
+        (".down~(16)", "cut_down16", "sample / 16"),
+        (".up~(2)", "pass", "sample * 2"),
+        (".down~(8).up~(2)", "slow", "sample / 4"),
+    ]) {
+        let [note] = &d.notes[..] else { panic!("{d:?}") };
+        assert_eq!(note.span.unwrap().text_in(src), mods);
+        assert_eq!(note.message, format!("`{mods}` runs `{name}` at `{clock}` (§11.9)"));
+    }
+    assert!(ds[2].message.contains("is at `sample / 8`"));
+    assert!(ds[3].notes.is_empty() && ds[4].notes.is_empty());
+    assert!(matches!(&ds[5].notes[..], [rule] if rule.span.is_none()));
+}
