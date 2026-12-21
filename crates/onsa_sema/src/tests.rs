@@ -125,7 +125,7 @@ pub(crate) fn codes_of(src: &str) -> Vec<Code> {
 pub(crate) fn own_def(a: &Analysis, name: &str) -> crate::DefId {
     let i = a
         .defs
-        .iter()
+        .read_all()
         .position(|d| a.modules.is_own(d.module) && d.owner.is_none() && d.name == name)
         .unwrap_or_else(|| panic!("no def {name}"));
     crate::DefId(i as u32)
@@ -138,7 +138,7 @@ pub(crate) fn own_plans(a: &Analysis) -> impl Iterator<Item = (crate::FlowId, &c
 }
 
 pub(crate) fn def(a: &Analysis, name: &str) -> crate::DefId {
-    crate::DefId(a.defs.iter().rposition(|d| d.name == name && d.owner.is_none()).unwrap() as u32)
+    crate::DefId(a.defs.read_all().rposition(|d| d.name == name && d.owner.is_none()).unwrap() as u32)
 }
 
 /// R-88 (1): `flatten` lists the dependencies first, depth-first, the package

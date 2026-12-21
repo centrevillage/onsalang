@@ -12,9 +12,10 @@ use onsa_diag::timing::{Phase, phase};
 use onsa_diag::{FileId, SharedFiles, Span};
 use serde::{Deserialize, Serialize};
 
+use crate::chunk::Chunk;
 use crate::{
-    Analysis, DefId, LazyAst, ModId, Module, Package, PackageRole, STD_PACKAGE, analyze, flatten, parse_file, run,
-    std_modules,
+    Analysis, Def, DefId, Defs, LazyAst, ModId, Module, Package, PackageRole, STD_PACKAGE, analyze, flatten,
+    parse_file, run, std_modules,
 };
 
 /// The packages of this turn and the first module and def of it.
@@ -96,7 +97,7 @@ pub enum BaseError {
 
 /// The version of the form of the bytes, raised when what [`Base::encode`]
 /// writes changes other than through the derived `Serialize` of its types.
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 
 /// The hash of the table of the embedded std ([`std_modules`]), made by the
 /// build script with one value on every host and target.
@@ -125,8 +126,12 @@ type At = (usize, usize);
 /// where its AST is ([`At`]) and [`LazyAst::places`].
 type Written<S> = (S, FileId, At, usize);
 
+/// A flow and its generated definitions, by original id (including
+/// absent members and the later definitions of attribute values).
+type FlowChunk = (ModId, Vec<DefId>, At);
+
 /// What the bytes hold after the head and before the chunks ([`Base::encode`]).
-type Before = (Vec<Written<Vec<String>>>, Vec<At>, Analysis);
+type Before = (Vec<Written<Vec<String>>>, Vec<At>, Vec<Def>, Vec<FlowChunk>, Analysis);
 
 /// std analyzed alone, which the analyses of the packages that depend on it
 /// continue ([`analyze_on`]). Empty when std alone has a diagnostic: every
@@ -154,6 +159,7 @@ impl Base {
         // No E0320 of a package renames a declaration of std (`crate::rename_fixes`).
         a.uses.get_mut().clear();
         a.share_tables();
+        a.defs.share();
         let clean = std.modules.iter().all(|m| m.parsed.diagnostics.is_empty())
             && a.diagnostics.is_empty()
             && a.path_diagnostics.is_empty();
@@ -163,6 +169,7 @@ impl Base {
     /// The bytes [`Base::decode`] reads: a head, each module but its text,
     /// its tree and its AST ([`Written`]), where the chunk of the tables of
     /// each [`ModId`] is, the analysis but those tables, and then the chunks:
+    /// the definitions of each flow (read together on first use),
     /// the AST of each module, which a check reads when it first reads the
     /// module's AST ([`LazyAst`]), and the entries of the tables of the
     /// bodies of the defs of each [`ModId`], which a check reads when it
@@ -187,12 +194,14 @@ impl Base {
             chunks.extend(chunk);
             at
         };
+        let (plain, flows) = encode_defs(&analysis.defs, &mut put)?;
         for m in &self.std.modules {
             let at = put(postcard::to_stdvec(&*m.parsed).map_err(BaseError::Format)?);
             modules.push((&m.segments, m.file, at, m.parsed.places()));
         }
         let tables: Vec<At> = tables.encode()?.into_iter().map(put).collect();
-        let mut bytes = postcard::to_stdvec(&(Head::now(), modules, tables, analysis)).map_err(BaseError::Format)?;
+        let mut bytes =
+            postcard::to_stdvec(&(Head::now(), modules, tables, plain, flows, analysis)).map_err(BaseError::Format)?;
         bytes.extend(chunks);
         Ok(bytes)
     }
@@ -223,11 +232,11 @@ impl Base {
         if written.is_empty() {
             return Err(BaseError::Unusable);
         }
-        let ((parts, tables, mut analysis), chunks): (Before, _) =
+        let ((parts, tables, plain, flows, mut analysis), chunks): (Before, _) =
             postcard::take_from_bytes(written).map_err(BaseError::Format)?;
         // The chunks one after the other, to the end of the bytes.
         let mut end = 0;
-        for &(start, len) in parts.iter().map(|p| &p.2).chain(&tables) {
+        for &(start, len) in flows.iter().map(|f| &f.2).chain(parts.iter().map(|p| &p.2)).chain(&tables) {
             if start != end {
                 return Err(BaseError::Format(postcard::Error::DeserializeBadEncoding));
             }
@@ -239,6 +248,17 @@ impl Base {
         if end != chunks.len() {
             return Err(BaseError::Trailing(chunks.len() - end));
         }
+        if plain.iter().any(|d| d.module.0 as usize >= analysis.modules.mods.len()) {
+            return Err(BaseError::Format(postcard::Error::DeserializeBadEncoding));
+        }
+        let mut groups = Vec::with_capacity(flows.len());
+        for (module, ids, (start, len)) in flows {
+            let Some(info) = analysis.modules.mods.get(module.0 as usize) else {
+                return Err(BaseError::Format(postcard::Error::DeserializeBadEncoding));
+            };
+            groups.push((module, ids, Chunk::of_bytes(&chunks[start..start + len], info.file)));
+        }
+        analysis.defs = Defs::from_chunks(plain, groups)?;
         analysis.read_tables(tables.into_iter().map(|(start, len)| &chunks[start..start + len]).collect())?;
         if parts.len() != table.len() || parts.iter().zip(table).any(|(p, m)| p.0 != m.segments) {
             return Err(BaseError::OtherModules);
@@ -275,6 +295,12 @@ impl Base {
         mods.filter(|&(m, _)| tables.read_back(ModId(m as u32))).map(|(_, info)| info.path.clone()).collect()
     }
 
+    /// The flows whose definitions were read back, for the tests.
+    #[doc(hidden)]
+    pub fn flow_defs_read_back(&self) -> Vec<String> {
+        self.analysis.as_ref().map(|a| a.defs.flows_read_back()).unwrap_or_default()
+    }
+
     /// A copy of the base to continue with `pkg`, whose first package is its
     /// std (the same value): none for another package.
     fn copy_for(&self, pkg: &Package) -> Option<Analysis> {
@@ -284,6 +310,32 @@ impl Base {
         }
         Some(base.clone())
     }
+}
+
+/// In definition order, a flow precedes everything it owns. Keep its
+/// group number for later members, without depending on their names.
+fn encode_defs(defs: &Defs, mut put: impl FnMut(Vec<u8>) -> At) -> Result<(Vec<&Def>, Vec<FlowChunk>), BaseError> {
+    let mut group = vec![None; defs.len()];
+    let mut ids: Vec<Vec<DefId>> = Vec::new();
+    let mut plain = Vec::new();
+    for (i, d) in defs.read_all().enumerate() {
+        let id = DefId(i as u32);
+        if d.as_flow().is_some() {
+            group[i] = Some(ids.len());
+            ids.push(vec![id]);
+        } else if let Some(k) = d.owner.and_then(|o| group[o.0 as usize]) {
+            ids[k].push(id);
+        } else {
+            plain.push(d);
+        }
+    }
+    let mut flows = Vec::with_capacity(ids.len());
+    for members in ids {
+        let values: Vec<_> = members.iter().map(|id| &defs[id.0 as usize]).collect();
+        let at = put(postcard::to_stdvec(&values).map_err(BaseError::Format)?);
+        flows.push((values[0].module, members, at));
+    }
+    Ok((plain, flows))
 }
 
 /// The files of the embedded std, the same in every analysis of a process.
@@ -362,5 +414,51 @@ pub fn analyze_on_with(pkg: &Package, base: &Mutex<Base>, inputs: &crate::ConstI
     match copy.map(|a| run(pkg, a, inputs)) {
         Some(Ok(a)) => a,
         Some(Err(Fallback)) | None => crate::fresh(pkg, inputs),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flow_index_is_checked_at_startup_and_its_bytes_on_first_use() {
+        let bytes = std_bytes().unwrap();
+        let (head, rest): (Head, _) = postcard::take_from_bytes(&bytes).unwrap();
+        let (mut before, chunks): (Before, _) = postcard::take_from_bytes(rest).unwrap();
+        let (module, ids, (start, len)) = &before.3[0];
+        let file = before.4.modules.get(*module).file.unwrap();
+        let id = *ids.last().unwrap();
+        let first = ids[0];
+        assert_ne!(id, ids[0], "read a generated definition first");
+        let mut bad = bytes.clone();
+        let offset = bytes.len() - chunks.len() + start;
+        bad[offset..offset + len].fill(0xff);
+        let (_, base) = Base::decode(bad.leak()).unwrap();
+        let defs = &base.analysis.as_ref().unwrap().defs;
+        assert!(base.flow_defs_read_back().is_empty());
+        let payload = std::panic::catch_unwind(|| &defs[id.0 as usize]).expect_err("unreadable flow");
+        let bug = payload.downcast::<onsa_diag::internal::InternalBug>().unwrap();
+        assert_eq!(bug.span, Some(Span::empty(file, 0)));
+        assert!(bug.message.contains("does not read"));
+
+        let malformed = |before: &Before| {
+            let mut bad = postcard::to_stdvec(&(&head, before)).unwrap();
+            bad.extend(chunks);
+            assert!(matches!(Base::decode(bad.leak()), Err(BaseError::Format(_))));
+        };
+        before.3[0].2.0 += 1;
+        malformed(&before);
+        before.3[0].2.0 -= 1;
+        before.3[0].1[0] = id;
+        malformed(&before);
+        before.3[0].1[0] = first;
+        before.2[0].module = ModId(u32::MAX);
+        malformed(&before);
+
+        // The index keeps the module of each definition without opening it.
+        let (_, good) = Base::decode(bytes.leak()).unwrap();
+        let defs = &good.analysis.as_ref().unwrap().defs;
+        assert!((0..defs.len()).all(|i| defs.module(i) == defs[i].module));
     }
 }

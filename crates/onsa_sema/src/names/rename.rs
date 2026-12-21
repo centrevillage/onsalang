@@ -123,8 +123,8 @@ fn targets(a: &Analysis, ds: &[Diagnostic]) -> HashMap<usize, (Target, Span)> {
         within.filter(|&i| ds[i].span.end <= s.end && ds[i].found.as_deref() == Some(n)).collect::<Vec<_>>()
     };
     let (mut found, mut params, mut locals) = (HashMap::default(), HashMap::<_, Vec<_>>::default(), HashMap::default());
-    for (k, def) in a.defs.iter().enumerate() {
-        let d = DefId(k as u32);
+    for d in a.new_defs() {
+        let def = a.def(d);
         for i in hits(def.name_span, &def.name) {
             found.entry(i).or_insert((Target::Item(d), def.name_span));
         }
@@ -205,7 +205,7 @@ fn item_clashes(a: &Analysis, spaces: &Spaces, d: DefId, to: &str) -> bool {
     }
     let used = |m: ModId| a.modules.get(m).uses.get(&def.name).and_then(|u| u.entity()) == Some(Entity::Def(d));
     let mut seen = (0..a.modules.mods.len() as u32).map(ModId).filter(|&m| m == def.module || used(m));
-    let names = (&a.prelude, &a.defs[..]);
+    let names = (&a.prelude, &a.defs);
     a.modules.get(def.module).children.contains_key(to)
         || unbindable(to).is_some()
         || seen.any(|m| {
@@ -241,7 +241,7 @@ impl<'a> Spaces<'a> {
         let mut s = Spaces { assoc: HashMap::default(), bound: HashMap::default() };
         let users = a.modules.assoc.iter().map(|(&ty, t)| (t, Some(ty)));
         for (t, ty) in users.chain(a.modules.assoc_builtin.values().map(|t| (t, None))) {
-            for (_, &x) in t.iter().filter(|&(n, &x)| *n == a.def(x).name) {
+            for (_, &x) in t.iter().filter(|&(n, &x)| a.is_new(x) && *n == a.def(x).name) {
                 s.assoc.entry(x).or_default().push((t, ty));
             }
         }

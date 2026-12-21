@@ -32,7 +32,7 @@ fn analysis_in(src: &str, deps: Vec<std::sync::Arc<Package>>) -> (Analysis, Modu
 }
 
 fn def(a: &Analysis, name: &str) -> DefId {
-    DefId(a.defs.iter().rposition(|d| d.name == name).unwrap_or_else(|| panic!("no def {name}")) as u32)
+    DefId(a.defs.read_all().rposition(|d| d.name == name).unwrap_or_else(|| panic!("no def {name}")) as u32)
 }
 
 fn names<'a>(a: &'a Analysis, name: &str) -> &'a BodyNames {

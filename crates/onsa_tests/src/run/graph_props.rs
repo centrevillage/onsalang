@@ -36,12 +36,10 @@ pub struct Found {
 /// [`check_graphs`]: onsa_driver::graph::check_graphs
 pub fn check(analyzed: &Analyzed, drawn: usize) -> Found {
     let a = &analyzed.analysis;
-    let own =
-        a.defs.iter().enumerate().filter(|(_, d)| matches!(d.kind, DefKind::Flow(_)) && a.modules.is_own(d.module));
+    let own = a.own_defs().filter(|(_, d)| matches!(d.kind, DefKind::Flow(_)));
     let mut found = Found::default();
     let (mut total, mut complete) = (0, 0);
-    for (i, def) in own {
-        let id = onsa_sema::DefId(i as u32);
+    for (id, def) in own {
         total += 1;
         if !a.plan(onsa_sema::FlowId::decl(id)).is_some_and(|f| f.planned()) {
             continue;

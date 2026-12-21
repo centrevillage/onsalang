@@ -84,12 +84,12 @@ impl NameKind {
     }
 
     /// [`Self::of`] of what is named at `span`, which has a kind.
-    pub fn of_named(e: Entity, defs: &[crate::def::Def], span: Span) -> NameKind {
+    pub fn of_named(e: Entity, defs: &crate::Defs, span: Span) -> NameKind {
         NameKind::of(e, defs).unwrap_or_else(|| onsa_diag::internal::bug(Some(span), "a name of what has no name"))
     }
 
     /// The kind of what a name resolves to, of the defs `defs`.
-    pub fn of(e: Entity, defs: &[crate::def::Def]) -> Option<NameKind> {
+    pub fn of(e: Entity, defs: &crate::Defs) -> Option<NameKind> {
         match e {
             Entity::Module(_) => Some(NameKind::Module),
             Entity::Def(d) | Entity::Member(d) => NameKind::of_def(&defs[d.0 as usize].kind),

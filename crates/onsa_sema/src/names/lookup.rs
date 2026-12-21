@@ -7,11 +7,11 @@ use onsa_diag::hash::HashMap;
 use onsa_diag::{Edit, Fix, Span};
 use onsa_syntax::ast::{Ident, Path, Vis};
 
-use crate::def::{Declared, Def, DefKind, FlowDef, ModId};
+use crate::def::{Declared, Def, DefKind, Defs, FlowDef, ModId};
 use crate::resolve::{Builtin, DepTarget, Entity, Modules, NameKind, Owner, ResolveError, UseAt, UseBinding};
 
 /// The tables a path outside a `use` reads after its head.
-pub(crate) type Names<'a> = (&'a HashMap<String, Entity>, &'a [Def], &'a HashMap<BuiltinTy, TyId>);
+pub(crate) type Names<'a> = (&'a HashMap<String, Entity>, &'a Defs, &'a HashMap<BuiltinTy, TyId>);
 
 /// A path outside a `use`, and where its first `k` names start as written
 /// (`(main).other`: at the `(`, §3.1), for the candidate that takes them
@@ -73,7 +73,7 @@ impl Modules {
         &self,
         from: ModId,
         name: &str,
-        (prelude, defs): (&HashMap<String, Entity>, &[Def]),
+        (prelude, defs): (&HashMap<String, Entity>, &Defs),
     ) -> Option<Option<Span>> {
         if !self.declared(from, name, prelude) {
             return None;
@@ -302,7 +302,7 @@ impl Modules {
         )
     }
 
-    fn builtin_member(&self, key: TyId, name: &Ident, from: ModId, defs: &[Def]) -> Result<Entity, ResolveError> {
+    fn builtin_member(&self, key: TyId, name: &Ident, from: ModId, defs: &Defs) -> Result<Entity, ResolveError> {
         if let Some(a) = self.assoc_member(self.assoc_builtin.get(&key), &name.name, from)? {
             self.builtin_reach(&defs[a.0 as usize], name, from)?;
             return Ok(Entity::Member(a));

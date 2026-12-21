@@ -16,7 +16,7 @@ fn check_in(src: &str, deps: Vec<std::sync::Arc<Package>>) -> Analysis {
 }
 
 fn def(a: &Analysis, name: &str) -> DefId {
-    DefId(a.defs.iter().rposition(|d| d.name == name).unwrap_or_else(|| panic!("no def `{name}`")) as u32)
+    DefId(a.defs.read_all().rposition(|d| d.name == name).unwrap_or_else(|| panic!("no def `{name}`")) as u32)
 }
 
 /// The codes and stages of the diagnostics on the line `line` (from 1).

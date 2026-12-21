@@ -156,7 +156,7 @@ fn a_name_not_read_keeps_what_it_may_have_meant() {
     };
     let effect = |name: &str| {
         let is = |d: &crate::def::Def| d.name == name && matches!(d.kind, crate::def::DefKind::Effect { .. });
-        crate::DefId(a.defs.iter().position(is).expect("std declares it") as u32)
+        crate::DefId(a.defs.read_all().position(is).expect("std declares it") as u32)
     };
     let (random, alloc) = (effect("Random"), a.alloc().expect("std declares `Alloc`"));
     let (rr, rs, rt) = (row("r"), row("s"), row("t"));

@@ -9,7 +9,7 @@ use crate::{dump, lower, verify};
 pub(crate) fn own_def(a: &onsa_sema::Analysis, name: &str) -> onsa_sema::DefId {
     let i = a
         .defs
-        .iter()
+        .read_all()
         .position(|d| a.modules.is_own(d.module) && d.name == name && d.owner.is_none())
         .expect("own definition");
     onsa_sema::DefId(i as u32)

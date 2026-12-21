@@ -111,7 +111,7 @@ fn the_derived_row_is_the_derives_of_option_and_result() {
     let a = analyze(&Package::new("t", Vec::new(), vec![std_package()]));
     let mut found = 0;
     for name in ["Option", "Result"] {
-        for d in a.defs.iter().filter(|d| d.name == name && a.modules.is_std(d.module)) {
+        for d in a.defs.read_all().filter(|d| d.name == name && a.modules.is_std(d.module)) {
             let DefKind::Enum(e) = &d.kind else { continue };
             let derives = e.derives.as_deref().unwrap_or(&[]);
             for (x, b, _) in &DERIVABLE {

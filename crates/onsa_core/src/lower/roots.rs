@@ -269,7 +269,7 @@ mod tests {
                     } else {
                         let reader = a
                             .defs
-                            .iter()
+                            .read_all()
                             .enumerate()
                             .find_map(|(i, d)| {
                                 if !a.modules.is_own(d.module) {
@@ -338,7 +338,7 @@ mod tests {
             let (_, pkg, a) = crate::tests::checked(&src);
             let roots: Vec<_> = a
                 .defs
-                .iter()
+                .read_all()
                 .enumerate()
                 .filter(|(_, d)| a.modules.is_own(d.module))
                 .map(|(i, _)| (DefId(i as u32), Root::Constant))

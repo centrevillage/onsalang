@@ -47,7 +47,7 @@ pub(super) fn analyze(pkg: &Package, std: &Std) -> Result<(Analysis, Vec<Diagnos
             break;
         }
         let next = onsa_sema::analyze_on_with(pkg, &std.base, &inputs);
-        debug_assert!(a.defs.iter().map(|d| &d.name).eq(next.defs.iter().map(|d| &d.name)));
+        debug_assert!(a.defs.same_names(&next.defs));
         a = next;
     }
     let failed =

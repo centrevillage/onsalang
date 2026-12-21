@@ -26,7 +26,7 @@ fn check(src: &str) -> Checked {
 /// the order of the defs.
 fn users(c: &Checked) -> Vec<&str> {
     let spans = c.1.unread_users(&c.0, &[FileId(0)]);
-    c.defs.iter().filter(|d| spans.contains(&d.span)).map(|d| d.name.as_str()).collect()
+    c.defs.read_all().filter(|d| spans.contains(&d.span)).map(|d| d.name.as_str()).collect()
 }
 
 #[test]

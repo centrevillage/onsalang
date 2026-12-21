@@ -210,8 +210,8 @@ impl<'a> Checker<'a> {
     fn binds_in_module(&mut self, name: &str) -> bool {
         if !self.bound.contains_key(&self.m) {
             let mut set: HashSet<String> = self.names.bindings.iter().map(|b| b.name.clone()).collect();
-            for (i, _) in self.a.defs.iter().enumerate().filter(|(_, d)| d.module == self.m) {
-                set.extend(crate::names::rename::bound_by(self.a, DefId(i as u32)).map(String::from));
+            for (id, _) in self.a.defs_of_module(self.m) {
+                set.extend(crate::names::rename::bound_by(self.a, id).map(String::from));
             }
             self.bound.insert(self.m, set);
         }

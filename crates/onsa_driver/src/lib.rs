@@ -961,7 +961,8 @@ pub flow f(x: I32 at sample) -> I32 at sample {
         assert_eq!(analysis.modules.names, [STD_PACKAGE, "mid", "user"]);
         let std_files = analysis.modules.mods.iter().filter(|m| m.pkg == 0 && m.file.is_some()).count();
         assert_eq!(std_files, std_modules_count);
-        let sqrt = analysis.defs.iter().filter(|d| d.name == "sqrt" && analysis.modules.pkg_of(d.module) == 0).count();
+        let sqrt =
+            analysis.defs.read_all().filter(|d| d.name == "sqrt" && analysis.modules.pkg_of(d.module) == 0).count();
         assert_eq!(sqrt, 1);
     }
 
@@ -989,7 +990,7 @@ pub flow f(x: I32 at sample) -> I32 at sample {
         assert!(analysis.diagnostics.is_empty(), "{}", onsa_diag::to_text(&sources, &analysis.diagnostics));
         let names: Vec<String> = analysis.exports.iter().copied().map(|d| analysis.qualified_name(d)).collect();
         assert_eq!(names, ["a.c.mid", "b.zed", "b.alpha"]);
-        assert!(analysis.defs.iter().any(|d| d.name == "half" && d.export.is_some()));
+        assert!(analysis.defs.read_all().any(|d| d.name == "half" && d.export.is_some()));
     }
 
     /// X-20 E (i): once std is parsed in the process, a check parses the

@@ -260,7 +260,7 @@ impl Graph<'_> {
         let mut read = reached.get(p.segments.len() - 1).copied();
         if let Some((k, al)) = self.last_alias(w, &reached, under) {
             // `Al.N`: of the type the alias stands for (R-299).
-            let names = (&self.a.prelude, &self.a.defs[..], &self.a.builtin_key);
+            let names = (&self.a.prelude, &self.a.defs, &self.a.builtin_key);
             let ty = self.a.decls.heads.get(&al).copied().flatten();
             let n = p.segments.get(k + 1).filter(|_| k + 2 == p.segments.len());
             read = ty.zip(n).and_then(|(t, n)| self.a.modules.member(t, n, w.m, names).ok());
@@ -296,7 +296,7 @@ impl Graph<'_> {
         let [head, rest @ ..] = &p.segments[..] else { return Vec::new() };
         let Some(this) = w.this.filter(|_| crate::names::is_self_type(&head.name)) else {
             let Some(first) = a.modules.lookup(w.m, &head.name, &a.prelude) else { return Vec::new() };
-            let names = (&a.prelude, &a.defs[..], &a.builtin_key);
+            let names = (&a.prelude, &a.defs, &a.builtin_key);
             return std::iter::once(first).chain(a.modules.members(first, rest, w.m, names).0).collect();
         };
         let table = match this {

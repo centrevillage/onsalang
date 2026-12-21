@@ -281,8 +281,7 @@ fn rate_color(r: Clock, at: Span) -> &'static str {
 /// The flows of the user's package, in their order. The package by its
 /// place, not its name: a dependency may have the same name (R-88).
 pub(crate) fn own_flows(a: &Analysis) -> impl Iterator<Item = DefId> + '_ {
-    let own = |d: &onsa_sema::def::Def| matches!(d.kind, DefKind::Flow(_)) && a.modules.is_own(d.module);
-    a.defs.iter().enumerate().filter(move |(_, d)| own(d)).map(|(i, _)| DefId(i as u32))
+    a.own_defs().filter_map(|(id, d)| matches!(d.kind, DefKind::Flow(_)).then_some(id))
 }
 
 /// The flow `name` names in `scope` (§18.2): the module of the file passed,

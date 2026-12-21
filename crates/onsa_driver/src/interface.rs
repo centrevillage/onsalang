@@ -926,25 +926,18 @@ fn interface_of(
     // A missing attribute initializer (even of a private flow) keeps its
     // lowering E0200. A missing layout alone does not stop the interface.
     if core.is_none()
-        && a.defs.iter().enumerate().any(|(i, d)| {
+        && a.own_defs().any(|(id, d)| {
             matches!(&d.kind, DefKind::Const(c) if c.is_attr_number())
-                && a.modules.is_own(d.module)
-                && values.is_none_or(|m| !m.const_ids.contains_key(&DefId(i as u32)))
+                && values.is_none_or(|m| !m.const_ids.contains_key(&id))
         })
     {
         return None;
     }
     let ids: Vec<_> = a
-        .defs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, def)| {
-            let id = DefId(i as u32);
-            (a.modules.is_own(def.module)
-                && matches!(def.kind, DefKind::Struct(_) | DefKind::Enum(_))
-                && def.generics().is_empty()
-                && shown(def.vis))
-            .then_some(id)
+        .own_defs()
+        .filter_map(|(id, def)| {
+            (matches!(def.kind, DefKind::Struct(_) | DefKind::Enum(_)) && def.generics().is_empty() && shown(def.vis))
+                .then_some(id)
         })
         .collect();
     let target = selected.unwrap_or(Target::UNSELECTED);

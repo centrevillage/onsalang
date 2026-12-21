@@ -146,7 +146,7 @@ fn compare(what: &str, pkg: &Package) -> bool {
     let on = onsa_sema::analyze_on(pkg, &std_parsed().base);
     let shown = |a: &onsa_sema::Analysis| (format!("{:?}", a.diagnostics), format!("{:?}", a.path_diagnostics));
     assert_eq!(shown(&fresh), shown(&on), "{what}: the diagnostics");
-    assert!(fresh.defs.iter().map(|d| &d.name).eq(on.defs.iter().map(|d| &d.name)), "{what}: the defs");
+    assert!(fresh.defs.read_all().map(|d| &d.name).eq(on.defs.read_all().map(|d| &d.name)), "{what}: the defs");
     assert_eq!(fresh.exports, on.exports, "{what}: the exports");
     let parsed = pkg.modules.iter().all(|m| m.parsed.diagnostics.is_empty());
     if parsed && fresh.diagnostics.is_empty() && fresh.path_diagnostics.is_empty() {
@@ -404,7 +404,7 @@ fn a_member_of_the_name_of_one_of_std_leaves_std_with_no_diagnostic() {
 /// and those whose chunk of the tables of the bodies it reads back (W9-10):
 /// on a std read back for the test alone, whose chunks no other check has read.
 /// The check reports `fixed` E0320s, each with its candidate, and nothing else.
-fn read_back_by(src: &str, fixed: usize, bind_soft: bool) -> (Vec<String>, Vec<String>) {
+fn read_back_by(src: &str, fixed: usize, bind_soft: bool, flows: &[&str]) -> (Vec<String>, Vec<String>) {
     let std = Std::new(EMBEDDED);
     let mut loaded = Loaded::from_input(PackageInput::single_file("m.onsa", src)).expect("the input loads");
     let analyzed = analyze_loaded_on(&mut loaded, &std).expect("no internal error");
@@ -414,7 +414,11 @@ fn read_back_by(src: &str, fixed: usize, bind_soft: bool) -> (Vec<String>, Vec<S
     let with_fix = |d: &onsa_diag::Diagnostic| d.code == onsa_diag::Code::E0320 && !d.fixes.is_empty();
     assert!(ds.len() == fixed && ds.iter().all(with_fix), "{ds:?}");
     let asts = std.package.modules.iter().filter(|m| m.parsed.read_back()).map(|m| m.path()).collect();
-    (asts, std.base.lock().expect("the base").tables_read_back())
+    let base = std.base.lock().expect("the base");
+    let mut read = base.flow_defs_read_back();
+    read.sort();
+    assert_eq!(read, flows, "{src}");
+    (asts, base.tables_read_back())
 }
 
 /// A check reads back the AST and the tables of the modules of std it
@@ -432,12 +436,12 @@ fn a_check_reads_back_the_ast_of_the_modules_it_reads() {
     let interpreted = format!("{math}\nconst C: F32 = f(1.0)\n");
     let read = onsa_diag::stack::run(|| {
         [
-            read_back_by("", 0, false),
-            read_back_by(&seq, 0, false),
-            read_back_by(math, 0, false),
-            read_back_by(&rename, 7, false),
-            read_back_by(&interpreted, 0, true),
-            read_back_by(&interpreted.replace("sin(x)", "sqrt(x)"), 0, true),
+            read_back_by("", 0, false, &[]),
+            read_back_by(&seq, 0, false, &[]),
+            read_back_by(math, 0, false, &[]),
+            read_back_by(&rename, 7, false, &[]),
+            read_back_by(&interpreted, 0, true, &[]),
+            read_back_by(&interpreted.replace("sin(x)", "sqrt(x)"), 0, true, &[]),
         ]
     });
     let none = Vec::<String>::new();
@@ -458,10 +462,17 @@ fn dsp_flows_stay_out_of_the_prelude() {
 pub flow f(x: F32 at sample) -> F32 at sample { iir_up2~(x) }";
     let db = "use std.dsp.{db_to_amp}\n\npub rt fn f(x: F32) -> F32 { db_to_amp(x) }";
     onsa_diag::stack::run(|| {
-        assert_eq!(read_back_by(local, 0, false), (vec![], vec![]));
-        let (asts, tables) = read_back_by(db, 0, false);
+        assert_eq!(read_back_by(local, 0, false, &[]), (vec![], vec![]));
+        let (asts, tables) = read_back_by(db, 0, false, &[]);
         assert_eq!(asts, ["dsp"]);
         assert_eq!(tables, ["dsp"]);
+        read_back_by(flow_tests::TWICE, 0, false, &[]);
+        let iir = "use std.dsp.{iir_down2, iir_up2}
+pub flow f(x: F32 at sample) -> F32 at sample { iir_down2~(iir_up2~(x)) }";
+        read_back_by(iir, 0, false, &["iir_down2", "iir_up2"]);
+        let cut = "use std.dsp.{cut_down16}
+pub flow f(x: F32 at sample) -> F32 at sample { cut_down16~(x) at sample }";
+        read_back_by(cut, 0, false, &["cut_down16", "cut_last16"]);
     });
 }
 
@@ -548,7 +559,7 @@ fn flows_of_std_lower_as_in_a_fresh_analysis() {
             assert_eq!(fresh.diagnostics, on.diagnostics, "{src}");
             assert_eq!(fresh.path_diagnostics, on.path_diagnostics, "{src}");
             assert_eq!(fresh.exports, on.exports, "{src}");
-            assert!(fresh.defs.iter().map(|d| &d.name).eq(on.defs.iter().map(|d| &d.name)), "{src}");
+            assert!(fresh.defs.read_all().map(|d| &d.name).eq(on.defs.read_all().map(|d| &d.name)), "{src}");
             assert!(on.diagnostics.iter().map(|d| d.code).eq(error), "{src}: {:?}", on.diagnostics);
             if error.is_none() {
                 assert!(on.path_diagnostics.is_empty());

@@ -24,11 +24,10 @@ fn unused_types_do_not_stop_check_build_or_other_layouts() {
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     crate::lower_evaluated(&a, Purpose::Check).unwrap();
     crate::build::build_analyzed(&loaded, &a, "t").unwrap();
-    let ids =
-        ["SharedField", "Deep", "Width"].map(|name| {
-            DefId(a.analysis.defs.iter().position(|d| d.name == name && a.analysis.modules.is_own(d.module)).unwrap()
-                as u32)
-        });
+    let ids = ["SharedField", "Deep", "Width"].map(|name| {
+        DefId(a.analysis.defs.read_all().position(|d| d.name == name && a.analysis.modules.is_own(d.module)).unwrap()
+            as u32)
+    });
     let layouts = onsa_core::lower::type_layouts(&a.pkg, &a.analysis, &ids, &Default::default(), &Default::default());
     let [shared, deep, width] = ids.map(|id| layouts[&id].as_ref());
     assert_eq!(shared.unwrap_err().code, onsa_diag::Code::E0200);

@@ -318,9 +318,8 @@ pub fn lower_selected(
     let places = flat.iter().flat_map(|p| &p.modules).map(|m| m.parsed.places()).sum();
     // Non-generic items of the user package, in definition order.
     let mut ready = Vec::new();
-    for (i, def) in a.defs.iter().enumerate() {
-        let id = DefId(i as u32);
-        if !a.modules.is_own(def.module) || held.is_some_and(|h| h.defs.contains(&id)) {
+    for (id, def) in a.own_defs() {
+        if held.is_some_and(|h| h.defs.contains(&id)) {
             continue;
         }
         let root = match &def.kind {

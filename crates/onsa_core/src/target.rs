@@ -7,7 +7,7 @@ use crate::{Rule, VerifyError};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{
-    Def, DefId, Package,
+    Def, DefId, Defs, Package,
     def::{Fields, FlowTy},
 };
 use std::collections::{HashMap, HashSet};
@@ -89,7 +89,7 @@ fn place_types(m: &Module, target: &Target, mut large: Option<&mut Vec<CTy>>) ->
 // S-1379: E0819 is counted as E0409 is (S-1370), E0820 once for each region, at the name of the flow.
 /// Check ownership before changing any state or signature (§12.4).
 /// On E0819 there is no target layout to verify.
-pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds: &mut Vec<Diagnostic>) {
+pub fn lay_out(m: &mut Module, target: &Target, defs: &Defs, pkg: &Package, ds: &mut Vec<Diagnostic>) {
     let mut large = Vec::new();
     let base = if target.is_base() { target } else { &Target::UNSELECTED };
     m.layout = Some(place_types(m, base, Some(&mut large)));
@@ -145,7 +145,7 @@ pub fn lay_out(m: &mut Module, target: &Target, defs: &[Def], pkg: &Package, ds:
     }
 }
 
-fn report_regions(m: &Module, defs: &[Def], reached: Vec<usize>, ds: &mut Vec<Diagnostic>) {
+fn report_regions(m: &Module, defs: &Defs, reached: Vec<usize>, ds: &mut Vec<Diagnostic>) {
     // Children precede parents. Suppress a containing flow even when the
     // oversized child occurs inside a replica (§4.1, S-1370).
     let mut over = HashSet::new();
@@ -311,7 +311,7 @@ impl Owners {
 // S-1370: the innermost user declaration, once across instances.
 fn report(
     m: &Module,
-    defs: &[Def],
+    defs: &Defs,
     pkg: &Package,
     bad: impl IntoIterator<Item = CTy>,
     owners: Option<&Owners>,
@@ -361,7 +361,7 @@ fn report(
     }
 }
 
-fn declaration(m: &Module, defs: &[Def], own: &HashSet<onsa_diag::FileId>, t: CTy) -> Option<(TypeId, DefId)> {
+fn declaration(m: &Module, defs: &Defs, own: &HashSet<onsa_diag::FileId>, t: CTy) -> Option<(TypeId, DefId)> {
     let (TyKind::Struct(id) | TyKind::Enum(id)) = *m.tys.kind(t) else { return None };
     let d = *m.type_decls.get(&id)?;
     let def = &defs[d.0 as usize];
@@ -473,7 +473,7 @@ fn signature(f: &FnDef, owned: bool) -> impl Iterator<Item = (usize, CTy)> {
 /// One use per unit, including all the functions generated for one flow.
 fn uses(
     m: &Module,
-    defs: &[Def],
+    defs: &Defs,
     pkg: &Package,
     own: &HashSet<onsa_diag::FileId>,
     told: &[bool],

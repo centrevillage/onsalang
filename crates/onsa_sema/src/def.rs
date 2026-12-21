@@ -1,10 +1,14 @@
 //! Definitions: every named item of every module, in one arena (`DefId`).
 //! Signatures are lowered here (T2-2); bodies are checked by T2-5 onwards.
 
+use std::sync::Arc;
+
 use onsa_diag::Span;
 use onsa_syntax::ast::{ExprId, ItemId, Mode, Vis};
 use serde::{Deserialize, Serialize};
 
+use crate::BaseError;
+use crate::chunk::Chunk;
 use crate::clock::{Clock, ClockName, ClockRef, emit_clock};
 use crate::ty::{EffectSet, Ty, TyId, Types};
 
@@ -13,6 +17,133 @@ pub struct DefId(pub u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ModId(pub u32);
+
+/// The immutable prefix of a base and the definitions of this analysis.
+/// A fresh analysis (including a fallback) writes everything to the latter.
+#[derive(Default, Clone)]
+pub struct Defs {
+    std: Arc<StdDefs>,
+    new: Vec<Def>,
+}
+
+#[derive(Default)]
+struct StdDefs {
+    slots: Vec<Slot>,
+    plain: Vec<Def>,
+    flows: Vec<Chunk<Vec<Def>>>,
+}
+
+#[derive(Clone, Copy)]
+enum Slot {
+    Plain(usize),
+    Flow { module: ModId, group: usize, index: usize },
+}
+
+impl Defs {
+    pub fn len(&self) -> usize {
+        self.std.slots.len() + self.new.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub(crate) fn push(&mut self, def: Def) {
+        self.new.push(def);
+    }
+
+    pub(crate) fn share(&mut self) {
+        let plain = std::mem::take(&mut self.new);
+        let slots = (0..plain.len()).map(Slot::Plain).collect();
+        self.std = Arc::new(StdDefs { plain, slots, flows: Vec::new() });
+    }
+
+    /// The ids of a flow need not be consecutive: attribute constants
+    /// are added after the declarations. Fill the gaps in definition order.
+    pub(crate) fn from_chunks(
+        plain: Vec<Def>,
+        flows: Vec<(ModId, Vec<DefId>, Chunk<Vec<Def>>)>,
+    ) -> Result<Self, BaseError> {
+        let bad = || BaseError::Format(postcard::Error::DeserializeBadEncoding);
+        let n = plain.len() + flows.iter().map(|(_, ids, _)| ids.len()).sum::<usize>();
+        let mut slots = vec![Slot::Plain(0); n];
+        let mut chunks = Vec::with_capacity(flows.len());
+        for (module, ids, chunk) in flows {
+            if ids.is_empty() {
+                return Err(bad());
+            }
+            for (index, id) in ids.into_iter().enumerate() {
+                let Some(slot @ Slot::Plain(_)) = slots.get_mut(id.0 as usize) else { return Err(bad()) };
+                *slot = Slot::Flow { module, group: chunks.len(), index };
+            }
+            chunks.push(chunk);
+        }
+        for (i, slot) in slots.iter_mut().filter(|s| matches!(s, Slot::Plain(_))).enumerate() {
+            *slot = Slot::Plain(i);
+        }
+        Ok(Self { std: Arc::new(StdDefs { slots, plain, flows: chunks }), new: Vec::new() })
+    }
+
+    pub(crate) fn module(&self, i: usize) -> ModId {
+        match self.std.slots.get(i) {
+            Some(Slot::Flow { module, .. }) => *module,
+            _ => self[i].module,
+        }
+    }
+
+    /// Every definition, opening even unused flows of std.
+    pub fn read_all(&self) -> impl ExactSizeIterator<Item = &Def> + DoubleEndedIterator {
+        (0..self.len()).map(|i| &self[i])
+    }
+
+    /// Compare rounds, skipping only a prefix shared by the two analyses.
+    pub fn same_names(&self, other: &Self) -> bool {
+        let start = if Arc::ptr_eq(&self.std, &other.std) { self.std.slots.len() } else { 0 };
+        self.len() == other.len() && (start..self.len()).all(|i| self[i].name == other[i].name)
+    }
+
+    pub(crate) fn flows_read_back(&self) -> Vec<String> {
+        self.std.flows.iter().filter(|c| c.read_back()).map(|c| c.get()[0].name.clone()).collect()
+    }
+}
+
+impl std::ops::Index<usize> for Defs {
+    type Output = Def;
+
+    fn index(&self, i: usize) -> &Def {
+        match self.std.slots.get(i) {
+            None => &self.new[i - self.std.slots.len()],
+            Some(&Slot::Plain(k)) => &self.std.plain[k],
+            Some(&Slot::Flow { group, index, .. }) => &self.std.flows[group].get()[index],
+        }
+    }
+}
+
+impl std::ops::IndexMut<usize> for Defs {
+    fn index_mut(&mut self, i: usize) -> &mut Def {
+        if i < self.std.slots.len() {
+            onsa_diag::internal::bug(Some(self[i].span), "a write of a definition of std");
+        }
+        &mut self.new[i - self.std.slots.len()]
+    }
+}
+
+impl std::fmt::Debug for Defs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Like the body tables, Debug must not open an unread chunk.
+        let mut list = f.debug_list();
+        for i in 0..self.len() {
+            if let Some(&Slot::Flow { group, .. }) = self.std.slots.get(i)
+                && !self.std.flows[group].read_back()
+            {
+                list.entry(&self.std.flows[group]);
+            } else {
+                list.entry(&self[i]);
+            }
+        }
+        list.finish()
+    }
+}
 
 /// What a bound is in this version (§6.3, §4.6): a trait of the provisional
 /// rows of [`TRAITS`] (S-72; user traits are phase 2), a kind constraint, or

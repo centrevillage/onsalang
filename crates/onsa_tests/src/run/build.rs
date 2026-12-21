@@ -172,14 +172,13 @@ pub(super) fn conformance_scope(run: &mut CaseRun, analyzed: &Analyzed) {
         return;
     }
     let exported: BTreeSet<_> = a.exports.iter().copied().collect();
-    for (i, d) in a.defs.iter().enumerate() {
+    for (id, d) in a.own_defs() {
         if matches!(d.kind, onsa_sema::def::DefKind::Flow(_))
             && d.vis == onsa_syntax::ast::Vis::Pub
             && d.owner.is_none()
-            && a.modules.is_own(d.module)
-            && !exported.contains(&onsa_sema::DefId(i as u32))
+            && !exported.contains(&id)
         {
-            let name = a.qualified_name(onsa_sema::DefId(i as u32));
+            let name = a.qualified_name(id);
             run.problems
                 .push(Problem::Case(format!("`conformance` covers every `pub flow`, but `{name}` has no `@export`")));
         }

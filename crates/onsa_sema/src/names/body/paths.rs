@@ -468,7 +468,7 @@ impl<'a> Walker<'a> {
             _ => None,
         };
         let (Some(args), false) = (args, self.in_const) else { return Some(d) };
-        let names = (&a.prelude, &a.defs[..], &a.builtin_key);
+        let names = (&a.prelude, &a.defs, &a.builtin_key);
         let starts = |k| n.start_before(self.ast, k);
         Some(match a.modules.body_fix(self.m, (&n.path(self.ast), Some(&starts)), at, Some(variant), names) {
             Ok(fix) if args.is_empty() => d.with_fix(fix),

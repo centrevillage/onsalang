@@ -2,7 +2,7 @@
 
 use crate::{ConstId, Lit, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, values};
 use onsa_diag::{Code, Diagnostic, Span, Stage};
-use onsa_sema::{Def, DefId, def::ParamMeta};
+use onsa_sema::{DefId, Defs, def::ParamMeta};
 use std::collections::HashMap;
 
 /// Metadata of a `block` input, before (`Params`) or after (`ParamInfo`) evaluation.
@@ -74,11 +74,17 @@ pub fn info(m: &Module, p: &Params) -> ParamInfo {
 }
 
 /// Check only evaluated values, including those of independent units (§18.1).
-pub fn check(m: &Module, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
-    if !m.consts.iter().any(|c| matches!(c.kind, crate::ConstKind::Param | crate::ConstKind::Latency)) {
-        return;
-    }
-    for flow in defs.iter().filter_map(Def::as_flow) {
+pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
+    // Even a partial lowering may have an attribute root without its
+    // flow. Visit each owner once, in declaration order as in a full check.
+    let owners = m
+        .consts
+        .iter()
+        .filter(|c| matches!(c.kind, crate::ConstKind::Param | crate::ConstKind::Latency))
+        .map(|c| defs[c.decl.0 as usize].owner.expect("attribute owner"))
+        .collect::<std::collections::BTreeSet<_>>();
+    for owner in owners {
+        let flow = defs[owner.0 as usize].as_flow().expect("attribute of a flow");
         if let Some(d) = flow.latency.and_then(|l| l.seconds)
             && let Some(&id) = m.const_ids.get(&d)
             && m.const_value(id).is_some()
@@ -147,7 +153,7 @@ impl Ids {
 }
 
 /// Each comparison depends only on its operands (§11.7).
-fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &[Def], diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
+fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     use ParamKey::*;
 
     let key = |k| meta.values.iter().find(|v| v.key == k);

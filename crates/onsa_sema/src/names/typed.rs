@@ -158,9 +158,7 @@ impl Analysis {
                 self.note_entity(e, head.span);
                 Ok((e, None))
             }
-            None => {
-                Err(self.modules.head_error(from, (path, starts), (&self.prelude, &self.defs[..], &self.builtin_key)))
-            }
+            None => Err(self.modules.head_error(from, (path, starts), (&self.prelude, &self.defs, &self.builtin_key))),
         }
     }
 
@@ -186,7 +184,7 @@ impl Analysis {
         by: DefId,
     ) -> Typed {
         self.note_alias(by, head);
-        let names = (&self.prelude, &self.defs[..], &self.builtin_key);
+        let names = (&self.prelude, &self.defs, &self.builtin_key);
         let mut t = Typed { reached: Vec::new(), err: None, owner, at: head };
         for seg in segs {
             match self.alias_type(t.at) {

@@ -146,7 +146,7 @@ fn same_table_again(src: &str) -> usize {
     let p = onsa_syntax::parse(FileId(0), src);
     let a = check(src);
     let no_node = Patch::Arms(ExprId(u32::MAX), Vec::new());
-    let (main, mut read) = (a.defs.last().expect("a def").module, 0);
+    let (main, mut read) = (a.defs.read_all().next_back().expect("a def").module, 0);
     let walked = |id: &crate::DefId| a.def(*id).module == main && a.names.get(id).is_some_and(|n| n.complete);
     for id in a.new_defs().filter(walked) {
         let Some(info) = a.bodies.get(&id) else { continue };

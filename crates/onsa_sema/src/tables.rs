@@ -164,7 +164,7 @@ impl Analysis {
     /// Move the tables into std's layer (of a base, [`crate::Base::new`]):
     /// a chunk of each module, there from the start.
     pub(crate) fn share_tables(&mut self) {
-        let of: Vec<ModId> = self.defs.iter().map(|d| d.module).collect();
+        let of: Vec<ModId> = (0..self.defs.len()).map(|i| self.defs.module(i)).collect();
         let mut mods: Vec<ModTables> = self.modules.mods.iter().map(|_| ModTables::default()).collect();
         let at = |d: DefId| of[d.0 as usize].0 as usize;
         self.bodies.new.drain().for_each(|(d, v)| mods[at(d)].bodies.push((d, v)));
@@ -189,7 +189,7 @@ impl Analysis {
         }
         let file = |m: usize| self.modules.mods[m].file;
         let chunks = bytes.into_iter().enumerate().map(|(m, b)| Chunk::of_bytes(b, file(m))).collect();
-        self.attach(StdTables { of: self.defs.iter().map(|d| d.module).collect(), chunks });
+        self.attach(StdTables { of: (0..self.defs.len()).map(|i| self.defs.module(i)).collect(), chunks });
         Ok(())
     }
 

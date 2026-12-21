@@ -126,7 +126,7 @@ pub use body::{BodyInfo, Instance, LocalId, LocalInfo, LocalKind, Target};
 pub use cast::widens;
 pub use clock::{Clock, ClockName, ClockStage};
 pub use constarg::{ConstInputs, ConstKey, Given, Need, Through, TyKey};
-pub use def::{Def, DefId, DefKind, ModId};
+pub use def::{Def, DefId, DefKind, Defs, ModId};
 pub use flow::{ClockInfo, FlowId, FlowInfo, FlowLet, InitArg, NodeId, Owner, PlanKind, PlanNode};
 pub use kind::Kind;
 pub use lazy_ast::LazyAst;
@@ -293,7 +293,8 @@ pub struct Analysis {
     #[serde(skip)]
     import_cycle_decls: HashSet<DefId>,
     pub modules: Modules,
-    pub defs: Vec<Def>,
+    #[serde(skip)] // Written separately with the flow chunks (Base::encode).
+    pub defs: Defs,
     /// The declarations of effects ([`Def::declares_effect`]) of each name,
     /// in the order of the defs (`Sema::add_def`): what a name not read may
     /// have meant (S-691) and the candidate of an effect not found read them.
@@ -451,7 +452,16 @@ impl Analysis {
     }
 
     pub fn defs_of_module(&self, m: ModId) -> impl Iterator<Item = (DefId, &Def)> {
-        self.defs.iter().enumerate().filter(move |(_, d)| d.module == m).map(|(i, d)| (DefId(i as u32), d))
+        self.defs_in(move |module| module == m)
+    }
+
+    /// In definition order, without opening flow chunks of dependencies.
+    pub fn own_defs(&self) -> impl Iterator<Item = (DefId, &Def)> {
+        self.defs_in(|m| self.modules.is_own(m))
+    }
+
+    fn defs_in(&self, select: impl Fn(ModId) -> bool) -> impl Iterator<Item = (DefId, &Def)> {
+        (0..self.defs.len()).filter(move |&i| select(self.defs.module(i))).map(|i| (DefId(i as u32), &self.defs[i]))
     }
 
     /// The parsed AST of a module, given the package that was analyzed.
@@ -516,10 +526,7 @@ impl Analysis {
 
     fn collect_exports(&self) -> Vec<DefId> {
         let module = |d: &DefId| self.def(*d).module;
-        let mut out: Vec<DefId> = (0..self.defs.len() as u32)
-            .map(DefId)
-            .filter(|d| self.def(*d).export.is_some() && self.modules.is_own(module(d)))
-            .collect();
+        let mut out: Vec<DefId> = self.own_defs().filter_map(|(id, d)| d.export.is_some().then_some(id)).collect();
         out.sort_by(|a, b| self.modules.get(module(a)).path.cmp(&self.modules.get(module(b)).path));
         out
     }

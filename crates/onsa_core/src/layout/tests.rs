@@ -308,7 +308,7 @@ fn named_types_are_placed_under_their_arguments() {
     src.push_str("pub struct Fits { a: G28[F32] }\npub struct Over { a: G29[F32] }\n");
     let (_, pkg, a) = crate::tests::checked(&src);
     let ids = ["Mixed", "Big", "Fits", "Over", "One", "Ints"].map(|name| {
-        onsa_sema::DefId(a.defs.iter().position(|d| d.name == name && a.modules.is_own(d.module)).unwrap() as u32)
+        onsa_sema::DefId(a.defs.read_all().position(|d| d.name == name && a.modules.is_own(d.module)).unwrap() as u32)
     });
     let layouts = crate::lower::type_layouts(&pkg, &a, &ids, &Target::default(), &Default::default());
     let [mixed, big, fits, over, one, ints] = ids.map(|d| layouts[&d].as_ref());
@@ -332,7 +332,7 @@ fn the_instances_of_a_named_type_are_counted_for_it_alone() {
                pub struct C { x: V[5], y: V[6], z: V[7] }\npub struct D { x: V[8], y: V[9] }\n";
     let (_, pkg, a) = crate::tests::checked(src);
     let ids = ["A", "B", "C", "D"].map(|name| {
-        onsa_sema::DefId(a.defs.iter().position(|d| d.name == name && a.modules.is_own(d.module)).unwrap() as u32)
+        onsa_sema::DefId(a.defs.read_all().position(|d| d.name == name && a.modules.is_own(d.module)).unwrap() as u32)
     });
     let opts = crate::lower::LowerOptions { instance_limit: 3, ..Default::default() };
     let layouts = crate::lower::type_layouts(&pkg, &a, &ids, &Target::default(), &opts);

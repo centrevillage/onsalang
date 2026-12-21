@@ -35,7 +35,7 @@ fn std_part(a: &Analysis, n: (usize, usize, usize, u32)) -> Vec<(&'static str, S
     let inner = |t: &onsa_diag::hash::HashMap<String, DefId>| sorted(t.iter());
     vec![
         ("plans", canonical(&a.plans_text(n.0, n.3))),
-        ("defs", format!("{:?}", &a.defs[..n.0])),
+        ("defs", format!("{:?}", a.defs.read_all().take(n.0).collect::<Vec<_>>())),
         ("types", format!("{:?}", (0..n.1 as u32).map(|i| a.types.get(crate::TyId(i))).collect::<Vec<_>>())),
         ("modules.mods", format!("{:?}", &a.modules.mods[..n.2])),
         ("prims", sorted(a.prims.iter())),
@@ -68,12 +68,16 @@ fn a_continued_analysis_leaves_std_part_of_the_base() {
     let n = (before.defs.len(), before.types.len(), before.modules.mods.len(), before.flows.instance_count());
     assert!(n.0 > 0 && n.1 > 0 && n.2 > 0, "the base has std's defs, types and modules");
     let expected = std_part(before, n);
+    let shared = std::ptr::from_ref(&before.defs[0]);
     drop(guard);
     for src in INPUTS {
         let parsed = onsa_syntax::parse(FileId(0), src);
         let module = Module::new(vec!["main".into()], FileId(0), src.to_string(), parsed);
         let a = analyze_on(&Package::new("t", vec![module], vec![std.clone()]), base);
         assert!(a.continues(), "{src}");
+        assert_eq!(shared, std::ptr::from_ref(&a.defs[0]));
+        assert!(a.defs.len() > n.0);
+        assert_eq!(base.lock().unwrap().analysis.as_ref().unwrap().defs.len(), n.0);
         for ((what, was), (_, now)) in expected.iter().zip(std_part(&a, n)) {
             assert!(*was == now, "{what} of std changed by\n{src}");
         }
@@ -161,7 +165,7 @@ fn parting(a: &str, b: &str) -> String {
 /// Every AST and every chunk of the tables is read back first.
 fn whole(std: &Package, base: &Base) -> String {
     let a = base.analysis.as_ref().expect("a base");
-    let _read = (a.bodies.read_all().count(), a.names.read_all().count());
+    let _read = (a.defs.read_all().count(), a.bodies.read_all().count(), a.names.read_all().count());
     let modules: Vec<_> = std.modules.iter().map(|m| (&m.segments, m.file, &m.text, &*m.parsed)).collect();
     canonical(&format!("{:?}", (std.name.as_str(), std.role, std.deps.len(), modules, &base.analysis)))
 }
@@ -461,7 +465,7 @@ fn answers(a: &Analysis, d: DefId) -> String {
 
 /// The modules that hold a def of `a`.
 fn with_defs(a: &Analysis) -> Vec<String> {
-    let mut paths: Vec<String> = a.defs.iter().map(|d| a.modules.mods[d.module.0 as usize].path.clone()).collect();
+    let mut paths: Vec<String> = a.defs.read_all().map(|d| a.modules.mods[d.module.0 as usize].path.clone()).collect();
     paths.sort();
     paths.dedup();
     paths
@@ -510,7 +514,7 @@ fn a_chunk_of_the_tables_that_does_not_read_is_an_internal_error_at_its_module()
     bad[written().tables[m].clone()].fill(0xff);
     let (_, read) = Base::decode(bad.leak()).expect("the chunks are read when first read");
     let a = read.analysis.as_ref().expect("a base");
-    let of = |m: usize| a.defs.iter().position(|d| d.module.0 as usize == m).map(|d| DefId(d as u32));
+    let of = |m: usize| a.defs.read_all().position(|d| d.module.0 as usize == m).map(|d| DefId(d as u32));
     let d = of(m).expect("a def of core.seq");
     for _ in 0..2 {
         let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.names.get(&d).is_some()))
@@ -524,24 +528,45 @@ fn a_chunk_of_the_tables_that_does_not_read_is_an_internal_error_at_its_module()
     assert_eq!(answers(a, other), answers(base().1.lock().unwrap().analysis.as_ref().unwrap(), other));
 }
 
-/// Threads that first read the same chunks of the tables at once see one
-/// value of each entry.
+/// Threads that first read the same definitions and body tables at once
+/// see one value of each entry.
 #[test]
 fn threads_read_a_chunk_of_the_tables_at_once() {
-    const THREADS: u32 = 8;
+    const THREADS: u32 = 4;
     let (_, read) = Base::decode(written().bytes).expect("the base reads back");
     let a = read.analysis.as_ref().expect("a base");
-    let (n, bodies) = (a.defs.len() as u32, &a.bodies);
+    let (n, bodies, defs) = (a.defs.len() as u32, &a.bodies, &a.defs);
+    let first = base()
+        .1
+        .lock()
+        .unwrap()
+        .analysis
+        .as_ref()
+        .unwrap()
+        .defs
+        .read_all()
+        .position(|d| d.as_flow().is_some())
+        .expect("a std flow") as u32;
+    assert!(read.flow_defs_read_back().is_empty());
     let at_once = std::sync::Barrier::new(THREADS as usize);
-    let seen: Vec<Vec<usize>> = std::thread::scope(|s| {
+    let seen: Vec<Vec<(usize, usize)>> = std::thread::scope(|s| {
         let reader = |t: u32| {
             let at_once = &at_once;
             move || {
                 at_once.wait();
                 // From the same def, then each from its own.
-                let order = [0].into_iter().chain((0..n).map(|d| (d + t * n / THREADS) % n));
-                let mut seen: Vec<_> =
-                    order.map(|d| (d, bodies.get(&DefId(d)).map_or(0, |b| b as *const _ as usize))).collect();
+                let order = [first].into_iter().chain((0..n).map(|d| (d + t * n / THREADS) % n));
+                let mut seen: Vec<_> = order
+                    .map(|d| {
+                        (
+                            d,
+                            (
+                                std::ptr::from_ref(&defs[d as usize]) as usize,
+                                bodies.get(&DefId(d)).map_or(0, |b| b as *const _ as usize),
+                            ),
+                        )
+                    })
+                    .collect();
                 seen.sort();
                 seen.dedup();
                 seen.into_iter().map(|(_, p)| p).collect()
@@ -551,7 +576,7 @@ fn threads_read_a_chunk_of_the_tables_at_once() {
         threads.into_iter().map(|t| t.join().expect("the thread reads")).collect()
     });
     assert!(seen.iter().all(|s| *s == seen[0]), "one value of each entry");
-    assert!(seen[0].iter().any(|&p| p != 0), "entries read");
+    assert!(seen[0].iter().any(|&(_, p)| p != 0), "entries read");
 }
 
 /// A write of a def of std in a table of a continued analysis is an
@@ -566,6 +591,9 @@ fn a_write_of_a_def_of_std_in_a_continued_analysis_is_an_internal_error() {
     // The first def of std, its last, and then the first of the package.
     let n = base.lock().expect("the base").analysis.as_ref().expect("a base").defs.len() as u32;
     for d in [DefId(0), DefId(n - 1)] {
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.defs[d.0 as usize].name.clear()))
+            .expect_err("a write of a shared definition");
+        assert!(payload.downcast::<InternalBug>().is_ok(), "{d:?}");
         let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.names.remove(&d)))
             .expect_err("an internal error");
         assert!(payload.downcast::<InternalBug>().is_ok(), "{d:?}");
@@ -651,7 +679,7 @@ fn std_flow_plans_survive_continuation_and_read_back() {
     // mid and leaf at block and init, and h with the constant argument.
     let existing = self::base().1.lock().unwrap().analysis.as_ref().unwrap().flows.instance_count();
     assert_eq!(groups, existing + 5);
-    let names: Vec<_> = before.defs.iter().map(|d| d.name.clone()).collect();
+    let names: Vec<_> = before.defs.read_all().map(|d| d.name.clone()).collect();
     let original = canonical(&before.plans_text(n, groups));
     let bytes = base.encode_with(&table).unwrap().leak();
     let base = Mutex::new(base);
@@ -664,6 +692,14 @@ fn std_flow_plans_survive_continuation_and_read_back() {
         let mut a = analyze_on(&pkg(&dep, src), &decoded);
         assert!(a.continues() && a.diagnostics.is_empty());
         assert_eq!(decoded.lock().unwrap().tables_read_back(), expected);
+        let mut flows = decoded.lock().unwrap().flow_defs_read_back();
+        flows.sort();
+        let used = match src {
+            REUSE => vec!["h", "leaf", "mid"],
+            NEW_GROUP => vec!["gain"],
+            _ => vec![],
+        };
+        assert_eq!(flows, used);
         assert_eq!(dep.modules.iter().filter(|m| m.parsed.read_back()).map(Module::path).collect::<Vec<_>>(), asts);
         if src == REUSE {
             let f = a.plan(crate::FlowId::decl(crate::tests::own_def(&a, "f"))).unwrap();
@@ -698,8 +734,8 @@ fn std_flow_plans_survive_continuation_and_read_back() {
             assert_eq!(a.continues(), code != Some(Code::E0307));
             assert_eq!(a.diagnostics, fresh.diagnostics, "{src}");
             assert_eq!(a.path_diagnostics, fresh.path_diagnostics);
-            assert!(a.defs.iter().map(|d| &d.name).eq(fresh.defs.iter().map(|d| &d.name)), "{src}");
-            assert!(a.defs[..n].iter().map(|d| &d.name).eq(&names));
+            assert!(a.defs.read_all().map(|d| &d.name).eq(fresh.defs.read_all().map(|d| &d.name)), "{src}");
+            assert!(a.defs.read_all().take(n).map(|d| &d.name).eq(&names));
             assert_eq!(a.exports, fresh.exports);
             let now = all(&a);
             assert!(expected == now, "{src}: {}", parting(&expected, &now));

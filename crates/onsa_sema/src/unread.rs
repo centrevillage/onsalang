@@ -48,7 +48,7 @@ impl Analysis {
         let held = self.reached(false);
         let rt_held = self.rt_held(pkg);
         let mut out = Vec::new();
-        for (i, def) in self.defs.iter().enumerate().filter(|(_, d)| files.contains(&d.span.file)) {
+        for (i, def) in self.defs.read_all().enumerate().filter(|(_, d)| files.contains(&d.span.file)) {
             let id = DefId(i as u32);
             if held.defs.contains(&id) || rt_held.contains(&id) {
                 out.push(def.span);
@@ -261,7 +261,8 @@ impl Analysis {
                 callers.entry(callee).or_default().push(id);
             }
         }
-        let mut todo: Vec<DefId> = (0..self.defs.len() as u32).map(DefId).filter(|&id| self.rt_unread(id)).collect();
+        let mut todo: Vec<DefId> =
+            self.defs.read_all().enumerate().map(|(i, _)| DefId(i as u32)).filter(|&id| self.rt_unread(id)).collect();
         let mut held: HashSet<DefId> = todo.iter().copied().collect();
         while let Some(d) = todo.pop() {
             for &c in callers.get(&d).into_iter().flatten() {

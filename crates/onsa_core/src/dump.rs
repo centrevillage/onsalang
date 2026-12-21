@@ -46,7 +46,7 @@ pub fn type_name(m: &Module, ty: CTy) -> String {
 }
 
 /// Use the declaration and its arguments for names inside a diagnostic.
-pub(crate) fn source_type_name(m: &Module, defs: &[onsa_sema::Def], ty: CTy) -> String {
+pub(crate) fn source_type_name(m: &Module, defs: &onsa_sema::Defs, ty: CTy) -> String {
     let mut d = Dumper::new(m);
     d.defs = Some(defs);
     d.ty(ty);
@@ -97,7 +97,7 @@ struct Dumper<'a> {
     m: &'a Module,
     out: String,
     indent: usize,
-    defs: Option<&'a [onsa_sema::Def]>,
+    defs: Option<&'a onsa_sema::Defs>,
     locals: &'a [Local],
     def: Option<&'a FnDef>,
     /// The names of more than one of `locals`, made once for the function (R-498).

@@ -20,7 +20,7 @@ fn ok_with_std(src: &str) -> Analysis {
 }
 
 fn def(a: &Analysis, name: &str) -> crate::DefId {
-    crate::DefId(a.defs.iter().rposition(|d| d.name == name).unwrap_or_else(|| panic!("no def {name}")) as u32)
+    crate::DefId(a.defs.read_all().rposition(|d| d.name == name).unwrap_or_else(|| panic!("no def {name}")) as u32)
 }
 
 #[test]

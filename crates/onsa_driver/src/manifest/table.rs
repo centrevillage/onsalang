@@ -361,7 +361,8 @@ mod tests {
         let mut sources = SourceMap::default();
         let std = crate::std_package(&mut sources);
         let analysis = onsa_sema::analyze(&onsa_sema::Package::new("user", Vec::new(), vec![std]));
-        let declared = analysis.defs.iter().filter(|d| analysis.modules.pkg_of(d.module) == 0 && d.declares_effect());
+        let declared =
+            analysis.defs.read_all().filter(|d| analysis.modules.pkg_of(d.module) == 0 && d.declares_effect());
         let mut names: Vec<&str> = Vec::new();
         for d in declared {
             assert_eq!(d.vis, Vis::Pub, "std's effect `{}`", d.name);
