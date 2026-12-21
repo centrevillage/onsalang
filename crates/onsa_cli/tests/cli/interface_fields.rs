@@ -44,6 +44,11 @@ pub flow echo(x: F32 at sample) -> F32 at sample {
   let v = vdelay~(x, 1.5, 8)
   a + v
 }
+pub flow taps(x: F32 at sample, d: F32 at block, t: F32 at init) -> F32 at sample {
+  @mem(bulk) let a = vdelay~(x, d at sample, 2)
+  let b = vdelay~(x, t, 1)
+  a + b
+}
 pub flow parts(x: F32 at sample, start: F32 at init, c: Bool at block) -> F32 at sample {
   let p = prev~(x, start)
   let q = delay~(x, 3, start)
@@ -203,6 +208,24 @@ fn u1_the_json_field_has_the_type_alone_and_the_place_apart() {
     let bulk = |n: &str| ["bulk_offset", "bulk_size", "bulk_align"].map(|k| field(&fs, n)[k].as_u64());
     assert_eq!((bulk("a"), bulk("b")), ([Some(0), Some(400), Some(4)], [Some(400), Some(400), Some(4)]));
     assert!(field(&fs, "z").get("bulk_offset").is_none() && field(&fs, "z").get("region").is_none(), "{fs:?}");
+}
+
+/// §11.3, §11.4, §11.6, §12.4: only the buffer moves to bulk. A constant (echo) has no k or f.
+#[test]
+fn vdelay_parts_follow_the_stage_of_d() {
+    let taps = "\
+_bulk: pointer  // implicit; offset 0, size 4
+a: vdelay[F32, 2][d: block]
+  a.buf: [F32; 3]  // bulk, offset 0, size 12
+  a.w: U32  // offset 4, size 4
+  a.k: U32  // offset 8, size 4
+  a.f: F32  // offset 12, size 4
+b: vdelay[F32, 1][d: init]
+  b.buf: [F32; 2]  // offset 16, size 8
+  b.w: U32  // offset 24, size 4
+  b.k: U32  // offset 28, size 4
+  b.f: F32  // offset 32, size 4";
+    want_block(text(1), "taps", taps, 36);
 }
 
 // ---- U2 ---------------------------------------------------------------------------------------
