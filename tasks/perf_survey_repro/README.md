@@ -8,7 +8,7 @@
 |---|---|---|
 | `ring` | R-636 | 状態の構造体を `var o = r` で写した後に元の `r` を読む fn（輪のバッファ） |
 | `down` | R-637 | `.down~(32)` の段が関数（`exp`・`sin`）を呼び、その外で一次の帰還が回る |
-| `vd` | R-638 | 遅延が block の値の `vdelay~` |
+| `vd` | R-638 | 遅延が param の値の `vdelay~` |
 | `hold` | R-639 | 整数のカウンタ `n + 1 >= len` |
 | `clip` | R-640 | `clamp` だけの輪 |
 | `pargate` | R-641 | 本体に `when~`・`reset_if~` の枝がある 8 声の `par~` の出力を `sum` する |
