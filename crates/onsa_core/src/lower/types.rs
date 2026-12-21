@@ -288,6 +288,9 @@ impl Lowerer<'_> {
         if measure != Measure::LEAF {
             self.type_measures.insert(id, measure);
         }
+        if let Some(kind) = a.modules.lang.event(d) {
+            self.m.std_events.insert(id, kind);
+        }
         self.type_ids.insert((d, gargs.clone()), id);
         self.type_defs.insert(id, (d, gargs.clone()));
         let Some(parts) = parts else { return Ok(id) };
@@ -353,7 +356,8 @@ impl Lowerer<'_> {
                     TypeDefKind::Struct { fields: fs.iter().map(|f| f.name.clone()).zip(done).collect() }
                 }
                 Fields::Opaque if s.flow_ty == Some(FlowTy::Event) => {
-                    TypeDefKind::Event { inputs: event_inputs(a, fill.d).map(|i| i.name.clone()).zip(done).collect() }
+                    let stored = done.map(|ty| self.m.event_storage(ty));
+                    TypeDefKind::Event { inputs: event_inputs(a, fill.d).map(|i| i.name.clone()).zip(stored).collect() }
                 }
                 Fields::Opaque => TypeDefKind::Opaque,
             },

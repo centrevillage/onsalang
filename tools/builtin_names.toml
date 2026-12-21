@@ -99,7 +99,9 @@
 "Alloc" = 1
 "AnyOrdinal" = 1
 "Err" = 1
+"Event" = 1
 "FixedStr" = 1
+"Message" = 1
 "None" = 1
 "Ok" = 1
 "Option" = 1
@@ -108,8 +110,10 @@
 "Some" = 1
 "bytes" = 1
 "len" = 1
+"midi" = 1
 "random" = 1
 "text" = 1
+"transport" = 1
 
 [allow."crates/onsa_sema/src/lib.rs"]
 "std" = 1
@@ -270,6 +274,9 @@
 [same_spelling."crates/onsa_core/src/verify/types.rs"]
 "block" = { count = 1, note = "検証器のメッセージの文脈の名前（クロックの block と同じ綴り）" }
 
+[same_spelling."crates/onsa_driver/src/build.rs"]
+"cc" = { count = 1, note = "C コンパイラのコマンド名（std.midi.Message.cc と同じ綴り）" }
+
 [same_spelling."crates/onsa_driver/src/manifest/table.rs"]
 "export" = { count = 1, note = "マニフェストの表の名前 [export]（§15.3。属性 @export とは別）" }
 "fp" = { count = 1, note = "マニフェストのターゲットのキー fp（§15.3。属性 @fp とは別）" }
@@ -342,6 +349,9 @@
 "input" = { count = 3, note = "[[test.host]] の欄の名前（K-14、W1-11）と、place の中のキー（W2-08）" }
 "output" = { count = 3, note = "[[test.host]] の欄の名前（K-14、W1-11）と、place の中のキー（W2-08）と、出力を指すメッセージの語" }
 "params" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
+
+[same_spelling."crates/onsa_tests/src/inventory.rs"]
+"note" = { count = 1, note = "診断の注の規則の JSON キー（std.midi.note と同じ綴り）" }
 
 [same_spelling."crates/onsa_tests/src/run/all.rs"]
 "line" = { count = 1, note = "onsa_cases --run の JSON のマーカの欄の鍵（行番号）" }

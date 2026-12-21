@@ -5,7 +5,16 @@ use std::process::Command;
 
 use crate::package_header_files::{SRC_TARGET, built, manifest, package};
 
-const SOURCE: &str = r##"@export
+const SOURCE: &str = r##"use std.midi
+use std.transport
+
+@export
+pub flow notes(m: midi.Message at event, t: transport.Event at event) -> midi.Message at event { Some(m) }
+
+@export
+pub flow clocked(t: transport.Event at event) -> transport.Event at event { Some(t) }
+
+@export
 pub flow tone(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
@@ -54,6 +63,19 @@ static int bad = 0;
 #define NEED(c) do { if (!(c)) { printf("%d: %s\n", __LINE__, #c); bad++; } } while (0)
 
 int main(void) {
+  vh_notes_event n;
+  vh_notes_out_event msg;
+  vh_clocked_out_event tr;
+  onsa_transport_kind start = ONSA_TRANSPORT_START;
+  uint32_t *word = &n.v.m;
+  *word = 0x903c40;
+  msg.value = n.v.m;
+  n.v.t = start;
+  tr.value = n.v.t;
+  NEED(msg.value == 0x903c40 && tr.value == 1 && ONSA_TRANSPORT_STOP == 0 && ONSA_TRANSPORT_CONTINUE == 2);
+  NEED(ONSA_EVENT_MIDI_MESSAGE == 11 && ONSA_EVENT_TRANSPORT_EVENT == 12);
+  NEED(vh_notes_event_in_info[0].kind == ONSA_EVENT_MIDI_MESSAGE && VH_NOTES_EVENT_OUT_KIND == ONSA_EVENT_MIDI_MESSAGE);
+  NEED(vh_notes_event_in_info[1].kind == ONSA_EVENT_TRANSPORT_EVENT && VH_CLOCKED_EVENT_OUT_KIND == ONSA_EVENT_TRANSPORT_EVENT);
   vh_tone_event e;
   vh_byte_event b;
   vh_gate_event g;

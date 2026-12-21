@@ -3,13 +3,30 @@
 use super::{SelectedFlow, random_seed};
 use crate::backends::wire;
 use onsa_core::{
-    CTy, FloatKind, FlowMeta, Lit, ParamInfo, ParamKey, ParamNumber, TyKind, Types,
+    CTy, FloatKind, FlowMeta, Lit, ParamInfo, ParamKey, ParamNumber, StdEvent, TyKind, Types,
     params::{self, BlockMeta},
 };
 use onsa_interp::{ArrayData, Interp, SpanRef, Value, random::Rng, slot};
 
 pub(super) const FRAMES: u32 = 131;
 pub(super) const SPLIT: u32 = FRAMES / 2;
+
+/// §18.2, S-573: the events of an input of a type of std: at the head (0), the middle (1) or the last frame (2), the
+/// word of §11.11 and the expression of it that a failure shows.
+// SPEC-GAP(S-1460): §18.2 has a fixed sequence for each type and does not give it.
+pub(super) fn std_events(kind: StdEvent) -> &'static [(usize, u32, &'static str)] {
+    match kind {
+        StdEvent::MidiMessage => &[
+            (0, 0x90_3C64, "midi.Message.note_on(0, 60, 100)"),
+            (1, 0xB0_017F, "midi.Message.cc(0, 1, 127)"),
+            (1, 0xE0_7F7F, "midi.Message.bend(0, 8191)"),
+            (2, 0x80_3C40, "midi.Message.note_off(0, 60, 64)"),
+        ],
+        StdEvent::TransportEvent => {
+            &[(0, 1, "transport.Event.START"), (1, 0, "transport.Event.STOP"), (2, 2, "transport.Event.CONTINUE")]
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Point {
@@ -178,25 +195,31 @@ fn events(interp: &Interp, flow: &FlowMeta, reversed: bool) -> Option<Value> {
     if constructors.is_empty() {
         return None;
     }
+    let mut inputs: Vec<_> = onsa_core::export::event_inputs(interp.m, &flow.fns).iter().enumerate().collect();
+    if reversed {
+        inputs.reverse();
+    }
     let mut events = Vec::new();
-    for pos in [0, SPLIT, FRAMES - 1] {
+    for (at, pos) in [0, SPLIT, FRAMES - 1].into_iter().enumerate() {
         let on = pos == SPLIT;
-        let start = events.len();
-        for (i, &id) in constructors.iter().enumerate() {
-            let ty = interp.m.fn_(id).params[1].ty;
-            let lit = match interp.m.tys.kind(ty) {
-                TyKind::Int(_) => Lit::Int(i128::from(on)),
-                TyKind::Float(FloatKind::F32) => Lit::F32(f32::from(on)),
-                TyKind::Float(FloatKind::F64) => Lit::F64(f64::from(on)),
-                TyKind::Bool => Lit::Bool(on),
-                TyKind::Unit => Lit::Unit,
+        for &(i, &(_, ty)) in &inputs {
+            // The constructor takes the declared type, `ty` is what the event stores.
+            let declared = interp.m.fn_(constructors[i]).params[1].ty;
+            let lits = match (interp.m.std_event(declared), interp.m.tys.kind(ty)) {
+                (Some(kind), _) => {
+                    std_events(kind).iter().filter(|r| r.0 == at).map(|r| Lit::Int(r.1.into())).collect()
+                }
+                (None, TyKind::Int(_)) => vec![Lit::Int(i128::from(on))],
+                (None, TyKind::Float(FloatKind::F32)) => vec![Lit::F32(f32::from(on))],
+                (None, TyKind::Float(FloatKind::F64)) => vec![Lit::F64(f64::from(on))],
+                (None, TyKind::Bool) => vec![Lit::Bool(on)],
+                (None, TyKind::Unit) => vec![Lit::Unit],
                 _ => unreachable!(),
             };
-            let value = Box::new(interp.literal(&lit, ty, flow.name_span));
-            events.push(Value::Event { pos, input: i as u32, value });
-        }
-        if reversed {
-            events[start..].reverse();
+            events.extend(lits.iter().map(|lit| {
+                let value = Box::new(interp.literal(lit, ty, flow.name_span));
+                Value::Event { pos, input: i as u32, value }
+            }));
         }
     }
     Some(span(ArrayData::Any(events)))

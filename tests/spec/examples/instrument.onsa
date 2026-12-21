@@ -1,0 +1,62 @@
+// onsa.toml
+// [package]
+// name = "instrument"
+// edition = "2026"
+//
+// [export]
+// prefix = "inst_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§17.6", "§11.11", "§14.2"]
+// mode = "test"
+
+use std.midi
+use std.transport
+use std.math.{exp2, floor}
+
+flow voice(key: U8 at sample) -> F32 at sample {
+  let hz = 440.0 * exp2(((key as F32) - 69.0) / 12.0)
+  let p = prev~(^phase) + hz / sample_rate()
+  let phase = p - floor(p)
+  2.0 * phase - 1.0
+}
+
+flow count() -> U32 at sample {
+  let n = prev~(^n) +% 1
+  n
+}
+
+@export
+pub flow instrument(m: midi.Message at event, t: transport.Event at event) -> F32 at sample {
+  let last = prev~(^key)
+  let key = if midi.is_note_on(m) { midi.note(m) } else { last }
+  let held = prev~(^vel)
+  let off = midi.is_note_off(m) && midi.note(m) == last
+  let vel = if midi.is_note_on(m) { midi.velocity(m) } else if off { 0 } else { held }
+  let old = prev~(^volume, 127)
+  let volume = if midi.is_cc(m) && midi.cc_number(m) == 7 { midi.cc_value(m) } else { old }
+  let playing = transport.is_start(t) || transport.is_continue(t)
+  let n = count~().when~(playing).reset_if~(transport.is_start(t))
+  let gain = ((vel as F32) / 127.0) * ((volume as F32) / 127.0)
+  voice~(key) * gain * (if n % 24000 < 12000 { 1.0 } else { 0.5 })
+}
+
+test "one voice, volume and release" {
+  let events = [
+    instrument.Event.t(0, transport.Event.START),
+    instrument.Event.m(1, midi.Message.note_on(0, 69, 127)),
+    instrument.Event.m(2, midi.Message.cc(0, 7, 0)),
+    instrument.Event.m(3, midi.Message.cc(0, 7, 127)),
+    instrument.Event.m(4, midi.Message.note_on(0, 69, 0)),
+  ]
+  let o = instrument.render(events, 5, 48000.0)
+  assert o.out[0] == 0.0 && o.out[1] < 0.0 && o.out[2] == 0.0
+  assert o.out[3] < 0.0 && o.out[4] == 0.0
+}

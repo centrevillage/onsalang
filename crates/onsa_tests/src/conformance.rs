@@ -210,6 +210,8 @@ fn interp_run(
             let mut values = Vec::new();
             for e in shape.events.iter().filter(|e| (start..start + block).contains(&e.pos)) {
                 let v = e.payload.as_ref().map_or(Value::Unit, |(_, v)| v.clone());
+                let ty = module.fn_(e.make).params[1].ty;
+                let v = if module.std_event(ty).is_some() { Value::Struct(vec![v]) } else { v };
                 let event = interp.call(e.make, vec![Value::U32(e.pos - start), v]);
                 values.push(event.map_err(|err| format!("Event.{}: {err:?}", e.input))?);
             }
@@ -249,6 +251,10 @@ fn interp_run(
                         if *pos >= block {
                             return Err(format!("interpreter event {j} pos {pos} outside block {b}"));
                         }
+                        let v = match v {
+                            Value::Struct(fields) if fields.len() == 1 => &fields[0],
+                            _ => v,
+                        };
                         output.events.push((start + pos, v.clone()));
                     }
                 }

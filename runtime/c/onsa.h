@@ -44,6 +44,9 @@ typedef enum onsa_event_kind {
   ONSA_EVENT_U8, ONSA_EVENT_U16, ONSA_EVENT_U32, ONSA_EVENT_BOOL,
   ONSA_EVENT_UNIT, ONSA_EVENT_MIDI_MESSAGE, ONSA_EVENT_TRANSPORT_EVENT
 } onsa_event_kind;
+typedef enum onsa_transport_kind {
+  ONSA_TRANSPORT_STOP = 0, ONSA_TRANSPORT_START = 1, ONSA_TRANSPORT_CONTINUE = 2
+} onsa_transport_kind;
 typedef enum onsa_host_kind {
   ONSA_HOST_TEMPO, ONSA_HOST_BEAT, ONSA_HOST_BAR_START, ONSA_HOST_SIG_NUM, ONSA_HOST_SIG_DEN
 } onsa_host_kind;

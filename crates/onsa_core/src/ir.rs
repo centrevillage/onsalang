@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use onsa_diag::Span;
 pub use onsa_sema::DefId;
+pub use onsa_sema::lang::StdEvent;
 pub use onsa_sema::ty::{FloatKind, IntKind};
 
 use crate::paths::Step;
@@ -636,6 +637,8 @@ pub struct Module {
     pub type_decls: HashMap<TypeId, DefId>,
     /// Instances of structs declared with `@repr(c)`.
     pub repr_c: HashSet<TypeId>,
+    /// §11.11: one-word event types, keyed by declaration instance.
+    pub std_events: HashMap<TypeId, StdEvent>,
     /// Arguments of named instances for diagnostics before mangling.
     pub type_args: HashMap<TypeId, Vec<crate::GenericArg>>,
     /// Root values from earlier rounds, indexed after monomorphization.
@@ -691,6 +694,16 @@ pub struct MoveSite {
 }
 
 impl Module {
+    pub fn std_event(&self, ty: CTy) -> Option<StdEvent> {
+        let TyKind::Struct(id) = self.tys.kind(ty) else { return None };
+        self.std_events.get(id).copied()
+    }
+
+    /// Stored in the generated Event union and the C output record (§14.2).
+    pub fn event_storage(&self, ty: CTy) -> CTy {
+        if self.std_event(ty).is_some() { Types::U32 } else { ty }
+    }
+
     /// For the Core a test makes by hand: a leaf of a value of `ty` of no
     /// effect, the same node of any type (of a value not Copy, a `Buf`, a
     /// base of a `Tag`), a read of a constant of `ty` it adds, whose

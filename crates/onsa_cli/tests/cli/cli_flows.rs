@@ -645,3 +645,38 @@ fn the_same_seed_gives_the_same_random_points() {
     let f = failure_fields(flow_rec(&doc, "m", "interior_only"));
     assert_eq!(str_of(f, "kind"), "assert", "S-1450 (3): {f}");
 }
+
+/// §18.2, S-573 (f2): the fixed events of an input of `midi.Message` have a note on, a note off, a control change and a pitch bend, and those of a
+/// `transport.Event` have Start, Stop and Continue. Each flow indexes out of range at one of them; `is_program` is of a kind that no event has.
+/// The call that a failure shows is an expression of the module, which fails again in a `test`.
+#[test]
+fn the_events_of_std_reach_each_kind() {
+    let kinds = ["is_note_on", "is_note_off", "is_cc", "is_bend", "is_program"];
+    let mut src = String::from("use std.midi\nuse std.transport\n");
+    let mut flow = |ty: &str, judge: &str| {
+        src += &format!(
+            "\n@export\npub flow {judge}(e: {ty} at event) -> U32 at sample {{\n  let one: [U32; 1] = [0]\n  \
+             let v = one[if {}.{judge}(e) {{ 1 }} else {{ 0 }}]\n  v at sample\n}}\n",
+            ty.split('.').next().unwrap()
+        );
+    };
+    kinds.iter().for_each(|k| flow("midi.Message", k));
+    ["is_start", "is_stop", "is_continue"].iter().for_each(|k| flow("transport.Event", k));
+    let d = pkg("flows_std_events", &[("m.onsa", &src)]);
+    let out = run(d.root(), &["test", "--flows", &d.arg()]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    let ok: Vec<_> = out.stdout.lines().filter(|l| l.starts_with("flow ") && l.ends_with(" ok")).collect();
+    assert_eq!(ok, ["flow m.is_program ok"], "{}", out.stdout);
+    assert!(out.stdout.contains("1 passed, 7 failed"), "{}", out.stdout);
+    assert!(out.stdout.contains("is_cc.Event.e(65, midi.Message.cc(0, 1, 127))"), "{}", out.stdout);
+    let calls: Vec<_> =
+        out.stdout.lines().filter_map(|l| Some(&l[l.find("is_").filter(|_| l.contains("input: "))?..])).collect();
+    assert_eq!(calls.len(), 7, "{}", out.stdout);
+    for (i, c) in calls.iter().enumerate() {
+        src += &format!("\ntest \"call {i}\" {{\n  let o = {c}\n  assert o.out.len() == 131\n}}\n");
+    }
+    let d = pkg("flows_std_events_again", &[("m.onsa", &src)]);
+    let again = run(d.root(), &["test", &d.arg()]);
+    assert!(again.stdout.contains("0 passed, 7 failed"), "{}{}", again.stdout, again.stderr);
+    assert_eq!(again.stdout.matches("index 1 out of range").count(), 7, "{}", again.stdout);
+}

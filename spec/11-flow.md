@@ -747,7 +747,7 @@ test "smooth does not add energy to an impulse" {
   flow の中と、Onsa のコードから呼ぶ生成する API（`process`・`render`）では、利用者の型も含めて自由である。
   `std.midi` の `midi.Message` は、MIDI 1.0 の短いメッセージを `U32` に詰めた中身を見せない型である（bit 16〜23 がステータス、8〜15 がデータ 1、0〜7 がデータ 2、24〜31 は 0。UMP の MIDI 1.0 の語の下位 24 ビット、Cmajor の `std::midi::Message` と同じ並び）。C では `uint32_t`。
   判定と取り出しと作る関数を std に置く。SysEx は持たず、MIDI 2.0 は後で別の型として足す。
-  `std.transport` の `transport.Event` は、Start / Stop / Continue の中身を見せない型で、C では種類の番号の `uint32_t`。作る側は関連定数 `transport.Event.START`・`STOP`・`CONTINUE`（`continue` は予約語なので関数にしない）、判定は `transport.is_start` など。
+  `std.transport` の `transport.Event` は、Start / Stop / Continue の中身を見せない型で、C では `onsa.h` の `onsa_transport_kind` の番号を入れた `uint32_t`。作る側は関連定数 `transport.Event.START`・`STOP`・`CONTINUE`（`continue` は予約語なので関数にしない）、判定は `transport.is_start` など。
   テンポと位置は `block` の入力で渡す（export では `@host`、§11.7）。
   `Default` は、`midi.Message` が 0 の語、`transport.Event` が Stop。値の正しさ（未知の種類、上位のビット）は検査せず、std の判定の関数が偽を返す。
   イベントのあった位置で真の脈は `std.dsp` の `trig` で作る。

@@ -195,7 +195,7 @@ impl Shape {
         let event_out = if let Some(o) = meta.fns.c_output {
             u32::try_from(u64::from(o.per_frame) * u64::from(FRAMES) + events.len() as u64)
                 .map_err(|_| "event capacity exceeds U32")?;
-            Some((event_type(o.value)?, o.per_frame))
+            Some((event_type(m.event_storage(o.value))?, o.per_frame))
         } else {
             None
         };

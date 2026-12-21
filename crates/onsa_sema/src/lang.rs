@@ -32,6 +32,16 @@ const ANY_ORDINAL: &str = "AnyOrdinal";
 /// length used.
 const FIXED_STR: (&str, &str, [&str; 2]) = ("text", "FixedStr", ["bytes", "len"]);
 
+/// The opaque one-word event values of §11.11.
+#[derive(Debug, Clone, Copy)]
+pub enum StdEvent {
+    MidiMessage,
+    TransportEvent,
+}
+
+const EVENTS: [(&str, &str, StdEvent); 2] =
+    [("midi", "Message", StdEvent::MidiMessage), ("transport", "Event", StdEvent::TransportEvent)];
+
 /// Of `std`: the module and the effect a `test` is given with `Alloc` (§8.5),
 /// which no row of a program can have in this version (S-97, D-08).
 const RANDOM: (&str, &str) = ("random", "Random");
@@ -52,7 +62,7 @@ pub struct LangFixedStr {
     pub len: u32,
 }
 
-/// The rows of [`ENUMS`], [`ALLOC`], [`FIXED_STR`] and [`RANDOM`]: none with no
+/// The rows of [`ENUMS`], [`ALLOC`], [`FIXED_STR`], [`EVENTS`] and [`RANDOM`]: none with no
 /// `std.core` (unit tests of a package with no std). Of std alone, which
 /// [`crate::analyze_on`] does not read again.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -60,6 +70,7 @@ pub struct LangItems {
     enums: [Option<LangEnum>; ENUMS.len()],
     any_ordinal: Option<DefId>,
     fixed_str: Option<LangFixedStr>,
+    events: [Option<DefId>; EVENTS.len()],
     random: Option<DefId>,
     alloc: Option<DefId>,
 }
@@ -88,6 +99,10 @@ impl LangItems {
     /// [`FIXED_STR`], if `d` is it.
     pub fn fixed_str(&self, d: DefId) -> Option<LangFixedStr> {
         self.fixed_str.filter(|l| l.def == d)
+    }
+
+    pub fn event(&self, d: DefId) -> Option<StdEvent> {
+        self.events.iter().position(|&id| id == Some(d)).map(|i| EVENTS[i].2)
     }
 
     /// [`RANDOM`].
@@ -140,6 +155,7 @@ pub(crate) fn declared(s: &mut Sema<'_>) {
     let names = s.field_names(def);
     let (bytes, len) = (position(&names, ty, bytes), position(&names, ty, len));
     s.a.modules.lang.fixed_str = Some(LangFixedStr { def, bytes, len });
+    s.a.modules.lang.events = EVENTS.map(|(module, ty, _)| Some(item_of_std(s, module, ty)));
     s.a.modules.lang.random = Some(item_of_std(s, RANDOM.0, RANDOM.1));
 }
 

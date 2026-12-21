@@ -1,0 +1,178 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.11", "§11.10", "§6.3", "§14.2"]
+
+// M5-04 U1/t, S-1432 (3), S-1457, S-1458 (the doc comments of `std.transport` in the appendix of the draft S-1432.draft.md; spec §11.11: "作る側は関連定数 transport.Event.START・STOP・CONTINUE ...,
+// 判定は transport.is_start など", "Default は ... transport.Event が Stop"; "While playing: transport.is_start(t) || transport.is_continue(t)"; "Two events are equal when their numbers are" is S-1458).
+// The numbers of the kinds (Stop 0, Start 1, Continue 2) and the unknown numbers are checked through the C boundary in tests/host/std_midi_raw_c.onsa.
+use std.transport
+
+const ALL: [transport.Event; 3] = [transport.Event.START, transport.Event.STOP, transport.Event.CONTINUE]
+
+fn same[T: PartialEq](a: T, b: T) -> Bool { a == b }
+fn same_eq[T: PartialEq + Eq](a: T) -> Bool { a == a }
+
+// the three judgments in the order: start, stop, continue
+fn kinds(t: transport.Event) -> [Bool; 3] {
+  [transport.is_start(t), transport.is_stop(t), transport.is_continue(t)]
+}
+
+test "each constant is its own kind and no other" {
+  assert kinds(transport.Event.START) == [true, false, false]
+  assert kinds(transport.Event.STOP) == [false, true, false]
+  assert kinds(transport.Event.CONTINUE) == [false, false, true]
+}
+
+test "the default is Stop" {
+  let d = transport.Event.default()
+  assert kinds(d) == [false, true, false]
+  assert d == transport.Event.STOP
+  assert d != transport.Event.START
+  assert d != transport.Event.CONTINUE
+}
+
+test "== and != compare the kinds: three kinds, nine pairs" {
+  for i in 0 ..< 3 {
+    for j in 0 ..< 3 {
+      assert (ALL[i] == ALL[j]) == (i == j)
+      assert (ALL[i] != ALL[j]) == (i != j)
+    }
+  }
+}
+
+test "the type takes the bounds PartialEq and Eq of a generic function, an Option and an array" {
+  assert same(transport.Event.START, transport.Event.START)
+  assert !same(transport.Event.START, transport.Event.CONTINUE)
+  assert same_eq(transport.Event.STOP)
+  let s: Option[transport.Event] = Some(transport.Event.START)
+  assert s == Some(transport.Event.START)
+  assert s != Some(transport.Event.STOP)
+  assert s != None
+  assert ALL == [transport.Event.START, transport.Event.STOP, transport.Event.CONTINUE]
+  assert ALL != [transport.Event.STOP, transport.Event.START, transport.Event.CONTINUE]
+}
+
+// while playing: Start or Continue; before the first event the host counts as stopped (the default)
+flow playing(t: transport.Event at event) -> Bool at sample {
+  transport.is_start(t) || transport.is_continue(t)
+}
+
+flow stopped(t: transport.Event at event) -> Bool at sample { transport.is_stop(t) }
+flow stopped_at(t: transport.Event at event) -> Bool at sample { transport.is_stop(t at sample) }
+flow resting(t: transport.Event at event) -> Bool at sample { !(transport.is_start(t) || transport.is_continue(t)) }
+
+// §11.3 (S-1158): the judgment is a value of the event stage, so before the first event it is the default of Bool; the event read at `sample` is `Event.default()`, a Stop.
+test "before the first event is_stop and the ! of playing are false, and is_stop is true of the event read at sample" {
+  let a = stopped.render([stopped.Event.t(2, transport.Event.STOP)], 3, 48000.0)
+  let b = stopped_at.render([stopped_at.Event.t(2, transport.Event.STOP)], 3, 48000.0)
+  assert (a.out[0], a.out[1], a.out[2]) == (false, false, true)
+  let c = resting.render([resting.Event.t(2, transport.Event.STOP)], 3, 48000.0)
+  assert (b.out[0], b.out[1], b.out[2]) == (true, true, true)
+  assert (c.out[0], c.out[1], c.out[2]) == (false, false, true)
+}
+
+// counts the samples while playing, from 0 at each Start; the held value is kept while stopped (§11.10)
+flow cnt() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+flow song_time(t: transport.Event at event) -> F32 at sample {
+  cnt~().when~(transport.is_start(t) || transport.is_continue(t)).reset_if~(transport.is_start(t))
+}
+
+const START_AT_1: [song_time.Event; 3] = [
+  song_time.Event.t(1, transport.Event.START),
+  song_time.Event.t(3, transport.Event.STOP),
+  song_time.Event.t(5, transport.Event.CONTINUE),
+]
+
+// Stop at 3 is not playing; Start at 1 and Continue at 5 are: false false true true false false true true
+test "playing is true after a Start or a Continue and false after a Stop and before the first event" {
+  let evs: [playing.Event; 3] = [
+    playing.Event.t(2, transport.Event.START),
+    playing.Event.t(4, transport.Event.STOP),
+    playing.Event.t(6, transport.Event.CONTINUE),
+  ]
+  let o = playing.render(evs, 8, 48000.0)
+  let want: [Bool; 8] = [false, false, true, true, false, false, true, true]
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// By hand (§11.10, §11.5): position 0: no event, the host is stopped, the held value is 0. Position 1: Start resets the counter at the event and the sample steps once from the start: 1. 2: 2.
+// 3: Stop, stopped, the 2 is kept: 2. 4: 2. 5: Continue, runs on from the held value, no reset: 3. 6: 4.
+test "song time counts from a Start, stops at a Stop and goes on at a Continue" {
+  let o = song_time.render(START_AT_1, 7, 48000.0)
+  let want: [F32; 7] = [0.0, 1.0, 2.0, 2.0, 2.0, 3.0, 4.0]
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// a second Start counts from 0 again, as the first: Start at 1, Start at 4 (position 4: reset, then 1), Stop at 6
+test "a second Start restarts the count" {
+  let evs: [song_time.Event; 3] = [
+    song_time.Event.t(1, transport.Event.START),
+    song_time.Event.t(4, transport.Event.START),
+    song_time.Event.t(6, transport.Event.STOP),
+  ]
+  let o = song_time.render(evs, 8, 48000.0)
+  let want: [F32; 8] = [0.0, 1.0, 2.0, 3.0, 1.0, 2.0, 2.0, 2.0]
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// a Continue with no Start before it plays from the default state (0 held): Continue at 2 gives 1, 2, 3 at 2, 3, 4
+test "a Continue with no Start before it starts the count from the default" {
+  let o = song_time.render([song_time.Event.t(2, transport.Event.CONTINUE)], 5, 48000.0)
+  let want: [F32; 5] = [0.0, 0.0, 1.0, 2.0, 3.0]
+  for i in 0 ..< 5 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// the events of the transport at the output: `==` with a tuple of the position and the value
+flow echo(t: transport.Event at event) -> transport.Event at event {
+  Some(t)
+}
+
+flow swapped(t: transport.Event at event) -> transport.Event at event {
+  if transport.is_start(t) {
+    Some(transport.Event.STOP)
+  } else if transport.is_stop(t) {
+    Some(transport.Event.START)
+  } else {
+    None
+  }
+}
+
+test "an output of events of the transport compares with a position and a value" {
+  let evs: [echo.Event; 3] = [
+    echo.Event.t(1, transport.Event.START),
+    echo.Event.t(2, transport.Event.CONTINUE),
+    echo.Event.t(4, transport.Event.STOP),
+  ]
+  let o = echo.render(evs, 6, 48000.0)
+  assert o.out.len() == 3
+  assert o.out[0] == (1, transport.Event.START)
+  assert o.out[1] == (2, transport.Event.CONTINUE)
+  assert o.out[2] == (4, transport.Event.STOP)
+  assert o.out[0] != (1, transport.Event.STOP)
+  assert o.out[0] != (2, transport.Event.START)
+}
+
+test "a flow that changes the kind makes the other event and none for a Continue" {
+  let evs: [swapped.Event; 3] = [
+    swapped.Event.t(1, transport.Event.START),
+    swapped.Event.t(2, transport.Event.CONTINUE),
+    swapped.Event.t(4, transport.Event.STOP),
+  ]
+  let o = swapped.render(evs, 6, 48000.0)
+  assert o.out.len() == 2
+  assert o.out[0] == (1, transport.Event.STOP)
+  assert o.out[1] == (4, transport.Event.START)
+}

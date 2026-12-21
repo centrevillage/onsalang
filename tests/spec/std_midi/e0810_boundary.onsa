@@ -1,0 +1,35 @@
+// onsa.toml
+// [test]
+// spec = ["§11.6", "§11.11"]
+// fixes = 0
+
+// M5-04 U1, S-572 (§11.11: the event inputs and outputs of an `@export` flow are the scalars of `@param`, `()` and the event types of std; §11.6: an opaque struct of std is no list of channels): the two types cross as events only, and not inside another type.
+use std.midi
+use std.transport
+
+pub struct Tagged: Default { m: midi.Message, at_beat: Bool }
+
+@export
+pub flow in_array(m: [midi.Message; 2] at event) -> F32 at sample { 0.0 } //~ E0810
+
+@export
+pub flow in_option(m: Option[transport.Event] at event) -> F32 at sample { 0.0 } //~ E0810
+
+@export
+pub flow in_struct(m: Tagged at event) -> F32 at sample { 0.0 } //~ E0810
+
+@export
+pub flow in_sample(m: midi.Message at sample) -> F32 at sample { 0.0 } //~ E0810
+
+@export
+pub flow out_sample(x: U8 at sample) -> midi.Message at sample { midi.Message.cc(0, 1, 2) } //~ E0810
+
+@export
+pub flow out_sample_transport(x: U8 at sample) -> transport.Event at sample { transport.Event.STOP } //~ E0810
+
+@export
+pub flow ok(m: midi.Message at event, t: transport.Event at event) -> midi.Message at event { Some(m) }
+
+// not exported: free as an event
+
+pub flow free(m: [midi.Message; 2] at event, t: Tagged at event) -> Tagged at event { Some(t) }

@@ -277,7 +277,8 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
         .iter()
         .map(|(n, t)| Ok((n.clone(), event_type(*t)?)))
         .collect::<Result<_, String>>()?;
-    let event_out = meta.fns.c_output.map(|o| event_type(o.value).map(|s| (s, o.per_frame))).transpose()?;
+    let event_out =
+        meta.fns.c_output.map(|o| event_type(m.event_storage(o.value)).map(|s| (s, o.per_frame))).transpose()?;
     let outputs = meta
         .outputs
         .iter()

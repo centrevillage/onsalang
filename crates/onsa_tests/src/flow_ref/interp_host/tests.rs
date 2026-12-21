@@ -308,6 +308,7 @@ fn small_module() -> Module {
         const_ids: Default::default(),
         type_decls: Default::default(),
         repr_c: Default::default(),
+        std_events: Default::default(),
         type_args: Default::default(),
         written: Default::default(),
         field_spans: Default::default(),

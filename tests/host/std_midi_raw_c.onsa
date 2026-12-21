@@ -1,0 +1,161 @@
+// onsa.toml
+// [package]
+// name = "std_midi_raw_c"
+// edition = "2026"
+//
+// [export]
+// prefix = "smr_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.11", "§14.2", "§11.6"]
+//
+// # M5-04 U1/t, S-1432, S-1457, S-1458: the words of `midi.Message` and `transport.Event` through the C boundary (`uint32_t`, §11.11): the words that the Onsa code cannot make (bits 24 to 31, bit 7 of a data byte,
+// # the system messages, an unknown number of the transport) and the bits of the makers. The expected numbers are worked out by hand from the layout of §11.11 and the doc comments (not from an output).
+// # An event of a std type is given as its `uint32_t` number: `[position, "name of the input", number]`.
+// # Words of the layout of §11.11 (the status byte in bits 16 to 23, data 1 in 8 to 15, data 2 in 0 to 7, bits 24 to 31 0), one event at each position, read at the sample of its position. The mask is 1 note on, 2 note off, 4 control change,
+// # 8 pitch bend, 16 channel pressure, 32 polyphonic key pressure, 64 program change. By hand: the first nine words are well formed (a note on of velocity 0 is a note off, S-1432 (2)); from the word 0 on none is accepted:
+// # the word 0 (the default), a word with any of bits 24 to 31 set, a word with bit 7 of a data byte set (the doc of the review of S-1432), the system messages F8, FA, FC, F2, F0, and a status byte below 0x80. The last word shows the flow still judges.
+// [[test.host]]
+// name = "the judgments of raw words"
+// target = "host"
+// flow = "std_midi_raw_c.judge"
+// steps = [
+// { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+// { call = "process", params = {}, frames = 24, events = [[0, "m", 9452644], [1, "m", 9452544], [2, "m", 9387072], [3, "m", 11536192], [4, "m", 14680128], [5, "m", 13717504], [6, "m", 10632272], [7, "m", 13567232], [8, "m", 10435684], [9, "m", 0], [10, "m", 26229860], [11, "m", 4287642724], [12, "m", 9485412], [13, "m", 9452772], [14, "m", 11536320], [15, "m", 14712896], [16, "m", 16252928], [17, "m", 16384000], [18, "m", 16515072], [19, "m", 15863840], [20, "m", 15761023], [21, "m", 15460], [22, "m", 4209764], [23, "m", 9452644]], status = 0, output = [1, 2, 2, 4, 8, 16, 32, 64, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] },
+// ]
+// # channel * 1000000 + note * 1000 + velocity, read from the words: 0x903C64 -> 0, 60, 100; channel 15; a note off of channel 15 with data 2 = 64; the Clock 0xF8 has the low four bits of the status byte as its channel (8); a data byte with bit 7 set is cut
+// # to its low 7 bits (S-1432 (5): the readers cut the bits, a value read is in the range of the makers): 0xBC -> 0x3C = 60 and 0xE4 -> 0x64 = 100.
+// [[test.host]]
+// name = "the readers of raw words"
+// target = "host"
+// flow = "std_midi_raw_c.read_nv"
+// steps = [
+// { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+// { call = "process", params = {}, frames = 6, events = [[0, "m", 9452644], [1, "m", 10435684], [2, "m", 9387072], [3, "m", 16252928], [4, "m", 9485412], [5, "m", 9452772]], status = 0, output = [60100, 15060100, 15060064, 8000000, 60100, 60100] },
+// ]
+// # The bend is data 2 * 128 + data 1 - 8192 (MIDI 1.0: data 1 holds the low 7 bits, data 2 the high 7 bits; the centre 0x2000 = 8192 is 0), -8192 through 0 to 8191, whatever the channel: 0x000000 -8192; data 2 = 0x40 -> 0; 0x7F7F 8191; data 2 = 0x41 -> 128;
+// # data 1 = 1 -> -8191; data 2 = 1 -> -8064; data 1 = 0x55 -> 85 - 8192 = -8107; channel 3 -> 0.
+// [[test.host]]
+// name = "the pitch bend of raw words"
+// target = "host"
+// flow = "std_midi_raw_c.bend_of"
+// steps = [
+// { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+// { call = "process", params = {}, frames = 8, events = [[0, "m", 14680064], [1, "m", 14680128], [2, "m", 14712703], [3, "m", 14680129], [4, "m", 14680320], [5, "m", 14680065], [6, "m", 14701824], [7, "m", 14876736]], status = 0, output = [-8192, 0, 8191, 128, -8191, -8064, -8107, 0] },
+// ]
+// # A message made again from what the readers give is the same word for the seven kinds (the layout of §11.11), the bends of both ends of the range included (0xE50000, 0xE57F7F); the note on of velocity 0 (0x903C00) is a note off for
+// # the flow, so it comes out as the note off 0x803C00; the words that no judgment accepts (bit 24, bit 7 of data 1, the Clock, the word 0) pass as they are.
+// [[test.host]]
+// name = "the makers make the words"
+// target = "host"
+// flow = "std_midi_raw_c.remake"
+// steps = [
+// { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+// { call = "process", params = {}, frames = 15, events = [[0, "m", 9452644], [1, "m", 9452544], [2, "m", 9387072], [3, "m", 11536192], [4, "m", 14680128], [5, "m", 13717504], [6, "m", 10632272], [7, "m", 13567232], [8, "m", 10435684], [9, "m", 15007744], [10, "m", 15040383], [11, "m", 26229860], [12, "m", 9485412], [13, "m", 16252928], [14, "m", 0]], status = 0, events_out = [[0, 9452644], [1, 8403968], [2, 9387072], [3, 11536192], [4, 14680128], [5, 13717504], [6, 10632272], [7, 13567232], [8, 10435684], [9, 15007744], [10, 15040383], [11, 26229860], [12, 9485412], [13, 16252928], [14, 0]] },
+// ]
+// # bend(1, v) is the word 0xE1 data1 data2 with the value v + 8192 in 14 bits, low 7 bits in data 1 and high 7 in data 2: -8192 -> 0, -1 -> 0x1FFF = 0x7F, 0x3F; 0 -> 0x2000 = 0x00, 0x40; 1 -> 0x2001 = 0x01, 0x40; 8191 -> 0x7F, 0x7F.
+// [[test.host]]
+// name = "the bend maker puts the 14 bits in the two data bytes"
+// target = "host"
+// flow = "std_midi_raw_c.made_bend"
+// steps = [
+// { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+// { call = "process", params = {}, frames = 5, events = [[0, "v", -8192], [1, "v", -1], [2, "v", 0], [3, "v", 1], [4, "v", 8191]], status = 0, events_out = [[0, 14745600], [1, 14778175], [2, 14745664], [3, 14745920], [4, 14778239]] },
+// ]
+// # Stop 0, Start 1, Continue 2 (S-1457); the mask is 1 start, 2 stop, 4 continue. 1 -> 1; 2 -> 4; 0 -> 2 (the Stop of the default, a value filled with zeros); an unknown number makes every judgment false: 3, 4, 0xFFFFFFFF, 0x80000001, 256.
+// [[test.host]]
+// name = "the judgments of the transport kinds"
+// target = "host"
+// flow = "std_midi_raw_c.judge_t"
+// steps = [
+// { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+// { call = "process", params = {}, frames = 9, events = [[0, "t", 1], [1, "t", 2], [2, "t", 0], [3, "t", 3], [4, "t", 4], [5, "t", 4294967295], [6, "t", 2147483649], [7, "t", 256], [8, "t", 1]], status = 0, output = [1, 4, 2, 0, 0, 0, 0, 0, 1] },
+// ]
+// # START is 1, CONTINUE is 2, STOP is 0 (S-1457); the input 7 makes no event.
+// [[test.host]]
+// name = "the constants of the transport are the numbers of the kinds"
+// target = "host"
+// flow = "std_midi_raw_c.made_t"
+// steps = [
+// { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+// { call = "process", params = {}, frames = 4, events = [[0, "k", 1], [1, "k", 2], [2, "k", 0], [3, "k", 7]], status = 0, events_out = [[0, 1], [1, 2], [2, 0]] },
+// ]
+
+use std.midi
+use std.transport
+
+@export
+pub flow judge(m: midi.Message at event) -> U32 at sample {
+  let k_on: U32 = if midi.is_note_on(m) { 1 } else { 0 }
+  let k_off: U32 = if midi.is_note_off(m) { 2 } else { 0 }
+  let k_cc: U32 = if midi.is_cc(m) { 4 } else { 0 }
+  let k_bend: U32 = if midi.is_bend(m) { 8 } else { 0 }
+  let k_pr: U32 = if midi.is_pressure(m) { 16 } else { 0 }
+  let k_pp: U32 = if midi.is_poly_pressure(m) { 32 } else { 0 }
+  let k_pg: U32 = if midi.is_program(m) { 64 } else { 0 }
+  k_on + k_off + k_cc + k_bend + k_pr + k_pp + k_pg
+}
+
+@export
+pub flow read_nv(m: midi.Message at event) -> U32 at sample {
+  (midi.channel(m) as U32) * 1000000 + (midi.note(m) as U32) * 1000 + (midi.velocity(m) as U32)
+}
+
+@export
+pub flow bend_of(m: midi.Message at event) -> I32 at sample {
+  midi.bend(m) as I32
+}
+
+@export
+pub flow remake(m: midi.Message at event) -> midi.Message at event {
+  if midi.is_note_on(m) {
+    Some(midi.Message.note_on(midi.channel(m), midi.note(m), midi.velocity(m)))
+  } else if midi.is_note_off(m) {
+    Some(midi.Message.note_off(midi.channel(m), midi.note(m), midi.velocity(m)))
+  } else if midi.is_cc(m) {
+    Some(midi.Message.cc(midi.channel(m), midi.cc_number(m), midi.cc_value(m)))
+  } else if midi.is_bend(m) {
+    Some(midi.Message.bend(midi.channel(m), midi.bend(m)))
+  } else if midi.is_pressure(m) {
+    Some(midi.Message.pressure(midi.channel(m), midi.pressure(m)))
+  } else if midi.is_poly_pressure(m) {
+    Some(midi.Message.poly_pressure(midi.channel(m), midi.note(m), midi.pressure(m)))
+  } else if midi.is_program(m) {
+    Some(midi.Message.program(midi.channel(m), midi.program(m)))
+  } else {
+    Some(m)
+  }
+}
+
+@export
+pub flow made_bend(v: I16 at event) -> midi.Message at event {
+  Some(midi.Message.bend(1, v))
+}
+
+@export
+pub flow judge_t(t: transport.Event at event) -> U32 at sample {
+  let k_start: U32 = if transport.is_start(t) { 1 } else { 0 }
+  let k_stop: U32 = if transport.is_stop(t) { 2 } else { 0 }
+  let k_cont: U32 = if transport.is_continue(t) { 4 } else { 0 }
+  k_start + k_stop + k_cont
+}
+
+@export
+pub flow made_t(k: U32 at event) -> transport.Event at event {
+  if k == 1 {
+    Some(transport.Event.START)
+  } else if k == 2 {
+    Some(transport.Event.CONTINUE)
+  } else if k == 0 {
+    Some(transport.Event.STOP)
+  } else {
+    None
+  }
+}

@@ -1,0 +1,265 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.11", "§6.3", "§9.2"]
+
+// M5-04 U1/t, S-1432, S-1458 (the doc comments of `std.midi` in the appendix of the draft S-1432.draft.md, S-1449). Worked out by hand from those words and §11.11 (the word of a message:
+// the status byte in bits 16 to 23, data 1 in 8 to 15, data 2 in 0 to 7). Nothing here reads a bit: the makers, the judgments and the readers are checked against each other and against the numbers
+// of the doc ("`ch` is 0 to 15, `key` and `vel` are 0 to 127", "the pitch bend, from -8192 through 0 (no bend) to 8191", "a note on with a velocity above 0. A note on with velocity 0 is a note off").
+// The bits themselves are checked through the C boundary in tests/host/std_midi_raw_c.onsa, and the panics of the makers in panics.onsa.
+use std.array
+use std.midi
+
+// the seven judgments, in this order: note on, note off, control change, pitch bend, channel pressure, polyphonic key pressure, program change
+fn kinds(m: midi.Message) -> [Bool; 7] {
+  [
+    midi.is_note_on(m),
+    midi.is_note_off(m),
+    midi.is_cc(m),
+    midi.is_bend(m),
+    midi.is_pressure(m),
+    midi.is_poly_pressure(m),
+    midi.is_program(m),
+  ]
+}
+
+const NONE: [Bool; 7] = [false; 7]
+const NOTE_ON: [Bool; 7] = [true, false, false, false, false, false, false]
+const NOTE_OFF: [Bool; 7] = [false, true, false, false, false, false, false]
+const CC: [Bool; 7] = [false, false, true, false, false, false, false]
+const BEND: [Bool; 7] = [false, false, false, true, false, false, false]
+const PRESSURE: [Bool; 7] = [false, false, false, false, true, false, false]
+const POLY: [Bool; 7] = [false, false, false, false, false, true, false]
+const PROGRAM: [Bool; 7] = [false, false, false, false, false, false, true]
+
+// the edges of the ranges: channels 0 and 15, 7-bit values 0 and 127, bends from -8192 to 8191
+const CHS: [U8; 2] = [0, 15]
+const KEYS: [U8; 3] = [0, 60, 127]
+const VELS: [U8; 3] = [1, 64, 127]
+const ZEROS: [U8; 3] = [0, 64, 127]
+const BENDS: [I16; 7] = [-8192, -4097, -1, 0, 1, 4096, 8191]
+const SCALE: [U8; 4] = [60, 62, 64, 65]
+
+fn same[T: PartialEq](a: T, b: T) -> Bool { a == b }
+fn same_eq[T: PartialEq + Eq](a: T) -> Bool { a == a }
+
+test "a note on of every channel, key and velocity is a note on and reads back" {
+  for a in 0 ..< 2 {
+    for b in 0 ..< 3 {
+      for c in 0 ..< 3 {
+        let m = midi.Message.note_on(CHS[a], KEYS[b], VELS[c])
+        assert kinds(m) == NOTE_ON
+        let ch: U8 = midi.channel(m)
+        let key: U8 = midi.note(m)
+        let vel: U8 = midi.velocity(m)
+        assert ch == CHS[a] && key == KEYS[b] && vel == VELS[c]
+      }
+    }
+  }
+}
+
+test "a note on of velocity 0 is a note off, and the maker does not refuse it" {
+  for a in 0 ..< 2 {
+    for b in 0 ..< 3 {
+      let m = midi.Message.note_on(CHS[a], KEYS[b], 0)
+      assert kinds(m) == NOTE_OFF
+      assert !midi.is_note_on(m)
+      assert midi.channel(m) == CHS[a] && midi.note(m) == KEYS[b] && midi.velocity(m) == 0
+    }
+  }
+}
+
+test "a note off of every channel, key and release velocity (also 0) is a note off and reads back" {
+  for a in 0 ..< 2 {
+    for b in 0 ..< 3 {
+      for c in 0 ..< 3 {
+        let m = midi.Message.note_off(CHS[a], KEYS[b], ZEROS[c])
+        assert kinds(m) == NOTE_OFF
+        assert midi.channel(m) == CHS[a] && midi.note(m) == KEYS[b] && midi.velocity(m) == ZEROS[c]
+      }
+    }
+  }
+}
+
+test "a control change of every channel, controller and value reads back" {
+  for a in 0 ..< 2 {
+    for b in 0 ..< 3 {
+      for c in 0 ..< 3 {
+        let m = midi.Message.cc(CHS[a], KEYS[b], ZEROS[c])
+        assert kinds(m) == CC
+        let num: U8 = midi.cc_number(m)
+        let val: U8 = midi.cc_value(m)
+        assert midi.channel(m) == CHS[a] && num == KEYS[b] && val == ZEROS[c]
+      }
+    }
+  }
+}
+
+test "a pitch bend of every channel and value from -8192 through 0 to 8191 reads back" {
+  for a in 0 ..< 2 {
+    for i in 0 ..< 7 {
+      let m = midi.Message.bend(CHS[a], BENDS[i])
+      assert kinds(m) == BEND
+      let b: I16 = midi.bend(m)
+      assert b == BENDS[i]
+      assert midi.channel(m) == CHS[a]
+    }
+  }
+}
+
+test "the bend as F32 of the doc: (bend as F32) / 8192.0 is -1.0, 0.0 and just under 1.0" {
+  let lo = midi.Message.bend(0, -8192)
+  let mid = midi.Message.bend(0, 0)
+  let hi = midi.Message.bend(0, 8191)
+  assert (midi.bend(lo) as F32) / 8192.0 == -1.0
+  assert (midi.bend(mid) as F32) / 8192.0 == 0.0
+  assert (midi.bend(hi) as F32) / 8192.0 == 0.9998779296875
+}
+
+test "a channel pressure of every channel and value reads back" {
+  for a in 0 ..< 2 {
+    for c in 0 ..< 3 {
+      let m = midi.Message.pressure(CHS[a], ZEROS[c])
+      assert kinds(m) == PRESSURE
+      assert midi.pressure(m) == ZEROS[c] && midi.channel(m) == CHS[a]
+    }
+  }
+}
+
+test "a polyphonic key pressure of every channel, key and value reads back" {
+  for a in 0 ..< 2 {
+    for b in 0 ..< 3 {
+      for c in 0 ..< 3 {
+        let m = midi.Message.poly_pressure(CHS[a], KEYS[b], ZEROS[c])
+        assert kinds(m) == POLY
+        assert midi.note(m) == KEYS[b] && midi.pressure(m) == ZEROS[c] && midi.channel(m) == CHS[a]
+      }
+    }
+  }
+}
+
+test "a program change of every channel and program reads back" {
+  for a in 0 ..< 2 {
+    for b in 0 ..< 3 {
+      let m = midi.Message.program(CHS[a], KEYS[b])
+      assert kinds(m) == PROGRAM
+      assert midi.program(m) == KEYS[b] && midi.channel(m) == CHS[a]
+    }
+  }
+}
+
+test "the default is the word 0: no judgment accepts it" {
+  let d = midi.Message.default()
+  assert kinds(d) == NONE
+  assert d == midi.Message.default()
+  // the word 0 is not any message the makers make (the lowest ones have a status byte of 0x80 or more)
+  assert d != midi.Message.note_off(0, 0, 0)
+  assert d != midi.Message.note_on(0, 0, 0)
+  assert d != midi.Message.cc(0, 0, 0)
+  assert d != midi.Message.program(0, 0)
+}
+
+test "two messages are equal when their words are: every field matters" {
+  let m = midi.Message.note_on(2, 60, 100)
+  assert m == midi.Message.note_on(2, 60, 100)
+  assert m != midi.Message.note_on(3, 60, 100)
+  assert m != midi.Message.note_on(2, 61, 100)
+  assert m != midi.Message.note_on(2, 60, 101)
+  assert m != midi.Message.note_off(2, 60, 100)
+  assert midi.Message.cc(0, 7, 100) == midi.Message.cc(0, 7, 100)
+  assert midi.Message.cc(0, 7, 100) != midi.Message.cc(0, 7, 99)
+  assert midi.Message.cc(0, 7, 100) != midi.Message.cc(0, 8, 100)
+  assert midi.Message.bend(0, 0) != midi.Message.bend(0, 1)
+  assert midi.Message.bend(0, -8192) != midi.Message.bend(0, 8191)
+  assert midi.Message.bend(5, 100) == midi.Message.bend(5, 100)
+}
+
+test "messages of different kinds are never equal, whatever their data bytes" {
+  // the same data bytes (60 and 100) in six kinds; the program change and the channel pressure have one data byte (60)
+  let ms = [
+    midi.Message.note_on(0, 60, 100),
+    midi.Message.note_off(0, 60, 100),
+    midi.Message.cc(0, 60, 100),
+    midi.Message.poly_pressure(0, 60, 100),
+    midi.Message.pressure(0, 60),
+    midi.Message.program(0, 60),
+  ]
+  for i in 0 ..< 6 {
+    for j in 0 ..< 6 {
+      assert (ms[i] == ms[j]) == (i == j)
+    }
+  }
+}
+
+test "a note on of velocity 0 and a note off of velocity 0 both are note offs, and they are not equal" {
+  let a = midi.Message.note_on(1, 60, 0)
+  let b = midi.Message.note_off(1, 60, 0)
+  assert midi.is_note_off(a) && midi.is_note_off(b)
+  assert a != b
+  assert !(a == b)
+  assert midi.channel(a) == midi.channel(b) && midi.note(a) == midi.note(b) && midi.velocity(a) == midi.velocity(b)
+}
+
+test "a message of a true judgment is equal to the one made again from what the readers give" {
+  let on = midi.Message.note_on(9, 61, 99)
+  assert midi.Message.note_on(midi.channel(on), midi.note(on), midi.velocity(on)) == on
+  let off = midi.Message.note_off(9, 61, 5)
+  assert midi.Message.note_off(midi.channel(off), midi.note(off), midi.velocity(off)) == off
+  let cc = midi.Message.cc(10, 74, 127)
+  assert midi.Message.cc(midi.channel(cc), midi.cc_number(cc), midi.cc_value(cc)) == cc
+  let bend = midi.Message.bend(3, -1234)
+  assert midi.Message.bend(midi.channel(bend), midi.bend(bend)) == bend
+  let pr = midi.Message.pressure(4, 77)
+  assert midi.Message.pressure(midi.channel(pr), midi.pressure(pr)) == pr
+  let pp = midi.Message.poly_pressure(5, 66, 88)
+  assert midi.Message.poly_pressure(midi.channel(pp), midi.note(pp), midi.pressure(pp)) == pp
+  let pg = midi.Message.program(6, 12)
+  assert midi.Message.program(midi.channel(pg), midi.program(pg)) == pg
+}
+
+test "== and != take the type to a generic function with the bounds PartialEq and Eq, an Option and an array" {
+  let a = midi.Message.note_on(0, 60, 100)
+  let b = midi.Message.note_on(0, 61, 100)
+  assert same(a, a)
+  assert !same(a, b)
+  assert same_eq(a)
+  assert same_eq(midi.Message.default())
+  let sa: Option[midi.Message] = Some(a)
+  let sb: Option[midi.Message] = Some(b)
+  let nothing: Option[midi.Message] = None
+  assert sa == Some(a)
+  assert sa != sb
+  assert sa != nothing
+  assert nothing == None
+  let xs: [midi.Message; 2] = [a, b]
+  assert xs == [a, b]
+  assert xs != [b, a]
+}
+
+test "a closure that makes messages with the channel it captured" {
+  let ch: U8 = 3
+  let ms: [midi.Message; 4] = array.from_fn(fn(i) { midi.Message.note_on(ch, SCALE[i], 90) })
+  for i in 0 ..< 4 {
+    assert midi.is_note_on(ms[i])
+    assert midi.channel(ms[i]) == 3 && midi.note(ms[i]) == SCALE[i] && midi.velocity(ms[i]) == 90
+    assert ms[i] == midi.Message.note_on(3, SCALE[i], 90)
+  }
+}
+
+// a function of the user with the message in an argument and a result, `rt`
+rt fn octave_up(m: midi.Message) -> midi.Message {
+  if midi.is_note_on(m) && midi.note(m) <= 115 {
+    midi.Message.note_on(midi.channel(m), midi.note(m) + 12, midi.velocity(m))
+  } else {
+    m
+  }
+}
+
+test "an rt function takes and returns messages" {
+  assert octave_up(midi.Message.note_on(1, 60, 100)) == midi.Message.note_on(1, 72, 100)
+  assert octave_up(midi.Message.note_on(1, 115, 100)) == midi.Message.note_on(1, 127, 100)
+  // a note on above 115 is not moved, and neither is any other kind
+  assert octave_up(midi.Message.note_on(1, 116, 100)) == midi.Message.note_on(1, 116, 100)
+  assert octave_up(midi.Message.note_off(1, 60, 0)) == midi.Message.note_off(1, 60, 0)
+  assert octave_up(midi.Message.note_on(1, 60, 0)) == midi.Message.note_on(1, 60, 0)
+}

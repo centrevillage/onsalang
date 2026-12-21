@@ -1,0 +1,122 @@
+//! MIDI 1.0 messages (spec §11.11): the type `Message`, the functions that
+//! judge and read a message, and the associated functions that make one.
+//! Write `midi.note(m)` after `use std.midi`: importing `note` by name keeps
+//! a local from being called `note` (§5.1). Name the input `m` to keep
+//! `midi` free for the module.
+//! Check the kind before reading. Readers mask their bits to the stated
+//! range even for a different kind, where the result has no meaning.
+
+/// A MIDI 1.0 message of up to three bytes packed into a `U32`: the status
+/// byte in bits 16 to 23, the first data byte in bits 8 to 15, the second in
+/// bits 0 to 7, and 0 in bits 24 to 31 (the low 24 bits of a MIDI 1.0 word
+/// of UMP). In C it is a `uint32_t` with these bits. `default()` is the
+/// word 0, which no judgment accepts. Two messages are equal when their
+/// words are: a note on of velocity 0 and a note off are not equal.
+/// A message from the host is not checked: a word with an unknown status or
+/// with any of bits 24 to 31 or bit 7 of either data byte set makes every
+/// judgment false.
+/// The channel voice messages have functions here. SysEx is not held, and
+/// the system messages (Clock and the like) have none in this version.
+pub struct Message: Default + PartialEq + Eq {
+  priv w: U32,
+}
+
+rt fn byte(w: U32, at_bit: U32, mask: U32) -> U8 { U8.narrow((w >> at_bit) & mask).unwrap() }
+
+rt fn make(status: U32, ch: U8, d1: U8, d2: U8) -> Message {
+  assert ch < 16
+  Message { w: ((status + (ch as U32)) << 16) | ((d1 as U32) << 8) | (d2 as U32) }
+}
+
+impl Message {
+  /// A note on. `ch` is 0 to 15, `key` and `vel` are 0 to 127, and any
+  /// other value panics. A `vel` of 0 makes a note off (`is_note_off`).
+  /// For a computed key, clamp with `min(key, 127)` (`use std.math.min`)
+  /// or skip the note with `if key <= 127 { … }`.
+  pub rt fn note_on(ch: U8, key: U8, vel: U8) -> Message {
+    assert key < 128
+    assert vel < 128
+    make(0x90, ch, key, vel)
+  }
+  /// A note off with the release velocity `vel`. Ranges as `note_on`.
+  pub rt fn note_off(ch: U8, key: U8, vel: U8) -> Message {
+    assert key < 128
+    assert vel < 128
+    make(0x80, ch, key, vel)
+  }
+  /// A control change: controller `num` set to `val`, both 0 to 127.
+  /// `ch` is 0 to 15. Any other value panics.
+  pub rt fn cc(ch: U8, num: U8, val: U8) -> Message {
+    assert num < 128
+    assert val < 128
+    make(0xB0, ch, num, val)
+  }
+  /// A pitch bend of `val`, from -8192 (down) through 0 (no bend) to 8191
+  /// (up). `ch` is 0 to 15. Any other value panics.
+  pub rt fn bend(ch: U8, val: I16) -> Message {
+    assert val >= -8192 && val < 8192
+    let u = U32.narrow((val as I32) + 8192).unwrap()
+    make(0xE0, ch, U8.narrow(u & 0x7F).unwrap(), U8.narrow(u >> 7).unwrap())
+  }
+  /// A channel pressure (aftertouch of the whole channel) of `val`, 0 to
+  /// 127. `ch` is 0 to 15. Any other value panics.
+  pub rt fn pressure(ch: U8, val: U8) -> Message {
+    assert val < 128
+    make(0xD0, ch, val, 0)
+  }
+  /// A polyphonic key pressure of `val` on `key`, both 0 to 127. `ch` is 0
+  /// to 15. Any other value panics.
+  pub rt fn poly_pressure(ch: U8, key: U8, val: U8) -> Message {
+    assert key < 128
+    assert val < 128
+    make(0xA0, ch, key, val)
+  }
+  /// A program change to `prog`, 0 to 127. `ch` is 0 to 15. Any other value
+  /// panics.
+  pub rt fn program(ch: U8, prog: U8) -> Message {
+    assert prog < 128
+    make(0xC0, ch, prog, 0)
+  }
+}
+
+// Keep the status nibble and the bits that must be zero (§11.11).
+// SPEC-GAP(S-1460): bits 0 to 6 of the second data byte that a program change and a channel pressure do not use may be set.
+rt fn status_bits(m: Message) -> U32 { m.w & 0xFFF08080 }
+
+/// A note on with a velocity above 0. A note on with velocity 0 is a note
+/// off, as in MIDI 1.0.
+pub rt fn is_note_on(m: Message) -> Bool { status_bits(m) == 0x900000 && (m.w & 0x7F) != 0 }
+/// A note off, or a note on with velocity 0.
+pub rt fn is_note_off(m: Message) -> Bool { status_bits(m) == 0x800000 || (status_bits(m) == 0x900000 && (m.w & 0x7F) == 0) }
+/// A control change.
+pub rt fn is_cc(m: Message) -> Bool { status_bits(m) == 0xB00000 }
+/// A pitch bend.
+pub rt fn is_bend(m: Message) -> Bool { status_bits(m) == 0xE00000 }
+/// A channel pressure.
+pub rt fn is_pressure(m: Message) -> Bool { status_bits(m) == 0xD00000 }
+/// A polyphonic key pressure.
+pub rt fn is_poly_pressure(m: Message) -> Bool { status_bits(m) == 0xA00000 }
+/// A program change.
+pub rt fn is_program(m: Message) -> Bool { status_bits(m) == 0xC00000 }
+
+/// The channel, 0 to 15 (the low four bits of the status byte).
+pub rt fn channel(m: Message) -> U8 { byte(m.w, 16, 0x0F) }
+/// The key of a note on, a note off or a polyphonic key pressure, 0 to 127.
+pub rt fn note(m: Message) -> U8 { byte(m.w, 8, 0x7F) }
+/// The velocity of a note on or a note off, 0 to 127.
+pub rt fn velocity(m: Message) -> U8 { byte(m.w, 0, 0x7F) }
+/// The controller number of a control change, 0 to 127.
+pub rt fn cc_number(m: Message) -> U8 { byte(m.w, 8, 0x7F) }
+/// The value of a control change, 0 to 127.
+pub rt fn cc_value(m: Message) -> U8 { byte(m.w, 0, 0x7F) }
+/// The pitch bend, from -8192 through 0 (no bend) to 8191. The first data
+/// byte holds the low 7 bits.
+/// `(midi.bend(m) as F32) / 8192.0` is from -1.0 to just under 1.0.
+pub rt fn bend(m: Message) -> I16 {
+  I16.narrow(I32.narrow(((m.w & 0x7F) << 7) | ((m.w >> 8) & 0x7F)).unwrap() - 8192).unwrap()
+}
+/// Pressure, 0 to 127. Reads the second data byte for polyphonic key
+/// pressure and the first for channel pressure. Check the kind first.
+pub rt fn pressure(m: Message) -> U8 { if is_poly_pressure(m) { byte(m.w, 0, 0x7F) } else { byte(m.w, 8, 0x7F) } }
+/// The program of a program change, 0 to 127.
+pub rt fn program(m: Message) -> U8 { byte(m.w, 8, 0x7F) }

@@ -150,11 +150,18 @@ fn the_event_type_is_listed_for_a_flow_with_an_event_input_only() {
 #[test]
 fn the_signatures_of_the_generated_functions_are_the_ones_of_the_spec() {
     let d = Dir::pkg("event_interface_signatures");
-    d.write("main.onsa", SOURCE);
+    let ports = "use std.midi\nuse std.transport\n@export\n\
+        pub flow thru(m: midi.Message at event, t: transport.Event at event) -> midi.Message at event { Some(m) }";
+    d.write("main.onsa", &format!("{SOURCE}\n{ports}"));
     let out = run(d.root(), &["interface"]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
     let lines: Vec<&str> = out.stdout.lines().map(str::trim).collect();
     let want = [
+        "m: std.midi.Message at event,  // event 0",
+        "t: std.transport.Event at event,  // event 1",
+        "pub rt fn thru.Event.m(pos: U32, v: std.midi.Message) -> thru.Event",
+        "pub rt fn thru.Event.t(pos: U32, v: std.transport.Event) -> thru.Event",
+        "pub rt fn thru.process(inout s: thru.State, events: Span[thru.Event], frames: U32, inout output: Span[(U32, std.midi.Message)]) -> U32",
         "pub rt fn fx.process(inout s: fx.State, events: Span[fx.Event], input: Span[F32], inout output: Span[F32])",
         "pub rt fn fx.process_inplace(inout s: fx.State, events: Span[fx.Event], inout output: Span[F32])",
         "pub fn fx.render(events: Span[fx.Event], input: Span[F32], sample_rate: F32) -> fx.Rendered uses {Alloc}",

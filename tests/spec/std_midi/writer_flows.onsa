@@ -1,0 +1,309 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.11", "§11.10", "§11.5", "§11.6", "§11.3"]
+
+// M5-04 U1/t, S-1432, S-1458, S-1434 (the forms a writer writes: `when~(midi.is_note_on(m))`, `trig~(midi.is_note_on(m))`, a gate of notes, a value moved by a control change, a message made in a flow and
+// compared as `assert o.out[0] == (position, midi.Message.note_on(...))`). Worked out by hand from the doc comments of `std.midi` / `std.dsp.trig` ("true on a sample when at least one event with the value true has
+// arrived since the previous sample", "`when~(e)` reads the last value of `e` and stays true until the next event") and §11.11 (the events of a position come before the sample of that position; before the first
+// event an event value reads as its default; a value made from the events is held to the next event, and is the default of its type before the first). Positions are never 0 for `trig` (S-1453 is open for it).
+use std.dsp.trig
+use std.midi
+use std.transport
+
+// the last note on: the note, as it was at the sample (0 before the first note on)
+flow last_note(m: midi.Message at event) -> U8 at sample {
+  let pn = prev~(^n)
+  let n = if midi.is_note_on(m) { midi.note(m) } else { pn }
+  n at sample
+}
+
+// the gate of a mono voice: on at a note on, off at the note off (or a note on of velocity 0) of the note that sounds; the notes that do not sound do not close it
+flow gate(m: midi.Message at event) -> Bool at sample {
+  let pn = prev~(^n)
+  let n = if midi.is_note_on(m) { midi.note(m) } else { pn }
+  let pg = prev~(^g)
+  let g = if midi.is_note_on(m) {
+    true
+  } else if midi.is_note_off(m) && midi.note(m) == pn {
+    false
+  } else {
+    pg
+  }
+  g at sample
+}
+
+// one pulse of one sample for each position with a note on
+flow hits(m: midi.Message at event) -> Bool at sample {
+  trig~(midi.is_note_on(m))
+}
+
+flow cnt() -> F32 at sample {
+  let k = prev~(^k) + 1.0
+  k
+}
+
+// counts the samples while the last event is a note on
+flow held_time(m: midi.Message at event) -> F32 at sample {
+  cnt~().when~(midi.is_note_on(m))
+}
+
+// the value of the controller 74, 0 before the first one; other controllers and other kinds do not move it
+flow cutoff(m: midi.Message at event) -> U8 at sample {
+  let pc = prev~(^c)
+  let c = if midi.is_cc(m) && midi.cc_number(m) == 74 { midi.cc_value(m) } else { pc }
+  c at sample
+}
+
+// the bend as the factor of the pitch of 2 semitones: the bend of 8192 is a whole 2 semitones
+flow bend_semitones(m: midi.Message at event) -> F32 at sample {
+  let pb = prev~(^b)
+  let b = if midi.is_bend(m) { (midi.bend(m) as F32) / 8192.0 * 2.0 } else { pb }
+  b at sample
+}
+
+// the gate of the channel ch: the channels are separate voices of `par~`
+flow channel_gate(m: midi.Message at event, ch: U32 at block) -> Bool at sample {
+  let mine = (midi.channel(m) as U32) == ch
+  let pg = prev~(^g)
+  let g = if mine && midi.is_note_on(m) {
+    true
+  } else if mine && midi.is_note_off(m) {
+    false
+  } else {
+    pg
+  }
+  g at sample
+}
+
+flow gates(m: midi.Message at event) -> [Bool; 3] at sample {
+  par~ i in 0 ..< 3 { channel_gate~(m, i) }
+}
+
+// the notes moved up an octave: the ones that would leave the range are dropped, a note on of velocity 0 goes on as a note off, the others pass
+flow up12(m: midi.Message at event) -> midi.Message at event {
+  if (midi.is_note_on(m) || midi.is_note_off(m)) && midi.note(m) > 115 {
+    None
+  } else if midi.is_note_on(m) {
+    Some(midi.Message.note_on(midi.channel(m), midi.note(m) + 12, midi.velocity(m)))
+  } else if midi.is_note_off(m) {
+    Some(midi.Message.note_off(midi.channel(m), midi.note(m) + 12, midi.velocity(m)))
+  } else {
+    Some(m)
+  }
+}
+
+// a flow called by a flow: the last note of the moved ones
+flow last_moved(m: midi.Message at event) -> U8 at sample {
+  let t = up12~(m)
+  last_note~(t)
+}
+
+// the notes of the key 60 start and stop the host; the key 62 continues
+flow keys_to_transport(m: midi.Message at event) -> transport.Event at event {
+  if midi.is_note_on(m) && midi.note(m) == 60 {
+    Some(transport.Event.START)
+  } else if midi.is_note_on(m) && midi.note(m) == 62 {
+    Some(transport.Event.CONTINUE)
+  } else if midi.is_note_off(m) && midi.note(m) == 60 {
+    Some(transport.Event.STOP)
+  } else {
+    None
+  }
+}
+
+// a transport event makes a note: Start the note 60 on, Stop the note off
+flow transport_to_notes(t: transport.Event at event) -> midi.Message at event {
+  if transport.is_start(t) {
+    Some(midi.Message.note_on(0, 60, 100))
+  } else if transport.is_stop(t) {
+    Some(midi.Message.note_off(0, 60, 0))
+  } else {
+    None
+  }
+}
+
+test "the last note on: 0 before the first, then each note on, and the others do not move it" {
+  let evs: [last_note.Event; 4] = [
+    last_note.Event.m(1, midi.Message.note_on(0, 60, 100)),
+    last_note.Event.m(3, midi.Message.note_on(0, 64, 100)),
+    last_note.Event.m(4, midi.Message.note_off(0, 64, 0)),
+    last_note.Event.m(5, midi.Message.cc(0, 1, 9)),
+  ]
+  let o = last_note.render(evs, 7, 48000.0)
+  let want: [U8; 7] = [0, 60, 60, 64, 64, 64, 64]
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// by hand: on 60 at 1 opens; on 64 at 3 changes the note and keeps it open; the note off of 60 at 4 is not the note that sounds (64); the note off of 64 at 5 closes
+test "the gate of a mono voice stays open for another note off and closes for its own" {
+  let evs: [gate.Event; 4] = [
+    gate.Event.m(1, midi.Message.note_on(0, 60, 100)),
+    gate.Event.m(3, midi.Message.note_on(0, 64, 100)),
+    gate.Event.m(4, midi.Message.note_off(0, 60, 0)),
+    gate.Event.m(5, midi.Message.note_off(0, 64, 0)),
+  ]
+  let o = gate.render(evs, 7, 48000.0)
+  let want: [Bool; 7] = [false, true, true, true, true, false, false]
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// a keyboard that sends the release as a note on of velocity 0: on 60 at 1, the same note with velocity 0 at 3 closes
+test "a note on of velocity 0 closes the gate like a note off" {
+  let evs: [gate.Event; 2] = [
+    gate.Event.m(1, midi.Message.note_on(2, 60, 100)),
+    gate.Event.m(3, midi.Message.note_on(2, 60, 0)),
+  ]
+  let o = gate.render(evs, 5, 48000.0)
+  let want: [Bool; 5] = [false, true, true, false, false]
+  for i in 0 ..< 5 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// pulses at 2 and 5 only: the control change at 3 and the note on of velocity 0 at 4 are no pulses; two note ons at 5 make one pulse
+test "trig of is_note_on makes a pulse of one sample for each position with a note on" {
+  let evs: [hits.Event; 5] = [
+    hits.Event.m(2, midi.Message.note_on(0, 60, 100)),
+    hits.Event.m(3, midi.Message.cc(0, 1, 1)),
+    hits.Event.m(4, midi.Message.note_on(0, 62, 0)),
+    hits.Event.m(5, midi.Message.note_on(0, 64, 5)),
+    hits.Event.m(5, midi.Message.note_on(0, 65, 5)),
+  ]
+  let o = hits.render(evs, 8, 48000.0)
+  let want: [Bool; 8] = [false, false, true, false, false, true, false, false]
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// the condition is true from a note on up to the next event of any kind: positions 1, 2 run; the control change at 3 stops (held 2); the note on at 5 runs again: 0, 1, 2, 2, 2, 3, 4
+test "when of is_note_on runs while the last event is a note on" {
+  let evs: [held_time.Event; 3] = [
+    held_time.Event.m(1, midi.Message.note_on(0, 60, 100)),
+    held_time.Event.m(3, midi.Message.cc(0, 1, 1)),
+    held_time.Event.m(5, midi.Message.note_on(0, 60, 100)),
+  ]
+  let o = held_time.render(evs, 7, 48000.0)
+  let want: [F32; 7] = [0.0, 1.0, 2.0, 2.0, 2.0, 3.0, 4.0]
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// the controller 74 only: 100 at 0, the controller 1 at 2 does not move it, 20 at 3, a note on at 4 does not move it
+test "a control change moves a value of the flow for its controller only" {
+  let evs: [cutoff.Event; 4] = [
+    cutoff.Event.m(0, midi.Message.cc(0, 74, 100)),
+    cutoff.Event.m(2, midi.Message.cc(0, 1, 5)),
+    cutoff.Event.m(3, midi.Message.cc(3, 74, 20)),
+    cutoff.Event.m(4, midi.Message.note_on(0, 74, 127)),
+  ]
+  let o = cutoff.render(evs, 6, 48000.0)
+  let want: [U8; 6] = [100, 100, 100, 20, 20, 20]
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// the bend of -8192 is -2.0 semitones, 0 none, 8191 just under 2: 8191 / 8192 * 2 = 1.999755859375 (exact in F32)
+test "a pitch bend moves the pitch by the doc's factor of 8192" {
+  let evs: [bend_semitones.Event; 3] = [
+    bend_semitones.Event.m(0, midi.Message.bend(0, -8192)),
+    bend_semitones.Event.m(2, midi.Message.bend(0, 0)),
+    bend_semitones.Event.m(4, midi.Message.bend(0, 8191)),
+  ]
+  let o = bend_semitones.render(evs, 6, 48000.0)
+  let want: [F32; 6] = [-2.0, -2.0, 0.0, 0.0, 1.999755859375, 1.999755859375]
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// par~ over the channels: channel 0 on at 1, off at 3; channel 2 on at 2, a note on of velocity 0 at 5; channel 1 on at 4. A message of one channel does not move the others
+// channel 0: F T T F F F F; channel 1: F F F F T T T; channel 2: F F T T T F F
+test "par~ over the channels: each channel is a voice with its own gate" {
+  let evs: [gates.Event; 5] = [
+    gates.Event.m(1, midi.Message.note_on(0, 60, 100)),
+    gates.Event.m(2, midi.Message.note_on(2, 64, 100)),
+    gates.Event.m(3, midi.Message.note_off(0, 60, 0)),
+    gates.Event.m(4, midi.Message.note_on(1, 67, 100)),
+    gates.Event.m(5, midi.Message.note_on(2, 64, 0)),
+  ]
+  let o = gates.render(evs, 7, 48000.0)
+  let want0: [Bool; 7] = [false, true, true, false, false, false, false]
+  let want1: [Bool; 7] = [false, false, false, false, true, true, true]
+  let want2: [Bool; 7] = [false, false, true, true, true, false, false]
+  for i in 0 ..< 7 {
+    assert o.out[0][i] == want0[i]
+    assert o.out[1][i] == want1[i]
+    assert o.out[2][i] == want2[i]
+  }
+}
+
+// by hand: 1: on(0,60,100) -> (1, on(0,72,100)); 2: key 120 is dropped; 3: the control change passes as it is; 4: off(0,60,64) -> off(0,72,64);
+// 5: on(2,60,0) is a note off (velocity 0) so it comes out as off(2,72,0), not as a note on of velocity 0; 6: key 116 is dropped (the edge: 115 passes, 116 does not)
+test "an output of messages: the transposed notes with their positions" {
+  let evs: [up12.Event; 7] = [
+    up12.Event.m(1, midi.Message.note_on(0, 60, 100)),
+    up12.Event.m(2, midi.Message.note_on(0, 120, 100)),
+    up12.Event.m(3, midi.Message.cc(0, 7, 3)),
+    up12.Event.m(4, midi.Message.note_off(0, 60, 64)),
+    up12.Event.m(5, midi.Message.note_on(2, 60, 0)),
+    up12.Event.m(6, midi.Message.note_on(0, 116, 100)),
+    up12.Event.m(7, midi.Message.note_on(0, 115, 100)),
+  ]
+  let o = up12.render(evs, 8, 48000.0)
+  assert o.out.len() == 5
+  assert o.out[0] == (1, midi.Message.note_on(0, 72, 100))
+  assert o.out[1] == (3, midi.Message.cc(0, 7, 3))
+  assert o.out[2] == (4, midi.Message.note_off(0, 72, 64))
+  assert o.out[3] == (5, midi.Message.note_off(2, 72, 0))
+  assert o.out[4] == (7, midi.Message.note_on(0, 127, 100))
+  assert o.out[3] != (5, midi.Message.note_on(2, 72, 0))
+}
+
+// the moved events go into a second flow: the last note of the moved ones: 0, 72 from 1, 82 from 3 (the note on of 70 moved), the control change at 4 and the dropped key 120 at 5 do not move it
+test "a flow that takes the message events of another flow" {
+  let evs: [last_moved.Event; 4] = [
+    last_moved.Event.m(1, midi.Message.note_on(0, 60, 100)),
+    last_moved.Event.m(3, midi.Message.note_on(0, 70, 100)),
+    last_moved.Event.m(4, midi.Message.cc(0, 7, 3)),
+    last_moved.Event.m(5, midi.Message.note_on(0, 120, 100)),
+  ]
+  let o = last_moved.render(evs, 7, 48000.0)
+  let want: [U8; 7] = [0, 72, 72, 82, 82, 82, 82]
+  for i in 0 ..< 7 {
+    assert o.out[i] == want[i]
+  }
+}
+
+// notes to transport events and back: the key 60 on at 1 is Start, the control change at 2 none, the key 62 on at 3 Continue, the key 60 off at 4 Stop, the key 60 on of velocity 0 at 5 Stop
+test "messages make events of the transport and the transport makes messages" {
+  let evs: [keys_to_transport.Event; 5] = [
+    keys_to_transport.Event.m(1, midi.Message.note_on(0, 60, 100)),
+    keys_to_transport.Event.m(2, midi.Message.cc(0, 7, 3)),
+    keys_to_transport.Event.m(3, midi.Message.note_on(0, 62, 100)),
+    keys_to_transport.Event.m(4, midi.Message.note_off(0, 60, 64)),
+    keys_to_transport.Event.m(5, midi.Message.note_on(0, 60, 0)),
+  ]
+  let o = keys_to_transport.render(evs, 6, 48000.0)
+  assert o.out.len() == 4
+  assert o.out[0] == (1, transport.Event.START)
+  assert o.out[1] == (3, transport.Event.CONTINUE)
+  assert o.out[2] == (4, transport.Event.STOP)
+  assert o.out[3] == (5, transport.Event.STOP)
+  let tevs: [transport_to_notes.Event; 3] = [
+    transport_to_notes.Event.t(1, transport.Event.START),
+    transport_to_notes.Event.t(2, transport.Event.CONTINUE),
+    transport_to_notes.Event.t(3, transport.Event.STOP),
+  ]
+  let p = transport_to_notes.render(tevs, 4, 48000.0)
+  assert p.out.len() == 2
+  assert p.out[0] == (1, midi.Message.note_on(0, 60, 100))
+  assert p.out[1] == (3, midi.Message.note_off(0, 60, 0))
+}

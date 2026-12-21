@@ -305,13 +305,14 @@ impl<'p> Sema<'p> {
             })
     }
 
-    /// §11.11, S-572: only the nine scalars of `@param` and unit cross
+    /// §11.11, S-572: only the nine scalars of `@param`, unit and std events cross
     /// the export boundary. The generated Onsa API has no such restriction.
     fn unfit_exported_event(&self, flow: DefId, ty: TyId) -> bool {
         self.a.def(flow).export.is_some()
             && !self.a.types.has_error(ty)
             && !matches!(self.a.types.get(ty), Ty::Unit)
             && param::param_kind(self.a.types.get(ty)).is_none()
+            && !matches!(self.a.types.get(ty), Ty::Named(d, _) if self.a.modules.lang.event(*d).is_some())
     }
 
     /// Whether `flow` has an event output of a type no event has: no signal's
@@ -394,7 +395,7 @@ impl<'p> Sema<'p> {
                 // S-1411: at the written type in the flow stage, like an init input.
                 let t = self.a.display_type(ty);
                 let msg = format!(
-                    "`{t}` cannot cross the boundary: an exported event has type `()` or a scalar allowed by `@param` (§11.11)"
+                    "`{t}` cannot cross the boundary: an exported event is `()`, a scalar allowed by `@param`, `std.midi.Message` or `std.transport.Event` (§11.11)"
                 );
                 self.report(id, Diagnostic::new(Stage::Flow, Code::E0810, span, msg));
                 return true;
@@ -439,14 +440,16 @@ impl<'p> Sema<'p> {
     /// are read with its type arguments applied (R-491).
     fn boundary_outputs(&mut self, ty: TyId, input: bool) -> Result<Vec<(String, TyId, Option<TyId>)>, Unfit> {
         let fields: Option<Vec<(String, TyId)>> = match self.a.types.get(ty).clone() {
+            // S-1111, S-572: private representations of std are not lists of channels.
+            Ty::Named(d, _) if self.a.modules.lang.fixed_str(d).is_some() || self.a.modules.lang.event(d).is_some() => {
+                return Err(Unfit::Form(false, None));
+            }
             Ty::Named(d, _)
                 if input
                     && matches!(self.a.def(d).kind, DefKind::Struct(StructDef { fields: Fields::Named(_), .. })) =>
             {
                 return Err(Unfit::Struct);
             }
-            // S-1111: the private representation of std's text is not a list of channels.
-            Ty::Named(d, _) if self.a.modules.lang.fixed_str(d).is_some() => return Err(Unfit::Form(false, None)),
             Ty::Named(d, args) => match &self.a.def(d).kind {
                 DefKind::Struct(StructDef { fields: Fields::Named(fs), .. }) if fs.is_empty() => {
                     return Err(Unfit::NoChannel(None));

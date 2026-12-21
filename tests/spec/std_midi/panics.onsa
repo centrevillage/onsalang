@@ -1,0 +1,139 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§9.2", "§11.11"]
+
+// M5-04 U1/t, S-1432 (6) (the doc comments of the makers: "`ch` is 0 to 15, `key` and `vel` are 0 to 127, and any other value panics", the bend "from -8192 ... to 8191", every maker says
+// "Any other value panics"), §9.2 (a panic fails the test and also happens in `rt` and in the stage of an event). Each argument has its first value outside the range, and the bend has the ends of the
+// I16 too. The values inside the ranges (15, 127, -8192, 8191) are in messages.onsa. The panic is at the line of the call of the maker, the outermost call from the body of the test.
+use std.midi
+
+test "note_on with a channel of 16 panics" {
+  let _ = midi.Message.note_on(16, 60, 100) //~ PANIC "note_on with a channel of 16 panics"
+}
+
+test "note_on with a channel of 255 panics" {
+  let _ = midi.Message.note_on(255, 60, 100) //~ PANIC "note_on with a channel of 255 panics"
+}
+
+test "note_on with a key of 128 panics" {
+  let _ = midi.Message.note_on(0, 128, 100) //~ PANIC "note_on with a key of 128 panics"
+}
+
+test "note_on with a key of 255 panics" {
+  let _ = midi.Message.note_on(0, 255, 100) //~ PANIC "note_on with a key of 255 panics"
+}
+
+test "note_on with a velocity of 128 panics" {
+  let _ = midi.Message.note_on(0, 60, 128) //~ PANIC "note_on with a velocity of 128 panics"
+}
+
+test "note_on with a velocity of 255 panics" {
+  let _ = midi.Message.note_on(0, 60, 255) //~ PANIC "note_on with a velocity of 255 panics"
+}
+
+test "note_off with a channel of 16 panics" {
+  let _ = midi.Message.note_off(16, 60, 0) //~ PANIC "note_off with a channel of 16 panics"
+}
+
+test "note_off with a key of 128 panics" {
+  let _ = midi.Message.note_off(0, 128, 0) //~ PANIC "note_off with a key of 128 panics"
+}
+
+test "note_off with a release velocity of 128 panics" {
+  let _ = midi.Message.note_off(0, 60, 128) //~ PANIC "note_off with a release velocity of 128 panics"
+}
+
+test "cc with a channel of 16 panics" {
+  let _ = midi.Message.cc(16, 7, 100) //~ PANIC "cc with a channel of 16 panics"
+}
+
+test "cc with a controller number of 128 panics" {
+  let _ = midi.Message.cc(0, 128, 100) //~ PANIC "cc with a controller number of 128 panics"
+}
+
+test "cc with a value of 128 panics" {
+  let _ = midi.Message.cc(0, 7, 128) //~ PANIC "cc with a value of 128 panics"
+}
+
+test "bend with a channel of 16 panics" {
+  let _ = midi.Message.bend(16, 0) //~ PANIC "bend with a channel of 16 panics"
+}
+
+test "bend with a value of 8192 panics" {
+  let _ = midi.Message.bend(0, 8192) //~ PANIC "bend with a value of 8192 panics"
+}
+
+test "bend with a value of -8193 panics" {
+  let _ = midi.Message.bend(0, -8193) //~ PANIC "bend with a value of -8193 panics"
+}
+
+test "bend with a value of 32767 panics" {
+  let _ = midi.Message.bend(0, 32767) //~ PANIC "bend with a value of 32767 panics"
+}
+
+test "bend with a value of -32768 panics" {
+  let _ = midi.Message.bend(0, -32768) //~ PANIC "bend with a value of -32768 panics"
+}
+
+test "pressure with a channel of 16 panics" {
+  let _ = midi.Message.pressure(16, 10) //~ PANIC "pressure with a channel of 16 panics"
+}
+
+test "pressure with a value of 128 panics" {
+  let _ = midi.Message.pressure(0, 128) //~ PANIC "pressure with a value of 128 panics"
+}
+
+test "poly_pressure with a channel of 16 panics" {
+  let _ = midi.Message.poly_pressure(16, 60, 10) //~ PANIC "poly_pressure with a channel of 16 panics"
+}
+
+test "poly_pressure with a key of 128 panics" {
+  let _ = midi.Message.poly_pressure(0, 128, 10) //~ PANIC "poly_pressure with a key of 128 panics"
+}
+
+test "poly_pressure with a value of 128 panics" {
+  let _ = midi.Message.poly_pressure(0, 60, 128) //~ PANIC "poly_pressure with a value of 128 panics"
+}
+
+test "program with a channel of 16 panics" {
+  let _ = midi.Message.program(16, 5) //~ PANIC "program with a channel of 16 panics"
+}
+
+test "program with a program of 128 panics" {
+  let _ = midi.Message.program(0, 128) //~ PANIC "program with a program of 128 panics"
+}
+
+// the panic happens in an rt function and in the output of a flow too: `PANIC` is at the call of the outermost function (the rt function, `render`)
+rt fn on_channel(ch: U8) -> midi.Message {
+  midi.Message.note_on(ch, 60, 100)
+}
+
+// the note of the event is moved up an octave without the check of the range: a note on above 115 makes a key above 127
+flow up12_unchecked(m: midi.Message at event) -> midi.Message at event {
+  if midi.is_note_on(m) {
+    Some(midi.Message.note_on(midi.channel(m), midi.note(m) + 12, midi.velocity(m)))
+  } else {
+    Some(m)
+  }
+}
+
+test "an rt function that makes a note on of channel 16 panics" {
+  let _ = on_channel(16) //~ PANIC "an rt function that makes a note on of channel 16 panics"
+}
+
+test "an rt function that makes a note on of channel 15 does not panic" {
+  assert on_channel(15) == midi.Message.note_on(15, 60, 100)
+}
+
+test "an event output made of a note on moved above key 127 panics" {
+  let evs: [up12_unchecked.Event; 1] = [up12_unchecked.Event.m(1, midi.Message.note_on(0, 120, 100))]
+  let _ = up12_unchecked.render(evs, 4, 48000.0) //~ PANIC "an event output made of a note on moved above key 127 panics"
+}
+
+test "the same flow does not panic below the edge: key 115 becomes 127" {
+  let evs: [up12_unchecked.Event; 1] = [up12_unchecked.Event.m(1, midi.Message.note_on(0, 115, 100))]
+  let o = up12_unchecked.render(evs, 4, 48000.0)
+  assert o.out.len() == 1
+  assert o.out[0] == (1, midi.Message.note_on(0, 127, 100))
+}

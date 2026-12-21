@@ -1,0 +1,85 @@
+// onsa.toml
+// [package]
+// name = "std_event_words"
+// edition = "2026"
+//
+// [export]
+// prefix = "sew_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.11", "§14.2", "§9.2"]
+// conformance = true
+//
+// # S-572: the boundary preserves even unrecognized words, including their high bits.
+// [[test.host]]
+// name = "messages"
+// target = "host"
+// flow = "std_event_words.messages"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, events = [[0, "m", 0], [1, "m", 0x80903c40], [1, "m", 0x90bc40], [2, "m", 0x903cc0]], status = 0, events_out = [[0, 0], [1, 0x80903c40], [1, 0x90bc40], [2, 0x903cc0]] },
+// ]
+// [[test.host]]
+// name = "changes"
+// target = "host"
+// flow = "std_event_words.changes"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, events = [[0, "t", 0], [1, "t", 1], [1, "t", 2], [2, "t", 0xffffffff]], status = 0, events_out = [[0, 0], [1, 1], [1, 2], [2, 0xffffffff]] },
+// ]
+// # S-1432: status / data 1 / data 2. Bend +1 gives 8193 = 64 * 128 + 1, low seven bits first.
+// [[test.host]]
+// name = "packed"
+// target = "host"
+// flow = "std_event_words.packed"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 7, input = [0, 1, 2, 3, 4, 5, 6], status = 0, events_out = [[0, 0x9f3c00], [1, 0x803c7f], [2, 0xb14a07], [3, 0xe20140], [4, 0xd37f00], [5, 0xa43c40], [6, 0xc50100]] },
+// ]
+// # A bad key silences the whole block and the next one. Reset restores sound.
+// [[test.host]]
+// name = "bad_key"
+// target = "host"
+// flow = "std_event_words.bad_key"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 48000.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, events = [[0, "k", 60], [1, "k", 128]], status = 1, output = [0.0, 0.0] },
+//   { call = "process", params = {}, frames = 1, events = [[0, "k", 60]], status = 1, output = [0.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, events = [[0, "k", 60]], status = 0, output = [60.0] },
+// ]
+
+use std.midi
+use std.midi.Message
+use std.transport
+
+@export
+pub flow messages(m: Message at event) -> Message at event { Some(m) }
+
+@export
+pub flow changes(t: transport.Event at event) -> transport.Event at event { Some(t) }
+
+@export
+pub flow packed(i: U8 at sample) -> Message at event {
+  Some(match i {
+    0 => Message.note_on(15, 60, 0),
+    1 => Message.note_off(0, 60, 127),
+    2 => Message.cc(1, 74, 7),
+    3 => Message.bend(2, 1),
+    4 => Message.pressure(3, 127),
+    5 => Message.poly_pressure(4, 60, 64),
+    _ => Message.program(5, 1),
+  })
+}
+
+@export
+pub flow bad_key(k: U8 at event) -> F32 at sample {
+  midi.note(Message.note_on(0, k, 1)) as F32
+}

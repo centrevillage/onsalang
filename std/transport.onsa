@@ -1,0 +1,35 @@
+//! The play state of the host (spec §11.11): Start, Stop and Continue as
+//! events. The tempo and the position come as `@host` inputs (§11.7).
+
+/// A change of the play state. In C a `uint32_t` with the numbers of
+/// `onsa_transport_kind` in `onsa.h`: `ONSA_TRANSPORT_STOP` (0),
+/// `ONSA_TRANSPORT_START` (1) and `ONSA_TRANSPORT_CONTINUE` (2), so a value
+/// filled with zeros is `default()`, which is Stop.
+/// A value from the host is not checked: an unknown number makes every
+/// judgment false.
+/// While playing: `transport.is_start(t) || transport.is_continue(t)`.
+/// An expression of `t` alone, read at `sample`, is the default of its type
+/// before the first event (§11.3): `is_stop(t)` and the `!` of the line above
+/// are false there. For a Stop from the start, read the event at `sample`
+/// first: `transport.is_stop(t at sample)`.
+// SPEC-GAP(S-1460): what the judgments give before the first event.
+pub struct Event: Default + PartialEq + Eq {
+  priv k: U32,
+}
+
+impl Event {
+  /// Playing starts from the beginning (a plugin sends it when playing
+  /// starts at beat 0, §14.3).
+  pub const START: Event = Event { k: 1 }
+  /// Playing stops.
+  pub const STOP: Event = Event { k: 0 }
+  /// Playing resumes where it is, not from the beginning.
+  pub const CONTINUE: Event = Event { k: 2 }
+}
+
+/// A Start.
+pub rt fn is_start(e: Event) -> Bool { e == Event.START }
+/// A Stop.
+pub rt fn is_stop(e: Event) -> Bool { e == Event.STOP }
+/// A Continue.
+pub rt fn is_continue(e: Event) -> Bool { e == Event.CONTINUE }

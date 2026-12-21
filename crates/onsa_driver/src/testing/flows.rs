@@ -3,7 +3,7 @@ use super::{
     Comparison, SelectedFlow, Skip, TestFailure, TestOptions,
     backends::wire,
     failure_of,
-    inputs::{Case, FRAMES, Point, SPLIT, Stimulus, inputs, span},
+    inputs::{Case, FRAMES, Point, SPLIT, Stimulus, inputs, span, std_events},
 };
 use onsa_core::{FloatKind, FlowMeta, Module, PanicOrigin, TyKind};
 use onsa_interp::{ArrayData, Failure, Interp, Value, show, slot};
@@ -269,7 +269,10 @@ fn describe(m: &Module, flow: &FlowMeta, name: &str, case: &Case, opts: &TestOpt
         let events = (0..s.len).map(|i| {
             let Value::Event { pos, input, value } = s.array().get(i) else { unreachable!() };
             let (key, ty) = &inputs[input as usize];
-            format!("{name}.Event.{key}({pos}, {})", show(m, *ty, &value))
+            let declared = m.fn_(flow.fns.constructors[input as usize]).params[1].ty;
+            let word = |kind| std_events(kind).iter().find(|r| value.as_u32() == Some(r.1)).unwrap().2.into();
+            let v = m.std_event(declared).map_or_else(|| show(m, *ty, &value), word);
+            format!("{name}.Event.{key}({pos}, {v})")
         });
         args.push(format!("[{}]", events.collect::<Vec<_>>().join(", ")));
     }

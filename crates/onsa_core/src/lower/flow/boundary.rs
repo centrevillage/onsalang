@@ -132,7 +132,7 @@ fn emit(lw: &Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, dst: (&Expr, &Expr), p
         TyKind::Struct(ty) => {
             let mut fields = vec![(0, pos.clone())];
             if v.ty != Types::UNIT {
-                fields.push((1, v));
+                fields.push((1, event_value(lw, v)?));
             }
             ExprKind::Struct { ty, fields }
         }
@@ -201,7 +201,11 @@ fn segments(
         let f = fns.stage_fn(x).ok_or_else(|| internal(span, "missing event stage"))?;
         let ret = lw.m.fn_(f).ret;
         let ty = lw.core_ty(input.ty, &[], input.span)?;
-        let v = read(&e, EventPart::Value(num), ty);
+        let v = read(&e, EventPart::Value(num), lw.m.event_storage(ty));
+        let v = match *lw.m.tys.kind(ty) {
+            TyKind::Struct(id) if v.ty != ty => Expr::new(ty, span, ExprKind::Struct { ty: id, fields: vec![(0, v)] }),
+            _ => v,
+        };
         let mut arm = Block::default();
         let mut time = Vec::new();
         for of in [FieldOf::Tick, FieldOf::TickHi].into_iter().take(info.time_words(x)) {

@@ -803,7 +803,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
         let value = lw.core_ty(fd.out, &[], span)?;
         let mut fields = vec![("pos".into(), Types::U32)];
         if value != Types::UNIT {
-            fields.push(("value".into(), value));
+            fields.push(("value".into(), lw.m.event_storage(value)));
         }
         let element = lw.new_type(generated_name(base, "out_event"), TypeDefKind::Struct { fields }, true);
         let body = push_fn(lw, generated_name(base, "process_c"), true, span);
@@ -859,13 +859,19 @@ fn event_constructors(lw: &mut Lowerer, fd: &FlowDef) -> R<Vec<FnId>> {
             params.push(Param { local: LocalId(locals.len() as u32), mode: core_mode(p.mode), ty });
             locals.push(Local::value(&p.name, ty));
         }
-        let fields = [0, 1].map(|i| Expr::new(params[i].ty, span, ExprKind::Local(params[i].local)));
+        let arg = |p: &Param| Expr::new(p.ty, span, ExprKind::Local(p.local));
+        let fields = [arg(&params[0]), event_value(lw, arg(&params[1]))?];
         let event = ExprKind::Event { input, fields: Box::new(fields) };
         let body = Block { stmts: Vec::new(), value: Some(Box::new(Expr::new(ret, span, event))) };
         lw.fill_fn(id, params, ret, f.rt, locals, Some(body));
         ids.push(id);
     }
     Ok(ids)
+}
+
+/// Only the word of a std event crosses the boundary (§11.11).
+fn event_value(lw: &Lowerer, v: Expr) -> R<Expr> {
+    if lw.m.std_event(v.ty).is_some() { field(lw, v, 0) } else { Ok(v) }
 }
 
 /// The `block` inputs of the flow of `shape` with their metadata,

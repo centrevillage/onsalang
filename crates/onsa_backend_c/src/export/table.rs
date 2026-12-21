@@ -22,7 +22,11 @@ fn hosts(e: &FlowExport) -> impl Iterator<Item = (&str, HostKind)> {
 }
 
 fn event_kind(cx: &mut Cx, t: onsa_core::CTy) -> String {
-    format!("ONSA_EVENT_{}", cx.names.tag(t).to_ascii_uppercase())
+    match cx.m.std_event(t) {
+        Some(onsa_core::StdEvent::MidiMessage) => "ONSA_EVENT_MIDI_MESSAGE".into(),
+        Some(onsa_core::StdEvent::TransportEvent) => "ONSA_EVENT_TRANSPORT_EVENT".into(),
+        None => format!("ONSA_EVENT_{}", cx.names.tag(t).to_ascii_uppercase()),
+    }
 }
 
 pub(super) fn macros(cx: &mut Cx, h: &mut String, e: &FlowExport) {
@@ -70,8 +74,10 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
         let _ = writeln!(s, "const onsa_event_in_info {info}{empty}");
     } else {
         let _ = writeln!(s, "const onsa_event_in_info {info}[] = {{");
-        for (n, t) in &e.events {
-            let _ = writeln!(s, "  {{ {}, {} }},", cx.string(n), event_kind(cx, *t));
+        // The constructor takes the declared type, even when the union stores a U32.
+        for (i, (n, _)) in e.events.iter().enumerate() {
+            let t = cx.m.fn_(cx.m.flows[e.flow].fns.constructors[i]).params[1].ty;
+            let _ = writeln!(s, "  {{ {}, {} }},", cx.string(n), event_kind(cx, t));
         }
         s.push_str("};\n");
     }
