@@ -63,7 +63,7 @@ prefix = "vc_"
 ```
 
 export される flow と関数は `pub` で（でなければ E0303。位置は宣言の名前で、可視性の語の無い宣言には `pub` を足す修正候補を付け、`priv` を書いた宣言には候補を付けず、export するなら `pub` に、しないなら `@export` を外すことを note で示す）、関数の引数と返り値、flow の `init` の入力は、下の境界の型に限る。効果行は、そのターゲットの `provides` にある効果しか持てない（E0610）。
-`@export` の宣言の検査（`pub`、名前の末尾の `_`、入力と出力の欄の名前の C・C++ のキーワード、境界の型、§11.7 の `@param` か `@host`）はターゲットに依らないので、`onsa check` が宣言の位置で出す。ターゲットで決まる検査（効果行の E0610、容量の E0820、C の名前の E1011、プラグインの条件）は、そのターゲットのビルドで出す。
+`@export` の宣言の検査（`pub`、名前の末尾の `_`、入力と出力の欄の名前の C・C++ のキーワード、境界の型、§11.7 の `@param` か `@host`）はターゲットに依らないので、`onsa check` が宣言の位置で出す。ターゲットで決まる検査（効果行の E0610、容量の E0820、C の名前の E1011、§14.3 のプラグインの条件）は、そのターゲットのビルドで出す。
 ヘッダはパッケージに 1 つで、名前は `<prefix><package>.h`。export する全ての flow と関数を宣言する。
 次はパッケージ `voice`（§15.3、`prefix = "vc_"`）の例で、`voice` は §17.4 の flow、数値は例である。
 
@@ -217,7 +217,7 @@ pub flow tone(new: F32 at init, x: F32 at sample) -> F32 at sample { x * new } /
 ```
 
 - ランタイムは `onsa_` と `ONSA_` で始まる名前を全て持つ（公開の名前は `onsa.h` の型と列挙子、`ONSA_ABI_VERSION`、下の表。内部の記号は `onsa__` / `ONSA__` で始まる）。`prefix` は `onsa_` で始まれないので、生成する名前とランタイムの名前は重ならない。ランタイムに名前を足しても、既存のパッケージの名前とは重ならない。
-- 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。`@export` の項目が無いパッケージの `kind = "source"`・`"staticlib"` のビルドは、これらのファイルを書かず、書かないことを知らせて成功で終わる。
+- 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`、プラグインの束 `<prefix><package>.clap`（`.vst3`・`.component` も同じ）。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。`@export` の項目が無いパッケージの `kind = "source"`・`"staticlib"` のビルドは、これらのファイルを書かず、書かないことを知らせて成功で終わる。
 - 公開ヘッダ（`onsa.h` と `<prefix><package>.h`）は、C99 以降と C++11 以降の両方から、`-pedantic` でも警告なしに取り込める。宣言は `extern "C"` で囲む。`onsa.h` に入るのは、ホストが使う型（`onsa_param_info` など）と、ホストやファームウェアが用意する関数の宣言だけである。
   生成したコードのための内部のランタイム（補助関数、`setjmp`、`FLT_EVAL_METHOD` の検査、C11 の構文）は `onsa__runtime.h` に分け、生成した `.c` だけが取り込む（`kind = "source"` では出力するが、ホストは取り込まない）。
   生成した `.c` は C11 を要求し、C の翻訳単位としてコンパイルする（C++ のコンパイラで C++ として読むことは対象外）。C++ から使うときは、公開ヘッダだけを取り込む。
@@ -288,8 +288,10 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - 生成するもの: `kind = "clap"`・`"vst3"`・`"au"`（AUv2）のターゲットは、C のソースと、ホストの `platform` で PATH の `cc` を使って束（`.clap`・`.vst3`・`.component`）まで作る（束は `staticlib` の `.a` と同じく外部のツールチェーンの出力で、同一性の約束の外）。クロスの `platform` は E0200。
   ラッパーは、形式ごとの固定の C（ランタイムと同じくコンパイラに埋め込む）と、flow ごとに生成する公開しないつなぎ（`onsa__` で始める名前。一様な入口と表）で作る（つなぎ自体は公開の ABI を増やさない。ラッパーが使う C の API の名前は §14.2 の表にある）。
   CLAP のヘッダ（MIT）と VST3 の `vst3_c_api.h`（MIT に基づく使用許諾）を埋め込み、使用許諾の文を出力に置く。AU は macOS の SDK を使う。AUv3 は後で別の `kind` の値として足す。
+  macOS の束は、中の実行ファイルの名前を幹（§14.2）に、識別子を `onsa.` と幹の `_` を `-` に替えたものにし（`onsa.vc-voice`）、版を書かない（プラグインの版は記述の欄で渡る）。
+  束が外へ出す名前は、形式の入口（CLAP の `clap_entry`）だけで、C の API は束の外から呼べない。
 - マニフェスト: パッケージの表 `[[plugin]]`（§15.3）に `flow`・`id`・`name`・`vendor`・`version`・`category` を書き（全て必須、閉じた一覧）、AU では `au = { subtype, manufacturer }` も書く。プラグインの種類のターゲットは、全ての `[[plugin]]` を一つの束に入れる。
-  `flow` は `@export` を付けた flow でなければならず（E1103）、同じ `id` の重複は誤り。`version` は `major.minor.patch`（AU は各 255 以下）。`category` は `instrument`・`effect`・`note-effect` で、AU の型（`aumu`・`aufx`・`aumf`・`aumi`）は `category` と MIDI の入力の有無から決まる。
+  値の規則は §15.3 の表にあり、値は直さずに形式の欄へ渡す。CLAP の `features` は `category` に当たる一つだけである（`effect` は `audio-effect`、ほかは同じ字）。AU の型（`aumu`・`aufx`・`aumf`・`aumi`）は `category` と MIDI の入力の有無から決まる。
   VST3 のクラスの ID は `id` から決まった関数で作る。
 - パラメータ: ラッパーは、`step` があれば（整数の型は無くても 1）値を `min + k × step` の格子に寄せ、`[min, max]` に収めてから `Params` に書く（C の API の外の層で、C の API が値を飽和させない約束（§11.7）とは別）。変化はラッパーが変化の位置で呼び出しを分けて届ける（§11.6）。同じ位置の変化は一つにまとめて渡し、長さ 0 の区間では呼ばない。数値の `@param` の条件は §11.7。
   変調（受けるか）と表示の文字列の形（Onsa が決まった形を持つか、ラッパーごとに定めるか）は未決定（§19.1）。UI の文脈との受け渡しは、ラッパーが C のパラメータごとの原子的な変数で持ち、言語の同期型（§16.2）は使わない。
