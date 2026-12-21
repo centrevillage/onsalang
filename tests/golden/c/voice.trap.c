@@ -256,10 +256,9 @@ ONSA__INLINE float voice__echo____tick(voice__echo__State* s, float x) {
   }
   uint32_t line__k = onsa__trunc_u32_f32(line__dc, "voice.onsa", 93);
   float line__f = (float)(line__dc - ((float)line__k));
-  uint32_t g__t = onsa__add_u32(s->line__w, UINT32_C(96001), "voice.onsa", 84);
-  uint32_t line__wlk = onsa__sub_u32(g__t, line__k, "voice.onsa", 84);
+  uint32_t line__wlk = onsa__wsub_u32(onsa__wadd_u32(s->line__w, UINT32_C(96001)), line__k);
   float line__a = s->line__buf.a[onsa__rem_u32(line__wlk, UINT32_C(96001), "voice.onsa", 93)];
-  float line__b = s->line__buf.a[onsa__rem_u32(onsa__sub_u32(line__wlk, UINT32_C(1), "voice.onsa", 93), UINT32_C(96001), "voice.onsa", 93)];
+  float line__b = s->line__buf.a[onsa__rem_u32(onsa__wsub_u32(line__wlk, UINT32_C(1)), UINT32_C(96001), "voice.onsa", 93)];
   float line = (float)((float)((float)(0x1p+0f - line__f) * line__a) + (float)(line__f * line__b));
   float line__1 = line;
   float y = (float)(x + (float)(s->feedback * line__1));

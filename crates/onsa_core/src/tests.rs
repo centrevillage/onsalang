@@ -851,6 +851,21 @@ fn delay_ring_buffer_order_of(call: &str, init: &str) {
     assert!(read < store && store < advance, "{d}");
 }
 
+/// R-638: inspect Core before target layout (these F64 states exceed the §4.1 byte limit).
+#[test]
+fn vdelay_read_overflow_boundary() {
+    for (len, suffix) in [(2_147_483_647u32, "%"), (2_147_483_648, "%"), (2_147_483_649, "")] {
+        let body = text(&format!(
+            "pub flow f(x: F64 at sample, d: F64 at sample) -> F64 at sample {{\n  let y = vdelay~(x, d, {})\n  y\n}}",
+            len - 1
+        ));
+        assert!(body.contains(&format!(" +{suffix} {len}:U32)")), "{body}");
+        assert!(body.contains(&format!(" -{suffix} y.k)")), "{body}");
+        assert!(body.contains(&format!("[known (y.wlk % {len}:U32)]")), "{body}");
+        assert!(body.contains(&format!("[known ((y.wlk -{suffix} 1:U32) % {len}:U32)]")), "{body}");
+    }
+}
+
 #[test]
 fn vdelay_formula_order() {
     let d = text(
@@ -879,7 +894,7 @@ fn vdelay_formula_order() {
     assert!(t.contains("trunc.F32.U32(y.vdelay_0.dc)"), "{t}");
     assert!(t.contains("(y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))"), "{t}");
     assert!(t.contains("(y.vdelay_0.wlk % 9:U32)"), "{t}");
-    assert!(t.contains("((y.vdelay_0.wlk - 1:U32) % 9:U32)"), "{t}");
+    assert!(t.contains("((y.vdelay_0.wlk -% 1:U32) % 9:U32)"), "{t}");
     assert!(t.contains("(((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))"), "{t}");
     // The store and advance come after the output is materialised.
     let out = pos(t, "let __out");

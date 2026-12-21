@@ -307,10 +307,18 @@ ONSA__INLINE void onsa__panic_handler(const char* msg, const char* file, uint32_
  * instance (process returns 1). Outside any wrapper a panic traps. The slot
  * is per translation unit; wrappers are never re-entered. */
 #include <setjmp.h>
+/* S-1454: skip saving the signal mask where Darwin's <setjmp.h> declares the pair. */
+#if defined(__APPLE__) && defined(__MACH__) && !defined(_ANSI_SOURCE)
+#define ONSA__SETJMP _setjmp
+#define ONSA__LONGJMP _longjmp
+#else
+#define ONSA__SETJMP setjmp
+#define ONSA__LONGJMP longjmp
+#endif
 static ONSA__THREAD_LOCAL jmp_buf* onsa__current_jmp ONSA__UNUSED = NULL;
 ONSA__NORETURN ONSA__INLINE void onsa__panic(const char* msg, const char* file, uint32_t line) {
   onsa__panic_handler(msg, file, line);
-  if (onsa__current_jmp) longjmp(*onsa__current_jmp, 1);
+  if (onsa__current_jmp) ONSA__LONGJMP(*onsa__current_jmp, 1);
 #if defined(_MSC_VER) && !defined(__clang__)
   __debugbreak();
   for (;;) {

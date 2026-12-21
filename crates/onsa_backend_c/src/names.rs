@@ -13,7 +13,7 @@ const C_RESERVED: &[&str] = &[
     "math_errhandling", "errno", "size_t", "offsetof", "uintptr_t", "int8_t", "int16_t", "int32_t", "int64_t",
     "uint8_t", "uint16_t", "uint32_t", "uint64_t", "malloc", "free", "memcpy", "memmove", "memset",
     "fenv_t", "feholdexcept", "fegetround", "fesetround", "fesetenv", "FE_TONEAREST",
-    "longjmp", "setjmp", "jmp_buf", "isfinite", "isnan", "signbit", "abs",
+    "longjmp", "setjmp", "_longjmp", "_setjmp", "jmp_buf", "isfinite", "isnan", "signbit", "abs",
     "INT8_C", "INT16_C", "INT32_C", "INT64_C", "UINT8_C", "UINT16_C", "UINT32_C", "UINT64_C",
     "INT8_MIN", "INT16_MIN", "INT32_MIN", "INT64_MIN", "INT8_MAX", "INT16_MAX", "INT32_MAX", "INT64_MAX",
     "UINT8_MAX", "UINT16_MAX", "UINT32_MAX", "UINT64_MAX", "FLT_EVAL_METHOD",

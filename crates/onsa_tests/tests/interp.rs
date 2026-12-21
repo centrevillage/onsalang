@@ -281,6 +281,36 @@ test "process runs block by block with reset" {
     );
 }
 
+/// §11.4: read the two samples from the input history, independent of ring positions.
+#[test]
+fn vdelay_read_three_turns() {
+    onsa_diag::stack::run(|| {
+        for max in [1u32, 2, 3, 15, 16, 17] {
+            let (loaded, a) = load(&format!(
+                "pub flow f(x: F32 at sample, d: F32 at sample) -> F32 at sample {{ vdelay~(x, d, {max}, -1.0) }}"
+            ));
+            let m = onsa_driver::lower_evaluated(&a, onsa_driver::Purpose::Test)
+                .unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+            let it = Interp::new(&m);
+            let init = it.fn_by_name("t.f.init").unwrap();
+            let tick = it.fn_by_name("t.f.__tick").unwrap();
+            let limit = max as f32;
+            for d in [f32::NAN, 0.5, limit + 1.0, 1.25, limit - 0.5, 1.0, 2.0, limit] {
+                let state = onsa_interp::new_slot(it.call(init, vec![Value::F32(48000.0)]).unwrap());
+                let dc = d.max(1.0).min(limit);
+                let k = dc as u32;
+                let f = dc - k as f32;
+                for t in 1..=3 * (max + 1) {
+                    let sample = |lag| if t > lag { (t - lag) as f32 } else { -1.0 };
+                    let expected = (1.0 - f) * sample(k) + f * sample(k + 1);
+                    let y = it.call_inout(tick, &state, vec![Value::F32(sample(0)), Value::F32(d)]).unwrap();
+                    assert_eq!(y.as_f32().unwrap().to_bits(), expected.to_bits(), "MAX={max} d={d} tick {t}");
+                }
+            }
+        }
+    });
+}
+
 /// §11.4: three turns with distinct inputs. A one-tick delay is `prev~`
 /// (E0807) and has only the saved value, no write position.
 #[test]

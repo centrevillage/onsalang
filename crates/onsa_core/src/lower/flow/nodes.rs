@@ -360,13 +360,20 @@ fn vdelay_read(
     let buf = sfield(lw, info, state, FieldOf::Node(id, Part::Buf), span)?;
     let w = sfield(lw, info, state, FieldOf::Node(id, Part::W), span)?;
     // a = buf[(w + L - k) % L]; b = buf[(w + L - k - 1) % L]
-    let wlk = checked_binary(BinOp::Sub, checked_binary(BinOp::Add, w, u32_lit(span, len)), k);
+    // w < L and 1 <= k <= L - 1 give wlk >= 1 and w + L <= 2L - 1, which fits U32 for L <= 2^31.
+    let overflow = if len <= 1 << 31 { Overflow::Wrap } else { Overflow::Checked };
+    let offset = |op, lhs: Expr, rhs: Expr| {
+        let span = lhs.span;
+        let (lhs, rhs) = (Box::new(lhs), Box::new(rhs));
+        Expr::new(Types::U32, span, ExprKind::Binary { op, overflow, lhs, rhs })
+    };
+    let wlk = offset(BinOp::Sub, offset(BinOp::Add, w, u32_lit(span, len)), k);
     let wlk = let_(cx, "wlk", wlk);
     let a = index(buf.clone(), checked_binary(BinOp::Rem, wlk.clone(), u32_lit(span, len)), &lw.m.tys)?;
     let a = let_(cx, "a", a);
     let b = index(
         buf,
-        checked_binary(BinOp::Rem, checked_binary(BinOp::Sub, wlk, u32_lit(span, 1)), u32_lit(span, len)),
+        checked_binary(BinOp::Rem, offset(BinOp::Sub, wlk, u32_lit(span, 1)), u32_lit(span, len)),
         &lw.m.tys,
     )?;
     let b = let_(cx, "b", b);

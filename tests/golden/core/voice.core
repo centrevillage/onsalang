@@ -286,10 +286,9 @@ rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
   }
   let line.k: U32 = trunc.F32.U32(line.dc)
   let line.f: F32 = (line.dc - round.U32.F32(line.k))
-  let __t: U32 = (s.4 + 96001:U32)
-  let line.wlk: U32 = (__t - line.k)
+  let line.wlk: U32 = ((s.4 +% 96001:U32) -% line.k)
   let line.a: F32 = s.3[known (line.wlk % 96001:U32)]
-  let line.b: F32 = s.3[known ((line.wlk - 1:U32) % 96001:U32)]
+  let line.b: F32 = s.3[known ((line.wlk -% 1:U32) % 96001:U32)]
   let line@14: F32 = (((1.0:F32 - line.f) * line.a) + (line.f * line.b))
   let line@4: F32 = line@14
   let y: F32 = (x + (s.1 * line@4))

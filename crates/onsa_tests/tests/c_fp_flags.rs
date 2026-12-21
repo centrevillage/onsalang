@@ -771,6 +771,28 @@ pub fn count(a: I32, stop: I32) -> I32 {
     assert!(r.ok, "{}", c::head(&r.stderr));
 }
 
+/// S-1454 (§9.2, §14.2): Darwin declares the pair that skips the signal mask only outside _ANSI_SOURCE.
+#[cfg(target_os = "macos")]
+#[test]
+fn darwin_poison_jump_pair() {
+    need(&[CLANG]);
+    let b = fixture("darwin_jmp");
+    let probe = format!("#include \"{}\"\nONSA__SETJMP ONSA__LONGJMP\n", b.c_name());
+    std::fs::write(b.out.join("probe.c"), probe).unwrap();
+
+    let check_pair = |flags: &[&str], expected: &str| {
+        let mut args = flags.to_vec();
+        args.extend_from_slice(&["-E", "-P", "probe.c"]);
+        let r = run(CLANG, &args, &b.out);
+        assert!(r.ok, "{}", describe(CLANG, &args, &r));
+        assert_eq!(r.stdout.trim_end().lines().last(), Some(expected), "{flags:?}");
+    };
+    check_pair(&["-std=c11"], "_setjmp _longjmp");
+    let ansi = &["-std=c11", "-D_ANSI_SOURCE"];
+    check_pair(ansi, "setjmp longjmp");
+    assert_compiles(&b, CLANG, ansi);
+}
+
 #[test]
 fn a_poison_export_wrapper_has_no_wclobbered_at_any_level() {
     need(&[GCC]);

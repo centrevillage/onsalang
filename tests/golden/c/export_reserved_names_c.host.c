@@ -85,7 +85,7 @@ int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
   jmp_buf* volatile onsa__prev = onsa__current_jmp;
-  if (setjmp(onsa__jb)) {
+  if (ONSA__SETJMP(onsa__jb)) {
     onsa__current_jmp = onsa__prev;
     onsa__fp_leave(&onsa__fp);
     memset(s, 0, sizeof(*s));
@@ -123,7 +123,7 @@ int ern_register_process(ern_register* s, const float* input, float* output, uin
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
   jmp_buf* volatile onsa__prev = onsa__current_jmp;
-  if (setjmp(onsa__jb)) {
+  if (ONSA__SETJMP(onsa__jb)) {
     onsa__current_jmp = onsa__prev;
     onsa__fp_leave(&onsa__fp);
     if (frames != 0) {
@@ -154,7 +154,7 @@ int ern_double(uint32_t onsa__arg0, uint32_t* onsa__out) {
   ONSA__FP_VALUE(onsa__arg0);
   jmp_buf onsa__jb;
   jmp_buf* volatile onsa__prev = onsa__current_jmp;
-  if (setjmp(onsa__jb)) { onsa__current_jmp = onsa__prev; onsa__fp_leave(&onsa__fp); return 1; }
+  if (ONSA__SETJMP(onsa__jb)) { onsa__current_jmp = onsa__prev; onsa__fp_leave(&onsa__fp); return 1; }
   onsa__current_jmp = &onsa__jb;
   *onsa__out = export_reserved_names_c__double__guarded(onsa__arg0);
   ONSA__FP_VALUE(*onsa__out);
@@ -171,7 +171,7 @@ int ern_case(uint32_t onsa__arg0, uint32_t onsa__arg1, uint32_t* onsa__out) {
   ONSA__FP_VALUE(onsa__arg1);
   jmp_buf onsa__jb;
   jmp_buf* volatile onsa__prev = onsa__current_jmp;
-  if (setjmp(onsa__jb)) { onsa__current_jmp = onsa__prev; onsa__fp_leave(&onsa__fp); return 1; }
+  if (ONSA__SETJMP(onsa__jb)) { onsa__current_jmp = onsa__prev; onsa__fp_leave(&onsa__fp); return 1; }
   onsa__current_jmp = &onsa__jb;
   *onsa__out = export_reserved_names_c__case__guarded(onsa__arg0, onsa__arg1);
   ONSA__FP_VALUE(*onsa__out);

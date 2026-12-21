@@ -441,6 +441,7 @@ fn exported_functions_are_recorded() {
     let m = one_fn(Types::int(IntKind::I32), local(0, Types::int(IntKind::I32)), Vec::new());
     let opts = EmitOptions { package: "pk".into(), prefix: Some("vc_".into()), ..Default::default() };
     let unit = emit(&m, &[0], crate::PanicMode::Poison, &opts).unwrap_or_else(|d| panic!("{d:?}"));
+    assert!(unit.source.contains("if (ONSA__SETJMP(onsa__jb))"), "{}", unit.source);
     assert_eq!(unit.fns.len(), 1);
     let f = &unit.fns[0];
     assert_eq!((f.fn_.as_str(), f.symbol.as_str(), f.header.as_str()), ("m.f", "vc_f", "vc_pk.h"));
@@ -551,7 +552,7 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
         for (name, text) in std::iter::once(("the source", unit.source.as_str()))
             .chain(unit.headers.iter().map(|(n, t)| (n.as_str(), t.as_str())))
         {
-            for word in ["setjmp", "longjmp", "jmp_buf", "onsa__current_jmp"] {
+            for word in ["setjmp", "longjmp", "ONSA__SETJMP", "ONSA__LONGJMP", "jmp_buf", "onsa__current_jmp"] {
                 assert!(!text.contains(word), "{mode:?}: `{word}` in {name}:\n{text}");
             }
         }
@@ -559,7 +560,7 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
         assert_eq!(unit.runtime_header, crate::PUBLIC_HEADER);
         let branch = panic_branch(&header, mode);
         assert!(branch.contains(panic_body), "{mode:?}:\n{branch}");
-        for word in ["setjmp", "longjmp", "onsa__current_jmp"] {
+        for word in ["setjmp", "longjmp", "ONSA__SETJMP", "ONSA__LONGJMP", "onsa__current_jmp"] {
             assert!(!branch.contains(word), "{mode:?}: `{word}` in its onsa__panic:\n{branch}");
         }
     }
@@ -567,8 +568,8 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
     let poison = panic_branch(&header, crate::PanicMode::Poison);
     assert_eq!(header.matches("#include <setjmp.h>").count(), 1);
     assert!(poison.contains("#include <setjmp.h>"), "{poison}");
-    assert_eq!(header.matches("longjmp(").count(), 1);
-    assert!(poison.contains("longjmp("), "{poison}");
+    assert_eq!(header.matches("ONSA__LONGJMP(").count(), 1);
+    assert!(poison.contains("ONSA__LONGJMP(*onsa__current_jmp, 1)"), "{poison}");
     // The checks: the builtins, and a branch to onsa__panic on their result.
     for (op, builtin) in [("cadd", "add"), ("csub", "sub"), ("cmul", "mul")] {
         let check = format!(

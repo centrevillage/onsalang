@@ -355,7 +355,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         s.push_str(JMP_SAVE);
         // S-27: a panic inside `init` leaves the instance uninitialized: the state, both
         // regions of it, is zeroed (§14.2), `_initialized` stays false, 1 is returned.
-        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
+        let _ = writeln!(s, "  if (ONSA__SETJMP(onsa__jb)) {{");
         let _ = writeln!(s, "    {JMP_RESTORE}");
         let _ = writeln!(s, "    {FP_LEAVE}");
         let _ = writeln!(s, "    memset(s, 0, sizeof(*s));");
@@ -467,7 +467,7 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, initialized: &st
         // are zeroed and the instance is poisoned until `reset`. The jmp_buf
         // is the wrapper's own (S-26): the state layout stays host-independent.
         s.push_str(JMP_SAVE);
-        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{");
+        let _ = writeln!(s, "  if (ONSA__SETJMP(onsa__jb)) {{");
         let _ = writeln!(s, "    {JMP_RESTORE}");
         let _ = writeln!(s, "    {FP_LEAVE}");
         s.push_str(&zero);
@@ -659,7 +659,7 @@ fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate
     let poison = cx.plan.panic == PanicMode::Poison;
     if poison {
         s.push_str(JMP_SAVE);
-        let _ = writeln!(s, "  if (setjmp(onsa__jb)) {{ {JMP_RESTORE} {FP_LEAVE} return 1; }}");
+        let _ = writeln!(s, "  if (ONSA__SETJMP(onsa__jb)) {{ {JMP_RESTORE} {FP_LEAVE} return 1; }}");
         s.push_str(JMP_SET);
     }
     // A panic leaves via longjmp before the assignment (§9.2).
