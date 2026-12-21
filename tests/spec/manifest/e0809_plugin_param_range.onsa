@@ -80,10 +80,8 @@
 // `(max − min) / step` is at most 2^24, or the build of the plugin target reports an E0809 (S-581). Each flow is one
 // line. The wrong ones: no `min`, no `max`, neither, an integer with no `max`, an `I32` of 16777217 steps, a `U32`
 // of step 2 and 16777217 steps, an `I32` whose span is 16777217 though neither end is. The E0809 is the only report
-// of such a flow: the E0200 that this version gives to every flow with an `@param` (M10-02) is not added to an
-// E0809. The `spare_*` flows are wrong in the same way and no `[[plugin]]` names them, so they are not an error;
-// `check` and the `source` target `s` report nothing. The span of exactly 2^24 is in
-// `e0200_plugin_param_until_m10_02`.
+// of such a flow. The `spare_*` flows are wrong in the same way and no `[[plugin]]` names them, so they are not an
+// error; `check` and the `source` target `s` report nothing. The span of exactly 2^24 is in `plugin_param_ok`.
 
 @export pub flow no_min(x: F32 at sample, @param(max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809 [p]
 @export pub flow no_max(x: F32 at sample, @param(min: 0.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809 [p]

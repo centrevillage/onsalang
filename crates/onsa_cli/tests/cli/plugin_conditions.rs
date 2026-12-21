@@ -195,9 +195,9 @@ const BUS_SOURCE: &str = "\
 ";
 
 /// §11.7, §14.2, §14.3, §18.1, S-583, S-581: what a plugin can take is checked by the build of the plugin target alone, for
-/// the flows a `[[plugin]]` names: an `F64` is an E0200 (line 2), an `@param` with no `min` an E0809 (line 3, with no E0200
-/// on top: the E0200 that a flow with an `@param` gets in this version is not added to an E0809), exit code 1; the same
-/// forms that no `[[plugin]]` names (lines 4, 5) are not reported; `check` and the build of a `source` target pass.
+/// the flows a `[[plugin]]` names: an `F64` is an E0200 (line 2), an `@param` with no `min` an E0809 (line 3, and nothing
+/// else: an `@param` itself is taken), exit code 1; the same forms that no `[[plugin]]` names (lines 4, 5) are not
+/// reported; `check` and the build of a `source` target pass.
 #[test]
 fn what_a_plugin_cannot_take_is_reported_by_the_plugin_build_alone() {
     let mut manifest =

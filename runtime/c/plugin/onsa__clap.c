@@ -1,9 +1,11 @@
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include "clap/entry.h"
 #include "clap/factory/plugin-factory.h"
 #include "clap/ext/audio-ports.h"
 #include "clap/ext/latency.h"
+#include "clap/ext/params.h"
 #include "clap/ext/tail.h"
 #include "onsa__plugin.h"
 #include "onsa__glue.h"
@@ -19,11 +21,16 @@ static const clap_plugin_descriptor_t onsa__descs[] = { ONSA__PLUGINS(ONSA__DESC
 static const onsa__flow* const onsa__flows[] = { ONSA__PLUGINS(ONSA__FLOW) };
 enum { ONSA__PLUGIN_COUNT = sizeof(onsa__descs) / sizeof(onsa__descs[0]) };
 
+typedef struct { _Atomic double value; double mod; } onsa__value;
+
 typedef struct onsa__clap {
   clap_plugin_t plugin;
   const clap_host_t* host;
   const onsa__flow* flow;
   onsa__instance inst;
+  onsa__value* values;
+  atomic_bool changed;
+  void* params;
   uint32_t latency; /* Main thread only, retained across activations. */
   const float** in; /* Both pointer arrays live in the allocation after this instance. */
   float** out;
@@ -57,12 +64,101 @@ static const clap_plugin_latency_t onsa__latency = { onsa__latency_get };
 static uint32_t CLAP_ABI onsa__tail_get(const clap_plugin_t* p) { (void)p; return INT32_MAX; }
 static const clap_plugin_tail_t onsa__tail = { onsa__tail_get };
 
+static uint32_t CLAP_ABI onsa__param_count(const clap_plugin_t* p) { return onsa__self(p)->flow->param_count; }
+static uint32_t onsa__find(const onsa__flow* f, clap_id id) {
+  for (uint32_t i = 0; i < f->param_count; i++) if (f->params[i].info->number == id) return i;
+  return f->param_count;
+}
+static bool CLAP_ABI onsa__get_info(const clap_plugin_t* p, uint32_t i, clap_param_info_t* info) {
+  const onsa__flow* f = onsa__self(p)->flow;
+  if (i >= f->param_count) return false;
+  const onsa__param* a = &f->params[i];
+  const onsa__range r = onsa__bounds(a);
+  const char* name = *a->info->label ? a->info->label : a->info->name;
+  size_t n = strlen(name);
+  if (n >= sizeof info->name) {
+    n = sizeof info->name - 1;
+    while ((name[n] & 0xc0) == 0x80) n--;
+  }
+  *info = (clap_param_info_t){ .id = a->info->number, .flags = CLAP_PARAM_IS_AUTOMATABLE | CLAP_PARAM_IS_MODULATABLE };
+  memcpy(info->name, name, n);
+  if (!r.log && r.step != 0 && trunc(r.min) == r.min && trunc(r.max) == r.max && trunc(r.step) == r.step)
+    info->flags |= CLAP_PARAM_IS_STEPPED;
+  info->min_value = onsa__to_host(a, onsa__snap(a, r.min));
+  info->max_value = onsa__to_host(a, onsa__snap(a, r.max));
+  info->default_value = onsa__to_host(a, onsa__snap(a, r.def));
+  return true;
+}
+static bool CLAP_ABI onsa__get_value(const clap_plugin_t* p, clap_id id, double* value) {
+  const onsa__clap* c = onsa__self(p);
+  const uint32_t i = onsa__find(c->flow, id);
+  if (i == c->flow->param_count) return false;
+  *value = onsa__to_host(&c->flow->params[i], atomic_load(&c->values[i].value));
+  return true;
+}
+static bool CLAP_ABI onsa__value_to_text(const clap_plugin_t* p, clap_id id, double x, char* buf, uint32_t size) {
+  (void)p; (void)id; (void)x; (void)buf; (void)size;
+  return false;
+}
+static bool CLAP_ABI onsa__text_to_value(const clap_plugin_t* p, clap_id id, const char* text, double* x) {
+  (void)p; (void)id; (void)text; (void)x;
+  return false;
+}
+
+/* Only the processing thread builds Params. Clear before reading so a
+   concurrent write always reaches this interval or the next one. */
+static void onsa__refresh(onsa__clap* c, onsa__call* call) {
+  if (!atomic_exchange(&c->changed, false)) return;
+  for (uint32_t i = 0; i < c->flow->param_count; i++) {
+    const onsa__param* a = &c->flow->params[i];
+    double x = atomic_load(&c->values[i].value);
+    // Modulation is added in host units (octaves for log).
+    if (c->values[i].mod != 0) x = onsa__from_host(a, onsa__to_host(a, x) + c->values[i].mod);
+    onsa__write_param(c->params, a, x);
+  }
+  call->params = c->params;
+}
+
+static void onsa__events(onsa__clap* c, const clap_input_events_t* in, onsa__call* call) {
+  const uint32_t n = in->size(in);
+  for (uint32_t j = 0; j < n; j++) {
+    const clap_event_header_t* h = in->get(in, j);
+    if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;
+    const bool mod = h->type == CLAP_EVENT_PARAM_MOD;
+    if (!mod && h->type != CLAP_EVENT_PARAM_VALUE) continue;
+    const clap_event_param_mod_t* m = (const clap_event_param_mod_t*)h;
+    const clap_event_param_value_t* v = (const clap_event_param_value_t*)h;
+    const uint32_t i = onsa__find(c->flow, mod ? m->param_id : v->param_id);
+    if (i == c->flow->param_count) continue;
+    if (call && h->time != call->pos) {
+      onsa__refresh(c, call);
+      onsa__run(c->flow, c->inst.state, call, h->time);
+    }
+    if (mod) c->values[i].mod = m->amount;
+    else atomic_store(&c->values[i].value, onsa__from_host(&c->flow->params[i], v->value));
+    atomic_store(&c->changed, true);
+  }
+}
+static void CLAP_ABI onsa__flush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out) {
+  (void)out;
+  onsa__events(onsa__self(p), in, NULL);
+}
+static const clap_plugin_params_t onsa__params = {
+  onsa__param_count, onsa__get_info, onsa__get_value, onsa__value_to_text, onsa__text_to_value, onsa__flush
+};
+
 static bool CLAP_ABI onsa__init(const clap_plugin_t* p) { (void)p; return true; }
-static void CLAP_ABI onsa__destroy(const clap_plugin_t* p) { free(onsa__self(p)); }
+static void CLAP_ABI onsa__destroy(const clap_plugin_t* p) {
+  onsa__clap* c = onsa__self(p);
+  free(c->values);
+  free(c->params);
+  free(c);
+}
 static bool CLAP_ABI onsa__activate(const clap_plugin_t* p, double sample_rate, uint32_t min, uint32_t max) {
   onsa__clap* c = onsa__self(p);
   (void)min; (void)max;
   if (!onsa__instance_start(&c->inst, c->flow, (float)sample_rate)) return false;
+  atomic_store(&c->changed, true);
   const uint32_t latency = c->flow->latency(c->inst.state);
   if (latency != c->latency) {
     c->latency = latency;
@@ -79,6 +175,7 @@ static void CLAP_ABI onsa__stop(const clap_plugin_t* p) { (void)p; }
 static void CLAP_ABI onsa__reset(const clap_plugin_t* p) {
   onsa__clap* c = onsa__self(p);
   c->flow->reset(c->inst.state);
+  atomic_store(&c->changed, true);
 }
 static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const clap_process_t* q) {
   onsa__clap* c = onsa__self(p);
@@ -90,12 +187,18 @@ static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const 
     q->audio_outputs[i].constant_mask = 0;
     for (uint32_t ch = 0; ch < c->flow->out_port[i].channels; ch++) c->out[k++] = q->audio_outputs[i].data32[ch];
   }
-  const onsa__call call = { c->in, c->out, q->frames_count };
-  c->flow->process(c->inst.state, &call);
+  onsa__call call = { c->in, c->out, q->frames_count, 0, NULL };
+  if (c->flow->param_count == 0) {
+    c->flow->process(c->inst.state, &call);
+  } else {
+    onsa__events(c, q->in_events, &call);
+    onsa__refresh(c, &call);
+    onsa__run(c->flow, c->inst.state, &call, q->frames_count);
+  }
   return CLAP_PROCESS_CONTINUE;
 }
 static const void* CLAP_ABI onsa__extension(const clap_plugin_t* p, const char* id) {
-  (void)p;
+  if (strcmp(id, CLAP_EXT_PARAMS) == 0 && onsa__param_count(p)) return &onsa__params;
   if (strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) return &onsa__ports;
   if (strcmp(id, CLAP_EXT_LATENCY) == 0) return &onsa__latency;
   if (strcmp(id, CLAP_EXT_TAIL) == 0) return &onsa__tail;
@@ -123,6 +226,16 @@ static const clap_plugin_t* CLAP_ABI onsa__create(const clap_plugin_factory_t* f
     c->flow = flow;
     c->in = (const float**)(c + 1);
     c->out = (float**)(c->in + flow->in_channels);
+    atomic_init(&c->changed, true);
+    if (flow->param_count) {
+      c->values = calloc(flow->param_count, sizeof *c->values);
+      c->params = malloc(flow->params_size);
+      if (!c->values || !c->params) { onsa__destroy(&c->plugin); return NULL; }
+      for (uint32_t j = 0; j < flow->param_count; j++) {
+        const onsa__param* a = &flow->params[j];
+        atomic_init(&c->values[j].value, onsa__snap(a, onsa__bounds(a).def));
+      }
+    }
     return &c->plugin;
   }
   return NULL;

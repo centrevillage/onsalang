@@ -57,9 +57,6 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
                 (Some(InputMeta::Param(attr)), Some(ParamInputMeta::Param(p))) => {
                     if let Some(msg) = param_error(p) {
                         ds.push(Diagnostic::new(Stage::Build, Code::E0809, attr.span, msg));
-                    } else {
-                        // M10-02: remove when parameters reach the host.
-                        ds.push(Feature::PluginParam.diagnostic(Stage::Build, attr.span, &[]));
                     }
                 }
                 // M10-03: remove the host and event restrictions.
@@ -131,6 +128,7 @@ pub(super) fn clap_files(
         "events.h",
         "ext/audio-ports.h",
         "ext/latency.h",
+        "ext/params.h",
         "ext/tail.h",
         "factory/plugin-factory.h",
         "fixedpoint.h",

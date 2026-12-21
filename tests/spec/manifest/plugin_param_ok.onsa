@@ -1,0 +1,73 @@
+// onsa.toml
+// [package]
+// name = "plugin_param_ok"
+// edition = "2026"
+//
+// [export]
+// prefix = "pu_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "plugin_param_ok.gain"
+// id = "com.example.ugain"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_param_ok.steps"
+// id = "com.example.usteps"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_param_ok.steps_by_two"
+// id = "com.example.usteps_by_two"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_param_ok.steps_negative"
+// id = "com.example.usteps_negative"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_param_ok.on_off"
+// id = "com.example.uon_off"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §11.7, §14.3 (S-581): a flow that a plugin names can have `@param` inputs, so the build of the plugin target reports
+// nothing: a float with both ends, an `I32` of exactly 2^24 steps (the most that is not an E0809,
+// `e0809_plugin_param_range`), a `U32` of step 2 and exactly 2^24 steps, an `I32` of 2^24 steps over negative and
+// positive ends, and a `Bool` (which needs no `min` and `max`). The values that the host and the flow see are in
+// tests/pipeline/clap_params.
+
+@export
+pub flow gain(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g }
+@export
+pub flow steps(x: F32 at sample, @param(min: 0, max: 16777216, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) }
+@export
+pub flow steps_by_two(x: F32 at sample, @param(min: 0, max: 33554432, step: 2, default: 0) n: U32 at param) -> F32 at sample { x * F32.from(n) }
+@export
+pub flow steps_negative(x: F32 at sample, @param(min: -8388608, max: 8388608, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) }
+@export
+pub flow on_off(x: F32 at sample, @param(default: true) on: Bool at param) -> F32 at sample { if on { x } else { 0.0 } }

@@ -50,7 +50,7 @@ pub flow boom(x: F32 at sample) -> F32 at sample {
 }
 ";
 
-/// Three exports: `left` and `right` are named by a `[[plugin]]` row, `spare` (with an `@param`, which the plugin target does not take until M10-02) is not.
+/// Three exports: `left` and `right` are named by a `[[plugin]]` row, `spare` (with an `@param`) is not.
 const MULTI: &str = "@export
 pub flow left(x: F32 at sample) -> F32 at sample { x * 0.5 }
 

@@ -155,7 +155,6 @@ features! {
 
     PluginConfig: Language, "`init` inputs in a plugin", None;
     PluginBus: Language, "plugin audio ports other than `F32` and `[F32; 2]`", None;
-    PluginParam: Language, "`@param` in a plugin", None;
     PluginHost: Language, "`@host` in a plugin", None;
     PluginEvents: Language, "event inputs and outputs in a plugin", None;
 

@@ -16,6 +16,7 @@ use crate::{c, case, conformance, host, scalar::Scalar};
 
 const AUDIO_CASE: &str = "tests/pipeline/clap_audio";
 const META_CASE: &str = "tests/pipeline/clap_meta";
+pub const PARAMS_CASE: &str = "tests/pipeline/clap_params";
 const HOST_C: &str = include_str!("clap_host.c");
 
 /// `CLAP_PROCESS_CONTINUE` (the status of every `process` of the wrapper, whatever `_process` returned).
@@ -103,11 +104,13 @@ pub fn interpret(flow: &str, rate: f32, frames: usize, x: &[Vec<f32>]) -> Vec<Ve
     onsa_diag::stack::run(|| conformance::interp_audio(build, &format!("fx.{flow}"), rate, frames as u32, x))
 }
 
+pub fn signal(seed: u32, frames: usize) -> Vec<f32> {
+    Scalar::F32.noise_stream(seed).take(frames).map(|v| v.as_f32().unwrap()).collect()
+}
+
 /// A different stream of the conformance tests' noise for each input channel.
 pub fn inputs(s: &Shape, frames: usize, seed: u32) -> Vec<Vec<f32>> {
-    (0..s.in_channels() as u32)
-        .map(|k| Scalar::F32.noise_stream(seed * 16 + k).take(frames).map(|v| v.as_f32().unwrap()).collect())
-        .collect()
+    (0..s.in_channels() as u32).map(|k| signal(seed * 16 + k, frames)).collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -218,6 +221,9 @@ impl Script {
     pub fn create(self, id: &str) -> Script {
         self.cmd(&format!("create {}", hex(id.as_bytes())))
     }
+    pub fn create_old(self, id: &str) -> Script {
+        self.cmd(&format!("create-old {}", hex(id.as_bytes())))
+    }
     pub fn select(self, k: usize) -> Script {
         self.cmd(&format!("select {k}"))
     }
@@ -258,6 +264,79 @@ impl Script {
             s = s.cmd(&words.join(" "));
         }
         s
+    }
+}
+
+/// `CLAP_CORE_EVENT_SPACE_ID`.
+const CORE: u16 = 0;
+
+/// The numeric id of a parameter (11.7: FNV-1a of 32 bits, the low 31 bits).
+pub fn number(id: &str) -> u32 {
+    id.bytes().fold(0x811C_9DC5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) & 0x7FFF_FFFF
+}
+
+// ---- the events and the commands -----------------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+pub struct Ev {
+    /// The frame, from the first frame of the `process` command (0 for a `flush`).
+    pub at: usize,
+    pub kind: &'static str,
+    pub space: u16,
+    pub id: u32,
+    pub v: f64,
+}
+
+/// A `CLAP_EVENT_PARAM_VALUE`: the value on the host's scale.
+pub fn set(at: usize, id: &str, v: f64) -> Ev {
+    Ev { at, kind: "value", space: CORE, id: number(id), v }
+}
+
+/// A `CLAP_EVENT_PARAM_MOD`: the amount.
+pub fn amount(at: usize, id: &str, v: f64) -> Ev {
+    Ev { at, kind: "mod", space: CORE, id: number(id), v }
+}
+
+fn list(head: &str, events: &[Ev]) -> String {
+    let mut s = format!("{head} {}", events.len());
+    for e in events {
+        s += &format!(" {} {} {} {} {:016x}", e.at, e.kind, e.space, e.id, e.v.to_bits());
+    }
+    s
+}
+
+impl Script {
+    pub fn params(self) -> Script {
+        self.cmd("params")
+    }
+    pub fn get(self, id: &str) -> Script {
+        self.cmd(&format!("value {}", number(id)))
+    }
+    pub fn events(self, events: &[Ev]) -> Script {
+        self.cmd(&list("events", events))
+    }
+    pub fn flush(self, events: &[Ev]) -> Script {
+        self.cmd(&list("flush", events))
+    }
+    /// The same events, reset, flush and reactivations in the parameter test and under the sanitizers.
+    pub fn params_run(x: &[Vec<f32>]) -> Script {
+        Script::new()
+            .create("cp.ev")
+            .activate(48000.0, MAX_FRAMES)
+            .events(&[set(0, "a", 0.25), amount(0, "b", 0.5)])
+            .process(Mode::Separate, &[8], x)
+            .reset()
+            .process(Mode::Separate, &[8], x)
+            .get("a")
+            .get("b")
+            .deactivate()
+            .activate(44100.0, MAX_FRAMES)
+            .process(Mode::Separate, &[8], x)
+            .deactivate()
+            .flush(&[set(0, "a", -1.0)])
+            .activate(48000.0, MAX_FRAMES)
+            .process(Mode::Separate, &[8], x)
+            .get("a")
     }
 }
 
@@ -480,16 +559,21 @@ impl Bundle {
     }
 }
 
-/// c-sanitize uses the sources already written by the C check. Both plugins have one mono input.
+/// c-sanitize uses the sources already written by the C check. All three plugins have one mono input.
 pub(crate) fn sanitize(
     path: &str,
     build: &onsa_driver::BuildOutput,
     tool: &c::Toolchain,
     dir: &Path,
 ) -> Result<(), String> {
-    let plugin = match path {
-        AUDIO_CASE => shape("echo").id,
-        META_CASE => META[0].id,
+    let audio_run = |id| {
+        let x = inputs(shape("echo"), 300, 4);
+        Script::reset_run(id, &x).reactivate_run(&x)
+    };
+    let script = match path {
+        AUDIO_CASE => audio_run(shape("echo").id),
+        META_CASE => audio_run(META[0].id),
+        PARAMS_CASE => Script::params_run(&[signal(340, 8)]),
         _ => return Ok(()),
     };
     let lib = dir.join("plugin.clap");
@@ -504,8 +588,7 @@ pub(crate) fn sanitize(
     cmd.args(c::sources(build)?.iter().map(|s| dir.join(s))).arg("-o").arg(&lib).arg("-lm");
     c::compile(&mut cmd, "CLAP bundle")?;
     let bundle = Bundle { lib, host: host_exe(tool, dir, flags)?, runner: tool.runner };
-    let x = inputs(shape("echo"), 300, 4);
-    bundle.run_host(&Script::reset_run(plugin, &x).reactivate_run(&x).destroy())?;
+    bundle.run_host(&script.destroy())?;
     Ok(())
 }
 
@@ -519,6 +602,12 @@ pub fn audio() -> &'static Bundle {
 pub fn meta() -> &'static Bundle {
     static B: OnceLock<Bundle> = OnceLock::new();
     B.get_or_init(|| Bundle::build(META_CASE))
+}
+
+/// tests/pipeline/clap_params, built once.
+pub fn params_bundle() -> &'static Bundle {
+    static B: OnceLock<Bundle> = OnceLock::new();
+    B.get_or_init(|| Bundle::build(PARAMS_CASE))
 }
 
 // ---------------------------------------------------------------------------------------------

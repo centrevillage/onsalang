@@ -1,0 +1,67 @@
+[package]
+name = "clap_params"
+edition = "2026"
+
+[export]
+prefix = "cp_"
+
+[targets.host]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+[[plugin]]
+flow = "fx.table"
+id = "cp.table"
+name = "Table"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.plain"
+id = "cp.plain"
+name = "Plain"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.grid"
+id = "cp.grid"
+name = "Grid"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.logf"
+id = "cp.logf"
+name = "Log"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.ev"
+id = "cp.ev"
+name = "Events"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.split"
+id = "cp.split"
+name = "Split"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.boom"
+id = "cp.boom"
+name = "Boom"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"

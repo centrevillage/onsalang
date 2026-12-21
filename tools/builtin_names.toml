@@ -318,10 +318,12 @@
 "events" = { count = 1, note = "生成する C のホストの入力列の変数名（§14.2）" }
 
 [same_spelling."crates/onsa_tests/src/clap.rs"]
+"events" = { count = 1, note = "C のホスト（clap_host.c）の命令の語" }
 "gen" = { count = 1, note = "事例の flow の名前（tests/pipeline/clap_audio）" }
 "host" = { count = 3, note = "事例のターゲットの名前と、C のホストの実行ファイルの名前" }
 "latency" = { count = 3, note = "C のホスト（clap_host.c）の命令と応答の語" }
 "pair" = { count = 1, note = "C のホスト（clap_host.c）の応答の語（in_place_pair）" }
+"params" = { count = 1, note = "C のホスト（clap_host.c）の命令の語" }
 "process" = { count = 1, note = "C のホスト（clap_host.c）の応答の語" }
 "reset" = { count = 1, note = "C のホスト（clap_host.c）の命令の語" }
 

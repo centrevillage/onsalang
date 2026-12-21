@@ -143,27 +143,18 @@ fn parameter(p: &ParamInfo, point: Point, rng: &mut Rng) -> ParamNumber {
     if lo == hi {
         return default;
     }
-    match (lo, hi, p.number(ParamKey::Step)) {
-        (Int(lo), Int(hi), step) => {
-            let Int(step) = step.unwrap_or(Int(1)) else { unreachable!() };
-            let k = rng.u32_in(0, ((hi - lo) / step) as u32);
-            Int(lo + i128::from(k) * step)
-        }
-        (Float(lo), Float(hi), step) => {
-            let x = if let Some(Float(step)) = step {
-                // Opposite ends can overflow the difference or the product.
-                let width = hi - lo;
-                let count = if width.is_finite() { width / step } else { hi / step - lo / step };
-                let k = rng.u32_in(0, count as u32);
-                f64::from(k).mul_add(step, lo)
-            } else {
-                let u = unit(rng);
-                (1.0 - u) * lo + u * hi
-            };
-            Float(x.clamp(lo, hi))
-        }
-        _ => unreachable!(),
+    let grid = params::grid(p);
+    if grid.inc != 0.0 {
+        let x = grid.point(rng.u32_in(0, grid.last as u32));
+        return match (lo, hi) {
+            (Int(_), Int(_)) => Int(x as i128),
+            (Float(a), Float(b)) => Float(x.clamp(a, b)),
+            _ => unreachable!(),
+        };
     }
+    let (Float(a), Float(b)) = (lo, hi) else { unreachable!() };
+    let u = unit(rng);
+    Float(((1.0 - u) * a + u * b).clamp(a, b))
 }
 
 pub(super) fn span(data: ArrayData) -> Value {

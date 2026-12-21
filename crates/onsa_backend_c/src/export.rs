@@ -13,6 +13,7 @@ use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnCArg, FnExport, Proce
 use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
 
 mod table;
+pub(crate) use table::parameters;
 
 const ABI_VERSION: u32 = 1;
 

@@ -324,6 +324,13 @@ fn the_descriptors_are_the_rows_of_the_manifest_byte_for_byte() {
 // ---- 8. the exports no row names, and the rows that name one flow ------------------------------------------
 
 #[test]
+fn an_incompatible_host_cannot_create_a_known_plugin() {
+    let r = audio().run(&Script::new().create_old("ca.mono").create("ca.mono"));
+    r.one("null");
+    r.one("instance");
+}
+
+#[test]
 fn an_export_that_no_row_names_is_no_plugin_and_two_rows_can_name_one_flow() {
     // fx.spare has an F64 input and an @param and is @export, and no [[plugin]] names it: the package builds, it is not in the factory,
     // and the rows that exist are all there. ca.mono and ca.mono-again are two rows of the flow fx.mono: two descriptors, and two plugins

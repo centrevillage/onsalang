@@ -1,0 +1,146 @@
+// M10-02 U1/t: the flows that the plugins of tests/pipeline/clap_params name (spec 11.7, 14.2, 14.3; S-1462, S-1463, S-1472, S-1474).
+// `table` is the list of the parameters that the host reads, `grid` and `logf` give the values that the flow reads back as samples,
+// `ev` and `split` show the frame at which a value changes (every channel has its own state), `boom` panics in the param stage.
+// No flow uses a function that is not an exact operation of F32 or F64.
+
+pub struct Grid {
+  db: F32,
+  shift: F32,
+  fine: F32,
+  fine_err: F32,
+  third: F32,
+  third64: F32,
+  odd: F32,
+  half: F32,
+  cont: F32,
+  flag: F32,
+}
+
+pub struct Logs {
+  freq: F32,
+  count: F32,
+}
+
+pub struct Duo {
+  main: [F32; 2],
+  aux: F32,
+}
+
+// The label of `title` is 1 + 90 * 3 = 271 bytes: it does not fit the 256 bytes of a CLAP name.
+@export
+pub flow table(
+  x: F32 at sample,
+  @param(default: true, label: "Power")
+  on: Bool at param,
+  @param(min: -4, max: 16, default: 3)
+  steps: I32 at param,
+  @param(min: 1, max: 16, step: 2, default: 4, id: "voices.n")
+  voices: U8 at param,
+  @param(min: 0.0, max: 8.0, step: 1.0, default: 2.0)
+  whole: F32 at param,
+  @param(min: -60.0, max: 12.0, step: 0.1, default: -0.1, unit: "dB", label: "Level")
+  level: F32 at param,
+  @param(min: 20.0, max: 20000.0, default: 1000.0, unit: "Hz", scale: "log")
+  cutoff: F32 at param,
+  @param(min: 1, max: 1024, default: 64, scale: "log")
+  size: U32 at param,
+  @param(min: 0.5, max: 4.5, step: 1.0, default: 1.5)
+  half: F32 at param,
+  @param(min: 0.0, max: 1.0, step: 0.1, default: 0.27)
+  off: F32 at param,
+  @param(min: -1.0, max: 1.0, default: 0.25)
+  cont: F64 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "aああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ")
+  title: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+@export
+pub flow plain(x: F32 at sample) -> F32 at sample {
+  x
+}
+
+// Every output is the value of one input; fine_err is 0 exactly when fine is the F64 of 0.3.
+@export
+pub flow grid(
+  @param(min: -60.0, max: 12.0, step: 0.1, default: 0.0)
+  db: F32 at param,
+  @param(min: -0.3, max: 0.7, step: 0.1, default: 0.2)
+  shift: F32 at param,
+  @param(min: 0.0, max: 1.0, step: 0.1, default: 0.0)
+  fine: F64 at param,
+  @param(min: 0.0, max: 1.9, step: 1.0 / 3.0, default: 0.0)
+  third: F32 at param,
+  @param(min: 0.0, max: 1.0, step: 1.0 / 3.0, default: 0.0)
+  third64: F64 at param,
+  @param(min: 1, max: 16, step: 2, default: 1)
+  odd: U8 at param,
+  @param(min: -1.0, max: 1.0, step: 0.5, default: 0.0)
+  half: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  cont: F32 at param,
+  @param(default: false)
+  flag: Bool at param,
+) -> Grid at sample {
+  Grid {
+    db: db,
+    shift: shift,
+    fine: F32.from(fine),
+    fine_err: F32.from((fine - 0.3) * 1.0e17),
+    third: third,
+    third64: F32.from(third64),
+    odd: odd as F32,
+    half: half,
+    cont: cont,
+    flag: if flag { 1.0 } else { 0.0 },
+  }
+}
+
+@export
+pub flow logf(
+  @param(min: 20.0, max: 20000.0, default: 1000.0, scale: "log")
+  freq: F32 at param,
+  @param(min: 1, max: 1024, default: 64, scale: "log")
+  count: U32 at param,
+) -> Logs at sample {
+  Logs { freq: freq, count: F32.from(count) }
+}
+
+// y[n] = x[n] a + b b + 0.5 y[n-1]
+@export
+pub flow ev(
+  x: F32 at sample,
+  @param(min: -2.0, max: 2.0, default: 0.5)
+  a: F32 at param,
+  @param(min: -2.0, max: 2.0, default: 0.0)
+  b: F32 at param,
+) -> F32 at sample {
+  let y = x * a + b * b + 0.5 * prev~(^y)
+  y
+}
+
+// l[n] = x0 a + b b + 0.5 l[n-1];  r[n] = x1 a - b b + 0.25 r[n-1];  aux = sc a + b
+@export
+pub flow split(
+  x: [F32; 2] at sample,
+  sc: F32 at sample,
+  @param(min: -2.0, max: 2.0, default: 0.5)
+  a: F32 at param,
+  @param(min: -2.0, max: 2.0, default: 0.0)
+  b: F32 at param,
+) -> Duo at sample {
+  let g = b * b
+  let l = x[0] * a + g + 0.5 * prev~(^l)
+  let r = x[1] * a - g + 0.25 * prev~(^r)
+  Duo { main: [l, r], aux: sc * a + b }
+}
+
+// y[n] = t[k] x[n] + 0.5 y[n-1], t = [1, 2, 4, 8]: a k of 4 or more indexes out of the array in the param stage (§9.2, §11.6).
+@export
+pub flow boom(x: F32 at sample, @param(min: 0, max: 7, default: 0) k: U32 at param) -> F32 at sample {
+  let t = [1.0, 2.0, 4.0, 8.0]
+  let g = t[k]
+  let y = g * x + 0.5 * prev~(^y)
+  y
+}

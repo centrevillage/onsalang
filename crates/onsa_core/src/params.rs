@@ -73,6 +73,64 @@ pub fn info(m: &Module, p: &Params) -> ParamInfo {
     ParamInfo { id: p.id.clone(), number: hash & 0x7fff_ffff, kind: p.kind, numbers, texts: p.texts.clone() }
 }
 
+/// §11.7: points (base + k * inc) / scale for 0 <= k <= last.
+/// An increment of zero denotes a continuous range.
+pub struct Grid {
+    pub base: f64,
+    pub inc: f64,
+    pub scale: f64,
+    pub last: f64,
+}
+
+impl Grid {
+    pub fn point(&self, k: u32) -> f64 {
+        f64::from(k).mul_add(self.inc, self.base) / self.scale
+    }
+}
+
+/// Use the digits of Show, not those of the widened F32. Scaling the
+/// spelling also avoids rounding a product such as 0.29 * 100 down.
+fn decimal_grid(kind: crate::FloatKind, lo: f64, step: f64, hi: f64) -> (f64, f64, f64, f64) {
+    let [a, b, c] = [lo, step, hi].map(|x| onsa_syntax::show_float(x, kind.width()));
+    let digits = |s: &str| s.split_once('.').unwrap().1.trim_end_matches('0').len();
+    let n = digits(&a).max(digits(&b));
+    if a.contains('e') || b.contains('e') || n > 15 {
+        return (lo, step, hi, 1.0);
+    }
+    let scaled = |s: &str| format!("{}e{n}", s).parse::<f64>().unwrap();
+    let scale = 10f64.powi(n as i32);
+    let top = if c.contains('e') || digits(&c) > 15 { hi * scale } else { scaled(&c) };
+    (scaled(&a), scaled(&b), top, scale)
+}
+
+pub fn grid(p: &ParamInfo) -> Grid {
+    use ParamKey::*;
+    use ParamNumber::*;
+    // S-1450 (1): either missing end of the test range is the default.
+    let def = p.number(Default).unwrap();
+    let lo = p.number(Min).unwrap_or(def);
+    let hi = p.number(Max).unwrap_or(def);
+    let (base, inc, top, scale) = match (p.kind, lo, hi, p.number(Step)) {
+        (ParamKind::Bool, ..) => (0.0, 1.0, 1.0, 1.0),
+        (_, Int(a), Int(b), step) => {
+            let Int(s) = step.unwrap_or(Int(1)) else { unreachable!() };
+            (a as f64, s as f64, b as f64, 1.0)
+        }
+        (ParamKind::Float(k), Float(a), Float(b), Some(Float(s))) => decimal_grid(k, a, s, b),
+        (_, Float(a), Float(b), None) => (a, 0.0, b, 1.0),
+        _ => unreachable!(),
+    };
+    let width = top - base;
+    let last = if inc == 0.0 {
+        0.0
+    } else if width.is_finite() {
+        (width / inc).floor()
+    } else {
+        (top / inc - base / inc).floor()
+    };
+    Grid { base, inc, scale, last }
+}
+
 /// Check only evaluated values, including those of independent units (§18.1).
 pub fn check(m: &Module, defs: &Defs, diagnostics: &mut Vec<onsa_diag::Diagnostic>) {
     // Even a partial lowering may have an attribute root without its

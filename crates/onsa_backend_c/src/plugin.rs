@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use onsa_core::export::{ApiName::*, ExportPlan, FlowExport, ProcessArg};
 
-use crate::emit::c_string;
+use crate::emit::{c_string, f64_lit};
 use crate::export::io_struct;
 
 pub struct Plugin<'a> {
@@ -76,9 +76,24 @@ fn ports(e: &FlowExport, arg: Option<&ProcessArg>, output: bool) -> Ports {
     Ports { count: arg.signals.len(), channels, table, argument }
 }
 
+fn parameter_table(e: &FlowExport) -> String {
+    if e.params.is_empty() {
+        return "NULL, 0".into();
+    }
+    let mut table = String::from("(const onsa__param[]){\n");
+    for (i, (_, p)) in crate::export::parameters(e).enumerate() {
+        let g = onsa_core::params::grid(p);
+        let [base, inc, scale, last] = [g.base, g.inc, g.scale, g.last].map(f64_lit);
+        let _ = writeln!(table, "    {{ &{}[{i}], {base}, {inc}, {scale}, {last} }},", e.name(ParamInfo));
+    }
+    let _ = write!(table, "  }}, sizeof({})", e.name(Params));
+    table
+}
+
 fn adapter(h: &mut String, e: &FlowExport, sym: &str) {
     let [align, bulk_align, size, bulk_size, init, reset, process, latency] =
         [Align, BulkAlign, Size, BulkSize, Init, Reset, Process, Latency].map(|row| e.name(row));
+    let params = if e.params.is_empty() { "" } else { ", c->params" };
     let input = ports(e, e.input.as_ref(), false);
     let output = ports(e, e.output.as_ref(), true);
     let _ = writeln!(
@@ -89,12 +104,13 @@ static int {sym}_init(void* s, void* bulk, float rate) {{ return {init}(s, bulk,
 static void {sym}_reset(void* s) {{ {reset}(s); }}
 static uint32_t {sym}_latency(const void* s) {{ return {latency}(s); }}
 static int {sym}_process(void* s, const onsa__call* c) {{
-  return {process}(s{}{}, c->frames);
+  return {process}(s{params}{}{}, c->frames);
 }}
 static const onsa__flow {sym}_flow = {{
   {size}, {bulk_size}, {}, {}, {}, {},
   {},
   {},
+  {}, {},
   {sym}_init, {sym}_reset, {sym}_process, {sym}_latency,
 }};"#,
         input.argument,
@@ -104,6 +120,8 @@ static const onsa__flow {sym}_flow = {{
         input.channels,
         output.channels,
         input.table,
-        output.table
+        output.table,
+        e.name(ParamCount),
+        parameter_table(e)
     );
 }

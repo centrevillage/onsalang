@@ -5,11 +5,17 @@
  * (SIGSEGV, SIGABRT, ...) ends the host with the exit code from the shared driver preamble, with no crash report.
  *   descs                    -> count N, then desc I clap M.m.r id H name H vendor H version H features H,H url H manual H support H text H
  *   create <hex id>          -> instance K desc H   |   null  (create_plugin gave NULL)  |  init-false     (K is the current instance)
+ *   create-old <hex id>      -> null (incompatible version 0)
  *   select K                 -> select K           (the commands below act on the current instance)
  *   ports                    -> ports in N out M, then port in|out I id N name H flags N ch N type H pair N|~  (audio-ports, 14.3)
  *   activate <rate> <max>    -> activate 0|1       (min frames 1; the ports are scanned first, the buffers are made when it gave true)
  *   latency                  -> latency N changed C (latency.get; C counts clap_host_latency.changed of this instance, from its create)
  *   tail                     -> tail N             (tail.get)
+ *   params                   -> params N, then param I id U flags U cookie 0|1 name H module H min B max B def B | params none
+ *                               (H ends in ! if no NUL in the array. B is 16 hex digits of the bits of a double.)
+ *   value <id>               -> value 1 B | value 0
+ *   events <n> {<frame> <value|mod> <space> <id> <B>}*n -> events N (frames from the start of the next process, in order)
+ *   flush <n> {0 <value|mod> <space> <id> <B>}*n -> flush ok
  *   process <separate|inplace> <k> <n1> .. <nk> then, for each input port and channel, n1+..+nk hex words
  *                            -> process S1 .. Sk (the clap_process_status of each call), aliased I J (an input and an output port that
  *                               got one buffer, for each pair), out P C <hex words> (each output port and channel; the buffers are
@@ -19,8 +25,10 @@
  *                               instances that are left are closed and destroyed)
  * The same buffer (inplace) is given only to a pair that the input port names in in_place_pair and that has the same channels. */
 #include <clap/entry.h>
+#include <clap/events.h>
 #include <clap/ext/audio-ports.h>
 #include <clap/ext/latency.h>
+#include <clap/ext/params.h>
 #include <clap/ext/tail.h>
 #include <clap/factory/plugin-factory.h>
 #include <clap/plugin.h>
@@ -32,7 +40,7 @@
 #include <string.h>
 
 #define MAXI 8
-#define MAXP 4
+#define MAXP 16
 #define MAXC 2
 #define MAXK 64
 typedef struct {
@@ -56,8 +64,6 @@ static const void *host_ext(const clap_host_t *h, const char *id) {
   return strcmp(id, CLAP_EXT_LATENCY) == 0 ? &host_latency : NULL;
 }
 static void host_nop(const clap_host_t *h) { (void)h; }
-static uint32_t no_events(const clap_input_events_t *l) { (void)l; return 0; }
-static const clap_event_header_t *no_event(const clap_input_events_t *l, uint32_t i) { (void)l; (void)i; return NULL; }
 static bool refuse(const clap_output_events_t *l, const clap_event_header_t *e) { (void)l; (void)e; return false; }
 
 static void hex(const char *s) {
@@ -113,10 +119,87 @@ static void print_ports(Inst *s) {
     }
 }
 
+#define MAXE 256
+/* The events of the commands "events" and "flush": the frame of each (from the first frame of the whole "process" command, not of one
+ * call) and the event itself. */
+typedef union {
+  clap_event_header_t h;
+  clap_event_param_value_t value;
+  clap_event_param_mod_t mod;
+} Ev;
+typedef struct { unsigned n; uint32_t pos[MAXE]; Ev ev[MAXE]; } Evs;
+static Evs queued;
+
+static uint32_t list_size(const clap_input_events_t *l) { return ((const Evs *)l->ctx)->n; }
+static const clap_event_header_t *list_get(const clap_input_events_t *l, uint32_t i) {
+  const Evs *e = (const Evs *)l->ctx;
+  return i < e->n ? &e->ev[i].h : NULL;
+}
+static double read_double(void) {
+  unsigned long long w;
+  double v;
+  if (scanf(" %llx", &w) != 1) exit(2);
+  uint64_t u = w;
+  memcpy(&v, &u, 8);
+  return v;
+}
+static unsigned long long bits_of(double v) {
+  uint64_t u;
+  memcpy(&u, &v, 8);
+  return u;
+}
+/* n, then n times: <frame> <value|mod> <space id> <param id> <16 hex digits of the double>; the frames do not go down (CLAP's rule
+ * for a host). */
+static void read_events(Evs *e) {
+  if (scanf(" %u", &e->n) != 1 || e->n > MAXE) exit(2);
+  for (unsigned i = 0; i < e->n; i++) {
+    unsigned pos, space, id;
+    char kind[8];
+    if (scanf(" %u %7s %u %u", &pos, kind, &space, &id) != 4 || (i && pos < e->pos[i - 1])) exit(2);
+    double v = read_double();
+    e->pos[i] = pos;
+    Ev *ev = &e->ev[i];
+    memset(ev, 0, sizeof *ev);
+    if (!strcmp(kind, "value"))
+      ev->value = (clap_event_param_value_t){ { sizeof ev->value, pos, (uint16_t)space, CLAP_EVENT_PARAM_VALUE, 0 }, id, NULL, -1, -1, -1, -1, v };
+    else if (!strcmp(kind, "mod"))
+      ev->mod = (clap_event_param_mod_t){ { sizeof ev->mod, pos, (uint16_t)space, CLAP_EVENT_PARAM_MOD, 0 }, id, NULL, -1, -1, -1, -1, v };
+    else
+      exit(2);
+  }
+}
+/* A string of an array of the plugin: one with no end inside the array is marked with "!". */
+static void hex_in(const char *s, size_t cap) {
+  size_t n = 0;
+  while (n < cap && s[n]) n++;
+  if (!n) printf("-");
+  for (size_t i = 0; i < n; i++) printf("%02x", (unsigned char)s[i]);
+  if (n == cap) printf("!");
+}
+static const clap_plugin_params_t *params_of(Inst *s) {
+  return (const clap_plugin_params_t *)s->p->get_extension(s->p, CLAP_EXT_PARAMS);
+}
+static void do_params(Inst *s) {
+  const clap_plugin_params_t *e = params_of(s);
+  if (!e) { printf("params none\n"); return; }
+  uint32_t n = e->count(s->p);
+  printf("params %u\n", n);
+  for (uint32_t i = 0; i < n; i++) {
+    clap_param_info_t q;
+    memset(&q, 0x55, sizeof q); /* what the plugin does not write shows */
+    if (!e->get_info(s->p, i, &q)) { printf("param %u false\n", i); continue; }
+    printf("param %u id %u flags %u cookie %d name ", i, q.id, q.flags, q.cookie != NULL);
+    hex_in(q.name, sizeof q.name);
+    printf(" module ");
+    hex_in(q.module, sizeof q.module);
+    printf(" min %016llx max %016llx def %016llx\n", bits_of(q.min_value), bits_of(q.max_value), bits_of(q.default_value));
+  }
+}
+
 static void do_process(Inst *s) {
   char mode[16];
   unsigned k, n[MAXK], total = 0;
-  if (scanf(" %15s %u", mode, &k) != 2 || k > MAXK) exit(2);
+  if (scanf(" %15s %u", mode, &k) != 2 || !k || k > MAXK) exit(2);
   for (unsigned i = 0; i < k; i++) { if (scanf(" %u", &n[i]) != 1 || n[i] > s->max) exit(2); total += n[i]; }
   float *in[MAXP][MAXC], *out[MAXP][MAXC];
   for (unsigned p = 0; p < s->in_ports; p++)
@@ -133,12 +216,19 @@ static void do_process(Inst *s) {
       if (s->port[1][p].in_place_pair == s->port[0][j].id && s->port[1][p].channel_count == s->port[0][j].channel_count) alias[p] = (int)j;
   }
   if (!s->processing) { if (!s->p->start_processing(s->p)) exit(2); s->processing = 1; }
-  clap_input_events_t ie = { NULL, no_events, no_event };
+  static Evs call;
+  clap_input_events_t ie = { &call, list_size, list_get };
+  unsigned next = 0;
+  if (queued.n && queued.pos[queued.n - 1] >= total) exit(2);
   clap_output_events_t oe = { NULL, refuse };
   printf("process");
   unsigned at = 0;
   for (unsigned i = 0; i < k; at += n[i], i++) {
     float *ip[MAXP][MAXC], *op[MAXP][MAXC];
+    for (call.n = 0; next < queued.n && queued.pos[next] < at + n[i]; next++, call.n++) {
+      call.ev[call.n] = queued.ev[next];
+      call.ev[call.n].h.time = queued.pos[next] - at;
+    }
     clap_audio_buffer_t ib[MAXP], ob[MAXP];
     for (unsigned j = 0; j < s->out_ports; j++)
       for (unsigned c = 0; c < s->port[0][j].channel_count; c++) {
@@ -151,13 +241,16 @@ static void do_process(Inst *s) {
         memcpy(ip[p][c], &in[p][c][at], n[i] * sizeof(float));
       }
     for (unsigned p = 0; p < s->in_ports; p++) ib[p] = (clap_audio_buffer_t){ ip[p], NULL, s->port[1][p].channel_count, 0, 0 };
-    for (unsigned j = 0; j < s->out_ports; j++) ob[j] = (clap_audio_buffer_t){ op[j], NULL, s->port[0][j].channel_count, 0, 0 };
+    for (unsigned j = 0; j < s->out_ports; j++) ob[j] = (clap_audio_buffer_t){ op[j], NULL, s->port[0][j].channel_count, 0, 1 };
     clap_process_t pr = { s->steady, n[i], NULL, s->in_ports ? ib : NULL, s->out_ports ? ob : NULL, s->in_ports, s->out_ports, &ie, &oe };
     printf(" %d", (int)s->p->process(s->p, &pr));
+    /* §14.3: the plugin must clear a nonzero mask on every output. */
+    for (unsigned j = 0; j < s->out_ports; j++) if (ob[j].constant_mask != 0) exit(2);
     s->steady += n[i];
     for (unsigned j = 0; j < s->out_ports; j++)
       for (unsigned c = 0; c < s->port[0][j].channel_count; c++) memcpy(&out[j][c][at], op[j][c], n[i] * sizeof(float));
   }
+  queued.n = 0;
   printf("\n");
   for (unsigned p = 0; p < s->in_ports; p++) if (alias[p] >= 0) printf("aliased %u %d\n", p, alias[p]);
   for (unsigned j = 0; j < s->out_ports; j++)
@@ -193,11 +286,13 @@ int main(int argc, char **argv) {
     if (!strcmp(w, "descs")) {
       printf("count %u\n", factory->get_plugin_count(factory));
       for (unsigned i = 0; i < factory->get_plugin_count(factory); i++) desc_line(i, factory->get_plugin_descriptor(factory, i));
-    } else if (!strcmp(w, "create")) {
+    } else if (!strcmp(w, "create") || !strcmp(w, "create-old")) {
+      int old = !strcmp(w, "create-old");
       if (scanf(" %511s", w) != 1 || ninst == MAXI) return 2;
       char *id = unhex(w);
       s = &insts[ninst];
       s->host = (clap_host_t){ CLAP_VERSION_INIT, s, "onsa-test-host", "onsa", "", "1", host_ext, host_nop, host_nop, host_nop };
+      if (old) s->host.clap_version.major = 0;
       s->p = factory->create_plugin(factory, &s->host, id);
       free(id);
       if (!s->p) printf("null\n");
@@ -224,6 +319,26 @@ int main(int argc, char **argv) {
     } else if (!strcmp(w, "tail")) {
       const clap_plugin_tail_t *e = (const clap_plugin_tail_t *)s->p->get_extension(s->p, CLAP_EXT_TAIL);
       if (e) printf("tail %u\n", e->get(s->p)); else printf("tail none\n");
+    } else if (!strcmp(w, "params")) {
+      do_params(s);
+    } else if (!strcmp(w, "value")) {
+      unsigned id;
+      double v = 0.0;
+      const clap_plugin_params_t *e = params_of(s);
+      if (scanf(" %u", &id) != 1 || !e) return 2;
+      if (e->get_value(s->p, id, &v)) printf("value 1 %016llx\n", bits_of(v)); else printf("value 0\n");
+    } else if (!strcmp(w, "events")) {
+      read_events(&queued);
+      printf("events %u\n", queued.n);
+    } else if (!strcmp(w, "flush")) {
+      static Evs now;
+      const clap_plugin_params_t *e = params_of(s);
+      read_events(&now);
+      if (!e) return 2;
+      clap_input_events_t in = { &now, list_size, list_get };
+      clap_output_events_t out = { NULL, refuse };
+      e->flush(s->p, &in, &out);
+      printf("flush ok\n");
     } else if (!strcmp(w, "process")) {
       if (!s->active) return 2;
       do_process(s);

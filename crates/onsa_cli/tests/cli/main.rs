@@ -86,6 +86,7 @@ mod flow_input_type_notes;
 mod flow_syntax;
 mod flow_syntax_decisions;
 mod flow_unused_reach_model;
+mod flows_steps;
 mod fmt_comments;
 mod fmt_lines_lists;
 mod fmt_many_files;
