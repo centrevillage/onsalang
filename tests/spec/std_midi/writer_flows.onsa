@@ -307,3 +307,22 @@ test "messages make events of the transport and the transport makes messages" {
   assert p.out[0] == (1, midi.Message.note_on(0, 60, 100))
   assert p.out[1] == (3, midi.Message.note_off(0, 60, 0))
 }
+
+test "a note on and a zero velocity note at the same position start then stop" {
+  let ms: [keys_to_transport.Event; 2] = [
+    keys_to_transport.Event.m(2, midi.Message.note_on(3, 60, 80)),
+    keys_to_transport.Event.m(2, midi.Message.note_on(3, 60, 0)),
+  ]
+  let a = keys_to_transport.render(ms, 3, 48000.0)
+  assert a.out.len() == 2
+  assert a.out[0] == (2, transport.Event.START)
+  assert a.out[1] == (2, transport.Event.STOP)
+  let ts: [transport_to_notes.Event; 2] = [
+    transport_to_notes.Event.t(a.out[0].0, a.out[0].1),
+    transport_to_notes.Event.t(a.out[1].0, a.out[1].1),
+  ]
+  let b = transport_to_notes.render(ts, 3, 48000.0)
+  assert b.out.len() == 2
+  assert b.out[0] == (2, midi.Message.note_on(0, 60, 100))
+  assert b.out[1] == (2, midi.Message.note_off(0, 60, 0))
+}

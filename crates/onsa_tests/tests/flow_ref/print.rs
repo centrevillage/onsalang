@@ -216,7 +216,7 @@ fn render(w: &mut Writer, (e, call): (usize, &str), f: &str, sample_rate: f32, r
 }
 
 /// What the evaluator gave at `place`, as the condition of an `assert`.
-fn expect(place: &str, v: &Value) -> Result<String, String> {
+pub(super) fn expect(place: &str, v: &Value) -> Result<String, String> {
     Ok(match v {
         Value::F32(x) if x.is_nan() => format!("{place} != {place}"),
         Value::F64(x) if x.is_nan() => format!("{place} != {place}"),

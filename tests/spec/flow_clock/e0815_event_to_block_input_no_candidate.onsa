@@ -204,3 +204,8 @@ pub flow to_text_input(m: U32 at event, x: U32 at sample) -> U32 at sample {
 pub flow to_unknown_name(m: U32 at event) -> U32 at sample {
   unknown_name~(m)   //~ E0815
 }
+
+// A read in a modifier condition and an @param declaration still preclude the edit.
+pub flow guarded(m: U32 at event, x: U32 at sample) -> U32 at sample { in_a_condition~(m, x).reset_if~(m == 0).when~(x > 0) }   //~ E0815
+
+pub flow guarded_param(m: F32 at event, c: Bool at sample) -> F32 at sample { param_input~(m).when~(c).reset_if~(m == 0.0) }   //~ E0815

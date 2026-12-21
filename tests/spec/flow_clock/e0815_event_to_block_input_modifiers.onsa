@@ -1,0 +1,25 @@
+// onsa.toml
+// [test]
+// spec = ["§11.10", "§11.11", "§18.1"]
+// [[test.fix]]
+// at = "16:11"
+// code = "E0815"
+// candidate = 1
+// clean = true
+// [[test.fix]]
+// at = "24:11"
+// code = "E0815"
+// candidate = 1
+// clean = true
+
+pub flow send(m: U32 at event, x: U32 at sample) -> U32 at sample {
+  scaled~(m, x).reset_if~(m == 0).when~(x > 0)   //~ E0815
+}
+
+pub flow scaled(p: U32 at block, x: U32 at sample) -> U32 at sample {
+  prev~(x).when~(x > 1) * p
+}
+
+pub flow send_after(m: U32 at event, x: U32 at sample) -> U32 at sample {
+  scaled~(m, x).when~(x > 0).reset_if~(m == 0)   //~ E0815
+}

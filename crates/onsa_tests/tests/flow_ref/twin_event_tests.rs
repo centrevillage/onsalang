@@ -3,6 +3,11 @@
 
 use std::collections::BTreeSet;
 
+use onsa_driver::{Analyzed, Loaded, PackageInput, Purpose, TestRun, analyze_loaded, lower_evaluated, run_tests};
+use onsa_tests::flow_ref::interp_host::{InterpHost, Wrappers};
+use onsa_tests::flow_ref::{flow::Instance, sema_view::View, value::Value};
+
+use super::print::expect;
 use super::twin_event::{Ran, cover, covers, make, run};
 use super::twin_tests::{heavy_inputs, heavy_seeds};
 
@@ -73,4 +78,79 @@ fn heavy_the_first_seeds_hold_everything_and_these_are_the_ones_to_choose_the_ga
     }
     println!("chosen {chosen:?}");
     assert!(left.is_empty(), "the first 600 seeds do not hold {left:?}");
+}
+
+/// §11.9, §11.11. The events inside the slow part run at every position, in order (doubling the
+/// previous value makes the order visible). Only the even positions pass that state to the twin.
+const EDGE: &str = "
+flow slow(m: F32 at event) -> F32 at sample {
+  let a = prev~(^a) * 2.0 + m
+  fb~(a, 2, 0, 1) + (a at sample)
+}
+flow edge(m: F32 at event) -> F32 at event {
+  Some(slow~(m).down~(2))
+}
+";
+
+fn checked(seed: u64, src: &str) -> (Loaded, Analyzed) {
+    let mut loaded = Loaded::from_input(PackageInput::single_file(format!("edge_{seed}.onsa"), src)).unwrap();
+    let a = analyze_loaded(&mut loaded).unwrap();
+    assert!(a.diagnostics.is_empty(), "seed {seed}: {}", onsa_diag::to_text(&loaded.sources, &a.diagnostics));
+    (loaded, a)
+}
+
+/// §11.6. One uninterrupted run on the evaluator, then split the calls in the interpreter.
+/// The cut at 3 falls between events, off the slow grid. Include both zero frames and frames without events.
+fn check_edge(seed: u64) {
+    let (program, _) = make(seed, false);
+    let mut src = program.split_once("\ntest ").unwrap().0.to_string() + EDGE;
+    let (_, a) = checked(seed, &src);
+    let view = View::new(&a);
+    let def = view.flows().into_iter().find(|&id| view.shown_name(id) == "edge").unwrap();
+    // Some generated forms call F32.from (a std function).
+    let wrappers = Wrappers::default();
+    let mut host = InterpHost::new(None, &wrappers);
+    let mut instance =
+        Instance::init(view, def, 8.0, &[], Some(&mut host)).unwrap_or_else(|stop| panic!("seed {seed}: {stop:?}"));
+    let events = [(1, 1.0), (2, 2.0), (3, 3.0), (3, 4.0), (4, 5.0), (8, 6.0)];
+    let given: Vec<_> = events.map(|(p, x)| (p, "m".to_string(), Value::F32(x))).into();
+    let (_, out) = instance
+        .process_events(&[], &[], 10, &given, Some(&mut host))
+        .unwrap_or_else(|stop| panic!("seed {seed}: {stop:?}"));
+    assert_eq!(out.iter().map(|e| e.0).collect::<Vec<_>>(), [0, 2, 4, 6, 8], "seed {seed}");
+
+    src += "test \"event boundary\" {\n  var s = edge.init(8.0)\n  var y: [(U32, F32); 8] = [(0, 0.0); 8]\n";
+    let mut start = 0;
+    for (i, end) in [3, 3, 5, 8, 10].into_iter().enumerate() {
+        let inside = |p: usize| (start..end).contains(&p);
+        let inputs: Vec<_> =
+            events.iter().filter(|e| inside(e.0)).map(|(p, x)| format!("edge.Event.m({}, {x:?})", p - start)).collect();
+        let want: Vec<_> = out.iter().filter(|e| inside(e.0)).collect();
+        src += &format!("  let e{i}: [edge.Event; {}] = [{}]\n", inputs.len(), inputs.join(", "));
+        src += &format!("  assert edge.process(inout s, e{i}, {}, inout y) == {}\n", end - start, want.len());
+        for (j, (p, value)) in want.into_iter().enumerate() {
+            let same = expect(&format!("y[{j}].1"), value).unwrap();
+            src += &format!("  assert y[{j}].0 == {} && {same}\n", p - start);
+        }
+        start = end;
+    }
+    src += "}\n";
+    let (loaded, a) = checked(seed, &src);
+    let module = lower_evaluated(&a, Purpose::Test).unwrap();
+    let run = run_tests(&loaded.sources, &module, &Default::default()).unwrap();
+    let TestRun::Ran(r) = run else { panic!("seed {seed}: {run:?}") };
+    assert!(r.tests.len() == 1 && r.passed() == 1, "seed {seed}: {}", r.render_text(&loaded.sources));
+}
+
+#[test]
+fn event_boundaries_match_the_evaluator() {
+    onsa_diag::stack::run(|| GATE[..6].iter().copied().for_each(check_edge));
+}
+
+#[test]
+#[ignore = "heavy: the gate item `heavy` runs it"]
+fn heavy_event_boundaries_match_the_evaluator() {
+    let seeds = heavy_inputs(heavy_seeds(300));
+    assert!(!seeds.is_empty());
+    onsa_diag::stack::run(move || seeds.into_iter().for_each(check_edge));
 }
