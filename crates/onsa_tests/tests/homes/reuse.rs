@@ -445,11 +445,15 @@ fn saved_const_index() {
 // { call = "fn", args = { p = 5 }, status = 0, result = 10 },
 // ] },
 // { name = "miss", target = "t", fn = "order.miss", steps = [
-// { call = "fn", args = { p = 5 }, status = 1, panic_message = "index out of range", panic_line = 68 },
+// { call = "fn", args = { p = 5 }, status = 1, panic_message = "index out of range", panic_line = 72 },
 // ] },
 // ]
 "# + PUT + "
-fn size() -> U32 { 5 }
+fn size() -> U32 {
+ var n: U32 = 0
+ for _ in 0 ..< 5 { n = n + 1 }
+ n
+}
 const K: U32 = 5
 const SUM: U32 = 2 + 3
 const CALL: U32 = size()
@@ -481,6 +485,12 @@ pub fn {name}(p: U32) -> U32 {{
     for (name, index) in cases {
         assert_eq!(m.fn_(id(name)).saved_reads().len(), usize::from(name != "many"), "{index}");
     }
+    // The value of `CALL` is known only after the evaluation, which marks the bounds again.
+    let mut known = 0;
+    walk::walk_block(m.fn_(id("call")).body.as_ref().unwrap(), &mut |e| {
+        known += usize::from(matches!(e.kind, ExprKind::Index { bounds: onsa_core::Bounds::Known, .. }));
+    });
+    assert_eq!(known, 1);
     let bound = onsa_interp::with_homes(m);
     for it in [&plain, &Interp::new(&bound)] {
         assert!(matches!(it.call(id("hit"), vec![Value::U32(5)]).unwrap(), Value::U32(10)));
@@ -490,6 +500,37 @@ pub fn {name}(p: U32) -> U32 {{
     let run = host::run_target("t", &frag.test.host.iter().collect::<Vec<_>>(), &out);
     assert_eq!(run.results.len(), 2);
     assert!(run.results.iter().all(|r| matches!(r.outcome, host::Outcome::Passed { .. })), "{run:?}");
+}
+
+// A window that waits for no constant, before or after one that does, keeps
+// the wait. Alone in its module: a wait of any function judges all again.
+#[test]
+fn saved_const_index_and_another() {
+    for (i, j) in [("K", "0"), ("0", "K")] {
+        let text = ORDER.to_owned()
+            + PUT
+            + &format!(
+                "const K: U32 = 5
+@export
+pub fn run(p: U32) -> U32 {{
+ var a = [1;6]
+ var c = [2;6]
+ let old = a
+ let old2 = c
+ let b = put(old,p)
+ let b2 = put(old2,p)
+ let y = old[{i}]
+ let y2 = old2[{j}]
+ a = b
+ c = b2
+ y + y2 + a[p] + c[p]
+}}
+"
+            );
+        let m = build_order(&text).1.module;
+        let id = Interp::new(&m).fn_by_name("order.run").unwrap();
+        assert_eq!(m.fn_(id).saved_reads().len(), 2, "{i} {j}");
+    }
 }
 
 #[test]

@@ -1,9 +1,9 @@
 //! Little-endian render calls (§11.6). Only the active fields go on the wire.
 use Value::*;
+pub(super) use onsa_backend_c::test_unit::REPLY_OK;
 use onsa_core::{CTy, FloatKind, Module, TyKind, TypeDefKind, Types};
 use onsa_interp::{ArrayData, Rendered, SpanRef, Value, show, slot};
 
-pub(super) const REPLY_OK: u32 = 0;
 pub(super) const REPLY_PANIC: u32 = 1;
 
 // The source of render is frames, or the first channel of the first input (§11.6).

@@ -101,7 +101,7 @@ pub fn emit_soft(m: &Module, flows: &[usize], fp: &[FlowFp], fp_ftz: bool) -> Re
 
 pub const HOST: &str = include_str!("../../../runtime/c/onsa__test_host.c");
 
-const REPLY_OK: u32 = 0;
+pub const REPLY_OK: u32 = 0;
 
 const PRELUDE: &str = r#"
 #if !defined(__BYTE_ORDER__) || !defined(__ORDER_LITTLE_ENDIAN__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
