@@ -73,7 +73,7 @@ pub enum Place { Local(LocalId), Field(Box<Place>, u32), Index(Box<Place>, Expr,
   `homes` は、`lower/homes.rs` が `hoisted` を決めた後に、同じブロックの中で写しを省ける局所変数について記録する（V-38）。その後に `bounds::no_fill` が集成体の初期化を省ける局所変数を記録する（V-39）。
   `save` が指す要素の読みは、C でその呼び出しの直前に範囲内のときだけ保存し、添字の検査は元の位置に残す（§11.3）。
   `reuse` の候補では、呼び手の `homes` を決める前にもこの判定を行い、結果の初期値を省けるときは `reuse` を付けない。
-  定数の評価で区間や本体が変わった後と bulk の分割の後にも、`reuse`・`homes`・`no_fill` を `hoisted`・`moves` とともに作り直す。
+  定数の評価で区間や本体が変わった後、評価の前に値の分からない定数の添字だけで保存を見送った読みがあるとき（`Module.pending_save`）、bulk の分割の後にも、`reuse`・`homes`・`no_fill` を `hoisted`・`moves` とともに作り直す。
   ビューを含む根と局所変数は除く。引数の場所では `inout` に書け、借用の場所と、`ForRange`・`Build` の変数を添字にした `Known` の場所は読むだけにする。
   全ての末尾がタプルのリテラルで射影でしか読まない局所変数には、欄ごとに `Home.part` を記録できる。C では重ねなかった欄だけを宣言する。
 - 範囲の内と示せる配列の添字を `Known` にするのは区間の段（`bounds/`）の一か所で、`fold` の直後と、正規化（`fold_normal`）の後に関数ごとに行う（§9.2、S-1264。`LowerOptions::skip_normalize` では前の回だけ）。
