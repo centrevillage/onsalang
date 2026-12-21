@@ -27,6 +27,9 @@
 //! the sum of such a value and an amount; a midpoint of two points that is not exact in binary (`step: 0.1`, 0.25); a panic of a value
 //! that changes inside a block (are the frames before it zeros too?); the truncation aside, any other field of `get_info`.
 
+#[path = "clap_params/clap_state.rs"]
+mod clap_state;
+
 use onsa_tests::clap::*;
 
 const STEPPED: u32 = 1 << 0;

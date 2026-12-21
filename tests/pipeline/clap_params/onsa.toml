@@ -65,3 +65,11 @@ name = "Boom"
 vendor = "Onsa test"
 version = "1.0.0"
 category = "effect"
+
+[[plugin]]
+flow = "fx.txt"
+id = "cp.txt"
+name = "Texts"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"

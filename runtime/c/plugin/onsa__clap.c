@@ -6,6 +6,7 @@
 #include "clap/ext/audio-ports.h"
 #include "clap/ext/latency.h"
 #include "clap/ext/params.h"
+#include "clap/ext/state.h"
 #include "clap/ext/tail.h"
 #include "onsa__plugin.h"
 #include "onsa__glue.h"
@@ -20,8 +21,6 @@ static const clap_plugin_descriptor_t onsa__descs[] = { ONSA__PLUGINS(ONSA__DESC
 #define ONSA__FLOW(flow, id, name, vendor, version, category) &flow,
 static const onsa__flow* const onsa__flows[] = { ONSA__PLUGINS(ONSA__FLOW) };
 enum { ONSA__PLUGIN_COUNT = sizeof(onsa__descs) / sizeof(onsa__descs[0]) };
-
-typedef struct { _Atomic double value; double mod; } onsa__value;
 
 typedef struct onsa__clap {
   clap_plugin_t plugin;
@@ -97,12 +96,14 @@ static bool CLAP_ABI onsa__get_value(const clap_plugin_t* p, clap_id id, double*
   return true;
 }
 static bool CLAP_ABI onsa__value_to_text(const clap_plugin_t* p, clap_id id, double x, char* buf, uint32_t size) {
-  (void)p; (void)id; (void)x; (void)buf; (void)size;
-  return false;
+  const onsa__flow* f = onsa__self(p)->flow;
+  uint32_t i = onsa__find(f, id);
+  return i < f->param_count && onsa__format(&f->params[i], x, buf, size);
 }
 static bool CLAP_ABI onsa__text_to_value(const clap_plugin_t* p, clap_id id, const char* text, double* x) {
-  (void)p; (void)id; (void)text; (void)x;
-  return false;
+  const onsa__flow* f = onsa__self(p)->flow;
+  uint32_t i = onsa__find(f, id);
+  return i < f->param_count && onsa__parse(&f->params[i], text, x);
 }
 
 /* Only the processing thread builds Params. Clear before reading so a
@@ -146,6 +147,27 @@ static void CLAP_ABI onsa__flush(const clap_plugin_t* p, const clap_input_events
 static const clap_plugin_params_t onsa__params = {
   onsa__param_count, onsa__get_info, onsa__get_value, onsa__value_to_text, onsa__text_to_value, onsa__flush
 };
+
+static int64_t onsa__write(const void* ctx, const void* buf, uint64_t n) {
+  return ((const clap_ostream_t*)ctx)->write(ctx, buf, n);
+}
+static int64_t onsa__read(const void* ctx, void* buf, uint64_t n) {
+  return ((const clap_istream_t*)ctx)->read(ctx, buf, n);
+}
+static bool CLAP_ABI onsa__state_save(const clap_plugin_t* p, const clap_ostream_t* s) {
+  const onsa__clap* c = onsa__self(p);
+  return onsa__save(c->flow, c->values, p->desc->version, (onsa__output){ s, onsa__write });
+}
+static bool CLAP_ABI onsa__state_load(const clap_plugin_t* p, const clap_istream_t* s) {
+  onsa__clap* c = onsa__self(p);
+  onsa__input in = { .ctx = s, .read = onsa__read };
+  if (!onsa__load(c->flow, c->values, &in)) return false;
+  atomic_store(&c->changed, true);
+  const clap_host_params_t* h = c->host->get_extension(c->host, CLAP_EXT_PARAMS);
+  if (h) h->rescan(c->host, CLAP_PARAM_RESCAN_VALUES);
+  return true;
+}
+static const clap_plugin_state_t onsa__state = { onsa__state_save, onsa__state_load };
 
 static bool CLAP_ABI onsa__init(const clap_plugin_t* p) { (void)p; return true; }
 static void CLAP_ABI onsa__destroy(const clap_plugin_t* p) {
@@ -198,6 +220,7 @@ static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const 
   return CLAP_PROCESS_CONTINUE;
 }
 static const void* CLAP_ABI onsa__extension(const clap_plugin_t* p, const char* id) {
+  if (strcmp(id, CLAP_EXT_STATE) == 0 && onsa__param_count(p)) return &onsa__state;
   if (strcmp(id, CLAP_EXT_PARAMS) == 0 && onsa__param_count(p)) return &onsa__params;
   if (strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) return &onsa__ports;
   if (strcmp(id, CLAP_EXT_LATENCY) == 0) return &onsa__latency;

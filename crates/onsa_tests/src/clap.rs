@@ -194,6 +194,9 @@ pub enum Mode {
 pub struct Script(String);
 
 fn hex(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return "-".to_string();
+    }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -340,6 +343,50 @@ impl Script {
     }
 }
 
+/// A read or write size larger than every state in the tests.
+pub const STREAM_MAX: usize = 1 << 20;
+
+impl Script {
+    pub fn state_ext(self) -> Script {
+        self.cmd("stateext")
+    }
+    pub fn text(self, id: &str, v: f64) -> Script {
+        self.text_cap(id, 256, v)
+    }
+    pub fn text_cap(self, id: &str, cap: usize, v: f64) -> Script {
+        self.cmd(&format!("text {} {cap} {:016x}", number(id), v.to_bits()))
+    }
+    pub fn parse(self, id: &str, text: &str) -> Script {
+        self.cmd(&format!("parse {} {}", number(id), hex(text.as_bytes())))
+    }
+    pub fn save(self) -> Script {
+        self.save_by(STREAM_MAX, None)
+    }
+    /// Writes of at most `max` bytes; after `limit` bytes in all, `write` gives -1.
+    pub fn save_by(self, max: usize, limit: Option<usize>) -> Script {
+        let limit = limit.map_or(-1, |n| n as i64);
+        self.cmd(&format!("save {max} {limit}"))
+    }
+    pub fn load(self, state: &[u8]) -> Script {
+        self.load_by(STREAM_MAX, None, state)
+    }
+    /// Reads of at most `max` bytes; at the byte `fail`, `read` gives -1 (else 0 at the end).
+    pub fn load_by(self, max: usize, fail: Option<usize>, state: &[u8]) -> Script {
+        let fail = fail.map_or(-1, |n| n as i64);
+        self.cmd(&format!("load {max} {fail} {}", hex(state)))
+    }
+    /// Whether the hosts of the instances created after this give `clap.params`.
+    pub fn host_params(self, on: bool) -> Script {
+        self.cmd(&format!("host-params {}", on as u8))
+    }
+    pub fn rescans(self) -> Script {
+        self.cmd("rescans")
+    }
+    pub fn locale(self) -> Script {
+        self.cmd("locale")
+    }
+}
+
 /// What a command answered: the lines before its `done`.
 pub struct Section(pub Vec<String>);
 
@@ -372,7 +419,7 @@ pub struct Desc {
 }
 
 /// `~` is NULL (None), `-` is empty.
-fn unhex(w: &str) -> Option<Vec<u8>> {
+pub fn unhex(w: &str) -> Option<Vec<u8>> {
     match w {
         "~" => None,
         "-" => Some(Vec::new()),

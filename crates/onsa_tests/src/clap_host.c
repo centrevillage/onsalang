@@ -14,6 +14,14 @@
  *   params                   -> params N, then param I id U flags U cookie 0|1 name H module H min B max B def B | params none
  *                               (H ends in ! if no NUL in the array. B is 16 hex digits of the bits of a double.)
  *   value <id>               -> value 1 B | value 0
+ *   stateext                 -> stateext 0|1
+ *   text <id> <cap> <B>      -> text 0|1 H ok|over (H ends in ! if no NUL, over if any byte at or past cap changed)
+ *   parse <id> <H>           -> parse 0|1 B
+ *   save <max> <limit>       -> save 0|1 writes N H (max bytes per call, error at limit, -1 for no error)
+ *   load <max> <fail> <H>    -> load 0|1 rescan N flags F (max bytes per call, error at fail, -1 for no error)
+ *   host-params <0|1>        -> host-params 0|1 (whether subsequent hosts give clap.params)
+ *   rescans                  -> rescans N flags F (from create)
+ *   locale                   -> locale <name>|none (a decimal comma)
  *   events <n> {<frame> <value|mod> <space> <id> <B>}*n -> events N (frames from the start of the next process, in order)
  *   flush <n> {0 <value|mod> <space> <id> <B>}*n -> flush ok
  *   process <separate|inplace> <k> <n1> .. <nk> then, for each input port and channel, n1+..+nk hex words
@@ -29,11 +37,13 @@
 #include <clap/ext/audio-ports.h>
 #include <clap/ext/latency.h>
 #include <clap/ext/params.h>
+#include <clap/ext/state.h>
 #include <clap/ext/tail.h>
 #include <clap/factory/plugin-factory.h>
 #include <clap/plugin.h>
 #include <clap/process.h>
 #include <dlfcn.h>
+#include <locale.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +60,8 @@ typedef struct {
   int alive, active, processing;
   uint32_t max;
   int64_t steady;
+  unsigned rescans, rescan_flags; /* clap_host_params.rescan of this instance, from its create */
+  int no_params;                  /* this host gives no clap.params */
   clap_audio_port_info_t port[2][MAXP];
   float *buf[2][MAXP][MAXC];
 } Inst;
@@ -59,11 +71,19 @@ static unsigned ninst, cur;
 
 static void on_changed(const clap_host_t *h) { ((Inst *)h->host_data)->changed++; }
 static const clap_host_latency_t host_latency = { on_changed };
+static void on_rescan(const clap_host_t *h, clap_param_rescan_flags flags) {
+  Inst *s = (Inst *)h->host_data;
+  s->rescans++;
+  s->rescan_flags |= flags;
+}
+static void on_clear(const clap_host_t *h, clap_id id, clap_param_clear_flags flags) { (void)h; (void)id; (void)flags; }
+static void host_nop(const clap_host_t *h) { (void)h; }
+static const clap_host_params_t host_params = { on_rescan, on_clear, host_nop };
+static int give_params = 1; /* the command host-params */
 static const void *host_ext(const clap_host_t *h, const char *id) {
-  (void)h;
+  if (strcmp(id, CLAP_EXT_PARAMS) == 0 && !((Inst *)h->host_data)->no_params) return &host_params;
   return strcmp(id, CLAP_EXT_LATENCY) == 0 ? &host_latency : NULL;
 }
-static void host_nop(const clap_host_t *h) { (void)h; }
 static bool refuse(const clap_output_events_t *l, const clap_event_header_t *e) { (void)l; (void)e; return false; }
 
 static void hex(const char *s) {
@@ -196,6 +216,142 @@ static void do_params(Inst *s) {
   }
 }
 
+/* ---- the texts of the parameters and the state (M10-02 U2) ---- */
+
+#define TEXT_BUF 512
+#define SENTINEL 0x3ff0123456789abcULL /* out_value before text_to_value */
+
+/* The next word as the bytes of its hex digits ("-" is empty), with a NUL after them; *len is the number of bytes. The exact
+ * size is allocated, so that a read past the NUL is one past the allocation. */
+static unsigned char *read_hex(size_t *len) {
+  size_t cap = 64, n = 0;
+  char *w = malloc(cap);
+  int c = getchar();
+  while (c == ' ' || c == '\n' || c == '\t' || c == '\r') c = getchar();
+  for (; c != EOF && c != ' ' && c != '\n' && c != '\t' && c != '\r'; c = getchar()) {
+    if (n + 1 == cap) w = realloc(w, cap *= 2);
+    w[n++] = (char)c;
+  }
+  w[n] = 0;
+  if (!n) exit(2);
+  *len = n / 2;
+  unsigned char *b = (unsigned char *)unhex(w);
+  free(w);
+  return b;
+}
+static void hex_bytes(const unsigned char *b, size_t n) {
+  if (!n) printf("-");
+  for (size_t i = 0; i < n; i++) printf("%02x", b[i]);
+}
+/* text <id> <capacity> <bits>: value_to_text into a buffer of that capacity inside a larger one. */
+static void do_text(Inst *s) {
+  unsigned id, cap;
+  const clap_plugin_params_t *e = params_of(s);
+  if (scanf(" %u %u", &id, &cap) != 2 || cap >= TEXT_BUF || !e) exit(2);
+  double v = read_double();
+  unsigned char buf[TEXT_BUF];
+  memset(buf, 0xaa, sizeof buf);
+  bool ok = e->value_to_text(s->p, id, v, (char *)buf, cap);
+  int over = 0;
+  for (unsigned i = cap; i < TEXT_BUF; i++) over |= buf[i] != 0xaa;
+  printf("text %d ", ok);
+  if (ok) hex_in((const char *)buf, cap);
+  else printf("-");
+  printf(" %s\n", over ? "over" : "ok");
+}
+/* parse <id> <hex of the text> */
+static void do_parse(Inst *s) {
+  unsigned id;
+  size_t n;
+  const clap_plugin_params_t *e = params_of(s);
+  if (scanf(" %u", &id) != 1 || !e) exit(2);
+  unsigned char *text = read_hex(&n);
+  uint64_t u = SENTINEL;
+  double v;
+  memcpy(&v, &u, 8);
+  bool ok = e->text_to_value(s->p, id, (const char *)text, &v);
+  printf("parse %d %016llx\n", ok, bits_of(v));
+  free(text);
+}
+static const clap_plugin_state_t *state_of(Inst *s) {
+  return (const clap_plugin_state_t *)s->p->get_extension(s->p, CLAP_EXT_STATE);
+}
+/* A stream of the state: at most max bytes each call; a write gives -1 once limit bytes are taken, a read gives -1 at the byte fail
+ * (-1: never). calls ends a loop that goes on after the end or an error. */
+typedef struct {
+  unsigned char *data;
+  size_t len, cap, pos, max, calls;
+  long long limit, fail;
+} Stream;
+static int64_t on_write(const clap_ostream_t *o, const void *buffer, uint64_t size) {
+  Stream *t = (Stream *)o->ctx;
+  if (++t->calls > 1000000) exit(2);
+  if (!size) return 0;
+  if (t->limit >= 0 && t->len >= (size_t)t->limit) return -1;
+  size_t n = size < t->max ? (size_t)size : t->max;
+  if (t->limit >= 0 && n > (size_t)t->limit - t->len) n = (size_t)t->limit - t->len;
+  if (t->len + n > t->cap) {
+    t->cap = (t->len + n) * 2;
+    t->data = realloc(t->data, t->cap);
+  }
+  memcpy(t->data + t->len, buffer, n);
+  t->len += n;
+  return (int64_t)n;
+}
+static int64_t on_read(const clap_istream_t *i, void *buffer, uint64_t size) {
+  Stream *t = (Stream *)i->ctx;
+  if (++t->calls > 1000000) exit(2);
+  if (t->fail >= 0 && t->pos >= (size_t)t->fail) return -1;
+  size_t n = t->len - t->pos;
+  if (n > size) n = (size_t)size;
+  if (n > t->max) n = t->max;
+  if (t->fail >= 0 && n > (size_t)t->fail - t->pos) n = (size_t)t->fail - t->pos;
+  memcpy(buffer, t->data + t->pos, n);
+  t->pos += n;
+  return (int64_t)n;
+}
+/* save <max> <limit> */
+static void do_save(Inst *s) {
+  Stream t = { .limit = -1, .fail = -1 };
+  const clap_plugin_state_t *e = state_of(s);
+  unsigned long long max;
+  if (scanf(" %llu %lld", &max, &t.limit) != 2 || !max || !e) exit(2);
+  t.max = (size_t)max;
+  clap_ostream_t o = { &t, on_write };
+  bool ok = e->save(s->p, &o);
+  printf("save %d writes %zu ", ok, t.calls);
+  hex_bytes(t.data, t.len);
+  printf("\n");
+  free(t.data);
+}
+/* load <max> <fail> <hex of the state>; the line has the calls of clap_host_params.rescan made by this load. */
+static void do_load(Inst *s) {
+  Stream t = { .limit = -1, .fail = -1 };
+  const clap_plugin_state_t *e = state_of(s);
+  unsigned long long max;
+  if (scanf(" %llu %lld", &max, &t.fail) != 2 || !max || !e) exit(2);
+  t.max = (size_t)max;
+  t.data = read_hex(&t.len);
+  unsigned before = s->rescans, flags = s->rescan_flags;
+  s->rescan_flags = 0;
+  clap_istream_t i = { &t, on_read };
+  bool ok = e->load(s->p, &i);
+  printf("load %d rescan %u flags %u\n", ok, s->rescans - before, s->rescan_flags);
+  s->rescan_flags |= flags;
+  free(t.data);
+}
+/* locale: the first of these names that the machine has and whose decimal point is a comma. */
+static void do_locale(void) {
+  static const char *const names[] = { "de_DE.UTF-8", "fr_FR.UTF-8", "de_DE.utf8", "fr_FR.utf8" };
+  for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
+    if (setlocale(LC_ALL, names[i]) && strcmp(localeconv()->decimal_point, ",") == 0) {
+      printf("locale %s\n", names[i]);
+      return;
+    }
+  setlocale(LC_ALL, "C");
+  printf("locale none\n");
+}
+
 static void do_process(Inst *s) {
   char mode[16];
   unsigned k, n[MAXK], total = 0;
@@ -272,6 +428,26 @@ static void close_inst(Inst *s) {
   s->processing = s->active = 0;
 }
 
+#ifdef ONSA_DRIVER_SANITIZED
+/* Short transfers and a truncated second load, on the same instance as the event run. */
+static bool check_state(Inst *s) {
+  const clap_plugin_state_t *ext = state_of(s);
+  Stream t = { .max = 3, .limit = -1, .fail = -1 };
+  clap_ostream_t out = { &t, on_write };
+  clap_istream_t in = { &t, on_read };
+  bool ok = ext && ext->save(s->p, &out) && t.len;
+  t.max = 5;
+  ok = ok && ext->load(s->p, &in);
+  t.pos = 0;
+  if (ok) {
+    t.len--;
+    ok = !ext->load(s->p, &in);
+  }
+  free(t.data);
+  return ok;
+}
+#endif
+
 int main(int argc, char **argv) {
   if (!onsa_driver_signals()) return 1;
   if (argc != 2) return 2;
@@ -292,6 +468,7 @@ int main(int argc, char **argv) {
       char *id = unhex(w);
       s = &insts[ninst];
       s->host = (clap_host_t){ CLAP_VERSION_INIT, s, "onsa-test-host", "onsa", "", "1", host_ext, host_nop, host_nop, host_nop };
+      s->no_params = !give_params;
       if (old) s->host.clap_version.major = 0;
       s->p = factory->create_plugin(factory, &s->host, id);
       free(id);
@@ -301,6 +478,11 @@ int main(int argc, char **argv) {
     } else if (!strcmp(w, "select")) {
       if (scanf(" %u", &cur) != 1 || cur >= ninst) return 2;
       printf("select %u\n", cur);
+    } else if (!strcmp(w, "host-params")) {
+      if (scanf(" %d", &give_params) != 1) return 2;
+      printf("host-params %d\n", give_params);
+    } else if (!strcmp(w, "locale")) {
+      do_locale();
     } else if (!s->alive) return 2;
     else if (!strcmp(w, "ports")) {
       if (!scan(s)) printf("no-ports\n"); else print_ports(s);
@@ -342,10 +524,25 @@ int main(int argc, char **argv) {
     } else if (!strcmp(w, "process")) {
       if (!s->active) return 2;
       do_process(s);
+    } else if (!strcmp(w, "stateext")) {
+      printf("stateext %d\n", state_of(s) != NULL);
+    } else if (!strcmp(w, "text")) {
+      do_text(s);
+    } else if (!strcmp(w, "parse")) {
+      do_parse(s);
+    } else if (!strcmp(w, "save")) {
+      do_save(s);
+    } else if (!strcmp(w, "load")) {
+      do_load(s);
+    } else if (!strcmp(w, "rescans")) {
+      printf("rescans %u flags %u\n", s->rescans, s->rescan_flags);
     } else if (!strcmp(w, "reset")) {
       if (!s->active) return 2;
       s->p->reset(s->p); printf("reset ok\n");
     } else if (!strcmp(w, "deactivate") || !strcmp(w, "destroy")) {
+#ifdef ONSA_DRIVER_SANITIZED
+      if (w[2] == 's' && params_of(s) && !check_state(s)) return 3;
+#endif
       close_inst(s);
       if (w[2] == 's') { s->p->destroy(s->p); s->alive = 0; }
       printf("%s ok\n", w);

@@ -80,7 +80,7 @@ pub flow grid(
   half: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
   cont: F32 at param,
-  @param(default: false)
+  @param(default: false, unit: "switch")
   flag: Bool at param,
 ) -> Grid at sample {
   Grid {
@@ -143,4 +143,25 @@ pub flow boom(x: F32 at sample, @param(min: 0, max: 7, default: 0) k: U32 at par
   let g = t[k]
   let y = g * x + 0.5 * prev~(^y)
   y
+}
+
+// The values of `txt` are read only through the texts and the state (M10-02 U2/t): a wide F64, a large F32 with a unit that is not
+// ASCII, the ends of I8, I32 and U32, and a unit of one sign.
+@export
+pub flow txt(
+  x: F32 at sample,
+  @param(min: -1000000000.0, max: 1000000000.0, default: 0.0)
+  wide: F64 at param,
+  @param(min: 0.0, max: 1000000.0, default: 100.0, unit: "µs")
+  time: F32 at param,
+  @param(min: -128, max: 127, default: -1)
+  small: I8 at param,
+  @param(min: -2147483648, max: 2147483647, step: 256, default: 0)
+  low: I32 at param,
+  @param(min: 4294967000, max: 4294967295, default: 4294967295)
+  high: U32 at param,
+  @param(min: 0.0, max: 100.0, default: 50.0, unit: "%")
+  share: F32 at param,
+) -> F32 at sample {
+  x
 }
