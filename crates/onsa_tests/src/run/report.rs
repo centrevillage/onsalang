@@ -238,90 +238,21 @@ pub fn reconcile(runs: Vec<CaseRun>, list: &Pending) -> Report {
         } else if whole.len() > 1 || (!whole.is_empty() && !named.is_empty()) {
             failures.push("listed in tests/pending.toml more than once (as a whole and by test)".to_string());
         } else if let Some(e) = whole.first() {
-            let expects_internal = e.expect == Some(pending::Expect::Internal);
-            let internal = run.problems.iter().any(|p| matches!(p, Problem::Internal(_)));
-            // The copies of a pending case are not the output to keep: not
-            // judged, neither a failure nor a reason to wait (X-3); counted.
-            let before = run.problems.len();
-            run.problems.retain(|p| !matches!(p, Problem::FixCopy(_)));
-            report.unjudged_copies += before - run.problems.len();
-            // Never silenced: the errors of the case and of the harness, an
-            // internal error the entry does not expect, and the fix
-            // candidates (each is listed on its own, W3-17).
-            let kept = |p: &Problem| match p {
-                Problem::Case(_) | Problem::Harness(_) | Problem::FixContract { .. } | Problem::FixUnchecked(_) => true,
-                Problem::Internal(_) => !expects_internal,
-                _ => false,
-            };
-            let (case_errors, others): (Vec<&Problem>, Vec<&Problem>) = run.problems.iter().partition(|p| kept(p));
-            failures.extend(case_errors.iter().map(|p| p.text()));
-            if others.is_empty() && case_errors.is_empty() {
-                failures
-                    .push(format!("passes but is listed in tests/pending.toml (until {}); remove the entry", e.until));
-            } else if case_errors.is_empty() && expects_internal && !internal {
-                failures.push(format!(
-                    "is listed in tests/pending.toml with `expect = \"internal\"`, but fails without an internal error: {}",
-                    others.iter().map(|p| p.text()).collect::<Vec<_>>().join("; ")
-                ));
-            } else if case_errors.is_empty() {
-                pending_entry = Some((*e).clone());
-            }
-            run.problems.retain(kept);
+            pending_entry = reconcile_whole(&mut run, e, &mut failures, &mut report.unjudged_copies);
         } else {
-            for (e, name) in &named {
-                if run.host_names.iter().any(|h| h == name) {
-                    let before = run.problems.len();
-                    run.problems.retain(|p| !matches!(p, Problem::Host { name: n, .. } if n == name));
-                    let passed = run
-                        .hosts
-                        .iter()
-                        .any(|h| h.name == *name && matches!(h.outcome, crate::host::Outcome::Passed { .. }));
-                    if run.problems.len() < before {
-                        pending_hosts.push(name.to_string());
-                    } else if passed {
-                        failures.push(format!(
-                            "the host sequence \"{name}\" passes but is listed in tests/pending.toml (until {}); \
-                             remove the entry",
-                            e.until
-                        ));
-                    } else {
-                        failures.push(format!(
-                            "tests/pending.toml lists the host sequence \"{name}\", but it did not run; the entry \
-                             holds only the failures of its own steps"
-                        ));
-                    }
-                    continue;
-                }
-                if run.mode != Mode::Test {
-                    failures.push(format!(
-                        "tests/pending.toml lists the test \"{name}\", but the case is not `mode = \"test\"`"
-                    ));
-                    continue;
-                }
-                let t = match pending_test(&run.tests, name) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        failures.push(e);
-                        continue;
-                    }
-                };
-                let full = full_name(t);
-                if t.testfail || t.panic {
-                    let mark = if t.testfail { "TESTFAIL" } else { "PANIC" };
-                    failures.push(format!(
-                        "the test \"{name}\" is both marked {mark} and listed in tests/pending.toml; keep one"
-                    ));
-                    continue;
-                }
-                let before = run.problems.len();
-                run.problems.retain(|p| !matches!(p, Problem::TestFailed { full: f, .. } if *f == full));
-                if run.problems.len() < before {
-                    pending_tests.push(name.to_string());
+            for (e, name) in named {
+                let (result, pending, kind) = if run.host_names.iter().any(|h| h == name) {
+                    (reconcile_host(&mut run, name), &mut pending_hosts, "host sequence")
                 } else {
-                    failures.push(format!(
-                        "the test \"{name}\" passes but is listed in tests/pending.toml (until {}); remove the entry",
+                    (reconcile_test(&mut run, name), &mut pending_tests, "test")
+                };
+                match result {
+                    Ok(true) => pending.push(name.to_string()),
+                    Ok(false) => failures.push(format!(
+                        "the {kind} \"{name}\" passes but is listed in tests/pending.toml (until {}); remove the entry",
                         e.until
-                    ));
+                    )),
+                    Err(message) => failures.push(message),
                 }
             }
             failures.extend(run.problems.iter().map(Problem::text));
@@ -336,4 +267,74 @@ pub fn reconcile(runs: Vec<CaseRun>, list: &Pending) -> Report {
         });
     }
     report
+}
+
+fn reconcile_whole(
+    run: &mut CaseRun,
+    e: &pending::Entry,
+    failures: &mut Vec<String>,
+    unjudged_copies: &mut usize,
+) -> Option<pending::Entry> {
+    let mut pending_entry = None;
+    let expects_internal = e.expect == Some(pending::Expect::Internal);
+    let internal = run.problems.iter().any(|p| matches!(p, Problem::Internal(_)));
+    // The copies of a pending case are not the output to keep: not
+    // judged, neither a failure nor a reason to wait (X-3); counted.
+    let before = run.problems.len();
+    run.problems.retain(|p| !matches!(p, Problem::FixCopy(_)));
+    *unjudged_copies += before - run.problems.len();
+    // Never silenced: the errors of the case and of the harness, an
+    // internal error the entry does not expect, and the fix
+    // candidates (each is listed on its own, W3-17).
+    let kept = |p: &Problem| match p {
+        Problem::Case(_) | Problem::Harness(_) | Problem::FixContract { .. } | Problem::FixUnchecked(_) => true,
+        Problem::Internal(_) => !expects_internal,
+        _ => false,
+    };
+    let (case_errors, others): (Vec<&Problem>, Vec<&Problem>) = run.problems.iter().partition(|p| kept(p));
+    failures.extend(case_errors.iter().map(|p| p.text()));
+    if others.is_empty() && case_errors.is_empty() {
+        failures.push(format!("passes but is listed in tests/pending.toml (until {}); remove the entry", e.until));
+    } else if case_errors.is_empty() && expects_internal && !internal {
+        failures.push(format!(
+            "is listed in tests/pending.toml with `expect = \"internal\"`, but fails without an internal error: {}",
+            others.iter().map(|p| p.text()).collect::<Vec<_>>().join("; ")
+        ));
+    } else if case_errors.is_empty() {
+        pending_entry = Some(e.clone());
+    }
+    run.problems.retain(kept);
+    pending_entry
+}
+
+/// Remove only this test's failures. Return whether it failed as expected.
+fn reconcile_test(run: &mut CaseRun, name: &str) -> Result<bool, String> {
+    if run.mode != Mode::Test {
+        return Err(format!("tests/pending.toml lists the test \"{name}\", but the case is not `mode = \"test\"`"));
+    }
+    let t = pending_test(&run.tests, name)?;
+    if t.testfail || t.panic {
+        let mark = if t.testfail { "TESTFAIL" } else { "PANIC" };
+        return Err(format!("the test \"{name}\" is both marked {mark} and listed in tests/pending.toml; keep one"));
+    }
+    let full = full_name(t);
+    let before = run.problems.len();
+    run.problems.retain(|p| !matches!(p, Problem::TestFailed { full: f, .. } if *f == full));
+    Ok(run.problems.len() < before)
+}
+
+/// As for a test, but a sequence that did not run did not pass either.
+fn reconcile_host(run: &mut CaseRun, name: &str) -> Result<bool, String> {
+    let before = run.problems.len();
+    run.problems.retain(|p| !matches!(p, Problem::Host { name: n, .. } if n == name));
+    if run.problems.len() < before {
+        Ok(true)
+    } else if run.hosts.iter().any(|h| h.name == name && matches!(h.outcome, crate::host::Outcome::Passed { .. })) {
+        Ok(false)
+    } else {
+        Err(format!(
+            "tests/pending.toml lists the host sequence \"{name}\", but it did not run; the entry \
+             holds only the failures of its own steps"
+        ))
+    }
 }

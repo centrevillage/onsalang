@@ -72,6 +72,7 @@ impl Comparison {
         let flow = &m.flows[index];
         let _scope = onsa_diag::internal::item_scope(flow.name_span);
         let ty = m.fn_(flow.fns.render.unwrap()).ret;
+        let events = flow.out_per_frame.is_some();
         let mut checked = false;
         for host in &mut self.hosts {
             if host.flows.binary_search(&index).is_err() {
@@ -82,7 +83,7 @@ impl Comparison {
             checked = true;
             let mut stats = wire::Stats::default();
             let result = host.render(input).and_then(|reply| {
-                wire::compare(m, ty, out, &reply, (!host.soft).then_some(&mut stats)).map_err(|diff| {
+                wire::compare(m, ty, events, out, &reply, (!host.soft).then_some(&mut stats)).map_err(|diff| {
                     // A difference may precede a malformed tail.
                     let mut b = &reply[4..];
                     wire::read(m, ty, &mut b);

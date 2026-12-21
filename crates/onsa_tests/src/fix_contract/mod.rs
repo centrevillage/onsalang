@@ -227,6 +227,7 @@ enum Of<'a> {
 /// [`check`], [`check_manifest`] or [`check_build`].
 fn candidates(files: Files, setup: &Setup, loaded: &Loaded, of: Of) -> Checked {
     let before = if let Of::Check(a) = of { Some(Before::of(a)) } else { None };
+    let checks = CandidateChecks { files: &files, setup, loaded, of, before };
     let diagnostics = match of {
         Of::Check(a) => &a.diagnostics,
         Of::Manifest => loaded.manifest_diagnostics(),
@@ -260,62 +261,7 @@ fn candidates(files: Files, setup: &Setup, loaded: &Loaded, of: Of) -> Checked {
             if let Some(i) = spec {
                 used[i] = true;
             }
-            let rank = d.stage.check_rank();
-            if rank.is_none() && matches!(of, Of::Check(_)) {
-                out.problems.push(unchecked_stage(&target, d));
-                continue;
-            }
-            let after = match recheck(setup, loaded, &files, fix) {
-                Ok(a) => a,
-                Err(why) => {
-                    out.problems.push(Problem::FixUnchecked(format!("{target} `{}`: {why}", fix.title())));
-                    continue;
-                }
-            };
-            out.targets.push(target.clone());
-            if !files.package && matches!(of, Of::Check(_)) {
-                let text = || loaded.sources.file(d.span.file).text().to_string();
-                out.single.get_or_insert_with(|| (text(), Vec::new())).1.push((d.code, fix.clone()));
-            }
-            let spec = spec.map(|i| &specs[i]);
-            let edits = moved(fix, &after.applied);
-            for (file, text) in after.applied.texts.iter().filter(|(f, _)| Some(**f) != loaded.toml_file()) {
-                let name = loaded.sources.file(*file).name();
-                let read = Readings::of(*file, loaded.sources.file(*file).text(), text);
-                let (messages, compared) = edit_problems(&read, *file, &edits, &format!("in {name}, "));
-                out.edits_compared += compared;
-                for m in messages {
-                    out.problems.push(Problem::FixContract {
-                        target: target.clone(),
-                        message: format!("fix candidate {target} `{}`: {m}", fix.title()),
-                    });
-                }
-            }
-            let (messages, clean) = match rank.zip(before.as_ref()) {
-                Some((rank, before)) => judge(&files, rank, before, &edits, &after, spec),
-                None => (judge_manifest(&files, &after, spec, of), 0),
-            };
-            out.clean_units += clean;
-            for message in messages {
-                out.problems.push(Problem::FixContract {
-                    target: target.clone(),
-                    message: format!("fix candidate {target} `{}`: {message}", fix.title()),
-                });
-            }
-            if spec.is_some_and(|s| s.same_code) {
-                for (file, text) in &after.applied.texts {
-                    if let Some(diff) = code_difference(loaded.sources.file(*file).text(), text) {
-                        out.problems.push(Problem::FixContract {
-                            target: target.clone(),
-                            message: format!(
-                                "fix candidate {target} `{}`: `same_code`: in {}, {diff}",
-                                fix.title(),
-                                loaded.sources.file(*file).name()
-                            ),
-                        });
-                    }
-                }
-            }
+            checks.check_one(d, fix, target, spec.map(|i| &specs[i]), &mut out);
         }
     }
     for (s, used) in specs.iter().zip(used) {
@@ -331,6 +277,70 @@ fn candidates(files: Files, setup: &Setup, loaded: &Loaded, of: Of) -> Checked {
         }
     }
     out
+}
+
+/// The case before applying any candidate, shared by all its rechecks.
+struct CandidateChecks<'a> {
+    files: &'a Files,
+    setup: &'a Setup,
+    loaded: &'a Loaded,
+    of: Of<'a>,
+    before: Option<Before<'a>>,
+}
+
+impl CandidateChecks<'_> {
+    fn check_one(&self, d: &Diagnostic, fix: &Fix, target: String, spec: Option<&FixSpec>, out: &mut Checked) {
+        let rank = d.stage.check_rank();
+        if rank.is_none() && self.before.is_some() {
+            out.problems.push(unchecked_stage(&target, d));
+            return;
+        }
+        let loaded = self.loaded;
+        let after = match recheck(self.setup, loaded, self.files, fix) {
+            Ok(a) => a,
+            Err(why) => {
+                out.problems.push(Problem::FixUnchecked(format!("{target} `{}`: {why}", fix.title())));
+                return;
+            }
+        };
+        out.targets.push(target.clone());
+        if !self.files.package && self.before.is_some() {
+            let text = || loaded.sources.file(d.span.file).text().to_string();
+            out.single.get_or_insert_with(|| (text(), Vec::new())).1.push((d.code, fix.clone()));
+        }
+        let mut violation = |message: &str| {
+            out.problems.push(Problem::FixContract {
+                target: target.clone(),
+                message: format!("fix candidate {target} `{}`: {message}", fix.title()),
+            });
+        };
+        let edits = moved(fix, &after.applied);
+        for (file, text) in after.applied.texts.iter().filter(|(f, _)| Some(**f) != loaded.toml_file()) {
+            let name = loaded.sources.file(*file).name();
+            let read = Readings::of(*file, loaded.sources.file(*file).text(), text);
+            let (messages, compared) = edit_problems(&read, *file, &edits, &format!("in {name}, "));
+            out.edits_compared += compared;
+            for m in messages {
+                violation(&m);
+            }
+        }
+        let (messages, clean) = match rank.zip(self.before.as_ref()) {
+            Some((rank, before)) => judge(self.files, rank, before, &edits, &after, spec),
+            None => (judge_manifest(self.files, &after, spec, self.of), 0),
+        };
+        out.clean_units += clean;
+        for message in messages {
+            violation(&message);
+        }
+        if spec.is_some_and(|s| s.same_code) {
+            for (file, text) in &after.applied.texts {
+                let source = loaded.sources.file(*file);
+                if let Some(diff) = code_difference(source.text(), text) {
+                    violation(&format!("`same_code`: in {}, {diff}", source.name()));
+                }
+            }
+        }
+    }
 }
 
 /// A candidate of a diagnostic whose stage the runner cannot check again

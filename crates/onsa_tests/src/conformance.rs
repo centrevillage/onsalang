@@ -210,8 +210,7 @@ fn interp_run(
             let mut values = Vec::new();
             for e in shape.events.iter().filter(|e| (start..start + block).contains(&e.pos)) {
                 let v = e.payload.as_ref().map_or(Value::Unit, |(_, v)| v.clone());
-                let ty = module.fn_(e.make).params[1].ty;
-                let v = if module.std_event(ty).is_some() { Value::Struct(vec![v]) } else { v };
+                let v = if module.std_event(e.declared).is_some() { Value::Struct(vec![v]) } else { v };
                 let event = interp.call(e.make, vec![Value::U32(e.pos - start), v]);
                 values.push(event.map_err(|err| format!("Event.{}: {err:?}", e.input))?);
             }
@@ -243,6 +242,7 @@ fn interp_run(
                     if n > data.len() {
                         return Err(format!("interpreter event count {n} exceeds cap {}", data.len()));
                     }
+                    let std = module.std_event(fns.c_output.unwrap().value).is_some();
                     for j in 0..n {
                         let Value::Tuple(pair) = data.get(j) else { return Err(format!("missing event {j}")) };
                         let [Value::U32(pos), v] = pair.as_slice() else {
@@ -252,7 +252,7 @@ fn interp_run(
                             return Err(format!("interpreter event {j} pos {pos} outside block {b}"));
                         }
                         let v = match v {
-                            Value::Struct(fields) if fields.len() == 1 => &fields[0],
+                            Value::Struct(fields) if std => &fields[0],
                             _ => v,
                         };
                         output.events.push((start + pos, v.clone()));

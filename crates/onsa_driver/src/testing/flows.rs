@@ -1,6 +1,6 @@
 //! Automatic checks of selected exports (§11.6, §18.2).
 use super::{
-    Comparison, SelectedFlow, Skip, TestFailure, TestOptions,
+    Comparison, SelectedFlow, Skip, TestFailure, TestOptions, TestStatus,
     backends::wire,
     failure_of,
     inputs::{Case, FRAMES, Point, SPLIT, Stimulus, inputs, span, std_events},
@@ -20,9 +20,9 @@ pub struct FlowOutcome {
 impl FlowOutcome {
     pub fn status(&self) -> &'static str {
         match (&self.failure, &self.reason) {
-            (Some(_), _) => "failed",
+            (Some(_), _) => TestStatus::Failed.as_str(),
             (_, Some(_)) => "skipped",
-            _ => "ok",
+            _ => TestStatus::Ok.as_str(),
         }
     }
 }
@@ -128,8 +128,7 @@ fn check(
         let Value::Span(s) = v else { unreachable!() };
         s.array()
     });
-    // render has already checked the full capacity fits U32 (§11.6).
-    let capacity = |frames, n| flow.out_per_frame.map_or(frames, |a| a * frames + n);
+    let capacity = |frames, n| flow.out_per_frame.map_or(frames, |a| wire::event_capacity(a, frames, n));
     let size = capacity(FRAMES, events.as_ref().map_or(0, |a| a.len()));
     let mut joined = Vec::new();
     for &(_, ty, planar) in &flow.outputs {
@@ -175,7 +174,8 @@ fn check(
         let used = it.call_inout(process, &state, args).map_err(panic)?;
         #[cfg(test)]
         let used = tests::edit(_opts, start, &out, used);
-        if let Value::U32(n) = used {
+        if flow.out_per_frame.is_some() {
+            let Value::U32(n) = used else { unreachable!() };
             if n > cap {
                 return Err(assertion(flow, format!("out: {n} events exceed capacity {cap} at frame {start}")));
             }
@@ -217,7 +217,12 @@ fn verify(
             for (data, len) in [(xs, xs.len()), (&*ys, written)] {
                 for i in 0..len {
                     let v = data.get(i);
-                    let x = if let Value::Tuple(pair) = &v { &pair[1] } else { &v };
+                    let x = if flow.out_per_frame.is_some() {
+                        let Value::Tuple(pair) = &v else { unreachable!() };
+                        &pair[1]
+                    } else {
+                        &v
+                    };
                     if x.as_f32().is_some_and(|x| !x.is_finite()) || x.as_f64().is_some_and(|x| !x.is_finite()) {
                         return Err(format!("{path}[{i}] is {}", show(m, *ty, &v)));
                     }
@@ -265,14 +270,13 @@ fn describe(m: &Module, flow: &FlowMeta, name: &str, case: &Case, opts: &TestOpt
     if !flow.fns.constructors.is_empty() {
         order = if case.reversed { ", reverse events" } else { ", events in declaration order" };
         let Some(Value::Span(s)) = values.next() else { unreachable!() };
-        let inputs = onsa_core::export::event_inputs(m, &flow.fns);
+        let inputs: Vec<_> = onsa_core::export::event_inputs(m, &flow.fns).collect();
         let events = (0..s.len).map(|i| {
             let Value::Event { pos, input, value } = s.array().get(i) else { unreachable!() };
-            let (key, ty) = &inputs[input as usize];
-            let declared = m.fn_(flow.fns.constructors[input as usize]).params[1].ty;
+            let port = &inputs[input as usize];
             let word = |kind| std_events(kind).iter().find(|r| value.as_u32() == Some(r.1)).unwrap().2.into();
-            let v = m.std_event(declared).map_or_else(|| show(m, *ty, &value), word);
-            format!("{name}.Event.{key}({pos}, {v})")
+            let v = m.std_event(port.declared).map_or_else(|| show(m, port.storage, &value), word);
+            format!("{name}.Event.{}({pos}, {v})", port.name)
         });
         args.push(format!("[{}]", events.collect::<Vec<_>>().join(", ")));
     }
@@ -303,14 +307,16 @@ fn describe(m: &Module, flow: &FlowMeta, name: &str, case: &Case, opts: &TestOpt
     });
     args.push(show(m, onsa_core::Types::float(FloatKind::F32), case.args.last().unwrap()));
     let point = match case.point {
+        Point::Default => "default".into(),
+        Point::Low => "low".into(),
+        Point::High => "high".into(),
         Point::Random(i) => format!("random {i}"),
-        other => format!("{other:?}").to_lowercase(),
     };
     let stimulus = match case.stimulus {
         Stimulus::Noise => format!("noise (--filter {} --seed {})", flow.name, opts.seed),
         Stimulus::Impulse => "impulse (with `use std.array`)".into(),
         Stimulus::Frames => format!("{FRAMES} frames"),
-        other => format!("{other:?}").to_lowercase(),
+        Stimulus::Silence => "silence".into(),
     };
     let blocks = if split { format!(", [{FRAMES}] vs [{SPLIT}, {}]", FRAMES - SPLIT) } else { String::new() };
     let fp = if matches!(opts.fp, onsa_interp::FpMode::Strict) { "" } else { ", strict-ftz" };

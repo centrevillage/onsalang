@@ -10,8 +10,8 @@
 // that has `uses {Random}`, which is an E0200 at its declaration, S-74) is an E0601 at the use; a function that is not the body of a `test` has neither `Random` nor, with no row, `Alloc`,
 // and its call of `check` reports the `Random` alone, with no candidate (the report of `Alloc` has the candidate `uses {Alloc}`, which would leave the `Random` an error, S-1441 (2): `fixes = 0`);
 // a closure with no row or with `uses {}` that renders, the body of a `par` that renders and the function of `array.from_fn` that renders (S-1441 (3): they stay pure), are an E0601 as before; a property that is not `Alloc`-compatible with its place, or whose
-// type is not the one of `p`, is an E0401; the Buf that a user would hoist out of the property to use in it is an E0712. The reports hold today and after M5-02 U3 (the forms that the
-// change makes valid are in tests/spec/test/check_render_pkg and check_render_example.onsa). One error per unit (P-01): each form is a test or a function of its own.
+// type is not the one of `p`, is an E0401; the Buf that a user would hoist out of the property to use in it is an E0712. For properties that can call `render`, see
+// tests/spec/test/check_render_pkg and check_render_example.onsa. One error per unit (P-01): each form is a test or a function of its own.
 
 use std.array
 use std.dsp.test.impulse

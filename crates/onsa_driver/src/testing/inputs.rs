@@ -28,7 +28,8 @@ pub(super) fn std_events(kind: StdEvent) -> &'static [(usize, u32, &'static str)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub(super) enum Point {
     Default,
     Low,
@@ -36,7 +37,8 @@ pub(super) enum Point {
     Random(u8),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub(super) enum Stimulus {
     Frames,
     Silence,
@@ -191,21 +193,18 @@ fn signal(interp: &Interp, flow: &FlowMeta, stimulus: Stimulus, rng: &mut Rng) -
 }
 
 fn events(interp: &Interp, flow: &FlowMeta, reversed: bool) -> Option<Value> {
-    let constructors = &flow.fns.constructors;
-    if constructors.is_empty() {
+    let mut inputs: Vec<_> = onsa_core::export::event_inputs(interp.m, &flow.fns).collect();
+    if inputs.is_empty() {
         return None;
     }
-    let mut inputs: Vec<_> = onsa_core::export::event_inputs(interp.m, &flow.fns).iter().enumerate().collect();
     if reversed {
         inputs.reverse();
     }
     let mut events = Vec::new();
     for (at, pos) in [0, SPLIT, FRAMES - 1].into_iter().enumerate() {
         let on = pos == SPLIT;
-        for &(i, &(_, ty)) in &inputs {
-            // The constructor takes the declared type, `ty` is what the event stores.
-            let declared = interp.m.fn_(constructors[i]).params[1].ty;
-            let lits = match (interp.m.std_event(declared), interp.m.tys.kind(ty)) {
+        for input in &inputs {
+            let lits = match (interp.m.std_event(input.declared), interp.m.tys.kind(input.storage)) {
                 (Some(kind), _) => {
                     std_events(kind).iter().filter(|r| r.0 == at).map(|r| Lit::Int(r.1.into())).collect()
                 }
@@ -217,8 +216,8 @@ fn events(interp: &Interp, flow: &FlowMeta, reversed: bool) -> Option<Value> {
                 _ => unreachable!(),
             };
             events.extend(lits.iter().map(|lit| {
-                let value = Box::new(interp.literal(lit, ty, flow.name_span));
-                Value::Event { pos, input: i as u32, value }
+                let value = Box::new(interp.literal(lit, input.storage, flow.name_span));
+                Value::Event { pos, input: input.number, value }
             }));
         }
     }

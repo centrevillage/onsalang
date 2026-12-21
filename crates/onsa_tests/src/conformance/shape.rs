@@ -111,6 +111,7 @@ pub(super) struct Event {
     pub(super) pos: u32,
     pub(super) input: String,
     pub(super) make: FnId,
+    pub(super) declared: CTy,
     pub(super) payload: Option<(Scalar, Value)>,
 }
 
@@ -169,15 +170,15 @@ impl Shape {
             .map(|(n, t)| signal(m, n, *t, None, "the `sample` input"))
             .collect::<Result<_, _>>()?;
         let event_type = |ty| (ty != Types::UNIT).then(|| scalar_of(m, ty, "event")).transpose();
-        let ports = onsa_core::export::event_inputs(m, &meta.fns);
+        let ports: Vec<_> = onsa_core::export::event_inputs(m, &meta.fns).collect();
         let mut events = Vec::new();
         // Both sides of the cut; two ticks at the cut even for a single input.
         // Reverse the ports on the second tick to exercise host order (§11.11).
         for (k, pos) in [0, BLOCK - 1, BLOCK, BLOCK, FRAMES - 1].into_iter().enumerate() {
             for j in 0..ports.len() {
                 let i = if k == 3 { ports.len() - 1 - j } else { j };
-                let (input, ty) = &ports[i];
-                let payload = event_type(*ty)?.map(|s| {
+                let port = &ports[i];
+                let payload = event_type(port.storage)?.map(|s| {
                     let n = (i + k) % 5;
                     let f = [0.25, -0.5, 1.0, -0.0, 0.75][n];
                     let v = match s {
@@ -189,7 +190,13 @@ impl Shape {
                     };
                     (s, v)
                 });
-                events.push(Event { pos, input: input.clone(), make: meta.fns.constructors[i], payload });
+                events.push(Event {
+                    pos,
+                    input: port.name.to_owned(),
+                    make: port.constructor,
+                    declared: port.declared,
+                    payload,
+                });
             }
         }
         let event_out = if let Some(o) = meta.fns.c_output {

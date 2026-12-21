@@ -8,8 +8,8 @@
 // pure function and an `rt` function are used where `uses {Alloc}` is expected; an anonymous function takes the row that it is written with or the expected one; the use of an
 // anonymous function is not counted in the function around it, and a call of a function value is). The property of `check` may use `Alloc`, so it may render a flow, make
 // a `Buf` and drop it. The forms: a property that renders, a `Buf` and `impulse` in it, a named function with a row, a pure one, an `rt` one, a generic one, a written row, a capture, a
-// call through the value `check::[F32]`, a nested closure with its own row, `par`, an early exit, a branch, a loop and a pair. Each fails as a whole today (E0601 on the render of an
-// anonymous function that has no row), and the cases are listed as pending until M5-02 U3. The checks stay on `Alloc`: what a property cannot use is in
+// call through the value `check::[F32]`, a nested closure with its own row, `par`, an early exit, a branch, a loop and a pair. An anonymous property with no written row
+// takes `uses {Alloc}` from the parameter of `check`, so it can call `render`. The restrictions on the property are tested in
 // tests/spec/effects/check_alloc_neg.onsa. The unit response of `impulse` is 1.0 at the first sample and 0.0 after it (the name; §11.8 gives the type alone).
 
 use props.{always, first_sample, in_unit, in_unit_rt, passes_through}

@@ -7,6 +7,9 @@
 #include <string.h>
 #include <unistd.h>
 
+enum { EXIT_PANIC = 75, EXIT_SIGNAL = 76, EXIT_TIMEOUT = 77 };
+enum { TIMEOUT_SECONDS = 60, REPLY_PANIC = 1 };
+
 void onsa__test_render(uint32_t flow);
 static FILE* reply;
 
@@ -23,18 +26,18 @@ static void flush(void) {
   if (fwrite(&end, 8, 1, reply) != 1 || fflush(reply) || ferror(reply)) _Exit(4);
 }
 void onsa__test_panic(const char* msg, const char* file, uint32_t line) {
-  uint32_t one = 1, n = (uint32_t)strlen(msg), m = (uint32_t)strlen(file);
-  onsa__test_write(&one, 4, 1);
+  uint32_t n = (uint32_t)strlen(msg), m = (uint32_t)strlen(file);
+  onsa__test_write(&(uint32_t){REPLY_PANIC}, 4, 1);
   onsa__test_write(&n, 4, 1);
   onsa__test_write(msg, 1, n);
   onsa__test_write(&m, 4, 1);
   onsa__test_write(file, 1, m);
   onsa__test_write(&line, 4, 1);
   flush();
-  _Exit(75);
+  _Exit(EXIT_PANIC);
 }
 
-static void stop(int sig) { _Exit(sig == SIGALRM ? 77 : 76); }
+static void stop(int sig) { _Exit(sig == SIGALRM ? EXIT_TIMEOUT : EXIT_SIGNAL); }
 
 int main(void) {
   reply = fdopen(dup(STDOUT_FILENO), "w");
@@ -50,7 +53,7 @@ int main(void) {
     uint32_t flow;
     size_t n = fread(&flow, 1, sizeof flow, stdin);
     if (n != sizeof flow) return n == 0 && !ferror(stdin) ? 0 : 4;
-    alarm(60);
+    alarm(TIMEOUT_SECONDS);
     onsa__test_render(flow);
     flush();
     alarm(0);

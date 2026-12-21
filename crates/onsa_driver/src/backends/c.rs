@@ -13,6 +13,11 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+pub(super) const EXIT_PANIC: i32 = 75;
+pub(super) const EXIT_SIGNAL: i32 = 76;
+pub(super) const EXIT_TIMEOUT: i32 = 77;
+pub(super) const TIMEOUT_SECONDS: u32 = 60;
+
 pub(super) struct Host {
     dir: PathBuf,
     child: Option<Child>,
@@ -99,16 +104,16 @@ impl Host {
         let child = self.child.as_mut().unwrap();
         let sent = child.stdin.as_mut().unwrap().write_all(request);
         let result = sent.and_then(|_| reply(&mut BufReader::new(child.stdout.as_mut().unwrap())));
-        if result.as_ref().is_ok_and(|b| b.starts_with(&[0; 4])) {
+        if result.as_ref().is_ok_and(|b| b.starts_with(&wire::REPLY_OK.to_le_bytes())) {
             return Ok(result.unwrap());
         }
         // wait closes stdin. In particular, a broken pipe may mean the host
         // already reported a signal or a timeout.
         let status = self.child.take().unwrap().wait().unwrap();
         Err(match status.code() {
-            Some(76) => "stopped by a signal".into(),
-            Some(77) => "did not finish in 60 s".into(),
-            Some(75) => panic_message(&result.unwrap()),
+            Some(EXIT_SIGNAL) => "stopped by a signal".into(),
+            Some(EXIT_TIMEOUT) => format!("did not finish in {TIMEOUT_SECONDS} s"),
+            Some(EXIT_PANIC) => panic_message(&result.unwrap()),
             _ => panic!("unexpected C host status {status}: {:?}", result.err()),
         })
     }
@@ -130,7 +135,7 @@ pub(super) fn reply(input: &mut impl Read) -> io::Result<Vec<u8>> {
 }
 
 fn panic_message(mut b: &[u8]) -> String {
-    assert_eq!(wire::word(&mut b), 1, "unexpected C panic status");
+    assert_eq!(wire::word(&mut b), wire::REPLY_PANIC, "unexpected C panic status");
     let mut text = || {
         let n = wire::word(&mut b);
         std::str::from_utf8(wire::take(&mut b, n as usize)).unwrap()

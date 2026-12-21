@@ -3,6 +3,9 @@ use Value::*;
 use onsa_core::{CTy, FloatKind, Module, TyKind, TypeDefKind, Types};
 use onsa_interp::{ArrayData, Rendered, SpanRef, Value, show, slot};
 
+pub(super) const REPLY_OK: u32 = 0;
+pub(super) const REPLY_PANIC: u32 = 1;
+
 // The source of render is frames, or the first channel of the first input (§11.6).
 fn frames(v: &Value) -> u32 {
     match v {
@@ -13,11 +16,15 @@ fn frames(v: &Value) -> u32 {
     }
 }
 
+/// Only after render has checked that the full capacity fits U32 (§11.6, S-1411).
+pub(crate) fn event_capacity(per_frame: u32, frames: u32, count: u32) -> u32 {
+    per_frame * frames + count
+}
+
 pub fn request(m: &Module, r: &Rendered) -> Vec<u8> {
     let mut b = u32::try_from(r.flow).unwrap().to_le_bytes().to_vec();
     let flow = &m.flows[r.flow];
     if let Some(per_frame) = flow.out_per_frame {
-        // gen_render has already checked that this fits U32 (S-1411).
         let f = &flow.fns;
         let mut args = r.args().skip(usize::from(f.config.is_some()) + usize::from(f.params.is_some()));
         let count = if f.constructors.is_empty() {
@@ -27,7 +34,7 @@ pub fn request(m: &Module, r: &Rendered) -> Vec<u8> {
             let Span(s) = &*events else { unreachable!() };
             s.len
         };
-        let capacity = per_frame * frames(&args.next().unwrap().1) + count;
+        let capacity = event_capacity(per_frame, frames(&args.next().unwrap().1), count);
         b.extend(capacity.to_le_bytes());
     }
     for (_, v) in r.args() {
@@ -171,18 +178,26 @@ impl Stats {
 
 /// Compare a successful response. With statistics, only a finite sample
 /// becoming non-finite fails the test (S-1431).
-pub fn compare(m: &Module, ty: CTy, out: &Value, mut reply: &[u8], stats: Option<&mut Stats>) -> Result<(), String> {
-    if stats.is_none() && response(0, out) == reply {
+pub fn compare(
+    m: &Module,
+    ty: CTy,
+    events: bool,
+    out: &Value,
+    mut reply: &[u8],
+    stats: Option<&mut Stats>,
+) -> Result<(), String> {
+    if stats.is_none() && response(REPLY_OK, out) == reply {
         return Ok(());
     }
-    assert_eq!(word(&mut reply), 0, "unexpected render status");
-    Compare { m, b: &mut reply, stats }.visit(ty, out).map_err(|d| d.trim_start_matches('.').to_owned())?;
+    assert_eq!(word(&mut reply), REPLY_OK, "unexpected render status");
+    Compare { m, events, b: &mut reply, stats }.visit(ty, out).map_err(|d| d.trim_start_matches('.').to_owned())?;
     assert!(reply.is_empty(), "trailing render bytes");
     Ok(())
 }
 
 struct Compare<'a, 'b> {
     m: &'a Module,
+    events: bool,
     b: &'a mut &'b [u8],
     stats: Option<&'a mut Stats>,
 }
@@ -238,7 +253,7 @@ impl Compare<'_, '_> {
             (Buf(s), TyKind::Buf(ty)) => {
                 let Array(a) = &*s.borrow() else { unreachable!() };
                 let n = word(self.b);
-                self.elements(*ty, a, n, matches!(m.tys.kind(*ty), TyKind::Tuple(_)))?;
+                self.elements(*ty, a, n, self.events)?;
             }
             _ => {
                 let x = read(m, t, self.b);
@@ -282,7 +297,8 @@ impl Compare<'_, '_> {
                 ArrayData::Any(xs) => &xs[i as usize],
                 _ => unreachable!(),
             };
-            if events && let Tuple(xs) = x {
+            if events {
+                let Tuple(xs) = x else { unreachable!() };
                 let mut peek = *self.b;
                 let (pos, other) = (xs[0].as_u32().unwrap(), word(&mut peek));
                 if pos != other {

@@ -243,8 +243,23 @@ pub fn event_macro(symbol: &str, input: &str) -> String {
     format!("{symbol}_EV_{input}").to_ascii_uppercase()
 }
 
-pub fn event_inputs<'a>(m: &'a Module, f: &crate::FlowFns) -> &'a [(String, CTy)] {
-    event_layout(m, f).1
+/// An input of the Event union (§11.6, §14.2). The constructor takes the
+/// declared type, but the union stores only a U32 for a std event.
+pub struct EventInput<'a> {
+    pub number: u32,
+    pub name: &'a str,
+    pub constructor: FnId,
+    pub declared: CTy,
+    pub storage: CTy,
+}
+
+pub fn event_inputs<'a>(m: &'a Module, f: &'a crate::FlowFns) -> impl Iterator<Item = EventInput<'a>> {
+    // Both the union and event_constructors follow event input declaration order.
+    event_layout(m, f).1.iter().enumerate().map(|(i, (name, storage))| {
+        let constructor = f.constructors[i];
+        let declared = m.fn_(constructor).params[1].ty;
+        EventInput { number: i as u32, name, constructor, declared, storage: *storage }
+    })
 }
 
 fn event_layout<'a>(m: &'a Module, f: &crate::FlowFns) -> (Option<EventType>, &'a [(String, CTy)]) {
@@ -354,7 +369,7 @@ impl ExportNames {
         };
         for &(def, i) in &m.exports.flows {
             let meta = &m.flows[i];
-            let inputs = event_inputs(m, &meta.fns).iter().map(|(n, _)| n.as_str());
+            let inputs = event_inputs(m, &meta.fns).map(|input| input.name);
             names.flows.insert(def, FlowNames::new(&make(&meta.name, meta.name_span), inputs));
         }
         for &(def, f, at) in &m.exports.fns {

@@ -74,10 +74,8 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
         let _ = writeln!(s, "const onsa_event_in_info {info}{empty}");
     } else {
         let _ = writeln!(s, "const onsa_event_in_info {info}[] = {{");
-        // The constructor takes the declared type, even when the union stores a U32.
-        for (i, (n, _)) in e.events.iter().enumerate() {
-            let t = cx.m.fn_(cx.m.flows[e.flow].fns.constructors[i]).params[1].ty;
-            let _ = writeln!(s, "  {{ {}, {} }},", cx.string(n), event_kind(cx, t));
+        for input in onsa_core::export::event_inputs(cx.m, &cx.m.flows[e.flow].fns) {
+            let _ = writeln!(s, "  {{ {}, {} }},", cx.string(input.name), event_kind(cx, input.declared));
         }
         s.push_str("};\n");
     }

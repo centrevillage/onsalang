@@ -101,6 +101,8 @@ pub fn emit_soft(m: &Module, flows: &[usize], fp: &[FlowFp], fp_ftz: bool) -> Re
 
 pub const HOST: &str = include_str!("../../../runtime/c/onsa__test_host.c");
 
+const REPLY_OK: u32 = 0;
+
 const PRELUDE: &str = r#"
 #if !defined(__BYTE_ORDER__) || !defined(__ORDER_LITTLE_ENDIAN__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "render tests require a little-endian host"
@@ -287,7 +289,7 @@ impl Codecs {
             s.push_str("  ONSA__FP_VALUE(used);\n  out.len = used;\n");
         }
         let _ = writeln!(s, "  {}", crate::export::FP_LEAVE);
-        s.push_str("  onsa__test_write(&(uint32_t){0}, 4, 1);\n");
+        let _ = writeln!(s, "  onsa__test_write(&(uint32_t){{{REPLY_OK}}}, 4, 1);");
         let _ = writeln!(s, "  {}(&out);\n  free(state);\n{free}  return;\n  }}", self.codec(cx, output, false));
     }
 }

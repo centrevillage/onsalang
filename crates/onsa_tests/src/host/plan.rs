@@ -274,8 +274,7 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
         .collect::<Result<_, String>>()?;
     let event_type = |t| (t != Types::UNIT).then(|| scalar_of(m, t, "event")).transpose();
     let events = onsa_core::export::event_inputs(m, &meta.fns)
-        .iter()
-        .map(|(n, t)| Ok((n.clone(), event_type(*t)?)))
+        .map(|input| Ok((input.name.to_owned(), event_type(input.storage)?)))
         .collect::<Result<_, String>>()?;
     let event_out =
         meta.fns.c_output.map(|o| event_type(m.event_storage(o.value)).map(|s| (s, o.per_frame))).transpose()?;

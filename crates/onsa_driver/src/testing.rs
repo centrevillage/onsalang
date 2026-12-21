@@ -49,6 +49,15 @@ pub enum TestStatus {
     Failed,
 }
 
+impl TestStatus {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 /// Outcome of one `test` block.
 #[derive(Debug, Clone)]
 pub struct TestOutcome {
@@ -250,10 +259,7 @@ impl TestReport {
             .map(|t| Record {
                 module: &t.module,
                 name: &t.name,
-                status: match t.status() {
-                    TestStatus::Ok => "ok",
-                    TestStatus::Failed => "failed",
-                },
+                status: t.status().as_str(),
                 failure: t.failure.as_ref().map(failure),
                 reason: None,
             })
