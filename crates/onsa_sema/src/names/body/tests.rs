@@ -268,7 +268,7 @@ fn a_hole_of_a_string_is_resolved_and_reported_as_a_chain_of_an_expression() {
     let mut holes: Vec<_> = k.interp.iter().map(|((_, i), r)| (*i, r.clone())).collect();
     holes.sort_by_key(|(i, _)| *i);
     let t = PathRes::Local(binding(k, "t"));
-    assert_eq!(holes, [(0, vec![(0, PathRes::Item { entity: entity_of(&a, "K"), owner: None })]), (2, vec![(0, t)])]);
+    assert_eq!(holes, [(0, vec![(0, PathRes::item(entity_of(&a, "K"), None))]), (2, vec![(0, t)])]);
     let body = &a.bodies[&def(&a, "k")];
     assert!(k.complete && body.complete);
     // The targets of the holes are the holes' (`unread_users` reads them).
@@ -340,7 +340,7 @@ fn chains_record_the_namespaces_they_pass_and_the_item_they_end_at() {
     assert!(n.complete);
     let at = |text: &str| n.paths.get(&node(&m, text)).cloned();
     let util_mod = Entity::Module(a.module_of_file(FileId(1)).unwrap());
-    let item = |entity| Some(PathRes::Item { entity, owner: None });
+    let item = |entity| Some(PathRes::item(entity, None));
     assert_eq!(at("util"), Some(PathRes::Namespace(util_mod)));
     assert_eq!(at("util.f"), item(entity_of(&a, "f")));
     assert_eq!(at("N"), Some(PathRes::ConstParam(0)));
@@ -361,12 +361,12 @@ fn chains_record_the_namespaces_they_pass_and_the_item_they_end_at() {
     // the owner of its members (§4.4).
     assert!(matches!(at("p"), Some(PathRes::Local(_))) && at("p.x").is_none());
     let p_ty = a.types.find(&crate::ty::Ty::Named(def(&a, "P"), Vec::new()));
-    let new = Some(PathRes::Item { entity: Entity::Member(def(&a, "new")), owner: p_ty });
+    let new = Some(PathRes::item(Entity::Member(def(&a, "new")), p_ty));
     assert_eq!((at("Q"), at("Q.new")), (Some(PathRes::Namespace(entity_of(&a, "Q"))), new));
     // The holes of a string: the namespaces they pass and their ends.
     let mut holes: Vec<_> = n.interp.iter().map(|((_, k), r)| (*k, r.clone())).collect();
     holes.sort_by_key(|(k, _)| *k);
-    let c = PathRes::Item { entity: entity_of(&a, "C"), owner: None };
+    let c = PathRes::item(entity_of(&a, "C"), None);
     assert_eq!(
         holes,
         [(0, vec![(0, item(entity_of(&a, "K")).unwrap())]), (2, vec![(0, PathRes::Namespace(util_mod)), (1, c)])]
@@ -441,7 +441,7 @@ fn self_and_an_alias_name_their_type_as_the_owner_of_what_follows() {
     let ctors: Vec<_> = get.pats.values().filter(|r| matches!(r, PatRes::Ctor { .. })).cloned().collect();
     assert_eq!(ctors, [PatRes::Ctor { entity: g, owner: g_t }]);
     let at = |text: &str| get.paths.get(&node(&module, text)).cloned();
-    let wrap = PathRes::Item { entity: Entity::Member(def(&a, "wrap")), owner: g_t };
+    let wrap = PathRes::item(Entity::Member(def(&a, "wrap")), g_t);
     assert_eq!((at("Self"), at("Self.wrap")), (Some(PathRes::Namespace(g)), Some(wrap)));
 }
 

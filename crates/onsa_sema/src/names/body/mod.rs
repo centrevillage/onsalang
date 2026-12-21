@@ -352,6 +352,8 @@ pub(crate) enum PathRes {
     Item {
         entity: Entity,
         owner: Option<TyId>,
+        /// A missing conversion (§3.3): the signature stands in for one on `owner`.
+        missing: bool,
     },
     /// A member the bounds of the type parameter `param` give (`T.ZERO`,
     /// `T.from`, §15.1, §3.3): `member` is the declaration of the
@@ -365,6 +367,12 @@ pub(crate) enum PathRes {
     /// stage reads it (the callee of a delay or of `sample_rate()`); anywhere
     /// else it is not found (S-720, `paths.rs`).
     FlowBuiltin(FlowBuiltin),
+}
+
+impl PathRes {
+    pub(crate) fn item(entity: Entity, owner: Option<TyId>) -> Self {
+        Self::Item { entity, owner, missing: false }
+    }
 }
 
 /// What a pattern binds or names.

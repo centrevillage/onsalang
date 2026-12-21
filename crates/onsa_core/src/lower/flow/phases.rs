@@ -530,8 +530,7 @@ pub(super) fn advance(lw: &Lowerer, info: &FlowInfo, s: &Expr, span: Span, out: 
 
 /// `x +% 1` of a `U32`.
 pub(super) fn wrap_add(x: Expr, span: Span) -> Expr {
-    let (lhs, rhs) = (Box::new(x), Box::new(u32_lit(span, 1)));
-    Expr::new(Types::U32, span, ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs, rhs })
+    wrapping_binary(BinOp::Add, x, u32_lit(span, 1), span)
 }
 
 /// The end-of-tick store of a node (§11.4) in node order (S-1126, S-1154):

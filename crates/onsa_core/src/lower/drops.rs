@@ -25,7 +25,9 @@ use onsa_syntax::ast::ExprId;
 
 use super::body::FnCx;
 use super::body::lower_expr;
-use super::build::{after, balanced, bind_indices, cmp, field, index, local_expr, name_once, stmt, u32_lit};
+use super::build::{
+    after, balanced, bind_indices, cmp, field, index, local_expr, name_once, stmt, u32_lit, wrapping_binary,
+};
 use super::drop::drop_stmt;
 use super::{Lowerer, R, internal};
 use crate::ir::*;
@@ -380,12 +382,7 @@ fn rest_of(lw: &mut Lowerer, cx: &mut FnCx, f: &Iterated, at: Span, container: b
     match array {
         Some((elem, n)) if lw.m.to_drop(elem) => {
             let (from, j) = (cx.temp("__from", Types::U32), cx.temp("__j", Types::U32));
-            let (i, one) = (Box::new(local_expr(cx, f.i, at)), Box::new(u32_lit(at, 1)));
-            let next = Expr::new(
-                Types::U32,
-                at,
-                ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs: i, rhs: one },
-            );
+            let next = wrapping_binary(BinOp::Add, local_expr(cx, f.i, at), u32_lit(at, 1), at);
             let e = index(f.seq.clone(), local_expr(cx, j, at), &lw.m.tys)?;
             let Some(place) = e.as_place() else { return Err(internal(at, "an element of no place")) };
             let body =

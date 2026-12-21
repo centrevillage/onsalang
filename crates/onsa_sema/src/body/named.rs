@@ -55,9 +55,11 @@ impl<'a> Checker<'a> {
                 self.info.targets.insert(e, Target::ConstParam(i));
                 Ok(self.u32())
             }
-            PathRes::Item { entity, owner } => match self.value_of_entity((entity, owner), e, name, span, expected)? {
-                Some(t) => Ok(t),
-                None => {
+            PathRes::Item { entity, owner, missing } => {
+                let item = (entity, owner, missing);
+                if let Some(t) = self.value_of_entity(item, e, name, span, expected)? {
+                    Ok(t)
+                } else {
                     // An item its flow does not generate (`Out`) is not found (S-1087).
                     if let Entity::Member(d) = entity {
                         self.generated_at(d, span)?;
@@ -65,7 +67,7 @@ impl<'a> Checker<'a> {
                     let shown = self.src(span);
                     Err(self.err(Code::E0401, span, format!("`{shown}` is not a value")))
                 }
-            },
+            }
             PathRes::Namespace(_) | PathRes::TypeParam(_) | PathRes::BoundMember { .. } | PathRes::FlowBuiltin(_) => {
                 onsa_diag::internal::bug(Some(span), "a value of a name the names stage reports")
             }
@@ -145,7 +147,7 @@ impl<'a> Checker<'a> {
             let PathRes::Namespace(entity) = r else { continue };
             if !matches!(entity, Entity::Def(d) if self.a.heading_failed(d)) {
                 let span = self.expr(node).span;
-                self.value_of_entity((entity, None), node, &name, span, None)?;
+                self.value_of_entity((entity, None, false), node, &name, span, None)?;
             }
         }
         Ok(())
@@ -212,17 +214,16 @@ impl<'a> Checker<'a> {
     pub(super) fn generic_use(&mut self, d: DefId, by: Use, span: Span) -> R<(Vec<TyId>, Option<TyId>)> {
         let args = self.fresh_args(d);
         let of = match by {
-            Use::Path { owner, own } => {
+            Use::Path { owner, own, missing } => {
                 // Like a type parameter, an integer naming the missing
                 // `from` takes the place of the representative type (§3.3).
-                let integer = owner.filter(|&t| crate::prim::integer_from(self.a, t, &self.a.def(d).name));
-                if integer.is_none() {
+                if !missing {
                     self.of_owner(d, &args, owner, span)?;
                 }
                 if let Some(e) = own {
                     self.own_args(e, d, &args, span)?;
                 }
-                integer.or_else(|| self.param_of(owner))
+                if missing { owner } else { self.param_of(owner) }
             }
             Use::Method { callee, recv } => {
                 self.method_args(callee, d, &args, span)?;
@@ -307,7 +308,7 @@ impl<'a> Checker<'a> {
     /// hole, not the whole literal, for a hole of a string).
     pub(super) fn value_of_entity(
         &mut self,
-        (entity, owner): (Entity, Option<TyId>),
+        (entity, owner, missing): (Entity, Option<TyId>, bool),
         e: ExprId,
         name: &Ident,
         span: Span,
@@ -327,7 +328,7 @@ impl<'a> Checker<'a> {
                         if f.self_mode.is_some() {
                             onsa_diag::internal::bug(Some(name.span), "a method as a value the names stage took");
                         }
-                        let (args, of) = self.generic_use(d, Use::Path { owner, own: Some(e) }, span)?;
+                        let (args, of) = self.generic_use(d, Use::Path { owner, own: Some(e), missing }, span)?;
                         let fty = self.fn_type(f, &args);
                         let fty = self.member_ty(d, fty, &[], of);
                         if !args.is_empty() {
@@ -342,7 +343,7 @@ impl<'a> Checker<'a> {
                         let conversion = self.conversion_to(d, of);
                         if let Some(to) = conversion {
                             let ret = self.member_ty(d, f.ret, &args, of);
-                            self.conversion_use(name, args[0], to, ret, None)?;
+                            self.conversion_use(name.span, args[0], to, ret, missing, None)?;
                         }
                         // Put with no type arguments, those of its own parameters
                         // are written after its name (S-303: one its type does not
@@ -367,7 +368,7 @@ impl<'a> Checker<'a> {
                 }
             }
             Entity::Variant(d, i) => {
-                let (args, _) = self.generic_use(d, Use::Path { owner, own: None }, span)?;
+                let (args, _) = self.generic_use(d, Use::Path { owner, own: None, missing: false }, span)?;
                 let variant = self.a.def(d).as_enum().unwrap().variants[i as usize].clone();
                 let enum_ty = self.a.types.intern(Ty::Named(d, args.clone()));
                 let t = if variant.fields.is_empty() {
@@ -401,7 +402,7 @@ impl<'a> Checker<'a> {
         if crate::constarg::unread(self.a, d) {
             self.a.read_held.insert(self.def);
         }
-        let (args, of) = self.generic_use(d, Use::Path { owner, own: None }, span)?;
+        let (args, of) = self.generic_use(d, Use::Path { owner, own: None, missing: false }, span)?;
         let t = self.member_ty(d, c.ty, &args, of);
         let inst = self.finish_instance(d, args, span)?;
         Ok((t, Target::Const { def: d, of, inst }))
@@ -454,6 +455,6 @@ impl<'a> Checker<'a> {
 /// the names stage recorded the type arguments of its own parameters at (a
 /// function's); or as a method of the receiver `recv`, called at `callee`.
 pub(super) enum Use {
-    Path { owner: Option<TyId>, own: Option<ExprId> },
+    Path { owner: Option<TyId>, own: Option<ExprId>, missing: bool },
     Method { callee: ExprId, recv: TyId },
 }

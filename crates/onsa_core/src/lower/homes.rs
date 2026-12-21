@@ -287,6 +287,59 @@ impl Scan<'_> {
         slot.home = Some(home);
     }
 
+    // One read in the initializer. In a flow this authorizes a
+    // later read home (End.copy); in buf = put(buf, ...) it is
+    // the destination itself. No other argument may see it.
+    fn reuse_candidate(
+        &self,
+        slot: &Slot,
+        dest: &Path,
+        def: Point,
+        back: Option<Point>,
+        budget: &mut usize,
+    ) -> Option<(LocalId, Option<LocalId>)> {
+        let a = slot.reuse?;
+        let old = &self.locals[a.0 as usize].slot;
+        if (dest.root == a && dest.steps.is_empty()) || old.last < def.end {
+            return Some((a, None));
+        }
+        // The argument and exactly one later direct element read.
+        if back.is_none() || old.previous.is_none_or(|k| k >= def.end) || self.unknown.is_some_and(|k| k >= def.start) {
+            return None;
+        }
+        let &(y, index) = self.elements.get(&a)?;
+        let read = &self.locals[y.0 as usize];
+        let p = read.def?;
+        if read.fixed
+            || read.looped
+            || p.block != def.block
+            || p.start < def.end
+            || old.last < p.start
+            || old.last >= p.end
+        {
+            return None;
+        }
+        if let Some(i) = index {
+            let j = &self.locals[i.0 as usize];
+            if self.f.locals[i.0 as usize].kind != LocalKind::Value
+                || j.def.is_some_and(|d| d.end > def.start)
+                || j.fixed && (j.def.is_some() || j.looped)
+            {
+                return None;
+            }
+        }
+        // Charge the whole interval even if a jump or write rules it out.
+        *budget = budget.checked_sub(p.start - def.start)?;
+        for entry in &self.log[def.start..p.start] {
+            match entry {
+                Access::Jump => return None,
+                Access::Use(Some(q), true) if index == Some(q.root) => return None,
+                _ => {}
+            }
+        }
+        Some((a, Some(y)))
+    }
+
     fn reserve_window(
         &mut self,
         home: &Home,
@@ -316,55 +369,10 @@ impl Scan<'_> {
             }
             (if part.is_some() { def.start } else { def.end }, self.log.len())
         };
-        // One read in the initializer. In a flow this authorizes a
-        // later read home (End.copy); in buf = put(buf, ...) it is
-        // the destination itself. No other argument may see it.
-        let mut save = None;
-        let reuse = slot.reuse.filter(|a| {
-            let old = &self.locals[a.0 as usize].slot;
-            if (dest.root == *a && dest.steps.is_empty()) || old.last < def.end {
-                return true;
-            }
-            // The argument and exactly one later direct element read.
-            if back.is_none()
-                || old.previous.is_none_or(|k| k >= def.end)
-                || self.unknown.is_some_and(|k| k >= def.start)
-            {
-                return false;
-            }
-            let Some(&(y, index)) = self.elements.get(a) else { return false };
-            let read = &self.locals[y.0 as usize];
-            let Some(p) = read.def else { return false };
-            if read.fixed
-                || read.looped
-                || p.block != def.block
-                || p.start < def.end
-                || old.last < p.start
-                || old.last >= p.end
-            {
-                return false;
-            }
-            if let Some(i) = index {
-                let j = &self.locals[i.0 as usize];
-                if self.f.locals[i.0 as usize].kind != LocalKind::Value
-                    || j.def.is_some_and(|d| d.end > def.start)
-                    || j.fixed && (j.def.is_some() || j.looped)
-                {
-                    return false;
-                }
-            }
-            let Some(left) = self.budget.checked_sub(p.start - def.start) else { return false };
-            self.budget = left;
-            for entry in &self.log[def.start..p.start] {
-                match entry {
-                    Access::Jump => return false,
-                    Access::Use(Some(q), true) if index == Some(q.root) => return false,
-                    _ => {}
-                }
-            }
-            save = Some((*a, y));
-            true
-        });
+        let mut budget = self.budget;
+        let reuse = self.reuse_candidate(slot, &dest, def, back, &mut budget);
+        self.budget = budget;
+        let arg = reuse.map(|(a, _)| a);
         let mut copies = slot.copies.len();
         for k in start..end {
             let cost = match &self.log[k] {
@@ -403,7 +411,7 @@ impl Scan<'_> {
                     if p.root == l {
                         continue;
                     }
-                    if !*write && k < def.end && reuse == Some(p.root) && p == &dest {
+                    if !*write && k < def.end && arg == Some(p.root) && p == &dest {
                         continue;
                     }
                     if !self.apart(&dest, p) {
@@ -427,8 +435,8 @@ impl Scan<'_> {
                 return false;
             }
             self.budget -= writes.len();
-            writes.push((dest, copy.or(reuse)));
-            if let Some((a, y)) = save {
+            writes.push((dest, copy.or(arg)));
+            if let Some((a, Some(y))) = reuse {
                 self.saves.push((l, a, y));
             }
         }
@@ -512,7 +520,7 @@ impl Scan<'_> {
                     if let StmtKind::Let(l, e) = &s.kind {
                         if let ExprKind::Index { base, index, .. } = &e.kind
                             && let ExprKind::Local(a) = base.kind
-                            && (self.m.tys.is_int(e.ty) || self.m.tys.is_float(e.ty))
+                            && self.m.tys.kind(e.ty).is_numeric()
                         {
                             let i = match index.kind {
                                 ExprKind::Local(i) => Some(Some(i)),

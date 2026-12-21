@@ -138,6 +138,24 @@ pub(crate) fn is_value(a: &Analysis, e: Entity) -> bool {
     NameKind::of(e, &a.defs).is_some_and(NameKind::is_value)
 }
 
+/// For E0413 only, borrow the signature of Float.from with the integer as
+/// Self. Calls and values use the usual inference before reporting the error.
+fn missing_conversion(a: &Analysis, typed: &mut crate::names::typed::Typed, len: usize) -> bool {
+    if let Some(ResolveError::NotFound { name, .. }) = &typed.err
+        && typed.reached.len() + 2 == len
+        && let Some(to) = builtin_ty(a, typed.at)
+        && crate::prim::integer_from(a, to, name)
+        && let Some(d) = crate::traits::member(a, &[Bound::Float], name)
+    {
+        typed.reached.push(Entity::Member(d));
+        typed.owner = Some(to);
+        typed.err = None;
+        true
+    } else {
+        false
+    }
+}
+
 impl<'a> Walker<'a> {
     /// The records of the chain of names `e` ends at the place `place`, at
     /// the nodes of the names it resolves; a node that is no chain walks its
@@ -239,18 +257,7 @@ impl<'a> Walker<'a> {
             return (Vec::new(), Some(Fail::Report(self.panic_as_a_value(n))));
         }
         let mut typed = a.typed_members(first, owner, segs[1..].iter().copied(), self.def);
-        // For E0413 only, borrow the signature of Float.from with the
-        // integer as Self. This gives the usual inference for calls and values.
-        if let Some(ResolveError::NotFound { name, .. }) = &typed.err
-            && typed.reached.len() + 2 == segs.len()
-            && let Some(to) = builtin_ty(a, typed.at)
-            && crate::prim::integer_from(a, to, name)
-            && let Some(d) = crate::traits::member(a, &[Bound::Float], name)
-        {
-            typed.reached.push(Entity::Member(d));
-            typed.owner = Some(to);
-            typed.err = None;
-        }
+        let missing = missing_conversion(a, &mut typed, segs.len());
         let (err, owner, of) = (typed.err, typed.owner, typed.at);
         let mut out = Vec::new();
         let mut cur = first;
@@ -279,17 +286,18 @@ impl<'a> Walker<'a> {
         if let Some(ResolveError::NotFound { .. }) = err {
             out.push(PathRes::Namespace(cur));
         }
+        let item = PathRes::Item { entity: cur, owner, missing };
         let fail = match err {
             // An alias of the error type stands for a failed name (§18.1, S-728).
             None if a.alias_type(cur).is_err() => Some(Fail::Held),
             // An item its flow does not generate (`Out`) is not found, whatever
             // its kind: the E0302 of the types stage (§11.6, S-1087).
             None if matches!(cur, Entity::Member(d) if a.not_generated(d).is_some()) => {
-                out.push(PathRes::Item { entity: cur, owner });
+                out.push(item);
                 None
             }
             None => {
-                out.push(PathRes::Item { entity: cur, owner });
+                out.push(item);
                 let kind = NameKind::of(cur, &a.defs);
                 kind.and_then(|k| self.kind_fail(k, n, place)).or_else(|| self.method_form(cur, n, place))
             }
@@ -300,7 +308,7 @@ impl<'a> Walker<'a> {
             Some(ResolveError::NotANamespace { .. }) if is_value(a, cur) => {
                 let method = self.method_form(cur, n.first(at), Place::Value);
                 if method.is_none() {
-                    out.push(PathRes::Item { entity: cur, owner });
+                    out.push(item);
                 }
                 method
             }
@@ -314,7 +322,7 @@ impl<'a> Walker<'a> {
                     && !kind.is_some_and(NameKind::is_namespace)
                     && !a.unread(self.m, &path_of(&segs[..=at]), &err) =>
             {
-                out.push(PathRes::Item { entity: cur, owner });
+                out.push(item);
                 None
             }
             Some(ResolveError::NotFound { .. }) if variant.is_some() => variant.map(Fail::Report),

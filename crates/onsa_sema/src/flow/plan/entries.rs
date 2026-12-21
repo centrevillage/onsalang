@@ -135,7 +135,10 @@ fn paths(pkg: &Package, a: &mut Analysis, f: DefId, marks: &HashMap<FlowId, Mark
         }
         counted = false;
         // `inner` is 2^24 or less, so the N past it are of this chain.
-        let at = past(&n.chain, inner).map_or(n.span, |m| m.name);
+        let Some(modifier) = past(&n.chain, inner) else {
+            onsa_diag::internal::bug(Some(n.span), "a path past 2^24 with no modifier past the limit")
+        };
+        let at = modifier.name;
         if past_at.is_none_or(|(first, ..)| (at.start, at.end) < (first.start, first.end)) {
             past_at = Some((at, total, id));
         }
@@ -344,7 +347,9 @@ fn past_u32(pkg: &Package, a: &Analysis, f: DefId, (id, at, k, mut over): Unmade
         _ => None,
     });
     let def = a.def(callee);
-    let Some(g) = def.as_flow() else { return d };
+    let Some(g) = def.as_flow() else {
+        onsa_diag::internal::bug(Some(def.name_span), "the callee on the path of an E0808 is no flow")
+    };
     let (span, what, c) = match over {
         Over::Input(i) => {
             (g.inputs[i].span, format!("the input `{}` of", g.inputs[i].name), g.inputs[i].caller_clock())

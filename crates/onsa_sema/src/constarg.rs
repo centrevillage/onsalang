@@ -408,7 +408,7 @@ fn chain(
             NameKind::Constant => Err(uninstantiated(shown, head, span).into()),
             kind => Err(not_constant(kind, shown, span)),
         },
-        PathRes::Item { entity, owner } => {
+        PathRes::Item { entity, owner, .. } => {
             let d = match entity {
                 Entity::Def(d) | Entity::Member(d) => Some(d),
                 _ => None,

@@ -200,7 +200,12 @@ impl<'a> V<'a> {
     pub(super) fn block(&mut self, b: &'a Block, dest: bool) -> R<()> {
         let (mut r, end, mut n) = (Ok(()), std::mem::take(&mut self.end), b.stmts.len());
         if self.homes.on() {
-            self.homes.blocks.push((self.reach.depth(), self.reach.exits.len(), 0, b));
+            self.homes.blocks.push(super::homes::HomeBlock {
+                loops: self.reach.depth(),
+                exits: self.reach.exits.len(),
+                windows: 0,
+                block: b,
+            });
         }
         block_children(b, Role::Read, &mut |p| {
             if r.is_ok() {
@@ -220,7 +225,7 @@ impl<'a> V<'a> {
                 }
             }
         });
-        if self.homes.blocks.pop().is_some_and(|b| b.2 > 0) && r.is_ok() {
+        if self.homes.blocks.pop().is_some_and(|b| b.windows > 0) && r.is_ok() {
             return Err(self.err(Rule::V38, "block exit with open home window"));
         }
         r
@@ -273,7 +278,7 @@ impl<'a> V<'a> {
         if let StmtKind::Assign(p, _) = &s.kind {
             self.owned_place(Of::Stmt(s), p, PlaceRole::Write)?;
             self.alias_chain(|t| Some(Path::of_place(t, p)));
-            self.alias_used(p.root(), true)?;
+            self.alias_used(p.root(), true, false)?;
         }
         // With homes each assignment tail records its non-copy writes.
         if let Some(p) = stmt_written(s)
@@ -318,7 +323,8 @@ impl<'a> V<'a> {
         self.expr_end(e, here, form)?;
         match e.kind {
             ExprKind::Local(l) => {
-                self.alias_used(l, true)?;
+                let saved = self.homes.saved_base.is_some_and(|base| std::ptr::eq(base, e));
+                self.alias_used(l, true, saved)?;
                 self.owned_read(e, l)?;
             }
             ExprKind::Payload { .. } => {
@@ -347,7 +353,7 @@ impl<'a> V<'a> {
         self.place_here(p, role)?;
         self.place_end(p)?;
         match p {
-            Place::Local(l) => self.alias_used(*l, role != PlaceRole::Write),
+            Place::Local(l) => self.alias_used(*l, role != PlaceRole::Write, false),
             Place::Field(..) | Place::Index(..) | Place::Payload(..) | Place::Pick { .. } => Ok(()),
         }
     }

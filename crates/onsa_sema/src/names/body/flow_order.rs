@@ -308,7 +308,7 @@ impl Walker<'_> {
                 (Some(r), None) => self.called(r).is_value(),
                 (None, None) => false,
             },
-            Head::Item(entity, owner) => self.called(&PathRes::Item { entity, owner }).is_value(),
+            Head::Item(entity, owner) => self.called(&PathRes::item(entity, owner)).is_value(),
             Head::NotFound => return Err(self.fail(self.not_found(name))),
         };
         Err(self.caret_visible(e, value))

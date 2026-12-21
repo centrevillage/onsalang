@@ -115,14 +115,13 @@ impl<'a> Checker<'a> {
     /// the use (S-883). `call`: the call, none of a function taken as a value.
     pub(super) fn conversion_use(
         &mut self,
-        name: &Ident,
+        span: Span,
         from: TyId,
         to: TyId,
         ret: TyId,
+        missing: bool,
         call: Option<ConversionCall>,
     ) -> R<()> {
-        let span = name.span;
-        let missing = crate::prim::integer_from(self.a, to, &name.name);
         match self.conversion_verdict(from, to) {
             Verdict::Met if missing => {
                 let from = self.infer.resolve(&mut self.a.types, from);

@@ -833,6 +833,12 @@ fn saved_element() {
         assert_eq!(m.fns[0].saved_reads().len(), want, "{}", crate::dump(&m));
     };
     recorded(m.clone(), 1);
+    // Only the base may read x1. Catch the stale index before checking its type.
+    let mut stale = m.clone();
+    stale.fns[0].body.as_mut().unwrap().stmts[3] = bind(4, element(1, local_at(a, 1)));
+    let err = check(&stale).unwrap_err();
+    assert_eq!(err.rule, Rule::V38);
+    assert_eq!(err.message, "extra use after saved reuse");
     let mut constant = m.clone();
     constant.consts.push(ConstDef::new("I".into(), u, at(), DefId(0), ConstInit::Expr(int(0))));
     constant.fns[0].body.as_mut().unwrap().stmts[3] =

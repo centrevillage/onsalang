@@ -242,7 +242,7 @@ impl<'a> Walker<'a> {
     /// of a chain go ([`Self::goes_to`], R-424); after another name, E0412.
     pub(super) fn struct_args(&mut self, e: ExprId, path: &Path, lists: &[(usize, TypeArgList)], end: Entity) {
         let segs: Vec<&Ident> = path.segments.iter().collect();
-        let last = PathRes::Item { entity: end, owner: None };
+        let last = PathRes::item(end, None);
         for (k, args) in lists {
             let key = (e, *k as u32);
             match (*k + 1 == segs.len()).then(|| self.goes_to(&last, segs[*k])) {

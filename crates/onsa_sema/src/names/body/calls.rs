@@ -259,7 +259,7 @@ impl Walker<'_> {
         let names: Vec<&Ident> = names.iter().flatten().map(|&(_, n)| n).collect();
         let Some(&last) = names.last() else { return self.name_at(head, Place::Value) };
         let (r, takes) = match self.form_of(&path_of(&names)) {
-            Form::Type(Some(entity)) => (PathRes::Item { entity, owner: None }, at == Square::Member),
+            Form::Type(Some(entity)) => (PathRes::item(entity, None), at == Square::Member),
             Form::Type(None) => (self.heading(last).unwrap_or_else(|| bug(None, "no parameter")), at == Square::Member),
             _ => {
                 self.name_at(head, Place::Value)?;

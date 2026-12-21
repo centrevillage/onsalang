@@ -417,7 +417,7 @@ impl V<'_> {
     /// the outermost loop its `Alias` is not in is left.
     /// A target is checked at evaluation and again at the write, where
     /// alone the use ends (`finish`).
-    pub(super) fn alias_used(&mut self, l: LocalId, finish: bool) -> R<()> {
+    pub(super) fn alias_used(&mut self, l: LocalId, finish: bool, saved: bool) -> R<()> {
         let mut chain = self.aliased.chain.take();
         if let Some(b) = self.homes.reused {
             let paths = chain.get_or_insert_with(|| Path::of_place(self.aliases, &Place::Local(l)));
@@ -435,10 +435,11 @@ impl V<'_> {
                 }
             }
         }
-        let saved = self.homes.saving.take() == Some(l);
         if self.homes.on() {
             if let Some(ps) = self.aliases.views(l) {
-                if ps.contains(&None) && (!self.homes.stale.is_empty() || self.homes.blocks.iter().any(|b| b.2 > 0)) {
+                if ps.contains(&None)
+                    && (!self.homes.stale.is_empty() || self.homes.blocks.iter().any(|b| b.windows > 0))
+                {
                     return Err(self.err(Rule::V38, "unknown view in home window"));
                 }
                 chain = Some(ps.iter().flatten().cloned().collect());

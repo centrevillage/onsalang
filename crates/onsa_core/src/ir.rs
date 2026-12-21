@@ -96,6 +96,10 @@ pub enum TyKind {
 }
 
 impl TyKind {
+    pub(crate) fn is_numeric(&self) -> bool {
+        matches!(self, Self::Int(_) | Self::Float(_))
+    }
+
     /// The parts of a form, in the order of `lower::limits::part_mut`.
     pub fn parts(&self) -> impl Iterator<Item = CTy> + '_ {
         let (one, many, params, ret): (_, &[CTy], &[(Mode, CTy)], _) = match self {

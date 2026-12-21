@@ -300,16 +300,12 @@ fn sample_loop(
     // across a wrap of _tick. No slow stage is due strictly inside the run.
     // 1 <= run <= end - start, so the U32 arithmetic cannot wrap and the
     // loop advances without exceeding the upper bound of the sample indices.
-    let arithmetic = |op, a, b| {
-        let (lhs, rhs) = (Box::new(a), Box::new(b));
-        Expr::new(Types::U32, span, ExprKind::Binary { op, overflow: Overflow::Wrap, lhs, rhs })
-    };
     let phase = phases::phase(tick, n, span);
-    let until = arithmetic(BinOp::Sub, u32_lit(span, n), phase);
-    let rest = arithmetic(BinOp::Sub, end.clone(), start.clone());
+    let until = wrapping_binary(BinOp::Sub, u32_lit(span, n), phase, span);
+    let rest = wrapping_binary(BinOp::Sub, end.clone(), start.clone(), span);
     let args = vec![borrow(until), borrow(rest)];
     let run = Expr::new(Types::U32, span, ExprKind::Prim { prim: Prim::IntMin(IntKind::U32), args });
-    let stop = arithmetic(BinOp::Add, start.clone(), run);
+    let stop = wrapping_binary(BinOp::Add, start.clone(), run, span);
     let stop = super::chain::hold(&mut g.cx, &mut outer.stmts, stop, "stop");
     outer.stmts.push(samples(start.clone(), stop.clone()));
     assign(&mut outer.stmts, &start, stop)?;

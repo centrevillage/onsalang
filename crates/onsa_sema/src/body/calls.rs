@@ -47,11 +47,11 @@ impl<'a> Checker<'a> {
             // callee.
             let named = crate::names::body::named(self.ast, callee);
             let record = self.names.paths.get(&named).cloned().map(|r| self.item_record(r));
-            if let Some(PathRes::Item { entity, owner }) = record {
+            if let Some(PathRes::Item { entity, owner, missing }) = record {
                 let name = self.last_name(named);
                 return match entity {
                     Entity::Builtin(Builtin::Panic) => self.check_panic(e, args, expected),
-                    _ => self.check_fn_call(e, callee, (entity, owner), &name, args, expected, kind),
+                    _ => self.check_fn_call(e, callee, (entity, owner, missing), &name, args, expected, kind),
                 };
             }
             // 2. A method `recv.name(...)` of the value before it, with type
@@ -113,7 +113,7 @@ impl<'a> Checker<'a> {
         &mut self,
         e: ExprId,
         callee: ExprId,
-        (entity, owner): (Entity, Option<TyId>),
+        (entity, owner, missing): (Entity, Option<TyId>, bool),
         name: &Ident,
         args: &[Arg],
         expected: Option<TyId>,
@@ -147,7 +147,7 @@ impl<'a> Checker<'a> {
                     ));
                 }
                 let own = Some(crate::names::body::named(self.ast, callee));
-                let (targs, of) = self.generic_use(d, Use::Path { owner, own }, span)?;
+                let (targs, of) = self.generic_use(d, Use::Path { owner, own, missing }, span)?;
                 let (params, ret) = self.member_sig(d, f, &targs, of, span)?;
                 // A conversion is judged by its source, which is not in its
                 // result, before the result meets `expected` (§3.3, S-231).
@@ -159,7 +159,7 @@ impl<'a> Checker<'a> {
                 if let Some(to) = conversion {
                     self.literal_source(args, of);
                     let call = ConversionCall { e, expected };
-                    self.conversion_use(name, targs[0], to, ret, Some(call))?;
+                    self.conversion_use(name.span, targs[0], to, ret, missing, Some(call))?;
                     if let Some(exp) = expected {
                         self.fit_at(span, ret, exp, Found::Other)?;
                     }
@@ -172,7 +172,7 @@ impl<'a> Checker<'a> {
                 Ok(ret)
             }
             Entity::Variant(d, i) => {
-                let (targs, _) = self.generic_use(d, Use::Path { owner, own: None }, span)?;
+                let (targs, _) = self.generic_use(d, Use::Path { owner, own: None, missing: false }, span)?;
                 let variant = self.a.def(d).as_enum().unwrap().variants[i as usize].clone();
                 if variant.fields.is_empty() {
                     return Err(self.unit_variant_called(e, callee, kind, args));
@@ -314,7 +314,7 @@ impl<'a> Checker<'a> {
     pub(super) fn item_record(&mut self, r: PathRes) -> PathRes {
         let PathRes::BoundMember { param, member } = r else { return r };
         let owner = Some(self.a.types.intern(Ty::Param(param)));
-        PathRes::Item { entity: Entity::Member(member), owner }
+        PathRes::item(Entity::Member(member), owner)
     }
 
     /// The type parameter a member is read at, of the `owner` of its record

@@ -153,8 +153,7 @@ fn var_index(cx: &FnCx, var: onsa_sema::LocalId, from: u32, span: Span) -> Expr 
     if from == 0 {
         return v;
     }
-    let (ty, lhs, rhs) = (v.ty, Box::new(v), Box::new(u32_lit(span, from)));
-    Expr::new(ty, span, ExprKind::Binary { op: BinOp::Sub, overflow: Overflow::Wrap, lhs, rhs })
+    wrapping_binary(BinOp::Sub, v, u32_lit(span, from), span)
 }
 
 /// Each read of `from` in `c` a read of `to`: the variable of a `par` in
@@ -230,9 +229,8 @@ impl Replicas {
         let own = cx.temp(&format!("__{}", cx.locals[i.0 as usize].name), Types::U32);
         let (var, mut stmts) = (if r.from == 0 { own } else { cx.temp("__k", Types::U32) }, Vec::new());
         if var != own {
-            let (lhs, rhs) = (Box::new(local_expr(cx, var, span)), Box::new(u32_lit(span, r.from)));
-            let k = ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs, rhs };
-            stmts.push(stmt(span, StmtKind::Let(own, Expr::new(Types::U32, span, k))));
+            let k = wrapping_binary(BinOp::Add, local_expr(cx, var, span), u32_lit(span, r.from), span);
+            stmts.push(stmt(span, StmtKind::Let(own, k)));
         }
         cx.flow.as_mut().expect("flow context").push_scope(elem);
         let v = body(lw, cx);

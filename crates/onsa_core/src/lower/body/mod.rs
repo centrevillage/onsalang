@@ -16,7 +16,7 @@ use onsa_syntax::ast::{
 
 use super::build::{
     after, balanced, bool_lit, field, field_by_name, float_text, index, inside, lit, local_expr, materialize,
-    materialize_kept, name_value, payload, stmt, tag_of, u32_lit,
+    materialize_kept, name_value, payload, stmt, tag_of, u32_lit, wrapping_binary,
 };
 use super::drops::{Owner, Slot, Waiting};
 use super::{FailKind, GenericArg, Hole, Lowerer, R, at_hole, core_mode, internal, stopped};

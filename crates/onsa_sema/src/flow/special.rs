@@ -17,6 +17,10 @@ impl FlowId {
     pub fn is_decl(self) -> bool {
         self.at == 0
     }
+
+    fn special_index(self) -> Option<usize> {
+        self.at.checked_sub(1).map(|i| i as usize)
+    }
 }
 
 /// A declaration lookup exposes only the typed body, never the plan.
@@ -69,7 +73,7 @@ impl Analysis {
             return self.flows.plans.get(&id.flow);
         }
         self.flows.special(id)?;
-        match (id.at as usize - 1).checked_sub(self.flows.base_count()) {
+        match self.flows.made_index(id) {
             Some(i) => self.flows.made.get(i),
             None => self.std_tables()?.special(id.flow, id.at),
         }
@@ -139,7 +143,12 @@ impl Flows {
     }
 
     fn special(&self, id: FlowId) -> Option<&Stages> {
-        self.specials.get(id.at.checked_sub(1)? as usize).filter(|s| s.0 == id).map(|s| &s.1)
+        self.specials.get(id.special_index()?).filter(|s| s.0 == id).map(|s| &s.1)
+    }
+
+    /// Only the suffix after the base has a plan in `made`.
+    fn made_index(&self, id: FlowId) -> Option<usize> {
+        id.special_index()?.checked_sub(self.base_count())
     }
 
     fn base_count(&self) -> usize {
@@ -154,7 +163,7 @@ impl Flows {
         if id.is_decl() {
             return self.plans.get_mut(&id.flow);
         }
-        let Some(i) = (id.at as usize - 1).checked_sub(self.base_count()) else {
+        let Some(i) = self.made_index(id) else {
             onsa_diag::internal::bug(None, format!("a write of a specialized plan of std: {id:?}"))
         };
         self.special(id)?;

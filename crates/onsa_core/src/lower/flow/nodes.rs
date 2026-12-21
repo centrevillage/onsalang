@@ -381,10 +381,7 @@ fn vdelay_read(
             let get = |p| sfield(lw, info, state, FieldOf::Node(id, p), span);
             (get(Part::K)?, get(Part::F)?)
         }
-        VdelaySplit::Const => {
-            let pair = super::constants::distance(lw, cx.def, node.expr, span)?;
-            (field(lw, pair.clone(), 0)?, field(lw, pair, 1)?)
-        }
+        VdelaySplit::Const => super::constants::distance(lw, cx.def, node.expr, span)?,
     };
     let one = float_lit(f.ty, 1.0, span, &lw.m.tys)?;
     let len = ring_len(&node.kind, span)?;
@@ -397,11 +394,9 @@ fn vdelay_read(
     let w = sfield(lw, info, state, FieldOf::Node(id, Part::W), span)?;
     // a = buf[(w + L - k) % L]; b = buf[(w + L - k - 1) % L]
     // w < L and 1 <= k <= L - 1 give wlk >= 1 and w + L <= 2L - 1, which fits U32 for L <= 2^31.
-    let overflow = if len <= 1 << 31 { Overflow::Wrap } else { Overflow::Checked };
-    let offset = |op, lhs: Expr, rhs: Expr| {
+    let offset = |op, lhs: Expr, rhs| {
         let span = lhs.span;
-        let (lhs, rhs) = (Box::new(lhs), Box::new(rhs));
-        Expr::new(Types::U32, span, ExprKind::Binary { op, overflow, lhs, rhs })
+        if len <= 1 << 31 { wrapping_binary(op, lhs, rhs, span) } else { checked_binary(op, lhs, rhs) }
     };
     let wlk = offset(BinOp::Sub, offset(BinOp::Add, w, u32_lit(span, len)), k);
     let wlk = let_(cx, "wlk", wlk);

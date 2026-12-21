@@ -476,8 +476,7 @@ fn lower_par(lw: &mut Lowerer, cx: &mut FnCx, e: ExprId, (var, body): (Span, Exp
     let (i, l) = (cx.temp("__i", Types::U32), cx.local_by_span(var)?);
     let mut index = local_expr(cx, i, span);
     if from != 0 {
-        let (lhs, rhs) = (Box::new(index), Box::new(u32_lit(span, from)));
-        index = Expr::new(Types::U32, span, ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Wrap, lhs, rhs });
+        index = wrapping_binary(BinOp::Add, index, u32_lit(span, from), span);
     }
     let blk = lower_block_expr(lw, cx, body)?;
     let stmts = std::iter::once(stmt(span, StmtKind::Let(l, index))).chain(blk.stmts).collect();
