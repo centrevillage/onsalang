@@ -3,7 +3,7 @@
 // name = "e0200_target_kind_au"
 // edition = "2026"
 //
-// [targets.t]
+// [targets.t]                                    #~ E1104 [t]
 // kind = "au"                                    #~ E0200 [t]
 // platform = "host"
 //

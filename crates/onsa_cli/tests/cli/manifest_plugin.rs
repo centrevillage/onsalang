@@ -13,15 +13,20 @@
 //!   table does not list;
 //! - the manifest's errors stop every command before the source is read, with exit code 2;
 //! - what this version does not check: `au` of the plugin and the limit of 255 for the parts of
-//!   `version` (an AU target exists, S-841, S-826), and the `flow` that names no flow or a flow with
-//!   no `@export` (S-641, M10): `check` exits 0;
+//!   `version` (an AU target exists, S-841, S-826): `check` exits 0;
+//! - S-641: a `flow` that is not the path of an `@export` flow of the package (a path of no flow, the
+//!   name of the flow without its module, a flow with no `@export`, a function) is an E1103 at the
+//!   value, reported by every command that reads the manifest once the source check is passed (exit
+//!   code 2, no candidate), not at all when the source has an error, and in one `build` with the
+//!   E1104 of a missing `prefix`;
+//! - S-842, S-843: no number of `version` has an extra zero at the start, and an `id` has ASCII
+//!   letters, digits, `.`, `-` and `_` only (E1103 at the value);
 //! - S-718: the E0320 of a flow a `[[plugin]]` names has no fix candidate and a note whose position
 //!   is in `onsa.toml`, at the `flow` value; the E0320 of a flow that is not named keeps its one
 //!   candidate; so does the E0320 of every flow when the `flow` names nothing; the module in the path
 //!   (the file's name, the directory's name) has none.
 //!
-//! The path of a `flow` is the module's path and the flow's name (`m.voice`, §15.1); its form is
-//! settled with S-641 (M10) and the tests use that form. The position of the E1103 of a repeated
+//! The path of a `flow` is the module's path and the flow's name (`m.voice`, §15.1). The position of the E1103 of a repeated
 //! `id` (the value of the table written later) is a detail the spec leaves open; it is the form of
 //! the design memo of W4-02, and the notes are not checked.
 //!
@@ -186,6 +191,21 @@ fn a_missing_key_is_an_e1104_at_the_heading_without_a_candidate() {
     assert_eq!(found.len(), 6 + 2 + 6, "nothing but the E1104");
 }
 
+/// One table of `[[plugin]]` for each wrong `(key, TOML text of the value)`: every one is an E1103 at its value, with no
+/// candidate, and nothing else is reported (exit code 2).
+fn every_wrong_value_is_an_e1103_at_the_value(tag: &str, wrong: &[(&str, &str)]) {
+    let tables: Vec<Table> =
+        wrong.iter().enumerate().map(|(i, (k, v))| with(&format!("com.example.t{i}"), k, v)).collect();
+    let b = build(&tables, "");
+    let d = package(tag, &b.text, &[("m.onsa", FLOW_SOURCE)]);
+    let (code, found) = check(&d);
+    assert_eq!(code, 2);
+    let want: Vec<(String, u64)> = wrong.iter().enumerate().map(|(i, (k, _))| place("E1103", b.at(i, k))).collect();
+    assert_eq!(manifest_places(&found), sorted(want), "{:?}", wrong);
+    only_manifest_without_candidates(&found, "wrong values");
+    assert_eq!(found.len(), wrong.len(), "nothing but the E1103 (no E1104 for a key that is there)");
+}
+
 /// §15.3 `[[plugin]]` rows, §18.1: a value that is not a string, a `version` that is not
 /// `major.minor.patch` and a `category` that is not one of the three are an E1103 at the value, with
 /// no candidate. A key with a value of the wrong type is present, so it is not an E1104 as well. Each
@@ -216,24 +236,51 @@ fn a_wrong_value_is_an_e1103_at_the_value_without_a_candidate() {
         ("category", "\"instrument \""),
         ("category", "[\"effect\"]"),
     ];
-    let tables: Vec<Table> =
-        wrong.iter().enumerate().map(|(i, (k, v))| with(&format!("com.example.t{i}"), k, v)).collect();
-    let b = build(&tables, "");
-    let d = package("plugin_e1103_values", &b.text, &[("m.onsa", FLOW_SOURCE)]);
-    let (code, found) = check(&d);
-    assert_eq!(code, 2);
-    let want: Vec<(String, u64)> = wrong.iter().enumerate().map(|(i, (k, _))| place("E1103", b.at(i, k))).collect();
-    assert_eq!(manifest_places(&found), sorted(want), "{:?}", wrong);
-    only_manifest_without_candidates(&found, "wrong values");
-    assert_eq!(found.len(), wrong.len(), "nothing but the E1103 (no E1104 for a key that is there)");
+    every_wrong_value_is_an_e1103_at_the_value("plugin_e1103_values", &wrong);
+}
+
+/// §15.3 `version` and `id` rows, S-842, S-843: a number of `version` with an extra zero at the start (`01.0.0`, `1.02.3`,
+/// `1.0.00`, `00.0.0`) and an `id` with a character other than ASCII letters, digits, `.`, `-` and `_` (a space inside, at
+/// the start and at the end, a line feed, Japanese letters, `/`, `:`) are an E1103 at the value, with no candidate.
+#[test]
+fn an_extra_zero_in_a_version_and_a_wrong_character_in_an_id_are_an_e1103() {
+    let wrong: [(&str, &str); 11] = [
+        ("version", "\"01.0.0\""),
+        ("version", "\"1.02.3\""),
+        ("version", "\"1.0.00\""),
+        ("version", "\"00.0.0\""),
+        ("id", "\"a b\""),
+        ("id", "\" a\""),
+        ("id", "\"a \""),
+        ("id", "\"a\\nb\""),
+        ("id", "\"音色\""),
+        ("id", "\"a/b\""),
+        ("id", "\"a:b\""),
+    ];
+    every_wrong_value_is_an_e1103_at_the_value("plugin_e1103_zero_and_id", &wrong);
 }
 
 /// §15.3 `version` and `category` rows: the values that are right are not reported. The limit of 255
-/// for each part is AU's alone and this version does not check it (S-841, S-826).
+/// for each part is AU's alone and this version does not check it (S-841, S-826); a zero is a number
+/// and a number has any number of digits (S-842: `0.0.0`, `10.200.3000`, `99999999999.0.0`).
 #[test]
 fn the_right_versions_and_categories_are_not_reported() {
     let mut tables: Vec<Table> = Vec::new();
-    for (i, v) in ["0.1.0", "1.0.0", "10.20.30", "1.2.300", "255.255.255", "256.1.1"].iter().enumerate() {
+    for (i, v) in [
+        "0.1.0",
+        "1.0.0",
+        "10.20.30",
+        "1.2.300",
+        "255.255.255",
+        "256.1.1",
+        "0.0.0",
+        "10.200.3000",
+        "99999999999.0.0",
+        "0.10.0",
+    ]
+    .iter()
+    .enumerate()
+    {
         tables.push(with(&format!("com.example.v{i}"), "version", &format!("\"{v}\"")));
     }
     for (i, c) in ["instrument", "effect", "note-effect"].iter().enumerate() {
@@ -347,20 +394,158 @@ fn the_rules_for_au_alone_are_not_checked() {
     }
 }
 
-/// §14.3, §15.3 `flow` row, S-641: a `flow` that names no flow of the package, or a flow with no
-/// `@export`, is not an error of `check` in this version (the E1103 for it comes with the build of a
-/// plugin target, M10).
+/// §15.3 `id` row, S-843: an `id` of ASCII letters, digits, `.`, `-` and `_` is right, however short; two `id` that
+/// differ only in the case are two (the comparison tells the case apart). `name` and `vendor` are as before: Japanese
+/// letters and a space alone are right (S-1414, S-1420).
 #[test]
-fn a_flow_that_names_nothing_or_has_no_export_is_not_reported_by_check() {
-    let tables = vec![with("com.example.a", "flow", "\"nowhere.nothing\""), good("com.example.b")];
+fn the_right_ids_are_not_reported() {
+    let ids = ["a", "A", "0", "-", ".", "_", "com.Example-Voice_2", "com.example.voice", "Com.Example.Voice"];
+    let mut tables: Vec<Table> = ids.iter().map(|id| good(id)).collect();
+    let mut text = good("com.example.text");
+    for (k, v) in text.iter_mut() {
+        if k.as_str() == "name" {
+            *v = "\"音色 プラグイン\"".to_string();
+        }
+        if k.as_str() == "vendor" {
+            *v = "\" \"".to_string();
+        }
+    }
+    tables.push(text);
     let b = build(&tables, "");
-    let d = package(
-        "plugin_flow_unchecked",
-        &b.text,
-        &[("m.onsa", "pub flow voice(x: F32 at sample) -> F32 at sample { x }\n")],
-    );
+    let d = package("plugin_right_ids", &b.text, &[("m.onsa", FLOW_SOURCE)]);
     let (code, found) = check(&d);
     assert_eq!(code, 0, "{:?}", found.iter().map(|f| &f.json).collect::<Vec<_>>());
+}
+
+// ---- S-641: the E1103 of a `flow` that is not an `@export` flow of the package -------------------
+
+/// A module with a flow that has `@export`, a `pub` flow with none, a flow with no `pub` and none, and a function
+/// with `@export`.
+const FLOW_FORMS_SOURCE: &str = "@export\npub flow voice(x: F32 at sample) -> F32 at sample { x }\n\npub flow plain(x: F32 at sample) -> F32 at sample { x }\n\nflow hidden(x: F32 at sample) -> F32 at sample { x }\n\n@export\npub fn helper(x: F32) -> F32 { x }\n";
+
+/// The module `a.b` (the file `a/b.onsa`): a flow with `@export` in a module of a directory.
+const DEEP_SOURCE: &str = "@export\npub flow deep(x: F32 at sample) -> F32 at sample { x }\n";
+
+/// The values of `flow` that are not the path of an `@export` flow of `FLOW_FORMS_SOURCE` and `DEEP_SOURCE`.
+const WRONG_FLOWS: [&str; 15] = [
+    "nowhere.nothing", // no module of that path
+    "m.nothing",       // the module, and no such flow
+    "a.b.nothing",     // the module of a directory, and no such flow
+    "voice",           // the flow without its module
+    "m",               // the module without a flow
+    "a.b",
+    "",
+    " m.voice", // a space at the start and at the end: the value is not trimmed
+    "m.voice ",
+    "m..voice", // two dots in a row, at the start, at the end
+    "..voice",
+    "m.voice.",
+    "m.plain",  // a flow with no `@export`
+    "m.hidden", // a flow with no `pub` and no `@export`
+    "m.helper", // a function with `@export`
+];
+
+/// The codes of the diagnostics in the text of a command's output, in order.
+fn codes_in(out: &Out) -> Vec<&str> {
+    out.stdout
+        .lines()
+        .filter_map(|l| l.split_once(": error[").and_then(|(_, r)| r.split_once(']')).map(|(c, _)| c))
+        .collect()
+}
+
+/// §14.3, §15.3 `flow` row, §18.1, S-641: a `flow` that is not the path of an `@export` flow of the package is an
+/// E1103 at the value (at its first quote: column 8 of `flow = "…"`), one for each such table and none for the
+/// right ones, with no fix candidate, and the message shows the value with its quotes. Exit code 2: the E1103 is in
+/// `onsa.toml`. The package is right, so the report is made after the source check.
+#[test]
+fn a_flow_that_is_no_export_flow_of_the_package_is_an_e1103_at_the_value() {
+    let mut tables =
+        vec![with("com.example.good0", "flow", "\"m.voice\""), with("com.example.good1", "flow", "\"a.b.deep\"")];
+    for (i, v) in WRONG_FLOWS.iter().enumerate() {
+        tables.push(with(&format!("com.example.w{i}"), "flow", &format!("\"{v}\"")));
+    }
+    let b = build(&tables, "");
+    let d = package("plugin_flow_wrong", &b.text, &[("m.onsa", FLOW_FORMS_SOURCE), ("a/b.onsa", DEEP_SOURCE)]);
+    let (code, found) = check(&d);
+    assert_eq!(code, 2, "{:?}", found.iter().map(|f| &f.json).collect::<Vec<_>>());
+    let want: Vec<(String, u64)> = (0..WRONG_FLOWS.len()).map(|i| place("E1103", b.at(i + 2, "flow"))).collect();
+    assert_eq!(manifest_places(&found), sorted(want));
+    assert_eq!(found.len(), WRONG_FLOWS.len(), "nothing but the E1103 of the wrong values");
+    only_manifest_without_candidates(&found, "wrong flows");
+    for (i, v) in WRONG_FLOWS.iter().enumerate() {
+        let line = b.at(i + 2, "flow");
+        let f = found.iter().find(|f| f.line == line).unwrap_or_else(|| panic!("no diagnostic at line {line}"));
+        assert_eq!(int_of(&f.json["span"], "col"), 8, "at the value, its first quote: {v:?}");
+        let message = str_of(&f.json, "message");
+        assert!(message.contains(&format!("\"{v}\"")), "the message shows the value with its quotes: {v:?}: {message}");
+    }
+}
+
+/// §18.1, §18.2, S-641: every command that reads the manifest reports the E1103 of a `flow` once the source check is
+/// passed, with exit code 2 and no other diagnostic: `check`, `test`, `interface`, `graph`, and the `build` and the
+/// `test --target` of a `source` target. The same package with the right `flow` has none, so the E1103 is the
+/// `flow`'s.
+#[test]
+fn every_command_reports_the_e1103_of_a_flow_after_the_source_check() {
+    let tail = "\n[export]\nprefix = \"d_\"\n\n[targets.host]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\nprovides = []\n";
+    let b = build(&[with("com.example.voice", "flow", "\"m.nothing\"")], tail);
+    let d = package("plugin_flow_commands", &b.text, &[("m.onsa", FLOW_SOURCE)]);
+    let dir = d.arg();
+    let commands: [&[&str]; 6] = [
+        &["check", &dir],
+        &["test", &dir],
+        &["test", "--target", "host", &dir],
+        &["interface", &dir],
+        &["graph", "voice", &dir],
+        &["build", "--target", "host", &dir],
+    ];
+    for args in commands {
+        let out = run(d.root(), args);
+        assert_eq!(out.code, 2, "onsa {args:?}: {}{}", out.stdout, out.stderr);
+        assert_eq!(codes_in(&out), vec!["E1103"], "onsa {args:?}: {}{}", out.stdout, out.stderr);
+        let at = format!("onsa.toml:{}:8:", b.at(0, "flow"));
+        assert!(out.stdout.contains(&at), "onsa {args:?} at {at}: {}", out.stdout);
+    }
+    let right = build(&[good("com.example.voice")], tail);
+    let d = package("plugin_flow_commands_ok", &right.text, &[("m.onsa", FLOW_SOURCE)]);
+    for cmd in ["check", "test", "interface"] {
+        let out = run(d.root(), &[cmd, &d.arg()]);
+        assert_eq!(out.code, 0, "onsa {cmd}: {}{}", out.stdout, out.stderr);
+    }
+}
+
+/// §18.1, S-641: when the source has an error, that error is the only report (exit code 1): the E1103 of a `flow`
+/// that names nothing and of a flow with no `@export` is not reported, by `check` and by `test`.
+#[test]
+fn the_e1103_of_a_flow_is_not_reported_when_the_source_has_an_error() {
+    let tables =
+        vec![with("com.example.a", "flow", "\"nowhere.nothing\""), with("com.example.b", "flow", "\"m.plain\"")];
+    let b = build(&tables, "");
+    let source = "pub flow plain(x: F32 at sample) -> F32 at sample { x }\n\npub fn f() -> I32 {\n  true\n}\n";
+    let d = package("plugin_flow_source_error", &b.text, &[("m.onsa", source)]);
+    let (code, found) = check(&d);
+    assert_eq!(code, 1);
+    assert_eq!(found.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), vec!["E0401"]);
+    let out = run(d.root(), &["test", &d.arg()]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert_eq!(codes_in(&out), vec!["E0401"], "{}{}", out.stdout, out.stderr);
+}
+
+/// §18.1, S-641, S-832: the E1103 of a `flow` and the E1104 of a missing `prefix` are reported by one `build`
+/// (exit code 2), the `prefix` is not asked of `check`, which reports the E1103 alone.
+#[test]
+fn the_e1103_of_a_flow_and_the_e1104_of_the_prefix_are_reported_by_one_build() {
+    let tail = "\n[targets.host]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\nprovides = []\n";
+    let b = build(&[with("com.example.voice", "flow", "\"m.nothing\"")], tail);
+    let d = package("plugin_flow_and_prefix", &b.text, &[("m.onsa", FLOW_SOURCE)]);
+    let out = run(d.root(), &["build", "--target", "host", &d.arg()]);
+    assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
+    let mut codes = codes_in(&out);
+    codes.sort();
+    assert_eq!(codes, vec!["E1103", "E1104"], "{}{}", out.stdout, out.stderr);
+    let (code, found) = check(&d);
+    assert_eq!(code, 2);
+    assert_eq!(found.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), vec!["E1103"]);
 }
 
 // ---- S-718: the E0320 of the names a `[[plugin]]` points at ------------------------------------

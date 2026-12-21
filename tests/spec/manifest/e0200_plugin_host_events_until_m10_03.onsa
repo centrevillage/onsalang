@@ -1,0 +1,66 @@
+// onsa.toml
+// [package]
+// name = "e0200_plugin_host_events_until_m10_03"
+// edition = "2026"
+//
+// [export]
+// prefix = "ph_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "e0200_plugin_host_events_until_m10_03.tempo_in"
+// id = "com.example.htempo_in"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_host_events_until_m10_03.beat_in"
+// id = "com.example.hbeat_in"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_host_events_until_m10_03.event_in"
+// id = "com.example.hevent_in"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_host_events_until_m10_03.event_out"
+// id = "com.example.hevent_out"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// THIS VERSION ONLY (M10-03 removes the E0200 of the four marks): a flow that a plugin names is an E0200 in the build of
+// the plugin target when it has an `@host` input (two kinds) or an event input or an event output, because the host's
+// values and the events come with M10-03 (§11.7, §11.11, §14.3). One use in each flow, so one report each. The
+// `spare_*` flows have the same forms and no `[[plugin]]` names them: not an error. `check` and the `source` target
+// `s` report nothing.
+
+@export pub flow tempo_in(x: F32 at sample, @host(tempo) bpm: F64 at param) -> F32 at sample { if bpm > 100.0 { x } else { 0.0 } } //~ E0200 [p]
+@export pub flow beat_in(x: F32 at sample, @host(beat) pos: F64 at param) -> F32 at sample { if pos > 1.0 { x } else { 0.0 } } //~ E0200 [p]
+@export pub flow event_in(m: U32 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 [p]
+@export pub flow event_out(x: F32 at sample) -> U32 at event { Some(U32.trunc_sat(x)) } //~ E0200 [p]
+@export pub flow spare_host(x: F32 at sample, @host(tempo) bpm: F64 at param) -> F32 at sample { if bpm > 100.0 { x } else { 0.0 } }
+@export pub flow spare_event_in(m: U32 at event, x: F32 at sample) -> F32 at sample { x }

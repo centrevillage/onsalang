@@ -1,0 +1,73 @@
+// M10-01 U1/t: the flows that the plugins of tests/pipeline/clap_audio name (spec 11.6, 14.2, 14.3), and one export that no plugin names.
+// The shapes: one mono port, one stereo port, a stereo main port with a mono sidechain, a struct output (a stereo field and a mono one),
+// no input, a delay line in the bulk area, the sample rate, and a panic. Every channel has its own coefficients, so a swap of the left and
+// the right channel, or of two ports, changes the output. No flow here uses a function that is not an exact operation of F32.
+
+pub struct Two {
+  main: [F32; 2],
+  aux: F32,
+}
+
+// y[n] = 0.75 x[n] + 0.5 y[n-1]
+@export
+pub flow mono(x: F32 at sample) -> F32 at sample {
+  let y = 0.75 * x + 0.5 * prev~(^y)
+  y
+}
+
+// l[n] = 0.75 xl[n] + 0.125 l[n-1];  r[n] = 0.5 xr[n] - 0.25 r[n-1] + 0.0625 xl[n]
+@export
+pub flow stereo(x: [F32; 2] at sample) -> [F32; 2] at sample {
+  let l = 0.75 * x[0] + 0.125 * prev~(^l)
+  let r = 0.5 * x[1] - 0.25 * prev~(^r) + 0.0625 * x[0]
+  [l, r]
+}
+
+// e[n] = 0.875 e[n-1] + 0.125 sc[n] sc[n];  out = [xl (1 - e), xr + 0.5 xl e]
+@export
+pub flow side(x: [F32; 2] at sample, sc: F32 at sample) -> [F32; 2] at sample {
+  let e = 0.875 * prev~(^e) + 0.125 * sc * sc
+  [x[0] * (1.0 - e), x[1] + 0.5 * x[0] * e]
+}
+
+// s[n] = 0.25 s[n-1] + a[n];  main = [s, 0.5 b - s],  aux = a b
+@export
+pub flow two(a: F32 at sample, b: F32 at sample) -> Two at sample {
+  let s = 0.25 * prev~(^s) + a
+  Two { main: [s, 0.5 * b - s], aux: a * b }
+}
+
+// n[k] = n[k-1] + 0.01 (n[-1] = 0);  out = n - 0.5
+@export
+pub flow gen() -> F32 at sample {
+  let n = prev~(^n) + 0.01
+  n - 0.5
+}
+
+// out[n] = 0.5 x[n] + 0.5 x[n-32]  (the delay line is in the bulk area)
+@export
+pub flow echo(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 32)
+  0.5 * x + 0.5 * d
+}
+
+// y[n] = x[n] sample_rate + 0.5 y[n-1]
+@export
+pub flow rate(x: F32 at sample) -> F32 at sample {
+  let y = x * sample_rate() + 0.5 * prev~(^y)
+  y
+}
+
+// y[n] = t[trunc x[n]] + 0.5 y[n-1], t = [1, 2, 4, 8]: an input of 4 or more indexes out of the array and panics (§9.2).
+@export
+pub flow boom(x: F32 at sample) -> F32 at sample {
+  let t = [1.0, 2.0, 4.0, 8.0]
+  let y = t[U32.trunc_sat(x)] + 0.5 * prev~(^y)
+  y
+}
+
+// An export that no [[plugin]] names: an F64 input and an @param. The package must build and the plugins must work with it there.
+@export
+pub flow spare(x: F64 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F64 at param) -> F64 at sample {
+  x * g
+}

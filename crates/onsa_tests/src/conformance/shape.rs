@@ -54,6 +54,15 @@ impl Scalar {
         }
     }
 
+    /// Deterministic noise, with a distinct stream for each channel.
+    pub(crate) fn noise_stream(self, channel: u32) -> impl Iterator<Item = Value> {
+        let mut x = 12345 + channel * 7919;
+        std::iter::from_fn(move || {
+            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+            Some(self.noise(x))
+        })
+    }
+
     /// The value the harness gives an `init` input (no default exists): a
     /// fixed value other than zero.
     pub(super) fn init_value(self) -> Value {
@@ -239,10 +248,8 @@ impl Shape {
                         }
                     }
                     _ => {
-                        let mut x: u32 = 12345 + j * 7919;
-                        for e in v.iter_mut() {
-                            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
-                            *e = s.scalar.noise(x);
+                        for (e, sample) in v.iter_mut().zip(s.scalar.noise_stream(j)) {
+                            *e = sample;
                         }
                     }
                 }

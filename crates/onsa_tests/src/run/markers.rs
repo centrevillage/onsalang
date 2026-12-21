@@ -103,7 +103,7 @@ pub(super) fn compare_in(
 /// without markers expects none. `None`: the run stops here, as the manifest
 /// has diagnostics or markers without a target (a command stops on them
 /// before the sources, §18.1), and then a `//~` in a file of the case is an
-/// error of the case. Else the markers that name targets, for their builds.
+/// error of the case. Else the markers of builds and of the deferred check of plugin flows.
 /// The candidates of its diagnostics are checked as those of the check, with
 /// their copies beside the manifest's file ([`crate::fix_contract::check_manifest`]).
 pub(super) fn manifest_stage(
@@ -132,8 +132,10 @@ pub(super) fn manifest_stage(
         )));
     }
     let actual = &read.diagnostics;
-    if markers.is_empty() && actual.is_empty() {
-        return run.problems.is_empty().then(|| targeted.into_iter().map(|m| (read.file, m)).collect());
+    // A plugin flow can fail only after the sources check (S-641).
+    let deferred = matches!(t.mode, Mode::Check | Mode::Test) && !read.manifest.plugins.is_empty();
+    if actual.is_empty() && (markers.is_empty() || deferred) {
+        return run.problems.is_empty().then(|| targeted.into_iter().chain(markers).map(|m| (read.file, m)).collect());
     }
     let later = after_the_sources(&setup.test);
     if !later.is_empty() {

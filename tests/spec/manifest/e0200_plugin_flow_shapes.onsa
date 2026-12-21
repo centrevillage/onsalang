@@ -1,0 +1,139 @@
+// onsa.toml
+// [package]
+// name = "e0200_plugin_flow_shapes"
+// edition = "2026"
+//
+// [export]
+// prefix = "fs_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.ok_mono"
+// id = "com.example.c0"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.ok_stereo"
+// id = "com.example.c1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.ok_side"
+// id = "com.example.c2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.ok_two"
+// id = "com.example.c3"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.ok_gen"
+// id = "com.example.c4"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "instrument"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.bad_init"
+// id = "com.example.c5"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.bad_f64_in"
+// id = "com.example.c6"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.bad_f64_out"
+// id = "com.example.c7"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.bad_3ch"
+// id = "com.example.c8"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.bad_1elem"
+// id = "com.example.c9"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_flow_shapes.bad_struct"
+// id = "com.example.c10"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §14.3 bus and §14.2 boundary: what a plugin (`kind = "clap"`) can take is checked in the build of the plugin target
+// alone, for the flows a `[[plugin]]` names; each flow is one line, so the line of a mark is the line of the flow
+// wherever the report is in it. Right (no mark): one mono port, a stereo port, a stereo main with a mono sidechain, a
+// struct output with a stereo field and a mono one, no input. E0200: an `init` input (`Config`), an `F64` input, an
+// `F64` output, three channels, an array of one element, a struct output of which one field only is outside (`r`).
+// The flows `spare_*` have the same shapes and no `[[plugin]]` names them, so they are not an error; the `source`
+// target `s` reports nothing for any flow, nor does `check` (§14.3 "ラッパーは…", "`init` の入力（`Config`）を持つ
+// flow はプラグインにできない（そのターゲットで E0200）", "型は `F32`、チャンネルは 1（スカラ）か 2（`[F32; 2]`）だけで、
+// 他はそのターゲットで E0200"; S-583, S-1461).
+
+pub struct Two { main: [F32; 2], aux: F32 }
+pub struct Mixed { l: F32, r: F64 }
+
+@export pub flow ok_mono(x: F32 at sample) -> F32 at sample { x }
+@export pub flow ok_stereo(x: [F32; 2] at sample) -> [F32; 2] at sample { x }
+@export pub flow ok_side(x: [F32; 2] at sample, sc: F32 at sample) -> [F32; 2] at sample { [x[0] * sc, x[1]] }
+@export pub flow ok_two(a: F32 at sample, b: F32 at sample) -> Two at sample { Two { main: [a, b], aux: a * b } }
+@export pub flow ok_gen() -> F32 at sample { 0.5 }
+@export pub flow bad_init(cfg: F32 at init, x: F32 at sample) -> F32 at sample { x * cfg } //~ E0200 [p]
+@export pub flow bad_f64_in(x: F64 at sample, y: F32 at sample) -> F32 at sample { if x > 0.5 { y } else { 0.0 } } //~ E0200 [p]
+@export pub flow bad_f64_out(x: F32 at sample) -> F64 at sample { x as F64 } //~ E0200 [p]
+@export pub flow bad_3ch(x: [F32; 3] at sample) -> [F32; 3] at sample { x } //~ E0200 [p]
+@export pub flow bad_1elem(x: [F32; 1] at sample) -> [F32; 1] at sample { x } //~ E0200 [p]
+@export pub flow bad_struct(x: F32 at sample) -> Mixed at sample { Mixed { l: x, r: x as F64 } } //~ E0200 [p]
+
+@export pub flow spare_init(cfg: F32 at init, x: F32 at sample) -> F32 at sample { x * cfg }
+@export pub flow spare_f64(x: F64 at sample) -> F64 at sample { x }
+@export pub flow spare_3ch(x: [F32; 3] at sample) -> [F32; 3] at sample { x }
+@export pub flow spare_struct(x: F32 at sample) -> Mixed at sample { Mixed { l: x, r: x as F64 } }

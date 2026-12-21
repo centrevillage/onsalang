@@ -704,7 +704,7 @@ fn a_manifest_marker_that_names_a_target_is_of_its_build() {
         let test: String = test.lines().map(|l| format!("// {l}\n")).collect();
         format!(
             "// onsa.toml\n// [package]\n// name = \"c\"\n// edition = \"2026\"\n//\n// [targets.t]\n\
-             // kind = \"clap\"  #~ E0200 [t]\n// platform = \"host\"\n//\n// [targets.u]\n// kind = \"source\"\n\
+             // kind = \"exe\"  #~ E0200 [t]\n// platform = \"host\"\n//\n// [targets.u]\n// kind = \"source\"\n\
              // lang = \"c\"\n// platform = \"host\"\n//\n// [test]\n{test}\n{src}"
         )
     };

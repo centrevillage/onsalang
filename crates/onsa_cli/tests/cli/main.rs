@@ -173,6 +173,8 @@ mod paren_head_twins;
 mod pattern_guard_candidates;
 mod pattern_rows;
 mod planar_caller_generics;
+mod plugin_bundle;
+mod plugin_conditions;
 mod prelude_names;
 mod process_io_shapes;
 mod range_syntax;

@@ -12,7 +12,9 @@ use onsa_diag::{Code, Diagnostic, FileId, Fix, Span, Stage};
 use toml_edit::{ImDocument, Item, TableLike};
 
 use super::table::{self, Field, Names, Need, Read, Row, Rule, Shape, Table, Unsupported};
-use super::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestRead, ManifestTarget, Spanned};
+use super::{
+    Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestPlugin, ManifestRead, ManifestTarget, Spanned,
+};
 use crate::{ManifestForm, ManifestSource, STD_PACKAGE, STD_VERSION};
 
 /// Read the manifest of `source`, whose places are in `file`. The
@@ -152,52 +154,57 @@ impl<'s> Reader<'s> {
         let export = self.need_table(&mut f, Field::Export, |f| ManifestExport {
             prefix: self.need(f, Field::Prefix, None, None).map(Got::str),
         });
-        let targets = f.take(Field::Targets).map(|g| self.map(g, |g| self.table(g, |f| self.target(f))));
-        let mut ids = BTreeMap::new();
         let plugins = f.take(Field::Plugin).map(Got::tables).unwrap_or_default();
-        let plugin_flow_paths = plugins.into_iter().filter_map(|p| self.table(p, |f| self.plugin(f, &mut ids)).value);
-        let plugin_flow_paths = plugin_flow_paths.collect();
+        let missing = plugins.is_empty() && !f.wrong.contains(&Field::Plugin);
+        let targets = f.take(Field::Targets).map(|g| self.map(g, |g| self.table(g, |f| self.target(f, missing))));
+        let mut ids = BTreeMap::new();
+        let plugins: Vec<_> =
+            plugins.into_iter().filter_map(|p| self.table(p, |f| self.plugin(f, &mut ids)).value).collect();
         f.done();
-        let after_sources = self.after_sources.take();
-        Manifest {
-            package,
-            dependencies,
-            export,
-            targets: targets.unwrap_or_default(),
-            after_sources,
-            plugin_flow_paths,
+        let mut after_sources = self.after_sources.take();
+        for (i, p) in plugins.iter().enumerate() {
+            let msg = format!("`\"{}\"` does not name an `@export` flow of this package (§15.3)", p.flow.value);
+            let d = Diagnostic::new(Stage::Manifest, Code::E1103, self.span(p.flow.span.clone()), msg);
+            after_sources.push((table::After::PluginFlow(i), escaped(d)));
         }
+        Manifest { package, dependencies, export, targets: targets.unwrap_or_default(), after_sources, plugins }
     }
 
-    /// A `[[plugin]]` (§14.3, §15.3): its `flow`, after the rules of its
+    /// A `[[plugin]]` (§14.3, §15.3) after the rules of its
     /// values that need no target. An `id` of an earlier one (in `ids`, by
     /// value) is an E1103 at the later, with the place of the first.
-    fn plugin(&self, f: &mut Fields, ids: &mut BTreeMap<String, Range<usize>>) -> Option<Spanned<String>> {
-        let flow = self.need(f, Field::Flow, None, None).map(Got::str);
-        // SPEC-GAP(S-843): §14.3 does not say whether an `id` may be empty or is
-        // compared in its case: any string, compared as written.
-        if let Some(id) = self.need(f, Field::Id, None, None).map(Got::str) {
+    fn plugin(&self, f: &mut Fields, ids: &mut BTreeMap<String, Range<usize>>) -> Option<ManifestPlugin> {
+        let mut field = |key| self.need(f, key, None, None).map(Got::str);
+        let flow = field(Field::Flow);
+        let id = field(Field::Id);
+        if let Some(id) = &id {
             match ids.get(&id.value) {
                 Some(first) => self.push(
                     Diagnostic::new(
                         Stage::Manifest,
                         Code::E1103,
-                        self.span(id.span),
+                        self.span(id.span.clone()),
                         format!("`\"{}\"` is the `id` of an earlier `[[plugin]]`", id.value),
                     )
                     .with_note(self.span(first.clone()), "the `id` of the first `[[plugin]]` with it"),
                 ),
-                None => drop(ids.insert(id.value, id.span)),
+                None => drop(ids.insert(id.value.clone(), id.span.clone())),
             }
         }
-        for field in [Field::Name, Field::Vendor, Field::Version, Field::Category] {
-            self.need(f, field, None, None);
-        }
+        let [name, vendor, version, category] =
+            [Field::Name, Field::Vendor, Field::Version, Field::Category].map(field);
         f.take(Field::Au).map(|g| self.table(g, |_| ()));
-        flow
+        Some(ManifestPlugin {
+            flow: flow?,
+            id: id?,
+            name: name?,
+            vendor: vendor?,
+            version: version?,
+            category: category?,
+        })
     }
 
-    fn target(&self, f: &mut Fields) -> ManifestTarget {
+    fn target(&self, f: &mut Fields, missing_plugins: bool) -> ManifestTarget {
         let kind = self.need(f, Field::Kind, None, None).map(Got::str);
         let k = kind.as_ref().map(|k| k.value.as_str());
         let lang = self.need(f, Field::Lang, k, None).map(Got::str);
@@ -222,6 +229,27 @@ impl<'s> Reader<'s> {
             bind: self.strings(f.take(Field::Bind)),
             build_diagnostics: Vec::new(),
         };
+        if table::PLUGINS.contains(&t.kind.value.as_str()) {
+            // SPEC-GAP(S-1473): report a missing table even for an unsupported plugin format.
+            if missing_plugins {
+                self.report(
+                    true,
+                    Diagnostic::new(
+                        Stage::Manifest,
+                        Code::E1104,
+                        self.span(f.key.clone()),
+                        "a plugin target requires at least one `[[plugin]]` (§15.3)",
+                    ),
+                );
+            }
+            if let Some(p) = &t.panic
+                && p.value == "reset"
+            {
+                let values: Vec<_> = table::PANIC.iter().copied().filter(|v| *v != "reset").collect();
+                let (message, notes) = not_one_of(&p.value, &dotted(&f.path, "panic"), &values, None);
+                self.e1103(p.span.clone(), message, &notes);
+            }
+        }
         if let Some(p) = &t.platform {
             self.platform(&t.kind, p, t.fp.as_ref());
         }
@@ -377,6 +405,10 @@ impl<'s> Reader<'s> {
                 format!("`\"{v}\"` is not a version"),
                 vec!["a version is `major.minor.patch`: three numbers joined by `.` (§14.3)".to_string()],
             ),
+            (Rule::Version, Typed::Str(v)) if v.split('.').any(|p| p.len() > 1 && p.starts_with('0')) => (
+                format!("`\"{v}\"` has a leading zero"),
+                vec!["the numbers of `major.minor.patch` have no extra leading zeros (§15.3)".into()],
+            ),
             // S-1378: an empty name is an E1103.
             (Rule::HotSection, Typed::Str(v)) if v.is_empty() => {
                 (format!("`{path}` is empty"), vec!["a section name must be a nonempty string (§15.3)".to_string()])
@@ -385,13 +417,17 @@ impl<'s> Reader<'s> {
                 format!("`{path}` has a character that is not printable ASCII"),
                 vec!["a section name is of the characters U+0020 to U+007E (§15.3)".to_string()],
             ),
-            (Rule::CText, Typed::Str(v)) if v.is_empty() => (
+            (Rule::CText | Rule::PluginId, Typed::Str(v)) if v.is_empty() => (
                 format!("`{path}` is empty"),
                 vec!["`id`, `name` and `vendor` of a plugin are nonempty strings (§15.3)".to_string()],
             ),
-            (Rule::CText, Typed::Str(v)) if v.contains(char::from(0)) => (
+            (Rule::CText | Rule::PluginId, Typed::Str(v)) if v.contains(char::from(0)) => (
                 format!("`{path}` has the character U+0000"),
                 vec!["the host gets it as a C string, which ends at U+0000 (§14.3, §15.3)".to_string()],
+            ),
+            (Rule::PluginId, Typed::Str(v)) if !v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) => (
+                format!("`\"{v}\"` is not a plugin `id`"),
+                vec!["a plugin `id` must be nonempty and contain only ASCII letters, digits, `.`, `-` and `_` (§15.3)".into()],
             ),
             (Rule::Bytes, Typed::Int(n)) if *n < 0 => (
                 format!("`{path}` is `{n}`, not a number of bytes"),
@@ -461,6 +497,9 @@ impl<'s> Reader<'s> {
             Ok(t) if !t.is_host() && supported && table::TOOLCHAIN.contains(&k) => Feature::ManifestCross
                 .diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[k, &p.value])
                 .with_rule(format!("the host is `\"host\"`, or its triple written letter for letter: `{host}`")),
+            Ok(t) if t.os == "windows" && k == table::CLAP => {
+                Feature::ManifestClapWindows.diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[])
+            }
             Ok(t) if t.msvc && k == table::STATICLIB => {
                 Feature::ManifestMsvc.diagnostic(Stage::Manifest, self.span(kind.span.clone()), &[])
             }
@@ -679,8 +718,6 @@ fn not_one_of(v: &str, path: &str, values: &[&str], also: Option<&str>) -> (Stri
 }
 
 /// `major.minor.patch` (§14.3): three numbers of ASCII digits joined by `.`.
-// SPEC-GAP(S-842): §14.3 does not say whether a number may have a leading `0`
-// or how many digits it may have: any digits are a number here.
 fn is_version(v: &str) -> bool {
     v.split('.').count() == 3 && v.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -813,6 +850,17 @@ mod tests {
                 && d.notes.iter().any(|n| n.message.contains("kind = \"source\""))),
                 "{ds:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_windows_host_does_not_build_clap() {
+        let text = plugins(&format!("{PLUGIN}[targets.p]\nkind = \"clap\"\nplatform = \"host\"\n"));
+        for host in ["x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu"] {
+            let r = read_on(&source(&text, ManifestForm::File), FileId(0), host);
+            assert!(r.diagnostics.is_empty());
+            let ds = &r.manifest.targets["p"].value.build_diagnostics;
+            assert!(matches!(&ds[..], [d] if d.code == Code::E0200 && d.message.contains("Windows")), "{ds:?}");
         }
     }
 
@@ -1204,7 +1252,7 @@ mod tests {
         // `"Io"` is not an effect of §8.2: an E1103 only (S-831 A4).
         let t = ["\"exe\"", "\"js\"", "\"Fs\"", "\"static\"", "bind"];
         assert_eq!(built(text, "t"), t.map(|v| (Code::E0200, v)));
-        assert_eq!(built(text, "u"), [(Code::E0200, "\"clap\""), (Code::E0200, "bind")]);
+        assert_eq!(built(text, "u"), [(Code::E1104, "u"), (Code::E0200, "bind")]);
         assert_eq!(built(text, "d"), []);
         assert_eq!(built(text, "e"), []);
         let check = ["\"Io\"", "-1", "\"dll\"", "\"ftz\"", "1", "2", "\"y\"", "\"z\""];
@@ -1276,7 +1324,12 @@ mod tests {
             let r = read_as(&text, ManifestForm::File);
             let t = &r.manifest.targets["t"].value;
             let e1104: Vec<&Diagnostic> = t.build_diagnostics.iter().filter(|d| d.code == Code::E1104).collect();
-            assert_eq!(e1104.len(), needed as usize, "{kind}: {:?}", t.build_diagnostics);
+            assert_eq!(
+                e1104.len(),
+                needed as usize + usize::from(matches!(kind, "clap" | "vst3" | "au")),
+                "{kind}: {:?}",
+                t.build_diagnostics
+            );
             assert!(
                 e1104.iter().all(|d| &text[d.span.start as usize..d.span.end as usize] == "t" && d.fixes.is_empty())
             );
@@ -1575,7 +1628,7 @@ mod tests {
     fn every_key_of_a_plugin_is_required_at_its_header() {
         let r = read_as(&plugins(PLUGIN), ManifestForm::File);
         assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
-        assert_eq!(r.manifest.plugin_flow_paths.iter().map(|f| f.value.as_str()).collect::<Vec<_>>(), ["m.f"]);
+        assert_eq!(r.manifest.plugins.iter().map(|p| p.flow.value.as_str()).collect::<Vec<_>>(), ["m.f"]);
         let one = plugins(&PLUGIN.replace("vendor = \"V\"\n", ""));
         assert_eq!(diagnostics(&one, ManifestForm::File), [(Code::E1104, "[[plugin]]")]);
         let all = plugins("[[plugin]]\nau = {}\n");

@@ -1,0 +1,96 @@
+// onsa.toml
+// [package]
+// name = "e0809_plugin_param_range"
+// edition = "2026"
+//
+// [export]
+// prefix = "pr_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "e0809_plugin_param_range.no_min"
+// id = "com.example.rno_min"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0809_plugin_param_range.no_max"
+// id = "com.example.rno_max"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0809_plugin_param_range.no_range"
+// id = "com.example.rno_range"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0809_plugin_param_range.int_no_max"
+// id = "com.example.rint_no_max"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0809_plugin_param_range.int_over"
+// id = "com.example.rint_over"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0809_plugin_param_range.int_step_over"
+// id = "com.example.rint_step_over"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0809_plugin_param_range.int_span_over"
+// id = "com.example.rint_span_over"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §11.7 (numeric `@param` of a plugin): a number's `@param` needs `min` and `max`, and an integer's span
+// `(max − min) / step` is at most 2^24, or the build of the plugin target reports an E0809 (S-581). Each flow is one
+// line. The wrong ones: no `min`, no `max`, neither, an integer with no `max`, an `I32` of 16777217 steps, a `U32`
+// of step 2 and 16777217 steps, an `I32` whose span is 16777217 though neither end is. The E0809 is the only report
+// of such a flow: the E0200 that this version gives to every flow with an `@param` (M10-02) is not added to an
+// E0809. The `spare_*` flows are wrong in the same way and no `[[plugin]]` names them, so they are not an error;
+// `check` and the `source` target `s` report nothing. The span of exactly 2^24 is in
+// `e0200_plugin_param_until_m10_02`.
+
+@export pub flow no_min(x: F32 at sample, @param(max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809 [p]
+@export pub flow no_max(x: F32 at sample, @param(min: 0.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809 [p]
+@export pub flow no_range(x: F32 at sample, @param(default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809 [p]
+@export pub flow int_no_max(x: F32 at sample, @param(min: 0, default: 1) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 [p]
+@export pub flow int_over(x: F32 at sample, @param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 [p]
+@export pub flow int_step_over(x: F32 at sample, @param(min: 0, max: 33554434, step: 2, default: 0) n: U32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 [p]
+@export pub flow int_span_over(x: F32 at sample, @param(min: -16777216, max: 1, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809 [p]
+@export pub flow spare_no_min(x: F32 at sample, @param(max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g }
+@export pub flow spare_int_over(x: F32 at sample, @param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) }

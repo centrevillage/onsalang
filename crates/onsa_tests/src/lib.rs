@@ -22,6 +22,7 @@ pub mod c;
 pub mod capi;
 pub mod case;
 pub mod ccheck;
+pub mod clap;
 pub mod conformance;
 pub mod copy_guard;
 pub mod deep_forms;

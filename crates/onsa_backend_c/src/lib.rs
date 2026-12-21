@@ -26,6 +26,7 @@
 mod emit;
 mod export;
 mod names;
+pub mod plugin;
 mod prims;
 pub mod test_unit;
 

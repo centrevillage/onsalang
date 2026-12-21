@@ -3,7 +3,7 @@
 // name = "e1104_platform_missing_vst3"
 // edition = "2026"
 //
-// [targets.t]                                  #~ E1104 [t]
+// [targets.t]                                  #~ E1104 [t] #~ E1104 [t]
 // kind = "vst3"                                #~ E0200 [t]
 //
 // [test]

@@ -274,6 +274,10 @@
 [same_spelling."crates/onsa_driver/src/build.rs"]
 "cc" = { count = 1, note = "C コンパイラのコマンド名（std.midi.Message.cc と同じ綴り）" }
 
+[same_spelling."crates/onsa_driver/src/manifest/read.rs"]
+"panic" = { count = 1, note = "マニフェストのターゲットのキー panic（§15.3。診断の文の中のキーの名前）" }
+"reset" = { count = 2, note = "マニフェストの panic の値 reset（§15.3、S-1468。プラグインのターゲットに書けない値）" }
+
 [same_spelling."crates/onsa_driver/src/manifest/table.rs"]
 "export" = { count = 1, note = "マニフェストの表の名前 [export]（§15.3。属性 @export とは別）" }
 "fp" = { count = 1, note = "マニフェストのターゲットのキー fp（§15.3。属性 @fp とは別）" }
@@ -312,6 +316,14 @@
 
 [same_spelling."crates/onsa_tests/src/capi.rs"]
 "events" = { count = 1, note = "生成する C のホストの入力列の変数名（§14.2）" }
+
+[same_spelling."crates/onsa_tests/src/clap.rs"]
+"gen" = { count = 1, note = "事例の flow の名前（tests/pipeline/clap_audio）" }
+"host" = { count = 3, note = "事例のターゲットの名前と、C のホストの実行ファイルの名前" }
+"latency" = { count = 3, note = "C のホスト（clap_host.c）の命令と応答の語" }
+"pair" = { count = 1, note = "C のホスト（clap_host.c）の応答の語（in_place_pair）" }
+"process" = { count = 1, note = "C のホスト（clap_host.c）の応答の語" }
+"reset" = { count = 1, note = "C のホスト（clap_host.c）の命令の語" }
 
 [same_spelling."crates/onsa_tests/src/conformance.rs"]
 "events" = { count = 1, note = "比べた数の単位を示す報告の語（M5-05 U5）" }

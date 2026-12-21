@@ -1,0 +1,2 @@
+@export
+pub flow deep(x: F32 at sample) -> F32 at sample { x * 0.25 }

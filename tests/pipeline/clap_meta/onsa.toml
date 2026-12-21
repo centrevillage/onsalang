@@ -1,0 +1,54 @@
+[package]
+name = "clap_meta"
+edition = "2026"
+
+[export]
+prefix = "cm_"
+
+[targets.host]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+# The name and the vendor are strings the host must read back byte for byte: a quote, a backslash, the trigraphs of C (a string that ends with
+# ??/ or has ??/n in it changes under -std=c11), a tab and a newline, Japanese, and a character outside the BMP. (An id is ASCII letters,
+# digits, ".", "-" and "_" only: spec 15.3.)
+[[plugin]]
+flow = "lat.plain"
+id = "ex.meta.plain"
+name = "Plain \"Q\" \\ back"
+vendor = "Vendor??/"
+version = "1.2.3"
+category = "effect"
+
+[[plugin]]
+flow = "lat.lat_s"
+id = "ex.meta.lat-s"
+name = "??/n??=??'??(??)??<??>??!??- 音 𝄞"
+vendor = "ベンダー\tTab\nNewline"
+version = "0.10.255"
+category = "instrument"
+
+[[plugin]]
+flow = "lat.lat_t"
+id = "ex.meta.lat_t"
+name = "Seconds"
+vendor = "V"
+version = "2.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "lat.lat_st"
+id = "ex.meta.lat_st"
+name = "Samples and seconds"
+vendor = "V"
+version = "3.4.5"
+category = "effect"
+
+[[plugin]]
+flow = "lat.lat_max"
+id = "ex.meta.lat_max"
+name = "Saturated"
+vendor = "V"
+version = "1.0.0"
+category = "effect"

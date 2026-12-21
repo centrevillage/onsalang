@@ -4,7 +4,7 @@
 // mode = "check"
 // fixes = 0
 
-// E0200 of the values of two targets (`kind` of `plugin`, `lang` of `web`) in a package with a module, a generic
+// E0200 of the values of two targets (`kind = "vst3"` of `plugin`, `lang` of `web`; the plugin target was `clap` before, which this version builds) in a package with a module, a generic
 // function, a branch and a `par` flow, with exports: `check` is not stopped, each of the two targets reports only its
 // own value, and the target `lib` builds the exports (§15.3 on the values this version does not support, §14.2;
 // S-154, S-827).

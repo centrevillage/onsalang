@@ -654,6 +654,10 @@ fn analyzed(
     if !analyzed.diagnostics.is_empty() {
         return Err(print_diagnostics(io, form, &loaded.sources, &analyzed.diagnostics, Outcome::Problems));
     }
+    let late = onsa_driver::build::after_sources(loaded.manifest(), &analyzed, false);
+    if !late.is_empty() {
+        return Err(print_diagnostics(io, form, &loaded.sources, &late, Outcome::of(&late)));
+    }
     Ok((loaded, analyzed))
 }
 
@@ -665,9 +669,8 @@ fn checked(
     purpose: Purpose<'_>,
 ) -> Result<(onsa_driver::Analyzed, Checked), Outcome> {
     let analyzed = onsa_driver::analyze_loaded(loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
-    let checked =
-        onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| onsa_driver::lower_for_check(a, purpose))
-            .map_err(|e| internal(io, &loaded.sources, &e))?;
+    let checked = onsa_driver::check_analyzed_with(loaded, &analyzed, |a| onsa_driver::lower_for_check(a, purpose))
+        .map_err(|e| internal(io, &loaded.sources, &e))?;
     Ok((analyzed, checked))
 }
 
@@ -680,7 +683,7 @@ fn lowered(
     purpose: Purpose<'_>,
 ) -> Result<onsa_core::Module, Outcome> {
     let (_, check) = checked(io, loaded, purpose)?;
-    check.into_core().map_err(|d| print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems))
+    check.into_core().map_err(|d| print_diagnostics(io, form, &loaded.sources, &d, Outcome::of(&d)))
 }
 
 /// `onsa dump --cst [--tree] <file>`: the CST of one file (R-86). Exit 0
@@ -762,7 +765,7 @@ fn interface(io: &mut Io<'_>, json: bool, target: Option<&str>, paths: &[PathBuf
     let iface = match narrowed {
         Ok(iface) => iface,
         Err(onsa_driver::LowerError::Diagnostics(d)) => {
-            return Ok(print_diagnostics(io, form, &loaded.sources, &d, Outcome::Problems));
+            return Ok(print_diagnostics(io, form, &loaded.sources, &d, Outcome::of(&d)));
         }
         Err(onsa_driver::LowerError::Internal(e)) => return Err(internal(io, &loaded.sources, &e)),
     };

@@ -1,0 +1,19 @@
+// onsa.toml
+// [package]
+// name = "e1104_plugin_missing_clap"
+// edition = "2026"
+//
+// [targets.t]                                     #~ E1104 @13 [t]
+// kind = "clap"
+// platform = "host"
+//
+// [test]
+// spec = ["§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-1461 (3): a plugin target needs a `[[plugin]]`; the manifest has none, so the build of `t` reports an E1104 at the
+// name of the target (the `t` of `[targets.t]`), exit code 2, and `check` is not stopped (§14.3, §15.3, §18.1). The
+// case replaces `e0200_target_kind_clap`, which expected an E0200 for `kind = "clap"`.
+
+pub fn f() -> I32 { 1 }

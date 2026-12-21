@@ -43,13 +43,22 @@ pub struct Manifest {
     pub export: Spanned<ManifestExport>,
     /// By target name.
     pub targets: BTreeMap<String, Spanned<ManifestTarget>>,
-    /// The diagnostics the build reports after the check of the sources, each
-    /// when they are as its [`table::After`] says (§14.2, S-832): the E1104 of
-    /// a `prefix` not written ([`crate::build::after_sources`]).
+    /// Deferred until the sources check (§18.1): plugin flows on all commands,
+    /// and a missing export prefix on builds ([`crate::build::after_sources`]).
     pub after_sources: Vec<(table::After, Diagnostic)>,
-    /// The `flow` of each `[[plugin]]`, a path the check resolves once
-    /// (`Analyzed::plugin_flows`, S-718).
-    pub plugin_flow_paths: Vec<Spanned<String>>,
+    pub plugins: Vec<ManifestPlugin>,
+}
+
+/// One `[[plugin]]` in manifest order (§14.3, §15.3).
+#[derive(Debug, Clone)]
+pub struct ManifestPlugin {
+    /// Resolved once in `Analyzed::plugin_flows` (S-718).
+    pub flow: Spanned<String>,
+    pub id: Spanned<String>,
+    pub name: Spanned<String>,
+    pub vendor: Spanned<String>,
+    pub version: Spanned<String>,
+    pub category: Spanned<String>,
 }
 
 #[derive(Debug, Default, Clone)]

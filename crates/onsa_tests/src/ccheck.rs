@@ -255,7 +255,7 @@ pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
         let id = format!("{path}[{}]", b.target);
         let dir = scratch.join(i.to_string());
         match item.check {
-            Check::Unit(t) => vec![unit(&id, b, &t, &dir)],
+            Check::Unit(t) => vec![unit(path, id, b, &t, &dir)],
             Check::Headers(cs) => headers(&id, b, cs, &dir),
         }
     });
@@ -268,8 +268,8 @@ pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
     out
 }
 
-fn unit(id: &str, b: &Built, t: &Toolchain, dir: &Path) -> CaseResult {
-    let mut r = CaseResult { id: id.to_string(), ..Default::default() };
+fn unit(path: &str, id: String, b: &Built, t: &Toolchain, dir: &Path) -> CaseResult {
+    let mut r = CaseResult { id, ..Default::default() };
     let out = &b.output;
     if !out.settings.platform.is_host() {
         r.problems.push(format!(
@@ -278,10 +278,16 @@ fn unit(id: &str, b: &Built, t: &Toolchain, dir: &Path) -> CaseResult {
         ));
         return r;
     }
-    let source = out.files.last().map(|(n, _)| n.clone()).unwrap_or_default();
-    let mut sorted = match c::write_files(dir, &out.files)
-        .and_then(|()| c::compile_object(t, &out.settings.platform.cflags, dir, &source))
-    {
+    let mut sorted = match c::write_files(dir, &out.files).and_then(|()| {
+        let mut sorted = Vec::new();
+        for source in c::sources(out)? {
+            sorted.extend(c::compile_object(t, &out.settings.platform.cflags, dir, source)?);
+        }
+        if t.runner == c::Runner::Sanitized {
+            crate::clap::sanitize(path, out, t, dir)?;
+        }
+        Ok(sorted)
+    }) {
         Ok(s) => s,
         Err(e) => {
             r.problems.push(e);

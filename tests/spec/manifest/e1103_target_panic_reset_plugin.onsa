@@ -1,0 +1,65 @@
+// onsa.toml
+// [package]
+// name = "e1103_target_panic_reset_plugin"
+// edition = "2026"
+//
+// [[plugin]]
+// flow = "e1103_target_panic_reset_plugin.voice"
+// id = "com.example.pn"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [targets.clap_reset]
+// kind = "clap"
+// platform = "host"
+// panic = "reset"                                 #~ E1103
+//
+// [targets.vst3_reset]
+// kind = "vst3"
+// platform = "host"
+// panic = "reset"                                 #~ E1103
+//
+// [targets.au_reset]
+// kind = "au"
+// platform = "host"
+// panic = "reset"                                 #~ E1103
+//
+// [targets.clap_trap]
+// kind = "clap"
+// platform = "host"
+// panic = "trap"
+//
+// [targets.clap_halt]
+// kind = "clap"
+// platform = "host"
+// panic = "halt"
+//
+// [targets.clap_poison]
+// kind = "clap"
+// platform = "host"
+// panic = "poison"
+//
+// [targets.lib_reset]
+// kind = "staticlib"
+// platform = "host"
+// panic = "reset"
+//
+// [targets.src_reset]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "reset"
+//
+// [test]
+// spec = ["§9.2", "§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-1468: a plugin target (`clap`, `vst3`, `au`) cannot have `panic = "reset"`: it is an E1103 at the value, for every
+// command, `check` too (§15.3 `panic` row; exit code 2, no fix candidate), and the three kinds are alike. The values `trap`, `halt` and `poison` of a plugin target are right, and `reset` of a `staticlib` and of a
+// `source` target is right (the firmware gives `onsa_reset_hook`): the five other targets have no marker.
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample { x }

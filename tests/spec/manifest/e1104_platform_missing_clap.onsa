@@ -3,15 +3,17 @@
 // name = "e1104_platform_missing_clap"
 // edition = "2026"
 //
-// [targets.t]                                  #~ E1104 [t]
-// kind = "clap"                                #~ E0200 [t]
+// [targets.t]                                     #~ E1104 [t] #~ E1104 [t]
+// kind = "clap"
 //
 // [test]
 // spec = ["§15.3", "§18.1"]
 // mode = "check"
 // fixes = 0
 
-// E1104: a plugin target (`clap` here) needs `platform`; it is missing, so the build of `t` reports it at the
-// heading, together with the E0200 of the `kind` value (§15.3 `platform` row, §18.1; R-47, S-824, S-827).
+// E1104: a plugin target (`clap` here) needs `platform` and a `[[plugin]]`; the manifest has neither, so the build of
+// `t` reports the two E1104 together, the `platform` at the heading and the missing `[[plugin]]` at the name of the
+// target, both in the line `[targets.t]`. The E0200 for `kind = "clap"` of the earlier version of this case is gone
+// (§14.3, §15.3 `platform` row, §18.1; R-47, S-824, S-827, S-1461).
 
 pub fn f() -> I32 { 1 }

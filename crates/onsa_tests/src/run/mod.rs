@@ -369,7 +369,8 @@ pub fn run_case_with(stages: &Stages, root: &Path, case: &Case, opts: RunOptions
             return run;
         }
     };
-    let Some(on_targets) = manifest_stage(&mut run, root, case, setup, &loaded, update) else { return run };
+    let Some(manifest) = manifest_stage(&mut run, root, case, setup, &loaded, update) else { return run };
+    let (on_targets, deferred): (Vec<_>, Vec<_>) = manifest.into_iter().partition(|(_, m)| m.targets.is_some());
     let targets = case::target_names(&loaded);
     let t = &setup.test;
     let Some(CaseMarkers { mut markers, testfails, panics }) = validate(&mut run, t, &loaded, &targets, &on_targets)
@@ -402,16 +403,21 @@ pub fn run_case_with(stages: &Stages, root: &Path, case: &Case, opts: RunOptions
     #[cfg(test)]
     let analyzed = tests::changed_candidates(root, analyzed);
     let purpose = if t.mode == Mode::Test { onsa_driver::Purpose::Test } else { onsa_driver::Purpose::Check };
-    let checked =
-        match onsa_driver::check_analyzed_with(&loaded.sources, &analyzed, |a| (stages.lower_core)(a, purpose)) {
-            Ok(c) => Some(c),
-            // The builds and the outputs still run, each reporting its own failure.
-            Err(e) => {
-                run.problems.push(internal_problem(&loaded.sources, &e, None));
-                None
-            }
-        };
+    let checked = match onsa_driver::check_analyzed_with(&loaded, &analyzed, |a| (stages.lower_core)(a, purpose)) {
+        Ok(c) => Some(c),
+        // The builds and the outputs still run, each reporting its own failure.
+        Err(e) => {
+            run.problems.push(internal_problem(&loaded.sources, &e, None));
+            None
+        }
+    };
     let check = checked.as_ref().map_or(&[][..], Checked::diagnostics);
+    // A marker of the manifest without a target cannot be satisfied by a build.
+    if check.is_empty() && !deferred.is_empty() {
+        compare(&mut run, &loaded.sources, &deferred, check, Stage::Check, None);
+        return run;
+    }
+    markers.extend(deferred);
     let cx = Cx {
         stages,
         root,
@@ -656,7 +662,10 @@ fn check_stage(
         }));
     }
     // After an internal error of lowering (reported) the check has no diagnostics to compare.
-    if !test_stage && checked.is_some() && compare(run, &loaded.sources, markers, &compared, Stage::Check, None) {
+    if !test_stage
+        && checked.is_some()
+        && markers::compare_in(run, &loaded.sources, markers, &compared, Stage::Check, None, loaded.toml_file())
+    {
         negative_rules(run, &case.path, &compared);
     }
     if !check.is_empty() {

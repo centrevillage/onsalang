@@ -1,0 +1,43 @@
+[package]
+name = "e1103_plugin_flow_ok_modules"
+edition = "2026"
+
+[[plugin]]
+flow = "m.top"
+id = "com.example.ok.a"
+name = "Voice"
+vendor = "Example"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "dsp.voice.tone"
+id = "com.example.ok.b"
+name = "Voice"
+vendor = "Example"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "a.b.c.deep"
+id = "com.example.ok.c"
+name = "Voice"
+vendor = "Example"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "m.top"
+id = "com.example.ok.again"
+name = "Voice"
+vendor = "Example"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "dsp.voice.tone"
+id = "com.example.ok.dsp-again"
+name = "Voice"
+vendor = "Example"
+version = "1.0.0"
+category = "effect"

@@ -15,6 +15,7 @@ pub mod interface;
 pub mod internal;
 pub mod manifest;
 mod platform;
+mod plugin;
 pub mod reduce;
 mod rounds;
 mod testing;
@@ -124,7 +125,7 @@ fn package_graph(name: &str, modules: Vec<Module>, std: &Arc<Package>) -> Packag
 /// diagnostics of that file are kept (§15.1: `check` and the LSP; S-159).
 pub fn check_loaded(loaded: &mut Loaded) -> Result<CheckResult, InternalError> {
     let analyzed = analyze_loaded(loaded)?;
-    let checked = check_analyzed_with(&loaded.sources, &analyzed, |a| lower_for_check(a, Purpose::Check))?;
+    let checked = check_analyzed_with(loaded, &analyzed, |a| lower_for_check(a, Purpose::Check))?;
     let mut diagnostics = checked.diagnostics;
     let total = diagnostics.len();
     if let Some(focus) = loaded.focus {
@@ -160,17 +161,20 @@ impl Checked {
 /// Check through `lower` (the runner's self-tests give their own).
 /// Only a complete package can proceed beyond this stage (S-1362).
 pub fn check_analyzed_with(
-    sources: &SourceMap,
+    loaded: &Loaded,
     analyzed: &Analyzed,
     lower: impl FnOnce(&Analyzed) -> Result<Checked, LowerError>,
 ) -> Result<Checked, InternalError> {
-    let checked = match lower(analyzed) {
+    let mut checked = match lower(analyzed) {
         Ok(c) => c,
         Err(LowerError::Diagnostics(diagnostics)) => Checked { diagnostics, module: None },
         Err(LowerError::Internal(e)) => return Err(e),
     };
+    if checked.diagnostics.is_empty() {
+        checked.diagnostics = build::after_sources(loaded.manifest(), analyzed, false);
+    }
     if !checked.diagnostics.is_empty() {
-        guard(|| debug_contract(sources, &checked.diagnostics, None))?;
+        guard(|| debug_contract(&loaded.sources, &checked.diagnostics, loaded.toml_file()))?;
     }
     Ok(checked)
 }
@@ -188,8 +192,8 @@ pub struct Analyzed {
     pub diagnostic_units: Vec<Option<usize>>,
     /// The units of the package's files (`onsa_syntax::units`), in one table.
     pub units: Vec<reduce::Unit>,
-    /// The flow each `[[plugin]]` names, in their order (S-718): what the
-    /// build reads (none: it names none).
+    /// The declaration each `[[plugin]]` names, in order (S-718, S-641).
+    /// After the manifest checks, each names an exported flow.
     pub plugin_flows: Vec<Option<onsa_sema::DefId>>,
 }
 
@@ -226,7 +230,7 @@ fn analyze_loaded_on(loaded: &mut Loaded, std: &Std) -> Result<Analyzed, Interna
     })?;
     let flows = loaded.manifest.iter().flat_map(|m| {
         let at = |f: &Spanned<String>| Span::new(m.file, f.span.start as u32, f.span.end as u32);
-        m.manifest.plugin_flow_paths.iter().map(move |f| (f.value.clone(), at(f)))
+        m.manifest.plugins.iter().map(move |p| (p.flow.value.clone(), at(&p.flow)))
     });
     analyze(&mut loaded.sources, std, &name, &modules, paths, &flows.collect::<Vec<_>>())
 }
@@ -612,7 +616,7 @@ pub const KEEP: U32 = 2 + 3
 pub flow f(@param(default: 2 + 2) x: I32 at param) -> I32 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let a = analyze_loaded(&mut loaded).unwrap();
-        let c = check_analyzed_with(&loaded.sources, &a, |a| lower_for_check(a, Purpose::Interface)).unwrap();
+        let c = check_analyzed_with(&loaded, &a, |a| lower_for_check(a, Purpose::Interface)).unwrap();
         assert!(c.core().is_none());
         assert_eq!(c.diagnostics()[0].code, onsa_diag::Code::E0200);
         let iface = checked_interface(&loaded.sources, &a, &c).unwrap();

@@ -153,6 +153,12 @@ features! {
     PackageTests: Language, "the `tests/` directory of the package root (its `.onsa` files are not modules)",
         Some("put the file in a directory of another name, where it is a module of the package (the role of the root's `tests/` comes in a later version, §19.1)");
 
+    PluginConfig: Language, "`init` inputs in a plugin", None;
+    PluginBus: Language, "plugin audio ports other than `F32` and `[F32; 2]`", None;
+    PluginParam: Language, "`@param` in a plugin", None;
+    PluginHost: Language, "`@host` in a plugin", None;
+    PluginEvents: Language, "event inputs and outputs in a plugin", None;
+
     // ----------------------------------------------------------- the C backend
     Buf: CBackend, "`Buf` (heap buffers)", None;
     /// `{}`: the type's name.
@@ -166,7 +172,7 @@ features! {
     /// `{}`: the value.
     ManifestLang: Manifest, "`lang = \"{}\"` (only `c`)", None;
     /// `{}`: the value.
-    ManifestKind: Manifest, "`kind = \"{}\"` (only `staticlib` and `source`)", None;
+    ManifestKind: Manifest, "`kind = \"{}\"` (only `staticlib`, `source` and `clap`)", None;
     /// `{}`: the effect.
     ManifestProvides: Manifest, "`provides` other than `Alloc` (`{}`)", None;
     ManifestBind: Manifest, "`bind` in a target", None;
@@ -179,6 +185,7 @@ features! {
     /// `{}`: the kind; `{}`: the platform (§15.3, S-161).
     ManifestCross: Manifest, "`kind = \"{}\"` for a platform other than the host (`{}`)",
         C_SOURCE;
+    ManifestClapWindows: Manifest, "`kind = \"clap\"` on a Windows host", C_SOURCE;
     ManifestMsvc: Manifest, "the MSVC toolchain for `kind = \"staticlib\"` on the host", C_SOURCE;
     /// `{}`: the package (§15.3: reported by the check of the manifest, for every command).
     ManifestDependency: Manifest, "dependencies other than `std` (`{}`)", None;

@@ -124,7 +124,8 @@ fn interp_run(
     meta: &FlowMeta,
     shape: &Shape,
     stimuli: Vec<Vec<Value>>,
-    block: u32,
+    rate: f32,
+    (frames, block): (u32, u32),
     fp: FpMode,
 ) -> Result<Run, String> {
     // A case the interpreter cannot run is an error of the case (E0200,
@@ -149,7 +150,7 @@ fn interp_run(
     if fns.config.is_some() {
         args.push(Value::Struct(shape.config_values()));
     }
-    args.push(Value::F32(SAMPLE_RATE));
+    args.push(Value::F32(rate));
     // The bulk region of a split state (§12.4), not initialized as the C's is not.
     if let Some(p) = module.fn_(fns.init).params.get(args.len()) {
         args.push(onsa_interp::value::unset(module, &onsa_interp::value::state_types(module), p.ty));
@@ -179,7 +180,7 @@ fn interp_run(
         .outputs
         .iter()
         .map(|s| {
-            (0..s.channels()).map(|_| slot(Value::Array(zero_array(module, s.scalar.ty(), FRAMES, None)))).collect()
+            (0..s.channels()).map(|_| slot(Value::Array(zero_array(module, s.scalar.ty(), frames, None)))).collect()
         })
         .collect();
     // The number of the signals of each `In` or `Out` the Core `process` takes.
@@ -194,7 +195,7 @@ fn interp_run(
         })
         .collect();
     let mut output = Output::default();
-    for b in 0..FRAMES / block {
+    for b in 0..frames / block {
         let start = b * block;
         let span = |s: &onsa_interp::Slot| {
             Value::Span(SpanRef { root: s.clone(), projs: Vec::<Proj>::new(), start, len: block })
@@ -273,6 +274,25 @@ fn interp_run(
         }
     }
     Ok(Run::Done(output))
+}
+
+/// Run an audio flow once from init, with the same channel order as the C checks.
+pub(crate) fn interp_audio(
+    out: &BuildOutput,
+    name: &str,
+    rate: f32,
+    frames: u32,
+    inputs: &[Vec<f32>],
+) -> Vec<Vec<f32>> {
+    let m = &out.module;
+    let meta = m.flows.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no flow {name}"));
+    let shape = Shape::of(m, meta).unwrap();
+    let stimuli = inputs.iter().map(|ch| ch.iter().copied().map(Value::F32).collect()).collect();
+    let fp = out.settings.fp_mode().unwrap();
+    match interp_run(m, meta, &shape, stimuli, rate, (frames, frames), fp).unwrap() {
+        Run::Done(o) => o.channels.iter().map(|ch| ch.iter().map(|v| v.as_f32().unwrap()).collect()).collect(),
+        Run::Panicked(p) => panic!("{name}: {p:?}"),
+    }
 }
 
 /// A form the interpreter cannot run, reached by a run that the check before
@@ -386,7 +406,7 @@ fn compare_flow(
         };
         let c = run(&normal, "normal build", true)?;
         let test = soft.as_ref().map(|exe| run(exe, "test build", shape.has_events())).transpose()?;
-        let interp = |input, block| interp_run(&out.module, meta, shape, input, block, fp);
+        let interp = |input, block| interp_run(&out.module, meta, shape, input, SAMPLE_RATE, (FRAMES, block), fp);
         let i = interp(stimuli, BLOCK).map_err(|e| format!("stimulus {k}: {e}"))?;
         if shape.has_events() {
             let whole = interp(shape.stimuli(k), FRAMES).map_err(|e| format!("stimulus {k}, one call: {e}"))?;

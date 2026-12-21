@@ -1,0 +1,100 @@
+// onsa.toml
+// [package]
+// name = "e1103_plugin_flow_unresolved"
+// edition = "2026"
+//
+// [[plugin]]
+// flow = "e1103_plugin_flow_unresolved.voice"
+// id = "com.example.f_good"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "nowhere.nothing"                        #~ E1103 @11
+// id = "com.example.f0"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "voice"                                  #~ E1103 @11
+// id = "com.example.f1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_flow_unresolved"           #~ E1103 @11
+// id = "com.example.f2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = ""                                       #~ E1103 @11
+// id = "com.example.f3"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = " e1103_plugin_flow_unresolved.voice"    #~ E1103 @11
+// id = "com.example.f4"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_flow_unresolved.voice "    #~ E1103 @11
+// id = "com.example.f5"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_flow_unresolved..voice"    #~ E1103 @11
+// id = "com.example.f6"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "..voice"                                #~ E1103 @11
+// id = "com.example.f7"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_flow_unresolved.voice."    #~ E1103 @11
+// id = "com.example.f8"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-641: a `flow` that is not the path of an `@export` flow of the package is an E1103 at the `flow` value (a
+// string, so at its first quote), reported after the source check is passed, by every command that reads the
+// manifest, `check` too (§15.3 `flow` row, §18.1; exit code 2, no fix candidate). The first table names the flow
+// of this file and is not reported. The others, one table each: a path of no flow, the name of the flow without its
+// module, the module without the flow, the empty string, a space at the start and at the end (the value is not
+// trimmed), two dots in a row and at the start, a dot at the end. Every table is reported, so one wrong table does
+// not hide another. The case changes from `e1103_plugin_flow_unresolved_ok`, which expected none.
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample { x }

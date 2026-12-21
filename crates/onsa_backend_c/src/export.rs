@@ -226,6 +226,10 @@ fn io_typedef(h: &mut String, shape: &IoShape) {
     let _ = writeln!(h, " }} {c_type};");
 }
 
+pub(crate) fn io_struct<'a>(e: &'a FlowExport, arg: &ProcessArg, output: bool) -> Option<&'a str> {
+    arg.of.map(|_| e.name(if output { Out } else { In }))
+}
+
 /// The `sample` arguments of `<p>_process` (§14.2): writes the public `<p>_in` / `<p>_out`
 /// to the header when the plan's `of` asks for one, and returns the declarations, the
 /// reads of the wrapper and the record for the callers. The user's names are only
@@ -246,9 +250,9 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
         let _ = write!(decls, "const {ty}* events, uint32_t events_len, ");
     }
     let mut group = |arg: &ProcessArg, output: bool| {
-        let (name, row) = if output { ("output", Out) } else { ("input", In) };
+        let name = if output { "output" } else { "input" };
         let start = params.len();
-        let ty = arg.of.map(|_| e.name(row));
+        let ty = io_struct(e, arg, output);
         let mut fields = Vec::new();
         for signal in &arg.signals {
             let elem = scalar_c(cx, signal.elem, e.at, &signal.name);

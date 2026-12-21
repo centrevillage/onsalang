@@ -1,0 +1,13 @@
+// onsa.toml
+// [test]
+// spec = ["§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-641: right values of `flow` are not reported: a flow of the module `m`, of a module in a directory
+// (`dsp/voice.onsa` is `dsp.voice`), of a module deeper in the tree (`a/b/c.onsa`, where `a` and `a.b` have no file
+// of their own), and the same flow named by two tables with different `id`. The `pub` flow of `dsp.voice` that has
+// no `@export` is named by no table (§15.1, §15.3 `flow` row, §18.1).
+
+@export
+pub flow top(x: F32 at sample) -> F32 at sample { x }

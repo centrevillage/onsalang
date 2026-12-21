@@ -135,7 +135,7 @@ pub fn compile_driver(
     sorted: Option<&mut Vec<String>>,
 ) -> Result<std::path::PathBuf, String> {
     write_files(dir, &out.files)?;
-    let source = &out.files.last().ok_or("the build wrote no file")?.0;
+    let sources = sources(out)?;
     let d = dir.join(driver_file);
     std::fs::write(&d, driver).map_err(|e| format!("cannot write {}: {e}", d.display()))?;
     let exe = dir.join("run");
@@ -144,7 +144,7 @@ pub fn compile_driver(
     if t.runner == Runner::Sanitized {
         cmd.arg(format!("-D{SANITIZED_DEFINE}"));
     }
-    cmd.arg(dir.join(source)).arg(&d).arg("-o").arg(&exe).arg("-lm");
+    cmd.args(sources.iter().map(|s| dir.join(s))).arg(&d).arg("-o").arg(&exe).arg("-lm");
     let what = format!("{} ({driver_file})", t.cc);
     match sorted {
         Some(s) if t.sorts => {
@@ -564,10 +564,25 @@ pub fn require(program: &str) -> Result<String, String> {
     }
 }
 
+/// The package source and, for a plugin, its wrapper.
+pub(crate) fn sources(out: &onsa_driver::BuildOutput) -> Result<Vec<&str>, String> {
+    let names: Vec<_> = out.files.iter().map(|f| f.0.as_str()).filter(|n| n.ends_with(".c")).collect();
+    if names.is_empty() {
+        return Err("the build wrote no C source".into());
+    }
+    if out.settings.kind == "clap" && !names.contains(&"onsa__clap.c") {
+        return Err("the CLAP build wrote no onsa__clap.c".into());
+    }
+    Ok(names)
+}
+
 /// Write the files of a build into `dir`.
 pub fn write_files(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     for (name, text) in files {
+        if let Some((subdir, _)) = name.rsplit_once('/') {
+            std::fs::create_dir_all(dir.join(subdir)).map_err(|e| format!("cannot create {subdir}: {e}"))?;
+        }
         std::fs::write(dir.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
     }
     Ok(())

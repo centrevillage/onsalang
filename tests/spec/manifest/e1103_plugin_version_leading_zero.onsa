@@ -1,0 +1,57 @@
+// onsa.toml
+// [package]
+// name = "e1103_plugin_version_leading_zero"
+// edition = "2026"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_leading_zero.voice"
+// id = "com.example.v_good"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_leading_zero.voice"
+// id = "com.example.v0"
+// name = "Voice"
+// vendor = "Example"
+// version = "01.0.0"                              #~ E1103
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_leading_zero.voice"
+// id = "com.example.v1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.02.3"                              #~ E1103
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_leading_zero.voice"
+// id = "com.example.v2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.00"                              #~ E1103
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_leading_zero.voice"
+// id = "com.example.v3"
+// name = "Voice"
+// vendor = "Example"
+// version = "00.0.0"                              #~ E1103
+// category = "effect"
+//
+// [test]
+// spec = ["§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-842: each number of `version` is a decimal number with no extra zero at the start, so `01.0.0`, `1.02.3`,
+// `1.0.00` and `00.0.0` are an E1103 at the `version` value (§15.3 `version` row; the manifest stops the
+// commands before the source, exit code 2, no fix candidate). The first table has a right version.
+// The numbers that are right are in `e1103_plugin_version_zeros_ok`.
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample { x }

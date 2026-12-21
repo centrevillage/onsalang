@@ -1,0 +1,89 @@
+// onsa.toml
+// [package]
+// name = "e1103_plugin_id_chars_ok"
+// edition = "2026"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "a"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "A"
+// name = "音色 プラグイン"
+// vendor = "株式会社 例"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "0"
+// name = " "
+// vendor = " "
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "-"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "."
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "_"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "com.Example-Voice_2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "com.example.voice"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_id_chars_ok.voice"
+// id = "Com.Example.Voice"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-843: an `id` of letters, digits, `.`, `-` and `_` only is right, however short (a letter, a digit or one of the
+// three marks alone), and `com.example.voice` and `Com.Example.Voice` are two `id`, since the comparison tells the case
+// apart (§15.3 `id` row), so nothing is reported. `name` and `vendor` stay as they were: Japanese letters and a
+// space alone are right (S-1414, S-1420).
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample { x }

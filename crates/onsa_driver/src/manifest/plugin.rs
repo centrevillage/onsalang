@@ -9,9 +9,8 @@ use onsa_sema::{Analysis, DefId, Package};
 /// The path a `flow` of a `[[plugin]]` writes, and the place of its value.
 pub(crate) type PluginFlow = (String, Span);
 
-/// The flow of the package itself each path names, by its qualified name
-/// (`dsp.voice.lp`, as `onsa graph` reads one): none when it names none
-/// (the E1103 of S-641, at M10). The table of the paths is made once.
+/// Resolve once by qualified name as in `onsa graph`. Keep non-flow
+/// declarations too, for the note of E1103 (S-641).
 pub(crate) fn resolve(a: &Analysis, flows: &[PluginFlow]) -> Vec<Option<DefId>> {
     if flows.is_empty() {
         return Vec::new();
@@ -20,6 +19,11 @@ pub(crate) fn resolve(a: &Analysis, flows: &[PluginFlow]) -> Vec<Option<DefId>> 
     let mut by_path: HashMap<String, DefId> = HashMap::new();
     for d in crate::graph::own_flows(a) {
         by_path.entry(a.qualified_name(d)).or_insert(d);
+    }
+    for (d, def) in a.own_defs().filter(|(_, def)| def.item.is_some() && def.owner.is_none()) {
+        if def.as_flow().is_none() {
+            by_path.entry(a.qualified_name(d)).or_insert(d);
+        }
     }
     flows.iter().map(|(path, _)| by_path.get(path).copied()).collect()
 }
@@ -38,7 +42,7 @@ pub(crate) fn note_named(
     paths: &mut [(Diagnostic, Vec<String>)],
 ) {
     for ((_, at), d) in flows.iter().zip(resolved) {
-        let Some(def) = d.map(|d| a.def(d)) else { continue };
+        let Some(def) = d.map(|d| a.def(d)).filter(|def| def.as_flow().is_some()) else { continue };
         let note = |what: &str, to: Option<String>| {
             let to = to.map_or(String::new(), |t| format!(", to `{t}`"));
             let message =

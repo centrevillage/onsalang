@@ -1,8 +1,8 @@
 //! `onsa build --target <name>` (T4-5, spec §15.3, §14.2, §13.4): reads the
 //! manifest's `[export]` and `[targets.<name>]`, checks the effects and C names of
 //! exports (E0610, E1011), lowers with the target's memory settings, emits C, writes the
-//! files and, when the platform is the host and the kind is `staticlib`,
-//! compiles them with `cc` and archives them with `ar`. Cross targets get
+//! files and, on the host, uses `cc` to make a CLAP bundle or `cc` and
+//! `ar` to make a static library. Cross targets get
 //! the sources and the intended flags (`onsa_build.json`).
 
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use onsa_core::{InterpRoots, Module};
 use onsa_diag::{Code, Diagnostic, SourceMap, Stage};
 use onsa_sema::package_tree::{BUILD_DIR, MANIFEST};
 
-use crate::manifest::table::After;
+use crate::manifest::table::{After, CLAP};
 use crate::platform::{Platform, platform};
 use crate::{
     Analyzed, InternalError, Loaded, LowerError, Manifest, ManifestTarget, Spanned, guard, read_package_input,
@@ -153,7 +153,7 @@ fn build_stages(
         }
         LowerError::Internal(e) => BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(e) },
     };
-    let late = after_sources(loaded.manifest(), analyzed);
+    let late = after_sources(loaded.manifest(), analyzed, true);
     if !late.is_empty() {
         // §18.1: source errors, including those from targetless lowering,
         // take precedence over deferred manifest diagnostics.
@@ -190,20 +190,47 @@ fn build_stages(
         cflags: settings.platform.cflags.clone(),
     };
     let plan = onsa_core::export::plan(&module, settings.panic, names);
+    if settings.kind == CLAP {
+        let ds = crate::plugin::check(analyzed, &module, &plan);
+        if !ds.is_empty() {
+            return Err(diagnostics(LowerError::reported(ds)));
+        }
+    }
     let unit = onsa_backend_c::emit(&module, &plan, &emit_opts).map_err(|d| diagnostics(LowerError::reported(d)))?;
-    let files = unit.files(&emit_opts);
+    let mut files = unit.files(&emit_opts);
+    if settings.kind == CLAP {
+        files.extend(crate::plugin::clap_files(loaded, analyzed, &module, &plan, &unit.headers[0].0));
+    }
     Ok(BuildOutput { module, settings: settings.clone(), prefix: emit_opts.prefix, unit, files })
 }
 
-/// The diagnostics of the manifest that the sources make required, after
-/// their check (§14.2, §18.1, S-832): those of `manifest` whose
-/// [`After`] holds of the package. The one place of them.
-pub(crate) fn after_sources(manifest: Option<&Manifest>, analyzed: &Analyzed) -> Vec<Diagnostic> {
-    let holds = |when: &After| match when {
-        After::Exports => analyzed.analysis.has_exports(),
-    };
-    let all = manifest.into_iter().flat_map(|m| &m.after_sources);
-    all.filter(|(when, _)| holds(when)).map(|(_, d)| d.clone()).collect()
+/// Manifest diagnostics deferred until the sources check (§18.1, S-641, S-832).
+pub fn after_sources(manifest: Option<&Manifest>, analyzed: &Analyzed, build: bool) -> Vec<Diagnostic> {
+    let a = &analyzed.analysis;
+    let list = std::cell::LazyCell::new(|| {
+        let paths: Vec<_> =
+            a.exports.iter().filter(|&&id| a.def(id).as_flow().is_some()).map(|&id| a.qualified_name(id)).collect();
+        if paths.is_empty() { "(none)".into() } else { paths.join(", ") }
+    });
+    let mut out = Vec::new();
+    for (when, d) in manifest.into_iter().flat_map(|m| &m.after_sources) {
+        match *when {
+            After::Exports if build && a.has_exports() => out.push(d.clone()),
+            After::Exports => (),
+            After::PluginFlow(i) => {
+                let named = analyzed.plugin_flows[i].map(|id| a.def(id));
+                if named.is_some_and(|def| def.as_flow().is_some() && def.export.is_some()) {
+                    continue;
+                }
+                let mut d = d.clone();
+                if let Some(def) = named {
+                    d = d.with_note(def.name_span, "declared here");
+                }
+                out.push(d.with_rule(format!("the `@export` flows of this package: {}", *list)));
+            }
+        }
+    }
+    out
 }
 
 pub(crate) enum CcError {
@@ -228,6 +255,20 @@ pub(crate) fn run_cc(cmd: &mut Command, hot_section: bool) -> Result<(), CcError
         ),
         hot_section,
     )))
+}
+
+pub(super) fn compile(
+    loaded: &Loaded,
+    settings: &TargetSettings,
+    args: impl FnOnce(&mut Command),
+) -> Result<(), BuildError> {
+    let mut cmd = cc();
+    cmd.args(&settings.platform.cflags);
+    args(&mut cmd);
+    run_cc(&mut cmd, settings.hot_section.is_some()).map_err(|e| match e {
+        CcError::Environment(msg) => BuildError::Usage(msg),
+        CcError::Rejected(error) => BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(error) },
+    })
 }
 
 pub(crate) fn locator(sources: &SourceMap) -> onsa_backend_c::Locator {
@@ -267,8 +308,12 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         .map_err(|e| BuildError::Usage(format!("cannot create {}: {e}", out_dir.display())))?;
     let mut files = Vec::new();
     for (name, text) in &output.files {
-        std::fs::write(out_dir.join(name), text)
-            .map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", out_dir.join(name).display())))?;
+        let path = out_dir.join(name);
+        if let Some(parent) = path.parent().filter(|p| *p != out_dir) {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| BuildError::Usage(format!("cannot create {}: {e}", parent.display())))?;
+        }
+        std::fs::write(&path, text).map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", path.display())))?;
         files.push(name.clone());
     }
 
@@ -291,17 +336,8 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         let source_name = CUnit::source_name(prefix, &loaded.name);
         let obj = format!("{stem}.o");
         let lib = format!("lib{stem}.a");
-        let mut cmd = cc();
-        cmd.args(&settings.platform.cflags)
-            .arg("-c")
-            .arg(out_dir.join(&source_name))
-            .arg("-I")
-            .arg(&out_dir)
-            .arg("-o")
-            .arg(out_dir.join(&obj));
-        run_cc(&mut cmd, settings.hot_section.is_some()).map_err(|e| match e {
-            CcError::Environment(msg) => BuildError::Usage(msg),
-            CcError::Rejected(error) => BuildError::Internal { sources: loaded.sources, error: Box::new(error) },
+        compile(&loaded, settings, |cmd| {
+            cmd.arg("-c").arg(out_dir.join(&source_name)).arg("-I").arg(&out_dir).arg("-o").arg(out_dir.join(&obj));
         })?;
         let ar = Command::new("ar")
             .arg("rcs")
@@ -315,6 +351,10 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         report.files.push(obj);
         report.files.push(lib.clone());
         report.archive = Some(lib);
+    } else if let Some(prefix) = output.unit.export_prefix.as_deref()
+        && settings.kind == CLAP
+    {
+        crate::plugin::bundle(&loaded, settings, prefix, &mut report)?;
     } else if output.unit.export_prefix.is_none() {
         report.note = Some("no `@export` items in this package, so no C was generated".into());
     } else {

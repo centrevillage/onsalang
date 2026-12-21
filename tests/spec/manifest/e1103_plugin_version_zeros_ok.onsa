@@ -1,0 +1,48 @@
+// onsa.toml
+// [package]
+// name = "e1103_plugin_version_zeros_ok"
+// edition = "2026"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_zeros_ok.voice"
+// id = "com.example.z0"
+// name = "Voice"
+// vendor = "Example"
+// version = "0.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_zeros_ok.voice"
+// id = "com.example.z1"
+// name = "Voice"
+// vendor = "Example"
+// version = "10.200.3000"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_zeros_ok.voice"
+// id = "com.example.z2"
+// name = "Voice"
+// vendor = "Example"
+// version = "99999999999.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e1103_plugin_version_zeros_ok.voice"
+// id = "com.example.z3"
+// name = "Voice"
+// vendor = "Example"
+// version = "0.10.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-842: a zero is a right number (`0.0.0`, `0.10.0`), a number has any number of digits and no upper limit is
+// checked (`10.200.3000`, `99999999999.0.0`; the limit of 255 is AU's alone, S-841), so none of the four is
+// reported (§15.3 `version` row). The wrong forms are in `e1103_plugin_version_leading_zero`.
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample { x }

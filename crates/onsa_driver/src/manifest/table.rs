@@ -110,6 +110,7 @@ pub enum Rule {
     /// A text the wrapper of a plugin gives to the host as a C string: not
     /// empty (S-1420), and no U+0000, which ends it (§15.3, S-1414).
     CText,
+    PluginId,
     /// A number of bytes: 0 or more (S-827).
     Bytes,
     /// `major.minor.patch`: three numbers joined by `.` (§14.3, §15.3).
@@ -146,12 +147,14 @@ pub enum Need {
     After(After),
 }
 
-/// What of the sources makes a diagnostic of the manifest one of the build
+/// When a command reports a deferred diagnostic of the manifest
 /// after their check ([`super::Manifest::after_sources`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum After {
     /// The package has `@export` items (§14.2).
     Exports,
+    /// The plugin at this index does not name an exported flow (§15.3).
+    PluginFlow(usize),
 }
 
 /// The values of a key of a target this version does not support: each is
@@ -219,11 +222,13 @@ pub const PANIC: &[&str] = &onsa_core::export::PanicMode::NAMES;
 
 /// The kind of a static library, which `cc` and `ar` build on the host.
 pub const STATICLIB: &str = "staticlib";
+pub(crate) const CLAP: &str = "clap";
+pub(crate) const PLUGINS: &[&str] = &[CLAP, "vst3", "au"];
 const SOURCE: &str = "source";
 /// The kinds an outer C toolchain builds (§15.3): with a platform not the
 /// host, an E0200 of the build (S-161).
-pub const TOOLCHAIN: &[&str] = &["exe", "clap", "vst3", "au", STATICLIB];
-const KINDS: &[&str] = &["exe", "clap", "vst3", "au", "wasm-worklet", STATICLIB, SOURCE];
+pub const TOOLCHAIN: &[&str] = &["exe", CLAP, "vst3", "au", STATICLIB];
+const KINDS: &[&str] = &["exe", CLAP, "vst3", "au", "wasm-worklet", STATICLIB, SOURCE];
 pub(crate) const STRICT_FTZ: &str = "strict-ftz";
 const FP_NOTE: &str = "a fn or a flow takes a relaxed profile with `@fp(relaxed)` (§15.5)";
 
@@ -240,7 +245,7 @@ pub static ROWS: &[Row] = &[
     row(Table::Target, "kind", Field::Kind, Str, Yes)
         .with(OneOf(KINDS, None))
         .need(Need::Always)
-        .unsupported(Except(&[STATICLIB, SOURCE]), Feature::ManifestKind),
+        .unsupported(Except(&[STATICLIB, SOURCE, CLAP]), Feature::ManifestKind),
     // The targets that give C or native code (R-47).
     row(Table::Target, "platform", Field::Platform, Str, Yes).need(Need::Target {
         kinds: TOOLCHAIN,
@@ -268,7 +273,7 @@ pub static ROWS: &[Row] = &[
     row(Table::Memory, "bulk_budget", Field::BulkBudget, Int, Yes).with(Rule::Bytes),
     // The path of `flow` is a string here; what it names is S-641's (M10).
     row(Table::Plugin, "flow", Field::Flow, Str, Yes).need(Need::Always),
-    row(Table::Plugin, "id", Field::Id, Str, Yes).with(Rule::CText).need(Need::Always),
+    row(Table::Plugin, "id", Field::Id, Str, Yes).with(Rule::PluginId).need(Need::Always),
     row(Table::Plugin, "name", Field::Name, Str, Yes).with(Rule::CText).need(Need::Always),
     row(Table::Plugin, "vendor", Field::Vendor, Str, Yes).with(Rule::CText).need(Need::Always),
     // SPEC-GAP(S-841): the AU's "each 255 or less" is not checked in this version.

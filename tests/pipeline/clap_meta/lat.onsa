@@ -1,0 +1,23 @@
+// M10-01 U1/t: the flows of tests/pipeline/clap_meta. The audio is not what they are for: each passes its input through, and the
+// declaration @latency (spec 11.6) is what the plugin reports. The value is samples +| U32.trunc_sat(seconds * sample_rate), with the
+// product in F32 and the sum saturating. 0.01 in F32 is a little under 0.01, so a product in F64 would give 479 and 440 where F32 gives 480
+// and 441 (at 48000 and 44100).
+
+@export
+pub flow plain(x: F32 at sample) -> F32 at sample { x }
+
+@export
+@latency(samples: 64)
+pub flow lat_s(x: F32 at sample) -> F32 at sample { x }
+
+@export
+@latency(seconds: 0.01)
+pub flow lat_t(x: F32 at sample) -> F32 at sample { x }
+
+@export
+@latency(samples: 3, seconds: 0.01)
+pub flow lat_st(x: F32 at sample) -> F32 at sample { x }
+
+@export
+@latency(samples: 4294967290, seconds: 0.01)
+pub flow lat_max(x: F32 at sample) -> F32 at sample { x }

@@ -1,0 +1,86 @@
+[package]
+name = "clap_audio"
+edition = "2026"
+
+[export]
+prefix = "ca_"
+
+[targets.host]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+[targets.host.memory]
+bulk = true
+
+[[plugin]]
+flow = "fx.mono"
+id = "ca.mono"
+name = "Mono"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.stereo"
+id = "ca.stereo"
+name = "Stereo"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.side"
+id = "ca.side"
+name = "Sidechain"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.two"
+id = "ca.two"
+name = "Two outputs"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.gen"
+id = "ca.gen"
+name = "Generator"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.echo"
+id = "ca.echo"
+name = "Echo (bulk)"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.rate"
+id = "ca.rate"
+name = "Rate"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.boom"
+id = "ca.boom"
+name = "Boom"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.mono"
+id = "ca.mono-again"
+name = "Mono again"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"

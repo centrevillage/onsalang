@@ -1,0 +1,28 @@
+// onsa.toml
+// [package]
+// name = "e1104_plugin_missing_two_targets"
+// edition = "2026"
+//
+// [targets.a]                                     #~ E1104 @13 [a]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.b]                                     #~ E1104 @13 [b]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.c]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [test]
+// spec = ["§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// S-1461 (3): each plugin target reports its own E1104 for the missing `[[plugin]]`, at its own name, in its own build
+// (the manifest has one table of `[[plugin]]` for all, so one table would satisfy both); the `source` target `c` is not a
+// plugin target and has none (§14.3, §15.3, §18.1).
+
+pub fn f() -> I32 { 1 }
