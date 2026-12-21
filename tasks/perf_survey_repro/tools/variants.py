@@ -86,7 +86,10 @@ static inline uint32_t onsa__rem2(uint32_t a, uint32_t b) { return a >= b ? a - 
 
 def rdsub(t):
     # vd の tick の中の剰余だけを替える（他の flow の % は変えない）
-    m = re.search(r"ONSA__INLINE float survey__vd____tick\(.*?\n}\n", t, re.S)
+    # the definition (its line ends with `{`), not the forward declaration
+    m = re.search(r"ONSA__INLINE float survey__vd____tick\([^;{]*\) \{\n.*?\n}\n", t, re.S)
+    if m is None or m.group(0).count("onsa__rem_u32(") != 2:
+        sys.exit("variants.py: rdsub: the two remainders of survey__vd____tick not found")
     body = m.group(0).replace("onsa__rem_u32(", "onsa__rem2_vd(")
     t = t[:m.start()] + body + t[m.end():]
     return sub1(t, INC, INC + NOCHECK + "static inline uint32_t onsa__rem2_vd(uint32_t a, uint32_t b, const char* f, uint32_t l) "
