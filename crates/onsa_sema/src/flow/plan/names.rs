@@ -44,6 +44,8 @@ pub(in crate::flow) fn part(field: &str, p: Part, outermost: Option<u32>) -> Str
         Part::Init => format!("{field}.init"),
         Part::Buf => format!("{field}.buf"),
         Part::W => format!("{field}.w"),
+        Part::K => format!("{field}.k"),
+        Part::F => format!("{field}.f"),
         Part::Gather { bound, port: Port::Input(i) } => format!("{field}._gather_{bound}_{i}"),
         Part::Gather { bound, port: Port::Cond(at) } => format!("{field}._gather_{bound}_c{at}"),
         Part::Deal(bound) => format!("{field}._deal_{bound}"),

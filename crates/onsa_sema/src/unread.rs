@@ -125,7 +125,7 @@ impl Analysis {
                             }
                             PlanKind::Prev { ty, arg: _, init: _ }
                             | PlanKind::Delay { ty, arg: _, n: _, init: _ }
-                            | PlanKind::Vdelay { ty, arg: _, d: _, max: _, init: _ } => {
+                            | PlanKind::Vdelay { ty, .. } => {
                                 self.ty_reaches(ty, &mut memo, &mut r);
                             }
                             PlanKind::Par {

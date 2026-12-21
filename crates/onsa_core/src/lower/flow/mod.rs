@@ -33,7 +33,8 @@
 //! spec §14.2 / S-27). A
 //! node of the path `p` (§11.6: `a.prev_0`, `_out.lp_0`, or the name of the
 //! `let` whose whole value it is) contributes `p: T` (`prev`), `p.buf: [T;
-//! N]` + `p.w: U32` (`delay`; `[T; MAX + 1]` for `vdelay`), plus `p.init: T`
+//! N]` + `p.w: U32` (`delay`; `[T; MAX + 1]` for `vdelay`, with `p.k: U32` and
+//! `p.f: T` for a distance of `init` or `block`), plus `p.init: T`
 //! when its `init` argument is an `Init`-rate expression; an instance
 //! contributes `p: Callee.State`; a `par` with stateful nodes or hoisted
 //! fields contributes `p: [Flow.p.State; N]`, whose replica names its nodes
@@ -73,7 +74,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use onsa_diag::Span;
 use onsa_sema::clock::{Clock, ClockStage, Ratio};
 use onsa_sema::def::{DefKind, Fields, FlowDef, FlowFn, FlowInput, FlowTy, InputMeta};
-use onsa_sema::flow::{Counter, EventFrom, FieldInit};
+use onsa_sema::flow::{Counter, EventFrom, FieldInit, VdelaySplit};
 use onsa_sema::flow::{
     Feed, Field, FieldOf, FlowInfo, InitArg, Kept, NodeId, Op, Out, Owner, Part, PlanKind, PlanNode, Port, Read, To,
 };

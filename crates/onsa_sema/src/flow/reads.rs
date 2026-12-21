@@ -395,7 +395,14 @@ impl Marker<'_> {
                 } else if self.choose.nodes.contains_key(&e) {
                     let info = self.info;
                     let args = match (info.node_of.get(&e), self.missing) {
-                        (Some(&id), _) => info.node(id).args.as_slice(),
+                        (Some(&id), _) => {
+                            let node = info.node(id);
+                            if let PlanKind::Vdelay { d, split: VdelaySplit::Keep(s), .. } = node.kind {
+                                self.out.work.insert((self.consumer as u32, s));
+                                self.mark_late(d);
+                            }
+                            node.args.as_slice()
+                        }
                         (_, Some(missing)) => missing.get(&e).map_or(&[][..], Vec::as_slice),
                         _ => onsa_diag::internal::bug(Some(expr.span), "a node the walk of the clocks did not reach"),
                     };

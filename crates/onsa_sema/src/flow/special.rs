@@ -190,6 +190,22 @@ impl Analysis {
     }
 }
 
+impl PlanNode {
+    /// The pseudo-type of a delay with a ring in the interface (§11.6).
+    pub fn delay_state_name(&self, show: impl FnOnce(TyId) -> String) -> String {
+        let (delay, ty, n) = match self.kind {
+            PlanKind::Delay { ty, n, .. } => (Delay::Fixed, ty, n),
+            PlanKind::Vdelay { ty, max, .. } => (Delay::Variable, ty, max),
+            _ => unreachable!("node without an own field"),
+        };
+        let mut name = format!("{}[{}, {n}]", delay.name(), show(ty));
+        if let PlanKind::Vdelay { split: VdelaySplit::Keep(s), .. } = self.kind {
+            name.push_str(&format!("[d: {}]", s.shown(self.span)));
+        }
+        name
+    }
+}
+
 /// The whole argument and its port as declared, before rebasing and gathering (§11.3, §11.9, S-1286).
 fn stage(arg: Option<Clock>, port: Clock) -> Option<ParamStage> {
     let s = match arg? {
@@ -422,6 +438,21 @@ pub(super) fn build(
     }
     // Only now are the stages through lets known (§11.3).
     for node in &mut info.nodes {
+        // SPEC-GAP(S-1455): split d at its value stage, also in a specialized body.
+        // Keep k and f at init or block as parameter values across resets (§11.4, §11.10).
+        if let PlanKind::Vdelay { d, split, .. } = &mut node.kind {
+            *split = match info.clocks.stage(*d) {
+                Some(Clock::Const) => VdelaySplit::Const,
+                Some(Clock::Init) => VdelaySplit::Keep(ClockStage::Init),
+                Some(Clock::Block) => VdelaySplit::Keep(ClockStage::Block),
+                _ => VdelaySplit::Read,
+            };
+            if let VdelaySplit::Keep(s) = *split
+                && let Some(r) = node.args.iter_mut().find(|r| r.expr == *d)
+            {
+                r.stage = Some(s);
+            }
+        }
         if let PlanKind::Prev { init, .. } | PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. } =
             &mut node.kind
             && let InitArg::Init(e) = *init

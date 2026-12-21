@@ -9,8 +9,8 @@
 // field of the node (§11.6; how the node itself is shown with its parts is a display detail that the golden file keeps). The names
 // that the state of each flow has:
 //
-//   whole:         d (the input of `block` that `sample` reads, §12.4), line.buf, line.w, v.buf, v.w
-//   inside:        d, a.delay_0.buf, a.delay_0.w, a.vdelay_0.buf, a.vdelay_0.w
+//   whole:         line.buf, line.w, v.buf, v.w, v.k, v.f (d is split at block, §11.4)
+//   inside:        a.delay_0.buf, a.delay_0.w, a.vdelay_0.buf, a.vdelay_0.w, a.vdelay_0.k, a.vdelay_0.f
 //   init_field:    p, p.init, q.buf, q.w, q.init (the input `i0` is not constant, so each node that has it as `init` keeps it in `<name>.init`)
 //   constant_init: r (the constant `0.5` is in the node itself: no `r.init`)
 //   output:        _out.delay_0.buf, _out.delay_0.w

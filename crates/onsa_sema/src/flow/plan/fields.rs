@@ -20,6 +20,9 @@ pub enum Part {
     Buf,
     /// The write index of the ring.
     W,
+    /// The integer and fractional parts of a distance kept across ticks.
+    K,
+    F,
     /// The ring that gathers the port `port` at the boundary `bound` of
     /// the chain of an instance ([`NodeShape::bounds`], §11.9, S-1208).
     Gather {
@@ -111,12 +114,14 @@ impl FlowInfo {
                 match (&n.kind, part) {
                     (_, Part::On(_) | Part::Ran | Part::Open | Part::Back(_)) => Bool,
                     (_, Part::Count(_)) => U32,
-                    (PlanKind::Prev { ty, .. }, Part::Own | Part::Init | Part::Held(_))
+                    (PlanKind::Vdelay { ty, .. }, Part::F)
+                    | (PlanKind::Prev { ty, .. }, Part::Own | Part::Init | Part::Held(_))
                     | (PlanKind::Delay { ty, .. } | PlanKind::Vdelay { ty, .. }, Part::Init | Part::Held(_)) => {
                         Value(*ty)
                     }
                     (PlanKind::Delay { ty, .. } | PlanKind::Vdelay { ty, .. }, Part::Buf) => Array(n, part, *ty),
-                    (PlanKind::Delay { .. } | PlanKind::Vdelay { .. }, Part::W) => U32,
+                    (PlanKind::Vdelay { .. }, Part::K)
+                    | (PlanKind::Delay { .. } | PlanKind::Vdelay { .. }, Part::W) => U32,
                     (PlanKind::Instance { callee, .. }, Part::Own) => State(*callee),
                     (PlanKind::Instance { callee, .. }, Part::Held(_)) => {
                         Value(a.def(callee.flow).as_flow().ok_or("a held output of no flow")?.out)
@@ -294,7 +299,7 @@ struct Structs<'a> {
 impl Structs<'_> {
     /// The fields of the node `id` (S-06) after `out`, of the struct that
     /// holds it: `n` of `prev~` and of an instance, `n.buf` and `n.w` of
-    /// `delay~` / `vdelay~`, then `n.init` of a delay whose `init` is an
+    /// `delay~` / `vdelay~` (plus `n.k` and `n.f` if kept), then `n.init` of a delay whose `init` is an
     /// `Init`-rate expression; after `n` of an instance the rings and the
     /// array of each boundary of its chain; of either, those its guards
     /// read, of a delay with a guard `n._ran`, its flags (S-1250); `n` of a `par~` whose replicas have fields
@@ -332,6 +337,10 @@ impl Structs<'_> {
             PlanKind::Delay { init, .. } | PlanKind::Vdelay { init, .. } => {
                 push(Part::Buf);
                 push(Part::W);
+                if let PlanKind::Vdelay { split: VdelaySplit::Keep(_), .. } = n.kind {
+                    push(Part::K);
+                    push(Part::F);
+                }
                 Some(init)
             }
             PlanKind::Instance { .. } => {

@@ -90,15 +90,16 @@ pub flow echo(
   @param(min: 0.0, max: 0.95, default: 0.5)
   feedback: F32 at block,
 ) -> F32 at sample
-  pub struct echo.State  // Affine; size 384024, bulk 0, align 4, bulk align 1; differs with bulk memory
+  pub struct echo.State  // Affine; size 384028, bulk 0, align 4, bulk align 1; differs with bulk memory
     _sample_rate: F32  // implicit; offset 0, size 4
     feedback: F32  // implicit; offset 4, size 4
-    d: F32  // offset 8, size 4
-    line: vdelay[F32, 96000]
-      line.buf: [F32; 96001]  // offset 12, size 384004
-      line.w: U32  // offset 384016, size 4
-    _poisoned: Bool  // implicit; offset 384020, size 1
-    _initialized: Bool  // implicit; offset 384021, size 1
+    line: vdelay[F32, 96000][d: block]
+      line.buf: [F32; 96001]  // offset 8, size 384004
+      line.w: U32  // offset 384012, size 4
+      line.k: U32  // offset 384016, size 4
+      line.f: F32  // offset 384020, size 4
+    _poisoned: Bool  // implicit; offset 384024, size 1
+    _initialized: Bool  // implicit; offset 384025, size 1
   pub struct echo.Params  // Copy; size 8, align 4
     time: F32  // offset 0
     feedback: F32  // offset 4

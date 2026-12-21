@@ -142,8 +142,19 @@ fn conditional(lw: &mut Lowerer, cx: &mut FnCx, info: &FlowInfo, k: &FlowConst, 
     Ok(Block { stmts, value: body.value })
 }
 
+fn clock_init(lw: &mut Lowerer, key: (DefId, ExprId, usize), name: &str, span: Span) -> FnId {
+    if let Some(&g) = lw.clock_inits.get(&key) {
+        return g;
+    }
+    let g = lw.empty_init(name, span);
+    lw.clock_inits.insert(key, g);
+    g
+}
+
 pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, base: &str) -> R<()> {
-    if info.konsts.is_empty() {
+    if info.konsts.is_empty()
+        && !info.nodes.iter().any(|n| matches!(n.kind, PlanKind::Vdelay { split: VdelaySplit::Const, .. }))
+    {
         return Ok(());
     }
     let context = |lw: &mut Lowerer<'a>, ty| FnCx::new(lw, flow, Vec::new(), &info.body, Ret::Clock(ty));
@@ -184,14 +195,7 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         let init = match trial {
             Some(v) => ConstInit::Expr(v),
             None => {
-                let g = match lw.clock_inits.get(&key) {
-                    Some(&g) => g,
-                    None => {
-                        let g = lw.empty_init(&name, span);
-                        lw.clock_inits.insert(key, g);
-                        g
-                    }
-                };
+                let g = clock_init(lw, key, &name, span);
                 lw.init_body(
                     g,
                     ty,
@@ -245,7 +249,42 @@ pub(super) fn lower<'a>(lw: &mut Lowerer<'a>, flow: DefId, info: &'a FlowInfo, b
         }
         lw.clock_consts.insert(key, id);
     }
+    // A delay is never a match. Its entry 1 holds the pair (k, f), shared by
+    // specializations, after any constants its distance reads.
+    for (i, node) in info.nodes.iter().enumerate() {
+        let PlanKind::Vdelay { split: VdelaySplit::Const, ty, .. } = node.kind else { continue };
+        let key = (flow, node.expr, 1);
+        if lw.clock_consts.contains_key(&key) {
+            continue;
+        }
+        let span = node.span;
+        let name = generated_name(base, &format!("vd{i}"));
+        let t = lw.core_ty(ty, &[], span)?;
+        let pair = lw.ty(TyKind::Tuple(vec![Types::U32, t].into()));
+        let g = clock_init(lw, key, &name, span);
+        lw.init_body(
+            g,
+            pair,
+            |lw| context(lw, pair),
+            |lw, cx| {
+                let mut stmts = Vec::new();
+                let (k, f) = super::nodes::split_distance(lw, cx, &mut stmts, node)?;
+                let value = Expr::new(pair, span, ExprKind::Tuple(vec![k, f]));
+                Ok(Block { stmts, value: Some(Box::new(value)) })
+            },
+        )?;
+        let id = ConstId(lw.m.consts.len() as u32);
+        let mut entry = ConstDef::new(name, pair, span, flow, ConstInit::Fn(g));
+        entry.kind = ConstKind::Clock;
+        lw.m.consts.push(entry);
+        lw.clock_consts.insert(key, id);
+    }
     Ok(())
+}
+
+pub(super) fn distance(lw: &Lowerer, flow: DefId, e: ExprId, span: Span) -> R<Expr> {
+    let &id = lw.clock_consts.get(&(flow, e, 1)).ok_or_else(|| internal(span, "missing constant distance"))?;
+    Ok(read_id(&lw.m, id, span))
 }
 
 /// Replace every potentially panicking read after evaluation, including

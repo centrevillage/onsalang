@@ -138,7 +138,7 @@ pub use branching::{Chain, Link, Pos, Positions, chain, positions};
 pub use hoist::{Cond, Hoist, HoistId, Written};
 pub use plan::{
     CondRead, Edge, Entry, EventFrom, EventPlan, Feed, Field, FieldOf, Kept, NodeId, NodeShape, Op, Out, Owner, Part,
-    PlanBound, PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, Vertex,
+    PlanBound, PlanGuard, PlanKind, PlanModifier, PlanNode, Port, Read, To, VdelaySplit, Vertex,
 };
 pub use plan::{Counter, FieldInit, FieldTy, Words};
 
@@ -350,7 +350,8 @@ pub struct ArgRead {
     pub at: Clock,
     /// The stage of the caller that reads it where that is not the stage of
     /// `at` (§11.10, S-1209): of an input of the head of a chain and of a
-    /// condition a `.when~` moves to its W. `at` stays the clock of the
+    /// condition a `.when~` moves to its W, or the distance of a variable
+    /// delay split at init or block (§11.4). `at` stays the clock of the
     /// port, the root of `sample_tick()` (of a condition of it alone, W:
     /// S-1230) and the judgement of a burst.
     pub stage: Option<ClockStage>,

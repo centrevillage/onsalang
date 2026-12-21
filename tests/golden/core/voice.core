@@ -14,7 +14,7 @@ type std.dsp.smooth.__at_bi.State = struct { t: F32, y.prev_0: F32, k._hoist_0: 
 type std.dsp.smooth.__at_bi.Config = struct { time: F32 }
 type std.dsp.smooth.__at_bi.Params = struct { x: F32 }
 type std.dsp.smooth.Rendered = struct { out: Buf[F32] }
-type voice.echo.State = struct { _sample_rate: F32, feedback: F32, d: F32, line.buf: [F32; 96001], line.w: U32, _poisoned: Bool, _initialized: Bool }
+type voice.echo.State = struct { _sample_rate: F32, feedback: F32, line.buf: [F32; 96001], line.w: U32, line.k: U32, line.f: F32, _poisoned: Bool, _initialized: Bool }
 type voice.echo.Params = struct { time: F32, feedback: F32 }
 type voice.echo.Rendered = struct { out: Buf[F32] }
 type voice.Poly = struct { voices: [voice.voice.State; 8], params: [voice.voice.Params; 8], notes: [std.core.Option__U8; 8], next: U32 }
@@ -271,10 +271,7 @@ fn voice.voice.__params_default() -> voice.voice.Params sret {
 rt fn voice.echo.__ctl(inout s: voice.echo.State, p: voice.echo.Params) -> () {
   s.1 = p.1
   let d: F32 = (p.0 * s.0)
-  s.2 = d
-}
-rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
-  let line.d: F32 = s.2
+  let line.d: F32 = d
   let line.dc: F32 = if (line.d >= 1.0:F32) {
     if (line.d <= 96000.0:F32) {
       line.d
@@ -286,16 +283,20 @@ rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
   }
   let line.k: U32 = trunc.F32.U32(line.dc)
   let line.f: F32 = (line.dc - round.U32.F32(line.k))
-  let line.wlk: U32 = ((s.4 +% 96001:U32) -% line.k)
-  let line.a: F32 = s.3[known (line.wlk % 96001:U32)]
-  let line.b: F32 = s.3[known ((line.wlk -% 1:U32) % 96001:U32)]
-  let line@14: F32 = (((1.0:F32 - line.f) * line.a) + (line.f * line.b))
-  let line@4: F32 = line@14
+  s.4 = line.k
+  s.5 = line.f
+}
+rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
+  let line.wlk: U32 = ((s.3 +% 96001:U32) -% s.4)
+  let line.a: F32 = s.2[known (line.wlk % 96001:U32)]
+  let line.b: F32 = s.2[known ((line.wlk -% 1:U32) % 96001:U32)]
+  let line@10: F32 = (((1.0:F32 - s.5) * line.a) + (s.5 * line.b))
+  let line@4: F32 = line@10
   let y: F32 = (x + (s.1 * line@4))
   let __out: F32 = y
-  s.3[known s.4] = y
-  let __w: U32 = s.4
-  s.4 = if (__w < 96000:U32) {
+  s.2[known s.3] = y
+  let __w: U32 = s.3
+  s.3 = if (__w < 96000:U32) {
     (min.U32(__w, 95999:U32) +% 1:U32)
   } else {
     0:U32
@@ -304,16 +305,16 @@ rt fn voice.echo.__tick(inout s: voice.echo.State, x: F32) -> F32 {
 }
 fn voice.echo.init(sample_rate: F32) -> voice.echo.State sret s {
   s.0 = sample_rate
-  s.3 = [0.0:F32; 96001]
-  s.4 = 0:U32
-  s.5 = false
-  s.6 = true
+  s.2 = [0.0:F32; 96001]
+  s.3 = 0:U32
+  s.6 = false
+  s.7 = true
   move s
 }
 rt fn voice.echo.reset(inout s: voice.echo.State) -> () {
-  s.3 = [0.0:F32; 96001]
-  s.4 = 0:U32
-  s.5 = false
+  s.2 = [0.0:F32; 96001]
+  s.3 = 0:U32
+  s.6 = false
 }
 rt fn voice.echo.process(inout s: voice.echo.State, params: voice.echo.Params, input: Span[F32], inout output: Span[F32]) -> () {
   let len: U32 = len(input)

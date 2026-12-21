@@ -2,6 +2,34 @@
 //! function of a stage writes the fields of its stage, a field at `block`
 //! reads one at `init`, and the later stages read the fields.
 
+/// §11.3–4: the stage of the value, including through `at`. The constant
+/// pair is computed by an initializer and neither event nor sample is kept.
+#[test]
+fn vdelay_splits_at_the_stage_of_its_distance() {
+    let m = crate::tests::core(
+        "pub flow f(x: F32 at sample, d: F32 at init, b: F32 at block, e: F32 at event) -> F32 at sample {
+  let a = vdelay~(x, d at sample, 8)
+  let c = vdelay~(x, b * sample_rate(), 8)
+  let m = vdelay~(x, e, 8)
+  let n = vdelay~(x, x, 8)
+  let t = vdelay~(x, 1.25, 8)
+  a + c + m + n + t
+}",
+    );
+    for (stage, expected) in
+        [("init", &["a"][..]), ("__ctl", &["c"][..]), ("__tick", &["m", "n"][..]), ("reset", &[][..])]
+    {
+        let body = crate::dump::dump_item(&m, &format!("t.f.{stage}"));
+        assert_eq!(body.matches(".dc: F32").count(), expected.len(), "{body}");
+        for name in expected {
+            at(&body, &format!("let {name}.dc: F32"));
+        }
+    }
+    // Lowering precedes constant evaluation. The tuple is made by a clock initializer.
+    at(&crate::dump::dump(&m), "const t.f.__vd4: (U32, F32) = t.f.__vd4.__init()");
+    at(&crate::dump::dump_item(&m, "t.f.__vd4.__init"), "let t.dc: F32");
+}
+
 /// The function `t.f.<phase>` of `src`, as in the dump of the Core.
 fn phase(src: &str, phase: &str) -> String {
     crate::dump::dump_item(&crate::tests::core(src), &format!("t.f.{phase}"))

@@ -59,6 +59,14 @@ pub struct Edge {
     pub lookback: bool,
 }
 
+/// Where a variable delay splits its distance into k and f (§11.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VdelaySplit {
+    Const,
+    Keep(ClockStage),
+    Read,
+}
+
 /// What a stateful node is (§11.4, §11.5).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -77,6 +85,7 @@ pub enum PlanKind {
     Vdelay {
         arg: ExprId,
         d: ExprId,
+        split: VdelaySplit,
         max: u32,
         init: InitArg,
         ty: TyId,

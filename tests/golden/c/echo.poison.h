@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 /* flow `echo.echo` */
-#define ECHO_ECHO_SIZE      384024   /* bytes of the fast region (spec §12.4) */
+#define ECHO_ECHO_SIZE      384028   /* bytes of the fast region (spec §12.4) */
 #define ECHO_ECHO_BULK_SIZE 0   /* bytes of the bulk region */
 #define ECHO_ECHO_ALIGN     4
 #define ECHO_ECHO_BULK_ALIGN 1

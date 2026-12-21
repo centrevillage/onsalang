@@ -57,7 +57,7 @@ impl FlowInfo {
                 FieldOf::Node(_, Part::Gather { .. } | Part::Deal(_)) => true,
                 // The held output of a guard, until it first runs (§11.10).
                 FieldOf::Node(_, Part::Held(_)) => true,
-                FieldOf::Node(_, Part::Own | Part::Init | Part::Buf | Part::W) => false,
+                FieldOf::Node(_, Part::Own | Part::Init | Part::Buf | Part::W | Part::K | Part::F) => false,
                 FieldOf::Node(_, Part::On(_) | Part::Count(_) | Part::Ran | Part::Open | Part::Back(_)) => false,
                 FieldOf::SampleRate | FieldOf::Tick | FieldOf::TickHi => false,
                 FieldOf::Latency | FieldOf::Poisoned | FieldOf::Initialized => false,
@@ -76,6 +76,10 @@ impl FlowInfo {
             |s: Option<ClockStage>| if s == Some(ClockStage::Block) { FieldInit::Later } else { FieldInit::Set };
         match of {
             FieldOf::Input(l) | FieldOf::Let(l) => block(self.own_stage(l)),
+            FieldOf::Node(id, Part::K | Part::F) => match self.node(id).kind {
+                PlanKind::Vdelay { split: VdelaySplit::Keep(s), .. } => block(Some(s)),
+                _ => unreachable!("distance field of a node without one"),
+            },
             FieldOf::Hoist(h) => match (self.hoist(h).stage, self.hoist(h).written()) {
                 (ClockStage::Init, Written::Always) => FieldInit::Set,
                 (ClockStage::Init, Written::Guarded | Written::Arm) | (ClockStage::Block, _) => FieldInit::Later,

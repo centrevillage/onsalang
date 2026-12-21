@@ -186,8 +186,17 @@ pub(super) fn delay_work(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, i
             saved_reads(lw, cx, out, &n.saved, (&n.path, n.owner))?;
         }
     }
-    if let PlanKind::Vdelay { d, .. } = n.kind {
-        super::hoist::walk(lw, cx, d, out)?;
+    if let PlanKind::Vdelay { d, split, .. } = n.kind {
+        if split == VdelaySplit::Keep(stage) && info.late.contains(&d) == saving {
+            let span = cx.ast.expr(n.expr).span;
+            let state = super::branches::here(cx, span)?.1;
+            let (k, f) = split_distance(lw, cx, out, n)?;
+            for (part, value) in [(Part::K, k), (Part::F, f)] {
+                assign(out, &sfield(lw, info, &state, FieldOf::Node(id, part), span)?, value)?;
+            }
+        } else {
+            super::hoist::walk(lw, cx, d, out)?;
+        }
     }
     if stage == ClockStage::Init {
         super::phases::init_delay(lw, cx, out, id)?;
@@ -288,29 +297,22 @@ pub(super) fn delay_value(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, 
             let buf = sfield(lw, info, s, at(Part::Buf), span)?;
             index(buf, sfield(lw, info, s, at(Part::W), span)?, &lw.m.tys)
         }
-        PlanKind::Vdelay { d, max, ty, .. } => vdelay_read(lw, cx, out, s, id, *d, *max, *ty, span),
+        PlanKind::Vdelay { split, .. } => vdelay_read(lw, cx, out, s, id, *split, span),
         PlanKind::Instance { .. } | PlanKind::Par { .. } => Err(internal(span, "the value of no delay")),
     }
 }
 
-/// The read side of `vdelay` (§11.4), in the fixed operation order.
-#[allow(clippy::too_many_arguments)]
-fn vdelay_read(
+/// The same §11.4 operations in a constant initializer, at init/block or at the read.
+pub(super) fn split_distance(
     lw: &mut Lowerer,
     cx: &mut FnCx,
     stmts: &mut Vec<Stmt>,
-    state: &Expr,
-    id: NodeId,
-    d: ExprId,
-    max: u32,
-    ty: onsa_sema::ty::TyId,
-    span: Span,
-) -> R<Expr> {
-    let info = cx.flow.as_ref().expect("flow context").info;
-    let name = &info.node(id).path;
+    node: &PlanNode,
+) -> R<(Expr, Expr)> {
+    let (name, span) = (&node.path, cx.ast.expr(node.expr).span);
+    let PlanKind::Vdelay { d, max, ty, .. } = node.kind else { return Err(internal(span, "no variable delay")) };
     let t = lw.core_ty(ty, &[], span)?;
     let TyKind::Float(kind) = *lw.m.tys.kind(t) else { return Err(internal(span, "vdelay on a non-float")) };
-    let len = ring_len(&info.node(id).kind, span)?;
     let mut let_ = |cx: &mut FnCx, n: &str, v: Expr| -> Expr {
         let l = cx.temp(&format!("{name}.{n}"), v.ty);
         stmts.push(stmt(span, StmtKind::Let(l, v)));
@@ -357,6 +359,40 @@ fn vdelay_read(
         ExprKind::Prim { prim: Prim::IntToFloat { from: IntKind::U32, to: kind }, args: vec![borrow(k.clone())] },
     );
     let f = let_(cx, "f", checked_binary(BinOp::Sub, dc, kf));
+    Ok((k, f))
+}
+
+/// The read side of `vdelay` (§11.4), in the fixed operation order.
+fn vdelay_read(
+    lw: &mut Lowerer,
+    cx: &mut FnCx,
+    stmts: &mut Vec<Stmt>,
+    state: &Expr,
+    id: NodeId,
+    split: VdelaySplit,
+    span: Span,
+) -> R<Expr> {
+    let info = cx.flow.as_ref().expect("flow context").info;
+    let node = info.node(id);
+    let name = &node.path;
+    let (k, f) = match split {
+        VdelaySplit::Read => split_distance(lw, cx, stmts, node)?,
+        VdelaySplit::Keep(_) => {
+            let get = |p| sfield(lw, info, state, FieldOf::Node(id, p), span);
+            (get(Part::K)?, get(Part::F)?)
+        }
+        VdelaySplit::Const => {
+            let pair = super::constants::distance(lw, cx.def, node.expr, span)?;
+            (field(lw, pair.clone(), 0)?, field(lw, pair, 1)?)
+        }
+    };
+    let one = float_lit(f.ty, 1.0, span, &lw.m.tys)?;
+    let len = ring_len(&node.kind, span)?;
+    let mut let_ = |cx: &mut FnCx, n: &str, v: Expr| -> Expr {
+        let l = cx.temp(&format!("{name}.{n}"), v.ty);
+        stmts.push(stmt(span, StmtKind::Let(l, v)));
+        local_expr(cx, l, span)
+    };
     let buf = sfield(lw, info, state, FieldOf::Node(id, Part::Buf), span)?;
     let w = sfield(lw, info, state, FieldOf::Node(id, Part::W), span)?;
     // a = buf[(w + L - k) % L]; b = buf[(w + L - k - 1) % L]

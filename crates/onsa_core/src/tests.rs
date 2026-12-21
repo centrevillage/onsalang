@@ -873,36 +873,34 @@ fn vdelay_formula_order() {
     );
     assert!(d.contains("y.vdelay_0.buf: [F32; 9], y.vdelay_0.w: U32"), "{d}");
     let tick = pos(&d, "rt fn t.ec.__tick(");
+    let ctl = &d[pos(&d, "rt fn t.ec.__ctl(")..tick];
     let t = &d[tick..];
-    let mut last = 0;
-    for name in [
-        "y.vdelay_0.d",
-        "y.vdelay_0.dc",
-        "y.vdelay_0.k",
-        "y.vdelay_0.f",
-        "y.vdelay_0.wlk",
-        "y.vdelay_0.a",
-        "y.vdelay_0.b",
-    ] {
-        let p = pos(t, &format!("let {name}: "));
-        assert!(p > last, "{name} out of order in:\n{t}");
-        last = p;
+    for (body, names) in [(ctl, &["d", "dc", "k", "f"][..]), (t, &["wlk", "a", "b"][..])] {
+        let mut last = 0;
+        for name in names {
+            let p = pos(body, &format!("let y.vdelay_0.{name}: "));
+            assert!(p > last, "{name} out of order in:\n{body}");
+            last = p;
+        }
     }
     // dc clamps to [1, MAX] with NaN -> 1.0; k = trunc; f = dc - k; a and b read the ring.
-    assert!(t.contains("if (y.vdelay_0.d >= 1.0:F32) {"), "{t}");
-    assert!(t.contains("if (y.vdelay_0.d <= 8.0:F32) {"), "{t}");
-    assert!(t.contains("trunc.F32.U32(y.vdelay_0.dc)"), "{t}");
-    assert!(t.contains("(y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))"), "{t}");
+    assert!(ctl.contains("if (y.vdelay_0.d >= 1.0:F32) {"), "{ctl}");
+    assert!(ctl.contains("if (y.vdelay_0.d <= 8.0:F32) {"), "{ctl}");
+    assert!(ctl.contains("trunc.F32.U32(y.vdelay_0.dc)"), "{ctl}");
+    assert!(ctl.contains("(y.vdelay_0.dc - round.U32.F32(y.vdelay_0.k))"), "{ctl}");
+    assert!(ctl.contains("s.3 = y.vdelay_0.k\n  s.4 = y.vdelay_0.f"), "{ctl}");
+    assert!(!t.contains("y.vdelay_0.dc"), "{t}");
+    assert!(t.contains("((s.2 +% 9:U32) -% s.3)"), "{t}");
     assert!(t.contains("(y.vdelay_0.wlk % 9:U32)"), "{t}");
     assert!(t.contains("((y.vdelay_0.wlk -% 1:U32) % 9:U32)"), "{t}");
-    assert!(t.contains("(((1.0:F32 - y.vdelay_0.f) * y.vdelay_0.a) + (y.vdelay_0.f * y.vdelay_0.b))"), "{t}");
+    assert!(t.contains("(((1.0:F32 - s.4) * y.vdelay_0.a) + (s.4 * y.vdelay_0.b))"), "{t}");
     // The store and advance come after the output is materialised.
     let out = pos(t, "let __out");
-    let store = pos(t, "s.2[known s.3] = y\n");
+    let store = pos(t, "s.1[known s.2] = y\n");
     let advance = pos(
         t,
-        "let __w: U32 = s.3
-  s.3 = if (__w < 8:U32) {
+        "let __w: U32 = s.2
+  s.2 = if (__w < 8:U32) {
     (min.U32(__w, 7:U32) +% 1:U32)
   } else {
     0:U32
@@ -919,7 +917,7 @@ fn echo_bulk_layout() {
     let mut m = core(src);
     let original = m.clone();
     let (_, pkg, a) = checked(src);
-    m.flows[0].states[0].1[3].bulk = true;
+    m.flows[0].states[0].1[2].bulk = true;
     let mut target = crate::target::Target { bulk: true, ..Default::default() };
     crate::target::lay_out(&mut m, &target, &a.defs, &pkg, &mut Vec::new());
     crate::verify::target(&m).unwrap();
@@ -936,10 +934,11 @@ fn echo_bulk_layout() {
             ("_bulk", 0),
             ("_sample_rate", 8),
             ("feedback", 12),
-            ("d", 16),
-            ("y.vdelay_0.w", 20),
-            ("_poisoned", 24),
-            ("_initialized", 25)
+            ("y.vdelay_0.w", 16),
+            ("y.vdelay_0.k", 20),
+            ("y.vdelay_0.f", 24),
+            ("_poisoned", 28),
+            ("_initialized", 29)
         ]
     );
     assert_eq!(crate::size_align(&m, t), (32, 8));
@@ -950,12 +949,12 @@ fn echo_bulk_layout() {
     let fields = m.layouts().field_layouts(&m, state, false);
     let fast: Vec<_> = fields.iter().map(|x| (x.name.as_str(), x.offset)).collect();
     assert_eq!(fast[..3], [("_bulk", 0), ("_sample_rate", 4), ("feedback", 8)]);
-    assert_eq!(crate::size_align(&m, t), (24, 4));
+    assert_eq!(crate::size_align(&m, t), (28, 4));
     assert_eq!(crate::size_align(&m, m.bulk_of(t).unwrap().ty).0, 384004);
     // Without the split everything is fast.
     let mut m = original;
     crate::target::place_module(&mut m, &Default::default());
-    assert_eq!(crate::size_align(&m, t).0, 384024);
+    assert_eq!(crate::size_align(&m, t).0, 384028);
     assert!(m.bulk_of(t).is_none());
 }
 

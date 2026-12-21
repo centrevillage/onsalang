@@ -1,0 +1,125 @@
+// onsa.toml
+// [package]
+// name = "vdelay_stages"
+// edition = "2026"
+//
+// [export]
+// prefix = "vds_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.3", "§11.4", "§11.5", "§11.6", "§11.9", "§11.10", "§11.11", "§12.4"]
+// mode = "test"
+//
+// # §11.4: for d = 1.5 average the two preceding inputs, for 2.25 take 3/4 of the second and 1/4 of the third.
+// # The reset at tick 2 starts both histories over. The C reset starts the tick count over too.
+// [[test.host]]
+// name = "init and block survive reset"
+// target = "host"
+// flow = "vdelay_stages.pair"
+// steps = [
+//   { call = "init", config = { start = 2.25 }, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { d = 1.5 }, frames = 6, input = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0], status = 0, output = [[0.0, 2.0, 0.0, 6.0, 14.0, 18.0], [0.0, 0.0, 0.0, 0.0, 9.0, 15.0]] },
+//   { call = "process", params = { d = 0.5 }, frames = 0, null = ["input", "output"], status = 0 },
+//   { call = "process", params = { d = 5.0 }, frames = 2, input = [28.0, 32.0], status = 0, output = [[16.0, 20.0], [19.0, 23.0]] },
+//   { call = "reset" },
+//   { call = "process", params = { d = 0.5 }, frames = 5, input = [4.0, 8.0, 12.0, 16.0, 20.0], status = 0, output = [[0.0, 4.0, 0.0, 12.0, 16.0], [0.0, 0.0, 0.0, 0.0, 9.0]] },
+// ]
+//
+// [[test.host]]
+// name = "last event and changing sample"
+// target = "host"
+// flow = "vdelay_stages.live"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, events = [[2, "e", 1.5]], input = [1.5, 0.5, 2.0, 1.25], status = 0, output = [[0.0, 1.5, 1.0, 1.25], [0.0, 1.5, 1.5, 1.625]] },
+// ]
+
+@export
+pub flow pair(
+  x: F32 at sample,
+  start: F32 at init,
+  @param(min: 0.0, max: 5.0, default: 1.5)
+  d: F32 at block,
+) -> [F32; 2] at sample {
+  let clear = sample_tick() == 2
+  let a = vdelay~(x, d, 3).reset_if~(clear)
+  let b = vdelay~(x, start, 3).reset_if~(clear)
+  [a, b]
+}
+
+@export
+pub flow live(x: F32 at sample, e: F32 at event) -> [F32; 2] at sample {
+  [vdelay~(x, e, 3), vdelay~(x, x, 3)]
+}
+
+pub flow bank(x: F32 at sample, time: F32 at block) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 {
+    vdelay~(x, time * sample_rate() + F32.from(i), 4)
+  }
+}
+
+test "replicas at 1.5 and 2.5 samples" {
+  let xs: [F32; 4] = [4.0, 8.0, 12.0, 16.0]
+  let o = bank.render(bank.Params { time: 0.1875 }, xs, 8.0)
+  let want = [[0.0, 2.0, 6.0, 10.0], [0.0, 0.0, 2.0, 6.0]]
+  for c in 0 ..< 2 {
+    for n in 0 ..< 4 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+}
+
+flow slow(d: F32 at sample) -> F32 at sample {
+  vdelay~(F32.from(sample_tick() + 1), d, 3)
+}
+
+pub flow clocks(x: F32 at sample, d: F32 at block) -> [F32; 2] at sample {
+  let h = vdelay~(x, d, 3).when~(sample_tick() != 1)
+  let s = slow~(d).down~(2)
+  [h, s at sample]
+}
+
+test "stopped tick and specialized input at half rate" {
+  let xs: [F32; 6] = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0]
+  let o = clocks.render(clocks.Params { d: 1.5 }, xs, 8.0)
+  let want = [[0.0, 0.0, 1.0, 4.0, 7.0, 9.0], [0.0, 0.0, 0.5, 0.5, 1.5, 1.5]]
+  for c in 0 ..< 2 {
+    for n in 0 ..< 6 {
+      assert o.out[c][n] == want[c][n]
+    }
+  }
+}
+
+pub flow wide(x: F64 at sample, d: F64 at init) -> [F64; 3] at sample {
+  [vdelay~(x, d, 48000), vdelay~(x, d, 1), vdelay~(x, 1.0 + 0.25, 2)]
+}
+
+test "NaN selects one, MAX one saturates, constant quarter" {
+  let xs: [F64; 3] = [4.0, 8.0, 12.0]
+  let a = wide.render(wide.Config { d: F64.NAN }, xs, 8.0)
+  let b = wide.render(wide.Config { d: 1.25 }, xs, 8.0)
+  assert a.out[0][2] == 8.0
+  assert b.out[0][2] == 7.0
+  assert b.out[1][2] == 8.0
+  assert b.out[2][2] == 7.0
+}
+
+pub flow later(x: F32 at sample, time: F32 at block) -> F32 at sample {
+  let y = prev~(vdelay~(x, ^d, 4))
+  let d = time * sample_rate()
+  y
+}
+
+test "nested delay reads a later block binding" {
+  let xs: [F32; 4] = [4.0, 8.0, 12.0, 16.0]
+  let o = later.render(later.Params { time: 0.1875 }, xs, 8.0)
+  assert o.out[2] == 2.0
+  assert o.out[3] == 6.0
+}

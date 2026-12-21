@@ -32,7 +32,7 @@ typedef voice_voice_params voice__voice__Params;
 ONSA__DEFINE_SPAN(f32, float)
 ONSA__DEFINE_SPAN_ADD_F32(f32)
 typedef struct onsa__arr_f32_96001 { float a[96001]; } onsa__arr_f32_96001;
-struct voice_echo { float _sample_rate; float feedback; float d; onsa__arr_f32_96001 line__buf; uint32_t line__w; bool _poisoned; bool _initialized; };
+struct voice_echo { float _sample_rate; float feedback; onsa__arr_f32_96001 line__buf; uint32_t line__w; uint32_t line__k; float line__f; bool _poisoned; bool _initialized; };
 typedef struct voice_echo voice__echo__State;
 typedef voice_echo_params voice__echo__Params;
 ONSA__STATIC_ASSERT(sizeof(voice__voice__State) == VOICE_VOICE_SIZE, "VOICE_VOICE fast region size (spec §12.4)");
@@ -41,8 +41,8 @@ ONSA__STATIC_ASSERT(offsetof(voice__voice__State, _poisoned) == 104, "VOICE_VOIC
 ONSA__STATIC_ASSERT(offsetof(voice__voice__State, _initialized) == 105, "VOICE_VOICE layout prefix (spec §12.4)");
 ONSA__STATIC_ASSERT(sizeof(voice__echo__State) == VOICE_ECHO_SIZE, "VOICE_ECHO fast region size (spec §12.4)");
 ONSA__STATIC_ASSERT(ONSA__ALIGNOF(voice__echo__State) == VOICE_ECHO_ALIGN, "VOICE_ECHO alignment (spec §12.4)");
-ONSA__STATIC_ASSERT(offsetof(voice__echo__State, _poisoned) == 384020, "VOICE_ECHO layout prefix (spec §12.4)");
-ONSA__STATIC_ASSERT(offsetof(voice__echo__State, _initialized) == 384021, "VOICE_ECHO layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(voice__echo__State, _poisoned) == 384024, "VOICE_ECHO layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(voice__echo__State, _initialized) == 384025, "VOICE_ECHO layout prefix (spec §12.4)");
 
 /* ---- constants ---- */
 static const float std__core__num__F32__PI = 0x1.921fb6p+1f;
@@ -239,11 +239,7 @@ ONSA__INLINE void voice__voice____params_default(voice__voice__Params* out) {
 ONSA__INLINE void voice__echo____ctl(voice__echo__State* s, const voice__echo__Params* p) {
   s->feedback = p->feedback;
   float d = (float)(p->time * s->_sample_rate);
-  s->d = d;
-}
-
-ONSA__INLINE float voice__echo____tick(voice__echo__State* s, float x) {
-  float line__d = s->d;
+  float line__d = d;
   float line__dc;
   if (line__d >= 0x1p+0f) {
     if (line__d <= 0x1.77p+16f) {
@@ -256,10 +252,15 @@ ONSA__INLINE float voice__echo____tick(voice__echo__State* s, float x) {
   }
   uint32_t line__k = onsa__trunc_u32_f32(line__dc, "voice.onsa", 93);
   float line__f = (float)(line__dc - ((float)line__k));
-  uint32_t line__wlk = onsa__wsub_u32(onsa__wadd_u32(s->line__w, UINT32_C(96001)), line__k);
+  s->line__k = line__k;
+  s->line__f = line__f;
+}
+
+ONSA__INLINE float voice__echo____tick(voice__echo__State* s, float x) {
+  uint32_t line__wlk = onsa__wsub_u32(onsa__wadd_u32(s->line__w, UINT32_C(96001)), s->line__k);
   float line__a = s->line__buf.a[onsa__rem_u32(line__wlk, UINT32_C(96001), "voice.onsa", 93)];
   float line__b = s->line__buf.a[onsa__rem_u32(onsa__wsub_u32(line__wlk, UINT32_C(1)), UINT32_C(96001), "voice.onsa", 93)];
-  float line = (float)((float)((float)(0x1p+0f - line__f) * line__a) + (float)(line__f * line__b));
+  float line = (float)((float)((float)(0x1p+0f - s->line__f) * line__a) + (float)(s->line__f * line__b));
   float line__1 = line;
   float y = (float)(x + (float)(s->feedback * line__1));
   float g__out = y;

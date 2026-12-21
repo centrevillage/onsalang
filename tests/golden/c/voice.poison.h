@@ -46,7 +46,7 @@ int voice_voice_param_index(uint32_t number);
 uint32_t voice_voice_latency(const voice_voice* s);
 
 /* flow `voice.echo` */
-#define VOICE_ECHO_SIZE      384024   /* bytes of the fast region (spec §12.4) */
+#define VOICE_ECHO_SIZE      384028   /* bytes of the fast region (spec §12.4) */
 #define VOICE_ECHO_BULK_SIZE 0   /* bytes of the bulk region */
 #define VOICE_ECHO_ALIGN     4
 #define VOICE_ECHO_BULK_ALIGN 1

@@ -6,16 +6,17 @@ pub flow whole(
   x: F32 at sample,
   d: F32 at block,
 ) -> F32 at sample
-  pub struct whole.State  // Affine; size 68, bulk 0, align 4, bulk align 1
-    d: F32  // implicit; offset 0, size 4
+  pub struct whole.State  // Affine; size 72, bulk 0, align 4, bulk align 1
     line: delay[F32, 4]
-      line.buf: [F32; 4]  // offset 4, size 16
-      line.w: U32  // offset 20, size 4
-    v: vdelay[F32, 8]
-      v.buf: [F32; 9]  // offset 24, size 36
-      v.w: U32  // offset 60, size 4
-    _poisoned: Bool  // implicit; offset 64, size 1
-    _initialized: Bool  // implicit; offset 65, size 1
+      line.buf: [F32; 4]  // offset 0, size 16
+      line.w: U32  // offset 16, size 4
+    v: vdelay[F32, 8][d: block]
+      v.buf: [F32; 9]  // offset 20, size 36
+      v.w: U32  // offset 56, size 4
+      v.k: U32  // offset 60, size 4
+      v.f: F32  // offset 64, size 4
+    _poisoned: Bool  // implicit; offset 68, size 1
+    _initialized: Bool  // implicit; offset 69, size 1
   pub struct whole.Params  // Copy; size 4, align 4
     d: F32  // offset 0
   pub struct whole.Rendered  // Affine; size depends on the pointer width
@@ -30,16 +31,17 @@ pub flow inside(
   x: F32 at sample,
   d: F32 at block,
 ) -> F32 at sample
-  pub struct inside.State  // Affine; size 52, bulk 0, align 4, bulk align 1
-    d: F32  // implicit; offset 0, size 4
+  pub struct inside.State  // Affine; size 56, bulk 0, align 4, bulk align 1
     a.delay_0: delay[F32, 2]
-      a.delay_0.buf: [F32; 2]  // offset 4, size 8
-      a.delay_0.w: U32  // offset 12, size 4
-    a.vdelay_0: vdelay[F32, 6]
-      a.vdelay_0.buf: [F32; 7]  // offset 16, size 28
-      a.vdelay_0.w: U32  // offset 44, size 4
-    _poisoned: Bool  // implicit; offset 48, size 1
-    _initialized: Bool  // implicit; offset 49, size 1
+      a.delay_0.buf: [F32; 2]  // offset 0, size 8
+      a.delay_0.w: U32  // offset 8, size 4
+    a.vdelay_0: vdelay[F32, 6][d: block]
+      a.vdelay_0.buf: [F32; 7]  // offset 12, size 28
+      a.vdelay_0.w: U32  // offset 40, size 4
+      a.vdelay_0.k: U32  // offset 44, size 4
+      a.vdelay_0.f: F32  // offset 48, size 4
+    _poisoned: Bool  // implicit; offset 52, size 1
+    _initialized: Bool  // implicit; offset 53, size 1
   pub struct inside.Params  // Copy; size 4, align 4
     d: F32  // offset 0
   pub struct inside.Rendered  // Affine; size depends on the pointer width

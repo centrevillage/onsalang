@@ -183,7 +183,9 @@ impl NodeBuilder {
                 match (delay, d_e) {
                     (Delay::Prev, _) => PlanKind::Prev { arg, init, ty },
                     (Delay::Fixed, _) => PlanKind::Delay { arg, n: len, init, ty },
-                    (Delay::Variable, Some(d)) => PlanKind::Vdelay { arg, d, max: len, init, ty },
+                    (Delay::Variable, Some(d)) => {
+                        PlanKind::Vdelay { arg, d, split: VdelaySplit::Read, max: len, init, ty }
+                    }
                     (Delay::Variable, None) => onsa_diag::internal::bug(Some(span), "a `vdelay~` without its `d`"),
                 }
             }

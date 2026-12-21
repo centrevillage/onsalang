@@ -269,7 +269,7 @@ pub(super) fn entry(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: No
         w.ran(lw, out, false)?;
     }
     // The `d` of a `vdelay~` a run reads, read while it stops (§11.10), once.
-    if let PlanKind::Vdelay { d, .. } = w.n.kind
+    if let PlanKind::Vdelay { d, split: VdelaySplit::Read, .. } = w.n.kind
         && runs
     {
         let v = lower_expr(lw, cx, d)?;

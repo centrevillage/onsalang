@@ -11,15 +11,15 @@
 
 /* ---- types ---- */
 typedef struct onsa__arr_f32_96001 { float a[96001]; } onsa__arr_f32_96001;
-struct echo_echo { float _sample_rate; float feedback; float d; onsa__arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; bool _poisoned; bool _initialized; };
+struct echo_echo { float _sample_rate; float feedback; onsa__arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; uint32_t y__vdelay_0__k; float y__vdelay_0__f; bool _poisoned; bool _initialized; };
 typedef struct echo_echo echo__echo__State;
 typedef echo_echo_params echo__echo__Params;
 ONSA__DEFINE_SPAN(f32, float)
 ONSA__DEFINE_SPAN_ADD_F32(f32)
 ONSA__STATIC_ASSERT(sizeof(echo__echo__State) == ECHO_ECHO_SIZE, "ECHO_ECHO fast region size (spec §12.4)");
 ONSA__STATIC_ASSERT(ONSA__ALIGNOF(echo__echo__State) == ECHO_ECHO_ALIGN, "ECHO_ECHO alignment (spec §12.4)");
-ONSA__STATIC_ASSERT(offsetof(echo__echo__State, _poisoned) == 384020, "ECHO_ECHO layout prefix (spec §12.4)");
-ONSA__STATIC_ASSERT(offsetof(echo__echo__State, _initialized) == 384021, "ECHO_ECHO layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(echo__echo__State, _poisoned) == 384024, "ECHO_ECHO layout prefix (spec §12.4)");
+ONSA__STATIC_ASSERT(offsetof(echo__echo__State, _initialized) == 384025, "ECHO_ECHO layout prefix (spec §12.4)");
 
 /* ---- functions ---- */
 ONSA__INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p);
@@ -32,11 +32,7 @@ ONSA__INLINE void echo__echo____params_default(echo__echo__Params* out);
 ONSA__INLINE void echo__echo____ctl(echo__echo__State* s, const echo__echo__Params* p) {
   s->feedback = p->feedback;
   float d = (float)(p->time * s->_sample_rate);
-  s->d = d;
-}
-
-ONSA__INLINE float echo__echo____tick(echo__echo__State* s, float x) {
-  float y__vdelay_0__d = s->d;
+  float y__vdelay_0__d = d;
   float y__vdelay_0__dc;
   if (y__vdelay_0__d >= 0x1p+0f) {
     if (y__vdelay_0__d <= 0x1.77p+16f) {
@@ -49,10 +45,15 @@ ONSA__INLINE float echo__echo____tick(echo__echo__State* s, float x) {
   }
   uint32_t y__vdelay_0__k = onsa__trunc_u32_f32(y__vdelay_0__dc, "echo.onsa", 39);
   float y__vdelay_0__f = (float)(y__vdelay_0__dc - ((float)y__vdelay_0__k));
-  uint32_t y__vdelay_0__wlk = onsa__wsub_u32(onsa__wadd_u32(s->y__vdelay_0__w, UINT32_C(96001)), y__vdelay_0__k);
+  s->y__vdelay_0__k = y__vdelay_0__k;
+  s->y__vdelay_0__f = y__vdelay_0__f;
+}
+
+ONSA__INLINE float echo__echo____tick(echo__echo__State* s, float x) {
+  uint32_t y__vdelay_0__wlk = onsa__wsub_u32(onsa__wadd_u32(s->y__vdelay_0__w, UINT32_C(96001)), s->y__vdelay_0__k);
   float y__vdelay_0__a = s->y__vdelay_0__buf.a[onsa__rem_u32(y__vdelay_0__wlk, UINT32_C(96001), "echo.onsa", 39)];
   float y__vdelay_0__b = s->y__vdelay_0__buf.a[onsa__rem_u32(onsa__wsub_u32(y__vdelay_0__wlk, UINT32_C(1)), UINT32_C(96001), "echo.onsa", 39)];
-  float y__vdelay_0 = (float)((float)((float)(0x1p+0f - y__vdelay_0__f) * y__vdelay_0__a) + (float)(y__vdelay_0__f * y__vdelay_0__b));
+  float y__vdelay_0 = (float)((float)((float)(0x1p+0f - s->y__vdelay_0__f) * y__vdelay_0__a) + (float)(s->y__vdelay_0__f * y__vdelay_0__b));
   float y = (float)(x + (float)(s->feedback * y__vdelay_0));
   float g__out = y;
   s->y__vdelay_0__buf.a[s->y__vdelay_0__w] = y;

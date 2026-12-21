@@ -604,14 +604,9 @@ impl Builder<'_> {
                 let node = info.node(id);
                 if part != Part::Own {
                     if node.field == Some(i as u32) {
-                        let (delay, ty, n) = match node.kind {
-                            PlanKind::Delay { ty, n, .. } => (Delay::Fixed, ty, n),
-                            PlanKind::Vdelay { ty, max, .. } => (Delay::Variable, ty, max),
-                            _ => unreachable!("node without an own field"),
-                        };
                         out.push(FieldIface {
                             name: node.field_name().into(),
-                            ty: format!("{}[{}, {n}]", delay.name(), self.ty(ty, &[])),
+                            ty: node.delay_state_name(|ty| self.ty(ty, &[])),
                             ..Default::default()
                         });
                     }

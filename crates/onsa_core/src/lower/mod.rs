@@ -231,7 +231,8 @@ pub(crate) struct Lowerer<'a> {
     messages: HashMap<String, MsgId>,
     /// Completed clock entries and projections of lets and arm bindings,
     /// shared by every phase and retained across S-67 retries.
-    /// Index zero is the expression, i > 0 the path past its first i arms.
+    /// Index zero is the expression, i > 0 the path past the first i arms
+    /// of a match, or 1 the constant (k, f) of a variable delay.
     clock_consts: HashMap<(DefId, ExprId, usize), ConstId>,
     clock_locals: HashMap<(DefId, u32), Expr>,
     /// Initializer function ids, including an unfinished attempt.
