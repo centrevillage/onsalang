@@ -170,7 +170,7 @@ impl Stats {
     }
 
     pub fn db(&self) -> Option<f64> {
-        // SPEC-GAP(S-1445): omit the ratio when either sum is zero or past F64.
+        // S-1445: omit the ratio when either sum is zero or past F64.
         let db = 10. * (self.signal.log10() - self.error.log10());
         (self.signal > 0. && self.error > 0. && db.is_finite()).then_some(db)
     }
@@ -286,7 +286,7 @@ impl Compare<'_, '_> {
 
     fn elements(&mut self, t: CTy, a: &ArrayData, n: u32, events: bool) -> Result<(), String> {
         self.other(a.len(), n).map_err(|d| format!(".len{d}"))?;
-        // SPEC-GAP(S-1445): compare only the aligned prefix of event buffers (pairs, §11.6).
+        // S-1445: compare only the aligned prefix of event buffers (pairs, §11.6).
         for i in 0..n {
             if i >= a.len() {
                 read(self.m, t, self.b);

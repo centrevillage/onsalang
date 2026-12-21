@@ -519,7 +519,7 @@ fn failure_of(
     backend: Option<Difference>,
 ) -> TestFailure {
     let mut calls = source_calls(module, test, &p.calls);
-    // SPEC-GAP(S-1445): the call of render itself is the primary location.
+    // S-1445: the call of render itself is the primary location.
     let span = if backend.is_some() { calls.remove(0) } else { p.span };
     TestFailure {
         message: p.message,
