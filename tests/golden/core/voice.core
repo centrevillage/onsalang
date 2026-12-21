@@ -4,15 +4,15 @@ type voice.resonator.Rendered = struct { out: Buf[F32] }
 type voice.saw.State = struct { _sample_rate: F32, phase.prev_0: F32, phase._hoist_0: F32, _poisoned: Bool, _initialized: Bool }
 type voice.saw.Params = struct { f0: F32 }
 type voice.saw.Rendered = struct { out: Buf[F32] }
-type voice.voice.State = struct { src: voice.saw.State, f1: voice.resonator.__at_xxi.State, f2: voice.resonator.__at_xxi.State, _out.smooth_0: std.dsp.smooth.__at_bi.State, _poisoned: Bool, _initialized: Bool }
+type voice.voice.State = struct { src: voice.saw.State, f1: voice.resonator.__at_xxi.State, f2: voice.resonator.__at_xxi.State, _out.smooth_0: std.dsp.smooth.__at_pi.State, _poisoned: Bool, _initialized: Bool }
 type voice.voice.Params = struct { f0: F32, vowel_f1: F32, vowel_f2: F32, gain: F32 }
 type voice.voice.Rendered = struct { out: Buf[F32] }
 type voice.resonator.__at_xxi.State = struct { _sample_rate: F32, b1: F32, b2: F32, y1: F32, y2: F32, b1._hoist_0: F32, y._hoist_0: F32, _poisoned: Bool, _initialized: Bool }
 type voice.resonator.__at_xxi.Config = struct { bw: F32 }
 type voice.resonator.__at_xxi.Params = struct { fc: F32 }
-type std.dsp.smooth.__at_bi.State = struct { t: F32, y.prev_0: F32, k._hoist_0: Bool, y._hoist_0: F32, y._hoist_1: F32, _poisoned: Bool, _initialized: Bool }
-type std.dsp.smooth.__at_bi.Config = struct { time: F32 }
-type std.dsp.smooth.__at_bi.Params = struct { x: F32 }
+type std.dsp.smooth.__at_pi.State = struct { t: F32, y.prev_0: F32, k._hoist_0: Bool, y._hoist_0: F32, y._hoist_1: F32, _poisoned: Bool, _initialized: Bool }
+type std.dsp.smooth.__at_pi.Config = struct { time: F32 }
+type std.dsp.smooth.__at_pi.Params = struct { x: F32 }
 type std.dsp.smooth.Rendered = struct { out: Buf[F32] }
 type voice.echo.State = struct { _sample_rate: F32, feedback: F32, line.buf: [F32; 96001], line.w: U32, line.k: U32, line.f: F32, _poisoned: Bool, _initialized: Bool }
 type voice.echo.Params = struct { time: F32, feedback: F32 }
@@ -180,7 +180,7 @@ rt fn voice.resonator.__at_xxi.__reset(inout s: voice.resonator.__at_xxi.State) 
   s.4 = 0.0:F32
   s.7 = false
 }
-rt fn std.dsp.smooth.__at_bi.__ctl(inout s: std.dsp.smooth.__at_bi.State, p: std.dsp.smooth.__at_bi.Params) -> () {
+rt fn std.dsp.smooth.__at_pi.__ctl(inout s: std.dsp.smooth.__at_pi.State, p: std.dsp.smooth.__at_pi.Params) -> () {
   let __t: F32 = if s.2 {
     s.0
   } else {
@@ -190,14 +190,14 @@ rt fn std.dsp.smooth.__at_bi.__ctl(inout s: std.dsp.smooth.__at_bi.State, p: std
   s.3 = (1.0:F32 - k)
   s.4 = (k * p.0)
 }
-rt fn std.dsp.smooth.__at_bi.__tick(inout s: std.dsp.smooth.__at_bi.State) -> F32 {
+rt fn std.dsp.smooth.__at_pi.__tick(inout s: std.dsp.smooth.__at_pi.State) -> F32 {
   let y.prev_0: F32 = s.1
   let y: F32 = ((s.3 * y.prev_0) + s.4)
   let __out: F32 = y
   s.1 = y
   __out
 }
-fn std.dsp.smooth.__at_bi.__init(cfg: std.dsp.smooth.__at_bi.Config, sr: F32) -> std.dsp.smooth.__at_bi.State sret s {
+fn std.dsp.smooth.__at_pi.__init(cfg: std.dsp.smooth.__at_pi.Config, sr: F32) -> std.dsp.smooth.__at_pi.State sret s {
   let t: F32 = (cfg.0 * sr)
   s.0 = t
   s.2 = (t > 0.0:F32)
@@ -206,7 +206,7 @@ fn std.dsp.smooth.__at_bi.__init(cfg: std.dsp.smooth.__at_bi.Config, sr: F32) ->
   s.6 = true
   move s
 }
-rt fn std.dsp.smooth.__at_bi.__reset(inout s: std.dsp.smooth.__at_bi.State) -> () {
+rt fn std.dsp.smooth.__at_pi.__reset(inout s: std.dsp.smooth.__at_pi.State) -> () {
   s.1 = 0.0:F32
   s.5 = false
 }
@@ -217,8 +217,8 @@ rt fn voice.voice.__ctl(inout s: voice.voice.State, p: voice.voice.Params) -> ()
   voice.resonator.__at_xxi.__ctl(inout s.1, __t@10)
   let __t@11: voice.resonator.__at_xxi.Params = voice.resonator.__at_xxi.Params { fc: p.2 }
   voice.resonator.__at_xxi.__ctl(inout s.2, __t@11)
-  let __t@12: std.dsp.smooth.__at_bi.Params = std.dsp.smooth.__at_bi.Params { x: p.3 }
-  std.dsp.smooth.__at_bi.__ctl(inout s.3, __t@12)
+  let __t@12: std.dsp.smooth.__at_pi.Params = std.dsp.smooth.__at_pi.Params { x: p.3 }
+  std.dsp.smooth.__at_pi.__ctl(inout s.3, __t@12)
 }
 rt fn voice.voice.__tick(inout s: voice.voice.State) -> F32 {
   let src@8: F32 = voice.saw.__tick(inout s.0)
@@ -227,7 +227,7 @@ rt fn voice.voice.__tick(inout s: voice.voice.State) -> F32 {
   let f1@5: F32 = f1@9
   let f2@10: F32 = voice.resonator.__at_xxi.__tick(inout s.2, src@4)
   let f2@6: F32 = f2@10
-  let _out.smooth_0: F32 = std.dsp.smooth.__at_bi.__tick(inout s.3)
+  let _out.smooth_0: F32 = std.dsp.smooth.__at_pi.__tick(inout s.3)
   let __out: F32 = ((f1@5 + f2@6) * _out.smooth_0)
   __out
 }
@@ -237,8 +237,8 @@ fn voice.voice.init(sample_rate: F32) -> voice.voice.State sret s {
   s.1 = voice.resonator.__at_xxi.__init(__t@9, sample_rate)
   let __t@10: voice.resonator.__at_xxi.Config = voice.resonator.__at_xxi.Config { bw: 120.0:F32 }
   s.2 = voice.resonator.__at_xxi.__init(__t@10, sample_rate)
-  let __t@11: std.dsp.smooth.__at_bi.Config = std.dsp.smooth.__at_bi.Config { time: 0.01:F32 }
-  s.3 = std.dsp.smooth.__at_bi.__init(__t@11, sample_rate)
+  let __t@11: std.dsp.smooth.__at_pi.Config = std.dsp.smooth.__at_pi.Config { time: 0.01:F32 }
+  s.3 = std.dsp.smooth.__at_pi.__init(__t@11, sample_rate)
   s.4 = false
   s.5 = true
   move s
@@ -247,7 +247,7 @@ rt fn voice.voice.reset(inout s: voice.voice.State) -> () {
   voice.saw.reset(inout s.0)
   voice.resonator.__at_xxi.__reset(inout s.1)
   voice.resonator.__at_xxi.__reset(inout s.2)
-  std.dsp.smooth.__at_bi.__reset(inout s.3)
+  std.dsp.smooth.__at_pi.__reset(inout s.3)
   s.4 = false
 }
 rt fn voice.voice.process(inout s: voice.voice.State, params: voice.voice.Params, inout output: Span[F32]) -> () {

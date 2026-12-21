@@ -129,7 +129,7 @@ int ern_register_process(ern_register* s, const float* input, float* output, uin
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
-    s->_poisoned = true;
+    s->_poisoned = 1;
     ONSA__FENCE(s);
     return 1;
   }

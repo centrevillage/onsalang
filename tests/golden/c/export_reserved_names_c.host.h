@@ -31,7 +31,7 @@ typedef struct ern_register ern_register;   /* the state (fast region); opaque *
  * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  ern_register_init(ern_register* s, void* bulk, float sample_rate);
-void ern_register_reset(ern_register* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
+void ern_register_reset(ern_register* s);   /* back to the state after _init; no effect on an uninitialized instance */
 /* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.
  * Host duties (unchecked): non-NULL `s` and `params` (if present), at least `frames` elements per sample buffer.
  * No overlap except between read-only arguments or an in-place input/output pair

@@ -155,10 +155,12 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                 writeln!(b, "    onsa_host_step({k}u);\n    int st = {call};\n    onsa_driver_write(&st, sizeof st);");
         }
         (Op::Process { params, frames, inputs, outputs, events, events_out, .. }, Callee::Flow(api)) => {
-            if let Some(ty) = capi::params_type(api) {
+            if params.is_some()
+                && let Some(ty) = capi::params_type(api)
+            {
                 let _ = writeln!(b, "    {ty} p; memset(&p, 0, sizeof p);");
             }
-            for x in params {
+            for x in params.iter().flatten() {
                 let f = &x.field.c_name;
                 let _ = writeln!(b, "    onsa_driver_need(&p.{f}, sizeof p.{f});");
             }
@@ -244,7 +246,8 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                     None => Some(format!("onsa_host_no_signal_{}", a.c_name)),
                 }
             };
-            let call = capi::process(api, "s", "&p", event_args, &io, &format!("{frames}u"));
+            let p = if params.is_some() { "&p" } else { "NULL" };
+            let call = capi::process(api, "s", p, event_args, &io, &format!("{frames}u"));
             let _ =
                 writeln!(b, "    onsa_host_step({k}u);\n    int st = {call};\n    onsa_driver_write(&st, sizeof st);");
             if let Some(o) = events_out {

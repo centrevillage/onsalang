@@ -273,7 +273,7 @@ mod tests {
                     let f = &fl.fns;
                     assert!(f.process.is_none() && f.process_inplace.is_none() && f.render.is_none());
                     assert!(f.params_default.is_none() && f.c_output.is_none());
-                    if fl.name.ends_with("tap.__at_bi") || fl.name.ends_with("tap.__at_ib") {
+                    if fl.name.ends_with("tap.__at_pi") || fl.name.ends_with("tap.__at_ip") {
                         let reset = out.module.fn_(f.reset_kept.unwrap());
                         assert_eq!(reset.name, format!("{}.__reset_kept", fl.name));
                     }
@@ -281,7 +281,7 @@ mod tests {
                 })
                 .collect();
             assert!(!names.is_empty());
-            for name in ["mid.__at_bi", "mid.__at_ib", "tap.__at_bi", "tap.__at_ib", "p3.__at_b"] {
+            for name in ["mid.__at_pi", "mid.__at_ip", "tap.__at_pi", "tap.__at_ip", "p3.__at_p"] {
                 assert!(names.iter().any(|s| s.ends_with(name)), "{names:?}");
             }
             assert!(!out.unit.source.contains("mid____tick("));

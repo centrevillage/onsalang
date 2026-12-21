@@ -161,8 +161,10 @@ pub struct Names<'m> {
     pub fn_names: HashMap<FnId, String>,
     pub const_names: HashMap<ConstId, String>,
     pub guarded_names: HashMap<FnId, String>,
-    /// The state type of each guarded twin entered from a public process wrapper.
-    pub guarded_processes: HashMap<FnId, TypeId>,
+    /// The flow of each guarded twin entered from a public process wrapper.
+    pub guarded_processes: HashMap<FnId, &'m onsa_core::FlowFns>,
+    /// The poison byte also records whether the param stage is due (§14.2).
+    pub param_marks: HashMap<TypeId, usize>,
     pub header_types: HashMap<TypeId, String>,
     /// Members by field index or variant tag.
     pub members: Vec<Vec<String>>,
@@ -236,12 +238,16 @@ impl<'m> Names<'m> {
         // The twins called inside the FP environment (§15.5, R-167), in the same scope.
         let mut guarded_names = HashMap::new();
         let mut guarded_processes = HashMap::new();
+        let mut param_marks = HashMap::new();
         {
             let mut called: HashSet<_> = plan.fns.iter().map(|e| e.fn_).collect();
             for e in &plan.flows {
                 let f = &m.flows[e.flow].fns;
                 called.extend([f.init, f.reset]);
-                guarded_processes.extend(f.c_process().map(|p| (p, f.state)));
+                guarded_processes.extend(f.c_process().map(|p| (p, f)));
+                if f.params.is_some() {
+                    param_marks.insert(f.state, e.marks.poisoned);
+                }
             }
             called.extend(guarded_processes.keys());
             // The test unit enters every root directly, without an export.
@@ -275,6 +281,7 @@ impl<'m> Names<'m> {
             const_names,
             guarded_names,
             guarded_processes,
+            param_marks,
             header_types,
             members,
             chosen,

@@ -32,10 +32,11 @@ typedef struct pve_gain_params { float level; uint8_t taps; } pve_gain_params;
  * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  pve_gain_init(pve_gain* s, void* bulk, float sample_rate);
-void pve_gain_reset(pve_gain* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
+void pve_gain_reset(pve_gain* s);   /* back to the state after _init, keeping the params given (the defaults after a failure); no effect on an uninitialized instance */
 void pve_gain_params_default(pve_gain_params* p);
 /* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.
- * Host duties (unchecked): non-NULL `s` and `params` (if present), at least `frames` elements per sample buffer.
+ * Host duties (unchecked): non-NULL `s`, supply `params` on changes, at least `frames` elements per sample buffer.
+ * `params` may be NULL: the values given before; the defaults when none were given since _init, or since the _reset after a failure.
  * No overlap except between read-only arguments or an in-place input/output pair
  * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */
 int  pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* input, float* output, uint32_t frames);
@@ -70,10 +71,11 @@ typedef struct pve_wide_params { double level; } pve_wide_params;
  * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  pve_wide_init(pve_wide* s, void* bulk, float sample_rate);
-void pve_wide_reset(pve_wide* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
+void pve_wide_reset(pve_wide* s);   /* back to the state after _init, keeping the params given (the defaults after a failure); no effect on an uninitialized instance */
 void pve_wide_params_default(pve_wide_params* p);
 /* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.
- * Host duties (unchecked): non-NULL `s` and `params` (if present), at least `frames` elements per sample buffer.
+ * Host duties (unchecked): non-NULL `s`, supply `params` on changes, at least `frames` elements per sample buffer.
+ * `params` may be NULL: the values given before; the defaults when none were given since _init, or since the _reset after a failure.
  * No overlap except between read-only arguments or an in-place input/output pair
  * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */
 int  pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* input, double* output, uint32_t frames);

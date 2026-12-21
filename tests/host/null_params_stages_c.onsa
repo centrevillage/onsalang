@@ -1,0 +1,102 @@
+// onsa.toml
+// [package]
+// name = "null_params_stages_c"
+// edition = "2026"
+// [export]
+// prefix = "nq_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+// [test]
+// spec = ["§14.2", "§11.3", "§11.4", "§11.5", "§11.6", "§11.11"]
+//
+// # §11.6, §11.11, §14.2: the event stage of a call reads the params of that call, so for a NULL the values before (after _init the defaults: the field k + 1.0 is made from the default on the first NULL, although only the event stage reads it).
+// # By hand: r = m * (k + 1.0), x * r, r stays to the next event (and over the calls): k = 2, m = 2: r = 6; k = 4, m = 1: r = 5; m = 3: 15; after _reset r is 0 and k is 4: m = 1 gives 5.
+// [[test.host]]
+// name = "event stage reads the params of its call"
+// target = "host"
+// flow = "null_params_stages_c.evi"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 2, events = [[0, "m", 2]], input = [1.0, 1.0], status = 0, output = [6.0, 6.0] },
+//   { call = "process", null = ["params"], frames = 2, input = [1.0, 1.0], status = 0, output = [6.0, 6.0] }, { call = "process", params = { k = 4.0 }, frames = 2, events = [[1, "m", 1]], input = [1.0, 1.0], status = 0, output = [6.0, 5.0] },
+//   { call = "process", null = ["params"], frames = 2, events = [[0, "m", 3]], input = [1.0, 2.0], status = 0, output = [15.0, 30.0] }, { call = "reset" },
+//   { call = "process", null = ["params"], frames = 1, events = [[0, "m", 1]], input = [2.0], status = 0, output = [10.0] },
+// ]
+//
+// # §11.11, §14.2: the events an event stage makes from the params of the call; after _init p is 3. By hand: m * (p + 1): p = 3: 1 -> 4, 2 -> 8; p = 9: 1 -> 10; then NULL: 2 -> 20, 3 -> 30.
+// [[test.host]]
+// name = "events out"
+// target = "host"
+// flow = "null_params_stages_c.evo"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 3, events = [[0, "m", 1], [2, "m", 2]], status = 0, events_out = [[0, 4], [2, 8]] },
+//   { call = "process", params = { p = 9 }, frames = 3, events = [[1, "m", 1]], status = 0, events_out = [[1, 10]] }, { call = "process", null = ["params"], frames = 3, events = [[0, "m", 2], [2, "m", 3]], status = 0, events_out = [[0, 20], [2, 30]] },
+//   { call = "process", null = ["params"], frames = 3, status = 0, events_out = [] }, { call = "process", null = ["params"], frames = 0, status = 0, events_out = [] },
+// ]
+//
+// # §11.4: k and f of vdelay~ come from d in the param stage and are not reset by _reset. By hand: d = 1: x[n-1]; d = 1.5: (x[n-1] + x[n-2]) / 2: 14, 16 after 2..12: 11, 13; NULL 18, 20: 15, 17; after _reset the history is 0, d stays 1.5: x = 2, 4, 6: 0, 1, 3.
+// [[test.host]]
+// name = "vdelay d"
+// target = "host"
+// flow = "null_params_stages_c.vd"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 4, input = [2.0, 4.0, 6.0, 8.0], status = 0, output = [0.0, 2.0, 4.0, 6.0] },
+//   { call = "process", null = ["params"], frames = 2, input = [10.0, 12.0], status = 0, output = [8.0, 10.0] }, { call = "process", params = { d = 1.5 }, frames = 2, input = [14.0, 16.0], status = 0, output = [11.0, 13.0] },
+//   { call = "process", null = ["params"], frames = 2, input = [18.0, 20.0], status = 0, output = [15.0, 17.0] }, { call = "reset" },
+//   { call = "process", null = ["params"], frames = 3, input = [2.0, 4.0, 6.0], status = 0, output = [0.0, 1.0, 3.0] }, { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", null = ["params"], frames = 2, input = [2.0, 4.0], status = 0, output = [0.0, 2.0] },
+// ]
+//
+// # §11.5: the field k + i of each replica is made in the param stage. By hand: replica i gives prev~(x * (k + i)): k = 2, x = 1, 2, 3: 0, 2, 4 and 0, 3, 6; k = 4, x = 1, 2: 6, 4 and 9, 5 (the last of the call before); NULL x = 1, 1: 8, 4 and 10, 5; after _reset: 0, 4 and 0, 5.
+// [[test.host]]
+// name = "par~ replicas"
+// target = "host"
+// flow = "null_params_stages_c.bank"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 3, input = [1.0, 2.0, 3.0], status = 0, output = [[0.0, 2.0, 4.0], [0.0, 3.0, 6.0]] },
+//   { call = "process", params = { k = 4.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [[6.0, 4.0], [9.0, 5.0]] }, { call = "process", null = ["params"], frames = 2, input = [1.0, 1.0], status = 0, output = [[8.0, 4.0], [10.0, 5.0]] },
+//   { call = "reset" }, { call = "process", null = ["params"], frames = 2, input = [1.0, 1.0], status = 0, output = [[0.0, 4.0], [0.0, 5.0]] },
+// ]
+//
+// # §11.3: the arm is chosen, and k * 2.0 of the arm is made, in the param stage. By hand: arm 0: x; arm 1: x * (k * 2.0); other: x + k. Defaults (1, 2.0) at x = 1, 2: 4, 8; mode 2, k 3: 4, 5; mode 1, k 3: 6, 12; NULL at 1, 1: 6, 6; mode 0: 1, 2; NULL at 5, 6: 5, 6.
+// [[test.host]]
+// name = "match arm"
+// target = "host"
+// flow = "null_params_stages_c.sel"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 2, input = [1.0, 2.0], status = 0, output = [4.0, 8.0] },
+//   { call = "process", params = { mode = 2, k = 3.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [4.0, 5.0] }, { call = "process", null = ["params"], frames = 2, input = [1.0, 2.0], status = 0, output = [4.0, 5.0] },
+//   { call = "process", params = { mode = 1, k = 3.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [6.0, 12.0] }, { call = "process", null = ["params"], frames = 2, input = [1.0, 1.0], status = 0, output = [6.0, 6.0] },
+//   { call = "process", params = { mode = 0, k = 3.0 }, frames = 2, input = [1.0, 2.0], status = 0, output = [1.0, 2.0] }, { call = "process", null = ["params"], frames = 2, input = [5.0, 6.0], status = 0, output = [5.0, 6.0] },
+// ]
+
+@export
+pub flow evi(@param(min: 0.0, max: 100.0, default: 2.0) k: F32 at param, m: U32 at event, x: F32 at sample) -> F32 at sample {
+  let r = F32.from(m) * (k + 1.0)
+  x * (r at sample)
+}
+
+@export
+pub flow evo(@param(min: 0, max: 100, default: 3) p: U32 at param, m: U32 at event) -> U32 at event { Some(m * (p + 1)) }
+
+@export
+pub flow vd(x: F32 at sample, @param(min: 0.0, max: 3.0, default: 1.0) d: F32 at param) -> F32 at sample { vdelay~(x, d, 3) }
+
+@export
+pub flow bank(x: F32 at sample, @param(min: 0.0, max: 8.0, default: 2.0) k: F32 at param) -> [F32; 2] at sample {
+  par~ i in 0 ..< 2 { prev~(x * (k + F32.from(i))) }
+}
+
+@export
+pub flow sel(
+  x: F32 at sample,
+  @param(min: 0, max: 2, default: 1)
+  mode: U32 at param,
+  @param(min: 0.0, max: 8.0, default: 2.0)
+  k: F32 at param,
+) -> F32 at sample {
+  match mode { 0 => x, 1 => x * (k * 2.0), _ => x + k }
+}

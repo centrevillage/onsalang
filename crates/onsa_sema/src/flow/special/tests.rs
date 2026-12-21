@@ -170,7 +170,7 @@ pub flow top(x: F32 at sample, p: F32 at param) -> [F32; 2] at sample {
     );
     let id = calls(a.plan(decl(&a, "top")).unwrap())[0];
     assert_eq!(groups(&a), 1);
-    assert_eq!(a.plan_name(id, "main.resonator"), "main.resonator.__at_xbi");
+    assert_eq!(a.plan_name(id, "main.resonator"), "main.resonator.__at_xpi");
     assert_eq!(a.state_name(id, "resonator"), "resonator.State[f: param, bw: init]");
     let d = FlowId::decl(id.flow);
     assert_eq!(a.plan_name(d, "resonator"), "resonator");
@@ -534,7 +534,7 @@ pub flow top(p: F32 at param) -> F32 at sample {
     );
     let f = a.plan(decl(&a, "top")).unwrap();
     let ids = calls(f);
-    assert_eq!(a.plan_name(ids[0], "g"), "g.__at_xb");
+    assert_eq!(a.plan_name(ids[0], "g"), "g.__at_xp");
     assert_eq!(ids[1], decl(&a, "pair"));
     assert_eq!(f.nodes[0].args[0].at, Clock::SAMPLE);
     assert_eq!(f.nodes[0].args[1].at, Clock::Param);

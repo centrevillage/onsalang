@@ -338,7 +338,7 @@
 "init" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）: call の値" }
 "input" = { count = 2, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
 "output" = { count = 3, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
-"params" = { count = 2, note = "[[test.host]] の欄の名前（K-14、W1-11）" }
+"params" = { count = 3, note = "[[test.host]] の欄の名前（K-14、W1-11、M5-10）" }
 "process" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）: call の値" }
 "reset" = { count = 1, note = "[[test.host]] の欄の名前（K-14、W1-11）: call の値" }
 "sample_rate" = { count = 2, note = "[[test.host]] の欄の名前（K-14、W1-11）" }

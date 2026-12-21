@@ -9,12 +9,12 @@
 #include "pve_param_value_exprs_c_pkg.h"
 
 /* ---- types ---- */
-struct pve_gain { float level; bool _out___hoist_0; bool _poisoned; bool _initialized; };
+struct pve_gain { float level; bool _out___hoist_0; uint8_t _poisoned; bool _initialized; };
 typedef struct pve_gain main__gain__State;
 typedef pve_gain_params main__gain__Params;
 ONSA__DEFINE_SPAN(f32, float)
 ONSA__DEFINE_SPAN_ADD_F32(f32)
-struct pve_wide { double level; bool _poisoned; bool _initialized; };
+struct pve_wide { double level; uint8_t _poisoned; bool _initialized; };
 typedef struct pve_wide main__wide__State;
 typedef pve_wide_params main__wide__Params;
 ONSA__DEFINE_SPAN(f64, double)
@@ -75,7 +75,9 @@ ONSA__INLINE void main__gain__process(main__gain__State* s, const main__gain__Pa
   if (output.len != len) {
     onsa__panic("span lengths differ", "main.onsa", 17);
   }
-  main__gain____ctl(&(*s), &(*params));
+  if (params != NULL) {
+    main__gain____ctl(&(*s), &(*params));
+  }
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
     float v = main__gain____tick(&(*s), x);
@@ -114,7 +116,9 @@ ONSA__INLINE void main__wide__process(main__wide__State* s, const main__wide__Pa
   if (output.len != len) {
     onsa__panic("span lengths differ", "main.onsa", 28);
   }
-  main__wide____ctl(&(*s), &(*params));
+  if (params != NULL) {
+    main__wide____ctl(&(*s), &(*params));
+  }
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     double x = input.ptr[i];
     double v = main__wide____tick(&(*s), x);
@@ -141,6 +145,7 @@ int pve_gain_init(pve_gain* s, void* bulk, float sample_rate) {
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__gain__init__guarded(s, sample_rate);
+  s->_poisoned = 2;
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -151,7 +156,9 @@ void pve_gain_reset(pve_gain* s) {
   if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
+  uint8_t onsa__was = s->_poisoned;
   main__gain__reset__guarded(s);
+  s->_poisoned = onsa__was != 0 ? 2 : 0;
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
 }
@@ -160,13 +167,21 @@ void pve_gain_params_default(pve_gain_params* p) { main__gain____params_default(
 
 int pve_gain_process(pve_gain* s, const pve_gain_params* params, const float* input, float* output, uint32_t frames) {
   ONSA__FENCE(s);
+  pve_gain_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
+    if (s->_initialized && s->_poisoned == 2) {
+      if (params == NULL) {
+        main__gain____params_default(&onsa__defaults); params = &onsa__defaults;
+      }
+      s->_poisoned = 0; goto onsa__ready;
+    }
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
     ONSA__FENCE(s);
     return 1;
   }
+onsa__ready:;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__gain__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
@@ -197,6 +212,7 @@ int pve_wide_init(pve_wide* s, void* bulk, float sample_rate) {
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__wide__init__guarded(s, sample_rate);
+  s->_poisoned = 2;
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -207,7 +223,9 @@ void pve_wide_reset(pve_wide* s) {
   if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
+  uint8_t onsa__was = s->_poisoned;
   main__wide__reset__guarded(s);
+  s->_poisoned = onsa__was != 0 ? 2 : 0;
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
 }
@@ -216,13 +234,21 @@ void pve_wide_params_default(pve_wide_params* p) { main__wide____params_default(
 
 int pve_wide_process(pve_wide* s, const pve_wide_params* params, const double* input, double* output, uint32_t frames) {
   ONSA__FENCE(s);
+  pve_wide_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
+    if (s->_initialized && s->_poisoned == 2) {
+      if (params == NULL) {
+        main__wide____params_default(&onsa__defaults); params = &onsa__defaults;
+      }
+      s->_poisoned = 0; goto onsa__ready;
+    }
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(double));
     }
     ONSA__FENCE(s);
     return 1;
   }
+onsa__ready:;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   main__wide__process__guarded(s, params, onsa__span_f64_of((double*)(frames != 0 ? input : NULL), frames), onsa__span_f64_of((frames != 0 ? output : NULL), frames));

@@ -180,7 +180,7 @@ impl Analysis {
             .map(|p| match p {
                 None => 'x',
                 Some(ParamStage::Init) => 'i',
-                Some(ParamStage::Param) => 'b',
+                Some(ParamStage::Param) => 'p',
             })
             .collect();
         format!("{base}.__at_{code}")

@@ -103,8 +103,8 @@ pub enum Op {
         status: i32,
     },
     Process {
-        /// In [`FlowApi::params_fields`] order.
-        params: Vec<Val>,
+        /// In [`FlowApi::params_fields`] order, or None for NULL.
+        params: Option<Vec<Val>>,
         frames: u32,
         events: Option<Vec<EventIn>>,
         events_out: Option<EventList>,
@@ -401,12 +401,19 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
             Op::Init { config, null_bulk: st.is_null(NullArg::Bulk), sample_rate, status: status(st)? }
         }
         Call::Process => {
-            let params = table_values(
-                st.params.as_ref().ok_or("no `params`")?,
-                "params",
-                &t.params,
-                api.params_fields.as_deref().unwrap_or_default(),
-            )?;
+            let params = if st.is_null(NullArg::Params) {
+                if api.params_fields.is_none() {
+                    return Err("`null = [\"params\"]`, but the flow has no `param` input".into());
+                }
+                None
+            } else {
+                Some(table_values(
+                    st.params.as_ref().ok_or("no `params`")?,
+                    "params",
+                    &t.params,
+                    api.params_fields.as_deref().unwrap_or_default(),
+                )?)
+            };
             let frames = st.frames.ok_or("no `frames`")?;
             let (in_place, out_place) = placement(st, t)?;
             let inputs = if st.is_null(NullArg::Input) {
@@ -834,7 +841,7 @@ pub fn input_bytes(p: &SeqPlan, steps: usize) -> Vec<u8> {
                 b.extend(sample_rate.to_le_bytes());
             }
             Op::Process { params, frames, inputs, outputs, events, .. } => {
-                for v in params {
+                for v in params.iter().flatten() {
                     v.scalar.bytes(&v.value, &mut b);
                 }
                 for e in events.iter().flatten() {

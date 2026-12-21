@@ -10,7 +10,7 @@
 
 /* ---- types ---- */
 typedef struct onsa__arr_f32_96001 { float a[96001]; } onsa__arr_f32_96001;
-struct echo_echo { float _sample_rate; float feedback; onsa__arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; uint32_t y__vdelay_0__k; float y__vdelay_0__f; bool _poisoned; bool _initialized; };
+struct echo_echo { float _sample_rate; float feedback; onsa__arr_f32_96001 y__vdelay_0__buf; uint32_t y__vdelay_0__w; uint32_t y__vdelay_0__k; float y__vdelay_0__f; uint8_t _poisoned; bool _initialized; };
 typedef struct echo_echo echo__echo__State;
 typedef echo_echo_params echo__echo__Params;
 ONSA__DEFINE_SPAN(f32, float)
@@ -92,7 +92,9 @@ ONSA__INLINE void echo__echo__process(echo__echo__State* s, const echo__echo__Pa
   if (output.len != len) {
     onsa__panic("span lengths differ", "echo.onsa", 30);
   }
-  echo__echo____ctl(&(*s), &(*params));
+  if (params != NULL) {
+    echo__echo____ctl(&(*s), &(*params));
+  }
   for (uint32_t i = UINT32_C(0); i < len; i++) {
     float x = input.ptr[i];
     float v = echo__echo____tick(&(*s), x);
@@ -116,6 +118,7 @@ int echo_echo_init(echo_echo* s, void* bulk, float sample_rate) {
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   echo__echo__init__guarded(s, sample_rate);
+  s->_poisoned = 2;
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -126,7 +129,9 @@ void echo_echo_reset(echo_echo* s) {
   if (!s->_initialized) { ONSA__FENCE(s); return; }
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
+  uint8_t onsa__was = s->_poisoned;
   echo__echo__reset__guarded(s);
+  s->_poisoned = onsa__was != 0 ? 2 : 0;
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
 }
@@ -135,13 +140,21 @@ void echo_echo_params_default(echo_echo_params* p) { echo__echo____params_defaul
 
 int echo_echo_process(echo_echo* s, const echo_echo_params* params, const float* input, float* output, uint32_t frames) {
   ONSA__FENCE(s);
+  echo_echo_params onsa__defaults;
   if (!s->_initialized || s->_poisoned) {
+    if (s->_initialized && s->_poisoned == 2) {
+      if (params == NULL) {
+        echo__echo____params_default(&onsa__defaults); params = &onsa__defaults;
+      }
+      s->_poisoned = 0; goto onsa__ready;
+    }
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
     }
     ONSA__FENCE(s);
     return 1;
   }
+onsa__ready:;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   echo__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));

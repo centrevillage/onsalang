@@ -15,6 +15,7 @@
 //! // ]
 //! ```
 //!
+//! In `process`, `null = ["params"]` replaces the `params` table at any frame count (§14.2).
 //! `place` (a `process` step) puts buffers in one shared region at byte
 //! offsets, e.g. for overlapping inputs or adjacent buffers (spec §14.2):
 //! `place = { input = 0, output = 0 }`; by name when there are several
@@ -151,6 +152,7 @@ impl Call {
 pub enum NullArg {
     Bulk,
     Cfg,
+    Params,
     Input,
     Output,
 }
@@ -160,6 +162,7 @@ impl NullArg {
         match self {
             NullArg::Bulk => "bulk",
             NullArg::Cfg => "cfg",
+            NullArg::Params => "params",
             NullArg::Input => "input",
             NullArg::Output => "output",
         }
@@ -315,7 +318,7 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
         }
         let ok = match c {
             Call::Init => matches!(n, NullArg::Bulk | NullArg::Cfg),
-            _ => matches!(n, NullArg::Input | NullArg::Output),
+            _ => matches!(n, NullArg::Params | NullArg::Input | NullArg::Output),
         };
         if !ok {
             return Err(format!("`null`: `{}` is not an argument of `{}`", n.name(), c.name()));
@@ -339,13 +342,18 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
             need("status", st.status.is_some())?;
         }
         Call::Process => {
-            need("params", st.params.is_some())?;
+            if st.is_null(NullArg::Params) {
+                if st.params.is_some() {
+                    return Err("`params` with `null = [\"params\"]`: the call passes no table".into());
+                }
+            } else {
+                need("params", st.params.is_some())?;
+            }
             need("frames", st.frames.is_some())?;
             need("status", st.status.is_some())?;
-            if !nulls.is_empty() && st.frames != Some(0) {
-                return Err(
-                    "`null` needs `frames = 0`: with frames, every pointer must point to them (spec §14.2)".into()
-                );
+            let null_buffer = st.is_null(NullArg::Input) || st.is_null(NullArg::Output);
+            if null_buffer && st.frames != Some(0) {
+                return Err("a NULL sample buffer needs `frames = 0` (spec §14.2)".into());
             }
             if st.is_null(NullArg::Input) && st.input.is_some() {
                 return Err("`input` with `null = [\"input\"]`: the call passes no input".into());
@@ -362,7 +370,7 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
                 need("output", st.output.is_some())?;
             }
             if st.place.is_some() {
-                if !nulls.is_empty() {
+                if null_buffer {
                     return Err("`place` with `null`: a NULL buffer has no place".into());
                 }
                 if st.inplace.is_some() {
@@ -370,7 +378,7 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
                 }
             }
             if st.inplace == Some(true) {
-                if !nulls.is_empty() {
+                if null_buffer {
                     return Err("`inplace` with `null`: there is no buffer to share".into());
                 }
                 if st.fill.is_some() {

@@ -495,8 +495,8 @@ pub fn early(inout p: P, c: Bool) {
         ("replicated.__tick", 1),
         // The same flows as parts, made for the stage of the argument (S-1286).
         ("twice.__at_i.__tick", 0),
-        ("once.__at_b.__tick", 1),
-        ("cycle.__at_b.__tick", 0),
+        ("once.__at_p.__tick", 1),
+        ("cycle.__at_p.__tick", 0),
         ("replicated.__at_i.__tick", 1),
         // array.from_fn binds i with a Let, so it is not Build's variable (V-38).
         ("built", 1),

@@ -110,7 +110,11 @@ pub(super) fn type_def(cx: &mut Cx, entry: &Entry) -> String {
                         let _ = write!(s, " uint8_t onsa__empty;");
                     }
                     for (i, (_, fty)) in fields.iter().enumerate() {
-                        let tn = field_type(cx, *fty);
+                        let tn = if cx.names.param_marks.get(id) == Some(&i) {
+                            "uint8_t".into()
+                        } else {
+                            field_type(cx, *fty)
+                        };
                         let _ = write!(s, " {tn} {};", cx.names.member(*id, i));
                     }
                     let _ = writeln!(s, " }};");

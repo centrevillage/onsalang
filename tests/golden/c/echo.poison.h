@@ -32,10 +32,11 @@ typedef struct echo_echo_params { float time; float feedback; } echo_echo_params
  * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.
  * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */
 int  echo_echo_init(echo_echo* s, void* bulk, float sample_rate);
-void echo_echo_reset(echo_echo* s);   /* clears `_poisoned`; no effect on an uninitialized instance */
+void echo_echo_reset(echo_echo* s);   /* back to the state after _init, keeping the params given (the defaults after a failure); no effect on an uninitialized instance */
 void echo_echo_params_default(echo_echo_params* p);
 /* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.
- * Host duties (unchecked): non-NULL `s` and `params` (if present), at least `frames` elements per sample buffer.
+ * Host duties (unchecked): non-NULL `s`, supply `params` on changes, at least `frames` elements per sample buffer.
+ * `params` may be NULL: the values given before; the defaults when none were given since _init, or since the _reset after a failure.
  * No overlap except between read-only arguments or an in-place input/output pair
  * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */
 int  echo_echo_process(echo_echo* s, const echo_echo_params* params, const float* input, float* output, uint32_t frames);

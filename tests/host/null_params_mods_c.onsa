@@ -1,0 +1,70 @@
+// onsa.toml
+// [package]
+// name = "null_params_mods_c"
+// edition = "2026"
+// [export]
+// prefix = "nm_"
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+// [test]
+// spec = ["§14.2", "§11.3", "§11.9", "§11.10"]
+//
+// # S-1456 (2), §14.2: the param values that the modifiers read stay across the calls that pass NULL, and across a _reset (a tickless value is not reset, §11.10).
+// # acc~(k) adds k at each of its ticks, from 0. By hand, defaults k = 2, on = true.
+// # when~: 2 4 | on = false, k = 3 holds 4 4 | NULL holds 4 4 | on = true adds 3: 7 10 | NULL 13 16 | _reset, NULL: 3 6
+// [[test.host]]
+// name = "when~"
+// target = "host"
+// flow = "null_params_mods_c.held"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 2, status = 0, output = [2.0, 4.0] },
+//   { call = "process", params = { on = false, k = 3.0 }, frames = 2, status = 0, output = [4.0, 4.0] }, { call = "process", null = ["params"], frames = 2, status = 0, output = [4.0, 4.0] },
+//   { call = "process", params = { on = true, k = 3.0 }, frames = 2, status = 0, output = [7.0, 10.0] }, { call = "process", null = ["params"], frames = 2, status = 0, output = [13.0, 16.0] },
+//   { call = "reset" }, { call = "process", null = ["params"], frames = 2, status = 0, output = [3.0, 6.0] },
+// ]
+//
+// # reset_if~ at a sample with x > 0 starts acc~ again (k at that sample) and leaves k: 2 4 | k = 3: 7, then 3 | NULL: 6, then 3 | NULL: 6 9
+// [[test.host]]
+// name = "reset_if~"
+// target = "host"
+// flow = "null_params_mods_c.again"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 2, input = [0.0, 0.0], status = 0, output = [2.0, 4.0] },
+//   { call = "process", params = { k = 3.0 }, frames = 2, input = [0.0, 1.0], status = 0, output = [7.0, 3.0] }, { call = "process", null = ["params"], frames = 2, input = [0.0, 1.0], status = 0, output = [6.0, 3.0] },
+//   { call = "process", null = ["params"], frames = 2, input = [0.0, 0.0], status = 0, output = [6.0, 9.0] },
+// ]
+//
+// # .down~(2) ticks at the frames 0, 2, 4, … of the instance, whatever the calls: 2 2 4 | k = 3, the frame 3 holds: 4 | NULL, the frames 4 .. 6: 7 7 10 | _reset, NULL: 3 3
+// [[test.host]]
+// name = ".down~(2)"
+// target = "host"
+// flow = "null_params_mods_c.slow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 }, { call = "process", null = ["params"], frames = 3, status = 0, output = [2.0, 2.0, 4.0] },
+//   { call = "process", params = { k = 3.0 }, frames = 1, status = 0, output = [4.0] }, { call = "process", null = ["params"], frames = 3, status = 0, output = [7.0, 7.0, 10.0] },
+//   { call = "reset" }, { call = "process", null = ["params"], frames = 2, status = 0, output = [3.0, 3.0] },
+// ]
+
+flow acc(k: F32 at param) -> F32 at sample {
+  let a = prev~(^a) + k
+  a
+}
+
+@export
+pub flow held(@param(default: true) on: Bool at param, @param(min: 0.0, max: 8.0, default: 2.0) k: F32 at param) -> F32 at sample {
+  acc~(k).when~(on)
+}
+
+@export
+pub flow again(x: F32 at sample, @param(min: 0.0, max: 8.0, default: 2.0) k: F32 at param) -> F32 at sample {
+  acc~(k).reset_if~(x > 0.0)
+}
+
+@export
+pub flow slow(@param(min: 0.0, max: 8.0, default: 2.0) k: F32 at param) -> F32 at sample {
+  acc~(k).down~(2) at sample
+}

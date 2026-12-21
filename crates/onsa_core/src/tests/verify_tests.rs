@@ -1470,7 +1470,7 @@ fn rejects_misplaced_flow_inputs() {
     );
     crate::target::place_module(&mut m, &Default::default());
     crate::verify::target(&m).unwrap();
-    let k = m.flows.iter().position(|p| p.name.ends_with("child.__at_ibibxxx")).unwrap();
+    let k = m.flows.iter().position(|p| p.name.ends_with("child.__at_ipipxxx")).unwrap();
     let reject = |change: &dyn Fn(&mut Module)| {
         let mut broken = m.clone();
         change(&mut broken);

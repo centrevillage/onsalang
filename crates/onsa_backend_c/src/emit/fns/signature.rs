@@ -31,9 +31,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         self.guarded = self.cx.names.guarded_names.get(&self.f).map(|twin| {
             // Only the twin owns the state for the duration of the host call (§14.2).
             // Its first declaration ends in the state parameter's name.
-            if RESTRICT_PROCESS_STATE && let Some(&ty) = self.cx.names.guarded_processes.get(&self.f) {
+            if RESTRICT_PROCESS_STATE && let Some(flow) = self.cx.names.guarded_processes.get(&self.f) {
                 let first = env_split(def).0.first().map(|p| (p.mode, self.cx.kind(p.ty)));
-                if def.sret || first != Some((Mode::Inout, &TyKind::Struct(ty))) {
+                if def.sret || first != Some((Mode::Inout, &TyKind::Struct(flow.state))) {
                     onsa_diag::internal::bug(Some(def.span), "expected inout State first in guarded process");
                 }
                 let (decl, state) = &params[0];
@@ -71,8 +71,17 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             let target = self.local(local)?.lvalue();
             self.line(&format!("memset(&{target}, 0, sizeof {target});"));
         }
-        for s in &body.stmts {
-            self.stmt(s)?;
+        let ctl = self.param_call(body);
+        for (i, s) in body.stmts.iter().enumerate() {
+            if let Some((at, p)) = ctl
+                && i == at
+            {
+                self.open(&format!("if ({} != NULL) {{", self.local(p)?.name));
+                self.stmt(s)?;
+                self.close("}");
+            } else {
+                self.stmt(s)?;
+            }
         }
         if let Some(v) = &body.value {
             if let Some(r) = def.result_local() {
@@ -95,6 +104,53 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         body_text.push_str(&self.out);
         let _ = writeln!(body_text, "}}");
         Ok((proto, body_text, self.guarded.take()))
+    }
+
+    /// §14.2: only the top-level ctl(state, params) may read a nullable params.
+    fn param_call(&self, body: &Block) -> Option<(usize, LocalId)> {
+        use onsa_diag::internal::bug;
+
+        let flow = self.cx.names.guarded_processes.get(&self.f)?;
+        let ty = flow.params?;
+        let def = self.def;
+        let [state, p, ..] = &def.params[..] else {
+            bug(Some(def.span), "missing process params");
+        };
+        if p.mode != Mode::Borrow || self.kind(p.ty) != &TyKind::Struct(ty) {
+            bug(Some(def.span), "expected borrowed process params");
+        }
+        let call = body.stmts.iter().enumerate().find_map(|(i, s)| {
+            let StmtKind::Expr(e) = &s.kind else { return None };
+            let ExprKind::Call { callee: Callee::Fn(f), args } = &e.kind else { return None };
+            (*f == flow.ctl).then_some((i, e, args))
+        });
+        let Some((i, call, args)) = call else {
+            bug(Some(def.span), "missing top-level process ctl call");
+        };
+        if !matches!(&args[..], [s, a] if s.mode == Mode::Inout && a.mode == Mode::Borrow
+            && matches!(s.expr.kind, ExprKind::Local(l) if l == state.local)
+            && matches!(a.expr.kind, ExprKind::Local(l) if l == p.local))
+        {
+            bug(Some(call.span), "expected ctl(state, params)");
+        }
+        built_decls(body, &mut |m| {
+            let (root, span) = match m {
+                Met::Expr(e) => match &e.kind {
+                    ExprKind::Call { callee: Callee::Fn(f), .. } if *f == flow.ctl && !std::ptr::eq(e, call) => {
+                        bug(Some(e.span), "extra process ctl call");
+                    }
+                    ExprKind::Local(l) if !std::ptr::eq(e, &args[1].expr) => (*l, e.span),
+                    ExprKind::Move(q) | ExprKind::Dup(q) | ExprKind::RefOf(q) => (q.root(), e.span),
+                    _ => return,
+                },
+                Met::Decl(Stmt { kind: StmtKind::Alias(_, q), span }, _) => (q.root(), *span),
+                _ => return,
+            };
+            if root == p.local {
+                bug(Some(span), "process reads params outside ctl");
+            }
+        });
+        Some((i, p.local))
     }
 
     /// The declaration and the name of each C parameter, and the lines that

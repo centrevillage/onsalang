@@ -16,6 +16,11 @@ mod table;
 
 const ABI_VERSION: u32 = 1;
 
+// §14.2: with params, the poison byte also records that the param stage has not run yet.
+const READY: u8 = 0;
+const POISONED: u8 = 1;
+const PARAM_DUE: u8 = 2;
+
 #[test]
 fn abi_version_matches_runtime_header() {
     let define = format!("#define ONSA_ABI_VERSION {ABI_VERSION}");
@@ -103,14 +108,26 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         "/* 0: ok, 1: `init` panicked (panic = \"poison\" only).\n * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
     let _ = writeln!(h, "int  {init}({sym}* s, void* bulk, {cfg}float sample_rate);");
-    let _ = writeln!(h, "void {reset}({sym}* s);   /* clears `_poisoned`; no effect on an uninitialized instance */");
+    let keep = if fns.params.is_some() { ", keeping the params given (the defaults after a failure)" } else { "" };
+    let _ = writeln!(
+        h,
+        "void {reset}({sym}* s);   /* back to the state after _init{keep}; no effect on an uninitialized instance */"
+    );
     if fns.params_default.is_some() {
         let params_default = e.name(ParamsDefault);
         let _ = writeln!(h, "void {params_default}({params_ty}* p);");
     }
+    let (duty, note) = if fns.params.is_some() {
+        (
+            ", supply `params` on changes",
+            "\n * `params` may be NULL: the values given before; the defaults when none were given since _init, or since the _reset after a failure.",
+        )
+    } else {
+        (" and `params` (if present)", "")
+    };
     let _ = writeln!(
         h,
-        "/* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.\n * Host duties (unchecked): non-NULL `s` and `params` (if present), at least `frames` elements per sample buffer.\n * No overlap except between read-only arguments or an in-place input/output pair\n * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */"
+        "/* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.\n * Host duties (unchecked): non-NULL `s`{duty}, at least `frames` elements per sample buffer.{note}\n * No overlap except between read-only arguments or an in-place input/output pair\n * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */"
     );
     let _ = writeln!(h, "int  {process_name}({sym}* s, {}uint32_t frames);", io.decls);
     table::declarations(h, e);
@@ -334,6 +351,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     let state = cx.names.def(fns.state);
     let bulk = e.bulk.map(|(id, _)| id);
     let initialized = cx.names.member(fns.state, e.marks.initialized).to_owned();
+    let poisoned = cx.names.member(fns.state, e.marks.poisoned).to_owned();
     let mut s = String::new();
     let _ = writeln!(s, "/* ---- export: {} ---- */", meta.name);
 
@@ -368,6 +386,9 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         s.push_str(JMP_SET);
     }
     let _ = writeln!(s, "  {}(s, {config}sample_rate{arg});", cx.after_setjmp(fns.init));
+    if fns.params.is_some() {
+        let _ = writeln!(s, "  s->{poisoned} = {PARAM_DUE};");
+    }
     if cx.plan.panic == PanicMode::Poison {
         let _ = writeln!(s, "  {JMP_RESTORE}");
     }
@@ -399,7 +420,13 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     let _ = writeln!(s, "  {state_fence}");
     let _ = writeln!(s, "  if (!s->{initialized}) {{ {state_fence} return; }}");
     s.push_str(FP_ENTER);
+    if fns.params.is_some() {
+        let _ = writeln!(s, "  uint8_t onsa__was = s->{poisoned};");
+    }
     let _ = writeln!(s, "  {}(s);", cx.after_setjmp(fns.reset));
+    if fns.params.is_some() {
+        let _ = writeln!(s, "  s->{poisoned} = onsa__was != {READY} ? {PARAM_DUE} : {READY};");
+    }
     let _ = writeln!(s, "  {FP_LEAVE}");
     let _ = writeln!(s, "  {state_fence}");
     let _ = writeln!(s, "}}\n");
@@ -410,7 +437,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
         let _ = writeln!(s, "void {params_default}({params_ty}* p) {{ {}(p); }}\n", cx.fn_name(pd));
     }
 
-    process_wrapper(cx, e, io, &initialized, &mut s)?;
+    process_wrapper(cx, e, io, (&initialized, &poisoned), &mut s)?;
     table::definitions(cx, &mut s, e);
 
     // _new / _free
@@ -444,20 +471,42 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     Ok(s)
 }
 
-fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, initialized: &str, s: &mut String) -> R<()> {
+fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &str), s: &mut String) -> R<()> {
+    let (initialized, poisoned) = marks;
     let fns = &cx.m.flows[e.flow].fns;
     let sym = e.name(State);
     let process_name = e.name(Process);
-    let poisoned = cx.names.member(fns.state, e.marks.poisoned).to_owned();
     let state_fence = fence(false);
     let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
     let _ = writeln!(s, "  {state_fence}");
     // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
     let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
+    if fns.params.is_some() {
+        // Its lifetime must include the call after the entry check.
+        let _ = writeln!(s, "  {} onsa__defaults;", e.name(Params));
+    }
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
+    if fns.params.is_some() {
+        let Some(pd) = fns.params_default else {
+            onsa_diag::internal::bug(Some(e.at), "exported params without defaults");
+        };
+        let default = cx.fn_name(pd);
+        let _ = writeln!(s, "    if (s->{initialized} && s->{poisoned} == {PARAM_DUE}) {{");
+        let _ = writeln!(s, "      if (params == NULL) {{");
+        let _ = writeln!(s, "        {default}(&onsa__defaults); params = &onsa__defaults;");
+        // GCC -Wclobbered: keep the reassigned pointer in memory across setjmp.
+        // Clang can keep it in a register on the normal path.
+        if cx.plan.panic == PanicMode::Poison {
+            s.push_str("#if defined(__GNUC__) && !defined(__clang__)\n        ONSA__FENCE(&params);\n#endif\n");
+        }
+        let _ = writeln!(s, "      }}");
+        let _ = writeln!(s, "      s->{poisoned} = {READY}; goto onsa__ready;");
+        let _ = writeln!(s, "    }}");
+    }
     let _ = writeln!(s, "{zero}    {state_fence}\n    return 1;\n  }}");
     let mut args = vec!["s".to_string()];
     if fns.params.is_some() {
+        s.push_str("onsa__ready:;\n");
         // S-1393: pass the host's params directly. Bounds are metadata (§11.7).
         args.push("params".to_string());
     }
@@ -471,7 +520,7 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, initialized: &st
         let _ = writeln!(s, "    {JMP_RESTORE}");
         let _ = writeln!(s, "    {FP_LEAVE}");
         s.push_str(&zero);
-        let _ = writeln!(s, "    s->{poisoned} = true;");
+        let _ = writeln!(s, "    s->{poisoned} = {POISONED};");
         let _ = writeln!(s, "    {state_fence}");
         let _ = writeln!(s, "    return 1;");
         let _ = writeln!(s, "  }}");
