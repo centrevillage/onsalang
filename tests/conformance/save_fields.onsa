@@ -1,0 +1,62 @@
+// onsa.toml
+// [package]
+// name = "save_fields"
+// edition = "2026"
+//
+// [export]
+// prefix = "sf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.4", "§11.6", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+
+pub struct Pos: Default { w: U32 }
+pub struct Ring: Default { buf: [F32; 4], w: U32, pos: Pos }
+
+rt fn push(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.buf[r.w] = x
+  o.w = (r.w + 1) % 4
+  o
+}
+
+rt fn push_nested(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.pos.w = (r.pos.w + 1) % 4
+  o.buf[r.pos.w] = x
+  o
+}
+
+@export
+pub flow ring(x: F32 at sample) -> F32 at sample {
+  let r = push(prev~(^r), x)
+  r.buf[r.w]
+}
+
+@export
+pub flow nested(x: F32 at sample) -> F32 at sample {
+  let r = push_nested(prev~(^r), x)
+  r.buf[r.pos.w]
+}
+
+test "both writes use the old cursor, even across wraparound" {
+  let xs: [F32; 6] = [1.0, -2.0, 3.0, 4.0, 5.0, 6.0]
+  // The next slot still holds the sample from three steps ago.
+  let want: [F32; 6] = [0.0, 0.0, 0.0, 1.0, -2.0, 3.0]
+  var a = ring.init(48000.0)
+  var b = nested.init(48000.0)
+  var y: [F32; 6] = [0.0; 6]
+  ring.process(inout a, xs, inout y)
+  assert y == want
+  var z = xs
+  nested.process_inplace(inout b, inout z)
+  assert z == want
+}

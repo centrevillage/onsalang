@@ -199,7 +199,7 @@ fn bits(v: Value) -> u32 {
     x.to_bits()
 }
 
-fn samples(it: &Interp, seq: &host::Seq) -> Vec<u32> {
+pub(super) fn samples(it: &Interp, seq: &host::Seq) -> Vec<u32> {
     let mut state = new_slot(Value::Unit);
     let mut out = vec![];
     for step in &seq.steps {

@@ -45,6 +45,7 @@ pub mod moves;
 mod ord;
 pub(crate) mod result;
 mod roots;
+mod save_fields;
 pub use roots::{Fragment, RootOutcome, lower_roots};
 mod storage;
 mod types;
@@ -481,6 +482,7 @@ pub(crate) fn finish(mut module: Module, opts: &LowerOptions) -> Result<Module, 
         }
         // What the normalization makes of a block folds too (R-540).
         fold::fold_normal(&mut module);
+        save_fields::module(&mut module);
         module.form = Form::Normal;
         // Again on the normal form, which knows the facts of the conditions
         // (`bounds::Tables`; W8-20): the locals it fixed are not read again.

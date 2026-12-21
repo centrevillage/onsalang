@@ -93,19 +93,8 @@ pub(super) fn collect(m: &Module, f: &FnDef) -> Vec<Home> {
 // V-40. Decide all callees before opening any caller's window. Treat
 // potential read homes on b as aliases even before choosing the homes.
 pub(super) fn reuse(m: &Module, f: &FnDef) -> Option<LocalId> {
-    let ResultLocal { local: r, by: ResultBy::Let } = f.ret_local? else { return None };
-    if !f.sret || !m.facts(f.ret).copy || m.facts(f.ret).views {
-        return None;
-    }
+    let (r, b, _) = super::save_fields::reuse_copy(m, f)?;
     let body = f.body.as_ref()?;
-    let b = body.stmts.iter().find_map(|s| match &s.kind {
-        StmtKind::Let(l, Expr { kind: ExprKind::Local(b), .. }) if *l == r => Some(*b),
-        _ => None,
-    })?;
-    let p = f.params.iter().find(|p| p.local == b)?;
-    if p.mode != Mode::Borrow || p.ty != f.ret || !p.mode.by_address(&m.tys, p.ty) {
-        return None;
-    }
     let s = scan(m, f, body);
     let def = s.locals[r.0 as usize].def?;
     if !std::ptr::eq(def.block, body)
