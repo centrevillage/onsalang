@@ -6,7 +6,7 @@
 // M5-04 U1/t, S-1432, S-1458, S-1434 (the forms a writer writes: `when~(midi.is_note_on(m))`, `trig~(midi.is_note_on(m))`, a gate of notes, a value moved by a control change, a message made in a flow and
 // compared as `assert o.out[0] == (position, midi.Message.note_on(...))`). Worked out by hand from the doc comments of `std.midi` / `std.dsp.trig` ("true on a sample when at least one event with the value true has
 // arrived since the previous sample", "`when~(e)` reads the last value of `e` and stays true until the next event") and §11.11 (the events of a position come before the sample of that position; before the first
-// event an event value reads as its default; a value made from the events is held to the next event, and is the default of its type before the first). Positions are never 0 for `trig` (S-1453 is open for it).
+// event an event value reads as its default; a value made from the events is held to the next event, and is the default of its type before the first). Positions are never 0 for `trig` here.
 use std.dsp.trig
 use std.midi
 use std.transport

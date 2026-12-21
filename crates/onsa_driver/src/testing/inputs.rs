@@ -11,9 +11,8 @@ use onsa_interp::{ArrayData, Interp, SpanRef, Value, random::Rng, slot};
 pub(super) const FRAMES: u32 = 131;
 pub(super) const SPLIT: u32 = FRAMES / 2;
 
-/// §18.2, S-573: the events of an input of a type of std: at the head (0), the middle (1) or the last frame (2), the
+/// §18.2, S-573, S-1460 (2): the events of an input of a type of std: at the head (0), the middle (1) or the last frame (2), the
 /// word of §11.11 and the expression of it that a failure shows.
-// SPEC-GAP(S-1460): §18.2 has a fixed sequence for each type and does not give it.
 pub(super) fn std_events(kind: StdEvent) -> &'static [(usize, u32, &'static str)] {
     match kind {
         StdEvent::MidiMessage => &[
@@ -101,7 +100,7 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
                 ParamNumber::Float(x) if *ty == Types::float(FloatKind::F32) => Lit::F32(x as f32),
                 ParamNumber::Float(x) => Lit::F64(x),
             };
-            // SPEC-GAP(S-1450): materialize as a Params literal, including strict-ftz.
+            // S-1450 (4): materialize as a Params literal, including strict-ftz.
             interp.literal(&lit, *ty, flow.name_span)
         });
         let params = Value::Struct(fields.collect());
@@ -132,7 +131,7 @@ fn parameter(p: &ParamInfo, point: Point, rng: &mut Rng) -> ParamNumber {
             _ => rng.u32_in(0, 1) != 0,
         });
     }
-    // SPEC-GAP(S-1450): without a minimum the grid starts at the default.
+    // S-1450 (1): without a minimum the grid starts at the default.
     let lo = p.number(ParamKey::Min).unwrap_or(default);
     let hi = p.number(ParamKey::Max).unwrap_or(default);
     if point == Point::Low {

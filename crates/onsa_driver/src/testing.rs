@@ -136,7 +136,7 @@ pub struct TestReport {
 }
 
 impl TestReport {
-    // SPEC-GAP(S-1450): count tests and checked flows together, excluding skips.
+    // S-1450 (5): count tests and checked flows together, excluding skips.
     pub fn failed(&self) -> usize {
         self.tests.iter().filter(|t| t.status() == TestStatus::Failed).count()
             + self.flows.iter().filter(|f| f.failure.is_some()).count()
@@ -177,7 +177,7 @@ impl TestReport {
         for t in &self.tests {
             result(format!("test {}", t.full_name()), t.failure.as_ref(), None);
         }
-        // SPEC-GAP(S-1450): report flows by path after the tests, including skips.
+        // S-1450 (6): report flows by path after the tests, including skips.
         for f in &self.flows {
             result(format!("flow {}.{}", f.module, f.name), f.failure.as_ref(), f.reason.as_deref());
         }

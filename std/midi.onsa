@@ -80,7 +80,7 @@ impl Message {
 }
 
 // Keep the status nibble and the bits that must be zero (§11.11).
-// SPEC-GAP(S-1460): bits 0 to 6 of the second data byte that a program change and a channel pressure do not use may be set.
+// Bits 0 to 6 of the second data byte, which a program change and a channel pressure do not use, may be set (S-1460).
 rt fn status_bits(m: Message) -> U32 { m.w & 0xFFF08080 }
 
 /// A note on with a velocity above 0. A note on with velocity 0 is a note

@@ -134,14 +134,14 @@ pub flow fir_down2(v: F32 at (sample * 2)) -> F32 at sample {
 /// The output starts from 0, and again after `reset` and `reset_if~`. A
 /// smoothed frequency therefore rises from 0 Hz: to avoid that at every note,
 /// keep its smoother outside the part that is reset.
-/// When `time` is not greater than 0 (a NaN included), the output is `x`.
+/// When `time` is not greater than 0 (a NaN included), the output equals `x`
+/// (`-0.0` may become `0.0`).
 /// Rounding can stop the output near a constant `x`, below or above it, and
 /// the gap grows with `time`. Use `line` to arrive exactly.
 /// In the default `strict` mode, subnormals can persist in the state during
 /// silence. `strict-ftz` flushes them to zero.
 /// A NaN or an infinity in `x` persists until `reset` or `reset_if~`, whatever the `time`.
 pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
-  // SPEC-GAP(S-1453): when `time` is not greater than 0, the output equals `x`, its sign aside.
   let t = time * sample_rate()
   let k = 1.0 / (1.0 + (if t > 0.0 { t } else { 0.0 }))
   let y = (1.0 - k) * prev~(^y) + k * x
@@ -151,17 +151,20 @@ pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
 /// Moves to `x` along a straight line that takes `time` seconds.
 /// Each time `x` changes, a new line starts from the current output and
 /// arrives at exactly `x` on the n-th sample, where n is
-/// `time * sample_rate()` rounded to the nearest whole number.
+/// `time * sample_rate()` rounded to the nearest whole number. The sample
+/// where `x` changes is the first of the line, and `x` counts as 0 before the
+/// first sample.
 /// The output starts from 0, and again after `reset` and `reset_if~`, so
 /// `line~(1.0, 0.01)` is a fade-in of 10 ms.
-/// When `time` is not greater than 0 (a NaN included), the output is `x`.
+/// When n is 0 (`time` not greater than 0, or a NaN, included), the output is
+/// `x` at once.
 /// `time` is read when `x` changes: a later change of `time` alone does not
 /// alter the line in progress.
 /// While `x` changes at every sample, the line restarts each time and lags
 /// behind. Use `smooth` for a signal that keeps moving.
+/// When `x` becomes a NaN or an infinity, the output is not finite until a
+/// line to a finite `x` arrives.
 pub flow line(x: F32 at sample, time: F32 at block) -> F32 at sample {
-  // SPEC-GAP(S-1453): n of 0 gives `x` at once; the sample of a change is the first; `x` is 0 before the first sample.
-  // SPEC-GAP(S-1453): `time` alone changing to 0 or less keeps the line; a NaN `x` is a change at every sample.
   let n = U32.trunc_sat(time * sample_rate() + 0.5)
   let turn = x != prev~(x)
   let left1: U32 = prev~(^left)
@@ -178,11 +181,11 @@ pub flow line(x: F32 at sample, time: F32 at block) -> F32 at sample {
 /// Turns events into pulses of one sample: true on a sample when at least one
 /// event with the value true has arrived since the previous sample.
 /// Pass the condition that selects the events: `trig~(is_note_on(m))`.
-/// Several events at one position make a single pulse.
+/// The pulse is on the sample at the position of the event. Several events at
+/// one position make a single pulse.
 /// `when~(e)` reads the last value of `e` and stays true until the next
 /// event. `trig` is true for one sample only.
 pub flow trig(e: Bool at event) -> Bool at sample {
-  // SPEC-GAP(S-1453): an event at position 0 makes the pulse of the first sample.
   let n: U32 = prev~(^n) +% (if e { 1 } else { 0 })
   (n at sample) != prev~(n at sample)
 }

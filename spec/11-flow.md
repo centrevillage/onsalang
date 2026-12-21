@@ -437,12 +437,7 @@ UI の宣言を DSP の式の中に書く FAUST（`hslider(...)`）と違い、�
 
 ### 11.8 テスト用の補助
 
-一括処理は生成された `render` で行う。`std.dsp.test` には次を置く。
-
-- `impulse(n: U32) -> Buf[F32] uses {Alloc}`
-- `magnitude_at(xs: Span[F32], freq: F32, sample_rate: F32) -> F32`（F64 の Goertzel で計算し、結果を F32 に丸める）
-- `energy(xs: Span[F32], from: U32, to: U32) -> F64`（半開区間 `[from, to)` の二乗和）
-- `assert_near(a: F64, b: F64, tol: F64)`（`a == b || abs(a - b) <= tol` を §3.4 の F64 の演算で計算し、真なら通る。`tol` は有限で負でない値に限り（`-0.0` は 0）、そうでなければ `a` と `b` を比べずに失敗する。NaN は `a` と `b` のどちらにあっても失敗する。失敗は呼び出しの位置の panic で、文面は約束しない）
+一括処理は生成された `render` で行う。結果を測る補助は `std.dsp.test` に置き（`impulse`・`magnitude_at`・`energy`・`assert_near`）、それぞれの仕様は doc コメントに書く。`assert_near` の失敗は、呼び出しの位置の panic である。
 
 イベントの入力のある flow のテストは補助を足さず、配列のリテラルと作る関数（`voice.Event.<入力の名前>`、§11.6）でイベントの列を書き、`render` か `process` に渡す（入力をまたいだ順は列の順に書く）。
 

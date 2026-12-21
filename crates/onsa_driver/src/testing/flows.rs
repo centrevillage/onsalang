@@ -80,7 +80,7 @@ pub(super) fn run(
     Ok(outcomes)
 }
 
-// SPEC-GAP(S-1450): checks with no source expression point to the flow name.
+// S-1450 (3): checks with no source expression point to the flow name.
 fn assertion(flow: &FlowMeta, message: String) -> Box<TestFailure> {
     Box::new(TestFailure {
         message,

@@ -4,7 +4,6 @@
 
 use random.Random
 
-// SPEC-GAP(S-1437): the kind of Gen[T] follows T.
 /// A generator of values of `T`. Build one with `std.test.gen`.
 pub struct Gen[T] {
   priv lo: T,

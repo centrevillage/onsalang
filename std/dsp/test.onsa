@@ -3,7 +3,7 @@
 
 use math.{cos, sqrt}
 
-/// A unit impulse of `n` samples: `1.0` followed by `n - 1` zeros.
+/// A unit impulse of `n` samples: `1.0` followed by zeros. Empty when `n` is 0.
 pub fn impulse(n: U32) -> Buf[F32] uses {Alloc} {
   var b: Buf[F32] = Buf.zeroed(n)
   if n > 0 {

@@ -447,7 +447,7 @@ pub(super) fn build(
     }
     // Only now are the stages through lets known (§11.3).
     for node in &mut info.nodes {
-        // SPEC-GAP(S-1455): split d at its value stage, also in a specialized body.
+        // Split d at its value stage, also in a specialized body.
         // Keep k and f at init or block as parameter values across resets (§11.4, §11.10).
         if let PlanKind::Vdelay { d, split, .. } = &mut node.kind {
             *split = match info.clocks.stage(*d) {

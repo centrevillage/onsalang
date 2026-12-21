@@ -269,3 +269,22 @@ test "reset in the middle of a line drops the line: 2 samples of the fade, a res
   assert b[2] == 0.75
   assert b[3] == 1.0
 }
+
+test "n of 0 (0.4 of a sample) gives x at once, also when x changes" {
+  let r = line.render(line.Params { time: 0.00004 }, [2.0, 2.0, 3.0], 10000.0)
+  assert r.out[0] == 2.0
+  assert r.out[1] == 2.0
+  assert r.out[2] == 3.0
+}
+
+// The line back to 1.0 starts at the 3rd sample and arrives 3 samples later, counting it.
+test "a NaN and an infinity in x: the output is not finite until the line to a finite x arrives (n = 3)" {
+  for bad in [F32.NAN, F32.INFINITY] {
+    let r = line.render(line.Params { time: 0.0003 }, [1.0, bad, 1.0, 1.0, 1.0, 1.0], 10000.0)
+    for i in 1 ..< 4 {
+      assert (r.out[i] - r.out[i]) != 0.0
+    }
+    assert r.out[4] == 1.0
+    assert r.out[5] == 1.0
+  }
+}

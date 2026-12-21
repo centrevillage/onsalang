@@ -12,7 +12,6 @@
 /// before the first event (§11.3): `is_stop(t)` and the `!` of the line above
 /// are false there. For a Stop from the start, read the event at `sample`
 /// first: `transport.is_stop(t at sample)`.
-// SPEC-GAP(S-1460): what the judgments give before the first event.
 pub struct Event: Default + PartialEq + Eq {
   priv k: U32,
 }
