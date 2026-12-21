@@ -435,3 +435,24 @@ fn an_f64_that_changed_and_a_rate_that_is_not_the_usual_fail_in_the_interpreter(
     assert_eq!(c.failures.len(), 1, "{:?}", c.failures);
     assert!(c.failures[0].contains("\"the rate\": #0 render zz.rate, out frame 0"), "{:?}", c.failures);
 }
+
+/// R-637, §11.9. Exercise the actual filter across ticks at 0, 32, 64 and 96.
+#[test]
+fn survey_down_agrees_with_the_reference_across_slow_ticks() {
+    let survey = include_str!("../../../../tasks/perf_survey_repro/survey.onsa");
+    let test = r#"
+test "down" {
+  let xs: [F32; 97] = [1.0; 97]
+  var y: [F32; 97] = [0.0; 97]
+  var s = down.init(48000.0)
+  let p = down.Params { fc: 800.0 }
+  down.process(inout s, p, xs.slice(0, 31), inout y.slice(0, 31))
+  down.process(inout s, p, xs.slice(31, 97), inout y.slice(31, 97))
+}
+"#;
+    let c = compared_in(PackageInput::single_file("survey.onsa", format!("{survey}\n{test}")), |run| {
+        assert_eq!(run.tests[0].verdict, Verdict::Ok, "{:?}", run.tests[0]);
+    });
+    assert!(c.failures.is_empty(), "{c:?}");
+    assert_eq!((c.ran, c.asserts), (1, 97));
+}

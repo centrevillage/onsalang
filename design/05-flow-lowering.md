@@ -79,6 +79,8 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
     段の中の順は、保存する入力、`let` を上から、出力、段の終わり（遅延の保存と、`FlowInfo::late` のもの。`phases::end`、`StageCx::saving`）（§11.3、S-1233）。
     `let` と出力の式の中のその段の仕事（巻き上げた欄、検査、呼び先の段、遅延の `init`）は、書いた位置で `hoist::work` の一つの歩きが行う（インスタンスは `nodes::instance`、遅延は `nodes::delay_work`。一つの呼び出しは一つの関数で一度、`StageCx::done`）。
     `process` は遅い段を、位相のカウンタが N の倍数のときに `phases::drive` で呼ぶ（最初の刻みで動き、ホストの区切りに依らない、§11.9）。
+    遅い段があるときは、イベントで分けた区間（イベントが無ければブロック全体）の残りがある間、先頭で遅い段を判定し、最小の N で `min(N - (_tick & (N - 1)), 残りの長さ)` サンプルを回す。
+    N は全て 2 のべき乗なので、途中で他の段の刻みも来ない。同じ位置のイベントを全て処理してから遅い段、次にサンプルの段を動かす。時間の語は各サンプルでも読む。
   - `sample_tick()` は一番外の `process` のカウンタ `_tick`（`.down~` の先で読む flow だけが上の桁の欄 `_tick_hi` も持つ、S-1217・S-1211）から、段の関数の引数 `t`（と `t_hi`）で渡す。引数を取るのは時間を読む段の関数だけ（`FlowInfo::time_words`）で、時間を読まない flow に時間の欄・引数・演算は無い。
     カウンタを進める所は `FlowInfo::counter()`（遅い段を持つ flow は `tick` の末尾、時間だけの flow は `process` の `phases::advance`）。子へ渡す時間は連鎖の境界ごとに畳む（`chain::fold`、`child_time`）。子の `sample_rate()` も境界ごとに割る・掛ける（`child_rate`）。
   - 連鎖の降下は sema の手順の表を読む。`PlanNode::entries`（呼び出し側の段ごとの `Entry { caller, read, ops }`）の `Op`（`Ring`・`Run`・`Deal`・`Each`・`When`・`Reset`・`Hold`）と `Read`（`plan/steps.rs`: 内の修飾子から外へ一つの歩きで、境界・`when~`・`reset_if~` ごとに一つの腕）、`PlanBound`（`at`・`ratio`・`ins`・`out`・`conds`・`gathers`・`deals`）と `PlanGuard`（`at`・`cond`・`w`・`out`）が入出力と条件を読むクロックを持ち（どちらも `plan/bounds.rs` の一度の歩き）、Core は比から数え直さない。

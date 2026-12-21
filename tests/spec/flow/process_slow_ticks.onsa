@@ -1,0 +1,51 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.4", "§11.6", "§11.9", "§11.11", "§14.2"]
+
+// The first tick is at zero. Count actual calls as well as reading time, so a
+// second call at the same position (an empty interval) is observable.
+flow counter() -> U32 at sample {
+  let n = prev~(^n) + 1
+  n
+}
+
+flow clocked(x: U32 at sample) -> U32 at sample {
+  let a = counter~().down~(16) at sample
+  let b = counter~().down~(32) at sample
+  x + sample_tick() + 100 * a + 1000 * b
+}
+
+test "two slow clocks across arbitrary cuts and reset" {
+  let xs: [U32; 67] = [7; 67]
+  var whole: [U32; 67] = [0; 67]
+  var s = clocked.init(48000.0)
+  clocked.process(inout s, xs, inout whole)
+  for i in 0 ..< 67 {
+    assert whole[i] == 7 + i + 100 * (1 + i / 16) + 1000 * (1 + i / 32)
+  }
+  // Every cut, including frames 0, 1, N-1, N, N+1 for both periods.
+  for cut in 0 ..< 68 {
+    clocked.reset(inout s)
+    var buf = xs
+    clocked.process_inplace(inout s, inout buf.slice(0, cut))
+    clocked.process_inplace(inout s, inout buf.slice(cut, 67))
+    assert buf == whole
+  }
+}
+
+flow marked(m: U32 at event) -> U32 at sample {
+  let held = m at (sample / 4)
+  let n = counter~().down~(4) at sample
+  100 * n + 10 * (held at sample) + (m at sample)
+}
+
+test "events at a tick precede it even at equal positions" {
+  let es = [marked.Event.m(0, 1), marked.Event.m(3, 2), marked.Event.m(4, 3),
+            marked.Event.m(4, 4), marked.Event.m(6, 5)]
+  var s = marked.init(48000.0)
+  var y: [U32; 12] = [0; 12]
+  marked.process(inout s, es, inout y)
+  // At 0, 4 and 8 the last event values are 1, 4 and 5.
+  assert y == [111, 111, 111, 112, 244, 244, 245, 245, 355, 355, 355, 355]
+}

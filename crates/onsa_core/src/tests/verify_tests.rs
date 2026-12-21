@@ -1341,6 +1341,48 @@ fn past_a_for_that_does_not_run_an_index_is_proved_as_before_it() {
     assert_eq!(of(Some(int(3))), Err(Rule::V25));
 }
 
+/// V-25: only the outer sample while of an event output may rely on the
+/// entry check before the inner ForRange. The index alone has no proof.
+#[test]
+fn known_in_the_outer_while_of_an_event_output() {
+    let mut m = crate::tests::core_unnormalized(
+        "pub fn plain() -> U32 { 1 }
+pub flow samples(p: U32 at event) -> U32 at sample { (p at (sample / 4)) at sample }
+pub flow events(p: U32 at block) -> U32 at event { Some(p at (sample / 4)) }
+pub flow fast(x: U32 at sample) -> U32 at event { Some(x) }
+pub flow segments(p: U32 at event) -> U32 at event { Some(p at (sample / 4)) }
+",
+    );
+    let flow = |name| &m.flows.iter().find(|fl| fl.name == name).unwrap().fns;
+    let plain = fn_id(&m, "plain");
+    let samples = flow("t.samples").process_body.unwrap();
+    let wrapper = flow("t.events").process.unwrap();
+    let events = flow("t.events").process_body.unwrap();
+    let fast = flow("t.fast").process_body.unwrap();
+    let read = st(at(), StmtKind::Expr(known_at(Types::U32, ints(&mut m, &[0]), int(1))));
+    m.fill_all_facts();
+    let body = |s| Block { stmts: vec![s], value: None };
+    let cond = || lit(Types::BOOL, Lit::Bool(false));
+    let looped = |s| st(sp(), StmtKind::While(cond(), body(s)));
+    let check = |id: FnId, s| {
+        let mut m = m.clone();
+        let stmts = &mut m.fns[id.0 as usize].body.as_mut().unwrap().stmts;
+        stmts.insert(0, s);
+        verify(&m).map_err(|e| e.rule)
+    };
+    let bad = Err(Rule::V25);
+    assert_eq!(check(plain, looped(read.clone())), bad, "ordinary U32 function");
+    assert_eq!(check(wrapper, looped(read.clone())), bad, "entry checks only");
+    assert_eq!(check(samples, looped(read.clone())), bad, "no event output");
+    assert_eq!(check(fast, looped(read.clone())), bad, "no slow stage");
+    let branch = st(sp(), StmtKind::If(cond(), body(read.clone()), Block::default()));
+    assert_eq!(check(events, branch), bad, "if");
+    let test = inline(vec![read.clone()], cond());
+    assert_eq!(check(events, st(sp(), StmtKind::While(test, Block::default()))), bad, "condition");
+    assert_eq!(check(events, looped(looped(read.clone()))), bad, "nested while");
+    assert_eq!(check(events, looped(read)), Ok(()));
+}
+
 /// V-16 (§11.6): each mismatch of metadata and generated Core on its own.
 #[test]
 fn rejects_broken_flow_metadata() {

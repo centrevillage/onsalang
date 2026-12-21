@@ -478,6 +478,11 @@ pub(super) fn call_stage(r: StageRun, span: Span) -> R<Expr> {
     Ok(after(r.lets, call(r.f, r.ret, span, args)))
 }
 
+/// Phase of the counter within a power-of-two period (§11.9).
+pub(super) fn phase(c: Expr, n: u32, span: Span) -> Expr {
+    checked_binary(BinOp::BitAnd, c, u32_lit(span, n - 1))
+}
+
 /// The statements of each stage of `runs` (slowest first, S-578, S-1079),
 /// each run when the counter `c` is at the ticks of its stage, a multiple
 /// of its N, so the first frame runs it and the tick does not depend on how
@@ -485,22 +490,25 @@ pub(super) fn call_stage(r: StageRun, span: Span) -> R<Expr> {
 /// part: of `process` (`c` the counter of the phase of its state, a run of
 /// [`call_stage`] of each stage; the runs j of an `.up~`, `c` the j, and
 /// the grid of a `when~` of W7-10 too). The stage of `sample` runs at each.
-pub(super) fn drive(runs: Vec<(ClockStage, Vec<Stmt>)>, c: &Expr, span: Span, out: &mut Vec<Stmt>) -> R<()> {
+/// Return the shortest slow period, if any, for the sample loop of `process`.
+pub(super) fn drive(runs: Vec<(ClockStage, Vec<Stmt>)>, c: &Expr, span: Span, out: &mut Vec<Stmt>) -> R<Option<u32>> {
+    let mut shortest = None;
     for (stage, run) in runs {
         if stage == ClockStage::SAMPLE {
             out.extend(run);
             continue;
         }
-        let mask = match stage {
-            ClockStage::Tick(k) => k.made_n().and_then(|n| u32::try_from(n - 1).ok()),
+        let n = match stage {
+            ClockStage::Tick(k) => k.made_n().and_then(|n| u32::try_from(n).ok()),
             ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => None,
         };
-        let mask = mask.ok_or_else(|| internal(span, format!("no counter of the tick {stage:?}")))?;
-        let low = checked_binary(BinOp::BitAnd, c.clone(), u32_lit(span, mask));
+        let n = n.ok_or_else(|| internal(span, format!("no counter of the tick {stage:?}")))?;
+        shortest = Some(shortest.map_or(n, |k: u32| k.min(n)));
+        let low = phase(c.clone(), n, span);
         let due = cmp(CmpOp::Eq, low, u32_lit(span, 0));
         out.push(stmt(span, StmtKind::If(due, Block { stmts: run, value: None }, Block::default())));
     }
-    Ok(())
+    Ok(shortest)
 }
 
 /// The time of the outermost advanced after its `tick` (§11.4, S-1217,

@@ -161,8 +161,8 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             end: false,
             init: false,
             made: false,
-            process: false,
-            known: false,
+            process: None,
+            known: None,
             name: c.name.clone(),
             at: Some(c.span),
         };
@@ -187,7 +187,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         v.same(ty, c.ty, "const initializer")?;
     }
     // The generated `process` of each flow, marked once (V-25).
-    let mut process = vec![false; m.fns.len()];
+    let mut process = vec![None; m.fns.len()];
     // The flow of each `init`, by function (V-17); the functions a flow generates (V-27).
     let (mut inits, mut made) = (vec![None; m.fns.len()], vec![false; m.fns.len()]);
     for fl in &m.flows {
@@ -195,7 +195,13 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
         fl.fns.generated().for_each(|f| made.get_mut(f.0 as usize).into_iter().for_each(|x| *x = true));
         for f in fl.fns.process.into_iter().chain(fl.fns.process_body).chain(fl.fns.c_output.map(|o| o.body)) {
             if let Some(p) = process.get_mut(f.0 as usize) {
-                *p = true;
+                // Only the bodies run slow stages for an event output.
+                // out_per_frame is present exactly for FlowInfo::emit.
+                *p = Some(if Some(f) != fl.fns.process && fl.out_per_frame.is_some() && !fl.fns.stages.is_empty() {
+                    SampleLoop::While
+                } else {
+                    SampleLoop::ForRange
+                });
             }
         }
         if let Some(i) = inits.get_mut(fl.fns.init.0 as usize) {
@@ -240,7 +246,7 @@ fn items(m: &Module, form: Form, mut found: Option<&mut Vec<Broken>>) -> R<()> {
             init: false,
             made: f.decl.is_none() || made[i],
             process,
-            known: false,
+            known: None,
             name: f.name.clone(),
             at: Some(f.span),
         };
@@ -316,6 +322,12 @@ fn ranges(m: &Module, fl: &crate::lower::flow::FlowMeta) -> R<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum SampleLoop {
+    ForRange,
+    While,
+}
+
 struct V<'a> {
     m: &'a Module,
     f: Option<&'a FnDef>,
@@ -359,10 +371,10 @@ struct V<'a> {
     /// The function is one lowering makes: of no declaration, or one a
     /// flow generates the body of (`FlowFns::generated`, V-27).
     made: bool,
-    /// The function is the `process` generated for a flow (`FlowFns::process`).
-    process: bool,
+    /// A generated `process` or its body, marked by the loop V-25 allows.
+    process: Option<SampleLoop>,
     /// V-25 (S-196): any index `Bounds::Known` may be here, in the sample loop of a `process`.
-    known: bool,
+    known: Option<SampleLoop>,
     name: String,
     /// The node being checked, the position of an error.
     at: Option<Span>,

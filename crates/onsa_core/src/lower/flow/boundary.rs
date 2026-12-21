@@ -193,8 +193,7 @@ fn segments(
     };
     outer.stmts.push(stmt(span, StmtKind::Let(end, Expr::new(Types::U32, span, choose))));
     let end = local_expr(&g.cx, end, span);
-    outer.stmts.push(stmt(span, StmtKind::for_excluded(i, start.clone(), end.clone(), body)));
-    assign(&mut outer.stmts, &start, end.clone())?;
+    outer.stmts.extend(sample_loop(lw, g, fns, dst, Some(&start), &end, (i, body))?);
     let mut dispatch = Block::default();
     let tag = read(&e, EventPart::Input, Types::U32);
     for (at, num, input) in shape.flow.event_inputs() {
@@ -241,15 +240,7 @@ pub(super) fn gen_process<'b>(
     Ok(views)
 }
 
-fn slow_ticks(
-    lw: &Lowerer,
-    g: &mut Gen,
-    fns: &FlowFns,
-    s: &Expr,
-    dst: Option<(&Expr, &Expr)>,
-    pos: &Expr,
-    body: &mut Vec<Stmt>,
-) -> R<Vec<Expr>> {
+fn read_time(lw: &Lowerer, g: &mut Gen, s: &Expr, body: &mut Vec<Stmt>) -> R<Vec<Expr>> {
     let (span, info) = (g.span, g.flow().info);
     // The time of the root (§11.4, S-1129 (1)): the counter of the phase, copied before the calls that move it.
     let mut time = Vec::new();
@@ -259,19 +250,66 @@ fn slow_ticks(
         body.push(stmt(span, StmtKind::Let(t, sfield(lw, info, s, of, span)?)));
         time.push(local_expr(&g.cx, t, span));
     }
-    // The slower ticks due (S-578, S-1079): a run of the function of each on the state.
+    Ok(time)
+}
+
+/// One sample interval, ending at the next event or the end of the block.
+/// With slow stages, `start` is a local advanced here to `end`. In particular
+/// an empty interval runs no stage, even at a multiple of every period.
+fn sample_loop(
+    lw: &Lowerer,
+    g: &mut Gen,
+    fns: &FlowFns,
+    dst: Option<(&Expr, &Expr)>,
+    segment: Option<&Expr>,
+    end: &Expr,
+    (i, body): (LocalId, Block),
+) -> R<Vec<Stmt>> {
+    let span = g.span;
+    let samples = |lo, hi| stmt(span, StmtKind::for_excluded(i, lo, hi, body));
+    let zero = u32_lit(span, 0);
+    if fns.stages.is_empty() {
+        let mut stmts = vec![samples(segment.cloned().unwrap_or(zero), end.clone())];
+        if let Some(start) = segment {
+            assign(&mut stmts, start, end.clone())?;
+        }
+        return Ok(stmts);
+    }
+    let start = segment.cloned().unwrap_or_else(|| g.let_("start", zero));
+
+    let info = g.flow().info;
+    let s = local_expr(&g.cx, g.params[0].local, span);
+    let tick = sfield(lw, info, &s, FieldOf::Tick, span)?;
+    let mut outer = Block::default();
+    let time = read_time(lw, g, &s, &mut outer.stmts)?;
     let mut due = Vec::new();
     for &(x, f) in &fns.stages {
         let (state, time, ret) = (s.clone(), time.clone(), lw.m.fn_(f).ret);
         let run = StageRun { g: info, f, ret, x, state, time, lets: Vec::new(), inputs: Vec::new() };
         let mut stmts = Vec::new();
-        stage_stmt(lw, &mut g.cx, &mut stmts, dst, pos, run)?;
+        stage_stmt(lw, &mut g.cx, &mut stmts, dst, &start, run)?;
         due.push((x, stmts));
     }
-    if !due.is_empty() {
-        drive(due, &sfield(lw, info, s, FieldOf::Tick, span)?, span, body)?;
-    }
-    Ok(time)
+    let n = drive(due, &tick, span, &mut outer.stmts)?.ok_or_else(|| internal(span, "slow stages without a period"))?;
+
+    // §11.9: every period is a power of two, hence a multiple of n, even
+    // across a wrap of _tick. No slow stage is due strictly inside the run.
+    // 1 <= run <= end - start, so the U32 arithmetic cannot wrap and the
+    // loop advances without exceeding the upper bound of the sample indices.
+    let arithmetic = |op, a, b| {
+        let (lhs, rhs) = (Box::new(a), Box::new(b));
+        Expr::new(Types::U32, span, ExprKind::Binary { op, overflow: Overflow::Wrap, lhs, rhs })
+    };
+    let phase = phases::phase(tick, n, span);
+    let until = arithmetic(BinOp::Sub, u32_lit(span, n), phase);
+    let rest = arithmetic(BinOp::Sub, end.clone(), start.clone());
+    let args = vec![borrow(until), borrow(rest)];
+    let run = Expr::new(Types::U32, span, ExprKind::Prim { prim: Prim::IntMin(IntKind::U32), args });
+    let stop = arithmetic(BinOp::Add, start.clone(), run);
+    let stop = super::chain::hold(&mut g.cx, &mut outer.stmts, stop, "stop");
+    outer.stmts.push(samples(start.clone(), stop.clone()));
+    assign(&mut outer.stmts, &start, stop)?;
+    Ok(vec![stmt(span, StmtKind::While(cmp(CmpOp::Lt, start, end.clone()), outer))])
 }
 
 fn process<'b>(
@@ -362,7 +400,7 @@ fn process<'b>(
     let i = g.cx.temp("i", Types::U32);
     let i_e = local_expr(&g.cx, i, span);
     let mut body = Vec::new();
-    let time = slow_ticks(lw, &mut g, fns, s, dst, &i_e, &mut body)?;
+    let time = read_time(lw, &mut g, s, &mut body)?;
     let mut inputs = Vec::new();
     for (sp, &(ref name, ty)) in ins.into_iter().zip(sig_inputs) {
         let v = match *lw.m.tys.kind(ty) {
@@ -404,7 +442,8 @@ fn process<'b>(
     if let Some(events) = events {
         segments(lw, &mut g, shape, fns, events, dst, (i, len, body))?;
     } else {
-        g.stmts.push(stmt(span, StmtKind::for_excluded(i, u32_lit(span, 0), len, body)));
+        let samples = sample_loop(lw, &mut g, fns, dst, None, &len, (i, body))?;
+        g.stmts.extend(samples);
     }
     g.finish(lw, fid, ret, true, count);
     Ok(views)

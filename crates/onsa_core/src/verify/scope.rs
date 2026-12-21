@@ -14,7 +14,7 @@
 //! arms, the payloads read, the `inout` arguments and the `Drop` of an
 //! overwrite (the facts of the tags, W8-04 U6-1).
 
-use super::{R, Rule, V};
+use super::{R, Rule, SampleLoop, V};
 use crate::bounds::{Base, Unbounded, Var};
 use crate::ir::*;
 use crate::paths::Path;
@@ -445,12 +445,21 @@ impl<'a> V<'a> {
                     Of::Stmt(s) => self.end && matches!(s.kind, StmtKind::If(..)),
                     Of::Place | Of::Block => false,
                 };
+                // V-25: a slow stage can emit in the outer sample loop,
+                // before its ForRange. With event inputs, the ForRange of
+                // segments already covers the whole interval.
+                if matches!(of, Of::Stmt(Stmt { kind: StmtKind::While(..), .. }))
+                    && !matches!(self.known, Some(SampleLoop::ForRange))
+                {
+                    let outer = self.opens == 0 && matches!(self.process, Some(SampleLoop::While));
+                    self.known = outer.then_some(SampleLoop::While);
+                }
                 let saved = match var {
                     Some(v) => {
                         self.ends(of, true)?;
                         self.unwritten(v.local)?;
                         self.define(v.local, false)?;
-                        self.known |= self.process;
+                        self.known = self.process.map(|_| SampleLoop::ForRange);
                         self.env.enter(v)
                     }
                     None => None,
@@ -624,7 +633,7 @@ impl<'a> V<'a> {
     /// the sample loop of a `process`, or proved below its length (of a
     /// span, of the local the base is).
     pub(super) fn known(&self, index: &Expr, ty: CTy, base: Base<'_>) -> R<()> {
-        if !self.known && !self.env.proved(index, ty, base) {
+        if self.known.is_none() && !self.env.proved(index, ty, base) {
             let msg = "an index known in range outside the sample loop of `process` and not proved in range";
             return Err(self.err(Rule::V25, msg));
         }
