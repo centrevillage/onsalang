@@ -155,10 +155,48 @@ pub(super) fn bundle(
     prefix: &str,
     report: &mut BuildReport,
 ) -> Result<(), BuildError> {
+    // Keep the executable's final name for the linker's code signature.
+    let tmp = report.out_dir.join(format!(".onsa-clap-{}", std::process::id()));
+    fs::create_dir(&tmp).map_err(|e| BuildError::Usage(format!("cannot create {}: {e}", tmp.display())))?;
+    let result = build_bundle(loaded, settings, prefix, report, &tmp);
+    let cleanup =
+        fs::remove_dir_all(&tmp).map_err(|e| BuildError::Usage(format!("cannot remove {}: {e}", tmp.display())));
+    result.and(cleanup)
+}
+
+fn build_bundle(
+    loaded: &Loaded,
+    settings: &TargetSettings,
+    prefix: &str,
+    report: &mut BuildReport,
+    tmp: &std::path::Path,
+) -> Result<(), BuildError> {
     let dir = &report.out_dir;
     let stem = CUnit::stem(prefix, &loaded.name);
     let name = format!("{stem}.clap");
     let path = dir.join(&name);
+    let (exe, flags): (_, &[&str]) = if cfg!(target_os = "macos") {
+        let contents = format!("{name}/Contents");
+        let macos = tmp.join(&contents).join("MacOS");
+        fs::create_dir_all(&macos).map_err(|e| BuildError::Usage(format!("cannot create {}: {e}", macos.display())))?;
+        let plist = format!("{contents}/Info.plist");
+        fs::write(tmp.join(&plist), info_plist(&stem))
+            .map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", tmp.join(&plist).display())))?;
+        report.files.push(plist);
+        (format!("{contents}/MacOS/{stem}"), &["-bundle"])
+    } else {
+        (name.clone(), &["-shared", "-fPIC"])
+    };
+    compile(loaded, settings, |cmd| {
+        cmd.arg("-fvisibility=hidden")
+            .args(flags)
+            .arg(dir.join(CUnit::source_name(prefix, &loaded.name)))
+            .arg(dir.join(WRAPPER))
+            .arg("-o")
+            .arg(tmp.join(&exe))
+            .arg("-lm");
+    })?;
+
     match path.symlink_metadata() {
         Ok(meta) if meta.is_dir() => fs::remove_dir_all(&path),
         Ok(_) => fs::remove_file(&path),
@@ -167,27 +205,8 @@ pub(super) fn bundle(
     }
     .map_err(|e| BuildError::Usage(format!("cannot remove {}: {e}", path.display())))?;
 
-    let (exe, flags): (_, &[&str]) = if cfg!(target_os = "macos") {
-        let contents = format!("{name}/Contents");
-        let macos = dir.join(&contents).join("MacOS");
-        fs::create_dir_all(&macos).map_err(|e| BuildError::Usage(format!("cannot create {}: {e}", macos.display())))?;
-        let plist = format!("{contents}/Info.plist");
-        fs::write(dir.join(&plist), info_plist(&stem))
-            .map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", dir.join(&plist).display())))?;
-        report.files.push(plist);
-        (format!("{contents}/MacOS/{stem}"), &["-bundle"])
-    } else {
-        (name, &["-shared", "-fPIC"])
-    };
-    compile(loaded, settings, |cmd| {
-        cmd.arg("-fvisibility=hidden")
-            .args(flags)
-            .arg(dir.join(CUnit::source_name(prefix, &loaded.name)))
-            .arg(dir.join(WRAPPER))
-            .arg("-o")
-            .arg(dir.join(&exe))
-            .arg("-lm");
-    })?;
+    fs::rename(tmp.join(&name), &path)
+        .map_err(|e| BuildError::Usage(format!("cannot install {}: {e}", path.display())))?;
     report.files.push(exe);
     Ok(())
 }

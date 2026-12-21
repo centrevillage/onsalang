@@ -564,10 +564,12 @@ fn a_typed_number_is_read_with_or_without_the_unit_and_takes_the_path_of_the_par
             ("small", "-1000", -128.0),
             ("low", "2147483647", 2147483392.0),
             ("low", "-2147483648", -2147483648.0),
-            ("high", "4294967295", 4294967295.0),
         ],
         "txt",
     );
+    // Check every digit of U32::MAX and the tie just below it without a relative tolerance.
+    let r = run(made("txt").parse("high", "4294967295").parse("high", "4294967294.5"));
+    assert_eq!(parsed(&r), [(true, 4294967295.0f64.to_bits()); 2]);
     // The unit of grid.flag is absent from both its display and its accepted inputs.
     check_parse(&[("flag", "On", 1.0), ("flag", "Off", 0.0), ("flag", "1", 1.0), ("flag", "0", 0.0)], "grid");
     let r = run(made("grid").parse("flag", "On switch").parse("flag", "0 switch"));

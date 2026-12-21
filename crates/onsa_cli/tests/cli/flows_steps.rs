@@ -45,6 +45,12 @@ pub flow fine(@param(min: 0.0, max: 100.0, step: 0.1, default: 0.0) g: F64 at pa
 pub flow odd(@param(min: 1, max: 16, step: 2, default: 1) n: U8 at param) -> F32 at sample {
   check_point(n % 2 == 1 || n == 16)
 }
+
+// The only step is the minimum. Scaling it by 10^14 rounds down to 10^16 in F64.
+@export
+pub flow bottom(@param(min: 100.00000000000001, max: 100.5, step: 1.0, default: 100.00000000000001) g: F64 at param) -> F32 at sample {
+  check_point(g == 100.00000000000001 || g == 100.5)
+}
 "#;
 
 #[test]
@@ -52,7 +58,7 @@ fn the_inner_points_of_a_step_are_the_decimal_points() {
     let d = package("flows_steps", POINTS);
     let out = run(d.root(), &["test", "--flows", &d.arg()]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
-    for flow in ["m.level", "m.fine", "m.odd"] {
+    for flow in ["m.level", "m.fine", "m.odd", "m.bottom"] {
         let line = format!("flow {flow} ok");
         assert!(out.stdout.lines().any(|l| l == line), "no line {line:?}: {}", out.stdout);
     }

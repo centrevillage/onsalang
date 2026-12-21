@@ -83,8 +83,8 @@ pub struct Grid {
 }
 
 impl Grid {
-    pub fn point(&self, k: u32) -> f64 {
-        f64::from(k).mul_add(self.inc, self.base) / self.scale
+    pub fn point(&self, k: f64) -> f64 {
+        k.mul_add(self.inc, self.base) / self.scale
     }
 }
 
@@ -128,7 +128,18 @@ pub fn grid(p: &ParamInfo) -> Grid {
     } else {
         (top / inc - base / inc).floor()
     };
-    Grid { base, inc, scale, last }
+    let mut grid = Grid { base, inc, scale, last };
+    // Scaling or division can round up to the next step. Compare in the parameter's type.
+    if let Float(max) = hi
+        && last > 0.0
+    {
+        let x = grid.point(last);
+        let x = if p.kind == ParamKind::Float(crate::FloatKind::F32) { f64::from(x as f32) } else { x };
+        if x > max {
+            grid.last -= 1.0;
+        }
+    }
+    grid
 }
 
 /// Check only evaluated values, including those of independent units (§18.1).

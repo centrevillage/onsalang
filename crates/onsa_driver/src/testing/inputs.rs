@@ -145,7 +145,7 @@ fn parameter(p: &ParamInfo, point: Point, rng: &mut Rng) -> ParamNumber {
     }
     let grid = params::grid(p);
     if grid.inc != 0.0 {
-        let x = grid.point(rng.u32_in(0, grid.last as u32));
+        let x = grid.point(f64::from(rng.u32_in(0, grid.last as u32)));
         return match (lo, hi) {
             (Int(_), Int(_)) => Int(x as i128),
             (Float(a), Float(b)) => Float(x.clamp(a, b)),

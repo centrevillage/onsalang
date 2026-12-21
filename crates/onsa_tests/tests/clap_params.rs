@@ -23,8 +23,8 @@
 //! and 1, so it is true from 0.5 up. The status `CLAP_PROCESS_CONTINUE` of a call that panics is as in tests/clap.rs (M10-01; the spec
 //! does not say the status).
 //!
-//! Not written, because the spec does not say: what `get_value` answers after a value that is not a point or is outside the range, and
-//! the sum of such a value and an amount; a midpoint of two points that is not exact in binary (`step: 0.1`, 0.25); a panic of a value
+//! Not written, because the spec does not say: the sum of an off-grid value and an amount;
+//! a midpoint of two points that is not exact in binary (`step: 0.1`, 0.25); a panic of a value
 //! that changes inside a block (are the frames before it zeros too?); the truncation aside, any other field of `get_info`.
 
 #[path = "clap_params/clap_state.rs"]
@@ -305,11 +305,32 @@ fn a_value_is_brought_to_the_decimal_points_of_the_step() {
             ]),
             r2,
         ),
+        (at(&[("flag", 0.49999999999999994)]), Grid { flag: 0.0, ..r2 }),
         (at(&[("db", -0.00001), ("half", -0.75), ("odd", 8.0), ("third", 0.45), ("flag", 0.49)]), r3),
         (at(&[("db", -6.04), ("shift", -0.21), ("fine", 0.7), ("third", 1.6), ("half", 0.74)]), r4),
         (at(&[("db", -6.1), ("cont", 1.0)]), r5),
         (at(&[("db", -5.96)]), r6),
     ]);
+}
+
+#[test]
+fn f64_steps_stay_in_range_and_keep_the_digits_of_the_origin_and_step() {
+    // §11.7: 16 fractional digits use the typed step. S-1479 (1, 3): the host sees the snapped value and last point.
+    let cases = [
+        ("top", 3.5465999999999998, 2.5466),
+        ("offset", 0.07, 0.07),
+        ("offset", 0.17, 0.17),
+        ("ninth", 0.56, 5.0 * 0.1111111111111111),
+        ("bottom", 100.00000000000001, 100.00000000000001),
+    ];
+    let mut s = Script::new().create("cp.logf").params();
+    for (id, x, _) in cases {
+        s = s.flush(&[set(0, id, x)]).get(id);
+    }
+    let r = run(s);
+    let params = infos(r.one("params"));
+    assert_eq!(params.iter().find(|p| p.name == b"top").unwrap().max, 2.5466);
+    assert_eq!(values(&r), cases.map(|(_, _, want)| want));
 }
 
 #[test]
@@ -690,11 +711,12 @@ fn modulation_of_log_step_integer_and_bool_parameters() {
     // step 0.1, integer step 2 and Bool (true from 0.5 up, S-1475), each round with what the flow reads.
     let base = |id: &str, v: f64| set(0, id, v);
     let m = |id: &str, v: f64| amount(0, id, v);
-    let rounds: [(Vec<Ev>, Grid); 5] = [
+    let rounds: [(Vec<Ev>, Grid); 6] = [
         (
             vec![base("db", -6.0), m("db", 0.04), base("odd", 3.0), m("odd", 0.9), m("flag", 0.5)],
             Grid { db: -6.0, odd: 3.0, flag: 1.0, ..GRID },
         ),
+        (vec![m("flag", 0.49999999999999994)], Grid { db: -6.0, odd: 3.0, flag: 0.0, ..GRID }),
         (vec![m("db", 0.06), m("odd", 1.1), m("flag", 0.4)], Grid { db: -5.9, odd: 5.0, flag: 0.0, ..GRID }),
         (vec![m("db", -0.14), m("odd", -5.0), m("flag", 0.6)], Grid { db: -6.1, odd: 1.0, flag: 1.0, ..GRID }),
         (

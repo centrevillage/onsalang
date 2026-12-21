@@ -34,7 +34,8 @@ static double onsa__snap(const onsa__param* p, double x) {
   if (p->inc != 0) {
     const double scaled = x * p->scale, width = scaled - p->base;
     const double q = isfinite(width) ? width / p->inc : scaled / p->inc - p->base / p->inc;
-    const double k = fmin(p->last, floor(q + 0.5));
+    const double lower = floor(q);
+    const double k = fmin(p->last, lower + (q - lower >= 0.5));
     /* If even the index overflows, the step is below the resolution of x. */
     if (isfinite(k)) x = fma(k, p->inc, p->base) / p->scale;
     x = fmin(r.max, fmax(r.min, x));

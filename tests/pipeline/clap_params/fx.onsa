@@ -103,6 +103,15 @@ pub flow logf(
   freq: F32 at param,
   @param(min: 1, max: 1024, default: 64, scale: "log")
   count: U32 at param,
+  // F64 points checked through get_info and get_value, before conversion to samples.
+  @param(min: 1.5466, max: 3.5465999999999998, step: 1.0, default: 1.5466)
+  top: F64 at param,
+  @param(min: 0.07, max: 1.0, step: 0.1, default: 0.07)
+  offset: F64 at param,
+  @param(min: 0.0, max: 1.0, step: 0.1111111111111111, default: 0.0)
+  ninth: F64 at param,
+  @param(min: 100.00000000000001, max: 100.5, step: 1.0, default: 100.00000000000001)
+  bottom: F64 at param,
 ) -> Logs at sample {
   Logs { freq: freq, count: F32.from(count) }
 }

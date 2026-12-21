@@ -380,6 +380,51 @@ fn a_second_build_makes_the_bundle_again_and_nothing_stays_of_the_first() {
     }
 }
 
+#[test]
+fn a_build_replaces_a_dangling_link_and_a_failed_cc_preserves_the_bundle() {
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let m = plugin_manifest(
+        "voice",
+        "vc_",
+        &plugin_target("plugin", "", ""),
+        &[row("dsp.voice", "ex.voice", "Voice", "effect")],
+    );
+    let d = package("plugin_bundle_cc", &m, &[("dsp.onsa", VOICE)]);
+    let dir = d.root().join("target/plugin");
+    fs::create_dir_all(&dir).unwrap();
+    let bundle = dir.join("vc_voice.clap");
+    symlink("missing", &bundle).unwrap();
+    built(&d, "plugin");
+    assert!(!bundle.is_symlink() && !dir.join("missing").exists());
+
+    let snapshot = || bundle_files("vc_voice").iter().map(|f| fs::read(dir.join(f)).unwrap()).collect::<Vec<_>>();
+    let first = snapshot();
+    let entries = || fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect::<BTreeSet<_>>();
+    let names = entries();
+    let tools = Dir::bare("cc");
+    for expected in [2, 101] {
+        if expected == 101 {
+            // Leave a partial output before failing.
+            tools.write(
+                "cc",
+                "#!/bin/sh\nwhile [ \"$1\" != -o ] && [ $# -gt 0 ]; do shift; done\necho partial > \"$2\"\nexit 1\n",
+            );
+            fs::set_permissions(tools.root().join("cc"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let out = Command::new(ONSA)
+            .current_dir(d.root())
+            .args(["build", "--target", "plugin"])
+            .env("PATH", tools.root())
+            .output()
+            .unwrap();
+        assert_eq!(code(&out), expected, "{out:?}");
+        assert_eq!(entries(), names);
+        assert!(snapshot() == first, "cc failure changed the bundle");
+    }
+}
+
 // ---- 5. the settings of a target ---------------------------------------------------------------------------
 
 /// §15.3 (`provides`, `fp`, `panic` with "reset" the only value that a plugin does not take (S-1468), `memory.bulk`), §14.3: a plugin target with `provides = ["Alloc"]`, one with `fp = "strict-ftz"`, `panic = "trap"`,
