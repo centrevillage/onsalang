@@ -126,9 +126,11 @@ fix|E0020|remove the space|E0002	expected `…` or `…`, found `…`
 fix|E0020|remove the space|E0002	expected an expression, found `…`
 fix|E0020|remove the space|E0002	expected module path, found `…`
 fix|E0020|remove the space|E0002	expected newline or `…`, found `…`
+fix|E0020|remove the space|E0011	`…` and `…` are written in parentheses when they are an end of a range (§#.#)
 fix|E0020|remove the space|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|take the `…` out|E0002	expected a pattern, found `…`
 fix|E0020|take the `…` out|E0011	`…` and `…` are not chained; parenthesize the inner one (§#.#)
+fix|E0020|write `…` before the name|E0002	expected a type, found float literal
 fix|E0020|write `…` before the name|E0002	expected a type, found integer literal
 fix|E0020|write `…`|E0002	expected `…` (parameter types are always written, P#), found `…`
 fix|E0020|write `…`|E0002	expected `…`, found `…`
@@ -139,6 +141,7 @@ fix|E0020|write a line comment|E0020	a postfix `…` is written right after its 
 fix|E0020|write each `…` as `…`|E0002	expected a declaration, found `…`
 fix|E0020|write it against its operand|E0002	expected a declaration, found identifier
 fix|E0020|write it against its operand|E0002	expected an expression, found `…`
+fix|E0020|write it against its operand|E0011	`…` and `…` are written in parentheses when they are an operand (§#.#)
 fix|E0020|write it against its operand|E0020	a callee that is no path of names is called with `…`: `…` calls an item through
 fix|E0020|write it against its operand|E0020	a member `…` is written without spaces around it
 fix|E0020|write the clock on the value|E0001	a number has no suffix

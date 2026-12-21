@@ -22,9 +22,9 @@ pub rt fn read2(u: F32, v: F32) -> F32 {
 @export
 pub flow table_osc(
   @param(min: 1.0, max: 2000.0, default: 110.0)
-  freq: F32 at block,
+  freq: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  morph: F32 at block,
+  morph: F32 at param,
 ) -> F32 at sample {
   let ph: F32 = prev~(^ph_next)
   let p = ph + freq / sample_rate()
@@ -55,7 +55,7 @@ pub rt fn bank_coeffs(sr: F32) -> [Coeffs; M] {
 }
 
 /// 2 次の共振器 1 段
-pub flow section(x: F32 at sample, c: Coeffs at block) -> F32 at sample {
+pub flow section(x: F32 at sample, c: Coeffs at param) -> F32 at sample {
   let y1: F32 = prev~(^y)
   let y2 = prev~(y1)
   let k = c at sample
@@ -76,7 +76,7 @@ pub rt fn weighted_sum(ys: [F32; M], gains: [F32; M]) -> F32 {
 pub flow res_bank(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 1.0)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   let cs = bank_coeffs(sample_rate())
   let gains = [g, 1.0, 1.0, 1.0, 1.0, 1.0]
@@ -108,9 +108,9 @@ pub rt fn make_cycle(shape: F32, gain: F32) -> Cycle {
 @export
 pub flow cycle_osc(
   @param(min: 1.0, max: 2000.0, default: 110.0)
-  freq: F32 at block,
+  freq: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  shape: F32 at block,
+  shape: F32 at param,
 ) -> F32 at sample {
   let t: F32 = prev~(^t_next)
   let cyc: Cycle = prev~(^cyc_next, make_cycle(0.0, 1.0))
@@ -144,7 +144,7 @@ pub struct Tune: Default + PartialEq {
 }
 
 /// 値が変わった刻みでだけ、その値をイベントで出す（初めの値は既定値なので、最初の刻みでも出る）
-pub flow on_change(v: Tune at block) -> Tune at event {
+pub flow on_change(v: Tune at param) -> Tune at event {
   let last = prev~(v at sample)
   if v != last { Some(v) } else { None }
 }
@@ -167,13 +167,13 @@ pub flow resonator(x: F32 at sample, b: Band at event) -> F32 at sample {
 pub flow tuned(
   x: F32 at sample,
   @param(min: 50.0, max: 8000.0, default: 700.0)
-  f1: F32 at block,
+  f1: F32 at param,
   @param(min: 50.0, max: 8000.0, default: 1200.0)
-  f2: F32 at block,
+  f2: F32 at param,
   @param(min: 50.0, max: 8000.0, default: 2600.0)
-  f3: F32 at block,
+  f3: F32 at param,
   @param(min: 10.0, max: 2000.0, default: 100.0)
-  bw: F32 at block,
+  bw: F32 at param,
 ) -> F32 at sample {
   let t = on_change~(Tune { b: [Band { freq: f1, bw: bw }, Band { freq: f2, bw: bw }, Band { freq: f3, bw: bw }] })
   let y0 = resonator~(x, t.b[0])

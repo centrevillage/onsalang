@@ -47,7 +47,8 @@ pub fn energy(xs: Span[F32], from: U32, to: U32) -> F64 {
 /// fails, and so does a difference that overflows to an infinity. `tol` has
 /// to be finite and at least 0 (`-0.0` is 0); otherwise the call fails
 /// without comparing `a` and `b`. A failure is a panic at the call, with one
-/// of the messages (the numbers in the `Show` form, `1.0e308`):
+/// of the messages below, whose wording may change (the numbers in the `Show`
+/// form, `1.0e308`):
 ///
 /// - `assert_near failed: <a> and <b> differ by <abs(a - b)>, more than <tol>`
 /// - `assert_near: the tolerance <tol> is not a finite number at least 0`

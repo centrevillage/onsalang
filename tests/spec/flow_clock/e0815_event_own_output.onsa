@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§11.10", "§11.11", "§18.1"]
 
-// W7-17 U6b/t, S-1237 (spec §11.11: "呼び出しの出力を刻むもの（呼び先の出力の式のクロック。それが呼び先の入力のクロックなら、その入力への引数のクロック）をたどって、その呼び出し自身に戻る形は、決して刻まないので E0815 である"; §18.1: one
+// W7-17 U6b/t, S-1237 (spec §11.11: "呼び出しの出力を刻むもの（呼び先の出力の式のクロック。それが呼び先の入力のクロックなら、その入力への引数のクロック）をたどって、その呼び出し自身に戻る形は、刻みが一度も来ないので E0815 である"; §18.1: one
 // error a unit, the first; the unused binding E0309 only where no other stage has an error): a call whose output is ticked by what ticks the output expression of the callee (by an input of the callee: the clock of the argument to it), and the
 // chain of that leads back to the call, never ticks. The decision is by the structure of the clocks alone (a callee that gives only `None`, a maker that reads 0 for ever, a `when~` that is held by the level of its own event are not the error, see
 // the values in event_own_output_ok_values.onsa). One error for a flow, whatever the number of loops (S-1237: the unit of §18.1); the place is the argument that is to the input that ticks the output, of the first call of the loop in the order of the

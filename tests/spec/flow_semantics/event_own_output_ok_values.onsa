@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.9", "§11.10", "§11.11"]
 
 // The forms that look like a loop of a call and its own output (W7-17 U6b/t; S-1237, S-1251; spec §11.11: "呼び出しの出力を刻むもの（呼び先の出力の式のクロック。それが呼び先の入力のクロックなら、その入力への引数のクロック）をたどって、その呼び出し自身に
-// 戻る形は、決して刻まないので E0815 である"; the example `loops`: `c`, `d` and `g` are fine) and tick: something else than the call itself ticks it (an event from outside, a callee that gives out at each tick of a period, a call between), or the call
+// 戻る形は、刻みが一度も来ないので E0815 である"; the example `loops`: `c`, `d` and `g` are fine) and tick: something else than the call itself ticks it (an event from outside, a callee that gives out at each tick of a period, a call between), or the call
 // is ticked by itself and there is nothing to tell by the clocks (a callee that gives only `None`; a `when~` that holds the part by the level of its own event; a `reset_if~` of its own event as a condition). The error forms are in
 // e0815_event_own_output.onsa. Every value is worked out by hand from the text; the input is `XS` (8 frames, the events of `det` are 3@1 5@4 2@5 7@7, with the sum 0 3 3 3 8 10 10 17 and the count 0 1 1 1 2 3 3 4 by the frame).
 // The events of a period (a callee that gives at each tick of `sample`, of `sample / 2`) are given at the place of the tick, and the receivers of the caller have them after the stage of the callee (§11.11: "作り手より下に書いた式と受け手には、その位置の、出した段より

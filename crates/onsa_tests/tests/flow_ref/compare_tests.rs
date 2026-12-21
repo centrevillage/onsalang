@@ -439,8 +439,7 @@ fn an_f64_that_changed_and_a_rate_that_is_not_the_usual_fail_in_the_interpreter(
 /// R-637, §11.9. Exercise the actual filter across ticks at 0, 32, 64 and 96.
 #[test]
 fn survey_down_agrees_with_the_reference_across_slow_ticks() {
-    // The archived survey uses the former name of the param clock.
-    let survey = include_str!("../../../../tasks/perf_survey_repro/survey.onsa").replace("at block", "at param");
+    let survey = include_str!("../../../../tasks/perf_survey_repro/survey.onsa");
     let test = r#"
 test "down" {
   let xs: [F32; 97] = [1.0; 97]

@@ -5,7 +5,7 @@
   inplace  R-636: ring の状態を写さず、その場で書く（tick の局所への写しと push の頭の (*out) = (*r) を外す）
   chunk    R-637: down の process の輪を 32 サンプルの区切りで分け、遅い段の呼び出しを内の輪の外に出す
   rdsub    R-638: vd の読みの位置の % を一度の比べと引き算にし、整数の検査を外す
-  rdhoist  R-638: rdsub に加え、block の値の遅延の整数部と端数を block の段で 1 回作る
+  rdhoist  R-638: rdsub に加え、param の値の遅延の整数部と端数を param の段で 1 回作る
   nocheck  R-639: 整数の検査（溢れ・添字・NaN の変換）を全て外す
   fminmax  R-640: std の min・max を C の fminf・fmaxf にする（NaN の扱いが違うので、測りのためだけ）
   parsum   R-641: pargate の par~ の出力を配列に書かず、足しながら回す（足す順は同じ）
