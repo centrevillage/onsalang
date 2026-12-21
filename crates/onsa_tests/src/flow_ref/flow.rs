@@ -1,12 +1,12 @@
 //! One instance of a flow (§11.2, §11.3, §11.6): the clock of each `let`, and the two entries `init` and `process`.
-//! The clock of a `let` says when its value is made again: a `let` of a constant or of `init` once, at `init`; of `block`
+//! The clock of a `let` says when its value is made again: a `let` of a constant or of `init` once, at `init`; of `param`
 //! once for each `process` call, a call of 0 frames too; of `sample` for each frame. A `let` of a faster clock reads the
 //! latest value of a slower one. The `let`s of a stage run in the order they are written (§11.2), the stages of a frame
-//! in the order of the clocks, and `e at k` has the clock `k` but not another value (§11.3). S-1196: a value of the parameter kinds
+//! in the order of the clocks, and `e at k` has the clock `k` but not another value (§11.3). S-1196: a tickless value
 //! alone is made at the stage its values decide, `at` seen through, and the clock `k` is what a condition on it is decided by (S-1166);
 //! a value of a tick keeps the clock `k`. The parts of a `let` that are of a slower clock than the `let` are made by the
 //! slower stage (`hoist.rs`, §11.3: "各式を、部分式も含めて、その値と評価されるかどうかが決まる最も遅い段で評価する"), whether the value is
-//! read or not, so a panic of a `block` part is a panic of the `block` stage of a call of 0 frames too. The delays (`state.rs`) are in the `sample` stage, and
+//! read or not, so a panic of a `param` part is a panic of the `param` stage of a call of 0 frames too. The delays (`state.rs`) are in the `sample` stage, and
 //! the second phase of each frame stores what they save, after the stage and before `tick` goes up. The instances of
 //! flows (`Inst`), `reset` (`Instance::reset`) and `render` are here too. A panic of a value of the clock
 //! of a constant is E0419 in the spec (compile time, §11.3): the evaluator makes it at `init` and gives the panic of
@@ -34,15 +34,15 @@ use super::stage::{has_state, kids_in, seen_of, stage_of};
 use super::state::{InstState, Run};
 use super::value::Value;
 
-/// When a value is made: once for good (a constant), at `init`, for each `process` call (`block`), for each tick of a ratio `2^r` of the `sample` of the
-/// body (`Tick(0)` is `sample`, `Tick(-2)` is `sample / 4`, §11.9). The order is that of §11.3 (a constant < `init` < `block` < `sample / N` <
+/// When a value is made: once for good (a constant), at `init`, for each `process` call (`param`), for each tick of a ratio `2^r` of the `sample` of the
+/// body (`Tick(0)` is `sample`, `Tick(-2)` is `sample / 4`, §11.9). The order is that of §11.3 (a constant < `init` < `param` < `sample / N` <
 /// `sample` < `sample * N`): the order of the derive is that of the variants, and of `r`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Clock {
     Const,
     Init,
-    Block,
-    /// The events of a source (§11.11, W7-11 U2): below every tick, above `block`. Two sources are not ordered (E0815): the number says which, not when.
+    Param,
+    /// The events of a source (§11.11, W7-11 U2): below every tick, above `param`. Two sources are not ordered (E0815): the number says which, not when.
     Event(u32),
     Tick(i32),
 }
@@ -60,7 +60,7 @@ impl Clock {
     }
 }
 
-/// What a name stands for in the clocks (S-1196, §11.3): the *stage* its value is made in (a value of the parameter kinds alone is made
+/// What a name stands for in the clocks (S-1196, §11.3): the *stage* its value is made in (a tickless value alone is made
 /// at the stage its values decide, whatever clock `at` gave it) and the clock it is *read* at (the clock `at` gave it, which a condition
 /// on it is decided by, S-1166). The read clock is `None` for a derived clock (`p at (sample / 4)`), which this evaluator has not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,7 +99,7 @@ impl From<Stage> for Clock {
     fn from(s: Stage) -> Clock {
         match s {
             Stage::Init => Clock::Init,
-            Stage::Block => Clock::Block,
+            Stage::Param => Clock::Param,
             Stage::Event(k) => Clock::Event(k),
             Stage::Tick(r) => Clock::Tick(r),
         }
@@ -112,7 +112,7 @@ impl Clock {
     pub fn runs_at(self, stage: Stage) -> bool {
         match (stage, self) {
             (Stage::Init, _) => self <= Clock::Init,
-            (Stage::Block, _) => self == Clock::Block,
+            (Stage::Param, _) => self == Clock::Param,
             (Stage::Event(k), _) => self == Clock::Event(k),
             (Stage::Sample, Clock::Tick(r)) => r >= 0,
             (Stage::Tick(r), _) => self == Clock::Tick(r),
@@ -164,11 +164,11 @@ pub(super) fn seen_local(body: &Body, known: &Known, root: ExprId, l: LocalId) -
 
 /// The clock of `e` (the clock it is *read* at, §11.3: `e at k` has the clock `k`; a condition on it is decided by this clock, S-1166): the
 /// fastest of the names in it. The stage it is made in is [`super::stage::stage_of`], which sees through `at` for a value of the
-/// parameter kinds alone (S-1196). A name has the clock its local has so far
+/// tickless clocks alone (S-1196). A name has the clock its local has so far
 /// (`known`); one that `known` has not must be bound inside `root`, the expression being clocked (an arm of a `match`),
 /// and has no clock of its own: bound anywhere else is an internal error. A constant has none, a delay or an instance
 /// ticks with the `sample` of the body (§11.4: the first argument of a delay is at `sample`, or `^name`, which has no clock of
-/// its own and is read as `sample`, §11.3; a constant or a `block` one is E0813; a delay of an event value ticks at the events of
+/// its own and is read as `sample`, §11.3; a constant or a `param` one is E0813; a delay of an event value ticks at the events of
 /// that value, §11.11), and `e at k` has the clock `k` (§11.3).
 ///
 /// A question is one call of this from outside (see [`Asked`]).
@@ -225,7 +225,7 @@ fn clock_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
             Ok(match body.called(e)? {
                 Called::Builtin(FlowBuiltin::SampleRate) => Clock::Init,
                 Called::Builtin(FlowBuiltin::SampleTick) => Clock::AMBIENT,
-                // §11.4: the clock of a delay is that of its first argument, a tick (`^name` and a parameter kind are read as `sample`, §11.3).
+                // §11.4: the clock of a delay is that of its first argument, a tick (`^name` and a tickless clock are read as `sample`, §11.3).
                 Called::Builtin(FlowBuiltin::Delay(_)) => {
                     let first = args.get(Delay::SAVED).ok_or(Fault::Internal("a delay with no argument"))?;
                     match clock_in(asked, body, known, root, first.expr)? {
@@ -264,7 +264,7 @@ fn clock_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
             Target::Local(l) => seen_local(body, known, root, *l)?.read_at(),
             _ => Ok(Clock::Const),
         },
-        // The arms read the bindings with the clock they have (`kids`): one that a delay holds (`prev~(v)` of an object of an event) is of that clock, not of `sample`, which a delay of a value of the parameter kinds is.
+        // The arms read the bindings with the clock they have (`kids`): one that a delay holds (`prev~(v)` of an object of an event) is of that clock, not of `sample`, which a delay of a tickless value is.
         ExprKind::Match { .. } => {
             kids_in(asked, body, known, root, e, Clock::Const)?.into_iter().try_fold(Clock::Const, |c, kid| {
                 join(c, clock_in(asked, body, &kid.known, root, kid.expr)?)
@@ -336,18 +336,18 @@ pub struct Inst {
     /// The event an entry of this instance gave (§11.11), taken by whoever ran the entry (`Frame::fire_emitted`).
     pub(super) emitted: Vec<Value>,
     pub(super) state: InstState,
-    /// The index of each `par~` around the call that made it, which the arguments of its `block` stage and what a ring gathers of them may read (the bindings of an arm they read are made by `Frame::eval_in_arms`).
+    /// The index of each `par~` around the call that made it, which the arguments of its `param` stage and what a ring gathers of them may read (the bindings of an arm they read are made by `Frame::eval_in_arms`).
     pub(super) scope: Vec<(LocalId, Value)>,
 }
 
 /// The stage of a call a panic came from (§9.2, §11.6): its `init`, the start of a `process` (the lengths of the columns are
-/// compared there, before any state moves), the `block` stage of a `process` (whatever its frames), or the frame `n` of
+/// compared there, before any state moves), the `param` stage of a `process` (whatever its frames), or the frame `n` of
 /// it, counted from 0 in that `process`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanicAt {
     Init,
     Start,
-    Block,
+    Param,
     Sample(usize),
 }
 
@@ -357,7 +357,7 @@ impl PanicAt {
         match self {
             PanicAt::Init => Some(Stage::Init),
             PanicAt::Start => None,
-            PanicAt::Block => Some(Stage::Block),
+            PanicAt::Param => Some(Stage::Param),
             PanicAt::Sample(_) => Some(Stage::Sample),
         }
     }
@@ -394,7 +394,7 @@ pub fn stage_at(view: View, at: Span, callers: &[Span]) -> Option<Stage> {
         let clock = super::hoist::part_clock(&body, &step.known, step.init, at).ok()?.unwrap_or(step.clock);
         Some(match clock {
             Clock::Const | Clock::Init => Stage::Init,
-            Clock::Block => Stage::Block,
+            Clock::Param => Stage::Param,
             Clock::Event(_) | Clock::Tick(_) => Stage::Sample,
         })
     })
@@ -429,7 +429,7 @@ struct Events {
     took: RefCell<Vec<(usize, Value)>>,
 }
 
-/// What a call of `render` is given (§11.6): the inputs of `init` and of `block` by name, the columns of the `sample`
+/// What a call of `render` is given (§11.6): the inputs of `init` and of `param` by name, the columns of the `sample`
 /// inputs, and the frames of a flow that has none of them.
 #[derive(Clone, Copy, Default)]
 pub struct Call<'c> {
@@ -490,11 +490,11 @@ fn give<V: std::borrow::Borrow<Value>>(
 }
 
 /// The steps the clocks of `at` run, in the order they are written (the output is a step too, the last). A step of a faster clock
-/// is not run, but the parts of it that this stage makes are (`hoist::pre`, in the order of the steps: a `let` of `block` that the
+/// is not run, but the parts of it that this stage makes are (`hoist::pre`, in the order of the steps: a `let` of `param` that the
 /// part reads is made before it), and so is a step of a slower clock that holds a call (S-1233, S-1206, S-1159, S-1128: the work a call has in this stage is done where
 /// the call is written, whether its output is read here or not, so there is one walk of the body for a stage and the stage is its argument).
 // S-1093 (1): a `let` and the output expression of a stage are evaluated whether or not a value is read from them (so one that
-// panics does, in a branch not taken too, and the output of `block` or `init` in a call of 0 frames too).
+// panics does, in a branch not taken too, and the output of `param` or `init` in a call of 0 frames too).
 pub(super) fn stage(f: &mut Frame, steps: &[Step], out: &mut Value, at: Stage) -> Result<(), Stop> {
     for s in steps {
         // Where a call that an expression of the step reads is written (`read_call` makes the arguments the call gathers there).
@@ -521,7 +521,7 @@ pub(super) fn stage(f: &mut Frame, steps: &[Step], out: &mut Value, at: Stage) -
 
 /// One entry of `inst` in its frame `f` (the time is `f.run.ctx`): the inputs of the stage `at` (`given`, by name), its
 /// `let`s, then what the stage has besides: at `init` the nodes (the delays, the instances it calls), for any other stage the stage of the instances it calls that runs in it
-/// (in the walk, §11.9, S-1088, at `block` also the `block` stage of those, a call of 0 frames too), and for a tick the second phase of the delays (§11.4), whose saves are stored at once.
+/// (in the walk, §11.9, S-1088, at `param` also the `param` stage of those, a call of 0 frames too), and for a tick the second phase of the delays (§11.4), whose saves are stored at once.
 pub(super) fn enter<V: std::borrow::Borrow<Value>>(
     f: &mut Frame,
     inst: &mut Inst,
@@ -565,7 +565,7 @@ fn enter_end(f: &mut Frame, inst: &mut Inst, decl: &FlowDef, at: Stage, whole: S
             f.commit(whole)
         }
         // The parts that read a `^name` and that this stage makes are made at its end (S-1244).
-        Stage::Block => f.commit(whole),
+        Stage::Param => f.commit(whole),
         _ => {
             if at == Stage::Sample {
                 f.save_gathers(whole)?;
@@ -705,7 +705,7 @@ impl Inst {
         let out = seen_of(body, &known, tail, tail).map_err(at(tail))?;
         let ambient = stage_of(body, &known, tail, tail).map_err(at(tail))? == Clock::AMBIENT;
         let emits = matches!(output_stage(decl).map_err(at(tail))?, Stage::Event(_));
-        // The clock of an event output is that of its expression (`at` counted): the events come at its ticks, at each `sample` of the body for the parameter kinds alone (§11.11).
+        // The clock of an event output is that of its expression (`at` counted): the events come at its ticks, at each `sample` of the body for the tickless clocks alone (§11.11).
         let clock = match (emits, out.read) {
             (true, Some(c @ (Clock::Tick(_) | Clock::Event(_)))) => c.rooted(),
             (true, _) => Clock::Sample,
@@ -770,7 +770,7 @@ impl<'a> Instance<'a> {
         done.and(kept).map(|()| Instance { body, decl, me, plans, ctx, used, reset_failed: None })
     }
 
-    /// `process` over `frames` frames: the `let`s of `block` once (`params`, by name), a call of 0 frames too, and for
+    /// `process` over `frames` frames: the `let`s of `param` once (`params`, by name), a call of 0 frames too, and for
     /// each frame the `sample` inputs (`inputs`, a column of `frames` values for each, by name), the `let`s of `sample`
     /// and the output. The outputs, one for each frame; `tick` goes up by one for each frame that is done.
     pub fn process<'h>(
@@ -800,7 +800,7 @@ impl<'a> Instance<'a> {
         Outcome::of(self.stages(params, inputs, frames, host, &Events::default()))
     }
 
-    /// The one `process`, with the stage a stop is at (`block`, then each frame).
+    /// The one `process`, with the stage a stop is at (`param`, then each frame).
     fn stages<'h>(
         &mut self,
         params: &[(&str, Value)],
@@ -824,8 +824,8 @@ impl<'a> Instance<'a> {
             if inputs.iter().any(|(_, column)| column.len() != frames) {
                 return Err(Stop { fault: Fault::Panic(PanicKind::Length), at });
             }
-            stage = PanicAt::Block;
-            enter(&mut f, &mut self.me, decl, Stage::Block, params)?;
+            stage = PanicAt::Param;
+            enter(&mut f, &mut self.me, decl, Stage::Param, params)?;
             for n in 0..frames {
                 stage = PanicAt::Sample(n);
                 let run = f.run.as_mut().ok_or(Stop { fault: Fault::Internal("a frame with no run"), at })?;

@@ -1,28 +1,28 @@
 # flow_ref 1 source=tests/spec/flow_semantics/caret_chosen_panic_place.onsa tests=38 evaluated=38 unavailable=0 skipped=0 waiting=0
 @ o3: the first written of two late parts is made first
 render caret_chosen_panic_place.o3 sr=0x41000000 cfg j=3 params bl=12 in x=[1 2 3 4 5 6]
-panic block
+panic param
 @ o3z: the same in a call of 0 frames
 render caret_chosen_panic_place.o3 sr=0x41000000 cfg j=3 params bl=12 in x=[]
-panic block
+panic param
 @ o5: the object is bl
 render caret_chosen_panic_place.o5 sr=0x41000000 cfg j=3 params bl=12 in x=[1 2 3 4 5 6]
-panic block
+panic param
 @ o5z: the same in a call of 0 frames
 render caret_chosen_panic_place.o5 sr=0x41000000 cfg j=3 params bl=12 in x=[]
-panic block
-@ o6: the part of block with no ^name is made where it is written
+panic param
+@ o6: the part of param with no ^name is made where it is written
 render caret_chosen_panic_place.o6 sr=0x41000000 cfg j=3 params bl=12 in x=[1 2 3 4 5 6]
-panic block
+panic param
 @ o6z: the same in a call of 0 frames
 render caret_chosen_panic_place.o6 sr=0x41000000 cfg j=3 params bl=12 in x=[]
-panic block
-@ o7: the part with ^hi of init does not panic at init (100 / 9), the end of block does
+panic param
+@ o7: the part with ^hi of init does not panic at init (100 / 9), the end of param does
 render caret_chosen_panic_place.o7 sr=0x41000000 cfg j=3 params bl=12 in x=[1 2 3 4 5 6]
-panic block
+panic param
 @ o7z: the same in a call of 0 frames
 render caret_chosen_panic_place.o7 sr=0x41000000 cfg j=3 params bl=12 in x=[]
-panic block
+panic param
 @ ps3_0186 c0: j = 0, the arm 0 of the plain match
 render caret_chosen_panic_place.ps3_0186 sr=0x41000000 cfg j=0 params bl=0 in x=[1 2 3 4 5 6]
 out=[0 9 23 25 27 29]
@@ -59,33 +59,33 @@ panic init
 @ t11z: the same in a call of 0 frames
 render caret_chosen_panic_place.t11 sr=0x41000000 cfg j=4 params bl=5 in x=[]
 panic init
-@ p1: the arm of a match~ on ^hb, a part of block made where it is written
+@ p1: the arm of a match~ on ^hb, a part of param made where it is written
 render caret_chosen_panic_place.p1 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ p4: the same with a plain match
 render caret_chosen_panic_place.p4 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ p5: no ^name, the arm first
 render caret_chosen_panic_place.p5 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ p7: the call in the arm of a match~ on ^hb does its work where it is written
 render caret_chosen_panic_place.p7 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ p8: the same with the object bl
 render caret_chosen_panic_place.p8 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ p9: two late parts in two delays
 render caret_chosen_panic_place.p9 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ p10: the same with no ^name
 render caret_chosen_panic_place.p10 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ p11: two branches chosen by a ^name
 render caret_chosen_panic_place.p11 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
-@ p12: an arm of block, then a late match
+panic param
+@ p12: an arm of param, then a late match
 render caret_chosen_panic_place.p12 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ t9: the arm 0 is taken at init
 render caret_chosen_panic_place.t9 sr=0x41000000 cfg j=4 params bl=5 in x=[1 2 3 4 5 6]
 panic init
@@ -106,10 +106,10 @@ render caret_chosen_panic_place.t13 sr=0x41000000 cfg j=4 params bl=5 in x=[]
 panic init
 @ p3: the binding chosen by a ^name in the guard of the arm 1 is made at the end of the stage
 render caret_chosen_panic_place.p3 sr=0x41000000 params bl=12 in x=[1 2 3 4]
-panic block
+panic param
 @ e1: the term written after the if is made before the branch chosen by a ^name of init
 render caret_chosen_panic_place.e1 sr=0x41000000 cfg j=4 params bl=5 in x=[1 2 3 4]
-panic block
+panic param
 @ e2: a let written after q is made before the end of the stage
 render caret_chosen_panic_place.e2 sr=0x41000000 cfg j=4 params bl=5 in x=[1 2 3 4]
-panic block
+panic param

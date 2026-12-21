@@ -19,7 +19,7 @@ flow rs(x: F32 at sample) -> F32 at sample {
   y
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -40,12 +40,12 @@ pub flow reset_n(r: Bool at sample) -> F32 at sample {
   rs~(ramp~()).reset_if~(r)
 }
 
-pub flow down_p(f: F32 at block) -> F32 at sample {
+pub flow down_p(f: F32 at param) -> F32 at sample {
   let s = (acc~(f)).down~(2)
   s at sample
 }
 
-pub flow down_n(f: F32 at block) -> F32 at sample {
+pub flow down_n(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   s at sample
 }

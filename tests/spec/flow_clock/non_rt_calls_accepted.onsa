@@ -8,7 +8,7 @@
 // result is at the clock of its arguments), the `init` of a delay, or an argument of another such
 // call. An `rt` fn takes a constant like any value, and a constant is at no clock, so it is also a
 // delay's `init` and a `par~` body. (A call at the clock `sample`, and the call with an argument at
-// `block`, are the diagnostics of the other cases.)
+// `param`, are the diagnostics of the other cases.)
 
 pub fn design(v: F32) -> F32 { v * 0.5 }
 pub rt fn half(v: F32) -> F32 { v * 0.5 }
@@ -51,12 +51,12 @@ pub flow constant_chain(x: F32 at sample) -> F32 at sample {
 pub flow constants_at_every_clock(x: F32 at sample) -> F32 at sample {
   let k = half(2.0) + 1.0
   let a = k at init
-  let b = k at block
+  let b = k at param
   let c = k at sample
   x * (a + b + c)
 }
 
-pub flow sample_rate_at_block(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow sample_rate_at_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let k = sample_rate() * p
   x * k
 }

@@ -8,12 +8,12 @@
 // 305 ... for f = 1. A part under `when~` runs on the frames where the condition holds (the j-th of them is its run j), its grid and its delays count those runs, not the frames (§11.9, §11.10), `sample_tick()` in it is the time of the
 // caller whether or not it ran (§11.4), and the frames where it is stopped read its last output, `T.default()` before its first run.
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -37,7 +37,7 @@ flow tkf() -> F32 at sample {
 }
 
 // `a` counts the runs of its child under `.down~(4)` (which tick at the runs 0, 4, 8), `t` is the time that child reads (the time of the caller divided by 4): 100 a + t.
-flow slow(r: F32 at block) -> F32 at sample {
+flow slow(r: F32 at param) -> F32 at sample {
   let a = acc~(r).down~(4)
   let t = tkf~().down~(4)
   (a at sample) * 100.0 + (t at sample)
@@ -51,7 +51,7 @@ pub flow with_true() -> F32 at sample {
   slot~(1.0).when~(true)
 }
 
-pub flow with_block(c: Bool at block) -> F32 at sample {
+pub flow with_block(c: Bool at param) -> F32 at sample {
   slot~(1.0).when~(c)
 }
 
@@ -85,7 +85,7 @@ pub flow both(a: Bool at sample) -> F32 at sample {
   slot~(1.0).when~(a).when~(k <= 2.0 || k >= 5.0)
 }
 
-test "a condition that always holds changes nothing: a literal, a block value, an init value" {
+test "a condition that always holds changes nothing: a literal, a param value, an init value" {
   var a: [F32; 8] = [0.0; 8]
   var b: [F32; 8] = [0.0; 8]
   var c: [F32; 8] = [0.0; 8]
@@ -116,7 +116,7 @@ test "a condition that never holds leaves the output at T.default() for the whol
   assert b == [0.0; 6]
 }
 
-test "a block condition is read once for each call of process, so the calls cut where the part stops and runs again" {
+test "a param condition is read once for each call of process, so the calls cut where the part stops and runs again" {
   // c is true for the frames 0 .. 2 (the runs 0 .. 2: 101 102 203), false for 3 .. 5 (the last output, 203), true for 6 and 7 (the runs 3 and 4: 204 305).
   var out: [F32; 8] = [0.0; 8]
   var st = with_block.init(8.0)

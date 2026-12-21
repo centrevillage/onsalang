@@ -401,9 +401,9 @@ mod tests {
             ),
             // The attribute follows code on its line.
             (
-                "flow g(x: F32 at sample, @param(min: 0.0)\n  /// l\n  l: F32 at block,\n) -> F32 at sample {\n  x\n}\n",
+                "flow g(x: F32 at sample, @param(min: 0.0)\n  /// l\n  l: F32 at param,\n) -> F32 at sample {\n  x\n}\n",
                 "/// l",
-                "flow g(x: F32 at sample,\n  /// l\n  @param(min: 0.0)\n  l: F32 at block,\n) -> F32 at sample {\n  x\n}\n",
+                "flow g(x: F32 at sample,\n  /// l\n  @param(min: 0.0)\n  l: F32 at param,\n) -> F32 at sample {\n  x\n}\n",
             ),
             // The texts are compared exactly (the cases of `tests/spec/` do
             // not compare the width of the white space): the lines go to the
@@ -423,9 +423,9 @@ mod tests {
             // line break is added.
             ("@fp(relaxed)\r\n/// d\r\nfn f() {\r\n}\r\n", "/// d", "/// d\r\n@fp(relaxed)\r\nfn f() {\r\n}\r\n"),
             (
-                "flow g(x: F32 at sample, @param(min: 0.0)\r\n  /// l\r\n  l: F32 at block,\r\n) -> F32 at sample {\r\n  x\r\n}\r\n",
+                "flow g(x: F32 at sample, @param(min: 0.0)\r\n  /// l\r\n  l: F32 at param,\r\n) -> F32 at sample {\r\n  x\r\n}\r\n",
                 "/// l",
-                "flow g(x: F32 at sample,\r\n  /// l\r\n  @param(min: 0.0)\r\n  l: F32 at block,\r\n) -> F32 at sample {\r\n  x\r\n}\r\n",
+                "flow g(x: F32 at sample,\r\n  /// l\r\n  @param(min: 0.0)\r\n  l: F32 at param,\r\n) -> F32 at sample {\r\n  x\r\n}\r\n",
             ),
         ] {
             assert_eq!(e0004(src), vec![(doc.to_string(), Some(fixed.to_string()))], "{src}");
@@ -436,7 +436,7 @@ mod tests {
         // the candidate is `//`.
         for src in [
             "fn f(@fp(relaxed)\n  /// x\n  x: I32) {\n}\n",
-            "flow g(\n  @param(min: 0.0)\n  inout\n  /// x\n  x: F32 at block,\n) -> F32 at block {\n  x\n}\n",
+            "flow g(\n  @param(min: 0.0)\n  inout\n  /// x\n  x: F32 at param,\n) -> F32 at param {\n  x\n}\n",
         ] {
             assert_eq!(e0004(src), vec![("/// x".to_string(), Some(src.replace("/// x", "// x")))], "{src}");
         }

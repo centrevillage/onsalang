@@ -23,7 +23,7 @@ flow wrap_inc(m: U32 at event) -> U32 at event { Some(inc~(m)) }
 flow held(m: U32 at event) -> U32 at event { Some(m at sample) }
 flow held_p(m: U32 at event) -> U32 at event { Some((m at sample) + 1) }
 flow half(m: U32 at event) -> U32 at event { Some(m at (sample / 2)) }
-flow every_in(k: U32 at block, m: U32 at event) -> U32 at event { Some(k) }
+flow every_in(k: U32 at param, m: U32 at event) -> U32 at event { Some(k) }
 flow never(m: U32 at event) -> U32 at event { None }
 
 flow sum_ev(m: U32 at event) -> U32 at event {
@@ -81,7 +81,7 @@ test "g: the part that gives out only when it reads a value that is not 0 reads 
   }
 }
 
-// ---- the callee gives out at each tick of a period, of `sample` (with its input a value read at `sample`), of `sample / 2`, or at the period of the flow with a value of a parameter kind only
+// ---- the callee gives out at each tick of a period, of `sample` (with its input a value read at `sample`), of `sample / 2`, or at the period of the flow with a tickless value only
 
 // `half` gives out at the frames 0 2 4 6 the last event of its m (0 first), and m has the events of h through the delay (5 first)
 pub flow half_period_in_the_loop() -> U32 at sample {
@@ -110,7 +110,7 @@ test "half in the loop: gives out at the frames of the grid of two, the last val
   }
 }
 
-test "a value of a parameter kind only is given out at each frame of the period of the flow, whatever m has" {
+test "a tickless value only is given out at each frame of the period of the flow, whatever m has" {
   let o = parameter_only_in_the_loop.render(8, 8.0)
   let w: [U32; 8] = [3, 6, 9, 12, 15, 18, 21, 24]
   for t in 0 ..< 8 {

@@ -6,17 +6,17 @@
 // W10-08 U1/t, S-588, S-834 (spec §6.5: "`@host` の種類の誤りは E0005 で、修正候補は一覧の値"; "括弧の中は、閉じた括弧の中のトークンによらず値として扱い"; "`@param` と `@host` は flow の入力"): a kind that is not
 // one of the five of §11.7 is E0005 however it is written, with the five kinds as its candidates; so is `@host` at a place that is not an input of a flow. One error in each unit.
 
-pub flow misspelled(@host(sig_den) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+pub flow misspelled(@host(sig_den) bpm: F64 at param) -> F64 at sample { bpm }   //~ E0005
 
-pub flow capital(@host(sig_den) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+pub flow capital(@host(sig_den) bpm: F64 at param) -> F64 at sample { bpm }   //~ E0005
 
-pub flow without_a_kind(@host(sig_den) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+pub flow without_a_kind(@host(sig_den) bpm: F64 at param) -> F64 at sample { bpm }   //~ E0005
 
-pub flow empty_parens(@host(sig_den) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+pub flow empty_parens(@host(sig_den) bpm: F64 at param) -> F64 at sample { bpm }   //~ E0005
 
-pub flow a_number(@host(sig_den) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+pub flow a_number(@host(sig_den) bpm: F64 at param) -> F64 at sample { bpm }   //~ E0005
 
-pub flow two_kinds(@host(sig_den) bpm: F64 at block) -> F64 at sample { bpm }   //~ E0005
+pub flow two_kinds(@host(sig_den) bpm: F64 at param) -> F64 at sample { bpm }   //~ E0005
 
 @host(tempo)   //~ E0005
 pub struct OnAStruct {

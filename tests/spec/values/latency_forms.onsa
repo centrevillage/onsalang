@@ -44,9 +44,9 @@ pub flow generic_and_closure(x: F32 at sample) -> F32 at sample { x }
 pub flow three_attributes(
   x: F32 at sample,
   @host(tempo)
-  bpm: F64 at block,
+  bpm: F64 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

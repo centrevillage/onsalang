@@ -5,27 +5,27 @@
 // W10-06 U4, S-1396 (spec §11.7: "`unit` と `label` は U+0000 を含められない", E0809): the table of the C API has them as `const char*`, which ends at the first U+0000. Also in a flow that is not exported (`onsa check`
 // reports it, S-632), in both spellings (`\0`, `\u{0}`), at the start, in the middle and at the end. The other characters, a control character too, and a backslash before a `0` that is no escape, are as before.
 
-pub flow label_in_the_middle(x: F32 at sample, @param(default: 0.5, label: "Cut\0off") p: F32 at block) -> F32 at sample { x * p } //~ E0809
+pub flow label_in_the_middle(x: F32 at sample, @param(default: 0.5, label: "Cut\0off") p: F32 at param) -> F32 at sample { x * p } //~ E0809
 
-pub flow label_at_the_start(x: F32 at sample, @param(default: 0.5, label: "\u{0}Cut") p: F32 at block) -> F32 at sample { x * p } //~ E0809
-
-@export
-pub flow unit_at_the_end(x: F32 at sample, @param(default: 0.5, unit: "Hz\0") p: F32 at block) -> F32 at sample { x * p } //~ E0809
+pub flow label_at_the_start(x: F32 at sample, @param(default: 0.5, label: "\u{0}Cut") p: F32 at param) -> F32 at sample { x * p } //~ E0809
 
 @export
-pub flow unit_alone(x: F32 at sample, @param(default: 0.5, unit: "\u{0000}") p: F32 at block) -> F32 at sample { x * p } //~ E0809
+pub flow unit_at_the_end(x: F32 at sample, @param(default: 0.5, unit: "Hz\0") p: F32 at param) -> F32 at sample { x * p } //~ E0809
 
-pub flow of_a_bool(x: F32 at sample, @param(default: true, label: "On\0") p: Bool at block) -> F32 at sample { if p { x } else { 0.0 } } //~ E0809
+@export
+pub flow unit_alone(x: F32 at sample, @param(default: 0.5, unit: "\u{0000}") p: F32 at param) -> F32 at sample { x * p } //~ E0809
+
+pub flow of_a_bool(x: F32 at sample, @param(default: true, label: "On\0") p: Bool at param) -> F32 at sample { if p { x } else { 0.0 } } //~ E0809
 
 @export
 pub flow the_others_are_fine(
   x: F32 at sample,
   @param(default: 0.5, label: "Osc 1\nCutoff", unit: "\t")
-  a: F32 at block,
+  a: F32 at param,
   @param(default: 0.5, label: "\u{1b}[31mred", unit: "")
-  b: F32 at block,
+  b: F32 at param,
   @param(default: 0.5, label: "周波数", unit: "\\0")
-  c: F32 at block,
+  c: F32 at param,
 ) -> F32 at sample {
   x * a * b * c
 }

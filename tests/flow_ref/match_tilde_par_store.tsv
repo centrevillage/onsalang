@@ -18,7 +18,7 @@ out[0]=[0x00000000 0x41200000]
 out[1]=[0x00000000 0x41300000]
 out[2]=[0x00000000 0x41400000]
 out[3]=[0x00000000 0x41500000]
-@ a block input of an arm in a par~ reads the binding and the index of its replica
+@ a param input of an arm in a par~ reads the binding and the index of its replica
 render match_tilde_par_store.a_block_input_in_each_replica sr=0x41000000 params k=3 in x=[0x40000000 0x3f800000]
 out[0]=[0x40c00000 0x40400000]
 out[1]=[0x41000000 0x40800000]

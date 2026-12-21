@@ -8,7 +8,7 @@
 // candidate = 1
 // clean = true
 
-// W4-04 U9, S-82, R-87 (5), S-542: the one candidate of an E0320 on a `block` input of a flow
+// W4-04 U9, S-82, R-87 (5), S-542: the one candidate of an E0320 on a `param` input of a flow
 // renames the input, every read of it in the body of the flow, and the field of the generated
 // `Params` that has the name of the input (§11.6): the literal `voice.Params { … }`, the pattern
 // and the read `p.name` in other units. The file is clean after it (`clean`), so a unit that
@@ -18,7 +18,7 @@
 pub flow voice(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  gainAmount: F32 at block, //~ E0320
+  gainAmount: F32 at param, //~ E0320
 ) -> F32 at sample {
   let y = x * gainAmount
   y + gainAmount * 0.0

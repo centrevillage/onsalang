@@ -43,7 +43,7 @@ pub flow delay_after_a_flow_output(m: Bent at event, bend: F32 at sample) -> F32
   vdelay~(lp~(m.note) + bend, 2.0, 8)
 }
 
-pub flow vdelay_length_of_the_event_or_a_block_value(m: F32 at event, d: F32 at block) -> F32 at event {
+pub flow vdelay_length_of_the_event_or_a_block_value(m: F32 at event, d: F32 at param) -> F32 at event {
   Some(vdelay~(m, m, 8) + vdelay~(m, d, 8))
 }
 

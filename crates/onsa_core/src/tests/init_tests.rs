@@ -17,7 +17,7 @@ const SRC: &str = "pub flow f(x: F32 at sample, c: Bool at sample, o: Option[I32
   let q = delay~(x, 2)
   p + m + r[0] + q
 }
-pub flow slow(l: F32 at (sample / 4), b: Bool at block) -> F32 at sample {
+pub flow slow(l: F32 at (sample / 4), b: Bool at param) -> F32 at sample {
   prev~(l).reset_if~(b at (sample / 16)).when~(l > 0.0) at sample
 }
 flow acc(x: F32 at sample) -> F32 at sample {

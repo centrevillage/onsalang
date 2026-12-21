@@ -80,11 +80,11 @@ pub flow gain(
   /// Documents the level, in two
   /// lines.
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
   /// Documents the offset, after a plain comment.
   // A plain comment between the doc comment and the attribute.
   @param(min: -1.0, max: 1.0, default: 0.0)
-  offset: F32 at block,
+  offset: F32 at param,
 ) -> F32 at sample {
   x * level + offset
 }

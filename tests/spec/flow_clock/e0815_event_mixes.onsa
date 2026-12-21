@@ -7,7 +7,7 @@
 // を書く"、and the example `event_mix`: "`(a + b) + z`" is "E0815: 内側の a + b に最大のクロックが無い", "`(a + z) + b`" is "通る", "`(a at sample) + b`" is "直した形"): the events of two inputs are not comparable, so the operands `a` and `b` of one expression have no greatest clock: E0815 at the expression, and it is the inner expression that is the error
 // (the clock of a sum is the one of its own operands: not the clock of the larger expression, a `let` or the place where it is read), so `(a + b) + z`, `(a + b) at sample`, `smooth~(a + b)`, a condition and a `let` of it are the same error. The sum
 // with a `sample` operand between the two is the clock `sample` and is fine: `(a + z) + b`, `z + a + b`, and the one with `at` on a side. There is no candidate (S-1095: the note says an `at` on each event value, `fixes = 0` checks it).
-// The length `d` of `vdelay~` is the clock of its first argument or a parameter kind (§11.4), so the event of another input there is the same error. The binding of an arm of `match~` is as fast as its scrutinee and the guards up to its arm (§11.5), so a guard on another event makes it have no clock. One error per flow (§18.1). `a` and `b` are the events of two inputs,
+// The length `d` of `vdelay~` is the clock of its first argument or a tickless clock (§11.4), so the event of another input there is the same error. The binding of an arm of `match~` is as fast as its scrutinee and the guards up to its arm (§11.5), so a guard on another event makes it have no clock. One error per flow (§18.1). `a` and `b` are the events of two inputs,
 // `z` and `x` are `sample` values.
 
 pub struct Note: Default {
@@ -70,7 +70,7 @@ pub flow binding_of_an_arm_and_a_guard_of_another_event(a: F32 at event, b: F32 
   match~ a { n if b > 0.0 => n + smooth~(x), _ => 0.0 }   //~ E0815
 }
 
-// §11.4: "`d` は第 1 引数と同じクロックか、暗黙に読めるもの（パラメータの種類、イベントの値）": `d` is the clock of the first argument or the parameter kinds, and the event of another input has no order with it.
+// §11.4: "`d` は第 1 引数と同じクロックか、暗黙に読めるもの（刻まない値、イベントの値）": `d` is the clock of the first argument or the tickless clocks, and the event of another input has no order with it.
 pub flow length_of_another_event(m: F32 at event, n: F32 at event) -> F32 at sample {
   vdelay~(m, n, 8)   //~ E0815
 }
@@ -80,7 +80,7 @@ pub flow length_of_the_same_event(m: F32 at event) -> F32 at sample {
   vdelay~(m, m, 8)
 }
 
-pub flow length_of_a_parameter(m: F32 at event, d: F32 at block) -> F32 at sample {
+pub flow length_of_a_parameter(m: F32 at event, d: F32 at param) -> F32 at sample {
   vdelay~(m, d, 8)
 }
 

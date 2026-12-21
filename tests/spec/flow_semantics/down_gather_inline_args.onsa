@@ -4,79 +4,79 @@
 // spec = ["§11.9", "§11.3"]
 
 // The argument a chain of `.down~(N)` gathers, written in the call (W7-16 U6a2/b, the parent): an expression of a slower clock lifted with `at`, a delay of a slower `let`, the output of
-// another chain lifted with `at`, a value of `block` and an `if`. Each is the same as the form that binds the argument to a `let` first (§11.3: a `let` changes no value), and the first pair is also
+// another chain lifted with `at`, a value of `param` and an `if`. Each is the same as the form that binds the argument to a `let` first (§11.3: a `let` changes no value), and the first pair is also
 // worked out by hand: `h` is 3, 6, 9, 12 at the frames 0, 2, 4, 6 (`cnt` under `.down~(2)` with p = 3), so `(h + 1) at sample` is 4 4 7 7 10 10 13 13, and the tick at the frame c gathers the frames
 // c - 2 and c - 1 (§11.9): 0 before the first, then 44, 77, 110.
 
-flow cnt(i0: U32 at block) -> U32 at sample {
+flow cnt(i0: U32 at param) -> U32 at sample {
   let n = (i0 + prev~(^n)) % 997
   n
 }
 
 flow g2(a: U32 at (sample * 2)) -> U32 at sample { a[0] * 10 + a[1] }
 
-flow mk(i0: U32 at block) -> U32 at (sample * 2) { [i0, i0 + 5] }
+flow mk(i0: U32 at param) -> U32 at (sample * 2) { [i0, i0 + 5] }
 
-pub flow lifted(p: U32 at block) -> U32 at sample {
+pub flow lifted(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(2)
   g2~((h + 1) at sample).down~(2) at sample
 }
 
-pub flow lifted_let(p: U32 at block) -> U32 at sample {
+pub flow lifted_let(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(2)
   let a = (h + 1) at sample
   g2~(a).down~(2) at sample
 }
 
-pub flow lifted_half(p: U32 at block) -> U32 at sample {
+pub flow lifted_half(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(4)
   g2~((h + 1) at (sample / 2)).down~(4) at sample
 }
 
-pub flow lifted_half_let(p: U32 at block) -> U32 at sample {
+pub flow lifted_half_let(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(4)
   let a = (h + 1) at (sample / 2)
   g2~(a).down~(4) at sample
 }
 
-pub flow in_a_let(p: U32 at block) -> U32 at sample {
+pub flow in_a_let(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(2)
   let r = g2~((h + 1) at sample).down~(2) at sample
   r + 1
 }
 
-pub flow in_a_let_let(p: U32 at block) -> U32 at sample {
+pub flow in_a_let_let(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(2)
   let a = (h + 1) at sample
   let r = g2~(a).down~(2) at sample
   r + 1
 }
 
-pub flow delayed(p: U32 at block) -> U32 at sample {
+pub flow delayed(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(2)
   g2~(prev~(h) at sample).down~(2) at sample
 }
 
-pub flow delayed_let(p: U32 at block) -> U32 at sample {
+pub flow delayed_let(p: U32 at param) -> U32 at sample {
   let h = cnt~(p).down~(2)
   let a = prev~(h) at sample
   g2~(a).down~(2) at sample
 }
 
-pub flow dealt(p: U32 at block) -> U32 at sample {
+pub flow dealt(p: U32 at param) -> U32 at sample {
   g2~((mk~(p).down~(4) at sample)).down~(2) at sample
 }
 
-pub flow dealt_let(p: U32 at block) -> U32 at sample {
+pub flow dealt_let(p: U32 at param) -> U32 at sample {
   let a = mk~(p).down~(4) at sample
   g2~(a).down~(2) at sample
 }
 
-pub flow of_block(p: U32 at block) -> U32 at sample {
+pub flow of_block(p: U32 at param) -> U32 at sample {
   g2~(p + 1).down~(2) at sample
 }
 
-pub flow of_block_let(p: U32 at block) -> U32 at sample {
+pub flow of_block_let(p: U32 at param) -> U32 at sample {
   let a = p + 1
   g2~(a).down~(2) at sample
 }
@@ -136,7 +136,7 @@ test "lifted to sample / 2 under down 4, in a let, a delay of a slower let, the 
   assert g[11] != 0
 }
 
-test "a value of block and an if in the call: as with a let" {
+test "a value of param and an if in the call: as with a let" {
   var a: [U32; 6] = [99; 6]
   var b: [U32; 6] = [99; 6]
   var sa = of_block.init(8.0)

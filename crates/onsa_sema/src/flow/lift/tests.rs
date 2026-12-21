@@ -213,7 +213,7 @@ fn the_lift_of_a_chain_names_the_tick_it_runs_on() {
     ] {
         let src = format!(
             "pub flow lp(x: F32 at sample) -> F32 at sample {{\n  x\n}}\n\n\
-pub flow f(p: F32 at block, c: Bool at sample) -> F32 at sample {{\n  if c {{ {chain} }} else {{ 0.0 }}\n}}\n"
+pub flow f(p: F32 at param, c: Bool at sample) -> F32 at sample {{\n  if c {{ {chain} }} else {{ 0.0 }}\n}}\n"
         );
         let (d, _) = the_error(&src);
         assert_eq!(d.code, Code::E0811, "{chain}");
@@ -226,7 +226,7 @@ pub flow f(p: F32 at block, c: Bool at sample) -> F32 at sample {{\n  if c {{ {c
 /// it is in error (S-1189): its lift names no tick.
 #[test]
 fn the_lift_of_a_delay_names_no_tick() {
-    let src = "pub flow f(p: F32 at block, c: Bool at sample) -> F32 at sample {\n  if c { prev~(p at (sample / 4)) at sample } else { 0.0 }\n}\n";
+    let src = "pub flow f(p: F32 at param, c: Bool at sample) -> F32 at sample {\n  if c { prev~(p at (sample / 4)) at sample } else { 0.0 }\n}\n";
     let (d, _) = the_error(src);
     assert_eq!(d.code, Code::E0811);
     let title = "compute it in a new `let prev_0` before this statement";

@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.4", "§11.6", "§11.9", "§11.10", "§11.11", "§9.2", "§3.4"]
 
 // W8-20 U4/t (S-1298, "§9.2 は外す検査を約束しない"): the value of a slower stage that `sample` reads as an index; the expectation is the value only. `TAB[k]` is 100 + k (64 elements), each flow reads
-// `TAB[base + (i & 7)]` (or a delay, an event, in place of `base`), a sum that is of `sample`; a value of `block` is made once in each call and read at each frame, the first value of a field read at a faster stage is 0 (§11.3, §11.6).
+// `TAB[base + (i & 7)]` (or a delay, an event, in place of `base`), a sum that is of `sample`; a value of `param` is made once in each call and read at each frame, the first value of a field read at a faster stage is 0 (§11.3, §11.6).
 // No flow here panics, whatever `sel` is (the greatest index of each is told); the flows with no bound are in state_field_bounds_panic.onsa. `sel`: 0 1 31 32 55 56 57 63 64 2^32 - 1; `i`: 8 15 3 (`i & 7` = 0 7 3).
 
 use std.math.min
@@ -25,40 +25,40 @@ struct Pair {
 
 // ---- a bound of the written value: a mask, a remainder, a min, literals, two lets, the elements of a struct literal, an `if` value of a guard
 
-pub flow mask(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow mask(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = sel & 31
   TAB[base + (i & 7)]
 }
 
-pub flow modu(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow modu(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = sel % 24
   TAB[base + (i & 7)]
 }
 
-pub flow minn(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow minn(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = min(sel, 55)
   TAB[base + (i & 7)]
 }
 
-pub flow lits(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow lits(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = if sel > 50 { 40 } else { 3 }
   TAB[base + (i & 7)]
 }
 
 // two lets with a bound of their own: 15 and 39 (the sum is 61 with `i & 7`)
-pub flow two_lets(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow two_lets(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let a = sel & 15
   let b = sel % 40
   TAB[a + b + (i & 7)]
 }
 
-pub flow rec(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow rec(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let p = Pair { lo: sel & 31, hi: min(sel, 20) }
   TAB[p.lo + p.hi + (i & 7)]
 }
 
 // the value is at most 55 (the guard), the table has room for 55 + 7
-pub flow guard56(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow guard56(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = if sel < 56 { sel } else { 0 }
   TAB[base + (i & 7)]
 }
@@ -121,7 +121,7 @@ test "guard56: an if value with the guard sel < 56 is read as it is (0 from 56)"
 
 // ---- the replicas of par~, each with its own delay of (sel & 31) at sample: the first frame reads 0, the next ones b = sel & 31, the sum is 303 + 3 * d + 3 * (i & 7)
 
-pub flow par_b(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow par_b(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let ys = par~ k in 0 ..< 3 { TAB[prev~((sel & 31) at sample) + k + (i & 7)] }
   ys[0] + ys[1] + ys[2]
 }
@@ -139,7 +139,7 @@ test "par_b: three delays of sel & 31 (frame 0 reads 0, then b)" {
 
 // ---- `reset_if~` takes the delay back to 0 at the frame whose r is true (the output of that frame is 0)
 
-pub flow rst_b(i: U32 at sample, r: Bool at sample, sel: U32 at block) -> U32 at sample {
+pub flow rst_b(i: U32 at sample, r: Bool at sample, sel: U32 at param) -> U32 at sample {
   let d = prev~((sel & 31) at sample).reset_if~(r)
   TAB[d + (i & 7)]
 }
@@ -157,7 +157,7 @@ test "rst_b: r at the frame 2: the frames read 0, b, 0, b (b = sel & 31)" {
 
 // ---- `when~`: a stopped part keeps its last output (0 before it has run); the delay inside counts the frames that ran
 
-pub flow whn_b(i: U32 at sample, run: Bool at sample, sel: U32 at block) -> U32 at sample {
+pub flow whn_b(i: U32 at sample, run: Bool at sample, sel: U32 at param) -> U32 at sample {
   let d = prev~((sel & 31) at sample).when~(run)
   TAB[d + (i & 7)]
 }
@@ -176,11 +176,11 @@ test "whn_b: run = F T T F T: d is 0 0 b b b (b = sel & 31)" {
 
 // ---- a stage of `sample / 4`: the part ticks at the frames 0 and 4 (the tick is before the `sample` of its frame), its delay gives 0 at the first tick and b at the next, and the output is held to the next tick
 
-flow ctl_b(p: U32 at block) -> U32 at sample {
+flow ctl_b(p: U32 at param) -> U32 at sample {
   prev~((p & 31) at sample)
 }
 
-pub flow dwn_b(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow dwn_b(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let c = ctl_b~(sel).down~(4)
   TAB[(c at sample) + (i & 7)]
 }

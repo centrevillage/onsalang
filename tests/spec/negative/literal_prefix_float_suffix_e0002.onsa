@@ -108,7 +108,7 @@ pub fn in_an_array_length(a: [I32; 0b11f32]) -> I32 { //~ E0002
 pub flow in_a_param(
   x: F32 at sample,
   @param(min: 0.0, max: 0b11f32, default: 1.0)      //~ E0002
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

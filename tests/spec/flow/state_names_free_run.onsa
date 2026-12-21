@@ -13,8 +13,8 @@
 //
 // The fields of each flow (the interface golden keeps them; the user's name and the generated one are two fields, the generated one has a `.` or starts
 // with `_`): prev_named: prev_0, _out.prev_0 | lp_named: lp_0, _out.lp_0 | par_named: par_0, _out.par_0 | fixed_input_names: poisoned, initialized, bulk
-// (the copies of the inputs of `block` that `sample` reads, in the order of the declaration) | fixed_let_names: k | fixed_stored_let: poisoned, bulk (the
-// `let`s of the clock `block` that `sample` reads) | hoist_0_let: k, _out.prev_0 | calls_hoist: _out.hoist_0 (the kind is the name of the flow) |
+// (the copies of the inputs of `param` that `sample` reads, in the order of the declaration) | fixed_let_names: k | fixed_stored_let: poisoned, bulk (the
+// `let`s of the clock `param` that `sample` reads) | hoist_0_let: k, _out.prev_0 | calls_hoist: _out.hoist_0 (the kind is the name of the flow) |
 // initialized_node: initialized, poisoned (the nodes of two `let`s). Every flow has `_poisoned` and `_initialized` last.
 //
 // The inputs below are `[1, 2, 3]` unless a test says otherwise; `prev~` starts from 0.
@@ -43,24 +43,24 @@ pub flow par_named(x: F32 at sample) -> F32 at sample {
   pair_sum(par~ i in 0 ..< 2 { par_0[i] + prev~(x * 10.0) })
 }
 
-pub flow fixed_input_names(x: F32 at sample, poisoned: F32 at block, initialized: F32 at block, bulk: F32 at block) -> F32 at sample {
+pub flow fixed_input_names(x: F32 at sample, poisoned: F32 at param, initialized: F32 at param, bulk: F32 at param) -> F32 at sample {
   x * poisoned + initialized - bulk
 }
 
-pub flow fixed_let_names(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow fixed_let_names(x: F32 at sample, k: F32 at param) -> F32 at sample {
   let poisoned = x + 1.0
   let initialized = poisoned * 2.0
   let bulk = initialized + k
   bulk
 }
 
-pub flow fixed_stored_let(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow fixed_stored_let(x: F32 at sample, k: F32 at param) -> F32 at sample {
   let poisoned = k * 2.0
   let bulk = k + 1.0
   x * poisoned + bulk
 }
 
-pub flow hoist_0_let(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow hoist_0_let(x: F32 at sample, k: F32 at param) -> F32 at sample {
   let hoist_0 = x * 0.5 + k
   hoist_0 + prev~(hoist_0)
 }
@@ -118,7 +118,7 @@ test "lets named poisoned, initialized and bulk" {
   assert o.out[1] == 6.5
 }
 
-test "lets of the clock block named poisoned and bulk are read at sample" {
+test "lets of the clock param named poisoned and bulk are read at sample" {
   let xs: [F32; 2] = [1.0, 2.0]
   let o = fixed_stored_let.render(fixed_stored_let.Params { k: 3.0 }, xs, 8.0)
   assert o.out[0] == 10.0

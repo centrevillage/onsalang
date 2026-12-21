@@ -27,7 +27,7 @@ pub flow bulk_on_an_input(
   x: F32 at sample,
   @   //~ E0002 @3
   bulk
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }

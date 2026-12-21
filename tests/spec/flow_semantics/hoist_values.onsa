@@ -25,8 +25,8 @@ pub rt fn pick(w: Wrap, x: F32) -> F32 {
   x * F32.from(w.a + w.b)
 }
 
-// A call of an `rt fn` of a `block` input in a `sample` expression.
-pub flow in_sample_expr(x: F32 at sample, level: F32 at block) -> F32 at sample {
+// A call of an `rt fn` of a `param` input in a `sample` expression.
+pub flow in_sample_expr(x: F32 at sample, level: F32 at param) -> F32 at sample {
   x * half(level)
 }
 
@@ -35,33 +35,33 @@ pub flow in_init_part(x: F32 at sample, k: F32 at init) -> F32 at sample {
   x * (k * 2.0)
 }
 
-// A part of `init` inside a part of `block`: the whole of `n + (k * 2.0)` is of `block`.
-pub flow nested_slow(x: F32 at sample, n: F32 at block, k: F32 at init) -> F32 at sample {
+// A part of `init` inside a part of `param`: the whole of `n + (k * 2.0)` is of `param`.
+pub flow nested_slow(x: F32 at sample, n: F32 at param, k: F32 at init) -> F32 at sample {
   x * (n + (k * 2.0))
 }
 
 // In a `let` of `sample` and in the output expression.
-pub flow in_let_and_output(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow in_let_and_output(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let a = x + (g + 1.0)
   a * (g - 1.0)
 }
 
-// In the argument of a node: the delay stores `x` times the `block` part.
-pub flow in_node_argument(x: F32 at sample, g: F32 at block) -> F32 at sample {
+// In the argument of a node: the delay stores `x` times the `param` part.
+pub flow in_node_argument(x: F32 at sample, g: F32 at param) -> F32 at sample {
   prev~(x * (g * 0.5))
 }
 
-// The `Wrap` is Copy (§4.6), so `Wrap { a: 100 / d, b: 1 }` is hoisted whole (the part of `block`): the panic of `100 / d` is a panic of the `block` stage. A part that is not Copy (an `Option[Str]`) cannot be written in this version (E0200 or E0805); the sema unit tests have it (S-1046 (a)).
-pub flow copy_struct(x: F32 at sample, d: I32 at block) -> F32 at sample {
+// The `Wrap` is Copy (§4.6), so `Wrap { a: 100 / d, b: 1 }` is hoisted whole (the part of `param`): the panic of `100 / d` is a panic of the `param` stage. A part that is not Copy (an `Option[Str]`) cannot be written in this version (E0200 or E0805); the sema unit tests have it (S-1046 (a)).
+pub flow copy_struct(x: F32 at sample, d: I32 at param) -> F32 at sample {
   pick(Wrap { a: 100 / d, b: 1 }, x)
 }
 
 // Neither a name, nor `sample_rate()`, nor a constant is hoisted: the values are what they are.
-pub flow not_hoisted(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow not_hoisted(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g * 3.0 + sample_rate()
 }
 
-test "a call of an rt fn of a block input in a sample expression" {
+test "a call of an rt fn of a param input in a sample expression" {
   // half(4.0) = 2.0.
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   let o = in_sample_expr.render(in_sample_expr.Params { level: 4.0 }, xs, 8.0)
@@ -78,7 +78,7 @@ test "the part of init" {
   assert o.out[1] == 12.0
 }
 
-test "a part of init inside a part of block" {
+test "a part of init inside a part of param" {
   // n = 1.0, k = 2.0: 1.0 + 4.0 = 5.0.
   let xs: [F32; 2] = [1.0, 3.0]
   let o = nested_slow.render(nested_slow.Config { k: 2.0 }, nested_slow.Params { n: 1.0 }, xs, 8.0)
@@ -86,7 +86,7 @@ test "a part of init inside a part of block" {
   assert o.out[1] == 15.0
 }
 
-test "the block part is read again in the next call of process" {
+test "the param part is read again in the next call of process" {
   // The second call has n = 3.0: 3.0 + 4.0 = 7.0, and the init part is still 4.0.
   let xs: [F32; 1] = [2.0]
   var out: [F32; 1] = [0.0]

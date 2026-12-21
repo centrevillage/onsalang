@@ -42,25 +42,25 @@ pub rt fn mk(n: U32) -> Str {
 
 // ---------------------------------------------------------------- the flow check, by position
 
-pub flow clock_error_then_a_string(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_error_then_a_string(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = prev~(p)                                              //~ E0813
   let n = len_of("{x}")
   x
 }
 
-pub flow a_string_then_a_clock_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow a_string_then_a_clock_error(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let n = len_of("{x}")                                         //~ E0805 @18
   let b = prev~(p)
   x
 }
 
-pub flow clock_error_then_a_call(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_error_then_a_call(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = prev~(p)                                              //~ E0813
   let n = F32.from(mk(1).len())
   x
 }
 
-pub flow a_call_then_a_clock_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow a_call_then_a_clock_error(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let n = F32.from(mk(1).len())                           //~ E0805 @20
   let b = prev~(p)
   x
@@ -68,12 +68,12 @@ pub flow a_call_then_a_clock_error(x: F32 at sample, p: F32 at block) -> F32 at 
 
 pub flow a_string_then_a_slower_clock_error(x: F32 at sample) -> F32 at sample {
   let n = len_of("{x}")                                         //~ E0805 @18
-  let b = x at block
+  let b = x at param
   x
 }
 
 pub flow a_slower_clock_error_then_a_string(x: F32 at sample) -> F32 at sample {
-  let b = x at block                                            //~ E0815
+  let b = x at param                                            //~ E0815
   let n = len_of("{x}")
   x
 }
@@ -126,7 +126,7 @@ pub flow a_call_then_a_type_error(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow a_clock_error_a_string_then_a_type_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow a_clock_error_a_string_then_a_type_error(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = prev~(p)
   let n = len_of("{x}")
   let t: Bool = 1.0                                             //~ E0401
@@ -164,7 +164,7 @@ pub flow a_string_alone(x: F32 at sample) -> F32 at sample {
   x * n
 }
 
-pub flow a_clock_error_alone(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow a_clock_error_alone(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = prev~(p)                                              //~ E0813
   x * b
 }

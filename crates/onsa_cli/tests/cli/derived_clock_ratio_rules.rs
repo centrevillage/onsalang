@@ -3,7 +3,7 @@
 //! `flow_clock/derived_clock_ratio_rules.onsa`, `derived_clock_ratio_n_errors.onsa`, `derived_clock_ratio_bases.onsa`,
 //! `derived_clock_times_in_an_expression.onsa`, `e0815_ratio_clash.onsa` and `derived_clock_non_rt_calls.onsa`.
 //!
-//! - The note of E0813 for a delay of a value of the parameter kinds shows `prev~(p at (sample / N))` (§11.4).
+//! - The note of E0813 for a delay of a tickless value shows `prev~(p at (sample / N))` (§11.4).
 //! - A computed part of a tick read at a faster stage has a field of its own (S-1158 (c), W7-09 U2r2): `check` reads it (the last test, which U2r2's
 //!   cases pair with `flow_clock/tick_fields_computed_parts.onsa`).
 //!
@@ -28,15 +28,15 @@ fn notes_text(d: &Value) -> String {
 
 // ----------------------------------------------------------------------------- the note of E0813
 
-/// §11.4: the first argument of a delay that is a value of the parameter kinds is E0813, with the candidate `at sample` and a note
-/// that writes the derived clock `at (sample / N)` (a state is counted in ticks, and `block` has none). The delays and the form of
+/// §11.4: the first argument of a delay that is a tickless value is E0813, with the candidate `at sample` and a note
+/// that writes the derived clock `at (sample / N)` (a state is counted in ticks, and `param` has none). The delays and the form of
 /// the argument do not change the note.
 #[test]
-fn the_e0813_of_a_delay_of_a_block_value_notes_the_derived_clock() {
+fn the_e0813_of_a_delay_of_a_param_value_notes_the_derived_clock() {
     let calls = ["prev~(p)", "delay~(p, 2)", "vdelay~(p, x, 4)", "prev~(p * 2.0)", "prev~(q)"];
     for call in calls {
         let text = format!(
-            "pub flow f(p: F32 at block, q: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {call} + x\n}}\n"
+            "pub flow f(p: F32 at param, q: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {call} + x\n}}\n"
         );
         let ds = diags(&text);
         assert_eq!(ds.len(), 1, "{call}: one error in the unit (§18.1), got {ds:?}");
@@ -51,7 +51,7 @@ fn the_e0813_of_a_delay_of_a_block_value_notes_the_derived_clock() {
 
 fn flow_body(body: &str) -> String {
     format!(
-        "pub flow f(p: F32 at block, q: F32 at block, x: F32 at sample) -> F32 at sample {{\n  let a = prev~(p at (sample / 4))\n  let c = prev~(q at (sample / 4))\n{body}\n}}\n"
+        "pub flow f(p: F32 at param, q: F32 at param, x: F32 at sample) -> F32 at sample {{\n  let a = prev~(p at (sample / 4))\n  let c = prev~(q at (sample / 4))\n{body}\n}}\n"
     )
 }
 

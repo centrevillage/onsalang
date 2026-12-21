@@ -35,99 +35,99 @@ fn twice_init(a: I32) -> I32 {
 }
 
 // An alias of a literal is read in the same way.
-pub flow literal_alias(p: I32 at block) -> I32 at sample {
+pub flow literal_alias(p: I32 at param) -> I32 at sample {
   let l0 = 2
   p * l0
 }
 
-pub flow scalar_float(p: F32 at block) -> F32 at sample {
+pub flow scalar_float(p: F32 at param) -> F32 at sample {
   let l0 = FK
   p * l0
 }
 
-pub flow array_elem(p: I32 at block) -> I32 at sample {
+pub flow array_elem(p: I32 at param) -> I32 at sample {
   let l0 = TBL[1]
   p + l0
 }
 
-pub flow array_whole(p: I32 at block) -> I32 at sample {
+pub flow array_whole(p: I32 at param) -> I32 at sample {
   let l0 = TBL
   l0[2] + p
 }
 
-pub flow tuple_field(p: I32 at block) -> I32 at sample {
+pub flow tuple_field(p: I32 at param) -> I32 at sample {
   let l0 = PAIR.1
   p * l0
 }
 
-pub flow tuple_whole(p: I32 at block) -> I32 at sample {
+pub flow tuple_whole(p: I32 at param) -> I32 at sample {
   let l0 = PAIR
   l0.0 + l0.1 + p
 }
 
-pub flow assoc_float(p: F32 at block) -> F32 at sample {
+pub flow assoc_float(p: F32 at param) -> F32 at sample {
   let l0 = F32.PI
   p * l0
 }
 
-pub flow assoc_int(p: I32 at block) -> I32 at sample {
+pub flow assoc_int(p: I32 at param) -> I32 at sample {
   let l0 = I32.MAX
   l0 - p
 }
 
-pub flow assoc_bits(p: U32 at block) -> U32 at sample {
+pub flow assoc_bits(p: U32 at param) -> U32 at sample {
   let l0 = I32.BITS
   l0 + p
 }
 
-pub flow assoc_one(p: I32 at block) -> I32 at sample {
+pub flow assoc_one(p: I32 at param) -> I32 at sample {
   let l0 = I32.ONE
   p + l0
 }
 
-pub flow const_of_const(p: I32 at block) -> I32 at sample {
+pub flow const_of_const(p: I32 at param) -> I32 at sample {
   let l0 = K2
   p + l0
 }
 
-pub flow arith(p: I32 at block) -> I32 at sample {
+pub flow arith(p: I32 at param) -> I32 at sample {
   let l0 = K * 3 + 1
   p + l0
 }
 
-pub flow negated(p: I32 at block) -> I32 at sample {
+pub flow negated(p: I32 at param) -> I32 at sample {
   let l0 = -K
   p + l0
 }
 
-pub flow call_rt(p: I32 at block) -> I32 at sample {
+pub flow call_rt(p: I32 at param) -> I32 at sample {
   let l0 = twice(K)
   p + l0
 }
 
-pub flow call_init_fn(p: I32 at block) -> I32 at sample {
+pub flow call_init_fn(p: I32 at param) -> I32 at sample {
   let l0 = twice_init(K)
   p + l0
 }
 
-pub flow bool_true(p: I32 at block) -> I32 at sample {
+pub flow bool_true(p: I32 at param) -> I32 at sample {
   let l0 = ON
   if l0 { p } else { 0 }
 }
 
-pub flow bool_false(p: I32 at block) -> I32 at sample {
+pub flow bool_false(p: I32 at param) -> I32 at sample {
   let l0 = OFF
   if l0 { p } else { 0 }
 }
 
 // The same constant read through an alias and by its name give the same value.
-pub flow alias_and_name(p: I32 at block) -> I32 at sample {
+pub flow alias_and_name(p: I32 at param) -> I32 at sample {
   let l0 = K
   let a = p * l0
   a + K
 }
 
-test "an alias of a literal read by a block let" {
+test "an alias of a literal read by a param let" {
   // 5 * 2.
   let o = literal_alias.render(literal_alias.Params { p: 5 }, 2, 8.0)
   assert o.out[0] == 10

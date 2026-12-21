@@ -16,7 +16,7 @@ pub struct Named {
 pub flow a_string(
   x: F32 at sample,
   @param(default: 0.0)
-  p: Str at block,                                  //~ E0810
+  p: Str at param,                                  //~ E0810
 ) -> F32 at sample {
   x
 }
@@ -24,7 +24,7 @@ pub flow a_string(
 pub flow a_struct_with_a_string(
   x: F32 at sample,
   @param(default: 0.0)
-  p: Named at block,                                //~ E0810
+  p: Named at param,                                //~ E0810
 ) -> F32 at sample {
   x
 }
@@ -32,7 +32,7 @@ pub flow a_struct_with_a_string(
 pub flow a_heap_array(
   x: F32 at sample,
   @param(default: 0.0)
-  p: Array[F32] at block,                           //~ E0810
+  p: Array[F32] at param,                           //~ E0810
 ) -> F32 at sample {
   x
 }
@@ -40,7 +40,7 @@ pub flow a_heap_array(
 pub flow an_option_of_a_string(
   x: F32 at sample,
   @param(default: 0.0)
-  p: Option[Str] at block,                          //~ E0810
+  p: Option[Str] at param,                          //~ E0810
 ) -> F32 at sample {
   x
 }
@@ -48,7 +48,7 @@ pub flow an_option_of_a_string(
 pub flow a_tuple_with_a_string(
   x: F32 at sample,
   @param(default: 0.0)
-  p: (F32, Str) at block,                           //~ E0810
+  p: (F32, Str) at param,                           //~ E0810
 ) -> F32 at sample {
   x
 }
@@ -59,7 +59,7 @@ pub flow a_tuple_with_a_string(
 pub flow a_string_with_a_key_not_in_the_list(
   x: F32 at sample,
   @param(color: "red")
-  p: Str at block,                                  //~ E0810
+  p: Str at param,                                  //~ E0810
 ) -> F32 at sample {
   x
 }
@@ -67,7 +67,7 @@ pub flow a_string_with_a_key_not_in_the_list(
 // The control: the same inputs with no `@param`.
 pub flow a_string_without_a_param(
   x: F32 at sample,
-  p: Str at block,                                  //~ E0810
+  p: Str at param,                                  //~ E0810
 ) -> F32 at sample {
   x
 }

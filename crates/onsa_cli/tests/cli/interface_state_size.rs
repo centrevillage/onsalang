@@ -7,10 +7,10 @@
 //!   `Params`, `Event`, `In`, `Out`, `Rendered`, `init`, `reset`, `process`, `process_inplace`, `render`). So the text and the
 //!   `--json` of `onsa interface` have no item (a `const`) of a flow with the name `SIZE` or `BULK_SIZE`, nor `ALIGN` and
 //!   `BULK_ALIGN` that §12.4 puts in the same place as the sizes (`g.SIZE`, `g.BULK_SIZE`, `g.ALIGN`, `g.BULK_ALIGN` for the flow
-//!   `g`), for a flow with a state of any kind (a block input, a delay, a nested instance, a `prev~`), `pub`, with no word, in the
+//!   `g`), for a flow with a state of any kind (a param input, a delay, a nested instance, a `prev~`), `pub`, with no word, in the
 //!   text and in the package form;
 //! - §11.6, §18.2: the other items the flow gives are listed as they are with the word of the flow (`g.State`, `g.Params` for a
-//!   flow with a `block` input, `g.In` for two `sample` inputs, `g.Rendered`, `g.init`, `g.reset`, `g.process`,
+//!   flow with a `param` input, `g.In` for two `sample` inputs, `g.Rendered`, `g.init`, `g.reset`, `g.process`,
 //!   `g.process_inplace`, `g.render`), and the user's own constants of the module with these names (a `const SIZE` of the module,
 //!   which is not in the namespace of a flow) are listed as any constant is, so the constants listed are the user's only;
 //! - §18.2: a `priv` flow and its items are not listed, so no size of it is either.
@@ -31,7 +31,7 @@ pub const SIZE: U32 = 3
 
 pub const BULK_SIZE: U32 = 4
 
-pub flow g(k: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow g(k: F32 at param, x: F32 at sample) -> F32 at sample {
   x * k
 }
 
@@ -138,7 +138,7 @@ fn const_names(doc: &Value) -> BTreeSet<String> {
 // ---- the text ---------------------------------------------------------------------------------
 
 /// §11.6, §12.4: the text has no `const` of a flow for the size of its state or its alignment, for each of the flows (a
-/// `block` input, a delay, a nested instance, two `sample` inputs, a `prev~`; `pub` and with no word).
+/// `param` input, a delay, a nested instance, two `sample` inputs, a `prev~`; `pub` and with no word).
 #[test]
 fn the_text_has_no_item_of_the_size_of_a_state_in_the_namespace_of_a_flow() {
     let d = source_dir("text_size");
@@ -151,12 +151,12 @@ fn the_text_has_no_item_of_the_size_of_a_state_in_the_namespace_of_a_flow() {
     }
 }
 
-/// §11.6: the flow of the spec's own example (a `block` input and a `sample` input, `x * k`) alone in a file: no size in the
+/// §11.6: the flow of the spec's own example (a `param` input and a `sample` input, `x * k`) alone in a file: no size in the
 /// namespace of `g`.
 #[test]
-fn a_flow_with_a_block_input_has_no_size_item_alone_in_its_file() {
+fn a_flow_with_a_param_input_has_no_size_item_alone_in_its_file() {
     let d = Dir::pkg("text_size_g");
-    d.write("g.onsa", "pub flow g(k: F32 at block, x: F32 at sample) -> F32 at sample {\n  x * k\n}\n");
+    d.write("g.onsa", "pub flow g(k: F32 at param, x: F32 at sample) -> F32 at sample {\n  x * k\n}\n");
     let text = interface_text(&d, &["g.onsa"]);
     assert!(text.lines().any(|l| l.trim().starts_with("pub struct g.State")), "`g.State` is listed:\n{text}");
     for size in SIZE_NAMES {
@@ -199,7 +199,7 @@ fn the_other_generated_items_are_listed_with_the_word_of_the_flow() {
             assert!(listed(line.clone()), "`{line}` is listed:\n{text}");
         }
     }
-    // `Params` is of a flow with a `block` input, `In` of a flow with two `sample` inputs, and `process_inplace` of a flow whose
+    // `Params` is of a flow with a `param` input, `In` of a flow with two `sample` inputs, and `process_inplace` of a flow whose
     // `sample` inputs and outputs match.
     assert!(listed("pub struct g.Params".into()), "{text}");
     assert!(listed("pub struct two.In".into()), "{text}");
@@ -224,7 +224,7 @@ fn the_package_form_has_no_size_item_for_the_flows_of_any_module() {
     let d = Dir::pkg("package");
     d.write(
         "a.onsa",
-        "pub flow a_flow(k: F32 at block, x: F32 at sample) -> F32 at sample {\n  let d = delay~(x, 8)\n  d * k\n}\n",
+        "pub flow a_flow(k: F32 at param, x: F32 at sample) -> F32 at sample {\n  let d = delay~(x, 8)\n  d * k\n}\n",
     );
     d.write("sub/b.onsa", "flow b_flow(x: F32 at sample) -> F32 at sample {\n  prev~(x)\n}\n");
     let text = interface_text(&d, &[]);

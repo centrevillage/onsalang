@@ -104,7 +104,7 @@ const OK_SRC: &str = r##"@export
 pub flow gain(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }
@@ -112,11 +112,11 @@ pub flow gain(
 @export
 pub flow host_defaults(
   x: F32 at sample,
-  @host(tempo) tempo: F64 at block,
-  @host(beat) beat: F64 at block,
-  @host(bar_start) bar: F64 at block,
-  @host(sig_num) num: U16 at block,
-  @host(sig_den) den: U16 at block,
+  @host(tempo) tempo: F64 at param,
+  @host(beat) beat: F64 at param,
+  @host(bar_start) bar: F64 at param,
+  @host(sig_num) num: U16 at param,
+  @host(sig_den) den: U16 at param,
 ) -> F32 at sample {
   let tbl: [F32; 2] = [1.0, 1.0]
   let same = tempo == 120.0 && beat == 0.0 && bar == 0.0 && num == 4 && den == 4
@@ -142,7 +142,7 @@ pub flow input_in_range(x: F32 at sample) -> F32 at sample {
 pub flow smooth(
   x: F32 at sample,
   @param(min: 0.0, max: 0.9, default: 0.5)
-  a: F32 at block,
+  a: F32 at param,
 ) -> F32 at sample {
   let y: F32 = x * (1.0 - a) + prev~(^y) * a
   y
@@ -161,12 +161,12 @@ pub flow delay_time(x: F32 at sample, seconds: F32 at init) -> F32 at sample {
   x * (seconds + 1.0)
 }
 
-flow hidden_boom(x: F32 at sample, n: U32 at block) -> F32 at sample {
+flow hidden_boom(x: F32 at sample, n: U32 at param) -> F32 at sample {
   let tbl: [F32; 2] = [0.0, 1.0]
   x * tbl[n + 9]
 }
 
-pub flow pub_boom(x: F32 at sample, n: U32 at block) -> F32 at sample {
+pub flow pub_boom(x: F32 at sample, n: U32 at param) -> F32 at sample {
   let tbl: [F32; 2] = [0.0, 1.0]
   x * tbl[n + 9]
 }
@@ -243,7 +243,7 @@ pub flow fine(x: F32 at sample) -> F32 at sample {
 pub flow inf_at_max(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   let bad: F32 = if g >= 2.0 { F32.INFINITY } else { 0.0 }
   x + bad
@@ -253,7 +253,7 @@ pub flow inf_at_max(
 pub flow panic_at_min(
   x: F32 at sample,
   @param(min: 1, max: 8, default: 4)
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   let tbl: [F32; 2] = [0.0, 1.0]
   let i: U32 = if n <= 1 { 9 } else { 0 }
@@ -264,7 +264,7 @@ pub flow panic_at_min(
 pub flow panic_on_true(
   x: F32 at sample,
   @param(default: false)
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   let tbl: [F32; 2] = [0.0, 1.0]
   let i: U32 = if on { 9 } else { 0 }
@@ -275,7 +275,7 @@ pub flow panic_on_true(
 pub flow diverge_on_impulse(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 0.5)
-  a: F32 at block,
+  a: F32 at param,
 ) -> F32 at sample {
   let g: F32 = if a >= 2.0 { 1.0e30 } else { a * 0.5 }
   let y: F32 = x + prev~(^y) * g
@@ -563,7 +563,7 @@ use std.math.sin
 pub flow sinner(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  f: F32 at block,
+  f: F32 at param,
 ) -> F32 at sample {
   sin(x * f)
 }
@@ -572,7 +572,7 @@ pub flow sinner(
 pub flow ieee(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }
@@ -627,7 +627,7 @@ const SEED_SRC: &str = r##"@export
 pub flow interior_only(
   x: F32 at sample,
   @param(min: 0.0, max: 100.0, default: 1.0)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   let bad: F32 = if g > 2.0 && g < 100.0 { F32.INFINITY } else { 0.0 }
   x + bad

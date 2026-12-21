@@ -40,7 +40,7 @@ pub flow named_the_largest_u32(x: F32 at sample, d: F32 at sample) -> F32 at sam
   vdelay~(x, d, WAY_OVER)                                           //~ E0808
 }
 
-pub flow block_delay_time(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow block_delay_time(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, 16777217)                                           //~ E0808
 }
 

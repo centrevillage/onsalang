@@ -17,13 +17,13 @@
 // spec = ["§11.6", "§14.2", "§11.3", "§9.2"]
 //
 // # S-204 (§11.6 "長さが 0 の呼び出し", §14.2 "`frames` が 0 の `process`"): a call with 0 frames is a
-// # valid call. It evaluates the `block` stage once (so a panic of the block stage still poisons
+// # valid call. It evaluates the `param` stage once (so a panic of the param stage still poisons
 // # the instance), evaluates the `sample` stage 0 times (the state does not advance), reads no
 // # input or output pointer (they may be NULL: the step field `null`), so the return value is 0. A poisoned or uninitialized instance
 // # returns 1 without evaluating anything. Only mono signals here: the planar and the struct
 // # shapes with NULL pointers are in export_zero_frames_null.onsa.
 //
-// # The state is the running sum; the block stage gives `100 / d` (d = 100 gives 1), added to the
+// # The state is the running sum; the param stage gives `100 / d` (d = 100 gives 1), added to the
 // # output. Frames 1 1 1 give the sums 1 2 3 (outputs 2 3 4), the 0-frame call changes nothing,
 // # and two more frames of 1 give the sums 4 5 (outputs 5 6).
 // [[test.host]]
@@ -38,10 +38,10 @@
 //   { call = "process", params = { d = 100 }, frames = 2, input = [1.0, 1.0], status = 0, output = [5.0, 6.0] },
 // ]
 //
-// # The block stage is evaluated by a call with 0 frames: `100 / 0` panics, the call returns 1
+// # The param stage is evaluated by a call with 0 frames: `100 / 0` panics, the call returns 1
 // # and the instance is poisoned; `reset` recovers it with the sum from the beginning.
 // [[test.host]]
-// name = "a zero-frame call evaluates the block stage"
+// name = "a zero-frame call evaluates the param stage"
 // target = "host"
 // flow = "export_zero_frames.tally"
 // steps = [
@@ -52,7 +52,7 @@
 //   { call = "process", params = { d = 100 }, frames = 2, input = [1.0, 1.0], status = 0, output = [2.0, 3.0] },
 // ]
 //
-// # After the panic of the block stage in a 0-frame call the instance is poisoned: the next call
+// # After the panic of the param stage in a 0-frame call the instance is poisoned: the next call
 // # returns 1 and outputs silence (R-12), until `reset`.
 // [[test.host]]
 // name = "an instance poisoned by a zero-frame call is silent"
@@ -133,12 +133,12 @@
 //   { call = "process", params = {}, frames = 0, null = ["input", "output"], status = 1 },
 // ]
 
-/// The running sum plus `100 / d`: the state is the previous sum, the block stage is the division.
+/// The running sum plus `100 / d`: the state is the previous sum, the param stage is the division.
 @export
 pub flow tally(
   x: F32 at sample,
   @param(min: 0, max: 1000, default: 100)
-  d: I32 at block,
+  d: I32 at param,
 ) -> F32 at sample {
   let g = 100 / d
   let y = x + prev~(^y)

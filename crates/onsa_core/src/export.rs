@@ -1,6 +1,6 @@
 //! Exports of the package (§14.2), before and after target placement.
 
-use crate::params::BlockMeta;
+use crate::params::ParamInputMeta;
 use crate::{CTy, ConstId, DefId, FixedField, FnId, Mode, Module, ParamInfo, TyKind, TypeId, Types};
 use onsa_diag::internal::bug;
 use onsa_diag::{Code, Diagnostic, Span, Stage};
@@ -43,7 +43,7 @@ pub struct FlowExport {
     pub flow: usize,
     names: FlowNames,
     pub init: Vec<(String, CTy)>,
-    pub params: Vec<(String, CTy, Option<BlockMeta<ParamInfo>>)>,
+    pub params: Vec<(String, CTy, Option<ParamInputMeta<ParamInfo>>)>,
     pub input: Option<ProcessArg>,
     pub output: Option<ProcessArg>,
     /// The element type of the event input span and its struct definition.
@@ -440,8 +440,8 @@ fn flow_export(m: &Module, flow: usize, names: FlowNames) -> FlowExport {
         .iter()
         .map(|(name, ty, p)| {
             let meta = p.as_ref().map(|p| match p {
-                BlockMeta::Param(p) => BlockMeta::Param(crate::params::info(m, p)),
-                BlockMeta::Host(k) => BlockMeta::Host(*k),
+                ParamInputMeta::Param(p) => ParamInputMeta::Param(crate::params::info(m, p)),
+                ParamInputMeta::Host(k) => ParamInputMeta::Host(*k),
             });
             (name.clone(), *ty, meta)
         })

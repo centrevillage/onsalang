@@ -1,7 +1,7 @@
 //! The clocks of a flow (§11.3) in two layers (W7-02 U1):
 //!
 //! - [`ClockName`]: the names stage's layer, the base clocks a name after
-//!   `at` and the heading of a flow write (`init`, `block`, `sample`). The
+//!   `at` and the heading of a flow write (`init`, `param`, `sample`). The
 //!   one table of the names (D-15); [`resolve_at`] looks one up (E0302).
 //! - [`Clock`]: the layer of the values, the clock of an expression, a local,
 //!   an input or the output, which the tables of a flow hold
@@ -27,19 +27,19 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ClockName {
     Init,
-    Block,
+    Param,
     Sample,
 }
 
 impl ClockName {
     /// Every name, slowest first.
-    pub const ALL: [ClockName; 3] = [ClockName::Init, ClockName::Block, ClockName::Sample];
+    pub const ALL: [ClockName; 3] = [ClockName::Init, ClockName::Param, ClockName::Sample];
 
     /// The name of the clock (§11.3): the one table of the clock names.
     pub fn name(self) -> &'static str {
         match self {
             ClockName::Init => "init",
-            ClockName::Block => "block",
+            ClockName::Param => "param",
             ClockName::Sample => "sample",
         }
     }
@@ -60,7 +60,7 @@ impl ClockName {
     pub fn clock(self) -> Clock {
         match self {
             ClockName::Init => Clock::Init,
-            ClockName::Block => Clock::Block,
+            ClockName::Param => Clock::Param,
             ClockName::Sample => Clock::SAMPLE,
         }
     }
@@ -146,7 +146,7 @@ pub enum Clock {
     /// A compile-time constant.
     Const,
     Init,
-    Block,
+    Param,
     /// The clock of an event input or of the event output of a call (§11.11).
     Event(EventSrc),
     /// The `sample` of the body times 2 to the power of the ratio (S-1077).
@@ -237,7 +237,7 @@ impl EventSrc {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ClockStage {
     Init,
-    Block,
+    Param,
     Event(EventSrc),
     Tick(Ratio),
 }
@@ -252,7 +252,7 @@ impl ClockStage {
     pub fn shown(self, at: Span) -> String {
         match self {
             ClockStage::Init => Clock::Init,
-            ClockStage::Block => Clock::Block,
+            ClockStage::Param => Clock::Param,
             ClockStage::Event(s) => Clock::Event(s),
             ClockStage::Tick(k) => Clock::Tick(k),
         }
@@ -268,7 +268,7 @@ impl ClockStage {
             // Of two sources, no order (E0815).
             (ClockStage::Event(_), ClockStage::Event(_)) => false,
             (ClockStage::Tick(_) | ClockStage::Event(_), _) => self < at,
-            (ClockStage::Init | ClockStage::Block, _) => false,
+            (ClockStage::Init | ClockStage::Param, _) => false,
         }
     }
 
@@ -277,7 +277,7 @@ impl ClockStage {
     pub fn slow_tick(self) -> bool {
         match self {
             ClockStage::Tick(k) => k.slower_than_body(),
-            ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => false,
+            ClockStage::Init | ClockStage::Param | ClockStage::Event(_) => false,
         }
     }
 }
@@ -320,7 +320,7 @@ impl Clock {
     pub fn stage(self) -> Option<ClockStage> {
         match self {
             Clock::Init => Some(ClockStage::Init),
-            Clock::Block => Some(ClockStage::Block),
+            Clock::Param => Some(ClockStage::Param),
             Clock::Tick(k) => Some(ClockStage::Tick(k)),
             Clock::Event(s) => Some(ClockStage::Event(s)),
             Clock::Const | Clock::Ambient | Clock::Error => None,
@@ -328,14 +328,14 @@ impl Clock {
     }
 
     /// The clock as `onsa interface` and `onsa graph` write it (§11.3):
-    /// `constant`, `init`, `block`, `event`, `sample`, `sample / 4`, `sample *
+    /// `constant`, `init`, `param`, `event`, `sample`, `sample / 4`, `sample *
     /// 2`. A clock no text names (in error, of `sample_tick()`) is an internal
     /// error at `at`.
     pub fn shown(self, at: Span) -> String {
         let k = match self {
             Clock::Const => return "constant".into(),
             Clock::Init => return ClockName::Init.name().into(),
-            Clock::Block => return ClockName::Block.name().into(),
+            Clock::Param => return ClockName::Param.name().into(),
             Clock::Event(_) => return EVENT.into(),
             Clock::Tick(Ratio(k)) => k,
             Clock::Ambient | Clock::Error => {
@@ -399,20 +399,20 @@ fn clash(first: (usize, Clock), second: (usize, Clock)) -> Clash {
     Clash { first, second }
 }
 
-/// The order of the parameter kinds (constant < `init` < `block`, §11.3).
+/// The order of the tickless clocks (constant < `init` < `param`, §11.3).
 fn param_rank(c: Clock) -> u8 {
     match c {
         Clock::Const => 0,
         Clock::Init => 1,
-        Clock::Block => 2,
-        _ => onsa_diag::internal::bug(None, format!("the clock {c:?} is not a parameter kind")),
+        Clock::Param => 2,
+        _ => onsa_diag::internal::bug(None, format!("the clock {c:?} is not a tickless clock")),
     }
 }
 
 /// The clock of the operands of an expression (§11.3 "式のクロックは三つで
-/// 決まる"): the largest parameter kind; tick clocks of one ratio, which is the
+/// 決まる"): the largest tickless clock; tick clocks of one ratio, which is the
 /// result (two ratios clash, E0815); `sample_tick()` follows a tick and is
-/// itself with parameter kinds alone (S-567 K6); `sample * N` with another
+/// itself with tickless clocks alone (S-567 K6); `sample * N` with another
 /// operand clashes for now (§11.9). An event clock meets a tick, which is the
 /// result, and what is slower; two with no tick beside them clash (S-1095,
 /// whatever is around the expression). `None` (⊥, a `^name` in the loop being
@@ -461,10 +461,10 @@ pub fn join_by<T>(ops: &[T], clock: impl Fn(&T) -> Option<Clock>) -> Result<Opti
 }
 
 /// Whether a value of the clock `value` is read at a place of the clock
-/// `place` (§11.3 "読み方"): a parameter kind at a place of its kind or larger
+/// `place` (§11.3 "読み方"): a tickless clock at a place of its kind or larger
 /// and at every tick place; a tick at the same tick only; `sample_tick()` at
 /// a tick place (S-567 K6). An event place reads a value of its own clock, a
-/// parameter kind and `sample_tick()`; an event is read (its last value) at
+/// tickless clock and `sample_tick()`; an event is read (its last value) at
 /// the ticks no faster than the `sample` of the body (§11.11). The clash is the value (0) and the place (1).
 pub fn readable_at(value: Clock, place: Clock) -> Result<(), Clash> {
     let ok = match (value, place) {
@@ -502,7 +502,7 @@ pub fn promote(value: Clock, to: Clock) -> Result<Clock, Clash> {
 
 /// Whether a delay keeps its state at the clock of its first argument
 /// (§11.4, E0813): a tick of the body (`sample`, `sample / N`), an event and
-/// `sample_tick()` (S-567 K6), not a parameter kind nor the `sample * N` of
+/// `sample_tick()` (S-567 K6), not a tickless clock nor the `sample * N` of
 /// the caller. A clock in error holds (no second diagnostic).
 // S-1097: the `sample * N` of the caller is this E0813, with no
 // candidate.
@@ -510,29 +510,29 @@ pub fn keeps_delay_state(c: Clock) -> bool {
     match c {
         Clock::Tick(k) => !k.faster_than_body(),
         Clock::Event(_) | Clock::Ambient | Clock::Error => true,
-        Clock::Const | Clock::Init | Clock::Block => false,
+        Clock::Const | Clock::Init | Clock::Param => false,
     }
 }
 
 /// The clock of a delay by the clock of its first argument (§11.3, §11.4):
 /// a tick or an event itself, `sample_tick()` [`grounded`] (S-567 K6). A
-/// parameter kind, which E0813 rejects at the check, is ⊥ when it reads a ⊥
+/// tickless clock, which E0813 rejects at the check, is ⊥ when it reads a ⊥
 /// (`partial`, in a loop being solved) and else the `sample` of the body to
 /// go on with. ⊥ gives ⊥.
 pub fn delay_out(first: Option<Clock>, partial: bool) -> Option<Clock> {
     match first? {
         c @ (Clock::Tick(_) | Clock::Event(_) | Clock::Error | Clock::Ambient) => Some(grounded(c)),
-        Clock::Const | Clock::Init | Clock::Block => (!partial).then_some(Clock::SAMPLE),
+        Clock::Const | Clock::Init | Clock::Param => (!partial).then_some(Clock::SAMPLE),
     }
 }
 
 /// A declared clock of a callee read in the frame of its call (§11.3, §11.9):
-/// a tick moved by the ratio of the frame (S-1077), `init`, `block` and a
+/// a tick moved by the ratio of the frame (S-1077), `init`, `param` and a
 /// clock in error as they are. A ratio past `i32` is an internal error (M1),
 /// and so is an event, whose clock at a call is of the call.
 pub fn rebase(decl: Clock, frame: ClockFrame) -> Clock {
     match decl {
-        Clock::Init | Clock::Block | Clock::Error => decl,
+        Clock::Init | Clock::Param | Clock::Error => decl,
         Clock::Tick(Ratio(k)) => match k.checked_add(frame.ratio.0) {
             Some(k) => Clock::Tick(Ratio(k)),
             None => onsa_diag::internal::bug(None, format!("the ratio of {decl:?} in the frame {frame:?}")),
@@ -561,17 +561,17 @@ pub fn grounded(c: Clock) -> Clock {
 
 /// The clock of every `let` of a loop by the join `t` of its operands (§11.3
 /// "読み方", S-567 P3): a tick, an event or a clock in error itself,
-/// `sample_tick()` [`grounded`], else (a parameter kind, ⊥) the `sample` of
+/// `sample_tick()` [`grounded`], else (a tickless clock, ⊥) the `sample` of
 /// the body.
 pub fn loop_clock(t: Option<Clock>) -> Clock {
     match t.map(grounded) {
         Some(c @ (Clock::Tick(_) | Clock::Event(_) | Clock::Error)) => c,
-        Some(Clock::Const | Clock::Init | Clock::Block | Clock::Ambient) | None => Clock::SAMPLE,
+        Some(Clock::Const | Clock::Init | Clock::Param | Clock::Ambient) | None => Clock::SAMPLE,
     }
 }
 
 /// The clock whose ticks give out the events of an output at `c` (§11.11,
-/// S-1196): a tick or an event itself, else (the parameter kinds) the
+/// S-1196): a tick or an event itself, else (the tickless clocks) the
 /// `sample` of the body; that too of a `sample * N` of the caller, where the
 /// output is in error (no tick of the body).
 pub fn emit_clock(c: Clock) -> Clock {

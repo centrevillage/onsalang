@@ -8,7 +8,7 @@ pub rt fn pair_sum(xs: [F32; 2]) -> F32
 
 pub flow par_then_par_tilde(
   x: F32 at sample,
-  f0: F32 at block,
+  f0: F32 at param,
 ) -> F32 at sample
   pub struct par_then_par_tilde.State  // Affine; size 28, bulk 0, align 4, bulk align 1
     a.par_0: [par~; 2]  // offset 0, size 16
@@ -30,7 +30,7 @@ pub flow par_then_par_tilde(
 
 pub flow par_tilde_then_par(
   x: F32 at sample,
-  f0: F32 at block,
+  f0: F32 at param,
 ) -> F32 at sample
   pub struct par_tilde_then_par.State  // Affine; size 28, bulk 0, align 4, bulk align 1
     b.par_0: [par~; 2]  // offset 0, size 8
@@ -52,7 +52,7 @@ pub flow par_tilde_then_par(
 
 pub flow named(
   x: F32 at sample,
-  f0: F32 at block,
+  f0: F32 at param,
 ) -> F32 at sample
   pub struct named.State  // Affine; size 28, bulk 0, align 4, bulk align 1
     ys.par_0: [par~; 2]  // offset 0, size 16

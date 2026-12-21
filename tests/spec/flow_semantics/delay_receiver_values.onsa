@@ -31,7 +31,7 @@ pub flow when_true(x: F32 at sample) -> F32 at sample {
   prev~(x).when~(true)
 }
 
-pub flow when_block(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow when_block(x: F32 at sample, c: Bool at param) -> F32 at sample {
   prev~(x).when~(c)
 }
 
@@ -86,16 +86,16 @@ pub flow reset_slower_than_the_delay(x: F32 at sample) -> F32 at sample {
   prev~(x).reset_if~(k == 2.0)
 }
 
-pub flow reset_at_the_grid(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow reset_at_the_grid(x: F32 at sample, c: Bool at param) -> F32 at sample {
   prev~(x).reset_if~(c at (sample / 4))
 }
 
-pub flow reset_slow_delay(r: Bool at block) -> F32 at sample {
+pub flow reset_slow_delay(r: Bool at param) -> F32 at sample {
   let l = cnt~().down~(4)
   prev~(l).reset_if~(r at (sample / 16)) at sample
 }
 
-pub flow reset_in_when(r: Bool at block) -> F32 at sample {
+pub flow reset_in_when(r: Bool at param) -> F32 at sample {
   let l = cnt~().down~(4)
   prev~(l).reset_if~(r at (sample / 16)).when~(l != 2.0 && l != 3.0) at sample
 }
@@ -147,7 +147,7 @@ test "the length of a delay counts the frames it ran: delay~(x, 3).when~(c)" {
   assert out == [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 4.0]
 }
 
-test "a condition of the kind block is read once for each call of process: the calls cut where the delay stops and runs again" {
+test "a condition of the kind param is read once for each call of process: the calls cut where the delay stops and runs again" {
   // x = 1 .. 8; c is true for the frames 0 .. 3 (0 1 2 3, storing 1 .. 4), false for 4 and 5 (3 3), true for 6 and 7 (4 = the stored value of frame 3, then 7).
   let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
   var out: [F32; 8] = [9.0; 8]
@@ -253,7 +253,7 @@ test "a first argument at sample / 4: the delay ticks at the grid, the condition
 
 test "a reset_if~ whose condition is slower than the delay resets before the stage of the delay at that frame" {
   // k = cnt~().down~(4) is 2 at the tick 1, the frame 4: the reset puts the stored value back before the stage of `sample` of that frame: the frame 4 gives 0 (and stores 5), the frame 5 gives 5. Before: x[n - 1] = 0 1 2 3.
-  // With c of the kind block and `c at (sample / 4)` the condition ticks at the frames 0 4 8: the frame 0 resets too (0), the frame 4 gives 0 and the frame 8 gives 0; the frames between give x[n - 1].
+  // With c of the kind param and `c at (sample / 4)` the condition ticks at the frames 0 4 8: the frame 0 resets too (0), the frame 4 gives 0 and the frame 8 gives 0; the frames between give x[n - 1].
   let xs: [F32; 12] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
   var a: [F32; 12] = [9.0; 12]
   var b: [F32; 12] = [9.0; 12]
@@ -270,7 +270,7 @@ test "a reset_if~ whose condition is slower than the delay resets before the sta
 }
 
 test "a slow delay with a reset_if~ slower than its tick: the grid of sample / 16 is every 4th tick of the delay" {
-  // l = 1 2 3 ... at the grid ticks of 4 frames; prev~(l) gives the tick j its stored l of the tick j - 1 (j): 0 1 2 3 4 5 6 7. r (a block value, true) at `sample / 16` resets at the ticks 0 and 4 (the frames 0 and 16): the tick 4 gives 0 (and stores 5), the tick 5 gives 5.
+  // l = 1 2 3 ... at the grid ticks of 4 frames; prev~(l) gives the tick j its stored l of the tick j - 1 (j): 0 1 2 3 4 5 6 7. r (a param value, true) at `sample / 16` resets at the ticks 0 and 4 (the frames 0 and 16): the tick 4 gives 0 (and stores 5), the tick 5 gives 5.
   var out: [F32; 32] = [9.0; 32]
   var st = reset_slow_delay.init(8.0)
   reset_slow_delay.process(inout st, reset_slow_delay.Params { r: true }, inout out)

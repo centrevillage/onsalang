@@ -101,7 +101,7 @@ pub flow filter(
     max: 20000.0,
     default: 1000.0,
   )
-  cutoff: F32 at block,
+  cutoff: F32 at param,
 ) -> F32 at sample {
   x * cutoff
 }

@@ -20,11 +20,11 @@
 
 // W9-12 B5'/t, S-146 (spec §11.3, §13.4): the values of the constant `let`s of a flow are the same in the interpreter and in C. The constants are computed at compile time and put in the one static place (§11.3: "値は状態に
 // 置かず、静的な領域に一つだけ置く"), so the values that C reads are the ones that the compile-time evaluator computed, and an `F32` operation of it is rounded to `F32` as the interpreter and C round it at run time (§3.4, §13.4
-// "ビット一致"). The integer flow splits a tuple and a nested pattern, reads a table by a constant index and by a runtime index (`i % 3` is in range for any input), and reads a constant `let` at the `block` and the slow stage; the `F32` flow
+// "ビット一致"). The integer flow splits a tuple and a nested pattern, reads a table by a constant index and by a runtime index (`i % 3` is in range for any input), and reads a constant `let` at the `param` and the slow stage; the `F32` flow
 // has `0.1 + 0.2` and `1.0 / 3.0` as constants. The inputs of the comparison are not chosen here, so no expression of a flow overflows for any input. The tests work out the values by hand.
 
 @export
-pub flow fcl_ints(i: U32 at sample, @param(min: 0, max: 6, default: 3) p: U32 at block) -> U32 at sample {
+pub flow fcl_ints(i: U32 at sample, @param(min: 0, max: 6, default: 3) p: U32 at param) -> U32 at sample {
   let (a, b) = (3, 4)
   let t = [10, 20, 30]
   let ((c, d), e) = ((1, 2), 5)

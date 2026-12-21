@@ -266,11 +266,11 @@ fn a_seed_that_is_not_a_u64_in_digits_is_a_usage_error() {
 const RENDERED: &str = r##"use std.dsp.test.impulse
 use std.test.{check, gen}
 
-flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {
+flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
-flow bad(x: F32 at sample, n: U32 at block) -> F32 at sample {
+flow bad(x: F32 at sample, n: U32 at param) -> F32 at sample {
   let k: U32 = n - 1
   x * F32.from(k)
 }
@@ -306,7 +306,7 @@ test "a panic of a flow in the property" {
 /// any other property. A property that is false after the render is a counterexample of `check`: `kind` is `"assert"`, the span is the
 /// call of `check`, there are no `calls`, and `input` is the value the property had (`gen.f32(0.5, 0.5)` gives `0.5`). A failed `assert` after
 /// the render is at the `assert` with the call of `check` in `calls`, and `left`, `right` and `input` are the shown values. A panic in the
-/// flow that the property rendered (an overflow of `n - 1` for `n` of 0, in the block stage of `bad`) has its `kind` `"panic"` at the expression
+/// flow that the property rendered (an overflow of `n - 1` for `n` of 0, in the param stage of `bad`) has its `kind` `"panic"` at the expression
 /// in the flow, and `calls` holds the call of `render` in the property and then the call of `check` in the body of the test, from the inside out;
 /// `input` is the value that `check` was running (`gen.u32(0, 0)` gives `0`).
 #[test]

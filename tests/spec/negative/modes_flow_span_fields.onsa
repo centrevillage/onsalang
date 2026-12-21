@@ -13,7 +13,7 @@ pub flow swap(l: F32 at sample, r: F32 at sample) -> F32 at sample {
   l + r
 }
 
-pub flow pan(x: F32 at sample, p: F32 at block) -> Stereo at sample {
+pub flow pan(x: F32 at sample, p: F32 at param) -> Stereo at sample {
   Stereo { l: x * (1.0 - p), r: x * p }
 }
 

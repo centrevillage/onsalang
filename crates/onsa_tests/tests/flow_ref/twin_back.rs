@@ -18,7 +18,7 @@ use super::twin_pan::scenes;
 /// A flow that has a state of its own to put in the argument of a delay (`HEADER` has the stateless ones, and `acc`).
 const HELP: &str = "pub flow gg(x: F32 at sample) -> F32 at sample {\n  x + prev~(x)\n}\n";
 
-/// The lets the pairs read: `block` (`k`), `init` (`n`), the sample, the grid of `sample / 4` (a value of a tick and a value of the block, held), an `Option`, and the condition of the grid.
+/// The lets the pairs read: `param` (`k`), `init` (`n`), the sample, the grid of `sample / 4` (a value of a tick and a value of `param`, held), an `Option`, and the condition of the grid.
 const KB: &str = "let kb = F32.from(k) + 1.0";
 const KN: &str = "let kn = F32.from(n) + 1.0";
 const KD: &str = "let kd = if x > 0.0 { 2.0 } else { 3.5 }";
@@ -26,7 +26,7 @@ const D4: &str = "let d4 = prev~(F32.from(k) at (sample / 4), 1.0)";
 const K4: &str = "let k4 = d4 + 1.0";
 const C4: &str = "let c4 = d4 > 1.5";
 const W: &str = "let w = x * 0.5";
-/// `W` with a division that panics at `block` when `k` is 0 (the same let, the same place in the pair).
+/// `W` with a division that panics at `param` when `k` is 0 (the same let, the same place in the pair).
 const W_DIV: &str = "let w = x * 0.5 + F32.from(100 / k)";
 const V: &str = "let v: Option[F32] = if x > 0.0 { Some(x) } else { None }";
 
@@ -37,7 +37,7 @@ type Pair = (&'static str, bool, &'static [&'static str], &'static [&'static str
 /// §11.3 "値は `let` に分けても分けなくても同じである（`let` は名前を付けるだけ）"; §11.4 "遅延の `e` の中の遅延は、保存の前の出力を読む" (`prev~(inner)` is `let t = inner` and `prev~(t)`); §11.10 for the modifiers.
 #[rustfmt::skip]
 pub const PAIRS: [Pair; 12] = [
-    // The read of a block value in an operand next to a call, as a part of the first argument (S-1244 (1): the part is the value of the stage `block`, put by the end of the stage of the delay).
+    // The read of a param value in an operand next to a call, as a part of the first argument (S-1244 (1): the part is the value of the stage `param`, put by the end of the stage of the delay).
     ("late_operand", true, &["let y = prev~(gg~(x) * (^kb * 2.0))", KB, "y + x"], &[KB, "let y = prev~(gg~(x) * (kb * 2.0))", "y + x"]),
     // The same, with the delay in the argument of a flow of the user (the call is where it is written, S-1233; §11.2 the `^` is in the first argument of a delay, the delay in the argument is allowed).
     ("late_in_a_flow_argument", true, &["let y = twice~(prev~(x * (^kb * 2.0)))", KB, "y + x"], &[KB, "let y = twice~(prev~(x * (kb * 2.0)))", "y + x"]),

@@ -113,8 +113,8 @@ fn run_one(common: &str, case: &Case) -> Result<Result<(), String>, Fault> {
     }
     let params: Vec<(String, Value)> = given
         .iter()
-        .filter(|(_, _, c)| c == "block")
-        .map(|(n, ty, _)| (n.clone(), value(ty, ints(&line("- `block` の入力 `").expect("a block input"))[0])))
+        .filter(|(_, _, c)| c == "param")
+        .map(|(n, ty, _)| (n.clone(), value(ty, ints(&line("- `param` の入力 `").expect("a param input"))[0])))
         .collect();
     let events_in: Vec<(usize, String, Value)> = ev
         .iter()

@@ -28,15 +28,15 @@
 // the first `at sample` is gone). The entries assume that the main position is the `at` token.
 // The type argument of a parameter, of a `let`, and of the output of a `fn`.
 
-pub fn two_clocks_in_a_parameter(x: Option[F32 at sample at block]) -> I32 {  //~ E0020
+pub fn two_clocks_in_a_parameter(x: Option[F32 at sample at param]) -> I32 {  //~ E0020
   1
 }
 
 pub fn two_clocks_in_a_let_type(x: Option[F32]) -> I32 {
-  let y: Option[F32 at sample at block] = x         //~ E0020
+  let y: Option[F32 at sample at param] = x         //~ E0020
   1
 }
 
-pub fn two_clocks_in_an_output(x: F32) -> Option[F32 at sample at block] {  //~ E0020
+pub fn two_clocks_in_an_output(x: F32) -> Option[F32 at sample at param] {  //~ E0020
   None
 }

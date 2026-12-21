@@ -21,14 +21,14 @@ flow line(x: F32 at sample) -> F32 at sample {
   @mem(bulk) let d = delay~(x, 100)
   d
 }
-pub flow top(x: F32 at sample, cut: F32 at block) -> F32 at sample {
+pub flow top(x: F32 at sample, cut: F32 at param) -> F32 at sample {
   let g = cut * 0.5
   let on = cut > 0.5
   let z = prev~(x)
   let l = leaf~(z)
   (if on { l } else { g }) + leaf~(x) + prev~(x)
 }
-pub flow rate_in(x: F32 at sample, cut: F32 at block, t: F32 at init) -> F32 at sample {
+pub flow rate_in(x: F32 at sample, cut: F32 at param, t: F32 at init) -> F32 at sample {
   let k = cut * sample_rate()
   x * k * t
 }
@@ -44,12 +44,12 @@ pub flow echo(x: F32 at sample) -> F32 at sample {
   let v = vdelay~(x, 1.5, 8)
   a + v
 }
-pub flow taps(x: F32 at sample, d: F32 at block, t: F32 at init) -> F32 at sample {
+pub flow taps(x: F32 at sample, d: F32 at param, t: F32 at init) -> F32 at sample {
   @mem(bulk) let a = vdelay~(x, d at sample, 2)
   let b = vdelay~(x, t, 1)
   a + b
 }
-pub flow parts(x: F32 at sample, start: F32 at init, c: Bool at block) -> F32 at sample {
+pub flow parts(x: F32 at sample, start: F32 at init, c: Bool at param) -> F32 at sample {
   let p = prev~(x, start)
   let q = delay~(x, 3, start)
   let h = leaf~(x).when~(c)
@@ -61,7 +61,7 @@ pub flow lines(x: F32 at sample) -> F32 at sample {
   let bank = par~ i in 0 ..< 2 { line~(x) + prev~(x) }
   bank[0] + bank[1]
 }
-pub flow multi(x: F32 at sample, f0: F32 at block) -> F32 at sample {
+pub flow multi(x: F32 at sample, f0: F32 at param) -> F32 at sample {
   let m = par~ i in 0 ..< 3 { delay~(x * (f0 * 0.5), 4) + line~(x) }
   m[0] + m[1] + m[2]
 }
@@ -143,7 +143,7 @@ fn want_field(f: &Value, ty: &str, offset: u64, size: u64, align: u64, implicit:
 
 /// §11.6, §12.4, S-65, S-1381: a `let` is its value type, `prev~` is `prev[F32]`, a child is the `State` of its flow, what the compiler puts is `implicit` (the copy of an input keeps its name).
 /// `leaf`: p 0..4, flags 4. `top`: g 0..4, on 4..5, z 8..12 (align 4), l (size 8) 12..20, `_out.leaf_0` 20..28, `_out.prev_0` 28..32, flags 32. `rate_in`: `_sample_rate` 0..4, `t` (an `init` input
-/// that `sample` reads) 4..8, `k` (a `block` `let` that `sample` reads) 8..12, flags 12. `timed`: `_tick` 0..4, `_tick_hi` 4..8 (a `.down~` before the read of `sample_tick()`), tk.State (`_tick`,
+/// that `sample` reads) 4..8, `k` (a `param` `let` that `sample` reads) 8..12, flags 12. `timed`: `_tick` 0..4, `_tick_hi` 4..8 (a `.down~` before the read of `sample_tick()`), tk.State (`_tick`,
 /// 2 flags -> 8) 8..16, the slow output read at `sample` (hidden, `U32`) 16..20, flags 20.
 #[test]
 fn u1_a_field_has_its_type_before_and_its_place_and_size_in_the_note() {
@@ -215,7 +215,7 @@ fn u1_the_json_field_has_the_type_alone_and_the_place_apart() {
 fn vdelay_parts_follow_the_stage_of_d() {
     let taps = "\
 _bulk: pointer  // implicit; offset 0, size 4
-a: vdelay[F32, 2][d: block]
+a: vdelay[F32, 2][d: param]
   a.buf: [F32; 3]  // bulk, offset 0, size 12
   a.w: U32  // offset 4, size 4
   a.k: U32  // offset 8, size 4
@@ -232,7 +232,7 @@ b: vdelay[F32, 1][d: init]
 
 /// §11.6, §12.4, S-1381: a delay is a heading with the pseudo type (the `N` or `MAX` that was written) and no place of its own, `.buf` and `.w` are its parts; `.init` (an `init` that is no constant),
 /// `.held` (`when~`) and `._ran` (`when~` over a delay) are parts of the node, in the order of the list of §11.6; `p`, `h` and `r` keep a place of their own. `echo`: a.buf 0..16, a.w 16..20, v.buf (9 elements)
-/// 20..56, v.w 56..60, flags 60. `parts`: the copy of `c` (a `block` input that `when~` reads) 0..1, p 4..8, p.init 8..12 (`start` has no copy: it is read where the saved value is made), q.buf 12..24, q.w
+/// 20..56, v.w 56..60, flags 60. `parts`: the copy of `c` (a `param` input that `when~` reads) 0..1, p 4..8, p.init 8..12 (`start` has no copy: it is read where the saved value is made), q.buf 12..24, q.w
 /// 24..28, q.init 28..32, h (size 8) 32..40, h.held 40..44, r 44..48, r.held 48..52, r._ran 52..53, flags 53.
 #[test]
 fn u2_delay_vdelay_init_held_and_ran_are_parts_of_the_node() {

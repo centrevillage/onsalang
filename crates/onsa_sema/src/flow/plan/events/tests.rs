@@ -169,21 +169,21 @@ fn the_entry_of_one_event_of_two_inputs() {
 
 /// b1w: the events of the output come of a call two events down, so each
 /// stage on the way gives; its caller has them of its `sample`. A flow that
-/// gives out at `sample / 4` (S-1196: of the `at` of a value of `block`; of a
+/// gives out at `sample / 4` (S-1196: of the `at` of a value of `param`; of a
 /// call of one, the tick of the caller) gives at that stage alone.
 #[test]
 fn the_stage_that_gives_out_the_events() {
     let (_, a, _) = analysis(
         "flow b1w(x: U32 at sample) -> U32 at event {\n  let a = gen~(x)\n  let b = fwd~(a)\n  Some(b)\n}\n\
          pub flow calls(x: U32 at sample) -> U32 at sample {\n  cnt~(b1w~(x))\n}\n\
-         flow slow(p: U32 at block) -> U32 at event {\n  Some(p) at (sample / 4)\n}\n\
-         pub flow at4(p: U32 at block, x: U32 at (sample / 4)) -> U32 at sample {\n  cnt~(slow~(p)) + cnt~(gen4~(x))\n}\n\
+         flow slow(p: U32 at param) -> U32 at event {\n  Some(p) at (sample / 4)\n}\n\
+         pub flow at4(p: U32 at param, x: U32 at (sample / 4)) -> U32 at sample {\n  cnt~(slow~(p)) + cnt~(gen4~(x))\n}\n\
          pub flow keep(x: U32 at sample, m: U32 at event) -> U32 at event {\n  let k = cnt~(m)\n  if x > 0 { Some(k) } else { None }\n}\n",
     );
     let f = flow(&a, "b1w");
     assert_eq!(events(f), (vec!["a.gen_0! < 0".into(), "b.fwd_0! < a.gen_0".into()], Some("0".into())));
     assert_eq!(work(&a, f, "b.fwd_0", "fwd"), ["0: 0>-", "a.gen_0: e>event"]);
-    assert!(f.gives(ClockStage::SAMPLE) && !f.gives(ClockStage::Block));
+    assert!(f.gives(ClockStage::SAMPLE) && !f.gives(ClockStage::Param));
     let f = flow(&a, "calls");
     assert_eq!(events(f), (vec!["_out.b1w_0 < 0".into()], None));
     assert_eq!(work(&a, f, "_out.b1w_0", "b1w"), ["0: 0>event"]);
@@ -204,7 +204,7 @@ fn the_stage_that_gives_out_the_events() {
 /// first, and of a tick where it was.
 #[test]
 fn the_resets_of_an_event_are_in_the_entry_of_its_source() {
-    let head = "x: U32 at sample, m: U32 at event, k: U32 at event, c: Bool at sample, b: Bool at block, s: U32 at (sample / 4)";
+    let head = "x: U32 at sample, m: U32 at event, k: U32 at event, c: Bool at sample, b: Bool at param, s: U32 at (sample / 4)";
     let own = "flow lp(x: U32 at sample) -> U32 at sample {\n  x + prev~(x)\n}\n";
     let table = |body: &str, path: &str, g: &str| {
         let (_, a, _) = analysis(&format!(
@@ -244,12 +244,12 @@ fn the_resets_of_an_event_are_in_the_entry_of_its_source() {
 }
 
 /// The condition of a delay at an event is read at the event (§11.3): its
-/// part of `block` is hoisted, and `sample_tick()` is of that stage.
+/// part of `param` is hoisted, and `sample_tick()` is of that stage.
 #[test]
 fn the_condition_of_a_delay_at_an_event_is_read_at_it() {
     let top = |cond: &str| {
         let (p, a, text) = analysis(&format!(
-            "pub flow top(m: U32 at event, k: U32 at block, f: Bool at block) -> U32 at sample {{\n  let _ = (k, f)\n  let y = prev~(m, 9).reset_if~({cond})\n  y at sample\n}}\n"
+            "pub flow top(m: U32 at event, k: U32 at param, f: Bool at param) -> U32 at sample {{\n  let _ = (k, f)\n  let y = prev~(m, 9).reset_if~({cond})\n  y at sample\n}}\n"
         ));
         let (f, ast) = (flow(&a, "top"), &p.modules[0].parsed.ast);
         let hoists = f.hoists.iter().map(|h| ast.expr(h.expr).span.text_in(&text).to_string());
@@ -745,7 +745,7 @@ fn a_delay_reads_the_events_of_what_it_stores_where_it_is_written() {
 fn a_part_of_the_end_of_a_slower_tick_reads_the_events_where_it_is_written() {
     let parts = |arg: &str| {
         let (p, a, text) = analysis(&format!(
-            "pub flow top(x: U32 at sample, x4: U32 at (sample / 4), b: U32 at block) -> U32 at sample {{\n  let p = prev~(^z)\n  let y = prev~({arg})\n  let k = x4 + 1\n  let z = gen4~(x4)\n  y + (k at sample) + b\n}}\n"
+            "pub flow top(x: U32 at sample, x4: U32 at (sample / 4), b: U32 at param) -> U32 at sample {{\n  let p = prev~(^z)\n  let y = prev~({arg})\n  let k = x4 + 1\n  let z = gen4~(x4)\n  y + (k at sample) + b\n}}\n"
         ));
         let (f, ast) = (flow(&a, "top"), &p.modules[0].parsed.ast);
         let text = |e| ast.expr(e).span.text_in(&text).to_string();
@@ -792,7 +792,7 @@ fn what_another_place_makes_is_not_of_the_list() {
     assert_eq!(saved("  let p = delay~(m + m, 3)\n  p at sample", "p.delay_0"), none);
     // A flow with no event.
     let (_, a, _) = analysis(
-        "pub flow top(x: U32 at sample, b: U32 at block) -> U32 at sample {\n  let y = prev~(x + b * 2 + ^k)\n  let k = x + 1\n  y + k\n}\n",
+        "pub flow top(x: U32 at sample, b: U32 at param) -> U32 at sample {\n  let y = prev~(x + b * 2 + ^k)\n  let k = x + 1\n  y + k\n}\n",
     );
     assert!(flow(&a, "top").nodes.iter().all(|n| n.saved.is_empty()) && flow(&a, "top").events.is_empty());
 }

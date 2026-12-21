@@ -42,7 +42,7 @@ process 4 params k=3 frames=2 in x=[0x3e800000 0xbf800000]
 out=[0x3f000000 0x3f000000]
 process 5 params k=3 frames=2 in x=[0x3e800000 0xbf800000]
 out=[0x3f000000 0x3f000000]
-@ a block target and a sample guard gives the output of its rewrite
+@ a param target and a sample guard gives the output of its rewrite
 init 0 match_tilde_guard_reads_binding.fa_a_block_target_and_a_sample_guard sr=0x41000000 cfg n=0
 init 1 match_tilde_guard_reads_binding.fb_a_block_target_and_a_sample_guard sr=0x41000000 cfg n=0
 process 0 params k=0 frames=2 in x=[0x3f800000 0xbf000000]
@@ -85,7 +85,7 @@ process 4 params k=3 frames=2 in x=[0x3e800000 0xbf800000]
 out=[0x3f000000 0x3f000000]
 process 5 params k=3 frames=2 in x=[0x3e800000 0xbf800000]
 out=[0x3f000000 0x3f000000]
-@ a guard of the binding times a block input gives the output of its rewrite
+@ a guard of the binding times a param input gives the output of its rewrite
 init 0 match_tilde_guard_reads_binding.fa_a_guard_of_the_binding_times_a_block_input sr=0x41000000 cfg n=0
 init 1 match_tilde_guard_reads_binding.fb_a_guard_of_the_binding_times_a_block_input sr=0x41000000 cfg n=0
 process 0 params k=0 frames=2 in x=[0x3f800000 0xbf000000]

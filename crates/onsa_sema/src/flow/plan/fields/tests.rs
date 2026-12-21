@@ -56,7 +56,7 @@ fn whats(f: &FlowInfo, owner: Owner) -> Vec<String> {
 const ORDER: &str = "pub flow g(x: F32 at sample) -> F32 at sample {
   prev~(x)
 }
-pub flow f(x: F32 at sample, k: F32 at block, t: F32 at init, u: F32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, k: F32 at param, t: F32 at init, u: F32 at param) -> F32 at sample {
   let c = 2.0
   let w = (k + u) / sample_rate()
   let a = prev~(x, t)
@@ -192,7 +192,7 @@ fn a_par_has_the_fields_of_its_body_and_none_with_no_state() {
 /// the state does not keep.
 #[test]
 fn the_place_of_a_field_is_its_index_in_its_struct() {
-    let src = "pub flow f(x: F32 at sample, k: F32 at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, k: F32 at param) -> F32 at sample {
   let s = (par~ i in 0..<2 { prev~(x) + (par~ j in 0..<2 { delay~(x, 2) })[0] })[1]
   s + k + prev~(x)
 }
@@ -236,7 +236,7 @@ fn two_fields_of_one_name_are_an_internal_error() {
 #[test]
 fn the_value_of_a_let_of_a_par_with_no_node_is_apart_from_its_replicas() {
     let src = "pub rt fn pick(xs: [F32; 2]) -> F32 { xs[0] }
-pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let v0: [F32; 3] = par i in 0 ..< 3 { p * F32.from(i) }
   let m = par~ i in 0 ..< 2 { pick(par~ j in 0 ..< 2 { prev~(x) }) }
   let a = if x > 0.5 { x } else { v0[1] }

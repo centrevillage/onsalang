@@ -9,11 +9,11 @@
 // (§18.1), so this case checks the codes and the lines only; the text is for a test of the message (the report of the work).
 // One error in each unit (§18.1).
 
-pub flow a(x: F32 at sample, c: F32 at init, k: F32 at block) -> F32 at sample {
+pub flow a(x: F32 at sample, c: F32 at init, k: F32 at param) -> F32 at sample {
   x * k + c
 }
 
-pub flow b(x: F32 at sample, c: F32 at init, k: F32 at block) -> F32 at sample {
+pub flow b(x: F32 at sample, c: F32 at init, k: F32 at param) -> F32 at sample {
   x * k - c
 }
 

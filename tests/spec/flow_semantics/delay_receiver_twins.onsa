@@ -132,12 +132,12 @@ pub flow b_slow_reset(x: F32 at sample) -> F32 at sample {
   pv~(x).reset_if~(k == 2.0 || k == 4.0)
 }
 
-pub flow a_slow_reset_in_when(r: Bool at block) -> F32 at sample {
+pub flow a_slow_reset_in_when(r: Bool at param) -> F32 at sample {
   let l = cnt~().down~(4)
   prev~(l).reset_if~(r at (sample / 16)).when~(l != 2.0 && l != 3.0 && l != 7.0) at sample
 }
 
-pub flow b_slow_reset_in_when(r: Bool at block) -> F32 at sample {
+pub flow b_slow_reset_in_when(r: Bool at param) -> F32 at sample {
   let l = cnt~().down~(4)
   pv4~(l).reset_if~(r at (sample / 16)).when~(l != 2.0 && l != 3.0 && l != 7.0) at sample
 }

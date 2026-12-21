@@ -6,8 +6,8 @@
 // The types that two flows generate have the same last name (`State`, `Params`), and each is a type of its own (§11.6): a method of
 // the same name on each is another function (§6.2). R-628: the two had one name in the Core, which the verifier rejected (V-33).
 
-pub flow one(x: F32 at sample, g: F32 at block) -> F32 at sample { prev~(x) * g }
-pub flow two(x: F32 at sample, g: F32 at block) -> F32 at sample { prev~(x) + g }
+pub flow one(x: F32 at sample, g: F32 at param) -> F32 at sample { prev~(x) * g }
+pub flow two(x: F32 at sample, g: F32 at param) -> F32 at sample { prev~(x) + g }
 
 impl one.State {
   pub fn number(self) -> I32 { 1 }

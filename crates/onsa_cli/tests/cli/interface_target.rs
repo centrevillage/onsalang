@@ -15,7 +15,7 @@ use serde_json::Value;
 use test_support::*;
 
 const DSP: &str = r#"@export
-pub flow echo(x: F32 at sample, @param(min: 0.01, max: 1.0, default: 0.3) time: F32 at block, @param(min: 0.0, max: 0.95, default: 0.5) feedback: F32 at block) -> F32 at sample {
+pub flow echo(x: F32 at sample, @param(min: 0.01, max: 1.0, default: 0.3) time: F32 at param, @param(min: 0.0, max: 0.95, default: 0.5) feedback: F32 at param) -> F32 at sample {
   let d = time * sample_rate()
   @mem(bulk) let line = vdelay~(^y, d, 96000)
   let y = x + feedback * line

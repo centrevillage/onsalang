@@ -4,19 +4,19 @@
 // spec = ["§11.3", "§11.4", "§11.5"]
 
 // R-595: a part of the first argument of the innermost of nested delays in an arm of `match~` reads the binding of the arm and a `^y` of the value of
-// `block`; it is the value of `block` (the binding is `bl`). Every number is worked out by hand: `prev~(e)` gives the value stored at the frame before (the
-// first is 0), `bl` = 4 then 1 in blocks of 2 frames of x = 1 2 | 3 4, so `100 / (v + ^y)` is 12 then 50. A division by zero is a panic of `block`.
+// `param`; it is the value of `param` (the binding is `bl`). Every number is worked out by hand: `prev~(e)` gives the value stored at the frame before (the
+// first is 0), `bl` = 4 then 1 in blocks of 2 frames of x = 1 2 | 3 4, so `100 / (v + ^y)` is 12 then 50. A division by zero is a panic of `param`.
 const NONE: [U32; 0] = []
 
 // two delays: the inner one gives 0 12 12 50, so x[n - 1] + inner[n - 1] is 0 1 14 15.
-pub flow b2(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow b2(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~(x + (match~ bl { v => prev~(100 / (v + ^y)) }))
   let y: U32 = bl at sample
   q
 }
 
 // three delays: the middle one gives 0 0 12 12, so 0 1 2 15.
-pub flow b3(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow b3(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~(x + (match~ bl { v => prev~(prev~(100 / (v + ^y))) }))
   let y: U32 = bl at sample
   q

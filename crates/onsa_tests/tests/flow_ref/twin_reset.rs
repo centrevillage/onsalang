@@ -9,12 +9,12 @@
 //! - `slowc`: a condition slower than W is held at W, so `.when~(k > 1.5)` (`k` counts the ticks of a slower grid) and
 //!   `.when~(sample_tick() >= N)` (true from the tick where `k` is 2) are the same (not inside a block, where a `sample_tick()`
 //!   is gathered with the inputs and `k` is read at its own tick);
-//! - `atid`: a value of the kind `block` or `init` with the `at` of the clock W (`sample`) put on it, in a `when~` or a
-//!   `reset_if~`, is the value (§11.3: the stage of a value of a parameter kind does not change with an `at`), also inside a block;
+//! - `atid`: a value of the kind `param` or `init` with the `at` of the clock W (`sample`) put on it, in a `when~` or a
+//!   `reset_if~`, is the value (§11.3: the stage of a tickless value does not change with an `at`), also inside a block;
 //! - `rmerge`: `x.reset_if~(a).reset_if~(b)` and `x.reset_if~(a || b)` (the same clock W: the state is given back at the same
 //!   ticks, and a state given back is given back once; this one follows from §11.10's composition and is not said in a line).
 //!
-//! The condition of a `reset_if~` is a value at W, a `block` or `init` value, a signal slower than W, `cb at (sample / N)`, or the
+//! The condition of a `reset_if~` is a value at W, a `param` or `init` value, a signal slower than W, `cb at (sample / N)`, or the
 //! time alone (`sample_tick() == K`, `sample_tick() >= K`, read at W).
 //! What the plan gives on the evaluator is compared with the interpreter by `twin::run`.
 
@@ -65,7 +65,7 @@ fn slow_head(head: Head) -> bool {
     matches!(head, Head::Slot | Head::Sl | Head::SlTk | Head::Dws | Head::Mk2 | Head::Mk4 | Head::Outer)
 }
 
-/// A condition that never holds, read at W (`w`): a literal, a `block` or `init` input that is false, `c && cf`, or `cf` at a
+/// A condition that never holds, read at W (`w`): a literal, a `param` or `init` input that is false, `c && cf`, or `cf` at a
 /// clock that is not faster than W.
 fn never(rng: &mut Rng, w: i32) -> Cond {
     match rng.below(if w <= 0 { 6 } else { 5 }) {
@@ -84,7 +84,7 @@ fn at_cond(rng: &mut Rng, w: i32, name: &str, tag: &'static str) -> Cond {
     Cond::lit(&format!("{name} at (sample / {})", 1u32 << (lo + rng.below(4 - lo))), tag)
 }
 
-/// `sample_tick() == K` or `sample_tick() >= K` alone: a condition of a parameter kind, read at W (§11.4, §11.10). The ticks of W
+/// `sample_tick() == K` or `sample_tick() >= K` alone: a condition of a tickless clock, read at W (§11.4, §11.10). The ticks of W
 /// are the multiples of its period; one `K` in four is off them (where `==` never holds).
 fn tick_cond(rng: &mut Rng, w: i32) -> Cond {
     let period = 1usize << (-w).max(0);
@@ -94,7 +94,7 @@ fn tick_cond(rng: &mut Rng, w: i32) -> Cond {
     Cond { text: format!("sample_tick() {op} {k}"), tags: BTreeSet::from(["c_tick", tag, clock]), ..Cond::default() }
 }
 
-/// The condition of a `reset_if~` read at W: what a `when~` has, a `block` value `at` a slower clock, a signal slower than W,
+/// The condition of a `reset_if~` read at W: what a `when~` has, a `param` value `at` a slower clock, a signal slower than W,
 /// the time alone (`sample_tick()` against a number, where W is `sample` or slower).
 pub fn reset_cond(rng: &mut Rng, w: i32) -> Cond {
     let wn = 1u32 << (-w).max(0);
@@ -366,7 +366,7 @@ pub fn make_exotic(seed: u64, rot: bool) -> (String, BTreeSet<&'static str>) {
 }
 
 /// Every chain of up to `len` modifiers (`.down~(2)`, `.down~(4)`, `.up~(2)`, `.when~`, `.reset_if~`) with a `reset_if~`, over
-/// the heads of the matrix, in range: what it is and its program (the flow `fa` only, every condition the `block` value `cb`).
+/// the heads of the matrix, in range: what it is and its program (the flow `fa` only, every condition the `param` value `cb`).
 /// The checker passes every one of them since U3a (the generator makes them all: `fits` is the range).
 pub fn chains(len: usize) -> Vec<(String, String)> {
     let words = [Mod::Down(2), Mod::Down(4), Mod::Up(2), Mod::When(Cond::default()), Mod::Reset(Cond::default())];

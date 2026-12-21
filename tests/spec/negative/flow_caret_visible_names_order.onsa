@@ -302,11 +302,11 @@ pub flow caret_on_a_let_then_effect(x: F32 at sample) -> F32 at sample {
 
 pub flow caret_on_a_constant_then_slow_clock(x: F32 at sample) -> F32 at sample {
   let a = prev~(^K)                                 //~ E0020
-  let c = x at block
+  let c = x at param
   a + c
 }
 
-pub flow caret_outside_a_delay_then_clock_parameter_in_a_delay(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow caret_outside_a_delay_then_clock_parameter_in_a_delay(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = ^x * 2.0                                  //~ E0020
   let d = prev~(p)
   a + d
@@ -326,12 +326,12 @@ pub flow effect_then_caret_on_a_let(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow slow_clock_then_caret_on_a_constant(x: F32 at sample) -> F32 at sample {
-  let c = x at block
+  let c = x at param
   let a = prev~(^K)                                 //~ E0020
   a + c
 }
 
-pub flow clock_parameter_in_a_delay_then_caret_outside_a_delay(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_parameter_in_a_delay_then_caret_outside_a_delay(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let d = prev~(p)
   let a = ^x * 2.0                                  //~ E0020
   a + d

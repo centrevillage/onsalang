@@ -38,7 +38,7 @@ fn source() -> String {
     format!(
         "const TABLE: [F32; 3] = [1.0, 2.0, 3.0]\n@export\npub fn bump(x: U8) -> U8 {{ x + 1 }}\n@export
 pub flow pick(i: U32 at sample) -> F32 at sample {{ TABLE[i] }}\n@export
-pub flow tone(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, unit: \"dB\", label: \"Level\", id: \"tone.level\") a: F32 at block) -> F32 at sample {{ x * a }}
+pub flow tone(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5, unit: \"dB\", label: \"Level\", id: \"tone.level\") a: F32 at param) -> F32 at sample {{ x * a }}
 @export\npub flow tap(x: F32 at sample) -> F32 at sample {{\n  @mem(bulk) let d = delay~(x, 2)\n  d\n}}\n@export
 pub flow bail(x: F32 at sample) -> F32 at sample {{ if x > 0.5 {{ panic(\"a panic text\") }} else {{ x }} }}\n@export
 pub flow loud(x: F32 at sample) -> F32 at sample {{ if x > 0.5 {{ panic(\"{long}\") }} else {{ x }} }}\n"

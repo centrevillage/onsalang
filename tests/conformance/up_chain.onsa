@@ -32,7 +32,7 @@ flow cnt2() -> F32 at (sample * 2) {
   let n = prev~(^n) + 1.0
   [n * 10.0, n * 10.0 + 1.0]
 }
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -62,7 +62,7 @@ pub flow bundle_dealt(x: F32 at sample) -> F32 at sample { g2~(cnt2~().down~(2).
 pub flow widen(x: F32 at sample) -> F32 at sample { g4~(cnt2~().down~(2).up~(4)) + x }
 
 @export
-pub flow state_under_up(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { g2~(acc~(p).up~(2)) }
+pub flow state_under_up(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample { g2~(acc~(p).up~(2)) }
 
 @export
 pub flow time_cancel() -> U32 at sample { tk~().down~(2).up~(2) at sample }
@@ -74,13 +74,13 @@ pub flow time_up_down() -> U32 at sample { tk~().up~(2).down~(4) at sample }
 pub flow rate_cancel() -> F32 at sample { rate~().up~(2).down~(4) at sample }
 
 @export
-pub flow in_if(@param(min: 0, max: 1, default: 1) k: U32 at block, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample {
+pub flow in_if(@param(min: 0, max: 1, default: 1) k: U32 at param, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
   let on = k > 0
   if~ on { g2~(acc~(p).up~(2)) } else { 7.0 }
 }
 
 @export
-pub flow in_par(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample {
+pub flow in_par(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
   let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
   ys[0] + ys[1] * 1000.0
 }

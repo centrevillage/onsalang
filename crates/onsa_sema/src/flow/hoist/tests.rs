@@ -1,7 +1,7 @@
 //! The choice of the hoisted subexpressions (§11.3, W7-05 U1, U2): the
 //! largest slow Copy one, no name, `sample_rate()` or constant, the Copy
 //! parts of one that is not Copy, guarded under conditions decided at `init`
-//! or `block` (S-1157), of each replica in the body of a `par~` (S-1140),
+//! or `param` (S-1157), of each replica in the body of a `par~` (S-1140),
 //! the stages its parts are read at, the checked constants (S-888 (c′)),
 //! and the numbers and the order of the fields (§11.6, §12.4).
 
@@ -44,12 +44,12 @@ fn one(path: &str, stage: ClockStage, text: &str) -> (String, ClockStage, String
     (path.to_string(), stage, text.to_string())
 }
 
-const B: ClockStage = ClockStage::Block;
+const B: ClockStage = ClockStage::Param;
 const I: ClockStage = ClockStage::Init;
 
 #[test]
 fn the_largest_slow_subexpression_is_hoisted_and_its_names_are_read_at_its_stage() {
-    let src = "pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
   x * (half(level) * 2.0 + 1.0)
 }";
     assert_eq!(hoists(src), [one("_out._hoist_0", B, "(half(level) * 2.0 + 1.0)")]);
@@ -57,13 +57,13 @@ fn the_largest_slow_subexpression_is_hoisted_and_its_names_are_read_at_its_stage
     let f = info(&a);
     let level = f.inputs[1];
     assert_eq!(f.read_at[&level].iter().copied().collect::<Vec<_>>(), [B]);
-    assert!(!f.stored(Kept::Local(level)), "read at `block` only, in the field");
+    assert!(!f.stored(Kept::Local(level)), "read at `param` only, in the field");
 }
 
 #[test]
 fn names_sample_rate_and_constants_are_not_hoisted() {
     let src = "const K: F32 = 3.0
-pub flow f(x: F32 at sample, level: F32 at block, p: (F32, F32) at block) -> F32 at sample {
+pub flow f(x: F32 at sample, level: F32 at param, p: (F32, F32) at param) -> F32 at sample {
   x * level + x * (level) + x * sample_rate() + x * (2.0 * K) + (level at sample)
 }";
     assert_eq!(hoists(src), []);
@@ -80,12 +80,12 @@ pub flow f(x: F32 at sample, a: F32 at init) -> F32 at sample {
 }
 
 #[test]
-fn a_call_that_is_not_rt_is_hoisted_to_init_with_what_holds_it_at_block() {
-    let src = "pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block) -> F32 at sample {
+fn a_call_that_is_not_rt_is_hoisted_to_init_with_what_holds_it_at_param() {
+    let src = "pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param) -> F32 at sample {
   let h = level * make(a)
   x * h + x * (make(a) * level)
 }";
-    // The field of a `let` at `block` holds its part at `init`; the outer
+    // The field of a `let` at `param` holds its part at `init`; the outer
     // and the inner start at one place, the outer first (S-1164).
     assert_eq!(
         hoists(src),
@@ -109,13 +109,13 @@ fn g(path: &str, stage: ClockStage, guarded: bool, text: &str) -> (String, Clock
     (path.to_string(), stage, guarded, text.to_string())
 }
 
-/// S-1157 (D′): under conditions decided at `init` or `block` (an `if`, the
+/// S-1157 (D′): under conditions decided at `init` or `param` (an `if`, the
 /// left of `&&`, the scrutinee of a `match`), a slow part has a guarded
 /// field at the later of its stage and theirs; the conditions are hoisted
 /// unguarded. The body of a `par~` is no conditional position (S-1140).
 #[test]
-fn conditions_decided_at_init_or_block_guard_the_fields_under_them() {
-    let src = "pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block, n: I32 at block) -> F32 at sample {
+fn conditions_decided_at_init_or_param_guard_the_fields_under_them() {
+    let src = "pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at param) -> F32 at sample {
   let p = if level > 0.5 { x * (level * 2.0) } else { x }
   let q = level > 0.5 && x > level * 2.0
   let r = match n { 0 => x * (level * 3.0), _ => x }
@@ -147,7 +147,7 @@ fn conditions_decided_at_init_or_block_guard_the_fields_under_them() {
 /// reached; one in `at` is decided at the stage of its clock (S-1166).
 #[test]
 fn a_condition_decided_per_sample_leaves_its_branches_where_they_are_reached() {
-    let src = "pub flow f(x: F32 at sample, a: I32 at init, level: F32 at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, a: I32 at init, level: F32 at param) -> F32 at sample {
   let c = level > 0.5
   let p = if x > 0.0 { if level > 0.5 { x * (level * 2.0) } else { x } } else { x }
   let q = match (if a > 0 { Some(\"on\") } else { None }) { Some(_) => x * (level * 3.0), None => x }
@@ -163,7 +163,7 @@ fn a_condition_decided_per_sample_leaves_its_branches_where_they_are_reached() {
 #[test]
 fn a_guarded_field_reads_its_conditions_and_the_bindings_of_its_arm_at_its_stage() {
     let src =
-        "pub flow f(x: F32 at sample, o: Option[F32] at block, k: F32 at block, on: Bool at init) -> F32 at sample {
+        "pub flow f(x: F32 at sample, o: Option[F32] at param, k: F32 at param, on: Bool at init) -> F32 at sample {
   let r = match o { Some(v) => v * k + x, None => x }
   r + (if on { x * (k * 2.0) } else { x })
 }";
@@ -171,14 +171,14 @@ fn a_guarded_field_reads_its_conditions_and_the_bindings_of_its_arm_at_its_stage
     let (a, _) = flow(src);
     let f = info(&a);
     let on = f.inputs[3];
-    assert!(f.read_at[&on].contains(&B), "`on` is read at `block` too");
-    assert!(f.stored(Kept::Local(on)), "an input at `init` read at `block`");
-    let v = f.read_at.iter().filter(|(l, _)| !f.inputs.contains(l) && f.clocks.locals[l] == crate::clock::Clock::Block);
-    assert!(v.into_iter().any(|(_, s)| s.contains(&B)), "`v` is read at `block`");
+    assert!(f.read_at[&on].contains(&B), "`on` is read at `param` too");
+    assert!(f.stored(Kept::Local(on)), "an input at `init` read at `param`");
+    let v = f.read_at.iter().filter(|(l, _)| !f.inputs.contains(l) && f.clocks.locals[l] == crate::clock::Clock::Param);
+    assert!(v.into_iter().any(|(_, s)| s.contains(&B)), "`v` is read at `param`");
 }
 
 /// S-888 (c′): a computed constant expression under conditions decided at
-/// `init` or `block` is checked at their stage; under constants or a
+/// `init` or `param` is checked at their stage; under constants or a
 /// condition per sample it is evaluated where it is reached. Each is
 /// recorded with its conditions for W9-03.
 #[test]
@@ -186,7 +186,7 @@ fn a_constant_expression_in_a_branch_is_checked_at_the_stage_of_its_conditions()
     use crate::flow::Cond;
     let src = "const K: I32 = 2
 const PAIR: (F32, F32) = (1.0, 2.0)
-pub flow f(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, n: I32 at param) -> F32 at sample {
   let p = if n == 0 { panic(\"bad n\") } else { x }
   let q = if K > 0 { x * (1.0 / 3.0) } else { x }
   let r = if x > 0.0 { x * (2.0 / 3.0) } else if n == 1 { 1.0 } else { (PAIR.1) }
@@ -209,14 +209,14 @@ pub flow f(x: F32 at sample, n: I32 at block) -> F32 at sample {
         ("(2.0 / 3.0)".to_string(), None, Cond::Late),
         ("K > 0".to_string(), None, Cond::None),
         // The tail of the block of a value only (its body).
-        ("panic(\"bad n\")".to_string(), Some(B), Cond::Block),
+        ("panic(\"bad n\")".to_string(), Some(B), Cond::Param),
     ];
     assert_eq!(found, want);
 }
 
 #[test]
 fn the_arguments_of_a_node_are_roots_of_their_let() {
-    let src = "pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
   let k = prev~((level * 2.0) at sample)
   k + x
 }";
@@ -227,7 +227,7 @@ fn the_arguments_of_a_node_are_roots_of_their_let() {
 /// nodes of the output, the `let`s in their order and the output last.
 #[test]
 fn the_fields_are_numbered_per_let_and_follow_the_nodes() {
-    let src = "pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
   let a = x * (level + 1.0) + x * (level + 2.0)
   let _ = x * (level + 3.0)
   a + x * (level + 4.0) + prev~(x)
@@ -248,7 +248,7 @@ fn the_fields_are_numbered_per_let_and_follow_the_nodes() {
 /// S-1140 (its provisional form): a field of the body of a `par~` is of
 /// each replica: numbered in that body by itself in the order of the
 /// starts, after the scope of the `par~` (of a nested one too, and of one
-/// in the output), in an argument of a node of the body (read at `block`
+/// in the output), in an argument of a node of the body (read at `param`
 /// by `lp~`, its part at `init`), guarded under the conditions in that
 /// body; the replica
 /// holds it after its nodes, also a replica with no node, and the `State`
@@ -256,9 +256,9 @@ fn the_fields_are_numbered_per_let_and_follow_the_nodes() {
 /// the whole value of its `let` too (S-1175): `w.par_0`, `c.par_0`.
 #[test]
 fn the_fields_of_the_body_of_a_par_are_of_each_replica() {
-    let src = "pub flow lp(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
+    let src = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
 pub rt fn pair(xs: [F32; 2]) -> F32 { xs[0] + xs[1] }
-pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block, n: I32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param, n: I32 at param) -> F32 at sample {
   let saws = par~ i in 0 ..< 2 { lp~(x, level * make(F32.from(i))) + x * (a * 2.0) }
   let m = x * (level + 1.0)
   let w = par i in 0 ..< 2 { pair(par j in 0 ..< 2 { x * make(F32.from(i + j)) }) }
@@ -300,7 +300,7 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block, n: I32 at bloc
 /// is made of its tail in place, as parentheses: its tail is chosen.
 #[test]
 fn a_block_of_a_value_only_has_its_tail_hoisted() {
-    let src = "pub flow f(x: F32 at sample, b2: F32 at block, c: I32 at init) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, b2: F32 at param, c: I32 at init) -> F32 at sample {
   let a = if c == 0 { x } else { b2 * 2.0 }
   a + x * ({ b2 + 1.0 })
 }";
@@ -319,7 +319,7 @@ fn a_block_of_a_value_only_has_its_tail_hoisted() {
 /// sample, is under no more than the `match~`.
 #[test]
 fn the_guards_of_a_match_tilde_are_guarded_and_its_arm_bodies_are_not() {
-    let src = "pub flow f(x: F32 at sample, level: F32 at block, n: I32 at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, level: F32 at param, n: I32 at param) -> F32 at sample {
   let r = match~ n { 0 if level * 2.0 > 1.0 => prev~(x) * (level * 3.0), _ => prev~(x) }
   r
 }";
@@ -333,12 +333,12 @@ fn the_guards_of_a_match_tilde_are_guarded_and_its_arm_bodies_are_not() {
 /// than the stage that reads them have fields written at the tick, guarded
 /// under a condition decided at `init`; a name of a tick has none of its
 /// own. The fields at a tick and the `let` of a tick read at `sample` start
-/// at `T.default()` (S-1186, R-92), not those at `block` or `init`.
+/// at `T.default()` (S-1186, R-92), not those at `param` or `init`.
 #[test]
 fn a_computed_part_and_a_node_of_a_slow_tick_have_fields_at_the_tick() {
     use crate::clock::Ratio;
     let (t4, t8) = (ClockStage::Tick(Ratio(-2)), ClockStage::Tick(Ratio(-3)));
-    let src = "pub flow f(x: F32 at sample, p: F32 at block, k: I32 at init) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, p: F32 at param, k: I32 at init) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let y = x * ((a * 2.0) at sample) + (a at sample) + (prev~(p at (sample / 8)) at sample)
   let z = if k > 0 { (a + 1.0) at sample } else { (p * 2.0) at sample }
@@ -369,8 +369,8 @@ fn the_join_of_the_conditions_is_the_one_of_the_stages_that_decide_them() {
     use crate::clock::{EventSrc, Ratio};
     use crate::flow::Cond;
     let [a, b] = [0, 1].map(|i| ClockStage::Event(EventSrc::input(i)));
-    // The letter's: constants, `init`, `block`, the two events, a `sample`.
-    let atoms = [Cond::Const, Cond::Init, Cond::Block, Cond::Tick(a), Cond::Tick(b), Cond::Late];
+    // The letter's: constants, `init`, `param`, the two events, a `sample`.
+    let atoms = [Cond::Const, Cond::Init, Cond::Param, Cond::Tick(a), Cond::Tick(b), Cond::Late];
     let of = |set: u32| -> Cond {
         let has = |i: u32| set & (1 << i) != 0;
         let ticks = [has(2), has(3), has(4), has(5)].into_iter().filter(|&x| x).count();
@@ -378,7 +378,7 @@ fn the_join_of_the_conditions_is_the_one_of_the_stages_that_decide_them() {
             _ if has(5) || ticks > 1 => Cond::Late,
             _ if has(4) => Cond::Tick(b),
             _ if has(3) => Cond::Tick(a),
-            _ if has(2) => Cond::Block,
+            _ if has(2) => Cond::Param,
             _ if has(1) => Cond::Init,
             _ if has(0) => Cond::Const,
             _ => Cond::None,
@@ -399,7 +399,7 @@ fn the_join_of_the_conditions_is_the_one_of_the_stages_that_decide_them() {
         assert_eq!(of(set).admits(periodic), set & !0b11 == 0, "{set:b}");
     }
     let at = ClockStage::SAMPLE;
-    assert_eq!([Cond::Block, Cond::Tick(a), Cond::Late].map(|c| c.decided(at)), [B, a, at]);
+    assert_eq!([Cond::Param, Cond::Tick(a), Cond::Late].map(|c| c.decided(at)), [B, a, at]);
 }
 
 #[test]
@@ -408,13 +408,13 @@ fn a_part_of_an_event_is_in_a_field_of_its_stage_and_its_names_are_not() {
     let (v, s4) = (ClockStage::Event(EventSrc::input(0)), ClockStage::Tick(Ratio(-2)));
     let of = |body: &str| {
         hoists(&format!(
-            "pub struct Bent: Default {{ note: F32 }}\npub flow f(v: F32 at event, m: Bent at event, x: F32 at sample, g: Bool at sample, p: F32 at block) -> F32 at sample {{\n  {body}\n}}"
+            "pub struct Bent: Default {{ note: F32 }}\npub flow f(v: F32 at event, m: Bent at event, x: F32 at sample, g: Bool at sample, p: F32 at param) -> F32 at sample {{\n  {body}\n}}"
         ))
     };
     let h = |n: usize| format!("_out._hoist_{n}");
     assert_eq!(of("half(v) * x"), [one(&h(0), v, "half(v)")]);
     assert_eq!(of("if v > 1.0 { half(v) } else { x }"), [one(&h(0), v, "v > 1.0"), one(&h(1), v, "half(v)")]);
-    // A part of `block` is not hoisted under a condition of an event (S-1184).
+    // A part of `param` is not hoisted under a condition of an event (S-1184).
     assert_eq!(of("if v > 1.0 { half(p) * x } else { x }"), [one(&h(0), v, "v > 1.0")]);
     // A name, and `at` of the stage that reads it; a field of it is a part (S-1197).
     let m = ClockStage::Event(EventSrc::input(1));
@@ -433,14 +433,14 @@ fn a_part_of_an_event_is_in_a_field_of_its_stage_and_its_names_are_not() {
 #[test]
 fn a_part_of_an_event_is_refused_at_the_condition_of_another_stage() {
     for (body, stage) in [
-        ("if p > 0.0 { half(v) } else { x }", "block"),
-        ("if v > 1.0 { if p > 0.0 { half(v) } else { x } } else { x }", "block"),
+        ("if p > 0.0 { half(v) } else { x }", "param"),
+        ("if v > 1.0 { if p > 0.0 { half(v) } else { x } } else { x }", "param"),
         ("if v > 1.0 { if e { half(v) } else { x } } else { x }", "event"),
         ("if e { if x > 0.0 { half(v) } else { x } } else { x }", "event"),
         ("if v > 1.0 { if x > 0.0 { half(v) } else { x } } else { x }", "sample"),
     ] {
         let src = format!(
-            "{HEAD}pub flow f(v: F32 at event, e: Bool at event, x: F32 at sample, p: F32 at block) -> F32 at sample {{\n  {body}\n}}\n"
+            "{HEAD}pub flow f(v: F32 at event, e: Bool at event, x: F32 at sample, p: F32 at param) -> F32 at sample {{\n  {body}\n}}\n"
         );
         let a = check(&src);
         let [d] = &a.diagnostics[..] else { panic!("{body}: {:?}", a.diagnostics) };
@@ -540,11 +540,11 @@ fn writes_under_answers_as_the_walk_of_the_subtree() {
     assert!(files.len() >= 100 && flows >= 100 && yes > 0, "{} cases, {flows} flows, {yes} writes", files.len());
 }
 
-/// One part holds a guarded field of `block` of the end of the stage (it
+/// One part holds a guarded field of `param` of the end of the stage (it
 /// reads `^m`, S-1244) and one that is not: both are under the `let`.
 #[test]
 fn a_part_with_a_late_write_and_an_early_one_of_one_stage_has_both() {
-    let text = "pub flow f(x: F32 at sample, n: I32 at block) -> F32 at sample {
+    let text = "pub flow f(x: F32 at sample, n: I32 at param) -> F32 at sample {
   let q = prev~(x + (if n != 0 { x * F32.from(100 / (n + ^m)) } else { x }) + (if n != 0 { x * F32.from(100 / n) } else { x }))
   let m = n - n
   q

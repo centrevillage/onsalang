@@ -8,27 +8,27 @@
 // and a `match~`, in the replicas of a `par~`, in a `par~` in an arm, and fed by the binding of an arm. The child of an arm that is not chosen goes on ticking, and an instance that is in an arm that is not taken is fed
 // the default of the binding. The values are those of the same delays written in the parent (`flow_semantics/slow_tick_branches.onsa`). Worked out by hand.
 
-flow held(p: F32 at block) -> F32 at sample {
+flow held(p: F32 at param) -> F32 at sample {
   prev~(p at (sample / 4)) at sample
 }
 
-pub flow in_arms(c: Bool at block, p: F32 at block) -> F32 at sample {
+pub flow in_arms(c: Bool at param, p: F32 at param) -> F32 at sample {
   if~ c { held~(p) } else { held~(p * 2.0) }
 }
 
-pub flow in_match(n: U32 at block, p: F32 at block) -> F32 at sample {
+pub flow in_match(n: U32 at param, p: F32 at param) -> F32 at sample {
   match~ n {
     0 => held~(p),
     _ => held~(p * 2.0),
   }
 }
 
-pub flow in_replicas(p: F32 at block) -> F32 at sample {
+pub flow in_replicas(p: F32 at param) -> F32 at sample {
   let zs = par~ i in 0 ..< 2 { held~(p * F32.from(i + 1)) }
   zs[0] + zs[1] * 10.0
 }
 
-pub flow replicas_in_an_arm(c: Bool at block, p: F32 at block) -> F32 at sample {
+pub flow replicas_in_an_arm(c: Bool at param, p: F32 at param) -> F32 at sample {
   if~ c {
     (par~ i in 0 ..< 2 { held~(p * F32.from(i + 1)) })[1]
   } else {
@@ -36,7 +36,7 @@ pub flow replicas_in_an_arm(c: Bool at block, p: F32 at block) -> F32 at sample 
   }
 }
 
-pub flow arm_binding(k: U32 at block) -> F32 at sample {
+pub flow arm_binding(k: U32 at param) -> F32 at sample {
   let o: Option[U32] = if k > 0 { Some(k) } else { None }
   match~ o {
     Some(n) => held~(F32.from(n)),

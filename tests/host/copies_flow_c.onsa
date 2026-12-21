@@ -88,16 +88,16 @@ pub flow twice(x: U32 at sample) -> U32 at sample {
   let s = step(step(p, x), x + 1)
   fo(s)
 }
-flow tri(k: U32 at block) -> U32 at sample {
+flow tri(k: U32 at param) -> U32 at sample {
   let p = prev~(^s)
   let s: S = S { v: [p.v[1] + k, p.v[2], p.v[3], p.v[0] + 1], n: p.n + 1 }
   fo(s)
 }
-// `.down~(2)` (§11.9): `tri` runs at the cycles 0, 2, 4, .. of the instance (counted over the calls), with the `block` value of its call; the other cycles hold the last output.
+// `.down~(2)` (§11.9): `tri` runs at the cycles 0, 2, 4, .. of the instance (counted over the calls), with the `param` value of its call; the other cycles hold the last output.
 @export
 pub flow slow(
   @param(min: 0, max: 20, default: 1)
-  k: U32 at block,
+  k: U32 at param,
 ) -> U32 at sample {
   tri~(k).down~(2) at sample
 }

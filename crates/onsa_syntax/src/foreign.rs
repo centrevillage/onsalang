@@ -111,7 +111,7 @@ pub const SIZED: &str = "Sized";
 
 /// The rates written as a type (`Sig[F32]`, the form of the 0.3 draft, the
 /// row `rate_as_type`, S-120), in the order of the clocks, slowest first
-/// (`init`, `block`, `sample`, §11.3): ordinary names, an E0020 only where
+/// (`init`, `param`, `sample`, §11.3): ordinary names, an E0020 only where
 /// they are not found. The one list.
 pub const RATE_TYPES: [&str; 3] = ["Init", "Ctl", "Sig"];
 

@@ -21,11 +21,11 @@ pub flow struct_with_a_function_and_a_text(b: WithText at init, x: F32 at sample
   x
 }
 
-pub flow tuple_with_a_function_and_a_text(t: (rt fn(F32) -> F32, Str) at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow tuple_with_a_function_and_a_text(t: (rt fn(F32) -> F32, Str) at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
-pub flow heap_array_of_functions(fs: Array[rt fn(F32) -> F32] at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow heap_array_of_functions(fs: Array[rt fn(F32) -> F32] at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
@@ -39,6 +39,6 @@ pub flow text_alone(b: JustText at init, x: F32 at sample) -> F32 at sample {   
   x
 }
 
-pub flow text_in_a_tuple(t: (F32, Str) at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow text_in_a_tuple(t: (F32, Str) at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }

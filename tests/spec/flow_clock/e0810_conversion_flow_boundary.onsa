@@ -2,9 +2,9 @@
 // [test]
 // spec = ["§11.6", "§11.9", "§18.1"]
 
-// W10-01 U3/t, S-574, S-1205 (spec §11.9: "境界（一番外の flow の入出力）: 入出力のクロックは `init`・`block`・`sample`・イベントだけで、`sample / N`・`sample * N` は E0810 である。誤りの位置は、その flow の
+// W10-01 U3/t, S-574, S-1205 (spec §11.9: "境界（一番外の flow の入出力）: 入出力のクロックは `init`・`param`・`sample`・イベントだけで、`sample / N`・`sample * N` は E0810 である。誤りの位置は、その flow の
 // `process`・`process_inplace`・`render` を使う所と `@export` の印で、`init`・`reset`・`State` は使える"; §11.6: "関数は使う所の E0810"; §18.1: "`@export` の印では flow の検査の段、使う所では型の段"): the border of the
-// outermost flow takes only the clocks `init`, `block`, `sample` and the events. The error is E0810 at the places that use the functions that cross it (a call, a path bound with `let`) and at the mark
+// outermost flow takes only the clocks `init`, `param`, `sample` and the events. The error is E0810 at the places that use the functions that cross it (a call, a path bound with `let`) and at the mark
 // `@export`, for a flow with a port at `sample / N` or `sample * N` (an input only, an output only, both, mixed with `sample` ports, the two ratios in one flow). The functions are not generated for such a flow
 // (S-1205), so the error is of the flow and not of the types of the arguments. A use is an error of its own: each use is a function or a `test` of its own (a unit stops at its first error), and so is the use
 // of the same flow in another unit. The forms that are no error are in conversion_flow_boundary_accepted.onsa, the types that are not generated in e0302_conversion_flow_types_not_generated.onsa, the flows
@@ -23,7 +23,7 @@ flow decim(x: F32 at sample) -> F32 at (sample / 2) {
   fold2~(x).down~(2)
 }
 
-flow slow_source(p: F32 at block) -> F32 at (sample / 2) {
+flow slow_source(p: F32 at param) -> F32 at (sample / 2) {
   p
 }
 

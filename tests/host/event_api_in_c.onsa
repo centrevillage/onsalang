@@ -102,7 +102,7 @@ pub flow hit(a: U32 at event, b: U32 at event) -> U32 at sample { acc~(a).reset_
 @export
 pub flow scaled(
   @param(min: 0.0, max: 100.0, default: 1.0)
-  k: F32 at block,
+  k: F32 at param,
   m: U32 at event,
   x: F32 at sample,
 ) -> F32 at sample {

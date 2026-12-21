@@ -24,7 +24,7 @@ impl FlowInfo {
     pub fn gives(&self, s: ClockStage) -> bool {
         match s {
             ClockStage::Event(src) => self.event(src).is_some_and(|p| p.gives),
-            ClockStage::Init | ClockStage::Block | ClockStage::Tick(_) => self.emit == Some(s),
+            ClockStage::Init | ClockStage::Param | ClockStage::Tick(_) => self.emit == Some(s),
         }
     }
 
@@ -50,7 +50,7 @@ impl FlowInfo {
             && match of {
                 FieldOf::Hoist(h) => match self.hoist(h).stage {
                     ClockStage::Event(_) | ClockStage::Tick(_) => true,
-                    ClockStage::Init | ClockStage::Block => false,
+                    ClockStage::Init | ClockStage::Param => false,
                 },
                 FieldOf::Input(l) | FieldOf::Let(l) => read_faster(l),
                 // The rings a chain gathers in and the arrays it deals from (§11.9, phase 0).
@@ -66,23 +66,23 @@ impl FlowInfo {
 
     /// What `init` writes of the field `of` (R-92, V-17): `Set`, but
     /// `Later` of one first written before it is read at a later stage, or
-    /// at `init` under conditions: of `block` an input, a `let` and a
+    /// at `init` under conditions: of `param` an input, a `let` and a
     /// hoisted field; a field hoisted to `init` and written under the
     /// conditions on its path or by arms ([`Hoist::written`]); `_ran`,
     /// which the entry of each tick writes first, and `_latency`. That of a write position
     /// of a delay ([`Part::W`]) is `Set`.
     pub fn init_by(&self, of: FieldOf) -> FieldInit {
-        let block =
-            |s: Option<ClockStage>| if s == Some(ClockStage::Block) { FieldInit::Later } else { FieldInit::Set };
+        let param =
+            |s: Option<ClockStage>| if s == Some(ClockStage::Param) { FieldInit::Later } else { FieldInit::Set };
         match of {
-            FieldOf::Input(l) | FieldOf::Let(l) => block(self.own_stage(l)),
+            FieldOf::Input(l) | FieldOf::Let(l) => param(self.own_stage(l)),
             FieldOf::Node(id, Part::K | Part::F) => match self.node(id).kind {
-                PlanKind::Vdelay { split: VdelaySplit::Keep(s), .. } => block(Some(s)),
+                PlanKind::Vdelay { split: VdelaySplit::Keep(s), .. } => param(Some(s)),
                 _ => unreachable!("distance field of a node without one"),
             },
             FieldOf::Hoist(h) => match (self.hoist(h).stage, self.hoist(h).written()) {
                 (ClockStage::Init, Written::Always) => FieldInit::Set,
-                (ClockStage::Init, Written::Guarded | Written::Arm) | (ClockStage::Block, _) => FieldInit::Later,
+                (ClockStage::Init, Written::Guarded | Written::Arm) | (ClockStage::Param, _) => FieldInit::Later,
                 (ClockStage::Event(_) | ClockStage::Tick(_), _) => FieldInit::Set,
             },
             FieldOf::Latency | FieldOf::Node(_, Part::Ran) => FieldInit::Later,
@@ -137,7 +137,7 @@ impl FlowInfo {
     pub fn run_stage(&self, s: ClockStage) -> ClockStage {
         match s {
             ClockStage::Tick(k) if k.faster_than_body() => ClockStage::SAMPLE,
-            ClockStage::Init | ClockStage::Block | ClockStage::Event(_) | ClockStage::Tick(_) => s,
+            ClockStage::Init | ClockStage::Param | ClockStage::Event(_) | ClockStage::Tick(_) => s,
         }
     }
 
@@ -271,7 +271,7 @@ impl PlanNode {
 /// the marking evaluates at ([`FlowInfo::eval_at`]).
 pub(super) fn slow_stages(info: &FlowInfo) -> Vec<ClockStage> {
     // S-1213: an output at `sample / N` is made at its own tick, so a
-    // value of a parameter kind it reads is the one of that tick until the next.
+    // tickless value it reads is the one of that tick until the next.
     let inputs = info.inputs.iter().filter_map(|&l| info.own_stage(l)).chain(info.out_stage);
     let all = inputs.chain(info.eval_at.iter().copied());
     let slow: BTreeSet<ClockStage> = all.filter(|s| s.slow_tick()).collect();

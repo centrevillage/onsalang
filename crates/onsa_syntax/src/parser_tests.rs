@@ -1179,7 +1179,7 @@ fn nodes_of(
 /// candidate of E0020 moves or removes the node, so the parenthesis goes with it).
 #[test]
 fn a_derived_clock_is_one_clock_node_with_its_parenthesis() {
-    let src = "pub flow f(x: F32 at (sample / 4), p: F32 at block) -> F32 at (sample * 2) {\n  let a = p at (sample / K)\n  a at sample\n}\n";
+    let src = "pub flow f(x: F32 at (sample / 4), p: F32 at param) -> F32 at (sample * 2) {\n  let a = p at (sample / K)\n  a at sample\n}\n";
     let p = parse(src);
     assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
     let mut clocks = Vec::new();
@@ -1191,7 +1191,7 @@ fn a_derived_clock_is_one_clock_node_with_its_parenthesis() {
             &src[s.start as usize..s.end as usize]
         })
         .collect();
-    assert_eq!(texts, ["at (sample / 4)", "at block", "at (sample * 2)", "at (sample / K)", "at sample"]);
+    assert_eq!(texts, ["at (sample / 4)", "at param", "at (sample * 2)", "at (sample / K)", "at sample"]);
 }
 
 /// The tree keeps what the ratio is made of: the operator and N tell two clocks apart (the later stages compare the

@@ -16,7 +16,7 @@
 // written after the comment would be a part of it, and the check after the candidate would still report the
 // binding). The candidate leaves nothing (`clean`). This file has this one error.
 
-pub flow clock_before_a_comment(p: F32 at block) -> F32 at sample {
+pub flow clock_before_a_comment(p: F32 at param) -> F32 at sample {
   let y at sample = p  // keep this note            //~ E0020
   y
 }

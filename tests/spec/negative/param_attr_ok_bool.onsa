@@ -12,7 +12,7 @@
 pub flow switch_on(
   x: F32 at sample,
   @param(default: true)
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -20,7 +20,7 @@ pub flow switch_on(
 pub flow switch_off(
   x: F32 at sample,
   @param(default: false)
-  mute: Bool at block,
+  mute: Bool at param,
 ) -> F32 at sample {
   if mute { 0.0 } else { x }
 }
@@ -28,7 +28,7 @@ pub flow switch_off(
 pub flow all_the_keys_a_bool_may_have(
   x: F32 at sample,
   @param(default: true, unit: "on/off", label: "Bypass", id: "bypass")
-  bypass: Bool at block,
+  bypass: Bool at param,
 ) -> F32 at sample {
   if bypass { x } else { 0.0 }
 }
@@ -36,9 +36,9 @@ pub flow all_the_keys_a_bool_may_have(
 pub flow a_bool_among_numbers(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
   @param(default: true)
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x * p } else { 0.0 }
 }
@@ -47,7 +47,7 @@ pub flow a_bool_among_numbers(
 pub flow exported_bool(
   x: F32 at sample,
   @param(default: false, label: "Mute")
-  mute: Bool at block,
+  mute: Bool at param,
 ) -> F32 at sample {
   if mute { 0.0 } else { x }
 }

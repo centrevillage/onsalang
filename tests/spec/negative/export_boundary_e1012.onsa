@@ -9,7 +9,7 @@
 pub struct Handler { f: fn(F32) -> F32 }
 pub struct Holder { b: Buf[F32] }
 pub struct Pointer { p: Ptr[F32] }
-pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample { x * k }
+pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample { x * k }
 // ---- generic functions: the error is at the list of the type parameters
 @export
 pub fn generic_id[T](x: T) -> T { x } //~ E1012 @18

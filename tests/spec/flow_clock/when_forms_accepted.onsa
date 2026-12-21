@@ -2,9 +2,9 @@
 // [test]
 // spec = ["§11.9", "§11.10", "§18.1"]
 
-// W7-10 U1/t (S-1209, S-557, S-558): `.when~(c)` on an instance with a condition of the clock W (the clock the output of the part is read at, when it is slower than the place of the modifier, and else the place) or of the parameter kinds
+// W7-10 U1/t (S-1209, S-557, S-558): `.when~(c)` on an instance with a condition of the clock W (the clock the output of the part is read at, when it is slower than the place of the modifier, and else the place) or of the tickless clocks
 // is read with no diagnostic: a call of a flow, a chain of `.down~` and `.up~` before or after it, a conversion flow, two of them, in a `let`, an argument and an arm of `if~`. The values are in flow_semantics/when_values.onsa and
-// when_slow_values.onsa. These forms were E0200 in negative/modifier_reset_ticks_past_u32_e0200.onsa until W7-10 U1. `l` is a `sample / 4` input, `p` and `b` are `block` inputs.
+// when_slow_values.onsa. These forms were E0200 in negative/modifier_reset_ticks_past_u32_e0200.onsa until W7-10 U1. `l` is a `sample / 4` input, `p` and `b` are `param` inputs.
 
 pub flow lp(x: F32 at sample) -> F32 at sample {
   x * 0.5 + prev~(x) * 0.5
@@ -31,15 +31,15 @@ pub flow an_init_condition(x: F32 at sample, i: Bool at init) -> F32 at sample {
   lp~(x).when~(i)
 }
 
-pub flow after_a_down_with_a_block_condition(p: F32 at block, b: Bool at block) -> F32 at sample {
+pub flow after_a_down_with_a_block_condition(p: F32 at param, b: Bool at param) -> F32 at sample {
   lp~(p).down~(4).when~(b) at sample
 }
 
-pub flow after_a_down_at_the_grid(p: F32 at block, l: Bool at (sample / 4)) -> F32 at sample {
+pub flow after_a_down_at_the_grid(p: F32 at param, l: Bool at (sample / 4)) -> F32 at sample {
   lp~(p).down~(4).when~(l) at sample
 }
 
-pub flow before_a_down_at_the_grid(p: F32 at block, l: Bool at (sample / 4)) -> F32 at sample {
+pub flow before_a_down_at_the_grid(p: F32 at param, l: Bool at (sample / 4)) -> F32 at sample {
   lp~(p).when~(l).down~(4) at sample
 }
 
@@ -51,7 +51,7 @@ pub flow two_whens(x: F32 at sample, a: Bool at sample, c: Bool at sample) -> F3
   lp~(x).when~(a).when~(c)
 }
 
-pub flow two_whens_around_a_down(p: F32 at block, l: Bool at (sample / 4), m: Bool at (sample / 4)) -> F32 at sample {
+pub flow two_whens_around_a_down(p: F32 at param, l: Bool at (sample / 4), m: Bool at (sample / 4)) -> F32 at sample {
   lp~(p).when~(l).down~(4).when~(m) at sample
 }
 

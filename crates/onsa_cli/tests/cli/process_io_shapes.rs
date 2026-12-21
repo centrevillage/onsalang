@@ -9,12 +9,12 @@ use std::process::Command;
 use crate::package_header_files::{built, compile, compiles_in_c99_and_cpp11, manifest, package, read};
 use crate::test_support::Dir;
 
-/// The names that the generated C of the old forms took for itself or for the state (spec §11.6: "`s`, `params`, `events`, `input`, `output`"), as names of sample, block and output fields.
+/// The names that the generated C of the old forms took for itself or for the state (spec §11.6: "`s`, `params`, `events`, `input`, `output`"), as names of sample, param and output fields.
 const NAMES: [&str; 8] = ["s", "params", "p", "q", "frames", "out", "input", "output"];
 
 const TARGET: &str = "\n[targets.src]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\npanic = \"poison\"\n";
 
-/// The shapes of the arguments, the order of the fields, the names of the flow itself (`sh_nm1` for the flow `nm1`), a block stage that panics (`10 / k`), and the `@param` that is no saturation.
+/// The shapes of the arguments, the order of the fields, the names of the flow itself (`sh_nm1` for the flow `nm1`), a param stage that panics (`10 / k`), and the `@param` that is no saturation.
 const SHAPES: &str = r##"pub struct Stereo { l: F32, r: F32 }
 pub struct Mid { sum: F32, diff: F32 }
 pub struct One { v: F32 }
@@ -38,26 +38,26 @@ pub struct NmOut { sh_nm4: F32 }
   s + params * 2.0 + p * 4.0 + q * 8.0 + frames * 16.0 + out * 32.0 + input * 64.0 + output * 128.0
 }
 @export pub flow nout(x: F32 at sample) -> Named at sample { Named { s: x, params: x + 1.0, p: x + 2.0, q: x + 3.0, frames: x + 4.0, out: x + 5.0, input: x + 6.0, output: x + 7.0 } }
-@export pub flow nblk(x: F32 at sample, @param(min: 0.0, max: 100.0, default: 0.0) s: F32 at block, @param(min: 0.0, max: 100.0, default: 0.0) params: F32 at block,
-  @param(min: 0.0, max: 100.0, default: 0.0) p: F32 at block, @param(min: 0.0, max: 100.0, default: 0.0) q: F32 at block, @param(min: 0.0, max: 100.0, default: 0.0) frames: F32 at block,
-  @param(min: 0.0, max: 100.0, default: 0.0) out: F32 at block, @param(min: 0.0, max: 100.0, default: 0.0) input: F32 at block, @param(min: 0.0, max: 100.0, default: 0.0) output: F32 at block) -> F32 at sample {
+@export pub flow nblk(x: F32 at sample, @param(min: 0.0, max: 100.0, default: 0.0) s: F32 at param, @param(min: 0.0, max: 100.0, default: 0.0) params: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 0.0) p: F32 at param, @param(min: 0.0, max: 100.0, default: 0.0) q: F32 at param, @param(min: 0.0, max: 100.0, default: 0.0) frames: F32 at param,
+  @param(min: 0.0, max: 100.0, default: 0.0) out: F32 at param, @param(min: 0.0, max: 100.0, default: 0.0) input: F32 at param, @param(min: 0.0, max: 100.0, default: 0.0) output: F32 at param) -> F32 at sample {
   x + s + params * 2.0 + p * 4.0 + q * 8.0 + frames * 16.0 + out * 32.0 + input * 64.0 + output * 128.0
 }
 @export pub flow nm1(sh_nm1: F32 at sample) -> F32 at sample { sh_nm1 * 2.0 }
 @export pub flow nm2(sh_nm2: F32 at sample, b: F32 at sample) -> F32 at sample { sh_nm2 - b }
-@export pub flow nm3(x: F32 at sample, @param(min: 0.0, max: 100.0, default: 1.0) sh_nm3: F32 at block) -> F32 at sample { x * sh_nm3 }
+@export pub flow nm3(x: F32 at sample, @param(min: 0.0, max: 100.0, default: 1.0) sh_nm3: F32 at param) -> F32 at sample { x * sh_nm3 }
 @export pub flow nm4(x: F32 at sample) -> NmOut at sample { NmOut { sh_nm4: x + 1.0 } }
-@export pub flow zf1(x: F32 at sample, @param(min: 0, max: 100, default: 5) k: U32 at block) -> F32 at sample { let d = 10 / k
+@export pub flow zf1(x: F32 at sample, @param(min: 0, max: 100, default: 5) k: U32 at param) -> F32 at sample { let d = 10 / k
   x * F32.from(d) }
-@export pub flow zf2(a: F32 at sample, b: F32 at sample, @param(min: 0, max: 100, default: 5) k: U32 at block) -> Stereo at sample { let d = 10 / k
+@export pub flow zf2(a: F32 at sample, b: F32 at sample, @param(min: 0, max: 100, default: 5) k: U32 at param) -> Stereo at sample { let d = 10 / k
   Stereo { l: a * F32.from(d), r: b } }
-@export pub flow clampf(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample { x * k }
-@export pub flow clampi(x: F32 at sample, @param(min: 0, max: 4, default: 1) q: I32 at block) -> F32 at sample { x * F32.from(q) }
+@export pub flow clampf(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample { x * k }
+@export pub flow clampi(x: F32 at sample, @param(min: 0, max: 4, default: 1) q: I32 at param) -> F32 at sample { x * F32.from(q) }
 "##;
 
-/// A flow whose only sample input has the name `@n@`, with no block input and with one.
+/// A flow whose only sample input has the name `@n@`, with no param input and with one.
 const NAMED: &str = r##"@export pub flow no_@n@(@n@: F32 at sample) -> F32 at sample { @n@ * 2.0 }
-@export pub flow bk_@n@(@n@: F32 at sample, @param(min: 0.0, max: 100.0, default: 1.0) g: F32 at block) -> F32 at sample { @n@ * g }
+@export pub flow bk_@n@(@n@: F32 at sample, @param(min: 0.0, max: 100.0, default: 1.0) g: F32 at param) -> F32 at sample { @n@ * g }
 "##;
 
 fn shape_package(tag: &str) -> Dir {
@@ -201,7 +201,7 @@ const HOST_SHAPES: &str = r##"  { NEW(st, swap, SWAP); float il[2] = {1, 2}, ir[
   { NEW(st, nblk, NBLK); sh_nblk_params bp = { @values@ }; float x[2] = {0, 1}, o[2]; int rc = sh_nblk_process(st, &bp, x, o, 2); res("nblk", rc, o, 2); }
 "##;
 
-/// The same for each name of `NAMES`: a flow with no block input and one with a block input `g`, and a sample input with the name (the value `k`, `k + 1`).
+/// The same for each name of `NAMES`: a flow with no param input and one with a param input `g`, and a sample input with the name (the value `k`, `k + 1`).
 const HOST_NAMED: &str = r##"  { NEW(st, no_@n@, NO_@N@); float i[2] = {@k@, @k1@}, o[2]; int rc = sh_no_@n@_process(st, i, o, 2); res("no_@n@", rc, o, 2); }
   { NEW(st, bk_@n@, BK_@N@); sh_bk_@n@_params bp; float i[2] = {@k@, @k1@}, o[2]; bp.g = 3.0f; int rc = sh_bk_@n@_process(st, &bp, i, o, 2); res("bk_@n@", rc, o, 2); }
 "##;
@@ -267,12 +267,12 @@ dup2 in place 0 rc=0: 2 4 6\ndup2 in place 1: 12 15 18\nclampf 5.0 rc=0: 5 10\nc
 }
 
 /// §14.2 ("`process` の入出力の引数"; the example `vc_swap_process(s, &(vc_swap_in){ inl, inr }, &(vc_swap_out){ outl, outr }, frames)`; the single argument of a `[Span[T]; N]` is the pointer to the first of the
-/// channel pointers; a field of `In` or `Out` is an array of N pointers; "`frames` が 0 の `process`"; "入力と出力のバッファは…完全に同じポインタ"), §11.6 (the swap of the example; "引数の名前は `s`、`params`、…"; "`block` の段は
-/// 他の呼び出しと同じく 1 回評価し"), §11.7 ("export された API も、パラメータを `[min, max]` に飽和させない"), S-30, S-87, S-204, S-1111, S-1391, R-15, R-21, R-144: one C program calls the exported flows in the form of the spec and
-/// prints the values. (1) `swap` of `l=[1,2] r=[3,4]` is `l=[3,4] r=[1,2]`. (2) the inputs named `s`, `params`, `p`, `q`, `frames`, `out`, `input`, `output` as sample inputs (one or eight), block inputs and
-/// fields of the output, with a block input and with none. (3) an input named like the C name of its own flow (`sh_nm1`). (4) the shapes: no input, one `Span`, one `[Span; 2]`, two or more inputs, a single output, a
+/// channel pointers; a field of `In` or `Out` is an array of N pointers; "`frames` が 0 の `process`"; "入力と出力のバッファは…完全に同じポインタ"), §11.6 (the swap of the example; "引数の名前は `s`、`params`、…"; "`param` の段は
+/// 他の呼び出しと同じに扱い（§11.3）"), §11.7 ("export された API も、パラメータを `[min, max]` に飽和させない"), S-30, S-87, S-204, S-1111, S-1391, R-15, R-21, R-144: one C program calls the exported flows in the form of the spec and
+/// prints the values. (1) `swap` of `l=[1,2] r=[3,4]` is `l=[3,4] r=[1,2]`. (2) the inputs named `s`, `params`, `p`, `q`, `frames`, `out`, `input`, `output` as sample inputs (one or eight), param inputs and
+/// fields of the output, with a param input and with none. (3) an input named like the C name of its own flow (`sh_nm1`). (4) the shapes: no input, one `Span`, one `[Span; 2]`, two or more inputs, a single output, a
 /// `[Span; 2]` output, a struct of one field and with a `[Span; 2]` field. (5) the fields of `Pair[F32]` and `Pair[I32]`. (6) 0 frames with NULL for the input, the output and the pointers to `In` and `Out` is 0, and the
-/// block stage is evaluated (a panic of `10 / k` with `k = 0` is 1). (7) the same pointer for the input and the output field, and for a planar channel, gives the values of separate buffers (the other overlaps are the duty of the host, S-1408, and no call here makes one). (8) `@param(min: 0.0, max: 1.0)` called with 5.0 and `-2.0`, and `max: 4` with 100 and -3, are seen by the body. (9) the order of the fields is the order of the
+/// param stage is evaluated (a panic of `10 / k` with `k = 0` is 1). (7) the same pointer for the input and the output field, and for a planar channel, gives the values of separate buffers (the other overlaps are the duty of the host, S-1408, and no call here makes one). (8) `@param(min: 0.0, max: 1.0)` called with 5.0 and `-2.0`, and `max: 4` with 100 and -3, are seen by the body. (9) the order of the fields is the order of the
 /// declaration (a positional initialiser, with the names `z, a, m`), and the designated initialiser gives them by name.
 #[test]
 fn the_host_calls_process_with_the_pointers_and_the_in_and_out_structs_of_the_spec() {

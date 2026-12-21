@@ -18,7 +18,7 @@
 pub flow negated_paren(
   x: F32 at sample,
   @param(min: -(60.0), max: (12.0), default: -(-1.0), unit: "dB")
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x + level
 }
@@ -26,7 +26,7 @@ pub flow negated_paren(
 pub flow paren_everywhere(
   x: F64 at sample,
   @param(min: (-(4.0)), max: ((4.0)), default: (-(2.0)), step: (0.5))
-  level: F64 at block,
+  level: F64 at param,
 ) -> F64 at sample {
   x * level
 }
@@ -34,7 +34,7 @@ pub flow paren_everywhere(
 pub flow negative_zero_and_exponents(
   x: F32 at sample,
   @param(min: -0.0, max: 48e3, default: 1.5e2, step: 1e-3)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -44,11 +44,11 @@ pub flow negative_zero_and_exponents(
 pub flow signed_integers(
   x: F32 at sample,
   @param(min: -(100), max: (100), default: -(-5), step: (5))
-  a: I32 at block,
+  a: I32 at param,
   @param(min: -128, max: 127, default: -1)
-  b: I8 at block,
+  b: I8 at param,
   @param(min: -32768, max: 32767, default: 0)
-  c: I16 at block,
+  c: I16 at param,
 ) -> F32 at sample {
   x
 }
@@ -56,11 +56,11 @@ pub flow signed_integers(
 pub flow unsigned_integers(
   x: F32 at sample,
   @param(min: 0, max: 255, default: 0xFF)
-  a: U8 at block,
+  a: U8 at param,
   @param(min: 0, max: 65_535, default: 0b1010)
-  b: U16 at block,
+  b: U16 at param,
   @param(min: (0), max: 4294967295, default: (480), step: 16)
-  c: U32 at block,
+  c: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -70,7 +70,7 @@ pub flow unsigned_integers(
 pub flow text_with_escapes(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, unit: "a\"b\\c", label: "tab\there\nnext", id: "level_1.a")
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -78,7 +78,7 @@ pub flow text_with_escapes(
 pub flow text_with_braces(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, unit: "{{dB}}", label: "{{}} and {{x}}")
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -86,7 +86,7 @@ pub flow text_with_braces(
 pub flow text_not_ascii(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "ゲイン \u{3b1}", unit: "")
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -96,9 +96,9 @@ pub flow text_not_ascii(
 pub flow bool_with_parentheses(
   x: F32 at sample,
   @param(default: (true), label: "On")
-  on: Bool at block,
+  on: Bool at param,
   @param(default: ((false)), id: "mute")
-  mute: Bool at block,
+  mute: Bool at param,
 ) -> F32 at sample {
   if on && !mute { x } else { 0.0 }
 }
@@ -108,9 +108,9 @@ pub flow bool_with_parentheses(
 pub flow inner(
   x: F32 at sample,
   @param(min: -(1.0), max: (1.0), default: (0.5))
-  p: F32 at block,
+  p: F32 at param,
   @param(default: (true))
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x * p } else { 0.0 }
 }
@@ -118,7 +118,7 @@ pub flow inner(
 pub flow outer(
   x: F32 at sample,
   @param(min: -(2.0), max: 2.0, default: -(1.0))
-  q: F32 at block,
+  q: F32 at param,
 ) -> F32 at sample {
   inner~(x, q, true) + inner~(x, 0.25, false)
 }
@@ -127,9 +127,9 @@ pub flow outer(
 pub flow exported(
   x: F32 at sample,
   @param(min: -(1.0), max: (1.0), default: -(0.5), unit: "ratio")
-  mix: F32 at block,
+  mix: F32 at param,
   @param(min: (0), max: 8, default: (2))
-  taps: U8 at block,
+  taps: U8 at param,
 ) -> F32 at sample {
   if taps > 1 { x * mix } else { x }
 }

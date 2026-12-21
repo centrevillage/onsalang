@@ -23,9 +23,9 @@ out=[0 101]
 @ p6: the call in the arm of a match~ that ^hb chooses works where it is written, before the save of the delay
 render late_part_saves_order_s1154.p6 sr=0x41000000 params bl=12 in x=[1 2 3 4 5 6]
 panic sample 0
-@ p7: the same with a call of block
+@ p7: the same with a call of param
 render late_part_saves_order_s1154.p7 sr=0x41000000 params bl=12 in x=[1 2 3 4 5 6]
-panic block
+panic param
 @ p8: the arms chosen by bl
 render late_part_saves_order_s1154.p8 sr=0x41000000 params bl=12 in x=[1 2 3 4 5 6]
-panic block
+panic param

@@ -17,7 +17,7 @@ pub fn sum_initializer(x: F32) -> F32 {
 }
 
 pub fn product_initializer(x: F32, p: F32) -> F32 {
-  let y: Option[F32 at block] = x * p               //~ E0020
+  let y: Option[F32 at param] = x * p               //~ E0020
   0.5
 }
 
@@ -42,7 +42,7 @@ pub fn call_initializer(x: F32) -> F32 {
 }
 
 pub fn var_sum_initializer(x: F32) -> F32 {
-  var y: [F32 at block; 2] = [x, x + 1.0]           //~ E0020
+  var y: [F32 at param; 2] = [x, x + 1.0]           //~ E0020
   0.5
 }
 

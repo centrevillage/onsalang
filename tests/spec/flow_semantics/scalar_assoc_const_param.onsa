@@ -12,7 +12,7 @@
 pub flow gain(
   x: F32 at sample,
   @param(min: 0.0, max: F32.PI, default: F32.PI / 2.0, unit: "rad")
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -20,7 +20,7 @@ pub flow gain(
 pub flow count(
   x: F32 at sample,
   @param(min: 0, max: U8.MAX, default: 3)
-  steps: U8 at block,
+  steps: U8 at param,
 ) -> F32 at sample {
   x * (steps as F32)
 }
@@ -28,7 +28,7 @@ pub flow count(
 pub flow wide_range(
   x: F64 at sample,
   @param(min: F64.EPSILON, max: F64.PI, default: 1.0, scale: "log")
-  level: F64 at block,
+  level: F64 at param,
 ) -> F64 at sample {
   x * level
 }

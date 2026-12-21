@@ -4,16 +4,16 @@
 // spec = ["§11.2", "§11.3", "§11.4", "§11.9", "§11.10"]
 
 // S-1244, R-520 (spec §11.2: `^name` is in the first argument of a built-in delay only and reads the value of this step; §11.3: a part of a slower stage is evaluated at its stage and kept in a field): a part of a
-// slower stage with a `^name` in the first argument of a delay (`prev~(x * (^k * 2.0))`, `k` a `let` of `block` below) is evaluated at the end of its stage, after the `let`s and the output, with what the delays
+// slower stage with a `^name` in the first argument of a delay (`prev~(x * (^k * 2.0))`, `k` a `let` of `param` below) is evaluated at the end of its stage, after the `let`s and the output, with what the delays
 // store: the value is that of `let t = k * 2.0` below `k` and `prev~(x * ^t)`. Every value is worked out by hand.
 
-pub flow at_block(x: F32 at sample, b: F32 at block) -> F32 at sample {
+pub flow at_block(x: F32 at sample, b: F32 at param) -> F32 at sample {
   let q = prev~(x * (^k * 2.0))
   let k = b + 1.0
   q + k
 }
 
-pub flow at_block_let(x: F32 at sample, b: F32 at block) -> F32 at sample {
+pub flow at_block_let(x: F32 at sample, b: F32 at param) -> F32 at sample {
   let q = prev~(x * ^t)
   let k = b + 1.0
   let t = k * 2.0
@@ -26,25 +26,25 @@ pub flow at_init(x: F32 at sample, c: F32 at init) -> F32 at sample {
   q + k
 }
 
-pub flow with_another_part(x: F32 at sample, b: F32 at block, g: F32 at block) -> F32 at sample {
+pub flow with_another_part(x: F32 at sample, b: F32 at param, g: F32 at param) -> F32 at sample {
   let q = delay~(x * (^k * g + g), 2)
   let k = b + 1.0
   q
 }
 
-pub flow under_a_condition(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow under_a_condition(x: F32 at sample, n: I32 at param) -> F32 at sample {
   let q = prev~(if n != 0 { x * F32.from(100 / (n + ^m)) } else { x })
   let m = n - n
   q
 }
 
-pub flow in_replicas(x: F32 at sample, b: F32 at block) -> F32 at sample {
+pub flow in_replicas(x: F32 at sample, b: F32 at param) -> F32 at sample {
   let qs = par~ i in 0 ..< 2 { prev~(x * (^k * F32.from(i))) }
   let k = b + 1.0
   qs[0] + qs[1]
 }
 
-test "a part of block with a name below: x * 6 a sample late, and k = 3" {
+test "a part of param with a name below: x * 6 a sample late, and k = 3" {
   // b = 2: k = 3, the part is 6.  x * 6: 6 12 18 24, a sample late: 0 6 12 18.  With k: 3 9 15 21.
   let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
   let o = at_block.render(at_block.Params { b: 2.0 }, xs, 8.0)
@@ -64,7 +64,7 @@ test "the same with the part in a let below the name" {
 }
 
 test "a part of init with a name below" {
-  // c = 2: as the part of block.
+  // c = 2: as the part of param.
   let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
   let o = at_init.render(at_init.Config { c: 2.0 }, xs, 8.0)
   assert o.out[0] == 3.0
@@ -73,7 +73,7 @@ test "a part of init with a name below" {
   assert o.out[3] == 21.0
 }
 
-test "a part with a name below and another input of block, two samples late" {
+test "a part with a name below and another input of param, two samples late" {
   // b = 2, g = 10: the part is 3 * 10 + 10 = 40.  x * 40: 40 80 120 160, two samples late: 0 0 40 80.
   let xs: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
   let o = with_another_part.render(with_another_part.Params { b: 2.0, g: 10.0 }, xs, 8.0)
@@ -83,7 +83,7 @@ test "a part with a name below and another input of block, two samples late" {
   assert o.out[3] == 80.0
 }
 
-test "under a condition of block the part is evaluated where the condition holds" {
+test "under a condition of param the part is evaluated where the condition holds" {
   // n = 5: m = 0, the part is 100 / 5 = 20.  x * 20 a sample late: 0 20 40.
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   let o = under_a_condition.render(under_a_condition.Params { n: 5 }, xs, 8.0)

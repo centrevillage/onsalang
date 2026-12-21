@@ -1,5 +1,5 @@
 //! The tests of a `.when~(c)` and a `.reset_if~(c)` inside a block (an `.up~` and a `.down~` outside it) and of a `.when~` of a burst under an `.up~` on the evaluator (W7-10 U3ae; §11.10, §11.9, §11.3, S-1209, S-1226):
-//! a condition faster than the tick of the boundary is gathered as an input of the head is and the run j reads its entry, a value of the parameter kinds (with an `at` too) is read at the run, and a reset due at the
+//! a condition faster than the tick of the boundary is gathered as an input of the head is and the run j reads its entry, a tickless value (with an `at` too) is read at the run, and a reset due at the
 //! tick of the boundary puts the rings back before the runs (S-1226 (γ)). The values are worked out by hand from the spec, in the comment of each test; `cnt` gives 1 2 3 ... at its runs (`reset_tests::HEADS`).
 
 use super::expr_tests::{def_named, with_checked};
@@ -13,7 +13,7 @@ const MORE: &str =
     "flow g4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0 }
 flow pk2(x: Bool at (sample * 2)) -> Bool at sample { x[1] }
 flow h2(c: Bool at sample) -> Bool at (sample / 2) { pk2~(c).down~(2) }
-flow slot8(f: F32 at block) -> F32 at sample {
+flow slot8(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(8)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -32,14 +32,14 @@ fn a_signal_condition_in_a_block_is_gathered_with_the_inputs_and_each_run_reads_
 }
 
 #[test]
-fn a_value_of_the_parameter_kinds_with_an_at_in_a_block_is_read_at_the_run_and_not_gathered() {
+fn a_value_of_the_tickless_clocks_with_an_at_in_a_block_is_read_at_the_run_and_not_gathered() {
     // §11.3: `p at sample` is the value of p now (x is there for the frames). Gathered, the tick 0 would read `false` (the defaults) and the part would run there (no `when~`) or not be put back (`reset_if~`).
     let when = format!(
-        "{MORE}flow top(x: Bool at sample, p: Bool at block) -> F32 at sample {{ cnt~().when~(p at sample).up~(2).down~(2) }}"
+        "{MORE}flow top(x: Bool at sample, p: Bool at param) -> F32 at sample {{ cnt~().when~(p at sample).up~(2).down~(2) }}"
     );
     same(&outs(&when, "top", Some(true), &[("x", &[0; 6])]), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
     let reset = format!(
-        "{MORE}flow top(x: Bool at sample, p: Bool at block) -> F32 at sample {{ cnt~().reset_if~(p at sample).up~(2).down~(2) }}"
+        "{MORE}flow top(x: Bool at sample, p: Bool at param) -> F32 at sample {{ cnt~().reset_if~(p at sample).up~(2).down~(2) }}"
     );
     same(&outs(&reset, "top", Some(true), &[("x", &[0; 6])]), &[1.0; 6]);
 }
@@ -152,7 +152,7 @@ fn a_condition_of_sample_tick_alone_under_an_outer_when_reads_the_time_of_the_la
 }
 
 #[test]
-fn a_value_of_block_mixed_with_the_time_is_the_one_of_the_tick_of_w_too() {
+fn a_value_of_param_mixed_with_the_time_is_the_one_of_the_tick_of_w_too() {
     // The same with `p &&` (the `at` of W on the whole is the same expression), and `process` cut at the frame 7, between the tick 6 of W and the tick 7 of the part that reads it: p is true in the first call and false in the
     // second, the tick 7 still reads what the frame 6 kept (true && true): 3 4 (the frames 7 and 9). The ticks 10 and 12 read false: 4.
     for k in [
@@ -161,7 +161,7 @@ fn a_value_of_block_mixed_with_the_time_is_the_one_of_the_tick_of_w_too() {
         "sample_tick() % 4 == 2 && (p at (sample / 2))",
     ] {
         let src = format!(
-            "{HEADS}flow top(c: Bool at sample, p: Bool at block) -> F32 at sample {{ cnt~().up~(2).when~({k}).down~(2).when~(c) }}"
+            "{HEADS}flow top(c: Bool at sample, p: Bool at param) -> F32 at sample {{ cnt~().up~(2).when~({k}).down~(2).when~(c) }}"
         );
         let got = with_checked(&src, true, |a| {
             let mut me = Instance::init(View::new(a), def_named(a, "top"), 48000.0, &[], None).expect("init");

@@ -720,7 +720,7 @@ fn pos(hay: &str, needle: &str) -> usize {
 
 const RESONATOR: &str = "use std.math.{exp, cos}
 
-pub flow resonator(x: F32 at sample, fc: F32 at block, bw: F32 at block) -> F32 at sample {
+pub flow resonator(x: F32 at sample, fc: F32 at param, bw: F32 at param) -> F32 at sample {
   let r  = exp(-(F32.PI * bw) / sample_rate())
   let w  = (2.0 * F32.PI * fc) / sample_rate()
   let b1 = 2.0 * r * cos(w)
@@ -748,7 +748,7 @@ fn a_delay_init_of_a_type_decided_later_is_rounded_once() {
 fn a_constant_let_is_shared_by_all_reading_phases() {
     // R-488 (§11.3): init and ctl read l0; tick reads b through l1.
     let m = core(
-        "const K: I32 = 2\npub flow f(x: I32 at sample, p: I32 at block, c: I32 at init) -> I32 at sample {\n  let l0 = K\n  let l1 = l0\n  let b = l1 * l1\n  let t = c * l0\n  let q = p * l0\n  x + b + t + q\n}\n",
+        "const K: I32 = 2\npub flow f(x: I32 at sample, p: I32 at param, c: I32 at init) -> I32 at sample {\n  let l0 = K\n  let l1 = l0\n  let b = l1 * l1\n  let t = c * l0\n  let q = p * l0\n  x + b + t + q\n}\n",
     );
     let d = dump(&m);
     let (init, ctl, tick) = (pos(&d, "fn t.f.init("), pos(&d, "rt fn t.f.__ctl("), pos(&d, "rt fn t.f.__tick("));
@@ -869,7 +869,7 @@ fn vdelay_read_overflow_boundary() {
 #[test]
 fn vdelay_formula_order() {
     let d = text(
-        "pub flow ec(x: F32 at sample, fb: F32 at block, t: F32 at block) -> F32 at sample {\n  let d = t * 100.0\n  let y = x + (fb * vdelay~(^y, d, 8))\n  y\n}\n",
+        "pub flow ec(x: F32 at sample, fb: F32 at param, t: F32 at param) -> F32 at sample {\n  let d = t * 100.0\n  let y = x + (fb * vdelay~(^y, d, 8))\n  y\n}\n",
     );
     assert!(d.contains("y.vdelay_0.buf: [F32; 9], y.vdelay_0.w: U32"), "{d}");
     let tick = pos(&d, "rt fn t.ec.__tick(");
@@ -913,7 +913,7 @@ fn vdelay_formula_order() {
 
 #[test]
 fn echo_bulk_layout() {
-    let src = "const MAX_ECHO: U32 = 96000\n\npub flow echo(x: F32 at sample, time: F32 at block, feedback: F32 at block) -> F32 at sample {\n  let d = time * sample_rate()\n  let y = x + (feedback * vdelay~(^y, d, MAX_ECHO))\n  y\n}\n";
+    let src = "const MAX_ECHO: U32 = 96000\n\npub flow echo(x: F32 at sample, time: F32 at param, feedback: F32 at param) -> F32 at sample {\n  let d = time * sample_rate()\n  let y = x + (feedback * vdelay~(^y, d, MAX_ECHO))\n  y\n}\n";
     let mut m = core(src);
     let original = m.clone();
     let (_, pkg, a) = checked(src);
@@ -960,7 +960,7 @@ fn echo_bulk_layout() {
 
 #[test]
 fn sub_instances_are_wired_per_phase() {
-    let src = "pub flow saw(f0: F32 at block) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow smooth(x: F32 at block, time: F32 at init) -> F32 at sample {\n  let a = 1.0 / (time * sample_rate())\n  let y = x + (a * (prev~(^y) - x))\n  y\n}\n\npub flow voice(f0: F32 at block, gain: F32 at block) -> F32 at sample {\n  let src = saw~(f0)\n  src * smooth~(gain, 0.01)\n}\n";
+    let src = "pub flow saw(f0: F32 at param) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow smooth(x: F32 at param, time: F32 at init) -> F32 at sample {\n  let a = 1.0 / (time * sample_rate())\n  let y = x + (a * (prev~(^y) - x))\n  y\n}\n\npub flow voice(f0: F32 at param, gain: F32 at param) -> F32 at sample {\n  let src = saw~(f0)\n  src * smooth~(gain, 0.01)\n}\n";
     let d = text(src);
     assert!(
         d.contains("type t.voice.State = struct { src: t.saw.State, _out.smooth_0: t.smooth.State, _poisoned: Bool, _initialized: Bool }"),
@@ -997,7 +997,7 @@ fn sub_instances_are_wired_per_phase() {
 
 #[test]
 fn par_replicates_state_and_loops() {
-    let src = "use std.math.{sum}\n\nconst N: U32 = 4\n\npub flow saw(f0: F32 at block) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow uni(f0: F32 at block) -> F32 at sample {\n  let saws = par~ i in 0..<N {\n    saw~(f0 * (1.0 + (F32.from(i) * 0.01)))\n  }\n  sum(saws)\n}\n";
+    let src = "use std.math.{sum}\n\nconst N: U32 = 4\n\npub flow saw(f0: F32 at param) -> F32 at sample {\n  let phase = prev~(^phase) + (f0 / sample_rate())\n  phase\n}\n\npub flow uni(f0: F32 at param) -> F32 at sample {\n  let saws = par~ i in 0..<N {\n    saw~(f0 * (1.0 + (F32.from(i) * 0.01)))\n  }\n  sum(saws)\n}\n";
     let d = text(src);
     assert!(
         d.contains("type t.uni.State = struct { saws: [t.uni.saws.__State; 4], _poisoned: Bool, _initialized: Bool }"),
@@ -1019,7 +1019,7 @@ fn par_replicates_state_and_loops() {
 
 #[test]
 fn planar_and_struct_outputs() {
-    let src = "pub struct Stereo {\n  l: F32,\n  r: F32,\n}\n\npub flow pan(x: F32 at sample, p: F32 at block) -> Stereo at sample {\n  Stereo { l: x * (1.0 - p), r: x * p }\n}\n\npub flow dup(x: [F32; 2] at sample) -> [F32; 2] at sample {\n  x\n}\n";
+    let src = "pub struct Stereo {\n  l: F32,\n  r: F32,\n}\n\npub flow pan(x: F32 at sample, p: F32 at param) -> Stereo at sample {\n  Stereo { l: x * (1.0 - p), r: x * p }\n}\n\npub flow dup(x: [F32; 2] at sample) -> [F32; 2] at sample {\n  x\n}\n";
     let d = text(src);
     assert!(d.contains("inout output: t.pan.Out) -> () {"), "{d}");
     assert!(d.contains("output.0[known i] = v.0\n    output.1[known i] = v.1"), "{d}");
@@ -1044,7 +1044,7 @@ fn planar_and_struct_outputs() {
 
 #[test]
 fn params_default_from_param_attributes() {
-    let src = "pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample {\n  x * k\n}\n";
+    let src = "pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample {\n  x * k\n}\n";
     let d = text(src);
     let body = "t.g.Params { k: const t.g.__param_k_default }";
     assert!(d.contains(&format!("fn t.g.__params_default() -> t.g.Params sret {{\n  {body}\n}}")), "{d}");
@@ -1398,7 +1398,7 @@ fn a_fixed_str_literal_is_of_the_size_of_its_text() {
 fn a_flow_with_a_port_at_sample_over_n_has_no_process() {
     let m = core(
         "flow sl(x: F32 at (sample / 4)) -> F32 at (sample / 4) {\n  prev~(x) * 2.0\n}\n\
-         pub flow k(p: F32 at block) -> F32 at sample {\n  sl~(p at (sample / 4)) at sample\n}\n",
+         pub flow k(p: F32 at param) -> F32 at sample {\n  sl~(p at (sample / 4)) at sample\n}\n",
     );
     let fl = |name: &str| m.flows.iter().find(|f| f.name.ends_with(name)).expect("the flow");
     let sl = &fl(".sl").fns;
@@ -1442,9 +1442,9 @@ fn the_time_is_a_parameter_of_the_stages_of_a_flow_that_reads_it() {
 #[test]
 fn the_counter_advances_in_tick_alone_and_sample_tick_reads_the_time_passed() {
     let m = core(
-        "flow so(p: F32 at block) -> F32 at (sample / 4) {\n  prev~(p at (sample / 4))\n}\n\
+        "flow so(p: F32 at param) -> F32 at (sample / 4) {\n  prev~(p at (sample / 4))\n}\n\
          flow tk(x: F32 at sample) -> U32 at sample {\n  sample_tick()\n}\n\
-         pub flow top(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  (so~(p) at sample) + F32.from(tk~(x))\n}\n",
+         pub flow top(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  (so~(p) at sample) + F32.from(tk~(x))\n}\n",
     );
     let text = |end: &str| {
         let f = m.fns.iter().find(|f| f.name.ends_with(end)).unwrap_or_else(|| panic!("no {end}\n{}", dump(&m)));

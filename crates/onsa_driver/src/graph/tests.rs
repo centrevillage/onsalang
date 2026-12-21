@@ -1,7 +1,7 @@
 use crate::{Analyzed, Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile};
 
 const RESONATOR: &str = "use std.math.{exp, cos}\n\
-pub flow resonator(x: F32 at sample, fc: F32 at block, bw: F32 at block) -> F32 at sample {\n\
+pub flow resonator(x: F32 at sample, fc: F32 at param, bw: F32 at param) -> F32 at sample {\n\
   let r  = exp(-(F32.PI * bw) / sample_rate())\n\
   let w  = (2.0 * F32.PI * fc) / sample_rate()\n\
   let b1 = 2.0 * r * cos(w)\n\
@@ -39,7 +39,7 @@ fn resonator_graph() {
     assert_eq!(node_lines, 11, "{dot}");
     let dashed: Vec<&str> = dot.lines().filter(|l| l.contains("style=dashed")).collect();
     assert_eq!(dashed, vec!["  \"y\" -> \"y1\" [style=dashed]", "  \"y1\" -> \"y2\" [style=dashed]"], "{dot}");
-    assert!(dot.contains("\"r\" [label=\"r: F32 at block\" color=\"blue\""), "{dot}");
+    assert!(dot.contains("\"r\" [label=\"r: F32 at param\" color=\"blue\""), "{dot}");
     assert!(dot.contains("\"y1\" [label=\"y1 = prev~: F32 at sample\""), "{dot}");
     assert!(dot.contains("  \"x\" -> \"y\"\n"), "{dot}");
     // The output is a vertex of its own (R-497).
@@ -79,7 +79,7 @@ fn every_clock_has_a_colour() {
     use onsa_sema::clock::{Clock, Ratio};
     let at = onsa_diag::Span::new(onsa_diag::FileId(0), 0, 0);
     let colours =
-        [Clock::Const, Clock::Init, Clock::Block, Clock::SAMPLE, Clock::Tick(Ratio(1)), Clock::Tick(Ratio(-2))]
+        [Clock::Const, Clock::Init, Clock::Param, Clock::SAMPLE, Clock::Tick(Ratio(1)), Clock::Tick(Ratio(-2))]
             .map(|c| super::rate_color(c, at));
     assert_eq!(colours, ["gray40", "gray40", "blue", "black", "black", "black"]);
     assert_eq!(super::rate_color(Clock::Ambient, at), "black");

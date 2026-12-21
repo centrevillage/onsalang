@@ -25,7 +25,7 @@ pub flow after_a_minus(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow in_a_product(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow in_a_product(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let y = g * prev~(^y) + x                               //~ E0020 @15
   y
 }

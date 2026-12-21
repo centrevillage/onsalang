@@ -26,7 +26,7 @@ flow gate_in(m: U32 at event) -> U32 at sample {
   m
 }
 
-flow with_params(p: F32 at block, m: U32 at event) -> F32 at sample {
+flow with_params(p: F32 at param, m: U32 at event) -> F32 at sample {
   p * F32.from(m)
 }
 

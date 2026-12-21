@@ -5,7 +5,7 @@
 
 // S-664, S-665 (§11.6, §11.11, §15.1): the type of an event input and of an event output of a flow is written in
 // its head too, so it cannot be narrower than the flow (the same rule as `heading_names` has for the `sample`,
-// `block` and `init` ones): `pub flow f(p: Pair at event)` is E0303 when `Pair` has no word, in an input and in an
+// `param` and `init` ones): `pub flow f(p: Pair at event)` is E0303 when `Pair` has no word, in an input and in an
 // output, inside an option or an array, and the one error is on the name that was written (`fixes = 0` checks that
 // there is no candidate). A `priv` flow names any type, a flow with no word the types of the package, and a type that
 // reaches as far as the flow does is fine. The aliases of `U8` make no new type and are judged by the type they stand
@@ -72,8 +72,8 @@ flow package_event_module(n: ModNote at event) -> U8 at sample {
   n
 }
 
-// An event and a `block` input of aliases with narrower words: no error.
-pub flow event_and_block(n: Note at event, g: ModNote at block) -> U8 at sample {
+// An event and a `param` input of aliases with narrower words: no error.
+pub flow event_and_block(n: Note at event, g: ModNote at param) -> U8 at sample {
   n
 }
 
@@ -136,7 +136,7 @@ flow package_hid_event_out(x: F32 at sample) -> Hid at event {   //~ E0303
   Some(Hid { a: x })
 }
 
-// Two narrow names in one head, an event and a `block` input, give the one error.
-pub flow narrow_event_and_block(p: Pair at event, h: Hid at block) -> F32 at event {   //~ E0303
+// Two narrow names in one head, an event and a `param` input, give the one error.
+pub flow narrow_event_and_block(p: Pair at event, h: Hid at param) -> F32 at event {   //~ E0303
   Some(p.a)
 }

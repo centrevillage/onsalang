@@ -10,19 +10,19 @@
 
 pub fn id2(a: Missing) -> F32 { 1.0 }                        //~ E0302
 
-pub flow read_beside_a_failed_call_in_a_delay(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow read_beside_a_failed_call_in_a_delay(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = x * 2.0
   let c = prev~(id2(p) + b)
   c
 }
 
-pub flow delay_after_a_failed_call(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow delay_after_a_failed_call(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = x * 2.0
   let c = id2(p) + prev~(b)
   c
 }
 
-pub flow delay_before_a_failed_call(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow delay_before_a_failed_call(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = x * 2.0
   let c = prev~(b) + id2(p)
   c

@@ -112,7 +112,7 @@ impl<'a> Frame<'a> {
         let Stage::Tick(sx) = s else {
             let params = self.param_inputs(key, (decl, &stages), s)?;
             return match s {
-                Stage::Block => self.in_child(key, |f, inst, decl| enter(f, inst, decl, s, &params)),
+                Stage::Param => self.in_child(key, |f, inst, decl| enter(f, inst, decl, s, &params)),
                 _ => Ok(()),
             };
         };
@@ -129,7 +129,7 @@ impl<'a> Frame<'a> {
     }
 
     /// The arguments of the ports of the head that this frame reads at the stage `sx` of this one (the inputs of the head and the conditions a boundary gathers, `rate::port_exprs`): those the last boundary does not gather, at
-    /// the clock `q` they have in the call (at its stage, `sample` for `q > 0`, S-1131: the bindings of an arm they read are those of the stage). A burst is `2^q` values for `q > 0` (a value of the parameter kinds is each of them).
+    /// the clock `q` they have in the call (at its stage, `sample` for `q > 0`, S-1131: the bindings of an arm they read are those of the stage). A burst is `2^q` values for `q > 0` (a tickless value is each of them).
     fn feed(&mut self, key: &NodeKey, decl: &'a FlowDef, levels: &[Level], sx: i32) -> Result<(), Stop> {
         let at = self.body.ast.expr(key.call).span;
         let here = |fault| Stop { fault, at };
@@ -141,7 +141,7 @@ impl<'a> Frame<'a> {
             };
             let v = match self.eval_staged(key.call, a, Stage::Tick(sx))? {
                 Value::Burst(es) => counted(&es, q).map(|()| Value::Burst(es)).map_err(here)?,
-                // The elements are made after the limit has been asked: `x: F32 at (sample * 2147483648)` of a value of the parameter kinds is not 2^31 of them.
+                // The elements are made after the limit has been asked: `x: F32 at (sample * 2147483648)` of a tickless value is not 2^31 of them.
                 v if q > 0 => self.holds_burst(q, at).map(|()| Value::Burst(vec![v; n_of(q) as usize]))?,
                 v => v,
             };
@@ -396,7 +396,7 @@ impl<'a> Frame<'a> {
         self.restart(key, false)
     }
 
-    /// A burst of the stream at `sample * 2^q` is not made of more elements than the evaluator holds (`Limits`): a run of `.up~(N)`s, or an input of a parameter kind, of a large N.
+    /// A burst of the stream at `sample * 2^q` is not made of more elements than the evaluator holds (`Limits`): a run of `.up~(N)`s, or an input of a tickless clock, of a large N.
     fn holds_burst(&self, q: i32, at: Span) -> Result<(), Stop> {
         match self.limits.holds(n_of(q) as usize) {
             true => Ok(()),

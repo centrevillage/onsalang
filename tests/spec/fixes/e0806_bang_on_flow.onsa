@@ -30,7 +30,7 @@ pub flow delay_with_a_bang(x: F32 at sample) -> F32 at sample {
   a
 }
 
-pub flow vdelay_with_a_bang(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow vdelay_with_a_bang(x: F32 at sample, d: F32 at param) -> F32 at sample {
   let a = vdelay!(x, d, 64)                         //~ E0806 @11
   a
 }
@@ -56,7 +56,7 @@ pub flow flow_with_a_bang_inside_an_instance_argument(x: F32 at sample) -> F32 a
 
 // ---- Not errors ----
 
-pub flow fine(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow fine(x: F32 at sample, d: F32 at param) -> F32 at sample {
   let a = lp~(x)
   a + prev~(x, 0.0) + delay~(x, 4) + vdelay~(x, d, 64)
 }

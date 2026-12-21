@@ -18,49 +18,49 @@
 
 const K: F32 = 1.0
 pub fn noisy(v: F32) -> F32 uses {Alloc} { v }
-pub flow pass(c: F32 at block) -> F32 at sample { c }
+pub flow pass(c: F32 at param) -> F32 at sample { c }
 
 pub flow let_type_then_vdelay_i32(x: F32 at sample, i: I32 at sample) -> I32 at sample {
   let s = "text"
   vdelay~(i, 1, 8)                                               //~ E0416
 }
 
-pub flow clock_then_vdelay_i32(x: F32 at sample, p: F32 at block, i: I32 at sample) -> I32 at sample {
+pub flow clock_then_vdelay_i32(x: F32 at sample, p: F32 at param, i: I32 at sample) -> I32 at sample {
   let a = prev~(p)
   let b = vdelay~(i, 1, 8)                                       //~ E0416
   b
 }
 
-pub flow clock_then_vdelay_u32(x: F32 at sample, p: F32 at block, i: U32 at sample) -> U32 at sample {
+pub flow clock_then_vdelay_u32(x: F32 at sample, p: F32 at param, i: U32 at sample) -> U32 at sample {
   let a = prev~(p)
   let b = vdelay~(i, 1, 8)                                       //~ E0416
   b
 }
 
-pub flow clock_then_vdelay_i64(x: F32 at sample, p: F32 at block, i: I64 at sample) -> I64 at sample {
+pub flow clock_then_vdelay_i64(x: F32 at sample, p: F32 at param, i: I64 at sample) -> I64 at sample {
   let a = prev~(p)
   let b = vdelay~(i, 1, 8)                                       //~ E0416
   b
 }
 
-pub flow clock_then_vdelay_bool(x: F32 at sample, p: F32 at block, i: Bool at sample) -> Bool at sample {
+pub flow clock_then_vdelay_bool(x: F32 at sample, p: F32 at param, i: Bool at sample) -> Bool at sample {
   let a = prev~(p)
   let b = vdelay~(i, true, 8, false)                             //~ E0416
   b
 }
 
-pub flow clock_then_vdelay_i32_with_an_init(x: F32 at sample, p: F32 at block, i: I32 at sample) -> I32 at sample {
+pub flow clock_then_vdelay_i32_with_an_init(x: F32 at sample, p: F32 at param, i: I32 at sample) -> I32 at sample {
   let a = prev~(p)
   let b = vdelay~(i, 1, 8, 0)                                    //~ E0416
   b
 }
 
-pub flow clock_then_vdelay_i32_in_the_output(x: F32 at sample, p: F32 at block, i: I32 at sample) -> I32 at sample {
+pub flow clock_then_vdelay_i32_in_the_output(x: F32 at sample, p: F32 at param, i: I32 at sample) -> I32 at sample {
   let a = prev~(p)
   vdelay~(i, 1, 8)                                               //~ E0416
 }
 
-pub flow clock_then_vdelay_i32_in_an_operand(x: F32 at sample, p: F32 at block, i: I32 at sample) -> I32 at sample {
+pub flow clock_then_vdelay_i32_in_an_operand(x: F32 at sample, p: F32 at param, i: I32 at sample) -> I32 at sample {
   let a = prev~(p)
   i + vdelay~(i, 1, 8)                                           //~ E0416
 }
@@ -72,7 +72,7 @@ pub flow const_clock_then_vdelay_i32(x: F32 at sample, i: I32 at sample) -> I32 
 }
 
 pub flow at_slower_then_vdelay_i32(x: F32 at sample, i: I32 at sample) -> I32 at sample {
-  let a = x at block
+  let a = x at param
   let b = vdelay~(i, 1, 8)                                       //~ E0416
   b
 }
@@ -113,18 +113,18 @@ pub flow vdelay_max_zero_then_vdelay_i32(x: F32 at sample, d: F32 at sample, i: 
   b
 }
 
-pub flow delay_clock_then_vdelay_i32_in_a_par_body(x: I32 at sample, p: F32 at block) -> [I32; 2] at sample {
+pub flow delay_clock_then_vdelay_i32_in_a_par_body(x: I32 at sample, p: F32 at param) -> [I32; 2] at sample {
   let b = prev~(p)
   par~ i in 0 ..< 2 { vdelay~(x, 1, 8) }                         //~ E0416
 }
 
-pub flow clock_then_vdelay_i32_in_a_par_body(x: I32 at sample, p: F32 at block) -> I32 at sample {
+pub flow clock_then_vdelay_i32_in_a_par_body(x: I32 at sample, p: F32 at param) -> I32 at sample {
   let a = prev~(p)
   let ys = par~ i in 0 ..< 2 { vdelay~(x, 1, 8) }                //~ E0416
   ys[0]
 }
 
-pub flow clock_then_vdelay_i32_in_a_nested_par_body(x: I32 at sample, p: F32 at block) -> I32 at sample {
+pub flow clock_then_vdelay_i32_in_a_nested_par_body(x: I32 at sample, p: F32 at param) -> I32 at sample {
   let a = prev~(p)
   let ys = par~ i in 0 ..< 2 { par~ j in 0 ..< 2 { vdelay~(x, 1, 8) } }   //~ E0416
   ys[0][0]
@@ -137,7 +137,7 @@ pub flow let_type_then_vdelay_i32_in_a_par_body(x: I32 at sample) -> I32 at samp
 }
 
 pub flow slower_in_a_par_body_then_vdelay_i32(x: I32 at sample) -> I32 at sample {
-  let ys = par i in 0 ..< 2 { x at block }
+  let ys = par i in 0 ..< 2 { x at param }
   let b = vdelay~(x, 1, 8)                                       //~ E0416
   b
 }
@@ -160,7 +160,7 @@ pub flow vdelay_i32_then_type_error(x: F32 at sample, i: I32 at sample) -> I32 a
   a
 }
 
-pub flow clock_then_vdelay_i32_then_type_error(x: F32 at sample, p: F32 at block, i: I32 at sample) -> I32 at sample {
+pub flow clock_then_vdelay_i32_then_type_error(x: F32 at sample, p: F32 at param, i: I32 at sample) -> I32 at sample {
   let c = prev~(p)
   let a = vdelay~(i, 1, 8)                                       //~ E0416
   let b: Bool = 1.0

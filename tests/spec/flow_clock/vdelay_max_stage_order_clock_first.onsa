@@ -42,30 +42,30 @@
 
 const K: F32 = 1.0
 
-pub flow block_then_vdelay_over(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_vdelay_over(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = vdelay~(x, d, 16777217)
   x
 }
 
-pub flow const_then_vdelay_over(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow const_then_vdelay_over(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(K)                                          //~ E0813
   let b = vdelay~(x, d, 16777217)
   x
 }
 
-pub flow block_then_vdelay_over_in_a_par_body(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_vdelay_over_in_a_par_body(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = par~ i in 0 ..< 2 { vdelay~(x, d, 16777217) }
   x
 }
 
-pub flow block_in_a_par_body_then_vdelay_over(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_in_a_par_body_then_vdelay_over(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = par~ i in 0 ..< 2 { prev~(p) }                    //~ E0813
   let b = vdelay~(x, d, 16777217)
   x
 }
 
-pub flow block_then_vdelay_over_in_one_line(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_vdelay_over_in_one_line(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   prev~(p) + vdelay~(x, d, 16777217)                        //~ E0813
 }

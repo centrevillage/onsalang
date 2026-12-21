@@ -5,7 +5,7 @@
 
 // W8-10 U1/t, R-119 (spec §6.3: "タプルと `[T; N]` の比較 ... 大小は、先頭から見て最初の等しくない要素の組で決める（辞書式）"; the body of a flow is an expression like the body of a function, §11.5: "`if` / `match` と `&&` / `||`
 // も fn と同じく、取る分岐と必要な右辺だけを評価する"): the order of tuples, arrays and derived structs in the body of a flow, which the first period did not allow (the `<` of two arrays was E0401 there,
-// R-119). The two values compared are a tuple of a delayed value (`prev~`, the state of the flow) and the input, a struct of the same, and arrays given as the parameters of the flow (`at block`, the fields of
+// R-119). The two values compared are a tuple of a delayed value (`prev~`, the state of the flow) and the input, a struct of the same, and arrays given as the parameters of the flow (`at param`, the fields of
 // `Params`, §11.6). With `x = 2 2 5 1`, `prev~(x)` is 0 2 2 5 (the delay starts at 0.0). `(p, x) < (x, p)` is decided by `p` against `x` (when they are equal, `x < p` is false and `x <= p` is true), so it is
 // `p < x` and `(p, x) <= (x, p)` is `p <= x`. The values are worked out by hand.
 
@@ -61,17 +61,17 @@ pub flow array_rising(x: F32 at sample) -> F32 at sample {
   if old < cur { 1.0 } else { 0.0 }
 }
 
-// Two arrays given as parameters (`at block`): the condition is computed once for the block, and the branch gives the input or 0.
-pub flow gate(x: F32 at sample, lo: [I32; 2] at block, hi: [I32; 2] at block) -> F32 at sample {
+// Two arrays given as parameters (`at param`): the condition is computed once for the block, and the branch gives the input or 0.
+pub flow gate(x: F32 at sample, lo: [I32; 2] at param, hi: [I32; 2] at param) -> F32 at sample {
   if lo < hi { x } else { 0.0 }
 }
 
-pub flow gate_or_equal(x: F32 at sample, lo: [I32; 2] at block, hi: [I32; 2] at block) -> F32 at sample {
+pub flow gate_or_equal(x: F32 at sample, lo: [I32; 2] at param, hi: [I32; 2] at param) -> F32 at sample {
   if lo <= hi { x } else { 0.0 }
 }
 
 // Two tuples given as parameters.
-pub flow gate_pair(x: F32 at sample, lo: (U8, Char) at block, hi: (U8, Char) at block) -> F32 at sample {
+pub flow gate_pair(x: F32 at sample, lo: (U8, Char) at param, hi: (U8, Char) at param) -> F32 at sample {
   if lo < hi { x } else { 0.0 }
 }
 

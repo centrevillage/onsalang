@@ -6,7 +6,7 @@
 //! place already, or none, §11.3). The value is kept, so the `let` reads it where it is written and does not make it again (`Frame::hoisted`;
 //! the field of the state of §11.6).
 //!
-//! The stage a part is made at is [`super::stage::stage_of`] (S-1196: the stage its values decide, `at` seen through, when they are of the parameter kinds alone), and the
+//! The stage a part is made at is [`super::stage::stage_of`] (S-1196: the stage its values decide, `at` seen through, when they are of the tickless clocks alone), and the
 //! clock a condition is decided by is its clock with `at` counted (S-1166: `(d != 0) at sample`, and the name of `let g = (d != 0) at sample`, are `sample`).
 //!
 //! The parts a stage makes, and where, are the plan of `plan.rs` (the walk down the `let` with a *guard*, the fastest of the clocks of the conditions on the way, S-1157 (D'): the stage that makes a part is the fastest of its clock and its guard, and
@@ -50,8 +50,8 @@ pub(super) fn caret(body: &Body, e: ExprId) -> bool {
 }
 
 /// The clock of the part of `root` (a `let` of the body; `known` as in [`pre`]) that holds `at` and that the stage of its clock
-/// makes, as [`pre`] chooses it: the innermost, as a part of `init` in a part of `block` is made at `init`, and a part under a condition of
-/// `block` is made at `block` whatever its own clock is. `None` when no part of `init` or `block` holds `at` (it is made with its `let`).
+/// makes, as [`pre`] chooses it: the innermost, as a part of `init` in a part of `param` is made at `init`, and a part under a condition of
+/// `param` is made at `param` whatever its own clock is. `None` when no part of `init` or `param` holds `at` (it is made with its `let`).
 pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> Result<Option<Clock>, Fault> {
     let holds = |x: ExprId| {
         let s = body.ast.expr(x).span;
@@ -64,7 +64,7 @@ pub(super) fn part_clock(body: &Body, known: &Known, root: ExprId, at: Span) -> 
             return Ok(found);
         }
         let made = clock.max(guard);
-        if matches!(made, Clock::Init | Clock::Block) && kept(body, &known, e)? {
+        if matches!(made, Clock::Init | Clock::Param) && kept(body, &known, e)? {
             found = Some(made);
         }
         match kids(body, &known, root, e, guard)?.into_iter().find(|kid| holds(kid.expr)) {
@@ -448,7 +448,7 @@ impl<'a> Frame<'a> {
                 let (arms, _, at) = self.match_of(m)?;
                 let locals = self.body.pat_locals(arms[n].pat).map_err(|fault| Stop { fault, at })?;
                 let asked = matches!(self.decided.0.get(&self.memo_key(m, usize::MAX)), Some(Memo::Object { asked, .. }) if *asked > n);
-                // `s.stage <= here` never sets the numbers of two event sources against each other (`Clock::Event(k)` is a source, not an order): the binding is of the clock of the object and the guards, which is `init` or `block` (below every
+                // `s.stage <= here` never sets the numbers of two event sources against each other (`Clock::Event(k)` is a source, not an order): the binding is of the clock of the object and the guards, which is `init` or `param` (below every
                 // event), a tick (above every one) or an event of the source the whole `match~` is of, since two sources in one `match~` meet only with a tick (E0815 else, §11.3), and then the binding is the tick's.
                 let bound = end.is_some_and(|(known, here)| {
                     locals.first().is_some_and(|l| known.get(l).is_some_and(|s| s.stage <= here))

@@ -150,18 +150,18 @@ fn misplaced() -> Vec<(&'static str, &'static str, &'static str)> {
         ),
         (
             "an input of a flow, the attribute at the start of its line",
-            "pub flow g(\n  x: F32 at sample,\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  /// d\n  level: F32 at block,\n) -> F32 at sample {\n  x * level\n}\n",
-            "pub flow g(\n  x: F32 at sample,\n  /// d\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  level: F32 at block,\n) -> F32 at sample {\n  x * level\n}\n",
+            "pub flow g(\n  x: F32 at sample,\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  /// d\n  level: F32 at param,\n) -> F32 at sample {\n  x * level\n}\n",
+            "pub flow g(\n  x: F32 at sample,\n  /// d\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  level: F32 at param,\n) -> F32 at sample {\n  x * level\n}\n",
         ),
         (
             "an input of a flow, the attribute follows the parenthesis on its line",
-            "pub flow g(@param(min: 0.0, max: 1.0, default: 0.5)\n  /// d\n  level: F32 at block,\n  x: F32 at sample,\n) -> F32 at sample {\n  x * level\n}\n",
-            "pub flow g(\n/// d\n@param(min: 0.0, max: 1.0, default: 0.5)\nlevel: F32 at block,\nx: F32 at sample,\n) -> F32 at sample {\nx * level\n}\n",
+            "pub flow g(@param(min: 0.0, max: 1.0, default: 0.5)\n  /// d\n  level: F32 at param,\n  x: F32 at sample,\n) -> F32 at sample {\n  x * level\n}\n",
+            "pub flow g(\n/// d\n@param(min: 0.0, max: 1.0, default: 0.5)\nlevel: F32 at param,\nx: F32 at sample,\n) -> F32 at sample {\nx * level\n}\n",
         ),
         (
             "an input of a flow, the attribute follows an input on its line",
-            "pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5)\n  /// d\n  level: F32 at block,\n) -> F32 at sample {\n  x * level\n}\n",
-            "pub flow g(x: F32 at sample,\n/// d\n@param(min: 0.0, max: 1.0, default: 0.5)\nlevel: F32 at block,\n) -> F32 at sample {\nx * level\n}\n",
+            "pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5)\n  /// d\n  level: F32 at param,\n) -> F32 at sample {\n  x * level\n}\n",
+            "pub flow g(x: F32 at sample,\n/// d\n@param(min: 0.0, max: 1.0, default: 0.5)\nlevel: F32 at param,\n) -> F32 at sample {\nx * level\n}\n",
         ),
     ]
 }
@@ -247,7 +247,7 @@ pub flow g(
   /// The level, in two
   /// lines.
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

@@ -9,7 +9,7 @@
 // the error of the later stage is hidden while an error of the syntax stage stands, as the stages run in order (§18.1,
 // as the `? Gone` of S-511 is), and it comes back after the candidate is applied, which the promise of §18.1 allows (a
 // diagnostic of a later stage may appear, it was hidden). So the space is first only when the attribute has no error of the
-// syntax stage. The forms are a `@param` on an input that is not a `block` input (a `sample` input), a `@param` with `min`
+// syntax stage. The forms are a `@param` on an input that is not a `param` input (a `sample` input), a `@param` with `min`
 // over `max`, and an `@export` on a function that is not `pub`. The later stages do not run on a file with an error of the
 // syntax stage, so the errors of the later stage are not in this file. One error per declaration unit (P-01).
 
@@ -23,7 +23,7 @@ pub flow param_on_a_sample_input(
 pub flow param_with_min_over_max(
   x: F32 at sample,
   @param(min: 1.0, max: 0.0, default: 0.5)   //~ E0020
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }

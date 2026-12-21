@@ -1,7 +1,7 @@
 //! The stages of the expressions of a flow body (§11.3, S-1196, S-1161,
 //! S-1166): made once of the clocks the walk recorded, the one place of the
-//! judgement (D-15). An expression decided by values of the parameter kinds
-//! alone (constants, `init`, `block`, through `at` and parentheses, names
+//! judgement (D-15). An expression decided by tickless values
+//! alone (constants, `init`, `param`, through `at` and parentheses, names
 //! and bindings of them) is of the stage of its values whatever clock an
 //! `at` gives it; one that reads a tick is of the stage of its clock. A
 //! condition, a scrutinee and a guard count by their clocks, `at` counted
@@ -13,12 +13,12 @@ use super::*;
 #[cfg(test)]
 mod tests;
 
-/// Of a clock of the parameter kinds, its place in their order (§11.3).
+/// Of a tickless clock, its place in their order (§11.3).
 fn param(c: Clock) -> Option<u8> {
     match c {
         Clock::Const => Some(0),
         Clock::Init => Some(1),
-        Clock::Block => Some(2),
+        Clock::Param => Some(2),
         _ => None,
     }
 }
@@ -70,7 +70,7 @@ pub(in crate::flow) fn of_walk(info: &mut FlowInfo, ast: &Ast, inputs: &super::s
 /// checked ([`Walk::guard_cond`]). The stages of those `let`s are kept in
 /// the walk and each made once: linear in the body over all the calls.
 // S-1421: whether a condition inside a border is gathered goes by the declared clock of the input, before input specialization.
-// S-1227: of `c && b` (a signal and a value of the parameter kinds), the
+// S-1227: of `c && b` (a signal and a tickless value), the
 // stage of the signal: the whole condition is gathered.
 pub(super) fn of_params(w: &mut Walk, e: ExprId) -> bool {
     let lets = std::mem::take(&mut w.let_stages);

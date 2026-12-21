@@ -64,7 +64,7 @@ process 1 frames=16 in c=[true true true false true false true false false false
 out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x40c00000 0x40c00000]
 process 2 params cb=true frames=16 in c=[true true true false true false true false false false false true false true true false]
 out=[0x3f800000 0x40000000 0x40000000 0x40000000 0x40000000 0x40000000 0x40400000 0x40400000 0x40400000 0x40400000 0x40400000 0x40800000 0x40800000 0x40a00000 0x40c00000 0x40c00000]
-@ a block value mixed with the time is a value of the grid too: the call that is cut at the frame 13, where cb turns false, still has the cb of the last tick (the frame 12) at the tick 13
+@ a param value mixed with the time is a value of the grid too: the call that is cut at the frame 13, where cb turns false, still has the cb of the last tick (the frame 12) at the tick 13
 init 0 sample_tick_condition_grid_values.mixed_block_at sr=0x41000000
 init 1 sample_tick_condition_grid_values.mixed_block sr=0x41000000
 process 0 params cb=true frames=13 in c=[true true true false true false true false false false false true false]

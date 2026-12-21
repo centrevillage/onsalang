@@ -20,7 +20,7 @@ use super::compare::compare_case;
 use super::shrink::{LIMITS, MISSING_PANIC, OUT_OF_STAGES, UNEXPECTED_PANIC, class_of, shrink};
 use super::twin::{HEADER, Rng, SIGNATURE, report};
 
-/// What a division reads (`100 / d`): an input (`k` and `ki` of `block`, `n` of `init`), or the binding `b<i>` of an arm.
+/// What a division reads (`100 / d`): an input (`k` and `ki` of `param`, `n` of `init`), or the binding `b<i>` of an arm.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum D {
     K,
@@ -52,8 +52,8 @@ pub enum Leaf {
     State,
     /// A state of an argument that divides: `acc~(x * F32.from(100 / d))`.
     StateDiv(D),
-    /// A state of an argument of `block` that divides: `scale~(x, F32.from(100 / d))`.
-    Block(D),
+    /// A state of an argument of `param` that divides: `scale~(x, F32.from(100 / d))`.
+    Param(D),
     Div(D),
     If(Cond, D),
     Raw(&'static str),
@@ -110,7 +110,7 @@ impl D {
         }
     }
 
-    /// The stage (0 `init`, 1 `block`, 2 `sample`) of the clock a division that reads it has at the earliest.
+    /// The stage (0 `init`, 1 `param`, 2 `sample`) of the clock a division that reads it has at the earliest.
     fn rank(self) -> u8 {
         u8::from(matches!(self, D::K | D::Ki))
     }
@@ -193,7 +193,7 @@ impl Leaf {
             Leaf::X => "x".into(),
             Leaf::State => "acc~(x)".into(),
             Leaf::StateDiv(d) => format!("acc~({})", div(d)),
-            Leaf::Block(d) => format!("scale~(x, F32.from(100 / {}))", d.text()),
+            Leaf::Param(d) => format!("scale~(x, F32.from(100 / {}))", d.text()),
             Leaf::Div(d) => div(d),
             Leaf::If(c, d) => format!("if {} {{ {} }} else {{ x }}", c.text(), div(d)),
             Leaf::Raw(t) => t.to_string(),
@@ -203,7 +203,7 @@ impl Leaf {
     /// The divisions that may be by 0, and whether each is surely evaluated (when the leaf is).
     fn divs(&self) -> Vec<(D, bool)> {
         match *self {
-            Leaf::Div(d) | Leaf::StateDiv(d) | Leaf::Block(d) => vec![(d, true)],
+            Leaf::Div(d) | Leaf::StateDiv(d) | Leaf::Param(d) => vec![(d, true)],
             Leaf::If(c, d) => (c.div().into_iter()).chain((c != Cond::Ne(d)).then_some((d, false))).collect(),
             _ => Vec::new(),
         }
@@ -252,11 +252,11 @@ impl Node {
         }
     }
 
-    fn block_b(&self) -> bool {
+    fn param_b(&self) -> bool {
         match self {
-            Node::Leaf(l) => matches!(l, Leaf::Block(D::B(_))),
-            Node::If(_, arms) => arms.iter().any(Node::block_b),
-            Node::Match(_, arms) => arms.iter().any(|a| a.body.block_b()),
+            Node::Leaf(l) => matches!(l, Leaf::Param(D::B(_))),
+            Node::If(_, arms) => arms.iter().any(Node::param_b),
+            Node::Match(_, arms) => arms.iter().any(|a| a.body.param_b()),
         }
     }
 
@@ -297,9 +297,9 @@ impl Node {
             Node::Leaf(l) => match *l {
                 Leaf::Div(d) => t.extend(["body_div", dtag(d)]),
                 Leaf::StateDiv(d) => t.extend(["state_div", dtag(d)]),
-                Leaf::Block(d) => {
+                Leaf::Param(d) => {
                     t.extend(["block_div", dtag(d)]);
-                    // An outer binding read by an argument of `block` under a scrutinee or a guard of `sample` of an arm around it.
+                    // An outer binding read by an argument of `param` under a scrutinee or a guard of `sample` of an arm around it.
                     t.extend((late && matches!(d, D::B(_))).then_some("block_arg_late"));
                 }
                 Leaf::If(c, d) => {
@@ -333,8 +333,8 @@ impl Node {
                     Scr::B(_) => "scr_b",
                 });
                 // The arms are chosen from the outside in: a scrutinee that is a binding of the outside, read by a division
-                // in an argument of `block`, is what an order that is not that is seen by.
-                t.extend((matches!(scr, Scr::B(_)) && arms.iter().any(|a| a.body.block_b())).then_some("block_arg_b"));
+                // in an argument of `param`, is what an order that is not that is seen by.
+                t.extend((matches!(scr, Scr::B(_)) && arms.iter().any(|a| a.body.param_b())).then_some("block_arg_b"));
                 let (mut sample_before, mut late) = (false, late || *scr == Scr::Ku);
                 for (i, a) in arms.iter().enumerate() {
                     if let Some(g) = &a.guard {
@@ -436,7 +436,7 @@ fn gen_cond(rng: &mut Rng, scope: usize) -> Cond {
     }
 }
 
-/// A leaf, where `slow` has a bit for each binding that is of the clock `sample` (`block` takes no such division).
+/// A leaf, where `slow` has a bit for each binding that is of the clock `sample` (`param` takes no such division).
 fn gen_leaf(rng: &mut Rng, scope: usize, slow: u32, need: bool) -> Leaf {
     let d = gen_d(rng, scope);
     let fast = if matches!(d, D::B(i) if slow >> i & 1 == 1) { D::Ki } else { d };
@@ -446,8 +446,8 @@ fn gen_leaf(rng: &mut Rng, scope: usize, slow: u32, need: bool) -> Leaf {
         1 => Leaf::X,
         2 | 3 => Leaf::Div(d),
         4 => Leaf::If(Cond::Ne(d), d),
-        5 | 6 if scope > 0 && slow >> (scope - 1) & 1 == 0 && rng.chance(80) => Leaf::Block(D::B(scope - 1)),
-        5 | 6 => Leaf::Block(fast),
+        5 | 6 if scope > 0 && slow >> (scope - 1) & 1 == 0 && rng.chance(80) => Leaf::Param(D::B(scope - 1)),
+        5 | 6 => Leaf::Param(fast),
         _ => Leaf::If(gen_cond(rng, scope), d),
     }
 }
@@ -460,11 +460,11 @@ fn gen_node(rng: &mut Rng, depth: usize, scope: usize, slow: u32, need: bool) ->
         return Node::Leaf(gen_leaf(rng, scope, slow, need));
     }
     if depth == 0 && rng.chance(6) {
-        // An outer binding read by an argument of `block` where a guard or the scrutinee of `sample` of the inner `match~` is before it
-        // (the stage `block` gives the binding of the arm around, and does not decide the inner arm).
+        // An outer binding read by an argument of `param` where a guard or the scrutinee of `sample` of the inner `match~` is before it
+        // (the stage `param` gives the binding of the arm around, and does not decide the inner arm).
         let arm = |pat, guard, leaf| Arm { pat, guard, body: Node::Leaf(leaf) };
         let (scr, guard) = rng.pick(&[(Scr::K, Some(Cond::X("0.0"))), (Scr::Ku, None)]);
-        let (state, read) = (Leaf::State, Leaf::Block(D::B(0)));
+        let (state, read) = (Leaf::State, Leaf::Param(D::B(0)));
         let (first, second) = if rng.chance(50) { (state, read) } else { (read, state) };
         let inner = Node::Match(
             scr,
@@ -478,10 +478,10 @@ fn gen_node(rng: &mut Rng, depth: usize, scope: usize, slow: u32, need: bool) ->
     }
     if depth == 0 && rng.chance(10) {
         // The nest that the order of choosing the arms is seen by: the arm of `b0` takes `k`, the arm of `b1` in it takes `b0` and
-        // an argument of `block` divides by it, where an order from the inside out (or the innermost only) takes the arm of 0.
+        // an argument of `param` divides by it, where an order from the inside out (or the innermost only) takes the arm of 0.
         let arm = |pat, guard, leaf| Arm { pat, guard, body: Node::Leaf(leaf) };
         let inner =
-            Node::Match(Scr::B(0), vec![arm(Pat::Lit(0), None, Leaf::X), arm(Pat::Bind, None, Leaf::Block(D::B(1)))]);
+            Node::Match(Scr::B(0), vec![arm(Pat::Lit(0), None, Leaf::X), arm(Pat::Bind, None, Leaf::Param(D::B(1)))]);
         let mut arms = vec![arm(Pat::Lit(0), None, Leaf::State)];
         arms.extend(
             rng.chance(50).then(|| {
@@ -511,9 +511,9 @@ fn gen_node(rng: &mut Rng, depth: usize, scope: usize, slow: u32, need: bool) ->
         && rng.chance(50)
     {
         // The arms are chosen from the outside in (a mutant that chooses the inner arms first takes the arm of 0 here, and the
-        // division of the other is by a binding that is not bound): the inner arm takes the outer binding, an argument of `block`
+        // division of the other is by a binding that is not bound): the inner arm takes the outer binding, an argument of `param`
         // divides by it, and a state is in the other arm (or the node of the outside has it).
-        let (first, second) = (if need { Leaf::State } else { Leaf::X }, Leaf::Block(D::B(scope)));
+        let (first, second) = (if need { Leaf::State } else { Leaf::X }, Leaf::Param(D::B(scope)));
         let arm = |pat, leaf| Arm { pat, guard: None, body: Node::Leaf(leaf) };
         return Node::Match(scr, vec![arm(Pat::Lit(0), first), arm(Pat::Bind, second)]);
     }
@@ -553,12 +553,12 @@ pub fn make(seed: u64) -> (Prog, BTreeSet<&'static str>) {
 /// on the scenes of 0, 1 and 2 frames and the samples 1.0 and -1.0.
 ///
 /// A chain `if~ d == 0 { .. } else if 100 / d > 3 { .. } else { .. }`: the second condition is evaluated only where the first is
-/// false, so where `d` is 0 it is not, at `block` with no frame and at `init` also: nothing panics, for `k`, `ki` and `n`.
+/// false, so where `d` is 0 it is not, at `param` with no frame and at `init` also: nothing panics, for `k`, `ki` and `n`.
 ///
 /// A `match~ k` whose first arm has the guard `g1` and whose second has the guard `100 / d > 3` (the last arm is `_`): the second
 /// guard is evaluated where the first arm is not chosen. With `g1` = `x > 0.0` (decided per sample) it is evaluated per sample
 /// where it is reached: at the second frame of -1.0, not at the first of 1.0, never in a call of no frame; with `g1` = `k > 1`
-/// (decided at `block`) it is evaluated at `block` where `k` is 0 or 1, with `d` of `init` too (the later stage of the two).
+/// (decided at `param`) it is evaluated at `param` where `k` is 0 or 1, with `d` of `init` too (the later stage of the two).
 pub fn fixed() -> Vec<(Option<u64>, Prog, BTreeSet<&'static str>)> {
     let chain = |d| {
         Node::If(vec![Cond::Eq0(d), Cond::Div(d)], [Leaf::State, Leaf::X, Leaf::Raw("0.5")].map(Node::Leaf).to_vec())
@@ -576,10 +576,10 @@ pub fn fixed() -> Vec<(Option<u64>, Prog, BTreeSet<&'static str>)> {
     let (x, k) = (Cond::X("0.0"), Cond::Raw("k > 1"));
     // `match~ k { 0 => acc~(x), b0 => match~ b0 { 0 => x, b1 => scale~(x, F32.from(100 / b1)) } }`: where `k` is 0 the outer
     // arm `b0` is not taken, so it is 0 and the inner arm of `b1` is taken with 0 (the arms are chosen from the outside in): the
-    // division is by 0 at `block`, in a call of no frame too. Where `k` is not 0, `b1` is `k`.
+    // division is by 0 at `param`, in a call of no frame too. Where `k` is not 0, `b1` is `k`.
     let nested = {
         let arm = |pat, body| Arm { pat, guard: None, body: Node::Leaf(body) };
-        let inner = Node::Match(Scr::B(0), vec![arm(Pat::Lit(0), Leaf::X), arm(Pat::Bind, Leaf::Block(D::B(1)))]);
+        let inner = Node::Match(Scr::B(0), vec![arm(Pat::Lit(0), Leaf::X), arm(Pat::Bind, Leaf::Param(D::B(1)))]);
         let outer = vec![arm(Pat::Lit(0), Leaf::State), Arm { pat: Pat::Bind, guard: None, body: inner }];
         Node::Match(Scr::K, outer)
     };
@@ -589,9 +589,9 @@ pub fn fixed() -> Vec<(Option<u64>, Prog, BTreeSet<&'static str>)> {
         (chain(D::N), |_| None),
         (guarded(x, D::Ki), |s| (s.ki == 0 && s.frames == Some(2)).then_some(PanicAt::Sample(1))),
         (guarded(x, D::N), |s| (s.n == 0 && s.frames == Some(2)).then_some(PanicAt::Sample(1))),
-        (guarded(k, D::Ki), |s| (s.ki == 0 && s.k <= 1 && s.frames.is_some()).then_some(PanicAt::Block)),
-        (guarded(k, D::N), |s| (s.n == 0 && s.k <= 1 && s.frames.is_some()).then_some(PanicAt::Block)),
-        (nested, |s| (s.k == 0 && s.frames.is_some()).then_some(PanicAt::Block)),
+        (guarded(k, D::Ki), |s| (s.ki == 0 && s.k <= 1 && s.frames.is_some()).then_some(PanicAt::Param)),
+        (guarded(k, D::N), |s| (s.n == 0 && s.k <= 1 && s.frames.is_some()).then_some(PanicAt::Param)),
+        (nested, |s| (s.k == 0 && s.frames.is_some()).then_some(PanicAt::Param)),
     ];
     let hands = forms.into_iter().map(|(plan, hand)| Prog {
         plan,
@@ -606,7 +606,7 @@ pub fn fixed() -> Vec<(Option<u64>, Prog, BTreeSet<&'static str>)> {
 fn rank(at: PanicAt) -> u8 {
     match at {
         PanicAt::Init => 0,
-        PanicAt::Block => 1,
+        PanicAt::Param => 1,
         PanicAt::Sample(_) => 2,
         PanicAt::Start => 9,
     }

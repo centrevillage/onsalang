@@ -24,10 +24,10 @@ D-03 の 5 関数。§17.3 の `resonator` なら次の形になる（擬似 Ons
 
 ```
 struct resonator.State {
-  _sample_rate: F32  // block の値の計算に使う（§12.4）
-  b1: F32            // sample から読まれる block の let。r と w は block の中でしか使わないので置かない
+  _sample_rate: F32  // param の値の計算に使う（§12.4）
+  b1: F32            // sample から読まれる param の let。r と w は param の中でしか使わないので置かない
   b2: F32
-  y._hoist_0: F32    // 巻き上げた部分式 1.0 - r（S-33。sample の式の中の block の部分式）
+  y._hoist_0: F32    // 巻き上げた部分式 1.0 - r（S-33。sample の式の中の param の部分式）
   y1: prev[F32]      // prev~(^y) の保存値
   y2: prev[F32]      // prev~(y1) の保存値
   _poisoned: Bool
@@ -67,15 +67,15 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
   輪の長さ N（`vdelay` は `MAX + 1`）が 2 のべき乗でないときだけ、書き込み位置を `if w < N−1 { min(w, N−2) +% 1 } else { 0 }` で進める（`min` は正規化の前にも N 未満と示すため）。
   書き込み位置 `w` は初期値が 0 で更新後も輪の長さ未満なので、`w + 1` は `U32` に収まり、`w +% 1` に降ろす。
 - 分岐（S-110）: 普通の `if` / `match` の枝と `&&` / `||` の右辺は、条件の内側に降下する（取られた枝だけを評価する。枝に状態を持つものは無い）。`if~` / `match~` は全ての枝を評価してから選ぶ（評価済みの値の選択）。
-  flow の計画は、条件の位置（`if` / `match` の枝、`match` のガード、`&&` / `||` の右辺）の中の `init`・`block` の式を、その位置を選ぶ条件が全て `init`・`block` の段で決まるときだけ、条件を守りにした欄として巻き上げる。条件のどれかがサンプルごとに決まるなら、届いたときに評価する（S-1157。panic しうる部分式の分類は要らない、S-1080）。
+  flow の計画は、条件の位置（`if` / `match` の枝、`match` のガード、`&&` / `||` の右辺）の中の `init`・`param` の式を、その位置を選ぶ条件が全て `init`・`param` の段で決まるときだけ、条件を守りにした欄として巻き上げる。条件のどれかがサンプルごとに決まるなら、届いたときに評価する（S-1157。panic しうる部分式の分類は要らない、S-1080）。
   追記（2026-11-25、W7-11 U2c）: 名前のフィールド・組の要素の読み（`s.vel at sample`）は守り無しの欄（`Hoist::guarded` が偽）で、一番外の条件の手前に一度だけ書く（`hoist::placed`。条件の位置の仕事を、守り無しの欄だけの歩きと、守り付きの欄の歩きの二度に分ける。S-1197）。
   追記（2026-11-26、W7-17 L5）: 腕の束縛（普通の `match` の腕、`match~` のガードの中）を根にする読みは腕の欄（sema の `Place::Arm`・`Hoist::arms`）で、Core の `hoist::arm_writes` が対象の連なりのパターンだけを守りにして、その `match` の所で一度だけ書く（外の条件・前の腕・ガードでは守らない。S-1247）。
   段の作業のブロックが束縛するパターンは `pat_bind` で束縛する（使わない局所の C の変数は、C の後端が宣言ごとに読みを数えて出さない。R-523）。
-- 親の `tick` は子の `tick` を `Call` で呼ぶ。子の `block` の入力に渡す親の値は、親の `ctl` で子の `Params` を組み立てて子の `ctl` を呼ぶ。
+- 親の `tick` は子の `tick` を `Call` で呼ぶ。子の `param` の入力に渡す親の値は、親の `ctl` で子の `Params` を組み立てて子の `ctl` を呼ぶ。
   追記（2026-11-23、W7-16）: 子の遅い刻みの段（`tick_<N>`）も、呼び出し側のその段（`Entry::caller`）の関数の中で呼ぶ。子の段の関数を呼ぶ口は `phases::call_stage` の一か所で、時間の語は段が取る数に切って渡す。
 - `par~` は `[sub.State; N]` と `ForRange` に落とし、`i` はループ変数（`init` のクロックの値）。状態を持つものの無い `par` は状態のフィールドを作らない（S-1177）。
 - 追記（2026-11-23、W7-16 U5a〜U7）: 遅い刻みの段・時間・連鎖の降下。
-  - 段は sema の `ClockStage`（`Init`・`Block`・`Tick(k)`。`Tick(0)` が本体の `sample`）。`sample / N` の段（`FlowInfo::stages`。呼び先の遅い段も含む）は段ごとの関数 `tick_<N>(inout s, [t], <その段の入力>)` に降ろし、`tick` は `sample` の段の関数である。一つの生成器 `phases::gen_stage` が段を引数に取る。
+  - 段は sema の `ClockStage`（`Init`・`Param`・`Tick(k)`。`Tick(0)` が本体の `sample`）。`sample / N` の段（`FlowInfo::stages`。呼び先の遅い段も含む）は段ごとの関数 `tick_<N>(inout s, [t], <その段の入力>)` に降ろし、`tick` は `sample` の段の関数である。一つの生成器 `phases::gen_stage` が段を引数に取る。
     段の中の順は、保存する入力、`let` を上から、出力、段の終わり（遅延の保存と、`FlowInfo::late` のもの。`phases::end`、`StageCx::saving`）（§11.3、S-1233）。
     `let` と出力の式の中のその段の仕事（巻き上げた欄、検査、呼び先の段、遅延の `init`）は、書いた位置で `hoist::work` の一つの歩きが行う（インスタンスは `nodes::instance`、遅延は `nodes::delay_work`。一つの呼び出しは一つの関数で一度、`StageCx::done`）。
     `process` は遅い段を、位相のカウンタが N の倍数のときに `phases::drive` で呼ぶ（最初の刻みで動き、ホストの区切りに依らない、§11.9）。
@@ -114,7 +114,7 @@ rt fn resonator.process(inout s, params, input: Span[F32], inout output: Span[F3
     sema が、周期の遅延ごと（`PlanNode::saved`）と、段の終わりに回る遅い刻みの巻き上げごと（`Hoist::saved`）に、読む式の列を一つの関数 `events::saved` で作る。「`^` を自分で読む」（`^` で選ぶ `match`・`match~` の束縛も）は `FlowInfo::back`、道の条件も数える「段の終わりに回る」は `FlowInfo::late`。
     Core は、書いた位置の歩き（`lower_flow_expr`・`delay_work`・`hoist::work`）で第 1 引数か巻き上げの中の仕事の後に、`nodes::saved_reads` が列の値を局所に取り、`expr_override` に置く（条件によらず一度。欄の読みは panic しない）。
     イベントの段の遅延と巻き上げには要らない（読むのはその段の値だけで、段の間に変わらない）。
-  - `reset_if~` の連鎖（U2r）: 条件が戻す段は `PlanModifier::reset`（`Tick` かイベント。書くのは `guard_cond` と、イベントの遅延の `event_delay_modifier`。イベントの遅延のパラメータの種類・定数・`sample_tick()` だけの条件は、遅延のイベント）。
+  - `reset_if~` の連鎖（U2r）: 条件が戻す段は `PlanModifier::reset`（`Tick` かイベント。書くのは `guard_cond` と、イベントの遅延の `event_delay_modifier`。イベントの遅延の刻まない値・定数・`sample_tick()` だけの条件は、遅延のイベント）。
     イベントの戻しは枠の段の表（`steps` の `Level`）に入れず、`events::entries` がその源の `Entry` の先頭に置く（外の修飾子が先。`Entry` は段ごとに一つで、S-1236 の二つの刻みの前に一度だけ戻す）。呼び出しにも遅延にも同じ関数を使う。Core は `Op::Reset` の今の道のままである。
   - 書いた位置から保存までの間に来る戻し（S-1250）: その間に刻みうるイベントの戻しを持つ組込みの遅延だけが、欄 `Part::Open` と、戻しごとの `Part::Back(at)` を持つ（`PlanNode::late`・`late_flags`）。
     刻みうるかは表（`FlowInfo::late_resets`。`parent` が要るので `events::table` の後）が決める: 戻しのイベントから `parent` を上に辿り（自分を含む）、遅延の段の関数で出す呼び出しに着き、その呼び出しが遅延より後のとき。

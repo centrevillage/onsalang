@@ -2,7 +2,7 @@ digraph "par_then_par_tilde" {
   rankdir=LR
   node [shape=box fontname="monospace"]
   "x" [label="x: F32 at sample" shape=ellipse color="black" fontcolor="black"]
-  "f0" [label="f0: F32 at block" shape=ellipse color="blue" fontcolor="blue"]
+  "f0" [label="f0: F32 at param" shape=ellipse color="blue" fontcolor="blue"]
   "a" [label="a: F32 at sample" color="black" fontcolor="black"]
   "_out" [label="out: F32 at sample" shape=doubleoctagon color="black" fontcolor="black"]
   "a.par_0" [label="par_0 = par 0..<2: [F32; 2] at sample" style=rounded color="black" fontcolor="black"]

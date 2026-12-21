@@ -13,7 +13,7 @@ use crate::sample_tick_commands::assert_lowers_and_passes;
 use crate::slow_stage_commands::{assert_lowers, assert_state_sizes, bytes_of, field_align, state_fields, state_size};
 use crate::test_support::{Dir, run};
 
-/// The heads and a part: gathers of 4 and 2 samples, two inputs, deals of 4 and 2, a head with a block input before its ports, a struct with a `Default` by hand, and `acc`.
+/// The heads and a part: gathers of 4 and 2 samples, two inputs, deals of 4 and 2, a head with a param input before its ports, a struct with a `Default` by hand, and `acc`.
 const HEADS: &str = "\
 flow g4(x: F32 at (sample * 4)) -> F32 at sample {
   x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0
@@ -27,11 +27,11 @@ flow g22(a: F32 at (sample * 2), b: F32 at (sample * 2)) -> F32 at sample {
   a[0] + b[1]
 }
 
-flow mk4(p: F32 at block) -> F32 at (sample * 4) {
+flow mk4(p: F32 at param) -> F32 at (sample * 4) {
   [p, p + 1.0, p + 2.0, p + 3.0]
 }
 
-flow mk2(p: F32 at block) -> F32 at (sample * 2) {
+flow mk2(p: F32 at param) -> F32 at (sample * 2) {
   [p, p + 1.0]
 }
 
@@ -39,7 +39,7 @@ flow id4(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
   x
 }
 
-flow acc(v: F32 at block) -> F32 at sample {
+flow acc(v: F32 at param) -> F32 at sample {
   let n = v + prev~(^n)
   n
 }
@@ -55,7 +55,7 @@ impl Default for Pt {
   }
 }
 
-flow mkpt(p: F32 at block) -> Pt at (sample * 2) {
+flow mkpt(p: F32 at param) -> Pt at (sample * 2) {
   [Pt { x: p, y: p }, Pt { x: p, y: p }]
 }
 
@@ -64,24 +64,24 @@ flow mkpt(p: F32 at block) -> Pt at (sample * 2) {
 /// Packages, each a flow `f` over `HEADS`, that `check` reads and the three commands lower.
 const FORMS: [&str; 15] = [
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  g4~(x).down~(4) at sample\n}\n",
-    "pub flow f(p: F32 at block) -> F32 at sample {\n  let h = acc~(p).down~(2)\n  g2~(h).down~(4) at sample\n}\n",
+    "pub flow f(p: F32 at param) -> F32 at sample {\n  let h = acc~(p).down~(2)\n  g2~(h).down~(4) at sample\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  g22~(x, x * 2.0).down~(2) at sample\n}\n",
-    "pub flow f(p: F32 at block, i: F32 at init) -> F32 at sample {\n  (g4~(p).down~(4) at sample) + (g4~(i).down~(4) at sample) + (g4~(3.0).down~(4) at sample)\n}\n",
-    "pub flow f(p: F32 at block) -> F32 at sample {\n  mk4~(p).down~(4)\n}\n",
-    "pub flow f(p: F32 at block) -> F32 at sample {\n  mk2~(p).down~(4) at sample\n}\n",
+    "pub flow f(p: F32 at param, i: F32 at init) -> F32 at sample {\n  (g4~(p).down~(4) at sample) + (g4~(i).down~(4) at sample) + (g4~(3.0).down~(4) at sample)\n}\n",
+    "pub flow f(p: F32 at param) -> F32 at sample {\n  mk4~(p).down~(4)\n}\n",
+    "pub flow f(p: F32 at param) -> F32 at sample {\n  mk2~(p).down~(4) at sample\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  id4~(x).down~(4)\n}\n",
-    "pub flow f(p: F32 at block) -> F32 at sample {\n  let h = acc~(p).down~(2)\n  g4~(h).down~(4).down~(2) at sample\n}\n",
+    "pub flow f(p: F32 at param) -> F32 at sample {\n  let h = acc~(p).down~(2)\n  g4~(h).down~(4).down~(2) at sample\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  let ys = par~ i in 0 ..< 2 { g4~(x * F32.from(i + 1)).down~(4) at sample }\n  ys[0] + ys[1]\n}\n",
-    "pub flow f(c: Bool at block, x: F32 at sample) -> F32 at sample {\n  if~ c { g4~(x).down~(4) at sample } else { mk4~(1.0).down~(4) }\n}\n",
-    "pub flow f(k: U32 at block, x: F32 at sample) -> F32 at sample {\n  match~ k {\n    0 => g4~(x).down~(4) at sample,\n    n => g4~(x + F32.from(n)).down~(4) at sample,\n  }\n}\n",
-    "flow inner(p: F32 at block) -> F32 at sample {\n  g4~(p).down~(4) at sample\n}\n\npub flow f(p: F32 at block) -> F32 at sample {\n  inner~(p).down~(2) at sample\n}\n",
-    "pub flow f(p: F32 at block) -> F32 at sample {\n  g4~(mk4~(p).down~(4)).down~(4) at sample\n}\n",
-    "pub flow f(p: F32 at block) -> F32 at sample {\n  let q = mkpt~(p).down~(2)\n  q.x * 1000.0 + q.y\n}\n",
+    "pub flow f(c: Bool at param, x: F32 at sample) -> F32 at sample {\n  if~ c { g4~(x).down~(4) at sample } else { mk4~(1.0).down~(4) }\n}\n",
+    "pub flow f(k: U32 at param, x: F32 at sample) -> F32 at sample {\n  match~ k {\n    0 => g4~(x).down~(4) at sample,\n    n => g4~(x + F32.from(n)).down~(4) at sample,\n  }\n}\n",
+    "flow inner(p: F32 at param) -> F32 at sample {\n  g4~(p).down~(4) at sample\n}\n\npub flow f(p: F32 at param) -> F32 at sample {\n  inner~(p).down~(2) at sample\n}\n",
+    "pub flow f(p: F32 at param) -> F32 at sample {\n  g4~(mk4~(p).down~(4)).down~(4) at sample\n}\n",
+    "pub flow f(p: F32 at param) -> F32 at sample {\n  let q = mkpt~(p).down~(2)\n  q.x * 1000.0 + q.y\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  x\n}\n",
 ];
 
 /// §11.9 (S-1207, S-1214): a chain of downs whose first boundary gathers an input at `sample * M` and deals an output at `sample * M`, with the ports read at a slower clock of the caller (`g2~(h).down~(4)`), a
-/// value of `block`, `init` or a constant for a port, a boundary past the first one that gathers and deals nothing, the forms in `par~`, `if~`, `match~` and in a part under `.down~`, a head that gathers what another dealt, and
+/// value of `param`, `init` or a constant for a port, a boundary past the first one that gathers and deals nothing, the forms in `par~`, `if~`, `match~` and in a part under `.down~`, a head that gathers what another dealt, and
 /// a struct that has its `Default` by hand: `check` reads each with no diagnostic, `build`, `dump --core` and `test` end with 0 and no internal error, and the test of the package runs. The last form only declares the
 /// conversion flows (a body with a port at `sample * N` is lowered, W7-16 U6a2).
 #[test]
@@ -96,11 +96,11 @@ pub flow g4(x: F32 at (sample * 4)) -> F32 at sample {
   x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0
 }
 
-pub flow mk4(p: F32 at block) -> F32 at (sample * 4) {
+pub flow mk4(p: F32 at param) -> F32 at (sample * 4) {
   [p, p + 1.0, p + 2.0, p + 3.0]
 }
 
-pub flow both(p: F32 at block, x: F32 at (sample * 2), y: F32 at (sample * 2)) -> F32 at (sample * 2) {
+pub flow both(p: F32 at param, x: F32 at (sample * 2), y: F32 at (sample * 2)) -> F32 at (sample * 2) {
   [x[0] + y[1] + p, x[1] + y[0]]
 }
 
@@ -109,7 +109,7 @@ pub flow mixed(x: F32 at (sample * 4), y: F32 at (sample * 2)) -> F32 at (sample
   [v, v, v, v, v, v, v, v]
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -119,21 +119,21 @@ pub flow gather(x: F32 at sample) -> F32 at sample {
   y at sample
 }
 
-pub flow deal(p: F32 at block) -> F32 at sample {
+pub flow deal(p: F32 at param) -> F32 at sample {
   mk4~(p).down~(4)
 }
 
-pub flow both_chain(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow both_chain(x: F32 at sample, p: F32 at param) -> F32 at sample {
   both~(p, x, x * 2.0).down~(2)
 }
 
-pub flow mixed_chain(f: F32 at block) -> F32 at sample {
+pub flow mixed_chain(f: F32 at param) -> F32 at sample {
   let a = acc~(f).down~(2)
   let b = acc~(f).down~(4)
   mixed~(a, b).down~(8) at sample
 }
 
-pub flow nested_chain(f: F32 at block) -> F32 at sample {
+pub flow nested_chain(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   g4~(h).down~(4).down~(2) at sample
 }
@@ -145,7 +145,7 @@ fn chain_fields(text: &str, flow: &str) -> Vec<(String, u64, String)> {
 }
 
 /// S-1208 and §11.6: the ring of an input is `<node>._gather_<boundary>_<input>` and the array of the output `<node>._deal_<boundary>`, the boundary counted over the `.down~` and `.up~` of the chain from 0 (also
-/// when there is one) and the input by its place among the inputs of the head (also the `block` ones: `both` has `p` at 0, so its ports are 1 and 2), the rings in the order of the inputs and the array last; they come
+/// when there is one) and the input by its place among the inputs of the head (also the `param` ones: `both` has `p` at 0, so its ports are 1 and 2), the rings in the order of the inputs and the array last; they come
 /// after the state of the child (`Own`) and before `_poisoned`, in the line of the node; each is an array of the values of the port (`[T; 2^k]`), so 16 bytes for 4 of `F32`, 8 for 2, 32 for 8, with the alignment
 /// of `F32`. A boundary of the chain that gathers nothing has no field (`.down~(4).down~(2)` has `_gather_0_0` only). The state of the head does not have them.
 #[test]
@@ -212,7 +212,7 @@ fn the_interface_names_the_ring_and_the_array_of_a_chain_after_the_state_of_the_
         }
     }
     // The heads have no ring and no array of their own (their states keep what §11.3 and §11.6 put there: the
-    // hoisted `block` value of `mk4`, the copy of the input `p` of `both`).
+    // hoisted `param` value of `mk4`, the copy of the input `p` of `both`).
     for head in ["g4", "mk4", "both", "mixed"] {
         assert!(chain_fields(&out.stdout, head).is_empty(), "{head}: {:?}", state_fields(&out.stdout, head));
     }
@@ -263,19 +263,19 @@ fn a_chain_that_gathers_or_deals_past_its_first_boundary_is_lowered_and_gives_th
   x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0
 }
 
-flow mk4(p: F32 at block) -> F32 at (sample * 4) {
+flow mk4(p: F32 at param) -> F32 at (sample * 4) {
   [p, p + 1.0, p + 2.0, p + 3.0]
 }
 
-pub flow outer_gather(p: F32 at block) -> F32 at sample {
+pub flow outer_gather(p: F32 at param) -> F32 at sample {
   g4~(p).down~(2).down~(2) at sample
 }
 
-pub flow ok(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow ok(x: F32 at sample, p: F32 at param) -> F32 at sample {
   (g4~(x).down~(4) at sample) + mk4~(p).down~(4)
 }
 
-pub flow outer_deal(p: F32 at block) -> F32 at sample {
+pub flow outer_deal(p: F32 at param) -> F32 at sample {
   mk4~(p).down~(2).down~(2)
 }
 
@@ -313,7 +313,7 @@ flow g42(a: F32 at (sample * 4), b: F32 at (sample * 2)) -> F32 at sample {
   a[0] + a[3] + b[1]
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -323,7 +323,7 @@ pub flow gather2(x: F32 at sample) -> F32 at sample {
   y at sample
 }
 
-pub flow two_ports(f: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow two_ports(f: F32 at param, x: F32 at sample) -> F32 at sample {
   let h = acc~(f).down~(2)
   let y = g42~(x, h).down~(2).down~(2)
   y at sample

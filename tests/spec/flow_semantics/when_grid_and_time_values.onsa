@@ -10,18 +10,18 @@
 // the grids), so it gives 101, 102, held 102, 203, 204, 305; in the third, `sample_tick()` under `.up~(2)` is 2 t + j of the caller's time t
 // whether or not the part ran, and a stopped frame reads the last value of the last run twice (S-1222).
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
 }
 
-flow slot4(f: F32 at block) -> F32 at sample {
+flow slot4(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(4)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n

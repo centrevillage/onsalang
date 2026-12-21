@@ -11,7 +11,7 @@ out=[0x00000000 0x00000000 0x00000000 0x00000000 0x41a80000 0x41a80000 0x41a8000
 init 0 down_gather_deal_values.gather_two sr=0x41000000
 process 0 frames=10 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000 0x41100000 0x41200000]
 out=[0x00000000 0x00000000 0x47242500 0x47242500 0x47a80d80 0x47a80d80 0x47fe0880 0x47fe0880 0x482a01c0 0x482a01c0]
-@ an input that is no port of sample * M is read at the tick, a block value for a port is gathered at each frame
+@ an input that is no port of sample * M is read at the tick, a param value for a port is gathered at each frame
 init 0 down_gather_deal_values.gather_and_block sr=0x41000000
 process 0 params p=0x3f800000 frames=3 in x=[0x3f800000 0x40000000 0x40400000]
 out=[0x447a0000 0x447a0000 0x447f4000]

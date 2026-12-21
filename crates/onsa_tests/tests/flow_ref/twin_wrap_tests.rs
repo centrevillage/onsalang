@@ -19,7 +19,7 @@ const WRAP: Family = ("wrap_twins", make);
 const GATE: [u64; 15] = [0, 1, 2, 3, 4, 5, 8, 9, 11, 14, 19, 27, 31, 32, 118];
 /// The forms the seeds of the gate hold: every head, both ratios, a block inside a block, a modifier outside, and for each head
 /// one of each of the last two; one to three modifiers inside, both kinds and the four orders of two, and every kind of condition
-/// (a signal and its opposite, a `block` and an `init` value, a signal slower than the clock, a `block` value with an `at`).
+/// (a signal and its opposite, a `param` and an `init` value, a signal slower than the clock, a `param` value with an `at`).
 const COVER: &str = "h_slot h_tk h_acc h_lp n_2 n_4 nest out_mod in_1 in_2 in_3 in_when in_reset when_reset reset_when when_when \
     reset_reset c_sig c_not c_block c_init c_sig_slow c_at_sample c_at_slow nest_slot nest_tk nest_acc nest_lp out_slot out_tk out_acc out_lp \
     nest_out nest_n4";

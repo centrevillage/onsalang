@@ -119,7 +119,7 @@ pub fn plus_in_a_generic_head[T: Num](x: I32, a: T) -> T {
   }
 }
 
-pub flow plus_in_a_flow(k: I32 at block, x: F32 at sample) -> F32 at sample {
+pub flow plus_in_a_flow(k: I32 at param, x: F32 at sample) -> F32 at sample {
   match k {
     0 => x
     +1 => x * 2.0,                                  //~ E0002

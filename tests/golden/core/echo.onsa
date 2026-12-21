@@ -31,9 +31,9 @@ const MAX_ECHO: U32 = 96000
 pub flow echo(
   x: F32 at sample,
   @param(min: 0.01, max: 1.0, default: 0.3, unit: "s")
-  time: F32 at block,
+  time: F32 at param,
   @param(min: 0.0, max: 0.95, default: 0.5)
-  feedback: F32 at block,
+  feedback: F32 at param,
 ) -> F32 at sample {
   let d = time * sample_rate()
   let y = x + (feedback * vdelay~(^y, d, MAX_ECHO))

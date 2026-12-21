@@ -106,15 +106,15 @@ pub flow mixed_rt(c: Bool at sample) -> F32 at sample {
   cnt~().up~(2).when~(third(sample_tick())).down~(2).when~(c)
 }
 
-pub flow mixed_if(c: Bool at sample, cb: Bool at block) -> F32 at sample {
+pub flow mixed_if(c: Bool at sample, cb: Bool at param) -> F32 at sample {
   cnt~().up~(2).when~(if cb { sample_tick() % 3 == 0 } else { false }).down~(2).when~(c)
 }
 
-pub flow mixed_block_at(c: Bool at sample, cb: Bool at block) -> F32 at sample {
+pub flow mixed_block_at(c: Bool at sample, cb: Bool at param) -> F32 at sample {
   cnt~().up~(2).when~((cb && sample_tick() % 3 == 0) at (sample / 2)).down~(2).when~(c)
 }
 
-pub flow mixed_block(c: Bool at sample, cb: Bool at block) -> F32 at sample {
+pub flow mixed_block(c: Bool at sample, cb: Bool at param) -> F32 at sample {
   cnt~().up~(2).when~(cb && sample_tick() % 3 == 0).down~(2).when~(c)
 }
 
@@ -136,11 +136,11 @@ pub flow top_at(c: Bool at sample, d: Bool at sample) -> F32 at sample {
 }
 
 // The time since a start, the usual use: `sample_tick() -% t0 < len` plays while the time is in [t0, t0 + len) (a time before t0 wraps to a huge number).
-pub flow note_direct(c: Bool at sample, t0: U32 at block, len: U32 at block) -> F32 at sample {
+pub flow note_direct(c: Bool at sample, t0: U32 at param, len: U32 at param) -> F32 at sample {
   cnt~().up~(2).when~(sample_tick() -% t0 < len).down~(2).when~(c)
 }
 
-pub flow note_at(c: Bool at sample, t0: U32 at block, len: U32 at block) -> F32 at sample {
+pub flow note_at(c: Bool at sample, t0: U32 at param, len: U32 at param) -> F32 at sample {
   cnt~().up~(2).when~((sample_tick() -% t0 < len) at (sample / 2)).down~(2).when~(c)
 }
 
@@ -271,7 +271,7 @@ test "a condition that mixes the time with an init value, an rt fn and an if is 
   assert o3 == V
 }
 
-test "a block value mixed with the time is a value of the grid too: the call that is cut at the frame 13, where cb turns false, still has the cb of the last tick (the frame 12) at the tick 13" {
+test "a param value mixed with the time is a value of the grid too: the call that is cut at the frame 13, where cb turns false, still has the cb of the last tick (the frame 12) at the tick 13" {
   // The grid of `sample / 2` of the body ticks at the even frames and writes `cb && time % 3 == 0` there: the frame 12 wrote true && true. `process` is cut at the frame 13 (the first call runs the frames 0 .. 12 with cb true, the second
   // the frames 13 .. 15 with cb false), and the tick of the part at the frame 13 reads the kept value, true: it runs `cnt` at the frames 13 and 14, 5 6, the frame 15 holds. Read at the run (cb false) it would hold 4: V is 1 2 2 2 2 2 3 3 3 3 3 4 4 | 5 6 6.
   let first: [Bool; 13] = [true, true, true, false, true, false, true, false, false, false, false, true, false]

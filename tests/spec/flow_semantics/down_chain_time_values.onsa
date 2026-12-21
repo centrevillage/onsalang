@@ -105,11 +105,11 @@ pub flow in_par() -> U32 at sample {
   ys[0] + ys[1] * 100
 }
 
-pub flow in_if(c: Bool at block) -> U32 at sample {
+pub flow in_if(c: Bool at param) -> U32 at sample {
   if~ c { tk~().down~(2) at sample } else { 7 }
 }
 
-pub flow in_match(k: U32 at block) -> U32 at sample {
+pub flow in_match(k: U32 at param) -> U32 at sample {
   match~ k {
     0 => tk~().down~(2) at sample,
     _ => (tk~().down~(2) at sample) + 1000,

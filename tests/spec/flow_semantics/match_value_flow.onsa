@@ -7,7 +7,7 @@
 // The body of each flow below is lowered (the value of a `match` is a point-wise choice); the
 // reference evaluator (crates/onsa_tests/src/flow_ref) and the data of tests/flow_ref/ run the asserts of every `test` here.
 //
-// The first part is the hand-written forms: literal arms, a guard that reads its binding, a tuple with a guard, constants, a block parameter of `Option` with guards, a `match` as an operand and
+// The first part is the hand-written forms: literal arms, a guard that reads its binding, a tuple with a guard, constants, a param parameter of `Option` with guards, a `match` as an operand and
 // in an arm, and a scrutinee that holds state (a counter) with a guard (S-1249, what a delay stores in an arm of a `match` whose guard reads `^h`, is in match_value_caret_guard.onsa). The second part is a table of flows generated
 // from the seed 0x0806 (`g0`, `g1`, ...; the first 30 of the 53 that the generator made and `check` passes: two were E0503, an arm that the arms before it cover): each is a `match` over a finite value (a `Bool`, a unit enum, an `Option`, an enum with payloads, a struct, a tuple of them, or the integer `k` itself)
 // with literal, variant, constant, `_` and `|` patterns and guards on `k`, written as a flow of an input `k`; the expected values are those of a first-match oracle written in Python
@@ -76,7 +76,7 @@ pub flow const_arms(k: U32 at sample) -> F32 at sample {
   }
 }
 
-pub flow block_option(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
+pub flow block_option(x: F32 at sample, o: Option[I32] at param) -> F32 at sample {
   match o {
     Some(v) if v > 3 => x * 3.0,
     Some(v) if v > 0 => x * F32.from(v),
@@ -181,7 +181,7 @@ test "constants of a name are compared with the value of the input" {
   }
 }
 
-test "an Option of the block with guards on its payload: the first arm that holds, for every sample" {
+test "an Option of the param with guards on its payload: the first arm that holds, for every sample" {
   // x = 1.0 2.0. Some(5): above 3, x * 3 = 3.0 6.0. Some(2): above 0, x * 2 = 2.0 4.0. Some(3): not above 3, above 0, x * 3 = 3.0 6.0. Some(0) and Some(-1): -x = -1.0 -2.0. None: 0.0 0.0.
   let xs: [F32; 2] = [1.0, 2.0]
   let a = block_option.render(block_option.Params { o: Some(5) }, xs, 8.0)

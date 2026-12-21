@@ -23,10 +23,10 @@ flow g8(x: F32 at (sample * 8)) -> F32 at sample {
 flow g42(a: F32 at (sample * 4), b: F32 at (sample * 2)) -> F32 at sample {
   a[0] + a[1] * 10.0 + a[2] * 100.0 + a[3] * 1000.0 + b[0] * 10000.0 + b[1] * 100000.0
 }
-flow mk4(p: F32 at block) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
-flow mk2(p: F32 at block) -> F32 at (sample * 2) { [p, p + 1.0] }
-flow mk8(p: F32 at block) -> F32 at (sample * 8) { [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0, p + 6.0, p + 7.0] }
-flow acc(f: F32 at block) -> F32 at sample {
+flow mk4(p: F32 at param) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
+flow mk2(p: F32 at param) -> F32 at (sample * 2) { [p, p + 1.0] }
+flow mk8(p: F32 at param) -> F32 at (sample * 8) { [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0, p + 6.0, p + 7.0] }
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -40,30 +40,30 @@ flow mkt() -> U32 at (sample * 4) {
 }
 
 pub flow gather22(x: F32 at sample) -> F32 at sample { g4~(x).down~(2).down~(2) at sample }
-pub flow gather_inner_only(f: F32 at block) -> F32 at sample {
+pub flow gather_inner_only(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   g2~(h).down~(2).down~(2) at sample
 }
-pub flow gather_two_ports(f: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow gather_two_ports(f: F32 at param, x: F32 at sample) -> F32 at sample {
   let h = acc~(f).down~(2)
   g42~(x, h).down~(2).down~(2) at sample
 }
-pub flow gather_param(p: F32 at block) -> F32 at sample { g4~(p).down~(2).down~(2) at sample }
+pub flow gather_param(p: F32 at param) -> F32 at sample { g4~(p).down~(2).down~(2) at sample }
 pub flow gather8_24(x: F32 at sample) -> F32 at sample { g8~(x).down~(2).down~(4) at sample }
 pub flow gather8_42(x: F32 at sample) -> F32 at sample { g8~(x).down~(4).down~(2) at sample }
 pub flow gather8_222(x: F32 at sample) -> F32 at sample { g8~(x).down~(2).down~(2).down~(2) at sample }
-pub flow deal22(p: F32 at block) -> F32 at sample { mk4~(p).down~(2).down~(2) }
-pub flow deal2_22(p: F32 at block) -> F32 at sample { mk2~(p).down~(2).down~(2) at sample }
-pub flow deal4_24(p: F32 at block) -> F32 at sample { mk4~(p).down~(2).down~(4) at sample }
-pub flow deal8_24(p: F32 at block) -> F32 at sample { mk8~(p).down~(2).down~(4) }
-pub flow deal8_42(p: F32 at block) -> F32 at sample { mk8~(p).down~(4).down~(2) }
-pub flow deal8_222(p: F32 at block) -> F32 at sample { mk8~(p).down~(2).down~(2).down~(2) }
+pub flow deal22(p: F32 at param) -> F32 at sample { mk4~(p).down~(2).down~(2) }
+pub flow deal2_22(p: F32 at param) -> F32 at sample { mk2~(p).down~(2).down~(2) at sample }
+pub flow deal4_24(p: F32 at param) -> F32 at sample { mk4~(p).down~(2).down~(4) at sample }
+pub flow deal8_24(p: F32 at param) -> F32 at sample { mk8~(p).down~(2).down~(4) }
+pub flow deal8_42(p: F32 at param) -> F32 at sample { mk8~(p).down~(4).down~(2) }
+pub flow deal8_222(p: F32 at param) -> F32 at sample { mk8~(p).down~(2).down~(2).down~(2) }
 pub flow reverse22(x: F32 at sample) -> F32 at sample { rev4~(x).down~(2).down~(2) }
 pub flow time_gather22() -> U32 at sample { gtime~(sample_tick()).down~(2).down~(2) at sample }
 pub flow time_deal22() -> U32 at sample { mkt~().down~(2).down~(2) }
 
 flow mid(x: F32 at sample) -> F32 at sample { g4~(x).down~(2).down~(2) at sample }
-pub flow nested(f: F32 at block) -> F32 at sample {
+pub flow nested(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   mid~(h).down~(2) at sample
 }
@@ -71,10 +71,10 @@ pub flow in_par(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 0 ..< 2 { g4~(x * F32.from(i + 1)).down~(2).down~(2) at sample }
   ys[0] + ys[1] * 100.0
 }
-pub flow in_if(c: Bool at block, x: F32 at sample) -> F32 at sample {
+pub flow in_if(c: Bool at param, x: F32 at sample) -> F32 at sample {
   if~ c { g4~(x).down~(2).down~(2) at sample } else { 7.0 }
 }
-pub flow combo(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow combo(x: F32 at sample, p: F32 at param) -> F32 at sample {
   (g4~(x).down~(2).down~(2) at sample) + (mk2~(p).down~(2).down~(2) at sample) * 100000.0
 }
 
@@ -111,7 +111,7 @@ test "two inputs that are gathered by the two boundaries and by the inner one on
   assert out == [0.0, 0.0, 0.0, 0.0, 212100.0, 212100.0, 212100.0, 212100.0, 436543.0, 436543.0, 436543.0, 436543.0, 660987.0, 660987.0, 660987.0, 660987.0]
 }
 
-test "a block input gathered through the two boundaries is the parameter of each frame of the window" {
+test "a param input gathered through the two boundaries is the parameter of each frame of the window" {
   // p = 1 in the frames 0 .. 6 and 2 from the frame 7 (the call is cut there). c = 4 gathers the frames -2 .. 1: 0 0 1 1 = 1100; c = 8: 2 .. 5: 1111; c = 12: 6 .. 9: 1 2 2 2 = 1 + 20 + 200 + 2000; c = 16 would be 2222.
   var out: [F32; 16] = [-1.0; 16]
   var st = gather_param.init(8.0)

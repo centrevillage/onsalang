@@ -8,7 +8,7 @@ process 1 frames=4 in c=[true false true true]
 out=[0x00000000 0x00000000 0x00000000 0x00000000]
 process 1 frames=8 in c=[false true true true true true true true]
 out=[0x462c0800 0x462c0c00 0x464b5000 0x46a43800 0x46a43a00 0x46b3dc00 0x46f26c00 0x47010800]
-@ (2) a when~ of a value of the kind block with an at sample is the when~ with no at: read at the time of the run, not gathered (so not N samples late)
+@ (2) a when~ of a value of the kind param with an at sample is the when~ with no at: read at the time of the run, not gathered (so not N samples late)
 init 0 modifier_block_regress.when_at sr=0x41000000
 init 1 modifier_block_regress.when_plain sr=0x41000000
 process 0 params p=true frames=2
@@ -26,7 +26,7 @@ out=[0x40400000 0x40800000 0x40a00000 0x40c00000]
 init 2 modifier_block_regress.when_at sr=0x41000000
 process 2 params p=true frames=8
 out=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000]
-@ (2) a reset_if~ of a value of the kind block with an at sample is the reset_if~ with no at: it resets before each run of the calls with p true
+@ (2) a reset_if~ of a value of the kind param with an at sample is the reset_if~ with no at: it resets before each run of the calls with p true
 init 0 modifier_block_regress.reset_at sr=0x41000000
 init 1 modifier_block_regress.reset_plain sr=0x41000000
 process 0 params p=true frames=2

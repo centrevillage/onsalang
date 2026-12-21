@@ -127,10 +127,10 @@
 //   { call = "process", params = {}, frames = 3, input = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], status = 0, output = [[26.0, 27.0, 28.0], [4.0, 5.0, 6.0]] },
 // ]
 //
-// # A panic in the `block` stage (`100 / d` with d = 0) aborts the call before any frame: the
-// # whole output is zero. The block input `d` is a field of `params`.
+// # A panic in the `param` stage (`100 / d` with d = 0) aborts the call before any frame: the
+// # whole output is zero. The param input `d` is a field of `params`.
 // [[test.host]]
-// name = "a panic in the block stage zero-fills the call"
+// name = "a panic in the param stage zero-fills the call"
 // target = "host"
 // flow = "export_silence_shapes.scaled"
 // steps = [
@@ -141,10 +141,10 @@
 //   { call = "process", params = { d = 5 }, frames = 3, input = [1.0, 2.0, 3.0], status = 0, output = [20.0, 40.0, 60.0] },
 // ]
 //
-// # The instance that the block stage poisoned is silent for the calls that follow, also for
+// # The instance that the param stage poisoned is silent for the calls that follow, also for
 // # parameters that would not panic.
 // [[test.host]]
-// name = "an instance poisoned by the block stage outputs silence"
+// name = "an instance poisoned by the param stage outputs silence"
 // target = "host"
 // flow = "export_silence_shapes.scaled"
 // steps = [
@@ -203,12 +203,12 @@ pub flow guard2_cfg(x: [F32; 2] at sample, n: I32 at init) -> [F32; 2] at sample
   [x[0] + F32.from(k), x[1]]
 }
 
-/// `100 / d` is computed once per call: d = 0 panics in the block stage.
+/// `100 / d` is computed once per call: d = 0 panics in the param stage.
 @export
 pub flow scaled(
   x: F32 at sample,
   @param(min: 0, max: 1000, default: 5)
-  d: I32 at block,
+  d: I32 at param,
 ) -> F32 at sample {
   let g = 100 / d
   x * F32.from(g)

@@ -17,10 +17,10 @@ flow gen_ev(x: U32 at sample) -> U32 at event {
   if x % 3 != 0 { Some(x) } else { None }
 }
 
-// ---- A guard of a `match~` that holds a `^name` of the stage of the binding, joined with `||` or `&&` (the guard is decided at the end of the `block` stage; the arm that is not taken saves with the binding `T.default()`).
+// ---- A guard of a `match~` that holds a `^name` of the stage of the binding, joined with `||` or `&&` (the guard is decided at the end of the `param` stage; the arm that is not taken saves with the binding `T.default()`).
 // `bl` = 12: `(v < 5) || (^hb < 2)` is false (12 < 5, 12 < 2), so the `_` arm is taken: its delay gives the `7 + x` of the frame before, [0, 8, 9, 10]; with `+ x` [1, 10, 12, 14]; the outer delay [0, 1, 10, 12].
 // `bl` = 1: `(1 < 5)` holds, the arm 0 is taken: its delay gives [0, 101, 102, 103], `+ x` [1, 103, 105, 107], the outer delay [0, 1, 103, 105].
-pub flow g_or(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow g_or(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ bl { v if (v < 5) || (^hb < 2) => prev~(100 + x), _ => prev~(7 + x) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
@@ -43,7 +43,7 @@ test "g_or: v < 5 holds, the arm 0 is taken" {
 }
 
 // `(v > 5) && (^hb < 5)` is never true for `bl` = `hb` (v > 5 and v < 5), so the `_` arm is taken for every `bl`: for 12 and for 3 the outputs are [0, 1, 10, 12].
-pub flow g_and(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow g_and(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ bl { v if (v > 5) && (^hb < 5) => prev~(100 + x), _ => prev~(7 + x) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
@@ -60,7 +60,7 @@ test "g_and: the guard is false for bl = 12 and for bl = 3" {
 }
 
 // The object is the `^name` itself (`^hb` = 12): the same as `g_or` for 12 and for 1 (`v < 5` holds for 1).
-pub flow g_or_obj(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow g_or_obj(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ ^hb { v if (v < 5) || (^hb < 2) => prev~(100 + x), _ => prev~(7 + x) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
@@ -78,7 +78,7 @@ test "g_or_obj: bl = 12 and bl = 1" {
 }
 
 // `bl` = 30: `v > 20` holds, the arm 0 is taken: its delay gives the `100 + x` of the frame before, [0, 101, 102, 103]; `+ x` [1, 103, 105, 107]; the delay [0, 1, 103, 105].
-pub flow h2(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow h2(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ bl { v if (v > 20) || (^hb < 2) => prev~(100 + x), _ => prev~(7 + x) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
@@ -188,19 +188,19 @@ test "c6: an if~ on an event in a delay" {
   }
 }
 
-// ---- A guard `^hb < 5` of a `match~` / `match` that is decided at the end of the `block` stage of each call, with the calls following each other (the state of the call before is not the condition of this one). Two frames in a call, x = 1, 2,
+// ---- A guard `^hb < 5` of a `match~` / `match` that is decided at the end of the `param` stage of each call, with the calls following each other (the state of the call before is not the condition of this one). Two frames in a call, x = 1, 2,
 // 1, 2, ...; `bl` = 3, 9, 3, 3 in the four calls, so `^hb < 5` holds in the calls 1, 3 and 4 and not in the call 2.
 // `h1m` (a plain `match`): the taken arm is `(100 / (v + 1)) + x` with v = 3, that is 25 + x, or `7 + x`: per frame 26, 27, | 8, 9, | 26, 27, | 26, 27; with `+ x` 27, 29, | 9, 11, | 27, 29, | 27, 29; the delay gives
 // 0, 27, | 29, 9, | 11, 27, | 29, 27.
 // `h1` (a `match~`, both arms' delays run every frame; the arm 0 saves `100 / (v + 1) + x` with v = 3 where it is taken and v = 0 where it is not, so 25 + x or 100 + x; the arm 1 saves `7 + x`): the arm 0 saves 26, 27, 101, 102, 26, 27, 26, 27,
 // the arm 1 saves 8, 9, 8, 9, 8, 9, 8, 9; the value is the saved of the frame before in the arm that is taken (0 first): 0, 26, | 9, 8, | 102, 26, | 27, 26; with `+ x` 1, 28, | 10, 10, | 103, 28, | 28, 28; the delay 0, 1, | 28, 10, | 10, 103, | 28, 28.
-pub flow h1(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow h1(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ bl { v if ^hb < 5 => prev~((100 / (v + 1)) + x), _ => prev~(7 + x) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }
 
-pub flow h1m(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow h1m(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match bl { v if ^hb < 5 => (100 / (v + 1)) + x, _ => 7 + x }) + x)
   let hb: U32 = bl
   q + (hb - hb)
@@ -244,7 +244,7 @@ test "h1m: four calls with a guard that reads ^hb" {
 
 // A `par~` of two replicas (§11.5: each has the index and its own parts): the guard `(v < 13) && (^hb > 2)` with v = bl + i and `bl` = 12 holds for i = 0 (12 < 13, 12 > 2) and not for i = 1 (13 < 13). The replica 0 gives 100 + x, the replica 1
 // 7 + x; their delays [0, 101, 102, 103] and [0, 8, 9, 10]; `q[0] * 1000 + q[1]` = [0, 101008, 102009, 103010].
-pub flow h3(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow h3(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = par~ i in 0 ..< 2 { prev~(match (bl + i) { v if (v < 13) && (^hb > 2) => 100 + x, _ => 7 + x }) }
   let hb: U32 = bl
   q[0] * 1000 + q[1] + (hb - hb)
@@ -258,10 +258,10 @@ test "h3: the replica 0 takes the arm, the replica 1 does not" {
   }
 }
 
-// ---- The condition of an `if~` that reads a `^name` of `block` or `init` (the branches are all evaluated, each in its own delay, and the value is the one of the branch the condition takes).
+// ---- The condition of an `if~` that reads a `^name` of `param` or `init` (the branches are all evaluated, each in its own delay, and the value is the one of the branch the condition takes).
 // `k1`: `^hb` = 12 > 8, the `then` branch: its delay gives the `x` of the frame before, [0, 1, 2, 3, 4, 5]; `+ x` [1, 3, 5, 7, 9, 11]; the outer delay [0, 1, 3, 5, 7, 9].
 // `k2`: `^hi` = 3 > 8 is false, the `else` branch: the `x + 1` of the frame before, [0, 2, 3, 4, 5, 6]; `+ x` [1, 4, 6, 8, 10, 12]; the delay [0, 1, 4, 6, 8, 10]. A call of 0 frames gives no output.
-pub flow k1(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+pub flow k1(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample {
   let q = prev~((if~ ^hb > 8 { prev~(x) } else { prev~(x + 1) }) + x)
   let hi: U32 = j
   let hb: U32 = bl
@@ -269,7 +269,7 @@ pub flow k1(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample
   q + (hi - hi) + (hb - hb) + (hs - hs)
 }
 
-pub flow k2(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+pub flow k2(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample {
   let q = prev~((if~ ^hi > 8 { prev~(x) } else { prev~(x + 1) }) + x)
   let hi: U32 = j
   let hb: U32 = bl

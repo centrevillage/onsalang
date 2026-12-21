@@ -1,5 +1,5 @@
 // A bench of `compare.py run-c`: four biquad low-pass sections in cascade, the coefficients made with the
-// functions of std.math at the block clock. The sections run in a `for` over the arrays of the state: an
+// functions of std.math at the param clock. The sections run in a `for` over the arrays of the state: an
 // aggregate assigned whole, a field then an index as the place assigned, struct literals. No panic: every
 // index is the variable of a `for` over the length.
 use std.math.{cos, sin, sum}
@@ -46,9 +46,9 @@ rt fn step(cs: [Coef; N], s: Bank, x: F32) -> Bank {
 pub flow filters(
   x: F32 at sample,
   @param(min: 20.0, max: 8000.0, default: 1200.0, unit: "Hz")
-  fc: F32 at block,
+  fc: F32 at param,
   @param(min: 0.5, max: 4.0, default: 0.9)
-  q: F32 at block,
+  q: F32 at param,
 ) -> F32 at sample {
   let cs = coefs(fc, q, sample_rate())
   let b = step(cs, prev~(^b, Bank { s1: [0.0; N], s2: [0.0; N], y: 0.0 }), x)

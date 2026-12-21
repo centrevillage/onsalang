@@ -226,7 +226,7 @@ pub struct Arg {
     pub values: Vec<Value>,
 }
 
-/// The type of each `init` input, `block` input, `sample` input and output of a flow.
+/// The type of each `init` input, `param` input, `sample` input and output of a flow.
 struct FlowTypes {
     bulk_size: u32,
     config: Vec<(String, Scalar)>,
@@ -260,7 +260,7 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
         fields.iter().map(|&(ref n, t)| Ok((n.clone(), scalar_of(m, t, &format!("the {what} `{n}`"))?))).collect()
     };
     let config = named(meta.fns.config.map(|id| struct_fields(m, id)).unwrap_or_default(), "`init` input")?;
-    let params = named(meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default(), "`block` input")?;
+    let params = named(meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default(), "`param` input")?;
     let inputs = meta
         .sig_inputs
         .iter()

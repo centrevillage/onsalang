@@ -6,7 +6,7 @@
 // Golden source for the flow lowering (T3-5): spec §17.3 alone.
 use std.math.{exp, cos}
 
-pub flow resonator(x: F32 at sample, fc: F32 at block, bw: F32 at block) -> F32 at sample {
+pub flow resonator(x: F32 at sample, fc: F32 at param, bw: F32 at param) -> F32 at sample {
   let r = exp(-(F32.PI * bw) / sample_rate())
   let w = (2.0 * F32.PI * fc) / sample_rate()
   let b1 = 2.0 * r * cos(w)

@@ -7,7 +7,7 @@
 @export
 pub flow clash(new: F32 at init, new_: F32 at init, x: F32 at sample) -> F32 at sample { x * new + new_ } //~ E0320 @16
 @export
-pub flow clash_kinds(@param(min: 0.0, max: 1.0, default: 0.5) class: F32 at block, class_: F32 at sample) -> F32 at sample { class_ * class } //~ E0320 @63
+pub flow clash_kinds(@param(min: 0.0, max: 1.0, default: 0.5) class: F32 at param, class_: F32 at sample) -> F32 at sample { class_ * class } //~ E0320 @63
 
 pub struct Taken {
   class: F32,

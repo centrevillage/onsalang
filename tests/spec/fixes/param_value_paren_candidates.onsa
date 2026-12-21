@@ -11,7 +11,7 @@
 pub flow prefix_pair(
   x: F32 at sample,
   @param(min: -60.0, max: -(3), default: -10.0)        //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -19,7 +19,7 @@ pub flow prefix_pair(
 pub flow pair(
   x: F32 at sample,
   @param(min: 0.0, max: (4), default: 1.0)             //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -27,7 +27,7 @@ pub flow pair(
 pub flow two_pairs(
   x: F32 at sample,
   @param(min: 0.0, max: ((4)), default: 1.0)           //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -35,7 +35,7 @@ pub flow two_pairs(
 pub flow pair_around_the_prefix(
   x: F32 at sample,
   @param(min: (-60), max: 6.0, default: 1.0)           //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -43,7 +43,7 @@ pub flow pair_around_the_prefix(
 pub flow prefix_pair_in_the_default(
   x: F32 at sample,
   @param(min: -60.0, max: 6.0, default: -(1))          //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -51,7 +51,7 @@ pub flow prefix_pair_in_the_default(
 pub flow integer_input_pair(
   x: F32 at sample,
   @param(min: 0, max: (200.0), default: 8)             //~ E0401
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -59,7 +59,7 @@ pub flow integer_input_pair(
 pub flow integer_input_prefix_pair(
   x: F32 at sample,
   @param(min: -(5.0), max: 5, default: 0)              //~ E0401
-  n: I16 at block,
+  n: I16 at param,
 ) -> F32 at sample {
   x
 }

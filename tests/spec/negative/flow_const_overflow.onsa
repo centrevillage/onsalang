@@ -87,7 +87,7 @@ pub flow par_tilde_subtraction(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- the N of a modifier
 
-pub flow down_subtraction(p: F32 at block) -> F32 at sample {
+pub flow down_subtraction(p: F32 at param) -> F32 at sample {
   lp~(p).down~(ONE - 2) at sample //~ E0419
 }
 
@@ -95,18 +95,18 @@ pub flow up_addition_overflows(x: F32 at sample) -> F32 at sample {
   thru~(x).up~(BIG + 1).down~(2) //~ E0419
 }
 
-pub flow down_after_a_modifier(p: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow down_after_a_modifier(p: F32 at param, c: Bool at param) -> F32 at sample {
   lp~(p).when~(c).down~(TWO / ZERO) at sample //~ E0419
 }
 
 // ---------------------------------------------------------------- the N of a derived clock
 
-pub flow clock_subtraction(p: F32 at block) -> F32 at sample {
+pub flow clock_subtraction(p: F32 at param) -> F32 at sample {
   let a = p at (sample / (ONE - 2)) //~ E0419
   a at sample
 }
 
-pub flow clock_division_by_zero(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow clock_division_by_zero(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = p at (sample / (TWO / ZERO)) //~ E0419
   x + (a at sample)
 }
@@ -118,7 +118,7 @@ flow slow_input_subtraction(x: F32 at (sample / (ONE - 2))) -> F32 at sample { /
 
 // ---------------------------------------------------------------- the values that fit: no error
 
-pub flow fine(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow fine(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = delay~(x, TWO * TWO - TWO)
   let b = delay~(x, BIG - BIG + 2, 0.5)
   let ys = par i in ONE - 1 ..< TWO {

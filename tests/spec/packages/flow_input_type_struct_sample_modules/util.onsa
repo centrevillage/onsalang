@@ -8,6 +8,6 @@ pub struct Pair {
 
 pub type Stereo = Pair
 
-pub flow voice(c: U32 at init, k: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow voice(c: U32 at init, k: F32 at param, x: F32 at sample) -> F32 at sample {
   x * k
 }

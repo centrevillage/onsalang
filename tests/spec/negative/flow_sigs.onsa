@@ -25,8 +25,8 @@ pub flow shared(x: Str at sample) -> F32 at sample {   //~ E0810
 }
 
 // The output clock is `sample` only in this version; any other clock is E0810, for an output at
-// `block` or at `init` alike (§11.3, §11.6, S-119). It was E0200 when the rate was a type.
-pub flow block_out(x: F32 at block) -> F32 at block {   //~ E0810
+// `param` or at `init` alike (§11.3, §11.6, S-119). It was E0200 when the rate was a type.
+pub flow block_out(x: F32 at param) -> F32 at param {   //~ E0810
   x
 }
 
@@ -47,14 +47,14 @@ pub flow param_on_sig(
 
 pub flow bad_key(
   @param(min: 0.0, max: 1.0, default: 0.5, color: "red") //~ E0809
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   g
 }
 
 pub flow bad_scale(
   @param(min: 0.0, max: 1.0, default: 0.5, scale: "exp") //~ E0809
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   g
 }

@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.6", "§11.5", "§5.3"]
 
-// §11.6, S-112: the generated functions of the flows with no input of `init` or `block`, used in the places that
+// §11.6, S-112: the generated functions of the flows with no input of `init` or `param`, used in the places that
 // a program has for them: a function and an `rt fn`, a branch, a closure of `array.from_fn` that makes a state for
 // each of two voices, a flow that has instances of such a flow (`plain~`), `par~` with a generic function (`sum`),
 // and a flow that is called by its path through a module (`flow_gen_args_run_modules`).
@@ -15,7 +15,7 @@ pub flow plain(x: F32 at sample) -> F32 at sample {
   x * 2.0
 }
 
-pub flow gain(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow gain(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
 
@@ -73,7 +73,7 @@ test "a closure makes the state of each voice with init that takes the sample ra
   assert b[1] == 4.0
 }
 
-test "a flow with two instances of a flow with no inputs of init and block" {
+test "a flow with two instances of a flow with no inputs of init and param" {
   let xs: [F32; 2] = [1.0, 2.0]
   let o = twice.render(xs, 8.0)
   assert o.out[0] == 4.0

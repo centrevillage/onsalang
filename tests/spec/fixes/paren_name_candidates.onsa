@@ -9,8 +9,8 @@
 //   of names is taken out with it (`(Wrap)[U8].new(5)` has the candidate `Wrap::[U8].new(5)`; `(Wrap)::[U8]` is an error of the syntax stage, §18.1). A pair that holds only what the candidate writes stays
 //   (`(Wrap[U8]).new(5)`, `(P).get(p)`). The text of each candidate is checked in crates/onsa_tests/tests/cases/paren_candidates.rs; here the contract of §18.1 holds for each one (the candidate leaves
 //   no error of the stage of the error or before it in its unit) and the count is the one of the same form without the parentheses.
-// - §18.1: "この比べでは、範囲の始まりと終わりにある、構文が式として読んだ括弧の字は数えず、括弧の中の式の端で比べる". `mk(x).k at block` is the E0810 of `mk(x)` (it starts where the E0815 of the `at` starts and ends
-//   before it, flow_clock/flow_fn_value_clock_order.onsa), so `(mk(x).k) at block` is the E0810 too, and so is `(mk(x).k + x) at block` (the sum starts at `mk(x)`; the parentheses of a sum under `at` are not
+// - §18.1: "この比べでは、範囲の始まりと終わりにある、構文が式として読んだ括弧の字は数えず、括弧の中の式の端で比べる". `mk(x).k at param` is the E0810 of `mk(x)` (it starts where the E0815 of the `at` starts and ends
+//   before it, flow_clock/flow_fn_value_clock_order.onsa), so `(mk(x).k) at param` is the E0810 too, and so is `(mk(x).k + x) at param` (the sum starts at `mk(x)`; the parentheses of a sum under `at` are not
 //   redundant, and they are not counted either); the sum with `x` first is the E0815 of the `at`, which starts at `x`. The order of the output and the ranges are not changed by it. One error per function (§18.1).
 
 pub struct P {
@@ -96,17 +96,17 @@ pub rt fn mk(g: F32) -> Pt {
 }
 
 pub flow field_of_a_call_in_a_pair_under_at(x: F32 at sample) -> F32 at sample {
-  (mk(x).k) at block                                //~ E0810
+  (mk(x).k) at param                                //~ E0810
 }
 
 pub flow field_of_a_call_in_two_pairs_under_at(x: F32 at sample) -> F32 at sample {
-  ((mk(x).k)) at block                              //~ E0810
+  ((mk(x).k)) at param                              //~ E0810
 }
 
 pub flow sum_that_starts_at_the_call_in_a_pair_under_at(x: F32 at sample) -> F32 at sample {
-  (mk(x).k + x) at block                            //~ E0810
+  (mk(x).k + x) at param                            //~ E0810
 }
 
 pub flow product_that_starts_at_the_call_in_a_pair_under_at(x: F32 at sample) -> F32 at sample {
-  (mk(x).k * 2.0) at block                          //~ E0810
+  (mk(x).k * 2.0) at param                          //~ E0810
 }

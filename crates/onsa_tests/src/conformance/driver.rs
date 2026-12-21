@@ -30,7 +30,7 @@ pub(super) fn c_panic(stderr: &str) -> Result<Panic, String> {
     Ok(Panic { at, message: msg.to_string() })
 }
 
-/// The C program: reads the `init` values, the `block` values and the inputs
+/// The C program: reads the `init` values, the `param` values and the inputs
 /// from stdin, runs the blocks, writes the outputs to stdout. The names come
 /// from the C backend (`FlowApi`); the form of the calls from
 /// [`crate::capi`]; the start of the program is [`c::driver_preamble`].

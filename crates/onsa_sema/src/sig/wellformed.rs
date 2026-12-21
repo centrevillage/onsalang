@@ -348,7 +348,7 @@ impl<'p> Sema<'p> {
             }
             (ItemKind::Const(c), DefKind::Const(cd)) => vec![(c.ty, cd.ty, Pos::Other, Slot::Const)],
             // S-772: the types of the inputs and the output of a flow
-            // are of its signature, none an argument (`Span[F32] at block` is an E0710).
+            // are of its signature, none an argument (`Span[F32] at param` is an E0710).
             (ItemKind::Flow(f), DefKind::Flow(fd)) => {
                 let params = f.params.iter().filter(|p| !matches!(p.name, ParamName::SelfParam(_)));
                 let inputs = params.filter_map(|p| p.ty).zip(&fd.inputs).enumerate();

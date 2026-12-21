@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.7", "§11.3", "§6.5"]
 
-// W7-13 U4a/t, S-87, R-99 (spec §11.7): the forms of `@param` that are right. The input is a `block` input whose value type is
+// W7-13 U4a/t, S-87, R-99 (spec §11.7): the forms of `@param` that are right. The input is a `param` input whose value type is
 // one of the scalars (`F32` `F64` `I8` `I16` `I32` `U8` `U16` `U32`; the `Bool` input is param_attr_ok_bool.onsa, its `default` is
 // `true`, which the values of the work after this one take), the keys are from the list of eight and each is written once, and
 // there is a `default`. The `@param` is a declaration and does not change what the flow does (§11.7): the flows are run with the
@@ -15,7 +15,7 @@
 pub flow of_f32(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -23,7 +23,7 @@ pub flow of_f32(
 pub flow of_f64(
   x: F64 at sample,
   @param(min: 0.0, max: 4.0, default: 2.0)
-  p: F64 at block,
+  p: F64 at param,
 ) -> F64 at sample {
   x * p
 }
@@ -31,7 +31,7 @@ pub flow of_f64(
 pub flow of_i8(
   x: F32 at sample,
   @param(min: -10, max: 10, default: 0)
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   if n > 2 { x } else { 0.0 }
 }
@@ -39,7 +39,7 @@ pub flow of_i8(
 pub flow of_i16(
   x: F32 at sample,
   @param(min: -1000, max: 1000, default: 0)
-  n: I16 at block,
+  n: I16 at param,
 ) -> F32 at sample {
   if n > 2 { x } else { 0.0 }
 }
@@ -47,7 +47,7 @@ pub flow of_i16(
 pub flow of_i32(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, step: 1)
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   if n > 2 { x } else { 0.0 }
 }
@@ -55,7 +55,7 @@ pub flow of_i32(
 pub flow of_u8(
   x: F32 at sample,
   @param(min: 0, max: 255, default: 8)
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   if n > 2 { x } else { 0.0 }
 }
@@ -63,7 +63,7 @@ pub flow of_u8(
 pub flow of_u16(
   x: F32 at sample,
   @param(min: 0, max: 4096, default: 64)
-  n: U16 at block,
+  n: U16 at param,
 ) -> F32 at sample {
   if n > 2 { x } else { 0.0 }
 }
@@ -71,7 +71,7 @@ pub flow of_u16(
 pub flow of_u32(
   x: F32 at sample,
   @param(min: 0, max: 100000, default: 480)
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   if n > 2 { x } else { 0.0 }
 }
@@ -81,7 +81,7 @@ pub flow of_u32(
 pub flow all_the_keys(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, step: 0.25, unit: "dB", scale: "linear", label: "Level", id: "level")
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -98,7 +98,7 @@ pub flow all_the_keys_in_another_order(
     max: 20000.0,
     min: 20.0,
   )
-  f: F32 at block,
+  f: F32 at param,
 ) -> F32 at sample {
   x * f
 }
@@ -106,7 +106,7 @@ pub flow all_the_keys_in_another_order(
 pub flow only_the_default(
   x: F32 at sample,
   @param(default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -114,7 +114,7 @@ pub flow only_the_default(
 pub flow log_scale(
   x: F32 at sample,
   @param(min: 20.0, max: 20000.0, default: 440.0, scale: "log")
-  f: F32 at block,
+  f: F32 at param,
 ) -> F32 at sample {
   x * f
 }
@@ -122,7 +122,7 @@ pub flow log_scale(
 pub flow negative_range(
   x: F32 at sample,
   @param(min: -60.0, max: 12.0, default: 0.0, unit: "dB")
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x + level
 }
@@ -136,9 +136,9 @@ type Count = U8
 pub flow of_an_alias(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: Gain at block,
+  p: Gain at param,
   @param(min: 0, max: 8, default: 4)
-  n: Count at block,
+  n: Count at param,
 ) -> F32 at sample {
   if n > 2 { x * p } else { 0.0 }
 }
@@ -149,10 +149,10 @@ pub flow with_the_other_clocks(
   x: F32 at sample,
   k: U32 at init,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  a: F32 at block,
-  b: F32 at block,
+  a: F32 at param,
+  b: F32 at param,
   @param(min: 0, max: 4, default: 1)
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   if n > 0 { x * a * b } else { x }
 }
@@ -162,7 +162,7 @@ pub flow with_the_other_clocks(
 pub flow in_a_branch(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   if p > 0.5 { x } else { 0.0 - x }
 }
@@ -170,7 +170,7 @@ pub flow in_a_branch(
 pub flow inner(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -178,7 +178,7 @@ pub flow inner(
 pub flow outer(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  q: F32 at block,
+  q: F32 at param,
 ) -> F32 at sample {
   inner~(x, q) + inner~(x, 0.25)
 }
@@ -187,9 +187,9 @@ pub flow outer(
 pub flow exported(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, unit: "ratio")
-  mix: F32 at block,
+  mix: F32 at param,
   @param(min: 0, max: 8, default: 2)
-  taps: U8 at block,
+  taps: U8 at param,
 ) -> F32 at sample {
   if taps > 1 { x * mix } else { x }
 }

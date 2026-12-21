@@ -8,4 +8,4 @@
 // whichever is written first.
 
 pub struct SF { q: fl.Params }
-pub flow fl(x: F32 at sample, p: Buf[SF] at block) -> F32 at sample { x }   //~ E0416
+pub flow fl(x: F32 at sample, p: Buf[SF] at param) -> F32 at sample { x }   //~ E0416

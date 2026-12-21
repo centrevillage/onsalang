@@ -19,7 +19,7 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
   x * 0.5 + prev~(x) * 0.5
 }
 
-pub flow sub(x: F32 at sample, c: F32 at block) -> F32 at sample {
+pub flow sub(x: F32 at sample, c: F32 at param) -> F32 at sample {
   x * c
 }
 
@@ -40,7 +40,7 @@ pub flow as_an_argument_of_a_function(x: F32 at sample) -> F32 at sample {
   g(lp(x))                                          //~ E0811 @5
 }
 
-pub flow with_two_inputs(x: F32 at sample, c: F32 at block) -> F32 at sample {
+pub flow with_two_inputs(x: F32 at sample, c: F32 at param) -> F32 at sample {
   let a = sub(x, c)                                 //~ E0811 @11
   a
 }
@@ -66,7 +66,7 @@ pub flow in_the_condition_of_an_if(x: F32 at sample) -> F32 at sample {
 
 // ---- Not errors ----
 
-pub flow fine(x: F32 at sample, c: F32 at block) -> F32 at sample {
+pub flow fine(x: F32 at sample, c: F32 at param) -> F32 at sample {
   let a = lp~(x)
   let b = sub~(a, c)
   g(lp~(b)) + prev~(x, 0.0)

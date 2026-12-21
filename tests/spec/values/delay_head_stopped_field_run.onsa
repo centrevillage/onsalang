@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§3.5", "§9.2"]
 
 // W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument of a delay held by `.when~(c)` that is a field, or an element of an array field, of an element of a local array whose index is out of range
-// (`ss[9].f`, `ss[9].a[1]`, a named constant `ss[K9].f`, the array field `ss[9].a`). §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）"; §3.5: the evaluation of
+// (`ss[9].f`, `ss[9].a[1]`, a named constant `ss[K9].f`, the array field `ss[9].a`). §11.10: "頭の引数と `param` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）"; §3.5: the evaluation of
 // `ss[9]` includes the check of its index, whatever is taken from it, so a stopped tick panics. The controls with the index in range (`ss[1].f`, `ss[1].a[1]`) give the values: a stopped tick stores nothing
 // and repeats the last output. `ss` is `[S { a: [x, x + 10.0, x + 20.0], f: x + 5.0 }; 3]`; x = 1 .. 6, c = 1 1 0 0 1 1: the runs are the ticks 0, 1, 4, 5, and a run outputs the `e` that the previous run stored.
 // A panic of `process` is reported at the call of `process` in the body of the test, so each mark is on the call.

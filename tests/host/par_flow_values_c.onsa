@@ -18,7 +18,7 @@
 // spec = ["§11.5", "§7", "§11.3", "§12.7", "§13.4"]
 //
 // # W8-07 U3/t (spec §11.5: `par~ i in a ..< b { e }` and `par i in a ..< b { e }` have `N = b - a` replicas of `e`, the index `i` of the replica c is `a + c` (`U32`, a value of the clock `init`), the value is the array `[T; N]`, the replicas of a `par~` have a state each,
-// # the replicas of a `par~` are independent instances; §7: `par` is the array of the values of `e` for each `i`; §11.3: the stages of the clocks (an expression of the clock `init` is evaluated once, of `block` at each call, of `sample` at each sample); §11.6: the output `[F32; N]` is a buffer per channel, `render` and `process`
+// # the replicas of a `par~` are independent instances; §7: `par` is the array of the values of `e` for each `i`; §11.3: the stages of the clocks (an expression of the clock `init` is evaluated once, of `param` at each call, of `sample` at each sample); §11.6: the output `[F32; N]` is a buffer per channel, `render` and `process`
 // # give the same values (splitting a call at k frames gives the output of the whole call, with the same state); §12.7: the value of a `par` is built in the place it is put, whatever it is, and the values do not change; §13.4: the C gives the values of the interpreter).
 // # The values are worked out by hand from the definitions of the flows below, never from an output. `acc` is the running sum y[n] = x[n] + y[n - 1] (y[-1] = 0) and `ramp(step)` is p[n] = p[n - 1] + step = (n + 1) step. Each `test` block renders the whole input at once, and each host sequence of a flow
 // # calls `process` for a part of it and then for the rest (the state goes on), and `reset` (the state is as it is at `init`).
@@ -92,9 +92,9 @@
 //   { call = "process", params = {}, frames = 2, input = [1.0, 3.0], status = 0, output = [[0.5, 1.5], [1.0, 3.0], [1.5, 4.5], [2.0, 6.0]] },
 // ]
 //
-// # `par i in 0 ..< 3 { g * F32.from(i) }` with `g: F32 at block`: g = 2.0 gives the channels 0, 2, 4 (each frame); the next call has g = -1.0: -1.0 * 0.0 is -0.0 (IEEE 754, §3.4: the sign of a product is the xor of the signs, and the host compares the bits), then -1, -2.
+// # `par i in 0 ..< 3 { g * F32.from(i) }` with `g: F32 at param`: g = 2.0 gives the channels 0, 2, 4 (each frame); the next call has g = -1.0: -1.0 * 0.0 is -0.0 (IEEE 754, §3.4: the sign of a product is the xor of the signs, and the host compares the bits), then -1, -2.
 // [[test.host]]
-// name = "c: a par of the stage block is made at each call"
+// name = "c: a par of the stage param is made at each call"
 // target = "host"
 // flow = "par_flow_values_c.spread"
 // steps = [
@@ -111,7 +111,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
   y
 }
 
-flow ramp(step: F32 at block) -> F32 at sample {
+flow ramp(step: F32 at param) -> F32 at sample {
   let p = prev~(^p) + step
   p
 }
@@ -167,7 +167,7 @@ pub flow tab(x: F32 at sample, scale: F32 at init) -> [F32; 4] at sample {
 @export
 pub flow spread(
   @param(min: -4.0, max: 4.0, default: 1.0)
-  g: F32 at block,
+  g: F32 at param,
 ) -> [F32; 3] at sample {
   par i in 0 ..< 3 {
     g * F32.from(i)
@@ -242,7 +242,7 @@ test "tab: a par of the stage init, scale 2.0 and then 0.5" {
   }
 }
 
-test "spread: a par of the stage block" {
+test "spread: a par of the stage param" {
   let want = [[0.0, 0.0], [2.0, 2.0], [4.0, 4.0]]
   let o = spread.render(spread.Params { g: 2.0 }, 2, 8.0)
   for c in 0 ..< 3 {

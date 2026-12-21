@@ -389,7 +389,7 @@ pub struct PlanBound {
     /// The ratio of its modifier (`chain[at].ratio`).
     pub ratio: Ratio,
     /// The exponent of each input of the part it wraps, in the frame that
-    /// part is called in (`sample * 2^k`); none of a parameter kind.
+    /// part is called in (`sample * 2^k`); none of a tickless clock.
     pub ins: Vec<Option<Ratio>>,
     /// The exponent of the output of that part.
     pub out: Option<Ratio>,
@@ -414,7 +414,7 @@ pub struct PlanBound {
 /// modifier in the `chain`, the exponent `w` of W in the frame it is in
 /// (that of the output of the part it wraps when slower than the `sample`
 /// of the frame, else 0) and that of the output of that part (none of a
-/// parameter kind).
+/// tickless clock).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanGuard {
     pub at: u32,
@@ -493,7 +493,7 @@ pub struct PlanModifier {
     pub reset: Option<ClockStage>,
     /// Of `.when~` and `.reset_if~`, the exponent in its frame of the clock
     /// of its condition, a port of the part at its place (§11.10: read as an
-    /// input of the head is); of the same writer; none of a parameter kind.
+    /// input of the head is); of the same writer; none of a tickless clock.
     pub port: Option<Ratio>,
 }
 

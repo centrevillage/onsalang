@@ -8,16 +8,16 @@ use super::sema_view::View;
 use super::state_tests::{f32s, same};
 use super::value::Value;
 
-pub(super) const HEADS: &str = "flow acc(f: F32 at block) -> F32 at sample {
+pub(super) const HEADS: &str = "flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
 }
-flow slot4(f: F32 at block) -> F32 at sample {
+flow slot4(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(4)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -33,7 +33,7 @@ flow sl(p: F32 at (sample / 2)) -> F32 at sample {
 }
 ";
 
-/// The outputs of the flow `name` of `HEADS` and `src` for one call of `process` of the `sample` columns `cols` (by the input name, 0 and 1) and the `block` input `p`.
+/// The outputs of the flow `name` of `HEADS` and `src` for one call of `process` of the `sample` columns `cols` (by the input name, 0 and 1) and the `param` input `p`.
 pub(super) fn outs(src: &str, name: &'static str, p: Option<bool>, cols: &[(&'static str, &[u8])]) -> Vec<f32> {
     let src = format!("{HEADS}{src}");
     let cols: Vec<(&'static str, Vec<Value>)> =
@@ -79,7 +79,7 @@ fn a_reset_at_sample_over_two_comes_before_the_stage_that_a_when_inside_moves_to
     // `slot4` writes s at `sample / 4` of the grid of the part, which the `when~` runs in its W (`sample`), a stage after R; p is read at the frames 0 2 4 6 (`sample / 2`). c = 1 1 0 1 1 0 1 1: the runs at the frames 0 1 3 4 6 7,
     // the grid of the part at the runs 0 and 4 (the frames 0 and 6), where the reset comes first (S-1228) and s = 1 is written from the start; n starts again at each even frame: 101 102, the stopped frame 2 is reset to 0,
     // 1 (the frame 3, n from the reset at 2), 1, held 1 at 5, 101 102.
-    let src = "flow top(c: Bool at sample, p: Bool at block) -> F32 at sample { slot4~(1.0).when~(c).reset_if~(p at (sample / 2)) }";
+    let src = "flow top(c: Bool at sample, p: Bool at param) -> F32 at sample { slot4~(1.0).when~(c).reset_if~(p at (sample / 2)) }";
     same(
         &outs(src, "top", Some(true), &[("c", &[1, 1, 0, 1, 1, 0, 1, 1])]),
         &[101.0, 102.0, 0.0, 1.0, 1.0, 1.0, 101.0, 102.0],

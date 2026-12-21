@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§11.9", "§11.6", "§11.3", "§13.4"]
 
 // `.reset_if~(r)` where W is not the clock of the call: a part that is slower than the call (a conversion flow, `.down~`), a part that deals or gathers (inside and outside the boundary of a conversion flow), and `.up~(N)` (W7-10 U2b/t; S-559,
-// S-1186, S-1209, S-1218, S-1222). Worked out by hand from §11.9 and §11.10. The grid positions are the frames 0, 4, 8 ... (m = 0, 1, 2 ...); a condition of the kind `block` is read at the ticks of W (so a call of `process` that is
+// S-1186, S-1209, S-1218, S-1222). Worked out by hand from §11.9 and §11.10. The grid positions are the frames 0, 4, 8 ... (m = 0, 1, 2 ...); a condition of the kind `param` is read at the ticks of W (so a call of `process` that is
 // `true` at a grid resets there). `dws4` gathers the 4 samples before its tick (N samples late): with x = 1 2 3 ... the ticks give 0, 10, 26, 42, 58 (1 + 2 + 3 + 4, 5 + .. + 8 ...). A reset at a tick puts the ring that gathers back to
 // the defaults BEFORE the tick's stage, so that the tick sums the 4 defaults (T.default(), §11.9) and the frames after it fill the ring again. `dsum` adds the sum of its 4 samples to its own running total.
 
@@ -13,12 +13,12 @@ flow ramp() -> F32 at sample {
   t
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -57,15 +57,15 @@ pub flow dws_plain() -> F32 at sample {
   dws4~(ramp~()) at sample
 }
 
-pub flow dws_reset(r: Bool at block) -> F32 at sample {
+pub flow dws_reset(r: Bool at param) -> F32 at sample {
   dws4~(ramp~()).reset_if~(r) at sample
 }
 
-pub flow dws_reset_at_w(r: Bool at block) -> F32 at sample {
+pub flow dws_reset_at_w(r: Bool at param) -> F32 at sample {
   dws4~(ramp~()).reset_if~(r at (sample / 4)) at sample
 }
 
-pub flow dws_when_reset(c: Bool at block, r: Bool at block) -> F32 at sample {
+pub flow dws_when_reset(c: Bool at param, r: Bool at param) -> F32 at sample {
   dws4~(ramp~()).when~(c).reset_if~(r) at sample
 }
 
@@ -73,11 +73,11 @@ pub flow dsum_none() -> F32 at sample {
   dsum~(ramp~()).down~(4) at sample
 }
 
-pub flow dsum_outer(r: Bool at block) -> F32 at sample {
+pub flow dsum_outer(r: Bool at param) -> F32 at sample {
   dsum~(ramp~()).down~(4).reset_if~(r) at sample
 }
 
-pub flow dsum_inner(r: Bool at block) -> F32 at sample {
+pub flow dsum_inner(r: Bool at param) -> F32 at sample {
   dsum~(ramp~()).reset_if~(r).down~(4) at sample
 }
 
@@ -85,11 +85,11 @@ pub flow deal_outer(r: Bool at sample) -> F32 at sample {
   cnt4~().down~(4).reset_if~(r)
 }
 
-pub flow deal_outer_block(r: Bool at block) -> F32 at sample {
+pub flow deal_outer_block(r: Bool at param) -> F32 at sample {
   cnt4~().down~(4).reset_if~(r)
 }
 
-pub flow deal_inner_block(r: Bool at block) -> F32 at sample {
+pub flow deal_inner_block(r: Bool at param) -> F32 at sample {
   cnt4~().reset_if~(r).down~(4)
 }
 
@@ -101,11 +101,11 @@ pub flow up_outer(r: Bool at sample) -> F32 at sample {
   g2~(cnt~().up~(2).reset_if~(r))
 }
 
-pub flow up_inner_block(r: Bool at block) -> F32 at sample {
+pub flow up_inner_block(r: Bool at param) -> F32 at sample {
   g2~(cnt~().reset_if~(r).up~(2))
 }
 
-pub flow up_outer_block(r: Bool at block) -> F32 at sample {
+pub flow up_outer_block(r: Bool at param) -> F32 at sample {
   g2~(cnt~().up~(2).reset_if~(r))
 }
 
@@ -117,27 +117,27 @@ pub flow slow_plain() -> F32 at sample {
   slot~(1.0).down~(2) at sample
 }
 
-pub flow slow_reset(r: Bool at block) -> F32 at sample {
+pub flow slow_reset(r: Bool at param) -> F32 at sample {
   slot~(1.0).down~(2).reset_if~(r) at sample
 }
 
-pub flow slow_when_reset(c: Bool at block, r: Bool at block) -> F32 at sample {
+pub flow slow_when_reset(c: Bool at param, r: Bool at param) -> F32 at sample {
   slot~(1.0).down~(2).when~(c).reset_if~(r) at sample
 }
 
-pub flow slow_true_reset(r: Bool at block) -> F32 at sample {
+pub flow slow_true_reset(r: Bool at param) -> F32 at sample {
   slot~(1.0).down~(2).when~(true).reset_if~(r) at sample
 }
 
-flow wd(c: Bool at block) -> F32 at (sample / 2) {
+flow wd(c: Bool at param) -> F32 at (sample / 2) {
   slot~(1.0).down~(2).when~(c)
 }
 
-pub flow slow_wrapped(c: Bool at block, r: Bool at block) -> F32 at sample {
+pub flow slow_wrapped(c: Bool at param, r: Bool at param) -> F32 at sample {
   wd~(c).reset_if~(r) at sample
 }
 
-test "a condition of the kind block at the grid resets the ring of the conversion flow: the tick gives T.default(), the next tick sums the frames since" {
+test "a condition of the kind param at the grid resets the ring of the conversion flow: the tick gives T.default(), the next tick sums the frames since" {
   // r is true for the frames 8 .. 11 (the tick 8): the ring that held 5 6 7 8 is put back, the tick 8 sums 0 0 0 0 = 0 and the frames 8 .. 11 fill it: the tick 12 gives 9 + 10 + 11 + 12 = 42, the tick 16 58.
   // r true for 8 .. 15 (the ticks 8 and 12 both): 0 at 8, the ring of 8 .. 11 is put back at 12: 0, the tick 16 sums 13 .. 16 = 58.
   var plain: [F32; 20] = [9.0; 20]
@@ -159,7 +159,7 @@ test "a condition of the kind block at the grid resets the ring of the conversio
 }
 
 test "reset_if~ does not touch what when~ remembers: the frames of the window go on being gathered after the reset at the grid" {
-  // c is true all along (a block value, so the when~ stays): the values of the case above with a reset at the tick 8. If the reset put back the remembered "runs", the frames 8 .. 11 would not be gathered and the tick 12 would give 0.
+  // c is true all along (a param value, so the when~ stays): the values of the case above with a reset at the tick 8. If the reset put back the remembered "runs", the frames 8 .. 11 would not be gathered and the tick 12 would give 0.
   var out: [F32; 20] = [9.0; 20]
   var st = dws_when_reset.init(8.0)
   dws_when_reset.process(inout st, dws_when_reset.Params { c: true, r: false }, inout out.slice(0, 8))
@@ -193,7 +193,7 @@ test "a reset_if~ outside the boundary of a conversion flow puts back the ring t
 test "a reset_if~ outside a boundary that deals puts back the array that is dealt, in the middle of a window and at a tick" {
   // cnt4 gives 10 11 12 13 | 20 21 22 23 | 30 .. 33 over the windows. r at the frame 6 (W is sample, the call): the frames 6 and 7 read T.default(), and the head starts again: the tick 8 gives its run 1 = 10 11 12 13.
   // r at the frame 4 (a tick): the tick (slower than the condition) writes 20 .. 23 first and the reset takes them back: 0 for the frames 4 .. 7, then 10 11 12 13 at the tick 8.
-  // r (block) true for the frames 8 .. 11: the tick 8 writes 30 first and every frame resets: 0 0 0 0, then the tick 12 gives 10 .. 13. Inside the boundary the condition is read at the tick only and the dealt frames are not touched:
+  // r (param) true for the frames 8 .. 11: the tick 8 writes 30 first and every frame resets: 0 0 0 0, then the tick 12 gives 10 .. 13. Inside the boundary the condition is read at the tick only and the dealt frames are not touched:
   // the tick 8 starts the head again (10 .. 13) and the tick 12 gives its run 2 (20 .. 23).
   let a: [Bool; 12] = [false, false, false, false, false, false, true, false, false, false, false, false]
   let b: [Bool; 12] = [false, false, false, false, true, false, false, false, false, false, false, false]
@@ -221,7 +221,7 @@ test "a reset_if~ outside a boundary that deals puts back the array that is deal
 
 test "x.up~(2) with reset_if~ inside or outside: the condition is read once for the frame, before the first of its 2 runs (S-1218)" {
   // The head cnt gives 1 2 3 4 ... at the runs, 2 a frame: g2 = e0 + 10 e1. Without a reset: 21 43 65 87. r at the frames 2 and 5: the runs of that frame are 1 2 again, one reset a frame: 21 43 21 43 65 21 (both orders: W is sample * 2 inside the up and sample outside it, and the condition is read at the
-  // caller's sample). A block value true for all the frames: 21 each frame (a reset before each run would give 1 1: 11). True for the frames 0 and 1, false after: 21 21, then the runs 3 4, 5 6, 7 8: 43 65 87.
+  // caller's sample). A param value true for all the frames: 21 each frame (a reset before each run would give 1 1: 11). True for the frames 0 and 1, false after: 21 21, then the runs 3 4, 5 6, 7 8: 43 65 87.
   let r: [Bool; 6] = [false, false, true, false, false, true]
   var a: [F32; 6] = [0.0; 6]
   var b: [F32; 6] = [0.0; 6]
@@ -264,7 +264,7 @@ test "the held output of a part that is stopped is put back by a reset_if~ outsi
 test "the stage of the part that is slower than the part's own W is written first and a reset at W takes it back; a when~ before the reset moves that stage to W and the reset is before it (S-1228)" {
   // `slot~(1.0).down~(2)`: the body runs at sample / 2 (W), its stage of `sample / 2` (the grid of the child) at sample / 4. b = frame / 2 is the body's sample: 101 102 203 204 305 ...; r is read at W (b = 0, 1, ..): true for the frames 4 and 5 (b = 2).
   // With no `when~` the grid at b = 2 writes s = 2 first, the reset puts back n, s and the child: b = 2 gives 1 (n = 1, s = 0), b = 3 gives 2, the grid b = 4 gives s = 1, n = 3: 103, then 104, and b = 6 gives s = 2, n = 5: 205.
-  // With `x.down~(2).when~(true).reset_if~(r)` (and `when~(c)` with a block value that holds, and a named flow that wraps the `when~`) the stage that the `when~` moves is in W's stage and the reset is before it: b = 2 is reset and then the grid writes
+  // With `x.down~(2).when~(true).reset_if~(r)` (and `when~(c)` with a param value that holds, and a named flow that wraps the `when~`) the stage that the `when~` moves is in W's stage and the reset is before it: b = 2 is reset and then the grid writes
   // (the child is at 0: s = 1, n = 1): 101, b = 3 gives 102, the grid b = 4 gives s = 2, n = 3: 203, then 204, and b = 6 gives s = 3, n = 5: 305.
   var plain: [F32; 14] = [9.0; 14]
   var a: [F32; 14] = [9.0; 14]

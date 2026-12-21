@@ -16,7 +16,7 @@
 // candidate moves it after the value and keeps the annotation (`let y: F32 = p at sample`). The candidate leaves
 // nothing (`clean`). This file has this one error.
 
-pub flow clock_before_the_type(p: F32 at block) -> F32 at sample {
+pub flow clock_before_the_type(p: F32 at param) -> F32 at sample {
   let y at sample: F32 = p                          //~ E0020
   y
 }

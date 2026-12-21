@@ -262,13 +262,13 @@ fn a_corpus_that_lost_a_test_or_a_file_or_panics_in_init_fails() {
     assert_eq!(check(init, 5, 5).len(), 1, "a panic in init");
 }
 
-/// A panic of each stage of a call (§9.2, §11.6): at a frame, in the `block` stage, in `init`, and at the start of a
+/// A panic of each stage of a call (§9.2, §11.6): at a frame, in the `param` stage, in `init`, and at the start of a
 /// `process` (a column of 2 and an output of 3). The divisions by zero are §3.4's; `render` is `init` and one `process`.
 const STAGES: &str = r#"
 flow quot(x: I32 at sample) -> I32 at sample {
   100 / x
 }
-flow blocky(d: I32 at block, x: I32 at sample) -> I32 at sample {
+flow blocky(d: I32 at param, x: I32 at sample) -> I32 at sample {
   let k = 100 / d
   x + k
 }
@@ -280,9 +280,9 @@ test "at a frame" {
   let xs: [I32; 3] = [1, 0, 2]
   let _ = quot.render(xs, 8.0)   //~ PANIC "at a frame"
 }
-test "at a block" {
+test "at a param" {
   let xs: [I32; 2] = [1, 2]
-  let _ = blocky.render(blocky.Params { d: 0 }, xs, 8.0)   //~ PANIC "at a block"
+  let _ = blocky.render(blocky.Params { d: 0 }, xs, 8.0)   //~ PANIC "at a param"
 }
 test "at init" {
   let _ = started.render(started.Config { c: 0 }, 2, 8.0)   //~ PANIC "at init"
@@ -315,10 +315,10 @@ fn a_panic_is_compared_by_its_stage_too_whichever_frame_it_is_at() {
     let c = stages(|r| test_named(r, "at a frame").panic = Some(Panic::Call(PanicAt::Sample(41))));
     assert_eq!((c.panicked, c.failures), (5, Vec::<String>::new()));
     // Any other stage the evaluator names for the same call is a failure that says both.
-    let all = [PanicAt::Init, PanicAt::Start, PanicAt::Block, PanicAt::Sample(0)];
+    let all = [PanicAt::Init, PanicAt::Start, PanicAt::Param, PanicAt::Sample(0)];
     let cases = [
         ("at a frame", 3, "Some(Tick(0))"),
-        ("at a block", 2, "Some(Block)"),
+        ("at a param", 2, "Some(Param)"),
         ("at init", 0, "Some(Init)"),
         ("at the start", 1, "None"),
     ];
@@ -439,7 +439,8 @@ fn an_f64_that_changed_and_a_rate_that_is_not_the_usual_fail_in_the_interpreter(
 /// R-637, §11.9. Exercise the actual filter across ticks at 0, 32, 64 and 96.
 #[test]
 fn survey_down_agrees_with_the_reference_across_slow_ticks() {
-    let survey = include_str!("../../../../tasks/perf_survey_repro/survey.onsa");
+    // The archived survey uses the former name of the param clock.
+    let survey = include_str!("../../../../tasks/perf_survey_repro/survey.onsa").replace("at block", "at param");
     let test = r#"
 test "down" {
   let xs: [F32; 97] = [1.0; 97]

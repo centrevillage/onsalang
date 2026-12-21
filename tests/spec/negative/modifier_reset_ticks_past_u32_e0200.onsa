@@ -18,15 +18,15 @@ flow g2(x: F32 at (sample * 2)) -> F32 at sample {
   x[0] + x[1] * 10.0
 }
 
-pub flow a_tick_of_2_pow_32_in_an_up(c: Bool at block) -> F32 at sample {
+pub flow a_tick_of_2_pow_32_in_an_up(c: Bool at param) -> F32 at sample {
   g2~(cnt~().reset_if~(c at (sample / 2147483648)).up~(2)) //~ E0200
 }
 
-pub flow a_tick_of_2_pow_32_in_an_up_with_a_when(c: Bool at block, d: Bool at sample) -> F32 at sample {
+pub flow a_tick_of_2_pow_32_in_an_up_with_a_when(c: Bool at param, d: Bool at sample) -> F32 at sample {
   g2~(cnt~().reset_if~(c at (sample / 2147483648)).when~(d).up~(2)) //~ E0200
 }
 
-pub flow a_tick_of_2_pow_32_in_an_up_in_a_let(c: Bool at block) -> F32 at sample {
+pub flow a_tick_of_2_pow_32_in_an_up_in_a_let(c: Bool at param) -> F32 at sample {
   let a = cnt~().reset_if~(c at (sample / 2147483648)).up~(2) //~ E0200
   g2~(a)
 }

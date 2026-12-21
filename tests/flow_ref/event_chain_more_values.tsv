@@ -27,7 +27,7 @@ out[1]=[45 4567 456789]
 @ a block in an arm of an if~ runs whether the arm is chosen: its two events at each even frame are in the state when the arm is first read
 render event_chain_more_values.a_block sr=0x41000000 in c=[false false false false true true true true]
 out=[7 7 7 7 12345 12345 1234567 1234567]
-@ when~ with a block condition that changes between calls: the events of a stopped receiver are in its sum, a stopped maker gives none
+@ when~ with a param condition that changes between calls: the events of a stopped receiver are in its sum, a stopped maker gives none
 init 0 event_chain_more_values.m_acc sr=0x41000000
 init 1 event_chain_more_values.m_gen sr=0x41000000
 process 0 params k=false frames=4 in x=[1 2 3 4]

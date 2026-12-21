@@ -54,13 +54,13 @@ pub rt fn len_of(s: Str) -> F32 {
 
 // ---------------------------------------------------------------- the flow check, by position
 
-pub flow clock_error_then_a_function_value(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_error_then_a_function_value(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = prev~(p)                                              //~ E0813
   let y = apply(F, x)
   y
 }
 
-pub flow function_value_then_a_clock_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow function_value_then_a_clock_error(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let y = apply(F, x)                                           //~ E0810
   let b = prev~(p)
   y
@@ -79,14 +79,14 @@ pub flow function_value_then_a_delay_of_one(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow slower_clock_error_then_a_function_value(x: F32 at sample) -> F32 at sample {
-  let b = x at block                                            //~ E0815
+  let b = x at param                                            //~ E0815
   let y = apply(F, x)
   y
 }
 
 pub flow function_value_then_a_slower_clock_error(x: F32 at sample) -> F32 at sample {
   let y = apply(F, x)                                           //~ E0810
-  let b = x at block
+  let b = x at param
   y
 }
 
@@ -114,11 +114,11 @@ pub flow function_value_then_a_text_let(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow clock_error_in_the_same_line_before(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_error_in_the_same_line_before(x: F32 at sample, p: F32 at param) -> F32 at sample {
   prev~(p) + apply(F, x)                                        //~ E0813
 }
 
-pub flow clock_error_in_the_same_line_after(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_error_in_the_same_line_after(x: F32 at sample, p: F32 at param) -> F32 at sample {
   apply(F, x) + prev~(p)                                        //~ E0810 @9
 }
 
@@ -168,17 +168,17 @@ pub flow unknown_name_then_a_function_value(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- the heading of the flow
 
-pub flow function_input_and_a_function_value(f: (rt fn(F32) -> F32) at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow function_input_and_a_function_value(f: (rt fn(F32) -> F32) at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   apply(F, x)
 }
 
-pub flow text_input_and_a_function_value(s: Str at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow text_input_and_a_function_value(s: Str at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   apply(F, x)
 }
 
 // ---------------------------------------------------------------- the candidate of E0813 on the first argument of a delay
 
-pub flow delay_clock_error_then_a_function_value(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow delay_clock_error_then_a_function_value(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let d = delay~(p, 4, 0.5)                                     //~ E0813
   let y = apply(F, d)
   y
@@ -186,7 +186,7 @@ pub flow delay_clock_error_then_a_function_value(x: F32 at sample, p: F32 at blo
 
 // ---------------------------------------------------------------- the control: a flow with none of these is right
 
-pub flow fine(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow fine(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(x)
   let b = delay~(a, 2)
   b * p

@@ -12,7 +12,7 @@ pub struct Pt { x: F32, y: F32 }
 pub struct Cpt { x: F32, y: F32 }
 pub enum Mode { Soft, Hard }
 pub type Frame = [F32; 2]
-pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at block) -> F32 at sample { x * k }
+pub flow g(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> F32 at sample { x * k }
 // ---- the arguments
 @export
 pub fn array_arg(a: [F32; 2]) -> F32 { a[0] } //~ E0200

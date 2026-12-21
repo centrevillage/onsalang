@@ -62,7 +62,7 @@ pub fn postfixes(f: fn(I32) -> I32, ops: Span[fn(I32) -> I32], s: Shaper, t: (I3
   n
 }
 
-pub flow marks(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow marks(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = saw~(p)
   let b = lp~(x, p)
   let y = x + 0.5 * prev~(^y)

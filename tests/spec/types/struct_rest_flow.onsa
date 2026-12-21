@@ -22,7 +22,7 @@ pub flow in_a_let(x: F32 at sample) -> Stereo at sample {
   o
 }
 
-pub flow in_a_par(x: F32 at block) -> [Stereo; 4] at sample {
+pub flow in_a_par(x: F32 at param) -> [Stereo; 4] at sample {
   par i in 0 ..< 4 { Stereo { l: x * F32.from(i), ... } }
 }
 

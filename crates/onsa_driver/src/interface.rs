@@ -23,7 +23,7 @@
 //!     { "kind": "alias", "name": "Samples", "ty": "Buf[F32]" },
 //!     { "kind": "impl", "ty": "Poly", "fns": [ ...fn items... ], "consts": [ ...const items... ] },
 //!     { "kind": "flow", "name": "voice", "vis": "pub",
-//!       "inputs": [ { "name": "f0", "clock": "block", "ty": "F32",
+//!       "inputs": [ { "name": "f0", "clock": "param", "ty": "F32",
 //!                     "param": { "min": 20.0, "max": 2000.0, "default": 110.0, "unit": "Hz", "scale": "log" } } ],
 //!       "out": "F32", "members": [
 //!         { "kind": "struct", "name": "voice.State", ..., "fields": [

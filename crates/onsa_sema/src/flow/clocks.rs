@@ -910,7 +910,7 @@ impl Walk<'_> {
     /// ([`super::plan::bounds::bounds`]) moved out of the ratios outside it
     /// (`w`, a `sample * N` read at the `sample` of the body, §11.4). Of
     /// `.when~` read at W; of `.reset_if~` read at the tick R it resets at,
-    /// that of the clock of its condition (an `at` too), of a parameter kind
+    /// that of the clock of its condition (an `at` too), of a tickless clock
     /// (or `sample_tick()`) W ([`Self::reset_tick`]). By its head's node
     /// ([`ArgRead`]) in the stage of the caller that reads it
     /// ([`super::plan::bounds::run_at`]): hoisted and kept as the other
@@ -966,7 +966,7 @@ impl Walk<'_> {
         };
         // Its port in its frame, of a periodic value (§11.10, R3: `sample_tick()` alone of
         // W): read at the stage of the ring that gathers it, else at its own. Not of a value
-        // of the parameter kinds `at` a tick (§11.3: the `at` makes no state).
+        // of the tickless clocks `at` a tick (§11.3: the `at` makes no state).
         // S-1227: a condition mixing a signal and a value of the parameter
         // kinds (`c && b`) is of the signal's clock: the whole of it is gathered.
         let port = match c {
@@ -1002,7 +1002,7 @@ impl Walk<'_> {
             .map(|j| super::plan::bounds::run_at(mods().take(j + 1), guards, i as u32, ClockStage::Tick(rp)));
         let past = frames.filter_map(|s| match s {
             ClockStage::Tick(k) if k.made_n().is_none() => Some(k),
-            ClockStage::Init | ClockStage::Block | ClockStage::Event(_) | ClockStage::Tick(_) => None,
+            ClockStage::Init | ClockStage::Param | ClockStage::Event(_) | ClockStage::Tick(_) => None,
         });
         let Some(k) = past.min() else { return true };
         let name = chain.mods[i].plan.name;

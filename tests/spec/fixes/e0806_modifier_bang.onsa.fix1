@@ -22,7 +22,7 @@ pub flow reset_if_on_an_instance(x: F32 at sample, c: Bool at sample) -> F32 at 
   lp~(x).reset_if~(c)                               //~ E0806
 }
 
-pub flow down_on_an_instance(p: F32 at block) -> F32 at sample {
+pub flow down_on_an_instance(p: F32 at param) -> F32 at sample {
   lp~(p).down~(4) at sample                         //~ E0806
 }
 

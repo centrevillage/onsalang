@@ -53,13 +53,13 @@ pub struct Wrap[T] {
   v: T,
 }
 
-pub flow composite_inputs(a: Option[F32] at sample, b: [F32; 2] at block, c: (F32, F32) at init) -> F32 at sample {
+pub flow composite_inputs(a: Option[F32] at sample, b: [F32; 2] at param, c: (F32, F32) at init) -> F32 at sample {
   let e: Option[F32] = a at sample
   0.5
 }
 
 pub flow wrap_input(d: Wrap[F32] at sample) -> Wrap[F32] at sample {
-  let f: [F32; 2] = [0.5, 0.5] at block
+  let f: [F32; 2] = [0.5, 0.5] at param
   d
 }
 

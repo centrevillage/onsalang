@@ -338,13 +338,13 @@ test "a part computed at the clock of the event, in the branch that ^h of init c
 // ---- F1: a part of a slower clock that reads a `^name` is made at the end of its stage, and the `p` in it is read where it is written
 
 // The producer gives an event at each tick of `sample / 4`: the sum of `k` at the ticks (2 4 6 8 for k = 2). `p` is the event before: after each tick 0 2 4 6 (PA), before the event of a tick 0 0 2 4 (PB).
-flow slow_events(k: U32 at block) -> U32 at event {
+flow slow_events(k: U32 at param) -> U32 at event {
   let c = prev~(^c) + (k at (sample / 4))
   Some(c)
 }
 
 // `m` is the sum of `k` at the ticks too, 2 4 6 8 at the end of each tick.
-pub flow slow_part(k: U32 at block) -> U32 at sample {
+pub flow slow_part(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let q = prev~(((p at (sample / 4)) * 2 + ^m) at sample)
   let m = prev~(^m) + (k at (sample / 4))
@@ -352,7 +352,7 @@ pub flow slow_part(k: U32 at block) -> U32 at sample {
   q
 }
 
-pub flow slow_part_let(k: U32 at block) -> U32 at sample {
+pub flow slow_part_let(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let t = p at (sample / 4)
   let q = prev~((t * 2 + ^m) at sample)
@@ -361,7 +361,7 @@ pub flow slow_part_let(k: U32 at block) -> U32 at sample {
   q
 }
 
-pub flow slow_part_end(k: U32 at block) -> U32 at sample {
+pub flow slow_part_end(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let q = prev~((^t * 2 + ^m) at sample)
   let m = prev~(^m) + (k at (sample / 4))

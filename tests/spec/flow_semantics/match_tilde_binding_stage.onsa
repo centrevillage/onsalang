@@ -4,15 +4,15 @@
 // spec = ["§11.5", "§11.3", "§11.6", "§9.2"]
 
 // W7-06 U3b/t, S-1131, S-110 (spec §11.5: "腕の本体で読む束縛のクロックは、対象のクロックと、最初の腕からその腕までのガードのクロックのうち最も速いものである。
-// … 束縛を読む式は、他の式と同じく、そのクロックの段で評価する（`match~ k { n => lp~(x, (n as F64)) }` の `(n as F64)` は、`k` が `block` なら `process` の
-// 呼び出しごとに一度、腕が取られるかによらず評価する）。値は、束縛を `let` と `if~` で書いた形と同じである"; §11.3: "`init` の式は `init` で 1 回、`block` の式は
-// `process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）"): a binding of an arm that an argument of the clock `block` or `init` reads (the input of
+// … 束縛を読む式は、他の式と同じく、その式の段（§11.3）で評価する（`match~ k { n => lp~(x, (n as F64)) }` の `(n as F64)` は、`k` が `param` なら `param` の段で、
+// 腕が取られるかによらず評価する）。値は、束縛を `let` と `if~` で書いた形…と同じである"; §11.3: "`init` の式は `init` で 1 回評価し、…`param` の式の値と panic は、
+// `process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）評価したものと同じ"): a binding of an arm that an argument of the clock `param` or `init` reads (the input of
 // an instance, the length or the initial value of a delay) has its value at that stage: the part of the target where the arm is taken and `T.default()` where it
 // is not, whatever the arm is at the stage `sample`. The first group checks the values, over `process` calls with other parameters and a `reset`: an instance
 // in an arm that is not taken is fed the default (a counter `gsum~(x, g)` that adds `x * g` shows the `g` that it got: 0.0, and not the value of the last call);
-// the second the stage of a panic: a division by the binding that is evaluated although the arm is not taken (at `init`, and at `block` even for a call of
+// the second the stage of a panic: a division by the binding that is evaluated although the arm is not taken (at `init`, and at `param` even for a call of
 // 0 frames), and the guards of the later arms, which are condition positions guarded by the arms before them. Every value is worked out by hand.
-// The third group (W7-20 U3b/t): a binding of an outer arm that a `block` input reads, inside an inner `match~` whose object or guard is of `sample`: the stage `block` gives
+// The third group (W7-20 U3b/t): a binding of an outer arm that a `param` input reads, inside an inner `match~` whose object or guard is of `sample`: the stage `param` gives
 // the binding of the arm that holds it and does not decide the inner arm, whose guard it cannot evaluate (S-1131: a binding is read at its stage).
 
 pub flow acc(x: F32 at sample) -> F32 at sample {
@@ -20,12 +20,12 @@ pub flow acc(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow scale(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow scale(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
 // A sum of `x * g`: what it gets as `g` is seen in the sum.
-pub flow gsum(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow gsum(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let y = x * g + prev~(^y)
   y
 }
@@ -34,17 +34,17 @@ pub flow bias(a: F32 at init, x: F32 at sample) -> F32 at sample {
   x + a
 }
 
-// ---- values at `block`
+// ---- values at `param`
 
-// The spec's example: the binding is read by the `block` input of the instance in the arm.
-pub flow a_binding_in_a_block_input(x: F32 at sample, k: U32 at block) -> F32 at sample {
+// The spec's example: the binding is read by the `param` input of the instance in the arm.
+pub flow a_binding_in_a_block_input(x: F32 at sample, k: U32 at param) -> F32 at sample {
   match~ k {
     n => scale~(x, F32.from(n)),
   }
 }
 
 // The arm `Some(n)` is not taken where `k` is 0, and its instance is fed `g = 0.0` from the binding that is the default.
-pub flow an_untaken_arm_is_fed_the_default(x: F32 at sample, k: U32 at block) -> F32 at sample {
+pub flow an_untaken_arm_is_fed_the_default(x: F32 at sample, k: U32 at param) -> F32 at sample {
   let o: Option[U32] = if k > 0 { Some(k) } else { None }
   match~ o {
     Some(n) => gsum~(x, F32.from(n)),
@@ -52,8 +52,8 @@ pub flow an_untaken_arm_is_fed_the_default(x: F32 at sample, k: U32 at block) ->
   }
 }
 
-// The guard `n > 2` is of `block`, so the binding of the second arm has the clock `block` too: both arms feed their instance at `block`.
-pub flow guards_at_block(x: F32 at sample, k: U32 at block) -> F32 at sample {
+// The guard `n > 2` is of `param`, so the binding of the second arm has the clock `param` too: both arms feed their instance at `param`.
+pub flow guards_at_block(x: F32 at sample, k: U32 at param) -> F32 at sample {
   match~ k {
     n if n > 2 => gsum~(x, F32.from(n)),
     m => gsum~(x, F32.from(m) * 10.0),
@@ -86,8 +86,8 @@ pub flow an_untaken_arm_divides_at_init(x: F32 at sample, k: I32 at init) -> F32
   }
 }
 
-// The same at `block`: evaluated for every call of `process`, one of 0 frames too.
-pub flow an_untaken_arm_divides_at_block(x: F32 at sample, k: I32 at block) -> F32 at sample {
+// The same at `param`: evaluated for every call of `process`, one of 0 frames too.
+pub flow an_untaken_arm_divides_at_block(x: F32 at sample, k: I32 at param) -> F32 at sample {
   let o: Option[I32] = if k > 0 { Some(k) } else { None }
   match~ o {
     Some(n) => scale~(x, F32.from(100 / n)),
@@ -95,8 +95,8 @@ pub flow an_untaken_arm_divides_at_block(x: F32 at sample, k: I32 at block) -> F
   }
 }
 
-// The contrast: in a plain `match` the part `100 / n` is in the arm `Some(n)`, which `o` (of `block`) does not take for k = 0, so it is not evaluated.
-pub flow the_same_in_a_plain_match(x: F32 at sample, k: I32 at block) -> F32 at sample {
+// The contrast: in a plain `match` the part `100 / n` is in the arm `Some(n)`, which `o` (of `param`) does not take for k = 0, so it is not evaluated.
+pub flow the_same_in_a_plain_match(x: F32 at sample, k: I32 at param) -> F32 at sample {
   let o: Option[I32] = if k > 0 { Some(k) } else { None }
   match o {
     Some(n) => x * F32.from(100 / n),
@@ -105,8 +105,8 @@ pub flow the_same_in_a_plain_match(x: F32 at sample, k: I32 at block) -> F32 at 
 }
 
 // The guard `100 / n` of the second arm is a condition position, under the target and the arm before it: for k = 0 the first arm is taken, and it is not
-// evaluated, at `block` either.
-pub flow the_guard_of_a_later_arm_at_block(x: F32 at sample, k: I32 at block) -> F32 at sample {
+// evaluated, at `param` either.
+pub flow the_guard_of_a_later_arm_at_block(x: F32 at sample, k: I32 at param) -> F32 at sample {
   match~ k {
     0 => acc~(x),
     n if 100 / n > 5 => 2.0,
@@ -114,8 +114,8 @@ pub flow the_guard_of_a_later_arm_at_block(x: F32 at sample, k: I32 at block) ->
   }
 }
 
-// The guard of the first arm fails for k = 0, so the second guard is evaluated at `block`, for a call of 0 frames too.
-pub flow the_guard_after_a_guard_that_fails_at_block(x: F32 at sample, k: I32 at block) -> F32 at sample {
+// The guard of the first arm fails for k = 0, so the second guard is evaluated at `param`, for a call of 0 frames too.
+pub flow the_guard_after_a_guard_that_fails_at_block(x: F32 at sample, k: I32 at param) -> F32 at sample {
   match~ k {
     n if n < 0 => acc~(x),
     m if 100 / m > 5 => 2.0,
@@ -123,11 +123,11 @@ pub flow the_guard_after_a_guard_that_fails_at_block(x: F32 at sample, k: I32 at
   }
 }
 
-// ---- a binding of an outer arm that a `block` input reads, under an inner `match~` that `sample` decides (W7-20 U3b/t)
+// ---- a binding of an outer arm that a `param` input reads, under an inner `match~` that `sample` decides (W7-20 U3b/t)
 
-// The binding `b0` has the clock `init` (its object `n` and no guard), and the `block` input `g` of `scale~` reads it: it is `n` where the arm is taken,
+// The binding `b0` has the clock `init` (its object `n` and no guard), and the `param` input `g` of `scale~` reads it: it is `n` where the arm is taken,
 // in every arm that the inner `match~` takes at any frame. The guard `x > 0.0` of the inner arm before it is of `sample` and is not read by `g`.
-pub flow outer_binding_under_a_sample_guard(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow outer_binding_under_a_sample_guard(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ n {
     b0 => match~ k {
       _ if x > 0.0 => acc~(x),
@@ -147,7 +147,7 @@ pub flow outer_binding_under_a_sample_target(x: F32 at sample, n: U32 at init) -
 }
 
 // The same where the instance that reads the binding is in the arm that the guard of `sample` is for.
-pub flow outer_binding_in_a_guarded_arm(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow outer_binding_in_a_guarded_arm(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ n {
     b0 => match~ k {
       _ if x > 0.0 => scale~(x, F32.from(100 / b0)),
@@ -157,7 +157,7 @@ pub flow outer_binding_in_a_guarded_arm(x: F32 at sample, k: U32 at block, n: U3
 }
 
 // The inner arm binds `m`, whose clock is `sample` (its guard is), and `g` reads the binding of the outer arm only.
-pub flow outer_binding_beside_a_sample_binding(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow outer_binding_beside_a_sample_binding(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ n {
     b0 => match~ k {
       m if x > 0.0 => acc~(x * F32.from(m)),
@@ -173,7 +173,7 @@ pub flow outer_binding_under_an_if_tilde(x: F32 at sample, n: U32 at init) -> F3
   }
 }
 
-test "a binding read by a block input is the part of the target" {
+test "a binding read by a param input is the part of the target" {
   // k = 3: scale gets g = 3.0.  x = 2 5: 6, 15.
   let xs: [F32; 2] = [2.0, 5.0]
   let o = a_binding_in_a_block_input.render(a_binding_in_a_block_input.Params { k: 3 }, xs, 8.0)
@@ -181,7 +181,7 @@ test "a binding read by a block input is the part of the target" {
   assert o.out[1] == 15.0
 }
 
-test "an arm that is not taken is fed the default of its binding at block" {
+test "an arm that is not taken is fed the default of its binding at param" {
   // x = 1 each frame.  Call 1 (k = 3): Some(3), g = 3: the sums 3, 6.  Call 2 (k = 0): None, the arm is not taken and n = 0: g = 0.0: the sums stay 6, 6
   // (a binding that kept the 3 of the last call would give 9, 12); the value is `None`'s 0.0.  Call 3 (k = 2): g = 2: 8, 10.
   let xs: [F32; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
@@ -198,7 +198,7 @@ test "an arm that is not taken is fed the default of its binding at block" {
   assert out[5] == 10.0
 }
 
-test "the binding of an arm after a guard of block is read by a block input in both arms" {
+test "the binding of an arm after a guard of param is read by a param input in both arms" {
   // x = 1 each frame.  The arms: A (`n > 2`, g = n) and B (`m`, g = m * 10); the instance of each is fed the default where its arm is not taken.
   // Call 1 (k = 5): A: g = 5: 5, 10; B: g = 0: 0, 0.  The value is A's: 5, 10.
   // Call 2 (k = 1): A: g = 0: 10, 10; B: g = 10: 10, 20.  The value is B's: 10, 20.
@@ -250,15 +250,15 @@ test "the same arm gives no panic at init when it is taken" {
   assert o.out[0] == 26.0
 }
 
-test "an arm that is not taken divides by its default binding at block in a call of 0 frames" {
+test "an arm that is not taken divides by its default binding at param in a call of 0 frames" {
   let xs: [F32; 1] = [1.0]
   var out: [F32; 1] = [7.0]
   var st = an_untaken_arm_divides_at_block.init(8.0)
-  an_untaken_arm_divides_at_block.process(inout st, an_untaken_arm_divides_at_block.Params { k: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "an arm that is not taken divides by its default binding at block in a call of 0 frames"
+  an_untaken_arm_divides_at_block.process(inout st, an_untaken_arm_divides_at_block.Params { k: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "an arm that is not taken divides by its default binding at param in a call of 0 frames"
   assert out[0] == 7.0
 }
 
-test "the same arm gives no panic at block when it is taken" {
+test "the same arm gives no panic at param when it is taken" {
   // k = 4: g = 100 / 4 = 25; x = 2: 50.  A call of 0 frames gives no panic either.
   let xs: [F32; 1] = [2.0]
   var out: [F32; 1] = [7.0]
@@ -280,7 +280,7 @@ test "the part in the arm of a plain match is not evaluated where the arm is not
   assert o.out[0] == 0.0
 }
 
-test "the guard of a later arm is not evaluated at block where an arm before it is taken" {
+test "the guard of a later arm is not evaluated at param where an arm before it is taken" {
   // k = 0: the first arm; `100 / n` of the second guard is not evaluated, in a call of 0 frames either.  x = 1 1: the counter 1, 2.
   let xs: [F32; 2] = [1.0, 1.0]
   var out: [F32; 1] = [7.0]
@@ -292,7 +292,7 @@ test "the guard of a later arm is not evaluated at block where an arm before it 
   assert o.out[1] == 2.0
 }
 
-test "the guard of a later arm gives its value at block" {
+test "the guard of a later arm gives its value at param" {
   // k = 10: 100 / 10 = 10 > 5: 2.0; k = 50: 2 > 5 is false: 3.0 (the counter of the first arm runs and is not taken).
   let xs: [F32; 1] = [1.0]
   let near = the_guard_of_a_later_arm_at_block.render(the_guard_of_a_later_arm_at_block.Params { k: 10 }, xs, 8.0)
@@ -301,15 +301,15 @@ test "the guard of a later arm gives its value at block" {
   assert far.out[0] == 3.0
 }
 
-test "the guard after a guard that fails is evaluated at block, in a call of 0 frames too" {
+test "the guard after a guard that fails is evaluated at param, in a call of 0 frames too" {
   let xs: [F32; 1] = [1.0]
   var out: [F32; 1] = [7.0]
   var st = the_guard_after_a_guard_that_fails_at_block.init(8.0)
-  the_guard_after_a_guard_that_fails_at_block.process(inout st, the_guard_after_a_guard_that_fails_at_block.Params { k: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the guard after a guard that fails is evaluated at block, in a call of 0 frames too"
+  the_guard_after_a_guard_that_fails_at_block.process(inout st, the_guard_after_a_guard_that_fails_at_block.Params { k: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the guard after a guard that fails is evaluated at param, in a call of 0 frames too"
   assert out[0] == 7.0
 }
 
-test "an outer binding is read at block under a guard of sample" {
+test "an outer binding is read at param under a guard of sample" {
   // n = 4: g = 100 / 4 = 25.  x = 1 -2 3 -4: acc (y = x + the last y) is 1, -1, 2, -2; the guard `x > 0.0` takes acc for 1 and 3, and scale (x * 25) for -2 and -4:
   // 1, -50, 2, -100.  n = 5: g = 20, x = -1 -2: -20, -40.
   let xs: [F32; 4] = [1.0, -2.0, 3.0, -4.0]
@@ -324,7 +324,7 @@ test "an outer binding is read at block under a guard of sample" {
   assert p.out[1] == -40.0
 }
 
-test "an outer binding is read at block under a target of sample" {
+test "an outer binding is read at param under a target of sample" {
   // As above: true takes acc, false takes scale (x * 25): 1, -50, 2, -100.
   let xs: [F32; 4] = [1.0, -2.0, 3.0, -4.0]
   let o = outer_binding_under_a_sample_target.render(outer_binding_under_a_sample_target.Config { n: 4 }, xs, 8.0)
@@ -334,7 +334,7 @@ test "an outer binding is read at block under a target of sample" {
   assert o.out[3] == -100.0
 }
 
-test "an outer binding is read at block in the arm that a guard of sample takes" {
+test "an outer binding is read at param in the arm that a guard of sample takes" {
   // n = 4: g = 25.  x = 1 -2 3 -4: acc is 1, -1, 2, -2; the guard takes scale (x * 25) for 1 and 3 and acc for -2 and -4: 25, -1, 75, -2.
   let xs: [F32; 4] = [1.0, -2.0, 3.0, -4.0]
   let o = outer_binding_in_a_guarded_arm.render(outer_binding_in_a_guarded_arm.Config { n: 4 }, outer_binding_in_a_guarded_arm.Params { k: 7 }, xs, 8.0)
@@ -344,7 +344,7 @@ test "an outer binding is read at block in the arm that a guard of sample takes"
   assert o.out[3] == -2.0
 }
 
-test "an outer binding is read at block beside a binding of sample" {
+test "an outer binding is read at param beside a binding of sample" {
   // n = 4: g = 25; k = 3: `m` is 3 where the guard takes the arm and 0 where it does not.  x = 1 -2: frame 0 takes the arm, acc adds 1 * 3: y = 3, the value 3;
   // frame 1 does not (m = 0): acc adds -2 * 0, y stays 3 and is not read; the value is scale: -2 * 25 = -50.
   let xs: [F32; 2] = [1.0, -2.0]
@@ -353,7 +353,7 @@ test "an outer binding is read at block beside a binding of sample" {
   assert o.out[1] == -50.0
 }
 
-test "an outer binding is read at block in a branch of an if~ under a condition of sample" {
+test "an outer binding is read at param in a branch of an if~ under a condition of sample" {
   // The same values as the first: 1, -50, 2, -100.
   let xs: [F32; 4] = [1.0, -2.0, 3.0, -4.0]
   let o = outer_binding_under_an_if_tilde.render(outer_binding_under_an_if_tilde.Config { n: 4 }, xs, 8.0)

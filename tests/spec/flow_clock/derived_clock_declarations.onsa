@@ -8,7 +8,7 @@
 // newest, a stereo `[F32; 2]` is `[[F32; 2]; 2]`), a `sample * N` output is the array the body returns, and a
 // `sample / N` output is read at its own clock. N may be the name of a constant or an associated constant (the constant of
 // another module is in packages/conversion_flow_modules). Several ports may have different ratios, and a port of the
-// parameter kinds stands next to one. No diagnostic: a flow with such a declaration is an error only where its `process` is
+// tickless clocks stands next to one. No diagnostic: a flow with such a declaration is an error only where its `process` is
 // used or it is exported (E0810, §11.9, flow_clock/e0810_conversion_flow_boundary.onsa),
 // and nothing here does. The bodies and the calls are in conversion_flow_bodies.onsa and conversion_flow_calls.onsa.
 
@@ -62,11 +62,11 @@ pub flow slow_inputs_of_two_ratios(a: F32 at (sample / 8), b: F32 at (sample / 4
   (a at (sample / 4)) + b
 }
 
-pub flow parameters_stand_next_to_a_ratio(p: F32 at block, q: F32 at init, x: F32 at (sample * 2)) -> F32 at sample {
+pub flow parameters_stand_next_to_a_ratio(p: F32 at param, q: F32 at init, x: F32 at (sample * 2)) -> F32 at sample {
   (x[0] + x[1]) * p * q
 }
 
-pub flow a_parameter_is_a_slow_output(p: F32 at block) -> F32 at (sample / 2) {
+pub flow a_parameter_is_a_slow_output(p: F32 at param) -> F32 at (sample / 2) {
   p
 }
 

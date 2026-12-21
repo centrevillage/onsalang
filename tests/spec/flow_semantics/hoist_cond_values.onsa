@@ -4,10 +4,10 @@
 // spec = ["§11.3", "§11.5", "§11.6"]
 
 // W7-05 U2/t, S-1157 (D'), S-1080, S-1046, R-17 (spec §11.3): the values of an expression in a position of a condition (the branch of an `if`, an arm and a guard of a `match`, the right
-// side of `&&` / `||`) whose slower parts are guarded: "条件の位置の中の `init`・`block` の式は、その位置を選ぶ条件…が全て `init`・`block` の段で決まるなら、式の段と条件の段のうち最も
+// side of `&&` / `||`) whose slower parts are guarded: "条件の位置の中の `init`・`param` の式は、その位置を選ぶ条件…が全て `init`・`param` の段で決まるなら、式の段と条件の段のうち最も
 // 速い段で、条件が成り立つときだけ評価する". The value does not change ("値は `let` に分けても分けなくても同じである"), and a part that the condition does not take is not evaluated, so a
-// division by zero of it does not happen ("`100 / n` は `n != 0` のときだけ、`process` の呼び出しごとに 1 回", in the example `hoist`). Every value is worked out by hand; `x` is the `sample` input, `d`
-// and `e` of `block`, `a` of `init`. The guards and the arms with a literal or a struct pattern are in hoist_cond_match_forms.onsa. What this version does at the `block` stage for a guard that holds (a panic in a call of 0 frames) is in hoist_cond_panic_block.onsa and
+// division by zero of it does not happen ("`100 / n` は `n != 0` のときだけ、`process` の呼び出しごとに高々 1 回", in the example `hoist`). Every value is worked out by hand; `x` is the `sample` input, `d`
+// and `e` of `param`, `a` of `init`. The guards and the arms with a literal or a struct pattern are in hoist_cond_match_forms.onsa. What this version does at the `param` stage for a guard that holds (a panic in a call of 0 frames) is in hoist_cond_panic_block.onsa and
 // hoist_cond_panic_init.onsa; where the guard is of `sample`, in hoist_cond_reached.onsa. The tests here pass before and after the guarded fields: the guard that does not hold is
 // not a difference.
 
@@ -25,31 +25,31 @@ pub rt fn pick2(o: Option[Wrap], x: F32) -> F32 {
 const ON: I32 = 1
 const OFF: I32 = 0
 
-pub flow guard_block(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow guard_block(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d != 0 { x * F32.from(100 / d) } else { x }
 }
 
-pub flow else_branch(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow else_branch(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d == 0 { x } else { x * F32.from(100 / d) }
 }
 
-pub flow else_if(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
+pub flow else_if(x: F32 at sample, d: I32 at param, e: I32 at param) -> F32 at sample {
   if d == 0 { x } else if e != 0 { x * F32.from(100 / e) } else { x + 1.0 }
 }
 
-pub flow and_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow and_right(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d != 0 && F32.from(100 / d) > x { 1.0 } else { 0.0 }
 }
 
-pub flow or_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow or_right(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d == 0 || F32.from(100 / d) > x { 1.0 } else { 0.0 }
 }
 
-pub flow init_guards_a_block_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
+pub flow init_guards_a_block_part(x: F32 at sample, a: I32 at init, d: I32 at param) -> F32 at sample {
   if a != 0 { x * F32.from(100 / d) } else { x }
 }
 
-pub flow block_guards_an_init_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
+pub flow block_guards_an_init_part(x: F32 at sample, a: I32 at init, d: I32 at param) -> F32 at sample {
   if d != 0 { x * F32.from(100 / a) } else { x }
 }
 
@@ -57,8 +57,8 @@ pub flow init_guards_an_init_part(x: F32 at sample, a: I32 at init) -> F32 at sa
   if a != 0 { x * F32.from(100 / a) } else { x }
 }
 
-// The condition `100 / a > d` of the inner `if` is a part of `block` in the branch of the outer one, guarded by `a != 0` of `init`.
-pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
+// The condition `100 / a > d` of the inner `if` is a part of `param` in the branch of the outer one, guarded by `a != 0` of `init`.
+pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at param) -> F32 at sample {
   if a != 0 {
     if F32.from(100 / a) > F32.from(d) { x * F32.from(100 / d) } else { x }
   } else {
@@ -66,14 +66,14 @@ pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 a
   }
 }
 
-pub flow match_binding(x: F32 at sample, o: Option[F32] at block, k: F32 at block) -> F32 at sample {
+pub flow match_binding(x: F32 at sample, o: Option[F32] at param, k: F32 at param) -> F32 at sample {
   match o {
     Some(v) => v * k + x,
     None => x,
   }
 }
 
-pub flow match_division(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
+pub flow match_division(x: F32 at sample, o: Option[I32] at param) -> F32 at sample {
   match o {
     Some(v) => x * F32.from(100 / v),
     None => x,
@@ -81,37 +81,37 @@ pub flow match_division(x: F32 at sample, o: Option[I32] at block) -> F32 at sam
 }
 
 // S-1166, S-1196 (§11.3): `at sample` makes the clock of the condition `sample`, so the condition is decided at `sample` ("条件が決まる段は、その条件を評価する段と、条件の式のクロック（`at` で付けたクロックを含む）の段のうち速い方") and the branch is evaluated where it is reached: the value is the same (hoist_cond_at_stage.onsa has the panics and the other forms).
-pub flow at_in_the_condition(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow at_in_the_condition(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if (d != 0) at sample { x * F32.from(100 / d) } else { x }
 }
 
-pub flow constant_condition_on(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow constant_condition_on(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if ON != 0 { x * F32.from(100 / d) } else { x }
 }
 
-pub flow constant_condition_off(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow constant_condition_off(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if OFF != 0 { x * F32.from(100 / d) } else { x }
 }
 
-// An `Option` of a struct of Copy elements is Copy (§4.6: the kind is decided by the structure), so the `if` is a part of `block` as a whole: it is made at `block` with its condition, and `100 / d` is made only where `d > 3` holds.
-pub flow copy_struct_if(x: F32 at sample, d: I32 at block) -> F32 at sample {
+// An `Option` of a struct of Copy elements is Copy (§4.6: the kind is decided by the structure), so the `if` is a part of `param` as a whole: it is made at `param` with its condition, and `100 / d` is made only where `d > 3` holds.
+pub flow copy_struct_if(x: F32 at sample, d: I32 at param) -> F32 at sample {
   pick2(if d > 3 { Some(Wrap { a: 100 / d }) } else { None }, x)
 }
 
-pub flow two_guarded_lets(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
+pub flow two_guarded_lets(x: F32 at sample, d: I32 at param, e: I32 at param) -> F32 at sample {
   let u = if d != 0 { x * F32.from(100 / d) } else { x }
   let v = if e != 0 { u * F32.from(100 / e) } else { u }
   v
 }
 
-test "a guard of block that does not hold keeps the division away: d = 0" {
+test "a guard of param that does not hold keeps the division away: d = 0" {
   let xs: [F32; 2] = [1.0, 2.0]
   let o = guard_block.render(guard_block.Params { d: 0 }, xs, 8.0)
   assert o.out[0] == 1.0
   assert o.out[1] == 2.0
 }
 
-test "a guard of block that does not hold in a call of 0 frames writes nothing" {
+test "a guard of param that does not hold in a call of 0 frames writes nothing" {
   let xs: [F32; 2] = [1.0, 2.0]
   var out: [F32; 2] = [7.0; 2]
   var st = guard_block.init(8.0)
@@ -155,7 +155,7 @@ test "after reset a guard that does not hold is decided by the call after it: d 
   assert out[0] == 75.0
 }
 
-test "the else branch of a guard of block" {
+test "the else branch of a guard of param" {
   // d = 0 takes `x`; d = 5 gives x * 20.
   let xs: [F32; 2] = [1.0, 2.0]
   let zero = else_branch.render(else_branch.Params { d: 0 }, xs, 8.0)
@@ -201,7 +201,7 @@ test "the right side of || is only where the left side does not hold" {
   assert four.out[1] == 0.0
 }
 
-test "a condition of init guards a part of block" {
+test "a condition of init guards a part of param" {
   // a = 0: x whatever d is (d = 0 does not divide). a = 1, d = 4: x * 25. a = 1, d = 5: x * 20.
   let xs: [F32; 1] = [2.0]
   let off = init_guards_a_block_part.render(init_guards_a_block_part.Config { a: 0 }, init_guards_a_block_part.Params { d: 0 }, xs, 8.0)
@@ -212,7 +212,7 @@ test "a condition of init guards a part of block" {
   assert on5.out[0] == 40.0
 }
 
-test "a condition of block guards a part of init" {
+test "a condition of param guards a part of init" {
   // a = 4 (100 / a = 25): d = 0 gives x, d = 1 gives x * 25. x = 2.
   let xs: [F32; 1] = [2.0]
   let off = block_guards_an_init_part.render(block_guards_an_init_part.Config { a: 4 }, block_guards_an_init_part.Params { d: 0 }, xs, 8.0)
@@ -221,7 +221,7 @@ test "a condition of block guards a part of init" {
   assert on.out[0] == 50.0
 }
 
-test "a condition of block guards a part of init: a = 0 and d = 0 divide nowhere" {
+test "a condition of param guards a part of init: a = 0 and d = 0 divide nowhere" {
   let xs: [F32; 1] = [2.0]
   let o = block_guards_an_init_part.render(block_guards_an_init_part.Config { a: 0 }, block_guards_an_init_part.Params { d: 0 }, xs, 8.0)
   assert o.out[0] == 2.0

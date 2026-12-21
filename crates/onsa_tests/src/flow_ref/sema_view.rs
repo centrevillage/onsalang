@@ -403,12 +403,12 @@ impl Callee<'_> {
     }
 }
 
-/// A stage of a flow (§11.3): `init`, `block`, the events of a source, and a tick of the ratio `2^r` of `sample` (`Tick(0)` is `sample`, a slower tick `r < 0`,
+/// A stage of a flow (§11.3): `init`, `param`, the events of a source, and a tick of the ratio `2^r` of `sample` (`Tick(0)` is `sample`, a slower tick `r < 0`,
 /// §11.9). An input of a declaration is at any of them (`stage_of` of its clock).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Init,
-    Block,
+    Param,
     /// The stage of an event source (§11.11, W7-11 U2): the input of that index of the declaration, or a call (`events::call_src`); `EVENT` for an event input or output as a declaration says it, before its source is known.
     Event(u32),
     Tick(i32),
@@ -428,14 +428,14 @@ pub const EVENT: u32 = u32::MAX;
 pub(super) fn stage_of(clock: Clock) -> Result<Stage, Fault> {
     match clock {
         Clock::Init => Ok(Stage::Init),
-        Clock::Block => Ok(Stage::Block),
+        Clock::Param => Ok(Stage::Param),
         Clock::Tick(onsa_sema::clock::Ratio(r)) => Ok(Stage::Tick(r)),
         Clock::Event(_) => Ok(Stage::Event(EVENT)),
         _ => Err(Fault::Unavailable("a clock of no stage the evaluator has")),
     }
 }
 
-/// The ratio `r` of the tick an input is declared at, as a caller reads it (`sample * 2^r`, §11.9): `None` for the parameter kinds.
+/// The ratio `r` of the tick an input is declared at, as a caller reads it (`sample * 2^r`, §11.9): `None` for the tickless clocks.
 pub(super) fn input_ratio(input: &FlowInput) -> Option<i32> {
     match input.caller_clock() {
         Clock::Tick(onsa_sema::clock::Ratio(r)) => Some(r),
@@ -452,7 +452,7 @@ pub fn input_stage(input: &FlowInput) -> Result<Stage, Fault> {
 pub fn input_stage_in(decl: &FlowDef, stages: &[Option<super::flow::Clock>], n: usize) -> Result<Stage, Fault> {
     match stages.get(n).copied().flatten() {
         Some(super::flow::Clock::Init) => Ok(Stage::Init),
-        Some(_) => Ok(Stage::Block),
+        Some(_) => Ok(Stage::Param),
         None => input_stage(decl.inputs.get(n).ok_or(Fault::Internal("an input that is not there"))?),
     }
 }
@@ -503,7 +503,7 @@ pub fn output_stage(decl: &FlowDef) -> Result<Stage, Fault> {
 fn name_stage(name: ClockName) -> Stage {
     match name {
         ClockName::Init => Stage::Init,
-        ClockName::Block => Stage::Block,
+        ClockName::Param => Stage::Param,
         ClockName::Sample => Stage::Sample,
     }
 }

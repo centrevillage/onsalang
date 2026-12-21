@@ -516,19 +516,19 @@ mod tests {
     fn param_values_keep_the_input_type_and_distinct_roots() {
         use onsa_core::{ParamKey::*, ParamNumber::*, params};
         let src = "pub flow g(
-  @param(default: { let n: I8 = -5\n n }) a: I8 at block,
-  @param(default: { let n: I8 = 2\n n }) b: I8 at block,
-  @param(min: 0.0, max: 1.0, default: 0.5) gain: F32 at block,
-  @param(default: -0.0) z: F32 at block,
-  @param(default: 1.0000000000000002) wide: F64 at block,
-  @param(default: !false) flag: Bool at block,
+  @param(default: { let n: I8 = -5\n n }) a: I8 at param,
+  @param(default: { let n: I8 = 2\n n }) b: I8 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5) gain: F32 at param,
+  @param(default: -0.0) z: F32 at param,
+  @param(default: 1.0000000000000002) wide: F64 at param,
+  @param(default: !false) flag: Bool at param,
 ) -> F32 at sample { gain }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let a = analyze_loaded(&mut loaded).unwrap();
         let m = lower_evaluated(&a, Purpose::Check).unwrap();
         let ps = &m.flows[0].params;
         let info = |i: usize| {
-            let Some(params::BlockMeta::Param(p)) = &ps[i].2 else { panic!() };
+            let Some(params::ParamInputMeta::Param(p)) = &ps[i].2 else { panic!() };
             params::info(&m, p)
         };
         for (index, value) in
@@ -564,7 +564,7 @@ mod tests {
             ("F64", "min: 0.0, default: 1.0, scale: \"log\"", &["0.0"]),
             ("F64", "min: 0.1, default: 1.0, scale: \"log\"", &[]),
         ] {
-            let src = format!("flow f(@param({keys}) x: {ty} at block) -> {ty} at sample {{ x }}");
+            let src = format!("flow f(@param({keys}) x: {ty} at param) -> {ty} at sample {{ x }}");
             let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
             let ds = check_loaded(&mut loaded).unwrap().diagnostics;
             let mut spans = Vec::new();
@@ -575,7 +575,7 @@ mod tests {
             assert_eq!(spans, errors, "{src}");
         }
         // The numbers of the text are in the form of `Show` (§6.3).
-        let src = "flow f(@param(min: 1.0e300, max: 1.0e20, default: 2.0) x: F64 at block) -> F64 at sample { x }";
+        let src = "flow f(@param(min: 1.0e300, max: 1.0e20, default: 2.0) x: F64 at param) -> F64 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let ds = check_loaded(&mut loaded).unwrap().diagnostics;
         let text = "`@param` `min` (1.0e300) must be less than `max` (100000000000000000000.0) (§11.7)";
@@ -585,7 +585,7 @@ mod tests {
     #[test]
     fn failed_param_min_is_not_missing() {
         let src =
-            "flow f(@param(min: 1 / 0, scale: \"log\", max: 2, default: 3) x: I32 at block) -> I32 at sample { x }";
+            "flow f(@param(min: 1 / 0, scale: \"log\", max: 2, default: 3) x: I32 at param) -> I32 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let ds = check_loaded(&mut loaded).unwrap().diagnostics;
         assert_eq!(ds.len(), 2, "{ds:?}");
@@ -596,7 +596,7 @@ mod tests {
 
     #[test]
     fn multiple_param_keys_read_one_failed_constant() {
-        let src = "const K: I32 = 1 / 0\npub flow f(@param(min: K, default: K) x: I32 at block) -> I32 at sample { x }";
+        let src = "const K: I32 = 1 / 0\npub flow f(@param(min: K, default: K) x: I32 at param) -> I32 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let ds = check_loaded(&mut loaded).unwrap().diagnostics;
         assert_eq!(ds.len(), 1);
@@ -609,7 +609,7 @@ mod tests {
         let src = "pub fn n(s: Str) -> U32 { s.len() }
 pub const LOST: U32 = n(\"abc\")
 pub const KEEP: U32 = 2 + 3
-pub flow f(@param(default: 2 + 2) x: I32 at block) -> I32 at sample { x }";
+pub flow f(@param(default: 2 + 2) x: I32 at param) -> I32 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let a = analyze_loaded(&mut loaded).unwrap();
         let c = check_analyzed_with(&loaded.sources, &a, |a| lower_for_check(a, Purpose::Interface)).unwrap();

@@ -30,8 +30,8 @@
 //! - [`interp_host`]: the host that runs the functions of the user's package in the interpreter (W7-19).
 //! - [`pattern`]: `match` and the `let` that takes a value apart, and the patterns they use (a guard is tried for
 //!   each way a `|` lets a pattern match).
-//! - [`flow`]: an instance of a flow: the clock of each `let`, the stages `init`, `block` and the ticks (`sample / N`, `sample`) of `process` run them in, `reset`,
-//!   and `render` and `Outcome` (a panic with the stage it is at: `init`, `block`, the frame `n`).
+//! - [`flow`]: an instance of a flow: the clock of each `let`, the stages `init`, `param` and the ticks (`sample / N`, `sample`) of `process` run them in, `reset`,
+//!   and `render` and `Outcome` (a panic with the stage it is at: `init`, `param`, the frame `n`).
 //! - [`branch`]: `par~` (a replica of its body for each value of its index, a state for each) and `if~` and `match~`
 //!   (every branch is evaluated, one is taken, an arm not taken has the default of its bindings).
 //! - [`boundary`]: an exported flow as the C API has it (§9.2, §14.2): `init`, `process` and `reset` with the status, a panic that

@@ -8,7 +8,7 @@
 // 使うのは、次に変わるまで同じ値): a flow with an input at `sample / 2` or `sample / 4`, an output at those clocks, or both, called with no modifier (its `sample` is the one of the caller). The argument of a slow
 // input is read at its ticks for a stream, but at the stage of the argument for a parameter (§11.3, S-1286). The caller reads a slow output at `sample` as the
 // last value made, the value of the tick at the frame of the tick (the new value at the same position). The model is the one of the rows (k, 0) and (m, 0) of the table of the ports (k, m = -1, -2) of
-// the evaluator's tests. Every run is 13 frames in the calls of 5, 4 and 4 frames with the `block` input 1, 2, 3 (the cut at the frame 5 is inside the window of a tick, so a value read between two ticks shows):
+// the evaluator's tests. Every run is 13 frames in the calls of 5, 4 and 4 frames with the `param` input 1, 2, 3 (the cut at the frame 5 is inside the window of a tick, so a value read between two ticks shows):
 // the ticks of `sample / 4` are at the frames 0, 4, 8, 12 and read 1, 1, 2, 3; those of `sample / 2` are at the frames 0, 2, …, 12 and read 1, 1, 1, 2, 2, 3, 3. Worked out by hand.
 
 flow keep4(x: F32 at (sample / 4)) -> F32 at sample {
@@ -31,14 +31,14 @@ flow ticks4() -> U32 at (sample / 4) {
   sample_tick()
 }
 
-// The output of the tick n is n + 1 + 100 w, `w` of `block` read where the output is made.
-flow made4(one: F32 at block, w: F32 at block) -> F32 at (sample / 4) {
+// The output of the tick n is n + 1 + 100 w, `w` of `param` read where the output is made.
+flow made4(one: F32 at param, w: F32 at param) -> F32 at (sample / 4) {
   let lf = prev~(one at (sample / 4), 1.0)
   let cnt = prev~(^cnt) + lf
   cnt + w * 100.0
 }
 
-flow made2(one: F32 at block, w: F32 at block) -> F32 at (sample / 2) {
+flow made2(one: F32 at param, w: F32 at param) -> F32 at (sample / 2) {
   let lf = prev~(one at (sample / 2), 1.0)
   let cnt = prev~(^cnt) + lf
   cnt + w * 100.0
@@ -49,34 +49,34 @@ flow plus_one(x: F32 at (sample / 4)) -> F32 at sample {
   b at sample
 }
 
-pub flow param_in4(p: F32 at block) -> F32 at sample {
+pub flow param_in4(p: F32 at param) -> F32 at sample {
   keep4~(p)
 }
 
-pub flow param_in2(p: F32 at block) -> F32 at sample {
+pub flow param_in2(p: F32 at param) -> F32 at sample {
   keep2~(p)
 }
 
-pub flow slow_in4(p: F32 at block) -> F32 at sample {
+pub flow slow_in4(p: F32 at param) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   keep4~(a)
 }
 
-pub flow stream_in4(one: F32 at block) -> F32 at sample {
+pub flow stream_in4(one: F32 at param) -> F32 at sample {
   let lf = prev~(one at (sample / 4), 1.0)
   let cnt = prev~(^cnt) + lf
   keep4~(cnt)
 }
 
-pub flow both4(p: F32 at block) -> F32 at sample {
+pub flow both4(p: F32 at param) -> F32 at sample {
   lag4~(p) at sample
 }
 
-pub flow both2(p: F32 at block) -> F32 at sample {
+pub flow both2(p: F32 at param) -> F32 at sample {
   lag2~(p) at sample
 }
 
-pub flow chain4(p: F32 at block) -> F32 at sample {
+pub flow chain4(p: F32 at param) -> F32 at sample {
   lag4~(lag4~(p)) at sample
 }
 
@@ -84,11 +84,11 @@ pub flow time4() -> U32 at sample {
   ticks4~() at sample
 }
 
-pub flow out4(one: F32 at block, w: F32 at block) -> F32 at sample {
+pub flow out4(one: F32 at param, w: F32 at param) -> F32 at sample {
   made4~(one, w) at sample
 }
 
-pub flow out2(one: F32 at block, w: F32 at block) -> F32 at sample {
+pub flow out2(one: F32 at param, w: F32 at param) -> F32 at sample {
   made2~(one, w) at sample
 }
 
@@ -98,12 +98,12 @@ pub flow read_by_a_slower_stage() -> U32 at sample {
   u at sample
 }
 
-pub flow feeds_a_stage(p: F32 at block) -> F32 at sample {
+pub flow feeds_a_stage(p: F32 at param) -> F32 at sample {
   plus_one~(prev~(p at (sample / 4)))
 }
 
-test "a slow input of sample / 4 given a value of block reads the current call at every frame" {
-  // §11.3: x at sample reads p of block, which changes at frames 5 and 9, even between ticks.
+test "a slow input of sample / 4 given a value of param reads the current call at every frame" {
+  // §11.3: x at sample reads p of param, which changes at frames 5 and 9, even between ticks.
   var out: [F32; 13] = [-1.0; 13]
   var st = param_in4.init(8.0)
   param_in4.process(inout st, param_in4.Params { p: 1.0 }, inout out.slice(0, 5))
@@ -112,7 +112,7 @@ test "a slow input of sample / 4 given a value of block reads the current call a
   assert out == [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]
 }
 
-test "a slow input of sample / 2 given a value of block" {
+test "a slow input of sample / 2 given a value of param" {
   // The same cuts at frames 5 and 9 apply to keep2.
   var out: [F32; 13] = [-1.0; 13]
   var st = param_in2.init(8.0)
@@ -180,7 +180,7 @@ test "a slow output reads the new value at its tick: sample_tick() of the tick, 
   assert out == [0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12]
 }
 
-test "a slow output made of a counter and a value of block: block is read at the tick" {
+test "a slow output made of a counter and a value of param: param is read at the tick" {
   // made4 is n + 1 + 100 w at the tick n with w = 1, 1, 2, 3 at the ticks: 101, 102, 203, 304 (the frames 5 to 7, p = 2, hold 102).
   var out: [F32; 13] = [-1.0; 13]
   var st = out4.init(8.0)
@@ -190,7 +190,7 @@ test "a slow output made of a counter and a value of block: block is read at the
   assert out == [101.0, 101.0, 101.0, 101.0, 102.0, 102.0, 102.0, 102.0, 203.0, 203.0, 203.0, 203.0, 304.0]
 }
 
-test "a slow output of sample / 2 made of a counter and a value of block" {
+test "a slow output of sample / 2 made of a counter and a value of param" {
   // The ticks at 0, 2, …, 12 give n + 1 + 100 w with w = 1, 1, 1, 2, 2, 3, 3: 101, 102, 103, 204, 205, 306, 307, each for two frames.
   var out: [F32; 13] = [-1.0; 13]
   var st = out2.init(8.0)

@@ -68,7 +68,7 @@ pub flow in_init(x: F32 at sample, f0: F32 at init) -> F32 at sample {
   x * w
 }
 
-pub flow in_block(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at block) -> F32 at sample {
+pub flow in_block(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample {
   let c = exp(g)
   x * c
 }
@@ -109,7 +109,7 @@ fn the_flows_that_reach_a_transcendental() {
         ("in_a_generic", true, "`process` calls a generic `rt fn` that calls `exp`"),
         ("in_an_instance", true, "the flow makes an instance of a flow that calls `cos`"),
         ("in_init", true, "`sin` of an `init` input: only the `init` stage reaches it (the unit is the flow)"),
-        ("in_block", true, "`exp` of a `block` input: only the `block` stage reaches it"),
+        ("in_block", true, "`exp` of a `param` input: only the `param` stage reaches it"),
         ("in_a_value", true, "an `rt fn` passes a function value to one that calls it; `exp` is in the value"),
         ("in_a_closure", true, "an `rt fn` passes an anonymous function that calls `sin`"),
         ("in_a_value_not_called", true, "an `rt fn` makes a function value (a field) that nothing calls"),

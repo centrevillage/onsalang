@@ -3,31 +3,31 @@
 // mode = "test"
 // spec = ["§11.3", "§11.6", "§11.9"]
 
-// W7-09 U2s/t, S-1196, S-1161 (spec §11.3): "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段（定数・`init`・`block`）の式として扱う"、"パラメータの種類の値だけで決まる式は、刻みのクロックを付けてもこのフィールドを作らない"、
+// W7-09 U2s/t, S-1196, S-1161 (spec §11.3): "刻まない値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段（定数・`init`・`param`）の式として扱う"、"刻まない値だけで決まる式は、刻みのクロックを付けてもこのフィールドを作らない"、
 // and the example `hoist`: `let q = ((p at (sample / 4)) * 2.0) at sample` is "読む位置の `p` の 2 倍". The value is the one of the `p` of the call that reads it (not the `p` that a last tick of `sample / 4` kept), it needs
-// no `Default` (the field of a tick that a faster stage reads is not made, so E0816 does not apply: `Gain` has none), and its panic is the panic of the `block` stage, a call of 0 frames too. `x` is
-// the `sample` input, `p` and `m` of `block`. The tick is not counted by this case: the value does not depend on the frame (the reading of a value that is not of the parameter kinds, `(lf at sample) * 2.0`,
+// no `Default` (the field of a tick that a faster stage reads is not made, so E0816 does not apply: `Gain` has none), and its panic is the panic of the `param` stage, a call of 0 frames too. `x` is
+// the `sample` input, `p` and `m` of `param`. The tick is not counted by this case: the value does not depend on the frame (the reading of a value that is not of the tickless clocks, `(lf at sample) * 2.0`,
 // is the work of the fields of a slow tick, U2r2).
 
 pub struct Gain {
   g: F32,
 }
 
-pub flow computed_part(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow computed_part(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x * (((p at (sample / 4)) * 2.0) at sample)
 }
 
-pub flow let_of_a_ratio(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow let_of_a_ratio(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let m = p at (sample / 4)
   x * ((m * 2.0) at sample)
 }
 
-pub flow no_default(x: F32 at sample, p: Gain at block) -> F32 at sample {
+pub flow no_default(x: F32 at sample, p: Gain at param) -> F32 at sample {
   let m = p at (sample / 4)
   x * ((m.g * 2.0) at sample)
 }
 
-pub flow divided_at_a_ratio(x: I32 at sample, n: I32 at block, m: I32 at block) -> I32 at sample {
+pub flow divided_at_a_ratio(x: I32 at sample, n: I32 at param, m: I32 at param) -> I32 at sample {
   x + (((n at (sample / 4)) / m) at sample)
 }
 
@@ -60,15 +60,15 @@ test "a ratio of a type with no Default is read at sample: no field of a tick, s
   assert o.out[0] == 9.0
 }
 
-test "a division at a ratio of a block value panics in a call of 0 frames (the block stage)" {
+test "a division at a ratio of a param value panics in a call of 0 frames (the param stage)" {
   let xs: [I32; 1] = [1]
   var out: [I32; 1] = [7]
   var st = divided_at_a_ratio.init(8.0)
-  divided_at_a_ratio.process(inout st, divided_at_a_ratio.Params { n: 6, m: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a division at a ratio of a block value panics in a call of 0 frames (the block stage)"
+  divided_at_a_ratio.process(inout st, divided_at_a_ratio.Params { n: 6, m: 0 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a division at a ratio of a param value panics in a call of 0 frames (the param stage)"
   assert out[0] == 7
 }
 
-test "a division at a ratio of a block value gives its value: 6 / 3 = 2" {
+test "a division at a ratio of a param value gives its value: 6 / 3 = 2" {
   let xs: [I32; 2] = [1, 10]
   let o = divided_at_a_ratio.render(divided_at_a_ratio.Params { n: 6, m: 3 }, xs, 8.0)
   assert o.out[0] == 3

@@ -77,7 +77,7 @@ fn test_text(t: &TestRun) -> String {
         Some(Panic::Eval) => s += "panic eval\n",
         Some(Panic::Call(PanicAt::Init)) => s += "panic init\n",
         Some(Panic::Call(PanicAt::Start)) => s += "panic start\n",
-        Some(Panic::Call(PanicAt::Block)) => s += "panic block\n",
+        Some(Panic::Call(PanicAt::Param)) => s += "panic param\n",
         Some(Panic::Call(PanicAt::Sample(n))) => _ = writeln!(s, "panic sample {n}"),
         None => {}
     }

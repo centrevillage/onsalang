@@ -1,5 +1,5 @@
 //! The order of the work of a stage on the evaluator (W7-11 U2b-e, S-1233, S-1206, S-1159, S-1126, S-1154, S-1128, S-1241, S-1242, §11.3, §3.5): in a stage the `let`s are walked from the top and the output last, the work of a call
-//! (its arguments and conditions first, then its `init`, its `block` or its tick) is done where the call is written, whether its output is read or not, and what a delay saves is stored after, the delays in the order they are
+//! (its arguments and conditions first, then its `init`, its `param` or its tick) is done where the call is written, whether its output is read or not, and what a delay saves is stored after, the delays in the order they are
 //! written. It shows only in the second panic, so each test has two divisions that panic and says which is reported (the text of its expression), worked out by hand in the comment.
 
 use super::expr_tests::i32v;
@@ -9,14 +9,14 @@ use super::reset_tests::outs;
 use super::state_tests::same;
 use super::value::{IntKind, Value};
 
-const KIDS: &str = "flow kb(x: I32 at sample, b: I32 at block) -> I32 at sample { x * (100 / b) }
+const KIDS: &str = "flow kb(x: I32 at sample, b: I32 at param) -> I32 at sample { x * (100 / b) }
 flow kn(x: I32 at sample, c: I32 at init) -> I32 at sample { x * (100 / c) }
-flow ks(x: U32 at sample, b: U32 at block) -> U32 at sample {
+flow ks(x: U32 at sample, b: U32 at param) -> U32 at sample {
   let t4 = sample_tick() at (sample / 4)
   let q = 100 / (t4 + b)
   x + (q at sample)
 }
-flow kc(x: I32 at sample, b: I32 at block) -> I32 at sample { x * (500 / b) }
+flow kc(x: I32 at sample, b: I32 at param) -> I32 at sample { x * (500 / b) }
 flow kk(x: I32 at (sample * 4)) -> I32 at sample { x[3] }
 flow kz(x: I32 at sample) -> I32 at (sample / 4) {
   let _ = 100 / x
@@ -54,14 +54,14 @@ fn first(src: &str, config: &[(&'static str, Value)], params: &[(&'static str, V
 }
 
 #[test]
-fn a_child_does_its_block_stage_where_it_is_written_before_or_after_a_part_of_the_stage_that_is_written_later_or_earlier()
+fn a_child_does_its_param_stage_where_it_is_written_before_or_after_a_part_of_the_stage_that_is_written_later_or_earlier()
  {
-    // d = 0: `kb~(x, d)` divides by its input `b` in its `block` stage, `x * (200 / d)` has a part `200 / d` of `block`. In a stage the lets are walked from the top and the output is one of them:
+    // d = 0: `kb~(x, d)` divides by its input `b` in its `param` stage, `x * (200 / d)` has a part `200 / d` of `param`. In a stage the lets are walked from the top and the output is one of them:
     // what is written first is first, so the child's `100 / b` and the part `200 / d` (written before the call: `x * (200 / d) + kb~(x, d)`), each way. An output that does not read the child (`let _`) does it all the same.
-    let after = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { kb~(x, d) + x * (200 / d) }";
-    let before = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { x * (200 / d) + kb~(x, d) }";
+    let after = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { kb~(x, d) + x * (200 / d) }";
+    let before = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { x * (200 / d) + kb~(x, d) }";
     let unread =
-        "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample {\n  let _ = kb~(x, d)\n  x * (200 / d)\n}";
+        "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {\n  let _ = kb~(x, d)\n  x * (200 / d)\n}";
     let d = [("d", i32v(0))];
     assert_eq!(first(after, &[], &d, i32v(1)), "(100 / b)");
     assert_eq!(first(before, &[], &d, i32v(1)), "(200 / d)");
@@ -71,11 +71,11 @@ fn a_child_does_its_block_stage_where_it_is_written_before_or_after_a_part_of_th
 #[test]
 fn the_calls_one_in_the_argument_of_the_other_do_their_work_inner_first_and_one_in_the_first_argument_of_a_delay_where_it_is_written()
  {
-    // `kc~(kb~(x, d), d)`: the inner call is in the argument of the outer, so it does its `block` stage first (`100 / b`, not the outer's `500 / b`). The first argument of a delay is not read by the stage
+    // `kc~(kb~(x, d), d)`: the inner call is in the argument of the outer, so it does its `param` stage first (`100 / b`, not the outer's `500 / b`). The first argument of a delay is not read by the stage
     // that the call is in (§11.4: it is saved at the end), but the call in it does its work where the delay is written (S-1241): `prev~(kb~(x, d)) + x * (200 / d)` reports `100 / b`.
-    let nested = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { kc~(kb~(x, d), d) }";
-    let delay = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { prev~(kb~(x, d)) + x * (200 / d) }";
-    let delay_later = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample { x * (200 / d) + prev~(kb~(x, d)) }";
+    let nested = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { kc~(kb~(x, d), d) }";
+    let delay = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { prev~(kb~(x, d)) + x * (200 / d) }";
+    let delay_later = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample { x * (200 / d) + prev~(kb~(x, d)) }";
     let d = [("d", i32v(0))];
     assert_eq!(first(nested, &[], &d, i32v(1)), "(100 / b)");
     assert_eq!(first(delay, &[], &d, i32v(1)), "(100 / b)");
@@ -98,8 +98,8 @@ fn the_init_of_a_delay_and_of_a_child_is_made_where_it_is_written_and_not_after_
 fn a_child_of_sample_over_4_does_its_tick_where_it_is_written_and_not_after_the_lets_of_the_tick_of_its_caller() {
     // b = 0: at the first tick the time is 0, so `ks`'s `100 / (t4 + b)` and the caller's `200 / (t + b)` both divide by 0 in the stage `sample / 4`. The call `ks~(x, b)` is written above the `let m`,
     // so its stage comes first (S-1206, S-1159: the child's tick is not run after the lets of the caller's tick); written below, `200 / (t + b)` is first.
-    let above = "flow f(x: U32 at sample, b: U32 at block) -> U32 at sample {\n  let l = ks~(x, b)\n  let t = sample_tick() at (sample / 4)\n  let m = 200 / (t + b)\n  l + (m at sample)\n}";
-    let below = "flow f(x: U32 at sample, b: U32 at block) -> U32 at sample {\n  let t = sample_tick() at (sample / 4)\n  let m = 200 / (t + b)\n  let l = ks~(x, b)\n  l + (m at sample)\n}";
+    let above = "flow f(x: U32 at sample, b: U32 at param) -> U32 at sample {\n  let l = ks~(x, b)\n  let t = sample_tick() at (sample / 4)\n  let m = 200 / (t + b)\n  l + (m at sample)\n}";
+    let below = "flow f(x: U32 at sample, b: U32 at param) -> U32 at sample {\n  let t = sample_tick() at (sample / 4)\n  let m = 200 / (t + b)\n  let l = ks~(x, b)\n  l + (m at sample)\n}";
     let b = [("b", Value::int(IntKind::U32, 0))];
     assert_eq!(first(above, &[], &b, Value::int(IntKind::U32, 1)), "100 / (t4 + b)");
     assert_eq!(first(below, &[], &b, Value::int(IntKind::U32, 1)), "200 / (t + b)");
@@ -211,16 +211,16 @@ fn the_argument_a_call_gathers_is_made_where_the_call_is_written_and_not_after_t
 
 #[test]
 fn a_part_that_reads_a_name_below_is_made_at_the_end_of_its_stage_whether_the_delay_is_read_or_not() {
-    // S-1244, §11.2, §11.3: `100 / (d + ^m)` in the first argument of the delay is a part of `block` (`m` is a `let` of `block` below). It is made at the end of the stage, after the `let`s and the output, so it panics in the stage
-    // `block` of a call of 0 frames (d = 0: `m` = 0), and a `let` of the stage that panics too, `200 / d` written below it, is first. The part of `init` (`n`, `m` of `init`) panics at `init`. Under the condition of
-    // `block` that does not hold (`d != 0`) it is not made.
-    let part = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample {\n  let q = prev~(x * (100 / (d + ^m)))\n  let m = d * 0\n  q\n}";
-    let with_let = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample {\n  let q = prev~(x * (100 / (d + ^m)))\n  let m = d * 0\n  let w = 200 / d\n  q + w\n}";
+    // S-1244, §11.2, §11.3: `100 / (d + ^m)` in the first argument of the delay is a part of `param` (`m` is a `let` of `param` below). It is made at the end of the stage, after the `let`s and the output, so it panics in the stage
+    // `param` of a call of 0 frames (d = 0: `m` = 0), and a `let` of the stage that panics too, `200 / d` written below it, is first. The part of `init` (`n`, `m` of `init`) panics at `init`. Under the condition of
+    // `param` that does not hold (`d != 0`) it is not made.
+    let part = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {\n  let q = prev~(x * (100 / (d + ^m)))\n  let m = d * 0\n  q\n}";
+    let with_let = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {\n  let q = prev~(x * (100 / (d + ^m)))\n  let m = d * 0\n  let w = 200 / d\n  q + w\n}";
     let at_init = "flow f(x: I32 at sample, n: I32 at init) -> I32 at sample {\n  let q = prev~(x * (100 / (n + ^m)))\n  let m = n * 0\n  q\n}";
-    let guarded = "flow f(x: I32 at sample, d: I32 at block) -> I32 at sample {\n  let q = prev~(x * (if d != 0 { 100 / (d + ^m) } else { 0 }))\n  let m = d * 0\n  q\n}";
+    let guarded = "flow f(x: I32 at sample, d: I32 at param) -> I32 at sample {\n  let q = prev~(x * (if d != 0 { 100 / (d + ^m) } else { 0 }))\n  let m = d * 0\n  q\n}";
     let d = [("d", i32v(0))];
-    assert_eq!(stopped(part, &[], &d, &[]), ("(100 / (d + ^m))".to_string(), PanicAt::Block));
-    assert_eq!(stopped(with_let, &[], &d, &[]), ("200 / d".to_string(), PanicAt::Block));
+    assert_eq!(stopped(part, &[], &d, &[]), ("(100 / (d + ^m))".to_string(), PanicAt::Param));
+    assert_eq!(stopped(with_let, &[], &d, &[]), ("200 / d".to_string(), PanicAt::Param));
     assert_eq!(stopped(at_init, &[("n", i32v(0))], &[], &[]), ("(100 / (n + ^m))".to_string(), PanicAt::Init));
     // d = 0 does not hold `d != 0`: the part is not made; the output (the stored value, 0) is 0 at both frames, and no panic.
     let guarded_ok = with_flow(&format!("{KIDS}{guarded}"), "f", move |view, def| {
@@ -257,9 +257,9 @@ fn a_part_of_a_tick_that_reads_a_name_below_is_kept_until_the_next_tick_and_goes
 
 #[test]
 fn each_replica_of_a_par_has_the_field_of_its_own_for_the_part_that_reads_a_name_below() {
-    // S-1244, S-1140: `k = p + 1` = 3 (p = 2) is of `block`; the parts `^k * from(i)` are 0 and 3 (replica 0, 1), each made at the end of `block` and kept by its replica. The delay of replica 1 gives x * 3 a sample late
+    // S-1244, S-1140: `k = p + 1` = 3 (p = 2) is of `param`; the parts `^k * from(i)` are 0 and 3 (replica 0, 1), each made at the end of `param` and kept by its replica. The delay of replica 1 gives x * 3 a sample late
     // (x = 1 2 3 4: 0 3 6 9), the one of replica 0 gives 0.
-    let src = "flow f(x: U32 at sample, p: U32 at block) -> U32 at sample {\n  let qs = par~ i in 0 ..< 2 { prev~(x * (^k * i)) }\n  let k = p + 1\n  qs[0] + qs[1]\n}";
+    let src = "flow f(x: U32 at sample, p: U32 at param) -> U32 at sample {\n  let qs = par~ i in 0 ..< 2 { prev~(x * (^k * i)) }\n  let k = p + 1\n  qs[0] + qs[1]\n}";
     let got = with_flow(&format!("{KIDS}{src}"), "f", move |view, def| {
         let mut me = Instance::init(view, def, 8.0, &[], None).expect("init");
         let xs = [1, 2, 3, 4].map(|n| Value::int(IntKind::U32, n));
@@ -279,7 +279,7 @@ fn a_branch_whose_condition_reads_a_name_below_is_done_where_written() {
 
 #[test]
 fn the_init_of_a_delay_that_reads_a_name_below_is_made_at_the_end_of_init() {
-    // S-1244 (the same rule as the part of `block`): `prev~(x, ^k)` starts from `k = c + 1` = 5 of `init`, made at the end of `init`. The outer delay saves the output of the inner one: x = 1 2 3 gives the inner outputs 5 1 2, and
+    // S-1244 (the same rule as the part of `param`): `prev~(x, ^k)` starts from `k = c + 1` = 5 of `init`, made at the end of `init`. The outer delay saves the output of the inner one: x = 1 2 3 gives the inner outputs 5 1 2, and
     // the outer 0 5 1.
     let src = "flow f(x: I32 at sample, c: I32 at init) -> I32 at sample {\n  let q = prev~(prev~(x, ^k))\n  let k = c + 1\n  q\n}";
     let got = with_flow(&format!("{KIDS}{src}"), "f", move |view, def| {

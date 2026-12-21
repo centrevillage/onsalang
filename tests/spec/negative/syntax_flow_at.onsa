@@ -11,7 +11,7 @@
 // token cannot be told apart from a clock the writer meant).
 
 // The clock is missing, in an input and in the output.
-pub flow input_without_a_clock(x: F32 at, y: F32 at block) -> F32 at sample {   //~ E0002
+pub flow input_without_a_clock(x: F32 at, y: F32 at param) -> F32 at sample {   //~ E0002
   x
 }
 
@@ -37,11 +37,11 @@ pub flow clock_is_a_keyword(x: F32 at true) -> F32 at sample {   //~ E0002
 }
 
 // A second `at` in a head: the clock ends the type, a `,` or `)` is what follows.
-pub flow two_clocks_in_an_input(x: F32 at sample at block) -> F32 at sample {   //~ E0002
+pub flow two_clocks_in_an_input(x: F32 at sample at param) -> F32 at sample {   //~ E0002
   x
 }
 
-pub flow two_clocks_in_the_output(x: F32 at sample) -> F32 at sample at block {   //~ E0002
+pub flow two_clocks_in_the_output(x: F32 at sample) -> F32 at sample at param {   //~ E0002
   x
 }
 
@@ -59,26 +59,26 @@ pub flow clock_without_an_output_type(x: F32 at sample) -> at sample {   //~ E00
 }
 
 // In an expression: the clock is missing, is not a name, or the `at` has no operand.
-pub flow expression_without_a_clock(x: F32 at block) -> F32 at sample {
+pub flow expression_without_a_clock(x: F32 at param) -> F32 at sample {
   mix(x at)   //~ E0002
 }
 
-pub flow expression_clock_is_a_number(x: F32 at block) -> F32 at sample {
+pub flow expression_clock_is_a_number(x: F32 at param) -> F32 at sample {
   let a = x at 1   //~ E0002
   a
 }
 
-pub flow expression_clock_is_a_string(x: F32 at block) -> F32 at sample {
+pub flow expression_clock_is_a_string(x: F32 at param) -> F32 at sample {
   let a = x at "sample"   //~ E0002
   a
 }
 
-pub flow at_without_an_operand(x: F32 at block) -> F32 at sample {
+pub flow at_without_an_operand(x: F32 at param) -> F32 at sample {
   let a = at sample   //~ E0002
   a
 }
 
-pub flow at_after_an_operator(x: F32 at block) -> F32 at sample {
+pub flow at_after_an_operator(x: F32 at param) -> F32 at sample {
   let a = x + at sample   //~ E0002
   a
 }
@@ -86,7 +86,7 @@ pub flow at_after_an_operator(x: F32 at block) -> F32 at sample {
 // `at` does not continue a line (the list of §2.5 has the binary operators, the range symbols,
 // `=`, `->` and attributes), so on a line of its own it starts a statement, and no statement
 // starts with it.
-pub flow at_starts_a_line(x: F32 at block) -> F32 at sample {
+pub flow at_starts_a_line(x: F32 at param) -> F32 at sample {
   let a = x
   at sample   //~ E0002
 }

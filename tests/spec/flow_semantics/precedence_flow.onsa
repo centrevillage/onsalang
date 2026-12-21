@@ -13,19 +13,19 @@
 // semantics/precedence_contexts.onsa.
 
 // y[n] = x[n] * g + 0.5 * x[n-1]  (a flat fold would give (x * g + prev~(x)) * 0.5)
-pub flow mix(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow mix(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let y = x * g + prev~(x) * 0.5
   y
 }
 
 // y[n] = x[n] * g + 0.5 * y[n-1]
-pub flow feedback(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow feedback(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let y = x * g + 0.5 * prev~(^y)
   y
 }
 
 // The comparison binds tighter than `&&`, and the product tighter than the comparison.
-pub flow window(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow window(x: F32 at sample, g: F32 at param) -> F32 at sample {
   if x * g > 2.0 && x < 10.0 {
     1.0
   } else {
@@ -33,15 +33,15 @@ pub flow window(x: F32 at sample, g: F32 at block) -> F32 at sample {
   }
 }
 
-// k is a block-rate sum of a product; the sample-rate sum uses it.
-pub flow gain_offset(x: F32 at sample, g: F32 at block) -> F32 at sample {
+// k is a param-rate sum of a product; the sample-rate sum uses it.
+pub flow gain_offset(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let k = g * 2.0 + 1.0
   let y = x * k + g * g
   y
 }
 
 // The input of a delay is a sum of a product: d[n] = x[n-1] * g + 1.0 for n >= 1, 0.0 at n = 0.
-pub flow delayed(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow delayed(x: F32 at sample, g: F32 at param) -> F32 at sample {
   prev~(x * g + 1.0)
 }
 
@@ -101,7 +101,7 @@ test "a comparison of a product and a comparison under && in a condition" {
   assert p.out[3] == 1.0
 }
 
-test "a block-rate sum of a product feeds a sample-rate sum" {
+test "a param-rate sum of a product feeds a sample-rate sum" {
   // g = 0.5: k = 2.0, y = 2 x + 0.25.
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   let o = gain_offset.render(gain_offset.Params { g: 0.5 }, xs, 8.0)

@@ -7,5 +7,5 @@
 // fails (`SF` owns a `Buf`) and the field `q: Buf[fl.Params]` fails (`Params` owns the `Buf` of the input): two E0416
 // whichever is written first, and no E0810.
 
-pub flow fl(x: F32 at sample, p: Buf[SF] at block) -> F32 at sample { x }   //~ E0416
+pub flow fl(x: F32 at sample, p: Buf[SF] at param) -> F32 at sample { x }   //~ E0416
 pub struct SF { q: Buf[fl.Params] }   //~ E0416

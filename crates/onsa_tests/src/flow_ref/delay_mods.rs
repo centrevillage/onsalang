@@ -1,7 +1,7 @@
 //! A chain of `.when~(c)` and `.reset_if~(r)` on a built-in delay (§11.10: "受け手は flow の呼び出し（組込みの遅延を含む。括弧で包んでもよい）"). The delay ticks at K, the clock of its first
 //! argument (§11.4), and takes no `.down~`/`.up~` (E0812), so the place P of each modifier is K and so is the W of a `when~` (§11.10, §11.9: "組込みの遅延は第 1 引数のクロック"). The chain
 //! is the expression, made at each tick of K (or by the stage of K that `hoist.rs` gives it), so a tick of it is one evaluation: the modifiers are taken from the outermost in. A
-//! `reset_if~` whose condition holds at its tick R (the clock of the condition, `at` included, or K for a value of the parameter kinds and `sample_tick()`) puts the values and the write
+//! `reset_if~` whose condition holds at its tick R (the clock of the condition, `at` included, or K for a tickless value and `sample_tick()`) puts the values and the write
 //! position of the delay back to its `init` (the copy made at `init`, which keeps a value of the kind `init`) and the output each `when~` inside it holds to `T.default()`, before the delay
 //! reads. R is not faster than K (E0815): a slower one is on the grid of the part it wraps, which is the caller's outside every `when~` (§11.9: the tick of R comes first at its position,
 //! and the delay has no other work there) and, inside one, the frames the part ran ("`when~` の中の格子は動いた刻みで数える"; a run at K is 2^-K frames of `sample`). A `when~` whose condition

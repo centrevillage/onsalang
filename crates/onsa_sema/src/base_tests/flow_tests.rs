@@ -9,7 +9,7 @@ pub const FLOWS: &str = "pub struct Gain {
 pub flow gain(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -21,7 +21,7 @@ pub flow forward(e: U32 at event) -> U32 at event { Some(e) }
 
 pub flow leaf(x: F32 at sample) -> F32 at sample { x }
 pub flow mid(x: F32 at sample) -> F32 at sample { leaf~(x) }
-pub flow nested(p: F32 at block, q: F32 at init) -> F32 at sample { mid~(p) + mid~(q) }
+pub flow nested(p: F32 at param, q: F32 at init) -> F32 at sample { mid~(p) + mid~(q) }
 pub flow slow(x: F32 at (sample / 4096)) -> F32 at sample { leaf~(x).down~(4096) at sample }
 
 pub flow h(c: F32 at (sample / 1048576), x: F32 at sample) -> F32 at sample {
@@ -38,7 +38,7 @@ pub flow wg(x: F32 at sample) -> F32 at sample { g~(x) }
 // Reuse every group, including the last one regardless of their order.
 pub const REUSE: &str = "use std.trial.{mid, leaf, h}
 
-pub flow f(p: F32 at block, q: F32 at init, x: F32 at sample) -> F32 at sample {
+pub flow f(p: F32 at param, q: F32 at init, x: F32 at sample) -> F32 at sample {
   mid~(p) + mid~(q) + leaf~(p) + leaf~(q) + h~(0.5, x)
 }
 ";
@@ -61,11 +61,11 @@ pub const CASES: &[(&str, Option<Code>)] = &[
     (TWICE, None),
     ("impl I32 {\n  pub fn twice(self) -> I32 { self * 2 }\n}\n", Some(Code::E0307)),
     (
-        "use std.trial.{slow}\n\npub flow f(k: F32 at block) -> F32 at sample { slow~(k).down~(8192) at sample }\n",
+        "use std.trial.{slow}\n\npub flow f(k: F32 at param) -> F32 at sample { slow~(k).down~(8192) at sample }\n",
         Some(Code::E0808),
     ),
     (
-        "use std.trial.{g}\n\npub flow f(k: F32 at block) -> F32 at sample {\n  let y = g~(k).down~(4096)\n  y at sample\n}\n",
+        "use std.trial.{g}\n\npub flow f(k: F32 at param) -> F32 at sample {\n  let y = g~(k).down~(4096)\n  y at sample\n}\n",
         Some(Code::E0808),
     ),
 ];

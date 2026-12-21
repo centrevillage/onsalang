@@ -7,12 +7,12 @@
 // are where the frame count says): the delays at `sample / 4` in the arms of an `if~` and a `match~`, in the replicas of a `par~`, and in a `par~` in an arm. The delay of an arm that is not
 // chosen goes on ticking, so the arm that is chosen later gives its own history, not its init. Worked out by hand (p = 3: the arm `p` stores 3, the arm `p * 2` stores 6).
 
-pub flow in_arms(c: Bool at block, p: F32 at block) -> F32 at sample {
+pub flow in_arms(c: Bool at param, p: F32 at param) -> F32 at sample {
   let y = if~ c { prev~(p at (sample / 4)) } else { prev~((p * 2.0) at (sample / 4)) }
   y at sample
 }
 
-pub flow in_match(n: U32 at block, p: F32 at block) -> F32 at sample {
+pub flow in_match(n: U32 at param, p: F32 at param) -> F32 at sample {
   let y = match~ n {
     0 => prev~(p at (sample / 4)),
     _ => prev~((p * 2.0) at (sample / 4)),
@@ -20,12 +20,12 @@ pub flow in_match(n: U32 at block, p: F32 at block) -> F32 at sample {
   y at sample
 }
 
-pub flow in_par(p: F32 at block) -> F32 at sample {
+pub flow in_par(p: F32 at param) -> F32 at sample {
   let ys = par~ i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 4)) }
   (ys[0] at sample) + (ys[1] at sample) * 10.0
 }
 
-pub flow par_in_an_arm(c: Bool at block, p: F32 at block) -> F32 at sample {
+pub flow par_in_an_arm(c: Bool at param, p: F32 at param) -> F32 at sample {
   let y = if~ c {
     (par~ i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 4)) })[1]
   } else {

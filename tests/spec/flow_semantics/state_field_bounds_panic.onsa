@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.4", "§11.6", "§11.9", "§11.10", "§11.11", "§9.2", "§3.4"]
 
 // W8-20 U4/t (S-1298, "§9.2 は外す検査を約束しない"): a value of a slower stage with no upper bound (`sel` itself, `sel + 1`, an `if` value whose guard is wider than the table, one element of a struct literal) that `sample` reads as an index.
-// `TAB[k]` is 100 + k (64 elements); `TAB[base + (i & 7)]` is of `sample`, so the panic is at the frame (§11.3); `TAB[base]` and `p.lo + p.hi` (all of `block`) are panics of `block`, in a call of 0 frames too (§11.3, §11.6).
+// `TAB[k]` is 100 + k (64 elements); `TAB[base + (i & 7)]` is of `sample`, so the panic is at the frame (§11.3); `TAB[base]` and `p.lo + p.hi` (all of `param`) are panics of `param`, in a call of 0 frames too (§11.3, §11.6).
 // `i`: 8 15 3 (`i & 7` = 0 7 3): the first index out of range is 64, at the frame 1 for a base of 57 and at the frame 0 for 64. The values in range are worked out by hand. The flows with a bound are in state_field_bounds_values.onsa.
 
 const TAB: [U32; 64] = [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163]
@@ -21,17 +21,17 @@ struct Pair {
 
 // ---- a write with no bound: sel, sel + 1, an `if` value of a guard 60 wide
 
-pub flow raw(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow raw(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = sel
   TAB[base + (i & 7)]
 }
 
-pub flow wide(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow wide(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = if sel < 60 { sel } else { 0 }
   TAB[base + (i & 7)]
 }
 
-pub flow succ(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow succ(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = sel + 1
   TAB[base + (i & 7)]
 }
@@ -82,13 +82,13 @@ test "succ: sel = 56 gives base 57 and reads 64 at the frame 1" {
   let _ = succ.render(succ.Params { sel: 56 }, XS, 8.0) //~ PANIC "succ: sel = 56 gives base 57 and reads 64 at the frame 1"
 }
 
-test "succ: sel + 1 overflows at the block of a call of 0 frames (§3.4, §11.6)" {
-  let _ = succ.render(succ.Params { sel: 4294967295 }, NONE, 8.0) //~ PANIC "succ: sel + 1 overflows at the block of a call of 0 frames (§3.4, §11.6)"
+test "succ: sel + 1 overflows at the param of a call of 0 frames (§3.4, §11.6)" {
+  let _ = succ.render(succ.Params { sel: 4294967295 }, NONE, 8.0) //~ PANIC "succ: sel + 1 overflows at the param of a call of 0 frames (§3.4, §11.6)"
 }
 
-// ---- the table read with no sample operand (all of `block`): a panic of the stage of the value
+// ---- the table read with no sample operand (all of `param`): a panic of the stage of the value
 
-pub flow blk_t(sel: U32 at block) -> U32 at sample {
+pub flow blk_t(sel: U32 at param) -> U32 at sample {
   TAB[sel]
 }
 
@@ -97,32 +97,32 @@ test "blk_t: TAB[63] is the last element (163 at both frames)" {
   assert a.out[0] == 163 && a.out[1] == 163
 }
 
-test "blk_t: TAB[64] is one past the end: a panic of block" {
-  let _ = blk_t.render(blk_t.Params { sel: 64 }, 2, 8.0) //~ PANIC "blk_t: TAB[64] is one past the end: a panic of block"
+test "blk_t: TAB[64] is one past the end: a panic of param" {
+  let _ = blk_t.render(blk_t.Params { sel: 64 }, 2, 8.0) //~ PANIC "blk_t: TAB[64] is one past the end: a panic of param"
 }
 
-test "blk_t: the same in a call of 0 frames (the block is evaluated once in each call)" {
-  let _ = blk_t.render(blk_t.Params { sel: 64 }, 0, 8.0) //~ PANIC "blk_t: the same in a call of 0 frames (the block is evaluated once in each call)"
+test "blk_t: the same in a call of 0 frames (the param is evaluated once in each call)" {
+  let _ = blk_t.render(blk_t.Params { sel: 64 }, 0, 8.0) //~ PANIC "blk_t: the same in a call of 0 frames (the param is evaluated once in each call)"
 }
 
 // ---- one element of a struct literal with no bound, two flows with the same fields in the state of one flow
 
-pub flow rec_raw(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow rec_raw(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let p = Pair { lo: sel & 31, hi: sel }
   TAB[p.lo + p.hi + (i & 7)]
 }
 
-flow lane_m(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+flow lane_m(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = sel & 31
   TAB[base + (i & 7)]
 }
 
-flow lane_r(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+flow lane_r(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let base = sel
   TAB[base + (i & 7)]
 }
 
-pub flow lanes(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow lanes(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   lane_m~(i, sel) + lane_r~(i, sel)
 }
 
@@ -139,8 +139,8 @@ test "rec_raw: sel = 29 gives 58 and reads 65 at the frame 1" {
   let _ = rec_raw.render(rec_raw.Params { sel: 29 }, XS, 8.0) //~ PANIC "rec_raw: sel = 29 gives 58 and reads 65 at the frame 1"
 }
 
-test "rec_raw: sel = 2^32 - 1 overflows lo + hi, a value of block, at the block" {
-  let _ = rec_raw.render(rec_raw.Params { sel: 4294967295 }, NONE, 8.0) //~ PANIC "rec_raw: sel = 2^32 - 1 overflows lo + hi, a value of block, at the block"
+test "rec_raw: sel = 2^32 - 1 overflows lo + hi, a value of param, at the param" {
+  let _ = rec_raw.render(rec_raw.Params { sel: 4294967295 }, NONE, 8.0) //~ PANIC "rec_raw: sel = 2^32 - 1 overflows lo + hi, a value of param, at the param"
 }
 
 test "lanes: lane_m (sel & 31) + lane_r (sel): 200 + (sel & 31) + sel + 2 * off" {
@@ -158,31 +158,31 @@ test "lanes: sel = 57: the instance with no bound reads 64 at the frame 1" {
 
 // ---- the delay of `sel at sample` (0 at the first frame, then sel) in the replicas of par~, with reset_if~, with when~, in a part of `sample / 4`
 
-pub flow dly_u(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow dly_u(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let d = prev~(sel at sample)
   TAB[d + (i & 7)]
 }
 
-pub flow par_u(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow par_u(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let ys = par~ k in 0 ..< 3 { TAB[prev~(sel at sample) + k + (i & 7)] }
   ys[0] + ys[1] + ys[2]
 }
 
-pub flow rst_u(i: U32 at sample, r: Bool at sample, sel: U32 at block) -> U32 at sample {
+pub flow rst_u(i: U32 at sample, r: Bool at sample, sel: U32 at param) -> U32 at sample {
   let d = prev~(sel at sample).reset_if~(r)
   TAB[d + (i & 7)]
 }
 
-pub flow whn_u(i: U32 at sample, run: Bool at sample, sel: U32 at block) -> U32 at sample {
+pub flow whn_u(i: U32 at sample, run: Bool at sample, sel: U32 at param) -> U32 at sample {
   let d = prev~(sel at sample).when~(run)
   TAB[d + (i & 7)]
 }
 
-flow ctl_u(p: U32 at block) -> U32 at sample {
+flow ctl_u(p: U32 at param) -> U32 at sample {
   prev~(p at sample)
 }
 
-pub flow dwn_u(i: U32 at sample, sel: U32 at block) -> U32 at sample {
+pub flow dwn_u(i: U32 at sample, sel: U32 at param) -> U32 at sample {
   let c = ctl_u~(sel).down~(4)
   TAB[(c at sample) + (i & 7)]
 }

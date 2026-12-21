@@ -86,7 +86,7 @@ pub fn no_dots_nothing_written() -> Item {
 }
 
 // the flows of the generated structs have no default in them
-pub flow with_block(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow with_block(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 

@@ -73,7 +73,7 @@ pub flow output_clock_missing(h: Hid at sample) -> F32 {   //~ E0810
   1.0
 }
 
-pub flow output_clock_block(h: Hid at sample) -> F32 at block {   //~ E0810
+pub flow output_clock_block(h: Hid at sample) -> F32 at param {   //~ E0810
   1.0
 }
 

@@ -41,7 +41,7 @@ pub flow i32_element_in_a_par_body(x: I32 at sample) -> [I32; 2] at sample {
   par~ i in 0 ..< 2 { vdelay~(x, 1, 8) }                        //~ E0416
 }
 
-pub flow i32_element_of_a_block_input(x: I32 at sample, d: I32 at block) -> I32 at sample {
+pub flow i32_element_of_a_block_input(x: I32 at sample, d: I32 at param) -> I32 at sample {
   vdelay~(x, d, 8)                                              //~ E0416
 }
 

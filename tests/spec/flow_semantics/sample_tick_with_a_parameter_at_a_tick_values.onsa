@@ -5,60 +5,60 @@
 
 // W7-17 L3/e, R-517 (spec §11.3: "刻みの値（…`sample_tick()`）を一つでも読む式は、その式のクロックの段の式である"; "`at` が時機を決める所は、刻みの値を読む式のクロック（上）と、…"; §11.4: `sample_tick()` は
 // 「使う所の刻みのクロックに合わせる」、"`sample_tick()` の他に刻みの値もイベントの値も読まないものは、式の全体にそのクロックの `at` を付けた形と同じ値"; `sample / N` の段で読んでも同じ数（フレームの数）):
-// an expression that reads `sample_tick()` and a value of the parameter kinds with a tick written by `at` (`p at (sample / 4)`, `p` is `block`) is of that tick, so the time it reads is the time of the tick: the frame
+// an expression that reads `sample_tick()` and a tickless value with a tick written by `at` (`p at (sample / 4)`, `p` is `param`) is of that tick, so the time it reads is the time of the tick: the frame
 // count at the frames 0, 4, 8, 12 (`sample / 4`) or at the frames 0, 2, 4, 6 (`sample / 2`), and `at sample` keeps the value of the tick for the frames of the tick. Not the time of each frame (the frame 5 reads
 // 4, not 5). The forms are the same whether the part is in a `let` of its own, a name (`m`) or the expression itself, and in a call of a function. Every value is worked out by hand: the time of the ticks of
 // `sample / 4` is 0 4 8 12, so `% 8 == 4` holds at the ticks 4 and 12 (the frames 4 to 7 and 12 to 15 for `at sample`).
 
-pub flow sum_in_an_expression(p: U32 at block) -> U32 at sample {
+pub flow sum_in_an_expression(p: U32 at param) -> U32 at sample {
   (sample_tick() + (p at (sample / 4))) at sample
 }
 
-pub flow sum_by_lets(p: U32 at block) -> U32 at sample {
+pub flow sum_by_lets(p: U32 at param) -> U32 at sample {
   let m = p at (sample / 4)
   let s = sample_tick() + m
   s at sample
 }
 
-pub flow sum_every_two(p: U32 at block) -> U32 at sample {
+pub flow sum_every_two(p: U32 at param) -> U32 at sample {
   (sample_tick() + (p at (sample / 2))) at sample
 }
 
-pub flow sum_in_a_call(p: U32 at block) -> U32 at sample {
+pub flow sum_in_a_call(p: U32 at param) -> U32 at sample {
   plus(sample_tick(), p at (sample / 4)) at sample
 }
 
-pub flow and_in_a_let(p: Bool at block) -> U32 at sample {
+pub flow and_in_a_let(p: Bool at param) -> U32 at sample {
   let t = sample_tick() % 8 == 4 && (p at (sample / 4))
   if (t at sample) { 1 } else { 0 }
 }
 
-pub flow remainder_of_the_sum(p: U32 at block) -> U32 at sample {
+pub flow remainder_of_the_sum(p: U32 at param) -> U32 at sample {
   let y = ((sample_tick() + (p at (sample / 4))) % 8 == 4) at sample
   if y { 1 } else { 0 }
 }
 
-pub flow of_the_block_part_alone(p: U32 at block) -> U32 at sample {
+pub flow of_the_block_part_alone(p: U32 at param) -> U32 at sample {
   ((p at (sample / 4)) * 2) at sample
 }
 
-pub flow sum_with_the_tick_written(p: U32 at block) -> U32 at sample {
+pub flow sum_with_the_tick_written(p: U32 at param) -> U32 at sample {
   ((sample_tick() at (sample / 4)) + (p at (sample / 4))) at sample
 }
 
-pub flow sum_every_eight(p: U32 at block) -> U32 at sample {
+pub flow sum_every_eight(p: U32 at param) -> U32 at sample {
   (sample_tick() + (p at (sample / 8))) at sample
 }
 
-pub flow sum_with_a_sample_input(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow sum_with_a_sample_input(x: U32 at sample, p: U32 at param) -> U32 at sample {
   x + ((sample_tick() + (p at (sample / 4))) at sample)
 }
 
-pub flow picked_in_an_if(p: U32 at block) -> U32 at sample {
+pub flow picked_in_an_if(p: U32 at param) -> U32 at sample {
   (if sample_tick() % 8 == 4 { p at (sample / 4) } else { 0 }) at sample
 }
 
-pub flow compared_by_name(p: U32 at block) -> U32 at sample {
+pub flow compared_by_name(p: U32 at param) -> U32 at sample {
   let m = p at (sample / 4)
   if ((sample_tick() % 8 == 4 && m == 3) at sample) { 1 } else { 0 }
 }

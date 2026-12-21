@@ -11,34 +11,34 @@
 // between, and with a type annotation. One error in each declaration unit (P-01).
 // tests/spec/fixes/clock_twice_next_line_in_brackets.onsa has the line break in brackets, where it is a blank.
 
-pub flow next_line(x: F32 at block) -> F32 at sample {
+pub flow next_line(x: F32 at param) -> F32 at sample {
   let y at sample                                   //~ E0002
-  at block = x
+  at param = x
   y
 }
 
-pub flow after_a_blank_line(x: F32 at block) -> F32 at sample {
+pub flow after_a_blank_line(x: F32 at param) -> F32 at sample {
   let y at sample                                   //~ E0002
 
-  at block = x
+  at param = x
   y
 }
 
-pub flow after_a_line_of_a_comment(x: F32 at block) -> F32 at sample {
+pub flow after_a_line_of_a_comment(x: F32 at param) -> F32 at sample {
   let y at sample                                   //~ E0002
   // a comment
-  at block = x
+  at param = x
   y
 }
 
-pub flow after_a_doc_comment(x: F32 at block) -> F32 at sample {
+pub flow after_a_doc_comment(x: F32 at param) -> F32 at sample {
   let y at sample /// d                             //~ E0002
-  at block = x
+  at param = x
   y
 }
 
-pub flow after_a_type(x: F32 at block) -> F32 at sample {
+pub flow after_a_type(x: F32 at param) -> F32 at sample {
   let y: F32 at sample                              //~ E0002
-  at block = x
+  at param = x
   y
 }

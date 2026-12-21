@@ -17,7 +17,7 @@ pub flow output_clock_missing(x: F32 at sample) -> F32 {   //~ E0810
   nosuch
 }
 
-pub flow output_clock_block(x: F32 at sample) -> F32 at block {   //~ E0810
+pub flow output_clock_block(x: F32 at sample) -> F32 at param {   //~ E0810
   nosuch
 }
 

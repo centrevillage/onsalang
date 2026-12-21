@@ -7,7 +7,7 @@
 // "段が刻みの計算した部分式は、より速い式の中でもその刻みで評価し、値を隠れたフィールドに置く"; §11.4: `prev~` は第 1 引数のクロックで刻む): the values of the nodes, the `let`s and the computed
 // parts of a tick `sample / N` of one flow with no modifier, read at `sample` by `at sample`. The phase counter is 0 at the first frame after `init`, so the ticks of `sample / N` are at the frames
 // 0, N, 2N, … of the run (the frame number counts across the calls of `process`); at a tick a delay gives the value it stored at its last tick (`init`, or `T.default()` when it has none, at the
-// first) and then stores its argument, and between the ticks every read gives the last output. The value of `block` that a tick reads is the one of the call that holds the frame of the tick. A flow
+// first) and then stores its argument, and between the ticks every read gives the last output. The value of `param` that a tick reads is the one of the call that holds the frame of the tick. A flow
 // whose tick is read by a faster stage, with a delay of its own or a part computed at the tick, is the work of the Core of the ticks (W7-16 U5a); it is `E0200` before. Worked out by hand.
 
 pub struct Meter: Default {
@@ -19,31 +19,31 @@ pub rt fn meter_of(x: F32) -> Meter {
   Meter { level: x, peak: x * 2.0 }
 }
 
-pub flow hold(p: F32 at block) -> F32 at sample {
+pub flow hold(p: F32 at param) -> F32 at sample {
   prev~(p at (sample / 4)) at sample
 }
 
-pub flow hold_start(p: F32 at block, start: F32 at init) -> F32 at sample {
+pub flow hold_start(p: F32 at param, start: F32 at init) -> F32 at sample {
   prev~(p at (sample / 4), start) at sample
 }
 
-pub flow two_rates(p: F32 at block) -> F32 at sample {
+pub flow two_rates(p: F32 at param) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let b = prev~(p at (sample / 2))
   (a at sample) * 10.0 + (b at sample)
 }
 
-pub flow count_ticks(p: F32 at block) -> F32 at sample {
+pub flow count_ticks(p: F32 at param) -> F32 at sample {
   let c = prev~((^c + p) at (sample / 4))
   c at sample
 }
 
-pub flow scaled(p: F32 at block) -> F32 at sample {
+pub flow scaled(p: F32 at param) -> F32 at sample {
   let lf = prev~(p at (sample / 4), 2.0)
   (lf * p) at sample
 }
 
-pub flow default_of_a_struct(p: F32 at block) -> F32 at sample {
+pub flow default_of_a_struct(p: F32 at param) -> F32 at sample {
   let m = prev~(meter_of(p) at (sample / 4))
   let n = m at sample
   n.level * 10.0 + n.peak

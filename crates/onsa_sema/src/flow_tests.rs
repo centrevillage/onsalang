@@ -45,7 +45,7 @@ fn spec(path: &str) -> String {
 const RESONATOR: &str = r#"
 use std.math.{exp, cos}
 
-pub flow resonator(x: F32 at sample, fc: F32 at block, bw: F32 at block) -> F32 at sample {
+pub flow resonator(x: F32 at sample, fc: F32 at param, bw: F32 at param) -> F32 at sample {
   let r  = exp(-(F32.PI * bw) / sample_rate())
   let w  = (2.0 * F32.PI * fc) / sample_rate()
   let b1 = 2.0 * r * cos(w)
@@ -93,11 +93,11 @@ fn the_generated_types_are_named_by_their_role() {
 fn resonator_rates_and_state() {
     let a = ok(RESONATOR);
     let f = flow(&a, "resonator");
-    // `r` is read at `sample` only in `1.0 - r`, hoisted to `block` (§11.3).
-    assert_eq!(let_rate(f, "r"), (Clock::Block, false));
-    assert_eq!(let_rate(f, "w"), (Clock::Block, false));
-    assert_eq!(let_rate(f, "b1"), (Clock::Block, true));
-    assert_eq!(let_rate(f, "b2"), (Clock::Block, true));
+    // `r` is read at `sample` only in `1.0 - r`, hoisted to `param` (§11.3).
+    assert_eq!(let_rate(f, "r"), (Clock::Param, false));
+    assert_eq!(let_rate(f, "w"), (Clock::Param, false));
+    assert_eq!(let_rate(f, "b1"), (Clock::Param, true));
+    assert_eq!(let_rate(f, "b2"), (Clock::Param, true));
     assert_eq!(let_rate(f, "y1"), (Clock::SAMPLE, false));
     assert_eq!(let_rate(f, "y2"), (Clock::SAMPLE, false));
     assert_eq!(let_rate(f, "y"), (Clock::SAMPLE, false));
@@ -105,15 +105,15 @@ fn resonator_rates_and_state() {
     assert_eq!(top_names(f), vec!["y1", "y2"]);
     assert!(matches!(top_kind(f, 0), PlanKind::Prev { init: InitArg::Default, .. }));
     // `sample_rate()` is read at Ctl rate: stored in the state (S-05).
-    assert_eq!(f.sample_rate_at, Some(ClockStage::Block));
+    assert_eq!(f.sample_rate_at, Some(ClockStage::Param));
     assert_eq!(f.sample_rate_calls.len(), 2);
     assert_eq!(
         f.hoists.iter().map(|h| (h.path.as_str(), h.stage)).collect::<Vec<_>>(),
-        [("y._hoist_0", ClockStage::Block)]
+        [("y._hoist_0", ClockStage::Param)]
     );
     assert_eq!(f.inputs.len(), 3);
     assert_eq!(f.clocks.locals[&f.inputs[0]], Clock::SAMPLE);
-    assert_eq!(f.clocks.locals[&f.inputs[1]], Clock::Block);
+    assert_eq!(f.clocks.locals[&f.inputs[1]], Clock::Param);
     assert_eq!(f.clocks.exprs[&f.output.unwrap()], Clock::SAMPLE);
 }
 
@@ -122,7 +122,7 @@ fn smooth_init_let_is_state() {
     let a = ok(r#"
 use std.math.{exp}
 
-pub flow smooth(x: F32 at block, time: F32 at init) -> F32 at sample {
+pub flow smooth(x: F32 at param, time: F32 at init) -> F32 at sample {
   let a = exp(-1.0 / (time * sample_rate()))
   let y = x + (a * (prev~(^y) - x))
   y
@@ -145,17 +145,17 @@ fn voice_instances_are_named() {
     );
     assert_eq!(f.node_of.len(), 4);
     // `saw`: the `prev` inside `wrap01(...)` is qualified by its `let`;
-    // `f0 / sample_rate()` is hoisted to `block` (§11.3).
+    // `f0 / sample_rate()` is hoisted to `param` (§11.3).
     let saw = flow(&a, "saw");
     assert_eq!(top_names(saw), vec!["phase.prev_0"]);
-    assert_eq!(saw.sample_rate_at, Some(ClockStage::Block));
+    assert_eq!(saw.sample_rate_at, Some(ClockStage::Param));
 }
 
 #[test]
 fn echo_vdelay_from_const() {
     let a = ok(&spec("examples/voice.onsa"));
     let f = flow(&a, "echo");
-    assert_eq!(let_rate(f, "d"), (Clock::Block, false));
+    assert_eq!(let_rate(f, "d"), (Clock::Param, false));
     assert_eq!(top_names(f)[0], "line");
     assert!(matches!(top_kind(f, 0), PlanKind::Vdelay { max: 96000, init: InitArg::Default, .. }));
 }
@@ -178,15 +178,15 @@ fn unison_par_nests_instances() {
 
 #[test]
 fn at_promotes_and_cannot_lower() {
-    let a = ok("pub flow f(p: F32 at block) -> F32 at sample {\n  let ps = p at sample\n  prev~(ps)\n}\n");
+    let a = ok("pub flow f(p: F32 at param) -> F32 at sample {\n  let ps = p at sample\n  prev~(ps)\n}\n");
     let f = flow(&a, "f");
-    // Of `block` values, the `let` is of the stage `block` (S-1196): the
+    // Of `param` values, the `let` is of the stage `param` (S-1196): the
     // delay reads it from the state at `sample`.
     assert_eq!(let_rate(f, "ps"), (Clock::SAMPLE, true));
     // `at` does not make a value slower: E0815 (§11.3; the annotation of the
     // draft was E0810).
     assert_eq!(
-        codes("pub flow f(x: F32 at sample) -> F32 at sample {\n  let c = x at block\n  c\n}\n"),
+        codes("pub flow f(x: F32 at sample) -> F32 at sample {\n  let c = x at param\n  c\n}\n"),
         vec![Code::E0815]
     );
 }
@@ -194,7 +194,7 @@ fn at_promotes_and_cannot_lower() {
 #[test]
 fn match_and_if_are_pointwise() {
     let a = ok(
-        "pub flow f(x: F32 at sample, g: Bool at block) -> F32 at sample {\n  let y = if g { x } else { 0.0 }\n  let o = match Some(y) {\n    Some(v) => v,\n    None => 1.0,\n  }\n  o\n}\n",
+        "pub flow f(x: F32 at sample, g: Bool at param) -> F32 at sample {\n  let y = if g { x } else { 0.0 }\n  let o = match Some(y) {\n    Some(v) => v,\n    None => 1.0,\n  }\n  o\n}\n",
     );
     let f = flow(&a, "f");
     assert_eq!(let_rate(f, "y"), (Clock::SAMPLE, false));
@@ -203,19 +203,19 @@ fn match_and_if_are_pointwise() {
 
 #[test]
 fn non_rt_function_at_init_or_constant() {
-    let src = "pub fn make(n: F32) -> F32 { n * 2.0 }\npub flow f(t: F32 at init, c: F32 at block) -> F32 at sample {\n  let a = make(t)\n  let b = make(2.0)\n  a + b + c\n}\n";
+    let src = "pub fn make(n: F32) -> F32 { n * 2.0 }\npub flow f(t: F32 at init, c: F32 at param) -> F32 at sample {\n  let a = make(t)\n  let b = make(2.0)\n  a + b + c\n}\n";
     let a = ok(src);
     let f = flow(&a, "f");
     // Read only in `a + b`, hoisted to `init` in `a + b + c`, hoisted to
-    // `block` (§11.3).
+    // `param` (§11.3).
     assert_eq!(let_rate(f, "a"), (Clock::Init, false));
     assert_eq!(let_rate(f, "b"), (Clock::Const, false));
     assert_eq!(
         f.hoists.iter().map(|h| (h.path.as_str(), h.stage)).collect::<Vec<_>>(),
-        [("_out._hoist_0", ClockStage::Block), ("_out._hoist_1", ClockStage::Init)]
+        [("_out._hoist_0", ClockStage::Param), ("_out._hoist_1", ClockStage::Init)]
     );
     assert_eq!(
-        codes("pub fn make(n: F32) -> F32 { n * 2.0 }\npub flow f(c: F32 at block) -> F32 at sample {\n  make(c)\n}\n"),
+        codes("pub fn make(n: F32) -> F32 { n * 2.0 }\npub flow f(c: F32 at param) -> F32 at sample {\n  make(c)\n}\n"),
         vec![Code::E0815]
     );
 }
@@ -239,7 +239,7 @@ fn read_at(f: &FlowInfo, name: &str) -> Option<ClockStage> {
 #[test]
 fn read_at_inputs() {
     let a = ok(
-        "pub flow f(x: F32 at sample, c: F32 at block, k: F32 at block, t: F32 at init, u: F32 at init) -> F32 at sample {\n  let a = c * k\n  let y = prev~(x, t)\n  (y * a) + c\n}\n",
+        "pub flow f(x: F32 at sample, c: F32 at param, k: F32 at param, t: F32 at init, u: F32 at init) -> F32 at sample {\n  let a = c * k\n  let y = prev~(x, t)\n  (y * a) + c\n}\n",
     );
     let f = flow(&a, "f");
     // The first argument of a delay at `Sig`, its `init` at `Init`.
@@ -247,23 +247,23 @@ fn read_at_inputs() {
     assert_eq!(read_at(f, "t"), Some(ClockStage::Init));
     // `c` is read at `Ctl` in `a` and at `Sig` in the output: the faster.
     assert_eq!(read_at(f, "c"), Some(ClockStage::Tick(Ratio(0))));
-    assert_eq!(read_at(f, "k"), Some(ClockStage::Block));
+    assert_eq!(read_at(f, "k"), Some(ClockStage::Param));
     assert_eq!(read_at(f, "u"), None);
 }
 
 #[test]
 fn read_at_lets() {
     let a = ok(
-        "pub flow g(k: F32 at block) -> F32 at sample { k }\npub flow f(x: F32 at sample, c: F32 at block) -> F32 at sample {\n  let a = c * 2.0\n  let b = a + 1.0\n  let s = g~(b)\n  let y = x + prev~(^y)\n  let _ = y\n  let e = a + x\n  let d = a * c\n  e + d + s\n}\n",
+        "pub flow g(k: F32 at param) -> F32 at sample { k }\npub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  let a = c * 2.0\n  let b = a + 1.0\n  let s = g~(b)\n  let y = x + prev~(^y)\n  let _ = y\n  let e = a + x\n  let d = a * c\n  e + d + s\n}\n",
     );
     let f = flow(&a, "f");
     // Read at `Ctl` in `b`, at `Sig` in `e` and at `Ctl` again in `d` after
     // it: the fastest read, not the last, and so state (S-05).
     assert_eq!(read_at(f, "a"), Some(ClockStage::Tick(Ratio(0))));
-    assert_eq!(let_rate(f, "a"), (Clock::Block, true));
+    assert_eq!(let_rate(f, "a"), (Clock::Param, true));
     // An instance argument is read at the rate of the callee's input.
-    assert_eq!(read_at(f, "b"), Some(ClockStage::Block));
-    assert_eq!(let_rate(f, "b"), (Clock::Block, false));
+    assert_eq!(read_at(f, "b"), Some(ClockStage::Param));
+    assert_eq!(let_rate(f, "b"), (Clock::Param, false));
     assert_eq!(read_at(f, "s"), Some(ClockStage::Tick(Ratio(0))));
     // `y` is read by `^y`, in the first argument of a delay, at `Sig`, and by
     // a `let _` of its clock (a `let` read only by `^y` is unused, §5.1).
@@ -273,7 +273,7 @@ fn read_at_lets() {
 #[test]
 fn read_at_constant_lets() {
     let a = ok(
-        "const K: I32 = 2\npub flow f(x: I32 at sample, p: I32 at block, c: I32 at init) -> I32 at sample {\n  let l0 = K\n  let l1 = l0\n  let b = l1 * l1\n  let _ = l0 + 1\n  let t = c * l0\n  let q = p * l0\n  x + b + t + q\n}\n",
+        "const K: I32 = 2\npub flow f(x: I32 at sample, p: I32 at param, c: I32 at init) -> I32 at sample {\n  let l0 = K\n  let l1 = l0\n  let b = l1 * l1\n  let _ = l0 + 1\n  let t = c * l0\n  let q = p * l0\n  x + b + t + q\n}\n",
     );
     let f = flow(&a, "f");
     let rates = |name: &str| {
@@ -282,7 +282,7 @@ fn read_at_constant_lets() {
     };
     use ClockStage::*;
     // Only the direct reads at runtime. Constant initializers have no stage.
-    assert_eq!(rates("l0"), Some(vec![Init, Block]));
+    assert_eq!(rates("l0"), Some(vec![Init, Param]));
     assert_eq!(rates("l1"), None);
     assert_eq!(rates("b"), Some(vec![Tick(Ratio(0))]));
 }
@@ -301,10 +301,10 @@ fn a_constant_read_only_by_an_underscore_has_no_runtime_read() {
 #[test]
 fn read_at_par_variables() {
     let a = ok(
-        "use std.math.{sum}\npub flow g(k: F32 at block) -> F32 at sample { k }\npub flow f(x: F32 at sample, c: F32 at block) -> F32 at sample {\n  let p = par~ i in 0..<2 { g~(c + F32.from(i)) }\n  let q = par j in 0..<2 { x * F32.from(if x > 0.0 { j } else { 0 }) }\n  sum(p) + sum(q)\n}\n",
+        "use std.math.{sum}\npub flow g(k: F32 at param) -> F32 at sample { k }\npub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  let p = par~ i in 0..<2 { g~(c + F32.from(i)) }\n  let q = par j in 0..<2 { x * F32.from(if x > 0.0 { j } else { 0 }) }\n  sum(p) + sum(q)\n}\n",
     );
     let f = flow(&a, "f");
-    // `i` in an argument of an instance whose input is at `block`, in the
+    // `i` in an argument of an instance whose input is at `param`, in the
     // part `F32.from(i)` hoisted to `init` in each replica (S-1140).
     assert_eq!(read_at(f, "i"), Some(ClockStage::Init));
     assert_eq!(read_at(f, "j"), Some(ClockStage::Tick(Ratio(0))));
@@ -313,13 +313,13 @@ fn read_at_par_variables() {
 #[test]
 fn read_at_match_bindings() {
     let a = ok(
-        "pub flow f(x: F32 at sample, c: F32 at block) -> F32 at sample {\n  let m = match Some(c) {\n    Some(v) => v,\n    None => 0.0,\n  }\n  let n = match Some(x) {\n    Some(w) => w * m,\n    None => 0.0,\n  }\n  n\n}\n",
+        "pub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  let m = match Some(c) {\n    Some(v) => v,\n    None => 0.0,\n  }\n  let n = match Some(x) {\n    Some(w) => w * m,\n    None => 0.0,\n  }\n  n\n}\n",
     );
     let f = flow(&a, "f");
-    assert_eq!(read_at(f, "v"), Some(ClockStage::Block));
+    assert_eq!(read_at(f, "v"), Some(ClockStage::Param));
     assert_eq!(read_at(f, "w"), Some(ClockStage::Tick(Ratio(0))));
     assert_eq!(read_at(f, "m"), Some(ClockStage::Tick(Ratio(0))));
-    assert_eq!(let_rate(f, "m"), (Clock::Block, true));
+    assert_eq!(let_rate(f, "m"), (Clock::Param, true));
 }
 
 /// The kinds of the locals of a flow body, as the table of `flow.rs` gives
@@ -328,7 +328,7 @@ fn read_at_match_bindings() {
 fn locals_have_the_kinds_of_the_table() {
     use crate::body::LocalKind;
     let a = ok(
-        "pub flow f(x: F32 at sample, c: F32 at block) -> F32 at sample {\n  let p = par i in 0..<2 { x }\n  let m = match Some(c) {\n    Some(v) => v,\n    None => 0.0,\n  }\n  p[0] + m\n}\n",
+        "pub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  let p = par i in 0..<2 { x }\n  let m = match Some(c) {\n    Some(v) => v,\n    None => 0.0,\n  }\n  p[0] + m\n}\n",
     );
     let f = flow(&a, "f");
     let kinds: Vec<(&str, LocalKind)> = f.body.locals.iter().map(|l| (l.name.as_str(), l.kind)).collect();
@@ -490,13 +490,13 @@ fn e0811_e0812_marks() {
 
 #[test]
 fn e0813_e0815_delay_argument_rates() {
-    let src = "pub flow f(p: F32 at block) -> F32 at sample {\n  prev~(p)\n}\n";
+    let src = "pub flow f(p: F32 at param) -> F32 at sample {\n  prev~(p)\n}\n";
     let a = check(src);
     assert_eq!(a.diagnostics[0].code, Code::E0813);
     assert_eq!(crate::fixed_region(src, &a.diagnostics[0], 0), "p at sample");
     // The `init` of a delay is faster than `init`: E0815 (S-147; E0814 is retired).
     assert_eq!(
-        codes("pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {\n  prev~(x, p)\n}\n"),
+        codes("pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n  prev~(x, p)\n}\n"),
         vec![Code::E0815]
     );
     assert_eq!(codes("pub flow f(x: F32 at sample) -> F32 at sample {\n  prev~(x, x)\n}\n"), vec![Code::E0815]);
@@ -539,7 +539,7 @@ fn the_omitted_init_is_the_default_of_the_value_type() {
 fn e0815_argument_rate_too_high() {
     assert_eq!(
         codes(
-            "pub flow g(c: F32 at block) -> F32 at sample { prev~(x) }\npub flow f(x: F32 at sample) -> F32 at sample {\n  g~(x)\n}\n"
+            "pub flow g(c: F32 at param) -> F32 at sample { prev~(x) }\npub flow f(x: F32 at sample) -> F32 at sample {\n  g~(x)\n}\n"
         )
         .iter()
         .filter(|&&c| c == Code::E0815)
@@ -548,7 +548,7 @@ fn e0815_argument_rate_too_high() {
     );
     assert_eq!(
         codes(
-            "pub flow g(t: F32 at init, x: F32 at sample) -> F32 at sample { x * t }\npub flow f(x: F32 at sample, c: F32 at block) -> F32 at sample {\n  g~(c, x)\n}\n"
+            "pub flow g(t: F32 at init, x: F32 at sample) -> F32 at sample { x * t }\npub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  g~(c, x)\n}\n"
         ),
         vec![Code::E0815]
     );

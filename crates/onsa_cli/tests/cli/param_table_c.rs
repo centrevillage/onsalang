@@ -27,27 +27,27 @@ const TABLE_SOURCE: &str = r##"@export
 pub flow tone(
   x: F32 at sample,
   @param(min: 20.0, max: 20000.0, default: 1000.0, step: 0.1, unit: "Hz", label: "Cutoff", scale: "log")
-  cutoff: F32 at block,
+  cutoff: F32 at param,
   @param(default: 0.5)
-  mix: F32 at block,
+  mix: F32 at param,
   @param(default: 0.1)
-  trim: F64 at block,
+  trim: F64 at param,
   @param(default: 3)
-  steps: I8 at block,
+  steps: I8 at param,
   @param(default: -2)
-  shift: I16 at block,
+  shift: I16 at param,
   @param(default: 4)
-  count: I32 at block,
+  count: I32 at param,
   @param(min: -10, max: 10, default: 2, step: 2)
-  span: I32 at block,
+  span: I32 at param,
   @param(default: 3)
-  taps: U8 at block,
+  taps: U8 at param,
   @param(default: 7)
-  bins: U16 at block,
+  bins: U16 at param,
   @param(default: 16777217)
-  big: U32 at block,
+  big: U32 at param,
   @param(default: true)
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x * mix * cutoff } else { x }
 }
@@ -56,9 +56,9 @@ pub flow tone(
 pub flow renamed(
   x: F32 at sample,
   @param(default: 0.5, id: "cutoff")
-  freq: F32 at block,
+  freq: F32 at param,
   @param(default: 0.5, id: "freq")
-  amount: F32 at block,
+  amount: F32 at param,
 ) -> F32 at sample {
   x * freq * amount
 }
@@ -181,7 +181,7 @@ const EMPTY_SOURCE: &str = r##"@export
 pub flow plain(x: F32 at sample) -> F32 at sample { x * 0.5 }
 
 @export
-pub flow levelled(x: F32 at sample, @param(default: 0.5) level: F32 at block) -> F32 at sample { x * level }
+pub flow levelled(x: F32 at sample, @param(default: 0.5) level: F32 at param) -> F32 at sample { x * level }
 "##;
 
 const EMPTY_C: &str = r##"#include <stddef.h>
@@ -242,9 +242,9 @@ fn a_flow_with_a_bool_param_is_exported() {
 pub flow mixed(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
   @param(default: false, unit: \"on/off\", label: \"Mute\", id: \"mute\")
-  mute: Bool at block,
+  mute: Bool at param,
 ) -> F32 at sample {
   if mute { 0.0 } else { x * level }
 }

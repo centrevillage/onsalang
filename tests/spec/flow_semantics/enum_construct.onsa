@@ -30,8 +30,8 @@ pub flow total(x: F32 at sample) -> F32 at sample {
   y
 }
 
-// The variant is chosen by a branch on the signal and built from a block input.
-pub flow pick(x: F32 at sample, g: F32 at block) -> F32 at sample {
+// The variant is chosen by a branch on the signal and built from a param input.
+pub flow pick(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let m = if x > 0.0 { Mode.Gain(g) } else { Mode.Off }
   match m {
     Mode.Off => 0.0,
@@ -40,8 +40,8 @@ pub flow pick(x: F32 at sample, g: F32 at block) -> F32 at sample {
   }
 }
 
-// `Some(x)` and `None` on a block input, then a `match`.
-pub flow gate(x: F32 at sample, open: Bool at block) -> F32 at sample {
+// `Some(x)` and `None` on a param input, then a `match`.
+pub flow gate(x: F32 at sample, open: Bool at param) -> F32 at sample {
   let o: Option[F32] = if open { Some(x) } else { None }
   match o {
     Some(v) => v,
@@ -82,7 +82,7 @@ pub flow unit_variant(x: F32 at sample) -> F32 at sample {
   amount(m, x)
 }
 
-test "a variant chosen by a branch on the signal and built from a block input" {
+test "a variant chosen by a branch on the signal and built from a param input" {
   let xs: [F32; 3] = [1.0, -1.0, 2.0]
   let o = pick.render(pick.Params { g: 3.0 }, xs, 8.0)
   assert o.out[0] == 3.0
@@ -90,7 +90,7 @@ test "a variant chosen by a branch on the signal and built from a block input" {
   assert o.out[2] == 6.0
 }
 
-test "Some(x) and None built from a block input" {
+test "Some(x) and None built from a param input" {
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   let open = gate.render(gate.Params { open: true }, xs, 8.0)
   assert open.out[0] == 1.0

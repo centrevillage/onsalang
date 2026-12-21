@@ -1,6 +1,6 @@
 pub flow BadFlow( //~ E0320
   x: F32 at sample,
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   x * gain
 }

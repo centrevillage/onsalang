@@ -6,7 +6,7 @@
 // W9-12 B5'/t, S-146 (spec §11.3): the value of a constant `let` of a flow is the value that its expression has (§11.3: an expression of the constant clock is evaluated with the evaluator of the `const` initializers,
 // "値は状態に置かず、静的な領域に一つだけ置く", and the expression has the same value wherever it is read, "値は `let` に分けても分けなくても同じである"). The shapes of the `let`: a destructuring of a tuple, of a struct and of a
 // nested pattern (§11.2: "`let`（タプル・struct の分解を含む）"), a chain that goes through a destructuring and takes a field of a struct that is a constant `let`, a table (an array) that is read by a constant index
-// (the read is a constant too) and by a runtime index (a `sample` input and a `block` input: the table is the one value, read at a place that is not constant), a table of tables, and a value that an `if` and a `match` of constants
+// (the read is a constant too) and by a runtime index (a `sample` input and a `param` input: the table is the one value, read at a place that is not constant), a table of tables, and a value that an `if` and a `match` of constants
 // select. The chain of constants that are read by the three stages is r242_const_let_chain.onsa and r242_const_let_three_stages.onsa, and the stages are flow_const_let_stages.onsa. Every value is worked out by hand.
 
 pub struct Pair {
@@ -52,7 +52,7 @@ pub flow array_by_runtime(k: U32 at sample) -> I32 at sample {
   t[k]
 }
 
-pub flow array_by_block(x: I32 at sample, n: U32 at block) -> I32 at sample {
+pub flow array_by_block(x: I32 at sample, n: U32 at param) -> I32 at sample {
   let t = [10, 20, 30, 40]
   x + t[n]
 }
@@ -66,7 +66,7 @@ pub flow select_constant(x: I32 at sample) -> I32 at sample {
   x + a + b
 }
 
-pub flow nested_array(r: U32 at block, c: U32 at sample) -> I32 at sample {
+pub flow nested_array(r: U32 at param, c: U32 at sample) -> I32 at sample {
   let m = [[1, 2, 3], [4, 5, 6]]
   m[r][c]
 }
@@ -120,7 +120,7 @@ test "a table that is read by an index of the sample clock" {
   assert o.out[3] == 20
 }
 
-test "a table that is read by an index of the block clock" {
+test "a table that is read by an index of the param clock" {
   // n = 3: t[3] = 40; x + 40.
   let xs: [I32; 2] = [1, 2]
   let o = array_by_block.render(array_by_block.Params { n: 3 }, xs, 8.0)
@@ -136,7 +136,7 @@ test "a value that an if and a match of constants select" {
   assert o.out[1] == 109
 }
 
-test "a table of tables: a row of the block clock and a column of the sample clock" {
+test "a table of tables: a row of the param clock and a column of the sample clock" {
   // r = 1: the row [4, 5, 6].
   let cs: [U32; 3] = [0, 1, 2]
   let o = nested_array.render(nested_array.Params { r: 1 }, cs, 8.0)

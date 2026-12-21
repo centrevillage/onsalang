@@ -135,15 +135,15 @@ pub flow caret_on_a_constant(x: F32 at sample) -> F32 at sample {
 
 // ---- E0813: the first argument of a delay must be a sample value ----
 
-pub flow block_into_prev(p: F32 at block) -> F32 at sample {
+pub flow block_into_prev(p: F32 at param) -> F32 at sample {
   prev~(p)                                                        //~ E0813
 }
 
-pub flow block_into_delay(p: F32 at block) -> F32 at sample {
+pub flow block_into_delay(p: F32 at param) -> F32 at sample {
   delay~(p, 2)                                                    //~ E0813
 }
 
-pub flow block_into_vdelay(p: F32 at block) -> F32 at sample {
+pub flow block_into_vdelay(p: F32 at param) -> F32 at sample {
   vdelay~(p, 2.0, 4)                                              //~ E0813
 }
 

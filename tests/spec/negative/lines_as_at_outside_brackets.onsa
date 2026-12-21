@@ -43,13 +43,13 @@ pub fn id(a: I32) -> I32 {
   a
 }
 
-pub flow at_at_the_end_of_a_line(x: F32 at block) -> F32 at sample {
+pub flow at_at_the_end_of_a_line(x: F32 at param) -> F32 at sample {
   let a = x at                                      //~ E0002
     sample
   a
 }
 
-pub flow at_after_a_call(x: F32 at block) -> F32 at sample {
+pub flow at_after_a_call(x: F32 at param) -> F32 at sample {
   let a = id_f(x)
   at sample                                         //~ E0002
   a

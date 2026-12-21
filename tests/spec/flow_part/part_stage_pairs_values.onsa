@@ -3,9 +3,9 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.9", "§11.10", "§11.11", "§9.2"]
 
-// W10-11 U3t/t, S-1286 (spec §11.3: the input a call gives a value of `block` is read at the stage of the call and at the clock of its declaration: "`at` が時機を決める所は、刻みの値を読む式のクロック、組込みの遅延の第 1 引数（刻む時機）、帰還の輪（輪のクロック）、
-// `reset_if~` の条件（初期化の刻み）、イベントの出力の式（出す刻み）、条件の位置を選ぶ条件（選ぶ段）"). Each pair is a part called with a value of `block` (`e1a` to `e7a`) and the flow that says what it comes to (`e1b` to `e7b`: the input declared at `block` and
-// `at <the clock of the declaration>` written where the part reads it): the two give the same values, which the tests below work out by hand. Every run of the clocks is 13 frames in the calls of 5, 4 and 4 frames with `block` input 1, 2, 3 (the ticks of `sample / 4`
+// W10-11 U3t/t, S-1286 (spec §11.3: the input a call gives a value of `param` is read at the stage of the call and at the clock of its declaration: "`at` が時機を決める所は、刻みの値を読む式のクロック、組込みの遅延の第 1 引数（刻む時機）、帰還の輪（輪のクロック）、
+// `reset_if~` の条件（初期化の刻み）、イベントの出力の式（出す刻み）、条件の位置を選ぶ条件（選ぶ段）"). Each pair is a part called with a value of `param` (`e1a` to `e7a`) and the flow that says what it comes to (`e1b` to `e7b`: the input declared at `param` and
+// `at <the clock of the declaration>` written where the part reads it): the two give the same values, which the tests below work out by hand. Every run of the clocks is 13 frames in the calls of 5, 4 and 4 frames with `param` input 1, 2, 3 (the ticks of `sample / 4`
 // at the frames 0, 4, 8, 12 read 1, 1, 2, 3). What a stage changes is when a part panics (the pairs 1 and 7 have a call of 0 frames), not the values here.
 
 flow cnt() -> F32 at sample {
@@ -31,11 +31,11 @@ flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
   if n != 0 { x * F32.from(100 / (n - 1)) } else { x }
 }
 
-pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow e1a(x: F32 at sample, n: I32 at param) -> F32 at sample {
   p1~(x, n)
 }
 
-pub flow e1b(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow e1b(x: F32 at sample, n: I32 at param) -> F32 at sample {
   if (n != 0) at sample { x * F32.from(100 / (n - 1)) } else { x }
 }
 
@@ -45,11 +45,11 @@ flow p2(m: U32 at event, g: U32 at sample) -> U32 at sample {
   v
 }
 
-pub flow e2a(x: U32 at sample, g: U32 at block) -> U32 at sample {
+pub flow e2a(x: U32 at sample, g: U32 at param) -> U32 at sample {
   p2~(pulse~(x), g)
 }
 
-pub flow e2b(x: U32 at sample, g: U32 at block) -> U32 at sample {
+pub flow e2b(x: U32 at sample, g: U32 at param) -> U32 at sample {
   let m = pulse~(x)
   let v = m + (g at sample)
   v
@@ -61,11 +61,11 @@ flow p3(c: U32 at (sample / 4)) -> U32 at sample {
   n at sample
 }
 
-pub flow e3a(p: U32 at block) -> U32 at sample {
+pub flow e3a(p: U32 at param) -> U32 at sample {
   p3~(p)
 }
 
-pub flow e3b(p: U32 at block) -> U32 at sample {
+pub flow e3b(p: U32 at param) -> U32 at sample {
   let n = prev~(^n) + (p at (sample / 4))
   n at sample
 }
@@ -76,11 +76,11 @@ flow p4(c: U32 at (sample / 4)) -> U32 at sample {
   t at sample
 }
 
-pub flow e4a(p: U32 at block) -> U32 at sample {
+pub flow e4a(p: U32 at param) -> U32 at sample {
   p4~(p)
 }
 
-pub flow e4b(p: U32 at block) -> U32 at sample {
+pub flow e4b(p: U32 at param) -> U32 at sample {
   let t = sample_tick() + (p at (sample / 4))
   t at sample
 }
@@ -90,15 +90,15 @@ flow p5(c: U32 at (sample / 4)) -> U32 at event {
   Some(c)
 }
 
-flow d5(p: U32 at block) -> U32 at event {
+flow d5(p: U32 at param) -> U32 at event {
   Some(p at (sample / 4))
 }
 
-pub flow e5a(p: U32 at block) -> U32 at sample {
+pub flow e5a(p: U32 at param) -> U32 at sample {
   acc~(p5~(p))
 }
 
-pub flow e5b(p: U32 at block) -> U32 at sample {
+pub flow e5b(p: U32 at param) -> U32 at sample {
   acc~(d5~(p))
 }
 
@@ -107,28 +107,28 @@ flow p6(r: Bool at (sample / 4)) -> F32 at sample {
   cnt~().reset_if~(r)
 }
 
-pub flow e6a(p: Bool at block) -> F32 at sample {
+pub flow e6a(p: Bool at param) -> F32 at sample {
   p6~(p)
 }
 
-pub flow e6b(p: Bool at block) -> F32 at sample {
+pub flow e6b(p: Bool at param) -> F32 at sample {
   cnt~().reset_if~(p at (sample / 4))
 }
 
-// 7: a reset_if~ and a when~ outside the part leave the value of block and the part of it that is made once alone
+// 7: a reset_if~ and a when~ outside the part leave the value of param and the part of it that is made once alone
 flow p7(x: F32 at sample, g: F32 at sample) -> F32 at sample {
   prev~(x) * (g * 2.0)
 }
 
-flow q7(x: F32 at sample, g: F32 at block) -> F32 at sample {
+flow q7(x: F32 at sample, g: F32 at param) -> F32 at sample {
   prev~(x) * (g * 2.0)
 }
 
-pub flow e7a(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+pub flow e7a(x: F32 at sample, g: F32 at param, r: Bool at sample, c: Bool at sample) -> F32 at sample {
   p7~(x, g).reset_if~(r).when~(c)
 }
 
-pub flow e7b(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+pub flow e7b(x: F32 at sample, g: F32 at param, r: Bool at sample, c: Bool at sample) -> F32 at sample {
   q7~(x, g).reset_if~(r).when~(c)
 }
 
@@ -160,7 +160,7 @@ test "1: n = 1 panics at the frame that takes the branch, in both" {
   assert a[0] == -1.0
 }
 
-test "1: n = 1 in a call of 0 frames does not panic: the condition is decided at sample, so the part in the branch is not made at block" {
+test "1: n = 1 in a call of 0 frames does not panic: the condition is decided at sample, so the part in the branch is not made at param" {
   let xs: [F32; 2] = [2.0, 3.0]
   var a: [F32; 2] = [-1.0; 2]
   var b: [F32; 2] = [-1.0; 2]
@@ -172,7 +172,7 @@ test "1: n = 1 in a call of 0 frames does not panic: the condition is decided at
   assert b == a
 }
 
-test "2: the last event value and the block value, every frame" {
+test "2: the last event value and the param value, every frame" {
   // The events are at the frames 2 and 5 (5 and 7): 0 before the first, then 5, then 7; g = 10.
   let xs: [U32; 6] = [0, 0, 5, 0, 0, 7]
   var a: [U32; 6] = [9; 6]
@@ -225,7 +225,7 @@ test "3 and 4 and 5: the loop, sample_tick() and the event of the ticks of sampl
   assert b5 == a5
 }
 
-test "6: reset_if~ with the value of block resets at the ticks where it is true: the frames 0, 4 and 12, not 8 (the call of the frames 5 to 8 says false)" {
+test "6: reset_if~ with the value of param resets at the ticks where it is true: the frames 0, 4 and 12, not 8 (the call of the frames 5 to 8 says false)" {
   var a: [F32; 13] = [-1.0; 13]
   var b: [F32; 13] = [-1.0; 13]
   var sa = e6a.init(8.0)
@@ -240,7 +240,7 @@ test "6: reset_if~ with the value of block resets at the ticks where it is true:
   assert b == a
 }
 
-test "7: reset_if~ and when~ outside a part with a part made at block: the value of g is not put back, the part held while stopped" {
+test "7: reset_if~ and when~ outside a part with a part made at param: the value of g is not put back, the part held while stopped" {
   // prev~(x) * 20. The reset at the frame 2 puts prev~ back (0), the part is stopped at the frame 3 (the output 0 is held), the frame 4 reads what the frame 2 saved (3).
   let xs: [F32; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
   let r: [Bool; 6] = [false, false, true, false, false, false]

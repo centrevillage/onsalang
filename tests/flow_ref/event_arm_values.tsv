@@ -23,7 +23,7 @@ render event_arm_values.cond_event sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 
 out=[0 3 3 9 9 9 9 30 30 42 56 56]
 render event_arm_values.target_event sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 3 4 9 9 9 30 18 30 30 30]
-@ an if~ on an init value and a match~ on a block value take the arm of the value and run the other one too
+@ an if~ on an init value and a match~ on a param value take the arm of the value and run the other one too
 render event_arm_values.cond_init sr=0x41000000 cfg n=2 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[2 2 6 12 12 20 30 30 30 42 56 56]
 render event_arm_values.cond_init sr=0x41000000 cfg n=0 in x=[2 3 4 6 5 8 10 7 9 12 14 11]

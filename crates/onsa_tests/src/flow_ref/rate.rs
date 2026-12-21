@@ -218,7 +218,7 @@ pub(super) fn body_out_stage(m: i32) -> i32 {
 #[derive(Debug)]
 pub(super) struct Level {
     pub ratio: i32,
-    /// The exponent of each input of the head (`None` for the parameter kinds) and of the output as the caller of this part reads them (`sample * 2^k`): those of the part inside, plus `ratio`.
+    /// The exponent of each input of the head (`None` for the tickless clocks) and of the output as the caller of this part reads them (`sample * 2^k`): those of the part inside, plus `ratio`.
     pub ins: Vec<Option<i32>>,
     pub out: i32,
     /// The inputs of the part inside that this boundary gathers (a ring of its own), and whether it deals the output of the part inside (an array of its own): `gathers`, `deals`.
@@ -262,7 +262,7 @@ pub(super) struct Guard {
     pub ev: bool,
 }
 
-/// The clock of a condition in the caller (§11.3, its `at` included) and whether it is a value of a tick (its stage: a value of the parameter kinds with an `at` is not, §11.3).
+/// The clock of a condition in the caller (§11.3, its `at` included) and whether it is a value of a tick (its stage: a tickless value with an `at` is not, §11.3).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CondClock {
     pub clock: Clock,
@@ -275,7 +275,7 @@ pub(super) fn port_exprs(args: impl IntoIterator<Item = ExprId>, levels: &[Level
 }
 
 /// The tick of the condition of the clock `clock` of a modifier of a part whose output is at `out`, as the part reads it (§11.10): the clock moved in by the ratios `outside` the modifier (not cut at 0), and for `sample_tick()` alone
-/// (with values of the parameter kinds too; the clock W of the body that wrote it, §11.4) and a value of the parameter kinds W (the output, if slower than P), the caller's `sample` where W is faster ("W が `sample * N` なら、本体の `sample` の 1 刻みに 1 回").
+/// (with tickless values too; the clock W of the body that wrote it, §11.4) and a tickless value W (the output, if slower than P), the caller's `sample` where W is faster ("W が `sample * N` なら、本体の `sample` の 1 刻みに 1 回").
 pub(super) fn cond_tick(clock: Clock, out: i32, outside: &[Bound]) -> i32 {
     let outside: i32 = outside.iter().map(|b| b.ratio()).sum();
     match clock {
@@ -285,7 +285,7 @@ pub(super) fn cond_tick(clock: Clock, out: i32, outside: &[Bound]) -> i32 {
 }
 
 /// Does a boundary of `outside` gather a port at `k` (moved out by each, as an input of the head is)? §11.10: "境界の内に書いた修飾子の条件は、同じクロックの頭の入力と同じ時点の値を読む（`sample_tick()` の他に刻みの値もイベントの値も読まない条件は W の周期の値で（§11.4）、境界の刻みより速い周期の値は頭の入力と
-/// 同じに境界で集め、…）": the condition of a modifier is a port of its part where a boundary gathers it, else the caller reads it at its tick (`Guard::at`); a value of the parameter kinds (an `at` on one too, §11.3) is not a port.
+/// 同じに境界で集め、…）": the condition of a modifier is a port of its part where a boundary gathers it, else the caller reads it at its tick (`Guard::at`); a tickless value (an `at` on one too, §11.3) is not a port.
 pub(super) fn gathered(k: i32, outside: &[Bound]) -> bool {
     outside.iter().scan(k, |k, b| Some((gathers(*k, b.ratio()), *k += b.ratio()).0)).any(|g| g)
 }
@@ -333,7 +333,7 @@ pub(super) fn levels(
                     continue;
                 }
                 let tick = cond_tick(cc.clock, prev.out, outside);
-                // S-1227: a condition that mixes a signal and a value of the parameter kinds is a value of a tick, which a boundary gathers whole.
+                // S-1227: a condition that mixes a signal and a tickless value is a value of a tick, which a boundary gathers whole.
                 let mut part =
                     if let Bound::When(_) = bound { when_level(prev, cond) } else { reset_level(prev, cond, tick) };
                 let n = part.ins.len() - 1;
@@ -371,7 +371,7 @@ pub(super) fn levels(
         all.push(next);
     }
     // The stage of the caller each condition is read in. A value of a tick is an expression of the caller at its own clock there (`sample_tick()` alone at W, as with the `at` of W, S-1230 (G)): it is made at the tick of the body
-    // that wrote it and kept, and the part reads the last one at the ticks it runs, which an outer `when~` may have moved off that grid (§11.4, §11.10: "同じクロックの頭の入力と同じ時点の値"). A value of the parameter kinds is
+    // that wrote it and kept, and the part reads the last one at the ticks it runs, which an outer `when~` may have moved off that grid (§11.4, §11.10: "同じクロックの頭の入力と同じ時点の値"). A tickless value is
     // read at the run (§11.10): at its W (or R) moved out of the parts outside it as their stages are (`Level::outer`; a `reset_if~` keeps them).
     for b in at_run {
         let Some(mut g) = all[b].guard else { continue };
@@ -408,7 +408,7 @@ fn when_level(inside: &Level, cond: ExprId) -> Level {
 }
 
 /// The part that a `.reset_if~(c)` makes of the part `inside` (§11.10): the same ports, stages and output (made again at R where that is later), and the tick R of `c` (`cond_tick`), a stage of it (once a frame, before the
-/// first run of an `.up~(N)`, for a value of the parameter kinds under one).
+/// first run of an `.up~(N)`, for a tickless value under one).
 fn reset_level(inside: &Level, cond: ExprId, tick: i32) -> Level {
     let stages: BTreeSet<i32> = inside.stages.iter().copied().chain([tick]).collect();
     Level {
@@ -423,7 +423,7 @@ fn reset_level(inside: &Level, cond: ExprId, tick: i32) -> Level {
     }
 }
 
-/// The time of the head of a chain that its caller runs at `ctx` (`init`, `block`; the run of a stage takes it from `time_of` boundary by boundary, §11.4).
+/// The time of the head of a chain that its caller runs at `ctx` (`init`, `param`; the run of a stage takes it from `time_of` boundary by boundary, §11.4).
 pub(super) fn child_time(levels: &[Level], ctx: Ctx) -> Ctx {
     levels.iter().skip(1).rev().fold(ctx, |c, l| time_of(c, l.ratio, 0))
 }
@@ -605,7 +605,7 @@ fn visit(
     if onsa_diag::stack::remaining().is_some_and(|left| left < LIMITS.reserve) {
         return Err(here(LOW_STACK));
     }
-    // The clock `at` gives a part of `block` (`p at (sample / 4)`) is a tick too (a loop it enters ticks with it, `ring_clock`).
+    // The clock `at` gives a part of `param` (`p at (sample / 4)`) is a tick too (a loop it enters ticks with it, `ring_clock`).
     let read = clock_of(body, known, root, e).map_err(here)?;
     out.0.extend([stage_of(body, known, root, e).map_err(here)?, read].into_iter().filter_map(slow));
     let chain = chain_of(body, e).map_err(here)?;

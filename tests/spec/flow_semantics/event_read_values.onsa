@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.11", "§11.3", "§11.4", "§11.5"]
 
-// How the value of an event is read where an expression of a periodic clock uses it (W7-11 U3/t; S-563, S-1185, S-1197, S-1210, S-1232, S-1249; spec §11.11: "イベントの値は `block` と同じく暗黙に読め、使う所の周期の刻みのクロックの刻みで、
+// How the value of an event is read where an expression of a periodic clock uses it (W7-11 U3/t; S-563, S-1185, S-1197, S-1210, S-1232, S-1249; spec §11.11: "イベントの値は `param` と同じく暗黙に読め、使う所の周期の刻みのクロックの刻みで、
 // その位置までの最後の値になる。最初のイベントの前は `T.default()`"; "`v at sample`・`v at (sample / N)` と書いても同じ意味で、変換の場所を留める"; "周期の刻みのクロックの被演算子の無いイベントの値の式は、そのイベントのクロックの式で、
 // その刻みごとに評価する"; §11.3: 刻みで書いて速い段が読むフィールドの初めの値と `reset` の戻り先は `T.default()`、その型は読む式（連なりの全体）の型; §11.4: `sample_tick()` はイベントの段の式ではその位置の値).
 // The point worked out by hand again and again: an expression with no operand of a periodic clock (`d + 7`, `TBL[d % 4]`, `mix(d, 7)`, `vel(m)`, `m.vel`) is an expression of the event, written to a hidden field at each event,
@@ -141,14 +141,14 @@ test "a computed expression of an event read at sample is the last value of the 
   }
 }
 
-// ---- an expression of the event that reads a block value is computed at the event with the block value of that time
+// ---- an expression of the event that reads a param value is computed at the event with the param value of that time
 
-pub flow stored_times_block(x: U32 at sample, r: U32 at block) -> U32 at sample {
+pub flow stored_times_block(x: U32 at sample, r: U32 at param) -> U32 at sample {
   let d = ev~(x)
   d * r
 }
 
-pub flow now_times_block(x: U32 at sample, r: U32 at block) -> U32 at sample {
+pub flow now_times_block(x: U32 at sample, r: U32 at param) -> U32 at sample {
   let d = ev~(x)
   (d at sample) * r
 }

@@ -1,5 +1,5 @@
 //! A `sample_tick()` alone in the condition of a modifier, and its twins (W7-10 S1230/t; S-1230 (G), S-1209, S-1226, S-1227, S-1228). §11.4 and §11.3: a condition that reads
-//! no tick value but `sample_tick()` (alone, or mixed with constants, `init` and `block` values) is the same value as the one with the `at` of the clock W that reads it
+//! no tick value but `sample_tick()` (alone, or mixed with constants, `init` and `param` values) is the same value as the one with the `at` of the clock W that reads it
 //! (`W` is `sample / n`: the time that the grid of `sample / n` of the body that wrote the condition kept at its last tick), whichever frame the tick of the part is at, so an
 //! outer `when~` that moves the ticks of the part off that grid does not change it; and the same as a port of the clock W of a flow that holds the part (the argument is
 //! written in the caller, as a head argument is). A seed makes a head (`tk`, `acc`, `slot`), a block around the modifier (`x.up~(n).when~(K).down~(n)`, with a block
@@ -23,7 +23,7 @@ use super::twin_when::{
     Cond, FRAMES, HEADER, Head, Mod, Plan, SIGNATURE, cond_at, fits, flow_body, lets, net, program, signal, tests, w_of,
 };
 
-/// The time alone, in the three writings a seed picks from: bare, mixed with an `init` value (`sample_rate()` is 8 in the tests), mixed with a `block` value.
+/// The time alone, in the three writings a seed picks from: bare, mixed with an `init` value (`sample_rate()` is 8 in the tests), mixed with a `param` value.
 fn time_text(rng: &mut Rng) -> (&'static str, &'static str) {
     match rng.below(10) {
         0..=5 => ("sample_tick() % 3 == 0", "t_plain"),
@@ -119,7 +119,7 @@ fn with(m: &Mod, text: &str) -> Mod {
 }
 
 /// The calls of `process` cut at 3, 7, 12 and 13 frames with `cb` true in the first call and false in the second, of `fa` and `fb`, which must give the same frames (S-1230,
-/// the break side: the condition of the time alone is "the time that the grid of its clock kept at its last tick", so a `block` value in it and the part `fb` writes the same way
+/// the break side: the condition of the time alone is "the time that the grid of its clock kept at its last tick", so a `param` value in it and the part `fb` writes the same way
 /// have to keep the value of the last tick over a change of `cb` between two calls, whichever tick the cut falls on). They are the last lines of the test `chunks`, in `tail`.
 fn cuts(rng: &mut Rng, tail: &str) -> String {
     let body = tail.strip_suffix("}\n").unwrap_or_else(|| panic!("a test block ends the program: {tail}"));

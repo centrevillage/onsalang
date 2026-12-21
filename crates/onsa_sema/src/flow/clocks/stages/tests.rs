@@ -1,5 +1,5 @@
 //! The stages of the expressions (§11.3, S-1196, S-1161, S-1166): of the
-//! values of the parameter kinds through `at`, of the clock of one that reads
+//! tickless values through `at`, of the clock of one that reads
 //! a tick, of the clocks of the conditions, and of the `let`s.
 
 use onsa_syntax::ast::ExprId;
@@ -28,22 +28,22 @@ fn stages(src: &str, texts: &[&str]) -> Vec<(Clock, Clock)> {
 }
 
 #[test]
-fn a_value_of_the_parameter_kinds_is_of_its_stage_through_at_and_one_that_reads_a_tick_of_its_clock() {
-    let src = "pub flow f(x: F32 at sample, n: I32 at block, m: I32 at block, a: I32 at init, p: F32 at block) -> F32 at sample {
+fn a_value_of_the_tickless_clocks_is_of_its_stage_through_at_and_one_that_reads_a_tick_of_its_clock() {
+    let src = "pub flow f(x: F32 at sample, n: I32 at param, m: I32 at param, a: I32 at init, p: F32 at param) -> F32 at sample {
     let q = (n at sample) / m
     let l = prev~(x)
-    let k = (a at block) / 2
+    let k = (a at param) / 2
     x * F32.from(q + k) + (((p at (sample / 4)) * 2.0) at sample) + (l at sample) * 2.0
 }";
     let got =
-        stages(src, &["(n at sample) / m", "(a at block) / 2", "((p at (sample / 4)) * 2.0)", "(l at sample) * 2.0"]);
-    let want = [(Clock::Block, S), (Clock::Init, Clock::Block), (Clock::Block, S4), (S, S)];
+        stages(src, &["(n at sample) / m", "(a at param) / 2", "((p at (sample / 4)) * 2.0)", "(l at sample) * 2.0"]);
+    let want = [(Clock::Param, S), (Clock::Init, Clock::Param), (Clock::Param, S4), (S, S)];
     assert_eq!(got, want);
 }
 
 #[test]
 fn a_conditional_form_is_of_the_clock_of_its_conditions_and_a_let_of_its_stage() {
-    let src = "pub flow f(x: F32 at sample, d: I32 at block, o: Option[I32] at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, d: I32 at param, o: Option[I32] at param) -> F32 at sample {
     let g = (d != 0) at sample
     let y = if (d != 0) at sample { 100 / (d - 1) } else { 0 }
     let z = if g { 1 } else { 2 }
@@ -52,7 +52,7 @@ fn a_conditional_form_is_of_the_clock_of_its_conditions_and_a_let_of_its_stage()
     x * F32.from(y + z + w) + (if t { 1.0 } else { 0.0 })
 }";
     let got = stages(src, &["g", "(d != 0)", "if (d != 0) at sample { 100 / (d - 1) } else { 0 }", "100 / (d - 1)"]);
-    assert_eq!(got, [(Clock::Block, S), (Clock::Block, Clock::Block), (S, S), (Clock::Block, Clock::Block)]);
+    assert_eq!(got, [(Clock::Param, S), (Clock::Param, Clock::Param), (S, S), (Clock::Param, Clock::Param)]);
     let got = stages(src, &["if g { 1 } else { 2 }", "match (o at sample) { Some(v) => v, None => 0 }"]);
     assert_eq!(got, [(S, S), (S, S)]);
     let got = stages(src, &["((d != 0) at sample) && d > 1"]);

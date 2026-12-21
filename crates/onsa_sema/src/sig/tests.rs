@@ -75,8 +75,8 @@ fn generics_and_bounds() {
 #[test]
 fn flow_namespace_items() {
     let a = check(
-        "pub flow voice(@param(min: 0.0, max: 1.0, default: 0.5) gain: F32 at block, time: F32 at init) -> F32 at sample { 1.0 }\n\
-         pub flow echo(x: F32 at sample, t: F32 at block) -> F32 at sample { x }\n\
+        "pub flow voice(@param(min: 0.0, max: 1.0, default: 0.5) gain: F32 at param, time: F32 at init) -> F32 at sample { 1.0 }\n\
+         pub flow echo(x: F32 at sample, t: F32 at param) -> F32 at sample { x }\n\
          pub struct Poly { voices: [voice.State; 4], p: voice.Params }\n",
     );
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
@@ -359,7 +359,7 @@ fn param_value_candidates_keep_the_value() {
     ];
     for (ty, value, want) in cases {
         let src =
-            format!("pub flow f(x: F32 at sample, @param(default: {value}) p: {ty} at block) -> F32 at sample {{ x }}");
+            format!("pub flow f(x: F32 at sample, @param(default: {value}) p: {ty} at param) -> F32 at sample {{ x }}");
         let a = check(&src);
         assert_eq!(codes(&a), vec![Code::E0401], "{value}: {:?}", a.diagnostics);
         let got = a.diagnostics[0].fixes.first().map(|f| f.edits()[0].replace.as_str());
@@ -381,7 +381,7 @@ fn a_param_value_reading_a_failed_constant_is_silent() {
     ];
     for (decl, value, code) in cases {
         let flow = format!(
-            "pub flow f(x: F32 at sample, @param(default: 0.5, {value}) p: F32 at block) -> F32 at sample {{ x }}"
+            "pub flow f(x: F32 at sample, @param(default: 0.5, {value}) p: F32 at param) -> F32 at sample {{ x }}"
         );
         let a = check(&format!("{decl}\n{flow}"));
         assert_eq!(codes(&a), code.as_slice(), "{decl} / {value}: {:?}", a.diagnostics);
@@ -393,7 +393,7 @@ fn a_param_value_reading_a_failed_constant_is_silent() {
 /// flow with a derived clock (§11.6, §11.9; `ClockRef::host` and
 /// `FlowInput::host`): an input at `(sample * N)` or `(sample / N)` is no
 /// `sample` input of `In` and `process`, also when its N is in error (the
-/// names stage does not read N), and a `block` input of a derived clock is
+/// names stage does not read N), and a `param` input of a derived clock is
 /// none of `Params`.
 #[test]
 fn a_port_of_a_derived_clock_is_no_port_of_the_host_whatever_its_n() {
@@ -449,11 +449,11 @@ fn conversion_boundary_stages_and_notes() {
 #[test]
 fn conversion_boundary_is_unknown_when_a_port_fails() {
     let a = check(
-        "flow g(x: F32 at (sample / 2), b: Buf[F32] at block) -> F32 at sample { x at sample }\n\
+        "flow g(x: F32 at (sample / 2), b: Buf[F32] at param) -> F32 at sample { x at sample }\n\
          struct S { i: g.In }\nfn f(o: g.Out, r: g.Rendered) {}\n\
          fn h() { let _ = g.process_inplace }\n\
          struct P { a: F32 }\nstruct G[T: Default] { t: T }\n\
-         flow k(x: F32 at (sample / 2), b: G[P] at block) -> F32 at sample { x at sample }\n\
+         flow k(x: F32 at (sample / 2), b: G[P] at param) -> F32 at sample { x at sample }\n\
          fn use_k(i: k.In, o: k.Out, r: k.Rendered) {}\n",
     );
     assert_eq!(codes(&a), [Code::E0416, Code::E0810], "{:?}", a.diagnostics);

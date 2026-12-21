@@ -30,7 +30,7 @@ pub flow empty_out_no_input() -> Empty at sample {   //~ E0810
   Empty {}
 }
 
-pub flow empty_out_block_input(g: F32 at block) -> Empty at sample {   //~ E0810
+pub flow empty_out_block_input(g: F32 at param) -> Empty at sample {   //~ E0810
   Empty {}
 }
 
@@ -70,7 +70,7 @@ pub fn out_of_an_e0810_flow(o: zero_array_out.Out) -> U32 {
   1
 }
 
-// Controls: one channel or more, and a `block` input, which is not a `sample` input or output.
+// Controls: one channel or more, and a `param` input, which is not a `sample` input or output.
 pub struct One {
   m: F32,
 }
@@ -83,6 +83,6 @@ pub flow one_channel_out(x: [F32; 1] at sample) -> [F32; 1] at sample {
   x
 }
 
-pub flow block_input_of_an_empty_struct(x: F32 at sample, g: Empty at block) -> F32 at sample {
+pub flow block_input_of_an_empty_struct(x: F32 at sample, g: Empty at param) -> F32 at sample {
   x
 }

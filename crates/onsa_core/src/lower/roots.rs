@@ -232,7 +232,7 @@ mod tests {
     }
 
     /// R-613 (§6.6, §11.6, §12.4): every reader sees the same complete
-    /// state. The block binding of an unsupported type stops its flow once,
+    /// state. The param binding of an unsupported type stops its flow once,
     /// at the binding (S-67), even through an instance of it.
     #[test]
     fn flow_state_at_its_first_read() {
@@ -256,7 +256,7 @@ mod tests {
             ("h~(x)", "flow h(x: F32 at sample) -> F32 at sample { prev~(x) }\n"),
             (bad, ""),
         ] {
-            let flow = format!("flow f(x: F32 at sample, b: Bool at block) -> F32 at sample {{\n  {body}\n}}\n{extra}");
+            let flow = format!("flow f(x: F32 at sample, b: Bool at param) -> F32 at sample {{\n  {body}\n}}\n{extra}");
             // Every reader with the state of a delay; the others by the first two.
             for reader in &readers[..if body.starts_with("delay") { readers.len() } else { 2 }] {
                 for src in [format!("{reader}\n{flow}\n"), format!("{flow}\n{reader}\n")] {

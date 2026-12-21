@@ -9,18 +9,18 @@
 // ("刻みで書いて速い段が読むフィールド…は `T.default()` に戻る。カウンタは進んだままなので、次のその刻みまで `T.default()` が読まれる"), so `x.reset_if~(r)` and `x.when~(true).reset_if~(r)` differ where the reset is at a tick of that stage; `when~(true)` is no exception (S-1228).
 // The values are worked out here from the text. `slot` writes the field `s` at `sample / 2` (1 2 3 4 at the frames 0 2 4 6) and `n` counts the frames: 100 s + n.
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
 }
 
-flow slot4(f: F32 at block) -> F32 at sample {
+flow slot4(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(4)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -40,7 +40,7 @@ flow g2(x: F32 at (sample * 2)) -> F32 at sample {
   x[0] + x[1] * 10.0
 }
 
-flow slot8(f: F32 at block) -> F32 at sample {
+flow slot8(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(8)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -50,23 +50,23 @@ flow g2k(x: F32 at (sample * 2)) -> F32 at sample {
   x[0] + x[1] * 1000.0
 }
 
-pub flow up_slow_plain(p: Bool at block) -> F32 at sample {
+pub flow up_slow_plain(p: Bool at param) -> F32 at sample {
   g2k~(slot8~(1.0).up~(2).reset_if~(p at (sample / 2)))
 }
 
-pub flow up_slow_when(p: Bool at block) -> F32 at sample {
+pub flow up_slow_when(p: Bool at param) -> F32 at sample {
   g2k~(slot8~(1.0).when~(true).up~(2).reset_if~(p at (sample / 2)))
 }
 
-pub flow up_slow_when_when(p: Bool at block) -> F32 at sample {
+pub flow up_slow_when_when(p: Bool at param) -> F32 at sample {
   g2k~(slot8~(1.0).when~(true).up~(2).when~(p).reset_if~(p at (sample / 2)))
 }
 
-pub flow stopping_inner(c: Bool at sample, p: Bool at block) -> F32 at sample {
+pub flow stopping_inner(c: Bool at sample, p: Bool at param) -> F32 at sample {
   slot4~(1.0).when~(c).reset_if~(p at (sample / 2))
 }
 
-pub flow reset_when_reset(c: Bool at sample, p: Bool at block) -> F32 at sample {
+pub flow reset_when_reset(c: Bool at sample, p: Bool at param) -> F32 at sample {
   slot8~(1.0).when~(true).reset_if~(p at (sample / 4)).when~(c).reset_if~(p at (sample / 2))
 }
 
@@ -74,7 +74,7 @@ pub flow plain(r: Bool at sample) -> F32 at sample {
   slot~(1.0).reset_if~(r)
 }
 
-pub flow two_whens(b: Bool at block, r: Bool at sample) -> F32 at sample {
+pub flow two_whens(b: Bool at param, r: Bool at sample) -> F32 at sample {
   slot~(1.0).when~(b).when~(b).reset_if~(r)
 }
 
@@ -90,20 +90,20 @@ pub flow up_when() -> F32 at sample {
   g2~(mk4~().down~(4).when~(true).reset_if~(true).up~(2))
 }
 
-pub flow slow_plain(b: Bool at block) -> F32 at sample {
+pub flow slow_plain(b: Bool at param) -> F32 at sample {
   slot4~(1.0).reset_if~(b at (sample / 2))
 }
 
-pub flow slow_when(b: Bool at block) -> F32 at sample {
+pub flow slow_when(b: Bool at param) -> F32 at sample {
   slot4~(1.0).when~(true).reset_if~(b at (sample / 2))
 }
 
 // The same parts with the `when~` in a named flow: the flow that wraps part of a chain gives the values of the chain written out (S-1228). The condition of a `when~` is a port at W.
-flow w_plain(c: Bool at block) -> F32 at sample {
+flow w_plain(c: Bool at param) -> F32 at sample {
   slot~(1.0).when~(c)
 }
 
-flow w4(c: Bool at block) -> F32 at sample {
+flow w4(c: Bool at param) -> F32 at sample {
   slot4~(1.0).when~(c)
 }
 
@@ -111,11 +111,11 @@ flow w4s(c: Bool at sample) -> F32 at sample {
   slot4~(1.0).when~(c)
 }
 
-flow w8(c: Bool at block) -> F32 at sample {
+flow w8(c: Bool at param) -> F32 at sample {
   slot8~(1.0).when~(c)
 }
 
-flow wm(c: Bool at block) -> F32 at sample {
+flow wm(c: Bool at param) -> F32 at sample {
   mk4~().down~(4).when~(c)
 }
 
@@ -123,7 +123,7 @@ pub flow wrapped_plain(r: Bool at sample) -> F32 at sample {
   w_plain~(true).reset_if~(r)
 }
 
-pub flow wrapped_up(p: Bool at block) -> F32 at sample {
+pub flow wrapped_up(p: Bool at param) -> F32 at sample {
   g2k~(w8~(true).up~(2).reset_if~(p at (sample / 2)))
 }
 
@@ -131,11 +131,11 @@ pub flow wrapped_deal() -> F32 at sample {
   g2~(wm~(true).reset_if~(true).up~(2))
 }
 
-pub flow wrapped_slow(b: Bool at block) -> F32 at sample {
+pub flow wrapped_slow(b: Bool at param) -> F32 at sample {
   w4~(true).reset_if~(b at (sample / 2))
 }
 
-pub flow wrapped_stopping(c: Bool at sample, p: Bool at block) -> F32 at sample {
+pub flow wrapped_stopping(c: Bool at sample, p: Bool at param) -> F32 at sample {
   w4s~(c).reset_if~(p at (sample / 2))
 }
 

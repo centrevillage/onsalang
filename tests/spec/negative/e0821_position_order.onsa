@@ -80,7 +80,7 @@ pub fn start_of_a_clock(x: F32) -> F32 {
 }
 
 pub fn start_of_a_clock_in_a_sum(x: F32) -> F32 {
-  let y = 0.5 * (x at block)                        //~ E0821 @20
+  let y = 0.5 * (x at param)                        //~ E0821 @20
   y
 }
 

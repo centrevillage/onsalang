@@ -2,9 +2,9 @@
 // [test]
 // spec = ["§11.3", "§11.5", "§11.11", "§18.1"]
 
-// W7-11 U1b/t, S-1158 (c), S-1210 (spec §11.3: "条件のどれかが他の段（`block`、別の刻み、`sample`）で決まる位置には書けない（E0815。刻みごとに計算するなら前の `let` に出し、届いたときに計算するなら読む名前に `at` を書く）"): a part computed from an event
-// value (`vel(m) * 2.0`, no `sample` operand) is of the tick of its event, so where an `if` branch, a `match` arm or guard, an `if~` condition after the first, or the right of `&&` / `||` is selected by a condition decided at `sample`, at `block` or at the
-// tick of another event, it is E0815 at the part. No candidate is promised. The accepted forms are in event_condition_positions_accepted.onsa. One error per flow (P-01). `m` and `n` are events, `x`, `g` and `k` are `sample` inputs, `p` is `block`.
+// W7-11 U1b/t, S-1158 (c), S-1210 (spec §11.3: "条件のどれかが他の段（`param`、別の刻み、`sample`）で決まる位置には書けない（E0815。刻みごとに計算するなら前の `let` に出し、届いたときに計算するなら読む名前に `at` を書く）"): a part computed from an event
+// value (`vel(m) * 2.0`, no `sample` operand) is of the tick of its event, so where an `if` branch, a `match` arm or guard, an `if~` condition after the first, or the right of `&&` / `||` is selected by a condition decided at `sample`, at `param` or at the
+// tick of another event, it is E0815 at the part. No candidate is promised. The accepted forms are in event_condition_positions_accepted.onsa. One error per flow (P-01). `m` and `n` are events, `x`, `g` and `k` are `sample` inputs, `p` is `param`.
 
 pub struct Note: Default {
   pitch: F32,
@@ -37,7 +37,7 @@ pub flow else_of_a_sample_condition(m: Note at event, x: F32 at sample, g: Bool 
   if g { x } else { vel(m) * 2.0 }                            //~ E0815
 }
 
-pub flow if_on_a_block_condition(m: Note at event, x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow if_on_a_block_condition(m: Note at event, x: F32 at sample, p: F32 at param) -> F32 at sample {
   if p > 0.0 { vel(m) * 2.0 } else { x }                      //~ E0815
 }
 

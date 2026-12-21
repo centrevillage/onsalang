@@ -1,5 +1,5 @@
 //! The tests of the instances a flow calls, `reset`, `sample_rate()` and `sample_tick()` (W7-18 U1c): a call `f~(…)` makes
-//! an instance at its place (§11.5), with its own state, its own `init`, its own `block` stage and its frames; `reset`
+//! an instance at its place (§11.5), with its own state, its own `init`, its own `param` stage and its frames; `reset`
 //! puts every state back (§11.6); `sample_rate()` and `sample_tick()` read the time of the instance (§11.4). The values
 //! and the counts are worked out by hand from the spec, in the comment of each test.
 
@@ -30,10 +30,10 @@ const ACC: &str = "flow acc(x: F32 at sample) -> F32 at sample {
 
 #[test]
 fn a_call_of_a_flow_is_its_output_for_the_arguments_of_each_clock() {
-    // §11.5: `gain~(x, k)` is the output of `gain` for x (`sample`) and g = k (`block`): x * g. With k = 2.0 and x = 1, 2, 3
+    // §11.5: `gain~(x, k)` is the output of `gain` for x (`sample`) and g = k (`param`): x * g. With k = 2.0 and x = 1, 2, 3
     // it is 2, 4, 6, and 1.0 added by the caller makes 3, 5, 7. A call of 0 frames between two calls changes nothing.
-    let src = "flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
-flow top(x: F32 at sample, k: F32 at block) -> F32 at sample { gain~(x, k) + 1.0 }";
+    let src = "flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
+flow top(x: F32 at sample, k: F32 at param) -> F32 at sample { gain~(x, k) + 1.0 }";
     let k = vec![("k", Value::F32(2.0))];
     let outs = run(src, "top", vec![], k, vec![("x", floats(&[1.0, 2.0, 3.0]))], vec![2, 0, 1]);
     same(&f32s(&outs), &[3.0, 5.0, 7.0]);
@@ -92,16 +92,16 @@ flow mix(x: F32 at sample) -> F32 at sample {{
 
 #[test]
 fn the_inputs_of_a_child_of_each_clock_are_given_at_its_own_stage() {
-    // §11.3, §11.5: `ramp` has p[0] = start (`init`) and p[n + 1] = p[n] + step (`block`, the step of the call that makes
+    // §11.3, §11.5: `ramp` has p[0] = start (`init`) and p[n + 1] = p[n] + step (`param`, the step of the call that makes
     // the frame). `top` gives it start = 2 * s (an expression of `init`) and its own `st`. With s = 1.0: the call of 3
     // frames with st = 0.5 gives 2.0, 2.5, 3.0 (the stored value is 3.5 after it); a call of 0 frames with st = 100 does not
     // change it; the call of 2 frames with st = 1.0 gives 3.5, 4.5.
-    let src = "flow ramp(start: F32 at init, step: F32 at block) -> F32 at sample {
+    let src = "flow ramp(start: F32 at init, step: F32 at param) -> F32 at sample {
   let p = prev~(^q, start)
   let q = p + step
   p
 }
-flow top(s: F32 at init, st: F32 at block) -> F32 at sample { ramp~(s * 2.0, st) }";
+flow top(s: F32 at init, st: F32 at param) -> F32 at sample { ramp~(s * 2.0, st) }";
     with_flow(src, "top", |view, def| {
         let mut me = Instance::init(view, def, 48000.0, &[("s", Value::F32(1.0))], None).expect("init");
         let mut outs = Vec::new();
@@ -113,9 +113,9 @@ flow top(s: F32 at init, st: F32 at block) -> F32 at sample { ramp~(s * 2.0, st)
 }
 
 #[test]
-fn a_child_has_its_init_once_its_block_stage_in_each_call_and_its_frames_in_each_frame() {
+fn a_child_has_its_init_once_its_param_stage_in_each_call_and_its_frames_in_each_frame() {
     // §11.3, §11.6: the child `cnt` has a `let` of each clock, each made by a function of the host that counts its calls.
-    // `ci` (`init`) is made once, at the `init` of the parent; `cb` (`block`) once for each call of `process`, a call of 0
+    // `ci` (`init`) is made once, at the `init` of the parent; `cb` (`param`) once for each call of `process`, a call of 0
     // frames too; `cs` (`sample`) for each frame. The parent calls `cp` before the call (its argument) and after it, in each
     // frame, so the host is given to the child and back. `reset` makes none of them again (§11.6: the values of `init` are
     // kept). a = 1000, p = 100: the child is 1000 + 100 + x; the parent is 2 * that: 2202, 2204, 2206 for x = 1, 2, 3.
@@ -124,13 +124,13 @@ fn a_child_has_its_init_once_its_block_stage_in_each_call_and_its_frames_in_each
     counter!(row_s, N_S);
     counter!(row_p, N_P);
     let src = format!(
-        "{}flow cnt(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {{
+        "{}flow cnt(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let k = ci(a)
   let b = cb(p)
   let s = cs(x)
   k + b + s
 }}
-flow top(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {{
+flow top(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let y = cnt~(a, p, cp(x))
   y + cp(y)
 }}",
@@ -158,14 +158,14 @@ flow top(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {{
 #[test]
 fn a_call_has_the_clock_of_the_output_and_not_of_its_arguments() {
     // §11.3: the clock of a call is the clock of the output of the flow (`sample`), whatever the clocks of the arguments.
-    // `ticker` has an input of `block` only, and its output counts the frames (1, 2, 3, 4): the call runs for each frame,
+    // `ticker` has an input of `param` only, and its output counts the frames (1, 2, 3, 4): the call runs for each frame,
     // though no argument changes (a call of 0 frames between does not count). The `let`s of the parent that read the call
     // are of `sample`; `sample_rate()` is of `init`, and the `let` that reads only it is too.
-    let src = "flow ticker(p: I32 at block) -> I32 at sample {
+    let src = "flow ticker(p: I32 at param) -> I32 at sample {
   let c = prev~(^c) + 1
   c
 }
-flow top(p: I32 at block) -> I32 at sample {
+flow top(p: I32 at param) -> I32 at sample {
   let y = ticker~(p)
   y
 }
@@ -335,16 +335,16 @@ fn a_chain_of_flows_that_call_the_next_has_the_instance_of_each() {
 #[test]
 fn a_panic_of_a_child_is_a_panic_of_the_call_at_the_place_in_the_child() {
     // §9.2, §11.5: the panic of a flow called is the panic of its caller, at the expression of the child that panics: `x / d`
-    // with d = 0 in a frame (the `block` input of the call is what the parent gives), and the `let` of `block` of a child
+    // with d = 0 in a frame (the `param` input of the call is what the parent gives), and the `let` of `param` of a child
     // (`100 / d`), made in a call of 0 frames as well (S-1093: a `let` of a stage is made whether or not it is read).
     // The panic of the `init` of a child (`10 / a`) is the panic of `init` of the parent.
-    let src = "flow div(x: I32 at sample, d: I32 at block) -> I32 at sample { x / d }
-flow top(x: I32 at sample, d: I32 at block) -> I32 at sample { div~(x, d) }
-flow bdiv(d: I32 at block, x: I32 at sample) -> I32 at sample {
+    let src = "flow div(x: I32 at sample, d: I32 at param) -> I32 at sample { x / d }
+flow top(x: I32 at sample, d: I32 at param) -> I32 at sample { div~(x, d) }
+flow bdiv(d: I32 at param, x: I32 at sample) -> I32 at sample {
   let q = 100 / d
   x + q
 }
-flow top2(d: I32 at block, x: I32 at sample) -> I32 at sample { bdiv~(d, x) }
+flow top2(d: I32 at param, x: I32 at sample) -> I32 at sample { bdiv~(d, x) }
 flow idiv(a: I32 at init, x: I32 at sample) -> I32 at sample {
   let k = 10 / a
   x + k
@@ -643,21 +643,21 @@ flow top(x: F32 at sample) -> F32 at sample { prev~(x) }";
 }
 
 #[test]
-fn the_stage_of_a_clock_is_init_block_or_sample_and_no_other_clock_is_one() {
-    // §11.3: the inputs and the output of a declaration are at `init`, `block` or `sample`; a clock that no declaration of
+fn the_stage_of_a_clock_is_init_param_or_sample_and_no_other_clock_is_one() {
+    // §11.3: the inputs and the output of a declaration are at `init`, `param` or `sample`; a clock that no declaration of
     // this version makes (a constant, the ambient one, an error) has no stage the evaluator runs: `Unavailable`, not a
     // panic of the evaluator. The output of a flow is read from its `out_clock` (always `sample` in W7-02).
     assert_eq!(stage_of(SemaClock::Init), Ok(Stage::Init));
-    assert_eq!(stage_of(SemaClock::Block), Ok(Stage::Block));
+    assert_eq!(stage_of(SemaClock::Param), Ok(Stage::Param));
     assert_eq!(stage_of(SemaClock::SAMPLE), Ok(Stage::Sample));
     for c in [SemaClock::Const, SemaClock::Ambient, SemaClock::Error] {
         assert!(matches!(stage_of(c), Err(Fault::Unavailable(_))), "{c:?}");
     }
-    let src = "flow f(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample { a + p + x }";
+    let src = "flow f(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample { a + p + x }";
     with_checked(src, true, |a| {
         let decl = View::new(a).flow(def_named(a, "f")).expect("a flow");
         assert_eq!(output_stage(decl), Ok(Stage::Sample));
-        let at_block = inputs_at(decl, Stage::Block).expect("inputs");
-        assert_eq!(at_block.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["p"]);
+        let at_param = inputs_at(decl, Stage::Param).expect("inputs");
+        assert_eq!(at_param.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["p"]);
     });
 }

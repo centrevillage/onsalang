@@ -74,7 +74,7 @@ pub flow chans_mix(x: [F32; 2] at sample, w: F32 at sample) -> R at sample {
   R { v: [x[1], x[0]], w: w + 1.0 }
 }
 
-pub flow tuned(x: F32 at sample, k: F32 at block) -> Mono at sample {
+pub flow tuned(x: F32 at sample, k: F32 at param) -> Mono at sample {
   Mono { v: x * k }
 }
 

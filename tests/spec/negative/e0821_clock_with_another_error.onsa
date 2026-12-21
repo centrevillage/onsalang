@@ -56,7 +56,7 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 
 pub fn two_clocks_in_a_body(x: F32) -> F32 {
   let a = x at sample                               //~ E0821
-  let b = x at block
+  let b = x at param
   a + b
 }
 
@@ -65,7 +65,7 @@ pub fn clock_then_instance(x: F32) -> F32 {
   lp~(y)
 }
 
-pub fn clocks_of_the_input_and_the_output(x: F32 at block) -> F32 at sample {  //~ E0821
+pub fn clocks_of_the_input_and_the_output(x: F32 at param) -> F32 at sample {  //~ E0821
   x
 }
 

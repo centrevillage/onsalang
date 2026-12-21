@@ -7,7 +7,7 @@
 // 呼び出しを書いた位置（式の評価の順の中の位置）"; "順が見えるのは、二つの式が panic するときの報告 … だけで、イベントの無い flow の値は
 // 順によらない"): the values of a flow with no event do not depend on the order inside a stage, so these cases hold before and after the lowering of the stage is written in the order of the text. They are the
 // forms where a call is not at the top of a `let`: in the arm of a `match~` and in a `par~` inside the first argument of a delay, a call with an output at `sample / 4` there, children of the `init`
-// and `block` stages beside a hoisted part, and children that nothing reads (their state moves all the same, seen by the panic of the division that their delay makes). Every value is worked out by hand.
+// and `param` stages beside a hoisted part, and children that nothing reads (their state moves all the same, seen by the panic of the division that their delay makes). Every value is worked out by hand.
 // Which of two panics comes first is not here: it is in the CLI test `stage_order_commands.rs`.
 
 // ---- a call in the arm of a `match~` in the first argument of a delay, outside and inside a `par~`
@@ -18,17 +18,17 @@ enum V {
 }
 
 // n = x * p + the sum before: a counter that adds `x * p` on every sample.
-flow gp(x: U32 at sample, p: U32 at block) -> U32 at sample {
+flow gp(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let n = x * p + prev~(^n)
   n
 }
 
-pub flow enum_arm_in_delay(k: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow enum_arm_in_delay(k: U32 at sample, p: U32 at param) -> U32 at sample {
   let v = if k > 2 { V.A(k) } else { V.B }
   prev~(match~ v { V.A(b) => gp~(b, p), V.B => 0 })
 }
 
-pub flow enum_arm_in_delay_par(k: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow enum_arm_in_delay_par(k: U32 at sample, p: U32 at param) -> U32 at sample {
   let v = if k > 2 { V.A(k) } else { V.B }
   let ys = par~ i in 0 ..< 2 { prev~(match~ v { V.A(b) => gp~(b * (i + 1), p), V.B => 0 }) }
   ys[0] + ys[1]
@@ -82,13 +82,13 @@ test "a par~ in the first argument of a delay keeps a state for each replica and
 }
 
 // A counter of the ticks of `sample / 4`: `lf` is `one` of the tick before (1 at the first), the count adds it at each tick.
-flow count4(one: I32 at block) -> I32 at (sample / 4) {
+flow count4(one: I32 at param) -> I32 at (sample / 4) {
   let lf = prev~(one at (sample / 4), 1)
   let cnt = prev~(^cnt) + lf
   cnt
 }
 
-pub flow delayed_slow_call(one: I32 at block) -> I32 at sample {
+pub flow delayed_slow_call(one: I32 at param) -> I32 at sample {
   let d = prev~(count4~(one))
   d at sample
 }
@@ -104,25 +104,25 @@ test "a call with an output at sample / 4 in the first argument of a delay is de
   assert o.out[11] == 2
 }
 
-// ---- children of the `init` and `block` stages beside a hoisted part
+// ---- children of the `init` and `param` stages beside a hoisted part
 
 flow gain_i(c: I32 at init) -> I32 at sample {
   (c * 10) at sample
 }
 
-flow acc_b(p: I32 at block) -> I32 at sample {
+flow acc_b(p: I32 at param) -> I32 at sample {
   let n = p + prev~(^n)
   n
 }
 
-pub flow init_and_block_children(c: I32 at init, p: I32 at block) -> I32 at sample {
+pub flow init_and_block_children(c: I32 at init, p: I32 at param) -> I32 at sample {
   let a = gain_i~(c)
   let k = acc_b~(p)
   let m = k * (300 / p)
   a + m
 }
 
-test "a child of the init stage and a child of the block stage with a hoisted block part below them" {
+test "a child of the init stage and a child of the param stage with a hoisted param part below them" {
   // c = 3, p = 4: the first child is 30 on every frame.  The second sums p: 4 8 12.  The part `300 / p` is 75 (once for the block): m = 300 600 900.  Output 330 630 930.
   let o = init_and_block_children.render(init_and_block_children.Config { c: 3 }, init_and_block_children.Params { p: 4 }, 3, 8.0)
   assert o.out[0] == 330
@@ -132,31 +132,31 @@ test "a child of the init stage and a child of the block stage with a hoisted bl
 
 // ---- a child and a `let` that nothing reads: their state moves, seen by the delay that their division makes
 
-flow div_prev(p: I32 at block) -> I32 at sample {
+flow div_prev(p: I32 at param) -> I32 at sample {
   let d = prev~(p at sample, 1)
   let q = 100 / d
   q
 }
 
-flow div_prev4(p: I32 at block) -> I32 at sample {
+flow div_prev4(p: I32 at param) -> I32 at sample {
   let d = prev~(p at (sample / 4), 1)
   let q = 100 / d
   q at sample
 }
 
 // `d` is the `p` of the sample before (1 at the first): the child divides by it, unread, and the output is 7.
-pub flow unread_child(p: I32 at block) -> I32 at sample {
+pub flow unread_child(p: I32 at param) -> I32 at sample {
   let _ = div_prev~(p)
   7
 }
 
-pub flow unread_let(p: I32 at block) -> I32 at sample {
+pub flow unread_let(p: I32 at param) -> I32 at sample {
   let d = prev~(p at sample, 1)
   let _ = 100 / d
   7
 }
 
-pub flow unread_slow_child(p: I32 at block) -> I32 at sample {
+pub flow unread_slow_child(p: I32 at param) -> I32 at sample {
   let _ = div_prev4~(p)
   7
 }

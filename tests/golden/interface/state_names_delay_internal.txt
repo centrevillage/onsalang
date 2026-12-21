@@ -4,13 +4,13 @@ module state_names_delay_internal
 
 pub flow whole(
   x: F32 at sample,
-  d: F32 at block,
+  d: F32 at param,
 ) -> F32 at sample
   pub struct whole.State  // Affine; size 72, bulk 0, align 4, bulk align 1
     line: delay[F32, 4]
       line.buf: [F32; 4]  // offset 0, size 16
       line.w: U32  // offset 16, size 4
-    v: vdelay[F32, 8][d: block]
+    v: vdelay[F32, 8][d: param]
       v.buf: [F32; 9]  // offset 20, size 36
       v.w: U32  // offset 56, size 4
       v.k: U32  // offset 60, size 4
@@ -29,13 +29,13 @@ pub flow whole(
 
 pub flow inside(
   x: F32 at sample,
-  d: F32 at block,
+  d: F32 at param,
 ) -> F32 at sample
   pub struct inside.State  // Affine; size 56, bulk 0, align 4, bulk align 1
     a.delay_0: delay[F32, 2]
       a.delay_0.buf: [F32; 2]  // offset 0, size 8
       a.delay_0.w: U32  // offset 8, size 4
-    a.vdelay_0: vdelay[F32, 6][d: block]
+    a.vdelay_0: vdelay[F32, 6][d: param]
       a.vdelay_0.buf: [F32; 7]  // offset 12, size 28
       a.vdelay_0.w: U32  // offset 40, size 4
       a.vdelay_0.k: U32  // offset 44, size 4

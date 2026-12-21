@@ -21,11 +21,11 @@ fn exponent(c: Clock) -> Option<Ratio> {
 /// The stage `s` of the caller of a part, moved out of a boundary of the
 /// ratio `r` (§11.9): `Tick(min(s + r, 0))`, a stage faster than the
 /// `sample` of its own caller being of that `sample` (an `.up~` runs it
-/// there 2^r times); `init`, `block` and an event as they are. The one rule of it.
+/// there 2^r times); `init`, `param` and an event as they are. The one rule of it.
 pub(in crate::flow) fn step(s: ClockStage, r: Ratio) -> ClockStage {
     match s {
         ClockStage::Tick(k) => ClockStage::Tick(Ratio(k.0.saturating_add(r.0).min(0))),
-        ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => s,
+        ClockStage::Init | ClockStage::Param | ClockStage::Event(_) => s,
     }
 }
 
@@ -66,7 +66,7 @@ pub(in crate::flow) fn cond_stage<'a>(
 /// reads it at the tick of the part, its stages slower than W being run at
 /// W): `s` past the stage of each guard that reads its condition, a tick
 /// the steps then run at ([`run_at`] being monotone in its stage, the
-/// greatest of them is that of the steps of the input). `init` and `block`
+/// greatest of them is that of the steps of the input). `init` and `param`
 /// as they are (of the caller).
 pub(in crate::flow) fn head_stage<'a>(
     chain: impl IntoIterator<Item = &'a PlanModifier> + Clone,
@@ -76,7 +76,7 @@ pub(in crate::flow) fn head_stage<'a>(
     let conds = guards.iter().map(|g| cond_stage(chain.clone(), guards, g));
     match s {
         ClockStage::Tick(_) => conds.fold(s, ClockStage::max),
-        ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => s,
+        ClockStage::Init | ClockStage::Param | ClockStage::Event(_) => s,
     }
 }
 
@@ -145,7 +145,7 @@ pub(in crate::flow) fn reads_at(out: Option<Ratio>) -> Ratio {
 
 /// The ports of the head of a chain (§11.9, §11.10): the exponent of each
 /// of its inputs and of its output in the frame it is called in, none of a
-/// parameter kind.
+/// tickless clock.
 pub(in crate::flow) struct Ports {
     ins: Vec<Option<Ratio>>,
     out: Option<Ratio>,

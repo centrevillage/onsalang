@@ -12,10 +12,10 @@ use parts.{sum4, count4, lp, tick}
 pub flow mean_in(x: F32 at sample) -> F32 at sample { sum4~(x).down~(4) at sample }
 
 @export
-pub flow counts(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { count4~(p).down~(4) }
+pub flow counts(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample { count4~(p).down~(4) }
 
 @export
 pub flow state_up(x: F32 at sample) -> F32 at sample { lp~(x).down~(2).up~(2) at sample }
 
 @export
-pub flow slow_down(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { tick~(p).down~(2) at sample }
+pub flow slow_down(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample { tick~(p).down~(2) at sample }

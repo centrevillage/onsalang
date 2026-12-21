@@ -6,7 +6,7 @@
 // S-625, S-632, R-147, §11.6, §6.5: the value of `@latency` (and of `@param`) is not in the namespace of a flow: it is read by
 // the C header (`<p>_latency`, §14.2) and the tools, and Onsa code has no way to read it. So `latency` is a name that is not
 // in the namespace, which is a closed list (§11.6): E0302 (the name is not found, §15.1) in a value position, for a flow with a
-// `block` input that has a `@param` (`amp`) and for a flow with no input but `sample` (`g`), called or taken as a function
+// `param` input that has a `@param` (`amp`) and for a flow with no input but `sample` (`g`), called or taken as a function
 // value, in a function and in the body of a flow. (`params_default` is in `flow_gen_names_params_default_absent.onsa`. A flow
 // with `@latency` is covered by `latency_term_values.onsa`.) No candidate (`fixes = 0`).
 // One error in each unit (§18.1).
@@ -18,7 +18,7 @@ pub flow g(x: F32 at sample) -> F32 at sample {
 pub flow amp(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

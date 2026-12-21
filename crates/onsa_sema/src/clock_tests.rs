@@ -14,17 +14,17 @@ fn a_name_and_its_clock_go_both_ways() {
     for c in ClockName::ALL {
         assert_eq!(ClockName::of_name(c.name()), Some(c));
     }
-    assert_eq!(ClockName::ALL.map(ClockName::name), ["init", "block", "sample"]);
+    assert_eq!(ClockName::ALL.map(ClockName::name), ["init", "param", "sample"]);
     assert_eq!(ClockName::of_name("event"), None);
     assert_eq!(ClockName::of_name("Sig"), None);
-    assert_eq!(ClockName::ALL.map(ClockName::clock), [Clock::Init, Clock::Block, Clock::SAMPLE]);
+    assert_eq!(ClockName::ALL.map(ClockName::clock), [Clock::Init, Clock::Param, Clock::SAMPLE]);
 }
 
 #[test]
 fn the_stage_of_a_clock() {
     assert_eq!(Clock::SAMPLE, Clock::Tick(Ratio(0)));
     assert_eq!(Clock::Init.stage(), Some(ClockStage::Init));
-    assert_eq!(Clock::Block.stage(), Some(ClockStage::Block));
+    assert_eq!(Clock::Param.stage(), Some(ClockStage::Param));
     assert_eq!(Clock::Tick(Ratio(-2)).stage(), Some(ClockStage::Tick(Ratio(-2))));
     for c in [Clock::Const, Clock::Ambient, Clock::Error] {
         assert_eq!(c.stage(), None, "{c:?}");
@@ -33,16 +33,16 @@ fn the_stage_of_a_clock() {
 
 #[test]
 fn the_stages_in_their_order() {
-    let stages = [ClockStage::Init, ClockStage::Block, ClockStage::Tick(Ratio(-1)), ClockStage::Tick(Ratio(0))];
+    let stages = [ClockStage::Init, ClockStage::Param, ClockStage::Tick(Ratio(-1)), ClockStage::Tick(Ratio(0))];
     assert!(stages.windows(2).all(|w| w[0] < w[1]));
 }
 
 #[test]
 fn the_text_of_a_clock() {
     let at = Span::new(FileId(0), 0, 1);
-    let shown = [Clock::Const, Clock::Init, Clock::Block, Clock::SAMPLE, Clock::Tick(Ratio(-2)), Clock::Tick(Ratio(1))]
+    let shown = [Clock::Const, Clock::Init, Clock::Param, Clock::SAMPLE, Clock::Tick(Ratio(-2)), Clock::Tick(Ratio(1))]
         .map(|c| c.shown(at));
-    assert_eq!(shown, ["constant", "init", "block", "sample", "sample / 4", "sample * 2"]);
+    assert_eq!(shown, ["constant", "init", "param", "sample", "sample / 4", "sample * 2"]);
     assert_eq!(event(0).shown(at), "event");
 }
 
@@ -79,17 +79,17 @@ fn is_internal_error<T>(f: impl FnOnce() -> T + std::panic::UnwindSafe) -> bool 
 }
 
 #[test]
-fn a_join_of_parameter_kinds_is_the_largest() {
+fn a_join_of_tickless_clocks_is_the_largest() {
     assert_eq!(joined(&[Clock::Const]), Ok(Some(Clock::Const)));
     assert_eq!(joined(&[Clock::Const, Clock::Init]), Ok(Some(Clock::Init)));
-    assert_eq!(joined(&[Clock::Block, Clock::Const, Clock::Init]), Ok(Some(Clock::Block)));
+    assert_eq!(joined(&[Clock::Param, Clock::Const, Clock::Init]), Ok(Some(Clock::Param)));
     assert_eq!(joined(&[Clock::Init, Clock::Init]), Ok(Some(Clock::Init)));
 }
 
 #[test]
 fn a_join_of_ticks_needs_one_ratio() {
     assert_eq!(joined(&[S, Clock::Init, S]), Ok(Some(S)));
-    assert_eq!(joined(&[tick(-2), Clock::Block]), Ok(Some(tick(-2))));
+    assert_eq!(joined(&[tick(-2), Clock::Param]), Ok(Some(tick(-2))));
     assert_eq!(joined(&[Clock::Const, tick(-1), tick(-1)]), Ok(Some(tick(-1))));
     assert_eq!(joined(&[S, tick(-1)]), Err(clash_of(0, S, 1, tick(-1))));
     assert_eq!(joined(&[Clock::Init, tick(-1), Clock::Const, S]), Err(clash_of(1, tick(-1), 3, S)));
@@ -117,7 +117,7 @@ fn a_clock_in_error_passes_a_join_with_no_clash() {
 fn sample_tick_follows_a_tick_in_a_join() {
     assert_eq!(joined(&[Clock::Ambient]), Ok(Some(Clock::Ambient)));
     assert_eq!(joined(&[Clock::Ambient, Clock::Init]), Ok(Some(Clock::Ambient)));
-    assert_eq!(joined(&[Clock::Block, Clock::Ambient, Clock::Const]), Ok(Some(Clock::Ambient)));
+    assert_eq!(joined(&[Clock::Param, Clock::Ambient, Clock::Const]), Ok(Some(Clock::Ambient)));
     assert_eq!(joined(&[Clock::Ambient, Clock::Ambient]), Ok(Some(Clock::Ambient)));
     assert_eq!(joined(&[Clock::Ambient, S]), Ok(Some(S)));
     assert_eq!(joined(&[Clock::Init, Clock::Ambient, tick(-1)]), Ok(Some(tick(-1))));
@@ -133,15 +133,15 @@ fn sample_times_n_with_another_operand_clashes() {
 }
 
 #[test]
-fn a_parameter_kind_is_read_at_its_kind_or_larger_and_at_a_tick() {
+fn a_tickless_clock_is_read_at_its_kind_or_larger_and_at_a_tick() {
     for (v, p) in [(Clock::Const, Clock::Const), (Clock::Const, Clock::Init), (Clock::Init, Clock::Init)] {
         assert_eq!(readable_at(v, p), Ok(()), "{v:?} at {p:?}");
     }
-    for v in [Clock::Const, Clock::Init, Clock::Block] {
+    for v in [Clock::Const, Clock::Init, Clock::Param] {
         assert_eq!(readable_at(v, S), Ok(()), "{v:?}");
         assert_eq!(readable_at(v, tick(-3)), Ok(()), "{v:?}");
     }
-    assert_eq!(readable_at(Clock::Block, Clock::Init), Err(clash_of(0, Clock::Block, 1, Clock::Init)));
+    assert_eq!(readable_at(Clock::Param, Clock::Init), Err(clash_of(0, Clock::Param, 1, Clock::Init)));
     assert_eq!(readable_at(Clock::Init, Clock::Const), Err(clash_of(0, Clock::Init, 1, Clock::Const)));
 }
 
@@ -151,14 +151,14 @@ fn a_tick_is_read_at_the_same_tick_only() {
     assert_eq!(readable_at(tick(1), tick(1)), Ok(()));
     assert_eq!(readable_at(tick(-1), S), Err(clash_of(0, tick(-1), 1, S)));
     assert_eq!(readable_at(S, tick(-1)), Err(clash_of(0, S, 1, tick(-1))));
-    assert_eq!(readable_at(S, Clock::Block), Err(clash_of(0, S, 1, Clock::Block)));
+    assert_eq!(readable_at(S, Clock::Param), Err(clash_of(0, S, 1, Clock::Param)));
 }
 
 #[test]
 fn sample_tick_and_a_clock_in_error_where_they_are_read() {
     assert_eq!(readable_at(Clock::Ambient, S), Ok(()));
     assert_eq!(readable_at(Clock::Ambient, tick(-2)), Ok(()));
-    assert_eq!(readable_at(Clock::Ambient, Clock::Block), Err(clash_of(0, Clock::Ambient, 1, Clock::Block)));
+    assert_eq!(readable_at(Clock::Ambient, Clock::Param), Err(clash_of(0, Clock::Ambient, 1, Clock::Param)));
     assert_eq!(readable_at(Clock::Ambient, Clock::Init), Err(clash_of(0, Clock::Ambient, 1, Clock::Init)));
     assert_eq!(readable_at(Clock::Error, Clock::Init), Ok(()));
     assert_eq!(readable_at(S, Clock::Error), Ok(()));
@@ -170,8 +170,8 @@ fn at_goes_from_slow_to_fast_up_to_the_sample_of_the_body() {
     for (v, to) in [
         (Clock::Const, Clock::Init),
         (Clock::Init, Clock::Init),
-        (Clock::Init, Clock::Block),
-        (Clock::Block, S),
+        (Clock::Init, Clock::Param),
+        (Clock::Param, S),
         (Clock::Const, tick(-1)),
         (tick(-2), S),
         (tick(-2), tick(-1)),
@@ -179,7 +179,7 @@ fn at_goes_from_slow_to_fast_up_to_the_sample_of_the_body() {
     ] {
         assert_eq!(promote(v, to), Ok(to), "{v:?} at {to:?}");
     }
-    for (v, to) in [(Clock::Block, Clock::Init), (S, tick(-1)), (S, Clock::Block), (Clock::Init, tick(1)), (tick(1), S)]
+    for (v, to) in [(Clock::Param, Clock::Init), (S, tick(-1)), (S, Clock::Param), (Clock::Init, tick(1)), (tick(1), S)]
     {
         assert_eq!(promote(v, to), Err(clash_of(0, v, 1, to)), "{v:?} at {to:?}");
     }
@@ -189,11 +189,11 @@ fn at_goes_from_slow_to_fast_up_to_the_sample_of_the_body() {
 fn sample_tick_goes_to_a_tick_and_at_passes_a_clock_in_error() {
     assert_eq!(promote(Clock::Ambient, S), Ok(S));
     assert_eq!(promote(Clock::Ambient, tick(-3)), Ok(tick(-3)));
-    assert_eq!(promote(Clock::Ambient, Clock::Block), Err(clash_of(0, Clock::Ambient, 1, Clock::Block)));
+    assert_eq!(promote(Clock::Ambient, Clock::Param), Err(clash_of(0, Clock::Ambient, 1, Clock::Param)));
     assert_eq!(promote(Clock::Ambient, tick(1)), Err(clash_of(0, Clock::Ambient, 1, tick(1))));
-    assert_eq!(promote(Clock::Error, Clock::Block), Ok(Clock::Error));
+    assert_eq!(promote(Clock::Error, Clock::Param), Ok(Clock::Error));
     assert_eq!(promote(S, Clock::Error), Ok(Clock::Error));
-    assert_eq!(promote(Clock::Block, Clock::Error), Ok(Clock::Error));
+    assert_eq!(promote(Clock::Param, Clock::Error), Ok(Clock::Error));
     assert!(is_internal_error(|| promote(Clock::Init, Clock::Const)));
 }
 
@@ -202,7 +202,7 @@ fn a_delay_holds_its_state_at_a_tick_of_the_body() {
     for c in [S, tick(-4), Clock::Ambient, Clock::Error] {
         assert!(keeps_delay_state(c), "{c:?}");
     }
-    for c in [Clock::Const, Clock::Init, Clock::Block, tick(1)] {
+    for c in [Clock::Const, Clock::Init, Clock::Param, tick(1)] {
         assert!(!keeps_delay_state(c), "{c:?}");
     }
 }
@@ -218,8 +218,8 @@ fn the_clock_of_a_delay_by_its_first_argument() {
         assert_eq!(delay_out(None, looped), None);
         assert_eq!(delay_out(Some(Clock::Ambient), looped), Some(S));
     }
-    // A parameter kind (E0813 at the check): ⊥ in a loop, else `sample`.
-    for c in [Clock::Const, Clock::Init, Clock::Block] {
+    // A tickless clock (E0813 at the check): ⊥ in a loop, else `sample`.
+    for c in [Clock::Const, Clock::Init, Clock::Param] {
         assert_eq!(delay_out(Some(c), true), None, "{c:?}");
         assert_eq!(delay_out(Some(c), false), Some(S), "{c:?}");
     }
@@ -229,7 +229,7 @@ fn the_clock_of_a_delay_by_its_first_argument() {
 fn a_declared_clock_in_the_frame_of_its_call() {
     let body = ClockFrame { ratio: Ratio(0) };
     let slow = ClockFrame { ratio: Ratio(-2) };
-    for c in [Clock::Init, Clock::Block, Clock::Error] {
+    for c in [Clock::Init, Clock::Param, Clock::Error] {
         assert_eq!(rebase(c, slow), c);
     }
     assert_eq!(rebase(tick(-1), body), tick(-1));
@@ -241,7 +241,7 @@ fn a_declared_clock_in_the_frame_of_its_call() {
 
 #[test]
 fn the_clock_of_a_loop() {
-    for t in [None, Some(Clock::Const), Some(Clock::Init), Some(Clock::Block), Some(Clock::Ambient)] {
+    for t in [None, Some(Clock::Const), Some(Clock::Init), Some(Clock::Param), Some(Clock::Ambient)] {
         assert_eq!(loop_clock(t), S, "{t:?}");
     }
     assert_eq!(loop_clock(Some(tick(-2))), tick(-2));
@@ -249,10 +249,10 @@ fn the_clock_of_a_loop() {
     assert_eq!(loop_clock(Some(Clock::Error)), Clock::Error);
 }
 
-/// The clocks of the grid (no event, S-1095): the parameter kinds,
+/// The clocks of the grid (no event, S-1095): the tickless clocks,
 /// `sample_tick()`, a clock in error and the ticks of the ratios −3 to 3.
 fn grid() -> Vec<Clock> {
-    let mut v = vec![Clock::Const, Clock::Init, Clock::Block, Clock::Ambient, Clock::Error];
+    let mut v = vec![Clock::Const, Clock::Init, Clock::Param, Clock::Ambient, Clock::Error];
     v.extend((-3..=3).map(tick));
     v
 }
@@ -313,7 +313,7 @@ fn out_of_the_table_is_an_internal_error_and_nothing_else() {
 }
 
 // The rows of an event clock (§11.11, §11.3), by hand from the letter: the
-// order `constant < init < block < event < sample / N < sample < sample * N`,
+// order `constant < init < param < event < sample / N < sample < sample * N`,
 // and two events of two sources have none.
 
 /// The event clock of the input `i`.
@@ -333,31 +333,31 @@ fn the_source_of_an_event_is_an_input_or_a_call() {
     assert!(EventSrc::OUTPUT.place(2).is_ok_and(|i| i > 1 << 24));
 }
 
-/// "順序は `定数 < init < block < イベントのクロック < sample / N < sample < sample * N`";
+/// "順序は `定数 < init < param < イベントのクロック < sample / N < sample < sample * N`";
 /// a value of it read faster is stored, whichever the tick.
 #[test]
-fn the_stage_of_an_event_is_between_block_and_every_tick() {
+fn the_stage_of_an_event_is_between_param_and_every_tick() {
     let of = |c: Clock| c.stage().expect("a stage");
     assert_eq!(event(1).stage(), Some(ClockStage::Event(EventSrc::input(1))));
-    assert!(of(Clock::Block) < of(event(0)) && of(event(7)) < of(tick(-31)));
+    assert!(of(Clock::Param) < of(event(0)) && of(event(7)) < of(tick(-31)));
     for k in [-31, -2, 0, 1] {
         assert!(of(event(0)).stored_slower_than(of(tick(k))), "{k}");
         assert!(!of(tick(k)).stored_slower_than(of(event(0))), "{k}");
     }
     assert!(!of(event(0)).stored_slower_than(of(event(0))));
     assert!(!of(event(0)).stored_slower_than(of(event(1))) && !of(event(1)).stored_slower_than(of(event(0))));
-    assert!(!of(Clock::Block).stored_slower_than(of(event(0))));
+    assert!(!of(Clock::Param).stored_slower_than(of(event(0))));
     assert!(of(tick(-2)).stored_slower_than(of(Clock::SAMPLE)));
     assert!(of(tick(-1)).slow_tick());
-    assert!(![of(event(0)), of(Clock::SAMPLE), of(tick(1)), of(Clock::Block)].into_iter().any(ClockStage::slow_tick));
+    assert!(![of(event(0)), of(Clock::SAMPLE), of(tick(1)), of(Clock::Param)].into_iter().any(ClockStage::slow_tick));
 }
 
-/// "パラメータの種類とイベントの値は自由に混ざること", "最大が無ければ E0815"; S-1232: `sample_tick()`
+/// "刻まない値とイベントの値は自由に混ざること", "最大が無ければ E0815"; S-1232: `sample_tick()`
 /// is of the event beside it.
 #[test]
 fn a_join_of_an_event_is_the_tick_or_the_event() {
     let (a, b) = (event(0), event(1));
-    for slow in [Clock::Const, Clock::Init, Clock::Block, Clock::Ambient] {
+    for slow in [Clock::Const, Clock::Init, Clock::Param, Clock::Ambient] {
         assert_eq!(joined(&[a, slow]), Ok(Some(a)), "{slow:?}");
         assert_eq!(joined(&[slow, a]), Ok(Some(a)), "{slow:?}");
     }
@@ -380,7 +380,7 @@ fn a_join_of_two_events_with_no_tick_clashes() {
     let (a, b) = (event(0), event(1));
     assert_eq!(joined(&[a, b]), Err(clash_of(0, a, 1, b)));
     assert_eq!(joined(&[b, a]), Err(clash_of(0, b, 1, a)));
-    assert_eq!(joined(&[Clock::Block, a, Clock::Ambient, b]), Err(clash_of(1, a, 3, b)));
+    assert_eq!(joined(&[Clock::Param, a, Clock::Ambient, b]), Err(clash_of(1, a, 3, b)));
     assert_eq!(joined(&[a, b, event(2)]), Err(clash_of(0, a, 1, b)));
     assert!(joined(&[a, b, tick(0), tick(-2)]).is_err());
     assert!(joined(&[a, tick(1)]).is_err());
@@ -410,7 +410,7 @@ fn a_join_with_events_does_not_depend_on_the_order() {
 /// letter (§11.3, §11.11, S-1095, S-567 K6): an operand in error gives
 /// error; `sample * N` meets no other operand, ticks of two ratios clash; with
 /// a tick, the tick; two events with no tick clash; else the event, else
-/// `sample_tick()`, else the largest parameter kind.
+/// `sample_tick()`, else the largest tickless clock.
 #[test]
 fn a_join_with_events_is_the_one_of_the_letter_over_every_operands() {
     fn model(ops: &[Option<Clock>]) -> Result<Option<Clock>, ()> {
@@ -429,10 +429,10 @@ fn a_join_with_events_is_the_one_of_the_letter_over_every_operands() {
         if let Some(e) = of.next() {
             return if of.all(|x| x == e) { Ok(Some(*e)) } else { Err(()) };
         }
-        let largest = [Clock::Ambient, Clock::Block, Clock::Init, Clock::Const];
+        let largest = [Clock::Ambient, Clock::Param, Clock::Init, Clock::Const];
         Ok(largest.into_iter().find(|c| given.contains(c)))
     }
-    let mut cs: Vec<Option<Clock>> = vec![None, Some(Clock::Const), Some(Clock::Init), Some(Clock::Block)];
+    let mut cs: Vec<Option<Clock>> = vec![None, Some(Clock::Const), Some(Clock::Init), Some(Clock::Param)];
     cs.extend([Clock::Ambient, Clock::Error, tick(-2), tick(0), tick(1), event(0), event(1), event(2)].map(Some));
     let mut lists: Vec<Vec<Option<Clock>>> = vec![Vec::new()];
     for n in 1..=4 {
@@ -445,15 +445,15 @@ fn a_join_with_events_is_the_one_of_the_letter_over_every_operands() {
     }
 }
 
-/// "イベントの値は `block` と同じく暗黙に読め、使う所の周期の刻みのクロックの刻みで"; to an input at `init`,
-/// `block`, `sample * N` E0815; "イベントの段の式では、周期の刻みのクロックの値（入力を含む）は読めず"; "別の入力のイベントの
+/// "イベントの値は `param` と同じく暗黙に読め、使う所の周期の刻みのクロックの刻みで"; to an input at `init`,
+/// `param`, `sample * N` E0815; "イベントの段の式では、周期の刻みのクロックの値（入力を含む）は読めず"; "別の入力のイベントの
 /// クロックどうしは比べられない".
 #[test]
 fn an_event_is_read_at_itself_and_at_the_ticks_of_the_body() {
     let a = event(0);
     for (place, ok) in [
         (Clock::Init, false),
-        (Clock::Block, false),
+        (Clock::Param, false),
         (a, true),
         (event(1), false),
         (tick(-2), true),
@@ -466,7 +466,7 @@ fn an_event_is_read_at_itself_and_at_the_ticks_of_the_body() {
     for (value, ok) in [
         (Clock::Const, true),
         (Clock::Init, true),
-        (Clock::Block, true),
+        (Clock::Param, true),
         (Clock::Ambient, true),
         (tick(-2), false),
         (tick(0), false),
@@ -477,17 +477,17 @@ fn an_event_is_read_at_itself_and_at_the_ticks_of_the_body() {
     }
 }
 
-/// "`v at sample`・`v at (sample / N)` と書いても同じ意味"; `block` and `init` are slower.
+/// "`v at sample`・`v at (sample / N)` と書いても同じ意味"; `param` and `init` are slower.
 #[test]
 fn at_takes_an_event_to_a_tick_of_the_body_only() {
     let a = event(0);
     assert_eq!(promote(a, tick(0)), Ok(tick(0)));
     assert_eq!(promote(a, tick(-2)), Ok(tick(-2)));
-    for to in [Clock::Init, Clock::Block, tick(1)] {
+    for to in [Clock::Init, Clock::Param, tick(1)] {
         assert!(promote(a, to).is_err(), "{to:?}");
     }
     assert_eq!(promote(a, Clock::Error), Ok(Clock::Error));
-    assert!(is_internal_error(move || promote(Clock::Block, a)));
+    assert!(is_internal_error(move || promote(Clock::Param, a)));
 }
 
 /// §11.4: a delay counts the ticks of an event, and is of its clock; the
@@ -502,13 +502,13 @@ fn a_delay_and_a_loop_of_an_event() {
 }
 
 /// S-1196: the ticks that give out the events of an output are of the clock
-/// of its expression; "パラメータの種類だけ: 本体の sample の刻みごと".
+/// of its expression; "刻まない値だけ: 本体の sample の刻みごと".
 #[test]
 fn the_clock_that_gives_out_events() {
     for c in [tick(0), tick(-2), event(3), Clock::Error] {
         assert_eq!(emit_clock(c), c);
     }
-    for c in [Clock::Const, Clock::Init, Clock::Block, Clock::Ambient] {
+    for c in [Clock::Const, Clock::Init, Clock::Param, Clock::Ambient] {
         assert_eq!(emit_clock(c), Clock::SAMPLE, "{c:?}");
     }
     assert_eq!(emit_clock(tick(1)), Clock::SAMPLE);
@@ -533,8 +533,8 @@ fn the_ratio_of_an_n_is_its_power_of_two() {
 fn a_stage_is_shown_as_its_clock() {
     let at = Span::new(FileId(0), 0, 0);
     let shown =
-        [ClockStage::Init, ClockStage::Block, ClockStage::SAMPLE, ClockStage::Tick(Ratio(-2))].map(|s| s.shown(at));
-    assert_eq!(shown, ["init", "block", "sample", "sample / 4"]);
+        [ClockStage::Init, ClockStage::Param, ClockStage::SAMPLE, ClockStage::Tick(Ratio(-2))].map(|s| s.shown(at));
+    assert_eq!(shown, ["init", "param", "sample", "sample / 4"]);
     assert!(tick(-2).of_ratio() && tick(1).of_ratio());
-    assert!(![S, Clock::Block, Clock::Const, Clock::Error, Clock::Ambient].iter().any(|c| c.of_ratio()));
+    assert!(![S, Clock::Param, Clock::Const, Clock::Error, Clock::Ambient].iter().any(|c| c.of_ratio()));
 }

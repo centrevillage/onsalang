@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.3", "§11.4", "§6.6", "§18.1"]
 
-// W9-12 B5'/t2, S-146 (spec §11.3, §11.4): the initial value of a delay is an expression of the constant clock when it has no `init` or `block` value in it (§11.4: "引数 `init` のクロックは `init` 以下"), so it is evaluated
+// W9-12 B5'/t2, S-146 (spec §11.3, §11.4): the initial value of a delay is an expression of the constant clock when it has no `init` or `param` value in it (§11.4: "引数 `init` のクロックは `init` 以下"), so it is evaluated
 // at compile time, once, with the evaluator of the `const` initializers (§11.3), and a panic of it (an overflow, a division by zero, an index out of the range) is E0419 at that expression (§6.6), reported by `check`
 // (§18.2) and not a panic of `init` when an instance is made. The delays are `prev~`, `delay~` and `vdelay~`; the initial value in an aggregate; a delay in the body of a `par~` (one diagnostic: it is one place of the source,
 // the same position, code and text, §18.1); a delay of a slower stage; a delay of its own name (`^y`); the value that a failed constant `let` gives (the reader of it has no value and no diagnostic of its own, as flow_const_global_failed_read has for
@@ -56,7 +56,7 @@ pub flow in_a_par_tilde(x: U32 at sample) -> U32 at sample {
   ys[0] + ys[1]
 }
 
-pub flow slow_stage(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow slow_stage(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let s = (prev~(p at (sample / 2), BIG + 1)) at sample //~ E0419
   s + x
 }
@@ -69,7 +69,7 @@ pub flow feedback_name(x: U32 at sample) -> U32 at sample {
 // ---------------------------------------------------------------- the first argument that is a constant
 
 // The `T[4] at sample` of values/const_chain_read_run.onsa before W9-12 B5': the first argument of a delay that reads a constant out of its range. `at sample` does not change the stage of a value of the constant
-// clock (§11.3: "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段…の式として扱う"), so it is E0419 at compile time, and a stopped part (`.when~`) has nothing to do with
+// clock (§11.3: "刻まない値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段…の式として扱う"), so it is E0419 at compile time, and a stopped part (`.when~`) has nothing to do with
 // it. The same delay with a `sample` input as the index is a panic of the run (values/const_chain_read_run.onsa).
 pub flow head_argument_index_out_of_range(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   prev~(T[4] at sample).when~(c) //~ E0419
@@ -93,7 +93,7 @@ pub flow two_failures(x: U32 at sample) -> U32 at sample {
 
 // ---------------------------------------------------------------- the same delays with values that do not panic: no diagnostic
 
-pub flow fine(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow fine(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let t = [1, 2, 3]
   let a = prev~(x, BIG - 1 + 1)
   let b = delay~(a, 2, 10 / (ZERO + 1))

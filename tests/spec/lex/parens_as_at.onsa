@@ -60,7 +60,7 @@ pub fn in_a_binary(a: I32, b: I32) -> I64 {
 // `at` in the head of a flow: the input's clock on the line after its type.
 pub flow gain(x: F32
   at sample, k: F32
-  at block) -> F32 at sample {
+  at param) -> F32 at sample {
   x * k
 }
 
@@ -69,13 +69,13 @@ pub flow gain_in_two_lines(
     sample,
   k: F32
     at
-    block,
+    param,
 ) -> F32 at sample {
   x * k
 }
 
 // `at` in an expression inside brackets.
-pub flow promoted(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow promoted(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let ps = (p
     at sample)
   let qs = (p at

@@ -32,7 +32,7 @@ flow reset_part() -> F32 at sample {
   cnt~().up~(2).reset_if~(sample_tick() % 3 == 0).down~(2)
 }
 
-flow note_part(t0: U32 at block, len: U32 at block) -> F32 at sample {
+flow note_part(t0: U32 at param, len: U32 at param) -> F32 at sample {
   cnt~().up~(2).when~(sample_tick() -% t0 < len).down~(2)
 }
 
@@ -44,7 +44,7 @@ pub flow reset_inside(c: Bool at sample) -> F32 at sample {
   reset_part~().when~(c)
 }
 
-pub flow note_inside(c: Bool at sample, t0: U32 at block, len: U32 at block) -> F32 at sample {
+pub flow note_inside(c: Bool at sample, t0: U32 at param, len: U32 at param) -> F32 at sample {
   note_part~(t0, len).when~(c)
 }
 

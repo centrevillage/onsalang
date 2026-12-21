@@ -15,7 +15,7 @@
 pub flow double_default(
   x: F64 at sample,
   @param(min: 0.0, max: 4.0, default: 1)               //~ E0401
-  p: F64 at block,
+  p: F64 at param,
 ) -> F64 at sample {
   x * p
 }
@@ -23,7 +23,7 @@ pub flow double_default(
 pub flow float_max_negative(
   x: F32 at sample,
   @param(min: -60.0, max: -3, default: -10.0)          //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -31,7 +31,7 @@ pub flow float_max_negative(
 pub flow float_step(
   x: F32 at sample,
   @param(min: 0.0, max: 8.0, default: 4.0, step: 1)    //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -39,7 +39,7 @@ pub flow float_step(
 pub flow float_big(
   x: F32 at sample,
   @param(min: 0.0, max: 20000, default: 1000.0)        //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -47,7 +47,7 @@ pub flow float_big(
 pub flow unsigned_max(
   x: F32 at sample,
   @param(min: 0, max: 200.0, default: 8)               //~ E0401
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -55,7 +55,7 @@ pub flow unsigned_max(
 pub flow signed_min_negative(
   x: F32 at sample,
   @param(min: -5.0, max: 5, default: 0)                //~ E0401
-  n: I16 at block,
+  n: I16 at param,
 ) -> F32 at sample {
   x
 }
@@ -63,7 +63,7 @@ pub flow signed_min_negative(
 pub flow integer_default(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 4.0)                //~ E0401
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -71,7 +71,7 @@ pub flow integer_default(
 pub flow unsigned_step(
   x: F32 at sample,
   @param(min: 0, max: 1000, default: 480, step: 16.0)  //~ E0401
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -79,7 +79,7 @@ pub flow unsigned_step(
 pub flow signed_byte_zero(
   x: F32 at sample,
   @param(min: -8, max: 0.0, default: -1)               //~ E0401
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -89,9 +89,9 @@ pub flow signed_byte_zero(
 pub flow fine(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
   @param(min: 0, max: 10, default: 4)
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x * p
 }

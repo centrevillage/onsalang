@@ -156,7 +156,7 @@ fn only_the_function_of_the_stage_that_reads_the_time_takes_it() {
 /// phase, not the time. No function takes `t`, none uses a name `t`, and `plain` (no stage, no reader) has no `_tick` and no `+% 1` in any function.
 #[test]
 fn a_flow_that_reads_no_time_has_nothing_of_the_time() {
-    let flows = "flow lag(p: F32 at block) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  a at sample\n}\n\nflow plain(x: F32 at sample) -> F32 at sample {\n  x * 0.5\n}\n\npub flow slow_parent(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  lag~(p) * plain~(x)\n}\n";
+    let flows = "flow lag(p: F32 at param) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  a at sample\n}\n\nflow plain(x: F32 at sample) -> F32 at sample {\n  x * 0.5\n}\n\npub flow slow_parent(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  lag~(p) * plain~(x)\n}\n";
     let text = core_of("time_cost_none", flows);
     let fns = core_fns(&text);
     for f in &fns {
@@ -226,7 +226,7 @@ fn the_counter_of_a_flow_that_only_reads_the_time_is_advanced_once_by_process_an
 /// (the choice of the place is the implementation's, the decision is only for the flows with no stage): a count of 1 over the two functions.
 #[test]
 fn a_flow_with_a_stage_that_also_reads_the_time_counts_each_frame_once() {
-    let flows = "flow tk() -> U32 at sample {\n  sample_tick()\n}\n\npub flow grid_and_time(p: U32 at block) -> U32 at sample {\n  let a = prev~(p at (sample / 4))\n  tk~() + (a at sample)\n}\n";
+    let flows = "flow tk() -> U32 at sample {\n  sample_tick()\n}\n\npub flow grid_and_time(p: U32 at param) -> U32 at sample {\n  let a = prev~(p at (sample / 4))\n  tk~() + (a at sample)\n}\n";
     let fns = core_fns(&core_of("time_cost_grid", flows));
     let both = find(&fns, "main.grid_and_time.__tick").advances() + find(&fns, "main.grid_and_time.process").advances();
     assert_eq!(both, 1, "one count for each frame in all");

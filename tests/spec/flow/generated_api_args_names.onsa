@@ -52,7 +52,7 @@ pub flow in_events(events: F32 at sample) -> F32 at sample {
   events * 2.0
 }
 
-pub flow in_params(params: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow in_params(params: F32 at sample, k: F32 at param) -> F32 at sample {
   params * k
 }
 
@@ -146,7 +146,7 @@ test "an input named events" {
   assert o.out[1] == 4.0
 }
 
-test "an input named params beside a block input" {
+test "an input named params beside a param input" {
   let xs: [F32; 2] = [1.0, 2.0]
   var ys: [F32; 2] = [0.0; 2]
   var st = in_params.init(8.0)

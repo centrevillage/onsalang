@@ -18,9 +18,9 @@ use limits
 pub flow gain(
   x: F32 at sample,
   @param(min: limits.FLOOR, max: limits.mid(0.0, 24.0), default: limits.mid(limits.FLOOR, 0.0), step: 0.25 * 2.0, unit: "dB")
-  level: F32 at block,
+  level: F32 at param,
   @param(min: 0, max: limits.TOP, default: limits.half_of_top(), step: 2 * 2)
-  taps: U8 at block,
+  taps: U8 at param,
 ) -> F32 at sample {
   if taps > 1 { x * level } else { x }
 }
@@ -29,7 +29,7 @@ pub flow gain(
 pub flow wide(
   x: F64 at sample,
   @param(min: F64.EPSILON * 2251799813685248.0, max: F64.ONE + F64.ONE, default: F64.ONE)
-  level: F64 at block,
+  level: F64 at param,
 ) -> F64 at sample {
   x * level
 }

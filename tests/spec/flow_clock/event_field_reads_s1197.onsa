@@ -5,10 +5,10 @@
 // W7-11 U2c/t, S-1197 (spec §11.3: "名前と、そのフィールド・組の要素の連なりを取り出すだけの式（括弧を通す）は…書ける。フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む"、
 // "フィールド・組の要素の読みも計算した部分式で、隠れたフィールドの型はその読み（連なりの全体）の型で、初めの値はその型の既定である（`m.vel` は `M.default().vel` でなく `F32.default()` から始まり、`M` に `Default` は要らない。下の E0816 は読みの型で判定する）"; §11.11: "`m.vel` のように
 // フィールドを取り出す読みの `T` は、その読みの型である"): the event value `m` of a struct, a tuple or a nested struct, whose type `M` has no `Default`, and the read of a field or an element of it (`m.vel`, `m.a.vel`, `m.0`, `(m).vel`, `m.vel at sample`)
-// stands in a position that a condition of another clock selects (a branch of an `if` on a `sample` condition, the right of `&&`, an arm and a guard of a `match`, an `init` or `block` condition, a branch in the body of a `par~`), and outside a condition
+// stands in a position that a condition of another clock selects (a branch of an `if` on a `sample` condition, the right of `&&`, an arm and a guard of a `match`, an `init` or `param` condition, a branch in the body of a `par~`), and outside a condition
 // (`x + m.vel`, through a `let`, through the event of a call). The field that holds the value is of the type of the read (`F32`, `Bool`), so `M` needs no `Default` and `check` reads the file with no diagnostic. The reads that are not accepted are in
 // e0815_field_reads_computed_s1197.onsa and e0816_event_field_read_type_s1197.onsa; the reads at a slower tick are in slow_field_reads_in_conditions_s1197.onsa. `M`, `Nest` and the tuple (it holds a `Tag`) have no `Default`; `x` and `g` and `k` are `sample` inputs,
-// `i` is `init`, `b` is `block`.
+// `i` is `init`, `b` is `param`.
 
 pub struct M {
   vel: F32,
@@ -76,7 +76,7 @@ pub flow under_an_init_condition(m: M at event, x: F32 at sample, i: I32 at init
   if i > 0 { m.vel } else { x }
 }
 
-pub flow under_a_block_condition(m: M at event, x: F32 at sample, b: I32 at block) -> F32 at sample {
+pub flow under_a_block_condition(m: M at event, x: F32 at sample, b: I32 at param) -> F32 at sample {
   if b > 0 { m.vel } else { x }
 }
 

@@ -12,7 +12,7 @@
 use crate::down_two_boundaries_c_commands::same_in_c_of;
 
 const FLOWS: &str = "\
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -46,7 +46,7 @@ pub flow reset_slower_than_the_delay(x: F32 at sample) -> F32 at sample {
 @export
 pub flow slow_when(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   let l = acc~(p).down~(4)
   prev~(l).when~(l != 30.0) at sample

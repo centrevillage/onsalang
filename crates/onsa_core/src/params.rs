@@ -5,9 +5,9 @@ use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{DefId, Defs, def::ParamMeta};
 use std::collections::HashMap;
 
-/// Metadata of a `block` input, before (`Params`) or after (`ParamInfo`) evaluation.
+/// Metadata of a `param` input, before (`Params`) or after (`ParamInfo`) evaluation.
 #[derive(Clone, Debug)]
-pub enum BlockMeta<P> {
+pub enum ParamInputMeta<P> {
     Param(P),
     Host(crate::HostKind),
 }

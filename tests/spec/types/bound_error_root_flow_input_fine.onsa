@@ -6,6 +6,6 @@
 // a variant and the input of a flow (a field of the type that the flow generates). With a good input the same types are
 // fine (no diagnostic).
 
-pub flow fl(x: F32 at sample, p: F32 at block) -> F32 at sample { x }
+pub flow fl(x: F32 at sample, p: F32 at param) -> F32 at sample { x }
 pub struct H { ps: Buf[fl.Params] }
 pub struct H2 { ps: Array[fl.Params] }

@@ -1,20 +1,20 @@
 //! Chains of `when~` made from a seed, with their twins (W7-10 U1e/t; S-1209, S-1217, S-1220, S-1222). A seed makes one program
-//! of two flows `fa` and `fb` that §11.10 says give the same outputs, and tests that run both on a grid of the `block` and
+//! of two flows `fa` and `fb` that §11.10 says give the same outputs, and tests that run both on a grid of the `param` and
 //! `init` inputs, on a `process` cut at other places, with a `reset` in the grid. The twins are:
 //!
 //! - `id`: `X.when~(true)` and `X` (a condition that always holds, wherever it is put in the chain: `fa` is the chain with one
 //!   or two `when~` of such a condition put in, `fb` the chain);
 //! - `commute`: `x.down~(N).when~(c)` and `x.when~(c).down~(N)` (the head has its input and output at `sample`, §11.10 "合成");
-//! - `merge`: `x.when~(a).when~(b)` and `x.when~(a && b)` (both read at the clock W; inside a block not for a signal and a `block`
+//! - `merge`: `x.when~(a).when~(b)` and `x.when~(a && b)` (both read at the clock W; inside a block not for a signal and a `param`
 //!   value, which one expression gathers whole, `kinds_apart`);
-//! - `atid`: `x.when~(p at sample)` and `x.when~(p)` for a value `p` of a parameter kind, where W is `sample` (§11.3: an `at` does not
+//! - `atid`: `x.when~(p at sample)` and `x.when~(p)` for a value `p` of a tickless clock, where W is `sample` (§11.3: an `at` does not
 //!   change the stage of such a value, so also inside a block it is no signal that is gathered, `at_pair`).
 //!
 //! A signal inside a block (`x.when~(c).up~(2).down~(2)`) is gathered with the inputs of the head and its phase 0 is `false` (§11.9,
 //! §11.10), so the twins that equal a condition to a literal or to a time (`when~(c || ct)` and `when~(true)`) are not made there.
 //!
 //! The chain is a head and 1 to 5 modifiers (`.down~`, `.up~`, `.when~`). The condition of a `when~` is read at its clock W
-//! (the output clock of the part it wraps when that is slower than the place of the modifier, §11.10) or is a `block` or
+//! (the output clock of the part it wraps when that is slower than the place of the modifier, §11.10) or is a `param` or
 //! `init` value, a literal: the forms that the check passes (a modifier inside a block and a `when~` of a burst under an `.up~`
 //! are made since U3a). Both writings are made from one plan and printed, and the expectation of the asserts is the spec (a twin);
 //! what the plan gives on the evaluator is compared with the interpreter by `twin::run`.
@@ -33,11 +33,11 @@ use super::twin::Rng;
 /// The flows the chains are made of. `slot` has a stage of `sample / 2` that writes a field and a stage of `sample` that reads it
 /// (the head that shows how a `when~` counts the runs, §11.9); `mk2` and `mk4` give a burst (`sample * N`) that a boundary
 /// deals out; `dws4` gathers (its output is `sample / 4`); `lb2`, `lb4` and `lb8` make a `Bool` of `sample / N` from the input.
-pub const HEADER: &str = "pub flow acc(f: F32 at block) -> F32 at sample {
+pub const HEADER: &str = "pub flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
-pub flow slot(f: F32 at block) -> F32 at sample {
+pub flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -109,7 +109,7 @@ pub flow vd(x: F32 at sample, d: F32 at sample) -> F32 at sample {
 /// The inputs of `fa` and `fb`: `c` is the one signal (`sample`); `cb` and `ci` change with the call and the grid (a condition
 /// reads them); `ct` and `cti` are true in every call (only a condition that always holds reads them), `cf` and `cfi` false
 /// in every call (only a condition that never holds reads them).
-pub const SIGNATURE: &str = "(c: Bool at sample, cb: Bool at block, ct: Bool at block, cf: Bool at block, ci: Bool at init, \
+pub const SIGNATURE: &str = "(c: Bool at sample, cb: Bool at param, ct: Bool at param, cf: Bool at param, ci: Bool at init, \
      cti: Bool at init, cfi: Bool at init)";
 /// How many frames a test runs.
 pub const FRAMES: usize = 16;
@@ -340,7 +340,7 @@ pub fn fits(head: Head, mods: &[Mod]) -> bool {
     in_range(head, mods)
 }
 
-/// A condition read at W (`w`): a `block` or `init` value or a literal (a `when~` read at `sample * N` has nothing else, U1),
+/// A condition read at W (`w`): a `param` or `init` value or a literal (a `when~` read at `sample * N` has nothing else, U1),
 /// and when W is `sample` or slower also the signal at W; negated or joined with another leaf at random.
 pub fn cond_at(rng: &mut Rng, w: i32) -> Cond {
     let leaf = |rng: &mut Rng| {
@@ -472,10 +472,10 @@ fn plan_commute(rng: &mut Rng, rot: bool) -> Plan {
 }
 
 /// Whether two conditions read at the same W inside a block are not the twin of their `&&` (`or` false) or `||` (`or` true): a signal
-/// is gathered with the inputs and a value of a parameter kind is read when the run is made, so two modifiers keep them apart, but
+/// is gathered with the inputs and a tickless value is read when the run is made, so two modifiers keep them apart, but
 /// one expression of both is a signal that is gathered whole (§11.10: the clock of an expression is the fastest of its parts, S-1227).
-/// With `&&` they differ only for a `block` value that a call of `process` that is cut changes between the parts (the phase 0 of what
-/// is gathered is `false` for both sides). With `||` they differ for every parameter kind (a `block` or `init` value, a literal: §11.3)
+/// With `&&` they differ only for a `param` value that a call of `process` that is cut changes between the parts (the phase 0 of what
+/// is gathered is `false` for both sides). With `||` they differ for every tickless clock (a `param` or `init` value, a literal: §11.3)
 /// that holds, whatever the calls, because the gathered whole is `false` at phase 0 (§11.9) and the value read at the run is not.
 pub fn kinds_apart(a: &Cond, b: &Cond, or: bool) -> bool {
     let (sig, blk) = (|c: &Cond| c.tags.contains("c_sig"), |c: &Cond| c.tags.contains("c_block"));
@@ -517,8 +517,8 @@ fn plan_merge(rng: &mut Rng, rot: bool) -> Plan {
 }
 
 /// The two chains of the twin `atid` made from a chain with all its conditions filled in: at the modifiers (a `when~` or a `reset_if~`)
-/// whose W is `sample` (so that an `at sample` names W, §11.10 and not E0815), a value of the kind `block` or `init` (`cb`, `ci`, now
-/// and then negated), with `at sample` in `fa` and without in `fb`. §11.3: the stage of a value that only parameter kinds decide does
+/// whose W is `sample` (so that an `at sample` names W, §11.10 and not E0815), a value of the kind `param` or `init` (`cb`, `ci`, now
+/// and then negated), with `at sample` in `fa` and without in `fb`. §11.3: the stage of a value that only tickless clocks decide does
 /// not change with an `at`, so it is read as it is read without it, also inside a block. With `rot` the one in `fa` is negated.
 /// The chains and the places, or `None` if no place has W of `sample` (or none was drawn).
 pub fn at_pair(rng: &mut Rng, head: Head, base: &[Mod], rot: bool) -> Option<(Vec<Mod>, Vec<Mod>, Vec<usize>)> {
@@ -543,7 +543,7 @@ pub fn at_pair(rng: &mut Rng, head: Head, base: &[Mod], rot: bool) -> Option<(Ve
     (!at.is_empty()).then_some((fa, fb, at))
 }
 
-/// `X.when~(p at sample)` and `X.when~(p)` (`p` a `block` or `init` value), in a chain of 1 to 4 modifiers with 1 or 2 `when~`.
+/// `X.when~(p at sample)` and `X.when~(p)` (`p` a `param` or `init` value), in a chain of 1 to 4 modifiers with 1 or 2 `when~`.
 fn plan_atid(rng: &mut Rng, rot: bool) -> Plan {
     loop {
         let len = 1 + rng.below(4);
@@ -720,7 +720,7 @@ pub fn make(seed: u64, rot: bool) -> (String, BTreeSet<&'static str>) {
 type Case = (Head, Vec<Mod>, usize, &'static str);
 
 /// The matrix of the twin `id` that the breaker of U1 went over (a burst with blocks inside it gave 0 and an internal error):
-/// every chain of `.up~(2)`, `.down~(2)` and `.down~(4)` of one to four, with a `when~` that always holds (`true`, or a `block`
+/// every chain of `.up~(2)`, `.down~(2)` and `.down~(4)` of one to four, with a `when~` that always holds (`true`, or a `param`
 /// value) put in at every place that U1 runs, over the heads `tk` and `slot`.
 fn exotic_cases() -> &'static [Case] {
     static CASES: OnceLock<Vec<Case>> = OnceLock::new();

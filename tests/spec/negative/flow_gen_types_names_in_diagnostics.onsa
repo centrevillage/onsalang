@@ -15,7 +15,7 @@ pub struct Pair {
   r: F32,
 }
 
-pub flow g(x: F32 at sample, y: F32 at sample, k: F32 at block, on: Bool at block, hold: Bool at init) -> Pair at sample {
+pub flow g(x: F32 at sample, y: F32 at sample, k: F32 at param, on: Bool at param, hold: Bool at init) -> Pair at sample {
   Pair { l: if on { x * k } else { if hold { x } else { y } }, r: y }
 }
 

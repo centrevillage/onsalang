@@ -14,7 +14,7 @@
 //   `prev~(x)`, the `x` before: 0, 3, 4, 5; with `x` added 3, 7, 9, 11; a frame later 0, 3, 7, 9.
 //   r16: three levels, the binding of the inner `match~` reads the binding of the outer one (`w` is chosen as `v` is). x = 7, 3, 1, 4, 6: 7 takes `v > 2`, `w > 3` and `w > 5`: `prev~(x)` of the frame before (0); 3 takes `v`, not `w`: `prev~(x + 2)`
 //   (7 + 2 = 9); 1 takes the last arm `prev~(x + 3)` (3 + 3 = 6); 4 takes `w` and not `w > 5`: `prev~(x + 1)` (1 + 1 = 2); 6: `prev~(x)` (4). So 0, 9, 6, 2, 4; with `x` added 7, 12, 7, 6, 10; a frame later 0, 7, 12, 7, 6.
-//   r3, r4, r5: the outer `match~` has the guard `^hb > 2` (`hb` is the block parameter `bl`); the arm `v2` is chosen by it, and the inner `match~ x`, `match~ v2` and `if~` read `v2`. bl = 12: the first arm, `ga~(x)` = `x + 1`,
+//   r3, r4, r5: the outer `match~` has the guard `^hb > 2` (`hb` is the param parameter `bl`); the arm `v2` is chosen by it, and the inner `match~ x`, `match~ v2` and `if~` read `v2`. bl = 12: the first arm, `ga~(x)` = `x + 1`,
 //   whatever the inner says: 4, 2, 3, 5 with `x` = 3, 1, 2, 4, with `x` added 7, 3, 5, 9, a frame later 0, 7, 3, 5. bl = 0: the guard is false and the arm `v2` (= `x`) takes the inner `v2 < 2`: `x + 2` (x = 1) else `x + 3`:
 //   6, 3, 5, 7, with `x` added 9, 4, 7, 11, a frame later 0, 9, 4, 7.
 //   r8: the object is `x` and the guard `^hb > 2` of the first arm reads `^hb`; the arm binds `v` = `x`, read by `if~ v > 3`: `ga~(x)` (`x` > 3, `x + 1`) else `ga~(x + 1)`: 5, 3, 4, 5, with `x` added 8, 4, 6, 9, a frame later 0, 8, 4, 6.
@@ -52,25 +52,25 @@ pub flow r16(x: U32 at sample) -> U32 at sample {
   q + (hs - hs)
 }
 
-pub flow r3(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow r3(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ x { _ if ^hb > 2 => ga~(x), v2 => (match~ x { _ if v2 < 2 => ga~(x + 1), _ => ga~(x + 2) }) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }
 
-pub flow r4(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow r4(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ x { _ if ^hb > 2 => ga~(x), v2 => (match~ v2 { w if w < 2 => ga~(x + 1), _ => ga~(x + 2) }) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }
 
-pub flow r5(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow r5(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ x { _ if ^hb > 2 => ga~(x), v2 => (if~ v2 < 2 { ga~(x + 1) } else { ga~(x + 2) }) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }
 
-pub flow r8(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow r8(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ x { v if ^hb > 2 => (if~ v > 3 { ga~(x) } else { ga~(x + 1) }), _ => ga~(x + 2) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
@@ -82,7 +82,7 @@ pub flow r10(x: U32 at sample) -> U32 at sample {
   q + (hs - hs)
 }
 
-pub flow r11(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow r11(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ ^hb { v if v > 2 => (match~ v { w if w > 3 => ga~(x), _ => ga~(x + 1) }), _ => ga~(x + 2) }) + x)
   let hb: U32 = bl
   q + (hb - hb)

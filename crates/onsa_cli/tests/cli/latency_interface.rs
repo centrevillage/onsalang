@@ -27,7 +27,7 @@ pub flow d_none(x: F32 at sample) -> F32 at sample { x }
 
 @export
 @latency(samples: 64)
-pub flow e_late(x: F32 at sample, @param(default: 0.5) level: F32 at block) -> F32 at sample {
+pub flow e_late(x: F32 at sample, @param(default: 0.5) level: F32 at param) -> F32 at sample {
   let a = prev~(x)
   x * sample_rate() * level + a + prev~(a)
 }

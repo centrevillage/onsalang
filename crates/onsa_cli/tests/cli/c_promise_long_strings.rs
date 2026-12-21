@@ -27,7 +27,7 @@ fn source() -> String {
     }
     let label = format!("@param(min: 0.0, max: 1.0, default: 0.5, label: \"{}\")", pattern(5000));
     s += &format!(
-        "@export\npub flow lab(x: F32 at sample, {label} amount: F32 at block) -> F32 at sample {{ x * amount }}\n\n"
+        "@export\npub flow lab(x: F32 at sample, {label} amount: F32 at param) -> F32 at sample {{ x * amount }}\n\n"
     );
     s + &format!(
         "@export\npub fn boom(x: U32) -> U32 {{\n  if x > 0 {{ panic(\"{}\") }} else {{ x }}\n}}\n",
@@ -123,7 +123,7 @@ fn long_param_strings_in_two_flows() {
             r#"@export
 pub flow {flow}(x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, id: "{id}", unit: "{unit}", label: "{label}")
-  {name}: F32 at block) -> F32 at sample {{ x * {name} }}
+  {name}: F32 at param) -> F32 at sample {{ x * {name} }}
 
 "#
         );

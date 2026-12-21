@@ -56,13 +56,13 @@ fn counts(cs: [&AtomicU32; 3]) -> [u32; 3] {
 
 #[test]
 fn a_let_is_made_at_the_stage_of_its_clock() {
-    // §11.3: a value of `init` is made once at `init`, one of `block` once for each call of `process`, one of `sample`
+    // §11.3: a value of `init` is made once at `init`, one of `param` once for each call of `process`, one of `sample`
     // for each frame. `k + q + s` reads the three: it is of `sample`, and the output of a frame is made after its `let`s.
     counter!(row_i, N_I);
     counter!(row_b, N_B);
     counter!(row_s, N_S);
     let src = format!(
-        "{}flow f(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {{
+        "{}flow f(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let k = bi(a)
   let q = bb(p)
   let s = bs(x)
@@ -74,21 +74,21 @@ fn a_let_is_made_at_the_stage_of_its_clock() {
         let mut table = TableHost::default().with("t.bi", row_i).with("t.bb", row_b).with("t.bs", row_s);
         let mut me = Instance::init(view, def, 48000.0, &[("a", i32v(1000))], host(&mut table)).expect("init");
         // The clock of each `let` and of the output (`k + q + s`, the fastest of the three is `sample`).
-        assert_eq!(me.clocks(), [Clock::Init, Clock::Block, Clock::Sample, Clock::Sample]);
+        assert_eq!(me.clocks(), [Clock::Init, Clock::Param, Clock::Sample, Clock::Sample]);
         // After `init`: the `init` one has been made, the others not.
         assert_eq!(counts([&N_I, &N_B, &N_S]), [1, 0, 0]);
         assert_eq!(me.ctx, Ctx::at(48000.0, 0));
-        // Three frames, `p = 100`: 1000 + 100 + x for x = 1, 2, 3; the `block` one once, the `sample` one three times.
+        // Three frames, `p = 100`: 1000 + 100 + x for x = 1, 2, 3; the `param` one once, the `sample` one three times.
         let xs = [i32v(1), i32v(2), i32v(3)];
         let outs = me.process(&[("p", i32v(100))], &[("x", &xs[..])], 3, host(&mut table)).expect("process");
         assert!(outs.iter().zip([1101, 1102, 1103]).all(|(o, w)| is(&Ok(o.clone()), &i32v(w))), "{outs:?}");
         assert_eq!(counts([&N_I, &N_B, &N_S]), [1, 1, 3]);
         assert_eq!(me.ctx.tick, 3);
-        // The next call: `block` once again, `init` not again, and the value of `init` is still read: 1000 + 200 + 10.
+        // The next call: `param` once again, `init` not again, and the value of `init` is still read: 1000 + 200 + 10.
         let outs = me.process(&[("p", i32v(200))], &[("x", &[i32v(10)])], 1, host(&mut table)).expect("process");
         assert!(is(&Ok(outs[0].clone()), &i32v(1210)), "{outs:?}");
         assert_eq!(counts([&N_I, &N_B, &N_S]), [1, 2, 4]);
-        // A call of 0 frames is a call: the `block` one is made once (§11.6), the `sample` one is not, and no frame is done.
+        // A call of 0 frames is a call: the `param` one is made once (§11.6), the `sample` one is not, and no frame is done.
         let outs = me.process(&[("p", i32v(300))], &[("x", &[])], 0, host(&mut table)).expect("process");
         assert!(outs.is_empty());
         assert_eq!(counts([&N_I, &N_B, &N_S]), [1, 3, 4]);
@@ -98,10 +98,10 @@ fn a_let_is_made_at_the_stage_of_its_clock() {
 
 #[test]
 fn a_let_of_a_faster_clock_reads_the_latest_value_of_a_slower_one() {
-    // `a` is of `block`, `b` and `c` of `sample`: `c = b * a`, and `b = a + x` in each frame reads the `a` of the call.
+    // `a` is of `param`, `b` and `c` of `sample`: `c = b * a`, and `b = a + x` in each frame reads the `a` of the call.
     // Call 1: p = 1.5, a = 3.0; x = 1.0, 2.0: b = 4.0, 5.0; c = 12.0, 15.0.
     // Call 2: p = 0.5, a = 1.0; x = 4.0: b = 5.0; c = 5.0 (the `a` of call 1 is not read again).
-    let src = "flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {
+    let src = "flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = p * 2.0
   let b = a + x
   let c = b * a
@@ -109,7 +109,7 @@ fn a_let_of_a_faster_clock_reads_the_latest_value_of_a_slower_one() {
 }";
     with_flow(src, "f", |view, def| {
         let mut me = Instance::init(view, def, 44100.0, &[], None).expect("init");
-        assert_eq!(me.clocks(), [Clock::Block, Clock::Sample, Clock::Sample, Clock::Sample]);
+        assert_eq!(me.clocks(), [Clock::Param, Clock::Sample, Clock::Sample, Clock::Sample]);
         let xs = [Value::F32(1.0), Value::F32(2.0)];
         let outs = me.process(&[("p", Value::F32(1.5))], &[("x", &xs[..])], 2, None).expect("process");
         assert!(outs[0].same(&Value::F32(12.0)) && outs[1].same(&Value::F32(15.0)), "{outs:?}");
@@ -120,9 +120,9 @@ fn a_let_of_a_faster_clock_reads_the_latest_value_of_a_slower_one() {
 
 #[test]
 fn the_lets_run_in_the_order_they_are_written_and_the_stages_in_the_order_of_the_clocks() {
-    // §11.2: in the order written. Both `let`s are of `block`: with z = 0 and w = 0 the first to panic is `1 / z`; with
+    // §11.2: in the order written. Both `let`s are of `param`: with z = 0 and w = 0 the first to panic is `1 / z`; with
     // z = 1 and w = 0 it is `2 / w`; with z = 1 and w = 1 the output is 1 + 2 = 3.
-    let both = "flow f(z: I32 at block, w: I32 at block) -> I32 at sample {
+    let both = "flow f(z: I32 at param, w: I32 at param) -> I32 at sample {
   let a = 1 / z
   let b = 2 / w
   a + b
@@ -136,9 +136,9 @@ fn the_lets_run_in_the_order_they_are_written_and_the_stages_in_the_order_of_the
         let outs = me.process(&[("z", i32v(1)), ("w", i32v(1))], &[], 2, None).expect("process");
         assert!(outs.iter().all(|o| is(&Ok(o.clone()), &i32v(3))), "{outs:?}");
     });
-    // §11.3, §11.9: the `block` stage of a call is before its frames, whatever the order written: `s` (of `sample`) is
-    // written first, and with z = 0 and y = 0 the panic is that of `7 / z` (block); with z = 1 it is `5 / y` (sample).
-    let stages = "flow f(z: I32 at block, y: I32 at sample) -> I32 at sample {
+    // §11.3, §11.9: the `param` stage of a call is before its frames, whatever the order written: `s` (of `sample`) is
+    // written first, and with z = 0 and y = 0 the panic is that of `7 / z` (param); with z = 1 it is `5 / y` (sample).
+    let stages = "flow f(z: I32 at param, y: I32 at sample) -> I32 at sample {
   let s = 5 / y
   let b = 7 / z
   s + b
@@ -184,12 +184,12 @@ fn a_let_of_constants_is_made_once_at_init() {
 #[test]
 fn at_gives_the_clock_k_and_changes_neither_the_value_nor_the_stage_of_what_it_reads() {
     // §11.3, S-1196: `e at k` has the clock `k` for the checks and for what it decides; the value does not change (5) and
-    // the stage is that of its values when they are of the parameter kinds alone: `a` is `bq(p)`, of `block` (made once for
-    // each call). `q = a at sample` reads `a` (`block`) and nothing of a tick, so it is of `block` too (its read clock is
+    // the stage is that of its values when they are of the tickless clocks alone: `a` is `bq(p)`, of `param` (made once for
+    // each call). `q = a at sample` reads `a` (`param`) and nothing of a tick, so it is of `param` too (its read clock is
     // `sample`), and so are `r` and the output: `bq` is called once for each call, not for each frame.
     counter!(row_q, N_Q);
     let src = format!(
-        "{}flow f(p: I32 at block) -> I32 at sample {{
+        "{}flow f(p: I32 at param) -> I32 at sample {{
   let a = bq(p)
   let q = a at sample
   let r = q at sample
@@ -200,7 +200,7 @@ fn at_gives_the_clock_k_and_changes_neither_the_value_nor_the_stage_of_what_it_r
     with_flow(&src, "f", |view, def| {
         let mut table = TableHost::default().with("t.bq", row_q);
         let mut me = Instance::init(view, def, 48000.0, &[], host(&mut table)).expect("init");
-        assert_eq!(me.clocks(), [Clock::Block; 4]);
+        assert_eq!(me.clocks(), [Clock::Param; 4]);
         let outs = me.process(&[("p", i32v(5))], &[], 4, host(&mut table)).expect("process");
         assert!(outs.len() == 4 && outs.iter().all(|o| is(&Ok(o.clone()), &i32v(5))), "{outs:?}");
         assert_eq!(N_Q.load(Relaxed), 1);
@@ -210,26 +210,26 @@ fn at_gives_the_clock_k_and_changes_neither_the_value_nor_the_stage_of_what_it_r
 }
 
 #[test]
-fn a_let_of_the_parameter_kinds_made_faster_with_at_has_the_stage_of_its_values() {
-    // §11.3, S-1196: `ps = p at sample` is of `block` (the stage its value decides; `at` gives it the clock `sample` for what reads it),
+fn a_let_of_the_tickless_clocks_made_faster_with_at_has_the_stage_of_its_values() {
+    // §11.3, S-1196: `ps = p at sample` is of `param` (the stage its value decides; `at` gives it the clock `sample` for what reads it),
     // so `r = 100 / ps` is made once for each call, a call of 0 frames too: with p = 0 it panics at `100 / ps` there. With p = 4 and
     // x = 1, 2: 100 / 4 = 25, so 26 and 27.
-    let src = "flow f(p: I32 at block, x: I32 at sample) -> I32 at sample {
+    let src = "flow f(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let ps = p at sample
   let r = 100 / ps
   x + r
 }";
     with_flow(src, "f", move |view, def| {
         let mut me = Instance::init(view, def, 48000.0, &[], None).expect("init");
-        assert_eq!(me.clocks(), [Clock::Block, Clock::Block, Clock::Sample]);
+        assert_eq!(me.clocks(), [Clock::Param, Clock::Param, Clock::Sample]);
         let r = me.process(&[("p", i32v(0))], &[("x", &[])], 0, None);
         assert_eq!(panic_at(&r.map(|_| Value::Unit), src), (PanicKind::DivZero, "100 / ps".to_string()));
         let outs = me.process(&[("p", i32v(4))], &[("x", &[i32v(1), i32v(2)])], 2, None).expect("process");
         assert!(is(&Ok(outs[0].clone()), &i32v(26)) && is(&Ok(outs[1].clone()), &i32v(27)), "{outs:?}");
     });
-    // `q = a at block` takes a value of `init` to the clock `block`, and it is a value of `init`: with a = 0, `100 / q` is made by `init`.
+    // `q = a at param` takes a value of `init` to the clock `param`, and it is a value of `init`: with a = 0, `100 / q` is made by `init`.
     let src = "flow g(a: I32 at init, x: I32 at sample) -> I32 at sample {
-  let q = a at block
+  let q = a at param
   let r = 100 / q
   x + r
 }";
@@ -253,10 +253,10 @@ flow h(x: I32 at sample) -> I32 at sample {
 
 #[test]
 fn a_conditional_form_is_made_at_the_clock_its_condition_is_decided_by_with_at_counted() {
-    // §11.3, S-1166, S-1196: the value of `g` is of the parameter kinds alone, so it is of `block` (its read clock is `sample`); a
+    // §11.3, S-1166, S-1196: the value of `g` is of the tickless clocks alone, so it is of `param` (its read clock is `sample`); a
     // conditional form is made at the clock its conditions decide, `at` counted, so `if g { .. }` and `if (d != 0) at sample { .. }`
-    // are of `sample` whole, though all their values are of `block`; `(d + 1) at sample` is of `block`; a tick read keeps its clock.
-    let src = "flow f(d: I32 at block, x: I32 at sample) -> I32 at sample {
+    // are of `sample` whole, though all their values are of `param`; `(d + 1) at sample` is of `param`; a tick read keeps its clock.
+    let src = "flow f(d: I32 at param, x: I32 at sample) -> I32 at sample {
   let g = (d != 0) at sample
   let y = if g { 100 / (d - 1) } else { 0 }
   let z = if (d != 0) at sample { d } else { 0 }
@@ -266,7 +266,7 @@ fn a_conditional_form_is_made_at_the_clock_its_condition_is_decided_by_with_at_c
 }";
     with_flow(src, "f", |view, def| {
         let mut me = Instance::init(view, def, 48000.0, &[], None).expect("init");
-        let [b, s] = [Clock::Block, Clock::Sample];
+        let [b, s] = [Clock::Param, Clock::Sample];
         assert_eq!(me.clocks(), [b, s, s, b, s, s]);
         // d = 1 does not divide in a call of 0 frames, and gives y = 0 for the frame that takes the else branch.
         me.process(&[("d", i32v(1))], &[("x", &[])], 0, None).expect("0 frames does not panic");
@@ -286,25 +286,25 @@ fn a_local_that_has_no_clock_is_an_internal_error_and_not_a_constant() {
         let tail = b.tail.expect("the output");
         let r = clock_of(&body, &HashMap::new(), tail, tail);
         assert!(matches!(r, Err(Fault::Internal(_))), "{r:?}");
-        let known = HashMap::from([(body.input("x").expect("x"), super::flow::Seen::both(Clock::Block))]);
-        assert!(matches!(clock_of(&body, &known, tail, tail), Ok(Clock::Block)));
+        let known = HashMap::from([(body.input("x").expect("x"), super::flow::Seen::both(Clock::Param))]);
+        assert!(matches!(clock_of(&body, &known, tail, tail), Ok(Clock::Param)));
     });
 }
 
 #[test]
 fn the_locals_of_a_let_that_is_taken_apart_have_the_clock_of_the_let() {
     // S-1119: the locals of a `let` taken apart have the clock of the whole right side (not that
-    // of the element each is bound to; `v` below would be of `block`). The values are the same, the counts differ.
-    // `(a, b) = (p, p + 1)` reads `p` (block): `a` and `b` are of `block`, and so is `c = bd(a)` (made once for each
+    // of the element each is bound to; `v` below would be of `param`). The values are the same, the counts differ.
+    // `(a, b) = (p, p + 1)` reads `p` (param): `a` and `b` are of `param`, and so is `c = bd(a)` (made once for each
     // call: the clock of a name that is not known would be that of a constant, made at `init` with no `a` to read).
-    // `((m, n), z) = ((a, 2), 3)` reads `a`: block too. `(u, v) = (x, p)` reads `x` (sample): both locals are of `sample`
+    // `((m, n), z) = ((a, 2), 3)` reads `a`: param too. `(u, v) = (x, p)` reads `x` (sample): both locals are of `sample`
     // (the whole expression has one clock, §11.3), so `w = be(v)` is made for each frame.
     // p = 10, x = 1, 2: a = 10, b = 11, c = 10, m = 10, n = 2, z = 3, v = 10, w = 10, u = x.
     // Output: x + b + c + m + n + z + w + u = 2x + 11 + 10 + 10 + 2 + 3 + 10 = 2x + 46, that is 48 and 50.
     counter!(row_d, N_D);
     counter!(row_e, N_E);
     let src = format!(
-        "{}flow f(p: I32 at block, x: I32 at sample) -> I32 at sample {{
+        "{}flow f(p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let (a, b) = (p, p + 1)
   let c = bd(a)
   let ((m, n), z) = ((a, 2), 3)
@@ -317,7 +317,7 @@ fn the_locals_of_a_let_that_is_taken_apart_have_the_clock_of_the_let() {
     with_flow(&src, "f", |view, def| {
         let mut table = TableHost::default().with("t.bd", row_d).with("t.be", row_e);
         let mut me = Instance::init(view, def, 48000.0, &[], host(&mut table)).expect("init");
-        let b = Clock::Block;
+        let b = Clock::Param;
         assert_eq!(me.clocks(), [b, b, b, Clock::Sample, Clock::Sample, Clock::Sample]);
         let outs = me.process(&[("p", i32v(10))], &[("x", &[i32v(1), i32v(2)])], 2, host(&mut table)).expect("process");
         assert!(is(&Ok(outs[0].clone()), &i32v(48)) && is(&Ok(outs[1].clone()), &i32v(50)), "{outs:?}");
@@ -327,7 +327,7 @@ fn the_locals_of_a_let_that_is_taken_apart_have_the_clock_of_the_let() {
 
 #[test]
 fn only_the_branch_that_is_taken_is_made_and_a_generic_function_goes_to_the_host() {
-    // §11.5: `match` and `if` evaluate the arm taken only. `g` is of `block` (sel is): sel = 1 takes `b1(2)`, so g = 2;
+    // §11.5: `match` and `if` evaluate the arm taken only. `g` is of `param` (sel is): sel = 1 takes `b1(2)`, so g = 2;
     // sel = 0 takes `b0(1)`, g = 1. `y` is of `sample`: `bp(x) * g` when x > 0, else `bn(x) * g`. `id` is generic, so
     // the host has it (`ident` gives back what it is given): `id(x)` is x. sel = 1 and x = 2, -3, 0, 4: y = 4, -6, 0, 8.
     // Counts: b0, b1, b2 = 0, 1, 0; bp = 2 (x = 2, 4); bn = 2 (x = -3, 0). Then sel = 0, x = 1: g = 1, y = 1; b0 = 1, bp = 3.
@@ -339,7 +339,7 @@ fn only_the_branch_that_is_taken_is_made_and_a_generic_function_goes_to_the_host
     counter!(row_id, N_ID);
     let src = format!(
         "{}rt fn id[T](x: T) -> T {{ x }}
-flow f(sel: I32 at block, x: I32 at sample) -> I32 at sample {{
+flow f(sel: I32 at param, x: I32 at sample) -> I32 at sample {{
   let g = match sel {{ 0 => b0(1), 1 => b1(2), _ => b2(3) }}
   let y = if x > 0 {{ bp(id(x)) * g }} else {{ bn(x) * g }}
   y
@@ -381,10 +381,10 @@ fn the_counter_goes_up_for_each_frame_and_the_sample_rate_is_the_one_init_was_gi
 
 #[test]
 fn the_clock_of_two_operands_is_the_faster_of_them() {
-    // §11.3: constant < init < block < sample / N < sample < sample * N, the `sample / N` of the larger N below, and an expression of two clocks has
+    // §11.3: constant < init < param < sample / N < sample < sample * N, the `sample / N` of the larger N below, and an expression of two clocks has
     // the faster; the same clock twice is that clock. The ranks are written out here, and not read from the order of the type.
     use Clock::*;
-    let all = [Const, Init, Block, Tick(-3), Tick(-1), Clock::Sample, Tick(2)];
+    let all = [Const, Init, Param, Tick(-3), Tick(-1), Clock::Sample, Tick(2)];
     let rank = |c: Clock| all.iter().position(|x| *x == c).expect("a clock of the list");
     for a in all {
         for b in all {
@@ -462,7 +462,7 @@ fn a_body_the_check_rules_out_is_not_made_an_instance_of() {
 fn the_inputs_given_are_the_inputs_of_the_flow_by_clock() {
     // The number and the names of the inputs of each clock come from the types of §11.6: one left out, one added, one of
     // another clock are internal errors, not a value; a column of another length is the panic of the start of the call (§11.6).
-    let src = "flow f(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample { a + p + x }";
+    let src = "flow f(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample { a + p + x }";
     with_flow(src, "f", |view, def| {
         let internal = |r: Result<Instance<'_>, Stop>| matches!(r.err(), Some(Stop { fault: Fault::Internal(_), .. }));
         assert!(internal(Instance::init(view, def, 48000.0, &[], None)));
@@ -482,7 +482,7 @@ fn the_inputs_given_are_the_inputs_of_the_flow_by_clock() {
         // A call of 0 frames checks the inputs of `sample` as a call of frames does.
         assert!(bad(me.process(&[("p", i32v(1))], &[], 0, None)), "x left out, 0 frames");
         assert!(bad(me.process(&[("p", i32v(1))], &[("zzz", &[])], 0, None)), "a name that is not an input, 0 frames");
-        assert!(bad(me.process(&[("p", i32v(1))], &[("p", &[])], 0, None)), "an input of `block` as one of `sample`");
+        assert!(bad(me.process(&[("p", i32v(1))], &[("p", &[])], 0, None)), "an input of `param` as one of `sample`");
         assert!(bad(me.process(&[("p", i32v(1))], &[("x", &[]), ("zzz", &[])], 0, None)), "one added, 0 frames");
         assert!(me.process(&[("p", i32v(1))], &[("x", &[])], 0, None).is_ok());
         let outs = me.process(&[("p", i32v(10))], &[("x", &xs[..])], 2, None).expect("process");
@@ -493,10 +493,10 @@ fn the_inputs_given_are_the_inputs_of_the_flow_by_clock() {
 #[test]
 fn a_let_of_no_name_of_a_stage_is_made() {
     // S-1093 (1), decided: the value of a `let` is made at its stage, read or not.
-    // A `let` that is not read is a `let _` (a named one is an E0309, §5.1). `let _ = 100 / n` (block) is read by
+    // A `let` that is not read is a `let _` (a named one is an E0309, §5.1). `let _ = 100 / n` (param) is read by
     // nothing, and n = 0 panics: at `process`, a call of 0 frames too. With n = 5 it is 20, and nothing else changes.
     // At `init` the same of an `init` input: a = 0 panics in `init`.
-    let src = "flow f(a: I32 at init, n: I32 at block) -> I32 at sample {
+    let src = "flow f(a: I32 at init, n: I32 at param) -> I32 at sample {
   let _ = 100 / a
   let _ = 100 / n
   7
@@ -515,10 +515,10 @@ fn a_let_of_no_name_of_a_stage_is_made() {
 #[test]
 fn the_output_of_a_stage_is_made_whether_or_not_it_is_read() {
     // S-1093 (1), decided: the same for the output expression, the last of the body, as for a `let` (§11.3: a
-    // `let` or not, the stage and the result are the same). `100 / n` of `block` panics at `process` with n = 0, a call
+    // `let` or not, the stage and the result are the same). `100 / n` of `param` panics at `process` with n = 0, a call
     // of 0 frames too; with n = 5 a call of 0 frames makes none, and 2 frames give 20, 20. `100 / a` of `init` panics at
     // `init`.
-    let src = "flow f(n: I32 at block) -> I32 at sample { 100 / n }
+    let src = "flow f(n: I32 at param) -> I32 at sample { 100 / n }
 flow g(a: I32 at init, x: I32 at sample) -> I32 at sample { 100 / a }";
     with_flow(src, "f", move |view, def| {
         let mut me = Instance::init(view, def, 48000.0, &[], None).expect("init");
@@ -558,13 +558,13 @@ flow g(x: I32 at sample) -> I32 at sample { 100 / 0 }";
 #[test]
 fn the_local_of_a_match_arm_has_no_clock_of_its_own() {
     // §11.3: the clock of an expression is that of the names it reads. `m = match sel { 0 => 1, n => bm(n) * 2 }` reads
-    // `sel` (block): the `n` of the arm is bound inside the expression and has no clock to join, so `m` is of `block`,
+    // `sel` (param): the `n` of the arm is bound inside the expression and has no clock to join, so `m` is of `param`,
     // and `bm` is called once for each call of `sel` that takes the second arm (the arm taken only is made, §11.5).
     // sel = 3, x = 1, 2: m = 6, output x + m = 7, 8 (bm: 1). sel = 0, x = 5: m = 1, 6 (bm: 1, the first arm). sel = 3
     // and no frame: bm: 2.
     counter!(row_m, N_M);
     let src = format!(
-        "{}flow f(sel: I32 at block, x: I32 at sample) -> I32 at sample {{
+        "{}flow f(sel: I32 at param, x: I32 at sample) -> I32 at sample {{
   let m = match sel {{ 0 => 1, n => bm(n) * 2 }}
   x + m
 }}",
@@ -573,7 +573,7 @@ fn the_local_of_a_match_arm_has_no_clock_of_its_own() {
     with_flow(&src, "f", |view, def| {
         let mut table = TableHost::default().with("t.bm", row_m);
         let mut me = Instance::init(view, def, 48000.0, &[], host(&mut table)).expect("init");
-        assert_eq!(me.clocks(), [Clock::Block, Clock::Sample]);
+        assert_eq!(me.clocks(), [Clock::Param, Clock::Sample]);
         let outs =
             me.process(&[("sel", i32v(3))], &[("x", &[i32v(1), i32v(2)])], 2, host(&mut table)).expect("process");
         assert!(is(&Ok(outs[0].clone()), &i32v(7)) && is(&Ok(outs[1].clone()), &i32v(8)), "{outs:?}");
@@ -594,7 +594,7 @@ fn the_locals_of_a_struct_pattern_are_of_the_clock_of_the_let_too() {
     counter!(row_s, N_S);
     let src = format!(
         "{}struct P {{ a: I32, b: (I32, I32) }}
-flow f(p: I32 at block, x: I32 at sample) -> I32 at sample {{
+flow f(p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let P {{ a: a, b: (c, _) }} = P {{ a: p, b: (p + 1, x) }}
   let d = bs(a)
   d + c + x

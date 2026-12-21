@@ -15,7 +15,7 @@ out=[0x00000000 0x00000000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x4000000
 init 0 slow_out_stage_values.in_at_half sr=0x41000000
 process 0 params one=0x3f800000 frames=8
 out=[0x00000000 0x00000000 0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x40000000 0x40000000]
-@ a value of block made as a slow output is the one of its tick
+@ a value of param made as a slow output is the one of its tick
 init 0 slow_out_stage_values.param_out sr=0x41000000
 process 0 params w=0x3f800000 frames=3
 out=[0x41a80000 0x41a80000 0x41a80000]

@@ -15,7 +15,7 @@
 // spec = ["§11.3", "§11.9", "§11.10"]
 // conformance = true
 
-flow param_part(p: F32 at block) -> F32 at sample {
+flow param_part(p: F32 at param) -> F32 at sample {
   (p at sample) * 100.0
 }
 
@@ -24,14 +24,14 @@ flow tick_part() -> F32 at sample {
   n
 }
 
-flow mixed(p: F32 at block) -> F32 at sample {
+flow mixed(p: F32 at param) -> F32 at sample {
   let a = p at (sample / 2)
   let slow = prev~(a, 1.0)
   (a at sample) + (((p * 2.0) at (sample / 2)) at sample) + (slow at sample)
 }
 
 @export
-pub flow inside(@param(min: 0.0, max: 3.0, default: 2.0) p: F32 at block) -> F32 at sample {
+pub flow inside(@param(min: 0.0, max: 3.0, default: 2.0) p: F32 at param) -> F32 at sample {
   let a = param_part~(p).reset_if~(sample_tick() == 2).down~(2)
   let b = tick_part~().reset_if~(sample_tick() == 2).down~(2)
   let c = mixed~(p).reset_if~(sample_tick() == 2).down~(2)
@@ -39,7 +39,7 @@ pub flow inside(@param(min: 0.0, max: 3.0, default: 2.0) p: F32 at block) -> F32
 }
 
 @export
-pub flow outside(@param(min: 0.0, max: 3.0, default: 2.0) p: F32 at block) -> F32 at sample {
+pub flow outside(@param(min: 0.0, max: 3.0, default: 2.0) p: F32 at param) -> F32 at sample {
   let a = param_part~(p).down~(2).reset_if~(sample_tick() == 2)
   let b = tick_part~().down~(2).reset_if~(sample_tick() == 2)
   let c = mixed~(p).down~(2).reset_if~(sample_tick() == 2)

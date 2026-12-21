@@ -29,10 +29,10 @@ pub flow reset_between_up_and_down(r: Bool at sample) -> F32 at sample {
   cnt~().up~(2).reset_if~(r).down~(4) at sample //~ E0815
 }
 
-pub flow when_with_an_at_to_another_clock(c: Bool at block) -> F32 at sample {
+pub flow when_with_an_at_to_another_clock(c: Bool at param) -> F32 at sample {
   cnt~().when~(c at (sample / 2)).up~(2).down~(2) //~ E0815
 }
 
-pub flow reset_faster_after_a_when(c: Bool at block, r: Bool at sample) -> F32 at sample {
+pub flow reset_faster_after_a_when(c: Bool at param, r: Bool at sample) -> F32 at sample {
   cnt~().when~(c).reset_if~(r).up~(2).down~(4) at sample //~ E0815
 }

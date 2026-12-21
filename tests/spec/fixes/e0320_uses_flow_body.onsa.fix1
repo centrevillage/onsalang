@@ -12,7 +12,7 @@
 
 pub flow input_read(
   in_signal: F32 at sample, //~ E0320
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   in_signal * gain + in_signal * 0.5
 }

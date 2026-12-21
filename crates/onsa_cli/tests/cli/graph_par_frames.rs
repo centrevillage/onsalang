@@ -16,7 +16,7 @@
 //!   feedback `^y` are dashed edges and the edge to the reader of a delay is the one that is dashed;
 //! - §1.1: the labels and the shapes of an input (an ellipse, `x: F32 at sample`), a `let` (a box), a node without a name (rounded,
 //!   `lp_0 = lp~: F32 at sample`, the name `_out.lp_0` for the output) and the output (a double octagon, label `out: …`, the name
-//!   `_out`); the colour is of the clock (gray `init`, blue `block`, black `sample`).
+//!   `_out`); the colour is of the clock (gray `init`, blue `param`, black `sample`).
 //!
 //! The details that the spec leaves open are checked in the form the work ticket gives them provisionally, each with a mark of the
 //! gap (the form of `tools/gap_marks.py`) at the assertion (S-397, S-1084, S-1168, S-1169, S-1170, S-1171).
@@ -400,7 +400,7 @@ fn attr<'a>(n: &'a Node, key: &str) -> Option<&'a str> {
     n.attrs.get(key).map(String::as_str)
 }
 
-/// The clock a colour stands for (§1.1: `init` and a constant gray, `block` blue, `sample` black).
+/// The clock a colour stands for (§1.1: `init` and a constant gray, `param` blue, `sample` black).
 fn clock_of_color(n: &Node) -> &'static str {
     // S-1084: the spec names the colours by word (灰色, 青, 黒) and the example of §1.3 writes `gray40`; the test reads any
     // `gray…` or `grey…` as gray, `blue` as blue and `black` as black, and no other colour.
@@ -408,7 +408,7 @@ fn clock_of_color(n: &Node) -> &'static str {
     if c.starts_with("gray") || c.starts_with("grey") {
         "init"
     } else if c == "blue" {
-        "block"
+        "param"
     } else if c == "black" {
         "sample"
     } else {
@@ -653,7 +653,7 @@ fn the_feedback_and_the_look_back_edges_are_dashed_and_the_others_are_solid() {
 fn an_input_is_an_ellipse_with_its_declaration_and_the_colour_of_its_clock() {
     let dot = graph_of(LABELS, "labels");
     for (id, label, clock) in
-        [("x", "x: F32 at sample", "sample"), ("g", "g: F32 at block", "block"), ("k", "k: F32 at init", "init")]
+        [("x", "x: F32 at sample", "sample"), ("g", "g: F32 at param", "param"), ("k", "k: F32 at init", "init")]
     {
         let n = dot.node(id);
         assert_eq!(dot.label(id), label);

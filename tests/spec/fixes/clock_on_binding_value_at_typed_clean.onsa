@@ -13,9 +13,9 @@
 // `clock_on_binding` of spec/foreign-forms.toml): after the name or the pattern, with or without a type
 // annotation, the code and the candidate are those of `let y: F32 at sample = x`.
 // The form with a type annotation and a value that is an `at` already: the candidate removes the clock of
-// the binding side (`let y: F32 = p at block`) and leaves nothing (`clean`). This file has this one error.
+// the binding side (`let y: F32 = p at param`) and leaves nothing (`clean`). This file has this one error.
 
-pub flow clock_on_a_typed_value_with_a_clock(p: F32 at block) -> F32 at sample {
-  let y: F32 at sample = p at block                 //~ E0020
+pub flow clock_on_a_typed_value_with_a_clock(p: F32 at param) -> F32 at sample {
+  let y: F32 at sample = p at param                 //~ E0020
   y
 }

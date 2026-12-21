@@ -18,17 +18,17 @@ use crate::test_support::{Dir, run};
 /// The parent that does not read `sample_rate()` has the counter first. No stage of a down chain makes the size unknown.
 #[test]
 fn the_interface_of_a_parent_of_a_down_chain_has_the_counter_after_sample_rate_and_the_state_of_the_child() {
-    let src = "pub flow acc(f: F32 at block) -> F32 at sample {
+    let src = "pub flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-pub flow first(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow first(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let c = acc~(p).down~(4)
   x * (c at sample) * sample_rate()
 }
 
-pub flow second(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow second(p: F32 at param, x: F32 at sample) -> F32 at sample {
   x * (acc~(p).down~(2).down~(2) at sample)
 }
 ";
@@ -69,7 +69,7 @@ pub flow second(p: F32 at block, x: F32 at sample) -> F32 at sample {
     assert_eq!(bytes_of(&child.2), state_size(&out.stdout, "acc"), "the field of the child: {}", child.2);
 }
 
-/// The source `flows` and the test `stops` that renders `f` (a `block` input `p` of 0) over `frames` frames.
+/// The source `flows` and the test `stops` that renders `f` (a `param` input `p` of 0) over `frames` frames.
 fn stops(flows: &str, frames: u32) -> String {
     format!(
         "{flows}\ntest \"stops\" {{\n  let o = f.render(f.Params {{ p: 0 }}, {frames}, 8.0)\n  assert o.out[0] == 0\n}}\n"
@@ -78,12 +78,12 @@ fn stops(flows: &str, frames: u32) -> String {
 
 /// The part: `d` is the `p` of the run before (1 at the first), so the second run divides by the 0 of `p`.
 const KID: &str =
-    "flow kid(p: I32 at block) -> I32 at sample {\n  let d = prev~(p at sample, 1)\n  let q = 100 / d\n  q\n}\n\n";
+    "flow kid(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at sample, 1)\n  let q = 100 / d\n  q\n}\n\n";
 
 /// A part under `.down~(4)` that stops alone stops at its own division, at its second tick, the frame 4.
 #[test]
 fn the_panic_of_a_part_under_a_down_chain_is_reported_at_its_own_division() {
-    let flows = format!("{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  kid~(p).down~(4) at sample\n}}\n");
+    let flows = format!("{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  kid~(p).down~(4) at sample\n}}\n");
     let src = stops(&flows, 5);
     assert_eq!(stop_line("down_chain_panic_alone", &src), line_of(&src, "100 / d"), "{src}");
 }
@@ -93,7 +93,7 @@ fn the_panic_of_a_part_under_a_down_chain_is_reported_at_its_own_division() {
 #[test]
 fn of_a_stage_of_the_parent_and_a_part_under_a_down_chain_at_one_position_the_slower_is_reported() {
     let flows = format!(
-        "{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  let b = delay~(p at (sample / 2), 4, 1)\n  let qb = 200 / b\n  (qb at sample) + (kid~(p).down~(8) at sample)\n}}\n"
+        "{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  let b = delay~(p at (sample / 2), 4, 1)\n  let qb = 200 / b\n  (qb at sample) + (kid~(p).down~(8) at sample)\n}}\n"
     );
     let src = stops(&flows, 9);
     assert_eq!(stop_line("down_chain_panic_slower", &src), line_of(&src, "100 / d"), "the stage of sample / 8: {src}");
@@ -105,10 +105,10 @@ fn of_a_stage_of_the_parent_and_a_part_under_a_down_chain_at_one_position_the_sl
 #[test]
 fn at_one_stage_the_part_under_a_down_chain_runs_where_the_call_is_written_s1233() {
     let let_first = format!(
-        "{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + (kid~(p).down~(4) at sample)\n}}\n"
+        "{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + (kid~(p).down~(4) at sample)\n}}\n"
     );
     let child_first = format!(
-        "{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  let k = kid~(p).down~(4)\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + (k at sample)\n}}\n"
+        "{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  let k = kid~(p).down~(4)\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + (k at sample)\n}}\n"
     );
     for (tag, flows, first) in [
         ("down_chain_panic_let_first", &let_first, "200 / e"),
@@ -121,15 +121,15 @@ fn at_one_stage_the_part_under_a_down_chain_runs_where_the_call_is_written_s1233
 
 /// S-1233 (S-1206, S-1159; W7-16 U6b3): the runs of a chain with an `.up~(N)` give the output of the call at the `sample` stage of the caller, so they run where the call is written, in the order of the text: a `let`
 /// written before the call runs before the up (its division is reported), a `let` written after it runs after (the division of the part under the up is reported). Both divide by a value of `sample` (a `prev~`, so not at
-/// `block`, §11.3) that is 0 at the frame 1: the caller by `p` of the frame before, the part by `p` of two of its frames before, at its frame 2, the run j = 0 of the frame 1.
+/// `param`, §11.3) that is 0 at the frame 1: the caller by `p` of the frame before, the part by `p` of two of its frames before, at its frame 2, the run j = 0 of the frame 1.
 #[test]
 fn at_one_stage_the_runs_of_an_up_chain_run_where_the_call_is_written_s1233() {
-    let part = "flow kidu(p: I32 at block) -> I32 at sample {\n  let d = prev~(prev~(p at sample, 1), 1)\n  100 / d\n}\n\nflow two(x: I32 at (sample * 2)) -> I32 at sample {\n  x[0] + x[1]\n}\n\n";
+    let part = "flow kidu(p: I32 at param) -> I32 at sample {\n  let d = prev~(prev~(p at sample, 1), 1)\n  100 / d\n}\n\nflow two(x: I32 at (sample * 2)) -> I32 at sample {\n  x[0] + x[1]\n}\n\n";
     let let_first = format!(
-        "{part}pub flow f(p: I32 at block) -> I32 at sample {{\n  let e = prev~(p at sample, 1)\n  let r = 200 / e\n  r + two~(kidu~(p).up~(2))\n}}\n"
+        "{part}pub flow f(p: I32 at param) -> I32 at sample {{\n  let e = prev~(p at sample, 1)\n  let r = 200 / e\n  r + two~(kidu~(p).up~(2))\n}}\n"
     );
     let up_first = format!(
-        "{part}pub flow f(p: I32 at block) -> I32 at sample {{\n  let k = two~(kidu~(p).up~(2))\n  let e = prev~(p at sample, 1)\n  let r = 200 / e\n  r + k\n}}\n"
+        "{part}pub flow f(p: I32 at param) -> I32 at sample {{\n  let k = two~(kidu~(p).up~(2))\n  let e = prev~(p at sample, 1)\n  let r = 200 / e\n  r + k\n}}\n"
     );
     for (tag, flows, first) in
         [("up_chain_panic_let_first", &let_first, "200 / e"), ("up_chain_panic_up_first", &up_first, "100 / d")]

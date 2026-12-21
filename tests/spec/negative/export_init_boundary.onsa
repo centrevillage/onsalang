@@ -4,7 +4,7 @@
 
 // W10-01 U1, S-1124 (spec §14.2, §18.1): the `init` input of an exported flow is a scalar (not `()`). A Copy aggregate is E0200 (a later version,
 // S-1383), any other type E0810; at the type of the input, in the flow check, one error for a flow, the first in the order of the source (E0809
-// of a `block` input without `@param` is of the same check). Without `@export` it is no error. The checks of the names first: export_boundary_kept.onsa.
+// of a `param` input without `@param` is of the same check). Without `@export` it is no error. The checks of the names first: export_boundary_kept.onsa.
 use std.text.FixedStr
 pub struct Pt { x: F32, y: F32 }
 @repr(c)
@@ -33,6 +33,6 @@ pub flow cfg_unit(x: F32 at sample, u: () at init) -> F32 at sample { x }       
 @export
 pub flow two_inputs(x: F32 at sample, a: [F32; 2] at init, u: () at init) -> F32 at sample { x }   //~ E0200
 @export
-pub flow init_then_block(x: F32 at sample, a: [F32; 2] at init, k: F32 at block) -> F32 at sample { x }   //~ E0200
+pub flow init_then_block(x: F32 at sample, a: [F32; 2] at init, k: F32 at param) -> F32 at sample { x }   //~ E0200
 @export
-pub flow block_then_init(x: F32 at sample, k: F32 at block, a: [F32; 2] at init) -> F32 at sample { x }   //~ E0809
+pub flow block_then_init(x: F32 at sample, k: F32 at param, a: [F32; 2] at init) -> F32 at sample { x }   //~ E0809

@@ -23,7 +23,7 @@ fn sources(body: &Body, e: ExprId, into: &mut BTreeSet<Clock>) {
 
 /// The stages that walk the steps of `plan`: those of a flow, and the events that its calls and names give.
 fn stages(body: &Body, plan: &Plan) -> BTreeSet<Clock> {
-    let mut stages = BTreeSet::from([Clock::Init, Clock::Block, Clock::Sample]);
+    let mut stages = BTreeSet::from([Clock::Init, Clock::Param, Clock::Sample]);
     stages.extend(plan.slow.iter().map(|r| Clock::Tick(*r)));
     for s in plan.steps.iter() {
         sources(body, s.init, &mut stages);
@@ -133,8 +133,8 @@ fn plan_of(src: &'static str, step: usize, at: fn(Clock) -> bool) -> Vec<String>
     all.remove(0)
 }
 
-fn block(c: Clock) -> bool {
-    c == Clock::Block
+fn param(c: Clock) -> bool {
+    c == Clock::Param
 }
 
 fn init(c: Clock) -> bool {
@@ -147,47 +147,47 @@ fn event(c: Clock) -> bool {
 
 #[test]
 fn a_part_under_a_condition_of_a_later_stage_is_no_part_of_the_stage() {
-    // §11.3: the value of `k * 2` is read where the branch is reached when the condition `x > 2` is of `sample`: `block` makes no part of it.
-    let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { if x > 2 { k * 2 } else { 0 } }";
-    assert_eq!(plan_of(src, 0, block), Vec::<String>::new());
+    // §11.3: the value of `k * 2` is read where the branch is reached when the condition `x > 2` is of `sample`: `param` makes no part of it.
+    let src = "flow f(x: U32 at sample, k: U32 at param) -> U32 at sample { if x > 2 { k * 2 } else { 0 } }";
+    assert_eq!(plan_of(src, 0, param), Vec::<String>::new());
 }
 
 #[test]
 fn a_condition_that_a_stage_decides_is_decided_there_and_the_branch_it_chooses_is_under_it() {
-    // §11.3: `j > 2` is of `block`, and `block` decides it; `k * 2` is chosen by it (the `then` branch), and a part of `block`. The `else` branch has none.
-    let src = "flow f(x: U32 at sample, k: U32 at block, j: U32 at block) -> U32 at sample { if j > 2 { (k * 2) + x } else { x } }";
-    assert_eq!(plan_of(src, 0, block), ["part j > 2", "decide cond", "part (k * 2) @If+"]);
+    // §11.3: `j > 2` is of `param`, and `param` decides it; `k * 2` is chosen by it (the `then` branch), and a part of `param`. The `else` branch has none.
+    let src = "flow f(x: U32 at sample, k: U32 at param, j: U32 at param) -> U32 at sample { if j > 2 { (k * 2) + x } else { x } }";
+    assert_eq!(plan_of(src, 0, param), ["part j > 2", "decide cond", "part (k * 2) @If+"]);
 }
 
 #[test]
 fn the_right_side_of_and_is_under_the_left_side_true() {
     let src =
-        "flow f(x: U32 at sample, k: U32 at block, j: U32 at block) -> Bool at sample { (j > 2) && ((k * 2) > x) }";
-    assert_eq!(plan_of(src, 0, block), ["part (j > 2)", "decide cond", "part (k * 2) @Short+"]);
+        "flow f(x: U32 at sample, k: U32 at param, j: U32 at param) -> Bool at sample { (j > 2) && ((k * 2) > x) }";
+    assert_eq!(plan_of(src, 0, param), ["part (j > 2)", "decide cond", "part (k * 2) @Short+"]);
     let or =
-        "flow f(x: U32 at sample, k: U32 at block, j: U32 at block) -> Bool at sample { (j > 2) || ((k * 2) > x) }";
-    assert_eq!(plan_of(or, 0, block), ["part (j > 2)", "decide cond", "part (k * 2) @Short-"]);
+        "flow f(x: U32 at sample, k: U32 at param, j: U32 at param) -> Bool at sample { (j > 2) || ((k * 2) > x) }";
+    assert_eq!(plan_of(or, 0, param), ["part (j > 2)", "decide cond", "part (k * 2) @Short-"]);
 }
 
 #[test]
 fn a_constant_condition_is_decided_at_a_stage_that_makes_a_part_under_it() {
     // S-888 (c'): `1 > 0` is evaluated at compile time (the `Init` of the evaluator, §11.3); the stage that makes `k * 2` under it reads it (a `Decide`).
-    let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { if 1 > 0 { (k * 2) + x } else { x } }";
-    assert_eq!(plan_of(src, 0, block), ["decide cond", "part (k * 2) @If+"]);
+    let src = "flow f(x: U32 at sample, k: U32 at param) -> U32 at sample { if 1 > 0 { (k * 2) + x } else { x } }";
+    assert_eq!(plan_of(src, 0, param), ["decide cond", "part (k * 2) @If+"]);
     assert_eq!(plan_of(src, 0, init), ["part 1 > 0"]);
 }
 
 #[test]
 fn a_part_chosen_by_a_condition_that_reads_a_caret_name_is_late_whatever_stage_the_name_is_of() {
-    // §11.3's table: "その位置を選ぶ条件に `^名前` を書いたもの" is made at the end of its stage. `hi` is of `init`, a stage before `block`: R-586 (the stage of the name is not looked at). No `Decide` for a condition the end of the stage decides. `100 / (bl - 6)` is chosen
+    // §11.3's table: "その位置を選ぶ条件に `^名前` を書いたもの" is made at the end of its stage. `hi` is of `init`, a stage before `param`: R-586 (the stage of the name is not looked at). No `Decide` for a condition the end of the stage decides. `100 / (bl - 6)` is chosen
     // by nothing, so it is made where it is written.
-    let src = "flow f(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+    let src = "flow f(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample {
   let q = prev~((if ^hi > 3 { 100 / (bl - 5) } else { x }) + (100 / (bl - 6)) + x)
   let hi: U32 = j
   q + (hi - hi)
 }";
     assert_eq!(
-        plan_of(src, 0, block),
+        plan_of(src, 0, param),
         [
             "part { 100 / (bl - 5) } @If+ late",
             "part (100 / (bl - 6))",
@@ -198,10 +198,10 @@ fn a_part_chosen_by_a_condition_that_reads_a_caret_name_is_late_whatever_stage_t
 
 #[test]
 fn the_arms_of_a_match_are_under_the_guards_before_them() {
-    // §11.5: the guard of the arm 1 is read where the pattern matches and the arm 0 is not taken, and the body of an arm where it is taken. `bl` is of `block`.
-    let src = "flow f(x: U32 at sample, bl: U32 at block) -> U32 at sample { match bl { v if v > 5 => (100 / (v - 6)) + x, 1 => x, _ => (bl * 2) + x } }";
+    // §11.5: the guard of the arm 1 is read where the pattern matches and the arm 0 is not taken, and the body of an arm where it is taken. `bl` is of `param`.
+    let src = "flow f(x: U32 at sample, bl: U32 at param) -> U32 at sample { match bl { v if v > 5 => (100 / (v - 6)) + x, 1 => x, _ => (bl * 2) + x } }";
     assert_eq!(
-        plan_of(src, 0, block),
+        plan_of(src, 0, param),
         [
             "decide object",
             "part v > 5 @Guard0",
@@ -219,13 +219,13 @@ fn a_match_tilde_arm_is_chosen_by_no_condition_and_a_part_that_reads_its_binding
 {
     // §11.5, S-1131: every body of a `match~` is evaluated (`Binds`), the binding is the object where the arm is taken. The guard `^hb > 5` reads a `^name`, so the bindings (`v`) are chosen by it (S-1249): `100 / (v - 12)` is late, and
     // `100 / (bl - 12)`, which does not read `v`, is made where it is written (p1: the walk of the base made both at the end of the stage).
-    let src = "flow f(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+    let src = "flow f(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ bl { v if ^hb > 5 => prev~((100 / (v - 12)) + x + (100 / (bl - 12))), _ => prev~(x) }) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }";
     assert_eq!(
-        plan_of(src, 0, block),
+        plan_of(src, 0, param),
         [
             "decide object",
             "part ^hb > 5 @Guard0 late",
@@ -240,14 +240,14 @@ fn a_match_tilde_arm_is_chosen_by_no_condition_and_a_part_that_reads_its_binding
 
 #[test]
 fn p3_a_binding_that_a_guard_of_a_later_arm_chooses_is_late_in_the_arm_before() {
-    // p3: the guard of the arm 1 reads `^hb`, so the bindings of the arms are chosen by it (S-1249: any arm's guard), `v` of the arm 0 too, whose guard `v > 5` reads none. `100 / (v - 12)` is made at the end of `block` and `100 / (bl - 13)`,
+    // p3: the guard of the arm 1 reads `^hb`, so the bindings of the arms are chosen by it (S-1249: any arm's guard), `v` of the arm 0 too, whose guard `v > 5` reads none. `100 / (v - 12)` is made at the end of `param` and `100 / (bl - 13)`,
     // written after it, where it is written: the panic of the stage is that of `bl - 13`.
-    let src = "flow f(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+    let src = "flow f(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ bl { v if v > 5 => prev~((100 / (v - 12)) + x), w if w > ^hb => prev~(x), _ => prev~(x) }) + (100 / (bl - 13)) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }";
-    let plan = plan_of(src, 0, block);
+    let plan = plan_of(src, 0, param);
     assert!(plan.contains(&"part (100 / (v - 12)) @Binds0 late".to_string()), "{plan:?}");
     assert!(plan.contains(&"part (100 / (bl - 13))".to_string()), "{plan:?}");
     let pos = |t: &str| plan.iter().position(|p| p == t);
@@ -298,8 +298,8 @@ flow f(x: U32 at sample) -> U32 at sample {
 fn the_work_of_a_call_in_the_arm_of_a_match_tilde_is_where_it_is_written_under_no_condition() {
     // §11.5: the arms of a `match~` are all evaluated (E0811 keeps a call out of a branch of an `if` or an arm of a `match`), so a call in one has its work in the stage whatever `bl` is: `Binds`, not a step of a condition.
     let src = "flow g(y: U32 at sample) -> U32 at sample { prev~(y) }
-flow f(x: U32 at sample, bl: U32 at block) -> U32 at sample { match~ bl { v if v > 5 => g~(x), _ => x } }";
-    let plan = plan_of(src, 0, block);
+flow f(x: U32 at sample, bl: U32 at param) -> U32 at sample { match~ bl { v if v > 5 => g~(x), _ => x } }";
+    let plan = plan_of(src, 0, param);
     assert!(plan.iter().any(|p| p == "work g~(x) @Binds0"), "{plan:?}");
     assert!(plan.iter().all(|p| !p.contains("@If") && !p.contains("@Arm")), "{plan:?}");
 }
@@ -307,11 +307,11 @@ flow f(x: U32 at sample, bl: U32 at block) -> U32 at sample { match~ bl { v if v
 #[test]
 fn the_conditions_of_an_if_tilde_are_decided_one_by_one_and_every_branch_is_under_none() {
     // §11.3, S-1094 (1): a later condition of an `if~` is asked only where the ones before it are false (`Link`); the branches are all evaluated, under no condition.
-    let src = "flow f(x: U32 at sample, k: U32 at block, j: U32 at block) -> U32 at sample {
+    let src = "flow f(x: U32 at sample, k: U32 at param, j: U32 at param) -> U32 at sample {
   if~ j > 2 { prev~(x + (k * 2)) } else if k > 1 { prev~(x) } else { prev~(x + (k * 3)) }
 }";
     assert_eq!(
-        plan_of(src, 0, block),
+        plan_of(src, 0, param),
         [
             "part j > 2",
             "decide link0",
@@ -328,25 +328,25 @@ fn the_conditions_of_an_if_tilde_are_decided_one_by_one_and_every_branch_is_unde
 
 #[test]
 fn the_body_of_a_par_tilde_is_the_items_for_each_replica() {
-    let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample {
+    let src = "flow f(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let q = par~ i in 0 ..< 2 { prev~((k * 2) + x) }
   q[0] + q[1]
 }";
-    assert_eq!(plan_of(src, 0, block), ["par { part (k * 2); work prev~((k * 2) + x) }"]);
+    assert_eq!(plan_of(src, 0, param), ["par { part (k * 2); work prev~((k * 2) + x) }"]);
 }
 
 #[test]
 fn the_operands_before_a_call_with_work_are_kept_until_its_work_is_done() {
     // S-1233: `k * 2`, written before the call `g~(x)`, is evaluated where it is written and kept until the work of the call is done (`Keep`, `Forget`); the call has its work in the stage.
     let src = "flow g(y: U32 at sample) -> U32 at sample { prev~(y) }
-flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { (k * 2) + g~(x) }";
-    let plans = plans_of(src, 0, block, true);
+flow f(x: U32 at sample, k: U32 at param) -> U32 at sample { (k * 2) + g~(x) }";
+    let plans = plans_of(src, 0, param, true);
     assert_eq!(plans, [["part (k * 2)", "keep 0", "work g~(x)", "forget"]]);
 }
 
 #[test]
 fn a_plan_is_made_once_for_a_flow() {
-    let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { (k * 2) + x }";
+    let src = "flow f(x: U32 at sample, k: U32 at param) -> U32 at sample { (k * 2) + x }";
     with_flow(src, "f", |view, def| {
         let (body, plans) = (view.body(def).expect("body"), Plans::default());
         let plan = Inst::planned(view, def, &Default::default(), &plans).expect("the plan of the flow");
@@ -354,14 +354,14 @@ fn a_plan_is_made_once_for_a_flow() {
         let ask = |here, source| {
             stage_plan(&plan.stages, (&body, &s.known), (s.init, s.init), (here, source)).expect("the plan")
         };
-        let (first, again) = (ask(Clock::Block, false), ask(Clock::Block, false));
+        let (first, again) = (ask(Clock::Param, false), ask(Clock::Param, false));
         assert!(Rc::ptr_eq(&first, &again), "the same plan");
         assert!(!Rc::ptr_eq(&first, &ask(Clock::Init, false)), "another stage, another plan");
         // The flow's plan, taken again from the plans of the tree, has the same ones.
         let kept = Inst::planned(view, def, &Default::default(), &plans).expect("the plan of the flow");
         assert!(Rc::ptr_eq(
             &first,
-            &stage_plan(&kept.stages, (&body, &s.known), (s.init, s.init), (Clock::Block, false)).expect("the plan")
+            &stage_plan(&kept.stages, (&body, &s.known), (s.init, s.init), (Clock::Param, false)).expect("the plan")
         ));
     });
 }

@@ -3,46 +3,46 @@
 // mode = "parse"
 // spec = ["§2.2", "§5.1", "§11.3", "§11.4", "§11.6", "§18.1"]
 
-// The names of the clocks (`init`, `block`, `sample`) are not keywords: they live in a namespace of
+// The names of the clocks (`init`, `param`, `sample`) are not keywords: they live in a namespace of
 // their own, searched only after `at` (§11.3), and an ordinary name may be spelled the same
-// ("クロックの名前（`init` `block` `sample` `event`）は、値と型とは別の名前空間にあり、`at` の後ろでだけ引く"). `at` is a keyword (§2.2). The syntax stage
+// ("クロックの名前（`init` `param` `sample` `event`）は、値と型とは別の名前空間にあり、`at` の後ろでだけ引く"). `at` is a keyword (§2.2). The syntax stage
 // reads each of these forms; which name an identifier means is the names stage's. The file is
 // read only (mode = "parse") and written the way `onsa fmt` writes it (spec/tools.md §3.2).
 
 pub struct Timing {
   init: F32,
-  block: F32,
+  param: F32,
   sample: F32,
 }
 
 // Variables, inputs and a function with the name of a clock, next to the clock of the same name.
-pub flow names_of_clocks(sample: F32 at sample, block: F32 at block, init: F32 at init) -> F32 at sample {
-  let b1 = block at sample
+pub flow names_of_clocks(sample: F32 at sample, param: F32 at param, init: F32 at init) -> F32 at sample {
+  let b1 = param at sample
   let i1 = init at sample
   sample + b1 + i1
 }
 
-pub flow variable_named_like_its_clock(x: F32 at block) -> F32 at sample {
+pub flow variable_named_like_its_clock(x: F32 at param) -> F32 at sample {
   let sample = x at sample
 
-  let block = x at block
-  sample + block
+  let param = x at param
+  sample + param
 }
 
-pub flow fields_named_like_clocks(t: Timing at block) -> F32 at sample {
+pub flow fields_named_like_clocks(t: Timing at param) -> F32 at sample {
   let a = t.init at sample
-  let b = t.block at sample
+  let b = t.param at sample
   let c = t.sample at sample
   a + b + c
 }
 
-pub flow struct_literal_with_clock_names(x: F32 at block) -> Timing at sample {
-  Timing { init: x, block: x, sample: x at sample }
+pub flow struct_literal_with_clock_names(x: F32 at param) -> Timing at sample {
+  Timing { init: x, param: x, sample: x at sample }
 }
 
 // A function and a module path with the name of a clock; the generated `init` of §11.6 is called
 // as the path `voice.init`.
-pub rt fn block(x: F32) -> F32 {
+pub rt fn param(x: F32) -> F32 {
   x
 }
 
@@ -50,8 +50,8 @@ pub fn make_state(sample_rate: F32) -> voice.State {
   voice.init(sample_rate)
 }
 
-pub flow calls_block(x: F32 at block) -> F32 at sample {
-  block(x) at sample
+pub flow calls_param(x: F32 at param) -> F32 at sample {
+  param(x) at sample
 }
 
 // `sample_rate` and the names of the delays are plain names to the syntax stage (they are not

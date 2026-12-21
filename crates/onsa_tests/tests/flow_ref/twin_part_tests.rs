@@ -73,7 +73,7 @@ fn replay_c(seed: u64, src: &str, tests: &[TestRun]) {
 
     let src = src
         .replace("pub flow", "@export\npub flow")
-        .replace("nb: U32 at block", "@param(min: 0, max: 3, default: 0) nb: U32 at block");
+        .replace("nb: U32 at param", "@param(min: 0, max: 3, default: 0) nb: U32 at param");
     let mut input = PackageInput::single_file("m.onsa", src);
     input.manifest = Some(ManifestSource {
         path: "onsa.toml".into(), form: ManifestForm::File,
@@ -186,7 +186,7 @@ fn run_seeds(seeds: &[u64], rot: bool) -> Pairs {
                 out.pairs += 1;
                 let stage = match a.panic {
                     Some(Panic::Call(PanicAt::Init)) => Some("init"),
-                    Some(Panic::Call(PanicAt::Block)) => Some("block"),
+                    Some(Panic::Call(PanicAt::Param)) => Some("param"),
                     Some(Panic::Call(PanicAt::Sample(_))) => Some("sample"),
                     _ => None,
                 };
@@ -218,10 +218,10 @@ fn run_seeds(seeds: &[u64], rot: bool) -> Pairs {
 
 /// The seeds of the gate: chosen again when a change of the generator moves what they make and `COVER` breaks.
 const GATE: [u64; 15] = [12, 17, 128, 6, 13, 4, 50, 3, 8, 10, 23, 36, 42, 61, 72];
-/// The forms the seeds of the gate hold: every clock of the input and both stages of the argument (a constant, a value of `init`, one of `block`), every form of the body, both kinds of modifier, a call under `.down~(2)`, in a `par~` and
+/// The forms the seeds of the gate hold: every clock of the input and both stages of the argument (a constant, a value of `init`, one of `param`), every form of the body, both kinds of modifier, a call under `.down~(2)`, in a `par~` and
 /// through a flow between, and a panic of each stage in the call that has each of them.
 const COVER: &str = "c_sample c_half c_quarter c_block a_const a_init a_block s_init s_block f_plain f_prev f_delay f_loop f_tick f_cond f_poison f_match f_event \
-    m_when m_reset down par nest nest&init nest&block nest&sample par&init par&block par&sample down&init down&block down&sample m_when&init m_when&block m_when&sample m_reset&block";
+    m_when m_reset down par nest nest&init nest&param nest&sample par&init par&param par&sample down&init down&param down&sample m_when&init m_when&param m_when&sample m_reset&param";
 
 #[test]
 fn the_twins_of_the_gate_seeds_agree_on_the_evaluator_interpreter_and_c() {
@@ -229,7 +229,7 @@ fn the_twins_of_the_gate_seeds_agree_on_the_evaluator_interpreter_and_c() {
     assert!(p.bad.is_empty(), "{}", p.bad.join("\n\n"));
     assert_eq!((p.pairs, p.differ), (GATE.len() * 10, 0), "{p:?}");
     assert!(
-        p.quiet > 0 && p.panics == BTreeSet::from(["init", "block", "sample"]),
+        p.quiet > 0 && p.panics == BTreeSet::from(["init", "param", "sample"]),
         "a pair that panics in each stage and one that does not: {p:?}"
     );
 

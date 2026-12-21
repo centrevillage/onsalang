@@ -4,7 +4,7 @@
 // spec = ["§11.6", "§11.7"]
 
 // §11.6, S-112: the `cfg` argument and the type `Config` are there for a flow that has an input of `init`, and the
-// `params` argument and the type `Params` for a flow that has an input of `block`, and for no other. The four flows
+// `params` argument and the type `Params` for a flow that has an input of `param`, and for no other. The four flows
 // have one, the other, both and a `@param` with a default. `Config` and `Params` are structs of the inputs
 // (the fields have the names of the inputs). The defaults of `@param` are not read by Onsa code (§6.5), so the
 // literal writes the value (the last test: the same value as the `default`).
@@ -13,18 +13,18 @@ pub flow with_cfg(x: F32 at sample, c: F32 at init) -> F32 at sample {
   x + c
 }
 
-pub flow with_par(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow with_par(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
 
-pub flow with_both(x: F32 at sample, c: F32 at init, k: F32 at block) -> F32 at sample {
+pub flow with_both(x: F32 at sample, c: F32 at init, k: F32 at param) -> F32 at sample {
   x * k + c
 }
 
 pub flow with_default(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  k: F32 at block,
+  k: F32 at param,
 ) -> F32 at sample {
   x * k
 }
@@ -47,14 +47,14 @@ test "an input of init is the field of Config and the first argument of init" {
   assert ys[2] == 13.0
 }
 
-test "render of a flow with an input of init and none of block" {
+test "render of a flow with an input of init and none of param" {
   let xs: [F32; 2] = [1.0, 2.0]
   let o = with_cfg.render(with_cfg.Config { c: 0.5 }, xs, 8.0)
   assert o.out[0] == 1.5
   assert o.out[1] == 2.5
 }
 
-test "an input of block is the field of Params and the argument after the state" {
+test "an input of param is the field of Params and the argument after the state" {
   var st = with_par.init(8.0)
   let xs: [F32; 2] = [2.0, 4.0]
   var ys: [F32; 2] = [0.0; 2]
@@ -66,7 +66,7 @@ test "an input of block is the field of Params and the argument after the state"
   assert ys[1] == 8.0
 }
 
-test "process_inplace takes the params of a flow with an input of block" {
+test "process_inplace takes the params of a flow with an input of param" {
   var st = with_par.init(8.0)
   var buf: [F32; 2] = [2.0, 4.0]
   with_par.process_inplace(inout st, with_par.Params { k: 0.25 }, inout buf)
@@ -74,7 +74,7 @@ test "process_inplace takes the params of a flow with an input of block" {
   assert buf[1] == 1.0
 }
 
-test "render of a flow with an input of block and none of init" {
+test "render of a flow with an input of param and none of init" {
   let xs: [F32; 2] = [2.0, 4.0]
   let o = with_par.render(with_par.Params { k: 0.5 }, xs, 8.0)
   assert o.out[0] == 1.0

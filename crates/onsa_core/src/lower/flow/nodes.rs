@@ -139,7 +139,7 @@ pub(super) fn instance(
     let (n, span) = (info.node(id), cx.ast.expr(info.node(id).expr).span);
     let (stage, state) = super::branches::here(cx, span)?;
     let value = match stage {
-        ClockStage::Init | ClockStage::Block => super::phases::own_stage(lw, cx, out, id, &state).map(|()| None)?,
+        ClockStage::Init | ClockStage::Param => super::phases::own_stage(lw, cx, out, id, &state).map(|()| None)?,
         ClockStage::Event(_) | ClockStage::Tick(_) => {
             let made = super::chain::entry(lw, cx, out, id, &state)?;
             let source = cx.flow.as_ref().expect("flow context").now.source.clone();
@@ -302,7 +302,7 @@ pub(super) fn delay_value(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, 
     }
 }
 
-/// The same §11.4 operations in a constant initializer, at init/block or at the read.
+/// The same §11.4 operations in a constant initializer, at init/param or at the read.
 pub(super) fn split_distance(
     lw: &mut Lowerer,
     cx: &mut FnCx,

@@ -7,6 +7,6 @@
 // elements of an `Array` are `Dup`, a `Buf` is not), so the field of `fl.Params` is an error type and the types that
 // hold `fl.Params` (which would be `Copy` with a good input) give nothing: one E0416.
 
-pub flow fl(x: F32 at sample, p: Array[Buf[F32]] at block) -> F32 at sample { x }   //~ E0416
+pub flow fl(x: F32 at sample, p: Array[Buf[F32]] at param) -> F32 at sample { x }   //~ E0416
 pub struct H { ps: Buf[fl.Params] }
 pub struct H2 { ps: Array[fl.Params] }

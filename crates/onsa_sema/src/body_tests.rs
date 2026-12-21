@@ -150,7 +150,7 @@ fn param_values_out_of_the_type_are_e0408() {
     // §11.7: a number of `@param` is a value of the input's type (§2.4).
     let src = |v: &str| {
         format!(
-            "pub flow g(\n  x: F32 at sample,\n  @param(min: 0.0, max: {v}, default: 0.5)\n  level: F32 at block,\n) -> F32 at sample {{\n  x * level\n}}\n"
+            "pub flow g(\n  x: F32 at sample,\n  @param(min: 0.0, max: {v}, default: 0.5)\n  level: F32 at param,\n) -> F32 at sample {{\n  x * level\n}}\n"
         )
     };
     assert_eq!(codes(&src("1.0e40")), vec![Code::E0408]);

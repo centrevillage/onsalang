@@ -22,7 +22,7 @@ pub flow caret_in_a_delay_line(x: F32 at sample) -> F32 at sample {
   acc
 }
 
-pub flow caret_in_a_variable_delay(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow caret_in_a_variable_delay(x: F32 at sample, d: F32 at param) -> F32 at sample {
   y = x + vdelay~(^y, d, 8)                         //~ E0806
   y
 }

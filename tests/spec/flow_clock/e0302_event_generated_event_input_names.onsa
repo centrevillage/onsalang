@@ -4,9 +4,9 @@
 // fixes = 0
 
 // W10-07 U1/t, S-570 (spec §11.6: "中の項目の名前は上の一覧に固定され、利用者の項目は入らない"; the constructors are "イベントの入力ごと"): a flow with an event input has a constructor for each of its event inputs and no
-// other function in `Event`: the name of a `sample`, `block` or `init` input, of the flow, of a function of the flow, and a name that is no input are not found (E0302, one at each place).
+// other function in `Event`: the name of a `sample`, `param` or `init` input, of the flow, of a function of the flow, and a name that is no input are not found (E0302, one at each place).
 
-pub flow syn(note: U32 at event, x: F32 at sample, p: F32 at block, c: U32 at init) -> F32 at sample { x }
+pub flow syn(note: U32 at event, x: F32 at sample, p: F32 at param, c: U32 at init) -> F32 at sample { x }
 
 fn the_constructor_of_the_event_input(n: U32) -> syn.Event { syn.Event.note(0, n) }
 

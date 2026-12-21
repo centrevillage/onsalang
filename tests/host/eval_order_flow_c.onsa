@@ -17,14 +17,14 @@
 // spec = ["§3.5", "§11.3", "§9.2"]
 //
 // # W8-03 C1x: the evaluation order of the body of a flow, which shows in the panic that is reported first (a flow has no effects other than a panic, §11.2). Derived by hand from §3.5 and §11.3:
-// # "同じ段の中では上の規則に従い" (left to right, a `let` before the `let` below it), the expressions of the stage `block` are evaluated once at each call of `process` before the samples
-// # ("`block` の式は `process` の呼び出しごとに 1 回", also with 0 frames), the stage `sample` at each sample, a branch or the right-hand side of `&&` only when it is taken. A panic of an exported
+// # "同じ段の中では上の規則に従い" (left to right, a `let` before the `let` below it), the expressions of the stage `param` are evaluated once at each call of `process` before the samples
+// # ("`param` の式の値と panic は、`process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）評価したものと同じ", also with 0 frames), the stage `sample` at each sample, a branch or the right-hand side of `&&` only when it is taken. A panic of an exported
 // # call is the status 1, with the compiler's message and the line of the expression (`panic_message`, `panic_line`).
 //
-// # The two `let`s of the stage `block`, the one above first.
+// # The two `let`s of the stage `param`, the one above first.
 // # a = 0, b = 0: `12 / a`; a = 1, b = 0: `12 / b`; a = 0, b = 1: `12 / a`; a = 1, b = 1: 12 + 12 at each frame.
 // [[test.host]]
-// name = "c: the lets of the block stage are evaluated from the top"
+// name = "c: the lets of the param stage are evaluated from the top"
 // target = "host"
 // flow = "eval_order_flow_c.block_lets"
 // steps = [
@@ -66,10 +66,10 @@
 //   { call = "process", params = {}, frames = 2, input = [1, 2], status = 0, output = [32, 36] },
 // ]
 //
-// # The stage `block` is evaluated at the call before any sample: `t[i]` (the stage block) panics before `12 / x` (the stage sample) at the first sample, whichever is written first.
+// # The stage `param` is evaluated at the call before any sample: `t[i]` (the stage param) panics before `12 / x` (the stage sample) at the first sample, whichever is written first.
 // # i = 9 and x = 0: the index; i = 1 and x = 0: the division at the first sample; i = 1 and x = 4, 6: 12 / 4 + t[1] = 5 and 12 / 6 + t[1] = 4.
 // [[test.host]]
-// name = "c: the block stage panics before the first sample"
+// name = "c: the param stage panics before the first sample"
 // target = "host"
 // flow = "eval_order_flow_c.stage_first"
 // steps = [
@@ -96,9 +96,9 @@
 @export
 pub flow block_lets(
   @param(min: 0, max: 20, default: 1)
-  a: U32 at block,
+  a: U32 at param,
   @param(min: 0, max: 20, default: 1)
-  b: U32 at block,
+  b: U32 at param,
 ) -> U32 at sample {
   let x = 12 / a
   let y = 12 / b
@@ -121,7 +121,7 @@ pub flow right_second(x: U32 at sample) -> U32 at sample {
 pub flow stage_first(
   x: U32 at sample,
   @param(min: 0, max: 20, default: 1)
-  i: U32 at block,
+  i: U32 at param,
 ) -> U32 at sample {
   let a = 12 / x
   let t = [1, 2, 3]
@@ -132,7 +132,7 @@ pub flow stage_first(
 pub flow guarded(
   x: U32 at sample,
   @param(min: 0, max: 20, default: 0)
-  n: U32 at block,
+  n: U32 at param,
 ) -> U32 at sample {
   let a = if n != 0 { 100 / n } else { 0 }
   let b = n != 0 && 12 / n > 1

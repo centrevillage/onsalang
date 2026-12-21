@@ -25,11 +25,11 @@ flow rev4(x: F32 at (sample * 4)) -> F32 at (sample * 4) {
   [x[3], x[2], x[1], x[0]]
 }
 
-flow mk4(p: F32 at block) -> F32 at (sample * 4) {
+flow mk4(p: F32 at param) -> F32 at (sample * 4) {
   [p, p + 1.0, p + 2.0, p + 3.0]
 }
 
-flow mk2(p: F32 at block) -> F32 at (sample * 2) {
+flow mk2(p: F32 at param) -> F32 at (sample * 2) {
   [p, p + 1.0]
 }
 
@@ -46,7 +46,7 @@ pub flow reverse22(x: F32 at sample) -> F32 at sample {
 @export
 pub flow deal22(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   mk4~(p).down~(2).down~(2)
 }
@@ -54,7 +54,7 @@ pub flow deal22(
 @export
 pub flow deal2_22(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   mk2~(p).down~(2).down~(2) at sample
 }
@@ -80,7 +80,7 @@ pub fn build_flows(tag: &str, flows: &str) -> Dir {
 /// (a place twice is a call of 0 frames). The frames of the junk have `x = 101` and `p = 5`, the run `x = 1, 2, 3 ...` (`x = c + 1`) and `p = 10`; it prints the frames of the run on one line, each as an integer.
 pub fn driver(dir: &Dir, flow: &str, has_input: bool) -> String {
     let up = flow.to_uppercase();
-    // A flow with a `sample` input has no `block` input in these packages, so its `process` takes no `params`; one with the `block` input `p` takes them (§14.2).
+    // A flow with a `sample` input has no `param` input in these packages, so its `process` takes no `params`; one with the `param` input `p` takes them (§14.2).
     let (xs, set_junk, set_run) = if has_input {
         (
             "xs + a, ",

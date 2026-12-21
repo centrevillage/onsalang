@@ -64,19 +64,19 @@ impl Found {
 #[test]
 fn a_loop_with_no_tick_from_outside_is_the_sample_of_the_body() {
     let f = walk_of(
-        "pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {\n  let c = prev~(^c) + 1.0\n  let d = prev~(^d) + p\n  c + d + x\n}\n",
+        "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n  let c = prev~(^c) + 1.0\n  let d = prev~(^d) + p\n  c + d + x\n}\n",
         "f",
     );
     assert!(f.complete);
     assert_eq!((f.let_("c"), f.let_("d")), (S, S));
     assert_eq!((f.expr("^c"), f.expr("prev~(^c)"), f.expr("1.0")), (S, S, Clock::Const));
-    assert_eq!((f.expr("p"), f.expr("prev~(^d) + p")), (Clock::Block, S));
+    assert_eq!((f.expr("p"), f.expr("prev~(^d) + p")), (Clock::Param, S));
 }
 
 #[test]
 fn two_lets_that_read_each_other_have_one_clock() {
     let f = walk_of(
-        "pub flow f(g: F32 at block) -> F32 at sample {\n  let a = prev~(^b) * g\n  let b = a + g\n  b\n}\n",
+        "pub flow f(g: F32 at param) -> F32 at sample {\n  let a = prev~(^b) * g\n  let b = a + g\n  b\n}\n",
         "f",
     );
     assert!(f.complete);
@@ -87,40 +87,40 @@ fn two_lets_that_read_each_other_have_one_clock() {
 #[test]
 fn a_feedback_to_a_later_let_with_no_loop_reads_its_clock() {
     let f = walk_of(
-        "pub flow f(x: F32 at sample, g: F32 at block) -> F32 at sample {\n  let a = prev~(^b)\n  let b = x * 2.0\n  let c = g * 2.0\n  a + b + c\n}\n",
+        "pub flow f(x: F32 at sample, g: F32 at param) -> F32 at sample {\n  let a = prev~(^b)\n  let b = x * 2.0\n  let c = g * 2.0\n  a + b + c\n}\n",
         "f",
     );
     assert!(f.complete);
-    assert_eq!((f.let_("a"), f.let_("b"), f.let_("c")), (S, S, Clock::Block));
-    // A `block` read by `^` (E0813): the delay is in error in stage 1 too
+    assert_eq!((f.let_("a"), f.let_("b"), f.let_("c")), (S, S, Clock::Param));
+    // A `param` read by `^` (E0813): the delay is in error in stage 1 too
     // (R-496), and in stage 2 (§18.1), and `b` after it is walked.
     let f = walk_of(
-        "pub flow f(g: F32 at block) -> F32 at sample {\n  let a = prev~(^b)\n  let b = g * 2.0\n  a\n}\n",
+        "pub flow f(g: F32 at param) -> F32 at sample {\n  let a = prev~(^b)\n  let b = g * 2.0\n  a\n}\n",
         "f",
     );
     assert!(!f.complete);
     assert_eq!(f.code(), Some(onsa_diag::Code::E0813));
-    assert_eq!((f.walked.lets[0], f.walked.lets[1]), (Clock::Error, Clock::Block));
-    assert_eq!((f.local("a"), f.local("b"), f.expr("^b")), (Clock::Error, Clock::Block, Clock::Block));
+    assert_eq!((f.walked.lets[0], f.walked.lets[1]), (Clock::Error, Clock::Param));
+    assert_eq!((f.local("a"), f.local("b"), f.expr("^b")), (Clock::Error, Clock::Param, Clock::Param));
 }
 
 #[test]
 fn the_operand_of_at_is_no_read_of_its_let() {
     let f = walk_of(
-        "pub flow f(g: F32 at block) -> F32 at sample {\n  let bs = g at sample\n  let a = prev~(bs)\n  a\n}\n",
+        "pub flow f(g: F32 at param) -> F32 at sample {\n  let bs = g at sample\n  let a = prev~(bs)\n  a\n}\n",
         "f",
     );
     assert!(f.complete);
-    assert_eq!((f.let_("bs"), f.let_("a"), f.expr("g")), (S, S, Clock::Block));
+    assert_eq!((f.let_("bs"), f.let_("a"), f.expr("g")), (S, S, Clock::Param));
     // §11.3: `a` is `sample` whatever the clock of `b`.
     let f = walk_of(
-        "pub flow f(g: F32 at block) -> F32 at sample {\n  let a = prev~(^b at sample)\n  let b = g\n  a + b\n}\n",
+        "pub flow f(g: F32 at param) -> F32 at sample {\n  let a = prev~(^b at sample)\n  let b = g\n  a + b\n}\n",
         "f",
     );
     assert!(f.complete);
     assert_eq!(f.code(), None);
-    assert_eq!((f.walked.lets[0], f.walked.lets[1]), (S, Clock::Block));
-    assert_eq!((f.expr("^b"), f.expr("^b at sample")), (Clock::Block, S));
+    assert_eq!((f.walked.lets[0], f.walked.lets[1]), (S, Clock::Param));
+    assert_eq!((f.expr("^b"), f.expr("^b at sample")), (Clock::Param, S));
 }
 
 #[test]
@@ -137,23 +137,23 @@ fn the_init_of_a_delay_has_its_own_clock() {
 #[test]
 fn a_call_of_a_flow_has_the_clock_of_its_output_not_of_its_arguments() {
     let f = walk_of(
-        "pub flow g(y: F32 at block) -> F32 at sample { y * 2.0 }\npub flow f(c: F32 at block) -> F32 at sample {\n  let a = g~(c)\n  a\n}\n",
+        "pub flow g(y: F32 at param) -> F32 at sample { y * 2.0 }\npub flow f(c: F32 at param) -> F32 at sample {\n  let a = g~(c)\n  a\n}\n",
         "f",
     );
     assert!(f.complete);
-    assert_eq!((f.let_("a"), f.expr("c"), f.expr("g~(c)")), (S, Clock::Block, S));
+    assert_eq!((f.let_("a"), f.expr("c"), f.expr("g~(c)")), (S, Clock::Param, S));
 }
 
 #[test]
 fn the_bindings_of_a_match_and_the_index_of_a_par() {
     let f = walk_of(
-        "pub flow f(x: F32 at sample, c: F32 at block) -> F32 at sample {\n  let p = par i in 0..<2 { x }\n  let m = match Some(c) {\n    Some(v) => v,\n    None => 0.0,\n  }\n  p[0] + m\n}\n",
+        "pub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  let p = par i in 0..<2 { x }\n  let m = match Some(c) {\n    Some(v) => v,\n    None => 0.0,\n  }\n  p[0] + m\n}\n",
         "f",
     );
     assert!(f.complete);
-    assert_eq!((f.local("x"), f.local("c")), (S, Clock::Block));
+    assert_eq!((f.local("x"), f.local("c")), (S, Clock::Param));
     assert_eq!((f.local("p"), f.local("i")), (S, Clock::Init));
-    assert_eq!((f.local("m"), f.local("v")), (Clock::Block, Clock::Block));
+    assert_eq!((f.local("m"), f.local("v")), (Clock::Param, Clock::Param));
 }
 
 /// §18.1 (M-5): the output of the callee has its clock in error, so the call
@@ -162,9 +162,9 @@ fn the_bindings_of_a_match_and_the_index_of_a_par() {
 fn a_call_of_a_flow_whose_output_clock_is_in_error_is_in_error_and_quiet() {
     let callee = "pub flow g(y: F32 at sample) -> F32 at nope { y }\n";
     let callers = [
-        "pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = g~(x) at block\n  x\n}\n",
+        "pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = g~(x) at param\n  x\n}\n",
         "fn half(v: F32) -> F32 { v * 0.5 }\npub flow f(x: F32 at sample) -> F32 at sample {\n  let a = half(g~(x))\n  x\n}\n",
-        "pub flow h(c: F32 at block) -> F32 at sample { c }\npub flow f(x: F32 at sample) -> F32 at sample {\n  let a = h~(g~(x))\n  x + a\n}\n",
+        "pub flow h(c: F32 at param) -> F32 at sample { c }\npub flow f(x: F32 at sample) -> F32 at sample {\n  let a = h~(g~(x))\n  x + a\n}\n",
         "pub flow f(x: F32 at sample) -> F32 at sample {\n  let a = prev~(x, g~(x))\n  a\n}\n",
     ];
     for caller in callers {
@@ -188,10 +188,10 @@ fn reported(src: &str) -> Vec<(onsa_diag::Code, String)> {
 /// an error.
 #[test]
 fn the_walk_keeps_the_first_diagnostic_by_position() {
-    let head = "pub fn noisy(v: F32) -> F32 uses {Alloc} { v }\npub flow f(x: F32 at sample, g: F32 at block) -> F32 at sample {\n";
+    let head = "pub fn noisy(v: F32) -> F32 uses {Alloc} { v }\npub flow f(x: F32 at sample, g: F32 at param) -> F32 at sample {\n";
     let cases = [
-        ("  let a = x at block\n  let b = prev~(g)\n  x\n}\n", onsa_diag::Code::E0815, "x at block"),
-        ("  let b = prev~(g)\n  let a = x at block\n  x\n}\n", onsa_diag::Code::E0813, "g"),
+        ("  let a = x at param\n  let b = prev~(g)\n  x\n}\n", onsa_diag::Code::E0815, "x at param"),
+        ("  let b = prev~(g)\n  let a = x at param\n  x\n}\n", onsa_diag::Code::E0813, "g"),
         ("  let s = (noisy(x), \"a\")\n  x\n}\n", onsa_diag::Code::E0810, "let s = (noisy(x), \"a\")"),
         // E0805 reads no clock: the outer call is reported.
         ("  let a = noisy(noisy(x))\n  x\n}\n", onsa_diag::Code::E0805, "noisy(noisy(x))"),
@@ -202,7 +202,7 @@ fn the_walk_keeps_the_first_diagnostic_by_position() {
     }
     let f = walk_of(&format!("{head}{}", cases[0].0), "f");
     assert_eq!(f.walked.node_of.len(), 1);
-    assert_eq!((f.local("a"), f.local("b")), (Clock::Block, Clock::Error));
+    assert_eq!((f.local("a"), f.local("b")), (Clock::Param, Clock::Error));
     // `vdelay~` of no float (E0416, §11.4) before a later `let` of no Copy
     // (E0810).
     let src =
@@ -210,7 +210,7 @@ fn the_walk_keeps_the_first_diagnostic_by_position() {
     assert_eq!(reported(src), vec![(onsa_diag::Code::E0416, "vdelay~(x, 1, 8)".to_string())]);
     // An E0713 held is the first by position too, and behind an error of the
     // flow checks (§18.1).
-    let inout = "pub struct Pt { x: F32 }\nimpl Pt {\n  pub rt fn bump(inout self, v: F32) -> F32 { v }\n}\npub flow f(x: F32 at sample, c: F32 at block) -> F32 at sample {\n  let p = Pt { x: 1.0 }\n";
+    let inout = "pub struct Pt { x: F32 }\nimpl Pt {\n  pub rt fn bump(inout self, v: F32) -> F32 { v }\n}\npub flow f(x: F32 at sample, c: F32 at param) -> F32 at sample {\n  let p = Pt { x: 1.0 }\n";
     let src = format!("{inout}  let k = p.bump(p.bump(x))\n  x + k\n}}\n");
     assert_eq!(reported(&src), vec![(onsa_diag::Code::E0713, "p.bump(p.bump(x))".to_string())]);
     let f = walk_of(&format!("{inout}  let k = p.bump(x)\n  let a = prev~(c)\n  x + k\n}}\n"), "f");
@@ -224,7 +224,7 @@ fn the_walk_keeps_the_first_diagnostic_by_position() {
 /// leaves the clock known (the E0815 of `at`) does not quiet them.
 #[test]
 fn a_part_in_error_gives_no_diagnostic_to_its_users() {
-    let head = "pub fn slow(v: F32) -> F32 { v }\npub fn noisy(v: F32) -> F32 uses {Alloc} { v }\npub flow f(x: F32 at sample, c: F32 at init, p: F32 at block) -> F32 at sample {\n";
+    let head = "pub fn slow(v: F32) -> F32 { v }\npub fn noisy(v: F32) -> F32 uses {Alloc} { v }\npub flow f(x: F32 at sample, c: F32 at init, p: F32 at param) -> F32 at sample {\n";
     let cases = [
         // The `at` of a computed expression (E0200) and a function that is
         // not `rt` (E0815) read a delay in error.
@@ -237,10 +237,10 @@ fn a_part_in_error_gives_no_diagnostic_to_its_users() {
         // The calls with E0805 and E0815 are in error.
         ("  let a = slow(slow(x) + c)\n  x\n}\n", onsa_diag::Code::E0815, "slow(x)"),
         ("  let a = slow(noisy(x))\n  x\n}\n", onsa_diag::Code::E0805, "noisy(x)"),
-        ("  let a = (noisy(x)) at block\n  x\n}\n", onsa_diag::Code::E0805, "(noisy(x))"),
+        ("  let a = (noisy(x)) at param\n  x\n}\n", onsa_diag::Code::E0805, "(noisy(x))"),
         // `e at k` is at `k` with its E0815: the E0813 of the delay over it
         // is at the same place, and first by its code (§18.1).
-        ("  let a = prev~(x at block)\n  x\n}\n", onsa_diag::Code::E0813, "x at block"),
+        ("  let a = prev~(x at param)\n  x\n}\n", onsa_diag::Code::E0813, "x at param"),
     ];
     for (body, code, at) in cases {
         let src = format!("{head}{body}");
@@ -262,7 +262,7 @@ fn a_value_made_with_alloc_to_drop_is_in_error() {
     let cases = [
         ("  let a = prev~(slow(\"{x}\"))\n  x\n}\n", "\"{x}\"", Clock::Error),
         // `e at k` is at `k` (§11.3).
-        ("  let a = F32.from(mk(1).len()) at block\n  x\n}\n", "mk(1)", Clock::Block),
+        ("  let a = F32.from(mk(1).len()) at param\n  x\n}\n", "mk(1)", Clock::Param),
         ("  let a = pick(Some(mk(1)))\n  x\n}\n", "mk(1)", Clock::Error),
         ("  let a = has(None)\n  x\n}\n", "None", Clock::Error),
     ];
@@ -405,11 +405,11 @@ fn the_tilde_of_a_par_is_judged_by_its_body_in_the_flow_stage() {
 #[test]
 fn the_later_ifs_of_a_chain_have_the_clocks_of_their_links() {
     let f = walk_of(
-        "pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {\n  let a = if x > 0.0 { x } else if p > 0.0 { p } else { 1.0 }\n  let b = if~ p > 1.0 { prev~(x) } else if p > 0.0 { p } else { prev~(p at sample) }\n  a + b\n}\n",
+        "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n  let a = if x > 0.0 { x } else if p > 0.0 { p } else { 1.0 }\n  let b = if~ p > 1.0 { prev~(x) } else if p > 0.0 { p } else { prev~(p at sample) }\n  a + b\n}\n",
         "f",
     );
     assert!(f.complete);
-    assert_eq!((f.let_("a"), f.expr("if p > 0.0 { p } else { 1.0 }")), (S, Clock::Block));
+    assert_eq!((f.let_("a"), f.expr("if p > 0.0 { p } else { 1.0 }")), (S, Clock::Param));
     assert_eq!((f.let_("b"), f.expr("if p > 0.0 { p } else { prev~(p at sample) }")), (S, S));
 }
 
@@ -431,13 +431,13 @@ fn an_if_tilde_with_no_state_in_its_branches_is_e0812() {
 #[test]
 fn the_bindings_of_a_match_tilde_have_the_clocks_of_the_guards_before_them() {
     let f = walk_of(
-        "pub flow f(x: F32 at sample, k: U32 at block, s: Bool at sample) -> F32 at sample {\n  let a = match~ k {\n    n if n > 1 => prev~(x) + F32.from(n),\n    m if s => prev~(x) * F32.from(m),\n    j => prev~(x) - F32.from(j),\n  }\n  let b = match k {\n    v if s => F32.from(v),\n    _ => 0.0,\n  }\n  a + b\n}\n",
+        "pub flow f(x: F32 at sample, k: U32 at param, s: Bool at sample) -> F32 at sample {\n  let a = match~ k {\n    n if n > 1 => prev~(x) + F32.from(n),\n    m if s => prev~(x) * F32.from(m),\n    j => prev~(x) - F32.from(j),\n  }\n  let b = match k {\n    v if s => F32.from(v),\n    _ => 0.0,\n  }\n  a + b\n}\n",
         "f",
     );
     assert!(f.complete, "{:?}", f.walked.diag);
-    assert_eq!((f.local("n"), f.expr("n > 1")), (Clock::Block, Clock::Block));
-    assert_eq!((f.local("m"), f.local("j"), f.local("v")), (S, S, Clock::Block));
-    assert_eq!(f.expr("F32.from(v)"), Clock::Block);
+    assert_eq!((f.local("n"), f.expr("n > 1")), (Clock::Param, Clock::Param));
+    assert_eq!((f.local("m"), f.local("j"), f.local("v")), (S, S, Clock::Param));
+    assert_eq!(f.expr("F32.from(v)"), Clock::Param);
 }
 
 /// §11.5, S-1177: a `match~` none of whose arm bodies holds state is E0812
@@ -462,7 +462,7 @@ fn a_match_tilde_with_no_state_in_its_arm_bodies_is_e0812() {
 #[test]
 fn a_loop_of_two_ratios_is_one_e0815_at_the_let_the_second_enters() {
     let f = walk_of(
-        "pub flow f(p: F32 at block, q: F32 at block, x: F32 at sample) -> F32 at sample {\n  let a = p at (sample / 4)\n  let c = q at (sample / 2)\n  let u = prev~(^v) + a\n  let v = u + c\n  x\n}\n",
+        "pub flow f(p: F32 at param, q: F32 at param, x: F32 at sample) -> F32 at sample {\n  let a = p at (sample / 4)\n  let c = q at (sample / 2)\n  let u = prev~(^v) + a\n  let v = u + c\n  x\n}\n",
         "f",
     );
     let d = f.walked.diag.as_ref().expect("a diagnostic");
@@ -470,7 +470,7 @@ fn a_loop_of_two_ratios_is_one_e0815_at_the_let_the_second_enters() {
     assert_eq!(d.notes.len(), 3, "{d:?}");
     assert_eq!((f.walked.checked[2], f.walked.checked[3]), (Clock::Error, Clock::Error));
     let g = walk_of(
-        "pub flow g(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  let d = prev~(p at (sample / 4))\n  x * (d at sample)\n}\n",
+        "pub flow g(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  let d = prev~(p at (sample / 4))\n  x * (d at sample)\n}\n",
         "g",
     );
     assert!(g.complete, "{:?}", g.walked.diag);
@@ -513,19 +513,19 @@ fn a_chain_of_exactly_2_to_the_24_is_no_error() {
     for chain in
         ["down~(4096).down~(4096)", "down~(16777216)", "up~(4096).down~(4096)", "down~(1048576).down~(8).down~(2)"]
     {
-        let src = format!("{lp}pub flow f(p: F32 at block) -> F32 at sample {{\n  lp~(p).{chain} at sample\n}}\n");
+        let src = format!("{lp}pub flow f(p: F32 at param) -> F32 at sample {{\n  lp~(p).{chain} at sample\n}}\n");
         let got = reported(&src);
         assert!(got.is_empty(), "{chain}: {got:?}");
     }
 }
 
 /// The one diagnostic of the flow `f` of `body` after the `lp` of the
-/// `sample` input `x` (`p` at `block`, `c` a `Bool` at `sample`): its code,
+/// `sample` input `x` (`p` at `param`, `c` a `Bool` at `sample`): its code,
 /// its text and the titles of its candidates.
 fn the_text(body: &str) -> (String, String, Vec<String>) {
     let lp = "pub flow lp(x: F32 at sample) -> F32 at sample { x * 0.5 + prev~(x) * 0.5 }\n";
     let src = format!(
-        "{lp}pub flow f(p: F32 at block, x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n{body}\n}}\n"
+        "{lp}pub flow f(p: F32 at param, x: F32 at sample, c: Bool at sample) -> F32 at sample {{\n{body}\n}}\n"
     );
     let a = check(&src);
     let [d] = &a.diagnostics[..] else { panic!("one diagnostic expected: {:?}\n{src}", a.diagnostics) };
@@ -539,10 +539,10 @@ fn the_text(body: &str) -> (String, String, Vec<String>) {
 #[test]
 fn the_e0813_in_the_head_of_a_chain_names_the_tick_of_its_frame() {
     for (body, must) in [
-        ("  lp~(prev~(p)).down~(2) at sample", "must be at the clock `sample / 2`; this one is at `block`"),
+        ("  lp~(prev~(p)).down~(2) at sample", "must be at the clock `sample / 2`; this one is at `param`"),
         ("  lp~(prev~(5.0)).down~(2).down~(2) at sample", "must be at the clock `sample / 4`; this one is a constant"),
-        ("  prev~(p) + x", "must be at the clock `sample`; this one is at `block`"),
-        ("  let y = lp~(prev~(p)).up~(2)\n  x", "must be at the clock `sample`; this one is at `block`"),
+        ("  prev~(p) + x", "must be at the clock `sample`; this one is at `param`"),
+        ("  let y = lp~(prev~(p)).up~(2)\n  x", "must be at the clock `sample`; this one is at `param`"),
     ] {
         let (code, msg, _) = the_text(body);
         assert_eq!(code, "E0813", "{body}");
@@ -555,7 +555,7 @@ fn the_e0813_in_the_head_of_a_chain_names_the_tick_of_its_frame() {
 fn a_unary_call_on_an_up_value_is_e0815() {
     let src = "rt fn half(v: F32) -> F32 { v * 0.5 }
 pub flow lp(x: F32 at sample) -> F32 at sample { x }
-pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let y = half(lp~(p).up~(2))
   x
 }";
@@ -627,7 +627,7 @@ fn the_e0815_of_a_sample_value_to_an_input_at_sample_times_n_names_what_makes_on
 #[test]
 fn a_port_of_a_derived_clock_is_of_the_body_in_the_body_and_of_the_frame_at_a_call() {
     let src = "flow g(x: F32 at (sample * 2), lf: F32 at (sample / 4)) -> F32 at sample {\n  x[1] * (lf at sample)\n}\n\
-               pub flow f(p: F32 at block, s: F32 at sample) -> F32 at sample {\n  let a = p at (sample / 8)\n  g~(s, a).down~(2) at sample\n}\n";
+               pub flow f(p: F32 at param, s: F32 at sample) -> F32 at sample {\n  let a = p at (sample / 8)\n  g~(s, a).down~(2) at sample\n}\n";
     let g = walk_of(src, "g");
     assert!(g.complete);
     assert_eq!((g.local("x"), g.local("lf")), (S, Clock::Tick(Ratio(-2))));
@@ -645,13 +645,13 @@ fn a_port_of_a_derived_clock_is_of_the_body_in_the_body_and_of_the_frame_at_a_ca
 #[test]
 fn a_port_of_a_derived_clock_in_error_is_quiet_to_its_callers() {
     let callees = "flow h(x: F32 at (sample * 3)) -> F32 at sample {\n  x\n}\n\
-                   flow k(p: F32 at (block / 2)) -> F32 at sample {\n  p\n}\n\
+                   flow k(p: F32 at (param / 2)) -> F32 at sample {\n  p\n}\n\
                    flow q(x: F32 at sample) -> F32 at (sample / 6) {\n  x\n}\n";
     let caller = "pub flow f(s: F32 at sample) -> F32 at sample {\n  (h~(s).down~(4) at sample) + k~(s) + q~(s)\n}\n";
     let got = reported(&format!("{callees}{caller}"));
     let texts: Vec<_> = got.iter().map(|(c, t)| (*c, t.as_str())).collect();
     use onsa_diag::Code::{E0808, E0810};
-    assert_eq!(texts, [(E0808, "3"), (E0810, "at (block / 2)"), (E0808, "6")]);
+    assert_eq!(texts, [(E0808, "3"), (E0810, "at (param / 2)"), (E0808, "6")]);
     let slow = "pub flow o(l8: F32 at (sample / 8)) -> F32 at (sample / 4) {\n  l8\n}\n";
     let got = reported(slow);
     assert_eq!(got.iter().map(|(c, t)| (*c, t.as_str())).collect::<Vec<_>>(), [(onsa_diag::Code::E0815, "l8")]);
@@ -660,7 +660,7 @@ fn a_port_of_a_derived_clock_in_error_is_quiet_to_its_callers() {
 /// R-496: stage 1 knows each check that gives a clock in error (the E0813
 /// of a delay, the E0805 and the non-`rt` E0815 of a call, a node in a
 /// branch), so `^b` of a `let` in error is in error and reports nothing
-/// (§18.1), and the error reported is the one of `b`. A parameter kind in
+/// (§18.1), and the error reported is the one of `b`. A tickless clock in
 /// the first argument of a delay that reads a ⊥ of the loop being solved is
 /// ⊥ there, not an error: the loop is the `sample` of the body (S-567 P3).
 #[test]
@@ -674,14 +674,14 @@ fn stage_one_knows_a_let_in_error() {
         ("if c { lp~(x) } else { x }", onsa_diag::Code::E0811),
     ] {
         let src = format!(
-            "{head}pub flow f(x: F32 at sample, p: F32 at block, c: Bool at sample) -> F32 at sample {{\n  let a = prev~(slow(^b))\n  let b = {b}\n  a + x\n}}\n"
+            "{head}pub flow f(x: F32 at sample, p: F32 at param, c: Bool at sample) -> F32 at sample {{\n  let a = prev~(slow(^b))\n  let b = {b}\n  a + x\n}}\n"
         );
         let f = walk_of(&src, "f");
         assert_eq!(f.code(), Some(code), "{b}: {:?}", f.walked.diag);
         assert_eq!((f.walked.lets[0], f.walked.lets[1]), (Clock::Error, Clock::Error), "{b}");
     }
     let f = walk_of(
-        "pub flow f(x: F32 at sample, k: F32 at block) -> F32 at sample {\n  let y = prev~(^y * k)\n  y + x\n}\n",
+        "pub flow f(x: F32 at sample, k: F32 at param) -> F32 at sample {\n  let y = prev~(^y * k)\n  y + x\n}\n",
         "f",
     );
     assert!(f.complete, "{:?}", f.walked.diag);
@@ -711,11 +711,11 @@ fn sample_tick_takes_the_clock_of_its_place() {
     assert_eq!(o.walked.info.exprs[&out], Clock::Tick(Ratio(-2)));
 }
 
-/// §18.1: the candidate of an event given to a `block` input (§11.11) edits
+/// §18.1: the candidate of an event given to a `param` input (§11.11) edits
 /// the flow called, so one of another package has none.
 #[test]
-fn an_event_to_a_block_input_of_another_package_has_no_candidate() {
-    let held = "pub flow held(p: U32 at block) -> U32 at sample {\n  p\n}\n";
+fn an_event_to_a_param_input_of_another_package_has_no_candidate() {
+    let held = "pub flow held(p: U32 at param) -> U32 at sample {\n  p\n}\n";
     let caller = "pub flow f(m: U32 at event) -> U32 at sample {\n  held~(m)\n}\n";
     let candidates = |a: Analysis| {
         let [d] = &a.diagnostics[..] else { panic!("{:?}", a.diagnostics) };

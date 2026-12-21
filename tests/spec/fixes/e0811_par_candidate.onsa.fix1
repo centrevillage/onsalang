@@ -14,7 +14,7 @@
 
 use std.math.floor
 
-pub flow saw(f0: F32 at block) -> F32 at sample {
+pub flow saw(f0: F32 at param) -> F32 at sample {
   let phase = wrap01(prev~(^phase) + f0 / sample_rate())
   2.0 * phase - 1.0
 }
@@ -31,16 +31,16 @@ pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
   xs[0] + xs[1]
 }
 
-pub flow with_state_in_a_let(f0: F32 at block) -> [F32; 4] at sample {
+pub flow with_state_in_a_let(f0: F32 at param) -> [F32; 4] at sample {
   let saws = par~ i in 0 ..< 4 { saw~(f0) }          //~ E0811
   saws
 }
 
-pub flow with_state_as_the_tail(f0: F32 at block) -> [F32; 4] at sample {
+pub flow with_state_as_the_tail(f0: F32 at param) -> [F32; 4] at sample {
   par~ i in 0 ..< 4 { saw~(f0) }                     //~ E0811
 }
 
-pub flow with_state_as_an_argument(f0: F32 at block) -> F32 at sample {
+pub flow with_state_as_an_argument(f0: F32 at param) -> F32 at sample {
   total(par~ i in 0 ..< 4 { saw~(f0) })              //~ E0811
 }
 
@@ -56,7 +56,7 @@ pub flow the_outer_of_a_nest(x: F32 at sample) -> [F32; 3] at sample {
   }
 }
 
-pub flow in_a_block_body(f0: F32 at block, detune: F32 at block) -> [F32; 4] at sample {
+pub flow in_a_block_body(f0: F32 at param, detune: F32 at param) -> [F32; 4] at sample {
   let saws = par~ i in 0 ..< 4 {                     //~ E0811
     saw~(f0 * (1.0 + detune * F32.from(i)))
   }

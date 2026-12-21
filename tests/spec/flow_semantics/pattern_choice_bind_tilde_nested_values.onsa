@@ -6,7 +6,7 @@
 // W8-06 U7b/t4 (S-623, S-318): a `match` and a `match~` in a flow whose arm holds a choice, in forms that the other cases of choices in a flow do not have:
 // a choice inside each branch of a choice (the names are bound by the inner choices), a guard on a name that two branches bind in different parts when they
 // cannot fit the same value, a choice in the arm of a `match` on an event (`E.P(a, 0) | E.Q(0, a) | E.P(0, a)`, a branch that overlaps another) inside an `if`
-// (hoisted, so the arms are evaluated at the tick of the condition), a `match~` whose body feeds the `block` input of an instance and whose second arm has a
+// (hoisted, so the arms are evaluated at the tick of the condition), a `match~` whose body feeds the `param` input of an instance and whose second arm has a
 // choice and a state of its own, and a `match` whose subject reads the delayed output `prev~(^y)`.
 // §7: the choice is tried from the left branch, the first branch that fits binds; the guard runs once after the pattern fits, and a false guard goes to the next arm
 // (the later branches of the same arm are not tried). §11.5: `match~` evaluates the body of every arm and every instance in them steps, and the binding of an arm that is
@@ -145,13 +145,13 @@ test "a match with a guard and a third arm that shares the branches" {
   }
 }
 
-pub flow gsum(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow gsum(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let y = x * g + prev~(^y)
   y
 }
 
-// a guard on a choice of two names, whose body feeds a block input of an instance; a second arm with its own choice and state
-pub flow blk(x: F32 at sample, a: U32 at block, b: U32 at block, c: U32 at block) -> F32 at sample {
+// a guard on a choice of two names, whose body feeds a param input of an instance; a second arm with its own choice and state
+pub flow blk(x: F32 at sample, a: U32 at param, b: U32 at param, c: U32 at param) -> F32 at sample {
   match~ (a, b, c) {
     (n, 0, _) | (_, 1, n) if n > 1 => gsum~(x, F32.from(n)),
     (m, 2, _) | (_, 3, m) => acc~(F32.from(m)),

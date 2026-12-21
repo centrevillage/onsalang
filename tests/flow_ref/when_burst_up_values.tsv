@@ -6,7 +6,7 @@ process 0 frames=3 in c=[true false true]
 out=[0x4529c000 0x452d9800 0x459a5000]
 process 1 frames=3 in c=[false true false]
 out=[0x00000000 0x4529c000 0x452d9800]
-@ a condition of the kind block reads the frame it is in: the same values, and a call of process cut at a frame
+@ a condition of the kind param reads the frame it is in: the same values, and a call of process cut at a frame
 init 0 when_burst_up_values.burst_up_block sr=0x41000000
 process 0 params c=true frames=1
 out=[0x4529c000]

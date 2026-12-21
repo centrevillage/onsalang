@@ -3,10 +3,10 @@
 // mode = "test"
 // spec = ["§11.3", "§11.9", "§9.2"]
 
-// S-1326 (§11.3: "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず…数える値は、…`let` の名前とパターンの束縛（`^名前` で読むものと、名前と束縛を通して読むものを含む）"; "パラメータの種類の値だけで決まる式は、刻みのクロックを付けても
-// このフィールド（初めの値と `reset_if~` の戻り先が `T.default()`）を作らない"). `let y: U32 = k at (sample / 4)` (or `bl at (sample / 4)`) is a value of `init` (or `block`) that `at` gives the clock `sample / 4`, so `^y` is read as `y` is: no field of ticks
-// (the value is there from the first frame, `reset_if~` does not take it back, a block that is not a tick sees the value of its block), no `Default` of the type that is read (E0816), no E0815 of a condition of another stage (a part of `block`
-// in the branch of `if x > 2`), no E0808 of the clock limit (§11.9, a ratio that is only given to a value of the parameter kinds). The delay gives the stored value of the sample before (the first is 0).
+// S-1326 (§11.3: "刻まない値だけで決まる式は、`at` で付けたクロックによらず…数える値は、…`let` の名前とパターンの束縛（`^名前` で読むものと、名前と束縛を通して読むものを含む）"; "刻まない値だけで決まる式は、刻みのクロックを付けても
+// このフィールド（初めの値と `reset_if~` の戻り先が `T.default()`）を作らない"). `let y: U32 = k at (sample / 4)` (or `bl at (sample / 4)`) is a value of `init` (or `param`) that `at` gives the clock `sample / 4`, so `^y` is read as `y` is: no field of ticks
+// (the value is there from the first frame, `reset_if~` does not take it back, a block that is not a tick sees the value of its block), no `Default` of the type that is read (E0816), no E0815 of a condition of another stage (a part of `param`
+// in the branch of `if x > 2`), no E0808 of the clock limit (§11.9, a ratio that is only given to a tickless value). The delay gives the stored value of the sample before (the first is 0).
 // a17: k = 4, x = 1 2 3 …, `x + 25` stored, `reset_if~(x == 2)` takes the delay back to 0 at the frame with x = 2: 0 0 27 28 29 30 31 32. a21: x <= 2 stores x, x > 2 stores x + 25: 0 1 2 28 29 30 31 32. a18: `pick(k)` has the `v` of k + 1 = 5: 0 6 7.
 // a19: `bl` = 5 10 20 40 in 4 blocks of 3 frames, stored 2 * bl: 0 10 10 | 10 20 20 | 20 40 40 | 40 80 80, the packed value `fa + 1000 * fb + 1000000 * fc` is e * 1001001 where fa is `(^y * 2) at sample`, fb the bare
 // `(^y at sample) * 2` and fc the part that is a `let t = y * 2` read as `^t at sample` (`y` is the same value). a22 only has to check (the ratio 2^31 of the clock is of a value of `init`).
@@ -45,26 +45,26 @@ pub flow a21(x: U32 at sample, k: U32 at init) -> U32 at sample {
   q
 }
 
-flow fa(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+flow fa(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~(x * 0 + ((^y * 2) at sample))
   let y: U32 = bl at (sample / 4)
   q
 }
 
-flow fb(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+flow fb(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~(x * 0 + (^y at sample) * 2)
   let y: U32 = bl at (sample / 4)
   q
 }
 
-flow fc(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+flow fc(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~(x * 0 + (^t at sample))
   let y: U32 = bl at (sample / 4)
   let t: U32 = y * 2
   q
 }
 
-pub flow a19(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow a19(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   fa~(x, bl) + 1000 * fb~(x, bl) + 1000000 * fc~(x, bl)
 }
 

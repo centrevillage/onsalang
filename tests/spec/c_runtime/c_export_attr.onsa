@@ -17,8 +17,8 @@
 // spec = ["§6.5", "§11.7", "§14.2"]
 //
 // # W4-02 U1, S-639 (spec §6.5, §14.2): the functions and flows that are put out in the C API are the ones
-// # with `@export` on the declaration (`[export]` of the manifest has `prefix` only). A flow with a block
-// # input that has a `@param` is called through `process`, with the value in `params`: the block value 0.5
+// # with `@export` on the declaration (`[export]` of the manifest has `prefix` only). A flow with a param
+// # input that has a `@param` is called through `process`, with the value in `params`: the param value 0.5
 // # halves the input (all values here are exact in F32).
 // [[test.host]]
 // name = "an exported flow is called"
@@ -30,7 +30,7 @@
 //   { call = "process", params = { level = 2.0 }, frames = 2, input = [1.0, 0.25], status = 0, output = [2.0, 0.5] },
 // ]
 //
-// # A flow with an `init` input and no `block` input needs no `@param`. `n` is in the config, the output is
+// # A flow with an `init` input and no `param` input needs no `@param`. `n` is in the config, the output is
 // # the input plus `100 / n` (n = 4 gives 25).
 // [[test.host]]
 // name = "an exported flow with a config input is called"
@@ -55,7 +55,7 @@
 pub flow gain(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

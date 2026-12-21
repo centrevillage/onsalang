@@ -5,7 +5,7 @@ out=[6 6]
 @ an init input mixed with the alias, then a sample input
 render flow_const_alias_stages.init_and_sample sr=0x41000000 cfg n=3 in x=[1 2]
 out=[6 7]
-@ a block let reads the alias
+@ a param let reads the alias
 render flow_const_alias_stages.block_let sr=0x41000000 params p=3 frames=2
 out=[6 6]
 @ a sample let reads the alias

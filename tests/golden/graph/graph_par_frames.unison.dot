@@ -1,8 +1,8 @@
 digraph "unison" {
   rankdir=LR
   node [shape=box fontname="monospace"]
-  "f0" [label="f0: F32 at block" shape=ellipse color="blue" fontcolor="blue"]
-  "detune" [label="detune: F32 at block" shape=ellipse color="blue" fontcolor="blue"]
+  "f0" [label="f0: F32 at param" shape=ellipse color="blue" fontcolor="blue"]
+  "detune" [label="detune: F32 at param" shape=ellipse color="blue" fontcolor="blue"]
   "saws" [label="saws = par~ 0..<4: [F32; 4] at sample" color="black" fontcolor="black"]
   "_out" [label="out: F32 at sample" shape=doubleoctagon color="black" fontcolor="black"]
   subgraph "cluster_saws" {

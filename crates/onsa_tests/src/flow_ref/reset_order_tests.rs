@@ -6,7 +6,7 @@
 use super::reset_tests::outs;
 use super::state_tests::same;
 
-const MORE: &str = "flow slot8(f: F32 at block) -> F32 at sample {
+const MORE: &str = "flow slot8(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(8)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -57,7 +57,7 @@ fn a_reset_outside_an_up_comes_before_the_slower_tick_of_its_first_run() {
     // The reset at `sample / 2` (p true: the even frames), once a frame before the first of the 2 runs; `slot8` is on the grid of the runs (all of them, p true): the run 8 (the frame 4, its run 0) writes s. The
     // frame 0: 101 102; 1: 103 104 (no reset); 2: put back, the runs 4 5: 1 2; 3: 3 4; the frame 4 is put back before the run 8 writes s = 1: 101 102, and so on: 102101 104103 2001 4003 twice.
     let src = format!(
-        "{MORE}flow top(x: Bool at sample, p: Bool at block) -> F32 at sample {{ g2k~(slot8~(1.0).when~(p).up~(2).reset_if~(p at (sample / 2))) }}"
+        "{MORE}flow top(x: Bool at sample, p: Bool at param) -> F32 at sample {{ g2k~(slot8~(1.0).when~(p).up~(2).reset_if~(p at (sample / 2))) }}"
     );
     let want = [102101.0, 104103.0, 2001.0, 4003.0, 102101.0, 104103.0, 2001.0, 4003.0];
     same(&outs(&src, "top", Some(true), &[("x", &[0; 8])]), &want);
@@ -68,7 +68,7 @@ fn a_reset_outside_a_when_of_a_boundary_that_deals_puts_the_array_back_before_it
     // `mk4` makes [10 n, 10 n + 1, ...] at the ticks of the `.down~(4)` (the runs 0 4 8 ... of the `when~`, p true: the frames 0 2 4 ... of the caller, the run 0 of each), which the `when~` runs in its W. The reset
     // (p, once a frame of the caller before the first run) puts the part back before it: n = 1 at each tick, 10 11 dealt to the 2 runs: 120; at the odd frames the array is put back and not made again: 0.
     let src = format!(
-        "{MORE}flow top(x: Bool at sample, p: Bool at block) -> F32 at sample {{ g2~(mk4~().down~(4).when~(p).reset_if~(p).up~(2)) }}"
+        "{MORE}flow top(x: Bool at sample, p: Bool at param) -> F32 at sample {{ g2~(mk4~().down~(4).when~(p).reset_if~(p).up~(2)) }}"
     );
     same(&outs(&src, "top", Some(true), &[("x", &[0; 6])]), &[120.0, 0.0, 120.0, 0.0, 120.0, 0.0]);
 }

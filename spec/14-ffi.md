@@ -98,7 +98,8 @@ void vc_voice_reset(vc_voice* s);
 void vc_voice_params_default(vc_voice_params* params);
 int  vc_voice_process(vc_voice* s, const vc_voice_params* params,
                       float* output, uint32_t frames);
-     /* 0: ok, 1: poisoned か未初期化。1 なら出力は全て 0。frames は U32（§4.1） */
+     /* 0: ok, 1: poisoned か未初期化。1 なら出力は全て 0。params は前と同じ値なら NULL でよい。
+        frames は U32（§4.1） */
 
 extern const onsa_param_info vc_voice_param_info[];    /* @param のメタデータ。Params のフィールドの順。長さは VC_VOICE_PARAM_COUNT */
 int vc_voice_param_index(uint32_t number);   /* 数値の ID（§11.7）から上の表の添字。無ければ -1 */
@@ -161,19 +162,31 @@ pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
   型の違う入力と出力の同じポインタ（`F32` の入力と `F64` や `I32` の出力。大きさが同じでも、C では違う型として読み書きするので許さない）、部分的な重なり（出力どうしを含む）、二つの出力が同じポインタは許さない。入力どうしは読むだけなので、重なってもよい。
   生成したコードは重なりを検査しない。ほかの引数の指す記憶域（`s`、`params`、`events` の `events_len` 個、`<p>_events_out` とその `data` の `cap` 個）も含めて、許した重なり（上の in-place と、読むだけのものどうし: `params`、`events`、`sample` の入力）のほかで重ならないことはホストの責務で、破った呼び出しの動作は約束しない。
 - `process` の入出力のサンプルのポインタ（`[Span[T]; N]` はチャンネルごとの N 個）は、`frames` 個以上の要素を指していなければならない。これはホストの責務で、生成したコードは検査しない（C のポインタは長さを持たない）。全てのチャンネルが一つの `frames` を使うので、§11.6 の長さの不一致は C の境界では起こらない。
-- `frames` が 0 の `process` は正しい呼び出しで、`block` の段だけを評価する（§11.6。poisoned か未初期化のインスタンスは、他の呼び出しと同じく評価せずに 1 を返す）。
-  入出力のポインタ（`In` / `Out` の構造体へのポインタを含む）は読まないので NULL でよい（0 サンプルのバッファや 0 チャンネルのバスを渡すホストがある。イベントの出力の `<p>_events_out*` は除き、`len` に 0 を書く）。`s` と `params` は要る（`block` の段が読む）。
+- `frames` が 0 の `process` は正しい呼び出しで、`sample` の段を評価しない（§11.6。poisoned か未初期化のインスタンスは、他の呼び出しと同じく評価せずに 1 を返す）。
+  入出力のポインタ（`In` / `Out` の構造体へのポインタを含む）は読まないので NULL でよい（0 サンプルのバッファや 0 チャンネルのバスを渡すホストがある。イベントの出力の `<p>_events_out*` は除き、`len` に 0 を書く）。`s` は要る。
+- `params` は、前に渡した値（`@host` の欄を含む）と同じなら NULL でよく、そのとき `param` の段を計算しない。まだ値を渡していないとき（`_init` の後と、`_process` が 1 を返した後の `_reset` の後）の NULL は、`_params_default` の値を渡したのと同じである。
+  値が変わった呼び出しに値を渡すことはホストの責務で、生成したコードは検査しない。
+
+  ```c
+  vc_voice_params p;
+  vc_voice_params_default(&p);
+  vc_voice_process(s, NULL, out, 64);     /* _init の後: 既定値で始まる */
+  p.gain = 0.5f;
+  vc_voice_process(s, &p, out, 64);       /* 値が変わった */
+  vc_voice_process(s, NULL, out, 64);     /* 前と同じ値。param の段は計算しない */
+  ```
+
 - C の名前は `prefix` と名前の最後の要素をつなげたもの（`dsp.voice` は `vc_voice`、`util.version` は `vc_version`）。export する flow は、その C の名前 `<p>`（大文字は `<P>`）を頭にした次の名前を生成する。これで全てである（閉じた一覧）。
 
 | 種類 | 名前 | 意味 |
 |---|---|---|
 | 型 | `<p>` | 状態。中身は公開しない |
-| | `<p>_params`、`<p>_config` | `block` の入力と `init` の入力。その入力のある flow だけ（§11.6） |
+| | `<p>_params`、`<p>_config` | `param` の入力と `init` の入力。その入力のある flow だけ（§11.6） |
 | | `<p>_event` | イベントの入力のある flow だけ |
 | | `<p>_out_event`、`<p>_events_out` | イベントの出力のある flow だけ |
 | | `<p>_in`、`<p>_out` | `<p>_in` は `sample` の入力が 2 つ以上のとき、`<p>_out` は `sample` の出力が struct のとき（§11.6） |
 | 関数 | `<p>_init`、`<p>_reset`、`<p>_process`、`<p>_param_index`、`<p>_latency` | 常に生成する |
-| | `<p>_params_default` | `block` の入力のある flow だけ |
+| | `<p>_params_default` | `param` の入力のある flow だけ |
 | | `<p>_new`、`<p>_free` | `Alloc` を `provides` するターゲットだけ |
 | データ | `<p>_param_info` | `@param` のメタデータ。長さを書かない配列として宣言し、長さは `<P>_PARAM_COUNT` |
 | | `<p>_host_info`、`<p>_event_in_info` | `@host` の入力とイベントの入力の表。長さは `<P>_HOST_COUNT`、`<P>_EVENT_IN_COUNT` |
@@ -184,8 +197,8 @@ pub fn id[T](x: T) -> T { x } // E1012: 具体の型の関数で包む
 パッケージのヘッダは、二重の取り込みを `#pragma once` で防ぎ、インクルードガードのマクロを置かない（パッケージ名は末尾に `_` を書けるので、`<PREFIX><PACKAGE>_H` の形は `__` を含む名前を作りうる）。`onsa.h` と `onsa__runtime.h` はマクロのインクルードガードのままにする（`onsa.h` は、写しが二つあっても一つだけを読み、版を確かめるため、下記）。
 パッケージの中で、この表から作る全ての名前と export した関数の名前のどれかが重なると、ビルドで E1011（両方の出どころを示す）。
 別のモジュールの同名の flow や関数、flow どうしの生成する名前（flow `voice` の `vc_voice_params` と flow `voice_params` の `vc_voice_params`）、flow の生成する名前と関数の名前（flow `voice` の `vc_voice_init` と関数 `voice_init`）の重なりも含む。
-- 関数は flow のシグネチャにある入力と出力だけを引数に取る（§11.6 の数の規則を、`sample` の入出力、イベントの入出力、`block` の入力、`init` の入力の全てに当てる）。シグネチャと違う呼び出しは C のコンパイルの誤りになる。
-  `block` の入力の無い flow は `_params`・`_params_default` を持たず、`_process` は `params` を取らない。`init` の入力の無い flow は `_config` を持たず、`_init` と `_new` は `cfg` を取らない。`bulk` の引数は、シグネチャでなくターゲットの設定で決まるので、常に置く。
+- 関数は flow のシグネチャにある入力と出力だけを引数に取る（§11.6 の数の規則を、`sample` の入出力、イベントの入出力、`param` の入力、`init` の入力の全てに当てる）。シグネチャと違う呼び出しは C のコンパイルの誤りになる。
+  `param` の入力の無い flow は `_params`・`_params_default` を持たず、`_process` は `params` を取らない。`init` の入力の無い flow は `_config` を持たず、`_init` と `_new` は `cfg` を取らない。`bulk` の引数は、シグネチャでなくターゲットの設定で決まるので、常に置く。
   表とマクロ（`_param_info`（長さ 0）・`<P>_PARAM_COUNT`・`_param_index`（常に -1）、`_host_info`、イベントの表）は全ての flow に置くので、ラッパーはどの flow にも表を読む同じ形で書ける。`<p>_params`・`<p>_config` はフィールドのある flow だけに出るので、予約のメンバは要らない。
 - Config は `const <p>_config* cfg` で受け取る（`params` と同じ形。ホストはフィールドを名前で設定するので、引数の取り違えが起きない）。`BULK_SIZE` が 0 なら `bulk` に NULL を渡してよい。
   どちらも、要るときに NULL でないことはホストの責務で、生成したコードは検査しない。
@@ -278,7 +291,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - マニフェスト: パッケージの表 `[[plugin]]`（§15.3）に `flow`・`id`・`name`・`vendor`・`version`・`category` を書き（全て必須、閉じた一覧）、AU では `au = { subtype, manufacturer }` も書く。プラグインの種類のターゲットは、全ての `[[plugin]]` を一つの束に入れる。
   `flow` は `@export` を付けた flow でなければならず（E1103）、同じ `id` の重複は誤り。`version` は `major.minor.patch`（AU は各 255 以下）。`category` は `instrument`・`effect`・`note-effect` で、AU の型（`aumu`・`aufx`・`aumf`・`aumi`）は `category` と MIDI の入力の有無から決まる。
   VST3 のクラスの ID は `id` から決まった関数で作る。
-- パラメータ: ラッパーは、`step` があれば（整数の型は無くても 1）値を `min + k × step` の格子に寄せ、`[min, max]` に収めてから `Params` に書く（C の API の外の層で、C の API が値を飽和させない約束（§11.7）とは別）。変化はラッパーが変化の位置で呼び出しを分けて届ける（§11.6）。数値の `@param` の条件は §11.7。
+- パラメータ: ラッパーは、`step` があれば（整数の型は無くても 1）値を `min + k × step` の格子に寄せ、`[min, max]` に収めてから `Params` に書く（C の API の外の層で、C の API が値を飽和させない約束（§11.7）とは別）。変化はラッパーが変化の位置で呼び出しを分けて届ける（§11.6）。同じ位置の変化は一つにまとめて渡し、長さ 0 の区間では呼ばない。数値の `@param` の条件は §11.7。
   変調（受けるか）と表示の文字列の形（Onsa が決まった形を持つか、ラッパーごとに定めるか）は未決定（§19.1）。UI の文脈との受け渡しは、ラッパーが C のパラメータごとの原子的な変数で持ち、言語の同期型（§16.2）は使わない。
 - ホストの情報（`@host`、§11.7）: ラッパーは種類ごとにホストの値を確かめ、`tempo` が有限で 0 より大きい、`beat`・`bar_start` が有限（負はよい）、`sig_num`・`sig_den` が `U16` に収まる 1 以上の整数、を満たさない値の代わりに、与えられないときと同じ既定の値を書く（C の API の外の層。C の API と `render`・`onsa test` は値をそのまま渡す）。
 - ノートとボイス: ホストのノートと MIDI は全て `midi.Message` に写す（CLAP のノートのイベントは MIDI 1.0 のノートオン・オフにし、速さは `round(v × 127)`、ノートオンは 1 以上。`note_id` と表情は捨てる）。`midi.Message` の入力ごとに一つのノートのポートを持つ。

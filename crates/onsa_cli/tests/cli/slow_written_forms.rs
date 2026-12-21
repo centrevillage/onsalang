@@ -4,7 +4,7 @@
 //! The pairs come from the plan of the review (`diffgen`: contexts the slow expression is written in, times forms of the expression), 23 of them: the expression is written straight in the argument of a
 //! chain that gathers (`g2~(X).down~(2) at sample`, `g4~(X).down~(4)`), in a `let` of the chain, in the argument of a chain that is itself in an argument, in two chains of one expression, in a plain
 //! call, in a `par~`, and the form is a value of the clock `sample / 2` lifted with `at` (the slow part of U6a2: "an expression lifted with `at` in an argument that is gathered"), a delay of a slow `let`, a value
-//! of `block` or `init`, the time at a slower tick (`sample_tick() at (sample / 2)`), the output of another chain lifted with `at` (a deal), a name lifted. Each pair is two flows, `fa` with the expression in place and `fb` with
+//! of `param` or `init`, the time at a slower tick (`sample_tick() at (sample / 2)`), the output of another chain lifted with `at` (a deal), a name lifted. Each pair is two flows, `fa` with the expression in place and `fb` with
 //! `let a = <expression>` and `a` in its place; a test runs both for two calls of `process` (5 and 11 frames, so that a cut of the frames shows) with the same parameters and asserts the outputs are equal. The
 //! values are not written by hand (the form that binds is the reference: §11.3 says a `let` is the value of its expression at its clock); the by-hand values of the same forms are in
 //! `tests/spec/flow_semantics/down_gather_inline_args.onsa`, which this sweep does not repeat. A pair that panics, or has a diagnostic, fails here; the harness itself is checked by a control pair that differs.
@@ -57,9 +57,9 @@ pub fn run_texts(words: &[&str], text: &str) -> Out {
     }
 }
 
-/// The parts every pair uses: a counter of a block, one that adds the previous value, a delayed one, and the heads that gather 2 and 4 frames.
+/// The parts every pair uses: a counter with a `param` input, one that adds the previous value, a delayed one, and the heads that gather 2 and 4 frames.
 const HEAD: &str = "\
-flow cnt(i0: U32 at block) -> U32 at sample {
+flow cnt(i0: U32 at param) -> U32 at sample {
   let n = (i0 + prev~(^n)) % 997
   n
 }
@@ -67,7 +67,7 @@ flow idn(a: U32 at sample) -> U32 at sample { a + prev~(a) }
 flow sl(a: U32 at (sample / 2)) -> U32 at sample { (a + prev~(a)) at sample }
 flow g2(a: U32 at (sample * 2)) -> U32 at sample { a[0] * 10 + a[1] }
 flow g4(a: U32 at (sample * 4)) -> U32 at sample { a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3] }
-flow mk(i0: U32 at block) -> U32 at (sample * 2) { [i0, i0 + 5] }
+flow mk(i0: U32 at param) -> U32 at (sample * 2) { [i0, i0 + 5] }
 ";
 
 /// The places the expression is written in; `{X}` is the expression.
@@ -91,7 +91,7 @@ const FORMS: &[(&str, &str)] = &[
     ("tick_block", "(h + p * 2) at sample"),
     ("half", "(h4 + 1) at (sample / 2)"),
     ("name", "h at sample"),
-    ("block", "p * 3 + 1"),
+    ("param", "p * 3 + 1"),
     ("init", "c0 * 3 + 1"),
     ("block_init", "p * 3 + c0 * 5"),
     ("prevh", "(prev~(h) + 1) at sample"),
@@ -107,13 +107,13 @@ const FORMS: &[(&str, &str)] = &[
 ];
 
 /// The pairs, as (context, form): the ones of the review's plan that cover each context and the forms, and the forms of the first high finding of U6a2 (a slow expression lifted with `at` in a gathered argument:
-/// `gather` x `tick`, `name`, `prevh`, `deal`, `block`, and `gather_half` x `half`).
+/// `gather` x `tick`, `name`, `prevh`, `deal`, `param`, and `gather_half` x `half`).
 const GATHER_PAIRS: &[(&str, &str)] = &[
     ("gather", "tick"),
     ("gather", "name"),
     ("gather", "prevh"),
     ("gather", "deal"),
-    ("gather", "block"),
+    ("gather", "param"),
     ("gather", "time"),
     ("gather", "time_expr"),
     ("gather_let", "tick_block"),
@@ -149,7 +149,7 @@ fn uses(body: &str, word: &str) -> bool {
     })
 }
 
-/// A flow `name` of the parameters `c0` (at `init`) and `p` (at `block`) whose body is `body` with the `let`s of the names it uses put in front.
+/// A flow `name` of the parameters `c0` (at `init`) and `p` (at `param`) whose body is `body` with the `let`s of the names it uses put in front.
 fn flow(name: &str, body: &str) -> String {
     let mut lets = String::new();
     for (word, init) in [("h", "cnt~(p).down~(2)"), ("h4", "cnt~(p).down~(4)"), ("xx", "cnt~(p)")] {
@@ -157,7 +157,7 @@ fn flow(name: &str, body: &str) -> String {
             lets += &format!("  let {word} = {init}\n");
         }
     }
-    format!("pub flow {name}(c0: U32 at init, p: U32 at block) -> U32 at sample {{\n{lets}{body}}}\n")
+    format!("pub flow {name}(c0: U32 at init, p: U32 at param) -> U32 at sample {{\n{lets}{body}}}\n")
 }
 
 /// The flows of a pair, `fa<k>` (the expression in place) and `fb<k>` (bound to `let a` first), and the test that runs both.
@@ -204,7 +204,7 @@ fn assert_pairs_equal(pairs: &[(&str, &str)]) {
     assert_eq!(out.code, 0, "{}", out.stdout);
 }
 
-/// An expression written in the argument of a chain that gathers (the slow expression lifted with `at`, a delay of a slow `let`, the output of another chain, a value of `block` and `init`, the time at a slower
+/// An expression written in the argument of a chain that gathers (the slow expression lifted with `at`, a delay of a slow `let`, the output of another chain, a value of `param` and `init`, the time at a slower
 /// tick, a clock of `sample / 2` under `.down~(4)`), and the same bound to a `let` first: the same values (§11.3, §11.9; the first high finding of U6a2, hoisting inside a gathered argument).
 #[test]
 fn an_expression_written_in_a_gathered_argument_gives_the_values_of_its_let() {

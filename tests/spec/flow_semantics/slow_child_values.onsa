@@ -4,71 +4,71 @@
 // spec = ["§11.9", "§11.3", "§11.5", "§11.6"]
 
 // W7-16 U5b2/t, S-1088, S-565, S-578, S-1079 (spec §11.9: "修飾子の無い部品の中の遅い刻みは、呼び出し側の同じ比の段に呼び出しの位置で入る"、"比の違う遅い刻みどうしは遅い方から並び、同じ比の刻みは本体の
-// 式の順である"; §11.3: 刻みの段、`block` の値は呼び出しごと): the values of a child instance with no modifier whose body has a stage of `sample / N` (a delay, a part computed at the tick, an `init`
+// 式の順である"; §11.3: 刻みの段、`param` の値は呼び出しごと): the values of a child instance with no modifier whose body has a stage of `sample / N` (a delay, a part computed at the tick, an `init`
 // argument), also in a grandchild and next to ticks of the parent. The stage of the child is a stage of the parent at the place of the call, so the value is that of the same body written in the parent
 // (`inline_one`), the ticks are at the frames 0, N, 2N, … of the parent's run across its calls, and there is no delay of its own (no extra frames: the first tick gives the `init`). Worked out by hand.
 
-flow held(p: F32 at block) -> F32 at sample {
+flow held(p: F32 at param) -> F32 at sample {
   prev~(p at (sample / 4)) at sample
 }
 
-flow held_from(p: F32 at block, start: F32 at init) -> F32 at sample {
+flow held_from(p: F32 at param, start: F32 at init) -> F32 at sample {
   prev~(p at (sample / 4), start) at sample
 }
 
-flow scaled(p: F32 at block) -> F32 at sample {
+flow scaled(p: F32 at param) -> F32 at sample {
   let lf = prev~(p at (sample / 4), 2.0)
   (lf * p) at sample
 }
 
-flow every2(p: F32 at block) -> F32 at sample {
+flow every2(p: F32 at param) -> F32 at sample {
   prev~(p at (sample / 2)) at sample
 }
 
-flow layer(p: F32 at block) -> F32 at sample {
+flow layer(p: F32 at param) -> F32 at sample {
   held~(p) * 2.0
 }
 
-flow mid(p: F32 at block) -> F32 at sample {
+flow mid(p: F32 at param) -> F32 at sample {
   let m = prev~(p at (sample / 2))
   (m at sample) * 100.0 + held~(p)
 }
 
-pub flow one_child(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow one_child(p: F32 at param, x: F32 at sample) -> F32 at sample {
   x * held~(p)
 }
 
-pub flow inline_one(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow inline_one(p: F32 at param, x: F32 at sample) -> F32 at sample {
   x * (prev~(p at (sample / 4)) at sample)
 }
 
-pub flow two_sites(p: F32 at block, q: F32 at block) -> F32 at sample {
+pub flow two_sites(p: F32 at param, q: F32 at param) -> F32 at sample {
   held~(p) + held~(q) * 10.0
 }
 
-pub flow with_start(p: F32 at block, start: F32 at init) -> F32 at sample {
+pub flow with_start(p: F32 at param, start: F32 at init) -> F32 at sample {
   held_from~(p, start)
 }
 
-pub flow computed_part(p: F32 at block) -> F32 at sample {
+pub flow computed_part(p: F32 at param) -> F32 at sample {
   scaled~(p)
 }
 
-pub flow same_ratio(p: F32 at block) -> F32 at sample {
+pub flow same_ratio(p: F32 at param) -> F32 at sample {
   let q = prev~(p at (sample / 4))
   (q at sample) * 10.0 + held~(p)
 }
 
-pub flow two_ratios(p: F32 at block) -> F32 at sample {
+pub flow two_ratios(p: F32 at param) -> F32 at sample {
   let q = prev~(p at (sample / 4))
   (q at sample) * 10.0 + every2~(p)
 }
 
-pub flow grandchild(p: F32 at block) -> F32 at sample {
+pub flow grandchild(p: F32 at param) -> F32 at sample {
   mid~(p)
 }
 
-pub flow two_levels(p: F32 at block) -> F32 at sample {
+pub flow two_levels(p: F32 at param) -> F32 at sample {
   layer~(p)
 }
 

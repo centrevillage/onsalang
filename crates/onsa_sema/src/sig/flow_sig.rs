@@ -72,7 +72,7 @@ impl<'p> Sema<'p> {
                             Stage::Names,
                             Code::E0810,
                             tspan,
-                            "a flow input needs a clock after its type: `at init`, `at block` or `at sample` (§11.3)",
+                            "a flow input needs a clock after its type: `at init`, `at param` or `at sample` (§11.3)",
                         )
                         .with_found(src(&cx, tspan)),
                     );

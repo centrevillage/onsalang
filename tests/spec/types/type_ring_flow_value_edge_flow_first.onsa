@@ -7,5 +7,5 @@
 // `Params` as a value and `Params` holds a `Buf[SF]`, so there is no value cycle and only the input fails: one E0416
 // whichever is written first.
 
-pub flow fl(x: F32 at sample, p: Buf[SF] at block) -> F32 at sample { x }   //~ E0416
+pub flow fl(x: F32 at sample, p: Buf[SF] at param) -> F32 at sample { x }   //~ E0416
 pub struct SF { q: fl.Params }

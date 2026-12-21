@@ -136,15 +136,15 @@ pub flow f64_input_into_the_round_trip(x: F64 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- a state in a branch that is not always taken (E0811)
 
-pub flow the_pair_in_an_if_arm(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow the_pair_in_an_if_arm(x: F32 at sample, c: Bool at param) -> F32 at sample {
   if c { round_trip~(x) } else { x }                        //~ E0811
 }
 
-pub flow the_pair_in_the_else_arm(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow the_pair_in_the_else_arm(x: F32 at sample, c: Bool at param) -> F32 at sample {
   if c { x } else { iir_down2~(iir_up2~(x)) }               //~ E0811
 }
 
-pub flow the_pair_in_a_match_arm(x: F32 at sample, n: U32 at block) -> F32 at sample {
+pub flow the_pair_in_a_match_arm(x: F32 at sample, n: U32 at param) -> F32 at sample {
   match n {
     0 => x,
     _ => round_trip~(x),                                    //~ E0811

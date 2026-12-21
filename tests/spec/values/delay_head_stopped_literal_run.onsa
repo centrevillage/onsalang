@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§3.5", "§11.4", "§11.3", "§9.2"]
 
 // W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument of a delay that is held by `.when~(c)`, with an index that is a literal or a named constant, on an array that is local to the flow.
-// §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）". The argument of `prev~(…)` / `delay~(…, N)` is the head argument of the chain
+// §11.10: "頭の引数と `param` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）". The argument of `prev~(…)` / `delay~(…, N)` is the head argument of the chain
 // `prev~(…).when~(c)`, so a tick where `c` is false (the part is stopped) still evaluates `xs[9]` and panics when the index is out of range (§3.5: "`xs` の評価は、中の添字の範囲の検査を含む").
 // What a stopped tick does not do is to move the delay (§11.10: "受け手の本体の `sample` は動いた刻みを指し（… `prev~` と遅延の長さはそこから数え…）"): the value that it evaluated is not stored, and the
 // output holds the last output ("止まっている間は最後の出力を保つ（一度も動いていなければ `T.default()`）"), so `prev~(e, 5.0)` that is stopped before its first run gives 0.0, not 5.0 (`init` is the output of the first run).

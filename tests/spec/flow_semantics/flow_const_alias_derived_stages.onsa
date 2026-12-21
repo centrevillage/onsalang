@@ -5,7 +5,7 @@
 
 // R-488: a `let` of the constant clock built from another `let` of the constant clock
 // (`let l0 = K; let c = l0 + l0`, so c = 4) is read by each stage and form that reads the alias
-// directly in flow_const_alias_stages.onsa: a `let` of `block` and of `sample`, the output expression,
+// directly in flow_const_alias_stages.onsa: a `let` of `param` and of `sample`, the output expression,
 // the condition of an `if`, an argument of an `rt fn`, the body of a delay, an argument of an instance
 // of a flow, a promoted value (`at`), the body of `par~`, an argument of a generic function, an array
 // literal (a `let` of the constant clock too), and an instance of a flow whose own body does the same.
@@ -31,7 +31,7 @@ pub flow acc(x: I32 at sample) -> I32 at sample {
   y
 }
 
-pub flow block_let(p: I32 at block) -> I32 at sample {
+pub flow block_let(p: I32 at param) -> I32 at sample {
   let l0 = K
   let c = l0 + l0
   let a = p * c
@@ -137,7 +137,7 @@ pub flow parent(x: I32 at sample) -> I32 at sample {
   child~(x) * m1
 }
 
-test "a block let reads the derived alias" {
+test "a param let reads the derived alias" {
   // 3 * 4.
   let o = block_let.render(block_let.Params { p: 3 }, 2, 8.0)
   assert o.out[0] == 12

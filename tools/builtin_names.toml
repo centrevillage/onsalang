@@ -45,8 +45,8 @@
 "len" = 1
 
 [allow."crates/onsa_sema/src/clock.rs"]
-"block" = 1
 "init" = 1
+"param" = 1
 "sample" = 1
 
 [allow."crates/onsa_sema/src/def.rs"]
@@ -270,9 +270,6 @@
 
 [same_spelling."crates/onsa_core/src/lower/flow/mod.rs"]
 "pos" = { count = 1, note = "C の公開型 <p>_out_event の位置の欄（§14.2）" }
-
-[same_spelling."crates/onsa_core/src/verify/types.rs"]
-"block" = { count = 1, note = "検証器のメッセージの文脈の名前（クロックの block と同じ綴り）" }
 
 [same_spelling."crates/onsa_driver/src/build.rs"]
 "cc" = { count = 1, note = "C コンパイラのコマンド名（std.midi.Message.cc と同じ綴り）" }

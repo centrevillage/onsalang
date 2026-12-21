@@ -20,10 +20,10 @@ impl Sema<'_> {
     ) -> Option<HostKind> {
         // A recovered heading can still contain the value rejected with E0005 (§6.5).
         let kind = HostKind::ALL.into_iter().find(|k| attr.is(onsa_syntax::attrs::HOST, k.name()))?;
-        if clock != Clock::Block {
+        if clock != Clock::Param {
             self.report(
                 id,
-                Diagnostic::new(Stage::Flow, Code::E0809, attr.span, "`@host` goes on `block` inputs only (§11.7)"),
+                Diagnostic::new(Stage::Flow, Code::E0809, attr.span, "`@host` goes on `param` inputs only (§11.7)"),
             );
             return None;
         }

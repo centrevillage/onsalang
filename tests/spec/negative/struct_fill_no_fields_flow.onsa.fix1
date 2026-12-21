@@ -9,7 +9,7 @@
 // candidate = 1
 // clean = true
 
-// W5-22 U4/t, S-697 (spec §11.6: `voice.Config` has the inputs of `init` as its fields and `voice.Params` the inputs of `block`; §4.4: "全てのフィールドを書いた `...` は E0410(修正候補は `...` を外す形)"). The `Config` of a flow
+// W5-22 U4/t, S-697 (spec §11.6: `voice.Config` has the inputs of `init` as its fields and `voice.Params` the inputs of `param`; §4.4: "全てのフィールドを書いた `...` は E0410(修正候補は `...` を外す形)"). The `Config` of a flow
 // with one input of `init`, its field written, leaves the `...` of `f.Config { c: 0.0, ... }` nothing to fill: E0410 on the `...`, and the candidate removes it (a flow with no input of `init` has no
 // `Config`, §11.6, S-112). The generated structs with fields left to fill (which have no default) are in struct_fill_e0410.onsa.
 

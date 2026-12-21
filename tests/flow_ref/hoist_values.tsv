@@ -1,14 +1,14 @@
 # flow_ref 1 source=tests/spec/flow_semantics/hoist_values.onsa tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
-@ a call of an rt fn of a block input in a sample expression
+@ a call of an rt fn of a param input in a sample expression
 render hoist_values.in_sample_expr sr=0x41000000 params level=0x40800000 in x=[0x3f800000 0x40000000 0x40400000]
 out=[0x40000000 0x40800000 0x40c00000]
 @ the part of init
 render hoist_values.in_init_part sr=0x41000000 cfg k=0x40400000 in x=[0x3f800000 0x40000000]
 out=[0x40c00000 0x41400000]
-@ a part of init inside a part of block
+@ a part of init inside a part of param
 render hoist_values.nested_slow sr=0x41000000 cfg k=0x40000000 params n=0x3f800000 in x=[0x3f800000 0x40400000]
 out=[0x40a00000 0x41700000]
-@ the block part is read again in the next call of process
+@ the param part is read again in the next call of process
 init 0 hoist_values.nested_slow sr=0x41000000 cfg k=0x40000000
 process 0 params n=0x3f800000 frames=1 in x=[0x40000000]
 out=[0x41200000]

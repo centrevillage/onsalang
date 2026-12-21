@@ -39,7 +39,7 @@ fn partition(m: &Module, fl: &FlowMeta) -> bool {
     let f = &fl.fns;
     let names = |stage| fl.inputs.iter().filter(move |i| i.2 == stage).map(|i| &i.1);
     if !names(ClockStage::Init).eq(fl.init.iter().map(|i| &i.0))
-        || !names(ClockStage::Block).eq(fl.params.iter().map(|i| &i.0))
+        || !names(ClockStage::Param).eq(fl.params.iter().map(|i| &i.0))
         || !names(ClockStage::SAMPLE).eq(fl.sig_inputs.iter().map(|i| &i.0))
     {
         return false;
@@ -50,7 +50,7 @@ fn partition(m: &Module, fl: &FlowMeta) -> bool {
         if !locals.insert(local) {
             return false;
         }
-        if !matches!(stage, ClockStage::Init | ClockStage::Block) {
+        if !matches!(stage, ClockStage::Init | ClockStage::Param) {
             expected.entry(stage).or_default().push(local);
         }
     }

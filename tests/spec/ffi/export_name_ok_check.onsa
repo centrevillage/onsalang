@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§14.2", "§18.1"]
 
-// W10-01 U4b/t, S-112 (§14.2): `voice` has no input of `block`, so it generates no `<p>_params` and the flow `voice_params` does not overlap with it: no E1011. The check passes
+// W10-01 U4b/t, S-112 (§14.2): `voice` has no input of `param`, so it generates no `<p>_params` and the flow `voice_params` does not overlap with it: no E1011. The check passes
 // (no target here: the build of a flow `voice_params` is a build of W10-02).
 
 @export

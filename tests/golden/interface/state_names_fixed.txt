@@ -3,7 +3,7 @@ package state_names_fixed
 module state_names_fixed
 
 pub flow phase_step(
-  f0: F32 at block,
+  f0: F32 at param,
 ) -> F32 at sample
   pub struct phase_step.State  // Affine; size 16, bulk 0, align 4, bulk align 1
     _sample_rate: F32  // implicit; offset 0, size 4
@@ -22,7 +22,7 @@ pub flow phase_step(
 
 pub flow block_let(
   x: F32 at sample,
-  k: F32 at block,
+  k: F32 at param,
 ) -> F32 at sample
   pub struct block_let.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     g: F32  // offset 0, size 4
@@ -40,7 +40,7 @@ pub flow block_let(
 
 pub flow input_copy(
   x: F32 at sample,
-  k: F32 at block,
+  k: F32 at param,
 ) -> F32 at sample
   pub struct input_copy.State  // Affine; size 8, bulk 0, align 4, bulk align 1
     k: F32  // implicit; offset 0, size 4

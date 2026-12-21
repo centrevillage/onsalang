@@ -10,7 +10,7 @@
 pub flow i8_above(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 300)                //~ E0408
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -18,7 +18,7 @@ pub flow i8_above(
 pub flow i8_below(
   x: F32 at sample,
   @param(min: -129, max: 10, default: 0)               //~ E0408
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -26,7 +26,7 @@ pub flow i8_below(
 pub flow u8_above(
   x: F32 at sample,
   @param(min: 0, max: 256, default: 3)                 //~ E0408
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -34,7 +34,7 @@ pub flow u8_above(
 pub flow i16_above(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 40000)              //~ E0408
-  n: I16 at block,
+  n: I16 at param,
 ) -> F32 at sample {
   x
 }
@@ -42,7 +42,7 @@ pub flow i16_above(
 pub flow u16_above(
   x: F32 at sample,
   @param(min: 0, max: 65536, default: 3)               //~ E0408
-  n: U16 at block,
+  n: U16 at param,
 ) -> F32 at sample {
   x
 }
@@ -50,7 +50,7 @@ pub flow u16_above(
 pub flow i32_above(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2147483648)         //~ E0408
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -58,7 +58,7 @@ pub flow i32_above(
 pub flow i32_below(
   x: F32 at sample,
   @param(min: -2147483649, max: 10, default: 0)        //~ E0408
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -66,7 +66,7 @@ pub flow i32_below(
 pub flow u32_above(
   x: F32 at sample,
   @param(min: 0, max: 4294967296, default: 3)          //~ E0408
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -74,7 +74,7 @@ pub flow u32_above(
 pub flow single_too_large(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0e40, default: 0.5)          //~ E0408
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -82,7 +82,7 @@ pub flow single_too_large(
 pub flow single_too_small(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 1.0e-50)         //~ E0408
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -90,7 +90,7 @@ pub flow single_too_small(
 pub flow double_too_large(
   x: F64 at sample,
   @param(min: 0.0, max: 1.0e400, default: 0.5)         //~ E0408
-  p: F64 at block,
+  p: F64 at param,
 ) -> F64 at sample {
   x * p
 }
@@ -98,7 +98,7 @@ pub flow double_too_large(
 pub flow in_parentheses(
   x: F32 at sample,
   @param(min: 0, max: 10, default: (300))              //~ E0408
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -108,15 +108,15 @@ pub flow in_parentheses(
 pub flow at_the_ends(
   x: F32 at sample,
   @param(min: -128, max: 127, default: 0)
-  a: I8 at block,
+  a: I8 at param,
   @param(min: 0, max: 255, default: 3)
-  b: U8 at block,
+  b: U8 at param,
   @param(min: -2147483648, max: 2147483647, default: 0)
-  c: I32 at block,
+  c: I32 at param,
   @param(min: 0, max: 4294967295, default: 3)
-  d: U32 at block,
+  d: U32 at param,
   @param(min: 0.0, max: 3.4e38, default: 1.0e-40)
-  e: F32 at block,
+  e: F32 at param,
 ) -> F32 at sample {
   x
 }

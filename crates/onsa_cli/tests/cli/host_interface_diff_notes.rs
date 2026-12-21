@@ -6,7 +6,7 @@ use std::process::Command;
 use crate::test_support::{Dir, ONSA, check, code_of};
 use serde_json::Value;
 
-const SOURCE: &str = "pub flow beats(x: F64 at sample, @param(default: 0.25) level: F32 at block, @host(tempo) bpm: F64 at block, @host(beat) pos: F64 at block, @host(bar_start) bar: F64 at block, @host(sig_num) num: U16 at block, @host(sig_den) den: U16 at block) -> F64 at sample { x * bpm + pos - bar }\n";
+const SOURCE: &str = "pub flow beats(x: F64 at sample, @param(default: 0.25) level: F32 at param, @host(tempo) bpm: F64 at param, @host(beat) pos: F64 at param, @host(bar_start) bar: F64 at param, @host(sig_num) num: U16 at param, @host(sig_den) den: U16 at param) -> F64 at sample { x * bpm + pos - bar }\n";
 
 /// The name, the type and the kind of each `@host` input of `SOURCE`, in the order of the inputs.
 const HOSTS: [(&str, &str, &str); 5] = [
@@ -30,7 +30,7 @@ fn the_interface_shows_the_kind_of_each_host_input_above_the_input() {
         .flat_map(|i| [lines[i].to_string(), lines[i + 1].to_string()])
         .collect();
     let want: Vec<String> =
-        HOSTS.iter().flat_map(|(n, t, k)| [format!("@host({k})"), format!("{n}: {t} at block,")]).collect();
+        HOSTS.iter().flat_map(|(n, t, k)| [format!("@host({k})"), format!("{n}: {t} at param,")]).collect();
     assert_eq!(got, want, "{text}");
     assert!(lines.contains(&"@param(default: 0.25)"), "{text}");
 }
@@ -58,7 +58,7 @@ fn the_json_has_the_kind_of_a_host_input_and_not_the_param() {
 
 /// The flow `f` with `attrs` before its input `bpm`.
 fn flow(attrs: &str) -> String {
-    format!("pub flow f(x: F64 at sample, {attrs} bpm: F64 at block) -> F64 at sample {{ x * bpm }}\n")
+    format!("pub flow f(x: F64 at sample, {attrs} bpm: F64 at param) -> F64 at sample {{ x * bpm }}\n")
 }
 
 /// spec/tools.md §3.5, §6.5: another kind, and a `@host` that the other file does not have, are differences (the exit code 1 and `~ flow f`); the order of a `@param` and a `@host` on one input is none (both ways round).
@@ -89,7 +89,7 @@ fn diff_ast_reports_another_kind_and_a_missing_host_and_not_the_order_of_attribu
 /// the note at the `@param` of line 10. Exactly these two E0809.
 #[test]
 fn a_second_host_of_a_kind_and_an_overlap_have_a_note_at_the_first() {
-    let source = "pub flow twice(\n  x: F64 at sample,\n  @host(tempo)\n  a: F64 at block,\n  @host(tempo) b: F64 at block,\n) -> F64 at sample { x * a * b }\n\npub flow overlap(\n  x: F64 at sample,\n  @param(default: 0.5)\n  @host(tempo) bpm: F64 at block,\n) -> F64 at sample { x * bpm }\n";
+    let source = "pub flow twice(\n  x: F64 at sample,\n  @host(tempo)\n  a: F64 at param,\n  @host(tempo) b: F64 at param,\n) -> F64 at sample { x * a * b }\n\npub flow overlap(\n  x: F64 at sample,\n  @param(default: 0.5)\n  @host(tempo) bpm: F64 at param,\n) -> F64 at sample { x * bpm }\n";
     let d = Dir::bare("host_notes");
     let diags: Vec<Value> = check(&d.file("m.onsa", source)).into_iter().filter(|d| code_of(d) == "E0809").collect();
     assert_eq!(diags.len(), 2, "{diags:?}");

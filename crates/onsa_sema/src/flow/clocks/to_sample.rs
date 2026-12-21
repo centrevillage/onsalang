@@ -1,4 +1,4 @@
-//! The candidate of the E0815 of an event value given to a `block` input
+//! The candidate of the E0815 of an event value given to a `param` input
 //! (§11.11): the declaration of the input `at sample`. It reads the body of
 //! the called flow as it is written and the names of it alone, so it does not
 //! depend on the order the flows are checked in.
@@ -10,7 +10,7 @@ use crate::clock::readable_at;
 use crate::names::body::{Binding, BindingId, BindingKind, PathRes};
 
 impl Walk<'_> {
-    /// The candidate of an event value at `c`, the argument of the `block`
+    /// The candidate of an event value at `c`, the argument of the `param`
     /// input `input` of `g`: its declaration `at sample`, of a flow of this
     /// package (§18.1) with no error before its body is checked, when the
     /// call then reads the event there, the type is one a `sample` input takes
@@ -18,7 +18,7 @@ impl Walk<'_> {
     /// clock `sample` ([`joined_to_output`]).
     pub(super) fn to_sample_input(&self, c: Clock, input: &FlowInput, g: DefId) -> Option<Fix> {
         let (a, def) = (self.a, self.a.def(g));
-        let at = input.clock_span.filter(|_| input.caller_clock() == Clock::Block && input.meta.is_none())?;
+        let at = input.clock_span.filter(|_| input.caller_clock() == Clock::Param && input.meta.is_none())?;
         let own = a.modules.is_own(def.module) && !a.failures.failed(g);
         let reads = matches!(c, Clock::Event(_)) && readable_at(c, self.frame.tick()).is_ok();
         if !(own && reads && a.crosses_as_input(input.ty)) {

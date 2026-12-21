@@ -22,8 +22,8 @@ rt fn pair(x: F32) -> (F32, F32) {
   (x, x)
 }
 
-pub flow another_clock(p: F32 at block) -> F32 at sample {
-  let y: F32 at block = p   //~ E0020
+pub flow another_clock(p: F32 at param) -> F32 at sample {
+  let y: F32 at param = p   //~ E0020
   y
 }
 
@@ -52,7 +52,7 @@ pub flow sum_initializer(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow product_initializer(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow product_initializer(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let y: F32 at sample = x * p   //~ E0020
   y
 }
@@ -83,6 +83,6 @@ pub fn in_a_fn(x: F32) -> F32 {
 }
 
 pub fn in_a_fn_with_a_sum(x: F32) -> F32 {
-  let y: F32 at block = x + 1.0   //~ E0020
+  let y: F32 at param = x + 1.0   //~ E0020
   y
 }

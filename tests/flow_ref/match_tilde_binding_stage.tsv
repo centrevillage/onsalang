@@ -1,8 +1,8 @@
 # flow_ref 1 source=tests/spec/flow_semantics/match_tilde_binding_stage.onsa tests=19 evaluated=19 unavailable=0 skipped=0 waiting=0
-@ a binding read by a block input is the part of the target
+@ a binding read by a param input is the part of the target
 render match_tilde_binding_stage.a_binding_in_a_block_input sr=0x41000000 params k=3 in x=[0x40000000 0x40a00000]
 out=[0x40c00000 0x41700000]
-@ an arm that is not taken is fed the default of its binding at block
+@ an arm that is not taken is fed the default of its binding at param
 init 0 match_tilde_binding_stage.an_untaken_arm_is_fed_the_default sr=0x41000000
 process 0 params k=3 frames=2 in x=[0x3f800000 0x3f800000]
 out=[0x40400000 0x40c00000]
@@ -10,7 +10,7 @@ process 0 params k=0 frames=2 in x=[0x3f800000 0x3f800000]
 out=[0x00000000 0x00000000]
 process 0 params k=2 frames=2 in x=[0x3f800000 0x3f800000]
 out=[0x41000000 0x41200000]
-@ the binding of an arm after a guard of block is read by a block input in both arms
+@ the binding of an arm after a guard of param is read by a param input in both arms
 init 0 match_tilde_binding_stage.guards_at_block sr=0x41000000
 process 0 params k=5 frames=2 in x=[0x3f800000 0x3f800000]
 out=[0x40a00000 0x41200000]
@@ -33,11 +33,11 @@ panic init
 @ the same arm gives no panic at init when it is taken
 render match_tilde_binding_stage.an_untaken_arm_divides_at_init sr=0x41000000 cfg k=4 in x=[0x3f800000]
 out=[0x41d00000]
-@ an arm that is not taken divides by its default binding at block in a call of 0 frames
+@ an arm that is not taken divides by its default binding at param in a call of 0 frames
 init 0 match_tilde_binding_stage.an_untaken_arm_divides_at_block sr=0x41000000
 process 0 params k=0 frames=0 in x=[]
-panic block
-@ the same arm gives no panic at block when it is taken
+panic param
+@ the same arm gives no panic at param when it is taken
 init 0 match_tilde_binding_stage.an_untaken_arm_divides_at_block sr=0x41000000
 process 0 params k=4 frames=0 in x=[]
 out=[]
@@ -49,36 +49,36 @@ process 0 params k=0 frames=0 in x=[]
 out=[]
 render match_tilde_binding_stage.the_same_in_a_plain_match sr=0x41000000 params k=0 in x=[0x3f800000]
 out=[0x00000000]
-@ the guard of a later arm is not evaluated at block where an arm before it is taken
+@ the guard of a later arm is not evaluated at param where an arm before it is taken
 init 0 match_tilde_binding_stage.the_guard_of_a_later_arm_at_block sr=0x41000000
 process 0 params k=0 frames=0 in x=[]
 out=[]
 render match_tilde_binding_stage.the_guard_of_a_later_arm_at_block sr=0x41000000 params k=0 in x=[0x3f800000 0x3f800000]
 out=[0x3f800000 0x40000000]
-@ the guard of a later arm gives its value at block
+@ the guard of a later arm gives its value at param
 render match_tilde_binding_stage.the_guard_of_a_later_arm_at_block sr=0x41000000 params k=10 in x=[0x3f800000]
 out=[0x40000000]
 render match_tilde_binding_stage.the_guard_of_a_later_arm_at_block sr=0x41000000 params k=50 in x=[0x3f800000]
 out=[0x40400000]
-@ the guard after a guard that fails is evaluated at block, in a call of 0 frames too
+@ the guard after a guard that fails is evaluated at param, in a call of 0 frames too
 init 0 match_tilde_binding_stage.the_guard_after_a_guard_that_fails_at_block sr=0x41000000
 process 0 params k=0 frames=0 in x=[]
-panic block
-@ an outer binding is read at block under a guard of sample
+panic param
+@ an outer binding is read at param under a guard of sample
 render match_tilde_binding_stage.outer_binding_under_a_sample_guard sr=0x41000000 cfg n=4 params k=1 in x=[0x3f800000 0xc0000000 0x40400000 0xc0800000]
 out=[0x3f800000 0xc2480000 0x40000000 0xc2c80000]
 render match_tilde_binding_stage.outer_binding_under_a_sample_guard sr=0x41000000 cfg n=5 params k=0 in x=[0xbf800000 0xc0000000]
 out=[0xc1a00000 0xc2200000]
-@ an outer binding is read at block under a target of sample
+@ an outer binding is read at param under a target of sample
 render match_tilde_binding_stage.outer_binding_under_a_sample_target sr=0x41000000 cfg n=4 in x=[0x3f800000 0xc0000000 0x40400000 0xc0800000]
 out=[0x3f800000 0xc2480000 0x40000000 0xc2c80000]
-@ an outer binding is read at block in the arm that a guard of sample takes
+@ an outer binding is read at param in the arm that a guard of sample takes
 render match_tilde_binding_stage.outer_binding_in_a_guarded_arm sr=0x41000000 cfg n=4 params k=7 in x=[0x3f800000 0xc0000000 0x40400000 0xc0800000]
 out=[0x41c80000 0xbf800000 0x42960000 0xc0000000]
-@ an outer binding is read at block beside a binding of sample
+@ an outer binding is read at param beside a binding of sample
 render match_tilde_binding_stage.outer_binding_beside_a_sample_binding sr=0x41000000 cfg n=4 params k=3 in x=[0x3f800000 0xc0000000]
 out=[0x40400000 0xc2480000]
-@ an outer binding is read at block in a branch of an if~ under a condition of sample
+@ an outer binding is read at param in a branch of an if~ under a condition of sample
 render match_tilde_binding_stage.outer_binding_under_an_if_tilde sr=0x41000000 cfg n=4 in x=[0x3f800000 0xc0000000 0x40400000 0xc0800000]
 out=[0x3f800000 0xc2480000 0x40000000 0xc2c80000]
 @ the outer binding is 0 at init and the division by it panics there, under a guard of sample too

@@ -331,23 +331,23 @@ fn as_and_at_have_one_space_on_each_side() {
         expr("as of a call", "f(a)  as  F64", "f(a) as F64"),
         case(
             "at in the head of a flow",
-            &["flow f(x: F32   at   sample, p: F32\tat\tblock) -> F32   at   sample {", "  x", "}"],
-            &["flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {", "  x", "}"],
+            &["flow f(x: F32   at   sample, p: F32\tat\tparam) -> F32   at   sample {", "  x", "}"],
+            &["flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {", "  x", "}"],
         ),
         case(
             "at in an expression",
-            &["flow f(p: F32 at block) -> F32 at sample {", "  p  at  sample", "}"],
-            &["flow f(p: F32 at block) -> F32 at sample {", "  p at sample", "}"],
+            &["flow f(p: F32 at param) -> F32 at sample {", "  p  at  sample", "}"],
+            &["flow f(p: F32 at param) -> F32 at sample {", "  p at sample", "}"],
         ),
         case(
             "at and as together",
-            &["flow f(p: I32 at block) -> F32 at sample {", "  (p   as   F32)   at   sample", "}"],
-            &["flow f(p: I32 at block) -> F32 at sample {", "  (p as F32) at sample", "}"],
+            &["flow f(p: I32 at param) -> F32 at sample {", "  (p   as   F32)   at   sample", "}"],
+            &["flow f(p: I32 at param) -> F32 at sample {", "  (p as F32) at sample", "}"],
         ),
         case(
             "at of a let",
-            &["flow f(p: F32 at block) -> F32 at sample {", "  let a = design(p)   at   block", "  a at sample", "}"],
-            &["flow f(p: F32 at block) -> F32 at sample {", "  let a = design(p) at block", "  a at sample", "}"],
+            &["flow f(p: F32 at param) -> F32 at sample {", "  let a = design(p)   at   param", "  a at sample", "}"],
+            &["flow f(p: F32 at param) -> F32 at sample {", "  let a = design(p) at param", "  a at sample", "}"],
         ),
     ];
     expect_fmt("as_at", &cases);
@@ -483,8 +483,8 @@ fn a_comma_and_a_colon_get_one_space_after_and_none_before() {
         body("a method call", &["  p.m(a,b).n(b ,a)"], &["  p.m(a, b).n(b, a)"]),
         case(
             "a flow head",
-            &["flow f(x:F32 at sample,p:F32 at block) -> F32 at sample {", "  x", "}"],
-            &["flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {", "  x", "}"],
+            &["flow f(x:F32 at sample,p:F32 at param) -> F32 at sample {", "  x", "}"],
+            &["flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {", "  x", "}"],
         ),
     ];
     expect_fmt("comma_colon", &cases);
@@ -750,11 +750,11 @@ fn kinds() -> Vec<Kind> {
         },
         Kind {
             name: "the inputs of a flow",
-            one: vec!["flow g(x: F32 at sample, p: F32 at block, q: F32 at init) -> F32 at sample {", "  x", "}"],
+            one: vec!["flow g(x: F32 at sample, p: F32 at param, q: F32 at init) -> F32 at sample {", "  x", "}"],
             block: vec![
                 "flow g(",
                 "  x: F32 at sample,",
-                "  p: F32 at block,",
+                "  p: F32 at param,",
                 "  q: F32 at init,",
                 ") -> F32 at sample {",
                 "  x",
@@ -762,7 +762,7 @@ fn kinds() -> Vec<Kind> {
             ],
             cont: vec![
                 "flow g(x: F32 at sample,",
-                "       p: F32 at block,",
+                "       p: F32 at param,",
                 "       q: F32 at init) -> F32 at sample {",
                 "  x",
                 "}",
@@ -811,8 +811,8 @@ fn a_one_line_list_stays_on_one_line_and_loses_its_last_comma() {
         ),
         case(
             "the inputs of a flow",
-            &["flow g(x: F32 at sample, p: F32 at block,) -> F32 at sample {", "  x", "}"],
-            &["flow g(x: F32 at sample, p: F32 at block) -> F32 at sample {", "  x", "}"],
+            &["flow g(x: F32 at sample, p: F32 at param,) -> F32 at sample {", "  x", "}"],
+            &["flow g(x: F32 at sample, p: F32 at param) -> F32 at sample {", "  x", "}"],
         ),
         case("a use list", &["use a.{x, y,}"], &["use a.{x, y}"]),
         case(
@@ -913,8 +913,8 @@ fn the_last_element_of_a_block_gets_a_comma_and_the_closing_bracket_a_line_of_it
         ),
         case(
             "the inputs of a flow",
-            &["flow g(", "  x: F32 at sample,", "  p: F32 at block", ") -> F32 at sample {", "  x", "}"],
-            &["flow g(", "  x: F32 at sample,", "  p: F32 at block,", ") -> F32 at sample {", "  x", "}"],
+            &["flow g(", "  x: F32 at sample,", "  p: F32 at param", ") -> F32 at sample {", "  x", "}"],
+            &["flow g(", "  x: F32 at sample,", "  p: F32 at param,", ") -> F32 at sample {", "  x", "}"],
         ),
         case(
             "a list of one element",
@@ -1027,10 +1027,10 @@ fn a_continuation_is_aligned_under_its_first_element_and_loses_its_last_comma() 
         ),
         case(
             "the inputs of a flow",
-            &["flow g(x: F32 at sample,", "p: F32 at block,", "      q: F32 at init) -> F32 at sample {", "  x", "}"],
+            &["flow g(x: F32 at sample,", "p: F32 at param,", "      q: F32 at init) -> F32 at sample {", "  x", "}"],
             &[
                 "flow g(x: F32 at sample,",
-                "       p: F32 at block,",
+                "       p: F32 at param,",
                 "       q: F32 at init) -> F32 at sample {",
                 "  x",
                 "}",
@@ -1419,18 +1419,18 @@ fn the_three_forms_of_the_inputs_of_a_flow_are_kept() {
     let cases = vec![
         case(
             "one line",
-            &["flow g(x: F32 at sample, p: F32 at block) -> F32 at sample {", "  x", "}"],
-            &["flow g(x: F32 at sample, p: F32 at block) -> F32 at sample {", "  x", "}"],
+            &["flow g(x: F32 at sample, p: F32 at param) -> F32 at sample {", "  x", "}"],
+            &["flow g(x: F32 at sample, p: F32 at param) -> F32 at sample {", "  x", "}"],
         ),
         case(
             "the block form, the last comma missing",
-            &["flow g(", "  x: F32 at sample,", "  p: F32 at block", ") -> F32 at sample {", "  x", "}"],
-            &["flow g(", "  x: F32 at sample,", "  p: F32 at block,", ") -> F32 at sample {", "  x", "}"],
+            &["flow g(", "  x: F32 at sample,", "  p: F32 at param", ") -> F32 at sample {", "  x", "}"],
+            &["flow g(", "  x: F32 at sample,", "  p: F32 at param,", ") -> F32 at sample {", "  x", "}"],
         ),
         case(
             "the continuation",
-            &["pub flow g(x: F32 at sample,", "  p: F32 at block) -> F32 at sample {", "  x", "}"],
-            &["pub flow g(x: F32 at sample,", "           p: F32 at block) -> F32 at sample {", "  x", "}"],
+            &["pub flow g(x: F32 at sample,", "  p: F32 at param) -> F32 at sample {", "  x", "}"],
+            &["pub flow g(x: F32 at sample,", "           p: F32 at param) -> F32 at sample {", "  x", "}"],
         ),
     ];
     expect_fmt("flow_inputs", &cases);
@@ -1781,7 +1781,7 @@ fn the_attribute_of_an_input_of_a_flow_on_a_line_of_its_own_stays() {
                 "flow g(",
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1790,7 +1790,7 @@ fn the_attribute_of_an_input_of_a_flow_on_a_line_of_its_own_stays() {
                 "flow g(",
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1801,9 +1801,9 @@ fn the_attribute_of_an_input_of_a_flow_on_a_line_of_its_own_stays() {
             &[
                 "flow g(",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  a: F32 at block,",
+                "  a: F32 at param,",
                 "  @param(min: -60.0, max: 12.0, default: 0.0, unit: \"dB\")",
-                "  b: F32 at block",
+                "  b: F32 at param",
                 ") -> F32 at sample {",
                 "  a",
                 "}",
@@ -1811,9 +1811,9 @@ fn the_attribute_of_an_input_of_a_flow_on_a_line_of_its_own_stays() {
             &[
                 "flow g(",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  a: F32 at block,",
+                "  a: F32 at param,",
                 "  @param(min: -60.0, max: 12.0, default: 0.0, unit: \"dB\")",
-                "  b: F32 at block,",
+                "  b: F32 at param,",
                 ") -> F32 at sample {",
                 "  a",
                 "}",
@@ -1824,7 +1824,7 @@ fn the_attribute_of_an_input_of_a_flow_on_a_line_of_its_own_stays() {
             &[
                 "flow g(",
                 "  @param(min:0.0,max:1.0,default:0.5)",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  level",
                 "}",
@@ -1832,7 +1832,7 @@ fn the_attribute_of_an_input_of_a_flow_on_a_line_of_its_own_stays() {
             &[
                 "flow g(",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  level",
                 "}",
@@ -1850,7 +1850,7 @@ fn the_attribute_of_an_input_of_a_flow_written_on_the_line_of_the_input_goes_to_
             &[
                 "flow g(",
                 "  x: F32 at sample,",
-                "  @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at block,",
+                "  @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1859,7 +1859,7 @@ fn the_attribute_of_an_input_of_a_flow_written_on_the_line_of_the_input_goes_to_
                 "flow g(",
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1869,8 +1869,8 @@ fn the_attribute_of_an_input_of_a_flow_written_on_the_line_of_the_input_goes_to_
             "two attributes on the lines of the inputs, the last comma missing",
             &[
                 "flow g(",
-                "  @param(min: 0.0, max: 1.0, default: 0.5) a: F32 at block,",
-                "  @param(min: -60.0, max: 12.0, default: 0.0, unit: \"dB\") b: F32 at block",
+                "  @param(min: 0.0, max: 1.0, default: 0.5) a: F32 at param,",
+                "  @param(min: -60.0, max: 12.0, default: 0.0, unit: \"dB\") b: F32 at param",
                 ") -> F32 at sample {",
                 "  a",
                 "}",
@@ -1878,9 +1878,9 @@ fn the_attribute_of_an_input_of_a_flow_written_on_the_line_of_the_input_goes_to_
             &[
                 "flow g(",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  a: F32 at block,",
+                "  a: F32 at param,",
                 "  @param(min: -60.0, max: 12.0, default: 0.0, unit: \"dB\")",
-                "  b: F32 at block,",
+                "  b: F32 at param,",
                 ") -> F32 at sample {",
                 "  a",
                 "}",
@@ -1891,7 +1891,7 @@ fn the_attribute_of_an_input_of_a_flow_written_on_the_line_of_the_input_goes_to_
             &[
                 "flow g(",
                 "  /// The level.",
-                "  @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at block,",
+                "  @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at param,",
                 "  x: F32 at sample,",
                 ") -> F32 at sample {",
                 "  x",
@@ -1901,7 +1901,7 @@ fn the_attribute_of_an_input_of_a_flow_written_on_the_line_of_the_input_goes_to_
                 "flow g(",
                 "  /// The level.",
                 "  @param(min: 0.0, max: 1.0, default: 0.5)",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 "  x: F32 at sample,",
                 ") -> F32 at sample {",
                 "  x",
@@ -1928,7 +1928,7 @@ fn the_attribute_of_a_let_is_on_the_line_of_the_let() {
         case(
             "an attribute on a line of its own, in a branch",
             &[
-                "flow g(c: Bool at block, x: F32 at sample) -> F32 at sample {",
+                "flow g(c: Bool at param, x: F32 at sample) -> F32 at sample {",
                 "  if c {",
                 "    @mem(bulk)",
                 "    let d = delay~(x, 4800)",
@@ -1939,7 +1939,7 @@ fn the_attribute_of_a_let_is_on_the_line_of_the_let() {
                 "}",
             ],
             &[
-                "flow g(c: Bool at block, x: F32 at sample) -> F32 at sample {",
+                "flow g(c: Bool at param, x: F32 at sample) -> F32 at sample {",
                 "  if c {",
                 "    @mem(bulk) let d = delay~(x, 4800)",
                 "    d",

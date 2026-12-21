@@ -11,12 +11,12 @@
 //   (γ) the ring is put back before the tick: 0 0 101 102 0 0 1 2 3 4 5 6   (this file)
 // Worked out by hand: at a position the reset (the condition read at its tick) is first, then the `when~`'s condition is read from the ring, the stages and the runs follow.
 
-flow accb(f: F32 at block) -> F32 at sample {
+flow accb(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot8(f: F32 at block) -> F32 at sample {
+flow slot8(f: F32 at param) -> F32 at sample {
   let s = accb~(f).down~(8)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n

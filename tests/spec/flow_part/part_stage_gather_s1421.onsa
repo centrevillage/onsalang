@@ -5,7 +5,7 @@
 
 // W10-11 U3t/t, S-1286 and S-1421 ((2): whether the condition of a modifier inside a boundary that is an input of the part is gathered by the boundary is decided by the clock the input is declared at,
 // and the value it takes in is the one the input is read as). `.when~(c).up~(2).down~(2)` gathers a condition of `sample` at the boundary: the 2 values of the frames before the tick, the first tick the default (false), so a part that is given `true` all
-// the time gives 0, 0, then runs (1, 2, then 3, 4). A value of `block` with an `at sample` written in the body is read when the run is made (§11.3, §11.10: "パラメータの種類の値は走りの時点で読む"), not gathered: 1, 2, 3, 4, 5, 6. This is the one case
+// the time gives 0, 0, then runs (1, 2, then 3, 4). A value of `param` with an `at sample` written in the body is read when the run is made (§11.3, §11.10: "刻まない値は走りの時点で読む"), not gathered: 1, 2, 3, 4, 5, 6. This is the one case
 // where the part called and the flow with the `at` written in it (`e8d`) are not twins (§11.3, S-1421).
 
 flow cnt() -> F32 at sample {
@@ -17,19 +17,19 @@ flow p8(c: Bool at sample) -> F32 at sample {
   cnt~().when~(c).up~(2).down~(2)
 }
 
-pub flow e8a(p: Bool at block) -> F32 at sample {
+pub flow e8a(p: Bool at param) -> F32 at sample {
   p8~(p)
 }
 
-pub flow e8s(p: Bool at block, z: Bool at sample) -> F32 at sample {
+pub flow e8s(p: Bool at param, z: Bool at sample) -> F32 at sample {
   p8~(p || z)
 }
 
-pub flow e8d(p: Bool at block) -> F32 at sample {
+pub flow e8d(p: Bool at param) -> F32 at sample {
   cnt~().when~(p at sample).up~(2).down~(2)
 }
 
-test "a condition inside a boundary that is the input of a part given a value of block is gathered by the declared clock; the same condition written with at is read at the run" {
+test "a condition inside a boundary that is the input of a part given a value of param is gathered by the declared clock; the same condition written with at is read at the run" {
   let z: [Bool; 6] = [false; 6]
   var a: [F32; 6] = [-1.0; 6]
   var s: [F32; 6] = [-1.0; 6]

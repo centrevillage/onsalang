@@ -12,7 +12,7 @@ const K: I32 = 2
 const KF: F32 = 0.5
 
 // A reference before the definition, in a `let` of the constant clock.
-pub flow forward_in_let(p: I32 at block) -> I32 at sample {
+pub flow forward_in_let(p: I32 at param) -> I32 at sample {
   let b = l0 + 1 //~ E0801
   let l0 = K
   p + b
@@ -33,19 +33,19 @@ pub flow forward_in_init(x: I32 at sample) -> I32 at sample {
 }
 
 // A reference in the definition itself.
-pub flow itself(p: I32 at block) -> I32 at sample {
+pub flow itself(p: I32 at param) -> I32 at sample {
   let l0 = l0 + K //~ E0801
   p + l0
 }
 
 // An annotation of another type.
-pub flow annotation(p: F32 at block) -> F32 at sample {
+pub flow annotation(p: F32 at param) -> F32 at sample {
   let l0: F32 = K //~ E0401
   p * l0
 }
 
 // An alias of an F32 constant under an I32 annotation.
-pub flow annotation_float(p: I32 at block) -> I32 at sample {
+pub flow annotation_float(p: I32 at param) -> I32 at sample {
   let l0: I32 = KF //~ E0401
   p + l0
 }

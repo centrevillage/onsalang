@@ -50,7 +50,7 @@ fn std_part(a: &Analysis, n: (usize, usize, usize, u32)) -> Vec<(&'static str, S
 /// Packages that continue the base and read std in each stage.
 const INPUTS: &[&str] = &[
     "pub fn f() -> I32 {\n  1\n}\n",
-    "pub flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {\n  let y = prev~(x)\n  (x + y) * g\n}\n",
+    "pub flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample {\n  let y = prev~(x)\n  (x + y) * g\n}\n",
     "use std.test.{Gen}\n\npub struct S {\n  g: Gen[S],\n}\n\npub struct T {\n  t: Option[T],\n}\n",
     "pub const small: I32 = 1\n\npub fn f() -> I32 {\n  small + I32.MAX\n}\n",
     "use std.core.Result.{map_err}\n\npub fn f() -> I32 {\n  1\n}\n",
@@ -255,7 +255,7 @@ const WRONG: &[&str] = &[
     "pub struct S {\n  s: S,\n}\n",
     "pub fn f(x: Option[I32]) -> I32 {\n  match x {\n    Some(v) => v,\n  }\n}\n",
     "pub fn f(x: Buf[F32]) -> Buf[F32] {\n  let y = x\n  let z = x\n  z\n}\n",
-    "pub flow gain(x: F32 at sample, g: F32 at block) -> F32 at block {\n  x * g\n}\n",
+    "pub flow gain(x: F32 at sample, g: F32 at param) -> F32 at param {\n  x * g\n}\n",
 ];
 
 /// Inputs whose analysis continues what a base holds of std besides its
@@ -676,7 +676,7 @@ fn std_flow_plans_survive_continuation_and_read_back() {
     let before = base.analysis.as_ref().unwrap_or_else(|| panic!("{:?}", analyze(&std).diagnostics));
     let n = before.defs.len();
     let groups = before.flows.instance_count();
-    // mid and leaf at block and init, and h with the constant argument.
+    // mid and leaf at param and init, and h with the constant argument.
     let existing = self::base().1.lock().unwrap().analysis.as_ref().unwrap().flows.instance_count();
     assert_eq!(groups, existing + 5);
     let names: Vec<_> = before.defs.read_all().map(|d| d.name.clone()).collect();
@@ -782,9 +782,9 @@ fn declared_ticks_through_std_wrappers() {
     let one = "flow w(x: F32 at sample) -> F32 at sample { g~(x) }";
     let two = format!("{one}\nflow v(x: F32 at sample) -> F32 at sample {{ w~(x) }}");
     let init = "flow w(x: F32 at sample) -> F32 at sample { g~(sample_rate()) + x }";
-    let block = "flow w(p: F32 at block) -> F32 at sample { g~(p) }";
-    let down = "flow w(p: F32 at block) -> F32 at sample { g~(p).down~(2) at sample }";
-    let over = "flow w(p: F32 at block) -> F32 at sample { g~(p).down~(4096) at sample }";
+    let param = "flow w(p: F32 at param) -> F32 at sample { g~(p) }";
+    let down = "flow w(p: F32 at param) -> F32 at sample { g~(p).down~(2) at sample }";
+    let over = "flow w(p: F32 at param) -> F32 at sample { g~(p).down~(4096) at sample }";
     let guarded = "flow w(x: F32 at sample) -> F32 at sample { g~(x).when~(x > 0.0) }";
     let past = Some("down~(4096)");
     for (name, wrapper, call, n, error) in [
@@ -792,7 +792,7 @@ fn declared_ticks_through_std_wrappers() {
         ("g", &two, "v", 4096, past),
         ("wg", "", "wg", 4096, past),
         ("g", init, "w", 4096, past),
-        ("g", block, "w", 4096, past),
+        ("g", param, "w", 4096, past),
         ("g", down, "w", 2048, Some("down~(2048)")),
         // The inner clock already exceeds U32. Only its own boundary reports it.
         ("g", over, "w", 2, past),
@@ -805,7 +805,7 @@ fn declared_ticks_through_std_wrappers() {
 
 {wrapper}
 
-pub flow f(k: F32 at block) -> F32 at sample {{
+pub flow f(k: F32 at param) -> F32 at sample {{
   let y = {call}~(k).down~({n})
   y at sample
 }}
@@ -825,7 +825,7 @@ fn e0808_via_wrapper() {
     use crate::tests::{pkg, pkg_at};
     let a = flow_tests::FLOWS;
     let b = "use a.m.{g}\n\npub flow w(x: F32 at sample) -> F32 at sample { g~(x) }\n";
-    let t = "use b.m.{w}\n\npub flow f(k: F32 at block) -> F32 at sample {
+    let t = "use b.m.{w}\n\npub flow f(k: F32 at param) -> F32 at sample {
   let y = w~(k).down~(4096)
   y at sample
 }\n";

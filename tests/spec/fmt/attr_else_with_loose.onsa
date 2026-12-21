@@ -28,8 +28,8 @@ impl Frame {
 
 pub flow with_params(
   x: F32 at sample,
-  @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at block,
-  q: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at param,
+  q: F32 at param,
 ) -> F32 at sample {
   x * level
 }

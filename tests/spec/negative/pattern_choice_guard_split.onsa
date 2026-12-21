@@ -270,14 +270,14 @@ test "a split choice in a test" {
   assert r == 9
 }
 
-pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
+pub flow in_a_flow(x: F32 at sample, k: U32 at param) -> F32 at sample {
   match (k, k % 2) {
     (n, _) | (_, n) if n > 5 => x * F32.from(n),   //~ E0504 @24
     _ => x,
   }
 }
 
-pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
+pub flow in_par(x: F32 at sample, k: U32 at param) -> [F32; 2] at sample {
   par i in 0 ..< 2 {
     match (i, k) {
       (j, _) | (_, j) if j > 5 => x * F32.from(j),   //~ E0504 @26
@@ -286,7 +286,7 @@ pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
   }
 }
 
-pub flow in_a_let_of_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
+pub flow in_a_let_of_a_flow(x: F32 at sample, k: U32 at param) -> F32 at sample {
   let w = match (k, k + 1) {
     (n, _) | (_, n) if n > 5 => F32.from(n),  //~ E0504 @24
     _ => 0.0,

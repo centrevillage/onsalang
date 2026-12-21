@@ -73,7 +73,7 @@
 // 再結合を禁止する"; §15.5: `strict` is the default profile, and `@fp(relaxed)` relaxes one flow). The rows
 // are chosen as in c_fp_contract.onsa: with a = 1 + 2^-13 the product a * a is 1 + 2^-12 + 2^-26, which
 // F32 rounds to p = 1 + 2^-12, so (a * a) + (-p) is 0.0 when the product is rounded first and 2^-26 when a
-// fused multiply-add computes it. `mac_x` computes `(a * x) + b` for each sample with the block inputs
+// fused multiply-add computes it. `mac_x` computes `(a * x) + b` for each sample with the param inputs
 // a and b; `ema` is the one-pole `y = (k * y_prev) + x`, whose multiply-add sits in the feedback loop that a
 // compiler cannot vectorize. `rel_mac` is the same as mac_x with `@fp(relaxed)`, called with values for which
 // the fused and the separately rounded results are the same number (2.0 * x + 1.0 of small integers):
@@ -84,9 +84,9 @@
 pub flow mac_x(
   x: F32 at sample,
   @param(min: -4.0, max: 4.0, default: 1.0)
-  a: F32 at block,
+  a: F32 at param,
   @param(min: -4.0, max: 4.0, default: 0.0)
-  b: F32 at block,
+  b: F32 at param,
 ) -> F32 at sample {
   (a * x) + b
 }
@@ -95,7 +95,7 @@ pub flow mac_x(
 pub flow ema(
   x: F32 at sample,
   @param(min: -4.0, max: 4.0, default: 0.5)
-  k: F32 at block,
+  k: F32 at param,
 ) -> F32 at sample {
   let y = (k * prev~(^y)) + x
   y
@@ -106,9 +106,9 @@ pub flow ema(
 pub flow rel_mac(
   x: F32 at sample,
   @param(min: -4.0, max: 4.0, default: 1.0)
-  a: F32 at block,
+  a: F32 at param,
   @param(min: -4.0, max: 4.0, default: 0.0)
-  b: F32 at block,
+  b: F32 at param,
 ) -> F32 at sample {
   (a * x) + b
 }
@@ -117,9 +117,9 @@ pub flow rel_mac(
 pub flow mac_x_after(
   x: F32 at sample,
   @param(min: -4.0, max: 4.0, default: 1.0)
-  a: F32 at block,
+  a: F32 at param,
   @param(min: -4.0, max: 4.0, default: 0.0)
-  b: F32 at block,
+  b: F32 at param,
 ) -> F32 at sample {
   (a * x) + b
 }

@@ -287,7 +287,7 @@ fn live_render_request_and_reply() {
     use crate::{Loaded, PackageInput, Purpose, analyze_loaded, lower_evaluated};
     use onsa_interp::Interp;
     use std::cell::Cell;
-    let src = r#"flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
+    let src = r#"flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
 test "gain" {
   let pair = (gain.Params { g: 2.0 }, [1.0, 0.0])
   let _ = gain.render(pair.0, pair.1, 8.0)
@@ -414,7 +414,7 @@ pub enum Shape { Circle(F32), Rect(F32, F32), Off }
 pub struct Tap { delay: U32, gain: F32 }
 pub struct Stereo { l: F32, r: F32 }
 flow probe(x: F32 at sample, taps: [Tap; 2] at init, shape: Shape at init,
-           mix: F32 at block, on: Bool at block, tag: Char at block) -> F32 at sample {
+           mix: F32 at param, on: Bool at param, tag: Char at param) -> F32 at sample {
   let k = match shape {
     Shape.Circle(r) => r,
     Shape.Rect(w, h) => w * h,
@@ -431,7 +431,7 @@ flow merge(a: U32 at event, b: U32 at event) -> U32 at sample { (a at sample) + 
 flow send(x: U32 at sample) -> Shape at event {
   if x == 0 { None } else { Some(Shape.Circle(F32.from(x))) }
 }
-flow big(x: F32 at sample, taps: [Tap; 2] at block) -> F32 at sample {
+flow big(x: F32 at sample, taps: [Tap; 2] at param) -> F32 at sample {
   delay~(x, 131072) + taps[0].gain
 }
 test "calls" {

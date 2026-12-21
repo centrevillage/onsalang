@@ -21,7 +21,7 @@ enum Mode {
 
 type Count = U32
 
-flow gain(g: F32 at block, x: F32 at sample) -> F32 at sample {
+flow gain(g: F32 at param, x: F32 at sample) -> F32 at sample {
   x * g
 }
 

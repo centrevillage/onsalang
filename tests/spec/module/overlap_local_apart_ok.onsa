@@ -91,11 +91,11 @@ pub fn same_argument_name_b(k: U32, m: U32) -> U32 {
   k * m
 }
 
-pub flow same_input_name_a(a: F32 at sample, b: F32 at block) -> F32 at sample {
+pub flow same_input_name_a(a: F32 at sample, b: F32 at param) -> F32 at sample {
   a * b
 }
 
-pub flow same_input_name_b(a: F32 at sample, b: F32 at block) -> F32 at sample {
+pub flow same_input_name_b(a: F32 at sample, b: F32 at param) -> F32 at sample {
   a + b
 }
 

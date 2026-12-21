@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use super::twin::{HEADER, RANGES, Rng, WRAPS, chain_in, in_par, program, rename};
 use Clk::*;
 
-pub const EXTRA: &str = "pub flow gsum(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub const EXTRA: &str = "pub flow gsum(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let y = x * g + prev~(^y)
   y
 }
@@ -89,7 +89,7 @@ const T_WIDE: &[&[A]] = &[
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Clk {
     Init,
-    Block,
+    Param,
     Sample,
 }
 
@@ -108,28 +108,28 @@ const SOME_U: &str = "let ou: Option[U32] = if x > 0.25 { Some(ku) } else { None
 const MODE: &str = "let md: Mode = if x > 0.5 { Mode.Gain(x) } else if x > 0.0 { Mode.Mix(x, 1.0) } else { Mode.Off }";
 #[rustfmt::skip]
 const SCRS: &[S] = &[
-    ("int", "k", &[], Block, "U32", T_U32), ("int", "n", &[], Init, "U32", T_U32), ("int", "ku", &[KU], Sample, "U32", T_U32),
-    ("i32", "ki", &[], Block, "I32", T_I32), ("arr", "[k, n]", &[], Block, "[U32; 2]", T_ARR), ("arr", "[ku, k]", &[KU], Sample, "[U32; 2]", T_ARR),
+    ("int", "k", &[], Param, "U32", T_U32), ("int", "n", &[], Init, "U32", T_U32), ("int", "ku", &[KU], Sample, "U32", T_U32),
+    ("i32", "ki", &[], Param, "I32", T_I32), ("arr", "[k, n]", &[], Param, "[U32; 2]", T_ARR), ("arr", "[ku, k]", &[KU], Sample, "[U32; 2]", T_ARR),
     ("gt", "(Gt { open: x > 0.0, level: x, tag: k })", &[], Sample, "Gt", T_GT),
-    ("gt", "(Gt { open: k > 1, level: F32.from(n), tag: k })", &[], Block, "Gt", T_GT),
-    ("bool", "(x > 0.25)", &[], Sample, "Bool", T_BOOL), ("bool", "(k > 1)", &[], Block, "Bool", T_BOOL), ("bool", "(n > 0)", &[], Init, "Bool", T_BOOL),
+    ("gt", "(Gt { open: k > 1, level: F32.from(n), tag: k })", &[], Param, "Gt", T_GT),
+    ("bool", "(x > 0.25)", &[], Sample, "Bool", T_BOOL), ("bool", "(k > 1)", &[], Param, "Bool", T_BOOL), ("bool", "(n > 0)", &[], Init, "Bool", T_BOOL),
     ("wide", "(k, ki as I64, x as F64, x > 0.25)", &[], Sample, "(U32, I64, F64, Bool)", T_WIDE),
-    ("wide", "(k, ki as I64, (n as F64), k > 1)", &[], Block, "(U32, I64, F64, Bool)", T_WIDE),
+    ("wide", "(k, ki as I64, (n as F64), k > 1)", &[], Param, "(U32, I64, F64, Bool)", T_WIDE),
     ("state", "((if acc~(x) > 1.5 { 1 } else { 0 }) + k)", &[], Sample, "U32", T_U32),
     ("state", "((if prev~(x) > 0.0 { 1 } else { 0 }) + n)", &[], Sample, "U32", T_U32),
     ("opt state", "(if acc~(x) > 1.0 { Some(k) } else { None })", &[], Sample, "Option[U32]", T_OPT),
-    ("opt", "ok", &[SOME_K], Block, "Option[U32]", T_OPT), ("opt", "on", &[SOME_N], Init, "Option[U32]", T_OPT),
+    ("opt", "ok", &[SOME_K], Param, "Option[U32]", T_OPT), ("opt", "on", &[SOME_N], Init, "Option[U32]", T_OPT),
     ("opt", "ou", &[KU, SOME_U], Sample, "Option[U32]", T_OPT), ("mode", "md", &[MODE], Sample, "Mode", T_MODE),
-    ("tup", "(k, n)", &[], Block, "(U32, U32)", T_TUP), ("tup", "(k, ku)", &[KU], Sample, "(U32, U32)", T_TUP),
-    ("hd", "(Hd { a: k, b: x })", &[], Sample, "Hd", T_HD), ("hd", "(Hd { a: k, b: F32.from(n) })", &[], Block, "Hd", T_HD),
-    ("pt", "(Pt { a: k, b: F32.from(n) })", &[], Block, "Pt", T_PT), ("pt", "(Pt { a: k, b: x })", &[], Sample, "Pt", T_PT),
-    ("idx int", "(k + IDX)", &[], Block, "U32", T_U32), ("idx int", "(n + IDX)", &[], Init, "U32", T_U32),
+    ("tup", "(k, n)", &[], Param, "(U32, U32)", T_TUP), ("tup", "(k, ku)", &[KU], Sample, "(U32, U32)", T_TUP),
+    ("hd", "(Hd { a: k, b: x })", &[], Sample, "Hd", T_HD), ("hd", "(Hd { a: k, b: F32.from(n) })", &[], Param, "Hd", T_HD),
+    ("pt", "(Pt { a: k, b: F32.from(n) })", &[], Param, "Pt", T_PT), ("pt", "(Pt { a: k, b: x })", &[], Sample, "Pt", T_PT),
+    ("idx int", "(k + IDX)", &[], Param, "U32", T_U32), ("idx int", "(n + IDX)", &[], Init, "U32", T_U32),
     ("idx int", "(if x > 0.25 { IDX + 1 } else { IDX })", &[], Sample, "U32", T_U32),
     ("idx bool", "(x > F32.from(IDX) * 0.5)", &[], Sample, "Bool", T_BOOL),
     ("idx opt", "(if x > F32.from(IDX) * 0.25 { Some(k + IDX) } else { None })", &[], Sample, "Option[U32]", T_OPT),
 ];
 
-/// The bodies that read a binding in a stage before the sample (a state of an input of `init` or `block`), and those with a state.
+/// The bodies that read a binding in a stage before the sample (a state of an input of `init` or `param`), and those with a state.
 const STAGED: [&str; 4] = ["prev_init", "delay_init", "gsum", "shift"];
 const STATE_B: [&str; 8] = ["acc_b", "prev_b", "delay_b", "par_b", "prev_init", "delay_init", "gsum", "shift"];
 
@@ -266,10 +266,10 @@ impl Gen {
         if !need && !self.force && self.rng.chance(45) {
             return None;
         }
-        let j = s.max(Block);
-        let plain = [("k > 1", Block), ("n > 0", Init), ("x > 0.0", Sample), ("k == 2 || x > 0.5", Sample)];
+        let j = s.max(Param);
+        let plain = [("k > 1", Param), ("n > 0", Init), ("x > 0.0", Sample), ("k == 2 || x > 0.5", Sample)];
         let mut o: Vec<(String, Clk, bool)> = plain.iter().map(|&(t, c)| (t.to_string(), c, false)).collect();
-        let of_idx = [("x > F32.from(IDX) * 0.5", Sample), ("k > IDX", Block)];
+        let of_idx = [("x > F32.from(IDX) * 0.5", Sample), ("k > IDX", Param)];
         o.extend(of_idx.iter().filter(|_| self.idx).map(|&(t, c)| (t.to_string(), c, false)));
         for (b, t) in binds {
             let (i, f) = (*t == "I32", flt(b, t));
@@ -292,7 +292,7 @@ impl Gen {
             };
             o.extend(own.into_iter().map(|(t, c)| (t, c, true)));
         }
-        // A guard no faster than the scrutinee more often: the bindings stay at `init` or `block` (what `prev~(x, b)` and
+        // A guard no faster than the scrutinee more often: the bindings stay at `init` or `param` (what `prev~(x, b)` and
         // `shift~(x, b)` need, and `gsum~(x, b)`), also in an arm that follows a guard that may be false.
         o.retain(|g| g.1 <= s || self.rng.chance(if s == Init { 15 } else { 40 }));
         let (g, c, bound) = o[self.rng.below(o.len())].clone();

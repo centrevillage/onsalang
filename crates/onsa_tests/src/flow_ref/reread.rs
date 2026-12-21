@@ -1,4 +1,4 @@
-//! The input of a part read at the stage its caller gives it (S-1286, §11.3): a call whose argument is made at `init` or `block`, slower than
+//! The input of a part read at the stage its caller gives it (S-1286, §11.3): a call whose argument is made at `init` or `param`, slower than
 //! the clock the input is declared at, runs the body of the flow with that input made at that stage and read at its declared clock, as the flow
 //! with the input declared at the stage and a `let p = q at <the declared clock>` at its head does. A flow is planned for each such set of
 //! stages ([`Stages`], one entry for each input: `None` for the declared one; empty for none), which `Plans` keys, `Inst` keeps and
@@ -33,7 +33,7 @@ pub(super) fn stages_of(
         // `sample * N` is read as `sample` by the body (`input_clock`); the ratio of the call is what says it is one.
         let kept =
             matches!(declared, Clock::Event(_)) || input_ratio(input).is_some_and(|k| k > 0 || gathered(k, bounds));
-        out.push((matches!(given, Clock::Init | Clock::Block) && given < declared && !kept).then_some(given));
+        out.push((matches!(given, Clock::Init | Clock::Param) && given < declared && !kept).then_some(given));
     }
     Ok(if out.iter().all(Option::is_none) { Stages::default() } else { out.into() })
 }

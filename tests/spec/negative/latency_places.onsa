@@ -19,7 +19,7 @@ pub struct OnAStruct {
 pub flow on_an_input(
   x: F32 at sample,
   @latency(samples: 1)                               //~ E0005
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

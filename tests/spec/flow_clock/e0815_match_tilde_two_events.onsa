@@ -6,7 +6,7 @@
 // "`if`・`match`・`if~`・`match~` の被演算子は、条件・対象・ガードと枝・腕である"; §11.5: "腕の本体で読む束縛のクロックは、対象のクロックと、最初の腕からその腕までのガードのクロックのうち最も速いもの"):
 // the events of two inputs are not comparable, so a `match~` that has the event of one input and the event of another among its subject, its guards and its arms (or among the operands of one of those) has no greatest clock: E0815 at that expression.
 // The binding of an arm is as fast as the subject and the guards up to its arm, so the binding of an arm that is read where the other event is read (`v + b`) is the same error. A `sample` operand (a subject `x`, or an `at sample` on a side) is faster than both
-// events and is the greatest clock, so the form is fine; a parameter kind (`init`, `block`) mixes freely with an event and does not give the greatest clock, so a subject of `init` with the arms that read the two events is the error.
+// events and is the greatest clock, so the form is fine; a tickless clock (`init`, `param`) mixes freely with an event and does not give the greatest clock, so a subject of `init` with the arms that read the two events is the error.
 // The flows of the first part are one error each, on the line of the `match~` (§18.1: one error per flow); `a` and `b` are the events of two inputs, `x` is a `sample` value and `j` is of `init`.
 
 // ---- the error: the two events in a `match~`, in each place they can be written.
@@ -46,7 +46,7 @@ pub flow subject_of_init_arms_of_two_events(a: F32 at event, b: F32 at event, j:
   m at sample
 }
 
-pub flow subject_of_block_arms_of_two_events(a: F32 at event, b: F32 at event, d: F32 at block) -> F32 at sample {
+pub flow subject_of_block_arms_of_two_events(a: F32 at event, b: F32 at event, d: F32 at param) -> F32 at sample {
   let m = match~ d { v if v > 3.0 => prev~(a), _ => prev~(b) }   //~ E0815
   m at sample
 }

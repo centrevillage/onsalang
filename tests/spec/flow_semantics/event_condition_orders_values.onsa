@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§11.11"]
 
 // The two orders of `reset_if~` and `when~` where the condition is an event (X-29), worked out by hand from the text of §11.10: "イベントの条件は、外の `when~` が止めている間もその刻みで初期化する（イベントの刻みの処理は止めない）", and
-// "`x.when~(c).reset_if~(r)` は止まっている刻みにも初期化し（保持した出力も `T.default()` に戻る）、`x.reset_if~(r).when~(c)` は動く刻みにだけ初期化する（パラメータの種類と周期のクロックの条件）".
+// "`x.when~(c).reset_if~(r)` は止まっている刻みにも初期化し（保持した出力も `T.default()` に戻る）、`x.reset_if~(r).when~(c)` は動く刻みにだけ初期化する（刻まない値と周期のクロックの条件）".
 // `cnt` counts the runs, 1 2 3 .... `c` is 1 1 0 0 1 1 (the part runs at the frames 0 1 4 5) and the event `e` is at the frame 3, a stopped frame (`q` = 0 0 0 1 0 0, `e == e` is the event's own value, a condition of the event).
 //   `inner`  = cnt~().reset_if~(e == e).when~(c): the event resets the part at the frame 3 though it is stopped, and the held output stays: 1 2 2 2, and the part runs from the start at the frame 4: 1 2. Output 1 2 2 2 1 2.
 //   `outer`  = cnt~().when~(c).reset_if~(e == e): the reset is outside the `when~`, so it takes the held output back too (`T.default()` = 0 at the frame 3): 1 2 2 0 1 2.

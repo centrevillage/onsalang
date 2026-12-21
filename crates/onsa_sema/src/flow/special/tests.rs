@@ -133,7 +133,7 @@ fn calls(f: &FlowInfo) -> Vec<FlowId> {
 fn nested_requests_follow_declarations_then_calls() {
     let src = "flow leaf(x: F32 at sample) -> F32 at sample { x }
 flow mid(x: F32 at sample) -> F32 at sample { leaf~(x) }
-pub flow z(p: F32 at block) -> F32 at sample { mid~(p) + mid~(1.0) }
+pub flow z(p: F32 at param) -> F32 at sample { mid~(p) + mid~(1.0) }
 pub flow a() -> F32 at sample { mid~(2.0) }";
     for _ in 0..4 {
         let a = good(src);
@@ -144,7 +144,7 @@ pub flow a() -> F32 at sample { mid~(2.0) }";
         assert_eq!(calls(plan(decl(&a, "a"))), [mid[1]]);
         assert_eq!(crate::tests::own_plans(&a).count(), 4);
         assert_eq!(groups(&a), 4);
-        for (k, stage) in [Clock::Block, Clock::Init].into_iter().enumerate() {
+        for (k, stage) in [Clock::Param, Clock::Init].into_iter().enumerate() {
             let leaf = calls(plan(mid[k]))[0];
             assert_eq!(leaf.at - a.start.specials, k as u32 + 3);
             let p = plan(leaf);
@@ -163,26 +163,26 @@ pub flow a() -> F32 at sample { mid~(2.0) }";
 #[test]
 fn names_and_one_group_for_all_replicas() {
     let a = good(
-        "flow resonator(x: F32 at sample, f: F32 at sample, bw: F32 at block) -> F32 at sample { x * f * bw }
-pub flow top(x: F32 at sample, p: F32 at block) -> [F32; 2] at sample {
+        "flow resonator(x: F32 at sample, f: F32 at sample, bw: F32 at param) -> F32 at sample { x * f * bw }
+pub flow top(x: F32 at sample, p: F32 at param) -> [F32; 2] at sample {
   par~ i in 0..<2 { resonator~(x, p, F32.from(i)) }
 }",
     );
     let id = calls(a.plan(decl(&a, "top")).unwrap())[0];
     assert_eq!(groups(&a), 1);
     assert_eq!(a.plan_name(id, "main.resonator"), "main.resonator.__at_xbi");
-    assert_eq!(a.state_name(id, "resonator"), "resonator.State[f: block, bw: init]");
+    assert_eq!(a.state_name(id, "resonator"), "resonator.State[f: param, bw: init]");
     let d = FlowId::decl(id.flow);
     assert_eq!(a.plan_name(d, "resonator"), "resonator");
     assert_eq!(a.state_name(d, "resonator"), "resonator.State");
 }
 
 #[test]
-fn block_at_block_and_fast_port_keep_the_declaration() {
+fn param_at_param_and_fast_port_keep_the_declaration() {
     let a = good(
-        "flow same(x: F32 at block) -> F32 at sample { x }
+        "flow same(x: F32 at param) -> F32 at sample { x }
 flow pair(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
-pub flow top(p: F32 at block) -> F32 at sample { same~(p) + pair~(p) }",
+pub flow top(p: F32 at param) -> F32 at sample { same~(p) + pair~(p) }",
     );
     let f = a.plan(decl(&a, "top")).unwrap();
     assert_eq!(calls(f), [decl(&a, "same"), decl(&a, "pair")]);
@@ -192,7 +192,7 @@ pub flow top(p: F32 at block) -> F32 at sample { same~(p) + pair~(p) }",
 #[test]
 fn rereading_clears_the_stage_moved_by_when() {
     let src = "flow g(x: F32 at (sample / 2)) -> F32 at sample { x at sample }
-pub flow top(p: F32 at block, c: Bool at sample) -> F32 at sample {
+pub flow top(p: F32 at param, c: Bool at sample) -> F32 at sample {
   g~(p).reset_if~(c).when~(c)
 }";
     let pkg = crate::tests::pkg(&[("main", src)]);
@@ -201,7 +201,7 @@ pub flow top(p: F32 at block, c: Bool at sample) -> F32 at sample {
     assert!(d.diagnostics.is_empty());
     assert_eq!(arg(&d).stage, Some(ClockStage::SAMPLE));
     let r = arg(&good(src));
-    assert_eq!((r.at, r.stage), (Clock::Block, None));
+    assert_eq!((r.at, r.stage), (Clock::Param, None));
 }
 
 #[test]
@@ -213,7 +213,7 @@ pub flow top() -> U32 at sample {
   let d = fwd~(prev~(^d))
   d at sample
 }
-pub flow other(p: F32 at block) -> F32 at sample { g~(p) }",
+pub flow other(p: F32 at param) -> F32 at sample { g~(p) }",
     );
     assert_eq!(a.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), [Code::E0815]);
     assert_eq!(groups(&a), 0);
@@ -224,7 +224,7 @@ pub flow other(p: F32 at block) -> F32 at sample { g~(p) }",
 fn group_limit_allows_the_last_group_and_reuses_it() {
     let src = "flow z(x: F32 at sample) -> F32 at sample { x }
 flow a(x: F32 at sample) -> F32 at sample { x }
-pub flow top(p: F32 at block) -> F32 at sample { a~(p) + a~(p) + z~(p) }";
+pub flow top(p: F32 at param) -> F32 at sample { a~(p) + a~(p) + z~(p) }";
     let pkg = crate::tests::pkg(&[("main", src)]);
     let a = Specialization::Off.with(|| crate::tests::analyze(&pkg));
     assert!(a.diagnostics.is_empty());
@@ -241,7 +241,7 @@ pub flow top(p: F32 at block) -> F32 at sample { a~(p) + a~(p) + z~(p) }";
 fn no_feedback_argument() {
     let a = analyze(
         "flow g(x: F32 at sample) -> F32 at sample { x }
-pub flow top(p: F32 at block) -> F32 at sample {
+pub flow top(p: F32 at param) -> F32 at sample {
   let x = g~(^v)
   let v = p at sample
   x
@@ -258,11 +258,11 @@ fn limit_counts_the_declared_slow_tick() {
   c at sample
 }
 
-flow cw(g: F32 at block) -> F32 at sample {
+flow cw(g: F32 at param) -> F32 at sample {
   d~(g)
 }
 
-pub flow top(p: F32 at block) -> F32 at sample {
+pub flow top(p: F32 at param) -> F32 at sample {
   cw~(p).down~(4096) at sample
 }
 "#,
@@ -291,11 +291,11 @@ flow p1(x: F32 at sample, n: I32 at sample) -> F32 at sample {
   if n != 0 { x * F32.from(100 / (n - 1)) } else { x }
 }
 
-pub flow e1a(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow e1a(x: F32 at sample, n: I32 at param) -> F32 at sample {
   p1~(x, n)
 }
 
-pub flow e1b(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow e1b(x: F32 at sample, n: I32 at param) -> F32 at sample {
   if (n != 0) at sample { x * F32.from(100 / (n - 1)) } else { x }
 }
 
@@ -305,11 +305,11 @@ flow p2(m: U32 at event, g: U32 at sample) -> U32 at sample {
   v
 }
 
-pub flow e2a(m: U32 at event, g: U32 at block) -> U32 at sample {
+pub flow e2a(m: U32 at event, g: U32 at param) -> U32 at sample {
   p2~(m, g)
 }
 
-pub flow e2b(m: U32 at event, g: U32 at block) -> U32 at sample {
+pub flow e2b(m: U32 at event, g: U32 at param) -> U32 at sample {
   let v = m + (g at sample)
   v
 }
@@ -320,11 +320,11 @@ flow p3(c: U32 at (sample / 4)) -> U32 at sample {
   n at sample
 }
 
-pub flow e3a(p: U32 at block) -> U32 at sample {
+pub flow e3a(p: U32 at param) -> U32 at sample {
   p3~(p)
 }
 
-pub flow e3b(p: U32 at block) -> U32 at sample {
+pub flow e3b(p: U32 at param) -> U32 at sample {
   let n = prev~(^n) + (p at (sample / 4))
   n at sample
 }
@@ -335,11 +335,11 @@ flow p4(c: U32 at (sample / 4)) -> U32 at sample {
   t at sample
 }
 
-pub flow e4a(p: U32 at block) -> U32 at sample {
+pub flow e4a(p: U32 at param) -> U32 at sample {
   p4~(p)
 }
 
-pub flow e4b(p: U32 at block) -> U32 at sample {
+pub flow e4b(p: U32 at param) -> U32 at sample {
   let t = sample_tick() + (p at (sample / 4))
   t at sample
 }
@@ -349,15 +349,15 @@ flow p5(c: U32 at (sample / 4)) -> U32 at event {
   Some(c)
 }
 
-flow d5(p: U32 at block) -> U32 at event {
+flow d5(p: U32 at param) -> U32 at event {
   Some(p at (sample / 4))
 }
 
-pub flow e5a(p: U32 at block) -> U32 at sample {
+pub flow e5a(p: U32 at param) -> U32 at sample {
   acc~(p5~(p))
 }
 
-pub flow e5b(p: U32 at block) -> U32 at sample {
+pub flow e5b(p: U32 at param) -> U32 at sample {
   acc~(d5~(p))
 }
 
@@ -366,28 +366,28 @@ flow p6(r: Bool at (sample / 4)) -> F32 at sample {
   cnt~().reset_if~(r)
 }
 
-pub flow e6a(p: Bool at block) -> F32 at sample {
+pub flow e6a(p: Bool at param) -> F32 at sample {
   p6~(p)
 }
 
-pub flow e6b(p: Bool at block) -> F32 at sample {
+pub flow e6b(p: Bool at param) -> F32 at sample {
   cnt~().reset_if~(p at (sample / 4))
 }
 
-// 7: reset_if~ and when~ outside the part leave the values of block alone
+// 7: reset_if~ and when~ outside the part leave the values of param alone
 flow p7(x: F32 at sample, g: F32 at sample) -> F32 at sample {
   prev~(x) * (g * 2.0)
 }
 
-flow q7(x: F32 at sample, g: F32 at block) -> F32 at sample {
+flow q7(x: F32 at sample, g: F32 at param) -> F32 at sample {
   prev~(x) * (g * 2.0)
 }
 
-pub flow e7a(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+pub flow e7a(x: F32 at sample, g: F32 at param, r: Bool at sample, c: Bool at sample) -> F32 at sample {
   p7~(x, g).reset_if~(r).when~(c)
 }
 
-pub flow e7b(x: F32 at sample, g: F32 at block, r: Bool at sample, c: Bool at sample) -> F32 at sample {
+pub flow e7b(x: F32 at sample, g: F32 at param, r: Bool at sample, c: Bool at sample) -> F32 at sample {
   q7~(x, g).reset_if~(r).when~(c)
 }
 
@@ -396,57 +396,57 @@ flow p8(c: Bool at sample) -> F32 at sample {
   cnt~().when~(c).up~(2).down~(2)
 }
 
-pub flow e8a(p: Bool at block) -> F32 at sample {
+pub flow e8a(p: Bool at param) -> F32 at sample {
   p8~(p)
 }
 
-pub flow e8s(p: Bool at block, z: Bool at sample) -> F32 at sample {
+pub flow e8s(p: Bool at param, z: Bool at sample) -> F32 at sample {
   p8~(p || z)
 }
 
-pub flow e8d(p: Bool at block) -> F32 at sample {
+pub flow e8d(p: Bool at param) -> F32 at sample {
   cnt~().when~(p at sample).up~(2).down~(2)
 }
 
-flow twin1(x: F32 at sample, arg: I32 at block) -> F32 at sample {
+flow twin1(x: F32 at sample, arg: I32 at param) -> F32 at sample {
   let n = arg at sample
   if n != 0 { x * F32.from(100 / (n - 1)) } else { x }
 }
 
-flow twin2(m: U32 at event, arg: U32 at block) -> U32 at sample {
+flow twin2(m: U32 at event, arg: U32 at param) -> U32 at sample {
   let g = arg at sample
   let v = m + g
   v
 }
 
-flow twin3(arg: U32 at block) -> U32 at sample {
+flow twin3(arg: U32 at param) -> U32 at sample {
   let c = arg at (sample / 4)
   let n = prev~(^n) + c
   n at sample
 }
 
-flow twin4(arg: U32 at block) -> U32 at sample {
+flow twin4(arg: U32 at param) -> U32 at sample {
   let c = arg at (sample / 4)
   let t = sample_tick() + c
   t at sample
 }
 
-flow twin5(arg: U32 at block) -> U32 at event {
+flow twin5(arg: U32 at param) -> U32 at event {
   let c = arg at (sample / 4)
   Some(c)
 }
 
-flow twin6(arg: Bool at block) -> F32 at sample {
+flow twin6(arg: Bool at param) -> F32 at sample {
   let r = arg at (sample / 4)
   cnt~().reset_if~(r)
 }
 
-flow twin7(x: F32 at sample, arg: F32 at block) -> F32 at sample {
+flow twin7(x: F32 at sample, arg: F32 at param) -> F32 at sample {
   let g = arg at sample
   prev~(x) * (g * 2.0)
 }
 
-flow twin8(arg: Bool at block) -> F32 at sample {
+flow twin8(arg: Bool at param) -> F32 at sample {
   let c = arg at sample
   cnt~().when~(c).up~(2).down~(2)
 }
@@ -461,8 +461,8 @@ flow twin8(arg: Bool at block) -> F32 at sample {
         let f = a.plan(id).unwrap();
         let t = plan(&format!("twin{i}"));
         let local = *f.inputs.last().unwrap();
-        assert_eq!(f.clocks.local_stage(local), Some(Clock::Block));
-        assert_eq!(t.lets[0].stage, Clock::Block);
+        assert_eq!(f.clocks.local_stage(local), Some(Clock::Param));
+        assert_eq!(t.lets[0].stage, Clock::Param);
         assert_eq!(f.clocks.locals[&local], t.lets[0].clock);
         assert_eq!(f.stages, t.stages);
         assert_eq!(f.time, t.time);
@@ -528,7 +528,7 @@ fn gathered_and_array_inputs_keep_their_declared_stage() {
     let a = good(
         "flow g(x: F32 at sample, y: F32 at (sample / 2)) -> F32 at sample { x + (y at sample) }
 flow pair(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
-pub flow top(p: F32 at block) -> F32 at sample {
+pub flow top(p: F32 at param) -> F32 at sample {
   g~(p, p).up~(2).down~(2) + (pair~(p).down~(2) at sample)
 }",
     );
@@ -537,7 +537,7 @@ pub flow top(p: F32 at block) -> F32 at sample {
     assert_eq!(a.plan_name(ids[0], "g"), "g.__at_xb");
     assert_eq!(ids[1], decl(&a, "pair"));
     assert_eq!(f.nodes[0].args[0].at, Clock::SAMPLE);
-    assert_eq!(f.nodes[0].args[1].at, Clock::Block);
+    assert_eq!(f.nodes[0].args[1].at, Clock::Param);
     assert!(f.nodes[0].ring_of(0, Port::Input(0)).is_some());
 }
 
@@ -546,7 +546,7 @@ fn entire_argument_and_rebased_sample() {
     let a = good(
         "flow g(x: F32 at sample) -> F32 at sample { x }
 flow pair(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
-pub flow top(p: F32 at block, c: Bool at sample) -> F32 at sample {
+pub flow top(p: F32 at param, c: Bool at sample) -> F32 at sample {
   pair~(g~(p).up~(2)) + g~(if c { p } else { 1.0 })
 }",
     );
@@ -554,7 +554,7 @@ pub flow top(p: F32 at block, c: Bool at sample) -> F32 at sample {
     assert_eq!(groups(&a), 1);
     assert_eq!(calls(f).last(), Some(&decl(&a, "g")));
     let arg = f.nodes[1].args[0];
-    assert_eq!((arg.at, arg.stage), (Clock::Block, None));
+    assert_eq!((arg.at, arg.stage), (Clock::Param, None));
 }
 
 impl Analysis {

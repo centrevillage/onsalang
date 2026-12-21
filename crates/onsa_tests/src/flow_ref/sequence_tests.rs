@@ -7,7 +7,7 @@ use super::interp_host::Wrappers;
 use super::walk::{Event, Panic, Skip, TestRun, Verdict, run_case};
 use onsa_driver::PackageInput;
 
-// `acc` is a running sum: 1 2 3 4 gives 1 3 6 10. `gain` multiplies by a `block` value, `off` adds an `init` one, `inv` is
+// `acc` is a running sum: 1 2 3 4 gives 1 3 6 10. `gain` multiplies by a `param` value, `off` adds an `init` one, `inv` is
 // 10 / x (it panics for 0), `ib` is x + 100 / n (it panics in `init` for n = 0), `closed` is E0200 (a `.reset_if~` in an `.up~` whose tick is past `sample / 2^31` there, S-1225, a limit of this version) and has a `par` of
 // more elements than the evaluator holds (`Limits::most`), `chans` has two
 // channels (an output of views).
@@ -16,7 +16,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
   let y = x + prev~(^y)
   y
 }
-flow gain(g: F32 at block, x: F32 at sample) -> F32 at sample { x * g }
+flow gain(g: F32 at param, x: F32 at sample) -> F32 at sample { x * g }
 flow off(c: F32 at init, x: F32 at sample) -> F32 at sample { x + c }
 flow inv(x: I32 at sample) -> I32 at sample { 10 / x }
 flow ib(n: I32 at init, x: F32 at sample) -> F32 at sample {

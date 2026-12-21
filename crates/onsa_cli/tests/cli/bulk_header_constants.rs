@@ -13,7 +13,7 @@ const MANIFEST: &str = "[package]\nname = \"hdr\"\nedition = \"2026\"\n\n[export
 [targets.bulk]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n\n[targets.bulk.memory]\nbulk = true\n\n\
 [targets.thumb]\nkind = \"source\"\nlang = \"c\"\nplatform = \"thumbv7em-none-eabihf\"\n\n[targets.thumb.memory]\nbulk = true\n";
 const FLOWS: &str = "\
-flow saw(f0: F32 at block) -> F32 at sample {
+flow saw(f0: F32 at param) -> F32 at sample {
   let p = prev~(^p) + f0
   p
 }
@@ -39,13 +39,13 @@ pub flow quad(x: F32 at sample) -> F32 at sample {
   ys[0] + ys[1] + ys[2] + ys[3]
 }
 @export
-pub flow echo(x: F32 at sample, @param(min: 0.01, max: 1.0, default: 0.3) time: F32 at block) -> F32 at sample {
+pub flow echo(x: F32 at sample, @param(min: 0.01, max: 1.0, default: 0.3) time: F32 at param) -> F32 at sample {
   @mem(bulk) let line = vdelay~(^y, time * sample_rate(), 96000)
   let y = x + 0.5 * line
   y
 }
 @export
-pub flow saws(@param(min: 20.0, max: 2000.0, default: 110.0) f0: F32 at block) -> F32 at sample {
+pub flow saws(@param(min: 20.0, max: 2000.0, default: 110.0) f0: F32 at param) -> F32 at sample {
   let ys = par~ i in 0 ..< 4 { saw~(f0) }
   ys[0] + ys[1] + ys[2] + ys[3]
 }

@@ -46,7 +46,7 @@ priv fn count_for(limit: U32) -> U32 {
 pub flow default_divides_by_zero(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 9 / ZERO)           //~ E0419
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -54,7 +54,7 @@ pub flow default_divides_by_zero(
 pub flow min_panics_in_a_function(
   x: F32 at sample,
   @param(min: fail(), max: 10, default: 5)             //~ E0419
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -62,7 +62,7 @@ pub flow min_panics_in_a_function(
 pub flow max_panics_in_a_float(
   x: F32 at sample,
   @param(min: 0.0, max: fail_float(), default: 1.0)    //~ E0419
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -70,7 +70,7 @@ pub flow max_panics_in_a_float(
 pub flow step_panics_in_a_nested_call(
   x: F32 at sample,
   @param(min: 0, max: 100, default: 5, step: deep_fail(3)) //~ E0419
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -80,7 +80,7 @@ pub flow step_panics_in_a_nested_call(
 pub flow index_out_of_the_range(
   x: F32 at sample,
   @param(min: 0, max: 10, default: TABLE[IDX])         //~ E0419
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -88,7 +88,7 @@ pub flow index_out_of_the_range(
 pub flow negation_overflows(
   x: F32 at sample,
   @param(min: -(-2147483648), max: 10, default: 1)     //~ E0419
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -96,7 +96,7 @@ pub flow negation_overflows(
 pub flow sum_overflows(
   x: F32 at sample,
   @param(min: 0, max: I8.MAX + 1, default: 1)          //~ E0419
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -104,7 +104,7 @@ pub flow sum_overflows(
 pub flow steps_pass_the_limit(
   x: F32 at sample,
   @param(min: 0, max: 10, default: count_for(3000000)) //~ E0419
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -114,9 +114,9 @@ pub flow steps_pass_the_limit(
 pub flow two_inputs_panic(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 9 / ZERO)           //~ E0419
-  a: U8 at block,
+  a: U8 at param,
   @param(min: fail(), max: 10, default: 5)             //~ E0419
-  b: U8 at block,
+  b: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -126,7 +126,7 @@ pub flow two_inputs_panic(
 pub flow reads_it_in_two_keys(
   x: F32 at sample,
   @param(min: BAD, max: 10, default: BAD)
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -134,9 +134,9 @@ pub flow reads_it_in_two_keys(
 pub flow reads_it_in_an_expression(
   x: F32 at sample,
   @param(min: 0, max: BAD + 1, default: 2)
-  n: U8 at block,
+  n: U8 at param,
   @param(min: 0, max: 10, default: if BAD > 1 { 2 } else { 3 })
-  m: U8 at block,
+  m: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -146,11 +146,11 @@ pub flow reads_it_in_an_expression(
 pub flow right_values(
   x: F32 at sample,
   @param(min: 0, max: 10, default: TABLE[IDX - 1])
-  n: U8 at block,
+  n: U8 at param,
   @param(min: 0, max: -(-2147483647), default: 1)
-  m: I32 at block,
+  m: I32 at param,
   @param(min: 0, max: I8.MAX, default: 1, step: 2 - 1)
-  k: I8 at block,
+  k: I8 at param,
 ) -> F32 at sample {
   x
 }

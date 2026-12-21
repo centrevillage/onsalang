@@ -60,22 +60,22 @@ pub flow unused_let_and_a_par(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- the flow check, by position
 
-pub flow par_then_a_delay_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow par_then_a_delay_error(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x * F32.from((par i in 0 ..< 2 { "a" })[0].len()) + prev~(p)  //~ E0810 @16
 }
 
-pub flow delay_error_then_a_par(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow delay_error_then_a_par(x: F32 at sample, p: F32 at param) -> F32 at sample {
   prev~(p) + x * F32.from((par i in 0 ..< 2 { "a" })[0].len())   //~ E0813 @9
 }
 
 pub flow par_then_a_slower_at(x: F32 at sample) -> F32 at sample {
   let n = (par i in 0 ..< 2 { "a" })[0].len()  //~ E0810 @11
-  let a = x at block
+  let a = x at param
   x * F32.from(n)
 }
 
 pub flow slower_at_then_a_par(x: F32 at sample) -> F32 at sample {
-  let a = x at block                                         //~ E0815
+  let a = x at param                                         //~ E0815
   x * F32.from((par i in 0 ..< 2 { "a" })[0].len())
 }
 
@@ -88,11 +88,11 @@ pub flow delay_of_a_par(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow at_slower_over_a_par(x: F32 at sample) -> F32 at sample {
-  (x * F32.from((par i in 0 ..< 2 { "a" })[0].len())) at block   //~ E0815
+  (x * F32.from((par i in 0 ..< 2 { "a" })[0].len())) at param   //~ E0815
 }
 
 pub flow at_slower_over_a_par_in_a_let(x: F32 at sample) -> F32 at sample {
-  let a = (x * F32.from((par i in 0 ..< 2 { "a" })[0].len())) at block   //~ E0815
+  let a = (x * F32.from((par i in 0 ..< 2 { "a" })[0].len())) at param   //~ E0815
   a
 }
 
@@ -106,6 +106,6 @@ pub flow two_pars_the_first_is_the_error(x: F32 at sample) -> F32 at sample {
   F32.from((par i in 0 ..< 2 { "a" })[0].len()) + F32.from((par j in 0 ..< 2 { "b" })[0].len())  //~ E0810 @12
 }
 
-pub flow input_that_is_not_copy_and_a_par(s: Str at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow input_that_is_not_copy_and_a_par(s: Str at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x * F32.from((par i in 0 ..< 2 { "a" })[0].len())
 }

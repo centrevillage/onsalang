@@ -106,9 +106,9 @@ fn roots_are_in_the_order_of_the_table() {
 /// A flow in error has an empty table.
 #[test]
 fn a_flow_in_error_has_no_nodes() {
-    let src = "pub flow f(x: F32 at sample, g: F32 at block) -> F32 at sample {
+    let src = "pub flow f(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let a = prev~(x)
-  let b = x at block
+  let b = x at param
   a + prev~(g)
 }
 ";
@@ -125,10 +125,10 @@ fn a_flow_in_error_has_no_nodes() {
 /// node computes (RF-8 (C)), each at its clock.
 #[test]
 fn the_first_argument_of_a_delay_is_a_lookback() {
-    let src = "pub flow g(x: F32 at sample, k: F32 at block) -> F32 at sample {
+    let src = "pub flow g(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
-pub flow f(x: F32 at sample, k: F32 at block, t: F32 at init) -> F32 at sample {
+pub flow f(x: F32 at sample, k: F32 at param, t: F32 at init) -> F32 at sample {
   vdelay~(x, 2.0, 4, t) + prev~(x) + g~(x, k)
 }
 ";
@@ -138,7 +138,7 @@ pub flow f(x: F32 at sample, k: F32 at block, t: F32 at init) -> F32 at sample {
     let at = |k: usize| f.node(node(k)).args.iter().map(|r| r.at).collect::<Vec<_>>();
     assert_eq!(at(0), vec![Clock::SAMPLE, Clock::SAMPLE, Clock::Init]);
     assert_eq!(at(1), vec![Clock::SAMPLE]);
-    assert_eq!(at(2), vec![Clock::SAMPLE, Clock::Block]);
+    assert_eq!(at(2), vec![Clock::SAMPLE, Clock::Param]);
     let [x, k, t] = [0, 1, 2].map(|i| Local(f.inputs[i]));
     let [d0, d1, d2] = [0, 1, 2].map(|k| Node(node(k)));
     let edges = [(d0, Output, false), (x, d0, true), (t, d0, false), (d1, Output, false), (x, d1, true)];
@@ -219,7 +219,7 @@ fn the_head_of_a_chain_has_its_frame_and_its_modifiers() {
     let src = "pub flow lp(x: F32 at sample) -> F32 at sample {
   x
 }
-pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let d = lp~(x).down~(2).up~(2)
   let b = lp~(p).down~(4).down~(2)
   d + (b at sample) + (lp~(p).down~(4) at sample)
@@ -244,7 +244,7 @@ pub flow u(x: F32 at sample) -> F32 at sample {
     assert_eq!(drawn(d), "0: Each(1,j)[-1: R(0,V)]   read=Run");
     let b = f.node(named(f, "b.lp_0"));
     assert_eq!((b.frame, b.clock, b.chain.len()), (Ratio(-3), Clock::Tick(Ratio(-3)), 2));
-    assert_eq!(b.args.iter().map(|r| r.at).collect::<Vec<_>>(), [Clock::Block]);
+    assert_eq!(b.args.iter().map(|r| r.at).collect::<Vec<_>>(), [Clock::Param]);
     let out = f.node(named(f, "_out.lp_0"));
     let hoisted: Vec<_> = f.hoists.iter().map(|h| (h.span, h.stage)).collect();
     let chain = src.find("lp~(p).down~(4) at").unwrap();
@@ -272,15 +272,15 @@ pub flow u(x: F32 at sample) -> F32 at sample {
 fn the_boundaries_of_a_chain() {
     use crate::clock::{ClockStage, Ratio};
     let heads = "pub flow id(x: F32 at sample) -> F32 at sample { x }
-pub flow osc(f: F32 at block) -> F32 at sample { f }
+pub flow osc(f: F32 at param) -> F32 at sample { f }
 pub flow g2(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
 pub flow g4(x: F32 at (sample * 4)) -> F32 at sample { x[0] }
 pub flow sl(p: F32 at (sample / 4)) -> F32 at sample { p at sample }
 pub flow mk2(x: F32 at sample) -> F32 at (sample * 2) { [x, x] }
 pub flow dbl(x: F32 at sample) -> F32 at (sample * 2) { [x, x] }
-pub flow mk4(c: F32 at block) -> F32 at (sample * 4) { [c, c, c, c] }
+pub flow mk4(c: F32 at param) -> F32 at (sample * 4) { [c, c, c, c] }
 pub flow mid(x: F32 at sample) -> F32 at sample { id~(x).up~(2).down~(2) }
-pub flow h1(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow h1(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p at (sample / 2))
   x + (a at sample)
 }
@@ -330,7 +330,7 @@ pub flow h1(x: F32 at sample, p: F32 at block) -> F32 at sample {
             0,
             &[(&[0], false), (&[], false)],
         ),
-        ("r7", "p: F32 at block) -> F32 at sample", "osc~(p).up~(2).down~(2)", &[-1], -1, &[(&[], false), (&[], true)]),
+        ("r7", "p: F32 at param) -> F32 at sample", "osc~(p).up~(2).down~(2)", &[-1], -1, &[(&[], false), (&[], true)]),
         (
             "r9",
             "x: F32 at sample) -> F32 at (sample / 4)",
@@ -373,7 +373,7 @@ pub flow h1(x: F32 at sample, p: F32 at block) -> F32 at sample {
         ),
         (
             "ra",
-            "p: F32 at block) -> F32 at sample",
+            "p: F32 at param) -> F32 at sample",
             "osc~(p).up~(4).down~(2).down~(2)",
             &[-2, -1],
             -1,
@@ -381,7 +381,7 @@ pub flow h1(x: F32 at sample, p: F32 at block) -> F32 at sample {
         ),
         (
             "rb",
-            "p: F32 at block) -> F32 at sample",
+            "p: F32 at param) -> F32 at sample",
             "mk4~(p).down~(2).down~(2)",
             &[-2, -1],
             -1,
@@ -389,7 +389,7 @@ pub flow h1(x: F32 at sample, p: F32 at block) -> F32 at sample {
         ),
         (
             "rx7",
-            "x: F32 at sample, p: F32 at block) -> F32 at sample",
+            "x: F32 at sample, p: F32 at param) -> F32 at sample",
             "h1~(x, p).up~(4).down~(4)",
             &[-2, 0],
             -2,
@@ -432,20 +432,20 @@ pub flow h1(x: F32 at sample, p: F32 at block) -> F32 at sample {
 /// The chains of `.down~(N)` of [`downs_that_gather_and_deal`], of the heads
 /// of [`the_boundaries_of_a_chain`].
 const DOWNS: &str = "pub flow id4(x: F32 at (sample * 4)) -> F32 at (sample * 4) { x }
-pub flow mk2p(p: F32 at block) -> F32 at (sample * 2) { [p, p] }
+pub flow mk2p(p: F32 at param) -> F32 at (sample * 2) { [p, p] }
 pub flow two(x: F32 at (sample * 2), y: F32 at (sample * 2)) -> F32 at sample { x[0] + y[1] }
 pub flow db(x: F32 at sample) -> F32 at sample { g4~(x).down~(4) at sample }
-pub flow dc(p: F32 at block) -> F32 at sample { g4~(p).down~(4).down~(2) at sample }
-pub flow dd(p: F32 at block) -> F32 at sample { mk4~(p).down~(4) }
+pub flow dc(p: F32 at param) -> F32 at sample { g4~(p).down~(4).down~(2) at sample }
+pub flow dd(p: F32 at param) -> F32 at sample { mk4~(p).down~(4) }
 pub flow de(x: F32 at sample) -> F32 at sample { id4~(x).down~(4) }
-pub flow df(p: F32 at block) -> F32 at sample { mk2p~(p).down~(4) at sample }
-pub flow dg(p: F32 at block) -> F32 at sample {
+pub flow df(p: F32 at param) -> F32 at sample { mk2p~(p).down~(4) at sample }
+pub flow dg(p: F32 at param) -> F32 at sample {
   let h = prev~(p at (sample / 2))
   g2~(h).down~(4) at sample
 }
-pub flow dh(p: F32 at block) -> F32 at sample { h1~(p, p).down~(2) at sample }
+pub flow dh(p: F32 at param) -> F32 at sample { h1~(p, p).down~(2) at sample }
 pub flow dx(x: F32 at sample) -> F32 at sample { two~(x, x).down~(2) at sample }
-pub flow dy(p: F32 at block) -> F32 at sample { mk4~(p).down~(4).down~(2) at sample }
+pub flow dy(p: F32 at param) -> F32 at sample { mk4~(p).down~(4).down~(2) at sample }
 ";
 
 /// Of a chain of `.down~(N)` whose innermost boundary alone gathers or
@@ -453,7 +453,7 @@ pub flow dy(p: F32 at block) -> F32 at sample { mk4~(p).down~(4).down~(2) at sam
 /// the stage of the frame around it, whether it deals), the stage of this
 /// flow each ring is written at (of its [`super::Op::Ring`]), the runs
 /// (of its entries, [`runs`]), and the stage the node is read at. Of the hand table of the memo of U6a0 (1.5, its rows b–h, the
-/// row c of a parameter kind gathered, S-1214), each ring, `St_L`, `made_L`
+/// row c of a tickless clock gathered, S-1214), each ring, `St_L`, `made_L`
 /// and the stages of the head as the model of W7-21
 /// (`target/notes/176/w721/u1/b/mymodel.py`, as `plansweep.py` reads it)
 /// sees them; a chain that deals is read from its array, not where its
@@ -545,9 +545,9 @@ fn downs_that_gather_and_deal(heads: &str) {
 /// the function its argument is read in: the marking ([`super::ArgRead`])
 /// and the table agree.
 fn steps_of_a_chain(heads: &str, callers: &str) {
-    let eight = "pub flow mk8(c: F32 at block) -> F32 at (sample * 8) { [c, c, c, c, c, c, c, c] }
-pub flow m8(p: F32 at block) -> F32 at sample { g2~(mk8~(p).down~(2).down~(2)) }
-pub flow m8u(p: F32 at block) -> F32 at sample { g4~(mk8~(p).down~(2).up~(2).down~(2)) }
+    let eight = "pub flow mk8(c: F32 at param) -> F32 at (sample * 8) { [c, c, c, c, c, c, c, c] }
+pub flow m8(p: F32 at param) -> F32 at sample { g2~(mk8~(p).down~(2).down~(2)) }
+pub flow m8u(p: F32 at param) -> F32 at sample { g4~(mk8~(p).down~(2).up~(2).down~(2)) }
 ";
     let a = check(&format!("{heads}{callers}{DOWNS}{eight}"));
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
@@ -627,23 +627,23 @@ flow b3(x: F32 at sample) -> F32 at (sample * 8) { [x, x, x, x, x, x, x, x] }
 flow r1(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
 flow r2(x: F32 at (sample * 4)) -> F32 at sample { x[0] }
 flow r3(x: F32 at (sample * 8)) -> F32 at sample { x[0] }
-flow h_n1_n1_s2(x: F32 at (sample / 2), c: F32 at block) -> F32 at (sample / 2) {
+flow h_n1_n1_s2(x: F32 at (sample / 2), c: F32 at param) -> F32 at (sample / 2) {
   let a = prev~(c at (sample / 4))
   x + (a at (sample / 2))
 }
-flow h_n1_0_s1(x: F32 at (sample / 2), c: F32 at block) -> F32 at sample {
+flow h_n1_0_s1(x: F32 at (sample / 2), c: F32 at param) -> F32 at sample {
   let a = prev~(c at (sample / 2))
   (x at sample) + (a at sample)
 }
-flow h_n1_0_s2(x: F32 at (sample / 2), c: F32 at block) -> F32 at sample {
+flow h_n1_0_s2(x: F32 at (sample / 2), c: F32 at param) -> F32 at sample {
   let a = prev~(c at (sample / 4))
   (x at sample) + (a at sample)
 }
-flow h_n1_2_s1(x: F32 at (sample / 2), c: F32 at block) -> F32 at (sample * 4) {
+flow h_n1_2_s1(x: F32 at (sample / 2), c: F32 at param) -> F32 at (sample * 4) {
   let a = prev~(c at (sample / 2))
   [(x at sample) + (a at sample), (x at sample) + (a at sample), (x at sample) + (a at sample), (x at sample) + (a at sample)]
 }
-flow h_n2_n1_s1(x: F32 at (sample / 4), c: F32 at block) -> F32 at (sample / 2) {
+flow h_n2_n1_s1(x: F32 at (sample / 4), c: F32 at param) -> F32 at (sample / 2) {
   let a = prev~(c at (sample / 2))
   (x at (sample / 2)) + a
 }
@@ -653,14 +653,14 @@ flow h_n2_n1(x: F32 at (sample / 4)) -> F32 at (sample / 2) {
 flow h_n2_n2(x: F32 at (sample / 4)) -> F32 at (sample / 4) {
   x
 }
-flow h_n2_0_s2(x: F32 at (sample / 4), c: F32 at block) -> F32 at sample {
+flow h_n2_0_s2(x: F32 at (sample / 4), c: F32 at param) -> F32 at sample {
   let a = prev~(c at (sample / 4))
   (x at sample) + (a at sample)
 }
 flow h_n2_0(x: F32 at (sample / 4)) -> F32 at sample {
   (x at sample)
 }
-flow h_n2_1_s1(x: F32 at (sample / 4), c: F32 at block) -> F32 at (sample * 2) {
+flow h_n2_1_s1(x: F32 at (sample / 4), c: F32 at param) -> F32 at (sample * 2) {
   let a = prev~(c at (sample / 2))
   [(x at sample) + (a at sample), (x at sample) + (a at sample)]
 }
@@ -670,15 +670,15 @@ flow h_n2_1(x: F32 at (sample / 4)) -> F32 at (sample * 2) {
 flow h_n2_2(x: F32 at (sample / 4)) -> F32 at (sample * 4) {
   [(x at sample), (x at sample), (x at sample), (x at sample)]
 }
-flow h_0_2_s2(x: F32 at sample, c: F32 at block) -> F32 at (sample * 4) {
+flow h_0_2_s2(x: F32 at sample, c: F32 at param) -> F32 at (sample * 4) {
   let a = prev~(c at (sample / 4))
   [x + (a at sample), x + (a at sample), x + (a at sample), x + (a at sample)]
 }
-flow h_0_3_s1(x: F32 at sample, c: F32 at block) -> F32 at (sample * 8) {
+flow h_0_3_s1(x: F32 at sample, c: F32 at param) -> F32 at (sample * 8) {
   let a = prev~(c at (sample / 2))
   [x + (a at sample), x + (a at sample), x + (a at sample), x + (a at sample), x + (a at sample), x + (a at sample), x + (a at sample), x + (a at sample)]
 }
-flow h_1_n1_s2(x: F32 at (sample * 2), c: F32 at block) -> F32 at (sample / 2) {
+flow h_1_n1_s2(x: F32 at (sample * 2), c: F32 at param) -> F32 at (sample / 2) {
   let a = prev~(c at (sample / 4))
   (a at (sample / 2))
 }
@@ -688,53 +688,53 @@ flow h_1_n1(x: F32 at (sample * 2)) -> F32 at (sample / 2) {
 flow h_1_n2(x: F32 at (sample * 2)) -> F32 at (sample / 4) {
   1.0
 }
-flow h_1_2_s1(x: F32 at (sample * 2), c: F32 at block) -> F32 at (sample * 4) {
+flow h_1_2_s1(x: F32 at (sample * 2), c: F32 at param) -> F32 at (sample * 4) {
   let a = prev~(c at (sample / 2))
   [x[0] + (a at sample), x[0] + (a at sample), x[0] + (a at sample), x[0] + (a at sample)]
 }
-flow h_1_2_s2(x: F32 at (sample * 2), c: F32 at block) -> F32 at (sample * 4) {
+flow h_1_2_s2(x: F32 at (sample * 2), c: F32 at param) -> F32 at (sample * 4) {
   let a = prev~(c at (sample / 4))
   [x[0] + (a at sample), x[0] + (a at sample), x[0] + (a at sample), x[0] + (a at sample)]
 }
-flow h_2_0_s1(x: F32 at (sample * 4), c: F32 at block) -> F32 at sample {
+flow h_2_0_s1(x: F32 at (sample * 4), c: F32 at param) -> F32 at sample {
   let a = prev~(c at (sample / 2))
   x[0] + (a at sample)
 }
-flow h_2_0_s2(x: F32 at (sample * 4), c: F32 at block) -> F32 at sample {
+flow h_2_0_s2(x: F32 at (sample * 4), c: F32 at param) -> F32 at sample {
   let a = prev~(c at (sample / 4))
   x[0] + (a at sample)
 }
 flow h_2_0(x: F32 at (sample * 4)) -> F32 at sample {
   x[0]
 }
-flow h_2_1_s1(x: F32 at (sample * 4), c: F32 at block) -> F32 at (sample * 2) {
+flow h_2_1_s1(x: F32 at (sample * 4), c: F32 at param) -> F32 at (sample * 2) {
   let a = prev~(c at (sample / 2))
   [x[0] + (a at sample), x[0] + (a at sample)]
 }
-flow h_2_1_s2(x: F32 at (sample * 4), c: F32 at block) -> F32 at (sample * 2) {
+flow h_2_1_s2(x: F32 at (sample * 4), c: F32 at param) -> F32 at (sample * 2) {
   let a = prev~(c at (sample / 4))
   [x[0] + (a at sample), x[0] + (a at sample)]
 }
-flow h_p_n1_s2(c: F32 at block) -> F32 at (sample / 2) {
+flow h_p_n1_s2(c: F32 at param) -> F32 at (sample / 2) {
   let a = prev~(c at (sample / 4))
   (a at (sample / 2))
 }
-flow h_p_n2_s1(c: F32 at block) -> F32 at (sample / 4) {
+flow h_p_n2_s1(c: F32 at param) -> F32 at (sample / 4) {
   let _ = prev~(c at (sample / 2))
   1.0
 }
-flow h_p_2_s1(c: F32 at block) -> F32 at (sample * 4) {
+flow h_p_2_s1(c: F32 at param) -> F32 at (sample * 4) {
   let a = prev~(c at (sample / 2))
   [(a at sample), (a at sample), (a at sample), (a at sample)]
 }
-flow h_p_2_s2(c: F32 at block) -> F32 at (sample * 4) {
+flow h_p_2_s2(c: F32 at param) -> F32 at (sample * 4) {
   let a = prev~(c at (sample / 4))
   [(a at sample), (a at sample), (a at sample), (a at sample)]
 }
 flow h_p_2() -> F32 at (sample * 4) {
   [1.0, 1.0, 1.0, 1.0]
 }
-flow h_p_3_s2(c: F32 at block) -> F32 at (sample * 8) {
+flow h_p_3_s2(c: F32 at param) -> F32 at (sample * 8) {
   let a = prev~(c at (sample / 4))
   [(a at sample), (a at sample), (a at sample), (a at sample), (a at sample), (a at sample), (a at sample), (a at sample)]
 }
@@ -1022,12 +1022,12 @@ fn made_at(n: &super::PlanNode) -> crate::clock::ClockStage {
 /// not a caller of one.
 #[test]
 fn a_port_of_a_derived_clock_is_known() {
-    let src = "pub flow f(p: F32 at block, x: F32 at (sample * 2)) -> F32 at sample {\n  x[0] * p\n}\n\
+    let src = "pub flow f(p: F32 at param, x: F32 at (sample * 2)) -> F32 at sample {\n  x[0] * p\n}\n\
                pub flow g(x: F32 at sample) -> F32 at (sample * 2) {\n  [x, x]\n}\n\
                pub flow h(x: F32 at sample) -> F32 at sample {\n  x\n}\n\
                pub flow sl(x: F32 at (sample / 4)) -> F32 at (sample / 4) {\n  x\n}\n\
-               pub flow k(p: F32 at block) -> F32 at sample {\n  sl~(p at (sample / 4)) at sample\n}\n\
-               pub flow m(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  f~(p, g~(x))\n}\n";
+               pub flow k(p: F32 at param) -> F32 at sample {\n  sl~(p at (sample / 4)) at sample\n}\n\
+               pub flow m(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  f~(p, g~(x))\n}\n";
     let a = check(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let port = |name: &str| flow(&a, name).derived_port.map(|s| &src[s.start as usize..s.end as usize]);
@@ -1042,16 +1042,16 @@ fn each_modifier_of_a_chain_has_its_receiver() {
                flow tk() -> U32 at sample {\n  sample_tick()\n}\n\
                flow mid() -> U32 at sample {\n  tk~()\n}\n\
                flow g4(x: F32 at (sample * 4)) -> F32 at sample {\n  x[0]\n}\n\
-               flow mk4(p: F32 at block) -> F32 at (sample * 4) {\n  [p, p, p, p]\n}\n\
-               pub flow down(p: F32 at block) -> F32 at sample {\n  lp~(p).down~(4).down~(2) at sample\n}\n\
-               pub flow timed(p: F32 at block) -> U32 at sample {\n  mid~().down~(2) at sample\n}\n\
-               pub flow gathers(p: F32 at block) -> F32 at sample {\n  g4~(p).down~(4) at sample\n}\n\
-               pub flow deals(p: F32 at block) -> F32 at sample {\n  mk4~(p).down~(4)\n}\n\
-               pub flow up(p: F32 at block) -> F32 at sample {\n  lp~(p).down~(2).up~(2)\n}\n\
+               flow mk4(p: F32 at param) -> F32 at (sample * 4) {\n  [p, p, p, p]\n}\n\
+               pub flow down(p: F32 at param) -> F32 at sample {\n  lp~(p).down~(4).down~(2) at sample\n}\n\
+               pub flow timed(p: F32 at param) -> U32 at sample {\n  mid~().down~(2) at sample\n}\n\
+               pub flow gathers(p: F32 at param) -> F32 at sample {\n  g4~(p).down~(4) at sample\n}\n\
+               pub flow deals(p: F32 at param) -> F32 at sample {\n  mk4~(p).down~(4)\n}\n\
+               pub flow up(p: F32 at param) -> F32 at sample {\n  lp~(p).down~(2).up~(2)\n}\n\
                pub flow twice(x: F32 at sample) -> F32 at sample {\n  g4~(x).down~(2).down~(2) at sample\n}\n\
                flow g2(x: F32 at (sample * 2)) -> F32 at sample {\n  x[0]\n}\n\
-               pub flow burst_in(p: F32 at block) -> F32 at sample {\n  g4~(p).down~(2) at sample\n}\n\
-               pub flow burst_out(p: F32 at block) -> F32 at sample {\n  g2~(mk4~(p).down~(2))\n}\n";
+               pub flow burst_in(p: F32 at param) -> F32 at sample {\n  g4~(p).down~(2) at sample\n}\n\
+               pub flow burst_out(p: F32 at param) -> F32 at sample {\n  g2~(mk4~(p).down~(2))\n}\n";
     let a = check(src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let down = flow(&a, "down");
@@ -1115,9 +1115,9 @@ fn the_marking_records_the_stages_it_evaluates_at() {
     let src = "flow bad(a: U32 at (sample / 4)) -> U32 at sample {\n  (a at sample) + true\n}\n\
                pub flow arg() -> U32 at sample {\n  bad~(sample_tick() at (sample / 4))\n}\n\
                pub flow out() -> U32 at (sample / 2) {\n  7\n}\n\
-               flow cnt(i0: U32 at block) -> U32 at sample {\n  let n = (i0 + prev~(^n)) % 997\n  n\n}\n\
+               flow cnt(i0: U32 at param) -> U32 at sample {\n  let n = (i0 + prev~(^n)) % 997\n  n\n}\n\
                flow g2(a: U32 at (sample * 2)) -> U32 at sample {\n  a[0] * 10 + a[1]\n}\n\
-               pub flow gat(p: U32 at block) -> U32 at sample {\n  let h = cnt~(p).down~(2)\n  \
+               pub flow gat(p: U32 at param) -> U32 at sample {\n  let h = cnt~(p).down~(2)\n  \
                let r = g2~((h + 1) at sample).down~(2) at sample\n  r + 1\n}\n";
     let a = check(src);
     let codes: Vec<String> = a.diagnostics.iter().map(|d| format!("{:?}", d.code)).collect();
@@ -1145,7 +1145,7 @@ fn the_marking_records_the_stages_it_evaluates_at() {
 /// counts the time, whose stages and time its caller gives (W7-16 U5b2).
 #[test]
 fn the_slower_ticks_of_one_flow_and_an_instance_of_one() {
-    let src = "pub flow slow(p: F32 at block, x: F32 at sample) -> F32 at sample {
+    let src = "pub flow slow(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4)) + 1.0
   let b = prev~(a at (sample / 2))
   x * sample_rate() + (a at sample) + (b at sample) + (prev~(b) at sample)
@@ -1185,14 +1185,14 @@ pub flow calls(x: F32 at sample) -> F32 at sample {
 /// of none ([`FlowInfo::node_stage`]).
 #[test]
 fn the_table_gives_the_runs_of_the_stages_of_the_callees() {
-    let src = "pub flow gc(x: F32 at sample, p: F32 at block) -> F32 at sample {
+    let src = "pub flow gc(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p at (sample / 4)) + 1.0
   x + (a at sample)
 }
-pub flow ch(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow ch(x: F32 at sample, p: F32 at param) -> F32 at sample {
   gc~(x, p) * F32.from(sample_tick())
 }
-pub flow top(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow top(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let d = prev~(p at (sample / 2))
   ch~(x, p) + (par~ i in 0..<2 { ch~(x, p) })[1] + (d at sample)
 }
@@ -1254,7 +1254,7 @@ pub flow mid(x: F32 at (sample / 4096)) -> F32 at sample { leaf~(x).down~(4096) 
         let at = |s: onsa_diag::Span| src[s.start as usize..s.end as usize].to_string();
         a.diagnostics.iter().map(|d| (format!("{:?}", d.code), at(d.span), d.notes.len())).collect::<Vec<_>>()
     };
-    let t = "pub flow t(p: F32 at block) -> F32 at sample { mid~(p).up~(2).down~(4096).down~(4) at sample }\n";
+    let t = "pub flow t(p: F32 at param) -> F32 at sample { mid~(p).up~(2).down~(4096).down~(4) at sample }\n";
     let got = past(t);
     assert_eq!(got, [("E0808".to_string(), "down".to_string(), 2)]);
     let a = check(&format!("{leaf}{t}"));
@@ -1262,9 +1262,9 @@ pub flow mid(x: F32 at (sample / 4096)) -> F32 at sample { leaf~(x).down~(4096) 
     assert_eq!(a.diagnostics[0].span.start as usize, leaf.len() + t.find("down~(4096)").unwrap());
     let notes: Vec<&str> = a.diagnostics[0].notes.iter().map(|n| n.message.as_str()).collect();
     assert!(notes[0].contains("`t`") && notes[0].contains("`mid`") && notes[1].contains("`leaf`"), "{notes:?}");
-    assert!(past("pub flow t(p: F32 at block) -> F32 at sample { mid~(p).down~(4096) at sample }\n").is_empty());
-    let alone = "pub flow m2(p: F32 at block) -> F32 at sample { leaf~(p).down~(1048576).down~(1048576) at sample }
-pub flow t(p: F32 at block) -> F32 at sample { m2~(p).down~(2) at sample }
+    assert!(past("pub flow t(p: F32 at param) -> F32 at sample { mid~(p).down~(4096) at sample }\n").is_empty());
+    let alone = "pub flow m2(p: F32 at param) -> F32 at sample { leaf~(p).down~(1048576).down~(1048576) at sample }
+pub flow t(p: F32 at param) -> F32 at sample { m2~(p).down~(2) at sample }
 ";
     assert_eq!(past(alone).iter().map(|d| d.1.as_str()).collect::<Vec<_>>(), ["down"]);
     assert!(past(alone)[0].2 == 1, "the E0808 of `m2` alone, with the note of its chain");
@@ -1288,20 +1288,20 @@ pub flow mid(x: F32 at (sample / 4096)) -> F32 at sample { leaf~(x).down~(4096) 
         a.diagnostics.iter().map(at).collect::<Vec<_>>()
     };
     // (1) 2^12 of `mid`, then 2^24 at `.down~(4096)`, past it at `.down~(2)`.
-    let got = errors("pub flow t(p: F32 at block) -> F32 at sample { mid~(p).down~(4096).down~(2) at sample }\n");
+    let got = errors("pub flow t(p: F32 at param) -> F32 at sample { mid~(p).down~(4096).down~(2) at sample }\n");
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].0 == "E0808" && got[0].1.starts_with("down~(2)"), "{got:?}");
     // (2) The N of 3 is the error, not the product past 2^24, in either order.
     for chain in ["down~(3).down~(33554432)", "down~(33554432).down~(3)"] {
-        let got = errors(&format!("pub flow t(p: F32 at block) -> F32 at sample {{ leaf~(p).{chain} at sample }}\n"));
+        let got = errors(&format!("pub flow t(p: F32 at param) -> F32 at sample {{ leaf~(p).{chain} at sample }}\n"));
         assert_eq!(got.len(), 1, "{chain}: {got:?}");
         assert!(got[0].0 == "E0808" && got[0].1.starts_with("3)"), "{chain}: {got:?}");
     }
     // (3) Only `past` has the error: `user` calls it, `outer` calls `user`.
     let got = errors(
-        "pub flow past(p: F32 at block) -> F32 at sample { leaf~(p).down~(8192).down~(8192) at sample }
-pub flow user(p: F32 at block) -> F32 at sample { past~(p) }
-pub flow outer(p: F32 at block) -> F32 at sample { user~(p).down~(8192) at sample }
+        "pub flow past(p: F32 at param) -> F32 at sample { leaf~(p).down~(8192).down~(8192) at sample }
+pub flow user(p: F32 at param) -> F32 at sample { past~(p) }
+pub flow outer(p: F32 at param) -> F32 at sample { user~(p).down~(8192) at sample }
 ",
     );
     assert_eq!(got.len(), 1, "{got:?}");
@@ -1334,20 +1334,20 @@ flow last4(x: F32 at (sample * 4)) -> F32 at sample { x[3] }
 flow dws4(x: F32 at sample) -> F32 at (sample / 4) { last4~(x).down~(4) }
 flow dup2(x: F32 at sample) -> F32 at (sample * 2) { [x, x] }
 flow r0(x: F32 at (sample * 2)) -> F32 at sample { x[0] }
-flow mk4(p: F32 at block) -> F32 at (sample * 4) { [p, p, p, p] }
+flow mk4(p: F32 at param) -> F32 at (sample * 4) { [p, p, p, p] }
 flow pick0(x: F32 at (sample * 4)) -> F32 at sample { x[0] }
 pub flow w0(x: F32 at sample, c: Bool at sample) -> F32 at sample { xh~(x).when~(c) }
-pub flow w1(x: F32 at sample, c: Bool at block) -> F32 at sample { xh~(dws4~(x)).down~(4).when~(c) at sample }
-pub flow w2(x: F32 at sample, c: Bool at block) -> F32 at sample { xh~(dws4~(x)).when~(c).down~(4) at sample }
-pub flow w3(x: F32 at sample, c: Bool at block) -> F32 at sample { dws4~(x).when~(c) at sample }
+pub flow w1(x: F32 at sample, c: Bool at param) -> F32 at sample { xh~(dws4~(x)).down~(4).when~(c) at sample }
+pub flow w2(x: F32 at sample, c: Bool at param) -> F32 at sample { xh~(dws4~(x)).when~(c).down~(4) at sample }
+pub flow w3(x: F32 at sample, c: Bool at param) -> F32 at sample { dws4~(x).when~(c) at sample }
 pub flow w4(x: F32 at sample, c: Bool at sample) -> F32 at sample { r0~(xh~(dup2~(x)).when~(c).up~(2)) }
 pub flow w5(x: F32 at sample, c: Bool at sample) -> F32 at sample { r0~(xh~(dup2~(x)).up~(2).when~(c)) }
-pub flow w6(x: F32 at sample, a: Bool at block, b: Bool at block) -> F32 at sample {
+pub flow w6(x: F32 at sample, a: Bool at param, b: Bool at param) -> F32 at sample {
   xh~(dws4~(x)).when~(a).down~(4).when~(b) at sample
 }
-pub flow w7(p: F32 at block, c: Bool at sample) -> F32 at sample { pick0~(mk4~(p).when~(c)) }
-pub flow w8(p: F32 at block, c: Bool at block) -> F32 at sample { mk4~(p).when~(c).down~(4) }
-pub flow w9(p: F32 at block, c: Bool at sample) -> F32 at sample { mk4~(p).down~(4).when~(c) }
+pub flow w7(p: F32 at param, c: Bool at sample) -> F32 at sample { pick0~(mk4~(p).when~(c)) }
+pub flow w8(p: F32 at param, c: Bool at param) -> F32 at sample { mk4~(p).when~(c).down~(4) }
+pub flow w9(p: F32 at param, c: Bool at sample) -> F32 at sample { mk4~(p).down~(4).when~(c) }
 flow mk2() -> F32 at (sample * 2) { [cnt~(), 0.0] }
 pub flow w10(c: Bool at init) -> F32 at sample { pick0~(mk2~().down~(2).when~(c).up~(2).up~(2)) }
 ";
@@ -1466,28 +1466,28 @@ fn the_table_of_a_reset_if_around_a_when() {
   let n = prev~(^n) + 1.0
   n
 }
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
-flow slot4(f: F32 at block) -> F32 at sample {
+flow slot4(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(4)
   (s at sample) + cnt~()
 }
-flow slot8(f: F32 at block) -> F32 at sample {
+flow slot8(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(8)
   (s at sample) + cnt~()
 }
 flow g2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] }
-pub flow r1(p: Bool at block, c: Bool at sample) -> F32 at sample { slot4~(1.0).when~(c).reset_if~(p at (sample / 2)) }
-pub flow r2(p: Bool at block, c: Bool at sample) -> F32 at sample {
+pub flow r1(p: Bool at param, c: Bool at sample) -> F32 at sample { slot4~(1.0).when~(c).reset_if~(p at (sample / 2)) }
+pub flow r2(p: Bool at param, c: Bool at sample) -> F32 at sample {
   g2~(slot8~(1.0).when~(c).up~(2).reset_if~(p at (sample / 2)))
 }
-pub flow r3(p: Bool at block, q: Bool at block, c: Bool at sample) -> F32 at sample {
+pub flow r3(p: Bool at param, q: Bool at param, c: Bool at sample) -> F32 at sample {
   slot4~(1.0).when~(c).reset_if~(p at (sample / 2)).when~(q)
 }
 pub flow r4(c: Bool at sample, r: Bool at sample) -> F32 at sample { cnt~().when~(c).reset_if~(r) }
-pub flow r5(p: Bool at block, q: Bool at block, c: Bool at sample) -> F32 at sample {
+pub flow r5(p: Bool at param, q: Bool at param, c: Bool at sample) -> F32 at sample {
   slot8~(1.0).when~(c).reset_if~(p at (sample / 4)).when~(q).reset_if~(p at (sample / 2))
 }
 ";
@@ -1536,8 +1536,8 @@ pub flow r5(p: Bool at block, q: Bool at block, c: Bool at sample) -> F32 at sam
 #[test]
 fn a_condition_is_read_at_the_stage_of_the_op_that_lowers_it() {
     let heads = "flow cnt() -> F32 at sample {\n  let n = prev~(^n) + 1.0\n  n\n}
-flow acc(f: F32 at block) -> F32 at sample {\n  let n = f + prev~(^n)\n  n\n}
-flow slot2(f: F32 at block) -> F32 at sample {\n  let s = acc~(f).down~(2)\n  (s at sample) + cnt~()\n}
+flow acc(f: F32 at param) -> F32 at sample {\n  let n = f + prev~(^n)\n  n\n}
+flow slot2(f: F32 at param) -> F32 at sample {\n  let s = acc~(f).down~(2)\n  (s at sample) + cnt~()\n}
 flow mk4() -> F32 at (sample * 4) {\n  let n = cnt~()\n  [n, n, n, n]\n}
 flow g2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] }
 flow pk2(x: Bool at (sample * 2)) -> Bool at sample { x[1] }
@@ -1571,7 +1571,7 @@ flow h4(c: Bool at sample) -> Bool at (sample / 4) { pk4~(c).down~(4) }
         "cnt~().up~(2).when~(sample_tick() % 3 == 0).down~(2).when~(c)",
         "cnt~().up~(2).reset_if~(sample_tick() % 3 == 0).down~(2).when~(c)",
         "cnt~().up~(2).when~(sample_tick() % 3 == 0).down~(2).up~(2).down~(2).when~(c)",
-        // A `reset_if~` with ratios outside it other than the `.down~(2)` of the rows above (S-1230): its condition is a value of the parameter kinds, `sample_tick()` or a signal of the clock
+        // A `reset_if~` with ratios outside it other than the `.down~(2)` of the rows above (S-1230): its condition is a tickless value, `sample_tick()` or a signal of the clock
         // that the blocks right of it give, so its tick R is that clock in the caller's terms and the read stage follows it.
         "cnt~().up~(2).reset_if~(p).down~(2).up~(2).down~(2)",
         "cnt~().up~(2).reset_if~(h2~(r)).down~(2).up~(2).down~(2)",
@@ -1586,7 +1586,7 @@ flow h4(c: Bool at sample) -> Bool at (sample / 4) { pk4~(c).down~(4) }
     let mut src = heads.to_string();
     for (k, ch) in chains.iter().enumerate() {
         src += &format!(
-            "pub flow t{k}(p: Bool at block, c: Bool at sample, r: Bool at sample) -> F32 at sample {{ {ch} }}\n"
+            "pub flow t{k}(p: Bool at param, c: Bool at sample, r: Bool at sample) -> F32 at sample {{ {ch} }}\n"
         );
     }
     let a = check(&src);
@@ -1627,7 +1627,7 @@ flow h4(c: Bool at sample) -> Bool at (sample / 4) { pk4~(c).down~(4) }
 /// §11.4, S-1230: a condition of `sample_tick()` alone is of its clock W of
 /// the caller, as with the `at` of W: where the stage that reads it is
 /// faster (moved by a `.when~` outside), in a field written at W, else with
-/// no field; a value of the parameter kinds in it too.
+/// no field; a tickless value in it too.
 #[test]
 fn a_condition_of_sample_tick_alone_is_kept_at_the_tick_of_w() {
     let head = "flow cnt() -> F32 at sample {\n  let n = prev~(^n) + 1.0\n  n\n}\n";
@@ -1653,7 +1653,7 @@ fn a_condition_of_sample_tick_alone_is_kept_at_the_tick_of_w() {
                 let at = at.replace('W', &format!("(sample / {})", 1 << -w)).replace("(sample / 1)", "sample");
                 let seen = [bare.to_string(), at].map(|cond| {
                     let chain = chain.replace('M', &format!("{m}({cond})"));
-                    let src = format!("{head}pub flow t(p: Bool at block, c: Bool at sample) -> F32 at sample {{\n  let u = if p && c {{ 1.0 }} else {{ 0.0 }}\n  u + {chain}\n}}\n");
+                    let src = format!("{head}pub flow t(p: Bool at param, c: Bool at sample) -> F32 at sample {{\n  let u = if p && c {{ 1.0 }} else {{ 0.0 }}\n  u + {chain}\n}}\n");
                     let a = check(&src);
                     assert!(a.diagnostics.is_empty(), "{chain}: {:?}", a.diagnostics);
                     let f = flow(&a, "t");
@@ -1674,13 +1674,13 @@ fn a_condition_of_sample_tick_alone_is_kept_at_the_tick_of_w() {
     }
 }
 
-/// §11.3: a value of the parameter kinds alone `at` a tick (through a `let`
+/// §11.3: a tickless value alone `at` a tick (through a `let`
 /// too) is not gathered into a ring in a block, as with no `at`; a signal
 /// is (the review of W7-10 U3a, its 1b).
 #[test]
-fn a_condition_of_the_parameter_kinds_at_a_tick_has_no_port() {
+fn a_condition_of_the_tickless_clocks_at_a_tick_has_no_port() {
     let src = "flow cnt() -> F32 at sample {\n  let n = prev~(^n) + 1.0\n  n\n}
-pub flow t(p: Bool at block, q: Bool at block, c: Bool at sample) -> F32 at sample {
+pub flow t(p: Bool at param, q: Bool at param, c: Bool at sample) -> F32 at sample {
   let b = p at sample
   let x = cnt~().when~(p at sample).up~(2).down~(2)
   let y = cnt~().reset_if~(p at (sample / 2)).up~(4).down~(4)
@@ -1703,7 +1703,7 @@ pub flow t(p: Bool at block, q: Bool at block, c: Bool at sample) -> F32 at samp
 
 /// §11.10, §11.9: the condition of a modifier inside a block of a clock faster than the `.down~` that closes the block is gathered by that
 /// boundary, as the inputs of the head are (a ring, from the `sample` of its frame); one of the clock of the boundary or slower, and a value
-/// of the parameter kinds, are read where they are. The clock of the condition is its own in the caller's terms, and the ratios right of the
+/// of the tickless clocks, are read where they are. The clock of the condition is its own in the caller's terms, and the ratios right of the
 /// modifier are the frame it is compared in (the break side of S-1230: one mutant of that move out was caught by the cases only).
 #[test]
 fn a_condition_faster_than_the_boundary_that_closes_its_block_is_gathered() {
@@ -1731,7 +1731,7 @@ flow h4(c: Bool at sample) -> Bool at (sample / 4) { pk4~(c).down~(4) }
     ];
     let mut src = heads.to_string();
     for (k, (chain, ..)) in rows.iter().enumerate() {
-        src += &format!("pub flow t{k}(p: Bool at block, c: Bool at sample) -> F32 at sample {{ {chain} }}\n");
+        src += &format!("pub flow t{k}(p: Bool at param, c: Bool at sample) -> F32 at sample {{ {chain} }}\n");
     }
     let a = check(&src);
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);

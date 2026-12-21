@@ -24,7 +24,7 @@ pub flow g(x: F32 at sample) -> F32 at sample {
   x + prev~(x)
 }
 
-pub flow gp(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow gp(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x * p + prev~(x)
 }
 
@@ -126,21 +126,21 @@ pub flow par_with_a_condition(x: F32 at sample) -> F32 at sample {
   ys[0] + ys[1] * 10.0
 }
 
-pub flow down_chain_head_argument(n: F32 at block) -> F32 at sample {
+pub flow down_chain_head_argument(n: F32 at param) -> F32 at sample {
   let d4 = prev~(n at (sample / 4), 1.0)
   let y4 = prev~(match~ ^v4 { V.A(b) => g~(b).down~(4), V.B => 0.0 })      //~ E0801
   let v4: V = if d4 > 1.5 { V.A(d4) } else { V.B }
   y4 at sample
 }
 
-pub flow slow_target_read_at_sample(n: F32 at block) -> F32 at sample {
+pub flow slow_target_read_at_sample(n: F32 at param) -> F32 at sample {
   let d4 = prev~(n at (sample / 4), 1.0)
   let y = prev~(match~ (^v4 at sample) { V.A(b) => g~(b), V.B => 0.0 })      //~ E0801
   let v4: V = if d4 > 1.5 { V.A(d4) } else { V.B }
   y
 }
 
-pub flow block_input_in_a_sum(x: F32 at sample, n: F32 at block) -> F32 at sample {
+pub flow block_input_in_a_sum(x: F32 at sample, n: F32 at param) -> F32 at sample {
   let y = prev~(g~(x) + (match~ ^v { V.A(b) => gp~(x, b), V.B => 0.0 }))   //~ E0801
   let v: V = if n > 0.0 { V.A(n) } else { V.B }
   y

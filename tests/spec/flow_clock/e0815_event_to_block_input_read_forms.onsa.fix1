@@ -3,8 +3,8 @@
 // spec = ["§11.5", "§11.11", "§18.1"]
 // fixes = 1
 
-// W7-11 U1a/i2 (spec §11.11: "`block` の入力への候補は、入力の宣言を `at sample` にする形"; §18.1: the candidate leaves no error of the same stage or an earlier one in the units its edits touch, or there is no candidate): an event
-// value given to a `block` input whose flow reads it as an operand of its output has the candidate, in each form, whatever the order of the declarations (the last flows are called before they are declared). A call with a `when~`, of a copy
+// W7-11 U1a/i2 (spec §11.11: "`param` の入力への候補は、入力の宣言を `at sample` にする形"; §18.1: the candidate leaves no error of the same stage or an earlier one in the units its edits touch, or there is no candidate): an event
+// value given to a `param` input whose flow reads it as an operand of its output has the candidate, in each form, whatever the order of the declarations (the last flows are called before they are declared). A call with a `when~`, of a copy
 // of a `par~` and of a flow with other nodes is the same. The forms with no candidate are in e0815_event_to_block_input_no_candidate.onsa.
 
 pub rt fn twice(i: U32) -> U32 {

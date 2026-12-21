@@ -147,7 +147,7 @@ fn most(n: &PlanNode, ops: &[Op]) -> u32 {
             let up = n.bounds.get(*bound as usize).map_or(0, |b| b.ratio.0.unsigned_abs());
             let of = |y: ClockStage| match y {
                 ClockStage::Tick(k) => up.saturating_sub(k.0.unsigned_abs()),
-                ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => 0,
+                ClockStage::Init | ClockStage::Param | ClockStage::Event(_) => 0,
             };
             let runs =
                 |(y, ops): &(_, Vec<Op>)| most(n, ops).saturating_mul(1u32.checked_shl(of(*y)).unwrap_or(u32::MAX));

@@ -15,16 +15,16 @@
 // and flow_stage_order_type_before_flow_check.onsa.
 
 pub fn id1(a: F32) -> F32 { a }
-pub flow pass(c: F32 at block) -> F32 at sample { c }
+pub flow pass(c: F32 at param) -> F32 at sample { c }
 
-pub flow pass_then_vdelay_over(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_then_vdelay_over(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let b = vdelay~(x, d, 16777217)
   x
 }
 
-pub flow at_then_vdelay_over(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_vdelay_over(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let b = vdelay~(x, d, 16777217)
   x
 }

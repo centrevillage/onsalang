@@ -14,8 +14,8 @@
 //   E0412  the number of arguments is not the one of the heading (11.4: "the same E0412 as a function and a user flow");
 //   E0401  a type that is not the one of the heading (3.3: no implicit conversion): a F64, a Bool, an integer literal, an output declared F64;
 //   E0810  the generated `render`, `process`, `process_inplace` of a flow with a `sample / N` input or output (11.6, 11.9: "関数は使う所の E0810"); `init`, `reset` and `State` are generated (11.9).
-// The right forms stay accepted (no marker): the output `at sample` of a slow output, a slow output declared by the flow itself, a `block` value, a constant and a slow input declared `at (sample / N)` for the slow input of `lin_up`,
-// the chain, the nesting with a modifier on a slow argument, `when~` and `reset_if~` with a `block` condition (read at the slow ticks).
+// The right forms stay accepted (no marker): the output `at sample` of a slow output, a slow output declared by the flow itself, a `param` value, a constant and a slow input declared `at (sample / N)` for the slow input of `lin_up`,
+// the chain, the nesting with a modifier on a slow argument, `when~` and `reset_if~` with a `param` condition (read at the slow ticks).
 
 use std.dsp.{cut_down16, cut_down32, cut_down64, avg_down16, avg_down32, avg_down64, lin_up16, lin_up32, lin_up64}
 
@@ -29,7 +29,7 @@ pub flow ok_slow_output(x: F32 at sample) -> F32 at (sample / 32) {
   avg_down32~(x)
 }
 
-pub flow ok_lin_block(p: F32 at block) -> F32 at sample {
+pub flow ok_lin_block(p: F32 at param) -> F32 at sample {
   lin_up64~(p)
 }
 
@@ -53,15 +53,15 @@ pub flow ok_promoted(x: F32 at sample) -> F32 at sample {
   lin_up16~(avg_down32~(x) at (sample / 16))
 }
 
-pub flow ok_when_block(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow ok_when_block(x: F32 at sample, c: Bool at param) -> F32 at sample {
   cut_down32~(x).when~(c) at sample
 }
 
-pub flow ok_reset_if_block(x: F32 at sample, r: Bool at block) -> F32 at sample {
+pub flow ok_reset_if_block(x: F32 at sample, r: Bool at param) -> F32 at sample {
   avg_down64~(x).reset_if~(r) at sample
 }
 
-pub flow ok_reset_if_sample_on_a_sample_output(p: F32 at block, r: Bool at sample) -> F32 at sample {
+pub flow ok_reset_if_sample_on_a_sample_output(p: F32 at param, r: Bool at sample) -> F32 at sample {
   lin_up16~(p).reset_if~(r)
 }
 
@@ -84,7 +84,7 @@ pub flow avg_without_tilde(x: F32 at sample) -> F32 at sample {
   avg_down32(x) at sample //~ E0811
 }
 
-pub flow lin_without_tilde(p: F32 at block) -> F32 at sample {
+pub flow lin_without_tilde(p: F32 at param) -> F32 at sample {
   lin_up64(p) //~ E0811
 }
 
@@ -95,15 +95,15 @@ pub flow cut_without_tilde_in_a_let(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- a state in an arm that is not always taken (E0811)
 
-pub flow cut_in_an_if_arm(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow cut_in_an_if_arm(x: F32 at sample, c: Bool at param) -> F32 at sample {
   if c { cut_down16~(x) at sample } else { x } //~ E0811
 }
 
-pub flow lin_in_an_else_arm(p: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow lin_in_an_else_arm(p: F32 at param, c: Bool at param) -> F32 at sample {
   if c { 0.0 } else { lin_up16~(p) } //~ E0811
 }
 
-pub flow avg_in_a_match_arm(x: F32 at sample, n: U32 at block) -> F32 at sample {
+pub flow avg_in_a_match_arm(x: F32 at sample, n: U32 at param) -> F32 at sample {
   match n {
     0 => x,
     _ => avg_down32~(x) at sample, //~ E0811
@@ -120,7 +120,7 @@ pub flow avg_on_the_right_of_or(x: F32 at sample, c: Bool at sample) -> Bool at 
   c || (avg_down32~(x) at sample) > 0.5 //~ E0806
 }
 
-pub flow lin_on_the_right_of_and(p: F32 at block, c: Bool at sample) -> Bool at sample {
+pub flow lin_on_the_right_of_and(p: F32 at param, c: Bool at sample) -> Bool at sample {
   c && lin_up64~(p) > 0.5 //~ E0806
 }
 
@@ -180,7 +180,7 @@ pub flow avg_without_an_argument() -> F32 at sample {
   avg_down32~() at sample //~ E0412
 }
 
-pub flow lin_with_two_arguments(a: F32 at block, b: F32 at block) -> F32 at sample {
+pub flow lin_with_two_arguments(a: F32 at param, b: F32 at param) -> F32 at sample {
   lin_up64~(a, b) //~ E0412
 }
 
@@ -198,7 +198,7 @@ pub flow cut_of_an_integer_literal() -> F32 at sample {
   cut_down32~(1) at sample //~ E0401
 }
 
-pub flow lin_of_a_f64(p: F64 at block) -> F32 at sample {
+pub flow lin_of_a_f64(p: F64 at param) -> F32 at sample {
   lin_up16~(p) //~ E0401
 }
 

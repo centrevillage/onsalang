@@ -43,7 +43,7 @@ pub fn function_type_argument(f: fn(F32 at sample) -> F32) -> F32 {  //~ E0020
   f.(1.0)
 }
 
-pub fn nested_type_argument(x: Option[Option[F32 at block]]) -> F32 {  //~ E0020
+pub fn nested_type_argument(x: Option[Option[F32 at param]]) -> F32 {  //~ E0020
   0.5
 }
 
@@ -61,7 +61,7 @@ pub struct FieldInAnArray {
 
 pub struct FieldAtBlock {
   a: F32,
-  b: I32 at block,                                  //~ E0020
+  b: I32 at param,                                  //~ E0020
 }
 
 pub enum VariantElement {
@@ -100,7 +100,7 @@ pub fn var_in_a_fn(x: F32) -> F32 {
 }
 
 pub fn var_with_a_type_argument(x: Option[F32]) -> F32 {
-  var y: Option[F32 at block] = x                   //~ E0020
+  var y: Option[F32 at param] = x                   //~ E0020
   0.5
 }
 
@@ -136,16 +136,16 @@ pub flow output_tuple(x: F32 at sample) -> (F32 at sample, F32) {  //~ E0020
   (x, x)
 }
 
-pub flow second_input(x: F32 at sample, p: Option[F32 at block]) -> F32 at sample {  //~ E0020
+pub flow second_input(x: F32 at sample, p: Option[F32 at param]) -> F32 at sample {  //~ E0020
   x
 }
 
 // ---- removed: the flow input or output has its clock after the type already -------------------------
 
-pub flow input_with_a_clock(x: Option[F32 at sample] at block) -> F32 at sample {  //~ E0020
+pub flow input_with_a_clock(x: Option[F32 at sample] at param) -> F32 at sample {  //~ E0020
   0.5
 }
 
-pub flow output_with_a_clock(x: F32 at sample) -> [F32 at block; 2] at sample {  //~ E0020
+pub flow output_with_a_clock(x: F32 at sample) -> [F32 at param; 2] at sample {  //~ E0020
   [x, x]
 }

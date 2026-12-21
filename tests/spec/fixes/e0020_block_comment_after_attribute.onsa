@@ -52,7 +52,7 @@ pub flow after_param(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
   /** After the attribute of an input. */          //~ E0020
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -61,7 +61,7 @@ pub flow before_param(
   x: F32 at sample,
   /** Before the attribute of an input: documents it. */ //~ E0020
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

@@ -21,7 +21,7 @@
 //! - `inputs: Vec<LocalId>` — locals of the inputs, in signature order.
 //! - `lets: Vec<FlowLet>` — the top-level `let`s in source order. `state`
 //!   is set when a local of the `let` is read at a stage that is not its own
-//!   (an `Init` `let` read at `Block` / `sample`, a `Block` `let` read at
+//!   (an `Init` `let` read at `Param` / `sample`, a `Param` `let` read at
 //!   `sample`; S-05, [`FlowInfo::stored`]): those become state fields.
 //!   `let`s of `Clock::Const` are never state (they can be inlined).
 //! - `nodes: Vec<PlanNode>` — the plan of the stateful nodes (R-91 (1),
@@ -55,7 +55,7 @@
 //!   [`hoist`]): chosen by the marking, which reads their parts at their
 //!   stage, so `read_at` comes of the choice. [`FlowInfo::hoist_of`] gives
 //!   the one of an expression. One in a conditional position whose
-//!   conditions are decided at `init` or `block` is `guarded` (S-1157):
+//!   conditions are decided at `init` or `param` is `guarded` (S-1157):
 //!   the conditions on its path are read at its stage too.
 //! - `konsts` — constants in source order. Under a condition, `checks`
 //!   gives the stage checking for panic ([`FlowInfo::check_of`], S-888 (c′)).
@@ -70,7 +70,7 @@
 //!   hold ([`FlowInfo::field_at`]) and gives them their Core types.
 //! - `sample_rate_at: Option<ClockStage>` — the latest stage at which
 //!   `sample_rate()` is read (`None`: never; `Init`: no state field needed;
-//!   `Block` / `Tick`: store it, S-05). `sample_rate_calls` lists the calls.
+//!   `Param` / `Tick`: store it, S-05). `sample_rate_calls` lists the calls.
 //! - `eval_at`, `time_at`, `work`, `late`, `back` — of the same walk: the
 //!   stages it evaluates a part of the body at (the `stages` come of them),
 //!   those of `sample_tick()` (the `time` comes of them), and the `let`s that
@@ -245,8 +245,8 @@ pub struct FlowLet {
     pub ty: TyId,
     pub clock: Clock,
     /// The stage it is evaluated at, as a clock (§11.3, S-1196): its clock,
-    /// but of a value of the parameter kinds alone, theirs (`let m = p at
-    /// (sample / 4)`, `p` at `block`, is of `block`).
+    /// but of a tickless value alone, theirs (`let m = p at
+    /// (sample / 4)`, `p` at `param`, is of `param`).
     pub stage: Clock,
     pub init: ExprId,
     pub span: Span,
@@ -304,9 +304,9 @@ impl ClockInfo {
     }
 
     /// The stage `e` is evaluated at, as a clock (§11.3, S-1196): of an
-    /// expression decided by values of the parameter kinds alone, theirs,
+    /// expression decided by tickless values alone, theirs,
     /// whatever clock an `at` gives it (`(n at sample) / m`, `m` and `n` at
-    /// `block`, is of `block`); of one that reads a tick, its clock. Made
+    /// `param`, is of `param`); of one that reads a tick, its clock. Made
     /// once by the walk (`clocks::stages`).
     pub fn stage(&self, e: ExprId) -> Option<Clock> {
         self.stages.get(&e).or(self.exprs.get(&e)).copied()
@@ -351,7 +351,7 @@ pub struct ArgRead {
     /// The stage of the caller that reads it where that is not the stage of
     /// `at` (§11.10, S-1209): of an input of the head of a chain and of a
     /// condition a `.when~` moves to its W, or the distance of a variable
-    /// delay split at init or block (§11.4). `at` stays the clock of the
+    /// delay split at init or param (§11.4). `at` stays the clock of the
     /// port, the root of `sample_tick()` (of a condition of it alone, W:
     /// S-1230) and the judgement of a burst.
     pub stage: Option<ClockStage>,

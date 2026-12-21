@@ -664,7 +664,7 @@ impl Types {
     /// Whether the type `ty` is written in parentheses when a `uses` or an
     /// `at` follows it (`follows`): a function type there would take that
     /// `uses` or `at` as its own result's (`fn() -> (fn()) uses {Alloc}` is
-    /// not `fn() -> fn() uses {Alloc}`, §8.1; `g: (fn(F32) -> F32) at block`,
+    /// not `fn() -> fn() uses {Alloc}`, §8.1; `g: (fn(F32) -> F32) at param`,
     /// §11.3, S-367). The one rule, for [`Self::display`] and the signatures
     /// of `onsa interface` (W3-20/b, W3-10).
     pub fn parens_before_uses(&self, ty: TyId, follows: bool) -> bool {

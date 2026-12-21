@@ -3,7 +3,7 @@
 init 0 when_block_values.gate_signal sr=0x41000000
 process 0 frames=8 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000 0x40e00000 0x41000000] c=[true false true true false true true true]
 out=[0x00000000 0x00000000 0x3f800000 0x3f800000 0x40800000 0x41000000 0x41000000 0x41600000]
-@ a condition of the kind block is read at the time of the run, and the head still gathers its input while the part is stopped
+@ a condition of the kind param is read at the time of the run, and the head still gathers its input while the part is stopped
 init 0 when_block_values.gate_block sr=0x41000000
 init 1 when_block_values.gate_block sr=0x41000000
 init 2 when_block_values.gate_block sr=0x41000000

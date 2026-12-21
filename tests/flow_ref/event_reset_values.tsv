@@ -110,7 +110,7 @@ process 1 frames=8 in x=[1 1 1 1 1 1 1 1] r=[0 5 0 0 6 0 0 0] s=[0 0 0 2 6 0 0 0
 out=[1 1 2 1 1 2 3 4]
 process 2 frames=8 in x=[1 1 1 1 1 1 1 1] r=[0 5 0 0 0 7 0 0] c=[0 0 0 0 1 1 0 0]
 out=[1 1 2 3 1 1 2 3]
-@ a condition of the kind block or a constant next to an event: true resets at each frame, false does nothing
+@ a condition of the kind param or a constant next to an event: true resets at each frame, false does nothing
 init 0 event_reset_values.chain_block sr=0x41000000
 init 1 event_reset_values.chain_false sr=0x41000000
 init 2 event_reset_values.chain_true sr=0x41000000
@@ -140,7 +140,7 @@ out=[0x40e00000 0x40e00000 0x3f800000 0x40e00000 0x40e00000 0xbf800000 0x4080000
 init 0 event_reset_values.loop_sum sr=0x41000000
 process 0 frames=7 in x=[1 2 6 3 4 5 1]
 out=[0 1 0 6 9 0 5]
-@ a delay of an event with a condition of the kind block: true resets at each tick of the event, so each tick gives the init; false does nothing
+@ a delay of an event with a condition of the kind param: true resets at each tick of the event, so each tick gives the init; false does nothing
 init 0 event_reset_values.prev_block sr=0x41000000
 init 1 event_reset_values.prev_block sr=0x41000000
 process 0 params k=false frames=6 in x=[0 0 5 0 3 0]

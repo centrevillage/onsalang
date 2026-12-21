@@ -4,7 +4,7 @@
 
 // W9-12 B5'/t, S-146 (spec §11.3): a constant `let` of a flow whose evaluation panics is E0419 at its expression (§6.6), and what reads it has no value and so no diagnostic of its own, the same as a `const` that reads
 // a constant whose initializer panicked (const_order_panics.onsa, flow_const_eval_failed.onsa; §18.1: "読めなかった部分は…それを使う側には診断を出さない"; §6.6: a constant of a cycle "誤りの値として扱う（それを読む定数や型の中の長さには診断を出さない）"):
-// another constant `let` (a chain, a destructuring), an expression of the `block` stage, the expressions of the `sample` stage and the output, and the `let` of a flow that is called. The spec does not say it in so many words
+// another constant `let` (a chain, a destructuring), an expression of the `param` stage, the expressions of the `sample` stage and the output, and the `let` of a flow that is called. The spec does not say it in so many words
 // for a `let` of a flow (the sentences are about the declarations): this is the reading of the sentence for the constants, and the file is apart for that. Two failing expressions in one flow are two
 // diagnostics, one at each (§18.1: "Core への降下とビルド … の診断は…単位で絞らず全て報告し、位置・コード・文面が同じものだけを一つにする"; each expression of the constant clock is an entry of the evaluation of its own, as the initializer of a `const` is).
 // A reader that is another failing expression of its own (`7 / ZERO` after a failed `let`) is reported once. A global `const` that failed is read by a flow in flow_const_global_failed_read.onsa. `x` is the `sample` input.
@@ -28,7 +28,7 @@ pub flow read_by_a_sample_expression_and_the_output(x: U32 at sample) -> U32 at 
   y + a
 }
 
-pub flow read_by_a_block_let(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow read_by_a_block_let(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let a = BIG + 1 //~ E0419
   let d = p + a
   x + d

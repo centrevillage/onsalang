@@ -80,11 +80,11 @@ impl P {
   }
 }
 
-pub flow length_of_a_flow_input(n: U32 at block, a: [F32; n] at sample) -> F32 at sample {   //~ E0417
+pub flow length_of_a_flow_input(n: U32 at param, a: [F32; n] at sample) -> F32 at sample {   //~ E0417
   0.0
 }
 
-pub flow length_in_the_result_of_a_flow(n: U32 at block, x: F32 at sample) -> [F32; n] at sample {   //~ E0417
+pub flow length_in_the_result_of_a_flow(n: U32 at param, x: F32 at sample) -> [F32; n] at sample {   //~ E0417
   [x; 2]
 }
 

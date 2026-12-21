@@ -20,18 +20,18 @@ flow rs(x: F32 at sample) -> F32 at sample {
   y
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
 }
 
-flow gk(x: F32 at sample, g: F32 at block, k: F32 at init) -> F32 at sample {
+flow gk(x: F32 at sample, g: F32 at param, k: F32 at init) -> F32 at sample {
   let h = g * 3.0
   let y = x * h + k + prev~(^y)
   y
@@ -53,7 +53,7 @@ pub flow by_signal(r: Bool at sample) -> F32 at sample {
   rs~(ramp~()).reset_if~(r)
 }
 
-pub flow by_block(r: Bool at block) -> F32 at sample {
+pub flow by_block(r: Bool at param) -> F32 at sample {
   rs~(ramp~()).reset_if~(r)
 }
 
@@ -62,15 +62,15 @@ pub flow by_edge(s: Bool at sample) -> F32 at sample {
   rs~(ramp~()).reset_if~(s && !pb)
 }
 
-pub flow by_grid(c: Bool at block) -> F32 at sample {
+pub flow by_grid(c: Bool at param) -> F32 at sample {
   rs~(ramp~()).reset_if~(c at (sample / 4))
 }
 
-pub flow in_when(w: Bool at sample, c: Bool at block) -> F32 at sample {
+pub flow in_when(w: Bool at sample, c: Bool at param) -> F32 at sample {
   rs~(ramp~()).reset_if~(c at (sample / 2)).when~(w)
 }
 
-pub flow kept(g: F32 at block, k: F32 at init, r: Bool at sample) -> F32 at sample {
+pub flow kept(g: F32 at param, k: F32 at init, r: Bool at sample) -> F32 at sample {
   gk~(ramp~(), g, k).reset_if~(r)
 }
 
@@ -82,7 +82,7 @@ pub flow slot_reset(r: Bool at sample) -> F32 at sample {
   slot~(1.0).reset_if~(r)
 }
 
-pub flow slot_when_block(c: Bool at block, r: Bool at sample) -> F32 at sample {
+pub flow slot_when_block(c: Bool at param, r: Bool at sample) -> F32 at sample {
   slot~(1.0).when~(c).reset_if~(r)
 }
 
@@ -90,7 +90,7 @@ pub flow slot_when_true(r: Bool at sample) -> F32 at sample {
   slot~(1.0).when~(true).reset_if~(r)
 }
 
-flow ws_block(c: Bool at block) -> F32 at sample {
+flow ws_block(c: Bool at param) -> F32 at sample {
   slot~(1.0).when~(c)
 }
 
@@ -98,7 +98,7 @@ flow ws_signal(c: Bool at sample) -> F32 at sample {
   slot~(1.0).when~(c)
 }
 
-pub flow wrapped_block(c: Bool at block, r: Bool at sample) -> F32 at sample {
+pub flow wrapped_block(c: Bool at param, r: Bool at sample) -> F32 at sample {
   ws_block~(c).reset_if~(r)
 }
 
@@ -152,7 +152,7 @@ test "a rising edge resets once: let pb = prev~(start) and reset_if~(start && !p
   assert b == [1.0, 2.0, 3.0, 4.0, 9.0, 6.0, 7.0, 15.0]
 }
 
-test "a condition of the kind block is read at each frame: the frames of a call where it is true all reset, the calls cut where it changes" {
+test "a condition of the kind param is read at each frame: the frames of a call where it is true all reset, the calls cut where it changes" {
   // r is true for the frames 0 .. 2 (1 2 3), false for 3 .. 5 (the sum goes on from 3: 7 12 18), true for 6 and 7 (7 8).
   var out: [F32; 8] = [0.0; 8]
   var st = by_block.init(8.0)
@@ -171,7 +171,7 @@ test "reset_if~(c at (sample / 4)) reads the condition at the grid of sample / 4
   assert out == [1.0, 3.0, 6.0, 10.0, 5.0, 11.0, 18.0, 26.0, 35.0, 45.0, 56.0, 68.0]
 }
 
-test "the values of the kinds block and init are not put back (the copy of the input and the part computed at block), the state is" {
+test "the values of the kinds param and init are not put back (the copy of the input and the part computed at param), the state is" {
   // y = 6 x + 10 + the last y (g = 2: h = 6, k = 10): 16 38 66, then the reset at the frame 3 gives 24 + 10 = 34, 74, 120. A copy of g, k or h put back to 0 would give 0 or 10 at the frame 3.
   let r: [Bool; 6] = [false, false, false, true, false, false]
   var out: [F32; 6] = [0.0; 6]
@@ -228,7 +228,7 @@ test "x.when~(c).reset_if~(r) resets the stopped frames too and the held output,
 
 test "x.when~(true).reset_if~(r) is not x.reset_if~(r) where the reset is at a tick of a slower stage of x: the reset is before the stage that the when moves (S-1228)" {
   // r at the frame 4, a grid: x = slot has the field s written at `sample / 2` first and the reset takes it back (1 2 103 104 after it), but a `when~` moves that stage to W and the reset is before it: the stage writes after the reset (s = 1, n = 1): 101 102 203 204.
-  // `when~(true)`, `when~(c)` with c a block value that holds, and a named flow that wraps the `when~` are the same chain, the same values. r at the frame 3 (no stage there): all give 101 102 203 1 102 103 204 205.
+  // `when~(true)`, `when~(c)` with c a param value that holds, and a named flow that wraps the `when~` are the same chain, the same values. r at the frame 3 (no stage there): all give 101 102 203 1 102 103 204 205.
   let r4: [Bool; 8] = [false, false, false, false, true, false, false, false]
   let r3: [Bool; 8] = [false, false, false, true, false, false, false, false]
   var a: [F32; 8] = [0.0; 8]

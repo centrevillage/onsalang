@@ -81,7 +81,7 @@ const BOUNDARY: &[Boundary] = &[
     },
     Boundary {
         name: "the Params of another flow in an input",
-        decls: "pub flow h(k: F32 at block, x: F32 at sample) -> F32 at sample { x * k }",
+        decls: "pub flow h(k: F32 at param, x: F32 at sample) -> F32 at sample { x * k }",
         flow: "pub flow g(p: h.Params at sample) -> F32 at sample { 1.0 }",
         spelling: "Params",
     },
@@ -128,7 +128,7 @@ const VALUE_CALLS: &[(&str, &str, &str)] = &[
     (
         "an input of a function type",
         "",
-        "pub flow g(f: (rt fn(F32) -> F32) at block, x: F32 at sample) -> F32 at sample { f.(x) }",
+        "pub flow g(f: (rt fn(F32) -> F32) at param, x: F32 at sample) -> F32 at sample { f.(x) }",
     ),
     (
         "an input of a function type at init",
@@ -143,7 +143,7 @@ const VALUE_CALLS: &[(&str, &str, &str)] = &[
     (
         "the input of a function type, in an argument",
         "rt fn twice(y: F32) -> F32 { y * 2.0 }",
-        "pub flow g(f: (rt fn(F32) -> F32) at block, x: F32 at sample) -> F32 at sample { twice(f.(x)) }",
+        "pub flow g(f: (rt fn(F32) -> F32) at param, x: F32 at sample) -> F32 at sample { twice(f.(x)) }",
     ),
 ];
 

@@ -11,11 +11,11 @@
 //   l (a delay of the input of the ticks of sample / 4, init 100): 100 100 100 100 1 1 1       s (the time of the tick of sample / 4): 0 0 0 0 4 4 4
 //   out = x t + 10 a + 100 b + 1000 l + 10000 s = 100000, 100002, 100206, 100212, 41230, 41240, 41252.
 
-flow quarter(p: F32 at block) -> F32 at sample {
+flow quarter(p: F32 at param) -> F32 at sample {
   prev~(p at (sample / 4)) at sample
 }
 
-flow half(p: F32 at block) -> F32 at sample {
+flow half(p: F32 at param) -> F32 at sample {
   prev~((p * 2.0) at (sample / 2)) at sample
 }
 
@@ -31,7 +31,7 @@ flow ticks4() -> U32 at (sample / 4) {
   sample_tick()
 }
 
-pub flow mix(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow mix(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x * F32.from(elapsed~()) + quarter~(p) * 10.0 + half~(p) * 100.0 + (lag4~(p) at sample) * 1000.0 + F32.from(ticks4~() at sample) * 10000.0
 }
 

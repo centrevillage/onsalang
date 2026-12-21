@@ -326,7 +326,7 @@ impl Diagnostic {
 
     /// The part of [`Diagnostic::choice_order`] a place decides (§18.1,
     /// S-1317): the start and the end of `span`, where the parentheses of an
-    /// expression of `bare` at them are not counted (`(mk(x).k) at block`
+    /// expression of `bare` at them are not counted (`(mk(x).k) at param`
     /// starts where `mk(x)` does). The one definition of it.
     fn place(span: Span, bare: &Bare) -> (u32, u32) {
         if bare.file != Some(span.file) {
@@ -874,7 +874,7 @@ mod tests {
             let first = Diagnostic::first_in_file(ds, bare).unwrap();
             (first.code, first.span.start, first.span.end)
         };
-        // `mk(x).k at block` and `(mk(x).k) at block`: the E0810 of `mk(x)` and the E0815 of the `at`.
+        // `mk(x).k at param` and `(mk(x).k) at param`: the E0810 of `mk(x)` and the E0815 of the `at`.
         let bare_form = vec![d(0, 16, Code::E0815), d(0, 5, Code::E0810)];
         assert_eq!(first(bare_form, &Bare::default()), (Code::E0810, 0, 5));
         let pair = Bare::new([(Span::new(f, 0, 9), Span::new(f, 1, 8))]);
@@ -884,7 +884,7 @@ mod tests {
             (Code::E0810, 1, 6),
             "the range stays"
         );
-        // `(mk(x).k + x) at block`: parentheses that are not redundant are not counted either.
+        // `(mk(x).k + x) at param`: parentheses that are not redundant are not counted either.
         let sum = Bare::new([(Span::new(f, 0, 13), Span::new(f, 1, 12))]);
         assert_eq!(first(vec![d(0, 22, Code::E0815), d(1, 6, Code::E0810)], &sum), (Code::E0810, 1, 6));
         // `((a) + b)`: to the innermost expression, at the start and at the end.

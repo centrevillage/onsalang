@@ -31,7 +31,7 @@ fn note_text(d: &Value) -> String {
 #[test]
 fn a_chain_past_2_to_the_24_has_one_e0808_at_the_modifier_that_passes_and_a_note_with_the_path() {
     let text = format!(
-        "{LEAF}pub flow f(p: F32 at block) -> F32 at sample {{\n  leaf~(p).down~(8192).down~(8192) at sample\n}}\n"
+        "{LEAF}pub flow f(p: F32 at param) -> F32 at sample {{\n  leaf~(p).down~(8192).down~(8192) at sample\n}}\n"
     );
     let ds = errors_of("product_note_one_chain", &text);
     assert_eq!(ds.len(), 1, "one error: {ds:?}");
@@ -47,7 +47,7 @@ fn a_chain_past_2_to_the_24_has_one_e0808_at_the_modifier_that_passes_and_a_note
 #[test]
 fn a_product_across_two_flows_is_at_the_outer_modifier_and_the_note_names_the_inner_flow_and_both_n() {
     let text = format!(
-        "{LEAF}flow mid(p: F32 at block) -> F32 at sample {{\n  leaf~(p).down~(4096) at sample\n}}\n\npub flow outer(p: F32 at block) -> F32 at sample {{\n  mid~(p).down~(8192) at sample\n}}\n"
+        "{LEAF}flow mid(p: F32 at param) -> F32 at sample {{\n  leaf~(p).down~(4096) at sample\n}}\n\npub flow outer(p: F32 at param) -> F32 at sample {{\n  mid~(p).down~(8192) at sample\n}}\n"
     );
     let ds = errors_of("product_note_two_flows", &text);
     assert_eq!(ds.len(), 1, "one error, in the outer flow only: {ds:?}");
@@ -64,7 +64,7 @@ fn a_product_across_two_flows_is_at_the_outer_modifier_and_the_note_names_the_in
 #[test]
 fn the_note_of_a_product_across_three_flows_names_every_flow_of_the_path() {
     let text = format!(
-        "{LEAF}flow deep_a(p: F32 at block) -> F32 at sample {{\n  leaf~(p).down~(256) at sample\n}}\n\nflow deep_b(p: F32 at block) -> F32 at sample {{\n  deep_a~(p).down~(256) at sample\n}}\n\nflow deep_c(p: F32 at block) -> F32 at sample {{\n  deep_b~(p).down~(256) at sample\n}}\n\npub flow top(p: F32 at block) -> F32 at sample {{\n  deep_c~(p).down~(2) at sample\n}}\n"
+        "{LEAF}flow deep_a(p: F32 at param) -> F32 at sample {{\n  leaf~(p).down~(256) at sample\n}}\n\nflow deep_b(p: F32 at param) -> F32 at sample {{\n  deep_a~(p).down~(256) at sample\n}}\n\nflow deep_c(p: F32 at param) -> F32 at sample {{\n  deep_b~(p).down~(256) at sample\n}}\n\npub flow top(p: F32 at param) -> F32 at sample {{\n  deep_c~(p).down~(2) at sample\n}}\n"
     );
     let ds = errors_of("product_note_three_flows", &text);
     assert_eq!(ds.len(), 1, "one error, in the outer flow only: {ds:?}");
@@ -81,7 +81,7 @@ fn the_note_of_a_product_across_three_flows_names_every_flow_of_the_path() {
 #[test]
 fn a_flow_past_the_limit_by_itself_has_the_error_and_its_callers_have_none() {
     let text = format!(
-        "{LEAF}flow past(p: F32 at block) -> F32 at sample {{\n  leaf~(p).down~(8192).down~(8192) at sample\n}}\n\npub flow user(p: F32 at block) -> F32 at sample {{\n  past~(p).down~(2) at sample\n}}\n\npub flow plain(p: F32 at block) -> F32 at sample {{\n  past~(p)\n}}\n"
+        "{LEAF}flow past(p: F32 at param) -> F32 at sample {{\n  leaf~(p).down~(8192).down~(8192) at sample\n}}\n\npub flow user(p: F32 at param) -> F32 at sample {{\n  past~(p).down~(2) at sample\n}}\n\npub flow plain(p: F32 at param) -> F32 at sample {{\n  past~(p)\n}}\n"
     );
     let ds = errors_of("product_note_alone_past", &text);
     assert_eq!(ds.len(), 1, "one error, in `past`: {ds:?}");

@@ -344,9 +344,9 @@ fn effect_rows_attributes_and_lets_take_the_lines_where_they_start() {
             "pub fn f(n: U32) -> U32\n  uses {\n    Alloc,\n  } {\n  n\n}\n",
         ),
         (
-            "pub flow f(x: F32 at sample,\n@param(min: 0.0, max: 1.0)\nlevel: F32 at block) -> F32 at sample {\n  \
+            "pub flow f(x: F32 at sample,\n@param(min: 0.0, max: 1.0)\nlevel: F32 at param) -> F32 at sample {\n  \
              x * level\n}\n",
-            "pub flow f(x: F32 at sample,\n           @param(min: 0.0, max: 1.0)\n           level: F32 at block) \
+            "pub flow f(x: F32 at sample,\n           @param(min: 0.0, max: 1.0)\n           level: F32 at param) \
              -> F32 at sample {\n  x * level\n}\n",
         ),
         (
@@ -516,7 +516,7 @@ fn the_plan_removes_the_line_breaks_inside_an_element_but_at_a_place_of_a_contin
         (body(&["let a = 1", "a"]), &[]),
         // After an attribute: kept, after that of a `let` too (the printer decides, S-527).
         (
-            "flow g(@param(min: 0.0, max: 1.0, default: 0.5)\nlevel: F32 at block, x: F32 at sample) -> F32 at \
+            "flow g(@param(min: 0.0, max: 1.0, default: 0.5)\nlevel: F32 at param, x: F32 at sample) -> F32 at \
              sample {\n  x\n}\n"
                 .to_string(),
             &[],

@@ -9,20 +9,20 @@
 // clock stays where it is, with what is before it. One error per declaration unit. (The forms
 // themselves are e0020_clock_after_fn_type.onsa.)
 
-pub flow spaced(g: (fn(F32) -> F32)    at block) -> F32 at sample {  //~ E0020
+pub flow spaced(g: (fn(F32) -> F32)    at param) -> F32 at sample {  //~ E0020
   0.5
 }
 
 pub flow comment_between(
   g: (fn(F32) -> F32) // result
-    at block,                                                       //~ E0020
+    at param,                                                       //~ E0020
 ) -> F32 at sample {
   0.5
 }
 
 pub flow newline_before(
   g: (fn(F32) -> F32)
-    at block,                                                       //~ E0020
+    at param,                                                       //~ E0020
 ) -> F32 at sample {
   0.5
 }

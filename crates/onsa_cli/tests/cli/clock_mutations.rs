@@ -7,8 +7,8 @@
 //! the others are of any kind) of five kinds:
 //! - a number: the `N` of a `.down~(N)`, an `.up~(N)`, a `sample / N` and a `sample * N`, put to 0, 1, a number that is not a power of 2, a large one;
 //! - an `at <clock>` left out (also of a parameter and of an output, so that `pass~(sample_tick())` meets a port with no clock);
-//! - a clock put in place of another (`sample / N`, `sample * 2`, `block`, `sample`);
-//! - `sample_tick()` put at another clock (`sample_tick() at (sample / 4)`), delayed, or put at `block`;
+//! - a clock put in place of another (`sample / N`, `sample * 2`, `param`, `sample`);
+//! - `sample_tick()` put at another clock (`sample_tick() at (sample / 4)`), delayed, or put at `param`;
 //! - the last tokens of the body of one flow left out, so that the flow is in error and its callers are not (a callee that cannot be read, called with the time as an argument).
 //!
 //! Property: `check` of the file ends with 0 or 1, with no internal error and no signal (the machine has a crash dialog, `rules/common.md` 3.1), and every diagnostic has an error code of the table (`E`
@@ -141,7 +141,7 @@ fn numbers_after(text: &str, prefixes: &[&str]) -> Vec<(usize, usize)> {
     out
 }
 
-/// The clocks written after ` at `: `sample`, `block`, `init`, `(sample / N)` and `(sample * N)` (the offsets of the clock, and of ` at ` before it).
+/// The clocks written after ` at `: `sample`, `param`, `init`, `(sample / N)` and `(sample * N)` (the offsets of the clock, and of ` at ` before it).
 fn at_clocks(text: &str) -> Vec<(usize, usize, usize)> {
     let mut out = Vec::new();
     for (i, _) in text.match_indices(" at ") {
@@ -150,7 +150,7 @@ fn at_clocks(text: &str) -> Vec<(usize, usize, usize)> {
         let len = if rest.starts_with('(') {
             rest.find(')').map(|c| c + 1)
         } else {
-            ["sample", "block", "init"].iter().find(|w| rest.starts_with(**w)).map(|w| w.len())
+            ["sample", "param", "init"].iter().find(|w| rest.starts_with(**w)).map(|w| w.len())
         };
         if let Some(len) = len {
             out.push((i, s, s + len));
@@ -172,12 +172,12 @@ struct Mutant {
 
 const NUMBERS: &[&str] = &["0", "1", "3", "5", "6", "7", "9", "100", "4096", "16777216", "33554432", "4294967295"];
 const CLOCKS: &[&str] =
-    &["sample", "block", "(sample / 3)", "(sample * 2)", "(sample / 4)", "(sample * 4)", "(sample / 2)"];
+    &["sample", "param", "(sample / 3)", "(sample * 2)", "(sample / 4)", "(sample * 4)", "(sample / 2)"];
 const TICKS: &[&str] = &[
     "(sample_tick() at (sample / 2))",
     "(sample_tick() at (sample / 4))",
     "(sample_tick() at (sample / 3))",
-    "(sample_tick() at block)",
+    "(sample_tick() at param)",
     "prev~(sample_tick())",
 ];
 

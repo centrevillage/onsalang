@@ -7,7 +7,7 @@ use std.dsp.db_to_amp
 pub flow gain(
   x: F32 at sample,
   @param(min: -60.0, max: 12.0, default: 0.0, unit: "dB")
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * db_to_amp(level)
 }

@@ -31,7 +31,7 @@ pub flow ev(x: F32 at sample) -> F32 at event {
 /// The text of the flow `f` of the body `body`, of an event `v`, the `sample`
 /// values `x` and `g` and the output `out`.
 fn text(out: &str, body: &str) -> String {
-    let inputs = "v: F32 at event, x: F32 at sample, g: Bool at sample, l4: F32 at (sample / 4), p: F32 at block, m: Mode at event, e: Bool at event";
+    let inputs = "v: F32 at event, x: F32 at sample, g: Bool at sample, l4: F32 at (sample / 4), p: F32 at param, m: Mode at event, e: Bool at event";
     format!("{HEAD}pub flow f({inputs}) -> {out} {{\n  {body}\n}}\n")
 }
 

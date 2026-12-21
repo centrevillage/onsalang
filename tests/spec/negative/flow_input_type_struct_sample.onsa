@@ -6,7 +6,7 @@
 // W7-13 U3/t, R-41, R-279 (spec §11.6: "`sample` の入出力の値型は、スカラ、`[スカラ; N]`（N は 1 以上）、または（出力のみ）それらを一つ以上フィールドに持つ struct", §19.1: "`sample` の入力に struct を使う
 // こと。struct の入力は今は E0810"): the type of an input at `sample` is a scalar or an array of scalars; a struct is E0810 at the type of the input, whatever the struct has in
 // its fields (scalars, an array, a parameter of a type), however the name is reached (an alias, an alias of an alias, the `Params` and the `Config` that another flow generates, a type
-// of the module), and whether the flow gives a struct as its output too or not. The struct as an output at `sample` is as it was, and the struct in the input of `init` and of `block`
+// of the module), and whether the flow gives a struct as its output too or not. The struct as an output at `sample` is as it was, and the struct in the input of `init` and of `param`
 // (§11.6: the fields of `Config` and `Params`) too: they are the controls at the end of the file. An error is one in the flow, at the first input (§18.1). The modules are in
 // packages/flow_input_type_struct_sample_modules. No candidate (`fixes = 0`): the writer's choice is the scalars one by one, or an array.
 
@@ -31,7 +31,7 @@ pub type Alias = St
 
 pub type AliasOfAlias = Alias
 
-pub flow inner(c: U32 at init, k: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow inner(c: U32 at init, k: F32 at param, x: F32 at sample) -> F32 at sample {
   x * k
 }
 
@@ -86,11 +86,11 @@ pub flow struct_in_and_out(x: St at sample) -> St at sample {   //~ E0810
   x
 }
 
-pub flow struct_in_with_blocks_around(k: F32 at block, x: St at sample, n: U32 at init) -> F32 at sample {   //~ E0810
+pub flow struct_in_with_blocks_around(k: F32 at param, x: St at sample, n: U32 at init) -> F32 at sample {   //~ E0810
   k
 }
 
-// ---- not errors in the same file: the struct as an output at `sample`, and as an input of `init` and of `block`
+// ---- not errors in the same file: the struct as an output at `sample`, and as an input of `init` and of `param`
 
 pub flow struct_out(x: F32 at sample) -> St at sample {
   St { a: x, b: x }
@@ -108,11 +108,11 @@ pub flow struct_at_init(s: St at init, x: F32 at sample) -> F32 at sample {
   x * s.a
 }
 
-pub flow struct_at_block(s: St at block, x: F32 at sample) -> F32 at sample {
+pub flow struct_at_block(s: St at param, x: F32 at sample) -> F32 at sample {
   x * s.b
 }
 
-pub flow generated_params_at_block(p: inner.Params at block, x: F32 at sample) -> F32 at sample {
+pub flow generated_params_at_block(p: inner.Params at param, x: F32 at sample) -> F32 at sample {
   x * p.k
 }
 

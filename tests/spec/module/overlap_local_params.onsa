@@ -99,6 +99,6 @@ pub flow input_over_flow_item(voice: F32 at sample) -> F32 at sample { //~ E0304
   voice
 }
 
-pub flow second_input_over_item(x: F32 at sample, gain: F32 at block) -> F32 at sample {   //~ E0304
+pub flow second_input_over_item(x: F32 at sample, gain: F32 at param) -> F32 at sample {   //~ E0304
   x * gain
 }

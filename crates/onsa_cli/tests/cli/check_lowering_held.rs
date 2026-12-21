@@ -22,7 +22,7 @@ fn failed_units_stop_their_users_but_not_independent_roots() {
             "E0302",
             "use absent.{K}\n\
              flow f(x: F32 at sample, \
-             @param(min: 0.0, max: 1.0, default: K) p: F32 at block) -> F32 at sample { x * p }\n\
+             @param(min: 0.0, max: 1.0, default: K) p: F32 at param) -> F32 at sample { x * p }\n\
              fn read($t: f.Params) -> U32 { 0 }",
             "",
         ),
@@ -30,7 +30,7 @@ fn failed_units_stop_their_users_but_not_independent_roots() {
             "E0302",
             "use absent.{K}\n\
              flow f(x: F32 at sample, \
-             @param(min: K, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { x * p }\n\
+             @param(min: K, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample { x * p }\n\
              fn read($t: f.Params) -> U32 { 0 }",
             "",
         ),
@@ -38,7 +38,7 @@ fn failed_units_stop_their_users_but_not_independent_roots() {
             "E0302",
             "use absent.{K}\n\
              flow f(x: F32 at sample, \
-             @param(min: 0.0, max: 1.0, default: 0.5, label: K) p: F32 at block) -> F32 at sample { x * p }\n\
+             @param(min: 0.0, max: 1.0, default: 0.5, label: K) p: F32 at param) -> F32 at sample { x * p }\n\
              fn read($t: f.Params) -> U32 { 0 }",
             "",
         ),
@@ -46,7 +46,7 @@ fn failed_units_stop_their_users_but_not_independent_roots() {
             "E0401",
             "const K: F32 = true\n\
              flow f(x: F32 at sample, \
-             @param(min: 0.0, max: 1.0, default: K) p: F32 at block) -> F32 at sample { x * p }\n\
+             @param(min: 0.0, max: 1.0, default: K) p: F32 at param) -> F32 at sample { x * p }\n\
              flow g(x: F32 at sample) -> F32 at sample { f~(x, 0.5) }\n\
              fn read($t: g.Rendered) -> U32 { 0 }",
             "",

@@ -14,7 +14,7 @@
 pub flow range_only(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0)                       //~ E0809
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -22,7 +22,7 @@ pub flow range_only(
 pub flow max_only(
   x: F32 at sample,
   @param(max: 1.0)                                 //~ E0809
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -30,7 +30,7 @@ pub flow max_only(
 pub flow text_keys_only(
   x: F32 at sample,
   @param(unit: "dB", label: "Gain", id: "gain")    //~ E0809
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -38,7 +38,7 @@ pub flow text_keys_only(
 pub flow step_and_scale_only(
   x: F32 at sample,
   @param(min: 1.0, max: 10.0, step: 0.5, scale: "log") //~ E0809
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -46,7 +46,7 @@ pub flow step_and_scale_only(
 pub flow an_integer_input(
   x: F32 at sample,
   @param(min: 0, max: 10)                          //~ E0809
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -54,7 +54,7 @@ pub flow an_integer_input(
 pub flow an_unsigned_input(
   x: F32 at sample,
   @param(min: 0, max: 255)                         //~ E0809
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -62,7 +62,7 @@ pub flow an_unsigned_input(
 pub flow a_double_input(
   x: F32 at sample,
   @param(unit: "Hz")                               //~ E0809
-  f: F64 at block,
+  f: F64 at param,
 ) -> F32 at sample {
   x
 }
@@ -72,7 +72,7 @@ pub flow a_double_input(
 pub flow empty_list(
   x: F32 at sample,
   @param()                                         //~ E0809
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -82,7 +82,7 @@ pub flow empty_list(
 pub flow no_argument_list(
   x: F32 at sample,
   @param                                           //~ E0809
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -95,7 +95,7 @@ pub flow block_form(
     min: 0.0,
     max: 1.0,
   )
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -105,11 +105,11 @@ pub flow block_form(
 pub flow second_of_three(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  a: F32 at block,
+  a: F32 at param,
   @param(min: 0.0, max: 1.0)                       //~ E0809
-  b: F32 at block,
+  b: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  c: F32 at block,
+  c: F32 at param,
 ) -> F32 at sample {
   x * a * b * c
 }
@@ -120,7 +120,7 @@ pub flow second_of_three(
 pub flow exported_without_default(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0)                       //~ E0809
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -133,7 +133,7 @@ pub flow key_not_in_the_list(
     min: 0.0,
     color: "red",                                  //~ E0809
   )
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -145,7 +145,7 @@ pub flow key_twice_and_no_default(
     max: 1.0,
     max: 2.0,                                      //~ E0809
   )
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -156,7 +156,7 @@ pub flow scale_not_in_the_list_and_no_default(
     min: 1.0,
     scale: "exp",                                  //~ E0809
   )
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -166,7 +166,7 @@ pub flow scale_not_in_the_list_and_no_default(
 pub flow default_only(
   x: F32 at sample,
   @param(default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -174,7 +174,7 @@ pub flow default_only(
 pub flow default_last(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, unit: "dB", default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -182,7 +182,7 @@ pub flow default_last(
 pub flow default_of_an_integer(
   x: F32 at sample,
   @param(default: 2)
-  n: U16 at block,
+  n: U16 at param,
 ) -> F32 at sample {
   x
 }

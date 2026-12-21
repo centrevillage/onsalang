@@ -7,7 +7,7 @@
 //! The rule of the model (the frame of the caller is c, the chain runs the body at the ratio `2^r`: r = 0 at each c, r < 0 at the c that are multiples of `2^-r` (position c, n = c / 2^-r), r > 0 `2^r`
 //! times in each c, n = c * 2^r + j; the counter n is the `sample` of the instance, §11.9 "位相のカウンタ"):
 //! - A port at the clock `sample * 2^k` of the body is an array of `2^k` elements in each run, one at `sample / 2^-k` a value in each run that is a multiple of `2^-k` (held between: `x at sample`).
-//!   The call has the clock q = k + r: a stream that is `2^q` values in each frame of the caller (q > 0) or one in each `2^-q` frames (q <= 0), or a value of `block` that is read where it is used.
+//!   The call has the clock q = k + r: a stream that is `2^q` values in each frame of the caller (q > 0) or one in each `2^-q` frames (q <= 0), or a value of `param` that is read where it is used.
 //!   Element i of the stream is in the frame `i / 2^q` (q > 0) or `i * 2^-q` (q <= 0).
 //! - The body takes its input in time order: the tick t of a port with k > 0 takes the elements `t * 2^k` ..., the tick t of a port with k <= 0 the element t; but a tick that runs slower than the stream (k > 0 with
 //!   r < 0) takes the `2^k` elements before its position, `(t - 1) * 2^k` ... (S-578 "c - N 〜 c - 1", S-1079 "入力のクロックの直前の M 刻み", `T.default()` where there is none, §11.9 "位相 0").
@@ -60,7 +60,7 @@ pub(super) fn read_call(call: &str, o: i32) -> (String, String) {
     }
 }
 
-/// How the argument of an input row is made: a stream that is exactly at the clock q (element i of it is `i + 1`), or the `block` value `p` (which the calls of `process` change).
+/// How the argument of an input row is made: a stream that is exactly at the clock q (element i of it is `i + 1`), or the `param` value `p` (which the calls of `process` change).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Arg {
     Stream,
@@ -81,7 +81,7 @@ pub(super) const RANGE: std::ops::RangeInclusive<i32> = -2..=2;
 /// - `col_o` takes a bundle `sample * 2^o` into an array of the frame; `gen_q` makes the stream of a frame `c = x`: the `2^q` elements `(c - 1) * 2^q + u + 1` (u = 0 .. `2^q`), that is the element
 ///   i of the stream has the value `i + 1`; for q < 0 the stream is `cnt`, which counts the ticks of its clock (`lf` is 1 at every tick, `one` is 1.0) and has the value `i + 1` at the tick i.
 /// - `ib_k` is the body of an input row: its output is, for k > 0, `x[0] + 10 x[1] + 100 x[2] + ...` of the array of the frame, for k <= 0 the input read at `sample`.
-/// - `ob_m` is the body of an output row: the run n (or the tick n of `sample / 2^-m`) has the element e with the value `e + 1 + 1000 w`, `w` of `block` read where the element is made.
+/// - `ob_m` is the body of an output row: the run n (or the tick n of `sample / 2^-m`) has the element e with the value `e + 1 + 1000 w`, `w` of `param` read where the element is made.
 pub(super) fn flows() -> String {
     let mut s = String::new();
     for o in 1..=4 {
@@ -108,12 +108,12 @@ pub(super) fn flows() -> String {
     }
     for m in RANGE {
         s += &match m {
-            0 => "flow ob_z(one: F32 at block, w: F32 at block) -> F32 at sample {\n  let cnt = prev~(^cnt) + one\n  cnt + w * 1000.0\n}\n".to_string(),
+            0 => "flow ob_z(one: F32 at param, w: F32 at param) -> F32 at sample {\n  let cnt = prev~(^cnt) + one\n  cnt + w * 1000.0\n}\n".to_string(),
             m if m > 0 => {
                 let n = two(m);
                 let els: Vec<String> = (0..n).map(|u| if u == 0 { "a".into() } else { format!("a + {u}.0") }).collect();
                 format!(
-                    "flow ob_{}(one: F32 at block, w: F32 at block) -> F32 at {} {{\n  let cnt = prev~(^cnt) + one\n  let a = cnt * {n}.0 - {}.0 + w * 1000.0\n  [{}]\n}}\n",
+                    "flow ob_{}(one: F32 at param, w: F32 at param) -> F32 at {} {{\n  let cnt = prev~(^cnt) + one\n  let a = cnt * {n}.0 - {}.0 + w * 1000.0\n  [{}]\n}}\n",
                     tag(m),
                     clock(m),
                     n - 1,
@@ -121,7 +121,7 @@ pub(super) fn flows() -> String {
                 )
             }
             m => format!(
-                "flow ob_{}(one: F32 at block, w: F32 at block) -> F32 at {c} {{\n  let lf = prev~(one at {c}, 1.0)\n  let cnt = prev~(^cnt) + lf\n  cnt + w * 1000.0\n}}\n",
+                "flow ob_{}(one: F32 at param, w: F32 at param) -> F32 at {c} {{\n  let lf = prev~(one at {c}, 1.0)\n  let cnt = prev~(^cnt) + lf\n  cnt + w * 1000.0\n}}\n",
                 tag(m),
                 c = clock(m)
             ),
@@ -147,7 +147,7 @@ fn table_source() -> String {
                 };
                 let (call, ret) = read_call(&format!("ib_{}~({a}){}", tag(k), chain(r)), r);
                 s += &format!(
-                    "flow {}(x: F32 at sample, one: F32 at block, p: F32 at block) -> {ret} at sample {{\n{lets}  {call}\n}}\n",
+                    "flow {}(x: F32 at sample, one: F32 at param, p: F32 at param) -> {ret} at sample {{\n{lets}  {call}\n}}\n",
                     in_name(k, r, arg)
                 );
             }
@@ -157,7 +157,7 @@ fn table_source() -> String {
         for r in RANGE {
             let (call, ret) = read_call(&format!("ob_{}~(one, w){}", tag(m), chain(r)), m + r);
             s += &format!(
-                "flow {}(one: F32 at block, w: F32 at block) -> {ret} at sample {{ {call} }}\n",
+                "flow {}(one: F32 at param, w: F32 at param) -> {ret} at sample {{ {call} }}\n",
                 out_name(m, r)
             );
         }
@@ -165,7 +165,7 @@ fn table_source() -> String {
     s
 }
 
-/// The calls of `process`: the frames and the value of the `block` input that changes (`p` of an input row, `w` of an output row) in each. The inputs `one` (1.0) and the column `x` (`c + 1`) are the same in all.
+/// The calls of `process`: the frames and the value of the `param` input that changes (`p` of an input row, `w` of an output row) in each. The inputs `one` (1.0) and the column `x` (`c + 1`) are the same in all.
 pub(super) type Calls = Vec<(usize, f32)>;
 
 /// 24 frames in four calls, the parameter changing at the cuts (5, 12, 16): an input row has `p` = 10, 20, 30, 40, an output row `w` = 1, 2, 3, 4.
@@ -219,7 +219,7 @@ pub(super) fn drive(a: &Analyzed, def: DefId, calls: &Calls, vary: &'static str,
     Got::Values(got)
 }
 
-/// The rows to run: the flow, the calls and the `block` input that changes in them.
+/// The rows to run: the flow, the calls and the `param` input that changes in them.
 pub(super) struct Job {
     pub(super) name: String,
     pub(super) calls: Calls,
@@ -326,8 +326,8 @@ fn hold(row: &str, got: &Got, want: &[f32]) {
 
 #[test]
 fn the_input_ports_of_the_table_read_the_stream_the_way_the_model_does() {
-    // The 50 rows (k, r) in {-2 .. 2}^2 with a stream that is exactly at the clock q = k + r, and with `p` of `block`, which a call of `process` changes (the cuts at the frames 5, 12 and 16 are inside the windows
-    // and the ticks of the rows, and the elements are read in the frame they are in, §11.3 "パラメータの種類の値は、使う所のクロック（`sample / N` とイベントのクロックを含む）で変換なしに読める").
+    // The 50 rows (k, r) in {-2 .. 2}^2 with a stream that is exactly at the clock q = k + r, and with `p` of `param`, which a call of `process` changes (the cuts at the frames 5, 12 and 16 are inside the windows
+    // and the ticks of the rows, and the elements are read in the frame they are in, §11.3 "刻まない値は、使う所のクロック（`sample / N` とイベントのクロックを含む）で変換なしに読める").
     let mut jobs = Vec::new();
     for k in RANGE {
         for r in RANGE {
@@ -393,7 +393,7 @@ fn wrong_clock_source() -> (String, Vec<(String, usize, usize)>) {
                 let name = format!("bad_{}_{}_q{}", tag(k), tag(r), tag(q2));
                 let start = s.len();
                 s += &format!(
-                    "flow {name}(x: F32 at sample, one: F32 at block) -> {ret} at sample {{\n{lets}  {call}\n}}\n"
+                    "flow {name}(x: F32 at sample, one: F32 at param) -> {ret} at sample {{\n{lets}  {call}\n}}\n"
                 );
                 rows.push((name, start, s.len()));
             }
@@ -406,7 +406,7 @@ fn wrong_clock_source() -> (String, Vec<(String, usize, usize)>) {
 fn an_argument_that_is_not_at_the_clock_of_the_input_is_ruled_out_by_the_check_for_every_row() {
     // §11.3: a value of a stream clock is used at another clock only with `at`, from a slower clock to a faster one (to the `sample` at most), and a value is never made slower; `sample * N` is met in a
     // conversion flow only. The clock of the input of a row is q = k + r, so each of the 25 rows (k, r) with a stream at any other of the 9 clocks `sample * 16` .. `sample / 16` (200 flows) is E0815. (The 50
-    // rows of the table above, whose stream is exactly at q or is a `block` value, are not ruled out: the source of the table is clean.)
+    // rows of the table above, whose stream is exactly at q or is a `param` value, are not ruled out: the source of the table is clean.)
     let (src, rows) = wrong_clock_source();
     assert_eq!(rows.len(), 200);
     let in_rows = with_checked(&src, false, move |a| {
@@ -439,7 +439,7 @@ fn w8() -> Vec<f32> {
 #[rustfmt::skip]
 fn the_model_of_the_input_ports_gives_the_numbers_worked_out_by_hand() {
     // x = 1, 2, 3, ... (frame c has c + 1), the element i of a stream is i + 1 (the frame c has the elements 2^q c + u, u = 0 .. 2^q for q > 0), and the body of k > 0 gives `x[0] + 10 x[1] + 100 x[2] + ...`.
-    // Where the stream is the `block` value p, the calls give p = 10 for the frames 0 .. 2 and 20 for 3 .. 7, and the elements are of the frame they are in (§11.3).
+    // Where the stream is the `param` value p, the calls give p = 10 for the frames 0 .. 2 and 20 for 3 .. 7, and the elements are of the frame they are in (§11.3).
     use Arg::{Param, Stream};
     let rows: Vec<(i32, i32, Arg, Vec<f32>, &str)> = vec![
         // k > 0, r > 0 (q = 2): the run n = 2 c + j takes the elements 2 n and 2 n + 1, the values 2 n + 1 and 2 n + 2, and gives (2 n + 1) + 10 (2 n + 2) = 22 n + 21: the frame c has the two runs n = 2 c, 2 c + 1.
@@ -470,7 +470,7 @@ fn the_model_of_the_input_ports_gives_the_numbers_worked_out_by_hand() {
         (-1, 0, Stream, vec![1., 1., 2., 2., 3., 3., 4., 4.], "k<0 r=0"),
         // k < 0, r < 0 (q = -2): the runs are at c = 0, 2, 4, 6 (n = 0 .. 3), the port ticks at n = 0 and 2, that is c = 0 and 4, and takes the elements 0 and 1: 1 for c < 4 and 2 from 4.
         (-1, -1, Stream, vec![1., 1., 1., 1., 2., 2., 2., 2.], "k<0 r<0"),
-        // The same with the `block` value: `fold2~(p)` (k = 1, r = 0, q = 1) has the elements of the frame c both p: p + 10 p = 11 p: 110 for the frames 0 .. 2, 220 for 3 .. 7.
+        // The same with the `param` value: `fold2~(p)` (k = 1, r = 0, q = 1) has the elements of the frame c both p: p + 10 p = 11 p: 110 for the frames 0 .. 2, 220 for 3 .. 7.
         (1, 0, Param, vec![110., 110., 110., 220., 220., 220., 220., 220.], "p k>0 r=0"),
         // k = 2, r = 0: four elements p: 1111 p.
         (2, 0, Param, vec![11110., 11110., 11110., 22220., 22220., 22220., 22220., 22220.], "p k=2 r=0"),
@@ -491,7 +491,7 @@ fn the_model_of_the_input_ports_gives_the_numbers_worked_out_by_hand() {
 #[test]
 #[rustfmt::skip]
 fn the_model_of_the_output_ports_gives_the_numbers_worked_out_by_hand() {
-    // The body counts its runs (or the ticks of its `sample / 2^-m`) from 1 and the element e has the value `e + 1 + 1000 w`, `w` of `block` read where the element is made. `w` is 1 for the frames 0 .. 2 and 2 for 3 .. 7.
+    // The body counts its runs (or the ticks of its `sample / 2^-m`) from 1 and the element e has the value `e + 1 + 1000 w`, `w` of `param` read where the element is made. `w` is 1 for the frames 0 .. 2 and 2 for 3 .. 7.
     let rows: Vec<(i32, i32, Vec<f32>, &str)> = vec![
         // m > 0, r > 0 (o = 2): the frame c has the elements 4 c .. 4 c + 3, made by its two runs, all with the w of the frame c.
         (1, 1, vec![
@@ -541,13 +541,13 @@ fn the_model_of_the_output_ports_gives_the_numbers_worked_out_by_hand() {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// The forms of W7-09 U2b that are not rows of the table (an array of the parameter kinds for a `.up~` part, a call at `sample * N` in a `let` or in parentheses, an output of `sample_tick()` alone at a tick), and the
+// The forms of W7-09 U2b that are not rows of the table (an array of the tickless clocks for a `.up~` part, a call at `sample * N` in a `let` or in parentheses, an output of `sample_tick()` alone at a tick), and the
 // changes the tests of U2b let through.
 
-type Block = Vec<(&'static str, f32)>;
+type Param = Vec<(&'static str, f32)>;
 
-/// A flow of its own source: the outputs (numbers) for the calls `(frames, block inputs)`, the columns of the `sample` inputs (`f32`, the whole length) cut across them.
-fn run_src(src: &str, name: &'static str, calls: Vec<(usize, Block)>, cols: &[(&'static str, Vec<f32>)]) -> Got {
+/// A flow of its own source: the outputs (numbers) for the calls `(frames, param inputs)`, the columns of the `sample` inputs (`f32`, the whole length) cut across them.
+fn run_src(src: &str, name: &'static str, calls: Vec<(usize, Param)>, cols: &[(&'static str, Vec<f32>)]) -> Got {
     let (calls, cols) = (calls, cols.to_vec());
     with_checked(src, true, move |a| {
         let mut me = match Instance::init(View::new(a), def_named(a, name), 48000.0, &[], None) {
@@ -582,19 +582,19 @@ fn rep(parts: &[(f32, usize)]) -> Vec<f32> {
     parts.iter().flat_map(|(v, n)| std::iter::repeat_n(*v, *n)).collect()
 }
 
-fn blk(p: f32) -> Block {
+fn blk(p: f32) -> Param {
     vec![("p", p)]
 }
 
 #[test]
-fn an_array_that_is_a_block_value_is_read_whole_by_each_run_of_an_up_chain_and_an_array_of_a_stream_is_dealt() {
-    // §11.9, §11.3: `st~([p, p + 1.0]).up~(2)` runs `st` (`[F32; 2] at sample`) twice in a frame, and `p` is a value of `block`, read where it is used: both runs read the whole `[p, p + 1.0]`. p = 1: st = 10 p + (p + 1) = 12 in both runs, `fold2` (`x[0] * 100 + x[1]`) = 100 12 + 12 = 1212; p = 2: 23 and 2323.
+fn an_array_that_is_a_param_value_is_read_whole_by_each_run_of_an_up_chain_and_an_array_of_a_stream_is_dealt() {
+    // §11.9, §11.3: `st~([p, p + 1.0]).up~(2)` runs `st` (`[F32; 2] at sample`) twice in a frame, and `p` is a value of `param`, read where it is used: both runs read the whole `[p, p + 1.0]`. p = 1: st = 10 p + (p + 1) = 12 in both runs, `fold2` (`x[0] * 100 + x[1]`) = 100 12 + 12 = 1212; p = 2: 23 and 2323.
     // The stream `up2s~(x)` is at `sample * 2` (the type of its element is `[F32; 2]`: the pair): the run j reads the pair j, `[c, c + 1]` and `[c + 2, c + 3]` for x = c: st = 11 c + 1 and 11 c + 23,
     // fold2 = 100 (11 c + 1) + 11 c + 23 = 1111 c + 123: x = 1, 2, 3 give 1234, 2345, 3456.
     let src = "flow st(x: [F32; 2] at sample) -> F32 at sample { x[0] * 10.0 + x[1] }
 flow fold2(x: F32 at (sample * 2)) -> F32 at sample { x[0] * 100.0 + x[1] }
 flow up2s(c: F32 at sample) -> [F32; 2] at (sample * 2) { [[c, c + 1.0], [c + 2.0, c + 3.0]] }
-flow by_param(p: F32 at block) -> F32 at sample { fold2~(st~([p, p + 1.0]).up~(2)) }
+flow by_param(p: F32 at param) -> F32 at sample { fold2~(st~([p, p + 1.0]).up~(2)) }
 flow by_stream(x: F32 at sample) -> F32 at sample { fold2~(st~(up2s~(x)).up~(2)) }";
     let want = rep(&[(1212.0, 3), (2323.0, 3)]);
     hold("repro_up_array_param", &run_src(src, "by_param", vec![(3, blk(1.0)), (3, blk(2.0))], &[]), &want);
@@ -626,13 +626,13 @@ flow pt(a: F32 at (sample / 2)) -> F32 at (sample / 2) {
   let q = prev~(^q) + (lf at sample)
   half~(q).down~(2)
 }
-flow j01(p: F32 at block) -> F32 at sample { pt~(p at (sample / 4)).down~(2) at sample }
-flow j02(p: F32 at block) -> F32 at sample { new4~(pt~(p at (sample / 4)).down~(2) at sample).down~(4) at sample }
-flow j03(p: F32 at block) -> F32 at sample { sum4~(pt~(p at (sample / 4)).down~(2) at sample).down~(4) at sample }
-flow j04(p: F32 at block) -> F32 at sample { new4~(pt~(p at (sample / 2)) at sample).down~(4) at sample }
-flow j05(p: F32 at block) -> F32 at sample { pt~(p at (sample / 2)) at sample }
-flow k01(p: F32 at block) -> F32 at sample { acc2~((pt~(p at (sample / 4)).down~(2)) at (sample / 2)).down~(2) at sample }
-flow acc2_t(p: F32 at block) -> F32 at sample { acc2~(p).down~(2) at sample }
+flow j01(p: F32 at param) -> F32 at sample { pt~(p at (sample / 4)).down~(2) at sample }
+flow j02(p: F32 at param) -> F32 at sample { new4~(pt~(p at (sample / 4)).down~(2) at sample).down~(4) at sample }
+flow j03(p: F32 at param) -> F32 at sample { sum4~(pt~(p at (sample / 4)).down~(2) at sample).down~(4) at sample }
+flow j04(p: F32 at param) -> F32 at sample { new4~(pt~(p at (sample / 2)) at sample).down~(4) at sample }
+flow j05(p: F32 at param) -> F32 at sample { pt~(p at (sample / 2)) at sample }
+flow k01(p: F32 at param) -> F32 at sample { acc2~((pt~(p at (sample / 4)).down~(2)) at (sample / 2)).down~(2) at sample }
+flow acc2_t(p: F32 at param) -> F32 at sample { acc2~(p).down~(2) at sample }
 ";
 
 #[test]
@@ -673,23 +673,23 @@ fn an_argument_that_is_a_call_with_an_output_at_a_tick_is_made_in_the_order_of_t
 fn a_call_at_sample_times_n_kept_in_a_let_or_in_parentheses_or_given_as_a_block_value_is_read_as_the_value_of_the_call()
 {
     // §11.9 ("呼び出し側で `sample * N` の値に点ごとの演算をするか関数の引数にする形（`ovs2~(x) * d`）は当面は誤り" is for the operators; a name and a parenthesis are not an operation): `let d = ramp4~(p)` and `sum4~(d)` is `sum4~(ramp4~(p))`, `ramp4` giving
-    // `[c, c + 1, c + 2, c + 3]` for `c` = p (a `block` value is read where it is used) and `sum4` their sum 4 p + 6: p = 1, 2: 10 x 3, 14 x 3, also with the call in parentheses (`h08`).
+    // `[c, c + 1, c + 2, c + 3]` for `c` = p (a `param` value is read where it is used) and `sum4` their sum 4 p + 6: p = 1, 2: 10 x 3, 14 x 3, also with the call in parentheses (`h08`).
     // `ramp4~(p).down~(2)` runs at the even c and its 4 elements are dealt to the two frames in order (`sum2` is x[0] + x[1], `w2` is 10 x[0] + x[1]): the frame 2 n reads [q, q + 1] and 2 n + 1 reads [q + 2, q + 3], q = p of
     // the frame 2 n: p = 1 for the first 4 frames, 2 for the next 4: sum2 is 2 q + 1 and 2 q + 5, 3 7 3 7 5 9 5 9; with `w2` (11 q + 1 and 11 q + 23) added, 13 q + 2 and 13 q + 28: 15 41 15 41 28 54 28 54.
     let src = "flow sum4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] + x[2] + x[3] }
 flow sum2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] }
 flow w2(x: F32 at (sample * 2)) -> F32 at sample { x[0] * 10.0 + x[1] }
 flow ramp4(c: F32 at sample) -> F32 at (sample * 4) { [c, c + 1.0, c + 2.0, c + 3.0] }
-flow h01(p: F32 at block) -> F32 at sample {
+flow h01(p: F32 at param) -> F32 at sample {
   let d = ramp4~(p)
   sum4~(d)
 }
-flow h08(p: F32 at block) -> F32 at sample { sum4~((ramp4~(p))) }
-flow h02(p: F32 at block) -> F32 at sample {
+flow h08(p: F32 at param) -> F32 at sample { sum4~((ramp4~(p))) }
+flow h02(p: F32 at param) -> F32 at sample {
   let d = ramp4~(p).down~(2)
   sum2~(d)
 }
-flow f09(p: F32 at block) -> F32 at sample {
+flow f09(p: F32 at param) -> F32 at sample {
   let d = ramp4~(p).down~(2)
   sum2~(d) + w2~(d)
 }";
@@ -709,8 +709,8 @@ fn an_output_that_is_sample_tick_alone_at_a_tick_is_the_counter_of_the_instance_
     // tick of a let). `tk` has it for its output at `sample / 2`: it is n = 0, 2, 4 at the ticks n = 0, 2, 4 of the body. `tk~(p at (sample / 4)).down~(2)` runs at the even c with n = c / 2, its output ticks at c = 0, 4, 8, and
     // holds (4 frames of the caller): 0 x 4, 2 x 4, 4 x 4. Without a chain the body is the caller's (n = c, the output ticks at the even c): 0 0 2 2 4 4 6 6 8 8 10 10.
     let src = "flow tk(v: F32 at (sample / 2)) -> U32 at (sample / 2) { sample_tick() }
-flow h03(p: F32 at block) -> U32 at sample { tk~(p at (sample / 4)).down~(2) at sample }
-flow h04(p: F32 at block) -> U32 at sample { tk~(p at (sample / 2)) at sample }";
+flow h03(p: F32 at param) -> U32 at sample { tk~(p at (sample / 4)).down~(2) at sample }
+flow h04(p: F32 at param) -> U32 at sample { tk~(p at (sample / 2)) at sample }";
     for cuts in [&[12][..], &[5, 7], &[1; 12]] {
         let calls = || cuts.iter().map(|n| (*n, blk(1.0))).collect::<Vec<_>>();
         hold("repro_h03", &run_src(src, "h03", calls(), &[]), &rep(&[(0.0, 4), (2.0, 4), (4.0, 4)]));
@@ -726,7 +726,7 @@ flow h04(p: F32 at block) -> U32 at sample { tk~(p at (sample / 2)) at sample }"
 fn the_changes_of_u2b_that_the_tests_of_u2b_let_through_are_held() {
     // A loop through three `let`s of a tick that read one another (the passes it takes to settle are not counted in the answer): `lf` is 1 at every tick (p = 1), `s1` is the running sum of `lf`: 1 2 3 at the ticks
     // c = 0, 4, 8, `s2` the running sum of `s1`: 1 3 6, `s3` that of `s2`: 1 4 10: 1 x 4, 4 x 4, 10 x 4.
-    let src = "flow ring3(p: F32 at block) -> F32 at sample {
+    let src = "flow ring3(p: F32 at param) -> F32 at sample {
   let lf = prev~(p at (sample / 4), 1.0)
   let s1 = prev~(^s1) + lf
   let s2 = prev~(^s2) + s1
@@ -754,7 +754,7 @@ flow up_hold(x: F32 at sample) -> F32 at sample { sum2~(hs~(x).up~(2)) }";
 
 #[test]
 fn the_rows_of_the_table_do_not_depend_on_where_the_calls_of_process_are_cut() {
-    // §13.4: "呼び出しの切り方によらない". A choice of the rows (every pair of signs of (k, r) and (m, r), with a stream and with a `block` value) is run with the parameter that does not change, cut at the frames of the
+    // §13.4: "呼び出しの切り方によらない". A choice of the rows (every pair of signs of (k, r) and (m, r), with a stream and with a `param` value) is run with the parameter that does not change, cut at the frames of the
     // sizes below (one call, one frame each, a call of 0 frames in it, cuts that fall inside the windows and the ticks: 5, 8, 21, 24 are not multiples of 2 or 4) and each run is held to the model of 24 frames of the one value.
     use Arg::{Param, Stream};
     let inputs = [
@@ -828,7 +828,7 @@ fn a_row_of_the_table_in_a_par_and_in_a_branch_has_its_own_ring_and_the_branch_n
     // has the digest of the replica 0 when `p` is 1 and 0 when it is 0, but the ring has taken the frames of the calls where `p` was 0: t = 0, 1 (c = 0 .. 3) have p = 0 and add 0, t = 2, 3 (c = 4 .. 7) add the digest.
     // The sum is 0 for t = 0, 21 + 1121 = 1142 for t = 1, 43 + 1143 + 43 = 1229 for t = 2 and 65 + 1165 + 65 = 1295 for t = 3, each for two frames.
     let src = format!(
-        "{}flow comb(x: F32 at sample, p: F32 at block) -> F32 at sample {{
+        "{}flow comb(x: F32 at sample, p: F32 at param) -> F32 at sample {{
   let ks = [0.0, 100.0]
   let g = p > 0.5
   let r = par~ i in 0 ..< 2 {{ ib_u1~(x + ks[i]).down~(2) at sample }}

@@ -1,6 +1,6 @@
 //! The order of the work of a stage, by the divisions that panic (W7-11 U2b-e, S-1233): a flow of two to four of the places a division by zero can be in (a `let`, the
 //! output, a call that is read and one that is not, calls one in the other, the first argument and the `init` of a delay, a condition of a modifier, a `par~`, an arm of `if~` and
-//! `match~`, a child that divides in its `init`, its `block` or a stage of `sample / 4`, and a division of `sample`), each divisor one of the inputs of `init`, `block` and `sample`.
+//! `match~`, a child that divides in its `init`, its `param` or a stage of `sample / 4`, and a division of `sample`), each divisor one of the inputs of `init`, `param` and `sample`.
 //! Which division is reported first is what the order says (§11.3, §3.5), so two things are held: the evaluator and the interpreter panic at the same stage and place
 //! (`compare_case`, the place of the innermost flow), and the program written with each term of its output in a `let` of its own (a move that changes no stage, §11.3: "値は `let` に分けても分けなくても同じ")
 //! has the same first division on the evaluator. A seed makes the program; the seeds of the gate are fixed, and a program that no scene panics in is not counted.
@@ -16,17 +16,17 @@ use super::compare::compare_case;
 use super::twin::{HEADER, Rng, SIGNATURE};
 use super::twin_pan::scenes;
 
-/// The children that divide: in `block`, in `init`, and in a tick of `sample / 4` (at its first tick the time is 0, so `t4 + b` is `b`).
-const KIDS: &str = "pub flow kb(x: F32 at sample, b: U32 at block) -> F32 at sample { x * F32.from(100 / b) }
+/// The children that divide: in `param`, in `init`, and in a tick of `sample / 4` (at its first tick the time is 0, so `t4 + b` is `b`).
+const KIDS: &str = "pub flow kb(x: F32 at sample, b: U32 at param) -> F32 at sample { x * F32.from(100 / b) }
 pub flow kn(x: F32 at sample, c: U32 at init) -> F32 at sample { x * F32.from(100 / c) }
-pub flow ks(x: F32 at sample, b: U32 at block) -> F32 at sample {
+pub flow ks(x: F32 at sample, b: U32 at param) -> F32 at sample {
   let t4 = sample_tick() at (sample / 4)
   let q = F32.from(100 / (t4 + b))
   x + (q at sample) * 0.0
 }
 ";
 
-/// The places, by tag: what is written before the output (`{i}` the number of the place, `{N}` a numerator no other has, `{D}` a divisor of any input, `{U}` and `{V}` one of `init` or `block`) and the term of the output.
+/// The places, by tag: what is written before the output (`{i}` the number of the place, `{N}` a numerator no other has, `{D}` a divisor of any input, `{U}` and `{V}` one of `init` or `param`) and the term of the output.
 #[rustfmt::skip]
 pub const PLACES: &[(&str, &str, &str)] = &[
     ("let", "let a{i} = x * F32.from({N} / {D})", "a{i}"), ("out", "", "x * F32.from({N} / {D})"),

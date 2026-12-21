@@ -15,7 +15,7 @@ pub const MAIN_ONLY: F32 = 2.0
 pub flow taken_name(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: K)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -23,7 +23,7 @@ pub flow taken_name(
 pub flow taken_name_in_a_hole(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "Gain {LIMIT}") //~ E0200
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -31,7 +31,7 @@ pub flow taken_name_in_a_hole(
 pub flow name_not_taken(
   x: F32 at sample,
   @param(min: 0.0, max: BIG, default: 0.5)             //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -39,7 +39,7 @@ pub flow name_not_taken(
 pub flow name_not_taken_in_a_hole(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, unit: "{BIG}") //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -47,7 +47,7 @@ pub flow name_not_taken_in_a_hole(
 pub flow own_name(
   x: F32 at sample,
   @param(min: 0.0, max: MAIN_ONLY, default: 1.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }

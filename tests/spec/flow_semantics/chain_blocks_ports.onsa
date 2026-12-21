@@ -23,8 +23,8 @@ flow thru(x: F32 at sample) -> F32 at sample { x }
 flow slow_in(p: F32 at (sample / 2)) -> F32 at sample { p at sample }
 
 // 4 elements in a run.
-flow mk4(p: F32 at block) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
-flow mk2(p: F32 at block) -> F32 at (sample * 2) { [p, p + 1.0] }
+flow mk4(p: F32 at param) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
+flow mk2(p: F32 at param) -> F32 at (sample * 2) { [p, p + 1.0] }
 flow pair_sum(x: F32 at (sample * 2)) -> F32 at sample { x[0] * 10.0 + x[1] }
 
 pub flow in4_down4(x: F32 at sample) -> F32 at sample { g4~(x).down~(4) at sample }
@@ -33,20 +33,20 @@ pub flow in2_down_up(x: F32 at sample) -> F32 at sample { g2~(pair~(x)).down~(2)
 pub flow thru_down_up(x: F32 at sample) -> F32 at sample { thru~(x).down~(2).up~(2) }
 
 // The stream at `sample / 2` with element i = i + 1 (one tick in each 2 frames).
-pub flow lifted_gathered(one: F32 at block) -> F32 at sample {
+pub flow lifted_gathered(one: F32 at param) -> F32 at sample {
   let lf = prev~(one at (sample / 2), 1.0)
   let s = prev~(^s) + lf
   slow_in~(s).up~(4).down~(4)
 }
 
-pub flow up2_down4(one: F32 at block) -> F32 at sample {
+pub flow up2_down4(one: F32 at param) -> F32 at sample {
   let lf = prev~(one at (sample / 2), 1.0)
   let s = prev~(^s) + lf
   thru~(s).up~(2).down~(4) at sample
 }
 
-pub flow out4_dealt_in_turn(p: F32 at block) -> F32 at sample { mk4~(p).down~(2).down~(2) }
-pub flow out2_down_up(p: F32 at block) -> F32 at sample { pair_sum~(mk2~(p).down~(2).up~(2)) }
+pub flow out4_dealt_in_turn(p: F32 at param) -> F32 at sample { mk4~(p).down~(2).down~(2) }
+pub flow out2_down_up(p: F32 at param) -> F32 at sample { pair_sum~(mk2~(p).down~(2).up~(2)) }
 
 test "an input at sample * 4 is gathered by each down in turn: 4 + 2 samples late; one down 4 is 4 late" {
   // x = c + 1. down 4: the tick c = 4 gathers x[0..3] = 1 2 3 4: 1 + 20 + 300 + 4000 = 4321, c = 8 gathers 5 6 7 8: 5 + 60 + 700 + 8000 = 8765 (and the first block has 0 0 0 0). down 2 down 2: the

@@ -131,7 +131,7 @@
 // ]
 
 // W8-20 U4/t2 (S-1298, "§9.2 は外す検査を約束しない"): the flows of state_field_bounds_values.onsa and `raw` of state_field_bounds_panic.onsa, exported, run by the interpreter (the `test`s) and by the C of the ABI (the `[[test.host]]`).
-// A value of `block` that `sample` reads as an index sits in a field of the state; whether the compiler drops the check of the index is not promised (§9.2), so the expectation is the values and the panic only. `TAB[k]` is 100 + k (64 elements),
+// A value of `param` that `sample` reads as an index sits in a field of the state; whether the compiler drops the check of the index is not promised (§9.2), so the expectation is the values and the panic only. `TAB[k]` is 100 + k (64 elements),
 // each flow reads `TAB[base + (i & 7)]` with i = 8 15 3 (the offsets 0 7 3), the output is 100 + b, 107 + b, 103 + b. A panic of `process` is the status 1 and the whole output 0 (§9.2). `sel`: 0 32 50 51 55 56 57 64 2^32 - 1.
 
 use std.math.min
@@ -142,38 +142,38 @@ const XS: [U32; 3] = [8, 15, 3]
 const NONE: [U32; 0] = []
 
 @export
-pub flow mask(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+pub flow mask(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
   let base = sel & 31
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow modu(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+pub flow modu(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
   let base = sel % 24
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow minn(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+pub flow minn(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
   let base = min(sel, 55)
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow lits(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+pub flow lits(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
   let base = if sel > 50 { 40 } else { 3 }
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow two_lets(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+pub flow two_lets(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
   let a = sel & 15
   let b = sel % 40
   TAB[a + b + (i & 7)]
 }
 
 @export
-pub flow raw(i: U32 at sample, @param(default: 0) sel: U32 at block) -> U32 at sample {
+pub flow raw(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
   let base = sel
   TAB[base + (i & 7)]
 }

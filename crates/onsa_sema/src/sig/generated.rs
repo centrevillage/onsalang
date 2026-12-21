@@ -578,20 +578,20 @@ impl<'p> Sema<'p> {
         }
     }
 
-    /// A missing attribute on an exported `block` input (§11.7, §14.2).
+    /// A missing attribute on an exported `param` input (§11.7, §14.2).
     /// No candidate (S-833): the writer chooses the attribute and values.
     fn check_exported_input(&mut self, flow: DefId, k: usize) {
         let input = &self.flow_def(flow).inputs[k];
-        if self.a.def(flow).export.is_none() || input.clock != Clock::Block {
+        if self.a.def(flow).export.is_none() || input.clock != Clock::Param {
             return;
         }
         let name = &self.a.def(flow).name;
         let msg = format!(
-            "the `block` input `{}` of the exported flow `{name}` has neither `@param` nor `@host`",
+            "the `param` input `{}` of the exported flow `{name}` has neither `@param` nor `@host`",
             input.name
         );
         let d = Diagnostic::new(Stage::Flow, Code::E0809, input.span, msg)
-            .with_rule("a `block` input of a flow with `@export` takes `@param` or `@host` (§11.7)");
+            .with_rule("a `param` input of a flow with `@export` takes `@param` or `@host` (§11.7)");
         self.report(flow, d);
     }
 

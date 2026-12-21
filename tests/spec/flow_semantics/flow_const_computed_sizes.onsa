@@ -42,7 +42,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
   y
 }
 
-flow accf(f: F32 at block) -> F32 at sample {
+flow accf(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -77,11 +77,11 @@ pub flow delayed_by_an_associated_constant(x: F32 at sample) -> F32 at sample {
   delay~(x, Bank.TAPS)
 }
 
-pub flow delayed_in_a_branch(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow delayed_in_a_branch(x: F32 at sample, c: Bool at param) -> F32 at sample {
   if~ c { delay~(x, THREE) } else { x }
 }
 
-pub flow clamped(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow clamped(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, THREE)
 }
 
@@ -110,11 +110,11 @@ pub flow accumulators(x: F32 at sample) -> [F32; THREE] at sample {
 
 // ---------------------------------------------------------------- the N of a modifier
 
-pub flow down_by_a_constant(f: F32 at block) -> F32 at sample {
+pub flow down_by_a_constant(f: F32 at param) -> F32 at sample {
   accf~(f).down~(FOUR) at sample
 }
 
-pub flow down_by_a_sum(f: F32 at block) -> F32 at sample {
+pub flow down_by_a_sum(f: F32 at param) -> F32 at sample {
   accf~(f).down~(THREE + 1) at sample
 }
 
@@ -129,14 +129,14 @@ pub flow identity_by_up_and_down(x: F32 at sample) -> F32 at sample {
 // ---------------------------------------------------------------- the N of a derived clock, in an expression and in the declaration of a port
 
 // The ratio is the value: `sample / FOUR` and `sample / 4` are the same clock, so the two can be added. The tick at the frame 0 reads 100.0 from the delay and stores 5.0, the tick at 4 reads 5.0.
-pub flow clock_by_a_constant(p: F32 at block) -> F32 at sample {
+pub flow clock_by_a_constant(p: F32 at param) -> F32 at sample {
   let a = p at (sample / FOUR)
   let b = prev~(p at (sample / 4), 100.0)
   let s = a + b
   s at sample
 }
 
-pub flow clock_by_an_expression(p: F32 at block) -> F32 at sample {
+pub flow clock_by_an_expression(p: F32 at param) -> F32 at sample {
   let a = p at (sample / (THREE + 1))
   let b = prev~(p at (sample / 4), 100.0)
   let s = a + b

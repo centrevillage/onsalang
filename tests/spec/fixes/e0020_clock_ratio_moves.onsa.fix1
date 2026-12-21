@@ -26,12 +26,12 @@ pub flow input_type_argument(x: Option[F32] at (sample / 4)) -> F32 at sample { 
   0.5
 }
 
-pub flow let_annotation(p: F32 at block) -> F32 at sample {
+pub flow let_annotation(p: F32 at param) -> F32 at sample {
   let y: F32 = p at (sample / 4)   //~ E0020
   y at sample
 }
 
-pub flow let_binding_side(p: F32 at block) -> F32 at sample {
+pub flow let_binding_side(p: F32 at param) -> F32 at sample {
   let y = p at (sample / 4)   //~ E0020
   y at sample
 }

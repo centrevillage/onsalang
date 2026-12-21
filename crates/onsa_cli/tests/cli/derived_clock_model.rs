@@ -1,18 +1,18 @@
 //! A drawn sweep of the clocks of flows against a model of the rules of the clock algebra (§11.3, §11.4, S-1077, S-1078,
 //! S-1079, S-567; W7-09 U2r2/t, moved from `sweep/model.py` of the break side of U2r1).
 //!
-//! Each drawn flow has the inputs `p` (`block`), `q` (`init`) and `x` (`sample`) and up to seven `let`s of the forms `a`,
+//! Each drawn flow has the inputs `p` (`param`), `q` (`init`) and `x` (`sample`) and up to seven `let`s of the forms `a`,
 //! `a + b`, `prev~(a)` and `if a > F32.ONE { b } else { c }`, where an atom is a name (an input or a `let` before), the constant
-//! `F32.ONE`, or a name with an `at` (`p at (sample / 4)`, `(x at block)`). The model, from the spec:
-//! - A value of a periodic tick meets another of another ratio, or a value of the parameter kinds, as follows: two ticks of
-//!   different ratios are E0815, one tick with the parameter kinds is that tick, and without one the later of the parameter kinds
+//! `F32.ONE`, or a name with an `at` (`p at (sample / 4)`, `(x at param)`). The model, from the spec:
+//! - A value of a periodic tick meets another of another ratio, or a tickless value, as follows: two ticks of
+//!   different ratios are E0815, one tick with the tickless clocks is that tick, and without one the later of the tickless clocks
 //!   holds (a constant is below `init`). The clock of a part in error is an error, which no other part reports (§18.1 gives one
 //!   error to a flow).
 //! - `e at k` takes the clock `k`, and it is E0815 when `k` is slower than the clock of `e` (a constant takes `k`).
 //! - The first argument of `prev~` has the clock of a tick, else E0813 (§11.4, a state is counted in ticks).
 //!
 //! The flow whose first error is at a `let` has one diagnostic of that code on the line, and a clean one has none. The sweep is
-//! shown to catch three errors of the model (a slower `at` is allowed, ticks of two ratios meet, a delay of the parameter kinds is
+//! shown to catch three errors of the model (a slower `at` is allowed, ticks of two ratios meet, a delay of the tickless clocks is
 //! allowed): the same drawn flows, read with each, differ from the result.
 
 use crate::test_support::sweep::{Rng, Texts, check_input, ended_well, input_of};
@@ -21,7 +21,7 @@ use crate::test_support::sweep::{Rng, Texts, check_input, ended_well, input_of};
 enum Clk {
     Const,
     Init,
-    Block,
+    Param,
     /// A periodic tick: 0 is `sample`, -2 is `sample / 4`.
     Tick(i32),
     Error,
@@ -31,7 +31,7 @@ fn rank(c: Clk) -> i32 {
     match c {
         Clk::Const => 0,
         Clk::Init => 1,
-        Clk::Block => 2,
+        Clk::Param => 2,
         Clk::Tick(k) => 6 + k,
         Clk::Error => 99,
     }
@@ -42,11 +42,11 @@ fn rank(c: Clk) -> i32 {
 struct Rules {
     slower_at_is_error: bool,
     two_ratios_clash: bool,
-    prev_of_a_parameter_kind_is_error: bool,
+    prev_of_a_tickless_clock_is_error: bool,
 }
 
 const TRUE_RULES: Rules =
-    Rules { slower_at_is_error: true, two_ratios_clash: true, prev_of_a_parameter_kind_is_error: true };
+    Rules { slower_at_is_error: true, two_ratios_clash: true, prev_of_a_tickless_clock_is_error: true };
 
 /// The texts after `at` and their clocks (`K4` is the constant 4, so `(sample / K4)` is `(sample / 4)`).
 const KS: [(&str, Clk); 8] = [
@@ -56,7 +56,7 @@ const KS: [(&str, Clk); 8] = [
     ("(sample / 8)", Clk::Tick(-3)),
     ("(sample / K4)", Clk::Tick(-2)),
     ("(sample / (8))", Clk::Tick(-3)),
-    ("block", Clk::Block),
+    ("param", Clk::Param),
     ("init", Clk::Init),
 ];
 
@@ -154,7 +154,7 @@ fn eval(f: Form, clocks: &[Clk], r: Rules) -> (Clk, Option<&'static str>) {
         Form::Prev(a) => match atom(a) {
             (Clk::Error, _) => (Clk::Error, None),
             (c @ Clk::Tick(_), e) => (c, e.then_some("E0815")),
-            (c, _) if !r.prev_of_a_parameter_kind_is_error => (c, None),
+            (c, _) if !r.prev_of_a_tickless_clock_is_error => (c, None),
             _ => (Clk::Error, Some("E0813")),
         },
     }
@@ -191,7 +191,7 @@ fn draw_flows(seed: u64, n: usize, start: u64) -> Vec<Flow> {
     let mut line = start;
     for _ in 0..n {
         let valid = rng.chance(70);
-        let mut clocks = vec![Clk::Block, Clk::Init, Clk::Tick(0)];
+        let mut clocks = vec![Clk::Param, Clk::Init, Clk::Tick(0)];
         let mut lets = Vec::new();
         for _ in 0..rng.range(1, 7) {
             let mut form = draw_form(&mut rng, clocks.len());
@@ -213,7 +213,7 @@ fn draw_flows(seed: u64, n: usize, start: u64) -> Vec<Flow> {
 
 /// The line and code of the first error of a flow, read with `r`.
 fn first_error(f: &Flow, r: Rules) -> Option<(u64, &'static str)> {
-    let mut clocks = vec![Clk::Block, Clk::Init, Clk::Tick(0)];
+    let mut clocks = vec![Clk::Param, Clk::Init, Clk::Tick(0)];
     for (i, &form) in f.lets.iter().enumerate() {
         let (c, e) = eval(form, &clocks, r);
         if let Some(code) = e {
@@ -233,7 +233,7 @@ fn the_clocks_of_drawn_flows_are_those_the_rules_of_the_algebra_give() {
         for (j, f) in draw_flows(seed, 100, start).into_iter().enumerate() {
             let id = flows.len();
             text.push_str(&format!(
-                "pub flow f{id}(p: F32 at block, q: F32 at init, x: F32 at sample) -> F32 at sample {{\n"
+                "pub flow f{id}(p: F32 at param, q: F32 at init, x: F32 at sample) -> F32 at sample {{\n"
             ));
             for (i, &form) in f.lets.iter().enumerate() {
                 text.push_str(&format!("  let l{i} = {}\n", form_text(form)));
@@ -291,7 +291,7 @@ fn the_clocks_of_drawn_flows_are_those_the_rules_of_the_algebra_give() {
     for (name, r) in [
         ("a slower at is allowed", Rules { slower_at_is_error: false, ..TRUE_RULES }),
         ("ticks of two ratios meet", Rules { two_ratios_clash: false, ..TRUE_RULES }),
-        ("a delay of a parameter kind is allowed", Rules { prev_of_a_parameter_kind_is_error: false, ..TRUE_RULES }),
+        ("a delay of a tickless clock is allowed", Rules { prev_of_a_tickless_clock_is_error: false, ..TRUE_RULES }),
     ] {
         assert!(mismatches(r) >= 5, "{name}: the sweep does not tell it from the spec ({} differ)", mismatches(r));
     }

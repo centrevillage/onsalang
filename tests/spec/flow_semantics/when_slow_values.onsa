@@ -8,12 +8,12 @@
 // the text), and `slot(f)` is the head of when_values.onsa (the run j gives 100 s + n: 101 102 203 204 305 ...). `x.down~(4).when~(c)` and `x.when~(c).down~(4)` (the ports of x at `sample`) read `c` at the grid, run x there and give the same
 // values (§11.10, "合成"); a grid where `c` is false keeps the last output of the part, `T.default()` if it never ran (the grids before the first true one, here the frames 0 .. 7).
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -54,7 +54,7 @@ pub flow down_never() -> F32 at sample {
   slot~(1.0).down~(4).when~(false) at sample
 }
 
-pub flow down_block(c: Bool at block) -> F32 at sample {
+pub flow down_block(c: Bool at param) -> F32 at sample {
   slot~(1.0).down~(4).when~(c) at sample
 }
 
@@ -121,7 +121,7 @@ pub flow deal_inside_first() -> F32 at sample {
   cnt4~().when~(k > 1.0).down~(4)
 }
 
-test "a condition that always holds, a literal or a block value, is the same as no condition: a chain, in both orders, and a let read at sample / 4" {
+test "a condition that always holds, a literal or a param value, is the same as no condition: a chain, in both orders, and a let read at sample / 4" {
   // down 4 gives the run j = m at the grid m: 101 102 203 204 305 306 (24 frames); the let adds 1000 at the grid (the part runs before the let that reads it).
   var a: [F32; 24] = [0.0; 24]
   var b: [F32; 24] = [0.0; 24]
@@ -150,7 +150,7 @@ test "a condition that always holds, a literal or a block value, is the same as 
   assert f == e
 }
 
-test "a condition that never holds gives T.default() at every grid, for a literal and a block value" {
+test "a condition that never holds gives T.default() at every grid, for a literal and a param value" {
   var a: [F32; 8] = [9.0; 8]
   var b: [F32; 8] = [9.0; 8]
   var sa = down_never.init(8.0)

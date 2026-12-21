@@ -16,7 +16,7 @@
 // [test]
 // spec = ["§11.7", "§14.2", "§14.3"]
 //
-// # W10-08 U1/t, S-575 (§11.7: a `@host` input of `block` is a field of `Params`, an export needs no `@param` for it; §14.3: "C の API と `render`・`onsa test` は値をそのまま渡す", so a value out of the range of its kind is read as it is).
+// # W10-08 U1/t, S-575 (§11.7: a `@host` input of `param` is a field of `Params`, an export needs no `@param` for it; §14.3: "C の API と `render`・`onsa test` は値をそのまま渡す", so a value out of the range of its kind is read as it is).
 // # By hand: follow x * bpm / 120.0 (60: 0.5 1 1.5 2; 0: 0 0); in_bar x + (beat - bar) (5.5 - 4.0 = 1.5; 1.0 - 4.0 = -3); meter x * num + den (3, 4: 7 10; 0, 0: 0 0).
 // [[test.host]]
 // name = "tempo"
@@ -47,15 +47,15 @@
 // ]
 
 @export
-pub flow follow(x: F64 at sample, @host(tempo) bpm: F64 at block) -> F64 at sample { x * bpm / 120.0 }
+pub flow follow(x: F64 at sample, @host(tempo) bpm: F64 at param) -> F64 at sample { x * bpm / 120.0 }
 
 @export
 pub flow in_bar(
   x: F64 at sample,
   @host(beat)
-  beat: F64 at block,
+  beat: F64 at param,
   @host(bar_start)
-  bar: F64 at block,
+  bar: F64 at param,
 ) -> F64 at sample {
   x + (beat - bar)
 }
@@ -64,9 +64,9 @@ pub flow in_bar(
 pub flow meter(
   x: U16 at sample,
   @host(sig_num)
-  num: U16 at block,
+  num: U16 at param,
   @host(sig_den)
-  den: U16 at block,
+  den: U16 at param,
 ) -> U16 at sample {
   x * num + den
 }

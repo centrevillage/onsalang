@@ -11,7 +11,7 @@ out=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40a00000]
 @ constants of a name are compared with the value of the input
 render match_value_flow.const_arms sr=0x41000000 in k=[2 5 3 2]
 out=[0x41200000 0x41a00000 0x00000000 0x41200000]
-@ an Option of the block with guards on its payload: the first arm that holds, for every sample
+@ an Option of the param with guards on its payload: the first arm that holds, for every sample
 render match_value_flow.block_option sr=0x41000000 params o=#1(5) in x=[0x3f800000 0x40000000]
 out=[0x40400000 0x40c00000]
 render match_value_flow.block_option sr=0x41000000 params o=#1(2) in x=[0x3f800000 0x40000000]

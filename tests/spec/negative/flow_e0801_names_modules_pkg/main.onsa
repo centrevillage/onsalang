@@ -59,7 +59,7 @@ pub flow caret_outside_a_delay_after_a_qualified_call(x: F32 at sample) -> F32 a
   b + z
 }
 
-pub flow at_not_found_after_an_imported_call_then_forward(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow at_not_found_after_an_imported_call_then_forward(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = lp~(x)
   let b = p at nope                                 //~ E0302
   let c = d

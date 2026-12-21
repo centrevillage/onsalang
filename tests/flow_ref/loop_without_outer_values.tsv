@@ -3,7 +3,7 @@
 init 0 loop_without_outer_values.l0 sr=0x41000000
 process 0 frames=3 in x=[1 2 3]
 out=[6 7 8]
-@ a loop with a block value only is of sample: c = prev c + g
+@ a loop with a param value only is of sample: c = prev c + g
 init 0 loop_without_outer_values.l1 sr=0x41000000
 process 0 params g=2 frames=3
 out=[2 4 6]

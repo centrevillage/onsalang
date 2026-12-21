@@ -17,7 +17,7 @@ fn mk() -> g.Params {
 pub flow g(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  a: F32 at block,
+  a: F32 at param,
 ) -> F32 at sample {
   x * a
 }

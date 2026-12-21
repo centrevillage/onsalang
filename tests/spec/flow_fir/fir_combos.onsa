@@ -19,7 +19,7 @@
 //      second is exactly twice the one of the first, and the first is the round trip alone, to the bit.
 //   5. A loop through the round trip: y = x + 0.5 * rt(y delayed by one): the pulse comes back at the sample 13 (12 + the delay of one) with 0.5 * 0.94796 = 0.47386 and again at 26 with 0.22881 (the exact recursion from the
 //      exact response, nums.py), and nothing larger than 0.05 before the first.
-//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `block` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
+//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `param` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
 
 use std.dsp.{fir_up2, fir_down2}
 use std.dsp.test.{assert_near, impulse, magnitude_at}
@@ -111,7 +111,7 @@ flow echo(x: F32 at sample) -> F32 at sample {
   y
 }
 
-flow chosen(x: F32 at sample, c: Bool at block) -> F32 at sample {
+flow chosen(x: F32 at sample, c: Bool at param) -> F32 at sample {
   if~ c { round_trip~(x) } else { x }
 }
 

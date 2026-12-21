@@ -4,14 +4,14 @@
 //!
 //! - `wrap`: a part in a named flow (a flow is no more than its body, §11.5, and what it gives is what its body gives, §11.3 "値は `let` に分けても分けなくても同じ"): the producer of an event (the output of such a flow is the
 //!   event of the call in it, S-1196: "出力の式のクロックは、呼び出しの出力のイベント"; `-> F32 at event { g~(x) }`), two stages of producers, the receiver of an event (its input is the clock of the event it is given),
-//!   the receiver that takes one event to two inputs (S-1236: `wt~(e, e)` has the two inputs of `tw` ticked one after the other as `tw~(e, e)` has them), a producer with no input (`sample / 4`, `sample / 2`, a `block`
+//!   the receiver that takes one event to two inputs (S-1236: `wt~(e, e)` has the two inputs of `tw` ticked one after the other as `tw~(e, e)` has them), a producer with no input (`sample / 4`, `sample / 2`, a `param`
 //!   value), the call a modifier is on (`ev~(x).reset_if~(c)`: the modifier takes the instance of the flow it is written on, whatever its body is, §11.10);
 //! - `split`: an expression that a delay stores, which reads the value of an event where it is written (S-1240) or the end of the stage (`^name`, S-1244), moved into a `let` that is at the same place or (with `^t`) below the
 //!   producer: `prev~((p at sample) + 1.0)` and `let t = (p at sample) + 1.0` `let q = prev~(t)` (the nested delay, the part computed at the clock of the event, the target of a `match~`, a branch, a guard, the right side of `&&`, an arm and a part of `sample / 4` that a `^` chooses or holds, S-1249: a read without `^` is the value where it is written whatever the condition or the part reads with `^`);
-//! - `whole`: all of the body in a flow that has the ports of `fa` (`block` and `init` carried), `fb` is its call.
+//! - `whole`: all of the body in a flow that has the ports of `fa` (`param` and `init` carried), `fb` is its call.
 //!
 //! The forms (the tag of each) are the producer in a `let` or not, a receiver in the argument of a producer, a producer with an input and a state (a delay in the `let` of an event), a hoisted one (an argument of the kind
-//! `block`), two sources into one receiver, an event read at `sample / 4`, an event that a delay of the clock of the event holds. The program is checked, evaluated and (waiting for U2, `twin_event_tests.rs`) printed and run again.
+//! `param`), two sources into one receiver, an event read at `sample / 4`, an event that a delay of the clock of the event holds. The program is checked, evaluated and (waiting for U2, `twin_event_tests.rs`) printed and run again.
 //! The interpreter is compared with the evaluator by `compare_case` when the event stage lowers.
 
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ use super::twin::{HEADER, Rng, SIGNATURE, program};
 const PARTS: &str = "flow g(x: F32 at sample) -> F32 at event { if x > 0.25 { Some(x) } else { None } }
 flow q4() -> F32 at event { Some(1.0) at (sample / 4) }
 flow q2() -> F32 at event { Some(2.0) at (sample / 2) }
-flow gb(p: F32 at block) -> F32 at event { Some(p) }
+flow gb(p: F32 at param) -> F32 at event { Some(p) }
 flow fw(e: F32 at event) -> F32 at event { Some(e * 2.0) }
 flow ot(e: F32 at event) -> F32 at event { if e > 1.0 { Some(e) } else { None } }
 flow ts(e: F32 at event) -> F32 at event { Some(e + F32.from(sample_tick())) }
@@ -115,7 +115,7 @@ pub const FORMS: &[Form] = &[
         wraps: &[wrap(PRODUCER, "g~(su~(g~(x)))", ("wgsg", X, EV), "wgsg~(x)"), wrap("inner", "su~(g~(x))", ("wsg", X, SA), "wsg~(x)"), WHO] },
     Form { tag: "event_delay", lets: &["let e = g~(x)", "let m = prev~(e, 9.0)"], out: "m + ho~(e)", split: None, wraps: &[WG, WHO] },
     Form { tag: "hoisted", lets: &["let e = gb~(F32.from(k))"], out: "su~(e) + x", split: None,
-        wraps: &[wrap(PRODUCER, "gb~(F32.from(k))", ("wgb", "k: U32 at block", EV), "wgb~(k)"), WSU] },
+        wraps: &[wrap(PRODUCER, "gb~(F32.from(k))", ("wgb", "k: U32 at param", EV), "wgb~(k)"), WSU] },
     Form { tag: "two_inputs", lets: &["let e = g~(x)"], out: "tw~(e, e)", split: None,
         wraps: &[WG, wrap(RECEIVER, "tw~(e, e)", ("wt", E, SA), "wt~(e)"),
             Wrap { kind: "receiver2", text: "tw~(e, e)", name: "wt2", inputs: "a: F32 at event, b: F32 at event", out: SA, call: "wt2~(e, e)", body: "tw~(a, b)" }] },

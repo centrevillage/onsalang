@@ -52,7 +52,7 @@ out=[5 5 5 5 6 5 5 9 10 5 5 13]
 @ the constant of the branch that the event condition takes in a then branch: 7 where it is not on
 render event_condition_values.then_const sr=0x41000000 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
 out=[2 7 7 5 6 7 7 9 10 7 7 13]
-@ a block value in the branch of an event condition is the value of the call that reaches it: it is not kept from the event that chose the branch
+@ a param value in the branch of an event condition is the value of the call that reaches it: it is not kept from the event that chose the branch
 init 0 event_condition_values.else_block sr=0x41000000
 process 0 params k=4 frames=6 in x=[2 3 4 5 6 7]
 out=[8 8 8 5 6 8]
@@ -69,10 +69,10 @@ out=[5 5 5 5 6 5]
 reset 0
 process 0 frames=4 in x=[2 2 2 2]
 out=[5 5 5 5]
-@ a block value in an arm of a match over an event: Note.Off is the first value of the enum, so the arm of 3 k is taken at the frame 0, and x + v where it is on
+@ a param value in an arm of a match over an event: Note.Off is the first value of the enum, so the arm of 3 k is taken at the frame 0, and x + v where it is on
 render event_condition_values.arm_block sr=0x41000000 params k=4 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
 out=[12 12 12 10 11 12 12 18 19 12 12 26]
-@ the right side of || and && with a block value, under a left side that is an event: the right side reads k + 1 at once, before the first event too
+@ the right side of || and && with a param value, under a left side that is an event: the right side reads k + 1 at once, before the first event too
 render event_condition_values.or_block sr=0x41000000 params k=4 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
 out=[0 1 1 0 1 1 1 1 1 1 1 1]
 render event_condition_values.and_block sr=0x41000000 params k=4 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
@@ -85,13 +85,13 @@ out=[3 3 3 5 5 3 3 5 5 3 3 5]
 @ an if of the event and constants in the else branch of an event condition is a part of the event, whatever the outer condition: 0 at the frame 0 (the first value of that part), not the 9 of the branch
 render event_condition_values.whole_if_in_a_branch sr=0x41000000 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
 out=[0 9 9 5 6 9 9 9 10 9 9 13]
-@ the event before the last, read through prev~(^m) written above the maker, is the condition: the branch of a block value is read where it is reached
+@ the event before the last, read through prev~(^m) written above the maker, is the condition: the branch of a param value is read where it is reached
 render event_condition_values.below_cond sr=0x41000000 params k=4 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
 out=[5 5 5 5 5 5 8 9 5 5 12 13]
 @ the branch chosen by a sample condition reads the event before the last, and the other branch is a constant
 render event_condition_values.below_branch sr=0x41000000 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
 out=[55 55 55 55 55 0 5 5 0 0 9 9]
-@ the saved expression of a delay with a ^name in the condition: the end of the stage decides, and the block branch is read there (§11.3)
+@ the saved expression of a delay with a ^name in the condition: the end of the stage decides, and the param branch is read there (§11.3)
 render event_condition_values.below_saved sr=0x41000000 params k=4 in x=[2 3 4 5 6 7 8 9 10 11 12 13]
 out=[0 5 5 5 5 6 5 5 9 10 5 5]
 @ sample_tick() in a branch of an event condition is the frame; an if with no operand of sample is a value of the event, and its sample_tick() is the position of the event

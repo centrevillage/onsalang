@@ -18,7 +18,7 @@ use std.dsp.test.impulse
 use std.random.Random
 use std.test.{check, gen, Gen}
 
-flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {
+flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 

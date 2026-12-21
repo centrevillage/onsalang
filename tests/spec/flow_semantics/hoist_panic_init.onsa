@@ -24,8 +24,8 @@ pub flow output_of_init(x: F32 at sample, n: I32 at init) -> I32 at sample {
   100 / n
 }
 
-// The `init` part that is inside a `block` part: `n + e` is of `block`, and `100 / n` of `init` panics at `init`.
-pub flow init_in_block(x: F32 at sample, n: I32 at init, e: I32 at block) -> F32 at sample {
+// The `init` part that is inside a `param` part: `n + e` is of `param`, and `100 / n` of `init` panics at `init`.
+pub flow init_in_block(x: F32 at sample, n: I32 at init, e: I32 at param) -> F32 at sample {
   x * F32.from(e + 100 / n)
 }
 
@@ -49,11 +49,11 @@ test "an output expression of init panics at init" {
   let _ = output_of_init.init(output_of_init.Config { n: 0 }, 8.0) //~ PANIC "an output expression of init panics at init"
 }
 
-test "an init part inside a block part panics at init" {
-  let _ = init_in_block.init(init_in_block.Config { n: 0 }, 8.0) //~ PANIC "an init part inside a block part panics at init"
+test "an init part inside a param part panics at init" {
+  let _ = init_in_block.init(init_in_block.Config { n: 0 }, 8.0) //~ PANIC "an init part inside a param part panics at init"
 }
 
-test "an init part inside a block part gives its value" {
+test "an init part inside a param part gives its value" {
   // n = 5, e = 3: 3 + 20 = 23.
   let xs: [F32; 1] = [2.0]
   let o = init_in_block.render(init_in_block.Config { n: 5 }, init_in_block.Params { e: 3 }, xs, 8.0)

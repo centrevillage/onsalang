@@ -6,5 +6,5 @@
 // a variant and the input of a flow (a field of the type that the flow generates). An input whose type is not found
 // (E0302) gives the same: the types that hold `fl.Params` give nothing.
 
-pub flow fl(x: F32 at sample, p: Gone at block) -> F32 at sample { x }   //~ E0302
+pub flow fl(x: F32 at sample, p: Gone at param) -> F32 at sample { x }   //~ E0302
 pub struct H { ps: Buf[fl.Params] }

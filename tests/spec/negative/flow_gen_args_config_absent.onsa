@@ -4,7 +4,7 @@
 // fixes = 0
 
 // S-112, R-264, §11.6, §15.1: `Config` is a type that a flow has only if it has an input of `init`. For a flow with none
-// (`plain`, `with_par` that has an input of `block` alone, and `source` that has no input), the name is not in the
+// (`plain`, `with_par` that has an input of `param` alone, and `source` that has no input), the name is not in the
 // namespace, which is a closed list (§11.6), so it is a name that is not found: E0302 (not E0308: the name of a type that
 // the flow does not have is not the name of another kind). The places are the ones in which a type or a struct literal
 // is written: a signature, a result, a field, an alias, a type argument, an array, a function type, an annotation, the
@@ -17,7 +17,7 @@ pub flow plain(x: F32 at sample) -> F32 at sample {
   x * 2.0
 }
 
-pub flow with_par(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow with_par(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
 

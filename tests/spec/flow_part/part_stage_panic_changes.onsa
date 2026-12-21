@@ -3,19 +3,19 @@
 // mode = "test"
 // spec = ["§11.3", "§11.5", "§11.6", "§11.10", "§9.2", "§11.9"]
 
-// The tests of the stages that the reading of the inputs of a part (W10-11) moved. W10-11 U3t/t, S-1286 (spec §11.3: "巻き上げても値は変わらない。panic は、評価する段が動けば起きる。0 フレームの呼び出しと止まっている部品（§11.10）でも panic しうり、`init` の段の式の panic は `init` で起きる"; §11.10: "頭の引数と `block` の段は呼び出し側の
-// もので、止まっている間も評価する"; §11.5: "束縛を読む式は、他の式と同じく、その式の段で評価する"): the input of a part given a value of `block` is a value of `block` for the body, so `100 / n` of it is made in the `block` stage of `process`, in a call of 0 frames and in a part that is
+// The tests of the stages that the reading of the inputs of a part (W10-11) moved. W10-11 U3t/t, S-1286 (spec §11.3: "巻き上げても値は変わらない。panic は、評価する段が動けば起きる。0 フレームの呼び出しと止まっている部品（§11.10）でも panic しうり、`init` の段の式の panic は `init` で起きる"; §11.10: "頭の引数と `param` の段は呼び出し側の
+// もので、止まっている間も評価する"; §11.5: "束縛を読む式は、他の式と同じく、その式の段で評価する"): the input of a part given a value of `param` is a value of `param` for the body, so `100 / n` of it is made in the `param` stage of `process`, in a call of 0 frames and in a part that is
 // stopped, and one given a constant, a value of `init` or the index of a `par~` is made at `init`. The same flow called with its own input at `sample` (`pa` below) panics at the frame. `100 / n` is the poison: it panics when n is 0. Each test has one call that panics, marked.
 
 flow pa(x: F32 at sample, n: I32 at sample) -> F32 at sample {
   x * F32.from(100 / n)
 }
 
-pub flow fa(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow fa(x: F32 at sample, n: I32 at param) -> F32 at sample {
   pa~(x, n)
 }
 
-pub flow fw(x: F32 at sample, n: I32 at block, c: Bool at sample) -> F32 at sample {
+pub flow fw(x: F32 at sample, n: I32 at param, c: Bool at sample) -> F32 at sample {
   pa~(x, n).when~(c)
 }
 
@@ -49,7 +49,7 @@ flow pr(x: F32 at sample, u: I32 at sample, v: I32 at sample) -> F32 at sample {
   x * F32.from(100 / (u - 1)) + F32.from(v)
 }
 
-pub flow sw(x: F32 at sample, a: I32 at block, b: I32 at init) -> F32 at sample {
+pub flow sw(x: F32 at sample, a: I32 at param, b: I32 at init) -> F32 at sample {
   pr~(x, a, b) + pr~(x, b, a)
 }
 
@@ -57,7 +57,7 @@ flow mid2(x: F32 at sample, h: I32 at sample) -> F32 at sample {
   leafn~(x, h)
 }
 
-pub flow nest(x: F32 at sample, p: I32 at block, c: I32 at init) -> F32 at sample {
+pub flow nest(x: F32 at sample, p: I32 at param, c: I32 at init) -> F32 at sample {
   mid2~(x, p) + mid2~(x, c)
 }
 
@@ -70,20 +70,20 @@ flow mid3(x: F32 at sample, h: I32 at sample) -> F32 at sample {
   leafm~(h, x)
 }
 
-pub flow nest3(x: F32 at sample, p: I32 at block) -> F32 at sample {
+pub flow nest3(x: F32 at sample, p: I32 at param) -> F32 at sample {
   mid3~(x, p)
 }
 
-test "a value of block goes through two parts to an input in another place: p = 0 panics in a call of 0 frames, p = 5 gives 20 x" {
+test "a value of param goes through two parts to an input in another place: p = 0 panics in a call of 0 frames, p = 5 gives 20 x" {
   let x: [F32; 1] = [2.0]
   var a: [F32; 1] = [-1.0]
   var s = nest3.init(8.0)
   nest3.process(inout s, nest3.Params { p: 5 }, x, inout a)
   assert a == [40.0]
-  nest3.process(inout s, nest3.Params { p: 0 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "a value of block goes through two parts to an input in another place: p = 0 panics in a call of 0 frames, p = 5 gives 20 x"
+  nest3.process(inout s, nest3.Params { p: 0 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "a value of param goes through two parts to an input in another place: p = 0 panics in a call of 0 frames, p = 5 gives 20 x"
 }
 
-test "a part given n of block panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames" {
+test "a part given n of param panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames" {
   let x: [F32; 0] = []
   var a: [F32; 0] = []
   var fine = fa.init(8.0)
@@ -92,16 +92,16 @@ test "a part given n of block panics in a call of 0 frames at n = 0, and not at 
   pa.process(inout own, pa.In { x: x, n: n0 }, inout a)
   fa.process(inout fine, fa.Params { n: 5 }, x, inout a)
   var bad = fa.init(8.0)
-  fa.process(inout bad, fa.Params { n: 0 }, x, inout a) //~ PANIC "a part given n of block panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames"
+  fa.process(inout bad, fa.Params { n: 0 }, x, inout a) //~ PANIC "a part given n of param panics in a call of 0 frames at n = 0, and not at n = 5; the same body with its own input of sample does not panic with 0 frames"
   assert a == []
 }
 
-test "a part that is stopped is made at block: n = 0 panics in a frame that its when~ stops" {
+test "a part that is stopped is made at param: n = 0 panics in a frame that its when~ stops" {
   let x: [F32; 2] = [2.0, 3.0]
   let c: [Bool; 2] = [false, false]
   var a: [F32; 2] = [-1.0; 2]
   var s = fw.init(8.0)
-  fw.process(inout s, fw.Params { n: 0 }, fw.In { x: x, c: c }, inout a) //~ PANIC "a part that is stopped is made at block: n = 0 panics in a frame that its when~ stops"
+  fw.process(inout s, fw.Params { n: 0 }, fw.In { x: x, c: c }, inout a) //~ PANIC "a part that is stopped is made at param: n = 0 panics in a frame that its when~ stops"
   assert a[0] == -1.0
 }
 
@@ -130,11 +130,11 @@ test "a value of init given to an input of sample is made at init: n = 1 panics 
   by_init.reset(inout bad)
 }
 
-test "the one of block is u in the first call: a = 1 panics in a call of 0 frames" {
+test "the one of param is u in the first call: a = 1 panics in a call of 0 frames" {
   let x: [F32; 1] = [2.0]
   var a: [F32; 1] = [-1.0]
   var s = sw.init(sw.Config { b: 5 }, 8.0)
-  sw.process(inout s, sw.Params { a: 1 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "the one of block is u in the first call: a = 1 panics in a call of 0 frames"
+  sw.process(inout s, sw.Params { a: 1 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "the one of param is u in the first call: a = 1 panics in a call of 0 frames"
   assert a == [-1.0]
 }
 
@@ -143,11 +143,11 @@ test "the one of init is u in the second call: b = 1 panics at init" {
   sw.reset(inout s)
 }
 
-test "the middle one of block gives the one inside the stage of block: p = 1 panics in a call of 0 frames" {
+test "the middle one of param gives the one inside the stage of param: p = 1 panics in a call of 0 frames" {
   let x: [F32; 1] = [2.0]
   var a: [F32; 1] = [-1.0]
   var s = nest.init(nest.Config { c: 5 }, 8.0)
-  nest.process(inout s, nest.Params { p: 1 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "the middle one of block gives the one inside the stage of block: p = 1 panics in a call of 0 frames"
+  nest.process(inout s, nest.Params { p: 1 }, x.slice(0, 0), inout a.slice(0, 0)) //~ PANIC "the middle one of param gives the one inside the stage of param: p = 1 panics in a call of 0 frames"
   assert a == [-1.0]
 }
 

@@ -11,7 +11,7 @@
 //! The generator draws 3 to 7 declarations (a struct, an enum or an alias each) of fields and variants of a function, a number, a tuple, an array,
 //! an earlier declaration, `W[T]` (a field `T`), `Q[T]` (a field `Ph[T]`) and `Ph[T]`, whose argument may be any declaration (an alias only an earlier
 //! one), so that the declarations read each other. The flows read a constant of each type asked (every declaration, and the wrappers `Ph`, a tuple, an
-//! array, `W`, `Q` of three of them) in the body (as an argument of an `rt fn`, or in a `let _`) or as an input at `block`. The model says: a flow has
+//! array, `W`, `Q` of three of them) in the body (as an argument of an `rt fn`, or in a `let _`) or as an input at `param`. The model says: a flow has
 //! one E0810 when the type it reads holds a function type, and no diagnostic at all when it does not (so a type that holds none is never taken for one,
 //! and one that does is never missed or told twice), for the declarations in the module of the flow and in another module (`use`). Fixed seeds, the
 //! texts kept in memory (`check_input`, no file written: `rules/common.md` 3.7).
@@ -219,7 +219,7 @@ fn program(seed: u64, modules: bool) -> Program {
     package(&d, &asked, &forms, modules, seed)
 }
 
-/// The program of the declarations `d` whose flows `fl<k>` read the types `asked` in this order, each in its form: an input at `block` (0), a
+/// The program of the declarations `d` whose flows `fl<k>` read the types `asked` in this order, each in its form: an input at `param` (0), a
 /// `let _` (1) or an argument of an `rt fn` (2, 3).
 fn package(d: &Decls, asked: &[Ty], forms: &[usize], modules: bool, seed: u64) -> Program {
     let h = table(d, true);
@@ -231,7 +231,7 @@ fn package(d: &Decls, asked: &[Ty], forms: &[usize], modules: bool, seed: u64) -
         let ts = show(t);
         let mut s = format!("pub rt fn k{k}(v: {ts}) -> F32 {{\n  1.0\n}}\n\nconst C{k}: {ts} = {}\n\n", value(t, d));
         s.push_str(&match forms[k] {
-            0 => format!("pub flow fl{k}(x: F32 at sample, v: {ts} at block) -> F32 at sample {{\n  x\n}}\n"),
+            0 => format!("pub flow fl{k}(x: F32 at sample, v: {ts} at param) -> F32 at sample {{\n  x\n}}\n"),
             1 => format!("pub flow fl{k}(x: F32 at sample) -> F32 at sample {{\n  let _ = C{k}\n  x\n}}\n"),
             _ => format!("pub flow fl{k}(x: F32 at sample) -> F32 at sample {{\n  x * k{k}(C{k})\n}}\n"),
         });

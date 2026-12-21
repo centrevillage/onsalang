@@ -422,7 +422,7 @@ impl FlowTy {
     pub fn input_clock(self) -> Option<ClockName> {
         match self {
             FlowTy::Config => Some(ClockName::Init),
-            FlowTy::Params => Some(ClockName::Block),
+            FlowTy::Params => Some(ClockName::Param),
             FlowTy::State | FlowTy::Event | FlowTy::In | FlowTy::Out | FlowTy::Rendered => None,
         }
     }

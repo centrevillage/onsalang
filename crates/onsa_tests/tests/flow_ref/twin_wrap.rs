@@ -3,14 +3,14 @@
 //! `head.when~(a).reset_if~(b).up~(N).down~(N)`, and `fb` calls a named flow `w` whose body is the part inside the block, with each
 //! condition a parameter of the kind of the value it names: `w~(xv, a, b).up~(N).down~(N)`. A modifier inside a block reads the sum of
 //! the ratios outside it (R1), so a block whose ratios cancel (`.up~(N).down~(N)`, the only blocks made) reads at the clock of the
-//! flow that holds it, as the body of `w` does; a signal is gathered with the inputs of the head and a value of a `block` kind is the
+//! flow that holds it, as the body of `w` does; a signal is gathered with the inputs of the head and a value of a `param` kind is the
 //! one of the call that runs the part (R6), both as a parameter of `w` is. Both flows are run on the grid and the `process` cut of
 //! `twin_when.rs`.
 //!
 //! The chain is a head (`slot` with a slow stage, `tk`, `acc`, `lp` with an input), 0 to 3 of `when~` and `reset_if~` and the block
 //! (`N` of 2 or 4), then one of a block inside it (`X.when~(a).up~(N).down~(N).reset_if~(b).up~(2).down~(2)`: the part `w` is all but
-//! the last block) and 0 or 1 of them outside. The condition is a signal, `!c`, a `block` or `init` value, a signal slower than
-//! the clock (`c2`, `c4`), or a `block` value `at sample` or `at (sample / 2)` (a value of a parameter kind with an `at` is read
+//! the last block) and 0 or 1 of them outside. The condition is a signal, `!c`, a `param` or `init` value, a signal slower than
+//! the clock (`c2`, `c4`), or a `param` value `at sample` or `at (sample / 2)` (a tickless value with an `at` is read
 //! when the run is made, and not gathered, §11.3; 1b of U3a). No literal and no condition of the time: a literal is not gathered
 //! and a signal is (R2, R3), so the twin of `when~(true)` is not a parameter of `w`. The time alone as a condition is made by `twin_time.rs` (S-1230 (G)): its twins
 //! are the condition with the `at` of its clock and a flow `gp` that holds the part with the condition as its port.
@@ -111,7 +111,7 @@ fn pass(c: &Cond, p: &str) -> (String, String, String) {
     };
     let clock = match value.trim_start_matches('!') {
         "c" => "sample".to_string(),
-        "cb" => "block".to_string(),
+        "cb" => "param".to_string(),
         "ci" => "init".to_string(),
         slow => format!("(sample / {})", &slow[1..]),
     };

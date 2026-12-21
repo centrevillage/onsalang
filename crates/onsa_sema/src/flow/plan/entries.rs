@@ -282,7 +282,7 @@ fn unticked(a: &Analysis, info: &FlowInfo, ast: &Ast, ring: &[NodeId], tables: &
 }
 
 /// Adds the work of the nodes of `flow` to [`FlowInfo::work`]: of each
-/// instance its stages (`init`, `block`, its entries), of a delay `init`, at
+/// instance its stages (`init`, `param`, its entries), of a delay `init`, at
 /// the `let` or the output that holds it, which a function of another stage
 /// walks (that of its own stage evaluates it).
 fn node_work(flow: &mut FlowInfo) {
@@ -290,7 +290,7 @@ fn node_work(flow: &mut FlowInfo) {
     let own: Vec<_> = own.into_iter().map(|s| s.map(|s| flow.run_stage(s))).collect();
     for (n, k) in flow.nodes.iter().zip(flow.outer()) {
         let made: &[ClockStage] = match n.kind {
-            PlanKind::Instance { .. } => &[ClockStage::Init, ClockStage::Block],
+            PlanKind::Instance { .. } => &[ClockStage::Init, ClockStage::Param],
             PlanKind::Prev { .. } | PlanKind::Delay { .. } | PlanKind::Vdelay { .. } => &[ClockStage::Init],
             PlanKind::Par { .. } => &[],
         };
@@ -366,7 +366,7 @@ fn past_u32(pkg: &Package, a: &Analysis, f: DefId, (id, at, k, mut over): Unmade
 fn source(g: &FlowInfo, s: Ratio) -> Option<(NodeId, Over)> {
     let run = |(body, at)| match body {
         ClockStage::Tick(k) if at == ClockStage::Tick(s) && k.slower_than_body() => Some(Over::Stage(k)),
-        ClockStage::Init | ClockStage::Block | ClockStage::Event(_) | ClockStage::Tick(_) => None,
+        ClockStage::Init | ClockStage::Param | ClockStage::Event(_) | ClockStage::Tick(_) => None,
     };
     let instances = (0u32..).zip(&g.nodes).filter(|(_, n)| matches!(n.kind, PlanKind::Instance { .. }));
     instances.into_iter().find_map(|(i, n)| Some((NodeId(i), Entry::runs(&n.entries).into_iter().find_map(run)?)))

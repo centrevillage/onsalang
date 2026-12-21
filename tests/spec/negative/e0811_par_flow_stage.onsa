@@ -51,13 +51,13 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow clock_error_then_par(x: F32 at sample) -> [F32; 2] at sample {
-  let c = x at block                                        //~ E0815
+  let c = x at param                                        //~ E0815
   par i in 0 ..< 2 { lp~(x * F32.from(i)) }
 }
 
 pub flow par_then_clock_error(x: F32 at sample) -> [F32; 2] at sample {
   let ys = par i in 0 ..< 2 { lp~(x * F32.from(i)) }  //~ E0811
-  let c = x at block
+  let c = x at param
   ys
 }
 

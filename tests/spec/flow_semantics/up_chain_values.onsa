@@ -19,7 +19,7 @@ flow g2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] * 10.0 }
 flow g2u(x: U32 at (sample * 2)) -> U32 at sample { x[0] + x[1] * 10 }
 flow col2(x: F32 at (sample * 2)) -> F32 at sample { x[0] * 100.0 + x[1] }
 flow pair4(x: F32 at sample) -> F32 at (sample * 4) { [x, x + 0.25, x + 0.5, x + 0.75] }
-flow mk2(p: F32 at block) -> F32 at (sample * 2) { [p, p + 1.0] }
+flow mk2(p: F32 at param) -> F32 at (sample * 2) { [p, p + 1.0] }
 // n is the number of the runs of the body (1 2 3 ...): the elements 10 n, 10 n + 1 (and + 2, + 3).
 flow cnt2() -> F32 at (sample * 2) {
   let n = prev~(^n) + 1.0
@@ -29,7 +29,7 @@ flow cnt4() -> F32 at (sample * 4) {
   let n = prev~(^n) + 1.0
   [n * 10.0, n * 10.0 + 1.0, n * 10.0 + 2.0, n * 10.0 + 3.0]
 }
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -48,12 +48,12 @@ flow slc4() -> F32 at sample {
 pub struct NoDef {
   f: F32,
 }
-flow mk_nd(p: F32 at block) -> NoDef at sample { NoDef { f: p } }
+flow mk_nd(p: F32 at param) -> NoDef at sample { NoDef { f: p } }
 
 pub flow widen_ud() -> F32 at sample { cnt2~().down~(2).up~(4).down~(4) }
 pub flow widen_bundle() -> F32 at sample { g4~(cnt2~().down~(2).up~(4)) }
 pub flow widen_bundle_again() -> F32 at sample { g4~(cnt2~().down~(2).up~(4).down~(4).up~(4)) }
-pub flow deal_up(p: F32 at block) -> F32 at sample { g2~(mk2~(p).down~(2).up~(2)) }
+pub flow deal_up(p: F32 at param) -> F32 at sample { g2~(mk2~(p).down~(2).up~(2)) }
 pub flow cnt_down_up2() -> F32 at sample { g2~(cnt2~().down~(2).up~(2)) }
 pub flow cnt_down_up4() -> F32 at sample { g4~(cnt4~().down~(4).up~(4)) }
 pub flow rate_up_down() -> F32 at sample { rate~().up~(2).down~(4) at sample }
@@ -66,7 +66,7 @@ pub flow time_bundle_deep() -> U32 at sample { g2u~(tk~().up~(2).down~(2).up~(2)
 pub flow time_bundle_up_down() -> U32 at sample { g2u~(tk~().up~(4).down~(2)) }
 pub flow slow_head_up_down() -> F32 at sample { g2~(slc2~().up~(4).down~(2)) }
 pub flow slow_head_up() -> F32 at sample { g2~(slc4~().up~(2)) }
-pub flow outer_only(one: F32 at block) -> F32 at sample {
+pub flow outer_only(one: F32 at param) -> F32 at sample {
   let lf = prev~(one at (sample / 2), 1.0)
   let s = prev~(^s) + lf
   thru~(s).down~(2).up~(4).down~(4) at sample
@@ -75,16 +75,16 @@ pub flow cut_up(x: F32 at sample) -> F32 at sample { col2~(g2~(pair4~(x)).up~(2)
 pub flow delay_deep(x: F32 at sample) -> F32 at sample { thru~(x).up~(2).down~(2).up~(2).down~(2) }
 pub flow delay_deep_ups(x: F32 at sample) -> F32 at sample { thru~(x).up~(2).up~(2).down~(4) }
 pub flow identity_deep(x: F32 at sample) -> F32 at sample { thru~(x).down~(2).up~(2).down~(2).up~(2) }
-pub flow nodef_chain(p: F32 at block) -> F32 at sample {
+pub flow nodef_chain(p: F32 at param) -> F32 at sample {
   let m = mk_nd~(p).down~(2).up~(2)
   m.f * 2.0
 }
-pub flow acc_up(p: F32 at block) -> F32 at sample { g2~(acc~(p).up~(2)) }
-pub flow acc_par(p: F32 at block) -> F32 at sample {
+pub flow acc_up(p: F32 at param) -> F32 at sample { g2~(acc~(p).up~(2)) }
+pub flow acc_par(p: F32 at param) -> F32 at sample {
   let ys = par~ i in 0 ..< 2 { g2~(acc~(p * F32.from(i + 1)).up~(2)) }
   ys[0] + ys[1] * 1000.0
 }
-pub flow acc_if(c: Bool at block, p: F32 at block) -> F32 at sample {
+pub flow acc_if(c: Bool at param, p: F32 at param) -> F32 at sample {
   if~ c { g2~(acc~(p).up~(2)) } else { 7.0 }
 }
 // a = x(c - 2) (the delay of an up and a down of 2), b = 10 11 20 21 30 31 40 41, c = 0 0 1 1 2 2 3 3 (held), so a + 100 b + 100000 c.

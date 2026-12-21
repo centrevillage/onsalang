@@ -22,7 +22,7 @@ pub(super) fn floats(xs: &[f32]) -> Vec<Value> {
     xs.iter().map(|x| Value::F32(*x)).collect()
 }
 
-/// The outputs of the flow `name` for the columns `cols` (by name), the inputs of `init` and the `block` ones given, in
+/// The outputs of the flow `name` for the columns `cols` (by name), the inputs of `init` and the `param` ones given, in
 /// calls of `calls` frames each (a call takes the next frames of every column; the sum of `calls` is their length).
 /// `clean` is false for a source that has diagnostics of this version's check (E0200 of a form the spec has: a delay
 /// length that is a constant expression and not a literal): the evaluator has the form, and its tables are whole, so it
@@ -122,7 +122,7 @@ fn the_length_of_a_delay_is_a_constant_expression() {
     // §11.4: `N` and `MAX` are constant expressions (§4.5): `K = 1 + 2` is 3, so out[n] = x[n-3] and the first 3 are init.
     let src = "const K: U32 = 1 + 2
 flow ck(x: F32 at sample) -> F32 at sample { delay~(x, K, 9.0) }
-flow vk(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, K + 1, 9.0) }";
+flow vk(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, K + 1, 9.0) }";
     let six = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
     same(&go_open(src, "ck", &six), &[9.0, 9.0, 9.0, 1.0, 2.0, 3.0]);
     // MAX = 4, d = 4: the first four outputs are init, then x[n-4].
@@ -218,11 +218,11 @@ flow lp(x: F32 at sample) -> F32 at sample {
 }
 
 #[test]
-fn a_one_pole_reads_the_block_parameter_of_each_call() {
+fn a_one_pole_reads_the_param_parameter_of_each_call() {
     // §11.2: `y = (1 - p) * x + p * prev~(^y)`; x = 1 1 | 1 1, p = 0.5 then 0.25 (all exact in an `F32`).
     // p = 0.5: y0 = 0.5, y1 = 0.5 + 0.5 * 0.5 = 0.75. p = 0.25: y2 = 0.75 + 0.25 * 0.75 = 0.9375, y3 = 0.75 + 0.25 * 0.9375
     // = 0.984375. The call of 0 frames between them changes nothing (no tick, no store).
-    let src = "flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {
+    let src = "flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let y = (1.0 - p) * x + p * prev~(^y)
   y
 }";
@@ -240,12 +240,12 @@ fn a_one_pole_reads_the_block_parameter_of_each_call() {
 
 #[test]
 fn a_delay_ticks_with_the_clock_of_its_first_argument_which_is_sample_here() {
-    // §11.3, §11.4: the result of a delay has the clock of its first argument, and a first argument that is of `block`
+    // §11.3, §11.4: the result of a delay has the clock of its first argument, and a first argument that is of `param`
     // is `p at sample` (a name that decides nothing is read as `sample`: `^c`, a constant). So each delay ticks for each frame, not
     // for each call: `a = prev~(ps)`, `b = prev~(p at sample)`, `c = prev~(^c, 1.0)`, the `let _ = c` that reads it (a `let`
-    // read by its `^c` only is an E0309, §5.1), and the output `a + b` are of `sample`. `ps = p at sample` is of `block` (S-1196: its
-    // value is of the parameter kinds alone, and `at` gives it the clock the delay ticks by).
-    let src = "flow f(p: F32 at block) -> F32 at sample {
+    // read by its `^c` only is an E0309, §5.1), and the output `a + b` are of `sample`. `ps = p at sample` is of `param` (S-1196: its
+    // value is of the tickless clocks alone, and `at` gives it the clock the delay ticks by).
+    let src = "flow f(p: F32 at param) -> F32 at sample {
   let ps = p at sample
   let a = prev~(ps)
   let b = prev~(p at sample, 9.0)
@@ -257,7 +257,7 @@ fn a_delay_ticks_with_the_clock_of_its_first_argument_which_is_sample_here() {
         let mut me = Instance::init(view, def, 48000.0, &[], None).expect("init");
         assert_eq!(
             me.clocks(),
-            [Clock::Block, Clock::Sample, Clock::Sample, Clock::Sample, Clock::Sample, Clock::Sample]
+            [Clock::Param, Clock::Sample, Clock::Sample, Clock::Sample, Clock::Sample, Clock::Sample]
         );
         // Call 1: p = 1, 2 frames: a = 0, 1; b = 9, 1. Call 2: p = 2, 2 frames: a = 1, 2; b = 1, 2.
         // Call 3, 0 frames, p = 5: nothing. Call 4: p = 3, 1 frame: a = 2, b = 2.
@@ -269,14 +269,14 @@ fn a_delay_ticks_with_the_clock_of_its_first_argument_which_is_sample_here() {
         assert_eq!(me.ctx.tick, 5);
     });
     // The output of an instance is of the clock the instance runs at (U1c), so is the output `prev~(x) * k`: the fastest.
-    let src = "flow g(k: F32 at block, x: F32 at sample) -> F32 at sample {
+    let src = "flow g(k: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = k * 2.0
   let d = prev~(x)
   d * a
 }";
     with_flow(src, "g", |view, def| {
         let me = Instance::init(view, def, 48000.0, &[], None).expect("init");
-        assert_eq!(me.clocks(), [Clock::Block, Clock::Sample, Clock::Sample]);
+        assert_eq!(me.clocks(), [Clock::Param, Clock::Sample, Clock::Sample]);
     });
 }
 
@@ -306,7 +306,7 @@ fn vdelay_interpolates_between_two_ticks_as_the_formula_has_it() {
     //   d = 2.25 (k 2, f .25): .75 * x[n-2] + .25 * x[n-3]:            0 0 .75 1.75 2.75 3.75
     // x = 2 4 6 8 10 12, d = 3.5 (k 3, f .5): .5 * x[n-3] + .5 * x[n-4]: 0 0 0 1 3 5.
     // x = 16 32 .. 112, d = 3.9375 (k 3, f .9375): .0625 * x[n-3] + .9375 * x[n-4]: 0 0 0 1 17 33 49.
-    let src = "flow vd(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, 4) }";
+    let src = "flow vd(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, 4) }";
     let at = |d: f32, xs: &[f32]| {
         let outs = run(src, "vd", vec![], vec![("d", Value::F32(d))], vec![("x", floats(xs))], vec![xs.len()]);
         f32s(&outs)
@@ -325,8 +325,8 @@ fn vdelay_goes_round_its_ring_and_starts_from_init() {
     // §11.4: the ring has MAX + 1 places. MAX = 3, d = 3 (k 3, f 0), 12 ticks: out[n] = x[n-3], 3 rounds of 4 places.
     // init 9.0, MAX = 4: d = 2: 9 9 1 2 3. d = 1.5 over x = 1 2 3: n0: .5 * 9 + .5 * 9 = 9; n1: .5 * x0 + .5 * 9 = 5;
     // n2: .5 * x1 + .5 * x0 = 1.5. d = 4 (= MAX, k 4, f 0) over x = 1..6: the first four outputs are init: 9 9 9 9 1 2.
-    let src = "flow vd3(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, 3) }
-flow vi(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, 4, 9.0) }";
+    let src = "flow vd3(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, 3) }
+flow vi(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, 4, 9.0) }";
     let at = |name: &'static str, d: f32, xs: &[f32]| {
         let outs = run(src, name, vec![], vec![("d", Value::F32(d))], vec![("x", floats(xs))], vec![xs.len()]);
         f32s(&outs)
@@ -343,9 +343,9 @@ fn vdelay_saturates_d_to_one_and_max_and_a_nan_is_one() {
     // §11.4: dc = d >= 1 ? (d <= MAX ? d : MAX) : 1, so a d under 1 (0.5, 0, -0.0, -3, -inf), a NaN is `prev~`
     // (0 1 2 3 for x = 1 2 3 4), and a d over MAX (4.5, 100, inf) is a delay of MAX = 4 (0 0 0 0 1 2 3 4 for x = 1..8);
     // MAX = 1: a d of 0.5 and of 5.0 are one tick (0 1 2 3 4); an `F64` signal the same as an `F32` one: d = 1.5: 0 .5 1.5 2.5.
-    let src = "flow vd(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, 4) }
-flow v1(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, 1) }
-flow v64(x: F64 at sample, d: F64 at block) -> F64 at sample { vdelay~(x, d, 4) }";
+    let src = "flow vd(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, 4) }
+flow v1(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, 1) }
+flow v64(x: F64 at sample, d: F64 at param) -> F64 at sample { vdelay~(x, d, 4) }";
     let at = |name: &'static str, d: f32, xs: &[f32]| {
         let outs = run(src, name, vec![], vec![("d", Value::F32(d))], vec![("x", floats(xs))], vec![xs.len()]);
         f32s(&outs)
@@ -388,7 +388,7 @@ flow vp(x: F32 at sample, d: F32 at sample) -> F32 at sample { vdelay~(x, prev~(
 #[test]
 fn vdelay_in_a_feedback_loop_is_an_echo() {
     // §17.4's echo with MAX = 4 and d = 3: y[n] = x[n] + 0.5 * y[n-3]; the input is an impulse: 1 0 0 .5 0 0 .25 0 0 .125.
-    let src = "flow echo(x: F32 at sample, d: F32 at block) -> F32 at sample {
+    let src = "flow echo(x: F32 at sample, d: F32 at param) -> F32 at sample {
   let line = vdelay~(^y, d, 4)
   let y = x + 0.5 * line
   y
@@ -410,7 +410,7 @@ fn a_nan_and_an_infinity_pass_through_the_delays_by_the_formulas() {
     // n3: a = 0, b = M: M / 2.
     let src = "flow pv(x: F32 at sample) -> F32 at sample { prev~(x) }
 flow dl(x: F32 at sample) -> F32 at sample { delay~(x, 2) }
-flow vd(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, 4) }";
+flow vd(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, 4) }";
     same(&go(src, "pv", &[1.0, f32::NAN, 3.0]), &[0.0, 1.0, f32::NAN]);
     same(&go(src, "dl", &[1.0, f32::INFINITY, f32::NEG_INFINITY, 2.0]), &[0.0, 0.0, 1.0, f32::INFINITY]);
     let at = |d: f32, xs: &[f32]| {
@@ -492,10 +492,10 @@ flow b(x: F32 at sample) -> F32 at sample { prev~(dbl(x)) }";
 #[test]
 fn a_run_in_pieces_is_the_run_in_one_call() {
     // §11.6: the state lives between the calls of `process` (a call of 0 frames too). A flow with `prev~` (init from the
-    // input of `init`), `delay~` (init 7.0), a running sum of `x * g` (the `block` input) and a value of `init`: start = 3,
+    // input of `init`), `delay~` (init 7.0), a running sum of `x * g` (the `param` input) and a value of `init`: start = 3,
     // g = 2, x = 1 2 3 4: a = prev~(x, 3) = 3 1 2 3; d = delay~(x, 3, 7.0) = 7 7 7 1; c = 2 6 12 20; off = 6;
     // a + d + c + off = 18 20 27 30.
-    let src = "flow rs(x: F32 at sample, g: F32 at block, start: F32 at init) -> F32 at sample {
+    let src = "flow rs(x: F32 at sample, g: F32 at param, start: F32 at init) -> F32 at sample {
   let a = prev~(x, start)
   let d = delay~(x, 3, 7.0)
   let c = x * g + prev~(^c)
@@ -542,7 +542,7 @@ fn a_delay_line_longer_than_the_evaluator_holds_is_unavailable() {
     // The spec has no bound under U32 and the `F32` one of 2^24 (§11.4): the evaluator keeps 2^20 places (`Limits::most`),
     // so a line of 2 000 000 and a `vdelay~` of 2^24 stop at `init` with `Unavailable`, and no memory is made for them.
     let src = "flow big(x: F32 at sample) -> F32 at sample { delay~(x, 2000000) }
-flow vbig(x: F32 at sample, d: F32 at block) -> F32 at sample { vdelay~(x, d, 16777216) }
+flow vbig(x: F32 at sample, d: F32 at param) -> F32 at sample { vdelay~(x, d, 16777216) }
 flow ok(x: F32 at sample) -> F32 at sample { delay~(x, 1000) }";
     for (name, ok) in [("big", false), ("vbig", false), ("ok", true)] {
         with_flow(src, name, move |view: View, def: DefId| {
@@ -565,7 +565,7 @@ fn the_delay_lines_of_an_instance_are_held_to_the_limit_in_all_and_not_each() {
     let most = LIMITS.most;
     let src = format!(
         "flow over(x: F32 at sample) -> F32 at sample {{ prev~(x) + delay~(x, {most}) }}
-flow vover(x: F32 at sample, d: F32 at block) -> F32 at sample {{ prev~(x) + vdelay~(x, d, {}) }}
+flow vover(x: F32 at sample, d: F32 at param) -> F32 at sample {{ prev~(x) + vdelay~(x, d, {}) }}
 flow under(x: F32 at sample) -> F32 at sample {{ prev~(x) + delay~(x, 1000) + delay~(x, 2000) }}",
         most - 1
     );

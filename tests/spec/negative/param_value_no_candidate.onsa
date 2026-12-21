@@ -11,7 +11,7 @@
 pub flow default_with_a_fraction(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2.7)                //~ E0401
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -19,7 +19,7 @@ pub flow default_with_a_fraction(
 pub flow min_with_a_fraction(
   x: F32 at sample,
   @param(min: 2.5, max: 8, default: 4)                 //~ E0401
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -27,7 +27,7 @@ pub flow min_with_a_fraction(
 pub flow max_with_a_fraction(
   x: F32 at sample,
   @param(min: 0, max: 7.5, default: 4)                 //~ E0401
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -35,7 +35,7 @@ pub flow max_with_a_fraction(
 pub flow negative_with_a_fraction(
   x: F32 at sample,
   @param(min: -0.5, max: 8, default: 4)                //~ E0401
-  n: I16 at block,
+  n: I16 at param,
 ) -> F32 at sample {
   x
 }
@@ -43,7 +43,7 @@ pub flow negative_with_a_fraction(
 pub flow step_with_a_fraction(
   x: F32 at sample,
   @param(min: 0, max: 100, default: 4, step: 0.25)     //~ E0401
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -51,7 +51,7 @@ pub flow step_with_a_fraction(
 pub flow exponent_with_a_fraction(
   x: F32 at sample,
   @param(min: 0, max: 100, default: 2.5e-1)            //~ E0401
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -59,7 +59,7 @@ pub flow exponent_with_a_fraction(
 pub flow default_with_a_fraction_of_tenths(
   x: F32 at sample,
   @param(min: 0, max: 100, default: 33.3)              //~ E0401
-  n: U16 at block,
+  n: U16 at param,
 ) -> F32 at sample {
   x
 }

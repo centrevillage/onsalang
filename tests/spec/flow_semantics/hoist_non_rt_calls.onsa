@@ -6,7 +6,7 @@
 // W7-05 U1/t, R-17, S-33, S-1157 (spec §11.5, §11.3): a call of a function that is not `rt` takes arguments of the clock
 // `init` or constants, and is computed at `init` (constants only: at compile time) wherever it is written outside a branch,
 // "引数が全て定数ならコンパイル時、そうでなければ `init` の段で評価される" ("rt でない関数の呼び出しは、条件の位置の外ではそのクロックの段で評価する").
-// In a `sample` or a `block` expression the call is an `init` part, so it is evaluated once, at `init` (its panic is a panic
+// In a `sample` or a `param` expression the call is an `init` part, so it is evaluated once, at `init` (its panic is a panic
 // of `init`). This is what the file `flow_map_unsupported_w7_05.onsa` of the negative cases said an E0200: it is accepted
 // now (hoisting, R-17). Every value is worked out by hand.
 
@@ -27,8 +27,8 @@ pub flow at_sample(x: F32 at sample, f: F32 at init) -> F32 at sample {
   x * design(f)
 }
 
-// The call of constants only is a constant, in a `block` expression.
-pub flow at_block(x: F32 at sample, g: F32 at block) -> F32 at sample {
+// The call of constants only is a constant, in a `param` expression.
+pub flow at_block(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let c = g + design(2.0)
   x * c
 }
@@ -39,8 +39,8 @@ pub flow in_a_let(x: F32 at sample, f: F32 at init) -> F32 at sample {
   x * c
 }
 
-// A call of `init` inside a part of `block`: `n * make(a)` is of `block`, `make(a)` of `init`.
-pub flow nested(x: F32 at sample, n: F32 at block, a: F32 at init) -> F32 at sample {
+// A call of `init` inside a part of `param`: `n * make(a)` is of `param`, `make(a)` of `init`.
+pub flow nested(x: F32 at sample, n: F32 at param, a: F32 at init) -> F32 at sample {
   x * (n * make(a))
 }
 
@@ -49,7 +49,7 @@ pub flow panics_at_init(x: F32 at sample, n: I32 at init) -> F32 at sample {
   x * F32.from(inv(n))
 }
 
-pub flow panics_inside_a_block_part(x: F32 at sample, a: I32 at init, e: I32 at block) -> F32 at sample {
+pub flow panics_inside_a_block_part(x: F32 at sample, a: I32 at init, e: I32 at param) -> F32 at sample {
   x * F32.from(e + inv(a))
 }
 
@@ -61,7 +61,7 @@ test "a call of a function that is not rt of an init input in a sample expressio
   assert o.out[1] == 6.0
 }
 
-test "a call of constants only in a block expression" {
+test "a call of constants only in a param expression" {
   // design(2.0) = 1.0; g = 3.0: c = 4.0.
   let xs: [F32; 2] = [1.0, 2.0]
   let o = at_block.render(at_block.Params { g: 3.0 }, xs, 8.0)
@@ -77,7 +77,7 @@ test "the call in a let of its own" {
   assert o.out[1] == 6.0
 }
 
-test "a call of init inside a part of block" {
+test "a call of init inside a part of param" {
   // a = 3.0: make(a) = 4.0; n = 2.0: 8.0. x = 1.0, 2.0.
   let xs: [F32; 2] = [1.0, 2.0]
   let o = nested.render(nested.Config { a: 3.0 }, nested.Params { n: 2.0 }, xs, 8.0)
@@ -107,8 +107,8 @@ test "the call that gives its value: inv(4) = 25" {
   assert o.out[1] == 50.0
 }
 
-test "a call of init inside a part of block panics at init" {
-  let _ = panics_inside_a_block_part.init(panics_inside_a_block_part.Config { a: 0 }, 8.0) //~ PANIC "a call of init inside a part of block panics at init"
+test "a call of init inside a part of param panics at init" {
+  let _ = panics_inside_a_block_part.init(panics_inside_a_block_part.Config { a: 0 }, 8.0) //~ PANIC "a call of init inside a part of param panics at init"
 }
 
 // The argument is `sample_rate()`, a value of `init` (§11.3): the call is an `init` part, in a `let` of its own and

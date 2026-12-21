@@ -8,7 +8,7 @@
 // ごと・種類ごとに、呼び出しの名前が字面に現れる順に 0 から振る"; spec/tools.md §1.3: "見出しは書いた形の `par~ i in 0..<N（×N）`
 // （`par` は `par i in 0..<N（×N）`）"): the kind `par` is one series for the two spellings, so a `par` and a `par~` in one `let`
 // are `a.par_0` and `a.par_1` in the order of the text, whichever is first. The `par` has no node with state; it has a field
-// only for the parts of its body that are hoisted (`f0 * ratio(i)` of `block` and `ratio(i)` of `init`, one field of each
+// only for the parts of its body that are hoisted (`f0 * ratio(i)` of `param` and `ratio(i)` of `init`, one field of each
 // replica, §11.3, §11.6), and `onsa interface` shows the replication as one field of the size of its replicas (§11.6). The
 // fields of the flows (size of the field in bytes), in the order of the text (§12.4):
 //   par_then_par_tilde:  a.par_0 (the `par`, 16 = 2 replicas of 2 `F32`), a.par_1 (the `par~`, 8 = 2 replicas of one `prev~`)
@@ -27,17 +27,17 @@ pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
   xs[0] + xs[1]
 }
 
-pub flow par_then_par_tilde(x: F32 at sample, f0: F32 at block) -> F32 at sample {
+pub flow par_then_par_tilde(x: F32 at sample, f0: F32 at param) -> F32 at sample {
   let a = pair_sum(par i in 0 ..< 2 { x * (f0 * ratio(i)) }) + pair_sum(par~ j in 0 ..< 2 { prev~(x) })
   a
 }
 
-pub flow par_tilde_then_par(x: F32 at sample, f0: F32 at block) -> F32 at sample {
+pub flow par_tilde_then_par(x: F32 at sample, f0: F32 at param) -> F32 at sample {
   let b = pair_sum(par~ j in 0 ..< 2 { prev~(x) }) + pair_sum(par i in 0 ..< 2 { x * (f0 * ratio(i)) })
   b
 }
 
-pub flow named(x: F32 at sample, f0: F32 at block) -> F32 at sample {
+pub flow named(x: F32 at sample, f0: F32 at param) -> F32 at sample {
   let ys = par i in 0 ..< 2 { x * (f0 * ratio(i)) }
   let zs = par~ j in 0 ..< 2 { prev~(x) }
   pair_sum(ys) + pair_sum(zs)

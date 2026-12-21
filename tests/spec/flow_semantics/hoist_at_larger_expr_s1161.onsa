@@ -3,25 +3,25 @@
 // mode = "test"
 // spec = ["§11.3", "§11.6"]
 
-// W7-09 U2s/t, S-1161 (decided (2)), S-1196 (spec §11.3): "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段（定数・`init`・`block`）の式として扱う。
-// 数える値は、定数、`init`・`block` の入力、…で、`at` と括弧を通し". So `(n at sample) / m` (`n` and `m` of `block`) is a `block` expression: made once for each `process` call, a call of 0
-// frames too, and its panic is the panic of the `block` stage. `(a at block) / b0` (`a` and `b0` of `init`) is an `init` expression, made at `init`; `(K at sample) * 2` (`K` a constant) has no clock
+// W7-09 U2s/t, S-1161 (decided (2)), S-1196 (spec §11.3): "刻まない値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段（定数・`init`・`param`）の式として扱う。
+// 数える値は、定数、`init`・`param` の入力、…で、`at` と括弧を通し". So `(n at sample) / m` (`n` and `m` of `param`) is a `param` expression: made once for each `process` call, a call of 0
+// frames too, and its panic is the panic of the `param` stage. `(a at param) / b0` (`a` and `b0` of `init`) is an `init` expression, made at `init`; `(K at sample) * 2` (`K` a constant) has no clock
 // and is made at compile time. A `let` of such a value has the stage of the value, whatever clock `at` gives it. The value is the one the expression has; only the stage differs from the reading
 // that evaluates it at the clock of the `at`. The panics of the stage (a call of 0 frames, `init`) are in hoist_at_stage_panics.onsa. The forms with a derived clock (`n at (sample / 4)`) are in hoist_at_derived_values.onsa; the forms with `at` in a condition in hoist_cond_at_stage.onsa.
 
 const K: I32 = 3
 
-pub flow at_in_a_division(x: I32 at sample, n: I32 at block, m: I32 at block) -> I32 at sample {
+pub flow at_in_a_division(x: I32 at sample, n: I32 at param, m: I32 at param) -> I32 at sample {
   x + (n at sample) / m
 }
 
-pub flow at_in_a_let(x: I32 at sample, n: I32 at block, m: I32 at block) -> I32 at sample {
+pub flow at_in_a_let(x: I32 at sample, n: I32 at param, m: I32 at param) -> I32 at sample {
   let q = (n at sample) / m
   x + q
 }
 
 pub flow init_through_block(x: I32 at sample, a: I32 at init, b0: I32 at init) -> I32 at sample {
-  x + (a at block) / b0
+  x + (a at param) / b0
 }
 
 pub flow constant_through_sample(x: I32 at sample) -> I32 at sample {
@@ -42,7 +42,7 @@ test "a let of an at expression gives its value: q = 6 / 3 = 2" {
   assert o.out[1] == 12
 }
 
-test "an init value read through at block gives its value: 6 / 3 = 2" {
+test "an init value read through at param gives its value: 6 / 3 = 2" {
   let xs: [I32; 2] = [1, 10]
   let o = init_through_block.render(init_through_block.Config { a: 6, b0: 3 }, xs, 8.0)
   assert o.out[0] == 3

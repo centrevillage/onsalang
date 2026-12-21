@@ -30,7 +30,7 @@ pub flow let_at_sample(x: F32 at sample) -> F32 at sample {
   x * a
 }
 
-pub flow argument_at_block(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow argument_at_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = slow(p)                                               //~ E0815
   x * a
 }
@@ -40,7 +40,7 @@ pub flow second_argument_at_sample(x: F32 at sample, c: F32 at init) -> F32 at s
   x * a
 }
 
-pub flow first_argument_at_block(c: F32 at init, p: F32 at block) -> F32 at sample {
+pub flow first_argument_at_block(c: F32 at init, p: F32 at param) -> F32 at sample {
   let a = slow2(p, c)                                           //~ E0815
   a
 }
@@ -61,7 +61,7 @@ pub flow argument_is_a_delay(x: F32 at sample) -> F32 at sample {
   a
 }
 
-pub flow argument_promoted_by_at(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow argument_promoted_by_at(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = slow(p at sample)                                     //~ E0815
   x * a
 }
@@ -77,7 +77,7 @@ pub flow receiver_at_sample(x: F32 at sample, c: F32 at init) -> F32 at sample {
   a
 }
 
-pub flow receiver_at_block(g: Gain at block, c: F32 at init) -> F32 at sample {
+pub flow receiver_at_block(g: Gain at param, c: F32 at init) -> F32 at sample {
   let a = g.scaled(c)                                           //~ E0815
   a
 }
@@ -123,7 +123,7 @@ pub flow effects_with_constant_argument(x: F32 at sample) -> F32 at sample {
 
 // An `rt` function is applied point by point at the clock of its arguments, and the arguments of a
 // function that is not `rt` at `init` or constants are accepted (§11.5).
-pub flow rt_function_at_every_clock(x: F32 at sample, p: F32 at block, c: F32 at init) -> F32 at sample {
+pub flow rt_function_at_every_clock(x: F32 at sample, p: F32 at param, c: F32 at init) -> F32 at sample {
   let a = half(p)
   let b = half(c)
   let k = slow(c)

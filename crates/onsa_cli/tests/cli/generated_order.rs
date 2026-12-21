@@ -66,11 +66,11 @@ pub struct One {
 ";
 
 const FLOWS: &str = "\
-pub flow tone(seed: F32 at init, gain: F32 at block) -> Pair at sample {
+pub flow tone(seed: F32 at init, gain: F32 at param) -> Pair at sample {
   Pair { l: gain + seed, r: gain - seed }
 }
 
-pub flow spread(k: F32 at block, x: F32 at sample) -> Wide at sample {
+pub flow spread(k: F32 at param, x: F32 at sample) -> Wide at sample {
   Wide { v: [x * k, x + k], g: k }
 }
 
@@ -101,7 +101,7 @@ fn the_interface_of_a_struct_output_is_the_same_in_both_orders_of_one_module() {
 #[test]
 fn the_interface_is_the_same_when_the_types_are_in_other_modules_in_both_orders() {
     let second = "use third.{Pair}\n\npub type Stereo = Pair\n\npub struct Wide {\n  v: [F32; N],\n  g: F32,\n}\n\npub const N: U32 = 2\n";
-    let flows = "pub flow tone(seed: F32 at init, gain: F32 at block) -> Stereo at sample {\n  Pair { l: gain + seed, r: gain - seed }\n}\n\npub flow spread(k: F32 at block, x: F32 at sample) -> Wide at sample {\n  Wide { v: [x * k, x + k], g: k }\n}\n";
+    let flows = "pub flow tone(seed: F32 at init, gain: F32 at param) -> Stereo at sample {\n  Pair { l: gain + seed, r: gain - seed }\n}\n\npub flow spread(k: F32 at param, x: F32 at sample) -> Wide at sample {\n  Wide { v: [x * k, x + k], g: k }\n}\n";
     let pair = "pub struct Pair {\n  l: F32,\n  r: F32,\n}\n";
     // The flow in the module read first: `first` has the flow, `third` the struct.
     let flow_first = package(
@@ -139,8 +139,8 @@ fn the_interface_is_the_same_when_the_types_are_in_other_modules_in_both_orders(
 /// `g.Params` as the output type of `h`: `h` above `g` or below it.
 #[test]
 fn the_generated_params_of_another_flow_as_an_output_is_the_same_in_both_orders() {
-    let g = "pub flow g(x: F32 at sample, k: F32 at block) -> F32 at sample {\n  x * k\n}\n";
-    let h = "pub flow h(c: F32 at init, m: F32 at block, x: F32 at sample) -> g.Params at sample {\n  g.Params { k: x * m + c }\n}\n";
+    let g = "pub flow g(x: F32 at sample, k: F32 at param) -> F32 at sample {\n  x * k\n}\n";
+    let h = "pub flow h(c: F32 at init, m: F32 at param, x: F32 at sample) -> g.Params at sample {\n  g.Params { k: x * m + c }\n}\n";
     let g_first = package("order_params_a", &[("main.onsa", &format!("{g}\n{h}"))]);
     let h_first = package("order_params_b", &[("main.onsa", &format!("{h}\n{g}"))]);
     let (a, b) = (interface(&g_first), interface(&h_first));

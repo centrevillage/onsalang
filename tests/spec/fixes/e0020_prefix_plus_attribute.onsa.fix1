@@ -12,7 +12,7 @@
 pub flow in_min(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)          //~ E0020
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -20,7 +20,7 @@ pub flow in_min(
 pub flow in_max(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)          //~ E0020
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -28,7 +28,7 @@ pub flow in_max(
 pub flow in_default(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)          //~ E0020
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -36,7 +36,7 @@ pub flow in_default(
 pub flow with_a_space(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)          //~ E0020
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -45,7 +45,7 @@ pub flow on_the_next_line(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0,
     default: 0.5)                                   //~ E0020
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -53,9 +53,9 @@ pub flow on_the_next_line(
 pub flow in_the_second_input(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)          //~ E0020
-  depth: F32 at block,
+  depth: F32 at param,
 ) -> F32 at sample {
   x * level * depth
 }
@@ -64,7 +64,7 @@ pub flow in_the_second_input(
 pub flow fine(
   x: F32 at sample,
   @param(min: -1.0, max: 1.0, default: 0.0)
-  offset: F32 at block,
+  offset: F32 at param,
 ) -> F32 at sample {
   x + offset
 }

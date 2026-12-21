@@ -91,7 +91,7 @@ pub flow plain_inside_tilde(x: F32 at sample, c: Bool at sample, d: F32 at sampl
 }
 
 // The condition and the scrutinee may hold a clock; the clock does not take the brace.
-pub flow tilde_with_a_clock(p: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow tilde_with_a_clock(p: F32 at param, c: Bool at param) -> F32 at sample {
   if~ c at sample {
     lp~(p)
   } else {

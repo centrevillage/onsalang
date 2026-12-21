@@ -41,11 +41,11 @@ pub flow in_the_output_expression(x: F32 at sample) -> F32 at sample {
 pub flow then_e0815(x: F32 at sample) -> F32 at sample {
   let p = Pt { x: 1.0 }
   let k = p.grow()
-  let a = x at block                                           //~ E0815
+  let a = x at param                                           //~ E0815
   x + k
 }
 
-pub flow then_e0813(x: F32 at sample, c: F32 at block) -> F32 at sample {
+pub flow then_e0813(x: F32 at sample, c: F32 at param) -> F32 at sample {
   let p = Pt { x: 1.0 }
   let k = p.grow()
   let a = prev~(c)                                             //~ E0813
@@ -59,7 +59,7 @@ pub flow then_e0810(x: F32 at sample) -> F32 at sample {
   x + k
 }
 
-pub flow after_e0813(x: F32 at sample, c: F32 at block) -> F32 at sample {
+pub flow after_e0813(x: F32 at sample, c: F32 at param) -> F32 at sample {
   let a = prev~(c)                                             //~ E0813
   let p = Pt { x: 1.0 }
   let k = p.grow()
@@ -69,6 +69,6 @@ pub flow after_e0813(x: F32 at sample, c: F32 at block) -> F32 at sample {
 pub flow bang_call_then_e0815(x: F32 at sample) -> F32 at sample {
   let p = Pt { x: 1.0 }
   let k = p.grow!()                                            //~ E0806
-  let a = x at block
+  let a = x at param
   x + k
 }

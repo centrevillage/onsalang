@@ -10,11 +10,11 @@
 
 const K: U32 = 4
 
-pub flow constant_in_the_tail(p: F32 at block) -> F32 at sample {
+pub flow constant_in_the_tail(p: F32 at param) -> F32 at sample {
   p at (sample / K)   //~ E0011
 }
 
-pub flow constant_in_a_let(p: F32 at block) -> F32 at sample {
+pub flow constant_in_a_let(p: F32 at param) -> F32 at sample {
   let a = p at (sample / K)   //~ E0011
   a
 }

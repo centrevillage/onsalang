@@ -22,7 +22,7 @@ const RCV: &str = "flow rcv(v: U32 at event) -> U32 at sample {\n  let q = 100 /
 
 /// The makers: `mk` has the divisor of its `sample` expression with the number of the replica `k` in it (the replica 0 is safe, the replica 1 stops), `mk2` a plain one.
 const MK: &str =
-    "flow mk(v: U32 at sample, k: U32 at block) -> U32 at event {\n  let z = 100 / @M\n  Some(v + z)\n}\n\n";
+    "flow mk(v: U32 at sample, k: U32 at param) -> U32 at event {\n  let z = 100 / @M\n  Some(v + z)\n}\n\n";
 const MK2: &str = "flow mk2(v: U32 at sample) -> U32 at event {\n  let z = 100 / @N\n  Some(v + z)\n}\n\n";
 
 /// Replace each `@X` by the divisor of the place X with a comment `// X`: 0 when X is not in `safe`, a positive number otherwise.

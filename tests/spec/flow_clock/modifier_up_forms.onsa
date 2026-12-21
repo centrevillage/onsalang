@@ -19,18 +19,18 @@ flow fold2(x: F32 at (sample * 2)) -> F32 at sample {
   (x[0] + x[1]) * 0.5
 }
 
-pub flow up_by_a_literal(p: F32 at block) -> F32 at sample {
+pub flow up_by_a_literal(p: F32 at param) -> F32 at sample {
   fold2~(lp~(p).up~(2))
 }
 
-pub flow up_by_a_constant(p: F32 at block) -> F32 at sample {
+pub flow up_by_a_constant(p: F32 at param) -> F32 at sample {
   fold2~(lp~(p).up~(TWO))
 }
 
-pub flow down_then_up_is_two_times(p: F32 at block) -> F32 at sample {
+pub flow down_then_up_is_two_times(p: F32 at param) -> F32 at sample {
   fold2~(lp~(p).down~(2).up~(4))
 }
 
-pub flow up_then_down_is_two_times(p: F32 at block) -> F32 at sample {
+pub flow up_then_down_is_two_times(p: F32 at param) -> F32 at sample {
   fold2~(lp~(p).up~(4).down~(2))
 }

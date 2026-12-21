@@ -4,22 +4,22 @@
 // spec = ["§11.3", "§11.9"]
 
 // W10-11 U3t/t, S-1286 (spec §11.3: "`sample * N` と宣言した入力と、境界で集める入力（§11.9）を除く"; §11.9: "集めて配ると N サンプル遅れる"): the input of the head of `x.up~(2).down~(2)` that is declared at `sample` is gathered by the boundary, so a value of
-// `block` given to it is not read as a value of `block`: the ring takes the argument at each frame, and the part gives it back two frames late (the first two are `T.default()`). Read as `block` it would give the value of the call at once. The
-// calls are of 5, 4 and 4 frames with `block` input 1, 2, 3: the argument is 1 at the frames 0 to 4, 2 at 5 to 8, 3 at 9 to 12. The ticks of the boundary are the even frames, which gather the two frames before and deal the two frames from them. Worked out by hand.
+// `param` given to it is not read as a value of `param`: the ring takes the argument at each frame, and the part gives it back two frames late (the first two are `T.default()`). Read as `param` it would give the value of the call at once. The
+// calls are of 5, 4 and 4 frames with `param` input 1, 2, 3: the argument is 1 at the frames 0 to 4, 2 at 5 to 8, 3 at 9 to 12. The ticks of the boundary are the even frames, which gather the two frames before and deal the two frames from them. Worked out by hand.
 
 flow same(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow gathered(p: F32 at block) -> F32 at sample {
+pub flow gathered(p: F32 at param) -> F32 at sample {
   same~(p).up~(2).down~(2)
 }
 
-pub flow not_gathered(p: F32 at block) -> F32 at sample {
+pub flow not_gathered(p: F32 at param) -> F32 at sample {
   same~(p)
 }
 
-test "the head input of an up~(2).down~(2) is gathered, so its value of block comes two frames late" {
+test "the head input of an up~(2).down~(2) is gathered, so its value of param comes two frames late" {
   var a: [F32; 13] = [-1.0; 13]
   var s = gathered.init(8.0)
   gathered.process(inout s, gathered.Params { p: 1.0 }, inout a.slice(0, 5))
@@ -28,7 +28,7 @@ test "the head input of an up~(2).down~(2) is gathered, so its value of block co
   assert a == [0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0]
 }
 
-test "the same part with no boundary reads the value of block at once" {
+test "the same part with no boundary reads the value of param at once" {
   var a: [F32; 13] = [-1.0; 13]
   var s = not_gathered.init(8.0)
   not_gathered.process(inout s, not_gathered.Params { p: 1.0 }, inout a.slice(0, 5))

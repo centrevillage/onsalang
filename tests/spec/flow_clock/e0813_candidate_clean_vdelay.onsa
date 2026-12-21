@@ -14,6 +14,6 @@
 // The unit is the only one of the file, so the file as a whole is without an error after the
 // candidate (`clean`).
 
-pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {
   vdelay~(p, x, 8, 0.5) + x                                       //~ E0813
 }

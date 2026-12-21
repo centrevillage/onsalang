@@ -53,14 +53,14 @@ pub const HEADER: &str = "pub flow acc(x: F32 at sample) -> F32 at sample {
   y
 }
 pub flow shift(x: F32 at sample, n: U32 at init) -> F32 at sample { x + F32.from(n) }
-pub flow scale(x: F32 at sample, k: F32 at block) -> F32 at sample { x * k }
+pub flow scale(x: F32 at sample, k: F32 at param) -> F32 at sample { x * k }
 pub flow twice(x: F32 at sample) -> F32 at sample { x * 2.0 }
 pub flow ifnest(x: F32 at sample) -> F32 at sample {
   if~ x > 0.25 { acc~(1.0) } else { x }
 }
 pub rt fn sum2(a: [F32; 2]) -> F32 { a[0] + a[1] }
 ";
-pub const SIGNATURE: &str = "(x: F32 at sample, k: U32 at block, ki: I32 at block, n: U32 at init)";
+pub const SIGNATURE: &str = "(x: F32 at sample, k: U32 at param, ki: I32 at param, n: U32 at init)";
 
 // The forms of the plan, by their tag (the gate asserts its seeds hold the tags of `COVER`). `{s}` is a stateless expression
 // of the sample, `{l}` a literal, `{i}` a small number, `{j}` a small signed one, `{c}` a float to compare with; `IDX` is the
@@ -217,7 +217,7 @@ impl Gen {
     }
 
     /// A chain of 2 to 4 branches. A state is in one of the branches (a chain with none is E0812), and a state in a
-    /// condition only in the first (E0811). Of three or more, half guard a division by a `block` or `init` input.
+    /// condition only in the first (E0811). Of three or more, half guard a division by a `param` or `init` input.
     fn chain(&mut self, depth: usize) -> Body {
         let n = self.rng.pick(&[2, 2, 3, 4]);
         self.tags.insert(["chain2", "chain3", "chain4"][n - 2]);
@@ -336,7 +336,7 @@ pub fn program(rng: &mut Rng, head: &str, (fa, fb, out): (&str, &str, &str), ele
 }
 
 /// The tests of a program (`channels` is the length of the array of a `par~`): `render` of `fa` and `fb` on a grid of the
-/// `block` and `init` inputs; and `process` of `flows` (`fa` and `fb`, or for a `par~` the flows that add up its array, which
+/// `param` and `init` inputs; and `process` of `flows` (`fa` and `fb`, or for a `par~` the flows that add up its array, which
 /// the evaluator does not take as a planar buffer) over three parts of the input (a part may be empty, each into a buffer of
 /// its own) with the inputs changing, and a `reset` before the last.
 pub fn tests(rng: &mut Rng, channels: Option<usize>, flows: (&str, &str)) -> String {

@@ -11,7 +11,7 @@ out=[0 21 53 96]
 @ a call with an output at sample / 4 in the first argument of a delay is delayed by a tick of sample / 4 and read held
 render stage_order_values.delayed_slow_call sr=0x41000000 params one=1 frames=12
 out=[0 0 0 0 1 1 1 1 2 2 2 2]
-@ a child of the init stage and a child of the block stage with a hoisted block part below them
+@ a child of the init stage and a child of the param stage with a hoisted param part below them
 render stage_order_values.init_and_block_children sr=0x41000000 cfg c=3 params p=4 frames=3
 out=[330 630 930]
 @ a child that nothing reads does not stop the first sample: its delay holds the 1 of its first value

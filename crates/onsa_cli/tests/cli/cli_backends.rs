@@ -31,7 +31,7 @@ const MANIFEST: &str = "[package]\nname = \"backends_pkg\"\nedition = \"2026\"\n
 /// A flow of IEEE operations only (no transcendental function, no `@fp(relaxed)`), and three tests: 0, 1 and 2 calls of `render`.
 const M_SRC: &str = r##"use std.dsp.test.impulse
 
-pub flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
@@ -248,23 +248,23 @@ fn a_usage_mistake_of_the_flag_stops_before_any_test_runs() {
 const D_SRC: &str = r##"use std.dsp.test.impulse
 use std.math.sin
 
-flow sinner(x: F32 at sample, f: F32 at block) -> F32 at sample {
+flow sinner(x: F32 at sample, f: F32 at param) -> F32 at sample {
   sin(x * f)
 }
 
-flow leafy(x: F32 at sample, f: F32 at block) -> F32 at sample {
+flow leafy(x: F32 at sample, f: F32 at param) -> F32 at sample {
   sin(x + f)
 }
 
-@fp(relaxed) flow relaxo(x: F32 at sample, g: F32 at block) -> F32 at sample {
+@fp(relaxed) flow relaxo(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g + x
 }
 
-flow ieee(x: F32 at sample, g: F32 at block) -> F32 at sample {
+flow ieee(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
-flow outer(x: F32 at sample, f: F32 at block) -> F32 at sample {
+flow outer(x: F32 at sample, f: F32 at param) -> F32 at sample {
   let y = leafy~(x, f)
   y + x
 }

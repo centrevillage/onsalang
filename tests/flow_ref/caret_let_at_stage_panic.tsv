@@ -5,13 +5,13 @@ panic init
 @ a1: a call of 0 frames panics
 render caret_let_at_stage_panic.a1 sr=0x41000000 cfg k=0 in x=[]
 panic init
-@ a7: `k at block` is a value of init too: f.init alone panics
+@ a7: `k at param` is a value of init too: f.init alone panics
 init 0 caret_let_at_stage_panic.a7 sr=0x41000000 cfg k=0
 panic init
 @ a7: a call of 0 frames panics
 render caret_let_at_stage_panic.a7 sr=0x41000000 cfg k=0 in x=[]
 panic init
-@ a15: the part of the events `d + 100 / ^y` (y of `k at block`) is a part of init: f.init alone panics
+@ a15: the part of the events `d + 100 / ^y` (y of `k at param`) is a part of init: f.init alone panics
 init 0 caret_let_at_stage_panic.a15 sr=0x41000000 cfg k=0
 panic init
 @ a15: a call of 0 frames panics
@@ -23,6 +23,6 @@ panic init
 @ a23: a call of 0 frames panics
 render caret_let_at_stage_panic.a23 sr=0x41000000 cfg k=0 in x=[]
 panic init
-@ a2: `bl at sample` is a value of block: a call of 0 frames panics
+@ a2: `bl at sample` is a value of param: a call of 0 frames panics
 render caret_let_at_stage_panic.a2 sr=0x41000000 params bl=0 in x=[]
-panic block
+panic param

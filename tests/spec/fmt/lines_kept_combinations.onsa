@@ -72,7 +72,7 @@ pub fn pick[T: Num](a: T, b: T) ->
 }
 
 // A flow: a statement that goes on and a branch whose head goes on, one level deeper.
-pub flow mixes(x: F32 at sample, y: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow mixes(x: F32 at sample, y: F32 at sample, c: Bool at param) -> F32 at sample {
   let both = x +
     y
   if c &&

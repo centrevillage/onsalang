@@ -6,7 +6,7 @@
 // (§11.2, §11.6), so another declaration of that name in the same module is
 // an error, whatever kind of function it is. The flow is declared first and
 // the later declaration is the error.
-pub flow gain(x: F32 at sample, level: F32 at block) -> F32 at sample {
+pub flow gain(x: F32 at sample, level: F32 at param) -> F32 at sample {
   x * level
 }
 

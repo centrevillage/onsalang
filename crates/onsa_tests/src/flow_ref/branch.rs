@@ -174,7 +174,7 @@ impl<'a> Frame<'a> {
         Ok(out)
     }
 
-    /// The bindings of the arm `arm` of the `match~` `m` at the stage this evaluation is of (`init` or `block`): the parts of the object where the
+    /// The bindings of the arm `arm` of the `match~` `m` at the stage this evaluation is of (`init` or `param`): the parts of the object where the
     /// arm is the first that the pattern and the guard choose, `T.default()` where it is not (S-1131). The object and the guards of the arms
     /// up to it are evaluated from the top, and the arms after it are not.
     fn arm_values(&mut self, m: ExprId, arm: usize) -> Result<Vec<(LocalId, Value)>, Stop> {
@@ -207,7 +207,7 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The argument `arg` of the call `call`, evaluated for the stage `stage` of the input it is for: at `init` and `block` a binding of an
+    /// The argument `arg` of the call `call`, evaluated for the stage `stage` of the input it is for: at `init` and `param` a binding of an
     /// arm that it reads has the value that stage gives it (`with_arms`), whether the arm is taken or not (S-1131); at `sample` it is live.
     pub(super) fn eval_staged(
         &mut self,

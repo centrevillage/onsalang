@@ -5,8 +5,8 @@
 
 // R-530 (W8-04 U9): a chain on a `const` is read where it is, with no copy of the constant made first, and the values and
 // the panics stay as they are (§3.5: "添字 `xs[i]` は、`xs` の後に `i` を評価する。`xs` の評価は、中の添字の範囲の検査を
-// 含む", "`if` / `match` は、取る分岐・腕だけを評価する"; §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている
-// 間も評価する（一度も動いていないインスタンスの `block` の式も評価され、panic しうる）"). The first tests read each kind of
+// 含む", "`if` / `match` は、取る分岐・腕だけを評価する"; §11.10: "頭の引数と `param` の段は呼び出し側のもので、止まっている
+// 間も評価する（一度も動いていないインスタンスの `param` の式も評価され、panic しうる）"). The first tests read each kind of
 // chain and check its value: a view of a whole constant, of an element of one (at a literal and at a variable index), of a
 // field of one, a planar argument, a `for` over a constant, a `match` and a `let` of a pattern of one, and a guarded delay
 // of an element in range while it is stopped. The rest put the index at the edge: equal to the length, into an array of

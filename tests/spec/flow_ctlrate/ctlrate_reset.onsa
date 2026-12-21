@@ -9,7 +9,7 @@
 // 11.10: `x.reset_if~(r)`: "at the tick where r is true, before the stage of x that follows that tick, the state of x goes back to its initial value", which takes in "the collecting ring and the dealt array of a `.down~` on its left"
 // and the held outputs (what a part writes at `sample` for a slower value goes back to T.default(), 11.3), "the counter of the phase is not touched", so the next slow tick is the next multiple of N and not N samples after the reset
 // ("カウンタは進んだままなので、次のその刻みまで T.default() が読まれる"); the generated `reset` (11.6) goes back to the phase 0. The sample c = p of the reset is processed after the reset (the first sample of the new state, as in
-// tests/spec/flow_fir), so a sample at p is a real one of the next window. A condition at `sample` is read at every sample (the wrapper has `sample` output: the clock of the modifier, W = P); a `block` condition on a part with a slower
+// tests/spec/flow_fir), so a sample at p is a real one of the next window. A condition at `sample` is read at every sample (the wrapper has `sample` output: the clock of the modifier, W = P); a `param` condition on a part with a slower
 // output (the std flow itself) is read at the slow ticks of W = sample / N, as a level (11.10).
 // What is not written (the spec decides it by no sentence): a reset at p = a multiple of N, the position of the slow tick itself with a `sample` condition, i.e. whether the slow stage of c comes before or after the reset of the same position
 // (the doc says "the samples still to be read" only; reported).
@@ -25,7 +25,7 @@ flow avg16(x: F32 at sample) -> F32 at sample {
   avg_down16~(x) at sample
 }
 
-flow lin16(p: F32 at block) -> F32 at sample {
+flow lin16(p: F32 at param) -> F32 at sample {
   lin_up16~(p)
 }
 
@@ -37,7 +37,7 @@ flow avg16_r(x: F32 at sample) -> F32 at sample {
   avg16~(x).reset_if~(sample_tick() == 100)
 }
 
-flow lin16_r(p: F32 at block) -> F32 at sample {
+flow lin16_r(p: F32 at param) -> F32 at sample {
   lin16~(p).reset_if~(sample_tick() == 100)
 }
 
@@ -49,7 +49,7 @@ flow avg32(x: F32 at sample) -> F32 at sample {
   avg_down32~(x) at sample
 }
 
-flow lin32(p: F32 at block) -> F32 at sample {
+flow lin32(p: F32 at param) -> F32 at sample {
   lin_up32~(p)
 }
 
@@ -61,7 +61,7 @@ flow avg32_r(x: F32 at sample) -> F32 at sample {
   avg32~(x).reset_if~(sample_tick() == 100)
 }
 
-flow lin32_r(p: F32 at block) -> F32 at sample {
+flow lin32_r(p: F32 at param) -> F32 at sample {
   lin32~(p).reset_if~(sample_tick() == 100)
 }
 
@@ -73,7 +73,7 @@ flow avg64(x: F32 at sample) -> F32 at sample {
   avg_down64~(x) at sample
 }
 
-flow lin64(p: F32 at block) -> F32 at sample {
+flow lin64(p: F32 at param) -> F32 at sample {
   lin_up64~(p)
 }
 
@@ -85,7 +85,7 @@ flow avg64_r(x: F32 at sample) -> F32 at sample {
   avg64~(x).reset_if~(sample_tick() == 100)
 }
 
-flow lin64_r(p: F32 at block) -> F32 at sample {
+flow lin64_r(p: F32 at param) -> F32 at sample {
   lin64~(p).reset_if~(sample_tick() == 100)
 }
 
@@ -97,17 +97,17 @@ flow avg16_r111(x: F32 at sample) -> F32 at sample {
   avg16~(x).reset_if~(sample_tick() == 111)
 }
 
-// the condition is a `block` value: read at the slow ticks of the part (W = sample / 16), as a level
-flow cut16_rb(x: F32 at sample, r: Bool at block) -> F32 at sample {
+// the condition is a `param` value: read at the slow ticks of the part (W = sample / 16), as a level
+flow cut16_rb(x: F32 at sample, r: Bool at param) -> F32 at sample {
   cut_down16~(x).reset_if~(r) at sample
 }
 
-flow avg16_rb(x: F32 at sample, r: Bool at block) -> F32 at sample {
+flow avg16_rb(x: F32 at sample, r: Bool at param) -> F32 at sample {
   avg_down16~(x).reset_if~(r) at sample
 }
 
-// the condition is a `block` value on a part with a `sample` output: read at every sample
-flow lin16_rb(p: F32 at block, r: Bool at block) -> F32 at sample {
+// the condition is a `param` value on a part with a `sample` output: read at every sample
+flow lin16_rb(p: F32 at param, r: Bool at param) -> F32 at sample {
   lin_up16~(p).reset_if~(r)
 }
 
@@ -347,7 +347,7 @@ test "reset_if~ at 111, the last sample before the tick of 112: the output is 0 
 }
 
 // the calls: 40 samples with r = false, 10 with r = true, 50 with r = false (the slow tick 48 is inside the block of true)
-test "a block condition on cut_down16 and avg_down16 is a level read at the slow ticks: true for 40 .. 49 holds the tick of 48 only (0 from 48 to 63, the tick of 64 is whole); true for 32 .. 47 holds the tick of 32 (0 from 32 to 47)" {
+test "a param condition on cut_down16 and avg_down16 is a level read at the slow ticks: true for 40 .. 49 holds the tick of 48 only (0 from 48 to 63, the tick of 64 is whole); true for 32 .. 47 holds the tick of 32 (0 from 32 to 47)" {
   let x = pat(100)
   let pc = cut16.render(x, 48000.0)
   let pa = avg16.render(x, 48000.0)
@@ -404,7 +404,7 @@ test "a block condition on cut_down16 and avg_down16 is a level read at the slow
   }
 }
 
-test "a block condition on lin_up16 (a part with a sample output) is read at every sample: true for 34 .. 47 clears at every sample (0 there), the tick of 48 starts from a = 0, then b" {
+test "a param condition on lin_up16 (a part with a sample output) is read at every sample: true for 34 .. 47 clears at every sample (0 there), the tick of 48 starts from a = 0, then b" {
   let pl = lin16.render(lin16.Params { p: 0.5 }, 100, 48000.0)
   var o: Buf[F32] = Buf.zeroed(100)
   var st = lin16_rb.init(48000.0)

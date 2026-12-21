@@ -17,19 +17,19 @@ fn id32(a: I32) -> I32 {
   a
 }
 
-pub flow cast_then_ratio(p: I16 at block) -> I32 at sample {
+pub flow cast_then_ratio(p: I16 at param) -> I32 at sample {
   (p as I32) at (sample / 2)   //~ E0011
 }
 
 pub flow clock_chain_then_ratio(p: I32 at init) -> I32 at sample {
-  (p at block) at (sample / 2)   //~ E0011
+  (p at param) at (sample / 2)   //~ E0011
 }
 
-pub flow cast_then_ratio_in_a_let(p: I16 at block) -> I32 at sample {
+pub flow cast_then_ratio_in_a_let(p: I16 at param) -> I32 at sample {
   let a = (p as I32) at (sample / 8)   //~ E0011
   a
 }
 
 pub flow clock_chain_then_ratio_in_an_argument(p: I32 at init) -> I32 at sample {
-  id32((p at block) at (sample / 4))   //~ E0011
+  id32((p at param) at (sample / 4))   //~ E0011
 }

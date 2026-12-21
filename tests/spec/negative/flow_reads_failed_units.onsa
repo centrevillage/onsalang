@@ -55,13 +55,13 @@ pub flow failed_const_then_delay_one(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow call_then_block(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow call_then_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = id2(x)
   let a = prev~(p)                                           //~ E0813
   x
 }
 
-pub flow call_read_on(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow call_read_on(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = id2(p)
   let c = prev~(b + x)
   c + b

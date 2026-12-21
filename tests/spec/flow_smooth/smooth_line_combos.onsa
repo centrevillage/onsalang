@@ -8,7 +8,7 @@
 //      the fade-in `line~(1.0, t)` is a fade-in again (the doc says so: "so line~(1.0, 0.01) is a fade-in of 10 ms"), also in the middle of a fade. The reset of a tick comes before the step of that tick
 //      (§11.10), so the tick 8 is the first sample of the new response.
 //   2. "A NaN or an infinity in x persists until reset or reset_if~": the NaN of the sample 2 is in every output until the reset at the tick 6, and the output of the tick 6 is the first of a fresh response.
-//   3. `smooth~(gain, 0.01)` with a `block` value (§11.5: a `block` value is read at every sample): the smoothing of a gain, bit exact from the model; a gain of 0.5 gives exactly half (the scaling by 2 is exact);
+//   3. `smooth~(gain, 0.01)` with a `param` value (§11.5: a `param` value is read at every sample): the smoothing of a gain, bit exact from the model; a gain of 0.5 gives exactly half (the scaling by 2 is exact);
 //      a gain that goes to 0 between two calls decays by the factor 1 - k each sample.
 //   4. inside `.down~(4)` the sample_rate() is a quarter (§11.4), so T = time * (rate / 4): at 16 Hz and 0.75 s T = 3 (k = 0.25) and the output is held for the 4 samples of a step (§11.9). With the rate
 //      of the outer flow (T = 12) the first value would be 1 / 13.
@@ -38,55 +38,55 @@ fn filled(n: U32, v: F32) -> Buf[F32] uses {Alloc} {
   b
 }
 
-flow reset_smooth(x: F32 at sample, t: F32 at block) -> F32 at sample {
+flow reset_smooth(x: F32 at sample, t: F32 at param) -> F32 at sample {
   smooth~(x, t).reset_if~(sample_tick() == 8)
 }
 
-flow reset_smooth_at_6(x: F32 at sample, t: F32 at block) -> F32 at sample {
+flow reset_smooth_at_6(x: F32 at sample, t: F32 at param) -> F32 at sample {
   smooth~(x, t).reset_if~(sample_tick() == 6)
 }
 
-flow reset_line(t: F32 at block) -> F32 at sample {
+flow reset_line(t: F32 at param) -> F32 at sample {
   line~(1.0, t).reset_if~(sample_tick() == 8)
 }
 
-flow reset_line_at_2(t: F32 at block) -> F32 at sample {
+flow reset_line_at_2(t: F32 at param) -> F32 at sample {
   line~(1.0, t).reset_if~(sample_tick() == 2)
 }
 
-flow follow(gain: F32 at block) -> F32 at sample {
+flow follow(gain: F32 at param) -> F32 at sample {
   smooth~(gain, 0.01)
 }
 
-flow slow(t: F32 at block) -> F32 at sample {
+flow slow(t: F32 at param) -> F32 at sample {
   smooth~(1.0, t).down~(4) at sample
 }
 
-flow two_smooths(x: F32 at sample, t: F32 at block) -> [F32; 2] at sample {
+flow two_smooths(x: F32 at sample, t: F32 at param) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 { smooth~(x * (1.0 + F32.from(i)), t * (1.0 + F32.from(i))) }
 }
 
-flow two_lines(x: F32 at sample, t: F32 at block) -> [F32; 2] at sample {
+flow two_lines(x: F32 at sample, t: F32 at param) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 { line~(x, t * (1.0 + F32.from(i))) }
 }
 
-flow chain(x: F32 at sample, t: F32 at block) -> F32 at sample {
+flow chain(x: F32 at sample, t: F32 at param) -> F32 at sample {
   smooth~(smooth~(x, t), t)
 }
 
-flow two_sites(x: F32 at sample, t: F32 at block) -> F32 at sample {
+flow two_sites(x: F32 at sample, t: F32 at param) -> F32 at sample {
   smooth~(x, t) - smooth~(x * 2.0, t)
 }
 
-flow stop_smooth(c: Bool at sample, t: F32 at block) -> F32 at sample {
+flow stop_smooth(c: Bool at sample, t: F32 at param) -> F32 at sample {
   smooth~(1.0, t).when~(c)
 }
 
-flow stop_line(c: Bool at sample, t: F32 at block) -> F32 at sample {
+flow stop_line(c: Bool at sample, t: F32 at param) -> F32 at sample {
   line~(1.0, t).when~(c)
 }
 
-flow fade_on_pulse(e: Bool at event, t: F32 at block) -> F32 at sample {
+flow fade_on_pulse(e: Bool at event, t: F32 at param) -> F32 at sample {
   let p = trig~(e)
   line~(1.0, t).reset_if~(p)
 }
@@ -142,7 +142,7 @@ test "a NaN in x of smooth~ stays in the output until the reset_if~ of the tick 
   }
 }
 
-test "smooth~(gain, 0.01) with a block value: the smoothing of a gain, bit exact (0.01 s at 1000 Hz is T = 10); half the gain is exactly half the output" {
+test "smooth~(gain, 0.01) with a param value: the smoothing of a gain, bit exact (0.01 s at 1000 Hz is T = 10); half the gain is exactly half the output" {
   let o = follow.render(follow.Params { gain: 1.0 }, 8, 1000.0)
   let h = follow.render(follow.Params { gain: 0.5 }, 8, 1000.0)
   for i in 0 ..< 8 {

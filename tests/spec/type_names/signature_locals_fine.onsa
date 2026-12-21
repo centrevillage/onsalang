@@ -61,6 +61,6 @@ impl P {
   }
 }
 
-pub flow types_next_to_the_inputs(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow types_next_to_the_inputs(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }

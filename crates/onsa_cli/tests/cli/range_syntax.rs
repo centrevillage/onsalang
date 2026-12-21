@@ -282,7 +282,7 @@ fn a_bare_clock_in_an_end_is_e0011() {
     let d = Dir::bare("bare_clock");
     for (header, fixed) in [
         ("0..<n at sample", "0..<(n at sample)"),
-        ("lo at block..<9", "(lo at block)..<9"),
+        ("lo at param..<9", "(lo at param)..<9"),
         ("lo as U32..<n at sample", "(lo as U32)..<(n at sample)"),
     ] {
         let src = loop_with(header);

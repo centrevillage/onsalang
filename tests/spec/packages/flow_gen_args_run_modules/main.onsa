@@ -24,7 +24,7 @@ pub fn make_params(k: F32) -> Params {
   Params { k: k }
 }
 
-test "init and process taken with use take the arguments of a flow with no inputs of init and block" {
+test "init and process taken with use take the arguments of a flow with no inputs of init and param" {
   var st = plain_state(8.0)
   let xs: [F32; 2] = [1.0, 2.0]
   var ys: [F32; 2] = [0.0; 2]

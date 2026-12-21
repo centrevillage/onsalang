@@ -13,7 +13,7 @@ flow cnt() -> F32 at sample {
   n
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -32,7 +32,7 @@ flow rd(p: F32 at (sample / 2)) -> F32 at sample {
   (p at sample) + 1.0
 }
 
-flow h2(p: F32 at block, c: Bool at block) -> F32 at sample {
+flow h2(p: F32 at param, c: Bool at param) -> F32 at sample {
   let n = prev~(^n) + 1.0
   n * ((if (c at (sample / 4)) { p * 2.0 } else { 0.0 }) at sample)
 }
@@ -41,12 +41,12 @@ pub flow nested_slow_input(c: Bool at sample) -> F32 at sample {
   outer2~(c).reset_if~(sample_tick() == 4)
 }
 
-pub flow slow_input(dummy: Bool at block) -> F32 at sample {
+pub flow slow_input(dummy: Bool at param) -> F32 at sample {
   let q = cnt~().down~(2)
   rd~(q).reset_if~(sample_tick() == 3)
 }
 
-pub flow tick_part(p: F32 at block, c: Bool at block, r: Bool at sample) -> F32 at sample {
+pub flow tick_part(p: F32 at param, c: Bool at param, r: Bool at sample) -> F32 at sample {
   h2~(p, c).reset_if~(r)
 }
 

@@ -26,7 +26,7 @@ out[1]=[0 0 0 0 4 4 4 6 8 8 8 10]
 render event_par_part_values.delay_of_par sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out[0]=[0 0 0 0 0 0 0 30 50 50 50 70]
 out[1]=[0 0 0 0 0 0 0 31 51 51 51 71]
-@ a part with a block value in the delay of a par is computed at the event with the block value of that time
+@ a part with a param value in the delay of a par is computed at the event with the param value of that time
 init 0 event_par_part_values.prev_of_par_with_block sr=0x41000000
 process 0 params r=10 frames=6 in x=[2 3 4 6 5 8]
 out=[0 0 0 0 31 31]
@@ -64,7 +64,7 @@ out[1]=[0 2 10 11 13 16 19 21 22 28 31 33]
 @ a par in a par in the first argument of prev~: the element [1][0] has the part 10 m + 2 (the outer number is the first index, the inner the second)
 render event_par_part_values.mixed_nested sr=0x41000000 in x=[2 3 4 6 5 8 10 7 9 12 14 11]
 out=[0 2 35 36 38 57 60 62 79 101 104 106]
-@ a part with a block value is made at the event with the block value of that time, and a change of the block value between two events does not change it
+@ a part with a param value is made at the event with the param value of that time, and a change of the param value between two events does not change it
 init 0 event_par_part_values.mixed_with_block sr=0x41000000
 process 0 params r=10 frames=6 in x=[2 3 4 6 5 8]
 out=[0 2 35 36 38 57]

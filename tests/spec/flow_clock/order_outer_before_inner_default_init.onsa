@@ -17,7 +17,7 @@ pub fn noisy(v: F32) -> F32 uses {Alloc} { v }
 pub struct St { a: F32 }
 
 pub flow default_init_over_argument_at(x: F32 at sample) -> F32 at sample {
-  let s = prev~(St { a: x at block })                            //~ E0816
+  let s = prev~(St { a: x at param })                            //~ E0816
   s.a
 }
 
@@ -26,7 +26,7 @@ pub flow default_init_over_argument_effect(x: F32 at sample) -> F32 at sample {
   s.a
 }
 
-pub flow default_init_then_later_clock(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow default_init_then_later_clock(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(St { a: x })                                     //~ E0816
   let b = prev~(p)
   b + a.a

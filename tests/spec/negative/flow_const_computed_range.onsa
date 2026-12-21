@@ -99,15 +99,15 @@ pub flow par_closed_reversed_by_functions(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- E0808: the N of a modifier
 
-pub flow down_by_three(p: F32 at block) -> F32 at sample {
+pub flow down_by_three(p: F32 at param) -> F32 at sample {
   lp~(p).down~(THREE_C) at sample //~ E0808
 }
 
-pub flow down_by_one(p: F32 at block) -> F32 at sample {
+pub flow down_by_one(p: F32 at param) -> F32 at sample {
   lp~(p).down~(ONE_C) at sample //~ E0808
 }
 
-pub flow down_by_zero(p: F32 at block) -> F32 at sample {
+pub flow down_by_zero(p: F32 at param) -> F32 at sample {
   lp~(p).down~(ZERO_C) at sample //~ E0808
 }
 
@@ -117,12 +117,12 @@ pub flow up_by_three(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- E0808: the N of a derived clock
 
-pub flow clock_by_three(p: F32 at block) -> F32 at sample {
+pub flow clock_by_three(p: F32 at param) -> F32 at sample {
   let a = p at (sample / THREE_C) //~ E0808
   a at sample
 }
 
-pub flow clock_by_one(p: F32 at block) -> F32 at sample {
+pub flow clock_by_one(p: F32 at param) -> F32 at sample {
   let a = p at (sample / ONE_C) //~ E0808
   a at sample
 }
@@ -131,13 +131,13 @@ flow slow_input_by_three(x: F32 at (sample / THREE_C)) -> F32 at sample { //~ E0
   x at sample
 }
 
-flow slow_output_by_zero(p: F32 at block) -> F32 at (sample / ZERO_C) { //~ E0808
+flow slow_output_by_zero(p: F32 at param) -> F32 at (sample / ZERO_C) { //~ E0808
   p at (sample / 2)
 }
 
 // ---------------------------------------------------------------- the values that are fine: no diagnostic
 
-pub flow fine(x: F32 at sample, d: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow fine(x: F32 at sample, d: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = delay~(x, THREE_C)
   let b = vdelay~(x, d, THREE_C, 0.5)
   let ys = par i in ONE_C ..< THREE_C {
@@ -150,12 +150,12 @@ pub flow fine(x: F32 at sample, d: F32 at sample, p: F32 at block) -> F32 at sam
 
 // ---------------------------------------------------------------- an error of the clock in a feedback loop, in a flow that has a computed length
 
-pub flow loop_error_with_a_computed_length(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow loop_error_with_a_computed_length(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let c = prev~(^c + p)
-  let q = c at block //~ E0815
+  let q = c at param //~ E0815
   delay~(x, THREE_C) + c
 }
 
-pub flow calls_the_flow_with_the_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow calls_the_flow_with_the_error(x: F32 at sample, p: F32 at param) -> F32 at sample {
   loop_error_with_a_computed_length~(x, p)
 }

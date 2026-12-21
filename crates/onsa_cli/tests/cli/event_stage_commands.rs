@@ -171,7 +171,7 @@ flow gate(x: F32 at sample) -> F32 at event {
   }
 }
 
-flow every_quarter(p: F32 at block) -> F32 at event {
+flow every_quarter(p: F32 at param) -> F32 at event {
   Some(p) at (sample / 4)
 }
 
@@ -188,7 +188,7 @@ pub flow held(x: F32 at sample) -> F32 at sample {
 @export
 pub flow quarters(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   sum~(every_quarter~(p))
 }

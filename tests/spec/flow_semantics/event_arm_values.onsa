@@ -13,7 +13,7 @@
 
 const XS: [U32; 12] = [2, 3, 4, 6, 5, 8, 10, 7, 9, 12, 14, 11]
 
-flow hit(x: U32 at sample, k: U32 at block) -> U32 at event {
+flow hit(x: U32 at sample, k: U32 at param) -> U32 at event {
   if x % k == 0 {
     Some(x)
   } else {
@@ -90,7 +90,7 @@ test "an arm with a receiver that is not chosen until the frame 5 has the sum of
 
 // ---- a maker in an arm, its event received outside the arm: the clock of the `if~` is the clock of the maker, and the constant of the other arm is given at its events
 
-pub flow arm_maker(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow arm_maker(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let e = if~ k > 0 {
     hit~(x, 3)
   } else {
@@ -99,11 +99,11 @@ pub flow arm_maker(x: U32 at sample, k: U32 at block) -> U32 at sample {
   acc~(e)
 }
 
-pub flow arm_maker_in_a_flow(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow arm_maker_in_a_flow(x: U32 at sample, k: U32 at param) -> U32 at sample {
   acc~(pick~(k, x))
 }
 
-pub flow arm_maker_split(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow arm_maker_split(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let d = hit~(x, 3)
   let e = if k > 0 {
     d
@@ -114,7 +114,7 @@ pub flow arm_maker_split(x: U32 at sample, k: U32 at block) -> U32 at sample {
 }
 
 // The twin in a flow of its own: its event is the one of the `if~` with `Some`.
-flow pick(k: U32 at block, x: U32 at sample) -> U32 at event {
+flow pick(k: U32 at param, x: U32 at sample) -> U32 at event {
   let e = if~ k > 0 {
     hit~(x, 3)
   } else {
@@ -139,7 +139,7 @@ test "an if~ of an event of a maker in an arm and a constant: the receiver outsi
   }
 }
 
-// ---- the condition or the target is an event, a period, a block value, an init value
+// ---- the condition or the target is an event, a period, a param value, an init value
 
 pub flow cond_event(x: U32 at sample) -> U32 at sample {
   let m = ev~(x)
@@ -167,7 +167,7 @@ pub flow cond_init(x: U32 at sample, n: U32 at init) -> U32 at sample {
   }
 }
 
-pub flow target_block(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow target_block(x: U32 at sample, k: U32 at param) -> U32 at sample {
   match~ k {
     0 => acc~(hit~(x, 2)),
     _ => acc~(hit~(x, 3)),
@@ -186,7 +186,7 @@ test "the condition and the target of an if~ and a match~ that are an event are 
   }
 }
 
-test "an if~ on an init value and a match~ on a block value take the arm of the value and run the other one too" {
+test "an if~ on an init value and a match~ on a param value take the arm of the value and run the other one too" {
   // n = 2 is > 1: A. n = 0: B. k = 0 matches the arm 0: A; k = 5 the arm _: B.
   let a = cond_init.render(cond_init.Config { n: 2 }, XS, 8.0)
   let b = cond_init.render(cond_init.Config { n: 0 }, XS, 8.0)

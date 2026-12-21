@@ -596,13 +596,13 @@ pub(super) fn gen_render<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b 
 }
 
 /// `params_default() -> Params` from the `@param` and `@host` defaults (§11.7), of the
-/// type of each `block` input.
+/// type of each `param` input.
 pub(super) fn gen_params_default<'b>(
     lw: &mut Lowerer<'b>,
     shape: &FlowShape,
     info: &'b FlowInfo,
     fns: &FlowFns,
-    defaults: Option<Vec<(CTy, &BlockMeta<Params>)>>,
+    defaults: Option<Vec<(CTy, &ParamInputMeta<Params>)>>,
 ) -> R<()> {
     let (Some(fid), Some(defaults)) = (fns.params_default, defaults) else { return Ok(()) };
     let params = fns.params.ok_or_else(|| internal(shape.span, "`params_default` without `Params`"))?;
@@ -612,8 +612,8 @@ pub(super) fn gen_params_default<'b>(
     let mut fields = Vec::new();
     for (t, d) in defaults {
         let value = match d {
-            BlockMeta::Param(p) => ExprKind::Const(p.default_id()),
-            BlockMeta::Host(k) => ExprKind::Lit(match k.default() {
+            ParamInputMeta::Param(p) => ExprKind::Const(p.default_id()),
+            ParamInputMeta::Host(k) => ExprKind::Lit(match k.default() {
                 crate::ParamNumber::Float(x) => Lit::F64(x),
                 crate::ParamNumber::Int(x) => Lit::Int(x),
                 crate::ParamNumber::Bool(x) => Lit::Bool(x),

@@ -25,25 +25,25 @@
 // reported: the `~` of the `if~` (its main position, provisional) before or after the clock error of another `let`, or of a branch that follows it (the `~` comes before the branch).
 // The candidate of each leaves the other error, so the entries in the head name it (`leaves`, the position in the text after the candidate). One error per flow (P-01).
 
-pub flow e0813_then_e0812(x: F32 at sample, p: F32 at block, c: Bool at sample) -> F32 at sample {
+pub flow e0813_then_e0812(x: F32 at sample, p: F32 at param, c: Bool at sample) -> F32 at sample {
   let b = prev~(p)                                             //~ E0813
   let a = if~ c { x } else { 0.0 }
   a
 }
 
-pub flow e0812_then_e0813(x: F32 at sample, p: F32 at block, c: Bool at sample) -> F32 at sample {
+pub flow e0812_then_e0813(x: F32 at sample, p: F32 at param, c: Bool at sample) -> F32 at sample {
   let a = if~ c { x } else { 0.0 }                             //~ E0812
   let b = prev~(p)
   a
 }
 
 pub flow e0812_then_e0815_in_a_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if~ c { x at block } else { 0.0 }                    //~ E0812
+  let a = if~ c { x at param } else { 0.0 }                    //~ E0812
   a
 }
 
 pub flow e0815_then_e0812(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let b = x at block                                           //~ E0815
+  let b = x at param                                           //~ E0815
   let a = if~ c { x } else { 0.0 }
   a
 }

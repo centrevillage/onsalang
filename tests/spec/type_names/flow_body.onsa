@@ -83,6 +83,6 @@ pub flow in_a_par(x: Sample at sample) -> Sample at sample {
   amount(ms[0], x) + amount(ms[1], x) + amount(ms[2], x)
 }
 
-pub flow in_a_parameter(x: Sample at sample, g: Sample at block) -> Sample at sample {
+pub flow in_a_parameter(x: Sample at sample, g: Sample at param) -> Sample at sample {
   x * g * Sample.PI
 }

@@ -100,7 +100,7 @@
 pub flow boom(
   x: F32 at sample,
   @param(min: 0.0, max: 10000000000.0, default: 1.0)
-  k: F32 at block,
+  k: F32 at param,
 ) -> F32 at sample {
   let n = U32.trunc(k)
   x * F32.from(n)

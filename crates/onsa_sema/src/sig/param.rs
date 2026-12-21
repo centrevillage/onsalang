@@ -1,4 +1,4 @@
-//! Metadata of a flow (`@latency`, §11.6) and its `block` inputs (`@param`, §11.7).
+//! Metadata of a flow (`@latency`, §11.6) and its `param` inputs (`@param`, §11.7).
 
 use super::*;
 use onsa_syntax::ast::ExprId;
@@ -210,8 +210,8 @@ impl<'p> Sema<'p> {
         clock: Clock,
         (ty, ty_span): (TyId, Span),
     ) -> Option<ParamMeta> {
-        if clock != Clock::Block {
-            self.report(id, e0809(attr.span, "`@param` goes on `block` inputs only (§11.7)".into()));
+        if clock != Clock::Param {
+            self.report(id, e0809(attr.span, "`@param` goes on `param` inputs only (§11.7)".into()));
             return None;
         }
         // S-1121: a value type out of the list is the one E0809 of the attribute.

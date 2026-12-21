@@ -52,7 +52,7 @@ pub flow t_chunk(y: U32 at sample) -> U32 at sample {
   tt~(pulse~(y)).up~(2).down~(2)
 }
 
-pub flow t_nest(y: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow t_nest(y: U32 at sample, k: Bool at param) -> U32 at sample {
   tt~(pulse~(y)).down~(2).when~(k) at sample
 }
 

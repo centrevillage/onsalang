@@ -66,7 +66,7 @@ impl Scalar {
         }
     }
 
-    /// The value of a `block` input: its `@param` default, a value of its
+    /// The value of a `param` input: its `@param` default, a value of its
     /// type (§11.7), else zero.
     fn param_value(self, default: Option<onsa_core::ParamNumber>) -> Value {
         use onsa_core::ParamNumber as N;
@@ -148,17 +148,19 @@ impl Shape {
             .collect::<Result<_, String>>()?;
         let pfields = meta.fns.params.map(|id| struct_fields(m, id)).unwrap_or_default();
         if pfields.len() != meta.params.len() {
-            return Err(format!("{} `block` inputs but {} fields in its params", meta.params.len(), pfields.len()));
+            return Err(format!("{} `param` inputs but {} fields in its params", meta.params.len(), pfields.len()));
         }
         let params = pfields
             .iter()
             .zip(&meta.params)
             .map(|((n, t), (_, _, pm))| {
-                let s = scalar_of(m, *t, &format!("the `block` input `{n}`"))?;
-                use onsa_core::params::BlockMeta;
+                let s = scalar_of(m, *t, &format!("the `param` input `{n}`"))?;
+                use onsa_core::params::ParamInputMeta;
                 let default = match pm {
-                    Some(BlockMeta::Param(p)) => onsa_core::params::info(m, p).number(onsa_core::ParamKey::Default),
-                    Some(BlockMeta::Host(k)) => Some(k.default()),
+                    Some(ParamInputMeta::Param(p)) => {
+                        onsa_core::params::info(m, p).number(onsa_core::ParamKey::Default)
+                    }
+                    Some(ParamInputMeta::Host(k)) => Some(k.default()),
                     None => None,
                 };
                 Ok((n.clone(), s, s.param_value(default)))
@@ -255,7 +257,7 @@ impl Shape {
         self.config.iter().map(|(_, s)| s.init_value()).collect()
     }
 
-    /// The standard input of the C program: `init` values, `block` values, inputs.
+    /// The standard input of the C program: `init` values, `param` values, inputs.
     pub(super) fn stdin(&self, stimuli: &[Vec<Value>]) -> Vec<u8> {
         let mut b = Vec::new();
         for ((_, s), v) in self.config.iter().zip(self.config_values()) {

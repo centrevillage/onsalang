@@ -41,7 +41,7 @@ pub flow the_attributed_let_has_a_type(x: F32 at sample) -> F32 at sample {
   b
 }
 
-pub flow in_a_nested_block(c: Bool at block, x: F32 at sample) -> F32 at sample {
+pub flow in_a_nested_block(c: Bool at param, x: F32 at sample) -> F32 at sample {
   if c {
     let one    = x
     @mem(bulk) let line = delay~(one, 4800)

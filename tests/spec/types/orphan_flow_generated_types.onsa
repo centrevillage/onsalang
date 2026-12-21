@@ -18,7 +18,7 @@ pub struct St {
 
 pub flow voice(
   x: F32 at sample,
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> St at sample {
   St { a: x * gain }
 }

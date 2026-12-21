@@ -5,7 +5,7 @@
 
 // `Sig`, `Ctl` and `Init` are not reserved (§11.3: "`Sig` / `Ctl` / `Init` は予約していない普通の名前
 // なので（利用者が `struct Sig[T]` を宣言してよい）、この E0020 は名前が解決できないときだけ"). The
-// rate is written with `at` (the clocks `init`, `block`, `sample`), and these three are names for
+// rate is written with `at` (the clocks `init`, `param`, `sample`), and these three are names for
 // the program to use: a type declared with one of them is that type, in a flow and outside it.
 
 pub struct Sig[T] {
@@ -29,7 +29,7 @@ pub rt fn scale(c: Ctl, x: F32) -> F32 {
 }
 
 // The names may be used as the names of values and as the type of a `let` inside a flow too.
-pub flow shaped(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow shaped(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let c: Ctl = Ctl { gain: 2.0 }
   let s: Sig[F32] = Sig { v: x }
   let i: Init = Init { start: 1 }

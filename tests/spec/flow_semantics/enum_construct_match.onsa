@@ -16,7 +16,7 @@ pub enum Mode {
 }
 
 // An enum inside an enum, matched with a nested pattern.
-pub flow nested(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow nested(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let o = Some(Mode.Gain(g))
   match o {
     Some(Mode.Gain(k)) => x * k,
@@ -26,7 +26,7 @@ pub flow nested(x: F32 at sample, g: F32 at block) -> F32 at sample {
 }
 
 // A guard on a built value.
-pub flow guarded(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow guarded(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let m = Mode.Gain(g)
   match m {
     Mode.Gain(k) if k > 1.0 => x * k,

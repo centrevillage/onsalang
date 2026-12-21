@@ -31,14 +31,14 @@ pub fn chain_at_the_end(x: U8) -> U32 {
   t
 }
 
-pub flow cast_then_sum(p: I16 at block) -> F32 at sample {
+pub flow cast_then_sum(p: I16 at param) -> F32 at sample {
   ((p as F32) at sample) + 2.0
 }
 
 pub flow clock_chain_then_ratio_by_the_operator(p: I32 at init) -> I32 at sample {
-  ((p at block) at sample) / 2
+  ((p at param) at sample) / 2
 }
 
 pub flow clock_chain_then_ratio_by_the_clock(p: I32 at init) -> I32 at sample {
-  ((p at block) at (sample / 2)) at sample
+  ((p at param) at (sample / 2)) at sample
 }

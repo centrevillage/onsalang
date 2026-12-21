@@ -133,13 +133,13 @@ flow with_a_chain(x: U32 at sample, c: Bool at sample) -> U32 at sample {
   (a at sample) + x
 }
 
-// in the arm of an `if~` and of a `match~` (the condition and the target are of a parameter kind: the clock of the value is the clock of the call)
-flow in_an_if_arm(c: Bool at block, x: U32 at sample) -> U32 at sample {
+// in the arm of an `if~` and of a `match~` (the condition and the target are of a tickless clock: the clock of the value is the clock of the call)
+flow in_an_if_arm(c: Bool at param, x: U32 at sample) -> U32 at sample {
   let a: U32 = if~ c { fwd~(prev~(^a)) } else { 0 } //~ E0815 @29
   (a at sample) + x
 }
 
-flow in_a_match_arm(k: U32 at block, x: U32 at sample) -> U32 at sample {
+flow in_a_match_arm(k: U32 at param, x: U32 at sample) -> U32 at sample {
   let a: U32 = match~ k {
     0 => fwd~(prev~(^a)), //~ E0815 @15
     _ => 0,

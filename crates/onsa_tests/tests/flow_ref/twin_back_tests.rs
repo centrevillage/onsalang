@@ -77,7 +77,7 @@ fn a_twin_that_is_made_different_is_caught_by_the_asserts_of_the_evaluator() {
 
 #[test]
 fn the_first_division_is_at_the_same_stage_and_place_where_the_reads_are_moved_into_lets() {
-    // `k` is 0 in some scenes: the divisions of `w` panic at `block`, in the program where `w` is below with `^w` and in the one where it is above (a move that changes no stage, §11.3), and the interpreter panics where the evaluator does.
+    // `k` is 0 in some scenes: the divisions of `w` panic at `param`, in the program where `w` is below with `^w` and in the one where it is above (a move that changes no stage, §11.3), and the interpreter panics where the evaluator does.
     let (panicked, bad) = run_dividing(&DIVIDING);
     assert!(panicked >= DIVIDING.len() && bad.is_empty(), "{panicked} scenes panicked\n{}", bad.join("\n\n"));
 }

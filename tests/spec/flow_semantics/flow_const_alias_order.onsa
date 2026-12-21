@@ -5,7 +5,7 @@
 
 // R-488: the order of the `let`s that name constants and the chains of them, and the calls of
 // `process` that run such a flow (spec §11.2: "名前は上から順に定義する"; §11.3: "let に分けても分けなくても、
-// 評価の段と結果は同じ"; §11.6: a call with 0 frames is a correct call that evaluates the `block` stage
+// 評価の段と結果は同じ"; §11.6: a call with 0 frames is a correct call that evaluates the `param` stage
 // once and the `sample` stage not at all, and the state is kept between calls). The expected values are
 // worked out by hand.
 //
@@ -18,7 +18,7 @@ const K2: I32 = K * 2
 const PAIR: (I32, I32) = (3, 4)
 
 // The alias comes after a `let` that does not read it.
-pub flow after_other(p: I32 at block) -> I32 at sample {
+pub flow after_other(p: I32 at param) -> I32 at sample {
   let a = p
   let l0 = K
   let c = l0 * l0
@@ -43,27 +43,27 @@ pub flow two_chains(x: I32 at sample) -> I32 at sample {
 }
 
 // A chain of three: l1 is an alias of an alias.
-pub flow chain3(p: I32 at block) -> I32 at sample {
+pub flow chain3(p: I32 at param) -> I32 at sample {
   let l0 = K
   let l1 = l0
   let l2 = l1 * l0
   p + l2
 }
 
-pub flow chain_alias(p: I32 at block) -> I32 at sample {
+pub flow chain_alias(p: I32 at param) -> I32 at sample {
   let l0 = K
   let l1 = l0
   p + l1
 }
 
-pub flow annotated(p: I32 at block) -> I32 at sample {
+pub flow annotated(p: I32 at param) -> I32 at sample {
   let l0: I32 = K
   let l1: I32 = l0
   p + l1
 }
 
 // The constants of a tuple taken out by a pattern, then combined.
-pub flow split_tuple(p: I32 at block) -> I32 at sample {
+pub flow split_tuple(p: I32 at param) -> I32 at sample {
   let (a, b) = PAIR
   let c = a * b
   p + c
@@ -77,8 +77,8 @@ pub flow diamond(x: I32 at sample) -> I32 at sample {
   x + u + v
 }
 
-// A running state, a block input, and a derived alias: the state keeps between calls of `process`.
-pub flow run(x: I32 at sample, p: I32 at block) -> I32 at sample {
+// A running state, a param input, and a derived alias: the state keeps between calls of `process`.
+pub flow run(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let l0 = K
   let c = l0 + l0
   let a = p * c
@@ -143,7 +143,7 @@ test "one alias read by two derived lets" {
 test "process in several calls with 0 frames between them keeps the state" {
   // c = 4. p = 1: a = 4; y0 = 0 + 1 + 4 = 5, y1 = 5 + 1 + 4 = 10.
   // p = 10: a = 40; y2 = 10 + 0 + 40 = 50. p = 0: a = 0; 51, 52, 53.
-  // A call with 0 frames evaluates the block stage and writes nothing: the output keeps its sentinel.
+  // A call with 0 frames evaluates the param stage and writes nothing: the output keeps its sentinel.
   let xs: [I32; 3] = [1, 1, 1]
   let zs: [I32; 3] = [0, 0, 0]
   var out: [I32; 3] = [-1, -1, -1]

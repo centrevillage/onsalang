@@ -136,13 +136,13 @@ pub flow output_tuple(x: F32 at sample) -> (F32, F32) at sample {  //~ E0020
   (x, x)
 }
 
-pub flow second_input(x: F32 at sample, p: Option[F32] at block) -> F32 at sample {  //~ E0020
+pub flow second_input(x: F32 at sample, p: Option[F32] at param) -> F32 at sample {  //~ E0020
   x
 }
 
 // ---- removed: the flow input or output has its clock after the type already -------------------------
 
-pub flow input_with_a_clock(x: Option[F32] at block) -> F32 at sample {  //~ E0020
+pub flow input_with_a_clock(x: Option[F32] at param) -> F32 at sample {  //~ E0020
   0.5
 }
 

@@ -92,9 +92,9 @@ pub flow the_target_of_a_nested_match_tilde(a: I32 at sample) -> F32 at sample {
 }
 
 // The guard `100 / ki > 3` of the second arm is under the guard `x > 0.0` of the first, which the samples decide (§11.3: a position under a condition that a
-// sample decides is not hoisted, "評価が届いたときに評価する"), so it is not made at `block`, not in a call of 0 frames: it is evaluated at the samples that reach it,
-// where the first guard is false. `ki` of `block` is 0 for the panic. The binding `m` is the clock of the guards up to its arm: `sample`.
-pub flow a_guard_after_a_guard_of_the_sample(x: F32 at sample, k: U32 at block, ki: I32 at block) -> F32 at sample {
+// sample decides is not hoisted, "評価が届いたときに評価する"), so it is not made at `param`, not in a call of 0 frames: it is evaluated at the samples that reach it,
+// where the first guard is false. `ki` of `param` is 0 for the panic. The binding `m` is the clock of the guards up to its arm: `sample`.
+pub flow a_guard_after_a_guard_of_the_sample(x: F32 at sample, k: U32 at param, ki: I32 at param) -> F32 at sample {
   match~ k {
     _ if x > 0.0 => acc~(x),
     m if 100 / ki > 3 => 2.0 + F32.from(m),

@@ -83,7 +83,7 @@ fn a_call_that_panicked_gives_no_output_and_the_panic_is_the_last_line() {
     let panics = [
         (Panic::Call(PanicAt::Init), "panic init"),
         (Panic::Call(PanicAt::Start), "panic start"),
-        (Panic::Call(PanicAt::Block), "panic block"),
+        (Panic::Call(PanicAt::Param), "panic param"),
         (Panic::Call(PanicAt::Sample(2)), "panic sample 2"),
         (Panic::Eval, "panic eval"),
     ];

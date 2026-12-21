@@ -29,10 +29,10 @@ pub fn package(tag: &str, manifest: &str, files: &[(&str, &str)]) -> Dir {
     d
 }
 
-/// The package `voice` of §14.2 and §15.3: the flow `dsp.voice` (a block input so that `_params` exists, no sample input) and the function `util.version`.
+/// The package `voice` of §14.2 and §15.3: the flow `dsp.voice` (a param input so that `_params` exists, no sample input) and the function `util.version`.
 fn voice(tag: &str, targets: &str) -> Dir {
     let dsp = "@export
-pub flow voice(@param(min: 20.0, max: 2000.0, default: 110.0) f0: F32 at block) -> F32 at sample {
+pub flow voice(@param(min: 20.0, max: 2000.0, default: 110.0) f0: F32 at param) -> F32 at sample {
   let p = prev~(^p) + f0\n  p\n}\n";
     let util = "@export\npub fn version() -> U32 { 2 }\n";
     package(tag, &manifest("voice", Some("vc_"), targets), &[("dsp.onsa", dsp), ("util.onsa", util)])
@@ -157,7 +157,7 @@ fn the_header_comments_have_no_state_2_and_say_that_the_overlap_of_the_buffers_i
 #[test]
 fn a_flow_or_a_function_named_like_the_package_shares_the_one_header() {
     let gain = "@export
-pub flow gain(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) amount: F32 at block) -> F32 at sample { x * amount }
+pub flow gain(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) amount: F32 at param) -> F32 at sample { x * amount }
 
 @export\npub fn picked(i: U32) -> U32 { i + 1 }\n\n@export\npub fn paired(a: U32, b: U32) -> U32 { a + b }\n";
     let d = package("same_name_flow", &manifest("gain", Some("gc_"), LIB_TARGET), &[("main.onsa", gain)]);

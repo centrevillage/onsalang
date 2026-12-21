@@ -1,5 +1,5 @@
 //! Where `onsa test` reports a panic of an expression that reads an event (W7-11 U3/t; spec §11.3, §11.10, §11.11; S-563, S-1158, S-1197, S-1239): an expression that has no operand of a periodic clock is computed at the events,
-//! and in a position that a condition selects (a branch of an `if`, the right side of `&&`) it is computed only at the events where the condition holds ("条件が成り立つときだけ評価する"; "その位置を選ぶ条件…が全て `init`・`block` の段で決まるなら、式の段と条件の段のうち最も速い段で、
+//! and in a position that a condition selects (a branch of an `if`, the right side of `&&`) it is computed only at the events where the condition holds ("条件が成り立つときだけ評価する"; "その位置を選ぶ条件…が全て `init`・`param` の段で決まるなら、式の段と条件の段のうち最も速い段で、
 //! 条件が成り立つときだけ評価する"; the same for a condition decided by the same event); a `let` computes it whether or not a branch is taken. A call with a modifier evaluates its arguments and its condition in the order of the
 //! text, then the part (§11.3: "引数と修飾子の条件を字面の順に評価してから、初期化と部品の段を外の修飾子から行い").
 //!

@@ -4,9 +4,9 @@
 // fixes = 0
 
 // S-112, S-625, R-264, §11.6, §15.1: what the namespace of a flow has is a closed list, and `Config` and `Params` are in it only
-// if the flow has an input of `init` and one of `block`. The `use` of a name that a flow has not is E0302 (the name is not found),
+// if the flow has an input of `init` and one of `param`. The `use` of a name that a flow has not is E0302 (the name is not found),
 // as `use dsp.synth.one.process_inplace` is in `use_flow_items_not_taken`: here `Config` and `Params` of `plain` (no input of
-// `init` or `block`), `latency` and `params_default` (names of the C header, §6.5; `amp` has a `@param` with a `default`), and the one name of a list that the flow has not
+// `init` or `param`), `latency` and `params_default` (names of the C header, §6.5; `amp` has a `@param` with a `default`), and the one name of a list that the flow has not
 // (`use dsp.synth.plain.{State, Params}`: `State` is taken, and `Params` is the error). The other flows are in the other files of
 // the package (a name is bound once in a module, so `Config` of two flows are in two modules): `second.onsa` (`Config` of
 // `with_par`) and `third.onsa` (`Params` of `with_cfg`). The names of the failed `use` lines are silent where they are used

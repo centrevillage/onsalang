@@ -58,7 +58,7 @@ out=[0x40400000]
 @ if~ chain: d = 1 panics in the frame that reaches the second condition
 render hoist_cond_at_stage.tilde_second_condition sr=0x41000000 params d=1 in x=[0x40000000]
 panic sample 0
-@ a condition of block outside a condition of sample inside: e = 1, d = 1 does not panic in a call of 0 frames; the values
+@ a condition of param outside a condition of sample inside: e = 1, d = 1 does not panic in a call of 0 frames; the values
 init 0 hoist_cond_at_stage.block_outside_at_sample_inside sr=0x41000000
 process 0 params d=1 e=1 frames=0 in x=[]
 out=[]
@@ -68,7 +68,7 @@ process 0 params d=0 e=1 frames=1 in x=[0x40000000]
 out=[0x40000000]
 process 0 params d=6 e=1 frames=1 in x=[0x40000000]
 out=[0x42200000]
-@ a condition of block outside a condition of sample inside: e = 1, d = 1 panics in the frame
+@ a condition of param outside a condition of sample inside: e = 1, d = 1 panics in the frame
 render hoist_cond_at_stage.block_outside_at_sample_inside sr=0x41000000 params d=1 e=1 in x=[0x40000000]
 panic sample 0
 @ in a par: d = 1 does not panic in a call of 0 frames; d = 0 gives x + x, d = 6 gives (x * 20) + (x * 20 + 1)

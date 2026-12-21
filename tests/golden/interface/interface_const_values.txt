@@ -139,7 +139,7 @@ pub struct Named  // Copy; size 36, align 4
 pub flow float_text(
   x: F64 at sample,
   @param(min: 1.0e-8, max: 100000000000000000000.0, default: 0.0000001, step: 0.00001)
-  level: F64 at block,
+  level: F64 at param,
 ) -> F64 at sample
   pub struct float_text.State  // Affine; size 16, bulk 0, align 8, bulk align 1
     level: F64  // implicit; offset 0, size 8

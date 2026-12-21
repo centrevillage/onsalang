@@ -165,7 +165,7 @@ pub flow in_an_init_value(x: F32 at sample, k: F32 at init) -> F32 at sample {
   x * n
 }
 
-pub flow in_a_block_value(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow in_a_block_value(x: F32 at sample, k: F32 at param) -> F32 at sample {
   let n = k * peek2(mks())                                      //~ E0810 @21
   x * n
 }

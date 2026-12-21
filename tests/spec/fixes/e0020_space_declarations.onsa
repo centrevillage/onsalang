@@ -87,7 +87,7 @@ pub struct Packet {
 pub flow param_gap(
   x: F32 at sample,
   @param (min: 0.0, max: 1.0, default: 0.5)         //~ E0020
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

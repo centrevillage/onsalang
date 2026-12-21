@@ -35,7 +35,7 @@ flow avg64(x: F32 at sample) -> F32 at sample {
   avg_down64~(x) at sample
 }
 
-flow lin16(p: F32 at block) -> F32 at sample {
+flow lin16(p: F32 at param) -> F32 at sample {
   lin_up16~(p)
 }
 
@@ -82,21 +82,21 @@ flow two_avg(x: F32 at sample) -> [F32; 2] at sample {
   }
 }
 
-flow two_lin(p: F32 at block) -> [F32; 2] at sample {
+flow two_lin(p: F32 at param) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
     lin_up16~(p * F32.from(i + 1))
   }
 }
 
-flow cut16_w(x: F32 at sample, c: Bool at block) -> F32 at sample {
+flow cut16_w(x: F32 at sample, c: Bool at param) -> F32 at sample {
   cut_down16~(x).when~(c) at sample
 }
 
-flow avg16_w(x: F32 at sample, c: Bool at block) -> F32 at sample {
+flow avg16_w(x: F32 at sample, c: Bool at param) -> F32 at sample {
   avg_down16~(x).when~(c) at sample
 }
 
-flow lin16_w(p: F32 at block, c: Bool at block) -> F32 at sample {
+flow lin16_w(p: F32 at param, c: Bool at param) -> F32 at sample {
   lin_up16~(p).when~(c)
 }
 

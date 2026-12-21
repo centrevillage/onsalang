@@ -6,7 +6,7 @@
 pub rt fn id(x: F32) -> F32 { x }
 pub fn slow(x: F32) -> F32 { x }
 pub fn with_alloc(x: F32) -> F32 uses {Alloc} { x }
-pub flow sub(x: F32 at sample, c: F32 at block) -> F32 at sample { x * c }
+pub flow sub(x: F32 at sample, c: F32 at param) -> F32 at sample { x * c }
 
 pub flow forward(x: F32 at sample) -> F32 at sample {
   let a = b                     //~ E0801
@@ -43,11 +43,11 @@ pub flow not_copy(x: F32 at sample) -> F32 at sample {
 }
 
 pub flow lower_rate(x: F32 at sample) -> F32 at sample {
-  let c = x at block            //~ E0815
+  let c = x at param            //~ E0815
   c
 }
 
-pub flow no_tilde(x: F32 at sample, c: F32 at block) -> F32 at sample {
+pub flow no_tilde(x: F32 at sample, c: F32 at param) -> F32 at sample {
   sub(x, c)                     //~ E0811
 }
 
@@ -55,7 +55,7 @@ pub flow tilde_on_fn(x: F32 at sample) -> F32 at sample {
   id~(x)                        //~ E0812
 }
 
-pub flow ctl_into_prev(p: F32 at block) -> F32 at sample {
+pub flow ctl_into_prev(p: F32 at param) -> F32 at sample {
   prev~(p)                      //~ E0813
 }
 

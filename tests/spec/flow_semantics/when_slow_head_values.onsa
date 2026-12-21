@@ -3,8 +3,8 @@
 // mode = "test"
 // spec = ["§11.10", "§11.9", "§11.4", "§13.4"]
 
-// A head whose input is slower than W, under a `.when~` (W7-10 U2a/t; S-1209, S-1217). Worked out by hand from §11.10: "止まる部品の `at (sample / N)` の入力は、刻みの値を渡したとき（パラメータの種類の値は §11.3）、呼び出し側の値を、部品の中の刻みの時点で読む（中の格子は動いた
-// 刻みで数えるため）" and "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する" (the argument of the head is the caller's value; the stage of `sample / 2` inside the part ticks at the runs 0, 2, 4 ... of the part and
+// A head whose input is slower than W, under a `.when~` (W7-10 U2a/t; S-1209, S-1217). Worked out by hand from §11.10: "止まる部品の `at (sample / N)` の入力は、刻みの値を渡したとき（刻まない値は §11.3）、呼び出し側の値を、部品の中の刻みの時点で読む（中の格子は動いた
+// 刻みで数えるため）" and "頭の引数と `param` の段は呼び出し側のもので、止まっている間も評価する" (the argument of the head is the caller's value; the stage of `sample / 2` inside the part ticks at the runs 0, 2, 4 ... of the part and
 // reads it there, and a frame where the part is stopped reads nothing). `cnt` counts the runs, `q` = `cnt~().down~(2)` is a value of `sample / 2` of the caller that is m + 1 at the frames 2 m and 2 m + 1 (the frame f reads
 // f / 2 + 1, rounded down), `sl(p)` adds 1 to `p` in its stage of `sample / 2` (`h`) and gives it at `sample`. With no `when~`, or one that always holds, the part ticks at the frames 0, 2, 4 ...: 2 2 3 3 4 4 ... (q + 1).
 // With a condition that holds at the frames 1 2 5 6 7 9 10 11, the runs j = 0 .. 7 are those frames, and its ticks (j = 0, 2, 4, 6) are the frames 1, 5, 7, 10, which read q = 1, 3, 4, 6 there: h = 2, 4, 5, 7.
@@ -14,7 +14,7 @@ flow cnt() -> F32 at sample {
   n
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }

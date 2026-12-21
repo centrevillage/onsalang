@@ -10,7 +10,7 @@
 // of the N read at the last tick of P that ran (not the array again, and not the last element of an array that a boundary inside deals); the `when~`
 // outside the boundary holds the one value of an output at `sample` (S-558).
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }

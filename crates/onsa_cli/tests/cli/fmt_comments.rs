@@ -139,7 +139,7 @@ fn body(what: impl Into<String>, input: &[&str], expected: &[&str]) -> Case {
 
 /// The same for the body of a flow.
 fn in_flow(body: &[&str]) -> Vec<String> {
-    let mut v = vec!["flow g(x: F32 at sample, p: F32 at block) -> F32 at sample {".to_string()];
+    let mut v = vec!["flow g(x: F32 at sample, p: F32 at param) -> F32 at sample {".to_string()];
     v.extend(body.iter().map(|s| s.to_string()));
     v.push("}".to_string());
     v
@@ -172,7 +172,7 @@ const K_ATTR_ARGS: Kind = Kind {
     elems: &["min: 0.0", "max: 1.0", "default: 0.5"],
     close: ")",
     post: "",
-    tail: &["  level: F32 at block,", ") -> F32 at sample {", "  level", "}"],
+    tail: &["  level: F32 at param,", ") -> F32 at sample {", "  level", "}"],
 };
 
 const K_VARIANT: Kind = Kind {
@@ -314,7 +314,7 @@ const K_FLOW_INPUTS: Kind = Kind {
     head: &[],
     pre: "flow g(",
     pad: false,
-    elems: &["x: F32 at sample", "p: F32 at block", "q: F32 at init"],
+    elems: &["x: F32 at sample", "p: F32 at param", "q: F32 at init"],
     close: ")",
     post: " -> F32 at sample {",
     tail: &["  x", "}"],
@@ -1324,7 +1324,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0)",
                 "  // note",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1334,7 +1334,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0)",
                 "  // note",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1346,7 +1346,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "flow g(",
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0)   // range",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1355,7 +1355,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "flow g(",
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0) // range",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1366,7 +1366,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
             &[
                 "flow g(",
                 "  x: F32 at sample,",
-                "  @param(min: 0.0, max: 1.0) level: F32 at block, // level",
+                "  @param(min: 0.0, max: 1.0) level: F32 at param, // level",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1375,7 +1375,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "flow g(",
                 "  x: F32 at sample,",
                 "  @param(min: 0.0, max: 1.0)",
-                "  level: F32 at block, // level",
+                "  level: F32 at param, // level",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1387,7 +1387,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "flow g(",
                 "  x: F32 at sample, // signal",
                 "  @param(min: 0.0, max: 1.0) // range",
-                "  level: F32 at block, // level",
+                "  level: F32 at param, // level",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1396,7 +1396,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "flow g(",
                 "  x: F32 at sample,\t// signal",
                 "  @param(min: 0.0, max: 1.0)\t// range",
-                "  level: F32 at block,\t// level",
+                "  level: F32 at param,\t// level",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1410,7 +1410,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "  /// the level",
                 "  @param(min: 0.0, max: 1.0)",
                 "  // note",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1421,7 +1421,7 @@ fn a_comment_round_the_attribute_of_an_input_of_a_flow_in_the_block_form_stays()
                 "  /// the level",
                 "  @param(min: 0.0, max: 1.0)",
                 "  // note",
-                "  level: F32 at block,",
+                "  level: F32 at param,",
                 ") -> F32 at sample {",
                 "  x",
                 "}",
@@ -1697,7 +1697,7 @@ pub fn pick[T,   // the type
   ])
 }
 
-pub flow w(f0: F32 at block) -> F32 at sample {
+pub flow w(f0: F32 at param) -> F32 at sample {
   let s = par~ i in 0 ..< 4 { // copies
     saw~(f0 *   // scaled
       2.0)
@@ -1735,7 +1735,7 @@ pub fn pick[T,                    // the type
   ])
 }
 
-pub flow w(f0: F32 at block) -> F32 at sample {
+pub flow w(f0: F32 at param) -> F32 at sample {
   let s = par~ i in 0 ..< 4 { // copies
     saw~(f0 *                 // scaled
       2.0)

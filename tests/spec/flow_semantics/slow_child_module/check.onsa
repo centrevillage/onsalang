@@ -9,7 +9,7 @@
 
 use parts.{held, elapsed, lag4, outer}
 
-pub flow from_a_module(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow from_a_module(p: F32 at param, x: F32 at sample) -> F32 at sample {
   x * held~(p)
 }
 
@@ -17,11 +17,11 @@ pub flow time_from_a_module() -> U32 at sample {
   elapsed~()
 }
 
-pub flow slow_ports_of_a_module(p: F32 at block) -> F32 at sample {
+pub flow slow_ports_of_a_module(p: F32 at param) -> F32 at sample {
   lag4~(p) at sample
 }
 
-pub flow grandchild_of_a_module(p: F32 at block) -> F32 at sample {
+pub flow grandchild_of_a_module(p: F32 at param) -> F32 at sample {
   outer~(p)
 }
 

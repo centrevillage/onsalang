@@ -19,7 +19,7 @@
 // conformance = true
 
 // Conformance (W9-12 B7/t, S-146, S-888 (c'); §11.3, §11.5, §13.4): the interpreter and C give the same values where a call whose arguments are all constants (`rt` or not) is evaluated at compile time and read as a constant:
-// in an expression (a generic among them), in a table that a `par~` reads, in the initial values of the three delays, under a condition of `block` where the value is usable, and under conditions of constants where a call that
+// in an expression (a generic among them), in a table that a `par~` reads, in the initial values of the three delays, under a condition of `param` where the value is usable, and under conditions of constants where a call that
 // panics is in the branch not taken (C has nothing of it to run). A transcendental function is the baked value of the same `const` expression (§6.6). Every value is worked out by hand, with the input XS = [1, 2, 3].
 
 use std.array
@@ -54,7 +54,7 @@ pub flow delay_initial_values(x: F32 at sample) -> F32 at sample {
   prev~(x, twice(0.5)) + delay~(x, 2, thrice(1.0)) + vdelay~(x, 2.0, 4, twice(1.75))
 }
 @export
-pub flow block_condition(x: F32 at sample, @param(min: 0, max: 1, default: 0) n: I32 at block) -> F32 at sample {
+pub flow block_condition(x: F32 at sample, @param(min: 0, max: 1, default: 0) n: I32 at param) -> F32 at sample {
   if n != 0 { x * twice(2.0) } else { x }
 }
 @export
@@ -70,7 +70,7 @@ test "calls of constants: 3x + 9, the value of the same const expression, a tabl
   assert same(table_in_a_par.render(XS, 8.0).out, [0.0, 9.0, 18.0])
 }
 
-test "the initial values (1, 3, 3.5; the delays give 1 1 2, 3 3 1, 3.5 3.5 1), a condition of block, conditions of constants: 2x + 1" {
+test "the initial values (1, 3, 3.5; the delays give 1 1 2, 3 3 1, 3.5 3.5 1), a condition of param, conditions of constants: 2x + 1" {
   assert same(delay_initial_values.render(XS, 8.0).out, [7.5, 7.5, 4.0])
   assert same(block_condition.render(block_condition.Params { n: 1 }, XS, 8.0).out, [4.0, 8.0, 12.0])
   assert same(block_condition.render(block_condition.Params { n: 0 }, XS, 8.0).out, XS)

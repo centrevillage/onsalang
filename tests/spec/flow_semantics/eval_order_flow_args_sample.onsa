@@ -4,7 +4,7 @@
 // spec = ["§3.5", "§11.3"]
 
 // W8-03 U7a2a: the arguments of a call of a flow of the `sample` stage are evaluated from the left, as those of a call of a function (§3.5: "呼び出しは呼び先の式、レシーバ、引数の順に"
-// and "同じ段の中では上の規則に従い"), the `block` stage of `eval_order_flow_args.onsa` here at `sample`. `g~(100 / x, mk(200 / x))`: a scalar and then an aggregate, both made from the
+// and "同じ段の中では上の規則に従い"), the `param` stage of `eval_order_flow_args.onsa` here at `sample`. `g~(100 / x, mk(200 / x))`: a scalar and then an aggregate, both made from the
 // input. The values do not tell the order; the test that the interpreter runs on the Core with and without the normal form (`NORMALIZED` of `crates/onsa_tests/tests/interp.rs`) compares
 // which of the two divisions panics at x = 0 (the position of the panic inside the flow). Here a panic of `process` is at its call in the body of the test.
 

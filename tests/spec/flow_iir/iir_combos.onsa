@@ -15,7 +15,7 @@
 //      at 1, 5, 10, 15, 18 kHz (48 kHz) it is 0.99430 0.85523 0.39515 0.39977 0.89617 (dry 0) and 0.99971 0.99399 0.98959 0.99983 0.94744 (dry 2), exact (calc2.py); the tolerance is 2e-4. (The doc comment of the std flows says
 //      that without the 2 samples the 10 kHz is about -8 dB: 0.395 is -8.06 dB.)
 //   5. A NaN in the input stays in the states until a reset (the doc comment of the std flows says it; a NaN in a state gives a NaN in every later value of the recursion, §13.4), and `reset_if~` clears it.
-//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `block` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
+//   6. `if~ c { round_trip~(x) } else { x }` with `c` a `param` input: all arms run; `c` true gives the round trip, false gives the input, to the bit.
 
 use std.dsp.{iir_up2, iir_down2}
 use std.dsp.test.{assert_near, impulse, magnitude_at}
@@ -77,7 +77,7 @@ flow mix_dry_2(x: F32 at sample) -> F32 at sample {
   0.5 * prev~(prev~(x)) + 0.5 * round_trip~(x)
 }
 
-flow chosen(x: F32 at sample, c: Bool at block) -> F32 at sample {
+flow chosen(x: F32 at sample, c: Bool at param) -> F32 at sample {
   if~ c { round_trip~(x) } else { x }
 }
 

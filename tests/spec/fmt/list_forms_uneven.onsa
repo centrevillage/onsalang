@@ -106,17 +106,17 @@ pub fn patterns(p: Point3, t: (I32, I32, I32), s: Shape) -> F32 {
   }
 }
 
-pub flow flows(x: F32 at sample, p: F32 at block,) -> F32 at sample {
+pub flow flows(x: F32 at sample, p: F32 at param,) -> F32 at sample {
   x
 }
 
 pub flow flows_in_a_block(
       x: F32 at sample,
-p: F32 at block) -> F32 at sample {
+p: F32 at param) -> F32 at sample {
   x
 }
 
 pub flow flows_in_a_continuation(x: F32 at sample,
-  p: F32 at block,) -> F32 at sample {
+  p: F32 at param,) -> F32 at sample {
   x
 }

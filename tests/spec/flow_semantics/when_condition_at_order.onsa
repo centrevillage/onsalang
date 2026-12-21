@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.10", "§11.3", "§11.9"]
 
-// S-1422: inside a block `.up~(2).down~(2)` a condition made of values of the kind `block` only is gathered or read at the time of the run by its stage of §11.3: an `at` on the side that selects (the left of `&&` and `||`, the condition of an `if`, the subject and the guards of a `match`) counts, an `at` on the side that is selected does not.
+// S-1422: inside a block `.up~(2).down~(2)` a condition made of values of the kind `param` only is gathered or read at the time of the run by its stage of §11.3: an `at` on the side that selects (the left of `&&` and `||`, the condition of an `if`, the subject and the guards of a `match`) counts, an `at` on the side that is selected does not.
 // Worked out by hand from §11.10 and §11.9. `p` is true, false, true, true over 4 calls of 2 frames and `k` is always true, so every condition below has the value of `p`.
 // Read at the time of the run: the block runs 2 ticks at the frames 0, 2, 4, 6 with the `p` of the call, so `cnt` gives 1 2, holds 2 2, then 3 4 and 5 6. Gathered: the run reads the `p` of the 2 frames before (`false` at first): 0 0, 1 2, 2 2, 3 4.
 // `.reset_if~`: a tick with a true condition starts again and gives 1: 1 1, 2 3, 1 1, 1 1 at the time of the run and 1 2, 1 1, 2 3, 1 1 gathered.
@@ -14,78 +14,78 @@ flow cnt() -> F32 at sample {
   n
 }
 
-pub flow example(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow example(p: Bool at param, k: Bool at param) -> F32 at sample {
   let a = cnt~().when~(p at sample).up~(2).down~(2)        // 走りの時点で読む（遅れない）
   let b = cnt~().when~(k && (p at sample)).up~(2).down~(2) // 右辺の at は数えない（遅れない）
   let c = cnt~().when~((p at sample) && k).up~(2).down~(2) // 左辺の at で選ぶので、境界で集める（2 サンプル遅れる）
   a + b * 100.0 + c * 10000.0
 }
 
-pub flow right_of_and(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow right_of_and(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().when~(k && (p at sample)).up~(2).down~(2)
 }
 
-pub flow left_of_and(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow left_of_and(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().when~((p at sample) && k).up~(2).down~(2)
 }
 
-pub flow right_of_or(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow right_of_or(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().when~(!k || (p at sample)).up~(2).down~(2)
 }
 
-pub flow left_of_or(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow left_of_or(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().when~((p at sample) || !k).up~(2).down~(2)
 }
 
-pub flow branch_of_if(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow branch_of_if(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().when~(if k { p at sample } else { false }).up~(2).down~(2)
 }
 
-pub flow condition_of_if(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow condition_of_if(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().when~(if (p at sample) { k } else { false }).up~(2).down~(2)
 }
 
-pub flow guard_of_match(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow guard_of_match(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().when~(match k { _ if (p at sample) => true, _ => false }).up~(2).down~(2)
 }
 
-pub flow let_right(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow let_right(p: Bool at param, k: Bool at param) -> F32 at sample {
   let g = k && (p at sample)
   cnt~().when~(g).up~(2).down~(2)
 }
 
-pub flow let_left(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow let_left(p: Bool at param, k: Bool at param) -> F32 at sample {
   let g = (p at sample) && k
   cnt~().when~(g).up~(2).down~(2)
 }
 
-pub flow tuple_right(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow tuple_right(p: Bool at param, k: Bool at param) -> F32 at sample {
   let (a, _) = (p, k && (k at sample))
   cnt~().when~(a).up~(2).down~(2)
 }
 
-pub flow tuple_left(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow tuple_left(p: Bool at param, k: Bool at param) -> F32 at sample {
   let (a, _) = (p, (k at sample) && k)
   cnt~().when~(a).up~(2).down~(2)
 }
 
-pub flow arm_plain(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow arm_plain(p: Bool at param, k: Bool at param) -> F32 at sample {
   match~ p {
     a => cnt~().when~(a).up~(2).down~(2),
   }
 }
 
-pub flow arm_at(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow arm_at(p: Bool at param, k: Bool at param) -> F32 at sample {
   match~ (p at sample) {
     a => cnt~().when~(a).up~(2).down~(2),
   }
 }
 
-pub flow reset_right(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow reset_right(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().reset_if~(k && (p at sample)).up~(2).down~(2)
 }
 
-pub flow reset_left(p: Bool at block, k: Bool at block) -> F32 at sample {
+pub flow reset_left(p: Bool at param, k: Bool at param) -> F32 at sample {
   cnt~().reset_if~((p at sample) && k).up~(2).down~(2)
 }
 

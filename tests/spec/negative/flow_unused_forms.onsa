@@ -91,7 +91,7 @@ pub flow unused_array_literal(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow unused_with_a_clock(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow unused_with_a_clock(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let q = p at sample //~ E0309 @7
   x
 }
@@ -101,7 +101,7 @@ pub flow unused_of_the_init_clock(x: F32 at sample, level: F32 at init) -> F32 a
   x
 }
 
-pub flow unused_of_the_block_clock(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow unused_of_the_block_clock(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let t = p * 2.0 //~ E0309 @7
   x
 }

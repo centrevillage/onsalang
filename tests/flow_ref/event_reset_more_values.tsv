@@ -4,7 +4,7 @@ render event_reset_more_values.ra_sample_above sr=0x41000000 in x=[3 1 4 2 5 1] 
 out=[3 4 0 2 7 0]
 render event_reset_more_values.ra_sample_below sr=0x41000000 in x=[3 1 4 2 5 1] c=[0 0 1 0 0 1]
 out=[0 0 0 1 5 0]
-@ a condition of sample / 4 is in the stage before the sample stage, one of block or a constant is at the call: the add comes first and the reset after it
+@ a condition of sample / 4 is in the stage before the sample stage, one of param or a constant is at the call: the add comes first and the reset after it
 init 0 event_reset_more_values.ra_block sr=0x41000000
 process 0 params k=true frames=3 in x=[3 1 4]
 out=[0 0 0]
@@ -31,7 +31,7 @@ out=[3 4 4 6 5 9 10]
 @ a delay of sample / 4 reset by an event of sample: the reset is after the tick of that frame, and the output the caller holds is not reset
 render event_reset_more_values.s4_hits sr=0x41000000 in r=[0 0 0 0 0 9 0 0 9 0 0 0 0 0 0 0]
 out=[99 99 99 99 10 10 10 10 99 99 99 99 99 99 99 99]
-@ the guard of && in a condition protects a division of block, for a flow and for a delay of events
+@ the guard of && in a condition protects a division of param, for a flow and for a delay of events
 init 0 event_reset_more_values.guard_flow sr=0x41000000
 init 1 event_reset_more_values.guard_delay sr=0x41000000
 init 2 event_reset_more_values.guard_flow sr=0x41000000
@@ -88,7 +88,7 @@ render event_reset_more_values.st_flow sr=0x41000000 in x=[3 1 4 2 5]
 out=[3 4 4 6 5]
 render event_reset_more_values.st_delay sr=0x41000000 in x=[3 1 4 2 5]
 out=[9 3 9 4 9]
-@ a block condition that turns true in a piece with no event does not reset a delay of events: it is read at the ticks
+@ a param condition that turns true in a piece with no event does not reset a delay of events: it is read at the ticks
 init 0 event_reset_more_values.prev_blk sr=0x41000000
 process 0 params k=false frames=3 in x=[0 4 0]
 out=[0 9 9]

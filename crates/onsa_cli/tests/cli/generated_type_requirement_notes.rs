@@ -20,11 +20,11 @@ use crate::test_support::{code_of, diagnostics, doc_of, notes_of, str_of};
 use onsa_driver::PackageInput;
 use serde_json::Value;
 
-/// A flow with a `block` input and an `init` input, so that it has both `g.Params` and `g.Config` (§11.6).
+/// A flow with a `param` input and an `init` input, so that it has both `g.Params` and `g.Config` (§11.6).
 const FLOW: &str = "pub flow g(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  level: F32 at block,
+  level: F32 at param,
   n: I32 at init,
 ) -> F32 at sample {
   x * level + F32.from(100 / n)
@@ -152,8 +152,8 @@ fn a_type_of_the_user_without_a_derive_has_no_note_of_a_generated_type() {
 /// the test asks the name in backquotes alone.
 #[test]
 fn a_generated_type_is_shown_with_its_flow() {
-    let flows = "pub flow a(x: F32 at sample, c: F32 at init, k: F32 at block) -> F32 at sample {\n  x * k + c\n}\n\n\
-                 pub flow b(x: F32 at sample, c: F32 at init, k: F32 at block) -> F32 at sample {\n  x * k - c\n}\n\n";
+    let flows = "pub flow a(x: F32 at sample, c: F32 at init, k: F32 at param) -> F32 at sample {\n  x * k + c\n}\n\n\
+                 pub flow b(x: F32 at sample, c: F32 at init, k: F32 at param) -> F32 at sample {\n  x * k - c\n}\n\n";
     let uses = [
         ("E0401", "`a.Params`", "fn equal(p: a.Params, q: a.Params) -> Bool {\n  p == q\n}\n"),
         ("E0401", "`b.Config`", "fn before(p: b.Config, q: b.Config) -> Bool {\n  p < q\n}\n"),
@@ -174,7 +174,7 @@ fn a_generated_type_is_shown_with_its_flow() {
 #[test]
 fn the_literal_and_the_match_show_a_generated_type_with_its_flow() {
     let flow = "pub struct Pair {\n  l: F32,\n  r: F32,\n}\n\n\
-                pub flow a(x: F32 at sample, c: I32 at init, k: Bool at block) -> Pair at sample {\n  Pair { l: x, r: x }\n}\n\n\
+                pub flow a(x: F32 at sample, c: I32 at init, k: Bool at param) -> Pair at sample {\n  Pair { l: x, r: x }\n}\n\n\
                 fn take(o: a.Out) -> U32 {\n  0\n}\n\n";
     let uses = [
         ("E0410", "`a.Params`", "fn f() -> a.Params {\n  a.Params { zz: true }\n}\n"),

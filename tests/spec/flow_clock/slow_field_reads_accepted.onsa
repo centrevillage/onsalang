@@ -31,19 +31,19 @@ pub flow slow(x: F32 at sample) -> M at (sample / 4) {
   mk~(x).down~(4)
 }
 
-pub flow field_in_a_sum(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow field_in_a_sum(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let s = M { vel: a, q: 2.0, on: a > 0.5 }
   x + (s.vel at sample)
 }
 
-pub flow element_of_a_tuple_in_a_sum(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow element_of_a_tuple_in_a_sum(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let t: (F32, F32) = (a, 2.0)
   x + (t.0 at sample)
 }
 
-pub flow nested_field_in_a_sum(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow nested_field_in_a_sum(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let n = Nest { a: M { vel: a, q: 2.0, on: a > 0.5 }, k: 0.0 }
   x + (n.a.vel at sample)
@@ -54,25 +54,25 @@ pub flow field_of_the_result_of_a_call(x: F32 at sample) -> F32 at sample {
   x + (r.vel at sample)
 }
 
-pub flow whole_read_with_a_default(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow whole_read_with_a_default(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let h = H { vel: a, q: 2.0 }
   x + (h at sample).vel
 }
 
-pub flow field_read_first_of_a_type_with_a_default(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow field_read_first_of_a_type_with_a_default(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let h = H { vel: a, q: 2.0 }
   x + (h.vel at sample)
 }
 
-pub flow field_under_an_init_condition(p: F32 at block, x: F32 at sample, i: I32 at init) -> F32 at sample {
+pub flow field_under_an_init_condition(p: F32 at param, x: F32 at sample, i: I32 at init) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let s = M { vel: a, q: 2.0, on: a > 0.5 }
   if i > 0 { s.vel at sample } else { x }
 }
 
-pub flow field_under_a_constant_condition(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow field_under_a_constant_condition(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let s = M { vel: a, q: 2.0, on: a > 0.5 }
   if true { s.vel at sample } else { x }

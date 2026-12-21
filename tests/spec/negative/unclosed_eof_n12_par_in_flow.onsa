@@ -8,6 +8,6 @@
 // stopped the reading: the E0002 points at the innermost bracket that is not closed (§18.1, S-943, R-371). The same file
 // with an item after the unit is unclosed_next_n12_par_in_flow.onsa, and the report is on the same line.
 
-pub flow unison(f0: F32 at block) -> F32 at sample {
+pub flow unison(f0: F32 at param) -> F32 at sample {
   let saws = par~ i in 0 ..< 4 {                //~ E0002 @32
     saw~(f0)

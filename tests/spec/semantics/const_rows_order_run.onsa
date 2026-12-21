@@ -59,7 +59,7 @@ fn pick_generic[U: Copy](x: U, k: U32) -> U32 {
   X2[k][0]
 }
 
-pub flow row_at(p: U32 at block) -> U32 at sample {
+pub flow row_at(p: U32 at param) -> U32 at sample {
   X2[p][0]
 }
 
@@ -283,7 +283,7 @@ test "an anonymous function that reads a row out of range is reported at its cal
   assert r == 0
 }
 
-test "a flow that reads a row out of range at a parameter of the block clock panics at the render" {
-  let o = row_at.render(row_at.Params { p: 3 }, 2, 8.0) //~ PANIC "a flow that reads a row out of range at a parameter of the block clock panics at the render"
+test "a flow that reads a row out of range at a parameter of the param clock panics at the render" {
+  let o = row_at.render(row_at.Params { p: 3 }, 2, 8.0) //~ PANIC "a flow that reads a row out of range at a parameter of the param clock panics at the render"
   assert o.out[0] == 0
 }

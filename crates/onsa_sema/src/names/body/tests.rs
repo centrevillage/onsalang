@@ -711,9 +711,9 @@ fn the_e0821_of_a_body_a_heading_and_a_constant_is_one_diagnostic() {
         ("pub fn u(x: F32) -> F32 {\n  x at sample\n}\n", "at sample", Some(" at sample")),
         ("pub fn u(x: F32 at sample) -> F32 {\n  x\n}\n", "at sample", Some(" at sample")),
         (
-            "pub fn u(x: F32) -> F32 {\n  let f = fn(y: F32) -> F32 at block { y }\n  f.(x)\n}\n",
-            "at block",
-            Some(" at block"),
+            "pub fn u(x: F32) -> F32 {\n  let f = fn(y: F32) -> F32 at param { y }\n  f.(x)\n}\n",
+            "at param",
+            Some(" at param"),
         ),
         ("pub fn u(x: F32) -> F32 {\n  lp~(x)\n}\n", "lp~(x)", None),
     ] {

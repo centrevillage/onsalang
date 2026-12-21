@@ -9,7 +9,7 @@
 // it and break the promise of a candidate; this version gives no candidate to any caret name, as before W7-05. The promoted form
 // `prev~(^b at sample)` (§11.3) checks: e0813_candidate_computed.onsa, `promoted_caret_name`.
 
-pub flow caret_name(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow caret_name(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(^b)                                             //~ E0813
   let b = p
   a + x

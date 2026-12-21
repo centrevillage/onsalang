@@ -22,7 +22,7 @@ pub const C: Pair = Pair { a: 1.0 }
 pub flow unknown_default(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: nope)           //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -30,7 +30,7 @@ pub flow unknown_default(
 pub flow unknown_min_of_an_integer(
   x: F32 at sample,
   @param(min: nope, max: 10, default: 2)               //~ E0302
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -38,7 +38,7 @@ pub flow unknown_min_of_an_integer(
 pub flow unknown_max_of_a_double(
   x: F64 at sample,
   @param(min: 0.0, max: LIMIT, default: 1.0)           //~ E0302
-  p: F64 at block,
+  p: F64 at param,
 ) -> F64 at sample {
   x * p
 }
@@ -46,7 +46,7 @@ pub flow unknown_max_of_a_double(
 pub flow unknown_step(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, step: STEP)      //~ E0302
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -54,7 +54,7 @@ pub flow unknown_step(
 pub flow unknown_bool_default(
   x: F32 at sample,
   @param(default: enabled)                             //~ E0302
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -64,7 +64,7 @@ pub flow unknown_bool_default(
 pub flow input_of_the_flow(
   x: F32 at sample,
   @param(min: 0.0, max: x, default: 0.5)               //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -72,7 +72,7 @@ pub flow input_of_the_flow(
 pub flow the_input_itself(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: p)               //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -80,9 +80,9 @@ pub flow the_input_itself(
 pub flow another_param(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
   @param(min: 0.0, max: p, default: 0.5)               //~ E0302
-  q: F32 at block,
+  q: F32 at param,
 ) -> F32 at sample {
   x * p * q
 }
@@ -90,7 +90,7 @@ pub flow another_param(
 pub flow let_of_the_body(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: tmp)            //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   let tmp = 0.5
   x * p * tmp
@@ -101,7 +101,7 @@ pub flow let_of_the_body(
 pub flow hole_nowhere_in_label(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "Gain {nope}") //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -109,7 +109,7 @@ pub flow hole_nowhere_in_label(
 pub flow hole_nowhere_in_unit(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, unit: "{missing}") //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -117,7 +117,7 @@ pub flow hole_nowhere_in_unit(
 pub flow hole_nowhere_in_id(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, id: "n{suffix}")  //~ E0302
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -125,7 +125,7 @@ pub flow hole_nowhere_in_id(
 pub flow hole_of_an_input(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "{x}") //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -133,7 +133,7 @@ pub flow hole_of_an_input(
 pub flow hole_of_a_let(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "{tmp}") //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   let tmp = 2.0
   x * p * tmp
@@ -142,7 +142,7 @@ pub flow hole_of_a_let(
 pub flow hole_of_a_path_nowhere(
   x: F32 at sample,
   @param(default: true, label: "{Nowhere.K}")          //~ E0302
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -152,7 +152,7 @@ pub flow hole_of_a_path_nowhere(
 pub flow hole_of_a_struct_in_label(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "a{C}") //~ E0416
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -160,7 +160,7 @@ pub flow hole_of_a_struct_in_label(
 pub flow hole_of_a_struct_in_unit(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, unit: "{C}")     //~ E0416
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -168,7 +168,7 @@ pub flow hole_of_a_struct_in_unit(
 pub flow hole_of_a_struct_in_id(
   x: F32 at sample,
   @param(default: true, id: "on_{C}")                  //~ E0416
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }

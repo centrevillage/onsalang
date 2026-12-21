@@ -15,7 +15,7 @@ fn u32v(v: u32) -> Value {
     Value::int(IntKind::U32, i128::from(v))
 }
 
-/// The ways of the children of the output of the flow `f` of `src` (its `sample` input `x`, a `block` input `k` if it has one), in the order `kids` gives them, with the expression the output is.
+/// The ways of the children of the output of the flow `f` of `src` (its `sample` input `x`, a `param` input `k` if it has one), in the order `kids` gives them, with the expression the output is.
 fn ways_of(src: &'static str) -> (Vec<Option<Way>>, Vec<ExprId>, ExprId) {
     with_flow(src, "f", |view, def| {
         let (body, decl) = (view.body(def).expect("body"), view.flow(def).expect("flow"));
@@ -24,7 +24,7 @@ fn ways_of(src: &'static str) -> (Vec<Option<Way>>, Vec<ExprId>, ExprId) {
         let mut known: Known = HashMap::new();
         known.insert(body.input("x").expect("x"), Seen::both(Clock::Sample));
         if let Some(k) = body.input("k") {
-            known.insert(k, Seen::both(Clock::Block));
+            known.insert(k, Seen::both(Clock::Param));
         }
         let all = kids(&body, &known, tail, tail, Clock::Const).expect("kids");
         (all.iter().map(|k| k.way).collect(), all.iter().map(|k| k.expr).collect(), tail)
@@ -112,9 +112,9 @@ fn an_operand_has_no_way() {
 
 #[test]
 fn an_arm_body_is_clocked_by_the_names_it_is_asked_with_and_one_question_keeps_both() {
-    // `v + 1` in the arm of `match k { v => v + 1 }` (k of `block`): with the binding clocked as `k` (what `kids` gives it) the body is of `block`; with the names of the outside only (what `stage_of` walks an arm with) `v` is bound inside the
+    // `v + 1` in the arm of `match k { v => v + 1 }` (k of `param`): with the binding clocked as `k` (what `kids` gives it) the body is of `param`; with the names of the outside only (what `stage_of` walks an arm with) `v` is bound inside the
     // `match` and has no clock of its own, so it is a constant (`seen_local`) and the body is `Const`. One question holds both answers: the second is not the first one again.
-    let src = "flow f(x: U32 at sample, k: U32 at block) -> U32 at sample { x + (match k { v => v + 1 }) }";
+    let src = "flow f(x: U32 at sample, k: U32 at param) -> U32 at sample { x + (match k { v => v + 1 }) }";
     with_flow(src, "f", |view, def| {
         let (body, decl) = (view.body(def).expect("body"), view.flow(def).expect("flow"));
         let ExprKind::Block(b) = &body.ast.expr(decl.body).kind else { panic!("a body") };
@@ -124,14 +124,14 @@ fn an_arm_body_is_clocked_by_the_names_it_is_asked_with_and_one_question_keeps_b
         let arm_body = arms[0].body;
         let mut outside: Known = HashMap::new();
         outside.insert(body.input("x").expect("x"), Seen::both(Clock::Sample));
-        outside.insert(body.input("k").expect("k"), Seen::both(Clock::Block));
+        outside.insert(body.input("k").expect("k"), Seen::both(Clock::Param));
         let all: Vec<Kid> = kids(&body, &outside, *rhs, *rhs, Clock::Const).expect("kids");
         let inside = &all.iter().find(|kid| kid.expr == arm_body).expect("the arm").known;
         let mut asked = Asked::default();
         assert_eq!(clock_in(&mut asked, &body, &outside, *rhs, arm_body).expect("outside"), Clock::Const);
-        assert_eq!(clock_in(&mut asked, &body, inside, *rhs, arm_body).expect("inside"), Clock::Block);
+        assert_eq!(clock_in(&mut asked, &body, inside, *rhs, arm_body).expect("inside"), Clock::Param);
         assert_eq!(stage_in(&mut asked, &body, &outside, *rhs, arm_body).expect("outside"), Clock::Const);
-        assert_eq!(stage_in(&mut asked, &body, inside, *rhs, arm_body).expect("inside"), Clock::Block);
+        assert_eq!(stage_in(&mut asked, &body, inside, *rhs, arm_body).expect("inside"), Clock::Param);
     });
 }
 

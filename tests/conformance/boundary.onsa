@@ -29,7 +29,7 @@ pub flow ints(
   x: I32 at sample,
   n: I32 at init,
   @param(min: 0, max: 10, default: 2)
-  k: I32 at block,
+  k: I32 at param,
 ) -> I32 at sample {
   (x * n) + k + prev~(x)
 }

@@ -24,7 +24,7 @@ pub fn one() -> F32 {
 pub flow hole_in_label(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "Gain {CH}") //~ E0200
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -32,7 +32,7 @@ pub flow hole_in_label(
 pub flow hole_in_unit(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, unit: "x{CH}")   //~ E0200
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -40,7 +40,7 @@ pub flow hole_in_unit(
 pub flow hole_in_id(
   x: F32 at sample,
   @param(default: true, id: "bypass_{CH}")             //~ E0200
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -48,7 +48,7 @@ pub flow hole_in_id(
 pub flow hole_of_an_associated_constant(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "{U8.MAX}") //~ E0200
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -56,7 +56,7 @@ pub flow hole_of_an_associated_constant(
 pub flow label_is_an_if(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: if true { "Gain" } else { "Level" }) //~ E0200
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -64,7 +64,7 @@ pub flow label_is_an_if(
 pub flow unit_is_an_if(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, unit: if CH > 1 { "x2" } else { "x1" }) //~ E0200
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -72,7 +72,7 @@ pub flow unit_is_an_if(
 pub flow id_is_an_if(
   x: F32 at sample,
   @param(default: true, id: if true { "bypass" } else { "mute" }) //~ E0200
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -82,7 +82,7 @@ pub flow id_is_an_if(
 pub flow wrong_type_assoc(
   x: F32 at sample,
   @param(min: -10, max: U8.MAX, default: 3)            //~ E0401
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -90,7 +90,7 @@ pub flow wrong_type_assoc(
 pub flow wrong_type_const(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: COUNT)           //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -98,7 +98,7 @@ pub flow wrong_type_const(
 pub flow wrong_type_call(
   x: F32 at sample,
   @param(min: 0, max: 10, default: one())              //~ E0401
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -106,7 +106,7 @@ pub flow wrong_type_call(
 pub flow wrong_type_sum(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 1 + 1)           //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -114,7 +114,7 @@ pub flow wrong_type_sum(
 pub flow wrong_type_text_const(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: CH)  //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -124,11 +124,11 @@ pub flow wrong_type_text_const(
 pub flow literals_are_fine(
   x: F32 at sample,
   @param(min: -(60.0), max: (12.0), default: -(-1.0), unit: "dB", label: "Level")
-  level: F32 at block,
+  level: F32 at param,
   @param(min: -(100), max: (100), default: 5)
-  n: I32 at block,
+  n: I32 at param,
   @param(default: (false))
-  mute: Bool at block,
+  mute: Bool at param,
 ) -> F32 at sample {
   if mute { 0.0 } else { x * level }
 }

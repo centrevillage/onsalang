@@ -16,7 +16,7 @@ pub flow send(m: U32 at event, x: U32 at sample) -> U32 at sample {
   scaled~(m, x).reset_if~(m == 0).when~(x > 0)   //~ E0815
 }
 
-pub flow scaled(p: U32 at block, x: U32 at sample) -> U32 at sample {
+pub flow scaled(p: U32 at param, x: U32 at sample) -> U32 at sample {
   prev~(x).when~(x > 1) * p
 }
 

@@ -49,7 +49,7 @@ pub(crate) fn burst_ty(c: Option<Clock>, ty: CTy, tys: &mut Types) -> CTy {
 
 /// The value `v` of the argument `arg` of a port at the clock `port` in
 /// the frame of the call: of a port of a burst and an argument at a clock
-/// of none (of `block`, `init`, a constant), its N copies, each element the
+/// of none (of `param`, `init`, a constant), its N copies, each element the
 /// value read (§11.9, S-1214 (3)); else `v`. The one place of it: the
 /// inputs of a head and the rings of a chain.
 pub(super) fn spread(cx: &FnCx, arg: ExprId, port: Clock, v: Expr, tys: &mut Types) -> Expr {

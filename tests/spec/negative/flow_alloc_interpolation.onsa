@@ -6,7 +6,7 @@
 
 // W7-14 U4/t, S-1043 (b), R-457: a flow body uses no effect, and the implicit `Alloc` (§12.2) is one: a string with an interpolation makes a new `Str`,
 // so it is E0805 in a flow body, as the call of a function with effects is (§11.5), whatever the clock of the string is (the hole of a `sample` input, a
-// `block` or an `init` input, a constant), and wherever it stands: a `let`, the output, the receiver of a method, the guard of a `match`, the right
+// `param` or an `init` input, a constant), and wherever it stands: a `let`, the output, the receiver of a method, the guard of a `match`, the right
 // side of `&&`, the argument of an instance, the value and the `init` argument of a delay, an `init` computation (a call of a function that is not `rt`
 // at the clock `init`), the body of a `par~`, a branch and an arm of a `match`. The error is at the string (S-1043 C1), and it has no candidate
 // (`fixes = 0`). One error per flow (§18.1), so each form is a flow of its own. The names of the holes are read by the names stage first (§2.4), so
@@ -54,7 +54,7 @@ pub flow a_call_that_is_not_rt_of_a_sample_hole(x: F32 at sample) -> F32 at samp
   x + n
 }
 
-pub flow two_holes(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow two_holes(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x * len_of("{x}/{p}")                                         //~ E0805 @14
 }
 
@@ -115,7 +115,7 @@ pub flow in_a_nested_par_body(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- the clock of the string does not matter
 
-pub flow a_hole_of_a_block_value(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow a_hole_of_a_block_value(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let n = len_of("{p}")                                         //~ E0805 @18
   x * n
 }
@@ -174,7 +174,7 @@ pub flow a_call_that_is_not_rt_of_a_sample_value(x: F32 at sample) -> F32 at sam
 
 // ---------------------------------------------------------------- not errors: no string is made
 
-pub flow not_errors(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow not_errors(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = len_of("abc")
   let b = F32.from("abc".len())
   let c = len_of("{{x}}")

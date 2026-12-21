@@ -4,11 +4,11 @@
 // fixes = 0
 
 // R-147, S-625, §11.6: `params_default` is not in the namespace of a flow, so it is E0302 in a value position
-// also for a flow whose `block` input has no `@param` (`w`; a flow with a `@param` default and a flow with no
-// `block` input are in `flow_namespace_params_default.onsa`), called or read as a function value. No candidate
+// also for a flow whose `param` input has no `@param` (`w`; a flow with a `@param` default and a flow with no
+// `param` input are in `flow_namespace_params_default.onsa`), called or read as a function value. No candidate
 // (`fixes = 0`). One error in each unit (§18.1).
 
-pub flow w(gain: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow w(gain: F32 at param, x: F32 at sample) -> F32 at sample {
   x * gain
 }
 

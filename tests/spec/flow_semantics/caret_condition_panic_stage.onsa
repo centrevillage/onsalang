@@ -5,10 +5,10 @@
 
 // The stage of a `panic` in a condition position (a branch of an `if`, an arm of a `match`, the right side of `&&`) of the first argument of a delay, when the condition that chooses it reads a `^name` (§11.3): "条件の位置の中の定数のクロックの式は、
 // その位置を選ぶ条件が決まる段で、条件が成り立つときだけ評価する" and the table of the order in a stage: the part of the first argument of a delay that is of a stage slower than the delay, and that a condition with a `^名前` chooses, is evaluated "その部分式の段の終わりに".
-// `init` の段の式の panic は `init` で起きる (§11.3), a `block` part's is a panic of `block`, and a call of 0 frames panics for both (§11.3: "0 フレームの呼び出し…でも panic しうり").
-// So `if ^hi > 100 { panic("boom") } else { x }` with `hi` a `let` of `init` (`j`) panics at `init` when `j > 100`, whatever frames follow (the `let hi` is below the delay, so the value is the one of the end of `init`); with `hb` of `block` at `block`
+// `init` の段の式の panic は `init` で起きる (§11.3), a `param` part's is a panic of `param`, and a call of 0 frames panics for both (§11.3: "0 フレームの呼び出し…でも panic しうり").
+// So `if ^hi > 100 { panic("boom") } else { x }` with `hi` a `let` of `init` (`j`) panics at `init` when `j > 100`, whatever frames follow (the `let hi` is below the delay, so the value is the one of the end of `init`); with `hb` of `param` at `param`
 // (a call of 0 frames panics too); with `hs` of `sample` (`x * j`) at the first frame whose `hs` is above 100, and none in a call of 0 frames. The condition `^hi > 100 && x > 0` is decided by `sample` too (`x > 0` is a condition of `sample` in the guard),
-// so the panic under it is one of `sample`: 0 frames give none. The comparison with the interpreter names the stage of each panic (`pa`, `pd`, `pg` at `init`, `pd` at `block`, `pb`, `ph` at `sample`).
+// so the panic under it is one of `sample`: 0 frames give none. The comparison with the interpreter names the stage of each panic (`pa`, `pd`, `pg` at `init`, `pd` at `param`, `pb`, `ph` at `sample`).
 // `pg` is the arm of a `match` whose object is `^hi`: the object and the guard `v > 100` are decided at the end of `init`, and the arm `panic("boom")` is made there.
 
 const GS: [U32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -26,7 +26,7 @@ pub flow pb(x: U32 at sample, j: U32 at init) -> U32 at sample {
   q
 }
 
-pub flow pd(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow pd(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~(if ^hb > 100 { panic("boom") } else { x })
   let hb: U32 = bl
   q
@@ -82,12 +82,12 @@ test "pb1: hs is above 100 from the fourth frame on (x * 30 = 120): the panic is
   let _ = pb.render(pb.Config { j: 30 }, GS, 8.0) //~ PANIC "pb1: hs is above 100 from the fourth frame on (x * 30 = 120): the panic is of that frame"
 }
 
-test "pd: a panic under a condition on ^hb of block is a panic of block" {
-  let _ = pd.render(pd.Params { bl: 200 }, GS, 8.0) //~ PANIC "pd: a panic under a condition on ^hb of block is a panic of block"
+test "pd: a panic under a condition on ^hb of param is a panic of param" {
+  let _ = pd.render(pd.Params { bl: 200 }, GS, 8.0) //~ PANIC "pd: a panic under a condition on ^hb of param is a panic of param"
 }
 
-test "pd0: the same in a call of 0 frames (block runs)" {
-  let _ = pd.render(pd.Params { bl: 200 }, NONE, 8.0) //~ PANIC "pd0: the same in a call of 0 frames (block runs)"
+test "pd0: the same in a call of 0 frames (param runs)" {
+  let _ = pd.render(pd.Params { bl: 200 }, NONE, 8.0) //~ PANIC "pd0: the same in a call of 0 frames (param runs)"
 }
 
 test "pg: a panic in the arm of a match whose object is ^hi of init is a panic of init" {

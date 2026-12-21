@@ -7,5 +7,5 @@
 // (unchanged).
 
 pub type AE = Array[Buf[F32]]   //~ E0416
-pub flow fa(x: F32 at sample, k: AE at block) -> F32 at sample { x }
+pub flow fa(x: F32 at sample, k: AE at param) -> F32 at sample { x }
 pub fn h(p: fa.Params) -> I32 { p.k }

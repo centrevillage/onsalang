@@ -257,14 +257,14 @@ test "a choice with a guard that no value can split" {
   assert r == 9
 }
 
-pub flow in_a_flow(x: F32 at sample, k: U32 at block) -> F32 at sample {
+pub flow in_a_flow(x: F32 at sample, k: U32 at param) -> F32 at sample {
   match (k, k % 2, 1) {
     (n, _, 1) | (_, n, 2) if n > 5 => x * F32.from(n),
     _ => x,
   }
 }
 
-pub flow in_par(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
+pub flow in_par(x: F32 at sample, k: U32 at param) -> [F32; 2] at sample {
   par i in 0 ..< 2 {
     match (1, i, k) {
       (1, j, _) | (2, _, j) if j > 5 => x * F32.from(j),

@@ -30,7 +30,7 @@
 pub flow register(
   x: F32 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

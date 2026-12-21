@@ -7,7 +7,7 @@
 //!   go on (the package is run, a test that calls them gives the values of the case files); `onsa graph` draws them (a `let` of an event is `名前: 型 at event`, `spec/tools.md` §1.1), and `onsa interface` has the size of the
 //!   state of each (§12.4).
 //! - From W7-11 U2r a chain of `reset_if~` only (one or more) runs when it has an event: a receiver whose condition is an event, a receiver that has an event port (a call of a flow with an event input, or an argument that is an
-//!   event), and a built-in delay of an event (its condition is the event of its own or a kind `block`).
+//!   event), and a built-in delay of an event (its condition is the event of its own or a kind `param`).
 //! - From W7-17 U6b a source that ticks by itself (a call whose output is ticked by what leads back to the call: `let d = fwd~(prev~(^d))`, on the path of the output, off it, and in a loop of two) is an E0815 of the check (S-1237, §11.11).
 //!   Each is one E0815 for the flow that has the form, at a place in that flow (the spec fixes the code and the unit, §18.1; so only the lines of the flow are asked), in `check`, `test`, `dump --core`, `interface` and `graph <that flow>`:
 //!   a package that has a flow with the error stops as a package with a diagnostic (the flows with no loop that are beside it have none), and the tests do not run.
@@ -65,7 +65,7 @@ const LOOP_OFF: &str =
 const LOOP_OF_TWO: &str = "pub flow loop_of_two(x: F32 at sample) -> U32 at sample {\n  let a = fwd~(prev~(^b))\n  let b = fwd~(a)\n  acc~(b)\n}\n";
 /// The forms with an event in the head of their own flow, so that nothing but the flow itself is needed.
 const DELAY_MODIFIER: &str =
-    "pub flow delay_modifier(m: U32 at event, c: Bool at block) -> U32 at sample {\n  prev~(m).reset_if~(c)\n}\n";
+    "pub flow delay_modifier(m: U32 at event, c: Bool at param) -> U32 at sample {\n  prev~(m).reset_if~(c)\n}\n";
 const PAR_EVENT: &str = "pub flow par_event(m: U32 at event) -> U32 at sample {\n  let ys = par~ i in 0 ..< 2 {\n    prev~(m)\n  }\n  ys[0] + ys[1]\n}\n";
 /// The makers of events in a `par~`, the parts of events in a `par` (one a delay stores), an event in a condition and a guard, and a level of an event in a `par~`.
 const PAR_MAKER: &str = "pub flow par_maker(x: F32 at sample) -> U32 at sample {\n  let ys = par~ i in 0 ..< 2 {\n    par~ j in 1 ..= 3 {\n      acc~(with_event_out~(x + F32.from(i * j)))\n    }\n  }\n  ys[0][1] + ys[1][2]\n}\n";
@@ -237,7 +237,7 @@ fn flows_with_no_loop_beside_a_flow_with_one_are_in_a_package_that_stops_u6b() {
 // ---------------------------------------------------------------- a chain of `reset_if~` only that has an event (U2r)
 
 /// The forms of a chain of `reset_if~` only that has an event (a periodic receiver with an event condition, two conditions on one event, a receiver that has an event port, a delay of an event with the event of its own or
-/// a `block` condition): `check` has no diagnostic, `test` passes (1 passed), `dump --core` goes on, no E0200 is said and `interface` has the sizes of their states (§12.4).
+/// a `param` condition): `check` has no diagnostic, `test` passes (1 passed), `dump --core` goes on, no E0200 is said and `interface` has the sizes of their states (§12.4).
 #[test]
 fn a_package_of_reset_if_chains_on_events_runs_u2r() {
     let mut flows = RUNNING.to_vec();

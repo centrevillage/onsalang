@@ -16,36 +16,36 @@
 
 pub fn noisy(v: F32) -> F32 uses {Alloc} { v }
 pub struct Pair { l: F32, r: F32 }
-pub flow pass(c: F32 at block) -> F32 at sample { c }
+pub flow pass(c: F32 at param) -> F32 at sample { c }
 pub flow lp(y: F32 at sample) -> F32 at sample { y }
 
 // ---------------------------------------------------------------- the shape of a `let` pattern
 
-pub flow clock_then_tuple_of_a_scalar(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_tuple_of_a_scalar(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let (u, v) = x                                                 //~ E0401
   x
 }
 
-pub flow clock_then_tuple_of_the_wrong_size(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_tuple_of_the_wrong_size(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let (u, v) = (x, x, x)                                         //~ E0401
   x
 }
 
 pub flow slower_then_tuple_of_a_scalar(x: F32 at sample) -> F32 at sample {
-  let a = x at block
+  let a = x at param
   let (u, v) = x                                                 //~ E0401
   x
 }
 
-pub flow clock_then_missing_field(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_missing_field(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let Pair { l: u } = Pair { l: x, r: x }                        //~ E0410
   x
 }
 
-pub flow clock_then_unknown_field(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_unknown_field(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let Pair { l: u, r: v, q: w } = Pair { l: x, r: x }            //~ E0410
   x
@@ -57,14 +57,14 @@ pub flow instance_then_missing_field(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow clock_then_refutable_let(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_refutable_let(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let Some(v) = Some(x)                                          //~ E0502
   x
 }
 
 pub flow slower_then_refutable_let(x: F32 at sample) -> F32 at sample {
-  let a = x at block
+  let a = x at param
   let Some(v) = Some(x)                                          //~ E0502
   x
 }
@@ -89,44 +89,44 @@ pub flow let_type_then_refutable_let(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- the number of arguments
 
-pub flow clock_then_prev_with_three_arguments(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_prev_with_three_arguments(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let b = prev~(x, 0.0, 1.0)                                     //~ E0412
   x
 }
 
-pub flow clock_then_prev_without_arguments(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_prev_without_arguments(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let b = prev~()                                                //~ E0412
   x
 }
 
-pub flow clock_then_delay_with_four_arguments(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_delay_with_four_arguments(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let b = delay~(x, 4, 0.0, 1.0)                                 //~ E0412
   x
 }
 
-pub flow clock_then_vdelay_with_two_arguments(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_vdelay_with_two_arguments(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let b = vdelay~(x, x)                                          //~ E0412
   x
 }
 
-pub flow clock_then_sample_rate_with_an_argument(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_sample_rate_with_an_argument(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let r = sample_rate(1.0)                                       //~ E0412
   x
 }
 
-pub flow clock_then_instance_with_two_arguments(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_instance_with_two_arguments(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let b = lp~(x, x)                                              //~ E0412
   x
 }
 
 pub flow slower_then_prev_with_three_arguments(x: F32 at sample) -> F32 at sample {
-  let a = x at block
+  let a = x at param
   let b = prev~(x, 0.0, 1.0)                                     //~ E0412
   x
 }
@@ -137,7 +137,7 @@ pub flow instance_argument_then_instance_with_two_arguments(x: F32 at sample) ->
   x
 }
 
-pub flow clock_then_prev_with_three_arguments_in_a_par_body(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow clock_then_prev_with_three_arguments_in_a_par_body(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)
   let bs = par~ i in 0 ..< 2 { prev~(x, 0.0, 1.0) }              //~ E0412
   x
@@ -157,13 +157,13 @@ pub flow effect_then_instance_with_two_arguments(x: F32 at sample) -> F32 at sam
 
 // ---------------------------------------------------------------- the error of the shape first
 
-pub flow tuple_of_a_scalar_then_clock(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow tuple_of_a_scalar_then_clock(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let (u, v) = x                                                 //~ E0401
   let a = prev~(p)
   x
 }
 
-pub flow prev_with_three_arguments_then_clock(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow prev_with_three_arguments_then_clock(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = prev~(x, 0.0, 1.0)                                     //~ E0412
   let a = prev~(p)
   x

@@ -12,19 +12,19 @@ pub struct N[T: Num] {
   a: T,
 }
 
-pub flow num_bool(x: F32 at sample, k: N[Bool] at block) -> F32 at sample {   //~ E0416
+pub flow num_bool(x: F32 at sample, k: N[Bool] at param) -> F32 at sample {   //~ E0416
   x
 }
 
-pub flow buf_str(x: F32 at sample, k: Buf[Str] at block) -> F32 at sample {   //~ E0416
+pub flow buf_str(x: F32 at sample, k: Buf[Str] at param) -> F32 at sample {   //~ E0416
   x
 }
 
-pub flow span_input(x: F32 at sample, k: Span[F32] at block) -> F32 at sample {   //~ E0710
+pub flow span_input(x: F32 at sample, k: Span[F32] at param) -> F32 at sample {   //~ E0710
   x
 }
 
-pub flow option_span_input(x: F32 at sample, k: Option[Span[F32]] at block) -> F32 at sample {   //~ E0710
+pub flow option_span_input(x: F32 at sample, k: Option[Span[F32]] at param) -> F32 at sample {   //~ E0710
   x
 }
 
@@ -32,7 +32,7 @@ pub flow num_bool_output(x: F32 at sample) -> N[Bool] at sample {   //~ E0416
   N { a: true }
 }
 
-pub flow num_float(x: F32 at sample, k: N[F32] at block) -> F32 at sample {
+pub flow num_float(x: F32 at sample, k: N[F32] at param) -> F32 at sample {
   x
 }
 

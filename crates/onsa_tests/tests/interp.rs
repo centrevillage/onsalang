@@ -217,7 +217,7 @@ use std.dsp.test.{impulse, energy}
 
 const UNISON: U32 = 4
 
-pub flow saw(f0: F32 at block) -> F32 at sample {
+pub flow saw(f0: F32 at param) -> F32 at sample {
   let phase = wrap01(prev~(^phase) + (f0 / sample_rate()))
   (2.0 * phase) - 1.0
 }
@@ -230,14 +230,14 @@ pub rt fn spread(i: U32, n: U32) -> F32 {
   (F32.from(i) / F32.from(n - 1)) - 0.5
 }
 
-pub flow unison(f0: F32 at block, detune: F32 at block) -> F32 at sample {
+pub flow unison(f0: F32 at param, detune: F32 at param) -> F32 at sample {
   let saws = par~ i in 0..<UNISON {
     saw~(f0 * (1.0 + (detune * spread(i, UNISON))))
   }
   sum(saws) * 0.25
 }
 
-pub flow resonator(x: F32 at sample, fc: F32 at block, bw: F32 at block) -> F32 at sample {
+pub flow resonator(x: F32 at sample, fc: F32 at param, bw: F32 at param) -> F32 at sample {
   let r  = exp(-(F32.PI * bw) / sample_rate())
   let w  = (2.0 * F32.PI * fc) / sample_rate()
   let b1 = 2.0 * r * cos(w)

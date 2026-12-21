@@ -1,5 +1,5 @@
 //! The stores and the reads of the hoisted fields (§11.3, W7-05 U1): the
-//! function of a stage writes the fields of its stage, a field at `block`
+//! function of a stage writes the fields of its stage, a field at `param`
 //! reads one at `init`, and the later stages read the fields.
 
 /// §11.3–4: the stage of the value, including through `at`. The constant
@@ -7,7 +7,7 @@
 #[test]
 fn vdelay_splits_at_the_stage_of_its_distance() {
     let m = crate::tests::core(
-        "pub flow f(x: F32 at sample, d: F32 at init, b: F32 at block, e: F32 at event) -> F32 at sample {
+        "pub flow f(x: F32 at sample, d: F32 at init, b: F32 at param, e: F32 at event) -> F32 at sample {
   let a = vdelay~(x, d at sample, 8)
   let c = vdelay~(x, b * sample_rate(), 8)
   let m = vdelay~(x, e, 8)
@@ -41,14 +41,14 @@ fn at(text: &str, what: &str) -> usize {
     text.find(what).unwrap_or_default()
 }
 
-/// `init` writes the field of `make(a)`, `ctl` the fields at `block` at the
+/// `init` writes the field of `make(a)`, `ctl` the fields at `param` at the
 /// places of their `let`s and those of the output last (S-1159), the one of
 /// `make(a) * level` reading the one of `make(a)`; `tick` reads the fields
 /// and calls no function that is not `rt` (R-17).
 #[test]
 fn each_stage_writes_its_fields_and_the_later_ones_read_them() {
     let src = "pub fn make(v: F32) -> F32 { v * 2.0 }
-pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, a: F32 at init, level: F32 at param) -> F32 at sample {
   let h = x * (level + 1.0)
   let k = level * 3.0
   h + x * (make(a) * level) + k * x
@@ -72,12 +72,12 @@ pub flow f(x: F32 at sample, a: F32 at init, level: F32 at block) -> F32 at samp
 }
 
 /// The argument of a delay is hoisted in its `let`, and the store of the
-/// delay reads its field; the argument of an instance at `block` is read at
-/// `block`, and is not hoisted.
+/// delay reads its field; the argument of an instance at `param` is read at
+/// `param`, and is not hoisted.
 #[test]
 fn the_store_of_a_delay_reads_the_field_of_its_argument() {
-    let src = "pub flow lp(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
-pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
+    let src = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
+pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
   let k = prev~((level * 2.0) at sample)
   k + lp~(x, level + 1.0) * x
 }";
@@ -89,7 +89,7 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
     assert!(!tick.contains("2.0:F32"), "{tick}");
 }
 
-/// S-1157: `ctl` writes a guarded field under its condition read at `block`
+/// S-1157: `ctl` writes a guarded field under its condition read at `param`
 /// (its field, written first): an `if`, the left of `&&` and of `||` (its
 /// negation), and the arm of a `match` that binds what it reads (the C
 /// judges each binding, R-523: no read for nothing); a checked
@@ -97,7 +97,7 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
 #[test]
 fn a_guarded_field_is_written_under_its_condition() {
     let src =
-        "pub flow f(x: F32 at sample, n: I32 at block, o: Option[F32] at block, k: F32 at block) -> F32 at sample {
+        "pub flow f(x: F32 at sample, n: I32 at param, o: Option[F32] at param, k: F32 at param) -> F32 at sample {
   let p = if n != 0 { x * F32.from(100 / n) } else { x }
   let q = n > 2 && x > F32.from(10 / n)
   let r = n < 2 || x > F32.from(20 / n)
@@ -124,14 +124,14 @@ fn a_guarded_field_is_written_under_its_condition() {
 
 /// S-1140: a field of the body of a `par~` is of each replica: the stage
 /// writes it in a loop over the replicas, of the nested one too, one at
-/// `block` reading one at `init` of its replica, and `tick` reads it of the
+/// `param` reading one at `init` of its replica, and `tick` reads it of the
 /// replica it lowers. A replica with hoisted fields only gets no loop to
 /// set, reset or run its nodes.
 #[test]
 fn the_fields_of_the_body_of_a_par_are_written_and_read_in_each_replica() {
     let src = "pub fn make(v: F32) -> F32 { v * 2.0 }
 pub rt fn pair(xs: [F32; 2]) -> F32 { xs[0] + xs[1] }
-pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, level: F32 at param) -> F32 at sample {
   let a = par i in 0 ..< 2 { pair(par j in 0 ..< 2 { x * make(F32.from(i + j)) }) }
   let b = par i in 0 ..< 2 { x * (level * F32.from(i)) }
   a[0] + b[1]
@@ -165,7 +165,7 @@ pub flow f(x: F32 at sample, level: F32 at block) -> F32 at sample {
 #[test]
 fn the_field_of_a_guard_of_match_tilde_is_guarded_and_that_of_a_body_is_not() {
     let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, o: Option[I32] at block, n: I32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, o: Option[I32] at param, n: I32 at param) -> F32 at sample {
   match~ o {
     Some(_) if n > 7 => acc~(x),
     Some(v) if v > 100 / n => acc~(x),
@@ -190,7 +190,7 @@ pub flow f(x: F32 at sample, o: Option[I32] at block, n: I32 at block) -> F32 at
 /// is written ([`super::HoistUses`]).
 #[test]
 fn a_field_in_an_argument_a_chain_gathers_is_written_at_its_stage() {
-    let head = "flow cnt(i0: U32 at block) -> U32 at sample {
+    let head = "flow cnt(i0: U32 at param) -> U32 at sample {
   let n = (i0 + prev~(^n)) % 997
   n
 }
@@ -206,7 +206,7 @@ flow g4(a: U32 at (sample * 4)) -> U32 at sample { a[0] + a[1] + a[2] + a[3] }
     ];
     for body in bodies {
         let src =
-            format!("{head}pub flow f(p: U32 at block) -> U32 at sample {{\n  let h = cnt~(p).down~(2)\n  {body}\n}}");
+            format!("{head}pub flow f(p: U32 at param) -> U32 at sample {{\n  let h = cnt~(p).down~(2)\n  {body}\n}}");
         let m = crate::tests::core(&src);
         let tick = crate::dump::dump_item(&m, "t.f.__tick");
         let ring = tick.lines().find(|l| l.contains(")] = ")).unwrap_or_default();
@@ -264,14 +264,14 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 /// in the first argument of the innermost of nested delays is written once
 /// at the end of its stage, not once of each delay around it: in `init` of a
 /// `let` at `init` (`k`, the `at sample` on the `let` or on the part), in
-/// `__ctl` of one at `block`; so are the late `init` of a delay and the `d` of
+/// `__ctl` of one at `param`; so are the late `init` of a delay and the `d` of
 /// a `vdelay~` there. In an arm of `match~`, the binding it reads is chosen
 /// there, before it.
 #[test]
 fn a_late_part_in_nested_delays_is_written_once() {
     let flow = |t: &str, q: &str, y: &str| {
         format!(
-            "pub flow f(x: {t} at sample, k: {t} at init, bl: {t} at block) -> {t} at sample {{
+            "pub flow f(x: {t} at sample, k: {t} at init, bl: {t} at param) -> {t} at sample {{
   let q = {q}
   let y: {t} = {y}
   q
@@ -334,7 +334,7 @@ fn numbered_alike(line: &str) -> String {
 fn a_late_part_is_written_once_in_a_par_a_branch_a_modifier_and_a_slow_clock() {
     let flow = |lets: &str, y: &str, out: &str| {
         format!(
-            "pub flow f(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {{
+            "pub flow f(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample {{
 {lets}  let {y}
   {out}
 }}"
@@ -363,7 +363,7 @@ fn a_late_part_is_written_once_in_a_par_a_branch_a_modifier_and_a_slow_clock() {
             "q + ((y4 at sample) - (y4 at sample))",
         ),
         "flow gen_ev(x: U32 at sample) -> U32 at event { if x % 3 != 0 { Some(x) } else { None } }
-pub flow f(x: U32 at sample, j: U32 at init, bl: U32 at block) -> U32 at sample {
+pub flow f(x: U32 at sample, j: U32 at init, bl: U32 at param) -> U32 at sample {
   let p = prev~(x + (prev~(prev~(100 / (^d + 1))) at sample))
   let d = gen_ev~(x)
   p

@@ -95,7 +95,7 @@ test "a closure with a clock in a test" {
 
 pub const WITH_A_CLOSURE: F32 = (fn(y: F32) -> F32 { y }).(1.0)  //~ E0821
 
-// ---- a clock as the name of a variable is fine (§11.3: `sample` and `block` are names of values too) ----
+// ---- a clock as the name of a variable is fine (§11.3: `sample` and `param` are names of values too) ----
 
 pub fn clock_names_as_variables(x: F32) -> F32 {
   let sample = x

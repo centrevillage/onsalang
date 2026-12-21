@@ -3,17 +3,17 @@
 // mode = "test"
 // spec = ["§11.6", "§11.7", "§14.3"]
 
-// W10-08 U1/t, S-575 (§11.7: a `@host` input of `block` is a field of `Params` like a `@param` one, also of a flow that is not exported; §14.3: "`render`・`onsa test` は値をそのまま渡す"). By hand: the body reads the
+// W10-08 U1/t, S-575 (§11.7: a `@host` input of `param` is a field of `Params` like a `@param` one, also of a flow that is not exported; §14.3: "`render`・`onsa test` は値をそのまま渡す"). By hand: the body reads the
 // value as it is given, in the range of its kind or not (a tempo of 0.0 gives 0.0 and not the 120.0 of the default; a meter 0/0 gives 0, not the 4/4 of the default).
 
-pub flow tempo_scaled(x: F64 at sample, @host(tempo) bpm: F64 at block) -> F64 at sample { x * bpm / 120.0 }
+pub flow tempo_scaled(x: F64 at sample, @host(tempo) bpm: F64 at param) -> F64 at sample { x * bpm / 120.0 }
 
 pub flow meter(
   x: U16 at sample,
   @host(sig_num)
-  num: U16 at block,
+  num: U16 at param,
   @host(sig_den)
-  den: U16 at block,
+  den: U16 at param,
 ) -> U16 at sample {
   x * num + den
 }
@@ -21,11 +21,11 @@ pub flow meter(
 pub flow mixed(
   x: F64 at sample,
   @param(min: 0.0, max: 2.0, default: 1.0)
-  gain: F64 at block,
+  gain: F64 at param,
   @host(beat)
-  beat: F64 at block,
+  beat: F64 at param,
   @host(bar_start)
-  bar: F64 at block,
+  bar: F64 at param,
 ) -> F64 at sample {
   x * gain + (beat - bar)
 }

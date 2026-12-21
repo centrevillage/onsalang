@@ -34,7 +34,7 @@
 //! node of the path `p` (§11.6: `a.prev_0`, `_out.lp_0`, or the name of the
 //! `let` whose whole value it is) contributes `p: T` (`prev`), `p.buf: [T;
 //! N]` + `p.w: U32` (`delay`; `[T; MAX + 1]` for `vdelay`, with `p.k: U32` and
-//! `p.f: T` for a distance of `init` or `block`), plus `p.init: T`
+//! `p.f: T` for a distance of `init` or `param`), plus `p.init: T`
 //! when its `init` argument is an `Init`-rate expression; an instance
 //! contributes `p: Callee.State`; a `par` with stateful nodes or hoisted
 //! fields contributes `p: [Flow.p.State; N]`, whose replica names its nodes
@@ -52,7 +52,7 @@
 //! its stage ([`hoist::work`]: at its place in the faster `let` or the output
 //! that holds it, S-1159; one with a `^name` at the end, S-1244), and read from the field by the
 //! later phases ([`lower_flow_expr`]); one under a condition decided at
-//! `init` or `block` is written under it (S-1157); one in the body of a
+//! `init` or `param` is written under it (S-1157); one in the body of a
 //! `par~` in each replica (S-1140). A stateful node is lowered on demand
 //! when the expression containing it is lowered ([`lower_flow_expr`]), into a
 //! temporary that is memoised in `expr_override` so the end-of-tick stores
@@ -89,7 +89,7 @@ use super::build::{
 };
 use super::{GenericArg, Lowerer, R, Stop, core_mode, internal, stopped};
 use crate::ir::*;
-use crate::params::{BlockMeta, Params};
+use crate::params::{ParamInputMeta, Params};
 use crate::prim::Prim;
 
 mod boundary;
@@ -239,8 +239,8 @@ impl FlowFns {
     }
 }
 
-/// A `block` input of a flow: its name, its Core type and its input metadata (§11.7).
-pub type BlockParam = (String, CTy, Option<BlockMeta<Params>>);
+/// A `param` input of a flow: its name, its Core type and its input metadata (§11.7).
+pub type ParamInput = (String, CTy, Option<ParamInputMeta<Params>>);
 /// A `Sig` input of a flow: its name and its Core type.
 pub type SigInput = (String, CTy);
 
@@ -274,8 +274,8 @@ pub struct FlowMeta {
     pub process_views: Option<(Option<ProcessView>, ProcessView)>,
     /// Event output capacity per frame, excluding the input event count (§11.6).
     pub out_per_frame: Option<u32>,
-    /// `block` inputs with their metadata, in input order.
-    pub params: Vec<BlockParam>,
+    /// `param` inputs with their metadata, in input order.
+    pub params: Vec<ParamInput>,
     pub latency: Option<onsa_sema::def::LatencyMeta>,
     /// `Sig` inputs: name and value type.
     pub sig_inputs: Vec<SigInput>,
@@ -642,7 +642,7 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
             .then(|| lw.new_type(format!("{base}.{}", ty.name()), TypeDefKind::Struct { fields }, true)))
     };
     let config_ty = optional(FlowTy::Config, ClockStage::Init)?;
-    let params_ty = optional(FlowTy::Params, ClockStage::Block)?;
+    let params_ty = optional(FlowTy::Params, ClockStage::Param)?;
     let out_def = generated_type(a, &fd, FlowTy::Rendered).ok_or_else(|| internal(span, "flow without `Rendered`"))?;
     let out_ty = lw.bare_ty(out_def, Vec::new(), span)?;
     // The body makes an output at `sample * N` in an array of N (§11.9), one at `event` in an `Option` (§11.11).
@@ -684,8 +684,8 @@ fn lower_flow<'b>(lw: &mut Lowerer<'b>, flow: FlowId, fd: FlowDef, span: Span) -
     constants::lower(lw, flow.flow, info, &lw.qual_name(flow.flow))?;
     let mut fns = flow_fns(lw, &shape, info, config_ty, &base)?;
     let (params, sig_inputs) = param_values(lw, &shape)?;
-    // Of the C API alone, when every `block` input has a `default` (§11.7, §14.2, S-625).
-    // A group may keep all defaulted block inputs while specializing another input to init.
+    // Of the C API alone, when every `param` input has a `default` (§11.7, §14.2, S-625).
+    // A group may keep all defaulted param inputs while specializing another input to init.
     let defaults: Option<Vec<_>> =
         params_ty.filter(|_| declared).and_then(|_| params.iter().map(|(_, t, p)| Some((*t, p.as_ref()?))).collect());
     fns.params_default = defaults.is_some().then(|| push_fn(lw, generated_name(&base, "params_default"), false, span));
@@ -754,7 +754,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
     for &s in &info.stages {
         let n = match s {
             ClockStage::Tick(k) => k.n(),
-            ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => None,
+            ClockStage::Init | ClockStage::Param | ClockStage::Event(_) => None,
         };
         let n = n.ok_or_else(|| internal(span, format!("a slower tick of the stage {s:?}")))?;
         stages.push((s, push_fn(lw, generated_name(base, &format!("tick_{n}")), true, span)));
@@ -874,20 +874,20 @@ fn event_value(lw: &Lowerer, v: Expr) -> R<Expr> {
     if lw.m.std_event(v.ty).is_some() { field(lw, v, 0) } else { Ok(v) }
 }
 
-/// The `block` inputs of the flow of `shape` with their metadata,
+/// The `param` inputs of the flow of `shape` with their metadata,
 /// and its `Sig` inputs, by name and Core type, made after the ids of
 /// [`flow_fns`] ([`FlowMeta`]).
-fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<BlockParam>, Vec<SigInput>)> {
+fn param_values(lw: &mut Lowerer, shape: &FlowShape) -> R<(Vec<ParamInput>, Vec<SigInput>)> {
     let (mut params, mut sig_inputs) = (Vec::new(), Vec::new());
     for Input { decl: i, stage, .. } in &shape.inputs {
         let ty = lw.core_ty(i.ty, &[], i.span)?;
         match stage {
-            ClockStage::Block => {
+            ClockStage::Param => {
                 let meta = match &i.meta {
-                    Some(InputMeta::Param(p)) => Some(BlockMeta::Param(crate::params::bind(&i.name, p, |d| {
+                    Some(InputMeta::Param(p)) => Some(ParamInputMeta::Param(crate::params::bind(&i.name, p, |d| {
                         lw.const_id(d, Vec::new(), lw.a.def(d).span)
                     })?)),
-                    Some(InputMeta::Host(k)) => Some(BlockMeta::Host(*k)),
+                    Some(InputMeta::Host(k)) => Some(ParamInputMeta::Host(*k)),
                     None => None,
                 };
                 params.push((i.name.clone(), ty, meta));
@@ -909,7 +909,7 @@ fn generate<'b>(
     info: &'b FlowInfo,
     fns: &FlowFns,
     sig_inputs: &[SigInput],
-    defaults: Option<Vec<(CTy, &BlockMeta<Params>)>>,
+    defaults: Option<Vec<(CTy, &ParamInputMeta<Params>)>>,
 ) -> R<Option<(Option<ProcessView>, ProcessView)>> {
     hoist::checked(lw, info, |lw| {
         gen_init(lw, shape, info, fns)?;

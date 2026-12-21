@@ -6,7 +6,7 @@
 // Events under the modifiers, in the forms the other files of this family do not have (W7-17 U4/t3; S-562, S-1186, S-1209, S-1217, S-1229, S-1232 .. S-1236, S-1249, S-1250; spec §11.4: `sample_tick()` of a body is, from the outermost modifier in,
 // N times it plus the step under `.up~(N)` and cut by N under `.down~(N)`, the caller's under `when~`, and "`.up~(N)` の本体の、外から来たイベントの段では、何歩目かを 0 とする"; §11.11: "境界が渡したイベントは、`.up~` の中でも、その位置の最初の刻みの前に動く"; "入力の
 // イベントごとの出力も出る"; "出したイベントの刻みは、呼び出し側が作り手に行わせた刻み一つ（`.up~` を付けた作り手では走り一回）の仕事の全体（保存まで）が済んだ直後に"; §11.10: "イベントの条件は…その刻みで初期化する"; "`x.when~(c).reset_if~(r)` は…保持した出力も `T.default()` に戻る"; §11.3: a reset that
-// comes after the write of a delay and before its store takes effect after the store (S-1250); §11.5: "全ての枝を評価する"). The outermost flows have ports at `sample` (or `block`) and are run by `render` or `process`. Every value is worked out by hand
+// comes after the write of a delay and before its store takes effect after the store (S-1250); §11.5: "全ての枝を評価する"). The outermost flows have ports at `sample` (or `param`) and are run by `render` or `process`. Every value is worked out by hand
 // from the text. `gen(x)` gives the event x at each frame, `pulse(y)` gives y where y > 0, `fwd` gives back what it gets, `jv` gives `sample_tick()`, `jk(k)` gives k plus it, `acc` sums the events and `ord` appends them as digits (both read at `sample`),
 // `stamp` reads the time of its event stage (`t`) and of its stage of `sample`: 100 t + the time of the run, `nv` reads a `let` of an event at `sample`.
 
@@ -38,11 +38,11 @@ flow jv() -> U32 at event {
   Some(sample_tick())
 }
 
-flow jk(k: U32 at block) -> U32 at event {
+flow jk(k: U32 at param) -> U32 at event {
   Some(k + sample_tick())
 }
 
-flow wk(k: U32 at block) -> U32 at event {
+flow wk(k: U32 at param) -> U32 at event {
   Some(jk~(k).up~(2))
 }
 
@@ -99,7 +99,7 @@ pub flow t_block_up(y: U32 at sample) -> [U32; 2] at sample {
   id2~(stamp~(pulse~(y)).up~(2).down~(2).up~(2))
 }
 
-pub flow t_down_when_down(y: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow t_down_when_down(y: U32 at sample, k: Bool at param) -> U32 at sample {
   stamp~(pulse~(y)).down~(2).when~(k).down~(2) at sample
 }
 
@@ -190,17 +190,17 @@ test "a block in an arm of an if~ runs whether the arm is chosen: its two events
   }
 }
 
-// ---- when~ with a condition of the kind block (the value changes between two calls of process), with a receiver and with a maker; a run in pieces and a reset
+// ---- when~ with a condition of the kind param (the value changes between two calls of process), with a receiver and with a maker; a run in pieces and a reset
 
-pub flow m_acc(x: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow m_acc(x: U32 at sample, k: Bool at param) -> U32 at sample {
   acc~(gen~(x)).when~(k)
 }
 
-pub flow m_gen(x: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow m_gen(x: U32 at sample, k: Bool at param) -> U32 at sample {
   acc~(gen~(x).when~(k))
 }
 
-test "when~ with a block condition that changes between calls: the events of a stopped receiver are in its sum, a stopped maker gives none" {
+test "when~ with a param condition that changes between calls: the events of a stopped receiver are in its sum, a stopped maker gives none" {
   // x = 1 .. 16 in four calls with k = F T F T. The receiver: the sum of all the events is (f + 1)(f + 2) / 2 and is read on the frames 4 .. 7 and 12 .. 15 (15 21 28 36, 91 105 120 136); the frames 8 .. 11 keep 36, the output is 0 before the first run.
   // The maker gives its events on the frames 4 .. 7 and 12 .. 15 only (5 .. 8, 13 .. 16): the sums 5 11 18 26, kept in the frames 8 .. 11, then 39 53 68 84; the sum is outside the `when~` and is 0 before the first event.
   var xs: [U32; 16] = [0; 16]

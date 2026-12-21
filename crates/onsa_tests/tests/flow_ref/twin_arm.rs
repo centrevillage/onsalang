@@ -18,8 +18,8 @@ use std::sync::OnceLock;
 use super::twin::Rng;
 use super::twin_when::{Cond, HEADER, Head, Mod, SIGNATURE, lets, tests};
 
-/// The letters of a chain: a `when~` of the signal at `sample`, a `block` value and a literal; a `reset_if~` of the signal at
-/// `sample`, a `block` value and the signals of `sample / 4` and `sample / 8` (a tick slower than the grid of the chain).
+/// The letters of a chain: a `when~` of the signal at `sample`, a `param` value and a literal; a `reset_if~` of the signal at
+/// `sample`, a `param` value and the signals of `sample / 4` and `sample / 8` (a tick slower than the grid of the chain).
 fn letters() -> [Mod; 7] {
     [
         Mod::When(Cond::signal(0)),

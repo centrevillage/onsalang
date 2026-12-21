@@ -509,7 +509,7 @@ fn each_term_of_the_tables_is_checked() {
 fn each_function_and_type_of_a_flow_is_checked() {
     use crate::lower::flow::FlowMeta;
     use onsa_sema::clock::ClockStage;
-    let m = crate::tests::core("pub flow f(x: F32 at sample, g: F32 at block) -> F32 at sample {\n  x * g\n}\n");
+    let m = crate::tests::core("pub flow f(x: F32 at sample, g: F32 at param) -> F32 at sample {\n  x * g\n}\n");
     let fl = &m.flows[0];
     assert!(!fl.params.is_empty() && !fl.sig_inputs.is_empty() && !fl.outputs.is_empty());
     let far = foreign(m.tys.kinds().len() + 7);
@@ -1348,7 +1348,7 @@ fn known_in_the_outer_while_of_an_event_output() {
     let mut m = crate::tests::core_unnormalized(
         "pub fn plain() -> U32 { 1 }
 pub flow samples(p: U32 at event) -> U32 at sample { (p at (sample / 4)) at sample }
-pub flow events(p: U32 at block) -> U32 at event { Some(p at (sample / 4)) }
+pub flow events(p: U32 at param) -> U32 at event { Some(p at (sample / 4)) }
 pub flow fast(x: U32 at sample) -> U32 at event { Some(x) }
 pub flow segments(p: U32 at event) -> U32 at event { Some(p at (sample / 4)) }
 ",
@@ -1387,7 +1387,7 @@ pub flow segments(p: U32 at event) -> U32 at event { Some(p at (sample / 4)) }
 #[test]
 fn rejects_broken_flow_metadata() {
     let mut m = crate::tests::core(
-        "pub flow f(x: F32 at sample, y: I32 at sample, p: F32 at block) -> F32 at sample {
+        "pub flow f(x: F32 at sample, y: I32 at sample, p: F32 at param) -> F32 at sample {
   x * p + F32.from(y)
 }
 pub flow g(x: F32 at sample) -> F32 at sample { x }
@@ -1415,7 +1415,7 @@ pub flow g(x: F32 at sample) -> F32 at sample { x }
 fn rejects_spurious_flow_inputs_and_parameters() {
     let mut m = crate::tests::core(
         "pub flow f(x: F32 at sample) -> F32 at sample { x }
-pub flow g(p: F32 at block, c: F32 at init) -> F32 at sample { p * c }
+pub flow g(p: F32 at param, c: F32 at init) -> F32 at sample { p * c }
 ",
     );
     crate::target::place_module(&mut m, &Default::default());
@@ -1464,7 +1464,7 @@ fn rejects_misplaced_flow_inputs() {
                      x: F32 at sample, y: F32 at (sample / 4), e: F32 at event) -> F32 at sample {
              a + b + c + d + x + (y at sample) + e
          }
-         pub flow top(x: F32 at sample, b: F32 at block, y: F32 at (sample / 4), e: F32 at event) -> F32 at sample {
+         pub flow top(x: F32 at sample, b: F32 at param, y: F32 at (sample / 4), e: F32 at event) -> F32 at sample {
              child~(1.0, b, 2.0, b, x, y, e)
          }",
     );

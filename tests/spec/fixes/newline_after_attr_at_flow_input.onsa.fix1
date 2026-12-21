@@ -14,7 +14,7 @@ pub flow first_input(
   x: F32 at sample,
    //~ E0020 @3
   @param(min: 20.0, max: 2000.0, default: 110.0, unit: "Hz", scale: "log")
-  f0: F32 at block,
+  f0: F32 at param,
 ) -> F32 at sample {
   x * f0
 }
@@ -22,20 +22,20 @@ pub flow first_input(
 pub flow later_input(
   x: F32 at sample,
   @param(min: 20.0, max: 2000.0, default: 110.0)
-  f0: F32 at block,
+  f0: F32 at param,
    //~ E0020 @3
   @param(min: 0.0, max: 1.0, default: 0.5)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * f0 * g
 }
 
 pub flow last_input(
   @param(min: 20.0, max: 2000.0, default: 110.0)
-  f0: F32 at block,
+  f0: F32 at param,
    //~ E0020 @3
   @param(min: 0.0, max: 1.0, default: 0.5)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   f0 * g
 }
@@ -45,7 +45,7 @@ pub flow a_comment_line_between(
    //~ E0020 @3
   // the name of the attribute
   @param(min: 0.0, max: 1.0, default: 0.5)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }
@@ -55,7 +55,7 @@ pub flow a_blank_line_between(
    //~ E0020 @3
 
   @param(min: 0.0, max: 1.0, default: 0.5)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }
@@ -63,7 +63,7 @@ pub flow a_blank_line_between(
 pub flow on_the_line_of_the_input(
   x: F32 at sample,
    //~ E0020 @3
-  @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at block,
+  @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param,
 ) -> F32 at sample {
   x * g
 }
@@ -71,9 +71,9 @@ pub flow on_the_line_of_the_input(
 pub flow fine(
   x: F32 at sample,
   @param(min: 20.0, max: 2000.0, default: 110.0, unit: "Hz", scale: "log")
-  f0: F32 at block,
+  f0: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * f0 * g
 }

@@ -17,7 +17,7 @@
 
 pub flow bad_flow( //~ E0320
   x: F32 at sample,
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   x * gain
 }
@@ -61,7 +61,7 @@ pub fn process_a_block(inout s: bad_flow.State, p: bad_flow.Params, xs: Span[F32
 
 pub flow uses_the_instance(
   x: F32 at sample,
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   bad_flow~(x, gain) * 0.5
 }

@@ -6,10 +6,10 @@
 // W7-06 U3b/t, S-1131, S-110 (spec §11.5: "`par~ i in a ..< b { e }` は、`e` を `N = b - a` 個並べる"; §11.4: a delay saves its first argument at the end of the tick,
 // and "取られない腕の束縛は `T.default()`" of §11.5): a `match~` in the body of a `par~` has a binding for each replica, and a delay that saves it, `prev~(n)`, saves
 // the value of its own replica: the value comes out a tick later in the replica it was saved in (a delay that read the binding of the last replica would give every
-// replica the value of the last one). An arm that is not taken saves the default of its binding. A `block` input that reads the binding gets the value of its own
-// replica at `block`. Every value is worked out by hand.
+// replica the value of the last one). An arm that is not taken saves the default of its binding. A `param` input that reads the binding gets the value of its own
+// replica at `param`. Every value is worked out by hand.
 
-pub flow scale(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow scale(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
@@ -53,8 +53,8 @@ pub flow the_binding_saved_in_nested_pars(k: U32 at sample) -> [F32; 4] at sampl
   [r[0][0], r[0][1], r[1][0], r[1][1]]
 }
 
-// The binding read by a `block` input in each replica.
-pub flow a_block_input_in_each_replica(x: F32 at sample, k: U32 at block) -> [F32; 2] at sample {
+// The binding read by a `param` input in each replica.
+pub flow a_block_input_in_each_replica(x: F32 at sample, k: U32 at param) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
     match~ k {
       n => scale~(x, F32.from(n + i)),
@@ -110,7 +110,7 @@ test "a delay in nested par~s saves the binding of its own pair of indexes" {
   assert o.out[3][1] == 13.0
 }
 
-test "a block input of an arm in a par~ reads the binding and the index of its replica" {
+test "a param input of an arm in a par~ reads the binding and the index of its replica" {
   // k = 3: scale gets g = 3 + 0 = 3.0 in the replica 0 and 3 + 1 = 4.0 in the replica 1.  x = 2 1: 6, 3 and 8, 4.
   let xs: [F32; 2] = [2.0, 1.0]
   let o = a_block_input_in_each_replica.render(a_block_input_in_each_replica.Params { k: 3 }, xs, 8.0)

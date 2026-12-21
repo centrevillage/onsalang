@@ -3,7 +3,7 @@
 // spec = ["§11.3", "§6.6", "§18.1"]
 
 // W9-12 B5'/t, S-146 (spec §11.3): a global `const` whose initializer panics is E0419 at the initializer (§6.6), once, and an expression of a flow that reads it has no value and so no diagnostic of its own, as another `const` that
-// reads it has none (const_order_panics.onsa: R-500 (2); §18.1: "読めなかった部分は…それを使う側には診断を出さない"). The flows read it in a `let` of the constant clock, in a `let` that reads another `let`, in a `block` expression
+// reads it has none (const_order_panics.onsa: R-500 (2); §18.1: "読めなかった部分は…それを使う側には診断を出さない"). The flows read it in a `let` of the constant clock, in a `let` that reads another `let`, in a `param` expression
 // and in an expression of the `sample` stage and the output. It is the form that is true before the constant expressions of the flows are evaluated at compile time, and has to stay true after (W9-12 B5': a read of
 // a constant by a flow is not a second error). `x` is the `sample` input.
 
@@ -15,7 +15,7 @@ pub flow reads_in_the_output(x: U32 at sample) -> U32 at sample {
   x + UNDER * 2
 }
 
-pub flow reads_in_a_let(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow reads_in_a_let(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let a = UNDER + 1
   let b = p + a
   x + b + a

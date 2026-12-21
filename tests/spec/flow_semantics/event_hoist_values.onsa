@@ -5,7 +5,7 @@
 
 // An event value read at another clock, the expressions of an event, the output expression of an event, and one event given to two inputs (W7-11 U2/t; S-564, S-1196, S-1236, S-1210; spec §11.11: "`v at sample`・`v at (sample / N)`
 // と書いても同じ意味で、変換の場所を留める（値の欄は §11.3 の巻き上げの隠れた欄）"; "周期の刻みのクロックの被演算子の無いイベントの値の式は、そのイベントのクロックの式で、その刻みごとに評価する"; "本体の出力の式は `Option[E]` で、
-// その式のクロック（`at` で付けたクロックを含む、§11.3）の刻みで、`Some(v)` のときに一つのイベント `v` を出す" and its code block `out_x`, `out_m`, `out_p`, `out_p4` (every tick for a `sample` expression, every event of `m` for an event value, the `sample` tick of the body for the parameter kinds only,
+// その式のクロック（`at` で付けたクロックを含む、§11.3）の刻みで、`Some(v)` のときに一つのイベント `v` を出す" and its code block `out_x`, `out_m`, `out_p`, `out_p4` (every tick for a `sample` expression, every event of `m` for an event value, the `sample` tick of the body for the tickless clocks only,
 // the tick of the `at (sample / 4)` that is written); "同じクロックを二つ以上の入力に渡すと、部品はイベントごとに、その入力を宣言の順に一つずつ刻む"; §11.3: 刻みで書いて速い段が読むフィールドの初めの値は `T.default()`).
 // The order of two ticks of one event (S-1236) shows in a value only through the condition of a modifier or a panic (the first is for U2r, the second is in crates/onsa_cli/tests/cli/event_stage_commands.rs); here the sums are the same
 // in whichever order. Every value is worked out by hand.
@@ -31,7 +31,7 @@ flow acc(e: U32 at event) -> U32 at sample {
   n
 }
 
-flow scale_ev(m: U32 at event, p: U32 at block) -> U32 at event {
+flow scale_ev(m: U32 at event, p: U32 at param) -> U32 at event {
   Some(m * p)
 }
 
@@ -96,13 +96,13 @@ test "an event value read at the ticks of sample / 4 is the last value before th
   assert b.out[0] == 0 && b.out[3] == 0 && b.out[4] == 4 && b.out[7] == 4 && b.out[8] == 8 && b.out[9] == 8
 }
 
-// ---- what an event stage reads: `sample_rate()`, a `block` value, `sample_tick()` (the value of the position)
+// ---- what an event stage reads: `sample_rate()`, a `param` value, `sample_tick()` (the value of the position)
 
 pub flow event_reads_the_rate(x: F32 at sample) -> F32 at sample {
   rate_ev~(gen_f~(x)) at sample
 }
 
-pub flow event_reads_a_block(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow event_reads_a_block(x: U32 at sample, p: U32 at param) -> U32 at sample {
   scale_ev~(gen~(x), p) at sample
 }
 
@@ -110,7 +110,7 @@ pub flow event_reads_the_time(x: U32 at sample) -> U32 at sample {
   acc~(tick_ev~(odd~(gen~(x))))
 }
 
-test "an event stage reads sample_rate(), a block value and sample_tick()" {
+test "an event stage reads sample_rate(), a param value and sample_tick()" {
   // The rate is 8.0: x = 1 2 3 gives 8 16 24. With p = 3: 3 6 9. `sample_tick()` is the frame of the event (0 at the first frame; the output reads `m`, so it is at the ticks of `m`): `odd` passes the frames 0 2 4 of x = 1 .. 5, so the events are 1 3 5 and the sums 1 1 4 4 9.
   let fs: [F32; 3] = [1.0, 2.0, 3.0]
   let a = event_reads_the_rate.render(fs, 8.0)
@@ -129,11 +129,11 @@ flow fwd_quarter(m: U32 at event) -> U32 at event {
   Some(m at (sample / 4))
 }
 
-flow every(p: U32 at block) -> U32 at event {
+flow every(p: U32 at param) -> U32 at event {
   Some(p)
 }
 
-flow every_quarter(p: U32 at block) -> U32 at event {
+flow every_quarter(p: U32 at param) -> U32 at event {
   Some(p) at (sample / 4)
 }
 
@@ -141,11 +141,11 @@ pub flow out_event_at_a_quarter(x: U32 at sample) -> U32 at sample {
   acc~(fwd_quarter~(gen~(x)))
 }
 
-pub flow out_block_each(p: U32 at block) -> U32 at sample {
+pub flow out_block_each(p: U32 at param) -> U32 at sample {
   acc~(every~(p))
 }
 
-pub flow out_block_quarter(p: U32 at block) -> U32 at sample {
+pub flow out_block_quarter(p: U32 at param) -> U32 at sample {
   acc~(every_quarter~(p))
 }
 
@@ -156,7 +156,7 @@ test "the output expression gives an event at each tick of its clock: the value 
   assert o.out[0] == 0 && o.out[3] == 0 && o.out[4] == 4 && o.out[7] == 4 && o.out[8] == 12
 }
 
-test "an output expression of a block value gives an event at each frame, and with `at (sample / 4)` at each tick of it" {
+test "an output expression of a param value gives an event at each frame, and with `at (sample / 4)` at each tick of it" {
   // p = 2: an event at each frame, the sums 2 4 6 8. With `at (sample / 4)`: the events of the frames 0 4 8, the sums 2 4 6 held four frames.
   let a = out_block_each.render(out_block_each.Params { p: 2 }, 4, 8.0)
   let b = out_block_quarter.render(out_block_quarter.Params { p: 2 }, 9, 8.0)

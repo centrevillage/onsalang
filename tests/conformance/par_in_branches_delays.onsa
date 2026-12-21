@@ -29,7 +29,7 @@ pub rt fn pair_sum(xs: [F32; 2]) -> F32 {
 const TABLE: [F32; 4] = [1.0, 2.0, 3.0, 4.0]
 
 @export
-pub flow delay_arg(x: F32 at sample, @param(min: 0, max: 1, default: 1) cc: U32 at block) -> F32 at sample {
+pub flow delay_arg(x: F32 at sample, @param(min: 0, max: 1, default: 1) cc: U32 at param) -> F32 at sample {
   let c = cc > 0
   delay~(if c { pair_sum(par i in 0 ..< 2 { x + F32.from(i) }) } else { x }, 3) + 1.0
 }
@@ -40,7 +40,7 @@ pub flow vdelay_arg(x: F32 at sample) -> F32 at sample {
 }
 
 @export
-pub flow feedback(x: F32 at sample, @param(min: 0, max: 7, default: 1) k: U32 at block) -> F32 at sample {
+pub flow feedback(x: F32 at sample, @param(min: 0, max: 7, default: 1) k: U32 at param) -> F32 at sample {
   let y = if x > 0.0 { pair_sum(par i in 0 ..< 2 { TABLE[(k + i) % 4] * 0.5 + x * 0.1 }) } else { 0.5 }
   y + prev~(y)
 }

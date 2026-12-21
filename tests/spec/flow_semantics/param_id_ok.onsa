@@ -9,9 +9,9 @@
 pub flow characters(
   x: F32 at sample,
   @param(default: 0.5, id: "a.b_1")
-  a: F32 at block,
+  a: F32 at param,
   @param(default: 0.5, id: "9Gain.DB_2")
-  b: F32 at block,
+  b: F32 at param,
 ) -> F32 at sample {
   x * a * b
 }
@@ -20,9 +20,9 @@ pub flow characters(
 pub flow renamed(
   x: F32 at sample,
   @param(default: 0.5, id: "cutoff")
-  freq: F32 at block,
+  freq: F32 at param,
   @param(default: 0.5, id: "freq")
-  amount: F32 at block,
+  amount: F32 at param,
 ) -> F32 at sample {
   x * freq * amount
 }
@@ -30,9 +30,9 @@ pub flow renamed(
 pub flow same_id_and_same_name(
   x: F32 at sample,
   @param(default: 0.5, id: "cutoff")
-  cutoff: F32 at block,
+  cutoff: F32 at param,
   @param(default: 0.5)
-  podpy: F32 at block,
+  podpy: F32 at param,
 ) -> F32 at sample {
   x * cutoff * podpy
 }
@@ -40,7 +40,7 @@ pub flow same_id_and_same_name(
 pub flow same_number_in_another_flow(
   x: F32 at sample,
   @param(default: 0.5)
-  pieaxa: F32 at block,
+  pieaxa: F32 at param,
 ) -> F32 at sample {
   x * pieaxa
 }

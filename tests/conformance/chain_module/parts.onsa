@@ -9,7 +9,7 @@ rt fn half(v: F32) -> F32 {
   v * 0.5
 }
 
-flow count4(p: F32 at block) -> F32 at (sample * 4) {
+flow count4(p: F32 at param) -> F32 at (sample * 4) {
   [p, p * 2.0, p * 3.0, p * 4.0]
 }
 
@@ -18,7 +18,7 @@ flow lp(x: F32 at sample) -> F32 at sample {
   y
 }
 
-flow tick(p: F32 at block) -> F32 at sample {
+flow tick(p: F32 at param) -> F32 at sample {
   let c = prev~((^c + p) at (sample / 2))
   c at sample
 }

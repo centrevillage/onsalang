@@ -3,7 +3,7 @@
 // spec = ["§11.6", "§15.1"]
 
 // S-112, §11.6, §15.1: the control of `flow_gen_args_use_absent`: the `use` of `Config` of a flow that has an input of `init`
-// and of `Params` of a flow that has an input of `block` takes the type, in a list of names too, and the types are written in
+// and of `Params` of a flow that has an input of `param` takes the type, in a list of names too, and the types are written in
 // the places of a signature, a literal and a result. No diagnostic.
 use dsp.synth.{with_cfg, with_par}
 use dsp.synth.with_cfg.Config

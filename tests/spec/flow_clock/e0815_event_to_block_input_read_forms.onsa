@@ -3,8 +3,8 @@
 // spec = ["§11.5", "§11.11", "§18.1"]
 // fixes = 1
 
-// W7-11 U1a/i2 (spec §11.11: "`block` の入力への候補は、入力の宣言を `at sample` にする形"; §18.1: the candidate leaves no error of the same stage or an earlier one in the units its edits touch, or there is no candidate): an event
-// value given to a `block` input whose flow reads it as an operand of its output has the candidate, in each form, whatever the order of the declarations (the last flows are called before they are declared). A call with a `when~`, of a copy
+// W7-11 U1a/i2 (spec §11.11: "`param` の入力への候補は、入力の宣言を `at sample` にする形"; §18.1: the candidate leaves no error of the same stage or an earlier one in the units its edits touch, or there is no candidate): an event
+// value given to a `param` input whose flow reads it as an operand of its output has the candidate, in each form, whatever the order of the declarations (the last flows are called before they are declared). A call with a `when~`, of a copy
 // of a `par~` and of a flow with other nodes is the same. The forms with no candidate are in e0815_event_to_block_input_no_candidate.onsa.
 
 pub rt fn twice(i: U32) -> U32 {
@@ -15,24 +15,24 @@ pub flow smooth(x: U32 at sample) -> U32 at sample {
   prev~(x)
 }
 
-pub flow product(p: U32 at block, x: U32 at sample) -> U32 at sample {
+pub flow product(p: U32 at param, x: U32 at sample) -> U32 at sample {
   x * p
 }
 
-pub flow in_a_call(p: U32 at block, x: U32 at sample) -> U32 at sample {
+pub flow in_a_call(p: U32 at param, x: U32 at sample) -> U32 at sample {
   (twice(p) + 1) +% x
 }
 
-pub flow in_an_if(p: U32 at block, x: U32 at sample) -> U32 at sample {
+pub flow in_an_if(p: U32 at param, x: U32 at sample) -> U32 at sample {
   if p > 2 { x } else { p }
 }
 
-pub flow beside_nodes(p: U32 at block, x: U32 at sample) -> U32 at sample {
+pub flow beside_nodes(p: U32 at param, x: U32 at sample) -> U32 at sample {
   let y = smooth~(x)
   smooth~(y).when~(y > 1) + p
 }
 
-pub flow of_an_array(p: [U32; 2] at block) -> U32 at sample {
+pub flow of_an_array(p: [U32; 2] at param) -> U32 at sample {
   p[0] + p[1]
 }
 
@@ -60,6 +60,6 @@ pub flow to_below(m: U32 at event) -> U32 at sample {
   below~(m)   //~ E0815
 }
 
-pub flow below(p: U32 at block) -> U32 at sample {
+pub flow below(p: U32 at param) -> U32 at sample {
   p
 }

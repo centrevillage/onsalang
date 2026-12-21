@@ -12,12 +12,12 @@
 // The two files differ only in the order of the declarations. Every test passes in both.
 
 // No sample input: `render` takes the number of frames, and gives a `Buf` for each field of the struct.
-pub flow tone(seed: F32 at init, gain: F32 at block) -> Pair at sample {
+pub flow tone(seed: F32 at init, gain: F32 at param) -> Pair at sample {
   Pair { l: gain + seed, r: gain - seed }
 }
 
 // A sample input: `render` takes its `Span`, and the field `v` is an array of `N` channels.
-pub flow spread(k: F32 at block, x: F32 at sample) -> Wide at sample {
+pub flow spread(k: F32 at param, x: F32 at sample) -> Wide at sample {
   Wide { v: [x * k, x + k], g: k }
 }
 

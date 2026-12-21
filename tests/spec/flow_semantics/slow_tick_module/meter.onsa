@@ -10,7 +10,7 @@ pub rt fn make(x: F32) -> Meter {
   Meter { level: x, peak: x * 2.0 }
 }
 
-pub flow slow_meter(p: F32 at block) -> F32 at sample {
+pub flow slow_meter(p: F32 at param) -> F32 at sample {
   let m = prev~(make(p) at (sample / 4))
   let n = m at sample
   n.level * 10.0 + n.peak

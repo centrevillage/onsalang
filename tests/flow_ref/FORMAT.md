@@ -36,7 +36,7 @@ test の名前の改行とタブは空白にする。
 | `render <flow> sr=<値> [cfg …] [params …] [frames=<数>] [in …]` | `F.render(..)`。`frames` は `sample` の入力の無い flow だけ |
 | `reset <n>` | `F.reset(inout st)` |
 | `out<経路>=[<フレームごとの値>]` | 直前の `process`・`render` の出力の葉ごと。経路は、スカラが空、`[k]` がチャンネル、`.f` が struct の出力のフィールド、`.f[k]` がそのチャンネル。葉は出力の型から決める（フレームが 0 でも `out.l=[]`・`out.r=[]`、チャンネルの配列は `out[0]=[]`・`out[1]=[]`）。`process` の行も struct の出力のフィールドの名前で書く |
-| `panic <段>` | test の最後の行。段は `init`、`start`（入力の長さの比べ）、`block`、`sample <n>`（その呼び出しでフレーム `n`）、`eval`（test の中の式の panic。範囲外の添字など。`xs.slice(from, to)` の端の逆転 `from > to` は、範囲外と別の誤りとして panic し、ここ、S-1148） |
+| `panic <段>` | test の最後の行。段は `init`、`start`（入力の長さの比べ）、`param`、`sample <n>`（その呼び出しでフレーム `n`）、`eval`（test の中の式の panic。範囲外の添字など。`xs.slice(from, to)` の端の逆転 `from > to` は、範囲外と別の誤りとして panic し、ここ、S-1148） |
 
 印（`TESTFAIL`・`PANIC`）の付いた test を評価して合うのは、どれかの呼び出し（か test の式）が panic し、その前の assert が全て成り立つときである。assert が偽で落ちるだけの印付きの test は合わない。印の付いていない test が panic するときも合わない。
 
@@ -63,7 +63,7 @@ panic した呼び出しの行は残り、`out` の行は無い。panic の後�
 - 入力は `F32.from_bits(0x…)`・`F64.from_bits(0x…)`、整数と `Bool` は書いたまま。整数の列の型（`I32` など）と出力の葉の型は、データには無く、flow の宣言から取る（フレームが 0 の列にも型が要る）。
 - 出力は、フレームごと・葉ごとに `to_bits() == 0x…` で比べる（`nan` の葉は `x != x`、§3.4。整数と `Bool` は `==`）。
 - `process` の出力先は、呼び出しごとの新しいバッファ（0 で始める）で、元の test の `slice` の位置は写さない。状態は `init <n>` の `n` ごとの `var`。
-- `panic <段>` の行は、その呼び出しがインタプリタでも panic することを求め、段（`init`・`start`・`block`・`sample`）も比べる。`sample <n>` は段だけで、フレームは比べない。`panic eval` の test は、呼び出しだけを比べる。
+- `panic <段>` の行は、その呼び出しがインタプリタでも panic することを求め、段（`init`・`start`・`param`・`sample`）も比べる。`sample <n>` は段だけで、フレームは比べない。`panic eval` の test は、呼び出しだけを比べる。
   インタプリタの失敗の記録（§18.1）は段を持たないので、失敗の位置（`span`、次に `calls` を内側から）のうち、最初に flow の `let` か出力の式の中にあるものの、クロックの段をインタプリタの段とする（定数のクロックは `init`）。どの flow にも無い位置（test が書いた呼び出しそのもの）は `start`。
 - flow の名前は、test が呼び出しに書いた経路のまま写す（`dup`、`b.dup`。別のモジュールに同じ名前の flow があっても取り違えない）。`init` の経路を、同じ状態の `process`・`reset` も使う。局所の名前は `flow_ref_` で始める（`flow_ref_s0`・`flow_ref_o1_0`・`flow_ref_i1_0`）。事例が `flow_ref_` で始まる名前を書いていれば、その事例の test は書き直さず、数と理由を出す。
 - 値が配列・struct・タプル・enum・`Char` の呼び出しを持つ test は書き直さず、入口が数と理由を出す（今の事例には無い）。
@@ -73,12 +73,12 @@ panic した呼び出しの行は残り、`out` の行は無い。panic の後�
 `corpus/*.onsa` は、台本が生成した flow と、それを呼ぶ `test`（assert の無いもの、または flow とその双子の出力が等しいことを assert するもの）の固定の入力である。
 事例ではなく（`onsa_tests::case::EXCLUDED`）、`.tsv` と `MANIFEST` には載せない（手書きの期待が無く、値の源は評価器とインタプリタの二つで、一致を毎回照らす）。
 入口（`crates/onsa_tests/tests/flow_ref.rs`）が、評価器で走らせた test の数と評価した数を `CORPUS_COUNTS` と照らし、評価して合った test を W1-09 の事例と同じ道（上の「インタプリタとの比べ」）でインタプリタと比べる。
-生成した flow（`guards.onsa` を除く）は `init`・`block` の入力を持たない（`at sample` の入力が一つ）ので、`init` の段の panic は定数のクロックの式の panic（E0419、§11.3）で、入口が失敗にする。
+生成した flow（`guards.onsa` を除く）は `init`・`param` の入力を持たない（`at sample` の入力が一つ）ので、`init` の段の panic は定数のクロックの式の panic（E0419、§11.3）で、入口が失敗にする。
 
 | ファイル | 中身 |
 |---|---|
 | `expr_a.onsa`、`expr_b.onsa` | 型の付いた式の flow（W7-01 U3 の壊す側の式の生成。種と落とした flow は先頭のコメント）。入力のフレームのうち panic しない分を一つの `render`、最初の panic する一つを `//~ PANIC` の印の test に |
-| `guards.onsa` | `init`・`block` の部分式が条件の位置（`if` の枝、`match` の腕、`&&` / `||` の右辺）で守り付きの欄になる形（W7-05 U2。S-1157 (D′)）。`block` の値の格子と 3 フレームの `render`、守りが成り立つ 0 フレームの `process`。台本は木に置かず、手で決めた形（先頭のコメント）。 |
+| `guards.onsa` | `init`・`param` の部分式が条件の位置（`if` の枝、`match` の腕、`&&` / `||` の右辺）で守り付きの欄になる形（W7-05 U2。S-1157 (D′)）。`param` の値の格子と 3 フレームの `render`、守りが成り立つ 0 フレームの `process`。台本は木に置かず、手で決めた形（先頭のコメント）。 |
 | `clock_twins.onsa` | 定数のクロックの `let` を持つ flow と、`let` をその場に書いた双子（R-488 の双子。種は先頭のコメント）。`process`・`reset` の列で、出力が等しいことを assert する |
 
 corpus は固定の入力で、作り直しは約束しない（生成の台本は木に置かない。種と落とした flow はファイルの先頭のコメントにある）。ファイルを足すときは、入口の `CORPUS_COUNTS` に test の数と評価した数の行を足す。

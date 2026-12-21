@@ -46,7 +46,7 @@ pub fn alpha_only_fn() -> I32 {
   2
 }
 
-pub flow echo(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow echo(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let from_alpha = x * g
   from_alpha
 }
@@ -65,7 +65,7 @@ pub fn beta_fn() -> I32 {
   alpha_fn() + 1
 }
 
-pub flow echo(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow echo(x: F32 at sample, g: F32 at param) -> F32 at sample {
   let from_beta = x + g
   from_beta
 }

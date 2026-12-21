@@ -23,7 +23,7 @@ pub fn output_clock(x: F32) -> F32 at sample {      //~ E0821
   x
 }
 
-pub rt fn rt_input_clock(x: F32 at block) -> F32 {  //~ E0821
+pub rt fn rt_input_clock(x: F32 at param) -> F32 {  //~ E0821
   x
 }
 
@@ -35,7 +35,7 @@ pub fn array_input_clock(xs: [F32; 2] at sample) -> F32 {  //~ E0821
   xs[0]
 }
 
-pub rt fn rt_output_clock(x: F32) -> F32 at block {  //~ E0821
+pub rt fn rt_output_clock(x: F32) -> F32 at param {  //~ E0821
   x
 }
 
@@ -52,7 +52,7 @@ pub struct Voice {
 }
 
 impl Voice {
-  pub fn method_input_clock(self, x: F32 at block) -> F32 {  //~ E0821
+  pub fn method_input_clock(self, x: F32 at param) -> F32 {  //~ E0821
     x
   }
 
@@ -76,7 +76,7 @@ pub fn closure_output_clock(x: F32) -> F32 {
 }
 
 pub fn closure_second_input_clock(x: F32) -> F32 {
-  let f = fn(y: F32, z: F32 at block) -> F32 { y + z }  //~ E0821
+  let f = fn(y: F32, z: F32 at param) -> F32 { y + z }  //~ E0821
   f.(x, x)
 }
 
@@ -95,7 +95,7 @@ test "a closure with a clock in a test" {
 
 pub const WITH_A_CLOSURE: F32 = (fn(y: F32 at sample) -> F32 { y }).(1.0)  //~ E0821
 
-// ---- a clock as the name of a variable is fine (§11.3: `sample` and `block` are names of values too) ----
+// ---- a clock as the name of a variable is fine (§11.3: `sample` and `param` are names of values too) ----
 
 pub fn clock_names_as_variables(x: F32) -> F32 {
   let sample = x

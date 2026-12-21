@@ -1,10 +1,10 @@
 digraph "voice" {
   rankdir=LR
   node [shape=box fontname="monospace"]
-  "f0" [label="f0: F32 at block" shape=ellipse color="blue" fontcolor="blue"]
-  "vowel_f1" [label="vowel_f1: F32 at block" shape=ellipse color="blue" fontcolor="blue"]
-  "vowel_f2" [label="vowel_f2: F32 at block" shape=ellipse color="blue" fontcolor="blue"]
-  "gain" [label="gain: F32 at block" shape=ellipse color="blue" fontcolor="blue"]
+  "f0" [label="f0: F32 at param" shape=ellipse color="blue" fontcolor="blue"]
+  "vowel_f1" [label="vowel_f1: F32 at param" shape=ellipse color="blue" fontcolor="blue"]
+  "vowel_f2" [label="vowel_f2: F32 at param" shape=ellipse color="blue" fontcolor="blue"]
+  "gain" [label="gain: F32 at param" shape=ellipse color="blue" fontcolor="blue"]
   "src" [label="src = saw~: F32 at sample" color="black" fontcolor="black"]
   "f1" [label="f1 = resonator~: F32 at sample" color="black" fontcolor="black"]
   "f2" [label="f2 = resonator~: F32 at sample" color="black" fontcolor="black"]

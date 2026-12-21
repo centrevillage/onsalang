@@ -726,9 +726,9 @@ fn exhaustiveness_takes_the_error_type_as_everything() {
 const FLOWS: &[(&str, &str)] = &[
     ("in_plain", "x: {X} at sample) -> F32 at sample {\n  STMTS1.0\n}"),
     ("in_array", "x: [{X}; 2] at sample) -> F32 at sample {\n  STMTS1.0\n}"),
-    ("in_block", "x: {X} at block) -> F32 at sample {\n  STMTS1.0\n}"),
+    ("in_block", "x: {X} at param) -> F32 at sample {\n  STMTS1.0\n}"),
     ("in_init", "x: {X} at init) -> F32 at sample {\n  STMTS1.0\n}"),
-    ("in_array_block", "x: [{X}; 2] at block) -> F32 at sample {\n  STMTS1.0\n}"),
+    ("in_array_block", "x: [{X}; 2] at param) -> F32 at sample {\n  STMTS1.0\n}"),
     ("out_plain", "x: F32 at sample) -> {X} at sample {\n  STMTSx\n}"),
     ("out_array", "x: F32 at sample) -> [{X}; 2] at sample {\n  STMTS[x, x]\n}"),
     ("io_same", "x: {X} at sample) -> {X} at sample {\n  STMTSx\n}"),

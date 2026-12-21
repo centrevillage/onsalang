@@ -5,7 +5,7 @@
 
 // W9-12 B7/t, S-146, S-888 (c'), S-237 (spec §11.3, §11.5): a call whose arguments are all constants (`rt` or not) is evaluated at compile time once and read as a constant, wherever it is (an expression, a `let`, a
 // destructuring, an argument of another such call, a delay's initial value, a table read by several flows and by a `par~`). Under a condition (§11.3) it is evaluated only where the conditions on the way are all constants and
-// hold: a branch not taken is not evaluated (its panic, depth and steps are no error), and under a condition of `block` or `sample` the value is usable and a panic or the limit of the call depth is a panic of the run when the
+// hold: a branch not taken is not evaluated (its panic, depth and steps are no error), and under a condition of `param` or `sample` the value is usable and a panic or the limit of the call depth is a panic of the run when the
 // branch is chosen (the steps of 2^20 are E0419 whatever the condition: negative/flow_const_calls_panics.onsa). Every value is worked out by hand, with the input XS = [1, 2, 3].
 
 use std.array
@@ -105,20 +105,20 @@ test "conditions of constants: 3x + 2 + 2 * the delay of x, and 2x" {
   assert same(untaken_by_constants.render(XS, 8.0).out, [5.0, 10.0, 15.0])
   assert same(huge_not_taken.render(XS, 8.0).out, [2.0, 4.0, 6.0])
 }
-pub flow runtime_conditions(x: F32 at sample, n: I32 at block) -> F32 at sample {
+pub flow runtime_conditions(x: F32 at sample, n: I32 at param) -> F32 at sample {
   let a = if n != 0 { x * twice(2.0) } else { x }
   let b = if x > 1.5 { x * twice(2.0) } else { x }
   let c = if n != 0 && twice(1.0) > x { 1.0 } else { 0.0 }
   let d = match x > 1.5 { true => x * twice(2.0), false => x }
   a + b + c + d
 }
-test "a call of constants under a condition of block or sample: the value is used where the branch is chosen" {
+test "a call of constants under a condition of param or sample: the value is used where the branch is chosen" {
   // n = 1: a = 4x, c = [1, 0, 0]; n = 0: a = x, c = 0; b = d = [1, 8, 12]
   assert same(runtime_conditions.render(runtime_conditions.Params { n: 1 }, XS, 8.0).out, [7.0, 24.0, 36.0])
   assert same(runtime_conditions.render(runtime_conditions.Params { n: 0 }, XS, 8.0).out, [3.0, 18.0, 27.0])
 }
 // `n` chooses what panics: 0 takes none, so the output is 3x + 2 * the delay of x + 4.
-pub flow runtime_panics(x: F32 at sample, n: U32 at block) -> F32 at sample {
+pub flow runtime_panics(x: F32 at sample, n: U32 at param) -> F32 at sample {
   let a = if n == 1 { x * boom() } else { x }
   let b = if n == 2 && gate_boom() { 1.0 } else { 0.0 }
   let c = match n { 3 => x * boom(), _ => x }
@@ -149,6 +149,6 @@ test "a later condition of an if~ that is reached panics" {
 test "a guard of a match~ that is reached panics" {
   let _ = runtime_panics.render(runtime_panics.Params { n: 6 }, XS, 8.0) //~ PANIC "a guard of a match~ that is reached panics"
 }
-test "a condition of block panics in a run of 0 frames too (§11.3: the stage that decides the condition)" {
-  let _ = runtime_panics.render(runtime_panics.Params { n: 1 }, NONE, 8.0) //~ PANIC "a condition of block panics in a run of 0 frames too (§11.3: the stage that decides the condition)"
+test "a condition of param panics in a run of 0 frames too (§11.3: the stage that decides the condition)" {
+  let _ = runtime_panics.render(runtime_panics.Params { n: 1 }, NONE, 8.0) //~ PANIC "a condition of param panics in a run of 0 frames too (§11.3: the stage that decides the condition)"
 }

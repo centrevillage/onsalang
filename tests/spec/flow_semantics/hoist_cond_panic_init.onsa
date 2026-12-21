@@ -6,7 +6,7 @@
 // W7-05 U2/t, S-1157 (D'), S-1093 (spec §11.3): a part of `init` whose conditions are all decided at `init` is evaluated at `init`, once, when the conditions hold
 // ("式のクロックと条件の段のうち最も速い段で、条件が成り立つときだけ評価する"; "`init` の段の式の panic は `init` で起きる"). So its division by zero is a panic of `init`,
 // before any call of `process`, and where the conditions do not hold `init` does not panic and the value is the other branch's. `a` and `b` are the `init` inputs, `x` the `sample` input.
-// The divisor `a - 1` is 0 for a = 1. The guard of `block` over a part of `init` is in hoist_cond_panic_block.onsa.
+// The divisor `a - 1` is 0 for a = 1. The guard of `param` over a part of `init` is in hoist_cond_panic_block.onsa.
 
 pub flow guard_true(x: F32 at sample, a: I32 at init) -> F32 at sample {
   if a != 0 { x * F32.from(100 / (a - 1)) } else { x }

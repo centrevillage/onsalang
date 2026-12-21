@@ -10,7 +10,7 @@
 //    infinity in x persists until reset or reset_if~."
 // Every F32 operation of the formula is one operation rounded once (§13.4: no FMA, no regrouping), the order is the one of the formula: ((1 - k) * previous) + (k * x),
 // with T and k rounded to F32 first. The values are bit exact (the F32 model is tools/model.py, written from the words above; the arrays come from tools/gen.py).
-// The Params field of the flow is its `block` input `time` (§11.6); the sample rate is the last argument of render and of init (§11.6).
+// The Params field of the flow is its `param` input `time` (§11.6); the sample rate is the last argument of render and of init (§11.6).
 // Times that are powers of two over the rate make T and k exact: 2^-10 s at 1024 Hz is T = 1 (k = 0.5), 3 * 2^-10 s is T = 3 (k = 0.25, 1 - k = 0.75).
 
 use std.dsp.smooth

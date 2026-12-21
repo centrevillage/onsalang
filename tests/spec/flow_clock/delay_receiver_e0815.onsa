@@ -5,8 +5,8 @@
 // W7-10 U3b/t, S-1209 (spec §11.10: "W より速い条件（…）と、W 以外のクロックへの `at` は E0815" for `when~`, "W より速い周期のクロックの条件は E0815 である" for `reset_if~`; the receiver is a built-in delay, so P is the clock K of its first
 // argument ("組込みの遅延は第 1 引数のクロック", a delay takes no `.down~`/`.up~`) and W = P = K, the clock of its output). A condition that ticks faster than K is E0815 whatever the delay is (`prev~`, `delay~`, `vdelay~`), whatever modifier
 // it is in, in a chain of two, in a `let`, an argument, an arm of `if~`, a `par~`, and an `at` to a clock that is not W is E0815 for `when~` (also to a slower clock, and inside an operand). The error is at the condition. The notes are not
-// fixed. The same conditions read at K, slower than K (held, for `when~`; the tick of the condition, for `reset_if~`), of a parameter kind or a literal are accepted: delay_receiver_forms_accepted.onsa. One error per flow (P-01), so each form
-// is a flow of its own. `x`, `c` and `e` are `sample` inputs, `l` is a `sample / 4` `F32`, `d` a `sample / 4` `Bool`, `b` is a `block` `Bool`.
+// fixed. The same conditions read at K, slower than K (held, for `when~`; the tick of the condition, for `reset_if~`), of a tickless clock or a literal are accepted: delay_receiver_forms_accepted.onsa. One error per flow (P-01), so each form
+// is a flow of its own. `x`, `c` and `e` are `sample` inputs, `l` is a `sample / 4` `F32`, `d` a `sample / 4` `Bool`, `b` is a `param` `Bool`.
 
 // ---------------------------------------------------------------- faster than K
 
@@ -75,26 +75,26 @@ pub flow an_at_to_sample_where_k_is_slower(l: F32 at (sample / 4), d: Bool at (s
   prev~(l).when~(d at sample) at sample                       //~ E0815
 }
 
-pub flow a_reset_if_at_to_sample_where_k_is_slower(l: F32 at (sample / 4), b: Bool at block) -> F32 at sample {
+pub flow a_reset_if_at_to_sample_where_k_is_slower(l: F32 at (sample / 4), b: Bool at param) -> F32 at sample {
   prev~(l).reset_if~(b at sample) at sample                   //~ E0815
 }
 
-pub flow a_when_at_to_a_slower_clock_than_w(x: F32 at sample, b: Bool at block) -> F32 at sample {
+pub flow a_when_at_to_a_slower_clock_than_w(x: F32 at sample, b: Bool at param) -> F32 at sample {
   prev~(x).when~(b at (sample / 4))                           //~ E0815
 }
 
-pub flow a_when_at_to_a_slower_clock_than_a_slow_w(l: F32 at (sample / 4), b: Bool at block) -> F32 at sample {
+pub flow a_when_at_to_a_slower_clock_than_a_slow_w(l: F32 at (sample / 4), b: Bool at param) -> F32 at sample {
   delay~(l, 2).when~(b at (sample / 8)) at sample             //~ E0815
 }
 
-pub flow an_at_in_an_operand_of_a_when(x: F32 at sample, b: Bool at block, c: Bool at sample) -> F32 at sample {
+pub flow an_at_in_an_operand_of_a_when(x: F32 at sample, b: Bool at param, c: Bool at sample) -> F32 at sample {
   prev~(x).when~((b at (sample / 4)) && c)                    //~ E0815
 }
 
-pub flow an_at_in_an_operand_of_a_reset_if(x: F32 at sample, b: Bool at block, c: Bool at sample) -> F32 at sample {
+pub flow an_at_in_an_operand_of_a_reset_if(x: F32 at sample, b: Bool at param, c: Bool at sample) -> F32 at sample {
   prev~(x).reset_if~((b at (sample / 4)) && c)                //~ E0815
 }
 
-pub flow a_when_at_to_a_faster_clock_inside_a_slow_delay(l: F32 at (sample / 4), b: Bool at block) -> F32 at sample {
+pub flow a_when_at_to_a_faster_clock_inside_a_slow_delay(l: F32 at (sample / 4), b: Bool at param) -> F32 at sample {
   vdelay~(l, 2.0, 4).when~(b at (sample / 2)) at sample       //~ E0815
 }

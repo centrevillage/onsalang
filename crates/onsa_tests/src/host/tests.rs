@@ -16,7 +16,7 @@ const HEAD: &str = "// onsa.toml\n// [package]\n// name = \"m\"\n// edition = \"
                     // kind = \"source\"\n// lang = \"c\"\n// platform = \"host\"\n// panic = \"poison\"\n\
                     // provides = []\n//\n// [test]\n";
 
-const SRC: &str = "\n@export\npub flow f(\n  x: F32 at sample,\n  @param(min: 0.0, max: 10.0, default: 1.0)\n  k: F32 at block,\n) -> F32 at sample {\n  x * k\n}\n\n\
+const SRC: &str = "\n@export\npub flow f(\n  x: F32 at sample,\n  @param(min: 0.0, max: 10.0, default: 1.0)\n  k: F32 at param,\n) -> F32 at sample {\n  x * k\n}\n\n\
                    @export\npub fn sub(a: I32, b: I32) -> I32 {\n  a - b\n}\n";
 
 /// A flow sequence and a function sequence that pass.
@@ -652,8 +652,8 @@ const SHAPES_SRC: &str = "\npub struct Stereo {\n  a: F32,\n  b: F32,\n}\n\n\
 @export\npub flow gate(x: I16 at sample, on: Bool at init) -> I16 at sample {\n  if on { x } else { 0 }\n}\n\n\
 @export\npub flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n\n\
 @export\npub flow lin(x: F32 at sample, a: F32 at init, b: F32 at init) -> F32 at sample {\n  (x * a) + b\n}\n\n\
-@export\npub flow gain(\n  x: F32 at sample,\n  @param(min: 0.0, max: 10.0, default: 1.0)\n  g: F32 at block,\n  \
-@param(min: 0.0, max: 10.0, default: 0.0)\n  o: F32 at block,\n) -> F32 at sample {\n  (x * g) + o\n}\n\n\
+@export\npub flow gain(\n  x: F32 at sample,\n  @param(min: 0.0, max: 10.0, default: 1.0)\n  g: F32 at param,\n  \
+@param(min: 0.0, max: 10.0, default: 0.0)\n  o: F32 at param,\n) -> F32 at sample {\n  (x * g) + o\n}\n\n\
 @export\npub flow rate(x: F32 at sample) -> F32 at sample {\n  x * sample_rate()\n}\n\n\
 @export\npub fn first(xs: Span[F32]) -> F32 {\n  xs[0]\n}\n";
 

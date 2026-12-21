@@ -211,7 +211,7 @@ def attributes(spec_text):
 
 
 def clocks(spec_text):
-    """§11.3: the clocks of the table (`init`, `block`, `sample`)."""
+    """§11.3: the clocks of the table (`init`, `param`, `sample`)."""
     names = {c.strip("`") for c in table_column(spec_text, "11.3", 0) if re.fullmatch(r"`\w+`", c)}
     if not names:
         raise CheckError(f"{SPEC} §11.3: no clock found in the table")
@@ -252,7 +252,7 @@ BASELINES = {
         "SIZE", "BULK_SIZE",
     },
     "attributes (§6.5)": {"repr", "fp", "param", "mem"},
-    "clocks (§11.3)": {"init", "block", "sample"},
+    "clocks (§11.3)": {"init", "param", "sample"},
     "old rate types (§11.3)": {"Sig", "Ctl", "Init"},
 }  # fmt: skip
 

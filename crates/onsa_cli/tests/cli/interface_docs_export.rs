@@ -11,12 +11,12 @@ pub struct Meter {\n  /// Peak field doc.\n  priv peak: F32,\n}
 /// Sample alias doc.\npub type Sample = F32\n/// Twice function doc.\npub fn twice(x: F32) -> F32 { x }\npub fn bare_fn(x: F32) -> F32 { x }
 /// Hidden function doc.\npriv fn hidden(x: F32) -> F32 { x }\n/// Hidden struct doc.\npriv struct Secret { a: F32 }
 impl Pair {\n  /// Sum method doc.\n  pub fn sum(self) -> F32 { self.left }\n  /// Hidden method doc.\n  priv fn secret(self) -> F32 { self.left }\n  pub fn bare(self) -> F32 { self.right }\n}
-/// Gate flow doc one.\n/// Gate flow doc two.\npub flow gate(\n  /// Signal input doc.\n  xin: F32 at sample,\n  /// Gain input doc.\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  gainp: F32 at block,\n  tail: F32 at block,\n) -> F32 at sample { xin * gainp + tail }\n";
+/// Gate flow doc one.\n/// Gate flow doc two.\npub flow gate(\n  /// Signal input doc.\n  xin: F32 at sample,\n  /// Gain input doc.\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  gainp: F32 at param,\n  tail: F32 at param,\n) -> F32 at sample { xin * gainp + tail }\n";
 const EXPORTS: &str = "@export\npub fn ex_fn(x: F32) -> F32 { x }\npub fn pl_fn(x: F32) -> F32 { x }\npub fn pl_gn(x: F32) -> F32 { x }
 /// Exported doc one.\n/// Exported doc two.\n@export\npub fn exdoc_fn(x: F32) -> F32 { x }
-@export\npub flow ex_flow(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at block) -> F32 at sample { x * g }
-pub flow pl_flow(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at block) -> F32 at sample { x * g }
-pub flow pl_glow(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at block) -> F32 at sample { x * g }\n";
+@export\npub flow ex_flow(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g }
+pub flow pl_flow(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g }
+pub flow pl_glow(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g }\n";
 const EVENTS: &str = "pub flow multi(x: F32 at sample, zeta: Bool at event, y: F32 at sample, alpha: Bool at event, mid: Bool at event) -> F32 at sample { x + y }
 pub flow pulses(reset: () at event, start: Bool at event) -> F32 at sample { 0.0 }
 pub flow rev(alpha: Bool at event, zeta: Bool at event) -> F32 at sample { 0.0 }
@@ -44,7 +44,7 @@ const ITEMS: &[(&str, &str, &[&str])] = &[
     ("pub fn bare(", "bare", &[]),
     ("pub flow gate(", "gate", &["Gate flow doc one.", "Gate flow doc two."]),
     ("xin: F32", "xin", &["Signal input doc."]),
-    ("gainp: F32 at block", "gainp", &["Gain input doc."]),
+    ("gainp: F32 at param", "gainp", &["Gain input doc."]),
     ("tail: F32", "tail", &[]),
     ("pub fn c_fn(", "c_fn", &["C item doc."]),
 ];

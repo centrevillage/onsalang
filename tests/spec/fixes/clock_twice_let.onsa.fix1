@@ -23,11 +23,11 @@
 // The `let` of a `fn` and of a flow.
 
 pub fn two_clocks_in_a_let(x: F32) -> F32 {
-  let y: F32 at block = x                 //~ E0020
+  let y: F32 at param = x                 //~ E0020
   y
 }
 
-pub flow two_clocks_in_a_flow_let(p: F32 at block) -> F32 at sample {
-  let y: F32 at block = p                 //~ E0020
+pub flow two_clocks_in_a_flow_let(p: F32 at param) -> F32 at sample {
+  let y: F32 at param = p                 //~ E0020
   y
 }

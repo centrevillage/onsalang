@@ -3,7 +3,7 @@
 init 0 reset_if_rise_example.rise sr=0x41000000
 process 0 frames=6 in x=[0x3f800000 0x40000000 0x40400000 0x40800000 0x40a00000 0x40c00000] start=[false true true false true false]
 out=[0x00000000 0x00000000 0x40000000 0x40400000 0x00000000 0x40a00000]
-@ rise with start at block: the edge is found over the calls (pb is the start at sample of the frame before), not at each call
+@ rise with start at param: the edge is found over the calls (pb is the start at sample of the frame before), not at each call
 init 0 reset_if_rise_example.rise_block sr=0x41000000
 process 0 params start=false frames=2 in x=[0x3f800000 0x40000000]
 out=[0x00000000 0x3f800000]

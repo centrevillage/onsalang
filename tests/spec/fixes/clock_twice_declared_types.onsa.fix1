@@ -30,9 +30,9 @@
 // rule is kept for them).
 
 pub struct TwoClocksInAField {
-  a: F32 at block,                        //~ E0020
+  a: F32 at param,                        //~ E0020
 }
 
-const TWO_CLOCKS_IN_A_CONST: F32 at block = 1.0  //~ E0020
+const TWO_CLOCKS_IN_A_CONST: F32 at param = 1.0  //~ E0020
 
-type TwoClocksInAnAlias = F32 at block    //~ E0020
+type TwoClocksInAnAlias = F32 at param    //~ E0020

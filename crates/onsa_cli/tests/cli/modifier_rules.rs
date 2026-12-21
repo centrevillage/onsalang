@@ -20,7 +20,7 @@ const PRELUDE: &str = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  x * 0
 
 fn flow(body: &str) -> String {
     format!(
-        "{PRELUDE}pub flow f(x: F32 at sample, c: Bool at sample, p: F32 at block) -> F32 at sample {{\n  {body}\n}}\n"
+        "{PRELUDE}pub flow f(x: F32 at sample, c: Bool at sample, p: F32 at param) -> F32 at sample {{\n  {body}\n}}\n"
     )
 }
 
@@ -169,7 +169,7 @@ fn a_down_or_up_on_a_builtin_delay_is_the_e0812_with_the_note_of_the_delays() {
 }
 
 /// W7-09 U3b (S-566, §11.9): the modifiers `.down~` and `.up~` pass the names stage, the type stage and the flow stage with no diagnostic (the
-/// gate of the flow stage that U3a put at them is gone): a head of the parameter kinds, the value read at `sample` by `at`, a chain of two
+/// gate of the flow stage that U3a put at them is gone): a head of the tickless clocks, the value read at `sample` by `at`, a chain of two
 /// modifiers whose ratio is `sample / 4` and `sample`, and a value held by a `let`. The forms that the clocks make an error are in the cases.
 #[test]
 fn a_down_or_up_modifier_passes_the_flow_stage_with_no_diagnostic() {

@@ -52,7 +52,7 @@ priv fn first_of[T: Copy](a: T, b: T) -> T {
 pub flow named_consts(
   x: F32 at sample,
   @param(unit: "dB", step: STEP, default: MID, max: HIGH, min: LOW)
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   x * gain
 }
@@ -62,9 +62,9 @@ priv const HIGH: F32 = 12.0
 pub flow two_inputs(
   x: F32 at sample,
   @param(min: LOW, max: (HIGH), default: LOW + 7.0)
-  a: F32 at block,
+  a: F32 at param,
   @param(min: 0.0, max: STEP, default: STEP / 2.0)
-  b: F32 at block,
+  b: F32 at param,
 ) -> F32 at sample {
   x * a * b
 }
@@ -72,9 +72,9 @@ pub flow two_inputs(
 pub flow plain_names(
   x: F32 at sample,
   @param(min: 0, max: 100, default: FOUR, step: FOUR)
-  n: U8 at block,
+  n: U8 at param,
   @param(default: ON)
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on && n > 0 { x } else { 0.0 }
 }
@@ -82,7 +82,7 @@ pub flow plain_names(
 pub flow operators_and_calls(
   x: F32 at sample,
   @param(min: -LOW, max: doubled(HIGH) + 1.0, default: doubled(HIGH - 6.0))
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   x * gain
 }
@@ -90,7 +90,7 @@ pub flow operators_and_calls(
 pub flow float_associated(
   x: F32 at sample,
   @param(min: 0.0, max: F32.PI, default: F32.PI / 2.0, unit: "rad")
-  angle: F32 at block,
+  angle: F32 at param,
 ) -> F32 at sample {
   x * angle
 }
@@ -98,7 +98,7 @@ pub flow float_associated(
 pub flow double_epsilon(
   x: F64 at sample,
   @param(min: F64.EPSILON * 2251799813685248.0, max: F64.EPSILON * 4503599627370496.0, default: 0.5 + 0.25)
-  level: F64 at block,
+  level: F64 at param,
 ) -> F64 at sample {
   x * level
 }
@@ -106,7 +106,7 @@ pub flow double_epsilon(
 pub flow unsigned_range(
   x: F32 at sample,
   @param(min: U8.MIN, max: U8.MAX, default: U8.MAX / 2, step: U8.MAX / 51)
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x * (n as F32)
 }
@@ -114,7 +114,7 @@ pub flow unsigned_range(
 pub flow signed_range(
   x: F32 at sample,
   @param(min: I8.MIN, max: I8.MAX, default: -(I8.MAX - 100))
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x * (n as F32)
 }
@@ -122,7 +122,7 @@ pub flow signed_range(
 pub flow wide_unsigned(
   x: F32 at sample,
   @param(min: 0, max: U32.MAX, default: U32.MAX / 2)
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   if n > 0 { x } else { 0.0 }
 }
@@ -130,9 +130,9 @@ pub flow wide_unsigned(
 pub flow negations(
   x: F32 at sample,
   @param(min: -COUNT, max: -(-COUNT), default: 0)
-  n: I32 at block,
+  n: I32 at param,
   @param(min: -0.0, max: -(LOW) / 6.0, default: -(-0.0))
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   if n > 0 { x * level } else { 0.0 }
 }
@@ -140,9 +140,9 @@ pub flow negations(
 pub flow untaken_branches(
   x: F32 at sample,
   @param(min: 0, max: 10, default: if FAST { 4 } else { 5 / ZERO })
-  n: U8 at block,
+  n: U8 at param,
   @param(min: 0, max: 100, default: match MODE { 1 => 10, 2 => 20, _ => panic("mode") })
-  m: U8 at block,
+  m: U8 at param,
 ) -> F32 at sample {
   x * (n as F32) * (m as F32)
 }
@@ -157,7 +157,7 @@ pub flow block_values(
     let b = a * 2.0
     b + 0.5
   })
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -165,11 +165,11 @@ pub flow block_values(
 pub flow bool_values(
   x: F32 at sample,
   @param(default: !false)
-  on: Bool at block,
+  on: Bool at param,
   @param(default: !OFF, label: "Pass")
-  pass: Bool at block,
+  pass: Bool at param,
   @param(default: !true || OFF, unit: "flag")
-  mute: Bool at block,
+  mute: Bool at param,
 ) -> F32 at sample {
   if on && pass && !mute { x } else { 0.0 }
 }
@@ -177,7 +177,7 @@ pub flow bool_values(
 pub flow all_text_keys(
   x: F32 at sample,
   @param(id: "tone", label: "Tone", scale: "log", unit: "Hz", step: STEP, default: 440.0, max: 2000.0, min: 20.0)
-  freq: F32 at block,
+  freq: F32 at param,
 ) -> F32 at sample {
   x * freq
 }
@@ -185,7 +185,7 @@ pub flow all_text_keys(
 pub flow depth_128(
   x: F32 at sample,
   @param(min: 0.0, max: 200.0, default: F32.from(dive(127)))
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -193,7 +193,7 @@ pub flow depth_128(
 pub flow closure_and_generic(
   x: F32 at sample,
   @param(min: 0.0, max: first_of(9.0, 1.0), default: (fn(v: F32) -> F32 { v + 1.0 }).(0.5))
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }

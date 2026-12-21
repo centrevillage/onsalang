@@ -5,7 +5,7 @@
 
 // Flow instances (spec §11.5): every call site `f~(...)` is its own instance with its own state.
 // A name that refers to an instance's result does not make a new instance, and an instance's
-// `init` and `block` arguments are wired from the caller's clocks (§11.3).
+// `init` and `param` arguments are wired from the caller's clocks (§11.3).
 //
 // avg(x)[n] = 0.5 * (x[n] + x[n-1]).
 
@@ -40,16 +40,16 @@ pub flow use_twice(x: F32 at sample) -> F32 at sample {
   a + a
 }
 
-// The init and block inputs of the caller reach the instance.
+// The init and param inputs of the caller reach the instance.
 pub flow held(x: F32 at sample, s: F32 at init) -> F32 at sample {
   prev~(x, s)
 }
 
-pub flow scaled(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow scaled(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
-pub flow wired(x: F32 at sample, start: F32 at init, g: F32 at block) -> F32 at sample {
+pub flow wired(x: F32 at sample, start: F32 at init, g: F32 at param) -> F32 at sample {
   scaled~(held~(x, start), g * 2.0)
 }
 
@@ -94,7 +94,7 @@ test "using the name of an instance twice advances it once" {
   assert o.out[3] == 0.0
 }
 
-test "init and block inputs reach an instance" {
+test "init and param inputs reach an instance" {
   // held: 5, 1, 2.   scaled by g * 2.0 = 3.0: 15, 3, 6.
   let xs: [F32; 3] = [1.0, 2.0, 3.0]
   let o = wired.render(wired.Config { start: 5.0 }, wired.Params { g: 1.5 }, xs, 8.0)

@@ -7,7 +7,7 @@
 // of the number of type arguments is "関数の引数の数と同じコード"), at the call. The extra argument is written after the
 // arguments of the signature (a plain number), so that every argument that the signature has is in its place and the number is
 // the only difference: the call of `init` for a flow with no input of `init`, of `process`, `process_inplace` and `render` for a
-// flow with no input of `block`, of `render` for a flow with no input of `sample` (`render(frames, sample_rate)`) and for one
+// flow with no input of `param`, of `render` for a flow with no input of `sample` (`render(frames, sample_rate)`) and for one
 // that has one (`frames` is not an argument). The call that has the extra argument in the place of `cfg` or `params` (the old
 // form) has also a type that is not the one of the place, and which of the two the call reports is not in the spec (the
 // report of the work). One error in each unit (§18.1). The calls that have the arguments of the
@@ -21,7 +21,7 @@ pub flow with_cfg(x: F32 at sample, c: F32 at init) -> F32 at sample {
   x + c
 }
 
-pub flow with_par(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow with_par(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
 

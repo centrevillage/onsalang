@@ -25,8 +25,8 @@ const DELAY: Family = ("delay_twins", make_delay);
 /// not `when~(true)` and the generator no longer puts one in a block; the twin `atid` was added). None has the twin `atid` at a place
 /// inside a block (`AT_BLOCK`).
 const GATE: [u64; 7] = [1215, 461, 98, 18, 239, 10, 25];
-/// The seeds of the twin `atid` whose `at` is at a place inside a block (`at_blk`): a value of a parameter kind with `at sample` is
-/// the value (§11.3), not a signal gathered with the inputs. They hold since U3a, which keeps an `at` on a parameter kind from making a ring.
+/// The seeds of the twin `atid` whose `at` is at a place inside a block (`at_blk`): a tickless value with `at sample` is
+/// the value (§11.3), not a signal gathered with the inputs. They hold since U3a, which keeps an `at` on a tickless clock from making a ring.
 const AT_BLOCK: [u64; 2] = [7, 210];
 /// The forms the seeds of the gate hold: every head, every twin, every modifier, the places a `when~` that always holds is put
 /// in, the clocks W the conditions are read at and the kinds of condition, a burst and a slow output, a `when~` between an
@@ -156,7 +156,7 @@ fn the_gate_seeds_hold_every_form_of_the_table_of_what_is_covered() {
 }
 
 #[test]
-fn a_value_of_a_parameter_kind_with_an_at_inside_a_block_is_the_value_in_the_interpreter() {
+fn a_value_of_a_tickless_clock_with_an_at_inside_a_block_is_the_value_in_the_interpreter() {
     assert_held(make, &AT_BLOCK, false);
     assert_held(make, &AT_BLOCK, true);
 }

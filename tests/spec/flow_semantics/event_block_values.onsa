@@ -4,7 +4,7 @@
 // spec = ["§11.11", "§11.10", "§11.9", "§11.4", "§11.3"]
 
 // Events in a block (`x.up~(M).down~(N)`; W7-17 U4/t2 R2; S-1207, S-1229, S-1209, S-1217, S-1228; spec §11.11: "上りを下りが包む連鎖の中でも同じで、境界の刻みの走りは、その刻みより前に並ぶイベントを全て処理した後の状態を見る
-// （境界より後の位置のイベントは、次の境界の走りから見える。同じ位置で速い段が出したイベントも次の境界から）"; "どの走りが出しても境界の刻みの位置で、同じ位置には内側の刻みの順に並ぶ"; §11.10: "境界の内に書いた修飾子の条件は…パラメータの種類と
+// （境界より後の位置のイベントは、次の境界の走りから見える。同じ位置で速い段が出したイベントも次の境界から）"; "どの走りが出しても境界の刻みの位置で、同じ位置には内側の刻みの順に並ぶ"; §11.10: "境界の内に書いた修飾子の条件は…刻まない値と
 // イベントの値は走りの時点で読む"; "塊の外の `when~` は、W の刻みで塊を一つの部品として止め、止まっている間は境界も集めない"; "左にある `.down~` の境界の集める輪と配る配列" are put back by a `reset_if~` outside the boundary and not by one inside (§11.9: "変換の flow に
 // （境界の内で）付けた `reset_if~` は触れない"); §11.4: `sample_tick()` of a body is, from the outermost modifier in, divided by N under `.down~(N)` and N times it plus the run j under `.up~(N)`).
 // A block `x.up~(M).down~(N)` runs x M times at each tick of the boundary, that is at the frames c that are multiples of N, and deals the outputs to the frames c .. c + N - 1. The run j at the tick c has `sample_tick()` M floor(c / N) + j.

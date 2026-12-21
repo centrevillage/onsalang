@@ -123,14 +123,14 @@ fn enabled() -> Specialization {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum ParamStage {
     Init,
-    Block,
+    Param,
 }
 
 impl ParamStage {
     fn clock(self) -> Clock {
         match self {
             Self::Init => Clock::Init,
-            Self::Block => Clock::Block,
+            Self::Param => Clock::Param,
         }
     }
 }
@@ -180,7 +180,7 @@ impl Analysis {
             .map(|p| match p {
                 None => 'x',
                 Some(ParamStage::Init) => 'i',
-                Some(ParamStage::Block) => 'b',
+                Some(ParamStage::Param) => 'b',
             })
             .collect();
         format!("{base}.__at_{code}")
@@ -219,11 +219,11 @@ impl PlanNode {
 fn stage(arg: Option<Clock>, port: Clock) -> Option<ParamStage> {
     let s = match arg? {
         Clock::Const | Clock::Init => ParamStage::Init,
-        Clock::Block => ParamStage::Block,
+        Clock::Param => ParamStage::Param,
         _ => return None,
     };
     match port {
-        Clock::Block if s == ParamStage::Init => Some(s),
+        Clock::Param if s == ParamStage::Init => Some(s),
         Clock::Tick(k) if k == Ratio(0) || k.slower_than_body() => Some(s),
         _ => None,
     }
@@ -448,12 +448,12 @@ pub(super) fn build(
     // Only now are the stages through lets known (§11.3).
     for node in &mut info.nodes {
         // Split d at its value stage, also in a specialized body.
-        // Keep k and f at init or block as parameter values across resets (§11.4, §11.10).
+        // Keep k and f at init or param as tickless values across resets (§11.4, §11.10).
         if let PlanKind::Vdelay { d, split, .. } = &mut node.kind {
             *split = match info.clocks.stage(*d) {
                 Some(Clock::Const) => VdelaySplit::Const,
                 Some(Clock::Init) => VdelaySplit::Keep(ClockStage::Init),
-                Some(Clock::Block) => VdelaySplit::Keep(ClockStage::Block),
+                Some(Clock::Param) => VdelaySplit::Keep(ClockStage::Param),
                 _ => VdelaySplit::Read,
             };
             if let VdelaySplit::Keep(s) = *split

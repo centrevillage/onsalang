@@ -4,19 +4,19 @@
 use consts
 use consts.{K, TBL}
 
-pub flow by_use(p: I32 at block) -> I32 at sample {
+pub flow by_use(p: I32 at param) -> I32 at sample {
   let l0 = K
   let b = l0 * l0
   p + b
 }
 
-pub flow by_path(p: I32 at block) -> I32 at sample {
+pub flow by_path(p: I32 at param) -> I32 at sample {
   let l0 = consts.K
   let b = l0 + consts.K
   p + b
 }
 
-pub flow by_table(p: I32 at block) -> I32 at sample {
+pub flow by_table(p: I32 at param) -> I32 at sample {
   let l0 = TBL[2]
   let b = l0 + 1
   p + b

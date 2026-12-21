@@ -98,7 +98,7 @@ pub flow reset_cond_nested_part(x: F32 at sample, g: Bool at sample, r: Bool at 
   cond_nested_part~(x, g).reset_if~(r)
 }
 
-pub flow field_in_a_copy(x: F32 at sample, g: Bool at sample, off: F32 at block) -> F32 at sample {
+pub flow field_in_a_copy(x: F32 at sample, g: Bool at sample, off: F32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = M { vel: k + 10.0 + off, q: 2.0 }
   if g { s.vel at sample } else { x }

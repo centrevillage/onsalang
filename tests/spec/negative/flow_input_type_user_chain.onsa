@@ -15,11 +15,11 @@ rt fn dbl(x: F32) -> F32 {
 
 // ---- an input that is not Copy
 
-pub flow text_child(s: Str at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow text_child(s: Str at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
-pub flow params_as_an_input(p: text_child.Params at block, x: F32 at sample) -> F32 at sample {
+pub flow params_as_an_input(p: text_child.Params at param, x: F32 at sample) -> F32 at sample {
   x
 }
 
@@ -43,13 +43,13 @@ pub flow text_caller_with_another_type(x: F32 at sample) -> F32 at sample {
   text_child~(1.0, x)
 }
 
-// ---- an input that holds a function type, at block
+// ---- an input that holds a function type, at param
 
-pub flow function_child(f: (rt fn(F32) -> F32) at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow function_child(f: (rt fn(F32) -> F32) at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
-pub flow function_params_as_an_input(p: function_child.Params at block, x: F32 at sample) -> F32 at sample {
+pub flow function_params_as_an_input(p: function_child.Params at param, x: F32 at sample) -> F32 at sample {
   x
 }
 
@@ -82,7 +82,7 @@ pub struct Pt {
   k: F32,
 }
 
-pub flow struct_child(p: Pt at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow struct_child(p: Pt at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
@@ -92,11 +92,11 @@ pub fn make_struct_params() -> struct_child.Params {
 
 // ---- the flow that has the input of the type itself, and calls the one that has it: the error is its heading's
 
-pub flow function_parent(f: (rt fn(F32) -> F32) at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow function_parent(f: (rt fn(F32) -> F32) at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   function_child~(f, x)
 }
 
-pub flow text_parent(s: Str at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow text_parent(s: Str at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   text_child~(s, x)
 }
 
@@ -117,11 +117,11 @@ pub flow right_params_at_sample(p: right_child.Params at sample) -> F32 at sampl
 
 // ---- not errors: the same uses of a flow whose inputs are right
 
-pub flow right_child(k: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow right_child(k: F32 at param, x: F32 at sample) -> F32 at sample {
   x * k
 }
 
-pub flow right_params_as_an_input(p: right_child.Params at block, x: F32 at sample) -> F32 at sample {
+pub flow right_params_as_an_input(p: right_child.Params at param, x: F32 at sample) -> F32 at sample {
   x * p.k
 }
 

@@ -258,7 +258,7 @@ fn span(xs: Vec<Value>) -> Value {
     Value::Span(SpanRef { root: new_slot(Value::Array(ArrayData::Any(xs))), projs: vec![], start: 0, len })
 }
 
-// These host inputs use U32 channels, a single block parameter
+// These host inputs use U32 channels, a single param parameter
 // or a sample input, and scalar arguments. Preserve state across blocks.
 fn records(it: &Interp, seq: &host::Seq) -> Vec<String> {
     let mut state = new_slot(Value::Unit);

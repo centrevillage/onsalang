@@ -6,7 +6,7 @@
 // A `let` of the constant clock built from another `let` of the constant clock (`let l0 = K;
 // let c = l0 + l0`) in the forms that run now: the call of a function on the alias (`twice(l0)`),
 // and a derived `let` that only an `init` stage reads (a `let` of the `init` clock, the init of a
-// delay), which are evaluated at `init`. The forms that a `sample` or `block` stage reads (the tick
+// delay), which are evaluated at `init`. The forms that a `sample` or `param` stage reads (the tick
 // and the control step of the lowered flow) are in flow_const_alias_derived_kinds.onsa and
 // flow_const_alias_derived_stages.onsa (R-488). The values are the same as there; worked out by hand
 // from §11.3 ("let に分けても分けなくても、評価の段と結果は同じ").
@@ -54,13 +54,13 @@ pub flow vdelay_init(x: F32 at sample) -> F32 at sample {
   vdelay~(x, 1.0, 4, c)
 }
 
-pub flow call_rt(p: I32 at block) -> I32 at sample {
+pub flow call_rt(p: I32 at param) -> I32 at sample {
   let l0 = twice(K)
   let b = twice(l0)
   p + b
 }
 
-pub flow call_init_fn(p: I32 at block) -> I32 at sample {
+pub flow call_init_fn(p: I32 at param) -> I32 at sample {
   let l0 = twice_init(K)
   let b = twice_init(l0)
   p + b

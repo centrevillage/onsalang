@@ -266,13 +266,13 @@ fn typed(ty: &str, r: Clock, at: Span) -> String {
     }
 }
 
-/// The colour of a clock at `at` (§1.1): the stages before `block` gray,
-/// `block` blue, `sample` black.
+/// The colour of a clock at `at` (§1.1): the stages before `param` gray,
+/// `param` blue, `sample` black.
 // S-1084: the other ticks, an event and the ambient clock are black too.
 fn rate_color(r: Clock, at: Span) -> &'static str {
     match r {
         Clock::Const | Clock::Init => "gray40",
-        Clock::Block => "blue",
+        Clock::Param => "blue",
         Clock::Tick(_) | Clock::Event(_) | Clock::Ambient => "black",
         Clock::Error => bug(Some(at), "a vertex of a clock in error"),
     }

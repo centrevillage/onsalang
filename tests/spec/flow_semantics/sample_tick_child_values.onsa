@@ -64,7 +64,7 @@ pub flow gain_by_time(x: F32 at sample) -> F32 at sample {
   stamped~(x)
 }
 
-pub flow in_arms(c: Bool at block) -> U32 at sample {
+pub flow in_arms(c: Bool at param) -> U32 at sample {
   if~ c { tk~() } else { 0 }
 }
 

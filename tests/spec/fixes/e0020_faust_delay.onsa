@@ -21,7 +21,7 @@ pub flow twice(a: F32 at sample) -> F32 at sample {
   a * 2.0
 }
 
-pub flow in_a_sum_and_a_product(x: F32 at sample, a: F32 at block, b: F32 at block) -> F32 at sample {
+pub flow in_a_sum_and_a_product(x: F32 at sample, a: F32 at param, b: F32 at param) -> F32 at sample {
   let y = a * x@2 + b                               //~ E0020 @16
   y
 }
@@ -31,7 +31,7 @@ pub flow one_in_a_sum(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow one_in_a_product(x: F32 at sample, a: F32 at block) -> F32 at sample {
+pub flow one_in_a_product(x: F32 at sample, a: F32 at param) -> F32 at sample {
   let y = a * x@1                                   //~ E0020 @16
   y
 }
@@ -102,7 +102,7 @@ pub flow a_constant_with_the_value_1(x: F32 at sample) -> F32 at sample {
   y
 }
 
-pub flow a_variable_in_a_product(x: F32 at sample, a: F32 at block, k: U32 at init) -> F32 at sample {
+pub flow a_variable_in_a_product(x: F32 at sample, a: F32 at param, k: U32 at init) -> F32 at sample {
   let y = a * x@k + a                               //~ E0002 @16
   y
 }

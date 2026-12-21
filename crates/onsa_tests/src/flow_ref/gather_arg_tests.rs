@@ -9,28 +9,28 @@ use super::state_tests::{f32s, same};
 use super::value::Value;
 
 const SRC: &str = "
-flow cnt(i0: F32 at block) -> F32 at sample {
+flow cnt(i0: F32 at param) -> F32 at sample {
   let n = i0 + prev~(^n)
   n
 }
 flow g2(a: F32 at (sample * 2)) -> F32 at sample { a[0] * 10.0 + a[1] }
 
 // A delay lifted to `sample` by `at` in the call, and the same bound by a `let` (and not, at the stage of the chain, in a `let` at `sample`).
-pub flow lifted(p: F32 at block) -> F32 at sample {
+pub flow lifted(p: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(2)
   g2~(prev~(h) at sample).down~(2) at sample
 }
-pub flow lifted_let(p: F32 at block) -> F32 at sample {
+pub flow lifted_let(p: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(2)
   let a = prev~(h) at sample
   g2~(a).down~(2) at sample
 }
-pub flow lifted_bound(p: F32 at block) -> F32 at sample {
+pub flow lifted_bound(p: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(2)
   let r = g2~(prev~(h) at sample).down~(2)
   r at sample
 }
-pub flow lifted_in_a_let(p: F32 at block) -> F32 at sample {
+pub flow lifted_in_a_let(p: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(2)
   let r = g2~(prev~(h) at sample).down~(2) at sample
   r + 1.0
@@ -39,28 +39,28 @@ pub flow lifted_in_a_let(p: F32 at block) -> F32 at sample {
 pub flow plain(x: F32 at sample) -> F32 at sample { g2~(prev~(x)).down~(2) at sample }
 
 // The argument is at `sample / 2` under a `.down~(4)` (q = 1 - 2 = -1): the delay of `sample / 4` lifted by `at`, the same in a `let`, and a delay of `sample / 2`.
-pub flow half(p: F32 at block) -> F32 at sample {
+pub flow half(p: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(4)
   g2~(prev~(h) at (sample / 2)).down~(4) at sample
 }
-pub flow half_let(p: F32 at block) -> F32 at sample {
+pub flow half_let(p: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(4)
   let a = prev~(h) at (sample / 2)
   g2~(a).down~(4) at sample
 }
-pub flow half_plain(p: F32 at block) -> F32 at sample {
+pub flow half_plain(p: F32 at param) -> F32 at sample {
   let y = cnt~(p).down~(2)
   g2~(prev~(y)).down~(4) at sample
 }
 
 // The chain is in a `par~`: each replica has its own ring and its own delay.
-pub flow in_par(p: F32 at block) -> [F32; 2] at sample {
+pub flow in_par(p: F32 at param) -> [F32; 2] at sample {
   let h = cnt~(p).down~(2)
   par~ i in 0 ..< 2 { g2~((prev~(h) at sample) + [0.0, 1.0][i]).down~(2) at sample }
 }
 
-// The delay is in a branch of an `if~` (a delay is not in an `if`, E0811) that the `block` input decides.
-pub flow chosen(p: F32 at block, s: F32 at block) -> F32 at sample {
+// The delay is in a branch of an `if~` (a delay is not in an `if`, E0811) that the `param` input decides.
+pub flow chosen(p: F32 at param, s: F32 at param) -> F32 at sample {
   let h = cnt~(p).down~(2)
   g2~(if~ s > 0.5 { prev~(h) at sample } else { 7.0 }).down~(2) at sample
 }
@@ -117,7 +117,7 @@ fn a_delay_in_an_argument_slower_than_sample_is_made_at_the_tick_of_the_argument
 
 #[test]
 fn a_delay_in_a_branch_of_an_if_tilde_in_the_argument_is_the_delay_of_its_clock() {
-    // §11.3, §11.5: an `if~` evaluates every branch, so the delay is made at its own stage whichever branch is taken, and the choice is of `block`. s = 1: the branch with the delay, 0 0 0 0 33 33 66 66 as without the `if~`.
+    // §11.3, §11.5: an `if~` evaluates every branch, so the delay is made at its own stage whichever branch is taken, and the choice is of `param`. s = 1: the branch with the delay, 0 0 0 0 33 33 66 66 as without the `if~`.
     // s = 0: the other one, 7 at each frame, so each tick gathers [7, 7] (position 0 the defaults): tick 0 gives 0, then 77 at the ticks 2, 4, 6: 0 0 77 77 77 77 77 77.
     let at = |s: f32| {
         let params: Vec<(&'static str, Value)> = vec![("p", Value::F32(3.0)), ("s", Value::F32(s))];

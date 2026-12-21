@@ -2,18 +2,18 @@
 // [test]
 // spec = ["§11.3", "§11.9", "§11.10", "§18.1"]
 
-// Chains that neither gather nor deal a type without `Default`: inputs at `block` (§11.3), an
+// Chains that neither gather nor deal a type without `Default`: inputs at `param` (§11.3), an
 // input and an output as fast as the boundary and not faster, and a chain without `.down~`.
 
 pub struct N {
   f: F32,
 }
 
-flow b(x: Char at block) -> F32 at sample {
+flow b(x: Char at param) -> F32 at sample {
   if x == 'a' { 1.0 } else { 0.0 }
 }
 
-flow n(x: N at block) -> F32 at sample {
+flow n(x: N at param) -> F32 at sample {
   x.f
 }
 

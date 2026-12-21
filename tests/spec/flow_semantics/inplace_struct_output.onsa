@@ -42,8 +42,8 @@ pub flow gain_one(x: F32 at sample) -> Mono at sample {
   Mono { v: x * 2.0 }
 }
 
-// A block input beside the sample inputs does not change the pairing.
-pub flow scaled(l: F32 at sample, r: F32 at sample, k: F32 at block) -> Stereo at sample {
+// A param input beside the sample inputs does not change the pairing.
+pub flow scaled(l: F32 at sample, r: F32 at sample, k: F32 at param) -> Stereo at sample {
   Stereo { l: l * k, r: r * k }
 }
 
@@ -126,7 +126,7 @@ test "a struct with one field is paired with the one input" {
   assert buf[2] == 6.0
 }
 
-test "a block input does not take part in the pairing" {
+test "a param input does not take part in the pairing" {
   var a: [F32; 2] = [1.0, 2.0]
   var b: [F32; 2] = [3.0, 4.0]
   var st = scaled.init(8.0)

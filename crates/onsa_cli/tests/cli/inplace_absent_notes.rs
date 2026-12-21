@@ -64,7 +64,7 @@ struct Shape {
     flow: &'static str,
     /// The spellings of the types that the note shows (inputs and outputs, the fields of a struct), each a word of the note.
     spellings: &'static [&'static str],
-    /// The spellings of types of the flow that the note does not show (a `block` and an `init` input are not counted).
+    /// The spellings of types of the flow that the note does not show (a `param` and an `init` input are not counted).
     absent: &'static [&'static str],
     /// The spellings that stand in this order in the note (the order they are written in).
     order: &'static [&'static str],
@@ -203,22 +203,22 @@ const ABSENT: &[Shape] = &[
         absent: &[],
         order: &["F64", "U32"],
     },
-    // A `block` and an `init` input between the `sample` inputs are not counted: the `sample` inputs are `F32, F64`, and the
-    // note shows them, not the types of the `block` input (`U16`) and of the `init` input (`I8`).
+    // A `param` and an `init` input between the `sample` inputs are not counted: the `sample` inputs are `F32, F64`, and the
+    // note shows them, not the types of the `param` input (`U16`) and of the `init` input (`I8`).
     Shape {
-        name: "block and init inputs between: F32, [U16 block], F64, [I8 init] -> P { l: F32, r: U32 }",
+        name: "param and init inputs between: F32, [U16 param], F64, [I8 init] -> P { l: F32, r: U32 }",
         decls: "pub struct P { l: F32, r: U32 }",
-        flow: "pub flow k(a: F32 at sample, g: U16 at block, b: F64 at sample, t: I8 at init) -> P at sample { P { l: a, r: 0 } }",
+        flow: "pub flow k(a: F32 at sample, g: U16 at param, b: F64 at sample, t: I8 at init) -> P at sample { P { l: a, r: 0 } }",
         spellings: &["F32", "F64", "U32"],
         absent: &["U16", "I8"],
         order: &["F32", "F64"],
     },
-    // The same where the `sample` inputs agree with the fields only when the other inputs are counted (a `block` input of
-    // the type of the second field): the pair does not exist, because the `block` input is not an input of the pair.
+    // The same where the `sample` inputs agree with the fields only when the other inputs are counted (a `param` input of
+    // the type of the second field): the pair does not exist, because the `param` input is not an input of the pair.
     Shape {
-        name: "block input of the type of the field: F32 + [F64 block] -> P { l: F32, r: F64 }",
+        name: "param input of the type of the field: F32 + [F64 param] -> P { l: F32, r: F64 }",
         decls: "pub struct P { l: F32, r: F64 }",
-        flow: "pub flow k(a: F32 at sample, g: F64 at block) -> P at sample { P { l: a, r: g } }",
+        flow: "pub flow k(a: F32 at sample, g: F64 at param) -> P at sample { P { l: a, r: g } }",
         spellings: &["F32", "F64"],
         absent: &[],
         order: &[],
@@ -355,7 +355,7 @@ pub flow same(l: F32 at sample, r: F32 at sample) -> Stereo at sample { Stereo {
 pub flow planar(x: [F32; 2] at sample) -> Q at sample { Q { v: [x[1], x[0]] } }
 pub flow planar_array(x: [F32; 2] at sample) -> [F32; 2] at sample { [x[1], x[0]] }
 pub flow one(x: F32 at sample) -> F32 at sample { x }
-pub flow with_block(a: F32 at sample, g: U16 at block, b: F32 at sample) -> Stereo at sample { Stereo { l: a, r: b } }
+pub flow with_block(a: F32 at sample, g: U16 at param, b: F32 at sample) -> Stereo at sample { Stereo { l: a, r: b } }
 pub fn f_same(inout st: same.State, inout a: Span[F32], inout b: Span[F32]) {
   same.process_inplace(inout st, inout same.Out { l: a, r: b })
 }

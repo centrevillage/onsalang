@@ -7,7 +7,7 @@ flow interp(x: F32 at sample) -> F32 at (sample * 4) {
   [p + (0.25 * (x - p)), p + (0.5 * (x - p)), p + (0.75 * (x - p)), x]
 }
 
-flow shape(x: F32 at sample, drive: F32 at block) -> F32 at sample {
+flow shape(x: F32 at sample, drive: F32 at param) -> F32 at sample {
   let y = tanh(drive * x)
   y + (0.5 * (prev~(y) - y))
 }
@@ -26,7 +26,7 @@ flow down4(x: F32 at (sample * 4)) -> F32 at sample { fold(x) }
 pub flow upchain(
   x: F32 at sample,
   @param(min: 1.0, max: 20.0, default: 6.0)
-  drive: F32 at block,
+  drive: F32 at param,
 ) -> F32 at sample {
   down4~(shape~(interp~(x), drive).up~(4))
 }

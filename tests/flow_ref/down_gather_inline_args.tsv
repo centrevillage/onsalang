@@ -31,7 +31,7 @@ process 6 params p=1 frames=12
 out=[0 0 11 11 66 66 11 11 66 66 11 11]
 process 7 params p=1 frames=12
 out=[0 0 11 11 66 66 11 11 66 66 11 11]
-@ a value of block and an if in the call: as with a let
+@ a value of param and an if in the call: as with a let
 init 0 down_gather_inline_args.of_block sr=0x41000000
 init 1 down_gather_inline_args.of_block_let sr=0x41000000
 process 0 params p=2 frames=6

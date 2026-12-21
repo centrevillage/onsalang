@@ -3,7 +3,7 @@
 # in the order the model gives from §11.3, §11.4 and §11.10: the slower stage (`sample / 4`) of a frame before the `sample` stage, the writes of delays after
 # the reads, the later stage reads of a `^name` after the first. The test runs `render` on the 8 frames; `x - 4` is 0 at the frame 4, where `d4` becomes 0 too.
 ## pan_293 103
-pub flow f(x: I32 at sample, p: I32 at block) -> I32 at sample {
+pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let d4 = prev~(p at (sample / 4), 1)
   let a0 = 
 (101 / (x - 4))
@@ -20,7 +20,7 @@ test "stops" {
   assert o.out[0] == 0
 }
 ## pan_290 102
-pub flow f(x: I32 at sample, p: I32 at block) -> I32 at sample {
+pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let d4 = prev~(p at (sample / 4), 1)
   let a0 = (par~ i in 0 ..< 3 { prev~((x + 
 (101 / (x - 4)))) })[0]
@@ -38,7 +38,7 @@ test "stops" {
   assert o.out[0] == 0
 }
 ## pan2_292 103
-pub flow f(x: I32 at sample, p: I32 at block) -> I32 at sample {
+pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let d4 = prev~(p at (sample / 4), 1)
   let a0 = 
 (101 / (x - 4))
@@ -54,7 +54,7 @@ test "stops" {
   assert o.out[0] == 0
 }
 ## pan2_late_180 102
-pub flow f(x: I32 at sample, p: I32 at block) -> I32 at sample {
+pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let d4 = prev~(p at (sample / 4), 1)
   let a0 = prev~((x + ((((^q9 + 
 (102 / d4)) % 101) at sample) + 
@@ -71,7 +71,7 @@ test "stops" {
   assert o.out[0] == 0
 }
 ## pan2_late_159 102
-pub flow f(x: I32 at sample, p: I32 at block) -> I32 at sample {
+pub flow f(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let d4 = prev~(p at (sample / 4), 1)
   let a0 = prev~((x + 
 (101 / (x - 4))))

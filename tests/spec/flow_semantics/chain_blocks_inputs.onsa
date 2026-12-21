@@ -3,14 +3,14 @@
 // mode = "test"
 // spec = ["§11.9", "§11.10", "§11.4"]
 
-// What a chain of modifiers gathers and what it does not (§11.9, S-1207, S-1214): a part with no input at `sample` (the counter of its time, a value of `block`) is not late, its runs are the counters
+// What a chain of modifiers gathers and what it does not (§11.9, S-1207, S-1214): a part with no input at `sample` (the counter of its time, a value of `param`) is not late, its runs are the counters
 // of the block in order; a constant or a parameter that is the argument of an input at `sample` is gathered like any stream, by position (the value read at each frame), the first block having
 // `T.default()`. The body runs `2^N` times in the block, and `sample_tick()` in it is the number of the outermost flow changed from the outermost modifier in (S-1217, §11.4): divided by N in a `.down~(N)`, N times it plus the run j (0 .. N - 1) in an `.up~(N)`.
 
 flow tk() -> U32 at sample { sample_tick() }
 
 // n += f at each run.
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -22,10 +22,10 @@ flow cnt(k: F32 at sample) -> F32 at sample {
 }
 
 pub flow ticks_in_blocks() -> U32 at sample { tk~().up~(2).down~(2) }
-pub flow acc_plain(f: F32 at block) -> F32 at sample { acc~(f) }
-pub flow acc_in_blocks(f: F32 at block) -> F32 at sample { acc~(f).up~(2).down~(2) }
+pub flow acc_plain(f: F32 at param) -> F32 at sample { acc~(f) }
+pub flow acc_in_blocks(f: F32 at param) -> F32 at sample { acc~(f).up~(2).down~(2) }
 pub flow cnt_const() -> F32 at sample { cnt~(1.0).up~(2).down~(2) }
-pub flow cnt_param(p: F32 at block) -> F32 at sample { cnt~(p).up~(2).down~(2) }
+pub flow cnt_param(p: F32 at param) -> F32 at sample { cnt~(p).up~(2).down~(2) }
 
 test "a part with no input at sample in up 2 down 2: its counter runs in order, no delay" {
   // `tk~()` run alone gives `sample_tick()` = c. Under `.up~(2).down~(2)` the body runs at the counters 2 b and 2 b + 1 in the block b (the frames 2 b, 2 b + 1) and the 2 outputs are dealt to
@@ -39,7 +39,7 @@ test "a part with no input at sample in up 2 down 2: its counter runs in order, 
   assert o.out[7] == 7
 }
 
-test "a value of block as the only input of a part in up 2 down 2 is not late: acc is the same as alone" {
+test "a value of param as the only input of a part in up 2 down 2 is not late: acc is the same as alone" {
   // f = 1.0: `acc` adds f at each run: 1 2 3 4 5 6 (a block of 2 runs it twice, the dealt outputs are those of the frames).
   let alone = acc_plain.render(acc_plain.Params { f: 1.0 }, 6, 8.0)
   let blocks = acc_in_blocks.render(acc_in_blocks.Params { f: 1.0 }, 6, 8.0)

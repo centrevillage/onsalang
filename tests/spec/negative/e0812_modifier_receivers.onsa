@@ -26,7 +26,7 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
 
 // ---- the receiver is a value ----
 
-pub flow down_on_a_let_of_an_instance(p: F32 at block) -> F32 at sample {
+pub flow down_on_a_let_of_an_instance(p: F32 at param) -> F32 at sample {
   let s = lp~(p).down~(4)
   s.down~(2) at sample                              //~ E0812
 }

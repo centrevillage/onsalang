@@ -1,5 +1,5 @@
 # flow_ref 1 source=tests/spec/flow_semantics/slow_port_values.onsa tests=12 evaluated=12 unavailable=0 skipped=0 waiting=0
-@ a slow input of sample / 4 given a value of block reads the current call at every frame
+@ a slow input of sample / 4 given a value of param reads the current call at every frame
 init 0 slow_port_values.param_in4 sr=0x41000000
 process 0 params p=0x3f800000 frames=5
 out=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000]
@@ -7,7 +7,7 @@ process 0 params p=0x40000000 frames=4
 out=[0x40000000 0x40000000 0x40000000 0x40000000]
 process 0 params p=0x40400000 frames=4
 out=[0x40400000 0x40400000 0x40400000 0x40400000]
-@ a slow input of sample / 2 given a value of block
+@ a slow input of sample / 2 given a value of param
 init 0 slow_port_values.param_in2 sr=0x41000000
 process 0 params p=0x3f800000 frames=5
 out=[0x3f800000 0x3f800000 0x3f800000 0x3f800000 0x3f800000]
@@ -59,7 +59,7 @@ out=[0x3f800000 0x3f800000 0x3f800000 0x3f800000]
 init 0 slow_port_values.time4 sr=0x41000000
 process 0 frames=13
 out=[0 0 0 0 4 4 4 4 8 8 8 8 12]
-@ a slow output made of a counter and a value of block: block is read at the tick
+@ a slow output made of a counter and a value of param: param is read at the tick
 init 0 slow_port_values.out4 sr=0x41000000
 process 0 params one=0x3f800000 w=0x3f800000 frames=5
 out=[0x42ca0000 0x42ca0000 0x42ca0000 0x42ca0000 0x42cc0000]
@@ -67,7 +67,7 @@ process 0 params one=0x3f800000 w=0x40000000 frames=4
 out=[0x42cc0000 0x42cc0000 0x42cc0000 0x434b0000]
 process 0 params one=0x3f800000 w=0x40400000 frames=4
 out=[0x434b0000 0x434b0000 0x434b0000 0x43980000]
-@ a slow output of sample / 2 made of a counter and a value of block
+@ a slow output of sample / 2 made of a counter and a value of param
 init 0 slow_port_values.out2 sr=0x41000000
 process 0 params one=0x3f800000 w=0x3f800000 frames=5
 out=[0x42ca0000 0x42ca0000 0x42cc0000 0x42cc0000 0x42ce0000]

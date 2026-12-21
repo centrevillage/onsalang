@@ -20,7 +20,7 @@
 // # §11.4: for d = 1.5 average the two preceding inputs, for 2.25 take 3/4 of the second and 1/4 of the third.
 // # The reset at tick 2 starts both histories over. The C reset starts the tick count over too.
 // [[test.host]]
-// name = "init and block survive reset"
+// name = "init and param survive reset"
 // target = "host"
 // flow = "vdelay_stages.pair"
 // steps = [
@@ -46,7 +46,7 @@ pub flow pair(
   x: F32 at sample,
   start: F32 at init,
   @param(min: 0.0, max: 5.0, default: 1.5)
-  d: F32 at block,
+  d: F32 at param,
 ) -> [F32; 2] at sample {
   let clear = sample_tick() == 2
   let a = vdelay~(x, d, 3).reset_if~(clear)
@@ -59,7 +59,7 @@ pub flow live(x: F32 at sample, e: F32 at event) -> [F32; 2] at sample {
   [vdelay~(x, e, 3), vdelay~(x, x, 3)]
 }
 
-pub flow bank(x: F32 at sample, time: F32 at block) -> [F32; 2] at sample {
+pub flow bank(x: F32 at sample, time: F32 at param) -> [F32; 2] at sample {
   par~ i in 0 ..< 2 {
     vdelay~(x, time * sample_rate() + F32.from(i), 4)
   }
@@ -80,7 +80,7 @@ flow slow(d: F32 at sample) -> F32 at sample {
   vdelay~(F32.from(sample_tick() + 1), d, 3)
 }
 
-pub flow clocks(x: F32 at sample, d: F32 at block) -> [F32; 2] at sample {
+pub flow clocks(x: F32 at sample, d: F32 at param) -> [F32; 2] at sample {
   let h = vdelay~(x, d, 3).when~(sample_tick() != 1)
   let s = slow~(d).down~(2)
   [h, s at sample]
@@ -111,13 +111,13 @@ test "NaN selects one, MAX one saturates, constant quarter" {
   assert b.out[2][2] == 7.0
 }
 
-pub flow later(x: F32 at sample, time: F32 at block) -> F32 at sample {
+pub flow later(x: F32 at sample, time: F32 at param) -> F32 at sample {
   let y = prev~(vdelay~(x, ^d, 4))
   let d = time * sample_rate()
   y
 }
 
-test "nested delay reads a later block binding" {
+test "nested delay reads a later param binding" {
   let xs: [F32; 4] = [4.0, 8.0, 12.0, 16.0]
   let o = later.render(later.Params { time: 0.1875 }, xs, 8.0)
   assert o.out[2] == 2.0

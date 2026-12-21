@@ -5,7 +5,7 @@
 
 // A `.when~(c)` inside a block (the chain has an `.up~` outside it and a `.down~` outside that: `x.when~(c).up~(2).down~(2)`) (W7-10 U3a/t; S-1207, S-1209, S-1218, S-1222). Worked out by hand from §11.10 and §11.9. The ticks of the `.down~(2)` are
 // the frames 0, 2, 4 ...; the tick t gathers the 2 samples t - 2, t - 1 of every input of the head and "境界の内に書いた修飾子の条件は、同じクロックの頭の入力と同じ時点の値を読む": a condition faster than the boundary tick is gathered with them
-// (phase 0: `false`, the defaults, §11.9), the run j of the `.up~(2)` reads the entry j, and the 2 outputs are dealt to the frames t, t + 1. A condition of the kind `block` is read at the time of the run (a call of `process` cut at a
+// (phase 0: `false`, the defaults, §11.9), the run j of the `.up~(2)` reads the entry j, and the 2 outputs are dealt to the frames t, t + 1. A condition of the kind `param` is read at the time of the run (a call of `process` cut at a
 // tick gives the tick the new value); one slower than the tick is read at its own tick (an entry `j >> 1` when it is `sample / 2` and the block is `.up~(4).down~(4)`). `acc` adds its input to a sum at each run, `cnt` counts the runs,
 // `slot` (the head of when_values.onsa) gives 101 102 203 204 ... at its runs (a stage of `sample / 2` counted on the runs that were made). A run that is stopped holds the last output (`T.default()` before the first run).
 // x is 1 2 3 4 5 6 7 8 (the frame + 1) where it is not said.
@@ -20,12 +20,12 @@ flow cnt() -> F32 at sample {
   n
 }
 
-flow accb(f: F32 at block) -> F32 at sample {
+flow accb(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = accb~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -39,7 +39,7 @@ pub flow gate_signal(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   acc~(x).when~(c).up~(2).down~(2)
 }
 
-pub flow gate_block(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow gate_block(x: F32 at sample, c: Bool at param) -> F32 at sample {
   acc~(x).when~(c).up~(2).down~(2)
 }
 
@@ -76,7 +76,7 @@ pub flow first_signal(c: Bool at sample) -> F32 at sample {
   cnt~().when~(c).up~(2).down~(2)
 }
 
-pub flow first_block(c: Bool at block) -> F32 at sample {
+pub flow first_block(c: Bool at param) -> F32 at sample {
   cnt~().when~(c).up~(2).down~(2)
 }
 
@@ -99,7 +99,7 @@ test "a condition of the signal at sample is gathered with the input: the run j 
   assert out == [0.0, 0.0, 1.0, 1.0, 4.0, 8.0, 8.0, 14.0]
 }
 
-test "a condition of the kind block is read at the time of the run, and the head still gathers its input while the part is stopped" {
+test "a condition of the kind param is read at the time of the run, and the head still gathers its input while the part is stopped" {
   // Without a `when~` the sums are 0 0 | 1 3 | 6 10 | 15 21. With true for the frames 0 .. 3 and false for 4 .. 7 the ticks 4 and 6 are stopped and give 3 (the last output). With false for 4 5 and true again from 6: the tick 6 has gathered 5 6
   // (the ring does not stop), the sum goes on from 3: 3 + 5 = 8, 8 + 6 = 14.
   let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
@@ -165,7 +165,7 @@ test "with an .up~(4) and a .down~(2) the clock W is sample * 2 and the conditio
 
 test "the first tick of a ring is the defaults: a head that has no input still waits for its first block when the condition is a signal (S-1218)" {
   // The part has no input that tells it to run, but the condition is gathered as an input is: `false` at the first tick, so the first 2 runs are stopped (the frames 0, 1 give 0) and `cnt` gives 1 2 ... from the frame 2.
-  // The literal `true` and a block value read at the run are the parts that run in the first tick: 1 2 3 4 ..., the same as no `when~`.
+  // The literal `true` and a param value read at the run are the parts that run in the first tick: 1 2 3 4 ..., the same as no `when~`.
   let cs: [Bool; 8] = [true; 8]
   var a: [F32; 8] = [9.0; 8]
   var b: [F32; 8] = [9.0; 8]

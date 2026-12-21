@@ -191,8 +191,8 @@ fn generate() -> Gen {
                 if shape.name != "fn" {
                     let n = g.id();
                     g.decl(
-                        &format!("flow block input {sh}"),
-                        format!("{dw}flow g{n}(x: F32 at sample, k: {ty} at block) -> F32 at sample {{ x }}"),
+                        &format!("flow param input {sh}"),
+                        format!("{dw}flow g{n}(x: F32 at sample, k: {ty} at param) -> F32 at sample {{ x }}"),
                         dv,
                         tv,
                     );
@@ -460,9 +460,9 @@ fn a_flow_with_narrow_names_in_all_its_inputs_and_its_output_has_the_one_error()
                 priv struct Hid { a: F32 }\n\
                 type Gain = F32\n\
                 priv type Level = F32\n\
-                pub flow f(p: Pair at sample, g: Gain at block, k: Level at init) -> Hid at sample { Hid { a: p.a } }\n\
+                pub flow f(p: Pair at sample, g: Gain at param, k: Level at init) -> Hid at sample { Hid { a: p.a } }\n\
                 pub flow split(x: F32 at sample) -> Pair at sample { Pair { a: x } }\n\
-                flow fine(x: F32 at sample, g: Gain at block) -> Pair at sample { Pair { a: x * g } }\n";
+                flow fine(x: F32 at sample, g: Gain at param) -> Pair at sample { Pair { a: x * g } }\n";
     let diags = check_file("flow_once", text);
     let lines: Vec<(String, u64)> =
         diags.iter().map(|d| (str_of(d, "code").to_string(), span_of(&d["span"]).line)).collect();

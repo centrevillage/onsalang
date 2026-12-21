@@ -8,13 +8,13 @@
 // The two files (`generated_order_params_as_output_h_first`, `generated_order_params_as_output_g_first`)
 // differ only in the order of the two flows. Every test passes in both.
 
-pub flow g(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow g(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
 
 // The output type of `h` is the struct `Params` that is generated for `g` (a `Copy` struct of scalars, so it is
 // a value type a flow can give).
-pub flow h(c: F32 at init, m: F32 at block, x: F32 at sample) -> g.Params at sample {
+pub flow h(c: F32 at init, m: F32 at param, x: F32 at sample) -> g.Params at sample {
   g.Params { k: x * m + c }
 }
 

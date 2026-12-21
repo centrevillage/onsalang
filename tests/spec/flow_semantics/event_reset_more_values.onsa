@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.10", "§11.11", "§11.3", "§11.4", "§11.9"]
 
-// W7-11 U2r/t2: the forms of `event_reset_values.onsa` that it does not have (§11.10: "刻みのクロックならそのクロックの刻み、パラメータの種類なら `when~` と同じ条件を読むクロック W の刻み" (a condition of `sample / N` is at that tick and one of an event at the tick of the event, as the tick clocks of §11.3);
+// W7-11 U2r/t2: the forms of `event_reset_values.onsa` that it does not have (§11.10: "刻みのクロックならそのクロックの刻み、刻まないクロックなら `when~` と同じ条件を読むクロック W の刻み" (a condition of `sample / N` is at that tick and one of an event at the tick of the event, as the tick clocks of §11.3);
 // "刻みで書いて速い段が読むフィールド（…イベントの値を含む）は `T.default()` に戻る"; §11.11: "同じクロックを二つ以上の入力に渡すと、部品はイベントごとに、その入力を宣言の順に一つずつ刻む"). A condition of `sample`, a constant or a parameter of a part of events
 // is read at the place of the call in the sample stage, after the events of the input that were given above it; one of `sample / 4` is in the stage before the sample stage. The field of the caller (the output of a delay read in the
 // caller) is not reset, one in the body of a flow that is the receiver is. Every value is worked out by hand.
@@ -29,7 +29,7 @@ flow acc(e: U32 at event) -> U32 at sample {
   n
 }
 
-// ---- (a) a part of events whose condition is of sample, sample / 4, block or a constant
+// ---- (a) a part of events whose condition is of sample, sample / 4, param or a constant
 
 pub flow ra_sample_above(x: U32 at sample, c: U32 at sample) -> U32 at sample {
   let m = gen~(x)
@@ -47,7 +47,7 @@ pub flow ra_slow(x: U32 at sample) -> U32 at sample {
   acc~(m).reset_if~(((sample_tick() at (sample / 4)) % 8) == 0)
 }
 
-pub flow ra_block(x: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow ra_block(x: U32 at sample, k: Bool at param) -> U32 at sample {
   let m = gen~(x)
   acc~(m).reset_if~(k)
 }
@@ -79,9 +79,9 @@ test "a part of events reset by a condition of sample: after the add when the ev
   }
 }
 
-test "a condition of sample / 4 is in the stage before the sample stage, one of block or a constant is at the call: the add comes first and the reset after it" {
+test "a condition of sample / 4 is in the stage before the sample stage, one of param or a constant is at the call: the add comes first and the reset after it" {
   // Ones, 12 frames. `(sample_tick() at (sample / 4)) % 8 == 0` holds at the ticks 0 8 (the frames 0 and 8) and resets before the add of the frame: 1 2 3 4 5 6 7 8 1 2 3 4.
-  // block true for the first 3 frames resets after each add (0 0 0), then false (the sum goes on from 0): x = 3 1 4 2 5 1 gives 0 0 0 2 7 8. The constant `true`: every frame is 0; `false`: 3 4 8 10 15 16.
+  // param true for the first 3 frames resets after each add (0 0 0), then false (the sum goes on from 0): x = 3 1 4 2 5 1 gives 0 0 0 2 7 8. The constant `true`: every frame is 0; `false`: 3 4 8 10 15 16.
   let ones: [U32; 12] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
   let xs: [U32; 6] = [3, 1, 4, 2, 5, 1]
   var b: [U32; 6] = [9; 6]
@@ -216,14 +216,14 @@ test "a delay of sample / 4 reset by an event of sample: the reset is after the 
   }
 }
 
-// ---- (e) a condition with a part that hoists (`&&` guards a division of block) and one with a node (a delay, sample_tick, block)
+// ---- (e) a condition with a part that hoists (`&&` guards a division of param) and one with a node (a delay, sample_tick, param)
 
-pub flow guard_flow(x: U32 at sample, f: Bool at block, k: U32 at block) -> U32 at sample {
+pub flow guard_flow(x: U32 at sample, f: Bool at param, k: U32 at param) -> U32 at sample {
   let m = gen~(x)
   acc~(m).reset_if~(f && 100 / k > m)
 }
 
-pub flow guard_delay(x: U32 at sample, f: Bool at block, k: U32 at block) -> U32 at sample {
+pub flow guard_delay(x: U32 at sample, f: Bool at param, k: U32 at param) -> U32 at sample {
   let m = gen~(x)
   let q = prev~(m, 9).reset_if~(f && 100 / k > m)
   q
@@ -251,18 +251,18 @@ pub flow node_tick_delay(x: U32 at sample) -> U32 at sample {
   q
 }
 
-pub flow node_block_flow(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow node_block_flow(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let m = gen~(x)
   acc~(m).reset_if~(k * 2 > 3 && m > 1)
 }
 
-pub flow node_block_delay(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow node_block_delay(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let m = gen~(x)
   let q = prev~(m, 9).reset_if~(k * 2 > 3 && m > 1)
   q
 }
 
-test "the guard of && in a condition protects a division of block, for a flow and for a delay of events" {
+test "the guard of && in a condition protects a division of param, for a flow and for a delay of events" {
   // x = 3 1 4 2 5 1. f = false, k = 0 never divides (no panic): no reset, 3 4 8 10 15 16 and 9 3 1 4 2 5. f = true, k = 20: 100 / 20 = 5 > m resets before the tick of the events less than 5: 3 1 4 2 7 1 and 9 9 9 9 2 9.
   // Params change at the frame 3 (false, 0 then true, 20): 3 4 8 | 2 7 1 and 9 3 1 | 9 2 9.
   let xs: [U32; 6] = [3, 1, 4, 2, 5, 1]
@@ -438,15 +438,15 @@ test "an event of a struct: a field in the condition resets before the tick, and
   }
 }
 
-// ---- (i) a condition of block that is true in a piece with no event: a delay of events is not reset (no tick reads it)
+// ---- (i) a condition of param that is true in a piece with no event: a delay of events is not reset (no tick reads it)
 
-pub flow prev_blk(x: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow prev_blk(x: U32 at sample, k: Bool at param) -> U32 at sample {
   let m = pulse~(x)
   let q = prev~(m, 9).reset_if~(k)
   q
 }
 
-test "a block condition that turns true in a piece with no event does not reset a delay of events: it is read at the ticks" {
+test "a param condition that turns true in a piece with no event does not reset a delay of events: it is read at the ticks" {
   // The pieces: false with the event 4 at the frame 1 (9, the init, then 4 is stored), true with no event (the delay keeps 4: the output held 9), false with the event 6 (gives the 4 that was not reset), true with the event 7 (reset at the tick: 9).
   var out: [U32; 9] = [8; 9]
   let xs: [U32; 9] = [0, 4, 0, 0, 0, 0, 6, 0, 7]

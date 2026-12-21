@@ -1,5 +1,5 @@
 # flow_ref 1 source=tests/spec/flow_semantics/flow_const_alias_derived_stages.onsa tests=16 evaluated=16 unavailable=0 skipped=0 waiting=0
-@ a block let reads the derived alias
+@ a param let reads the derived alias
 render flow_const_alias_derived_stages.block_let sr=0x41000000 params p=3 frames=2
 out=[12 12]
 @ a sample let reads the derived alias

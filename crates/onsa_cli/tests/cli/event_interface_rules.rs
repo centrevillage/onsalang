@@ -71,7 +71,7 @@ pub flow slow_first(x: F32 at (sample / 4), m: U32 at event) -> F32 at sample {
 
 pub flow fx(x: F32 at sample, m: U32 at event) -> F32 at sample { x }
 
-pub flow fx_p(x: F32 at sample, g: F32 at block, m: U32 at event) -> F32 at sample { x }
+pub flow fx_p(x: F32 at sample, g: F32 at param, m: U32 at event) -> F32 at sample { x }
 
 pub flow syn(note: U32 at event, vel: F32 at event) -> U32 at sample { note }
 
@@ -79,7 +79,7 @@ pub flow gate(go: () at event) -> U32 at sample { 0 }
 
 pub flow cfg_ev(c: U32 at init, m: U32 at event) -> U32 at sample { c + m }
 
-pub flow tick(rate: F32 at block) -> () at event { Some(()) }
+pub flow tick(rate: F32 at param) -> () at event { Some(()) }
 
 pub flow mixed(x: F32 at sample, m: U32 at event) -> U32 at event { Some(m) }
 ";

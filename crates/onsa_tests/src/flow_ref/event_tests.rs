@@ -1,5 +1,5 @@
 //! The event stages of the evaluator on the table of values of W7-11 stage 1 (`event_values.md`; §11.11, §11.3, §11.9, §11.4): each case is a flow with its source, its inputs (the columns of `sample`, the values of
-//! `block`, the events the boundary gives as `(position, input, value)` in the order it gives them) and the output, written by hand from the text before any model was run. A case marked `【字で決まらない】` is not
+//! `param`, the events the boundary gives as `(position, input, value)` in the order it gives them) and the output, written by hand from the text before any model was run. A case marked `【字で決まらない】` is not
 //! run (counted). A case of a form the evaluator has not yet (a modifier with an event condition, `par~`, an arm, a part under a boundary with an event inside) stops with `Unavailable` and is counted, never dropped.
 
 use super::event_table_tests::{Report, run_cases};

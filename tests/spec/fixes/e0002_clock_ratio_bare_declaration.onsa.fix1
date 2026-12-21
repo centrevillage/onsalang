@@ -23,6 +23,6 @@ pub flow bare_with_a_constant(x: F32 at (sample / K)) -> F32 at sample {   //~ E
   x
 }
 
-pub flow bare_in_a_second_input(p: F32 at block, x: F32 at (sample / 2)) -> F32 at sample {   //~ E0002
+pub flow bare_in_a_second_input(p: F32 at param, x: F32 at (sample / 2)) -> F32 at sample {   //~ E0002
   x
 }

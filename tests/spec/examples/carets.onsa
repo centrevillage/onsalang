@@ -8,7 +8,7 @@
 
 flow det(x: U32 at sample) -> U32 at event { if x != 0 { Some(x) } else { None } }
 
-flow carets(x: U32 at sample, g: U32 at block) -> U32 at sample {
+flow carets(x: U32 at sample, g: U32 at param) -> U32 at sample {
   let p = prev~(^d)                 // d は下の作り手のイベント
   let a = prev~((p at sample) * ^k) // `let t = p at sample` と `prev~(t * ^k)` に分けた形と同じ
   let b = prev~((p * ^k) at sample) // `sample` の段の終わりの `p * ^k`
@@ -18,7 +18,7 @@ flow carets(x: U32 at sample, g: U32 at block) -> U32 at sample {
   a * 10000 + b * 100 + c
 }
 
-flow carets_split(x: U32 at sample, g: U32 at block) -> U32 at sample {
+flow carets_split(x: U32 at sample, g: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let t = p at sample
   let a = prev~(t * ^k)

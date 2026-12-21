@@ -100,158 +100,158 @@
 // candidate of E0813 would have left that E0200).
 
 const K: F32 = 1.0
-pub flow pass(c: F32 at block) -> F32 at sample { c }
+pub flow pass(c: F32 at param) -> F32 at sample { c }
 
-pub flow block_then_delay_one(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_delay_one(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = delay~(x, 1)
   x
 }
 
-pub flow block_then_delay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_delay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = delay~(x, 0)
   x
 }
 
-pub flow block_then_vdelay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_vdelay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = vdelay~(x, d, 0)
   x
 }
 
-pub flow block_then_par_empty(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_par_empty(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = par i in 2 ..< 2 { x }
   x
 }
 
-pub flow const_then_delay_one(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow const_then_delay_one(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(K)                                          //~ E0813
   let b = delay~(x, 1)
   x
 }
 
-pub flow const_then_delay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow const_then_delay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(K)                                          //~ E0813
   let b = delay~(x, 0)
   x
 }
 
-pub flow const_then_vdelay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow const_then_vdelay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(K)                                          //~ E0813
   let b = vdelay~(x, d, 0)
   x
 }
 
-pub flow const_then_par_empty(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow const_then_par_empty(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(K)                                          //~ E0813
   let b = par i in 2 ..< 2 { x }
   x
 }
 
-pub flow pass_then_delay_one(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_then_delay_one(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let b = delay~(x, 1)
   x
 }
 
-pub flow pass_then_delay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_then_delay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let b = delay~(x, 0)
   x
 }
 
-pub flow pass_then_vdelay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_then_vdelay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let b = vdelay~(x, d, 0)
   x
 }
 
-pub flow pass_then_par_empty(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_then_par_empty(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let b = par i in 2 ..< 2 { x }
   x
 }
 
-pub flow pass_then_nested_delay(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_then_nested_delay(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let b = prev~(prev~(x))
   x
 }
 
-pub flow pass_then_a_when(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_then_a_when(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let t = same~(x).when~(true)
   x
 }
 
-pub flow at_then_delay_one(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_delay_one(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let b = delay~(x, 1)
   x
 }
 
-pub flow at_then_delay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_delay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let b = delay~(x, 0)
   x
 }
 
-pub flow at_then_vdelay_zero(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_vdelay_zero(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let b = vdelay~(x, d, 0)
   x
 }
 
-pub flow at_then_par_empty(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_par_empty(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let b = par i in 2 ..< 2 { x }
   x
 }
 
-pub flow at_then_nested_delay(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_nested_delay(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let b = prev~(prev~(x))
   x
 }
 
-pub flow at_then_a_when(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_a_when(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let t = same~(x).when~(true)
   x
 }
 
-pub flow block_then_delay_one_in_the_output(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_delay_one_in_the_output(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   delay~(x, 1) + a
 }
 
-pub flow block_then_delay_one_in_a_par_body(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_delay_one_in_a_par_body(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = par~ i in 0 ..< 2 { delay~(x, 1) }
   x
 }
 
-pub flow block_then_delay_zero_in_a_nested_par_body(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_delay_zero_in_a_nested_par_body(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = par~ i in 0 ..< 2 { par~ j in 0 ..< 2 { delay~(x, 0) } }
   x
 }
 
-pub flow block_in_a_par_body_then_delay_one(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_in_a_par_body_then_delay_one(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = par~ i in 0 ..< 2 { prev~(p) }                    //~ E0813
   let b = delay~(x, 1)
   x
 }
 
-pub flow pass_in_a_par_body_then_a_when(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow pass_in_a_par_body_then_a_when(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   let a = par~ i in 0 ..< 2 { pass~(x) }                    //~ E0815
   let t = same~(x).when~(true)
   x
 }
 
-pub flow block_then_delay_one_in_one_line(x: F32 at sample, p: F32 at block, d: F32 at sample) -> F32 at sample {
+pub flow block_then_delay_one_in_one_line(x: F32 at sample, p: F32 at param, d: F32 at sample) -> F32 at sample {
   prev~(p) + delay~(x, 1)                                   //~ E0813
 }
 

@@ -40,12 +40,12 @@ fn why(b: &Boundary, src: &str) -> Option<(PanicAt, PanicKind, String)> {
     })
 }
 
-/// A flow with an input of each clock and the three host counts: `ci` of the `init` input, `cb` of the `block` one, `cs` of the
+/// A flow with an input of each clock and the three host counts: `ci` of the `init` input, `cb` of the `param` one, `cs` of the
 /// `sample` one. `k = 10 a`, `q = 100 / x` (the panic), `s` the running sum of the `q` (`prev~(^s)` is the `s` of the frame
 /// before, 0 at first), and the output `s + k + b`.
 fn acc_src() -> String {
     format!(
-        "{}flow acc(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {{
+        "{}flow acc(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let k = ci(a) * 10
   let b = cb(p)
   let q = 100 / cs(x)
@@ -153,10 +153,10 @@ fn an_init_that_panics_leaves_the_instance_uninitialized_and_only_init_again_fre
     });
 }
 
-/// Two `sample` inputs and a `block` one: `s` is the running sum of `x + y`, the output `s + b` (`b` is the `block` input).
+/// Two `sample` inputs and a `param` one: `s` is the running sum of `x + y`, the output `s + b` (`b` is the `param` input).
 fn two_src() -> String {
     format!(
-        "{}flow two(p: I32 at block, x: I32 at sample, y: I32 at sample) -> I32 at sample {{
+        "{}flow two(p: I32 at param, x: I32 at sample, y: I32 at sample) -> I32 at sample {{
   let b = cb(p)
   let s = x + y + prev~(^s)
   s + b
@@ -206,17 +206,17 @@ fn a_column_of_another_length_is_the_first_panic_of_the_call_before_any_state_mo
 }
 
 #[test]
-fn a_panic_of_the_block_stage_poisons_the_instance_in_a_call_of_0_frames_too() {
-    // §11.6: a call of 0 frames evaluates the `block` stage once, so a panic of it is a panic of the call, §14.2: "a `process` of
-    // `frames` 0 is a right call, and evaluates the `block` stage only", and an instance that is poisoned or not initialized
-    // gives 1 without evaluating, as any call. `q = cb(100 / p)`: p = 0 is the panic of `block` (in the stage `Block`), and for
+fn a_panic_of_the_param_stage_poisons_the_instance_in_a_call_of_0_frames_too() {
+    // §11.6: a call of 0 frames evaluates the `param` stage once, so a panic of it is a panic of the call, §14.2: "a `process` of
+    // `frames` 0 is a right call, and evaluates the `param` stage only", and an instance that is poisoned or not initialized
+    // gives 1 without evaluating, as any call. `q = cb(100 / p)`: p = 0 is the panic of `param` (in the stage `Param`), and for
     // 0 frames the outputs are the empty vector, the status 1. A call after it (p = 5, 2 frames) is zeros [0, 0] with 1 and does
     // not evaluate (the count `cb` stays 0). After `reset` the call p = 5 is q = 20: x = 1, 2 give 21, 22 (the status 0, `cb`
     // 1 time); a call of 0 frames with p = 5 is the empty outputs and the status 0 (it is not poisoned); and a p = 0 with 3
-    // frames is the panic of `block` again: the three zeros and 1 (the frames are not run).
+    // frames is the panic of `param` again: the three zeros and 1 (the frames are not run).
     counter!(row_b, N_B);
     let src = format!(
-        "{}flow blk(p: I32 at block, x: I32 at sample) -> I32 at sample {{
+        "{}flow blk(p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let q = cb(100 / p)
   x + q
 }}",
@@ -234,7 +234,7 @@ fn a_panic_of_the_block_stage_poisons_the_instance_in_a_call_of_0_frames_too() {
             (status, nums(&outs))
         };
         assert_eq!(call(&mut b, 0, &[]), (Status::Poisoned, vec![]));
-        assert_eq!(why(&b, &text), Some((PanicAt::Block, PanicKind::DivZero, "100 / p".into())));
+        assert_eq!(why(&b, &text), Some((PanicAt::Param, PanicKind::DivZero, "100 / p".into())));
         assert_eq!(call(&mut b, 5, &[1, 2]), (Status::Poisoned, vec![0, 0]));
         assert_eq!(N_B.load(Relaxed), 0);
         b.reset();

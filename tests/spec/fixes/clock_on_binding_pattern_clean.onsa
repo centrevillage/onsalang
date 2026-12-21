@@ -15,7 +15,7 @@
 // Here the clock stands after a pattern (`let (a, b) at sample = p` is `let (a, b) = p at sample`).
 // The candidate leaves nothing (`clean`). This file has this one error.
 
-pub flow clock_after_a_pattern(p: (F32, F32) at block) -> F32 at sample {
+pub flow clock_after_a_pattern(p: (F32, F32) at param) -> F32 at sample {
   let (a, b) at sample = p                          //~ E0020
   a + b
 }

@@ -63,7 +63,7 @@ fn case_files(dir: &str) -> Vec<String> {
 
 /// A flow whose body is `body` (lines already indented by two spaces).
 fn in_a_flow(body: &str) -> String {
-    format!("pub flow f(x: F32 at sample, p: F32 at block, c: Bool at sample) -> F32 at sample {{\n{body}\n}}\n")
+    format!("pub flow f(x: F32 at sample, p: F32 at param, c: Bool at sample) -> F32 at sample {{\n{body}\n}}\n")
 }
 
 /// A flow with the given inputs and output.
@@ -139,8 +139,8 @@ const NORMAL_FORMS: &[(&str, &str, &str)] = &[
     ("spaces round the clock", "  let a = p   at   sample\n  a", "  let a = p at sample\n  a"),
     ("tabs round the clock", "  let a = p\tat\tsample\n  a", "  let a = p at sample\n  a"),
     ("the clock of the last expression", "  p  at  sample", "  p at sample"),
-    ("the clock in the arguments", "  g(p  at sample,q at   block)", "  g(p at sample, q at block)"),
-    ("the clock after a call", "  let a = g(p)   at   block\n  a", "  let a = g(p) at block\n  a"),
+    ("the clock in the arguments", "  g(p  at sample,q at   param)", "  g(p at sample, q at param)"),
+    ("the clock after a call", "  let a = g(p)   at   param\n  a", "  let a = g(p) at param\n  a"),
     ("the clock after a prefix operator", "  let a = -p  at  sample\n  a", "  let a = -p at sample\n  a"),
     ("the clock round a parenthesis", "  let a = (p   at   sample) * x\n  a", "  let a = (p at sample) * x\n  a"),
     (
@@ -199,8 +199,8 @@ fn fmt_does_not_change_the_program_that_has_flow_syntax() {
 const HEADS: &[(&str, &str, &str)] = &[
     (
         "spaces round the clocks of a head",
-        "pub flow g(x: F32   at   sample,p: F32 at\tblock) ->   F32   at   sample {\n  x\n}\n",
-        "pub flow g(x: F32 at sample, p: F32 at block) -> F32 at sample {\n  x\n}\n",
+        "pub flow g(x: F32   at   sample,p: F32 at\tparam) ->   F32   at   sample {\n  x\n}\n",
+        "pub flow g(x: F32 at sample, p: F32 at param) -> F32 at sample {\n  x\n}\n",
     ),
     (
         "the clock of an array type",
@@ -209,13 +209,13 @@ const HEADS: &[(&str, &str, &str)] = &[
     ),
     (
         "the block form of the inputs, indented wrongly",
-        "pub flow g(\n    x: F32 at sample,\n  p: F32   at block,\n) -> F32 at sample {\n  x\n}\n",
-        "pub flow g(\n  x: F32 at sample,\n  p: F32 at block,\n) -> F32 at sample {\n  x\n}\n",
+        "pub flow g(\n    x: F32 at sample,\n  p: F32   at param,\n) -> F32 at sample {\n  x\n}\n",
+        "pub flow g(\n  x: F32 at sample,\n  p: F32 at param,\n) -> F32 at sample {\n  x\n}\n",
     ),
     (
         "a doc comment and an attribute before an input",
-        "pub flow g(\n  x: F32 at sample,\n  /// the level\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  level: F32   at   block,\n) -> F32 at sample {\n  x\n}\n",
-        "pub flow g(\n  x: F32 at sample,\n  /// the level\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  level: F32 at block,\n) -> F32 at sample {\n  x\n}\n",
+        "pub flow g(\n  x: F32 at sample,\n  /// the level\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  level: F32   at   param,\n) -> F32 at sample {\n  x\n}\n",
+        "pub flow g(\n  x: F32 at sample,\n  /// the level\n  @param(min: 0.0, max: 1.0, default: 0.5)\n  level: F32 at param,\n) -> F32 at sample {\n  x\n}\n",
     ),
     (
         "the clock in the head of a fn (E0821 is the names stage's)",
@@ -284,18 +284,18 @@ fn different() -> Vec<(&'static str, String, String)> {
     let mut add = |what: &'static str, (one, other): (String, String)| cases.push((what, one, other));
     add(
         "the clock of an input",
-        (with_head("x: F32 at sample", "F32 at sample", "  x"), with_head("x: F32 at block", "F32 at sample", "  x")),
+        (with_head("x: F32 at sample", "F32 at sample", "  x"), with_head("x: F32 at param", "F32 at sample", "  x")),
     );
     add(
-        "init and block for an input",
-        (with_head("x: F32 at init", "F32 at sample", "  x"), with_head("x: F32 at block", "F32 at sample", "  x")),
+        "init and param for an input",
+        (with_head("x: F32 at init", "F32 at sample", "  x"), with_head("x: F32 at param", "F32 at sample", "  x")),
     );
     add(
         "the clock of the output",
-        (with_head("x: F32 at sample", "F32 at sample", "  x"), with_head("x: F32 at sample", "F32 at block", "  x")),
+        (with_head("x: F32 at sample", "F32 at sample", "  x"), with_head("x: F32 at sample", "F32 at param", "  x")),
     );
     add("a clock on an expression and none", b("  let a = p at sample\n  a", "  let a = p\n  a"));
-    add("one clock and another on an expression", b("  let a = p at sample\n  a", "  let a = p at block\n  a"));
+    add("one clock and another on an expression", b("  let a = p at sample\n  a", "  let a = p at param\n  a"));
     add("a clock on the last expression and none", b("  p at sample", "  p"));
     add(
         "a clock on a fn expression and none",
@@ -405,7 +405,7 @@ fn the_levels_of_the_flow_syntax_are_those_of_section_2_5() {
 /// `n` parentheses round `x at sample` in the body of a flow: the body is level 1, the parentheses are
 /// levels 2 to n + 1 and the `at` is level n + 2.
 fn nested_clock(n: usize) -> String {
-    format!("pub flow f(x: F32 at block) -> F32 at sample {{\n  {}x at sample{}\n}}\n", "(".repeat(n), ")".repeat(n))
+    format!("pub flow f(x: F32 at param) -> F32 at sample {{\n  {}x at sample{}\n}}\n", "(".repeat(n), ")".repeat(n))
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn syntax_errors() -> Vec<(&'static str, String, &'static str)> {
     vec![
         ("a clock as the operand of a sum", f("  p at sample + x"), "E0011"),
         ("a clock as the right operand of a sum", f("  x + p at sample"), "E0011"),
-        ("two clocks", f("  p at block at sample"), "E0011"),
+        ("two clocks", f("  p at param at sample"), "E0011"),
         ("a cast and a clock", f("  n as F32 at sample"), "E0011"),
         ("a clock and a cast", f("  n at sample as F32"), "E0011"),
         (
@@ -451,13 +451,13 @@ fn syntax_errors() -> Vec<(&'static str, String, &'static str)> {
             "pub fn f(x: F32) -> F32 {\n  x at sample + 1.0\n}\n".to_string(),
             "E0011",
         ),
-        ("a missing clock in an input", with_head("x: F32 at, p: F32 at block", "F32 at sample", "  x"), "E0002"),
+        ("a missing clock in an input", with_head("x: F32 at, p: F32 at param", "F32 at sample", "  x"), "E0002"),
         ("a missing clock in the output", with_head("x: F32 at sample", "F32 at", "  x"), "E0002"),
         ("a clock that is a number", f("  let a = p at 1\n  a"), "E0002"),
         ("a mark with no name", f("  prev~(^)"), "E0002"),
         ("the keyword at as a name", f("  let at = 1\n  at"), "E0002"),
         ("the clock on a binding", f("  let y: F32 at sample = x\n  y"), "E0020"),
-        ("the clock on a binding of another clock", f("  let y: F32 at block = p\n  y"), "E0020"),
+        ("the clock on a binding of another clock", f("  let y: F32 at param = p\n  y"), "E0020"),
         // The value is cut by a syntax error (W3-09/b2): that error is the unit's, not the
         // clock's E0020 with a candidate on the part that was read.
         ("the clock on a binding of a cut value", f("  let y: F32 at sample = 0..<3\n  x"), "E0002"),
@@ -580,12 +580,12 @@ fn e0011_of_a_clock_is_one_error_per_unit_and_hides_nothing_in_the_next_unit() {
     // unit with E0011 are not looked up.
     let d = Dir::bare("units");
     let text = "\
-pub flow first(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow first(p: F32 at param, x: F32 at sample) -> F32 at sample {
   nope(p at sample + x)
 }
 
-pub flow second(p: F32 at block, x: F32 at sample) -> F32 at sample {
-  p at block at sample
+pub flow second(p: F32 at param, x: F32 at sample) -> F32 at sample {
+  p at param at sample
 }
 
 pub fn third() -> I32 {

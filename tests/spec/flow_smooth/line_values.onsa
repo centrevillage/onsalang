@@ -13,7 +13,7 @@
 // at the first sample), a constant 0 is never a change. The values are worked out by hand in the rationals (tools/model.py line_exact), and compared to the bit
 // only where every value is exact in F32 (the rate 16 Hz and the times of the form n / 16 make the steps dyadic: 1 / 4, 1 / 8, 3 / 16); the others (a step of 1 / 5, 1 / 480)
 // are compared to the exact value within ten times the largest rounding error of the F32 sum of the steps (the doc does not fix the order of the roundings of a line, but the line is straight and never goes past x).
-// The input is a Buf of the values of `x` and the Params field is the `block` input `time` (§11.6); the sample rate is the last argument of render and of init.
+// The input is a Buf of the values of `x` and the Params field is the `param` input `time` (§11.6); the sample rate is the last argument of render and of init.
 
 use std.dsp.line
 use std.dsp.test.assert_near
@@ -32,7 +32,7 @@ fn steps(n: U32, len: U32, a: F32, b: F32) -> Buf[F32] uses {Alloc} {
   x
 }
 
-flow fade(t: F32 at block) -> F32 at sample {
+flow fade(t: F32 at param) -> F32 at sample {
   line~(1.0, t)
 }
 

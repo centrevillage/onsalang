@@ -3,12 +3,12 @@
 // spec = ["§11.5", "§11.7", "§11.11", "§18.1"]
 // fixes = 0
 
-// W10-08 U1/t, S-575, S-560 (§11.11: "`block` の入力への候補は、入力の宣言を `at sample` にする形"; §11.7: `@host` is an input of `block`, E0809 at `sample`): an event value given to a `@host` input is E0815 at the
+// W10-08 U1/t, S-575, S-560 (§11.11: "`param` の入力への候補は、入力の宣言を `at sample` にする形"; §11.7: `@host` is an input of `param`, E0809 at `sample`): an event value given to a `@host` input is E0815 at the
 // argument with no candidate, as with a `@param` input (e0815_event_to_block_input_no_candidate.onsa): the edit would give the input an error of its own.
 
-pub flow on_tempo(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }
+pub flow on_tempo(@host(tempo) bpm: F64 at param) -> F64 at sample { bpm }
 
-pub flow on_meter(@host(sig_num) num: U16 at block, x: U16 at sample) -> U16 at sample { x * num }
+pub flow on_meter(@host(sig_num) num: U16 at param, x: U16 at sample) -> U16 at sample { x * num }
 
 pub flow tempo_event(m: F64 at event) -> F64 at sample {
   on_tempo~(m)   //~ E0815

@@ -3,7 +3,7 @@
 // spec = ["§11.6", "§18.1", "§11.3"]
 
 // W7-12 U3a, R-471, §18.1, §11.3: an input with no clock (`c: F32`, no `at`) is the E0810 of the heading, and the flow is a flow whose inputs are not known: the clock of the
-// input is not read, so it may be an input of `sample`, of `block` or of `init`, and the generated functions of the flow take what the read part of the heading gives
+// input is not read, so it may be an input of `sample`, of `param` or of `init`, and the generated functions of the flow take what the read part of the heading gives
 // and no more (§18.1: "読めなかった部分（引数の型 ...）は誤りの型として扱い、それを使う側には診断を出さない"). The calls of `init`, `process`, `process_inplace` and `render`
 // report nothing, in the form of the shapes of §11.6 and in the old forms (one `Span` for each input, `Params` and `Config`), so the only diagnostic of a flow is the E0810
 // of its heading, with no number of arguments (E0412) and no type (E0401). `bare_in` has the input with no clock beside one at `sample`, `bare_one` has one input at

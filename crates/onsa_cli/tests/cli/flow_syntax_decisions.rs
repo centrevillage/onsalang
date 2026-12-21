@@ -487,7 +487,7 @@ fn an_at_inside_a_type_or_after_the_type_of_a_plain_declaration_is_e0020() {
         ),
         case(
             "a nested type argument",
-            fn_with_param("Option[Option[F32 at block]]"),
+            fn_with_param("Option[Option[F32 at param]]"),
             &[fn_with_param("Option[Option[F32]]")],
         ),
         case(
@@ -502,7 +502,7 @@ fn an_at_inside_a_type_or_after_the_type_of_a_plain_declaration_is_e0020() {
         ),
         case(
             "a field, an array",
-            "pub struct S {\n  a: [F32 at block; 2],\n}\n".to_string(),
+            "pub struct S {\n  a: [F32 at param; 2],\n}\n".to_string(),
             &["pub struct S {\n  a: [F32; 2],\n}\n".to_string()],
         ),
         case(
@@ -568,12 +568,12 @@ fn an_at_inside_a_type_or_after_the_type_of_a_plain_declaration_is_e0020() {
         // removed: the input or the output of the flow has its clock already
         case(
             "an input of a flow with a clock",
-            "pub flow f(x: Option[F32 at sample] at block) -> F32 at sample {\n  0.5\n}\n".to_string(),
-            &["pub flow f(x: Option[F32] at block) -> F32 at sample {\n  0.5\n}\n".to_string()],
+            "pub flow f(x: Option[F32 at sample] at param) -> F32 at sample {\n  0.5\n}\n".to_string(),
+            &["pub flow f(x: Option[F32] at param) -> F32 at sample {\n  0.5\n}\n".to_string()],
         ),
         case(
             "an output of a flow with a clock",
-            "pub flow f(x: F32 at sample) -> [F32 at block; 2] at sample {\n  [x, x]\n}\n".to_string(),
+            "pub flow f(x: F32 at sample) -> [F32 at param; 2] at sample {\n  [x, x]\n}\n".to_string(),
             &["pub flow f(x: F32 at sample) -> [F32; 2] at sample {\n  [x, x]\n}\n".to_string()],
         ),
     ];
@@ -590,31 +590,31 @@ fn the_ats_of_one_type_are_separate_errors_fixed_one_at_a_time() {
     let cases = [
         (
             "a tuple",
-            "pub fn f(x: (F32 at sample, F32 at block)) -> F32 {\n  0.5\n}\n".to_string(),
+            "pub fn f(x: (F32 at sample, F32 at param)) -> F32 {\n  0.5\n}\n".to_string(),
             "pub fn f(x: (F32, F32)) -> F32 {\n  0.5\n}\n".to_string(),
             2,
         ),
         (
             "three elements",
-            "pub fn f(x: (F32 at sample, F32 at block, F32 at init)) -> F32 {\n  0.5\n}\n".to_string(),
+            "pub fn f(x: (F32 at sample, F32 at param, F32 at init)) -> F32 {\n  0.5\n}\n".to_string(),
             "pub fn f(x: (F32, F32, F32)) -> F32 {\n  0.5\n}\n".to_string(),
             3,
         ),
         (
             "type arguments of an fn",
-            format!("{pair}pub fn f(x: Pair[F32 at sample, F32 at block]) -> F32 {{\n  0.5\n}}\n"),
+            format!("{pair}pub fn f(x: Pair[F32 at sample, F32 at param]) -> F32 {{\n  0.5\n}}\n"),
             format!("{pair}pub fn f(x: Pair[F32, F32]) -> F32 {{\n  0.5\n}}\n"),
             2,
         ),
         (
             "type arguments of an input of a flow with no clock",
-            format!("{pair}pub flow f(x: Pair[F32 at sample, F32 at block]) -> F32 at sample {{\n  0.5\n}}\n"),
+            format!("{pair}pub flow f(x: Pair[F32 at sample, F32 at param]) -> F32 at sample {{\n  0.5\n}}\n"),
             format!("{pair}pub flow f(x: Pair[F32, F32] at sample) -> F32 at sample {{\n  0.5\n}}\n"),
             2,
         ),
         (
             "a field",
-            "pub struct S {\n  a: (F32 at sample, F32 at block),\n}\n".to_string(),
+            "pub struct S {\n  a: (F32 at sample, F32 at param),\n}\n".to_string(),
             "pub struct S {\n  a: (F32, F32),\n}\n".to_string(),
             2,
         ),

@@ -4,7 +4,7 @@
 
 // Chains that gather an input or deal an output of a type without `Default` (`Char`, §6.4, and
 // `N`), in forms the other cases do not have: `when~` and `reset_if~` after the `.up~`, a callee
-// with modifiers of its own, two boundaries, a `block` input beside a `sample` one, an output at
+// with modifiers of its own, two boundaries, a `param` input beside a `sample` one, an output at
 // `sample * N` under a lone `.down~(N)`, and a fast read of a slow struct (§11.3). A flow reports
 // one error (§18.1), so `both`, which gathers and deals, has one.
 
@@ -40,7 +40,7 @@ flow wide() -> Char at (sample * 4) {
   ['a', 'a', 'a', 'a']
 }
 
-flow mix(a: Char at block, z: Char at sample) -> F32 at sample {
+flow mix(a: Char at param, z: Char at sample) -> F32 at sample {
   if a == z { 1.0 } else { 0.0 }
 }
 
@@ -52,11 +52,11 @@ pub flow both() -> Char at sample {
   h~('a').up~(2).down~(2) //~ E0816
 }
 
-pub flow gate(w: Bool at block) -> F32 at sample {
+pub flow gate(w: Bool at param) -> F32 at sample {
   t~('a').up~(2).when~(w).down~(2) //~ E0816
 }
 
-pub flow reset(w: Bool at block) -> F32 at sample {
+pub flow reset(w: Bool at param) -> F32 at sample {
   t~('a').up~(2).reset_if~(w).down~(2) //~ E0816
 }
 

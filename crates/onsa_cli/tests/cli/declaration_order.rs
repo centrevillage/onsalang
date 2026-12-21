@@ -86,7 +86,7 @@ const PROGRAMS: [Program; 8] = [
     Program {
         name: "B: a chain of flows through the generated types",
         blocks: &[
-            "pub flow f(x: F32 at sample, k: F32 at block) -> F32 at sample { x * k }",
+            "pub flow f(x: F32 at sample, k: F32 at param) -> F32 at sample { x * k }",
             "pub flow g(c: F32 at init, x: F32 at sample) -> f.Params at sample { f.Params { k: x } }",
             "pub flow h(x: F32 at sample) -> g.Config at sample { g.Config { c: x } }",
         ],
@@ -111,7 +111,7 @@ const PROGRAMS: [Program; 8] = [
         blocks: &[
             "pub struct St { a: F32, b: [[F32; 2]; 2] }",
             "pub flow g(x: F32 at sample, c: F32 at init) -> St at sample { St { a: x + c, b: [[x, x], [x, x]] } }",
-            "pub flow h(x: g.Out at sample, y: Str at block) -> F32 at sample { 0.0 }",
+            "pub flow h(x: g.Out at sample, y: Str at param) -> F32 at sample { 0.0 }",
             "pub flow i(x: F32 at sample) -> g.Config at sample { g.Config { c: x } }",
         ],
         tests: "",
@@ -122,9 +122,9 @@ const PROGRAMS: [Program; 8] = [
         name: "E: Params of a flow as the output of another and as an input",
         blocks: &[
             "pub struct St { a: F32, b: F32 }",
-            "pub flow g(x: F32 at sample, k: F32 at block) -> St at sample { St { a: x, b: k } }",
-            "pub flow h(x: F32 at sample, k: F32 at block) -> g.Params at sample { g.Params { k: k } }",
-            "pub flow j(x: g.Params at block, y: F32 at sample) -> F32 at sample { y }",
+            "pub flow g(x: F32 at sample, k: F32 at param) -> St at sample { St { a: x, b: k } }",
+            "pub flow h(x: F32 at sample, k: F32 at param) -> g.Params at sample { g.Params { k: k } }",
+            "pub flow j(x: g.Params at param, y: F32 at sample) -> F32 at sample { y }",
         ],
         tests: "",
         codes: &[],
@@ -146,11 +146,11 @@ const PROGRAMS: [Program; 8] = [
     Program {
         name: "O: an alias of a generated type in the heading of flows",
         blocks: &[
-            "pub flow g(x: F32 at sample, k: F32 at block) -> F32 at sample { x * k }",
+            "pub flow g(x: F32 at sample, k: F32 at param) -> F32 at sample { x * k }",
             "pub type P = g.Params",
             "pub type PP = P",
             "pub flow h(x: F32 at sample) -> PP at sample { g.Params { k: x } }",
-            "pub flow j(x: PP at block, y: F32 at sample) -> F32 at sample { y }",
+            "pub flow j(x: PP at param, y: F32 at sample) -> F32 at sample { y }",
         ],
         tests: "",
         codes: &[],
@@ -175,12 +175,12 @@ const PROGRAMS: [Program; 8] = [
 const MODULES: [(&str, &str); 3] = [
     (
         "L1",
-        "use {lm2}.{Alias}\nuse {lm3}.{g, Big}\n\npub flow h(x: g.Params at block, y: F32 at sample) -> Alias at sample { Big { v: [y, y] } }\n",
+        "use {lm2}.{Alias}\nuse {lm3}.{g, Big}\n\npub flow h(x: g.Params at param, y: F32 at sample) -> Alias at sample { Big { v: [y, y] } }\n",
     ),
     ("L2", "use {lm3}.{Big}\n\npub type Alias = Big\n"),
     (
         "L3",
-        "pub const N: U32 = 2\n\npub struct Big { v: [F32; N] }\n\npub flow g(x: F32 at sample, k: F32 at block) -> F32 at sample { x * k }\n",
+        "pub const N: U32 = 2\n\npub struct Big { v: [F32; N] }\n\npub flow g(x: F32 at sample, k: F32 at param) -> F32 at sample { x * k }\n",
     ),
 ];
 const MAIN: &str = "use {lm1}.{h}\nuse {lm3}.{g}\n\ntest \"t\" {\n  let xs: [F32; 2] = [1.0, 2.0]\n  let o = h.render(h.Params { x: g.Params { k: 1.0 } }, xs, 8.0)\n  assert o.v[0][1] == 2.0\n}\n";
@@ -528,9 +528,9 @@ const RING_ERRORS: [Failing; 7] = [
         text: true,
     },
     Failing {
-        name: "S-1066 e: a flow whose block input names a struct, and the struct that holds the Params of the flow",
+        name: "S-1066 e: a flow whose param input names a struct, and the struct that holds the Params of the flow",
         blocks: &[
-            "pub flow fl(x: F32 at sample, p: Buf[SF] at block) -> F32 at sample { x }",
+            "pub flow fl(x: F32 at sample, p: Buf[SF] at param) -> F32 at sample { x }",
             "pub struct SF { q: Buf[fl.Params] }",
         ],
         codes: Some(&["E0416", "E0416"]),

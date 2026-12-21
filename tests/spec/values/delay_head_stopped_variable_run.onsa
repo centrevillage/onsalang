@@ -4,7 +4,7 @@
 // spec = ["§11.10", "§3.5", "§11.4", "§11.3", "§9.2"]
 
 // W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument of a delay that is held by `.when~(c)`, with an index that is a variable (an input `k: U32 at sample`), on an array that is local to the flow.
-// §11.10: "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）": a tick where `c` is false still evaluates `xs[k]` and panics when `k` is out of range at that tick (§3.5), and
+// §11.10: "頭の引数と `param` の段は呼び出し側のもので、止まっている間も評価する（…panic しうる）": a tick where `c` is false still evaluates `xs[k]` and panics when `k` is out of range at that tick (§3.5), and
 // does not when `k` is in range. A stopped tick does not move the delay ("受け手の本体の `sample` は動いた刻みを指し（…`prev~` と遅延の長さはそこから数え…）"), so the value that it evaluated is not stored, and the output holds the last output
 // ("止まっている間は最後の出力を保つ（一度も動いていなければ `T.default()`）"). A panic of `process` is reported at the call of `process` in the body of the test, so each mark is on the call.
 // The array is `[x, x + 10.0, x + 20.0, x + 30.0]`, so `xs[k]` is `x + 10 * k`. The only index that is out of range is at a tick that is stopped in the panic tests below (the ticks that run have an index in range),

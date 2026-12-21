@@ -19,29 +19,29 @@
 
 use std.dsp.test.impulse
 
-pub flow vd(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow vd(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, 4)
 }
 
 // MAX = 3: the ring has 4 slots and the write position wraps every 4 samples.
-pub flow vd3(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow vd3(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, 3)
 }
 
-pub flow vd_one(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow vd_one(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, 1)
 }
 
-pub flow vd_init(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow vd_init(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, 4, 9.0)
 }
 
-pub flow vd64(x: F64 at sample, d: F64 at block) -> F64 at sample {
+pub flow vd64(x: F64 at sample, d: F64 at param) -> F64 at sample {
   vdelay~(x, d, 4)
 }
 
 // The echo of spec §17.4 with MAX = 4: y[n] = x[n] + 0.5 * y[n - d].
-pub flow echo(x: F32 at sample, time: F32 at block) -> F32 at sample {
+pub flow echo(x: F32 at sample, time: F32 at param) -> F32 at sample {
   let d = time * sample_rate()
   let line = vdelay~(^y, d, 4)
   let y = x + 0.5 * line

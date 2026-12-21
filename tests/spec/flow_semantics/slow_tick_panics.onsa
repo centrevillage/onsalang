@@ -7,7 +7,7 @@
 // the division of a tick of `sample / 4` panics when the tick reads the 0, at the frame of that tick and not at the frames between the ticks, and not in a call that holds no frame of a tick. Worked
 // out by hand: `d` is the delay of p at `sample / 4` with the init 1; the part `(100 / d) at sample` is computed at the ticks 0, 4, 8, …
 
-pub flow inv(p: I32 at block) -> I32 at sample {
+pub flow inv(p: I32 at param) -> I32 at sample {
   let d = prev~(p at (sample / 4), 1)
   (100 / d) at sample
 }

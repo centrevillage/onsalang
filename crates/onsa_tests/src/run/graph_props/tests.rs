@@ -75,7 +75,7 @@ fn an_edge_to_a_name_with_no_vertex_is_found() {
 
 #[test]
 fn a_frame_has_one_vertex_of_its_index() {
-    let clock = broken("\"m.par_0.j\" [label=\"j: U32 at init\"", "\"m.par_0.j\" [label=\"j: U32 at block\"");
+    let clock = broken("\"m.par_0.j\" [label=\"j: U32 at init\"", "\"m.par_0.j\" [label=\"j: U32 at param\"");
     finds(&clock, "the frame `m.par_0` has 0 vertices of its index `j: U32 at init`");
     let shape =
         broken("\"m.i\" [label=\"i: U32 at init\" shape=ellipse", "\"m.i\" [label=\"i: U32 at init\" shape=box");

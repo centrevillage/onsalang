@@ -16,18 +16,18 @@ pub flow sample_to_init(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow block_to_init(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow block_to_init(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = p at init                                           //~ E0815
   x
 }
 
 pub flow of_an_rt_call(x: F32 at sample) -> F32 at sample {
-  let a = half(x) at block                                    //~ E0815
+  let a = half(x) at param                                    //~ E0815
   x
 }
 
 pub flow of_an_instance_to_block(x: F32 at sample) -> F32 at sample {
-  let a = g~(x) at block                                      //~ E0815
+  let a = g~(x) at param                                      //~ E0815
   x
 }
 
@@ -38,53 +38,53 @@ pub flow of_an_instance_to_init(x: F32 at sample) -> F32 at sample {
 
 pub flow of_a_delay_result(x: F32 at sample) -> F32 at sample {
   let a = prev~(x)
-  let b = a at block                                          //~ E0815
+  let b = a at param                                          //~ E0815
   x
 }
 
-pub flow of_a_delay_of_a_promoted_block(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow of_a_delay_of_a_promoted_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p at sample)
-  let b = a at block                                          //~ E0815
+  let b = a at param                                          //~ E0815
   x
 }
 
 pub flow in_an_instance_argument(x: F32 at sample) -> F32 at sample {
-  g~(x at block)                                              //~ E0815
+  g~(x at param)                                              //~ E0815
 }
 
-// The `at` is E0815 and the first argument it gives is at `block` (E0813), over the same span: the
+// The `at` is E0815 and the first argument it gives is at `param` (E0813), over the same span: the
 // order of the codes puts E0813 first (§18.1).
 pub flow in_a_delay_argument(x: F32 at sample) -> F32 at sample {
-  prev~(x at block)                                           //~ E0813
+  prev~(x at param)                                           //~ E0813
 }
 
 pub flow in_a_par_body(x: F32 at sample) -> [F32; 2] at sample {
-  par i in 0 ..< 2 { x at block }                            //~ E0815
+  par i in 0 ..< 2 { x at param }                            //~ E0815
 }
 
 pub flow in_an_if_branch(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  if c { x at block } else { 0.0 }                            //~ E0815
+  if c { x at param } else { 0.0 }                            //~ E0815
 }
 
 pub flow in_a_match_arm(x: F32 at sample, k: U32 at sample) -> F32 at sample {
-  match k { 0 => x at block, _ => 0.0 }                       //~ E0815
+  match k { 0 => x at param, _ => 0.0 }                       //~ E0815
 }
 
 pub flow in_a_destructuring_let(x: F32 at sample) -> F32 at sample {
-  let (a, b) = (x at block, x)                                //~ E0815
+  let (a, b) = (x at param, x)                                //~ E0815
   b
 }
 
 // The other directions are not errors: a slower value is read at a faster clock, and a constant
 // goes to any clock.
-pub flow promotions(x: F32 at sample, k: F32 at init, p: F32 at block) -> F32 at sample {
-  let a = k at block
+pub flow promotions(x: F32 at sample, k: F32 at init, p: F32 at param) -> F32 at sample {
+  let a = k at param
   let b = k at sample
   let c = p at sample
   let d = x at sample
-  let e = p at block
+  let e = p at param
   let f = k at init
   let one = 1.0
-  let h = one at block
+  let h = one at param
   x + a + b + c + d + e + f + h + (1.0 at init) + (1.0 at sample)
 }

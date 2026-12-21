@@ -29,7 +29,7 @@ pub flow when_after_a_modifier(x: F32 at sample, c: Bool at sample) -> F32 at sa
   lp~(x).reset_if~(c).when(c)                       //~ E0811
 }
 
-pub flow reset_if_after_a_down(p: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow reset_if_after_a_down(p: F32 at param, c: Bool at param) -> F32 at sample {
   let y = lp~(p).down~(2).reset_if(c)               //~ E0811
   y at sample
 }

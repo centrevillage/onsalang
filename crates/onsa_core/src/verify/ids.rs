@@ -104,7 +104,7 @@ pub(super) fn table(m: &Module) -> R<()> {
             .params
             .iter()
             .filter_map(|p| match &p.2 {
-                Some(crate::params::BlockMeta::Param(meta)) => Some(meta),
+                Some(crate::params::ParamInputMeta::Param(meta)) => Some(meta),
                 _ => None,
             })
             .flat_map(|p| &p.numbers)

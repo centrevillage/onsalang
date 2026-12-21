@@ -1,4 +1,4 @@
-//! The tests of `render` and of the outcome of a call (W7-18 U1d): the stage a panic is at (`init`, `block`, the frame
+//! The tests of `render` and of the outcome of a call (W7-18 U1d): the stage a panic is at (`init`, `param`, the frame
 //! `n` of a `process`, §9.2, §11.6) and `render` as `init` and one `process` (§11.6, a call of 0 frames too). The values
 //! and the stages are worked out by hand from the spec, in the comment of each test.
 
@@ -44,7 +44,7 @@ fn ints(xs: &[i128]) -> Vec<Value> {
     xs.iter().map(|x| i32v(*x)).collect()
 }
 
-/// `render` of the flow `name` of `src` for the `init` input `a`, the `block` input `p` and the column `xs`.
+/// `render` of the flow `name` of `src` for the `init` input `a`, the `param` input `p` and the column `xs`.
 fn render_ints(src: &str, name: &'static str, (a, p): (i128, i128), xs: &[i128]) -> Seen {
     let (text, xs) = (src.to_string(), ints(xs));
     with_flow(src, name, move |view, def| {
@@ -61,31 +61,31 @@ fn render_ints(src: &str, name: &'static str, (a, p): (i128, i128), xs: &[i128])
 
 /// A flow with a division by an input of each clock, and a flow that calls it: the stage of a panic is the stage of the
 /// `let` that makes it, whatever the call it is in.
-const STAGES: &str = "flow stages(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {
+const STAGES: &str = "flow stages(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
   let k = 10 / a
   let q = 100 / p
   let s = 1000 / x
   k + q + s
 }
-flow top(a: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample { stages~(a, p, x) + 1 }
+flow top(a: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample { stages~(a, p, x) + 1 }
 ";
 
 #[test]
 fn a_call_without_a_panic_is_the_outputs_and_a_panic_is_the_stage_it_is_at() {
     // §9.2, §11.6: a = 5 gives k = 10 / 5 = 2 and p = 10 gives q = 100 / 10 = 10, and the frames x = 1000, 500, 250 give
     // s = 1, 2, 4: the outputs are k + q + s = 13, 14, 16 (the flow that calls it adds 1: 14, 15, 17). A zero for the input of
-    // a clock is the panic of that stage: a = 0 the panic of `init`, p = 0 that of `block` (the frames are not run), and a
+    // a clock is the panic of that stage: a = 0 the panic of `init`, p = 0 that of `param` (the frames are not run), and a
     // zero in the frame n is `Sample(n)`: x = 1000, 500, 0, 250 is `Sample(2)`, and the first of two zeros wins. The stage
-    // that comes first wins when more than one would panic (init before block before sample), and it is the same in the
+    // that comes first wins when more than one would panic (init before param before sample), and it is the same in the
     // flow that is called (the child's expressions are the places).
     for (name, add) in [("stages", 0), ("top", 1)] {
         let at = |a, p, xs: &[i128]| render_ints(STAGES, name, (a, p), xs);
         assert_eq!(at(5, 10, &[1000, 500, 250]), Seen::Ints(vec![13 + add, 14 + add, 16 + add]), "{name}");
         let div = PanicKind::DivZero;
         assert_eq!(at(0, 10, &[1000]), Seen::Panic(PanicAt::Init, div, "10 / a".into()), "{name}");
-        assert_eq!(at(0, 0, &[0]), Seen::Panic(PanicAt::Init, div, "10 / a".into()), "{name}: init before block");
-        assert_eq!(at(5, 0, &[1000, 500]), Seen::Panic(PanicAt::Block, div, "100 / p".into()), "{name}");
-        assert_eq!(at(5, 0, &[0]), Seen::Panic(PanicAt::Block, div, "100 / p".into()), "{name}: block before sample");
+        assert_eq!(at(0, 0, &[0]), Seen::Panic(PanicAt::Init, div, "10 / a".into()), "{name}: init before param");
+        assert_eq!(at(5, 0, &[1000, 500]), Seen::Panic(PanicAt::Param, div, "100 / p".into()), "{name}");
+        assert_eq!(at(5, 0, &[0]), Seen::Panic(PanicAt::Param, div, "100 / p".into()), "{name}: param before sample");
         let frame = |n| Seen::Panic(PanicAt::Sample(n), div, "1000 / x".into());
         assert_eq!(at(5, 10, &[1000, 500, 0, 250]), frame(2), "{name}");
         assert_eq!(at(5, 10, &[0, 0]), frame(0), "{name}: the first of two");
@@ -94,12 +94,12 @@ fn a_call_without_a_panic_is_the_outputs_and_a_panic_is_the_stage_it_is_at() {
 }
 
 #[test]
-fn a_call_of_0_frames_has_its_block_stage_and_so_its_panic() {
-    // §11.6: "a call of length 0 evaluates the `block` stage once, and not the `sample` stage": p = 0 with no frame is the
-    // panic of `block` (no frame has made it first), and p = 10 is the empty outputs, not a panic.
+fn a_call_of_0_frames_has_its_param_stage_and_so_its_panic() {
+    // §11.6: "a call of length 0 evaluates the `param` stage once, and not the `sample` stage": p = 0 with no frame is the
+    // panic of `param` (no frame has made it first), and p = 10 is the empty outputs, not a panic.
     assert_eq!(
         render_ints(STAGES, "stages", (5, 0), &[]),
-        Seen::Panic(PanicAt::Block, PanicKind::DivZero, "100 / p".into())
+        Seen::Panic(PanicAt::Param, PanicKind::DivZero, "100 / p".into())
     );
     assert_eq!(render_ints(STAGES, "stages", (5, 10), &[]), Seen::Ints(vec![]));
 }
@@ -139,14 +139,14 @@ fn a_fault_that_is_no_panic_is_an_error_and_not_an_outcome() {
 #[test]
 fn a_column_of_another_length_than_the_frames_is_a_panic_of_the_start_of_the_call_and_moves_no_state() {
     // §11.6: the lengths of the `sample` spans must be equal, and "differ is a panic; the lengths are compared at the start of
-    // the call, once, before any state is moved". `sum` is `s = x + prev~(^s)` with `b = cb(p)` of `block` and the output `s`:
+    // the call, once, before any state is moved". `sum` is `s = x + prev~(^s)` with `b = cb(p)` of `param` and the output `s`:
     // a call of x = 1, 2 is 1, 3 (`Ok`); one of the columns x = 1, 2, 3 with `frames` 2 (and one of x = 1, 2 with `frames` 3)
-    // is the panic `Length` at `PanicAt::Start`, whichever is longer; it did not move the state: the `block` stage has not run
+    // is the panic `Length` at `PanicAt::Start`, whichever is longer; it did not move the state: the `param` stage has not run
     // (`cb` was called once, by the first call), the time is still 2, and the next call of x = 4 gives 3 + 4 = 7.
     // `Fault::Panic(Length)` is also what `process` (no outcome) returns.
     counter!(row_b, N_B);
     let src = format!(
-        "{}flow sum(p: I32 at block, x: I32 at sample) -> I32 at sample {{
+        "{}flow sum(p: I32 at param, x: I32 at sample) -> I32 at sample {{
   let b = cb(p)
   let s = x + prev~(^s) + 0 * b
   s
@@ -185,9 +185,9 @@ fn a_column_of_another_length_than_the_frames_is_a_panic_of_the_start_of_the_cal
 #[test]
 fn render_is_init_and_one_process_and_the_init_input_reaches_the_output() {
     // §11.6: `render(cfg, params, ..)` is `init(cfg)` and one `process`. `ramp` has p[0] = start (the `init` input) and
-    // p[n + 1] = p[n] + step (`block`), and its output is p. start = 2.0, step = 0.5 over 4 frames: 2.0, 2.5, 3.0, 3.5;
+    // p[n + 1] = p[n] + step (`param`), and its output is p. start = 2.0, step = 0.5 over 4 frames: 2.0, 2.5, 3.0, 3.5;
     // start = 10.0, step = -1.0 over 3: 10.0, 9.0, 8.0. It is what `init` then `process` give (one call of 4 frames).
-    let src = "flow ramp(start: F32 at init, step: F32 at block) -> F32 at sample {
+    let src = "flow ramp(start: F32 at init, step: F32 at param) -> F32 at sample {
   let p = prev~(^q, start)
   let q = p + step
   p
@@ -216,16 +216,16 @@ fn render_is_init_and_one_process_and_the_init_input_reaches_the_output() {
 }
 
 #[test]
-fn render_makes_the_init_once_the_block_stage_once_and_the_frames_it_is_given() {
-    // §11.6: `init` once, `block` once for the whole call (the `block` input is constant over it), `sample` for each frame,
-    // and with 0 frames the first two only. a = 1000 (`init`), p = 100 (`block`), the `let` of `sample` counts its frames:
+fn render_makes_the_init_once_the_param_stage_once_and_the_frames_it_is_given() {
+    // §11.6: `init` once, `param` once for the whole call (the `param` input is constant over it), `sample` for each frame,
+    // and with 0 frames the first two only. a = 1000 (`init`), p = 100 (`param`), the `let` of `sample` counts its frames:
     // c = 1, 2, 3, so the output k + b + s = 1000 + 100 + c: 1101, 1102, 1103; the counts are [1, 1, 3]; for 0 frames the
     // outputs are empty and the counts [1, 1, 0].
     counter!(row_i, N_I);
     counter!(row_b, N_B);
     counter!(row_s, N_S);
     let src = format!(
-        "{}flow cnt(a: I32 at init, p: I32 at block) -> I32 at sample {{
+        "{}flow cnt(a: I32 at init, p: I32 at param) -> I32 at sample {{
   let k = ci(a)
   let b = cb(p)
   let c = prev~(^c) + 1
@@ -255,8 +255,8 @@ fn render_takes_the_frames_from_the_columns_of_a_flow_with_sample_inputs_and_fro
     // §11.6: "a flow with `sample` inputs takes no `frames`, and uses the length of the `Span`s". `dbl` of x = 1, 2, 3, 4, 5 and
     // g = 3.0 is 3, 6, 9, 12, 15 (5 frames, from the column); with a column of 0 values the outputs are empty. A `frames` for
     // a flow that has a `sample` input, and none for one that has not, are not a call the API has: an error of the call.
-    let src = "flow dbl(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
-flow none(g: F32 at block) -> F32 at sample { g }";
+    let src = "flow dbl(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
+flow none(g: F32 at param) -> F32 at sample { g }";
     let text = src.to_string();
     let got = with_flow(src, "dbl", {
         let text = text.clone();

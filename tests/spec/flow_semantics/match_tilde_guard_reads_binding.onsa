@@ -40,44 +40,44 @@ rt fn sel_second(v: U32, k: U32) -> U32 {
 }
 
 // The target at `init` (S-1131 U3b/b, v1_init_sample).
-pub flow fa_an_init_target_and_a_sample_guard(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fa_an_init_target_and_a_sample_guard(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ n {
     b2 if b2 < 2 && x > 0.0 => acc~(x),
     _ => 0.5,
   }
 }
 
-pub flow fb_an_init_target_and_a_sample_guard(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fb_an_init_target_and_a_sample_guard(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   let sel = sel_x(n, x)
   let t0 = acc~(x)
   let t1 = 0.5
   if sel == 0 { t0 } else { t1 }
 }
 
-// The target at `block` (v2_block_sample).
-pub flow fa_a_block_target_and_a_sample_guard(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+// The target at `param` (v2_block_sample).
+pub flow fa_a_block_target_and_a_sample_guard(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ k {
     b2 if b2 < 2 && x > 0.0 => acc~(x),
     _ => 0.5,
   }
 }
 
-pub flow fb_a_block_target_and_a_sample_guard(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fb_a_block_target_and_a_sample_guard(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   let sel = sel_x(k, x)
   let t0 = acc~(x)
   let t1 = 0.5
   if sel == 0 { t0 } else { t1 }
 }
 
-// The binding and a `block` input in one comparison (c3_round_mul).
-pub flow fa_a_guard_of_the_binding_times_a_block_input(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+// The binding and a `param` input in one comparison (c3_round_mul).
+pub flow fa_a_guard_of_the_binding_times_a_block_input(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ n {
     b if F32.from(b) * F32.from(k) > 1.0 => acc~(x),
     _ => 0.5,
   }
 }
 
-pub flow fb_a_guard_of_the_binding_times_a_block_input(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fb_a_guard_of_the_binding_times_a_block_input(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   let sel = sel_k(n, k)
   let t0 = acc~(x)
   let t1 = 0.5
@@ -85,14 +85,14 @@ pub flow fb_a_guard_of_the_binding_times_a_block_input(x: F32 at sample, k: U32 
 }
 
 // The binding and a `sample` input in one comparison (c6_b_sample).
-pub flow fa_a_guard_of_the_binding_plus_a_sample_input(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fa_a_guard_of_the_binding_plus_a_sample_input(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ n {
     b if F32.from(b) + x > 1.0 => acc~(x),
     _ => 0.5,
   }
 }
 
-pub flow fb_a_guard_of_the_binding_plus_a_sample_input(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fb_a_guard_of_the_binding_plus_a_sample_input(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   let sel = sel_s(n, x)
   let t0 = acc~(x)
   let t1 = 0.5
@@ -100,7 +100,7 @@ pub flow fb_a_guard_of_the_binding_plus_a_sample_input(x: F32 at sample, k: U32 
 }
 
 // The guard in the second arm (v4_init_second_arm).
-pub flow fa_the_guard_of_the_second_arm(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fa_the_guard_of_the_second_arm(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ n {
     0 => 1.0,
     b2 if b2 < 2 && k > 0 => acc~(x),
@@ -108,7 +108,7 @@ pub flow fa_the_guard_of_the_second_arm(x: F32 at sample, k: U32 at block, n: U3
   }
 }
 
-pub flow fb_the_guard_of_the_second_arm(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fb_the_guard_of_the_second_arm(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   let sel = sel_second(n, k)
   let t0 = 1.0
   let t1 = acc~(x)
@@ -117,14 +117,14 @@ pub flow fb_the_guard_of_the_second_arm(x: F32 at sample, k: U32 at block, n: U3
 }
 
 // A body that reads the binding too, at the clock of the guard (`sample`).
-pub flow fa_a_body_that_reads_the_binding_too(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fa_a_body_that_reads_the_binding_too(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   match~ k {
     b2 if b2 < 2 && x > 0.0 => acc~(x + F32.from(b2)),
     _ => 0.5,
   }
 }
 
-pub flow fb_a_body_that_reads_the_binding_too(x: F32 at sample, k: U32 at block, n: U32 at init) -> F32 at sample {
+pub flow fb_a_body_that_reads_the_binding_too(x: F32 at sample, k: U32 at param, n: U32 at init) -> F32 at sample {
   let sel = sel_x(k, x)
   let b2 = if sel == 0 { k } else { 0 }
   let t0 = acc~(x + F32.from(b2))
@@ -151,7 +151,7 @@ test "an init target and a sample guard gives the output of its rewrite" {
   }
 }
 
-test "a block target and a sample guard gives the output of its rewrite" {
+test "a param target and a sample guard gives the output of its rewrite" {
   let xs: [F32; 6] = [1.0, -0.5, 2.0, 0.0, 0.25, -1.0]
   for n in 0 ..< 3 {
     var oa: [F32; 6] = [0.0; 6]
@@ -170,7 +170,7 @@ test "a block target and a sample guard gives the output of its rewrite" {
   }
 }
 
-test "a guard of the binding times a block input gives the output of its rewrite" {
+test "a guard of the binding times a param input gives the output of its rewrite" {
   let xs: [F32; 6] = [1.0, -0.5, 2.0, 0.0, 0.25, -1.0]
   for n in 0 ..< 3 {
     var oa: [F32; 6] = [0.0; 6]

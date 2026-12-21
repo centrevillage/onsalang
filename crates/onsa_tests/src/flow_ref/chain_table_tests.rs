@@ -204,14 +204,14 @@ fn feed(q: i32, arg: Arg, p: &[f32], c: usize) -> Io {
 
 /// What the caller reads of the call in each of its frames, the frames in a row: a burst is spread, the others are the one value.
 fn model_run(head: Head, ratios: &[i32], arg: Arg, p: &[f32]) -> Vec<f32> {
-    // §11.3: a slow port given a value of the parameter kinds reads p at the run. A port a boundary gathers eats only the frames of its grid, where both readings give the same value.
-    let block = arg == Arg::Param && head.ks[0] < 0;
+    // §11.3: a slow port given a tickless value reads p at the run. A port a boundary gathers eats only the frames of its grid, where both readings give the same value.
+    let param = arg == Arg::Param && head.ks[0] < 0;
     let mut part = Part::build(head, ratios);
     let ks = part.ks();
     let mut got = Vec::new();
     for c in 0..p.len() {
         let ins: Vec<Io> =
-            ks.iter().map(|q| if block && *q < 0 { Io::One(p[c]) } else { feed(*q, arg, p, c) }).collect();
+            ks.iter().map(|q| if param && *q < 0 { Io::One(p[c]) } else { feed(*q, arg, p, c) }).collect();
         got.extend(part.step(c as u64, c, &ins).elems());
     }
     got
@@ -286,13 +286,13 @@ impl Row {
                 };
                 let (call, ret) = read_call(&format!("{head}{}", chain_all(ratios)), self.out_clock());
                 format!(
-                    "flow {}(x: F32 at sample, one: F32 at block, p: F32 at block) -> {ret} at sample {{\n{lets}  {call}\n}}\n",
+                    "flow {}(x: F32 at sample, one: F32 at param, p: F32 at param) -> {ret} at sample {{\n{lets}  {call}\n}}\n",
                     self.name()
                 )
             }
             Row::Out { m, ratios } => {
                 let (call, ret) = read_call(&format!("ob_{}~(one, w){}", tag(*m), chain_all(ratios)), self.out_clock());
-                format!("flow {}(one: F32 at block, w: F32 at block) -> {ret} at sample {{ {call} }}\n", self.name())
+                format!("flow {}(one: F32 at param, w: F32 at param) -> {ret} at sample {{ {call} }}\n", self.name())
             }
         }
     }
@@ -318,7 +318,7 @@ fn source(rows: &[Row]) -> String {
     let mut s = flows();
     for d in [1, 2] {
         s += &format!(
-            "flow ibs_d{d}(x: F32 at sample, one: F32 at block) -> F32 at sample {{\n  let lf = prev~(one at (sample / {}), 1.0)\n  let cnt = prev~(^cnt) + lf\n  x + (cnt at sample) * 100000.0\n}}\n",
+            "flow ibs_d{d}(x: F32 at sample, one: F32 at param) -> F32 at sample {{\n  let lf = prev~(one at (sample / {}), 1.0)\n  let cnt = prev~(^cnt) + lf\n  x + (cnt at sample) * 100000.0\n}}\n",
             two(-d)
         );
     }
@@ -370,7 +370,7 @@ fn longer() -> Vec<Vec<i32>> {
 }
 
 fn rows_in_two() -> Vec<Row> {
-    // 16 chains (r1, r2) in {-2, -1, 1, 2}^2 and the 5 ports k, each with a stream (element i is `i + 1`) and with `p` of `block` (changing at the cuts of the calls of `process`).
+    // 16 chains (r1, r2) in {-2, -1, 1, 2}^2 and the 5 ports k, each with a stream (element i is `i + 1`) and with `p` of `param` (changing at the cuts of the calls of `process`).
     let mut rows = Vec::new();
     for ratios in pairs() {
         for k in RANGE {

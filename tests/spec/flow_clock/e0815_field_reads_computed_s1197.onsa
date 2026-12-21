@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.3", "§11.4", "§11.9", "§11.11", "§18.1"]
 
-// W7-11 U2c/t, S-1197 (spec §11.3: "条件の位置の中では、その位置を選ぶ条件が全て定数・`init`・その式と同じ刻みで決まるときだけ書け…条件のどれかが他の段（`block`、別の刻み、`sample`）で決まる位置には書けない（E0815…）。名前と、そのフィールド・組の要素の連なりを
+// W7-11 U2c/t, S-1197 (spec §11.3: "条件の位置の中では、その位置を選ぶ条件が全て定数・`init`・その式と同じ刻みで決まるときだけ書け…条件のどれかが他の段（`param`、別の刻み、`sample`）で決まる位置には書けない（E0815…）。名前と、そのフィールド・組の要素の連なりを
 // 取り出すだけの式（括弧を通す）は…書ける…。配列の添字の読み（`m[0]`）と、添字を挟む連なり（`ps[0].vel`）は計算した部分式で、ここには書けない（上の E0815）"): a part that is computed from an event value or from a value of a slower tick, and that is not a name with
 // a chain of fields and elements, cannot stand where a condition of another clock selects it: an index (`m[0]`, `m.xs[1]`, `m[0].vel`, `ps[0].vel`), an arithmetic on the field (`m.vel * 2.0`), a comparison on the right of `&&`, a call that takes the field out (`vel_of(m)`),
 // a `match` written in the branch, and the time of a tick (`(sample_tick() at (sample / 4)) at sample`, S-1210). E0815 at the part. No candidate is promised, so none is checked. The reads of a name and of its fields that are accepted are in
@@ -89,7 +89,7 @@ pub flow index_in_the_body_of_a_par(m: [F32; 2] at event, x: F32 at sample, g: B
 
 // ---------------------------------------------------------------- a value of the tick `sample / 4`
 
-pub flow slow_index_of_an_array(p: F32 at block, x: F32 at sample, g: Bool at sample) -> F32 at sample {
+pub flow slow_index_of_an_array(p: F32 at param, x: F32 at sample, g: Bool at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let arr = [a, a * 2.0]
   if g { arr[0] at sample } else { x }   //~ E0815
@@ -100,25 +100,25 @@ pub flow slow_index_of_the_results_of_copies(x: F32 at sample, g: Bool at sample
   if g { ps[0].vel at sample } else { x }   //~ E0815
 }
 
-pub flow slow_arithmetic_on_a_field(p: F32 at block, x: F32 at sample, g: Bool at sample) -> F32 at sample {
+pub flow slow_arithmetic_on_a_field(p: F32 at param, x: F32 at sample, g: Bool at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let s = M { vel: a, q: 2.0, on: a > 0.5 }
   if g { (s.vel * 2.0) at sample } else { x }   //~ E0815
 }
 
-pub flow slow_comparison_on_the_right_of_an_and(p: F32 at block, x: F32 at sample, g: Bool at sample) -> F32 at sample {
+pub flow slow_comparison_on_the_right_of_an_and(p: F32 at param, x: F32 at sample, g: Bool at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let s = M { vel: a, q: 2.0, on: a > 0.5 }
   if g && ((s.vel > 0.5) at sample) { x } else { 0.0 }   //~ E0815
 }
 
-pub flow slow_call_that_takes_the_field_out(p: F32 at block, x: F32 at sample, g: Bool at sample) -> F32 at sample {
+pub flow slow_call_that_takes_the_field_out(p: F32 at param, x: F32 at sample, g: Bool at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let s = M { vel: a, q: 2.0, on: a > 0.5 }
   if g { vel_of_m(s) at sample } else { x }   //~ E0815
 }
 
-pub flow slow_arm_of_a_match_on_an_index(p: F32 at block, x: F32 at sample, k: U32 at sample) -> F32 at sample {
+pub flow slow_arm_of_a_match_on_an_index(p: F32 at param, x: F32 at sample, k: U32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let arr = [a, a * 2.0]
   match k { 0 => arr[1] at sample, _ => x }   //~ E0815

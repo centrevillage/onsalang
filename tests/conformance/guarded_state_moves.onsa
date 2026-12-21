@@ -42,7 +42,7 @@
 // An owned arm with a guard (§7) of a state (§12.7) owns its payload once it is chosen: a guard that reads its binding
 // reads the value whole, and one that is false leaves it to the next arm, of an `Option` and of a pair in it.
 
-flow saw(f0: F32 at block) -> F32 at sample {
+flow saw(f0: F32 at param) -> F32 at sample {
   let phase = prev~(^phase) + (f0 / sample_rate())
   (2.0 * phase) - 1.0
 }

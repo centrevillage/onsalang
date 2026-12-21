@@ -13,7 +13,7 @@
 // With an `.when~` outside that stops the part at the frames 9 and 10 (`n` is the frame number + 1, so `n != 10.0 && n != 11.0`), the output keeps the last one and the count goes on at the frame 11: the delay of the
 // condition is of the caller and is not stopped (§11.10: what stops is the receiver's processing of the `sample`; the stopped frames read the held condition as the caller gives it).
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -50,7 +50,7 @@ pub flow prev_in_cond_stopped_outside() -> F32 at sample {
   acc~(1.0).when~(prev~(k) > 1.0).when~(n != 10.0 && n != 11.0)
 }
 
-pub flow burst_under_an_outer_when(d: Bool at block) -> F32 at sample {
+pub flow burst_under_an_outer_when(d: Bool at param) -> F32 at sample {
   let k8 = acc~(1.0).down~(8)
   mk4c~().when~(prev~(k8) > 0.0).down~(4).when~(d) at sample
 }

@@ -27,7 +27,7 @@ flow hit(a: U32 at event, b: U32 at event) -> U32 at sample { cnt~(a).reset_if~(
 flow part(m: U32 at event, s: U32 at sample) -> (U32, U32, U32) at event {  // 走りごとに (イベントの和, 頭の入力, 時間) を出す
   let n = prev~(^n) + m
   Some((n at sample, s, sample_tick())) }
-flow partb(m: U32 at event, s: U32 at block) -> (U32, U32, U32) at event { // part の s を block にしたもの
+flow partb(m: U32 at event, s: U32 at param) -> (U32, U32, U32) at event { // part の s を param にしたもの
   let n = prev~(^n) + m
   Some((n at sample, s at sample, sample_tick())) }
 flow epart(m: U32 at event) -> (U32, U32) at event { Some((m, sample_tick())) }  // イベントごとに (値, 時間) を出す
@@ -450,18 +450,18 @@ flow e1(m: U32 at event) -> (U32, U32, U32) at event {
 ### e2
 
 ```onsa
-flow e2(m: U32 at event, b: U32 at block) -> (U32, U32, U32) at event {
+flow e2(m: U32 at event, b: U32 at param) -> (U32, U32, U32) at event {
   let o = partb~(m, b).up~(2)
   Some(o)
 }
 ```
 
-- `block` の入力 `b`: `7`
+- `param` の入力 `b`: `7`
 - イベント（位置, 入力, 値。境界が渡す順）: `(1,'m',1) (2,'m',2)`
 - フレーム: 3
 - 期待の出力（位置, 値）: `(0,(0,7,0)) (0,(0,7,1)) (1,(1,7,2)) (1,(1,7,3)) (2,(3,7,4)) (2,(3,7,5))`
 - 模型: 一致
-- 注: .up~(2) だけの頭の sample の入力は sample * 2 になり、パラメータの種類しか渡せない（§11.4・§11.11）。イベントはその位置の最初の刻みの前。出すイベントは同じ位置に内側の刻みの順
+- 注: .up~(2) だけの頭の sample の入力は sample * 2 になり、刻まない値しか渡せない（§11.4・§11.11）。イベントはその位置の最初の刻みの前。出すイベントは同じ位置に内側の刻みの順
 
 ### e3
 

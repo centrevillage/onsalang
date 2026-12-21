@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 fn bulk_marks_only_the_delay_buffer() {
     for (input, value, out, path) in [
         ("sample", "(delay~(delay~(x, 2), 4))", "line", "line"),
-        ("block", "vdelay~(x at (sample / 4), 2.0, 4)", "line at sample", "line.vdelay_0"),
+        ("param", "vdelay~(x at (sample / 4), 2.0, 4)", "line at sample", "line.vdelay_0"),
     ] {
         let m = crate::tests::core(&format!(
             "pub flow f(x: F32 at {input}) -> F32 at sample {{\n  @mem(bulk) let line = {value}\n  {out}\n}}"
@@ -72,7 +72,7 @@ fn the_replicas_of_a_par_store_in_a_loop_after_the_output() {
 /// of it is the place it is made in, not a copy of a temporary (R-565).
 #[test]
 fn the_value_of_a_par_is_built_in_its_place() {
-    let src = "flow ramp(step: F32 at block) -> F32 at sample {
+    let src = "flow ramp(step: F32 at param) -> F32 at sample {
   let p = prev~(^p) + step
   p
 }
@@ -109,7 +109,7 @@ pub flow f(x: F32 at sample) -> F32 at sample {
 /// `let` with a `prev~` and a `delay~` (the form of R-498): about 4 `n`
 /// fields of the state.
 fn wide(n: usize) -> String {
-    let mut src = String::from("pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {\n");
+    let mut src = String::from("pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n");
     let mut prev = "x".to_string();
     for k in 0..n {
         src += &format!("  let a{k}: F32 = p * {k}.5\n  let t{k} = {prev} + prev~(x * a{k}) + delay~(x, 2)\n");
@@ -153,7 +153,7 @@ fn heavy_the_lowering_of_a_flow_is_linear_in_its_state() {
 #[test]
 fn an_if_tilde_evaluates_its_conditions_then_every_branch() {
     let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, p: F32 at block, q: F32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, p: F32 at param, q: F32 at param) -> F32 at sample {
   if~ p > 1.0 { acc~(x) } else if q * 2.0 > 1.0 { acc~(x * (q + 1.0)) } else { x }
 }";
     let t = tick(src, "f");
@@ -191,13 +191,13 @@ pub flow f(x: F32 at sample, k: U32 at sample) -> F32 at sample {
     assert!(arm < first && first < second && second < body0 && body0 < body1 && body1 < choice, "{t}");
 }
 
-/// S-1131: a binding read at `block` has a place in `ctl`, declared at its
+/// S-1131: a binding read at `param` has a place in `ctl`, declared at its
 /// head; the arm of a node is chosen before it, once in a scope however
 /// many nodes of the arm read it, and the arms before it with it.
 #[test]
-fn the_bindings_read_at_block_have_places_and_an_arm_is_chosen_once() {
-    let src = "pub flow lp(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
-pub flow f(x: F32 at sample, o: Option[F32] at block, n: I32 at block) -> F32 at sample {
+fn the_bindings_read_at_param_have_places_and_an_arm_is_chosen_once() {
+    let src = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
+pub flow f(x: F32 at sample, o: Option[F32] at param, n: I32 at param) -> F32 at sample {
   match~ o {
     Some(v) if n > 0 => lp~(x, v + 1.0),
     Some(w) => lp~(x, w) + lp~(x, w * 2.0) + lp~(x, w * 3.0),
@@ -223,7 +223,7 @@ pub flow f(x: F32 at sample, o: Option[F32] at block, n: I32 at block) -> F32 at
 #[test]
 fn a_match_tilde_a_past_value_chooses_is_chosen_at_the_end_and_its_calls_are_where_they_are_written() {
     let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, o: Option[F32] at block) -> F32 at sample {
+pub flow f(x: F32 at sample, o: Option[F32] at param) -> F32 at sample {
   let y = prev~(match~ ^v { Some(b) => acc~(x) + ((prev~(b at (sample / 4))) at sample), None => acc~(x * 2.0) })
   let v: Option[F32] = o
   y + x

@@ -3,48 +3,48 @@
 // mode = "test"
 // spec = ["§11.3", "§9.2"]
 
-// W7-09 U2s/t, S-1166, S-1196, S-1157 (spec §11.3): "条件が決まる段は、その条件を評価する段と、条件の式のクロック（`at` で付けたクロックを含む）の段のうち速い方である。`let` の名前を条件にしても同じである"、"条件のどれかが `init`・`block` より後の段（イベント、`sample / N`、`sample`）で決まるなら巻き上げず、評価が届いたときに評価する"; the example `hoist`: `let c = if (d != 0) at sample { … }` and `let g = (d != 0) at sample` with `let e = if g { … }` (`d` is `block`) are conditions decided at `sample` ("条件が `sample` で決まるので、割り算は届いたときに計算する").
-// So a part of `block` in a branch under such a condition is evaluated where the evaluation reaches it: a call of 0 frames does not panic and a frame that takes the branch does. "条件に `at` を書いた式は、
-// 全体がパラメータの種類の値でも、条件が決まる段で選ぶ" (the whole `if` of a `let` is a `sample` expression). `x` is the `sample` input, `d` and `e` of `block`; `d - 1` is 0 for d = 1,
-// so d = 1 is the panic of each flow. A condition of `init` that `at block` makes `block` is in hoist_cond_at_stage_init_block.onsa; the guard of a `match` with `at sample` in hoist_cond_at_guard.onsa.
+// W7-09 U2s/t, S-1166, S-1196, S-1157 (spec §11.3): "条件が決まる段は、その条件を評価する段と、条件の式のクロック（`at` で付けたクロックを含む）の段のうち速い方である。`let` の名前を条件にしても同じである"、"条件のどれかが `init`・`param` より後の段（イベント、`sample / N`、`sample`）で決まるなら巻き上げず、評価が届いたときに評価する"; the example `hoist`: `let c = if (d != 0) at sample { … }` and `let g = (d != 0) at sample` with `let e = if g { … }` (`d` is `param`) are conditions decided at `sample` ("条件が `sample` で決まるので、割り算は届いたときに計算する").
+// So a part of `param` in a branch under such a condition is evaluated where the evaluation reaches it: a call of 0 frames does not panic and a frame that takes the branch does. "条件に `at` を書いた式は、
+// 全体が刻まない値でも、条件が決まる段で選ぶ" (the whole `if` of a `let` is a `sample` expression). `x` is the `sample` input, `d` and `e` of `param`; `d - 1` is 0 for d = 1,
+// so d = 1 is the panic of each flow. A condition of `init` that `at param` makes `param` is in hoist_cond_at_stage_init_block.onsa; the guard of a `match` with `at sample` in hoist_cond_at_guard.onsa.
 
-pub flow direct(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow direct(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if (d != 0) at sample { x * F32.from(100 / (d - 1)) } else { x }
 }
 
-pub flow through_let(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow through_let(x: F32 at sample, d: I32 at param) -> F32 at sample {
   let g = (d != 0) at sample
   if g { x * F32.from(100 / (d - 1)) } else { x }
 }
 
-pub flow match_object_at_sample(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
+pub flow match_object_at_sample(x: F32 at sample, o: Option[I32] at param) -> F32 at sample {
   match (o at sample) {
     Some(v) => x * F32.from(100 / v),
     None => x,
   }
 }
 
-pub flow and_left_at_sample(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow and_left_at_sample(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if ((d != 0) at sample) && F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
 // The second condition is under the first, which is decided at `sample`, so it is reached by the frame.
-pub flow tilde_second_condition(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow tilde_second_condition(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if~ (d == 0) at sample { prev~(x) + 10.0 } else if F32.from(100 / (d - 1)) > x { 2.0 } else { 3.0 }
 }
 
-pub flow block_outside_at_sample_inside(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
+pub flow block_outside_at_sample_inside(x: F32 at sample, d: I32 at param, e: I32 at param) -> F32 at sample {
   if e != 0 { if (d != 0) at sample { x * F32.from(100 / (d - 1)) } else { x } } else { 0.0 }
 }
 
-pub flow in_a_par(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow in_a_par(x: F32 at sample, d: I32 at param) -> F32 at sample {
   let ys = par i in 0 ..< 2 {
     if (d != 0) at sample { x * F32.from(100 / (d - 1)) + F32.from(i) } else { x }
   }
   ys[0] + ys[1]
 }
 
-pub flow whole_if(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow whole_if(x: F32 at sample, d: I32 at param) -> F32 at sample {
   let y = if (d != 0) at sample { 100 / (d - 1) } else { 0 }
   x + F32.from(y)
 }
@@ -146,7 +146,7 @@ test "if~ chain: d = 1 panics in the frame that reaches the second condition" {
   assert o.out[0] == 0.0
 }
 
-test "a condition of block outside a condition of sample inside: e = 1, d = 1 does not panic in a call of 0 frames; the values" {
+test "a condition of param outside a condition of sample inside: e = 1, d = 1 does not panic in a call of 0 frames; the values" {
   // e = 0: 0.0. e = 1, d = 0: x. e = 1, d = 6: x * 20.
   let xs: [F32; 1] = [2.0]
   var out: [F32; 1] = [7.0]
@@ -161,9 +161,9 @@ test "a condition of block outside a condition of sample inside: e = 1, d = 1 do
   assert out[0] == 40.0
 }
 
-test "a condition of block outside a condition of sample inside: e = 1, d = 1 panics in the frame" {
+test "a condition of param outside a condition of sample inside: e = 1, d = 1 panics in the frame" {
   let xs: [F32; 1] = [2.0]
-  let o = block_outside_at_sample_inside.render(block_outside_at_sample_inside.Params { d: 1, e: 1 }, xs, 8.0) //~ PANIC "a condition of block outside a condition of sample inside: e = 1, d = 1 panics in the frame"
+  let o = block_outside_at_sample_inside.render(block_outside_at_sample_inside.Params { d: 1, e: 1 }, xs, 8.0) //~ PANIC "a condition of param outside a condition of sample inside: e = 1, d = 1 panics in the frame"
   assert o.out[0] == 0.0
 }
 

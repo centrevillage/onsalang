@@ -4,7 +4,7 @@
 // spec = ["§11.6", "§15.1"]
 
 // R-273: the items generated for a flow (§11.6) do not depend on the order in which the flow and the types of
-// its heading are declared in a module (§15.1). The types here are the type of a `block` input and of an
+// its heading are declared in a module (§15.1). The types here are the type of a `param` input and of an
 // `init` input (structs), an alias of an array whose length is a constant, and the aliases of one type that
 // decide that the namespace has `process_inplace`. These shapes were right in both orders when R-273 was
 // found (only the struct output was wrong, `generated_order_out_struct_*`); the pair keeps them right when
@@ -28,8 +28,8 @@ pub type Level = F32
 
 pub type Count = I32
 
-// The type of a `block` input is a struct: the field `gain` of `Params` has it.
-pub flow scaled(gain: Gain at block, x: F32 at sample) -> F32 at sample {
+// The type of a `param` input is a struct: the field `gain` of `Params` has it.
+pub flow scaled(gain: Gain at param, x: F32 at sample) -> F32 at sample {
   x * gain.v
 }
 
@@ -53,7 +53,7 @@ pub flow halve(x: Level at sample) -> F32 at sample {
   x * 0.5
 }
 
-test "a struct as the type of a block input" {
+test "a struct as the type of a param input" {
   var st = scaled.init(8.0)
   let xs: [F32; 2] = [1.0, 2.0]
   var ys: [F32; 2] = [0.0; 2]

@@ -25,7 +25,7 @@ use std.math.floor
 
 const N: U32 = 4
 
-pub flow saw(f0: F32 at block) -> F32 at sample {
+pub flow saw(f0: F32 at param) -> F32 at sample {
   let phase = wrap01(prev~(^phase) + f0 / sample_rate())
   2.0 * phase - 1.0
 }
@@ -38,16 +38,16 @@ pub rt fn total(xs: [F32; 4]) -> F32 {
   xs[0] + xs[1] + xs[2] + xs[3]
 }
 
-pub flow in_a_let(f0: F32 at block) -> [F32; 4] at sample {
+pub flow in_a_let(f0: F32 at param) -> [F32; 4] at sample {
   let saws = par i in 0 ..< 4 { saw~(f0) } //~ E0811
   saws
 }
 
-pub flow as_the_tail(f0: F32 at block) -> [F32; 4] at sample {
+pub flow as_the_tail(f0: F32 at param) -> [F32; 4] at sample {
   par i in 0 ..< 4 { saw~(f0) } //~ E0811
 }
 
-pub flow as_an_argument(f0: F32 at block) -> F32 at sample {
+pub flow as_an_argument(f0: F32 at param) -> F32 at sample {
   total(par i in 0 ..< 4 { saw~(f0) }) //~ E0811
 }
 
@@ -55,28 +55,28 @@ pub flow with_a_delay_in_the_body(x: F32 at sample) -> [F32; 4] at sample {
   par i in 0 ..< 4 { prev~(x * F32.from(i)) } //~ E0811
 }
 
-pub flow with_a_constant_count(f0: F32 at block) -> [F32; N] at sample {
+pub flow with_a_constant_count(f0: F32 at param) -> [F32; N] at sample {
   par i in 0 ..< N { saw~(f0 * (1.0 + F32.from(i))) } //~ E0811
 }
 
-pub flow with_a_lower_bound(f0: F32 at block) -> [F32; 3] at sample {
+pub flow with_a_lower_bound(f0: F32 at param) -> [F32; 3] at sample {
   par i in 2 ..< 5 { saw~(f0 * F32.from(i)) } //~ E0811
 }
 
-pub flow with_a_block_body(f0: F32 at block, detune: F32 at block) -> [F32; 4] at sample {
+pub flow with_a_block_body(f0: F32 at param, detune: F32 at param) -> [F32; 4] at sample {
   let saws = par i in 0 ..< 4 { //~ E0811
     saw~(f0 * (1.0 + detune * F32.from(i)))
   }
   saws
 }
 
-pub flow after_a_par_with_the_tilde(f0: F32 at block) -> F32 at sample {
+pub flow after_a_par_with_the_tilde(f0: F32 at param) -> F32 at sample {
   let lows = par~ i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) }
   let highs = par i in 0 ..< 4 { saw~(f0 * (5.0 + F32.from(i))) } //~ E0811
   total(lows) + total(highs)
 }
 
-pub flow two_without_the_tilde_in_one_flow(f0: F32 at block) -> F32 at sample {
+pub flow two_without_the_tilde_in_one_flow(f0: F32 at param) -> F32 at sample {
   let lows = par i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) } //~ E0811
   let highs = par i in 0 ..< 4 { saw~(f0 * (5.0 + F32.from(i))) }
   total(lows) + total(highs)
@@ -84,7 +84,7 @@ pub flow two_without_the_tilde_in_one_flow(f0: F32 at block) -> F32 at sample {
 
 // ---- Not errors ----
 
-pub flow fine(f0: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow fine(f0: F32 at param, x: F32 at sample) -> F32 at sample {
   let lows = par~ i in 0 ..< 4 { saw~(f0 * (1.0 + F32.from(i))) }
   let highs = par i in 0 ..< 4 { x * F32.from(i) }
   total(lows) + total(highs)

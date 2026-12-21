@@ -58,10 +58,10 @@ pub flow uses_the_built_ins(x: F32 at sample) -> F32 at sample {
   p + d
 }
 
-pub flow same_input_names_a(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow same_input_names_a(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
-pub flow same_input_names_b(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow same_input_names_b(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x + g
 }

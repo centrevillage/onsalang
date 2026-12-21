@@ -23,14 +23,14 @@ flow hold4(c: F32 at sample) -> F32 at (sample * 4) { [c, c, c, c] }
 flow ramp4(c: F32 at sample) -> F32 at (sample * 4) { [c, c + 1.0, c + 2.0, c + 3.0] }
 ";
 
-pub(super) type Block = Vec<(&'static str, Value)>;
+pub(super) type Param = Vec<(&'static str, Value)>;
 
-/// The outputs of the flow `name` for the calls `(block inputs, frames)` one after the other on one instance, the columns `cols` of the `sample` inputs cut across them; `reset` between the
+/// The outputs of the flow `name` for the calls `(param inputs, frames)` one after the other on one instance, the columns `cols` of the `sample` inputs cut across them; `reset` between the
 /// calls whose list is `resets`.
 pub(super) fn run(
     src: &str,
     name: &'static str,
-    calls: Vec<(Block, usize)>,
+    calls: Vec<(Param, usize)>,
     cols: &[(&'static str, Vec<Value>)],
     resets: &[usize],
 ) -> Vec<Value> {
@@ -64,7 +64,7 @@ pub(super) fn rep(parts: &[(f32, usize)]) -> Vec<f32> {
     parts.iter().flat_map(|(v, n)| std::iter::repeat_n(*v, *n)).collect()
 }
 
-pub(super) fn p(x: f32) -> Block {
+pub(super) fn p(x: f32) -> Param {
     vec![("p", Value::F32(x))]
 }
 
@@ -106,9 +106,9 @@ fn reset_puts_the_position_back_to_0_and_the_gathered_values_back_to_the_default
 #[test]
 fn a_down_chain_deals_the_array_it_made_to_the_n_frames_from_its_tick_in_order() {
     // §11.9: the output at `sample * 4` of `ramp4~(p).down~(4)` is the array `[c, c + 1, c + 2, c + 3]` of the run at the tick c, and the frames c, c + 1, c + 2, c + 3 read its elements 0, 1, 2, 3 in order.
-    // The argument `p` (`block`) is read at the tick: p = 10 for the calls of 4 frames, then 20, then 30: 10 11 12 13 | 20 21 22 23 | 30 31 32. With p = 10 all the way the same four values
+    // The argument `p` (`param`) is read at the tick: p = 10 for the calls of 4 frames, then 20, then 30: 10 11 12 13 | 20 21 22 23 | 30 31 32. With p = 10 all the way the same four values
     // repeat, whatever the cuts of the calls are. (A frame that read the array of the tick before, or each of them the last element, would differ.)
-    let src = format!("{CONV}flow d_ramp(p: F32 at block) -> F32 at sample {{ ramp4~(p).down~(4) }}");
+    let src = format!("{CONV}flow d_ramp(p: F32 at param) -> F32 at sample {{ ramp4~(p).down~(4) }}");
     let given = vec![(p(10.0), 4), (p(20.0), 4), (p(30.0), 3)];
     same(
         &f32s(&run(&src, "d_ramp", given, &[], &[])),
@@ -167,12 +167,12 @@ fn an_instance_with_no_modifier_reads_a_tick_input_and_gives_a_tick_output_at_it
     // (the `lf` of the caller: 1 from the init, then the p of the tick before: p = 3, 5, 7 give 1 1 1 1 3 3 3 3 5 5 5) and `x * (g at sample)` holds it in between: x = 2 gives 2 2 2 2 6 6 6 6 10 10 10.
     // `acc(lf at (sample / 4)) -> F32 at (sample / 4) { lf + prev~(lf) }` has a state of its own that counts its ticks (S-1182 (a)): 1 + 0 = 1, 3 + 1 = 4, 5 + 3 = 8, held: 1 x 4, 4 x 4, 8 x 3.
     let src = "flow slow_gain(g: F32 at (sample / 4), x: F32 at sample) -> F32 at sample { x * (g at sample) }
-flow sg(p: F32 at block, x: F32 at sample) -> F32 at sample {
+flow sg(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let lf = prev~(p at (sample / 4), 1.0)
   slow_gain~(lf, x)
 }
 flow acc(lf: F32 at (sample / 4)) -> F32 at (sample / 4) { lf + prev~(lf) }
-flow use_acc(p: F32 at block) -> F32 at sample {
+flow use_acc(p: F32 at param) -> F32 at sample {
   let lf = prev~(p at (sample / 4), 1.0)
   let a = acc~(lf)
   a at sample
@@ -244,14 +244,14 @@ fn the_body_of_a_conversion_flow_has_the_rate_the_counter_and_the_ticks_of_its_o
     let src = "flow sr4(x: F32 at (sample * 4)) -> F32 at sample { sample_rate() }
 flow st4(x: F32 at (sample * 4)) -> U32 at sample { sample_tick() }
 flow dsr(c: F32 at sample) -> F32 at (sample * 4) { [sample_rate(), sample_rate() * 2.0, sample_rate() * 3.0, sample_rate() * 4.0] }
-flow cs(x: F32 at (sample * 4), p: F32 at block) -> F32 at sample {
+flow cs(x: F32 at (sample * 4), p: F32 at param) -> F32 at sample {
   let lf = prev~(p at (sample / 2), 0.0)
   x[3] + (lf at sample)
 }
 flow r1(x: F32 at sample) -> F32 at sample { sr4~(x).down~(4) at sample }
 flow t1(x: F32 at sample) -> U32 at sample { st4~(x).down~(4) at sample }
-flow d1(p: F32 at block) -> F32 at sample { dsr~(p).down~(4) }
-flow bs(x: F32 at sample, p: F32 at block) -> F32 at sample { cs~(x, p).down~(4) at sample }";
+flow d1(p: F32 at param) -> F32 at sample { dsr~(p).down~(4) }
+flow bs(x: F32 at sample, p: F32 at param) -> F32 at sample { cs~(x, p).down~(4) at sample }";
     same(&go(src, "r1", ramp(8), &[8]), &[12000.0; 8]);
     let ticks = run(src, "t1", vec![(vec![], 12)], &[("x", ramp(12))], &[]);
     let ticks: Vec<i128> =
@@ -286,7 +286,7 @@ flow acc4(x: F32 at (sample * 4)) -> F32 at sample {
   let s = x[3] + prev~(^s)
   s
 }
-flow ib(g: Bool at block, x: F32 at sample) -> F32 at sample { if~ g { acc4~(x).down~(4) at sample } else { 0.0 } }
+flow ib(g: Bool at param, x: F32 at sample) -> F32 at sample { if~ g { acc4~(x).down~(4) at sample } else { 0.0 } }
 flow pair(y: F32 at (sample * 2)) -> F32 at sample { y[1] + y[0] }
 flow outer(x: F32 at (sample * 4)) -> F32 at sample { pair~(x[3]).down~(2) at sample }
 flow nest(x: F32 at sample) -> F32 at sample { outer~(x).down~(4) at sample }";
@@ -326,12 +326,12 @@ flow tpar(x: F32 at sample) -> F32 at sample {{
 }
 
 #[test]
-fn a_chain_with_an_instance_at_two_ticks_reads_both_parameters_at_block() {
-    // §11.3: both arguments are p of block through `at`. The runs at frames 0, 2, 4, 6 (§11.9) give 2p:
+fn a_chain_with_an_instance_at_two_ticks_reads_both_parameters_at_param() {
+    // §11.3: both arguments are p of param through `at`. The runs at frames 0, 2, 4, 6 (§11.9) give 2p:
     // 20 throughout for p = 10, or 20 then 40 when p changes at frame 4.
     let src =
         "flow two(a: F32 at (sample / 2), b: F32 at (sample / 4)) -> F32 at sample { (a at sample) + (b at sample) }
-flow t(p: F32 at block) -> F32 at sample { two~(p at (sample / 4), p at (sample / 8)).down~(2) at sample }";
+flow t(p: F32 at param) -> F32 at sample { two~(p at (sample / 4), p at (sample / 8)).down~(2) at sample }";
     same(&f32s(&run(src, "t", vec![(p(10.0), 8)], &[], &[])), &[20.0; 8]);
     same(&f32s(&run(src, "t", vec![(p(10.0), 3), (p(10.0), 5)], &[], &[])), &[20.0; 8]);
     let changing = vec![(p(10.0), 4), (p(20.0), 4)];
@@ -347,14 +347,14 @@ fn an_output_at_a_tick_of_an_instance_a_chain_runs_holds_until_its_own_next_tick
     // read at c = 4 would give 20 at the second tick). An input at the tick, `lf` at `sample / 2` of `acc3`, is read at c = 0, 4, 8 (3, 5, 7) and `lf + prev~(lf)` is 3, 8, 12: 3 x 4, 8 x 4, 12 x 4.
     let src = "flow half(x: F32 at (sample * 2)) -> F32 at sample { x[1] }
 flow acc2(v: F32 at sample) -> F32 at (sample / 2) { half~(v).down~(2) }
-flow c(p: F32 at block) -> F32 at sample { acc2~(p).down~(2) at sample }
+flow c(p: F32 at param) -> F32 at sample { acc2~(p).down~(2) at sample }
 flow acc3(lf: F32 at (sample / 2)) -> F32 at (sample / 2) { lf + prev~(lf) }
-flow c3(p: F32 at block) -> F32 at sample { acc3~(p at (sample / 4)).down~(2) at sample }
+flow c3(p: F32 at param) -> F32 at sample { acc3~(p at (sample / 4)).down~(2) at sample }
 flow tk(lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
   let n = prev~(^n) + lf
   n
 }
-flow c4(p: F32 at block) -> F32 at sample { tk~(p at (sample / 4)).down~(2) at sample }";
+flow c4(p: F32 at param) -> F32 at sample { tk~(p at (sample / 4)).down~(2) at sample }";
     let five = vec![(p(10.0), 8)];
     same(&f32s(&run(src, "c", five, &[], &[])), &rep(&[(0.0, 4), (10.0, 4)]));
     let cut = vec![(p(10.0), 3), (p(10.0), 4), (p(10.0), 4)];
@@ -378,8 +378,8 @@ fn an_output_at_sample_times_n_of_a_down_chain_is_read_as_the_array_of_its_frame
     let src = format!(
         "{CONV}flow sum2(x: F32 at (sample * 2)) -> F32 at sample {{ x[0] + x[1] }}
 flow w4(x: F32 at (sample * 4)) -> F32 at sample {{ x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0 }}
-flow o2(p: F32 at block) -> F32 at sample {{ sum2~(ramp4~(p).down~(2)) }}
-flow i2(p: F32 at block) -> F32 at sample {{ w4~(ramp4~(p).down~(2)).down~(2) at sample }}"
+flow o2(p: F32 at param) -> F32 at sample {{ sum2~(ramp4~(p).down~(2)) }}
+flow i2(p: F32 at param) -> F32 at sample {{ w4~(ramp4~(p).down~(2)).down~(2) at sample }}"
     );
     let alt = |a: f32, b: f32, n: usize| (0..n).map(|i| if i % 2 == 0 { a } else { b }).collect::<Vec<f32>>();
     for sizes in [&[8][..], &[3, 5], &[1; 8]] {
@@ -398,10 +398,10 @@ flow i2(p: F32 at block) -> F32 at sample {{ w4~(ramp4~(p).down~(2)).down~(2) at
 fn a_burst_is_of_the_type_of_the_table_when_each_of_its_values_is_and_an_array_of_them_is_not() {
     // §11.9: the table gives the call `ramp4~(p).down~(2)`, a value of `sample * 2` in the caller's frame, the type of one value (`F32`), and the value that the caller reads of it is a burst (`Value::Burst`) of its 2 values:
     // it is of that type when each of its values is (the length is the input boundary's to check, `rate::take`), and an array of them is not (the `[F32; 2]` of the body of a flow is another value). A value of another
-    // type in it is not. One value of the type is (a value of the parameter kinds is read at any clock).
+    // type in it is not. One value of the type is (a tickless value is read at any clock).
     let src = format!(
         "{CONV}flow sum2(x: F32 at (sample * 2)) -> F32 at sample {{ x[0] + x[1] }}
-flow t(p: F32 at block) -> F32 at sample {{
+flow t(p: F32 at param) -> F32 at sample {{
   let r = ramp4~(p).down~(2)
   let s = sum2~(r)
   s
@@ -443,8 +443,8 @@ fn a_port_that_the_caller_reads_at_a_tick_slower_than_its_sample_has_a_value_for
     let src = format!(
         "{CONV}flow sum2(x: F32 at (sample * 2)) -> F32 at sample {{ x[0] + x[1] }}
 flow hold2(q: F32 at sample) -> F32 at (sample * 2) {{ [q, q + 1.0] }}
-flow out(p: F32 at block) -> F32 at sample {{ hold2~(p).down~(4) at sample }}
-flow inp(p: F32 at block) -> F32 at sample {{ sum2~(p at (sample / 2)).down~(4) at sample }}"
+flow out(p: F32 at param) -> F32 at sample {{ hold2~(p).down~(4) at sample }}
+flow inp(p: F32 at param) -> F32 at sample {{ sum2~(p at (sample / 2)).down~(4) at sample }}"
     );
     let calls = |cuts: &[(usize, f32)]| cuts.iter().map(|(n, v)| (p(*v), *n)).collect::<Vec<_>>();
     let out = [10.0, 10.0, 11.0, 11.0, 20.0, 20.0, 21.0, 21.0];
@@ -478,7 +478,7 @@ fn a_ring_of_lets_that_a_tick_enters_ticks_with_that_tick_and_one_it_enters_unde
     // b = 2, 8, 26. A loop of one `let` (`let s = prev~(^s) + lf`): 1, 3, 8. A tick held between (4 frames each). A member that reads the others only through `^` (`b = prev~(^c)`, with `a = prev~(^b) + lf` and `c = a + b`) has the tick of the ring as well: the `c` of the tick before, 0, 1, 3 (a = 1, 2, 6; c = 1, 3, 9).
     let ring = |lets: &str| {
         format!(
-            "flow t(p: F32 at block) -> F32 at sample {{\n  let lf = prev~(p at (sample / 4), 1.0)\n{lets}\n  b at sample\n}}"
+            "flow t(p: F32 at param) -> F32 at sample {{\n  let lf = prev~(p at (sample / 4), 1.0)\n{lets}\n  b at sample\n}}"
         )
     };
     let rings: [(&str, [f32; 3]); 7] = [
@@ -504,13 +504,13 @@ fn a_ring_of_lets_that_a_tick_enters_ticks_with_that_tick_and_one_it_enters_unde
     );
     // `(lf at sample)` is of `sample` ("`at` が時機を決める所は、刻みの値を読む式のクロック（上）と、…帰還の輪（輪のクロック、上の読み方）"), so the ring ticks with `sample`: `b` is `a + lf` and `a` the `b` of the frame before: the running sum of `lf`
     // (1 for c < 4, 2 for 4 .. 7, 5 from 8, p = 2, 5, 7): 1 2 3 4 | 6 8 10 12 | 17 22 27 32, in any cut of the calls.
-    let src = "flow t(p: F32 at block) -> F32 at sample {
+    let src = "flow t(p: F32 at param) -> F32 at sample {
   let lf = prev~(p at (sample / 4), 1.0)
   let a = prev~(^b)
   let b = a + (lf at sample)
   b
 }
-flow t3(p: F32 at block) -> F32 at sample {
+flow t3(p: F32 at param) -> F32 at sample {
   let lf = prev~(p at (sample / 4), 1.0)
   let a = prev~(^c)
   let c = a + 0.0
@@ -531,14 +531,14 @@ flow t3(p: F32 at block) -> F32 at sample {
 }
 
 #[test]
-fn a_value_of_the_parameter_kinds_that_is_an_array_is_read_whole_by_each_of_the_values_of_an_input_at_sample_times_n() {
-    // §11.3: a value of the parameter kinds is read at the clock where it is used, with no conversion; §11.9: the input at `sample * 2` of `f~([p, p + 1.0])` is 2 elements of `[F32; 2]` (the body sees `[[F32; 2]; 2]`), each the
+fn a_value_of_the_tickless_clocks_that_is_an_array_is_read_whole_by_each_of_the_values_of_an_input_at_sample_times_n() {
+    // §11.3: a tickless value is read at the clock where it is used, with no conversion; §11.9: the input at `sample * 2` of `f~([p, p + 1.0])` is 2 elements of `[F32; 2]` (the body sees `[[F32; 2]; 2]`), each the
     // array `[p, p + 1]`: it is no burst of 2 values (a burst of the 2 values `p` and `p + 1` would be a `F32` for the element of the type `[F32; 2]`). `x[0][0] + 10 x[1][1]` is p + 10 (p + 1) = 11 p + 10: 21 for p = 1,
     // 32 for p = 2. The input of the same kind that a chain gathers (`.down~(2)`: the elements of the 2 frames before the tick, `x[0][0] + 10 x[1][1]` of the arrays of the frames 0 and 1) is 0 at c = 0 and, at c = 2,
     // the p of the frames before: 1 for the first two frames of p = 1, 2: 1 + 10 (1 + 1) = 21, then (the frames 2 and 3 have p = 2) at c = 4: 2 + 10 (2 + 1) = 32, held for the 2 frames of a tick.
     let src = "flow f(x: [F32; 2] at (sample * 2)) -> F32 at sample { x[0][0] + 10.0 * x[1][1] }
-flow whole(p: F32 at block) -> F32 at sample { f~([p, p + 1.0]) }
-flow gathered(p: F32 at block) -> F32 at sample { f~([p, p + 1.0]).down~(2) at sample }";
+flow whole(p: F32 at param) -> F32 at sample { f~([p, p + 1.0]) }
+flow gathered(p: F32 at param) -> F32 at sample { f~([p, p + 1.0]).down~(2) at sample }";
     let calls = |cuts: &[(usize, f32)]| cuts.iter().map(|(n, v)| (p(*v), *n)).collect::<Vec<_>>();
     same(&f32s(&run(src, "whole", calls(&[(3, 1.0), (3, 2.0)]), &[], &[])), &[21.0, 21.0, 21.0, 32.0, 32.0, 32.0]);
     for cuts in [&[(2, 1.0), (2, 2.0), (2, 2.0)][..], &[(1, 1.0), (1, 1.0), (4, 2.0)]] {
@@ -556,7 +556,7 @@ fn the_nodes_of_a_chain_that_gathers_and_deals_are_nodes_of_the_call_and_not_of_
     let src = "flow mix(a: F32 at (sample * 2), b: F32 at (sample * 2)) -> F32 at sample { a[0] * 1000.0 + a[1] * 100.0 + b[0] * 10.0 + b[1] }
 flow twice(c: F32 at sample) -> F32 at (sample * 2) { [c, c + 1.0] }
 flow t(x: F32 at sample) -> F32 at sample { mix~(prev~(x), x).down~(2) at sample }
-flow d(p: F32 at block) -> F32 at sample { twice~(p).down~(2) at sample }";
+flow d(p: F32 at param) -> F32 at sample { twice~(p).down~(2) at sample }";
     let x: Vec<Value> = ramp(8);
     same(
         &f32s(&run(src, "t", vec![(vec![], 8)], &[("x", x.clone())], &[])),
@@ -591,11 +591,11 @@ fn a_product_of_ratios_of_exactly_2_to_the_24_is_made() {
     // 2^13) and a chain `.down~(16777216)` (2^24) are made. A frame of the instance of the second kind (the slow chain: one tick at c = 0, and the value of `p` read there, 5) gives the 5 that the tick made, held; the 2^24 runs a
     // frame of the first would make are not run here.
     let src = "flow leaf(q: F32 at sample) -> F32 at sample { q }
-flow mid(p: F32 at block) -> F32 at sample { let _ = leaf~(p).up~(2048)
+flow mid(p: F32 at param) -> F32 at sample { let _ = leaf~(p).up~(2048)
   0.0 }
-flow within(p: F32 at block) -> F32 at sample { let _ = mid~(p).up~(8192)
+flow within(p: F32 at param) -> F32 at sample { let _ = mid~(p).up~(8192)
   0.0 }
-flow slow(p: F32 at block) -> F32 at sample { leaf~(p).down~(16777216) at sample }";
+flow slow(p: F32 at param) -> F32 at sample { leaf~(p).down~(16777216) at sample }";
     let made = |name: &'static str| {
         with_checked(src, true, move |a| {
             Instance::init(View::new(a), def_named(a, name), 48000.0, &[], None).map(|_| ()).map_err(|s| s.fault)
@@ -613,12 +613,12 @@ fn a_panic_after_a_chain_stage_that_ran_in_the_frame_poisons_until_reset_which_r
     // the second (`100 / 0`): the outputs are 0 and the instance is poisoned, a call after it is 0 and stays so. After `reset`, p = 2: the frame 0 runs the first stage again (n = 0 + 1 = 1, the delay stores p = 2) and the second
     // gives 1 + 100 / 1 = 101 for the frames 0 and 1; the run at 2 has c = 2: 1 + 100 / 2 = 51 for 2 and 3; the tick at 4 has n = 2 + 1 = 3 and c = 3: 3 + 100 / 3 = 36 (33) for 4 and 5. It is the output of a new instance (a stage
     // that was not run again after `reset` would not have stored the 2: n = 1 and 34).
-    let src = "flow dz(p: I32 at block) -> I32 at sample {
+    let src = "flow dz(p: I32 at param) -> I32 at sample {
   let n = prev~(p at (sample / 2), 0) + 1
   let c = prev~(^c) + 1
   (n at sample) + 100 / ((p - 1) * c)
 }
-flow t(p: I32 at block) -> I32 at sample { dz~(p).down~(2) at sample }";
+flow t(p: I32 at param) -> I32 at sample { dz~(p).down~(2) at sample }";
     let ints = |vs: Vec<Value>| {
         vs.iter().map(|v| if let Value::Int(_, n, _) = v { *n } else { panic!("{v:?}") }).collect::<Vec<_>>()
     };
@@ -645,10 +645,10 @@ fn the_array_a_chain_deals_is_counted_in_the_places_of_the_tree_for_each_of_its_
     // `sample * 262144` (262 144 places and the 8 of an instance and one for each step). Three of them (786 459) are made, and the first frame is the elements of the 3 arrays at the tick c = 0, `[p; 262144]` read at
     // the frame 0: p + 2 p + 3 p = 6 for p = 1; four (1 048 612) are over the limit: `Unavailable`. (An array that was not counted, 2^18 elements for nothing, would be made.)
     let src = "flow bigd(q: F32 at sample) -> F32 at (sample * 262144) { [q; 262144] }
-flow deal3(p: F32 at block) -> F32 at sample {
+flow deal3(p: F32 at param) -> F32 at sample {
   (bigd~(p).down~(262144) at sample) + (bigd~(p * 2.0).down~(262144) at sample) + (bigd~(p * 3.0).down~(262144) at sample)
 }
-flow deal4(p: F32 at block) -> F32 at sample {
+flow deal4(p: F32 at param) -> F32 at sample {
   (bigd~(p).down~(262144) at sample) + (bigd~(p * 2.0).down~(262144) at sample) + (bigd~(p * 3.0).down~(262144) at sample) + (bigd~(p * 4.0).down~(262144) at sample)
 }";
     same(&f32s(&run(src, "deal3", vec![(p(1.0), 1)], &[], &[])), &[6.0]);
@@ -661,11 +661,11 @@ flow deal4(p: F32 at block) -> F32 at sample {
 #[test]
 fn an_array_that_is_the_value_of_a_plain_input_is_read_whole_with_a_chain_that_does_not_make_it_a_stream_of_them() {
     // §11.9, §11.3: an input at `sample` of the type `[F32; 2]` takes one array in each run, whatever it is run by; an array of `F32` is a value of the type of the input, not the burst of `F32`s that a call at `sample * 2` is.
-    // `st` is `x[0] 10 + x[1]`: `st~([x, x + 1.0])` is 11 x + 1 (12, 23, 34 for x = 1, 2, 3), and `st~([p, p + 1.0]).down~(2)` (the array of the parameter kinds, read at the tick) is 11 p + 1 at the ticks c = 0, 2: p = 1
+    // `st` is `x[0] 10 + x[1]`: `st~([x, x + 1.0])` is 11 x + 1 (12, 23, 34 for x = 1, 2, 3), and `st~([p, p + 1.0]).down~(2)` (the array of the tickless clocks, read at the tick) is 11 p + 1 at the ticks c = 0, 2: p = 1
     // for the frames 0 and 1, 2 for 2 and 3: 12 12 23 23.
     let src = "flow st(x: [F32; 2] at sample) -> F32 at sample { x[0] * 10.0 + x[1] }
 flow plain(x: F32 at sample) -> F32 at sample { st~([x, x + 1.0]) }
-flow slow(p: F32 at block) -> F32 at sample { st~([p, p + 1.0]).down~(2) at sample }";
+flow slow(p: F32 at param) -> F32 at sample { st~([p, p + 1.0]).down~(2) at sample }";
     same(&f32s(&run(src, "plain", vec![(vec![], 3)], &[("x", ramp(3))], &[])), &[12.0, 23.0, 34.0]);
     for cuts in [&[(2, 1.0), (2, 2.0)][..], &[(1, 1.0), (1, 1.0), (1, 2.0), (1, 2.0)]] {
         let calls = cuts.iter().map(|(n, v)| (p(*v), *n)).collect();
@@ -729,10 +729,10 @@ fn an_input_at_sample_times_n_of_more_elements_than_the_evaluator_holds_is_unava
     let src = "flow at_20(x: F32 at (sample * 1048576)) -> F32 at sample { x[0] }
 flow at_21(x: F32 at (sample * 2097152)) -> F32 at sample { x[0] }
 flow at_31(x: F32 at (sample * 2147483648)) -> F32 at sample { x[0] }
-flow t20(p: F32 at block) -> F32 at sample { at_20~(p) }
-flow t21(p: F32 at block) -> F32 at sample { at_21~(p) }
-flow t31(p: F32 at block) -> F32 at sample { at_31~(p) }
-flow g31(p: F32 at block) -> F32 at sample { at_31~(p).down~(2) at sample }";
+flow t20(p: F32 at param) -> F32 at sample { at_20~(p) }
+flow t21(p: F32 at param) -> F32 at sample { at_21~(p) }
+flow t31(p: F32 at param) -> F32 at sample { at_31~(p) }
+flow g31(p: F32 at param) -> F32 at sample { at_31~(p).down~(2) at sample }";
     same(&f32s(&run(src, "t20", vec![(p(1.0), 2)], &[], &[])), &[1.0, 1.0]);
     let stopped = |name: &'static str| {
         with_checked(src, true, move |a| {
@@ -749,7 +749,7 @@ flow g31(p: F32 at block) -> F32 at sample { at_31~(p).down~(2) at sample }";
 fn a_chain_that_deals_in_a_par_deals_the_array_of_each_replica_to_the_frames_after_its_tick() {
     // §11.9, §11.5: the output at `sample * 2` of `dl~(ks[i]).down~(2)` is the array `[2 n + 1 + w, 2 n + 2 + w]` of the run n (the counter `cnt` of the instance is n + 1 at its n-th run), the frames 2 n and 2 n + 1 read its
     // elements 0 and 1, and each replica of the `par~` has the array it dealt, with `w = ks[i]` (0, 100) its own: the frame e reads `e + 1 + w`: [1, 101], [2, 102], .. [8, 108].
-    let src = "flow dl(w: F32 at block) -> F32 at (sample * 2) {
+    let src = "flow dl(w: F32 at param) -> F32 at (sample * 2) {
   let cnt = prev~(^cnt) + 1.0
   [cnt * 2.0 - 1.0 + w, cnt * 2.0 + w]
 }
@@ -772,11 +772,11 @@ fn the_product_of_three_nested_chains_is_the_product_of_all_three_and_not_of_the
     let up = |n: u32| {
         format!(
             "flow leaf(q: F32 at sample) -> F32 at sample {{ q }}
-flow mid(p: F32 at block) -> F32 at sample {{ let _ = leaf~(p).up~({n})
+flow mid(p: F32 at param) -> F32 at sample {{ let _ = leaf~(p).up~({n})
   0.0 }}
-flow top(p: F32 at block) -> F32 at sample {{ let _ = mid~(p).up~({n})
+flow top(p: F32 at param) -> F32 at sample {{ let _ = mid~(p).up~({n})
   0.0 }}
-flow t(p: F32 at block) -> F32 at sample {{ let _ = top~(p).up~({n})
+flow t(p: F32 at param) -> F32 at sample {{ let _ = top~(p).up~({n})
   0.0 }}"
         )
     };
@@ -788,7 +788,7 @@ flow t(p: F32 at block) -> F32 at sample {{ let _ = top~(p).up~({n})
     assert!(made(up(256)).is_ok());
     let src = "flow leaf(x: F32 at sample) -> F32 at sample { x }
 flow mid(x: F32 at (sample / 4096)) -> F32 at sample { leaf~(x).down~(4096) at sample }
-flow t(p: F32 at block) -> F32 at sample { mid~(p).down~(4096) at sample }";
+flow t(p: F32 at param) -> F32 at sample { mid~(p).down~(4096) at sample }";
     same(&f32s(&run(src, "t", vec![(p(1.0), 2)], &[], &[])), &[1.0, 1.0]);
 }
 
@@ -797,11 +797,11 @@ fn the_clock_of_the_largest_power_of_two_of_a_u32_is_made_and_ticks_once_in_the_
     // §11.3: `p at (sample / 2147483648)` ticks once in 2^31 frames, the first at the frame 0 (the counter is 0, §11.9). Its delay `prev~(.., 0.0)` has the `0.0` it starts from there, so `n` is 1 and holds for
     // the frames that follow: 1 1 1. The N is the largest power of 2 a `U32` holds (2^31); one smaller has the same value, with a tick of its own.
     // §11.9: the N of a derived clock is not in the product of the N of the modifiers (S-1089), so the largest one is a clock like any other.
-    let src = "flow big(p: F32 at block) -> F32 at sample {
+    let src = "flow big(p: F32 at param) -> F32 at sample {
   let n = prev~(p at (sample / 2147483648), 0.0) + 1.0
   n at sample
 }
-flow less(p: F32 at block) -> F32 at sample {
+flow less(p: F32 at param) -> F32 at sample {
   let n = prev~(p at (sample / 1073741824), 0.0) + 1.0
   n at sample
 }";
@@ -811,12 +811,12 @@ flow less(p: F32 at block) -> F32 at sample {
 }
 
 #[test]
-fn the_index_of_a_par_is_the_index_of_the_replica_in_the_block_input_and_in_the_ring_of_a_gather_that_read_it_by_name()
+fn the_index_of_a_par_is_the_index_of_the_replica_in_the_param_input_and_in_the_ring_of_a_gather_that_read_it_by_name()
 {
-    // §11.5: in the replica `i` of a `par~` the name `i` is its index (0, 1), for the call that reads it at `block` (`g~(i)` is `i + 5`: 5, 6 in every frame) and for the ring a `.down~(2)` call keeps of the stream `i`, a
-    // value of the parameter kinds that the call gathers as it is (`s~(i).down~(2)` sums `x[0] + 10 x[1]` of the 2 elements before the tick: 0 for the first tick c = 0, then 11 i, and the next ticks are the same
+    // §11.5: in the replica `i` of a `par~` the name `i` is its index (0, 1), for the call that reads it at `param` (`g~(i)` is `i + 5`: 5, 6 in every frame) and for the ring a `.down~(2)` call keeps of the stream `i`, a
+    // tickless value that the call gathers as it is (`s~(i).down~(2)` sums `x[0] + 10 x[1]` of the 2 elements before the tick: 0 for the first tick c = 0, then 11 i, and the next ticks are the same
     // 11 i): [0, 0] for the frames 0 and 1, [0, 11] for the others. `match~ i { j => .. }` gives the arm the index too: the same.
-    let src = "flow g(w: U32 at block) -> U32 at sample { w + 5 }
+    let src = "flow g(w: U32 at param) -> U32 at sample { w + 5 }
 flow s(x: U32 at (sample * 2)) -> U32 at sample { x[0] + x[1] * 10 }
 flow block_index(x: F32 at sample) -> [U32; 2] at sample { par~ i in 0 ..< 2 { g~(i) } }
 flow ring_index(x: F32 at sample) -> [U32; 2] at sample { par~ i in 0 ..< 2 { s~(i).down~(2) at sample } }

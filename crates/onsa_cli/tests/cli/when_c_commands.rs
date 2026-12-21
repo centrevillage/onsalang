@@ -9,12 +9,12 @@
 use crate::down_two_boundaries_c_commands::same_in_c_of;
 
 const FLOWS: &str = "\
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = acc~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -28,7 +28,7 @@ pub flow when_p(x: F32 at sample) -> F32 at sample {
 @export
 pub flow down_then_when(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   let k = acc~(1.0).down~(4)
   slot~(p).down~(4).when~(k > 2.0) at sample
@@ -37,7 +37,7 @@ pub flow down_then_when(
 @export
 pub flow when_then_down(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   let k = acc~(1.0).down~(4)
   slot~(p).when~(k > 2.0).down~(4) at sample

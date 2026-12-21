@@ -15,7 +15,7 @@
 //! dropped silently: it is counted in [`Outcome::skipped`] with the reason
 //! (R-113 3).
 //!
-//! The C program reads the `init` values, the `block` values and the inputs
+//! The C program reads the `init` values, the `param` values and the inputs
 //! from its standard input as bytes, and writes the outputs to its standard
 //! output; the stimuli are made once, here. It never ends by a signal
 //! (`crate::c`): a panic exits with [`crate::c::PANIC_EXIT`].
@@ -635,7 +635,7 @@ mod tests {
         assert!(why.contains("the `sample` input `x`") && why.contains("is not a scalar"), "{why}");
         let mut odd = meta.clone();
         odd.params.push(("k".into(), Types::float(FloatKind::F32), None));
-        assert!(Shape::of(&out.module, &odd).unwrap_err().contains("1 `block` inputs but 0 fields"));
+        assert!(Shape::of(&out.module, &odd).unwrap_err().contains("1 `param` inputs but 0 fields"));
         // Through `run`: counted in `skipped`, nothing compiled.
         out.module.flows[0].outputs[0].1 = Types::UNIT;
         let t = Toolchain {

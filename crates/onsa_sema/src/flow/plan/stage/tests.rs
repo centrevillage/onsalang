@@ -7,7 +7,7 @@ use crate::clock::ClockStage;
 use crate::flow::{FieldOf, FlowInfo, Kept};
 use crate::tests::check;
 
-const SRC: &str = "pub flow f(x: F32 at sample, k: F32 at block, t: F32 at init) -> F32 at sample {
+const SRC: &str = "pub flow f(x: F32 at sample, k: F32 at param, t: F32 at init) -> F32 at sample {
   let c = 2.0
   let d = 3.0
   let w = k * c / sample_rate()
@@ -38,7 +38,7 @@ fn a_stage_has_its_lets_and_the_flow_has_its_constants() {
     let a = check(SRC);
     let f = flow(&a);
     assert_eq!(names(f.lets_at(ClockStage::Init)), ["u"]);
-    assert_eq!(names(f.lets_at(ClockStage::Block)), ["w"]);
+    assert_eq!(names(f.lets_at(ClockStage::Param)), ["w"]);
     assert_eq!(names(f.lets_at(ClockStage::SAMPLE)), ["y"]);
     assert_eq!(names(f.konsts.iter().map(|k| &f.lets[k.binding.unwrap()])), ["c", "d"]);
 }
@@ -51,18 +51,18 @@ fn a_stage_reads_from_the_state_what_another_stage_made() {
     let a = check(SRC);
     let f = flow(&a);
     let at = |n: &str, s: ClockStage| f.from_state(Kept::Local(local(f, n)), s);
-    assert!(at("w", ClockStage::SAMPLE) && !at("w", ClockStage::Block));
+    assert!(at("w", ClockStage::SAMPLE) && !at("w", ClockStage::Param));
     assert!(at("u", ClockStage::SAMPLE) && !at("u", ClockStage::Init));
     assert!(!at("x", ClockStage::SAMPLE) && !at("c", ClockStage::SAMPLE) && !at("k", ClockStage::SAMPLE));
-    assert!(f.from_state(Kept::SampleRate, ClockStage::Block) && !f.from_state(Kept::SampleRate, ClockStage::Init));
+    assert!(f.from_state(Kept::SampleRate, ClockStage::Param) && !f.from_state(Kept::SampleRate, ClockStage::Init));
     assert_eq!(f.kept_field(local(f, "w")), Some(FieldOf::Let(local(f, "w"))));
     assert_eq!(f.kept_field(local(f, "x")), None);
-    assert_eq!(f.own_stage(local(f, "k")), Some(ClockStage::Block));
+    assert_eq!(f.own_stage(local(f, "k")), Some(ClockStage::Param));
     assert_eq!(f.own_stage(local(f, "c")), None);
 }
 
 /// What `init` writes of each kind of field (`FlowInfo::init_by`, V-17):
-/// `Later` the inputs, `let`s and hoisted fields of `block`, a field hoisted
+/// `Later` the inputs, `let`s and hoisted fields of `param`, a field hoisted
 /// to `init` and written under conditions, `_ran`; all others `Set`, of the
 /// replica of a `par~` too, one hoisted to an event and written by arms.
 #[test]
@@ -72,7 +72,7 @@ fn init_sets_each_field_but_those_written_later() {
   Some(x)
 }
 flow thru(x: F32 at sample) -> F32 at sample { x }
-pub flow f(x: F32 at sample, k: F32 at block, a: I32 at init, o: Option[I32] at init, c: Bool at sample) -> F32 at sample {
+pub flow f(x: F32 at sample, k: F32 at param, a: I32 at init, o: Option[I32] at init, c: Bool at sample) -> F32 at sample {
   let w = k * 2.0
   let u = F32.from(a) * sample_rate()
   let p = prev~(x + 1.0).when~(c)
@@ -90,7 +90,7 @@ pub flow late(x: U32 at sample) -> U32 at sample {
   let d = gen~(x)
   q
 }
-pub flow slow(l: F32 at (sample / 4), b: Bool at block) -> F32 at sample {
+pub flow slow(l: F32 at (sample / 4), b: Bool at param) -> F32 at sample {
   prev~(l).reset_if~(b at (sample / 16)).when~(l > 0.0) at sample
 }
 pub flow chained(x: F32 at sample) -> F32 at sample { thru~(x).up~(2).down~(2) }

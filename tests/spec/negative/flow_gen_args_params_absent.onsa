@@ -3,7 +3,7 @@
 // spec = ["§11.6", "§15.1", "§18.1"]
 // fixes = 0
 
-// S-112, R-264, §11.6, §15.1: `Params` is a type that a flow has only if it has an input of `block`. For a flow with none
+// S-112, R-264, §11.6, §15.1: `Params` is a type that a flow has only if it has an input of `param`. For a flow with none
 // (`plain`, `with_cfg` that has an input of `init` alone, and `source` that has no input), the name is not in the
 // namespace, which is a closed list (§11.6), so it is a name that is not found: E0302 (the same as `Config`, in
 // `flow_gen_args_config_absent.onsa`). The places are the ones in which a type or a struct literal is written, and the

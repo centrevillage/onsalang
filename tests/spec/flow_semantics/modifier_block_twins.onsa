@@ -6,7 +6,7 @@
 // The twins of when_block_values.onsa and reset_if_block_values.onsa (W7-10 U3a/t; S-1207, S-1209, S-1218): a modifier inside a block has the value it has when it is put in a flow of its own with its condition as an input of that flow, and the block is put
 // outside it (§11.10: "境界の内に書いた修飾子の条件は、同じクロックの頭の入力と同じ時点の値を読む"; §11.9 "連鎖は合成で読む"). Each flow below is the named flow of one flow of those cases with the same arrays (`acc~(x).when~(c).up~(2).down~(2)` is
 // `accw~(x, c).up~(2).down~(2)`, with `flow accw(k, c) { acc~(k).when~(c) }`), so it runs on every version, and the equality of the two is the equality of the arrays: a form that the cases give another value than this file does is wrong. A
-// condition of the kind `block` is an input at `block`, one at `sample` is an input at `sample`, `sample_tick()` is an argument, the condition at `sample / 2` is an input at `sample / 2`; a part whose W is `sample * 2` takes its condition as
+// condition of the kind `param` is an input at `param`, one at `sample` is an input at `sample`, `sample_tick()` is an argument, the condition at `sample / 2` is an input at `sample / 2`; a part whose W is `sample * 2` takes its condition as
 // an input at `sample / 2` (a head input slower than W is read at W, held, §11.10). The arrays are the ones of the cases, worked out by hand there. (`reset_frame` has no input: its `.up~(4).down~(2)` is `.up~(2)`, the frames of the part are those of the caller, and the reset once for each frame is the one of reset_if_slow_values.onsa.)
 
 flow acc(k: F32 at sample) -> F32 at sample {
@@ -19,12 +19,12 @@ flow cnt() -> F32 at sample {
   n
 }
 
-flow accb(f: F32 at block) -> F32 at sample {
+flow accb(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
 
-flow slot(f: F32 at block) -> F32 at sample {
+flow slot(f: F32 at param) -> F32 at sample {
   let s = accb~(f).down~(2)
   let n = prev~(^n) + 1.0
   (s at sample) * 100.0 + n
@@ -38,7 +38,7 @@ flow accw(k: F32 at sample, c: Bool at sample) -> F32 at sample {
   acc~(k).when~(c)
 }
 
-flow accwb(k: F32 at sample, c: Bool at block) -> F32 at sample {
+flow accwb(k: F32 at sample, c: Bool at param) -> F32 at sample {
   acc~(k).when~(c)
 }
 
@@ -54,7 +54,7 @@ flow cntws(c: Bool at (sample / 2)) -> F32 at sample {
   cnt~().when~(c)
 }
 
-flow cntwb(c: Bool at block) -> F32 at sample {
+flow cntwb(c: Bool at param) -> F32 at sample {
   cnt~().when~(c)
 }
 
@@ -62,7 +62,7 @@ flow slotw(c: Bool at sample) -> F32 at sample {
   slot~(1.0).when~(c)
 }
 
-flow accr(k: F32 at sample, r: Bool at block) -> F32 at sample {
+flow accr(k: F32 at sample, r: Bool at param) -> F32 at sample {
   acc~(k).reset_if~(r)
 }
 
@@ -78,11 +78,11 @@ flow accrw(k: F32 at sample, c: Bool at sample, r: Bool at sample) -> F32 at sam
   acc~(k).reset_if~(r).when~(c)
 }
 
-flow cntr4(r: Bool at block) -> F32 at sample {
+flow cntr4(r: Bool at param) -> F32 at sample {
   cnt~().reset_if~(r at (sample / 4))
 }
 
-flow slotr(r: Bool at block) -> F32 at sample {
+flow slotr(r: Bool at param) -> F32 at sample {
   slot~(1.0).reset_if~(r)
 }
 
@@ -94,7 +94,7 @@ pub flow gate_signal(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   accw~(x, c).up~(2).down~(2)
 }
 
-pub flow gate_block(x: F32 at sample, c: Bool at block) -> F32 at sample {
+pub flow gate_block(x: F32 at sample, c: Bool at param) -> F32 at sample {
   accwb~(x, c).up~(2).down~(2)
 }
 
@@ -119,11 +119,11 @@ pub flow first_signal(c: Bool at sample) -> F32 at sample {
   cntw~(c).up~(2).down~(2)
 }
 
-pub flow first_block(c: Bool at block) -> F32 at sample {
+pub flow first_block(c: Bool at param) -> F32 at sample {
   cntwb~(c).up~(2).down~(2)
 }
 
-pub flow reset_run(x: F32 at sample, r: Bool at block) -> F32 at sample {
+pub flow reset_run(x: F32 at sample, r: Bool at param) -> F32 at sample {
   accr~(x, r).up~(2).down~(2)
 }
 
@@ -139,15 +139,15 @@ pub flow reset_before_when(x: F32 at sample, c: Bool at sample, r: Bool at sampl
   accrw~(x, c, r).up~(2).down~(2)
 }
 
-pub flow reset_frame(r: Bool at block) -> F32 at sample {
+pub flow reset_frame(r: Bool at param) -> F32 at sample {
   g2~(cnt~().reset_if~(r).up~(2))
 }
 
-pub flow reset_grid(r: Bool at block) -> F32 at sample {
+pub flow reset_grid(r: Bool at param) -> F32 at sample {
   cntr4~(r).up~(2).down~(2)
 }
 
-pub flow reset_slot(r: Bool at block) -> F32 at sample {
+pub flow reset_slot(r: Bool at param) -> F32 at sample {
   slotr~(r).up~(2).down~(2)
 }
 
@@ -186,7 +186,7 @@ test "the twins of the when~ in a block give the arrays of when_block_values.ons
   assert f == [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
 }
 
-test "a condition slower than the tick, and a condition of the kind block at the first tick" {
+test "a condition slower than the tick, and a condition of the kind param at the first tick" {
   let xs: [F32; 12] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
   var a: [F32; 12] = [9.0; 12]
   var b: [F32; 8] = [9.0; 8]

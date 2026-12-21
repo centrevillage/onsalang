@@ -20,7 +20,7 @@ process 0 frames=8 in s=[false true true true false true true false]
 out=[0x3f800000 0x40000000 0x40a00000 0x41100000 0x41600000 0x40c00000 0x41500000 0x41a80000]
 process 1 frames=8 in r=[false true true true false true true false]
 out=[0x3f800000 0x40000000 0x40400000 0x40800000 0x41100000 0x40c00000 0x40e00000 0x41700000]
-@ a condition of the kind block is read at each frame: the frames of a call where it is true all reset, the calls cut where it changes
+@ a condition of the kind param is read at each frame: the frames of a call where it is true all reset, the calls cut where it changes
 init 0 reset_if_values.by_block sr=0x41000000
 process 0 params r=true frames=3
 out=[0x3f800000 0x40000000 0x40400000]
@@ -34,7 +34,7 @@ process 0 params c=true frames=6
 out=[0x3f800000 0x40400000 0x40c00000 0x41200000 0x40a00000 0x41300000]
 process 0 params c=false frames=6
 out=[0x41900000 0x41d00000 0x420c0000 0x42340000 0x42600000 0x42880000]
-@ the values of the kinds block and init are not put back (the copy of the input and the part computed at block), the state is
+@ the values of the kinds param and init are not put back (the copy of the input and the part computed at param), the state is
 init 0 reset_if_values.kept sr=0x41000000 cfg k=0x41200000
 process 0 params g=0x40000000 frames=6 in r=[false false false true false false]
 out=[0x41800000 0x42180000 0x42840000 0x42080000 0x42940000 0x42f00000]

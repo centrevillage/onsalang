@@ -26,7 +26,7 @@
 pub flow scalar_methods(
   x: F32 at sample,
   @param(min: -100.0, max: 100.0, default: 3.5)
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   let scaled = x * gain
   let q = I32.trunc_sat(scaled)

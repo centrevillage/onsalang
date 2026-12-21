@@ -64,10 +64,10 @@ pub fn assert_lowers(tag: &str, flows: &str, others: &[(&str, &str)]) {
 /// Flows with no modifier and no child, each with a stage of `sample / N` or a `sample_tick()`: a delay read at `sample`, a part computed at a tick and read
 /// at `sample`, two ticks of different ratios where one reads the other, the arms of an `if~` and the replicas of a `par~`, `sample_tick()` in a stage of `sample / 4`.
 const LOWERING: [&str; 5] = [
-    "pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  let lf = prev~(p at (sample / 4))\n  x * (lf at sample)\n}\n",
-    "pub flow f(p: F32 at block, q: F32 at block, x: F32 at sample) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let c = prev~(q at (sample / 4))\n  let b = (a * 2.0) at sample\n  x * b + (c at sample)\n}\n",
-    "pub flow f(p: F32 at block) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let b = (a at (sample / 2)) + 1.0\n  b at sample\n}\n",
-    "pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {\n  let y = if~ c { prev~(p at (sample / 4)) } else { prev~((p * 2.0) at (sample / 4)) }\n  let zs = par~ i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 8)) }\n  (y at sample) + (zs[1] at sample)\n}\n",
+    "pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  let lf = prev~(p at (sample / 4))\n  x * (lf at sample)\n}\n",
+    "pub flow f(p: F32 at param, q: F32 at param, x: F32 at sample) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let c = prev~(q at (sample / 4))\n  let b = (a * 2.0) at sample\n  x * b + (c at sample)\n}\n",
+    "pub flow f(p: F32 at param) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  let b = (a at (sample / 2)) + 1.0\n  b at sample\n}\n",
+    "pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {\n  let y = if~ c { prev~(p at (sample / 4)) } else { prev~((p * 2.0) at (sample / 4)) }\n  let zs = par~ i in 0 ..< 2 { prev~((p * F32.from(i + 1)) at (sample / 8)) }\n  (y at sample) + (zs[1] at sample)\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  let t4 = sample_tick() at (sample / 4)\n  x + F32.from(t4 at sample) + F32.from(sample_tick())\n}\n",
 ];
 
@@ -81,7 +81,7 @@ fn a_flow_with_a_stage_of_sample_over_n_is_lowered_by_build_dump_core_and_test()
 
 // ----------------------------------------------------------------------------- what U5b2 lowers
 
-const SLOW_CHILD: &str = "flow ch(p: F32 at block) -> F32 at sample {\n  prev~(p at (sample / 4)) at sample\n}\n\n";
+const SLOW_CHILD: &str = "flow ch(p: F32 at param) -> F32 at sample {\n  prev~(p at (sample / 4)) at sample\n}\n\n";
 
 /// A child that has a stage of its own, or reads `sample_tick()`, run by a parent with no modifier (S-1088: the stages of the child are the stages of the parent at the place of the call; S-1129 (1):
 /// `sample_tick()` of the child is the time of the parent): the package is read by `check` with no diagnostic and lowered, a grandchild, the arms of an `if~`, the replicas of a `par~` and a child of a
@@ -89,22 +89,22 @@ const SLOW_CHILD: &str = "flow ch(p: F32 at block) -> F32 at sample {\n  prev~(p
 #[test]
 fn a_child_with_a_stage_of_its_own_is_lowered_by_build_dump_core_and_test() {
     let bodies: [(String, Vec<(&str, &str)>); 6] = [
-        (format!("{SLOW_CHILD}pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p)\n}}\n"), vec![]),
+        (format!("{SLOW_CHILD}pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p)\n}}\n"), vec![]),
         (
             "flow tk(x: F32 at sample) -> U32 at sample {\n  sample_tick()\n}\n\npub flow f(x: F32 at sample) -> U32 at sample {\n  tk~(x)\n}\n".to_string(),
             vec![],
         ),
         (
-            format!("{SLOW_CHILD}flow mid(p: F32 at block) -> F32 at sample {{\n  ch~(p) * 2.0\n}}\n\npub flow f(p: F32 at block) -> F32 at sample {{\n  mid~(p)\n}}\n"),
+            format!("{SLOW_CHILD}flow mid(p: F32 at param) -> F32 at sample {{\n  ch~(p) * 2.0\n}}\n\npub flow f(p: F32 at param) -> F32 at sample {{\n  mid~(p)\n}}\n"),
             vec![],
         ),
         (
-            format!("{SLOW_CHILD}pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {{\n  let ys = par~ i in 0 ..< 2 {{ ch~(p) * F32.from(i + 1) }}\n  let y = if~ c {{ ch~(p) }} else {{ ys[1] }}\n  y + ys[0]\n}}\n"),
+            format!("{SLOW_CHILD}pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {{\n  let ys = par~ i in 0 ..< 2 {{ ch~(p) * F32.from(i + 1) }}\n  let y = if~ c {{ ch~(p) }} else {{ ys[1] }}\n  y + ys[0]\n}}\n"),
             vec![],
         ),
         (
-            "use slow\n\npub flow f(p: F32 at block) -> F32 at sample {\n  slow.ch~(p)\n}\n".to_string(),
-            vec![("slow.onsa", "pub flow ch(p: F32 at block) -> F32 at sample {\n  prev~(p at (sample / 4)) at sample\n}\n")],
+            "use slow\n\npub flow f(p: F32 at param) -> F32 at sample {\n  slow.ch~(p)\n}\n".to_string(),
+            vec![("slow.onsa", "pub flow ch(p: F32 at param) -> F32 at sample {\n  prev~(p at (sample / 4)) at sample\n}\n")],
         ),
         (
             "use slow\n\npub flow f(x: F32 at sample) -> U32 at sample {\n  slow.elapsed~(x)\n}\n".to_string(),
@@ -117,17 +117,17 @@ fn a_child_with_a_stage_of_its_own_is_lowered_by_build_dump_core_and_test() {
 }
 
 /// A flow with an input at `sample / N`, an output at `sample / N`, or both, called with no modifier (§11.9: its `sample` is the one of the caller, so the port is at a stage of the caller): a value of
-/// `block`, `init` or a constant, a value of the caller's own ticks, in the arms of an `if~` and the replicas of a `par~`, read at `sample` by `at`. The package is lowered (U5b2). The flows are the
+/// `param`, `init` or a constant, a value of the caller's own ticks, in the arms of an `if~` and the replicas of a `par~`, read at `sample` by `at`. The package is lowered (U5b2). The flows are the
 /// callees of the case `slow_port_values.onsa`.
 #[test]
 fn a_flow_with_a_slow_port_called_with_no_modifier_is_lowered_by_build_dump_core_and_test() {
     let callees = "flow keep4(x: F32 at (sample / 4)) -> F32 at sample {\n  x at sample\n}\n\nflow lag4(x: F32 at (sample / 4)) -> F32 at (sample / 4) {\n  prev~(x, 100.0)\n}\n\nflow ticks4() -> U32 at (sample / 4) {\n  sample_tick()\n}\n\n";
     let bodies = [
-        "pub flow f(p: F32 at block) -> F32 at sample {\n  keep4~(p)\n}\n",
-        "pub flow f(p: F32 at block) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  lag4~(a) at sample\n}\n",
+        "pub flow f(p: F32 at param) -> F32 at sample {\n  keep4~(p)\n}\n",
+        "pub flow f(p: F32 at param) -> F32 at sample {\n  let a = prev~(p at (sample / 4))\n  lag4~(a) at sample\n}\n",
         "pub flow f(i: F32 at init) -> F32 at sample {\n  (lag4~(lag4~(i)) at sample) + keep4~(1.0)\n}\n",
         "pub flow f() -> U32 at sample {\n  let t = ticks4~()\n  ((t at (sample / 2)) + 1) at sample\n}\n",
-        "pub flow f(c: Bool at block, p: F32 at block) -> F32 at sample {\n  let ys = par~ i in 0 ..< 2 { lag4~(p * F32.from(i + 1)) at sample }\n  if~ c { keep4~(p) } else { ys[1] }\n}\n",
+        "pub flow f(c: Bool at param, p: F32 at param) -> F32 at sample {\n  let ys = par~ i in 0 ..< 2 { lag4~(p * F32.from(i + 1)) at sample }\n  if~ c { keep4~(p) } else { ys[1] }\n}\n",
     ];
     for (k, body) in bodies.iter().enumerate() {
         assert_lowers(&format!("slow_stage_ports_{k}"), &format!("{callees}{body}"), &[]);
@@ -141,7 +141,7 @@ fn a_flow_with_a_slow_port_called_with_no_modifier_is_lowered_by_build_dump_core
 #[test]
 fn a_chain_with_an_up_beside_the_flows_with_ticks_is_lowered() {
     let chain = format!(
-        "{SLOW_CHILD}flow lp(x: F32 at sample) -> F32 at sample {{\n  x * 0.5 + prev~(x) * 0.5\n}}\n\npub flow ok(p: F32 at block, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p)\n}}\n\npub flow chained(p: F32 at block, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p) + (lp~(p).down~(4).up~(2) at sample)\n}}\n"
+        "{SLOW_CHILD}flow lp(x: F32 at sample) -> F32 at sample {{\n  x * 0.5 + prev~(x) * 0.5\n}}\n\npub flow ok(p: F32 at param, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p)\n}}\n\npub flow chained(p: F32 at param, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p) + (lp~(p).down~(4).up~(2) at sample)\n}}\n"
     );
     assert_lowers("slow_stage_left_chain", &chain, &[]);
 }
@@ -151,7 +151,7 @@ fn a_chain_with_an_up_beside_the_flows_with_ticks_is_lowered() {
 #[test]
 fn a_burst_at_the_caller_is_lowered_with_the_conversion_flows_and_the_flows_beside_it() {
     let burst = format!(
-        "{SLOW_CHILD}flow dup2(x: F32 at sample) -> F32 at (sample * 2) {{\n  [x, x]\n}}\n\nflow fold2(x: F32 at (sample * 2)) -> F32 at sample {{\n  (x[0] + x[1]) * 0.5\n}}\n\npub flow ok(p: F32 at block, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p)\n}}\n\npub flow burst(x: F32 at sample) -> F32 at sample {{\n  fold2~(dup2~(x))\n}}\n"
+        "{SLOW_CHILD}flow dup2(x: F32 at sample) -> F32 at (sample * 2) {{\n  [x, x]\n}}\n\nflow fold2(x: F32 at (sample * 2)) -> F32 at sample {{\n  (x[0] + x[1]) * 0.5\n}}\n\npub flow ok(p: F32 at param, x: F32 at sample) -> F32 at sample {{\n  x * ch~(p)\n}}\n\npub flow burst(x: F32 at sample) -> F32 at sample {{\n  fold2~(dup2~(x))\n}}\n"
     );
     assert_lowers("slow_stage_burst", &burst, &[]);
 }
@@ -163,7 +163,7 @@ fn a_burst_at_the_caller_is_lowered_with_the_conversion_flows_and_the_flows_besi
 /// 遅い方（N の大きい方）から並び"; S-1079), not the first written (`200 / b`, line 3).
 #[test]
 fn of_two_ticks_that_panic_at_one_position_the_slower_is_reported() {
-    let src = "pub flow both(p: I32 at block) -> I32 at sample {
+    let src = "pub flow both(p: I32 at param) -> I32 at sample {
   let b = delay~(p at (sample / 2), 2, 1)
   let qb = 200 / b
   let a = prev~(p at (sample / 4), 1)
@@ -192,7 +192,7 @@ pub fn line_of(src: &str, needle: &str) -> u64 {
     1 + src.lines().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("no `{needle}` in:\n{src}")) as u64
 }
 
-/// The source `flows` and the test `stops` that renders the flow `flow` (a `block` input `p` of 0) over 5 frames: it stops at the frame 4, the tick of `sample / 4` that reads the 0 stored at the tick 0.
+/// The source `flows` and the test `stops` that renders the flow `flow` (a `param` input `p` of 0) over 5 frames: it stops at the frame 4, the tick of `sample / 4` that reads the 0 stored at the tick 0.
 fn stops_src(flows: &str, flow: &str) -> String {
     format!(
         "{flows}\ntest \"stops\" {{\n  let o = {flow}.render({flow}.Params {{ p: 0 }}, 5, 8.0)\n  assert o.out[0] == 0\n}}\n"
@@ -211,14 +211,14 @@ pub fn stop_line(tag: &str, src: &str) -> u64 {
     at.line
 }
 
-const KID: &str = "flow kid(p: I32 at block) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 100 / d\n  q at sample\n}\n\n";
+const KID: &str = "flow kid(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 100 / d\n  q at sample\n}\n\n";
 
 /// A child that stops alone stops at its own division; the rest of the cases of the group have the parent's own division and that of the child at the same frame. A stage of the child is a
 /// stage of the parent (S-1088), so what decides which of the two is reported is the order of §11.9: the slower tick first (S-1079, "比の違う遅い刻みどうしは遅い方から"), and for the same ratio the order
 /// of S-1233 (S-1206, S-1159: the work of a call is where the call is written, so the `let`s and the calls of the stage of the parent are in the order of the text; the cases say so).
 #[test]
 fn the_panic_of_a_stage_of_a_child_is_reported_at_the_division_of_the_child_when_it_is_alone() {
-    let src = stops_src(&format!("{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  kid~(p)\n}}\n"), "f");
+    let src = stops_src(&format!("{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  kid~(p)\n}}\n"), "f");
     assert_eq!(stop_line("slow_child_panic_alone", &src), line_of(&src, "100 / d"), "{src}");
 }
 
@@ -227,7 +227,7 @@ fn the_panic_of_a_stage_of_a_child_is_reported_at_the_division_of_the_child_when
 #[test]
 fn at_one_stage_a_let_above_the_call_of_a_child_is_before_the_stage_of_the_child_s1233() {
     let flows = format!(
-        "{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + kid~(p)\n}}\n"
+        "{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + kid~(p)\n}}\n"
     );
     let src = stops_src(&flows, "f");
     assert_eq!(stop_line("slow_child_panic_let_first", &src), line_of(&src, "200 / e"), "the let of the parent: {src}");
@@ -238,7 +238,7 @@ fn at_one_stage_a_let_above_the_call_of_a_child_is_before_the_stage_of_the_child
 #[test]
 fn at_one_stage_the_stage_of_a_child_called_above_a_let_is_run_before_it_s1233_u2b_b() {
     let flows = format!(
-        "{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  let k = kid~(p)\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + k\n}}\n"
+        "{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  let k = kid~(p)\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + k\n}}\n"
     );
     let src = stops_src(&flows, "f");
     assert_eq!(
@@ -251,7 +251,7 @@ fn at_one_stage_the_stage_of_a_child_called_above_a_let_is_run_before_it_s1233_u
 /// S-1233 (S-1206): the stages of two children at one stage are in the order of their calls in the parent, not in the order of their declarations (the first declared is called second).
 #[test]
 fn two_children_that_panic_at_one_stage_are_reported_in_the_order_of_the_calls_s1206() {
-    let flows = "flow kid_a(p: I32 at block) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 100 / d\n  q at sample\n}\n\nflow kid_b(p: I32 at block) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 300 / d\n  q at sample\n}\n\npub flow f(p: I32 at block) -> I32 at sample {\n  let b = kid_b~(p)\n  let a = kid_a~(p)\n  a + b\n}\n";
+    let flows = "flow kid_a(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 100 / d\n  q at sample\n}\n\nflow kid_b(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 300 / d\n  q at sample\n}\n\npub flow f(p: I32 at param) -> I32 at sample {\n  let b = kid_b~(p)\n  let a = kid_a~(p)\n  a + b\n}\n";
     let src = stops_src(flows, "f");
     assert_eq!(
         stop_line("slow_child_panic_two_children", &src),
@@ -265,7 +265,7 @@ fn two_children_that_panic_at_one_stage_are_reported_in_the_order_of_the_calls_s
 #[test]
 fn of_a_stage_of_the_parent_and_a_stage_of_a_child_at_one_position_the_slower_is_reported() {
     let child_slower = format!(
-        "{KID}pub flow f(p: I32 at block) -> I32 at sample {{\n  let b = delay~(p at (sample / 2), 2, 1)\n  let qb = 200 / b\n  (qb at sample) + kid~(p)\n}}\n"
+        "{KID}pub flow f(p: I32 at param) -> I32 at sample {{\n  let b = delay~(p at (sample / 2), 2, 1)\n  let qb = 200 / b\n  (qb at sample) + kid~(p)\n}}\n"
     );
     let src = stops_src(&child_slower, "f");
     assert_eq!(
@@ -274,7 +274,7 @@ fn of_a_stage_of_the_parent_and_a_stage_of_a_child_at_one_position_the_slower_is
         "the child's tick of sample / 4: {src}"
     );
 
-    let parent_slower = "flow kid_h(p: I32 at block) -> I32 at sample {\n  let d = delay~(p at (sample / 2), 2, 1)\n  let q = 400 / d\n  q at sample\n}\n\npub flow f(p: I32 at block) -> I32 at sample {\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + kid_h~(p)\n}\n";
+    let parent_slower = "flow kid_h(p: I32 at param) -> I32 at sample {\n  let d = delay~(p at (sample / 2), 2, 1)\n  let q = 400 / d\n  q at sample\n}\n\npub flow f(p: I32 at param) -> I32 at sample {\n  let e = prev~(p at (sample / 4), 1)\n  let r = 200 / e\n  (r at sample) + kid_h~(p)\n}\n";
     let src = stops_src(parent_slower, "f");
     assert_eq!(
         stop_line("slow_child_panic_parent_slower", &src),
@@ -338,7 +338,7 @@ pub fn field_align(d: &Dir) -> impl Fn(&str, &str) -> u64 {
 /// A flow with no stage of `sample / N` and no `sample_tick()` has no counter (the state of the flows in the cases `state_names_*` stays).
 #[test]
 fn the_interface_puts_the_phase_counter_after_sample_rate_and_before_the_lets() {
-    let src = "pub flow slow(p: F32 at block, x: F32 at sample) -> F32 at sample {
+    let src = "pub flow slow(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   x * (a at sample) * sample_rate()
 }
@@ -410,7 +410,7 @@ fn size_in_header(line: &str) -> u64 {
 /// flow with a slow port has a state of a known size. The names of the fields are those of §11.6 (the `let` of the instance is the name of the node).
 #[test]
 fn the_interface_of_a_parent_of_a_child_that_has_a_stage_has_the_counter_and_the_field_of_the_child() {
-    let src = "pub flow ch(p: F32 at block) -> F32 at sample {
+    let src = "pub flow ch(p: F32 at param) -> F32 at sample {
   prev~(p at (sample / 4)) at sample
 }
 
@@ -426,7 +426,7 @@ pub flow lag4(x: F32 at (sample / 4)) -> F32 at (sample / 4) {
   prev~(x, 100.0)
 }
 
-pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let c = ch~(p)
   x * c * sample_rate()
 }
@@ -441,7 +441,7 @@ pub flow h(x: F32 at sample) -> F32 at sample {
   a
 }
 
-pub flow top(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow top(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let m = f~(p, x)
   m
 }

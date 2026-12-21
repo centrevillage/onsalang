@@ -42,50 +42,50 @@
 // One error per flow, so each form is a flow of its own.
 
 pub fn design(v: F32) -> F32 { v * 0.5 }
-pub flow pass(c: F32 at block) -> F32 at sample { c }
+pub flow pass(c: F32 at param) -> F32 at sample { c }
 
-pub flow if_tilde_holds_e0813(x: F32 at sample, p: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow if_tilde_holds_e0813(x: F32 at sample, p: F32 at param, c: Bool at param) -> F32 at sample {
   let a = if~ c { prev~(p) } else { x }                        //~ E0813
   a
 }
 
-pub flow if_tilde_holds_e0813_in_a_later_branch(x: F32 at sample, p: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow if_tilde_holds_e0813_in_a_later_branch(x: F32 at sample, p: F32 at param, c: Bool at param) -> F32 at sample {
   let a = if~ c { x } else if c { prev~(p) } else { 0.0 }      //~ E0813
   a
 }
 
-pub flow match_tilde_holds_e0813(x: F32 at sample, p: F32 at block, k: U32 at block) -> F32 at sample {
+pub flow match_tilde_holds_e0813(x: F32 at sample, p: F32 at param, k: U32 at param) -> F32 at sample {
   match~ k { 0 => prev~(p), _ => x }                           //~ E0813
 }
 
 pub flow state_in_a_branch_then_e0815(x: F32 at sample, c: Bool at sample) -> F32 at sample {
   let a = if c { prev~(x) } else { x }                         //~ E0811
-  let b = x at block
+  let b = x at param
   a
 }
 
 pub flow e0815_in_a_branch_then_state(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if c { x at block } else { prev~(x) }                //~ E0815
+  let a = if c { x at param } else { prev~(x) }                //~ E0815
   a
 }
 
 pub flow e0815_in_the_condition_then_state(x: F32 at sample, c: Bool at sample) -> F32 at sample {
-  let a = if (x at block) > 0.0 { prev~(x) } else { x }        //~ E0815
+  let a = if (x at param) > 0.0 { prev~(x) } else { x }        //~ E0815
   a
 }
 
-pub flow instance_argument_then_e0813(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow instance_argument_then_e0813(x: F32 at sample, p: F32 at param) -> F32 at sample {
   pass~(x) + prev~(p)                                          //~ E0815
 }
 
-pub flow e0813_then_instance_argument(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow e0813_then_instance_argument(x: F32 at sample, p: F32 at param) -> F32 at sample {
   prev~(p) + pass~(x)                                          //~ E0813
 }
 
-pub flow e0813_before_the_init_of_the_same_delay(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow e0813_before_the_init_of_the_same_delay(x: F32 at sample, p: F32 at param) -> F32 at sample {
   prev~(p, x)                                                  //~ E0813
 }
 
-pub flow e0813_in_an_instance_argument(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow e0813_in_an_instance_argument(x: F32 at sample, p: F32 at param) -> F32 at sample {
   pass~(prev~(p))                                              //~ E0813
 }

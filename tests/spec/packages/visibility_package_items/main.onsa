@@ -44,7 +44,7 @@ fn default_params(g: F32) -> Params {
   Params { g: g }
 }
 
-flow through(g: F32 at block, x: F32 at sample) -> F32 at sample {
+flow through(g: F32 at param, x: F32 at sample) -> F32 at sample {
   gain~(g, x)
 }
 

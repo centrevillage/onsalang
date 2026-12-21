@@ -9,20 +9,20 @@
 // gives at that frame (the slower tick is first), and a read at `sample` sees the new value of both. Which of two panics at the same position is the one that stops the run is in the CLI test
 // `slow_stage_commands.rs` (the slower first); here both flows panic at the frame 4 and nowhere before. Worked out by hand.
 
-pub flow order(p: F32 at block) -> F32 at sample {
+pub flow order(p: F32 at param) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let b = (a at (sample / 2)) + 1.0
   b at sample
 }
 
-pub flow three(p: F32 at block) -> F32 at sample {
+pub flow three(p: F32 at param) -> F32 at sample {
   let c = prev~(p at (sample / 8))
   let a = (c at (sample / 4)) + 1.0
   let b = (a at (sample / 2)) * 2.0
   b at sample
 }
 
-pub flow both_panic(p: I32 at block) -> I32 at sample {
+pub flow both_panic(p: I32 at param) -> I32 at sample {
   let b = delay~(p at (sample / 2), 2, 1)
   let qb = 200 / b
   let a = prev~(p at (sample / 4), 1)

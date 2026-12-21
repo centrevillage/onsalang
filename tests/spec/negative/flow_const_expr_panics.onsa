@@ -6,7 +6,7 @@
 // and a panic of it (an overflow, a division by zero, an index out of the range, `panic(…)`) is E0419 at that expression (§6.6: "コンパイル時の評価 … が panic すると …、その式の位置で E0419"), reported by `check`
 // (§18.2: the diagnostics of the lowering and of the evaluation of the units that passed the check). The constants and the literals have no clock and a part of an expression is evaluated at compile time
 // whatever it is a part of (§11.3: "部分式も含めて"), so a failing `(BIG + 1)` in an operand of a `sample` expression is the same error as a `let` of it. The positions are: the output expression and the operand of it, a `let`,
-// the value of a destructuring `let`, an operand that is not an argument of a delay, the body of a `par` and of a `par~`, a `let` of the `init` and of the `block` stage, an expression with an `at`, the condition
+// the value of a destructuring `let`, an operand that is not an argument of a delay, the body of a `par` and of a `par~`, a `let` of the `init` and of the `param` stage, an expression with an `at`, the condition
 // of an `if` and the subject of a `match` (these are not positions of a condition, §11.3), the left operand of `&&`, an event output, and the body of a flow that another flow calls (one error, at the expression).
 // Each flow has one failing expression (one marker, on the line of the expression). The expressions of a condition position (an arm of an `if`, the right of `&&`, an arm of a `match`) and the
 // calls of functions are not here. The flows that read a failed `let` and two failures in a flow are in flow_const_expr_failed_reads.onsa. `x` is the `sample` input.
@@ -101,7 +101,7 @@ pub flow init_let(x: U32 at sample, i: U32 at init) -> U32 at sample {
   x + q
 }
 
-pub flow block_let(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow block_let(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let q = p + (BIG + 1) //~ E0419
   x + q
 }
@@ -172,13 +172,13 @@ pub flow calls_twice(x: U32 at sample) -> U32 at sample {
   callee~(x) + callee~(x + 1)
 }
 
-pub flow calls_at_another_rate(p: U32 at block) -> U32 at sample {
+pub flow calls_at_another_rate(p: U32 at param) -> U32 at sample {
   callee~(p).down~(2) at sample
 }
 
 // ---------------------------------------------------------------- the same forms that do not fail: no diagnostic
 
-pub flow fine(x: U32 at sample, p: U32 at block) -> U32 at sample {
+pub flow fine(x: U32 at sample, p: U32 at param) -> U32 at sample {
   let a = BIG - 1 + ONE
   let b = (7 % 2) + 10 / (ZERO + 5)
   let t = [1, 2, 3]

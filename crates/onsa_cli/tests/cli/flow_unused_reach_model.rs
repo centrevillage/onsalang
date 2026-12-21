@@ -288,7 +288,7 @@ fn flow(rng: &mut Rng, index: usize) -> Flow {
 impl Flow {
     fn source(&self) -> String {
         let mut s = format!(
-            "pub flow f{}(x: F32 at sample, y: F32 at sample, p: F32 at block, q: F32 at init) -> F32 at sample {{\n",
+            "pub flow f{}(x: F32 at sample, y: F32 at sample, p: F32 at param, q: F32 at init) -> F32 at sample {{\n",
             self.index
         );
         for l in &self.lets {

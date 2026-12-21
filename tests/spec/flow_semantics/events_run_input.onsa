@@ -6,7 +6,7 @@
 // W10-07 U2b/t, S-570 (spec §11.6: the events of a call are one list with the input marked; the event stage reads the `params` of its own call; `process_inplace` takes `events` after `params`; §11.9: at one
 // position the events come first, then the slow ticks, then `sample`; §11.11: one stage for each event, in the order of the list). The values are derived in the comment of each test.
 
-flow scaled(m: U32 at event, k: F32 at block) -> F32 at sample {
+flow scaled(m: U32 at event, k: F32 at param) -> F32 at sample {
   let g = k * 0.5 + 1.0
   let r = F32.from(m) * k + g
   r at sample
@@ -33,7 +33,7 @@ flow trio(a: U32 at event, b: () at event, c: U32 at event) -> U32 at sample {
   (ta at sample) * 100 + (nb at sample) * 10 + (lc at sample)
 }
 
-flow vol(k: F32 at block, m: F32 at event, x: F32 at sample) -> F32 at sample {
+flow vol(k: F32 at param, m: F32 at event, x: F32 at sample) -> F32 at sample {
   x * m * k
 }
 
@@ -43,7 +43,7 @@ const EB2: trio.Event = trio.Event.b(2, ())
 const EC1: trio.Event = trio.Event.c(2, 5)
 const EC2: trio.Event = trio.Event.c(3, 7)
 
-// §11.11: the event stage reads the `block` input and the `block` let of its own call (r = m * k + (k * 0.5 + 1.0)) and the value stays to the next event, over the calls too:
+// §11.11: the event stage reads the `param` input and the `param` let of its own call (r = m * k + (k * 0.5 + 1.0)) and the value stays to the next event, over the calls too:
 // no event yet: F32.default() = 0; call 2: m = 3, k = 2 -> 3 * 2 + 2 = 8; call 3: no event, 8 stays (k = 10 is not read); call 4: m = 2 at 1, k = 4 -> 2 * 4 + 3 = 11, 8 before it
 test "an event reads the params of its own call" {
   var st = scaled.init(8.0)

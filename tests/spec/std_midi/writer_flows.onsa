@@ -63,7 +63,7 @@ flow bend_semitones(m: midi.Message at event) -> F32 at sample {
 }
 
 // the gate of the channel ch: the channels are separate voices of `par~`
-flow channel_gate(m: midi.Message at event, ch: U32 at block) -> Bool at sample {
+flow channel_gate(m: midi.Message at event, ch: U32 at param) -> Bool at sample {
   let mine = (midi.channel(m) as U32) == ch
   let pg = prev~(^g)
   let g = if mine && midi.is_note_on(m) {

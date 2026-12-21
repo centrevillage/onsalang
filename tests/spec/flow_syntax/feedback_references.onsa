@@ -13,7 +13,7 @@
 // only (mode = "parse"). It is written the way `onsa fmt` writes it (spec/tools.md §3.2).
 
 // The feedback of §11.2.
-pub flow one_pole(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow one_pole(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let y = (1.0 - p) * x + p * prev~(^y)
   y
 }

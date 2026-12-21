@@ -19,7 +19,7 @@ test "a flow from another module with instances from a third" {
   assert o.out[3] == 3.5
 }
 
-test "a generic function at F32 in a flow, with a block input" {
+test "a generic function at F32 in a flow, with a param input" {
   // acc: 1 2 3 4 5 6, clamped to [-3, 3]: 1 2 3 3 3 3.
   let xs: [F32; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
   let o = limited.render(Params { hi: 3.0 }, xs, 8.0)

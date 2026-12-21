@@ -10,8 +10,8 @@ out=[102 103]
 @ a call of a flow whose two arguments divide by the parameter panics at e = 0 and does not write the output
 init 0 eval_order_flow_args.scalar_then_aggregate sr=0x41000000
 process 0 params e=0 frames=2 in x=[1 2]
-panic block
+panic param
 @ a call of a flow with the aggregate argument first panics at e = 0 and does not write the output
 init 0 eval_order_flow_args.aggregate_then_scalar sr=0x41000000
 process 0 params e=0 frames=2 in x=[1 2]
-panic block
+panic param

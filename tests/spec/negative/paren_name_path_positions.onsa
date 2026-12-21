@@ -175,13 +175,13 @@ pub fn type_arguments_in_a_pair() -> I32 {
 // ---------------------------------------------------------------- the first error of a unit with a pair of parentheses at an end of a range (§18.1)
 
 pub flow field_of_a_call_under_at(x: F32 at sample) -> F32 at sample {
-  mk(x).k at block                                  //~ E0810
+  mk(x).k at param                                  //~ E0810
 }
 
 pub flow call_in_a_pair_before_a_field_under_at(x: F32 at sample) -> F32 at sample {
-  (mk(x)).k at block                                //~ E0810
+  (mk(x)).k at param                                //~ E0810
 }
 
 pub flow sum_with_the_operand_first_in_a_pair_under_at(x: F32 at sample) -> F32 at sample {
-  (x + mk(x).k) at block                            //~ E0815
+  (x + mk(x).k) at param                            //~ E0815
 }

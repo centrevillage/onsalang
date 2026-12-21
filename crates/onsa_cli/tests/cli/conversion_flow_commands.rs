@@ -3,7 +3,7 @@
 //!
 //! - The Core of the ticks is W7-16. A flow with an input or an output at `sample / N` is lowered, and so is a call of it with no modifier (U5b2); so are the body of a conversion flow with a port at `sample * N`, a chain
 //!   of `.down~(N)` that gathers or deals over it (U6a2, U6b1, S-1207, S-1214: `build`, `dump --core` and `test` end with 0, and `onsa interface` writes the size of its state) and a call of a flow with a port or an output
-//!   at `sample * N` with no chain, whose argument is a bundle of the caller, a `block` or `init` value or a constant (U6b2, S-1214 (3)), and a chain with an `.up~(N)`, also where its value is a bundle that a port at
+//!   at `sample * N` with no chain, whose argument is a bundle of the caller, a `param` or `init` value or a constant (U6b2, S-1214 (3)), and a chain with an `.up~(N)`, also where its value is a bundle that a port at
 //!   `sample * N` reads (U6b3). A chain of `.down~(N)` over a flow with an input at `sample / N` gathers and deals nothing and is lowered (W7-16 U6a1/t).
 //! - `onsa interface` writes the heading of the flow with the clock of each port as the ratio (`sample / 4`, `sample * 2`): the
 //!   text of the declaration, not the type that the body sees (the array of a port at `sample * N`).
@@ -70,9 +70,9 @@ flow dup2(x: F32 at sample) -> F32 at (sample * 2) {
 ";
 
 /// A flow with no port, `let` or node of a derived clock of its own that calls a flow with an input of a derived clock (a value
-/// of `block`, of `init`, a constant or of `sample`, with no chain and in `.down~(2)`, and in `if~` and `par~`), each a flow of
+/// of `param`, of `init`, a constant or of `sample`, with no chain and in `.down~(2)`, and in `if~` and `par~`), each a flow of
 /// its own: its node reads the argument at the tick of that input (§11.9). A `sample` value is not passed where a conversion flow
-/// takes it or it would be made slower (E0815, §11.3, §11.9). The callee `fast2` has a port at `sample * 2`: a call of it with no chain takes a bundle of the caller (U6b2; the 2 elements of a `block` or `init` value
+/// takes it or it would be made slower (E0815, §11.3, §11.9). The callee `fast2` has a port at `sample * 2`: a call of it with no chain takes a bundle of the caller (U6b2; the 2 elements of a `param` or `init` value
 /// or a constant are that value, S-1214 (3)), and so does the call with the output of `dup2` (a bundle) as the argument, in a `let`, through an alias and twice. The calls of it in a `.down~(2)` gather its port at the caller's `sample`
 /// (W7-16 U6a2); the calls of `slow4` with no chain are lowered (U5b2) and the calls of `slow4` in a chain are in the case of `a_caller_of_an_input_at_sample_over_n_with_a_down_chain_is_lowered`.
 fn callers_of_derived_inputs() -> String {
@@ -99,12 +99,12 @@ fn callers_of_derived_inputs() -> String {
     calls.push("if~ (p > 0.0) { fast2~(dup2~(x)) } else { x }".to_string());
     calls.push("let ys = par~ k in 0..<2 { fast2~(dup2~(x)) }\n  ys[0] + ys[1]".to_string());
     let flows = calls.iter().enumerate().map(|(k, body)| {
-        format!("flow c{k}(p: F32 at block, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
+        format!("flow c{k}(p: F32 at param, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
     });
     format!("{CALLEES}\n{}", flows.collect::<Vec<_>>().join("\n"))
 }
 
-/// A flow that calls a flow with an input at `sample * 2` with no chain takes a bundle of the caller: the argument of a `block` or `init` value or a constant is the 2 elements of that value, and the output of `dup2` is
+/// A flow that calls a flow with an input at `sample * 2` with no chain takes a bundle of the caller: the argument of a `param` or `init` value or a constant is the 2 elements of that value, and the output of `dup2` is
 /// the 2 elements of its frame (§11.9, S-1214 (3)). `check` reads the package with no diagnostic and `build`, `dump --core` and `test` lower it (W7-16 U6b2; it was E0200 until then: the gate saw the ports, `let`s and nodes of a
 /// flow and not the ticks its nodes read their arguments at, W7-09 U4a/b #1) and run its test. The values are in `tests/spec/flow_semantics/bursts_values.onsa`.
 #[test]
@@ -117,12 +117,12 @@ fn a_caller_of_an_input_at_sample_times_with_no_chain_is_lowered_by_build_dump_c
 #[test]
 fn a_bundle_made_by_an_up_is_lowered_by_build_dump_core_and_test() {
     let src = format!(
-        "{CALLEES}\nflow thru(x: F32 at sample) -> F32 at sample {{\n  x\n}}\n\npub flow ok(p: F32 at block) -> F32 at sample {{\n  slow4~(p)\n}}\n\npub flow direct(p: F32 at block) -> F32 at sample {{\n  fast2~(thru~(p).up~(2))\n}}\n\npub flow in_let(p: F32 at block) -> F32 at sample {{\n  let u = thru~(p).up~(2)\n  fast2~(u)\n}}\n\npub flow in_if(p: F32 at block) -> F32 at sample {{\n  if~ (p > 0.0) {{ fast2~(thru~(p).up~(2)) }} else {{ 0.0 }}\n}}\n"
+        "{CALLEES}\nflow thru(x: F32 at sample) -> F32 at sample {{\n  x\n}}\n\npub flow ok(p: F32 at param) -> F32 at sample {{\n  slow4~(p)\n}}\n\npub flow direct(p: F32 at param) -> F32 at sample {{\n  fast2~(thru~(p).up~(2))\n}}\n\npub flow in_let(p: F32 at param) -> F32 at sample {{\n  let u = thru~(p).up~(2)\n  fast2~(u)\n}}\n\npub flow in_if(p: F32 at param) -> F32 at sample {{\n  if~ (p > 0.0) {{ fast2~(thru~(p).up~(2)) }} else {{ 0.0 }}\n}}\n"
     );
     assert_lowers("conversion_core_up_burst", &src, &[]);
 }
 
-/// The calls of a flow with an input at `sample / 4` with no chain (a value of `block`, of `init`, a constant, in `if~` and `par~`), with the callee, make a package that is lowered (W7-16 U5b2: the
+/// The calls of a flow with an input at `sample / 4` with no chain (a value of `param`, of `init`, a constant, in `if~` and `par~`), with the callee, make a package that is lowered (W7-16 U5b2: the
 /// argument is read at the tick of the input, a stage of the caller, §11.9) and runs its test.
 #[test]
 fn a_caller_of_an_input_at_sample_over_n_with_no_chain_is_lowered() {
@@ -133,7 +133,7 @@ fn a_caller_of_an_input_at_sample_over_n_with_no_chain_is_lowered() {
     calls.push("if~ (p > 0.0) { slow4~(p) } else { x }".to_string());
     calls.push("let ys = par~ k in 0..<2 { slow4~(p) }\n  ys[0] + ys[1]".to_string());
     let flows = calls.iter().enumerate().map(|(k, body)| {
-        format!("flow c{k}(p: F32 at block, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
+        format!("flow c{k}(p: F32 at param, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
     });
     let src = format!(
         "flow slow4(g: F32 at (sample / 4)) -> F32 at sample {{\n  g at sample\n}}\n\n{}",
@@ -142,7 +142,7 @@ fn a_caller_of_an_input_at_sample_over_n_with_no_chain_is_lowered() {
     assert_lowers("conversion_core_slow_callers", &src, &[]);
 }
 
-/// The calls of a flow with an input at `sample / 4` in a `.down~(2)` (a value of `block`, of `init`, a constant, in `if~` and `par~`) gather and deal nothing (the port is slower than the part): the package
+/// The calls of a flow with an input at `sample / 4` in a `.down~(2)` (a value of `param`, of `init`, a constant, in `if~` and `par~`) gather and deal nothing (the port is slower than the part): the package
 /// is lowered and runs its test (W7-16 U6a1, S-1207).
 #[test]
 fn a_caller_of_an_input_at_sample_over_n_with_a_down_chain_is_lowered() {
@@ -153,7 +153,7 @@ fn a_caller_of_an_input_at_sample_over_n_with_a_down_chain_is_lowered() {
     calls.push("if~ (p > 0.0) { slow4~(p).down~(2) at sample } else { x }".to_string());
     calls.push("let ys = par~ k in 0..<2 { slow4~(p).down~(2) at sample }\n  ys[0] + ys[1]".to_string());
     let flows = calls.iter().enumerate().map(|(k, body)| {
-        format!("flow c{k}(p: F32 at block, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
+        format!("flow c{k}(p: F32 at param, i: F32 at init, x: F32 at sample) -> F32 at sample {{\n  {body}\n}}\n")
     });
     let src = format!(
         "flow slow4(g: F32 at (sample / 4)) -> F32 at sample {{\n  g at sample\n}}\n\n{}",
@@ -165,7 +165,7 @@ fn a_caller_of_an_input_at_sample_over_n_with_a_down_chain_is_lowered() {
 // ----------------------------------------------------------------------------- the interface
 
 const PORTS_SOURCE: &str = "\
-pub flow g(lf: F32 at (sample / 4), x: F32 at (sample * 2), p: F32 at block) -> F32 at (sample * 2) {
+pub flow g(lf: F32 at (sample / 4), x: F32 at (sample * 2), p: F32 at param) -> F32 at (sample * 2) {
   [(lf at sample) * p, x[1]]
 }
 ";
@@ -186,7 +186,7 @@ fn interface_lists_the_ratio_of_each_port_of_a_conversion_flow() {
     };
     assert!(find("lf: F32 at ").contains("sample / 4"), "the slow input: {}", find("lf: F32 at "));
     assert!(find("x: F32 at ").contains("sample * 2"), "the input at sample times: {}", find("x: F32 at "));
-    assert_eq!(find("p: F32 at "), "p: F32 at block,", "the parameter keeps its clock");
+    assert_eq!(find("p: F32 at "), "p: F32 at param,", "the parameter keeps its clock");
     assert!(find(") -> F32 at ").contains("sample * 2"), "the output: {}", find(") -> F32 at "));
     assert!(!out.stdout.contains("[F32; 2] at"), "the port is not written as the array of the body: {}", out.stdout);
 }
@@ -263,7 +263,7 @@ fn interface_json_gives_the_clock_of_the_output_of_a_flow() {
 // ----------------------------------------------------------------------------- the functions and the types that a flow with a derived clock does not have
 
 /// Flows of the shapes that the border of §11.9 is about, with `plain` that has every generated name: `plain` and `slow_in` have two inputs at `sample` and an output that is a struct (so `In`, `Out`, `Rendered`,
-/// `process`, `process_inplace` and `render` would all be there if `slow_in` had no port at `sample / 2`), `gather` has an `init` input and a port at `sample * 2`, `deal` a `block` input and an output at
+/// `process`, `process_inplace` and `render` would all be there if `slow_in` had no port at `sample / 2`), `gather` has an `init` input and a port at `sample * 2`, `deal` a `param` input and an output at
 /// `sample * 2`, `slow_out` a port at `sample / 2` in and out. `wrapper` has all its ports at `sample` and a conversion flow inside, so it is a flow like `plain`.
 const BORDER_SOURCE: &str = "\
 pub struct Pair {
@@ -283,7 +283,7 @@ flow gather(c: F32 at init, x: F32 at (sample * 2)) -> F32 at sample {
   (x[0] + x[1]) * c
 }
 
-pub flow deal(p: F32 at block, x: F32 at sample) -> F32 at (sample * 2) {
+pub flow deal(p: F32 at param, x: F32 at sample) -> F32 at (sample * 2) {
   [x * p, x * p]
 }
 
@@ -317,7 +317,7 @@ fn has_name(line: &str, name: &str) -> bool {
 
 /// A flow with a port at `sample / N` or `sample * N` has no `process`, `process_inplace` and `render` and no `In`, `Out` and `Rendered` in `onsa interface` (§11.6, S-1205: they are not generated, so the writer is not shown a name
 /// that no program can use), and a line under the heading says why, with the section of the reason (§11.9; S-1215, §18.2: "別のレートの入出力のために生成しないものの代わりの一行（§11.9）"; the words of the line are
-/// not read, only that it is one line that has `§11.9`). `State`, `init` and `reset` are listed, and so are `Config` and `Params` where the flow has an `init` input and a `block` input. A flow whose ports are all at
+/// not read, only that it is one line that has `§11.9`). `State`, `init` and `reset` are listed, and so are `Config` and `Params` where the flow has an `init` input and a `param` input. A flow whose ports are all at
 /// `sample` (`plain`, and `wrapper`, which has a conversion flow inside) is listed as it is, with every name and with no such line.
 #[test]
 fn interface_of_a_flow_with_a_derived_clock_lists_no_border_names_and_says_why_in_a_line() {
@@ -378,7 +378,7 @@ fn attr<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// `spec/tools.md` §1.1: an input is an ellipse with `名前: 型 at クロック` and an output a double octagon with `out: 型 at クロック`; the
-/// colours are those of `init`/constants (gray), `block` (blue) and `sample` (black); an edge goes from the value that is read to the
+/// colours are those of `init`/constants (gray), `param` (blue) and `sample` (black); an edge goes from the value that is read to the
 /// one that reads it. For a conversion flow the label of a port has the ratio of its clock. The colour of a tick is not fixed by §1.1
 /// (S-1084 is open), so only that it is one of the three is asked, as in the graph of a chain.
 #[test]
@@ -398,8 +398,8 @@ fn graph_of_a_conversion_flow_has_a_vertex_for_each_port_with_its_ratio() {
         let label = attr(line, "label").unwrap_or_else(|| panic!("a label in {line}"));
         assert!(label.starts_with(name) && label.contains(ratio), "the label of \"{id}\": {label}");
     }
-    assert_eq!(attr(vertex_line(&dot, "p"), "label"), Some("p: F32 at block"));
-    assert_eq!(attr(vertex_line(&dot, "p"), "color"), Some("blue"), "the `block` input is blue");
+    assert_eq!(attr(vertex_line(&dot, "p"), "label"), Some("p: F32 at param"));
+    assert_eq!(attr(vertex_line(&dot, "p"), "color"), Some("blue"), "the `param` input is blue");
     for id in ["lf", "x", "_out"] {
         let colour = attr(vertex_line(&dot, id), "color").unwrap_or_else(|| panic!("a colour for \"{id}\""));
         assert!(

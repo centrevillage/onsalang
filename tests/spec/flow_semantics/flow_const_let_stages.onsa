@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.5", "§11.9", "§11.11", "§11.6"]
 
 // W9-12 B5'/t, S-146 (spec §11.3): a constant `let` is one value that every stage reads where it is written, and it does not change with the stage, the clock or the number of times that it is read (§11.3: "値は状態に置かず、静的な領域に
-// 一つだけ置く"; a constant has no clock and "どのクロックにも昇格する"). The one `let` `k` is read by the `init` stage, the `block` stage, the `sample` stage and a slow stage (the `sample / 2` that `prev~(k at (sample / 2))`
+// 一つだけ置く"; a constant has no clock and "どのクロックにも昇格する"). The one `let` `k` is read by the `init` stage, the `param` stage, the `sample` stage and a slow stage (the `sample / 2` that `prev~(k at (sample / 2))`
 // ticks at), and another flow reads one in the stage of an event (§11.11); a `par` and a `par~` read it in each replica (§11.5); the same expression is written twice and as a `let`; a flow that runs at the rate of its caller and
 // at another rate (`.down~(2)`, §11.9) reads its own; and a `reset` and a second call of `process` do not change it (§11.6). The values of the stages and of the delays are the ones that a constant gives where it is read, as
 // r242_const_let_three_stages.onsa has them for a chain; here the readers are the other stages and the other forms. Every value is worked out by hand.
@@ -23,13 +23,13 @@ flow acc(e: U32 at event) -> U32 at sample {
   n
 }
 
-flow inner(p: F32 at block) -> F32 at sample {
+flow inner(p: F32 at param) -> F32 at sample {
   let k = 2.0
   let c = k * 0.25
   p * c
 }
 
-pub flow stages(x: U32 at sample, i: U32 at init, b: U32 at block) -> U32 at sample {
+pub flow stages(x: U32 at sample, i: U32 at init, b: U32 at param) -> U32 at sample {
   let k = 3 * 2 + 1
   let fi = i + k
   let fb = b * k
@@ -64,7 +64,7 @@ pub flow twice(x: I32 at sample) -> I32 at sample {
   x * (5 * 3 - 1) + a + b
 }
 
-pub flow two_rates(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow two_rates(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x + inner~(p) + (inner~(p).down~(2) at sample) * 10.0
 }
 
@@ -73,7 +73,7 @@ pub flow after_reset(x: U32 at sample) -> U32 at sample {
   prev~(x * k) + k
 }
 
-test "one constant let read by the init, block, sample and slow stages" {
+test "one constant let read by the init, param, sample and slow stages" {
   // k = 7; i = 1: fi = 8; b = 2: fb = 14; fs = x + 7; fl = prev~(k at (sample / 2)) held over 2 frames: 0, 0, 7, 7.
   // out = fs + fb * 100 + fi * 10000 + fl * 1000000: x = 1: 8 + 1400 + 80000 = 81408, x = 2: 81409, x = 3: 10 + 1400 + 80000 + 7000000 = 7081410, x = 4: 7081411.
   let xs: [U32; 4] = [1, 2, 3, 4]

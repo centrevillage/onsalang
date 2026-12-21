@@ -1967,7 +1967,7 @@ source = '''
 pub flow f(
   x: F32 at sample,
   @param(min: +0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -1977,7 +1977,7 @@ fixed = ['''
 pub flow f(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -3661,7 +3661,7 @@ source = '''
 pub flow g(
   x: F32 at sample,
   @ param(min: 0.0, max: 1.0, default: 0.5)
-  k: F32 at block,
+  k: F32 at param,
 ) -> F32 at sample {
   x * k
 }
@@ -3671,7 +3671,7 @@ fixed = ['''
 pub flow g(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  k: F32 at block,
+  k: F32 at param,
 ) -> F32 at sample {
   x * k
 }
@@ -9110,14 +9110,14 @@ pub flow g(x: F32 at sample) -> F32 at sample {
 
 [[form.example]]
 source = '''
-pub flow g(x: F32 at sample, a: F32 at block, b: F32 at block) -> F32 at sample {
+pub flow g(x: F32 at sample, a: F32 at param, b: F32 at param) -> F32 at sample {
   let y = a * x@2 + b
   y
 }
 '''
 at = "2:16"
 fixed = ['''
-pub flow g(x: F32 at sample, a: F32 at block, b: F32 at block) -> F32 at sample {
+pub flow g(x: F32 at sample, a: F32 at param, b: F32 at param) -> F32 at sample {
   let y = a * delay~(x, 2) + b
   y
 }
@@ -9191,7 +9191,7 @@ at = "2:12"
 
 [[form.example]]
 source = '''
-pub flow g(x: F32 at sample, a: F32 at block, k: U32 at init) -> F32 at sample {
+pub flow g(x: F32 at sample, a: F32 at param, k: U32 at init) -> F32 at sample {
   let y = a * x@k + a
   y
 }
@@ -11371,14 +11371,14 @@ pub flow g(x: F32 at sample) -> F32 at sample {
 # 別のクロック。
 [[form.example]]
 source = '''
-pub flow g(p: F32 at block) -> F32 at sample {
-  let y: F32 at block = p
+pub flow g(p: F32 at param) -> F32 at sample {
+  let y: F32 at param = p
   y
 }
 '''
 fixed = ['''
-pub flow g(p: F32 at block) -> F32 at sample {
-  let y: F32 = p at block
+pub flow g(p: F32 at param) -> F32 at sample {
+  let y: F32 = p at param
   y
 }
 ''']
@@ -11401,14 +11401,14 @@ pub fn f(x: [F32; 2]) -> [F32; 2] {
 # 型注釈の無い束縛。
 [[form.example]]
 source = '''
-pub flow g(x: F32 at block) -> F32 at sample {
+pub flow g(x: F32 at param) -> F32 at sample {
   let y at sample = x
   y
 }
 '''
 at = "2:9"
 fixed = ['''
-pub flow g(x: F32 at block) -> F32 at sample {
+pub flow g(x: F32 at param) -> F32 at sample {
   let y = x at sample
   y
 }
@@ -11417,14 +11417,14 @@ pub flow g(x: F32 at block) -> F32 at sample {
 # パターンの束縛。
 [[form.example]]
 source = '''
-pub flow g(p: (F32, F32) at block) -> F32 at sample {
+pub flow g(p: (F32, F32) at param) -> F32 at sample {
   let (a, b) at sample = p
   a + b
 }
 '''
 at = "2:14"
 fixed = ['''
-pub flow g(p: (F32, F32) at block) -> F32 at sample {
+pub flow g(p: (F32, F32) at param) -> F32 at sample {
   let (a, b) = p at sample
   a + b
 }
@@ -11434,14 +11434,14 @@ pub flow g(p: (F32, F32) at block) -> F32 at sample {
 # 計算した式の昇格の E0200（後の段の診断で、約束の外）。
 [[form.example]]
 source = '''
-pub flow g(x: F32 at block) -> F32 at sample {
+pub flow g(x: F32 at param) -> F32 at sample {
   let y at sample = x + x
   y
 }
 '''
 at = "2:9"
 fixed = ['''
-pub flow g(x: F32 at block) -> F32 at sample {
+pub flow g(x: F32 at param) -> F32 at sample {
   let y = (x + x) at sample
   y
 }
@@ -11450,15 +11450,15 @@ pub flow g(x: F32 at block) -> F32 at sample {
 # 値が既に `at` の式なら、移すと `at` の連鎖の E0011 になるので、束縛の側のクロックを除く。
 [[form.example]]
 source = '''
-pub flow g(x: F32 at block) -> F32 at sample {
-  let y: F32 at sample = x at block
+pub flow g(x: F32 at param) -> F32 at sample {
+  let y: F32 at sample = x at param
   y
 }
 '''
 at = "2:14"
 fixed = ['''
-pub flow g(x: F32 at block) -> F32 at sample {
-  let y: F32 = x at block
+pub flow g(x: F32 at param) -> F32 at sample {
+  let y: F32 = x at param
   y
 }
 ''']
@@ -11466,14 +11466,14 @@ pub flow g(x: F32 at block) -> F32 at sample {
 # ブロックに似た式の値は括弧で囲む（裸で `at` の被演算子にすると E0013）。
 [[form.example]]
 source = '''
-pub flow g(x: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow g(x: F32 at param, c: Bool at param) -> F32 at sample {
   let y: F32 at sample = if c { x } else { x }
   y
 }
 '''
 at = "2:14"
 fixed = ['''
-pub flow g(x: F32 at block, c: Bool at block) -> F32 at sample {
+pub flow g(x: F32 at param, c: Bool at param) -> F32 at sample {
   let y: F32 = (if c { x } else { x }) at sample
   y
 }
@@ -11870,7 +11870,7 @@ pub flow g(x: Option[F32] at sample) -> F32 at sample {
 # クロックのある flow の入力の型引数の中: 除く。
 [[form.example]]
 source = '''
-pub flow g(x: Option[F32 at block] at sample) -> F32 at sample {
+pub flow g(x: Option[F32 at param] at sample) -> F32 at sample {
   0.5
 }
 '''
@@ -11882,16 +11882,16 @@ pub flow g(x: Option[F32] at sample) -> F32 at sample {
 ''']
 
 # 関数型の返り値の後ろの `at` は返り値に付く（S-367）。クロックの無い flow の入力では、関数型を括弧で囲んで
-# クロックを後ろへ移す（編集は `(` と `) at block` の二つ）。
+# クロックを後ろへ移す（編集は `(` と `) at param` の二つ）。
 [[form.example]]
 source = '''
-pub flow g(f: fn(F32) -> F32 at block) -> F32 at sample {
+pub flow g(f: fn(F32) -> F32 at param) -> F32 at sample {
   0.5
 }
 '''
 at = "1:30"
 fixed = ['''
-pub flow g(f: (fn(F32) -> F32) at block) -> F32 at sample {
+pub flow g(f: (fn(F32) -> F32) at param) -> F32 at sample {
   0.5
 }
 ''']

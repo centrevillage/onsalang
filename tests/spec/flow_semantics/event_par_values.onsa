@@ -14,7 +14,7 @@
 
 const XS: [U32; 10] = [6, 1, 4, 9, 8, 5, 12, 7, 0, 3]
 
-flow hit(x: U32 at sample, k: U32 at block) -> U32 at event {
+flow hit(x: U32 at sample, k: U32 at param) -> U32 at event {
   if x % k == 0 {
     Some(x)
   } else {
@@ -36,7 +36,7 @@ flow inc(m: U32 at event) -> U32 at event {
 }
 
 // The k-th tick of `sample / 4` (the frames 0 4 8) gives `j + 1 + 10 * k` (j is the number of the tick from 0).
-flow slow(k: U32 at block) -> U32 at event {
+flow slow(k: U32 at param) -> U32 at event {
   let c = prev~((^c + 1) at (sample / 4))
   Some(c + 1 + k * 10)
 }
@@ -61,7 +61,7 @@ flow run(x: U32 at sample) -> U32 at sample {
 }
 
 // A maker and its receiver in a flow of its own, so the replica has no event at its border.
-flow lane(x: U32 at sample, k: U32 at block) -> U32 at sample {
+flow lane(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let d = hit~(x, k)
   acc~(d)
 }
@@ -299,7 +299,7 @@ test "a par~ of 2 with a par~ of 3 inside has six makers and six receivers, each
 
 // ---- the binding of an arm of a match~ read by a par~ inside the arm
 
-pub flow arm_binding(x: U32 at sample, k: U32 at block) -> [U32; 2] at sample {
+pub flow arm_binding(x: U32 at sample, k: U32 at param) -> [U32; 2] at sample {
   match~ k {
     0 => par~ j in 0 ..< 2 { acc~(hit~(x, j + 7)) },
     n => par~ j in 0 ..< 2 { acc~(hit~(x, n + j + 1)) },

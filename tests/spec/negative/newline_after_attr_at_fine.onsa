@@ -34,10 +34,10 @@ pub struct Frame {
 pub flow with_inputs(
   x: F32 at sample,
   @param(min: 20.0, max: 2000.0, default: 110.0)
-  f0: F32 at block,
+  f0: F32 at param,
   // the second input
   @param(min: 0.0, max: 1.0, default: 0.5)
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * f0 * g
 }

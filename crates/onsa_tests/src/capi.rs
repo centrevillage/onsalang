@@ -50,7 +50,7 @@ pub fn state_type(api: &FlowApi) -> String {
     name(&api.symbol, State)
 }
 
-/// The C type of the `block` inputs.
+/// The C type of the `param` inputs.
 pub fn params_type(api: &FlowApi) -> Option<String> {
     api.params_fields.as_ref().map(|_| name(&api.symbol, Params))
 }

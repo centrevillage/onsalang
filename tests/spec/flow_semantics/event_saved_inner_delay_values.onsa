@@ -48,12 +48,12 @@ test "a ^name in the first argument of a delay in the part does not count: the p
 }
 
 // The producer gives an event at each tick of `sample / 4`: the sum of `k` at the ticks (2 4 6 8 for k = 2). `p` is the event before: after each tick 0 2 4 6 (PA), before the event of a tick 0 0 2 4 (PB).
-flow slow_events(k: U32 at block) -> U32 at event {
+flow slow_events(k: U32 at param) -> U32 at event {
   let c = prev~(^c) + (k at (sample / 4))
   Some(c)
 }
 
-pub flow slow_nested(k: U32 at block) -> U32 at sample {
+pub flow slow_nested(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let q = prev~(prev~((p at (sample / 4)) * 2 + ^m) at sample)
   let m = prev~(^m) + (k at (sample / 4))
@@ -61,7 +61,7 @@ pub flow slow_nested(k: U32 at block) -> U32 at sample {
   q
 }
 
-pub flow slow_nested_let(k: U32 at block) -> U32 at sample {
+pub flow slow_nested_let(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let t = p at (sample / 4)
   let q = prev~(prev~(t * 2 + ^m) at sample)
@@ -70,7 +70,7 @@ pub flow slow_nested_let(k: U32 at block) -> U32 at sample {
   q
 }
 
-pub flow slow_nested_end(k: U32 at block) -> U32 at sample {
+pub flow slow_nested_end(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let q = prev~(prev~(((^t at (sample / 4)) * 2) + ^m) at sample)
   let m = prev~(^m) + (k at (sample / 4))

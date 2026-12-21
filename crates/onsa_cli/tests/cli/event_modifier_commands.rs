@@ -134,7 +134,7 @@ fn cases() -> Vec<(String, String, String)> {
     all
 }
 
-/// §11.10 "x の中の `at event` の入力に来たイベントは止まっている間も処理し、入力のイベントごとの出力も出る"; "頭の引数と `block` の段は呼び出し側のもので、止まっている間も評価する"; §11.3 "引数と修飾子の条件を字面の順に評価してから";
+/// §11.10 "x の中の `at event` の入力に来たイベントは止まっている間も処理し、入力のイベントごとの出力も出る"; "頭の引数と `param` の段は呼び出し側のもので、止まっている間も評価する"; §11.3 "引数と修飾子の条件を字面の順に評価してから";
 /// §11.11 "`when~` で止まっている間は、周期のクロックの式の出力は出さず" (S-562, S-1233, S-1234). One launch reads the 8 modules of the three groups: each stops at the line of the first place that is not made safe.
 #[test]
 fn the_panic_of_a_part_under_a_when_is_the_first_in_the_order_of_the_ticks_u4() {

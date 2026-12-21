@@ -206,8 +206,8 @@ fn generate(seed: u64) -> (Vec<String>, Vec<Case>) {
             7 => ("variant", format!("{w}enum D{n} {{ A({ty}) }}"), dv, false),
             8 | 9 if t.holds_fn() => continue,
             8 => (
-                "flow block input",
-                format!("{w}flow d{n}(x: F32 at sample, g: {ty} at block) -> F32 at sample {{ x }}"),
+                "flow param input",
+                format!("{w}flow d{n}(x: F32 at sample, g: {ty} at param) -> F32 at sample {{ x }}"),
                 dv,
                 false,
             ),

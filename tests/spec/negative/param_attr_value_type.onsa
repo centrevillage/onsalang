@@ -2,7 +2,7 @@
 // [test]
 // spec = ["§11.7", "§11.3", "§18.1"]
 
-// W7-13 U4a/t, S-87, R-99 (spec §11.7: "`@param` は `block` の入力にだけ付けられ、入力の値型は `F32` `F64` `I8` `I16` `I32`
+// W7-13 U4a/t, S-87, R-99 (spec §11.7: "`@param` は `param` の入力にだけ付けられ、入力の値型は `F32` `F64` `I8` `I16` `I32`
 // `U8` `U16` `U32` `Bool` に限る（それ以外は E0809）"): the value type of an input that has a `@param` is one of the nine
 // scalars. Any other type is E0809, at the type of the input (the attribute is on a line of its own, so the mark is on the
 // line of the input). The type is read through an alias. A type that is not allowed in an input at all (E0810, not Copy, or holding a
@@ -31,7 +31,7 @@ type AliasOfF32 = F32
 pub flow a_struct(
   x: F32 at sample,
   @param(default: 0.0)
-  p: St at block,                                   //~ E0809
+  p: St at param,                                   //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -39,7 +39,7 @@ pub flow a_struct(
 pub flow an_enum(
   x: F32 at sample,
   @param(default: 0)
-  p: Wave at block,                                 //~ E0809
+  p: Wave at param,                                 //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -47,7 +47,7 @@ pub flow an_enum(
 pub flow a_function(
   x: F32 at sample,
   @param(default: 0.0)
-  p: (rt fn(F32) -> F32) at block,                  //~ E0810
+  p: (rt fn(F32) -> F32) at param,                  //~ E0810
 ) -> F32 at sample {
   x
 }
@@ -55,7 +55,7 @@ pub flow a_function(
 pub flow an_array(
   x: F32 at sample,
   @param(default: 0.0)
-  p: [F32; 2] at block,                             //~ E0809
+  p: [F32; 2] at param,                             //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -63,7 +63,7 @@ pub flow an_array(
 pub flow a_nested_array(
   x: F32 at sample,
   @param(default: 0.0)
-  p: [[F32; 2]; 2] at block,                        //~ E0809
+  p: [[F32; 2]; 2] at param,                        //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -71,7 +71,7 @@ pub flow a_nested_array(
 pub flow a_tuple(
   x: F32 at sample,
   @param(default: 0.0)
-  p: (F32, F32) at block,                           //~ E0809
+  p: (F32, F32) at param,                           //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -79,7 +79,7 @@ pub flow a_tuple(
 pub flow an_i64(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 3)
-  p: I64 at block,                                  //~ E0809
+  p: I64 at param,                                  //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -87,7 +87,7 @@ pub flow an_i64(
 pub flow a_u64(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 3)
-  p: U64 at block,                                  //~ E0809
+  p: U64 at param,                                  //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -95,7 +95,7 @@ pub flow a_u64(
 pub flow a_char(
   x: F32 at sample,
   @param(default: 0)
-  p: Char at block,                                 //~ E0809
+  p: Char at param,                                 //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -103,7 +103,7 @@ pub flow a_char(
 pub flow a_unit(
   x: F32 at sample,
   @param(default: 0.0)
-  p: () at block,                                   //~ E0809
+  p: () at param,                                   //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -113,7 +113,7 @@ pub flow a_unit(
 pub flow alias_of_a_struct(
   x: F32 at sample,
   @param(default: 0.0)
-  p: AliasOfStruct at block,                      //~ E0809
+  p: AliasOfStruct at param,                      //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -121,7 +121,7 @@ pub flow alias_of_a_struct(
 pub flow alias_of_an_i64(
   x: F32 at sample,
   @param(default: 3)
-  p: AliasOfI64 at block,                         //~ E0809
+  p: AliasOfI64 at param,                         //~ E0809
 ) -> F32 at sample {
   x
 }
@@ -131,13 +131,13 @@ pub flow alias_of_an_i64(
 pub flow among_right_inputs(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  gain: F32 at block,
+  gain: F32 at param,
   @param(default: 1)
-  count: I32 at block,
+  count: I32 at param,
   @param(default: 0.0)
-  shape: St at block,                               //~ E0809
+  shape: St at param,                               //~ E0809
   @param(default: 4)
-  steps: U8 at block,
+  steps: U8 at param,
 ) -> F32 at sample {
   x * gain
 }
@@ -161,7 +161,7 @@ pub flow user_of_array(x: F32 at sample) -> F32 at sample {
 pub flow alias_of_a_scalar(
   x: F32 at sample,
   @param(default: 0.5)
-  p: AliasOfF32 at block,
+  p: AliasOfF32 at param,
 ) -> F32 at sample {
   x * p
 }

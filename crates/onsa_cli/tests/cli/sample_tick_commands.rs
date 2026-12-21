@@ -7,7 +7,7 @@
 //! - A chain of `.down~(N)` over a part that does not read `sample_tick()` is lowered even when its argument does (the argument is read in the caller, at the tick of the input; W7-16 U6a1/t).
 //! - A chain of `.down~(N)` over a part that reads `sample_tick()` (the part, a child of it, also a conversion flow) is lowered and gives the number of the outermost flow divided by N, cut to `U32` last (§11.4; W7-16 U6a3/t,
 //!   S-1217). The values of the chains are in `tests/spec/flow_semantics/down_chain_time_values.onsa`; the cases here are the commands: the package is lowered and its test passes.
-//! - `sample_tick()` read at a `sample * N` of the caller (an argument of a port at it, alone, in an operation, a block or an `if`, the head of a chain whose port is one in its frame, the head of an
+//! - `sample_tick()` read at a `sample * N` of the caller (an argument of a port at it, alone, in an operation, a param or an `if`, the head of a chain whose port is one in its frame, the head of an
 //!   `.up~(N)`) is the `sample` value of the body it is written in, and a `sample` value is not given there: E0815 at `check` (S-1218), every command stops with it and no internal error, and the
 //!   note names the conversion flow that writes the time (§11.3). Read at a port of `sample / N` it is the time of the caller (§11.4). The explicit forms (a time bundle, a held time) are lowered and
 //!   give their values (`tests/spec/flow_semantics/sample_tick_explicit_burst_values.onsa`).
@@ -129,7 +129,7 @@ fn sample_tick_read_at_a_sample_times_n_of_the_caller_is_e0815_at_every_command(
         "g2~(pass~(sample_tick()).up~(2))",
     ];
     for (k, form) in forms.iter().enumerate() {
-        let flows = format!("{BURST_PORTS}pub flow f(p: Bool at block) -> U32 at sample {{\n  {form}\n}}\n");
+        let flows = format!("{BURST_PORTS}pub flow f(p: Bool at param) -> U32 at sample {{\n  {form}\n}}\n");
         let d = package(&format!("sample_tick_burst_{k}"), &flows, &[]);
         let dir = d.arg();
         let commands: [Vec<&str>; 4] =
@@ -198,7 +198,7 @@ fn interface_of_a_flow_that_reads_sample_tick_ends_with_0() {
     let d = Dir::pkg("sample_tick_interface");
     let file = d.file(
         "m.onsa",
-        "pub flow g(x: F32 at sample, p: F32 at block) -> U32 at sample {\n  let t = sample_tick()\n  t + 1\n}\n",
+        "pub flow g(x: F32 at sample, p: F32 at param) -> U32 at sample {\n  let t = sample_tick()\n  t + 1\n}\n",
     );
     let out = run(d.root(), &["interface", &file]);
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);

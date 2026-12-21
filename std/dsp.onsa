@@ -141,7 +141,7 @@ pub flow fir_down2(v: F32 at (sample * 2)) -> F32 at sample {
 /// In the default `strict` mode, subnormals can persist in the state during
 /// silence. `strict-ftz` flushes them to zero.
 /// A NaN or an infinity in `x` persists until `reset` or `reset_if~`, whatever the `time`.
-pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
+pub flow smooth(x: F32 at sample, time: F32 at param) -> F32 at sample {
   let t = time * sample_rate()
   let k = 1.0 / (1.0 + (if t > 0.0 { t } else { 0.0 }))
   let y = (1.0 - k) * prev~(^y) + k * x
@@ -164,7 +164,7 @@ pub flow smooth(x: F32 at sample, time: F32 at block) -> F32 at sample {
 /// behind. Use `smooth` for a signal that keeps moving.
 /// When `x` becomes a NaN or an infinity, the output is not finite until a
 /// line to a finite `x` arrives.
-pub flow line(x: F32 at sample, time: F32 at block) -> F32 at sample {
+pub flow line(x: F32 at sample, time: F32 at param) -> F32 at sample {
   let n = U32.trunc_sat(time * sample_rate() + 0.5)
   let turn = x != prev~(x)
   let left1: U32 = prev~(^left)

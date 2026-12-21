@@ -14,7 +14,7 @@ rt fn twice(x: F32) -> F32 {
   x * 2.0
 }
 
-pub flow clock_of_a_name(p: F32 at block) -> F32 at sample {
+pub flow clock_of_a_name(p: F32 at param) -> F32 at sample {
   let y at sample = p                               //~ E0020
   y
 }

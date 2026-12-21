@@ -32,7 +32,7 @@ fn held(src: &str, flow: &str) -> (Vec<(onsa_diag::Code, onsa_diag::Stage)>, boo
     (ds, a.plan(crate::FlowId::decl(id)).unwrap().complete)
 }
 
-const HEAD: &str = "pub flow f(x: F32 at sample, p: F32 at block) -> F32 at sample {\n";
+const HEAD: &str = "pub flow f(x: F32 at sample, p: F32 at param) -> F32 at sample {\n";
 
 #[test]
 fn a_held_flow_error_is_reported_by_position_with_the_walk_and_a_type_error_wins() {

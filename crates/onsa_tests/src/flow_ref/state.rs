@@ -118,7 +118,7 @@ pub(super) struct Save {
     scope: Vec<(LocalId, Value)>,
     /// The call whose ring it is (a gather): its argument is read with the bindings of the arms around the call, as the call reads it at a stage (`eval_in_arms`).
     call: Option<ExprId>,
-    /// The clock `q` of the stream a ring gathers (`sample * 2^q`): the value is a burst of `2^q` elements, or one of the parameter kinds that is each of them; 0 for a delay, the one value.
+    /// The clock `q` of the stream a ring gathers (`sample * 2^q`): the value is a burst of `2^q` elements, or one of the tickless clocks that is each of them; 0 for a delay, the one value.
     q: i32,
     /// Is it stored? Not where a `when~` stops the delay: the value is evaluated all the same (§11.10, `delay_mods.rs`).
     keep: bool,
@@ -556,7 +556,7 @@ impl<'a> Frame<'a> {
             if !keep || !once.insert(key.clone()) {
                 continue;
             }
-            // A burst is the `2^q` elements of a stream at `sample * 2^q`; any other value is the one the parameter kinds give, each of them.
+            // A burst is the `2^q` elements of a stream at `sample * 2^q`; any other value is the one the tickless clocks give, each of them.
             let items = match value {
                 Value::Burst(es) => counted(&es, q).map(|()| es).map_err(here)?,
                 v => vec![v; n_of(q.max(0)) as usize],
@@ -708,7 +708,7 @@ impl<'a> Frame<'a> {
                 self.sites_of(e, &mut found)?;
                 return self.build(&found);
             }
-            Clock::Block => Stage::Block,
+            Clock::Param => Stage::Param,
             Clock::Tick(r) => Stage::Tick(r),
             Clock::Event(_) => {
                 self.reset_on_event(e, here, parts)?;
@@ -938,7 +938,7 @@ impl<'a> Frame<'a> {
             let here = |fault| Stop { fault, at };
             // §11.3, §11.10: use the stage that wrote the value, even for a parameter with a tick clock attached.
             let resets = |stage: Clock, between: bool| match stage.rooted() {
-                Clock::Const | Clock::Init | Clock::Block => false,
+                Clock::Const | Clock::Init | Clock::Param => false,
                 Clock::Event(_) => true,
                 Clock::Tick(r) => r < 0 || between,
             };
@@ -999,7 +999,7 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The arguments of the call at `key` that are inputs of `decl` at `stage` (`init` or `block`: the parameter kinds), by input name, evaluated here from the left (S-1131: the bindings of an arm they read are those of the stage).
+    /// The arguments of the call at `key` that are inputs of `decl` at `stage` (`init` or `param`: the tickless clocks), by input name, evaluated here from the left (S-1131: the bindings of an arm they read are those of the stage).
     /// The inputs at a tick are read by `feed`, and what a boundary gathers is its ring (`ring`).
     pub(super) fn param_inputs(
         &mut self,
@@ -1038,7 +1038,7 @@ impl<'a> Frame<'a> {
             .get(key)
             .map(|c| (c.def, c.levels.clone()))
             .ok_or(here(Internal("an instance with no state")))?;
-        // The instance reads the time of its rate (`sample_rate()` of `init` and of `block` too): its caller's for no modifier, 1/N and N times for each boundary of a chain.
+        // The instance reads the time of its rate (`sample_rate()` of `init` and of `param` too): its caller's for no modifier, 1/N and N times for each boundary of a chain.
         let ctx = child_time(&parts, run.ctx);
         let (body, decl) = (view.body(def).map_err(here)?, view.flow(def).map_err(here)?);
         let mut inst = run.state.children.remove(key).ok_or(here(Internal("an instance with no state")))?;

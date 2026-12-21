@@ -2,12 +2,12 @@
 //! the break side of W7-06 U3a, `gen1.py`).
 //!
 //! §11.5: "腕の本体で読む束縛のクロックは、対象のクロックと、最初の腕からその腕までのガードのクロックのうち最も速いものである（ガードの中で読む束縛は
-//! 対象のクロック）". A value of that clock is read by an `init` or `block` input of an instance (E0815, §11.9: the clock of an argument is at most the
+//! 対象のクロック）". A value of that clock is read by an `init` or `param` input of an instance (E0815, §11.9: the clock of an argument is at most the
 //! clock of the input), by an `init` argument of a delay (E0815, §11.4), by the arguments of a non-`rt` fn (at most `init`, E0815, §11.3), and by the
-//! first argument of a delay, which must be at `sample` or finer (E0813: a `block` or an `init` value there is the error, §11.4). The model is the
+//! first argument of a delay, which must be at `sample` or finer (E0813: a `param` or an `init` value there is the error, §11.4). The model is the
 //! fastest of the target and the guards up to the arm, and the table of the limits of the six readers; it asks for no other state.
 //!
-//! The grid is the whole of it: the target at `init`, `block` or `sample`, the guard of the first arm (none, `init`, `block`, `sample`), the same for
+//! The grid is the whole of it: the target at `init`, `param` or `sample`, the guard of the first arm (none, `init`, `param`, `sample`), the same for
 //! the second, the arm that reads the binding (the first or the second, if it binds), six readers. The drawn form (`heavy_`) is three to five arms with
 //! the guards that read the binding, a guard of a promotion `(gb at sample)` and a constant guard. A flow that has a diagnostic where the model has
 //! none, or the other code, or one elsewhere, is a mismatch; the sources are kept in memory (`check_input`, `rules/common.md` 3.7).
@@ -23,11 +23,11 @@ use test_support::sweep::{Rng, Texts, check_input, ended_well, input_of};
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Clock {
     Init,
-    Block,
+    Param,
     Sample,
 }
 
-const CLOCKS: [Clock; 3] = [Clock::Init, Clock::Block, Clock::Sample];
+const CLOCKS: [Clock; 3] = [Clock::Init, Clock::Param, Clock::Sample];
 
 impl Clock {
     /// The input of the flows below that has this clock (the target `k?`, the guard `g?`).
@@ -39,8 +39,8 @@ impl Clock {
 /// What the arm that reads the binding does with it.
 #[derive(Clone, Copy, Debug)]
 enum Cons {
-    /// `lp~(x, n)`: a `block` input of an instance.
-    Block,
+    /// `lp~(x, n)`: a `param` input of an instance.
+    Param,
     /// `cfg~(x, n)`: an `init` input of an instance.
     Init,
     /// `prev~(x, n)`: the `init` argument of a delay.
@@ -53,12 +53,12 @@ enum Cons {
     Plain,
 }
 
-const CONS: [Cons; 6] = [Cons::Block, Cons::Init, Cons::DelayInit, Cons::DelayFirst, Cons::NonRt, Cons::Plain];
+const CONS: [Cons; 6] = [Cons::Param, Cons::Init, Cons::DelayInit, Cons::DelayFirst, Cons::NonRt, Cons::Plain];
 
 impl Cons {
     fn body(self) -> &'static str {
         match self {
-            Cons::Block => "lp~(x, F32.from(n))",
+            Cons::Param => "lp~(x, F32.from(n))",
             Cons::Init => "cfg~(x, F32.from(n))",
             Cons::DelayInit => "prev~(x, F32.from(n))",
             Cons::DelayFirst => "prev~(F32.from(n))",
@@ -70,7 +70,7 @@ impl Cons {
     /// The code the model gives to a read of a binding of the clock `c`.
     fn expected(self, c: Clock) -> Option<&'static str> {
         match self {
-            Cons::Block => (c > Clock::Block).then_some("E0815"),
+            Cons::Param => (c > Clock::Param).then_some("E0815"),
             Cons::Init | Cons::DelayInit | Cons::NonRt => (c > Clock::Init).then_some("E0815"),
             Cons::DelayFirst => (c < Clock::Sample).then_some("E0813"),
             Cons::Plain => None,
@@ -90,7 +90,7 @@ enum Guard {
     /// `(n > 0)`: reads the binding, which has the clock of the target.
     ReadsN,
     /// `(F32.from(n) > 0.5 && gb)`.
-    ReadsNAndBlock,
+    ReadsNAndParam,
 }
 
 impl Guard {
@@ -101,7 +101,7 @@ impl Guard {
             Guard::Promoted => " if (gb at sample)".into(),
             Guard::Const => " if true".into(),
             Guard::ReadsN => " if (n > 0)".into(),
-            Guard::ReadsNAndBlock => " if (F32.from(n) > 0.5 && gb)".into(),
+            Guard::ReadsNAndParam => " if (F32.from(n) > 0.5 && gb)".into(),
         }
     }
 
@@ -111,7 +111,7 @@ impl Guard {
             Guard::Of(c) => Some(c),
             Guard::Promoted => Some(Clock::Sample),
             Guard::ReadsN => Some(scr),
-            Guard::ReadsNAndBlock => Some(scr.max(Clock::Block)),
+            Guard::ReadsNAndParam => Some(scr.max(Clock::Param)),
         }
     }
 }
@@ -167,7 +167,7 @@ impl Case {
 
     fn text(&self, j: usize) -> String {
         let mut s = format!(
-            "pub flow f{j}(x: F32 at sample, ki: U32 at init, kb: U32 at block, ks: U32 at sample, gi: Bool at init, gb: Bool at block, gs: Bool at sample) -> F32 at sample {{\n  match~ k{} {{\n",
+            "pub flow f{j}(x: F32 at sample, ki: U32 at init, kb: U32 at param, ks: U32 at sample, gi: Bool at init, gb: Bool at param, gs: Bool at sample) -> F32 at sample {{\n  match~ k{} {{\n",
             self.scr.suffix()
         );
         for (i, a) in self.arms.iter().enumerate() {
@@ -181,7 +181,7 @@ impl Case {
     }
 }
 
-const HEAD: &str = "pub flow lp(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }\n\n\
+const HEAD: &str = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }\n\n\
 pub flow cfg(x: F32 at sample, c: F32 at init) -> F32 at sample { x * c }\n\n\
 pub flow acc(x: F32 at sample) -> F32 at sample {\n  let y = x + prev~(^y)\n  y\n}\n\n\
 pub fn design(v: F32) -> F32 { v * 0.5 }\n\n";
@@ -192,7 +192,7 @@ fn grid() -> Vec<Case> {
     let opts: Vec<(bool, Guard)> = [false, true]
         .iter()
         .flat_map(|&bind| {
-            [Guard::No, Guard::Of(Clock::Init), Guard::Of(Clock::Block), Guard::Of(Clock::Sample)].map(|g| (bind, g))
+            [Guard::No, Guard::Of(Clock::Init), Guard::Of(Clock::Param), Guard::Of(Clock::Sample)].map(|g| (bind, g))
         })
         .collect();
     let mut cases = Vec::new();
@@ -232,18 +232,18 @@ fn grid() -> Vec<Case> {
     cases
 }
 
-/// `count` flows of three to five arms drawn from `seed`: the guards read the binding, promote a `block` input, or are constants.
+/// `count` flows of three to five arms drawn from `seed`: the guards read the binding, promote a `param` input, or are constants.
 fn drawn(seed: u64, count: usize) -> Vec<Case> {
     let mut rng = Rng::new(seed);
     let kinds = [
         Guard::No,
         Guard::Of(Clock::Init),
-        Guard::Of(Clock::Block),
+        Guard::Of(Clock::Param),
         Guard::Of(Clock::Sample),
         Guard::Promoted,
         Guard::Const,
         Guard::ReadsN,
-        Guard::ReadsNAndBlock,
+        Guard::ReadsNAndParam,
     ];
     (0..count)
         .map(|_| {
@@ -256,7 +256,7 @@ fn drawn(seed: u64, count: usize) -> Vec<Case> {
                 let own = i == ca;
                 let mut guard = loop {
                     let g = *rng.pick(&kinds);
-                    if own || !matches!(g, Guard::ReadsN | Guard::ReadsNAndBlock) {
+                    if own || !matches!(g, Guard::ReadsN | Guard::ReadsNAndParam) {
                         break g;
                     }
                 };

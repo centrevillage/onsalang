@@ -155,7 +155,7 @@ pub(super) fn own_stage(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id
     let st = sfield(lw, info, state, FieldOf::Node(id, Part::Own), span)?;
     let fields: Vec<_> = (0..).zip(fields).collect();
     let arg = |lw: &mut Lowerer, ty| Expr::new(lw.ty(TyKind::Struct(ty)), span, ExprKind::Struct { ty, fields });
-    if stage(cx) == ClockStage::Block {
+    if stage(cx) == ClockStage::Param {
         let mut args = vec![inout(st)];
         args.extend(sub.params.map(|ty| borrow(arg(lw, ty))));
         expr_stmt(out, call(sub.ctl, Types::UNIT, span, args));
@@ -328,7 +328,7 @@ fn node_flags(lw: &mut Lowerer, cx: &mut FnCx, out: &mut Vec<Stmt>, id: NodeId, 
 
 /// `ctl(inout s, [p: Params])`.
 pub(super) fn gen_ctl<'b>(lw: &mut Lowerer<'b>, shape: &FlowShape, info: &'b FlowInfo, fns: &FlowFns) -> R<()> {
-    let mut g = Gen::new(lw, shape, info, ClockStage::Block, Types::UNIT)?;
+    let mut g = Gen::new(lw, shape, info, ClockStage::Param, Types::UNIT)?;
     let s = g.param("s", Mode::Inout, lw.ty(TyKind::Struct(shape.state_ty)));
     let p = fns.params.map(|ty| g.param("p", Mode::Borrow, lw.ty(TyKind::Struct(ty))));
     g.flow().push_scope(s.clone());
@@ -400,7 +400,7 @@ pub(super) fn gen_stage<'b>(
     g.flow().events = fns.events.clone();
     g.flow().push_scope(s.clone());
     // S-1213: an input at `sample / N` is the argument of its tick,
-    // kept until the next (an argument of a parameter kind too).
+    // kept until the next (an argument of a tickless clock too).
     for i in inputs {
         if let Some(of) = info.kept_field(i.local) {
             let v = local_expr(&g.cx, LocalId(i.local.0), i.decl.span);
@@ -500,7 +500,7 @@ pub(super) fn drive(runs: Vec<(ClockStage, Vec<Stmt>)>, c: &Expr, span: Span, ou
         }
         let n = match stage {
             ClockStage::Tick(k) => k.made_n().and_then(|n| u32::try_from(n).ok()),
-            ClockStage::Init | ClockStage::Block | ClockStage::Event(_) => None,
+            ClockStage::Init | ClockStage::Param | ClockStage::Event(_) => None,
         };
         let n = n.ok_or_else(|| internal(span, format!("no counter of the tick {stage:?}")))?;
         shortest = Some(shortest.map_or(n, |k: u32| k.min(n)));

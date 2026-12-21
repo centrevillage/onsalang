@@ -21,11 +21,11 @@ mod tests;
 /// The conditions on the path from a root (a `let`, the output, an
 /// argument of a node) to an expression (§11.3, S-1157): the stage at which
 /// the one decided last is decided, joined. `None`: no condition. `Const`:
-/// constants only, decided at compile time (S-888). `Init`, `Block`:
+/// constants only, decided at compile time (S-888). `Init`, `Param`:
 /// decided at that stage, where what they guard is written under them.
 /// `Tick`: an event is the one tick that decides them. `Late`: one decided
 /// per sample, by a value that is not Copy at a sample, or two by stages with
-/// none in common (two events, an event and `block`): what is under it is
+/// none in common (two events, an event and `param`): what is under it is
 /// evaluated where it is reached. The body of a `par~` is no conditional
 /// position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -33,7 +33,7 @@ pub enum Cond {
     None,
     Const,
     Init,
-    Block,
+    Param,
     Tick(ClockStage),
     Late,
 }
@@ -42,7 +42,7 @@ impl Cond {
     fn of(s: ClockStage) -> Cond {
         match s {
             ClockStage::Init => Cond::Init,
-            ClockStage::Block => Cond::Block,
+            ClockStage::Param => Cond::Param,
             ClockStage::Event(_) => Cond::Tick(s),
             // A part of a periodic tick stands in the conditional positions of an expression
             // of a faster clock, whose conditions are at that clock (`at`).
@@ -54,7 +54,7 @@ impl Cond {
     pub(super) fn join(self, o: Cond) -> Cond {
         match (self, o) {
             (Cond::Tick(a), Cond::Tick(b)) if a != b => Cond::Late,
-            (Cond::Tick(_), Cond::Block) | (Cond::Block, Cond::Tick(_)) => Cond::Late,
+            (Cond::Tick(_), Cond::Param) | (Cond::Param, Cond::Tick(_)) => Cond::Late,
             (a, b) => a.max(b),
         }
     }
@@ -62,7 +62,7 @@ impl Cond {
     fn stage(self) -> Option<ClockStage> {
         match self {
             Cond::Init => Some(ClockStage::Init),
-            Cond::Block => Some(ClockStage::Block),
+            Cond::Param => Some(ClockStage::Param),
             Cond::Tick(s) => Some(s),
             Cond::None | Cond::Const | Cond::Late => None,
         }
@@ -80,7 +80,7 @@ impl Cond {
         match self {
             Cond::None | Cond::Const | Cond::Init => true,
             Cond::Tick(t) => t == s,
-            Cond::Block | Cond::Late => false,
+            Cond::Param | Cond::Late => false,
         }
     }
 }
@@ -94,7 +94,7 @@ pub struct HoistId(pub u32);
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Hoist {
     pub expr: ExprId,
-    /// The stage it is evaluated at, `init`, `block` ([`ClockInfo::stage`]
+    /// The stage it is evaluated at, `init`, `param` ([`ClockInfo::stage`]
     /// and its conditions) or a tick ([`FlowInfo::starts_default`]): before
     /// every stage that reads it.
     pub stage: ClockStage,
@@ -195,7 +195,7 @@ impl Choose<'_> {
     /// Where `e`, read at the stage `at` under the conditions `g`, is
     /// evaluated (§11.3, S-1157): at its stage ([`ClockInfo::stage`],
     /// S-1196) and that of `g`, the later, in a field when that is `init` or
-    /// `block` and before `at`, `g` is not `Late` and it may have one
+    /// `param` and before `at`, `g` is not `Late` and it may have one
     /// ([`Choose::hoistable`]); else where it is read. The marking reads the
     /// parts of a hoisted one at its stage, so the first met from the root
     /// is the largest, and a slower part in it is hoisted again (`make(a)`
@@ -207,7 +207,7 @@ impl Choose<'_> {
     pub(super) fn place(&self, e: ExprId, at: ClockStage, g: Cond) -> Place {
         let d = match self.clocks.stage(e) {
             Some(Clock::Init) => ClockStage::Init,
-            Some(Clock::Block) => ClockStage::Block,
+            Some(Clock::Param) => ClockStage::Param,
             Some(Clock::Const) if self.computed(e) && (g != Cond::None || !self.body.neg_literals.contains(&e)) => {
                 return g.stage().filter(|&s| s < at).map_or(Place::Const, Place::Check);
             }
@@ -351,7 +351,7 @@ pub(super) type Marked = (ExprId, ClockStage, Owner, bool, Vec<(ExprId, u32)>);
 /// in the order of their fields (§12.4: the `let`s in their order, then the
 /// output, then the body of each `par~`, whose replica holds them).
 // S-1164: two hoisted subexpressions of one owner that start at one
-// place (`make(a) * level`, `level` at `block`, and its `make(a)` at
+// place (`make(a) * level`, `level` at `param`, and its `make(a)` at
 // `init`) are numbered the outer first, in the order of the walk.
 // S-1140: those of the body of a `par~` are of each replica, numbered in
 // that body by themselves, after the scope of the `par~` (`saws._hoist_0`).

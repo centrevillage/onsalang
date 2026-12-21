@@ -7,7 +7,7 @@
 // conservative one that S-1195 holds until it is decided: E0200 (the spec has it and this version does not carry it, Q-09), on the part. This case is to be changed with the decision. `a` is a value of `sample / 4`; an
 // `Option[Str]` of a static string is not Copy (§4.6) and cannot be the value of a `let` (E0810), so it is the part itself and the target of a `match`. `x` is the `sample` input.
 
-pub flow option_of_a_string_in_a_match(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow option_of_a_string_in_a_match(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   match (if a > 0.0 { Some("hi") } else { None }) at sample { //~ E0200
     Some(_) => x,
@@ -15,7 +15,7 @@ pub flow option_of_a_string_in_a_match(p: F32 at block, x: F32 at sample) -> F32
   }
 }
 
-pub flow option_of_a_string_matched_by_a_pattern(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow option_of_a_string_matched_by_a_pattern(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   match (if a > 0.0 { Some("hi") } else { Some("lo") }) at sample { //~ E0200
     Some("hi") => x,

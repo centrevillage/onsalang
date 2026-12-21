@@ -5,7 +5,7 @@ out=[3 12]
 @ a let of an at expression gives its value: q = 6 / 3 = 2
 render hoist_at_larger_expr_s1161.at_in_a_let sr=0x41000000 params n=6 m=3 in x=[1 10]
 out=[3 12]
-@ an init value read through at block gives its value: 6 / 3 = 2
+@ an init value read through at param gives its value: 6 / 3 = 2
 render hoist_at_larger_expr_s1161.init_through_block sr=0x41000000 cfg a=6 b0=3 in x=[1 10]
 out=[3 12]
 @ a constant read through at sample is a constant: K * 2 = 6

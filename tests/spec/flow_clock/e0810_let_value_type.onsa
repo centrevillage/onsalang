@@ -44,15 +44,15 @@ pub flow text_in_a_par(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow after_copy_lets(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow after_copy_lets(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = x * 2.0
   let b = p * 2.0
   let s = "text"                                               //~ E0810
   a + b
 }
 
-pub flow at_block(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  let s = "text" at block                                      //~ E0810
+pub flow at_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let s = "text" at param                                      //~ E0810
   x
 }
 

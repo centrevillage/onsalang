@@ -4,7 +4,7 @@ use super::{SelectedFlow, random_seed};
 use crate::backends::wire;
 use onsa_core::{
     CTy, FloatKind, FlowMeta, Lit, ParamInfo, ParamKey, ParamNumber, StdEvent, TyKind, Types,
-    params::{self, BlockMeta},
+    params::{self, ParamInputMeta},
 };
 use onsa_interp::{ArrayData, Interp, SpanRef, Value, random::Rng, slot};
 
@@ -91,8 +91,8 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
     for point in [Default, Low, High, Random(1), Random(2)] {
         let fields = flow.params.iter().map(|(_, ty, meta)| {
             let n = match meta.as_ref().unwrap() {
-                BlockMeta::Host(h) => h.default(),
-                BlockMeta::Param(p) => parameter(&params::info(interp.m, p), point, rng),
+                ParamInputMeta::Host(h) => h.default(),
+                ParamInputMeta::Param(p) => parameter(&params::info(interp.m, p), point, rng),
             };
             let lit = match n {
                 ParamNumber::Int(x) => Lit::Int(x),
@@ -249,17 +249,17 @@ mod tests {
     #[test]
     fn points_and_host_defaults() {
         let src = r#"@export pub flow sweep(
-  @param(default: 3, max: 26, step: 4) a: I16 at block,
-  @param(default: 2.0, min: -2.0) b: F32 at block,
-  @param(default: 0, min: -2147483648, max: 2147483647) c: I32 at block,
-  @param(default: 8, min: 0, max: 4294967295) d: U32 at block,
-  @param(default: 1.0, min: -1.7e308, max: 1.7e308) e: F64 at block,
-  @param(default: true) f: Bool at block,
-  @param(default: 0.5, min: -0.25, max: 2.0, step: 0.5) g: F32 at block,
-  @param(default: -1.0, max: 4.75, step: 0.5) h: F64 at block,
-  @param(default: 9) fixed: U8 at block,
-  @host(tempo) bpm: F64 at block, @host(beat) beat: F64 at block,
-  @host(bar_start) bar: F64 at block, @host(sig_num) num: U16 at block, @host(sig_den) den: U16 at block,
+  @param(default: 3, max: 26, step: 4) a: I16 at param,
+  @param(default: 2.0, min: -2.0) b: F32 at param,
+  @param(default: 0, min: -2147483648, max: 2147483647) c: I32 at param,
+  @param(default: 8, min: 0, max: 4294967295) d: U32 at param,
+  @param(default: 1.0, min: -1.7e308, max: 1.7e308) e: F64 at param,
+  @param(default: true) f: Bool at param,
+  @param(default: 0.5, min: -0.25, max: 2.0, step: 0.5) g: F32 at param,
+  @param(default: -1.0, max: 4.75, step: 0.5) h: F64 at param,
+  @param(default: 9) fixed: U8 at param,
+  @host(tempo) bpm: F64 at param, @host(beat) beat: F64 at param,
+  @host(bar_start) bar: F64 at param, @host(sig_num) num: U16 at param, @host(sig_den) den: U16 at param,
 ) -> F32 at sample { b }"#;
         let cs = cases(src, FpMode::Strict, 42);
         assert_eq!(
@@ -307,8 +307,8 @@ mod tests {
     #[test]
     fn dedup_after_literal_rounding_preserves_zero_sign() {
         let src = r#"@export pub flow tiny(
-  @param(min: -1.0e-40, max: 1.0e-40, default: 0.0) x: F32 at block,
-  @param(default: -1.0e-310) y: F64 at block
+  @param(min: -1.0e-40, max: 1.0e-40, default: 0.0) x: F32 at param,
+  @param(default: -1.0e-310) y: F64 at param
 ) -> F32 at sample { x }"#;
         let cs = cases(src, FpMode::Strict, 0);
         assert!(cs.len() >= 3);
@@ -373,7 +373,7 @@ mod tests {
         let run = |name, seed| {
             let src = format!(
                 "@export pub flow {name}(x: F32 at sample,
-                @param(default: 0.0, min: -1.0, max: 1.0) g: F64 at block) -> F32 at sample {{ x }}"
+                @param(default: 0.0, min: -1.0, max: 1.0) g: F64 at param) -> F32 at sample {{ x }}"
             );
             let cs = cases(&src, FpMode::Strict, seed);
             let mut points = vec![];
@@ -402,7 +402,7 @@ mod tests {
     fn event_positions_values_and_both_orders() {
         let src = r#"@export pub flow listen(
   a: I8 at event, x: F32 at sample, b: Bool at event, c: () at event, d: F64 at event,
-  @param(default: 1.0) gain: F32 at block
+  @param(default: 1.0) gain: F32 at param
 ) -> F32 at sample { x * gain }"#;
         let cs = cases(src, FpMode::Strict, 0);
         assert_eq!(cs.len(), 6);

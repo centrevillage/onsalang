@@ -6,6 +6,6 @@
 // no value (E0408) is an error of a later stage, so the E0810 is reported though the literal is first by
 // position.
 
-pub flow clock_before_literal(@param(min: 99999999999999999999999999999999999999999.0) x: F32 at block, y: F32) -> F32 at sample {   //~ E0810
+pub flow clock_before_literal(@param(min: 99999999999999999999999999999999999999999.0) x: F32 at param, y: F32) -> F32 at sample {   //~ E0810
   y
 }

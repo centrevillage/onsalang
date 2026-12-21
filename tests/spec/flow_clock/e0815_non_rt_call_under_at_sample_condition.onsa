@@ -5,7 +5,7 @@
 
 // W7-09 U2s/t, S-1196 (A1), S-1166 (spec §11.5, §11.3): a call of a function that is not `rt` with an argument that is not a constant is evaluated at `init`, so it cannot be in a position of a condition that
 // is decided after `init` (E0815, e0815_non_rt_call_in_a_condition.onsa). "条件が決まる段は、その条件を評価する段と、条件の式のクロック（`at` で付けたクロックを含む）の段のうち速い方" so a condition of `init`
-// that `at` makes `sample` or `block` is decided after `init`: the call under it is E0815 although the condition reads `init` values alone. The error is at the call, with no candidate (`fixes = 0`). `x` is the `sample`
+// that `at` makes `sample` or `param` is decided after `init`: the call under it is E0815 although the condition reads `init` values alone. The error is at the call, with no candidate (`fixes = 0`). `x` is the `sample`
 // input, `a` and `b` of `init`; `mk` is not `rt`. The forms that an `at` on a name already reached are in e0815_non_rt_call_under_a_let_at_condition.onsa. The same call under a condition of `init` with no `at`
 // is accepted (the forms at the end).
 
@@ -18,7 +18,7 @@ pub flow if_at_sample(x: F32 at sample, a: I32 at init) -> F32 at sample {
 }
 
 pub flow if_at_block(x: F32 at sample, a: I32 at init) -> F32 at sample {
-  if (a != 0) at block { x * F32.from(mk(a)) } else { x }               //~ E0815
+  if (a != 0) at param { x * F32.from(mk(a)) } else { x }               //~ E0815
 }
 
 pub flow else_branch_at_sample(x: F32 at sample, a: I32 at init) -> F32 at sample {

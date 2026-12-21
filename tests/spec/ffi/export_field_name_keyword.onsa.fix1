@@ -8,7 +8,7 @@
 @export
 pub flow tone(new_: F32 at init, x: F32 at sample) -> F32 at sample { x * new_ } // E0320: new は C++ のキーワード //~ E0320 @15
 @export
-pub flow knob(@param(min: 0.0, max: 1.0, default: 0.5) class_: F32 at block, x: F32 at sample) -> F32 at sample { x * class_ } //~ E0320 @56
+pub flow knob(@param(min: 0.0, max: 1.0, default: 0.5) class_: F32 at param, x: F32 at sample) -> F32 at sample { x * class_ } //~ E0320 @56
 @export
 pub flow both(and_: F32 at sample, x: F32 at sample) -> F32 at sample { //~ E0320 @15
   and_ * x

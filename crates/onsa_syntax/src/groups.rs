@@ -1065,11 +1065,11 @@ mod tests {
     fn clocks_as_operands_and_chained() {
         // §3.1, S-118: `at` has the strength of `as`.
         assert_eq!(check("acc + x at sample"), vec![(Code::E0011, Some("acc + (x at sample)".into()))]);
-        assert_eq!(check("x at block at sample"), vec![(Code::E0011, Some("(x at block) at sample".into()))]);
+        assert_eq!(check("x at param at sample"), vec![(Code::E0011, Some("(x at param) at sample".into()))]);
         assert_eq!(check("n as F32 at sample"), vec![(Code::E0011, Some("(n as F32) at sample".into()))]);
         assert_eq!(check("n at sample as F32"), vec![(Code::E0011, Some("(n at sample) as F32".into()))]);
         assert!(check("-x at sample").is_empty());
-        assert!(check("(x at block) at sample").is_empty());
+        assert!(check("(x at param) at sample").is_empty());
     }
 
     #[test]
@@ -1086,7 +1086,7 @@ mod tests {
         one("x as I16 as I32 as F64 * 2.0", &["(((x as I16) as I32) as F64) * 2.0"]);
         // S-1078: the reading of a derived clock parenthesizes the chain too.
         one("p as F32 at sample / 2", &["((p as F32) at sample) / 2", "(p as F32) at (sample / 2)"]);
-        one("p at block at sample / N", &["((p at block) at sample) / N", "(p at block) at (sample / N)"]);
+        one("p at param at sample / N", &["((p at param) at sample) / N", "(p at param) at (sample / N)"]);
         // The end of a range.
         let text = "fn f(x: U8) {\n  for i in 0 ..< x as U16 as U32 {\n  }\n}";
         let p = crate::parse(FileId(0), text);

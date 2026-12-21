@@ -7,13 +7,13 @@
 // バッファ、§5.3）。2 つ以上なら `input: voice.In`。`In` は `sample` の入力の名前をフィールドに持ち、各フィールドは `Span[T]` か `[Span[T]; N]`", and
 // "`render` の `<入力>` は `process` と同じ形". The shapes of the input, each with `process` and `render`: no input (`render` takes `frames`), one input, one
 // planar input, two or more inputs (`In`) with a scalar field, a planar field, two planar fields, fields of two types, and the inputs of `init` and
-// `block` beside them (the order of the arguments is `cfg`, `params`, the inputs, the sample rate). `In` is made at the argument, and a function takes
+// `param` beside them (the order of the arguments is `cfg`, `params`, the inputs, the sample rate). `In` is made at the argument, and a function takes
 // it as a parameter and passes it on (§11.6, §5.3). The lengths of all the `Span`s of the inputs and the outputs are equal, or `process` panics
 // (§11.6). The names that the arguments have in the old expansion are in `generated_api_args_names.onsa`; the shapes of the output are in
 // `generated_api_args_outputs.onsa`.
 
 // No input at `sample`: the length is the one of the output, and `render` takes the number of frames.
-pub flow src(f: F32 at block) -> F32 at sample {
+pub flow src(f: F32 at param) -> F32 at sample {
   f
 }
 
@@ -37,7 +37,7 @@ pub flow typed(x: F32 at sample, n: I32 at sample) -> F32 at sample {
   x * F32.from(n)
 }
 
-pub flow tuned(x: F32 at sample, y: F32 at sample, c: F32 at init, k: F32 at block) -> F32 at sample {
+pub flow tuned(x: F32 at sample, y: F32 at sample, c: F32 at init, k: F32 at param) -> F32 at sample {
   (x + y) * k + c
 }
 
@@ -139,7 +139,7 @@ test "In with fields of two types" {
   assert ys[1] == 8.0
 }
 
-test "the inputs of init and block come before the inputs of sample" {
+test "the inputs of init and param come before the inputs of sample" {
   let xs: [F32; 2] = [1.0, 2.0]
   let ys: [F32; 2] = [3.0, 4.0]
   var zs: [F32; 2] = [0.0; 2]

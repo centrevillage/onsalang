@@ -24,27 +24,27 @@ const SOURCE: &str = "\
 pub flow mix(
   x: F32 at sample,
   @param(min: -60.0, max: 12.0, default: 0.0, unit: \"dB\")
-  level: F32 at block,
+  level: F32 at param,
   @param(min: 0.0, max: 4.0, default: 0.1, step: 0.5)
-  wide: F64 at block,
+  wide: F64 at param,
   @param(min: 0, max: 10, default: 2, step: 1, unit: \"n\", id: \"steps\")
-  steps: I32 at block,
+  steps: I32 at param,
   @param(min: -128, max: 127, default: -1)
-  small: I8 at block,
+  small: I8 at param,
   @param(min: -32768, max: 32767, default: 0, label: \"Offset\")
-  offset: I16 at block,
+  offset: I16 at param,
   @param(min: 0, max: 255, default: 128)
-  byte: U8 at block,
+  byte: U8 at param,
   @param(min: 0, max: 65535, default: 4096)
-  half: U16 at block,
+  half: U16 at param,
   @param(min: 0, max: 4294967295, default: 480, step: 16)
-  ticks: U32 at block,
+  ticks: U32 at param,
   @param(default: true, label: \"Bypass\")
-  bypass: Bool at block,
+  bypass: Bool at param,
   @param(default: false, unit: \"on/off\", id: \"mute\")
-  mute: Bool at block,
+  mute: Bool at param,
   @param(min: 20.0, max: 20000.0, default: 1000.0, step: 1.0, unit: \"Hz\", scale: \"log\", label: \"Cutoff\", id: \"cutoff\")
-  cutoff: F32 at block,
+  cutoff: F32 at param,
 ) -> F32 at sample {
   x
 }
@@ -224,7 +224,7 @@ fn text_source() -> String {
     let mut s = String::new();
     for (i, (lit, _)) in TEXTS.iter().enumerate() {
         s += &format!(
-            "pub flow f{i}(\n  x: F32 at sample,\n  @param(default: 0.5, label: {lit})\n  p: F32 at block,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
+            "pub flow f{i}(\n  x: F32 at sample,\n  @param(default: 0.5, label: {lit})\n  p: F32 at param,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
         );
     }
     s
@@ -247,7 +247,7 @@ fn a_text_key_is_shown_as_a_literal_that_reads_back_to_its_value_in_one_line() {
     for ((i, line), (lit, value)) in attrs.iter().zip(TEXTS) {
         // The attribute is one line, and the line after it is the input that it is of.
         assert!(
-            lines[i + 1].trim().starts_with("p: F32 at block"),
+            lines[i + 1].trim().starts_with("p: F32 at param"),
             "{lit}: the attribute is split by a line break: {text}"
         );
         let shown = line
@@ -276,7 +276,7 @@ fn what_is_shown_for_a_text_key_is_a_literal_that_the_compiler_reads_to_the_same
     let mut again = String::new();
     for (i, lit) in shown.iter().enumerate() {
         again += &format!(
-            "pub flow f{i}(\n  x: F32 at sample,\n  @param(default: 0.5, label: {lit})\n  p: F32 at block,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
+            "pub flow f{i}(\n  x: F32 at sample,\n  @param(default: 0.5, label: {lit})\n  p: F32 at param,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
         );
     }
     let (_dir2, path2) = write("interface_param_text_fixed2", &again);

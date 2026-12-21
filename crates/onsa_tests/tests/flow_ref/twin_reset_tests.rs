@@ -23,14 +23,14 @@ const EXOTIC: Family = ("reset_exotic", make_exotic);
 /// at its own tick), and the twin `atid` was added.
 const GATE: [u64; 12] = [339, 1934, 46, 1336, 2426, 177, 17, 117, 20, 25, 87, 1988];
 /// The seeds of the twin `atid` at a place inside a block (`at_blk`), as in twin_when_tests.rs: they hold since U3a, which keeps an `at`
-/// on a parameter kind from making a ring.
+/// on a tickless clock from making a ring.
 const AT_BLOCK: [u64; 3] = [95, 194, 247];
 /// The forms the seeds of the gate hold: every head (a slow stage that writes a field, a slow input, the time as the input, a
 /// burst, a head with a `when~` of its own inside whose part has a slow input: `h_outer`, with a `sample_tick()` condition:
 /// `h_outer_tick`), the three twins, a `when~` inside and outside a `reset_if~` (also with a slow head), a `.up~` and a `.down~`
-/// inside and outside it, two and three `reset_if~`, the kinds of condition of a `reset_if~` (a value at W, a `block` or `init`
-/// value, a signal slower than W, a `block` value `at` a slower clock, the time alone: `==` and `>=`, at W of `sample` and slower)
-/// and of the one put in (a literal, a `block` or `init` value, `at`), a condition slower than W under a `when~`, the places the
+/// inside and outside it, two and three `reset_if~`, the kinds of condition of a `reset_if~` (a value at W, a `param` or `init`
+/// value, a signal slower than W, a `param` value `at` a slower clock, the time alone: `==` and `>=`, at W of `sample` and slower)
+/// and of the one put in (a literal, a `param` or `init` value, `at`), a condition slower than W under a `when~`, the places the
 /// one is put in at, the rates.
 const COVER: &str = "h_slot h_sl h_sltk h_tk h_acc h_lp h_dws h_mk2 h_mk4 h_outer h_outer_tick k_rid k_slowc k_rmerge r_1 r_2 \
     r_3 r_has_when r_slow_has_when r_in_when r_has_up r_in_up r_has_down r_in_down r_has_two_when c_at c_slower c_slowk c_tick \
@@ -57,7 +57,7 @@ fn the_gate_seeds_hold_every_form_of_the_table_of_what_is_covered() {
 }
 
 #[test]
-fn a_value_of_a_parameter_kind_with_an_at_inside_a_block_is_the_value_in_the_interpreter() {
+fn a_value_of_a_tickless_clock_with_an_at_inside_a_block_is_the_value_in_the_interpreter() {
     assert_held(make, &AT_BLOCK, false);
     assert_held(make, &AT_BLOCK, true);
 }

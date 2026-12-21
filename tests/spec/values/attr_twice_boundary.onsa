@@ -52,9 +52,9 @@ impl Pt {
 pub flow two_inputs(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  gain: F32 at block,
+  gain: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * gain * level
 }

@@ -3,12 +3,12 @@
 //! flow with two divisions by 0 at one position and the one that stops the run (where `failure.span` starts: the division, or the first `(` of the parentheses written around it, §18.1, S-1317).
 //!
 //! The order (§11.3): in a stage the `let`s from above, then the output expression, then what the delays store (in the order their names are written, an inner one after the one that holds it, §11.4).
-//! Inside an expression it is §3.5 (§11.5 for `if~` and `match~`: the side that selects, then the bodies in the order written). A call of an instance does its work of the stage (its `init`, its `block`
+//! Inside an expression it is §3.5 (§11.5 for `if~` and `match~`: the side that selects, then the bodies in the order written). A call of an instance does its work of the stage (its `init`, its `param`
 //! stage, its ticks) where it is written, after its arguments and the conditions of its modifiers in the order written (a chain from the left), whether the output is read at that stage or not; in the first
 //! argument of a built-in delay too, at any depth; what is left of that argument (its operations) is a store, after everything above (S-1126).
 //!
 //! One launch of `onsa test` reads a package with one module for each case (`<name>.onsa` with a test `stops`), so a group costs one run. The two divisions of a case are at the same frame (1 for `sample`, 4
-//! for `sample / 4`, the first call for `block` and `init`). Each case was also run with its first division made safe: it then stops at the other one, so the line says which came first. The texts are
+//! for `sample / 4`, the first call for `param` and `init`). Each case was also run with its first division made safe: it then stops at the other one, so the line says which came first. The texts are
 //! written from the spec; none is taken from the output of the compiler.
 //!
 //! The steps of W7-11 U2b that gave the order of a group: U2b-a is the order of the arguments and the conditions of a chain (`_u2b_a`), U2b-b is the rest (`_u2b_b`).
@@ -67,15 +67,15 @@ fn assert_first_stops(tag: &str, cases: &[Case]) {
 // ----------------------------------------------------------------------------- the four stages: a call and a division
 
 const KS: &str =
-    "flow kc(p: I32 at block) -> I32 at sample {\n  let d = prev~(p at sample, 1)\n  let q = 100 / d\n  q\n}\n\n";
-const KQ: &str = "flow kc(p: I32 at block) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 100 / d\n  q at sample\n}\n\n";
-const KB: &str = "flow kc(d: I32 at block) -> I32 at sample {\n  let q = 100 / d\n  q at sample\n}\n\n";
+    "flow kc(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at sample, 1)\n  let q = 100 / d\n  q\n}\n\n";
+const KQ: &str = "flow kc(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at (sample / 4), 1)\n  let q = 100 / d\n  q at sample\n}\n\n";
+const KB: &str = "flow kc(d: I32 at param) -> I32 at sample {\n  let q = 100 / d\n  q at sample\n}\n\n";
 const KI: &str = "flow kc(d: I32 at init) -> I32 at sample {\n  let q = 100 / d\n  q at sample\n}\n\n";
-const FS: &str = "flow fb(x: I32 at sample, p: I32 at block) -> I32 at sample {\n  let d2 = prev~(p at sample, 1)\n  let q2 = 300 / d2\n  x + q2\n}\n\n";
-const FQ: &str = "flow fb(x: I32 at sample, p: I32 at block) -> I32 at sample {\n  let d2 = prev~(p at (sample / 4), 1)\n  let q2 = 300 / d2\n  x + (q2 at sample)\n}\n\n";
-const FB: &str = "flow fb(x: I32 at sample, d: I32 at block) -> I32 at sample {\n  let q2 = 300 / d\n  x + q2\n}\n\n";
+const FS: &str = "flow fb(x: I32 at sample, p: I32 at param) -> I32 at sample {\n  let d2 = prev~(p at sample, 1)\n  let q2 = 300 / d2\n  x + q2\n}\n\n";
+const FQ: &str = "flow fb(x: I32 at sample, p: I32 at param) -> I32 at sample {\n  let d2 = prev~(p at (sample / 4), 1)\n  let q2 = 300 / d2\n  x + (q2 at sample)\n}\n\n";
+const FB: &str = "flow fb(x: I32 at sample, d: I32 at param) -> I32 at sample {\n  let q2 = 300 / d\n  x + q2\n}\n\n";
 const FI: &str = "flow fb(x: I32 at sample, d: I32 at init) -> I32 at sample {\n  let q2 = 300 / d\n  x + q2\n}\n\n";
-const SIG: &str = "pub flow f(p: I32 at block) -> I32 at sample {\n";
+const SIG: &str = "pub flow f(p: I32 at param) -> I32 at sample {\n";
 const SIG_I: &str = "pub flow f(c: I32 at init) -> I32 at sample {\n";
 const LET_E: &str = "  let e = prev~(p at sample, 1)\n";
 const LET_E4: &str = "  let e = prev~(p at (sample / 4), 1)\n";
@@ -122,11 +122,11 @@ fn the_forms_that_stop_in_the_order_of_the_text_did_not_change_with_s1233() {
     assert_first_stops("stage_order_unchanged_stages", &cases);
 }
 
-/// S-1233 (table of the group 119: "`block` の段の子、`init` の段の子 … 親が先 → 子が先"; "入れ子 `fb~(kid4~(p), p)` の遅い段 外 → 内"; "出力の式 / `let` と、読まない子の `sample` の仕事 出力の式 / `let` → 子"):
-/// in a stage of `sample / 4`, the `block` stage and the `init` stage, a call written above the division is run first: a child above a `let`, on the left in the output expression, as the argument of
+/// S-1233 (table of the group 119: "`param` の段の子、`init` の段の子 … 親が先 → 子が先"; "入れ子 `fb~(kid4~(p), p)` の遅い段 外 → 内"; "出力の式 / `let` と、読まない子の `sample` の仕事 出力の式 / `let` → 子"):
+/// in a stage of `sample / 4`, the `param` stage and the `init` stage, a call written above the division is run first: a child above a `let`, on the left in the output expression, as the argument of
 /// another call (the inner before the outer's own work) and a child that nothing reads. Before the work the parent's own division came first in each.
 #[test]
-fn a_call_above_a_division_in_the_slower_tick_block_and_init_stages_stops_first_u2b_b() {
+fn a_call_above_a_division_in_the_slower_tick_param_and_init_stages_stops_first_u2b_b() {
     assert_first_stops(
         "stage_order_stages_u2b_b",
         &stage_cases(&["q", "b", "i"], &["child_above", "out_child_left", "nested", "unread"]),
@@ -137,11 +137,11 @@ fn a_call_above_a_division_in_the_slower_tick_block_and_init_stages_stops_first_
 
 const KS2: &str = "flow ks2(x: I32 at sample) -> I32 at sample {\n  let n = x + prev~(^n)\n  n\n}\n\n";
 const KT: &str =
-    "flow kt(p: I32 at block) -> I32 at sample {\n  let d = prev~(p at sample, 1)\n  let q = 300 / d\n  q\n}\n\n";
+    "flow kt(p: I32 at param) -> I32 at sample {\n  let d = prev~(p at sample, 1)\n  let q = 300 / d\n  q\n}\n\n";
 const IDL: &str = "flow idl(x: I32 at sample) -> I32 at sample {\n  x + prev~(x)\n}\n\n";
 
 /// §11.5 "評価の順は、選ぶ側を先に、次に全ての枝と腕の本体を書いた順である": the bodies are all evaluated in the order written, whichever is taken (the second arm of `i_arms_in_order` is taken); the second
-/// condition of a chain is before the first body; a `block` part of a body is after the condition. `match~` too: the binding of an arm that is not taken is `T.default()`, so `100 / (n + e)` divides by `e`.
+/// condition of a chain is before the first body; a `param` part of a body is after the condition. `match~` too: the binding of an arm that is not taken is `T.default()`, so `100 / (n + e)` divides by `e`.
 /// A call in an arm is run where it is written, before the `let` below it (the stage of a slower tick is in the group of U2b-b).
 #[test]
 #[rustfmt::skip]
@@ -155,7 +155,7 @@ fn the_side_that_selects_is_first_and_then_the_bodies_in_the_order_written_in_if
         ("m_target_first", "100 / e", &[KS2, SIG, LET_E, "  match~ (\n    100 / e\n  ) {\n    n if n > 7 => ks2~(200 / e),\n    _ => ks2~(300 / e),\n  }\n}\n"]),
     ], BLK);
     cases.extend(rows(&[
-        ("i_block_in_second_condition", "300 / p", &[KS2, "pub flow f(p: I32 at block, b: Bool at block) -> I32 at sample {\n", LET_E, "  let y = if~ b {\n    ks2~(e) + e * (100 / p)\n  } else if (\n    300 / p) == 1 {\n    ks2~(e)\n  } else {\n    ks2~(e)\n  }\n  y\n}\n"]),
+        ("i_block_in_second_condition", "300 / p", &[KS2, "pub flow f(p: I32 at param, b: Bool at param) -> I32 at sample {\n", LET_E, "  let y = if~ b {\n    ks2~(e) + e * (100 / p)\n  } else if (\n    300 / p) == 1 {\n    ks2~(e)\n  } else {\n    ks2~(e)\n  }\n  y\n}\n"]),
     ], "f.Params { p: 0, b: false }, 5"));
     assert_first_stops("stage_order_if_match", &cases);
 }
@@ -180,7 +180,7 @@ fn a_call_in_an_arm_of_a_slower_tick_stops_before_the_let_below_it_u2b_b() {
 #[test]
 #[rustfmt::skip]
 fn the_arguments_of_a_chain_come_before_its_conditions_and_the_conditions_are_from_the_left_u2b_a() {
-    let g = "const XS: [U32; 2] = [10, 20]\n\nflow g(x: U32 at sample) -> U32 at sample {\n  x + prev~(x)\n}\n\npub flow f(p: U32 at block) -> U32 at sample {\n  let n = prev~(p at sample, 1)\n  let i = 2 - n\n";
+    let g = "const XS: [U32; 2] = [10, 20]\n\nflow g(x: U32 at sample) -> U32 at sample {\n  x + prev~(x)\n}\n\npub flow f(p: U32 at param) -> U32 at sample {\n  let n = prev~(p at sample, 1)\n  let i = 2 - n\n";
     let mut cases = rows(&[
         ("c_arg_reset", "200 / e", &[KS2, SIG, LET_E, "  ks2~(\n    200 / e\n  ).reset_if~(\n    (300 / e) == 7\n  )\n}\n"]),
         ("c_arg_when", "200 / e", &[KS2, SIG, LET_E, "  ks2~(\n    200 / e\n  ).when~(\n    (300 / e) == 7\n  )\n}\n"]),
@@ -233,10 +233,10 @@ fn a_call_and_a_condition_in_the_first_argument_of_a_delay_and_its_init_are_wher
 }
 
 /// S-1244: a part of a slower stage with a `^name` in the first argument of a delay is evaluated at the end of its stage (§11.2, §11.3), after the `let` of it written below the delay: `200 / k` stops the run before
-/// the part `100 / ^k` of `block`. Before the work the lowering of it was an internal error (R-520).
+/// the part `100 / ^k` of `param`. Before the work the lowering of it was an internal error (R-520).
 #[test]
 #[rustfmt::skip]
-fn a_part_of_block_with_a_name_below_is_evaluated_at_the_end_of_its_stage_u2b_b() {
+fn a_part_of_param_with_a_name_below_is_evaluated_at_the_end_of_its_stage_u2b_b() {
     let cases = rows(&[
         ("d_back_part_block", "200 / k", &[SIG, "  let a = prev~((\n    100 / ^k) at sample)\n  let k = p\n  let r = 200 / k\n  a + r\n}\n"]),
     ], BLK);
@@ -276,7 +276,7 @@ const KBU: &str =
 #[test]
 #[rustfmt::skip]
 fn the_replicas_of_a_par_tilde_are_run_one_at_a_time_in_order_read_or_not() {
-    let sig = "pub flow f(p: U32 at block) -> U32 at sample {\n";
+    let sig = "pub flow f(p: U32 at param) -> U32 at sample {\n";
     let cases = rows(&[
         ("p_unread", "300 / z", &[KA, KBU, sig, "  let _ = par~ i in 0 ..< 2 { ka~(1 - i) + kb~(i) }\n  p at sample\n}\n"]),
         ("p_read_one", "300 / z", &[KA, KBU, sig, "  let zs = par~ i in 0 ..< 2 { ka~(1 - i) + kb~(i) }\n  zs[1]\n}\n"]),
@@ -289,10 +289,10 @@ fn the_replicas_of_a_par_tilde_are_run_one_at_a_time_in_order_read_or_not() {
 /// A moved expression: the tag, the child flow, the signature and lets of `f`, the expression of the `let`, the inputs and the arguments of the flow `g` that takes it, the division that stops, the run.
 #[rustfmt::skip]
 const MOVES: [[&str; 8]; 5] = [
-    ["s_child_left", KS, "pub flow f(p: I32 at block) -> I32 at sample {\n  let e = prev~(p at sample, 1)\n", "kc~(p) + 200 / e", "p: I32 at block, e: I32 at sample", "p, e", "100 / d", BLK],
-    ["s_own_left", KS, "pub flow f(p: I32 at block) -> I32 at sample {\n  let e = prev~(p at sample, 1)\n", "200 / e + kc~(p)", "p: I32 at block, e: I32 at sample", "p, e", "200 / e", BLK],
-    ["q_child_left", KQ, "pub flow f(p: I32 at block) -> I32 at sample {\n  let e = prev~(p at (sample / 4), 1)\n", "kc~(p) + ((200 / e) at sample)", "p: I32 at block, e: I32 at (sample / 4)", "p, e", "100 / d", BLK],
-    ["b_child_left", KB, SIG, "kc~(p) + 200 / p", "p: I32 at block", "p", "100 / d", BLK],
+    ["s_child_left", KS, "pub flow f(p: I32 at param) -> I32 at sample {\n  let e = prev~(p at sample, 1)\n", "kc~(p) + 200 / e", "p: I32 at param, e: I32 at sample", "p, e", "100 / d", BLK],
+    ["s_own_left", KS, "pub flow f(p: I32 at param) -> I32 at sample {\n  let e = prev~(p at sample, 1)\n", "200 / e + kc~(p)", "p: I32 at param, e: I32 at sample", "p, e", "200 / e", BLK],
+    ["q_child_left", KQ, "pub flow f(p: I32 at param) -> I32 at sample {\n  let e = prev~(p at (sample / 4), 1)\n", "kc~(p) + ((200 / e) at sample)", "p: I32 at param, e: I32 at (sample / 4)", "p, e", "100 / d", BLK],
+    ["b_child_left", KB, SIG, "kc~(p) + 200 / p", "p: I32 at param", "p", "100 / d", BLK],
     ["i_child_left", KI, SIG_I, "kc~(c) + 200 / c", "c: I32 at init", "c", "100 / d", INIT],
 ];
 
@@ -309,14 +309,14 @@ fn moves(names: &[&str]) -> Vec<Case> {
     out
 }
 
-/// §11.3 (S-1233): the expression of a `let` moved into a flow whose arguments are names (`let y = kc~(p) + 200 / e` into `g~(p, e)`) stops at the same division as before (a division of the `block` stage is not
+/// §11.3 (S-1233): the expression of a `let` moved into a flow whose arguments are names (`let y = kc~(p) + 200 / e` into `g~(p, e)`) stops at the same division as before (a division of the `param` stage is not
 /// passed as an input at `sample`, which would change its stage). The `sample` stage did not change.
 #[test]
 fn an_expression_moved_into_a_flow_of_names_stops_at_the_same_division_in_the_sample_stage() {
     assert_first_stops("stage_order_moves_s", &moves(&["s_child_left", "s_own_left"]));
 }
 
-/// The same for the stages of `sample / 4`, `block` and `init` (S-1233, S-1206, S-1128): the call written first stops in the flow with the expression and in the flow that it was moved into.
+/// The same for the stages of `sample / 4`, `param` and `init` (S-1233, S-1206, S-1128): the call written first stops in the flow with the expression and in the flow that it was moved into.
 #[test]
 fn an_expression_moved_into_a_flow_of_names_stops_at_the_same_division_in_the_other_stages_u2b_b() {
     assert_first_stops("stage_order_moves_other_u2b_b", &moves(&["q_child_left", "b_child_left", "i_child_left"]));

@@ -3,7 +3,7 @@
 // mode = "test"
 // spec = ["§11.10", "§3.5", "§11.4", "§9.2"]
 
-// W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument that is evaluated while the part is stopped, in the forms that combine the modifier with another flow or modifier. §11.10: "頭の引数と `block` の段は呼び出し側のもので、
+// W8-04 U10/t, R-558 (1) (spec §11.10, §3.5): the head argument that is evaluated while the part is stopped, in the forms that combine the modifier with another flow or modifier. §11.10: "頭の引数と `param` の段は呼び出し側のもので、
 // 止まっている間も評価する（…panic しうる）". What is the caller's is the head argument, not the body of the receiver: the body of a flow that is stopped does not run, so a panic that is in the body (an index out of range that
 // the body reads) is not evaluated while the part is stopped, and the head argument that a user flow takes (`lag~(xs[k])`) is. The array is `[x, x + 10.0, x + 20.0, x + 30.0]`, so `xs[k]` is `x + 10 * k`.
 // A stopped tick outputs the last output ("止まっている間は最後の出力を保つ"); `x.when~(a).when~(b)` runs where `a && b`; `x.when~(c).reset_if~(r)` is put back at the ticks where `r` holds, stopped or not, and its held

@@ -429,8 +429,8 @@ fn generic_p[U: Copy](x: U, t: [[U32; 2]; 3], i: U32) -> U32 {
   s
 }
 
-// A flow reads the rows too: the index is a parameter of the block clock (the row is the same for the block) and an input of the sample clock.
-pub flow row_block(p: U32 at block) -> U32 at sample {
+// A flow reads the rows too: the index is a parameter of the param clock (the row is the same for the block) and an input of the sample clock.
+pub flow row_block(p: U32 at param) -> U32 at sample {
   X2[p % 3][1] * 10 + X3[1][p % 3][0]
 }
 
@@ -704,7 +704,7 @@ test "generic: a row read from the constant is the row read from an argument arr
   }
 }
 
-test "a flow reads a row of a constant at a parameter of the block clock" {
+test "a flow reads a row of a constant at a parameter of the param clock" {
   // p = 3, 4, 5: X2[p % 3][1] * 10 + X3[1][p % 3][0] = 2 * 10 + 7, 4 * 10 + 9, 6 * 10 + 11.
   let a = row_block.render(row_block.Params { p: 3 }, 2, 8.0)
   assert a.out[0] == 27

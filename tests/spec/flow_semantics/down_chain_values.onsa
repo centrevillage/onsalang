@@ -5,10 +5,10 @@
 
 // A chain of `.down~(N)` that gathers and deals nothing (W7-16 U6a1/t; §11.9, S-566, S-1088, S-1207, S-1214): the part it wraps runs at the frames 0, N, 2N ... (the first tick at the frame 0, "最初の刻みで動く"),
 // its delays count those ticks, its `sample_rate()` is 1/N, and its output is a value of `sample / N` held to the next tick (the tick is before the `sample` of the same frame, S-578). No head has a port at `sample * N`
-// (chain_blocks_ports.onsa) and no part reads `sample_tick()` (the parts that read it are in down_chain_time_values.onsa, S-1217). An argument of a head is a value of `block`, `init`, a constant or one of the clock of the chain. Every value is worked out by hand: `acc` gives
+// (chain_blocks_ports.onsa) and no part reads `sample_tick()` (the parts that read it are in down_chain_time_values.onsa, S-1217). An argument of a head is a value of `param`, `init`, a constant or one of the clock of the chain. Every value is worked out by hand: `acc` gives
 // 1 2 3 ... when `f` is 1.0, so a down 4 gives 1 for the frames 0 .. 3, 2 for the frames 4 .. 7, 3 for the frames 8 .. 11.
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -18,22 +18,22 @@ flow rate() -> F32 at sample {
 }
 
 // A stage of its own at `sample / 2` of its body (100.0 at its first tick, then the `p` of the tick before) and an input at `sample`.
-flow h1(x: F32 at sample, p: F32 at block) -> F32 at sample {
+flow h1(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let s = prev~(p at (sample / 2), 100.0)
   x + (s at sample)
 }
 
 // A child with a stage of its own and no modifier, inside a part (S-1088).
-flow ch2(p: F32 at block) -> F32 at sample {
+flow ch2(p: F32 at param) -> F32 at sample {
   let s = prev~(p at (sample / 2), 100.0)
   s at sample
 }
 
-flow mid2(p: F32 at block) -> F32 at sample {
+flow mid2(p: F32 at param) -> F32 at sample {
   ch2~(p) * 2.0
 }
 
-flow deep(p: F32 at block) -> F32 at sample {
+flow deep(p: F32 at param) -> F32 at sample {
   acc~(p).down~(2) at sample
 }
 
@@ -46,20 +46,20 @@ flow lag4(x: F32 at (sample / 4)) -> F32 at (sample / 4) {
 }
 
 // `d` is the `p` of the run before (1 at the first): the division stops the run when it is 0.
-flow div_prev(p: I32 at block) -> I32 at sample {
+flow div_prev(p: I32 at param) -> I32 at sample {
   let d = prev~(p at sample, 1)
   100 / d
 }
 
-pub flow acc_down4(f: F32 at block) -> F32 at sample {
+pub flow acc_down4(f: F32 at param) -> F32 at sample {
   acc~(f).down~(4) at sample
 }
 
-pub flow acc_down2_down2(f: F32 at block) -> F32 at sample {
+pub flow acc_down2_down2(f: F32 at param) -> F32 at sample {
   acc~(f).down~(2).down~(2) at sample
 }
 
-pub flow slow_lets(f: F32 at block) -> F32 at sample {
+pub flow slow_lets(f: F32 at param) -> F32 at sample {
   let y = acc~(f).down~(4)
   let z = y * 2.0
   let d = prev~(y)
@@ -98,16 +98,16 @@ pub flow rate_down8_down2() -> F32 at sample {
   rate~().down~(8).down~(2) at sample
 }
 
-pub flow head_stage(p: F32 at block) -> F32 at sample {
+pub flow head_stage(p: F32 at param) -> F32 at sample {
   let k = acc~(1.0).down~(2)
   h1~(k, p).down~(2) at sample
 }
 
-pub flow grand_slow(p: F32 at block) -> F32 at sample {
+pub flow grand_slow(p: F32 at param) -> F32 at sample {
   mid2~(p).down~(2) at sample
 }
 
-pub flow grand_down(p: F32 at block) -> F32 at sample {
+pub flow grand_down(p: F32 at param) -> F32 at sample {
   deep~(p).down~(2) at sample
 }
 
@@ -115,39 +115,39 @@ pub flow rate_grand() -> F32 at sample {
   rate_deep~().down~(2) at sample
 }
 
-pub flow lag_down2(p: F32 at block) -> F32 at sample {
+pub flow lag_down2(p: F32 at param) -> F32 at sample {
   lag4~(p).down~(2) at sample
 }
 
-pub flow mixed(f: F32 at block) -> F32 at sample {
+pub flow mixed(f: F32 at param) -> F32 at sample {
   let a1 = acc~(f)
   let a2 = acc~(f).down~(2)
   let a4 = acc~(f).down~(4)
   a1 * 10000.0 + (a2 at sample) * 100.0 + (a4 at sample)
 }
 
-pub flow par_down(f: F32 at block) -> F32 at sample {
+pub flow par_down(f: F32 at param) -> F32 at sample {
   let ys = par~ i in 0 ..< 3 { acc~(f * F32.from(i + 1)).down~(2) at sample }
   ys[0] + ys[1] * 10.0 + ys[2] * 100.0
 }
 
-pub flow if_down(c: Bool at block) -> F32 at sample {
+pub flow if_down(c: Bool at param) -> F32 at sample {
   if~ c { acc~(1.0).down~(2) at sample } else { acc~(10.0).down~(2) at sample }
 }
 
-pub flow match_down(k: U32 at block) -> F32 at sample {
+pub flow match_down(k: U32 at param) -> F32 at sample {
   match~ k {
     0 => acc~(1.0).down~(2) at sample,
     n => acc~(F32.from(n)).down~(2) at sample,
   }
 }
 
-pub flow panics_at_slow(p: I32 at block) -> I32 at sample {
+pub flow panics_at_slow(p: I32 at param) -> I32 at sample {
   div_prev~(p).down~(4) at sample
 }
 
 // The `let r` of the parent is at `sample / 4` and so is the body of the part under `.down~(4)`: both divide by the 0 at the frame 4.
-pub flow both_panic(p: I32 at block) -> I32 at sample {
+pub flow both_panic(p: I32 at param) -> I32 at sample {
   let e = prev~(p at (sample / 4), 1)
   let r = 200 / e
   (r at sample) + (div_prev~(p).down~(4) at sample)
@@ -341,7 +341,7 @@ test "the calls of process cut the frames anywhere, 0 frames too: the same value
   assert out[11] == 3.0
 }
 
-test "a block input is read in the call of the frame of the tick, wherever the calls are cut" {
+test "a param input is read in the call of the frame of the tick, wherever the calls are cut" {
   // The ticks are at the frames 0 4 8. Cut at 5 (f = 1.0, then 10.0): the first two ticks are in the first call, the third in the second: 1, 2, 12. Cut at 3: the ticks 4 and 8 are in the second call: 1, 11, 21.
   var a: [F32; 12] = [0.0; 12]
   var sa = acc_down4.init(8.0)

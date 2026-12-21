@@ -26,9 +26,9 @@ flow g4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] * 10.0 + x[2] * 1
 flow g8(x: F32 at (sample * 8)) -> F32 at sample {
   x[0] + x[1] * 2.0 + x[2] * 4.0 + x[3] * 8.0 + x[4] * 16.0 + x[5] * 32.0 + x[6] * 64.0 + x[7] * 128.0
 }
-flow mk4(p: F32 at block) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
-flow mk8(p: F32 at block) -> F32 at (sample * 8) { [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0, p + 6.0, p + 7.0] }
-flow acc(f: F32 at block) -> F32 at sample {
+flow mk4(p: F32 at param) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
+flow mk8(p: F32 at param) -> F32 at (sample * 8) { [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0, p + 6.0, p + 7.0] }
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -43,23 +43,23 @@ flow mid(x: F32 at sample) -> F32 at sample { g4~(x).down~(2).down~(2) at sample
 pub flow gather(x: F32 at sample) -> F32 at sample { g4~(x).down~(4) at sample }
 
 @export
-pub flow deal(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { mk4~(p).down~(4) }
+pub flow deal(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample { mk4~(p).down~(4) }
 
 @export
-pub flow gather_deal(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample {
+pub flow gather_deal(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
   (g4~(x).down~(4) at sample) + mk4~(p).down~(4)
 }
 
 @export
-pub flow two_boundaries(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample {
+pub flow two_boundaries(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
   (g8~(x).down~(2).down~(4) at sample) + (mk8~(p).down~(4).down~(2))
 }
 
 @export
-pub flow nested(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample { mid~(p).down~(2) at sample }
+pub flow nested(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample { mid~(p).down~(2) at sample }
 
 @export
-pub flow state_in_part(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at block) -> F32 at sample {
+pub flow state_in_part(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param) -> F32 at sample {
   let h = acc~(p).down~(2)
   let g = g4~(x).down~(4)
   (lp~(g at (sample / 2)).down~(2) at sample) + (h at sample)
@@ -69,7 +69,7 @@ pub flow state_in_part(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5
 pub flow time(x: F32 at sample) -> U32 at sample { tk~().down~(4) at sample }
 
 @export
-pub flow in_if(@param(min: 0, max: 1, default: 1) k: U32 at block, x: F32 at sample) -> F32 at sample {
+pub flow in_if(@param(min: 0, max: 1, default: 1) k: U32 at param, x: F32 at sample) -> F32 at sample {
   let on = k > 0
   if~ on { g4~(x).down~(2).down~(2) at sample } else { x }
 }

@@ -27,7 +27,7 @@ priv fn boom() -> F32 {
 pub flow reads_the_cycle_in_two_keys(
   x: F32 at sample,
   @param(min: CYCLE_A, max: 10, default: CYCLE_B)
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -35,9 +35,9 @@ pub flow reads_the_cycle_in_two_keys(
 pub flow reads_the_cycle_in_an_expression(
   x: F32 at sample,
   @param(min: 0, max: CYCLE_A + 1, default: 2)
-  n: U8 at block,
+  n: U8 at param,
   @param(min: 0, max: 10, default: if CYCLE_B > 1 { 2 } else { 3 })
-  m: U8 at block,
+  m: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -47,7 +47,7 @@ pub flow reads_the_cycle_in_an_expression(
 pub flow float_min_and_division_by_zero(
   x: F32 at sample,
   @param(min: 0.5, max: 9 / ZERO, default: 1)          //~ E0401
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -55,7 +55,7 @@ pub flow float_min_and_division_by_zero(
 pub flow bool_default_and_panic_in_a_call(
   x: F32 at sample,
   @param(min: 0.0, max: boom(), default: true)         //~ E0401
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -65,7 +65,7 @@ pub flow bool_default_and_panic_in_a_call(
 pub flow wrong_type_here(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: true)            //~ E0401
-  level: F32 at block,
+  level: F32 at param,
 ) -> F32 at sample {
   x * level
 }
@@ -73,7 +73,7 @@ pub flow wrong_type_here(
 pub flow panics_beside_it(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 9 / ZERO)           //~ E0419
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -81,7 +81,7 @@ pub flow panics_beside_it(
 pub flow fine_beside_them(
   x: F32 at sample,
   @param(min: 0, max: 10, default: FINE)
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }

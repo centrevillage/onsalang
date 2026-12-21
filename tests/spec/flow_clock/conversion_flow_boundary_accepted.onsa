@@ -64,7 +64,7 @@ pub flow wrapper_of_a_slow_input(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- `Config` and `Params` of the flows with a derived clock in a port
 
-flow slow_with_params(p: F32 at block, lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
+flow slow_with_params(p: F32 at param, lf: F32 at (sample / 2)) -> F32 at (sample / 2) {
   lf * p
 }
 
@@ -86,7 +86,7 @@ flow thru(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow wrapper_of_an_up(p: F32 at block) -> F32 at sample {
+pub flow wrapper_of_an_up(p: F32 at param) -> F32 at sample {
   fold2~(thru~(p).up~(2))
 }
 

@@ -6,17 +6,17 @@
 // W10-08 U1/t, S-490, S-495 (§6.5: "一つの場所に同じ属性を二度付ける形（引数によらない…）は E0005", "重なった属性の引数は検査しない"): `@host` twice at one input is E0005 at the second, with no candidate, on one line or
 // on lines of their own, with the same kind or another; the kind of the second is not read (`nope` is no second error). A `@host` on each of two inputs is another place (negative/host_attr_e0809.onsa).
 
-pub flow same_line(x: F64 at sample, @host(tempo) @host(tempo) bpm: F64 at block) -> F64 at sample { x * bpm }   //~ E0005
+pub flow same_line(x: F64 at sample, @host(tempo) @host(tempo) bpm: F64 at param) -> F64 at sample { x * bpm }   //~ E0005
 
 pub flow two_lines(
   x: F64 at sample,
   @host(tempo)
   @host(tempo)   //~ E0005
-  bpm: F64 at block,
+  bpm: F64 at param,
 ) -> F64 at sample {
   x * bpm
 }
 
-pub flow another_kind(x: F64 at sample, @host(tempo) @host(beat) bpm: F64 at block) -> F64 at sample { x * bpm }   //~ E0005
+pub flow another_kind(x: F64 at sample, @host(tempo) @host(beat) bpm: F64 at param) -> F64 at sample { x * bpm }   //~ E0005
 
-pub flow second_is_misspelled(x: F64 at sample, @host(tempo) @host(nope) bpm: F64 at block) -> F64 at sample { x * bpm }   //~ E0005
+pub flow second_is_misspelled(x: F64 at sample, @host(tempo) @host(nope) bpm: F64 at param) -> F64 at sample { x * bpm }   //~ E0005

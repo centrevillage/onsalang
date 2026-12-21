@@ -660,7 +660,7 @@ fn ports(
 }
 
 /// The inputs of the stage of the function of the instance `id`, `init` or
-/// `block`, in their order, after the work of the stage in the others ([`ports`]).
+/// `param`, in their order, after the work of the stage in the others ([`ports`]).
 pub(super) fn inputs_of(
     lw: &mut Lowerer,
     cx: &mut FnCx,

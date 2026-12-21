@@ -228,7 +228,7 @@ impl Side {
 const MOVE_NOTE: &str = "a clock is written after the whole value (`let y = x at sample`), and a `move` value has no \
      place for one: the operand of `move` is a postfix expression, and `(move a)` cannot be written (§5.2, §11.3)";
 
-/// The code token after `clock` is a second `at` (`F32 at sample at block`,
+/// The code token after `clock` is a second `at` (`F32 at sample at param`,
 /// S-382) and the parser failed at it (`failed`, sorted): it left the binding
 /// or the type around the clock unfinished, but the first clock is still the
 /// form of its row, the first error by position (§18.1). Its candidate takes
@@ -380,7 +380,7 @@ fn to_value(cst: &Cst, text: &str, clock: NodeId, stmt: NodeId, (marks, side, se
 /// input or output of a flow it is in, or to the value of the binding it is
 /// in, when that place has no clock; else taken out. `None` when a type
 /// around it was not read whole, but before a second `at`
-/// (`Option[F32 at sample at block]`, [`second_clock`]); no
+/// (`Option[F32 at sample at param]`, [`second_clock`]); no
 /// candidate when the clock holds a comment.
 fn in_type(cst: &Cst, text: &str, clock: NodeId, (marks, side, second): Ins) -> Option<Vec<Fix>> {
     let mut place = clock;

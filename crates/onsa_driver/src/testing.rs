@@ -597,7 +597,7 @@ mod tests {
                 r#"pub flow hidden() -> F32 at sample { 0.0 }
 @export pub fn plain() -> U32 { 1 }
 @export pub flow voice(x: [F32; 2] at sample) -> [F32; 2] at sample { x }
-@export pub flow timed(@host(tempo) bpm: F64 at block) -> F64 at sample { bpm }
+@export pub flow timed(@host(tempo) bpm: F64 at param) -> F64 at sample { bpm }
 @export pub flow silent() -> U32 at sample { 0 }
 @export pub flow events(m: U32 at event) -> U32 at event { Some(m) }
 @export pub flow config(gain: F32 at init) -> F32 at sample { gain }

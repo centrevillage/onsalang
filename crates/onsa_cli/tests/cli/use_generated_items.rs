@@ -31,11 +31,11 @@ use test_support::sweep::{Rng, Texts, check_input, ended_well, input_of};
 /// The module with the flows. `gain` has `process_inplace` (its sample input and output are both `F32`);
 /// `src` has no sample input; `cvt`'s output is `I32` through an alias; `pass`'s input is `F32` through one.
 const SYNTH: &str = "\
-pub flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {
+pub flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample {
   x * g
 }
 
-pub flow src(g: F32 at block) -> F32 at sample {
+pub flow src(g: F32 at param) -> F32 at sample {
   g
 }
 
@@ -215,8 +215,8 @@ const PLACES: &[Place] = &[
         control: "F32",
     },
     Place {
-        name: "flow block input",
-        lines: &["pub flow f34(g: {H} at block) -> F32 at sample {", "  1.0", "}"],
+        name: "flow param input",
+        lines: &["pub flow f34(g: {H} at param) -> F32 at sample {", "  1.0", "}"],
         data: false,
         control: "F32",
     },

@@ -12,7 +12,7 @@ pub flow f3(sample_rate: F32 at sample) -> F32 at sample { //~ E0304
   sample_rate
 }
 
-pub flow f3_block(x: F32 at sample, sample_rate: F32 at block) -> F32 at sample { //~ E0304
+pub flow f3_block(x: F32 at sample, sample_rate: F32 at param) -> F32 at sample { //~ E0304
   x * sample_rate
 }
 
@@ -20,11 +20,11 @@ pub flow f3_init(x: F32 at sample, sample_rate: F32 at init) -> F32 at sample { 
   x * sample_rate
 }
 
-pub flow f3_first(sample_rate: F32 at block, x: F32 at sample) -> F32 at sample { //~ E0304
+pub flow f3_first(sample_rate: F32 at param, x: F32 at sample) -> F32 at sample { //~ E0304
   x * sample_rate
 }
 
-pub flow f4(x: F32 at sample, poisoned: F32 at block) -> F32 at sample {
+pub flow f4(x: F32 at sample, poisoned: F32 at param) -> F32 at sample {
   x * poisoned
 }
 
@@ -32,6 +32,6 @@ pub flow f5(initialized: F32 at sample) -> F32 at sample {
   initialized
 }
 
-pub flow f6(x: F32 at sample, bulk: F32 at block) -> F32 at sample {
+pub flow f6(x: F32 at sample, bulk: F32 at param) -> F32 at sample {
   x * bulk
 }

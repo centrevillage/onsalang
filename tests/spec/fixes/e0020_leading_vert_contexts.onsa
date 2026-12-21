@@ -17,7 +17,7 @@ pub enum Stage {
   Release,
 }
 
-pub flow match_tilde_arms(c: Bool at block, x: F32 at sample) -> F32 at sample {
+pub flow match_tilde_arms(c: Bool at param, x: F32 at sample) -> F32 at sample {
   match~ c {
     true
     | false => x,                                   //~ E0020
@@ -112,7 +112,7 @@ pub fn a_match_in_a_branch(x: U32, c: Bool) -> U32 {
   }
 }
 
-pub flow a_match_in_a_flow(k: U32 at block, x: F32 at sample) -> F32 at sample {
+pub flow a_match_in_a_flow(k: U32 at param, x: F32 at sample) -> F32 at sample {
   match k {
     0
     | 1 => x,                                       //~ E0020

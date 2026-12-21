@@ -144,7 +144,7 @@ pub fn lerp_f64(a: F64, b: F64, t: F64) -> U64 {
 pub flow soft_clip(
   x: F32 at sample,
   @param(min: 0.0, max: 8.0, default: 1.0)
-  drive: F32 at block,
+  drive: F32 at param,
 ) -> F32 at sample {
   clamp(x * drive, -1.0, 1.0)
 }

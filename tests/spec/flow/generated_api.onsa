@@ -6,7 +6,7 @@
 // 型
 voice.State        // 状態。Affine、固定サイズ、ヒープを使わない。遅延線も含む
 voice.Config       // init の入力をフィールドに持つ struct（Copy）。init の入力のある flow だけ
-voice.Params       // block の入力をフィールドに持つ struct（Copy）。block の入力のある flow だけ
+voice.Params       // param の入力をフィールドに持つ struct（Copy）。param の入力のある flow だけ
 voice.Event        // イベントの入力の値と位置を持つ、中身を見せない Copy の型。イベントの入力のある flow だけ
 voice.In           // sample の入力が 2 つ以上のときだけ。sample の入力ごとの Span をフィールドに持つ
 voice.Out          // sample の出力が struct のときだけ（イベントの出力には無い）。出力のフィールドごとの Span を持つ

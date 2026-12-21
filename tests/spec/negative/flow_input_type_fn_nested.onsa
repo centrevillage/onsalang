@@ -49,7 +49,7 @@ pub type Wrapped = Wrapper
 
 // ---- an array and a tuple
 
-pub flow array_at_block(fs: [rt fn(F32) -> F32; 2] at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow array_at_block(fs: [rt fn(F32) -> F32; 2] at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
@@ -61,17 +61,17 @@ pub flow tuple_first_at_init(t: (rt fn(F32) -> F32, F32) at init, x: F32 at samp
   x
 }
 
-pub flow tuple_second_at_block(t: (F32, rt fn(F32) -> F32) at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow tuple_second_at_block(t: (F32, rt fn(F32) -> F32) at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
-pub flow array_of_length_zero(fs: [rt fn(F32) -> F32; 0] at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow array_of_length_zero(fs: [rt fn(F32) -> F32; 0] at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
 // ---- a struct
 
-pub flow struct_at_block(p: Pt at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow struct_at_block(p: Pt at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x * p.k
 }
 
@@ -83,7 +83,7 @@ pub flow struct_in_a_struct(w: Wrapper at init, x: F32 at sample) -> F32 at samp
   x * w.n
 }
 
-pub flow struct_in_an_array(ps: [Pt; 2] at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow struct_in_an_array(ps: [Pt; 2] at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
@@ -93,17 +93,17 @@ pub flow enum_with_a_function(c: Choice at init, x: F32 at sample) -> F32 at sam
   x
 }
 
-pub flow enum_with_a_struct_with_a_function(c: Deep at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow enum_with_a_struct_with_a_function(c: Deep at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
 // ---- an argument of a type
 
-pub flow option_of_a_function(o: Option[rt fn(F32) -> F32] at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow option_of_a_function(o: Option[rt fn(F32) -> F32] at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
-pub flow option_of_a_struct(o: Option[Pt] at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow option_of_a_struct(o: Option[Pt] at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
@@ -117,7 +117,7 @@ pub flow argument_only_in_an_array_of_length_zero(b: Tag[rt fn(F32) -> F32] at i
 
 // ---- an alias
 
-pub flow alias_of_a_function(f: Shaper at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow alias_of_a_function(f: Shaper at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x
 }
 
@@ -125,7 +125,7 @@ pub flow alias_of_an_array_of_an_alias(fs: Shapers at init, x: F32 at sample) ->
   x
 }
 
-pub flow alias_of_a_struct_with_a_function(w: Wrapped at block, x: F32 at sample) -> F32 at sample {   //~ E0810
+pub flow alias_of_a_struct_with_a_function(w: Wrapped at param, x: F32 at sample) -> F32 at sample {   //~ E0810
   x * w.n
 }
 
@@ -143,7 +143,7 @@ pub enum Curve {
 
 pub type Scalar = F32
 
-pub flow array_of_scalars(fs: [F32; 2] at block, x: F32 at sample) -> F32 at sample {
+pub flow array_of_scalars(fs: [F32; 2] at param, x: F32 at sample) -> F32 at sample {
   x * fs[0]
 }
 
@@ -151,11 +151,11 @@ pub flow tuple_of_scalars(t: (F32, F32) at init, x: F32 at sample) -> F32 at sam
   x * t.0
 }
 
-pub flow array_of_length_zero_of_scalars(fs: [F32; 0] at block, x: F32 at sample) -> F32 at sample {
+pub flow array_of_length_zero_of_scalars(fs: [F32; 0] at param, x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow struct_of_scalars(p: Level at block, x: F32 at sample) -> F32 at sample {
+pub flow struct_of_scalars(p: Level at param, x: F32 at sample) -> F32 at sample {
   x * p.k
 }
 
@@ -163,7 +163,7 @@ pub flow enum_of_scalars(c: Curve at init, x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow option_of_a_scalar(o: Option[F32] at block, x: F32 at sample) -> F32 at sample {
+pub flow option_of_a_scalar(o: Option[F32] at param, x: F32 at sample) -> F32 at sample {
   x
 }
 
@@ -175,6 +175,6 @@ pub flow tag_of_a_scalar(b: Tag[F32] at init, x: F32 at sample) -> F32 at sample
   x * b.k
 }
 
-pub flow alias_of_a_scalar(k: Scalar at block, x: F32 at sample) -> F32 at sample {
+pub flow alias_of_a_scalar(k: Scalar at param, x: F32 at sample) -> F32 at sample {
   x * k
 }

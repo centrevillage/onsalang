@@ -4,7 +4,7 @@
 // spec = ["§11.3", "§11.4", "§11.10"]
 
 // W7-11 U2c/b, S-1197 (spec §11.3: "フィールド・組の要素の読みは、条件によらず、守りを付けずに刻みごとに読む"; "`^名前` を読む…遅い段の部分式は、その部分式の段の終わりに"): the forms of slow_field_reads_twins_s1197.onsa that the break side found missing: a field read of a
-// `^name` in the first argument of a delay (evaluated at the end of its stage, S-1244), and a field read under a condition of `init` or `block` together with one of `sample`. Each gives the values of its twin, where a `let` holds the read; each is
+// `^name` in the first argument of a delay (evaluated at the end of its stage, S-1244), and a field read under a condition of `init` or `param` together with one of `sample`. Each gives the values of its twin, where a `let` holds the read; each is
 // restarted at the frames 6 and 10.
 
 pub struct D: Default {
@@ -13,14 +13,14 @@ pub struct D: Default {
   on: Bool = true,
 }
 
-flow hat(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at block) -> F32 at sample {
+flow hat(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let d = prev~(if h { ((^s).vel) at sample } else { x })
   let k = prev~(^k at (sample / 4)) + 1.0
   let s: D = D { vel: k + 10.0, q: k, on: k > 1.5 }
   d * 0.5 + x
 }
 
-flow hat_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at block) -> F32 at sample {
+flow hat_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let d = prev~(if h { (^lv) at sample } else { x })
   let k = prev~(^k at (sample / 4)) + 1.0
   let s: D = D { vel: k + 10.0, q: k, on: k > 1.5 }
@@ -28,14 +28,14 @@ flow hat_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at b
   d * 0.5 + x
 }
 
-flow hat2(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at block) -> F32 at sample {
+flow hat2(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let d = prev~(if h { (^s).vel at sample } else if g { (^s).q at sample } else { x })
   let k = prev~(^k at (sample / 4)) + 1.0
   let s: D = D { vel: k + 10.0, q: k, on: k > 1.5 }
   d * 0.5 + x
 }
 
-flow hat2_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at block) -> F32 at sample {
+flow hat2_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at param) -> F32 at sample {
   let d = prev~(if h { (^lv) at sample } else if g { (^lq) at sample } else { x })
   let k = prev~(^k at (sample / 4)) + 1.0
   let s: D = D { vel: k + 10.0, q: k, on: k > 1.5 }
@@ -44,16 +44,16 @@ flow hat2_let(x: F32 at sample, g: Bool at sample, h: Bool at sample, p: I32 at 
   d * 0.5 + x
 }
 
-pub flow hat_read(x: F32 at sample, p: I32 at block) -> F32 at sample { hat~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
-pub flow hat_twin(x: F32 at sample, p: I32 at block) -> F32 at sample { hat_let~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
-pub flow hat2_read(x: F32 at sample, p: I32 at block) -> F32 at sample { hat2~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
-pub flow hat2_twin(x: F32 at sample, p: I32 at block) -> F32 at sample { hat2_let~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
-pub flow hat_diff(x: F32 at sample, p: I32 at block) -> F32 at sample {
+pub flow hat_read(x: F32 at sample, p: I32 at param) -> F32 at sample { hat~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
+pub flow hat_twin(x: F32 at sample, p: I32 at param) -> F32 at sample { hat_let~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
+pub flow hat2_read(x: F32 at sample, p: I32 at param) -> F32 at sample { hat2~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
+pub flow hat2_twin(x: F32 at sample, p: I32 at param) -> F32 at sample { hat2_let~(x, x % 2.0 > 0.75, x % 3.0 > 1.25, p).reset_if~(x == 6.0 || x == 10.0) }
+pub flow hat_diff(x: F32 at sample, p: I32 at param) -> F32 at sample {
   let d = hat_read~(x, p) - hat_twin~(x, p)
   let e = prev~(^e) + d * d
   e
 }
-pub flow hat2_diff(x: F32 at sample, p: I32 at block) -> F32 at sample {
+pub flow hat2_diff(x: F32 at sample, p: I32 at param) -> F32 at sample {
   let d = hat2_read~(x, p) - hat2_twin~(x, p)
   let e = prev~(^e) + d * d
   e
@@ -72,13 +72,13 @@ test "two field reads of a `^name` under two conditions: the same values as a `^
   assert b.out[15] == 0.0
 }
 
-flow fi(x: F32 at sample, g: Bool at sample, p: I32 at block, n: I32 at init) -> F32 at sample {
+flow fi(x: F32 at sample, g: Bool at sample, p: I32 at param, n: I32 at init) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   if n > 1 { if g { s.vel at sample } else { x } } else { if g { s.q at sample } else { x + 0.5 } }
 }
 
-flow fi_let(x: F32 at sample, g: Bool at sample, p: I32 at block, n: I32 at init) -> F32 at sample {
+flow fi_let(x: F32 at sample, g: Bool at sample, p: I32 at param, n: I32 at init) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let a = s.vel
@@ -86,14 +86,14 @@ flow fi_let(x: F32 at sample, g: Bool at sample, p: I32 at block, n: I32 at init
   if n > 1 { if g { a at sample } else { x } } else { if g { b at sample } else { x + 0.5 } }
 }
 
-flow fb(x: F32 at sample, g: Bool at sample, p: I32 at block) -> F32 at sample {
+flow fb(x: F32 at sample, g: Bool at sample, p: I32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let d = F32.from(p) * 0.5
   if (d > 1.0) at sample { if g { s.vel at sample } else { x } } else { s.q at sample }
 }
 
-flow fb_let(x: F32 at sample, g: Bool at sample, p: I32 at block) -> F32 at sample {
+flow fb_let(x: F32 at sample, g: Bool at sample, p: I32 at param) -> F32 at sample {
   let k = prev~(^k at (sample / 4)) + 1.0
   let s = D { vel: k + 10.0, q: k, on: k > 1.5 }
   let a = s.vel
@@ -102,10 +102,10 @@ flow fb_let(x: F32 at sample, g: Bool at sample, p: I32 at block) -> F32 at samp
   if (d > 1.0) at sample { if g { a at sample } else { x } } else { b at sample }
 }
 
-pub flow init_read(x: F32 at sample, p: I32 at block, n: I32 at init) -> F32 at sample { fi~(x, x % 2.0 > 0.75, p, n).reset_if~(x == 6.0 || x == 10.0) }
-pub flow init_twin(x: F32 at sample, p: I32 at block, n: I32 at init) -> F32 at sample { fi_let~(x, x % 2.0 > 0.75, p, n).reset_if~(x == 6.0 || x == 10.0) }
-pub flow block_read(x: F32 at sample, p: I32 at block) -> F32 at sample { fb~(x, x % 2.0 > 0.75, p).reset_if~(x == 6.0 || x == 10.0) }
-pub flow block_twin(x: F32 at sample, p: I32 at block) -> F32 at sample { fb_let~(x, x % 2.0 > 0.75, p).reset_if~(x == 6.0 || x == 10.0) }
+pub flow init_read(x: F32 at sample, p: I32 at param, n: I32 at init) -> F32 at sample { fi~(x, x % 2.0 > 0.75, p, n).reset_if~(x == 6.0 || x == 10.0) }
+pub flow init_twin(x: F32 at sample, p: I32 at param, n: I32 at init) -> F32 at sample { fi_let~(x, x % 2.0 > 0.75, p, n).reset_if~(x == 6.0 || x == 10.0) }
+pub flow block_read(x: F32 at sample, p: I32 at param) -> F32 at sample { fb~(x, x % 2.0 > 0.75, p).reset_if~(x == 6.0 || x == 10.0) }
+pub flow block_twin(x: F32 at sample, p: I32 at param) -> F32 at sample { fb_let~(x, x % 2.0 > 0.75, p).reset_if~(x == 6.0 || x == 10.0) }
 
 const XE: [F32; 0] = []
 
@@ -131,7 +131,7 @@ test "the other branch of the condition of `init`" {
   assert a.out[7] == b.out[7]
   assert a.out[11] == b.out[11]
 }
-test "a field read under a condition of `block` and one of `sample`: the same values as a `let` of the read" {
+test "a field read under a condition of `param` and one of `sample`: the same values as a `let` of the read" {
   let a = block_read.render(block_read.Params { p: 3 }, XS, 48.0)
   let b = block_twin.render(block_twin.Params { p: 3 }, XS, 48.0)
   assert a.out[1] == b.out[1]

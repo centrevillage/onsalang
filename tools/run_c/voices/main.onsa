@@ -10,7 +10,7 @@ rt fn wrap01(x: F32) -> F32 {
   x - floor(x)
 }
 
-flow voice(f: F32 at block, pan: F32 at block, cut: F32 at block) -> Stereo at sample {
+flow voice(f: F32 at param, pan: F32 at param, cut: F32 at param) -> Stereo at sample {
   let ph = wrap01(prev~(^ph) + (f / sample_rate()))
   let p = prev~(^y)
   let y = p + (cut * (((2.0 * ph) - 1.0) - p))
@@ -29,11 +29,11 @@ rt fn mix(vs: [Stereo; V]) -> Stereo {
 @export
 pub flow voices(
   @param(min: 20.0, max: 2000.0, default: 110.0, unit: "Hz")
-  f0: F32 at block,
+  f0: F32 at param,
   @param(min: 0.0, max: 0.1, default: 0.02)
-  detune: F32 at block,
+  detune: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.3)
-  cut: F32 at block,
+  cut: F32 at param,
 ) -> Stereo at sample {
   let vs = par~ i in 0 ..< V {
     voice~(f0 * (1.0 + (detune * F32.from(i))), F32.from(i) / 7.0, cut)

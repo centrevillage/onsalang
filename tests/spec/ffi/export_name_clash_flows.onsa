@@ -16,11 +16,11 @@
 // [test]
 // spec = ["§14.2", "§18.1"]
 
-// W10-01 U4b/t, S-112, S-655 (§14.2): flows whose generated names overlap, one pair each (one E1011 at the later flow). `voice` has an input of `block`, so it generates the type
+// W10-01 U4b/t, S-112, S-655 (§14.2): flows whose generated names overlap, one pair each (one E1011 at the later flow). `voice` has an input of `param`, so it generates the type
 // `encl_voice_params`, the state type of the flow `voice_params`. `pad` generates the macro `ENCL_PAD_BULK_SIZE`, the size macro of `pad_bulk`. The check says nothing.
 
 @export
-pub flow voice(x: F32 at sample, @param(min: 0.0, max: 2.0, default: 1.0) level: F32 at block) -> F32 at sample {
+pub flow voice(x: F32 at sample, @param(min: 0.0, max: 2.0, default: 1.0) level: F32 at param) -> F32 at sample {
   x * level
 }
 

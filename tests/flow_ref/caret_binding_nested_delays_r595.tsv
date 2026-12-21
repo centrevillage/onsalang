@@ -13,4 +13,4 @@ process 0 params bl=1 frames=2 in x=[3 4]
 out=[2 15]
 @ b3: a call of 0 frames panics with bl = 0
 render caret_binding_nested_delays_r595.b3 sr=0x41000000 params bl=0 in x=[]
-panic block
+panic param

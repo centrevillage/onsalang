@@ -5,5 +5,5 @@
 - the state of a struct-output flow is carried across process_inplace calls	skipped layout
 - reset returns the delayed channel to its initial value	skipped layout
 - a struct with one field is paired with the one input	skipped layout
-- a block input does not take part in the pairing	skipped layout
+- a param input does not take part in the pairing	skipped layout
 - the in-place buffers of a struct output must have equal lengths	skipped layout

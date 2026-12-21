@@ -8,24 +8,24 @@
 // same for a grandchild and for a child in the arm of an `if~`. Which of two panics at the same position is reported is not here (the case cannot tell the lines of the inside): it is in the CLI test
 // `slow_stage_commands.rs`. Worked out by hand: `d` is the delay of p at `sample / 4` with the init 1; the part `(100 / d) at sample` is computed at the ticks 0, 4, 8, …
 
-flow inv(p: I32 at block) -> I32 at sample {
+flow inv(p: I32 at param) -> I32 at sample {
   let d = prev~(p at (sample / 4), 1)
   (100 / d) at sample
 }
 
-flow layer(p: I32 at block) -> I32 at sample {
+flow layer(p: I32 at param) -> I32 at sample {
   inv~(p) + 1
 }
 
-pub flow via_child(p: I32 at block) -> I32 at sample {
+pub flow via_child(p: I32 at param) -> I32 at sample {
   inv~(p)
 }
 
-pub flow via_grandchild(p: I32 at block) -> I32 at sample {
+pub flow via_grandchild(p: I32 at param) -> I32 at sample {
   layer~(p)
 }
 
-pub flow in_an_arm(c: Bool at block, p: I32 at block) -> I32 at sample {
+pub flow in_an_arm(c: Bool at param, p: I32 at param) -> I32 at sample {
   if~ c { inv~(p) } else { 7 }
 }
 

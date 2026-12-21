@@ -1018,7 +1018,7 @@ struct Near {{ x: F64 }}"
     #[test]
     fn rejects_broken_layouts() {
         let mut m = crate::tests::core(
-            "pub flow f(x: F32 at sample, a: F32 at block, b: F32 at block) -> F32 at sample {
+            "pub flow f(x: F32 at sample, a: F32 at param, b: F32 at param) -> F32 at sample {
   delay~(x, 4) * a + b
 }
 ",

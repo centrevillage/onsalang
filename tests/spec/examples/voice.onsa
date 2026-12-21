@@ -31,11 +31,11 @@ use std.dsp.test.{impulse, energy}
 
 /// 二極レゾネータ。極は r·e^{±jw} にあり、bw > 0 なら |r| < 1 で安定。
 /// 入力に (1 - r) を掛けて、ピークのゲインをおおよそ正規化する。
-pub flow resonator(x: F32 at sample, fc: F32 at block, bw: F32 at block) -> F32 at sample {
-  let r = exp(-(F32.PI * bw) / sample_rate()) // block
-  let w = (2.0 * F32.PI * fc) / sample_rate() // block
-  let b1 = 2.0 * r * cos(w)                   // block
-  let b2 = r * r                              // block
+pub flow resonator(x: F32 at sample, fc: F32 at param, bw: F32 at param) -> F32 at sample {
+  let r = exp(-(F32.PI * bw) / sample_rate()) // param
+  let w = (2.0 * F32.PI * fc) / sample_rate() // param
+  let b1 = 2.0 * r * cos(w)                   // param
+  let b2 = r * r                              // param
   let y1 = prev~(^y)                          // sample: ^y は下で定義される y（帰還）
   let y2 = prev~(y1)                          // sample
   let y = (1.0 - r) * x + b1 * y1 - b2 * y2   // sample: y[n] = g·x + b1·y[n-1] − r²·y[n-2]
@@ -53,7 +53,7 @@ use std.math.floor
 use std.dsp.smooth
 
 /// 素朴なのこぎり波（エイリアシングあり。例示用）
-pub flow saw(f0: F32 at block) -> F32 at sample {
+pub flow saw(f0: F32 at param) -> F32 at sample {
   let phase = wrap01(prev~(^phase) + f0 / sample_rate())
   2.0 * phase - 1.0
 }
@@ -65,16 +65,16 @@ pub rt fn wrap01(x: F32) -> F32 {
 @export
 pub flow voice(
   @param(min: 20.0, max: 2000.0, default: 110.0, unit: "Hz", scale: "log")
-  f0: F32 at block,
+  f0: F32 at param,
   @param(min: 200.0, max: 1200.0, default: 700.0, unit: "Hz")
-  vowel_f1: F32 at block,
+  vowel_f1: F32 at param,
   @param(min: 600.0, max: 3000.0, default: 1220.0, unit: "Hz")
-  vowel_f2: F32 at block,
+  vowel_f2: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample {
   let src = saw~(f0)
-  let f1 = resonator~(src, vowel_f1, 80.0) // 80.0: 定数から block へ昇格
+  let f1 = resonator~(src, vowel_f1, 80.0) // 80.0: 定数から param へ昇格
   let f2 = resonator~(src, vowel_f2, 120.0)
   (f1 + f2) * smooth~(gain, 0.01)
 }
@@ -85,11 +85,11 @@ const MAX_ECHO: U32 = 96000 // 48 kHz で 2 秒、96 kHz で 1 秒
 pub flow echo(
   x: F32 at sample,
   @param(min: 0.01, max: 1.0, default: 0.3, unit: "s")
-  time: F32 at block,
+  time: F32 at param,
   @param(min: 0.0, max: 0.95, default: 0.5)
-  feedback: F32 at block,
+  feedback: F32 at param,
 ) -> F32 at sample {
-  let d = time * sample_rate() // block（サンプル数）
+  let d = time * sample_rate() // param（サンプル数）
   @mem(bulk) let line = vdelay~(^y, d, MAX_ECHO)
   let y = x + feedback * line
   y

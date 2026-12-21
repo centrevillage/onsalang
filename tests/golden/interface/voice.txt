@@ -6,8 +6,8 @@ module voice
 /// 入力に (1 - r) を掛けて、ピークのゲインをおおよそ正規化する。
 pub flow resonator(
   x: F32 at sample,
-  fc: F32 at block,
-  bw: F32 at block,
+  fc: F32 at param,
+  bw: F32 at param,
 ) -> F32 at sample
   pub struct resonator.State  // Affine; size 28, bulk 0, align 4, bulk align 1
     _sample_rate: F32  // implicit; offset 0, size 4
@@ -31,7 +31,7 @@ pub flow resonator(
 
 /// 素朴なのこぎり波（エイリアシングあり。例示用）
 pub flow saw(
-  f0: F32 at block,
+  f0: F32 at param,
 ) -> F32 at sample
   pub struct saw.State  // Affine; size 16, bulk 0, align 4, bulk align 1
     _sample_rate: F32  // implicit; offset 0, size 4
@@ -53,19 +53,19 @@ pub rt fn wrap01(x: F32) -> F32
 @export
 pub flow voice(
   @param(min: 20.0, max: 2000.0, default: 110.0, unit: "Hz", scale: "log")
-  f0: F32 at block,
+  f0: F32 at param,
   @param(min: 200.0, max: 1200.0, default: 700.0, unit: "Hz")
-  vowel_f1: F32 at block,
+  vowel_f1: F32 at param,
   @param(min: 600.0, max: 3000.0, default: 1220.0, unit: "Hz")
-  vowel_f2: F32 at block,
+  vowel_f2: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  gain: F32 at block,
+  gain: F32 at param,
 ) -> F32 at sample
   pub struct voice.State  // Affine; size 108, bulk 0, align 4, bulk align 1
     src: saw.State  // offset 0, size 16
     f1: resonator.State[bw: init]  // offset 16, size 32
     f2: resonator.State[bw: init]  // offset 48, size 32
-    _out.smooth_0: std.dsp.smooth.State[x: block, time: init]  // offset 80, size 24
+    _out.smooth_0: std.dsp.smooth.State[x: param, time: init]  // offset 80, size 24
     _poisoned: Bool  // implicit; offset 104, size 1
     _initialized: Bool  // implicit; offset 105, size 1
   pub struct voice.Params  // Copy; size 16, align 4
@@ -86,14 +86,14 @@ const MAX_ECHO: U32 = 96000
 pub flow echo(
   x: F32 at sample,
   @param(min: 0.01, max: 1.0, default: 0.3, unit: "s")
-  time: F32 at block,
+  time: F32 at param,
   @param(min: 0.0, max: 0.95, default: 0.5)
-  feedback: F32 at block,
+  feedback: F32 at param,
 ) -> F32 at sample
   pub struct echo.State  // Affine; size 384028, bulk 0, align 4, bulk align 1; differs with bulk memory
     _sample_rate: F32  // implicit; offset 0, size 4
     feedback: F32  // implicit; offset 4, size 4
-    line: vdelay[F32, 96000][d: block]
+    line: vdelay[F32, 96000][d: param]
       line.buf: [F32; 96001]  // offset 8, size 384004
       line.w: U32  // offset 384012, size 4
       line.k: U32  // offset 384016, size 4

@@ -41,9 +41,9 @@ out=[4]
 @ the guard of the sample input: a panic of the arm that is taken is a panic of the frame
 render flow_const_match_tilde_bindings.guard_of_the_sample sr=0x41000000 in x=[1]
 panic sample 0
-@ a subject of block: the binding is of block, 100 / 4 = 25
+@ a subject of param: the binding is of param, 100 / 4 = 25
 render flow_const_match_tilde_bindings.subject_of_block sr=0x41000000 params p=4 in x=[1 2]
 out=[25 26]
-@ a subject of block: a panic of the block stage is a panic of the call, not a diagnostic of the build
+@ a subject of param: a panic of the param stage is a panic of the call, not a diagnostic of the build
 render flow_const_match_tilde_bindings.subject_of_block sr=0x41000000 params p=0 in x=[1 2]
-panic block
+panic param

@@ -2,13 +2,13 @@
 // [test]
 // spec = ["§11.3", "§12.5", "§6.6", "§9.2", "§18.1"]
 
-// W9-12 B6b/t, S-888 (c'), S-237 (spec §11.3, §12.5): an expression of the constant clock under a condition of `init`, `block` or `sample` is evaluated once, where the condition decides it, and the limit of 1,048,576 steps of an entry (§12.5)
+// W9-12 B6b/t, S-888 (c'), S-237 (spec §11.3, §12.5): an expression of the constant clock under a condition of `init`, `param` or `sample` is evaluated once, where the condition decides it, and the limit of 1,048,576 steps of an entry (§12.5)
 // is no panic of that stage but E0419 at the expression ("評価器の手数の上限（S-237）は位置によらずコンパイルの誤りのまま"), the same where the condition holds or does not at run time: 1,100,000 leaves are over it. The same
-// expression under a constant condition that does not take it has no steps (flow_semantics/hoist_cond_const_runtime.onsa). Not here: calls (B7). `x` is the `sample` input, `n` of `block`, `a` of `init`, `o` of `block`.
+// expression under a constant condition that does not take it has no steps (flow_semantics/hoist_cond_const_runtime.onsa). Not here: calls (B7). `x` is the `sample` input, `n` of `param`, `a` of `init`, `o` of `param`.
 
 const MANY: U32 = 1100000
 
-pub flow block_then(x: U32 at sample, n: U32 at block) -> U32 at sample {
+pub flow block_then(x: U32 at sample, n: U32 at param) -> U32 at sample {
   if n != 0 { x + [1; MANY][0] } else { x } //~ E0419
 }
 
@@ -20,18 +20,18 @@ pub flow sample_then(x: U32 at sample) -> U32 at sample {
   if x > 2 { x + [1; MANY][0] } else { x } //~ E0419
 }
 
-pub flow block_and_right(x: U32 at sample, n: U32 at block) -> U32 at sample {
+pub flow block_and_right(x: U32 at sample, n: U32 at param) -> U32 at sample {
   if n != 0 && x > [1; MANY][0] { 1 } else { 0 } //~ E0419
 }
 
-pub flow match_arm(x: U32 at sample, o: Option[U32] at block) -> U32 at sample {
+pub flow match_arm(x: U32 at sample, o: Option[U32] at param) -> U32 at sample {
   match o {
     Some(_) => x + [1; MANY][0], //~ E0419
     None => x,
   }
 }
 
-pub flow in_a_par(x: U32 at sample, n: U32 at block) -> U32 at sample {
+pub flow in_a_par(x: U32 at sample, n: U32 at param) -> U32 at sample {
   let ys = par i in 0 ..< 2 { if n != 0 { x + [1; MANY][0] } else { x } } //~ E0419
   ys[0] + ys[1]
 }

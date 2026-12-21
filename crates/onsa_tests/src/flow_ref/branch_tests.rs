@@ -96,15 +96,15 @@ flow e(x: F64 at sample) -> [F64; 3] at sample {{ par~ i in 0 ..< 3 {{ prev~(acc
 
 #[test]
 fn the_index_of_a_par_is_read_by_the_init_of_a_delay_and_by_the_inputs_of_an_instance_of_each_clock() {
-    // §11.5: `i` is a value of the clock `init`: the `init` of a delay, an input of an instance at `init` and one at `block`
+    // §11.5: `i` is a value of the clock `init`: the `init` of a delay, an input of an instance at `init` and one at `param`
     // read it. `prev~(x, ((i) as F64))` for x = 5, 6 is [0, 1, 2] (the `init` of each replica) then [5, 5, 5]. `st`
     // has p[0] = start (`init`) and p[n + 1] = x[n]: `st~(((i) as F64), x)` gives the same. `gain~(x, ((i) as F64))`
-    // is x * g with g = i at `block` (read by the `block` stage of each instance, with the index of its replica): x = 2.0
+    // is x * g with g = i at `param` (read by the `param` stage of each instance, with the index of its replica): x = 2.0
     // and 3.0 over three replicas is [0, 2, 4], [0, 3, 6].
     let src = "flow init_of(x: F64 at sample) -> [F64; 3] at sample { par~ i in 0 ..< 3 { prev~(x, ((i) as F64)) } }
 flow st(start: F64 at init, x: F64 at sample) -> F64 at sample { prev~(x, start) }
 flow starts(x: F64 at sample) -> [F64; 3] at sample { par~ i in 0 ..< 3 { st~(((i) as F64), x) } }
-flow gain(x: F64 at sample, g: F64 at block) -> F64 at sample { x * g }
+flow gain(x: F64 at sample, g: F64 at param) -> F64 at sample { x * g }
 flow gains(x: F64 at sample) -> [F64; 3] at sample { par~ i in 0 ..< 3 { gain~(x, ((i) as F64)) } }";
     assert_eq!(rows(true, src, "init_of", &[5.0, 6.0]), [vec![0.0, 1.0, 2.0], vec![5.0; 3]]);
     assert_eq!(rows(true, src, "starts", &[5.0, 6.0]), [vec![0.0, 1.0, 2.0], vec![5.0; 3]]);
@@ -367,31 +367,31 @@ flow small(x: I64 at sample) -> I64 at sample {
 }
 
 #[test]
-fn a_match_arm_binding_read_by_a_block_or_init_argument_has_its_value_at_that_stage() {
-    // S-1131 (§11.5): "束縛を読む式は、他の式と同じく、その式の段（§11.3）で評価する（`match~ k { n => lp~(x, (n as F64)) }` の `(n as F64)` は、`k` が `block` なら `process` の
-    // 呼び出しごとに一度、腕が取られるかによらず評価する）". The binding of the arm has the clock of its object, so the `block` argument `(n as F64)` of
+fn a_match_arm_binding_read_by_a_param_or_init_argument_has_its_value_at_that_stage() {
+    // S-1131 (§11.5): "束縛を読む式は、他の式と同じく、その式の段（§11.3）で評価する（`match~ k { n => lp~(x, (n as F64)) }` の `(n as F64)` は、`k` が `param` なら `param` の段で、
+    // 腕が取られるかによらず評価する）". The binding of the arm has the clock of its object, so the `param` argument `(n as F64)` of
     // `lp~` (k = 3, x = 2.0: 2.0 * 3.0 = 6.0) and the `init` arguments of `st~` and of `prev~` (k = 3: x + 3.0 = 5.0, and the delay starts from 3.0) read the part of
     // the object that the arm takes (here the whole of it), made at that stage and not in the arm. What the arm does not read is as before: `k` itself, a
     // `match` inside the argument that binds its own `m`, the binding read in a `sample` input (`mul~` multiplies x = 2.0 by n = 3.0: 6.0).
-    let src = "flow lp(x: F64 at sample, g: F64 at block) -> F64 at sample { x * g }
+    let src = "flow lp(x: F64 at sample, g: F64 at param) -> F64 at sample { x * g }
 flow mul(x: F64 at sample, y: F64 at sample) -> F64 at sample { x * y }
 flow st(a: F64 at init, x: F64 at sample) -> F64 at sample { x + a }
-flow blk(x: F64 at sample, k: U32 at block) -> F64 at sample { match~ k { n => lp~(x, (n as F64)), } }
-flow blk_k(x: F64 at sample, k: U32 at block) -> F64 at sample { match~ k { n => lp~(x, (k as F64)), } }
-flow blk_own(x: F64 at sample, k: U32 at block) -> F64 at sample { lp~(x, match k { m => (m as F64), }) }
-flow blk_sample(x: F64 at sample, k: U32 at block) -> F64 at sample { match~ k { n => mul~(x, (n as F64)), } }
+flow blk(x: F64 at sample, k: U32 at param) -> F64 at sample { match~ k { n => lp~(x, (n as F64)), } }
+flow blk_k(x: F64 at sample, k: U32 at param) -> F64 at sample { match~ k { n => lp~(x, (k as F64)), } }
+flow blk_own(x: F64 at sample, k: U32 at param) -> F64 at sample { lp~(x, match k { m => (m as F64), }) }
+flow blk_sample(x: F64 at sample, k: U32 at param) -> F64 at sample { match~ k { n => mul~(x, (n as F64)), } }
 flow ini_delay(k: U32 at init, x: F64 at sample) -> F64 at sample { match~ k { n => prev~(x, (n as F64)), } }
 flow ini_inst(k: U32 at init, x: F64 at sample) -> F64 at sample { match~ k { n => st~((n as F64), x), } }
 flow ini_k(k: U32 at init, x: F64 at sample) -> F64 at sample { match~ k { n => prev~(x, (k as F64)), } }";
     let k = |name| (name, Value::int(IntKind::U32, 3));
-    let by_block = |name: &'static str| open_run(src, name, vec![], vec![k("k")], &[2.0]);
+    let by_param = |name: &'static str| open_run(src, name, vec![], vec![k("k")], &[2.0]);
     let by_init = |name: &'static str| open_run(src, name, vec![k("k")], vec![], &[2.0]);
-    same64(&by_block("blk").expect("a block argument that reads the binding"), &[6.0]);
+    same64(&by_param("blk").expect("a param argument that reads the binding"), &[6.0]);
     same64(&by_init("ini_delay").expect("the init of a delay that reads the binding"), &[3.0]);
     same64(&by_init("ini_inst").expect("an init argument of an instance that reads the binding"), &[5.0]);
-    same64(&by_block("blk_k").expect("a block argument that reads k"), &[6.0]);
-    same64(&by_block("blk_own").expect("a match of the argument that binds its own"), &[6.0]);
-    same64(&by_block("blk_sample").expect("a sample argument that reads the arm binding"), &[6.0]);
+    same64(&by_param("blk_k").expect("a param argument that reads k"), &[6.0]);
+    same64(&by_param("blk_own").expect("a match of the argument that binds its own"), &[6.0]);
+    same64(&by_param("blk_sample").expect("a sample argument that reads the arm binding"), &[6.0]);
     same64(&by_init("ini_k").expect("an init argument that reads k"), &[3.0]);
 }
 
@@ -512,20 +512,20 @@ fn calls_of(src: &'static str, name: &'static str, calls: &[(u32, usize, bool)])
     })
 }
 
-const GSUM: &str = "flow gsum(x: F64 at sample, g: F64 at block) -> F64 at sample {
+const GSUM: &str = "flow gsum(x: F64 at sample, g: F64 at param) -> F64 at sample {
   let y = x * g + prev~(^y)
   y
 }
 ";
 
 #[test]
-fn the_binding_of_an_arm_is_fed_to_a_block_input_in_each_arm_and_is_the_default_where_the_arm_is_not_taken() {
-    // S-1131: both arms have the clock `block` (the guard `n > 2` is of `block`), and each feeds its own `gsum` (a sum of x * g, x = 1) the g of
-    // its binding at `block`: the value of the object where the arm is taken (A: n, B: m * 10) and 0.0 where it is not. Calls (k = 5, 1, 5; two
+fn the_binding_of_an_arm_is_fed_to_a_param_input_in_each_arm_and_is_the_default_where_the_arm_is_not_taken() {
+    // S-1131: both arms have the clock `param` (the guard `n > 2` is of `param`), and each feeds its own `gsum` (a sum of x * g, x = 1) the g of
+    // its binding at `param`: the value of the object where the arm is taken (A: n, B: m * 10) and 0.0 where it is not. Calls (k = 5, 1, 5; two
     // frames each): A adds 5 5 / 0 0 / 5 5 (sums 5 10 / 10 10 / 15 20) and B adds 0 0 / 10 10 / 0 0 (sums 0 0 / 10 20 / 20 20); the value is that of the
     // arm taken: 5 10 / 10 20 / 15 20. After a `reset` (k = 1): A 0 0, B 10 20: 10 20 (without it 30 40).
     let src = format!(
-        "{GSUM}flow top(x: F64 at sample, k: U32 at block) -> F64 at sample {{
+        "{GSUM}flow top(x: F64 at sample, k: U32 at param) -> F64 at sample {{
   match~ k {{
     n if n > 2 => gsum~(x, (n as F64)),
     m => gsum~(x, (m as F64) * 10.0),
@@ -540,19 +540,19 @@ fn the_binding_of_an_arm_is_fed_to_a_block_input_in_each_arm_and_is_the_default_
 }
 
 #[test]
-fn an_arm_that_is_not_taken_is_fed_the_default_by_the_block_input_and_a_call_of_0_frames_runs_it() {
+fn an_arm_that_is_not_taken_is_fed_the_default_by_the_param_input_and_a_call_of_0_frames_runs_it() {
     // The arm `Some(n)` is not taken for k = 0 (`None`), and `n` is 0 there: the sum of `gsum~(x, n)` stays (3 6 / 6 6 / 8 10 for k = 3, 0, 2; the
-    // binding that kept the 3 of the last call would give 9 12 in the second call). A call of 0 frames evaluates the `block` part too: `100 / n` of
-    // the arm panics with n = 0 (the default) in a call of 0 frames, at `block`, and not where the arm is taken (k = 4).
+    // binding that kept the 3 of the last call would give 9 12 in the second call). A call of 0 frames evaluates the `param` part too: `100 / n` of
+    // the arm panics with n = 0 (the default) in a call of 0 frames, at `param`, and not where the arm is taken (k = 4).
     let src = format!(
-        "{GSUM}flow top(x: F64 at sample, k: U32 at block) -> F64 at sample {{
+        "{GSUM}flow top(x: F64 at sample, k: U32 at param) -> F64 at sample {{
   let o: Option[U32] = if k > 0 {{ Some(k) }} else {{ None }}
   match~ o {{
     Some(n) => gsum~(x, (n as F64)),
     None => 0.0,
   }}
 }}
-flow div(x: F64 at sample, k: U32 at block) -> F64 at sample {{
+flow div(x: F64 at sample, k: U32 at param) -> F64 at sample {{
   let o: Option[U32] = if k > 0 {{ Some(k) }} else {{ None }}
   match~ o {{
     Some(n) => gsum~(x, ((100 / n) as F64)),
@@ -570,7 +570,7 @@ flow div(x: F64 at sample, k: U32 at block) -> F64 at sample {{
             me.process(&params, &[("x", &[][..])], 0, None).is_ok()
         })
     };
-    assert!(!zero_frames(0), "the division by the default binding is evaluated at block");
+    assert!(!zero_frames(0), "the division by the default binding is evaluated at param");
     assert!(zero_frames(4));
 }
 

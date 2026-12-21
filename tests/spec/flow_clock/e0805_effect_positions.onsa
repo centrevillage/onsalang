@@ -4,7 +4,7 @@
 
 // A flow body calls effect-free functions only (§11.5): a call of a function with an effect row
 // that is not empty (`Alloc` included) is E0805, at the call, wherever the call is (an input of the
-// flow's own clock, a `block` value, the argument of a delay or an instance, a branch, a `par~`
+// flow's own clock, a `param` value, the argument of a delay or an instance, a branch, a `par~`
 // body, the loop of a `^` reference, a method). One error per flow (§18.1), so each form is a flow
 // of its own.
 
@@ -22,7 +22,7 @@ pub flow in_a_let(x: F32 at sample) -> F32 at sample {
   x
 }
 
-pub flow on_a_block_value(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow on_a_block_value(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = noisy(p)                                             //~ E0805
   x
 }

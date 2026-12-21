@@ -40,57 +40,57 @@ use std.math.sum
 
 const K: F32 = 1.0
 pub fn id1(a: F32) -> F32 { a }
-pub flow pass(c: F32 at block) -> F32 at sample { c }
+pub flow pass(c: F32 at param) -> F32 at sample { c }
 
-pub flow block_then_closed_empty(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow block_then_closed_empty(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(p)                                          //~ E0813
   let b = par i in 2 ..= 1 { x }
   x
 }
 
-pub flow const_then_closed_empty(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow const_then_closed_empty(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = prev~(K)                                          //~ E0813
   let b = par i in 2 ..= 1 { x }
   x
 }
 
-pub flow pass_then_closed_empty(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow pass_then_closed_empty(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = pass~(x)                                          //~ E0815
   let b = par i in 2 ..= 1 { x }
   x
 }
 
-pub flow at_then_closed_empty(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  let a = x at block                                        //~ E0815
+pub flow at_then_closed_empty(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let a = x at param                                        //~ E0815
   let b = par i in 2 ..= 1 { x }
   x
 }
 
-pub flow block_in_a_par_body_then_closed_empty(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow block_in_a_par_body_then_closed_empty(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = par~ i in 0 ..< 2 { prev~(p) }                    //~ E0813
   let b = par j in 2 ..= 1 { x }
   x
 }
 
-pub flow block_then_closed_empty_in_one_line(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow block_then_closed_empty_in_one_line(x: F32 at sample, p: F32 at param) -> F32 at sample {
   prev~(p) + sum(par j in 2 ..= 1 { x })                   //~ E0813
 }
 
-pub flow closed_empty_then_block(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow closed_empty_then_block(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = par i in 2 ..= 1 { x }                           //~ E0808
   let b = prev~(p)
   x
 }
 
-pub flow closed_empty_then_pass(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow closed_empty_then_pass(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = par i in 2 ..= 1 { x }                           //~ E0808
   let b = pass~(x)
   x
 }
 
-pub flow closed_empty_then_at(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow closed_empty_then_at(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = par i in 2 ..= 1 { x }                           //~ E0808
-  let b = x at block
+  let b = x at param
   x
 }
 

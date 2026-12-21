@@ -59,7 +59,7 @@ rt fn fields(x: I32) -> I32 {
   s.int * 100 + s.int_ * 10 + s.default - s.default_ + s.register - s.main + s.onsa_empty - s.onsa_poisoned + inline.(x, 1) + apply(fn(constexpr: I32) -> I32 { constexpr * alignas }, 3)
 }
 
-flow inner(register: I32 at sample, typedef: I32 at block) -> I32 at sample {
+flow inner(register: I32 at sample, typedef: I32 at param) -> I32 at sample {
   let void = prev~(register)
   let onsa_poisoned = prev~(void)
   void + typedef + delay~(onsa_poisoned, 2)

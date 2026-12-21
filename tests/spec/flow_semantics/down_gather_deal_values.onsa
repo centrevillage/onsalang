@@ -7,20 +7,20 @@
 // gathers and deals here (an outer `.down~` of the chain gathers nothing: `.down~(4).down~(2)` over a port at `sample * 4`), and no part reads `sample_tick()` (the heads that read it are in down_chain_time_values.onsa, S-1217). Every value is worked out by hand from the rules of §11.9:
 // the first tick is at the frame 0; the tick at the frame c gathers the frames c - N .. c - 1 (`x[M - 1]` is the latest) of what the caller's clock gives, with `T.default()` before the first sample; the array the part gives is
 // read by the frames c .. c + N - 1 in order (the part runs before the `sample` of its frame, so there is no delay of its own); a port at `sample * M` under `.down~(N)` is read at the caller's `sample / (N / M)`; a gathered value
-// of the kind `block`, `init` or a constant is gathered position by position (S-1214 (3)), a port that is not at `sample * M` is read at the tick; `x` below is 1 2 3 ... (`x = c + 1` at the frame c).
+// of the kind `param`, `init` or a constant is gathered position by position (S-1214 (3)), a port that is not at `sample * M` is read at the tick; `x` below is 1 2 3 ... (`x = c + 1` at the frame c).
 
 flow g4(x: F32 at (sample * 4)) -> F32 at sample { x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0 }
 flow g2(x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] * 10.0 }
 flow g22(a: F32 at (sample * 2), b: F32 at (sample * 2)) -> F32 at sample {
   a[0] + a[1] * 10.0 + b[0] * 1000.0 + b[1] * 10000.0
 }
-flow gp(p: F32 at block, x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] * 10.0 + p * 1000.0 }
-flow mk4(p: F32 at block) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
-flow mk2(p: F32 at block) -> F32 at (sample * 2) { [p, p + 1.0] }
+flow gp(p: F32 at param, x: F32 at (sample * 2)) -> F32 at sample { x[0] + x[1] * 10.0 + p * 1000.0 }
+flow mk4(p: F32 at param) -> F32 at (sample * 4) { [p, p + 1.0, p + 2.0, p + 3.0] }
+flow mk2(p: F32 at param) -> F32 at (sample * 2) { [p, p + 1.0] }
 flow id4(x: F32 at (sample * 4)) -> F32 at (sample * 4) { x }
 flow id2(x: F32 at (sample * 2)) -> F32 at (sample * 2) { x }
 flow rev4(x: F32 at (sample * 4)) -> F32 at (sample * 4) { [x[3], x[2], x[1], x[0]] }
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -37,25 +37,25 @@ impl Default for Pt {
   }
 }
 
-flow mkpt(p: F32 at block) -> Pt at (sample * 2) { [Pt { x: p, y: p * 10.0 }, Pt { x: p + 1.0, y: p * 10.0 + 1.0 }] }
+flow mkpt(p: F32 at param) -> Pt at (sample * 2) { [Pt { x: p, y: p * 10.0 }, Pt { x: p + 1.0, y: p * 10.0 + 1.0 }] }
 
 pub flow gather4(x: F32 at sample) -> F32 at sample { g4~(x).down~(4) at sample }
-pub flow gather_half(f: F32 at block) -> F32 at sample {
+pub flow gather_half(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   g2~(h).down~(4) at sample
 }
 pub flow gather_two(x: F32 at sample) -> F32 at sample { g22~(x, x * 2.0).down~(2) at sample }
-pub flow gather_and_block(p: F32 at block, x: F32 at sample) -> F32 at sample { gp~(p, x).down~(2) at sample }
-pub flow gather_block(p: F32 at block) -> F32 at sample { g4~(p).down~(4) at sample }
+pub flow gather_and_block(p: F32 at param, x: F32 at sample) -> F32 at sample { gp~(p, x).down~(2) at sample }
+pub flow gather_block(p: F32 at param) -> F32 at sample { g4~(p).down~(4) at sample }
 pub flow gather_init(i: F32 at init) -> F32 at sample { g4~(i).down~(4) at sample }
 pub flow gather_const() -> F32 at sample { g4~(3.0).down~(4) at sample }
-pub flow gather_prev(f: F32 at block) -> F32 at sample {
+pub flow gather_prev(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   g2~(prev~(h)).down~(4) at sample
 }
-pub flow deal4(p: F32 at block) -> F32 at sample { mk4~(p).down~(4) }
-pub flow deal2(p: F32 at block) -> F32 at sample { mk2~(p).down~(4) at sample }
-pub flow deal_pt(p: F32 at block) -> F32 at sample {
+pub flow deal4(p: F32 at param) -> F32 at sample { mk4~(p).down~(4) }
+pub flow deal2(p: F32 at param) -> F32 at sample { mk2~(p).down~(4) at sample }
+pub flow deal_pt(p: F32 at param) -> F32 at sample {
   let q = mkpt~(p).down~(2)
   q.x * 1000.0 + q.y
 }
@@ -64,19 +64,19 @@ pub flow thru2(x: F32 at sample) -> F32 at sample { id2~(x).down~(2) }
 pub flow delay4(x: F32 at sample) -> F32 at sample { delay~(x, 4) }
 pub flow delay2(x: F32 at sample) -> F32 at sample { delay~(x, 2) }
 pub flow reverse4(x: F32 at sample) -> F32 at sample { rev4~(x).down~(4) }
-pub flow thru_half(f: F32 at block) -> F32 at sample {
+pub flow thru_half(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   id2~(h).down~(4) at sample
 }
-pub flow delay_half(f: F32 at block) -> F32 at sample {
+pub flow delay_half(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   delay~(h, 2) at sample
 }
-pub flow chain_4_2(f: F32 at block) -> F32 at sample {
+pub flow chain_4_2(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   g4~(h).down~(4).down~(2) at sample
 }
-pub flow chain_8(f: F32 at block) -> F32 at sample {
+pub flow chain_8(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   g4~(h).down~(8) at sample
 }
@@ -84,16 +84,16 @@ pub flow par_gather(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 0 ..< 3 { g4~(x * F32.from(i + 1)).down~(4) at sample }
   ys[0] + ys[1] * 10.0 + ys[2] * 100.0
 }
-pub flow match_gather(k: U32 at block, x: F32 at sample) -> F32 at sample {
+pub flow match_gather(k: U32 at param, x: F32 at sample) -> F32 at sample {
   match~ k {
     0 => g4~(x).down~(4) at sample,
     n => g4~(x + F32.from(n)).down~(4) at sample,
   }
 }
-flow mid(p: F32 at block) -> F32 at sample { g4~(p).down~(4) at sample }
-pub flow nested(p: F32 at block) -> F32 at sample { mid~(p).down~(2) at sample }
-pub flow dealt_gathered(p: F32 at block) -> F32 at sample { g4~(mk4~(p).down~(4)).down~(4) at sample }
-pub flow combo(x: F32 at sample, p: F32 at block) -> F32 at sample {
+flow mid(p: F32 at param) -> F32 at sample { g4~(p).down~(4) at sample }
+pub flow nested(p: F32 at param) -> F32 at sample { mid~(p).down~(2) at sample }
+pub flow dealt_gathered(p: F32 at param) -> F32 at sample { g4~(mk4~(p).down~(4)).down~(4) at sample }
+pub flow combo(x: F32 at sample, p: F32 at param) -> F32 at sample {
   (g4~(x).down~(4) at sample) + (mk2~(p).down~(4) at sample) * 100000.0
 }
 
@@ -125,14 +125,14 @@ test "two inputs at sample * 2 are two rings: the first is the digits 1 and 10, 
   assert out == [0.0, 0.0, 42021.0, 42021.0, 86043.0, 86043.0, 130065.0, 130065.0, 174087.0, 174087.0]
 }
 
-test "an input that is no port of sample * M is read at the tick, a block value for a port is gathered at each frame" {
-  // gp: p is a `block` input of the head, read in the call of the frame of the tick (p = 1 in the calls of the frames 0 .. 2, 2 after): the tick c = 0 gives 1000, c = 2 (in the first call) 1021, c = 4 and 6 (the second) 2043 and 2065.
+test "an input that is no port of sample * M is read at the tick, a param value for a port is gathered at each frame" {
+  // gp: p is a `param` input of the head, read in the call of the frame of the tick (p = 1 in the calls of the frames 0 .. 2, 2 after): the tick c = 0 gives 1000, c = 2 (in the first call) 1021, c = 4 and 6 (the second) 2043 and 2065.
   var out: [F32; 8] = [-1.0; 8]
   var st = gather_and_block.init(8.0)
   gather_and_block.process(inout st, gather_and_block.Params { p: 1.0 }, ramp().slice(0, 3), inout out.slice(0, 3))
   gather_and_block.process(inout st, gather_and_block.Params { p: 2.0 }, ramp().slice(3, 8), inout out.slice(3, 8))
   assert out == [1000.0, 1000.0, 1021.0, 1021.0, 2043.0, 2043.0, 2065.0, 2065.0]
-  // A `block` value passed to the port is the ring: its value at each frame (1 in the frames 0 .. 5, 2 from the frame 6), not the one of the call of the tick: the tick c = 8 gathers 1 1 2 2 (2211, not 2222).
+  // A `param` value passed to the port is the ring: its value at each frame (1 in the frames 0 .. 5, 2 from the frame 6), not the one of the call of the tick: the tick c = 8 gathers 1 1 2 2 (2211, not 2222).
   var o2: [F32; 16] = [-1.0; 16]
   var s2 = gather_block.init(8.0)
   gather_block.process(inout s2, gather_block.Params { p: 1.0 }, inout o2.slice(0, 6))

@@ -3,7 +3,7 @@
 //! `process` in the pieces it is given, a piece of 0 frames too, and `reset` after the frames of another run with `x = 101` and `p = 5`). The run has `x = 1, 2, 3 ...` (`x = c + 1`) and `p = 10`; the values are worked
 //! out by hand from §11.9 as in the case file:
 //! - `g2~(pair~(x))` (the pair `2 x - 1`, `2 x` goes by with no delay, `g2` takes `x[0] + 10 x[1]`): `22 x - 1` = 21, 43, 65, 87 ...
-//! - `g2~(p) + g2~(1.0)` (a `block` value and a constant are 2 equal elements): `11 p + 11` = 121.
+//! - `g2~(p) + g2~(1.0)` (a `param` value and a constant are 2 equal elements): `11 p + 11` = 121.
 //! - `g4~(mk8~(p).down~(2))` (the 8 elements `p .. p + 7` of the head at the even frames go 4 to each of the 2 frames): `1111 p + 3210` = 14320 and `1111 p + 7654` = 18764 in turn; the head reads `p` at its tick.
 //! - `g2~(mk8~(p).down~(2).down~(2))` (2 elements to each of the 4 frames of the run): `11 p + 22 j + 10` = 120, 142, 164, 186.
 //! - `g8~(pair4i~(x)).down~(2) at sample` (the 4 elements `x .. x + 3` of each of the frames c - 2 and c - 1 are gathered at the even frame c, 0 before the first frame; the weights `2^i`): 0 at c = 0 and `255 c + 563` (1073,
@@ -34,11 +34,11 @@ flow pair4i(x: F32 at sample) -> F32 at (sample * 4) {
   [x, x + 1.0, x + 2.0, x + 3.0]
 }
 
-flow mk8(p: F32 at block) -> F32 at (sample * 8) {
+flow mk8(p: F32 at param) -> F32 at (sample * 8) {
   [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0, p + 6.0, p + 7.0]
 }
 
-flow ramp2(f: F32 at block) -> F32 at (sample * 2) {
+flow ramp2(f: F32 at param) -> F32 at (sample * 2) {
   let n = f + prev~(^n)
   [n, n + 0.5]
 }
@@ -51,7 +51,7 @@ pub flow burst_direct(x: F32 at sample) -> F32 at sample {
 @export
 pub flow burst_block(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   g2~(p) + g2~(1.0)
 }
@@ -59,7 +59,7 @@ pub flow burst_block(
 @export
 pub flow deal_into_g4(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   g4~(mk8~(p).down~(2))
 }
@@ -67,7 +67,7 @@ pub flow deal_into_g4(
 @export
 pub flow deal_into_g2(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   g2~(mk8~(p).down~(2).down~(2))
 }
@@ -80,7 +80,7 @@ pub flow gather_a_burst(x: F32 at sample) -> F32 at sample {
 @export
 pub flow combo(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   let a = g2~(ramp2~(1.0))
   let d = g4~(mk8~(p).down~(2))
@@ -93,7 +93,7 @@ fn same_in_c(tag: &str, flows: &[(&str, bool, u32, Vec<i64>)]) {
     same_in_c_of(FLOWS, tag, flows);
 }
 
-/// A bundle that goes by with no chain, and a `block` value and a constant given to a port at `sample * 2`: the values worked out in the header.
+/// A bundle that goes by with no chain, and a `param` value and a constant given to a port at `sample * 2`: the values worked out in the header.
 #[test]
 fn the_values_of_a_bundle_that_goes_by_are_the_same_in_c() {
     same_in_c(

@@ -5,7 +5,7 @@ out=[0x40a00000 0x41200000]
 @ the call with an input of init and the index
 render hoist_par_non_rt_calls.input_argument sr=0x41000000 cfg f=0x40800000 in x=[0x3f800000 0x40000000]
 out=[0x40c00000 0x41400000]
-@ the call in a part of block is made once at init: the block changes between calls
+@ the call in a part of param is made once at init: the param changes between calls
 init 0 hoist_par_non_rt_calls.in_a_block_part sr=0x41000000 cfg f=0x40000000
 process 0 params g=0x3f000000 frames=1 in x=[0x40800000]
 out=[0x40a00000]

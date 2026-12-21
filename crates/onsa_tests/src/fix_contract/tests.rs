@@ -199,10 +199,10 @@ fn an_edit_that_keeps_a_token_or_a_comment_is_not_minimal() {
     assert!(m.contains("the token `F32` stays inside it (split it"), "{m}");
     assert_eq!(n, 1);
     assert_eq!(shapes("x: Buf<F32>\n", &[(6, 7, "["), (10, 11, "]")]), (vec![], 2));
-    // R-237: ` at block` to `) at block` keeps the clock; the `)` alone is minimal.
-    let src = "g: fn(F32) -> F32 at block\n";
-    let (m, _) = one(src, &[(3, 3, "("), (17, 26, ") at block")]);
-    assert!(m.contains("edit 2 is not minimal") && m.contains("last token `block` stays"), "{m}");
+    // R-237: ` at param` to `) at param` keeps the clock; the `)` alone is minimal.
+    let src = "g: fn(F32) -> F32 at param\n";
+    let (m, _) = one(src, &[(3, 3, "("), (17, 26, ") at param")]);
+    assert!(m.contains("edit 2 is not minimal") && m.contains("last token `param` stays"), "{m}");
     assert_eq!(shapes(src, &[(3, 3, "("), (17, 17, ")")]), (vec![], 0));
     // The first token kept, and an edit that changes nothing.
     assert!(one("a + b\n", &[(0, 3, "a -")]).0.contains("first token `a` stays"));
@@ -227,7 +227,7 @@ fn the_clock_after_a_function_type_inserts_the_parentheses_only() {
     let text = std::fs::read_to_string(path).unwrap();
     let run = check_text(&text).unwrap();
     let sources = &run.loaded.sources;
-    for (line, clock) in [(14, " at block"), (18, " at sample")] {
+    for (line, clock) in [(14, " at param"), (18, " at sample")] {
         let d = run.analyzed.diagnostics.iter().find(|d| sources.file(d.span.file).line_col(d.span.start).line == line);
         let d = d.unwrap_or_else(|| panic!("no diagnostic on line {line}"));
         let fix = &d.fixes[0];

@@ -58,7 +58,7 @@ pub fn length_in_a_generic_function[T](_n: U32, a: [T; _n], x: T) -> T { //~ E03
   x
 }
 
-pub flow length_of_a_flow_input(_n: U32 at block, a: [F32; _n] at sample) -> F32 at sample { //~ E0320
+pub flow length_of_a_flow_input(_n: U32 at param, a: [F32; _n] at sample) -> F32 at sample { //~ E0320
   0.0
 }
 

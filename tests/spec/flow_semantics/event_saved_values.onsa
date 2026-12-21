@@ -372,19 +372,19 @@ pub flow saved_slow_read_let(x: U32 at sample) -> U32 at sample {
 }
 
 // The producer gives an event at each tick of `sample / 4`: the sum of `k` at the ticks (2 4 6 8).
-flow slow_events(k: U32 at block) -> U32 at event {
+flow slow_events(k: U32 at param) -> U32 at event {
   let c = prev~(^c) + (k at (sample / 4))
   Some(c)
 }
 
-pub flow saved_slow_delay(k: U32 at block) -> U32 at sample {
+pub flow saved_slow_delay(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let q = prev~((p at (sample / 4)) + (k at (sample / 4)))
   let d = slow_events~(k)
   q at sample
 }
 
-pub flow saved_slow_delay_let(k: U32 at block) -> U32 at sample {
+pub flow saved_slow_delay_let(k: U32 at param) -> U32 at sample {
   let p = prev~(^d)
   let t = (p at (sample / 4)) + (k at (sample / 4))
   let q = prev~(t)

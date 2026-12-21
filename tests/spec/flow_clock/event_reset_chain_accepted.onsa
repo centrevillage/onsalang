@@ -3,9 +3,9 @@
 // spec = ["§11.3", "§11.10", "§11.11"]
 // fixes = 0
 
-// W7-11 U2r/t, S-559, S-562, S-1209 (spec §11.10: "`c` は…イベントの値（W の刻みで、その位置までの最後の値として読む水準）"; "イベントの条件は、そのイベントの刻み"; "パラメータの種類なら `when~` と同じ条件を読むクロック W の刻み"): chains of `reset_if~` with an event
-// condition that `check` reads with no diagnostic: the same event or two sources in a chain, an event with a `block` value or with an `at sample` over it and a `sample` value, an event part and a delay of an event with the event of its own or a `block` condition, nested in
-// a flow, with the event given in. The errors are in e0815_reset_if_event_chain.onsa and e0815_event_delay_sample_condition_s1243.onsa. `m`, `a` and `b` are events, `x`, `armed` and `g` are `sample` inputs, `k` is `block`.
+// W7-11 U2r/t, S-559, S-562, S-1209 (spec §11.10: "`c` は…イベントの値（W の刻みで、その位置までの最後の値として読む水準）"; "イベントの条件は、そのイベントの刻み"; "刻まないクロックなら `when~` と同じ条件を読むクロック W の刻み"): chains of `reset_if~` with an event
+// condition that `check` reads with no diagnostic: the same event or two sources in a chain, an event with a `param` value or with an `at sample` over it and a `sample` value, an event part and a delay of an event with the event of its own or a `param` condition, nested in
+// a flow, with the event given in. The errors are in e0815_reset_if_event_chain.onsa and e0815_event_delay_sample_condition_s1243.onsa. `m`, `a` and `b` are events, `x`, `armed` and `g` are `sample` inputs, `k` is `param`.
 
 pub rt fn is_on(e: U32) -> Bool {
   e > 0
@@ -41,7 +41,7 @@ pub flow an_event_and_a_sample_in_a_chain(m: U32 at event, x: F32 at sample, g: 
   rs~(x).reset_if~(g).reset_if~(is_on(m))
 }
 
-pub flow an_event_and_a_block_value(m: U32 at event, x: F32 at sample, k: Bool at block) -> F32 at sample {
+pub flow an_event_and_a_block_value(m: U32 at event, x: F32 at sample, k: Bool at param) -> F32 at sample {
   rs~(x).reset_if~(is_on(m) && k)
 }
 
@@ -61,11 +61,11 @@ pub flow a_delay_of_an_event_with_its_own_event(m: U32 at event) -> U32 at sampl
   prev~(m, 9).reset_if~(m == 0)
 }
 
-pub flow a_delay_of_an_event_with_a_block_value(m: U32 at event, k: Bool at block) -> U32 at sample {
+pub flow a_delay_of_an_event_with_a_block_value(m: U32 at event, k: Bool at param) -> U32 at sample {
   delay~(m, 2, 9).reset_if~(k)
 }
 
-pub flow a_delay_of_an_event_with_a_chain(m: U32 at event, k: Bool at block) -> U32 at sample {
+pub flow a_delay_of_an_event_with_a_chain(m: U32 at event, k: Bool at param) -> U32 at sample {
   prev~(m).reset_if~(m > 3).reset_if~(k)
 }
 

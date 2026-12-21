@@ -25,16 +25,16 @@ const LP: &str = "pub flow lp(x: F32 at sample) -> F32 at sample {\n  x * 0.5 + 
 /// Flows with a chain of `.down~(N)` whose ratio is not one, each in a form that `check` accepts (modifier_chain_clocks.onsa): the head has no input at `sample * N`, so no boundary gathers or deals,
 /// and it reads no `sample_tick()`.
 const BODIES: [&str; 3] = [
-    "pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  x * (lp~(p).down~(4) at sample)\n}\n",
-    "pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  let y = lp~(p).down~(2).down~(2)\n  x * (y at sample)\n}\n",
-    "pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  let a = p at (sample / 4)\n  let y = lp~(a).down~(4)\n  x * (y at sample)\n}\n",
+    "pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  x * (lp~(p).down~(4) at sample)\n}\n",
+    "pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  let y = lp~(p).down~(2).down~(2)\n  x * (y at sample)\n}\n",
+    "pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  let a = p at (sample / 4)\n  let y = lp~(a).down~(4)\n  x * (y at sample)\n}\n",
 ];
 
 /// Flows with an `.up~(N)` in the chain, each in a form that `check` accepts (modifier_rules.rs, the graph test below).
 const UP_BODIES: [&str; 3] = [
-    "pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  x * (lp~(p).down~(4).up~(2) at sample)\n}\n",
+    "pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  x * (lp~(p).down~(4).up~(2) at sample)\n}\n",
     "pub flow f(x: F32 at sample) -> F32 at sample {\n  lp~(x).down~(2).up~(2)\n}\n",
-    "pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {\n  let y = lp~(p).up~(2).down~(4)\n  x * (y at sample)\n}\n",
+    "pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {\n  let y = lp~(p).up~(2).down~(4)\n  x * (y at sample)\n}\n",
 ];
 
 // ----------------------------------------------------------------------------- the gate of the Core
@@ -49,7 +49,7 @@ fn a_flow_with_a_down_chain_that_gathers_and_deals_nothing_is_lowered_by_build_d
 }
 
 /// W7-16 U6b3 (S-1207, S-1214, S-1217; it was E0200 until then, Q-09): `check` reads the flows with a chain that has an `.up~(N)`, and `build`, `dump --core` and `test` end with 0 and no internal error, the test of
-/// the package runs (the forms of `UP_BODIES`: an up with a down after it, a down with an up after it, and an up over a part with a `block` input).
+/// the package runs (the forms of `UP_BODIES`: an up with a down after it, a down with an up after it, and an up over a part with a `param` input).
 #[test]
 fn a_flow_with_an_up_chain_is_lowered_by_build_dump_core_and_test() {
     for (k, body) in UP_BODIES.iter().enumerate() {
@@ -71,7 +71,7 @@ fn an_up_chain_over_a_part_with_a_memory_gives_the_part_run_in_time_order() {
 /// default of `NoDef` (a struct of a `F32` with no `Default`) or of `Char` (the bundle read by a port at `sample * 2`): `check` reads the package and `build`, `dump --core` and `test` end with 0 (a ring or an array that starts at `T.default()` would have no value to start at).
 #[test]
 fn an_output_with_no_default_through_a_down_and_an_up_and_through_an_up_is_built() {
-    let flows = "pub struct NoDef {\n  f: F32,\n}\n\nflow mk(p: F32 at block) -> NoDef at sample {\n  NoDef { f: p }\n}\n\nflow mkc(c: Char at block) -> Char at sample {\n  c\n}\n\nflow two(x: Char at (sample * 2)) -> F32 at sample {\n  if x[0] == x[1] { 1.0 } else { 0.0 }\n}\n\npub flow through(p: F32 at block) -> F32 at sample {\n  let m = mk~(p).down~(2).up~(2)\n  m.f * 2.0\n}\n\npub flow bundle(c: Char at block) -> F32 at sample {\n  two~(mkc~(c).up~(2))\n}\n";
+    let flows = "pub struct NoDef {\n  f: F32,\n}\n\nflow mk(p: F32 at param) -> NoDef at sample {\n  NoDef { f: p }\n}\n\nflow mkc(c: Char at param) -> Char at sample {\n  c\n}\n\nflow two(x: Char at (sample * 2)) -> F32 at sample {\n  if x[0] == x[1] { 1.0 } else { 0.0 }\n}\n\npub flow through(p: F32 at param) -> F32 at sample {\n  let m = mk~(p).down~(2).up~(2)\n  m.f * 2.0\n}\n\npub flow bundle(c: Char at param) -> F32 at sample {\n  two~(mkc~(c).up~(2))\n}\n";
     assert_lowers("chain_core_up_nodef", flows, &[]);
 }
 
@@ -84,7 +84,7 @@ const MK2: &str = "flow mk2() -> F32 at (sample * 2) {\n  let n = prev~(^n) + 1.
 #[test]
 fn a_modifier_inside_a_block_is_lowered_by_build_dump_core_and_test() {
     let when = "pub flow f(x: F32 at sample, c: Bool at sample) -> F32 at sample {\n  acc~(x).when~(c).up~(2).down~(2)\n}\n\ntest \"values\" {\n  let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\n  let cs: [Bool; 8] = [true, false, true, true, false, true, true, true]\n  var o: [F32; 8] = [9.0; 8]\n  var s = f.init(8.0)\n  f.process(inout s, f.In { x: xs, c: cs }, inout o)\n  assert o == [0.0, 0.0, 1.0, 1.0, 4.0, 8.0, 8.0, 14.0]\n}\n";
-    let reset = "pub flow f(x: F32 at sample, r: Bool at block) -> F32 at sample {\n  acc~(x).reset_if~(r).up~(2).down~(2)\n}\n\ntest \"values\" {\n  let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\n  var o: [F32; 8] = [9.0; 8]\n  var s = f.init(8.0)\n  f.process(inout s, f.Params { r: true }, xs, inout o)\n  assert o == [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]\n}\n";
+    let reset = "pub flow f(x: F32 at sample, r: Bool at param) -> F32 at sample {\n  acc~(x).reset_if~(r).up~(2).down~(2)\n}\n\ntest \"values\" {\n  let xs: [F32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\n  var o: [F32; 8] = [9.0; 8]\n  var s = f.init(8.0)\n  f.process(inout s, f.Params { r: true }, xs, inout o)\n  assert o == [0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]\n}\n";
     for (k, body) in [when, reset].iter().enumerate() {
         assert_lowers_and_passes(&format!("chain_core_block_modifier_{k}"), &format!("{ACC}{body}"), "values");
     }
@@ -213,7 +213,7 @@ pub flow lp(x: F32 at sample) -> F32 at sample {
   x * 0.5 + prev~(x) * 0.5
 }
 
-pub flow f(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow f(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let b = lp~(p).down~(4)
   let c = lp~(p).down~(2).down~(K)
   let d = lp~(x).down~(2).up~(2)
@@ -293,12 +293,12 @@ fn the_label_of_an_instance_with_modifiers_writes_the_modifiers_and_the_clock_of
     assert_eq!((name, got), ("n", "lp~: F32 at sample"));
 }
 
-/// S-1084 (2): no colour is added. Every vertex is gray (`init` and a constant), blue (`block`) or black (`sample`), and the vertices of a tick
+/// S-1084 (2): no colour is added. Every vertex is gray (`init` and a constant), blue (`param`) or black (`sample`), and the vertices of a tick
 /// are black as `sample` is (§1.1); the edge of the head argument goes from the input to the node as the edge of any call does.
 #[test]
 fn a_chain_adds_no_colour_and_the_head_argument_has_its_edge() {
     let dot = graph_of_f();
-    // S-1084: a tick is black, as `sample` is, and no colour is added to those of `init`, `block` and `sample` (`tools.md` §1.1).
+    // S-1084: a tick is black, as `sample` is, and no colour is added to those of `init`, `param` and `sample` (`tools.md` §1.1).
     for line in dot.lines().map(str::trim).filter(|l| l.starts_with('"') && l.contains(" [") && !l.contains("->")) {
         let colour = attr(line, "color").unwrap_or_else(|| panic!("a vertex has a colour: {line}"));
         assert!(
@@ -309,7 +309,7 @@ fn a_chain_adds_no_colour_and_the_head_argument_has_its_edge() {
     for id in ["b.lp_0", "c.lp_0", "e.lp_0", "_out.lp_0", "d", "n"] {
         assert_eq!(attr(vertex_line(&dot, id), "color"), Some("black"), "the vertex \"{id}\" is black");
     }
-    assert_eq!(attr(vertex_line(&dot, "p"), "color"), Some("blue"), "the `block` input is blue");
+    assert_eq!(attr(vertex_line(&dot, "p"), "color"), Some("blue"), "the `param` input is blue");
     for to in ["b.lp_0", "c.lp_0", "e.lp_0", "_out.lp_0"] {
         let edge = format!("\"p\" -> \"{to}\"");
         let line = dot

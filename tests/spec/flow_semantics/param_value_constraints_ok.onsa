@@ -12,23 +12,23 @@ priv const FLOOR: F32 = 0.25
 pub flow floats(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.0)
-  at_min: F32 at block,
+  at_min: F32 at param,
   @param(min: 0.0, max: 1.0, default: 1.0)
-  at_max: F32 at block,
+  at_max: F32 at param,
   @param(min: 0.0, default: 0.0)
-  only_min: F32 at block,
+  only_min: F32 at param,
   @param(max: 1.0, default: 1.0)
-  only_max: F32 at block,
+  only_max: F32 at param,
   @param(min: 1.0, max: 1.0000002, default: 1.0000002)
-  next_floats: F32 at block,
+  next_floats: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5, step: 1.0e-40)
-  smallest_step: F32 at block,
+  smallest_step: F32 at param,
   @param(min: 0.0, max: 1.0, default: 0.5, step: 10.0)
-  step_over_the_range: F32 at block,
+  step_over_the_range: F32 at param,
   @param(min: 1.0e-40, max: 1.0, default: 1.0e-3, scale: "log")
-  small_log_min: F32 at block,
+  small_log_min: F32 at param,
   @param(min: -FLOOR, max: FLOOR * 2.0, default: -FLOOR, scale: "linear")
-  from_a_const: F32 at block,
+  from_a_const: F32 at param,
 ) -> F32 at sample {
   x * at_min * at_max * only_min * only_max
 }
@@ -36,9 +36,9 @@ pub flow floats(
 pub flow doubles(
   x: F64 at sample,
   @param(min: F64.EPSILON, max: 1.0e300, default: 1.0e300, scale: "log")
-  tiny_log_min: F64 at block,
+  tiny_log_min: F64 at param,
   @param(min: -1.0e300, max: 1.0e300, default: -1.0e300)
-  wide: F64 at block,
+  wide: F64 at param,
 ) -> F64 at sample {
   x * tiny_log_min * wide
 }
@@ -46,21 +46,21 @@ pub flow doubles(
 pub flow integers(
   x: F32 at sample,
   @param(min: -128, max: 127, default: -128)
-  i8_min: I8 at block,
+  i8_min: I8 at param,
   @param(min: -128, max: 127, default: 127, step: 1)
-  i8_max: I8 at block,
+  i8_max: I8 at param,
   @param(min: 0, max: 255, default: 255)
-  u8_max: U8 at block,
+  u8_max: U8 at param,
   @param(min: -32768, max: 32767, default: -32768)
-  i16_min: I16 at block,
+  i16_min: I16 at param,
   @param(min: 0, max: 65535, default: 0)
-  u16_min: U16 at block,
+  u16_min: U16 at param,
   @param(min: -2147483648, max: 2147483647, default: 2147483647)
-  i32_max: I32 at block,
+  i32_max: I32 at param,
   @param(min: 0, max: 4294967295, default: 4294967295, scale: "linear")
-  u32_max: U32 at block,
+  u32_max: U32 at param,
   @param(min: 1, max: 2, default: 1, scale: "log")
-  smallest_range: U8 at block,
+  smallest_range: U8 at param,
 ) -> F32 at sample {
   x
 }

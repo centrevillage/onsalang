@@ -1,5 +1,5 @@
 # flow_ref 1 source=tests/spec/flow_semantics/reset_if_slow_values.onsa tests=8 evaluated=8 unavailable=0 skipped=0 waiting=0
-@ a condition of the kind block at the grid resets the ring of the conversion flow: the tick gives T.default(), the next tick sums the frames since
+@ a condition of the kind param at the grid resets the ring of the conversion flow: the tick gives T.default(), the next tick sums the frames since
 init 0 reset_if_slow_values.dws_plain sr=0x41000000
 init 1 reset_if_slow_values.dws_reset sr=0x41000000
 init 2 reset_if_slow_values.dws_reset sr=0x41000000

@@ -3,9 +3,9 @@
 // mode = "test"
 // spec = ["§11.3", "§11.6"]
 
-// R-488: one constant alias (`let l0 = K`) read directly by two stages of the flow: a `block` let and
+// R-488: one constant alias (`let l0 = K`) read directly by two stages of the flow: a `param` let and
 // the output expression of the sample clock (`ctl` and `tick`), an `init` let and a `sample` let, an
-// `init` let and a `block` let, and all three. Each stage reads the alias like any other name
+// `init` let and a `param` let, and all three. Each stage reads the alias like any other name
 // (spec §11.3: the constant clock is promoted to every clock; "let に分けても分けなくても、評価の段と
 // 結果は同じ"). The kinds of the constant are a scalar, a tuple taken apart by a pattern, a chain of
 // aliases (`let c = l0 + l0`), an element of an array, and a floating-point constant. The calls of
@@ -17,23 +17,23 @@ const KF: F32 = 0.5
 const TBL: [I32; 3] = [10, 20, 30]
 const PAIR: (I32, I32) = (3, 4)
 
-// `block` and `sample`: a = p * 2 in the control step, x * 2 in the tick.
-pub flow block_sample(p: I32 at block, x: I32 at sample) -> I32 at sample {
+// `param` and `sample`: a = p * 2 in the control step, x * 2 in the tick.
+pub flow block_sample(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let a = p * l0
   let b = x * l0
   a + b
 }
 
-// `block` and the output expression.
-pub flow block_out(p: I32 at block, x: I32 at sample) -> I32 at sample {
+// `param` and the output expression.
+pub flow block_out(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let c = p * l0
   x * l0 + c
 }
 
-// `block` and an output that reads no input.
-pub flow block_out_alone(p: I32 at block) -> I32 at sample {
+// `param` and an output that reads no input.
+pub flow block_out_alone(p: I32 at param) -> I32 at sample {
   let l0 = K
   let c = p * l0
   c + l0
@@ -47,16 +47,16 @@ pub flow init_sample(c: I32 at init, x: I32 at sample) -> I32 at sample {
   t + b
 }
 
-// `init` and `block`.
-pub flow init_block(c: I32 at init, p: I32 at block) -> I32 at sample {
+// `init` and `param`.
+pub flow init_block(c: I32 at init, p: I32 at param) -> I32 at sample {
   let l0 = K
   let t = c * l0
   let b = p * l0
   t + b
 }
 
-// `init`, `block` and `sample`.
-pub flow all_three(c: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {
+// `init`, `param` and `sample`.
+pub flow all_three(c: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let t = c * l0
   let a = p * l0
@@ -65,15 +65,15 @@ pub flow all_three(c: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at 
 }
 
 // A tuple taken apart: the same element is read by both stages.
-pub flow tuple_same(p: I32 at block, x: I32 at sample) -> I32 at sample {
+pub flow tuple_same(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let (u, v) = PAIR
   let a = p * u
   let b = x * u
   a + b + v
 }
 
-// A chain of aliases read by `block` and `sample`.
-pub flow chain_two(p: I32 at block, x: I32 at sample) -> I32 at sample {
+// A chain of aliases read by `param` and `sample`.
+pub flow chain_two(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let c = l0 + l0
   let a = p * c
@@ -81,8 +81,8 @@ pub flow chain_two(p: I32 at block, x: I32 at sample) -> I32 at sample {
   a + b
 }
 
-// An alias of an alias (the second is read by `init` and `sample`, the first by `block`).
-pub flow chain_three(c: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {
+// An alias of an alias (the second is read by `init` and `sample`, the first by `param`).
+pub flow chain_three(c: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let l1 = l0
   let t = c * l1
@@ -99,7 +99,7 @@ pub flow array_two(c: I32 at init, x: I32 at sample) -> I32 at sample {
   t + b
 }
 
-pub flow float_two(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow float_two(p: F32 at param, x: F32 at sample) -> F32 at sample {
   let l0 = KF
   let a = p * l0
   let b = x * l0
@@ -107,22 +107,22 @@ pub flow float_two(p: F32 at block, x: F32 at sample) -> F32 at sample {
 }
 
 // The alias in the condition of an `if` of the control step and in that of the tick.
-pub flow if_two(p: I32 at block, x: I32 at sample) -> I32 at sample {
+pub flow if_two(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let a = if p > l0 { 1 } else { 0 }
   if x > l0 { a } else { 0 }
 }
 
-// A running state with the alias read by `block` and `sample`.
-pub flow run_two(p: I32 at block, x: I32 at sample) -> I32 at sample {
+// A running state with the alias read by `param` and `sample`.
+pub flow run_two(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let a = p * l0
   let y = prev~(^y) + x * l0 + a
   y
 }
 
-// A running state with the alias read by `init`, `block` and `sample`.
-pub flow run_three(c: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at sample {
+// A running state with the alias read by `init`, `param` and `sample`.
+pub flow run_three(c: I32 at init, p: I32 at param, x: I32 at sample) -> I32 at sample {
   let l0 = K
   let t = c * l0
   let a = p * l0
@@ -130,7 +130,7 @@ pub flow run_three(c: I32 at init, p: I32 at block, x: I32 at sample) -> I32 at 
   y
 }
 
-test "a block let and a sample let read the alias" {
+test "a param let and a sample let read the alias" {
   // a = 3 * 2 = 6; x * 2 + 6.
   let xs: [I32; 2] = [1, 2]
   let o = block_sample.render(block_sample.Params { p: 3 }, xs, 8.0)
@@ -138,7 +138,7 @@ test "a block let and a sample let read the alias" {
   assert o.out[1] == 10
 }
 
-test "a block let and the output expression read the alias" {
+test "a param let and the output expression read the alias" {
   // c = 6; x * 2 + 6.
   let xs: [I32; 2] = [1, 2]
   let o = block_out.render(block_out.Params { p: 3 }, xs, 8.0)
@@ -146,7 +146,7 @@ test "a block let and the output expression read the alias" {
   assert o.out[1] == 10
 }
 
-test "a block let and an output with no sample input read the alias" {
+test "a param let and an output with no sample input read the alias" {
   // c = 6; 6 + 2.
   let o = block_out_alone.render(block_out_alone.Params { p: 3 }, 2, 8.0)
   assert o.out[0] == 8
@@ -161,14 +161,14 @@ test "an init let and a sample let read the alias" {
   assert o.out[1] == 14
 }
 
-test "an init let and a block let read the alias" {
+test "an init let and a param let read the alias" {
   // t = 5 * 2 = 10; b = 3 * 2 = 6.
   let o = init_block.render(init_block.Config { c: 5 }, init_block.Params { p: 3 }, 2, 8.0)
   assert o.out[0] == 16
   assert o.out[1] == 16
 }
 
-test "an init let, a block let and a sample let read the alias" {
+test "an init let, a param let and a sample let read the alias" {
   // t = 2, a = 4, x * 2: 2 + 4 + 6 = 12 and 2 + 4 + 8 = 14.
   let xs: [I32; 2] = [3, 4]
   let o = all_three.render(all_three.Config { c: 1 }, all_three.Params { p: 2 }, xs, 8.0)
@@ -231,7 +231,7 @@ test "the alias in the condition of an if in two stages" {
 test "process in several calls with 0 frames between them keeps the state" {
   // l0 = 2. p = 1: a = 2; y0 = 0 + 1 * 2 + 2 = 4, y1 = 4 + 2 + 2 = 8.
   // p = 10: a = 20; y2 = 8 + 0 + 20 = 28. p = 0: a = 0; 28 + 2 = 30, 32, 34.
-  // A call with 0 frames evaluates the block stage and writes nothing: the output keeps its sentinel.
+  // A call with 0 frames evaluates the param stage and writes nothing: the output keeps its sentinel.
   let xs: [I32; 3] = [1, 1, 1]
   let zs: [I32; 3] = [0, 0, 0]
   var out: [I32; 3] = [-1, -1, -1]

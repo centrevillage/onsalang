@@ -16,7 +16,7 @@
 pub flow float_min_integer(
   x: F32 at sample,
   @param(min: 0, max: 1.0, default: 0.5)               //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -24,7 +24,7 @@ pub flow float_min_integer(
 pub flow float_max_integer(
   x: F32 at sample,
   @param(min: 0.0, max: 4, default: 0.5)               //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -32,7 +32,7 @@ pub flow float_max_integer(
 pub flow double_default_integer(
   x: F64 at sample,
   @param(min: 0.0, max: 4.0, default: 1)               //~ E0401
-  p: F64 at block,
+  p: F64 at param,
 ) -> F64 at sample {
   x * p
 }
@@ -40,7 +40,7 @@ pub flow double_default_integer(
 pub flow double_step_integer(
   x: F64 at sample,
   @param(min: 0.0, max: 4.0, default: 1.0, step: 1)    //~ E0401
-  p: F64 at block,
+  p: F64 at param,
 ) -> F64 at sample {
   x * p
 }
@@ -48,7 +48,7 @@ pub flow double_step_integer(
 pub flow float_negative_integer(
   x: F32 at sample,
   @param(min: -60, max: 12.0, default: 0.0)            //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -58,7 +58,7 @@ pub flow float_negative_integer(
 pub flow i8_float(
   x: F32 at sample,
   @param(min: 0, max: 10.0, default: 2)                //~ E0401
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -66,7 +66,7 @@ pub flow i8_float(
 pub flow i16_float(
   x: F32 at sample,
   @param(min: -1.0, max: 10, default: 2)               //~ E0401
-  n: I16 at block,
+  n: I16 at param,
 ) -> F32 at sample {
   x
 }
@@ -74,7 +74,7 @@ pub flow i16_float(
 pub flow i32_float(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2.0)                //~ E0401
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -82,7 +82,7 @@ pub flow i32_float(
 pub flow u8_float(
   x: F32 at sample,
   @param(min: 0, max: 200.0, default: 2)               //~ E0401
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -90,7 +90,7 @@ pub flow u8_float(
 pub flow u16_float_step(
   x: F32 at sample,
   @param(min: 0, max: 1000, default: 2, step: 2.0)     //~ E0401
-  n: U16 at block,
+  n: U16 at param,
 ) -> F32 at sample {
   x
 }
@@ -98,7 +98,7 @@ pub flow u16_float_step(
 pub flow u32_float(
   x: F32 at sample,
   @param(min: 0.0, max: 1000, default: 2)              //~ E0401
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -108,7 +108,7 @@ pub flow u32_float(
 pub flow u32_negative_min(
   x: F32 at sample,
   @param(min: -1, max: 10, default: 2)                 //~ E0401
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -116,7 +116,7 @@ pub flow u32_negative_min(
 pub flow u8_negative_default(
   x: F32 at sample,
   @param(min: 0, max: 10, default: -2)                 //~ E0401
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -124,7 +124,7 @@ pub flow u8_negative_default(
 pub flow u16_negative_paren(
   x: F32 at sample,
   @param(min: 0, max: 10, default: -(5))               //~ E0401
-  n: U16 at block,
+  n: U16 at param,
 ) -> F32 at sample {
   x
 }
@@ -132,7 +132,7 @@ pub flow u16_negative_paren(
 pub flow u32_negative_zero(
   x: F32 at sample,
   @param(min: -0, max: 10, default: 2)                 //~ E0401
-  n: U32 at block,
+  n: U32 at param,
 ) -> F32 at sample {
   x
 }
@@ -142,7 +142,7 @@ pub flow u32_negative_zero(
 pub flow float_bool(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: true)            //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -150,7 +150,7 @@ pub flow float_bool(
 pub flow double_text(
   x: F64 at sample,
   @param(min: "0.0", max: 1.0, default: 0.5)           //~ E0401
-  p: F64 at block,
+  p: F64 at param,
 ) -> F64 at sample {
   x * p
 }
@@ -158,7 +158,7 @@ pub flow double_text(
 pub flow integer_text(
   x: F32 at sample,
   @param(min: 0, max: 10, default: "2")                //~ E0401
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -166,7 +166,7 @@ pub flow integer_text(
 pub flow unsigned_bool_step(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, step: true)      //~ E0401
-  n: U8 at block,
+  n: U8 at param,
 ) -> F32 at sample {
   x
 }
@@ -174,7 +174,7 @@ pub flow unsigned_bool_step(
 pub flow integer_char(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 'a')                //~ E0401
-  n: I8 at block,
+  n: I8 at param,
 ) -> F32 at sample {
   x
 }
@@ -184,7 +184,7 @@ pub flow integer_char(
 pub flow unit_integer(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, unit: 3)   //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -192,7 +192,7 @@ pub flow unit_integer(
 pub flow label_float(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: 1.0) //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -200,7 +200,7 @@ pub flow label_float(
 pub flow id_bool(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, id: true)  //~ E0401
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -208,7 +208,7 @@ pub flow id_bool(
 pub flow label_char(
   x: F32 at sample,
   @param(min: 0, max: 10, default: 2, label: 'g')     //~ E0401
-  n: I32 at block,
+  n: I32 at param,
 ) -> F32 at sample {
   x
 }
@@ -218,7 +218,7 @@ pub flow label_char(
 pub flow bool_integer_one(
   x: F32 at sample,
   @param(default: 1)                                   //~ E0401
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -226,7 +226,7 @@ pub flow bool_integer_one(
 pub flow bool_integer_zero(
   x: F32 at sample,
   @param(default: 0, label: "Mute")                   //~ E0401
-  mute: Bool at block,
+  mute: Bool at param,
 ) -> F32 at sample {
   if mute { 0.0 } else { x }
 }
@@ -234,7 +234,7 @@ pub flow bool_integer_zero(
 pub flow bool_float(
   x: F32 at sample,
   @param(default: 1.0)                                 //~ E0401
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -242,7 +242,7 @@ pub flow bool_float(
 pub flow bool_text(
   x: F32 at sample,
   @param(default: "true", id: "on")                   //~ E0401
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -250,7 +250,7 @@ pub flow bool_text(
 pub flow bool_text_key_bool(
   x: F32 at sample,
   @param(default: true, unit: false)                  //~ E0401
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x } else { 0.0 }
 }
@@ -260,11 +260,11 @@ pub flow bool_text_key_bool(
 pub flow fine_values(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, step: 0.25, unit: "ratio")
-  p: F32 at block,
+  p: F32 at param,
   @param(min: 0, max: 10, default: 2, step: 1)
-  n: U8 at block,
+  n: U8 at param,
   @param(default: true, label: "On")
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x * p } else { 0.0 }
 }
@@ -272,11 +272,11 @@ pub flow fine_values(
 pub flow wrong_among_fine(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5)
-  p: F32 at block,
+  p: F32 at param,
   @param(min: 0, max: 10, default: 2.5)                //~ E0401
-  n: I32 at block,
+  n: I32 at param,
   @param(default: true)
-  on: Bool at block,
+  on: Bool at param,
 ) -> F32 at sample {
   if on { x * p } else { 0.0 }
 }

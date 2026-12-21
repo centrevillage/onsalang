@@ -55,7 +55,7 @@ impl Holder {
 pub flow unknown_name_on_an_input(
   x: F32 at sample,
   @ foo   //~ E0005
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }
@@ -63,7 +63,7 @@ pub flow unknown_name_on_an_input(
 pub flow fp_on_an_input(
   x: F32 at sample,
   @ fp(relaxed)   //~ E0005
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }

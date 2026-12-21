@@ -3,9 +3,9 @@
 // spec = ["§11.3", "§11.9", "§11.10", "§11.11"]
 // fixes = 0
 
-// W7-11 U1b/t, S-558, S-1095, S-1209 (spec §11.10: "`c` は…イベントの値（W の刻みで、その位置までの最後の値として読む水準）"、"イベントの条件は、外の `when~` が止めている間もその刻みで初期化する"): the condition of `when~` and `reset_if~` that is an event value alone, with a `sample` or a `block` value,
+// W7-11 U1b/t, S-558, S-1095, S-1209 (spec §11.10: "`c` は…イベントの値（W の刻みで、その位置までの最後の値として読む水準）"、"イベントの条件は、外の `when~` が止めている間もその刻みで初期化する"): the condition of `when~` and `reset_if~` that is an event value alone, with a `sample` or a `param` value,
 // or an event `Bool` with the `at` to W, after a `.down~`, outside a clump and in a `par~`; `reset_if~` on a delay of an event. `check` reads the file with no diagnostic. The errors are in e0815_event_modifier_conditions.onsa and
-// e0020_event_when_on_an_event_delay.onsa. `m` and `tr` are events, `x`, `g` and `armed` are `sample` inputs, `k` is `block`, `l4` is `sample / 4`.
+// e0020_event_when_on_an_event_delay.onsa. `m` and `tr` are events, `x`, `g` and `armed` are `sample` inputs, `k` is `param`, `l4` is `sample / 4`.
 
 pub rt fn is_on(e: U32) -> Bool {
   e > 0
@@ -34,7 +34,7 @@ pub flow when_on_an_event_and_a_sample(m: U32 at event, x: F32 at sample, armed:
   count~(x).when~((m > 0) && armed)
 }
 
-pub flow when_on_an_event_and_a_block_value(m: U32 at event, x: F32 at sample, k: Bool at block) -> F32 at sample {
+pub flow when_on_an_event_and_a_block_value(m: U32 at event, x: F32 at sample, k: Bool at param) -> F32 at sample {
   count~(x).when~(is_on(m) && k)
 }
 
@@ -60,7 +60,7 @@ pub flow reset_on_an_event(tr: U32 at event, x: F32 at sample) -> F32 at sample 
   count~(x).reset_if~(is_start(tr))
 }
 
-pub flow reset_on_an_event_and_a_block_value(tr: U32 at event, x: F32 at sample, k: Bool at block) -> F32 at sample {
+pub flow reset_on_an_event_and_a_block_value(tr: U32 at event, x: F32 at sample, k: Bool at param) -> F32 at sample {
   count~(x).reset_if~(tr != 0 && k)
 }
 

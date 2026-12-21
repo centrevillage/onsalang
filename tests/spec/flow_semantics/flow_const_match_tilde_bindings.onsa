@@ -11,8 +11,8 @@
 // default of its type, 0 for a number (§11.5: "取られない腕の束縛は、値型の既定値"), so a body of an arm that is not taken is worked out with 0 and not selected (its panic is in the negative case
 // negative/flow_const_match_tilde_panics.onsa). The forms are a number, a tuple, a struct, an `Option` and an enum with payloads as the subject; the arm with a guard that holds and that fails; a `match~` in an arm of another (its
 // subject reads the binding of the outer one); a constant `let` that is read next to a binding; a `par~` whose body has the `match~`. The two last flows have a clock that is NOT constant, so a part of an arm is not a compile-time
-// expression: a guard that reads the `sample` input makes the bindings of the arms after it `sample` (§11.5), and a subject of `block` has the bindings of `block`; a panic there is a panic of the stage (a frame, the
-// `block` call), not E0419. The values are worked out by hand in each test.
+// expression: a guard that reads the `sample` input makes the bindings of the arms after it `sample` (§11.5), and a subject of `param` has the bindings of `param`; a panic there is a panic of the stage (a frame, the
+// `param` call), not E0419. The values are worked out by hand in each test.
 
 pub struct Pair {
   a: U32,
@@ -134,8 +134,8 @@ pub flow guard_of_the_sample(x: I32 at sample) -> I32 at sample {
   }
 }
 
-// The subject is of `block`.
-pub flow subject_of_block(x: I32 at sample, p: I32 at block) -> I32 at sample {
+// The subject is of `param`.
+pub flow subject_of_block(x: I32 at sample, p: I32 at param) -> I32 at sample {
   match~ p {
     n => prev~(x) + 100 / n,
   }
@@ -263,7 +263,7 @@ test "the guard of the sample input: a panic of the arm that is taken is a panic
   assert o.out[0] == 0
 }
 
-test "a subject of block: the binding is of block, 100 / 4 = 25" {
+test "a subject of param: the binding is of param, 100 / 4 = 25" {
   // p = 4: prev~(x) + 25 = 25, 26.
   let xs: [I32; 2] = [1, 2]
   let o = subject_of_block.render(subject_of_block.Params { p: 4 }, xs, 8.0)
@@ -271,9 +271,9 @@ test "a subject of block: the binding is of block, 100 / 4 = 25" {
   assert o.out[1] == 26
 }
 
-test "a subject of block: a panic of the block stage is a panic of the call, not a diagnostic of the build" {
-  // p = 0: 100 / 0 in the block stage.
+test "a subject of param: a panic of the param stage is a panic of the call, not a diagnostic of the build" {
+  // p = 0: 100 / 0 in the param stage.
   let xs: [I32; 2] = [1, 2]
-  let o = subject_of_block.render(subject_of_block.Params { p: 0 }, xs, 8.0) //~ PANIC "a subject of block: a panic of the block stage is a panic of the call, not a diagnostic of the build"
+  let o = subject_of_block.render(subject_of_block.Params { p: 0 }, xs, 8.0) //~ PANIC "a subject of param: a panic of the param stage is a panic of the call, not a diagnostic of the build"
   assert o.out[0] == 0
 }

@@ -21,7 +21,7 @@ flow mid() -> U32 at sample {
   tk~()
 }
 
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -46,7 +46,7 @@ pub flow reads_in_a_child() -> U32 at sample {
   mid~()
 }
 
-pub flow chain_over_no_time(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow chain_over_no_time(p: F32 at param, x: F32 at sample) -> F32 at sample {
   x * (acc~(p).down~(4) at sample)
 }
 

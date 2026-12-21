@@ -23,7 +23,7 @@ pub fn clock_as_the_tail(x: F32) -> F32 {
 }
 
 pub fn clock_block(x: F32) -> F32 {
-  let a = x at block                                //~ E0821
+  let a = x at param                                //~ E0821
   a
 }
 
@@ -48,7 +48,7 @@ pub fn clock_of_a_literal(x: F32) -> F32 {
 }
 
 pub fn clock_in_parentheses(x: F32) -> F32 {
-  let a = (x at block) + 1.0                        //~ E0821
+  let a = (x at param) + 1.0                        //~ E0821
   a
 }
 
@@ -58,7 +58,7 @@ pub fn clock_in_an_argument(x: F32) -> F32 {
 
 pub fn clock_in_a_branch(c: Bool, x: F32) -> F32 {
   if c {
-    x at block                                      //~ E0821
+    x at param                                      //~ E0821
   } else {
     x
   }
@@ -89,7 +89,7 @@ pub struct Voice {
 
 impl Voice {
   pub fn clock_in_a_method(self, x: F32) -> F32 {
-    x at block                                      //~ E0821
+    x at param                                      //~ E0821
   }
 }
 
@@ -98,7 +98,7 @@ pub fn clock_in_a_generic[T](x: T) -> T {
 }
 
 pub fn clock_in_a_closure(x: F32) -> F32 {
-  let g = fn(y: F32) -> F32 { y at block }          //~ E0821
+  let g = fn(y: F32) -> F32 { y at param }          //~ E0821
   g.(x)
 }
 
@@ -135,7 +135,7 @@ test "clock names as variables in a test" {
   assert block == 2.0
 }
 
-pub flow right_form(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow right_form(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let q = p at sample
   x * q
 }

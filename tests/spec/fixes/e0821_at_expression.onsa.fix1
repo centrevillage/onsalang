@@ -135,7 +135,7 @@ test "clock names as variables in a test" {
   assert block == 2.0
 }
 
-pub flow right_form(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow right_form(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let q = p at sample
   x * q
 }

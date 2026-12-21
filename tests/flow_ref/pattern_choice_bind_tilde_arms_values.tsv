@@ -8,7 +8,7 @@ out=[0x40400000 0x40800000 0xbf800000 0x40a00000 0x40a00000 0x41a00000]
 @ a guard that reads two names of a choice, and the arm whose guard is false
 render pattern_choice_bind_tilde_arms_values.guard_two_names sr=0x41000000 in t=[0 1 0 1 2 0] a=[5 5 2 2 9 9] b=[3 3 4 4 9 9]
 out=[0x40000000 0xbf800000 0xbf800000 0x40800000 0xbf800000 0xbf800000]
-@ an arm that is not taken feeds the default of the binding to the input of block
+@ an arm that is not taken feeds the default of the binding to the input of param
 init 0 pattern_choice_bind_tilde_arms_values.block_choice sr=0x41000000
 process 0 params a=3 b=0 frames=2 in x=[0x3f800000 0x3f800000]
 out=[0x40400000 0x40c00000]

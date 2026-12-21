@@ -247,8 +247,8 @@ test "if vel(m) == 0 is false before the first event (the field of a Bool), if (
   }
 }
 
-// ---- a value of the parameter kinds in a branch under an event condition: it makes no field (§11.3: "パラメータの種類の値だけで決まる式は、刻みのクロックを付けてもこのフィールドを作らない"; the `init` and `block` expressions in a position of a
-// condition "巻き上げず、評価が届いたときに評価する" unless every condition is decided at `init` or `block`), so the branch has its value where it is reached, before the first event and after a reset too, and a `block` value is the one of the call that reaches it.
+// ---- a tickless value in a branch under an event condition: it makes no field (§11.3: "刻まない値だけで決まる式は、刻みのクロックを付けてもこのフィールドを作らない"; the `init` and `param` expressions in a position of a
+// condition "巻き上げず、評価が届いたときに評価する" unless every condition is decided at `init` or `param`), so the branch has its value where it is reached, before the first event and after a reset too, and a `param` value is the one of the call that reaches it.
 
 pub flow else_const(x: U32 at sample) -> U32 at sample {
   let m = msgs~(x)
@@ -260,7 +260,7 @@ pub flow else_const_sum(x: U32 at sample) -> U32 at sample {
   if is_on(m) { x } else { 2 + 3 }
 }
 
-pub flow else_block(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow else_block(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let m = msgs~(x)
   if is_on(m) { x } else { k * 2 }
 }
@@ -275,7 +275,7 @@ pub flow then_const(x: U32 at sample) -> U32 at sample {
   if !is_on(m) { 7 + 0 } else { x }
 }
 
-pub flow arm_block(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow arm_block(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let n = notes~(x)
   match n {
     Note.On(v) => x + v,
@@ -283,12 +283,12 @@ pub flow arm_block(x: U32 at sample, k: U32 at block) -> U32 at sample {
   }
 }
 
-pub flow or_block(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow or_block(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let m = msgs~(x)
   if !is_on(m) || (x > (k + 1)) { 1 } else { 0 }
 }
 
-pub flow and_block(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow and_block(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let m = msgs~(x)
   if is_on(m) && (x > (k + 1)) { x } else { 0 }
 }
@@ -313,7 +313,7 @@ test "the constant of the branch that the event condition takes in a then branch
   }
 }
 
-test "a block value in the branch of an event condition is the value of the call that reaches it: it is not kept from the event that chose the branch" {
+test "a param value in the branch of an event condition is the value of the call that reaches it: it is not kept from the event that chose the branch" {
   // k = 4 for the frames 0 .. 5 and 5 for the frames 6 .. 11: the branch is 2 k where it is not on: 8 at the frames 0 1 2 5, 10 at the frames 6 9 10. The event of the frame 5 (off) came with k = 4, and the frame 6 reads k = 5 (10, not 8).
   var out: [U32; 12] = [0; 12]
   var st = else_block.init(8.0)
@@ -342,7 +342,7 @@ test "after a reset the condition is false again and the constant of the branch 
   assert out == [5, 5, 5, 5]
 }
 
-test "a block value in an arm of a match over an event: Note.Off is the first value of the enum, so the arm of 3 k is taken at the frame 0, and x + v where it is on" {
+test "a param value in an arm of a match over an event: Note.Off is the first value of the enum, so the arm of 3 k is taken at the frame 0, and x + v where it is on" {
   // k = 4: 12 where it is Note.Off; on: x + v = 10 (frame 3, v 5), 11 (4), 18 (7, v 9), 19 (8), 26 (11, v 13).
   let a = arm_block.render(arm_block.Params { k: 4 }, XS, 8.0)
   let w: [U32; 12] = [12, 12, 12, 10, 11, 12, 12, 18, 19, 12, 12, 26]
@@ -351,7 +351,7 @@ test "a block value in an arm of a match over an event: Note.Off is the first va
   }
 }
 
-test "the right side of || and && with a block value, under a left side that is an event: the right side reads k + 1 at once, before the first event too" {
+test "the right side of || and && with a param value, under a left side that is an event: the right side reads k + 1 at once, before the first event too" {
   // k = 4 so k + 1 = 5. The left side of || (!is_on(m)) is false before the first event (the field of a Bool): the right side is x > 5 with x = 2, false: 0. Then true at the off events (1 at the frames 1 2 5 6 9 10); on at the frames 3 4 7 8 11: x > 5
   // (5 is not, 6 9 10 13 are): 0 1 1 1 1. && is false at once before the first event and where it is off, and x > 5 at the on frames: x for 6 9 10 13.
   let a = or_block.render(or_block.Params { k: 4 }, XS, 8.0)
@@ -404,7 +404,7 @@ test "an if of the event and constants in the else branch of an event condition 
 
 // ---- the maker below (through a delay of the event, `prev~(^m)`): the condition and the branches read the event before the last
 
-pub flow below_cond(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow below_cond(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let c = prev~(^m)
   let r = if is_on(c) { x } else { k + 1 }
   let m = msgs~(x)
@@ -418,13 +418,13 @@ pub flow below_branch(x: U32 at sample) -> U32 at sample {
   r
 }
 
-pub flow below_saved(x: U32 at sample, k: U32 at block) -> U32 at sample {
+pub flow below_saved(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let p = prev~(if (is_on(^m) at sample) { x } else { k + 1 })
   let m = msgs~(x)
   p
 }
 
-test "the event before the last, read through prev~(^m) written above the maker, is the condition: the branch of a block value is read where it is reached" {
+test "the event before the last, read through prev~(^m) written above the maker, is the condition: the branch of a param value is read where it is reached" {
   // `r` is written above the call of `msgs~`, so it does not see the event of its own frame (the delay is the one of the event clock: after the event number j its value is the event number j - 1, and the first is Msg.default(), not on). Read at the frame i
   // the events of the frames before i are done: c is on at the frames 6 7 (after the event 3, number 2 on) and 10 11 (after the event 5), off elsewhere. x there (8 9 12 13), k + 1 = 5 elsewhere.
   let a = below_cond.render(below_cond.Params { k: 4 }, XS, 8.0)
@@ -444,7 +444,7 @@ test "the branch chosen by a sample condition reads the event before the last, a
   }
 }
 
-test "the saved expression of a delay with a ^name in the condition: the end of the stage decides, and the block branch is read there (§11.3)" {
+test "the saved expression of a delay with a ^name in the condition: the end of the stage decides, and the param branch is read there (§11.3)" {
   // The condition is the last event at the end of the frame (is_on of it), at sample; the delay saves x or k + 1 and gives it a frame later. The end of the frame is on at the frames 3 4 7 8 11. Saved: 5 5 5 5 6 5 5 9 10 5 5 13; the output is the frame before, the first is 0.
   let a = below_saved.render(below_saved.Params { k: 4 }, XS, 8.0)
   let w: [U32; 12] = [0, 5, 5, 5, 5, 6, 5, 5, 9, 10, 5, 5]

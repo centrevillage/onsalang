@@ -16,7 +16,7 @@ const PORT: Family = ("time_port_twins", make_port);
 /// 2 13 55 (`at`) and 27 (`port`) are the ones where the time that a part stopped from outside reads is not the time of the frame of its tick (they differ before S-1230 (G)).
 const GATE_AT: [u64; 5] = [2, 13, 55, 3, 12];
 const GATE_PORT: [u64; 3] = [27, 26, 16];
-/// The forms the seeds of the gate hold: every head, a `when~` and a `reset_if~` of the time, the three writings of the time (bare, with an `init` value, with a `block` value), every
+/// The forms the seeds of the gate hold: every head, a `when~` and a `reset_if~` of the time, the three writings of the time (bare, with an `init` value, with a `param` value), every
 /// shape of the part (a block, a block before it, a block after it, a boundary slower than W so that the condition is gathered, no `.up~` so that the part is slower than the body, the last
 /// for `at` only), a `when~` and a `reset_if~` outside the block, both ratios; and for `at` a modifier inside the block as well. The seeds of the gate are few (the time of the gate); `port` holds
 /// the shapes after the block and with the boundary slower than W, and the others are in the `heavy_` tests.

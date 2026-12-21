@@ -3,8 +3,8 @@
 // spec = ["§11.2", "§11.3", "§11.4", "§11.5", "§11.11"]
 // fixes = 0
 
-// W7-11 U1a/t, S-560, S-563, S-564, S-1232 (spec §11.2: "イベントの入力は `at event`、イベントの出力は `-> E at event` と書く"; §11.11: "イベントの値は `block` と同じく暗黙に読め"、"周期の刻みのクロックの被演算子の無い
-// イベントの値の式は、そのイベントのクロックの式で"、"パラメータの種類と `sample_tick()` は読める"、"同じクロックを二つの入力に渡してもよい"): the event clock in a head and in a body, in the forms that are accepted. `check` reads
+// W7-11 U1a/t, S-560, S-563, S-564, S-1232 (spec §11.2: "イベントの入力は `at event`、イベントの出力は `-> E at event` と書く"; §11.11: "イベントの値は `param` と同じく暗黙に読め"、"周期の刻みのクロックの被演算子の無い
+// イベントの値の式は、そのイベントのクロックの式で"、"刻まない値と `sample_tick()` は読める"、"同じクロックを二つの入力に渡してもよい"): the event clock in a head and in a body, in the forms that are accepted. `check` reads
 // the file with no diagnostic. A flow that has an event heading is lowered, so `build`, `test` and `graph` of it run (a part under a `.when~` too, W7-17 U4); the boundary of export and the uses of the generated
 // functions are in event_boundary_*.onsa, and a call that ticks by itself is the E0815 of e0815_event_own_output.onsa. The type of an event is
 // a Copy type: a struct, an enum with no `Default` (it is never read at `sample`, so it needs none, §11.3), an array, an option, an alias. The errors of the same forms are in e0815_event_mixes.onsa, e0815_event_calls.onsa,
@@ -42,7 +42,7 @@ pub flow either(a: U32 at event, b: U32 at event) -> U32 at sample {
   (a at sample) + b
 }
 
-pub flow det(x: F32 at sample, limit: F32 at block) -> U32 at event {
+pub flow det(x: F32 at sample, limit: F32 at param) -> U32 at event {
   if x > limit {
     Some(1)
   } else {
@@ -102,7 +102,7 @@ pub flow delay_of_a_mode(m: Mode at event) -> Mode at event {
   Some(prev~(m, Mode.Off))
 }
 
-pub flow long_delays(m: F32 at event, d: F32 at block) -> F32 at event {
+pub flow long_delays(m: F32 at event, d: F32 at param) -> F32 at event {
   Some(delay~(m, 2) + vdelay~(m, d, 8))
 }
 
@@ -134,7 +134,7 @@ pub flow a_call_output_to_an_input(x: F32 at sample) -> U32 at sample {
 }
 
 // ---- the stage of an event reads parameters, constants and `sample_tick()` (§11.11, S-1232).
-pub flow stage_reads_parameters(m: U32 at event, p: U32 at block, q: U32 at init) -> U32 at event {
+pub flow stage_reads_parameters(m: U32 at event, p: U32 at param, q: U32 at init) -> U32 at event {
   Some(scale(m, p) + q + 1)
 }
 
@@ -145,11 +145,11 @@ pub flow time_since_the_last_note(m: Note at event) -> U32 at event {
 }
 
 // ---- the output: with the clock of the expression: each `sample`, each event of an input, each tick of a `at`.
-pub flow out_each_sample(p: U32 at block) -> U32 at event {
+pub flow out_each_sample(p: U32 at param) -> U32 at event {
   Some(p)
 }
 
-pub flow out_each_quarter(p: U32 at block) -> U32 at event {
+pub flow out_each_quarter(p: U32 at param) -> U32 at event {
   Some(p) at (sample / 4)
 }
 

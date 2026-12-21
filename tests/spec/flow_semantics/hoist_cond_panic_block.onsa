@@ -3,43 +3,43 @@
 // mode = "test"
 // spec = ["§11.3", "§11.6", "§9.2"]
 
-// W7-05 U2/t, S-1157 (D'), S-1080 (spec §11.3, §11.6): a part of `block` or of `init` in a position of a condition whose conditions are all decided at `init` or `block` is
+// W7-05 U2/t, S-1157 (D'), S-1080 (spec §11.3, §11.6): a part of `param` or of `init` in a position of a condition whose conditions are all decided at `init` or `param` is
 // evaluated by the stage of the fastest of its clock and its conditions, when the conditions hold ("式のクロックと条件の段のうち最も速い段で、条件が成り立つときだけ評価する")
-// and its panic is that of the stage: "成り立てば、0 フレームの呼び出しと止まっている部品でも panic しうる". So where the guard holds, the division by zero is a panic of the `block` stage
+// and its panic is that of the stage: "成り立てば、0 フレームの呼び出しと止まっている部品でも panic しうる". So where the guard holds, the division by zero is a panic of the `param` stage
 // of a call of 0 frames (the output is not written), and where the guard does not hold nothing is evaluated (hoist_cond_values.onsa). `x` is the `sample` input, `d` and `e`
-// of `block`, `a` of `init`. The guard that is decided by `sample` evaluates where it is reached (hoist_cond_reached.onsa). The divisor `d - 1` is 0 for d = 1, so d = 1 is
+// of `param`, `a` of `init`. The guard that is decided by `sample` evaluates where it is reached (hoist_cond_reached.onsa). The divisor `d - 1` is 0 for d = 1, so d = 1 is
 // the panic of each flow, and the other values do not panic.
 
-pub flow guard_true(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow guard_true(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d != 0 { x * F32.from(100 / (d - 1)) } else { x }
 }
 
-pub flow else_branch(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow else_branch(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d == 0 { x } else { x * F32.from(100 / (d - 1)) }
 }
 
-pub flow else_if(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
+pub flow else_if(x: F32 at sample, d: I32 at param, e: I32 at param) -> F32 at sample {
   if d == 0 { x } else if e != 0 { x * F32.from(100 / (e - 1)) } else { x + 1.0 }
 }
 
-pub flow and_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow and_right(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d != 0 && F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
-pub flow or_right(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow or_right(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d == 0 || F32.from(100 / (d - 1)) > x { 1.0 } else { 0.0 }
 }
 
-pub flow init_guards_a_block_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
+pub flow init_guards_a_block_part(x: F32 at sample, a: I32 at init, d: I32 at param) -> F32 at sample {
   if a != 0 { x * F32.from(100 / (d - 1)) } else { x }
 }
 
-// The `init` part is in a position that the condition of `block` decides: it is evaluated at `block` where `d != 0` holds, so `init` does not panic with a = 1.
-pub flow block_guards_an_init_part(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
+// The `init` part is in a position that the condition of `param` decides: it is evaluated at `param` where `d != 0` holds, so `init` does not panic with a = 1.
+pub flow block_guards_an_init_part(x: F32 at sample, a: I32 at init, d: I32 at param) -> F32 at sample {
   if d != 0 { x * F32.from(100 / (a - 1)) } else { x }
 }
 
-pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 at sample {
+pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at param) -> F32 at sample {
   if a != 0 {
     if F32.from(100 / a) > F32.from(d) { x * F32.from(100 / (d - 1)) } else { x }
   } else {
@@ -47,30 +47,30 @@ pub flow nested_slow(x: F32 at sample, a: I32 at init, d: I32 at block) -> F32 a
   }
 }
 
-pub flow match_division(x: F32 at sample, o: Option[I32] at block) -> F32 at sample {
+pub flow match_division(x: F32 at sample, o: Option[I32] at param) -> F32 at sample {
   match o {
     Some(v) => x * F32.from(100 / v),
     None => x,
   }
 }
 
-// `at sample` on the condition makes it a condition of `sample` (S-1166, §11.3), so this is not a guard of `block`.
-pub flow at_in_the_condition(x: F32 at sample, d: I32 at block) -> F32 at sample {
+// `at sample` on the condition makes it a condition of `sample` (S-1166, §11.3), so this is not a guard of `param`.
+pub flow at_in_the_condition(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if (d != 0) at sample { x * F32.from(100 / (d - 1)) } else { x }
 }
 
-pub flow two_guarded_lets(x: F32 at sample, d: I32 at block, e: I32 at block) -> F32 at sample {
+pub flow two_guarded_lets(x: F32 at sample, d: I32 at param, e: I32 at param) -> F32 at sample {
   let u = if d != 0 { x * F32.from(100 / (d - 1)) } else { x }
   let v = if e != 0 { u * F32.from(100 / (e - 1)) } else { u }
   v
 }
 
-pub flow child(x: F32 at sample, d: I32 at block) -> F32 at sample {
+pub flow child(x: F32 at sample, d: I32 at param) -> F32 at sample {
   if d != 0 { x * F32.from(100 / (d - 1)) } else { x }
 }
 
-// The `block` stage of the instance is evaluated with the one of the flow that makes it (§11.3: "`block` の式は `process` の呼び出しごとに 1 回").
-pub flow parent(x: F32 at sample, d: I32 at block) -> F32 at sample {
+// The `param` stage of the instance is evaluated with the one of the flow that makes it (§11.3: "`param` の式の値と panic は、`process` の呼び出しごとに 1 回（0 フレームの呼び出しでも、§11.6）評価したものと同じ").
+pub flow parent(x: F32 at sample, d: I32 at param) -> F32 at sample {
   child~(x, d) + 1.0
 }
 
@@ -142,36 +142,36 @@ test "the right side of || panics in a call of 0 frames where the left side does
   assert out[0] == 7.0
 }
 
-test "a condition of init guards a part of block: the panic is the block stage's, init does not panic" {
+test "a condition of init guards a part of param: the panic is the param stage's, init does not panic" {
   // a = 1 and d = 1: `init` is made (no panic there), the call of 0 frames panics. a = 0: nothing is evaluated.
   let xs: [F32; 1] = [1.0]
   var out: [F32; 1] = [7.0]
   var off = init_guards_a_block_part.init(init_guards_a_block_part.Config { a: 0 }, 8.0)
   init_guards_a_block_part.process(inout off, init_guards_a_block_part.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0))
   var on = init_guards_a_block_part.init(init_guards_a_block_part.Config { a: 1 }, 8.0)
-  init_guards_a_block_part.process(inout on, init_guards_a_block_part.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a condition of init guards a part of block: the panic is the block stage's, init does not panic"
+  init_guards_a_block_part.process(inout on, init_guards_a_block_part.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a condition of init guards a part of param: the panic is the param stage's, init does not panic"
   assert out[0] == 7.0
 }
 
-test "a condition of block guards a part of init: init does not panic, block does where the guard holds" {
-  // a = 1 divides `100 / (a - 1)` by zero where it is evaluated: at block, when d != 0. `init` (a = 1) is made with no panic.
+test "a condition of param guards a part of init: init does not panic, param does where the guard holds" {
+  // a = 1 divides `100 / (a - 1)` by zero where it is evaluated: at param, when d != 0. `init` (a = 1) is made with no panic.
   let xs: [F32; 1] = [1.0]
   var out: [F32; 1] = [7.0]
   var st = block_guards_an_init_part.init(block_guards_an_init_part.Config { a: 1 }, 8.0)
   block_guards_an_init_part.process(inout st, block_guards_an_init_part.Params { d: 0 }, xs.slice(0, 0), inout out.slice(0, 0))
-  block_guards_an_init_part.process(inout st, block_guards_an_init_part.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a condition of block guards a part of init: init does not panic, block does where the guard holds"
+  block_guards_an_init_part.process(inout st, block_guards_an_init_part.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a condition of param guards a part of init: init does not panic, param does where the guard holds"
   assert out[0] == 7.0
 }
 
-test "a slow condition in a slow branch: the innermost part is evaluated at block when both conditions hold" {
-  // a = 5 (100 / a = 20), d = 1: 20 > 1 holds, so `100 / (d - 1)` is evaluated at block and divides by zero. d = 30: 20 > 30 does not hold. a = 0: nothing.
+test "a slow condition in a slow branch: the innermost part is evaluated at param when both conditions hold" {
+  // a = 5 (100 / a = 20), d = 1: 20 > 1 holds, so `100 / (d - 1)` is evaluated at param and divides by zero. d = 30: 20 > 30 does not hold. a = 0: nothing.
   let xs: [F32; 1] = [1.0]
   var out: [F32; 1] = [7.0]
   var off = nested_slow.init(nested_slow.Config { a: 0 }, 8.0)
   nested_slow.process(inout off, nested_slow.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0))
   var st = nested_slow.init(nested_slow.Config { a: 5 }, 8.0)
   nested_slow.process(inout st, nested_slow.Params { d: 30 }, xs.slice(0, 0), inout out.slice(0, 0))
-  nested_slow.process(inout st, nested_slow.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a slow condition in a slow branch: the innermost part is evaluated at block when both conditions hold"
+  nested_slow.process(inout st, nested_slow.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "a slow condition in a slow branch: the innermost part is evaluated at param when both conditions hold"
   assert out[0] == 7.0
 }
 
@@ -185,7 +185,7 @@ test "an arm reads what its pattern binds: Some(0) divides by zero in a call of 
   assert out[0] == 7.0
 }
 
-test "a condition with at sample is decided at sample, not at block: d = 1 does not panic in a call of 0 frames" {
+test "a condition with at sample is decided at sample, not at param: d = 1 does not panic in a call of 0 frames" {
   // S-1166, S-1196: the part is evaluated where the frame reaches it (the panic of the frame is in hoist_cond_at_stage.onsa).
   let xs: [F32; 1] = [1.0]
   var out: [F32; 1] = [7.0]
@@ -204,11 +204,11 @@ test "the second let that is guarded panics when its guard holds, the first one 
   assert out[0] == 7.0
 }
 
-test "the guarded part of an instance is evaluated at the block stage of the call that makes it" {
+test "the guarded part of an instance is evaluated at the param stage of the call that makes it" {
   let xs: [F32; 1] = [1.0]
   var out: [F32; 1] = [7.0]
   var st = parent.init(8.0)
   parent.process(inout st, parent.Params { d: 0 }, xs.slice(0, 0), inout out.slice(0, 0))
-  parent.process(inout st, parent.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the guarded part of an instance is evaluated at the block stage of the call that makes it"
+  parent.process(inout st, parent.Params { d: 1 }, xs.slice(0, 0), inout out.slice(0, 0)) //~ PANIC "the guarded part of an instance is evaluated at the param stage of the call that makes it"
   assert out[0] == 7.0
 }

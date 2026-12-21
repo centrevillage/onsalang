@@ -4,7 +4,7 @@
 // spec = ["§11.6", "§5.3"]
 
 // §11.6, S-112 (the change of the 52nd round): the generated functions take only the inputs and the outputs that
-// the signature of the flow has. `plain` has no input of `init` and none of `block`, so `init` takes the sample
+// the signature of the flow has. `plain` has no input of `init` and none of `param`, so `init` takes the sample
 // rate alone (no `cfg`) and `process`, `process_inplace` and `render` take no `params`. The arguments of `plain`
 // that remain are the state, the buffers and the sample rate. The forms that name `plain.Config` and
 // `plain.Params`, which `plain` has not, are the errors of `negative/flow_gen_args_config_absent.onsa` and
@@ -47,7 +47,7 @@ test "render takes the input and the sample rate" {
   assert o.out[2] == 6.0
 }
 
-test "the state of a flow without inputs of init and block is kept between two calls" {
+test "the state of a flow without inputs of init and param is kept between two calls" {
   var st = lagged.init(8.0)
   let first: [F32; 2] = [1.0, 2.0]
   let second: [F32; 2] = [4.0, 8.0]

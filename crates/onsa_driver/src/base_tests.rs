@@ -40,7 +40,7 @@ const MADE: &[Made] = &[
         "a flow",
         &[(
             "m.onsa",
-            "pub flow gain(x: F32 at sample, g: F32 at block) -> F32 at sample {\n  let y = prev~(x)\n  (x + y) * g\n}\n",
+            "pub flow gain(x: F32 at sample, g: F32 at param) -> F32 at sample {\n  let y = prev~(x)\n  (x + y) * g\n}\n",
         )],
         true,
     ),

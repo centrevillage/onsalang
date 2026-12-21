@@ -6,7 +6,7 @@
 // The stages that read a constant alias (`let l0 = K`) directly (these pass now; the same stages
 // reading a `let` of the constant clock built from the alias are in flow_const_alias_derived_stages.onsa,
 // R-488). The alias is of the constant clock, which "どのクロックにも昇格する" (spec §11.3), so it can be read
-// by a `let` of the `init` clock, of `block`, of `sample`, and by the output expression; it can be
+// by a `let` of the `init` clock, of `param`, of `sample`, and by the output expression; it can be
 // the condition of an `if`, an argument of an `rt fn`, the initial value of a delay, the body of a
 // delay, an argument of an instance of a flow, a promoted value (`at`), the body of `par~`, an
 // argument of a generic function, and it is read the same inside a flow that is itself an instance of
@@ -45,7 +45,7 @@ pub flow init_and_sample(x: I32 at sample, n: I32 at init) -> I32 at sample {
   x + a
 }
 
-pub flow block_let(p: I32 at block) -> I32 at sample {
+pub flow block_let(p: I32 at param) -> I32 at sample {
   let l0 = K
   let a = p * l0
   a
@@ -141,9 +141,9 @@ pub flow parent(x: I32 at sample) -> I32 at sample {
   child~(x) * m0
 }
 
-// A running state, a block input and a direct alias: the state keeps between calls of `process`
+// A running state, a param input and a direct alias: the state keeps between calls of `process`
 // (the counterpart of `run` in flow_const_alias_order.onsa).
-pub flow run_direct(x: I32 at sample, p: I32 at block) -> I32 at sample {
+pub flow run_direct(x: I32 at sample, p: I32 at param) -> I32 at sample {
   let l0 = K
   let a = p * l0
   let y = prev~(^y) + x + a
@@ -159,8 +159,8 @@ pub flow interleaved(x: I32 at sample) -> I32 at sample {
   c
 }
 
-// A tuple taken apart by a pattern: the first element is read by `block`, the second by `sample`.
-pub flow tuple_split(p: I32 at block, x: I32 at sample) -> I32 at sample {
+// A tuple taken apart by a pattern: the first element is read by `param`, the second by `sample`.
+pub flow tuple_split(p: I32 at param, x: I32 at sample) -> I32 at sample {
   let (u, v) = PAIR
   let a = p * u
   let b = x * v
@@ -182,7 +182,7 @@ test "an init input mixed with the alias, then a sample input" {
   assert o.out[1] == 7
 }
 
-test "a block let reads the alias" {
+test "a param let reads the alias" {
   // 3 * 2.
   let o = block_let.render(block_let.Params { p: 3 }, 2, 8.0)
   assert o.out[0] == 6
@@ -336,7 +336,7 @@ test "two aliases with a sample let between them" {
 test "process in several calls with 0 frames between them keeps the state" {
   // l0 = 2. p = 1: a = 2; y0 = 0 + 1 + 2 = 3, y1 = 3 + 1 + 2 = 6.
   // p = 10: a = 20; y2 = 6 + 0 + 20 = 26. p = 0: a = 0; 27, 28, 29.
-  // A call with 0 frames evaluates the block stage and writes nothing: the output keeps its sentinel.
+  // A call with 0 frames evaluates the param stage and writes nothing: the output keeps its sentinel.
   let xs: [I32; 3] = [1, 1, 1]
   let zs: [I32; 3] = [0, 0, 0]
   var out: [I32; 3] = [-1, -1, -1]

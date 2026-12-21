@@ -11,7 +11,7 @@
 // W7-14 U6b/t, S-372, S-1133 (spec §18.1: of the errors left in a unit the first by position, the start and then the end; "読めなかった部分は誤りの型として扱い、それを使う側には診断を出さない"):
 // the order of the E0810 of a function value (an expression of a flow body whose type holds a function type, §11.3) and the errors of the checks that read the clock around it.
 // - The E0810 keeps the clock its rule gives, so the outer check is made, and the first by position is reported: the outer error that starts first (flow_fn_value_clock_forms.onsa), the E0810 of
-//   the part that starts first (an operand before the other, an expression that starts where the outer one starts and ends before it: `mk(x).k at block` is the E0810 of `mk(x)`, not the E0815 of
+//   the part that starts first (an operand before the other, an expression that starts where the outer one starts and ends before it: `mk(x).k at param` is the E0810 of `mk(x)`, not the E0815 of
 //   the `at` that is longer).
 // - The checks that do not hold the clock of an expression whose rule failed (S-1133, §11.5): a call of a function with effects (E0805), of a function that is not `rt` with a faster
 //   argument (E0815), and a delay whose first argument is slower than `sample` (E0813) give the error clock, so the `at` outside them says nothing and the E0810 of the operand before them is the
@@ -50,10 +50,10 @@ pub fn noisy(v: F32) -> F32 uses {Alloc} {
 // ---------------------------------------------------------------- the E0810 starts first
 
 pub flow field_of_a_call_under_at_that_starts_at_the_call(x: F32 at sample) -> F32 at sample {
-  mk(x).k at block                                  //~ E0810 @3
+  mk(x).k at param                                  //~ E0810 @3
 }
 
-pub flow function_value_before_a_delay_error(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow function_value_before_a_delay_error(x: F32 at sample, p: F32 at param) -> F32 at sample {
   KS.k * x + prev~(p)                               //~ E0810 @3
 }
 
@@ -67,27 +67,27 @@ pub flow slower_input_before_a_function_value(x: F32 at sample) -> F32 at sample
   slow(x) + apply(F, x)                             //~ E0815 @3
 }
 
-pub flow delay_error_before_a_function_value(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow delay_error_before_a_function_value(x: F32 at sample, p: F32 at param) -> F32 at sample {
   prev~(p) + apply(F, x)                            //~ E0813 @9
 }
 
 // ---------------------------------------------------------------- the function value before an expression of the error clock: the `at` outside says nothing
 
 pub flow effect_in_the_sum_under_at(x: F32 at sample) -> F32 at sample {
-  (apply(F, x) + noisy(x)) at block                 //~ E0810 @10
+  (apply(F, x) + noisy(x)) at param                 //~ E0810 @10
 }
 
 pub flow slower_input_in_the_sum_under_at(x: F32 at sample) -> F32 at sample {
-  (apply(F, x) + slow(x)) at block                  //~ E0810 @10
+  (apply(F, x) + slow(x)) at param                  //~ E0810 @10
 }
 
-pub flow delay_error_in_the_sum_under_at(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  (apply(F, x) + prev~(p)) at block                 //~ E0810 @10
+pub flow delay_error_in_the_sum_under_at(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  (apply(F, x) + prev~(p)) at param                 //~ E0810 @10
 }
 
 // The same sums without the expression of the error clock: the `at` is the error, and it starts first.
 pub flow sum_under_at_without_the_error_clock(x: F32 at sample) -> F32 at sample {
-  (apply(F, x) + x) at block                        //~ E0815
+  (apply(F, x) + x) at param                        //~ E0815
 }
 
 // ---------------------------------------------------------------- the effect first, the function value in it
@@ -98,13 +98,13 @@ pub flow effect_over_a_function_value(x: F32 at sample) -> F32 at sample {
 
 // ---------------------------------------------------------------- the same value through a let
 
-// The let `q` holds the function value and is at the clock of its value (`block`), so a delay of `q` below it is the second error: the E0810 is on the line of `q`.
-pub flow let_then_a_delay_of_it(x: F32 at sample, p: F32 at block) -> F32 at sample {
+// The let `q` holds the function value and is at the clock of its value (`param`), so a delay of `q` below it is the second error: the E0810 is on the line of `q`.
+pub flow let_then_a_delay_of_it(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let q = apply(F, p)                               //~ E0810
   prev~(q) + x
 }
 
 pub flow let_then_an_at_of_it(x: F32 at sample) -> F32 at sample {
   let q = apply(F, x)                               //~ E0810
-  q at block
+  q at param
 }

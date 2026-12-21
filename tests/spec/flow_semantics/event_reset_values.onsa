@@ -7,7 +7,7 @@
 // "`r` が真の刻みで、その刻みに続く x の段の前に x の状態を初期値に戻す"; "刻みで書いて速い段が読むフィールド（イベントの値を含む）は `T.default()` に戻る。カウンタは進んだまま"; "イベントの条件は、そのイベントの刻みで初期化する";
 // §11.3: "引数と修飾子の条件を字面の順に評価してから、初期化と部品の段を外の修飾子から"; §11.11: "出したイベントの刻みは、作り手の呼び出しのその刻みの仕事が済んだ直後に、呼び出し側の段の途中で行い、呼び出し側の段の残りはその後に続く";
 // "同じクロックを二つ以上の入力に渡すと、部品はイベントごとに、その入力を宣言の順に一つずつ刻む（一つの刻みで出たイベントは、次の入力の刻みの前に済ませる）"). Every value is worked out by hand from the text.
-// The outermost flows have ports at `sample` (or `block`) and are run by `process`. `gen(x)` gives the event x at each frame, `pulse(x)` gives x where x > 0, `fwd` gives the event it gets, `acc` adds the events it gets and gives the sum at
+// The outermost flows have ports at `sample` (or `param`) and are run by `process`. `gen(x)` gives the event x at each frame, `pulse(x)` gives x where x > 0, `fwd` gives the event it gets, `acc` adds the events it gets and gives the sum at
 // `sample`, `rs` is a running sum of its `sample` input. A condition on an event is read when that event ticks, that is where its producer is written (the producer gives its event right after its own work, and the lower lines of the caller
 // that are of that clock go on at once, S-1234), so for a line below the producer the reset is before that line's stage: the frame gives its own input, `acc` adds the event on a state that is already back. Where the input of a
 // receiver ticks first (a call in its argument, or an event that a line above gave), the stage comes first and the reset after it.
@@ -475,7 +475,7 @@ pub flow chain_sample_mixed(x: U32 at sample, r: U32 at sample, c: U32 at sample
   rs~(x).reset_if~(c > 0).reset_if~(m >= 5)
 }
 
-pub flow chain_block(x: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow chain_block(x: U32 at sample, k: Bool at param) -> U32 at sample {
   let m = gen~(x)
   rs~(x).reset_if~(m >= 5).reset_if~(k)
 }
@@ -513,8 +513,8 @@ test "reset_if~ twice on an event: each condition resets the whole, the frame wh
   assert c == [1, 1, 2, 3, 1, 1, 2, 3]
 }
 
-test "a condition of the kind block or a constant next to an event: true resets at each frame, false does nothing" {
-  // x = 1 2 3 4 5 2, the event is x itself (the frame 4 has 5 >= 5). Block true for the frames 0 .. 2 (the frame gives x: 1 2 3), false for 3 .. 5 (3 + 4 = 7, then the event resets: 5, 7).
+test "a condition of the kind param or a constant next to an event: true resets at each frame, false does nothing" {
+  // x = 1 2 3 4 5 2, the event is x itself (the frame 4 has 5 >= 5). `param` true for the frames 0 .. 2 (the frame gives x: 1 2 3), false for 3 .. 5 (3 + 4 = 7, then the event resets: 5, 7).
   // `false`: 1 3 6 10 5 7. `true`: every frame resets: 1 2 3 4 5 2.
   let xs: [U32; 6] = [1, 2, 3, 4, 5, 2]
   var a: [U32; 6] = [9; 6]
@@ -560,7 +560,7 @@ pub flow loop_sum(x: U32 at sample) -> U32 at sample {
   s
 }
 
-pub flow prev_block(x: U32 at sample, k: Bool at block) -> U32 at sample {
+pub flow prev_block(x: U32 at sample, k: Bool at param) -> U32 at sample {
   let m = pulse~(x)
   prev~(m, 9).reset_if~(k)
 }
@@ -605,7 +605,7 @@ test "a loop of an event delay is reset to its init: the sum of the events befor
   assert out == [0, 1, 0, 6, 9, 0, 5]
 }
 
-test "a delay of an event with a condition of the kind block: true resets at each tick of the event, so each tick gives the init; false does nothing" {
+test "a delay of an event with a condition of the kind param: true resets at each tick of the event, so each tick gives the init; false does nothing" {
   // x = 0 0 5 0 3 0: the events 5 at the frame 2 and 3 at the frame 4. False: 0 0 9 9 5 5 (T.default() before the first). True: the first tick gives the init 9 and each next one too: 0 0 9 9 9 9.
   let xs: [U32; 6] = [0, 0, 5, 0, 3, 0]
   var a: [U32; 6] = [9; 6]

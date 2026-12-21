@@ -13,11 +13,11 @@ pub flow mean_in(x: F32 at sample) -> F32 at sample {
   sum4~(x).down~(4) at sample
 }
 
-pub flow counts(p: F32 at block) -> F32 at sample {
+pub flow counts(p: F32 at param) -> F32 at sample {
   count4~(p).down~(4)
 }
 
-pub flow both(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow both(x: F32 at sample, p: F32 at param) -> F32 at sample {
   (sum4~(x).down~(4) at sample) * 100.0 + count4~(p).down~(4)
 }
 

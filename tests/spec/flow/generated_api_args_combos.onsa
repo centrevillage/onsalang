@@ -4,7 +4,7 @@
 // spec = ["§11.6", "§5.3", "§11.5", "§6.2"]
 
 // W7-12 U3a, S-30, §11.6: the shapes of the arguments of the generated functions (`In`, `Out`, an array of `Span`s) with the other parts of the language that they meet: a flow that calls
-// instances of other flows and branches (`if`) on a parameter of `block`, a flow that replicates a part of its body (`par~`), the inputs built by `array.from_fn` with a closure (the one place of this version where a closure is lowered), a generic function that reads the output of a call, and the
+// instances of other flows and branches (`if`) on a parameter of `param`, a flow that replicates a part of its body (`par~`), the inputs built by `array.from_fn` with a closure (the one place of this version where a closure is lowered), a generic function that reads the output of a call, and the
 // flows of two modules (`packages/generated_api_args_modules`). Each is called with `process`, and with `render` where there is a result to read.
 
 use std.array
@@ -15,12 +15,12 @@ pub struct Stereo {
   r: F32,
 }
 
-pub flow gain(x: F32 at sample, k: F32 at block) -> F32 at sample {
+pub flow gain(x: F32 at sample, k: F32 at param) -> F32 at sample {
   x * k
 }
 
-// Two instances of another flow, and a branch on a parameter of `block`: the struct output takes the sum or the first.
-pub flow wide(l: F32 at sample, r: F32 at sample, k: F32 at block) -> Stereo at sample {
+// Two instances of another flow, and a branch on a parameter of `param`: the struct output takes the sum or the first.
+pub flow wide(l: F32 at sample, r: F32 at sample, k: F32 at param) -> Stereo at sample {
   let a = gain~(l, k)
   let b = gain~(r, k)
   let s = if k > 1.0 { a + b } else { a }

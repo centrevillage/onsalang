@@ -11,7 +11,7 @@ pub const BIG: F32 = 100.0
 pub flow wrong_default(
   x: F32 at sample,
   @param(min: 0.0, max: BIG, default: K)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -19,7 +19,7 @@ pub flow wrong_default(
 pub flow not_in_scope(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: MAIN_ONLY)       //~ E0302
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }
@@ -27,7 +27,7 @@ pub flow not_in_scope(
 pub flow right(
   x: F32 at sample,
   @param(min: 0.0, max: 1.0, default: 0.5, label: "Gain")
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   x * p
 }

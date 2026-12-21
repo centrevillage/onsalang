@@ -1,7 +1,7 @@
-//! The inputs of a part read at the stage of the argument, and the twin that says what it comes to (W10-11 U3t/t; S-1286, §11.3): a seed makes one program with a part `w`, whose input `v` is declared at `sample`, `sample / 2`, `sample / 4` or `block`,
-//! called by `fa` with a constant, a value of `init` or one of `block` (a chain of `when~`, `reset_if~`, `.down~(2)`, and a `par~` or a part that calls it between), and `fb`, which calls `w2`, the same body with the input declared at the stage of the argument and `let v = q at <the clock of
-//! the declaration>` at its head (§11.3: the input is read so). Every flow that `fb` reaches is declared at the stage it is given (a part that `fb` calls with a value of `block` for an input declared at `block` is not read again), so a stage that the evaluator gives
-//! wrongly in `fa` and not in `fb` shows. The tests run `fa` and `fb` over the same calls (0 frames, a call cut in three with a `reset`, the values of `init` and `block` that make the poison `100 / (v - K)` panic): the outputs and where each panics have to be the same.
+//! The inputs of a part read at the stage of the argument, and the twin that says what it comes to (W10-11 U3t/t; S-1286, §11.3): a seed makes one program with a part `w`, whose input `v` is declared at `sample`, `sample / 2`, `sample / 4` or `param`,
+//! called by `fa` with a constant, a value of `init` or one of `param` (a chain of `when~`, `reset_if~`, `.down~(2)`, and a `par~` or a part that calls it between), and `fb`, which calls `w2`, the same body with the input declared at the stage of the argument and `let v = q at <the clock of
+//! the declaration>` at its head (§11.3: the input is read so). Every flow that `fb` reaches is declared at the stage it is given (a part that `fb` calls with a value of `param` for an input declared at `param` is not read again), so a stage that the evaluator gives
+//! wrongly in `fa` and not in `fb` shows. The tests run `fa` and `fb` over the same calls (0 frames, a call cut in three with a `reset`, the values of `init` and `param` that make the poison `100 / (v - K)` panic): the outputs and where each panics have to be the same.
 //! No part with a chain `.up~(M).down~(N)` is made: it gathers the input of its head (§11.9) and a condition inside it by the declared clock (S-1421), so the twin does not have its values (`tests/spec/flow_part/` has them by hand).
 
 use std::collections::BTreeSet;
@@ -10,16 +10,16 @@ use super::twin::Rng;
 
 /// The clock an input is declared at: how it is written, how `fb` reads it back, and its tag.
 const CLKS: [(&str, &str); 4] =
-    [("sample", "c_sample"), ("(sample / 2)", "c_half"), ("(sample / 4)", "c_quarter"), ("block", "c_block")];
-/// The arguments: the text, the stage of `fb`'s input (`init`, `block`) and the tag; one of `block` for an input of `block` is E0815.
+    [("sample", "c_sample"), ("(sample / 2)", "c_half"), ("(sample / 4)", "c_quarter"), ("param", "c_block")];
+/// The arguments: the text, the stage of `fb`'s input (`init`, `param`) and the tag; one of `param` for an input of `param` is E0815.
 const ARGS: [(&str, &str, &str); 7] = [
     ("2", "init", "a_const"),
     ("1", "init", "a_const"),
     ("ni", "init", "a_init"),
     ("(ni + 1)", "init", "a_init"),
-    ("nb", "block", "a_block"),
-    ("(nb + 1)", "block", "a_block"),
-    ("(nb * 2)", "block", "a_block"),
+    ("nb", "param", "a_block"),
+    ("(nb + 1)", "param", "a_block"),
+    ("(nb * 2)", "param", "a_block"),
 ];
 /// The forms of the body, by the tag: what each does with the input (`V` is the input as a value of `sample`, `K` the number that makes the poison panic, `H` the helper flow of events).
 const FORMS: [(&str, &str); 9] = [
@@ -33,7 +33,7 @@ const FORMS: [(&str, &str); 9] = [
     ("f_match", "match~ V {\n    k => X * F32.from(100 / (k - K)) + prev~(X),\n  }"),
     ("f_event", "let m = H\n  (F32.from(acci~(m)) + F32.from(V)) * X"),
 ];
-/// The modifiers of the call, with the condition each reads: a signal, a value of `block`.
+/// The modifiers of the call, with the condition each reads: a signal, a value of `param`.
 const MODS: [(&str, &str); 5] = [
     ("when~(c)", "m_when"),
     ("when~(nb > 1)", "m_when"),
@@ -86,7 +86,7 @@ fn call(p: &Plan, name: &str, rot: bool) -> String {
     let mut arg = ARGS[p.arg].0.to_string();
     arg = if p.par { format!("({arg} + j)") } else { arg };
     arg = if rot { format!("({arg} + 1)") } else { arg };
-    // A condition of a signal is faster than the rate of `.down~(2)` (E0815, §11.10): only one of `block` is under it.
+    // A condition of a signal is faster than the rate of `.down~(2)` (E0815, §11.10): only one of `param` is under it.
     let chain: String =
         p.mods.iter().filter(|m| !p.down || MODS[**m].0.contains("nb")).map(|m| format!(".{}", MODS[*m].0)).collect();
     let xa = if p.down { "F32.from(nb)" } else { "x" };
@@ -97,14 +97,14 @@ fn call(p: &Plan, name: &str, rot: bool) -> String {
 
 /// The program of a plan: the flows, `fa` and `fb`, and their tests. With `rot` the argument of `fb` is one more (a mutant that the asserts of the twins have to catch).
 pub fn program(rng: &mut Rng, p: &Plan, rot: bool) -> String {
-    let (clock, stage) = (CLKS[p.clk].0, if ARGS[p.arg].1 == "init" { "init" } else { "block" });
+    let (clock, stage) = (CLKS[p.clk].0, if ARGS[p.arg].1 == "init" { "init" } else { "param" });
     let sig =
-        "(x: F32 at sample, nb: U32 at block, ni: U32 at init, c: Bool at sample, r: Bool at sample) -> F32 at sample";
+        "(x: F32 at sample, nb: U32 at param, ni: U32 at init, c: Bool at sample, r: Bool at sample) -> F32 at sample";
     let helpers = format!(
         "flow accf(x: F32 at sample) -> F32 at sample {{\n  let n = prev~(^n) + x\n  n\n}}\nflow acci(e: U32 at event) -> U32 at sample {{\n  let n = prev~(^n) + e\n  n\n}}\n\
          flow em(c: U32 at {clock}) -> U32 at event {{\n  Some(c)\n}}\nflow em2(q: U32 at {stage}) -> U32 at event {{\n  let c = q at {clock}\n  Some(c)\n}}\n"
     );
-    let xc = if p.down { "block" } else { "sample" };
+    let xc = if p.down { "param" } else { "sample" };
     let w = format!("flow w(x: F32 at {xc}, v: U32 at {clock}) -> F32 at sample {{\n  {}\n}}\n", body(p, "em"));
     let w2 = format!(
         "flow w2(x: F32 at {xc}, q: U32 at {stage}) -> F32 at sample {{\n  let v = q at {clock}\n  {}\n}}\n",

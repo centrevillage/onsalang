@@ -18,7 +18,7 @@ flow tag(m: U32 at event, x: U32 at sample) -> U32 at event {
   if x != 0 { Some((n at sample) * 10 + x) } else { None }
 }
 
-flow slow4(p: U32 at block) -> U32 at event {
+flow slow4(p: U32 at param) -> U32 at event {
   Some(p at (sample / 4))
 }
 

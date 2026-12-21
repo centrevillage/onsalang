@@ -13,7 +13,7 @@
 // The function is first, so the flow is the later declaration and carries E0305.
 pub fn gain(x: F32) -> F32 { x }
 
-pub flow gain(x: F32 at sample, level: F32 at block) -> F32 at sample {   //~ E0305
+pub flow gain(x: F32 at sample, level: F32 at param) -> F32 at sample {   //~ E0305
   x * level
 }
 

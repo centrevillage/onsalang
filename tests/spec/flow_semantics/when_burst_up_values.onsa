@@ -31,7 +31,7 @@ pub flow burst_up(c: Bool at sample) -> F32 at sample {
   g4~(mk2~().when~(c).up~(2))
 }
 
-pub flow burst_up_block(c: Bool at block) -> F32 at sample {
+pub flow burst_up_block(c: Bool at param) -> F32 at sample {
   g4~(mk2~().when~(c).up~(2))
 }
 
@@ -58,7 +58,7 @@ test "when~ of a burst under an .up~(2): both runs of a frame are made or both a
   assert ob == [0.0, 2716.0, 2777.5]
 }
 
-test "a condition of the kind block reads the frame it is in: the same values, and a call of process cut at a frame" {
+test "a condition of the kind param reads the frame it is in: the same values, and a call of process cut at a frame" {
   var out: [F32; 3] = [9.0; 3]
   var st = burst_up_block.init(8.0)
   burst_up_block.process(inout st, burst_up_block.Params { c: true }, inout out.slice(0, 1))

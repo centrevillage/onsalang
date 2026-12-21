@@ -84,7 +84,7 @@ fn a_non_rt_call_in_a_late_branch_requires_constant_arguments() {
     let head = "pub fn make(v: F32) -> F32 { v * 2.0 }
 pub fn name_of(n: I32) -> Option[Str] { if n > 0 { Some(\"on\") } else { None } }
 pub rt fn pick(o: Option[Str], x: F32) -> F32 { match o { Some(_) => x, None => 0.0 } }
-pub flow f(x: F32 at sample, a: F32 at init, b: F32 at init, n: I32 at block, i: I32 at init) -> F32 at sample {\n";
+pub flow f(x: F32 at sample, a: F32 at init, b: F32 at init, n: I32 at param, i: I32 at init) -> F32 at sample {\n";
     let cases = [
         ("if n != 0 { x * make(a) } else { x }", Some(Code::E0815)),
         ("if x > 0.0 { x * make(a) } else { x }", Some(Code::E0815)),
@@ -110,10 +110,10 @@ pub flow f(x: F32 at sample, a: F32 at init, b: F32 at init, n: I32 at block, i:
 /// (read twice, the same). A binding at a clock slower than that stage is
 /// only its E0815.
 #[test]
-fn a_binding_read_at_block_reads_the_scrutinee_and_the_guards_to_its_arm_there() {
+fn a_binding_read_at_param_reads_the_scrutinee_and_the_guards_to_its_arm_there() {
     use crate::clock::{ClockStage, Ratio};
-    let head = "pub flow lp(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
-pub flow f(x: F32 at sample, o: Option[F32] at init, a: Bool at init, b: Bool at init, c: Bool at init, k: F32 at block) -> F32 at sample {
+    let head = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
+pub flow f(x: F32 at sample, o: Option[F32] at init, a: Bool at init, b: Bool at init, c: Bool at init, k: F32 at param) -> F32 at sample {
   match~ o {
     Some(_) if a && k * 2.0 > 1.0 => lp~(x, 1.0),
 ";
@@ -126,14 +126,14 @@ pub flow f(x: F32 at sample, o: Option[F32] at init, a: Bool at init, b: Bool at
     assert!(a.diagnostics.is_empty(), "{:?}", a.diagnostics);
     let id = crate::tests::own_def(&a, "f");
     let f = a.plan(crate::FlowId::decl(id)).unwrap();
-    let (b, t) = (ClockStage::Block, ClockStage::Tick(Ratio(0)));
+    let (b, t) = (ClockStage::Param, ClockStage::Tick(Ratio(0)));
     let at = |i: usize| f.read_at[&f.inputs[i]].iter().copied().collect::<Vec<_>>();
     assert_eq!(
         [at(0), at(1), at(2), at(3), at(4), at(5)],
         [vec![t], vec![b, t], vec![b], vec![b, t], vec![t], vec![b]]
     );
-    // `v` of `x` at `sample` read at `block`.
-    let slower = "pub flow lp(x: F32 at sample, g: F32 at block) -> F32 at sample { x * g }
+    // `v` of `x` at `sample` read at `param`.
+    let slower = "pub flow lp(x: F32 at sample, g: F32 at param) -> F32 at sample { x * g }
 pub flow f(x: F32 at sample, c: Bool at init) -> F32 at sample {
   let o = if x > 0.0 { Some(x) } else { None }
   match~ o {
@@ -154,7 +154,7 @@ pub flow f(x: F32 at sample, c: Bool at init) -> F32 at sample {
 #[test]
 fn a_binding_read_in_its_guard_only_is_bound_at_no_stage() {
     let src = "pub flow acc(x: F32 at sample) -> F32 at sample { x + prev~(x) }
-pub flow f(x: F32 at sample, k: U32 at block) -> F32 at sample {
+pub flow f(x: F32 at sample, k: U32 at param) -> F32 at sample {
   match~ k { b if b < 2 && x > 0.0 => acc~(x), c => acc~(x + F32.from(c)) }
 }
 ";
@@ -164,13 +164,13 @@ pub flow f(x: F32 at sample, k: U32 at block) -> F32 at sample {
     let f = a.plan(crate::FlowId::decl(id)).unwrap();
     let m = f.tilde_matches.values().next().expect("the match~");
     let (b, c) = (m.arms[0][0], m.arms[1][0]);
-    assert!(f.read_at[&b].contains(&crate::clock::ClockStage::Block), "{:?}", f.read_at[&b]);
+    assert!(f.read_at[&b].contains(&crate::clock::ClockStage::Param), "{:?}", f.read_at[&b]);
     assert!(!f.bound_at.contains_key(&b), "{:?}", f.bound_at);
     assert_eq!(f.bound_at[&c].len(), 1, "{:?}", f.bound_at);
 }
 
 /// S-1158 (c), S-1186 #14, S-1195: a computed part of a tick a faster stage
-/// reads under a condition decided at `block` or `sample` is E0815 at the
+/// reads under a condition decided at `param` or `sample` is E0815 at the
 /// part, which names the stage of the condition; a value of a tick of a
 /// type that does not satisfy `Default` read from its field at a faster
 /// stage is E0816 at the part or the name that reads it; a part that is not
@@ -179,16 +179,16 @@ pub flow f(x: F32 at sample, k: U32 at block) -> F32 at sample {
 #[test]
 fn a_field_of_a_tick_is_refused_under_a_late_condition_and_needs_default() {
     let head = "pub struct N { f: F32 }
-pub flow f(x: F32 at sample, p: F32 at block, n: I32 at block, g: Bool at sample) -> F32 at sample {
+pub flow f(x: F32 at sample, p: F32 at param, n: I32 at param, g: Bool at sample) -> F32 at sample {
   let a = prev~(p at (sample / 4))
   let m = N { f: a }\n";
     let cases = [
-        ("x * (if n > 0 { (a * 2.0) at sample } else { 0.0 })", Some((Code::E0815, "(a * 2.0)", "`block`"))),
+        ("x * (if n > 0 { (a * 2.0) at sample } else { 0.0 })", Some((Code::E0815, "(a * 2.0)", "`param`"))),
         ("x * (if g { (a * 2.0) at sample } else { 0.0 })", Some((Code::E0815, "(a * 2.0)", "`sample`"))),
         // Of two, the first that refuses it.
         (
             "x * (if n > 0 { if g { (a * 2.0) at sample } else { 1.0 } } else { 0.0 })",
-            Some((Code::E0815, "(a * 2.0)", "`block`")),
+            Some((Code::E0815, "(a * 2.0)", "`param`")),
         ),
         (
             "x * (if g { if n > 0 { (a * 2.0) at sample } else { 1.0 } } else { 0.0 })",

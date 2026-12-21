@@ -29,7 +29,7 @@ pub flow bad_struct(x: F32 at sample) -> Nest at sample {   //~ E0810
   Nest { a: [[x, x], [x, x]] }
 }
 
-pub flow bad_clock(x: F32 at sample) -> F32 at block {   //~ E0810
+pub flow bad_clock(x: F32 at sample) -> F32 at param {   //~ E0810
   x
 }
 

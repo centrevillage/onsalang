@@ -24,7 +24,7 @@ pub struct Pair[A, B] {
 const CHANNELS: U32 = 2
 
 // The three clocks of §11.3 on inputs, and the one clock of an output of this version.
-pub flow all_clocks(a: F32 at init, b: F32 at block, c: F32 at sample) -> F32 at sample {
+pub flow all_clocks(a: F32 at init, b: F32 at param, c: F32 at sample) -> F32 at sample {
   c
 }
 
@@ -58,7 +58,7 @@ pub flow array_length_name(x: [F32; CHANNELS] at sample) -> [F32; CHANNELS] at s
   x
 }
 
-pub flow array_length_expression(x: [F32; CHANNELS * 2 + 1] at block) -> [F32; CHANNELS * 2 + 1] at sample {
+pub flow array_length_expression(x: [F32; CHANNELS * 2 + 1] at param) -> [F32; CHANNELS * 2 + 1] at sample {
   [x[0]; CHANNELS * 2 + 1]
 }
 
@@ -66,7 +66,7 @@ pub flow struct_output(l: F32 at sample, r: F32 at sample) -> Stereo at sample {
   Stereo { l: r, r: l }
 }
 
-pub flow generic_struct(a: F32 at sample, b: I32 at block) -> Pair[F32, I32] at sample {
+pub flow generic_struct(a: F32 at sample, b: I32 at param) -> Pair[F32, I32] at sample {
   Pair { a: a, b: b }
 }
 
@@ -89,7 +89,7 @@ pub flow block_form(
   x: F32 at sample,
   /// The level in dB.
   @param(min: -60.0, max: 12.0, default: 0.0, unit: "dB")
-  level: F32 at block,
+  level: F32 at param,
   /// Set once, when the instance is made.
   seed: U32 at init,
 ) -> F32 at sample {
@@ -103,11 +103,11 @@ pub flow block_form_one_input(
 }
 
 // The same head on one line and in the block form are two spellings of the same declaration.
-pub flow one_line_form(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow one_line_form(x: F32 at sample, p: F32 at param) -> F32 at sample {
   x * p
 }
 
-pub flow wide_head(left: F32 at sample, right: F32 at sample, cutoff: F32 at block, q: F32 at block) -> Stereo at sample {
+pub flow wide_head(left: F32 at sample, right: F32 at sample, cutoff: F32 at param, q: F32 at param) -> Stereo at sample {
   Stereo { l: left * cutoff, r: right * q }
 }
 

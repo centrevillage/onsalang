@@ -7,7 +7,7 @@
 // fastest, so where the caller has a `sample * N` (the argument of a port at `sample * N`, the argument of the head of an `.up~(N)`, the port at `sample * N` of a head under a `.down~(M)` that is
 // `sample * N / M` of the caller) it is the `sample` value of the body, and a `sample` value is not given there (E0815, like `x`, `let t = sample_tick()` and `sample_tick() at sample`): a time that is a bundle, or
 // a time that is held, is written with a conversion flow (`mkt` and `hold2` in tests/spec/flow_semantics/sample_tick_explicit_burst_values.onsa). The slow ports read it at the tick of the port with the time of
-// the caller, as before (`hold4~(sample_tick())` is below, no error). One error per flow (P-01), so each form is a flow of its own. `p` is a `block` input, `n` a `U32` `block` input.
+// the caller, as before (`hold4~(sample_tick())` is below, no error). One error per flow (P-01), so each form is a flow of its own. `p` is a `param` input, `n` a `U32` `param` input.
 
 flow g2(x: U32 at (sample * 2)) -> U32 at sample {
   x[0] +% x[1] *% 10
@@ -48,11 +48,11 @@ pub flow in_a_block() -> U32 at sample {
   g2~({ sample_tick() })                                          //~ E0815
 }
 
-pub flow in_an_if(p: Bool at block) -> U32 at sample {
+pub flow in_an_if(p: Bool at param) -> U32 at sample {
   g2~(if p { sample_tick() } else { 0 })                          //~ E0815
 }
 
-pub flow beside_a_block_value(n: U32 at block) -> U32 at sample {
+pub flow beside_a_block_value(n: U32 at param) -> U32 at sample {
   g2~(n +% sample_tick())                                         //~ E0815
 }
 
@@ -97,6 +97,6 @@ pub flow a_held_time_in_an_operation() -> U32 at sample {
   g2~(hold2~(sample_tick() *% 2))
 }
 
-pub flow a_block_value(n: U32 at block) -> U32 at sample {
+pub flow a_block_value(n: U32 at param) -> U32 at sample {
   g2~(n)
 }

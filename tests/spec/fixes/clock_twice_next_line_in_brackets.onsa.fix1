@@ -22,12 +22,12 @@
 // tests/spec/negative/clock_twice_next_line.onsa has the line break outside brackets, where it ends the line.
 
 pub fn two_clocks_in_a_parameter(x: Option[F32  //~ E0020
-    at block]) -> I32 {
+    at param]) -> I32 {
   1
 }
 
 pub fn two_clocks_in_a_let_type(x: Option[F32]) -> I32 {
   let y: Option[F32                       //~ E0020
-    at block] = x
+    at param] = x
   1
 }

@@ -232,12 +232,12 @@ fn whole(text: &str, code: &'static str, line: u64, leaves: &[&[&'static str]]) 
 fn a_candidate_keeps_the_pair_of_a_number_and_of_a_type_it_writes_again() {
     let param = |value: &str, other: &str| {
         format!(
-            "pub flow f(\n  x: F32 at sample,\n  @param(min: {value}, max: {other}, default: 1.0)\n  p: F32 at block,\n) -> F32 at sample {{\n  x * p\n}}\n"
+            "pub flow f(\n  x: F32 at sample,\n  @param(min: {value}, max: {other}, default: 1.0)\n  p: F32 at param,\n) -> F32 at sample {{\n  x * p\n}}\n"
         )
     };
     let int_param = |value: &str| {
         format!(
-            "pub flow f(\n  x: F32 at sample,\n  @param(min: -9, max: {value}, default: -6)\n  n: I16 at block,\n) -> F32 at sample {{\n  x\n}}\n"
+            "pub flow f(\n  x: F32 at sample,\n  @param(min: -9, max: {value}, default: -6)\n  n: I16 at param,\n) -> F32 at sample {{\n  x\n}}\n"
         )
     };
     let length = |ty: &str| {

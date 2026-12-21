@@ -3,12 +3,12 @@ use std::fmt::Write as _;
 
 use crate::emit::{Cx, f64_lit, int_lit};
 use onsa_core::export::{ApiName::*, FlowExport};
-use onsa_core::params::BlockMeta;
+use onsa_core::params::ParamInputMeta;
 use onsa_core::{HostKind, IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
 
 fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Info)> {
     e.params.iter().filter_map(|(name, _, p)| match p {
-        Some(BlockMeta::Param(info)) => Some((name.as_str(), info)),
+        Some(ParamInputMeta::Param(info)) => Some((name.as_str(), info)),
         _ => None,
     })
 }
@@ -16,7 +16,7 @@ fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Info)> {
 /// The rows of the table of hosts, in the order of the fields of `Params` (§14.2).
 fn hosts(e: &FlowExport) -> impl Iterator<Item = (&str, HostKind)> {
     e.params.iter().filter_map(|(name, _, p)| match p {
-        Some(BlockMeta::Host(k)) => Some((name.as_str(), *k)),
+        Some(ParamInputMeta::Host(k)) => Some((name.as_str(), *k)),
         _ => None,
     })
 }

@@ -4,9 +4,9 @@
 
 // W7-09 U4a/t, S-566, S-567, S-1098 (b), S-1182 (a) (spec §11.9: "本体の中で、`sample * N` の入出力は 1 刻みに N 個の配列 `[T; N]` として見え（`x[N - 1]` が最新、ステレオの `[F32; 2] at (sample * 2)` は
 // `[[F32; 2]; 2]`）、`sample / N` の入力は遅い値（速い式で使うには `at sample`）である。出力の式は、出力の宣言のクロック（`sample * N` の出力は本体の `sample`）で §11.3 の読み方のとおりに読めなければ E0815
-// である。同じ比の値、パラメータの種類、イベントの値は読め、より遅い周期のクロックの式は `at` で昇格する（`l8 at (sample / 4)`）"): what the body of a conversion flow sees. An input at `sample * N` is an
-// array of N whose last element is the newest, and an output at `sample * N` is the array the body writes at its own `sample` (its elements are values of `sample` or of the parameter kinds, a slower value by
-// `at sample`). An input at `sample / N` is a slow value that a faster expression reads with `at sample`. An output at `sample / N` reads values of its own ratio, of the parameter kinds, and a
+// である。同じ比の値、刻まない値、イベントの値は読め、より遅い周期のクロックの式は `at` で昇格する（`l8 at (sample / 4)`）"): what the body of a conversion flow sees. An input at `sample * N` is an
+// array of N whose last element is the newest, and an output at `sample * N` is the array the body writes at its own `sample` (its elements are values of `sample` or of the tickless clocks, a slower value by
+// `at sample`). An input at `sample / N` is a slow value that a faster expression reads with `at sample`. An output at `sample / N` reads values of its own ratio, of the tickless clocks, and a
 // slower tick by `at` (S-1098 (b); the event values are in conversion_flow_events.onsa). The state of the body counts the ticks of the body: a delay of an array counts the `sample` of the body, and the
 // state of a `sample / N` value is written as in any flow (S-1182 (a)). The ports are used in the places a flow of `sample` has them (a `par`, a branch, a function, a `let`). No diagnostic. The errors are in e0401_conversion_flow_body_types.onsa and
 // e0815_conversion_flow_body_clocks.onsa.
@@ -67,7 +67,7 @@ pub flow two_elements_of_the_sample(x: F32 at sample) -> F32 at (sample * 2) {
   [x, x * 0.5]
 }
 
-pub flow elements_of_the_parameter_kinds(p: F32 at block, q: F32 at init) -> F32 at (sample * 2) {
+pub flow elements_of_the_parameter_kinds(p: F32 at param, q: F32 at init) -> F32 at (sample * 2) {
   [p, q]
 }
 
@@ -99,7 +99,7 @@ pub flow a_slow_output_of_its_own_ratio(lf: F32 at (sample / 4)) -> F32 at (samp
   lf * 2.0
 }
 
-pub flow a_slow_output_from_a_let(lf: F32 at (sample / 4), p: F32 at block) -> F32 at (sample / 4) {
+pub flow a_slow_output_from_a_let(lf: F32 at (sample / 4), p: F32 at param) -> F32 at (sample / 4) {
   let m = lf * p
   m
 }
@@ -108,7 +108,7 @@ pub flow a_slow_output_from_a_delay(lf: F32 at (sample / 4)) -> F32 at (sample /
   prev~(lf)
 }
 
-pub flow a_slow_output_from_a_parameter(p: F32 at block) -> F32 at (sample / 4) {
+pub flow a_slow_output_from_a_parameter(p: F32 at param) -> F32 at (sample / 4) {
   p
 }
 
@@ -120,7 +120,7 @@ pub flow a_slow_output_from_a_slower_value_by_at(l8: F32 at (sample / 8)) -> F32
   l8 at (sample / 4)
 }
 
-pub flow a_slow_output_from_a_slower_value_in_an_expression(l8: F32 at (sample / 8), p: F32 at block) -> F32 at (sample / 4) {
+pub flow a_slow_output_from_a_slower_value_in_an_expression(l8: F32 at (sample / 8), p: F32 at param) -> F32 at (sample / 4) {
   (l8 at (sample / 4)) * p
 }
 

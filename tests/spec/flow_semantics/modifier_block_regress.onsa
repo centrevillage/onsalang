@@ -6,8 +6,8 @@
 // The three forms that the review of W7-10 U3a found wrong in a modifier inside a block (W7-10 U3a/t2; S-1209, S-1218, S-1222). Worked out by hand from §11.10, §11.9 and §11.3, not from what an implementation gives.
 // (1) A `.when~` of a burst inside a block, with a run that is stopped: the stopped run reads its values equal to the last one, whatever the boundary that deals the burst is.
 // The forms of the same rules that already give these values (and are to keep them) are in modifier_block_regress_kept.onsa, apart: this file is the one that failed before U3a was fixed.
-// (2) A condition that is a value of the kind `block` with an `at` put on it (`p at sample`, `p at (sample / 2)`): "パラメータの種類の値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段（定数・`init`・`block`）の式として扱う" and
-//     "`at` は `e` の値も評価の段も変えず、状態も作らない" (§11.3), so the condition is read when it is read without the `at` (at the time of the run, "パラメータの種類とイベントの値は走りの時点で読む", §11.10) and is not gathered with the inputs of the block (which would make it N samples late).
+// (2) A condition that is a value of the kind `param` with an `at` put on it (`p at sample`, `p at (sample / 2)`): "刻まない値だけで決まる式は、`at` で付けたクロックによらず、その値が決まる段（定数・`init`・`param`）の式として扱う" and
+//     "`at` は `e` の値も評価の段も変えず、状態も作らない" (§11.3), so the condition is read when it is read without the `at` (at the time of the run, "刻まない値とイベントの値は走りの時点で読む", §11.10) and is not gathered with the inputs of the block (which would make it N samples late).
 //     The tick of a `reset_if~` is the clock the condition has, `at` included (§11.10), so `p at (sample / 2)` is read at the grid of `sample / 2`; it is the same value as a flow of its own that has the `reset_if~` and is run under the block.
 // (3) A `reset_if~` inside a block that puts back the array that its `.down~` deals: a reset at the second of the 2 samples of a dealt burst gives the array of the default for that sample ("配る配列は `T.default()` に戻り", §11.9), and what was dealt before it stays.
 // A block `.up~(N).down~(N)` makes a tick at the frames 0, N, 2N ...; the tick t gathers the N samples t - N .. t - 1 of the inputs and of a condition that is faster than the tick (phase 0: the defaults, `false`), the run j reads the entry j, and the N outputs are dealt to the frames t .. t + N - 1.
@@ -27,7 +27,7 @@ flow g2(x: F32 at (sample * 2)) -> F32 at sample {
   x[0] + x[1] * 1000.0
 }
 
-flow xr(b: Bool at block) -> F32 at sample {
+flow xr(b: Bool at param) -> F32 at sample {
   cnt~().reset_if~(b at (sample / 2))
 }
 
@@ -35,27 +35,27 @@ pub flow burst_dealt(c: Bool at sample) -> F32 at sample {
   g2~(mk4~().down~(2).when~(c).up~(4).down~(4))
 }
 
-pub flow when_at(p: Bool at block) -> F32 at sample {
+pub flow when_at(p: Bool at param) -> F32 at sample {
   cnt~().when~(p at sample).up~(2).down~(2)
 }
 
-pub flow when_plain(p: Bool at block) -> F32 at sample {
+pub flow when_plain(p: Bool at param) -> F32 at sample {
   cnt~().when~(p).up~(2).down~(2)
 }
 
-pub flow reset_at(p: Bool at block) -> F32 at sample {
+pub flow reset_at(p: Bool at param) -> F32 at sample {
   cnt~().reset_if~(p at sample).up~(2).down~(2)
 }
 
-pub flow reset_plain(p: Bool at block) -> F32 at sample {
+pub flow reset_plain(p: Bool at param) -> F32 at sample {
   cnt~().reset_if~(p).up~(2).down~(2)
 }
 
-pub flow reset_grid(p: Bool at block) -> F32 at sample {
+pub flow reset_grid(p: Bool at param) -> F32 at sample {
   cnt~().reset_if~(p at (sample / 2)).up~(4).down~(4)
 }
 
-pub flow reset_grid_twin(p: Bool at block) -> F32 at sample {
+pub flow reset_grid_twin(p: Bool at param) -> F32 at sample {
   xr~(p).up~(4).down~(4)
 }
 
@@ -80,7 +80,7 @@ test "(1) a burst that a .down~(2) deals, a when~ after it inside .up~(4).down~(
   assert cut == out
 }
 
-test "(2) a when~ of a value of the kind block with an at sample is the when~ with no at: read at the time of the run, not gathered (so not N samples late)" {
+test "(2) a when~ of a value of the kind param with an at sample is the when~ with no at: read at the time of the run, not gathered (so not N samples late)" {
   // p is true for the frames 0, 1, false for 2, 3 and true for 4 .. 7 (the calls are cut at the ticks of the block, every 2 frames). The runs of the frames 0, 1 are made (cnt 1, 2), those of the frames 2, 3 are stopped (the last output, 2) and those of 4 .. 7 go on (3, 4, 5, 6).
   var a: [F32; 8] = [9.0; 8]
   var b: [F32; 8] = [9.0; 8]
@@ -100,7 +100,7 @@ test "(2) a when~ of a value of the kind block with an at sample is the when~ wi
   assert all == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
 }
 
-test "(2) a reset_if~ of a value of the kind block with an at sample is the reset_if~ with no at: it resets before each run of the calls with p true" {
+test "(2) a reset_if~ of a value of the kind param with an at sample is the reset_if~ with no at: it resets before each run of the calls with p true" {
   // The part is put back before each run (the clock of the condition is `sample`, the clock W of the position) while p is true: cnt gives 1 each time; with p false the runs go on from the last (2, 3).
   var a: [F32; 6] = [9.0; 6]
   var b: [F32; 6] = [9.0; 6]

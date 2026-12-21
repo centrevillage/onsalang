@@ -37,7 +37,7 @@ pub struct TwoSpaces {
 pub flow bulk_on_an_input(
   x: F32 at sample,
   @ bulk   //~ E0002
-  g: F32 at block,
+  g: F32 at param,
 ) -> F32 at sample {
   x * g
 }

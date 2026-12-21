@@ -13,6 +13,6 @@ pub flow the_value_read_at_another_clock(x: U32 at sample, c: Bool at sample) ->
   lp~(x).when~(c)                                   //~ E0815
 }
 
-pub flow the_value_of_a_down_read_at_a_faster_clock(p: U32 at block, c: Bool at block) -> U32 at sample {
+pub flow the_value_of_a_down_read_at_a_faster_clock(p: U32 at param, c: Bool at param) -> U32 at sample {
   lp~(p).down~(4).when~(c)                          //~ E0815
 }

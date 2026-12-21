@@ -213,21 +213,21 @@ fn a_flow_body_with_lets_and_inputs() {
     let src = "flow f(x: F32 at sample) -> F32 at sample {\n  let a = x * 2.0\n  let b = a + 1.0\n  b * b\n}";
     let r = flow(src, "f", vec![("x", Value::F32(1.5))]);
     assert!(is(&r, &Value::F32(16.0)), "{r:?}");
-    // `at` changes neither the value nor the stage (§11.3), and a `block` value is read by a `sample` one.
-    let src = "flow g(p: F32 at block) -> F32 at sample {\n  let q = p at sample\n  q * 2.0\n}";
+    // `at` changes neither the value nor the stage (§11.3), and a `param` value is read by a `sample` one.
+    let src = "flow g(p: F32 at param) -> F32 at sample {\n  let q = p at sample\n  q * 2.0\n}";
     let r = flow(src, "g", vec![("p", Value::F32(1.5))]);
     assert!(is(&r, &Value::F32(3.0)), "{r:?}");
 }
 
 #[test]
 fn the_clock_of_an_input_is_read_in_one_place() {
-    let src = "flow f(a: I32 at init, b: F32 at block, c: F32 at sample) -> F32 at sample { c }";
+    let src = "flow f(a: I32 at init, b: F32 at param, c: F32 at sample) -> F32 at sample { c }";
     let stages = with_checked(src, true, |a| {
         let def = def_named(a, "f");
         let DefKind::Flow(decl) = &a.analysis.def(def).kind else { panic!("a flow") };
         decl.inputs.iter().map(|i| input_stage(i).expect("a clock of a stage")).collect::<Vec<_>>()
     });
-    assert_eq!(stages, [Stage::Init, Stage::Block, Stage::Sample]);
+    assert_eq!(stages, [Stage::Init, Stage::Param, Stage::Sample]);
 }
 
 const PANICKY: &str = "
@@ -484,7 +484,7 @@ fn an_expression_with_no_type_in_the_table_is_not_a_value() {
 
 #[test]
 fn the_inputs_of_a_flow_are_its_parameters_and_not_its_lets() {
-    let src = "flow f(x: I32 at sample, y: I32 at block) -> I32 at sample {\n  let a = x\n  a + y\n}";
+    let src = "flow f(x: I32 at sample, y: I32 at param) -> I32 at sample {\n  let a = x\n  a + y\n}";
     let found = with_checked(src, true, |a| {
         let body = View::new(a).body(def_named(a, "f")).expect("a flow with its tables");
         ["x", "y", "a", "nothing"].map(|n| body.input(n).is_some())

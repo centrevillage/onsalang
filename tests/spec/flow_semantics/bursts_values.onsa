@@ -6,7 +6,7 @@
 // The bundle of the caller: a call of a flow whose output is at `sample * N` (`pair~(x)`) passed to a port at `sample * N` of another call (W7-16 U6b2/t; §11.9, S-1204, S-1214 (3), S-1207, S-578). Neither call has a chain, so
 // the caller's `sample` is the `sample` of both: the N elements of the output of the first call at a frame are the N elements of the port of the second at the same frame, in order, with no delay (the delay of N frames
 // is of the gather by a `.down~(N)`, not of a bundle that goes by). The body of the callee sees `x[N - 1]` as the latest (a stereo `[F32; 2] at (sample * 2)` is `[[F32; 2]; 2]`). A port at `sample * N` given a value that is
-// no bundle (a constant, a `block` or `init` value) has N elements that are all that value, the value of the frame (S-1214 (3)); a `sample` value is no argument of such a port (E0815, e0815_conversion_flow_call_clocks.onsa).
+// no bundle (a constant, a `param` or `init` value) has N elements that are all that value, the value of the frame (S-1214 (3)); a `sample` value is no argument of such a port (E0815, e0815_conversion_flow_call_clocks.onsa).
 // The elements of a bundle are no gather: a type with no `Default` (`Char`) passes. Each value is worked out by hand from these rules; `x` is 1 2 3 ... (`x = c + 1` at the frame c).
 // A chain makes a bundle of the caller as well: an output at `sample * 8` under `.down~(2)` is dealt over the 2 frames of the caller, 4 elements to each in order (`mk8~(p).down~(2)` is a value at `sample * 4`), and under
 // two `.down~(2)` over 4 frames, 2 to each; a bundle given to a port at `sample * 8` under `.down~(2)` is gathered from the 2 frames before the tick, 4 elements of each, the latest of the frame c - 1 last (`T.default()` before the first frame).
@@ -20,14 +20,14 @@ flow g8(x: F32 at (sample * 8)) -> F32 at sample {
 flow g24(a: F32 at (sample * 2), b: F32 at (sample * 4)) -> F32 at sample { a[0] + a[1] * 10.0 + b[0] * 100.0 + b[3] * 1000.0 }
 flow pair(x: F32 at sample) -> F32 at (sample * 2) { [x * 2.0 - 1.0, x * 2.0] }
 flow pair4(x: F32 at sample) -> F32 at (sample * 4) { [x, x + 0.25, x + 0.5, x + 0.75] }
-flow mk8(p: F32 at block) -> F32 at (sample * 8) { [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0, p + 6.0, p + 7.0] }
+flow mk8(p: F32 at param) -> F32 at (sample * 8) { [p, p + 1.0, p + 2.0, p + 3.0, p + 4.0, p + 5.0, p + 6.0, p + 7.0] }
 flow rev2(x: F32 at (sample * 2)) -> F32 at (sample * 2) { [x[1], x[0]] }
 // A bundle with a state: the n-th frame (from 1) has n * f.
-flow ramp2(f: F32 at block) -> F32 at (sample * 2) {
+flow ramp2(f: F32 at param) -> F32 at (sample * 2) {
   let n = f + prev~(^n)
   [n, n + 0.5]
 }
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -67,10 +67,10 @@ pub flow twice(x: F32 at sample) -> F32 at sample {
 pub flow through(x: F32 at sample) -> F32 at sample { g2~(rev2~(pair~(x))) }
 pub flow two_bursts(x: F32 at sample) -> F32 at sample { g24~(pair~(x), pair4~(x)) }
 pub flow burst_and_constant(x: F32 at sample) -> F32 at sample { g24~(pair~(x), 3.0) }
-pub flow from_block(p: F32 at block) -> F32 at sample { g2~(p) }
+pub flow from_block(p: F32 at param) -> F32 at sample { g2~(p) }
 pub flow from_const() -> F32 at sample { g2~(1.0) }
 pub flow from_init(i: F32 at init) -> F32 at sample { g2~(i) }
-pub flow from_block_expr(p: F32 at block) -> F32 at sample { g4~(p * 2.0) }
+pub flow from_block_expr(p: F32 at param) -> F32 at sample { g4~(p * 2.0) }
 pub flow char_burst(x: F32 at sample) -> F32 at sample { gc~(mkc~(x)) }
 pub flow char_const() -> F32 at sample { gc~('b') }
 pub flow stereo(x: F32 at sample) -> F32 at sample { st2~(mkst~(x)) }
@@ -89,15 +89,15 @@ pub flow in_par_outer(x: F32 at sample) -> F32 at sample {
   let ys = par~ i in 0 ..< 2 { g2~(b) * F32.from(i + 1) }
   ys[0] + ys[1] * 1000.0
 }
-pub flow in_part(f: F32 at block) -> F32 at sample {
+pub flow in_part(f: F32 at param) -> F32 at sample {
   let h = acc~(f).down~(2)
   part~(h).down~(2) at sample
 }
 pub flow time_burst() -> U32 at sample { gt~(mkt~()) }
-pub flow deal_into_g4(p: F32 at block) -> F32 at sample { g4~(mk8~(p).down~(2)) }
+pub flow deal_into_g4(p: F32 at param) -> F32 at sample { g4~(mk8~(p).down~(2)) }
 pub flow gather_a_burst(x: F32 at sample) -> F32 at sample { g8~(pair4~(x)).down~(2) at sample }
-pub flow deal_into_g2(p: F32 at block) -> F32 at sample { g2~(mk8~(p).down~(2).down~(2)) }
-pub flow combo(p: F32 at block) -> F32 at sample {
+pub flow deal_into_g2(p: F32 at param) -> F32 at sample { g2~(mk8~(p).down~(2).down~(2)) }
+pub flow combo(p: F32 at param) -> F32 at sample {
   let a = g2~(ramp2~(1.0))
   let d = g4~(mk8~(p).down~(2))
   a + d * 1000.0

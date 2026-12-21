@@ -15,7 +15,7 @@
 // Here the clock stands after the type annotation of a pattern (the form that is E0020 already for a
 // name). The candidate moves it after the value and leaves nothing (`clean`). This file has this one error.
 
-pub flow clock_after_the_type_of_a_pattern(p: (F32, F32) at block) -> F32 at sample {
+pub flow clock_after_the_type_of_a_pattern(p: (F32, F32) at param) -> F32 at sample {
   let (a, b): (F32, F32) = p at sample              //~ E0020
   a + b
 }

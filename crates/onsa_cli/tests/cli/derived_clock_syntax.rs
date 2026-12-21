@@ -72,7 +72,7 @@ fn a_ratio_that_is_not_one_of_the_two_forms_is_e0002_with_a_note_of_the_two_form
         let places = [
             ("an input", flow(&format!("(x: F32 at {form}) -> F32 at sample"), "x")),
             ("an output", flow(&format!("(x: F32 at sample) -> F32 at {form}"), "x")),
-            ("an expression", flow("(p: F32 at block) -> F32 at sample", &format!("let a = p at {form}\n  a"))),
+            ("an expression", flow("(p: F32 at param) -> F32 at sample", &format!("let a = p at {form}\n  a"))),
         ];
         for (place, text) in places {
             let d = only(&text, "E0002");
@@ -106,7 +106,7 @@ fn a_bare_ratio_in_a_declaration_is_e0002_and_the_one_candidate_wraps_it() {
 
 #[test]
 fn a_bare_ratio_in_an_expression_is_e0011_and_a_division_by_an_integer_has_the_clock_candidate() {
-    let sig = "(p: F32 at block, x: F32 at sample) -> F32 at sample";
+    let sig = "(p: F32 at param, x: F32 at sample) -> F32 at sample";
     let of = |body: &str| flow(sig, body);
     // `/` and an integer literal on the right: the `at` expression in a parenthesis and the clock in a parenthesis.
     for n in ["2", "8", "32"] {
@@ -129,7 +129,7 @@ fn a_bare_ratio_in_an_expression_is_e0011_and_a_division_by_an_integer_has_the_c
 
 #[test]
 fn a_division_by_a_constant_name_has_the_clock_candidate_too() {
-    let sig = "(p: F32 at block) -> F32 at sample";
+    let sig = "(p: F32 at param) -> F32 at sample";
     let got = candidates(&flow(sig, "p at sample / K"), "E0011");
     let mut want = vec![squeeze(&flow(sig, "(p at sample) / K")), squeeze(&flow(sig, "p at (sample / K)"))];
     want.sort();
@@ -138,7 +138,7 @@ fn a_division_by_a_constant_name_has_the_clock_candidate_too() {
 
 #[test]
 fn a_derived_clock_outside_a_flow_is_e0821_whatever_the_base_and_n_are() {
-    for clock in ["(sample / 2)", "(sample * 2)", "(nope / 2)", "(block / 2)"] {
+    for clock in ["(sample / 2)", "(sample * 2)", "(nope / 2)", "(param / 2)"] {
         let sources = [
             format!("pub fn f(x: F32) -> F32 {{\n  x at {clock}\n}}\n"),
             format!("pub fn f(x: F32 at {clock}) -> F32 {{\n  x\n}}\n"),
@@ -154,7 +154,7 @@ fn a_derived_clock_outside_a_flow_is_e0821_whatever_the_base_and_n_are() {
 fn the_e0020_candidate_moves_the_whole_derived_clock_or_removes_it() {
     let in_flow = |body: &str| {
         format!(
-            "pub flow f(p: F32 at block, x: F32 at sample, t: (F32, F32) at block) -> F32 at sample {{\n  {body}\n  x\n}}\n"
+            "pub flow f(p: F32 at param, x: F32 at sample, t: (F32, F32) at param) -> F32 at sample {{\n  {body}\n  x\n}}\n"
         )
     };
     let cases = [
@@ -163,7 +163,7 @@ fn the_e0020_candidate_moves_the_whole_derived_clock_or_removes_it() {
         (in_flow("let (a, b) at (sample / 4) = t"), in_flow("let (a, b) = t at (sample / 4)")),
         (in_flow("let y at (sample / 4) = x + x"), in_flow("let y = (x + x) at (sample / 4)")),
         // The value is already an `at` expression: the clock of the binding goes.
-        (in_flow("let y: F32 at (sample / 4) = p at block"), in_flow("let y: F32 = p at block")),
+        (in_flow("let y: F32 at (sample / 4) = p at param"), in_flow("let y: F32 = p at param")),
         (
             in_flow("let ys = par i at (sample / 4) in 0 ..< 2 {\n    x\n  }"),
             in_flow("let ys = par i in 0 ..< 2 {\n    x\n  }"),
@@ -205,7 +205,7 @@ fn a_postfix_when_is_e0002_with_a_note_of_the_chain_and_is_no_e0200() {
 #[test]
 fn fmt_writes_the_derived_clock_with_one_space_round_the_operator_and_none_inside() {
     let sig = |i: &str, o: &str| format!("pub flow f(x: F32 at {i}) -> F32 at {o} {{\n  x\n}}\n");
-    let body = |e: &str| format!("pub flow f(p: F32 at block) -> F32 at sample {{\n  {e}\n}}\n");
+    let body = |e: &str| format!("pub flow f(p: F32 at param) -> F32 at sample {{\n  {e}\n}}\n");
     let cases: Vec<(&str, String, String)> = vec![
         ("inside spaces", sig("( sample/4 )", "sample"), sig("(sample / 4)", "sample")),
         ("a product", sig("sample", "(sample*2)"), sig("sample", "(sample * 2)")),
@@ -225,7 +225,7 @@ fn fmt_stops_at_a_ratio_that_is_a_syntax_error() {
     for text in [
         "pub flow f(x: F32 at sample / 4) -> F32 at sample {\n  x\n}\n",
         "pub flow f(x: F32 at (sample + 4)) -> F32 at sample {\n  x\n}\n",
-        "pub flow f(p: F32 at block) -> F32 at sample {\n  p at sample / 2\n}\n",
+        "pub flow f(p: F32 at param) -> F32 at sample {\n  p at sample / 2\n}\n",
     ] {
         assert!(matches!(format("a.onsa", text), Fmt::Syntax(_)), "fmt refuses the syntax error:\n{text}");
     }
@@ -282,7 +282,7 @@ fn a_candidate_of_a_bare_ratio_after_a_type_leaves_no_error_of_the_syntax_or_the
         " / cfg . N",
         " / 4 + 1",
         " / 4 as U32",
-        " / 4 at block",
+        " / 4 at param",
         " / a .b",
         " / a.b.",
         " / 4 .abs()",
@@ -317,7 +317,7 @@ fn an_operator_at_the_head_of_a_line_in_a_derived_clock_is_e0020_as_outside_the_
     let places = [
         ("an input", "pub flow f(x: F32 at {}) -> F32 at sample {\n  x\n}\n"),
         ("an output", "pub flow f(x: F32 at sample) -> F32 at {} {\n  x\n}\n"),
-        ("an expression", "pub flow f(x: F32 at block) -> F32 at sample {\n  let y = x at {}\n  y\n}\n"),
+        ("an expression", "pub flow f(x: F32 at param) -> F32 at sample {\n  let y = x at {}\n  y\n}\n"),
     ];
     for (place, frame) in places {
         for clock in ["(sample\n  / 4)", "(sample\n  * 2)", "(sample // c\n  / 4)"] {
@@ -355,7 +355,7 @@ fn a_derived_clock_reads_by_the_model_of_its_parts() {
     };
     let places = [
         ("an input", "pub flow f(x: F32 at ({})) -> F32 at sample {\n  x\n}\n", None),
-        ("an expression", "pub flow f(x: F32 at block) -> F32 at sample {\n  let y = x at ({})\n  y\n}\n", None),
+        ("an expression", "pub flow f(x: F32 at param) -> F32 at sample {\n  let y = x at ({})\n  y\n}\n", None),
         ("an input of fn", "pub fn g(x: F32 at ({})) -> F32 {\n  x\n}\n", Some("E0821")),
     ];
     // Every sequence of 3 parts, and of 4 by a fixed stride (the model has none of them read), in each place.

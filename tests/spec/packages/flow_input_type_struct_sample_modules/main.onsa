@@ -5,7 +5,7 @@
 
 // W7-13 U3/t, R-41, R-279 (spec §11.6: the type of an input at `sample` is a scalar or an array of scalars, a struct only as an output; §19.1: "struct の入力は今は E0810"): a struct of
 // another module, an alias of it, and the `Params` and the `Config` that a flow of another module generates are structs, and as the type of an input at `sample` each is
-// one E0810 at the type. As an input of `init` and of `block`, and as an output at `sample`, they are as they were: the controls at the end of the file.
+// one E0810 at the type. As an input of `init` and of `param`, and as an output at `sample`, they are as they were: the controls at the end of the file.
 
 use util
 use util.{Pair, Stereo, voice}
@@ -44,10 +44,10 @@ pub flow struct_at_init(p: Pair at init, x: F32 at sample) -> F32 at sample {
   x * p.l
 }
 
-pub flow struct_at_block(p: Stereo at block, x: F32 at sample) -> F32 at sample {
+pub flow struct_at_block(p: Stereo at param, x: F32 at sample) -> F32 at sample {
   x * p.r
 }
 
-pub flow params_at_block(p: voice.Params at block, x: F32 at sample) -> F32 at sample {
+pub flow params_at_block(p: voice.Params at param, x: F32 at sample) -> F32 at sample {
   x * p.k
 }

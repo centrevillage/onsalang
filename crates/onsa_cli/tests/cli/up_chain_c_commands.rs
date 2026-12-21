@@ -15,7 +15,7 @@ flow thru(x: F32 at sample) -> F32 at sample {
   x
 }
 
-flow step2(p: F32 at block) -> F32 at (sample * 2) {
+flow step2(p: F32 at param) -> F32 at (sample * 2) {
   let n = prev~(^n) + 1.0
   [n * p, n * p + 1.0]
 }
@@ -24,7 +24,7 @@ flow g4(x: F32 at (sample * 4)) -> F32 at sample {
   x[0] + x[1] * 10.0 + x[2] * 100.0 + x[3] * 1000.0
 }
 
-flow tkp(p: F32 at block) -> F32 at sample {
+flow tkp(p: F32 at param) -> F32 at sample {
   p + F32.from(sample_tick())
 }
 
@@ -36,7 +36,7 @@ pub flow delay_up(x: F32 at sample) -> F32 at sample {
 @export
 pub flow widen(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   step2~(p).down~(2).up~(4).down~(4)
 }
@@ -44,7 +44,7 @@ pub flow widen(
 @export
 pub flow bundle(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   g4~(step2~(p).down~(2).up~(4))
 }
@@ -52,7 +52,7 @@ pub flow bundle(
 @export
 pub flow time_up(
   @param(min: 0.0, max: 100.0, default: 10.0)
-  p: F32 at block,
+  p: F32 at param,
 ) -> F32 at sample {
   tkp~(p).up~(2).down~(4) at sample
 }

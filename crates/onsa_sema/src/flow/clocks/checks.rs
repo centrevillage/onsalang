@@ -345,7 +345,7 @@ impl Walk<'_> {
         );
         let d = Diagnostic::new(Stage::Flow, Code::E0815, span, msg).with_found(self.src(span));
         self.report(d.with_rule(
-            "an event value is an event input of the flow, the event output of a call, or an expression of one of them with values at `block`, `init` or of constants",
+            "an event value is an event input of the flow, the event output of a call, or an expression of one of them with values at `param`, `init` or of constants",
         ));
         Clock::Error
     }
@@ -677,7 +677,7 @@ impl Walk<'_> {
     }
 
     /// The argument `d` of a `vdelay~`, at the clock `c`, read at `at`, the
-    /// clock of the delay: its first argument's, or a parameter kind (§11.4;
+    /// clock of the delay: its first argument's, or a tickless clock (§11.4;
     /// a tick of another ratio is read with `at`, §11.3, E0815).
     pub(super) fn check_d(&mut self, d: ExprId, c: Clock, at: Clock) {
         if !self.checking() || readable_at(c, at).is_ok() {
@@ -687,7 +687,7 @@ impl Walk<'_> {
         let (shown, to) = (shown(c, span), at.shown(span));
         let how = match at {
             Clock::Event(_) => {
-                "a delay of an event reads values of that event and of the parameter kinds (§11.4, §11.11)".into()
+                "a delay of an event reads values of that event, of `param` and of `init`, and constants (§11.4, §11.11)".into()
             }
             _ => format!("read it at `{to}` with `at` (§11.3, §11.4)"),
         };

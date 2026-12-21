@@ -14,7 +14,7 @@
 //   b6: the frame is in a `prev~` that is in a `prev~` (the outer delay's first argument holds the inner one, S-1154: right after it).
 //   b2: `w` is written before `r`: it panics first whatever the order of the saves of the arm (the control: it does not tell the orders apart).
 //   p6, p7, p8 (S-1245): the work of a call is done where the call is written (§11.3), also in an arm of a `match~` that a `^name` chooses, in the order written: the calls `g~(x)` and `gb~(x, bl)` panic in their bodies (`x` = 1: `100 / (x - 1)`;
-//   `bl` = 12: `100 / (k - 12)`) at the place of the delay, before what the delay saves at the end of the stage (`100 / (^hs - 1)`, `x` = 1: also 0). In p7 the call is of `block`, its work done at the start of that stage, before `100 / (bl - 13)` (an underflow).
+//   `bl` = 12: `100 / (k - 12)`) at the place of the delay, before what the delay saves at the end of the stage (`100 / (^hs - 1)`, `x` = 1: also 0). In p7 the call is of `param`, its work done at the start of that stage, before `100 / (bl - 13)` (an underflow).
 //   p8 is p7 with the arms chosen by `bl`, the same.
 //   b1l: the same as `b1` with a first event and the second that do not panic (`x` = 1, 2) and the third (`x` = 4) that panics in both, the arm first: the order is the same at a later frame.
 
@@ -29,25 +29,25 @@ flow g(x: U32 at sample) -> U32 at sample {
   100 / (x - 1)
 }
 
-flow gb(x: U32 at sample, k: U32 at block) -> U32 at sample {
+flow gb(x: U32 at sample, k: U32 at param) -> U32 at sample {
   let d: U32 = 100 / (k - 12)
   x + d
 }
 
-pub flow p6(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow p6(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((100 / (^hs - 1)) + (match~ ^hb { v if v > 5 => g~(x), _ => prev~(x) }))
   let hb: U32 = bl
   let hs: U32 = x
   q + (hb - hb) + (hs - hs)
 }
 
-pub flow p7(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow p7(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ ^hb { v if v > 5 => gb~(x, bl), _ => prev~(x) }) + (100 / (bl - 13)) + x)
   let hb: U32 = bl
   q + (hb - hb)
 }
 
-pub flow p8(x: U32 at sample, bl: U32 at block) -> U32 at sample {
+pub flow p8(x: U32 at sample, bl: U32 at param) -> U32 at sample {
   let q = prev~((match~ bl { v if v > 5 => gb~(x, bl), _ => prev~(x) }) + (100 / (bl - 13)) + x)
   let hb: U32 = bl
   q + (hb - hb)
@@ -135,8 +135,8 @@ test "p6: the call in the arm of a match~ that ^hb chooses works where it is wri
   let _ = p6.render(p6.Params { bl: 12 }, GS, 8.0) //~ PANIC "p6: the call in the arm of a match~ that ^hb chooses works where it is written, before the save of the delay"
 }
 
-test "p7: the same with a call of block" {
-  let _ = p7.render(p7.Params { bl: 12 }, GS, 8.0) //~ PANIC "p7: the same with a call of block"
+test "p7: the same with a call of param" {
+  let _ = p7.render(p7.Params { bl: 12 }, GS, 8.0) //~ PANIC "p7: the same with a call of param"
 }
 
 test "p8: the arms chosen by bl" {

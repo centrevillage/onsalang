@@ -10,7 +10,7 @@
 pub fn noisy(v: F32) -> F32 uses {Alloc} { v }
 pub fn design(v: F32) -> F32 { v * 0.5 }
 
-pub flow non_rt_call_then_delay(x: F32 at sample, c: F32 at init, p: F32 at block) -> F32 at sample {
+pub flow non_rt_call_then_delay(x: F32 at sample, c: F32 at init, p: F32 at param) -> F32 at sample {
   x * design(c) + prev~(p)                                       //~ E0813
 }
 
@@ -20,29 +20,29 @@ pub flow non_rt_call_then_effect(x: F32 at sample, c: F32 at init) -> F32 at sam
 
 // The E0813 of the delay comes first by position; the call of a function that is not `rt` after it is no error now (before it was an E0200 that the
 // candidate of the E0813 left, `order_nested_positions.onsa`), so the candidate leaves the unit without an error.
-pub flow e0813_then_a_non_rt_call_at_sample(x: F32 at sample, c: F32 at init, p: F32 at block) -> F32 at sample {
+pub flow e0813_then_a_non_rt_call_at_sample(x: F32 at sample, c: F32 at init, p: F32 at param) -> F32 at sample {
   prev~(p) + x * design(c)                                     //~ E0813
 }
 
-pub flow promotion_then_e0815(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow promotion_then_e0815(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = (p + 1.0) at sample
-  let b = x at block                                             //~ E0815
+  let b = x at param                                             //~ E0815
   x
 }
 
-pub flow e0815_then_promotion(x: F32 at sample, p: F32 at block) -> F32 at sample {
-  let b = x at block                                             //~ E0815
+pub flow e0815_then_promotion(x: F32 at sample, p: F32 at param) -> F32 at sample {
+  let b = x at param                                             //~ E0815
   let a = (p + 1.0) at sample
   x
 }
 
-pub flow promotion_then_e0813(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow promotion_then_e0813(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let a = (p + 1.0) at sample
   let b = prev~(p)                                               //~ E0813
   x
 }
 
-pub flow e0813_then_promotion(x: F32 at sample, p: F32 at block) -> F32 at sample {
+pub flow e0813_then_promotion(x: F32 at sample, p: F32 at param) -> F32 at sample {
   let b = prev~(p)                                               //~ E0813
   let a = (p + 1.0) at sample
   x

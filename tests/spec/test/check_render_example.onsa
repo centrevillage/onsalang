@@ -10,7 +10,7 @@
 use std.dsp.test.{energy, impulse}
 use std.test.{check, gen}
 
-flow smooth(x: F32 at sample, a: F32 at block) -> F32 at sample {
+flow smooth(x: F32 at sample, a: F32 at param) -> F32 at sample {
   let y: F32 = x * a + prev~(^y) * (1.0 - a)
   y
 }

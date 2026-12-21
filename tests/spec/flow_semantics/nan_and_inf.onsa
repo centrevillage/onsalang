@@ -11,7 +11,7 @@
 
 use std.math.is_nan
 
-pub flow vd(x: F32 at sample, d: F32 at block) -> F32 at sample {
+pub flow vd(x: F32 at sample, d: F32 at param) -> F32 at sample {
   vdelay~(x, d, 4)
 }
 

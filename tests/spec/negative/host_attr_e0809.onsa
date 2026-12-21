@@ -2,8 +2,8 @@
 // [test]
 // spec = ["§6.5", "§11.3", "§11.7", "§14.2", "§18.1"]
 
-// W10-08 U1/t, S-575, S-588, S-632, S-833, S-1121 (§11.7: "`block` でない入力（`sample`・`init`・イベント）の `@host`", "同じ種類の `@host` を二つの入力に付けること（二つ目の入力で）", "型の違いと `@param` との重なりは E0809"; an export needs a `@param` or
-// a `@host` on each `block` input). Each unit has one error; the mark is on the line that has the attribute and the input. An overlap is at the attribute written later (D6) and neither is read (the range of the `@param` is not checked).
+// W10-08 U1/t, S-575, S-588, S-632, S-833, S-1121 (§11.7: "`param` でない入力（`sample`・`init`・イベント）の `@host`", "同じ種類の `@host` を二つの入力に付けること（二つ目の入力で）", "型の違いと `@param` との重なりは E0809"; an export needs a `@param` or
+// a `@host` on each `param` input). Each unit has one error; the mark is on the line that has the attribute and the input. An overlap is at the attribute written later (D6) and neither is read (the range of the `@param` is not checked).
 // A type that cannot be read is E0810 only (S-1121). The export with neither is E0809 with no candidate (S-833).
 
 pub flow on_sample(@host(tempo) bpm: F64 at sample) -> F64 at sample { bpm }   //~ E0809
@@ -12,20 +12,20 @@ pub flow on_init(@host(tempo) bpm: F64 at init) -> F64 at sample { bpm }   //~ E
 
 pub flow on_event(@host(tempo) bpm: F64 at event) -> F64 at sample { bpm }   //~ E0809
 
-pub flow tempo_is_f32(@host(tempo) bpm: F32 at block) -> F32 at sample { bpm }   //~ E0809
+pub flow tempo_is_f32(@host(tempo) bpm: F32 at param) -> F32 at sample { bpm }   //~ E0809
 
-pub flow beat_is_i32(@host(beat) pos: I32 at block) -> I32 at sample { pos }   //~ E0809
+pub flow beat_is_i32(@host(beat) pos: I32 at param) -> I32 at sample { pos }   //~ E0809
 
-pub flow sig_num_is_u32(@host(sig_num) num: U32 at block) -> U32 at sample { num }   //~ E0809
+pub flow sig_num_is_u32(@host(sig_num) num: U32 at param) -> U32 at sample { num }   //~ E0809
 
-pub flow sig_den_is_u8(@host(sig_den) den: U8 at block) -> U8 at sample { den }   //~ E0809
+pub flow sig_den_is_u8(@host(sig_den) den: U8 at param) -> U8 at sample { den }   //~ E0809
 
-pub flow type_not_read(@host(tempo) t: Str at block) -> F64 at sample { 0.0 }   //~ E0810
+pub flow type_not_read(@host(tempo) t: Str at param) -> F64 at sample { 0.0 }   //~ E0810
 
 pub flow param_then_host(
   x: F64 at sample,
   @param(default: 0.5)
-  @host(tempo) bpm: F64 at block,   //~ E0809
+  @host(tempo) bpm: F64 at param,   //~ E0809
 ) -> F64 at sample {
   x * bpm
 }
@@ -33,7 +33,7 @@ pub flow param_then_host(
 pub flow host_then_param(
   x: F64 at sample,
   @host(tempo)
-  @param(min: 1.0, max: 0.0, default: 0.5) bpm: F64 at block,   //~ E0809
+  @param(min: 1.0, max: 0.0, default: 0.5) bpm: F64 at param,   //~ E0809
 ) -> F64 at sample {
   x * bpm
 }
@@ -41,8 +41,8 @@ pub flow host_then_param(
 pub flow tempo_twice(
   x: F64 at sample,
   @host(tempo)
-  a: F64 at block,
-  @host(tempo) b: F64 at block,   //~ E0809
+  a: F64 at param,
+  @host(tempo) b: F64 at param,   //~ E0809
 ) -> F64 at sample {
   x * a * b
 }
@@ -50,18 +50,18 @@ pub flow tempo_twice(
 // ---- the exports
 
 @export
-pub flow host_only(x: F64 at sample, @host(tempo) bpm: F64 at block) -> F64 at sample { x * bpm }
+pub flow host_only(x: F64 at sample, @host(tempo) bpm: F64 at param) -> F64 at sample { x * bpm }
 
 @export
 pub flow host_and_param(
   x: F64 at sample,
   @param(default: 0.5)
-  gain: F64 at block,
+  gain: F64 at param,
   @host(beat)
-  pos: F64 at block,
+  pos: F64 at param,
 ) -> F64 at sample {
   x * gain + pos
 }
 
 @export
-pub flow neither(x: F64 at sample, bpm: F64 at block) -> F64 at sample { x * bpm }   //~ E0809
+pub flow neither(x: F64 at sample, bpm: F64 at param) -> F64 at sample { x * bpm }   //~ E0809

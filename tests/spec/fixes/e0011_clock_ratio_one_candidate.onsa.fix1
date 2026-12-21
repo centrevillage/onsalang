@@ -9,18 +9,18 @@
 // candidate) or another one. Each has the one candidate the syntax offers today, the `at` expression in a parenthesis.
 // One error per declaration unit (§18.1). The same form with `x` is in negative/syntax_clock_operands.onsa.
 
-pub flow right_is_an_input(p: F32 at block, x: F32 at sample) -> F32 at sample {
+pub flow right_is_an_input(p: F32 at param, x: F32 at sample) -> F32 at sample {
   (p at sample) / x   //~ E0011
 }
 
-pub flow right_is_a_float(p: F32 at block) -> F32 at sample {
+pub flow right_is_a_float(p: F32 at param) -> F32 at sample {
   (p at sample) / 2.0   //~ E0011
 }
 
-pub flow operator_is_a_product(p: F32 at block) -> F32 at sample {
+pub flow operator_is_a_product(p: F32 at param) -> F32 at sample {
   (p at sample) * 2   //~ E0011
 }
 
-pub flow operator_is_a_sum(p: F32 at block) -> F32 at sample {
+pub flow operator_is_a_sum(p: F32 at param) -> F32 at sample {
   (p at sample) + 2.0   //~ E0011
 }

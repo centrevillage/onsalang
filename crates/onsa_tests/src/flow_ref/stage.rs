@@ -95,12 +95,12 @@ fn reads_unknown(body: &Body, known: &Known, part: ExprId, x: ExprId) -> bool {
     }
 }
 
-/// The stage `e` is made in (§11.3, S-1196): that of its values when they are of the parameter kinds alone (a constant, `init`, `block`),
+/// The stage `e` is made in (§11.3, S-1196): that of its values when they are of the tickless clocks alone (a constant, `init`, `param`),
 /// whatever clock an `at` in it gives (`at` and a parenthesis are seen through, and so are the names of a `let` of such a value); the
 /// clock of the expression when it reads a value of a tick (a delay, the output of an instance, a `sample` input: `(lf at sample) * 2.0`
 /// is of `sample`). A conditional form (`if`, `match`, `&&` / `||`, and `if~` / `match~`) is made at the stage of the clock of its conditions
-/// too, `at` counted ("条件に `at` を書いた式は、全体がパラメータの種類の値でも、条件が決まる段で選ぶ"), but a condition is made at its own stage:
-/// `d != 0` of `(d != 0) at sample` is a part of `block`, and what `sample` decides is the choice.
+/// too, `at` counted ("条件に `at` を書いた式は、全体が刻まない値でも、条件が決まる段で選ぶ"), but a condition is made at its own stage:
+/// `d != 0` of `(d != 0) at sample` is a part of `param`, and what `sample` decides is the choice.
 pub(super) fn stage_of(body: &Body, known: &Known, root: ExprId, e: ExprId) -> Result<Clock, Fault> {
     stage_in(&mut Asked::default(), body, known, root, e)
 }
@@ -127,7 +127,7 @@ fn stage_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
             let inside = with_index(body, known, var.span)?;
             stage_in(asked, body, &inside, root, *inner)
         }
-        // A tick is read at the clock `at` gives (`(lf at sample) * 2.0` is of `sample`); a value of the parameter kinds is made at its own stage.
+        // A tick is read at the clock `at` gives (`(lf at sample) * 2.0` is of `sample`); a tickless value is made at its own stage.
         K::At { expr, .. } => match stage_in(asked, body, known, root, *expr)? {
             Clock::Tick(_) | Clock::Event(_) => clock_in(asked, body, known, root, e),
             parameter => Ok(parameter),
@@ -150,10 +150,10 @@ fn stage_of_new(asked: &mut Asked, body: &Body, known: &Known, root: ExprId, e: 
             for c in conditions(body, e) {
                 stage = join(stage, clock_in(asked, body, known, root, c)?).unwrap_or(stage);
             }
-            // R-517 (§11.3, §11.4): `sample_tick()` reads the clock of the place that uses it, and an expression that reads it with a value of the parameter kinds that `at` gave a tick
+            // R-517 (§11.3, §11.4): `sample_tick()` reads the clock of the place that uses it, and an expression that reads it with a tickless value that `at` gave a tick
             // (`sample_tick() % 8 == 4 && (p at (sample / 4))`) is of that tick: its time is the time of the tick, not of each `sample`.
             //
-            // R-528 (§11.3, §11.11): an event value with a value of the parameter kinds that `at` gave a tick (`d * (r at sample)`, `d` of an event, `r` of `block`) is of that tick as well: the
+            // R-528 (§11.3, §11.11): an event value with a tickless value that `at` gave a tick (`d * (r at sample)`, `d` of an event, `r` of `param`) is of that tick as well: the
             // operand of a tick is in it, so it is not "an expression of the event with no operand of a tick", and `d` is read as the last value at the tick (as in `(d at sample) * r`).
             if stage == Clock::AMBIENT || matches!(stage, Clock::Event(_)) {
                 match clock_in(asked, body, known, root, e) {
@@ -213,15 +213,15 @@ pub(super) fn cond_clock_in(
 }
 
 /// The guard under a condition of the clock `cc`: the slower of the two. A constant condition is decided before `init` (S-888 (c'): W9-03
-/// evaluates it at compile time and takes its branch as if `constexpr`, whose `block` part is then made at `block`), so it adds nothing.
+/// evaluates it at compile time and takes its branch as if `constexpr`, whose `param` part is then made at `param`), so it adds nothing.
 pub(super) fn after(guard: Clock, cc: Clock) -> Clock {
     guard.max(cc)
 }
 
-/// The stage that makes the part `e` of the clock `clock` under the guard `guard`: the later of the two. A value of the parameter kinds under a condition of a tick or an event is no part (§11.3: it makes no field of its
+/// The stage that makes the part `e` of the clock `clock` under the guard `guard`: the later of the two. A tickless value under a condition of a tick or an event is no part (§11.3: it makes no field of its
 /// own, and is evaluated where the branch is reached): `Clock::Const`, no stage. A `panic` is the exception, which the stage of its guard makes. the plan and `default_parts` read this one judgment.
 pub(super) fn made_at(body: &Body, e: ExprId, (clock, guard): (Clock, Clock)) -> Clock {
-    if clock <= Clock::Block && guard > Clock::Block && !is_panic(body, e) { Clock::Const } else { clock.max(guard) }
+    if clock <= Clock::Param && guard > Clock::Param && !is_panic(body, e) { Clock::Const } else { clock.max(guard) }
 }
 
 /// The operands that are in a position that is not a condition: the parts the plan goes on into (the conditional forms and the block
@@ -265,7 +265,7 @@ pub(super) fn operands(body: &Body, e: ExprId) -> Vec<ExprId> {
 pub(super) fn kept(body: &Body, known: &Known, e: ExprId) -> Result<bool, Fault> {
     let copy = body.view.is_copy(body.ty_id(e)?) || is_panic(body, e);
     let read_in_place = has_state(body, e) && reads_loop(body, known, e)?;
-    // A name of an event read at a tick (`d at (sample / 4)`) is the last value at that tick, so it is a part of its own, which a name of the parameter kinds is not (§11.3).
+    // A name of an event read at a tick (`d at (sample / 4)`) is the last value at that tick, so it is a part of its own, which a name of the tickless clocks is not (§11.3).
     let slow_event = match &body.ast.expr(e).kind {
         ExprKind::At { expr, clock } if clock.ratio.is_some() => {
             matches!(stage_of(body, known, e, *expr)?, Clock::Event(_)) && atom(body, *expr)

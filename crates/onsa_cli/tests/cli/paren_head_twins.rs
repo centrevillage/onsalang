@@ -21,7 +21,7 @@ flow rs(x: F32 at sample) -> F32 at sample {
   y
 }
 flow lp(x: F32 at sample) -> F32 at sample { prev~(x) }
-flow acc(f: F32 at block) -> F32 at sample {
+flow acc(f: F32 at param) -> F32 at sample {
   let n = f + prev~(^n)
   n
 }
@@ -46,7 +46,7 @@ const PLACES: [&str; 9] = [
 fn program(place: &str, chain: &str) -> String {
     let body = place.replace("{E}", chain);
     format!(
-        "{HEAD}pub flow top(x: F32 at sample, f: F32 at block, c: Bool at sample, r: Bool at sample) -> F32 at sample {{\n  {body}\n}}\n"
+        "{HEAD}pub flow top(x: F32 at sample, f: F32 at param, c: Bool at sample, r: Bool at sample) -> F32 at sample {{\n  {body}\n}}\n"
     )
 }
 
