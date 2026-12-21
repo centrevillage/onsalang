@@ -101,7 +101,8 @@ GOOD = {"clean", "no-candidate"}  # the stops of `--fix-loop` that `loops` takes
 FLOW_DECL = re.compile(r"^(?:pub(?:\(\w+\))? |priv )?flow (\w+)", re.M)
 RUN_C = ROOT / "tools/run_c"  # the benches of `run-c`: not below tests, std or examples, so no case nor seed
 CC = "clang"
-CFLAGS = ("-std=c11", "-O2", "-ffp-contract=off", "-fno-fast-math")  # `run-c`'s, the same for both binaries
+CFLAGS = ("-std=c11", "-O2", "-ffp-contract=off", "-fno-fast-math",  # `run-c`'s, the same for both binaries
+          *(("-D_POSIX_C_SOURCE=200809L",) if sys.platform == "linux" else ()))  # the clock of bench.h
 REPS = "5"  # the runs a process of a bench of `run-c` times, its least kept (tools/run_c/bench.h)
 CHUNK = 100  # the inputs of a run of `phases`, the order of the binaries turned round a chunk
 GUARD = ("4", "600")  # the GB and the seconds of `guard.py run` around a run of `phases`
