@@ -72,6 +72,9 @@ typedef struct onsa__instance {
   void *state, *bulk, *events, *output;
   onsa__event* pending;
   onsa__keys* keys;
+  float* fade;
+  const float** faded;
+  uint32_t fade_len, fade_pos;
   uint32_t ports, capacity, limit, cap;
   bool playing, dropped;
 } onsa__instance;
@@ -86,7 +89,7 @@ typedef struct onsa__call {
   onsa__instance* inst;
   void *events, *output;
   uint32_t len, cap, written, end, count, moves;
-  bool playing, zero, missed; /* Host state and a change lost to a full queue. */
+  bool playing, zero, missed; /* Host state and a change lost to overflow or reset. */
   void (*invoke)(struct onsa__call*);
   void* context;
   const void* sink;
@@ -355,14 +358,47 @@ static bool onsa__load(const onsa__flow* f, onsa__value* values, onsa__input* in
 
 static void onsa__transport(onsa__call* c, uint32_t time, bool playing, bool zero);
 
+/* §14.3: std.dsp.line~(1.0, 0.002), including the F32 rounding of the
+   length and the distance from the end (no accumulation of rounding errors). */
+static bool onsa__allocate_fade(onsa__instance* s, uint32_t channels, float rate) {
+  if (!channels) return true;
+  float n = 0.002f * rate + 0.5f;
+  if (!(n >= 1)) return true;
+  s->fade_len = n >= 0x1p32f ? UINT32_MAX : (uint32_t)n;
+  if (SIZE_MAX / sizeof(float) / channels < s->fade_len) return false;
+  s->fade = malloc((size_t)channels * s->fade_len * sizeof(float));
+  s->faded = malloc((size_t)channels * sizeof *s->faded);
+  return s->fade && s->faded;
+}
+
+static void onsa__fade(onsa__call* c) {
+  onsa__instance* s = c->inst;
+  float step = 1.0f / (float)s->fade_len;
+  uint32_t left = s->fade_len - s->fade_pos;
+  for (uint32_t ch = 0; ch < c->flow->in_channels; ch++) {
+    float* b = s->fade + (size_t)ch * s->fade_len;
+    for (uint32_t i = 0; i < c->frames; i++)
+      b[i] = c->in[ch][i] * (1.0f - (float)(left - 1 - i) * step);
+    s->faded[ch] = b;
+  }
+  s->fade_pos += c->frames;
+  c->in = s->faded;
+}
+
+static uint32_t onsa__span(const onsa__call* c, uint32_t frames) {
+  const onsa__instance* s = c->inst;
+  if (c->flow->per_frame && frames > s->limit) frames = s->limit;
+  uint32_t left = s->fade_len - s->fade_pos;
+  return left && frames > left ? left : frames;
+}
+
 /* The pending positions are absolute within the host call. Convert just the
    prefix before the cut, retaining events at the cut for the new parameters. */
 static void onsa__run(onsa__call* c, uint32_t end) {
   const onsa__flow* f = c->flow;
   onsa__instance* s = c->inst;
   while (c->pos < end) {
-    c->frames = end - c->pos;
-    if (f->per_frame && c->frames > s->limit) c->frames = s->limit;
+    c->frames = onsa__span(c, end - c->pos);
     uint32_t next = c->pos + c->frames;
     c->len = 0;
     while (c->len < c->count && s->pending[c->len].time < next) {
@@ -371,15 +407,17 @@ static void onsa__run(onsa__call* c, uint32_t end) {
       if (f->inputs[e.input].kind == ONSA_EVENT_TRANSPORT_EVENT)
         s->playing = e.value != ONSA_TRANSPORT_STOP;
     }
+    const float** in = c->in;
+    if (s->fade_pos < s->fade_len) onsa__fade(c);
     c->invoke(c);
+    c->in = in;
     c->count -= c->len;
     if (c->count && c->len) memmove(s->pending, s->pending + c->len, c->count * sizeof *s->pending);
     c->params = NULL;
     c->pos = next;
     for (uint32_t i = 0; i < f->in_channels; i++) c->in[i] += c->frames;
     for (uint32_t i = 0; i < f->out_channels; i++) c->out[i] += c->frames;
-    /* After a drop the full queue is consumed here. Reconcile with the
-       host before any event of the new interval (no moves remain). */
+    /* After a drop or reset, reconcile with the host before the next interval. */
     if (c->missed && next < c->end) {
       bool playing = c->playing;
       c->missed = false;
@@ -389,7 +427,7 @@ static void onsa__run(onsa__call* c, uint32_t end) {
   }
 }
 
-static bool onsa__enqueue(onsa__call* c, uint32_t time, uint32_t input, uint32_t value) {
+static bool onsa__room(onsa__call* c, uint32_t time) {
   onsa__instance* s = c->inst;
   while (c->count == s->capacity) {
     uint32_t last = s->pending[c->count - 1].time;
@@ -397,16 +435,20 @@ static bool onsa__enqueue(onsa__call* c, uint32_t time, uint32_t input, uint32_t
     else if (last > c->pos) onsa__run(c, last);
     else {
       if (c->moves == 8 || c->pos + 1 == c->end) {
-        // SPEC-GAP(S-1481): report dropped events on the main thread in U2.
         s->dropped = true;
         return false;
       }
+      c->moves++; /* Recovery may enqueue the transport again inside run. */
       onsa__run(c, c->pos + 1);
-      c->moves++;
     }
   }
+  return true;
+}
+
+static bool onsa__enqueue(onsa__call* c, uint32_t time, uint32_t input, uint32_t value) {
+  if (!onsa__room(c, time)) return false;
   if (time < c->pos) time = c->pos;
-  s->pending[c->count++] = (onsa__event){ time, input, value };
+  c->inst->pending[c->count++] = (onsa__event){ time, input, value };
   return true;
 }
 
@@ -419,11 +461,28 @@ static void onsa__transport(onsa__call* c, uint32_t time, bool playing, bool zer
     if (c->flow->inputs[i].kind == ONSA_EVENT_TRANSPORT_EVENT && !onsa__enqueue(c, time, i, v)) c->missed = true;
 }
 
-static void onsa__midi(onsa__call* c, uint32_t time, onsa__keys* p, uint32_t status, uint32_t key, uint32_t v) {
-  if (!onsa__enqueue(c, time, p->input, status << 16 | key << 8 | v) || key >= 128) return;
+static void onsa__hold(onsa__keys* p, uint32_t status, uint32_t key, uint32_t v) {
+  if (key >= 128) return;
   uint16_t bit = (uint16_t)(1u << (status & 15));
   if ((status & 0xf0) == 0x90 && v) p->held[key] |= bit;
   else if ((status & 0xf0) == 0x80 || (status & 0xf0) == 0x90) p->held[key] &= (uint16_t)~bit;
+}
+
+static void onsa__midi(onsa__call* c, uint32_t time, onsa__keys* p, uint32_t status, uint32_t key, uint32_t v) {
+  if (onsa__enqueue(c, time, p->input, status << 16 | key << 8 | v)) onsa__hold(p, status, key, v);
+}
+
+/* A full queue can leave events at the cut. Only those keys survive a reset. */
+static void onsa__restore_keys(onsa__call* c) {
+  onsa__instance* s = c->inst;
+  for (uint32_t i = c->len; i < c->count; i++) {
+    onsa__event e = s->pending[i];
+    for (uint32_t k = 0; k < s->ports; k++) {
+      if (s->keys[k].input != e.input) continue;
+      onsa__hold(&s->keys[k], e.value >> 16, e.value >> 8 & 255, e.value & 255);
+      break;
+    }
+  }
 }
 
 static void onsa__note(onsa__call* c, uint32_t time, int port, int ch, int key, bool on, double velocity) {
@@ -437,12 +496,17 @@ static void onsa__note(onsa__call* c, uint32_t time, int port, int ch, int key, 
     else for (int k = 0; k < 128; k++) {
       if (!p->held[k] || (key != -1 && key != k)) continue;
       for (int j = 0; j < 16; j++)
-        if ((ch == -1 || ch == j) && (p->held[k] >> j & 1)) onsa__midi(c, time, p, 0x80 | j, k, v);
+        if ((ch == -1 || ch == j) && (p->held[k] >> j & 1)) {
+          /* Making room can reset the flow before this note off. */
+          if (onsa__room(c, time) && (p->held[k] >> j & 1)) onsa__midi(c, time, p, 0x80 | j, k, v);
+        }
     }
   }
 }
 
 static void onsa__instance_free(onsa__instance* i) {
+  free(i->fade);
+  free(i->faded);
   free(i->state);
   free(i->bulk);
   free(i->events);
@@ -455,10 +519,7 @@ static void onsa__instance_free(onsa__instance* i) {
 static bool onsa__instance_start(onsa__instance* i, const onsa__flow* f, float sample_rate) {
   i->state = malloc(f->size);
   i->bulk = f->bulk_size != 0 ? malloc(f->bulk_size) : NULL;
-  if (i->state != NULL && (i->bulk != NULL || f->bulk_size == 0)
-      && f->init(i->state, i->bulk, sample_rate) == 0) return true;
-  // SPEC-GAP(S-1465): failed init ends the lifetime of both regions and fails activation.
-  onsa__instance_free(i);
-  return false;
+  return i->state && (i->bulk || !f->bulk_size) && f->init(i->state, i->bulk, sample_rate) == 0
+      && onsa__allocate_fade(i, f->in_channels, sample_rate);
 }
 #endif

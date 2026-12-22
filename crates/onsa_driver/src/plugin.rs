@@ -132,6 +132,7 @@ pub(super) fn clap_files(
         "events.h",
         "ext/audio-ports.h",
         "ext/latency.h",
+        "ext/log.h",
         "ext/note-ports.h",
         "ext/params.h",
         "ext/state.h",

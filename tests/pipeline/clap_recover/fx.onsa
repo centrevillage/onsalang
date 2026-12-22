@@ -1,0 +1,141 @@
+// M10-03 U2/t: the flows that the plugins of tests/pipeline/clap_recover name (spec 14.3 "状態と構成", 14.2, 11.11, 9.2;
+// S-1465, S-583, S-1477): the fade-in, a panic and the recovery, the log, a failed init. The flows of `@host` (U3/t) are in
+// hostinfo.onsa. No flow uses a function that is not an exact operation of integers, F32 or F64; the fade-in values come from
+// `line~` in the reference of the test (see clap_recover.rs), not from this file.
+
+use std.midi
+use std.transport
+
+pub struct Pair {
+  a: F32,
+  b: F32,
+}
+
+// ---- U2: the fade-in ----------------------------------------------------------------------------------------------------
+
+// y[n] = 0.75 x[n] + 0.5 y[n-1]
+@export
+pub flow mono(x: F32 at sample) -> F32 at sample {
+  let y = 0.75 * x + 0.5 * prev~(^y)
+  y
+}
+
+// l[n] = x0[n] + 0.5 l[n-1];  r[n] = x1[n] - 0.25 r[n-1] + 0.125 x0[n]
+@export
+pub flow stereo(x: [F32; 2] at sample) -> [F32; 2] at sample {
+  let l = x[0] + 0.5 * prev~(^l)
+  let r = x[1] - 0.25 * prev~(^r) + 0.125 * x[0]
+  [l, r]
+}
+
+// Two inputs. a[n] = a[n] + 0.5 b[n] + 0.25 a[n-1];  b[n] = b[n-40] (a delay line).
+@export
+pub flow two(a: F32 at sample, b: F32 at sample) -> Pair at sample {
+  let s = a + 0.5 * b + 0.25 * prev~(^s)
+  let q = delay~(b, 40)
+  Pair { a: s, b: q }
+}
+
+// A feedback delay: y[n] = x[n] + 0.5 y[n-37].
+@export
+pub flow reverb(x: F32 at sample) -> F32 at sample {
+  let y = x + 0.5 * delay~(^y, 37)
+  y
+}
+
+// y[n] = g x[n] + 0.5 y[n-1]
+@export
+pub flow gain(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0) g: F32 at param) -> F32 at sample {
+  let y = g * x + 0.5 * prev~(^y)
+  y
+}
+
+// g is 1 after a note on and 0 after a note off (0 at first); y[n] = (1 + g) x[n] + 0.5 y[n-1]. A note on of key 99 indexes
+// out of the array in the event stage (§9.2, §11.11).
+@export
+pub flow notes(m: midi.Message at event, x: F32 at sample) -> F32 at sample {
+  let t = [0.0]
+  let bad: U32 = if midi.is_note_on(m) && (midi.note(m) as U32) == 99 { 1 } else { 0 }
+  let z: F32 = t[bad]
+  let held = prev~(^on)
+  let on: F32 = if midi.is_note_on(m) { 1.0 + z } else if midi.is_note_off(m) { 0.0 } else { held }
+  let y = (1.0 + (on at sample)) * x + 0.5 * prev~(^y)
+  y
+}
+
+// ---- U2: the recovery ---------------------------------------------------------------------------------------------------
+
+// A sample of 100 or more indexes out of the array in the sample stage: y[n] = g x[n] + 0.5 y[n-1].
+@export
+pub flow boom_s(x: F32 at sample, @param(min: 0.0, max: 4.0, default: 1.0) g: F32 at param) -> F32 at sample {
+  let t = [0.0]
+  let z = t[U32.trunc_sat(x / 100.0)]
+  let y = g * x + z + 0.5 * prev~(^y)
+  y
+}
+
+// y[n] = t[k] x[n] + 0.5 y[n-1], t = [1, 2, 4, 8]: a k of 4 or more indexes out of the array in the param stage.
+@export
+pub flow boom_p(x: F32 at sample, @param(min: 0, max: 7, default: 0) k: U32 at param) -> F32 at sample {
+  let t = [1.0, 2.0, 4.0, 8.0]
+  let g = t[k]
+  let y = g * x + 0.5 * prev~(^y)
+  y
+}
+
+// Every message back; a note on of key 99 panics in the event stage.
+@export
+pub flow keys(m: midi.Message at event) -> midi.Message at event {
+  let t = [0.0]
+  let bad: U32 = if midi.is_note_on(m) && (midi.note(m) as U32) == 99 { 1 } else { 0 }
+  let z: F32 = t[bad]
+  Some(if z > 0.5 { midi.Message.cc(0, 0, 0) } else { m })
+}
+
+// 1 START, 2 CONTINUE, 3 STOP.
+rt fn transport_code(t: transport.Event) -> U32 {
+  if transport.is_start(t) { 1 } else if transport.is_continue(t) { 2 } else { 3 }
+}
+
+// The last three transport events as the digits of a number of base 128 (the newest the lowest), 0 before the first. A note
+// on of key 99 panics.
+@export
+pub flow transports(t: transport.Event at event, m: midi.Message at event) -> F32 at sample {
+  let tab = [0.0]
+  let bad: U32 = if midi.is_note_on(m) && (midi.note(m) as U32) == 99 { 1 } else { 0 }
+  let z: F32 = tab[bad]
+  let c = transport_code(t)
+  let h: U32 = (prev~(^h) % 16384) * 128 + c
+  (F32.from(h) at sample) + (z at sample)
+}
+
+// sample_rate() of 60000 or more indexes out of the array in `init`; y = x.
+@export
+pub flow init_boom(x: F32 at sample) -> F32 at sample {
+  let t = [1.0]
+  let k = U32.trunc_sat(sample_rate() / 60000.0)
+  let z = t[k]
+  x * z
+}
+
+// ---- U2: no audio input, event outputs ----------------------------------------------------------------------------------
+
+// 1, 2, 3, ...
+@export
+pub flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}
+
+// A control change at every sample with the count, from 1.
+@export
+pub flow count_ev() -> midi.Message at event {
+  let n: U32 = prev~(^n) +% 1
+  Some(midi.Message.cc(0, 7, U8.narrow(n % 128).unwrap()))
+}
+
+// At every sample, floor(x * 127) as a control change (x is in [0, 1] in the tests).
+@export
+pub flow meter(x: F32 at sample) -> midi.Message at event {
+  Some(midi.Message.cc(0, 9, U8.narrow(U32.trunc_sat(x * 127.0)).unwrap()))
+}

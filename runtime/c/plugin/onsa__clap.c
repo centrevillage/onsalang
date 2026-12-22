@@ -5,6 +5,7 @@
 #include "clap/factory/plugin-factory.h"
 #include "clap/ext/audio-ports.h"
 #include "clap/ext/latency.h"
+#include "clap/ext/log.h"
 #include "clap/ext/note-ports.h"
 #include "clap/ext/params.h"
 #include "clap/ext/state.h"
@@ -23,6 +24,13 @@ static const clap_plugin_descriptor_t onsa__descs[] = { ONSA__PLUGINS(ONSA__DESC
 static const onsa__flow* const onsa__flows[] = { ONSA__PLUGINS(ONSA__FLOW) };
 enum { ONSA__PLUGIN_COUNT = sizeof(onsa__descs) / sizeof(onsa__descs[0]) };
 
+// SPEC-GAP(S-1481): Split at fade end, discard rejected output and log each audio error once per activation on the main thread.
+enum { ONSA__FAILED = 1, ONSA__DROPPED = 2 };
+typedef struct { const char *activate, *process, *drop; } onsa__messages;
+#define ONSA__MESSAGES(flow, id, name, vendor, version, category) \
+  { id " failed to activate", id " failed to process audio and was reset", id " dropped input events" },
+static const onsa__messages onsa__logs[] = { ONSA__PLUGINS(ONSA__MESSAGES) };
+
 typedef struct onsa__clap {
   clap_plugin_t plugin;
   const clap_host_t* host;
@@ -30,6 +38,10 @@ typedef struct onsa__clap {
   onsa__instance inst;
   onsa__value* values;
   atomic_bool changed;
+  const clap_host_log_t* log;
+  const onsa__messages* messages;
+  atomic_uint errors;
+  unsigned reported; /* Main thread only. */
   void* params;
   uint32_t latency; /* Main thread only, retained across activations. */
   const float** in; /* Both pointer arrays live in the allocation after this instance. */
@@ -145,10 +157,27 @@ static void onsa__refresh(onsa__clap* c, onsa__call* call) {
   call->params = c->params;
 }
 
+static void CLAP_ABI onsa__reset(const clap_plugin_t* p);
+
+static void onsa__notify(onsa__clap* c, unsigned error) {
+  if (c->log && !(atomic_fetch_or(&c->errors, error) & error)) c->host->request_callback(c->host);
+}
+
+static void onsa__recover(onsa__clap* c) {
+  onsa__notify(c, ONSA__FAILED);
+  onsa__reset(&c->plugin);
+}
+
 static void onsa__invoke(onsa__call* call) {
   onsa__clap* c = call->context;
   onsa__refresh(c, call);
-  c->flow->process(c->inst.state, call);
+  if (c->flow->process(c->inst.state, call)) {
+    /* A start still being enqueued will reach the new state on its own. */
+    if (call->playing && c->inst.playing) call->missed = true;
+    onsa__recover(c);
+    onsa__restore_keys(call);
+    return;
+  }
   const clap_output_events_t* out = call->sink;
   for (uint32_t i = 0; i < call->written; i++) {
     uint32_t pos, v;
@@ -170,6 +199,13 @@ static void onsa__play(onsa__call* call, uint32_t time, const clap_event_transpo
 
 static void onsa__input_event(onsa__call* call, const clap_event_header_t* h) {
   if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) return;
+  /* Finish earlier intervals before expanding a wildcard against the keys:
+     a failure in one of them clears the table and restarts the fade. */
+  while (call->pos < call->end) {
+    uint32_t next = call->pos + onsa__span(call, call->end - call->pos);
+    if (next > h->time) break;
+    onsa__run(call, next);
+  }
   onsa__instance* s = call->inst;
   if (h->type == CLAP_EVENT_TRANSPORT) {
     if (call->flow->input_count > s->ports) onsa__play(call, h->time, (const clap_event_transport_t*)h);
@@ -237,7 +273,11 @@ static bool CLAP_ABI onsa__state_load(const clap_plugin_t* p, const clap_istream
 }
 static const clap_plugin_state_t onsa__state = { onsa__state_save, onsa__state_load };
 
-static bool CLAP_ABI onsa__init(const clap_plugin_t* p) { (void)p; return true; }
+static bool CLAP_ABI onsa__init(const clap_plugin_t* p) {
+  onsa__clap* c = onsa__self(p);
+  c->log = c->host->get_extension(c->host, CLAP_EXT_LOG);
+  return true;
+}
 static void CLAP_ABI onsa__destroy(const clap_plugin_t* p) {
   onsa__clap* c = onsa__self(p);
   free(c->values);
@@ -274,6 +314,7 @@ static bool onsa__allocate_events(onsa__clap* c, uint32_t max) {
 }
 
 static void onsa__initialized(onsa__clap* c) {
+  c->inst.fade_pos = 0;
   c->inst.playing = false;
   for (uint32_t i = 0; i < c->inst.ports; i++) memset(c->inst.keys[i].held, 0, sizeof c->inst.keys[i].held);
   atomic_store(&c->changed, true);
@@ -282,8 +323,13 @@ static void onsa__initialized(onsa__clap* c) {
 static bool CLAP_ABI onsa__activate(const clap_plugin_t* p, double sample_rate, uint32_t min, uint32_t max) {
   onsa__clap* c = onsa__self(p);
   (void)min;
-  if (!onsa__instance_start(&c->inst, c->flow, (float)sample_rate)) return false;
-  if (!onsa__allocate_events(c, max)) { onsa__instance_free(&c->inst); return false; }
+  if (!onsa__instance_start(&c->inst, c->flow, (float)sample_rate) || !onsa__allocate_events(c, max)) {
+    onsa__instance_free(&c->inst);
+    if (c->log) c->log->log(c->host, CLAP_LOG_ERROR, c->messages->activate);
+    return false;
+  }
+  atomic_store(&c->errors, 0);
+  c->reported = 0;
   onsa__initialized(c);
   const uint32_t latency = c->flow->latency(c->inst.state);
   if (latency != c->latency) {
@@ -316,8 +362,8 @@ static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const 
   const onsa__flow* f = c->flow;
   onsa__instance* s = &c->inst;
   onsa__call call = { .in = c->in, .out = c->out, .frames = q->frames_count };
-  if (!f->param_count && !f->input_count && !f->out_size) {
-    f->process(s->state, &call);
+  if (!f->param_count && !f->input_count && !f->out_size && s->fade_pos == s->fade_len) {
+    if (call.frames && f->process(s->state, &call)) onsa__recover(c);
   } else if (q->frames_count) {
     call.flow = f;
     call.inst = s;
@@ -330,9 +376,13 @@ static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const 
     call.cap = s->cap;
     call.playing = s->playing;
     if (f->input_count > s->ports) onsa__play(&call, 0, q->transport);
-    onsa__events(c, q->in_events, &call);
+    if (f->param_count || f->input_count) onsa__events(c, q->in_events, &call);
     onsa__run(&call, call.end);
-  } else {
+    if (s->dropped) {
+      onsa__notify(c, ONSA__DROPPED);
+      s->dropped = false;
+    }
+  } else if (f->param_count) {
     onsa__events(c, q->in_events, NULL); /* No interval: the values wait for the next call. */
   }
   return CLAP_PROCESS_CONTINUE;
@@ -346,7 +396,13 @@ static const void* CLAP_ABI onsa__extension(const clap_plugin_t* p, const char* 
   if (strcmp(id, CLAP_EXT_TAIL) == 0) return &onsa__tail;
   return NULL;
 }
-static void CLAP_ABI onsa__main(const clap_plugin_t* p) { (void)p; }
+static void CLAP_ABI onsa__main(const clap_plugin_t* p) {
+  onsa__clap* c = onsa__self(p);
+  unsigned pending = atomic_load(&c->errors) & ~c->reported;
+  c->reported |= pending;
+  if (pending & ONSA__FAILED) c->log->log(c->host, CLAP_LOG_ERROR, c->messages->process);
+  if (pending & ONSA__DROPPED) c->log->log(c->host, CLAP_LOG_WARNING, c->messages->drop);
+}
 
 /* Concurrent factory calls share only immutable tables. */
 static uint32_t CLAP_ABI onsa__count(const clap_plugin_factory_t* f) { (void)f; return ONSA__PLUGIN_COUNT; }
@@ -366,6 +422,8 @@ static const clap_plugin_t* CLAP_ABI onsa__create(const clap_plugin_factory_t* f
       onsa__start, onsa__stop, onsa__reset, onsa__process, onsa__extension, onsa__main };
     c->host = host;
     c->flow = flow;
+    c->messages = &onsa__logs[i];
+    atomic_init(&c->errors, 0);
     c->in = (const float**)(c + 1);
     c->out = (float**)(c->in + flow->in_channels);
     atomic_init(&c->changed, true);

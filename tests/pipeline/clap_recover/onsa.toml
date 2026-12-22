@@ -1,0 +1,126 @@
+[package]
+name = "clap_recover"
+edition = "2026"
+
+[export]
+prefix = "cr_"
+
+[targets.host]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+[targets.host.memory]
+bulk = true
+
+[[plugin]]
+flow = "fx.mono"
+id = "cr.mono"
+name = "mono"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.stereo"
+id = "cr.stereo"
+name = "stereo"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.two"
+id = "cr.two"
+name = "two"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.reverb"
+id = "cr.reverb"
+name = "reverb"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.gain"
+id = "cr.gain"
+name = "gain"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.notes"
+id = "cr.notes"
+name = "notes"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.boom_s"
+id = "cr.boom_s"
+name = "boom_s"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.boom_p"
+id = "cr.boom_p"
+name = "boom_p"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.keys"
+id = "cr.keys"
+name = "keys"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "fx.transports"
+id = "cr.transports"
+name = "transports"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.init_boom"
+id = "cr.init_boom"
+name = "init_boom"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.count"
+id = "cr.count"
+name = "count"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.count_ev"
+id = "cr.count_ev"
+name = "count_ev"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "fx.meter"
+id = "cr.meter"
+name = "meter"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"

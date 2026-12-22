@@ -18,14 +18,14 @@ const AUDIO_CASE: &str = "tests/pipeline/clap_audio";
 const META_CASE: &str = "tests/pipeline/clap_meta";
 pub const EVENTS_CASE: &str = "tests/pipeline/clap_events";
 pub const PARAMS_CASE: &str = "tests/pipeline/clap_params";
+const RECOVER_CASE: &str = "tests/pipeline/clap_recover";
 const HOST_C: &str = include_str!("clap_host.c");
 
 /// `CLAP_PROCESS_CONTINUE` (the status of every `process` of the wrapper, whatever `_process` returned).
 pub const CONTINUE: i32 = 1;
 /// `INT32_MAX`: a tail of this length or more is an infinite one (`clap_plugin_tail`).
 pub const INFINITE_TAIL: u32 = i32::MAX as u32;
-/// The frames from which a stream is compared, counted from the `activate` or the `reset` that starts it. 0 in M10-01; the fade-in that
-/// the wrapper puts on its own initializations (spec 14.3, M10-03) moves it, in this one place.
+/// Compare from the first frame, including the fade-in.
 pub const COMPARE_FROM: usize = 0;
 /// The greatest block that the tests give to `activate` (and so to `process`).
 pub const MAX_FRAMES: usize = 2048;
@@ -98,11 +98,38 @@ pub fn provisional_ports(s: &Shape) -> (Vec<PortExpect>, Vec<PortExpect>) {
     (side(s.ins), side(s.outs))
 }
 
+/// Apply §14.3 once to a channel starting at activation or reset. Each test rate
+/// uses a single run of std.dsp.line in the interpreter, up to its first 1.
+pub fn fade(rate: f32, x: &[f32]) -> Vec<f32> {
+    static RATE_44100: OnceLock<Vec<f32>> = OnceLock::new();
+    static RATE_48000: OnceLock<Vec<f32>> = OnceLock::new();
+    let gains = match rate {
+        44100.0 => &RATE_44100,
+        48000.0 => &RATE_48000,
+        _ => panic!("unexpected sample rate {rate}"),
+    }
+    .get_or_init(|| {
+        let mut g = interpret_raw("gain.line_gain", rate, 128, &[]).remove(0);
+        g.truncate(g.iter().position(|&v| v == 1.0).expect("line reaches 1"));
+        g
+    });
+    let mut y = x.to_vec();
+    for (sample, gain) in y.iter_mut().zip(gains) {
+        *sample *= gain;
+    }
+    y
+}
+
 /// The interpreter starts from init for each comparison.
 pub fn interpret(flow: &str, rate: f32, frames: usize, x: &[Vec<f32>]) -> Vec<Vec<f32>> {
+    let inputs: Vec<_> = x.iter().map(|row| fade(rate, row)).collect();
+    interpret_raw(&format!("fx.{flow}"), rate, frames, &inputs)
+}
+
+pub fn interpret_raw(name: &str, rate: f32, frames: usize, x: &[Vec<f32>]) -> Vec<Vec<f32>> {
     static BUILD: OnceLock<onsa_driver::BuildOutput> = OnceLock::new();
-    let build = BUILD.get_or_init(|| build_files(AUDIO_CASE));
-    onsa_diag::stack::run(|| conformance::interp_audio(build, &format!("fx.{flow}"), rate, frames as u32, x))
+    let build = BUILD.get_or_init(build_files);
+    onsa_diag::stack::run(|| conformance::interp_audio(build, name, rate, frames as u32, x))
 }
 
 pub fn signal(seed: u32, frames: usize) -> Vec<f32> {
@@ -526,9 +553,13 @@ impl Section {
 // Building and running
 // ---------------------------------------------------------------------------------------------
 
-fn build_files(rel: &str) -> onsa_driver::BuildOutput {
+fn build_files() -> onsa_driver::BuildOutput {
     onsa_diag::stack::run(|| {
-        let input = onsa_driver::read_input(Some(&case::repo_root().join(rel))).unwrap();
+        let mut input = onsa_driver::read_input(Some(&case::repo_root().join(AUDIO_CASE))).unwrap();
+        input.files.push(onsa_driver::SourceFile {
+            path: "gain.onsa".into(),
+            text: "use std.dsp.line\n@export pub flow line_gain() -> F32 at sample { line~(1.0, 0.002) }".into(),
+        });
         let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
         let analyzed =
             onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
@@ -622,6 +653,13 @@ pub(crate) fn sanitize(
         AUDIO_CASE => audio_run(shape("echo").id),
         META_CASE => audio_run(META[0].id),
         EVENTS_CASE => events::value_notes(),
+        RECOVER_CASE => Script::new()
+            .create("cr.boom_s")
+            .activate(48000.0, 200)
+            .process(Mode::InPlace, &[64], &[vec![1.0e6; 64]])
+            .cmd("onmain")
+            .cmd("logs")
+            .process(Mode::InPlace, &[200], &[signal(541, 200)]),
         PARAMS_CASE => Script::params_run(&[signal(340, 8)]),
         _ => return Ok(()),
     };
@@ -651,6 +689,12 @@ pub fn audio() -> &'static Bundle {
 pub fn meta() -> &'static Bundle {
     static B: OnceLock<Bundle> = OnceLock::new();
     B.get_or_init(|| Bundle::build(META_CASE))
+}
+
+/// tests/pipeline/clap_recover, built once.
+pub fn recover_bundle() -> &'static Bundle {
+    static B: OnceLock<Bundle> = OnceLock::new();
+    B.get_or_init(|| Bundle::build(RECOVER_CASE))
 }
 
 /// tests/pipeline/clap_events, built once.

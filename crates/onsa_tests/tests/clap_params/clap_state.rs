@@ -877,7 +877,7 @@ fn a_load_keeps_the_state_of_the_flow_and_the_amounts_of_modulation() {
     assert_eq!(gets(&r), [0.75, 0.5], "get_value is the loaded value, without the amount");
     assert_eq!(saves(&r), [(true, loaded)]);
     // no reset: y goes on; the amount 0.25 of `a` stays.
-    let want = ev_model(&x, &[(8, 0.5, 0.0), (16, 1.0, 0.5)]);
+    let want = ev_model(&fade(48000.0, &x), &[(8, 0.5, 0.0), (16, 1.0, 0.5)]);
     for (k, s) in r.all("process").iter().enumerate() {
         assert_outputs(&format!("call {k}"), &s.processed(), &[want[8 * k..8 * k + 8].to_vec()], COMPARE_FROM);
     }

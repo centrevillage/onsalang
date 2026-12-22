@@ -46,10 +46,18 @@
  *   outevents                -> outevents N refused R midisize S, then for each event that was taken since the last
  *                               "outevents": ev C T SPACE TYPE SIZE PORT HHHHHH   (C: the process call, counted from that
  *                               one; T: header.time; PORT and the 3 bytes for CLAP_EVENT_MIDI, else "- -")
+ * Recovery (M10-03 U2):
+ *   host-log 0|1             -> host-log N           (the next "create" gives clap.log to the plugin when 1, the default)
+ *   onmain                   -> onmain ok            (plugin->on_main_thread of the current instance)
+ *   logs                     -> logs N callbacks C, then for each message since the last "logs": log <severity> <hex of msg>
+ *                               (C: the clap_host.request_callback of this instance since the last "logs"; both are cleared)
+ *   xtransports <k> {-|<x>}*k -> xtransports k      (as "transports", with every field of clap_event_transport)
+ *       <x> = <flags> <song_pos_beats> <tempo B> <bar_start> <tsig_num> <tsig_denom>   (beats in CLAP's fixed point)
  * The same buffer (inplace) is given only to a pair that the input port names in in_place_pair and that has the same channels. */
 #include <clap/entry.h>
 #include <clap/events.h>
 #include <clap/ext/audio-ports.h>
+#include <clap/ext/log.h>
 #include <clap/ext/note-ports.h>
 #include <clap/ext/latency.h>
 #include <clap/ext/params.h>
@@ -69,6 +77,7 @@
 #define MAXP 16
 #define MAXC 2
 #define MAXK 64
+#define MAXL 16
 typedef struct {
   const clap_plugin_t *p;
   clap_host_t host;
@@ -78,6 +87,11 @@ typedef struct {
   int64_t steady;
   unsigned rescans, rescan_flags; /* clap_host_params.rescan of this instance, from its create */
   int no_params;                  /* this host gives no clap.params */
+  int no_log;                     /* this host gives no clap.log */
+  unsigned callbacks;             /* clap_host.request_callback, since the last "logs" */
+  char *logs[MAXL];
+  int sevs[MAXL];
+  unsigned nlogs;
   clap_audio_port_info_t port[2][MAXP];
   float *buf[2][MAXP][MAXC];
 } Inst;
@@ -96,7 +110,22 @@ static void on_clear(const clap_host_t *h, clap_id id, clap_param_clear_flags fl
 static void host_nop(const clap_host_t *h) { (void)h; }
 static const clap_host_params_t host_params = { on_rescan, on_clear, host_nop };
 static int give_params = 1; /* the command host-params */
+/* ---- the log and the callback (M10-03 U2) ---- */
+static int give_log = 1; /* the command host-log */
+static void on_request_callback(const clap_host_t *h) { ((Inst *)h->host_data)->callbacks++; }
+static void on_log(const clap_host_t *h, clap_log_severity severity, const char *msg) {
+  Inst *s = (Inst *)h->host_data;
+  if (s->nlogs == MAXL) return; /* more than any test expects: the count shows it */
+  size_t n = strlen(msg);
+  char *c = malloc(n + 1);
+  if (!c) exit(2);
+  memcpy(c, msg, n + 1);
+  s->sevs[s->nlogs] = (int)severity;
+  s->logs[s->nlogs++] = c;
+}
+static const clap_host_log_t host_log = { on_log };
 static const void *host_ext(const clap_host_t *h, const char *id) {
+  if (strcmp(id, CLAP_EXT_LOG) == 0 && !((Inst *)h->host_data)->no_log) return &host_log;
   if (strcmp(id, CLAP_EXT_PARAMS) == 0 && !((Inst *)h->host_data)->no_params) return &host_params;
   return strcmp(id, CLAP_EXT_LATENCY) == 0 ? &host_latency : NULL;
 }
@@ -261,7 +290,7 @@ static void read_events(Evs *e) {
 static unsigned ntransports;
 static int has_transport[MAXK];
 static clap_event_transport_t transports[MAXK];
-static void do_transports(void) {
+static void do_transports(bool extended) {
   if (scanf(" %u", &ntransports) != 1 || ntransports > MAXK) exit(2);
   for (unsigned i = 0; i < ntransports; i++) {
     int c = getchar();
@@ -271,7 +300,17 @@ static void do_transports(void) {
     ungetc(d, stdin);
     ungetc(c, stdin);
     has_transport[i] = 1;
-    read_transport(&transports[i], 0);
+    clap_event_transport_t *t = &transports[i];
+    read_transport(t, 0);
+    if (extended) {
+      long long bar;
+      unsigned num, den;
+      t->tempo = read_double();
+      if (scanf(" %lld %u %u", &bar, &num, &den) != 3 || num > 0xffff || den > 0xffff) exit(2);
+      t->bar_start = bar;
+      t->tsig_num = (uint16_t)num;
+      t->tsig_denom = (uint16_t)den;
+    }
   }
 }
 /* A string of an array of the plugin: one with no end inside the array is marked with "!". */
@@ -641,8 +680,9 @@ int main(int argc, char **argv) {
       if (scanf(" %511s", w) != 1 || ninst == MAXI) return 2;
       char *id = unhex(w);
       s = &insts[ninst];
-      s->host = (clap_host_t){ CLAP_VERSION_INIT, s, "onsa-test-host", "onsa", "", "1", host_ext, host_nop, host_nop, host_nop };
+      s->host = (clap_host_t){ CLAP_VERSION_INIT, s, "onsa-test-host", "onsa", "", "1", host_ext, host_nop, host_nop, on_request_callback };
       s->no_params = !give_params;
+      s->no_log = !give_log;
       if (old) s->host.clap_version.major = 0;
       s->p = factory->create_plugin(factory, &s->host, id);
       free(id);
@@ -652,6 +692,9 @@ int main(int argc, char **argv) {
     } else if (!strcmp(w, "select")) {
       if (scanf(" %u", &cur) != 1 || cur >= ninst) return 2;
       printf("select %u\n", cur);
+    } else if (!strcmp(w, "host-log")) {
+      if (scanf(" %d", &give_log) != 1) return 2;
+      printf("host-log %d\n", give_log);
     } else if (!strcmp(w, "host-params")) {
       if (scanf(" %d", &give_params) != 1) return 2;
       printf("host-params %d\n", give_params);
@@ -700,9 +743,9 @@ int main(int argc, char **argv) {
       do_process(s);
     } else if (!strcmp(w, "noteports")) {
       do_noteports(s->p);
-    } else if (!strcmp(w, "transports")) {
-      do_transports();
-      printf("transports %u\n", ntransports);
+    } else if (!strcmp(w, "transports") || !strcmp(w, "xtransports")) {
+      do_transports(w[0] == 'x');
+      printf("%s %u\n", w, ntransports);
     } else if (!strcmp(w, "outlist")) {
       if (scanf(" %511s", w) != 1) return 2;
       outmode = !strcmp(w, "accept") ? 0 : !strcmp(w, "refuse") ? 1 : 2;
@@ -722,6 +765,18 @@ int main(int argc, char **argv) {
       do_load(s);
     } else if (!strcmp(w, "rescans")) {
       printf("rescans %u flags %u\n", s->rescans, s->rescan_flags);
+    } else if (!strcmp(w, "onmain")) {
+      s->p->on_main_thread(s->p);
+      printf("onmain ok\n");
+    } else if (!strcmp(w, "logs")) {
+      printf("logs %u callbacks %u\n", s->nlogs, s->callbacks);
+      for (unsigned i = 0; i < s->nlogs; i++) {
+        printf("log %d ", s->sevs[i]);
+        hex(s->logs[i]);
+        printf("\n");
+        free(s->logs[i]);
+      }
+      s->nlogs = s->callbacks = 0;
     } else if (!strcmp(w, "reset")) {
       if (!s->active) return 2;
       s->p->reset(s->p); printf("reset ok\n");
@@ -737,6 +792,7 @@ int main(int argc, char **argv) {
     fflush(stdout);
   }
   for (unsigned i = 0; i < ninst; i++) if (insts[i].alive) { close_inst(&insts[i]); insts[i].p->destroy(insts[i].p); }
+  for (unsigned i = 0; i < ninst; i++) for (unsigned j = 0; j < insts[i].nlogs; j++) free(insts[i].logs[j]);
   entry->deinit();
   return 0;
 }

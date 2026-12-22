@@ -21,8 +21,7 @@
 //!    plugin is whole again.
 //!
 //! Not written, because the spec does not say: the first `changed` of an instance (does the latency before the first `activate` count as
-//! 0?); the calls between a panic and the host's `reset` (§14.3 has the wrapper reset on its own, M10-03; a wrapper of M10-01 stays
-//! silent); the `port_type` and the other fields of the descriptors (url, description); the tail of a plugin that is not activated.
+//! 0?); the `port_type` and the other fields of the descriptors (url, description); the tail of a plugin that is not activated.
 
 use onsa_tests::clap::*;
 
@@ -373,11 +372,10 @@ fn an_export_that_no_row_names_is_no_plugin_and_two_rows_can_name_one_flow() {
 
 #[test]
 fn a_panic_of_the_sample_stage_zeroes_the_call_and_the_host_reset_brings_the_sound_back() {
-    // boom: y = t[trunc x] + 0.5 y[-1], t = [1, 2, 4, 8]. 9.0 indexes out of the array: the second call panics at its frame 5, so all 8 of its
-    // frames are 0 (§9.2, §11.6: the frames done before the panic too), and the status is CLAP_PROCESS_CONTINUE as for every call (the host is
-    // not told of an error). The call after the host's reset starts from the state of init: it equals the first.
+    // boom indexes a four-element table. At frame 5 of the second call, 96.0 is still out of range after fading.
+    // All eight frames are zero (§9.2), the status is CLAP_PROCESS_CONTINUE, and the host reset repeats the first call.
     let ok = vec![0.0f32, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0];
-    let bad = vec![1.0f32, 2.0, 3.0, 0.0, 1.0, 9.0, 2.0, 3.0];
+    let bad = vec![1.0f32, 2.0, 3.0, 0.0, 1.0, 96.0, 2.0, 3.0];
     let r = audio().run(
         &Script::new()
             .create("ca.boom")
@@ -406,7 +404,9 @@ fn a_panic_of_the_sample_stage_zeroes_the_call_and_the_host_reset_brings_the_sou
 fn the_interpreter_agrees_with_values_worked_out_by_hand() {
     // Worked out from the bodies of tests/pipeline/clap_audio/fx.onsa with exact binary fractions (the same values are asserted by a test
     // block of the language that was run with `onsa test` before this test was written).
-    let m = |f: &str, rate: f32, x: Vec<Vec<f32>>| interpret(f, rate, x.first().map_or(2, |c| c.len()), &x);
+    let m = |f: &str, rate: f32, x: Vec<Vec<f32>>| {
+        interpret_raw(&format!("fx.{f}"), rate, x.first().map_or(2, |c| c.len()), &x)
+    };
     assert_eq!(m("mono", 48000.0, vec![vec![1.0, 0.0, 0.0, 2.0]]), vec![vec![0.75, 0.375, 0.1875, 1.59375]]);
     assert_eq!(
         m("stereo", 48000.0, vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]]),

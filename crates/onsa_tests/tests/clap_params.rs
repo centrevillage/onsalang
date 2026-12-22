@@ -509,6 +509,7 @@ fn a_change_takes_effect_at_its_frame() {
         &rows(128, 144),
     ));
     let got = processes(&r);
+    let x: Vec<_> = x.iter().map(|row| fade(48000.0, row)).collect();
     let want = split_model(&x, &timeline(&changes(), "a", 0.5, 144), &timeline(&changes(), "b", 0.0, 144));
     let part = |from: usize, to: usize| want.iter().map(|c| c[from..to].to_vec()).collect::<Vec<_>>();
     assert_outputs("the call with the changes", &got[0], &part(0, 128), COMPARE_FROM);
@@ -528,6 +529,7 @@ fn changes_at_one_frame_are_one_call_and_no_call_has_no_frame() {
         .events(&[set(0, "k", 4.0), set(0, "k", 3.0)])
         .process(Mode::Separate, &[8], &part(32, 40)));
     let mut y = 0.0f32;
+    let x = fade(48000.0, &x[0]);
     let want: Vec<f32> = (0..40)
         .map(|n| {
             let g = match n {
@@ -536,7 +538,7 @@ fn changes_at_one_frame_are_one_call_and_no_call_has_no_frame() {
                 24..=31 => 4.0,
                 _ => 8.0,
             };
-            y = g * x[0][n] + 0.5 * y;
+            y = g * x[n] + 0.5 * y;
             y
         })
         .collect();
@@ -551,7 +553,8 @@ fn the_output_does_not_depend_on_how_the_frames_are_split_into_calls() {
     events.extend([set(128, "b", 1.5), set(129, "b", -1.0), set(199, "a", -2.0)]);
     let x = split_inputs(200);
     let (a, b) = (timeline(&events, "a", 0.5, 200), timeline(&events, "b", 0.0, 200));
-    let want = split_model(&x, &a, &b);
+    let faded: Vec<_> = x.iter().map(|row| fade(48000.0, row)).collect();
+    let want = split_model(&faded, &a, &b);
     let sevens: Vec<usize> = std::iter::repeat_n(7, 28).chain([4]).collect();
     let splits: [(Mode, &[usize]); 7] = [
         (Mode::Separate, &[200]),
@@ -573,7 +576,7 @@ fn the_output_does_not_depend_on_how_the_frames_are_split_into_calls() {
     for (k, p) in processes(&r).iter().enumerate() {
         assert_outputs(&format!("split {:?}", splits[k].1), p, &want, COMPARE_FROM);
     }
-    model_agrees_with_the_reference_evaluator(&x, &events, &a, &b, &want);
+    model_agrees_with_the_reference_evaluator(&faded, &events, &a, &b, &want);
 }
 
 /// The model against the reference evaluator at the boundary (14.2), with one `process` for each part between two changes.
@@ -644,7 +647,7 @@ fn ev_model(x: &[f32], parts: &[(usize, f32, f32)]) -> Vec<f32> {
 
 /// The outputs of calls of 8 frames of one instance of fx.ev, one after the other, against the model.
 fn check_ev_calls(what: &str, runs: &[Processed], x: &[f32], parts: &[(usize, f32, f32)]) {
-    let want = ev_model(x, parts);
+    let want = ev_model(&fade(48000.0, x), parts);
     assert_eq!(runs.len() * 8, want.len(), "{what}: the number of calls");
     for (k, p) in runs.iter().enumerate() {
         assert_outputs(&format!("{what}, call {k}"), p, &[want[8 * k..8 * k + 8].to_vec()], COMPARE_FROM);
@@ -791,12 +794,13 @@ fn reset_and_a_new_activation_keep_the_values_and_the_amounts() {
     let r = run(Script::params_run(&x));
     let runs = processes(&r);
     assert_eq!(runs.len(), 4);
-    // Every call starts from the state of init (the flow does not use the sample rate).
-    let kept = ev_model(&x[0], &[(8, 0.25, 0.5)]);
+    // Each call starts from init. The third has a different fade length.
     for (k, p) in runs[..3].iter().enumerate() {
-        assert_outputs(&format!("call {k}"), p, std::slice::from_ref(&kept), COMPARE_FROM);
+        let rate = if k == 2 { 44100.0 } else { 48000.0 };
+        let kept = ev_model(&fade(rate, &x[0]), &[(8, 0.25, 0.5)]);
+        assert_outputs(&format!("call {k}"), p, &[kept], COMPARE_FROM);
     }
-    let changed = ev_model(&x[0], &[(8, -1.0, 0.5)]);
+    let changed = ev_model(&fade(48000.0, &x[0]), &[(8, -1.0, 0.5)]);
     assert_outputs("after a flush while deactivated", &runs[3], &[changed], COMPARE_FROM);
     assert_eq!(values(&r), vec![0.25, 0.0, -1.0]);
 }
@@ -856,22 +860,9 @@ fn a_value_that_panics_gives_zeros_and_a_reset_with_a_right_value_brings_the_sou
         .process(Mode::Separate, &[8], &x));
     let runs = processes(&r);
     assert_eq!(runs.len(), 4);
-    assert_outputs("before the panic", &runs[0], &[boom_model(&x[0], 1.0)], COMPARE_FROM);
+    let x = fade(48000.0, &x[0]);
+    assert_outputs("before the panic", &runs[0], &[boom_model(&x, 1.0)], COMPARE_FROM);
     assert_eq!(runs[1].outs, vec![vec![0u32; 8]], "the call with the value that panics");
     assert_eq!(runs[2].outs, vec![vec![0u32; 8]], "after a reset the value is still there");
-    assert_outputs("after a reset and a right value", &runs[3], &[boom_model(&x[0], 2.0)], COMPARE_FROM);
-}
-
-/// Only until M10-03: the wrapper then resets on its own before the next call (14.3), and this test is deleted or turned round.
-#[test]
-fn until_m10_03_the_calls_after_a_panic_stay_silent_without_a_reset() {
-    let x = [signal(361, 8)];
-    let r = run(start("boom")
-        .events(&[set(0, "k", 5.0)])
-        .process(Mode::Separate, &[8], &x)
-        .events(&[set(0, "k", 1.0)])
-        .process(Mode::Separate, &[8], &x));
-    for (k, p) in processes(&r).iter().enumerate() {
-        assert_eq!(p.outs, vec![vec![0u32; 8]], "call {k}");
-    }
+    assert_outputs("after a reset and a right value", &runs[3], &[boom_model(&x, 2.0)], COMPARE_FROM);
 }

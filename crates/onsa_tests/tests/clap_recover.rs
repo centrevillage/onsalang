@@ -1,0 +1,750 @@
+//! CLAP recovery, fade-in, logging and failed activation (M10-03 U2/t, spec 14.3, 14.2, 9.2).
+//! The host runs tests/pipeline/clap_recover. Expected samples come from the reference
+//! flows in the interpreter and the F32 operations of fx.onsa.
+
+use onsa_interp::{Interp, Value, new_slot};
+use onsa_tests::clap::{events::In, *};
+
+// ---------------------------------------------------------------------------------------------
+// Commands, events and answers
+// ---------------------------------------------------------------------------------------------
+
+const RATE: f64 = 48000.0;
+
+/// The flags of `clap_event_transport`.
+const HAS_TEMPO: u32 = 1 << 0;
+const HAS_BEATS: u32 = 1 << 1;
+const HAS_TIME_SIG: u32 = 1 << 3;
+const PLAYING: u32 = 1 << 4;
+const ALL_INFO: u32 = HAS_TEMPO | HAS_BEATS | HAS_TIME_SIG;
+
+/// A `clap_event_transport`: the beats are CLAP's fixed point with 31 bits of fraction.
+#[derive(Clone, Copy)]
+struct Tr {
+    flags: u32,
+    beats: i64,
+    tempo: f64,
+    bar: i64,
+    num: u16,
+    den: u16,
+}
+
+fn fixed(beat: f64) -> i64 {
+    (beat * (1u64 << 31) as f64) as i64
+}
+
+impl Tr {
+    fn new(flags: u32, beat: f64, tempo: f64, bar: f64, num: u16, den: u16) -> Tr {
+        Tr { flags, beats: fixed(beat), tempo, bar: fixed(bar), num, den }
+    }
+    fn words(&self) -> String {
+        format!("{} {} {:016x} {} {} {}", self.flags, self.beats, self.tempo.to_bits(), self.bar, self.num, self.den)
+    }
+}
+
+fn on(at: usize, key: i32) -> In {
+    events::on(at, 0, key, 100.0 / 127.0)
+}
+
+fn off(at: usize, key: i32) -> In {
+    events::off(at, 0, key, 0.0)
+}
+
+fn choke_all(at: usize) -> In {
+    events::choke(at, -1, -1, 0.0)
+}
+
+trait RecoverCommands {
+    fn xtransports(self, calls: &[Option<Tr>]) -> Script;
+    fn logs(self) -> Script;
+    fn onmain(self) -> Script;
+}
+
+impl RecoverCommands for Script {
+    fn xtransports(self, calls: &[Option<Tr>]) -> Script {
+        let mut line = format!("xtransports {}", calls.len());
+        for c in calls {
+            line += &match c {
+                Some(t) => format!(" {}", t.words()),
+                None => " -".to_string(),
+            };
+        }
+        self.cmd(&line)
+    }
+    fn logs(self) -> Script {
+        self.cmd("logs")
+    }
+    fn onmain(self) -> Script {
+        self.cmd("onmain")
+    }
+}
+
+/// `create` of a plugin of tests/pipeline/clap_recover.
+fn made(flow: &str) -> Script {
+    Script::new().create(&format!("cr.{flow}"))
+}
+
+fn run(script: Script) -> Reply {
+    let r = recover_bundle().run(&script.destroy());
+    assert!(r.all("null").is_empty() && r.all("init-false").is_empty(), "create_plugin or init failed");
+    r
+}
+
+/// `run`, and every `activate` gave true.
+fn run_active(script: Script) -> Reply {
+    let r = run(script);
+    for s in r.all("activate") {
+        assert_eq!(s.0[0], "activate 1", "activate gave false");
+    }
+    r
+}
+
+/// Every `process` command, with the status of each call checked.
+fn processes(r: &Reply) -> Vec<Processed> {
+    let runs: Vec<Processed> = r.all("process").iter().map(|s| s.processed()).collect();
+    for (k, p) in runs.iter().enumerate() {
+        assert!(p.statuses.iter().all(|&s| s == CONTINUE), "process {k}: the status of each call: {:?}", p.statuses);
+    }
+    runs
+}
+
+/// The output channels of several `process` commands one after the other.
+fn joined(runs: &[Processed]) -> Processed {
+    let mut outs = runs[0].outs.clone();
+    for r in &runs[1..] {
+        for (o, more) in outs.iter_mut().zip(&r.outs) {
+            o.extend_from_slice(more);
+        }
+    }
+    Processed { statuses: Vec::new(), aliased: Vec::new(), outs }
+}
+
+/// `process` with calls of `chunks` frames; the host takes at most 64 of them in one command.
+fn process_in(mut s: Script, chunks: &[usize], channels: &[Vec<f32>]) -> Script {
+    let mut at = 0;
+    for part in chunks.chunks(64) {
+        let n: usize = part.iter().sum();
+        let rows: Vec<Vec<f32>> = channels.iter().map(|c| c[at..at + n].to_vec()).collect();
+        s = s.process(Mode::Separate, part, &rows);
+        at += n;
+    }
+    s
+}
+
+/// An output event: its frame (from the first call since the last `outevents`) and its three bytes.
+type Out = (usize, [u8; 3]);
+
+/// The answer of `outevents` for calls of `chunks` frames.
+fn outs(s: &Section, chunks: &[usize]) -> Vec<Out> {
+    let head: Vec<&str> = s.0[0].split(' ').collect();
+    let n: usize = head[1].parse().unwrap();
+    let mut starts = vec![0usize];
+    for c in chunks {
+        starts.push(starts.last().unwrap() + c);
+    }
+    let list: Vec<Out> = s.0[1..]
+        .iter()
+        .map(|line| {
+            let w: Vec<&str> = line.split(' ').collect();
+            let num = |k: usize| -> usize { w[k].parse().unwrap() };
+            let (call, time) = (num(1), num(2));
+            assert_eq!((num(3), num(4), num(6)), (0, 10, 0), "{line}: the core space, CLAP_EVENT_MIDI, port 0");
+            assert!(time < chunks[call], "{line}: the time is inside the call");
+            let byte = |k: usize| u8::from_str_radix(&w[7][2 * k..2 * k + 2], 16).unwrap();
+            (starts[call] + time, [byte(0), byte(1), byte(2)])
+        })
+        .collect();
+    assert_eq!(list.len(), n);
+    list
+}
+
+/// The answer of `logs`: the messages and the number of `request_callback` since the last `logs`.
+fn logged(s: &Section) -> (Vec<String>, u32) {
+    let head: Vec<&str> = s.0[0].split(' ').collect();
+    let messages: Vec<String> = s.0[1..]
+        .iter()
+        .map(|line| {
+            let hex = line.split(' ').nth(2).unwrap();
+            let bytes: Vec<u8> = if hex == "-" {
+                Vec::new()
+            } else {
+                (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
+            };
+            String::from_utf8(bytes).expect("a message in UTF-8")
+        })
+        .collect();
+    assert_eq!(messages.len(), head[1].parse::<usize>().unwrap());
+    (messages, head[3].parse().unwrap())
+}
+
+// ---------------------------------------------------------------------------------------------
+// The reference: flows in the interpreter
+// ---------------------------------------------------------------------------------------------
+
+/// The flows of fx.onsa with their sample inputs multiplied by `line~(1.0, 0.002)` (spec 14.3, std.dsp): what the wrapper feeds
+/// them after an initialization. A flow of one output channel each; `fade_gain` is the factor itself.
+const REFS: &str = r#"
+pub flow fade_gain() -> F32 at sample { line~(1.0, 0.002) }
+pub flow ref_mono(x: F32 at sample) -> F32 at sample { mono~(x * line~(1.0, 0.002)) }
+pub flow ref_reverb(x: F32 at sample) -> F32 at sample { reverb~(x * line~(1.0, 0.002)) }
+pub flow ref_stereo_l(l: F32 at sample, r: F32 at sample) -> F32 at sample {
+  let g = line~(1.0, 0.002)
+  let o = stereo~([l * g, r * g])
+  o[0]
+}
+pub flow ref_stereo_r(l: F32 at sample, r: F32 at sample) -> F32 at sample {
+  let g = line~(1.0, 0.002)
+  let o = stereo~([l * g, r * g])
+  o[1]
+}
+pub flow ref_two_a(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  let g = line~(1.0, 0.002)
+  let o = two~(a * g, b * g)
+  o.a
+}
+pub flow ref_two_b(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  let g = line~(1.0, 0.002)
+  let o = two~(a * g, b * g)
+  o.b
+}
+"#;
+
+/// A flow of the reference to run from its first tick: its name, the sample rate, the rows of its sample inputs and the ticks.
+struct Ref<'a> {
+    flow: &'static str,
+    rate: f32,
+    inputs: Vec<&'a [f32]>,
+    frames: usize,
+}
+
+/// The output of each of `wanted`, one sample for each tick, from a new state.
+fn reference(wanted: &[Ref]) -> Vec<Vec<f32>> {
+    let fx =
+        std::fs::read_to_string(onsa_tests::case::repo_root().join("tests/pipeline/clap_recover/fx.onsa")).unwrap();
+    let source = format!("use std.dsp.line\n{fx}{REFS}");
+    onsa_diag::stack::run(|| {
+        let input = onsa_driver::PackageInput::single_file("t.onsa", &source);
+        let mut loaded = onsa_driver::Loaded::from_input(input).unwrap();
+        let analyzed =
+            onsa_driver::analyze_loaded(&mut loaded).unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        assert!(analyzed.diagnostics.is_empty(), "{}", onsa_diag::to_text(&loaded.sources, &analyzed.diagnostics));
+        let module = onsa_driver::lower_evaluated(&analyzed, onsa_driver::Purpose::Test)
+            .unwrap_or_else(|e| panic!("{}", e.render(&loaded.sources)));
+        let it = Interp::new(&module);
+        wanted
+            .iter()
+            .map(|w| {
+                let init = it.fn_by_name(&format!("t.{}.init", w.flow)).unwrap();
+                let tick = it.fn_by_name(&format!("t.{}.__tick", w.flow)).unwrap();
+                let state = new_slot(it.call(init, vec![Value::F32(w.rate)]).unwrap());
+                (0..w.frames)
+                    .map(|n| {
+                        let args = w.inputs.iter().map(|row| Value::F32(row[n])).collect();
+                        it.call_inout(tick, &state, args).unwrap().as_f32().unwrap()
+                    })
+                    .collect()
+            })
+            .collect()
+    })
+}
+
+/// The factor of the first `n` frames after an initialization at `rate`, and 1 from there on: `n` is 2 ms rounded to whole samples.
+fn gains(rate: f32) -> Vec<f32> {
+    let n = fade_frames(rate);
+    let g = reference(&[Ref { flow: "fade_gain", rate, inputs: Vec::new(), frames: n + 8 }]).remove(0);
+    // A fade that does something: it starts near 0, rises, and is 1 from its n-th sample (std.dsp `line`).
+    assert!(g[0] > 0.0 && g[0] < 0.02 && g[n - 2] < 1.0, "{g:?}");
+    assert!(g[..n].windows(2).all(|w| w[0] < w[1]), "{g:?}");
+    assert!(g[n - 1..].iter().all(|&v| v == 1.0), "{g:?}");
+    g[..n].to_vec()
+}
+
+fn fade_frames(rate: f32) -> usize {
+    // 2 ms: 88.2, 96 and 192 samples, rounded (std.dsp `line`).
+    match rate as u32 {
+        44100 => 88,
+        48000 => 96,
+        96000 => 192,
+        r => panic!("no rate {r}"),
+    }
+}
+
+/// `x` as the flow gets it when it starts at its first frame.
+fn faded(x: &[f32], g: &[f32]) -> Vec<f32> {
+    x.iter().enumerate().map(|(n, &x)| x * g.get(n).copied().unwrap_or(1.0)).collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// U2: the fade-in, the recovery, the log, a failed init
+// ---------------------------------------------------------------------------------------------
+
+mod u2 {
+    use super::*;
+
+    /// (flow, input channels, output channels, the reference flow of each output channel). The input channels are in the order of
+    /// the ports.
+    const FADED: [(&str, usize, &[&str]); 4] = [
+        ("mono", 1, &["ref_mono"]),
+        ("reverb", 1, &["ref_reverb"]),
+        ("stereo", 2, &["ref_stereo_l", "ref_stereo_r"]),
+        ("two", 2, &["ref_two_a", "ref_two_b"]),
+    ];
+
+    #[test]
+    fn the_first_2_ms_after_an_activation_and_a_reset_are_faded_in() {
+        const RATES: [f32; 3] = [44100.0, 48000.0, 96000.0];
+        const FRAMES: usize = 600;
+        let inputs: Vec<Vec<Vec<f32>>> = (0..FADED.len())
+            .map(|k| (0..FADED[k].1).map(|c| signal(500 + 8 * k as u32 + c as u32, FRAMES)).collect())
+            .collect();
+        let mut wanted = Vec::new();
+        for (k, (_, _, refs)) in FADED.iter().enumerate() {
+            for &rate in &RATES {
+                for &flow in *refs {
+                    let rows = inputs[k].iter().map(|r| r.as_slice()).collect();
+                    wanted.push(Ref { flow, rate, inputs: rows, frames: FRAMES });
+                }
+            }
+        }
+        let mut want = reference(&wanted).into_iter();
+        // The factor is 2 ms of line~ at each rate.
+        for &rate in &RATES {
+            gains(rate);
+        }
+        // Each flow: at each rate an activation, a call, a reset, the same call; then at 48000 one buffer for input and output.
+        let mut s = Script::new();
+        let in_place = ["mono", "stereo", "two"];
+        for (k, (flow, ..)) in FADED.iter().enumerate() {
+            s = s.create(&format!("cr.{flow}"));
+            for &rate in &RATES {
+                s = s.activate(f64::from(rate), MAX_FRAMES).process(Mode::Separate, &[FRAMES], &inputs[k]).reset();
+                s = s.process(Mode::Separate, &[FRAMES], &inputs[k]).deactivate();
+            }
+            if in_place.contains(flow) {
+                s = s.activate(RATE, MAX_FRAMES).process(Mode::InPlace, &[FRAMES], &inputs[k]).deactivate();
+            }
+        }
+        let r = run_active(s);
+        let mut runs = processes(&r).into_iter();
+        for (flow, _, refs) in FADED {
+            let mut want_of_48000 = Vec::new();
+            for &rate in &RATES {
+                let w: Vec<Vec<f32>> = refs.iter().map(|_| want.next().unwrap()).collect();
+                for what in ["activate", "reset"] {
+                    assert_outputs(&format!("{flow} {rate} after {what}"), &runs.next().unwrap(), &w, 0);
+                }
+                if rate == 48000.0 {
+                    want_of_48000 = w;
+                }
+            }
+            if in_place.contains(&flow) {
+                let p = runs.next().unwrap();
+                assert_eq!(p.aliased, [(0, 0)], "{flow}: the first input and output got one buffer (S-1469)");
+                assert_outputs(&format!("{flow} in place"), &p, &want_of_48000, 0);
+            }
+        }
+        assert!(runs.next().is_none());
+    }
+
+    #[test]
+    fn the_fade_goes_on_over_calls_and_cuts_and_starts_again_at_a_reset() {
+        const FRAMES: usize = 300;
+        let g = gains(48000.0);
+        let x = signal(520, FRAMES);
+        let want_mono = reference(&[Ref { flow: "ref_mono", rate: 48000.0, inputs: vec![&x[..]], frames: FRAMES }]);
+        // 1, 7 and 64 frames in a call: the fade ends inside a call of 7 and of 64.
+        let calls: [Vec<usize>; 3] =
+            [vec![1; FRAMES], std::iter::repeat_n(7, 42).chain([6]).collect(), vec![64, 64, 64, 64, 44]];
+        let mut s = made("mono");
+        for c in &calls {
+            assert_eq!(c.iter().sum::<usize>(), FRAMES);
+            s = process_in(s.activate(RATE, MAX_FRAMES), c, std::slice::from_ref(&x)).deactivate();
+        }
+        // A reset in the middle of the fade: the fade and the state start again.
+        s = s.activate(RATE, MAX_FRAMES).process(Mode::Separate, &[40], &[x[..40].to_vec()]).reset();
+        s = s.process(Mode::Separate, &[FRAMES], std::slice::from_ref(&x));
+        let r = run_active(s);
+        let runs = processes(&r);
+        let mut at = 0;
+        for c in &calls {
+            let commands = c.len().div_ceil(64);
+            assert_outputs(&format!("mono in calls of {}", c[0]), &joined(&runs[at..at + commands]), &want_mono, 0);
+            at += commands;
+        }
+        assert_outputs("the first 40 frames", &runs[at], &[want_mono[0][..40].to_vec()], 0);
+        assert_outputs("after a reset in the fade", &runs[at + 1], &want_mono, 0);
+        assert_eq!(runs.len(), at + 2);
+
+        // Changes of a value cut the call inside the fade and at its end: y = g x + 0.5 y[n-1].
+        let changes = [set(10, "g", 2.0), set(50, "g", 0.5), set(95, "g", 3.0), set(96, "g", 1.5), set(150, "g", 2.5)];
+        let fx = faded(&x, &g);
+        let mut y = 0.0f32;
+        let want_gain: Vec<f32> = (0..FRAMES)
+            .map(|n| {
+                let k = match n {
+                    0..10 => 1.0f32,
+                    10..50 => 2.0,
+                    50..95 => 0.5,
+                    95 => 3.0,
+                    96..150 => 1.5,
+                    _ => 2.5,
+                };
+                y = k * fx[n] + 0.5 * y;
+                y
+            })
+            .collect();
+        // Events cut it too: at most 64 frames in a call give a list of 256 events, so the note off that does not fit at frame 20
+        // moves to frame 21 (S-1477). y = (1 + on) x + 0.5 y[n-1].
+        let mut events = vec![on(10, 60), off(15, 60)];
+        events.extend(std::iter::repeat_n(on(20, 60), 256));
+        events.extend([off(20, 60), on(96, 60)]);
+        let mut y = 0.0f32;
+        let want_notes: Vec<f32> = (0..FRAMES)
+            .map(|n| {
+                let held = matches!(n, 10..15 | 20 | 96..);
+                let k = if held { 2.0f32 } else { 1.0 };
+                y = k * fx[n] + 0.5 * y;
+                y
+            })
+            .collect();
+        let r = run_active(made("gain").activate(RATE, MAX_FRAMES).events(&changes).process(
+            Mode::Separate,
+            &[FRAMES],
+            std::slice::from_ref(&x),
+        ));
+        assert_outputs("values that change in the fade", &processes(&r)[0], &[want_gain], 0);
+        let r = run_active(process_in(
+            made("notes").activate(RATE, 64).input(&events),
+            &[64, 64, 64, 64, 44],
+            std::slice::from_ref(&x),
+        ));
+        assert_outputs("a full list in the fade", &processes(&r)[0], &[want_notes], 0);
+    }
+
+    #[test]
+    fn a_flow_with_no_audio_input_is_not_faded_and_its_events_keep_their_frames() {
+        // count: 1, 2, 3, ... from the first frame, after the reset too. count_ev: a control change with the count at every frame.
+        let count: Vec<f32> = (1..=100).map(|n| n as f32).collect();
+        let r = run_active(
+            made("count")
+                .activate(RATE, MAX_FRAMES)
+                .process(Mode::Separate, &[100], &[])
+                .reset()
+                .process(Mode::Separate, &[100], &[])
+                .create("cr.count_ev")
+                .activate(RATE, 64)
+                // (the calls of the list of events are counted from here)
+                .outevents()
+                .process(Mode::Separate, &[64, 64, 64, 8], &[])
+                .outevents(),
+        );
+        let runs = processes(&r);
+        for (k, p) in runs[..2].iter().enumerate() {
+            assert_outputs(&format!("count, run {k}"), p, std::slice::from_ref(&count), 0);
+        }
+        let want: Vec<Out> = (0..200).map(|n| (n, [0xB0, 7, ((n + 1) % 128) as u8])).collect();
+        assert_eq!(outs(r.all("outevents")[1], &[64, 64, 64, 8]), want);
+
+        // Notes of a flow with no audio input are not moved by any fade.
+        let notes = [on(0, 5), on(1, 5), on(50, 6), on(95, 7), off(96, 7), on(299, 8)];
+        let r = run_active(
+            made("keys").activate(RATE, MAX_FRAMES).input(&notes).process(Mode::Separate, &[300], &[]).outevents(),
+        );
+        processes(&r);
+        let want: Vec<Out> = vec![
+            (0, [0x90, 5, 100]),
+            (1, [0x90, 5, 100]),
+            (50, [0x90, 6, 100]),
+            (95, [0x90, 7, 100]),
+            (96, [0x80, 7, 0]),
+            (299, [0x90, 8, 100]),
+        ];
+        assert_eq!(outs(r.one("outevents"), &[300]), want);
+
+        // meter has an audio input: its events are at the frames of the samples, and their values are read from the faded input.
+        let x = vec![1.0f32; 300];
+        let g = gains(48000.0);
+        let fx = faded(&x, &g);
+        let want: Vec<Out> = (0..300).map(|n| (n, [0xB0, 9, (fx[n] * 127.0) as u8])).collect();
+        assert!(want[0].1[2] < 2 && want[95].1[2] == 127 && want[47].1[2] < 127);
+        let r = run_active(
+            process_in(made("meter").activate(RATE, MAX_FRAMES), &[64, 64, 172], std::slice::from_ref(&x)).outevents(),
+        );
+        processes(&r);
+        assert_eq!(outs(r.one("outevents"), &[64, 64, 172]), want);
+    }
+
+    /// boom_s: y = g x + 0.5 y[n-1] (plus a zero) from a new state.
+    fn gain_model(x: &[f32], g: f32) -> Vec<f32> {
+        let mut y = 0.0f32;
+        x.iter()
+            .map(|&x| {
+                y = g * x + 0.0 + 0.5 * y;
+                y
+            })
+            .collect()
+    }
+
+    fn zeros(n: usize) -> Vec<Vec<u32>> {
+        vec![vec![0u32; n]]
+    }
+
+    #[test]
+    fn a_panic_zeroes_its_segment_and_the_next_call_starts_fresh_with_a_fade_and_the_same_values() {
+        let g = gains(48000.0);
+        // The sample stage: the third call starts from the state of init with the fade, and g is the value 1.5 with the amount 0.25.
+        let x = [signal(530, 200), signal(531, 200), signal(532, 200)];
+        let mut bad = x[1].clone();
+        bad[50] = 1000.0;
+        let r = run_active(
+            made("boom_s")
+                .activate(RATE, MAX_FRAMES)
+                .events(&[set(0, "g", 1.5), amount(0, "g", 0.25)])
+                .process(Mode::Separate, &[200], std::slice::from_ref(&x[0]))
+                .process(Mode::Separate, &[200], std::slice::from_ref(&bad))
+                .process(Mode::Separate, &[200], std::slice::from_ref(&x[2]))
+                .get("g"),
+        );
+        let runs = processes(&r);
+        assert_outputs("before the panic", &runs[0], &[gain_model(&faded(&x[0], &g), 1.75)], 0);
+        assert_eq!(runs[1].outs, zeros(200), "the call that panicked");
+        assert_outputs("after the panic", &runs[2], &[gain_model(&faded(&x[2], &g), 1.75)], 0);
+        assert_eq!(r.one("value").0[0], format!("value 1 {:016x}", 1.5f64.to_bits()), "get_value has no amount");
+
+        // Segments of one call of the host (the values change at 128 and 192): the one with the bad sample is zero, the one before
+        // stays, the next one starts fresh with the fade at its first frame and the new value.
+        let mut long = signal(533, 400);
+        long[150] = 1000.0;
+        let more = signal(534, 100);
+        let r = run_active(
+            made("boom_s")
+                .activate(RATE, MAX_FRAMES)
+                .events(&[set(128, "g", 2.0), set(192, "g", 3.0)])
+                .process(Mode::Separate, &[400], std::slice::from_ref(&long))
+                .process(Mode::Separate, &[100], std::slice::from_ref(&more)),
+        );
+        let runs = processes(&r);
+        let mut after: Vec<f32> = long[192..].to_vec();
+        after.extend_from_slice(&more);
+        let after = gain_model(&faded(&after, &g), 3.0);
+        let mut first = gain_model(&faded(&long[..128], &g), 1.0);
+        first.extend(std::iter::repeat_n(0.0, 64));
+        first.extend_from_slice(&after[..208]);
+        assert_outputs("the segments of one call", &runs[0], &[first], 0);
+        assert_outputs("the call after it goes on", &runs[1], &[after[208..].to_vec()], 0);
+
+        // A panic inside the fade: after it the fade starts again from its first sample.
+        let mut early = signal(535, 64);
+        early[10] = 1.0e6;
+        let next = signal(536, 200);
+        let r = run_active(
+            made("boom_s")
+                .activate(RATE, MAX_FRAMES)
+                .process(Mode::Separate, &[64], std::slice::from_ref(&early))
+                .process(Mode::Separate, &[200], std::slice::from_ref(&next)),
+        );
+        let runs = processes(&r);
+        assert_eq!(runs[0].outs, zeros(64));
+        assert_outputs("after a panic in the fade", &runs[1], &[gain_model(&faded(&next, &g), 1.0)], 0);
+    }
+
+    #[test]
+    fn a_panic_of_the_param_or_the_event_stage_recovers_and_forgets_the_keys_and_the_transport() {
+        let g = gains(48000.0);
+        // The param stage (k of 4 or more): while the value stays, every call is zero, also after the host's reset.
+        let x = [signal(540, 200)];
+        let boom = |x: &[f32], t: f32| -> Vec<f32> {
+            let mut y = 0.0f32;
+            x.iter()
+                .map(|&x| {
+                    y = t * x + 0.5 * y;
+                    y
+                })
+                .collect()
+        };
+        let r = run_active(
+            made("boom_p")
+                .activate(RATE, MAX_FRAMES)
+                .process(Mode::Separate, &[200], &x)
+                .events(&[set(0, "k", 5.0)])
+                .process(Mode::Separate, &[200], &x)
+                .process(Mode::Separate, &[200], &x)
+                .reset()
+                .process(Mode::Separate, &[200], &x)
+                .events(&[set(0, "k", 1.0)])
+                .process(Mode::Separate, &[200], &x),
+        );
+        let runs = processes(&r);
+        let fx = faded(&x[0], &g);
+        assert_outputs("before the panic", &runs[0], &[boom(&fx, 1.0)], 0);
+        for (k, run) in runs[1..4].iter().enumerate() {
+            let k = k + 1;
+            assert_eq!(run.outs, zeros(200), "call {k}: the value still panics");
+        }
+        assert_outputs("after a right value", &runs[4], &[boom(&fx, 2.0)], 0);
+
+        // The event stage (a note on of key 99): the state of the flow is the one of init (the note on of key 60 is gone).
+        let a = signal(541, 200);
+        let r = run_active(
+            made("notes")
+                .activate(RATE, MAX_FRAMES)
+                .input(&[on(10, 60)])
+                .process(Mode::Separate, &[200], std::slice::from_ref(&a))
+                .input(&[on(30, 99)])
+                .process(Mode::Separate, &[200], std::slice::from_ref(&a))
+                .process(Mode::Separate, &[200], std::slice::from_ref(&a)),
+        );
+        let runs = processes(&r);
+        let fa = faded(&a, &g);
+        let mut y = 0.0f32;
+        let held: Vec<f32> = (0..200)
+            .map(|n| {
+                y = (if n >= 10 { 2.0f32 } else { 1.0 }) * fa[n] + 0.5 * y;
+                y
+            })
+            .collect();
+        assert_outputs("before the panic", &runs[0], &[held], 0);
+        assert_eq!(runs[1].outs, zeros(200));
+        let fresh = boom(&fa, 1.0);
+        assert_outputs("after the panic", &runs[2], &[fresh], 0);
+
+        // The keys are all up after the recovery: a choke of every key gives no note off, and gives one for a key pressed later.
+        let r = run_active(
+            made("keys")
+                .activate(RATE, MAX_FRAMES)
+                .input(&[on(0, 5)])
+                .process(Mode::Separate, &[64], &[])
+                .outevents()
+                .input(&[on(0, 99)])
+                .process(Mode::Separate, &[64], &[])
+                .outevents()
+                .input(&[choke_all(0), on(5, 7)])
+                .process(Mode::Separate, &[64], &[])
+                .outevents()
+                .input(&[choke_all(0)])
+                .process(Mode::Separate, &[64], &[])
+                .outevents(),
+        );
+        processes(&r);
+        let lists: Vec<Vec<Out>> = r.all("outevents").iter().map(|s| outs(s, &[64])).collect();
+        assert_eq!(lists[0], [(0, [0x90, 5, 100])]);
+        assert_eq!(lists[1], [], "the call that panicked");
+        assert_eq!(lists[2], [(5, [0x90, 7, 100])], "no key is down after the recovery");
+        assert_eq!(lists[3], [(0, [0x80, 7, 0])]);
+
+        // The transport is told again at the next call: STOPPED is the state of the wrapper after the recovery, so CONTINUE (2), or
+        // START (1) at beat 0, is sent though the host did not change. The flow gives the codes of the last events (2 = CONTINUE).
+        let playing = Tr::new(ALL_INFO | PLAYING, 4.0, 120.0, 0.0, 4, 4);
+        let start = Tr::new(ALL_INFO | PLAYING, 0.0, 120.0, 0.0, 4, 4);
+        for (what, t, code) in [("continue", playing, 2.0f32), ("start", start, 1.0)] {
+            let r = run_active(
+                made("transports")
+                    .activate(RATE, 64)
+                    .xtransports(&[Some(t)])
+                    .process(Mode::Separate, &[64], &[])
+                    .xtransports(&[Some(t)])
+                    .input(&[on(3, 99)])
+                    .process(Mode::Separate, &[64], &[])
+                    .xtransports(&[Some(t)])
+                    .process(Mode::Separate, &[64], &[])
+                    .xtransports(&[Some(t)])
+                    .process(Mode::Separate, &[64], &[]),
+            );
+            let runs = processes(&r);
+            assert_outputs(&format!("{what}: first"), &runs[0], &[vec![code; 64]], 0);
+            assert_eq!(runs[1].outs, zeros(64), "{what}: the call that panicked");
+            // Once again after the recovery (not twice: the call after it sends no event).
+            assert_outputs(&format!("{what}: after the recovery"), &runs[2], &[vec![code; 64]], 0);
+            assert_outputs(&format!("{what}: the call after"), &runs[3], &[vec![code; 64]], 0);
+        }
+    }
+
+    #[test]
+    fn the_host_log_is_told_once_for_each_kind_after_a_callback_in_each_activation() {
+        let ok = vec![0.0f32; 64];
+        let mut bad = ok.clone();
+        bad[0] = 1.0e9;
+        let call = |s: Script, x: &Vec<f32>| s.process(Mode::Separate, &[64], std::slice::from_ref(x));
+        // A process failure: nothing is logged on the audio thread; on_main_thread logs it once; not again for a later failure; once
+        // again after a new activation.
+        let mut s = call(made("boom_s").activate(RATE, 64), &ok).logs();
+        s = call(s, &bad).logs().onmain().logs();
+        s = call(s, &ok);
+        s = call(s, &bad).onmain().logs().onmain().logs();
+        s = call(s.deactivate().activate(RATE, 64), &bad).onmain().logs();
+        let r = run_active(s);
+        processes(&r);
+        let l: Vec<(Vec<String>, u32)> = r.all("logs").iter().map(|s| logged(s)).collect();
+        assert_eq!(l.len(), 6);
+        assert_eq!(l[0].0, Vec::<String>::new(), "no message without a failure");
+        assert_eq!(l[1].0, Vec::<String>::new(), "no message before on_main_thread");
+        assert!(l[1].1 >= 1, "request_callback after the failure");
+        assert_eq!(l[2].0.len(), 1, "one message: {:?}", l[2].0);
+        assert!(l[2].0[0].contains("cr.boom_s") && l[2].0[0].is_ascii(), "{:?}", l[2].0);
+        assert_eq!(l[3].0, Vec::<String>::new(), "not again in the same activation");
+        assert_eq!(l[4].0, Vec::<String>::new(), "on_main_thread with nothing new");
+        assert_eq!(l[5].0.len(), 1, "once again after a new activation: {:?}", l[5].0);
+
+        // Events thrown away: 9 * 256 = 2304 fit a call with the smallest list (the move is no loss); one more is thrown away.
+        // One message once, and a second one of the other kind.
+        let many = |at: usize, n: usize| -> Vec<In> { vec![events::midi(at, [0xB0, 1, 2]); n] };
+        let with = |s: Script, e: Vec<In>| s.input(&e).process(Mode::Separate, &[64], &[]);
+        let mut s = with(made("keys").activate(RATE, 64), many(0, 2304)).onmain().logs();
+        s = with(s, many(0, 2305)).logs().onmain().logs();
+        s = with(s, many(0, 2305)).onmain().logs();
+        // In notes: the list is over, then a panic: two messages at one on_main_thread.
+        let x = [vec![0.0f32; 64]];
+        s = s.create("cr.notes").activate(RATE, 64).input(&many(63, 257)).process(Mode::Separate, &[64], &x);
+        s = s.input(&[on(0, 99)]).process(Mode::Separate, &[64], &x).onmain().logs();
+        let r = run_active(s);
+        processes(&r);
+        let l: Vec<(Vec<String>, u32)> = r.all("logs").iter().map(|s| logged(s)).collect();
+        assert_eq!(l.len(), 5);
+        assert_eq!(l[0].0, Vec::<String>::new(), "2304 events move on and none is thrown away");
+        assert_eq!(l[1].0, Vec::<String>::new(), "no message before on_main_thread");
+        assert!(l[1].1 >= 1, "request_callback after events were thrown away");
+        assert_eq!(l[2].0.len(), 1, "{:?}", l[2].0);
+        assert!(l[2].0[0].contains("cr.keys") && l[2].0[0].is_ascii(), "{:?}", l[2].0);
+        assert_eq!(l[3].0, Vec::<String>::new(), "not again in the same activation");
+        assert_eq!(l[4].0.len(), 2, "one for the events and one for the failure: {:?}", l[4].0);
+        assert!(l[4].0.iter().all(|m| m.contains("cr.notes")) && l[4].0[0] != l[4].0[1], "{:?}", l[4].0);
+
+        // A host with no clap.log: the failure and the recovery work, nothing is logged, on_main_thread does nothing.
+        let g = gains(48000.0);
+        let x = signal(550, 64);
+        let mut s = Script::new().cmd("host-log 0").create("cr.boom_s").activate(RATE, 64);
+        s = call(s, &bad).onmain().logs();
+        s = call(s, &x);
+        let r = run_active(s);
+        let runs = processes(&r);
+        assert_eq!(runs[0].outs, zeros(64));
+        assert_outputs("after the failure", &runs[1], &[gain_model(&faded(&x, &g), 1.0)], 0);
+        assert_eq!(logged(r.one("logs")).0, Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_init_that_panics_fails_the_activation_and_logs_and_a_good_rate_works() {
+        // init_boom indexes out of its array in _init for a rate of 60000 or more.
+        let x = signal(560, 200);
+        let r = run(made("init_boom")
+            .activate(96000.0, 64)
+            .logs()
+            .activate(48000.0, 64)
+            .process(Mode::Separate, &[64, 64, 64, 8], std::slice::from_ref(&x))
+            .deactivate()
+            .activate(96000.0, 64)
+            .logs()
+            .activate(44100.0, 64)
+            .process(Mode::Separate, &[64], &[x[..64].to_vec()]));
+        let activations: Vec<&str> = r.all("activate").iter().map(|s| s.0[0].as_str()).collect();
+        assert_eq!(activations, ["activate 0", "activate 1", "activate 0", "activate 1"]);
+        for s in r.all("logs") {
+            let (messages, _) = logged(s);
+            assert_eq!(messages.len(), 1, "logged at once: {messages:?}");
+            assert!(messages[0].contains("cr.init_boom") && messages[0].is_ascii(), "{messages:?}");
+        }
+        let runs = processes(&r);
+        assert_outputs("at 48000", &runs[0], &[faded(&x, &gains(48000.0))[..200].to_vec()], 0);
+        assert_outputs("at 44100", &runs[1], &[faded(&x[..64], &gains(44100.0))], 0);
+    }
+}
