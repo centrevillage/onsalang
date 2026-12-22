@@ -8,6 +8,45 @@ use onsa_diag::Diagnostic;
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Span, internal};
 
+/// Runtime checks shared by backends (§9.2).
+#[derive(Clone, Copy)]
+pub enum Check {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Abs,
+    Neg,
+    Zero,
+    Shift,
+    Nan,
+    Slice,
+    Length,
+    Index,
+    Stack,
+    Range,
+}
+impl Check {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Add => "integer overflow in `+`",
+            Self::Sub => "integer overflow in `-`",
+            Self::Mul => "integer overflow in `*`",
+            Self::Div => "integer overflow in `/`",
+            Self::Abs => "integer overflow in `abs`",
+            Self::Neg => "integer overflow in negation",
+            Self::Zero => "division by zero",
+            Self::Shift => "shift amount exceeds the bit width",
+            Self::Nan => "conversion of NaN to an integer",
+            Self::Slice => "slice out of range",
+            Self::Length => "span lengths differ",
+            Self::Index => "index out of range",
+            Self::Stack => "shadow stack overflow",
+            Self::Range => "float out of range for the integer type",
+        }
+    }
+}
+
 fn unsupported(span: Span, feature: Feature, details: &[&str]) -> Diagnostic {
     feature.diagnostic(onsa_diag::Stage::Build, span, details)
 }

@@ -5,14 +5,14 @@ use onsa_core::prim::Prim;
 
 use values::{ValueId, ValueNode};
 
-pub(super) const SP: u32 = 2;
+pub(super) const SP: u32 = 3;
 const PAGE: u64 = 65536;
 const RESERVED: u32 = 16;
 
 pub(super) struct Memory {
     pub top: u32,
-    pub pages: u64,
-    pub data: Vec<u8>,
+    strings: std::cell::RefCell<HashMap<String, u32>>,
+    pub data: std::cell::RefCell<Vec<u8>>,
     tuples: Vec<std::cell::OnceCell<Vec<u32>>>,
     pub constants: HashMap<ValueId, u32>,
 }
@@ -43,13 +43,16 @@ impl Memory {
         frames: &BTreeMap<FnId, Frame>,
         reached: &Reach,
         functions: &function::Values,
+        wrappers: &[Frame],
+        plan: &ExportPlan,
     ) -> Result<Self> {
-        let stack: u64 = frames.values().map(|a| u64::from(a.size)).sum();
+        let stack: u64 = frames.values().chain(wrappers).map(|a| u64::from(a.size)).sum();
         let top = if stack == 0 {
             RESERVED
         } else {
-            let (&id, _) = frames.iter().rfind(|(_, a)| a.size != 0).unwrap();
-            address((stack + (1 << 20)).next_multiple_of(PAGE), m.fn_(id).span)
+            let at =
+                frames.iter().find(|(_, a)| a.size != 0).map_or_else(|| plan.flows[0].at, |(&id, _)| m.fn_(id).span);
+            address((stack + (1 << 20)).next_multiple_of(PAGE), at)
         };
         let mut constants = HashMap::new();
         let mut values = vec![];
@@ -70,14 +73,35 @@ impl Memory {
             address(end, at);
         }
         let tuples = vec![Default::default(); m.tys.kinds().len()];
-        let mut memory = Self { top, pages: end.div_ceil(PAGE), data: vec![], constants, tuples };
+        let mut memory = Self { top, strings: Default::default(), data: Default::default(), constants, tuples };
         let mut data = vec![0; size as usize];
         for ((v, at), offset) in values.into_iter().zip(m.layouts().record_offsets(&types)) {
             memory.constants.insert(v, top + offset);
             memory.write(m, &mut data[offset as usize..], v, at, functions)?;
         }
-        memory.data = data;
+        memory.data = data.into();
         Ok(memory)
+    }
+
+    pub fn pages(&self) -> u64 {
+        (u64::from(self.top) + self.data.borrow().len() as u64).div_ceil(PAGE)
+    }
+
+    pub fn string(&self, text: &str, at: Span) -> u32 {
+        if text.is_empty() {
+            return 0;
+        }
+        let mut strings = self.strings.borrow_mut();
+        if let Some(&p) = strings.get(text) {
+            return p;
+        }
+        let mut data = self.data.borrow_mut();
+        let p = u64::from(self.top) + data.len() as u64;
+        address(p + text.len() as u64 + 1, at);
+        data.extend_from_slice(text.as_bytes());
+        data.push(0);
+        strings.insert(text.into(), p as u32);
+        p as u32
     }
 
     pub fn stack(&self) -> bool {
@@ -126,13 +150,14 @@ impl Memory {
     pub(super) fn offset(&self, m: &Module, ty: CTy, i: u32) -> u32 {
         match m.tys.kind(ty) {
             TyKind::Tuple(ts) => self.tuples[ty.index()].get_or_init(|| m.layouts().record_offsets(ts))[i as usize],
-            TyKind::Struct(id) => m.layouts().offsets[id.0 as usize][i as usize],
+            TyKind::Struct(id) | TyKind::Ref(id) => m.layouts().offsets[id.0 as usize][i as usize],
             TyKind::Array(t, _) => i * size_align(m, *t).0,
             _ => unreachable!(),
         }
     }
 }
 
+#[derive(Default)]
 pub(super) struct Frame {
     pub size: u32,
     pub locals: Vec<Option<u32>>,

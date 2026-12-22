@@ -6,12 +6,7 @@ use onsa_core::export::{ApiName::*, FlowExport};
 use onsa_core::params::ParamInputMeta;
 use onsa_core::{HostKind, IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
 
-pub(crate) fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &Info)> {
-    e.params.iter().filter_map(|(name, _, p)| match p {
-        Some(ParamInputMeta::Param(info)) => Some((name.as_str(), info)),
-        _ => None,
-    })
-}
+pub(crate) use onsa_core::export::parameters;
 
 /// The rows of the table of hosts, in the order of the fields of `Params` (§14.2).
 fn hosts(e: &FlowExport) -> impl Iterator<Item = (&str, HostKind)> {

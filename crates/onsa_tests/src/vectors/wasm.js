@@ -1,4 +1,4 @@
-// One batch in registry order. Each output record is the status, panic number and the
+// One batch in registry order. Each output record is the status, message index and the
 // exact bytes written by the public function. A WASM trap fails the test.
 const [bytes, widened, calls] = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 function load(bytes) {
@@ -20,6 +20,16 @@ function argument([wide, float], a) {
     bits.writeUInt32LE(value);
     return bits.readFloatLE();
 }
+const messages = new Map();
+function message(api) {
+    const p = api.onsa_panic_msg.value >>> 0;
+    const buf = Buffer.from(api.memory.buffer, p);
+    const end = buf.indexOf(0);
+    if (end < 0) throw Error("missing NUL");
+    const msg = buf.toString("utf8", 0, end);
+    if (!messages.has(msg)) messages.set(msg, messages.size);
+    return messages.get(msg);
+}
 let pos = 0;
 for (const [name, types, size, rows, signed, some] of calls) {
     const fn = api[name];
@@ -38,17 +48,18 @@ for (const [name, types, size, rows, signed, some] of calls) {
             }
         }
         page.fill(0xa5, 0, size + 1);
-        api.$msg.value = 0;
+        api.onsa_panic_msg.value = 0;
         const status = fn(...args, out);
         if (page[size] !== 0xa5 || (status !== 0 && status !== 1)) throw Error(name + ": invalid boundary");
         records[pos++] = some !== null && status === 0 ? 3 : status;
-        pos = records.writeInt32LE(api.$msg.value, pos);
+        const index = status ? message(api) : 0;
+        pos = records.writeInt32LE(index, pos);
         page.copy(records, pos, 0, size);
         pos += size;
         if (signed !== null) {
-            full.api.$msg.value = 0;
+            full.api.onsa_panic_msg.value = 0;
             const s = check(...args, full.out);
-            if (s !== status || full.api.$msg.value !== api.$msg.value) throw Error(name + ": inconsistent panic");
+            if (s !== status || (s && message(full.api) !== index)) throw Error(name + ": inconsistent panic");
             if (s === 0) {
                 const value = full.page.readInt32LE();
                 const narrow = signed ? page.readIntLE(0, size) : page.readUIntLE(0, size);
@@ -57,4 +68,5 @@ for (const [name, types, size, rows, signed, some] of calls) {
         }
     }
 }
+process.stdout.write(JSON.stringify([...messages.keys()]) + "\n");
 process.stdout.write(records);

@@ -1,6 +1,7 @@
-//! Verified, evaluated Core to a standalone WebAssembly module (M6-02).
+//! Verified, evaluated Core to a standalone WebAssembly module (§14.4).
 mod boundary;
 mod float;
+mod flow;
 mod function;
 mod int;
 mod memory;
@@ -21,26 +22,7 @@ use wasm_encoder::{
 
 type Result<T = ()> = std::result::Result<T, (Span, String)>;
 
-/// Runtime checks use negative message numbers. Positive numbers index
-/// Module.messages (one-based), zero means no message.
-#[derive(Clone, Copy)]
-#[repr(i32)]
-pub enum Check {
-    Add = -1,
-    Sub = -2,
-    Mul = -3,
-    Div = -4,
-    Neg = -5,
-    Zero = -6,
-    Shift = -7,
-    Abs = -8,
-    Nan = -9,
-    Range = -10,
-    Index = -11,
-    Stack = -12,
-    Slice = -13,
-    Length = -14,
-}
+use onsa_core::prims::Check;
 
 /// Emit the reached functions of a verified and evaluated WASM build.
 /// Unsupported features are build diagnostics. A missing translation after
@@ -50,19 +32,43 @@ pub fn emit(
     plan: &ExportPlan,
     sources: &SourceMap,
 ) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
-    if let Some(flow) = plan.flows.first() {
-        onsa_diag::internal::bug(Some(flow.at), "flow in a WASM function export plan");
+    emit_inner(m, plan, sources, false)
+}
+
+/// Test harness only: observe stack restoration and dirty the stack between calls.
+#[doc(hidden)]
+pub fn emit_for_test(
+    m: &Module,
+    plan: &ExportPlan,
+    sources: &SourceMap,
+) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
+    emit_inner(m, plan, sources, true)
+}
+
+fn emit_inner(
+    m: &Module,
+    plan: &ExportPlan,
+    sources: &SourceMap,
+    test: bool,
+) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
+    let mut roots: Vec<_> = plan.fns.iter().map(|f| f.fn_).collect();
+    for e in &plan.flows {
+        if e.event_ty.is_some() || e.event_out.is_some() {
+            onsa_diag::internal::bug(Some(e.at), "event flow in a WASM export plan");
+        }
+        let f = &m.flows[e.flow].fns;
+        roots.extend([f.init, f.reset, f.c_process().unwrap()]);
+        roots.extend(f.params_default);
     }
-    let roots: Vec<_> = plan.fns.iter().map(|f| f.fn_).collect();
     let ds = onsa_core::prims::check(m, &roots, prims::supports, prims::unsupported_type);
     if !ds.is_empty() {
         return Err(ds);
     }
-    Ok(generate(m, plan, sources, roots)
+    Ok(generate(m, plan, sources, roots, test)
         .unwrap_or_else(|(at, what)| onsa_diag::internal::bug(Some(at), format!("missing WASM translation: {what}"))))
 }
 
-fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<FnId>) -> Result<Vec<u8>> {
+fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<FnId>, test: bool) -> Result<Vec<u8>> {
     let mut reached = reach(m, &roots);
     let start = roots.len();
     function::walk(m, &reached, &mut |e| {
@@ -89,15 +95,24 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
     values.collect(m, &reached, &mut out)?;
     let frames: BTreeMap<_, _> =
         values.calls.keys().map(|&id| (id, memory::Frame::new(m, m.fn_(id), &values))).collect();
-    let memory = memory::Memory::new(m, &frames, &reached, &values)?;
+    let wrappers: Vec<_> = plan.flows.iter().map(|e| flow::frame(m, e)).collect();
+    let memory = memory::Memory::new(m, &frames, &reached, &values, &wrappers, plan)?;
     let cx = Context { values, memory, m, sources, fmod: out.funcs.len(), uses_fmod: Default::default() };
+    let processes: HashMap<_, _> = plan
+        .flows
+        .iter()
+        .map(|e| {
+            let f = &m.flows[e.flow].fns;
+            (f.c_process().unwrap(), f)
+        })
+        .collect();
     for (&id, a) in &cx.values.calls {
-        out.code.function(&cx.function(m.fn_(id), a, &frames[&id])?);
+        out.code.function(&cx.function(m.fn_(id), a, &frames[&id], processes.get(&id).copied())?);
     }
     if cx.uses_fmod.get() {
         float::fmod(&mut out);
     }
-    Ok(boundary::finish(out, &cx, plan))
+    Ok(boundary::finish(out, &cx, plan, &wrappers, test))
 }
 
 #[derive(Default)]
@@ -144,7 +159,7 @@ fn value_types(m: &Module, ty: CTy, at: Span) -> Result<&'static [w::ValType]> {
         TyKind::Unit => Ok(&[]),
         k if paired(k) => Ok(&[I32, I32]),
         TyKind::Int(IntKind::I64 | IntKind::U64) => Ok(&[I64]),
-        TyKind::Int(_) | TyKind::Bool | TyKind::Char | TyKind::FnPtr(_) => Ok(&[I32]),
+        TyKind::Int(_) | TyKind::Bool | TyKind::Char | TyKind::FnPtr(_) | TyKind::Ref(_) => Ok(&[I32]),
         TyKind::Float(FloatKind::F32) => Ok(&[F32]),
         TyKind::Float(FloatKind::F64) => Ok(&[F64]),
         _ => Err((at, dump::type_name(m, ty))),
@@ -214,6 +229,7 @@ impl Reg {
 #[derive(PartialEq)]
 enum Label {
     Exit,
+    Failed,
     Break,
     Continue,
     Head,
@@ -230,6 +246,8 @@ struct Body<'a> {
     locals: Vec<Option<Loc>>,
     ret: Option<Loc>,
     labels: Vec<Label>,
+    // The one statement guarded by the nullable process parameter (§14.2).
+    ctl: Option<(*const Stmt, Loc)>,
     leaving: Option<Loc>,
     bytes: Vec<u8>,
     // Arithmetic scratch is live only after both operands have been evaluated.
@@ -241,7 +259,7 @@ struct Body<'a> {
 }
 
 impl Context<'_> {
-    fn function(&self, f: &FnDef, abi: &Abi, frame: &memory::Frame) -> Result<w::Function> {
+    fn function(&self, f: &FnDef, abi: &Abi, frame: &memory::Frame, flow: Option<&FlowFns>) -> Result<w::Function> {
         let body = f.body.as_ref().ok_or_else(|| (f.span, format!("target {}", f.name)))?;
         let mut locals = vec![None; f.locals.len()];
         for (p, &loc) in f.params.iter().zip(&abi.params) {
@@ -251,30 +269,18 @@ impl Context<'_> {
             locals[l.0 as usize] = abi.sret;
         }
         let mut types = abi.types.clone();
-        let fp = if frame.size == 0 { Reg(0) } else { Reg::allocate(&mut types, I32) };
         let ret = abi.sret.or_else(|| Loc::allocate(&mut types, f.ret, abi.ret));
-        let small = std::array::from_fn(|_| Reg::allocate(&mut types, I32));
-        let wide = std::array::from_fn(|_| Reg::allocate(&mut types, I64));
-        let mut code = Body {
-            cx: self,
-            frame,
-            fp,
-            locals,
-            ret,
-            labels: vec![],
-            leaving: None,
-            bytes: vec![],
-            small,
-            wide,
-            float: [Reg::allocate(&mut types, F32), Reg::allocate(&mut types, F64)],
-            types,
-            limits: Default::default(),
-        };
+        let mut code = Body::new(self, frame, types);
+        code.ret = ret;
+        code.locals = locals;
+        if let Some((i, p)) = flow.and_then(|fns| export::param_call(self.m, fns, f, body)) {
+            code.ctl = Some((&body.stmts[i], code.local(p).unwrap()));
+        }
         code.enter(f.span);
         code.captures(f, abi);
         for ((l, loc), &offset) in f.locals.iter().zip(&mut code.locals).zip(&frame.locals) {
             if let Some(off) = offset {
-                *loc = Some(Loc::Mem(fp, off, l.ty));
+                *loc = Some(Loc::Mem(code.fp, off, l.ty));
             } else if loc.is_none() && l.kind.holds_value() {
                 *loc = Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?);
             }
@@ -298,7 +304,28 @@ impl Context<'_> {
     }
 }
 
-impl Body<'_> {
+impl<'a> Body<'a> {
+    fn new(cx: &'a Context<'a>, frame: &'a memory::Frame, mut types: Vec<w::ValType>) -> Self {
+        let fp = if frame.size == 0 { Reg(0) } else { Reg::allocate(&mut types, I32) };
+        let small = std::array::from_fn(|_| Reg::allocate(&mut types, I32));
+        let wide = std::array::from_fn(|_| Reg::allocate(&mut types, I64));
+        Self {
+            cx,
+            frame,
+            fp,
+            locals: vec![],
+            ctl: None,
+            ret: None,
+            labels: vec![],
+            leaving: None,
+            bytes: vec![],
+            small,
+            wide,
+            float: [Reg::allocate(&mut types, F32), Reg::allocate(&mut types, F64)],
+            types,
+            limits: Default::default(),
+        }
+    }
     fn put<const N: usize>(&mut self, ops: [Ins<'_>; N]) {
         for op in ops {
             op.encode(&mut self.bytes);
@@ -371,6 +398,11 @@ impl Body<'_> {
     fn block(&mut self, block: &Block, dst: Option<Loc>) -> Result {
         use StmtKind::*;
         for s in &block.stmts {
+            let ctl = self.ctl.filter(|(stmt, _)| std::ptr::eq(*stmt, s));
+            if let Some((_, p)) = ctl {
+                self.address(p, s.span);
+                self.open(Ins::If(Empty), Label::Other);
+            }
             match &s.kind {
                 Let(l, e) => self.build(self.local(*l), e)?,
                 Assign(p, e) => {
@@ -408,6 +440,9 @@ impl Body<'_> {
                     self.put([Ins::Br(self.depth(Label::Leave, 0))]);
                 }
                 Drop { .. } => return Err((s.span, "Drop".into())),
+            }
+            if ctl.is_some() {
+                self.end();
             }
         }
         if let Some(e) = &block.value {
@@ -463,9 +498,23 @@ impl Body<'_> {
         Ok(())
     }
 
-    fn panic(&mut self, msg: i32, span: Span) {
-        let line = self.cx.sources.file(span.file).line_col(span.start).line;
-        self.put([Ins::I32Const(msg), Ins::I32Const(line as i32), Ins::Call(boundary::PANIC), Ins::Unreachable]);
+    fn panic(&mut self, msg: &str, span: Span) {
+        let file = self.cx.sources.file(span.file);
+        let line = file.line_col(span.start).line;
+        let ptr = |s: &str| {
+            Ins::I32Const(if self.cx.m.exports.strip_panic_messages {
+                0
+            } else {
+                self.cx.memory.string(s, span) as i32
+            })
+        };
+        self.put([
+            ptr(msg),
+            ptr(file.name()),
+            Ins::I32Const(line as i32),
+            Ins::Call(boundary::PANIC),
+            Ins::Unreachable,
+        ]);
     }
 
     fn call(&mut self, callee: &Callee, args: &[Arg], dst: Option<Loc>, e: &Expr) -> Result {
@@ -518,6 +567,10 @@ impl Body<'_> {
                     self.load(l);
                 }
             }
+            E::RefOf(p) => {
+                let l = self.place(p, e.span)?.unwrap();
+                self.address(l, e.span);
+            }
             E::SpanOf(x) => {
                 let TyKind::Array(_, n) = *m.tys.kind(x.ty) else { return Err((x.span, dump::type_name(m, x.ty))) };
                 let base = self.location(x)?;
@@ -546,7 +599,7 @@ impl Body<'_> {
                     _ => self.put([I32Const(*bits as i32)]),
                 }
             }
-            E::Panic { msg, .. } => self.panic(msg.0 as i32 + 1, e.span),
+            E::Panic { msg, .. } => self.panic(&self.cx.m.messages[msg.0 as usize], e.span),
             E::Unary(UnOp::Neg, x) if m.tys.is_float(x.ty) => {
                 self.expr(x)?;
                 self.put([float::width(x.ty)(F32Neg, F64Neg)]);
@@ -588,7 +641,6 @@ fn unsupported(e: &Expr) -> (Span, String) {
         E::ConstOnPath(_) => "ConstOnPath",
         E::Event { .. } => "Event",
         E::Dup(_) => "Dup",
-        E::RefOf(_) => "RefOf",
         E::Prim { prim, .. } => return (e.span, prim.name()),
         _ => unreachable!(),
     };

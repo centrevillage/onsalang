@@ -71,7 +71,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             let target = self.local(local)?.lvalue();
             self.line(&format!("memset(&{target}, 0, sizeof {target});"));
         }
-        let ctl = self.param_call(body);
+        let ctl = self
+            .cx
+            .names
+            .guarded_processes
+            .get(&self.f)
+            .and_then(|f| onsa_core::export::param_call(self.cx.m, f, def, body));
         for (i, s) in body.stmts.iter().enumerate() {
             if let Some((at, p)) = ctl
                 && i == at
@@ -104,53 +109,6 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         body_text.push_str(&self.out);
         let _ = writeln!(body_text, "}}");
         Ok((proto, body_text, self.guarded.take()))
-    }
-
-    /// §14.2: only the top-level ctl(state, params) may read a nullable params.
-    fn param_call(&self, body: &Block) -> Option<(usize, LocalId)> {
-        use onsa_diag::internal::bug;
-
-        let flow = self.cx.names.guarded_processes.get(&self.f)?;
-        let ty = flow.params?;
-        let def = self.def;
-        let [state, p, ..] = &def.params[..] else {
-            bug(Some(def.span), "missing process params");
-        };
-        if p.mode != Mode::Borrow || self.kind(p.ty) != &TyKind::Struct(ty) {
-            bug(Some(def.span), "expected borrowed process params");
-        }
-        let call = body.stmts.iter().enumerate().find_map(|(i, s)| {
-            let StmtKind::Expr(e) = &s.kind else { return None };
-            let ExprKind::Call { callee: Callee::Fn(f), args } = &e.kind else { return None };
-            (*f == flow.ctl).then_some((i, e, args))
-        });
-        let Some((i, call, args)) = call else {
-            bug(Some(def.span), "missing top-level process ctl call");
-        };
-        if !matches!(&args[..], [s, a] if s.mode == Mode::Inout && a.mode == Mode::Borrow
-            && matches!(s.expr.kind, ExprKind::Local(l) if l == state.local)
-            && matches!(a.expr.kind, ExprKind::Local(l) if l == p.local))
-        {
-            bug(Some(call.span), "expected ctl(state, params)");
-        }
-        built_decls(body, &mut |m| {
-            let (root, span) = match m {
-                Met::Expr(e) => match &e.kind {
-                    ExprKind::Call { callee: Callee::Fn(f), .. } if *f == flow.ctl && !std::ptr::eq(e, call) => {
-                        bug(Some(e.span), "extra process ctl call");
-                    }
-                    ExprKind::Local(l) if !std::ptr::eq(e, &args[1].expr) => (*l, e.span),
-                    ExprKind::Move(q) | ExprKind::Dup(q) | ExprKind::RefOf(q) => (q.root(), e.span),
-                    _ => return,
-                },
-                Met::Decl(Stmt { kind: StmtKind::Alias(_, q), span }, _) => (q.root(), *span),
-                _ => return,
-            };
-            if root == p.local {
-                bug(Some(span), "process reads params outside ctl");
-            }
-        });
-        Some((i, p.local))
     }
 
     /// The declaration and the name of each C parameter, and the lines that

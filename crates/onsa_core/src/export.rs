@@ -7,9 +7,77 @@ use onsa_diag::{Code, Diagnostic, Span, Stage};
 use onsa_sema::{Analysis, def::FlowTy};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
+// §14.2: with params, the poison byte also records that the param stage has not run yet.
+pub const READY: u8 = 0;
+pub const POISONED: u8 = 1;
+pub const PARAM_DUE: u8 = 2;
+
+/// §14.2: only the top-level ctl(state, params) may read a nullable params.
+pub fn param_call(
+    m: &Module,
+    flow: &crate::FlowFns,
+    def: &crate::FnDef,
+    body: &crate::Block,
+) -> Option<(usize, crate::LocalId)> {
+    use crate::{
+        Callee, ExprKind, Stmt, StmtKind,
+        walk::{Met, built_decls},
+    };
+
+    let ty = flow.params?;
+
+    let [state, p, ..] = &def.params[..] else {
+        bug(Some(def.span), "missing process params");
+    };
+    if p.mode != Mode::Borrow || m.tys.kind(p.ty) != &TyKind::Struct(ty) {
+        bug(Some(def.span), "expected borrowed process params");
+    }
+    let call = body.stmts.iter().enumerate().find_map(|(i, s)| {
+        let StmtKind::Expr(e) = &s.kind else { return None };
+        let ExprKind::Call { callee: Callee::Fn(f), args } = &e.kind else { return None };
+        (*f == flow.ctl).then_some((i, e, args))
+    });
+    let Some((i, call, args)) = call else {
+        bug(Some(def.span), "missing top-level process ctl call");
+    };
+    if !matches!(&args[..], [s, a] if s.mode == Mode::Inout && a.mode == Mode::Borrow
+            && matches!(s.expr.kind, ExprKind::Local(l) if l == state.local)
+            && matches!(a.expr.kind, ExprKind::Local(l) if l == p.local))
+    {
+        bug(Some(call.span), "expected ctl(state, params)");
+    }
+    built_decls(body, &mut |m| {
+        let (root, span) = match m {
+            Met::Expr(e) => match &e.kind {
+                ExprKind::Call { callee: Callee::Fn(f), .. } if *f == flow.ctl && !std::ptr::eq(e, call) => {
+                    bug(Some(e.span), "extra process ctl call");
+                }
+                ExprKind::Local(l) if !std::ptr::eq(e, &args[1].expr) => (*l, e.span),
+                ExprKind::Move(q) | ExprKind::Dup(q) | ExprKind::RefOf(q) => (q.root(), e.span),
+                _ => return,
+            },
+            Met::Decl(Stmt { kind: StmtKind::Alias(_, q), span }, _) => (q.root(), *span),
+            _ => return,
+        };
+        if root == p.local {
+            bug(Some(span), "process reads params outside ctl");
+        }
+    });
+    Some((i, p.local))
+}
+
+pub fn parameters(e: &FlowExport) -> impl Iterator<Item = (&str, &ParamInfo)> {
+    e.params.iter().filter_map(|(name, _, p)| match p {
+        Some(ParamInputMeta::Param(info)) => Some((name.as_str(), info)),
+        _ => None,
+    })
+}
+
 /// Numbers assigned by lowering, in Analysis.exports order within each kind.
 #[derive(Debug, Clone, Default)]
 pub struct Exports {
+    /// Omit message and file strings at the WASM boundary (§14.4).
+    pub strip_panic_messages: bool,
     pub flows: Vec<(DefId, usize)>,
     pub fns: Vec<(DefId, FnId, Span)>,
 }

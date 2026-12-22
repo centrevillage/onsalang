@@ -40,7 +40,7 @@ impl Loc {
         }
     }
 
-    fn words(self) -> [Loc; 2] {
+    pub(super) fn words(self) -> [Loc; 2] {
         match self {
             Pair(a, b, _) => [Local(a), Local(b)],
             Mem(r, off, _) => [Mem(r, off, Types::U32), Mem(r, off + 4, Types::U32)],
@@ -269,10 +269,25 @@ impl Body<'_> {
         Ok(result)
     }
 
+    fn project(&mut self, mut base: Loc, i: u32, at: Span) -> Loc {
+        if let Mem(_, _, ty) = base
+            && matches!(self.cx.m.tys.kind(ty), TyKind::Ref(_))
+        {
+            let p = Reg::allocate(&mut self.types, I32);
+            self.load(base);
+            self.put([p.store()]);
+            base = Mem(p, 0, ty);
+        }
+        base.field(self.cx, i, at)
+    }
+
     pub(super) fn place(&mut self, p: &Place, at: Span) -> Result<Option<Loc>> {
         match p {
             Place::Local(l) => Ok(self.local(*l)),
-            Place::Field(b, i) => Ok(Some(self.place(b, at)?.unwrap().field(self.cx, *i, at))),
+            Place::Field(b, i) => {
+                let l = self.place(b, at)?.unwrap();
+                Ok(Some(self.project(l, *i, at)))
+            }
             Place::Index(b, i, span, bounds) => {
                 let base = self.place(b, at)?.unwrap();
                 self.index(base, i, *bounds, *span).map(Some)
@@ -296,7 +311,10 @@ impl Body<'_> {
         Ok(match &e.kind {
             ExprKind::Local(l) => self.local(*l).unwrap(),
             ExprKind::Move(p) => self.place(p, e.span)?.unwrap(),
-            ExprKind::Field { base, index } => self.location(base)?.field(self.cx, *index, e.span),
+            ExprKind::Field { base, index } => {
+                let l = self.location(base)?;
+                self.project(l, *index, e.span)
+            }
             ExprKind::Index { base, index, bounds } => {
                 let b = self.location(base)?;
                 self.index(b, index, *bounds, e.span)?
@@ -389,7 +407,7 @@ impl Body<'_> {
                     self.copy(d, src, size_align(m, e.ty).0, e.span);
                 }
             }
-            E::Panic { msg, .. } => self.panic(msg.0 as i32 + 1, e.span),
+            E::Panic { msg, .. } => self.panic(&self.cx.m.messages[msg.0 as usize], e.span),
             _ => return Err(unsupported(e)),
         }
         Ok(())

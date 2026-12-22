@@ -56,7 +56,7 @@ pub(super) fn cmp(op: CmpOp, ty: CTy) -> Op {
 impl Body<'_> {
     pub(super) fn check(&mut self, msg: Check, at: Span) {
         self.open(If(Empty), Label::Other);
-        self.panic(msg as i32, at);
+        self.panic(msg.message(), at);
         self.end();
     }
 

@@ -17,10 +17,7 @@ pub(crate) use table::parameters;
 
 const ABI_VERSION: u32 = 1;
 
-// §14.2: with params, the poison byte also records that the param stage has not run yet.
-const READY: u8 = 0;
-const POISONED: u8 = 1;
-const PARAM_DUE: u8 = 2;
+use onsa_core::export::{PARAM_DUE, POISONED, READY};
 
 #[test]
 fn abi_version_matches_runtime_header() {
