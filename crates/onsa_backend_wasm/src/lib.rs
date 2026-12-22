@@ -76,7 +76,8 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
             roots.push(soft(m, f, k, e.span));
         }
     });
-    if roots.len() != start {
+    let ported = roots.len() != start;
+    if ported {
         reached = reach(m, &roots);
     }
     let mut values = function::Values::default();
@@ -95,7 +96,7 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
         values.calls.iter().map(|(&id, a)| (id, memory::Frame::new(m, m.fn_(id), a, &values))).collect();
     let wrappers: Vec<_> = plan.flows.iter().map(|e| flow::frame(m, e)).collect();
     let memory = memory::Memory::new(m, &frames, &reached, &values, &wrappers, plan)?;
-    let cx = Context { values, memory, m, sources, fmod: out.funcs.len(), uses_fmod: Default::default() };
+    let cx = Context { values, memory, m, sources, ported, fmod: out.funcs.len(), uses_fmod: Default::default() };
     let processes: HashMap<_, _> = plan
         .flows
         .iter()
@@ -136,6 +137,8 @@ struct Context<'a> {
     memory: memory::Memory,
     m: &'a Module,
     sources: &'a SourceMap,
+    /// A function of `std.math.soft`, ported from other projects, is in the module.
+    ported: bool,
     fmod: u32,
     uses_fmod: std::cell::Cell<bool>,
 }

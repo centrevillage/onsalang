@@ -1,0 +1,18 @@
+// onsa.toml
+// [package]
+// name = "e1103_platform_type_wasm_worklet"
+// edition = "2026"
+//
+// [targets.t]
+// kind = "wasm-worklet"
+// platform = 3                                 #~ E1103
+//
+// [test]
+// spec = ["§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// A `wasm-worklet` target does not read the value of `platform` (S-1488), but every command still checks the
+// types of the keys of the manifest, as with `lang` of a `staticlib`.
+
+pub fn f() -> I32 { 1 }

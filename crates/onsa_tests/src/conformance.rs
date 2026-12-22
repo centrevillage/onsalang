@@ -24,6 +24,7 @@ mod driver;
 mod shape;
 mod wasm;
 pub(crate) use wasm::emit_wasm;
+pub use wasm::lower_wasm;
 
 use driver::{c_build, c_exec};
 use shape::{BLOCK, FRAMES, SAMPLE_RATE, STIMULI, Shape, Signal};

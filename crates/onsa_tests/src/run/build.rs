@@ -128,7 +128,8 @@ pub(super) fn build_target(
             return None;
         }
     };
-    if !expected.is_empty() {
+    // The build of a `wasm-worklet` has no C to check (§14.4); `tests/wasm.rs` runs the modules.
+    if !expected.is_empty() || out.settings.kind == onsa_driver::manifest::table::WASM {
         return None;
     }
     if t.golden.contains(&GoldenKind::C) {

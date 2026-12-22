@@ -229,9 +229,11 @@ impl<'s> Reader<'s> {
             bind: self.strings(f.take(Field::Bind)),
             build_diagnostics: Vec::new(),
         };
-        if table::PLUGINS.contains(&t.kind.value.as_str()) {
+        let plugin = table::PLUGINS.contains(&t.kind.value.as_str());
+        let wasm = t.kind.value == table::WASM;
+        if plugin || wasm {
             // S-1473: report a missing table even for an unsupported plugin format.
-            if missing_plugins {
+            if plugin && missing_plugins {
                 self.report(
                     true,
                     Diagnostic::new(
@@ -250,7 +252,9 @@ impl<'s> Reader<'s> {
                 self.e1103(p.span.clone(), message, &notes);
             }
         }
-        if let Some(p) = &t.platform {
+        if wasm {
+            self.wasm(&t);
+        } else if let Some(p) = &t.platform {
             self.platform(&t.kind, p, t.fp.as_ref());
         }
         // Its keys and those of its tables are read: every diagnostic of its build is made.
@@ -477,6 +481,29 @@ impl<'s> Reader<'s> {
             }
             (Unsupported::Any, Typed::Table(t, ..)) if !t.is_empty() => at(&got.key, &[]),
             _ => {}
+        }
+    }
+
+    /// The restrictions of wasm-worklet (§15.3, S-1487, S-1488, S-1494).
+    fn wasm(&self, t: &ManifestTarget) {
+        let unsupported = |feature: Feature, value: &Spanned<String>, details: &[&str]| {
+            self.report(true, feature.diagnostic(Stage::Manifest, self.span(value.span.clone()), details));
+        };
+        if let Some(p) = &t.panic
+            && matches!(p.value.as_str(), "trap" | "halt")
+        {
+            unsupported(Feature::ManifestWasmPanic, p, &[&p.value]);
+        }
+        if let Some(fp) = &t.fp
+            && fp.value == table::STRICT_FTZ
+        {
+            unsupported(Feature::ManifestFp, fp, &[table::WASM]);
+        }
+        if let Some(section) = t.memory.as_ref().and_then(|m| m.value.hot_section.as_ref()) {
+            unsupported(Feature::ManifestWasmHotSection, section, &[]);
+        }
+        for effect in t.provides.iter().filter(|e| e.value == table::ALLOC) {
+            unsupported(Feature::ManifestWasmAlloc, effect, &[]);
         }
     }
 

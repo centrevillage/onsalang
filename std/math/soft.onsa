@@ -12,12 +12,9 @@
 //! `std.math.exact` is open (§19). Checked against the correctly rounded
 //! tables of `tests/precision/` (D-12) by `crates/onsa_tests/tests/precision.rs`.
 //!
-//! musl is Copyright © 2005-2020 Rich Felker, et al.; the Arm Optimized
-//! Routines are Copyright (c) 2017-2018, Arm Limited; fdlibm is Copyright (C)
-//! 1993 by Sun Microsystems, Inc. musl and the Arm Optimized Routines are
-//! under the MIT license. fdlibm: "Developed at SunSoft, a Sun Microsystems,
-//! Inc. business. Permission to use, copy, modify, and distribute this
-//! software is freely granted, provided that this notice is preserved."
+//! The copyright notices and the licenses of the ported code are in
+//! `std/math/NOTICE`, which goes with every copy of this file. A `.wasm` that
+//! has any of these functions carries the text in its section `onsa` (§14.4).
 
 // The F32 transcendental functions of `std.math` (W9-01, D-11): a port of
 // musl 1.2.6 (src/math), read as on x86_64 with the default settings:

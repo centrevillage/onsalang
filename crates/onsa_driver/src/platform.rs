@@ -127,6 +127,21 @@ pub enum FpArch {
 }
 
 impl Platform {
+    /// §14.4: fixed ABI, no external toolchain, poison by default.
+    pub fn wasm32() -> Self {
+        Self {
+            triple: "wasm32".into(),
+            is_host: false,
+            fp_arch: FpArch::Other,
+            arch: "wasm32".into(),
+            os: String::new(),
+            ptr_size: 4,
+            hosted: true,
+            msvc: false,
+            cflags: Vec::new(),
+        }
+    }
+
     pub fn fp_arch(&self) -> FpArch {
         self.fp_arch
     }

@@ -1,0 +1,28 @@
+// onsa.toml
+// [package]
+// name = "e1104_prefix_missing_wasm_worklet"
+// edition = "2026"
+//
+// [targets.t]
+// kind = "wasm-worklet"
+// platform = "host"
+//
+// [export]                                     #~ E1104 [t]
+// prefix = "e1104_prefix_missing_wasm_worklet_"
+//
+// [test]
+// spec = ["§14.2", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 1
+//
+// [[test.fix]]
+// at = "10:5"
+// code = "E1104"
+// candidate = 1
+// clean = true
+
+// E1104: a `wasm-worklet` build emits the `@export` items, so it needs `prefix`; the report is at the heading of
+// `[export]` and the candidate inserts the key (§14.2, §15.3 `[export]` row, §18.1; S-832, S-597).
+
+@export
+pub flow gain(x: F32 at sample) -> F32 at sample { x * 0.5 }

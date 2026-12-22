@@ -1,0 +1,33 @@
+// onsa.toml
+// [package]
+// name = "e1103_target_panic_reset_wasm_worklet"
+// edition = "2026"
+//
+// [export]
+// prefix = "wr_"
+//
+// [targets.web]
+// kind = "wasm-worklet"
+// panic = "reset"                                 #~ E1103
+//
+// [targets.bare]
+// kind = "wasm-worklet"
+// platform = "thumbv7em-none-eabihf"
+// panic = "reset"                                 #~ E1103
+//
+// [targets.lib_reset]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "reset"
+//
+// [test]
+// spec = ["§9.2", "§14.4", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// A `wasm-worklet` target cannot have `panic = "reset"`: an E1103 at the value, for every command, whatever
+// `platform` says. The `source` target may (§15.3 `panic` row; S-1487 (4)).
+
+@export
+pub flow voice(x: F32 at sample) -> F32 at sample { x }

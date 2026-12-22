@@ -4,11 +4,16 @@ use export::{ApiName, FlowExport, ProcessArg};
 use params::{ParamInputMeta, ParamNumberIface, export_text, json_number};
 use serde::Serialize;
 
+/// The licenses of the ported code of std (R-651, S-1471): they go with a copy of the code.
+const NOTICE: &str = include_str!("../../../std/math/NOTICE");
+
 #[derive(Serialize)]
 struct Section<'a> {
     abi: u32,
     flows: Vec<Flow<'a>>,
     fns: Vec<Function<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notices: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -189,7 +194,7 @@ fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
     }
 }
 
-pub(super) fn json(m: &Module, plan: &ExportPlan) -> Vec<u8> {
+pub(super) fn json(m: &Module, plan: &ExportPlan, ported: bool) -> Vec<u8> {
     let flows = plan.flows.iter().map(|e| flow(m, e)).collect();
     let fns = plan
         .fns
@@ -206,5 +211,6 @@ pub(super) fn json(m: &Module, plan: &ExportPlan) -> Vec<u8> {
             Function { name: &e.symbol, r#fn: &f.name, args, params, ret: e.ret.map(|t| dump::type_name(m, t)) }
         })
         .collect();
-    serde_json::to_vec(&Section { abi: export::ABI_VERSION, flows, fns }).unwrap()
+    let notices = ported.then_some(NOTICE);
+    serde_json::to_vec(&Section { abi: export::ABI_VERSION, flows, fns, notices }).unwrap()
 }

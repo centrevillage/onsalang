@@ -222,13 +222,14 @@ pub const PANIC: &[&str] = &onsa_core::export::PanicMode::NAMES;
 
 /// The kind of a static library, which `cc` and `ar` build on the host.
 pub const STATICLIB: &str = "staticlib";
+pub const WASM: &str = "wasm-worklet";
 pub(crate) const CLAP: &str = "clap";
 pub(crate) const PLUGINS: &[&str] = &[CLAP, "vst3", "au"];
 pub(crate) const SOURCE: &str = "source";
 /// The kinds an outer C toolchain builds (§15.3): with a platform not the
 /// host, an E0200 of the build (S-161).
 pub const TOOLCHAIN: &[&str] = &["exe", CLAP, "vst3", "au", STATICLIB];
-const KINDS: &[&str] = &["exe", CLAP, "vst3", "au", "wasm-worklet", STATICLIB, SOURCE];
+const KINDS: &[&str] = &["exe", CLAP, "vst3", "au", WASM, STATICLIB, SOURCE];
 pub(crate) const STRICT_FTZ: &str = "strict-ftz";
 const FP_NOTE: &str = "a fn or a flow takes a relaxed profile with `@fp(relaxed)` (§15.5)";
 
@@ -245,7 +246,7 @@ pub static ROWS: &[Row] = &[
     row(Table::Target, "kind", Field::Kind, Str, Yes)
         .with(OneOf(KINDS, None))
         .need(Need::Always)
-        .unsupported(Except(&[STATICLIB, SOURCE, CLAP]), Feature::ManifestKind),
+        .unsupported(Except(&[STATICLIB, SOURCE, CLAP, WASM]), Feature::ManifestKind),
     // The targets that give C or native code (R-47).
     row(Table::Target, "platform", Field::Platform, Str, Yes).need(Need::Target {
         kinds: TOOLCHAIN,

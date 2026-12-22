@@ -6,13 +6,21 @@ use onsa_core::export::{self, ExportNames, PanicMode};
 use onsa_driver::{Analyzed, BuildOutput, Purpose};
 use std::path::Path;
 
+/// Reuse the host case's memory settings with the worklet ABI.
+pub fn lower_wasm(
+    a: &Analyzed,
+    mut settings: onsa_driver::TargetSettings,
+) -> Result<onsa_core::Module, onsa_driver::LowerError> {
+    settings.kind = onsa_driver::manifest::table::WASM.into();
+    settings.platform = onsa_driver::Platform::wasm32();
+    onsa_driver::lower_evaluated(a, Purpose::Build(&settings, onsa_core::InterpRoots::ConstsAndExports))
+}
+
 pub(crate) fn emit_wasm(a: &Analyzed, sources: &onsa_diag::SourceMap, out: &BuildOutput) -> Result<Vec<u8>, String> {
     onsa_driver::guard(|| {
-        let mut settings = out.settings.clone();
-        settings.panic = PanicMode::Poison;
-        let m = onsa_driver::lower_evaluated(a, Purpose::Wasm(&settings)).map_err(|e| e.render(sources))?;
+        let m = lower_wasm(a, out.settings.clone()).map_err(|e| e.render(sources))?;
         let names = ExportNames::from_core(&m, out.prefix.as_deref(), false);
-        let plan = export::plan(&m, settings.panic, names);
+        let plan = export::plan(&m, PanicMode::Poison, names);
         onsa_backend_wasm::emit_for_test(&m, &plan, sources).map_err(|ds| onsa_diag::to_text(sources, &ds))
     })
     .map_err(|e| e.render(sources))?

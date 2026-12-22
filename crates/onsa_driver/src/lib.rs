@@ -20,6 +20,7 @@ pub mod reduce;
 mod rounds;
 mod testing;
 pub mod verify;
+mod wasm;
 
 pub use build::{
     BuildError, BuildOptions, BuildOutput, BuildReport, Harness, ResolvedTarget, TargetSettings, build, build_analyzed,
@@ -304,7 +305,6 @@ pub enum Purpose<'a> {
     TestUnnormalized,
     /// Interpret flows without building for a target.
     Flows,
-    Wasm(&'a TargetSettings),
     Build(&'a TargetSettings, onsa_core::InterpRoots),
     Interface,
     Dump,
@@ -323,7 +323,6 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
         Purpose::Test | Purpose::TestUnnormalized => InterpRoots::ConstsAndTests,
         Purpose::TestFlows => InterpRoots::ConstsTestsAndExports,
         Purpose::Flows => InterpRoots::ConstsAndFlows,
-        Purpose::Wasm(_) => InterpRoots::ConstsAndExports,
         Purpose::Build(_, roots) => roots,
         _ => InterpRoots::Consts,
     };
@@ -335,13 +334,14 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
     use onsa_core::target::Target;
     let target = match purpose {
         Purpose::Build(s, _) => s.layout_target(),
-        Purpose::Wasm(s) => Target { ptr: 4, ..s.layout_target() },
         _ => Target::UNSELECTED,
     };
     let failed = !analyzed.diagnostics.is_empty();
     let mut saved = None;
     let mut result = lower_and_evaluate(analyzed, &opts, &target, failed, &mut saved);
-    if let (Ok(m), Purpose::Wasm(s)) = (&mut result, purpose) {
+    if let (Ok(m), Purpose::Build(s, _)) = (&mut result, purpose)
+        && s.kind == manifest::table::WASM
+    {
         m.exports.strip_panic_messages = !s.panic_messages;
     }
     if !failed {

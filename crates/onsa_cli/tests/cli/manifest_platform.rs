@@ -10,8 +10,8 @@
 //! - a `staticlib` without `platform`: `check` and `test` end with exit code 0 and report nothing,
 //!   and `build --target t` ends with exit code 2 with one E1104 at the heading of `[targets.t]`
 //!   (§15.3 `platform` row, §18.1 on checks specific to the target);
-//! - the target that does not need `platform` (`lang = "js"`, `wasm-worklet`) has no E1104 in its build,
-//!   only the E0200 of the value this version does not support;
+//! - the target that does not need `platform` has no E1104 in its build: `lang = "js"` has only the
+//!   E0200 of the value this version does not support, `wasm-worklet` is built;
 //! - the E0200 of a `platform` this version cannot tell has a note that shows the value `"host"` (S-824:
 //!   "note にアーキテクチャと OS の表と `"host"`"); only that the note holds it is checked, the wording is
 //!   not fixed;
@@ -136,9 +136,9 @@ kind = \"staticlib\"
     );
 }
 
-/// §15.3 (`platform` row: not needed for `lang = "js"` and `wasm-worklet`), R-47, S-154: the build of a
-/// target that does not need `platform` reports only the E0200 of the value this version does not
-/// support: `lang = "js"` and `kind = "wasm-worklet"`, each at its value, with exit code 2 (§18.2).
+/// §15.3 (`platform` row: not needed for `lang = "js"` and `wasm-worklet`), R-47, S-154, S-1488 (9): neither target that does not need `platform`
+/// has an E1104 in its build. `lang = "js"` is one E0200 at its value with exit code 2 (§18.2); `kind = "wasm-worklet"` is built, with no diagnostic
+/// and exit code 0.
 #[test]
 fn a_target_that_needs_no_platform_has_no_e1104_in_its_build() {
     let manifest = "[package]
@@ -165,14 +165,8 @@ kind = \"wasm-worklet\"
         out.stderr
     );
     let out = build(&d, "w");
-    assert_eq!(out.code, 2, "build w: {}{}", out.stdout, out.stderr);
-    assert_eq!(
-        text_diagnostics(&out),
-        vec![at("E0200", line_of(manifest, "wasm-worklet"))],
-        "build w: {}{}",
-        out.stdout,
-        out.stderr
-    );
+    assert_eq!(out.code, 0, "build w: {}{}", out.stdout, out.stderr);
+    assert!(text_diagnostics(&out).is_empty(), "build w: {}{}", out.stdout, out.stderr);
 }
 
 /// §15.3 (`platform` row), S-824: a `platform` this version cannot tell (a word that is not a triple, a

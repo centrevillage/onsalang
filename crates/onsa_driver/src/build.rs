@@ -1,6 +1,6 @@
 //! `onsa build --target <name>` (T4-5, spec §15.3, §14.2, §13.4): reads the
 //! manifest's `[export]` and `[targets.<name>]`, checks the effects and C names of
-//! exports (E0610, E1011), lowers with the target's memory settings, emits C, writes the
+//! exports (E0610, E1011), lowers with the target's memory settings, emits C or WASM, writes the
 //! files and, on the host, uses `cc` to make a CLAP bundle or `cc` and
 //! `ar` to make a static library. Cross targets get
 //! the sources and the intended flags (`onsa_build.json`).
@@ -14,7 +14,7 @@ use onsa_core::{InterpRoots, Module};
 use onsa_diag::{Code, Diagnostic, SourceMap, Stage};
 use onsa_sema::package_tree::{BUILD_DIR, MANIFEST};
 
-use crate::manifest::table::{After, CLAP};
+use crate::manifest::table::{After, CLAP, WASM};
 use crate::platform::{Platform, platform};
 use crate::{
     Analyzed, InternalError, Loaded, LowerError, Manifest, ManifestTarget, Spanned, guard, read_package_input,
@@ -148,22 +148,26 @@ fn guarded(
     guard(|| build_stages(loaded, analyzed, settings, roots, harness)).map_err(internal)?
 }
 
-fn build_stages(
-    loaded: &Loaded,
-    analyzed: &Analyzed,
-    settings: &TargetSettings,
-    roots: InterpRoots,
-    harness: Option<&Harness>,
-) -> Result<BuildOutput, BuildError> {
-    // Lowering and the build report every diagnostic, each once (S-67): the
-    // build's own go through `LowerError::reported`, as lowering's do.
-    let diagnostics = |e: LowerError| match e {
+/// Lowering and the build report every diagnostic, each once (S-67): the
+/// build's own go through `LowerError::reported`, as lowering's do.
+pub(crate) fn build_error(loaded: &Loaded, e: LowerError) -> BuildError {
+    match e {
         LowerError::Diagnostics(diagnostics) => {
             crate::debug_contract(&loaded.sources, &diagnostics, loaded.toml_file());
             BuildError::Diagnostics { sources: loaded.sources.clone(), diagnostics }
         }
         LowerError::Internal(e) => BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(e) },
-    };
+    }
+}
+
+/// Check the package and plan its public names once for either backend.
+pub(crate) fn prepare(
+    loaded: &Loaded,
+    analyzed: &Analyzed,
+    settings: &TargetSettings,
+    roots: InterpRoots,
+) -> Result<(Module, ExportPlan, Option<String>), BuildError> {
+    let diagnostics = |e| build_error(loaded, e);
     let late = after_sources(loaded.manifest(), analyzed, true);
     if !late.is_empty() {
         // §18.1: source errors, including those from targetless lowering,
@@ -190,9 +194,22 @@ fn build_stages(
             return Err(diagnostics(LowerError::reported(ds)));
         }
     };
+    let plan = onsa_core::export::plan(&module, settings.panic, names);
+    Ok((module, plan, prefix.map(str::to_owned)))
+}
+
+fn build_stages(
+    loaded: &Loaded,
+    analyzed: &Analyzed,
+    settings: &TargetSettings,
+    roots: InterpRoots,
+    harness: Option<&Harness>,
+) -> Result<BuildOutput, BuildError> {
+    let (module, plan, prefix) = prepare(loaded, analyzed, settings, roots)?;
+    let diagnostics = |e| build_error(loaded, e);
     let emit_opts = EmitOptions {
         package: loaded.name.clone(),
-        prefix: prefix.map(str::to_owned),
+        prefix,
         fp_ftz: settings.fp_ftz,
         test_soft: false,
         panic_messages: settings.panic_messages,
@@ -200,7 +217,6 @@ fn build_stages(
         locate: Some(locator(&loaded.sources)),
         cflags: settings.platform.cflags.clone(),
     };
-    let plan = onsa_core::export::plan(&module, settings.panic, names);
     if settings.kind == CLAP {
         let ds = crate::plugin::check(analyzed, &module, &plan);
         if !ds.is_empty() {
@@ -381,25 +397,31 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         Ok(a) => a,
         Err(error) => return Err(BuildError::Internal { sources: loaded.sources, error: Box::new(error) }),
     };
-    let output = match &opts.harness {
-        None => build_resolved(&loaded, &analyzed, &resolved)?,
-        Some(harness) => build_comparison(&loaded, &analyzed, &resolved.settings, Some(harness))?,
+    let settings = &resolved.settings;
+    let (prefix, artifacts) = if settings.kind == WASM && opts.harness.is_none() {
+        crate::wasm::build(&loaded, &analyzed, settings)?
+    } else {
+        let output = match &opts.harness {
+            None => build_resolved(&loaded, &analyzed, &resolved)?,
+            Some(harness) => build_comparison(&loaded, &analyzed, settings, Some(harness))?,
+        };
+        let files = output.files.into_iter().map(|(name, text)| (name, text.into_bytes())).collect();
+        (output.unit.export_prefix, files)
     };
-    let settings = &output.settings;
 
     // Write.
     let out_dir = opts.out.clone().unwrap_or_else(|| root.join(BUILD_DIR).join(&opts.target));
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| BuildError::Usage(format!("cannot create {}: {e}", out_dir.display())))?;
     let mut files = Vec::new();
-    for (name, text) in &output.files {
-        let path = out_dir.join(name);
+    for (name, bytes) in artifacts {
+        let path = out_dir.join(&name);
         if let Some(parent) = path.parent().filter(|p| *p != out_dir) {
             std::fs::create_dir_all(parent)
                 .map_err(|e| BuildError::Usage(format!("cannot create {}: {e}", parent.display())))?;
         }
-        std::fs::write(&path, text).map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", path.display())))?;
-        files.push(name.clone());
+        std::fs::write(&path, bytes).map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", path.display())))?;
+        files.push(name);
     }
 
     let mut report = BuildReport {
@@ -413,7 +435,7 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         note: None,
     };
 
-    if let Some(prefix) = output.unit.export_prefix.as_deref()
+    if let Some(prefix) = prefix.as_deref()
         && settings.kind == crate::manifest::table::STATICLIB
     {
         // The manifest admits only hosts with a supported toolchain.
@@ -436,13 +458,14 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         report.files.push(obj);
         report.files.push(lib.clone());
         report.archive = Some(lib);
-    } else if let Some(prefix) = output.unit.export_prefix.as_deref()
+    } else if let Some(prefix) = prefix.as_deref()
         && settings.kind == CLAP
     {
         crate::plugin::bundle(&loaded, settings, prefix, &mut report)?;
-    } else if output.unit.export_prefix.is_none() {
-        report.note = Some("no `@export` items in this package, so no C was generated".into());
-    } else {
+    } else if prefix.is_none() {
+        let what = if settings.kind == WASM { ".wasm" } else { "C" };
+        report.note = Some(format!("no `@export` items in this package, so no {what} was generated"));
+    } else if settings.kind == crate::manifest::table::SOURCE {
         report.note = Some("kind = \"source\": C sources only".into());
     }
     let json = serde_json::to_string_pretty(&report).expect("report serializes");
@@ -501,9 +524,12 @@ impl TargetSettings {
     /// [`ManifestTarget::build_diagnostics`] are empty, so it has a platform
     /// this version knows).
     pub fn from_manifest(name: &str, t: &ManifestTarget) -> Result<TargetSettings, BuildError> {
-        let triple = t.platform.as_ref().map_or("", |p| p.value.as_str());
-        let platform =
-            platform(triple).unwrap_or_else(|m| onsa_diag::internal::bug(None, format!("[targets.{name}]: {m}")));
+        let platform = if t.kind.value == WASM {
+            Platform::wasm32()
+        } else {
+            let triple = t.platform.as_ref().map_or("", |p| p.value.as_str());
+            platform(triple).unwrap_or_else(|m| onsa_diag::internal::bug(None, format!("[targets.{name}]: {m}")))
+        };
         let panic = match text(&t.panic) {
             None => {
                 if platform.hosted {

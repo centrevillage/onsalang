@@ -1,0 +1,20 @@
+// onsa.toml
+// [package]
+// name = "e1104_prefix_ok_wasm_worklet_no_export"
+// edition = "2026"
+//
+// [targets.t]
+// kind = "wasm-worklet"
+// platform = "host"
+//
+// [test]
+// spec = ["§14.2", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// No diagnostic: a `wasm-worklet` package with no `@export` item (`pub` alone does not export) needs no `prefix`,
+// and its build ends without an error (§14.2, §15.3; S-1491 (2), S-639).
+
+pub fn f() -> I32 { 1 }
+
+pub flow gain(x: F32 at sample) -> F32 at sample { x * 0.5 }

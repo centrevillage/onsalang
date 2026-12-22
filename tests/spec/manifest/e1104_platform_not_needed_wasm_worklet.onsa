@@ -3,16 +3,23 @@
 // name = "e1104_platform_not_needed_wasm_worklet"
 // edition = "2026"
 //
+// [export]
+// prefix = "pn_"
+//
 // [targets.t]
-// kind = "wasm-worklet"                        #~ E0200 [t]
+// kind = "wasm-worklet"
+//
+// [targets.t.memory]
+// hot_section = ".data"                        #~ E0200 [t]
 //
 // [test]
-// spec = ["§15.3", "§18.1"]
+// spec = ["§14.4", "§15.3", "§18.1"]
 // mode = "check"
 // fixes = 0
 
 // No E1104 for `platform`: a `wasm-worklet` target is not among the targets that need it (`exe`, the plugins,
-// `staticlib`, `source` with `lang = "c"`). The only report is the E0200 of the `kind` value (§15.3 `platform`
-// row, §18.1; R-47, S-824, S-827).
+// `staticlib`, `source` with `lang = "c"`). The only report of the build is the E0200 of `memory.hot_section`, at
+// its value; `kind` is supported and has none (§15.3 `platform` row, §18.1; S-1488 (9), S-824, S-827).
 
-pub fn f() -> I32 { 1 }
+@export
+pub flow gain(x: F32 at sample) -> F32 at sample { x * 0.5 }

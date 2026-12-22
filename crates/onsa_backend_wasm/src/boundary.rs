@@ -146,6 +146,6 @@ pub(super) fn finish(
         data.active(0, &w::ConstExpr::i32_const(cx.memory.top as i32), cx.memory.data.borrow().iter().copied());
         wasm.section(&data);
     }
-    wasm.section(&w::CustomSection { name: "onsa".into(), data: section::json(cx.m, plan).into() });
+    wasm.section(&w::CustomSection { name: "onsa".into(), data: section::json(cx.m, plan, cx.ported).into() });
     wasm.finish()
 }

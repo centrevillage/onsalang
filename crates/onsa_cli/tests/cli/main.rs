@@ -216,6 +216,7 @@ mod use_repair_loop;
 mod use_shapes;
 mod value_base_path_sweep;
 mod visibility;
+mod wasm_build;
 mod when_c_commands;
 mod when_keyword_mirror;
 

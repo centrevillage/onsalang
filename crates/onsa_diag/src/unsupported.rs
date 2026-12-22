@@ -171,9 +171,12 @@ features! {
     /// `{}`: the value.
     ManifestLang: Manifest, "`lang = \"{}\"` (only `c`)", None;
     /// `{}`: the value.
-    ManifestKind: Manifest, "`kind = \"{}\"` (only `staticlib`, `source` and `clap`)", None;
+    ManifestKind: Manifest, "`kind = \"{}\"` (only `staticlib`, `source`, `clap` and `wasm-worklet`)", None;
     /// `{}`: the effect.
     ManifestProvides: Manifest, "`provides` other than `Alloc` (`{}`)", None;
+    ManifestWasmAlloc: Manifest, "`provides = [\"Alloc\"]` on `wasm-worklet`", None;
+    ManifestWasmHotSection: Manifest, "`memory.hot_section` on `wasm-worklet`", None;
+    ManifestWasmPanic: Manifest, "`panic = \"{}\"` on `wasm-worklet`", None;
     ManifestBind: Manifest, "`bind` in a target", None;
     /// `{}`: the value. R-166, §12.5.
     ManifestMainFrame: Manifest, "`main_frame = \"{}\"` (only `stack`)", None;

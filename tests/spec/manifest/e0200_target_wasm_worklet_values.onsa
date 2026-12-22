@@ -1,0 +1,58 @@
+// onsa.toml
+// [package]
+// name = "e0200_target_wasm_worklet_values"
+// edition = "2026"
+//
+// [export]
+// prefix = "wv_"
+//
+// [targets.trap]
+// kind = "wasm-worklet"
+// panic = "trap"                                 #~ E0200 [trap]
+//
+// [targets.halt]
+// kind = "wasm-worklet"
+// panic = "halt"                                 #~ E0200 [halt]
+//
+// [targets.hot]
+// kind = "wasm-worklet"
+// platform = "host"
+//
+// [targets.hot.memory]
+// bulk = true
+// hot_section = "__DATA,__hot"                   #~ E0200 [hot]
+//
+// [targets.ftz]
+// kind = "wasm-worklet"
+// platform = "host"
+// fp = "strict-ftz"                              #~ E0200 [ftz]
+//
+// [targets.ftz_bare]
+// kind = "wasm-worklet"
+// fp = "strict-ftz"                              #~ E0200 [ftz_bare]
+//
+// [targets.ftz_x86]
+// kind = "wasm-worklet"
+// platform = "x86_64-unknown-linux-gnu"
+// fp = "strict-ftz"                              #~ E0200 [ftz_x86]
+//
+// [targets.frame]
+// kind = "wasm-worklet"
+// main_frame = "static"                          #~ E0200 [frame]
+// lang = "js"                                    #~ E0200 [frame]
+//
+// [targets.frame.bind]                           #~ E0200 [frame]
+// "audio.device" = "daisy_hal.audio"
+//
+// [test]
+// spec = ["§14.4", "§15.3", "§15.5"]
+// mode = "check"
+// fixes = 0
+
+// E0200: the values that a `wasm-worklet` target does not take in this version, each in the build of its own target:
+// `panic = "trap"` and `"halt"`, `memory.hot_section`, `fp = "strict-ftz"` (no control register in WASM, whatever
+// `platform` says: it is not read), and `main_frame = "static"`, `lang = "js"` and a `bind` with an entry as in every
+// target. The values of one target are independent (§15.3, §15.5, §18.1; S-1487, S-1488 (9), S-827).
+
+@export
+pub flow gain(x: F32 at sample) -> F32 at sample { x * 0.5 }

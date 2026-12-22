@@ -152,7 +152,7 @@ fn run_batch(cases: impl Iterator<Item = case::Case>) -> (usize, usize, usize, u
         for target in hosts.iter().map(|s| &s.target).collect::<std::collections::BTreeSet<_>>() {
             let hosts: Vec<_> = hosts.iter().copied().filter(|s| &s.target == target).collect();
             let settings = onsa_driver::resolve_target(&loaded, target).unwrap().settings;
-            let m = lower_evaluated(&analyzed, Purpose::Wasm(&settings)).unwrap();
+            let m = onsa_tests::conformance::lower_wasm(&analyzed, settings).unwrap();
             assert_eq!(m.layouts().target.ptr, 4);
             let mut exports = exports(&m, &loaded, &analyzed);
 
@@ -397,7 +397,7 @@ fn target_fixture(source: &str, settings: &str) -> (Loaded, Module, export::Expo
     let analyzed = analyze_loaded(&mut loaded).unwrap();
     assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
     let settings = onsa_driver::resolve_target(&loaded, "host").unwrap().settings;
-    let m = lower_evaluated(&analyzed, Purpose::Wasm(&settings)).unwrap();
+    let m = onsa_tests::conformance::lower_wasm(&analyzed, settings).unwrap();
     let plan = exports(&m, &loaded, &analyzed);
     (loaded, m, plan)
 }
@@ -406,7 +406,7 @@ fn public_wasm(mut loaded: Loaded) -> Vec<u8> {
     let analyzed = analyze_loaded(&mut loaded).unwrap();
     assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
     let settings = onsa_driver::resolve_target(&loaded, "host").unwrap().settings;
-    let m = lower_evaluated(&analyzed, Purpose::Wasm(&settings)).unwrap();
+    let m = onsa_tests::conformance::lower_wasm(&analyzed, settings).unwrap();
     let plan = exports(&m, &loaded, &analyzed);
     assert!(!plan.flows.is_empty() || !plan.fns.is_empty());
     onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap()
@@ -616,6 +616,31 @@ fn unsupported_through_function_values() {
             ds.iter()
                 .all(|d| d.code == onsa_diag::Code::E0200 && d.feature == Some(onsa_diag::unsupported::Feature::StdFn))
         );
+    });
+}
+
+// S-1471: a module with ported code carries its notices, one without it (also when a constant is
+// made with such a function) does not.
+#[test]
+fn notices_of_ported_code() {
+    onsa_diag::stack::run(|| {
+        for (body, ported) in [("math.sin(x) * K", true), ("x * K", false)] {
+            let source =
+                format!("use std.math\nconst K: F32 = math.sin(1.0)\n@export\npub fn f(x: F32) -> F32 {{ {body} }}\n");
+            let (loaded, m, plan) = fixture(&source);
+            let bytes = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+            for text in [
+                "\"notices\":",
+                "Rich Felker",
+                "2017-2018, Arm Limited",
+                "Permission is hereby granted, free of charge",
+                "Developed at SunPro",
+                "Developed at SunSoft",
+                "Copyright 2004 Sun Microsystems",
+            ] {
+                assert_eq!(bytes.windows(text.len()).any(|w| w == text.as_bytes()), ported, "{body}: {text}");
+            }
+        }
     });
 }
 

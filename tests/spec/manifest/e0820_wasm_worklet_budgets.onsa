@@ -1,0 +1,62 @@
+// onsa.toml
+// [package]
+// name = "e0820_wasm_worklet_budgets"
+// edition = "2026"
+//
+// [export]
+// prefix = "wb_"
+//
+// [targets.exact]
+// kind = "wasm-worklet"
+// platform = "host"
+//
+// [targets.exact.memory]
+// bulk = true
+// fast_budget = 20
+// bulk_budget = 32
+//
+// [targets.fast_over]
+// kind = "wasm-worklet"
+// platform = "host"
+//
+// [targets.fast_over.memory]
+// bulk = true
+// fast_budget = 19
+// bulk_budget = 32
+//
+// [targets.bulk_over]
+// kind = "wasm-worklet"
+//
+// [targets.bulk_over.memory]
+// bulk = true
+// fast_budget = 20
+// bulk_budget = 31
+//
+// [targets.nobulk_over]
+// kind = "wasm-worklet"
+//
+// [targets.nobulk_over.memory]
+// fast_budget = 43
+//
+// [test]
+// spec = ["§12.4", "§14.4", "§15.3"]
+// mode = "check"
+// fixes = 0
+
+// E0820 in a `wasm-worklet` build, counted with the layout of wasm32 (pointers of 4 bytes, also with
+// `platform = "host"` on a 64-bit machine: it is not read). By hand (§12.4), with `memory.bulk = true`:
+// `bulky` = `_bulk` 4 + `w` 4 + the two marks 2 = 10, up to 12, bulk 8 * 4 = 32; `nest` = `_bulk` 4 + the state of
+// `bulky` 12 + 2 = 18, up to 20, bulk 32. With pointers of 8 bytes they would be 16 and 32, over the budget of
+// `exact`. With no bulk: `bulky` = 32 + 4 + 2 = 38, up to 40; `nest` = 40 + 2 = 42, up to 44. A budget equal to the
+// size is good (§12.4 "超えたときに"). The position (the heading of the flow) is that of the other E0820 cases.
+
+@export
+pub flow bulky(x: F32 at sample) -> F32 at sample { //~ E0820 [bulk_over]
+  @mem(bulk) let d = delay~(x, 8)
+  d
+}
+
+@export
+pub flow nest(x: F32 at sample) -> F32 at sample { //~ E0820 [fast_over, nobulk_over] //~ E0820 [bulk_over]
+  bulky~(x)
+}

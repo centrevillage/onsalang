@@ -1,0 +1,66 @@
+// onsa.toml
+// [package]
+// name = "e0200_target_wasm_worklet_ok"
+// edition = "2026"
+//
+// [export]
+// prefix = "wk_"
+//
+// [targets.bare]
+// kind = "wasm-worklet"
+// platform = "host"
+//
+// [targets.written]
+// kind = "wasm-worklet"
+// platform = "host"
+// fp = "strict"
+// provides = []
+// panic = "poison"
+// panic_messages = false
+// main_frame = "stack"
+//
+// [targets.written.memory]
+// bulk = true
+// fast_budget = 1048576
+// bulk_budget = 1048576
+//
+// [targets.written.bind]
+//
+// [test]
+// spec = ["§14.4", "§15.3"]
+// mode = "check"
+// fixes = 0
+
+// No diagnostic: a `wasm-worklet` target with only `kind`, and one with every key that this version takes for it
+// (`panic = "poison"`, `panic_messages`, `memory.bulk` and the budgets, and the default values written out). The
+// package exports flows and functions, with a generic function, a closure, `par`, state in a sub-instance and a
+// bulk delay line (§14.4, §15.3; S-1486, S-1487). `platform` is `"host"` only for the case runner: the target does
+// not read it.
+
+use std.array
+
+rt fn twice[T: Num](x: T) -> T { x + x }
+
+flow line(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let d = delay~(x, 64)
+  d
+}
+
+@export
+pub flow voice(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) gain: F32 at param) -> F32 at sample {
+  let v = par i in 0 ..< 4 {
+    twice(x) * F32.from(i)
+  }
+  line~(v[3]) * gain
+}
+
+@export
+pub flow pair(x: F32 at sample) -> [F32; 2] at sample {
+  [line~(x), line~(twice(x))]
+}
+
+@export
+pub fn ramp(k: F32) -> F32 {
+  let t: [F32; 4] = array.from_fn(fn(i) { k * F32.from(i) })
+  t[3]
+}
