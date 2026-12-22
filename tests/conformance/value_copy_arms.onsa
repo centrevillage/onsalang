@@ -236,8 +236,8 @@
 //   { call = "fn", args = { p = 4294967295, i = 0 }, status = 1, panic_message = "index out of range", panic_line = 419 },
 //   { call = "fn", args = { p = 4294967295, i = 4294967295 }, status = 1, panic_message = "index out of range", panic_line = 419 },
 //   { call = "fn", args = { p = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 429 },
+//   { call = "fn", args = { p = 1, i = 268435456 }, status = 1, panic_message = "index out of range", panic_line = 429 },
 // ]
-//
 // [[test.host]]
 // name = "c: a constant index, read after the write"
 // target = "host"

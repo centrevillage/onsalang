@@ -58,6 +58,48 @@ fn wasm() {
     onsa_diag::stack::run(run);
 }
 
+#[path = "homes/generated.rs"]
+mod generated;
+
+// §5.1–5.4, §11.4, §11.6, §12.7. Run both generated packages in one Node batch.
+#[test]
+fn generated_homes() {
+    use generated::*;
+    onsa_diag::stack::run(|| {
+        let inputs = [("copies", program()), ("rings", source())];
+        let cases = inputs.into_iter().map(|(name, text)| {
+            let mut frag = onsa_tests::fragment::parse(&text).unwrap().unwrap();
+            let path = format!("{name}.onsa");
+            let input = onsa_driver::PackageInput {
+                manifest: frag.manifest_source(&path),
+                files: vec![onsa_driver::SourceFile { path: path.clone(), text }],
+                ..Default::default()
+            };
+            let mut loaded = Loaded::from_input(input.clone()).unwrap();
+            let analyzed = analyze_loaded(&mut loaded).unwrap();
+            assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
+            let m = lower_evaluated(&analyzed, Purpose::Test).unwrap();
+            let it = onsa_interp::Interp::new(&m);
+            if name == "copies" {
+                copy_results(&it, &mut frag.test.host, None);
+            } else {
+                for pair in frag.test.host.chunks_exact_mut(2) {
+                    let want = samples(&it, &pair[1]);
+                    assert!(!want.is_empty());
+                    for seq in pair {
+                        set_samples(seq, &want);
+                    }
+                }
+            }
+            let setup = Ok(case::Setup { input, test: frag.test });
+            case::Case { path, kind: case::CaseKind::File, name: name.into(), setup }
+        });
+        let (builds, sequences, _, _, skipped, _, _) = run_batch(cases);
+        assert!(skipped.is_empty());
+        assert_eq!((builds, sequences), (2, CASES + TUPLES.len() + 2 * ROWS.len()));
+    });
+}
+
 fn exports(m: &Module, loaded: &Loaded, analyzed: &onsa_driver::Analyzed) -> export::ExportPlan {
     let prefix = loaded.manifest().unwrap().export.value.prefix.as_ref().map(|p| p.value.as_str());
     let mut ds = vec![];
@@ -535,6 +577,73 @@ pub fn once() -> I16 {
                 (0, 8i16.to_le_bytes().to_vec(), String::new(), 0),
             ]
         );
+    });
+}
+
+// Read a length or a length-prefixed section/function body from this small fixture.
+fn leb(bytes: &mut &[u8]) -> usize {
+    let mut value = 0;
+    for shift in (0..32).step_by(7) {
+        let b = bytes[0];
+        *bytes = &bytes[1..];
+        value |= usize::from(b & 127) << shift;
+        if b < 128 {
+            return value;
+        }
+    }
+    panic!("invalid wasm length")
+}
+
+fn chunk<'a>(bytes: &mut &'a [u8]) -> &'a [u8] {
+    let n = leb(bytes);
+    let (chunk, rest) = bytes.split_at(n);
+    *bytes = rest;
+    chunk
+}
+
+#[test]
+fn ring_tick_without_copy_or_frame() {
+    onsa_diag::stack::run(|| {
+        let (loaded, m, plan) = fixture(
+            r#"pub struct Ring: Default { buf: [F32; 4096], w: U32 }
+rt fn push(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.buf[r.w] = x
+  o.w = (r.w + 1) % 4096
+  o
+}
+@export
+pub flow ring(x: F32 at sample) -> F32 at sample {
+  let r = push(prev~(^r), x)
+  r.buf[r.w]
+}
+"#,
+        );
+        let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+        let mut sections = &wasm[8..];
+        let mut code = loop {
+            let id = sections[0];
+            sections = &sections[1..];
+            let section = chunk(&mut sections);
+            if id == 10 {
+                break section;
+            }
+        };
+        let f = &m.flows[plan.flows[0].flow].fns;
+        let reached = onsa_core::reach(&m, &[f.init, f.reset, f.c_process().unwrap()]);
+        // Panic comes first, then reached functions in Core id order.
+        let count = leb(&mut code);
+        assert!(count > reached.fns.len());
+        chunk(&mut code);
+        let bodies: BTreeMap<_, _> = reached.fns.iter().map(|&id| (id, chunk(&mut code))).collect();
+        // An unconditional copy in push is just as expensive as one in the tick.
+        let push = reached.fns.iter().find(|&&id| m.fn_(id).name == "m.push").unwrap();
+        let body = bodies[push];
+        let copy = body.windows(4).position(|w| w == [0xfc, 10, 0, 0]).unwrap();
+        assert!(body[..copy].windows(3).any(|w| w == [0x47, 0x04, 0x40]), "i32.ne; if before memory.copy");
+        let tick = bodies[&f.tick];
+        assert!(!tick.windows(4).any(|w| w == [0xfc, 10, 0, 0]), "memory.copy");
+        assert!(!tick.windows(2).any(|w| w == [0x24, 3]), "global.set $sp");
     });
 }
 

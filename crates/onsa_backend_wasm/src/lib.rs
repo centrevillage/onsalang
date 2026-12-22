@@ -3,6 +3,7 @@ mod boundary;
 mod float;
 mod flow;
 mod function;
+mod homes;
 mod int;
 mod memory;
 mod place;
@@ -265,6 +266,9 @@ struct Body<'a> {
     cx: &'a Context<'a>,
     fp: Reg,
     frame: &'a memory::Frame,
+    def: Option<&'a FnDef>, // Entry wrappers have no Core body.
+    saved: HashMap<LocalId, &'a Expr>,
+    split: HashMap<(LocalId, u32), Loc>,
     locals: Vec<Option<Loc>>,
     ret: Option<Loc>,
     labels: Vec<Label>,
@@ -293,6 +297,8 @@ impl Context<'_> {
         let mut types = abi.types.clone();
         let ret = abi.sret.or_else(|| Loc::allocate(&mut types, f.ret, abi.ret));
         let mut code = Body::new(self, frame, types);
+        code.def = Some(f);
+        code.saved = f.saved_reads();
         code.ret = ret;
         code.locals = locals;
         if let Some((i, p)) = flow.and_then(|fns| export::param_call(self.m, fns, f, body)) {
@@ -301,7 +307,12 @@ impl Context<'_> {
         code.enter(f.span);
         code.captures(f, abi);
         for (i, (l, &offset)) in f.locals.iter().zip(&frame.locals).enumerate() {
-            if let Some(off) = offset {
+            let id = LocalId(i as u32);
+            if let Some(h) = f.homes_of(id).first() {
+                if h.part.is_some() {
+                    code.locals[i] = Some(Loc::Split(id));
+                }
+            } else if let Some(off) = offset {
                 let dst = Loc::Mem(code.fp, off, l.ty);
                 if let Some(Loc::Local(r)) = code.locals[i].replace(dst) {
                     code.write(dst, [r.load()], f.span);
@@ -309,6 +320,9 @@ impl Context<'_> {
             } else if code.locals[i].is_none() && l.kind.holds_value() {
                 code.locals[i] = Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?);
             }
+        }
+        for &(id, k, off, ty) in &frame.split {
+            code.split.insert((id, k), Loc::Mem(code.fp, off, ty));
         }
         if matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Fields, .. })) {
             code.address(ret.unwrap(), f.span);
@@ -338,6 +352,9 @@ impl<'a> Body<'a> {
             cx,
             frame,
             fp,
+            def: None,
+            saved: HashMap::new(),
+            split: HashMap::new(),
             locals: vec![],
             ctl: None,
             ret: None,
@@ -429,13 +446,8 @@ impl<'a> Body<'a> {
                 self.open(Ins::If(Empty), Label::Other);
             }
             match &s.kind {
-                Let(l, e) => self.build(self.local(*l), e)?,
-                Assign(p, e) => {
-                    if !e.read_place().is_some_and(|q| p.same_path(&q)) {
-                        let dest = self.place(p, s.span)?;
-                        self.build(dest, e)?;
-                    }
-                }
+                Let(l, e) => self.let_(*l, e, s.span)?,
+                Assign(p, e) => self.put_value(p, e, s.span)?,
                 Expr(e) => self.build(None, e)?,
                 If(c, t, f) => self.branch(c, t, f, None)?,
                 While(c, b) => {

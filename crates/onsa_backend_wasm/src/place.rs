@@ -1,4 +1,4 @@
-//! One or two WASM locals, or a typed location in linear memory.
+//! WASM locals, typed locations in linear memory, and tuples split across locations.
 use super::*;
 use Ins::*;
 
@@ -7,6 +7,7 @@ pub(super) enum Loc {
     Local(Reg),
     Pair(Reg, Reg, CTy),
     Mem(Reg, u32, CTy),
+    Split(LocalId),
 }
 use Loc::*;
 
@@ -151,6 +152,7 @@ impl Body<'_> {
 
     pub(super) fn load(&mut self, l: Loc) {
         match l {
+            Split(_) => unreachable!(),
             Local(r) => self.put([r.load()]),
             Mem(_, _, Types::UNIT) => {}
             Pair(a, b, _) => self.put([a.load(), b.load()]),
@@ -187,16 +189,25 @@ impl Body<'_> {
             }
             return Ok(());
         }
+        self.store_scalar(dst, e, |code| code.expr(e))
+    }
+
+    pub(super) fn store_scalar(
+        &mut self,
+        dst: Option<Loc>,
+        e: &Expr,
+        value: impl FnOnce(&mut Self) -> Result,
+    ) -> Result {
         if let Some(Mem(r, ..)) = dst
             && e.ty != Types::UNIT
         {
             self.put([r.load()]);
         }
-        self.expr(e)?;
+        value(self)?;
         if e.ty != Types::UNIT {
             self.put([match dst {
                 Some(Local(r)) => r.store(),
-                Some(Pair(..)) => unreachable!(),
+                Some(Pair(..) | Split(_)) => unreachable!(),
                 Some(Mem(_, off, t)) => store(self.cx.m, t, off),
                 None => Drop,
             }]);
@@ -218,10 +229,10 @@ impl Body<'_> {
         Mem(p, off, elem)
     }
 
-    fn index(&mut self, base: Loc, i: &Expr, bounds: Bounds, at: Span) -> Result<Loc> {
+    pub(super) fn index(&mut self, base: Loc, i: &Expr, bounds: Bounds, at: Span) -> Result<Loc> {
         let t = match base {
             Mem(_, _, t) | Pair(_, _, t) => t,
-            Local(_) => unreachable!(),
+            Local(_) | Split(_) => unreachable!(),
         };
         self.expr(i)?;
         let p = Reg::allocate(&mut self.types, I32);
@@ -279,6 +290,9 @@ impl Body<'_> {
     }
 
     fn project(&mut self, mut base: Loc, i: u32, at: Span) -> Loc {
+        if let Split(l) = base {
+            return self.split[&(l, i)];
+        }
         if let Mem(_, _, ty) = base
             && matches!(self.cx.m.tys.kind(ty), TyKind::Ref(_))
         {
@@ -306,7 +320,11 @@ impl Body<'_> {
                 // All alternatives have one root (V-35). For a scalar like
                 // `v | v` that root itself is the only possible place.
                 let root = self.local(p.root());
-                if !matches!(root, Some(Mem(..))) && !p.indexed() { Ok(root) } else { self.pick(choice, alts, at) }
+                if matches!(root, Some(Local(_) | Pair(..))) && !p.indexed() {
+                    Ok(root)
+                } else {
+                    self.pick(choice, alts, at)
+                }
             }
         }
     }
@@ -374,12 +392,14 @@ impl Body<'_> {
             }
             E::Struct { fields, .. } => {
                 for (i, v) in fields {
-                    self.build(field(*i), v)?;
+                    let part = dst.map(|l| self.project(l, *i, e.span));
+                    self.build(part, v)?;
                 }
             }
             E::Tuple(xs) | E::Array(xs) => {
                 for (i, v) in xs.iter().enumerate() {
-                    self.build(field(i as u32), v)?;
+                    let part = dst.map(|l| self.project(l, i as u32, e.span));
+                    self.build(part, v)?;
                 }
             }
             E::Build { var, n, body, .. } => {

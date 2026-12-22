@@ -167,6 +167,7 @@ impl Memory {
 pub(super) struct Frame {
     pub size: u32,
     pub locals: Vec<Option<u32>>,
+    pub split: Vec<(LocalId, u32, u32, CTy)>,
     // Non-place operands of projections and calls. The two walks borrow the same Core tree.
     pub temps: HashMap<*const Expr, u32>,
 }
@@ -269,17 +270,35 @@ impl Frame {
         if let Some(l) = f.result_local() {
             held[l.0 as usize] = false;
         }
+        // The operand walk can mark a home as address-taken. Only tuple
+        // fields without a home still need their own slots.
+        let mut fields = vec![];
+        for group in f.homes.chunk_by(|a, b| a.local == b.local) {
+            let id = group[0].local;
+            held[id.0 as usize] = false;
+            if group[0].part.is_some() {
+                let TyKind::Tuple(ts) = m.tys.kind(f.locals[id.0 as usize].ty) else { unreachable!() };
+                for (k, &ty) in ts.iter().enumerate() {
+                    let k = k as u32;
+                    if group.binary_search_by_key(&Some(k), |h| h.part).is_err() {
+                        fields.push((id, k, ty));
+                    }
+                }
+            }
+        }
         let mut ts: Vec<_> = f.locals.iter().zip(&held).filter_map(|(l, &h)| h.then_some(l.ty)).collect();
+        ts.extend(fields.iter().map(|x| x.2));
         ts.extend(temps.iter().map(|x| x.1));
         let mut size = target::record_extent(m, &ts).0;
         let mut offsets = m.layouts().record_offsets(&ts).into_iter();
         let locals = held.into_iter().map(|h| h.then(|| offsets.next().unwrap())).collect();
+        let split = fields.into_iter().map(|(id, k, ty)| (id, k, offsets.next().unwrap(), ty)).collect();
         let mut temps: HashMap<_, _> = temps.into_iter().map(|x| x.0).zip(offsets).collect();
         for (e, n) in envs {
             temps.insert(e, size);
             size = address(u64::from(size) + u64::from(n), f.span);
         }
-        Self { size, locals, temps }
+        Self { size, locals, split, temps }
     }
 }
 

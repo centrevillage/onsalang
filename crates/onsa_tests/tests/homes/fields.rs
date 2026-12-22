@@ -199,7 +199,7 @@ fn saved_fields() {
         let plain = Interp::new(m);
         assert_eq!(frag.test.host.len(), 6);
         for seq in &mut frag.test.host {
-            let want = super::reuse::samples(&Interp::new(&original), seq);
+            let want = samples(&Interp::new(&original), seq);
             let mut xs = [1., 2., 3., -4., 5., 6., 7., 8., 9., -10.];
             if seq.name == "early" {
                 xs[4] = -4.;
@@ -209,7 +209,7 @@ fn saved_fields() {
             }
             assert_eq!(want, xs.map(f32::to_bits), "{}", seq.name);
             for it in [&plain, &Interp::new(&bound)] {
-                assert_eq!(super::reuse::samples(it, seq), want, "{}", seq.name);
+                assert_eq!(samples(it, seq), want, "{}", seq.name);
             }
             let mut values = xs.into_iter().map(|x| toml::Value::Float(x.into()));
             for step in &mut seq.steps {
