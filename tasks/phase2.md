@@ -24,6 +24,7 @@
   `Int`・`Unsigned` を利用者の型に開くかも同じときに決める（§6.3 に文が無い）。開くなら `core.num` の `narrow_parts`・`add_parts` などの宣言に本体か E0200 が要り、`prim_tests.rs` の `OPEN_NUMBERS` に足す（W5-07 の壊す側）。
 - **第 2 期（S-665、2026-10-25、65 回目）:** trait・効果・handler の宣言と extern のブロックを受け付ける作業で、見出しに書いた名前（境界の trait、上位の trait、効果行の効果、効果の操作と handler の引数、extern のメンバ）の E0303 を入れる（§15.1、S-665 の規則）。
   extern のブロックの中の名前（関数と型）にも §2.3 の名前の規則を当てる（`naming::check` は今ブロックの中を見ない。R-246 の補い）。
+  Linux のプラグインの束に `-Wl,-z,defs` を足す（未定義の記号が、組む時に見つかる。M10-06 から）。
   第 1 期に extern のブロックを開くなら、その作業に移す。今通る形の検査は W4-03 の U4。
 - **第 2 期（第 88 組、2026-11-06、117 回目）:** 利用者の trait を開くとき、二つの trait の同名のメンバを決め直す（S-851。§6.2 の文を改める）。Shared を含む型と型引数に頼る型のフィールドの既定値は E0200 で、開く向きである（S-697）。
 - **第 2 期（S-1019、W5-13 U11 の壊す側の低、2026-11-12、142 回目）:** trait の `impl` を開くと、§18.1 の「trait の名前を名前の段で読めなかった `impl Tr for Ty`」の段落（trait の名前が読めない `impl` の対象の型を黙らせる）の判定 `sig/decls.rs::mark_unknown_impls` を見直す。
@@ -45,6 +46,7 @@
     - `onsa__plugin.h` の `onsa__to_host`・`onsa__from_host` は CLAP の値（log2・exp2）。表示と読み取り（`onsa__format`・`onsa__parse`）もこれを通る。共通の側は flow の値だけを扱い、変換は形式の側へ出す。
     - イベントの領域の確保（`onsa__clap.c` の `onsa__allocate_events`・`onsa__initialized`）は、MIDI の入力の数だけが CLAP に依る。flow から数えて共通の側へ移す。変調の値（`onsa__value` の `mod`）は CLAP だけのもの。
     - 形式ごとに書くもの: 変化の列の読み方（VST3 はつまみごとの点の列を位置の順に合わせる。AUv2 は `ScheduleParameters`）、−1 のノートの展開と鍵の表、起動と停止、記述と工場、束の配置。
+    - Windows のホストの `kind = "clap"`（この版では E0200、§14.3、S-1473）を開くときに決めること: 束の形、C の処理系の呼び方（MSVC か clang か）、書き出す記号。
     - §14.3 の AU の起動の名 `allocateRenderResources` は AUv3 のもので、AUv2 の `AudioUnitInitialize` と合わない。作るときに字を確かめる。
   VST3・AU の作業で決めるもの（VST3 のクラスの ID の関数の中身、隠したパラメータの ID の式と上限、AU の SDK の探し方）は、仕様のプラグインの出力の項の「VST3・AU の作業で決めるもの」。
 - **演算子の trait の返り値の型（R-131、2026-11-05、117 回目）:** `T: Add` の `x + y` の型は今 `T` である。標準 trait を std へ宣言する前に、返り値の型の扱いを決める。

@@ -39,7 +39,8 @@ pub flow instrument(m: midi.Message at event, t: transport.Event at event) -> F3
   let key = if midi.is_note_on(m) { midi.note(m) } else { last }
   let held = prev~(^vel)
   let off = midi.is_note_off(m) && midi.note(m) == last
-  let vel = if midi.is_note_on(m) { midi.velocity(m) } else if off { 0 } else { held }
+  let stop = midi.is_cc(m) && (midi.cc_number(m) == 120 || midi.cc_number(m) == 123)
+  let vel = if midi.is_note_on(m) { midi.velocity(m) } else if off || stop { 0 } else { held }
   let old = prev~(^volume, 127)
   let volume = if midi.is_cc(m) && midi.cc_number(m) == 7 { midi.cc_value(m) } else { old }
   let playing = transport.is_start(t) || transport.is_continue(t)
@@ -59,4 +60,16 @@ test "one voice, volume and release" {
   let o = instrument.render(events, 5, 48000.0)
   assert o.out[0] == 0.0 && o.out[1] < 0.0 && o.out[2] == 0.0
   assert o.out[3] < 0.0 && o.out[4] == 0.0
+}
+
+test "all sound off and all notes off stop the voice" {
+  for number in [120, 123] {
+    let events = [
+      instrument.Event.m(0, midi.Message.note_on(0, 69, 127)),
+      instrument.Event.m(2, midi.Message.cc(0, number, 0)),
+    ]
+    let o = instrument.render(events, 4, 48000.0)
+    assert o.out[1] != 0.0
+    assert o.out[2] == 0.0 && o.out[3] == 0.0
+  }
 }

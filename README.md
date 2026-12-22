@@ -13,7 +13,7 @@
 | [`decisions/`](decisions/README.md) | 決定（S・D・K・Q・A） | 親が書き、利用者が決める |
 | [`design/`](design/README.md) | 実装の共通の設計 | 親が、設計の決定を受けて |
 | [`issues/R/`](issues/R/README.md)・[`issues/RF/`](issues/RF/README.md)・[`issues/X/`](issues/X/README.md) | 問題、リファクタリング、改善の項目 | 親が、見つけたときと判断したとき |
-| [`tasks/`](tasks/README.md) | 作業（W）、段の一覧、診断コードの表、第 2 期の持ち越し | 親が、作業を足すときと進めるとき |
+| [`tasks/`](tasks/README.md) | 作業（W）、段の一覧、診断コードの表、第 2 期の持ち越し、マニュアルに反映すること | 親が、作業を足すときと進めるとき |
 | [`rules/`](rules/README.md) | 親と担当の規則と、役割ごとの始めに読むもの | 親が文を出し、利用者が了承して |
 | [`history/`](history/README.md) | 過去の文書 | 変えない |
 | `.claude/agents/` | 担当の定義 | 利用者 |

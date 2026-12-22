@@ -285,7 +285,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 
 プラグインのターゲット（`kind = "clap"`・`"vst3"`・`"au"`、§15.3）は、export した flow の C の API（§14.2）を呼ぶラッパーを生成し、プラグインの束を作る。
 
-- 生成するもの: `kind = "clap"`・`"vst3"`・`"au"`（AUv2）のターゲットは、C のソースと、ホストの `platform` で PATH の `cc` を使って束（`.clap`・`.vst3`・`.component`）まで作る（束は `staticlib` の `.a` と同じく外部のツールチェーンの出力で、同一性の約束の外）。クロスの `platform` は E0200。
+- 生成するもの: `kind = "clap"`・`"vst3"`・`"au"`（AUv2）のターゲットは、C のソースと、ホストの `platform` で PATH の `cc` を使って束（`.clap`・`.vst3`・`.component`）まで作る（束は `staticlib` の `.a` と同じく外部のツールチェーンの出力で、同一性の約束の外）。クロスの `platform` は E0200。この版では、Windows のホストの `kind = "clap"` も E0200。
   ラッパーは、形式ごとの固定の C（ランタイムと同じくコンパイラに埋め込む）と、flow ごとに生成する公開しないつなぎ（`onsa__` で始める名前。一様な入口と表）で作る（つなぎ自体は公開の ABI を増やさない。ラッパーが使う C の API の名前は §14.2 の表にある）。
   CLAP のヘッダ（MIT）と VST3 の `vst3_c_api.h`（MIT に基づく使用許諾）を埋め込み、使用許諾の文を出力に置く。AU は macOS の SDK を使う。AUv3 は後で別の `kind` の値として足す。
   macOS の束は、中の実行ファイルの名前を幹（§14.2）に、識別子を `onsa.` と幹の `_` を `-` に替えたものにし（`onsa.vc-voice`）、版を書かない（プラグインの版は記述の欄で渡る）。

@@ -261,7 +261,7 @@ impl Poly {
 - `voice` に `@mem(bulk)` の遅延線があるとき、`memory.bulk = true` のターゲットでは、この `Poly` の書き方はできない（E0819、§12.4）。ボイスの列を flow の `par~` で書き、発音の割り当ては、その flow のイベントの入力（`midi.Message at event`、§11.11）の段で書く。
   ボイスごとの頭出しは、`voice.reset` を外から呼ぶ代わりに、ゲートの入力として `voice` の中で受けるか、`reset_if~`（§11.10）で書く。
 
-プラグインの入口は次のように書ける（別のモジュール）。一つのチャンネルのノートを受け、最後に押した鍵に一つのボイスを割り当てる。別の鍵を離しても音は止まらない。CC 7 で音量を動かす。
+プラグインの入口は次のように書ける（別のモジュール）。一つのチャンネルのノートを受け、最後に押した鍵に一つのボイスを割り当てる。別の鍵を離しても音は止まらない。CC 7 で音量を動かし、CC 120・123（ホストの「All notes off」）で音を止める。
 再生中は 12000 サンプルごとに音量を半分と元の大きさに交互に切り替える。Stop で数えを止め、Continue で続け、Start で初めに戻す（§11.10・§11.11）。
 
 ```onsa
@@ -287,7 +287,8 @@ pub flow instrument(m: midi.Message at event, t: transport.Event at event) -> F3
   let key = if midi.is_note_on(m) { midi.note(m) } else { last }
   let held = prev~(^vel)
   let off = midi.is_note_off(m) && midi.note(m) == last
-  let vel = if midi.is_note_on(m) { midi.velocity(m) } else if off { 0 } else { held }
+  let stop = midi.is_cc(m) && (midi.cc_number(m) == 120 || midi.cc_number(m) == 123)
+  let vel = if midi.is_note_on(m) { midi.velocity(m) } else if off || stop { 0 } else { held }
   let old = prev~(^volume, 127)
   let volume = if midi.is_cc(m) && midi.cc_number(m) == 7 { midi.cc_value(m) } else { old }
   let playing = transport.is_start(t) || transport.is_continue(t)
