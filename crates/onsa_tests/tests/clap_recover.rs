@@ -731,6 +731,28 @@ mod u2 {
                 vec![(0, 1.0, h(1, 1, 1)), (9, 0.0, 0.0), (20, 2.0, h(1, 1, 3)), (21, 2.0, h(1, 3, 6))],
             ),
             (
+                // 254 at the frame of the restart, then 256 a frame: the eighth move brings the last of 2302 to frame 18.
+                "the cut and the move of one frame count once",
+                [
+                    vec![on(0, 99)],
+                    ones(10, 2299).collect(),
+                    vec![on(10, 3), on(10, 4), on(10, 5)],
+                    ones(10, 9).collect(),
+                ]
+                .concat(),
+                vec![(0, 0.0, 0.0), (10, 2.0, h(1, 1, 1)), (18, 2.0, h(3, 4, 5))],
+            ),
+            (
+                "a start left in the queue at the cut",
+                [
+                    vec![on(0, 99), events::transport(10, stop)],
+                    ones(10, 250).collect(),
+                    vec![on(10, 3), events::transport(10, play), on(10, 4)],
+                ]
+                .concat(),
+                vec![(0, 0.0, 0.0), (10, h(0, 2, 3), h(1, 1, 3)), (11, h(2, 3, 1), h(0, 0, 4))],
+            ),
+            (
                 "one place left for the two of a stop",
                 [vec![on(0, 99)], ones(10, 252).collect(), vec![on(10, 3), events::transport(10, stop), on(10, 4)]]
                     .concat(),
