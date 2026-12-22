@@ -9,6 +9,47 @@ const types = {
   U8: Uint8Array, U16: Uint16Array, U32: Uint32Array, U64: BigUint64Array,
 };
 
+const midi = "std.midi.Message", transport = "std.transport.Event";
+const defaults = { tempo: 120, beat: 0, bar_start: 0, sig_num: 4, sig_den: 4, playing: false };
+const followsTransport = f => f.events?.inputs.some(e => e.ty === transport) || f.params?.fields.some(p => p.host);
+
+function messages(node, f, rate) {
+  const at = time => Number.isFinite(time) ? Math.ceil(time * rate) : 0;
+  const inputs = f.events?.inputs ?? [];
+  const follows = followsTransport(f);
+  node.send = (name, value, time) => {
+    const input = inputs.findIndex(e => e.name === name);
+    if (input < 0) throw new RangeError(`unknown event input ${name}`);
+    const ty = inputs[input].ty;
+    if (ty === transport) throw new RangeError(`use setTransport for ${name}`);
+    if (ty === midi) {
+      if (!value.length || value.length > 3) return;
+      value = (value[0] & 255) << 16 | (value[1] & 255) << 8 | value[2] & 255;
+    }
+    node.port.postMessage({at: at(time), input, value: ty === "Bool" ? +!!value : value});
+  };
+  node.setTransport = (change, time) => {
+    const move = {};
+    for (const key of Object.keys(change)) {
+      if (!Object.hasOwn(defaults, key)) throw new RangeError(`unknown transport field ${key}`);
+      const x = key === "playing" ? !!change[key] : Number(change[key]);
+      const valid = key === "playing" || (key.startsWith("sig_") ? Number.isInteger(x) && x > 0 && x <= 65535
+        : Number.isFinite(x) && (key !== "tempo" || x > 0));
+      move[key] = valid ? x : defaults[key];
+    }
+    if (follows) node.port.postMessage({at: at(time), move});
+  };
+}
+
+function outputValue(ty, x) {
+  if (ty === "Bool") return !!x;
+  if (ty !== midi) return x;
+  const status = x >>> 16 & 255;
+  const size = status >= 0xf0 ? (status === 0xf2 ? 3 : status === 0xf1 || status === 0xf3 ? 2 : 1)
+    : (status & 0xe0) === 0xc0 ? 2 : 3;
+  return Uint8Array.of(status, x >>> 8, x).subarray(0, size);
+}
+
 export async function createNode(context, name, { init = {}, module } = {}) {
   const flow = TABLE.flows.find(f => f.name === name);
   if (!flow) throw new RangeError(`unknown flow ${name}`);
@@ -28,11 +69,20 @@ export async function createNode(context, name, { init = {}, module } = {}) {
     numberOfInputs: inputs.length, numberOfOutputs: outputs.length, outputChannelCount: outputs,
     channelCount: Math.max(1, ...inputs), channelCountMode: "explicit", processorOptions: { init, module },
   });
+  messages(node, flow, context.sampleRate);
   node.close = () => node.port.postMessage("close");
   return new Promise((resolve, reject) => {
     node.onprocessorerror = () => reject(new Error(`cannot start ${name}`));
     node.port.onmessage = ({data}) => {
       if (data === "ready") return resolve(node);
+      if (data === "dropped") return console.warn(`${name}: dropped input events`);
+      if (Array.isArray(data)) {
+        for (let i = 0; i < data.length; i += 2) {
+          const detail = { time: data[i] / context.sampleRate, value: outputValue(flow.events_out.ty, data[i + 1]) };
+          node.dispatchEvent(new CustomEvent("output", {detail}));
+        }
+        return;
+      }
       const decoder = new TextDecoder();
       const detail = { message: decoder.decode(data.message), file: decoder.decode(data.file), line: data.line };
       const text = `${name}: ${detail.message} (${detail.file}:${detail.line})`;
@@ -101,13 +151,34 @@ function layout(f, memory, frames) {
     return port.struct || port.signals[0].channels ? alloc(buffers.length * 4) : buffers[0].ptr;
   }
   const args = { s, params, events: 0, events_len: 0, input: audio(f.input, input), output: audio(f.output, output) };
-  const ev = f.events_out;
-  const cap = ev && ev.per_frame * frames;
+  const capacity = Math.min(4096, Math.max(256, frames));
+  const e = f.events, ev = f.events_out;
+  if (e) args.events = alloc(capacity * e.size, e.align);
+  const cap = ev && ev.per_frame * frames + (e ? capacity : 0);
   const data = ev && alloc(cap * ev.size, ev.align);
   if (ev) args.output = alloc(12);
   memory.grow(Math.ceil((end - start) / 65536));
   const mem = memory.buffer;
-  if (ev) new Uint32Array(mem, args.output, 3).set([data, cap, 0]);
+  const words = new Uint32Array(mem);
+  const view = ty => ty === "()" ? null : ty === midi || ty === transport ? words : new types[ty](mem);
+  const values = e?.inputs.map(i => view(i.ty));
+  function put(n, pos, input, value) {
+    const p = args.events + n * e.size, a = values[input];
+    words[p / 4] = pos;
+    words[p / 4 + 1] = input;
+    if (a) a[(p + e.value) / a.BYTES_PER_ELEMENT] = value;
+  }
+  const out = ev && view(ev.ty);
+  if (ev) words.set([data, cap, 0], args.output / 4);
+  function collect(batch, frame) {
+    const count = words[args.output / 4 + 2];
+    for (let i = 0; i < count; i++) {
+      const p = data + i * ev.size;
+      batch ??= [];
+      batch.push(frame + words[p / 4], out ? out[(p + ev.value) / out.BYTES_PER_ELEMENT] : undefined);
+    }
+    return batch;
+  }
   function bind(ptr, buffers) {
     buffers.forEach((b, i) => {
       b.samples = new Float32Array(mem, b.ptr, frames);
@@ -116,7 +187,125 @@ function layout(f, memory, frames) {
   }
   bind(args.input, input);
   bind(args.output, output);
-  return { s, bulk, cfg, params, mem, input, output, args: f.process.map(key => args[key] ?? 0) };
+  return { s, bulk, cfg, params, mem, input, output, capacity, put, collect, args: f.process.map(key => args[key] ?? 0) };
+}
+
+// Compare after moving late messages to the head. Each queue is stable.
+function order(a, b) {
+  return Math.max(currentFrame, a.at) - Math.max(currentFrame, b.at) || a.order - b.order;
+}
+
+class Schedule {
+  constructor(f, io, field, port) {
+    this.io = io;
+    this.port = port;
+    this.len = f.process.indexOf("events_len");
+    this.starts = (f.events?.inputs ?? []).flatMap((e, i) => e.ty === transport ? [i] : []);
+    this.hosts = (f.params?.fields ?? []).filter(p => p.host).map(p => ({key: p.host, cell: field(io.params, p)}));
+    this.state = {...defaults, frame: 0};
+    this.moves = [];
+    this.notes = [];
+    this.heads = [];
+    this.serial = 0;
+  }
+  enqueue(m) {
+    m.order = this.serial++;
+    (m.move ? this.moves : this.notes).push(m);
+    this.dirty = true;
+  }
+  begin() {
+    if (this.dirty || this.notes[0]?.at < currentFrame || this.moves[0]?.at < currentFrame) {
+      this.moves.sort(order);
+      this.notes.sort(order);
+      this.dirty = false;
+    }
+    this.shifted = this.note = this.move = this.head = 0;
+  }
+  finish() {
+    if (this.note) this.notes.splice(0, this.note);
+    if (this.move) this.moves.splice(0, this.move);
+    this.heads.length = 0;
+  }
+  bar(beat) {
+    const s = this.state, len = s.sig_num * 4 / s.sig_den;
+    if (!s.playing) return s.bar_start;
+    const bar = s.bar_start + Math.floor((beat - s.bar_start) / len) * len;
+    return Number.isFinite(bar) ? bar : 0;
+  }
+  // Advance from the last change, never from an intermediate call.
+  update(pos, reset) {
+    const s = this.state;
+    let beat = s.beat;
+    if (s.playing && pos > s.frame) {
+      beat += (pos - s.frame) * s.tempo / 60 / sampleRate;
+      if (!Number.isFinite(beat)) beat = 0;
+    }
+    if (reset && s.playing && this.starts.length) this.heads.splice(this.head, 0, beat === 0 ? 1 : 2);
+    while (this.move < this.moves.length && this.moves[this.move].at <= pos) {
+      const was = s.playing;
+      s.beat = beat;
+      s.bar_start = this.bar(beat);
+      s.frame = pos;
+      Object.assign(s, this.moves[this.move++].move);
+      beat = s.beat;
+      if (was !== s.playing && this.starts.length) this.heads.push(!s.playing ? 0 : beat === 0 ? 1 : 2);
+    }
+    let changed = false;
+    for (let j = 0; j < this.hosts.length; j++) {
+      const {key, cell} = this.hosts[j];
+      const v = key === "beat" ? beat : key === "bar_start" ? this.bar(beat) : s[key];
+      if (cell[0] !== v) {
+        cell[0] = v;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  drop() {
+    if (!this.warned) this.port.postMessage("dropped");
+    this.warned = true;
+  }
+  cut(from, to, frames) {
+    const {capacity, put, args} = this.io;
+    if (this.move < this.moves.length) to = Math.min(to, this.moves[this.move].at - currentFrame);
+    let n = 0;
+    if (this.head < this.heads.length && this.starts.length > capacity) {
+      this.drop();
+      this.head = this.heads.length;
+    }
+    while (this.head < this.heads.length && n + this.starts.length <= capacity) {
+      const kind = this.heads[this.head++];
+      for (let i = 0; i < this.starts.length; i++) put(n++, 0, this.starts[i], kind);
+    }
+    // Keep a whole position together unless it alone overflows (S-1477).
+    while (this.head === this.heads.length && this.note < this.notes.length) {
+      const at = Math.max(from, this.notes[this.note].at - currentFrame);
+      if (at >= to) break;
+      let end = this.note + 1;
+      while (end < this.notes.length && end - this.note <= capacity - n && this.notes[end].at - currentFrame <= at) end++;
+      if (at > from && n + end - this.note > capacity) {
+        to = at;
+        break;
+      }
+      while (this.note < end && n < capacity) {
+        const e = this.notes[this.note++];
+        put(n++, at - from, e.input, e.value);
+      }
+      if (this.note < end) break;
+    }
+    if (this.len >= 0) args[this.len] = n;
+    if (this.head < this.heads.length || this.notes[this.note]?.at <= currentFrame + from) {
+      if (this.shifted < 8 && from + 1 < frames) {
+        this.shifted++;
+        return from + 1;
+      }
+      this.drop();
+      this.head = this.heads.length;
+      while (this.notes[this.note]?.at <= currentFrame + from) this.note++;
+      return from + 1;
+    }
+    return to;
+  }
 }
 
 if (globalThis.AudioWorkletProcessor) {
@@ -125,6 +314,7 @@ if (globalThis.AudioWorkletProcessor) {
   const fade = Float32Array.from({length}, (_, i) => f32(1 - f32((length - 1 - i) * f32(1 / length))));
   for (const f of TABLE.flows) {
     if (excluded.has(f.name)) continue;
+    const follows = followsTransport(f), scheduled = f.events || follows;
     const fields = f.params?.fields.filter(p => p.param) ?? [];
     const ranges = fields.map(descriptor);
     registerProcessor(processorName(f.name), class extends AudioWorkletProcessor {
@@ -151,7 +341,11 @@ if (globalThis.AudioWorkletProcessor) {
         this.run = api[f.name + "_process"];
         this.reset = api[f.name + "_reset"];
         this.pos = 0;
-        this.port.onmessage = e => { if (e.data === "close") this.closed = true; };
+        if (scheduled) this.schedule = new Schedule(f, this.io, field, this.port);
+        this.port.onmessage = ({data}) => {
+          if (data === "close") this.closed = true;
+          else this.schedule.enqueue(data);
+        };
         this.port.postMessage("ready");
       }
       panic(init) {
@@ -164,12 +358,15 @@ if (globalThis.AudioWorkletProcessor) {
       process(inputs, outputs, parameters) {
         if (this.closed) return false;
         const {s, params, args, input, output} = this.io;
+        let batch;
+        if (scheduled) this.schedule.begin();
         for (let from = 0; from < frames;) {
           let to = frames, changed = this.failed;
           if (this.failed) {
             this.reset(s);
             this.pos = 0;
           }
+          if (follows && this.schedule.update(currentFrame + from, this.failed)) changed = true;
           for (let j = 0; j < this.knobs.length; j++) {
             // Scan each array once, even if another knob changes every sample.
             const p = this.knobs[j];
@@ -192,6 +389,7 @@ if (globalThis.AudioWorkletProcessor) {
             }
             to = Math.min(to, p.next);
           }
+          if (scheduled) to = this.schedule.cut(from, to, frames);
           const count = to - from;
           for (let j = 0; j < input.length; j++) {
             const b = input[j], bus = inputs[b.bus];
@@ -207,6 +405,7 @@ if (globalThis.AudioWorkletProcessor) {
           args[args.length - 1] = count;
           this.failed = this.run.apply(null, args);
           if (this.failed && !this.told) this.panic(false);
+          if (f.events_out && !this.failed) batch = this.io.collect(batch, currentFrame + from);
           // The wasm ABI zeroes the entire failed call.
           for (let j = 0; j < output.length; j++) {
             const b = output[j], dst = outputs[b.bus][b.ch];
@@ -214,6 +413,8 @@ if (globalThis.AudioWorkletProcessor) {
           }
           from = to;
         }
+        if (scheduled) this.schedule.finish();
+        if (batch) this.port.postMessage(batch);
         return true;
       }
     });

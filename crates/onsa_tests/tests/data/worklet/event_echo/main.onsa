@@ -1,0 +1,17 @@
+// §11.11, S-1488
+use std.midi
+
+@export
+pub flow thru(m: midi.Message at event) -> midi.Message at event {
+  Some(m)
+}
+
+@export
+pub flow flip(x: Bool at event) -> Bool at event {
+  Some(!x)
+}
+
+@export
+pub flow pulse(x: () at event) -> () at event {
+  Some(x)
+}

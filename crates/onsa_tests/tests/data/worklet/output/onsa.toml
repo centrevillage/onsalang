@@ -1,0 +1,9 @@
+[package]
+name = "output"
+edition = "2026"
+
+[export]
+prefix = "wo_"
+
+[targets.web]
+kind = "wasm-worklet"

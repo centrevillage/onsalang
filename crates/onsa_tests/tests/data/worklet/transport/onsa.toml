@@ -1,0 +1,9 @@
+[package]
+name = "transport"
+edition = "2026"
+
+[export]
+prefix = "wr_"
+
+[targets.web]
+kind = "wasm-worklet"

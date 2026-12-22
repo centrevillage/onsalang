@@ -1,0 +1,9 @@
+[package]
+name = "send"
+edition = "2026"
+
+[export]
+prefix = "ws_"
+
+[targets.web]
+kind = "wasm-worklet"

@@ -1,0 +1,37 @@
+// §11.7, §14.3, S-1495. A click at each sixteenth note.
+use std.math.floor
+use std.transport
+
+@export
+pub flow steps(
+  t: transport.Event at event,
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+) -> F32 at sample {
+  let playing = (transport.is_start(t) || transport.is_continue(t)) at sample
+  let b = beat at sample
+  let next = prev~(^pos) + tempo / 60.0 / (sample_rate() as F64)
+  let pos = if b != prev~(b, -1.0) { b } else { next }
+  let step = floor(pos * 4.0)
+  let start = !prev~(playing)
+  let moved = step != prev~(step)
+  let hit = playing && (start || moved)
+  if hit { F32.from(step + 1.0) } else { 0.0 }
+}
+
+// The same four calls and transport events as in page.js, via the Onsa API.
+test "steps at two tempos, stop and continue" {
+  var s = steps.init(1024.0)
+  var out: [F32; 128] = [0.0; 128]
+  steps.process(inout s, steps.Params { tempo: 480.0, beat: 0.0 }, [steps.Event.t(0, transport.Event.START)], inout out.slice(0, 32))
+  steps.process(inout s, steps.Params { tempo: 240.0, beat: 0.25 }, [], inout out.slice(32, 96))
+  steps.process(inout s, steps.Params { tempo: 240.0, beat: 0.5 }, [steps.Event.t(0, transport.Event.STOP)], inout out.slice(96, 112))
+  steps.process(inout s, steps.Params { tempo: 240.0, beat: 1.0 }, [steps.Event.t(0, transport.Event.CONTINUE)], inout out.slice(112, 128))
+  var want: [F32; 128] = [0.0; 128]
+  want[0] = 1.0
+  want[32] = 2.0
+  want[112] = 5.0
+  assert out == want
+}

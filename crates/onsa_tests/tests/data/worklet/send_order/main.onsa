@@ -1,0 +1,5 @@
+// §14.2, §14.3, S-1477
+@export
+pub flow echo(x: U32 at event) -> U32 at event {
+  Some(x)
+}

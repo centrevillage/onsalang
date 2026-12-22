@@ -1,0 +1,9 @@
+[package]
+name = "event_echo"
+edition = "2026"
+
+[export]
+prefix = "wb_"
+
+[targets.web]
+kind = "wasm-worklet"

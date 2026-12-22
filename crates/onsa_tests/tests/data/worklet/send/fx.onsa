@@ -1,0 +1,118 @@
+// M6-04 U3b/t: the events that `send` gives to the flows (spec 11.11, 14.3, 14.4; S-1488 (3), S-1495 (4)).
+
+use std.midi
+
+// The last value sent; 0 before the first event.
+@export
+pub flow last(v: F32 at event) -> F32 at sample {
+  v at sample
+}
+
+pub struct Hist {
+  count: F32,
+  hist: F32,
+}
+
+// The number of the events and their values as decimal digits, in the order of the steps.
+@export
+pub flow hist(v: F32 at event) -> Hist at sample {
+  let n = prev~(^n) + (v * 0.0 + 1.0)
+  let h = prev~(^h) * 10.0 + v
+  Hist { count: n at sample, hist: h at sample }
+}
+
+@export
+pub flow flag(e: Bool at event) -> Hist at sample {
+  let n = prev~(^n) + (if e { 1.0 } else { 1.0 })
+  let h = prev~(^h) * 10.0 + (if e { 2.0 } else { 1.0 })
+  Hist { count: n at sample, hist: h at sample }
+}
+
+@export
+pub flow byte(v: U8 at event) -> F32 at sample {
+  (v as F32) at sample
+}
+
+// (v - 1) * 2^30: it is 1 only when v keeps all the bits of an F64.
+@export
+pub flow fine(v: F64 at event) -> F32 at sample {
+  F32.from((v - 1.0) * 1073741824.0) at sample
+}
+
+rt fn one(u: ()) -> F32 { 1.0 }
+
+@export
+pub flow ticks(t: () at event) -> F32 at sample {
+  let n = prev~(^n) + one(t)
+  n at sample
+}
+
+pub struct Msg {
+  kind: F32,
+  channel: F32,
+  d1: F32,
+  d2: F32,
+  count: F32,
+}
+
+rt fn kind_of(m: midi.Message) -> F32 {
+  if midi.is_note_on(m) {
+    1.0
+  } else if midi.is_note_off(m) {
+    2.0
+  } else if midi.is_cc(m) {
+    3.0
+  } else if midi.is_bend(m) {
+    4.0
+  } else if midi.is_pressure(m) {
+    5.0
+  } else if midi.is_program(m) {
+    6.0
+  } else if midi.is_poly_pressure(m) {
+    7.0
+  } else {
+    0.0
+  }
+}
+
+// `d1` and `d2` are the two data bytes; `count` counts the messages that arrive.
+@export
+pub flow midi_in(m: midi.Message at event) -> Msg at sample {
+  let kind = kind_of(m)
+  let n = prev~(^n) + (kind * 0.0 + 1.0)
+  Msg {
+    kind: kind at sample,
+    channel: (midi.channel(m) as F32) at sample,
+    d1: (midi.note(m) as F32) at sample,
+    d2: (midi.velocity(m) as F32) at sample,
+    count: n at sample,
+  }
+}
+
+flow acc(e: F32 at event) -> F32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+// An event of `a` adds, one of `b` (not 0) resets: the order of the two is seen in the value.
+@export
+pub flow order(a: F32 at event, b: F32 at event) -> F32 at sample {
+  acc~(a).reset_if~(b != 0.0)
+}
+
+pub struct Knob {
+  seen: F32,
+  g: F32,
+}
+
+// `seen` is the value of `g` at the step of the last note on.
+@export
+pub flow knob(m: midi.Message at event, @param(min: 0.0, max: 10.0, default: 1.0) g: F32 at param) -> Knob at sample {
+  let v: F32 = if midi.is_note_on(m) { g } else { 0.0 }
+  Knob { seen: v at sample, g: g }
+}
+
+@export
+pub flow mix(x: F32 at sample, v: F32 at event) -> F32 at sample {
+  x + (v at sample)
+}

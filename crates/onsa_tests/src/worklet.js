@@ -51,33 +51,38 @@ async function run(pagePath, js) {
     disconnect() {}
   };
 
-  async function render(node, {frames, inputs = [], params = {}}) {
+  // One node, or an array of nodes that hear the same blocks at the same time.
+  async function render(nodes, {frames, inputs = [], params = {}}) {
     assert(frames > 0 && frames % 128 === 0);
-    const {outputChannelCount, channelCount, channelCountMode} = node.options;
-    const result = outputChannelCount.map(n => Array.from({length: n}, () => []));
+    const list = [nodes].flat();
+    const results = list.map(node => node.options.outputChannelCount.map(n => Array.from({length: n}, () => [])));
     for (let start = 0; start < frames; start += 128) {
-      node.flush();
-      const block = a => Float32Array.from(a.slice(start, start + 128));
-      const input = Array.from({length: node.numberOfInputs}, (_, i) => {
-        const bus = inputs[i]?.map(block) ?? [];
-        if (!bus.length || channelCountMode !== "explicit" || bus.length === channelCount) return bus;
-        if (channelCount === 2) return [bus[0], bus[0].slice()];
-        return [bus[0].map((v, i) => v * 0.5 + bus[1][i] * 0.5)];
-      });
-      const output = result.map(bus => bus.map(() => new Float32Array(128)));
-      const values = Object.create(null);
-      for (const [id, p] of node.parameters) {
-        const v = Object.hasOwn(params, id) ? params[id] : p.value;
-        const a = typeof v === "number" ? Float32Array.of(v) : block(v);
-        values[id] = a.every(x => x === a[0]) ? a.subarray(0, 1) : a;
-      }
-      if (!node.done) node.done = node.processor.process(input, output, values) === false;
-      output.forEach((bus, i) => bus.forEach((a, j) => result[i][j].push(...a)));
+      list.forEach((node, i) => quantum(node, results[i], start, inputs, params));
       globalThis.currentFrame += 128;
       context.currentTime = currentFrame / context.sampleRate;
-      node.flush();
+      for (const node of list) node.flush();
     }
-    return result;
+    return Array.isArray(nodes) ? results : results[0];
+  }
+  function quantum(node, result, start, inputs, params) {
+    const {channelCount, channelCountMode} = node.options;
+    node.flush();
+    const block = a => Float32Array.from(a.slice(start, start + 128));
+    const input = Array.from({length: node.numberOfInputs}, (_, i) => {
+      const bus = inputs[i]?.map(block) ?? [];
+      if (!bus.length || channelCountMode !== "explicit" || bus.length === channelCount) return bus;
+      if (channelCount === 2) return [bus[0], bus[0].slice()];
+      return [bus[0].map((v, i) => v * 0.5 + bus[1][i] * 0.5)];
+    });
+    const output = result.map(bus => bus.map(() => new Float32Array(128)));
+    const values = Object.create(null);
+    for (const [id, p] of node.parameters) {
+      const v = Object.hasOwn(params, id) ? params[id] : p.value;
+      const a = typeof v === "number" ? Float32Array.of(v) : block(v);
+      values[id] = a.every(x => x === a[0]) ? a.subarray(0, 1) : a;
+    }
+    if (!node.done) node.done = node.processor.process(input, output, values) === false;
+    output.forEach((bus, i) => bus.forEach((a, j) => result[i][j].push(...a)));
   }
   const wasm = await readFile(js.replace(/\.js$/, ".wasm"));
   await page({createNode, context, render, finished: node => !!node.done, errors, assert, wasm});

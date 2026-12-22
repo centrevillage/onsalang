@@ -1,0 +1,149 @@
+// M6-04 U3b/t: the tempo and the play state that `setTransport` gives to the flows (spec 14.3, 11.7, 11.11; S-1495).
+
+use std.math.floor
+use std.transport
+
+rt fn code(t: transport.Event) -> U32 {
+  if transport.is_start(t) {
+    1
+  } else if transport.is_continue(t) {
+    2
+  } else if transport.is_stop(t) {
+    3
+  } else {
+    4
+  }
+}
+
+pub struct Host {
+  hist: F32,
+  tempo: F32,
+  beat: F32,
+  bar: F32,
+  sig: F32,
+}
+
+// `hist`: the changes of the play state as decimal digits (1 Start, 2 Continue, 3 Stop). `sig` = 100 num + den.
+@export
+pub flow host(
+  t: transport.Event at event,
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @host(bar_start)
+  bar: F64 at param,
+  @host(sig_num)
+  num: U16 at param,
+  @host(sig_den)
+  den: U16 at param,
+) -> Host at sample {
+  let h = prev~(^h) *% 10 +% code(t)
+  Host {
+    hist: F32.from(h at sample),
+    tempo: F32.from(tempo),
+    beat: F32.from(beat),
+    bar: F32.from(bar),
+    sig: (num as F32) * 100.0 + (den as F32),
+  }
+}
+
+// `@host` inputs and no `transport.Event` input.
+@export
+pub flow only_host(@host(beat) beat: F64 at param, @host(tempo) tempo: F64 at param) -> [F32; 2] at sample {
+  [F32.from(beat), F32.from(tempo)]
+}
+
+// A `transport.Event` input and no `@host` input.
+@export
+pub flow plays(t: transport.Event at event) -> F32 at sample {
+  let h = prev~(^h) *% 10 +% code(t)
+  F32.from(h at sample)
+}
+
+// Neither of them.
+@export
+pub flow neither(@param(min: 0.0, max: 8.0, default: 1.0) g: F32 at param) -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n * 10.0 + g
+}
+
+flow acc(e: F32 at event) -> F32 at sample {
+  let n = prev~(^n) + e
+  n
+}
+
+// A Start resets, an event of `v` adds: the order of the two at one position is seen in the value.
+@export
+pub flow marked(t: transport.Event at event, v: F32 at event) -> F32 at sample {
+  acc~(v).reset_if~(transport.is_start(t))
+}
+
+rt fn check(k: F32) -> F32 {
+  if k > 5.0 { panic("zq_transport_boom") } else { 0.0 }
+}
+
+pub struct Fragile {
+  hist: F32,
+  beat: F32,
+  n: F32,
+}
+
+// A `k` above 5 panics in the param stage.
+@export
+pub flow fragile(
+  t: transport.Event at event,
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @param(min: 0.0, max: 10.0, default: 0.0)
+  k: F32 at param,
+) -> Fragile at sample {
+  let h = prev~(^h) *% 10 +% code(t)
+  let n = prev~(^n) + 1.0
+  Fragile { hist: F32.from(h at sample), beat: F32.from(beat) + check(k), n: n }
+}
+
+// A delay that follows the tempo: `beats` is a number of quarter notes.
+@export
+pub flow sync_delay(
+  x: F32 at sample,
+  @host(tempo)
+  tempo: F64 at param,
+  @param(min: 0.25, max: 2.0, default: 0.75)
+  beats: F32 at param,
+  @param(min: 0.0, max: 0.95, default: 0.4)
+  feedback: F32 at param,
+) -> F32 at sample {
+  let d = beats * 60.0 / F32.from(tempo) * sample_rate()
+  let echo = vdelay~(^y, d, 192000)
+  let y = x + feedback * echo
+  y
+}
+
+// 16 steps of a sixteenth note. `beat` is the value at the head of a call: it is read again when it changes and at a start,
+// and advances by one sample in between. A step begins with its number + 1; 0 otherwise.
+flow steps(playing: Bool at sample, tempo: F64 at param, beat: F64 at param) -> F32 at sample {
+  let inc = tempo / (60.0 * (sample_rate() as F64))
+  let b = beat at sample
+  let go = playing != prev~(playing)
+  let moved = b != prev~(b, -1.0)
+  let run = prev~(^pos) + (if prev~(playing) && playing { inc } else { 0.0 })
+  let pos = if moved || go { b } else { run }
+  let index = U32.trunc(floor(pos * 4.0)) % 16
+  let changed = index != prev~(index)
+  if playing && (go || changed) { F32.from(index + 1) } else { 0.0 }
+}
+
+@export
+pub flow seq16(
+  t: transport.Event at event,
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+) -> F32 at sample {
+  let playing = transport.is_start(t) || transport.is_continue(t)
+  steps~(playing, tempo, beat)
+}

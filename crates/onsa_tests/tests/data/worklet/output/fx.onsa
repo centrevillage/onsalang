@@ -1,0 +1,108 @@
+// M6-04 U3b/t: the events that a flow puts out, as `output` events of the node (spec 11.11, 11.3, 9.2, 14.3, 14.4; S-1488 (4)).
+
+use std.midi
+use std.transport
+
+// `n` counts the samples from 1; every tenth sample puts out `n`.
+@export
+pub flow tens() -> U32 at event {
+  let n: U32 = prev~(^n) + 1
+  if n % 10 == 0 { Some(n) } else { None }
+}
+
+rt fn check(n: U32) -> Bool {
+  if n == 300 { panic("zq_event_boom") } else { true }
+}
+
+// The same events; the sample 300 (frame 299) panics.
+@export
+pub flow boom() -> U32 at event {
+  let n: U32 = prev~(^n) + 1
+  let fine = check(n)
+  if fine && n % 10 == 0 { Some(n) } else { None }
+}
+
+// One value at the frame 5 and one at the frame 200 for each type.
+@export
+pub flow one_f32() -> F32 at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 6 { Some(0.1) } else if n == 201 { Some(-2.5) } else { None }
+}
+
+@export
+pub flow one_f64() -> F64 at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 6 { Some(1.0 + 1.0 / 1073741824.0) } else if n == 201 { Some(0.1) } else { None }
+}
+
+@export
+pub flow one_bool() -> Bool at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 6 { Some(true) } else if n == 201 { Some(false) } else { None }
+}
+
+@export
+pub flow one_u32() -> U32 at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 6 { Some(4294967295) } else if n == 201 { Some(0) } else { None }
+}
+
+@export
+pub flow one_i8() -> I8 at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 6 { Some(-128) } else if n == 201 { Some(127) } else { None }
+}
+
+@export
+pub flow one_unit() -> () at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 6 { Some(()) } else if n == 201 { Some(()) } else { None }
+}
+
+@export
+pub flow one_transport() -> transport.Event at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 6 {
+    Some(transport.Event.START)
+  } else if n == 7 {
+    Some(transport.Event.CONTINUE)
+  } else if n == 8 {
+    Some(transport.Event.STOP)
+  } else {
+    None
+  }
+}
+
+// One message of each kind, at the frames 0 to 6.
+@export
+pub flow kinds() -> midi.Message at event {
+  let n: U32 = prev~(^n) + 1
+  if n == 1 {
+    Some(midi.Message.note_on(0, 60, 100))
+  } else if n == 2 {
+    Some(midi.Message.note_off(1, 61, 0))
+  } else if n == 3 {
+    Some(midi.Message.cc(2, 7, 127))
+  } else if n == 4 {
+    Some(midi.Message.bend(3, -8192))
+  } else if n == 5 {
+    Some(midi.Message.pressure(4, 99))
+  } else if n == 6 {
+    Some(midi.Message.program(5, 7))
+  } else if n == 7 {
+    Some(midi.Message.poly_pressure(6, 62, 33))
+  } else {
+    None
+  }
+}
+
+// What arrives goes out again at the same position, in the same order.
+@export
+pub flow echo(v: F32 at event) -> F32 at event {
+  Some(v)
+}
+
+@export
+pub flow thru(m: midi.Message at event) -> midi.Message at event {
+  Some(m)
+}
