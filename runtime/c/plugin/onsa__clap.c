@@ -174,7 +174,6 @@ static void onsa__invoke(onsa__call* call) {
   if (call->flow->host_count) onsa__write_host(call, c->params);
   if (c->flow->process(c->inst.state, call)) {
     onsa__recover(c);
-    onsa__restore_keys(call);
     return;
   }
   const clap_output_events_t* out = call->sink;

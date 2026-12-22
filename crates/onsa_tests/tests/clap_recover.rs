@@ -722,6 +722,21 @@ mod u2 {
                 vec![(0, 1.0, h(1, 1, 1)), (9, 0.0, 0.0), (20, 2.0, h(1, 1, 3)), (40, 2.0, h(1, 3, 6))],
             ),
             (
+                "after eight moves, a cut at the next frame",
+                [ones(0, 2304).collect(), vec![on(9, 99)], ones(20, 253).collect()]
+                    .concat()
+                    .into_iter()
+                    .chain([on(20, 3), on(20, 4), on(20, 5), on(21, 6)])
+                    .collect(),
+                vec![(0, 1.0, h(1, 1, 1)), (9, 0.0, 0.0), (20, 2.0, h(1, 1, 3)), (21, 2.0, h(1, 3, 6))],
+            ),
+            (
+                "one place left for the two of a stop",
+                [vec![on(0, 99)], ones(10, 252).collect(), vec![on(10, 3), events::transport(10, stop), on(10, 4)]]
+                    .concat(),
+                vec![(0, 0.0, 0.0), (10, 2.0, h(1, 1, 3)), (11, h(0, 2, 3), h(1, 3, 4))],
+            ),
+            (
                 "a stop at the cut of a restart",
                 [
                     vec![on(0, 99), events::transport(10, stop)],
@@ -764,6 +779,30 @@ mod u2 {
             let transport = row(|s| s.1);
             assert_outputs(what, &processes(&r)[1], &[transport.clone(), transport, row(|s| s.2)], 0);
         }
+    }
+
+    /// The off of key 7 is dropped at the last frame, for the restart takes two places: the flow still holds the key, so
+    /// the choke of the next call sends its off after that of key 1.
+    #[test]
+    fn a_dropped_note_off_leaves_its_key_held() {
+        let play = events::playing(0.0);
+        let mut events = vec![on(0, 99), on(63, 7)];
+        events.extend((0..253).map(|_| on(63, 1)));
+        events.extend([off(63, 7), on(63, 2)]); // The last one cuts the call before frame 63.
+        let r = run_active(
+            made("replay")
+                .activate(RATE, 128)
+                .transports(&[Some(play)])
+                .process(Mode::Separate, &[128], &[vec![0.0; 128]])
+                .transports(&[Some(play)])
+                .input(&events)
+                .process(Mode::Separate, &[64], &[vec![0.0; 64]])
+                .transports(&[Some(play)])
+                .input(&[choke_all(0)])
+                .process(Mode::Separate, &[64], &[vec![0.0; 64]]),
+        );
+        let keys = (16384 + 128 + 7) as f32;
+        assert_eq!(processes(&r)[2].outs[2], vec![keys.to_bits(); 64]);
     }
 
     #[test]

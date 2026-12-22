@@ -96,7 +96,8 @@ typedef struct onsa__call {
   const struct onsa__flow* flow;
   onsa__instance* inst;
   void *events, *output;
-  uint32_t len, cap, written, end, count, moves;
+  uint32_t len, cap, written, end, count;
+  uint32_t moves, moved; /* The moves of a full queue counted, and the frame the last one moves to. */
   onsa__host play, prior; /* Input cursor: latest transport and the one before its frame. */
   uint32_t transports, head; /* Number of transport inputs, and how many are reserved at position zero. */
   void (*invoke)(struct onsa__call*);
@@ -458,16 +459,23 @@ static void onsa__begin(onsa__call* c) {
   c->inst->playing = h.playing;
 }
 
-static void onsa__hold(onsa__instance* s, const onsa__event* e, bool dropped) {
-  uint32_t status = e->value >> 16, key = e->value >> 8 & 255, on = (status & 0xf0) == 0x90 && (e->value & 255);
-  if (key >= 128 || ((status & 0xf0) != 0x80 && (status & 0xf0) != 0x90)) return;
+/* The keys held after the message `e`, if it is one of the input of `p`. */
+static void onsa__hold(const onsa__keys* p, uint16_t* held, const onsa__event* e) {
+  uint32_t status = e->value >> 16, key = e->value >> 8 & 255, kind = status & 0xf0;
+  if (p->input != e->input || key >= 128 || (kind != 0x80 && kind != 0x90)) return;
   uint16_t bit = (uint16_t)(1u << (status & 15));
-  for (uint32_t k = 0; k < s->ports; k++) {
-    uint16_t* held = &s->keys[k].held[key];
-    if (s->keys[k].input != e->input) continue;
-    if (on && !dropped) *held |= bit;
-    else if (on || !dropped) *held &= (uint16_t)~bit;
-  }
+  if (kind == 0x90 && (e->value & 255)) held[key] |= bit;
+  else held[key] &= (uint16_t)~bit;
+}
+
+/* Whether the events at pos that do not fit may move one frame (S-1477), counted once a frame: the one judgment of
+   making room and of the cut. */
+static bool onsa__move(onsa__call* c) {
+  if (c->moved == c->pos + 1) return true;
+  if (c->moves == 8 || c->pos + 1 == c->end) return false;
+  c->moves++;
+  c->moved = c->pos + 1;
+  return true;
 }
 
 /* The end of the next interval, at most `next`, and the number of the events it takes. The transport at the head can
@@ -480,11 +488,8 @@ static uint32_t onsa__cut(onsa__call* c, uint32_t next, uint32_t* taken) {
     const uint32_t k = onsa__is_transport(c, &s->pending[n]) ? c->transports : 1, t = s->pending[n].time;
     if (c->head + n + k <= s->capacity) { n += k; continue; }
     if (t > c->pos) next = t;
-    else if (c->pos + 1 < c->end && (next == c->pos + 1 || c->moves < 8)) {
-      if (next > c->pos + 1) c->moves++;
-      next = c->pos + 1;
-    } else {
-      for (uint32_t i = 0; i < k; i++) onsa__hold(s, &s->pending[n + i], true);
+    else if (onsa__move(c)) next = c->pos + 1;
+    else {
       c->count -= k;
       memmove(s->pending + n, s->pending + n + k, (c->count - n) * sizeof *s->pending);
       s->dropped = true;
@@ -509,6 +514,7 @@ static void onsa__run(onsa__call* c, uint32_t end) {
       const onsa__event* e = &s->pending[i];
       f->put(c->events, c->head + i, e->time - c->pos, e->input, e->value);
       if (onsa__is_transport(c, e)) s->playing = e->value != ONSA_TRANSPORT_STOP;
+      else for (uint32_t k = 0; k < s->ports; k++) onsa__hold(&s->keys[k], s->keys[k].held, e);
     }
     c->count -= n;
     if (c->count && n) memmove(s->pending, s->pending + n, c->count * sizeof *s->pending);
@@ -550,11 +556,10 @@ static bool onsa__room(onsa__call* c, uint32_t time, uint32_t need) {
     if (time > last) onsa__run(c, time);
     else if (last > c->pos) onsa__run(c, last);
     else {
-      if (c->moves == 8 || c->pos + 1 == c->end) {
+      if (!onsa__move(c)) {
         s->dropped = true;
         return false;
       }
-      c->moves++;
       onsa__run(c, c->pos + 1);
     }
   }
@@ -577,14 +582,13 @@ static void onsa__transport(onsa__call* c, onsa__host h) {
 static void onsa__midi(onsa__call* c, uint32_t time, onsa__keys* p, uint32_t status, uint32_t key, uint32_t v) {
   if (!onsa__room(c, time, 1)) return;
   time = onsa__position(c, time);
-  onsa__event e = { time, p->input, status << 16 | key << 8 | v };
-  c->inst->pending[c->count++] = e;
-  onsa__hold(c->inst, &e, false);
+  c->inst->pending[c->count++] = (onsa__event){ time, p->input, status << 16 | key << 8 | v };
 }
 
-/* A full queue can leave events at the cut. Only those keys survive a reset. */
-static void onsa__restore_keys(onsa__call* c) {
-  for (uint32_t i = 0; i < c->count; i++) onsa__hold(c->inst, &c->inst->pending[i], false);
+/* The keys of `p` held after the queue: the table is of what the flow was given. */
+static void onsa__held(const onsa__call* c, const onsa__keys* p, uint16_t held[128]) {
+  memcpy(held, p->held, sizeof p->held);
+  for (uint32_t i = 0; i < c->count; i++) onsa__hold(p, held, &c->inst->pending[i]);
 }
 
 static void onsa__note(onsa__call* c, uint32_t time, int port, int ch, int key, bool on, double velocity) {
@@ -594,14 +598,22 @@ static void onsa__note(onsa__call* c, uint32_t time, int port, int ch, int key, 
   for (uint32_t i = 0; i < c->inst->ports; i++) {
     if (port != -1 && (uint32_t)port != i) continue;
     onsa__keys* p = &c->inst->keys[i];
-    if (!any) onsa__midi(c, time, p, (on ? 0x90 : 0x80) | ch, key, on && !v ? 1 : v);
-    else for (int k = 0; k < 128; k++) {
-      if (!p->held[k] || (key != -1 && key != k)) continue;
-      for (int j = 0; j < 16; j++)
-        if ((ch == -1 || ch == j) && (p->held[k] >> j & 1)) {
-          /* Making room can reset the flow before this note off. */
-          if (onsa__room(c, time, 1) && (p->held[k] >> j & 1)) onsa__midi(c, time, p, 0x80 | j, k, v);
-        }
+    if (!any) {
+      onsa__midi(c, time, p, (on ? 0x90 : 0x80) | ch, key, on && !v ? 1 : v);
+      continue;
+    }
+    uint16_t held[128];
+    onsa__held(c, p, held);
+    for (int k = 0; k < 128; k++) {
+      if (!held[k] || (key != -1 && key != k)) continue;
+      for (int j = 0; j < 16; j++) {
+        if ((ch != -1 && ch != j) || !(held[k] >> j & 1)) continue;
+        /* Making room runs an interval, which can drop events or reset the flow before this note off. */
+        const uint32_t pos = c->pos;
+        const bool room = onsa__room(c, time, 1);
+        if (c->pos != pos) onsa__held(c, p, held);
+        if (room && (held[k] >> j & 1)) onsa__midi(c, time, p, 0x80 | j, k, v);
+      }
     }
   }
 }
