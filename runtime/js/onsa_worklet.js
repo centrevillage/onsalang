@@ -123,7 +123,7 @@ function snap(p, x) {
     const k = Math.max(0, Math.min(g.last, lower + (q - lower >= 0.5)));
     x = Math.max(min, Math.min(max, point(k, g)));
   }
-  return p.float ? f32(x) : x;
+  return x;
 }
 
 // Each call reuses the same channel buffers, starting at index zero.
@@ -199,6 +199,7 @@ class Schedule {
     this.starts = (f.events?.inputs ?? []).flatMap((e, i) => e.ty === transport ? [i] : []);
     this.hosts = (f.params?.fields ?? []).filter(p => p.host).map(p => ({key: p.host, cell: field(io.params, p)}));
     this.state = {...defaults, frame: 0};
+    this.told = false;
     this.moves = [];
     this.notes = [];
     this.heads = [];
@@ -228,6 +229,13 @@ class Schedule {
     const bar = s.bar_start + Math.floor((beat - s.bar_start) / len) * len;
     return Number.isFinite(bar) ? bar : 0;
   }
+  // Tell the flow a change of the play state it does not know of.
+  tell(beat) {
+    const {playing} = this.state;
+    if (playing === this.told || !this.starts.length) return;
+    this.heads.push(!playing ? 0 : beat === 0 ? 1 : 2);
+    this.told = playing;
+  }
   // Advance from the last change, never from an intermediate call.
   update(pos, reset) {
     const s = this.state;
@@ -236,7 +244,11 @@ class Schedule {
       beat += (pos - s.frame) * s.tempo / 60 / sampleRate;
       if (!Number.isFinite(beat)) beat = 0;
     }
-    if (reset && s.playing && this.starts.length) this.heads.splice(this.head, 0, beat === 0 ? 1 : 2);
+    if (reset) {
+      // The flow counts from "stopped" again: the changes at this position come first (spec 14.3).
+      this.told = false;
+      this.heads.length = this.head;
+    }
     while (this.move < this.moves.length && this.moves[this.move].at <= pos) {
       const was = s.playing;
       s.beat = beat;
@@ -244,8 +256,9 @@ class Schedule {
       s.frame = pos;
       Object.assign(s, this.moves[this.move++].move);
       beat = s.beat;
-      if (was !== s.playing && this.starts.length) this.heads.push(!s.playing ? 0 : beat === 0 ? 1 : 2);
+      if (was !== s.playing) this.tell(beat);
     }
+    this.tell(beat);
     let changed = false;
     for (let j = 0; j < this.hosts.length; j++) {
       const {key, cell} = this.hosts[j];
@@ -332,8 +345,8 @@ if (globalThis.AudioWorkletProcessor) {
           return;
         }
         if (params) api[f.name + "_params_default"](params);
-        this.knobs = fields.map((c, i) => ({ range: ranges[i], float: c.ty === "F32",
-          grid: c.param.grid, cell: field(params, c), value: NaN, next: 0 }));
+        this.knobs = fields.map((c, i) => ({ range: ranges[i], grid: c.param.grid,
+          cell: field(params, c), value: NaN, next: 0 }));
         this.run = api[f.name + "_process"];
         this.reset = api[f.name + "_reset"];
         this.pos = 0;
@@ -401,7 +414,7 @@ if (globalThis.AudioWorkletProcessor) {
           args[args.length - 1] = count;
           this.failed = this.run.apply(null, args);
           if (this.failed && !this.told) this.panic(false);
-          if (f.events_out && !this.failed) batch = this.io.collect(batch, currentFrame + from);
+          if (f.events_out) batch = this.io.collect(batch, currentFrame + from);
           // The wasm ABI zeroes the entire failed call.
           for (let j = 0; j < output.length; j++) {
             const b = output[j], dst = outputs[b.bus][b.ch];

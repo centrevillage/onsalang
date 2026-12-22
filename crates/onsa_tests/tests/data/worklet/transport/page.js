@@ -78,6 +78,13 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
     "stop and continue",
   );
 
+  // Stopped after the first bar: the bar stays.
+  const late = await host();
+  base = now();
+  late.setTransport({ tempo: 22500, playing: true });
+  late.setTransport({ playing: false }, at(base + 640));
+  await reads(late, 768, { hist: steps([[640, 13]], 1), beat: blocks(0, 1, 2, 3, 4, 5), bar: steps([[512, 4]]) }, "a stop in the second bar");
+
   // Jumps while playing, and `playing: true` while playing: no event. A second Stop: no event.
   const jumps = await host();
   base = now();
@@ -328,4 +335,18 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   const calm = await createNode(context, "wr_fragile");
   await fragile(calm, 128, 7, zeros, "stopped: the panic");
   await fragile(calm, 128, undefined, { hist: () => 0, beat: () => 0, n: (i) => i + 1 }, "stopped: after the panic");
+
+  // The recovery at the position of a change: the flow counts from "stopped", so it is told the state after the change.
+  const meets = async (change, hist, beat, what) => {
+    const node = await createNode(context, "wr_fragile");
+    node.setTransport({ tempo: 22500, playing: true });
+    await fragile(node, 256, undefined, { hist: () => 1, beat: blocks(0, 1), n: (i) => i + 1 }, `${what}: playing`);
+    await fragile(node, 128, 7, zeros, `${what}: the panic`);
+    for (const c of change) node.setTransport(c);
+    await fragile(node, 128, undefined, { hist: () => hist, beat: () => beat, n: (i) => i + 1 }, what);
+  };
+  await meets([{ playing: false }], 0, 3, "a stop at the recovery");
+  await meets([{ beat: 0 }], 1, 0, "a jump to the start at the recovery");
+  await meets([{ tempo: 22500 }, { beat: 0 }], 1, 0, "two changes at the recovery");
+  await meets([{ playing: false }, { beat: 8, playing: true }], 2, 8, "a stop and a continue at the recovery");
 };
