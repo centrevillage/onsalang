@@ -390,12 +390,17 @@ fn wasm_enum_port() {
     let (sources, m) = lower(
         r#"pub enum Shape { Off, On(U8) }
 flow echo(x: Shape at event) -> Shape at event { Some(x) }
-test "enum" { let _ = echo.render([echo.Event.x(0, Shape.On(7))], 1, 48000.0) }"#,
+flow start(s: Shape at init, x: F32 at sample) -> F32 at sample { match s { Shape.On(_) => x, Shape.Off => 0.0 } }
+test "enum" { let _ = echo.render([echo.Event.x(0, Shape.On(7))], 1, 48000.0) }
+test "init" { let _ = start.render(start.Config { s: Shape.On(7) }, [1.0], 48000.0) }"#,
     );
     let opts = TestOptions { backends: Some(Backends::All), ..Default::default() };
     let TestRun::Unsupported(ds) = run_tests(&sources, &m, &opts).unwrap() else { panic!() };
-    assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0200
-        && d.notes.iter().any(|n| n.message.contains("--backends c"))));
+    assert_eq!(ds.len(), 2, "{ds:?}");
+    assert!(
+        ds.iter()
+            .all(|d| d.code == onsa_diag::Code::E0200 && d.notes.iter().any(|n| n.message.contains("--backends c")))
+    );
 }
 
 #[test]
@@ -434,6 +439,22 @@ fn wasm_replies_and_restart() {
         js.insert_str(at, "fs.writeSync(1, u32(4)); process.exit(0);");
     });
     assert!(short.unwrap_err().message.contains("host status"));
+    // Before any test runs: a node that is too old or that stops is the environment's, a module it refuses ours.
+    fn swap(js: &mut String, old: &str, new: &str) {
+        assert!(js.contains(old));
+        *js = js.replacen(old, new, 1);
+    }
+    type Edit = fn(&mut String);
+    let cases: [(Edit, &str); 2] = [
+        (|js| swap(js, "if (!WebAssembly.validate", "if (WebAssembly.validate"), "exception instructions"),
+        (|js| swap(js, "fs.writeSync(1, Buffer.of(1));", "process.exit(3);"), "(exit status: 3)"),
+    ];
+    for (edit, part) in cases {
+        let TestRun::EnvironmentError(msg) = run(edit).unwrap() else { panic!("{part}") };
+        assert!(msg.contains(part), "{msg}");
+    }
+    let refused = run(|js| swap(js, "fs.readFileSync(process.argv[2])", "Buffer.of(0)"));
+    assert!(refused.unwrap_err().message.contains("node refuses the .wasm"));
     let extra = run(|js| {
         let at = js.find("const payload = Buffer.concat(parts)").unwrap();
         js.insert_str(at, "parts.push(Buffer.alloc(1));");

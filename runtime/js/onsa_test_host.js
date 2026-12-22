@@ -129,7 +129,12 @@ function instantiate(bytes) {
 // Rust sends wire::request, one completed render at a time.
 if (require.main === module) {
     const fs = require("node:fs"), vm = require("node:vm");
-    const {api, flows, size, flow} = instantiate(fs.readFileSync(process.argv[2]));
+    // An empty try_table: this node must know the exception instructions of every .wasm (§14.4).
+    if (!WebAssembly.validate(Uint8Array.of(0,97,115,109,1,0,0,0, 1,4,1,96,0,0, 3,2,1,0, 10,8,1,6,0,31,64,0,11,11))) process.exit(78);
+    let host;
+    try { host = instantiate(fs.readFileSync(process.argv[2])); } catch { process.exit(79); }
+    fs.writeSync(1, Buffer.of(1)); // ready
+    const {api, flows, size, flow} = host;
     const byIndex = new Map(flows.map(f => [Number(f.name), f]));
     const out = api.memory.buffer.byteLength;
     const context = vm.createContext({});

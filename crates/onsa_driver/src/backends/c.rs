@@ -16,6 +16,9 @@ use std::{
 pub(super) const EXIT_PANIC: i32 = 75;
 pub(super) const EXIT_SIGNAL: i32 = 76;
 pub(super) const EXIT_TIMEOUT: i32 = 77;
+/// The node does not know the exception instructions / refuses the module (a bug of the compiler).
+const EXIT_OLD_NODE: i32 = 78;
+const EXIT_BAD_MODULE: i32 = 79;
 pub(super) const TIMEOUT_SECONDS: u32 = 60;
 
 pub(super) struct Host {
@@ -106,12 +109,25 @@ impl Host {
             } else {
                 (Command::new(self.dir.join("run")), "")
             };
-            let child = cmd
+            let mut child = cmd
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
                 .map_err(|e| format!("cannot run {}: {e}{hint}", cmd.get_program().to_string_lossy()))?;
+            // Node says that it has the module before any test runs.
+            if matches!(self.kind, Build::Wasm { .. }) && child.stdout.as_mut().unwrap().read_exact(&mut [0]).is_err() {
+                let status = child.wait().unwrap();
+                return Err(match status.code() {
+                    Some(EXIT_BAD_MODULE) => panic!("node refuses the .wasm"),
+                    Some(EXIT_OLD_NODE) => {
+                        format!(
+                            "this node does not know the exception instructions of WebAssembly, which a .wasm uses (§14.4); use a newer node{hint}"
+                        )
+                    }
+                    _ => format!("node stopped before the comparison ({status}){hint}"),
+                });
+            }
             self.child = Some(child);
         }
         Ok(())
