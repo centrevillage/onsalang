@@ -52,9 +52,8 @@
 // mode = "check"
 // fixes = 0
 
-// THIS VERSION ONLY (M10-03 removes the E0200 of the four marks): a flow that a plugin names is an E0200 in the build of
-// the plugin target when it has an `@host` input (two kinds) or an event input or an event output, because the host's
-// values and the events come with M10-03 (§11.7, §11.11, §14.3). One use in each flow, so one report each. The
+// M10-03 removes only the two E0200 marks for @host. The U32 event input and output remain unsupported
+// on the plugin target (§11.7, §11.11, §14.3). One use in each flow, so one report each. The
 // `spare_*` flows have the same forms and no `[[plugin]]` names them: not an error. `check` and the `source` target
 // `s` report nothing.
 

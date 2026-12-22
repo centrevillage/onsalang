@@ -763,7 +763,8 @@ fn what_flush_changes_is_read_from_the_start_of_the_next_process() {
         .process(Mode::Separate, &[8], &part(0))
         // between two calls
         .flush(&[set(0, "a", 0.75)])
-        .process(Mode::Separate, &[8], &part(1))
+        // A call with no frame (outside the rules of CLAP) leaves the change for the next one.
+        .process(Mode::Separate, &[0, 8], &part(1))
         .flush(&[set(0, "a", 1.0), set(0, "a", -0.5)])
         .get("a")
         .process(Mode::Separate, &[8], &part(2))

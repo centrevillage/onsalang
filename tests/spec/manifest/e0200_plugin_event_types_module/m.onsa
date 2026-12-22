@@ -1,0 +1,13 @@
+// onsa.toml
+// [test]
+// spec = ["§14.3", "§15.1", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §14.3 (S-1466): a flow of a module that a plugin names, with a scalar event input, is an E0200 at the type of the input in
+// the build of the plugin target.
+
+@export pub flow counter(step: U32 at event) -> F32 at sample { //~ E0200 @32 [p]
+  let n = prev~(^n) + step
+  F32.from(n at sample)
+}

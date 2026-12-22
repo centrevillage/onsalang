@@ -1,0 +1,174 @@
+// onsa.toml
+// [package]
+// name = "e0200_plugin_event_types"
+// edition = "2026"
+//
+// [export]
+// prefix = "ev_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_f32"
+// id = "com.example.e0"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_f64"
+// id = "com.example.e1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_i8"
+// id = "com.example.e2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_i16"
+// id = "com.example.e3"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_i32"
+// id = "com.example.e4"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_u8"
+// id = "com.example.e5"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_u16"
+// id = "com.example.e6"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_u32"
+// id = "com.example.e7"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_bool"
+// id = "com.example.e8"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_unit"
+// id = "com.example.e9"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.out_u32"
+// id = "com.example.e10"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.out_bool"
+// id = "com.example.e11"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.out_unit"
+// id = "com.example.e12"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.in_alias"
+// id = "com.example.e13"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types.two_bad"
+// id = "com.example.e14"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§14.3", "§14.2", "§11.11", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §14.3 (S-1466): the event inputs of a flow that a plugin names are `midi.Message` and `transport.Event`, and its event output is
+// `midi.Message`; anything else is an E0200 at the type of that input or output, in the build of the plugin target alone. Every
+// scalar of the boundary and `()` as an input; a scalar and `()` as the output; through an alias; two of them in one flow (two
+// reports). The `spare_*` flows have the same forms and no `[[plugin]]` names them, and `check` and the `source` target `s`
+// report nothing.
+
+pub type Note = U32
+
+@export pub flow in_f32(e: F32 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @28 [p]
+@export pub flow in_f64(e: F64 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @28 [p]
+@export pub flow in_i8(e: I8 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @27 [p]
+@export pub flow in_i16(e: I16 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @28 [p]
+@export pub flow in_i32(e: I32 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @28 [p]
+@export pub flow in_u8(e: U8 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @27 [p]
+@export pub flow in_u16(e: U16 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @28 [p]
+@export pub flow in_u32(e: U32 at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @28 [p]
+@export pub flow in_bool(e: Bool at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @29 [p]
+@export pub flow in_unit(e: () at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @29 [p]
+@export pub flow out_u32(x: F32 at sample) -> U32 at event { Some(U32.trunc_sat(x)) } //~ E0200 @47 [p]
+@export pub flow out_bool(x: F32 at sample) -> Bool at event { Some(x > 0.5) } //~ E0200 @48 [p]
+@export pub flow out_unit(x: F32 at sample) -> () at event { if x > 0.5 { Some(()) } else { None } } //~ E0200 @48 [p]
+@export pub flow in_alias(n: Note at event, x: F32 at sample) -> F32 at sample { x } //~ E0200 @30 [p]
+
+@export
+pub flow two_bad(
+  e: I32 at event, //~ E0200 @6 [p]
+) -> F64 at event { //~ E0200 @6 [p]
+  Some(e as F64)
+}
+
+@export pub flow spare_in(e: U32 at event, x: F32 at sample) -> F32 at sample { x }
+@export pub flow spare_out(x: F32 at sample) -> Bool at event { Some(x > 0.5) }

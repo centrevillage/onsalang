@@ -1,0 +1,99 @@
+[package]
+name = "clap_events"
+edition = "2026"
+
+[export]
+prefix = "ce_"
+
+[targets.host]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+[[plugin]]
+flow = "fx.echo"
+id = "ce.echo"
+name = "echo"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "fx.two"
+id = "ce.two"
+name = "two"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.transport_echo"
+id = "ce.transport_echo"
+name = "transport_echo"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "fx.transport_note"
+id = "ce.transport_note"
+name = "transport_note"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.transports"
+id = "ce.transports"
+name = "transports"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.value_note"
+id = "ce.value_note"
+name = "value_note"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "fx.inst"
+id = "ce.inst"
+name = "inst"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.gate"
+id = "ce.gate"
+name = "gate"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.gen"
+id = "ce.gen"
+name = "gen"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "fx.gen2"
+id = "ce.gen2"
+name = "gen2"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"
+
+[[plugin]]
+flow = "fx.held"
+id = "ce.held"
+name = "held"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "note-effect"

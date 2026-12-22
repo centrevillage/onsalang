@@ -5,9 +5,9 @@ use std::fs;
 
 use onsa_backend_c::CUnit;
 use onsa_backend_c::plugin::{Plugin, glue};
-use onsa_core::export::{ExportPlan, Signal};
+use onsa_core::export::{ExportPlan, Signal, event_inputs};
 use onsa_core::params::ParamInputMeta;
-use onsa_core::{FloatKind, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, TyKind};
+use onsa_core::{FloatKind, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, StdEvent, TyKind};
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Code, Diagnostic, Stage};
 use onsa_sema::{Clock, def::InputMeta};
@@ -59,16 +59,20 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
                         ds.push(Diagnostic::new(Stage::Build, Code::E0809, attr.span, msg));
                     }
                 }
-                // M10-03: remove the host and event restrictions.
+                // M10-03: remove the host restriction.
                 (Some(InputMeta::Host(_)), _) => ds.push(Feature::PluginHost.diagnostic(Stage::Build, at, &[])),
                 _ => unreachable!(),
             }
         }
-        if let Some((k, _, _)) = flow.event_inputs().next() {
+        let events = event_inputs(module, &module.flows[export.flow].fns);
+        for ((k, _, _), input) in flow.event_inputs().zip(events) {
+            if matches!(module.std_event(input.declared), Some(StdEvent::MidiMessage | StdEvent::TransportEvent)) {
+                continue;
+            }
             let at = ast.ty(decl.params[k].ty.unwrap()).span;
             ds.push(Feature::PluginEvents.diagnostic(Stage::Build, at, &[]));
         }
-        if export.event_out.is_some() {
+        if export.event_out.is_some_and(|o| !matches!(module.std_event(o.value), Some(StdEvent::MidiMessage))) {
             ds.push(Feature::PluginEvents.diagnostic(Stage::Build, output, &[]));
         }
     }
@@ -128,6 +132,7 @@ pub(super) fn clap_files(
         "events.h",
         "ext/audio-ports.h",
         "ext/latency.h",
+        "ext/note-ports.h",
         "ext/params.h",
         "ext/state.h",
         "ext/tail.h",

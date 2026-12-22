@@ -1,0 +1,23 @@
+[package]
+name = "e0200_plugin_event_types_module"
+edition = "2026"
+
+[export]
+prefix = "em_"
+
+[targets.p]
+kind = "clap"
+platform = "host"
+
+[targets.s]
+kind = "source"
+lang = "c"
+platform = "host"
+
+[[plugin]]
+flow = "m.counter"
+id = "com.example.m0"
+name = "Voice"
+vendor = "Example"
+version = "1.0.0"
+category = "effect"

@@ -22,7 +22,6 @@
  *   host-params <0|1>        -> host-params 0|1 (whether subsequent hosts give clap.params)
  *   rescans                  -> rescans N flags F (from create)
  *   locale                   -> locale <name>|none (a decimal comma)
- *   events <n> {<frame> <value|mod> <space> <id> <B>}*n -> events N (frames from the start of the next process, in order)
  *   flush <n> {0 <value|mod> <space> <id> <B>}*n -> flush ok
  *   process <separate|inplace> <k> <n1> .. <nk> then, for each input port and channel, n1+..+nk hex words
  *                            -> process S1 .. Sk (the clap_process_status of each call), aliased I J (an input and an output port that
@@ -31,10 +30,27 @@
  *   reset | deactivate | destroy -> reset ok | deactivate ok | destroy ok  (start_processing is called with the first process,
  *                               stop_processing before deactivate; destroy ends what is open first; at the end of the input the
  *                               instances that are left are closed and destroyed)
+ * The commands of the events (M10-03 U1/t; ints are decimal, <B> is the 16 hex digits of a double):
+ *   noteports                -> noteports N M, then noteport in|out I id U name H supported U preferred U  |  noteports none
+ *                               (get_extension(clap.note-ports) gave NULL)
+ *   events <n> {<frame> <kind> <space> ...}*n -> events n (frames from the start of the next process, in order); after the space:
+ *       value|mod <param id> <B>
+ *       on|off|choke|end <port> <channel> <key> <note id> <B velocity>
+ *       expr <expression id> <port> <channel> <key> <note id> <B value>
+ *       midi <port> <6 hex digits>  |  midi2 <port>  |  sysex <port>
+ *       transport <flags> <song_pos_beats>           (CLAP_EVENT_TRANSPORT; 120 bpm, 4/4)
+ *   transports <k> {-|<flags> <song_pos_beats>}*k -> transports k   (clap_process.transport of the k calls of the next
+ *                               "process" command; "-" and every call past k: NULL)
+ *   outlist accept|refuse|alternate -> outlist ok      (try_push of the output events: all true (at first), all false, or true
+ *                               and false by turns from this command on)
+ *   outevents                -> outevents N refused R midisize S, then for each event that was taken since the last
+ *                               "outevents": ev C T SPACE TYPE SIZE PORT HHHHHH   (C: the process call, counted from that
+ *                               one; T: header.time; PORT and the 3 bytes for CLAP_EVENT_MIDI, else "- -")
  * The same buffer (inplace) is given only to a pair that the input port names in in_place_pair and that has the same channels. */
 #include <clap/entry.h>
 #include <clap/events.h>
 #include <clap/ext/audio-ports.h>
+#include <clap/ext/note-ports.h>
 #include <clap/ext/latency.h>
 #include <clap/ext/params.h>
 #include <clap/ext/state.h>
@@ -116,7 +132,7 @@ static const clap_plugin_audio_ports_t *ports_of(Inst *s) {
 }
 static int scan(Inst *s) {
   const clap_plugin_audio_ports_t *ap = ports_of(s);
-  if (!ap) return 0;
+  if (!ap) { s->in_ports = s->out_ports = 0; return 1; } /* a plugin of events only */
   s->in_ports = ap->count(s->p, true);
   s->out_ports = ap->count(s->p, false);
   if (s->in_ports > MAXP || s->out_ports > MAXP) return 0;
@@ -139,13 +155,19 @@ static void print_ports(Inst *s) {
     }
 }
 
-#define MAXE 256
+#define MAXE 8192
 /* The events of the commands "events" and "flush": the frame of each (from the first frame of the whole "process" command, not of one
  * call) and the event itself. */
 typedef union {
   clap_event_header_t h;
   clap_event_param_value_t value;
   clap_event_param_mod_t mod;
+  clap_event_note_t note;
+  clap_event_note_expression_t expr;
+  clap_event_midi_t midi;
+  clap_event_midi2_t midi2;
+  clap_event_midi_sysex_t sysex;
+  clap_event_transport_t transport;
 } Ev;
 typedef struct { unsigned n; uint32_t pos[MAXE]; Ev ev[MAXE]; } Evs;
 static Evs queued;
@@ -168,24 +190,88 @@ static unsigned long long bits_of(double v) {
   memcpy(&u, &v, 8);
   return u;
 }
-/* n, then n times: <frame> <value|mod> <space id> <param id> <16 hex digits of the double>; the frames do not go down (CLAP's rule
- * for a host). */
+/* flags and song_pos_beats of a transport, at 120 bpm and 4/4 */
+static void read_transport(clap_event_transport_t *t, uint32_t time) {
+  unsigned flags;
+  long long beats;
+  if (scanf(" %u %lld", &flags, &beats) != 2) exit(2);
+  memset(t, 0, sizeof *t);
+  t->header = (clap_event_header_t){ sizeof *t, time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0 };
+  t->flags = flags;
+  t->song_pos_beats = beats;
+  t->tempo = 120.0;
+  t->tsig_num = 4;
+  t->tsig_denom = 4;
+}
+static const uint8_t sysex_bytes[] = { 0xf0, 0x7e, 0xf7 };
+/* n, then n times: <frame> <kind> <space id> and the fields of the kind (the head of this file); the frames do not go down
+ * (CLAP's rule for a host). */
 static void read_events(Evs *e) {
   if (scanf(" %u", &e->n) != 1 || e->n > MAXE) exit(2);
   for (unsigned i = 0; i < e->n; i++) {
-    unsigned pos, space, id;
-    char kind[8];
-    if (scanf(" %u %7s %u %u", &pos, kind, &space, &id) != 4 || (i && pos < e->pos[i - 1])) exit(2);
-    double v = read_double();
+    unsigned pos, space;
+    char kind[16];
+    if (scanf(" %u %15s %u", &pos, kind, &space) != 3 || (i && pos < e->pos[i - 1])) exit(2);
     e->pos[i] = pos;
     Ev *ev = &e->ev[i];
     memset(ev, 0, sizeof *ev);
-    if (!strcmp(kind, "value"))
-      ev->value = (clap_event_param_value_t){ { sizeof ev->value, pos, (uint16_t)space, CLAP_EVENT_PARAM_VALUE, 0 }, id, NULL, -1, -1, -1, -1, v };
-    else if (!strcmp(kind, "mod"))
-      ev->mod = (clap_event_param_mod_t){ { sizeof ev->mod, pos, (uint16_t)space, CLAP_EVENT_PARAM_MOD, 0 }, id, NULL, -1, -1, -1, -1, v };
-    else
+    if (!strcmp(kind, "value") || !strcmp(kind, "mod")) {
+      unsigned id;
+      if (scanf(" %u", &id) != 1) exit(2);
+      double v = read_double();
+      if (kind[0] == 'v')
+        ev->value = (clap_event_param_value_t){ { sizeof ev->value, pos, (uint16_t)space, CLAP_EVENT_PARAM_VALUE, 0 }, id, NULL, -1, -1, -1, -1, v };
+      else
+        ev->mod = (clap_event_param_mod_t){ { sizeof ev->mod, pos, (uint16_t)space, CLAP_EVENT_PARAM_MOD, 0 }, id, NULL, -1, -1, -1, -1, v };
+    } else if (!strcmp(kind, "on") || !strcmp(kind, "off") || !strcmp(kind, "choke") || !strcmp(kind, "end")) {
+      int port, channel, key, note_id;
+      if (scanf(" %d %d %d %d", &port, &channel, &key, &note_id) != 4) exit(2);
+      double v = read_double();
+      uint16_t type = !strcmp(kind, "on") ? CLAP_EVENT_NOTE_ON : !strcmp(kind, "off") ? CLAP_EVENT_NOTE_OFF
+                      : !strcmp(kind, "choke") ? CLAP_EVENT_NOTE_CHOKE : CLAP_EVENT_NOTE_END;
+      ev->note = (clap_event_note_t){ { sizeof ev->note, pos, (uint16_t)space, type, 0 }, note_id, (int16_t)port, (int16_t)channel, (int16_t)key, v };
+    } else if (!strcmp(kind, "expr")) {
+      int id, port, channel, key, note_id;
+      if (scanf(" %d %d %d %d %d", &id, &port, &channel, &key, &note_id) != 5) exit(2);
+      double v = read_double();
+      ev->expr = (clap_event_note_expression_t){ { sizeof ev->expr, pos, (uint16_t)space, CLAP_EVENT_NOTE_EXPRESSION, 0 }, id, note_id, (int16_t)port, (int16_t)channel, (int16_t)key, v };
+    } else if (!strcmp(kind, "midi")) {
+      int port;
+      unsigned word;
+      if (scanf(" %d %6x", &port, &word) != 2) exit(2);
+      ev->midi = (clap_event_midi_t){ { sizeof ev->midi, pos, (uint16_t)space, CLAP_EVENT_MIDI, 0 }, (uint16_t)port,
+                                      { (uint8_t)(word >> 16), (uint8_t)(word >> 8), (uint8_t)word } };
+    } else if (!strcmp(kind, "midi2")) {
+      int port;
+      if (scanf(" %d", &port) != 1) exit(2);
+      /* a MIDI 2.0 channel voice note on */
+      ev->midi2 = (clap_event_midi2_t){ { sizeof ev->midi2, pos, (uint16_t)space, CLAP_EVENT_MIDI2, 0 }, (uint16_t)port, { 0x40903c00u, 0x80000000u, 0, 0 } };
+    } else if (!strcmp(kind, "sysex")) {
+      int port;
+      if (scanf(" %d", &port) != 1) exit(2);
+      ev->sysex = (clap_event_midi_sysex_t){ { sizeof ev->sysex, pos, (uint16_t)space, CLAP_EVENT_MIDI_SYSEX, 0 }, (uint16_t)port, sysex_bytes, sizeof sysex_bytes };
+    } else if (!strcmp(kind, "transport")) {
+      read_transport(&ev->transport, pos);
+      ev->h.space_id = (uint16_t)space;
+    } else
       exit(2);
+  }
+}
+/* "transports": the transport of the calls of the next "process" command */
+static unsigned ntransports;
+static int has_transport[MAXK];
+static clap_event_transport_t transports[MAXK];
+static void do_transports(void) {
+  if (scanf(" %u", &ntransports) != 1 || ntransports > MAXK) exit(2);
+  for (unsigned i = 0; i < ntransports; i++) {
+    int c = getchar();
+    while (c == ' ' || c == '\n') c = getchar();
+    int d = getchar();
+    if (c == '-' && (d == ' ' || d == '\n' || d == EOF)) { has_transport[i] = 0; continue; }
+    ungetc(d, stdin);
+    ungetc(c, stdin);
+    has_transport[i] = 1;
+    read_transport(&transports[i], 0);
   }
 }
 /* A string of an array of the plugin: one with no end inside the array is marked with "!". */
@@ -195,6 +281,61 @@ static void hex_in(const char *s, size_t cap) {
   if (!n) printf("-");
   for (size_t i = 0; i < n; i++) printf("%02x", (unsigned char)s[i]);
   if (n == cap) printf("!");
+}
+/* ---- the events that go out (M10-03 U1) ---- */
+typedef struct {
+  unsigned call;
+  uint32_t time, size;
+  uint16_t space, type, port;
+  uint8_t data[3];
+} Rec;
+static Rec recs[32768]; /* No allocation on the first audio thread (R-646). */
+static size_t nrec, nrefused, ntried;
+static unsigned ncall; /* the process calls since the last "outevents" */
+static int outmode;    /* 0 accept, 1 refuse, 2 by turns */
+static bool take(const clap_output_events_t *l, const clap_event_header_t *e) {
+  (void)l;
+  if (outmode == 1 || (outmode == 2 && ntried++ % 2 == 1)) { nrefused++; return false; }
+  if (nrec == sizeof recs / sizeof *recs) exit(2);
+  Rec *r = &recs[nrec++];
+  memset(r, 0, sizeof *r);
+  r->call = ncall;
+  r->time = e->time;
+  r->size = e->size;
+  r->space = e->space_id;
+  r->type = e->type;
+  if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_MIDI && e->size >= sizeof(clap_event_midi_t)) {
+    const clap_event_midi_t *m = (const clap_event_midi_t *)e;
+    r->port = m->port_index;
+    memcpy(r->data, m->data, 3);
+  }
+  return true;
+}
+static void do_outevents(void) {
+  printf("outevents %zu refused %zu midisize %zu\n", nrec, nrefused, sizeof(clap_event_midi_t));
+  for (size_t i = 0; i < nrec; i++) {
+    const Rec *r = &recs[i];
+    printf("ev %u %u %u %u %u ", r->call, r->time, r->space, r->type, r->size);
+    if (r->type == CLAP_EVENT_MIDI) printf("%u %02x%02x%02x\n", r->port, r->data[0], r->data[1], r->data[2]);
+    else printf("- -\n");
+  }
+  nrec = nrefused = 0;
+  ncall = 0;
+}
+static void do_noteports(const clap_plugin_t *p) {
+  const clap_plugin_note_ports_t *np = (const clap_plugin_note_ports_t *)p->get_extension(p, CLAP_EXT_NOTE_PORTS);
+  if (!np) { printf("noteports none\n"); return; }
+  uint32_t in = np->count(p, true), out = np->count(p, false);
+  printf("noteports %u %u\n", in, out);
+  for (int d = 1; d >= 0; d--)
+    for (uint32_t i = 0; i < (d ? in : out); i++) {
+      clap_note_port_info_t q;
+      memset(&q, 0x55, sizeof q); /* what the plugin does not write shows */
+      if (!np->get(p, i, d == 1, &q)) { printf("noteport %s %u false\n", d ? "in" : "out", i); continue; }
+      printf("noteport %s %u id %u name ", d ? "in" : "out", i, q.id);
+      hex_in(q.name, sizeof q.name);
+      printf(" supported %u preferred %u\n", q.supported_dialects, q.preferred_dialect);
+    }
 }
 static const clap_plugin_params_t *params_of(Inst *s) {
   return (const clap_plugin_params_t *)s->p->get_extension(s->p, CLAP_EXT_PARAMS);
@@ -400,7 +541,7 @@ static void do_process(Inst *s) {
   clap_input_events_t ie = { &call, list_size, list_get };
   unsigned next = 0;
   if (queued.n && queued.pos[queued.n - 1] >= total) exit(2);
-  clap_output_events_t oe = { NULL, refuse };
+  clap_output_events_t oe = { NULL, take };
   printf("process");
   unsigned at = 0;
   for (unsigned i = 0; i < k; at += n[i], i++) {
@@ -422,7 +563,8 @@ static void do_process(Inst *s) {
       }
     for (unsigned p = 0; p < s->in_ports; p++) ib[p] = (clap_audio_buffer_t){ ip[p], NULL, s->port[1][p].channel_count, 0, 0 };
     for (unsigned j = 0; j < s->out_ports; j++) ob[j] = (clap_audio_buffer_t){ op[j], NULL, s->port[0][j].channel_count, 0, 1 };
-    clap_process_t pr = { s->steady, n[i], NULL, s->in_ports ? ib : NULL, s->out_ports ? ob : NULL, s->in_ports, s->out_ports, &ie, &oe };
+    const clap_event_transport_t *tr = i < ntransports && has_transport[i] ? &transports[i] : NULL;
+    clap_process_t pr = { s->steady, n[i], tr, s->in_ports ? ib : NULL, s->out_ports ? ob : NULL, s->in_ports, s->out_ports, &ie, &oe };
 #if defined(__APPLE__) && defined(__MACH__) && !defined(ONSA_DRIVER_SANITIZED)
     if (!s->steady) {
       pthread_t thread; First f = { s->p, &pr };
@@ -432,11 +574,13 @@ static void do_process(Inst *s) {
     printf(" %d", (int)s->p->process(s->p, &pr));
     /* §14.3: the plugin must clear a nonzero mask on every output. */
     for (unsigned j = 0; j < s->out_ports; j++) if (ob[j].constant_mask != 0) exit(2);
+    ncall++;
     s->steady += n[i];
     for (unsigned j = 0; j < s->out_ports; j++)
       for (unsigned c = 0; c < s->port[0][j].channel_count; c++) memcpy(&out[j][c][at], op[j][c], n[i] * sizeof(float));
   }
   queued.n = 0;
+  ntransports = 0;
   printf("\n");
   for (unsigned p = 0; p < s->in_ports; p++) if (alias[p] >= 0) printf("aliased %u %d\n", p, alias[p]);
   for (unsigned j = 0; j < s->out_ports; j++)
@@ -554,6 +698,18 @@ int main(int argc, char **argv) {
     } else if (!strcmp(w, "process")) {
       if (!s->active) return 2;
       do_process(s);
+    } else if (!strcmp(w, "noteports")) {
+      do_noteports(s->p);
+    } else if (!strcmp(w, "transports")) {
+      do_transports();
+      printf("transports %u\n", ntransports);
+    } else if (!strcmp(w, "outlist")) {
+      if (scanf(" %511s", w) != 1) return 2;
+      outmode = !strcmp(w, "accept") ? 0 : !strcmp(w, "refuse") ? 1 : 2;
+      ntried = 0;
+      printf("outlist ok\n");
+    } else if (!strcmp(w, "outevents")) {
+      do_outevents();
     } else if (!strcmp(w, "stateext")) {
       printf("stateext %d\n", state_of(s) != NULL);
     } else if (!strcmp(w, "text")) {

@@ -1,0 +1,79 @@
+// onsa.toml
+// [package]
+// name = "e0200_plugin_event_types_beside"
+// edition = "2026"
+//
+// [export]
+// prefix = "ev_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types_beside.out_transport"
+// id = "com.example.e0"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types_beside.beside_midi"
+// id = "com.example.e1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types_beside.out_scalar_of_midi"
+// id = "com.example.e2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types_beside.in_beside_transport"
+// id = "com.example.e3"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0200_plugin_event_types_beside.two_inputs"
+// id = "com.example.e9"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§14.3", "§14.2", "§11.11", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §14.3 (S-1466): in a flow that also has events the plugin takes (`midi.Message`, `transport.Event`), the E0200 is at the other
+// input or output only: a `transport.Event` output (the output is `midi.Message` only), a scalar output of a midi flow, a
+// scalar input beside a midi input or a transport input; two refused inputs of one flow are two reports. The `source` target `s` and `check` report nothing.
+
+use std.midi
+use std.transport
+
+@export pub flow out_transport(t: transport.Event at event) -> transport.Event at event { Some(t) } //~ E0200 @64 [p]
+@export pub flow beside_midi(m: midi.Message at event, n: U16 at event) -> midi.Message at event { Some(m) } //~ E0200 @59 [p]
+@export pub flow out_scalar_of_midi(m: midi.Message at event) -> U8 at event { Some(midi.note(m)) } //~ E0200 @66 [p]
+@export pub flow in_beside_transport(t: transport.Event at event, on: Bool at event) -> F32 at sample { 0.0 } //~ E0200 @71 [p]
+
+@export
+pub flow two_inputs(
+  a: U32 at event, //~ E0200 @6 [p]
+  b: F32 at event, //~ E0200 @6 [p]
+) -> F32 at sample { 0.0 }

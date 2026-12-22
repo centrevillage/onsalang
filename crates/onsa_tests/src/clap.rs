@@ -16,6 +16,7 @@ use crate::{c, case, conformance, host, scalar::Scalar};
 
 const AUDIO_CASE: &str = "tests/pipeline/clap_audio";
 const META_CASE: &str = "tests/pipeline/clap_meta";
+pub const EVENTS_CASE: &str = "tests/pipeline/clap_events";
 pub const PARAMS_CASE: &str = "tests/pipeline/clap_params";
 const HOST_C: &str = include_str!("clap_host.c");
 
@@ -204,7 +205,7 @@ impl Script {
     pub fn new() -> Script {
         Script::default()
     }
-    fn cmd(mut self, line: &str) -> Script {
+    pub fn cmd(mut self, line: &str) -> Script {
         self.0 += line;
         self.0 += "\n";
         self
@@ -254,7 +255,7 @@ impl Script {
     /// `process` in calls of `chunks` frames. `channels` has a row for each channel of each input port (every row as long as the sum).
     pub fn process(self, mode: Mode, chunks: &[usize], channels: &[Vec<f32>]) -> Script {
         let total: usize = chunks.iter().sum();
-        assert!(chunks.iter().all(|n| (1..=MAX_FRAMES).contains(n)), "a call of 1 to {MAX_FRAMES} frames");
+        assert!(chunks.iter().all(|&n| n <= MAX_FRAMES), "a call of at most {MAX_FRAMES} frames");
         let mode = match mode {
             Mode::Separate => "separate",
             Mode::InPlace => "inplace",
@@ -606,7 +607,7 @@ impl Bundle {
     }
 }
 
-/// c-sanitize uses the sources already written by the C check. All three plugins have one mono input.
+/// c-sanitize uses the sources already written by the C check.
 pub(crate) fn sanitize(
     path: &str,
     build: &onsa_driver::BuildOutput,
@@ -620,6 +621,7 @@ pub(crate) fn sanitize(
     let script = match path {
         AUDIO_CASE => audio_run(shape("echo").id),
         META_CASE => audio_run(META[0].id),
+        EVENTS_CASE => events::value_notes(),
         PARAMS_CASE => Script::params_run(&[signal(340, 8)]),
         _ => return Ok(()),
     };
@@ -649,6 +651,12 @@ pub fn audio() -> &'static Bundle {
 pub fn meta() -> &'static Bundle {
     static B: OnceLock<Bundle> = OnceLock::new();
     B.get_or_init(|| Bundle::build(META_CASE))
+}
+
+/// tests/pipeline/clap_events, built once.
+pub fn events_bundle() -> &'static Bundle {
+    static B: OnceLock<Bundle> = OnceLock::new();
+    B.get_or_init(|| Bundle::build(EVENTS_CASE))
 }
 
 /// tests/pipeline/clap_params, built once.
@@ -684,5 +692,178 @@ pub fn assert_outputs(what: &str, p: &Processed, want: &[Vec<f32>], from: usize)
     assert_eq!(p.outs.len(), want.len(), "{what}: the output channels");
     for (k, (g, w)) in p.outs.iter().zip(want).enumerate() {
         assert_same(&format!("{what} channel {k}"), g, w, from);
+    }
+}
+
+pub mod events {
+    use super::{Mode, Script, number};
+    /// `create` and `activate` of the plugin of a flow of tests/pipeline/clap_events with at most `max` frames in a call.
+    pub fn start(flow: &str, max: usize) -> Script {
+        Script::new().create(&format!("ce.{flow}")).activate(48000.0, max)
+    }
+
+    // ---- the events of the host ------------------------------------------------------------------------------------
+
+    /// The flags of `clap_event_transport`.
+    pub const HAS_TEMPO: u32 = 1 << 0;
+    pub const HAS_BEATS: u32 = 1 << 1;
+    pub const PLAYING: u32 = 1 << 4;
+    pub const RECORDING: u32 = 1 << 5;
+    pub const LOOPING: u32 = 1 << 6;
+    pub const PRE_ROLL: u32 = 1 << 7;
+
+    /// What a `clap_event_transport` says: its flags and the position in beats (CLAP's fixed point, 31 bits of fraction).
+    #[derive(Clone, Copy)]
+    pub struct Transport {
+        pub flags: u32,
+        pub beats: i64,
+    }
+
+    pub fn fixed(beat: f64) -> i64 {
+        (beat * (1u64 << 31) as f64) as i64
+    }
+
+    pub fn stopped(beat: f64) -> Transport {
+        Transport { flags: HAS_TEMPO | HAS_BEATS, beats: fixed(beat) }
+    }
+
+    pub fn playing(beat: f64) -> Transport {
+        Transport { flags: HAS_TEMPO | HAS_BEATS | PLAYING, beats: fixed(beat) }
+    }
+
+    #[derive(Clone, Copy)]
+    pub enum Kind {
+        /// "on", "off", "choke" or "end".
+        Note(&'static str, f64),
+        Expression,
+        Midi([u8; 3]),
+        Midi2,
+        Sysex,
+        Value(&'static str, f64),
+        Transport(Transport),
+    }
+
+    /// One input event: its frame (from the first frame of the `process` command), its space, its address and what it is.
+    #[derive(Clone, Copy)]
+    pub struct In {
+        pub at: usize,
+        pub space: u16,
+        pub port: i32,
+        pub channel: i32,
+        pub key: i32,
+        pub note_id: i32,
+        pub kind: Kind,
+    }
+
+    pub fn event(at: usize, kind: Kind) -> In {
+        In { at, space: 0, port: 0, channel: 0, key: 0, note_id: -1, kind }
+    }
+
+    pub fn note(at: usize, what: &'static str, channel: i32, key: i32, velocity: f64) -> In {
+        In { channel, key, ..event(at, Kind::Note(what, velocity)) }
+    }
+
+    pub fn on(at: usize, channel: i32, key: i32, velocity: f64) -> In {
+        note(at, "on", channel, key, velocity)
+    }
+
+    pub fn off(at: usize, channel: i32, key: i32, velocity: f64) -> In {
+        note(at, "off", channel, key, velocity)
+    }
+
+    pub fn choke(at: usize, channel: i32, key: i32, velocity: f64) -> In {
+        note(at, "choke", channel, key, velocity)
+    }
+
+    pub fn midi(at: usize, b: [u8; 3]) -> In {
+        event(at, Kind::Midi(b))
+    }
+
+    pub fn transport(at: usize, t: Transport) -> In {
+        event(at, Kind::Transport(t))
+    }
+
+    /// The velocity that gives the MIDI velocity `k`.
+    pub fn vel(k: u8) -> f64 {
+        f64::from(k) / 127.0
+    }
+
+    impl Script {
+        pub fn noteports(self) -> Script {
+            self.cmd("noteports")
+        }
+        pub fn input(self, events: &[In]) -> Script {
+            let mut line = format!("events {}", events.len());
+            for e in events {
+                let name = match e.kind {
+                    Kind::Note(what, _) => what,
+                    Kind::Expression => "expr",
+                    Kind::Midi(_) => "midi",
+                    Kind::Midi2 => "midi2",
+                    Kind::Sysex => "sysex",
+                    Kind::Value(..) => "value",
+                    Kind::Transport(_) => "transport",
+                };
+                line += &format!(" {} {name} {}", e.at, e.space);
+                let address = format!("{} {} {} {}", e.port, e.channel, e.key, e.note_id);
+                line += &match e.kind {
+                    Kind::Note(_, v) => format!(" {address} {:016x}", v.to_bits()),
+                    // The expression "tuning" (2) by 0.5 semitones.
+                    Kind::Expression => format!(" 2 {address} {:016x}", 0.5f64.to_bits()),
+                    Kind::Midi([a, b, c]) => format!(" {} {a:02x}{b:02x}{c:02x}", e.port),
+                    Kind::Midi2 | Kind::Sysex => format!(" {}", e.port),
+                    Kind::Value(id, v) => format!(" {} {:016x}", number(id), v.to_bits()),
+                    Kind::Transport(t) => format!(" {} {}", t.flags, t.beats),
+                };
+            }
+            self.cmd(&line)
+        }
+        pub fn transports(self, calls: &[Option<Transport>]) -> Script {
+            let mut line = format!("transports {}", calls.len());
+            for c in calls {
+                line += &match c {
+                    Some(t) => format!(" {} {}", t.flags, t.beats),
+                    None => " -".to_string(),
+                };
+            }
+            self.cmd(&line)
+        }
+        pub fn outlist(self, mode: &str) -> Script {
+            self.cmd(&format!("outlist {mode}"))
+        }
+        pub fn outevents(self) -> Script {
+            self.cmd("outevents")
+        }
+    }
+
+    pub const VALUE_SPLIT: [usize; 9] = [5usize, 5, 1, 9, 10, 1, 9, 15, 9];
+    pub fn value_notes() -> Script {
+        let k = |at: usize, v: f64| event(at, Kind::Value("k", v));
+        let events = [
+            on(5, 0, 60, 0.5),
+            k(10, 5.0),
+            on(10, 0, 61, 0.5),
+            on(20, 0, 62, 0.5),
+            k(20, 7.0),
+            on(30, 0, 63, 0.5),
+            k(30, 9.0),
+            on(30, 0, 64, 0.5),
+            on(31, 0, 65, 0.5),
+            k(40, 11.0),
+            on(40, 0, 66, 0.5),
+            k(40, 12.0),
+            off(50, 0, 60, 0.5),
+            midi(55, [0x90, 70, 1]),
+            k(55, 13.0),
+        ];
+        start("value_note", 64)
+            .input(&events)
+            .process(Mode::Separate, &[64], &[])
+            .outevents()
+            .create("ce.value_note")
+            .activate(48000.0, 64)
+            .input(&events)
+            .process(Mode::Separate, &VALUE_SPLIT, &[])
+            .outevents()
     }
 }

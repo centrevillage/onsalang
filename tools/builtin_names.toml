@@ -322,10 +322,12 @@
 "gen" = { count = 1, note = "事例の flow の名前（tests/pipeline/clap_audio）" }
 "host" = { count = 3, note = "事例のターゲットの名前と、C のホストの実行ファイルの名前" }
 "latency" = { count = 3, note = "C のホスト（clap_host.c）の命令と応答の語" }
+"midi" = { count = 1, note = "C のホスト（clap_host.c）のイベントの種類" }
 "pair" = { count = 1, note = "C のホスト（clap_host.c）の応答の語（in_place_pair）" }
 "params" = { count = 1, note = "C のホスト（clap_host.c）の命令の語" }
 "process" = { count = 1, note = "C のホスト（clap_host.c）の応答の語" }
 "reset" = { count = 1, note = "C のホスト（clap_host.c）の命令の語" }
+"transport" = { count = 1, note = "C のホスト（clap_host.c）のイベントの種類" }
 
 [same_spelling."crates/onsa_tests/src/conformance.rs"]
 "events" = { count = 1, note = "比べた数の単位を示す報告の語（M5-05 U5）" }

@@ -1,0 +1,111 @@
+// onsa.toml
+// [package]
+// name = "plugin_event_types_ok"
+// edition = "2026"
+//
+// [export]
+// prefix = "ev_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "plugin_event_types_ok.midi_through"
+// id = "com.example.e0"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_event_types_ok.mixed_inputs"
+// id = "com.example.e1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_event_types_ok.heard"
+// id = "com.example.e2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_event_types_ok.aliased"
+// id = "com.example.e3"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_event_types_ok.inner_counts"
+// id = "com.example.e4"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§14.3", "§14.2", "§11.11", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §14.3 (S-1466): no report. A flow that a plugin names takes `midi.Message` and `transport.Event` events and gives
+// `midi.Message` events, also through an alias; the events of a part inside it may be of any type; the `spare_*` flows that no
+// `[[plugin]]` names may have scalar events, and `check` and the `source` target `s` report nothing.
+
+use std.midi
+use std.transport
+
+pub type Msg = midi.Message
+
+flow sum(v: U32 at event) -> U32 at sample {
+  let n = prev~(^n) + v
+  n
+}
+
+@export
+pub flow midi_through(m: midi.Message at event) -> midi.Message at event { Some(m) }
+
+@export
+pub flow mixed_inputs(
+  a: midi.Message at event,
+  t: transport.Event at event,
+  b: midi.Message at event,
+  x: F32 at sample,
+) -> F32 at sample {
+  let ka = midi.note(a) at sample
+  let kb = midi.note(b) at sample
+  let playing = transport.is_start(t)
+  if playing && ka == kb { x } else { 0.0 }
+}
+
+@export
+pub flow heard(t: transport.Event at event) -> midi.Message at event {
+  Some(midi.Message.cc(0, 20, if transport.is_stop(t) { 0 } else { 127 }))
+}
+
+@export
+pub flow aliased(m: Msg at event) -> Msg at event { Some(m) }
+
+@export
+pub flow inner_counts(m: midi.Message at event) -> F32 at sample {
+  let key = midi.note(m) as U32
+  let n = sum~(key)
+  F32.from(n)
+}
+
+@export
+pub flow spare_in(e: U32 at event, x: F32 at sample) -> F32 at sample { x }
+@export
+pub flow spare_out(x: F32 at sample) -> Bool at event { Some(x > 0.5) }

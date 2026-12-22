@@ -93,9 +93,50 @@ fn parameter_table(e: &FlowExport) -> String {
 fn adapter(h: &mut String, e: &FlowExport, sym: &str) {
     let [align, bulk_align, size, bulk_size, init, reset, process, latency] =
         [Align, BulkAlign, Size, BulkSize, Init, Reset, Process, Latency].map(|row| e.name(row));
-    let params = if e.params.is_empty() { "" } else { ", c->params" };
+    let mut args = if e.params.is_empty() { String::new() } else { ", c->params".into() };
     let input = ports(e, e.input.as_ref(), false);
     let output = ports(e, e.output.as_ref(), true);
+    let mut input_events = "0, NULL, 0, NULL".to_owned();
+    if !e.events.is_empty() {
+        let ty = e.name(Event);
+        let _ = writeln!(
+            h,
+            "static void {sym}_put(void* data, uint32_t i, uint32_t pos, uint32_t input, uint32_t v) {{
+  {ty}* a = data;
+  a[i].pos = pos;
+  a[i].input = input;
+  switch (input) {{"
+        );
+        for (k, (name, _)) in e.events.iter().enumerate() {
+            let _ = writeln!(h, "    case {k}: a[i].v.{name} = v; break;");
+        }
+        h.push_str("  }\n}\n");
+        input_events = format!("{}, {}, sizeof({ty}), {sym}_put", e.name(EventInCount), e.name(EventInInfo));
+        args.push_str(", c->events, c->len");
+    }
+    args.push_str(&input.argument);
+    args.push_str(&output.argument);
+    let (output_events, body) = if e.event_out.is_some() {
+        let ty = e.name(OutEvent);
+        let _ = writeln!(
+            h,
+            "static void {sym}_get(const void* data, uint32_t i, uint32_t* pos, uint32_t* v) {{
+  const {ty}* a = data;
+  *pos = a[i].pos;
+  *v = a[i].value;
+}}"
+        );
+        let body = format!(
+            "{} out = {{ c->output, c->cap, 0 }};
+  int result = {process}(s{args}, &out, c->frames);
+  c->written = out.len;
+  return result;",
+            e.name(EventsOut)
+        );
+        (format!("sizeof({ty}), {sym}_get"), body)
+    } else {
+        ("0, NULL".into(), format!("return {process}(s{args}, c->frames);"))
+    };
     let _ = writeln!(
         h,
         r#"
@@ -103,18 +144,18 @@ _Static_assert({align} <= _Alignof(max_align_t) && {bulk_align} <= _Alignof(max_
 static int {sym}_init(void* s, void* bulk, float rate) {{ return {init}(s, bulk, rate); }}
 static void {sym}_reset(void* s) {{ {reset}(s); }}
 static uint32_t {sym}_latency(const void* s) {{ return {latency}(s); }}
-static int {sym}_process(void* s, const onsa__call* c) {{
-  return {process}(s{params}{}{}, c->frames);
+static int {sym}_process(void* s, onsa__call* c) {{
+  {body}
 }}
 static const onsa__flow {sym}_flow = {{
   {size}, {bulk_size}, {}, {}, {}, {},
   {},
   {},
   {}, {},
+  {input_events}, {output_events}, {}, {},
+  {host_count}, {host_count} ? {} : NULL,
   {sym}_init, {sym}_reset, {sym}_process, {sym}_latency,
 }};"#,
-        input.argument,
-        output.argument,
         input.count,
         output.count,
         input.channels,
@@ -122,6 +163,10 @@ static const onsa__flow {sym}_flow = {{
         input.table,
         output.table,
         e.name(ParamCount),
-        parameter_table(e)
+        parameter_table(e),
+        e.name(EventOutKind),
+        e.name(OutEventsPerFrame),
+        e.name(HostInfo),
+        host_count = e.name(HostCount),
     );
 }

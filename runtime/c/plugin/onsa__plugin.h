@@ -65,12 +65,31 @@ static void onsa__write_param(void* params, const onsa__param* p, double x) {
   }
 }
 
+typedef struct onsa__event { uint32_t time, input, value; } onsa__event;
+typedef struct onsa__keys { uint32_t input; uint16_t held[128]; } onsa__keys;
+
+typedef struct onsa__instance {
+  void *state, *bulk, *events, *output;
+  onsa__event* pending;
+  onsa__keys* keys;
+  uint32_t ports, capacity, limit, cap;
+  bool playing, dropped;
+} onsa__instance;
+
 /* The host owns the buffers for one process call. */
 typedef struct onsa__call {
   const float** in;
   float** out;
   uint32_t frames, pos;
   const void* params;
+  const struct onsa__flow* flow;
+  onsa__instance* inst;
+  void *events, *output;
+  uint32_t len, cap, written, end, count, moves;
+  bool playing, zero, missed; /* Host state and a change lost to a full queue. */
+  void (*invoke)(struct onsa__call*);
+  void* context;
+  const void* sink;
 } onsa__call;
 
 typedef struct onsa__flow {
@@ -82,9 +101,18 @@ typedef struct onsa__flow {
   uint32_t param_count;
   const onsa__param* params;
   size_t params_size;
+  uint32_t input_count;
+  const onsa_event_in_info* inputs;
+  size_t event_size;
+  void (*put)(void*, uint32_t, uint32_t, uint32_t, uint32_t);
+  size_t out_size;
+  void (*get)(const void*, uint32_t, uint32_t*, uint32_t*);
+  uint32_t output_kind, per_frame;
+  uint32_t host_count;
+  const onsa_host_info* hosts;
   int (*init)(void* s, void* bulk, float sample_rate);
   void (*reset)(void* s);
-  int (*process)(void* s, const onsa__call* c);
+  int (*process)(void* s, onsa__call* c);
   uint32_t (*latency)(const void* s);
 } onsa__flow;
 
@@ -325,24 +353,103 @@ static bool onsa__load(const onsa__flow* f, onsa__value* values, onsa__input* in
   return ok;
 }
 
-/* Run [pos, end), consuming the supplied parameters once. */
-static void onsa__run(const onsa__flow* f, void* state, onsa__call* c, uint32_t end) {
-  if (end == c->pos) return;
-  c->frames = end - c->pos;
-  f->process(state, c);
-  c->params = NULL;
-  c->pos = end;
-  for (uint32_t i = 0; i < f->in_channels; i++) c->in[i] += c->frames;
-  for (uint32_t i = 0; i < f->out_channels; i++) c->out[i] += c->frames;
+static void onsa__transport(onsa__call* c, uint32_t time, bool playing, bool zero);
+
+/* The pending positions are absolute within the host call. Convert just the
+   prefix before the cut, retaining events at the cut for the new parameters. */
+static void onsa__run(onsa__call* c, uint32_t end) {
+  const onsa__flow* f = c->flow;
+  onsa__instance* s = c->inst;
+  while (c->pos < end) {
+    c->frames = end - c->pos;
+    if (f->per_frame && c->frames > s->limit) c->frames = s->limit;
+    uint32_t next = c->pos + c->frames;
+    c->len = 0;
+    while (c->len < c->count && s->pending[c->len].time < next) {
+      onsa__event e = s->pending[c->len];
+      f->put(c->events, c->len++, e.time - c->pos, e.input, e.value);
+      if (f->inputs[e.input].kind == ONSA_EVENT_TRANSPORT_EVENT)
+        s->playing = e.value != ONSA_TRANSPORT_STOP;
+    }
+    c->invoke(c);
+    c->count -= c->len;
+    if (c->count && c->len) memmove(s->pending, s->pending + c->len, c->count * sizeof *s->pending);
+    c->params = NULL;
+    c->pos = next;
+    for (uint32_t i = 0; i < f->in_channels; i++) c->in[i] += c->frames;
+    for (uint32_t i = 0; i < f->out_channels; i++) c->out[i] += c->frames;
+    /* After a drop the full queue is consumed here. Reconcile with the
+       host before any event of the new interval (no moves remain). */
+    if (c->missed && next < c->end) {
+      bool playing = c->playing;
+      c->missed = false;
+      c->playing = s->playing;
+      onsa__transport(c, next, playing, c->zero);
+    }
+  }
 }
 
-/* The main thread allocates both regions at activation and frees them at deactivation. */
-typedef struct onsa__instance { void* state; void* bulk; } onsa__instance;
+static bool onsa__enqueue(onsa__call* c, uint32_t time, uint32_t input, uint32_t value) {
+  onsa__instance* s = c->inst;
+  while (c->count == s->capacity) {
+    uint32_t last = s->pending[c->count - 1].time;
+    if (time > last) onsa__run(c, time);
+    else if (last > c->pos) onsa__run(c, last);
+    else {
+      if (c->moves == 8 || c->pos + 1 == c->end) {
+        // SPEC-GAP(S-1481): report dropped events on the main thread in U2.
+        s->dropped = true;
+        return false;
+      }
+      onsa__run(c, c->pos + 1);
+      c->moves++;
+    }
+  }
+  if (time < c->pos) time = c->pos;
+  s->pending[c->count++] = (onsa__event){ time, input, value };
+  return true;
+}
+
+static void onsa__transport(onsa__call* c, uint32_t time, bool playing, bool zero) {
+  c->zero = zero;
+  if (playing == c->playing) return;
+  c->playing = playing;
+  uint32_t v = !playing ? ONSA_TRANSPORT_STOP : zero ? ONSA_TRANSPORT_START : ONSA_TRANSPORT_CONTINUE;
+  for (uint32_t i = 0; i < c->flow->input_count; i++)
+    if (c->flow->inputs[i].kind == ONSA_EVENT_TRANSPORT_EVENT && !onsa__enqueue(c, time, i, v)) c->missed = true;
+}
+
+static void onsa__midi(onsa__call* c, uint32_t time, onsa__keys* p, uint32_t status, uint32_t key, uint32_t v) {
+  if (!onsa__enqueue(c, time, p->input, status << 16 | key << 8 | v) || key >= 128) return;
+  uint16_t bit = (uint16_t)(1u << (status & 15));
+  if ((status & 0xf0) == 0x90 && v) p->held[key] |= bit;
+  else if ((status & 0xf0) == 0x80 || (status & 0xf0) == 0x90) p->held[key] &= (uint16_t)~bit;
+}
+
+static void onsa__note(onsa__call* c, uint32_t time, int port, int ch, int key, bool on, double velocity) {
+  bool any = port == -1 || ch == -1 || key == -1;
+  if ((on && any) || port < -1 || ch < -1 || ch >= 16 || key < -1 || key >= 128) return;
+  uint32_t v = velocity > 0 ? (uint32_t)round(fmin(velocity, 1) * 127) : 0;
+  for (uint32_t i = 0; i < c->inst->ports; i++) {
+    if (port != -1 && (uint32_t)port != i) continue;
+    onsa__keys* p = &c->inst->keys[i];
+    if (!any) onsa__midi(c, time, p, (on ? 0x90 : 0x80) | ch, key, on && !v ? 1 : v);
+    else for (int k = 0; k < 128; k++) {
+      if (!p->held[k] || (key != -1 && key != k)) continue;
+      for (int j = 0; j < 16; j++)
+        if ((ch == -1 || ch == j) && (p->held[k] >> j & 1)) onsa__midi(c, time, p, 0x80 | j, k, v);
+    }
+  }
+}
 
 static void onsa__instance_free(onsa__instance* i) {
   free(i->state);
   free(i->bulk);
-  i->state = i->bulk = NULL;
+  free(i->events);
+  free(i->pending);
+  free(i->output);
+  free(i->keys);
+  *i = (onsa__instance){ 0 };
 }
 
 static bool onsa__instance_start(onsa__instance* i, const onsa__flow* f, float sample_rate) {
