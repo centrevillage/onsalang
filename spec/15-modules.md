@@ -181,15 +181,15 @@ fast_budget = 262144    # 任意。export する flow の fast 領域がこれ�
 | `[dependencies]` | `<パッケージ名>` | 版の文字列。この版で書けるのは `std` だけ（下記） |
 | `[export]` | `prefix` | `@export` の項目（§14.2）を出すターゲットのビルドで必須（無ければ E1104） |
 | `[targets.<名前>]` | `kind` | 必須。`exe` `clap` `vst3` `au` `wasm-worklet` `staticlib` `source` |
-| | `platform` | ターゲットのトリプルか `"host"`。C かネイティブのコードを出すターゲット（`exe`、プラグイン、`staticlib`、`lang = "c"` の `source`）で必須で、無ければそのターゲットのビルドで E1104（生成物がポインタの幅などで変わるため）。トリプルを `-` で切った語に `none` があるもの（`thumbv7em-none-eabihf`、`riscv32imac-unknown-none-elf`）を OS の無いプラットフォームとし、`panic` の既定（§9.2）と `ONSA_NO_TLS`（§14.2）が変わる |
+| | `platform` | ターゲットのトリプルか `"host"`。C かネイティブのコードを出すターゲット（`exe`、プラグイン、`staticlib`、`lang = "c"` の `source`）で必須で、無ければそのターゲットのビルドで E1104（生成物がポインタの幅などで変わるため）。トリプルを `-` で切った語に `none` があるもの（`thumbv7em-none-eabihf`、`riscv32imac-unknown-none-elf`）を OS の無いプラットフォームとし、`panic` の既定（§9.2）と `ONSA_NO_TLS`（§14.2）が変わる。`wasm-worklet` では読まない |
 | | `lang` | `kind = "source"` で必須。変換先の言語（`"c"`、`"js"`、§13） |
 | | `fp` | `"strict"`（既定）、`"strict-ftz"`（§15.5） |
-| | `provides` | 標準の効果（§8.2）の名前の配列。既定は空で、ヒープ（`Alloc`）を含め、与える効果は全て書く |
+| | `provides` | 標準の効果（§8.2）の名前の配列。既定は空で、ヒープ（`Alloc`）を含め、与える効果は全て書く。この版の `wasm-worklet` は `Alloc` を与えない（E0200） |
 | | `panic` | `"poison"`、`"trap"`、`"reset"`、`"halt"`。既定は §9.2。プラグインと `wasm-worklet` のターゲットに `"reset"` は書けない（E1103。`onsa_reset_hook` を用意するファームウェアが無い）。`wasm-worklet` の `"trap"`・`"halt"` は、この版では E0200 |
 | | `panic_messages` | 真偽値。既定は `true`（§9.2） |
 | | `main_frame` | `"stack"`（既定）、`"static"`（§12.5） |
 | `[targets.<名前>.memory]` | `bulk` | 真偽値。既定は `false`（§12.4） |
-| | `hot_section` | C の処理系の `section` 属性に渡す節の名前（ELF の `".data"`、Mach-O の `"__DATA,__hot"` など）。任意（§12.4）。空でなく、U+0020〜U+007E の字だけ（E1103）。ターゲットの処理系が受ける名前で、起動時に初期値が書き込まれる節でなければならない（コンパイラは確かめない） |
+| | `hot_section` | C の処理系の `section` 属性に渡す節の名前（ELF の `".data"`、Mach-O の `"__DATA,__hot"` など）。任意（§12.4）。空でなく、U+0020〜U+007E の字だけ（E1103）。ターゲットの処理系が受ける名前で、起動時に初期値が書き込まれる節でなければならない（コンパイラは確かめない）。`wasm-worklet` では E0200 |
 | | `fast_budget`、`bulk_budget` | バイト数。任意 |
 | `[targets.<名前>.bind]` | `"<モジュール>"` | 実装モジュールの経路（§15.2） |
 | `[[plugin]]` | `flow` | 必須。プラグインにする flow の経路（`dsp.voice`）で、このパッケージの `@export` を付けた flow を指さなければ E1103（ソースの検査の後、§18.1）。名指した名前の E0320 は候補なし（§2.3） |
