@@ -331,18 +331,18 @@ int voice_voice_init(voice_voice* s, void* bulk, float sample_rate) {
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
   if (ONSA__SETJMP(onsa__jb)) {
-    onsa__current_jmp = onsa__prev;
+    onsa__jmp_set(onsa__prev);
     onsa__fp_leave(&onsa__fp);
     memset(s, 0, sizeof(*s));
     ONSA__FENCE(s);
     return 1;
   }
-  onsa__current_jmp = &onsa__jb;
+  onsa__jmp_set(&onsa__jb);
   voice__voice__init__guarded(s, sample_rate);
   s->_poisoned = 2;
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -385,9 +385,9 @@ onsa__ready:;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
   if (ONSA__SETJMP(onsa__jb)) {
-    onsa__current_jmp = onsa__prev;
+    onsa__jmp_set(onsa__prev);
     onsa__fp_leave(&onsa__fp);
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
@@ -396,9 +396,9 @@ onsa__ready:;
     ONSA__FENCE(s);
     return 1;
   }
-  onsa__current_jmp = &onsa__jb;
+  onsa__jmp_set(&onsa__jb);
   voice__voice__process__guarded(s, params, onsa__span_f32_of((frames != 0 ? output : NULL), frames));
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -430,18 +430,18 @@ int voice_echo_init(voice_echo* s, void* bulk, float sample_rate) {
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
   if (ONSA__SETJMP(onsa__jb)) {
-    onsa__current_jmp = onsa__prev;
+    onsa__jmp_set(onsa__prev);
     onsa__fp_leave(&onsa__fp);
     memset(s, 0, sizeof(*s));
     ONSA__FENCE(s);
     return 1;
   }
-  onsa__current_jmp = &onsa__jb;
+  onsa__jmp_set(&onsa__jb);
   voice__echo__init__guarded(s, sample_rate);
   s->_poisoned = 2;
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -484,9 +484,9 @@ onsa__ready:;
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
   if (ONSA__SETJMP(onsa__jb)) {
-    onsa__current_jmp = onsa__prev;
+    onsa__jmp_set(onsa__prev);
     onsa__fp_leave(&onsa__fp);
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
@@ -495,9 +495,9 @@ onsa__ready:;
     ONSA__FENCE(s);
     return 1;
   }
-  onsa__current_jmp = &onsa__jb;
+  onsa__jmp_set(&onsa__jb);
   voice__echo__process__guarded(s, params, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;

@@ -126,7 +126,7 @@ fn clang(args: &[&str]) {
 }
 
 /// §14.2 (the table: `ONSA_NO_TLS` "panic の飛び先をスレッドごとの記憶域ではなく静的な変数に置く"; the user defines it to compile `kind = "source"` by hand): the C compiled without it needs the thread-local storage (on
-/// macOS the object has the undefined `__tlv_bootstrap`), with `-DONSA_NO_TLS` it does not, and then a call that panics returns 1 and one that does not returns 0 and its result. Only on macOS (the marker is that of Mach-O).
+/// macOS a pthread key, R-646), with `-DONSA_NO_TLS` it does not, and then a call that panics returns 1 and one that does not returns 0 and its result.
 #[cfg(target_os = "macos")]
 #[test]
 fn defining_onsa_no_tls_moves_the_jump_target_out_of_the_thread_local_storage() {
@@ -138,7 +138,9 @@ fn defining_onsa_no_tls_moves_the_jump_target_out_of_the_thread_local_storage() 
         let object = d.path(if tls { "with_tls.o" } else { "no_tls.o" });
         clang(&[&dir, define, "-c", &c, "-o", &object]);
         let nm = Command::new("nm").args(["-u", &object]).output().expect("nm");
-        assert_eq!(String::from_utf8_lossy(&nm.stdout).contains("tlv_bootstrap"), tls, "{define}");
+        let symbols = String::from_utf8_lossy(&nm.stdout);
+        assert!(!symbols.contains("tlv_bootstrap"), "{define}: {symbols}");
+        assert_eq!(symbols.contains("pthread_key_create"), tls, "{define}: {symbols}");
     }
     let main = "#include <stdio.h>\n#include \"nt_nt.h\"\nint main(void) {\n  uint8_t r = 0;\n  int ok = nt_bump(1, &r), result = r, bad = nt_bump(255, &r);\n  printf(\"%d %d %d\\n\", ok, result, bad);\n  return 0;\n}\n";
     let (host, exe) = (d.file("host.c", main), d.path("host"));

@@ -344,8 +344,8 @@ fn internal_macro_conditions_have_definitions() {
 fn runtime_external_names_are_reserved() {
     let local = "a an b bn cond d def f f32 f64 file fpcr fpsr prev from hi i i16 i32 i64 i8 id kind l label len line lo max min msg n
         name number offset p pa pb ptr q r s scale step t to u16 u32 u64 u8 unit v w x";
-    let directives = "define defined elif endif error fp_contract h ifdef ifndef include fenv intrin xmmintrin math noinline noreturn off
-        optimize pragma stdbool stddef stdint string thread unused";
+    let directives = "constructor define defined destructor elif endif error fp_contract h ifdef ifndef include fenv intrin xmmintrin math noinline noreturn off
+        optimize pragma pthread stdbool stddef stdint string thread unused";
     let known: HashSet<_> = local.split_whitespace().chain(directives.split_whitespace()).collect();
     for header in [crate::PUBLIC_HEADER, crate::INTERNAL_HEADER_SOURCE] {
         let mut external = 0;

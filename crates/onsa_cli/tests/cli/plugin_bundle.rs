@@ -409,7 +409,7 @@ fn a_build_replaces_a_dangling_link_and_a_failed_cc_preserves_the_bundle() {
             // Leave a partial output before failing.
             tools.write(
                 "cc",
-                "#!/bin/sh\nwhile [ \"$1\" != -o ] && [ $# -gt 0 ]; do shift; done\necho partial > \"$2\"\nexit 1\n",
+                "#!/bin/sh\necho \"$@\" >&2\nwhile [ \"$1\" != -o ] && [ $# -gt 0 ]; do shift; done\necho partial > \"$2\"\nexit 1\n",
             );
             fs::set_permissions(tools.root().join("cc"), fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -420,6 +420,12 @@ fn a_build_replaces_a_dangling_link_and_a_failed_cc_preserves_the_bundle() {
             .output()
             .unwrap();
         assert_eq!(code(&out), expected, "{out:?}");
+        if expected == 101 {
+            let args = String::from_utf8_lossy(&out.stderr);
+            assert!(args.contains("-fvisibility=hidden"), "{args}");
+            let initial_exec = args.split_whitespace().any(|a| a == "-ftls-model=initial-exec");
+            assert_eq!(initial_exec, cfg!(target_os = "linux"), "{args}");
+        }
         assert_eq!(entries(), names);
         assert!(snapshot() == first, "cc failure changed the bundle");
     }

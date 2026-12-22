@@ -184,6 +184,9 @@ fn build_bundle(
             .map_err(|e| BuildError::Usage(format!("cannot write {}: {e}", tmp.join(&plist).display())))?;
         report.files.push(plist);
         (format!("{contents}/MacOS/{stem}"), &["-bundle"])
+    } else if cfg!(target_os = "linux") {
+        // Linux: avoid lazy TLS allocation on the audio thread's first process call (R-646).
+        (name.clone(), &["-shared", "-fPIC", "-ftls-model=initial-exec"])
     } else {
         (name.clone(), &["-shared", "-fPIC"])
     };

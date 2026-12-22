@@ -353,24 +353,23 @@ pub flow inc(x: I32 at sample) -> I32 at sample { x + 1 }
 #include "vc_voice.c"
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 static int calls;
 void host_panic(const char* msg, const char* file, uint32_t line) {
   if (++calls != 1) return;
-  jmp_buf* outer = onsa__current_jmp;
+  jmp_buf* outer = onsa__jmp_get();
   uint32_t r_in = 0, q = 5;
   int st = vc_id(41, &r_in);
-  if (memcmp(&outer, &onsa__current_jmp, sizeof outer)) exit(11);
+  if (outer != onsa__jmp_get()) exit(11);
   printf("inner st=%d r_in=%u\n", st, (unsigned)r_in);
   st = vc_boom(1, &q);
-  if (memcmp(&outer, &onsa__current_jmp, sizeof outer)) exit(12);
+  if (outer != onsa__jmp_get()) exit(12);
   printf("nested boom st=%d q=%u\n", st, (unsigned)q);
   vc_inc state;
   int32_t x = 8, y = 0;
   if (vc_inc_init(&state, NULL, 48000.0f)) exit(13);
-  if (memcmp(&outer, &onsa__current_jmp, sizeof outer)) exit(14);
+  if (outer != onsa__jmp_get()) exit(14);
   st = vc_inc_process(&state, &x, &y, 1);
-  if (memcmp(&outer, &onsa__current_jmp, sizeof outer)) exit(15);
+  if (outer != onsa__jmp_get()) exit(15);
   printf("flow st=%d y=%d\n", st, (int)y);
 }
 int main(void) {

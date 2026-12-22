@@ -2,7 +2,7 @@
  * (spec §13.4, §14.2, S-53, S-54).
  *
  * Only the generated `.c` reads this header; a host reads the public `onsa.h`
- * through the header of a package. Everything here is `static inline`: the
+ * through the header of a package. Everything here is local to the unit: the
  * header is include-only and the generated translation unit is
  * self-contained. The numerics reproduce the reference semantics of the Onsa
  * interpreter bit for bit (spec §3.4, §13.4, S-25): checked integer
@@ -302,7 +302,7 @@ ONSA__INLINE void onsa__panic_handler(const char* msg, const char* file, uint32_
 
 #if defined(ONSA__PANIC_POISON)
 /* poison (spec §9.2, T4-4): every export wrapper does `setjmp` into a
- * wrapper-local `jmp_buf` (S-26) and publishes it in onsa__current_jmp; a
+ * wrapper-local `jmp_buf` (S-26) and publishes it with onsa__jmp_set; a
  * panic `longjmp`s there, the wrapper zeroes its outputs and poisons the
  * instance (process returns 1). Outside any wrapper a panic traps. The slot
  * is per translation unit; wrappers are never re-entered. */
@@ -315,10 +315,34 @@ ONSA__INLINE void onsa__panic_handler(const char* msg, const char* file, uint32_
 #define ONSA__SETJMP setjmp
 #define ONSA__LONGJMP longjmp
 #endif
+#if defined(__APPLE__) && defined(__MACH__) && !defined(ONSA_NO_TLS)
+/* Darwin allocates TLS on first access to a loaded bundle on the audio thread. */
+#include <pthread.h>
+static pthread_key_t onsa__jmp_key;
+/* 0 when the process has no key left (PTHREAD_KEYS_MAX is 512; _Thread_local takes a key too, and dyld aborts
+ * without one): the package runs, and only a panic traps as it does outside a wrapper. */
+static int onsa__jmp_keyed;
+__attribute__((constructor)) static void onsa__jmp_init(void) {
+  onsa__jmp_keyed = pthread_key_create(&onsa__jmp_key, NULL) == 0;
+}
+__attribute__((destructor)) static void onsa__jmp_destroy(void) {
+  if (onsa__jmp_keyed) pthread_key_delete(onsa__jmp_key);
+}
+ONSA__INLINE jmp_buf* onsa__jmp_get(void) {
+  return onsa__jmp_keyed ? (jmp_buf*)pthread_getspecific(onsa__jmp_key) : NULL;
+}
+ONSA__INLINE void onsa__jmp_set(jmp_buf* p) {
+  if (onsa__jmp_keyed) pthread_setspecific(onsa__jmp_key, p);
+}
+#else
 static ONSA__THREAD_LOCAL jmp_buf* onsa__current_jmp ONSA__UNUSED = NULL;
+ONSA__INLINE jmp_buf* onsa__jmp_get(void) { return onsa__current_jmp; }
+ONSA__INLINE void onsa__jmp_set(jmp_buf* p) { onsa__current_jmp = p; }
+#endif
 ONSA__NORETURN ONSA__INLINE void onsa__panic(const char* msg, const char* file, uint32_t line) {
   onsa__panic_handler(msg, file, line);
-  if (onsa__current_jmp) ONSA__LONGJMP(*onsa__current_jmp, 1);
+  jmp_buf* onsa__target = onsa__jmp_get();
+  if (onsa__target) ONSA__LONGJMP(*onsa__target, 1);
 #if defined(_MSC_VER) && !defined(__clang__)
   __debugbreak();
   for (;;) {

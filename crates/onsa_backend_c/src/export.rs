@@ -335,9 +335,9 @@ pub(crate) const FP_LEAVE: &str = "onsa__fp_leave(&onsa__fp);";
 
 // S-26: the wrapper owns its jmp_buf. Restore the previous target on both exits
 // so a nested host call or interrupt leaves the outer wrapper's target intact.
-const JMP_SAVE: &str = "  jmp_buf onsa__jb;\n  jmp_buf* volatile onsa__prev = onsa__current_jmp;\n";
-const JMP_SET: &str = "  onsa__current_jmp = &onsa__jb;\n";
-const JMP_RESTORE: &str = "onsa__current_jmp = onsa__prev;";
+const JMP_SAVE: &str = "  jmp_buf onsa__jb;\n  jmp_buf* volatile onsa__prev = onsa__jmp_get();\n";
+const JMP_SET: &str = "  onsa__jmp_set(&onsa__jb);\n";
+const JMP_RESTORE: &str = "onsa__jmp_set(onsa__prev);";
 
 /// §13.4: bracket every public state access, including early returns.
 /// A failed init clears the bulk pointer in the state, so pass bulk separately.

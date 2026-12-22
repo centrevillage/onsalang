@@ -570,8 +570,11 @@ fn checks_under_trap_and_reset_are_a_compare_and_a_branch() {
     let poison = panic_branch(&header, crate::PanicMode::Poison);
     assert_eq!(header.matches("#include <setjmp.h>").count(), 1);
     assert!(poison.contains("#include <setjmp.h>"), "{poison}");
+    assert_eq!(header.matches("#include <pthread.h>").count(), 1);
+    assert!(poison.contains("#include <pthread.h>"), "{poison}");
+    assert!(poison.contains("jmp_buf* onsa__target = onsa__jmp_get();"), "{poison}");
     assert_eq!(header.matches("ONSA__LONGJMP(").count(), 1);
-    assert!(poison.contains("ONSA__LONGJMP(*onsa__current_jmp, 1)"), "{poison}");
+    assert!(poison.contains("ONSA__LONGJMP(*onsa__target, 1)"), "{poison}");
     // The checks: the builtins, and a branch to onsa__panic on their result.
     for (op, builtin) in [("cadd", "add"), ("csub", "sub"), ("cmul", "mul")] {
         let check = format!(

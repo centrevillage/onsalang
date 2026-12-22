@@ -352,6 +352,30 @@ static void do_locale(void) {
   printf("locale none\n");
 }
 
+#if defined(__APPLE__) && defined(__MACH__) && !defined(ONSA_DRIVER_SANITIZED)
+/* R-646: measure only the fresh audio thread, with a control allocation. */
+#include <pthread.h>
+extern void (*malloc_logger)(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t);
+static pthread_t audio;
+static volatile unsigned allocations;
+static void log_malloc(uint32_t type, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t r, uint32_t skip) {
+  (void)a; (void)b; (void)c; (void)r; (void)skip;
+  if ((type & 2) && pthread_equal(audio, pthread_self())) allocations++;
+}
+typedef struct { const clap_plugin_t *p; const clap_process_t *pr; } First;
+static void *first_process(void *arg) {
+  First *f = arg;
+  audio = pthread_self(); malloc_logger = log_malloc;
+  void *volatile control = malloc(1);
+  if (!allocations) exit(2);
+  allocations = 0;
+  int status = f->p->process(f->p, f->pr);
+  malloc_logger = NULL; free(control);
+  if (allocations) { fprintf(stderr, "first process allocated\n"); exit(2); }
+  printf(" %d", status);
+  return NULL;
+}
+#endif
 static void do_process(Inst *s) {
   char mode[16];
   unsigned k, n[MAXK], total = 0;
@@ -399,6 +423,12 @@ static void do_process(Inst *s) {
     for (unsigned p = 0; p < s->in_ports; p++) ib[p] = (clap_audio_buffer_t){ ip[p], NULL, s->port[1][p].channel_count, 0, 0 };
     for (unsigned j = 0; j < s->out_ports; j++) ob[j] = (clap_audio_buffer_t){ op[j], NULL, s->port[0][j].channel_count, 0, 1 };
     clap_process_t pr = { s->steady, n[i], NULL, s->in_ports ? ib : NULL, s->out_ports ? ob : NULL, s->in_ports, s->out_ports, &ie, &oe };
+#if defined(__APPLE__) && defined(__MACH__) && !defined(ONSA_DRIVER_SANITIZED)
+    if (!s->steady) {
+      pthread_t thread; First f = { s->p, &pr };
+      if (pthread_create(&thread, NULL, first_process, &f) || pthread_join(thread, NULL)) exit(2);
+    } else
+#endif
     printf(" %d", (int)s->p->process(s->p, &pr));
     /* §14.3: the plugin must clear a nonzero mask on every output. */
     for (unsigned j = 0; j < s->out_ports; j++) if (ob[j].constant_mask != 0) exit(2);

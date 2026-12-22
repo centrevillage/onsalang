@@ -84,17 +84,17 @@ int ern_register_init(ern_register* s, void* bulk, float sample_rate) {
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
   if (ONSA__SETJMP(onsa__jb)) {
-    onsa__current_jmp = onsa__prev;
+    onsa__jmp_set(onsa__prev);
     onsa__fp_leave(&onsa__fp);
     memset(s, 0, sizeof(*s));
     ONSA__FENCE(s);
     return 1;
   }
-  onsa__current_jmp = &onsa__jb;
+  onsa__jmp_set(&onsa__jb);
   export_reserved_names_c__register__init__guarded(s, sample_rate);
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -122,9 +122,9 @@ int ern_register_process(ern_register* s, const float* input, float* output, uin
   onsa__fpenv onsa__fp;
   onsa__fp_enter(&onsa__fp);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
   if (ONSA__SETJMP(onsa__jb)) {
-    onsa__current_jmp = onsa__prev;
+    onsa__jmp_set(onsa__prev);
     onsa__fp_leave(&onsa__fp);
     if (frames != 0) {
       memset(output, 0, (size_t)frames * sizeof(float));
@@ -133,9 +133,9 @@ int ern_register_process(ern_register* s, const float* input, float* output, uin
     ONSA__FENCE(s);
     return 1;
   }
-  onsa__current_jmp = &onsa__jb;
+  onsa__jmp_set(&onsa__jb);
   export_reserved_names_c__register__process__guarded(s, onsa__span_f32_of((float*)(frames != 0 ? input : NULL), frames), onsa__span_f32_of((frames != 0 ? output : NULL), frames));
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   ONSA__FENCE(s);
   return 0;
@@ -153,12 +153,12 @@ int ern_double(uint32_t onsa__arg0, uint32_t* onsa__out) {
   onsa__fp_enter(&onsa__fp);
   ONSA__FP_VALUE(onsa__arg0);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
-  if (ONSA__SETJMP(onsa__jb)) { onsa__current_jmp = onsa__prev; onsa__fp_leave(&onsa__fp); return 1; }
-  onsa__current_jmp = &onsa__jb;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
+  if (ONSA__SETJMP(onsa__jb)) { onsa__jmp_set(onsa__prev); onsa__fp_leave(&onsa__fp); return 1; }
+  onsa__jmp_set(&onsa__jb);
   *onsa__out = export_reserved_names_c__double__guarded(onsa__arg0);
   ONSA__FP_VALUE(*onsa__out);
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   return 0;
 }
@@ -170,12 +170,12 @@ int ern_case(uint32_t onsa__arg0, uint32_t onsa__arg1, uint32_t* onsa__out) {
   ONSA__FP_VALUE(onsa__arg0);
   ONSA__FP_VALUE(onsa__arg1);
   jmp_buf onsa__jb;
-  jmp_buf* volatile onsa__prev = onsa__current_jmp;
-  if (ONSA__SETJMP(onsa__jb)) { onsa__current_jmp = onsa__prev; onsa__fp_leave(&onsa__fp); return 1; }
-  onsa__current_jmp = &onsa__jb;
+  jmp_buf* volatile onsa__prev = onsa__jmp_get();
+  if (ONSA__SETJMP(onsa__jb)) { onsa__jmp_set(onsa__prev); onsa__fp_leave(&onsa__fp); return 1; }
+  onsa__jmp_set(&onsa__jb);
   *onsa__out = export_reserved_names_c__case__guarded(onsa__arg0, onsa__arg1);
   ONSA__FP_VALUE(*onsa__out);
-  onsa__current_jmp = onsa__prev;
+  onsa__jmp_set(onsa__prev);
   onsa__fp_leave(&onsa__fp);
   return 0;
 }
