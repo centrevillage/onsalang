@@ -5,7 +5,7 @@ use onsa_core::export::{FnCArg, FnExport};
 pub(super) const PANIC: u32 = 0;
 
 pub(super) fn panic_function(out: &mut Sections) {
-    out.signature(&[I32, I32], None);
+    out.signature(&[I32, I32], &[]);
     let mut f = w::Function::new([]);
     for i in 0..2 {
         f.instruction(&Reg(i).load()).instruction(&Ins::GlobalSet(i));
@@ -14,14 +14,14 @@ pub(super) fn panic_function(out: &mut Sections) {
     out.code.function(&f);
 }
 
-fn wrapper(out: &mut Sections, cx: &Context, export: &FnExport, a: &Abi, at: Span) -> Result {
+fn wrapper(out: &mut Sections, cx: &Context, export: &FnExport, a: &Abi, at: Span) {
     let args = export.c_args();
     let mut types = a.types.clone();
-    if a.ret.is_some() {
+    if !a.ret.is_empty() {
         types.push(I32);
     }
     limit(at, "parameter", types.len(), MAX_PARAMS);
-    out.signature(&types, Some(I32));
+    out.signature(&types, &[I32]);
     let status = Reg(types.len() as u32);
     let mut f = w::Function::new([(1, I32)]);
     let reset = |f: &mut w::Function| {
@@ -44,11 +44,10 @@ fn wrapper(out: &mut Sections, cx: &Context, export: &FnExport, a: &Abi, at: Spa
                     f.instruction(op);
                 }
             }
-            FnCArg::InoutPtr(_) => {
+            FnCArg::InoutPtr(_) | FnCArg::SpanData { .. } | FnCArg::SpanLen(_) => {
                 f.instruction(&Reg(i as u32).load());
             }
             FnCArg::Out => {}
-            other => return Err((at, format!("export {other:?}"))),
         }
     }
     f.instructions().call(a.index);
@@ -64,10 +63,9 @@ fn wrapper(out: &mut Sections, cx: &Context, export: &FnExport, a: &Abi, at: Spa
     }
     f.instruction(&status.load()).instruction(&Ins::End);
     out.code.function(&f);
-    Ok(())
 }
 
-pub(super) fn finish(mut out: Sections, cx: &Context<'_>, plan: &ExportPlan) -> Result<Vec<u8>> {
+pub(super) fn finish(mut out: Sections, cx: &Context<'_>, plan: &ExportPlan) -> Vec<u8> {
     let mut exports = w::ExportSection::new();
     let mut memory = w::MemorySection::new();
     memory.memory(w::MemoryType {
@@ -94,24 +92,24 @@ pub(super) fn finish(mut out: Sections, cx: &Context<'_>, plan: &ExportPlan) -> 
         );
     }
     for f in &plan.fns {
-        if f.symbol == "memory" {
-            return Err((cx.m.fn_(f.fn_).span, "export memory".into()));
-        }
         exports.export(&f.symbol, w::ExportKind::Func, out.funcs.len());
-        wrapper(&mut out, cx, f, &cx.calls[&f.fn_], cx.m.fn_(f.fn_).span)?;
+        wrapper(&mut out, cx, f, &cx.values.calls[&f.fn_], cx.m.fn_(f.fn_).span);
     }
     let mut wasm = w::Module::new();
-    wasm.section(&out.types)
-        .section(&out.funcs)
-        .section(&memory)
-        .section(&tags)
-        .section(&globals)
-        .section(&exports)
-        .section(&out.code);
+    let (tables, elements) = cx.values.sections();
+    wasm.section(&out.types).section(&out.funcs);
+    if !tables.is_empty() {
+        wasm.section(&tables);
+    }
+    wasm.section(&memory).section(&tags).section(&globals).section(&exports);
+    if !elements.is_empty() {
+        wasm.section(&elements);
+    }
+    wasm.section(&out.code);
     if !cx.memory.data.is_empty() {
         let mut data = w::DataSection::new();
         data.active(0, &w::ConstExpr::i32_const(cx.memory.top as i32), cx.memory.data.iter().copied());
         wasm.section(&data);
     }
-    Ok(wasm.finish())
+    wasm.finish()
 }

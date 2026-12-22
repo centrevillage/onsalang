@@ -114,6 +114,8 @@ pub fn flow_fp(m: &Module) -> Vec<FlowFp> {
 pub enum InterpRoots {
     Consts,
     ConstsAndTests,
+    /// Constants and the build entries (WASM).
+    ConstsAndExports,
     ConstsTestsAndExports,
     /// Initializers and flow entries run by the interpreter (§11.6).
     ConstsAndFlows,
@@ -138,6 +140,9 @@ impl InterpRoots {
         }
         if matches!(self, Self::ConstsAndFlows) {
             roots.extend(m.flows.iter().flat_map(|flow| flow.fns.entries()).map(|f| graph.fn_node[f.0 as usize]));
+        }
+        if matches!(self, Self::ConstsAndExports) {
+            roots.extend(crate::export::roots(m).into_iter().map(|f| graph.fn_node[f.0 as usize]));
         }
         let seen = graph.reach(roots, true);
         graph

@@ -1,10 +1,11 @@
-//! A scalar WASM local or a typed location in linear memory.
+//! One or two WASM locals, or a typed location in linear memory.
 use super::*;
 use Ins::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Loc {
     Local(Reg),
+    Pair(Reg, Reg, CTy),
     Mem(Reg, u32, CTy),
 }
 use Loc::*;
@@ -30,6 +31,23 @@ pub(super) fn store(m: &Module, t: CTy, offset: u32) -> Ins<'static> {
 }
 
 impl Loc {
+    pub(super) fn allocate(types: &mut Vec<w::ValType>, t: CTy, values: &[w::ValType]) -> Option<Self> {
+        match values {
+            [] => None,
+            &[v] => Some(Local(Reg::allocate(types, v))),
+            &[I32, I32] => Some(Pair(Reg::allocate(types, I32), Reg::allocate(types, I32), t)),
+            _ => unreachable!(),
+        }
+    }
+
+    fn words(self) -> [Loc; 2] {
+        match self {
+            Pair(a, b, _) => [Local(a), Local(b)],
+            Mem(r, off, _) => [Mem(r, off, Types::U32), Mem(r, off + 4, Types::U32)],
+            _ => unreachable!(),
+        }
+    }
+
     fn memory(self, at: Span) -> (Reg, u32, CTy) {
         let Mem(r, off, t) = self else { onsa_diag::internal::bug(Some(at), "address of WASM local") };
         (r, off, t)
@@ -126,6 +144,12 @@ impl Body<'_> {
         match l {
             Local(r) => self.put([r.load()]),
             Mem(_, _, Types::UNIT) => {}
+            Pair(a, b, _) => self.put([a.load(), b.load()]),
+            Mem(_, _, t) if paired(self.cx.m.tys.kind(t)) => {
+                for word in l.words() {
+                    self.load(word);
+                }
+            }
             Mem(r, off, t) => self.put([r.load(), access(self.cx.m, t, off).0]),
         }
     }
@@ -138,6 +162,22 @@ impl Body<'_> {
     }
 
     pub(super) fn store(&mut self, dst: Option<Loc>, e: &Expr) -> Result {
+        if paired(self.cx.m.tys.kind(e.ty)) {
+            self.expr(e)?;
+            match dst {
+                Some(Pair(a, b, _)) => self.put([b.store(), a.store()]),
+                Some(d @ Mem(..)) => {
+                    let [a, b, _] = self.small;
+                    self.put([b.store(), a.store()]);
+                    for (word, r) in d.words().into_iter().zip([a, b]) {
+                        self.write(word, [r.load()], e.span);
+                    }
+                }
+                None => self.put([Drop, Drop]),
+                _ => unreachable!(),
+            }
+            return Ok(());
+        }
         if let Some(Mem(r, ..)) = dst
             && e.ty != Types::UNIT
         {
@@ -147,6 +187,7 @@ impl Body<'_> {
         if e.ty != Types::UNIT {
             self.put([match dst {
                 Some(Local(r)) => r.store(),
+                Some(Pair(..)) => unreachable!(),
                 Some(Mem(_, off, t)) => store(self.cx.m, t, off),
                 None => Drop,
             }]);
@@ -154,24 +195,78 @@ impl Body<'_> {
         Ok(())
     }
 
-    fn copy(&mut self, dst: Loc, src: Loc, size: u32, at: Span) {
+    pub(super) fn copy(&mut self, dst: Loc, src: Loc, size: u32, at: Span) {
         self.address(dst, at);
         self.address(src, at);
         self.put([I32Const(size as i32), MemoryCopy { src_mem: 0, dst_mem: 0 }]);
     }
 
+    // The index is on the stack. Keep a constant field offset in the location.
+    pub(super) fn element(&mut self, data: Loc, off: u32, elem: CTy, p: Reg) -> Loc {
+        self.put([I32Const(size_align(self.cx.m, elem).0 as i32), I32Mul]);
+        self.load(data);
+        self.put([I32Add, p.store()]);
+        Mem(p, off, elem)
+    }
+
     fn index(&mut self, base: Loc, i: &Expr, bounds: Bounds, at: Span) -> Result<Loc> {
-        let (r, off, t) = base.memory(at);
-        let TyKind::Array(elem, len) = *self.cx.m.tys.kind(t) else { return Err((at, "Index".into())) };
+        let t = match base {
+            Mem(_, _, t) | Pair(_, _, t) => t,
+            Local(_) => unreachable!(),
+        };
         self.expr(i)?;
         let p = Reg::allocate(&mut self.types, I32);
-        if bounds == Bounds::Checked {
-            self.put([LocalTee(p.0), I32Const(len as i32), I32GeU]);
+        let checked = bounds == Bounds::Checked;
+        if checked {
+            self.put([LocalTee(p.0)]);
+        }
+        let (data, off, elem) = match *self.cx.m.tys.kind(t) {
+            TyKind::Array(elem, len) => {
+                let (r, off, _) = base.memory(at);
+                if checked {
+                    self.put([I32Const(len as i32)]);
+                }
+                (Local(r), off, elem)
+            }
+            TyKind::Span(elem) => {
+                let [data, len] = base.words();
+                if checked {
+                    self.load(len);
+                }
+                (data, 0, elem)
+            }
+            _ => return Err((at, "Index".into())),
+        };
+        if checked {
+            self.put([I32GeU]);
             self.check(Check::Index, at);
             self.put([p.load()]);
         }
-        self.put([I32Const(size_align(self.cx.m, elem).0 as i32), I32Mul, r.load(), I32Add, p.store()]);
-        Ok(Mem(p, off, elem))
+        Ok(self.element(data, off, elem, p))
+    }
+
+    fn pick(&mut self, choice: &Expr, alts: &[Place], at: Span) -> Result<Option<Loc>> {
+        let r = Reg::allocate(&mut self.types, I32);
+        let mut result = None;
+        self.open(Block(Empty), Label::Pick);
+        for (i, alt) in alts.iter().enumerate() {
+            let last = i + 1 == alts.len();
+            if !last {
+                self.expr(choice)?;
+                self.put([I32Const(i as i32), I32Eq]);
+                self.open(If(Empty), Label::Other);
+            }
+            let l = self.place(alt, at)?.unwrap();
+            self.address(l, at);
+            self.put([r.store()]);
+            result = Some(Mem(r, 0, l.memory(at).2));
+            if !last {
+                self.put([Br(self.depth(Label::Pick, 0))]);
+                self.end();
+            }
+        }
+        self.end();
+        Ok(result)
     }
 
     pub(super) fn place(&mut self, p: &Place, at: Span) -> Result<Option<Loc>> {
@@ -183,7 +278,12 @@ impl Body<'_> {
                 self.index(base, i, *bounds, *span).map(Some)
             }
             Place::Payload(b, tag, i) => Ok(Some(self.place(b, at)?.unwrap().payload(self.cx.m, *tag, *i, at))),
-            Place::Pick { .. } => Err((at, "Pick".into())),
+            Place::Pick { choice, alts } => {
+                // All alternatives have one root (V-35). For a scalar like
+                // `v | v` that root itself is the only possible place.
+                let root = self.local(p.root());
+                if !matches!(root, Some(Mem(..))) && !p.indexed() { Ok(root) } else { self.pick(choice, alts, at) }
+            }
         }
     }
 
@@ -231,7 +331,7 @@ impl Body<'_> {
         let cx = self.cx;
         let field = |i| dst.map(|l| l.field(cx, i, e.span));
         match &e.kind {
-            E::Call { callee: Callee::Fn(id), args } => self.call(*id, args, dst, e)?,
+            E::Call { callee, args } => self.call(callee, args, dst, e)?,
             E::Prim { prim, args } => self.parts(prim, args, dst, e.span)?,
             E::Variant { tag, fields, .. } => {
                 if let Some(l) = dst {
@@ -250,6 +350,18 @@ impl Body<'_> {
                 for (i, v) in xs.iter().enumerate() {
                     self.build(field(i as u32), v)?;
                 }
+            }
+            E::Build { var, n, body, .. } => {
+                let Some(Local(i)) = self.local(*var) else { unreachable!() };
+                self.elements(i, I32Const(*n as i32), |code| {
+                    let target = dst.map(|d| {
+                        let (r, off, elem) = d.field(cx, 0, e.span).memory(e.span);
+                        let p = Reg::allocate(&mut code.types, I32);
+                        code.put([i.load()]);
+                        code.element(Local(r), off, elem, p)
+                    });
+                    code.block(body, target)
+                })?;
             }
             E::Repeat { elem, n } => {
                 self.build(if *n == 0 { None } else { field(0) }, elem)?;

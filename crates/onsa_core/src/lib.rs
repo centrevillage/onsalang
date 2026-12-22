@@ -21,6 +21,7 @@ pub mod owns;
 pub mod params;
 pub mod paths;
 pub mod prim;
+pub mod prims;
 pub mod reach;
 mod rt_cycles;
 pub mod target;

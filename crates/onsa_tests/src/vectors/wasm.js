@@ -1,4 +1,4 @@
-// One batch in registry order. Each output record is the status and the
+// One batch in registry order. Each output record is the status, panic number and the
 // exact bytes written by the public function. A WASM trap fails the test.
 const [bytes, widened, calls] = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 function load(bytes) {
@@ -8,7 +8,7 @@ function load(bytes) {
 }
 const {api, out, page} = load(bytes);
 const full = load(widened);
-const records = Buffer.alloc(calls.reduce((n, [, , size, rows]) => n + (1 + size) * rows.length, 0));
+const records = Buffer.alloc(calls.reduce((n, [, , size, rows]) => n + (5 + size) * rows.length, 0));
 const bits = Buffer.alloc(8);
 function argument([wide, float], a) {
     const value = wide ? BigInt(a) : Number(a);
@@ -33,19 +33,22 @@ for (const [name, types, size, rows, signed, some] of calls) {
             if (status !== 0 || page[1] !== 0xa5 || page[0] > 1) throw Error(some + ": invalid result");
             if (!page[0]) {
                 records[pos] = 2;
-                pos += 1 + size;
+                pos += 5 + size;
                 continue;
             }
         }
         page.fill(0xa5, 0, size + 1);
+        api.$msg.value = 0;
         const status = fn(...args, out);
         if (page[size] !== 0xa5 || (status !== 0 && status !== 1)) throw Error(name + ": invalid boundary");
         records[pos++] = some !== null && status === 0 ? 3 : status;
+        pos = records.writeInt32LE(api.$msg.value, pos);
         page.copy(records, pos, 0, size);
         pos += size;
         if (signed !== null) {
+            full.api.$msg.value = 0;
             const s = check(...args, full.out);
-            if (s !== status) throw Error(name + ": inconsistent panic");
+            if (s !== status || full.api.$msg.value !== api.$msg.value) throw Error(name + ": inconsistent panic");
             if (s === 0) {
                 const value = full.page.readInt32LE();
                 const narrow = signed ? page.readIntLE(0, size) : page.readUIntLE(0, size);

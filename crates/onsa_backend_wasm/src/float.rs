@@ -64,7 +64,12 @@ impl Body<'_> {
         use Prim::*;
         let arg = |i: usize| &args[i].expr;
         match *prim {
+            Len | Slice | Fill | CopyFrom | AddFrom => self.span_prim(prim, args, e.span)?,
             Math(Fmod, _) => self.remainder(arg(0), arg(1))?,
+            Math(f, k) if !f.is_exact() => {
+                let id = soft(self.cx.m, f, k, e.span);
+                self.call(&Callee::Fn(id), args, None, e)?;
+            }
             Math(f, k) => {
                 let w = width(Types::float(k));
                 let op = match f {
@@ -177,7 +182,7 @@ impl Body<'_> {
 // Binary long division on the two 53-bit significands. The remainder is
 // exact, including for subnormals, so F32 can use the same function.
 pub(super) fn fmod(out: &mut Sections) {
-    out.signature(&[F64, F64], Some(F64));
+    out.signature(&[F64, F64], &[F64]);
     let mut f = w::Function::new([(5, I64)]);
     let [x, y, a, b, ex, ey, shift] = [0, 1, 2, 3, 4, 5, 6].map(Reg);
     let mut put = |ops: &[Op]| {

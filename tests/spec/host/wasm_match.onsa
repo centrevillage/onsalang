@@ -1,0 +1,537 @@
+// onsa.toml
+// [package]
+// name = "wasm_match"
+// edition = "2026"
+//
+// [export]
+// prefix = "wmt_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§2.5", "§3.5", "§5.1", "§5.2", "§5.3", "§6.1", "§7", "§9.2", "§14.2"]
+//
+// # M6-02 U6/t: general match, or-patterns, guards, exits from arms, inout places in arms, returns of different locals and array.from_fn inside exported
+// # functions. The boundary types are scalars only. The text of a built-in check is not promised (§18.1), so only the line of a panic is expected.
+//
+// # Each digit of the log is a guard that ran. The three calls are (n, m), (m, n) and (0, 0): f(5, 0) = 123, f(0, 5) = 1236, f(-1, 0) = 1235,
+// # f(0, -1) = 1234, f(0, 0) = 1236 (the guard of the first arm runs once although both alternatives match).
+// [[test.host]]
+// name = "a false guard goes to the next arm"
+// target = "host"
+// fn = "wasm_match.guards"
+// steps = [
+//   { call = "fn", args = { n = 5, m = 0 }, status = 0, result = 12312361236 },
+//   { call = "fn", args = { n = -1, m = 0 }, status = 0, result = 123512341236 },
+// ]
+//
+// # The variants are Small(v), Pair(-7, v), Wide(-1, true, v), Wide(-1, false, v) and Nop, in base 1000.
+// [[test.host]]
+// name = "bindings of an or-pattern at different places of the payload"
+// target = "host"
+// fn = "wasm_match.or_bind"
+// steps = [
+//   { call = "fn", args = { v = 5 }, status = 0, result = 5005005104999 },
+//   { call = "fn", args = { v = -3 }, status = 0, result = 97093097096999 },
+// ]
+//
+// # f(k0) * 1000 + f(k1). With v = 4: f(0) = 7, f(1) = 104, f(2) = 42, f(3) = 42, f(4) = 19, f(5) = 27. With v = 0: f(6) = 19, f(1) = 100.
+// [[test.host]]
+// name = "nested patterns with an or-pattern inside"
+// target = "host"
+// fn = "wasm_match.nested"
+// steps = [
+//   { call = "fn", args = { k0 = 0, k1 = 1, v = 4 }, status = 0, result = 7104 },
+//   { call = "fn", args = { k0 = 2, k1 = 3, v = 4 }, status = 0, result = 42042 },
+//   { call = "fn", args = { k0 = 4, k1 = 5, v = 4 }, status = 0, result = 19027 },
+//   { call = "fn", args = { k0 = 6, k1 = 1, v = 0 }, status = 0, result = 19100 },
+// ]
+//
+// # (has, on) = (false, false), (false, true), (true, false), (true, true), in base 1000.
+// [[test.host]]
+// name = "struct patterns, a constant, negative literals and a guard over two bindings"
+// target = "host"
+// fn = "wasm_match.fields"
+// steps = [
+//   { call = "fn", args = { x = -3, y = -3 }, status = 0, result = 1001197005 },
+//   { call = "fn", args = { x = -2, y = 7 }, status = 0, result = 5005005107 },
+//   { call = "fn", args = { x = 0, y = 0 }, status = 0, result = 5004200300 },
+// ]
+//
+// [[test.host]]
+// name = "continue, break and return from an arm in a for loop"
+// target = "host"
+// fn = "wasm_match.loop_ops"
+// steps = [
+//   { call = "fn", args = { a = 0, b = 0 }, status = 0, result = 12131417 },
+//   { call = "fn", args = { a = 0, b = 2 }, status = 0, result = -1213105 },
+// ]
+//
+// # break and continue in a match of the inner loop, then of the outer loop; the outer one breaks at i = 5, and n > 100 returns from the inner loop at i = 2.
+// [[test.host]]
+// name = "arms that leave nested loops"
+// target = "host"
+// fn = "wasm_match.loops"
+// steps = [
+//   { call = "fn", args = { n = 100 }, status = 0, result = 12491234912491234 },
+//   { call = "fn", args = { n = 101 }, status = 0, result = -1249123 },
+// ]
+//
+// # a = -1, 3, 4, 5 with the same b, in base 1000.
+// [[test.host]]
+// name = "matches that give values inside each other"
+// target = "host"
+// fn = "wasm_match.values"
+// steps = [
+//   { call = "fn", args = { base = 3, b = 0 }, status = 0, result = 99010003012 },
+//   { call = "fn", args = { base = 3, b = -1 }, status = 0, result = 99012001989 },
+// ]
+//
+// # The index of an element is taken from a counter: it must run once per write. level[0], level[1], level[2], k, n in base 100.
+// [[test.host]]
+// name = "writes to fields and elements of an inout struct in the arms"
+// target = "host"
+// fn = "wasm_match.voices"
+// steps = [
+//   { call = "fn", args = { start = 0, steps = 3 }, status = 0, result = 507000201 },
+//   { call = "fn", args = { start = 0, steps = 5 }, status = 1, panic_line = 414 },
+//   { call = "fn", args = { start = 3, steps = 1 }, status = 1, panic_line = 410 },
+// ]
+//
+// [[test.host]]
+// name = "a Copy binding keeps its value while the arm writes the array"
+// target = "host"
+// fn = "wasm_match.in_arm"
+// steps = [
+//   { call = "fn", args = { i = 3, v = 5 }, status = 0, result = 40203035 },
+//   { call = "fn", args = { i = 1, v = 25 }, status = 0, result = 10223040 },
+//   { call = "fn", args = { i = 4, v = 0 }, status = 1, panic_line = 440 },
+// ]
+//
+// # xs (3 values), then (x, y) for k = 0, 1, 2, in base 100.
+// [[test.host]]
+// name = "each path returns its own local"
+// target = "host"
+// fn = "wasm_match.locals"
+// steps = [
+//   { call = "fn", args = { c = true, v = 7 }, status = 0, result = 75002010714020907 },
+//   { call = "fn", args = { c = false, v = 7 }, status = 0, result = 30760010714020907 },
+// ]
+//
+// [[test.host]]
+// name = "array.from_fn puts f(i) at i; a length of 0 does not call f"
+// target = "host"
+// fn = "wasm_match.from_index"
+// steps = [
+//   { call = "fn", args = { n = 3, d = 0 }, status = 0, result = 304050607 },
+// ]
+//
+// [[test.host]]
+// name = "a panic inside the function of from_fn"
+// target = "host"
+// fn = "wasm_match.from_panic"
+// steps = [
+//   { call = "fn", args = { off = 1 }, status = 0, result = 678 },
+//   { call = "fn", args = { off = 2 }, status = 1, panic_line = 518 },
+// ]
+//
+// [[test.host]]
+// name = "from_fn inside from_fn; only the last element is out of range when off = 3"
+// target = "host"
+// fn = "wasm_match.from_nested"
+// steps = [
+//   { call = "fn", args = { off = 2 }, status = 0, result = 30405060708 },
+//   { call = "fn", args = { off = 3 }, status = 1, panic_line = 527 },
+// ]
+
+use std.array
+
+const LIMIT: I32 = -3
+
+enum Msg {
+  Nop,
+  Small(I32),
+  Pair(I32, I32),
+  Wide(I64, Bool, I32),
+}
+
+struct Item {
+  x: I32,
+  y: Option[I32],
+  on: Bool,
+}
+
+enum Op {
+  Skip,
+  Stop,
+  Ret(I32),
+  Add(I32),
+}
+
+enum Stage {
+  Idle,
+  Attack,
+  Decay,
+}
+
+struct Voice {
+  stage: Stage,
+  level: [I32; 3],
+  n: U32,
+}
+
+struct Two {
+  x: I32,
+  y: I32,
+}
+
+fn tick(inout log: I64, id: I64, r: Bool) -> Bool {
+  log = log * 10 + id
+  r
+}
+
+// The digits of the result: the guards that ran, in order, then the arm that was taken.
+fn guarded(n: I32, m: I32) -> I64 {
+  var log: I64 = 0
+  let r: I64 = match (n, m) {
+    (0, _) | (_, 0) if tick(inout log, 1, false) => 9,
+    (0, _) | (_, 0) if tick(inout log, 2, n > 0) => 3,
+    (a, b) if tick(inout log, 3, a > b) => 4,
+    (a, _) if a < 0 => 5,
+    _ => 6,
+  }
+  log * 10 + r
+}
+
+@export
+pub fn guards(n: I32, m: I32) -> I64 {
+  guarded(n, m) * 100000000 + guarded(m, n) * 10000 + guarded(n - n, m - m)
+}
+
+fn make_msg(k: U32, v: I32) -> Msg {
+  match k {
+    0 => Msg.Small(v),
+    1 => Msg.Pair(-7, v),
+    2 => Msg.Wide(-1, true, v),
+    3 => Msg.Wide(-1, false, v),
+    _ => Msg.Nop,
+  }
+}
+
+@export
+pub fn or_bind(v: I32) -> I64 {
+  var r: I64 = 0
+  for k in 0 ..< 5 {
+    let one: I64 = match make_msg(k, v) {
+      Msg.Small(x) | Msg.Pair(_, x) | Msg.Wide(_, true, x) if x > 0 => x as I64,
+      Msg.Small(x) | Msg.Pair(x, _) | Msg.Wide(_, _, x) => (x as I64) + 100,
+      Msg.Nop => -1,
+    }
+    r = r * 1000 + one
+  }
+  r
+}
+
+fn build(k: U32, v: I32) -> Option[(I8, Option[Msg])] {
+  match k {
+    0 => None,
+    1 => Some((-1, Some(Msg.Pair(v, 0)))),
+    2 => Some((2, Some(Msg.Pair(0, v)))),
+    3 => Some((2, Some(Msg.Wide(5, true, v)))),
+    4 => Some((-1, Some(Msg.Wide(5, true, v)))),
+    5 => Some((-3, None)),
+    _ => Some((-1, Some(Msg.Pair(v, 1)))),
+  }
+}
+
+fn deep(t: Option[(I8, Option[Msg])]) -> I64 {
+  match t {
+    Some((-1, Some(Msg.Pair(a, 0)))) => (a as I64) + 100,
+    Some((c, Some(Msg.Pair(0, b) | Msg.Wide(_, true, b)))) if c > 0 => (b as I64) * 10 + (c as I64),
+    Some((c, Some(_))) => (c as I64) + 20,
+    Some((c, None)) => (c as I64) + 30,
+    None => 7,
+  }
+}
+
+@export
+pub fn nested(k0: U32, k1: U32, v: I32) -> I64 {
+  deep(build(k0, v)) * 1000 + deep(build(k1, v))
+}
+
+fn classify(item: Item) -> I64 {
+  match item {
+    Item { x: LIMIT, y: None, _ } => 1,
+    Item { x: -1 | -2, y: Some(n), on: true } => 100 + (n as I64),
+    Item { y: Some(n), x: a, on: false } if n == a => 200 + (a as I64),
+    Item { x: a, y: Some(0), _ } => 300 + (a as I64),
+    Item { x: 0, y: _, on: true } => 4,
+    _ => 5,
+  }
+}
+
+@export
+pub fn fields(x: I32, y: I32) -> I64 {
+  let a = classify(Item { x: x, y: None, on: false })
+  let b = classify(Item { x: x, y: None, on: true })
+  let c = classify(Item { x: x, y: Some(y), on: false })
+  let d = classify(Item { x: x, y: Some(y), on: true })
+  a * 1000000000 + b * 1000000 + c * 1000 + d
+}
+
+fn op_of(k: U32) -> Op {
+  match k {
+    0 => Op.Skip,
+    1 => Op.Stop,
+    2 => Op.Ret(5),
+    _ => Op.Add(8),
+  }
+}
+
+@export
+pub fn loop_ops(a: U32, b: U32) -> I64 {
+  var acc: I64 = 1
+  let ops = [Op.Add(2), op_of(a), Op.Add(3), op_of(b), Op.Add(4)]
+  for i in 0 ..< 5 {
+    match ops[i] {
+      Op.Skip => {
+        continue
+      },
+      Op.Stop => {
+        break
+      },
+      Op.Ret(v) => {
+        return -(acc * 100 + (v as I64))
+      },
+      Op.Add(v) => {
+        acc = acc * 10 + (v as I64)
+      },
+    }
+    acc = acc * 10 + 1
+  }
+  acc * 10 + 7
+}
+
+@export
+pub fn loops(n: U32) -> I64 {
+  var out: I64 = 0
+  var i: U32 = 0
+  while i < n {
+    i = i + 1
+    for j in 0 ..< 4 {
+      match (i % 3, j) {
+        (0, _) => {
+          break
+        },
+        (1, 2) => {
+          continue
+        },
+        (2, 3) if n > 100 => {
+          return -out
+        },
+        _ => {},
+      }
+      let w: U32 = j
+      out = out * 10 + (w as I64) + 1
+    }
+    match i {
+      2 => {
+        continue
+      },
+      5 => {
+        break
+      },
+      _ => {},
+    }
+    out = out * 10 + 9
+  }
+  out
+}
+
+fn pair_sum(t: (I32, I32)) -> I32 {
+  t.0 + t.1
+}
+
+fn value_of(a: I32, b: I32) -> I64 {
+  let oa: Option[I32] = if a >= 0 {
+    Some(a)
+  } else {
+    None
+  }
+  let r: I32 = match match oa {
+    Some(x) => x % 3,
+    None => 3,
+  } {
+    0 => match b {
+      0 => 10,
+      _ if b > 0 => 11,
+      _ => 12,
+    },
+    1 => pair_sum(match b {
+      0 => (1, 2),
+      _ => (b, 3),
+    }),
+    2 => {
+      let w = match b {
+        0 => [1, 2],
+        _ => [b, b],
+      }
+      w[0] * 10 + w[1]
+    },
+    _ => 99,
+  }
+  r as I64
+}
+
+@export
+pub fn values(base: I32, b: I32) -> I64 {
+  value_of(-1, b) * 1000000000 + value_of(base, b) * 1000000 + value_of(base + 1, b) * 1000 + value_of(base + 2, b)
+}
+
+fn take_index(inout k: U32) -> U32 {
+  let i = k
+  k = k + 1
+  i
+}
+
+fn add_to(inout x: I32, by: I32) {
+  x = x + by
+}
+
+fn step(inout v: Voice, inout k: U32) {
+  match v.stage {
+    Stage.Idle => {
+      v.stage = Stage.Attack
+      v.level[take_index(inout k)] = 5 // p:idle
+    },
+    Stage.Attack => {
+      v.stage = Stage.Decay
+      add_to(inout v.level[take_index(inout k)], 7) // p:attack
+    },
+    Stage.Decay => {
+      v.stage = Stage.Idle
+      v.n = v.n + 1
+    },
+  }
+}
+
+@export
+pub fn voices(start: U32, steps: U32) -> I64 {
+  var v = Voice { stage: Stage.Idle, level: [0, 0, 0], n: 0 }
+  var k = start
+  for _ in 0 ..< steps {
+    step(inout v, inout k)
+  }
+  var r: I64 = 0
+  for i in 0 ..< 3 {
+    r = r * 100 + (v.level[i] as I64)
+  }
+  (r * 100 + (k as I64)) * 100 + (v.n as I64)
+}
+
+@export
+pub fn in_arm(i: U32, v: I32) -> I64 {
+  var xs: [I32; 4] = [10, 20, 30, 40]
+  match xs[i] { // p:scrut
+    old if old > v => {
+      xs[i] = old - v
+      xs[(i + 1) % 4] = old
+    },
+    old => {
+      var k = i
+      xs[take_index(inout k)] = old + (if take_index(inout k) == i + 1 {
+        2
+      } else {
+        90
+      })
+    },
+  }
+  var r: I64 = 0
+  for j in 0 ..< 4 {
+    r = r * 100 + (xs[j] as I64)
+  }
+  r
+}
+
+fn chosen(c: Bool, v: I32) -> [I32; 3] {
+  var a = [v, 1, 2]
+  var b = [3, v, 4]
+  if c {
+    a[1] = 50
+    a
+  } else {
+    b[2] = 60
+    b
+  }
+}
+
+fn early(k: U32, v: I32) -> Two {
+  var a = Two { x: 1, y: v }
+  var b = Two { x: v, y: 2 }
+  if k == 0 {
+    return a
+  }
+  b.x = b.x + a.y
+  if k == 1 {
+    return b
+  }
+  a.x = 9
+  match k {
+    2 => a,
+    _ => b,
+  }
+}
+
+@export
+pub fn locals(c: Bool, v: I32) -> I64 {
+  let xs = chosen(c, v)
+  var r: I64 = 0
+  for i in 0 ..< 3 {
+    r = r * 100 + (xs[i] as I64)
+  }
+  for k in 0 ..< 3 {
+    let p = early(k, v)
+    r = (r * 100 + (p.x as I64)) * 100 + (p.y as I64)
+  }
+  r
+}
+
+@export
+pub fn from_index(n: U32, d: U32) -> I64 {
+  let a: [U32; 5] = array.from_fn(fn(i) { i + n })
+  let z: [U32; 0] = array.from_fn(fn(_) { 100 / d })
+  var r: I64 = 0
+  for i in 0 ..< 5 {
+    r = r * 100 + (a[i] as I64)
+  }
+  r + (z.len() as I64)
+}
+
+@export
+pub fn from_panic(off: U32) -> U32 {
+  let xs: [U32; 4] = [5, 6, 7, 8]
+  let a: [U32; 3] = array.from_fn(fn(i) { xs[i + off] }) // p:ff
+  a[0] * 100 + a[1] * 10 + a[2]
+}
+
+@export
+pub fn from_nested(off: U32) -> I64 {
+  let table: [U32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+  let g: [[U32; 3]; 2] = array.from_fn(fn(i) {
+    array.from_fn(fn(j) {
+      table[i * 3 + j + off] // p:ffin
+    })
+  })
+  var r: I64 = 0
+  for i in 0 ..< 2 {
+    for j in 0 ..< 3 {
+      r = r * 100 + (g[i][j] as I64)
+    }
+  }
+  r
+}

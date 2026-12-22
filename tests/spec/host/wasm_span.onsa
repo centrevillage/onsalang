@@ -1,0 +1,313 @@
+// onsa.toml
+// [package]
+// name = "wasm_span"
+// edition = "2026"
+//
+// [export]
+// prefix = "wsp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§4.1", "§5.2", "§5.3", "§5.4", "§9.2", "§11.6", "§14.2"]
+//
+// # M6-02 U7/t: Span parameters of exported functions and Spans made inside them: len, get, indexing, slice and its ends, fill, copy_from, add_from, a Span
+// # chosen by if and match, and the In of a flow (the only value with Span fields that a package can write). The text of a built-in check is not promised
+// # (§18.1), so only the line of a panic is expected.
+//
+// # len * 1000 + the values + 128 in base 1000, then get(0) + 128 (999 when empty), then 2 when get(len) and get(U32.MAX) are None.
+// [[test.host]]
+// name = "len and get of a Span of I8"
+// target = "host"
+// fn = "wasm_span.len_get"
+// steps = [
+//   { call = "fn", args = { xs = [] }, status = 0, result = 9992 },
+//   { call = "fn", args = { xs = [-128] }, status = 0, result = 10000002 },
+//   { call = "fn", args = { xs = [127, -1, 5] }, status = 0, result = 32551271332552 },
+// ]
+//
+// [[test.host]]
+// name = "indexing a Span, empty and of length 1"
+// target = "host"
+// fn = "wasm_span.index"
+// steps = [
+//   { call = "fn", args = { xs = [], i = 0 }, status = 1, panic_line = 169 },
+//   { call = "fn", args = { xs = [65535], i = 0 }, status = 0, result = 65535 },
+//   { call = "fn", args = { xs = [65535], i = 1 }, status = 1, panic_line = 169 },
+// ]
+//
+// # r = r / 2 + y over 1, 2, 4 gives 5.25; plus len * 1000.
+// [[test.host]]
+// name = "a Span of F64"
+// target = "host"
+// fn = "wasm_span.halves"
+// steps = [
+//   { call = "fn", args = { ys = [1.0, 2.0, 4.0] }, status = 0, result = 3005.25 },
+// ]
+//
+// # 10^12 - 3, times 10, plus trunc(1.5 * 2).
+// [[test.host]]
+// name = "Spans of I64, Bool and F32 in one call"
+// target = "host"
+// fn = "wasm_span.mixed"
+// steps = [
+//   { call = "fn", args = { a = [1000000000000, 5, -3], b = [true, false, true], c = [1.5] }, status = 0, result = 9999999999973 },
+//   { call = "fn", args = { a = [1], b = [false, true], c = [1.5] }, status = 1, panic_line = 187 },
+// ]
+//
+// # len, then the elements in base 100.
+// [[test.host]]
+// name = "the ends of a slice: the whole, a tail, len..len, from > to and to > len"
+// target = "host"
+// fn = "wasm_span.slice"
+// steps = [
+//   { call = "fn", args = { xs = [11, 12, 13], from = 0, to = 3 }, status = 0, result = 3111213 },
+//   { call = "fn", args = { xs = [11, 12, 13], from = 1, to = 3 }, status = 0, result = 21213 },
+//   { call = "fn", args = { xs = [11, 12, 13], from = 3, to = 3 }, status = 0, result = 0 },
+//   { call = "fn", args = { xs = [11, 12, 13], from = 2, to = 1 }, status = 1, panic_line = 195 },
+//   { call = "fn", args = { xs = [11, 12, 13], from = 0, to = 4 }, status = 1, panic_line = 195 },
+//   { call = "fn", args = { xs = [11, 12, 13], from = 4, to = 4 }, status = 1, panic_line = 195 },
+// ]
+//
+// # A slice of a slice is checked against the outer slice, not against the whole Span.
+// [[test.host]]
+// name = "a slice of a slice"
+// target = "host"
+// fn = "wasm_span.reslice"
+// steps = [
+//   { call = "fn", args = { xs = [10, 20, 30, 40, 50], a = 1, b = 3 }, status = 0, result = 2030 },
+//   { call = "fn", args = { xs = [10, 20, 30, 40, 50], a = 0, b = 5 }, status = 1, panic_line = 209 },
+//   { call = "fn", args = { xs = [], a = 0, b = 0 }, status = 1, panic_line = 208 },
+// ]
+//
+// # fill a part of xs; add xs[1..4] to ys[1..4]; copy ys[2..4] to xs[0..2]. The result is xs then ys in base 100.
+// [[test.host]]
+// name = "fill, add_from and copy_from through inout Spans of local arrays"
+// target = "host"
+// fn = "wasm_span.mutate"
+// steps = [
+//   { call = "fn", args = { v = 9, from = 1, to = 3 }, status = 0, result = 3944090410293944 },
+//   { call = "fn", args = { v = 9, from = 4, to = 4 }, status = 0, result = 3344030410223344 },
+//   { call = "fn", args = { v = 9, from = 0, to = 5 }, status = 1, panic_line = 236 },
+// ]
+//
+// # The argument is computed from an element before the first element is written.
+// [[test.host]]
+// name = "fill with a value read from the array itself"
+// target = "host"
+// fn = "wasm_span.fill_self"
+// steps = [
+//   { call = "fn", args = { i = 2 }, status = 0, result = 8080808 },
+//   { call = "fn", args = { i = 4 }, status = 1, panic_line = 246 },
+// ]
+//
+// [[test.host]]
+// name = "add_from of integers overflows as + does"
+// target = "host"
+// fn = "wasm_span.add_over"
+// steps = [
+//   { call = "fn", args = { a = 254, b = 1 }, status = 0, result = 2255 },
+//   { call = "fn", args = { a = 255, b = 1 }, status = 1, panic_line = 258 },
+// ]
+//
+// [[test.host]]
+// name = "an if and a match choose the Span that is passed"
+// target = "host"
+// fn = "wasm_span.pick"
+// steps = [
+//   { call = "fn", args = { c = true, k = 1 }, status = 0, result = 2030400000708 },
+//   { call = "fn", args = { c = false, k = 4 }, status = 0, result = 70800000304 },
+// ]
+//
+// # (len(s) * 100 + len(t)), then s and t, 4 digits each.
+// [[test.host]]
+// name = "a Span chosen by if and by match and bound by let"
+// target = "host"
+// fn = "wasm_span.chosen"
+// steps = [
+//   { call = "fn", args = { c = true, xs = [1, 2], ys = [3] }, status = 0, result = 20101020003 },
+//   { call = "fn", args = { c = false, xs = [1, 2], ys = [] }, status = 0, result = 200000102 },
+// ]
+//
+// # b is ys without its first element. 2 * 4 + 3 * 5 = 23, plus len(a) * 1000 + len(b) * 100.
+// [[test.host]]
+// name = "a value whose fields are Spans: the In of a flow"
+// target = "host"
+// fn = "wasm_span.in_fields"
+// steps = [
+//   { call = "fn", args = { xs = [2.0, 3.0], ys = [100.0, 4.0, 5.0] }, status = 0, result = 2223.0 },
+// ]
+
+flow pair(a: F32 at sample, b: F32 at sample) -> F32 at sample {
+  a + b
+}
+
+@export
+pub fn len_get(xs: Span[I8]) -> I64 {
+  var r: I64 = xs.len() as I64
+  for x in xs {
+    r = r * 1000 + ((x as I64) + 128)
+  }
+  let first: I64 = match xs.get(0) {
+    Some(a) => (a as I64) + 128,
+    None => 999,
+  }
+  let past: I64 = match (xs.get(xs.len()), xs.get(4294967295)) {
+    (None, None) => 2,
+    _ => 1,
+  }
+  (r * 1000 + first) * 10 + past
+}
+
+@export
+pub fn index(xs: Span[U16], i: U32) -> U16 {
+  let x = xs[i] // p:idx
+  x
+}
+
+@export
+pub fn halves(ys: Span[F64]) -> F64 {
+  var r: F64 = 0.0
+  for y in ys {
+    r = r * 0.5 + y
+  }
+  r + (ys.len() as F64) * 1000.0
+}
+
+@export
+pub fn mixed(a: Span[I64], b: Span[Bool], c: Span[F32]) -> I64 {
+  var r: I64 = 0
+  for i in 0 ..< b.len() {
+    if b[i] {
+      r = r + a[i] // p:mix
+    }
+  }
+  r * 10 + I64.trunc(c[0] * 2.0)
+}
+
+@export
+pub fn slice(xs: Span[I32], from: U32, to: U32) -> I64 {
+  let s = xs.slice(from, to) // p:sl
+  var r: I64 = s.len() as I64
+  for x in s {
+    r = r * 100 + (x as I64)
+  }
+  match s.get(s.len()) {
+    Some(_) => -1,
+    None => r,
+  }
+}
+
+@export
+pub fn reslice(xs: Span[I32], a: U32, b: U32) -> I64 {
+  let s = xs.slice(1, xs.len()) // p:outer
+  let t = s.slice(a, b)         // p:inner
+  (t.len() as I64) * 1000 + (t[0] as I64)
+}
+
+fn put(inout s: Span[I16], v: I16) {
+  s.fill!(v)
+}
+
+fn add_into(inout s: Span[I16], other: Span[I16]) {
+  s.add_from!(other)
+}
+
+fn copy_into(inout s: Span[I16], other: Span[I16]) {
+  s.copy_from!(other)
+}
+
+fn digits16(s: Span[I16]) -> I64 {
+  var r: I64 = 0
+  for x in s {
+    r = r * 100 + (x as I64)
+  }
+  r
+}
+
+@export
+pub fn mutate(v: I16, from: U32, to: U32) -> I64 {
+  var xs: [I16; 4] = [1, 2, 3, 4]
+  put(inout xs.slice(from, to), v) // p:mfill
+  var ys: [I16; 4] = [10, 20, 30, 40]
+  add_into(inout ys.slice(1, 4), xs.slice(1, 4))
+  copy_into(inout xs.slice(0, 2), ys.slice(2, 4))
+  digits16(xs) * 100000000 + digits16(ys)
+}
+
+@export
+pub fn fill_self(i: U32) -> U32 {
+  var xs: [U8; 4] = [5, 6, 7, 8]
+  xs.fill!(xs[i] +% 1) // p:fself
+  var r: U32 = 0
+  for x in xs {
+    r = r * 100 + (x as U32)
+  }
+  r
+}
+
+@export
+pub fn add_over(a: U8, b: U8) -> U32 {
+  var x: [U8; 2] = [1, a]
+  let y: [U8; 2] = [b, b]
+  x.add_from!(y) // p:aover
+  (x[0] as U32) * 1000 + (x[1] as U32)
+}
+
+fn total(s: Span[I32]) -> I64 {
+  var r: I64 = 0
+  for x in s {
+    r = r * 100 + (x as I64)
+  }
+  r
+}
+
+@export
+pub fn pick(c: Bool, k: U32) -> I64 {
+  let a: [I32; 4] = [1, 2, 3, 4]
+  let b: [I32; 2] = [7, 8]
+  let x = total(if c {
+    a.slice(k, 4)
+  } else {
+    b
+  })
+  let y = total(match k {
+    0 => a,
+    1 => b,
+    _ => a.slice(2, k),
+  })
+  x * 100000000 + y
+}
+
+@export
+pub fn chosen(c: Bool, xs: Span[I32], ys: Span[I32]) -> I64 {
+  let s = if c {
+    xs
+  } else {
+    ys
+  }
+  let t = match c {
+    true => ys,
+    false => xs,
+  }
+  (((s.len() * 100 + t.len()) as I64) * 10000 + total(s)) * 10000 + total(t)
+}
+
+fn paired(input: pair.In) -> F64 {
+  let k = input
+  var r: F64 = 0.0
+  for n in 0 ..< k.a.len() {
+    r = r + (k.a[n] as F64) * (k.b[n] as F64)
+  }
+  r + (k.a.len() as F64) * 1000.0 + (k.b.len() as F64) * 100.0
+}
+
+@export
+pub fn in_fields(xs: Span[F32], ys: Span[F32]) -> F64 {
+  paired(pair.In { a: xs, b: ys.slice(1, ys.len()) })
+}

@@ -107,6 +107,35 @@ pub fn collect_files(root: &Path, keep: &dyn Fn(&str) -> bool) -> (Vec<Case>, Ve
 /// The cases under `top`, sorted by path: [`EXCLUDED`] holds none, but when it is `top` itself. With `files`,
 /// only the single files whose paths it takes.
 fn scan(root: &Path, top: &Path, files: Option<&dyn Fn(&str) -> bool>) -> (Vec<Case>, Vec<String>) {
+    let (paths, errors) = paths(root, top, files);
+    let mut out: Vec<_> = paths.into_iter().map(|p| p.read(root)).collect();
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    (out, errors)
+}
+
+/// Defer parsing the fragments so each WASM worker can prepare a whole case.
+pub struct CasePath(PathBuf, CaseKind);
+
+impl CasePath {
+    pub fn read(self, root: &Path) -> Case {
+        match self.1 {
+            CaseKind::File => read_file(root, &self.0),
+            CaseKind::Package => read_package(root, &self.0),
+        }
+    }
+}
+
+/// All possible host cases, including heavy cases and packages.
+pub fn host_paths(root: &Path) -> (Vec<CasePath>, Vec<String>) {
+    let (mut all, mut errors) = paths(root, &root.join(TESTS), None);
+    let (heavy, more) = paths(root, &root.join(HEAVY), None);
+    all.extend(heavy);
+    errors.extend(more);
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    (all, errors)
+}
+
+fn paths(root: &Path, top: &Path, files: Option<&dyn Fn(&str) -> bool>) -> (Vec<CasePath>, Vec<String>) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
     let mut stack = vec![top.to_path_buf()];
@@ -116,7 +145,7 @@ fn scan(root: &Path, top: &Path, files: Option<&dyn Fn(&str) -> bool>) -> (Vec<C
             continue;
         }
         if d != top && d.join("onsa.toml").exists() {
-            out.extend(files.is_none().then(|| read_package(root, &d)));
+            out.extend(files.is_none().then_some(CasePath(d, CaseKind::Package)));
             continue;
         }
         let entries = match std::fs::read_dir(&d) {
@@ -137,11 +166,10 @@ fn scan(root: &Path, top: &Path, files: Option<&dyn Fn(&str) -> bool>) -> (Vec<C
             if p.is_dir() {
                 stack.push(p);
             } else if p.extension().is_some_and(|x| x == "onsa") && files.is_none_or(|keep| keep(&rel_path(root, &p))) {
-                out.push(read_file(root, &p));
+                out.push(CasePath(p, CaseKind::File));
             }
         }
     }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
     (out, errors)
 }
 

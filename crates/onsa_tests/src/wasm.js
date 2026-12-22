@@ -23,7 +23,15 @@ for (const {bytes, calls, pattern} of batch) {
         page.fill(pattern);
         api.$msg.value = api.$line.value = 0;
         if (size) args.push(out);
-        const status = api[name](...args.map(argument));
+        let offset = 16;
+        const values = args.flatMap(a => {
+            if (!a.bytes) return [argument(a)];
+            const addr = out + offset;
+            page.set(a.bytes, offset);
+            offset += Math.ceil(a.bytes.length / 8) * 8;
+            return [addr, a.len];
+        });
+        const status = api[name](...values);
         if (api.$sp && (api.$sp.value >>> 0) !== top) throw Error(name + ": stack not restored");
         if (!data.equals(original)) throw Error(name + ": changed constant data");
         if (page[size] !== pattern) throw Error(name + ": wrote beyond result");

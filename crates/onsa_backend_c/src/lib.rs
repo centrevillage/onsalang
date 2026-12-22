@@ -33,8 +33,7 @@ pub mod test_unit;
 
 use onsa_core::Module;
 use onsa_core::export::{ExportPlan, PanicMode};
-use onsa_diag::unsupported::Feature;
-use onsa_diag::{Diagnostic, Span, Stage};
+use onsa_diag::{Diagnostic, Span};
 
 /// The public runtime header (spec §14.2, S-53): the types and the ABI
 /// version a host reads through the header of a package. The same text for
@@ -337,11 +336,6 @@ pub fn scalar_c(ty: &onsa_core::TyKind) -> Option<&'static str> {
 /// headers write it.
 pub fn c_ident(name: &str) -> String {
     name.to_owned()
-}
-
-/// E0200 for `feature` (S-224), with the details its phrase takes.
-pub(crate) fn unsupported(span: Span, feature: Feature, details: &[&str]) -> Diagnostic {
-    feature.diagnostic(Stage::Build, span, details)
 }
 
 /// Emit the C translation unit and headers for `module`: what

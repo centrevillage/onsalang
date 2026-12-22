@@ -304,6 +304,7 @@ pub enum Purpose<'a> {
     TestUnnormalized,
     /// Interpret flows without building for a target.
     Flows,
+    Wasm,
     Build(&'a TargetSettings, onsa_core::InterpRoots),
     Interface,
     Dump,
@@ -322,6 +323,7 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
         Purpose::Test | Purpose::TestUnnormalized => InterpRoots::ConstsAndTests,
         Purpose::TestFlows => InterpRoots::ConstsTestsAndExports,
         Purpose::Flows => InterpRoots::ConstsAndFlows,
+        Purpose::Wasm => InterpRoots::ConstsAndExports,
         Purpose::Build(_, roots) => roots,
         _ => InterpRoots::Consts,
     };

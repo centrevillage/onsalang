@@ -219,7 +219,7 @@ impl Body<'_> {
         self.end();
     }
 
-    fn arithmetic(&mut self, k: IntKind, op: BinOp, mode: Overflow, at: Option<Span>) {
+    pub(super) fn arithmetic(&mut self, k: IntKind, op: BinOp, mode: Overflow, at: Option<Span>) {
         use BinOp::*;
         let (plain, wide, msg) = match op {
             Add => (I32Add, I64Add, Check::Add),

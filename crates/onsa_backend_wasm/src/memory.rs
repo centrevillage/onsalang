@@ -1,7 +1,8 @@
 //! Shadow stack and read-only initializers, in the order of Core's layouts.
 use super::*;
 use Ins::*;
-use std::collections::HashMap;
+use onsa_core::prim::Prim;
+
 use values::{ValueId, ValueNode};
 
 pub(super) const SP: u32 = 2;
@@ -37,7 +38,12 @@ pub(super) fn payload(m: &Module, t: CTy, tag: u32, i: u32) -> (u32, CTy) {
 }
 
 impl Memory {
-    pub fn new(m: &Module, frames: &BTreeMap<FnId, Frame>, reached: &Reach) -> Result<Self> {
+    pub fn new(
+        m: &Module,
+        frames: &BTreeMap<FnId, Frame>,
+        reached: &Reach,
+        functions: &function::Values,
+    ) -> Result<Self> {
         let stack: u64 = frames.values().map(|a| u64::from(a.size)).sum();
         let top = if stack == 0 {
             RESERVED
@@ -68,7 +74,7 @@ impl Memory {
         let mut data = vec![0; size as usize];
         for ((v, at), offset) in values.into_iter().zip(m.layouts().record_offsets(&types)) {
             memory.constants.insert(v, top + offset);
-            memory.write(m, &mut data[offset as usize..], v, at)?;
+            memory.write(m, &mut data[offset as usize..], v, at, functions)?;
         }
         memory.data = data;
         Ok(memory)
@@ -78,7 +84,7 @@ impl Memory {
         self.top != RESERVED
     }
 
-    fn write(&self, m: &Module, dst: &mut [u8], v: ValueId, at: Span) -> Result {
+    fn write(&self, m: &Module, dst: &mut [u8], v: ValueId, at: Span, functions: &function::Values) -> Result {
         use ValueNode::*;
         let ty = m.values.ty(v);
         let dst = &mut dst[..size_align(m, ty).0 as usize];
@@ -92,12 +98,12 @@ impl Memory {
             }
             Parts(xs) => {
                 for (i, &x) in xs.iter().enumerate() {
-                    self.write(m, &mut dst[self.offset(m, ty, i as u32) as usize..], x, at)?;
+                    self.write(m, &mut dst[self.offset(m, ty, i as u32) as usize..], x, at, functions)?;
                 }
             }
             Repeat(x, _) => {
                 let size = size_align(m, m.values.ty(*x)).0 as usize;
-                self.write(m, dst, *x, at)?;
+                self.write(m, dst, *x, at, functions)?;
                 let (first, rest) = dst.split_at_mut(size);
                 for d in rest.chunks_mut(size) {
                     d.copy_from_slice(first);
@@ -108,10 +114,11 @@ impl Memory {
                 dst[..n].copy_from_slice(&tag.to_le_bytes()[..n]);
                 for (i, &x) in xs.iter().enumerate() {
                     let (off, _) = payload(m, ty, *tag, i as u32);
-                    self.write(m, &mut dst[off as usize..], x, at)?;
+                    self.write(m, &mut dst[off as usize..], x, at, functions)?;
                 }
             }
-            Fn(_) | Event { .. } => return Err((at, dump::type_name(m, ty))),
+            Fn(f) => dst.copy_from_slice(&functions.table[f].to_le_bytes()),
+            Event { .. } => return Err((at, dump::type_name(m, ty))),
         }
         Ok(())
     }
@@ -135,62 +142,79 @@ pub(super) struct Frame {
 
 // A discarded sret call still needs a destination. Propagate the destination
 // through blocks and literals, except into the element of a zero-length repeat.
-fn operands(c: walk::Child, dest: bool, calls: &BTreeMap<FnId, Abi>, borrow: &mut dyn FnMut(&Expr)) {
+fn operands(m: &Module, c: walk::Child, dest: bool, functions: &function::Values, borrow: &mut dyn FnMut(&Expr, Mode)) {
     use walk::{Child, Eval, Role};
     match c {
         Child::Expr(_, Eval::Observed, _) => {}
         Child::Expr(e, _, _) => {
             match &e.kind {
-                ExprKind::Call { callee: Callee::Fn(id), args } => {
-                    let a = &calls[id];
+                ExprKind::Closure { .. } => borrow(e, Mode::Borrow),
+                ExprKind::Call { callee, args } => {
+                    let a = functions.callee(callee);
                     if !dest && a.sret.is_some() {
-                        borrow(e);
+                        borrow(e, Mode::Borrow);
                     }
                     for (arg, p) in args.iter().zip(&a.params) {
                         if matches!(p, Some(Loc::Mem(..))) {
-                            borrow(&arg.expr);
+                            borrow(&arg.expr, arg.mode);
                         }
                     }
                 }
-                ExprKind::Field { base, .. }
+                ExprKind::Prim { prim: Prim::Fill, args } if m.tys.is_aggregate(args[1].expr.ty) => {
+                    borrow(&args[1].expr, Mode::Borrow)
+                }
+                ExprKind::SpanOf(base)
+                | ExprKind::Field { base, .. }
                 | ExprKind::Index { base, .. }
                 | ExprKind::Tag(base)
                 | ExprKind::Payload { base, .. }
                 | ExprKind::EventRead(base, _)
-                | ExprKind::Switch { scrutinee: base, .. } => borrow(base),
+                | ExprKind::Switch { scrutinee: base, .. } => borrow(base, Mode::Borrow),
                 _ => {}
             }
             let dest = dest && !matches!(e.kind, ExprKind::Repeat { n: 0, .. });
             walk::expr_children(e, &mut |x| {
                 let direct = !matches!(x, Child::Block(..) | Child::Expr(_, _, Role::Dest)) || dest;
-                operands(x, direct, calls, borrow);
+                operands(m, x, direct, functions, borrow);
             });
         }
-        Child::Place(p, role) => walk::place_children(p, role, &mut |x| operands(x, true, calls, borrow)),
+        Child::Place(p, role) => walk::place_children(p, role, &mut |x| operands(m, x, true, functions, borrow)),
         Child::Block(b, ..) => {
             for s in &b.stmts {
-                walk::stmt_children(s, &mut |x| operands(x, !matches!(s.kind, StmtKind::Expr(_)), calls, borrow));
+                let direct = match s.kind {
+                    StmtKind::Expr(_) => false,
+                    StmtKind::If(..) | StmtKind::Leave(_) => dest,
+                    _ => true,
+                };
+                walk::stmt_children(s, &mut |x| operands(m, x, direct, functions, borrow));
             }
             if let Some(v) = &b.value {
-                operands(Child::Expr(v, Eval::Always, Role::Dest), dest, calls, borrow);
+                operands(m, Child::Expr(v, Eval::Always, Role::Dest), dest, functions, borrow);
             }
         }
     }
 }
 
 impl Frame {
-    pub fn new(m: &Module, f: &FnDef, calls: &BTreeMap<FnId, Abi>) -> Self {
-        let mut held: Vec<_> = f.locals.iter().map(|l| m.tys.is_aggregate(l.ty)).collect();
+    pub fn new(m: &Module, f: &FnDef, functions: &function::Values) -> Self {
+        let mut held: Vec<_> = f.locals.iter().map(|l| l.kind.holds_value() && m.tys.is_aggregate(l.ty)).collect();
         let mut temps = vec![];
-        let mut borrow = |e: &Expr| {
-            if let ExprKind::Local(l) = e.kind {
-                held[l.0 as usize] = true;
+        let mut envs = vec![];
+        let mut borrow = |e: &Expr, mode: Mode| {
+            if mode == Mode::Move {
+                // The callee receives the address of its own copy.
+                temps.push((std::ptr::from_ref(e), e.ty));
+            } else if let ExprKind::Closure { fn_, .. } = e.kind {
+                let fields = function::environment(m, m.fn_(fn_));
+                envs.push((std::ptr::from_ref(e), target::record_extent(m, &fields).0));
+            } else if let ExprKind::Local(l) = e.kind {
+                held[l.0 as usize] = f.locals[l.0 as usize].kind.holds_value() && !paired(m.tys.kind(e.ty));
             } else if !walk::chain(e) && !matches!(e.kind, ExprKind::Move(_)) {
                 temps.push((std::ptr::from_ref(e), e.ty));
             }
         };
         if let Some(body) = &f.body {
-            operands(walk::Child::Block(body, walk::Scope::Opens, walk::Eval::Always), true, calls, &mut borrow);
+            operands(m, walk::Child::Block(body, walk::Scope::Opens, walk::Eval::Always), true, functions, &mut borrow);
         }
         for p in &f.params {
             held[p.local.0 as usize] = false;
@@ -200,10 +224,14 @@ impl Frame {
         }
         let mut ts: Vec<_> = f.locals.iter().zip(&held).filter_map(|(l, &h)| h.then_some(l.ty)).collect();
         ts.extend(temps.iter().map(|x| x.1));
-        let size = target::record_extent(m, &ts).0;
+        let mut size = target::record_extent(m, &ts).0;
         let mut offsets = m.layouts().record_offsets(&ts).into_iter();
         let locals = held.into_iter().map(|h| h.then(|| offsets.next().unwrap())).collect();
-        let temps = temps.into_iter().map(|x| x.0).zip(offsets).collect();
+        let mut temps: HashMap<_, _> = temps.into_iter().map(|x| x.0).zip(offsets).collect();
+        for (e, n) in envs {
+            temps.insert(e, size);
+            size = address(u64::from(size) + u64::from(n), f.span);
+        }
         Self { size, locals, temps }
     }
 }

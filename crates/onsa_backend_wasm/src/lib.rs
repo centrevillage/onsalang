@@ -1,14 +1,17 @@
 //! Verified, evaluated Core to a standalone WebAssembly module (M6-02).
 mod boundary;
 mod float;
+mod function;
 mod int;
 mod memory;
 mod place;
+mod prims;
+mod span;
 use place::Loc;
 
 use onsa_core::{export::ExportPlan, *};
 use onsa_diag::{SourceMap, Span};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use wasm_encoder::{
     self as w,
     BlockType::Empty,
@@ -35,34 +38,66 @@ pub enum Check {
     Range = -10,
     Index = -11,
     Stack = -12,
+    Slice = -13,
+    Length = -14,
 }
 
-/// Emit only the functions reached from the export plan. Source positions
-/// supply panic lines. Unsupported Core returns its span and shape.
-pub fn emit(m: &Module, plan: &ExportPlan, sources: &SourceMap) -> Result<Vec<u8>> {
+/// Emit the reached functions of a verified and evaluated WASM build.
+/// Unsupported features are build diagnostics. A missing translation after
+/// this check is a compiler error at the Core node.
+pub fn emit(
+    m: &Module,
+    plan: &ExportPlan,
+    sources: &SourceMap,
+) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
     if let Some(flow) = plan.flows.first() {
-        return Err((flow.at, "flow".into()));
+        onsa_diag::internal::bug(Some(flow.at), "flow in a WASM function export plan");
     }
     let roots: Vec<_> = plan.fns.iter().map(|f| f.fn_).collect();
-    let mut calls = BTreeMap::new();
+    let ds = onsa_core::prims::check(m, &roots, prims::supports, prims::unsupported_type);
+    if !ds.is_empty() {
+        return Err(ds);
+    }
+    Ok(generate(m, plan, sources, roots)
+        .unwrap_or_else(|(at, what)| onsa_diag::internal::bug(Some(at), format!("missing WASM translation: {what}"))))
+}
+
+fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<FnId>) -> Result<Vec<u8>> {
+    let mut reached = reach(m, &roots);
+    let start = roots.len();
+    function::walk(m, &reached, &mut |e| {
+        if let ExprKind::Prim { prim: prim::Prim::Math(f, k), .. } = e.kind
+            && !f.is_exact()
+        {
+            roots.push(soft(m, f, k, e.span));
+        }
+    });
+    if roots.len() != start {
+        reached = reach(m, &roots);
+    }
+    let mut values = function::Values::default();
     let mut out = Sections::default();
     boundary::panic_function(&mut out);
-    let reached = reach(m, &roots);
+
     for &id in &reached.fns {
-        let a = abi(m, m.fn_(id), out.funcs.len())?;
+        let f = m.fn_(id);
+        let (params, caps) = f.env_split().unwrap();
+        let a = abi(m, params.iter().map(|p| (p.mode, p.ty)), f.ret, f.span, out.funcs.len(), !caps.is_empty())?;
         out.signature(&a.types, a.ret);
-        calls.insert(id, a);
+        values.calls.insert(id, a);
     }
-    let frames: BTreeMap<_, _> = calls.keys().map(|&id| (id, memory::Frame::new(m, m.fn_(id), &calls))).collect();
-    let memory = memory::Memory::new(m, &frames, &reached)?;
-    let cx = Context { memory, m, sources, calls, fmod: out.funcs.len(), uses_fmod: Default::default() };
-    for (&id, a) in &cx.calls {
+    values.collect(m, &reached, &mut out)?;
+    let frames: BTreeMap<_, _> =
+        values.calls.keys().map(|&id| (id, memory::Frame::new(m, m.fn_(id), &values))).collect();
+    let memory = memory::Memory::new(m, &frames, &reached, &values)?;
+    let cx = Context { values, memory, m, sources, fmod: out.funcs.len(), uses_fmod: Default::default() };
+    for (&id, a) in &cx.values.calls {
         out.code.function(&cx.function(m.fn_(id), a, &frames[&id])?);
     }
     if cx.uses_fmod.get() {
         float::fmod(&mut out);
     }
-    boundary::finish(out, &cx, plan)
+    Ok(boundary::finish(out, &cx, plan))
 }
 
 #[derive(Default)]
@@ -73,17 +108,21 @@ struct Sections {
 }
 
 impl Sections {
-    fn signature(&mut self, params: &[w::ValType], ret: Option<w::ValType>) {
+    fn signature(&mut self, params: &[w::ValType], ret: &[w::ValType]) {
         self.funcs.function(self.types.len());
-        self.types.ty().function(params.iter().copied(), ret);
+        self.function_type(params, ret);
+    }
+
+    fn function_type(&mut self, params: &[w::ValType], ret: &[w::ValType]) {
+        self.types.ty().function(params.iter().copied(), ret.iter().copied());
     }
 }
 
 struct Context<'a> {
+    values: function::Values,
     memory: memory::Memory,
     m: &'a Module,
     sources: &'a SourceMap,
-    calls: BTreeMap<FnId, Abi>,
     fmod: u32,
     uses_fmod: std::cell::Cell<bool>,
 }
@@ -92,17 +131,22 @@ struct Abi {
     index: u32,
     params: Vec<Option<Loc>>,
     types: Vec<w::ValType>,
-    ret: Option<w::ValType>,
+    ret: &'static [w::ValType],
     sret: Option<Loc>,
 }
 
-fn scalar(m: &Module, ty: CTy, at: Span) -> Result<Option<w::ValType>> {
+fn paired(kind: &TyKind) -> bool {
+    matches!(kind, TyKind::Span(_) | TyKind::Closure(_))
+}
+
+fn value_types(m: &Module, ty: CTy, at: Span) -> Result<&'static [w::ValType]> {
     match m.tys.kind(ty) {
-        TyKind::Unit => Ok(None),
-        TyKind::Int(IntKind::I64 | IntKind::U64) => Ok(Some(I64)),
-        TyKind::Int(_) | TyKind::Bool | TyKind::Char => Ok(Some(I32)),
-        TyKind::Float(FloatKind::F32) => Ok(Some(F32)),
-        TyKind::Float(FloatKind::F64) => Ok(Some(F64)),
+        TyKind::Unit => Ok(&[]),
+        k if paired(k) => Ok(&[I32, I32]),
+        TyKind::Int(IntKind::I64 | IntKind::U64) => Ok(&[I64]),
+        TyKind::Int(_) | TyKind::Bool | TyKind::Char | TyKind::FnPtr(_) => Ok(&[I32]),
+        TyKind::Float(FloatKind::F32) => Ok(&[F32]),
+        TyKind::Float(FloatKind::F64) => Ok(&[F64]),
         _ => Err((at, dump::type_name(m, ty))),
     }
 }
@@ -116,20 +160,36 @@ fn limit(at: Span, what: &str, n: usize, max: usize) {
     }
 }
 
-fn abi(m: &Module, f: &FnDef, index: u32) -> Result<Abi> {
+fn abi(
+    m: &Module,
+    args: impl Iterator<Item = (Mode, CTy)>,
+    result: CTy,
+    at: Span,
+    index: u32,
+    env: bool,
+) -> Result<Abi> {
     let mut types = Vec::new();
-    let sret = m.tys.sret(f.ret).then(|| Loc::Mem(Reg::allocate(&mut types, I32), 0, f.ret));
-    let ret = if sret.is_some() { None } else { scalar(m, f.ret, f.span)? };
+    let sret = m.tys.sret(result).then(|| Loc::Mem(Reg::allocate(&mut types, I32), 0, result));
+    let ret: &[_] = if sret.is_some() { &[] } else { value_types(m, result, at)? };
     let mut params = Vec::new();
-    for p in &f.params {
-        params.push(if p.mode.by_address(&m.tys, p.ty) {
-            Some(Loc::Mem(Reg::allocate(&mut types, I32), 0, p.ty))
+    for (mode, ty) in args {
+        params.push(if mode.by_address(&m.tys, ty) || m.tys.is_aggregate(ty) {
+            Some(Loc::Mem(Reg::allocate(&mut types, I32), 0, ty))
         } else {
-            scalar(m, p.ty, f.span)?.map(|t| Loc::Local(Reg::allocate(&mut types, t)))
+            Loc::allocate(&mut types, ty, value_types(m, ty, at)?)
         });
     }
-    limit(f.span, "parameter", types.len(), MAX_PARAMS);
+    if env {
+        types.push(I32);
+    }
+    limit(at, "parameter", types.len(), MAX_PARAMS);
     Ok(Abi { index, params, types, ret, sret })
+}
+
+fn soft(m: &Module, f: prim::MathFn, k: FloatKind, at: Span) -> FnId {
+    *m.soft
+        .get(&(f, k))
+        .unwrap_or_else(|| onsa_diag::internal::bug(Some(at), format!("missing soft binding: {f:?} {k:?}")))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -158,6 +218,8 @@ enum Label {
     Continue,
     Head,
     Switch,
+    Leave,
+    Pick,
     Other,
 }
 
@@ -168,6 +230,7 @@ struct Body<'a> {
     locals: Vec<Option<Loc>>,
     ret: Option<Loc>,
     labels: Vec<Label>,
+    leaving: Option<Loc>,
     bytes: Vec<u8>,
     // Arithmetic scratch is live only after both operands have been evaluated.
     small: [Reg; 3],
@@ -189,14 +252,7 @@ impl Context<'_> {
         }
         let mut types = abi.types.clone();
         let fp = if frame.size == 0 { Reg(0) } else { Reg::allocate(&mut types, I32) };
-        for ((l, loc), &offset) in f.locals.iter().zip(&mut locals).zip(&frame.locals) {
-            if let Some(off) = offset {
-                *loc = Some(Loc::Mem(fp, off, l.ty));
-            } else if loc.is_none() {
-                *loc = scalar(self.m, l.ty, f.span)?.map(|t| Loc::Local(Reg::allocate(&mut types, t)));
-            }
-        }
-        let ret = abi.sret.or_else(|| abi.ret.map(|t| Loc::Local(Reg::allocate(&mut types, t))));
+        let ret = abi.sret.or_else(|| Loc::allocate(&mut types, f.ret, abi.ret));
         let small = std::array::from_fn(|_| Reg::allocate(&mut types, I32));
         let wide = std::array::from_fn(|_| Reg::allocate(&mut types, I64));
         let mut code = Body {
@@ -206,6 +262,7 @@ impl Context<'_> {
             locals,
             ret,
             labels: vec![],
+            leaving: None,
             bytes: vec![],
             small,
             wide,
@@ -214,6 +271,14 @@ impl Context<'_> {
             limits: Default::default(),
         };
         code.enter(f.span);
+        code.captures(f, abi);
+        for ((l, loc), &offset) in f.locals.iter().zip(&mut code.locals).zip(&frame.locals) {
+            if let Some(off) = offset {
+                *loc = Some(Loc::Mem(fp, off, l.ty));
+            } else if loc.is_none() && l.kind.holds_value() {
+                *loc = Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?);
+            }
+        }
         if matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Fields, .. })) {
             code.address(ret.unwrap(), f.span);
             code.put([Ins::I32Const(0), Ins::I32Const(size_align(self.m, f.ret).0 as i32), Ins::MemoryFill(0)]);
@@ -222,7 +287,7 @@ impl Context<'_> {
         code.block(body, ret)?;
         code.end();
         code.leave();
-        if let Some(r @ Loc::Local(_)) = ret {
+        if let Some(r @ (Loc::Local(_) | Loc::Pair(..))) = ret {
             code.load(r);
         }
         code.put([Ins::End]);
@@ -263,6 +328,16 @@ impl Body<'_> {
             ExprKind::IfExpr { cond, then, else_ } => self.branch(cond, then, else_, dst),
             ExprKind::Block(b) => self.block(b, dst),
             ExprKind::Switch { scrutinee, arms, default } => self.switch(scrutinee, arms, default.as_ref(), dst),
+            ExprKind::Exits { arms } => {
+                self.open(Ins::Block(Empty), Label::Leave);
+                let outer = std::mem::replace(&mut self.leaving, dst);
+                for arm in arms {
+                    self.block(arm, None)?;
+                }
+                self.leaving = outer;
+                self.end();
+                Ok(())
+            }
             ExprKind::Unset => Ok(()),
             _ if self.cx.m.tys.is_aggregate(e.ty) => self.aggregate(dst, e),
             ExprKind::Logic { op, lhs, rhs } if !matches!(dst, Some(Loc::Mem(..))) => {
@@ -325,8 +400,13 @@ impl Body<'_> {
                     }
                     self.put([Ins::Br(self.depth(Label::Exit, 0))]);
                 }
-                Alias(..) => return Err((s.span, "Alias".into())),
-                Leave(_) => return Err((s.span, "Leave".into())),
+                Alias(l, p) => self.locals[l.0 as usize] = self.place(p, s.span)?,
+                Leave(e) => {
+                    if let Some(e) = e {
+                        self.build(self.leaving, e)?;
+                    }
+                    self.put([Ins::Br(self.depth(Label::Leave, 0))]);
+                }
                 Drop { .. } => return Err((s.span, "Drop".into())),
             }
         }
@@ -370,25 +450,54 @@ impl Body<'_> {
         Ok(())
     }
 
+    fn elements(&mut self, i: Reg, len: Ins<'_>, body: impl FnOnce(&mut Self) -> Result) -> Result {
+        use Ins::*;
+        self.put([I32Const(0), i.store()]);
+        self.open(Block(Empty), Label::Break);
+        self.open(Loop(Empty), Label::Head);
+        self.put([i.load(), len, I32GeU, BrIf(self.depth(Label::Break, 0))]);
+        body(self)?;
+        self.put([i.load(), I32Const(1), I32Add, i.store(), Br(self.depth(Label::Head, 0))]);
+        self.end();
+        self.end();
+        Ok(())
+    }
+
     fn panic(&mut self, msg: i32, span: Span) {
         let line = self.cx.sources.file(span.file).line_col(span.start).line;
         self.put([Ins::I32Const(msg), Ins::I32Const(line as i32), Ins::Call(boundary::PANIC), Ins::Unreachable]);
     }
 
-    fn call(&mut self, id: FnId, args: &[Arg], dst: Option<Loc>, e: &Expr) -> Result {
-        let a = &self.cx.calls[&id];
+    fn call(&mut self, callee: &Callee, args: &[Arg], dst: Option<Loc>, e: &Expr) -> Result {
+        let a = self.cx.values.callee(callee);
+        let target = if let Callee::Value(x) = callee {
+            let loc = Loc::allocate(&mut self.types, x.ty, value_types(self.cx.m, x.ty, x.span)?);
+            self.build(loc, x)?;
+            loc
+        } else {
+            None
+        };
         if a.sret.is_some() {
             self.address(dst.unwrap_or_else(|| self.temp(e)), e.span);
         }
         for (arg, param) in args.iter().zip(&a.params) {
             if matches!(param, Some(Loc::Mem(..))) {
-                let l = self.location(&arg.expr)?;
+                let l = if arg.mode == Mode::Move {
+                    let l = self.temp(&arg.expr);
+                    self.build(Some(l), &arg.expr)?;
+                    l
+                } else {
+                    self.location(&arg.expr)?
+                };
                 self.address(l, arg.expr.span);
             } else {
                 self.expr(&arg.expr)?;
             }
         }
-        self.put([Ins::Call(a.index)]);
+        match target {
+            None => self.put([Ins::Call(a.index)]),
+            Some(l) => self.indirect(l, a.index),
+        }
         Ok(())
     }
 
@@ -396,7 +505,7 @@ impl Body<'_> {
         use ExprKind as E;
         use Ins::*;
         let m = self.cx.m;
-        let ty = scalar(m, e.ty, e.span)?;
+        let ty = value_types(m, e.ty, e.span)?;
         match &e.kind {
             E::Lit(Lit::Int(n)) => self.put([int::constant(int::kind(e.ty), *n)]),
             E::Lit(Lit::Bool(b)) => self.put([I32Const(i32::from(*b))]),
@@ -409,14 +518,25 @@ impl Body<'_> {
                     self.load(l);
                 }
             }
+            E::SpanOf(x) => {
+                let TyKind::Array(_, n) = *m.tys.kind(x.ty) else { return Err((x.span, dump::type_name(m, x.ty))) };
+                let base = self.location(x)?;
+                self.address(base, x.span);
+                self.put([I32Const(n as i32)]);
+            }
             E::Tag(x) => self.tag(x)?,
             E::Field { .. } | E::Index { .. } | E::Payload { .. } | E::EventRead(..) | E::Move(_) => {
                 let l = self.location(e)?;
                 self.load(l);
             }
             E::Const(c) => {
-                let Some(values::ValueNode::Scalar(bits)) = m.const_value(*c).map(|v| m.values.node(v)) else {
-                    return Err((e.span, "Const".into()));
+                let bits = match m.const_value(*c).map(|v| m.values.node(v)) {
+                    Some(values::ValueNode::Scalar(bits)) => bits,
+                    Some(values::ValueNode::Fn(id)) => {
+                        self.put([I32Const(self.cx.values.table[id])]);
+                        return Ok(());
+                    }
+                    _ => return Err((e.span, "Const".into())),
                 };
                 match *m.tys.kind(e.ty) {
                     TyKind::Int(k) => self.put([int::constant(k, values::integer(k, *bits))]),
@@ -442,14 +562,20 @@ impl Body<'_> {
                 self.expr(rhs)?;
                 self.put([if m.tys.is_float(lhs.ty) { float::cmp(*op, lhs.ty) } else { int::cmp(*op, lhs.ty) }]);
             }
-            E::Logic { .. } | E::IfExpr { .. } | E::Block(_) | E::Switch { .. } => {
-                let dst = ty.map(|t| Reg::allocate(&mut self.types, t));
-                self.build(dst.map(Loc::Local), e)?;
+            E::Logic { .. } | E::IfExpr { .. } | E::Block(_) | E::Switch { .. } | E::Exits { .. } => {
+                let dst = Loc::allocate(&mut self.types, e.ty, ty);
+                self.build(dst, e)?;
                 if let Some(l) = dst {
-                    self.put([l.load()]);
+                    self.load(l);
                 }
             }
-            E::Call { callee: Callee::Fn(id), args } => self.call(*id, args, None, e)?,
+            E::Call { callee, args } => self.call(callee, args, None, e)?,
+            E::FnRef(id) => self.put([I32Const(self.cx.values.table[id])]),
+            E::AsClosure(x) => {
+                self.expr(x)?;
+                self.put([I32Const(0)]);
+            }
+            E::Closure { fn_, caps } => self.closure(*fn_, caps, e)?,
             _ => return Err(unsupported(e)),
         }
         Ok(())
@@ -459,15 +585,8 @@ impl Body<'_> {
 fn unsupported(e: &Expr) -> (Span, String) {
     use ExprKind as E;
     let name = match &e.kind {
-        E::Call { .. } => "Call(Value)",
         E::ConstOnPath(_) => "ConstOnPath",
-        E::SpanOf(_) => "SpanOf",
-        E::FnRef(_) => "FnRef",
-        E::Closure { .. } => "Closure",
-        E::AsClosure(_) => "AsClosure",
         E::Event { .. } => "Event",
-        E::Exits { .. } => "Exits",
-        E::Build { .. } => "Build",
         E::Dup(_) => "Dup",
         E::RefOf(_) => "RefOf",
         E::Prim { prim, .. } => return (e.span, prim.name()),
