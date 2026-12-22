@@ -1,0 +1,3 @@
+[package]
+name = "scalars"
+edition = "2026"

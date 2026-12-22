@@ -164,7 +164,8 @@ fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
     let params = f.params.map(|id| {
         let fields = e.params.iter().map(|(n, t, p)| {
             let mut item = field(m, n, *t);
-            match p.as_ref().unwrap() {
+            let Some(p) = p else { return item };
+            match p {
                 ParamInputMeta::Param(p) => item.param = Some(parameter(p)),
                 ParamInputMeta::Host(h) => item.host = Some(h.name()),
             }
@@ -178,12 +179,18 @@ fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
         let inputs = export::event_inputs(m, f).map(|i| field(m, i.name, i.declared)).collect();
         Events { size, align, value, inputs }
     });
-    let events_out = e.event_out.map(|o| {
-        let output = m.fn_(o.body).params.last().unwrap();
+    let events_out = meta.out_per_frame.map(|per_frame| {
+        let output = m.fn_(f.c_process().unwrap()).params.last().unwrap();
         let TyKind::Span(elem) = *m.tys.kind(output.ty) else { unreachable!() };
         let (size, align) = size_align(m, elem);
-        let value = m.layouts().offsets[o.element.0 as usize].get(1).copied();
-        EventsOut { ty: dump::type_name(m, o.value), per_frame: o.per_frame, size, align, value }
+        let (ty, value) = if let Some(o) = e.event_out {
+            (o.value, m.layouts().offsets[o.element.0 as usize].get(1).copied())
+        } else {
+            // A private flow writes the Onsa tuple (position, value) directly.
+            let TyKind::Tuple(ts) = m.tys.kind(elem) else { unreachable!() };
+            (ts[1], Some(m.layouts().record_offsets(ts)[1]))
+        };
+        EventsOut { ty: dump::type_name(m, ty), per_frame, size, align, value }
     });
     Flow {
         name: e.name(ApiName::State),

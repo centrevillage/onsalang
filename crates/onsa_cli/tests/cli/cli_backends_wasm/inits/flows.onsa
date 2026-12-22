@@ -1,0 +1,32 @@
+//! `init` inputs and `sample_rate()` (spec §11.6): the tests call `render` with a `Config`, and `--flows` skips the flows
+//! that have an `init` input (§18.2), which leaves `plain` as the one that it checks.
+
+use lib.twice
+
+@export
+pub flow offset(x: F32 at sample, bias: F32 at init, on: Bool at init) -> F32 at sample {
+  if on { twice(x) + bias } else { bias }
+}
+
+@export
+pub flow plain(x: F32 at sample) -> F32 at sample { twice(x) }
+
+@export
+pub flow ramp(step: F32 at init) -> F32 at sample {
+  let n: F32 = prev~(^n) + 1.0
+  n * step + sample_rate()
+}
+
+test "init inputs" {
+  let x = [1.0, 2.0, 3.0]
+  let a = offset.render(offset.Config { bias: 0.5, on: true }, x, 48000.0)
+  assert a.out[0] == 2.5 && a.out[1] == 4.5 && a.out[2] == 6.5
+  let b = offset.render(offset.Config { bias: 0.25, on: false }, x, 48000.0)
+  assert b.out[0] == 0.25 && b.out[2] == 0.25
+}
+
+test "init and the rate" {
+  let o = ramp.render(ramp.Config { step: 0.5 }, 4, 8.0)
+  assert o.out.len() == 4
+  assert o.out[0] == 8.5 && o.out[1] == 9.0 && o.out[2] == 9.5 && o.out[3] == 10.0
+}

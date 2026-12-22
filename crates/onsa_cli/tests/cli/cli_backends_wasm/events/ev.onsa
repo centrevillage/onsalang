@@ -1,0 +1,75 @@
+//! Events in and out (spec §11.6, §11.11, §13.4): the comparison of `--backends` runs each call of `render` with the
+//! events of the list, and `--flows` gives the exported flows its own events and splits of the calls.
+
+use std.math.min
+use std.midi
+
+/// The velocity of the last note on over 128, and 0 before the first note and after a note off.
+@export
+pub flow level(notes: midi.Message at event, x: F32 at sample) -> F32 at sample {
+  let v: F32 = if midi.is_note_on(notes) { (midi.velocity(notes) as F32) / 128.0 } else { 0.0 }
+  x * v
+}
+
+/// Each note on goes out one octave higher.
+@export
+pub flow transpose(notes: midi.Message at event) -> midi.Message at event {
+  if midi.is_note_on(notes) {
+    Some(midi.Message.note_on(midi.channel(notes), min(midi.note(notes) + 12, 127), midi.velocity(notes)))
+  } else {
+    None
+  }
+}
+
+/// The time of each sample that is above one half, as an event.
+@export
+pub flow edges(x: F32 at sample) -> U32 at event {
+  if x > 0.5 { Some(sample_tick()) } else { None }
+}
+
+/// The sum of the values of the events so far (not exported: the test calls its `render`).
+flow count(m: U8 at event) -> U32 at sample {
+  let n = prev~(^n) + (m as U32)
+  n
+}
+
+test "midi events in" {
+  let on = midi.Message.note_on(0, 60, 64)
+  let off = midi.Message.note_off(0, 60, 0)
+  let x = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  let o = level.render([level.Event.notes(2, on), level.Event.notes(5, off)], x, 48000.0)
+  assert o.out.len() == 8
+  assert o.out[0] == 0.0 && o.out[1] == 0.0
+  assert o.out[2] == 0.5 && o.out[3] == 0.5 && o.out[4] == 0.5
+  assert o.out[5] == 0.0 && o.out[6] == 0.0 && o.out[7] == 0.0
+}
+
+test "midi events out" {
+  let evs = [
+    transpose.Event.notes(0, midi.Message.note_on(2, 60, 100)),
+    transpose.Event.notes(0, midi.Message.note_off(2, 60, 0)),
+    transpose.Event.notes(3, midi.Message.note_on(1, 120, 1)),
+  ]
+  let o = transpose.render(evs, 4, 48000.0)
+  assert o.out.len() == 2
+  let (p0, m0) = o.out[0]
+  let (p1, m1) = o.out[1]
+  assert p0 == 0 && m0 == midi.Message.note_on(2, 72, 100)
+  assert p1 == 3 && m1 == midi.Message.note_on(1, 127, 1)
+}
+
+test "events out of a signal" {
+  let o = edges.render([0.0, 1.0, 0.0, 1.0], 48000.0)
+  assert o.out.len() == 2
+  let (p0, v0) = o.out[0]
+  let (p1, v1) = o.out[1]
+  assert p0 == 1 && v0 == 1
+  assert p1 == 3 && v1 == 3
+}
+
+test "events of an integer" {
+  let o = count.render([count.Event.m(1, 3), count.Event.m(1, 4), count.Event.m(6, 10)], 8, 48000.0)
+  assert o.out[0] == 0
+  assert o.out[1] == 7 && o.out[5] == 7
+  assert o.out[6] == 17 && o.out[7] == 17
+}

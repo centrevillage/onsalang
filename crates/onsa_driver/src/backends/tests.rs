@@ -1,4 +1,5 @@
 //! §11.6, §13.4, §15.2, §18.1. The observer sees only completed renders.
+use super::Backends;
 use crate::{Loaded, Origin, PackageInput, Purpose, TestOptions, TestRun, analyze_loaded, lower_evaluated, run_tests};
 use std::{
     path::{Path, PathBuf},
@@ -44,7 +45,7 @@ fn selected_renders() {
     assert!(m.exports.flows.is_empty());
     static BUILDS: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(vec![]);
     let mut opts = TestOptions {
-        compare_c: true,
+        backends: Some(Backends::All),
         edit_c: Some(|dir, soft, src| {
             BUILDS.lock().unwrap().push((dir.to_owned(), soft));
             for (name, checked, normal) in
@@ -68,13 +69,14 @@ fn selected_renders() {
     let r = run(&opts);
     assert_eq!((r.failed(), r.compared), (0, Some(8)), "{r:?}");
     assert_eq!(r.stats.keys().collect::<Vec<_>>(), ["t.both", "t.curve", "t.loose"]);
+    assert_eq!(r.wasm_stats.keys().collect::<Vec<_>>(), ["t.both", "t.loose"]);
     let builds = BUILDS.lock().unwrap();
     assert_eq!(builds.iter().map(|b| b.1).collect::<Vec<_>>(), [true, false]);
     assert!(builds.iter().all(|(dir, _)| !dir.exists()));
     opts.filter = Some("alone".into());
     opts.edit_c = Some(|_, _, _| panic!("no C for this selection"));
     assert_eq!(run(&opts).compared, Some(0));
-    opts.compare_c = false;
+    opts.backends = None;
     assert_eq!(run(&opts).compared, None);
 }
 
@@ -119,7 +121,7 @@ fn inject(dir: &Path, _: bool, src: &mut String) {
 #[test]
 fn first_failure_and_restart() {
     let (sources, m) = lower(ERRORS);
-    let mut opts = TestOptions { compare_c: true, edit_c: Some(inject), ..Default::default() };
+    let mut opts = TestOptions { backends: Some(Backends::All), edit_c: Some(inject), ..Default::default() };
     let run = |opts: &TestOptions| {
         let result = run_tests(&sources, &m, opts);
         let dir = DIR.lock().unwrap().clone();
@@ -179,7 +181,7 @@ test "c" { let _ = curve.render([0.0], 48000.0) }
 test "d" { let _ = curve.render([0.0, 0.0], 48000.0) }"#,
     );
     let opts = TestOptions {
-        compare_c: true,
+        backends: Some(Backends::All),
         edit_c: Some(|_, soft, src| {
             let at = src.find("onsa__test_write(&(uint32_t){0}").unwrap();
             src.insert_str(
@@ -219,7 +221,7 @@ test "b" { alloc() }"#,
     );
     let alloc = onsa_core::FnId(m.fns.iter().position(|f| f.name == "t.alloc").unwrap() as u32);
     let opts = TestOptions {
-        compare_c: true,
+        backends: Some(Backends::All),
         filter: Some(r#""a""#.into()),
         edit_c: Some(|_, _, _| panic!("E0200 before cc")),
         ..Default::default()
@@ -244,7 +246,7 @@ fn zero_outputs_need_both_initialization_and_writes() {
         r#"flow z(x: F32 at sample) -> F32 at sample { prev~(x * 0.0, 0.0) }
 test "z" { let _ = z.render([1.0, 2.0, 3.0], 48000.0) }"#,
     );
-    let mut opts = TestOptions { compare_c: true, ..Default::default() };
+    let mut opts = TestOptions { backends: Some(Backends::All), ..Default::default() };
     let run = |opts: &TestOptions| {
         let TestRun::Ran(r) = run_tests(&sources, &m, opts).unwrap() else { panic!() };
         r
@@ -287,7 +289,7 @@ pub flow gain(x: F32 at sample) -> F32 at sample { inner~(x) }";
         );
         let (sources, m) = lower_file("m.onsa", &src);
         let opts = TestOptions {
-            compare_c: true,
+            backends: Some(Backends::All),
             fp: crate::platform("host").unwrap().fp_arch().fp_mode(case == "bit").unwrap(),
             edit_c: Some(match case {
                 "normal" => |_, soft, s| {
@@ -338,7 +340,7 @@ pub flow gain(x: F32 at sample) -> F32 at sample { inner~(x) }";
 fn cannot_write_generated_source() {
     let (sources, m) = lower(ERRORS);
     let opts = TestOptions {
-        compare_c: true,
+        backends: Some(Backends::All),
         edit_c: Some(|dir, _, _| std::fs::create_dir(dir.join("unit.c")).unwrap()),
         ..Default::default()
     };
@@ -354,4 +356,47 @@ fn normal_build_without_a_ratio() {
     let text = report.render_text(&onsa_diag::SourceMap::default());
     assert!(text.contains("m.empty with the normal build: no difference; other values differ\n"));
     assert!(text.contains("m.silent with the normal build: max error 1e0\n"));
+}
+
+#[test]
+fn wasm_replies_and_restart() {
+    let (sources, m) = lower(ERRORS);
+    let run = |edit| {
+        let opts = TestOptions { backends: Some(Backends::Wasm), edit_wasm: Some(edit), ..Default::default() };
+        run_tests(&sources, &m, &opts)
+    };
+    let TestRun::Ran(r) = run(|js| {
+        let at = js.find("if (status === 1)").unwrap();
+        js.insert_str(
+            at,
+            r#"
+            if (name.endsWith("_process")) {
+                const x = result[0].readFloatLE();
+                if (x === 1) result[0][0] ^= 1;
+                if (x === 2) status = 1;
+            }
+        "#,
+        );
+    })
+    .unwrap() else {
+        panic!()
+    };
+    assert_eq!((r.failed(), r.compared), (3, Some(5)), "{r:?}");
+    for (i, part) in ["out[0] is 1.0 in the interpreter and 1.0000001 in WASM", "panics"].iter().enumerate() {
+        let f = r.tests[i].failure.as_ref().unwrap();
+        assert!(f.message.contains(part), "{f:?}");
+        let b = f.backend.as_ref().unwrap();
+        assert_eq!((b.backend, b.flow.as_str()), ("wasm", "t.gain"));
+    }
+    assert!(r.tests[2].failure.is_none());
+    let short = run(|js| {
+        let at = js.find("const b = Buffer.concat([u32(payload.length)").unwrap();
+        js.insert_str(at, "fs.writeSync(1, u32(4)); process.exit(0);");
+    });
+    assert!(short.unwrap_err().message.contains("host status"));
+    let extra = run(|js| {
+        let at = js.find("const payload = Buffer.concat(parts)").unwrap();
+        js.insert_str(at, "parts.push(Buffer.alloc(1));");
+    });
+    assert!(extra.unwrap_err().message.contains("trailing render bytes"));
 }

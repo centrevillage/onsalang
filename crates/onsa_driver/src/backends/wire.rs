@@ -179,6 +179,7 @@ impl Stats {
 /// Compare a successful response. With statistics, only a finite sample
 /// becoming non-finite fails the test (S-1431).
 pub fn compare(
+    backend: &str,
     m: &Module,
     ty: CTy,
     events: bool,
@@ -190,7 +191,9 @@ pub fn compare(
         return Ok(());
     }
     assert_eq!(word(&mut reply), REPLY_OK, "unexpected render status");
-    Compare { m, events, b: &mut reply, stats }.visit(ty, out).map_err(|d| d.trim_start_matches('.').to_owned())?;
+    Compare { m, events, b: &mut reply, stats }
+        .visit(ty, out)
+        .map_err(|d| format!("{} in {backend}", d.trim_start_matches('.')))?;
     assert!(reply.is_empty(), "trailing render bytes");
     Ok(())
 }
@@ -210,7 +213,7 @@ struct Compare<'a, 'b> {
 impl Compare<'_, '_> {
     fn other<T: PartialEq + std::fmt::Debug>(&mut self, a: T, b: T) -> Result<(), String> {
         if a != b {
-            let Some(s) = &mut self.stats else { return Err(format!(" is {a:?} in the interpreter and {b:?} in C")) };
+            let Some(s) = &mut self.stats else { return Err(format!(" is {a:?} in the interpreter and {b:?}")) };
             s.other = true;
         }
         Ok(())
@@ -270,7 +273,7 @@ impl Compare<'_, '_> {
                     _ => return self.other(v.to_i128().unwrap(), x.to_i128().unwrap()),
                 };
                 if differs {
-                    return Err(format!(" is {} in the interpreter and {} in C", show(m, t, v), show(m, t, &x)));
+                    return Err(format!(" is {} in the interpreter and {}", show(m, t, v), show(m, t, &x)));
                 }
             }
         }

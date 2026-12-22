@@ -1,0 +1,36 @@
+//! Several channels and structs at the boundary (spec §11.6), and renders of 0 and 1 samples.
+
+pub struct Stereo { l: F32, r: F32 }
+
+pub struct Wide { sum: F32, both: [F32; 2] }
+
+@export
+pub flow swap(l: F32 at sample, r: F32 at sample) -> Stereo at sample { Stereo { l: r, r: l } }
+
+@export
+pub flow widen(x: [F32; 2] at sample, @param(min: 0.0, max: 2.0, default: 1.0) g: F32 at param) -> Wide at sample {
+  Wide { sum: x[0] + x[1], both: [x[0] * g, x[1] * g] }
+}
+
+/// Not exported: only the tests reach it.
+flow pair(x: F32 at sample) -> [F32; 2] at sample { [x, prev~(x)] }
+
+test "two inputs, a struct out" {
+  let o = swap.render(swap.In { l: [1.0, 2.0], r: [3.0, 4.0] }, 48000.0)
+  assert o.l[0] == 3.0 && o.l[1] == 4.0
+  assert o.r[0] == 1.0 && o.r[1] == 2.0
+}
+
+test "planar in, a struct with an array out" {
+  let a = [1.0, 2.0, 3.0]
+  let b = [10.0, 20.0, 30.0]
+  let o = widen.render(widen.Params { g: 2.0 }, [a, b], 48000.0)
+  assert o.sum[0] == 11.0 && o.sum[2] == 33.0
+  assert o.both[0][1] == 4.0 && o.both[1][2] == 60.0
+}
+
+test "a flow that is not exported" {
+  let o = pair.render([5.0, 6.0, 7.0], 48000.0)
+  assert o.out[0][0] == 5.0 && o.out[0][2] == 7.0
+  assert o.out[1][0] == 0.0 && o.out[1][1] == 5.0 && o.out[1][2] == 6.0
+}

@@ -41,14 +41,14 @@ pub(super) fn run(
     opts: &TestOptions,
     cmp: &mut Comparison,
 ) -> Result<Vec<FlowOutcome>, String> {
-    // The live render frame holds the inputs. Defer C until the interpreter checks pass.
+    // The live render frame holds the inputs. Defer comparison until the interpreter checks pass.
     let request = Cell::new(None);
     let observe = |r: onsa_interp::Rendered| {
         request.set(Some(wire::request(m, &r)));
         Ok(())
     };
     let mut it = Interp::with_fp(m, opts.fp);
-    if opts.compare_c {
+    if opts.backends.is_some() {
         it.on_render(&observe);
     }
     let mut outcomes = Vec::new();
@@ -64,7 +64,7 @@ pub(super) fn run(
                 let (mut failure, split) = match checked {
                     Err(f) => (*f, false),
                     Ok((_, Some(msg))) => (*assertion(flow, msg), true),
-                    Ok(_) if !opts.compare_c => continue,
+                    Ok(_) if opts.backends.is_none() => continue,
                     Ok((out, None)) => {
                         cmp.compared += usize::from(i == 0);
                         let Err(msg) = cmp.compare(m, selected.index, &out, &input.unwrap()) else { continue };

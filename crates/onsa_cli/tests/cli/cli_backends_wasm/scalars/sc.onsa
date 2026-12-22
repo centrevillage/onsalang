@@ -1,0 +1,46 @@
+//! Integer, `Bool` and `F64` signals (spec §11.6, §13.4). `--flows` skips the flows whose `sample` input is not of floating
+//! point (§18.2).
+
+@export
+pub flow ints(x: I32 at sample, @param(min: -4, max: 4, default: 1) k: I32 at param) -> I32 at sample {
+  x *% k +% prev~(x)
+}
+
+@export
+pub flow bytes(x: U8 at sample) -> U8 at sample { x +% 200 }
+
+@export
+pub flow rise(x: Bool at sample) -> Bool at sample {
+  let p = prev~(x)
+  x && !p
+}
+
+/// 2^-40 is below the last bit of 1.0 in `F32` and not in `F64`.
+@export
+pub flow fine(x: F64 at sample) -> F64 at sample {
+  (x + 1.0 / 1099511627776.0) - x
+}
+
+@export
+pub flow quant(x: F32 at sample) -> I32 at sample { I32.trunc_sat(x * 100.0) }
+
+test "integers wrap" {
+  let a = ints.render(ints.Params { k: 3 }, [1, 2, 3], 48000.0)
+  assert a.out[0] == 3 && a.out[1] == 7 && a.out[2] == 11
+  let b = ints.render(ints.Params { k: 2 }, [2147483647], 48000.0)
+  assert b.out[0] == -2
+}
+
+test "bytes and bools" {
+  let a = bytes.render([0, 100, 255], 48000.0)
+  assert a.out[0] == 200 && a.out[1] == 44 && a.out[2] == 199
+  let b = rise.render([true, true, false, true], 48000.0)
+  assert b.out[0] && !b.out[1] && !b.out[2] && b.out[3]
+}
+
+test "f64 and a conversion" {
+  let a = fine.render([1.0], 48000.0)
+  assert a.out[0] * 1099511627776.0 == 1.0
+  let b = quant.render([0.5, -0.25, 1.0e20], 48000.0)
+  assert b.out[0] == 50 && b.out[1] == -25 && b.out[2] == 2147483647
+}

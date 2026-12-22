@@ -1,0 +1,63 @@
+//! `par~`, `when~`, `if~`, `match~` and a delay line larger than one page of 64 KiB (spec §11.4, §11.5, §11.10, §12.4).
+
+use std.dsp.test.impulse
+use std.math.sum
+
+flow leak(x: F32 at sample) -> F32 at sample {
+  let y: F32 = x + prev~(^y) * 0.5
+  y
+}
+
+flow count() -> F32 at sample {
+  let n: F32 = prev~(^n) + 1.0
+  n
+}
+
+@export
+pub flow bank(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample {
+  let v = par~ i in 0 ..< 4 { leak~(x * F32.from(i + 1)) }
+  sum(v) * g
+}
+
+/// The counter moves only while the input is above one quarter; its output is held elsewhere (0 before it has moved).
+@export
+pub flow gated(x: F32 at sample) -> F32 at sample {
+  count~().when~(x > 0.25)
+}
+
+@export
+pub flow picked(x: F32 at sample) -> F32 at sample {
+  let a = if~ x > 0.5 { leak~(x) } else { prev~(x) }
+  let k = I32.trunc_sat(x)
+  let b = match~ k {
+    1 => count~(),
+    _ => 0.0,
+  }
+  a + b * 100.0
+}
+
+@export
+pub flow long(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let line = delay~(x, 40000)
+  line
+}
+
+test "replicas" {
+  let o = bank.render(bank.Params { g: 0.5 }, impulse(4), 48000.0)
+  assert o.out[0] == 5.0 && o.out[1] == 2.5 && o.out[2] == 1.25 && o.out[3] == 0.625
+}
+
+test "when and branches" {
+  let a = gated.render([0.0, 1.0, 1.0, 0.0, 1.0], 48000.0)
+  assert a.out[0] == 0.0 && a.out[1] == 1.0 && a.out[2] == 2.0 && a.out[3] == 2.0 && a.out[4] == 3.0
+  let b = picked.render([1.0, 0.25, 1.0], 48000.0)
+  assert b.out[0] == 101.0 && b.out[1] == 1.0 && b.out[2] == 301.375
+}
+
+test "a long line" {
+  let o = long.render(impulse(40003), 48000.0)
+  assert o.out.len() == 40003
+  assert o.out[0] == 0.0 && o.out[39999] == 0.0
+  assert o.out[40000] == 1.0
+  assert o.out[40001] == 0.0 && o.out[40002] == 0.0
+}

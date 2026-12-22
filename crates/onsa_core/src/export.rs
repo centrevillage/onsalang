@@ -491,6 +491,12 @@ pub fn plan(m: &Module, panic: PanicMode, mut names: ExportNames) -> ExportPlan 
     ExportPlan { export_prefix: names.prefix, panic, alloc: names.alloc, flows, fns }
 }
 
+/// Selected renders, including private flows. The wire identifies each by its Core index.
+pub fn test_plan(m: &Module, flows: &[usize]) -> ExportPlan {
+    let flows = flows.iter().map(|&i| flow_export(m, i, FlowNames::new(&i.to_string(), std::iter::empty()))).collect();
+    ExportPlan { export_prefix: None, panic: PanicMode::Poison, alloc: false, flows, fns: vec![] }
+}
+
 fn flow_export(m: &Module, flow: usize, names: FlowNames) -> FlowExport {
     let meta = &m.flows[flow];
     let at = meta.name_span;
@@ -547,7 +553,7 @@ fn flow_export(m: &Module, flow: usize, names: FlowNames) -> FlowExport {
     let (event_ty, inputs) = event_layout(m, &meta.fns);
     let events = inputs.to_vec();
     let event_out = meta.fns.c_output;
-    let output = event_out.is_none().then(|| arg(output, signals));
+    let output = meta.out_per_frame.is_none().then(|| arg(output, signals));
     let init = meta.init.clone();
     let bulk = m.bulk_of(m.fn_(meta.fns.init).ret).map(|b| (b.id, mark(FixedField::Bulk)));
     FlowExport { at, flow, names, init, params, input, output, event_ty, events, event_out, marks, latency, bulk }

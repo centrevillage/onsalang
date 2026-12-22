@@ -222,7 +222,7 @@ fn run_batch(cases: impl Iterator<Item = case::Case>) -> (usize, usize, usize, u
             expected.push((plans, extra, boolean));
         }
     }
-    let output = node(include_str!("../src/wasm.js"), &batch);
+    let output = node(HOST, &batch);
     let records: Vec<Record> = serde_json::from_slice(&output).unwrap();
     assert_eq!(records.len(), count);
     let mut records = records.into_iter();
@@ -247,6 +247,8 @@ fn run_batch(cases: impl Iterator<Item = case::Case>) -> (usize, usize, usize, u
     }
     (batch.len(), sequences, count, boundary_checks, skipped, flows, flow_steps)
 }
+
+const HOST: &str = concat!(include_str!("../../../runtime/js/onsa_test_host.js"), "\n", include_str!("../src/wasm.js"));
 
 fn node(script: &str, batch: &impl serde::Serialize) -> Vec<u8> {
     let mut node = Command::new("node")
@@ -448,7 +450,7 @@ pub fn sum(v: F64) -> F64 {
         );
         let bytes = onsa_backend_wasm::emit_for_test(&m, &plan, &loaded.sources).unwrap();
         let batch = json!([{"bytes":bytes, "pattern":PATTERN,"calls":[{"name":"w_sum","args":[2.5],"size":8}]}]);
-        let records: Vec<Record> = serde_json::from_slice(&node(include_str!("../src/wasm.js"), &batch)).unwrap();
+        let records: Vec<Record> = serde_json::from_slice(&node(HOST, &batch)).unwrap();
         assert_eq!(records, [(0, 3.75f64.to_le_bytes().to_vec(), String::new(), 0)]);
     });
 }
@@ -524,7 +526,7 @@ pub fn once() -> I16 {
             {"name":"w_deep","args":[0,1],"size":4},
             {"name":"w_once","args":[],"size":2}
         ]}]);
-        let records: Vec<Record> = serde_json::from_slice(&node(include_str!("../src/wasm.js"), &batch)).unwrap();
+        let records: Vec<Record> = serde_json::from_slice(&node(HOST, &batch)).unwrap();
         assert_eq!(
             records,
             [
@@ -562,7 +564,7 @@ pub fn probe() -> U32 {
         r.by = onsa_core::ResultBy::Fields;
         let bytes = onsa_backend_wasm::emit_for_test(&m, &plan, &loaded.sources).unwrap();
         let batch = json!([{"bytes":bytes,"pattern":PATTERN,"calls":[{"name":"w_probe","args":[],"size":4}]}]);
-        let records: Vec<Record> = serde_json::from_slice(&node(include_str!("../src/wasm.js"), &batch)).unwrap();
+        let records: Vec<Record> = serde_json::from_slice(&node(HOST, &batch)).unwrap();
         assert_eq!(records, [(0, 7u32.to_le_bytes().to_vec(), String::new(), 0)]);
     });
 }
@@ -601,7 +603,7 @@ pub fn tags(v: I64) -> I64 {{
             {"name":"w_tags","args":["37"],"size":8},
             {"name":"w_lookup","args":[1],"size":8},
         ]}]);
-        let records: Vec<Record> = serde_json::from_slice(&node(include_str!("../src/wasm.js"), &batch)).unwrap();
+        let records: Vec<Record> = serde_json::from_slice(&node(HOST, &batch)).unwrap();
         assert_eq!(records, [30201042i64, 42].map(|v| (0, v.to_le_bytes().to_vec(), String::new(), 0)));
     });
 }
@@ -688,7 +690,7 @@ fn transcendental_bits() {
                 calls.push(json!({"name": f.symbol,"args":args,"size":size}));
             }
         }
-        let output = node(include_str!("../src/wasm.js"), &[json!({"bytes":bytes,"calls":calls,"pattern":PATTERN})]);
+        let output = node(HOST, &[json!({"bytes":bytes,"calls":calls,"pattern":PATTERN})]);
         let records: Vec<Record> = serde_json::from_slice(&output).unwrap();
         assert_eq!(records.len(), 18 * 512);
         for (i, ((name, want), (status, got, _, _))) in expected.into_iter().zip(records).enumerate() {

@@ -313,7 +313,8 @@ fn a_flow_of_a_transcendental_function_or_of_relaxed_shows_a_line_of_difference(
     d.write("d.onsa", D_SRC);
     let pkg = d.arg();
     let runs = [
-        run(d.root(), &["test", "--backends", "all", &pkg]),
+        // Count the C lines alone. With all, relaxed also has a WASM line.
+        run(d.root(), &["test", "--backends", "c", &pkg]),
         run(d.root(), &["test", "--json", "--backends", "all", &pkg]),
     ];
     let [text, as_json] = &runs[..] else { unreachable!() };

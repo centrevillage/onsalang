@@ -1,5 +1,5 @@
 //! One host per build, restarted after an unsuccessful render.
-use super::wire;
+use super::{Build, wire};
 use crate::TestOptions;
 use crate::build::{self, CcError};
 use onsa_backend_c::{EmitOptions, INTERNAL_HEADER_NAME, RUNTIME_HEADER_NAME, test_unit};
@@ -22,7 +22,7 @@ pub(super) struct Host {
     dir: PathBuf,
     child: Option<Child>,
     pub flows: Vec<usize>,
-    pub soft: bool,
+    pub kind: Build,
     pub fp_ftz: bool,
 }
 
@@ -37,14 +37,7 @@ impl Drop for Host {
 }
 
 impl Host {
-    pub fn build(
-        sources: &SourceMap,
-        m: &Module,
-        opts: &TestOptions,
-        flows: Vec<usize>,
-        soft: bool,
-        fp: &[FlowFp],
-    ) -> Result<Self, CcError> {
+    fn new(flows: Vec<usize>, kind: Build, fp_ftz: bool) -> Result<Self, CcError> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let tmp = std::path::absolute(std::env::temp_dir())
             .map_err(|e| CcError::Environment(format!("cannot resolve temporary directory: {e}")))?;
@@ -57,8 +50,26 @@ impl Host {
                 Err(e) => return Err(CcError::Environment(format!("cannot create {}: {e}", dir.display()))),
             }
         };
+        Ok(Self { dir, child: None, flows, kind, fp_ftz })
+    }
+
+    pub fn wasm(opts: &TestOptions, flows: &[usize], kind: Build, bytes: Vec<u8>) -> Result<Self, CcError> {
+        let mut host = Self::new(flows.to_vec(), kind, false)?;
+        super::wasm::write(&host.dir, bytes, opts)?;
+        host.ensure_running().map_err(CcError::Environment)?;
+        Ok(host)
+    }
+
+    pub fn build(
+        sources: &SourceMap,
+        m: &Module,
+        opts: &TestOptions,
+        flows: Vec<usize>,
+        soft: bool,
+        fp: &[FlowFp],
+    ) -> Result<Self, CcError> {
         let fp_ftz = opts.fp != onsa_interp::FpMode::Strict;
-        let mut host = Self { dir, child: None, flows, soft, fp_ftz };
+        let mut host = Self::new(flows, if soft { Build::Checked } else { Build::Normal }, fp_ftz)?;
         let dir = &host.dir;
         let emit = EmitOptions { fp_ftz, test_soft: soft, locate: Some(build::locator(sources)), ..Default::default() };
         let unit = test_unit::emit(m, &host.flows, &emit).unwrap();
@@ -88,13 +99,19 @@ impl Host {
 
     pub fn ensure_running(&mut self) -> Result<(), String> {
         if self.child.is_none() {
-            let path = self.dir.join("run");
-            let child = Command::new(&path)
+            let (mut cmd, hint) = if let Build::Wasm { all, .. } = self.kind {
+                let mut cmd = Command::new("node");
+                cmd.arg(self.dir.join("host.cjs")).arg(self.dir.join("unit.wasm")).arg(TIMEOUT_SECONDS.to_string());
+                (cmd, if all { "; use `--backends c` to compare only C" } else { "" })
+            } else {
+                (Command::new(self.dir.join("run")), "")
+            };
+            let child = cmd
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|e| format!("cannot run {}: {e}", path.display()))?;
+                .map_err(|e| format!("cannot run {}: {e}{hint}", cmd.get_program().to_string_lossy()))?;
             self.child = Some(child);
         }
         Ok(())
@@ -114,7 +131,7 @@ impl Host {
             Some(EXIT_SIGNAL) => "stopped by a signal".into(),
             Some(EXIT_TIMEOUT) => format!("did not finish in {TIMEOUT_SECONDS} s"),
             Some(EXIT_PANIC) => panic_message(&result.unwrap()),
-            _ => panic!("unexpected C host status {status}: {:?}", result.err()),
+            _ => panic!("unexpected host status {status}: {:?}", result.err()),
         })
     }
 }
@@ -135,13 +152,13 @@ pub(super) fn reply(input: &mut impl Read) -> io::Result<Vec<u8>> {
 }
 
 fn panic_message(mut b: &[u8]) -> String {
-    assert_eq!(wire::word(&mut b), wire::REPLY_PANIC, "unexpected C panic status");
+    assert_eq!(wire::word(&mut b), wire::REPLY_PANIC, "unexpected panic status");
     let mut text = || {
         let n = wire::word(&mut b);
         std::str::from_utf8(wire::take(&mut b, n as usize)).unwrap()
     };
     let (message, file) = (text(), text());
     let line = wire::word(&mut b);
-    assert!(b.is_empty(), "trailing C panic bytes");
+    assert!(b.is_empty(), "trailing panic bytes");
     format!("panics: {message} ({file}:{line})")
 }

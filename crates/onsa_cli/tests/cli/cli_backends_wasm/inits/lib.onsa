@@ -1,0 +1,3 @@
+//! A generic function of another module (spec §6.3).
+
+pub rt fn twice[T: AnyNum](x: T) -> T { x + x }

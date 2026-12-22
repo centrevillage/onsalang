@@ -35,7 +35,9 @@ pub struct TestOptions {
     pub module: Option<String>,
     /// The selected target's floating-point environment, strict by default (§18.2).
     pub fp: onsa_interp::FpMode,
-    pub compare_c: bool,
+    pub backends: Option<backends::Backends>,
+    #[cfg(test)]
+    pub(crate) edit_wasm: Option<fn(&mut String)>,
     /// Include exported flows (lower with [`crate::Purpose::TestFlows`]).
     pub flows: bool,
     #[cfg(test)]
@@ -134,6 +136,7 @@ pub struct TestReport {
     pub flows: Vec<FlowOutcome>,
     pub compared: Option<usize>,
     pub stats: std::collections::BTreeMap<String, backends::wire::Stats>,
+    pub wasm_stats: std::collections::BTreeMap<String, backends::wire::Stats>,
 }
 
 impl TestReport {
@@ -182,8 +185,10 @@ impl TestReport {
         for f in &self.flows {
             result(format!("flow {}.{}", f.module, f.name), f.failure.as_ref(), f.reason.as_deref());
         }
-        for (flow, stats) in &self.stats {
-            out.push_str(&format!("compared {flow} with the normal build: "));
+        let c = self.stats.iter().map(|entry| ("the normal build", entry));
+        let wasm = self.wasm_stats.iter().map(|entry| ("WASM", entry));
+        for (build, (flow, stats)) in c.chain(wasm) {
+            out.push_str(&format!("compared {flow} with {build}: "));
             if stats.max_error == 0. {
                 out.push_str("no difference");
             } else {
@@ -316,7 +321,7 @@ pub enum TestRun {
     Ran(TestReport),
     /// `--filter` matched no test or requested flow: a usage error, exit code 2 (§18.2).
     NoMatch,
-    /// Cannot prepare or start the C comparison (exit 2).
+    /// Cannot prepare or start the comparison (exit 2).
     EnvironmentError(String),
     /// The selected entries reach forms an enabled backend cannot run.
     /// E0200 for each (spec §15.2, §18.1, S-224, S-242), and no test ran.
@@ -341,12 +346,13 @@ pub fn run_tests(
         let roots = selected.roots(module);
         let mut diagnostics: Vec<_> =
             onsa_interp::unsupported(module, &roots).iter().map(onsa_interp::Unsupported::diagnostic).collect();
-        let flows = if opts.compare_c { backends::flows(module, &roots) } else { vec![] };
-        if !flows.is_empty() {
+        let flows = if opts.backends.is_some() { backends::flows(module, &roots) } else { vec![] };
+        if !flows.is_empty() && opts.backends != Some(backends::Backends::Wasm) {
             diagnostics.extend(onsa_backend_c::test_unit::unsupported(module, &flows));
         }
+        let wasm = backends::wasm::prepare(sources, module, opts, &flows, &mut diagnostics);
         if diagnostics.is_empty() {
-            let cmp = match Comparison::build(sources, module, opts, &flows) {
+            let cmp = match Comparison::build(sources, module, opts, &flows, wasm) {
                 Ok(cmp) => cmp,
                 Err(CcError::Environment(msg)) => return Ok(TestRun::EnvironmentError(msg)),
                 Err(CcError::Rejected(e)) => return Err(e),
@@ -457,7 +463,7 @@ fn run_selected(module: &onsa_core::Module, selected: &Selection, opts: &TestOpt
     let cmp = std::cell::RefCell::new(cmp);
     let observe = |r: onsa_interp::Rendered| cmp.borrow_mut().observe(module, r);
     let mut interp = onsa_interp::Interp::with_fp(module, opts.fp);
-    if opts.compare_c {
+    if opts.backends.is_some() {
         interp.on_render(&observe);
     }
     let mut report = TestReport { flows_requested: opts.flows, ..Default::default() };
@@ -491,8 +497,9 @@ fn run_selected(module: &onsa_core::Module, selected: &Selection, opts: &TestOpt
             Err(msg) => return TestRun::EnvironmentError(msg),
         };
     }
-    report.compared = opts.compare_c.then_some(cmp.compared);
+    report.compared = opts.backends.is_some().then_some(cmp.compared);
     report.stats = cmp.stats;
+    report.wasm_stats = cmp.wasm_stats;
     TestRun::Ran(report)
 }
 
@@ -692,11 +699,11 @@ test "good" { assert true }"#,
         for flow in &m.flows {
             assert_eq!(onsa_interp::unsupported(&m, &[flow.fns.render.unwrap()]).len(), 1);
         }
-        let run = |filter: &str, compare_c| {
+        let run = |filter: &str, compare: bool| {
             let opts = TestOptions {
                 flows: true,
                 filter: Some(filter.into()),
-                compare_c,
+                backends: compare.then_some(super::backends::Backends::All),
                 edit_c: Some(|_, _, _| panic!("unexpected C build")),
                 ..Default::default()
             };

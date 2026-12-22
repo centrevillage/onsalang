@@ -1,0 +1,3 @@
+[package]
+name = "math"
+edition = "2026"

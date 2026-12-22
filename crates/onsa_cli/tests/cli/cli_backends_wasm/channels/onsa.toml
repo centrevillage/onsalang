@@ -1,0 +1,3 @@
+[package]
+name = "channels"
+edition = "2026"

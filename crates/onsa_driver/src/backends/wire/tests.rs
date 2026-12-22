@@ -117,7 +117,7 @@ fn bit_comparison() {
     let ty = outputs(&mut m, Types::float(FloatKind::F32));
     let out = Struct(vec![buffer(vec![f32::NAN, -0.0, 1.0])]);
     let mut bytes = vec![0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 128, 255, 0, 0, 0, 128, 0, 0, 128, 63];
-    let exact = |bytes: &[u8]| compare(&m, ty, false, &out, bytes, None);
+    let exact = |bytes: &[u8]| compare("C", &m, ty, false, &out, bytes, None);
     exact(&response(0, &out)).unwrap();
     exact(&bytes).unwrap();
     bytes[15] = 0;
@@ -135,7 +135,7 @@ fn finite_stats() {
     let mut m = Module::default();
     let ty = outputs(&mut m, Types::float(FloatKind::F32));
     let run = |a, b, stats: &mut Stats| {
-        compare(&m, ty, false, &Struct(vec![buffer(a)]), &response(0, &Struct(vec![buffer(b)])), Some(stats))
+        compare("C", &m, ty, false, &Struct(vec![buffer(a)]), &response(0, &Struct(vec![buffer(b)])), Some(stats))
     };
     for xs in [vec![], vec![0.], vec![1.], vec![f32::NAN, f32::INFINITY]] {
         let mut stats = Stats::default();
@@ -162,9 +162,9 @@ fn events_only_compare_the_aligned_prefix() {
     let out = ev(&[(1, 1.), (2, 2.), (3, 3.)]);
     for xs in [&[(1, 2.)][..], &[(1, 2.), (1, f64::INFINITY), (3, f64::NAN)]] {
         let bytes = response(0, &ev(xs));
-        assert!(compare(&m, ty, true, &out, &bytes, None).unwrap_err().contains("left"));
+        assert!(compare("C", &m, ty, true, &out, &bytes, None).unwrap_err().contains("left"));
         let mut s = Stats::default();
-        compare(&m, ty, true, &out, &bytes, Some(&mut s)).unwrap();
+        compare("C", &m, ty, true, &out, &bytes, Some(&mut s)).unwrap();
         assert_eq!((s.max_error, s.db(), s.other), (1., Some(0.), true));
     }
 }
@@ -200,7 +200,7 @@ fn the_table_of_the_bits() {
     ];
     for (out, c, at) in rows {
         let reply = response(0, &Struct(vec![buffer(c.to_vec())]));
-        let got = compare(&m, ty, false, &Struct(vec![buffer(out.to_vec())]), &reply, None);
+        let got = compare("C", &m, ty, false, &Struct(vec![buffer(out.to_vec())]), &reply, None);
         match at {
             None => got.unwrap(),
             Some(at) => assert!(got.unwrap_err().starts_with(&format!("left{at}")), "{out:?} {c:?}"),
@@ -236,7 +236,7 @@ fn the_table_of_the_statistics() {
     ];
     let run = |out: &[f32], c: &[f32], s: &mut Stats| {
         let reply = response(0, &Struct(vec![buffer(c.to_vec())]));
-        compare(&m, ty, false, &Struct(vec![buffer(out.to_vec())]), &reply, Some(s))
+        compare("C", &m, ty, false, &Struct(vec![buffer(out.to_vec())]), &reply, Some(s))
     };
     for &(out, c, max, db) in rows {
         let mut s = Stats::default();
@@ -274,12 +274,12 @@ fn the_table_of_the_events() {
     ];
     for &(out, c, max, db, other) in rows {
         let mut s = Stats::default();
-        compare(&m, ty, true, &ev(out), &response(0, &ev(c)), Some(&mut s)).unwrap();
+        compare("C", &m, ty, true, &ev(out), &response(0, &ev(c)), Some(&mut s)).unwrap();
         let ratio = s.db().zip(db).map_or(s.db() == db, |(a, b)| (a - b).abs() < 1e-6);
         assert!(s.max_error == max && ratio && s.other == other, "{out:?} {c:?}: {} {:?}", s.max_error, s.db());
     }
     let nan = response(0, &ev(&[(1, f32::NAN)]));
-    assert!(compare(&m, ty, true, &ev(&[(1, 0.5)]), &nan, Some(&mut Stats::default())).is_err());
+    assert!(compare("C", &m, ty, true, &ev(&[(1, 0.5)]), &nan, Some(&mut Stats::default())).is_err());
 }
 
 #[test]
@@ -304,7 +304,7 @@ test "gain" {
         let bytes = [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0];
         assert_eq!(response(0, r.out), bytes);
         let ty = m.fn_(m.flows[r.flow].fns.render.unwrap()).ret;
-        compare(&m, ty, m.flows[r.flow].out_per_frame.is_some(), r.out, &bytes, None)
+        compare("C", &m, ty, m.flows[r.flow].out_per_frame.is_some(), r.out, &bytes, None)
     };
     let mut it = Interp::new(&m);
     it.on_render(&observe);
@@ -322,11 +322,11 @@ fn planar_indices_and_non_float_differences() {
     let out = Struct(vec![Array(ArrayData::Any(vec![channel(7), channel(8)]))]);
     let reply = [0, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0];
     assert_eq!(
-        compare(&m, ty, false, &out, &reply, None).unwrap_err(),
+        compare("C", &m, ty, false, &out, &reply, None).unwrap_err(),
         "right[1][0] is 8 in the interpreter and 9 in C"
     );
     let mut s = Stats::default();
-    compare(&m, ty, false, &out, &reply, Some(&mut s)).unwrap();
+    compare("C", &m, ty, false, &out, &reply, Some(&mut s)).unwrap();
     assert!(s.other);
 }
 
@@ -341,10 +341,10 @@ fn event_variant_sizes_do_not_shift_the_next_value() {
     let b = Tuple(vec![U32(1), Enum { tag: 1, fields: vec![F32(1.)] }]);
     let out = Struct(vec![Buf(slot(Array(ArrayData::Any(vec![a, b]))))]);
     let reply = [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 128, 127, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 64];
-    let err = compare(&m, output, true, &out, &reply, None).unwrap_err();
+    let err = compare("C", &m, output, true, &out, &reply, None).unwrap_err();
     assert_eq!(err, "left[0].1.tag is 0 in the interpreter and 1 in C");
     let mut s = Stats::default();
-    compare(&m, output, true, &out, &reply, Some(&mut s)).unwrap();
+    compare("C", &m, output, true, &out, &reply, Some(&mut s)).unwrap();
     assert_eq!((s.max_error, s.db(), s.other), (1., Some(0.), true));
 }
 
@@ -360,7 +360,7 @@ fn another_arm_is_only_another_value() {
         Struct(vec![Buf(slot(Array(ArrayData::Any(vec![v]))))])
     };
     let mut s = Stats::default();
-    compare(&m, output, false, &out(0, 1.), &response(0, &out(1, f32::INFINITY)), Some(&mut s)).unwrap();
+    compare("C", &m, output, false, &out(0, 1.), &response(0, &out(1, f32::INFINITY)), Some(&mut s)).unwrap();
     assert_eq!((s.max_error, s.db(), s.other), (0., None, true));
 }
 
@@ -371,7 +371,7 @@ fn a_sum_past_f64_gives_no_ratio() {
     let out = |x| Struct(vec![Buf(slot(Array(ArrayData::Any(vec![F64(x)]))))]);
     for (a, b) in [(1e200, 1.0000001e200), (f64::MAX, -f64::MAX), (1e-200, 2e-200)] {
         let mut s = Stats::default();
-        compare(&m, ty, false, &out(a), &response(0, &out(b)), Some(&mut s)).unwrap();
+        compare("C", &m, ty, false, &out(a), &response(0, &out(b)), Some(&mut s)).unwrap();
         assert!(s.max_error > 0. && s.db().is_none(), "{a} {b}: {:?}", s.db());
     }
 }
@@ -381,12 +381,12 @@ fn zero_frames_and_f64_nan() {
     let mut m = Module::default();
     let ty = outputs(&mut m, Types::float(FloatKind::F64));
     let out = |xs| Struct(vec![Buf(slot(Array(ArrayData::Any(xs))))]);
-    compare(&m, ty, false, &out(vec![]), &[0; 8], None).unwrap();
+    compare("C", &m, ty, false, &out(vec![]), &[0; 8], None).unwrap();
     let bytes = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 240, 255];
-    compare(&m, ty, false, &out(vec![F64(f64::NAN)]), &bytes, None).unwrap();
+    compare("C", &m, ty, false, &out(vec![F64(f64::NAN)]), &bytes, None).unwrap();
     let v = out(vec![F64(0.)]);
     let mut s = Stats::default();
-    assert!(compare(&m, ty, false, &v, &bytes, Some(&mut s)).unwrap_err().contains("left[0]"));
+    assert!(compare("C", &m, ty, false, &v, &bytes, Some(&mut s)).unwrap_err().contains("left[0]"));
     assert_eq!((s.max_error, s.db(), s.other), (0., None, false));
 }
 
@@ -571,7 +571,7 @@ _Static_assert(TIMEOUT_SECONDS == {TIMEOUT_SECONDS}, "render timeout");
         for (_, ty, events, bytes) in calls.iter() {
             let (one, next) = rest.split_at(bytes.len());
             let out = read(&m, *ty, &mut &bytes[4..]);
-            compare(&m, *ty, *events, &out, one, None).unwrap();
+            compare("C", &m, *ty, *events, &out, one, None).unwrap();
             rest = next;
         }
         assert!(rest.is_empty());

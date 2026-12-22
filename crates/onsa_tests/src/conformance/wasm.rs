@@ -54,7 +54,13 @@ pub(super) fn compare(bytes: &[u8], batch: &[Flow<'_>], outcome: &mut Outcome) -
     for s in batch.iter().flat_map(|f| &f.runs) {
         input.extend_from_slice(&s.input);
     }
-    let script = concat!(include_str!("wasm.js"), "\n", include_str!("../wasm.js"));
+    let script = concat!(
+        include_str!("../../../../runtime/js/onsa_test_host.js"),
+        "\n",
+        include_str!("wasm.js"),
+        "\n",
+        include_str!("../wasm.js")
+    );
     let done =
         c::run_program(Path::new("node"), &["-e".into(), script.into()], c::Runner::Native, input, c::RUN_TIMEOUT)?;
     if !done.status.is_some_and(|s| s.success()) {

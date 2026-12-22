@@ -91,8 +91,8 @@ pub enum Command {
         /// Run only the tests whose full name (`dsp.voice "decays"`), and with `--flows` the flows whose path, contains this text
         #[arg(long)]
         filter: Option<String>,
-        /// Compare rendered flow outputs with all host backends
-        #[arg(long, value_parser = ["all"])]
+        /// Compare rendered flow outputs with the selected backends
+        #[arg(long, value_parser = ["all", "c", "wasm"])]
         backends: Option<String>,
         /// Also check exported flows (matched by path with `--filter`)
         #[arg(long)]
@@ -332,8 +332,14 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
             against(io, &opts, &target, &path.paths)
         }
         Command::Test { json, filter, backends, flows, seed, target, against: _, path } => {
-            let opts =
-                onsa_driver::TestOptions { filter, seed, compare_c: backends.is_some(), flows, ..Default::default() };
+            use onsa_driver::backends::Backends;
+            let backends = backends.map(|s| match s.as_str() {
+                "c" => Backends::C,
+                "wasm" => Backends::Wasm,
+                "all" => Backends::All,
+                _ => unreachable!(),
+            });
+            let opts = onsa_driver::TestOptions { filter, seed, backends, flows, ..Default::default() };
             test(io, json, opts, target.as_deref(), &path.paths)
         }
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
@@ -844,8 +850,8 @@ fn test(
             onsa_diag::internal::bug(None, format!("unsupported strict-ftz target: {}", settings.platform.triple))
         })
     });
-    if opts.compare_c {
-        onsa_driver::backends::check_host_fp(opts.fp).map_err(|e| cannot_work(io, e))?;
+    if let Some(backends) = opts.backends {
+        onsa_driver::backends::check_host_fp(opts.fp, backends).map_err(|e| cannot_work(io, e))?;
     }
     let purpose = if opts.flows { Purpose::TestFlows } else { Purpose::Test };
     let module = lowered(io, form, &mut loaded, purpose)?;

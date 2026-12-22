@@ -1,0 +1,3 @@
+[package]
+name = "states"
+edition = "2026"

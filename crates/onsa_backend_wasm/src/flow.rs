@@ -144,7 +144,7 @@ pub(super) fn publish(
     b.guarded(e.at, |b| {
         let fp = b.fp;
         let slot = |i: u32| Loc::Mem(fp, frame.locals[i as usize - 1].unwrap(), m.fn_(process).params[i as usize].ty);
-        if e.event_out.is_some() {
+        if e.output.is_none() {
             b.put([output.load()]); // destination of the returned count
         }
         b.put([STATE.load()]);
@@ -159,6 +159,8 @@ pub(super) fn publish(
             b.end();
             b.write(mark, [I32Const(READY.into())], e.at);
             b.end();
+        }
+        if f.params.is_some() {
             b.put([PARAMS.load()]);
         }
         let mut first = 1 + u32::from(f.params.is_some());
@@ -178,7 +180,7 @@ pub(super) fn publish(
                 b.load(dst);
             }
         }
-        if e.event_out.is_some() {
+        if e.output.is_none() {
             if e.input.is_none() {
                 b.put([frames.load()]);
             }
@@ -187,7 +189,7 @@ pub(super) fn publish(
             }
         }
         b.put([call(process)]);
-        if e.event_out.is_some() {
+        if e.output.is_none() {
             b.put([place::store(m, Types::U32, 8)]);
         }
     });

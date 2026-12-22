@@ -1,0 +1,19 @@
+//! A call of `render` through a function, from another module, with 0 and with 1 samples.
+
+use std.dsp.test.impulse
+use ch.widen
+
+fn run(n: U32) -> U32 uses {Alloc} {
+  let o = widen.render(widen.Params { g: 0.5 }, [impulse(n), impulse(n)], 48000.0)
+  assert o.both[0].len() == n && o.both[1].len() == n
+  if n > 0 {
+    assert o.sum[0] == 2.0
+    assert o.both[0][0] == 0.5
+  }
+  o.sum.len()
+}
+
+test "no samples and one sample" {
+  assert run(0) == 0
+  assert run(1) == 1
+}

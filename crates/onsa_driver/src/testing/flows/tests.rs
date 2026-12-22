@@ -1,5 +1,6 @@
 //! Automatic checks of exports (§9.2, §11.6, §13.4, §18.1, §18.2).
 use super::*;
+use crate::backends::Backends;
 use crate::{TestReport, TestRun, run_tests, testing::tests::lower};
 
 pub(super) fn edit(opts: &TestOptions, start: u32, out: &Value, mut used: Value) -> Value {
@@ -38,7 +39,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
 @export pub flow skip_sample(bits: U32 at sample) -> U32 at sample { bits }
 @export pub flow stereo(x: [F32; 2] at sample) -> [F32; 2] at sample { x }
 test "also" { let _ = echo.render([], 2, 48000.0) }"#,
-        TestOptions { compare_c: true, ..Default::default() },
+        TestOptions { backends: Some(Backends::All), ..Default::default() },
     );
     assert_eq!(r.tests.len(), 1);
     assert_eq!(r.flows.len(), 7);
@@ -128,7 +129,7 @@ fn both_c_builds_and_count_once() {
     let src = r#"use std.math.exp
 @export pub flow curve(x: F32 at sample) -> F32 at sample { exp(x) }
 test "manual" { let _ = curve.render([0.0], 48000.0) }"#;
-    let opts = TestOptions { compare_c: true, ..Default::default() };
+    let opts = TestOptions { backends: Some(Backends::All), ..Default::default() };
     let r = run(src, opts.clone());
     assert_eq!((r.compared, r.stats.len()), (Some(2), 1));
     assert_eq!(r.flows[0].status(), "ok");
@@ -168,7 +169,7 @@ fn c_only_panic_and_normal_difference() {
 @export pub flow hits(x: F32 at sample) -> F32 at event { if x > 0.0 { Some(x) } else { None } }
 test "manual" { let _ = curve.render([0.0], 48000.0) }"#,
         TestOptions {
-            compare_c: true,
+            backends: Some(Backends::All),
             edit_c: Some(|_, soft, src| {
                 let at = src.find("onsa__test_write(&(uint32_t){0}").unwrap();
                 src.insert_str(
@@ -197,7 +198,7 @@ fn normal_difference_is_shared_with_manual_renders() {
 @export pub flow gain(x: F32 at sample) -> F32 at sample { x }
 test "manual" { let _ = gain.render([0.0], 48000.0) }"#,
         TestOptions {
-            compare_c: true,
+            backends: Some(Backends::All),
             edit_c: Some(|_, soft, src| {
                 assert!(!soft);
                 let at = src.find("onsa__test_write(&(uint32_t){0}").unwrap();
