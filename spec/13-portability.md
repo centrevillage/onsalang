@@ -34,10 +34,10 @@
 | C++ | ヘッダのみのクラス | 計画 |
 | Rust | `#![no_std]` の struct と impl | 計画 |
 | JavaScript / TypeScript | AudioWorklet で使えるクラス（`Float32Array`、`Math.fround`） | 計画 |
-| WASM | Onsa Core から直接出力。線形メモリに状態を置き、`init` / `reset` / `process` を export。AudioWorklet 用の glue を同梱 | 計画（ブラウザの IDE に要るので、JavaScript より先に作る） |
+| WASM | Onsa Core から直接出力。§14.2 の C の API を公開する `.wasm` と、AudioWorklet 用の包み（§14.4） | 計画（ブラウザの IDE に要るので、JavaScript より先に作る） |
 
 - 生成されるコードは、ソースの名前を保つ（状態のフィールド名は `let` の名前、パラメータ名は入力の名前）。生成されたコードを人間が監査できることを目的とする。
-- `@param` のメタデータは、各言語の定数表として出力する。
+- `@param` のメタデータは、各言語の定数表として出力する（WASM はカスタムセクション、§14.4）。
 - 段階 1 では、言語全体（fn 世界の効果、handler、Shared 型）は C / LLVM / WASM のバックエンドだけが扱う。他の変換先へは段階 2 で広げる。
 
 ### 13.4 バックエンド間のビット一致
@@ -108,7 +108,7 @@
 | ブロックする効果 | ブロックできない変換先（JavaScript）では、効果行に `blocking` の効果を含む関数を `async` 関数にし、呼び出しを `await` にする | ブロックするかどうかが効果行だけで決まる（§8.2） |
 | `Str` | UTF-8 の変換先ではそのまま。JavaScript では UTF-8 のバイト列（`Uint8Array`）で持ち、JS の API との境界で変換する。リテラルは変換時に符号化しておく | 長さと位置をバイト単位で定義した（§4.2） |
 | `Map` / `Set` | 挿入順を保つ表（JS の `Map`、C / Rust では挿入順の索引付き表） | 反復の順序を挿入順と定義した（§4.3） |
-| panic | C: ターゲットの panic 設定。C++ / Rust / JS: 回復しない例外や abort に対応させる | panic は回復可能なエラーと分かれている（`Result`） |
+| panic | C / WASM: ターゲットの panic 設定。C++ / Rust / JS: 回復しない例外や abort に対応させる | panic は回復可能なエラーと分かれている（`Result`） |
 | `target` 宣言 | 変換先ごとの実装モジュールを `bind` で割り当てる | ソースに `cfg` が無い |
 
 既知の差（未解決、§19）:

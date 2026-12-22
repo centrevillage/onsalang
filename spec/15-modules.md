@@ -185,7 +185,7 @@ fast_budget = 262144    # 任意。export する flow の fast 領域がこれ�
 | | `lang` | `kind = "source"` で必須。変換先の言語（`"c"`、`"js"`、§13） |
 | | `fp` | `"strict"`（既定）、`"strict-ftz"`（§15.5） |
 | | `provides` | 標準の効果（§8.2）の名前の配列。既定は空で、ヒープ（`Alloc`）を含め、与える効果は全て書く |
-| | `panic` | `"poison"`、`"trap"`、`"reset"`、`"halt"`。既定は §9.2。プラグインのターゲットに `"reset"` は書けない（E1103。`onsa_reset_hook` を用意するファームウェアが無い） |
+| | `panic` | `"poison"`、`"trap"`、`"reset"`、`"halt"`。既定は §9.2。プラグインと `wasm-worklet` のターゲットに `"reset"` は書けない（E1103。`onsa_reset_hook` を用意するファームウェアが無い）。`wasm-worklet` の `"trap"`・`"halt"` は、この版では E0200 |
 | | `panic_messages` | 真偽値。既定は `true`（§9.2） |
 | | `main_frame` | `"stack"`（既定）、`"static"`（§12.5） |
 | `[targets.<名前>.memory]` | `bulk` | 真偽値。既定は `false`（§12.4） |

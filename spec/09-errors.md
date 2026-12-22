@@ -53,12 +53,12 @@ poisoned の実現と、ターゲットの `panic` 設定:
 
 | `panic` | 挙動 | 既定 |
 |---|---|---|
-| `"poison"` | export の wrapper で `setjmp` し、panic で `longjmp` する。rt の境界では poisoned、`main` では終了。`jmp_buf` は export の wrapper のローカル（スタック）に置き、状態には入れない。`SIZE` / `ALIGN` は libc に依存しない（§12.4。wrapper のスタックは `audit --stack` に数える） | ホスト環境の既定。`setjmp` のある libc（newlib、picolibc）を持つ組込みでも選べる |
+| `"poison"` | export の wrapper で `setjmp` し、panic で `longjmp` する。rt の境界では poisoned、`main` では終了。`jmp_buf` は export の wrapper のローカル（スタック）に置き、状態には入れない。`SIZE` / `ALIGN` は libc に依存しない（§12.4。wrapper のスタックは `audit --stack` に数える） | ホスト環境と `wasm-worklet` の既定。`setjmp` のある libc（newlib、picolibc）を持つ組込みでも選べる |
 | `"trap"` | 即座にトラップ命令。デバッガで止める用。poisoned にはならない | |
 | `"reset"` | ファームウェアが用意する `onsa_reset_hook()` を呼んで機器をリセットする（§14.2）。本番の組込み用 | OS の無いプラットフォームの既定 |
 | `"halt"` | 停止する | |
 
-WASM では panic はトラップになり、同梱の glue が捕まえて poisoned にする（`"poison"` と同じ意味）。`"trap"` / `"reset"` / `"halt"` では rt の中の panic も設定に従い、インスタンスは poisoned にならない。
+WASM の `"poison"` は C と同じに振る舞う（§14.4）。`"trap"` / `"reset"` / `"halt"` では rt の中の panic も設定に従い、インスタンスは poisoned にならない。
 
 ---
 
