@@ -7,8 +7,8 @@ use onsa_interp::{ArrayData, Interp, Value, random::Rng, show};
 
 pub(super) const IN_PLACE: u8 = 2;
 pub(super) const SHIFTED: u8 = 4;
-pub(super) const HOST_FTZ: u8 = 8;
-pub(super) const ROUND_UP: u8 = 16;
+const HOST_FTZ: u8 = 8;
+const ROUND_UP: u8 = 16;
 const CROSS: u8 = 32;
 const SHARED_INPUTS: u8 = 64;
 const FLAGS: [(u8, &str); 6] = [
@@ -134,7 +134,8 @@ impl Maker<'_, '_> {
                 }
                 let frames =
                     if long { width } else { FRAMES[self.pick(FRAMES.len() as u32) as usize].min(self.max_frames) };
-                let b = self.block(frames, first.then_some(index % 3 != 0), &mut signal);
+                // Alternate across the three rates so each starts both with and without params.
+                let b = self.block(frames, first.then_some(index % 2 != 0), &mut signal);
                 first = false;
                 Step::Process(b)
             })
@@ -242,6 +243,20 @@ fn samples(signal: Signal, ty: CTy, frames: u32, mut rng: Option<&mut Rng>, ftz:
     } else {
         ArrayData::Any(samples.map(Value::F64).collect())
     }
+}
+
+pub(super) fn without_host_flags(steps: &[Step]) -> Option<Vec<Step>> {
+    let flags = ROUND_UP | HOST_FTZ;
+    if !steps.iter().any(|s| matches!(s, Step::Process(b) if b.flags & flags != 0)) {
+        return None;
+    }
+    let mut plain = steps.to_vec();
+    for step in &mut plain {
+        if let Step::Process(b) = step {
+            b.flags &= !flags;
+        }
+    }
+    Some(plain)
 }
 
 /// A smaller script that `fails` too: drop steps, then make each of the rest plain. At most `budget` runs.

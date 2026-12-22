@@ -161,6 +161,7 @@ int tnd_lag_process(tnd_lag* s, const gen_lag_params* p, const gen_lag_event* ev
 
 /// `WRONG` 0 is right; each other value has one of the usual mistakes.
 const TUNED_C: &str = r#"#include "tnd_lag.h"
+#undef gen_bad_process /* The interpreter test substitutes it only in the harness. */
 #include <stdlib.h>
 #include "onsa__runtime.h"
 #include "onsa_harness.h"
@@ -206,6 +207,7 @@ int tnd_lag_init(tnd_lag* s, void* bulk, float rate) {
   if (WRONG == 16) feraiseexcept(FE_INVALID);
   s->y = s->bias = 0;
   s->g = WRONG == 6 ? 0 : 0.5f;
+  if (WRONG == 29 && rate != 48000.0f) s->g = 0.25f;
   return 0;
 }
 void tnd_lag_reset(tnd_lag* s) {
@@ -291,6 +293,7 @@ fn a_tuned_c_is_compared_with_the_generated_one() {
         (26, "floating-point"),
         (27, "host rounding up"),
         (28, "host in FTZ"),
+        (29, "params NULL"),
     ] {
         let flow = match wrong {
             7 | 8 => "bad",
@@ -298,7 +301,9 @@ fn a_tuned_c_is_compared_with_the_generated_one() {
             _ => "lag",
         };
         let command = format!("WRONG={wrong} ./h");
-        let r = run(d.root(), &["test", "--target", "c", "--against", &command, "--filter", flow]);
+        // The long script with seed 2 still has host rounding up when the shrink budget runs out.
+        let seed = if wrong == 22 { "2" } else { "0" };
+        let r = run(d.root(), &["test", "--target", "c", "--against", &command, "--filter", flow, "--seed", seed]);
         assert_eq!(r.code, 1, "{wrong}: {}{}", r.stdout, r.stderr);
         assert!(r.stdout.contains(says), "{wrong}: {}", r.stdout);
         if matches!(wrong, 5 | 14 | 16 | 17 | 26) {
@@ -311,20 +316,30 @@ fn a_tuned_c_is_compared_with_the_generated_one() {
                 e.g. `fenv_t e; fegetenv(&e); fesetenv(FE_DFL_ENV);` … `fesetenv(&e);` (spec §15.5).\n";
             assert!(r.stdout.ends_with(advice), "{}", r.stdout);
             assert!(!r.stdout.contains("Compile the tuned C"));
+        } else {
+            assert!(!r.stdout.contains("Set the floating-point environment"), "{wrong}: {}", r.stdout);
         }
         match wrong {
             1..=5 => assert_eq!(r.stdout.matches("\n    step ").count(), [0, 4, 3, 2, 2, 2][wrong], "{}", r.stdout),
             6 => assert!(r.stdout.contains("-ffp-contract=off")),
+            15 | 16 => assert!(!r.stdout.contains("second instance"), "{}", r.stdout),
+            18 => assert!(
+                r.stdout.contains("\n    a second instance (init 44100 Hz) is made before step 1\n"),
+                "{}",
+                r.stdout
+            ),
             20 => {
                 let between = "\n    between them, a second instance (init 44100 Hz) processes the input of step 2 \
                     with the default parameters\n";
                 assert!(r.stdout.contains(between), "{}", r.stdout);
             }
+            22 => assert!(!r.stdout.contains("host rounding up") && !r.stdout.contains("host in FTZ"), "{}", r.stdout),
             25 => assert!(
                 r.stdout.contains("step 1: process 1 frames of silence, params NULL, in place\n"),
                 "{}",
                 r.stdout
             ),
+            29 => assert!(!r.stdout.contains("step 0: init 48000 Hz"), "{}", r.stdout),
             _ => {}
         }
     }
@@ -335,12 +350,33 @@ fn a_tuned_c_is_compared_with_the_generated_one() {
     // The original script resets at step 2, so the first interleaved process is step 5.
     assert!(r.stdout.contains("step 2: reset\n"), "{}", r.stdout);
     assert!(r.stdout.contains("processes the input of step 5 with the default parameters\n"), "{}", r.stdout);
+    let transient = "if [ -e seen6 ]; then WRONG=0 ./h; else touch seen6; WRONG=6 ./h; fi";
+    let r = run(d.root(), &["test", "--target", "c", "--against", transient, "--filter", "lag"]);
+    assert_eq!(r.code, 1);
+    assert!(r.stdout.contains("not reduced") && r.stdout.contains("Compile the tuned C"), "{}", r.stdout);
     let r = against(&d, "WRONG=21 ./h");
     assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("flow dsp.bad failed") && r.stderr.contains("dsp.lag"), "{}{}", r.stdout, r.stderr);
     let once = "if [ -e once ]; then WRONG=0 ./h; else touch once; WRONG=3 ./h; fi";
     let r = run(d.root(), &["test", "--target", "c", "--against", once, "--filter", "lag"]);
     assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
+}
+
+#[test]
+fn only_the_tuned_c_gets_advice_on_a_strict_ftz_target() {
+    let d = package("against_ftz_advice", LAG);
+    d.write("onsa.toml", &MANIFEST.replace("panic = ", "fp = \"strict-ftz\"\npanic = "));
+    d.write("tnd_lag.h", &format!("{TUNED_H}#define gen_bad_process tnd_bad_process\n"));
+    d.write("tnd_lag.c", TUNED_C);
+    build(&d, &["dsp.lag=tnd_"]);
+    compile(&d, "h", &["tnd_lag.c"]);
+    let r = run(d.root(), &["test", "--target", "c", "--against", "WRONG=7 ./h", "--filter", "bad"]);
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("the interpreter") && r.stdout.contains("123"), "{}", r.stdout);
+    assert!(!r.stdout.contains("Compile the tuned C") && !r.stdout.contains("Set the floating-point environment"));
+    let r = run(d.root(), &["test", "--target", "c", "--against", "WRONG=6 ./h", "--filter", "lag"]);
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.ends_with("-ffp-contract=off. A strict-ftz target also needs FTZ/DAZ on.\n"), "{}", r.stdout);
 }
 
 /// Of `strict-ftz`, no input is subnormal: the values of those are not promised (§15.5).

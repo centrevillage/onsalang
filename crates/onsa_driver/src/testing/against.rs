@@ -116,20 +116,21 @@ impl AgainstReport {
             out.push_str(&format!(", {} requests sent again", self.again));
         }
         out.push_str(")\n");
-        if self.compile_hint {
-            out.push_str(
-                "Compile the tuned C with the flags at the top of the generated C, including -ffp-contract=off.\n",
-            );
-        }
-        if self.environment_hint {
-            out.push_str(
-                "Set the floating-point environment on entry and put the host's back on return, \
-                e.g. `fenv_t e; fegetenv(&e); fesetenv(FE_DFL_ENV);` … `fesetenv(&e);` (spec §15.5).",
-            );
+        let mut advise = |text: &str| {
+            out.push_str(text);
             if self.ftz {
                 out.push_str(" A strict-ftz target also needs FTZ/DAZ on.");
             }
             out.push('\n');
+        };
+        if self.compile_hint {
+            advise("Compile the tuned C with the flags at the top of the generated C, including -ffp-contract=off.");
+        }
+        if self.environment_hint {
+            advise(
+                "Set the floating-point environment on entry and put the host's back on return, \
+                e.g. `fenv_t e; fegetenv(&e); fesetenv(FE_DFL_ENV);` … `fesetenv(&e);` (spec §15.5).",
+            );
         }
         out
     }
@@ -298,6 +299,7 @@ struct Pair<'a, 'm> {
     ticks: [u32; 2],
     frames: u64,
     step: usize,
+    second: bool,
     hint: Option<Hint>,
 }
 
@@ -378,6 +380,7 @@ impl Run<'_> {
                     ticks: [u32::MAX; 2],
                     frames: 0,
                     step: 0,
+                    second: false,
                     hint: None,
                 };
                 let sides = format!("{} and {name}", names[tested]);
@@ -473,8 +476,8 @@ impl<'m> Pair<'_, 'm> {
         budget: usize,
     ) -> Result<Verdict, Stop> {
         let input = input_channels(self.run.interp, self.flow);
-        let original_hint = self.hint;
-        let describe_steps = |steps: &[Step], omitted: usize, message| {
+        let (original_hint, original_second) = (self.hint, self.second);
+        let describe_steps = |steps: &[Step], second: bool, omitted: usize, message| {
             let mut lines = vec![format!("init {rate} Hz")];
             let mut numbers = Vec::new();
             for (i, step) in steps.iter().enumerate().skip(omitted) {
@@ -483,10 +486,17 @@ impl<'m> Pair<'_, 'm> {
                     numbers.push((i + 1).to_string());
                 }
             }
-            let between = (!numbers.is_empty()).then(|| format!(
-                "between them, a second instance (init {} Hz) processes the input of step {} with the default parameters",
-                other_rate(rate), numbers.join(", ")
-            ));
+            let between = second.then(|| {
+                let second = format!("a second instance (init {} Hz)", other_rate(rate));
+                if numbers.is_empty() {
+                    format!("{second} is made before step 1")
+                } else {
+                    format!(
+                        "between them, {second} processes the input of step {} with the default parameters",
+                        numbers.join(", ")
+                    )
+                }
+            });
             Verdict::Different { message, steps: lines, omitted, between }
         };
         for fresh in [false, true] {
@@ -505,12 +515,22 @@ impl<'m> Pair<'_, 'm> {
             // A static variable may have survived init even in a successful reduction.
             self.restart(link)?;
             if let Some(message) = self.attempt(link, rate, &small)? {
-                return Ok(describe_steps(&small[..self.step], 0, message));
+                let small = &small[..self.step];
+                let second = self.second;
+                // A host flag left by the shrink budget need not have caused the difference.
+                if let Some(plain) = script::without_host_flags(small) {
+                    self.restart(link)?;
+                    if let Some(message) = self.attempt(link, rate, &plain)? {
+                        return Ok(describe_steps(&plain[..self.step], self.second, 0, message));
+                    }
+                    self.hint = Some(Hint::Environment);
+                }
+                return Ok(describe_steps(small, second, 0, message));
             }
         }
         self.hint = original_hint;
         let message = format!("{message} (not reproducible; not reduced, showing the original tail)");
-        Ok(describe_steps(steps, steps.len().saturating_sub(8), message))
+        Ok(describe_steps(steps, original_second, steps.len().saturating_sub(8), message))
     }
 
     fn attempt(&mut self, link: &mut Link, rate: f32, steps: &[Step]) -> Result<Option<String>, Stop> {
@@ -532,6 +552,7 @@ impl<'m> Pair<'_, 'm> {
 
     fn steps(&mut self, link: &mut Link, rate: f32, steps: &[Step]) -> Result<Option<String>, Stop> {
         self.step = 0;
+        self.second = false;
         self.hint = None;
         let mut interpreted = None;
         let expected = match self.reference {
@@ -548,6 +569,7 @@ impl<'m> Pair<'_, 'm> {
             return Ok(Some(d));
         }
         let [_, guards, _] = self.init(link, BETWEEN, self.tested, other_rate(rate))?;
+        self.second = true;
         if guards != 0 {
             return Ok(Some(format!("second init: {}", complaint(guards, &mut self.hint))));
         }
@@ -589,9 +611,6 @@ impl<'m> Pair<'_, 'm> {
                 Some(format!("{at}: {d}"))
             });
             if difference.is_some() {
-                if b.flags & (script::ROUND_UP | script::HOST_FTZ) != 0 {
-                    self.hint = Some(Hint::Environment);
-                }
                 return Ok(difference);
             }
             self.frames += u64::from(b.frames);
