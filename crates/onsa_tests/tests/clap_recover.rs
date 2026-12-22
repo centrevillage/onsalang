@@ -956,6 +956,24 @@ mod u2 {
     }
 
     #[test]
+    fn a_host_that_goes_on_after_a_failed_activation_gets_silence() {
+        let x = signal(570, 64);
+        let call = |s: Script| s.cmd("reset").process(Mode::Separate, &[64, 0], std::slice::from_ref(&x)).cmd("reset");
+        let good = |s: Script| s.activate(48000.0, 64).process(Mode::Separate, &[64], std::slice::from_ref(&x));
+        // Before and after an activation that works, and in place.
+        let mut s = good(call(made("init_boom").activate(96000.0, 64)));
+        s = good(call(s.deactivate().activate(96000.0, 64)).process(Mode::InPlace, &[64], std::slice::from_ref(&x)));
+        let r = run(s);
+        let runs = processes(&r);
+        for k in [0, 2, 3] {
+            assert_eq!(runs[k].outs, zeros(64), "{k}: silence");
+        }
+        for k in [1, 4] {
+            assert_outputs("the next activation", &runs[k], &[faded(&x, &gains(48000.0))], 0);
+        }
+    }
+
+    #[test]
     fn an_init_that_panics_fails_the_activation_and_logs_and_a_good_rate_works() {
         // init_boom indexes out of its array in _init for a rate of 60000 or more.
         let x = signal(560, 200);

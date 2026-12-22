@@ -84,6 +84,7 @@ typedef struct {
   clap_host_t host;
   unsigned changed, in_ports, out_ports;
   int alive, active, processing;
+  int failed; /* the last activate gave false: reset and process are called all the same, as REAPER does (S-1484) */
   uint32_t max;
   int64_t steady;
   unsigned rescans, rescan_flags; /* clap_host_params.rescan of this instance, from its create */
@@ -634,11 +635,11 @@ static void do_process(Inst *s) {
 
 static void close_inst(Inst *s) {
   if (s->processing) s->p->stop_processing(s->p);
-  if (s->active) {
-    s->p->deactivate(s->p);
+  if (s->active) s->p->deactivate(s->p);
+  if (s->active || s->failed) {
     for (int d = 0; d < 2; d++) for (unsigned i = 0; i < MAXP; i++) for (unsigned c = 0; c < MAXC; c++) { free(s->buf[d][i][c]); s->buf[d][i][c] = NULL; }
   }
-  s->processing = s->active = 0;
+  s->processing = s->active = s->failed = 0;
 }
 
 #ifdef ONSA_DRIVER_SANITIZED
@@ -706,9 +707,11 @@ int main(int argc, char **argv) {
     } else if (!strcmp(w, "activate")) {
       double rate; unsigned max;
       if (scanf(" %lf %u", &rate, &max) != 2 || !scan(s)) return 2;
+      if (s->failed) close_inst(s);
       s->max = max;
       s->active = s->p->activate(s->p, rate, 1, max);
-      for (int d = 0; s->active && d < 2; d++)
+      s->failed = !s->active;
+      for (int d = 0; d < 2; d++)
         for (unsigned i = 0; i < (d ? s->in_ports : s->out_ports); i++)
           for (unsigned c = 0; c < s->port[d][i].channel_count; c++) s->buf[d][i][c] = malloc(max * sizeof(float));
       printf("activate %d\n", s->active);
@@ -739,7 +742,7 @@ int main(int argc, char **argv) {
       e->flush(s->p, &in, &out);
       printf("flush ok\n");
     } else if (!strcmp(w, "process")) {
-      if (!s->active) return 2;
+      if (!s->active && !s->failed) return 2;
       do_process(s);
     } else if (!strcmp(w, "noteports")) {
       do_noteports(s->p);
@@ -778,7 +781,7 @@ int main(int argc, char **argv) {
       }
       s->nlogs = s->callbacks = 0;
     } else if (!strcmp(w, "reset")) {
-      if (!s->active) return 2;
+      if (!s->active && !s->failed) return 2;
       s->p->reset(s->p); printf("reset ok\n");
     } else if (!strcmp(w, "deactivate") || !strcmp(w, "destroy")) {
 #ifdef ONSA_DRIVER_SANITIZED

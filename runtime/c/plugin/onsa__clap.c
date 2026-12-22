@@ -158,6 +158,7 @@ static void onsa__refresh(onsa__clap* c, onsa__call* call) {
 }
 
 static void CLAP_ABI onsa__reset(const clap_plugin_t* p);
+static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const clap_process_t* q);
 
 static void onsa__notify(onsa__clap* c, unsigned error) {
   if (c->log && !(atomic_fetch_or(&c->errors, error) & error)) c->host->request_callback(c->host);
@@ -340,14 +341,32 @@ static void onsa__initialized(onsa__clap* c) {
   atomic_store(&c->changed, true);
 }
 
+/* While an activation has failed there is no state. A host may still call (REAPER 7.86 calls reset when it renders,
+   S-1484), so these take the places of the two calls that need one: no check in a call that works. */
+static void CLAP_ABI onsa__reset_nothing(const clap_plugin_t* p) { (void)p; }
+static clap_process_status CLAP_ABI onsa__process_nothing(const clap_plugin_t* p, const clap_process_t* q) {
+  onsa__clap* c = onsa__self(p);
+  for (uint32_t i = 0; i < c->flow->out_ports; i++) {
+    q->audio_outputs[i].constant_mask = 0;
+    for (uint32_t ch = 0; ch < c->flow->out_port[i].channels; ch++)
+      memset(q->audio_outputs[i].data32[ch], 0, q->frames_count * sizeof(float));
+  }
+  if (c->flow->param_count) onsa__events(c, q->in_events, NULL); /* The values wait for an activation that works. */
+  return CLAP_PROCESS_CONTINUE;
+}
+
 static bool CLAP_ABI onsa__activate(const clap_plugin_t* p, double sample_rate, uint32_t min, uint32_t max) {
   onsa__clap* c = onsa__self(p);
   (void)min;
   if (!onsa__instance_start(&c->inst, c->flow, (float)sample_rate) || !onsa__allocate_events(c, max)) {
     onsa__instance_free(&c->inst);
+    c->plugin.reset = onsa__reset_nothing;
+    c->plugin.process = onsa__process_nothing;
     if (c->log) c->log->log(c->host, CLAP_LOG_ERROR, c->messages->activate);
     return false;
   }
+  c->plugin.reset = onsa__reset;
+  c->plugin.process = onsa__process;
   atomic_store(&c->errors, 0);
   c->inst.rate = sample_rate;
   c->reported = 0;
