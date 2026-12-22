@@ -2537,13 +2537,13 @@ def cmd_stale(args):
 # ---------------------------------------------------------------- names (X-31, 238th session): what `単位` names
 
 UNIT = "単位"  # the label whose lines `names` reads
-NAMES_IN = ("crates", "tests")  # where a name of `単位` is looked for (W8-12's and the 223rd session's idea)
+NAMES_IN = ("crates", "runtime", "tests")  # where a name of `単位` is looked for (W8-12's and the 223rd session's idea)
 COMMIT_SPAN = re.compile(r"[0-9a-f]{7,40}")  # a code span that is a short ID of a commit
 NAME_SPAN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*")  # `name`, `Env::interval`
 NAMES_HELP = """\
 出力の行（タブ区切り。並びは `単位` の行の順で、同じ字は最初の行に一つ。無いものがあっても終了コードは 0）:
   commit  <短縮 ID>  there | missing | ambiguous  <経路:行>  <同じ字の出た数>   コミットとして git にあるか
-  name    <名前>     there | missing              <経路:行>  <同じ字の出た数>   crates/・tests/ の文字のファイルに語としてあるか
+  name    <名前>     there | missing              <経路:行>  <同じ字の出た数>   crates/・runtime/・tests/ の文字のファイルに語としてあるか
 読み方: 読むのは作業のファイルの `単位` の箇条の行（下の行も）のバッククォートの中だけ。小文字の 16 進の 7〜40 字は短縮 ID、
   語（`a::b` は `::` で分けた語の全て）は名前、他（経路、式、空白を含むもの）は数えるだけ。名前は git の追跡する
   ファイルと無視しない未追跡のファイルの語で探す（build の出力は外れる）。過去の名前を記録として
@@ -2982,8 +2982,8 @@ COMMANDS = {
                "文書の点検で、済んだ決定や直しを待つと書いたままの持ち越しを探すとき。既定は DONE でない作業だけ（`--all` で全て）",
                "docs.py stale"),
     "names": C(names_args, cmd_names, ("parent", "docs"),
-               "作業の `単位` の行のバッククォートの中の短縮 ID（コミットとして git にあるか）と名前（`crates/`・`tests/` に語として"
-               "あるか）を、there・missing と経路:行で並べる（知らせるだけ。終了コードは 0）",
+               "作業の `単位` の行のバッククォートの中の短縮 ID（コミットとして git にあるか）と名前（`crates/`・`runtime/`・`tests/` に"
+               "語としてあるか）を、there・missing と経路:行で並べる（知らせるだけ。終了コードは 0）",
                "文書の点検と、作業の `単位` の行を写した後に、行が名指すコミットとテストの関数名などが実在するかを確かめるとき"
                "（過去の名前を記録として書いた行も並ぶので、missing は読んで判じる）",
                "docs.py names W8-19"),
