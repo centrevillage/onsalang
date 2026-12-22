@@ -38,10 +38,10 @@ pub flow seq(x: F32 at sample) -> U8 at event { Some(7) }
 flow leaf(p: U32 at param) -> U32 at event { Some(p + sample_tick()) }
 
 @export
-pub flow fast(@param(default: 100) p: U32 at param) -> U32 at event { Some(leaf~(p).up~(4)) }
+pub flow fast(@param(min: 0, max: 100, default: 100) p: U32 at param) -> U32 at event { Some(leaf~(p).up~(4)) }
 
 @export
-pub flow deep(@param(default: 100) p: U32 at param) -> U32 at event { Some(fast~(p).up~(2)) }
+pub flow deep(@param(min: 0, max: 100, default: 100) p: U32 at param) -> U32 at event { Some(fast~(p).up~(2)) }
 @export
 pub flow plain(x: F32 at sample) -> F32 at sample { x }
 "##;

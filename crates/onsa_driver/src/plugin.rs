@@ -7,7 +7,7 @@ use onsa_backend_c::CUnit;
 use onsa_backend_c::plugin::{Plugin, glue};
 use onsa_core::export::{ExportPlan, Signal, event_inputs};
 use onsa_core::params::ParamInputMeta;
-use onsa_core::{FloatKind, Module, ParamInfo, ParamKey, ParamKind, ParamNumber, StdEvent, TyKind};
+use onsa_core::{FloatKind, Module, ParamInfo, ParamKey, ParamNumber, StdEvent, TyKind};
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Code, Diagnostic, Stage};
 use onsa_sema::{Clock, def::InputMeta};
@@ -80,13 +80,8 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
 
 fn param_error(p: &ParamInfo) -> Option<&'static str> {
     use ParamNumber::Int;
-    if p.kind == ParamKind::Bool {
-        return None;
-    }
-    let (Some(min), Some(max)) = (p.number(ParamKey::Min), p.number(ParamKey::Max)) else {
-        return Some("a numeric plugin `@param` requires both `min` and `max` (§11.7)");
-    };
-    if let (Int(min), Int(max), Int(step)) = (min, max, p.number(ParamKey::Step).unwrap_or(Int(1)))
+    let (min, max) = (p.number(ParamKey::Min), p.number(ParamKey::Max));
+    if let (Some(Int(min)), Some(Int(max)), Int(step)) = (min, max, p.number(ParamKey::Step).unwrap_or(Int(1)))
         && max - min > step * (1 << 24)
     {
         return Some("an integer plugin `@param` requires `(max - min) / step <= 2^24` (§11.7)");

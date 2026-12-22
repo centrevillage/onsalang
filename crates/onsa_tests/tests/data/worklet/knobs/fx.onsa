@@ -20,13 +20,13 @@ pub flow read(
   quarter: F32 at param,
   @param(min: 1, max: 16, step: 2, default: 3)
   odd: I16 at param,
-  @param(default: 3)
+  @param(min: -128, max: 127, default: 3)
   plain: I8 at param,
   @param(default: true)
   on: Bool at param,
   @param(min: 20.0, max: 20000.0, default: 1000.0, scale: "log")
   freq: F32 at param,
-  @param(default: 0.25)
+  @param(min: -F32.MAX, max: F32.MAX, default: 0.25)
   free: F32 at param,
   @param(min: 0.0, max: 1.0, step: 0.1, default: 0.27, id: "off.step")
   off: F32 at param,

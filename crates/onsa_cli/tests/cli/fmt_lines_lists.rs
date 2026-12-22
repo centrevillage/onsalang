@@ -594,10 +594,10 @@ fn single_kinds() -> Vec<Kind> {
             head: &["flow g("],
             pre: "  @param(",
             pad: false,
-            elems: &["default: 0.5"],
+            elems: &["default: true"],
             close: ")",
             post: "",
-            tail: &["  level: F32 at param,", ") -> F32 at sample {", "  level", "}"],
+            tail: &["  level: Bool at param,", ") -> Bool at sample {", "  level", "}"],
         },
         Kind {
             name: "the elements of a variant",
@@ -1044,20 +1044,41 @@ fn the_attribute_of_an_input_stays_on_the_line_of_the_input_in_the_one_line_form
     let cases = vec![
         case(
             "the one-line form",
-            &["flow f(@param( default:0.0 )   x: F32 at param, y: F32 at sample) -> F32 at sample {", "  y", "}"],
-            &["flow f(@param(default: 0.0) x: F32 at param, y: F32 at sample) -> F32 at sample {", "  y", "}"],
+            &[
+                "flow f(@param(min: 0.0, max: 1.0,  default:0.0 )   x: F32 at param, y: F32 at sample) -> F32 at sample {",
+                "  y",
+                "}",
+            ],
+            &[
+                "flow f(@param(min: 0.0, max: 1.0, default: 0.0) x: F32 at param, y: F32 at sample) -> F32 at sample {",
+                "  y",
+                "}",
+            ],
         ),
         case(
             "the one-line form, an attribute after the first input",
-            &["flow f(y: F32 at sample, @param(default: 0.0)   x: F32 at param) -> F32 at sample {", "  y", "}"],
-            &["flow f(y: F32 at sample, @param(default: 0.0) x: F32 at param) -> F32 at sample {", "  y", "}"],
+            &[
+                "flow f(y: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.0)   x: F32 at param) -> F32 at sample {",
+                "  y",
+                "}",
+            ],
+            &[
+                "flow f(y: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.0) x: F32 at param) -> F32 at sample {",
+                "  y",
+                "}",
+            ],
         ),
         case(
             "the continuation",
-            &["flow f(y: F32 at sample,", "@param(default:0.0) x: F32 at param) -> F32 at sample {", "  y", "}"],
             &[
                 "flow f(y: F32 at sample,",
-                "       @param(default: 0.0) x: F32 at param) -> F32 at sample {",
+                "@param(min: 0.0, max: 1.0, default:0.0) x: F32 at param) -> F32 at sample {",
+                "  y",
+                "}",
+            ],
+            &[
+                "flow f(y: F32 at sample,",
+                "       @param(min: 0.0, max: 1.0, default: 0.0) x: F32 at param) -> F32 at sample {",
                 "  y",
                 "}",
             ],
@@ -1070,8 +1091,18 @@ fn the_attribute_of_an_input_stays_on_the_line_of_the_input_in_the_one_line_form
 fn the_attribute_of_an_input_with_a_line_break_after_it_in_the_one_line_form_keeps_the_line_break() {
     let cases = vec![case(
         "the one-line form, a line break after the attribute",
-        &["flow f(@param(default: 0.0)", "x: F32 at param, y: F32 at sample) -> F32 at sample {", "  y", "}"],
-        &["flow f(@param(default: 0.0)", "  x: F32 at param, y: F32 at sample) -> F32 at sample {", "  y", "}"],
+        &[
+            "flow f(@param(min: 0.0, max: 1.0, default: 0.0)",
+            "x: F32 at param, y: F32 at sample) -> F32 at sample {",
+            "  y",
+            "}",
+        ],
+        &[
+            "flow f(@param(min: 0.0, max: 1.0, default: 0.0)",
+            "  x: F32 at param, y: F32 at sample) -> F32 at sample {",
+            "  y",
+            "}",
+        ],
     )];
     expect_fmt("attr_input_inline_w", &cases);
 }
@@ -1751,22 +1782,26 @@ fn in_a_continuation_the_line_after_an_attribute_that_is_not_at_the_start_of_its
         flow_heading(
             "a shorter heading, a shorter column",
             "flow v(",
-            &["@param(default: 0.5)", "a: F32 at param,", "b: F32 at param) -> F32 at sample {"],
-            &["@param(default: 0.5)", "       a: F32 at param,", "       b: F32 at param) -> F32 at sample {"],
+            &["@param(min: 0.0, max: 1.0, default: 0.5)", "a: F32 at param,", "b: F32 at param) -> F32 at sample {"],
+            &[
+                "@param(min: 0.0, max: 1.0, default: 0.5)",
+                "       a: F32 at param,",
+                "       b: F32 at param) -> F32 at sample {",
+            ],
         ),
         flow_heading(
             "three inputs, the attribute of the middle one and of the last one",
             "flow v(",
             &[
-                "a: F32 at sample, @param(default: 0.5)",
+                "a: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5)",
                 "b: F32 at param,",
-                "@param(default: 0.5)",
+                "@param(min: 0.0, max: 1.0, default: 0.5)",
                 "c: F32 at param) -> F32 at sample {",
             ],
             &[
-                "a: F32 at sample, @param(default: 0.5)",
+                "a: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5)",
                 "       b: F32 at param,",
-                "       @param(default: 0.5)",
+                "       @param(min: 0.0, max: 1.0, default: 0.5)",
                 "       c: F32 at param) -> F32 at sample {",
             ],
         ),

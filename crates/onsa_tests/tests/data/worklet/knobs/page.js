@@ -25,10 +25,10 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   assert.deepEqual(range("level"), [0.5, -1, 1], "level");
   assert.deepEqual(range("quarter"), [1, 0, 2], "quarter");
   assert.deepEqual([param("odd").defaultValue, param("odd").minValue], [3, 1], "odd");
-  assert.deepEqual(range("plain"), [3, -128, 127], "plain: an I8 with no range");
+  assert.deepEqual(range("plain"), [3, -128, 127], "plain: an I8 with no step");
   assert.deepEqual(range("on"), [1, 0, 1], "on: a Bool");
   assert.deepEqual(range("freq"), [1000, 20, 20000], "freq");
-  assert.deepEqual(range("free"), [0.25, -F32_MAX, F32_MAX], "free: an F32 with no range");
+  assert.deepEqual(range("free"), [0.25, -F32_MAX, F32_MAX], "free: an F32 with no step");
 
   // One block with the values of a row; the eight outputs are what the flow reads, in the order of the names.
   const reads = async (values, want, what) => {

@@ -58,8 +58,8 @@ const SCALES: &[&str] = &["linear", ParamInfo::LOG_SCALE];
 
 /// The keys of `@param` (§11.7, a closed list): the one table.
 const KEYS: [Key; 8] = [
-    Key { key: ParamKey::Min, takes: Takes::Number, required: false, of_bool: false },
-    Key { key: ParamKey::Max, takes: Takes::Number, required: false, of_bool: false },
+    Key { key: ParamKey::Min, takes: Takes::Number, required: true, of_bool: false },
+    Key { key: ParamKey::Max, takes: Takes::Number, required: true, of_bool: false },
     Key { key: ParamKey::Default, takes: Takes::Number, required: true, of_bool: true },
     Key { key: ParamKey::Step, takes: Takes::Number, required: false, of_bool: false },
     Key { key: ParamKey::Unit, takes: Takes::Text, required: false, of_bool: true },
@@ -198,7 +198,7 @@ impl<'p> Sema<'p> {
     /// the clock `clock` and of the value type `ty` written at `ty_span`
     /// (§11.7), and its E0809s. An attribute with an E0809 is not read
     /// further and gives no metadata (§6.5): its values are no defs, so that
-    /// no later stage reports them first. The missing `default` is the last
+    /// no later stage reports them first. Missing keys are the last
     /// check, made only when the keys written have no E0809. Each value of
     /// a number or a text is a def of a `const` of its type, which the later
     /// stages check as an initializer (§11.7: the rules of a `const`).
@@ -240,10 +240,24 @@ impl<'p> Sema<'p> {
             }
             values.push((k, key.span, value, text));
         }
-        if errs.is_empty()
-            && let Some(k) = KEYS.iter().zip(&seen).find_map(|(k, s)| (k.required && s.is_none()).then_some(k))
-        {
-            errs.push(e0809(attr.span, format!("`@param` needs the key `{}` (§11.7)", k.key.name())));
+        if errs.is_empty() {
+            let mut missing: Vec<_> = KEYS
+                .iter()
+                .zip(seen)
+                .filter(|(k, s)| k.required && (kind != ParamKind::Bool || k.of_bool) && s.is_none())
+                .map(|(k, _)| k.key)
+                .collect();
+            missing.sort_by_key(|&key| key != ParamKey::Default);
+            if missing == [ParamKey::Default] {
+                errs.push(e0809(attr.span, "`@param` needs the key `default` (§11.7)".into()));
+            } else if let Some(last) = missing.pop() {
+                let mut keys = missing.iter().map(|k| format!("`{}`", k.name())).collect::<Vec<_>>().join(", ");
+                if !keys.is_empty() {
+                    keys.push_str(" and ");
+                }
+                let msg = format!("`@param` of `{}` needs {keys}`{}`", self.a.display_type(ty), last.name());
+                errs.push(e0809(attr.span, msg));
+            }
         }
         // A flow cut by a syntax error or `@mem` is not checked further (§18.1).
         if !errs.is_empty() || self.a.failed.contains_key(&id) {

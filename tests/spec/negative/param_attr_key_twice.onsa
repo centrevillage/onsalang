@@ -12,6 +12,8 @@
 pub flow default_twice(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     default: 0.2,                                   //~ E0809
   )
@@ -23,6 +25,8 @@ pub flow default_twice(
 pub flow default_twice_with_the_same_value(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     default: 0.5,                                   //~ E0809
   )
@@ -46,11 +50,7 @@ pub flow min_twice_far_apart(
 
 pub flow max_twice(
   x: F32 at sample,
-  @param(
-    max: 1.0,
-    default: 0.5,
-    max: 2.0,                                       //~ E0809
-  )
+  @param(min: 1.0, max: 2.0, default: 1.0)
   p: F32 at param,
 ) -> F32 at sample {
   x * p
@@ -73,6 +73,8 @@ pub flow step_twice_of_an_integer(
 pub flow unit_twice(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     unit: "dB",
     unit: "Hz",                                     //~ E0809
@@ -85,6 +87,8 @@ pub flow unit_twice(
 pub flow label_twice(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     label: "Gain",
     label: "Gain",                                  //~ E0809
@@ -97,6 +101,8 @@ pub flow label_twice(
 pub flow id_twice(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     id: "gain",
     id: "level",                                    //~ E0809
@@ -123,6 +129,8 @@ pub flow scale_twice(
 pub flow three_times(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     default: 0.4,                                   //~ E0809
     default: 0.3,
@@ -136,6 +144,7 @@ pub flow two_keys_twice(
   x: F32 at sample,
   @param(
     min: 0.0,
+    max: 1.0,
     default: 0.5,
     min: 0.1,                                       //~ E0809
     default: 0.4,
@@ -147,7 +156,7 @@ pub flow two_keys_twice(
 
 pub flow on_one_line(
   x: F32 at sample,
-  @param(min: 0.0, default: 0.5, min: 0.1)         //~ E0809
+  @param(min: 0.0, max: 1.0, default: 0.5, min: 0.1)         //~ E0809
   p: F32 at param,
 ) -> F32 at sample {
   x * p
@@ -170,11 +179,15 @@ pub flow no_default_and_a_key_twice(
 pub flow the_same_key_in_two_inputs(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     unit: "dB",
   )
   a: F32 at param,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     unit: "dB",
   )

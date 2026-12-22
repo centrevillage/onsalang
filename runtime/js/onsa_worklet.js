@@ -108,13 +108,9 @@ function point(k, {inc, base, scale}) {
 }
 
 function descriptor({ty, param}) {
-  const bits = types[ty].BYTES_PER_ELEMENT * 8;
-  const limit = ty === "F32" ? 3.4028234663852886e38 : ty === "Bool" ? 1 : 2 ** (bits - (ty[0] === "I"));
-  const min = ty === "F32" || ty[0] === "I" ? -limit : 0;
-  const max = ty === "F32" || ty === "Bool" ? limit : limit - 1;
   const value = x => ty === "F32" ? f32(x) : Number(x);
   return { name: param.id, automationRate: "a-rate", defaultValue: value(param.default),
-    minValue: value(param.min ?? min), maxValue: value(param.max ?? max) };
+    minValue: ty === "Bool" ? 0 : value(param.min), maxValue: ty === "Bool" ? 1 : value(param.max) };
 }
 
 function snap(p, x) {

@@ -18,14 +18,14 @@ pub struct St {
 
 pub flow unknown_key_name(
   x: F32 at sample,
-  @param(default: 0.5, color: nope) p: F32 at param,    //~ E0809
+  @param(min: 0.0, max: 1.0, default: 0.5, color: nope) p: F32 at param,    //~ E0809
 ) -> F32 at sample {
   x * p
 }
 
 pub flow unknown_key_hole(
   x: F32 at sample,
-  @param(default: 0.5, color: "red{nope}") p: F32 at param, //~ E0809
+  @param(min: 0.0, max: 1.0, default: 0.5, color: "red{nope}") p: F32 at param, //~ E0809
 ) -> F32 at sample {
   x * p
 }
@@ -39,7 +39,7 @@ pub flow unknown_key_sum(
 
 pub flow unknown_key_before_the_default(
   x: F32 at sample,
-  @param(range: nope, default: 0.5) p: F32 at param,    //~ E0809
+  @param(min: 0.0, max: 1.0, range: nope, default: 0.5) p: F32 at param,    //~ E0809
 ) -> F32 at sample {
   x * p
 }
@@ -48,7 +48,7 @@ pub flow unknown_key_before_the_default(
 
 pub flow second_default_name(
   x: F32 at sample,
-  @param(default: 0.5, default: nope) p: F32 at param,  //~ E0809
+  @param(min: 0.0, max: 1.0, default: 0.5, default: nope) p: F32 at param,  //~ E0809
 ) -> F32 at sample {
   x * p
 }
@@ -62,7 +62,7 @@ pub flow second_min_of_another_type(
 
 pub flow second_label_hole(
   x: F32 at sample,
-  @param(default: 0.5, label: "a", label: "{nope}") p: F32 at param, //~ E0809
+  @param(min: 0.0, max: 1.0, default: 0.5, label: "a", label: "{nope}") p: F32 at param, //~ E0809
 ) -> F32 at sample {
   x * p
 }

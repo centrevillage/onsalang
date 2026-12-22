@@ -71,6 +71,7 @@
               "unit": "",
               "label": "",
               "min": 0.0,
+              "max": 1.0,
               "default": 0.5,
               "scale": "linear"
             }
@@ -79,13 +80,13 @@
             "name": "trim",
             "ty": "I16",
             "offset": 16,
-            "param": {"id": "trim", "number": 1972648905, "unit": "", "label": "", "max": 12, "default": -3, "scale": "linear"}
+            "param": {"id": "trim", "number": 1972648905, "unit": "", "label": "", "min": -10, "max": 12, "default": -3, "scale": "linear"}
           },
           {
             "name": "count",
             "ty": "I32",
             "offset": 20,
-            "param": {"id": "count", "number": 967958004, "unit": "x", "label": "", "default": 1, "scale": "linear"}
+            "param": {"id": "count", "number": 967958004, "unit": "x", "label": "", "min": 0, "max": 100, "default": 1, "scale": "linear"}
           },
           {"name": "bpm", "ty": "F64", "offset": 24, "host": "tempo"},
           {

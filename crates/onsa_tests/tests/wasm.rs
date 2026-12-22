@@ -739,7 +739,7 @@ fn public_api_and_independent_states() {
     onsa_diag::stack::run(|| {
         let probe = r#"@export
 @latency(samples: 7, seconds: 0.25)
-pub flow probe(n: U32 at init, @param(default: 3) k: U32 at param, x: U32 at sample) -> U32 at sample {
+pub flow probe(n: U32 at init, @param(min: 0, max: 100, default: 3) k: U32 at param, x: U32 at sample) -> U32 at sample {
   @mem(bulk) let d = delay~(x, 2, 5)
   let extra = 100 / n
   d + extra + k + 12 / x

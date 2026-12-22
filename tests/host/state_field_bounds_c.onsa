@@ -142,38 +142,38 @@ const XS: [U32; 3] = [8, 15, 3]
 const NONE: [U32; 0] = []
 
 @export
-pub flow mask(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
+pub flow mask(i: U32 at sample, @param(min: 0, max: 100, default: 0) sel: U32 at param) -> U32 at sample {
   let base = sel & 31
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow modu(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
+pub flow modu(i: U32 at sample, @param(min: 0, max: 100, default: 0) sel: U32 at param) -> U32 at sample {
   let base = sel % 24
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow minn(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
+pub flow minn(i: U32 at sample, @param(min: 0, max: 100, default: 0) sel: U32 at param) -> U32 at sample {
   let base = min(sel, 55)
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow lits(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
+pub flow lits(i: U32 at sample, @param(min: 0, max: 100, default: 0) sel: U32 at param) -> U32 at sample {
   let base = if sel > 50 { 40 } else { 3 }
   TAB[base + (i & 7)]
 }
 
 @export
-pub flow two_lets(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
+pub flow two_lets(i: U32 at sample, @param(min: 0, max: 100, default: 0) sel: U32 at param) -> U32 at sample {
   let a = sel & 15
   let b = sel % 40
   TAB[a + b + (i & 7)]
 }
 
 @export
-pub flow raw(i: U32 at sample, @param(default: 0) sel: U32 at param) -> U32 at sample {
+pub flow raw(i: U32 at sample, @param(min: 0, max: 100, default: 0) sel: U32 at param) -> U32 at sample {
   let base = sel
   TAB[base + (i & 7)]
 }

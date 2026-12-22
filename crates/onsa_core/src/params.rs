@@ -137,12 +137,12 @@ fn decimal_grid(kind: crate::FloatKind, lo: f64, step: f64, hi: f64) -> (f64, f6
 pub fn grid(p: &ParamInfo) -> Grid {
     use ParamKey::*;
     use ParamNumber::*;
-    // S-1450 (1): either missing end of the test range is the default.
-    let def = p.number(Default).unwrap();
-    let lo = p.number(Min).unwrap_or(def);
-    let hi = p.number(Max).unwrap_or(def);
+    if p.kind == ParamKind::Bool {
+        return Grid { base: 0.0, inc: 1.0, scale: 1.0, last: 1.0 };
+    }
+    let lo = p.number(Min).unwrap();
+    let hi = p.number(Max).unwrap();
     let (base, inc, top, scale) = match (p.kind, lo, hi, p.number(Step)) {
-        (ParamKind::Bool, ..) => (0.0, 1.0, 1.0, 1.0),
         (_, Int(a), Int(b), step) => {
             let Int(s) = step.unwrap_or(Int(1)) else { unreachable!() };
             (a as f64, s as f64, b as f64, 1.0)
@@ -300,11 +300,9 @@ fn check_values(p: &ParamInfo, meta: &ParamMeta, defs: &Defs, diagnostics: &mut 
             error(k, format!("`{}` must not contain U+0000, which ends a string of the C API", k.name()));
         }
     }
-    if p.text(Scale) == Some(ParamInfo::LOG_SCALE) {
-        if key(Min).is_none() {
-            error(Scale, "`scale: \"log\"` requires a positive `min`".into());
-        } else if let Some(x) = min.filter(|&x| x <= 0.0) {
-            error(Min, format!("`scale: \"log\"` requires a positive `min`, found {}", show(x)));
-        }
+    if p.text(Scale) == Some(ParamInfo::LOG_SCALE)
+        && let Some(x) = min.filter(|&x| x <= 0.0)
+    {
+        error(Min, format!("`scale: \"log\"` requires a positive `min`, found {}", show(x)));
     }
 }

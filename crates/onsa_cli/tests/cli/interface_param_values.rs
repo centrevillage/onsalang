@@ -224,7 +224,7 @@ fn text_source() -> String {
     let mut s = String::new();
     for (i, (lit, _)) in TEXTS.iter().enumerate() {
         s += &format!(
-            "pub flow f{i}(\n  x: F32 at sample,\n  @param(default: 0.5, label: {lit})\n  p: F32 at param,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
+            "pub flow f{i}(\n  x: F32 at sample,\n  @param(min: 0.0, max: 1.0, default: 0.5, label: {lit})\n  p: F32 at param,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
         );
     }
     s
@@ -251,9 +251,11 @@ fn a_text_key_is_shown_as_a_literal_that_reads_back_to_its_value_in_one_line() {
             "{lit}: the attribute is split by a line break: {text}"
         );
         let shown = line
-            .strip_prefix("@param(default: 0.5, label: ")
+            .strip_prefix("@param(min: 0.0, max: 1.0, default: 0.5, label: ")
             .and_then(|r| r.strip_suffix(')'))
-            .unwrap_or_else(|| panic!("{lit}: the line is not `@param(default: 0.5, label: <literal>)`: {line}"));
+            .unwrap_or_else(|| {
+                panic!("{lit}: the line is not `@param(min: 0.0, max: 1.0, default: 0.5, label: <literal>)`: {line}")
+            });
         assert_eq!(read_literal(shown).as_deref(), Some(*value), "{lit}: shown as {shown}");
     }
 }
@@ -269,14 +271,14 @@ fn what_is_shown_for_a_text_key_is_a_literal_that_the_compiler_reads_to_the_same
     let shown: Vec<String> = text
         .lines()
         .map(str::trim)
-        .filter_map(|l| l.strip_prefix("@param(default: 0.5, label: "))
+        .filter_map(|l| l.strip_prefix("@param(min: 0.0, max: 1.0, default: 0.5, label: "))
         .map(|r| r.strip_suffix(')').unwrap().to_string())
         .collect();
     assert_eq!(shown.len(), TEXTS.len(), "{text}");
     let mut again = String::new();
     for (i, lit) in shown.iter().enumerate() {
         again += &format!(
-            "pub flow f{i}(\n  x: F32 at sample,\n  @param(default: 0.5, label: {lit})\n  p: F32 at param,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
+            "pub flow f{i}(\n  x: F32 at sample,\n  @param(min: 0.0, max: 1.0, default: 0.5, label: {lit})\n  p: F32 at param,\n) -> F32 at sample {{\n  x * p\n}}\n\n"
         );
     }
     let (_dir2, path2) = write("interface_param_text_fixed2", &again);

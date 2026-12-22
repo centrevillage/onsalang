@@ -29,7 +29,7 @@ flow pair(x: F32 at sample, k: F32 at param) -> F32 at sample {
 }
 
 @export
-pub flow state_pair(x: F32 at sample, @param(default: 0.75) k: F32 at param) -> F32 at sample {
+pub flow state_pair(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.75) k: F32 at param) -> F32 at sample {
   let a = x * (k * 2.0)
   let a_ = x + hoist~(x)
   let b = x - hoist~(a)
@@ -38,7 +38,7 @@ pub flow state_pair(x: F32 at sample, @param(default: 0.75) k: F32 at param) -> 
 }
 
 @export
-pub flow child_pair(x: F32 at sample, @param(default: 0.25) k: F32 at param) -> F32 at sample {
+pub flow child_pair(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.25) k: F32 at param) -> F32 at sample {
   let one = pair~(x, k)
   one + pair~(one, k * 2.0)
 }

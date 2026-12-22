@@ -43,7 +43,7 @@
             "name": "k",
             "ty": "F32",
             "offset": 0,
-            "param": {"id": "k", "number": 1846294762, "unit": "", "label": "", "default": 1.0, "scale": "linear"}
+            "param": {"id": "k", "number": 1846294762, "unit": "", "label": "", "min": 0.0, "max": 1.0, "default": 1.0, "scale": "linear"}
           }
         ]
       },

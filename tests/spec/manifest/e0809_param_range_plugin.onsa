@@ -1,0 +1,46 @@
+// onsa.toml
+// [package]
+// name = "e0809_param_range_plugin"
+// edition = "2026"
+//
+// [export]
+// prefix = "rq_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "e0809_param_range_plugin.no_min"
+// id = "com.example.qno_min"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "e0809_param_range_plugin.int_no_range"
+// id = "com.example.qint_no_range"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// M6-04 U5/t, S-1498: a flow that a plugin names and that lacks `min` has one error, the E0809 of `onsa check`; the
+// build of the plugin target does not add one of its own. `spare_no_max`, which no `[[plugin]]` names, is the same
+// error of `check`. The limit of 2^24 steps of an integer stays with the build of the plugin target
+// (e0809_plugin_param_range.onsa).
+
+@export pub flow no_min(x: F32 at sample, @param(max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809
+@export pub flow int_no_range(x: F32 at sample, @param(default: 1) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809
+@export pub flow spare_no_max(x: F32 at sample, @param(min: 0.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809

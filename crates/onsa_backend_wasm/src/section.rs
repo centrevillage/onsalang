@@ -106,16 +106,20 @@ struct Parameter<'a> {
     number: u32,
     unit: &'a str,
     label: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    min: Option<ParamNumberIface>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max: Option<ParamNumberIface>,
+    #[serde(flatten)]
+    bounds: Option<Bounds>,
     default: ParamNumberIface,
     #[serde(skip_serializing_if = "Option::is_none")]
     step: Option<ParamNumberIface>,
     scale: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     grid: Option<params::Grid>,
+}
+
+#[derive(Serialize)]
+struct Bounds {
+    min: ParamNumberIface,
+    max: ParamNumberIface,
 }
 
 fn parameter(p: &ParamInfo) -> Parameter<'_> {
@@ -125,8 +129,8 @@ fn parameter(p: &ParamInfo) -> Parameter<'_> {
         number: p.number,
         unit: export_text(p, Unit),
         label: export_text(p, Label),
-        min: json_number(p, Min),
-        max: json_number(p, Max),
+        bounds: (p.kind != ParamKind::Bool)
+            .then(|| Bounds { min: json_number(p, Min).unwrap(), max: json_number(p, Max).unwrap() }),
         default: json_number(p, Default).unwrap(),
         step: json_number(p, Step),
         scale: export_text(p, Scale),
@@ -243,28 +247,6 @@ fn wasm_only(m: &Module, e: &FlowExport) -> Option<String> {
     })
 }
 
-// The test grid stops at the default if max is absent. Here it extends to the type limit.
-// Without min, an explicit step starts at default, but plain integers span their whole type.
-fn worklet_grid(p: &ParamInfo) -> params::Grid {
-    use ParamKey::{Max, Min, Step};
-    use ParamNumber::{Float, Int};
-    let mut p = p.clone();
-    if let ParamKind::Int(k) = p.kind
-        && p.number(Min).is_none()
-        && p.number(Step).is_none()
-    {
-        p.numbers.push((Min, Int(k.range().0)));
-    }
-    if p.number(Max).is_none() {
-        match p.kind {
-            ParamKind::Int(k) => p.numbers.push((Max, Int(k.range().1))),
-            ParamKind::Float(_) => p.numbers.push((Max, Float(f32::MAX.into()))),
-            ParamKind::Bool => {}
-        }
-    }
-    params::grid(&p)
-}
-
 /// The ES module and the notes for flows available through the raw ABI only.
 pub fn worklet(m: &Module, plan: &ExportPlan) -> (String, Vec<String>) {
     let mut table = section(m, plan, false);
@@ -277,7 +259,7 @@ pub fn worklet(m: &Module, plan: &ExportPlan) -> (String, Vec<String>) {
         } else if let Some(record) = &mut f.params {
             let fields = record.fields.iter_mut().filter_map(|field| field.param.as_mut());
             for (field, (_, p)) in fields.zip(export::parameters(e)) {
-                field.grid = Some(worklet_grid(p));
+                field.grid = Some(params::grid(p));
             }
         }
     }

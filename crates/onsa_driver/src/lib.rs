@@ -532,11 +532,11 @@ mod tests {
     fn param_values_keep_the_input_type_and_distinct_roots() {
         use onsa_core::{ParamKey::*, ParamNumber::*, params};
         let src = "pub flow g(
-  @param(default: { let n: I8 = -5\n n }) a: I8 at param,
-  @param(default: { let n: I8 = 2\n n }) b: I8 at param,
+  @param(min: -10, max: 100, default: { let n: I8 = -5\n n }) a: I8 at param,
+  @param(min: 0, max: 100, default: { let n: I8 = 2\n n }) b: I8 at param,
   @param(min: 0.0, max: 1.0, default: 0.5) gain: F32 at param,
-  @param(default: -0.0) z: F32 at param,
-  @param(default: 1.0000000000000002) wide: F64 at param,
+  @param(min: 0.0, max: 1.0, default: -0.0) z: F32 at param,
+  @param(min: 0.0, max: 2.0, default: 1.0000000000000002) wide: F64 at param,
   @param(default: !false) flag: Bool at param,
 ) -> F32 at sample { gain }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
@@ -569,16 +569,15 @@ mod tests {
             ("F32", "min: 0.5, max: 1.0, default: 0.5, step: 1.0e-45", &[]),
             ("I32", "min: 2, max: 1 + 1, default: 3", &["2"]),
             ("F64", "min: 2.0, max: 1.0, default: 3.0", &["2.0"]),
-            ("I32", "min: 0, default: -1, step: -2", &["-1", "-2"]),
-            ("F32", "max: 1.0, default: 1.1, step: -0.0", &["1.1", "-0.0"]),
+            ("I32", "min: 0, max: 100, default: -1, step: -2", &["-1", "-2"]),
+            ("F32", "min: 0.0, max: 1.0, default: 1.1, step: -0.0", &["1.1", "-0.0"]),
             ("F64", "default: F64.NAN, min: 0.0, max: 1.0", &["F64.NAN"]),
-            ("F32", "min: F32.INFINITY, default: 1.0, scale: \"log\"", &["F32.INFINITY"]),
-            ("F32", "max: -F32.INFINITY, default: 1.0", &["-F32.INFINITY"]),
-            ("F32", "default: 1.0, step: -F32.INFINITY", &["-F32.INFINITY"]),
-            ("I32", "default: 1, scale: \"log\"", &["scale"]),
-            ("I32", "min: -2, default: 1, scale: \"log\"", &["-2"]),
-            ("F64", "min: 0.0, default: 1.0, scale: \"log\"", &["0.0"]),
-            ("F64", "min: 0.1, default: 1.0, scale: \"log\"", &[]),
+            ("F32", "min: F32.INFINITY, max: 1.0, default: 1.0, scale: \"log\"", &["F32.INFINITY"]),
+            ("F32", "min: 0.0, max: -F32.INFINITY, default: 1.0", &["-F32.INFINITY"]),
+            ("F32", "min: 0.0, max: 1.0, default: 1.0, step: -F32.INFINITY", &["-F32.INFINITY"]),
+            ("I32", "min: -2, max: 100, default: 1, scale: \"log\"", &["-2"]),
+            ("F64", "min: 0.0, max: 1.0, default: 1.0, scale: \"log\"", &["0.0"]),
+            ("F64", "min: 0.1, max: 1.0, default: 1.0, scale: \"log\"", &[]),
         ] {
             let src = format!("flow f(@param({keys}) x: {ty} at param) -> {ty} at sample {{ x }}");
             let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", &src)).unwrap();
@@ -612,7 +611,7 @@ mod tests {
 
     #[test]
     fn multiple_param_keys_read_one_failed_constant() {
-        let src = "const K: I32 = 1 / 0\npub flow f(@param(min: K, default: K) x: I32 at param) -> I32 at sample { x }";
+        let src = "const K: I32 = 1 / 0\npub flow f(@param(min: K, max: 100, default: K) x: I32 at param) -> I32 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let ds = check_loaded(&mut loaded).unwrap().diagnostics;
         assert_eq!(ds.len(), 1);
@@ -625,7 +624,7 @@ mod tests {
         let src = "pub fn n(s: Str) -> U32 { s.len() }
 pub const LOST: U32 = n(\"abc\")
 pub const KEEP: U32 = 2 + 3
-pub flow f(@param(default: 2 + 2) x: I32 at param) -> I32 at sample { x }";
+pub flow f(@param(min: 0, max: 100, default: 2 + 2) x: I32 at param) -> I32 at sample { x }";
         let mut loaded = Loaded::from_input(PackageInput::single_file("t.onsa", src)).unwrap();
         let a = analyze_loaded(&mut loaded).unwrap();
         let c = check_analyzed_with(&loaded, &a, |a| lower_for_check(a, Purpose::Interface)).unwrap();
@@ -633,7 +632,7 @@ pub flow f(@param(default: 2 + 2) x: I32 at param) -> I32 at sample { x }";
         assert_eq!(c.diagnostics()[0].code, onsa_diag::Code::E0200);
         let iface = checked_interface(&loaded.sources, &a, &c).unwrap();
         let text = render_text(&iface);
-        assert!(text.contains("@param(default: 4)"));
+        assert!(text.contains("@param(min: 0, max: 100, default: 4)"));
         assert!(text.lines().any(|s| s == "pub const KEEP: U32 = 5"));
         assert!(text.lines().any(|s| s == "pub const LOST: U32"));
     }

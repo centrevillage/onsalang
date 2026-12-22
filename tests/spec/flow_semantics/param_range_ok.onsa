@@ -1,0 +1,177 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§11.7", "§14.2", "§6.5"]
+
+// M6-04 U5/t, S-1498: the forms of `@param` that pass with `min` and `max` required of a number. Every numeric
+// `@param` writes `default`, `min` and `max`; `step` can be left out; a `Bool` writes none of `min` `max` `step`
+// `scale`; an input with `@host` has no `@param`; a `param` input of a flow that is not exported needs neither. The
+// range does not change what the flow does (§11.7): a value outside `[min, max]` is used as it is given. The forms
+// that do not pass are in negative/param_attr_range_required.onsa.
+
+priv const LOW: F32 = -1.0
+
+priv const HIGH: F32 = 1.0
+
+priv const TOP: U8 = 200
+
+priv fn zero() -> F32 {
+  0.0
+}
+
+// ---- each numeric type without `step`
+
+pub flow floats(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  p: F32 at param,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow doubles(
+  x: F64 at sample,
+  @param(min: -2.0, max: 2.0, default: 0.0)
+  p: F64 at param,
+) -> F64 at sample {
+  x * p
+}
+
+pub flow integers(
+  x: F32 at sample,
+  @param(min: -128, max: 127, default: 0)
+  a: I8 at param,
+  @param(min: -32768, max: 32767, default: 0)
+  b: I16 at param,
+  @param(min: -10, max: 10, default: 2)
+  c: I32 at param,
+  @param(min: 0, max: 255, default: 8)
+  d: U8 at param,
+  @param(min: 0, max: 65535, default: 64)
+  e: U16 at param,
+  @param(min: 0, max: 4294967295, default: 480)
+  f: U32 at param,
+) -> F32 at sample {
+  if a > 0 && b > 0 && c > 0 && d > 0 && e > 0 && f > 0 { x } else { 0.0 }
+}
+
+// ---- with `step`, the other keys, the written ends as constant expressions
+
+pub flow with_step(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5, step: 0.25, unit: "dB", label: "Level", id: "level")
+  p: F32 at param,
+  @param(min: 0, max: 8, default: 2, step: 2)
+  n: U8 at param,
+) -> F32 at sample {
+  if n > 1 { x * p } else { 0.0 }
+}
+
+pub flow log_scale(
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 440.0, scale: "log")
+  f: F32 at param,
+) -> F32 at sample {
+  x * f
+}
+
+pub flow expressions(
+  x: F32 at sample,
+  @param(min: LOW, max: HIGH * 4.0, default: zero())
+  a: F32 at param,
+  @param(min: zero(), max: F32.PI, default: HIGH)
+  b: F32 at param,
+  @param(min: 0, max: TOP, default: TOP)
+  n: U8 at param,
+) -> F32 at sample {
+  if n > 0 { x * a + b } else { 0.0 }
+}
+
+// ---- `Bool`, `@host`, and a `param` input with no attribute
+
+pub flow switches(
+  x: F32 at sample,
+  @param(default: true)
+  on: Bool at param,
+  @param(default: false, unit: "on/off", label: "Mute", id: "mute")
+  mute: Bool at param,
+) -> F32 at sample {
+  if on && !mute { x } else { 0.0 }
+}
+
+@export
+pub flow exported(
+  x: F32 at sample,
+  @host(tempo)
+  bpm: F64 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  mix: F32 at param,
+  @param(default: true)
+  on: Bool at param,
+  n: I32 at init,
+) -> F32 at sample {
+  if on && bpm > 0.0 && n > 0 { x * mix } else { 0.0 }
+}
+
+pub flow no_attribute(x: F32 at sample, gain: F32 at param) -> F32 at sample {
+  x * gain
+}
+
+// ---- called in a branch and in `par~`
+
+priv const TAPS: [F32; 3] = [1.0, 2.0, 3.0]
+
+pub flow in_a_branch(x: F32 at sample, on: Bool at param) -> F32 at sample {
+  if~ on { floats~(x, 0.5) } else { x }
+}
+
+pub flow in_par(x: F32 at sample) -> F32 at sample {
+  let ys = par~ k in 0 ..< 3 { floats~(x * TAPS[k], 0.5) }
+  ys[0] + ys[1] + ys[2]
+}
+
+// ---- runs: the value that is given is used, inside the range or not
+
+test "a value outside the range is used as it is given" {
+  let xs: [F32; 2] = [2.0, 4.0]
+  let a = floats.render(floats.Params { p: 4.0 }, xs, 8.0)
+  assert a.out[0] == 8.0
+  assert a.out[1] == 16.0
+  let b = floats.render(floats.Params { p: -0.5 }, xs, 8.0)
+  assert b.out[0] == -1.0
+  let ys: [F64; 2] = [2.0, 4.0]
+  let c = doubles.render(doubles.Params { p: 8.0 }, ys, 8.0)
+  assert c.out[1] == 32.0
+}
+
+test "an integer outside the range is used as it is given" {
+  let xs: [F32; 1] = [2.0]
+  let a = with_step.render(with_step.Params { p: 0.5, n: 201 }, xs, 8.0)
+  assert a.out[0] == 1.0
+  let b = integers.render(integers.Params { a: 1, b: 1, c: 100, d: 1, e: 1, f: 1 }, xs, 8.0)
+  assert b.out[0] == 2.0
+}
+
+test "the expressions of the ends are not read by the flow" {
+  let xs: [F32; 1] = [2.0]
+  let a = expressions.render(expressions.Params { a: 2.0, b: 0.5, n: 1 }, xs, 8.0)
+  assert a.out[0] == 4.5
+}
+
+test "a Bool and a flow with no attribute run" {
+  let xs: [F32; 1] = [2.0]
+  let a = switches.render(switches.Params { on: true, mute: false }, xs, 8.0)
+  assert a.out[0] == 2.0
+  let b = no_attribute.render(no_attribute.Params { gain: 3.0 }, xs, 8.0)
+  assert b.out[0] == 6.0
+}
+
+test "the calls in a branch and in par run" {
+  let xs: [F32; 1] = [2.0]
+  let a = in_a_branch.render(in_a_branch.Params { on: true }, xs, 8.0)
+  assert a.out[0] == 1.0
+  let b = in_a_branch.render(in_a_branch.Params { on: false }, xs, 8.0)
+  assert b.out[0] == 2.0
+  let c = in_par.render(xs, 8.0)
+  assert c.out[0] == 6.0
+}

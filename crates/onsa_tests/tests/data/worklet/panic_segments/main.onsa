@@ -1,5 +1,5 @@
 @export
-pub flow fragile(slot: U32 at init, @param(default: 0) k: U8 at param) -> F32 at sample {
+pub flow fragile(slot: U32 at init, @param(min: 0, max: 100, default: 0) k: U8 at param) -> F32 at sample {
   let t = [2.0, 4.0]
   let bias = t[slot]
   let gain = t[k as U32]

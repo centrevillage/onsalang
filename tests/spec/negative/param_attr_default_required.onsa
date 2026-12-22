@@ -161,15 +161,14 @@ pub flow scale_not_in_the_list_and_no_default(
   x * p
 }
 
-// ---- not errors in the same file: the `default` is there, in any place and with no other key
+// ---- S-1498: missing bounds, including a flow with no export. One E0809 per attribute.
 
-pub flow default_only(
-  x: F32 at sample,
-  @param(default: 0.5)
-  p: F32 at param,
-) -> F32 at sample {
-  x * p
-}
+pub flow no_min(x: F32 at sample, @param(max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809
+pub flow no_max(x: F32 at sample, @param(min: 0.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809
+pub flow default_only(x: F32 at sample, @param(default: 0.5) g: F32 at param) -> F32 at sample { x * g } //~ E0809
+@export pub flow int_no_max(x: F32 at sample, @param(min: 0, default: 1) n: I32 at param) -> F32 at sample { x * F32.from(n) } //~ E0809
+
+// ---- not errors in the same file
 
 pub flow default_last(
   x: F32 at sample,
@@ -181,7 +180,7 @@ pub flow default_last(
 
 pub flow default_of_an_integer(
   x: F32 at sample,
-  @param(default: 2)
+  @param(min: 0, max: 100, default: 2)
   n: U16 at param,
 ) -> F32 at sample {
   x

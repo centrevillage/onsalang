@@ -151,9 +151,9 @@ pub flow big(m: U32 at event) -> U32 at event {
 
 flow leaf(p: U32 at param) -> U32 at event { Some(p + sample_tick()) }
 @export
-pub flow fast4(@param(default: 100) p: U32 at param) -> U32 at event { Some(leaf~(p).up~(4)) }
+pub flow fast4(@param(min: 0, max: 100, default: 100) p: U32 at param) -> U32 at event { Some(leaf~(p).up~(4)) }
 @export
-pub flow slow4(@param(default: 7) p: U32 at param) -> U32 at event { Some(p at (sample / 4)) }
+pub flow slow4(@param(min: 0, max: 100, default: 7) p: U32 at param) -> U32 at event { Some(p at (sample / 4)) }
 @export
 pub flow rec(x: U32 at sample) -> U32 at event { Some(100 / x) }
 

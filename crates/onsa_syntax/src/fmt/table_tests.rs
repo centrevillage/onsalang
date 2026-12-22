@@ -432,7 +432,7 @@ fn the_kinds_of_the_brackets_in_the_table_of_the_spaces_are_those_of_the_table_o
 
 #[test]
 fn a_block_as_a_param_value() {
-    let src = "pub flow f(@param(default: { 1 + 2 }) k: I32 at param) -> I32 at sample {\n  k\n}\n";
+    let src = "pub flow f(@param(min: 0, max: 100, default: { 1 + 2 }) k: I32 at param) -> I32 at sample {\n  k\n}\n";
     let raw = src.replace("{ 1 + 2 }", "{1+2}");
     let parsed = crate::parse(FileId(0), &raw);
     assert_eq!(super::format(&parsed, &raw).unwrap(), src);

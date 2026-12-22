@@ -22,29 +22,29 @@ fn run_c(d: &Dir, stem: &str, text: &str) -> String {
     String::from_utf8_lossy(&ran.stdout).trim().to_string()
 }
 
-/// `tone`: one `@param` of each type (§11.7), with the keys written (`cutoff`, `span`) and with only `default`. `renamed`: `freq` keeps the `id` `cutoff`, and `amount` has the `id` `freq`.
+/// `tone`: one `@param` of each type (§11.7), with the keys written (`cutoff`, `span`) and without `step`. `renamed`: `freq` keeps the `id` `cutoff`, and `amount` has the `id` `freq`.
 const TABLE_SOURCE: &str = r##"@export
 pub flow tone(
   x: F32 at sample,
   @param(min: 20.0, max: 20000.0, default: 1000.0, step: 0.1, unit: "Hz", label: "Cutoff", scale: "log")
   cutoff: F32 at param,
-  @param(default: 0.5)
+  @param(min: 0.0, max: 1.0, default: 0.5)
   mix: F32 at param,
-  @param(default: 0.1)
+  @param(min: 0.0, max: 1.0, default: 0.1)
   trim: F64 at param,
-  @param(default: 3)
+  @param(min: 0, max: 100, default: 3)
   steps: I8 at param,
-  @param(default: -2)
+  @param(min: -10, max: 100, default: -2)
   shift: I16 at param,
-  @param(default: 4)
+  @param(min: 0, max: 100, default: 4)
   count: I32 at param,
   @param(min: -10, max: 10, default: 2, step: 2)
   span: I32 at param,
-  @param(default: 3)
+  @param(min: 0, max: 100, default: 3)
   taps: U8 at param,
-  @param(default: 7)
+  @param(min: 0, max: 100, default: 7)
   bins: U16 at param,
-  @param(default: 16777217)
+  @param(min: 0, max: 20000000, default: 16777217)
   big: U32 at param,
   @param(default: true)
   on: Bool at param,
@@ -55,17 +55,17 @@ pub flow tone(
 @export
 pub flow renamed(
   x: F32 at sample,
-  @param(default: 0.5, id: "cutoff")
+  @param(min: 0.0, max: 1.0, default: 0.5, id: "cutoff")
   freq: F32 at param,
-  @param(default: 0.5, id: "freq")
+  @param(min: 0.0, max: 1.0, default: 0.5, id: "freq")
   amount: F32 at param,
 ) -> F32 at sample {
   x * freq * amount
 }
 "##;
 
-/// The program of the host: each row (kind, values, text keys, number, offset), `_param_index`, a value written at the `offset`. §14.2: an unwritten `unit` and `label` are `""` (not NULL); an unwritten `min`, `max`
-/// and `step` are "浮動小数は `-INFINITY` / `INFINITY` / `0`、整数は型の範囲の両端と `1`". It prints `ok`, or the rows and the fields that differ.
+/// The program of the host: each row (kind, values, text keys, number, offset), `_param_index`, a value written at the `offset`. §14.2: an unwritten `unit` and `label` are `""` (not NULL).
+/// An unwritten `step` is 0 for floats and 1 for integers. It prints `ok`, or the rows and the fields that differ.
 const TABLE_C: &str = r##"#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -129,23 +129,23 @@ int main(void) {
   ROW(p, cutoff, 0x6b62f120u);
   floats(p, "cutoff", ONSA_PARAM_F32, ONSA_PARAM_LOG, "Hz", "Cutoff", 20.0, 20000.0, 1000.0, (double)0.1f);
   ROW(mix, mix, 0x578f5b61u);
-  floats(mix, "mix", ONSA_PARAM_F32, ONSA_PARAM_LINEAR, "", "", -INFINITY, INFINITY, 0.5, 0.0);
+  floats(mix, "mix", ONSA_PARAM_F32, ONSA_PARAM_LINEAR, "", "", 0.0, 1.0, 0.5, 0.0);
   ROW(p, trim, 0x75943bc9u);
-  floats(p, "trim", ONSA_PARAM_F64, ONSA_PARAM_LINEAR, "", "", -INFINITY, INFINITY, 0.1, 0.0);
+  floats(p, "trim", ONSA_PARAM_F64, ONSA_PARAM_LINEAR, "", "", 0.0, 1.0, 0.1, 0.0);
   ROW(p, steps, 0x2c35b134u);
-  ints(p, "steps", ONSA_PARAM_I8, INT8_MIN, INT8_MAX, 3, 1);
+  ints(p, "steps", ONSA_PARAM_I8, 0, 100, 3, 1);
   ROW(p, shift, 0x54019347u);
-  ints(p, "shift", ONSA_PARAM_I16, INT16_MIN, INT16_MAX, -2, 1);
+  ints(p, "shift", ONSA_PARAM_I16, -10, 100, -2, 1);
   ROW(p, count, 0x39b1ddf4u);
-  ints(p, "count", ONSA_PARAM_I32, INT32_MIN, INT32_MAX, 4, 1);
+  ints(p, "count", ONSA_PARAM_I32, 0, 100, 4, 1);
   ROW(p, span, 0x290182c1u);
   ints(p, "span", ONSA_PARAM_I32, -10, 10, 2, 2);
   ROW(p, taps, 0x744ac703u);
-  ints(p, "taps", ONSA_PARAM_U8, 0, UINT8_MAX, 3, 1);
+  ints(p, "taps", ONSA_PARAM_U8, 0, 100, 3, 1);
   ROW(p, bins, 0x3a534ab7u);
-  ints(p, "bins", ONSA_PARAM_U16, 0, UINT16_MAX, 7, 1);
+  ints(p, "bins", ONSA_PARAM_U16, 0, 100, 7, 1);
   ROW(p, big, 0x53cacdb9u);
-  ints(p, "big", ONSA_PARAM_U32, 0, UINT32_MAX, 16777217, 1);
+  ints(p, "big", ONSA_PARAM_U32, 0, 20000000, 16777217, 1);
   ROW(p, on, 0x61342fd0u);
   if (p != NULL) need(p->kind == ONSA_PARAM_BOOL && p->v.b.def && same(p->unit, "") && same(p->label, ""), "on", "kind, def, unit or label");
   /* Every row is found by its own number, and the numbers that no row has are -1. */
@@ -181,7 +181,7 @@ const EMPTY_SOURCE: &str = r##"@export
 pub flow plain(x: F32 at sample) -> F32 at sample { x * 0.5 }
 
 @export
-pub flow levelled(x: F32 at sample, @param(default: 0.5) level: F32 at param) -> F32 at sample { x * level }
+pub flow levelled(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at param) -> F32 at sample { x * level }
 "##;
 
 const EMPTY_C: &str = r##"#include <stddef.h>

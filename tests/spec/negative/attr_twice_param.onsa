@@ -17,8 +17,8 @@ pub flow same_line(
 
 pub flow two_lines(
   x: F32 at sample,
-  @param(min: 0.0, default: 0.5)
-  @param(max: 1.0, default: 0.5)                        //~ E0005
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  @param(min: 0.0, max: 1.0, default: 0.5)                        //~ E0005
   level: F32 at param,
 ) -> F32 at sample {
   x * level
@@ -28,7 +28,7 @@ pub flow the_second_input(
   @param(min: 0.0, max: 1.0, default: 0.5)
   gain: F32 at param,
   x: F32 at sample,
-  @param(min: 0.0, default: 0.5) @param(min: 0.0, default: 0.5) level: F32 at param,   //~ E0005
+  @param(min: 0.0, max: 1.0, default: 0.5) @param(min: 0.0, max: 1.0, default: 0.5) level: F32 at param,   //~ E0005
 ) -> F32 at sample {
   x * level * gain
 }

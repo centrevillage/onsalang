@@ -9,7 +9,7 @@
 //! - a cross `platform` is an E0200 at the value of `kind` (exit code 2);
 //! - `panic = "reset"` of a plugin target is an E1103 at the value for every command, and the other values and
 //!   the other kinds are not reported;
-//! - what the plugin's build checks (an E0200 for a shape of the bus, an E0809 for an `@param` with no `min`) is a
+//! - what the plugin's build checks (an E0200 for a shape of the bus, an E0809 for an integer parameter with too many steps) is a
 //!   report of the build of the plugin target alone, with exit code 1, and the same package passes `check` and the
 //!   build of a `source` target. The position of such a report inside the flow's declaration is not fixed by the
 //!   spec, so each flow is one line here.
@@ -189,13 +189,13 @@ fn the_other_panic_values_and_kinds_are_not_reported() {
 const BUS_SOURCE: &str = "\
 @export pub flow ok_mono(x: F32 at sample) -> F32 at sample { x }
 @export pub flow bad_f64(x: F64 at sample) -> F64 at sample { x }
-@export pub flow no_min(x: F32 at sample, @param(max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g }
+@export pub flow int_over(x: F32 at sample, @param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) }
 @export pub flow spare_f64(x: F64 at sample) -> F64 at sample { x }
-@export pub flow spare_no_min(x: F32 at sample, @param(max: 1.0, default: 0.5) g: F32 at param) -> F32 at sample { x * g }
+@export pub flow spare_int_over(x: F32 at sample, @param(min: 0, max: 16777217, default: 0) n: I32 at param) -> F32 at sample { x * F32.from(n) }
 ";
 
 /// §11.7, §14.2, §14.3, §18.1, S-583, S-581: what a plugin can take is checked by the build of the plugin target alone, for
-/// the flows a `[[plugin]]` names: an `F64` is an E0200 (line 2), an `@param` with no `min` an E0809 (line 3, and nothing
+/// the flows a `[[plugin]]` names: an `F64` is an E0200 (line 2), an integer parameter with too many steps an E0809 (line 3, and nothing
 /// else: an `@param` itself is taken), exit code 1; the same forms that no `[[plugin]]` names (lines 4, 5) are not
 /// reported; `check` and the build of a `source` target pass.
 #[test]
@@ -203,7 +203,7 @@ fn what_a_plugin_cannot_take_is_reported_by_the_plugin_build_alone() {
     let mut manifest =
         format!("{PACKAGE}\n[export]\nprefix = \"d_\"\n\n[targets.p]\nkind = \"clap\"\nplatform = \"host\"\n");
     manifest.push_str("\n[targets.s]\nkind = \"source\"\nlang = \"c\"\nplatform = \"host\"\n");
-    for (i, flow) in ["ok_mono", "bad_f64", "no_min"].iter().enumerate() {
+    for (i, flow) in ["ok_mono", "bad_f64", "int_over"].iter().enumerate() {
         manifest.push_str(&format!(
             "\n[[plugin]]\nflow = \"m.{flow}\"\nid = \"com.example.t{i}\"\nname = \"Voice\"\nvendor = \"Example\"\nversion = \"1.0.0\"\ncategory = \"effect\"\n"
         ));

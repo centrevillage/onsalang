@@ -33,7 +33,7 @@ flow acc(x: F32 at sample) -> F32 at sample {
 }
 @export pub flow echo(e: U32 at event) -> U32 at event { Some(e) }
 @export pub flow hold(a: F32 at event, b: F32 at event) -> F32 at sample { (a at sample) + b }
-@export pub flow slow(@param(default: 1.0) x: F32 at param) -> F32 at sample { acc~(x).down~(4) at sample }
+@export pub flow slow(@param(min: 0.0, max: 1.0, default: 1.0) x: F32 at param) -> F32 at sample { acc~(x).down~(4) at sample }
 @export pub flow skip_init(cfg: F32 at init) -> F32 at sample { cfg }
 @export pub flow skip_sample(bits: U32 at sample) -> U32 at sample { bits }
 @export pub flow stereo(x: [F32; 2] at sample) -> [F32; 2] at sample { x }
@@ -61,7 +61,7 @@ pub struct Pair { x: [F64; 2] }
   let y: F32 = x + prev~(^y) * 1.0e30
   y
 }
-@export pub flow end(@param(default: 1.0, max: 2.0) g: F64 at param,
+@export pub flow end(@param(min: 1.0, max: 2.0, default: 1.0) g: F64 at param,
   @param(default: true) on: Bool at param) -> Pair at sample {
   Pair { x: [g, if on && g >= 2.0 { F64.INFINITY } else { g }] }
 }

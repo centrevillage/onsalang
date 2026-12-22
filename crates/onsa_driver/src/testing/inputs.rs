@@ -135,17 +135,13 @@ fn parameter(p: &ParamInfo, point: Point, rng: &mut Rng) -> ParamNumber {
             _ => rng.u32_in(0, 1) != 0,
         });
     }
-    // S-1450 (1): without a minimum the grid starts at the default.
-    let lo = p.number(ParamKey::Min).unwrap_or(default);
-    let hi = p.number(ParamKey::Max).unwrap_or(default);
+    let lo = p.number(ParamKey::Min).unwrap();
+    let hi = p.number(ParamKey::Max).unwrap();
     if point == Point::Low {
         return lo;
     }
     if point == Point::High {
         return hi;
-    }
-    if lo == hi {
-        return default;
     }
     let grid = params::grid(p);
     if grid.inc != 0.0 {
@@ -244,15 +240,14 @@ mod tests {
     #[test]
     fn points_and_host_defaults() {
         let src = r#"@export pub flow sweep(
-  @param(default: 3, max: 26, step: 4) a: I16 at param,
-  @param(default: 2.0, min: -2.0) b: F32 at param,
+  @param(min: 3, max: 26, default: 3, step: 4) a: I16 at param,
+  @param(min: -2.0, max: 2.0, default: 2.0) b: F32 at param,
   @param(default: 0, min: -2147483648, max: 2147483647) c: I32 at param,
   @param(default: 8, min: 0, max: 4294967295) d: U32 at param,
   @param(default: 1.0, min: -1.7e308, max: 1.7e308) e: F64 at param,
   @param(default: true) f: Bool at param,
   @param(default: 0.5, min: -0.25, max: 2.0, step: 0.5) g: F32 at param,
-  @param(default: -1.0, max: 4.75, step: 0.5) h: F64 at param,
-  @param(default: 9) fixed: U8 at param,
+  @param(min: -1.0, max: 4.75, default: -1.0, step: 0.5) h: F64 at param,
   @host(tempo) bpm: F64 at param, @host(beat) beat: F64 at param,
   @host(bar_start) bar: F64 at param, @host(sig_num) num: U16 at param, @host(sig_den) den: U16 at param,
 ) -> F32 at sample { b }"#;
@@ -273,7 +268,6 @@ mod tests {
                 Bool(f),
                 F32(g),
                 F64(h),
-                U8(9),
                 F64(120.0),
                 F64(0.0),
                 F64(0.0),
@@ -303,7 +297,7 @@ mod tests {
     fn dedup_after_literal_rounding_preserves_zero_sign() {
         let src = r#"@export pub flow tiny(
   @param(min: -1.0e-40, max: 1.0e-40, default: 0.0) x: F32 at param,
-  @param(default: -1.0e-310) y: F64 at param
+  @param(min: -1.0e-310, max: -1.0e-311, default: -1.0e-310) y: F64 at param
 ) -> F32 at sample { x }"#;
         let cs = cases(src, FpMode::Strict, 0);
         assert!(cs.len() >= 3);
@@ -397,10 +391,10 @@ mod tests {
     fn event_positions_values_and_both_orders() {
         let src = r#"@export pub flow listen(
   a: I8 at event, x: F32 at sample, b: Bool at event, c: () at event, d: F64 at event,
-  @param(default: 1.0) gain: F32 at param
+  @param(min: 0.0, max: 1.0, default: 1.0, step: 1.0) gain: F32 at param
 ) -> F32 at sample { x * gain }"#;
         let cs = cases(src, FpMode::Strict, 0);
-        assert_eq!(cs.len(), 6);
+        assert_eq!(cs.len(), 2 * 6);
         for (i, c) in cs.iter().enumerate() {
             assert_eq!(c.reversed, i % 2 == 1);
             let [Value::Struct(_), Value::Span(s), Value::Span(_), Value::F32(_)] = &c.args[..] else { panic!() };

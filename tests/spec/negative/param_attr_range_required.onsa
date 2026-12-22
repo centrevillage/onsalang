@@ -1,0 +1,282 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§14.2", "§18.1"]
+// fixes = 0
+
+// M6-04 U5/t, S-1498: a numeric `@param` (`F32` `F64` `I8` .. `U32`) always writes `min` and `max`, as it writes `default`.
+// A missing one is an E0809 of `onsa check` at the attribute (the line of its `@`), one for the attribute whatever
+// number of the three keys is missing, with no candidate (the range is the writer's alone). It is so for every flow:
+// exported or not, called or not. One error in each unit (§18.1). The forms that pass are in
+// flow_semantics/param_range_ok.onsa; the forms where `default` is missing too, or where something else is
+// wrong beside the missing end, are in param_attr_range_other_error.onsa.
+
+priv const LOW: F32 = 0.0
+
+priv const HALF: F32 = 0.5
+
+priv const TOP: U8 = 200
+
+priv fn zero() -> F32 {
+  0.0
+}
+
+// ---- one end or both, F32 and F64
+
+pub flow f32_no_min(
+  x: F32 at sample,
+  @param(max: 1.0, default: 0.5)                    //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow f32_no_max(
+  x: F32 at sample,
+  @param(min: 0.0, default: 0.5)                    //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow f32_no_min_max(
+  x: F32 at sample,
+  @param(default: 0.5)                              //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow f64_no_min(
+  x: F32 at sample,
+  @param(max: 1.0, default: 0.5)                    //~ E0809
+  p: F64 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow f64_no_max(
+  x: F32 at sample,
+  @param(min: 0.0, default: 0.5)                    //~ E0809
+  p: F64 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow f64_no_min_max(
+  x: F32 at sample,
+  @param(default: 0.5)                              //~ E0809
+  p: F64 at param,
+) -> F32 at sample {
+  x
+}
+
+// ---- each integer type
+
+pub flow i8_no_min(
+  x: F32 at sample,
+  @param(max: 10, default: 0)                       //~ E0809
+  p: I8 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow i8_no_max(
+  x: F32 at sample,
+  @param(min: -10, default: 0)                      //~ E0809
+  p: I8 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow i16_no_min_max(
+  x: F32 at sample,
+  @param(default: 0)                                //~ E0809
+  p: I16 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow i32_no_max(
+  x: F32 at sample,
+  @param(min: 0, default: 2, step: 1)               //~ E0809
+  p: I32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow u8_no_min(
+  x: F32 at sample,
+  @param(max: 255, default: 8)                      //~ E0809
+  p: U8 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow u8_no_max(
+  x: F32 at sample,
+  @param(min: 0, default: 8)                        //~ E0809
+  p: U8 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow u16_no_min_max(
+  x: F32 at sample,
+  @param(default: 64)                               //~ E0809
+  p: U16 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow u32_no_min_max(
+  x: F32 at sample,
+  @param(default: 480)                              //~ E0809
+  p: U32 at param,
+) -> F32 at sample {
+  x
+}
+
+// ---- the other keys do not stand in for the range: `step`, `scale`, the text keys
+
+pub flow step_and_default(
+  x: F32 at sample,
+  @param(default: 0.5, step: 0.25)                  //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow all_but_the_range(
+  x: F32 at sample,
+  @param(default: 2, step: 1, unit: "x", label: "N", id: "n") //~ E0809
+  p: I16 at param,
+) -> F32 at sample {
+  x
+}
+
+// ---- the written ends are constant expressions
+
+pub flow const_name_no_max(
+  x: F32 at sample,
+  @param(min: LOW, default: HALF)                   //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow const_expression_no_min(
+  x: F32 at sample,
+  @param(max: HALF * 4.0, default: HALF)            //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow assoc_const_no_min(
+  x: F32 at sample,
+  @param(max: F32.PI, default: 1.0)                 //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow call_no_max(
+  x: F32 at sample,
+  @param(min: zero(), default: 0.5)                 //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow const_int_no_min(
+  x: F32 at sample,
+  @param(max: TOP, default: TOP)                    //~ E0809
+  p: U8 at param,
+) -> F32 at sample {
+  x
+}
+
+// ---- an alias of a scalar, the block form, the place among the inputs
+
+type Gain = F32
+
+pub flow of_an_alias(
+  x: F32 at sample,
+  @param(default: 0.5)                              //~ E0809
+  p: Gain at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow block_form(
+  x: F32 at sample,
+  @param(                                           //~ E0809
+    default: 0.5,
+    max: 1.0,
+  )
+  p: F32 at param,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow the_second_of_three(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  a: F32 at param,
+  @param(min: 0.0, default: 0.5)                    //~ E0809
+  b: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  c: F32 at param,
+) -> F32 at sample {
+  x * a * b * c
+}
+
+// ---- an exported flow, with no target: the E0809 is one of `onsa check` (§14.2), not of a plugin's build
+
+@export
+pub flow exported_no_min(
+  x: F32 at sample,
+  @param(max: 1.0, default: 0.5)                    //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+@export
+pub flow exported_no_max(
+  x: F32 at sample,
+  @param(min: 0, default: 1)                        //~ E0809
+  p: I32 at param,
+) -> F32 at sample {
+  x
+}
+
+// ---- a flow that others call: one E0809 at its declaration, none at the calls (plain, in a branch, in `par~`, in a
+// chain)
+
+priv const TAPS: [F32; 3] = [1.0, 2.0, 3.0]
+
+pub flow called(
+  x: F32 at sample,
+  @param(min: 0.0, default: 0.5)                    //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow calls_it(x: F32 at sample) -> F32 at sample {
+  called~(x, 0.5) + called~(x, 0.25)
+}
+
+pub flow calls_it_in_a_branch(x: F32 at sample, on: Bool at param) -> F32 at sample {
+  if~ on { called~(x, 0.5) } else { x }
+}
+
+pub flow calls_it_in_par(x: F32 at sample) -> F32 at sample {
+  let ys = par~ k in 0 ..< 3 { called~(x * TAPS[k], 0.5) }
+  ys[0] + ys[1] + ys[2]
+}
+
+pub flow calls_the_caller(x: F32 at sample) -> F32 at sample {
+  calls_it~(calls_it_in_par~(x))
+}

@@ -1,0 +1,21 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§15.1", "§18.1"]
+// fixes = 0
+
+// M6-04 U5/t, S-1498: the flows of dsp/gain.onsa whose `@param` lacks an end are called here (no diagnostic for them),
+// and a flow of this module that lacks `max` is its own E0809.
+
+use dsp.gain.{no_min, no_range, whole}
+
+pub flow uses_them(x: F32 at sample) -> F32 at sample {
+  whole~(no_range~(no_min~(x, 0.5), 2), 0.5)
+}
+
+pub flow own(
+  x: F32 at sample,
+  @param(min: 0.0, default: 0.5)                    //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  whole~(x, p)
+}

@@ -1,0 +1,224 @@
+// onsa.toml
+// [test]
+// spec = ["§11.7", "§18.1"]
+// fixes = 0
+
+// M6-04 U5/t, S-1498: when a key that is written is wrong of its own, or the input can not have a `@param` (or these
+// keys), the error is that one, and the missing `min` and `max` are not told beside it (§18.1: one error in each
+// unit). Every attribute here lacks `min`, `max` or both where it is a number. The mark is on the line of what is
+// wrong, not on the line of the `@`. A `Bool` still can not write `min`, `max`, `step` or `scale`.
+// The last two sections are the attributes where the error stays on the `@` line or is one either way: `default` is
+// missing too, `scale` is `"log"` with no `min`, `default` is above `max` with no `min`. Each is one E0809.
+
+pub struct Pair {
+  a: F32,
+}
+
+// ---- a key that is not in the list, a key twice, a `scale` that is not in the list
+
+pub flow key_not_in_the_list(
+  x: F32 at sample,
+  @param(
+    default: 0.5,
+    color: "red",                                   //~ E0809
+  )
+  p: F32 at param,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow key_twice(
+  x: F32 at sample,
+  @param(
+    min: 0.0,
+    default: 0.5,
+    min: 0.0,                                       //~ E0809
+  )
+  p: F32 at param,
+) -> F32 at sample {
+  x * p
+}
+
+pub flow scale_not_in_the_list(
+  x: F32 at sample,
+  @param(
+    default: 2,
+    scale: "exp",                                   //~ E0809
+  )
+  n: I32 at param,
+) -> F32 at sample {
+  x
+}
+
+// ---- a `Bool` with a key of a number, with and without `default`
+
+pub flow bool_min(
+  x: F32 at sample,
+  @param(
+    default: true,
+    min: 0.0,                                       //~ E0809
+  )
+  on: Bool at param,
+) -> F32 at sample {
+  if on { x } else { 0.0 }
+}
+
+pub flow bool_max(
+  x: F32 at sample,
+  @param(
+    default: true,
+    max: 1.0,                                       //~ E0809
+  )
+  on: Bool at param,
+) -> F32 at sample {
+  if on { x } else { 0.0 }
+}
+
+pub flow bool_step(
+  x: F32 at sample,
+  @param(
+    default: false,
+    step: 1,                                        //~ E0809
+  )
+  on: Bool at param,
+) -> F32 at sample {
+  if on { x } else { 0.0 }
+}
+
+pub flow bool_scale(
+  x: F32 at sample,
+  @param(
+    default: false,
+    scale: "linear",                                //~ E0809
+  )
+  on: Bool at param,
+) -> F32 at sample {
+  if on { x } else { 0.0 }
+}
+
+pub flow bool_min_and_no_default(
+  x: F32 at sample,
+  @param(
+    min: 0.0,                                       //~ E0809
+  )
+  on: Bool at param,
+) -> F32 at sample {
+  if on { x } else { 0.0 }
+}
+
+// ---- an input that can not have a `@param`: its type (E0809, E0810)
+
+pub flow of_i64(
+  x: F32 at sample,
+  @param(default: 2)
+  n: I64 at param,                                  //~ E0809
+) -> F32 at sample {
+  x
+}
+
+pub flow of_u64(
+  x: F32 at sample,
+  @param(min: 0, default: 2)
+  n: U64 at param,                                  //~ E0809
+) -> F32 at sample {
+  x
+}
+
+pub flow of_a_struct(
+  x: F32 at sample,
+  @param()
+  p: Pair at param,                                 //~ E0809
+) -> F32 at sample {
+  x
+}
+
+pub flow of_a_str(
+  x: F32 at sample,
+  @param(default: "a")
+  p: Str at param,                                  //~ E0810
+) -> F32 at sample {
+  x
+}
+
+// ---- an input that can not have a `@param`: its clock
+
+pub flow on_a_sample_input(@param(default: 0.5) x: F32 at sample) -> F32 at sample { x }  //~ E0809
+
+pub flow on_an_init_input(x: F32 at sample, @param(default: 2) n: I32 at init) -> F32 at sample { x }  //~ E0809
+
+// ---- `default` is missing too: still one E0809 for the attribute
+
+pub flow nothing_but_step(
+  x: F32 at sample,
+  @param(step: 0.5)                                 //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow min_alone(
+  x: F32 at sample,
+  @param(min: 0.0)                                  //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow max_alone(
+  x: F32 at sample,
+  @param(max: 10)                                   //~ E0809
+  p: I32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow text_keys_alone(
+  x: F32 at sample,
+  @param(unit: "dB", label: "Gain", id: "gain")     //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow scale_log_alone(
+  x: F32 at sample,
+  @param(scale: "log")                              //~ E0809
+  p: F64 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow empty_list(
+  x: F32 at sample,
+  @param()                                          //~ E0809
+  p: U8 at param,
+) -> F32 at sample {
+  x
+}
+
+pub flow no_argument_list(
+  x: F32 at sample,
+  @param                                            //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+// ---- `scale: "log"` without `min`, and a `default` above `max` with no `min`: one E0809
+
+pub flow log_with_max_and_default(
+  x: F32 at sample,
+  @param(max: 10.0, default: 1.0, scale: "log")     //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}
+
+// one E0809 whether the missing `min` or the `default` above `max` is told
+pub flow above_max_with_no_min(
+  x: F32 at sample,
+  @param(max: 1.0, default: 2.0)                    //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x
+}

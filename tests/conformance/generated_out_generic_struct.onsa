@@ -73,6 +73,6 @@ pub flow aliased(l: F32 at sample, r: F32 at sample) -> P at sample {
 }
 
 @export
-pub flow stateful(x: F32 at sample, @param(default: 0.5) k: F32 at param) -> Pair[F32, F32] at sample {
+pub flow stateful(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) k: F32 at param) -> Pair[F32, F32] at sample {
   Pair { a: prev~(x) * k, b: x }
 }

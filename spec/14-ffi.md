@@ -266,7 +266,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 
 - 種類と `scale` の欄は `uint32_t` で持つ（列挙の大きさは C のコンパイラで違う）。
 
-- `double` と `int64_t` は、§11.7 の全ての型の値を正確に表す。書かれていない `min` / `max` / `step` は、制約が無いことを表す値で埋める（浮動小数は `-INFINITY` / `INFINITY` / `0`、整数は型の範囲の両端と `1`）。`@param` の値は有限で `step > 0` なので、書かれていないことも見分けられる。
+- `double` と `int64_t` は、§11.7 の全ての型の値を正確に表す。書かれていない `step` は、浮動小数では `0`、整数では `1` で埋める。
 - `onsa_host_info`（`onsa.h`）は、`@host` の入力（§11.7）の名前、種類（列挙 `onsa_host_kind`）、`Params` の中の位置 `uint32_t offset` を持つ。行は `Params` の欄の順に並ぶ。ホストは行を `kind` で見分ける。`@host` の入力は `_param_info` に入れない。`onsa_event_in_info` は、イベントの入力の名前と種類（`onsa_event_kind`）を持つ。
 - `void <p>_params_default(<p>_params* params)` は、`@param` の入力の欄に `default`（`strict-ftz` の値は §15.5）を、`@host` の入力の欄に種類の既定の値（§11.7）を書く（Onsa の名前空間には同じ関数が無い、§11.6）。
 - `uint32_t <p>_latency(const <p>* s)` は、`_init` が §11.6 の式で計算して状態に書いた遅れのサンプル数（`@latency` が無ければ 0。未初期化なら 0）を返す。
@@ -332,7 +332,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - `.wasm` は、パッケージの全ての `@export` の flow と関数を、§14.2 の C の API のまま wasm32 の C の ABI で公開する。名前、引数の順、意味、ホストの責務は §14.2 と同じで、違いは次の項で全てである。
 - **公開する名前**は、§14.2 の表の関数、export した関数、`memory`、下の panic の記録で全てである。この版の `.wasm` は import を持たない。
 - **メモリ**: 状態、bulk の領域、引数の指す領域は、呼ぶ側が `memory.grow` で足したページに置く。呼ぶ側は自分が足していないページに書かず、`.wasm` は足されたページに、渡された番地を通してだけ触れる。
-- **表**: マクロ、表（`_param_info` など）、構造体の宣言の代わりに、同じ内容と関数ごとの引数の並びを持つ JSON を、カスタムセクション `onsa` に一つ置く。大きさと位置はバイトである。書かれていない `min`・`max`・`step` は欄を置かない。読み手は知らない欄を読み飛ばす。使用許諾の文の要る他のプロジェクトのコードが `.wasm` に入るときは、その文も JSON の欄に置く。
+- **表**: マクロ、表（`_param_info` など）、構造体の宣言の代わりに、同じ内容と関数ごとの引数の並びを持つ JSON を、カスタムセクション `onsa` に一つ置く。大きさと位置はバイトである。書かれていない `step` は欄を置かない。読み手は知らない欄を読み飛ばす。使用許諾の文の要る他のプロジェクトのコードが `.wasm` に入るときは、その文も JSON の欄に置く。
 - **狭い引数**: export した関数の `I8`・`I16`・`U8`・`U16`・`Bool` の引数は、受けた `i32` を C の変換と同じに型へ直す（整数は下位のビット、`Bool` は 0 以外が真）。
 - **panic の記録**: `ONSA_PANIC_HANDLER` の代わりに、panic は書き換えられる大域変数に値を書く。`onsa_panic_msg`・`onsa_panic_file` の値は 0 で終わる UTF-8 の番地、`onsa_panic_line` の値は行（0 は記録が無い）である。`.wasm` は記録を消さない。`panic_messages = false` では、`msg` と `file` は空の文字列を指す。
 - **要る環境**: `.wasm` は WebAssembly の例外の命令を使う。

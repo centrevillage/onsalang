@@ -1,0 +1,28 @@
+// M6-04 U5/t, S-1498: a flow of a module in a directory lacks `min` or `max`: one E0809 here, in the unit of its own
+// flow, exported or not. The flow that has both is in the same file, and main.onsa, which takes the names in and calls
+// them, has no diagnostic for the ones that failed (§18.1).
+
+pub flow no_min(
+  x: F32 at sample,
+  @param(max: 1.0, default: 0.5)                    //~ E0809
+  p: F32 at param,
+) -> F32 at sample {
+  x * p
+}
+
+@export
+pub flow no_range(
+  x: F32 at sample,
+  @param(default: 2)                                //~ E0809
+  n: I32 at param,
+) -> F32 at sample {
+  if n > 0 { x } else { 0.0 }
+}
+
+pub flow whole(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  p: F32 at param,
+) -> F32 at sample {
+  x * p
+}

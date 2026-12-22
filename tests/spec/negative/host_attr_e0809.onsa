@@ -24,7 +24,7 @@ pub flow type_not_read(@host(tempo) t: Str at param) -> F64 at sample { 0.0 }   
 
 pub flow param_then_host(
   x: F64 at sample,
-  @param(default: 0.5)
+  @param(min: 0.0, max: 1.0, default: 0.5)
   @host(tempo) bpm: F64 at param,   //~ E0809
 ) -> F64 at sample {
   x * bpm
@@ -55,7 +55,7 @@ pub flow host_only(x: F64 at sample, @host(tempo) bpm: F64 at param) -> F64 at s
 @export
 pub flow host_and_param(
   x: F64 at sample,
-  @param(default: 0.5)
+  @param(min: 0.0, max: 1.0, default: 0.5)
   gain: F64 at param,
   @host(beat)
   pos: F64 at param,

@@ -19,6 +19,8 @@ pub flow wrong_type(
 pub flow key_twice(
   x: F32 at sample,
   @param(
+    min: 0.0,
+    max: 1.0,
     default: 0.5,
     default: 0.25,                                  //~ E0809
   )

@@ -103,6 +103,6 @@ pub flow struct_value(x: F32 at sample) -> F32 at sample {
 }
 
 @export
-pub flow dyn_index(x: F32 at sample, @param(default: 1) k: U32 at param) -> F32 at sample {
+pub flow dyn_index(x: F32 at sample, @param(min: 0, max: 100, default: 1) k: U32 at param) -> F32 at sample {
   if OFF { x * booms()[k at sample] } else { x }
 }

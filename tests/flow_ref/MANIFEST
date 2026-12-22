@@ -193,6 +193,7 @@ file par_lookback_forms.tsv rows=36 tests=10 evaluated=10 unavailable=0 skipped=
 file par_replication.tsv rows=21 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file par_sum.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file par_tilde_closed_range.tsv rows=20 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+file param_range_ok.tsv rows=28 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file param_value_typed.tsv rows=30 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file pattern_choice_bind_tilde_arms_values.tsv rows=27 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
 file pattern_choice_bind_tilde_nested_values.tsv rows=33 tests=7 evaluated=7 unavailable=0 skipped=0 waiting=0
@@ -273,4 +274,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=274 rows=12555 tests=2392 evaluated=2303 unavailable=3 skipped=86 waiting=0
+total files=275 rows=12583 tests=2397 evaluated=2308 unavailable=3 skipped=86 waiting=0

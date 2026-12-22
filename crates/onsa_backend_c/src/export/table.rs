@@ -121,8 +121,8 @@ fn value(p: &Info) -> (&'static str, String) {
                 ParamNumber::Float(x) => f64_lit(x),
                 _ => unreachable!("checked floating-point parameter"),
             };
-            let min = p.number(Min).map_or_else(|| f64_lit(f64::NEG_INFINITY), lit);
-            let max = p.number(Max).map_or_else(|| f64_lit(f64::INFINITY), lit);
+            let min = lit(p.number(Min).unwrap());
+            let max = lit(p.number(Max).unwrap());
             let step = p.number(Step).map_or_else(|| "0".into(), lit);
             (k.name(), format!(".f = {{ {min}, {max}, {}, {step}, {scale} }}", lit(def)))
         }
@@ -131,9 +131,8 @@ fn value(p: &Info) -> (&'static str, String) {
                 ParamNumber::Int(x) => int_lit(IntKind::I64, x),
                 _ => unreachable!("checked integer parameter"),
             };
-            let (lo, hi) = k.range();
-            let min = lit(p.number(Min).unwrap_or(ParamNumber::Int(lo)));
-            let max = lit(p.number(Max).unwrap_or(ParamNumber::Int(hi)));
+            let min = lit(p.number(Min).unwrap());
+            let max = lit(p.number(Max).unwrap());
             let step = lit(p.number(Step).unwrap_or(ParamNumber::Int(1)));
             (k.name(), format!(".i = {{ {min}, {max}, {}, {step}, {scale} }}", lit(def)))
         }

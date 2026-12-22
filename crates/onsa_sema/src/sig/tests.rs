@@ -358,8 +358,15 @@ fn param_value_candidates_keep_the_value() {
         ("I8", "-0.0", Some("0")),
     ];
     for (ty, value, want) in cases {
-        let src =
-            format!("pub flow f(x: F32 at sample, @param(default: {value}) p: {ty} at param) -> F32 at sample {{ x }}");
+        let bounds = match ty {
+            "F32" => "min: -20.0, max: 20.0",
+            "I8" => "min: -128, max: 127",
+            "U8" => "min: 0, max: 100",
+            _ => "min: 0, max: 1000",
+        };
+        let src = format!(
+            "pub flow f(x: F32 at sample, @param({bounds}, default: {value}) p: {ty} at param) -> F32 at sample {{ x }}"
+        );
         let a = check(&src);
         assert_eq!(codes(&a), vec![Code::E0401], "{value}: {:?}", a.diagnostics);
         let got = a.diagnostics[0].fixes.first().map(|f| f.edits()[0].replace.as_str());
@@ -373,7 +380,7 @@ fn param_value_candidates_keep_the_value() {
 #[test]
 fn a_param_value_reading_a_failed_constant_is_silent() {
     let cases = [
-        ("pub const NAME: Str = \"hello\"", "label: NAME", Some(Code::E0200)),
+        ("pub const NAME: Str = \"hello\"", "max: 1.0, label: NAME", Some(Code::E0200)),
         ("pub const K: F32 = missing", "max: K", Some(Code::E0302)),
         ("pub const K: F32 = missing", "max: K + 1.0", Some(Code::E0302)),
         ("pub const K: F32 = 1.0", "max: K", None),
@@ -381,7 +388,7 @@ fn a_param_value_reading_a_failed_constant_is_silent() {
     ];
     for (decl, value, code) in cases {
         let flow = format!(
-            "pub flow f(x: F32 at sample, @param(default: 0.5, {value}) p: F32 at param) -> F32 at sample {{ x }}"
+            "pub flow f(x: F32 at sample, @param(min: 0.0, {value}, default: 0.5) p: F32 at param) -> F32 at sample {{ x }}"
         );
         let a = check(&format!("{decl}\n{flow}"));
         assert_eq!(codes(&a), code.as_slice(), "{decl} / {value}: {:?}", a.diagnostics);

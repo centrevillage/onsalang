@@ -43,16 +43,16 @@ pub flow init_x_spans(x_spans: F32 at init, x: F32 at sample) -> F32 at sample {
 }
 
 @export
-pub flow block_s(@param(default: 0.5) s: F32 at param, x: F32 at sample) -> F32 at sample {
+pub flow block_s(@param(min: 0.0, max: 1.0, default: 0.5) s: F32 at param, x: F32 at sample) -> F32 at sample {
   x * s
 }
 
 @export
-pub flow init_p_block_s(p: F32 at init, q: F32 at init, @param(default: 0.5) s: F32 at param, frames: F32 at init, x: F32 at sample) -> F32 at sample {
+pub flow init_p_block_s(p: F32 at init, q: F32 at init, @param(min: 0.0, max: 1.0, default: 0.5) s: F32 at param, frames: F32 at init, x: F32 at sample) -> F32 at sample {
   (x * p + q) * s - frames
 }
 
 @export
-pub flow block_p_init_q(@param(default: 0.5) p: F32 at param, q: F32 at init, x: F32 at sample) -> F32 at sample {
+pub flow block_p_init_q(@param(min: 0.0, max: 1.0, default: 0.5) p: F32 at param, q: F32 at init, x: F32 at sample) -> F32 at sample {
   prev~(x * p) + q
 }

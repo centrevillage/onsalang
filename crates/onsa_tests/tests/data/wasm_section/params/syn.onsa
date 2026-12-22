@@ -14,11 +14,11 @@ pub flow voice(
   voices: U8 at param,
   @host(sig_num)
   num: U16 at param,
-  @param(default: 0.5, min: 0.0, id: "mix.dry")
+  @param(min: 0.0, max: 1.0, default: 0.5, id: "mix.dry")
   mix: F64 at param,
-  @param(default: -3, max: 12)
+  @param(min: -10, max: 12, default: -3)
   trim: I16 at param,
-  @param(default: 1, unit: "x")
+  @param(min: 0, max: 100, default: 1, unit: "x")
   count: I32 at param,
   @host(tempo)
   bpm: F64 at param,

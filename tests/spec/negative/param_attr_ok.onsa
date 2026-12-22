@@ -6,7 +6,7 @@
 // W7-13 U4a/t, S-87, R-99 (spec §11.7): the forms of `@param` that are right. The input is a `param` input whose value type is
 // one of the scalars (`F32` `F64` `I8` `I16` `I32` `U8` `U16` `U32`; the `Bool` input is param_attr_ok_bool.onsa, its `default` is
 // `true`, which the values of the work after this one take), the keys are from the list of eight and each is written once, and
-// there is a `default`. The `@param` is a declaration and does not change what the flow does (§11.7): the flows are run with the
+// `min`, `max` and `default` are present. The `@param` is a declaration and does not change what the flow does (§11.7): the flows are run with the
 // value that they are given in `Params`, whatever the keys say. An alias of a scalar is the scalar. The attribute is read in a
 // flow that is called by another, in a branch, with the other clocks of inputs, and with `@export`.
 
@@ -103,9 +103,9 @@ pub flow all_the_keys_in_another_order(
   x * f
 }
 
-pub flow only_the_default(
+pub flow required_keys_only(
   x: F32 at sample,
-  @param(default: 0.5)
+  @param(min: 0.0, max: 1.0, default: 0.5)
   p: F32 at param,
 ) -> F32 at sample {
   x * p

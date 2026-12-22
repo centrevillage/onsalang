@@ -24,7 +24,7 @@ pub fn version() -> U32 { 2 }
 /// Four flows that the wrapper does not take. `f64_in` has an `F64` input and an `F64` parameter (the input is told), `four` 4
 /// channels out, `both` 4 channels out and an `F64` parameter (the output is told), `f64_knob` an `F64` parameter.
 const ONLY_WASM: &str = "@export
-pub flow f64_in(x: F64 at sample, @param(default: 0.0) g: F64 at param) -> F32 at sample {
+pub flow f64_in(x: F64 at sample, @param(min: 0.0, max: 1.0, default: 0.0) g: F64 at param) -> F32 at sample {
   if x > g { 1.0 } else { 0.0 }
 }
 
@@ -34,13 +34,13 @@ pub flow four(x: F32 at sample) -> [F32; 4] at sample {
 }
 
 @export
-pub flow both(x: F32 at sample, @param(default: 0.0) g: F64 at param) -> [F32; 4] at sample {
+pub flow both(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.0) g: F64 at param) -> [F32; 4] at sample {
   let y = if g > 0.0 { x } else { 0.0 }
   [y, y, y, y]
 }
 
 @export
-pub flow f64_knob(x: F32 at sample, @param(default: 0.0) g: F64 at param) -> F32 at sample {
+pub flow f64_knob(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.0) g: F64 at param) -> F32 at sample {
   if g > 0.0 { x } else { 0.0 }
 }
 ";

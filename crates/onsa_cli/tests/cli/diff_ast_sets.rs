@@ -502,12 +502,12 @@ pub fn k(x: F32) -> F32 {
     (
         "flow_two_attributes_swapped_with_an_attribute_on_an_input",
         r#"@export @fp(relaxed)
-pub flow f(@param(default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sample {
+pub flow f(@param(min: 0.0, max: 1.0, default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sample {
   x
 }
 "#,
         r#"@fp(relaxed) @export
-pub flow f(@param(default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sample {
+pub flow f(@param(min: 0.0, max: 1.0, default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sample {
   x
 }
 "#,
@@ -576,11 +576,11 @@ pub flow f(@param(default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sam
     ),
     (
         "the_arguments_of_an_attribute_of_an_input_differ_and_the_item_attributes_swapped",
-        r#"@export @fp(relaxed) pub flow f(@param(default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sample {
+        r#"@export @fp(relaxed) pub flow f(@param(min: 0.0, max: 1.0, default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sample {
   x
 }
 "#,
-        r#"@fp(relaxed) @export pub flow f(@param(default: 0.25) a: F32 at param, x: F32 at sample) -> F32 at sample {
+        r#"@fp(relaxed) @export pub flow f(@param(min: 0.0, max: 1.0, default: 0.25) a: F32 at param, x: F32 at sample) -> F32 at sample {
   x
 }
 "#,
@@ -623,11 +623,11 @@ pub flow f(@param(default: 0.5) a: F32 at param, x: F32 at sample) -> F32 at sam
     ),
     (
         "an_attribute_of_one_input_moved_to_another_input",
-        r#"pub flow f(@param(default: 0.5) a: F32 at param, b: F32 at param, x: F32 at sample) -> F32 at sample {
+        r#"pub flow f(@param(min: 0.0, max: 1.0, default: 0.5) a: F32 at param, b: F32 at param, x: F32 at sample) -> F32 at sample {
   x
 }
 "#,
-        r#"pub flow f(a: F32 at param, @param(default: 0.5) b: F32 at param, x: F32 at sample) -> F32 at sample {
+        r#"pub flow f(a: F32 at param, @param(min: 0.0, max: 1.0, default: 0.5) b: F32 at param, x: F32 at sample) -> F32 at sample {
   x
 }
 "#,

@@ -21,7 +21,7 @@ fn run_c(d: &Dir, stem: &str, text: &str) -> String {
 
 /// Two `@param` inputs (`level`, `steps`) and five `@host` inputs (`pos`, `num`, `bpm`, `den`, `bar`), mixed.
 const SOURCE: &str = "@export
-pub flow beats(x: F64 at sample, @param(min: 0.0, max: 1.0, default: 0.25) level: F32 at param, @host(beat) pos: F64 at param, @host(sig_num) num: U16 at param, @param(default: 2) steps: I32 at param, @host(tempo) bpm: F64 at param, @host(sig_den) den: U16 at param, @host(bar_start) bar: F64 at param) -> F64 at sample {
+pub flow beats(x: F64 at sample, @param(min: 0.0, max: 1.0, default: 0.25) level: F32 at param, @host(beat) pos: F64 at param, @host(sig_num) num: U16 at param, @param(min: 0, max: 100, default: 2) steps: I32 at param, @host(tempo) bpm: F64 at param, @host(sig_den) den: U16 at param, @host(bar_start) bar: F64 at param) -> F64 at sample {
   x * bpm + pos - bar
 }
 ";

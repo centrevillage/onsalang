@@ -1,0 +1,28 @@
+# flow_ref 1 source=tests/spec/flow_semantics/param_range_ok.onsa tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
+@ a value outside the range is used as it is given
+render param_range_ok.floats sr=0x41000000 params p=0x40800000 in x=[0x40000000 0x40800000]
+out=[0x41000000 0x41800000]
+render param_range_ok.floats sr=0x41000000 params p=0xbf000000 in x=[0x40000000 0x40800000]
+out=[0xbf800000 0xc0000000]
+render param_range_ok.doubles sr=0x41000000 params p=0x4020000000000000 in x=[0x4000000000000000 0x4010000000000000]
+out=[0x4030000000000000 0x4040000000000000]
+@ an integer outside the range is used as it is given
+render param_range_ok.with_step sr=0x41000000 params p=0x3f000000 n=201 in x=[0x40000000]
+out=[0x3f800000]
+render param_range_ok.integers sr=0x41000000 params a=1 b=1 c=100 d=1 e=1 f=1 in x=[0x40000000]
+out=[0x40000000]
+@ the expressions of the ends are not read by the flow
+render param_range_ok.expressions sr=0x41000000 params a=0x40000000 b=0x3f000000 n=1 in x=[0x40000000]
+out=[0x40900000]
+@ a Bool and a flow with no attribute run
+render param_range_ok.switches sr=0x41000000 params on=true mute=false in x=[0x40000000]
+out=[0x40000000]
+render param_range_ok.no_attribute sr=0x41000000 params gain=0x40400000 in x=[0x40000000]
+out=[0x40c00000]
+@ the calls in a branch and in par run
+render param_range_ok.in_a_branch sr=0x41000000 params on=true in x=[0x40000000]
+out=[0x3f800000]
+render param_range_ok.in_a_branch sr=0x41000000 params on=false in x=[0x40000000]
+out=[0x40000000]
+render param_range_ok.in_par sr=0x41000000 in x=[0x40000000]
+out=[0x40c00000]
