@@ -18,6 +18,7 @@ use crate::backends::{self, Comparison, Difference};
 use crate::build::CcError;
 use crate::{InternalError, debug_contract, fill_found, guard_on_stack, reduce};
 
+pub mod against;
 mod flows;
 pub use flows::FlowOutcome;
 mod inputs;
@@ -449,9 +450,7 @@ fn select<'m>(module: &'m Module, opts: &TestOptions) -> Option<Selection<'m>> {
 
 /// FNV-1a over the full name followed by the eight bytes of `--seed` (S-245).
 fn random_seed(name: &str, seed: u64) -> u64 {
-    name.bytes()
-        .chain(seed.to_le_bytes())
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+    crate::fnv1a(name.bytes().chain(seed.to_le_bytes()))
 }
 
 fn run_selected(module: &onsa_core::Module, selected: &Selection, opts: &TestOptions, cmp: Comparison) -> TestRun {

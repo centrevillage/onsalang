@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use onsa_backend_c::{CUnit, EmitOptions};
-use onsa_core::export::{ExportNames, PanicMode};
+use onsa_core::export::{ExportNames, ExportPlan, PanicMode};
 use onsa_core::{InterpRoots, Module};
 use onsa_diag::{Code, Diagnostic, SourceMap, Stage};
 use onsa_sema::package_tree::{BUILD_DIR, MANIFEST};
@@ -25,6 +25,15 @@ pub struct BuildOptions {
     pub target: String,
     /// Output directory (default `target/<name>/` next to the manifest).
     pub out: Option<PathBuf>,
+    /// Also write the board side of `onsa test --against`.
+    pub harness: Option<Harness>,
+}
+
+/// `onsa build --harness`.
+#[derive(Debug, Clone, Default)]
+pub struct Harness {
+    /// `(flow, prefix)`: the tuned C of `dsp.voice` is `<prefix>voice_init` and so on.
+    pub tuned: Vec<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -113,7 +122,7 @@ pub struct BuildOutput {
 pub fn build_analyzed(loaded: &Loaded, analyzed: &Analyzed, target: &str) -> Result<BuildOutput, BuildError> {
     let resolved = resolve_target(loaded, target)?;
     // The case runner also interprets the built flows for conformance.
-    guarded(loaded, analyzed, &resolved.settings, InterpRoots::ConstsAndFlows)
+    guarded(loaded, analyzed, &resolved.settings, InterpRoots::ConstsAndFlows, None)
 }
 
 /// The stages of a build after the analysis: the export checks, lowering
@@ -123,7 +132,7 @@ pub fn build_resolved(
     analyzed: &Analyzed,
     resolved: &ResolvedTarget,
 ) -> Result<BuildOutput, BuildError> {
-    guarded(loaded, analyzed, &resolved.settings, InterpRoots::Consts)
+    guarded(loaded, analyzed, &resolved.settings, InterpRoots::Consts, None)
 }
 
 /// [`build_stages`] in the guard of the internal errors.
@@ -132,10 +141,11 @@ fn guarded(
     analyzed: &Analyzed,
     settings: &TargetSettings,
     roots: InterpRoots,
+    harness: Option<&Harness>,
 ) -> Result<BuildOutput, BuildError> {
     let internal =
         |error: InternalError| BuildError::Internal { sources: loaded.sources.clone(), error: Box::new(error) };
-    guard(|| build_stages(loaded, analyzed, settings, roots)).map_err(internal)?
+    guard(|| build_stages(loaded, analyzed, settings, roots, harness)).map_err(internal)?
 }
 
 fn build_stages(
@@ -143,6 +153,7 @@ fn build_stages(
     analyzed: &Analyzed,
     settings: &TargetSettings,
     roots: InterpRoots,
+    harness: Option<&Harness>,
 ) -> Result<BuildOutput, BuildError> {
     // Lowering and the build report every diagnostic, each once (S-67): the
     // build's own go through `LowerError::reported`, as lowering's do.
@@ -201,7 +212,63 @@ fn build_stages(
     if settings.kind == CLAP {
         files.extend(crate::plugin::clap_files(loaded, analyzed, &module, &plan, &unit.headers[0].0));
     }
+    if let Some(harness) = harness {
+        check_harness(&module, settings.panic)?;
+        files.extend(harness_files(&module, &plan, &unit, harness).map_err(BuildError::Usage)?);
+    }
     Ok(BuildOutput { module, settings: settings.clone(), prefix: emit_opts.prefix, unit, files })
+}
+
+pub(crate) fn check_harness(module: &Module, panic: PanicMode) -> Result<(), BuildError> {
+    if panic != PanicMode::Poison {
+        return Err(BuildError::Usage("set `panic = \"poison\"` in the target to compare exported flows".into()));
+    }
+    for &(_, i) in &module.exports.flows {
+        let name = &module.flows[i].name;
+        if name.len() > 200 {
+            return Err(BuildError::Usage(format!("shorten the flow path `{name}` to at most 200 bytes")));
+        }
+    }
+    Ok(())
+}
+
+/// The files of `runtime/c/harness/` with the table of the flows.
+fn harness_files(
+    module: &Module,
+    plan: &ExportPlan,
+    unit: &CUnit,
+    harness: &Harness,
+) -> Result<Vec<(String, String)>, String> {
+    use onsa_backend_c::harness::{Tuned, flows, unsupported};
+    let mut tuned = Vec::new();
+    for (path, prefix) in &harness.tuned {
+        let Some(flow) = plan.flows.iter().position(|e| module.flows[e.flow].name == *path) else {
+            return Err(format!("`--tuned {path}={prefix}`: no `@export` flow `{path}`"));
+        };
+        if let Some(why) = unsupported(module, &module.flows[plan.flows[flow].flow]) {
+            return Err(format!("`--tuned {path}={prefix}`: a flow with {why} is not compared yet"));
+        }
+        if plan.export_prefix.as_ref() == Some(prefix) {
+            return Err(format!("`--tuned {path}={prefix}`: `{prefix}` is the prefix of the generated C"));
+        }
+        tuned.push(Tuned { flow, prefix: prefix.clone() });
+    }
+    if plan.flows.iter().all(|e| unsupported(module, &module.flows[e.flow]).is_some()) {
+        return Err("`--harness`: no `@export` flow that can be compared".into());
+    }
+    let table = flows(module, plan, &unit.headers[0].0, &tuned, c_hash(unit));
+    Ok(vec![
+        ("onsa_harness.h".into(), include_str!("../../../runtime/c/harness/onsa_harness.h").into()),
+        ("onsa__harness_flows.h".into(), table),
+        ("onsa_harness.c".into(), include_str!("../../../runtime/c/harness/onsa_harness.c").into()),
+        ("onsa_harness_pc.c".into(), include_str!("../../../runtime/c/harness/onsa_harness_pc.c").into()),
+    ])
+}
+
+/// FNV-1a of the generated C, which a harness reports to `onsa test --against`.
+pub(crate) fn c_hash(unit: &CUnit) -> u64 {
+    let headers = unit.headers.iter().flat_map(|(_, text)| text.bytes());
+    crate::fnv1a(headers.chain(unit.source.bytes()))
 }
 
 /// Manifest diagnostics deferred until the sources check (§18.1, S-641, S-832).
@@ -299,7 +366,14 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         Ok(a) => a,
         Err(error) => return Err(BuildError::Internal { sources: loaded.sources, error: Box::new(error) }),
     };
-    let output = build_resolved(&loaded, &analyzed, &resolved)?;
+    let output = match &opts.harness {
+        None => build_resolved(&loaded, &analyzed, &resolved)?,
+        Some(_) if resolved.settings.kind == CLAP => {
+            return Err(BuildError::Usage("`--harness` needs a target of kind \"source\" or \"staticlib\"".into()));
+        }
+        // The same Core as in `onsa test --against`, which interprets it.
+        some => guarded(&loaded, &analyzed, &resolved.settings, InterpRoots::ConstsAndFlows, some.as_ref())?,
+    };
     let settings = &output.settings;
 
     // Write.
@@ -622,7 +696,7 @@ const BAD: I32 = 1 / 0
                 hot_section: None,
             };
             let Err(BuildError::Diagnostics { diagnostics, .. }) =
-                guarded(&loaded, &analyzed, &settings, InterpRoots::Consts)
+                guarded(&loaded, &analyzed, &settings, InterpRoots::Consts, None)
             else {
                 panic!("expected an oversized type");
             };

@@ -18,6 +18,14 @@ pub struct FlowOutcome {
 }
 
 impl FlowOutcome {
+    pub(super) fn skip_reason(selected: &SelectedFlow) -> Option<String> {
+        let describe = |skip: &Skip| match skip {
+            Skip::Init(x) => format!("`init` input `{x}`"),
+            Skip::Sample(x) => format!("`sample` input `{x}` is not floating-point"),
+        };
+        (!selected.skip.is_empty()).then(|| selected.skip.iter().map(describe).collect::<Vec<_>>().join(", "))
+    }
+
     pub fn status(&self) -> &'static str {
         match (&self.failure, &self.reason) {
             (Some(_), _) => TestStatus::Failed.as_str(),
@@ -46,12 +54,7 @@ pub(super) fn run(
     let mut outcomes = Vec::new();
     for selected in flows {
         let (module, name) = selected.key();
-        let describe_skip = |skip: &Skip| match skip {
-            Skip::Init(x) => format!("`init` input `{x}`"),
-            Skip::Sample(x) => format!("`sample` input `{x}` is not floating-point"),
-        };
-        let reason =
-            (!selected.skip.is_empty()).then(|| selected.skip.iter().map(describe_skip).collect::<Vec<_>>().join(", "));
+        let reason = FlowOutcome::skip_reason(selected);
         let mut result = FlowOutcome { module: module.into(), name: name.into(), failure: None, reason };
         if result.reason.is_none() {
             let flow = &m.flows[selected.index];

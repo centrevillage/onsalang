@@ -25,6 +25,7 @@
 
 mod emit;
 mod export;
+pub mod harness;
 mod names;
 pub mod plugin;
 mod prims;

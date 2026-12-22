@@ -595,7 +595,7 @@ impl Bundle {
         c::require(tool.cc).unwrap();
         let path = case::repo_root().join(rel);
         let dir = c::scratch_dir("onsa_test", "clap");
-        let opts = onsa_driver::BuildOptions { target: "host".into(), out: Some(dir.clone()) };
+        let opts = onsa_driver::BuildOptions { target: "host".into(), out: Some(dir.clone()), ..Default::default() };
         let report = onsa_diag::stack::run(|| onsa_driver::build(Some(&path), &opts)).unwrap();
         let exe = report
             .files

@@ -96,7 +96,8 @@ fn parameter_table(e: &FlowExport) -> String {
 fn adapter(h: &mut String, e: &FlowExport, sym: &str) {
     let [align, bulk_align, size, bulk_size, init, reset, process, latency] =
         [Align, BulkAlign, Size, BulkSize, Init, Reset, Process, Latency].map(|row| e.name(row));
-    let mut args = if e.params.is_empty() { String::new() } else { ", c->params".into() };
+    let state = crate::export::state_adapter(sym, [init, reset, latency]);
+    let mut args = crate::export::adapter_args(e);
     let input = ports(e, e.input.as_ref(), false);
     let output = ports(e, e.output.as_ref(), true);
     let mut input_events = "0, NULL, 0, NULL".to_owned();
@@ -115,7 +116,6 @@ fn adapter(h: &mut String, e: &FlowExport, sym: &str) {
         }
         h.push_str("  }\n}\n");
         input_events = format!("{}, {}, sizeof({ty}), {sym}_put", e.name(EventInCount), e.name(EventInInfo));
-        args.push_str(", c->events, c->len");
     }
     args.push_str(&input.argument);
     args.push_str(&output.argument);
@@ -144,9 +144,7 @@ fn adapter(h: &mut String, e: &FlowExport, sym: &str) {
         h,
         r#"
 _Static_assert({align} <= _Alignof(max_align_t) && {bulk_align} <= _Alignof(max_align_t), "malloc");
-static int {sym}_init(void* s, void* bulk, float rate) {{ return {init}(s, bulk, rate); }}
-static void {sym}_reset(void* s) {{ {reset}(s); }}
-static uint32_t {sym}_latency(const void* s) {{ return {latency}(s); }}
+{state}
 static int {sym}_process(void* s, onsa__call* c) {{
   {body}
 }}

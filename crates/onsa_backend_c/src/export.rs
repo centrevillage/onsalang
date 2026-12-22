@@ -231,6 +231,23 @@ pub(crate) fn io_struct<'a>(e: &'a FlowExport, arg: &ProcessArg, output: bool) -
     arg.of.map(|_| e.name(if output { Out } else { In }))
 }
 
+/// The common entry points of the plugin and harness adapters.
+pub(crate) fn state_adapter(sym: &str, [init, reset, latency]: [&str; 3]) -> String {
+    format!(
+        "static int {sym}_init(void* s, void* bulk, float rate) {{ return {init}(s, bulk, rate); }}
+static void {sym}_reset(void* s) {{ {reset}(s); }}
+static uint32_t {sym}_latency(const void* s) {{ return {latency}(s); }}"
+    )
+}
+
+pub(crate) fn adapter_args(e: &FlowExport) -> String {
+    let mut args = if e.params.is_empty() { String::new() } else { ", c->params".into() };
+    if !e.events.is_empty() {
+        args.push_str(", c->events, c->len");
+    }
+    args
+}
+
 /// The `sample` arguments of `<p>_process` (§14.2): writes the public `<p>_in` / `<p>_out`
 /// to the header when the plan's `of` asks for one, and returns the declarations, the
 /// reads of the wrapper and the record for the callers. The user's names are only

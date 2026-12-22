@@ -89,21 +89,7 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
     let mut seen = Vec::new();
     let mut points = Vec::new();
     for point in [Default, Low, High, Random(1), Random(2)] {
-        let fields = flow.params.iter().map(|(_, ty, meta)| {
-            let n = match meta.as_ref().unwrap() {
-                ParamInputMeta::Host(h) => h.default(),
-                ParamInputMeta::Param(p) => parameter(&params::info(interp.m, p), point, rng),
-            };
-            let lit = match n {
-                ParamNumber::Int(x) => Lit::Int(x),
-                ParamNumber::Bool(b) => Lit::Bool(b),
-                ParamNumber::Float(x) if *ty == Types::float(FloatKind::F32) => Lit::F32(x as f32),
-                ParamNumber::Float(x) => Lit::F64(x),
-            };
-            // S-1450 (4): materialize as a Params literal, including strict-ftz.
-            interp.literal(&lit, *ty, flow.name_span)
-        });
-        let params = Value::Struct(fields.collect());
+        let params = params_at(interp, flow, point, rng);
         let mut bits = Vec::new();
         wire::write(&mut bits, &params);
         if !seen.contains(&bits) {
@@ -114,7 +100,25 @@ fn points(interp: &Interp, flow: &FlowMeta, rng: &mut Rng) -> Vec<(Point, Option
     points
 }
 
-fn unit(rng: &mut Rng) -> f64 {
+pub(super) fn params_at(interp: &Interp, flow: &FlowMeta, point: Point, rng: &mut Rng) -> Value {
+    let fields = flow.params.iter().map(|(_, ty, meta)| {
+        let n = match meta.as_ref().unwrap() {
+            ParamInputMeta::Host(h) => h.default(),
+            ParamInputMeta::Param(p) => parameter(&params::info(interp.m, p), point, rng),
+        };
+        let lit = match n {
+            ParamNumber::Int(x) => Lit::Int(x),
+            ParamNumber::Bool(b) => Lit::Bool(b),
+            ParamNumber::Float(x) if *ty == Types::float(FloatKind::F32) => Lit::F32(x as f32),
+            ParamNumber::Float(x) => Lit::F64(x),
+        };
+        // S-1450 (4): materialize as a Params literal, including strict-ftz.
+        interp.literal(&lit, *ty, flow.name_span)
+    });
+    Value::Struct(fields.collect())
+}
+
+pub(super) fn unit(rng: &mut Rng) -> f64 {
     f64::from(rng.u32_in(0, u32::MAX)) / f64::from(u32::MAX)
 }
 

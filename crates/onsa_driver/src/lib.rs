@@ -22,7 +22,7 @@ mod testing;
 pub mod verify;
 
 pub use build::{
-    BuildError, BuildOptions, BuildOutput, BuildReport, ResolvedTarget, TargetSettings, build, build_analyzed,
+    BuildError, BuildOptions, BuildOutput, BuildReport, Harness, ResolvedTarget, TargetSettings, build, build_analyzed,
     build_resolved, resolve_target,
 };
 pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, levels_dump, parse_only};
@@ -35,6 +35,7 @@ pub use interface::{Interface, checked_interface, render_json, render_text};
 pub use internal::{InternalError, Origin, guard, guard_on_stack};
 pub use manifest::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestRead, ManifestTarget, Spanned};
 pub use platform::{FpArch, Platform, host_triple, platform};
+pub use testing::against::{self, AgainstOptions, AgainstReport, AgainstRun, run_against};
 pub use testing::{FlowOutcome, TestFailure, TestOptions, TestOutcome, TestReport, TestRun, TestStatus, run_tests};
 pub use verify::{CoreStage, LowerError, VerifyFailure, verify_core};
 
@@ -54,6 +55,11 @@ pub struct CheckResult {
     pub diagnostics: Vec<Diagnostic>,
     /// Errors in other files omitted by a file argument (§15.1).
     pub omitted_errors: usize,
+}
+
+/// FNV-1a with 64 bits.
+pub(crate) fn fnv1a(bytes: impl Iterator<Item = u8>) -> u64 {
+    bytes.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
 }
 
 /// What the build made of the embedded std (`build.rs`, W5-19).

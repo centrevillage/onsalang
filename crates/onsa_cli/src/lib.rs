@@ -103,6 +103,9 @@ pub enum Command {
         /// Use the named target's floating-point profile and platform (default: strict)
         #[arg(long)]
         target: Option<String>,
+        /// Compare the exported flows in this program instead: a harness of `onsa build --harness`, or a command that relays its line
+        #[arg(long, value_name = "COMMAND", requires = "target", conflicts_with_all = ["json", "backends", "flows"])]
+        against: Option<String>,
         #[command(flatten)]
         path: PackagePath,
     },
@@ -135,6 +138,12 @@ pub enum Command {
         /// Output directory (default `target/<name>/` next to the manifest)
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Also write the C of a program for `onsa test --against`
+        #[arg(long)]
+        harness: bool,
+        /// A tuned C of a flow: `dsp.voice=tnd_` has the API of the generated one in `tnd_voice.h`, as `tnd_voice_init` and so on
+        #[arg(long, value_name = "FLOW=PREFIX", value_parser = parse_tuned, requires = "harness")]
+        tuned: Vec<(String, String)>,
         /// One path: a package directory or `onsa.toml` (the package above
         /// the working directory when omitted, §15.1); not a file
         #[arg(value_name = "PATH")]
@@ -315,14 +324,21 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
                 dump(io, core, &paths)
             }
         }
-        Command::Test { json, filter, backends, flows, seed, target, path } => {
+        Command::Test { filter, seed, target: Some(target), against: Some(command), path, .. } => {
+            let opts = onsa_driver::AgainstOptions { command, filter, seed };
+            against(io, &opts, &target, &path.paths)
+        }
+        Command::Test { json, filter, backends, flows, seed, target, against: _, path } => {
             let opts =
                 onsa_driver::TestOptions { filter, seed, compare_c: backends.is_some(), flows, ..Default::default() };
             test(io, json, opts, target.as_deref(), &path.paths)
         }
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
-        Command::Build { target, out, paths } => build(io, &target, out, &paths),
+        Command::Build { target, out, harness, tuned, paths } => {
+            let harness = harness.then_some(onsa_driver::Harness { tuned });
+            build(io, onsa_driver::BuildOptions { target, out, harness }, &paths)
+        }
         Command::Explain { code } => Ok(explain(io, &code)),
     };
     done.unwrap_or_else(|o| o)
@@ -859,9 +875,43 @@ fn test(
     Ok(if report.failed() == 0 { Outcome::Ok } else { Outcome::Problems })
 }
 
+/// `--tuned <flow>=<prefix>`. The prefix becomes a part of C names and of a file name.
+fn parse_tuned(s: &str) -> Result<(String, String), String> {
+    let ident = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    match s.split_once('=') {
+        Some((flow, prefix)) if !flow.is_empty() && ident(prefix) => Ok((flow.into(), prefix.into())),
+        _ => Err("expected <flow>=<prefix>, as in `dsp.voice=tnd_`".into()),
+    }
+}
+
+/// `onsa test --against <command> --target <name>`: no `test` block runs.
+fn against(io: &mut Io<'_>, opts: &onsa_driver::AgainstOptions, target: &str, paths: &[PathBuf]) -> Done {
+    let (mut loaded, _) = load_target(io, Form::Text, Some(target), paths)?;
+    let analyzed = onsa_driver::analyze_loaded(&mut loaded).map_err(|e| internal(io, &loaded.sources, &e))?;
+    Ok(match onsa_driver::run_against(&loaded, &analyzed, target, opts) {
+        Ok(onsa_driver::AgainstRun::Ran(report)) => {
+            if !report.flows.is_empty() {
+                out!(io, "{}", report.render_text());
+            }
+            if let Some(error) = report.stopped {
+                cannot_work(io, error)
+            } else if report.failed() == 0 {
+                Outcome::Ok
+            } else {
+                Outcome::Problems
+            }
+        }
+        Ok(onsa_driver::AgainstRun::NoMatch) => cannot_work(io, "no `@export` flow to compare"),
+        Ok(onsa_driver::AgainstRun::Stopped(message)) => cannot_work(io, message),
+        Err(e) => build_error(io, Form::Text, e),
+    })
+}
+
 /// `onsa build --target <name> [--out <dir>] [<path>]` (T4-5, §18.2).
-fn build(io: &mut Io<'_>, target: &str, out: Option<PathBuf>, paths: &[PathBuf]) -> Done {
-    let opts = onsa_driver::BuildOptions { target: target.to_string(), out };
+fn build(io: &mut Io<'_>, opts: onsa_driver::BuildOptions, paths: &[PathBuf]) -> Done {
     let path = one_path(io, paths)?;
     Ok(match onsa_driver::build(path, &opts) {
         Ok(r) => {
