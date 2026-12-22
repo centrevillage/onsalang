@@ -336,7 +336,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - **狭い引数**: export した関数の `I8`・`I16`・`U8`・`U16`・`Bool` の引数は、受けた `i32` を C の変換と同じに型へ直す（整数は下位のビット、`Bool` は 0 以外が真）。
 - **panic の記録**: `ONSA_PANIC_HANDLER` の代わりに、panic は書き換えられる大域変数に値を書く。`onsa_panic_msg`・`onsa_panic_file` の値は 0 で終わる UTF-8 の番地、`onsa_panic_line` の値は行（0 は記録が無い）である。`.wasm` は記録を消さない。`panic_messages = false` では、`msg` と `file` は空の文字列を指す。
 - **要る環境**: `.wasm` は WebAssembly の例外の命令を使う。
-- **包み**は §14.3 のラッパーと同じ規則に従う。ホストは包みを使う JavaScript（ページ）で、違いは次の項で全てである。§14.3 の `[[plugin]]`、状態の保存と読み込み、遅れと尾の報告、バイパスは無い。知らない名前（flow、入力、`init` と `setTransport` の欄）は例外になる。`init` と `send` の値は、呼んだ所で JavaScript の変換により入力の型に直し、直せない値は例外になる。`undefined` の欄は、書かなかったものと読む。スレッドの間のメッセージの形と、処理器の登録の名前は約束しない。
+- **包み**は §14.3 のラッパーと同じ規則に従う。ホストは包みを使う JavaScript（ページ）で、違いは次の項で全てである。§14.3 の `[[plugin]]`、状態の保存と読み込み、遅れと尾の報告、バイパスは無い。知らない名前（flow、入力、`init` と `setTransport` の欄）は例外になる。`init`・`send`・`setTransport` の値は、呼んだ所で JavaScript の変換により入力の型に直し、直せない値は例外になる。`undefined` の欄は、書かなかったものと読む。スレッドの間のメッセージの形と、処理器の登録の名前は約束しない。
 - **載る flow**: 包みに載るのは、`sample` の入出力が `F32` の 1 か 2 チャンネルで、`F64` の `@param` の無い flow である。ほかの flow は `.wasm` にだけ出し、ビルドはその flow と理由を知らせて成功で終わる。`createNode` に渡すと、`Promise` が同じ理由で失敗する。
 - **ノード**: `createNode(context, <C の名前>, { init, module })` は `AudioWorkletNode` の `Promise` を返す。`init` は `init` の入力の値で、全て要る。`module` はコンパイル済みの `.wasm` で、省けば隣の `.wasm` を読む。`_init` が 1 を返せば `Promise` は失敗する。`close()` は処理を終える。
   ノードの入力は `sample` の入力の順、出力は出力の欄の順で、どちらも無い flow は無音の出力を一つ持つ。チャンネルの数が違う入力を持つ flow の 1 チャンネルの入力には、左右の平均を渡す。

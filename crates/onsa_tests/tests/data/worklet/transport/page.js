@@ -195,19 +195,24 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   assert.throws(() => unknown.setTransport({ sigNum: 3 }), "sigNum");
   await reads(unknown, 128, idle, "after the unknown fields");
 
-  // A number field is made a number; a value that does not pass the checks of 14.3 is read as the default.
+  // A number field is made a number, and one that does not convert is an error (S-1499); a number that does not pass the
+  // checks of 14.3 is read as the default.
   const odd = await host();
   const value = async (values, want, what) => {
     odd.setTransport(values);
     await reads(odd, 128, want, what);
   };
   await value({ tempo: "90", sig_num: "3" }, { tempo: 90, sig: 304 }, "strings");
-  for (const tempo of [NaN, 0, -60, Infinity]) {
+  for (const key of ["tempo", "beat", "bar_start", "sig_num", "sig_den"]) for (const v of ["abc", NaN, {}, 5n]) {
+    assert.throws(() => odd.setTransport({ tempo: 60, [key]: v }), { name: "TypeError", message: new RegExp(`^${key} takes`) });
+  }
+  await reads(odd, 128, { tempo: 90, sig: 304 }, "after the values that do not convert");
+  for (const tempo of [0, -60, Infinity]) {
     await value({ tempo: 90 }, { tempo: 90 }, "a good tempo");
     await value({ tempo }, { tempo: 120 }, `the tempo ${tempo}`);
   }
   await value({ beat: 7, bar_start: 4 }, { beat: 7, bar: 4 }, "good positions");
-  await value({ beat: NaN, bar_start: Infinity }, { beat: 0, bar: 0 }, "positions that are not finite");
+  await value({ beat: -Infinity, bar_start: Infinity }, { beat: 0, bar: 0 }, "positions that are not finite");
   await value({ sig_num: 0, sig_den: 2.5 }, { sig: 404 }, "a signature of 0 and of 2.5");
   await value({ sig_num: 65536, sig_den: 65535 }, { sig: 400 + 65535 }, "the edge of U16");
   await value({ sig_num: 2.5, sig_den: -4 }, { sig: 404 }, "a signature of 2.5 and of -4");

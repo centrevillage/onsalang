@@ -46,9 +46,12 @@ function messages(node, f, rate) {
     for (const key of Object.keys(change)) {
       if (change[key] === undefined) continue;
       if (!Object.hasOwn(defaults, key)) throw new RangeError(`unknown transport field ${key}`);
-      const x = key === "playing" ? !!change[key] : Number(change[key]);
-      const valid = key === "playing" || (key.startsWith("sig_") ? Number.isInteger(x) && x > 0 && x <= 65535
-        : Number.isFinite(x) && (key !== "tempo" || x > 0));
+      if (key === "playing") {
+        move.playing = !!change.playing;
+        continue;
+      }
+      const sig = key.startsWith("sig_"), x = convert(key, sig ? "U16" : "F64", change[key]);
+      const valid = sig ? Number.isInteger(x) && x > 0 && x <= 65535 : Number.isFinite(x) && (key !== "tempo" || x > 0);
       move[key] = valid ? x : defaults[key];
     }
     if (follows) node.port.postMessage({at: at(time), move});
