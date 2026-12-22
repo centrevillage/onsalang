@@ -217,7 +217,7 @@ pub flow tone(new: F32 at init, x: F32 at sample) -> F32 at sample { x * new } /
 ```
 
 - ランタイムは `onsa_` と `ONSA_` で始まる名前を全て持つ（公開の名前は `onsa.h` の型と列挙子、`ONSA_ABI_VERSION`、下の表、§14.4 の panic の記録。内部の記号は `onsa__` / `ONSA__` で始まる）。`prefix` は `onsa_` で始まれないので、生成する名前とランタイムの名前は重ならない。ランタイムに名前を足しても、既存のパッケージの名前とは重ならない。
-- 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`、プラグインの束 `<prefix><package>.clap`（`.vst3`・`.component` も同じ）、WASM のモジュール `<prefix><package>.wasm` と、その包み `<prefix><package>.js`。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。`@export` の項目が無いパッケージの `kind = "source"`・`"staticlib"`・`"wasm-worklet"` のビルドは、これらのファイルを書かず、書かないことを知らせて成功で終わる。
+- 生成するファイルの名前は `<prefix><package>` を幹にする: ヘッダ `<prefix><package>.h`、C のソース `<prefix><package>.c`、静的ライブラリ `lib<prefix><package>.a`、プラグインの束 `<prefix><package>.clap`（`.vst3`・`.component` も同じ）、WASM のモジュール `<prefix><package>.wasm` と、その包み `<prefix><package>.js`、試聴のページ `<prefix><package>.html`。ランタイムのヘッダは固定の名前 `onsa.h` と `onsa__runtime.h` で、`prefix` の規則からパッケージのファイルとは重ならない。`@export` の項目が無いパッケージの `kind = "source"`・`"staticlib"`・`"wasm-worklet"` のビルドは、これらのファイルを書かず、書かないことを知らせて成功で終わる。
 - 公開ヘッダ（`onsa.h` と `<prefix><package>.h`）は、C99 以降と C++11 以降の両方から、`-pedantic` でも警告なしに取り込める。宣言は `extern "C"` で囲む。`onsa.h` に入るのは、ホストが使う型（`onsa_param_info` など）と、ホストやファームウェアが用意する関数の宣言だけである。
   生成したコードのための内部のランタイム（補助関数、`setjmp`、`FLT_EVAL_METHOD` の検査、C11 の構文）は `onsa__runtime.h` に分け、生成した `.c` だけが取り込む（`kind = "source"` では出力するが、ホストは取り込まない）。
   生成した `.c` は C11 を要求し、C の翻訳単位としてコンパイルする（C++ のコンパイラで C++ として読むことは対象外）。C++ から使うときは、公開ヘッダだけを取り込む。
@@ -336,12 +336,12 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - **狭い引数**: export した関数の `I8`・`I16`・`U8`・`U16`・`Bool` の引数は、受けた `i32` を C の変換と同じに型へ直す（整数は下位のビット、`Bool` は 0 以外が真）。
 - **panic の記録**: `ONSA_PANIC_HANDLER` の代わりに、panic は書き換えられる大域変数に値を書く。`onsa_panic_msg`・`onsa_panic_file` の値は 0 で終わる UTF-8 の番地、`onsa_panic_line` の値は行（0 は記録が無い）である。`.wasm` は記録を消さない。`panic_messages = false` では、`msg` と `file` は空の文字列を指す。
 - **要る環境**: `.wasm` は WebAssembly の例外の命令を使う。
-- **包み**は §14.3 のラッパーと同じ規則に従う。ホストは包みを使う JavaScript（ページ）で、違いは次の項で全てである。§14.3 の `[[plugin]]`、状態の保存と読み込み、遅れと尾の報告、バイパスは無い。知らない名前（flow、入力、`init` と `setTransport` の欄）は例外になる。スレッドの間のメッセージの形と、処理器の登録の名前は約束しない。
+- **包み**は §14.3 のラッパーと同じ規則に従う。ホストは包みを使う JavaScript（ページ）で、違いは次の項で全てである。§14.3 の `[[plugin]]`、状態の保存と読み込み、遅れと尾の報告、バイパスは無い。知らない名前（flow、入力、`init` と `setTransport` の欄）は例外になる。`init` と `send` の値は、呼んだ所で JavaScript の変換により入力の型に直し、直せない値は例外になる。`undefined` の欄は、書かなかったものと読む。スレッドの間のメッセージの形と、処理器の登録の名前は約束しない。
 - **載る flow**: 包みに載るのは、`sample` の入出力が `F32` の 1 か 2 チャンネルで、`F64` の `@param` の無い flow である。ほかの flow は `.wasm` にだけ出し、ビルドはその flow と理由を知らせて成功で終わる。`createNode` に渡すと、`Promise` が同じ理由で失敗する。
-- **ノード**: `createNode(context, <C の名前>, { init, module })` は `AudioWorkletNode` の `Promise` を返す。`init` は `init` の入力の値、`module` はコンパイル済みの `.wasm` で、省けば隣の `.wasm` を読む。`_init` が 1 を返せば `Promise` は失敗する。`close()` は処理を終える。
+- **ノード**: `createNode(context, <C の名前>, { init, module })` は `AudioWorkletNode` の `Promise` を返す。`init` は `init` の入力の値で、全て要る。`module` はコンパイル済みの `.wasm` で、省けば隣の `.wasm` を読む。`_init` が 1 を返せば `Promise` は失敗する。`close()` は処理を終える。
   ノードの入力は `sample` の入力の順、出力は出力の欄の順で、どちらも無い flow は無音の出力を一つ持つ。チャンネルの数が違う入力を持つ flow の 1 チャンネルの入力には、左右の平均を渡す。
 - **パラメータ**: `@param` の入力は、`id` を名前とする a-rate の `AudioParam` で受ける。値は `scale` によらず値そのものである。
-- **イベント**: `send(<入力の名前>, 値, 時刻)` で受ける。型は境界の型（§11.11）の全てで、`midi.Message` はバイトの並び、`()` は `undefined` である。`transport.Event` の入力には使えない（例外）。
+- **イベント**: `send(<入力の名前>, 値, 時刻)` で受ける。型は境界の型（§11.11）の全てで、`midi.Message` は 1〜3 バイトの並び、`()` は `undefined` である。`transport.Event` の入力には使えない（例外）。
   時刻は `AudioContext` の秒で、`ceil(時刻 × サンプルレート)` 番目のサンプルに置く。省いた時刻と過ぎた時刻は、届いた次の呼び出しの頭になる。同じ位置のイベントは送った順に並ぶ。
   イベントの出力は、型が境界の型の全てで、`detail` に `value` と `time` を持つ `output` イベントで渡す（`midi.Message` は `Uint8Array`）。
 - **テンポと再生の状態**: `setTransport({ tempo, beat, bar_start, sig_num, sig_den, playing }, 時刻)` で受ける。欄は `@host` の種類（§11.7）と、再生中か（初めは偽）で、省いた欄は変えない。時刻の読みは `send` と同じで、値は置いた位置のものである。同じ位置では `send` のイベントより先に効く。
