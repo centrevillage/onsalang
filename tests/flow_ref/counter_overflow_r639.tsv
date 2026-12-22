@@ -1,0 +1,123 @@
+# flow_ref 1 source=tests/spec/flow_semantics/counter_overflow_r639.onsa tests=31 evaluated=31 unavailable=0 skipped=0 waiting=0
+@ wraps: 4294967294 + 1 is the greatest value and no panic
+init 0 counter_overflow_r639.wraps sr=0x41000000
+process 0 params len=4294967295 frames=4
+out=[4294967293 4294967294 0 1]
+@ wraps: a shorter len ends the run at once, and len 0 holds it at 0
+init 0 counter_overflow_r639.wraps sr=0x41000000
+process 0 params len=2 frames=4
+out=[4294967293 0 1 0]
+process 0 params len=0 frames=4
+out=[1 0 0 0]
+@ past: three samples reach the greatest value
+init 0 counter_overflow_r639.past sr=0x41000000
+process 0 params len=4294967295 frames=2
+out=[4294967293 4294967294]
+@ past: the sample of the greatest value panics
+init 0 counter_overflow_r639.past sr=0x41000000
+process 0 params len=4294967295 frames=3
+panic sample 2
+@ from_max: the first sample panics
+init 0 counter_overflow_r639.from_max sr=0x41000000
+process 0 params len=4 frames=1
+panic sample 0
+@ by_two: 4294967292 + 2 fits
+init 0 counter_overflow_r639.by_two sr=0x41000000
+process 0 params len=4294967295 frames=1
+out=[4294967292]
+@ by_two: 4294967294 + 2 panics
+init 0 counter_overflow_r639.by_two sr=0x41000000
+process 0 params len=4294967295 frames=2
+panic sample 1
+@ set: the input sets the counter
+render counter_overflow_r639.set sr=0x41000000 in x=[0 0 6 0 0 0]
+out=[0 1 2 6 7 0]
+@ set: the greatest value of the input panics at the next sample
+render counter_overflow_r639.set sr=0x41000000 in x=[4294967295 0]
+panic sample 1
+@ late: a field that keeps the counter
+render counter_overflow_r639.late sr=0x41000000 in x=[0 5 6 7 8]
+out=[11 11 26 37 18]
+@ late: a field that keeps the input panics
+render counter_overflow_r639.late sr=0x41000000 in x=[4294967295 0]
+panic sample 1
+@ steps: kept or the next of 8
+render counter_overflow_r639.steps sr=0x41000000 in x=[1 0 1 1 0 1]
+out=[6 7 7 0 1 1]
+@ byte_wraps: 254 is the last value of the greatest len
+init 0 counter_overflow_r639.byte_wraps sr=0x41000000 cfg len=255
+process 0 frames=260
+out=[0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 0 1 2 3 4]
+@ byte_past: 255 samples do not panic
+init 0 counter_overflow_r639.byte_past sr=0x41000000 cfg len=255
+process 0 frames=255
+out=[0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254]
+@ byte_past: the sample of 255 panics
+init 0 counter_overflow_r639.byte_past sr=0x41000000 cfg len=255
+process 0 frames=256
+panic sample 255
+@ chain: ten samples late
+render counter_overflow_r639.chain sr=0x41000000 in x=[7 0 0 0 0 0 0 0 0 0 0 0]
+out=[10 11 12 13 14 10 11 12 13 14 80 11]
+@ chain: the greatest value of the input panics ten samples later
+render counter_overflow_r639.chain sr=0x41000000 in x=[4294967295 0 0 0 0 0 0 0 0 0 0]
+panic sample 10
+@ table: 254 is the last index
+init 0 counter_overflow_r639.table sr=0x41000000
+process 0 params len=255 frames=4
+out=[7 7 7 7]
+@ table_short: 253 is the last index
+init 0 counter_overflow_r639.table_short sr=0x41000000
+process 0 params len=255 frames=2
+out=[7 7]
+@ table_short: the index 254 panics
+init 0 counter_overflow_r639.table_short sr=0x41000000
+process 0 params len=255 frames=3
+panic sample 2
+@ from_top: an evaluated constant is the greatest value
+init 0 counter_overflow_r639.from_top sr=0x41000000
+process 0 params len=4 frames=1
+panic sample 0
+@ capped: the counter stays below the greatest value
+render counter_overflow_r639.capped sr=0x41000000 in x=[0 0 0 0 0]
+out=[4294967292 4294967293 4294967294 4294967294 4294967294]
+@ arms: both advance at every sample
+init 0 counter_overflow_r639.arms sr=0x41000000
+process 0 params len=2 frames=6 in g=[true false true true false false]
+out=[0 1001 0 1 1000 1001]
+@ halved: a step for two samples
+init 0 counter_overflow_r639.halved sr=0x41000000
+process 0 params len=3 frames=7
+out=[0 0 1 1 2 2 0]
+@ ZERO = 0 holds the counter at 0
+init 0 counter_overflow_r639.zero_limit sr=0x41000000
+process 0 frames=3
+out=[0 0 0]
+@ ONE = 1 holds the counter at 0
+init 0 counter_overflow_r639.one_limit sr=0x41000000
+process 0 frames=3
+out=[0 0 0]
+@ no sample is below 0: the counter alone
+init 0 counter_overflow_r639.below_zero sr=0x41000000
+process 0 frames=3 in x=[5 6 7]
+out=[0 1 2]
+@ x >= 10 and x < 5 never holds: the counter alone
+init 0 counter_overflow_r639.contradiction sr=0x41000000
+process 0 frames=3 in x=[20 30 40]
+out=[0 1 2]
+@ count_marks_idx: the index keeps its check when the guess is given up
+init 0 counter_overflow_r639.table_past sr=0x41000000
+process 0 params len=254 frames=2
+out=[7 7]
+@ equal: a shorter len skips the reset and the next sample panics
+init 0 counter_overflow_r639.equal sr=0x41000000
+process 0 params len=4294967295 frames=1
+out=[4294967293]
+process 0 params len=4 frames=1
+out=[4294967294]
+process 0 params len=4 frames=1
+panic sample 0
+@ revived_read: a field read on a later walk only is the greatest, and its sum panics
+init 0 counter_overflow_r639.revived_read sr=0x41000000
+process 0 frames=6 in x=[4294967295 4294967295 4294967295 4294967295 4294967295 4294967295] y=[4294967295 4294967295 4294967295 4294967295 4294967295 4294967295]
+panic sample 3

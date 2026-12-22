@@ -338,6 +338,7 @@ fn integer_overflow_modes_pick_helpers() {
     let i32t = Types::int(IntKind::I32);
     for (ov, helper) in [
         (Overflow::Checked, "onsa__add_i32(x, y, \"\", 0)"),
+        (Overflow::Known, "onsa__wadd_i32(x, y)"),
         (Overflow::Wrap, "onsa__wadd_i32(x, y)"),
         (Overflow::Sat, "onsa__sadd_i32(x, y)"),
     ] {

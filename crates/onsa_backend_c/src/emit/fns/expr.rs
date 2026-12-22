@@ -111,9 +111,10 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                             (BinOp::Add, Overflow::Checked) => format!("onsa__add_{t}({a}, {b}, {loc})"),
                             (BinOp::Sub, Overflow::Checked) => format!("onsa__sub_{t}({a}, {b}, {loc})"),
                             (BinOp::Mul, Overflow::Checked) => format!("onsa__mul_{t}({a}, {b}, {loc})"),
-                            (BinOp::Add, Overflow::Wrap) => format!("onsa__wadd_{t}({a}, {b})"),
-                            (BinOp::Sub, Overflow::Wrap) => format!("onsa__wsub_{t}({a}, {b})"),
-                            (BinOp::Mul, Overflow::Wrap) => format!("onsa__wmul_{t}({a}, {b})"),
+                            // What does not overflow wraps to its value.
+                            (BinOp::Add, Overflow::Wrap | Overflow::Known) => format!("onsa__wadd_{t}({a}, {b})"),
+                            (BinOp::Sub, Overflow::Wrap | Overflow::Known) => format!("onsa__wsub_{t}({a}, {b})"),
+                            (BinOp::Mul, Overflow::Wrap | Overflow::Known) => format!("onsa__wmul_{t}({a}, {b})"),
                             (BinOp::Add, Overflow::Sat) => format!("onsa__sadd_{t}({a}, {b})"),
                             (BinOp::Sub, Overflow::Sat) => format!("onsa__ssub_{t}({a}, {b})"),
                             (BinOp::Mul, Overflow::Sat) => format!("onsa__smul_{t}({a}, {b})"),

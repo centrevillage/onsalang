@@ -114,7 +114,8 @@ fn unops() -> Vec<UnOp> {
 
 fn overflows() -> Vec<Overflow> {
     let next = |o: &Overflow| match o {
-        Overflow::Checked => Some(Overflow::Wrap),
+        Overflow::Checked => Some(Overflow::Known),
+        Overflow::Known => Some(Overflow::Wrap),
         Overflow::Wrap => Some(Overflow::Sat),
         Overflow::Sat => None,
     };

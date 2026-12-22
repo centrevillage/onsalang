@@ -782,6 +782,7 @@ impl<'a> Dumper<'a> {
                 };
                 let suffix = match overflow {
                     Overflow::Checked => "",
+                    Overflow::Known => "!",
                     Overflow::Wrap => "%",
                     Overflow::Sat => "|",
                 };

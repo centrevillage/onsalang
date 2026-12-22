@@ -37,6 +37,7 @@ fn each_row_of_the_table_of_own() {
         (bin(BinOp::Mul, Overflow::Wrap, x(), x()), Pure),
         (bin(BinOp::Sub, Overflow::Sat, x(), x()), Pure),
         (bin(BinOp::Div, Overflow::Checked, x(), x()), Panics),
+        (bin(BinOp::Add, Overflow::Known, x(), x()), Pure),
         (bin(BinOp::Div, Overflow::Checked, x(), lit(i32_, 0)), Panics),
         (bin(BinOp::Div, Overflow::Checked, x(), lit(i32_, -1)), Panics),
         (bin(BinOp::Div, Overflow::Checked, x(), lit(i32_, 3)), Pure),

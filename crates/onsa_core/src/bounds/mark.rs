@@ -1,8 +1,11 @@
 //! The walk of the stage on a function ([`module`]): the locals nothing
 //! writes ([`fixed`]), and the indexes it proves below their length marked.
 
-use super::states::{Unbounded, Written};
-use super::tables::tables;
+use std::cell::RefCell;
+
+use super::guess::guess;
+use super::states::{Field, Unbounded, Written};
+use super::tables::{Tables, tables};
 use super::{Base, Env, Frame, Val, Var};
 use crate::effects::pure;
 use crate::ir::*;
@@ -99,15 +102,23 @@ pub(crate) fn fixed(b: &Block, locals: &[Local]) -> (Vec<bool>, Vec<u8>) {
 /// the normal form (the first pass), the lengths of the fields of the
 /// states inferred of the writes it walks are recorded ([`Written`]): the
 /// later pass and the verifier read them, the first one does not: so
-/// `Written::of` clears them before `tables` reads the `below`s.
+/// `Written::of` clears them before `tables` reads the `below`s. The later
+/// pass guesses more of them and proves them ([`guess`]) before it marks,
+/// and past a read of a field of a state below a length, the checked sums of a
+/// key and a literal it proves not to overflow become `Known` too (V-41): the
+/// C compiler, which does not know the length, keeps their checks.
 pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
     let mut written = (m.form != crate::verify::Form::Normal).then(|| Written::of(m));
-    let tables = tables(m);
+    let mut tables = tables(m);
+    if written.is_none() {
+        guess(m, &mut tables);
+    }
     let Module { tys, types, fns, .. } = m;
     let mut fixed = Vec::with_capacity(fns.len());
     for (i, f) in fns.iter_mut().enumerate() {
         let env = Env::new(Parts { tys, types }, &tables, Some((FnId(i as u32), f)), None);
-        let mut mark = Mark { env, locals: &f.locals, marked: false, written: written.as_mut() };
+        let marks = if written.is_some() { Marks::Indexes } else { Marks::Sums { read: false } };
+        let mut mark = Mark { env, locals: &f.locals, marks, marked: false, written: written.as_mut() };
         if let Some(b) = &mut f.body {
             mark.block(b);
         }
@@ -119,15 +130,43 @@ pub fn module(m: &mut Module) -> Vec<Vec<bool>> {
     fixed
 }
 
+/// The writes of the function `id` of `m` counted in `written`, of what
+/// `tables` says: the walk of [`module`], which marks nothing. Returns the fields read or written.
+pub(super) fn count(m: &mut Module, tables: &Tables, id: FnId, written: &mut Written) -> Vec<Field> {
+    let Module { tys, types, fns, .. } = m;
+    let f = &mut fns[id.0 as usize];
+    let touched = RefCell::new(Vec::new());
+    let mut env = Env::new(Parts { tys, types }, tables, Some((id, f)), None);
+    env.touched = Some(&touched);
+    if let Some(b) = &mut f.body {
+        Mark { env, locals: &f.locals, marks: Marks::None, marked: false, written: Some(written) }.block(b);
+    }
+    touched.into_inner()
+}
+
+/// What a walk marks of what it proves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marks {
+    None,
+    /// The indexes below the length of an array or a span.
+    Indexes,
+    /// Those, and the sums that do not overflow ([`Env::fits`]) once a field of
+    /// a state below a length was `read` above.
+    Sums {
+        read: bool,
+    },
+}
+
 /// The walk of [`module`] on a function, on the `&mut` lists of `walk.rs`:
 /// it tells its [`Env`] what the verifier's walk tells its own, and marks an
 /// index after its children.
 struct Mark<'m, 'w> {
     env: Env<'m>,
     locals: &'m [Local],
-    /// An index was marked since the statement began.
+    marks: Marks,
+    /// An index or a sum was marked since the statement began.
     marked: bool,
-    /// Of the first pass, the writes of the fields of the states counted.
+    /// Of the first pass and of [`count`], the writes of the fields of the states counted.
     written: Option<&'w mut Written>,
 }
 
@@ -186,7 +225,18 @@ impl Mark<'_, '_> {
         expr_children_mut(e, &mut |c| self.child(&mut fr, var, c));
         self.env.close(fr, Of::Expr(e));
         let ty = e.ty;
+        if self.marks == (Marks::Sums { read: true })
+            && matches!(e.kind, ExprKind::Binary { overflow: Overflow::Checked, .. })
+            && self.env.runs()
+            && self.env.fits(e)
+            && let ExprKind::Binary { overflow, .. } = &mut e.kind
+        {
+            (*overflow, self.marked) = (Overflow::Known, true);
+        }
         match &mut e.kind {
+            ExprKind::Field { base, index } if self.marks == (Marks::Sums { read: false }) => {
+                self.marks = Marks::Sums { read: self.env.below(base.ty, *index).is_some() };
+            }
             ExprKind::Index { base, index, bounds } => {
                 self.mark(bounds, index, base.ty, Base::Expr(base));
             }
@@ -195,20 +245,16 @@ impl Mark<'_, '_> {
         }
     }
 
-    /// Of the first pass, a write of `v` to the field `i` of a value of `base`.
+    /// Of a pass that counts, a write of `v` to the field `i` of a value of `base`.
     fn write(&mut self, base: Result<CTy, NoPart>, i: u32, v: &Expr) {
         let Mark { env, written: Some(w), .. } = self else { return };
-        match env.interval(v) {
-            Some(Val::Never) => {}
-            Some(Val::Of(iv)) => w.write(env.parts, base, i, Some(iv)),
-            None => w.write(env.parts, base, i, None),
-        }
+        w.write(env, base, i, env.interval(v));
     }
 
-    /// Of the first pass, the writes of no value counted of `w`.
+    /// Of a pass that counts, the writes of no value counted of `w`.
     fn unbounded(&mut self, w: Unbounded<'_>) {
         let Mark { env, locals, written: Some(written), .. } = self else { return };
-        env.unbounded(locals, w, &mut |base, i| written.write(env.parts, base, i, None));
+        env.unbounded(locals, w, &mut |base, i| written.write(env, base, i, None));
     }
 
     /// The indexes of the place `p` used as `role`, after its parts (of a
@@ -226,7 +272,8 @@ impl Mark<'_, '_> {
 
     /// Of the index `index` of `base`, of the type `ty`, `Known` if proved.
     fn mark(&mut self, bounds: &mut Bounds, index: &Expr, ty: CTy, base: Base<'_>) {
-        if *bounds == Bounds::Checked
+        if self.marks != Marks::None
+            && *bounds == Bounds::Checked
             && let Some(Val::Of(x)) = self.env.interval(index)
             && self.env.in_range(index, x, ty, base)
         {

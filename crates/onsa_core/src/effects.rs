@@ -95,7 +95,11 @@ fn binary(op: BinOp, overflow: Overflow, (bits, signed): (u32, bool), rhs: &Expr
         _ => None,
     };
     let safe = match op {
-        BinOp::Add | BinOp::Sub | BinOp::Mul => overflow != Overflow::Checked,
+        BinOp::Add | BinOp::Sub | BinOp::Mul => match overflow {
+            Overflow::Checked => false,
+            // Proved not to overflow (V-41).
+            Overflow::Known | Overflow::Wrap | Overflow::Sat => true,
+        },
         // `MIN / -1` does not fit; `MIN % -1` is 0 (§3.4).
         BinOp::Div => lit.is_some_and(|n| n != 0 && !(signed && n == -1)),
         BinOp::Rem => lit.is_some_and(|n| n != 0),

@@ -15,14 +15,18 @@
 
 use std::collections::HashMap;
 
-use super::{Env, Iv, int_max};
+use super::tables::Below;
+use super::{Env, Val, int_max};
 use crate::alias;
 use crate::ir::*;
+
+/// A field of a type of a state.
+pub(super) type Field = (TypeId, u32);
 
 /// By (type, field) of a field inferred: the greatest of its type, and the
 /// greatest value written to it, or none of a write not counted (from 0:
 /// a field no write gives a value is 0).
-pub(super) struct Written(HashMap<(TypeId, u32), (u64, Option<u64>)>);
+pub(super) struct Written(HashMap<Field, (u64, Option<u64>)>);
 
 impl Written {
     /// The fields of `m` to infer, their records cleared: the first pass
@@ -43,12 +47,27 @@ impl Written {
         Written(w)
     }
 
-    /// A write of the values `iv` to the field `i` of a value of `base`, of
-    /// no value counted of none.
-    pub(super) fn write(&mut self, parts: Parts<'_>, base: Result<CTy, NoPart>, i: u32, iv: Option<Iv>) {
-        let Ok(&(TyKind::Struct(t) | TyKind::Ref(t))) = base.and_then(|b| parts.kind(b)) else { return };
-        if let Some(w) = self.0.get_mut(&(t, i)) {
-            w.1 = w.1.zip(iv).map(|(h, iv)| h.max(iv.hi));
+    /// The writes of the fields `open`, each with the greatest of its type ([`super::guess`]).
+    pub(super) fn open(open: &Below) -> Written {
+        Written(open.iter().map(|(&k, &max)| (k, (u64::from(max), Some(0)))).collect())
+    }
+
+    /// Whether every walk so far proved each write to `k`. The greatest value
+    /// is kept over the walks: the table only widens, so none lowers it.
+    pub(super) fn holds(&self, k: &Field) -> bool {
+        self.0.get(k).is_some_and(|&(max, hi)| hi.is_some_and(|h| h < max))
+    }
+
+    /// Record the field even for a write that cannot run under the guesses.
+    pub(super) fn write(&mut self, env: &Env<'_>, base: Result<CTy, NoPart>, i: u32, v: Option<Val>) {
+        let Ok(base) = base else { return };
+        let Some(k) = env.field(base, i) else { return };
+        if let Some((_, hi)) = self.0.get_mut(&k) {
+            match v {
+                Some(Val::Never) => {}
+                Some(Val::Of(iv)) => *hi = hi.map(|h| h.max(iv.hi)),
+                None => *hi = None,
+            }
         }
     }
 
@@ -73,6 +92,20 @@ pub enum Unbounded<'a> {
 }
 
 impl Env<'_> {
+    /// The field read by an interval or written by the walk.
+    fn field(&self, base: CTy, i: u32) -> Option<Field> {
+        let Ok(&(TyKind::Struct(t) | TyKind::Ref(t))) = self.parts.kind(base) else { return None };
+        if let Some(touched) = self.touched {
+            touched.borrow_mut().push((t, i));
+        }
+        Some((t, i))
+    }
+
+    /// The length the values of the field `i` of a value of `base` are below ([`super::tables::below`]).
+    pub fn below(&self, base: CTy, i: u32) -> Option<u32> {
+        self.tables.below.get(&self.field(base, i)?).copied()
+    }
+
     /// The fields `w` lets be written of any value, each given to `f` as
     /// the type of its base and its number: of an `inout` argument, each
     /// place it writes ([`alias::written`]) that is a field; of an alias

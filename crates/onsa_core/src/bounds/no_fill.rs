@@ -380,7 +380,7 @@ fn point(e: &Expr, t: &Tables) -> Option<i64> {
     let n = match &e.kind {
         ExprKind::Lit(Lit::Int(n)) => u32::try_from(*n).ok()?,
         ExprKind::Const(c) => u32::try_from(t.consts[c.0 as usize]?.value()?).ok()?,
-        ExprKind::Binary { op, overflow: Overflow::Checked, lhs, rhs } => {
+        ExprKind::Binary { op, overflow: Overflow::Checked | Overflow::Known, lhs, rhs } => {
             let a = point(lhs, t)?;
             let b = point(rhs, t)?;
             u32::try_from(match op {
@@ -403,7 +403,7 @@ fn index(e: &Expr, range: Option<Range>, t: &Tables) -> Option<(i64, i64)> {
     }
     let (i, a, b) = range?;
     let (x, d) = match &e.kind {
-        ExprKind::Binary { op, overflow: Overflow::Checked, lhs, rhs } => {
+        ExprKind::Binary { op, overflow: Overflow::Checked | Overflow::Known, lhs, rhs } => {
             let c = point(rhs, t)?;
             (
                 lhs.as_ref(),

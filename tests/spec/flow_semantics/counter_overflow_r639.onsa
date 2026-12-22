@@ -1,0 +1,464 @@
+// onsa.toml
+// [test]
+// mode = "test"
+// spec = ["§3.4", "§9.2", "§11.4", "§11.5"]
+
+// R-639: a `+` of a counter in the state overflows (a panic, §3.4: "結果が型に収まらない") or not. The compiler may remove the check only of one that never does (§9.2: the meaning is the same).
+// Each flow starts near the greatest value of its type (`init` of the `prev~`, §11.4), so that the value of the state just below the greatest and the greatest itself are reached in a few samples.
+// The same flows are called from C in host/counter_overflow_c.onsa.
+
+use std.math.min
+
+/// `n + 1` never overflows: the state is never 4294967295 (`n + 1 < len` where it is written).
+pub flow wraps(
+  @param(min: 0, max: 4294967295, default: 4)
+  len: U32 at param,
+) -> U32 at sample {
+  let n: U32 = prev~(^next, 4294967293)
+  let next = if n + 1 >= len { 0 } else { n + 1 }
+  n
+}
+
+/// `>`: of the greatest `len`, the state is 4294967295 and its `n + 1` overflows.
+pub flow past(
+  @param(min: 0, max: 4294967295, default: 4)
+  len: U32 at param,
+) -> U32 at sample {
+  let n: U32 = prev~(^next, 4294967293)
+  let next = if n + 1 > len { 0 } else { n + 1 }
+  n
+}
+
+/// The state starts at the greatest value: the first `n + 1` overflows.
+pub flow from_max(
+  @param(min: 0, max: 4294967295, default: 4)
+  len: U32 at param,
+) -> U32 at sample {
+  let n: U32 = prev~(^next, 4294967295)
+  let next = if n + 1 >= len { 0 } else { n + 1 }
+  n
+}
+
+/// A step of 2: the state is below 4294967295, and `n + 2` overflows of 4294967294.
+pub flow by_two(
+  @param(min: 0, max: 4294967295, default: 4)
+  len: U32 at param,
+) -> U32 at sample {
+  let n: U32 = prev~(^next, 4294967292)
+  let next = if n + 2 >= len { 0 } else { n + 2 }
+  n
+}
+
+/// The input sets the counter: of 4294967295, the `n + 1` of the next sample overflows.
+pub flow set(x: U32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^next)
+  let next = if x > 0 { x } else if n + 1 >= 8 { 0 } else { n + 1 }
+  n
+}
+
+/// The state of the counter, one sample late, of a field of its own; and the input so, which may overflow.
+pub flow late(x: U32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^next)
+  let next = if n + 1 >= 3 { 0 } else { n + 1 }
+  let m = prev~(n)
+  let y = prev~(x)
+  (m + 1) * 10 + (y + 1)
+}
+
+/// `st` keeps its value or is `(st + 1) % 8`.
+pub flow steps(x: U32 at sample) -> U32 at sample {
+  let st: U32 = prev~(^s2, 6)
+  let s2 = if x > 0 { (st + 1) % 8 } else { st }
+  st
+}
+
+/// Of `U8`, the greatest is 255: below it with `>=`.
+pub flow byte_wraps(len: U8 at init) -> U32 at sample {
+  let n: U8 = prev~(^next)
+  let next: U8 = if n + 1 >= len { 0 } else { n + 1 }
+  n as U32
+}
+
+/// Of `U8` with `>`: the 256th sample evaluates 255 + 1.
+pub flow byte_past(len: U8 at init) -> U32 at sample {
+  let n: U8 = prev~(^next)
+  let next: U8 = if n + 1 > len { 0 } else { n + 1 }
+  n as U32
+}
+
+/// A chain of fields longer than the walks of the stage: the input reaches `h`, and its `h + 1` overflows; the counter beside it does not.
+pub flow chain(x: U32 at sample) -> U32 at sample {
+  let a = prev~(x)
+  let b = prev~(a)
+  let c = prev~(b)
+  let d = prev~(c)
+  let e = prev~(d)
+  let f = prev~(e)
+  let g = prev~(f)
+  let h = prev~(g)
+  let i = prev~(h)
+  let j = prev~(i)
+  let n: U32 = prev~(^next)
+  let next = if n + 1 >= 5 { 0 } else { n + 1 }
+  (j + 1) * 10 + n
+}
+
+const T255: [U32; 255] = [7; 255]
+const T254: [U32; 254] = [7; 254]
+
+/// The counter of `U8` is an index: below 255, not below 254 (§9.2).
+pub flow table(len: U8 at param) -> U32 at sample {
+  let n: U8 = prev~(^next, 252)
+  let next: U8 = if n + 1 >= len { 0 } else { n + 1 }
+  T255[n as U32]
+}
+
+pub flow table_short(len: U8 at param) -> U32 at sample {
+  let n: U8 = prev~(^next, 252)
+  let next: U8 = if n + 1 >= len { 0 } else { n + 1 }
+  T254[n as U32]
+}
+
+fn top(k: U32) -> U32 {
+  var a: U32 = 0
+  for _ in 0 ..< k {
+    a = a + 858993459
+  }
+  a
+}
+
+/// 5 * 858993459, the greatest value, of an evaluation.
+const TOP: U32 = top(5)
+
+pub flow from_top(len: U32 at param) -> U32 at sample {
+  let n: U32 = prev~(^next, TOP)
+  let next = if n + 1 >= len { 0 } else { n + 1 }
+  n
+}
+
+/// Kept below the greatest by a constant of an evaluation.
+const NEAR: U32 = top(5) - 1
+
+pub flow capped(x: U32 at sample) -> U32 at sample {
+  let n: U32 = prev~(^next, 4294967292)
+  let next = min(n + 1, NEAR)
+  n +% x
+}
+
+flow count(len: U32 at param) -> U32 at sample {
+  let n: U32 = prev~(^next)
+  let next = if n + 1 >= len { 0 } else { n + 1 }
+  n
+}
+
+/// A counter of each arm: both advance at every sample (§11.5).
+pub flow arms(g: Bool at sample, len: U32 at param) -> U32 at sample {
+  if~ g { count~(len) } else { count~(len) + 1000 }
+}
+
+/// One step of the counter for two samples.
+pub flow halved(len: U32 at param) -> U32 at sample {
+  count~(len).down~(2) at sample
+}
+
+test "wraps: 4294967294 + 1 is the greatest value and no panic" {
+  var out: [U32; 4] = [0; 4]
+  var st = wraps.init(8.0)
+  wraps.process(inout st, wraps.Params { len: 4294967295 }, inout out)
+  assert out == [4294967293, 4294967294, 0, 1]
+}
+
+test "wraps: a shorter len ends the run at once, and len 0 holds it at 0" {
+  var out: [U32; 4] = [0; 4]
+  var st = wraps.init(8.0)
+  wraps.process(inout st, wraps.Params { len: 2 }, inout out)
+  assert out == [4294967293, 0, 1, 0]
+  wraps.process(inout st, wraps.Params { len: 0 }, inout out)
+  assert out == [1, 0, 0, 0]
+}
+
+test "past: three samples reach the greatest value" {
+  var out: [U32; 3] = [0; 3]
+  var st = past.init(8.0)
+  past.process(inout st, past.Params { len: 4294967295 }, inout out.slice(0, 2))
+  assert out == [4294967293, 4294967294, 0]
+}
+
+test "past: the sample of the greatest value panics" {
+  var out: [U32; 3] = [0; 3]
+  var st = past.init(8.0)
+  past.process(inout st, past.Params { len: 4294967295 }, inout out) //~ PANIC "past: the sample of the greatest value panics"
+}
+
+test "from_max: the first sample panics" {
+  var out: [U32; 1] = [0; 1]
+  var st = from_max.init(8.0)
+  from_max.process(inout st, from_max.Params { len: 4 }, inout out) //~ PANIC "from_max: the first sample panics"
+}
+
+test "by_two: 4294967292 + 2 fits" {
+  var out: [U32; 1] = [0; 1]
+  var st = by_two.init(8.0)
+  by_two.process(inout st, by_two.Params { len: 4294967295 }, inout out)
+  assert out == [4294967292]
+}
+
+test "by_two: 4294967294 + 2 panics" {
+  var out: [U32; 2] = [0; 2]
+  var st = by_two.init(8.0)
+  by_two.process(inout st, by_two.Params { len: 4294967295 }, inout out) //~ PANIC "by_two: 4294967294 + 2 panics"
+}
+
+test "set: the input sets the counter" {
+  let o = set.render([0, 0, 6, 0, 0, 0], 8.0)
+  assert o.out[0] == 0
+  assert o.out[2] == 2
+  assert o.out[3] == 6
+  assert o.out[4] == 7
+  assert o.out[5] == 0
+}
+
+test "set: the greatest value of the input panics at the next sample" {
+  let _ = set.render([4294967295, 0], 8.0) //~ PANIC "set: the greatest value of the input panics at the next sample"
+}
+
+test "late: a field that keeps the counter" {
+  let o = late.render([0, 5, 6, 7, 8], 8.0)
+  assert o.out[0] == 11
+  assert o.out[1] == 11
+  assert o.out[2] == 26
+  assert o.out[3] == 37
+  assert o.out[4] == 18
+}
+
+test "late: a field that keeps the input panics" {
+  let _ = late.render([4294967295, 0], 8.0) //~ PANIC "late: a field that keeps the input panics"
+}
+
+test "steps: kept or the next of 8" {
+  let o = steps.render([1, 0, 1, 1, 0, 1], 8.0)
+  assert o.out[0] == 6
+  assert o.out[1] == 7
+  assert o.out[2] == 7
+  assert o.out[3] == 0
+  assert o.out[4] == 1
+  assert o.out[5] == 1
+}
+
+test "byte_wraps: 254 is the last value of the greatest len" {
+  var out: [U32; 260] = [9; 260]
+  var st = byte_wraps.init(byte_wraps.Config { len: 255 }, 8.0)
+  byte_wraps.process(inout st, inout out)
+  assert out[254] == 254
+  assert out[255] == 0
+  assert out[259] == 4
+}
+
+test "byte_past: 255 samples do not panic" {
+  var out: [U32; 255] = [9; 255]
+  var st = byte_past.init(byte_past.Config { len: 255 }, 8.0)
+  byte_past.process(inout st, inout out)
+  assert out[254] == 254
+}
+
+test "byte_past: the sample of 255 panics" {
+  var out: [U32; 256] = [9; 256]
+  var st = byte_past.init(byte_past.Config { len: 255 }, 8.0)
+  byte_past.process(inout st, inout out) //~ PANIC "byte_past: the sample of 255 panics"
+}
+
+test "chain: ten samples late" {
+  let o = chain.render([7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8.0)
+  assert o.out[9] == 14
+  assert o.out[10] == 80
+  assert o.out[11] == 11
+}
+
+test "chain: the greatest value of the input panics ten samples later" {
+  let _ = chain.render([4294967295, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8.0) //~ PANIC "chain: the greatest value of the input panics ten samples later"
+}
+
+test "table: 254 is the last index" {
+  var out: [U32; 4] = [0; 4]
+  var st = table.init(8.0)
+  table.process(inout st, table.Params { len: 255 }, inout out)
+  assert out == [7; 4]
+}
+
+test "table_short: 253 is the last index" {
+  var out: [U32; 2] = [0; 2]
+  var st = table_short.init(8.0)
+  table_short.process(inout st, table_short.Params { len: 255 }, inout out)
+  assert out == [7; 2]
+}
+
+test "table_short: the index 254 panics" {
+  var out: [U32; 3] = [0; 3]
+  var st = table_short.init(8.0)
+  table_short.process(inout st, table_short.Params { len: 255 }, inout out) //~ PANIC "table_short: the index 254 panics"
+}
+
+test "from_top: an evaluated constant is the greatest value" {
+  var out: [U32; 1] = [0; 1]
+  var st = from_top.init(8.0)
+  from_top.process(inout st, from_top.Params { len: 4 }, inout out) //~ PANIC "from_top: an evaluated constant is the greatest value"
+}
+
+test "capped: the counter stays below the greatest value" {
+  let o = capped.render([0, 0, 0, 0, 0], 8.0)
+  assert o.out[1] == 4294967293
+  assert o.out[2] == 4294967294
+  assert o.out[4] == 4294967294
+}
+
+test "arms: both advance at every sample" {
+  var out: [U32; 6] = [9; 6]
+  var st = arms.init(8.0)
+  arms.process(inout st, arms.Params { len: 2 }, [true, false, true, true, false, false], inout out)
+  assert out == [0, 1001, 0, 1, 1000, 1001]
+}
+
+test "halved: a step for two samples" {
+  var out: [U32; 7] = [9; 7]
+  var st = halved.init(8.0)
+  halved.process(inout st, halved.Params { len: 3 }, inout out)
+  assert out == [0, 0, 1, 1, 2, 2, 0]
+}
+
+fn zero() -> U32 {
+  var a: U32 = 0
+  for _ in 0 ..< 1 {
+    a = 0
+  }
+  a
+}
+
+const ZERO: U32 = zero()
+
+pub flow zero_limit() -> U32 at sample {
+  let n: U32 = prev~(^next)
+  let next = if n + 1 >= ZERO { 0 } else { n + 1 }
+  n
+}
+
+test "ZERO = 0 holds the counter at 0" {
+  var out: [U32; 3] = [9; 3]
+  var st = zero_limit.init(8.0)
+  zero_limit.process(inout st, inout out)
+  assert out == [0; 3]
+}
+
+fn one() -> U32 {
+  var a: U32 = 0
+  for _ in 0 ..< 1 {
+    a = 1
+  }
+  a
+}
+
+const ONE: U32 = one()
+
+pub flow one_limit() -> U32 at sample {
+  let n: U32 = prev~(^next)
+  let next = if n + 1 >= ONE { 0 } else { n + 1 }
+  n
+}
+
+test "ONE = 1 holds the counter at 0" {
+  var out: [U32; 3] = [9; 3]
+  var st = one_limit.init(8.0)
+  one_limit.process(inout st, inout out)
+  assert out == [0; 3]
+}
+
+pub flow below_zero(x: U32 at sample) -> U32 at sample {
+  let c: U32 = prev~(^next)
+  let next = if c + 1 >= 8 { 0 } else { c + 1 }
+  let y = if x < ZERO { x + 1 } else { c }
+  y
+}
+
+test "no sample is below 0: the counter alone" {
+  var out: [U32; 3] = [9; 3]
+  var st = below_zero.init(8.0)
+  below_zero.process(inout st, [5, 6, 7], inout out)
+  assert out == [0, 1, 2]
+}
+
+fn five() -> U32 {
+  var a: U32 = 0
+  for _ in 0 ..< 5 {
+    a = a + 1
+  }
+  a
+}
+
+const FIVE: U32 = five()
+
+pub flow contradiction(x: U32 at sample) -> U32 at sample {
+  let c: U32 = prev~(^next)
+  let next = if c + 1 >= 8 { 0 } else { c + 1 }
+  let y = if x >= 10 { if x < FIVE { x + 1 } else { c } } else { c }
+  y
+}
+
+test "x >= 10 and x < 5 never holds: the counter alone" {
+  var out: [U32; 3] = [9; 3]
+  var st = contradiction.init(8.0)
+  contradiction.process(inout st, [20, 30, 40], inout out)
+  assert out == [0, 1, 2]
+}
+
+pub flow table_past(len: U8 at param) -> U32 at sample {
+  let n: U8 = prev~(^next, 253)
+  let next: U8 = if n + 1 > len { 0 } else { n + 1 }
+  T255[n as U32]
+}
+
+test "count_marks_idx: the index keeps its check when the guess is given up" {
+  var out: [U32; 2] = [0; 2]
+  var st = table_past.init(8.0)
+  table_past.process(inout st, table_past.Params { len: 254 }, inout out)
+  assert out == [7; 2]
+}
+
+pub flow equal(len: U32 at param) -> U32 at sample {
+  let n: U32 = prev~(^next, 4294967293)
+  let next = if n + 1 == len { 0 } else { n + 1 }
+  n
+}
+
+test "equal: a shorter len skips the reset and the next sample panics" {
+  var out: [U32; 1] = [0]
+  var st = equal.init(8.0)
+  equal.process(inout st, equal.Params { len: 4294967295 }, inout out)
+  assert out == [4294967293]
+  equal.process(inout st, equal.Params { len: 4 }, inout out)
+  assert out == [4294967294]
+  equal.process(inout st, equal.Params { len: 4 }, inout out) //~ PANIC "equal: a shorter len skips the reset and the next sample panics"
+}
+
+/// The tick reads `b` only once the guess of `a` is taken back, on a later walk: that read counts too, and the sum of `d`
+/// keeps its check.
+flow revived(e: U32 at event, x: U32 at sample) -> U32 at sample {
+  let c: U32 = prev~(e)
+  let b: U32 = prev~(c)
+  let a: U32 = prev~(x)
+  let d: U32 = prev~(if a >= 4294967295 { b at sample } else { 0 })
+  if d + 1 > 3 { 7 } else { d + 1 }
+}
+
+flow each(x: U32 at sample) -> U32 at event {
+  Some(x)
+}
+
+pub flow revived_read(x: U32 at sample, y: U32 at sample) -> U32 at sample {
+  revived~(each~(y), x)
+}
+
+test "revived_read: a field read on a later walk only is the greatest, and its sum panics" {
+  var out: [U32; 6] = [0; 6]
+  var st = revived_read.init(8.0)
+  let x: [U32; 6] = [4294967295; 6]
+  revived_read.process(inout st, revived_read.In { x: x, y: x }, inout out) //~ PANIC "revived_read: a field read on a later walk only is the greatest, and its sum panics"
+}

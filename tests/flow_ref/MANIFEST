@@ -22,6 +22,7 @@ file caret_read_at_slow_values.tsv rows=5 tests=1 evaluated=1 unavailable=0 skip
 file chain_blocks_delay.tsv rows=36 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
 file chain_blocks_inputs.tsv rows=18 tests=4 evaluated=4 unavailable=0 skipped=0 waiting=0
 file chain_blocks_ports.tsv rows=29 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
+file counter_overflow_r639.tsv rows=123 tests=31 evaluated=31 unavailable=0 skipped=0 waiting=0
 file default_init_explicit.tsv rows=16 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file default_init_module.tsv rows=7 tests=2 evaluated=2 unavailable=0 skipped=0 waiting=0
 file default_init_numbers.tsv rows=19 tests=6 evaluated=6 unavailable=0 skipped=0 waiting=0
@@ -272,4 +273,4 @@ file when_identity_regressions.tsv rows=78 tests=5 evaluated=5 unavailable=0 ski
 file when_slow_head_values.tsv rows=47 tests=5 evaluated=5 unavailable=0 skipped=0 waiting=0
 file when_slow_values.tsv rows=86 tests=9 evaluated=9 unavailable=0 skipped=0 waiting=0
 file when_values.tsv rows=77 tests=10 evaluated=10 unavailable=0 skipped=0 waiting=0
-total files=273 rows=12432 tests=2361 evaluated=2272 unavailable=3 skipped=86 waiting=0
+total files=274 rows=12555 tests=2392 evaluated=2303 unavailable=3 skipped=86 waiting=0

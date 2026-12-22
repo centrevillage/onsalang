@@ -1208,6 +1208,9 @@ pub enum BinOp {
 pub enum Overflow {
     /// Panic on overflow, division by zero, `MIN / -1`, shift >= bits.
     Checked,
+    /// As `Checked`, of a sum the stage of the bounds proved not to overflow
+    /// (`bounds::Env::fits`; the verifier proves it again, V-41).
+    Known,
     /// Two's complement wraparound (`+% -% *%`).
     Wrap,
     /// Saturate at the type's range (`+| -| *|`).

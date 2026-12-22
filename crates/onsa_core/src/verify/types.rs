@@ -296,6 +296,9 @@ impl<'a> V<'a> {
                 if tys.is_float(ty) && *overflow != Overflow::Checked {
                     return Err(self.err(Rule::V01, "overflow mode on a float operation"));
                 }
+                if *overflow == Overflow::Known && !self.env.fits(e) {
+                    return Err(self.err(Rule::V41, "a sum known not to overflow and not proved so"));
+                }
             }
             ExprKind::Cmp { op, lhs, rhs } => {
                 let lt = lhs.ty;

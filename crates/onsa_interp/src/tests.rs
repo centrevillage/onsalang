@@ -1047,6 +1047,11 @@ fn a_panic_of_a_node_classified_pure_is_an_internal_error() {
         assert!(message.contains("division by zero") && message.contains("classified pure"), "{message}");
         assert!(eval(bin(op, Overflow::Checked, i32_(7), i32_(0))).is_err_and(|p| p.message.contains("division")));
     }
+    // A sum the stage of the bounds proved not to overflow (V-41).
+    let sum = |a: i128| bin(BinOp::Add, Overflow::Known, int(IntKind::U32, a), int(IntKind::U32, 1));
+    assert_eq!(as_i128(eval(sum(4_294_967_294)).unwrap()), 4_294_967_295);
+    let message = internal_error_of(|| eval(sum(4_294_967_295)));
+    assert!(message.contains("integer overflow") && message.contains("classified pure"), "{message}");
     let shift = bin(BinOp::Shl, Overflow::Checked, i32_(1), int(IntKind::U32, (1 << 32) + 40));
     assert!(eval(shift).is_err(), "an amount the table sees as not below the width panics");
 }

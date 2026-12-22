@@ -28,7 +28,8 @@
 | ループの番地とループの中で書く場所の走査 | Core の `walk::loops`（番地は `walk::loop_at`）。区間の段の `bounds/facts.rs::loops` と V-11 の `written::in_loops` が読む | V-11、W8-20 |
 | 条件から鍵の事実を出す読み | Core の `bounds::Env::conds` 一つ（形は `atom`）。区間の段と検証器が同じ `Env` で読み、`if` 式の腕の値（`Env::arms`）も呼ぶ | S-1298、W8-20 |
 | ブロックの後に何も走らないか（区間の段） | `bounds` の `leaves` 一つ（抜ける・値か最後の文が panic）。値の合流、`if` 式の腕、抜ける腕の後の持ち越しが読む（`Exits` の値の `walk::leaving` とは別の判断） | W8-20 |
-| 状態の欄を推さず V-26 が拒む形 | `bounds::Env::unbounded` 一つ（`inout` の引数、書く別名と `Pick` の選択肢が名付ける欄）。区間の段の前の回の推しと検証器の V-26 が読む | W8-20 |
+| 状態の欄を推さず V-26 が拒む形 | `bounds::Env::unbounded` 一つ（`inout` の引数、書く別名と `Pick` の選択肢が名付ける欄）。区間の段の両方の回と検証器の V-26 が読む | W8-20、R-639 |
+| 鍵とリテラルの和が溢れないか | `bounds::Env::fits` 一つ（形は `bounds::raised`）。区間の段の後の回の印と検証器の V-41 が読む。条件の事実（`Env::atom`）も同じ `raised` で形を読む | R-639 |
 | 参照で渡すかの分類 | `Mode::by_address`（C の後端も読む） | S-76、W8-05 |
 | ホストと生成した C の状態の読み書きの順 | C の後端の `export.rs` の `fence` が、公開の `init`・`reset`・`process` と状態を読む `latency` の入口と全ての出口に `ONSA__FENCE` を出す。`init` は分けた bulk の番地も渡す。`free` は bulk の番地を読む前だけに出す。GCC・Clang で順を保つが、実効型の規則は変えない | §13.4、§14.2、W10-12、S-1427 |
 | C の `restrict` を付ける引数 | C の後端の `names.rs` が `plan.flows` の `FlowFns::c_process()` を `Names::guarded_processes` に集め、`signature.rs` がその `__guarded` の先頭の状態ポインタにだけ付ける | W10-09、S-1425、S-1426 |

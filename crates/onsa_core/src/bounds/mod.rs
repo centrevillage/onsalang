@@ -19,7 +19,8 @@
 //! ring, below it, and one of the greatest value written to it, below one
 //! more, of the record of the first pass, which the later pass and the
 //! verifier read (of the obligation of a backend to start the result of an
-//! `init` at 0, `states.rs`); a parameter of the stage of an event the body does not
+//! `init` at 0, `states.rs`) or guessed and proved of all the writes together
+//! (`guess.rs`); a parameter of the stage of an event the body does not
 //! write, from the record of the lowering (V-37; the [`Tables`]). The base
 //! of an index of a `Buf` has its length at run time: no index of one is
 //! proved; of a `Span`, see below. A dead path or an empty join gives [`Val::Never`].
@@ -48,6 +49,10 @@
 //! does not assign a span parameter whole (§5.3, E0710; C13), so an
 //! `inout` span or a write of an element ends no length.
 //!
+//! The later pass marks too, past a read of a field of a state below a length,
+//! the checked sums of a key and a literal it proves not to overflow
+//! ([`Env::fits`]: `Overflow::Checked` becomes `Known`), proved again by V-41.
+//!
 //! O(n), but for the type of the base of an index of a place, found from
 //! its root ([`Parts::place`]): one walk finds the locals written
 //! ([`fixed`]), one marks. An interval stops at an `Index`, at a `Const`
@@ -61,12 +66,14 @@
 //! most `CORE_DEPTH_LIMIT` levels, on the stack of a command.
 
 mod facts;
+mod guess;
 mod mark;
 mod no_fill;
 mod states;
 mod tables;
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 
 use crate::alias::{self, resolve};
 use crate::effects::writes_none;
@@ -207,6 +214,8 @@ pub struct Saved(Var, Option<Val>, Option<Rel>, bool);
 pub struct Env<'m> {
     parts: Parts<'m>,
     tables: &'m Tables,
+    /// During a guess, the field lookups and writes of this walk.
+    touched: Option<&'m RefCell<Vec<states::Field>>>,
     /// By `LocalId`: the interval of the local, where it has one.
     vars: Vec<Option<Val>>,
     /// By `LocalId`, as `vars`: its relation to a length (none of no `lens`).
@@ -291,7 +300,7 @@ impl<'m> Env<'m> {
             if lens.iter().any(Option::is_some) { lens } else { Vec::new() }
         });
         let (vars, rels) = (vec![None; n], vec![None; if lens.is_empty() { 0 } else { n }]);
-        let mut env = Env { parts, tables, vars, rels, lens, aliases, never: 0, fixed, looped, facts };
+        let mut env = Env { parts, tables, touched: None, vars, rels, lens, aliases, never: 0, fixed, looped, facts };
         for (id, p) in f.iter().flat_map(|(id, f)| f.params.iter().map(move |p| (*id, p.local))) {
             if env.fixed.get(p.0 as usize) == Some(&true) {
                 env.vars[p.0 as usize] = tables.params.get(&(id, p)).copied().map(Val::Of);
@@ -305,12 +314,6 @@ impl<'m> Env<'m> {
     pub fn given(&self, f: FnId, p: LocalId, arg: &Expr) -> bool {
         let Some(r) = self.tables.params.get(&(f, p)) else { return true };
         self.within(arg, Some(*r))
-    }
-
-    /// The length the values of the field `i` of a value of `base` are below ([`tables::below`]).
-    pub fn below(&self, base: CTy, i: u32) -> Option<u32> {
-        let Ok(&(TyKind::Struct(t) | TyKind::Ref(t))) = self.parts.kind(base) else { return None };
-        self.tables.below.get(&(t, i)).copied()
     }
 
     /// Past `s`, which may name a local, the one place of the stage and of
@@ -443,16 +446,7 @@ impl<'m> Env<'m> {
     /// The fact of `x op e` of a key `x`, or `x + k` ([`Env::conds`]), and
     /// of `x` at most `e`, its relation of `e` to a length ([`Env::rel`]).
     fn atom(&self, op: CmpOp, x: &Expr, e: &Expr, q: Q<'_>, out: &mut Vec<Put>) -> bool {
-        let (x, k) = match &x.kind {
-            ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Checked, lhs, rhs } => {
-                match (&lhs.kind, &rhs.kind) {
-                    (_, ExprKind::Lit(Lit::Int(k))) => (&**lhs, *k),
-                    (ExprKind::Lit(Lit::Int(k)), _) => (&**rhs, *k),
-                    _ => return true,
-                }
-            }
-            _ => (x, 0),
-        };
+        let (x, k) = raised(x).unwrap_or((x, 0));
         let (Some(key), Ok(k)) = (self.key(x), u64::try_from(k)) else { return true };
         let below = matches!(op, CmpOp::Lt | CmpOp::Le | CmpOp::Eq).then(|| self.rel(e, None));
         let rel = below.flatten().map(|(s, st)| (s, st || op == CmpOp::Lt || k > 0));
@@ -683,6 +677,16 @@ impl<'m> Env<'m> {
             }
             _ => false,
         }
+    }
+
+    /// Whether the sum `e` of a key and a literal ([`raised`]) does not
+    /// overflow here, the one question of the stage and of V-41 (D-15): of
+    /// no other form, so that it reads a key and a literal only (a node is
+    /// read of one sum). The rule of a `+` has a value only of one that
+    /// fits, or of a key of no value.
+    pub fn fits(&self, e: &Expr) -> bool {
+        let (Some((x, _)), Some(max)) = (raised(e), self.max(e.ty)) else { return false };
+        !self.runs() || self.key(x).is_some() && self.rule(e, max, HERE).is_some()
     }
 
     /// Neither in an empty loop nor under contradictory conditions.
@@ -952,6 +956,19 @@ fn int_max(parts: Parts<'_>, t: CTy) -> Option<u64> {
 fn meet(a: Option<Iv>, b: Option<Iv>) -> Option<Iv> {
     let Some((a, b)) = a.zip(b) else { return a.or(b) };
     a.intersection(b).or(Some(a))
+}
+
+/// Of `x + k` of a literal `k` on either side, `x` and `k`: of a sum that
+/// does not overflow where its value is read (it panics, or is proved, V-41).
+fn raised(e: &Expr) -> Option<(&Expr, i128)> {
+    let ExprKind::Binary { op: BinOp::Add, overflow: Overflow::Checked | Overflow::Known, lhs, rhs } = &e.kind else {
+        return None;
+    };
+    match (&lhs.kind, &rhs.kind) {
+        (_, ExprKind::Lit(Lit::Int(k))) => Some((lhs, *k)),
+        (ExprKind::Lit(Lit::Int(k)), _) => Some((rhs, *k)),
+        _ => None,
+    }
 }
 
 /// The key of the value of a place of a local and of fields only (never a length).

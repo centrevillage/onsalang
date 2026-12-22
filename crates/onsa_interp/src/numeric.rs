@@ -158,7 +158,8 @@ impl<'m> Interp<'m> {
 }
 
 fn arith(op: IntOp, overflow: Overflow, k: IntKind, x: i128, y: i128, span: Span) -> R<Value> {
-    if overflow == Overflow::Checked {
+    // Of one known not to overflow, a panic is an internal error (`own_panic`, V-41).
+    if let Overflow::Checked | Overflow::Known = overflow {
         return match int_ops::checked(op, k, x, y) {
             Ok(r) => Ok(int_value(k, r)),
             Err(p) => panic(span, p.message()),
