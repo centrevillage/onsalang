@@ -27,6 +27,8 @@ pub struct BuildOptions {
     pub out: Option<PathBuf>,
     /// Also write the board side of `onsa test --against`.
     pub harness: Option<Harness>,
+    /// Also write the self-contained preview page for a wasm-worklet target.
+    pub html: bool,
 }
 
 /// `onsa build --harness`.
@@ -398,8 +400,11 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         Err(error) => return Err(BuildError::Internal { sources: loaded.sources, error: Box::new(error) }),
     };
     let settings = &resolved.settings;
+    if opts.html && settings.kind != WASM {
+        return Err(BuildError::Usage(format!("`--html` needs a target of kind \"{WASM}\"")));
+    }
     let (prefix, artifacts, note) = if settings.kind == WASM && opts.harness.is_none() {
-        crate::wasm::build(&loaded, &analyzed, settings)?
+        crate::wasm::build(&loaded, &analyzed, settings, opts.html)?
     } else {
         let output = match &opts.harness {
             None => build_resolved(&loaded, &analyzed, &resolved)?,

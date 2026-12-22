@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@@TITLE@@</title>
+<style>
+  :root { color-scheme: light dark; accent-color: #19897c }
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 1.5rem auto; padding: 0 1rem; overflow-wrap: anywhere }
+  h1 { font-size: 1.5rem }
+  button, input, select { font: inherit; min-width: 0; max-width: 100%; box-sizing: border-box }
+  button, select, input:not([type=range]) { padding: .35rem .6rem }
+  button:enabled { cursor: pointer }
+  input:invalid, [role=alert] { color: light-dark(#ac2335, #ff9a9a) }
+  input:invalid { outline: 2px solid currentColor }
+  input[type=range] { flex: 1; min-width: 7rem }
+  input[type=number], input[type=text] { width: 12rem }
+  label span, pre { font-variant-numeric: tabular-nums; white-space: pre-wrap }
+  small { display: block }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+  label, .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-block: .7rem }
+  .row label { margin: 0; min-width: 0 }
+  canvas { display: block; width: 100%; background: #142825; border-radius: .4rem }
+  .keys { display: grid; grid-template-columns: repeat(14, 1fr); margin: .5rem 0; height: 6rem }
+  .keys button { grid-row: 1; padding: 0; background: #fafafa; color: #222; border: 1px solid #888;
+    border-radius: 0 0 .25rem .25rem; display: grid; align-items: end; touch-action: none }
+  .keys .sharp { background: #242424; color: white; height: 60%; z-index: 1; margin-inline: 10% }
+  button[aria-pressed=true] { background: #19897c !important; color: white }
+  button:focus-visible { outline: 3px solid #dc9022; outline-offset: -3px }
+</style>
+<body>
+<small>This page plays the code as it was when <code>onsa build --html</code> made it.</small>
+<h1></h1>
+<div id="omitted"></div>
+<label>Flow <select id="flow"></select></label>
+<div id="init"></div>
+<div class="row"><button id="start" disabled>Start</button><button id="stop" disabled>Stop</button></div>
+<div role="alert" id="error"></div>
+<div id="controls"></div>
+<fieldset id="events" disabled></fieldset>
+<label>Volume <input id="volume" type="range" min="-60" max="0" value="-12"><span id="db"></span></label>
+<canvas width="640" height="100" aria-label="Output waveform"></canvas>
+<pre id="log"></pre>
+<script type="module">
+const $ = id => document.getElementById(id);
+const flow = $("flow"), start = $("start"), stop = $("stop"), events = $("events"), volume = $("volume");
+document.querySelector("h1").textContent = document.title;
+function add(parent, tag, text = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+const row = parent => Object.assign(add(parent, "div"), {className: "row"});
+const button = (parent, text, onclick) => Object.assign(add(parent, "button", text), {onclick});
+
+// Only the embedded module exposes the wrapper's table and its interpretation to this page.
+// A page opened from a file loads a worklet from a data: URL only (Chrome refuses a blob: one).
+const url = "data:text/javascript," + encodeURIComponent(@@JS@@
+  + "\nexport {TABLE, excluded, followsTransport, defaults, midi, transport, descriptor, snap};");
+const {TABLE, excluded, followsTransport, defaults, midi, transport, descriptor, snap, createNode} = await import(url);
+const flows = TABLE.flows.filter(f => !excluded.has(f.name));
+for (const f of TABLE.flows) {
+  if (excluded.has(f.name)) add($("omitted"), "small", f.flow + " — " + excluded.get(f.name));
+  else flow.add(new Option(f.flow, f.name));
+}
+
+let context, module, node, source, gain, analyser, frame, signal, tempo;
+const params = new Map(), init = new Map(), history = [];
+function scalar(parent, {name, ty}) {
+  const input = add(add(parent, "label", name + " (" + ty + ")"), "input");
+  if (ty === "Bool") {
+    input.type = "checkbox";
+    return () => input.checked;
+  }
+  const wide = ty === "I64" || ty === "U64";
+  input.type = wide ? "text" : "number";
+  input.required = true;
+  input.value = "0";
+  input.step = "any";
+  function read() {
+    const s = input.value.trim();
+    const value = wide ? (/^[+-]?\d+$/.test(s) ? BigInt(s) : null) : input.valueAsNumber;
+    let valid = wide ? value !== null : Number.isFinite(value);
+    if (valid && ty === "F32") valid = Number.isFinite(Math.fround(value));
+    if (valid && !ty.startsWith("F")) {
+      const signed = ty.startsWith("I"), bits = ty === "Char" ? 32 : Number(ty.slice(1));
+      const limit = 2 ** (bits - Number(signed));
+      valid = (wide || Number.isInteger(value)) && value >= (signed ? -limit : 0) && value < limit;
+      if (ty === "Char") valid &&= value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff);
+    }
+    input.setCustomValidity(valid ? "" : "Enter a valid " + ty + " value.");
+    return valid ? value : null;
+  }
+  input.oninput = read;
+  return read;
+}
+
+function knob(field) {
+  const p = field.param, range = descriptor(field), bool = field.ty === "Bool";
+  const label = add($("controls"), "label", p.label || p.id);
+  const input = add(label, "input"), display = add(label, "span");
+  const log = p.scale === "log";
+  const position = x => log ? Math.log(x) : x;
+  input.type = bool ? "checkbox" : "range";
+  if (bool) input.checked = p.default;
+  else {
+    input.min = position(p.min);
+    input.max = position(p.max);
+    input.step = log ? "any" : p.step ?? (p.grid.inc || "any");
+    input.value = position(p.default);
+    // On a log scale the steps are equal in value, not in slider position.
+    if (log && p.grid.inc) input.onkeydown = e => {
+      const direction = {ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1}[e.key];
+      if (!direction) return;
+      e.preventDefault();
+      const next = params.get(p.id) + direction * p.grid.inc / p.grid.scale;
+      input.value = position(Math.max(p.min, Math.min(p.max, next)));
+      input.oninput();
+    };
+  }
+  input.oninput = () => {
+    const raw = bool ? Number(input.checked) : log ? Math.exp(input.valueAsNumber) : input.valueAsNumber;
+    const value = snap({range, grid: p.grid}, Math.fround(raw));
+    const text = bool ? (value ? "On" : "Off") : Number(value.toPrecision(8));
+    display.textContent = (text + " " + p.unit).trim();
+    if (!bool) input.setAttribute("aria-valuetext", display.textContent);
+    params.set(p.id, value);
+    if (node) node.parameters.get(p.id).value = value;
+  };
+  input.oninput();
+}
+
+// Release even if focus or pointer capture moves away while a key is down.
+const held = new Map();
+let keys;
+function release(id) {
+  held.get(id)?.();
+  held.delete(id);
+}
+function releaseAll() { for (const id of held.keys()) release(id); }
+window.addEventListener("blur", releaseAll);
+function momentary(parent, text, send) {
+  const b = button(parent, text, null);
+  b.setAttribute("aria-pressed", "false");
+  b.press = id => {
+    if (!node || held.has(id) || b.ariaPressed === "true") return;
+    b.ariaPressed = "true";
+    send(true);
+    held.set(id, () => { b.ariaPressed = "false"; send(false); });
+  };
+  b.onpointerdown = e => {
+    if (e.button !== 0) return;
+    b.setPointerCapture(e.pointerId);
+    b.press(e.pointerId);
+  };
+  b.onlostpointercapture = b.onpointerup = b.onpointercancel = e => release(e.pointerId);
+  return b;
+}
+const letters = "ZSXDCVGBHNJMQ2W3ER5T6Y7U";
+window.onkeydown = e => {
+  if (!node || e.ctrlKey || e.altKey || e.metaKey || e.target.matches("input[type=text], input[type=number], select")) return;
+  const index = letters.indexOf(e.key.toUpperCase());
+  const key = (e.key === " " || e.key === "Enter") ? e.target : keys?.[index];
+  if (!key?.press) return;
+  e.preventDefault();
+  if (!e.repeat) key.press(e.code);
+};
+window.onkeyup = e => release(e.code);
+
+function eventInput({name, ty}) {
+  const send = value => node.send(name, value);
+  if (ty === midi) {
+    const group = add(events, "fieldset"), buttons = [];
+    add(group, "legend", name);
+    group.addEventListener("focusin", () => keys = buttons);
+    keys ??= buttons;
+    for (let octave = 0; octave < 2; octave++) {
+      const deck = add(group, "div");
+      deck.className = "keys";
+      [1,2,3,4,5,7,8,9,10,11,12,13].forEach((col, i) => {
+        const n = buttons.length;
+        const b = momentary(deck, letters[n], down => send([down ? 0x90 : 0x80, 60 + n, down ? 100 : 0]));
+        b.style.gridColumn = col + " / span 2";
+        if (col % 2 === 0) b.className = "sharp";
+        b.setAttribute("aria-label", name + " " + ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"][i]
+          + (4 + octave) + " (" + letters[n] + ")");
+        buttons.push(b);
+      });
+    }
+  } else if (ty === "Bool") momentary(row(events), name, send);
+  else if (ty === "()") button(row(events), name, () => send(undefined));
+  else if (ty !== transport) {
+    const line = row(events), read = scalar(line, {name, ty});
+    button(line, "Send", () => {
+      const value = read();
+      if (value !== null) send(value);
+    });
+  }
+}
+
+function changeTempo() {
+  const value = tempo.valueAsNumber;
+  tempo.setCustomValidity(value > 0 ? "" : "Enter a positive tempo.");
+  if (node && tempo.validity.valid) node.setTransport({tempo: value});
+}
+function setup() {
+  stopAudio();
+  $("controls").replaceChildren();
+  $("init").replaceChildren();
+  events.replaceChildren();
+  $("log").textContent = $("error").textContent = "";
+  init.clear();
+  params.clear();
+  signal = tempo = keys = null;
+  const f = flows[flow.selectedIndex];
+  if (!f) return;
+  if (f.config) add($("init"), "small", "Initial values apply on the next Start.");
+  for (const field of f.config?.fields ?? []) init.set(field.name, scalar($("init"), field));
+  for (const field of f.params?.fields ?? []) if (field.param) knob(field);
+  if (f.input) {
+    signal = add(add($("controls"), "label", "Input"), "select");
+    for (const name of ["Silence", "Sine", "Sawtooth", "White noise", "Impulse"]) signal.add(new Option(name));
+    signal.onchange = playInput;
+  }
+  if (followsTransport(f)) {
+    tempo = add(add($("controls"), "label", "Tempo (BPM)"), "input");
+    Object.assign(tempo, {type: "number", required: true, step: "any", value: defaults.tempo, oninput: changeTempo});
+    const line = row(events);
+    button(line, "Play from start", () => {
+      node.setTransport({playing: false});
+      node.setTransport({beat: 0, bar_start: 0, playing: true});
+    });
+    button(line, "Continue", () => node.setTransport({playing: true}));
+    button(line, "Stop playback", () => node.setTransport({playing: false}));
+  }
+  for (const field of f.events?.inputs ?? []) eventInput(field);
+}
+
+function playInput() {
+  source?.stop();
+  source = null;
+  if (!node || !signal?.selectedIndex) return;
+  const type = signal.value;
+  if (type === "Sine" || type === "Sawtooth") {
+    source = context.createOscillator();
+    source.type = type.toLowerCase();
+  } else {
+    source = context.createBufferSource();
+    const noise = source.loop = type === "White noise";
+    const buffer = context.createBuffer(1, noise ? context.sampleRate * 2 : 1, context.sampleRate);
+    const samples = buffer.getChannelData(0);
+    let seed = 1;
+    for (let i = 0; i < samples.length; i++) {
+      seed = Math.imul(seed, 1664525) + 1013904223 | 0;
+      samples[i] = noise ? seed / 2147483648 : 1;
+    }
+    source.buffer = buffer;
+  }
+  for (let i = 0; i < node.numberOfInputs; i++) source.connect(node, 0, i);
+  source.start();
+}
+
+const canvas = document.querySelector("canvas"), pen = canvas.getContext("2d");
+const wave = new Float32Array(2048);
+function draw() {
+  analyser.getFloatTimeDomainData(wave);
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  pen.strokeStyle = "#72e2cb";
+  pen.beginPath();
+  wave.forEach((x, i) => pen.lineTo(i * canvas.width / wave.length, canvas.height * (.5 - .48 * x)));
+  pen.stroke();
+  if (history.length) $("log").textContent = history.join("\n");
+  frame = requestAnimationFrame(draw);
+}
+volume.oninput = () => {
+  $("db").textContent = volume.value + " dB";
+  if (gain) gain.gain.value = 10 ** (volume.valueAsNumber / 20);
+};
+function stopAudio() {
+  releaseAll();
+  node?.disconnect();
+  node?.close();
+  node = null;
+  playInput();
+  cancelAnimationFrame(frame);
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  stop.disabled = events.disabled = true;
+  start.disabled = !flows.length;
+}
+start.onclick = async () => {
+  const values = Object.fromEntries(Array.from(init, ([name, read]) => [name, read()]));
+  if (Object.values(values).includes(null) || (tempo && !tempo.reportValidity())) return;
+  start.disabled = flow.disabled = true;
+  $("log").textContent = $("error").textContent = "";
+  history.length = 0;
+  try {
+    if (!context) {
+      context = new AudioContext();
+      gain = context.createGain();
+      analyser = context.createAnalyser();
+      gain.connect(analyser).connect(context.destination);
+      volume.oninput();
+    }
+    await context.resume();
+    module ??= await WebAssembly.compile(Uint8Array.from(atob("@@WASM@@"), c => c.charCodeAt(0)));
+    node = await createNode(context, flow.value, {init: values, module});
+    node.addEventListener("panic", ({target, detail: d}) => {
+      if (target === node) $("error").textContent = "Panic: " + d.message + " (" + d.file + ":" + d.line + ")";
+    });
+    node.addEventListener("output", ({target, detail: d}) => {
+      if (target !== node) return;
+      history.push(d.time.toFixed(4) + " s  " + (d.value ?? "()"));
+      if (history.length > 20) history.shift();
+    });
+    for (const [id, value] of params) node.parameters.get(id).value = value;
+    if (tempo) changeTempo();
+    for (let i = 0; i < node.numberOfOutputs; i++) node.connect(gain, i);
+    playInput();
+    stop.disabled = events.disabled = false;
+    draw();
+  } catch (error) {
+    stopAudio();
+    $("error").textContent = error.message;
+  } finally {
+    flow.disabled = false;
+  }
+};
+stop.onclick = stopAudio;
+flow.onchange = setup;
+volume.oninput();
+setup();
+</script>
+</body>
+</html>

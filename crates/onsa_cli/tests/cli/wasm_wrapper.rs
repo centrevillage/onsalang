@@ -2,11 +2,11 @@
 //! §14.4, §14.2, §18.1; S-1488 (1)(6)(7), S-1491 (2); M6-04 U3a/t). What the JavaScript does is in the cases of
 //! `crates/onsa_tests/tests/data/worklet/`.
 //!
-//! Not written: `--html` and the events (later units), the content of the `.js` (only the names are public).
+//! Only the names of the JavaScript and the optional preview page are public.
 
 use serde_json::Value;
 
-use crate::package_header_files::{built, manifest, package, read};
+use crate::package_header_files::{SRC_TARGET, built, manifest, package, read};
 use crate::test_support::*;
 
 const WEB: &str = "\n[targets.web]\nkind = \"wasm-worklet\"\n";
@@ -63,6 +63,45 @@ fn product(d: &Dir, name: &str) -> Option<Vec<u8>> {
 fn listed(d: &Dir) -> Vec<String> {
     let report: Value = serde_json::from_str(&read(d, "web", "onsa_build.json")).expect("onsa_build.json is JSON");
     array_of(&report, "files").iter().map(|f| f.as_str().expect("a file is a string").to_string()).collect()
+}
+
+/// S-1488 (8), §14.4, §15.3, §18.2: only a build with the flag writes and lists the page.
+#[test]
+fn html_is_opt_in_reproducible_and_left_in_place() {
+    let src = LOADED.replace("default:", "label: \"</ScRiPt><b>\", default:");
+    let d = voice("wrapper_html", &[("fx.onsa", &src)]);
+    let name = "vc_voice.html";
+    let plain = || {
+        let out = built(&d, "web");
+        assert!(!out.stdout.contains(name));
+        assert!(!listed(&d).iter().any(|f| f == name));
+    };
+    plain();
+    assert!(product(&d, name).is_none());
+    let preview = || {
+        let out = run(d.root(), &["build", "--target", "web", "--html", &d.arg()]);
+        assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+        let files = listed(&d);
+        for file in ["vc_voice.wasm", "vc_voice.js", name] {
+            assert!(files.iter().any(|f| f == file), "{files:?}");
+            assert!(out.stdout.lines().any(|l| l.trim() == file), "{}", out.stdout);
+        }
+        read(&d, "web", name)
+    };
+    let page = preview();
+    assert!(!page.is_empty() && !page.contains("</ScRiPt><b>"));
+    assert!(preview() == page);
+    plain();
+    assert!(read(&d, "web", name) == page);
+}
+
+#[test]
+fn html_needs_a_wasm_worklet_target() {
+    let d = package("wrapper_html_src", &manifest("voice", Some("vc_"), SRC_TARGET), &[("fx.onsa", LOADED)]);
+    let out = run(d.root(), &["build", "--target", "src", "--html", &d.arg()]);
+    assert_eq!(out.code, 2, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.contains("--html") && out.stderr.contains("wasm-worklet"), "{}", out.stderr);
+    assert!(!d.root().join("target/src").exists());
 }
 
 /// The lines that tell of a flow that is not in the wrapper.

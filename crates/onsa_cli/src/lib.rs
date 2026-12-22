@@ -141,6 +141,9 @@ pub enum Command {
         /// Also write the C of a program for `onsa test --against`
         #[arg(long)]
         harness: bool,
+        /// Also write a self-contained preview page for a wasm-worklet target
+        #[arg(long)]
+        html: bool,
         /// A tuned C of a flow: `dsp.voice=tnd_` has the API of the generated one in `tnd_voice.h`, as `tnd_voice_init` and so on
         #[arg(long, value_name = "FLOW=PREFIX", value_parser = parse_tuned, requires = "harness")]
         tuned: Vec<(String, String)>,
@@ -335,9 +338,9 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
         }
         Command::Interface { json, target, path } => interface(io, json, target.as_deref(), &path.paths),
         Command::Graph { svg, flow, path } => graph(io, svg, &flow, &path.paths),
-        Command::Build { target, out, harness, tuned, paths } => {
+        Command::Build { target, out, harness, html, tuned, paths } => {
             let harness = harness.then_some(onsa_driver::Harness { tuned });
-            build(io, onsa_driver::BuildOptions { target, out, harness }, &paths)
+            build(io, onsa_driver::BuildOptions { target, out, harness, html }, &paths)
         }
         Command::Explain { code } => Ok(explain(io, &code)),
     };
