@@ -542,6 +542,13 @@ fn wide_tag_and_sparse_switch() {
         let (loaded, m, plan) = fixture(&format!(
             r#"enum E {{ {variants} Last(U8, I64), }}
 
+const TABLE: [E; 2] = [E.V0, E.Last(7, 35)]
+
+@export
+pub fn lookup(i: U32) -> I64 {{
+  read(TABLE[i])
+}}
+
 fn read(e: E) -> I64 {{
   match e {{
     E.Last(a, b) => (a as I64) + b,
@@ -558,9 +565,12 @@ pub fn tags(v: I64) -> I64 {{
 "#
         ));
         let bytes = onsa_backend_wasm::emit_for_test(&m, &plan, &loaded.sources).unwrap();
-        let batch = json!([{"bytes":bytes,"pattern":PATTERN,"calls":[{"name":"w_tags","args":["37"],"size":8}]}]);
+        let batch = json!([{"bytes":bytes,"pattern":PATTERN,"calls":[
+            {"name":"w_tags","args":["37"],"size":8},
+            {"name":"w_lookup","args":[1],"size":8},
+        ]}]);
         let records: Vec<Record> = serde_json::from_slice(&node(include_str!("../src/wasm.js"), &batch)).unwrap();
-        assert_eq!(records, [(0, 30201042i64.to_le_bytes().to_vec(), String::new(), 0)]);
+        assert_eq!(records, [30201042i64, 42].map(|v| (0, v.to_le_bytes().to_vec(), String::new(), 0)));
     });
 }
 

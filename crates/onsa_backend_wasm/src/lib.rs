@@ -94,7 +94,7 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
     }
     values.collect(m, &reached, &mut out)?;
     let frames: BTreeMap<_, _> =
-        values.calls.keys().map(|&id| (id, memory::Frame::new(m, m.fn_(id), &values))).collect();
+        values.calls.iter().map(|(&id, a)| (id, memory::Frame::new(m, m.fn_(id), a, &values))).collect();
     let wrappers: Vec<_> = plan.flows.iter().map(|e| flow::frame(m, e)).collect();
     let memory = memory::Memory::new(m, &frames, &reached, &values, &wrappers, plan)?;
     let cx = Context { values, memory, m, sources, fmod: out.funcs.len(), uses_fmod: Default::default() };
@@ -148,6 +148,26 @@ struct Abi {
     types: Vec<w::ValType>,
     ret: &'static [w::ValType],
     sret: Option<Loc>,
+}
+
+// Frame layout and instruction selection must agree on whose address a call takes.
+enum Passing {
+    Value,
+    Address,
+    Copy,
+}
+
+impl Abi {
+    fn arguments<'a>(&'a self, args: &'a [Arg]) -> impl Iterator<Item = (&'a Expr, Passing)> {
+        args.iter().zip(&self.params).map(|(arg, param)| {
+            let how = match param {
+                Some(Loc::Mem(..)) if arg.mode == Mode::Move => Passing::Copy,
+                Some(Loc::Mem(..)) => Passing::Address,
+                _ => Passing::Value,
+            };
+            (&arg.expr, how)
+        })
+    }
 }
 
 fn paired(kind: &TyKind) -> bool {
@@ -278,11 +298,14 @@ impl Context<'_> {
         }
         code.enter(f.span);
         code.captures(f, abi);
-        for ((l, loc), &offset) in f.locals.iter().zip(&mut code.locals).zip(&frame.locals) {
+        for (i, (l, &offset)) in f.locals.iter().zip(&frame.locals).enumerate() {
             if let Some(off) = offset {
-                *loc = Some(Loc::Mem(code.fp, off, l.ty));
-            } else if loc.is_none() && l.kind.holds_value() {
-                *loc = Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?);
+                let dst = Loc::Mem(code.fp, off, l.ty);
+                if let Some(Loc::Local(r)) = code.locals[i].replace(dst) {
+                    code.write(dst, [r.load()], f.span);
+                }
+            } else if code.locals[i].is_none() && l.kind.holds_value() {
+                code.locals[i] = Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?);
             }
         }
         if matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Fields, .. })) {
@@ -529,19 +552,20 @@ impl<'a> Body<'a> {
         if a.sret.is_some() {
             self.address(dst.unwrap_or_else(|| self.temp(e)), e.span);
         }
-        for (arg, param) in args.iter().zip(&a.params) {
-            if matches!(param, Some(Loc::Mem(..))) {
-                let l = if arg.mode == Mode::Move {
-                    let l = self.temp(&arg.expr);
-                    self.build(Some(l), &arg.expr)?;
+        for (x, how) in a.arguments(args) {
+            let loc = match how {
+                Passing::Value => {
+                    self.expr(x)?;
+                    continue;
+                }
+                Passing::Address => self.location(x)?,
+                Passing::Copy => {
+                    let l = self.temp(x);
+                    self.build(Some(l), x)?;
                     l
-                } else {
-                    self.location(&arg.expr)?
-                };
-                self.address(l, arg.expr.span);
-            } else {
-                self.expr(&arg.expr)?;
-            }
+                }
+            };
+            self.address(loc, x.span);
         }
         match target {
             None => self.put([Ins::Call(a.index)]),

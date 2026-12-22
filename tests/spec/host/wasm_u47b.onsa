@@ -1,0 +1,145 @@
+// onsa.toml
+// [package]
+// name = "wasm_u47b"
+// edition = "2026"
+//
+// [export]
+// prefix = "w47_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§4.4", "§5.3", "§6.1", "§7", "§9.2", "§12.7", "§14.2"]
+//
+// # Elements 3 of [7; 4] is 7, so 7 + 7 = 14.
+// [[test.host]]
+// name = "a constant of a repeat"
+// target = "host"
+// fn = "wasm_u47b.const_repeat"
+// steps = [ { call = "fn", args = { i = 3 }, status = 0, result = 14 } ]
+//
+// # Some(5) and Some(9) in a constant array: 5 * 10 + 9.
+// [[test.host]]
+// name = "a constant of variants with payloads"
+// target = "host"
+// fn = "wasm_u47b.const_payload"
+// steps = [ { call = "fn", args = { i = 0 }, status = 0, result = 59 } ]
+//
+// [[test.host]]
+// name = "an index past the length of a slice"
+// target = "host"
+// fn = "wasm_u47b.span_at"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = 2 },
+//   { call = "fn", args = { i = 2 }, status = 1, panic_line = 76 },
+// ]
+//
+// [[test.host]]
+// name = "a slice whose ends are reversed"
+// target = "host"
+// fn = "wasm_u47b.reversed"
+// steps = [
+//   { call = "fn", args = { from = 1, to = 3 }, status = 0, result = 2 },
+//   { call = "fn", args = { from = 3, to = 1 }, status = 1, panic_line = 80 },
+// ]
+//
+// # fill! and copy_from! of elements of 16 bytes: the last field of the last element.
+// [[test.host]]
+// name = "span operations on wide elements"
+// target = "host"
+// fn = "wasm_u47b.wide"
+// steps = [ { call = "fn", args = { i = 2 }, status = 0, result = -1480 } ]
+//
+// # A match inside an arm of a match, both with a value: (1 + 2) * 10 + 4.
+// [[test.host]]
+// name = "nested matches that leave with values"
+// target = "host"
+// fn = "wasm_u47b.nested"
+// steps = [ { call = "fn", args = { a = 1 }, status = 0, result = 34 } ]
+//
+// [[test.host]]
+// name = "discarded aggregates of calls"
+// target = "host"
+// fn = "wasm_u47b.discard"
+// steps = [ { call = "fn", args = { a = 4 }, status = 0, result = 4 } ]
+
+struct P { x: I64, y: I64 }
+const R: [I32; 4] = [7; 4]
+const O: [Option[I32]; 2] = [Some(5), Some(9)]
+
+fn elem_at(xs: Span[I32], i: U32) -> I32 {
+  xs[i]
+}
+
+fn cut(xs: Span[I32], from: U32, to: U32) -> Bool {
+  let _ = xs.slice(from, to)
+  true
+}
+
+fn mk(a: I32) -> (I32, I32) {
+  (a, a + 1)
+}
+
+@export
+pub fn const_repeat(i: U32) -> I32 {
+  R[i] + R[1]
+}
+
+@export
+pub fn const_payload(i: U32) -> I32 {
+  let v = O
+  let x = match v[i] { Some(n) => n, None => -1 }
+  let y = match v[i + 1] { Some(n) => n, None => -1 }
+  x * 10 + y
+}
+
+@export
+pub fn span_at(i: U32) -> I32 {
+  let xs = [1, 2, 3, 4]
+  elem_at(xs.slice(0, 2), i)
+}
+
+@export
+pub fn reversed(from: U32, to: U32) -> I32 {
+  let xs = [1, 2, 3, 4]
+  if cut(xs, from, to) { 2 } else { 0 }
+}
+
+@export
+pub fn wide(i: U32) -> I64 {
+  var a = [P { x: 0, y: 0 }, P { x: 0, y: 0 }, P { x: 0, y: 0 }]
+  a.slice(0, 3).fill!(P { x: 10, y: -5 })
+  var b = [P { x: 0, y: 0 }, P { x: 0, y: 0 }, P { x: 0, y: 0 }]
+  b.copy_from!(a)
+  b[i].y * 100 + a[i].y * 200 + b[i].x + b[i].x
+}
+
+@export
+pub fn nested(a: I32) -> I32 {
+  let t = (a, a + 1)
+  let v = match t {
+    (1, y) => {
+      let w = match mk(y) { (2, z) => z + 0, _ => 0 }
+      w
+    },
+    _ => 0,
+  }
+  v * 10 + (match t { (x, 2) => x + 3, _ => 0 })
+}
+
+@export
+pub fn discard(a: I32) -> I32 {
+  let t = (a, 0)
+  let none: [(I32, I32); 0] = [mk(a); 0]
+  let _ = none.len()
+  let _ = match t { (x, 0) => mk(x), _ => mk(0) }
+  if a > 0 {
+    let _ = match t { (x, 0) => mk(x), _ => mk(0) }
+  }
+  a
+}

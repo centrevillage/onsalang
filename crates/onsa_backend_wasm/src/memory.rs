@@ -167,43 +167,44 @@ pub(super) struct Frame {
 
 // A discarded sret call still needs a destination. Propagate the destination
 // through blocks and literals, except into the element of a zero-length repeat.
-fn operands(m: &Module, c: walk::Child, dest: bool, functions: &function::Values, borrow: &mut dyn FnMut(&Expr, Mode)) {
+fn operands(
+    m: &Module,
+    c: walk::Child,
+    dest: bool,
+    functions: &function::Values,
+    operand: &mut dyn FnMut(&Expr, Passing),
+) {
     use walk::{Child, Eval, Role};
     match c {
         Child::Expr(_, Eval::Observed, _) => {}
         Child::Expr(e, _, _) => {
             match &e.kind {
-                ExprKind::Closure { .. } => borrow(e, Mode::Borrow),
+                ExprKind::Closure { .. } => operand(e, Passing::Address),
                 ExprKind::Call { callee, args } => {
                     let a = functions.callee(callee);
                     if !dest && a.sret.is_some() {
-                        borrow(e, Mode::Borrow);
+                        operand(e, Passing::Address);
                     }
-                    for (arg, p) in args.iter().zip(&a.params) {
-                        if matches!(p, Some(Loc::Mem(..))) {
-                            borrow(&arg.expr, arg.mode);
-                        }
+                    for (arg, how) in a.arguments(args) {
+                        operand(arg, how);
                     }
                 }
                 ExprKind::Prim { prim: Prim::Fill, args } if m.tys.is_aggregate(args[1].expr.ty) => {
-                    borrow(&args[1].expr, Mode::Borrow)
+                    operand(&args[1].expr, Passing::Address)
                 }
-                ExprKind::SpanOf(base)
-                | ExprKind::Field { base, .. }
-                | ExprKind::Index { base, .. }
-                | ExprKind::Tag(base)
-                | ExprKind::Payload { base, .. }
-                | ExprKind::EventRead(base, _)
-                | ExprKind::Switch { scrutinee: base, .. } => borrow(base, Mode::Borrow),
+                ExprKind::Switch { scrutinee, .. } => operand(scrutinee, Passing::Address),
                 _ => {}
             }
             let dest = dest && !matches!(e.kind, ExprKind::Repeat { n: 0, .. });
             walk::expr_children(e, &mut |x| {
+                if let Child::Expr(base, _, Role::Base) = x {
+                    operand(base, Passing::Address);
+                }
                 let direct = !matches!(x, Child::Block(..) | Child::Expr(_, _, Role::Dest)) || dest;
-                operands(m, x, direct, functions, borrow);
+                operands(m, x, direct, functions, operand);
             });
         }
-        Child::Place(p, role) => walk::place_children(p, role, &mut |x| operands(m, x, true, functions, borrow)),
+        Child::Place(p, role) => walk::place_children(p, role, &mut |x| operands(m, x, true, functions, operand)),
         Child::Block(b, ..) => {
             for s in &b.stmts {
                 let direct = match s.kind {
@@ -211,22 +212,25 @@ fn operands(m: &Module, c: walk::Child, dest: bool, functions: &function::Values
                     StmtKind::If(..) | StmtKind::Leave(_) => dest,
                     _ => true,
                 };
-                walk::stmt_children(s, &mut |x| operands(m, x, direct, functions, borrow));
+                walk::stmt_children(s, &mut |x| operands(m, x, direct, functions, operand));
             }
             if let Some(v) = &b.value {
-                operands(m, Child::Expr(v, Eval::Always, Role::Dest), dest, functions, borrow);
+                operands(m, Child::Expr(v, Eval::Always, Role::Dest), dest, functions, operand);
             }
         }
     }
 }
 
 impl Frame {
-    pub fn new(m: &Module, f: &FnDef, functions: &function::Values) -> Self {
+    pub fn new(m: &Module, f: &FnDef, abi: &Abi, functions: &function::Values) -> Self {
         let mut held: Vec<_> = f.locals.iter().map(|l| l.kind.holds_value() && m.tys.is_aggregate(l.ty)).collect();
         let mut temps = vec![];
         let mut envs = vec![];
-        let mut borrow = |e: &Expr, mode: Mode| {
-            if mode == Mode::Move {
+        let mut operand = |e: &Expr, how: Passing| {
+            if matches!(how, Passing::Value) {
+                return;
+            }
+            if matches!(how, Passing::Copy) {
                 // The callee receives the address of its own copy.
                 temps.push((std::ptr::from_ref(e), e.ty));
             } else if let ExprKind::Closure { fn_, .. } = e.kind {
@@ -239,9 +243,21 @@ impl Frame {
             }
         };
         if let Some(body) = &f.body {
-            operands(m, walk::Child::Block(body, walk::Scope::Opens, walk::Eval::Always), true, functions, &mut borrow);
+            operands(
+                m,
+                walk::Child::Block(body, walk::Scope::Opens, walk::Eval::Always),
+                true,
+                functions,
+                &mut operand,
+            );
         }
-        for p in &f.params {
+        // Exclude only parameters that already have storage. Even a
+        // by-value unit (no register) can need an address for inout.
+        let (params, captures) = f.env_split().unwrap();
+        for (p, loc) in params.iter().zip(&abi.params) {
+            held[p.local.0 as usize] &= !matches!(loc, Some(Loc::Mem(..)));
+        }
+        for p in captures {
             held[p.local.0 as usize] = false;
         }
         if let Some(l) = f.result_local() {

@@ -1,0 +1,190 @@
+// onsa.toml
+// [package]
+// name = "wasm_move_match"
+// edition = "2026"
+//
+// [export]
+// prefix = "wm_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§4.1", "§5.2", "§5.3", "§7", "§12.7"]
+//
+// [[test.host]]
+// name = "a move parameter passed by address"
+// target = "host"
+// fn = "wasm_move_match.increment"
+// steps = [ { call = "fn", args = { a = 3 }, status = 0, result = 4 } ]
+//
+// [[test.host]]
+// name = "a unit parameter and a narrow parameter passed by address"
+// target = "host"
+// fn = "wasm_move_match.narrow"
+// steps = [ { call = "fn", args = { a = -6 }, status = 0, result = -5 } ]
+//
+// [[test.host]]
+// name = "loop and build indices, captures and a local span"
+// target = "host"
+// fn = "wasm_move_match.indices"
+// steps = [ { call = "fn", args = { a = 3 }, status = 0, result = 46 } ]
+//
+// [[test.host]]
+// name = "the old fields are read before assignment"
+// target = "host"
+// fn = "wasm_move_match.swap"
+// steps = [ { call = "fn", args = { a = 3 }, status = 0, result = 53 } ]
+//
+// [[test.host]]
+// name = "a tuple of arrays and an unchanged field"
+// target = "host"
+// fn = "wasm_move_match.arrays"
+// steps = [ { call = "fn", args = { a = 3 }, status = 0, result = 735 } ]
+//
+// [[test.host]]
+// name = "read both bytes before rebuilding the array"
+// target = "host"
+// fn = "wasm_move_match.bytes"
+// steps = [ { call = "fn", args = { a = -2 }, status = 0, result = 68 } ]
+//
+// [[test.host]]
+// name = "both alternatives bind arrays before the nested match"
+// target = "host"
+// fn = "wasm_move_match.choose"
+// steps = [
+//   { call = "fn", args = { k = 0 }, status = 0, result = 73 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 37 },
+// ]
+//
+// [[test.host]]
+// name = "rebuild the payload with the narrow fields reversed"
+// target = "host"
+// fn = "wasm_move_match.payload"
+// steps = [
+//   { call = "fn", args = { a = -3 }, status = 0, result = 67 },
+//   { call = "fn", args = { a = 0 }, status = 0, result = 0 },
+// ]
+
+use std.array
+
+fn bump(inout k: I32) {
+  k = k + 1
+}
+
+fn g(move n: I32) -> I32 {
+  bump(inout n)
+  n
+}
+
+@export
+pub fn increment(a: I32) -> I32 {
+  g(a)
+}
+
+fn set_unit(inout u: ()) {
+  u = ()
+}
+
+fn adjust(move u: (), move n: I8, f: fn(inout I8)) -> I8 {
+  set_unit(inout u)
+  f.(inout n)
+  n
+}
+
+@export
+pub fn narrow(a: I8) -> I8 {
+  adjust((), a, fn(inout x: I8) { x = x + 1 })
+}
+
+fn apply(f: fn!(I32) -> I32, x: I32) -> I32 {
+  f.(x)
+}
+
+fn digits(xs: Span[I32]) -> I32 {
+  let s = xs.slice(0, 2)
+  var r = 0
+  for i in 0 ..< s.len() {
+    r = r * 10 + apply(fn(n) { if i == 0 { n } else { g(n) } }, s[i])
+  }
+  r
+}
+
+@export
+pub fn indices(a: I32) -> I32 {
+  let pair = [a, a + 1]
+  let xs: [I32; 2] = array.from_fn(fn(i) { g(pair[i]) })
+  digits(xs)
+}
+
+struct P { x: I32 }
+struct W { p: P, q: P }
+
+@export
+pub fn swap(a: I32) -> I32 {
+  var w = W { p: P { x: a }, q: P { x: a + 2 } }
+  w = match w {
+    W { p: p, q: q } => W { p: q, q: p },
+  }
+  w.p.x * 10 + w.q.x
+}
+
+@export
+pub fn arrays(a: I32) -> I32 {
+  var t = ([a], [7], [5])
+  t = match t {
+    (p, q, r) => (q, p, r),
+  }
+  t.0[0] * 100 + t.1[0] * 10 + t.2[0]
+}
+
+@export
+pub fn bytes(a: I8) -> I32 {
+  var xs: [I8; 2] = [a, 7]
+  xs = match xs { ys => [ys[1], ys[0]] }
+  (xs[0] as I32) * 10 + (xs[1] as I32)
+}
+
+@export
+pub fn choose(k: U32) -> I32 {
+  var t = ([3], [7], k)
+  t = match t {
+    (p, q, 0) | (q, p, 1) => match k {
+      0 => (q, p, 1),
+      _ => (q, p, 0),
+    },
+    _ => t,
+  }
+  t.0[0] * 10 + t.1[0]
+}
+
+@export
+pub fn payload(a: I8) -> I32 {
+  var v: Option[([I8; 1], [I8; 1])] = if a == 0 { None } else { Some(([a], [7])) }
+  v = match v {
+    Some((p, q)) => Some((q, p)),
+    _ => None,
+  }
+  match v {
+    Some((x, y)) => (x[0] as I32) * 10 + (y[0] as I32),
+    None => 0,
+  }
+}
+
+test "a scalar move argument and self assignment through match" {
+  assert increment(3) == 4
+  assert narrow(-6) == -5
+  assert indices(3) == 46
+  assert swap(3) == 53
+  assert arrays(3) == 735
+  assert bytes(-2) == 68
+  assert choose(0) == 73
+  assert choose(1) == 37
+  assert payload(-3) == 67
+  assert payload(0) == 0
+}

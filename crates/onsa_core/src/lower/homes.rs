@@ -24,6 +24,21 @@ enum Access {
     End(BlockId, Vec<(Path, Option<LocalId>)>),
 }
 
+struct Construction {
+    to: Path,
+    // A direct field copy can disappear if the proposed home puts it there.
+    copy: Option<(Place, Place)>,
+}
+
+impl Construction {
+    fn same_field(&self, home: &Home) -> bool {
+        let Some((source, field)) = &self.copy else { return false };
+        let mut p = source.clone();
+        FnDef::resolve_home(&mut p, &|l, k| (l == home.local && k == home.part).then_some(&home.at))
+            && p.same_path(field)
+    }
+}
+
 #[derive(Default)]
 struct LocalInfo {
     def: Option<Point>,
@@ -61,6 +76,7 @@ struct Scan<'a> {
     unknown: Option<usize>,
     panic: HashMap<BlockId, usize>,
     targets: HashMap<*const Expr, Place>,
+    constructing: HashMap<LocalId, Vec<Construction>>,
     backs: Vec<(LocalId, Option<u32>, Place, Point, bool)>,
     reads: Vec<(LocalId, Option<u32>, Place)>,
     elements: HashMap<LocalId, (LocalId, Option<LocalId>, bool)>,
@@ -142,6 +158,7 @@ fn scan<'a>(m: &'a Module, f: &'a FnDef, body: &Block) -> Scan<'a> {
         unknown: None,
         panic: HashMap::new(),
         targets: HashMap::new(),
+        constructing: HashMap::new(),
         backs: vec![],
         reads: vec![],
         elements: HashMap::new(),
@@ -375,6 +392,15 @@ impl Scan<'_> {
             if x.written || self.unknown.is_some_and(|k| k >= def.start) {
                 return false;
             }
+            for build in self.constructing.get(&l).into_iter().flatten() {
+                if self.budget == 0 {
+                    return false;
+                }
+                self.budget -= 1;
+                if !self.apart(&dest, &build.to) && !build.same_field(home) {
+                    return false;
+                }
+            }
             (if part.is_some() { def.start } else { def.end }, self.log.len())
         };
         let mut budget = self.budget;
@@ -470,6 +496,41 @@ impl Scan<'_> {
         paths::disjoint(dest, &path)
     }
 
+    // The assignment place is visited before the bindings inside its RHS.
+    // A read home for such a binding must also be separate from the place
+    // being built at the tail, except for a copy back to its own field (R-652).
+    fn construction(&mut self, p: &Place, v: &Expr) {
+        if !crate::owns::forks(v) || !self.m.tys.is_aggregate(v.ty) {
+            return;
+        }
+        let to = Path::of_place(&self.aliases, p);
+        let views = |t| self.m.facts(t).views;
+        let mut record = |read: Option<Path>, copy: Option<(&Expr, u32)>| {
+            if let Some(q) = read
+                && self.locals[q.root.0 as usize].def.is_none()
+                && self.m.tys.is_aggregate(self.f.locals[q.root.0 as usize].ty)
+            {
+                let copy = copy.and_then(|(x, i)| {
+                    let src = x.as_place()?;
+                    (src.root() == q.root && fields_only(&src)).then(|| (src, Place::Field(Box::new(p.clone()), i)))
+                });
+                let reads = self.constructing.entry(q.root).or_default();
+                reads.extend(to.iter().map(|d| Construction { to: d.clone(), copy: copy.clone() }));
+            }
+        };
+        crate::owns::tails(v, &mut |e| {
+            if let Some(fields) = e.literal_fields() {
+                for (i, x) in fields {
+                    let copy = fields_only(p).then_some((x, i));
+                    let c = Child::Expr(x, Eval::Always, Role::Dest);
+                    paths::reads(&self.aliases, c, &self.m.tys, &views, &mut |q| record(q, copy));
+                }
+            } else {
+                paths::built_reads(&self.aliases, e, &self.m.tys, &views, &mut |q| record(q, None));
+            }
+        });
+    }
+
     fn target(&mut self, p: Place, v: &Expr) {
         if fields_only(&p) {
             crate::owns::tails(v, &mut |e| {
@@ -505,6 +566,7 @@ impl Scan<'_> {
                 Part::Stmt(s) => {
                     let v = match &s.kind {
                         StmtKind::Assign(p, v) => {
+                            self.construction(p, v);
                             self.target(p.clone(), v);
                             Some(v)
                         }
