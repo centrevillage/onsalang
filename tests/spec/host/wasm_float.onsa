@@ -1,0 +1,562 @@
+// onsa.toml
+// [package]
+// name = "wasm_float"
+// edition = "2026"
+//
+// [export]
+// prefix = "wfl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.3", "§3.4", "§3.5", "§7", "§9.2", "§14.2"]
+//
+// # M6-02 U3: F32 / F64 arithmetic, conversions and value if at the export boundary (§3.3, §3.4). Results are compared bit for bit, any NaN equals any NaN
+// # and -0.0 differs from 0.0 (§13.4). Where a result is a bit mask, each line of the function adds one bit that holds when §3.4 is followed.
+// # A panic is status 1 (§9.2, §14.2). The text of a built-in check is not promised (§18.1), so only its line is expected.
+//
+// # All 12 bits: 2^12 - 1.
+// [[test.host]]
+// name = "min, max and abs of -0.0 and NaN"
+// target = "host"
+// fn = "wasm_float.min_max"
+// steps = [
+//   { call = "fn", args = { nz = -0.0, pz = 0.0, qn = nan, one = 1.0, dz = -0.0, dp = 0.0, dq = nan }, status = 0, result = 4095 },
+// ]
+//
+// # round(0.5) = +0.0, round(1.5) = round(2.5) = 2.0, round(-0.5) = -0.0. All 10 bits.
+// [[test.host]]
+// name = "round, floor, ceil and trunc at the halves"
+// target = "host"
+// fn = "wasm_float.rounding"
+// steps = [
+//   { call = "fn", args = { half = 0.5, one_half = 1.5, two_half = 2.5, dh = 2.5 }, status = 0, result = 1023 },
+// ]
+//
+// # big = 10^10 = 1 mod 3. In units of the smallest subnormal: 7 mod 3 = 1, 8388607 mod 10 = 7, 1.0 is 2^149 (= 2 mod 3) in F32
+// # and 2^1074 (= 1 mod 3) in F64. All 14 bits.
+// [[test.host]]
+// name = "% with infinity, -0.0 and subnormals"
+// target = "host"
+// fn = "wasm_float.remainder"
+// steps = [
+//   { call = "fn", args = { x = 5.5, inf = inf, nz = -0.0, two = 2.0, three = 3.0, big = 10000000000.0, zero = 0.0, u7 = 7, u3 = 3, um = 8388607, u10 = 10, w7 = 7, w3 = 3 }, status = 0, result = 16383 },
+// ]
+//
+// # a = 1 + 2^-12: a * a = 1 + 2^-11 + 2^-24 is a tie in F32 and rounds to 1 + 2^-11 = -c. d = 1 + 2^-27: d * d rounds to 1 + 2^-26 = -e in F64.
+// [[test.host]]
+// name = "a * b + c is two roundings"
+// target = "host"
+// fn = "wasm_float.no_contract"
+// steps = [
+//   { call = "fn", args = { a = 1.000244140625, c = -1.00048828125, d = 1.000000007450580596923828125, e = -1.00000001490116119384765625 }, status = 0, result = 31 },
+// ]
+//
+// # payload = 0xFFC00001, a NaN with the sign bit and a payload.
+// [[test.host]]
+// name = "to_bits of a NaN"
+// target = "host"
+// fn = "wasm_float.nan_bits"
+// steps = [
+//   { call = "fn", args = { z = 0.0, dz = 0.0, payload = 4290772993 }, status = 0, result = 127 },
+// ]
+//
+// # t1 = 2^24 + 1 -> 2^24, t2 = 2^24 + 3 -> 2^24 + 4, x = 2^62 + 2^38 + 1 -> 2^62 + 2^39 (rounding through F64 would give 2^62), the same above 2^63,
+// # U64.MAX -> 2^64, p1 = 2^53 + 1 -> 2^53, p3 = 2^53 + 3 -> 2^53 + 4, d1 = 1 + 2^-24 -> 1.0, d3 = 1 + 3 * 2^-24 -> 1 + 2^-22, 1e39 -> +inf.
+// [[test.host]]
+// name = "U64, I64, U32 and F64 to F32 and F64 at ties"
+// target = "host"
+// fn = "wasm_float.conversions"
+// steps = [
+//   { call = "fn", args = { t1 = 16777217, t2 = 16777219, x = 4611686293305294849, one = 1, neg = -4611686293305294849, p1 = 9007199254740993, p3 = 9007199254740995, u = 4294967295, d1 = 1.000000059604644775390625, d3 = 1.000000178813934326171875, huge = 1.0e39 }, status = 0, result = 4095 },
+// ]
+//
+// # All 10 bits.
+// [[test.host]]
+// name = "trunc just inside the ends"
+// target = "host"
+// fn = "wasm_float.trunc_inside"
+// steps = [
+//   { call = "fn", args = { a = 127.875, b = -128.875, c = -0.875, d = 4294967040.0, e = 4294967295.5, f = 2147483647.5, g = -2147483648.875, h = 2147483520.0, i = 9223372036854774784.0, j = -9223372036854775808.0 }, status = 0, result = 1023 },
+// ]
+//
+// [[test.host]]
+// name = "trunc just outside the ends and of NaN"
+// target = "host"
+// fn = "wasm_float.trunc_outside"
+// steps = [
+//   { call = "fn", args = { op = 0, f = 128.0, d = 0.0 }, status = 1, panic_line = 420 },
+//   { call = "fn", args = { op = 0, f = -129.0, d = 0.0 }, status = 1, panic_line = 420 },
+//   { call = "fn", args = { op = 0, f = nan, d = 0.0 }, status = 1, panic_line = 420 },
+//   { call = "fn", args = { op = 1, f = -1.0, d = 0.0 }, status = 1, panic_line = 423 },
+//   { call = "fn", args = { op = 1, f = 4294967296.0, d = 0.0 }, status = 1, panic_line = 423 },
+//   { call = "fn", args = { op = 2, f = 0.0, d = 2147483648.0 }, status = 1, panic_line = 426 },
+//   { call = "fn", args = { op = 2, f = 0.0, d = -2147483649.0 }, status = 1, panic_line = 426 },
+//   { call = "fn", args = { op = 2, f = 0.0, d = nan }, status = 1, panic_line = 426 },
+//   { call = "fn", args = { op = 3, f = 0.0, d = 9223372036854775808.0 }, status = 1, panic_line = 428 },
+//   { call = "fn", args = { op = 3, f = 0.0, d = -9223372036854777856.0 }, status = 1, panic_line = 428 },
+//   { call = "fn", args = { op = 3, f = 0.0, d = nan }, status = 1, panic_line = 428 },
+// ]
+//
+// # All 17 bits.
+// [[test.host]]
+// name = "trunc_sat of NaN, the infinities and large values"
+// target = "host"
+// fn = "wasm_float.saturate"
+// steps = [
+//   { call = "fn", args = { qn = nan, inf = inf, big = 1.0e20, dq = nan }, status = 0, result = 131071 },
+// ]
+//
+// # step = 2i + 3, acc = acc * 10 + step: 1, 13, 135, 1357. stop = 2 ends at 135, skip = 1 gives 137, ret = 2 gives 100000 + 135.
+// [[test.host]]
+// name = "the arms of a value if that leave a loop"
+// target = "host"
+// fn = "wasm_float.exits"
+// steps = [
+//   { call = "fn", args = { n = 3, stop = 9, skip = 9, ret = 9, boom = 9 }, status = 0, result = 1357 },
+//   { call = "fn", args = { n = 3, stop = 2, skip = 9, ret = 9, boom = 9 }, status = 0, result = 135 },
+//   { call = "fn", args = { n = 3, stop = 9, skip = 1, ret = 9, boom = 9 }, status = 0, result = 137 },
+//   { call = "fn", args = { n = 3, stop = 9, skip = 9, ret = 2, boom = 9 }, status = 0, result = 100135 },
+//   { call = "fn", args = { n = 3, stop = 9, skip = 9, ret = 9, boom = 1 }, status = 1, panic_line = 501 },
+// ]
+//
+// # d = 0, n = 32, f = NaN. All 7 bits.
+// [[test.host]]
+// name = "&& and || skip a right side that would panic"
+// target = "host"
+// fn = "wasm_float.short_circuit"
+// steps = [
+//   { call = "fn", args = { d = 0, n = 32, f = nan, t = true }, status = 0, result = 127 },
+// ]
+//
+// [[test.host]]
+// name = "&& and || run the right side"
+// target = "host"
+// fn = "wasm_float.right_runs"
+// steps = [
+//   { call = "fn", args = { op = 0, t = true, d = 0 }, status = 1, panic_line = 546 },
+//   { call = "fn", args = { op = 1, t = false, d = 0 }, status = 1, panic_line = 548 },
+// ]
+//
+// [[test.host]]
+// name = "-0.0 and NaN through a value if"
+// target = "host"
+// fn = "wasm_float.choose"
+// steps = [
+//   { call = "fn", args = { c = true, a = -0.0, b = 1.0 }, status = 0, result = -0.0 },
+//   { call = "fn", args = { c = false, a = 1.0, b = nan }, status = 0, result = nan },
+// ]
+
+use std.math.{abs, ceil, floor, is_nan, max, min, round, trunc}
+
+// -0.0 < 0.0 for min and max, and a NaN operand gives NaN.
+@export
+pub fn min_max(nz: F32, pz: F32, qn: F32, one: F32, dz: F64, dp: F64, dq: F64) -> U32 {
+  var r: U32 = 0
+  if min(nz, pz).to_bits() == 2147483648 {
+    r = r + 1
+  }
+  if min(pz, nz).to_bits() == 2147483648 {
+    r = r + 2
+  }
+  if max(nz, pz).to_bits() == 0 {
+    r = r + 4
+  }
+  if max(pz, nz).to_bits() == 0 {
+    r = r + 8
+  }
+  if is_nan(min(qn, one)) {
+    r = r + 16
+  }
+  if is_nan(min(one, qn)) {
+    r = r + 32
+  }
+  if is_nan(max(qn, one)) {
+    r = r + 64
+  }
+  if is_nan(max(one, qn)) {
+    r = r + 128
+  }
+  if min(dz, dp).to_bits() == 9223372036854775808 {
+    r = r + 256
+  }
+  if max(dz, dp).to_bits() == 0 {
+    r = r + 512
+  }
+  if is_nan(min(dp, dq)) && is_nan(max(dq, dp)) {
+    r = r + 1024
+  }
+  if abs(nz).to_bits() == 0 && abs(dz).to_bits() == 0 {
+    r = r + 2048
+  }
+  r
+}
+
+// round is to nearest even; floor, ceil, trunc and round keep the sign of the operand.
+@export
+pub fn rounding(half: F32, one_half: F32, two_half: F32, dh: F64) -> U32 {
+  var r: U32 = 0
+  if round(half).to_bits() == 0 {
+    r = r + 1
+  }
+  if round(one_half) == 2.0 {
+    r = r + 2
+  }
+  if round(two_half) == 2.0 {
+    r = r + 4
+  }
+  if round(-half).to_bits() == 2147483648 {
+    r = r + 8
+  }
+  if round(-one_half) == -2.0 {
+    r = r + 16
+  }
+  if round(-two_half) == -2.0 {
+    r = r + 32
+  }
+  if ceil(-half).to_bits() == 2147483648 {
+    r = r + 64
+  }
+  if floor(half).to_bits() == 0 {
+    r = r + 128
+  }
+  if trunc(-half).to_bits() == 2147483648 {
+    r = r + 256
+  }
+  if round(dh) == 2.0 && round(-dh) == -2.0 {
+    r = r + 512
+  }
+  r
+}
+
+// fmod: exact, the sign of the dividend, a finite value % infinity is itself.
+@export
+pub fn remainder(x: F32, inf: F32, nz: F32, two: F32, three: F32, big: F32, zero: F32, u7: U32, u3: U32, um: U32, u10: U32, w7: U64, w3: U64) -> U32 {
+  var r: U32 = 0
+  if x % inf == x {
+    r = r + 1
+  }
+  if -x % inf == -x {
+    r = r + 2
+  }
+  if (nz % inf).to_bits() == 2147483648 {
+    r = r + 4
+  }
+  if (nz % three).to_bits() == 2147483648 {
+    r = r + 8
+  }
+  if -x % two == -1.5 {
+    r = r + 16
+  }
+  if x % -two == 1.5 {
+    r = r + 32
+  }
+  if is_nan(inf % three) {
+    r = r + 64
+  }
+  if is_nan(x % zero) {
+    r = r + 128
+  }
+  if big % three == 1.0 {
+    r = r + 256
+  }
+  if (F32.from_bits(u7) % F32.from_bits(u3)).to_bits() == 1 {
+    r = r + 512
+  }
+  if (F32.from_bits(um) % F32.from_bits(u10)).to_bits() == 7 {
+    r = r + 1024
+  }
+  if (1.0 % F32.from_bits(u3)).to_bits() == 2 {
+    r = r + 2048
+  }
+  if (F64.from_bits(w7) % F64.from_bits(w3)).to_bits() == 1 {
+    r = r + 4096
+  }
+  if (1.0 % F64.from_bits(w3)).to_bits() == 1 {
+    r = r + 8192
+  }
+  r
+}
+
+// A fused multiply-add would give a non-zero value in each of these.
+@export
+pub fn no_contract(a: F32, c: F32, d: F64, e: F64) -> U32 {
+  var r: U32 = 0
+  if (a * a + c).to_bits() == 0 {
+    r = r + 1
+  }
+  if (c + a * a).to_bits() == 0 {
+    r = r + 2
+  }
+  if (a * a - (-c)).to_bits() == 0 {
+    r = r + 4
+  }
+  if (d * d + e).to_bits() == 0 {
+    r = r + 8
+  }
+  if (e + d * d).to_bits() == 0 {
+    r = r + 16
+  }
+  r
+}
+
+// to_bits gives the positive quiet NaN for every NaN.
+@export
+pub fn nan_bits(z: F32, dz: F64, payload: U32) -> U32 {
+  var r: U32 = 0
+  if (z / z).to_bits() == 2143289344 {
+    r = r + 1
+  }
+  if (-(z / z)).to_bits() == 2143289344 {
+    r = r + 2
+  }
+  if (dz / dz).to_bits() == 9221120237041090560 {
+    r = r + 4
+  }
+  if (-(dz / dz)).to_bits() == 9221120237041090560 {
+    r = r + 8
+  }
+  if F32.from_bits(payload).to_bits() == 2143289344 {
+    r = r + 16
+  }
+  if (F32.from_bits(payload) as F64).to_bits() == 9221120237041090560 {
+    r = r + 32
+  }
+  if F32.from(dz / dz).to_bits() == 2143289344 {
+    r = r + 64
+  }
+  r
+}
+
+// Ties of a conversion go to even, with one rounding (not through F64).
+@export
+pub fn conversions(t1: U64, t2: U64, x: U64, one: U64, neg: I64, p1: U64, p3: U64, u: U32, d1: F64, d3: F64, huge: F64) -> U32 {
+  var r: U32 = 0
+  if F32.from(t1).to_bits() == 1266679808 {
+    r = r + 1
+  }
+  if F32.from(t2).to_bits() == 1266679810 {
+    r = r + 2
+  }
+  if F32.from(x).to_bits() == 1585446913 {
+    r = r + 4
+  }
+  if F32.from((one << 63) + (one << 39) + one).to_bits() == 1593835521 {
+    r = r + 8
+  }
+  if F32.from((one - one) -% one).to_bits() == 1602224128 {
+    r = r + 16
+  }
+  if F32.from(neg).to_bits() == 3732930561 {
+    r = r + 32
+  }
+  if F64.from(p1).to_bits() == 4845873199050653696 {
+    r = r + 64
+  }
+  if F64.from(p3).to_bits() == 4845873199050653698 {
+    r = r + 128
+  }
+  if F32.from(u).to_bits() == 1333788672 {
+    r = r + 256
+  }
+  if F32.from(d1).to_bits() == 1065353216 {
+    r = r + 512
+  }
+  if F32.from(d3).to_bits() == 1065353218 {
+    r = r + 1024
+  }
+  if F32.from(huge).to_bits() == 2139095040 {
+    r = r + 2048
+  }
+  r
+}
+
+// The values next to the ends that still fit after truncating toward zero.
+@export
+pub fn trunc_inside(a: F32, b: F32, c: F32, d: F32, e: F64, f: F64, g: F64, h: F32, i: F64, j: F64) -> U32 {
+  var r: U32 = 0
+  if I8.trunc(a) == 127 {
+    r = r + 1
+  }
+  if I8.trunc(b) == -128 {
+    r = r + 2
+  }
+  if U32.trunc(c) == 0 {
+    r = r + 4
+  }
+  if U32.trunc(d) == 4294967040 {
+    r = r + 8
+  }
+  if U32.trunc(e) == 4294967295 {
+    r = r + 16
+  }
+  if I32.trunc(f) == 2147483647 {
+    r = r + 32
+  }
+  if I32.trunc(g) == -2147483648 {
+    r = r + 64
+  }
+  if I32.trunc(h) == 2147483520 {
+    r = r + 128
+  }
+  if I64.trunc(i) == 9223372036854774784 {
+    r = r + 256
+  }
+  if I64.trunc(j) == -9223372036854775808 {
+    r = r + 512
+  }
+  r
+}
+
+// Just outside of each end, and NaN.
+@export
+pub fn trunc_outside(op: U32, f: F32, d: F64) -> I64 {
+  if op == 0 {
+    return I8.trunc(f) as I64 // p:ti8
+  }
+  if op == 1 {
+    return U32.trunc(f) as I64 // p:tu32
+  }
+  if op == 2 {
+    return I32.trunc(d) as I64 // p:ti32
+  }
+  let r = I64.trunc(d) // p:ti64
+  r
+}
+
+@export
+pub fn saturate(qn: F32, inf: F32, big: F64, dq: F64) -> U32 {
+  var r: U32 = 0
+  if I8.trunc_sat(qn) == 0 {
+    r = r + 1
+  }
+  if I8.trunc_sat(inf) == 127 {
+    r = r + 2
+  }
+  if I8.trunc_sat(-inf) == -128 {
+    r = r + 4
+  }
+  if U32.trunc_sat(qn) == 0 {
+    r = r + 8
+  }
+  if U32.trunc_sat(inf) == 4294967295 {
+    r = r + 16
+  }
+  if U32.trunc_sat(-inf) == 0 {
+    r = r + 32
+  }
+  if I32.trunc_sat(inf) == 2147483647 {
+    r = r + 64
+  }
+  if I32.trunc_sat(-inf) == -2147483648 {
+    r = r + 128
+  }
+  if I32.trunc_sat(qn) == 0 {
+    r = r + 256
+  }
+  if I64.trunc_sat(inf) == 9223372036854775807 {
+    r = r + 512
+  }
+  if I64.trunc_sat(-inf) == -9223372036854775808 {
+    r = r + 1024
+  }
+  if U64.trunc_sat(inf) == 18446744073709551615 {
+    r = r + 2048
+  }
+  if U64.trunc_sat(-inf) == 0 {
+    r = r + 4096
+  }
+  if I32.trunc_sat(big) == 2147483647 {
+    r = r + 8192
+  }
+  if I16.trunc_sat(-big) == -32768 {
+    r = r + 16384
+  }
+  if U8.trunc_sat(big) == 255 {
+    r = r + 32768
+  }
+  if I64.trunc_sat(dq) == 0 {
+    r = r + 65536
+  }
+  r
+}
+
+// A value if in a loop whose arms leave it by break, continue, return and panic, or give a nested block.
+@export
+pub fn exits(n: U32, stop: U32, skip: U32, ret: U32, boom: U32) -> U32 {
+  var acc: U32 = 1
+  for i in 0 ..< n {
+    let step: U32 = if i == stop {
+      break
+    } else if i == skip {
+      continue
+    } else if i == ret {
+      return 100000 + acc
+    } else if i == boom {
+      panic("boom") // p:boom
+    } else {
+      let twice = {
+        let next = i + 1
+        next * 2
+      }
+      twice + 1
+    }
+    acc = acc * 10 + step
+  }
+  acc
+}
+
+// The right side of && and || does not run, so nothing here panics.
+@export
+pub fn short_circuit(d: I32, n: U32, f: F32, t: Bool) -> U32 {
+  var r: U32 = 0
+  if !(d != 0 && 10 / d > 0) {
+    r = r + 1
+  }
+  if d == 0 || 10 / d > 0 {
+    r = r + 2
+  }
+  if !(n < 32 && (1 << n) != 0) {
+    r = r + 4
+  }
+  if is_nan(f) || I32.trunc(f) == 0 {
+    r = r + 8
+  }
+  if !(f == f && I32.trunc(f) > 0) {
+    r = r + 16
+  }
+  if t || ({ panic("the right side of ||") }) {
+    r = r + 32
+  }
+  if !(!t && ({ panic("the right side of &&") })) {
+    r = r + 64
+  }
+  r
+}
+
+// Here the right side runs.
+@export
+pub fn right_runs(op: U32, t: Bool, d: I32) -> Bool {
+  if op == 0 {
+    return t && 10 / d > 0 // p:rhsdiv
+  }
+  let r = t || ({ panic("rhs taken") }) // p:rhspanic
+  r
+}
+
+// -0.0 and NaN through a value if.
+@export
+pub fn choose(c: Bool, a: F32, b: F32) -> F32 {
+  let y: F32 = if c {
+    a
+  } else {
+    let z = b * 1.0
+    z
+  }
+  y
+}

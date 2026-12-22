@@ -1,0 +1,226 @@
+//! Shadow stack and read-only initializers, in the order of Core's layouts.
+use super::*;
+use Ins::*;
+use std::collections::HashMap;
+use values::{ValueId, ValueNode};
+
+pub(super) const SP: u32 = 2;
+const PAGE: u64 = 65536;
+const RESERVED: u32 = 16;
+
+pub(super) struct Memory {
+    pub top: u32,
+    pub pages: u64,
+    pub data: Vec<u8>,
+    tuples: Vec<std::cell::OnceCell<Vec<u32>>>,
+    pub constants: HashMap<ValueId, u32>,
+}
+
+fn address(n: u64, at: Span) -> u32 {
+    n.try_into().unwrap_or_else(|_| onsa_diag::internal::bug(Some(at), format!("WASM address overflow: {n}")))
+}
+
+fn variants(m: &Module, t: CTy) -> &[(String, Vec<CTy>)] {
+    let TyKind::Enum(id) = *m.tys.kind(t) else { unreachable!() };
+    let TypeDefKind::Enum { variants } = &m.ty(id).kind else { unreachable!() };
+    variants
+}
+
+pub(super) fn tag_type(m: &Module, t: CTy) -> CTy {
+    Types::int(layout::tag_kind(variants(m, t).len()))
+}
+
+pub(super) fn payload(m: &Module, t: CTy, tag: u32, i: u32) -> (u32, CTy) {
+    let ts = &variants(m, t)[tag as usize].1;
+    let offset = m.layouts().payload_offset(m, t) + m.layouts().record_offsets(ts)[i as usize];
+    (offset, ts[i as usize])
+}
+
+impl Memory {
+    pub fn new(m: &Module, frames: &BTreeMap<FnId, Frame>, reached: &Reach) -> Result<Self> {
+        let stack: u64 = frames.values().map(|a| u64::from(a.size)).sum();
+        let top = if stack == 0 {
+            RESERVED
+        } else {
+            let (&id, _) = frames.iter().rfind(|(_, a)| a.size != 0).unwrap();
+            address((stack + (1 << 20)).next_multiple_of(PAGE), m.fn_(id).span)
+        };
+        let mut constants = HashMap::new();
+        let mut values = vec![];
+        let mut types = vec![];
+        for &id in &reached.consts {
+            let c = m.const_(id);
+            if m.tys.is_aggregate(c.ty) {
+                let v = m.const_value(id).ok_or_else(|| (c.span, "Const".into()))?;
+                if constants.insert(v, 0).is_none() {
+                    values.push((v, c.span));
+                    types.push(c.ty);
+                }
+            }
+        }
+        let size = target::record_extent(m, &types).0;
+        let end = u64::from(top) + u64::from(size);
+        if let Some(&(_, at)) = values.last() {
+            address(end, at);
+        }
+        let tuples = vec![Default::default(); m.tys.kinds().len()];
+        let mut memory = Self { top, pages: end.div_ceil(PAGE), data: vec![], constants, tuples };
+        let mut data = vec![0; size as usize];
+        for ((v, at), offset) in values.into_iter().zip(m.layouts().record_offsets(&types)) {
+            memory.constants.insert(v, top + offset);
+            memory.write(m, &mut data[offset as usize..], v, at)?;
+        }
+        memory.data = data;
+        Ok(memory)
+    }
+
+    pub fn stack(&self) -> bool {
+        self.top != RESERVED
+    }
+
+    fn write(&self, m: &Module, dst: &mut [u8], v: ValueId, at: Span) -> Result {
+        use ValueNode::*;
+        let ty = m.values.ty(v);
+        let dst = &mut dst[..size_align(m, ty).0 as usize];
+        match m.values.node(v) {
+            Scalar(bits) => dst.copy_from_slice(&bits.to_le_bytes()[..dst.len()]),
+            Scalars(_) => {
+                let TyKind::Array(t, n) = *m.tys.kind(ty) else { unreachable!() };
+                for (i, d) in dst.chunks_mut(size_align(m, t).0 as usize).take(n as usize).enumerate() {
+                    d.copy_from_slice(&m.values.scalar(v, i).to_le_bytes()[..d.len()]);
+                }
+            }
+            Parts(xs) => {
+                for (i, &x) in xs.iter().enumerate() {
+                    self.write(m, &mut dst[self.offset(m, ty, i as u32) as usize..], x, at)?;
+                }
+            }
+            Repeat(x, _) => {
+                let size = size_align(m, m.values.ty(*x)).0 as usize;
+                self.write(m, dst, *x, at)?;
+                let (first, rest) = dst.split_at_mut(size);
+                for d in rest.chunks_mut(size) {
+                    d.copy_from_slice(first);
+                }
+            }
+            Variant(tag, xs) => {
+                let n = size_align(m, tag_type(m, ty)).0 as usize;
+                dst[..n].copy_from_slice(&tag.to_le_bytes()[..n]);
+                for (i, &x) in xs.iter().enumerate() {
+                    let (off, _) = payload(m, ty, *tag, i as u32);
+                    self.write(m, &mut dst[off as usize..], x, at)?;
+                }
+            }
+            Fn(_) | Event { .. } => return Err((at, dump::type_name(m, ty))),
+        }
+        Ok(())
+    }
+
+    pub(super) fn offset(&self, m: &Module, ty: CTy, i: u32) -> u32 {
+        match m.tys.kind(ty) {
+            TyKind::Tuple(ts) => self.tuples[ty.index()].get_or_init(|| m.layouts().record_offsets(ts))[i as usize],
+            TyKind::Struct(id) => m.layouts().offsets[id.0 as usize][i as usize],
+            TyKind::Array(t, _) => i * size_align(m, *t).0,
+            _ => unreachable!(),
+        }
+    }
+}
+
+pub(super) struct Frame {
+    pub size: u32,
+    pub locals: Vec<Option<u32>>,
+    // Non-place operands of projections and calls. The two walks borrow the same Core tree.
+    pub temps: HashMap<*const Expr, u32>,
+}
+
+// A discarded sret call still needs a destination. Propagate the destination
+// through blocks and literals, except into the element of a zero-length repeat.
+fn operands(c: walk::Child, dest: bool, calls: &BTreeMap<FnId, Abi>, borrow: &mut dyn FnMut(&Expr)) {
+    use walk::{Child, Eval, Role};
+    match c {
+        Child::Expr(_, Eval::Observed, _) => {}
+        Child::Expr(e, _, _) => {
+            match &e.kind {
+                ExprKind::Call { callee: Callee::Fn(id), args } => {
+                    let a = &calls[id];
+                    if !dest && a.sret.is_some() {
+                        borrow(e);
+                    }
+                    for (arg, p) in args.iter().zip(&a.params) {
+                        if matches!(p, Some(Loc::Mem(..))) {
+                            borrow(&arg.expr);
+                        }
+                    }
+                }
+                ExprKind::Field { base, .. }
+                | ExprKind::Index { base, .. }
+                | ExprKind::Tag(base)
+                | ExprKind::Payload { base, .. }
+                | ExprKind::EventRead(base, _)
+                | ExprKind::Switch { scrutinee: base, .. } => borrow(base),
+                _ => {}
+            }
+            let dest = dest && !matches!(e.kind, ExprKind::Repeat { n: 0, .. });
+            walk::expr_children(e, &mut |x| {
+                let direct = !matches!(x, Child::Block(..) | Child::Expr(_, _, Role::Dest)) || dest;
+                operands(x, direct, calls, borrow);
+            });
+        }
+        Child::Place(p, role) => walk::place_children(p, role, &mut |x| operands(x, true, calls, borrow)),
+        Child::Block(b, ..) => {
+            for s in &b.stmts {
+                walk::stmt_children(s, &mut |x| operands(x, !matches!(s.kind, StmtKind::Expr(_)), calls, borrow));
+            }
+            if let Some(v) = &b.value {
+                operands(Child::Expr(v, Eval::Always, Role::Dest), dest, calls, borrow);
+            }
+        }
+    }
+}
+
+impl Frame {
+    pub fn new(m: &Module, f: &FnDef, calls: &BTreeMap<FnId, Abi>) -> Self {
+        let mut held: Vec<_> = f.locals.iter().map(|l| m.tys.is_aggregate(l.ty)).collect();
+        let mut temps = vec![];
+        let mut borrow = |e: &Expr| {
+            if let ExprKind::Local(l) = e.kind {
+                held[l.0 as usize] = true;
+            } else if !walk::chain(e) && !matches!(e.kind, ExprKind::Move(_)) {
+                temps.push((std::ptr::from_ref(e), e.ty));
+            }
+        };
+        if let Some(body) = &f.body {
+            operands(walk::Child::Block(body, walk::Scope::Opens, walk::Eval::Always), true, calls, &mut borrow);
+        }
+        for p in &f.params {
+            held[p.local.0 as usize] = false;
+        }
+        if let Some(l) = f.result_local() {
+            held[l.0 as usize] = false;
+        }
+        let mut ts: Vec<_> = f.locals.iter().zip(&held).filter_map(|(l, &h)| h.then_some(l.ty)).collect();
+        ts.extend(temps.iter().map(|x| x.1));
+        let size = target::record_extent(m, &ts).0;
+        let mut offsets = m.layouts().record_offsets(&ts).into_iter();
+        let locals = held.into_iter().map(|h| h.then(|| offsets.next().unwrap())).collect();
+        let temps = temps.into_iter().map(|x| x.0).zip(offsets).collect();
+        Self { size, locals, temps }
+    }
+}
+
+impl Body<'_> {
+    pub(super) fn enter(&mut self, at: Span) {
+        let size = self.frame.size;
+        if size != 0 {
+            self.put([GlobalGet(SP), I32Const((size + RESERVED) as i32), I32LtU]);
+            self.check(Check::Stack, at);
+            self.put([GlobalGet(SP), I32Const(size as i32), I32Sub, LocalTee(self.fp.0), GlobalSet(SP)]);
+        }
+    }
+
+    pub(super) fn leave(&mut self) {
+        if self.frame.size != 0 {
+            self.put([self.fp.load(), I32Const(self.frame.size as i32), I32Add, GlobalSet(SP)]);
+        }
+    }
+}

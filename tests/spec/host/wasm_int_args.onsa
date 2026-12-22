@@ -1,0 +1,70 @@
+// onsa.toml
+// [package]
+// name = "wasm_int_args"
+// edition = "2026"
+//
+// [export]
+// prefix = "wia_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.3", "§3.4", "§14.2"]
+//
+// [[test.host]]
+// name = "narrow arguments widen before addition"
+// target = "host"
+// fn = "wasm_int_args.total"
+// steps = [
+//   { call = "fn", args = { a = -128, b = 255, c = -32768, d = 65535 }, status = 0, result = 32894 },
+// ]
+//
+// [[test.host]]
+// name = "a signed 64-bit result"
+// target = "host"
+// fn = "wasm_int_args.offset"
+// steps = [
+//   { call = "fn", args = { x = -9007199254740993, y = -2 }, status = 0, result = -9007199254740995 },
+// ]
+//
+// [[test.host]]
+// name = "keep both halves of an unsigned 64-bit result"
+// target = "host"
+// fn = "wasm_int_args.flip"
+// steps = [
+//   { call = "fn", args = { x = 4611686018427387905 }, status = 0, result = 4611686018427387906 },
+// ]
+//
+// [[test.host]]
+// name = "a narrow result"
+// target = "host"
+// fn = "wasm_int_args.increment"
+// steps = [
+//   { call = "fn", args = { x = 127 }, status = 0, result = -128 },
+// ]
+
+@export
+pub fn total(a: I8, b: U8, c: I16, d: U16) -> I32 {
+  (a as I32) + (b as I32) + (c as I32) + (d as I32)
+}
+
+@export
+pub fn offset(x: I64, y: I8) -> I64 {
+  let z = y as I64
+  x + z
+}
+
+@export
+pub fn flip(x: U64) -> U64 {
+  x ^ 3
+}
+
+@export
+pub fn increment(x: I8) -> I8 {
+  x +% 1
+}

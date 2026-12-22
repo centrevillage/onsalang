@@ -656,7 +656,42 @@ pub fn record_extent(m: &Module, ts: &[CTy]) -> (u32, u32) {
 
 impl Layouts {
     fn record(&self, ts: &[CTy]) -> Extent {
-        extent(ts.iter().map(|t| self.of[t.index()]), |_| {})
+        self.record_at(ts, |_| {})
+    }
+
+    fn record_at(&self, ts: &[CTy], at: impl FnMut(u32)) -> Extent {
+        extent(ts.iter().map(|t| self.of[t.index()]), at)
+    }
+
+    /// Field offsets of a tuple or the fields of a variant, in declaration order.
+    pub fn record_offsets(&self, ts: &[CTy]) -> Vec<u32> {
+        let mut offsets = Vec::with_capacity(ts.len());
+        self.record_at(ts, |o| offsets.push(o));
+        offsets
+    }
+
+    /// Offset of the final part (the union) of an enum or event.
+    pub fn payload_offset(&self, m: &Module, t: CTy) -> u32 {
+        let (TyKind::Enum(id) | TyKind::Struct(id)) = *m.tys.kind(t) else { unreachable!() };
+        let mut offset = 0;
+        self.tagged(&m.ty(id).kind, |o| offset = o);
+        offset
+    }
+
+    fn tagged(&self, kind: &TypeDefKind, at: impl FnMut(u32)) -> Extent {
+        match kind {
+            TypeDefKind::Enum { variants } => {
+                let tag = word(crate::layout::tag_kind(variants.len()).bits() / 8);
+                let payload = payload_extent(variants.iter().map(|(_, ts)| self.record(ts)));
+                extent([tag, payload].into_iter(), at)
+            }
+            TypeDefKind::Event { inputs } => {
+                let values = inputs.iter().filter(|&&(_, t)| t != crate::Types::UNIT);
+                let payload = payload_extent(values.map(|&(_, t)| self.of[t.index()]));
+                extent([word(4), word(4), payload].into_iter(), at)
+            }
+            _ => unreachable!(),
+        }
     }
 
     fn place_type(&mut self, m: &Module, t: CTy) -> Extent {
@@ -680,16 +715,7 @@ impl Layouts {
                     let offsets = &mut self.offsets[id.0 as usize];
                     held(extent(fields.iter().map(|(_, t)| self.of[t.index()]), |o| offsets.push(o)))
                 }
-                TypeDefKind::Enum { variants } => {
-                    let tag = word(crate::layout::tag_kind(variants.len()).bits() / 8);
-                    let payload = payload_extent(variants.iter().map(|(_, ts)| self.record(ts)));
-                    extent([tag, payload].into_iter(), |_| {})
-                }
-                TypeDefKind::Event { inputs } => {
-                    let values = inputs.iter().filter(|&&(_, t)| t != crate::Types::UNIT);
-                    let payload = payload_extent(values.map(|&(_, t)| self.of[t.index()]));
-                    extent([word(4), word(4), payload].into_iter(), |_| {})
-                }
+                kind @ (TypeDefKind::Enum { .. } | TypeDefKind::Event { .. }) => self.tagged(kind, |_| {}),
                 TypeDefKind::Opaque => Extent { size: 0, align: 1 },
             },
         }
@@ -1013,6 +1039,25 @@ struct Near {{ x: F64 }}"
                 assert!(d.message.contains(region) && d.notes[0].message.contains("bytes"));
             }
         }
+    }
+
+    #[test]
+    fn record_and_payload_offsets() {
+        use crate::{IntKind, Types};
+        let mut m = crate::tests::core("pub enum E { A, B(U8, F64) }\npub fn f(x: E) {}\n");
+        let event = TypeId(m.types.len() as u32);
+        m.types.push(crate::TypeDef {
+            name: "Event".into(),
+            kind: TypeDefKind::Event { inputs: vec![("x".into(), Types::BOOL)] },
+        });
+        let event = m.tys.intern(TyKind::Struct(event));
+        place_module(&mut m, &Target::UNSELECTED);
+        let l = m.layouts();
+        let ts = [Types::BOOL, Types::float(FloatKind::F64), Types::int(IntKind::U16)];
+        assert_eq!(l.record_offsets(&ts), [0, 8, 16]);
+        assert!(l.record_offsets(&[]).is_empty());
+        assert_eq!(l.payload_offset(&m, m.fns[0].params[0].ty), 8);
+        assert_eq!(l.payload_offset(&m, event), 8);
     }
 
     #[test]

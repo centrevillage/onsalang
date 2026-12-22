@@ -26,8 +26,7 @@
 //! holds its values where buffers overlap. Except for same-type, same-pointer
 //! in-place pairs, overlap with an output violates the host contract (S-1408).
 //!
-//! `panic_message` (a step that panics) is the message the program's panic handler
-//! writes in that step, once, and `panic_line` its line (optional):
+//! A step can expect one panic by message, line, or both:
 //! `panic_message = "index out of range", panic_line = 9` (the messages are the compiler's).
 //!
 //! The layers, so that a change of the C API touches one place:
@@ -113,7 +112,7 @@ pub struct Step {
     pub args: Option<toml::Table>,
     pub result: Option<toml::Value>,
     /// The panic the step reports through the panic handler of the program
-    /// (its message, and its line when `panic_line`; [`compare`]).
+    /// (its message and/or line; [`compare`]).
     pub panic_message: Option<String>,
     pub panic_line: Option<u32>,
     /// The line of the fragment that holds it (set by [`locate`]).
@@ -296,9 +295,6 @@ fn check_step(st: &Step, flow: bool) -> Result<(), String> {
         ("panic_message", st.panic_message.is_some(), &[Call::Init, Call::Process, Call::Fn]),
         ("panic_line", st.panic_line.is_some(), &[Call::Init, Call::Process, Call::Fn]),
     ];
-    if st.panic_line.is_some() && st.panic_message.is_none() {
-        return Err("`panic_line` needs `panic_message`".into());
-    }
     for (name, written, calls) in fields {
         if written && !calls.contains(&c) {
             let why = if c == Call::Reset && name == "status" { " (`reset` returns nothing, S-198)" } else { "" };

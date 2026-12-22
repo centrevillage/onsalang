@@ -58,11 +58,15 @@ pub struct StepPlan {
     pub line: usize,
     pub call: Call,
     pub op: Op,
-    /// The panic the step reports: its message and line ([`Step::panic_message`]).
-    pub panic: Option<(String, Option<u32>)>,
+    pub panic_message: Option<String>,
+    pub panic_line: Option<u32>,
 }
 
 impl StepPlan {
+    pub fn expects_panic(&self) -> bool {
+        self.panic_message.is_some() || self.panic_line.is_some()
+    }
+
     /// `step 3 (process, line 30)`, 0-based `k`.
     pub fn label(&self, k: usize) -> String {
         format!("step {} ({}, line {})", k + 1, self.call.name(), self.line)
@@ -303,7 +307,8 @@ fn plan_steps(s: &Seq, step: impl Fn(&Step) -> Result<Op, PlanError>) -> Result<
             line: st.line,
             call: st.call,
             op,
-            panic: st.panic_message.clone().map(|m| (m, st.panic_line)),
+            panic_message: st.panic_message.clone(),
+            panic_line: st.panic_line,
         });
     }
     Ok(steps)

@@ -1,0 +1,508 @@
+// onsa.toml
+// [package]
+// name = "wasm_place"
+// edition = "2026"
+//
+// [export]
+// prefix = "wpl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§4.1", "§4.4", "§5.1", "§5.2", "§6.6", "§9.2", "§12.5", "§14.2"]
+//
+// # M6-02 U4: aggregates used inside exported functions: nested places, narrow fields, dynamic indices and their checks (§9.2), constant tables, the copy of an
+// # assignment (§5.1), inout (§5.2), aggregate locals in recursion and large frames. The boundary types are scalars only. The text of a built-in check is not
+// # promised (§18.1), so only the line of a panic is expected.
+//
+// # All 12 bits.
+// [[test.host]]
+// name = "a write to a narrow field leaves its neighbours"
+// target = "host"
+// fn = "wasm_place.narrow_fields"
+// steps = [
+//   { call = "fn", args = { a = 255, b = -128, c = 65535, d = -32768, g = 4294967295 }, status = 0, result = 4095 },
+// ]
+//
+// # i = 2: bytes 10, 11, 255, 13, 14 and flag bit 4. i = 4: 10, 11, 12, 13, 200 and bit 16. 5 is len.
+// [[test.host]]
+// name = "writes at a dynamic index into narrow arrays"
+// target = "host"
+// fn = "wasm_place.narrow_arrays"
+// steps = [
+//   { call = "fn", args = { i = 2, v = 255, w = -32768 }, status = 0, result = 4014013255011010 },
+//   { call = "fn", args = { i = 4, v = 200, w = -1 }, status = 0, result = 16200013012011010 },
+//   { call = "fn", args = { i = 5, v = 1, w = 1 }, status = 1, panic_line = 252 },
+//   { call = "fn", args = { i = 4294967295, v = 1, w = 1 }, status = 1, panic_line = 252 },
+// ]
+//
+// # i = 1, j = 2: the digits 1 2 3 4 5 99 7 8 9. i = 0, j = 0, v = -1: -10^16 + 203040506070809.
+// [[test.host]]
+// name = "a write to an element of an array in a struct in an array"
+// target = "host"
+// fn = "wasm_place.nested"
+// steps = [
+//   { call = "fn", args = { i = 1, j = 2, v = 99 }, status = 0, result = 10203040599070809 },
+//   { call = "fn", args = { i = 0, j = 0, v = -1 }, status = 0, result = -9796959493929191 },
+//   { call = "fn", args = { i = 3, j = 0, v = 1 }, status = 1, panic_line = 292 },
+//   { call = "fn", args = { i = 0, j = 3, v = 1 }, status = 1, panic_line = 292 },
+//   { call = "fn", args = { i = 4294967295, j = 0, v = 1 }, status = 1, panic_line = 292 },
+// ]
+//
+// [[test.host]]
+// name = "a read at len and at U32.MAX"
+// target = "host"
+// fn = "wasm_place.read_bytes"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = 5 },
+//   { call = "fn", args = { i = 4 }, status = 1, panic_line = 321 },
+//   { call = "fn", args = { i = 4294967295 }, status = 1, panic_line = 321 },
+// ]
+//
+// [[test.host]]
+// name = "a constant table of U8 at a dynamic index"
+// target = "host"
+// fn = "wasm_place.table_u8"
+// steps = [
+//   { call = "fn", args = { i = 4 }, status = 0, result = 255 },
+//   { call = "fn", args = { i = 6 }, status = 1, panic_line = 327 },
+// ]
+//
+// [[test.host]]
+// name = "a constant table of I16"
+// target = "host"
+// fn = "wasm_place.table_i16"
+// steps = [
+//   { call = "fn", args = { i = 0 }, status = 0, result = -32768 },
+//   { call = "fn", args = { i = 4294967295 }, status = 1, panic_line = 333 },
+// ]
+//
+// [[test.host]]
+// name = "a constant table of F64"
+// target = "host"
+// fn = "wasm_place.table_f64"
+// steps = [
+//   { call = "fn", args = { i = 1 }, status = 0, result = -0.0 },
+//   { call = "fn", args = { i = 2 }, status = 0, result = 1.0e300 },
+// ]
+//
+// # i = 0, j = 1: 1.5 - 7000 + 127 * 10^6 + 10^9. i = 2, j = 1: 0.25 + 32000000 - 10^6 + 10^9.
+// [[test.host]]
+// name = "a constant table of structs that hold arrays"
+// target = "host"
+// fn = "wasm_place.table_row"
+// steps = [
+//   { call = "fn", args = { i = 0, j = 1 }, status = 0, result = 1126993001.5 },
+//   { call = "fn", args = { i = 2, j = 1 }, status = 0, result = 1031000000.25 },
+//   { call = "fn", args = { i = 3, j = 0 }, status = 1, panic_line = 345 },
+//   { call = "fn", args = { i = 1, j = 2 }, status = 1, panic_line = 346 },
+// ]
+//
+// # All 6 bits.
+// [[test.host]]
+// name = "an assignment of an aggregate is a copy"
+// target = "host"
+// fn = "wasm_place.copies"
+// steps = [
+//   { call = "fn", args = { v = -2 }, status = 0, result = 63 },
+// ]
+//
+// # i = 1, v = 4: s = 9, t.1 = 24, shorts = 100, 204, 300, xs = 2 3 4 1, rows[1].tag = 7. i = 3 is len of shorts.
+// [[test.host]]
+// name = "inout of scalars, fields and elements"
+// target = "host"
+// fn = "wasm_place.inouts"
+// steps = [
+//   { call = "fn", args = { i = 1, v = 4 }, status = 0, result = 902410020430023417 },
+//   { call = "fn", args = { i = 3, v = 1 }, status = 1, panic_line = 425 },
+// ]
+//
+// # The sum over n = 1 .. 100 of 2n + 3 is 10400; the seed gains the sum of n + 1, which is 5150.
+// [[test.host]]
+// name = "aggregate locals across recursive calls"
+// target = "host"
+// fn = "wasm_place.recursion"
+// steps = [
+//   { call = "fn", args = { n = 100, seed = 0 }, status = 0, result = 15550 },
+// ]
+//
+// # The tables add 644 (BYTES), 298 (SHORTS) and 32293 (the ids of ROWS): 33235.
+// [[test.host]]
+// name = "a large local array, then the constant tables"
+// target = "host"
+// fn = "wasm_place.large"
+// steps = [
+//   { call = "fn", args = { i = 12345, v = 7 }, status = 0, result = 73241 },
+//   { call = "fn", args = { i = 39999, v = 5 }, status = 0, result = 33245 },
+// ]
+//
+// # sink(n) = sink(n - 1) + 3n, so sink(60) = 5490. The constant BYTES adds 644.
+// [[test.host]]
+// name = "deep recursion with a large frame that is written after the calls"
+// target = "host"
+// fn = "wasm_place.deep_frames"
+// steps = [
+//   { call = "fn", args = { n = 60, i = 1000 }, status = 0, result = 5490000644 },
+// ]
+
+struct Cell {
+  a: U8,
+  b: I8,
+  c: U16,
+  d: I16,
+  e: U8,
+  f: Bool,
+  g: U32,
+  h: [U8; 3],
+  k: I8,
+}
+
+struct Inner {
+  tag: U16,
+  v: [I8; 3],
+}
+
+struct Outer {
+  head: U8,
+  rows: [Inner; 3],
+  pair: (I8, F64, (U16, I64)),
+  tail: I16,
+}
+
+struct Row {
+  id: I16,
+  w: [I8; 2],
+  k: F64,
+  on: Bool,
+}
+
+const BYTES: [U8; 6] = [250, 1, 128, 3, 255, 7]
+const SHORTS: [I16; 4] = [-32768, -1, 32767, 300]
+const DOUBLES: [F64; 4] = [0.5, -0.0, 1.0e300, -2.25]
+const ROWS: [Row; 3] = [
+  Row { id: -7, w: [-128, 127], k: 1.5, on: true },
+  Row { id: 300, w: [3, -4], k: -2.5, on: false },
+  Row { id: 32000, w: [0, -1], k: 0.25, on: true },
+]
+
+// Each narrow field is written once; every field is then read, so a write that is too wide shows.
+@export
+pub fn narrow_fields(a: U8, b: I8, c: U16, d: I16, g: U32) -> U32 {
+  var x = Cell { a: 1, b: 2, c: 3, d: 4, e: 5, f: false, g: 6, h: [7, 8, 9], k: 10 }
+  x.b = b
+  x.a = a
+  x.d = d
+  x.c = c
+  x.e = 200
+  x.h[1] = 254
+  x.f = true
+  x.k = -1
+  var r: U32 = 0
+  if x.a == a {
+    r = r + 1
+  }
+  if x.b == b {
+    r = r + 2
+  }
+  if x.c == c {
+    r = r + 4
+  }
+  if x.d == d {
+    r = r + 8
+  }
+  if x.e == 200 {
+    r = r + 16
+  }
+  if x.f {
+    r = r + 32
+  }
+  if x.g == 6 {
+    r = r + 64
+  }
+  if x.h[0] == 7 {
+    r = r + 128
+  }
+  if x.h[1] == 254 {
+    r = r + 256
+  }
+  if x.h[2] == 9 {
+    r = r + 512
+  }
+  if x.k == -1 {
+    r = r + 1024
+  }
+  x.g = g
+  if x.f && x.h[2] == 9 && x.k == -1 && x.e == 200 && x.g == g {
+    r = r + 2048
+  }
+  r
+}
+
+// Writes at a dynamic index into arrays of U8, Bool and I16. The five bytes are the base-1000 digits (xs[0] lowest), the flags add 10^15 times their bits.
+@export
+pub fn narrow_arrays(i: U32, v: U8, w: I16) -> I64 {
+  var bytes: [U8; 5] = [10, 11, 12, 13, 14]
+  var shorts: [I16; 5] = [1, 2, 3, 4, 5]
+  var flags: [Bool; 5] = [false; 5]
+  bytes[i] = v // p:bytes
+  shorts[i] = w
+  flags[i] = true
+  var r: I64 = 0
+  var m: I64 = 1
+  var bits: I64 = 0
+  var bit: I64 = 1
+  for k in 0 ..< 5 {
+    r = r + (bytes[k] as I64) * m
+    m = m * 1000
+    if flags[k] {
+      bits = bits + bit
+    }
+    bit = bit * 2
+  }
+  for k in 0 ..< 5 {
+    if k == i {
+      if shorts[k] != w {
+        return -1
+      }
+    } else if shorts[k] != I16.trunc(F32.from(k)) + 1 {
+      return -2
+    }
+  }
+  r + bits * 1000000000000000
+}
+
+// One element of a nested array is written at dynamic indices; the nine elements are the base-100 digits of the result (rows[0].v[0] highest).
+@export
+pub fn nested(i: U32, j: U32, v: I8) -> I64 {
+  var o = Outer {
+    head: 17,
+    rows: [
+      Inner { tag: 1, v: [1, 2, 3] },
+      Inner { tag: 2, v: [4, 5, 6] },
+      Inner { tag: 3, v: [7, 8, 9] },
+    ],
+    pair: (-5, 2.5, (500, 7)),
+    tail: -300,
+  }
+  o.rows[i].v[j] = v // p:nw
+  o.rows[i].tag = 65535
+  o.pair.2.0 = 40000
+  o.pair.1 = -0.25
+  if o.head != 17 || o.tail != -300 {
+    return -1
+  }
+  if o.pair.0 != -5 || o.pair.1 != -0.25 || o.pair.2.0 != 40000 || o.pair.2.1 != 7 {
+    return -2
+  }
+  var r: I64 = 0
+  var tags: U32 = 0
+  for a in 0 ..< 3 {
+    tags = tags + (o.rows[a].tag as U32)
+    for b in 0 ..< 3 {
+      r = r * 100 + (o.rows[a].v[b] as I64)
+    }
+  }
+  // the two rows that were not written keep their tags 1, 2 or 3
+  if tags != 65535 + 6 - (i + 1) {
+    return -3
+  }
+  r
+}
+
+@export
+pub fn read_bytes(i: U32) -> U32 {
+  var xs: [U8; 4] = [9, 8, 7, 6]
+  xs[0] = 5
+  let x = xs[i] // p:rb
+  x as U32
+}
+
+@export
+pub fn table_u8(i: U32) -> I32 {
+  let x = BYTES[i] // p:t8
+  x as I32
+}
+
+@export
+pub fn table_i16(i: U32) -> I16 {
+  let x = SHORTS[i] // p:t16
+  x
+}
+
+@export
+pub fn table_f64(i: U32) -> F64 {
+  DOUBLES[i]
+}
+
+// k + id * 1000 + w[j] * 10^6 + 10^9 when `on`.
+@export
+pub fn table_row(i: U32, j: U32) -> F64 {
+  let row = ROWS[i] // p:trow
+  let w = row.w[j]  // p:trow_w
+  if ROWS[i].w[j] != w {
+    return -1.0
+  }
+  var r = row.k + (row.id as F64) * 1000.0 + (w as F64) * 1000000.0
+  if row.on {
+    r = r + 1000000000.0
+  }
+  r
+}
+
+// An assignment of an aggregate copies the value: a later write to the source or to the copy does not change the other.
+@export
+pub fn copies(v: I16) -> U32 {
+  var a = [Inner { tag: 1, v: [1, 2, 3] }, Inner { tag: 2, v: [4, 5, 6] }]
+  var b = a
+  a[0].tag = 100
+  a[1].v[2] = 50
+  b[1].tag = 200
+  var r: U32 = 0
+  if b[0].tag == 1 && b[1].v[2] == 6 {
+    r = r + 1
+  }
+  if a[0].tag == 100 && a[1].tag == 2 {
+    r = r + 2
+  }
+  var e = a[1]
+  e.v[0] = 70
+  if a[1].v[0] == 4 && e.v[0] == 70 && e.v[2] == 50 {
+    r = r + 4
+  }
+  a[1] = e
+  e.tag = 9
+  if a[1].tag == 2 && a[1].v[0] == 70 {
+    r = r + 8
+  }
+  var t: (I16, [I16; 2]) = (v, [v, 3])
+  var u = t
+  t.1[0] = 11
+  u.0 = 12
+  if u.1[0] == v && t.0 == v && t.1[0] == 11 && u.0 == 12 {
+    r = r + 16
+  }
+  var o = (a[0], a[1])
+  o.0.v[1] = -9
+  o.1 = a[0]
+  if a[0].v[1] == 2 && a[1].tag == 2 && o.1.tag == 100 && o.0.v[1] == -9 {
+    r = r + 32
+  }
+  r
+}
+
+fn bump(inout x: I16, by: I16) {
+  x = x + by
+}
+
+fn rotate(inout xs: [U8; 4]) {
+  let first = xs[0]
+  xs[0] = xs[1]
+  xs[1] = xs[2]
+  xs[2] = xs[3]
+  xs[3] = first
+}
+
+fn retag(inout row: Inner, tag: U16) {
+  row.tag = tag
+  row.v[1] = -1
+}
+
+// `inout` of a scalar local, a field, an element at a dynamic index, a tuple element and a whole aggregate. Returns the values as base-1000 digits.
+@export
+pub fn inouts(i: U32, v: I16) -> I64 {
+  var s: I16 = 5
+  var rows = [Inner { tag: 1, v: [1, 2, 3] }, Inner { tag: 2, v: [4, 5, 6] }]
+  var t: (I16, I16, I16) = (10, 20, 30)
+  var xs: [U8; 4] = [1, 2, 3, 4]
+  var shorts: [I16; 3] = [100, 200, 300]
+  bump(inout s, v)
+  bump(inout t.1, v)
+  bump(inout shorts[i], v) // p:io
+  rotate(inout xs)
+  retag(inout rows[i], 7)
+  let other: U16 = if i == 0 {
+    2
+  } else {
+    1
+  }
+  if rows[1 - i].tag != other {
+    return -1
+  }
+  if t.0 != 10 || t.2 != 30 {
+    return -2
+  }
+  if rows[i].v[0] != rows[i].v[2] - 2 || rows[i].v[1] != -1 {
+    return -3
+  }
+  var r: I64 = s as I64
+  r = r * 1000 + (t.1 as I64)
+  for k in 0 ..< 3 {
+    r = r * 1000 + (shorts[k] as I64)
+  }
+  for k in 0 ..< 4 {
+    r = r * 10 + (xs[k] as I64)
+  }
+  r * 10 + (rows[i].tag as I64)
+}
+
+// Aggregate locals of each frame of a recursion live across the call below them.
+fn climb(n: U32, seed: U32) -> U32 {
+  if n == 0 {
+    return seed
+  }
+  var a: [U32; 4] = [n, n + 1, n + 2, n + 3]
+  let below = climb(n - 1, seed + a[1])
+  a[1] = 0
+  a[0] + a[3] + below
+}
+
+@export
+pub fn recursion(n: U32, seed: U32) -> U32 {
+  climb(n, seed)
+}
+
+// A local array of 40000 elements, and then the constant tables.
+@export
+pub fn large(i: U32, v: U32) -> I64 {
+  var xs: [U32; 40000] = [0; 40000]
+  for k in 0 ..< 40000 {
+    xs[k] = k
+  }
+  xs[i] = v // p:large
+  var r: I64 = (xs[i] as I64) + (xs[39999] as I64)
+  for k in 0 ..< 6 {
+    r = r + (BYTES[k] as I64)
+  }
+  for k in 0 ..< 4 {
+    r = r + (SHORTS[k] as I64)
+  }
+  for k in 0 ..< 3 {
+    r = r + (ROWS[k].id as I64)
+  }
+  r
+}
+
+// Each frame holds 4 KiB that is written only after the calls below it have returned.
+fn sink(n: U32, i: U32) -> U32 {
+  var below: U32 = 0
+  if n > 0 {
+    below = sink(n - 1, i)
+  }
+  var pad: [U32; 1024] = [n; 1024]
+  pad[i] = below + 2 * n // p:pad
+  pad[i] + pad[1023 - i]
+}
+
+@export
+pub fn deep_frames(n: U32, i: U32) -> I64 {
+  var r = (sink(n, i) as I64) * 1000000
+  for k in 0 ..< 6 {
+    r = r + (BYTES[k] as I64)
+  }
+  r
+}

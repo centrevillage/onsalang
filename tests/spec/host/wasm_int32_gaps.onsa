@@ -1,0 +1,58 @@
+// onsa.toml
+// [package]
+// name = "wasm_int32_gaps"
+// edition = "2026"
+//
+// [export]
+// prefix = "wig_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.4", "§3.5", "§7", "§9.2"]
+//
+// [[test.host]]
+// name = "or of a true left"
+// target = "host"
+// fn = "wasm_int32_gaps.either"
+// steps = [
+//   { call = "fn", args = { a = true, b = false }, status = 0, result = true },
+//   { call = "fn", args = { a = false, b = false }, status = 0, result = false },
+// ]
+//
+// [[test.host]]
+// name = "a shift count of all ones"
+// target = "host"
+// fn = "wasm_int32_gaps.shift"
+// steps = [
+//   { call = "fn", args = { x = 1, n = 4294967295 }, status = 1, panic_line = 51 },
+// ]
+//
+// [[test.host]]
+// name = "the line of a panic of two lines"
+// target = "host"
+// fn = "wasm_int32_gaps.two_lines"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 1, panic_line = 56 },
+// ]
+
+@export
+pub fn either(a: Bool, b: Bool) -> Bool {
+  a || b
+}
+
+@export
+pub fn shift(x: U32, n: U32) -> U32 {
+  x << n
+}
+
+@export
+pub fn two_lines(x: U32) -> U32 {
+  (100 /
+    x)
+}

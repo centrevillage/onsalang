@@ -1,0 +1,260 @@
+// onsa.toml
+// [package]
+// name = "wasm_int32_control"
+// edition = "2026"
+//
+// [export]
+// prefix = "wic_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.4", "§3.5", "§7", "§9.2", "§14.2"]
+//
+// # M6-02 U1: comparisons of I32, U32 and Bool, and control flow: `for` over both ranges (empty, one value, the largest value, ends that the
+// # body writes), `while`, `break`, `continue` and an early `return` (§7, §3.5). The expected values are derived by hand.
+//
+// # Bits of I32: < 1, <= 2, > 4, >= 8, == 16, != 32. Of U32: < 64, <= 128, > 256, >= 512, == 1024, != 2048. Of Bool: == 4096, != 8192,
+// # !p 16384, !q 32768. -1 < 1 and UMAX > 1: 35 + 2816 + 40960. Equal values: 26 + 1664 + 53248.
+// [[test.host]]
+// name = "comparisons read the signedness of the type"
+// target = "host"
+// fn = "wasm_int32_control.compare"
+// steps = [
+//   { call = "fn", args = { a = -1, b = 1, ua = 4294967295, ub = 1, p = true, q = false }, status = 0, result = 43811 },
+//   { call = "fn", args = { a = -2147483648, b = -2147483648, ua = 4294967295, ub = 4294967295, p = false, q = false }, status = 0, result = 54938 },
+// ]
+//
+// # The result is (count of ..<) * 100 + (count of ..=) * 10 + (1 when the last value of ..= is hi). lo == hi: 0 and 1. lo > hi: both empty.
+// # hi = UMAX: ..= ends without overflow: 2, 3 and the last value UMAX.
+// [[test.host]]
+// name = "for over a U32 range"
+// target = "host"
+// fn = "wasm_int32_control.count_u32"
+// steps = [
+//   { call = "fn", args = { lo = 5, hi = 5 }, status = 0, result = 11 },
+//   { call = "fn", args = { lo = 6, hi = 5 }, status = 0, result = 0 },
+//   { call = "fn", args = { lo = 4294967293, hi = 4294967295 }, status = 0, result = 231 },
+// ]
+//
+// # -2 ..< 1 has 3 values and -2 ..= 1 has 4; (MAX - 1) ..= MAX has 2.
+// [[test.host]]
+// name = "for over an I32 range"
+// target = "host"
+// fn = "wasm_int32_control.count_i32"
+// steps = [
+//   { call = "fn", args = { lo = -2, hi = 1 }, status = 0, result = 341 },
+//   { call = "fn", args = { lo = 2147483646, hi = 2147483647 }, status = 0, result = 121 },
+// ]
+//
+// # The ends 2 and 5 are read before the first turn (§3.5): 3 turns with i = 2, 3, 4 (sum 9); lo ends at 302 and hi at 35.
+// # 3 * 10000000 + 302 * 10000 + 35 * 100 + 9.
+// [[test.host]]
+// name = "the ends of a range are read once"
+// target = "host"
+// fn = "wasm_int32_control.bounds"
+// steps = [
+//   { call = "fn", args = { lo0 = 2, hi0 = 5 }, status = 0, result = 33023509 },
+// ]
+//
+// # The outer for skips i = 1 and leaves at i = 4; the inner while skips k = 1 and leaves at k = 3. The digits i + k are appended in the order
+// # i = 0 (0, 2), i = 2 (2, 4), i = 3 (3, 5): 022435.
+// [[test.host]]
+// name = "break and continue of nested loops"
+// target = "host"
+// fn = "wasm_int32_control.nested"
+// steps = [
+//   { call = "fn", args = { outer = 10, inner = 10 }, status = 0, result = 22435 },
+// ]
+//
+// # x0 = 3, stop = 9 never breaks: x goes 3, 2, 1, 0 and the fourth test of the condition calls quot(0), whose assert fails.
+// # x0 = 5, stop = 2: three turns, then break: 3 * 100 + 2.
+// [[test.host]]
+// name = "a panic in the condition of a while and the values after a break"
+// target = "host"
+// fn = "wasm_int32_control.drain"
+// steps = [
+//   { call = "fn", args = { x0 = 3, stop = 9 }, status = 1, panic_message = "assert d != 0", panic_line = 230 },
+//   { call = "fn", args = { x0 = 5, stop = 2 }, status = 0, result = 302 },
+// ]
+//
+// # k = 5 returns at the sixth turn: 500 + 6. k = 1 is never returned (i > 2 is needed): the loop ends after 10 turns: 7000 + 10.
+// [[test.host]]
+// name = "an early return from a loop in a nested if"
+// target = "host"
+// fn = "wasm_int32_control.find"
+// steps = [
+//   { call = "fn", args = { k = 5 }, status = 0, result = 506 },
+//   { call = "fn", args = { k = 1 }, status = 0, result = 7010 },
+// ]
+
+@export
+pub fn compare(a: I32, b: I32, ua: U32, ub: U32, p: Bool, q: Bool) -> U32 {
+  var r: U32 = 0
+  if a < b {
+    r = r + 1
+  }
+  if a <= b {
+    r = r + 2
+  }
+  if a > b {
+    r = r + 4
+  }
+  if a >= b {
+    r = r + 8
+  }
+  if a == b {
+    r = r + 16
+  }
+  if a != b {
+    r = r + 32
+  }
+  if ua < ub {
+    r = r + 64
+  }
+  if ua <= ub {
+    r = r + 128
+  }
+  if ua > ub {
+    r = r + 256
+  }
+  if ua >= ub {
+    r = r + 512
+  }
+  if ua == ub {
+    r = r + 1024
+  }
+  if ua != ub {
+    r = r + 2048
+  }
+  if p == q {
+    r = r + 4096
+  }
+  if p != q {
+    r = r + 8192
+  }
+  if !p {
+    r = r + 16384
+  }
+  if !q {
+    r = r + 32768
+  }
+  r
+}
+
+@export
+pub fn count_u32(lo: U32, hi: U32) -> U32 {
+  var n: U32 = 0
+  for _ in lo ..< hi {
+    n = n + 1
+  }
+  var m: U32 = 0
+  var last: U32 = 7
+  for i in lo ..= hi {
+    m = m + 1
+    last = i
+  }
+  var r: U32 = n * 100 + m * 10
+  if last == hi {
+    r = r + 1
+  }
+  r
+}
+
+@export
+pub fn count_i32(lo: I32, hi: I32) -> U32 {
+  var n: U32 = 0
+  for _ in lo ..< hi {
+    n = n + 1
+  }
+  var m: U32 = 0
+  var last: I32 = 7
+  for i in lo ..= hi {
+    m = m + 1
+    last = i
+  }
+  var r: U32 = n * 100 + m * 10
+  if last == hi {
+    r = r + 1
+  }
+  r
+}
+
+@export
+pub fn bounds(lo0: U32, hi0: U32) -> U32 {
+  var lo: U32 = lo0
+  var hi: U32 = hi0
+  var n: U32 = 0
+  var s: U32 = 0
+  for i in lo ..< hi {
+    lo = lo + 100
+    hi = hi + 10
+    n = n + 1
+    s = s + i
+  }
+  n * 10000000 + lo * 10000 + hi * 100 + s
+}
+
+@export
+pub fn nested(outer: U32, inner: U32) -> U32 {
+  var acc: U32 = 0
+  for i in 0 ..< outer {
+    if i == 1 {
+      continue
+    }
+    if i == 4 {
+      break
+    }
+    var j: U32 = 0
+    while j < inner {
+      let k = j
+      j = j + 1
+      if k == 1 {
+        continue
+      }
+      if k == 3 {
+        break
+      }
+      acc = acc * 10 + i + k
+    }
+  }
+  acc
+}
+
+fn quot(d: U32) -> U32 {
+  assert d != 0
+  12 / d
+}
+
+@export
+pub fn drain(x0: U32, stop: U32) -> U32 {
+  var x: U32 = x0
+  var n: U32 = 0
+  while quot(x) > 0 {
+    x = x - 1
+    n = n + 1
+    if x == stop {
+      break
+    }
+  }
+  n * 100 + x
+}
+
+@export
+pub fn find(k: U32) -> U32 {
+  var seen: U32 = 0
+  for i in 0 ..< 10 {
+    seen = seen + 1
+    if i > 2 {
+      if i == k {
+        return i * 100 + seen
+      }
+    }
+  }
+  7000 + seen
+}

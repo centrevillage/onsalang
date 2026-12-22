@@ -84,7 +84,6 @@ fn the_forms_of_a_sequence() {
             "`panic_message` is not a field of `call = \"reset\"`",
             flow_seq(&[INIT, "{ call = \"reset\", panic_message = \"p\" }"]),
         ),
-        ("`panic_line` needs `panic_message`", flow_seq(&[&INIT.replace("status = 0", "status = 0, panic_line = 3")])),
         ("needs `sample_rate`", flow_seq(&["{ call = \"init\", config = {}, status = 0 }"])),
         ("needs `config`", flow_seq(&["{ call = \"init\", sample_rate = 8.0, status = 0 }"])),
         (
@@ -402,7 +401,7 @@ fn records_are_compared() {
 }
 
 /// The panic of a step (`panic_message`, `panic_line`) is compared with the lines the
-/// panic handler wrote in that step: one, of that message (and line).
+/// panic handler wrote in that step: one, of that message and/or line.
 #[test]
 fn the_panic_of_a_step_is_compared() {
     let (_, p) = plans(GOOD);
@@ -414,7 +413,8 @@ fn the_panic_of_a_step_is_compared() {
         compare::outcome(sub, &done, None).unwrap()
     };
     let ok = "onsa-host-panic: step 2: integer overflow (m.onsa:14)";
-    sub.steps[1].panic = Some(("integer overflow".into(), Some(14)));
+    sub.steps[1].panic_message = Some("integer overflow".into());
+    sub.steps[1].panic_line = Some(14);
     assert_eq!(run(&sub, ok), Outcome::Passed { compared: 4 });
     for (stderr, got) in [
         ("", "nothing"),
@@ -430,8 +430,13 @@ fn the_panic_of_a_step_is_compared() {
         );
         assert_eq!(m.lines().next(), Some(want.as_str()), "{m}");
     }
+    sub.steps[1].panic_message = None;
+    sub.steps[1].panic_line = Some(15);
+    let Outcome::Failed(m) = run(&sub, ok) else { panic!("accepted line 14 instead of 15") };
+    assert!(m.contains("expected panic at line 15"), "{m}");
+    sub.steps[1].panic_message = Some("integer overflow".into());
     // without `panic_line`, the message only
-    sub.steps[1].panic = Some(("integer overflow".into(), None));
+    sub.steps[1].panic_line = None;
     assert_eq!(run(&sub, "onsa-host-panic: step 2: integer overflow (m.onsa:15)"), Outcome::Passed { compared: 4 });
 }
 

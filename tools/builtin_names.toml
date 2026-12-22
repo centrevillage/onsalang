@@ -263,6 +263,11 @@
 "f32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の f32 と同じ綴り）" }
 "u32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の u32 と同じ綴り）" }
 
+[same_spelling."crates/onsa_backend_wasm/src/lib.rs"]
+"Drop" = { count = 1, note = "まだ写せない Core の形（StmtKind・ExprKind）の名前（M6-02。U8 で減る）" }
+"Dup" = { count = 1, note = "同上（ExprKind::Dup）" }
+"Event" = { count = 1, note = "同上（ExprKind::Event）" }
+
 [same_spelling."crates/onsa_cli/src/lib.rs"]
 "core" = { count = 2, note = "onsa dump の引数 --core の名前（clap の conflicts_with。モジュール std.core とは別）" }
 
@@ -356,6 +361,9 @@
 "Buf" = { count = 4, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }
 "I32" = { count = 12, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }
 "U32" = { count = 10, note = "生成する Onsa のテストのソースの字（深い形の一覧、R-592。組込みの名前の判断ではない）" }
+
+[same_spelling."crates/onsa_tests/src/host/compare.rs"]
+"panic" = { count = 1, note = "文面の無い期待を示すメッセージの語（M6-02）" }
 
 [same_spelling."crates/onsa_tests/src/host/driver.rs"]
 "output" = { count = 1, note = "出力を指すメッセージの語（plan.rs から移した、M6-01）" }

@@ -16,11 +16,11 @@ use crate::c::{self, DriverKind, Finished};
 use crate::scalar::{same, show};
 
 /// The record of one step.
-struct Record<'a> {
-    status: Option<i32>,
+pub struct Record<'a> {
+    pub status: Option<i32>,
     /// What follows the status: the outputs' bytes in the plan's order
     /// (channel by channel), the result, or the mark of `reset`.
-    payload: &'a [u8],
+    pub payload: &'a [u8],
 }
 
 /// How the run ended, when it did not end well: `Ok(reason)` for an end
@@ -150,7 +150,7 @@ pub fn outcome(p: &SeqPlan, done: &Finished, unsupported: Option<&Unsupported>) 
 }
 
 /// Compare one step; the number of values compared.
-fn step(p: &SeqPlan, k: usize, rec: &Record<'_>, lines: &mut Vec<String>) -> usize {
+pub fn step(p: &SeqPlan, k: usize, rec: &Record<'_>, lines: &mut Vec<String>) -> usize {
     let st = &p.steps[k];
     let label = st.label(k);
     let mut n = 0;
@@ -219,10 +219,18 @@ fn step(p: &SeqPlan, k: usize, rec: &Record<'_>, lines: &mut Vec<String>) -> usi
     n
 }
 
-/// Compare the panics the handler wrote in step `k` with its `panic_message`: one,
-/// of that message (and line); the number of values compared.
+/// Match the fields specified by a panic expectation on either backend.
+pub fn matches_panic(step: &super::plan::StepPlan, message: &str, line: &str) -> bool {
+    step.panic_message.as_deref().is_none_or(|s| message == s) && step.panic_line.is_none_or(|n| line == n.to_string())
+}
+
+/// Expect exactly one panic in step `k` matching each specified field.
 fn panic(p: &SeqPlan, k: usize, stderr: &str, lines: &mut Vec<String>) -> usize {
-    let Some((msg, line)) = &p.steps[k].panic else { return 0 };
+    let step = &p.steps[k];
+    if !step.expects_panic() {
+        return 0;
+    }
+    let (msg, line) = (step.panic_message.as_deref(), step.panic_line);
     let tag = format!("{PANIC_LINE} step {}: ", k + 1);
     let got: Vec<&str> = stderr.lines().filter_map(|l| l.strip_prefix(tag.as_str())).collect();
     // `<message> (<file>:<line>)`: the message and the line.
@@ -230,9 +238,10 @@ fn panic(p: &SeqPlan, k: usize, stderr: &str, lines: &mut Vec<String>) -> usize 
         let (m, at) = g.strip_suffix(')')?.rsplit_once(" (")?;
         Some((m, at.rsplit_once(':')?.1))
     }
-    let same = got.len() == 1 && at(got[0]).is_some_and(|(m, l)| m == msg && line.is_none_or(|n| l == n.to_string()));
+    let same = got.len() == 1 && at(got[0]).is_some_and(|(m, l)| matches_panic(step, m, l));
     if !same {
-        let want = line.map_or_else(|| format!("{msg:?}"), |n| format!("{msg:?} at line {n}"));
+        let want = msg.map_or_else(|| "panic".to_owned(), |s| format!("{s:?}"));
+        let want = if let Some(n) = line { format!("{want} at line {n}") } else { want };
         let got = if got.is_empty() { "nothing".into() } else { got.join("; ") };
         lines.push(format!("{}: panic: expected {want}, got {got}", p.steps[k].label(k)));
     }

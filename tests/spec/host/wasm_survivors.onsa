@@ -1,0 +1,108 @@
+// onsa.toml
+// [package]
+// name = "wasm_survivors"
+// edition = "2026"
+//
+// [export]
+// prefix = "wsv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.4", "§7", "§9.2"]
+//
+// [[test.host]]
+// name = "shift count of the bit width"
+// target = "host"
+// fn = "wasm_survivors.shl"
+// steps = [
+//   { call = "fn", args = { x = 1, n = 32 }, status = 1, panic_message = "shift amount exceeds the bit width" },
+// ]
+//
+// [[test.host]]
+// name = "remainder by zero"
+// target = "host"
+// fn = "wasm_survivors.rem"
+// steps = [
+//   { call = "fn", args = { x = 5, y = 0 }, status = 1, panic_message = "division by zero" },
+// ]
+//
+// [[test.host]]
+// name = "an unsigned range past the sign bit"
+// target = "host"
+// fn = "wasm_survivors.count"
+// steps = [
+//   { call = "fn", args = { lo = 2147483646, hi = 2147483649 }, status = 0, result = 4 },
+// ]
+//
+// [[test.host]]
+// name = "break and continue of the outer loop in the condition of an inner while"
+// target = "host"
+// fn = "wasm_survivors.outer"
+// steps = [
+//   { call = "fn", args = { n = 8 }, status = 0, result = 4029 },
+// ]
+//
+// [[test.host]]
+// name = "a right operand of a statement runs"
+// target = "host"
+// fn = "wasm_survivors.stmt"
+// steps = [
+//   { call = "fn", args = { x = 1 }, status = 1, panic_message = "rhs" },
+//   { call = "fn", args = { x = 0 }, status = 0, result = 0 },
+// ]
+
+@export
+pub fn shl(x: I32, n: U32) -> I32 {
+  x << n
+}
+
+@export
+pub fn rem(x: I32, y: I32) -> I32 {
+  x % y
+}
+
+@export
+pub fn count(lo: U32, hi: U32) -> U32 {
+  var c: U32 = 0
+  for i in lo ..= hi {
+    let _ = i
+    c = c + 1
+  }
+  c
+}
+
+@export
+pub fn outer(n: U32) -> U32 {
+  var out: U32 = 0
+  var i: U32 = 0
+  while i < n {
+    i = i + 1
+    var j: U32 = 0
+    while ({
+      if i == 3 { continue }
+      if i == 6 { break }
+      j < i
+    }) {
+      j = j + 1
+      out = out +% j
+    }
+    out = out +% 1000
+  }
+  out
+}
+
+fn boom() -> Bool {
+  panic("rhs")
+}
+
+@export
+pub fn stmt(x: I32) -> I32 {
+  let _ = x > 0 && boom()
+  x
+}

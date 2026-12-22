@@ -1,0 +1,72 @@
+// onsa.toml
+// [package]
+// name = "wasm_smoke"
+// edition = "2026"
+//
+// [export]
+// prefix = "smoke_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.4", "§3.5", "§7", "§9.2", "§14.2"]
+//
+// [[test.host]]
+// name = "factorial"
+// target = "host"
+// fn = "wasm_smoke.fact"
+// steps = [
+//   { call = "fn", args = { n = 5 }, status = 0, result = 120 },
+//   { call = "fn", args = { n = 13 }, status = 1, panic_message = "integer overflow in `*`", panic_line = 51 },
+//   { call = "fn", args = { n = 0 }, status = 0, result = 1 },
+// ]
+//
+// [[test.host]]
+// name = "unsigned end"
+// target = "host"
+// fn = "wasm_smoke.last"
+// steps = [
+//   { call = "fn", args = { x = 4294967294 }, status = 0, result = 4294967295 },
+// ]
+//
+// [[test.host]]
+// name = "left first"
+// target = "host"
+// fn = "wasm_smoke.order"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 1, panic_message = "division by zero", panic_line = 71 },
+//   { call = "fn", args = { x = 1 }, status = 1, panic_message = "right", panic_line = 66 },
+// ]
+
+@export
+pub fn fact(n: I32) -> I32 {
+  if n <= 1 {
+    return 1
+  }
+  n * fact(n - 1)
+}
+
+@export
+pub fn last(x: U32) -> U32 {
+  var y: U32 = 0
+  for i in x ..= 4294967295 {
+    if i > 0 {
+      y = i
+    }
+  }
+  y
+}
+
+fn right() -> I32 {
+  panic("right")
+}
+
+@export
+pub fn order(x: I32) -> I32 {
+  1 / x + right()
+}

@@ -1,0 +1,306 @@
+// onsa.toml
+// [package]
+// name = "wasm_int32_arith"
+// edition = "2026"
+//
+// [export]
+// prefix = "wia_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.3", "§3.4", "§3.5", "§9.2", "§14.2"]
+//
+// # M6-02 U1: I32, U32 and Bool arithmetic at the export boundary (§3.4): overflow at both ends of both types, the direction of `/` and `%`,
+// # a zero divisor, MIN / -1 (panics) and MIN % -1 (0), the upper bit of U32, the wrapping operators and the shifts. A panic is status 1 (§9.2,
+// # §14.2). The text of a built-in check is not promised (§18.1) and the runner takes `panic_line` only with `panic_message`, so neither is here.
+//
+// # MAX + 1, MIN + -1, MIN - 1, 65536 * 32768 = 2^31, MIN * -1 = 2^31 and -MIN do not fit I32.
+// [[test.host]]
+// name = "I32 overflow of + - * and of the prefix -"
+// target = "host"
+// fn = "wasm_int32_arith.signed_over"
+// steps = [
+//   { call = "fn", args = { op = 0, a = 2147483647, b = 1 }, status = 1, panic_line = 110 },
+//   { call = "fn", args = { op = 0, a = -2147483648, b = -1 }, status = 1, panic_line = 110 },
+//   { call = "fn", args = { op = 1, a = -2147483648, b = 1 }, status = 1, panic_line = 113 },
+//   { call = "fn", args = { op = 2, a = 65536, b = 32768 }, status = 1, panic_line = 116 },
+//   { call = "fn", args = { op = 2, a = -2147483648, b = -1 }, status = 1, panic_line = 116 },
+//   { call = "fn", args = { op = 3, a = -2147483648, b = 0 }, status = 1, panic_line = 118 },
+// ]
+//
+// # UMAX + 1, 0 - 1 and 65536 * 65537 = 2^32 + 65536 (its low 32 bits are not 0) do not fit U32.
+// [[test.host]]
+// name = "U32 overflow of + - *"
+// target = "host"
+// fn = "wasm_int32_arith.unsigned_over"
+// steps = [
+//   { call = "fn", args = { op = 0, a = 4294967295, b = 1 }, status = 1, panic_line = 125 },
+//   { call = "fn", args = { op = 1, a = 0, b = 1 }, status = 1, panic_line = 128 },
+//   { call = "fn", args = { op = 2, a = 65536, b = 65537 }, status = 1, panic_line = 130 },
+// ]
+//
+// # A zero divisor of / and of %, and MIN / -1, whose quotient does not fit.
+// [[test.host]]
+// name = "I32 / and % that panic"
+// target = "host"
+// fn = "wasm_int32_arith.signed_div"
+// steps = [
+//   { call = "fn", args = { op = 0, a = 7, b = 0 }, status = 1, panic_line = 137 },
+//   { call = "fn", args = { op = 1, a = 7, b = 0 }, status = 1, panic_line = 139 },
+//   { call = "fn", args = { op = 0, a = -2147483648, b = -1 }, status = 1, panic_line = 137 },
+// ]
+//
+// [[test.host]]
+// name = "U32 / and % by zero"
+// target = "host"
+// fn = "wasm_int32_arith.unsigned_div"
+// steps = [
+//   { call = "fn", args = { op = 0, a = 7, b = 0 }, status = 1, panic_line = 146 },
+//   { call = "fn", args = { op = 1, a = 7, b = 0 }, status = 1, panic_line = 148 },
+// ]
+//
+// # Each comparison holds (the quotient is truncated toward zero, the remainder has the sign of the dividend, >> of I32 copies the sign,
+// # << drops the bits above bit 31 without a panic), so all 21 bits are set: 2^21 - 1.
+// [[test.host]]
+// name = "I32 values next to the ends, / % and shifts"
+// target = "host"
+// fn = "wasm_int32_arith.signed_values"
+// steps = [
+//   { call = "fn", args = { max = 2147483647, min = -2147483648, m1 = -1, a = 7, b = 2, k = 46340, h = 65536, n = 31 }, status = 0, result = 2097151 },
+// ]
+//
+// # 3000000000 = 428571428 * 7 + 4. 2^31 / UMAX is 0 and the remainder 2^31: the operands of MIN / -1 read as U32. All 12 bits: 2^12 - 1.
+// [[test.host]]
+// name = "U32 values with the upper bit set"
+// target = "host"
+// fn = "wasm_int32_arith.unsigned_values"
+// steps = [
+//   { call = "fn", args = { big = 4294967295, k = 65535, x = 3000000000, half = 2147483648, n = 31 }, status = 0, result = 4095 },
+// ]
+//
+// # MAX +% 1 = MIN, MIN -% 1 = MAX, MAX *% 2 = -2, MIN *% -1 = MIN, 65536 *% 65536 = 0, UMAX +% 1 = 0, 0 -% 1 = UMAX, UMAX *% UMAX = 1,
+// # UMAX +% UMAX = UMAX - 1, MIN *% MIN = 0. All 10 bits: 2^10 - 1.
+// [[test.host]]
+// name = "the wrapping operators"
+// target = "host"
+// fn = "wasm_int32_arith.wraps"
+// steps = [
+//   { call = "fn", args = { max = 2147483647, min = -2147483648, big = 4294967295, h = 65536, z = 0 }, status = 0, result = 1023 },
+// ]
+//
+// # A count not less than the width panics (it is not taken modulo 32).
+// [[test.host]]
+// name = "a shift count of 32"
+// target = "host"
+// fn = "wasm_int32_arith.shift_over"
+// steps = [
+//   { call = "fn", args = { op = 0, x = 1, n = 32 }, status = 1, panic_line = 302 },
+//   { call = "fn", args = { op = 1, x = 1, n = 32 }, status = 1, panic_line = 304 },
+// ]
+
+@export
+pub fn signed_over(op: U32, a: I32, b: I32) -> I32 {
+  if op == 0 {
+    return a + b
+  }
+  if op == 1 {
+    return a - b
+  }
+  if op == 2 {
+    return a * b
+  }
+  let r = -a
+  r
+}
+
+@export
+pub fn unsigned_over(op: U32, a: U32, b: U32) -> U32 {
+  if op == 0 {
+    return a + b
+  }
+  if op == 1 {
+    return a - b
+  }
+  let r = a * b
+  r
+}
+
+@export
+pub fn signed_div(op: U32, a: I32, b: I32) -> I32 {
+  if op == 0 {
+    return a / b
+  }
+  let r = a % b
+  r
+}
+
+@export
+pub fn unsigned_div(op: U32, a: U32, b: U32) -> U32 {
+  if op == 0 {
+    return a / b
+  }
+  let r = a % b
+  r
+}
+
+@export
+pub fn signed_values(max: I32, min: I32, m1: I32, a: I32, b: I32, k: I32, h: I32, n: U32) -> U32 {
+  var r: U32 = 0
+  if (max - 1) + 1 == max {
+    r = r + 1
+  }
+  if (min + 1) - 1 == min {
+    r = r + 2
+  }
+  if max + min == m1 {
+    r = r + 4
+  }
+  if m1 - min == max {
+    r = r + 8
+  }
+  if k * k == 2147395600 {
+    r = r + 16
+  }
+  if h * -32768 == min {
+    r = r + 32
+  }
+  if -max == min + 1 {
+    r = r + 64
+  }
+  if -a / b == -3 {
+    r = r + 128
+  }
+  if a / -b == -3 {
+    r = r + 256
+  }
+  if -a / -b == 3 {
+    r = r + 512
+  }
+  if -a % b == -1 {
+    r = r + 1024
+  }
+  if a % -b == 1 {
+    r = r + 2048
+  }
+  if -a % -b == -1 {
+    r = r + 4096
+  }
+  if min % m1 == 0 {
+    r = r + 8192
+  }
+  if min / -m1 == min {
+    r = r + 16384
+  }
+  if min / b == -1073741824 {
+    r = r + 32768
+  }
+  if max / m1 == min + 1 {
+    r = r + 65536
+  }
+  if (m1 >> n) == m1 {
+    r = r + 131072
+  }
+  if ((-a - 1) >> 1) == -4 {
+    r = r + 262144
+  }
+  if ((a - 6) << n) == min {
+    r = r + 524288
+  }
+  if ((a - 4) << n) == min {
+    r = r + 1048576
+  }
+  r
+}
+
+@export
+pub fn unsigned_values(big: U32, k: U32, x: U32, half: U32, n: U32) -> U32 {
+  var r: U32 = 0
+  if (big - 1) + 1 == big {
+    r = r + 1
+  }
+  if k * 65537 == big {
+    r = r + 2
+  }
+  if big / 2 == 2147483647 {
+    r = r + 4
+  }
+  if big % 10 == 5 {
+    r = r + 8
+  }
+  if x / 7 == 428571428 {
+    r = r + 16
+  }
+  if x % 7 == 4 {
+    r = r + 32
+  }
+  if half / big == 0 {
+    r = r + 64
+  }
+  if half % big == half {
+    r = r + 128
+  }
+  if big - x == 1294967295 {
+    r = r + 256
+  }
+  if (half >> n) == 1 {
+    r = r + 512
+  }
+  if (big << n) == half {
+    r = r + 1024
+  }
+  if (big >> (n - 31)) == big {
+    r = r + 2048
+  }
+  r
+}
+
+@export
+pub fn wraps(max: I32, min: I32, big: U32, h: I32, z: U32) -> U32 {
+  var r: U32 = 0
+  if max +% 1 == min {
+    r = r + 1
+  }
+  if min -% 1 == max {
+    r = r + 2
+  }
+  if max *% 2 == -2 {
+    r = r + 4
+  }
+  if min *% -1 == min {
+    r = r + 8
+  }
+  if h *% h == 0 {
+    r = r + 16
+  }
+  if big +% 1 == 0 {
+    r = r + 32
+  }
+  if z -% 1 == big {
+    r = r + 64
+  }
+  if big *% big == 1 {
+    r = r + 128
+  }
+  if big +% big == 4294967294 {
+    r = r + 256
+  }
+  if min *% min == 0 {
+    r = r + 512
+  }
+  r
+}
+
+@export
+pub fn shift_over(op: U32, x: I32, n: U32) -> I32 {
+  if op == 0 {
+    return x << n
+  }
+  let r = x >> n
+  r
+}

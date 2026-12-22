@@ -1,0 +1,132 @@
+// onsa.toml
+// [package]
+// name = "wasm_int32_calls"
+// edition = "2026"
+//
+// [export]
+// prefix = "wil_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§6.1", "§7", "§9.2", "§14.2"]
+//
+// # M6-02 U1: calls between functions and the order of evaluation (§3.5: left to right, all arguments before the call): which panic is reported
+// # and at which line (the line of the expression that panics, also inside a call), mutual recursion, a function with no result, `assert` and
+// # `panic` with their texts (§18.1: `assert <the source of the expression>` and the message of `panic`).
+//
+// # minus(first(3), second(4)) is 30 - 4 (the other order of the two arguments would be below 0 and panic). With both arguments panicking the
+// # first is reported: the assert that first(0) reaches through two calls. With only the second, its panic.
+// [[test.host]]
+// name = "the arguments are evaluated from the first one"
+// target = "host"
+// fn = "wasm_int32_calls.ordered"
+// steps = [
+//   { call = "fn", args = { x = 3, y = 4 }, status = 0, result = 26 },
+//   { call = "fn", args = { x = 0, y = 0 }, status = 1, panic_message = "assert x != 0", panic_line = 65 },
+//   { call = "fn", args = { x = 3, y = 0 }, status = 1, panic_message = "second is zero", panic_line = 75 },
+// ]
+//
+// # x = y = 0: both calls would panic and the left one is reported. x = 3, y = 0: only the right one panics.
+// [[test.host]]
+// name = "the left operand is evaluated before the right one"
+// target = "host"
+// fn = "wasm_int32_calls.operands"
+// steps = [
+//   { call = "fn", args = { x = 0, y = 0 }, status = 1, panic_message = "assert x != 0", panic_line = 65 },
+//   { call = "fn", args = { x = 3, y = 0 }, status = 1, panic_message = "second is zero", panic_line = 75 },
+// ]
+//
+// # 10 is even (1) and 7 is odd (8).
+// [[test.host]]
+// name = "mutual recursion"
+// target = "host"
+// fn = "wasm_int32_calls.mutual"
+// steps = [
+//   { call = "fn", args = { n = 10, m = 7 }, status = 0, result = 9 },
+// ]
+//
+// # x = 0 returns before the assert, although 0 < 0 is false. 5 < 5 is false.
+// [[test.host]]
+// name = "an exported function with no result, an early return and an assert"
+// target = "host"
+// fn = "wasm_int32_calls.require_below"
+// steps = [
+//   { call = "fn", args = { x = 0, limit = 0 }, status = 0 },
+//   { call = "fn", args = { x = 5, limit = 5 }, status = 1, panic_message = "assert x < limit", panic_line = 131 },
+// ]
+
+fn require_nonzero(x: U32) {
+  assert x != 0
+}
+
+fn first(x: U32) -> U32 {
+  require_nonzero(x)
+  x * 10
+}
+
+fn second(y: U32) -> U32 {
+  if y == 0 {
+    panic("second is zero")
+  }
+  y
+}
+
+fn minus(p: U32, q: U32) -> U32 {
+  p - q
+}
+
+@export
+pub fn ordered(x: U32, y: U32) -> U32 {
+  minus(first(x), second(y))
+}
+
+@export
+pub fn operands(x: U32, y: U32) -> U32 {
+  first(x) - second(y)
+}
+
+fn is_even(n: U32) -> Bool {
+  if n == 0 {
+    return true
+  }
+  is_odd(n - 1)
+}
+
+fn is_odd(n: U32) -> Bool {
+  if n == 0 {
+    return false
+  }
+  is_even(n - 1)
+}
+
+@export
+pub fn mutual(n: U32, m: U32) -> U32 {
+  var r: U32 = 0
+  if is_even(n) {
+    r = r + 1
+  }
+  if is_odd(n) {
+    r = r + 2
+  }
+  if is_even(m) {
+    r = r + 4
+  }
+  if is_odd(m) {
+    r = r + 8
+  }
+  r
+}
+
+@export
+pub fn require_below(x: U32, limit: U32) {
+  if x == 0 {
+    return
+  }
+  assert x < limit
+}

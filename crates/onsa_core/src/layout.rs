@@ -7,7 +7,7 @@ use crate::dump::type_name;
 use crate::ir::{CTy, Module, TyKind, TypeDefKind, TypeId};
 
 /// `IntKind` of the enum tag for `n` variants.
-pub(crate) fn tag_kind(n: usize) -> IntKind {
+pub fn tag_kind(n: usize) -> IntKind {
     match n {
         0..=256 => IntKind::U8,
         257..=65536 => IntKind::U16,

@@ -1,0 +1,1025 @@
+// onsa.toml
+// [package]
+// name = "wasm_build"
+// edition = "2026"
+//
+// [export]
+// prefix = "wbl_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.3", "§3.4", "§3.5", "§4.4", "§6.6", "§7", "§9.1", "§9.2", "§12.7", "§14.2"]
+//
+// # M6-02 U5: building aggregates inside exported functions: functions that return them, a destination that is read while it is built (§12.7), Option / Result
+// # and ? (§9.1), match on payloads and on 260 variants, checked_* and narrow, the evaluation of [e; N] and of literal elements (§3.5), early exits. The boundary
+// # types are scalars only. The text of a built-in check is not promised (§18.1), so only the line of a panic is expected.
+//
+// # All 8 bits.
+// [[test.host]]
+// name = "the destination is read while it is built"
+// target = "host"
+// fn = "wasm_build.self_assign"
+// steps = [
+//   { call = "fn", args = { a = 5, b = -7 }, status = 0, result = 255 },
+// ]
+//
+// # All 6 bits.
+// [[test.host]]
+// name = "Result with ? and a match on the error"
+// target = "host"
+// fn = "wasm_build.results"
+// steps = [
+//   { call = "fn", args = { three = 3, four = 4, neg = -5, big = 200, zero = 0 }, status = 0, result = 63 },
+// ]
+//
+// # All 6 bits.
+// [[test.host]]
+// name = "Option with ? and nested Option"
+// target = "host"
+// fn = "wasm_build.options"
+// steps = [
+//   { call = "fn", args = { ok = 100, mid = 200, neg = -1, zero = 0 }, status = 0, result = 63 },
+// ]
+//
+// # v = 5. Dot 7, Circle(5.5) 11, Rect(-3, 300) -900, Tagged 250005006, Many 9000000007.
+// [[test.host]]
+// name = "payloads of different variants"
+// target = "host"
+// fn = "wasm_build.shapes"
+// steps = [
+//   { call = "fn", args = { k = 0, v = 5 }, status = 0, result = 77 },
+//   { call = "fn", args = { k = 1, v = 5 }, status = 0, result = 117 },
+//   { call = "fn", args = { k = 2, v = 5 }, status = 0, result = -8993 },
+//   { call = "fn", args = { k = 3, v = 5 }, status = 0, result = 2500050067 },
+//   { call = "fn", args = { k = 4, v = 5 }, status = 0, result = 90000000077 },
+// ]
+//
+// # graded: 0 -> 11, -4 -> 5, 3 -> 2, 4 -> 3, 5 -> 4.
+// [[test.host]]
+// name = "a match that gives a value"
+// target = "host"
+// fn = "wasm_build.grades"
+// steps = [
+//   { call = "fn", args = { zero = 0, neg = -4, three = 3, four = 4, five = 5 }, status = 0, result = 110502304 },
+// ]
+//
+// # base = 0: V0 V1 V255 V256 V257(5) V258 V259 V2. base = 1: V1 V2 V256 V257(5) V258 V259, then V259 for 260 and V259 for 3.
+// [[test.host]]
+// name = "tags over 255"
+// target = "host"
+// fn = "wasm_build.many_variants"
+// steps = [
+//   { call = "fn", args = { base = 0, v = 5 }, status = 0, result = 12345689 },
+//   { call = "fn", args = { base = 1, v = 5 }, status = 0, result = 29456888 },
+// ]
+//
+// # All 18 bits.
+// [[test.host]]
+// name = "checked methods of I32"
+// target = "host"
+// fn = "wasm_build.checked_signed"
+// steps = [
+//   { call = "fn", args = { max = 2147483647, min = -2147483648, m1 = -1, z = 0, s7 = -7, n31 = 31, n32 = 32 }, status = 0, result = 262143 },
+// ]
+//
+// # All 12 bits.
+// [[test.host]]
+// name = "checked methods of U32, U8, I8, I64 and U64"
+// target = "host"
+// fn = "wasm_build.checked_other"
+// steps = [
+//   { call = "fn", args = { u = 4294967295, k = 200, s = -128, w = -9223372036854775808, q = 5000000000 }, status = 0, result = 4095 },
+// ]
+//
+// # h = 2^32. All 14 bits.
+// [[test.host]]
+// name = "narrow gives None out of range"
+// target = "host"
+// fn = "wasm_build.narrowing"
+// steps = [
+//   { call = "fn", args = { big = 300, neg = -1, m = -129, h = 4294967296, one = 1, top = 4294967295, m1 = -1 }, status = 0, result = 16383 },
+// ]
+//
+// # k is 3 and c holds 30: 3000 + 10 + 10 + 30 + 30. With d = 0 the element of length 0 panics.
+// [[test.host]]
+// name = "[e; N] evaluates e once"
+// target = "host"
+// fn = "wasm_build.repeat_once"
+// steps = [
+//   { call = "fn", args = { d = 1 }, status = 0, result = 3080 },
+//   { call = "fn", args = { d = 0 }, status = 1, panic_line = 900 },
+// ]
+//
+// # From 0 the calls give 1 .. 9; s.y is written first (4), s.x second (5).
+// [[test.host]]
+// name = "the written order of elements and fields"
+// target = "host"
+// fn = "wasm_build.written_order"
+// steps = [
+//   { call = "fn", args = { start = 0 }, status = 0, result = 123546789 },
+// ]
+//
+// [[test.host]]
+// name = "the first element that panics"
+// target = "host"
+// fn = "wasm_build.element_panic"
+// steps = [
+//   { call = "fn", args = { d = 5, i = 1 }, status = 0, result = 4 },
+//   { call = "fn", args = { d = 0, i = 2 }, status = 1, panic_line = 933 },
+//   { call = "fn", args = { d = 1, i = 2 }, status = 1, panic_line = 934 },
+// ]
+//
+// # y is written first, so xs[i] panics before 10 / d.
+// [[test.host]]
+// name = "the first field written that panics"
+// target = "host"
+// fn = "wasm_build.field_panic"
+// steps = [
+//   { call = "fn", args = { d = 0, i = 2 }, status = 1, panic_line = 943 },
+// ]
+//
+// [[test.host]]
+// name = "every path returns the same local"
+// target = "host"
+// fn = "wasm_build.one_local"
+// steps = [
+//   { call = "fn", args = { c = 0 }, status = 0, result = 1002003004009 },
+//   { call = "fn", args = { c = 1 }, status = 0, result = 100002003004009 },
+//   { call = "fn", args = { c = 2 }, status = 0, result = 200004003004009 },
+//   { call = "fn", args = { c = 3 }, status = 0, result = 200004006008009 },
+// ]
+//
+// # Without the value w keeps [7, 8], 9. With it w is [20, 21], 5 and 10^9 is added.
+// [[test.host]]
+// name = "an early exit inside an assigned literal"
+// target = "host"
+// fn = "wasm_build.early_exit"
+// steps = [
+//   { call = "fn", args = { k = 20, has = false }, status = 0, result = 7080904 },
+//   { call = "fn", args = { k = 20, has = true }, status = 0, result = 1020210504 },
+// ]
+//
+// # Each element is a[0] a[1] b as three digits.
+// [[test.host]]
+// name = "break and continue inside an assigned literal"
+// target = "host"
+// fn = "wasm_build.literal_loop"
+// steps = [
+//   { call = "fn", args = { skip = 9, stop = 9 }, status = 0, result = 223334445 },
+//   { call = "fn", args = { skip = 1, stop = 9 }, status = 0, result = 223111445 },
+//   { call = "fn", args = { skip = 9, stop = 1 }, status = 0, result = 223111111 },
+// ]
+
+struct P {
+  x: I32,
+  y: I32,
+}
+
+struct Wide {
+  a: [I32; 4],
+  tag: U8,
+}
+
+enum Bad {
+  Neg(I32),
+  Huge(I32),
+  Empty,
+}
+
+enum Shape {
+  Dot,
+  Circle(F64),
+  Rect(I16, I16),
+  Tagged(U8, P, Bool),
+  Many([I64; 3]),
+}
+
+struct Q {
+  a: [I32; 2],
+  b: I32,
+}
+
+struct Holder {
+  p: Q,
+  n: U32,
+}
+
+enum Big {
+  V0,
+  V1,
+  V2,
+  V3,
+  V4,
+  V5,
+  V6,
+  V7,
+  V8,
+  V9,
+  V10,
+  V11,
+  V12,
+  V13,
+  V14,
+  V15,
+  V16,
+  V17,
+  V18,
+  V19,
+  V20,
+  V21,
+  V22,
+  V23,
+  V24,
+  V25,
+  V26,
+  V27,
+  V28,
+  V29,
+  V30,
+  V31,
+  V32,
+  V33,
+  V34,
+  V35,
+  V36,
+  V37,
+  V38,
+  V39,
+  V40,
+  V41,
+  V42,
+  V43,
+  V44,
+  V45,
+  V46,
+  V47,
+  V48,
+  V49,
+  V50,
+  V51,
+  V52,
+  V53,
+  V54,
+  V55,
+  V56,
+  V57,
+  V58,
+  V59,
+  V60,
+  V61,
+  V62,
+  V63,
+  V64,
+  V65,
+  V66,
+  V67,
+  V68,
+  V69,
+  V70,
+  V71,
+  V72,
+  V73,
+  V74,
+  V75,
+  V76,
+  V77,
+  V78,
+  V79,
+  V80,
+  V81,
+  V82,
+  V83,
+  V84,
+  V85,
+  V86,
+  V87,
+  V88,
+  V89,
+  V90,
+  V91,
+  V92,
+  V93,
+  V94,
+  V95,
+  V96,
+  V97,
+  V98,
+  V99,
+  V100,
+  V101,
+  V102,
+  V103,
+  V104,
+  V105,
+  V106,
+  V107,
+  V108,
+  V109,
+  V110,
+  V111,
+  V112,
+  V113,
+  V114,
+  V115,
+  V116,
+  V117,
+  V118,
+  V119,
+  V120,
+  V121,
+  V122,
+  V123,
+  V124,
+  V125,
+  V126,
+  V127,
+  V128,
+  V129,
+  V130,
+  V131,
+  V132,
+  V133,
+  V134,
+  V135,
+  V136,
+  V137,
+  V138,
+  V139,
+  V140,
+  V141,
+  V142,
+  V143,
+  V144,
+  V145,
+  V146,
+  V147,
+  V148,
+  V149,
+  V150,
+  V151,
+  V152,
+  V153,
+  V154,
+  V155,
+  V156,
+  V157,
+  V158,
+  V159,
+  V160,
+  V161,
+  V162,
+  V163,
+  V164,
+  V165,
+  V166,
+  V167,
+  V168,
+  V169,
+  V170,
+  V171,
+  V172,
+  V173,
+  V174,
+  V175,
+  V176,
+  V177,
+  V178,
+  V179,
+  V180,
+  V181,
+  V182,
+  V183,
+  V184,
+  V185,
+  V186,
+  V187,
+  V188,
+  V189,
+  V190,
+  V191,
+  V192,
+  V193,
+  V194,
+  V195,
+  V196,
+  V197,
+  V198,
+  V199,
+  V200,
+  V201,
+  V202,
+  V203,
+  V204,
+  V205,
+  V206,
+  V207,
+  V208,
+  V209,
+  V210,
+  V211,
+  V212,
+  V213,
+  V214,
+  V215,
+  V216,
+  V217,
+  V218,
+  V219,
+  V220,
+  V221,
+  V222,
+  V223,
+  V224,
+  V225,
+  V226,
+  V227,
+  V228,
+  V229,
+  V230,
+  V231,
+  V232,
+  V233,
+  V234,
+  V235,
+  V236,
+  V237,
+  V238,
+  V239,
+  V240,
+  V241,
+  V242,
+  V243,
+  V244,
+  V245,
+  V246,
+  V247,
+  V248,
+  V249,
+  V250,
+  V251,
+  V252,
+  V253,
+  V254,
+  V255,
+  V256,
+  V257(I32),
+  V258,
+  V259,
+}
+
+fn swapped(p: P) -> P {
+  P { x: p.y, y: p.x }
+}
+
+fn rotated(xs: [I32; 4]) -> [I32; 4] {
+  [xs[3], xs[0], xs[1], xs[2]]
+}
+
+// The place that is built is read while it is built: x = f(x), p = P { x: p.y, y: p.x } and the like.
+@export
+pub fn self_assign(a: I32, b: I32) -> U32 {
+  var r: U32 = 0
+  var p = P { x: a, y: b }
+  p = P { x: p.y, y: p.x }
+  if p.x == b && p.y == a {
+    r = r + 1
+  }
+  p = swapped(p)
+  if p.x == a && p.y == b {
+    r = r + 2
+  }
+  var xs: [I32; 4] = [1, 2, 3, 4]
+  xs = rotated(xs)
+  if xs[0] == 4 && xs[1] == 1 && xs[2] == 2 && xs[3] == 3 {
+    r = r + 4
+  }
+  xs = [xs[1], xs[0], xs[3], xs[2]]
+  if xs[0] == 1 && xs[1] == 4 && xs[2] == 3 && xs[3] == 2 {
+    r = r + 8
+  }
+  var t = (a, b)
+  t = (t.1, t.0)
+  if t.0 == b && t.1 == a {
+    r = r + 16
+  }
+  var qs = [P { x: a, y: 1 }, P { x: b, y: 2 }]
+  qs = [qs[1], qs[0]]
+  if qs[0].x == b && qs[0].y == 2 && qs[1].x == a && qs[1].y == 1 {
+    r = r + 32
+  }
+  var w = Wide { a: [a, b, a, b], tag: 3 }
+  w.a = [w.a[1], w.a[0], w.a[3], w.a[2]]
+  if w.a[0] == b && w.a[1] == a && w.a[2] == b && w.a[3] == a && w.tag == 3 {
+    r = r + 64
+  }
+  p = P { x: p.x + p.y, y: swapped(p).x }
+  if p.x == a + b && p.y == b {
+    r = r + 128
+  }
+  r
+}
+
+fn checked(n: I32) -> Result[P, Bad] {
+  if n < 0 {
+    return Err(Bad.Neg(n))
+  }
+  if n > 100 {
+    return Err(Bad.Huge(n))
+  }
+  if n == 0 {
+    return Err(Bad.Empty)
+  }
+  Ok(P { x: n, y: n * 2 })
+}
+
+fn summed(a: I32, b: I32) -> Result[I32, Bad] {
+  let p = checked(a)?
+  let q = checked(b)?
+  Ok(p.x + q.y)
+}
+
+fn coded(r: Result[I32, Bad]) -> I32 {
+  match r {
+    Ok(v) => v,
+    Err(Bad.Neg(n)) => -1000 + n,
+    Err(Bad.Huge(n)) => -2000 - n,
+    Err(Bad.Empty) => -3000,
+  }
+}
+
+// Result with a struct in Ok and an enum in Err, through `?`.
+@export
+pub fn results(three: I32, four: I32, neg: I32, big: I32, zero: I32) -> U32 {
+  var r: U32 = 0
+  if coded(summed(three, four)) == 11 {
+    r = r + 1
+  }
+  if coded(summed(neg, four)) == -1005 {
+    r = r + 2
+  }
+  if coded(summed(three, big)) == -2200 {
+    r = r + 4
+  }
+  if coded(summed(zero, neg)) == -3000 {
+    r = r + 8
+  }
+  if coded(summed(three, neg)) == -1005 {
+    r = r + 16
+  }
+  if coded(summed(big, zero)) == -2200 {
+    r = r + 32
+  }
+  r
+}
+
+fn narrow_pair(a: I32) -> Option[(U8, I8)] {
+  let x = U8.narrow(a)?
+  let y = I8.narrow(a)?
+  Some((x, y))
+}
+
+fn wrapped(a: I32) -> Option[Option[U8]] {
+  if a == 0 {
+    return None
+  }
+  Some(U8.narrow(a))
+}
+
+// Option of a tuple through `?`, and an Option in an Option.
+@export
+pub fn options(ok: I32, mid: I32, neg: I32, zero: I32) -> U32 {
+  var r: U32 = 0
+  match narrow_pair(ok) {
+    Some((x, y)) => {
+      if x == 100 && y == 100 {
+        r = r + 1
+      }
+    },
+    None => {},
+  }
+  match narrow_pair(mid) {
+    Some(_) => {},
+    None => {
+      r = r + 2
+    },
+  }
+  match narrow_pair(neg) {
+    Some(_) => {},
+    None => {
+      r = r + 4
+    },
+  }
+  match wrapped(zero) {
+    None => {
+      r = r + 8
+    },
+    Some(_) => {},
+  }
+  match wrapped(neg) {
+    Some(None) => {
+      r = r + 16
+    },
+    _ => {},
+  }
+  match wrapped(ok) {
+    Some(Some(v)) => {
+      if v == 100 {
+        r = r + 32
+      }
+    },
+    _ => {},
+  }
+  r
+}
+
+fn make_shape(k: U32, v: I32) -> Shape {
+  match k {
+    0 => Shape.Dot,
+    1 => Shape.Circle((v as F64) + 0.5),
+    2 => Shape.Rect(-3, 300),
+    3 => Shape.Tagged(250, P { x: v, y: v + 1 }, true),
+    _ => Shape.Many([v as I64, 2, 9000000000]),
+  }
+}
+
+fn measure(s: Shape) -> I64 {
+  match s {
+    Shape.Dot => 7,
+    Shape.Circle(d) => I64.trunc(d * 2.0),
+    Shape.Rect(w, h) => (w as I64) * (h as I64),
+    Shape.Tagged(t, p, on) => {
+      let base = (t as I64) * 1000000 + (p.x as I64) * 1000 + (p.y as I64)
+      if on {
+        base
+      } else {
+        -base
+      }
+    },
+    Shape.Many(xs) => xs[0] + xs[1] + xs[2],
+  }
+}
+
+// Variants with payloads of different sizes, stored over each other in an array: measure(shape k) * 10 + measure(Dot).
+@export
+pub fn shapes(k: U32, v: I32) -> I64 {
+  var all = [make_shape(4, v), make_shape(0, v), make_shape(k, v)]
+  all[0] = all[2]
+  all[2] = Shape.Dot
+  measure(all[0]) * 10 + measure(all[1])
+}
+
+// A match that gives a value: literals, a guard, a binding, and a match in an arm.
+fn graded(n: I32) -> I32 {
+  let r = match n {
+    0 => 10,
+    k if k < 0 => -k,
+    k => match k % 3 {
+      0 => 1,
+      1 => 2,
+      _ => 3,
+    },
+  }
+  r + 1
+}
+
+@export
+pub fn grades(zero: I32, neg: I32, three: I32, four: I32, five: I32) -> I32 {
+  graded(zero) * 10000000 + graded(neg) * 100000 + graded(three) * 1000 + graded(four) * 100 + graded(five)
+}
+
+fn make_big(k: U32, v: I32) -> Big {
+  match k {
+    0 => Big.V0,
+    1 => Big.V1,
+    2 => Big.V2,
+    254 => Big.V254,
+    255 => Big.V255,
+    256 => Big.V256,
+    257 => Big.V257(v),
+    258 => Big.V258,
+    _ => Big.V259,
+  }
+}
+
+fn digit(b: Big) -> I32 {
+  match b {
+    Big.V0 => 1,
+    Big.V1 => 2,
+    Big.V255 => 3,
+    Big.V256 => 4,
+    Big.V257(x) => x,
+    Big.V258 => 6,
+    Big.V259 => 8,
+    _ => 9,
+  }
+}
+
+// An enum of 260 variants: the digits of the variants base + 0, 1, 255, 256, 257, 258, 259 and 2.
+@export
+pub fn many_variants(base: U32, v: I32) -> I32 {
+  let ks: [U32; 8] = [0, 1, 255, 256, 257, 258, 259, 2]
+  var r: I32 = 0
+  for i in 0 ..< 8 {
+    let b = make_big(base + ks[i], v)
+    let kept = [b, Big.V3]
+    r = r * 10 + digit(kept[0])
+  }
+  r
+}
+
+// The checked methods of I32: None where the operator panics, Some otherwise.
+@export
+pub fn checked_signed(max: I32, min: I32, m1: I32, z: I32, s7: I32, n31: U32, n32: U32) -> U32 {
+  var r: U32 = 0
+  if max.checked_add(m1) == Some(2147483646) {
+    r = r + 1
+  }
+  if max.checked_add(-m1) == None {
+    r = r + 2
+  }
+  if min.checked_sub(-m1) == None {
+    r = r + 4
+  }
+  if min.checked_mul(m1) == None {
+    r = r + 8
+  }
+  if max.checked_div(z) == None {
+    r = r + 16
+  }
+  if min.checked_div(m1) == None {
+    r = r + 32
+  }
+  if min.checked_rem(m1) == Some(0) {
+    r = r + 64
+  }
+  if max.checked_rem(z) == None {
+    r = r + 128
+  }
+  if min.checked_neg() == None {
+    r = r + 256
+  }
+  if max.checked_neg() == Some(-2147483647) {
+    r = r + 512
+  }
+  if max.checked_shl(n32) == None {
+    r = r + 1024
+  }
+  if (-m1).checked_shl(n31) == Some(min) {
+    r = r + 2048
+  }
+  if min.checked_shr(n31) == Some(-1) {
+    r = r + 4096
+  }
+  if max.checked_shr(n32) == None {
+    r = r + 8192
+  }
+  if min.checked_div_euclid(m1) == None {
+    r = r + 16384
+  }
+  if min.checked_rem_euclid(m1) == Some(0) {
+    r = r + 32768
+  }
+  if s7.checked_div_euclid(2) == Some(-4) {
+    r = r + 65536
+  }
+  if s7.checked_rem_euclid(2) == Some(1) {
+    r = r + 131072
+  }
+  r
+}
+
+@export
+pub fn checked_other(u: U32, k: U8, s: I8, w: I64, q: U64) -> U32 {
+  var r: U32 = 0
+  if u.checked_add(1) == None {
+    r = r + 1
+  }
+  if u.checked_sub(u) == Some(0) {
+    r = r + 2
+  }
+  if (u - u).checked_sub(u) == None {
+    r = r + 4
+  }
+  if k.checked_add(56) == None {
+    r = r + 8
+  }
+  if k.checked_add(55) == Some(255) {
+    r = r + 16
+  }
+  if s.checked_sub(1) == None {
+    r = r + 32
+  }
+  if s.checked_neg() == None {
+    r = r + 64
+  }
+  if s.checked_mul(s) == None {
+    r = r + 128
+  }
+  if w.checked_div(-1) == None {
+    r = r + 256
+  }
+  if w.checked_add(-1) == None {
+    r = r + 512
+  }
+  if q.checked_mul(q) == None {
+    r = r + 1024
+  }
+  if q.checked_mul(3) == Some(15000000000) {
+    r = r + 2048
+  }
+  r
+}
+
+// narrow: Some exactly when the value fits.
+@export
+pub fn narrowing(big: I64, neg: I64, m: I64, h: I64, one: U64, top: U32, m1: I32) -> U32 {
+  var r: U32 = 0
+  if I8.narrow(big) == None {
+    r = r + 1
+  }
+  if U8.narrow(big - 45) == Some(255) {
+    r = r + 2
+  }
+  if U8.narrow(neg) == None {
+    r = r + 4
+  }
+  if U32.narrow(neg) == None {
+    r = r + 8
+  }
+  if I8.narrow(m + 1) == Some(-128) {
+    r = r + 16
+  }
+  if I8.narrow(m) == None {
+    r = r + 32
+  }
+  if U32.narrow(h - 1) == Some(4294967295) {
+    r = r + 64
+  }
+  if U32.narrow(h) == None {
+    r = r + 128
+  }
+  if I32.narrow(h / 2) == None {
+    r = r + 256
+  }
+  if I32.narrow(-(h / 2)) == Some(-2147483648) {
+    r = r + 512
+  }
+  if I64.narrow((one - one) -% one) == None {
+    r = r + 1024
+  }
+  if U64.narrow(neg) == None {
+    r = r + 2048
+  }
+  if I32.narrow(top) == None {
+    r = r + 4096
+  }
+  if U32.narrow(m1) == None {
+    r = r + 8192
+  }
+  r
+}
+
+fn next(inout k: U32) -> U32 {
+  k = k + 1
+  k * 10
+}
+
+// The element of [e; N] is evaluated once, also when the length is 0.
+@export
+pub fn repeat_once(d: U32) -> U32 {
+  var k: U32 = 0
+  let a = [next(inout k); 5]
+  let b = [next(inout k); 0]
+  let c = [[next(inout k); 2]; 3]
+  let z = [100 / d; 0] // p:zero_len
+  k * 1000 + a[0] + a[4] + c[0][0] + c[2][1] + b.len() + z.len()
+}
+
+fn count_up(inout k: I32) -> I32 {
+  k = k + 1
+  k
+}
+
+// Elements and fields are evaluated in the order they are written.
+@export
+pub fn written_order(start: I32) -> I64 {
+  var k = start
+  let a = [count_up(inout k), count_up(inout k), count_up(inout k)]
+  let s = P { y: count_up(inout k), x: count_up(inout k) }
+  let t = (count_up(inout k), [count_up(inout k), count_up(inout k)], count_up(inout k))
+  var r: I64 = 0
+  for i in 0 ..< 3 {
+    r = r * 10 + (a[i] as I64)
+  }
+  r = r * 10 + (s.x as I64)
+  r = r * 10 + (s.y as I64)
+  r = r * 10 + (t.0 as I64)
+  r = r * 10 + (t.1[0] as I64)
+  r = r * 10 + (t.1[1] as I64)
+  r * 10 + (t.2 as I64)
+}
+
+// The first element that panics, in the written order, gives the line.
+@export
+pub fn element_panic(d: I32, i: U32) -> I32 {
+  let xs: [I32; 2] = [1, 2]
+  let t = [
+    10 / d, // p:lit_first
+    xs[i],  // p:lit_second
+  ]
+  t[0] + t[1]
+}
+
+@export
+pub fn field_panic(d: I32, i: U32) -> I32 {
+  let xs: [I32; 2] = [1, 2]
+  let p = P {
+    y: xs[i], // p:fld_first
+    x: 10 / d,
+  }
+  p.x + p.y
+}
+
+fn same_local(c: U32) -> Wide {
+  var r = Wide { a: [1, 2, 3, 4], tag: 9 }
+  if c == 0 {
+    return r
+  }
+  r.a[0] = 100
+  if c == 1 {
+    return r
+  }
+  for j in 0 ..< 4 {
+    r.a[j] = r.a[j] * 2
+    if c == 2 && j == 1 {
+      return r
+    }
+  }
+  r
+}
+
+// Every path returns the same local. The elements are the base-1000 digits, then the tag.
+@export
+pub fn one_local(c: U32) -> I64 {
+  var x = same_local(c)
+  x = same_local(c)
+  var r: I64 = 0
+  for i in 0 ..< 4 {
+    r = r * 1000 + (x.a[i] as I64)
+  }
+  r * 1000 + (x.tag as I64)
+}
+
+fn put(inout w: Holder, k: I32, r: Option[I32]) -> Option[U32] {
+  w.p = Q { a: [k, k + 1], b: r? }
+  Some(1)
+}
+
+// An early exit after the first element of a literal leaves the destination of an inout parameter as it was.
+@export
+pub fn early_exit(k: I32, has: Bool) -> I64 {
+  var w = Holder { p: Q { a: [7, 8], b: 9 }, n: 4 }
+  let o: Option[I32] = if has {
+    Some(5)
+  } else {
+    None
+  }
+  let done = put(inout w, k, o)
+  let r = (w.p.a[0] as I64) * 1000000 + (w.p.a[1] as I64) * 10000 + (w.p.b as I64) * 100 + (w.n as I64)
+  if done == Some(1) {
+    r + 1000000000
+  } else {
+    r
+  }
+}
+
+// break and continue inside a literal that is assigned to an element: that element keeps its value.
+@export
+pub fn literal_loop(skip: U32, stop: U32) -> I32 {
+  var ps = [Q { a: [1, 1], b: 1 }; 3]
+  var v: I32 = 1
+  for j in 0 ..< 3 {
+    v = v + 1
+    ps[j] = Q {
+      a: [v, v],
+      b: if j == skip {
+        continue
+      } else if j == stop {
+        break
+      } else {
+        v + 1
+      },
+    }
+  }
+  var r: I32 = 0
+  for j in 0 ..< 3 {
+    r = r * 1000 + ps[j].a[0] * 100 + ps[j].a[1] * 10 + ps[j].b
+  }
+  r
+}
