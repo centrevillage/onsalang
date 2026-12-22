@@ -84,6 +84,10 @@ async function run(pagePath, js) {
     if (!node.done) node.done = node.processor.process(input, output, values) === false;
     output.forEach((bus, i) => bus.forEach((a, j) => result[i][j].push(...a)));
   }
+  // The preview page takes names from the wrapper: importing them all fails if one is gone.
+  const html = await readFile(js.replace(/\.js$/, ".html"), "utf8");
+  const [, source, names] = html.match(/encodeURIComponent\((".*")\n\s*\+ (".*")\)/);
+  await import("data:text/javascript," + encodeURIComponent(JSON.parse(source) + JSON.parse(names)));
   const wasm = await readFile(js.replace(/\.js$/, ".wasm"));
   await page({createNode, context, render, finished: node => !!node.done, errors, assert, wasm});
 }

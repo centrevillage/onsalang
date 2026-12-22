@@ -377,6 +377,21 @@ fn param_value_candidates_keep_the_value() {
 /// A value of `@param` that reads a constant whose check stopped at an error
 /// reports nothing more (§18.1, as a `const` reading it): the one error is the
 /// constant's. A valid number can be read through another constant.
+/// S-1498: one E0809 names the missing keys, `default` first.
+#[test]
+fn a_param_names_all_its_missing_keys() {
+    for (keys, want) in [
+        ("", "`default`, `min` and `max`"),
+        ("max: 1.0", "`default` and `min`"),
+        ("default: 0.5", "`min` and `max`"),
+        ("min: 0.0, default: 0.5", "`max`"),
+    ] {
+        let a = check(&format!("pub flow f(@param({keys}) p: F32 at param) -> F32 at sample {{ p }}"));
+        assert_eq!(codes(&a), [Code::E0809], "{keys}");
+        assert_eq!(a.diagnostics[0].message, format!("`@param` of `F32` needs {want}"));
+    }
+}
+
 #[test]
 fn a_param_value_reading_a_failed_constant_is_silent() {
     let cases = [

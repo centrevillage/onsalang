@@ -15,7 +15,7 @@ fn worklet() {
     node.arg(root.join("src/worklet.js"));
     for case in cases {
         let out = dir.join(case.file_name().unwrap());
-        let opts = BuildOptions { target: "web".into(), out: Some(out.clone()), ..Default::default() };
+        let opts = BuildOptions { target: "web".into(), out: Some(out.clone()), html: true, ..Default::default() };
         let report = build(Some(&case), &opts).unwrap_or_else(|e| panic!("{}: {e:?}", case.display()));
         let js = report.files.iter().find(|p| p.ends_with(".js")).unwrap();
         node.arg(case.join("page.js")).arg(out.join(js));

@@ -22,6 +22,12 @@ module.exports = async ({ createNode, context, render, finished, errors, assert,
   await reads({ init: { slot: 3, flag: true, base: 0.25 } }, 103, 0.25, "every init value");
   await reads({ init: { slot: 0, flag: false, base: 0 } }, 0, 0, "the values 0 and false");
   await reads({ init: { slot: "4", flag: 1, base: "0.5" } }, 104, 0.5, "values that convert, as in Web Audio");
+  await reads({ init: { ...of(1), flag: "x", other: undefined } }, 101, 0, "a text is true, and undefined is a field that is not written");
+  await reads({ init: { ...of(1), flag: "" } }, 1, 0, "the empty text is false");
+  // An I64 comes whole, and a fraction does not convert to it.
+  const exact = await createNode(context, "wc_exact", { init: { n: "9007199254740993" } });
+  same((await render(exact, { frames: 128 }))[0][0], arr(128, () => 1), "2^53 + 1");
+  await assert.rejects(createNode(context, "wc_exact", { init: { n: 1.5 } }), { name: "TypeError", message: "n takes a value of I64" });
   await reads({ init: of(2), module: await WebAssembly.compile(wasm) }, 2, 0, "a compiled module");
 
   // Every field of init is needed, and undefined is a field that is not written; a value that does not convert is an

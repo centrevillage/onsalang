@@ -67,7 +67,7 @@ for (const f of TABLE.flows) {
 let context, module, node, source, gain, analyser, frame, signal, tempo;
 const params = new Map(), init = new Map(), history = [];
 function scalar(parent, {name, ty}) {
-  const input = add(add(parent, "label", name + " (" + ty + ")"), "input");
+  const input = add(add(parent, "label", name + " (" + (ty === "Char" ? "Char, its code point" : ty) + ")"), "input");
   if (ty === "Bool") {
     input.type = "checkbox";
     return () => input.checked;
@@ -118,16 +118,17 @@ function knob(field) {
       input.oninput();
     };
   }
-  input.oninput = () => {
-    const raw = bool ? Number(input.checked) : log ? Math.exp(input.valueAsNumber) : input.valueAsNumber;
+  // The slider rounds its value to its steps: an untouched knob keeps the default of the wrapper.
+  function show(raw) {
     const value = snap({range, grid: p.grid}, Math.fround(raw));
-    const text = bool ? (value ? "On" : "Off") : Number(value.toPrecision(8));
+    const text = bool ? (value ? "On" : "Off") : field.ty === "F32" ? Number(value.toPrecision(8)) : value;
     display.textContent = (text + " " + p.unit).trim();
     if (!bool) input.setAttribute("aria-valuetext", display.textContent);
     params.set(p.id, value);
     if (node) node.parameters.get(p.id).value = value;
-  };
-  input.oninput();
+  }
+  input.oninput = () => show(bool ? Number(input.checked) : log ? Math.exp(input.valueAsNumber) : input.valueAsNumber);
+  show(range.defaultValue);
 }
 
 // Release even if focus or pointer capture moves away while a key is down.
@@ -158,6 +159,7 @@ function momentary(parent, text, send) {
 }
 const letters = "ZSXDCVGBHNJMQ2W3ER5T6Y7U";
 window.onkeydown = e => {
+  if (e.key === "Meta") releaseAll(); // macOS sends no keyup of a key let go while Command is down
   if (!node || e.ctrlKey || e.altKey || e.metaKey || e.target.matches("input[type=text], input[type=number], select")) return;
   const index = letters.indexOf(e.key.toUpperCase());
   const key = (e.key === " " || e.key === "Enter") ? e.target : keys?.[index];
@@ -193,7 +195,8 @@ function eventInput({name, ty}) {
     const line = row(events), read = scalar(line, {name, ty});
     button(line, "Send", () => {
       const value = read();
-      if (value !== null) send(value);
+      if (value === null) line.querySelector("input").reportValidity();
+      else send(value);
     });
   }
 }
@@ -213,7 +216,10 @@ function setup() {
   params.clear();
   signal = tempo = keys = null;
   const f = flows[flow.selectedIndex];
-  if (!f) return;
+  if (!f) {
+    $("error").textContent = "This package has no flow to play here.";
+    return;
+  }
   if (f.config) add($("init"), "small", "Initial values apply on the next Start.");
   for (const field of f.config?.fields ?? []) init.set(field.name, scalar($("init"), field));
   for (const field of f.params?.fields ?? []) if (field.param) knob(field);
@@ -289,7 +295,8 @@ function stopAudio() {
 }
 start.onclick = async () => {
   const values = Object.fromEntries(Array.from(init, ([name, read]) => [name, read()]));
-  if (Object.values(values).includes(null) || (tempo && !tempo.reportValidity())) return;
+  if (Object.values(values).includes(null)) return $("init").querySelector("input:invalid").reportValidity();
+  if (tempo && !tempo.reportValidity()) return;
   start.disabled = flow.disabled = true;
   $("log").textContent = $("error").textContent = "";
   history.length = 0;

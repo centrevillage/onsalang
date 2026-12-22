@@ -145,6 +145,12 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   same(bools[0][0], arr(128, steps([[5, 1], [10, 2], [15, 3]])), "Bool: the count");
   same(bools[1][0], arr(128, steps([[5, 2], [10, 21], [15, 212]])), "Bool: the values");
 
+  for (const [v, want] of [["x", 2], ["", 1], [0, 1]]) {
+    flag.send("e", v);
+    const out = await render(flag, { frames: 128 });
+    assert.equal(out[1][0][0] % 10, want, `Bool: ${JSON.stringify(v)}`);
+  }
+
   const byte = await createNode(context, "ws_byte");
   base = now();
   byte.send("v", 200, at(base + 5));

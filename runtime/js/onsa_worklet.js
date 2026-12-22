@@ -44,8 +44,8 @@ function messages(node, f, rate) {
   node.setTransport = (change, time) => {
     const move = {};
     for (const key of Object.keys(change)) {
-      if (!Object.hasOwn(defaults, key)) throw new RangeError(`unknown transport field ${key}`);
       if (change[key] === undefined) continue;
+      if (!Object.hasOwn(defaults, key)) throw new RangeError(`unknown transport field ${key}`);
       const x = key === "playing" ? !!change[key] : Number(change[key]);
       const valid = key === "playing" || (key.startsWith("sig_") ? Number.isInteger(x) && x > 0 && x <= 65535
         : Number.isFinite(x) && (key !== "tempo" || x > 0));
@@ -70,7 +70,7 @@ export async function createNode(context, name, { init = {}, module } = {}) {
   if (excluded.has(name)) throw new RangeError(`${name} is in the .wasm only, not in the wrapper: ${excluded.get(name)}`);
   const fields = flow.config?.fields ?? [];
   for (const key of Object.keys(init)) {
-    if (!fields.some(c => c.name === key)) throw new RangeError(`unknown init field ${key}`);
+    if (init[key] !== undefined && !fields.some(c => c.name === key)) throw new RangeError(`unknown init field ${key}`);
   }
   const missing = fields.filter(c => init[c.name] === undefined).map(c => c.name);
   if (missing.length) throw new TypeError(`${name} needs the init values ${missing.join(", ")}`);
@@ -265,7 +265,7 @@ class Schedule {
       if (!Number.isFinite(beat)) beat = 0;
     }
     if (reset) {
-      // The flow counts from "stopped" again: the changes at this position come first (spec 14.3).
+      // The flow counts from "stopped" again and is told only the state after the changes at this position (S-1497).
       this.told = false;
       this.heads.length = this.head;
     }
@@ -276,7 +276,7 @@ class Schedule {
       s.frame = pos;
       Object.assign(s, this.moves[this.move++].move);
       beat = s.beat;
-      if (was !== s.playing) this.tell(beat);
+      if (!reset && was !== s.playing) this.tell(beat);
     }
     this.tell(beat);
     let changed = false;

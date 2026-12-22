@@ -176,7 +176,7 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   await reads(kept, 128, { tempo: 100, beat: 2.5, bar: 1.5, sig: 516 }, "sig_den alone");
   kept.setTransport({});
   await reads(kept, 128, { hist: 0, tempo: 100, beat: 2.5, bar: 1.5, sig: 516 }, "no field");
-  kept.setTransport({ tempo: undefined, beat: undefined, bar_start: undefined, sig_num: undefined, playing: undefined });
+  kept.setTransport({ tempo: undefined, beat: undefined, bar_start: undefined, sig_num: undefined, playing: undefined, other: undefined });
   await reads(kept, 128, { hist: 0, tempo: 100, beat: 2.5, bar: 1.5, sig: 516 }, "undefined is a field that is left out");
   kept.setTransport({ beat: -8, bar_start: -12 });
   await reads(kept, 128, { tempo: 100, beat: -8, bar: -12, sig: 516 }, "negative positions");
@@ -339,10 +339,10 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   await fragile(calm, 128, undefined, { hist: () => 0, beat: () => 0, n: (i) => i + 1 }, "stopped: after the panic");
 
   // The recovery at the position of a change: the flow counts from "stopped", so it is told the state after the change.
-  const meets = async (change, hist, beat, what) => {
+  const meets = async (change, hist, beat, what, playing = true) => {
     const node = await createNode(context, "wr_fragile");
-    node.setTransport({ tempo: 22500, playing: true });
-    await fragile(node, 256, undefined, { hist: () => 1, beat: blocks(0, 1), n: (i) => i + 1 }, `${what}: playing`);
+    node.setTransport({ tempo: 22500, playing });
+    await fragile(node, 256, undefined, { hist: () => +playing, beat: playing ? blocks(0, 1) : () => 0, n: (i) => i + 1 }, `${what}: before`);
     await fragile(node, 128, 7, zeros, `${what}: the panic`);
     for (const c of change) node.setTransport(c);
     await fragile(node, 128, undefined, { hist: () => hist, beat: () => beat, n: (i) => i + 1 }, what);
@@ -351,4 +351,5 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   await meets([{ beat: 0 }], 1, 0, "a jump to the start at the recovery");
   await meets([{ tempo: 22500 }, { beat: 0 }], 1, 0, "two changes at the recovery");
   await meets([{ playing: false }, { beat: 8, playing: true }], 2, 8, "a stop and a continue at the recovery");
+  await meets([{ playing: true }, { playing: false }], 0, 0, "a start and a stop at the recovery", false);
 };
