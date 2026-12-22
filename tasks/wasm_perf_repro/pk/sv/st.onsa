@@ -1,0 +1,114 @@
+// 配列と構造体の状態: 構造体の配列、二次元の配列、配列を返す fn
+use std.math.{sin, floor}
+
+const TAU: F32 = 6.2831855
+const NB: U32 = 8
+
+pub struct Pole: Default {
+  a: F32,
+  y: F32,
+}
+
+pub struct Bank: Default {
+  p: [Pole; 8],
+}
+
+/// 一次の低域通過を 1 段進める
+pub rt fn pole_step(p: Pole, x: F32) -> Pole {
+  Pole { a: p.a, y: x + p.a * (p.y - x) }
+}
+
+/// 束の全ての段に同じ入力を入れる
+pub rt fn bank_step(b: Bank, x: F32) -> Bank {
+  var o = b
+  for i in 0 ..< NB {
+    o.p[i] = pole_step(b.p[i], x)
+  }
+  o
+}
+
+pub rt fn bank_init(a: F32) -> Bank {
+  var b = Bank.default()
+  for i in 0 ..< NB {
+    b.p[i] = Pole { a: a * (1.0 - 0.05 * F32.from(i)), y: 0.0 }
+  }
+  b
+}
+
+pub rt fn bank_sum(b: Bank) -> F32 {
+  var s = 0.0
+  for i in 0 ..< NB {
+    s = s + b.p[i].y
+  }
+  s
+}
+
+/// 構造体の配列を状態に持つ一次の束
+@export
+pub flow struct_bank(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  gain: F32 at param,
+) -> F32 at sample {
+  let b = bank_step(prev~(^b, bank_init(0.9)), x)
+  bank_sum(b) * (0.125 * gain)
+}
+
+const G: U32 = 8
+
+/// 8 x 8 の格子の拡散（端は固定）。真ん中に入力を足す
+pub rt fn diffuse(g: [[F32; 8]; 8], x: F32, k: F32) -> [[F32; 8]; 8] {
+  var o = g
+  for i in 1 ..< G - 1 {
+    for j in 1 ..< G - 1 {
+      let lap = g[i - 1][j] + g[i + 1][j] + g[i][j - 1] + g[i][j + 1] - 4.0 * g[i][j]
+      o[i][j] = 0.999 * (g[i][j] + k * lap)
+    }
+  }
+  o[4][4] = o[4][4] + x
+  o
+}
+
+/// 二次元の配列を状態に持つ拡散
+@export
+pub flow mesh2d(
+  x: F32 at sample,
+  @param(min: 0.0, max: 0.25, default: 0.2)
+  k: F32 at param,
+) -> F32 at sample {
+  let g = diffuse(prev~(^g), x, k)
+  g[2][5]
+}
+
+/// 倍音 8 本の値（配列を返す fn）
+pub rt fn partials(ph: F32) -> [F32; 8] {
+  var o = [0.0; 8]
+  for k in 0 ..< NB {
+    let p = F32.from(k + 1) * ph
+    o[k] = sin(TAU * (p - floor(p))) / F32.from(k + 1)
+  }
+  o
+}
+
+pub rt fn weigh(v: [F32; 8], w: [F32; 8]) -> F32 {
+  var s = 0.0
+  for k in 0 ..< NB {
+    s = s + v[k] * w[k]
+  }
+  s
+}
+
+/// 加算合成（倍音の配列を作ってから重みを掛けて足す）
+@export
+pub flow additive(
+  @param(min: 20.0, max: 2000.0, default: 110.0)
+  f0: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  bright: F32 at param,
+) -> F32 at sample {
+  let w = [1.0, bright, bright * bright, 0.5, 0.4 * bright, 0.3, 0.2 * bright, 0.1]
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + f0 / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  weigh(partials(ph), w)
+}

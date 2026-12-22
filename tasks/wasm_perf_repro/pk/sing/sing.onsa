@@ -1,0 +1,214 @@
+// 物理モデル寄りの歌声の試作（調査用）。
+// 声門: LF モデル（Fant 1995 の Rd で形を決める。係数の式は Pink Trombone と同じ）。
+// 声道: Kelly-Lochbaum の 44 区間の管（1 サンプルに 2 回進める）か、Klatt 型の 5 段の縦続フォルマント。
+use std.math.{exp, exp2, sin, cos, log, sqrt, floor, min, max}
+
+const N: U32 = 44
+const TAU: F32 = 6.2831855
+const SEED: U32 = 2463534242
+
+/// LF の 1 周期の形（周期を 1 に正規化した値）。
+pub struct Lf: Default {
+  te: F32,
+  alpha: F32,
+  omega: F32,
+  e0: F32,
+  epsilon: F32,
+  shift: F32,
+  delta: F32,
+}
+
+/// Rd（0.5〜2.7）から LF の形を作る。
+pub rt fn lf_params(rd0: F32) -> Lf {
+  let rd = min(max(rd0, 0.5), 2.7)
+  let ra = -0.01 + 0.048 * rd
+  let rk = 0.224 + 0.118 * rd
+  let rg = (rk / 4.0) * (0.5 + 1.2 * rk) / (0.11 * rd - ra * (0.5 + 1.2 * rk))
+  let ta = ra
+  let tp = 1.0 / (2.0 * rg)
+  let te = tp + tp * rk
+  let epsilon = 1.0 / ta
+  let shift = exp(-epsilon * (1.0 - te))
+  let delta = 1.0 - shift
+  let rhs = ((1.0 / epsilon) * (shift - 1.0) + (1.0 - te) * shift) / delta
+  let lower = -(te - tp) / 2.0 + rhs
+  let upper = -lower
+  let omega = F32.PI / tp
+  let s = sin(omega * te)
+  let y = -F32.PI * s * upper / (tp * 2.0)
+  let alpha = log(y) / (tp / 2.0 - te)
+  let e0 = -1.0 / (s * exp(alpha * te))
+  Lf { te: te, alpha: alpha, omega: omega, e0: e0, epsilon: epsilon, shift: shift, delta: delta }
+}
+
+/// 位相 t（0〜1）での声門流の微分。
+pub rt fn lf_wave(p: Lf, t: F32) -> F32 {
+  if t > p.te {
+    (-exp(-p.epsilon * (t - p.te)) + p.shift) / p.delta
+  } else {
+    p.e0 * exp(p.alpha * t) * sin(p.omega * t)
+  }
+}
+
+pub rt fn wrap01(x: F32) -> F32 {
+  x - floor(x)
+}
+
+/// xorshift32 の白色雑音（-1〜1）。std.random は第 2 期なので自前で持つ。
+pub flow white() -> F32 at sample {
+  let s0 = prev~(^s, SEED)
+  let s1 = s0 ^ (s0 << 13)
+  let s2 = s1 ^ (s1 >> 17)
+  let s = s2 ^ (s2 << 5)
+  F32.from(s) * (2.0 / 4294967296.0) - 1.0
+}
+
+/// ビブラート: 正弦の揺れ（rate Hz、深さ cents）。
+pub flow vibrato(f0: F32 at param, rate: F32 at param, cents: F32 at param) -> F32 at sample {
+  let p = wrap01(prev~(^p) + rate / sample_rate())
+  f0 * exp2((cents / 1200.0) * sin(TAU * p))
+}
+
+/// 声門の音源: LF の脈に、開いている間だけ強まる息の雑音を足す。形は周期の頭でだけ変える。
+pub flow glottis(f0: F32 at sample, tense: F32 at param, breath: F32 at param) -> F32 at sample {
+  let ph1 = prev~(^ph) + f0 / sample_rate()
+  let wrapped = ph1 >= 1.0
+  let ph = if wrapped { ph1 - floor(ph1) } else { ph1 }
+  let held = prev~(^lf, lf_params(1.0))
+  let lf = if wrapped { lf_params(3.0 * (1.0 - tense)) } else { held }
+  let open = 0.1 + 0.2 * max(0.0, sin(TAU * ph))
+  let asp = breath * (1.0 - sqrt(tense)) * open * white~()
+  lf_wave(lf, ph) + asp
+}
+
+// ---- Kelly-Lochbaum の管 ----
+
+pub struct Tract: Default {
+  r: [F32; 44],
+  l: [F32; 44],
+}
+
+/// 舌の位置と太さ、唇の開きから、各接合の反射係数を作る（Pink Trombone の形）。
+pub rt fn reflections(tongue_index: F32, tongue_diam: F32, lip_diam: F32) -> [F32; 44] {
+  var d = [0.0; 44]
+  for i in 0 ..< N {
+    let fi = F32.from(i)
+    d[i] = if fi < 6.5 { 0.6 } else if fi < 12.0 { 1.1 } else { 1.5 }
+  }
+  let fixed = 2.0 + (tongue_diam - 2.0) / 1.5
+  for i in 10 ..< 39 {
+    let fi = F32.from(i)
+    let t = 1.1 * F32.PI * (tongue_index - fi) / (32.0 - 10.0)
+    var curve = (1.5 - fixed + 1.7 / 7.0) * cos(t)
+    if i == 8 || i == 38 {
+      curve = curve * 0.8
+    }
+    if i == 10 || i == 37 {
+      curve = curve * 0.94
+    }
+    d[i] = 1.5 - curve
+  }
+  for i in 39 ..< N {
+    d[i] = lip_diam
+  }
+  var k = [0.0; 44]
+  for i in 1 ..< N {
+    let a0 = d[i - 1] * d[i - 1]
+    let a1 = d[i] * d[i]
+    k[i] = if a0 + a1 == 0.0 { 0.999 } else { (a0 - a1) / (a0 + a1) }
+  }
+  k
+}
+
+/// 管を 1 刻み進める（声門の反射 0.75、唇の反射 -0.85、損失 0.999）。
+pub rt fn tract_step(s: Tract, k: [F32; 44], g: F32) -> Tract {
+  var jr = [0.0; 45]
+  var jl = [0.0; 45]
+  jr[0] = s.l[0] * 0.75 + g
+  jl[N] = s.r[N - 1] * -0.85
+  for i in 1 ..< N {
+    let w = k[i] * (s.r[i - 1] + s.l[i])
+    jr[i] = s.r[i - 1] - w
+    jl[i] = s.l[i] + w
+  }
+  var o = s
+  for i in 0 ..< N {
+    o.r[i] = jr[i] * 0.999
+    o.l[i] = jl[i + 1] * 0.999
+  }
+  o
+}
+
+/// 管の声: 声門の音源を管に通し、唇から出す。管は 1 サンプルに 2 回進める。
+@export
+pub flow kl(
+  @param(min: 60.0, max: 1200.0, default: 220.0, unit: "Hz", scale: "log")
+  f0: F32 at param,
+  @param(min: 0.0, max: 8.0, default: 5.5, unit: "Hz")
+  vib_rate: F32 at param,
+  @param(min: 0.0, max: 200.0, default: 60.0)
+  vib_cents: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.6)
+  tense: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  breath: F32 at param,
+  @param(min: 12.0, max: 30.0, default: 12.9)
+  tongue_index: F32 at param,
+  @param(min: 2.0, max: 3.5, default: 2.43)
+  tongue_diam: F32 at param,
+  @param(min: 0.0, max: 1.5, default: 1.5)
+  lip_diam: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.3)
+  gain: F32 at param,
+) -> F32 at sample {
+  let g = glottis~(vibrato~(f0, vib_rate, vib_cents), tense, breath)
+  let k = reflections(tongue_index, tongue_diam, lip_diam)
+  let s1 = tract_step(prev~(^s2), k, g)
+  let s2 = tract_step(s1, k, g)
+  (s1.r[N - 1] + s2.r[N - 1]) * 0.5 * gain
+}
+
+// ---- Klatt 型の縦続フォルマント ----
+
+/// Klatt (1980) の二次の共振器: y = A x + B y1 + C y2。
+pub flow reson(x: F32 at sample, f: F32 at param, bw: F32 at param) -> F32 at sample {
+  let t = 1.0 / sample_rate()
+  let c = -exp(-TAU * bw * t)
+  let b = 2.0 * exp(-F32.PI * bw * t) * cos(TAU * f * t)
+  let a = 1.0 - b - c
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = a * x + b * y1 + c * y2
+  y
+}
+
+/// フォルマントの声: 同じ声門の音源を 5 段の共振器に通す（F4・F5 は歌い手のフォルマントの近くに寄せる）。
+@export
+pub flow formant(
+  @param(min: 60.0, max: 1200.0, default: 220.0, unit: "Hz", scale: "log")
+  f0: F32 at param,
+  @param(min: 0.0, max: 8.0, default: 5.5, unit: "Hz")
+  vib_rate: F32 at param,
+  @param(min: 0.0, max: 200.0, default: 60.0)
+  vib_cents: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.6)
+  tense: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  breath: F32 at param,
+  @param(min: 200.0, max: 1200.0, default: 700.0, unit: "Hz")
+  f1: F32 at param,
+  @param(min: 600.0, max: 3000.0, default: 1220.0, unit: "Hz")
+  f2: F32 at param,
+  @param(min: 1500.0, max: 3500.0, default: 2600.0, unit: "Hz")
+  f3: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.3)
+  gain: F32 at param,
+) -> F32 at sample {
+  let g = glottis~(vibrato~(f0, vib_rate, vib_cents), tense, breath)
+  let y1 = reson~(g, f1, 80.0)
+  let y2 = reson~(y1, f2, 90.0)
+  let y3 = reson~(y2, f3, 120.0)
+  let y4 = reson~(y3, 2900.0, 150.0)
+  let y5 = reson~(y4, 3300.0, 200.0)
+  (y5 - prev~(y5)) * gain
+}

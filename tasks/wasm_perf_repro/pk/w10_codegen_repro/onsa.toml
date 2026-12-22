@@ -1,0 +1,16 @@
+# 生成 C の速さの課題（W10-07・W10-09・W10-12）を見せる最小のソース（どれも普通に書いた形）
+[package]
+name = "repro"
+edition = "2026"
+
+[export]
+prefix = "repro_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict"
+provides = []
+
+[targets.web]
+kind = "wasm-worklet"

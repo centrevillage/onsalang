@@ -1,0 +1,108 @@
+pub struct Tube: Default { r: [F32; 44], l: [F32; 44] }
+
+pub rt fn tract_step(s: Tube, x: F32) -> Tube {
+  var o = s
+  o.r[0] = s.l[0] + x
+  o.l[0] = s.r[0]
+  o
+}
+
+@export
+pub flow pipe(x: F32 at sample) -> F32 at sample {
+  let s: Tube = prev~(^next)
+  let next = tract_step(s, x)
+  next.r[0]
+}
+
+// 歌声 v2 の管。反射係数を一定にして、左右の波を一度の走査で作る。
+pub rt fn tract_step2(s: Tube, x: F32) -> Tube {
+  var r = [0.0; 44]
+  var l = [0.0; 44]
+  r[0] = (s.l[0] * 0.75 + x) * 0.999
+  for i in 1 ..< 44 {
+    let w = 0.125 * (s.r[i - 1] + s.l[i])
+    r[i] = (s.r[i - 1] - w) * 0.999
+    l[i - 1] = (s.l[i] + w) * 0.999
+  }
+  l[43] = s.r[43] * -0.85 * 0.999
+  Tube { r: r, l: l }
+}
+
+@export
+pub flow pipe2(x: F32 at sample) -> F32 at sample {
+  let s1 = tract_step2(prev~(^s2), x)
+  let s2 = tract_step2(s1, x)
+  (s1.r[43] + s2.r[43]) * 0.5
+}
+
+@export
+pub flow pipe1(x: F32 at sample) -> F32 at sample {
+  let next = tract_step2(prev~(^next), x)
+  next.r[43]
+}
+pub struct Trio: Default { a: F32, b: F32, c: F32 }
+pub rt fn taps(s: Trio, x: F32) -> F32 {
+  var v = [x; 32]
+  for i in 1 ..< 32 {
+    v[i] = v[i - 1] * 0.5 + s.a
+    v[i] = (v[i] + s.b) * 0.25 + s.c
+  }
+  v[31]
+}
+@export
+pub flow small(x: F32 at sample) -> F32 at sample {
+  let s: Trio = prev~(^next)
+  let next = Trio { a: x, b: s.a, c: s.b }
+  taps(s, x)
+}
+
+// 管を、初めに書きがちな形で書いたもの（R-629・R-631）。
+// 中間の配列 jr・jl に一度作り（各 45 要素で、jr[44] と jl[0] は使わない）、var o = s の後に全ての要素を上書きする。
+// 値は tract_step2 とビットで同じ。
+pub rt fn tract_step3(s: Tube, x: F32) -> Tube {
+  var jr = [0.0; 45]
+  var jl = [0.0; 45]
+  jr[0] = s.l[0] * 0.75 + x
+  jl[44] = s.r[43] * -0.85
+  for i in 1 ..< 44 {
+    let w = 0.125 * (s.r[i - 1] + s.l[i])
+    jr[i] = s.r[i - 1] - w
+    jl[i] = s.l[i] + w
+  }
+  var o = s
+  for i in 0 ..< 44 {
+    o.r[i] = jr[i] * 0.999
+    o.l[i] = jl[i + 1] * 0.999
+  }
+  o
+}
+
+@export
+pub flow pipe3(x: F32 at sample) -> F32 at sample {
+  let s1 = tract_step3(prev~(^s2), x)
+  let s2 = tract_step3(s1, x)
+  (s1.r[43] + s2.r[43]) * 0.5
+}
+
+// tract_step2 の長さと最後の添字を、名前つきの定数で書いたもの（R-630）。値は tract_step2 とビットで同じ。
+pub const TN: U32 = 44
+
+pub rt fn tract_step2n(s: Tube, x: F32) -> Tube {
+  var r = [0.0; 44]
+  var l = [0.0; 44]
+  r[0] = (s.l[0] * 0.75 + x) * 0.999
+  for i in 1 ..< TN {
+    let w = 0.125 * (s.r[i - 1] + s.l[i])
+    r[i] = (s.r[i - 1] - w) * 0.999
+    l[i - 1] = (s.l[i] + w) * 0.999
+  }
+  l[TN - 1] = s.r[TN - 1] * -0.85 * 0.999
+  Tube { r: r, l: l }
+}
+
+@export
+pub flow pipe2n(x: F32 at sample) -> F32 at sample {
+  let s1 = tract_step2n(prev~(^s2), x)
+  let s2 = tract_step2n(s1, x)
+  (s1.r[43] + s2.r[43]) * 0.5
+}

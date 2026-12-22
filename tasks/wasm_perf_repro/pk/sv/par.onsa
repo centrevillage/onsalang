@@ -1,0 +1,116 @@
+// par~: 複製した声とフィルターの列、入れ子の par~、when~・reset_if~ との組み合わせ
+use std.math.{exp, sin, cos, sum, floor}
+
+const TAU: F32 = 6.2831855
+const NV: U32 = 8
+
+/// 素朴なのこぎり波に一次の低域通過
+pub flow voice(f: F32 at param, fc: F32 at param) -> F32 at sample {
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + f / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  let a = exp(-TAU * fc / sample_rate())
+  let x = 2.0 * ph - 1.0
+  let y = x + a * (prev~(^y) - x)
+  y
+}
+
+pub rt fn ratio(i: U32) -> F32 {
+  1.0 + 0.5 * F32.from(i)
+}
+
+/// 8 声の和（声ごとに周波数を変える）
+@export
+pub flow par_voices(
+  @param(min: 20.0, max: 2000.0, default: 110.0)
+  f0: F32 at param,
+  @param(min: 20.0, max: 20000.0, default: 2000.0)
+  fc: F32 at param,
+) -> F32 at sample {
+  let vs = par~ i in 0 ..< NV { voice~(f0 * ratio(i), fc) }
+  sum(vs) * 0.125
+}
+
+/// 帯域通過の双二次（RBJ、ピークの利得 Q）
+pub flow bp(x: F32 at sample, fc: F32 at param, q: F32 at param) -> F32 at sample {
+  let w = TAU * fc / sample_rate()
+  let alpha = sin(w) / (2.0 * q)
+  let a0 = 1.0 + alpha
+  let b0 = alpha / a0
+  let a1 = -2.0 * cos(w) / a0
+  let a2 = (1.0 - alpha) / a0
+  let x2 = prev~(prev~(x))
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = b0 * (x - x2) - a1 * y1 - a2 * y2
+  y
+}
+
+/// 8 本の帯域通過を並べた、フィルターの列
+@export
+pub flow par_bank(
+  x: F32 at sample,
+  @param(min: 50.0, max: 2000.0, default: 200.0)
+  base: F32 at param,
+  @param(min: 0.5, max: 30.0, default: 8.0)
+  q: F32 at param,
+) -> F32 at sample {
+  let ys = par~ i in 0 ..< NV { bp~(x, base * F32.from(i + 1), q) }
+  sum(ys)
+}
+
+/// 一次の低域通過
+pub flow lp1(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let y = x + a * (prev~(^y) - x)
+  y
+}
+
+/// 4 本の一次を並べた束
+pub flow stack(x: F32 at sample, a: F32 at param) -> F32 at sample {
+  let ys = par~ j in 0 ..< 4 { lp1~(x, a * (0.9 + 0.02 * F32.from(j))) }
+  sum(ys)
+}
+
+/// 入れ子の par~（4 x 4）
+@export
+pub flow par_nested(
+  x: F32 at sample,
+  @param(min: 0.0, max: 0.999, default: 0.9)
+  a: F32 at param,
+) -> F32 at sample {
+  let ys = par~ i in 0 ..< 4 { stack~(x, a * (1.0 - 0.01 * F32.from(i))) }
+  sum(ys) * 0.0625
+}
+
+/// 1 から指数で減る
+pub flow decay(k: F32 at param) -> F32 at sample {
+  let e: F32 = prev~(^e_next, 1.0)
+  let e_next = e * k
+  e
+}
+
+/// 8 声。声 i はゲートの値が i / 8 を超えた間だけ進み（when~）、超えた瞬間に頭に戻る（reset_if~）
+@export
+pub flow par_gated(
+  gate: F32 at sample,
+  @param(min: 20.0, max: 2000.0, default: 110.0)
+  f0: F32 at param,
+  @param(min: 0.001, max: 5.0, default: 0.2)
+  time: F32 at param,
+) -> F32 at sample {
+  let k = exp(-1.0 / (time * sample_rate()))
+  let vs = par~ i in 0 ..< NV {
+    voice_env~(gate, F32.from(i) * 0.125, f0 * ratio(i), k)
+  }
+  sum(vs) * 0.125
+}
+
+/// 声 1 つ: しきい値を超えている間だけ進み、超えた瞬間に初期化する
+pub flow voice_env(gate: F32 at sample, th: F32 at param, f: F32 at param, k: F32 at param) -> F32 at sample {
+  let on = gate > th
+  let was = prev~(on)
+  let start = on && !was
+  let v = voice~(f, 4000.0).when~(on)
+  let e = decay~(k).reset_if~(start)
+  if on { v * e } else { 0.0 }
+}

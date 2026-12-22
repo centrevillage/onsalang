@@ -1,0 +1,68 @@
+// 波形の変形: tanh、clamp（min と max）、abs、床関数、ビットクラッシュ
+use std.math.{tanh, abs, floor, min, max, clamp}
+
+/// tanh の歪み（出力の利得つき）
+@export
+pub flow softclip(
+  x: F32 at sample,
+  @param(min: 1.0, max: 20.0, default: 4.0)
+  drive: F32 at param,
+) -> F32 at sample {
+  tanh(drive * x) / tanh(drive)
+}
+
+/// 硬い切り取りと、有理式の柔らかい切り取りの混ぜ
+@export
+pub flow clipper(
+  x: F32 at sample,
+  @param(min: 1.0, max: 20.0, default: 4.0)
+  drive: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  mix: F32 at param,
+) -> F32 at sample {
+  let u = drive * x
+  let hard = clamp(u, -1.0, 1.0)
+  let soft = u / (1.0 + abs(u))
+  hard + mix * (soft - hard)
+}
+
+/// 三角の折り返し
+@export
+pub flow folder(
+  x: F32 at sample,
+  @param(min: 1.0, max: 10.0, default: 3.0)
+  drive: F32 at param,
+) -> F32 at sample {
+  let u = 0.25 * drive * x + 0.25
+  4.0 * abs(u - floor(u + 0.5)) - 1.0
+}
+
+/// ビット数を落とし、hold サンプルごとに値を保つ
+@export
+pub flow crush(
+  x: F32 at sample,
+  @param(min: 1.0, max: 16.0, default: 6.0)
+  bits: F32 at param,
+  @param(min: 1, max: 64, default: 4)
+  hold: U32 at param,
+) -> F32 at sample {
+  let steps = F32.from(1 << U32.trunc_sat(bits))
+  let n: U32 = prev~(^n_next)
+  let held: F32 = prev~(^v)
+  let take = n == 0
+  let n_next = if n + 1 >= hold { 0 } else { n + 1 }
+  let v = if take { floor(x * steps) / steps } else { held }
+  v
+}
+
+/// ピークの保持（max で上げ、ゆっくり下げる）と、それで割る簡単なリミッター
+@export
+pub flow limiter(
+  x: F32 at sample,
+  @param(min: 0.9, max: 0.99999, default: 0.9995)
+  rel: F32 at param,
+) -> F32 at sample {
+  let pk: F32 = prev~(^pk_next)
+  let pk_next = max(abs(x), pk * rel)
+  x / max(pk_next, 1.0)
+}

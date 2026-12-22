@@ -1,0 +1,16 @@
+# 性能の調査: 普通に書いた様々な flow（手書きの C と比べる）
+[package]
+name = "sv"
+edition = "2026"
+
+[export]
+prefix = "sv_"
+
+[targets.host]
+kind = "staticlib"
+platform = "host"
+fp = "strict"
+provides = []
+
+[targets.web]
+kind = "wasm-worklet"

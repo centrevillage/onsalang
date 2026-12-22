@@ -1,0 +1,81 @@
+[package]
+name = "hb"
+edition = "2026"
+
+[export]
+prefix = "hb_"
+
+[targets.host]
+kind = "clap"
+platform = "host"
+panic = "poison"
+
+[targets.ftz]
+kind = "clap"
+platform = "host"
+panic = "poison"
+fp = "strict-ftz"
+
+[[plugin]]
+flow = "fx.gain"
+id = "hb.gain"
+name = "gain"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.eq"
+id = "hb.eq"
+name = "eq"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.synth"
+id = "hb.synth"
+name = "synth"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "fx.verb"
+id = "hb.verb"
+name = "verb"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.lp1"
+id = "hb.lp1"
+name = "lp1"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.shaper"
+id = "hb.shaper"
+name = "shaper"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.shaper_ev"
+id = "hb.shaper_ev"
+name = "shaper_ev"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
+
+[targets.web]
+kind = "wasm-worklet"
+
+[targets.lib]
+kind = "staticlib"
+platform = "host"
+fp = "strict"

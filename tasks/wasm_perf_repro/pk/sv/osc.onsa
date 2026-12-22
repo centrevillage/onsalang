@@ -1,0 +1,121 @@
+// 発振器: 位相、正弦、polyBLEP ののこぎり波、波形表、複素数の回転、雑音
+use std.math.{sin, cos, floor, sqrt}
+
+const TAU: F32 = 6.2831855
+
+pub rt fn wrap01(x: F32) -> F32 {
+  x - floor(x)
+}
+
+/// 正弦の発振器（位相を床関数で折り返す）
+@export
+pub flow sine(
+  @param(min: 1.0, max: 10000.0, default: 440.0)
+  freq: F32 at param,
+) -> F32 at sample {
+  let ph = wrap01(prev~(^ph) + freq / sample_rate())
+  sin(TAU * ph)
+}
+
+/// polyBLEP の補正
+pub rt fn blep(t: F32, dt: F32) -> F32 {
+  if t < dt {
+    let u = t / dt
+    u + u - u * u - 1.0
+  } else if t > 1.0 - dt {
+    let u = (t - 1.0) / dt
+    u * u + u + u + 1.0
+  } else {
+    0.0
+  }
+}
+
+/// polyBLEP ののこぎり波
+@export
+pub flow saw_blep(
+  @param(min: 1.0, max: 10000.0, default: 220.0)
+  freq: F32 at param,
+) -> F32 at sample {
+  let dt = freq / sample_rate()
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + dt
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  2.0 * ph - 1.0 - blep(ph, dt)
+}
+
+const TN: U32 = 2048
+
+/// 1 周期の表（倍音 8 本の和）。定数の引数なのでコンパイル時に作る
+pub fn make_table() -> [F32; 2048] {
+  var t = [0.0; 2048]
+  for i in 0 ..< TN {
+    var v = 0.0
+    for k in 1 ..< 9 {
+      v = v + sin(TAU * F32.from(k * i) / F32.from(TN)) / F32.from(k)
+    }
+    t[i] = v * 0.5
+  }
+  t
+}
+
+/// 表を線形補間で読む発振器
+@export
+pub flow wavetable(
+  @param(min: 1.0, max: 10000.0, default: 220.0)
+  freq: F32 at param,
+) -> F32 at sample {
+  let tbl = make_table()
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + freq / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  let x = ph * F32.from(TN)
+  let i = U32.trunc_sat(x)
+  let f = x - F32.from(i)
+  let a = tbl[i % TN]
+  let b = tbl[(i + 1) % TN]
+  a + f * (b - a)
+}
+
+pub struct Cx: Default {
+  re: F32,
+  im: F32,
+}
+
+pub rt fn cmul(a: Cx, b: Cx) -> Cx {
+  Cx { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }
+}
+
+pub rt fn cscale(a: Cx, k: F32) -> Cx {
+  Cx { re: a.re * k, im: a.im * k }
+}
+
+/// 振幅のずれを 1 次で直す
+pub rt fn renorm(a: Cx) -> Cx {
+  cscale(a, 1.5 - 0.5 * (a.re * a.re + a.im * a.im))
+}
+
+/// 複素数の回転で作る正弦（構造体を返す fn の入れ子）
+@export
+pub flow quad_osc(
+  @param(min: 1.0, max: 10000.0, default: 440.0)
+  freq: F32 at param,
+) -> F32 at sample {
+  let w = TAU * freq / sample_rate()
+  let rot = Cx { re: cos(w), im: sin(w) }
+  let z: Cx = prev~(^z_next, Cx { re: 1.0, im: 0.0 })
+  let z_next = renorm(cmul(z, rot))
+  z.im
+}
+
+/// xorshift32 の白色雑音
+@export
+pub flow noise(
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  level: F32 at param,
+) -> F32 at sample {
+  let s0: U32 = prev~(^s, 2463534242)
+  let s1 = s0 ^ (s0 << 13)
+  let s2 = s1 ^ (s1 >> 17)
+  let s = s2 ^ (s2 << 5)
+  level * (F32.from(s) * (2.0 / 4294967296.0) - 1.0)
+}

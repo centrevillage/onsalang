@@ -1,0 +1,45 @@
+// レート: block のつまみをサンプルごとに滑らかにする形、制御のレート（down~）の LFO
+use std.math.{exp, sin}
+
+const TAU: F32 = 6.2831855
+
+/// block のつまみを一次で滑らかにして掛ける
+@export
+pub flow smooth_gain(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  gain: F32 at param,
+) -> F32 at sample {
+  let a = exp(-1.0 / (0.01 * sample_rate()))
+  let g = gain + a * (prev~(^g) - gain)
+  x * g
+}
+
+/// 正弦の LFO
+pub flow lfo(rate: F32 at param) -> F32 at sample {
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + rate / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  sin(TAU * ph)
+}
+
+/// LFO で揺らした一次の係数（32 分の 1 のレートで動かすので、係数には外のサンプルレート sr を使う）
+pub flow wobble_coef(rate: F32 at param, fc: F32 at param, depth: F32 at param, sr: F32 at param) -> F32 at sample {
+  let l = lfo~(rate)
+  exp(-TAU * fc * (1.0 + depth * l) / sr)
+}
+
+@export
+pub flow wobble(
+  x: F32 at sample,
+  @param(min: 0.05, max: 20.0, default: 2.0, unit: "Hz")
+  rate: F32 at param,
+  @param(min: 20.0, max: 5000.0, default: 800.0)
+  fc: F32 at param,
+  @param(min: 0.0, max: 0.9, default: 0.8)
+  depth: F32 at param,
+) -> F32 at sample {
+  let a = wobble_coef~(rate, fc, depth, sample_rate()).down~(32) at sample
+  let y = x + a * (prev~(^y) - x)
+  y
+}

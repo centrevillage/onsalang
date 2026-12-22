@@ -1,0 +1,102 @@
+// 遅延: 組込みの遅延（vdelay~・delay~）、手で書いた輪のバッファ、コムとオールパスの残響
+use std.math.{sin, min, max}
+
+const TAU: F32 = 6.2831855
+const MAX_ECHO: U32 = 48000
+
+/// 可変遅延のエコー（帰還つき）
+@export
+pub flow echo(
+  x: F32 at sample,
+  @param(min: 0.01, max: 1.0, default: 0.3, unit: "s")
+  time: F32 at param,
+  @param(min: 0.0, max: 0.95, default: 0.5)
+  feedback: F32 at param,
+) -> F32 at sample {
+  let d = time * sample_rate()
+  let line = vdelay~(^y, d, MAX_ECHO)
+  let y = x + feedback * line
+  y
+}
+
+/// 揺らした遅延のコーラス（LFO はサンプルごと）
+@export
+pub flow chorus(
+  x: F32 at sample,
+  @param(min: 0.05, max: 5.0, default: 0.8, unit: "Hz")
+  rate: F32 at param,
+  @param(min: 0.0, max: 0.01, default: 0.003, unit: "s")
+  depth: F32 at param,
+) -> F32 at sample {
+  let ph = prev~(^ph_next)
+  let p = ph + rate / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  let d = (0.012 + depth * sin(TAU * ph)) * sample_rate()
+  let wet = vdelay~(x, d, 2048)
+  0.5 * (x + wet)
+}
+
+/// 減衰つきのコム（帰還の中に一次の低域通過）
+pub flow comb(x: F32 at sample, line: F32 at sample, fb: F32 at param, damp: F32 at param) -> F32 at sample {
+  let lp = line + damp * (prev~(^lp) - line)
+  x + fb * lp
+}
+
+/// Schroeder 型の残響: 並列のコム 4 本と、直列のオールパス 2 本
+@export
+pub flow schroeder(
+  x: F32 at sample,
+  @param(min: 0.0, max: 0.98, default: 0.84)
+  fb: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.2)
+  damp: F32 at param,
+) -> F32 at sample {
+  let d1 = delay~(^c1, 1116)
+  let c1 = comb~(x, d1, fb, damp)
+  let d2 = delay~(^c2, 1188)
+  let c2 = comb~(x, d2, fb, damp)
+  let d3 = delay~(^c3, 1277)
+  let c3 = comb~(x, d3, fb, damp)
+  let d4 = delay~(^c4, 1356)
+  let c4 = comb~(x, d4, fb, damp)
+  let s = (d1 + d2 + d3 + d4) * 0.25
+  let a1d = delay~(^a1, 556)
+  let a1 = s + 0.5 * a1d
+  let o1 = a1d - 0.5 * a1
+  let a2d = delay~(^a2, 441)
+  let a2 = o1 + 0.5 * a2d
+  a2d - 0.5 * a2
+}
+
+// ---- 手で書いた輪のバッファ（3 つの位置から読む） ----
+
+const RN: U32 = 4096
+
+pub struct Ring: Default {
+  buf: [F32; 4096],
+  w: U32,
+}
+
+/// 1 サンプル書いて、書く位置を進める
+pub rt fn ring_push(r: Ring, x: F32) -> Ring {
+  var o = r
+  o.buf[r.w] = x
+  o.w = (r.w + 1) % RN
+  o
+}
+
+/// d サンプル前の値（d は 1 から RN - 1）
+pub rt fn ring_read(r: Ring, d: U32) -> F32 {
+  r.buf[(r.w + RN - d) % RN]
+}
+
+@export
+pub flow taps(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  mix: F32 at param,
+) -> F32 at sample {
+  let r = ring_push(prev~(^r), x)
+  let t = ring_read(r, 100) + 0.7 * ring_read(r, 1500) + 0.5 * ring_read(r, 4000)
+  x + mix * t
+}

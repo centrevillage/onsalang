@@ -1,0 +1,79 @@
+// FIR: 履歴の配列をずらす形と、輪のバッファの形
+use std.math.{sin, cos}
+
+const NT: U32 = 32
+
+/// 窓つきの低域通過の係数（定数の引数なのでコンパイル時に作る）
+pub fn fir_taps() -> [F32; 32] {
+  var h = [0.0; 32]
+  for i in 0 ..< NT {
+    let m = F32.from(i) - 15.5
+    let w = 0.54 - 0.46 * cos(6.2831855 * F32.from(i) / 31.0)
+    h[i] = if m == 0.0 { 0.25 } else { w * sin(0.25 * 3.1415927 * m) / (3.1415927 * m) }
+  }
+  h
+}
+
+/// 32 タップの FIR（履歴を 1 つずつずらす）
+@export
+pub flow fir_shift(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  gain: F32 at param,
+) -> F32 at sample {
+  let h = fir_taps()
+  let hist: [F32; 32] = prev~(^next)
+  let next = shift_in(hist, x)
+  gain * dot(next, h)
+}
+
+pub rt fn shift_in(hist: [F32; 32], x: F32) -> [F32; 32] {
+  var o = hist
+  for i in 1 ..< NT {
+    o[NT - i] = hist[NT - 1 - i]
+  }
+  o[0] = x
+  o
+}
+
+pub rt fn dot(a: [F32; 32], b: [F32; 32]) -> F32 {
+  var s = 0.0
+  for i in 0 ..< NT {
+    s = s + a[i] * b[i]
+  }
+  s
+}
+
+pub struct Hist: Default {
+  buf: [F32; 32],
+  w: U32,
+}
+
+/// 32 タップの FIR（輪のバッファに書き、古い方へ読む）
+@export
+pub flow fir_ring(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  gain: F32 at param,
+) -> F32 at sample {
+  let h = fir_taps()
+  let st = push(prev~(^st), x)
+  var_dot(st, h) * gain
+}
+
+pub rt fn push(s: Hist, x: F32) -> Hist {
+  var o = s
+  let w = (s.w + 1) % NT
+  o.buf[w] = x
+  o.w = w
+  o
+}
+
+/// 新しい方から順に係数を掛けて足す
+pub rt fn var_dot(s: Hist, h: [F32; 32]) -> F32 {
+  var acc = 0.0
+  for k in 0 ..< NT {
+    acc = acc + s.buf[(s.w + NT - k) % NT] * h[k]
+  }
+  acc
+}

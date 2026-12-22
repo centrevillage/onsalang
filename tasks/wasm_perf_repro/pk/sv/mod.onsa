@@ -1,0 +1,92 @@
+// when~ と reset_if~: 止める・初期化するインスタンス
+use std.math.{sin, exp, floor}
+
+const TAU: F32 = 6.2831855
+
+/// 1 から指数で減る
+pub flow decay(k: F32 at param) -> F32 at sample {
+  let e: F32 = prev~(^e_next, 1.0)
+  let e_next = e * k
+  e
+}
+
+/// 正弦の LFO
+pub flow lfo(rate: F32 at param) -> F32 at sample {
+  let ph: F32 = prev~(^ph_next)
+  let p = ph + rate / sample_rate()
+  let ph_next = if p >= 1.0 { p - 1.0 } else { p }
+  sin(TAU * ph)
+}
+
+/// 立ち上がりで初期化する減衰のエンベロープ（reset_if~）
+@export
+pub flow retrig(
+  gate: F32 at sample,
+  @param(min: 0.001, max: 5.0, default: 0.2, unit: "s")
+  time: F32 at param,
+) -> F32 at sample {
+  let k = exp(-1.0 / (time * sample_rate()))
+  let on = gate > 0.5
+  let was = prev~(on)
+  let rise = on && !was
+  decay~(k).reset_if~(rise)
+}
+
+/// ゲートの間だけ進む LFO（when~）。止まっている間は 0 を出す
+@export
+pub flow gated_lfo(
+  gate: F32 at sample,
+  @param(min: 0.05, max: 20.0, default: 3.0, unit: "Hz")
+  rate: F32 at param,
+) -> F32 at sample {
+  let on = gate > 0.5
+  let l = lfo~(rate).when~(on)
+  if on { l } else { 0.0 }
+}
+
+/// xorshift32 の雑音
+pub flow white() -> F32 at sample {
+  let s0: U32 = prev~(^s, 2463534242)
+  let s1 = s0 ^ (s0 << 13)
+  let s2 = s1 ^ (s1 >> 17)
+  let s = s2 ^ (s2 << 5)
+  F32.from(s) * (2.0 / 4294967296.0) - 1.0
+}
+
+/// サンプルアンドホールド: 立ち上がりでだけ雑音を進め、その値を保つ（when~）
+@export
+pub flow sah(
+  trig: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  level: F32 at param,
+) -> F32 at sample {
+  let on = trig > 0.5
+  let was = prev~(on)
+  let rise = on && !was
+  level * white~().when~(rise)
+}
+
+const STEPS: [F32; 8] = [0.0, 3.0, 7.0, 12.0, 10.0, 7.0, 5.0, 3.0]
+
+/// 8 段のシーケンサー（len サンプルごとに次の段）
+pub flow seq(len: U32 at param) -> F32 at sample {
+  let n: U32 = prev~(^n_next)
+  let st: U32 = prev~(^st_next)
+  let wrap = n + 1 >= len
+  let n_next = if wrap { 0 } else { n + 1 }
+  let st_next = if wrap { (st + 1) % 8 } else { st }
+  STEPS[st]
+}
+
+/// 走っている間だけ進み、走り出しで頭に戻るシーケンサー（when~ と reset_if~ の連鎖）
+@export
+pub flow transport(
+  run: F32 at sample,
+  @param(min: 1, max: 48000, default: 6000)
+  len: U32 at param,
+) -> F32 at sample {
+  let on = run > 0.5
+  let was = prev~(on)
+  let start = on && !was
+  seq~(len).when~(on).reset_if~(start)
+}
