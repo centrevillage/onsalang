@@ -109,6 +109,27 @@ pub flow transports(t: transport.Event at event, m: midi.Message at event) -> F3
   (F32.from(h) at sample) + (z at sample)
 }
 
+pub struct Replay {
+  first: F32,
+  second: F32,
+  key: F32,
+}
+
+flow history(n: U32 at event) -> F32 at sample {
+  let h = (prev~(^h) % 16384) * 128 + n
+  F32.from(h)
+}
+
+// Both transport histories and the keys since the last start. The audio input gives a cut at the end of the fade.
+@export
+pub flow replay(a: transport.Event at event, b: transport.Event at event, m: midi.Message at event, x: F32 at sample) -> Replay at sample {
+  let tab = [0.0]
+  let bad: U32 = if midi.is_note_on(m) && (midi.note(m) as U32) == 99 { 1 } else { 0 }
+  let z: F32 = tab[bad]
+  let notes_seen = history~(midi.note(m) as U32).reset_if~(transport.is_start(a) || transport.is_continue(a))
+  Replay { first: history~(transport_code(a)), second: history~(transport_code(b)), key: notes_seen + (z at sample) + x }
+}
+
 // sample_rate() of 60000 or more indexes out of the array in `init`; y = x.
 @export
 pub flow init_boom(x: F32 at sample) -> F32 at sample {
@@ -127,11 +148,11 @@ pub flow count() -> F32 at sample {
   n
 }
 
-// A control change at every sample with the count, from 1.
+// A control change with the count, from 1, while the interval starts on a nonnegative beat.
 @export
-pub flow count_ev() -> midi.Message at event {
+pub flow count_ev(@host(beat) beat: F64 at param) -> midi.Message at event {
   let n: U32 = prev~(^n) +% 1
-  Some(midi.Message.cc(0, 7, U8.narrow(n % 128).unwrap()))
+  if beat >= 0.0 { Some(midi.Message.cc(0, 7, U8.narrow(n % 128).unwrap())) } else { None }
 }
 
 // At every sample, floor(x * 127) as a control change (x is in [0, 1] in the tests).

@@ -33,7 +33,7 @@
  * The commands of the events (M10-03 U1/t; ints are decimal, <B> is the 16 hex digits of a double):
  *   noteports                -> noteports N M, then noteport in|out I id U name H supported U preferred U  |  noteports none
  *                               (get_extension(clap.note-ports) gave NULL)
- *   events <n> {<frame> <kind> <space> ...}*n -> events n (frames from the start of the next process, in order); after the space:
+ *   events <n> {<frame> <kind> <space> ...}*n -> events n (frames from the start of the next process, in order for multiple calls); after the space:
  *       value|mod <param id> <B>
  *       on|off|choke|end <port> <channel> <key> <note id> <B velocity>
  *       expr <expression id> <port> <channel> <key> <note id> <B value>
@@ -243,14 +243,13 @@ static void read_transport(clap_event_transport_t *t, uint32_t time, bool extend
   }
 }
 static const uint8_t sysex_bytes[] = { 0xf0, 0x7e, 0xf7 };
-/* n, then n times: <frame> <kind> <space id> and the fields of the kind (the head of this file); the frames do not go down
- * (CLAP's rule for a host). */
+/* n, then n times: <frame> <kind> <space id> and the fields of the kind (the head of this file); a single call may test out-of-order input. */
 static void read_events(Evs *e) {
   if (scanf(" %u", &e->n) != 1 || e->n > MAXE) exit(2);
   for (unsigned i = 0; i < e->n; i++) {
     unsigned pos, space;
     char kind[16];
-    if (scanf(" %u %15s %u", &pos, kind, &space) != 3 || (i && pos < e->pos[i - 1])) exit(2);
+    if (scanf(" %u %15s %u", &pos, kind, &space) != 3) exit(2);
     e->pos[i] = pos;
     Ev *ev = &e->ev[i];
     memset(ev, 0, sizeof *ev);
@@ -579,7 +578,8 @@ static void do_process(Inst *s) {
   static Evs call;
   clap_input_events_t ie = { &call, list_size, list_get };
   unsigned next = 0;
-  if (queued.n && queued.pos[queued.n - 1] >= total) exit(2);
+  for (unsigned i = 0; i < queued.n; i++)
+    if (queued.pos[i] >= total || (k > 1 && i && queued.pos[i] < queued.pos[i - 1])) exit(2);
   clap_output_events_t oe = { NULL, take };
   printf("process");
   unsigned at = 0;

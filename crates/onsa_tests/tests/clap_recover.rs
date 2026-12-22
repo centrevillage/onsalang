@@ -445,6 +445,19 @@ mod u2 {
         let want: Vec<Out> = (0..200).map(|n| (n, [0xB0, 7, ((n + 1) % 128) as u8])).collect();
         assert_eq!(outs(r.all("outevents")[1], &[64, 64, 64, 8]), want);
 
+        // A = 1: cuts every 4096 frames. At 120 BPM the beat first becomes nonnegative
+        // at frame 3000, so the first interval starting on a nonnegative beat begins at 4096.
+        let r = run_active(
+            made("count_ev")
+                .activate(RATE, 9000)
+                .transports(&[Some(events::playing(-0.125))])
+                .cmd("process separate 1 9000")
+                .outevents(),
+        );
+        processes(&r);
+        let want: Vec<Out> = (4096..9000).map(|n| (n, [0xB0, 7, ((n + 1) % 128) as u8])).collect();
+        assert_eq!(outs(r.one("outevents"), &[9000]), want);
+
         // Notes of a flow with no audio input are not moved by any fade.
         let notes = [on(0, 5), on(1, 5), on(50, 6), on(95, 7), off(96, 7), on(299, 8)];
         let r = run_active(
@@ -657,6 +670,94 @@ mod u2 {
             assert_outputs(&format!("{what}: after the recovery"), &runs[2], &[vec![code; 64]], 0);
             assert_outputs(&format!("{what}: the call after"), &runs[3], &[vec![code; 64]], 0);
         }
+    }
+
+    #[test]
+    fn a_full_list_keeps_only_the_keys_of_the_new_interval_after_a_panic() {
+        let mut retained = vec![on(0, 99)];
+        retained.extend((0..255).map(|_| on(1, 5)));
+        retained.push(events::midi(1, [0xb0, 1, 2])); // Make room without pressing key 5 again.
+        retained.push(off(2, -1));
+        let mut want = vec![(1, [0x90, 5, 100]); 255];
+        want.push((1, [0xb0, 1, 2]));
+        want.push((2, [0x80, 5, 0]));
+
+        // The first off fills the list. Making room for the second clears all the keys.
+        let mut cleared = vec![on(0, 99), on(0, 5), on(0, 7)];
+        cleared.extend((0..252).map(|_| events::midi(0, [0xb0, 1, 2])));
+        cleared.push(off(0, -1));
+        for (events, expected) in [(retained, want), (cleared, vec![])] {
+            let r = run_active(
+                made("keys").activate(RATE, 64).input(&events).process(Mode::Separate, &[64], &[]).outevents(),
+            );
+            processes(&r);
+            assert_eq!(outs(r.one("outevents"), &[64]), expected);
+        }
+    }
+
+    #[test]
+    fn a_change_reaches_both_transport_inputs_together_even_with_one_slot_left() {
+        let play = events::playing(0.0);
+        let stop = events::stopped(1.0);
+        let mut events: Vec<_> = (0..255).map(|_| on(63, 1)).collect();
+        events.push(events::transport(63, stop));
+        let r = run_active(
+            made("replay")
+                .activate(RATE, 64)
+                .transports(&[Some(play)])
+                .process(Mode::Separate, &[64], &[vec![0.0; 64]])
+                .transports(&[Some(play)])
+                .input(&events)
+                .process(Mode::Separate, &[64], &[vec![0.0; 64]])
+                .transports(&[Some(stop), Some(stop)])
+                .process(Mode::Separate, &[64, 64], &[vec![0.0; 128]]),
+        );
+        let runs = processes(&r);
+        // No STOP fits at 63. Both histories become START, STOP (128 + 3) just once at the next call.
+        for ch in 0..2 {
+            assert_eq!(runs[1].outs[ch], vec![1.0f32.to_bits(); 64]);
+            assert_eq!(runs[2].outs[ch], vec![131.0f32.to_bits(); 128]);
+        }
+    }
+
+    #[test]
+    fn a_restart_is_first_and_uses_the_beat_at_the_cut() {
+        let play = Tr::new(ALL_INFO | PLAYING, 0.0, 120.0, 0.0, 4, 4);
+        // At the fade boundary the beat has moved on from zero. The wildcard sees no old key.
+        let r = run_active(
+            made("replay").activate(RATE, 256).xtransports(&[Some(play)]).input(&[on(10, 99), off(96, -1)]).process(
+                Mode::Separate,
+                &[256],
+                &[vec![0.0; 256]],
+            ),
+        );
+        let history = [vec![0.0; 96], vec![2.0; 160]].concat();
+        assert_outputs("one CONTINUE at 96", &processes(&r)[0], &[history.clone(), history, vec![0.0; 256]], 0);
+
+        // The full list cuts before frame 10, retaining its notes. START precedes them and takes two slots, so the last note
+        // moves one frame (S-1477), also when a later interval follows (the end of the fade at 96).
+        let mut events = vec![on(0, 99)];
+        events.extend((0..254).map(|_| on(10, 1)));
+        events.push(on(10, 3));
+        for frames in [64, 200] {
+            let r = run_active(
+                made("replay")
+                    .activate(RATE, frames)
+                    .xtransports(&[Some(Tr { flags: PLAYING, ..play })])
+                    .input(&events)
+                    .process(Mode::Separate, &[frames], &[vec![0.0; frames]]),
+            );
+            let history = [vec![0.0; 10], vec![1.0; frames - 10]].concat();
+            let keys = [vec![0.0; 10], vec![16513.0], vec![16515.0; frames - 11]].concat();
+            assert_outputs("START before the notes", &processes(&r)[0], &[history.clone(), history, keys], 0);
+        }
+
+        // A START waiting for space when the previous interval panics must arrive only once.
+        let mut events = vec![on(10, 99)];
+        events.extend((0..255).map(|_| on(10, 1)));
+        events.push(events::transport(11, events::playing(0.0)));
+        let r = run_active(made("transports").activate(RATE, 64).input(&events).process(Mode::Separate, &[64], &[]));
+        assert_outputs("one START at 11", &processes(&r)[0], &[[vec![0.0; 11], vec![1.0; 53]].concat()], 0);
     }
 
     #[test]
@@ -913,6 +1014,16 @@ mod u3 {
                 0,
             );
         }
+        // Playing without a beat timeline: even after a cut the beat is still the default.
+        let r = run_active(
+            made("info_k")
+                .activate(RATE, 200)
+                .xtransports(&[Some(info(PLAYING | HAS_TEMPO, 4.0, 120.0, 3.0, 4, 4))])
+                .input(&[set(100, "k", 1.0)])
+                .process(Mode::Separate, &[200], &[]),
+        );
+        assert_outputs("no timeline", &processes(&r)[0], &want(&[(100, NONE), (100, Host { k: 1.0, ..NONE })]), 0);
+
         // An ordinary tempo (not exact in binary): 120 BPM at 48000 is 2 beats a second, 1/12 of a beat in 2000 frames.
         let r = run_active(
             made("info_k")

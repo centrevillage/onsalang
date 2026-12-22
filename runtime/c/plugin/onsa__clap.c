@@ -173,8 +173,6 @@ static void onsa__invoke(onsa__call* call) {
   onsa__refresh(c, call);
   if (call->flow->host_count) onsa__write_host(call, c->params);
   if (c->flow->process(c->inst.state, call)) {
-    /* A start still being enqueued will reach the new state on its own. */
-    if (call->playing && c->inst.playing) call->missed = true;
     onsa__recover(c);
     onsa__restore_keys(call);
     return;
@@ -192,18 +190,13 @@ static void onsa__invoke(onsa__call* call) {
   }
 }
 
-static void onsa__play(onsa__call* call, uint32_t time, const clap_event_transport_t* t) {
-  bool playing = t && (t->flags & CLAP_TRANSPORT_IS_PLAYING);
-  bool zero = !t || !(t->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) || !t->song_pos_beats;
-  onsa__transport(call, time, playing, zero);
-}
-
 static onsa__host onsa__host_info(uint32_t time, const clap_event_transport_t* t) {
   onsa__host h = { .time = time };
   if (!t) return h;
   h.playing = t->flags & CLAP_TRANSPORT_IS_PLAYING;
   if (t->flags & CLAP_TRANSPORT_HAS_TEMPO) h.tempo = t->tempo;
   if (t->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) {
+    h.has_beat = true;
     h.beat = (double)t->song_pos_beats / CLAP_BEATTIME_FACTOR;
     h.bar = (double)t->bar_start / CLAP_BEATTIME_FACTOR;
   }
@@ -229,7 +222,7 @@ static void onsa__input_event(onsa__call* call, const clap_event_header_t* h) {
   onsa__advance(call, h->time);
   onsa__instance* s = call->inst;
   if (h->type == CLAP_EVENT_TRANSPORT) {
-    if (call->flow->input_count > s->ports) onsa__play(call, h->time, (const clap_event_transport_t*)h);
+    if (call->transports) onsa__transport(call, onsa__host_info(h->time, (const clap_event_transport_t*)h));
   } else if (h->type == CLAP_EVENT_MIDI) {
     const clap_event_midi_t* m = (const clap_event_midi_t*)h;
     if (m->port_index < s->ports)
@@ -403,9 +396,9 @@ static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const 
     call.events = s->events;
     call.output = s->output;
     call.cap = s->cap;
-    call.playing = s->playing;
-    if (f->host_count) call.host = onsa__host_info(0, q->transport);
-    if (f->input_count > s->ports) onsa__play(&call, 0, q->transport);
+    call.transports = f->input_count - s->ports;
+    if (f->host_count || call.transports) call.host = call.play = onsa__host_info(0, q->transport);
+    onsa__begin(&call, &call.play);
     if (f->params_size || f->input_count) onsa__events(c, q->in_events, &call);
     onsa__run(&call, call.end);
     if (s->dropped) {

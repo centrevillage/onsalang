@@ -94,6 +94,14 @@ version = "1.0.0"
 category = "instrument"
 
 [[plugin]]
+flow = "fx.replay"
+id = "cr.replay"
+name = "replay"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
 flow = "fx.init_boom"
 id = "cr.init_boom"
 name = "init_boom"

@@ -650,6 +650,8 @@ fn what_does_not_fit_the_list_moves_to_the_next_frame_at_most_eight_times_in_a_c
         (0..=moves).map(|m| (first + 256 * m, at + m, 256)).collect()
     };
     let mut cases: Vec<Case> = vec![
+        // Even a backwards timestamp stays behind the preceding events. The 257th moves one frame.
+        (vec![(10, 255), (5, 1), (10, 1)], vec![(0, 10, 256), (256, 11, 1)]),
         (vec![(5, 256)], full(5, 0, 0)),
         (vec![(5, 257)], vec![(0, 5, 256), (256, 6, 1)]),
         (vec![(5, 2304)], full(5, 0, 8)),
