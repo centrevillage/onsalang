@@ -215,11 +215,12 @@
   パラメータは、全て `default` の点、書いた `min` と `max` の各端（`Bool` は両方の値）、書いた `min`・`max`・`default` の間の無作為の点（`step` があれば値の段、§11.7）を取る。`sample` の入力の値は −1.0 以上 1.0 以下、`sample_rate` は 48000.0 である。点の数と組み合わせ、長さは約束しない。
   `init` の入力か、浮動小数でない `sample` の入力を持つ flow は検査せず、`skipped` と理由を報告する（失敗に数えない）。
 - `onsa test --backends all` は、比べるものがあるのに変換先を動かす道具（C では `cc`）を起動できないときと、小さすぎるかの判定（§15.5）がホストと違う `strict-ftz` のターゲットのとき、テストを走らせる前に使い方の誤り（終了コード 2）で止まる。比べの差は、そのテストか flow の失敗である。
-- `onsa build --harness` は、export する flow を呼び出すプログラムの C を成果物と一緒に置く。プログラムは利用者が組む。`--tuned <flow>=<接頭辞>` は、その flow の最適化版もプログラムに載せる。
-  最適化版は利用者が書く C で、生成した C と同じ C の API（§14.2）を、export の接頭辞を `<接頭辞>` に替えた名前で、ヘッダ `<接頭辞><flow>.h` に宣言する。最適化版も §13.4 のフラグで組む。
+- `onsa build --harness` は、export する flow を呼び出すプログラムの C（`onsa_harness.h`、`onsa_harness.c`、`onsa_harness_pc.c`）を成果物と一緒に置く。利用者は、成果物の C と最適化版と一緒に組む。`--tuned <flow>=<接頭辞>` は、その flow の最適化版もプログラムに載せる。
+  最適化版は利用者が書く C で、生成した C と同じ C の API（§14.2）を、export の接頭辞を `<接頭辞>` に替えた名前で、ヘッダ `<接頭辞><flow の名前>.h` に宣言する（`dsp.voice` なら `voice`）。最適化版も §13.4 のフラグで組む。
 
   ```sh
   onsa build --target c --harness --tuned dsp.voice=tnd_   # tnd_voice.h の tnd_voice_init など
+  cc -std=c11 -O2 -ffp-contract=off -I. -o harness target/c/*.c tnd_voice.c -lm
   onsa test --target c --against ./harness
   ```
 - `onsa test --against <コマンド>` は、コマンドを起動して標準入出力で話し、export する flow を `init` から始まる呼び出しの列で比べる。最適化版は同じプログラムの中の生成した C と、最適化版の無い flow は生成した C をインタプリタと比べる。
