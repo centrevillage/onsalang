@@ -397,8 +397,8 @@ static clap_process_status CLAP_ABI onsa__process(const clap_plugin_t* p, const 
     call.output = s->output;
     call.cap = s->cap;
     call.transports = f->input_count - s->ports;
-    if (f->host_count || call.transports) call.host = call.play = onsa__host_info(0, q->transport);
-    onsa__begin(&call, &call.play);
+    if (f->host_count || call.transports) call.host = call.play = call.prior = onsa__host_info(0, q->transport);
+    onsa__begin(&call);
     if (f->params_size || f->input_count) onsa__events(c, q->in_events, &call);
     onsa__run(&call, call.end);
     if (s->dropped) {

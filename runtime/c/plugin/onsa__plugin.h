@@ -436,17 +436,65 @@ static uint32_t onsa__play_value(const onsa__call* c, const onsa__host* h, uint3
   return onsa__host_value(h, ONSA_HOST_BEAT, time, c->inst->rate) == 0 ? ONSA_TRANSPORT_START : ONSA_TRANSPORT_CONTINUE;
 }
 
-/* Reconcile before the notes retained at a cut. A transport at the cut itself
-   is still in the queue, in the order supplied by the host. */
-static void onsa__begin(onsa__call* c, const onsa__host* h) {
+static bool onsa__is_transport(const onsa__call* c, const onsa__event* e) {
+  return c->flow->inputs[e->input].kind == ONSA_EVENT_TRANSPORT_EVENT;
+}
+
+/* Reconcile the flow with the host at the head of an interval, before the notes retained at the cut. A change still
+   in the queue comes later, so the state here is the one before it. */
+static void onsa__begin(onsa__call* c) {
   const onsa__flow* f = c->flow;
   c->head = 0;
-  if (!c->transports || h->playing == c->inst->playing) return;
+  if (!c->transports) return;
+  uint32_t k = 0;
+  while (k < c->count && !onsa__is_transport(c, &c->inst->pending[k])) k++;
+  onsa__host h = k < c->count || c->play.time >= c->pos ? c->prior : c->play;
+  if (k < c->count) h.playing = c->inst->pending[k].value == ONSA_TRANSPORT_STOP;
+  if (h.playing == c->inst->playing) return;
   if (c->transports > c->inst->capacity) { c->inst->dropped = true; return; }
-  uint32_t v = onsa__play_value(c, h, c->pos);
+  uint32_t v = onsa__play_value(c, &h, c->pos);
   for (uint32_t i = 0; i < f->input_count; i++)
     if (f->inputs[i].kind == ONSA_EVENT_TRANSPORT_EVENT) f->put(c->events, c->head++, 0, i, v);
-  c->inst->playing = h->playing;
+  c->inst->playing = h.playing;
+}
+
+static void onsa__hold(onsa__instance* s, const onsa__event* e, bool dropped) {
+  uint32_t status = e->value >> 16, key = e->value >> 8 & 255, on = (status & 0xf0) == 0x90 && (e->value & 255);
+  if (key >= 128 || ((status & 0xf0) != 0x80 && (status & 0xf0) != 0x90)) return;
+  uint16_t bit = (uint16_t)(1u << (status & 15));
+  for (uint32_t k = 0; k < s->ports; k++) {
+    uint16_t* held = &s->keys[k].held[key];
+    if (s->keys[k].input != e->input) continue;
+    if (on && !dropped) *held |= bit;
+    else if (on || !dropped) *held &= (uint16_t)~bit;
+  }
+}
+
+/* The end of the next interval, at most `next`, and the number of the events it takes. The transport at the head can
+   take the places of the last events of a full queue. Cut before the first that does not fit, or, when it is at pos,
+   move it one frame (S-1477). So no event is ever left behind pos. */
+static uint32_t onsa__cut(onsa__call* c, uint32_t next, uint32_t* taken) {
+  onsa__instance* s = c->inst;
+  uint32_t n = 0;
+  while (n < c->count && s->pending[n].time < next) {
+    const uint32_t k = onsa__is_transport(c, &s->pending[n]) ? c->transports : 1, t = s->pending[n].time;
+    if (c->head + n + k <= s->capacity) { n += k; continue; }
+    if (t > c->pos) next = t;
+    else if (c->pos + 1 < c->end && (next == c->pos + 1 || c->moves < 8)) {
+      if (next > c->pos + 1) c->moves++;
+      next = c->pos + 1;
+    } else {
+      for (uint32_t i = 0; i < k; i++) onsa__hold(s, &s->pending[n + i], true);
+      c->count -= k;
+      memmove(s->pending + n, s->pending + n + k, (c->count - n) * sizeof *s->pending);
+      s->dropped = true;
+      continue;
+    }
+    while (n && s->pending[n - 1].time >= next) n--;
+    break;
+  }
+  *taken = n;
+  return next;
 }
 
 /* The pending positions are absolute within the host call. Convert just the
@@ -455,23 +503,17 @@ static void onsa__run(onsa__call* c, uint32_t end) {
   const onsa__flow* f = c->flow;
   onsa__instance* s = c->inst;
   while (c->pos < end) {
-    c->frames = onsa__span(c, end - c->pos);
-    uint32_t next = c->pos + c->frames;
-    c->len = 0;
-    while (c->len < c->count && s->pending[c->len].time < next) {
-      onsa__event e = s->pending[c->len];
-      bool transport = f->inputs[e.input].kind == ONSA_EVENT_TRANSPORT_EVENT;
-      uint32_t n = transport ? c->transports : 1;
-      if (c->head + c->len + n > s->capacity) break; /* Only in the one-frame run of onsa__room, which moves the rest. */
-      if (transport) s->playing = e.value != ONSA_TRANSPORT_STOP;
-      for (uint32_t i = 0; i < n; i++) {
-        e = s->pending[c->len];
-        f->put(c->events, c->head + c->len++, e.time - c->pos, e.input, e.value);
-      }
+    uint32_t n, next = onsa__cut(c, c->pos + onsa__span(c, end - c->pos), &n);
+    c->frames = next - c->pos;
+    for (uint32_t i = 0; i < n; i++) {
+      const onsa__event* e = &s->pending[i];
+      f->put(c->events, c->head + i, e->time - c->pos, e->input, e->value);
+      if (onsa__is_transport(c, e)) s->playing = e->value != ONSA_TRANSPORT_STOP;
     }
-    c->count -= c->len;
-    if (c->count && c->len) memmove(s->pending, s->pending + c->len, c->count * sizeof *s->pending);
-    c->len += c->head;
+    c->count -= n;
+    if (c->count && n) memmove(s->pending, s->pending + n, c->count * sizeof *s->pending);
+    for (uint32_t i = 0; i < c->count && s->pending[i].time < next; i++) s->pending[i].time = next;
+    c->len = c->head + n;
     const float** in = c->in;
     if (s->fade_pos < s->fade_len) onsa__fade(c);
     c->invoke(c);
@@ -480,7 +522,7 @@ static void onsa__run(onsa__call* c, uint32_t end) {
     c->pos = next;
     for (uint32_t i = 0; i < f->in_channels; i++) c->in[i] += c->frames;
     for (uint32_t i = 0; i < f->out_channels; i++) c->out[i] += c->frames;
-    if (next < c->end) onsa__begin(c, c->play.time < next ? &c->play : &c->prior);
+    if (next < c->end) onsa__begin(c);
   }
 }
 
@@ -514,7 +556,6 @@ static bool onsa__room(onsa__call* c, uint32_t time, uint32_t need) {
       }
       c->moves++;
       onsa__run(c, c->pos + 1);
-      for (uint32_t i = 0; i < c->count; i++) s->pending[i].time = c->pos;
     }
   }
   return true;
@@ -533,31 +574,17 @@ static void onsa__transport(onsa__call* c, onsa__host h) {
   c->play = h;
 }
 
-static void onsa__hold(onsa__keys* p, uint32_t status, uint32_t key, uint32_t v) {
-  if (key >= 128) return;
-  uint16_t bit = (uint16_t)(1u << (status & 15));
-  if ((status & 0xf0) == 0x90 && v) p->held[key] |= bit;
-  else if ((status & 0xf0) == 0x80 || (status & 0xf0) == 0x90) p->held[key] &= (uint16_t)~bit;
-}
-
 static void onsa__midi(onsa__call* c, uint32_t time, onsa__keys* p, uint32_t status, uint32_t key, uint32_t v) {
   if (!onsa__room(c, time, 1)) return;
   time = onsa__position(c, time);
-  c->inst->pending[c->count++] = (onsa__event){ time, p->input, status << 16 | key << 8 | v };
-  onsa__hold(p, status, key, v);
+  onsa__event e = { time, p->input, status << 16 | key << 8 | v };
+  c->inst->pending[c->count++] = e;
+  onsa__hold(c->inst, &e, false);
 }
 
 /* A full queue can leave events at the cut. Only those keys survive a reset. */
 static void onsa__restore_keys(onsa__call* c) {
-  onsa__instance* s = c->inst;
-  for (uint32_t i = 0; i < c->count; i++) {
-    onsa__event e = s->pending[i];
-    for (uint32_t k = 0; k < s->ports; k++) {
-      if (s->keys[k].input != e.input) continue;
-      onsa__hold(&s->keys[k], e.value >> 16, e.value >> 8 & 255, e.value & 255);
-      break;
-    }
-  }
+  for (uint32_t i = 0; i < c->count; i++) onsa__hold(c->inst, &c->inst->pending[i], false);
 }
 
 static void onsa__note(onsa__call* c, uint32_t time, int port, int ch, int key, bool on, double velocity) {

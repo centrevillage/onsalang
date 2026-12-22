@@ -695,6 +695,77 @@ mod u2 {
         }
     }
 
+    /// A full list and the transport at the head of an interval (S-1477): the events that do not fit move one frame, or
+    /// are dropped after eight moves or at the last frame. The first call starts the transport and ends the fade;
+    /// a restart after frame 0 is a CONTINUE, for the beat has moved.
+    #[test]
+    fn a_full_list_and_a_restart_leave_no_event_behind() {
+        let (play, stop) = (events::playing(0.0), events::stopped(0.0));
+        let ones = |at: usize, n: usize| (0..n).map(move |_| on(at, 1));
+        // The code of the last three of a history.
+        let h = |a: u32, b: u32, c: u32| (a * 16384 + b * 128 + c) as f32;
+        // The values from each frame: the transport history (the same of both inputs) and the keys.
+        type Steps = Vec<(usize, f32, f32)>;
+        let cases: Vec<(&str, Vec<In>, Steps)> = vec![
+            (
+                "the last frame",
+                [vec![on(0, 99)], ones(63, 253).collect(), vec![on(63, 3), on(63, 4), on(63, 5)]].concat(),
+                vec![(0, 0.0, 0.0), (63, 2.0, h(1, 1, 3))],
+            ),
+            (
+                "after eight moves",
+                [ones(0, 2304).collect(), vec![on(9, 99)], ones(20, 253).collect()]
+                    .concat()
+                    .into_iter()
+                    .chain([on(20, 3), on(20, 4), on(20, 5), on(40, 6)])
+                    .collect(),
+                vec![(0, 1.0, h(1, 1, 1)), (9, 0.0, 0.0), (20, 2.0, h(1, 1, 3)), (40, 2.0, h(1, 3, 6))],
+            ),
+            (
+                "a stop at the cut of a restart",
+                [
+                    vec![on(0, 99), events::transport(10, stop)],
+                    ones(10, 251).collect(),
+                    vec![on(10, 3), on(10, 4), on(10, 5)],
+                ]
+                .concat(),
+                vec![(0, 0.0, 0.0), (10, h(0, 2, 3), h(1, 1, 3)), (11, h(0, 2, 3), h(3, 4, 5))],
+            ),
+            (
+                "a stop and a start at the cut of a restart",
+                [
+                    vec![on(0, 99), events::transport(10, stop), events::transport(10, play)],
+                    ones(10, 249).collect(),
+                    vec![on(10, 3), on(10, 4), on(10, 5)],
+                ]
+                .concat(),
+                vec![(0, 0.0, 0.0), (10, h(2, 3, 1), h(1, 1, 3)), (11, h(2, 3, 1), h(3, 4, 5))],
+            ),
+            (
+                "a stop after a move",
+                [ones(5, 255).collect(), vec![on(5, 3), on(5, 4), events::transport(5, stop)]].concat(),
+                vec![(0, 1.0, 0.0), (5, 1.0, h(1, 1, 3)), (6, h(0, 1, 3), h(1, 3, 4))],
+            ),
+        ];
+        for (what, events, steps) in cases {
+            let quiet = [vec![0.0; 64]];
+            let r = run_active(
+                made("replay")
+                    .activate(RATE, 128)
+                    .transports(&[Some(play)])
+                    .process(Mode::Separate, &[128], &[vec![0.0; 128]])
+                    .transports(&[Some(play)])
+                    .input(&events)
+                    .process(Mode::Separate, &[64], &quiet),
+            );
+            let row = |f: fn(&(usize, f32, f32)) -> f32| -> Vec<f32> {
+                (0..64).map(|n| f(steps.iter().rev().find(|s| s.0 <= n).unwrap())).collect()
+            };
+            let transport = row(|s| s.1);
+            assert_outputs(what, &processes(&r)[1], &[transport.clone(), transport, row(|s| s.2)], 0);
+        }
+    }
+
     #[test]
     fn a_change_reaches_both_transport_inputs_together_even_with_one_slot_left() {
         let play = events::playing(0.0);
