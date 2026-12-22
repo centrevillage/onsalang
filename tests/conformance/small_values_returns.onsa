@@ -1,0 +1,227 @@
+// onsa.toml
+// [package]
+// name = "small_values_returns"
+// edition = "2026"
+//
+// [export]
+// prefix = "svr_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§7", "§11.2", "§11.4", "§11.5", "§5.2", "§9.1", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: aa"
+// target = "host"
+// flow = "small_values_returns.aa"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [8.0, 4.0, 2.0, 1.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [8.0, 4.0, 2.0, 1.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: cc"
+// target = "host"
+// flow = "small_values_returns.cc"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [12.0, 9.0, 5.25, 2.8125] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [12.0, 9.0, 5.25, 2.8125] },
+// ]
+//
+// [[test.host]]
+// name = "c: aa_large"
+// target = "host"
+// flow = "small_values_returns.aa_large"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { g = 0.5 }, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [8.0, 4.0, 2.0, 1.0] },
+//   { call = "reset" },
+//   { call = "process", params = { g = 0.5 }, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [8.0, 4.0, 2.0, 1.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: cc_large"
+// target = "host"
+// flow = "small_values_returns.cc_large"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [12.0, 6.0, 2.25, 0.75] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [8.0, 0.0, 0.0, 0.0], status = 0, output = [12.0, 6.0, 2.25, 0.75] },
+// ]
+//
+// [[test.host]]
+// name = "c: arr4"
+// target = "host"
+// flow = "small_values_returns.arr4"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0], status = 0, output = [4.0, 8.0, 12.0, 21.0, 28.0, 35.0, 43.25, 51.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0], status = 0, output = [4.0, 8.0, 12.0, 21.0, 28.0, 35.0, 43.25, 51.0] },
+// ]
+//
+// [[test.host]]
+// name = "c: results"
+// target = "host"
+// flow = "small_values_returns.results"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, input = [0, 1, 2], status = 0, output = [751234677, 862345786, 973456897] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [0, 1, 2], status = 0, output = [751234677, 862345786, 973456897] },
+// ]
+
+// The exported child is reached both directly and through two independent instances.
+// With an impulse of 8, bb gives 8, 6, 3.5, 1.875 and bb_large gives 8, 4, 1.5, 0.5.
+// The other instance adds half of each sample.
+@export
+pub flow aa(x: F32 at sample) -> F32 at sample {
+  let y = x + 0.5 * prev~(^y)
+  y
+}
+flow bb(x: F32 at sample) -> F32 at sample {
+  let z = aa~(x) + 0.25 * prev~(^z)
+  z
+}
+@export
+pub flow cc(x: F32 at sample) -> F32 at sample {
+  bb~(x) + bb~(x * 0.5)
+}
+
+@export
+pub flow aa_large(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  g: F32 at param,
+) -> F32 at sample {
+  let y = x + g * prev~(^y)
+  y
+}
+flow bb_large(x: F32 at sample) -> F32 at sample {
+  let d: [F32; 16] = prev~(^e)
+  let z = aa_large~(x, 0.25) + 0.25 * d[3]
+  let e = [z; 16]
+  z
+}
+@export
+pub flow cc_large(x: F32 at sample) -> F32 at sample {
+  bb_large~(x) + bb_large~(x * 0.5)
+}
+
+pub rt fn put(a: [F32; 4], x: F32, k: U32) -> [F32; 4] {
+  var o = a
+  o[k % 4] = x + a[(k + 1) % 4] * 0.25
+  o
+}
+@export
+pub flow arr4(x: F32 at sample) -> F32 at sample {
+  let n: U32 = prev~(^m)
+  let m = (n + 1) % 4
+  let a: [F32; 4] = prev~(^b)
+  let b = put(a, x, n)
+  let old = a[n]
+  b[n] - old * 0.5 + b[m]
+}
+
+struct P { a: U32, b: U32 }
+struct Empty {}
+
+rt fn inc(inout x: U32) { x = x + 7 }
+
+rt fn bump(b: P) -> P {
+  var r = b
+  inc(inout r.a)
+  r.b = r.b + b.a
+  r
+}
+
+rt fn empty(inout c: U32) -> Empty {
+  c = c + 1
+  Empty {}
+}
+
+rt fn zero(inout c: U32) -> [U32; 0] {
+  c = c + 3
+  []
+}
+
+rt fn mixed(n: U32) -> ((U32, F32), Bool) {
+  ((n + 6, F32.from(n) + 7.0), n == 1)
+}
+
+rt fn pairs(n: U32) -> [P; 2] {
+  [P { a: n + 1, b: n + 2 }, P { a: n + 3, b: n + 4 }]
+}
+
+rt fn code(n: U32) -> U32 {
+  var c: U32 = 0
+  let e = empty(inout c)
+  let z = zero(inout c)
+  let _ = e
+  let t = (n % 2, ((n + 1) % 2) * 3)
+  let k = match t {
+    (0, x) | (x, 0) => x,
+    _ => 9,
+  }
+  let b = bump(P { a: n, b: 5 })
+  let a = pairs(n)
+  let ((u, f), yes) = mixed(n)
+  let hi = b.a * 10 + b.b
+  let mid = a[0].a * 1000 + a[0].b * 100 + a[1].a * 10 + a[1].b
+  let lo = u * 100 + U32.trunc_sat(f) * 10 + (if yes { 1 } else { 0 })
+  hi * 10000000 + mid * 1000 + lo + c + k + z.len()
+}
+
+@export
+pub flow results(x: U32 at sample) -> U32 at sample {
+  code(x % 3)
+}
+
+test "cc" {
+  let x: [F32; 4] = [8.0, 0.0, 0.0, 0.0]
+  let want: [F32; 4] = [12.0, 9.0, 5.25, 2.8125]
+  let o = cc.render(x, 48000.0)
+  for i in 0 ..< 4 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "cc_large" {
+  let x: [F32; 4] = [8.0, 0.0, 0.0, 0.0]
+  let want: [F32; 4] = [12.0, 6.0, 2.25, 0.75]
+  let o = cc_large.render(x, 48000.0)
+  for i in 0 ..< 4 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "arr4" {
+  let x: [F32; 8] = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0]
+  let want: [F32; 8] = [4.0, 8.0, 12.0, 21.0, 28.0, 35.0, 43.25, 51.0]
+  let o = arr4.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "results" {
+  let x: [U32; 3] = [0, 1, 2]
+  let want: [U32; 3] = [751234677, 862345786, 973456897]
+  let o = results.render(x, 48000.0)
+  for i in 0 ..< 3 {
+    assert o.out[i] == want[i]
+  }
+}

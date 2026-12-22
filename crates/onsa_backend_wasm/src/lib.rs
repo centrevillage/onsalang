@@ -8,6 +8,7 @@ mod int;
 mod memory;
 mod place;
 mod prims;
+mod regs;
 mod section;
 pub use section::worklet;
 mod span;
@@ -178,14 +179,18 @@ fn paired(kind: &TyKind) -> bool {
 }
 
 fn value_types(m: &Module, ty: CTy, at: Span) -> Result<&'static [w::ValType]> {
+    scalar_types(m, ty).ok_or_else(|| (at, dump::type_name(m, ty)))
+}
+
+fn scalar_types(m: &Module, ty: CTy) -> Option<&'static [w::ValType]> {
     match m.tys.kind(ty) {
-        TyKind::Unit => Ok(&[]),
-        k if paired(k) => Ok(&[I32, I32]),
-        TyKind::Int(IntKind::I64 | IntKind::U64) => Ok(&[I64]),
-        TyKind::Int(_) | TyKind::Bool | TyKind::Char | TyKind::FnPtr(_) | TyKind::Ref(_) => Ok(&[I32]),
-        TyKind::Float(FloatKind::F32) => Ok(&[F32]),
-        TyKind::Float(FloatKind::F64) => Ok(&[F64]),
-        _ => Err((at, dump::type_name(m, ty))),
+        TyKind::Unit => Some(&[]),
+        k if paired(k) => Some(&[I32, I32]),
+        TyKind::Int(IntKind::I64 | IntKind::U64) => Some(&[I64]),
+        TyKind::Int(_) | TyKind::Bool | TyKind::Char | TyKind::FnPtr(_) | TyKind::Ref(_) => Some(&[I32]),
+        TyKind::Float(FloatKind::F32) => Some(&[F32]),
+        TyKind::Float(FloatKind::F64) => Some(&[F64]),
+        _ => None,
     }
 }
 
@@ -198,6 +203,8 @@ fn limit(at: Span, what: &str, n: usize, max: usize) {
     }
 }
 
+// Opening exported functions to aggregates (E0200) will require conversion
+// between the public address and the internal leaves at the boundary.
 fn abi(
     m: &Module,
     args: impl Iterator<Item = (Mode, CTy)>,
@@ -308,21 +315,28 @@ impl Context<'_> {
         code.captures(f, abi);
         for (i, (l, &offset)) in f.locals.iter().zip(&frame.locals).enumerate() {
             let id = LocalId(i as u32);
-            if let Some(h) = f.homes_of(id).first() {
+            if let Some(h) = f.homes_of(id).iter().find(|h| homes::binds(self.m, f, h)) {
                 if h.part.is_some() {
                     code.locals[i] = Some(Loc::Split(id));
                 }
             } else if let Some(off) = offset {
                 let dst = Loc::Mem(code.fp, off, l.ty);
-                if let Some(Loc::Local(r)) = code.locals[i].replace(dst) {
-                    code.write(dst, [r.load()], f.span);
+                if let Some(src) = code.locals[i].replace(dst) {
+                    code.copy_parts(dst, src, f.span);
                 }
             } else if code.locals[i].is_none() && l.kind.holds_value() {
-                code.locals[i] = Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?);
+                code.locals[i] = if self.m.tys.is_aggregate(l.ty) {
+                    Some(regs::allocate(&mut code.types, self.m, l.ty))
+                } else {
+                    Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?)
+                };
             }
         }
         for &(id, k, off, ty) in &frame.split {
             code.split.insert((id, k), Loc::Mem(code.fp, off, ty));
+        }
+        for &(id, k, ty) in &frame.parts {
+            code.split.insert((id, k), regs::allocate(&mut code.types, self.m, ty));
         }
         if matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Fields, .. })) {
             code.address(ret.unwrap(), f.span);
@@ -563,8 +577,10 @@ impl<'a> Body<'a> {
         } else {
             None
         };
+        // A callee returning by address cannot write directly to locals.
         if a.sret.is_some() {
-            self.address(dst.unwrap_or_else(|| self.temp(e)), e.span);
+            let slot = dst.filter(|d| matches!(d, Loc::Mem(..))).unwrap_or_else(|| self.temp(e));
+            self.address(slot, e.span);
         }
         for (x, how) in a.arguments(args) {
             let loc = match how {
@@ -584,6 +600,9 @@ impl<'a> Body<'a> {
         match target {
             None => self.put([Ins::Call(a.index)]),
             Some(l) => self.indirect(l, a.index),
+        }
+        if let Some(d @ Loc::Regs(..)) = dst {
+            self.copy_parts(d, self.temp(e), e.span);
         }
         Ok(())
     }

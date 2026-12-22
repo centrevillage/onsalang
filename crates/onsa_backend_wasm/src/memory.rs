@@ -21,7 +21,7 @@ fn address(n: u64, at: Span) -> u32 {
     n.try_into().unwrap_or_else(|_| onsa_diag::internal::bug(Some(at), format!("WASM address overflow: {n}")))
 }
 
-fn variants(m: &Module, t: CTy) -> &[(String, Vec<CTy>)] {
+pub(super) fn variants(m: &Module, t: CTy) -> &[(String, Vec<CTy>)] {
     let TyKind::Enum(id) = *m.tys.kind(t) else { unreachable!() };
     let TypeDefKind::Enum { variants } = &m.ty(id).kind else { unreachable!() };
     variants
@@ -167,9 +167,63 @@ impl Memory {
 pub(super) struct Frame {
     pub size: u32,
     pub locals: Vec<Option<u32>>,
+    pub parts: Vec<(LocalId, u32, CTy)>,
     pub split: Vec<(LocalId, u32, u32, CTy)>,
     // Non-place operands of projections and calls. The two walks borrow the same Core tree.
     pub temps: HashMap<*const Expr, u32>,
+}
+
+pub(super) fn constant_index(m: &Module, i: &Expr) -> Option<u32> {
+    match i.kind {
+        ExprKind::Lit(Lit::Int(n)) => Some(n as u32),
+        ExprKind::Const(c) => match m.const_u32(c) {
+            Some(Ok(n)) => Some(n),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+struct Addresses {
+    marked: Vec<bool>,
+    aliases: Vec<(LocalId, LocalId)>,
+}
+
+impl Addresses {
+    fn place(&mut self, m: &Module, p: &Place) {
+        match p {
+            Place::Local(_) => {}
+            Place::Field(b, _) | Place::Payload(b, ..) => self.place(m, b),
+            Place::Index(b, i, ..) if constant_index(m, i).is_some() => self.place(m, b),
+            Place::Index(..) | Place::Pick { .. } => self.marked[p.root().0 as usize] = true,
+        }
+    }
+
+    fn take(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Local(l) => self.marked[l.0 as usize] = true,
+            ExprKind::Move(p) => self.marked[p.root().0 as usize] = true,
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } | ExprKind::Payload { base, .. } => {
+                self.take(base)
+            }
+            _ => {}
+        }
+    }
+
+    fn propagate(&mut self) {
+        loop {
+            let mut changed = false;
+            for &(l, r) in self.aliases.iter().rev() {
+                if self.marked[l.0 as usize] && !self.marked[r.0 as usize] {
+                    self.marked[r.0 as usize] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
 }
 
 // A discarded sret call still needs a destination. Propagate the destination
@@ -180,19 +234,36 @@ fn operands(
     dest: bool,
     functions: &function::Values,
     operand: &mut dyn FnMut(&Expr, Passing),
+    addr: &mut Addresses,
 ) {
     use walk::{Child, Eval, Role};
     match c {
         Child::Expr(_, Eval::Observed, _) => {}
         Child::Expr(e, _, _) => {
             match &e.kind {
-                ExprKind::Closure { .. } => operand(e, Passing::Address),
+                ExprKind::Closure { fn_, caps } => {
+                    operand(e, Passing::Address);
+                    for (c, ty) in caps.iter().zip(function::environment(m, m.fn_(*fn_))) {
+                        if ty != c.ty {
+                            addr.take(c);
+                        }
+                    }
+                }
+                ExprKind::SpanOf(x) => addr.take(x),
+                ExprKind::Index { base, index, .. }
+                    if m.tys.is_aggregate(base.ty) && constant_index(m, index).is_none() =>
+                {
+                    addr.take(base)
+                }
                 ExprKind::Call { callee, args } => {
                     let a = functions.callee(callee);
-                    if !dest && a.sret.is_some() {
+                    if a.sret.is_some() && (!dest || regs::leaves(m, e.ty).is_some()) {
                         operand(e, Passing::Address);
                     }
                     for (arg, how) in a.arguments(args) {
+                        if matches!(how, Passing::Address) {
+                            addr.take(arg);
+                        }
                         operand(arg, how);
                     }
                 }
@@ -205,13 +276,22 @@ fn operands(
             let dest = dest && !matches!(e.kind, ExprKind::Repeat { n: 0, .. });
             walk::expr_children(e, &mut |x| {
                 if let Child::Expr(base, _, Role::Base) = x {
+                    if matches!(m.tys.kind(base.ty), TyKind::Ref(_)) {
+                        addr.take(base);
+                    }
                     operand(base, Passing::Address);
                 }
                 let direct = !matches!(x, Child::Block(..) | Child::Expr(_, _, Role::Dest)) || dest;
-                operands(m, x, direct, functions, operand);
+                operands(m, x, direct, functions, operand, addr);
             });
         }
-        Child::Place(p, role) => walk::place_children(p, role, &mut |x| operands(m, x, true, functions, operand)),
+        Child::Place(p, role) => {
+            if matches!(role, walk::PlaceRole::RefOf) {
+                addr.marked[p.root().0 as usize] = true;
+            }
+            addr.place(m, p);
+            walk::place_children(p, role, &mut |x| operands(m, x, true, functions, operand, addr));
+        }
         Child::Block(b, ..) => {
             for s in &b.stmts {
                 let direct = match s.kind {
@@ -219,10 +299,13 @@ fn operands(
                     StmtKind::If(..) | StmtKind::Leave(_) => dest,
                     _ => true,
                 };
-                walk::stmt_children(s, &mut |x| operands(m, x, direct, functions, operand));
+                if let StmtKind::Alias(l, p) = &s.kind {
+                    addr.aliases.push((*l, p.root()));
+                }
+                walk::stmt_children(s, &mut |x| operands(m, x, direct, functions, operand, addr));
             }
             if let Some(v) = &b.value {
-                operands(m, Child::Expr(v, Eval::Always, Role::Dest), dest, functions, operand);
+                operands(m, Child::Expr(v, Eval::Always, Role::Dest), dest, functions, operand, addr);
             }
         }
     }
@@ -230,7 +313,7 @@ fn operands(
 
 impl Frame {
     pub fn new(m: &Module, f: &FnDef, abi: &Abi, functions: &function::Values) -> Self {
-        let mut held: Vec<_> = f.locals.iter().map(|l| l.kind.holds_value() && m.tys.is_aggregate(l.ty)).collect();
+        let mut addr = Addresses { marked: vec![false; f.locals.len()], aliases: vec![] };
         let mut temps = vec![];
         let mut envs = vec![];
         let mut operand = |e: &Expr, how: Passing| {
@@ -243,8 +326,6 @@ impl Frame {
             } else if let ExprKind::Closure { fn_, .. } = e.kind {
                 let fields = function::environment(m, m.fn_(fn_));
                 envs.push((std::ptr::from_ref(e), target::record_extent(m, &fields).0));
-            } else if let ExprKind::Local(l) = e.kind {
-                held[l.0 as usize] = f.locals[l.0 as usize].kind.holds_value() && !paired(m.tys.kind(e.ty));
             } else if !walk::chain(e) && !matches!(e.kind, ExprKind::Move(_)) {
                 temps.push((std::ptr::from_ref(e), e.ty));
             }
@@ -256,8 +337,25 @@ impl Frame {
                 true,
                 functions,
                 &mut operand,
+                &mut addr,
             );
         }
+        for h in &f.homes {
+            if homes::binds(m, f, h) {
+                addr.place(m, &h.at);
+            }
+        }
+        addr.propagate();
+        // A dynamic index into a Span uses its data pointer, not the address of the Span.
+        let mut held: Vec<_> = f
+            .locals
+            .iter()
+            .zip(&addr.marked)
+            .map(|(l, &marked)| {
+                let address = marked && !matches!(m.tys.kind(l.ty), TyKind::Span(_));
+                l.kind.holds_value() && (address || homes::uses_home(m, l.ty))
+            })
+            .collect();
         // Exclude only parameters that already have storage. Even a
         // by-value unit (no register) can need an address for inout.
         let (params, captures) = f.env_split().unwrap();
@@ -273,15 +371,23 @@ impl Frame {
         // The operand walk can mark a home as address-taken. Only tuple
         // fields without a home still need their own slots.
         let mut fields = vec![];
+        let mut parts = vec![];
         for group in f.homes.chunk_by(|a, b| a.local == b.local) {
             let id = group[0].local;
+            if !group.iter().any(|h| homes::binds(m, f, h)) {
+                continue;
+            }
             held[id.0 as usize] = false;
             if group[0].part.is_some() {
                 let TyKind::Tuple(ts) = m.tys.kind(f.locals[id.0 as usize].ty) else { unreachable!() };
                 for (k, &ty) in ts.iter().enumerate() {
                     let k = k as u32;
-                    if group.binary_search_by_key(&Some(k), |h| h.part).is_err() {
-                        fields.push((id, k, ty));
+                    if !group.binary_search_by_key(&Some(k), |h| h.part).is_ok_and(|i| homes::binds(m, f, &group[i])) {
+                        if !addr.marked[id.0 as usize] && regs::leaves(m, ty).is_some() {
+                            parts.push((id, k, ty));
+                        } else {
+                            fields.push((id, k, ty));
+                        }
                     }
                 }
             }
@@ -298,7 +404,7 @@ impl Frame {
             temps.insert(e, size);
             size = address(u64::from(size) + u64::from(n), f.span);
         }
-        Self { size, locals, split, temps }
+        Self { size, locals, parts, split, temps }
     }
 }
 

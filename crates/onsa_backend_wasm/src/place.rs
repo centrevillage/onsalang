@@ -8,6 +8,7 @@ pub(super) enum Loc {
     Pair(Reg, Reg, CTy),
     Mem(Reg, u32, CTy),
     Split(LocalId),
+    Regs(Reg, CTy),
 }
 use Loc::*;
 
@@ -63,12 +64,19 @@ impl Loc {
         }
     }
 
-    fn tag(self, m: &Module, at: Span) -> Self {
+    pub(super) fn tag(self, m: &Module, at: Span) -> Self {
+        if let Regs(r, _) = self {
+            return Local(r);
+        }
         let (r, off, t) = self.memory(at);
         Mem(r, off, memory::tag_type(m, t))
     }
 
-    fn payload(self, m: &Module, tag: u32, i: u32, at: Span) -> Self {
+    pub(super) fn payload(self, m: &Module, tag: u32, i: u32, at: Span) -> Self {
+        if let Regs(r, t) = self {
+            let ts = &memory::variants(m, t)[tag as usize].1;
+            return regs::project(m, Reg(r.0 + 1), ts[..i as usize].iter().copied(), ts[i as usize]);
+        }
         let (r, off, t) = self.memory(at);
         let (delta, ty) = memory::payload(m, t, tag, i);
         Mem(r, off + delta, ty)
@@ -76,12 +84,15 @@ impl Loc {
 
     pub(super) fn field(self, cx: &Context, i: u32, at: Span) -> Self {
         let m = cx.m;
-        let (r, off, t) = self.memory(at);
-        let ty = match *m.tys.kind(t) {
+        let field = |t, k| match *m.tys.kind(t) {
             TyKind::Array(elem, _) => elem,
-            _ => Parts { tys: &m.tys, types: &m.types }.field(t, i).unwrap(),
+            _ => Parts { tys: &m.tys, types: &m.types }.field(t, k).unwrap(),
         };
-        Mem(r, off + cx.memory.offset(m, t, i), ty)
+        if let Regs(r, t) = self {
+            return regs::project(m, r, (0..i).map(|k| field(t, k)), field(t, i));
+        }
+        let (r, off, t) = self.memory(at);
+        Mem(r, off + cx.memory.offset(m, t, i), field(t, i))
     }
 }
 
@@ -153,6 +164,8 @@ impl Body<'_> {
     pub(super) fn load(&mut self, l: Loc) {
         match l {
             Split(_) => unreachable!(),
+            Regs(_, Types::UNIT) => {}
+            Regs(..) => unreachable!(),
             Local(r) => self.put([r.load()]),
             Mem(_, _, Types::UNIT) => {}
             Pair(a, b, _) => self.put([a.load(), b.load()]),
@@ -166,6 +179,11 @@ impl Body<'_> {
     }
 
     pub(super) fn write<const N: usize>(&mut self, dst: Loc, ops: [Ins<'_>; N], at: Span) {
+        if let Local(r) = dst {
+            self.put(ops);
+            self.put([r.store()]);
+            return;
+        }
         let (r, off, t) = dst.memory(at);
         self.put([r.load()]);
         self.put(ops);
@@ -207,7 +225,7 @@ impl Body<'_> {
         if e.ty != Types::UNIT {
             self.put([match dst {
                 Some(Local(r)) => r.store(),
-                Some(Pair(..) | Split(_)) => unreachable!(),
+                Some(Pair(..) | Split(_) | Regs(..)) => unreachable!(),
                 Some(Mem(_, off, t)) => store(self.cx.m, t, off),
                 None => Drop,
             }]);
@@ -216,6 +234,9 @@ impl Body<'_> {
     }
 
     pub(super) fn copy(&mut self, dst: Loc, src: Loc, size: u32, at: Span) {
+        if !matches!((dst, src), (Mem(..), Mem(..))) {
+            return self.copy_parts(dst, src, at);
+        }
         self.address(dst, at);
         self.address(src, at);
         self.put([I32Const(size as i32), MemoryCopy { src_mem: 0, dst_mem: 0 }]);
@@ -231,6 +252,18 @@ impl Body<'_> {
 
     pub(super) fn index(&mut self, base: Loc, i: &Expr, bounds: Bounds, at: Span) -> Result<Loc> {
         let t = match base {
+            Regs(_, t) => {
+                let n = memory::constant_index(self.cx.m, i)
+                    .unwrap_or_else(|| onsa_diag::internal::bug(Some(at), "dynamic index of registers"));
+                let TyKind::Array(elem, len) = *self.cx.m.tys.kind(t) else { unreachable!() };
+                if n >= len {
+                    self.put([I32Const(1)]);
+                    self.check(Check::Index, at);
+                    // Unreachable, even for an empty array with no first register.
+                    return Ok(Mem(Reg::allocate(&mut self.types, I32), 0, elem));
+                }
+                return Ok(base.field(self.cx, n, at));
+            }
             Mem(_, _, t) | Pair(_, _, t) => t,
             Local(_) | Split(_) => unreachable!(),
         };
@@ -404,6 +437,13 @@ impl Body<'_> {
             }
             E::Build { var, n, body, .. } => {
                 let Some(Local(i)) = self.local(*var) else { unreachable!() };
+                if let Some(d @ Regs(..)) = dst {
+                    for k in 0..*n {
+                        self.put([I32Const(k as i32), i.store()]);
+                        self.block(body, Some(d.field(cx, k, e.span)))?;
+                    }
+                    return Ok(());
+                }
                 self.elements(i, I32Const(*n as i32), |code| {
                     let target = dst.map(|d| {
                         let (r, off, elem) = d.field(cx, 0, e.span).memory(e.span);
@@ -416,7 +456,11 @@ impl Body<'_> {
             }
             E::Repeat { elem, n } => {
                 self.build(if *n == 0 { None } else { field(0) }, elem)?;
-                if let Some(d) = dst {
+                if let Some(d @ Regs(..)) = dst {
+                    for k in 1..*n {
+                        self.copy_parts(d.field(cx, k, e.span), d.field(cx, 0, e.span), e.span);
+                    }
+                } else if let Some(d) = dst {
                     // Double the initialized prefix. Each copy reads only complete elements.
                     let mut count = 1;
                     while count < *n {
