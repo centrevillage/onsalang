@@ -1,0 +1,563 @@
+// onsa.toml
+// [package]
+// name = "value_copy_old_reads"
+// edition = "2026"
+//
+// [export]
+// prefix = "vco_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§5.1", "§5.2", "§9.2", "§12.7", "§13.4"]
+// mode = "test"
+//
+// [[test.host]]
+// name = "c: the old value after put, inside the range and out of it"
+// target = "host"
+// fn = "value_copy_old_reads.after_put"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444491 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 555591 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111191 },
+//   { call = "fn", args = { p = 4, i = 4 }, status = 0, result = 559191 },
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119191 },
+//   { call = "fn", args = { p = 2, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 260 },
+//   { call = "fn", args = { p = 5, i = 0 }, status = 1, panic_message = "index out of range", panic_line = 218 },
+//   { call = "fn", args = { p = 7, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 218 },
+// ]
+//
+// [[test.host]]
+// name = "c: the same with a move parameter"
+// target = "host"
+// fn = "value_copy_old_reads.after_put_move"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444491 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 555591 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111191 },
+//   { call = "fn", args = { p = 4, i = 4 }, status = 0, result = 559191 },
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119191 },
+//   { call = "fn", args = { p = 2, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 270 },
+//   { call = "fn", args = { p = 5, i = 0 }, status = 1, panic_message = "index out of range", panic_line = 223 },
+//   { call = "fn", args = { p = 7, i = 9 }, status = 1, panic_message = "index out of range", panic_line = 223 },
+// ]
+//
+// [[test.host]]
+// name = "c: the same, inout"
+// target = "host"
+// fn = "value_copy_old_reads.after_put_inout"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444491 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 555591 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111191 },
+//   { call = "fn", args = { p = 4, i = 4 }, status = 0, result = 559191 },
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119191 },
+// ]
+//
+// [[test.host]]
+// name = "c: the same, generic"
+// target = "host"
+// fn = "value_copy_old_reads.after_put_generic"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444491 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 555591 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111191 },
+//   { call = "fn", args = { p = 4, i = 4 }, status = 0, result = 559191 },
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119191 },
+// ]
+//
+// [[test.host]]
+// name = "c: the same, closure"
+// target = "host"
+// fn = "value_copy_old_reads.after_put_closure"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444491 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 555591 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111191 },
+//   { call = "fn", args = { p = 4, i = 4 }, status = 0, result = 559191 },
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119191 },
+// ]
+//
+// [[test.host]]
+// name = "c: the old struct after its array field is rewritten"
+// target = "host"
+// fn = "value_copy_old_reads.after_put_pack"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339178 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444478 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 555578 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111178 },
+//   { call = "fn", args = { p = 4, i = 4 }, status = 0, result = 559178 },
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119178 },
+// ]
+//
+// [[test.host]]
+// name = "c: the target among the arguments"
+// target = "host"
+// fn = "value_copy_old_reads.self_update"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444444 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 555555 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111192 },
+//   { call = "fn", args = { p = 4, i = 4 }, status = 0, result = 559191 },
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119191 },
+// ]
+//
+// [[test.host]]
+// name = "c: seven rounds of reads of the old value"
+// target = "host"
+// fn = "value_copy_old_reads.rounds"
+// steps = [
+//   { call = "fn", args = { seed = 10 }, status = 0, result = 306557 },
+//   { call = "fn", args = { seed = 200 }, status = 0, result = 770848 },
+// ]
+//
+// [[test.host]]
+// name = "c: two results of one value"
+// target = "host"
+// fn = "value_copy_old_reads.both_results"
+// steps = [
+//   { call = "fn", args = { x = 7, y = 8 }, status = 0, result = 21732783 },
+// ]
+//
+// [[test.host]]
+// name = "c: two results, one built in a branch"
+// target = "host"
+// fn = "value_copy_old_reads.results_of_branches"
+// steps = [
+//   { call = "fn", args = { c = 1, x = 7, y = 8 }, status = 0, result = 7327832 },
+//   { call = "fn", args = { c = 0, x = 7, y = 8 }, status = 0, result = 7328322 },
+// ]
+//
+// [[test.host]]
+// name = "c: an array written in full"
+// target = "host"
+// fn = "value_copy_old_reads.fill_all"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 684031 },
+// ]
+//
+// [[test.host]]
+// name = "c: an array written in part"
+// target = "host"
+// fn = "value_copy_old_reads.fill_part"
+// steps = [
+//   { call = "fn", args = { x = 1, lo = 2, hi = 5 }, status = 0, result = 883458 },
+//   { call = "fn", args = { x = 2, lo = 0, hi = 6 }, status = 0, result = 234567 },
+//   { call = "fn", args = { x = 1, lo = 3, hi = 3 }, status = 0, result = 888888 },
+// ]
+//
+// [[test.host]]
+// name = "c: reads of elements not yet written"
+// target = "host"
+// fn = "value_copy_old_reads.read_while_filling"
+// steps = [
+//   { call = "fn", args = { x = 30 }, status = 0, result = 43216 },
+// ]
+//
+// [[test.host]]
+// name = "c: all elements but one"
+// target = "host"
+// fn = "value_copy_old_reads.fill_but_one"
+// steps = [
+//   { call = "fn", args = { x = 4, skip = 2 }, status = 0, result = 4537 },
+//   { call = "fn", args = { x = 4, skip = 4 }, status = 0, result = 4567 },
+// ]
+//
+// [[test.host]]
+// name = "c: calls in calls and one value in two arguments"
+// target = "host"
+// fn = "value_copy_old_reads.nested"
+// steps = [
+//   { call = "fn", args = { a = 9, b = 6 }, status = 0, result = 835416 },
+// ]
+//
+// [[test.host]]
+// name = "c: the target in a nested call and in the other argument"
+// target = "host"
+// fn = "value_copy_old_reads.nested_target"
+// steps = [
+//   { call = "fn", args = { a = 9, b = 6 }, status = 0, result = 6091339 },
+// ]
+//
+// [[test.host]]
+// name = "c: the old struct after calls in a call"
+// target = "host"
+// fn = "value_copy_old_reads.old_struct_after_pushes"
+// steps = [
+//   { call = "fn", args = { x = 9, y = 6 }, status = 0, result = 102000906 },
+// ]
+//
+// [[test.host]]
+// name = "c: every element written over an initial value"
+// target = "host"
+// fn = "value_copy_old_reads.fill_over"
+// steps = [
+//   { call = "fn", args = { x = 40 }, status = 0, result = 33257 },
+// ]
+
+// M6-05 U2/t (spec §5, §9.2, §12.7, §13.4): the value of before a call is read after it, two results of one value are both used later, arrays written in part or in full, calls in calls
+// and one value in two arguments. A copy that is left out wrongly changes a value without an error, so every element and field has its own number. All values are computed by hand
+// from the value semantics of §5.1 ("代入は値の代入") and §5.2; the out-of-range reads and writes panic at the line of the subscript (§9.2; the text "index out of range" is the one of the other cases).
+
+const N: U32 = 5
+
+rt fn put(o: [U32; 5], p: U32, v: U32) -> [U32; 5] {
+  var n = o
+  n[p] = v // @PUT
+  n
+}
+
+rt fn put_move(move o: [U32; 5], p: U32, v: U32) -> [U32; 5] {
+  o[p] = v // @PUT_MOVE
+  o
+}
+
+rt fn put_inout(inout o: [U32; 5], p: U32, v: U32) {
+  o[p] = v
+}
+
+rt fn put_gen[T: Copy, const M: U32](o: [T; M], p: U32, v: T) -> [T; M] {
+  var n = o
+  n[p] = v
+  n
+}
+
+struct Pack {
+  head: U32,
+  v: [U32; 5],
+  tail: U32,
+}
+
+rt fn put_pack(o: Pack, p: U32) -> Pack {
+  var n = o
+  n.v[p] = 91
+  n.head = n.head + 1
+  n
+}
+
+fn apply(f: fn!(U32) -> U32, x: U32) -> U32 {
+  f.(x)
+}
+
+// The shape of the ticket: the old value is read after the call that rewrites it, then the name is bound to the new one.
+@export
+pub fn after_put(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = put(old, p, 91)
+  let y = old[i] // @READ
+  a = b
+  y * 10000 + a[i] * 100 + a[p]
+}
+
+@export
+pub fn after_put_move(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = put_move(old, p, 91)
+  let y = old[i] // @READ_MOVE
+  a = b
+  y * 10000 + a[i] * 100 + a[p]
+}
+
+@export
+pub fn after_put_inout(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  put_inout(inout a, p, 91)
+  let y = old[i]
+  y * 10000 + a[i] * 100 + a[p]
+}
+
+@export
+pub fn after_put_generic(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  a = put_gen(old, p, 91)
+  let y = old[i]
+  y * 10000 + a[i] * 100 + a[p]
+}
+
+@export
+pub fn after_put_closure(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  a = put(old, p, 91)
+  apply(fn(j) { old[j] * 10000 + a[j] * 100 + a[p] }, i)
+}
+
+@export
+pub fn after_put_pack(p: U32, i: U32) -> U32 {
+  let s = Pack { head: 7, v: [11, 22, 33, 44, 55], tail: 8 }
+  let t = put_pack(s, p)
+  s.v[i] * 10000 + t.v[i] * 100 + s.head * 10 + t.head
+}
+
+// The target is read by the argument of the call (§12.7: built in a temporary place first).
+@export
+pub fn self_update(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let first = a[i]
+  a = put(a, p, 91)
+  let second = a[i]
+  a = put(a, (p + 1) % N, 92)
+  first * 10000 + second * 100 + a[i]
+}
+
+// Seven rounds: each reads the old value after the new one is built, at the written place and next to it.
+@export
+pub fn rounds(seed: U32) -> U32 {
+  var a: [U32; 5] = [seed, seed + 1, seed + 2, seed + 3, seed + 4]
+  var acc: U32 = 0
+  for k in 0 ..< 7 {
+    let old = a
+    let b = put(old, (k * 2) % N, 40 + k)
+    let at_w = old[(k * 2) % N]
+    let away = old[(k * 2 + 1) % N]
+    a = b
+    acc = (acc * 31 + at_w * 101 + away + a[(k * 2) % N] * 7) % 1000003
+  }
+  acc
+}
+
+// Two results of one value are both read later.
+struct Stack {
+  data: [U32; 4],
+  n: U32,
+}
+
+rt fn push(s: Stack, v: U32) -> Stack {
+  var o = s
+  o.data[o.n % 4] = v
+  o.n = o.n + 1
+  o
+}
+
+@export
+pub fn both_results(x: U32, y: U32) -> U32 {
+  let z = Stack { data: [1, 2, 3, 4], n: 1 }
+  let a = push(z, x)
+  let b = push(a, y)
+  let head = z.data[1] * 10000000 + z.n * 1000000
+  let mid = a.data[1] * 100000 + a.data[2] * 10000 + a.n * 1000
+  head + mid + b.data[1] * 100 + b.data[2] * 10 + b.n
+}
+
+@export
+pub fn results_of_branches(c: U32, x: U32, y: U32) -> U32 {
+  let z = Stack { data: [1, 2, 3, 4], n: 1 }
+  let a = push(z, x)
+  let b = if c == 1 { push(a, y) } else { push(z, y) }
+  let first = a.data[1] * 1000000 + a.data[2] * 100000 + a.n * 10000
+  first + b.data[1] * 1000 + b.data[2] * 100 + b.n * 10 + z.data[1]
+}
+
+// Arrays written in full, in part, and read while they are written.
+@export
+pub fn fill_all(x: U32) -> U32 {
+  var a = [0; 8]
+  for i in 0 ..< 8 {
+    a[i] = x + i * 3
+  }
+  var s: U32 = 0
+  for i in 0 ..< 8 {
+    s = s + a[i] * (i + 1)
+  }
+  s * 1000 + a[0] + a[7]
+}
+
+@export
+pub fn fill_part(x: U32, lo: U32, hi: U32) -> U32 {
+  var a = [x + 7; 6]
+  for i in lo ..< hi {
+    a[i] = x + i
+  }
+  var s: U32 = 0
+  for i in 0 ..< 6 {
+    s = s * 10 + a[i]
+  }
+  s
+}
+
+@export
+pub fn read_while_filling(x: U32) -> U32 {
+  var c = [5; 6]
+  var acc: U32 = 0
+  for i in 0 ..< 6 {
+    acc = (acc * 17 + c[(i + 2) % 6]) % 100003
+    c[i] = x + i
+  }
+  acc
+}
+
+@export
+pub fn fill_but_one(x: U32, skip: U32) -> U32 {
+  var d = [3; 4]
+  for i in 0 ..< 4 {
+    if i != skip {
+      d[i] = x + i
+    }
+  }
+  d[0] * 1000 + d[1] * 100 + d[2] * 10 + d[3]
+}
+
+// Calls in calls, and one value in both arguments (also with the target among them).
+rt fn mix(p: Stack, q: Stack) -> Stack {
+  var o = p
+  o.data[0] = q.data[1]
+  o.data[1] = p.data[0]
+  o.data[2] = q.data[0] + p.data[3]
+  o.n = p.n + q.n
+  o
+}
+
+rt fn code(s: Stack) -> U32 {
+  s.data[0] * 1000000 + s.data[1] * 10000 + s.data[2] * 100 + s.data[3] + s.n * 7
+}
+
+@export
+pub fn nested(a: U32, b: U32) -> U32 {
+  var s = Stack { data: [1, 2, 3, 4], n: 0 }
+  let before = s
+  s = push(push(s, a), b)
+  let t = mix(s, s)
+  s = mix(s, s)
+  let u = mix(before, s)
+  s = mix(s, before)
+  (code(before) % 100003) + (code(t) % 100003) * 3 + (code(s) % 100003) * 7 + (code(u) % 100003) * 11
+}
+
+@export
+pub fn nested_target(a: U32, b: U32) -> U32 {
+  var s = Stack { data: [1, 2, 3, 4], n: 0 }
+  s = push(push(s, a), b)
+  s = mix(push(s, a + 1), s)
+  code(s)
+}
+
+// The old struct is read after two calls in one built the next one.
+@export
+pub fn old_struct_after_pushes(x: U32, y: U32) -> U32 {
+  var s = Stack { data: [1, 2, 3, 4], n: 0 }
+  let old = s
+  let next = push(push(old, x), y)
+  let before = old.data[0] * 10000 + old.data[1] * 100 + old.n
+  s = next
+  before * 10000 + s.data[0] * 100 + s.data[1]
+}
+
+// Every element is written over an initial value that is not zero.
+@export
+pub fn fill_over(x: U32) -> U32 {
+  var a = [x + 900; 8]
+  for i in 0 ..< 8 {
+    a[i] = x + i * 7
+  }
+  var s: U32 = 0
+  for i in 0 ..< 8 {
+    s = (s * 31 + a[i]) % 100003
+  }
+  s
+}
+
+test "the old value is read after put" {
+  assert after_put(2, 2) == 339191
+  assert after_put(1, 3) == 444491
+  assert after_put(0, 4) == 555591
+  assert after_put(4, 0) == 111191
+  assert after_put(4, 4) == 559191
+  assert after_put(0, 0) == 119191
+  assert after_put_move(2, 2) == 339191
+  assert after_put_move(1, 3) == 444491
+  assert after_put_move(0, 4) == 555591
+  assert after_put_move(4, 0) == 111191
+  assert after_put_move(4, 4) == 559191
+  assert after_put_move(0, 0) == 119191
+  assert after_put_inout(2, 2) == 339191
+  assert after_put_inout(1, 3) == 444491
+  assert after_put_inout(0, 4) == 555591
+  assert after_put_inout(4, 0) == 111191
+  assert after_put_inout(4, 4) == 559191
+  assert after_put_inout(0, 0) == 119191
+  assert after_put_generic(2, 2) == 339191
+  assert after_put_generic(1, 3) == 444491
+  assert after_put_generic(0, 4) == 555591
+  assert after_put_generic(4, 0) == 111191
+  assert after_put_generic(4, 4) == 559191
+  assert after_put_generic(0, 0) == 119191
+  assert after_put_closure(2, 2) == 339191
+  assert after_put_closure(1, 3) == 444491
+  assert after_put_closure(0, 4) == 555591
+  assert after_put_closure(4, 0) == 111191
+  assert after_put_closure(4, 4) == 559191
+  assert after_put_closure(0, 0) == 119191
+}
+
+test "the old struct, and the target among the arguments" {
+  assert after_put_pack(2, 2) == 339178
+  assert after_put_pack(1, 3) == 444478
+  assert after_put_pack(0, 4) == 555578
+  assert after_put_pack(4, 0) == 111178
+  assert after_put_pack(4, 4) == 559178
+  assert after_put_pack(0, 0) == 119178
+  assert self_update(2, 2) == 339191
+  assert self_update(1, 3) == 444444
+  assert self_update(0, 4) == 555555
+  assert self_update(4, 0) == 111192
+  assert self_update(4, 4) == 559191
+  assert self_update(0, 0) == 119191
+  assert rounds(10) == 306557
+  assert rounds(200) == 770848
+}
+
+test "two results, filled arrays and nested calls" {
+  assert both_results(7, 8) == 21732783
+  assert results_of_branches(1, 7, 8) == 7327832
+  assert results_of_branches(0, 7, 8) == 7328322
+  assert fill_all(5) == 684031
+  assert fill_part(1, 2, 5) == 883458
+  assert fill_part(2, 0, 6) == 234567
+  assert fill_part(1, 3, 3) == 888888
+  assert read_while_filling(30) == 43216
+  assert fill_but_one(4, 2) == 4537
+  assert fill_but_one(4, 4) == 4567
+  assert nested(9, 6) == 835416
+  assert nested_target(9, 6) == 6091339
+}
+
+test "the read is out of range" {
+  let y = after_put(2, 5) //~ PANIC "the read is out of range"
+  assert y == 0
+}
+
+test "the write is out of range" {
+  let y = after_put(5, 0) //~ PANIC "the write is out of range"
+  assert y == 0
+}
+
+test "both are out of range: the write is first" {
+  let y = after_put(7, 9) //~ PANIC "both are out of range: the write is first"
+  assert y == 0
+}
+
+test "the read of the moved form is out of range" {
+  let y = after_put_move(1, 5) //~ PANIC "the read of the moved form is out of range"
+  assert y == 0
+}
+
+test "calls in a call with the old struct, and a full write" {
+  assert old_struct_after_pushes(9, 6) == 102000906
+  assert fill_over(40) == 33257
+}

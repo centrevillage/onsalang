@@ -1,0 +1,969 @@
+// onsa.toml
+// [package]
+// name = "value_copy_arms"
+// edition = "2026"
+//
+// [export]
+// prefix = "vca_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§5.1", "§5.4", "§9.2", "§11.4", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: a tuple element bound by either alternative"
+// target = "host"
+// fn = "value_copy_arms.alt_bind"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 39254 },
+//   { call = "fn", args = { x = 7 }, status = 0, result = 33565 },
+// ]
+//
+// [[test.host]]
+// name = "c: the alternative of the first element"
+// target = "host"
+// fn = "value_copy_arms.alt_bind_left"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 63673 },
+//   { call = "fn", args = { x = 7 }, status = 0, result = 57689 },
+// ]
+//
+// [[test.host]]
+// name = "c: the bound value after the tuple is written"
+// target = "host"
+// fn = "value_copy_arms.alt_bind_rewritten"
+// steps = [
+//   { call = "fn", args = { x = 4 }, status = 0, result = 43316 },
+//   { call = "fn", args = { x = 7 }, status = 0, result = 34606 },
+// ]
+//
+// [[test.host]]
+// name = "c: a tuple from a match with a return in an arm"
+// target = "host"
+// fn = "value_copy_arms.early_in_match"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 0, result = 51621 },
+//   { call = "fn", args = { x = 1 }, status = 0, result = 3021 },
+//   { call = "fn", args = { x = 2 }, status = 0, result = 70702 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 40846 },
+//   { call = "fn", args = { x = 10 }, status = 0, result = 7 },
+//   { call = "fn", args = { x = 100 }, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "c: the same with the source written after"
+// target = "host"
+// fn = "value_copy_arms.early_in_match_written"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 0, result = 33112 },
+//   { call = "fn", args = { x = 1 }, status = 0, result = 19168 },
+//   { call = "fn", args = { x = 2 }, status = 0, result = 21502 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 34232 },
+//   { call = "fn", args = { x = 10 }, status = 0, result = 7 },
+// ]
+//
+// [[test.host]]
+// name = "c: the value read goes to an inout parameter"
+// target = "host"
+// fn = "value_copy_arms.read_then_inout"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 5333391 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 5444444 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 5111111 },
+// ]
+//
+// [[test.host]]
+// name = "c: the element is rewritten through inout after the read"
+// target = "host"
+// fn = "value_copy_arms.inout_after_read"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 3333591 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 4444544 },
+//   { call = "fn", args = { p = 0, i = 4 }, status = 0, result = 5555555 },
+// ]
+//
+// [[test.host]]
+// name = "c: a copy of the value read goes to inout"
+// target = "host"
+// fn = "value_copy_arms.read_copy_then_inout"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 533333391 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 544444444 },
+// ]
+//
+// [[test.host]]
+// name = "c: an aggregate element read and edited through inout"
+// target = "host"
+// fn = "value_copy_arms.aggregate_inout"
+// steps = [
+//   { call = "fn", args = { p = 1, i = 1 }, status = 0, result = 86686 },
+//   { call = "fn", args = { p = 0, i = 2 }, status = 0, result = 34426 },
+//   { call = "fn", args = { p = 2, i = 0 }, status = 0, result = 23682 },
+// ]
+//
+// [[test.host]]
+// name = "c: partly written arrays after calls with large arrays"
+// target = "host"
+// fn = "value_copy_arms.after_big_calls"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 62815 },
+//   { call = "fn", args = { x = 9 }, status = 0, result = 60128 },
+// ]
+//
+// [[test.host]]
+// name = "c: a partly written array after a call in the same body"
+// target = "host"
+// fn = "value_copy_arms.partial_after_call"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 86744 },
+// ]
+//
+// [[test.host]]
+// name = "c: a partly written array after a full one is dead"
+// target = "host"
+// fn = "value_copy_arms.partial_after_full"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 38787 },
+// ]
+//
+// [[test.host]]
+// name = "c: a partly written array assigned over a full one"
+// target = "host"
+// fn = "value_copy_arms.partial_over_full"
+// steps = [
+//   { call = "fn", args = { x = 5 }, status = 0, result = 37607 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element in the arm of a tuple in a loop"
+// target = "host"
+// fn = "value_copy_arms.loop_arm"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 0, result = 37290 },
+//   { call = "fn", args = { x = 2 }, status = 0, result = 6538 },
+//   { call = "fn", args = { x = 4 }, status = 0, result = 6506 },
+// ]
+//
+// [[test.host]]
+// name = "c: the same with writes to the elements"
+// target = "host"
+// fn = "value_copy_arms.loop_arm_written"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 0, result = 90409 },
+//   { call = "fn", args = { x = 2 }, status = 0, result = 74049 },
+//   { call = "fn", args = { x = 4 }, status = 0, result = 44795 },
+// ]
+//
+// [[test.host]]
+// name = "c: elements in the arms of a match in a loop"
+// target = "host"
+// fn = "value_copy_arms.loop_match_arm"
+// steps = [
+//   { call = "fn", args = { x = 0 }, status = 0, result = 39081 },
+//   { call = "fn", args = { x = 1 }, status = 0, result = 55953 },
+//   { call = "fn", args = { x = 2 }, status = 0, result = 24208 },
+// ]
+//
+// [[test.host]]
+// name = "c: a function value in a binding"
+// target = "host"
+// fn = "value_copy_arms.via_value"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 444491 },
+// ]
+//
+// [[test.host]]
+// name = "c: a function value as a parameter, target among the arguments"
+// target = "host"
+// fn = "value_copy_arms.passed"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 4, i = 0 }, status = 0, result = 111192 },
+// ]
+//
+// [[test.host]]
+// name = "c: a function value chosen by a branch"
+// target = "host"
+// fn = "value_copy_arms.chosen"
+// steps = [
+//   { call = "fn", args = { p = 0, i = 0 }, status = 0, result = 119191 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 449122 },
+//   { call = "fn", args = { p = 2, i = 4 }, status = 0, result = 555591 },
+// ]
+//
+// [[test.host]]
+// name = "c: a function value with an inout parameter"
+// target = "host"
+// fn = "value_copy_arms.via_inout_value"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 3391 },
+//   { call = "fn", args = { p = 1, i = 3 }, status = 0, result = 4444 },
+// ]
+//
+// [[test.host]]
+// name = "c: a function value in a struct field"
+// target = "host"
+// fn = "value_copy_arms.stored"
+// steps = [
+//   { call = "fn", args = { x = 9, y = 6 }, status = 0, result = 69309 },
+// ]
+//
+// [[test.host]]
+// name = "c: a function value called twice by a function"
+// target = "host"
+// fn = "value_copy_arms.called_twice"
+// steps = [
+//   { call = "fn", args = { x = 9, y = 6 }, status = 0, result = 89731 },
+// ]
+//
+// [[test.host]]
+// name = "c: the index of the old value is 0xFFFFFFFF"
+// target = "host"
+// fn = "value_copy_arms.big_index"
+// steps = [
+//   { call = "fn", args = { p = 2, i = 2 }, status = 0, result = 339191 },
+//   { call = "fn", args = { p = 4, i = 1 }, status = 0, result = 222291 },
+//   { call = "fn", args = { p = 1, i = 4294967295 }, status = 1, panic_message = "index out of range", panic_line = 429 },
+//   { call = "fn", args = { p = 4294967295, i = 0 }, status = 1, panic_message = "index out of range", panic_line = 419 },
+//   { call = "fn", args = { p = 4294967295, i = 4294967295 }, status = 1, panic_message = "index out of range", panic_line = 419 },
+//   { call = "fn", args = { p = 0, i = 5 }, status = 1, panic_message = "index out of range", panic_line = 429 },
+// ]
+//
+// [[test.host]]
+// name = "c: a constant index, read after the write"
+// target = "host"
+// flow = "value_copy_arms.save_const"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [5, 17, 29, 3, 41, 8, 62, 11, 70, 23, 99, 14], status = 0, output = [3005001, 5017001, 17029001, 29003001, 3041001, 41008001, 8062001, 62011001, 11070001, 70023001, 23099001, 99014001] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 5, input = [5, 17, 29, 3, 41], status = 0, output = [3005001, 5017001, 17029001, 29003001, 3041001] },
+//   { call = "process", params = {}, frames = 7, input = [8, 62, 11, 70, 23, 99, 14], status = 0, output = [41008001, 8062001, 62011001, 11070001, 70023001, 23099001, 99014001] },
+// ]
+//
+// [[test.host]]
+// name = "c: the index from a sample"
+// target = "host"
+// flow = "value_copy_arms.save_sample"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [5, 17, 29, 3, 41, 8, 62, 11, 70, 23, 99, 14], status = 0, output = [2005, 5017, 17029, 4003, 29041, 1008, 3062, 3011, 62070, 11023, 23099, 70014] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 5, input = [5, 17, 29, 3, 41], status = 0, output = [2005, 5017, 17029, 4003, 29041] },
+//   { call = "process", params = {}, frames = 7, input = [8, 62, 11, 70, 23, 99, 14], status = 0, output = [1008, 3062, 3011, 62070, 11023, 23099, 70014] },
+// ]
+//
+// [[test.host]]
+// name = "c: the written index from a parameter"
+// target = "host"
+// flow = "value_copy_arms.save_param_write"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 6, input = [5, 17, 29, 3, 41, 8], status = 0, output = [5002005, 17005017, 29017029, 3029003, 41003041, 8041008] },
+//   { call = "process", params = { p = 3 }, frames = 6, input = [62, 11, 70, 23, 99, 14], status = 0, output = [62008008, 11008008, 70008008, 23008008, 99008008, 14008008] },
+//   { call = "reset" },
+//   { call = "process", params = { p = 1 }, frames = 6, input = [5, 17, 29, 3, 41, 8], status = 0, output = [5002005, 17005017, 29017029, 3029003, 41003041, 8041008] },
+// ]
+//
+// [[test.host]]
+// name = "c: the read index from a parameter"
+// target = "host"
+// flow = "value_copy_arms.param_read"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 6, input = [5, 17, 29, 3, 41, 8], status = 0, output = [2002, 2002, 2002, 2002, 2002, 2002] },
+//   { call = "process", params = { p = 3 }, frames = 6, input = [62, 11, 70, 23, 99, 14], status = 0, output = [4004, 4004, 4004, 4004, 4004, 4004] },
+//   { call = "reset" },
+//   { call = "process", params = { p = 1 }, frames = 6, input = [5, 17, 29, 3, 41, 8], status = 0, output = [2002, 2002, 2002, 2002, 2002, 2002] },
+// ]
+//
+// [[test.host]]
+// name = "c: both indices from a parameter"
+// target = "host"
+// flow = "value_copy_arms.param_both"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { p = 1 }, frames = 6, input = [5, 17, 29, 3, 41, 8], status = 0, output = [2005, 5017, 17029, 29003, 3041, 41008] },
+//   { call = "process", params = { p = 3 }, frames = 6, input = [62, 11, 70, 23, 99, 14], status = 0, output = [4062, 62011, 11070, 70023, 23099, 99014] },
+//   { call = "reset" },
+//   { call = "process", params = { p = 1 }, frames = 6, input = [5, 17, 29, 3, 41, 8], status = 0, output = [2005, 5017, 17029, 29003, 3041, 41008] },
+// ]
+
+// M6-05 U2/t (spec §5.1, §5.4, §9.2, §11.4, §12.7, §13.4): more shapes where a copy that is left out wrongly changes a value without an error: tuple elements bound by the alternatives of
+// a `match`, a tuple from a `match` with a `return` in an arm, a value read before a call and then passed as `inout`, partly written arrays where large arrays were just in use, elements in
+// the arms of a tuple in a loop, functions that rewrite a value called through function values, and flows that read the state after they write it. All values are computed by hand from the
+// value semantics of §5.1; "index out of range" is the text of the other cases, not of the spec.
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  (h * 31 + a) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a % 100003, b), c), d)
+}
+
+struct P {
+  n: U32,
+  v: [U32; 4],
+}
+
+rt fn mk(x: U32) -> P {
+  P { n: x, v: [x * 10 + 1, x * 10 + 2, x * 10 + 3, x * 10 + 4] }
+}
+
+rt fn sig(p: P) -> U32 {
+  p.n * 100000 + p.v[0] + p.v[3] * 100
+}
+
+// Tuple elements bound by the alternatives of one arm.
+@export
+pub fn alt_bind(x: U32) -> U32 {
+  let a = mk(x)
+  let t = (a, mk(x + 1))
+  let got = match t {
+    (v, P { n: 5, _ }) | (_, v) => sig(v),
+  }
+  h4(got, sig(a), sig(t.0), sig(t.1))
+}
+
+@export
+pub fn alt_bind_left(x: U32) -> U32 {
+  let t = (mk(x), mk(x + 1))
+  let got = match t {
+    (P { n: 4, _ }, v) | (v, _) => sig(v),
+  }
+  h4(got, sig(t.0), sig(t.1), 1)
+}
+
+// The binding is of a Copy value: it keeps the value of the time of the binding (§5.4).
+@export
+pub fn alt_bind_rewritten(x: U32) -> U32 {
+  var t = (mk(x), mk(x + 1))
+  var acc: U32 = 0
+  match t {
+    (v, P { n: 5, _ }) | (_, v) => {
+      t = (mk(x + 20), mk(x + 21))
+      acc = h4(sig(v), sig(t.0), sig(t.1), 1)
+    },
+  }
+  acc
+}
+
+struct Big {
+  n: U32,
+  v: [U32; 16],
+}
+
+rt fn big(x: U32) -> Big {
+  var v = [0; 16]
+  for i in 0 ..< 16 {
+    v[i] = x * 100 + i
+  }
+  Big { n: x, v: v }
+}
+
+rt fn bsig(b: Big) -> U32 {
+  var h = b.n
+  for i in 0 ..< 16 {
+    h = h2(h, b.v[i])
+  }
+  h
+}
+
+@export
+pub fn early_in_match(x: U32) -> U32 {
+  let a = big(x + 1)
+  let b = big(x + 2)
+  let t = match x {
+    0 => (a, 1),
+    1 => (b, 2),
+    _ => {
+      if x > 9 {
+        return 7
+      }
+      (a, x)
+    },
+  }
+  h4(bsig(t.0), t.1, bsig(a), bsig(b))
+}
+
+@export
+pub fn early_in_match_written(x: U32) -> U32 {
+  var a = big(x + 1)
+  let b = big(x + 2)
+  let t = match x {
+    0 => (a, 1),
+    1 => (b, 2),
+    _ => {
+      if x > 9 {
+        return 7
+      }
+      (a, x)
+    },
+  }
+  a.v[3] = 999
+  h4(bsig(t.0), t.1, bsig(a), bsig(b))
+}
+
+rt fn put(o: [U32; 5], p: U32, v: U32) -> [U32; 5] {
+  var n = o
+  n[p] = v // @PUT
+  n
+}
+
+// The old value read after the call, with an index of 0xFFFFFFFF.
+@export
+pub fn big_index(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = put(old, p, 91)
+  let y = old[i] // @RD
+  a = b
+  y * 10000 + a[i] * 100 + a[p]
+}
+
+rt fn bump(inout y: U32) {
+  y = y + 500
+}
+
+@export
+pub fn read_then_inout(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = put(old, p, 91)
+  var y = old[i]
+  a = b
+  bump(inout y)
+  y * 10000 + old[i] * 100 + a[i]
+}
+
+@export
+pub fn inout_after_read(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = put(old, p, 91)
+  let y = old[i]
+  a = b
+  bump(inout a[i])
+  y * 100000 + old[i] * 1000 + a[i]
+}
+
+@export
+pub fn read_copy_then_inout(p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = put(old, p, 91)
+  let y = old[i]
+  a = b
+  var z = y
+  bump(inout z)
+  z * 1000000 + y * 10000 + old[i] * 100 + a[i]
+}
+
+rt fn put_p(o: [P; 3], p: U32, v: P) -> [P; 3] {
+  var n = o
+  n[p] = v
+  n
+}
+
+rt fn edit(inout q: P) {
+  q.v[1] = q.v[1] + 500
+  q.n = q.n + 1
+}
+
+rt fn sig1(p: P) -> U32 {
+  sig(p) + p.v[1]
+}
+
+@export
+pub fn aggregate_inout(p: U32, i: U32) -> U32 {
+  var a: [P; 3] = [mk(1), mk(2), mk(3)]
+  let old = a
+  let b = put_p(old, p, mk(7))
+  var y = old[i]
+  a = b
+  edit(inout y)
+  h4(sig1(y), sig1(old[i]), sig1(a[i]), sig(a[p]))
+}
+
+// Partly written arrays where large arrays with other values were just in use.
+rt fn hash(a: [U32; 64]) -> U32 {
+  var h: U32 = 1
+  for i in 0 ..< 64 {
+    h = h2(h, a[i])
+  }
+  h
+}
+
+rt fn fill_big(x: U32) -> U32 {
+  var a = [0; 64]
+  for i in 0 ..< 64 {
+    a[i] = x + 1000 + i
+  }
+  hash(a)
+}
+
+rt fn part_of_three(x: U32) -> U32 {
+  var b = [3; 64]
+  b[1] = x
+  b[62] = x + 1
+  hash(b)
+}
+
+rt fn part_of_zero(x: U32) -> U32 {
+  var b = [0; 64]
+  for i in 0 ..< 64 {
+    if i % 7 == 2 {
+      b[i] = x + i
+    }
+  }
+  hash(b)
+}
+
+@export
+pub fn after_big_calls(x: U32) -> U32 {
+  let s = fill_big(x)
+  let p = part_of_three(x)
+  let s2 = fill_big(x + 1)
+  let q = part_of_zero(x)
+  h4(s, p, s2, q)
+}
+
+@export
+pub fn partial_after_call(x: U32) -> U32 {
+  let s = fill_big(x)
+  var b = [0; 64]
+  b[3] = s
+  for i in 10 ..< 12 {
+    b[i] = x
+  }
+  h4(hash(b), s, b[0], b[63])
+}
+
+@export
+pub fn partial_after_full(x: U32) -> U32 {
+  var a = [0; 64]
+  for i in 0 ..< 64 {
+    a[i] = x + 2000 + i
+  }
+  var s: U32 = 0
+  for i in 0 ..< 64 {
+    s = s + a[i]
+  }
+  var b = [0; 64]
+  b[5] = x
+  h4(s, hash(b), b[0], b[63])
+}
+
+rt fn one_written(x: U32) -> [U32; 64] {
+  var g = [0; 64]
+  g[1] = x
+  g
+}
+
+@export
+pub fn partial_over_full(x: U32) -> U32 {
+  var d = [0; 64]
+  for i in 0 ..< 64 {
+    d[i] = x + 3000 + i
+  }
+  let f = hash(d)
+  d = one_written(x + 1)
+  h4(f, hash(d), d[0], d[63])
+}
+
+// An element of an array taken into the arm of a tuple, in a loop.
+struct Four {
+  ps: [P; 4],
+}
+
+@export
+pub fn loop_arm(x: U32) -> U32 {
+  let b = Four { ps: [mk(1), mk(2), mk(3), mk(4)] }
+  var acc: U32 = 0
+  for i in 0 ..< 4 {
+    let p = b.ps[i]
+    let t = if x > i { (p, 1) } else { (p, 2) }
+    acc = h2(acc, sig(t.0) + t.1)
+  }
+  acc
+}
+
+@export
+pub fn loop_arm_written(x: U32) -> U32 {
+  var b = Four { ps: [mk(1), mk(2), mk(3), mk(4)] }
+  var acc: U32 = 0
+  for i in 0 ..< 4 {
+    let p = b.ps[i]
+    let t = if x > i { (p, 1) } else { (p, 2) }
+    b.ps[(i + 1) % 4] = mk(10 + i)
+    b.ps[i] = mk(20 + i)
+    acc = h4(acc, sig(t.0) + t.1, sig(p), sig(b.ps[i]) + sig(b.ps[(i + 1) % 4]))
+  }
+  acc
+}
+
+@export
+pub fn loop_match_arm(x: U32) -> U32 {
+  var b = Four { ps: [mk(1), mk(2), mk(3), mk(4)] }
+  var acc: U32 = 0
+  for i in 0 ..< 4 {
+    let p = b.ps[i]
+    let t = match (x + i) % 3 {
+      0 => (p, 1),
+      1 => (b.ps[(i + 1) % 4], 2),
+      _ => (p, 3),
+    }
+    b.ps[(i + 1) % 4] = mk(10 + i)
+    acc = h4(acc, sig(t.0) + t.1, sig(p), sig(b.ps[i]))
+  }
+  acc
+}
+
+// The functions that rewrite a value, called through function values.
+rt fn put_rev(o: [U32; 5], p: U32, v: U32) -> [U32; 5] {
+  put(o, 4 - p, v)
+}
+
+@export
+pub fn via_value(p: U32, i: U32) -> U32 {
+  let f = put
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = f.(old, p, 91)
+  let y = old[i]
+  a = b
+  y * 10000 + a[i] * 100 + a[p]
+}
+
+fn apply_put(f: fn([U32; 5], U32, U32) -> [U32; 5], p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let first = a[i]
+  a = f.(a, p, 91)
+  let second = a[i]
+  a = f.(a, (p + 1) % 5, 92)
+  first * 10000 + second * 100 + a[i]
+}
+
+@export
+pub fn passed(p: U32, i: U32) -> U32 {
+  apply_put(put, p, i)
+}
+
+@export
+pub fn chosen(p: U32, i: U32) -> U32 {
+  let f = if p % 2 == 0 { put } else { put_rev }
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  let b = f.(old, p, 91)
+  let y = old[i]
+  a = b
+  y * 10000 + a[i] * 100 + a[p]
+}
+
+rt fn put_io(inout o: [U32; 5], p: U32, v: U32) {
+  o[p] = v
+}
+
+fn apply_io(f: fn(inout [U32; 5], U32, U32), p: U32, i: U32) -> U32 {
+  var a: [U32; 5] = [11, 22, 33, 44, 55]
+  let old = a
+  f.(inout a, p, 91)
+  old[i] * 100 + a[i]
+}
+
+@export
+pub fn via_inout_value(p: U32, i: U32) -> U32 {
+  apply_io(put_io, p, i)
+}
+
+struct Stack {
+  data: [U32; 4],
+  n: U32,
+}
+
+rt fn push(s: Stack, v: U32) -> Stack {
+  var o = s
+  o.data[o.n % 4] = v
+  o.n = o.n + 1
+  o
+}
+
+rt fn scode(s: Stack) -> U32 {
+  h2(h2(h2(h2(s.n, s.data[0]), s.data[1]), s.data[2]), s.data[3])
+}
+
+struct Op {
+  f: fn(Stack, U32) -> Stack,
+}
+
+@export
+pub fn stored(x: U32, y: U32) -> U32 {
+  let op = Op { f: push }
+  var s = Stack { data: [1, 2, 3, 4], n: 0 }
+  let old = s
+  s = op.f.(op.f.(s, x), y)
+  h4(scode(old), scode(s), old.data[0] * 100 + old.n, s.data[0])
+}
+
+fn twice(f: fn(Stack, U32) -> Stack, s: Stack, x: U32, y: U32) -> Stack {
+  f.(f.(s, x), y)
+}
+
+@export
+pub fn called_twice(x: U32, y: U32) -> U32 {
+  var s = Stack { data: [1, 2, 3, 4], n: 3 }
+  let old = s
+  s = twice(push, s, x, y)
+  h4(scode(old), scode(s), old.data[3], s.data[3])
+}
+
+// Flows that read the state after they write it. The index is a constant, a sample or a parameter.
+@export
+pub flow save_const(x: U32 at sample) -> U32 at sample {
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let b = put4(a, 2, x % 100)
+  let y = a[2]
+  y * 1000000 + b[2] * 1000 + b[0]
+}
+
+rt fn put4(o: [U32; 4], p: U32, v: U32) -> [U32; 4] {
+  var n = o
+  n[p] = v
+  n
+}
+
+@export
+pub flow save_sample(x: U32 at sample) -> U32 at sample {
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let k = x % 4
+  let b = put4(a, k, x % 100)
+  let y = a[k]
+  y * 1000 + b[k]
+}
+
+@export
+pub flow save_param_write(
+  x: U32 at sample,
+  @param(min: 0, max: 3, default: 0)
+  p: U32 at param,
+) -> U32 at sample {
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let k = p % 4
+  let b = put4(a, k, x % 100)
+  let y = a[1]
+  b[k] * 1000000 + y * 1000 + b[1]
+}
+
+@export
+pub flow param_read(
+  x: U32 at sample,
+  @param(min: 0, max: 3, default: 0)
+  p: U32 at param,
+) -> U32 at sample {
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let b = put4(a, 2, x % 100)
+  let y = a[p % 4]
+  y * 1000 + b[p % 4]
+}
+
+@export
+pub flow param_both(
+  x: U32 at sample,
+  @param(min: 0, max: 3, default: 0)
+  p: U32 at param,
+) -> U32 at sample {
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let k = p % 4
+  let b = put4(a, k, x % 100)
+  let y = a[k]
+  y * 1000 + b[k]
+}
+
+test "a tuple element bound by either alternative" {
+  assert alt_bind(4) == 39254
+  assert alt_bind(7) == 33565
+}
+
+test "the alternative of the first element" {
+  assert alt_bind_left(4) == 63673
+  assert alt_bind_left(7) == 57689
+}
+
+test "the bound value after the tuple is written" {
+  assert alt_bind_rewritten(4) == 43316
+  assert alt_bind_rewritten(7) == 34606
+}
+
+test "a tuple from a match with a return in an arm" {
+  assert early_in_match(0) == 51621
+  assert early_in_match(1) == 3021
+  assert early_in_match(2) == 70702
+  assert early_in_match(9) == 40846
+  assert early_in_match(10) == 7
+  assert early_in_match(100) == 7
+}
+
+test "the same with the source written after" {
+  assert early_in_match_written(0) == 33112
+  assert early_in_match_written(1) == 19168
+  assert early_in_match_written(2) == 21502
+  assert early_in_match_written(9) == 34232
+  assert early_in_match_written(10) == 7
+}
+
+test "the value read goes to an inout parameter" {
+  assert read_then_inout(2, 2) == 5333391
+  assert read_then_inout(1, 3) == 5444444
+  assert read_then_inout(4, 0) == 5111111
+}
+
+test "the element is rewritten through inout after the read" {
+  assert inout_after_read(2, 2) == 3333591
+  assert inout_after_read(1, 3) == 4444544
+  assert inout_after_read(0, 4) == 5555555
+}
+
+test "a copy of the value read goes to inout" {
+  assert read_copy_then_inout(2, 2) == 533333391
+  assert read_copy_then_inout(1, 3) == 544444444
+}
+
+test "an aggregate element read and edited through inout" {
+  assert aggregate_inout(1, 1) == 86686
+  assert aggregate_inout(0, 2) == 34426
+  assert aggregate_inout(2, 0) == 23682
+}
+
+test "partly written arrays after calls with large arrays" {
+  assert after_big_calls(5) == 62815
+  assert after_big_calls(9) == 60128
+}
+
+test "a partly written array after a call in the same body" {
+  assert partial_after_call(5) == 86744
+}
+
+test "a partly written array after a full one is dead" {
+  assert partial_after_full(5) == 38787
+}
+
+test "a partly written array assigned over a full one" {
+  assert partial_over_full(5) == 37607
+}
+
+test "an element in the arm of a tuple in a loop" {
+  assert loop_arm(0) == 37290
+  assert loop_arm(2) == 6538
+  assert loop_arm(4) == 6506
+}
+
+test "the same with writes to the elements" {
+  assert loop_arm_written(0) == 90409
+  assert loop_arm_written(2) == 74049
+  assert loop_arm_written(4) == 44795
+}
+
+test "elements in the arms of a match in a loop" {
+  assert loop_match_arm(0) == 39081
+  assert loop_match_arm(1) == 55953
+  assert loop_match_arm(2) == 24208
+}
+
+test "a function value in a binding" {
+  assert via_value(2, 2) == 339191
+  assert via_value(1, 3) == 444491
+}
+
+test "a function value as a parameter, target among the arguments" {
+  assert passed(2, 2) == 339191
+  assert passed(4, 0) == 111192
+}
+
+test "a function value chosen by a branch" {
+  assert chosen(0, 0) == 119191
+  assert chosen(1, 3) == 449122
+  assert chosen(2, 4) == 555591
+}
+
+test "a function value with an inout parameter" {
+  assert via_inout_value(2, 2) == 3391
+  assert via_inout_value(1, 3) == 4444
+}
+
+test "a function value in a struct field" {
+  assert stored(9, 6) == 69309
+}
+
+test "a function value called twice by a function" {
+  assert called_twice(9, 6) == 89731
+}
+
+test "the index of the old value is 0xFFFFFFFF" {
+  assert big_index(2, 2) == 339191
+  assert big_index(4, 1) == 222291
+}
+
+test "the read index 0xFFFFFFFF panics" {
+  let y = big_index(1, 4294967295) //~ PANIC "the read index 0xFFFFFFFF panics"
+  assert y == 0
+}
+
+test "the written index 0xFFFFFFFF panics" {
+  let y = big_index(4294967295, 0) //~ PANIC "the written index 0xFFFFFFFF panics"
+  assert y == 0
+}
+
+test "flow with a constant index" {
+  let x: [U32; 12] = [5, 17, 29, 3, 41, 8, 62, 11, 70, 23, 99, 14]
+  let want: [U32; 12] = [3005001, 5017001, 17029001, 29003001, 3041001, 41008001, 8062001, 62011001, 11070001, 70023001, 23099001, 99014001]
+  let o = save_const.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "flow with the index from a sample" {
+  let x: [U32; 12] = [5, 17, 29, 3, 41, 8, 62, 11, 70, 23, 99, 14]
+  let want: [U32; 12] = [2005, 5017, 17029, 4003, 29041, 1008, 3062, 3011, 62070, 11023, 23099, 70014]
+  let o = save_sample.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "flow with the written index from a parameter" {
+  let x: [U32; 6] = [5, 17, 29, 3, 41, 8]
+  let want: [U32; 6] = [5002005, 17005017, 29017029, 3029003, 41003041, 8041008]
+  let o = save_param_write.render(save_param_write.Params { p: 1 }, x, 48000.0)
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "flow with the read index from a parameter" {
+  let x: [U32; 6] = [5, 17, 29, 3, 41, 8]
+  let want: [U32; 6] = [2002, 2002, 2002, 2002, 2002, 2002]
+  let o = param_read.render(param_read.Params { p: 1 }, x, 48000.0)
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "flow with both indices from a parameter" {
+  let x: [U32; 6] = [5, 17, 29, 3, 41, 8]
+  let want: [U32; 6] = [2005, 5017, 17029, 29003, 3041, 41008]
+  let o = param_both.render(param_both.Params { p: 1 }, x, 48000.0)
+  for i in 0 ..< 6 {
+    assert o.out[i] == want[i]
+  }
+}

@@ -1,0 +1,285 @@
+// onsa.toml
+// [package]
+// name = "value_copy_delay_rings"
+// edition = "2026"
+//
+// [export]
+// prefix = "vcd_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§5.1", "§11.3", "§11.4", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: an array state, its delayed copy and a delay line of arrays"
+// target = "host"
+// flow = "value_copy_delay_rings.lag_array"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 16, input = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [7289, 58591, 26317, 57300, 42786, 52335, 97358, 21207, 19225, 28476, 71821, 9244, 66611, 8142, 62976, 48350] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 7, input = [3, 57, 11, 92, 140, 8, 66], status = 0, output = [7289, 58591, 26317, 57300, 42786, 52335, 97358] },
+//   { call = "process", params = {}, frames = 9, input = [29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [21207, 19225, 28476, 71821, 9244, 66611, 8142, 62976, 48350] },
+// ]
+//
+// [[test.host]]
+// name = "c: a struct state and the one before it"
+// target = "host"
+// flow = "value_copy_delay_rings.lag_struct"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 16, input = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [5365, 35433, 44384, 36683, 32699, 87160, 24323, 82242, 48617, 59147, 98569, 65503, 56498, 70348, 27515, 27989] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 7, input = [3, 57, 11, 92, 140, 8, 66], status = 0, output = [5365, 35433, 44384, 36683, 32699, 87160, 24323] },
+//   { call = "process", params = {}, frames = 9, input = [29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [82242, 48617, 59147, 98569, 65503, 56498, 70348, 27515, 27989] },
+// ]
+//
+// [[test.host]]
+// name = "c: a ring read before and after the write"
+// target = "host"
+// flow = "value_copy_delay_rings.ring_reads"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 16, input = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [14949, 96666, 82283, 89841, 66552, 98839, 61895, 58453, 12089, 31319, 45202, 51686, 84478, 37457, 57195, 99749] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 7, input = [3, 57, 11, 92, 140, 8, 66], status = 0, output = [14949, 96666, 82283, 89841, 66552, 98839, 61895] },
+//   { call = "process", params = {}, frames = 9, input = [29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [58453, 12089, 31319, 45202, 51686, 84478, 37457, 57195, 99749] },
+// ]
+//
+// [[test.host]]
+// name = "c: a ring written twice through inout"
+// target = "host"
+// flow = "value_copy_delay_rings.ring_two_writes"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 16, input = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [7016, 70248, 31297, 26201, 89000, 95470, 60353, 79333, 83194, 74440, 13335, 96007, 5918, 14675, 20083, 8225] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 7, input = [3, 57, 11, 92, 140, 8, 66], status = 0, output = [7016, 70248, 31297, 26201, 89000, 95470, 60353] },
+//   { call = "process", params = {}, frames = 9, input = [29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [79333, 83194, 74440, 13335, 96007, 5918, 14675, 20083, 8225] },
+// ]
+//
+// [[test.host]]
+// name = "c: calls in calls and one state in two arguments"
+// target = "host"
+// flow = "value_copy_delay_rings.ring_nested"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 16, input = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [99729, 78134, 64497, 57998, 31340, 31601, 49489, 44656, 81751, 65669, 59351, 68051, 41844, 59945, 72212, 86740] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 7, input = [3, 57, 11, 92, 140, 8, 66], status = 0, output = [99729, 78134, 64497, 57998, 31340, 31601, 49489] },
+//   { call = "process", params = {}, frames = 9, input = [29, 73, 41, 5, 88, 19, 64, 37, 50], status = 0, output = [44656, 81751, 65669, 59351, 68051, 41844, 59945, 72212, 86740] },
+// ]
+//
+// [[test.host]]
+// name = "c: a ring of F32"
+// target = "host"
+// flow = "value_copy_delay_rings.fring"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [1.0, 2.5, 3.0, 4.0, 5.5, 6.0, 7.0, 8.0, 9.5, 10.0, 11.0, 12.0], status = 0, output = [32833.0, 49282.5, 65731.0, 164100.0, 197253.5, 262918.0, 361479.0, 394632.0, 460297.5, 526090.0, 624651.0, 657804.0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [1.0, 2.5, 3.0, 4.0, 5.5, 6.0, 7.0, 8.0, 9.5, 10.0, 11.0, 12.0], status = 0, output = [32833.0, 49282.5, 65731.0, 164100.0, 197253.5, 262918.0, 361479.0, 394632.0, 460297.5, 526090.0, 624651.0, 657804.0] },
+// ]
+
+// M6-05 U2/t (spec §5.1, §11.3, §11.4, §12.7, §13.4): flows whose state is an array or a struct that is rewritten at every sample. The value of the state (the output of `prev~` or
+// `delay~`, the saved value of before, §11.4) is read after the new value is built, at the written place and elsewhere; a ring buffer is read before and after the write; more samples than the
+// length of the ring are fed. A copy left out wrongly gives another value. All values are computed by hand from the semantics of §11.4 (read the saved values first, save at the end).
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  (h * 31 + a) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a % 100003, b), c), d)
+}
+
+rt fn put(o: [U32; 4], p: U32, v: U32) -> [U32; 4] {
+  var n = o
+  n[p] = v
+  n
+}
+
+// The oldest element and the element that is overwritten are read after the new array is built; a second `prev~` and a `delay~` of arrays read older values.
+@export
+pub flow lag_array(x: U32 at sample) -> U32 at sample {
+  let k: U32 = prev~(^nk, 0)
+  let nk = (k + 1) % 20
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let b = put(a, k % 4, x % 100)
+  let older: [U32; 4] = prev~(a, [5, 6, 7, 8])
+  let far: [U32; 4] = delay~(b, 3, [9, 9, 9, 9])
+  h4(a[(k + 1) % 4] * 100 + a[k % 4], b[k % 4], older[k % 4] * 100 + older[(k + 1) % 4], far[(k + 2) % 4] * 100 + far[k % 4])
+}
+
+struct Pack {
+  v: [U32; 4],
+  n: U32,
+  last: U32,
+}
+
+const P0: Pack = Pack { v: [31, 32, 33, 34], n: 0, last: 35 }
+const P1: Pack = Pack { v: [81, 82, 83, 84], n: 2, last: 85 }
+
+rt fn upd(s: Pack, x: U32) -> Pack {
+  var o = s
+  o.v[o.n % 4] = x
+  o.n = o.n + 1
+  o.last = s.v[s.n % 4]
+  o
+}
+
+@export
+pub flow lag_struct(x: U32 at sample) -> U32 at sample {
+  let s: Pack = prev~(^t, P0)
+  let t = upd(s, x % 100)
+  let s2: Pack = prev~(s, P1)
+  let i = s.n % 4
+  h4(s.v[i] * 100 + t.v[i], t.last * 100 + s2.v[i], s2.n * 100 + t.n, s.last * 100 + s2.last)
+}
+
+// A ring of five in a struct.
+struct Ring {
+  data: [U32; 5],
+  w: U32,
+}
+
+const R0: Ring = Ring { data: [101, 102, 103, 104, 105], w: 0 }
+
+rt fn push(r: Ring, v: U32) -> Ring {
+  var o = r
+  o.data[o.w] = v
+  o.w = (o.w + 1) % 5
+  o
+}
+
+@export
+pub flow ring_reads(x: U32 at sample) -> U32 at sample {
+  let r: Ring = prev~(^n, R0)
+  let n = push(r, x % 100)
+  h4(r.data[r.w], n.data[r.w], n.data[n.w], r.data[(r.w + 2) % 5])
+}
+
+rt fn push_io(inout r: Ring, v: U32) {
+  r.data[r.w] = v
+  r.w = (r.w + 1) % 5
+}
+
+rt fn pushed_two(r: Ring, a: U32, b: U32) -> Ring {
+  var o = r
+  push_io(inout o, a)
+  push_io(inout o, b)
+  o
+}
+
+@export
+pub flow ring_two_writes(x: U32 at sample) -> U32 at sample {
+  let r: Ring = prev~(^n, R0)
+  let n = pushed_two(r, x % 100, (x % 100) + 100)
+  h4(r.data[r.w], r.data[(r.w + 1) % 5], n.data[r.w], n.data[(r.w + 1) % 5])
+}
+
+// A call in a call, and one state in both arguments.
+rt fn mix(p: Ring, q: Ring) -> Ring {
+  var o = p
+  o.data[0] = q.data[1]
+  o.data[1] = p.data[0]
+  o.data[2] = q.data[2] + 1
+  o
+}
+
+rt fn code(r: Ring) -> U32 {
+  h2(h2(h2(h2(h2(r.w, r.data[0]), r.data[1]), r.data[2]), r.data[3]), r.data[4])
+}
+
+@export
+pub flow ring_nested(x: U32 at sample) -> U32 at sample {
+  let r: Ring = prev~(^m, R0)
+  let n = push(push(r, x % 100), (x % 100) + 100)
+  let m = mix(n, n)
+  let u = mix(r, r)
+  h4(code(r), code(n), code(m), code(u))
+}
+
+struct FRing {
+  data: [F32; 3],
+  w: U32,
+}
+
+const F0: FRing = FRing { data: [0.25, 0.5, 0.75], w: 0 }
+
+rt fn fpush(r: FRing, v: F32) -> FRing {
+  var o = r
+  o.data[o.w] = v
+  o.w = (o.w + 1) % 3
+  o
+}
+
+// The `F32` path: the value of before times 256, the new one, and the oldest of the new ring times 65536.
+@export
+pub flow fring(x: F32 at sample) -> F32 at sample {
+  let r: FRing = prev~(^n, F0)
+  let n = fpush(r, x)
+  r.data[r.w] * 256.0 + n.data[r.w] + n.data[n.w] * 65536.0
+}
+
+test "an array state, its delayed copy and a delay line of arrays" {
+  let x: [U32; 16] = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50]
+  let want: [U32; 16] = [7289, 58591, 26317, 57300, 42786, 52335, 97358, 21207, 19225, 28476, 71821, 9244, 66611, 8142, 62976, 48350]
+  let o = lag_array.render(x, 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a struct state and the one before it" {
+  let x: [U32; 16] = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50]
+  let want: [U32; 16] = [5365, 35433, 44384, 36683, 32699, 87160, 24323, 82242, 48617, 59147, 98569, 65503, 56498, 70348, 27515, 27989]
+  let o = lag_struct.render(x, 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a ring read before and after the write" {
+  let x: [U32; 16] = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50]
+  let want: [U32; 16] = [14949, 96666, 82283, 89841, 66552, 98839, 61895, 58453, 12089, 31319, 45202, 51686, 84478, 37457, 57195, 99749]
+  let o = ring_reads.render(x, 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a ring written twice through inout" {
+  let x: [U32; 16] = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50]
+  let want: [U32; 16] = [7016, 70248, 31297, 26201, 89000, 95470, 60353, 79333, 83194, 74440, 13335, 96007, 5918, 14675, 20083, 8225]
+  let o = ring_two_writes.render(x, 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "calls in calls and one state in two arguments" {
+  let x: [U32; 16] = [3, 57, 11, 92, 140, 8, 66, 29, 73, 41, 5, 88, 19, 64, 37, 50]
+  let want: [U32; 16] = [99729, 78134, 64497, 57998, 31340, 31601, 49489, 44656, 81751, 65669, 59351, 68051, 41844, 59945, 72212, 86740]
+  let o = ring_nested.render(x, 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a ring of F32" {
+  let x: [F32; 12] = [1.0, 2.5, 3.0, 4.0, 5.5, 6.0, 7.0, 8.0, 9.5, 10.0, 11.0, 12.0]
+  let want: [F32; 12] = [32833.0, 49282.5, 65731.0, 164100.0, 197253.5, 262918.0, 361479.0, 394632.0, 460297.5, 526090.0, 624651.0, 657804.0]
+  let o = fring.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}

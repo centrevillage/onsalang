@@ -1,0 +1,159 @@
+// onsa.toml
+// [package]
+// name = "value_copy_panic_recover"
+// edition = "2026"
+//
+// [export]
+// prefix = "vcx_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§9.2", "§11.4", "§11.6", "§12.7", "§14.2"]
+// mode = "test"
+//
+// [[test.host]]
+// name = "c: a panic of the sample after the ring is written"
+// target = "host"
+// flow = "value_copy_panic_recover.ring_then_panic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 6, input = [5, 106, 211, 307, 13, 122], status = 0, output = [102101005, 103102006, 104103011, 105104007, 5105013, 6005022] },
+//   { call = "process", params = {}, frames = 4, input = [233, 341, 999, 44], status = 1, output = [0, 0, 0, 0], panic_message = "bad sample", panic_line = 99 },
+//   { call = "process", params = {}, frames = 2, input = [5, 106], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [5, 106, 211, 307, 13, 122, 233, 341, 44, 155], status = 0, output = [102101005, 103102006, 104103011, 105104007, 5105013, 6005022, 11006033, 7011041, 13007044, 22013055] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [999], status = 1, output = [0], panic_message = "bad sample", panic_line = 99 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [5, 106, 211, 307], status = 0, output = [102101005, 103102006, 104103011, 105104007] },
+// ]
+//
+// [[test.host]]
+// name = "c: a read out of range after the array is rewritten"
+// target = "host"
+// flow = "value_copy_panic_recover.read_out_of_range"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 6, input = [5, 106, 211, 307, 13, 122], status = 0, output = [105, 506, 611, 1107, 113, 1322] },
+//   { call = "process", params = {}, frames = 4, input = [233, 341, 401, 44], status = 1, output = [0, 0, 0, 0], panic_message = "index out of range", panic_line = 106 },
+//   { call = "process", params = {}, frames = 2, input = [5, 106], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [5, 106, 211, 307, 13, 122, 233, 341, 44, 155], status = 0, output = [105, 506, 611, 1107, 113, 1322, 2233, 741, 144, 4155] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [401], status = 1, output = [0], panic_message = "index out of range", panic_line = 106 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [5, 106, 211, 307], status = 0, output = [105, 506, 611, 1107] },
+// ]
+//
+// [[test.host]]
+// name = "c: a write and a read out of range: the write is first"
+// target = "host"
+// flow = "value_copy_panic_recover.write_out_of_range"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 6, input = [5, 106, 211, 307, 13, 122], status = 0, output = [103, 204, 305, 405, 511, 607] },
+//   { call = "process", params = {}, frames = 4, input = [233, 341, 407, 44], status = 1, output = [0, 0, 0, 0], panic_message = "index out of range", panic_line = 91 },
+//   { call = "process", params = {}, frames = 2, input = [5, 106], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [5, 106, 211, 307, 13, 122, 233, 341, 44, 155], status = 0, output = [103, 204, 305, 405, 511, 607, 1133, 733, 1322, 2244] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [407], status = 1, output = [0], panic_message = "index out of range", panic_line = 91 },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 4, input = [5, 106, 211, 307], status = 0, output = [103, 204, 305, 405] },
+// ]
+
+// M6-05 U2/t (spec §9.2, §11.4, §11.6, §12.7, §14.2): flows that panic after their state is written. The call gives silence in every frame (also the frames computed before the panic), the
+// instance stays silent until `reset`, and after `reset` it gives the same output as at the start: a state initialized from a value that was rewritten in place would give other values.
+// The text of `panic(msg)` is the one of the source (§9.2); "index out of range" is the text of the other cases, not of the spec. The outputs are computed by hand from §11.4.
+
+const R0: Ring = Ring { data: [101, 102, 103, 104, 105], w: 0 }
+
+struct Ring {
+  data: [U32; 5],
+  w: U32,
+}
+
+rt fn push(r: Ring, v: U32) -> Ring {
+  var o = r
+  o.data[o.w] = v
+  o.w = (o.w + 1) % 5
+  o
+}
+
+rt fn put(o: [U32; 4], p: U32, v: U32) -> [U32; 4] {
+  var n = o
+  n[p] = v // @PUT
+  n
+}
+
+@export
+pub flow ring_then_panic(x: U32 at sample) -> U32 at sample {
+  let r: Ring = prev~(^n, R0)
+  let n = push(r, x % 100)
+  if x == 999 { panic("bad sample") } else { r.data[r.w] * 1000 + n.data[r.w] + n.data[n.w] * 1000000 } // @MSG
+}
+
+@export
+pub flow read_out_of_range(x: U32 at sample) -> U32 at sample {
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let b = put(a, x % 4, x % 100)
+  a[x / 100] * 100 + b[x % 4] // @RD
+}
+
+@export
+pub flow write_out_of_range(x: U32 at sample) -> U32 at sample {
+  let a: [U32; 4] = prev~(^b, [1, 2, 3, 4])
+  let b = put(a, x / 100, x % 100)
+  a[x / 100] * 100 + b[(x + 1) % 4]
+}
+
+test "the ring before the panic" {
+  let x: [U32; 10] = [5, 106, 211, 307, 13, 122, 233, 341, 44, 155]
+  let want: [U32; 10] = [102101005, 103102006, 104103011, 105104007, 5105013, 6005022, 11006033, 7011041, 13007044, 22013055]
+  let o = ring_then_panic.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a render with a bad sample panics" {
+  let x: [U32; 4] = [5, 106, 999, 211]
+  let o = ring_then_panic.render(x, 48000.0) //~ PANIC "a render with a bad sample panics"
+  assert o.out[0] == 102101005
+}
+
+test "the arrays before the read panic" {
+  let x: [U32; 10] = [5, 106, 211, 307, 13, 122, 233, 341, 44, 155]
+  let want: [U32; 10] = [105, 506, 611, 1107, 113, 1322, 2233, 741, 144, 4155]
+  let o = read_out_of_range.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a render with a read out of range panics" {
+  let x: [U32; 4] = [5, 106, 401, 211]
+  let o = read_out_of_range.render(x, 48000.0) //~ PANIC "a render with a read out of range panics"
+  assert o.out[0] == 105
+}
+
+test "the arrays before the write panic" {
+  let x: [U32; 10] = [5, 106, 211, 307, 13, 122, 233, 341, 44, 155]
+  let want: [U32; 10] = [103, 204, 305, 405, 511, 607, 1133, 733, 1322, 2244]
+  let o = write_out_of_range.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a render with a write out of range panics" {
+  let x: [U32; 4] = [5, 106, 407, 211]
+  let o = write_out_of_range.render(x, 48000.0) //~ PANIC "a render with a write out of range panics"
+  assert o.out[0] == 103
+}

@@ -1,0 +1,329 @@
+// onsa.toml
+// [package]
+// name = "value_copy_payloads"
+// edition = "2026"
+//
+// [export]
+// prefix = "vcp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§5.1", "§5.4", "§11.4", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: the payload of before is read after the option is written"
+// target = "host"
+// fn = "value_copy_payloads.option_rounds"
+// steps = [
+//   { call = "fn", args = { rounds = 9 }, status = 0, result = 11683 },
+// ]
+//
+// [[test.host]]
+// name = "c: the option is emptied, put back and rebuilt from itself"
+// target = "host"
+// fn = "value_copy_payloads.take_out"
+// steps = [
+//   { call = "fn", args = { rounds = 7 }, status = 0, result = 65024 },
+// ]
+//
+// [[test.host]]
+// name = "c: the variants of an enum with large payloads"
+// target = "host"
+// fn = "value_copy_payloads.enum_rounds"
+// steps = [
+//   { call = "fn", args = { rounds = 14 }, status = 0, result = 47390 },
+// ]
+//
+// [[test.host]]
+// name = "c: the target is written in the arm that reads its payloads"
+// target = "host"
+// fn = "value_copy_payloads.rewrite_in_arm"
+// steps = [
+//   { call = "fn", args = { rounds = 5 }, status = 0, result = 8938 },
+// ]
+//
+// [[test.host]]
+// name = "c: the state of an option"
+// target = "host"
+// flow = "value_copy_payloads.held_option"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [1, 2, 7, 3, 4, 14, 5, 6, 8, 9, 21, 10], status = 0, output = [94571, 5061, 66257, 51154, 62747, 76955, 7737, 20430, 90833, 12544, 30085, 49199] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [1, 2, 7, 3, 4, 14, 5, 6, 8, 9, 21, 10], status = 0, output = [94571, 5061, 66257, 51154, 62747, 76955, 7737, 20430, 90833, 12544, 30085, 49199] },
+// ]
+//
+// [[test.host]]
+// name = "c: the state of an enum"
+// target = "host"
+// flow = "value_copy_payloads.held_slot"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 13, input = [2, 3, 4, 6, 7, 8, 11, 5, 9, 12, 13, 16, 17], status = 0, output = [22923, 155, 59868, 96711, 77800, 67734, 44627, 67074, 18417, 22505, 3185, 59601, 14742] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 13, input = [2, 3, 4, 6, 7, 8, 11, 5, 9, 12, 13, 16, 17], status = 0, output = [22923, 155, 59868, 96711, 77800, 67734, 44627, 67074, 18417, 22505, 3185, 59601, 14742] },
+// ]
+//
+// [[test.host]]
+// name = "c: an option kept while the next one is built"
+// target = "host"
+// fn = "value_copy_payloads.old_option_kept"
+// steps = [
+//   { call = "fn", args = { rounds = 8 }, status = 0, result = 25316 },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum kept while the next one is built"
+// target = "host"
+// fn = "value_copy_payloads.old_slot_kept"
+// steps = [
+//   { call = "fn", args = { rounds = 12 }, status = 0, result = 87555 },
+// ]
+
+// M6-05 U2/t (spec §5.1, §5.4, §11.4, §12.7, §13.4): a large aggregate inside `Option` and inside an enum is taken out, changed and put back, in a loop of a function and in the state of a flow.
+// The bindings of the old payload are Copy, so they hold the value of the time of the binding (§5.4) and are read after the target is written again. All values are computed by hand.
+
+struct Big {
+  v: [U32; 6],
+  n: U32,
+}
+
+const B0: Big = Big { v: [1, 2, 3, 4, 5, 6], n: 0 }
+const B1: Big = Big { v: [7, 8, 9, 10, 11, 12], n: 1 }
+
+enum Slot {
+  Empty,
+  One(Big),
+  Pair(Big, Big),
+}
+
+rt fn bump(b: Big, x: U32) -> Big {
+  var o = b
+  o.v[o.n % 6] = x
+  o.n = o.n + 1
+  o
+}
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  (h * 31 + a) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a % 100003, b), c), d)
+}
+
+rt fn bcode(b: Big) -> U32 {
+  h2(h2(h2(h2(h2(h2(b.n, b.v[0]), b.v[1]), b.v[2]), b.v[3]), b.v[4]), b.v[5])
+}
+
+rt fn ocode(o: Option[Big]) -> U32 {
+  match o {
+    Some(b) => bcode(b),
+    None => 3,
+  }
+}
+
+rt fn scode(s: Slot) -> U32 {
+  match s {
+    Slot.Empty => 5,
+    Slot.One(a) => bcode(a),
+    Slot.Pair(a, b) => h2(bcode(a), bcode(b)),
+  }
+}
+
+// The payload is read after the option has been written again.
+@export
+pub fn option_rounds(rounds: U32) -> U32 {
+  var o: Option[Big] = Some(B0)
+  var acc: U32 = 0
+  for k in 0 ..< rounds {
+    match o {
+      Some(b) => {
+        var c = b
+        c.v[k % 6] = 60 + k
+        o = Some(c)
+        acc = (acc * 31 + b.v[k % 6] * 101 + c.v[k % 6]) % 100003
+      },
+      None => {
+        acc = acc + 1
+      },
+    }
+  }
+  h2(acc, ocode(o))
+}
+
+@export
+pub fn take_out(rounds: U32) -> U32 {
+  var o: Option[Big] = Some(B0)
+  var acc: U32 = 0
+  for k in 0 ..< rounds {
+    let taken = o
+    o = None
+    var after: U32 = 0
+    match taken {
+      Some(b) => {
+        o = Some(bump(b, 60 + k))
+        after = bcode(b)
+      },
+      None => {
+        o = Some(B1)
+      },
+    }
+    acc = h4(acc, after, ocode(taken), ocode(o))
+    let before = o
+    o = match o {
+      Some(b) => if k % 3 == 2 { None } else { Some(bump(b, 70 + k)) },
+      None => Some(bump(B1, 80 + k)),
+    }
+    acc = h4(acc, ocode(before), ocode(o), k)
+  }
+  acc
+}
+
+@export
+pub fn enum_rounds(rounds: U32) -> U32 {
+  var s = Slot.One(B0)
+  var acc: U32 = 0
+  for k in 0 ..< rounds {
+    let old = s
+    s = match old {
+      Slot.Empty => Slot.One(bump(B1, 20 + k)),
+      Slot.One(a) => Slot.Pair(bump(a, 30 + k), a),
+      Slot.Pair(a, b) => if k % 5 == 2 {
+        Slot.Empty
+      } else if k % 5 == 4 {
+        Slot.One(b)
+      } else {
+        Slot.Pair(b, bump(a, 40 + k))
+      },
+    }
+    acc = h4(acc, scode(old), scode(s), k)
+  }
+  acc
+}
+
+// The target of the match is written in the arm, and the two bindings of the arm are read after it.
+@export
+pub fn rewrite_in_arm(rounds: U32) -> U32 {
+  var s = Slot.Pair(B0, B1)
+  var acc: U32 = 0
+  for k in 0 ..< rounds {
+    match s {
+      Slot.Pair(a, b) => {
+        s = Slot.Pair(b, bump(a, 50 + k))
+        acc = h4(acc, bcode(a), bcode(b), scode(s))
+      },
+      _ => {
+        acc = 0
+      },
+    }
+  }
+  acc
+}
+
+@export
+pub flow held_option(x: U32 at sample) -> U32 at sample {
+  let o0: Option[Big] = prev~(^o, None)
+  let o = match o0 {
+    Some(b) => if x % 7 == 0 { None } else { Some(bump(b, (x % 50) + 30)) },
+    None => Some(bump(B0, (x % 50) + 30)),
+  }
+  h2(ocode(o0), ocode(o))
+}
+
+rt fn slot_next(s: Slot, x: U32, v: U32) -> Slot {
+  match s {
+    Slot.Empty => Slot.One(bump(B0, v)),
+    Slot.One(a) => Slot.Pair(bump(a, v), a),
+    Slot.Pair(a, b) => match x % 5 {
+      0 => Slot.Empty,
+      1 => Slot.One(b),
+      2 => Slot.Pair(b, a),
+      _ => Slot.Pair(b, bump(a, v)),
+    },
+  }
+}
+
+@export
+pub flow held_slot(x: U32 at sample) -> U32 at sample {
+  let s0: Slot = prev~(^s, Slot.Empty)
+  let s = slot_next(s0, x, (x % 50) + 30)
+  h2(scode(s0), scode(s))
+}
+
+rt fn obump(o: Option[Big], x: U32) -> Option[Big] {
+  match o {
+    Some(b) => Some(bump(b, x)),
+    None => Some(B1),
+  }
+}
+
+// The old value is read after the next one is built from it by a call.
+@export
+pub fn old_option_kept(rounds: U32) -> U32 {
+  var o: Option[Big] = Some(B0)
+  var acc: U32 = 0
+  for k in 0 ..< rounds {
+    let old = o
+    let next = obump(old, 60 + k)
+    let was = match old {
+      Some(b) => b.v[k % 6] + b.n * 100,
+      None => 3,
+    }
+    o = next
+    acc = h4(acc, was, ocode(o), k)
+  }
+  acc
+}
+
+@export
+pub fn old_slot_kept(rounds: U32) -> U32 {
+  var s = Slot.One(B0)
+  var acc: U32 = 0
+  for k in 0 ..< rounds {
+    let old = s
+    let next = slot_next(old, k, 20 + k)
+    let was = scode(old)
+    s = next
+    acc = h4(acc, was, scode(s), k)
+  }
+  acc
+}
+
+test "payloads of a function" {
+  assert option_rounds(9) == 11683
+  assert take_out(7) == 65024
+  assert enum_rounds(14) == 47390
+  assert rewrite_in_arm(5) == 8938
+}
+
+test "an option in the state" {
+  let x: [U32; 12] = [1, 2, 7, 3, 4, 14, 5, 6, 8, 9, 21, 10]
+  let want: [U32; 12] = [94571, 5061, 66257, 51154, 62747, 76955, 7737, 20430, 90833, 12544, 30085, 49199]
+  let o = held_option.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "an enum in the state" {
+  let x: [U32; 13] = [2, 3, 4, 6, 7, 8, 11, 5, 9, 12, 13, 16, 17]
+  let want: [U32; 13] = [22923, 155, 59868, 96711, 77800, 67734, 44627, 67074, 18417, 22505, 3185, 59601, 14742]
+  let o = held_slot.render(x, 48000.0)
+  for i in 0 ..< 13 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the old payload after a call built the next one" {
+  assert old_option_kept(8) == 25316
+  assert old_slot_kept(12) == 87555
+}

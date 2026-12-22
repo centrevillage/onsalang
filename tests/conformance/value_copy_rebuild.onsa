@@ -1,0 +1,394 @@
+// onsa.toml
+// [package]
+// name = "value_copy_rebuild"
+// edition = "2026"
+//
+// [export]
+// prefix = "vcr_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§5.1", "§11.2", "§11.4", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: the two arms of a pair"
+// target = "host"
+// flow = "value_copy_rebuild.tuple_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [1, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 16], status = 0, output = [15166154, 136366154, 139372755, 243595022, 344597244, 344597244, 347867245, 460959346, 562030046, 565030071, 669150880, 777192381] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [1, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 16], status = 0, output = [15166154, 136366154, 139372755, 243595022, 344597244, 344597244, 347867245, 460959346, 562030046, 565030071, 669150880, 777192381] },
+// ]
+//
+// [[test.host]]
+// name = "c: the arms of a match of pairs"
+// target = "host"
+// flow = "value_copy_rebuild.tuple_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [0, 4, 1, 5, 2, 6, 3, 8, 9, 2, 0, 1], status = 0, output = [7027, 788, 46190, 82218, 55761, 63385, 64920, 64765, 95780, 31689, 49719, 86976] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [0, 4, 1, 5, 2, 6, 3, 8, 9, 2, 0, 1], status = 0, output = [7027, 788, 46190, 82218, 55761, 63385, 64920, 64765, 95780, 31689, 49719, 86976] },
+// ]
+//
+// [[test.host]]
+// name = "c: three members with the middle dropped"
+// target = "host"
+// flow = "value_copy_rebuild.tuple_unused_middle"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [2, 3, 4, 7, 8, 9, 10, 12, 13, 14], status = 0, output = [8277, 37858, 5126, 50619, 50465, 2474, 81473, 21103, 60447, 59704] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [2, 3, 4, 7, 8, 9, 10, 12, 13, 14], status = 0, output = [8277, 37858, 5126, 50619, 50465, 2474, 81473, 21103, 60447, 59704] },
+// ]
+//
+// [[test.host]]
+// name = "c: three fields, a match and early returns"
+// target = "host"
+// flow = "value_copy_rebuild.tri_step"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 19], status = 0, output = [65498, 92428, 84547, 80457, 90058, 83331, 46403, 69554, 47799, 15424, 59276, 95264, 53637, 74483] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 19], status = 0, output = [65498, 92428, 84547, 80457, 90058, 83331, 46403, 69554, 47799, 15424, 59276, 95264, 53637, 74483] },
+// ]
+//
+// [[test.host]]
+// name = "c: the fields change places"
+// target = "host"
+// flow = "value_copy_rebuild.fields_change_places"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 9, input = [1, 2, 3, 4, 5, 6, 7, 8, 9], status = 0, output = [74414, 11336, 48421, 57900, 14841, 4133, 31108, 37352, 50761] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 9, input = [1, 2, 3, 4, 5, 6, 7, 8, 9], status = 0, output = [74414, 11336, 48421, 57900, 14841, 4133, 31108, 37352, 50761] },
+// ]
+//
+// [[test.host]]
+// name = "c: the elements change places"
+// target = "host"
+// flow = "value_copy_rebuild.elements_change_places"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [1, 6, 11, 4, 3, 9, 14, 2, 7, 12], status = 0, output = [77735, 29416, 22055, 8437, 47172, 17961, 56582, 59697, 12855, 97928] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [1, 6, 11, 4, 3, 9, 14, 2, 7, 12], status = 0, output = [77735, 29416, 22055, 8437, 47172, 17961, 56582, 59697, 12855, 97928] },
+// ]
+//
+// [[test.host]]
+// name = "c: rounds that build the target from itself"
+// target = "host"
+// fn = "value_copy_rebuild.swap_rounds"
+// steps = [
+//   { call = "fn", args = { n = 1 }, status = 0, result = 45899 },
+//   { call = "fn", args = { n = 7 }, status = 0, result = 92519 },
+// ]
+//
+// [[test.host]]
+// name = "c: a field built from the same struct"
+// target = "host"
+// fn = "value_copy_rebuild.field_targets"
+// steps = [
+//   { call = "fn", args = { x = 55 }, status = 0, result = 87880 },
+// ]
+//
+// [[test.host]]
+// name = "c: an element built from the same array"
+// target = "host"
+// fn = "value_copy_rebuild.element_targets"
+// steps = [
+//   { call = "fn", args = { x = 55 }, status = 0, result = 90105 },
+// ]
+//
+// [[test.host]]
+// name = "c: pairs from the two arms in a loop"
+// target = "host"
+// fn = "value_copy_rebuild.branch_rounds"
+// steps = [
+//   { call = "fn", args = { n = 8 }, status = 0, result = 4579 },
+// ]
+//
+// [[test.host]]
+// name = "c: the old struct after its fields change places"
+// target = "host"
+// fn = "value_copy_rebuild.old_after_swap"
+// steps = [
+//   { call = "fn", args = { x = 55 }, status = 0, result = 11215511 },
+// ]
+
+// M6-05 U2/t (spec §5, §11.2, §11.4, §12.7, §13.4): state of which only one side is built again (a tuple, a struct, `match`, early `return`, `_`) and state whose fields or elements
+// change places while the new value is built from the old one. The flows read the state of before after they build the new one, so a copy left out wrongly gives another value. Each output
+// is a hash of the codes of the states (`h4`), computed by hand from the value semantics of §5.1; every element has its own number and `k` counts the calls of `make`.
+
+struct Tab {
+  v: [U32; 3],
+  k: U32,
+}
+
+const T0: Tab = Tab { v: [11, 12, 13], k: 0 }
+const U0: Tab = Tab { v: [21, 22, 23], k: 1 }
+const M0: Tab = Tab { v: [41, 42, 43], k: 2 }
+
+rt fn make(t: Tab, x: U32) -> Tab {
+  var o = t
+  o.v[o.k % 3] = x
+  o.k = o.k + 1
+  o
+}
+
+rt fn code(t: Tab) -> U32 {
+  (t.v[0] * 10000) + (t.v[1] * 100) + t.v[2] + (t.k * 1000000)
+}
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  (h * 31 + a) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a % 100003, b), c), d)
+}
+
+// One side of a pair is built again, the other is carried, in both arms.
+@export
+pub flow tuple_if(x: U32 at sample) -> U32 at sample {
+  let v = (x % 50) + 30
+  let c0: Tab = prev~(^c, T0)
+  let g0: U32 = prev~(^g, 1)
+  let (c, g) = if x % 3 != 0 { (make(c0, v), g0 + 1) } else { (c0, g0) }
+  (code(c0) * 101) + (code(c) * 3) + g
+}
+
+@export
+pub flow tuple_match(x: U32 at sample) -> U32 at sample {
+  let v = (x % 50) + 30
+  let p0: Tab = prev~(^p, T0)
+  let q0: Tab = prev~(^q, U0)
+  let (p, q) = match x % 4 {
+    0 => (make(p0, v), q0),
+    1 => (p0, make(q0, v)),
+    2 => (q0, p0),
+    _ => (p0, q0),
+  }
+  h4(code(p0), code(q0), code(p), code(q))
+}
+
+// Three members, the middle one built and dropped.
+@export
+pub flow tuple_unused_middle(x: U32 at sample) -> U32 at sample {
+  let v = (x % 50) + 30
+  let a0: Tab = prev~(^a, T0)
+  let n0: U32 = prev~(^n, 5)
+  let (a, _, n) = if x % 2 == 0 { (make(a0, v), make(a0, v + 1), n0 + 1) } else { (a0, make(a0, 99), n0) }
+  h4(code(a0), n0, code(a), n)
+}
+
+struct Tri {
+  left: Tab,
+  mid: Tab,
+  right: Tab,
+}
+
+const TRI0: Tri = Tri { left: T0, mid: M0, right: U0 }
+
+rt fn step3(s: Tri, x: U32, v: U32) -> Tri {
+  if x % 5 == 0 {
+    return s
+  }
+  match x % 5 {
+    1 => Tri { left: make(s.left, v), mid: s.mid, right: s.right },
+    2 => Tri { left: s.left, mid: s.mid, right: make(s.right, v) },
+    3 => Tri { left: s.right, mid: s.mid, right: s.left },
+    _ => {
+      var o = s
+      o.left = make(o.right, v)
+      if x % 10 == 4 {
+        return o
+      }
+      o.right = make(o.left, v)
+      o
+    },
+  }
+}
+
+@export
+pub flow tri_step(x: U32 at sample) -> U32 at sample {
+  let s: Tri = prev~(^t, TRI0)
+  let t = step3(s, x, (x % 50) + 30)
+  h4(h4(code(s.left), code(s.mid), code(s.right), 1), code(t.left), code(t.mid), code(t.right))
+}
+
+// The fields of a state change places at every sample, one built from the other.
+struct Two {
+  a: Tab,
+  b: Tab,
+}
+
+const TWO0: Two = Two { a: T0, b: U0 }
+
+@export
+pub flow fields_change_places(x: U32 at sample) -> U32 at sample {
+  let s: Two = prev~(^t, TWO0)
+  let t = Two { a: make(s.b, (x % 50) + 30), b: s.a }
+  h4(code(s.a), code(s.b), code(t.a), code(t.b))
+}
+
+rt fn swap2(q: [U32; 4], i: U32, j: U32) -> [U32; 4] {
+  var o = q
+  o[i] = q[j]
+  o[j] = q[i]
+  o
+}
+
+@export
+pub flow elements_change_places(x: U32 at sample) -> U32 at sample {
+  let q: [U32; 4] = prev~(^nq, [1, 2, 3, 4])
+  let nq = [q[3], (x % 50) + 30, q[0], q[1]]
+  let r: [U32; 4] = prev~(^nr, [5, 6, 7, 8])
+  let nr = swap2(r, x % 4, (x / 4) % 4)
+  let old_q = q[0] * 1000000 + q[1] * 10000 + q[2] * 100 + q[3]
+  let old_r = r[0] * 1000000 + r[1] * 10000 + r[2] * 100 + r[3]
+  let new_r = nr[0] * 1000000 + nr[1] * 10000 + nr[2] * 100 + nr[3]
+  h4(old_q, nq[0] * 100 + nq[2], old_r, new_r)
+}
+
+// The same in the body of a function, with the target read by the value that is built (§12.7).
+@export
+pub fn swap_rounds(n: U32) -> U32 {
+  var s = Two { a: T0, b: U0 }
+  var p: [U32; 3] = [1, 2, 3]
+  var acc: U32 = 0
+  for i in 0 ..< n {
+    let old = s
+    s = Two { a: make(s.b, 30 + i), b: s.a }
+    p = [p[2], p[0], p[1]]
+    acc = h4(code(old.a), code(s.a), code(s.b), acc * 7 + p[0])
+  }
+  acc
+}
+
+@export
+pub fn field_targets(x: U32) -> U32 {
+  var s = Two { a: T0, b: U0 }
+  let before = s
+  s.a = make(s.b, x)
+  let r1 = code(s.a)
+  let r2 = code(s.b)
+  s.a = make(s.a, x + 1)
+  let r3 = code(s.a)
+  s = Two { a: s.b, b: s.a }
+  h4(h4(code(before.a), r1, r2, r3), code(s.a), code(s.b), code(before.b))
+}
+
+@export
+pub fn element_targets(x: U32) -> U32 {
+  var ts = [T0, U0]
+  let before = ts
+  ts = [ts[1], make(ts[0], x)]
+  let r1 = code(ts[0])
+  let r2 = code(ts[1])
+  ts[0] = make(ts[1], x + 1)
+  let r3 = code(ts[0])
+  ts[1] = make(ts[1], x + 2)
+  let r4 = code(ts[1])
+  h4(h4(code(before[0]), r1, r2, r3), r4, code(ts[0]), code(before[1]))
+}
+
+@export
+pub fn branch_rounds(n: U32) -> U32 {
+  var c = T0
+  var g = U0
+  var acc: U32 = 0
+  for i in 0 ..< n {
+    let (c2, g2) = if i % 3 != 0 { (make(c, 30 + i), g) } else { (c, make(g, 60 + i)) }
+    acc = h4(acc + code(c), code(g), code(c2), code(g2))
+    c = c2
+    g = g2
+  }
+  acc
+}
+
+// The old struct is read after the struct with its fields changed is built from it.
+@export
+pub fn old_after_swap(x: U32) -> U32 {
+  var s = Two { a: T0, b: U0 }
+  let old = s
+  let next = Two { a: make(old.b, x), b: old.a }
+  let was = old.a.v[0] * 100 + old.b.v[0]
+  s = next
+  was * 10000 + s.a.v[1] * 100 + s.b.v[0]
+}
+
+test "the two arms of a pair" {
+  let x: [U32; 12] = [1, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 16]
+  let want: [U32; 12] = [15166154, 136366154, 139372755, 243595022, 344597244, 344597244, 347867245, 460959346, 562030046, 565030071, 669150880, 777192381]
+  let o = tuple_if.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the arms of a match of pairs" {
+  let x: [U32; 12] = [0, 4, 1, 5, 2, 6, 3, 8, 9, 2, 0, 1]
+  let want: [U32; 12] = [7027, 788, 46190, 82218, 55761, 63385, 64920, 64765, 95780, 31689, 49719, 86976]
+  let o = tuple_match.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "three members with the middle dropped" {
+  let x: [U32; 10] = [2, 3, 4, 7, 8, 9, 10, 12, 13, 14]
+  let want: [U32; 10] = [8277, 37858, 5126, 50619, 50465, 2474, 81473, 21103, 60447, 59704]
+  let o = tuple_unused_middle.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "three fields, a match and early returns" {
+  let x: [U32; 14] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 19]
+  let want: [U32; 14] = [65498, 92428, 84547, 80457, 90058, 83331, 46403, 69554, 47799, 15424, 59276, 95264, 53637, 74483]
+  let o = tri_step.render(x, 48000.0)
+  for i in 0 ..< 14 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the fields change places" {
+  let x: [U32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  let want: [U32; 9] = [74414, 11336, 48421, 57900, 14841, 4133, 31108, 37352, 50761]
+  let o = fields_change_places.render(x, 48000.0)
+  for i in 0 ..< 9 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the elements change places" {
+  let x: [U32; 10] = [1, 6, 11, 4, 3, 9, 14, 2, 7, 12]
+  let want: [U32; 10] = [77735, 29416, 22055, 8437, 47172, 17961, 56582, 59697, 12855, 97928]
+  let o = elements_change_places.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "targets built from themselves" {
+  assert swap_rounds(1) == 45899
+  assert swap_rounds(7) == 92519
+  assert field_targets(55) == 87880
+  assert element_targets(55) == 90105
+  assert branch_rounds(8) == 4579
+}
+
+test "the old struct after the change of its fields" {
+  assert old_after_swap(55) == 11215511
+}
