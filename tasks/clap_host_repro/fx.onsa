@@ -1,6 +1,6 @@
 // M10-04: the plugins that the measuring host runs. Written as a user would, with no care for the speed.
 use std.midi
-use std.math.{cos, exp, exp2, floor, pow, sin, tan}
+use std.math.{clamp, cos, exp, exp2, floor, min, pow, sin, tan, tanh}
 use std.dsp.{db_to_amp, smooth}
 
 // --- gain: one knob, a smoother and a product ---
@@ -326,4 +326,55 @@ pub flow verb(
   let a = wet * 3.0 * (0.5 + 0.5 * width)
   let b = wet * 3.0 * (0.5 - 0.5 * width)
   [l * a + r * b + x[0] * dry, r * a + l * b + x[1] * dry]
+}
+
+// --- shaper: a wave shaper that reads a table of 1024 points made from one knob; the other knob is the level ---
+
+const POINTS: U32 = 1024
+
+rt fn curve(drive: F32) -> [F32; POINTS] {
+  var t = [0.0; POINTS]
+  for i in 0 ..< POINTS {
+    let x = F32.from(i) / 511.5 - 1.0
+    t[i] = tanh(drive * x)
+  }
+  t
+}
+
+rt fn read(t: [F32; POINTS], x: F32) -> F32 {
+  let u = clamp(x + 1.0, 0.0, 1.999) * 511.5
+  let i = min(U32.trunc_sat(u), POINTS - 2)
+  let f = u - F32.from(i)
+  t[i] + f * (t[i + 1] - t[i])
+}
+
+@export
+pub flow shaper(
+  x: F32 at sample,
+  @param(min: -60.0, max: 12.0, default: 0.0, unit: "dB")
+  level: F32 at param,
+  @param(min: 1.0, max: 20.0, default: 4.0)
+  drive: F32 at param,
+) -> F32 at sample {
+  let t = curve(drive)
+  read(t, x) * db_to_amp(level)
+}
+
+// --- shaper_ev: the same, with the table made at the change of its knob alone, as a writer can do by hand ---
+
+flow changed(v: F32 at param) -> F32 at event {
+  let last = prev~(v at sample)
+  if v != last { Some(v) } else { None }
+}
+
+@export
+pub flow shaper_ev(
+  x: F32 at sample,
+  @param(min: -60.0, max: 12.0, default: 0.0, unit: "dB")
+  level: F32 at param,
+  @param(min: 1.0, max: 20.0, default: 4.0)
+  drive: F32 at param,
+) -> F32 at sample {
+  let t = curve(changed~(drive))
+  read(t at sample, x) * db_to_amp(level)
 }

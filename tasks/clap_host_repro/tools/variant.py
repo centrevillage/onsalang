@@ -1,6 +1,6 @@
 """生成 C を手で直した版を作る。usage: variant.py <生成 C の写しのディレクトリ> <版>
 gen: そのまま。noflag: ホストの例外のフラグを戻さない（制御の値は戻す）。nojmp: setjmp を外す。bare: setjmp と浮動小数の環境の出入りを外す。
-each: eq と synth の param の段を、読むつまみが変わった部分だけ計算し直す（前の値は静的な変数。インスタンス一つの測りだけに使える）。
+each: eq と synth と shaper の param の段を、読むつまみが変わった部分だけ計算し直す（前の値は静的な変数。インスタンス一つの測りだけに使える）。
 置換が当たらなければ落ちる。"""
 import sys
 top, v = sys.argv[1:]
@@ -48,4 +48,10 @@ if v == "each":  # S-1467 (3): each pure part of the control stage is done again
             ).replace("@", str(n)).replace("KNOB", k).replace("EXPR", e) + body[at:]
         n += 1
     s = s[:a] + body + s[b:]
+    sub("  fx__curve(&s->t, p->drive);\n", "  if (!h0 || w0 != p->drive) { h0 = true; w0 = p->drive; fx__curve(&s->t, p->drive); }\n")
+    # 表は状態にあり、_init で消える。印も一緒に消す
+    sub("ONSA__INLINE void fx__shaper__init(fx__shaper__State* out, float sample_rate) {\n",
+        "ONSA__INLINE void fx__shaper__init(fx__shaper__State* out, float sample_rate) {\n  h0 = false;\n")
+    sub("ONSA__INLINE void fx__shaper____ctl(fx__shaper__State* s, const fx__shaper__Params* p);\n",
+        "static float w0; static bool h0;\nONSA__INLINE void fx__shaper____ctl(fx__shaper__State* s, const fx__shaper__Params* p);\n")
     open(path, "w").write(s)

@@ -55,3 +55,19 @@ name = "lp1"
 vendor = "Onsa bench"
 version = "1.0.0"
 category = "effect"
+
+[[plugin]]
+flow = "fx.shaper"
+id = "hb.shaper"
+name = "shaper"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
+
+[[plugin]]
+flow = "fx.shaper_ev"
+id = "hb.shaper_ev"
+name = "shaper_ev"
+vendor = "Onsa bench"
+version = "1.0.0"
+category = "effect"
