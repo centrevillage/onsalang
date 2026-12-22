@@ -19,6 +19,7 @@ impl Body<'_> {
         let f = self.def.unwrap();
         if Some(l) == f.result_local()
             && let Some(b) = f.reuse
+            && uses_home(self.cx.m, e.ty)
         {
             // The caller may still need b and pass a separate result buffer.
             let dst = self.local(l).unwrap();

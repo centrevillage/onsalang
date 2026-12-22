@@ -108,23 +108,31 @@ impl Body<'_> {
         out
     }
 
+    pub(super) fn push_parts(&mut self, src: Loc, at: Span) {
+        for s in self.parts_of(src, at) {
+            self.load(s);
+        }
+    }
+
+    pub(super) fn pop_parts(&mut self, dst: Loc, at: Span) {
+        for d in self.parts_of(dst, at).into_iter().rev() {
+            let Local(r) = d else { unreachable!() };
+            self.put([r.store()]);
+        }
+    }
+
     pub(super) fn copy_parts(&mut self, dst: Loc, src: Loc, at: Span) {
-        let src = self.parts_of(src, at);
-        let dsts = self.parts_of(dst, at);
         if matches!(dst, Mem(..)) {
+            let src = self.parts_of(src, at);
+            let dsts = self.parts_of(dst, at);
             for (d, s) in dsts.into_iter().zip(src) {
                 let Local(r) = s else { unreachable!() };
                 self.write(d, [r.load()], at);
             }
         } else {
             // Read every leaf before overwriting any of the source registers.
-            for s in src {
-                self.load(s);
-            }
-            for d in dsts.into_iter().rev() {
-                let Local(r) = d else { unreachable!() };
-                self.put([r.store()]);
-            }
+            self.push_parts(src, at);
+            self.pop_parts(dst, at);
         }
     }
 }

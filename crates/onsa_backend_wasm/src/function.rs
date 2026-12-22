@@ -55,8 +55,8 @@ impl Values {
                 _ => unreachable!(),
             };
             let mut signature = |env| -> Result<Abi> {
-                let a = abi(m, sig.params.iter().copied(), sig.ret, at, out.types.len(), env)?;
-                out.function_type(&a.types, a.ret);
+                let a = abi(m, sig.params.iter().copied(), sig.ret, at, out.types.len(), env, false)?;
+                out.function_type(&a.types, &a.ret);
                 Ok(a)
             };
             indirect.insert(ty, signature(false)?);
@@ -93,7 +93,7 @@ impl Values {
 }
 
 // V-32: the trailing parameters of a capturing function are borrowed.
-// Store each just as it would be passed in a call.
+// Keep borrowed aggregates by address in the environment.
 pub(super) fn environment(m: &Module, f: &FnDef) -> Vec<CTy> {
     f.env_split().unwrap().1.iter().map(|p| if p.mode.by_address(&m.tys, p.ty) { Types::U32 } else { p.ty }).collect()
 }

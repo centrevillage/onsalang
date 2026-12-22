@@ -14,7 +14,7 @@
 // provides = []
 //
 // [test]
-// spec = ["§3.5", "§7", "§11.2", "§11.4", "§11.5", "§5.2", "§9.1", "§12.7", "§13.4"]
+// spec = ["§3.5", "§5.2", "§5.3", "§6.1", "§7", "§9.1", "§11.2", "§11.4", "§11.5", "§12.5", "§12.7", "§13.4", "§14.2"]
 // mode = "test"
 // conformance = true
 //
@@ -83,6 +83,49 @@
 //   { call = "reset" },
 //   { call = "process", params = {}, frames = 3, input = [0, 1, 2], status = 0, output = [751234677, 862345786, 973456897] },
 // ]
+//
+// [[test.host]]
+// name = "c: array parameter, capture and nested option"
+// target = "host"
+// fn = "small_values_returns.leaves"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 202401 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 306502 },
+//   { call = "fn", args = { n = 4 }, status = 0, result = 606407 },
+// ]
+//
+// [[test.host]]
+// name = "c: disjoint arguments with an empty struct and a tag"
+// target = "host"
+// fn = "small_values_returns.disjoint"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 313 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 433 },
+//   { call = "fn", args = { n = 2 }, status = 0, result = 553 },
+// ]
+//
+// [[test.host]]
+// name = "c: recursive pairs"
+// target = "host"
+// fn = "small_values_returns.recursive"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 1 },
+//   { call = "fn", args = { n = 3 }, status = 0, result = 52 },
+//   { call = "fn", args = { n = 4 }, status = 0, result = 63 },
+// ]
+//
+// [[test.host]]
+// name = "c: two parameters and a chain of children"
+// target = "host"
+// flow = "small_values_returns.chain"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = { g = 0.5, h = 0.25 }, frames = 4, input = [4.0, 0.0, 0.0, 0.0], status = 0, output = [1.0, 8.5, 32.25, 72.125] },
+//   { call = "reset" },
+//   { call = "process", params = { g = 0.0, h = 1.0 }, frames = 4, input = [1.0, 0.0, 0.0, 0.0], status = 0, output = [1.0, 8.0, 28.0, 56.0] },
+// ]
+
+use std.array
 
 // The exported child is reached both directly and through two independent instances.
 // With an impulse of 8, bb gives 8, 6, 3.5, 1.875 and bb_large gives 8, 4, 1.5, 0.5.
@@ -224,4 +267,107 @@ test "results" {
   for i in 0 ..< 3 {
     assert o.out[i] == want[i]
   }
+}
+
+rt fn weighted(xs: Span[U32]) -> U32 {
+  var sum = 0
+  for i in 0 ..< xs.len() { sum = sum + (i + 1) * xs[i] }
+  sum
+}
+
+rt fn through_span(a: [U32; 4]) -> U32 { weighted(a) }
+
+fn build_pairs(p: P) -> [P; 4] {
+  array.from_fn(fn(i) { P { a: i * p.a, b: p.b + i } })
+}
+
+fn nested(a: [U32; 4], n: U32) -> Option[Option[U32]] {
+  if n == 0 { None } else { Some(a.get(n)) }
+}
+
+fn read_nested(o: Option[Option[U32]]) -> U32 {
+  match o { None => 1, Some(None) => 7, Some(Some(v)) => v }
+}
+
+@export
+pub fn leaves(n: U32) -> U32 {
+  let a = [n, n + 1, n + 2, n + 3]
+  let ps = build_pairs(P { a: n + 2, b: 3 })
+  let p = ps[(n + 1) % 4]
+  through_span(a) * 10000 + p.a * 1000 + p.b * 100 + read_nested(nested(a, n))
+}
+
+enum Tag { A, B, C }
+
+fn tag(n: U32) -> Tag {
+  if n == 0 { Tag.A } else { if n == 1 { Tag.B } else { Tag.C } }
+}
+
+fn update(inout p: P, e: Empty, q: P, t: Tag) {
+  p.a = p.a + q.a
+  p.b = q.b + (match t { Tag.A => 1, Tag.B => 2, Tag.C => 3 })
+}
+
+@export
+pub fn disjoint(n: U32) -> U32 {
+  var ps = [P { a: 0, b: 0 }; 8]
+  ps.fill!(P { a: 3, b: n })
+  var s = (P { a: n, b: 5 }, ps[n % 8])
+  update(inout s.0, Empty {}, s.1, tag(n))
+  s.0.a * 100 + s.0.b * 10 + s.1.a
+}
+
+fn down(n: U32, p: P) -> P {
+  if n == 0 { return p }
+  let q = down(n - 1, P { a: p.b, b: p.a +% 1 })
+  P { a: q.a +% 1, b: q.b }
+}
+
+@export
+pub fn recursive(n: U32) -> U32 {
+  let r = down(n, P { a: 0, b: 1 })
+  r.a * 10 + r.b
+}
+
+flow stage(x: F32 at sample) -> F32 at sample { x + prev~(x) }
+
+@export
+pub flow chain(
+  x: F32 at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  g: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.25)
+  h: F32 at param,
+) -> F32 at sample {
+  let y = x * h + g * prev~(^y)
+  let a = stage~(stage~(stage~(stage~(y))))
+  stage~(stage~(stage~(stage~(a))))
+}
+
+test "array parameter, capture and nested option" {
+  // The weighted sum is 20 + 10*n. The selected pairs are (2,4), (6,5), (6,4).
+  assert leaves(0) == 202401
+  assert leaves(1) == 306502
+  assert leaves(4) == 606407
+}
+
+test "disjoint arguments with an empty struct and a tag" {
+  assert disjoint(0) == 313
+  assert disjoint(1) == 433
+  assert disjoint(2) == 553
+}
+
+test "recursive pairs" {
+  assert recursive(0) == 1
+  assert recursive(3) == 52
+  assert recursive(4) == 63
+}
+
+test "two parameters and a chain of children" {
+  // Eight stages convolve the geometric response with 1, 8, 28, 56, ...
+  let o = chain.render(chain.Params { g: 0.5, h: 0.25 }, [4.0, 0.0, 0.0, 0.0], 48000.0)
+  assert o.out[0] == 1.0
+  assert o.out[1] == 8.5
+  assert o.out[2] == 32.25
+  assert o.out[3] == 72.125
 }

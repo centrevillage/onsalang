@@ -366,7 +366,7 @@ impl Frame {
             held[p.local.0 as usize] = false;
         }
         if let Some(l) = f.result_local() {
-            held[l.0 as usize] = false;
+            held[l.0 as usize] &= abi.sret.is_none();
         }
         // The operand walk can mark a home as address-taken. Only tuple
         // fields without a home still need their own slots.

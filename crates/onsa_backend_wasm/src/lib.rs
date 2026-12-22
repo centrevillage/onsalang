@@ -83,6 +83,7 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
     if ported {
         reached = reach(m, &roots);
     }
+    let public: std::collections::HashSet<_> = roots[..start].iter().copied().collect();
     let mut values = function::Values::default();
     let mut out = Sections::default();
     boundary::panic_function(&mut out);
@@ -90,8 +91,16 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
     for &id in &reached.fns {
         let f = m.fn_(id);
         let (params, caps) = f.env_split().unwrap();
-        let a = abi(m, params.iter().map(|p| (p.mode, p.ty)), f.ret, f.span, out.funcs.len(), !caps.is_empty())?;
-        out.signature(&a.types, a.ret);
+        let a = abi(
+            m,
+            params.iter().map(|p| (p.mode, p.ty)),
+            f.ret,
+            f.span,
+            out.funcs.len(),
+            !caps.is_empty(),
+            public.contains(&id),
+        )?;
+        out.signature(&a.types, &a.ret);
         values.calls.insert(id, a);
     }
     values.collect(m, &reached, &mut out)?;
@@ -150,7 +159,7 @@ struct Abi {
     index: u32,
     params: Vec<Option<Loc>>,
     types: Vec<w::ValType>,
-    ret: &'static [w::ValType],
+    ret: Vec<w::ValType>,
     sret: Option<Loc>,
 }
 
@@ -203,8 +212,7 @@ fn limit(at: Span, what: &str, n: usize, max: usize) {
     }
 }
 
-// Opening exported functions to aggregates (E0200) will require conversion
-// between the public address and the internal leaves at the boundary.
+// Exported functions with aggregates (now E0200) will need address/leaf conversion for indirect calls.
 fn abi(
     m: &Module,
     args: impl Iterator<Item = (Mode, CTy)>,
@@ -212,17 +220,34 @@ fn abi(
     at: Span,
     index: u32,
     env: bool,
+    public: bool,
 ) -> Result<Abi> {
+    let leaves = |ty| if !public && m.tys.is_aggregate(ty) { regs::leaves(m, ty) } else { None };
     let mut types = Vec::new();
-    let sret = m.tys.sret(result).then(|| Loc::Mem(Reg::allocate(&mut types, I32), 0, result));
-    let ret: &[_] = if sret.is_some() { &[] } else { value_types(m, result, at)? };
+    let mut sret = None;
+    let ret = if let Some(v) = leaves(result) {
+        v
+    } else if m.tys.sret(result) {
+        sret = Some(Loc::Mem(Reg::allocate(&mut types, I32), 0, result));
+        vec![]
+    } else {
+        value_types(m, result, at)?.to_vec()
+    };
     let mut params = Vec::new();
     for (mode, ty) in args {
-        params.push(if mode.by_address(&m.tys, ty) || m.tys.is_aggregate(ty) {
-            Some(Loc::Mem(Reg::allocate(&mut types, I32), 0, ty))
-        } else {
-            Loc::allocate(&mut types, ty, value_types(m, ty, at)?)
-        });
+        params.push(
+            if mode != Mode::Inout
+                && let Some(v) = leaves(ty)
+            {
+                let first = Reg(types.len() as u32);
+                types.extend(v);
+                Some(Loc::Regs(first, ty))
+            } else if mode.by_address(&m.tys, ty) || m.tys.is_aggregate(ty) {
+                Some(Loc::Mem(Reg::allocate(&mut types, I32), 0, ty))
+            } else {
+                Loc::allocate(&mut types, ty, value_types(m, ty, at)?)
+            },
+        );
     }
     if env {
         types.push(I32);
@@ -298,11 +323,21 @@ impl Context<'_> {
         for (p, &loc) in f.params.iter().zip(&abi.params) {
             locals[p.local.0 as usize] = loc;
         }
-        if let Some(l) = f.result_local() {
-            locals[l.0 as usize] = abi.sret;
-        }
         let mut types = abi.types.clone();
-        let ret = abi.sret.or_else(|| Loc::allocate(&mut types, f.ret, abi.ret));
+        let ret = abi.sret.or_else(|| {
+            if self.m.tys.is_aggregate(f.ret) {
+                Some(regs::allocate(&mut types, self.m, f.ret))
+            } else {
+                Loc::allocate(&mut types, f.ret, &abi.ret)
+            }
+        });
+        // A result whose address is taken lives in the frame. Its return
+        // expression copies it to ret, just like any other returned value.
+        if let Some(l) = f.result_local()
+            && frame.locals[l.0 as usize].is_none()
+        {
+            locals[l.0 as usize] = ret;
+        }
         let mut code = Body::new(self, frame, types);
         code.def = Some(f);
         code.saved = f.saved_reads();
@@ -338,16 +373,21 @@ impl Context<'_> {
         for &(id, k, ty) in &frame.parts {
             code.split.insert((id, k), regs::allocate(&mut code.types, self.m, ty));
         }
-        if matches!(f.ret_local, Some(ResultLocal { by: ResultBy::Fields, .. })) {
-            code.address(ret.unwrap(), f.span);
+        // Fresh WASM locals already start at zero.
+        if let Some(ResultLocal { local, by: ResultBy::Fields }) = f.ret_local
+            && let Some(l @ Loc::Mem(..)) = code.local(local)
+        {
+            code.address(l, f.span);
             code.put([Ins::I32Const(0), Ins::I32Const(size_align(self.m, f.ret).0 as i32), Ins::MemoryFill(0)]);
         }
         code.open(Ins::Block(Empty), Label::Exit);
         code.block(body, ret)?;
         code.end();
         code.leave();
-        if let Some(r @ (Loc::Local(_) | Loc::Pair(..))) = ret {
-            code.load(r);
+        if let Some(r) = ret
+            && abi.sret.is_none()
+        {
+            code.push_parts(r, f.span);
         }
         code.put([Ins::End]);
         limit(f.span, "local", code.types.len(), 50_000);
@@ -584,6 +624,17 @@ impl<'a> Body<'a> {
         }
         for (x, how) in a.arguments(args) {
             let loc = match how {
+                Passing::Value if self.cx.m.tys.is_aggregate(x.ty) => {
+                    let l = if walk::chain(x) || matches!(x.kind, ExprKind::Move(_)) {
+                        self.location(x)?
+                    } else {
+                        let tmp = regs::allocate(&mut self.types, self.cx.m, x.ty);
+                        self.build(Some(tmp), x)?;
+                        tmp
+                    };
+                    self.push_parts(l, x.span);
+                    continue;
+                }
                 Passing::Value => {
                     self.expr(x)?;
                     continue;
@@ -601,8 +652,20 @@ impl<'a> Body<'a> {
             None => self.put([Ins::Call(a.index)]),
             Some(l) => self.indirect(l, a.index),
         }
-        if let Some(d @ Loc::Regs(..)) = dst {
-            self.copy_parts(d, self.temp(e), e.span);
+        if a.sret.is_some() {
+            if let Some(d @ Loc::Regs(..)) = dst {
+                self.copy_parts(d, self.temp(e), e.span);
+            }
+        } else if self.cx.m.tys.is_aggregate(e.ty) {
+            match dst {
+                None => a.ret.iter().for_each(|_| self.put([Ins::Drop])),
+                Some(d @ Loc::Mem(..)) => {
+                    let tmp = regs::allocate(&mut self.types, self.cx.m, e.ty);
+                    self.pop_parts(tmp, e.span);
+                    self.copy_parts(d, tmp, e.span);
+                }
+                Some(d) => self.pop_parts(d, e.span),
+            }
         }
         Ok(())
     }
