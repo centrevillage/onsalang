@@ -1,0 +1,329 @@
+// M10-04: the plugins that the measuring host runs. Written as a user would, with no care for the speed.
+use std.midi
+use std.math.{cos, exp, exp2, floor, pow, sin, tan}
+use std.dsp.{db_to_amp, smooth}
+
+// --- gain: one knob, a smoother and a product ---
+
+@export
+pub flow gain(
+  x: [F32; 2] at sample,
+  @param(min: -60.0, max: 12.0, default: 0.0, unit: "dB")
+  level: F32 at param,
+) -> [F32; 2] at sample {
+  let g = smooth~(db_to_amp(level) at sample, 0.005)
+  [x[0] * g, x[1] * g]
+}
+
+// --- lp1: one pole, its coefficient from the knob ---
+
+@export
+pub flow lp1(
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 1000.0, unit: "Hz")
+  fc: F32 at param,
+) -> F32 at sample {
+  let a = exp(-2.0 * F32.PI * fc / sample_rate())
+  let y = x + a * (prev~(^y) - x)
+  y
+}
+
+// --- eq: four peaking bands, stereo, twelve knobs ---
+
+pub struct Biquad: Default {
+  b0: F32,
+  b1: F32,
+  b2: F32,
+  a1: F32,
+  a2: F32,
+}
+
+rt fn peaking(freq: F32, db: F32, q: F32, sr: F32) -> Biquad {
+  let a = pow(10.0, db / 40.0)
+  let w = 2.0 * F32.PI * freq / sr
+  let al = sin(w) / (2.0 * q)
+  let c = -2.0 * cos(w)
+  let k = 1.0 / (1.0 + al / a)
+  Biquad { b0: (1.0 + al * a) * k, b1: c * k, b2: (1.0 - al * a) * k, a1: c * k, a2: (1.0 - al / a) * k }
+}
+
+flow biquad(x: F32 at sample, c: Biquad at param) -> F32 at sample {
+  let x1 = prev~(x)
+  let x2 = prev~(x1)
+  let y1 = prev~(^y)
+  let y2 = prev~(y1)
+  let y = c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2
+  y
+}
+
+flow bands(x: F32 at sample, c0: Biquad at param, c1: Biquad at param, c2: Biquad at param, c3: Biquad at param) -> F32 at sample {
+  biquad~(biquad~(biquad~(biquad~(x, c0), c1), c2), c3)
+}
+
+@export
+pub flow eq(
+  x: [F32; 2] at sample,
+  @param(min: 20.0, max: 20000.0, default: 100.0, unit: "Hz")
+  f1: F32 at param,
+  @param(min: -18.0, max: 18.0, default: 3.0, unit: "dB")
+  g1: F32 at param,
+  @param(min: 0.1, max: 10.0, default: 0.7)
+  q1: F32 at param,
+  @param(min: 20.0, max: 20000.0, default: 500.0, unit: "Hz")
+  f2: F32 at param,
+  @param(min: -18.0, max: 18.0, default: -3.0, unit: "dB")
+  g2: F32 at param,
+  @param(min: 0.1, max: 10.0, default: 1.0)
+  q2: F32 at param,
+  @param(min: 20.0, max: 20000.0, default: 2500.0, unit: "Hz")
+  f3: F32 at param,
+  @param(min: -18.0, max: 18.0, default: 2.0, unit: "dB")
+  g3: F32 at param,
+  @param(min: 0.1, max: 10.0, default: 1.0)
+  q3: F32 at param,
+  @param(min: 20.0, max: 20000.0, default: 8000.0, unit: "Hz")
+  f4: F32 at param,
+  @param(min: -18.0, max: 18.0, default: -2.0, unit: "dB")
+  g4: F32 at param,
+  @param(min: 0.1, max: 10.0, default: 0.7)
+  q4: F32 at param,
+) -> [F32; 2] at sample {
+  let sr = sample_rate()
+  let c0 = peaking(f1, g1, q1, sr)
+  let c1 = peaking(f2, g2, q2, sr)
+  let c2 = peaking(f3, g3, q3, sr)
+  let c3 = peaking(f4, g4, q4, sr)
+  [bands~(x[0], c0, c1, c2, c3), bands~(x[1], c0, c1, c2, c3)]
+}
+
+// --- synth: eight voices, two saws, a filter and an envelope, nine knobs ---
+
+const V: U32 = 8
+
+pub struct Slots: Default {
+  key: [U8; V],
+  vel: [U8; V],
+  on: [Bool; V],
+  next: U32,
+}
+
+rt fn assign(s0: Slots, m: midi.Message) -> Slots {
+  var s = s0
+  if midi.is_note_on(m) {
+    let i = s.next % V
+    s.key[i] = midi.note(m)
+    s.vel[i] = midi.velocity(m)
+    s.on[i] = true
+    s.next = (i + 1) % V
+  } else if midi.is_note_off(m) {
+    for i in 0 ..< V {
+      if s.key[i] == midi.note(m) { s.on[i] = false }
+    }
+  }
+  s
+}
+
+rt fn wrap01(x: F32) -> F32 {
+  x - floor(x)
+}
+
+rt fn blep(t: F32, dt: F32) -> F32 {
+  if t < dt {
+    let u = t / dt
+    u + u - u * u - 1.0
+  } else if t > 1.0 - dt {
+    let u = (t - 1.0) / dt
+    u * u + u + u + 1.0
+  } else { 0.0 }
+}
+
+flow saw(dt: F32 at sample) -> F32 at sample {
+  let p = wrap01(prev~(^p) + dt)
+  2.0 * p - 1.0 - blep(p, dt)
+}
+
+pub struct Env: Default {
+  attack: F32,
+  decay: F32,
+  sustain: F32,
+  release: F32,
+}
+
+flow envelope(on: Bool at sample, e: Env at param) -> F32 at sample {
+  let rising = prev~(^up)
+  let y0 = prev~(^y)
+  let was = prev~(on)
+  let start = on && !was
+  let up = on && (start || (rising && y0 < 0.99))
+  let goal = if up { 1.2 } else if on { e.sustain } else { 0.0 }
+  let k = if up { e.attack } else if on { e.decay } else { e.release }
+  let y = y0 + k * (goal - y0)
+  y
+}
+
+flow svf(x: F32 at sample, g: F32 at param, r: F32 at param) -> F32 at sample {
+  let a1 = 1.0 / (1.0 + g * (g + r))
+  let s1 = prev~(^n1)
+  let s2 = prev~(^n2)
+  let v3 = x - s2
+  let v1 = a1 * s1 + g * a1 * v3
+  let v2 = s2 + g * v1
+  let n1 = 2.0 * v1 - s1
+  let n2 = 2.0 * v2 - s2
+  v2
+}
+
+flow voice(
+  key: U8 at event,
+  vel: U8 at event,
+  on: Bool at event,
+  det: F32 at param,
+  g: F32 at param,
+  r: F32 at param,
+  e: Env at param,
+) -> F32 at sample {
+  let hz = 440.0 * exp2(((key as F32) - 69.0) / 12.0)
+  let dt = (hz / sample_rate()) at sample
+  let o = saw~(dt) + saw~(dt * det)
+  svf~(o * envelope~(on at sample, e), g, r) * (((vel as F32) / 127.0) at sample)
+}
+
+rt fn total(v: [F32; V]) -> F32 {
+  var s = 0.0
+  for i in 0 ..< V { s = s + v[i] }
+  s
+}
+
+rt fn rate(time: F32, sr: F32) -> F32 {
+  1.0 - exp(-1.0 / (time * sr))
+}
+
+@export
+pub flow synth(
+  m: midi.Message at event,
+  @param(min: 40.0, max: 18000.0, default: 3000.0, unit: "Hz")
+  cutoff: F32 at param,
+  @param(min: 0.1, max: 2.0, default: 0.8)
+  damp: F32 at param,
+  @param(min: 0.001, max: 5.0, default: 0.01, unit: "s")
+  attack: F32 at param,
+  @param(min: 0.001, max: 5.0, default: 0.3, unit: "s")
+  decay: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.6)
+  sustain: F32 at param,
+  @param(min: 0.001, max: 5.0, default: 0.4, unit: "s")
+  release: F32 at param,
+  @param(min: 0.0, max: 50.0, default: 7.0, unit: "cent")
+  detune: F32 at param,
+  @param(min: -60.0, max: 6.0, default: -12.0, unit: "dB")
+  level: F32 at param,
+) -> F32 at sample {
+  let sr = sample_rate()
+  let s = assign(prev~(^s), m)
+  let g = tan(F32.PI * cutoff / sr)
+  let e = Env { attack: rate(attack, sr), decay: rate(decay, sr), sustain: sustain, release: rate(release, sr) }
+  let det = exp2(detune / 1200.0)
+  let vs = par~ i in 0 ..< V { voice~(s.key[i], s.vel[i], s.on[i], det, g, damp, e) }
+  total(vs) * db_to_amp(level)
+}
+
+// --- verb: eight combs and four all-passes for each channel, five knobs ---
+
+pub struct Tone: Default {
+  feed: F32,
+  damp: F32,
+}
+
+flow damped(x: F32 at sample, k: F32 at param) -> F32 at sample {
+  let y = x + k * (prev~(^y) - x)
+  y
+}
+
+flow left(x: F32 at sample, t: Tone at param) -> F32 at sample {
+  let d0 = delay~(^w0, 1116)
+  let w0 = x + t.feed * damped~(d0, t.damp)
+  let d1 = delay~(^w1, 1188)
+  let w1 = x + t.feed * damped~(d1, t.damp)
+  let d2 = delay~(^w2, 1277)
+  let w2 = x + t.feed * damped~(d2, t.damp)
+  let d3 = delay~(^w3, 1356)
+  let w3 = x + t.feed * damped~(d3, t.damp)
+  let d4 = delay~(^w4, 1422)
+  let w4 = x + t.feed * damped~(d4, t.damp)
+  let d5 = delay~(^w5, 1491)
+  let w5 = x + t.feed * damped~(d5, t.damp)
+  let d6 = delay~(^w6, 1557)
+  let w6 = x + t.feed * damped~(d6, t.damp)
+  let d7 = delay~(^w7, 1617)
+  let w7 = x + t.feed * damped~(d7, t.damp)
+  let c = d0 + d1 + d2 + d3 + d4 + d5 + d6 + d7
+  let e0 = delay~(^v0, 556)
+  let v0 = c + 0.5 * e0
+  let a0 = e0 - c
+  let e1 = delay~(^v1, 441)
+  let v1 = a0 + 0.5 * e1
+  let a1 = e1 - a0
+  let e2 = delay~(^v2, 341)
+  let v2 = a1 + 0.5 * e2
+  let a2 = e2 - a1
+  let e3 = delay~(^v3, 225)
+  let v3 = a2 + 0.5 * e3
+  let a3 = e3 - a2
+  a3
+}
+
+flow right(x: F32 at sample, t: Tone at param) -> F32 at sample {
+  let d0 = delay~(^w0, 1139)
+  let w0 = x + t.feed * damped~(d0, t.damp)
+  let d1 = delay~(^w1, 1211)
+  let w1 = x + t.feed * damped~(d1, t.damp)
+  let d2 = delay~(^w2, 1300)
+  let w2 = x + t.feed * damped~(d2, t.damp)
+  let d3 = delay~(^w3, 1379)
+  let w3 = x + t.feed * damped~(d3, t.damp)
+  let d4 = delay~(^w4, 1445)
+  let w4 = x + t.feed * damped~(d4, t.damp)
+  let d5 = delay~(^w5, 1514)
+  let w5 = x + t.feed * damped~(d5, t.damp)
+  let d6 = delay~(^w6, 1580)
+  let w6 = x + t.feed * damped~(d6, t.damp)
+  let d7 = delay~(^w7, 1640)
+  let w7 = x + t.feed * damped~(d7, t.damp)
+  let c = d0 + d1 + d2 + d3 + d4 + d5 + d6 + d7
+  let e0 = delay~(^v0, 579)
+  let v0 = c + 0.5 * e0
+  let a0 = e0 - c
+  let e1 = delay~(^v1, 464)
+  let v1 = a0 + 0.5 * e1
+  let a1 = e1 - a0
+  let e2 = delay~(^v2, 364)
+  let v2 = a1 + 0.5 * e2
+  let a2 = e2 - a1
+  let e3 = delay~(^v3, 248)
+  let v3 = a2 + 0.5 * e3
+  let a3 = e3 - a2
+  a3
+}
+
+@export
+pub flow verb(
+  x: [F32; 2] at sample,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  room: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  damp: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 1.0)
+  width: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.33)
+  wet: F32 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  dry: F32 at param,
+) -> [F32; 2] at sample {
+  let t = Tone { feed: 0.7 + 0.28 * room, damp: 0.4 * damp }
+  let i = (x[0] + x[1]) * 0.015
+  let l = left~(i, t)
+  let r = right~(i, t)
+  let a = wet * 3.0 * (0.5 + 0.5 * width)
+  let b = wet * 3.0 * (0.5 - 0.5 * width)
+  [l * a + r * b + x[0] * dry, r * a + l * b + x[1] * dry]
+}
