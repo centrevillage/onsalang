@@ -1,0 +1,73 @@
+// onsa.toml
+// [package]
+// name = "wasm_skipped_const"
+// edition = "2026"
+//
+// [export]
+// prefix = "wsk_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.3", "§11.5"]
+//
+// [[test.host]]
+// name = "an if not taken"
+// target = "host"
+// flow = "wasm_skipped_const.scalar_if"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.5, -2.0], status = 0, output = [1.5, -2.0] },
+// ]
+//
+// [[test.host]]
+// name = "a match arm not taken"
+// target = "host"
+// flow = "wasm_skipped_const.scalar_match"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.5, -2.0], status = 0, output = [1.5, -2.0] },
+// ]
+//
+// [[test.host]]
+// name = "an array without a value"
+// target = "host"
+// flow = "wasm_skipped_const.aggregate"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 2, input = [1.5, -2.0], status = 0, output = [1.5, -2.0] },
+// ]
+
+// A call whose arguments are all constants is a constant of a clock; in a branch not taken it has no
+// value, and the back ends must not ask for one. Each flow gives x.
+
+const OFF: Bool = false
+const MODE: U32 = 2
+
+fn boom() -> F32 {
+  panic("boom")
+}
+
+fn booms() -> [F32; 2] {
+  panic("booms")
+}
+
+@export
+pub flow scalar_if(x: F32 at sample) -> F32 at sample {
+  if OFF { x * boom() } else { x }
+}
+
+@export
+pub flow scalar_match(x: F32 at sample) -> F32 at sample {
+  match MODE { 2 => x, _ => boom() }
+}
+
+@export
+pub flow aggregate(x: F32 at sample) -> F32 at sample {
+  if OFF { x * booms()[0] } else { x }
+}

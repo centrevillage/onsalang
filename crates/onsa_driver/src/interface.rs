@@ -42,9 +42,7 @@ use std::fmt::Write as _;
 
 use onsa_core::target::{FieldLayout, NamedLayout, Target};
 use onsa_diag::{SourceMap, Span};
-use onsa_sema::def::{
-    DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, InputMeta, ParamKey, ParamKind, ParamNumber,
-};
+use onsa_sema::def::{DefKind, Fields, FlowDef, FlowInput, FlowTy, GenericKind, InputMeta, ParamKey, ParamNumber};
 use onsa_sema::flow::{Field, FieldOf, FieldTy, FlowInfo, Part, PlanKind};
 use onsa_sema::flow_names::{Delay, PAR};
 use onsa_sema::ty::{BOOL_NAME, FloatKind, IntKind};
@@ -301,15 +299,7 @@ pub struct ParamIfaceMeta {
     pub shown: Vec<String>,
 }
 
-/// A number of `@param` in the JSON: a number of the kind of the input's
-/// type, or a boolean.
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(untagged)]
-pub enum ParamNumberIface {
-    Float(f64),
-    Int(i64),
-    Bool(bool),
-}
+pub use onsa_core::params::ParamNumberIface;
 
 /// Whether an item or a member of `v` is shown: `pub` and no word, not
 /// `priv` (§18.2, S-660).
@@ -704,17 +694,8 @@ impl Builder<'_> {
         let ids = onsa_core::params::bind(&input.name, meta, |d| m.const_ids.get(&d).copied().ok_or(d))
             .unwrap_or_else(|d| onsa_diag::internal::bug(Some(self.a.def(d).span), "missing parameter root"));
         let p = onsa_core::params::info(m, &ids);
-        let width = match p.kind {
-            ParamKind::Float(k) => k.width(),
-            ParamKind::Int(_) | ParamKind::Bool => onsa_syntax::FloatWidth::F64,
-        };
-        let number = |k| {
-            p.number(k).map(|n| match n {
-                ParamNumber::Float(x) => ParamNumberIface::Float(onsa_syntax::float_shown(x, width)),
-                ParamNumber::Int(x) => ParamNumberIface::Int(x as i64),
-                ParamNumber::Bool(b) => ParamNumberIface::Bool(b),
-            })
-        };
+        let width = onsa_core::params::float_width(&p);
+        let number = |k| onsa_core::params::json_number(&p, k);
         let text = |k| p.text(k).map(str::to_string);
         let numbers = p.numbers.iter().map(|&(k, n)| {
             let shown = match n {

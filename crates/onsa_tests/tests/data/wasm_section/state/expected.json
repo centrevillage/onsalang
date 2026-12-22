@@ -1,0 +1,54 @@
+{
+  "abi": 1,
+  "flows": [
+    {
+      "name": "sst_echo",
+      "flow": "mem.echo",
+      "size": 16,
+      "align": 4,
+      "bulk_size": 192000,
+      "bulk_align": 4,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sst_plain",
+      "flow": "mem.plain",
+      "size": 44,
+      "align": 4,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sst_taps",
+      "flow": "mem.taps",
+      "size": 32,
+      "align": 4,
+      "bulk_size": 800,
+      "bulk_align": 4,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sst_late",
+      "flow": "mem.late",
+      "size": 12,
+      "align": 4,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    }
+  ],
+  "fns": [{"name": "sst_ping", "fn": "mem.ping", "args": [], "params": []}]
+}

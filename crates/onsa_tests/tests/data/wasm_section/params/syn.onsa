@@ -1,0 +1,34 @@
+// Config, Params and @param / @host metadata (spec §14.2, §14.4, §11.7).
+
+@export
+pub flow voice(
+  slot: U8 at init,
+  seed: F64 at init,
+  on: Bool at init,
+  x: F32 at sample,
+  @param(min: 20.0, max: 20000.0, default: 800.0, unit: "Hz", scale: "log")
+  cutoff: F32 at param,
+  @param(default: false, label: "Mute")
+  mute: Bool at param,
+  @param(min: 0, max: 16, default: 4, step: 2)
+  voices: U8 at param,
+  @host(sig_num)
+  num: U16 at param,
+  @param(default: 0.5, min: 0.0, id: "mix.dry")
+  mix: F64 at param,
+  @param(default: -3, max: 12)
+  trim: I16 at param,
+  @param(default: 1, unit: "x")
+  count: I32 at param,
+  @host(tempo)
+  bpm: F64 at param,
+  @param(default: true)
+  hold: Bool at param,
+) -> F32 at sample {
+  x * cutoff
+}
+
+@export
+pub fn half(x: F32) -> F32 {
+  x * 0.5
+}

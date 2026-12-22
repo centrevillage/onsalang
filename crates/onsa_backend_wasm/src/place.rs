@@ -53,6 +53,15 @@ impl Loc {
         (r, off, t)
     }
 
+    fn event(self, m: &Module, part: EventPart, ty: CTy, at: Span) -> Self {
+        let (r, off, t) = self.memory(at);
+        match part {
+            EventPart::Pos => self.words()[0],
+            EventPart::Input => self.words()[1],
+            EventPart::Value(_) => Mem(r, off + m.layouts().payload_offset(m, t), ty),
+        }
+    }
+
     fn tag(self, m: &Module, at: Span) -> Self {
         let (r, off, t) = self.memory(at);
         Mem(r, off, memory::tag_type(m, t))
@@ -320,19 +329,15 @@ impl Body<'_> {
                 self.index(b, index, *bounds, e.span)?
             }
             ExprKind::Payload { base, tag, index } => self.location(base)?.payload(m, *tag, *index, e.span),
-            ExprKind::EventRead(base, part) => {
-                let (r, off, ty) = self.location(base)?.memory(e.span);
-                let offset = match part {
-                    EventPart::Pos => 0,
-                    EventPart::Input => size_align(m, Types::U32).0,
-                    EventPart::Value(_) => m.layouts().payload_offset(m, ty),
-                };
-                Mem(r, off + offset, e.ty)
-            }
+            ExprKind::EventRead(base, part) => self.location(base)?.event(m, *part, e.ty, e.span),
             ExprKind::Const(c) => {
                 let r = Reg::allocate(&mut self.types, I32);
-                let addr = self.cx.memory.constants[&m.const_value(*c).unwrap()];
-                self.put([I32Const(addr as i32), r.store()]);
+                if m.const_(*c).skipped() {
+                    self.put([Unreachable]);
+                } else {
+                    let addr = self.cx.memory.constants[&m.const_value(*c).unwrap()];
+                    self.put([I32Const(addr as i32), r.store()]);
+                }
                 Mem(r, 0, e.ty)
             }
             _ => {
@@ -351,6 +356,14 @@ impl Body<'_> {
         match &e.kind {
             E::Call { callee, args } => self.call(callee, args, dst, e)?,
             E::Prim { prim, args } => self.parts(prim, args, dst, e.span)?,
+            E::Event { input, fields } => {
+                let part = |p, ty| dst.map(|l| l.event(m, p, ty, e.span));
+                self.build(part(EventPart::Pos, Types::U32), &fields[0])?;
+                if let Some(l) = part(EventPart::Input, Types::U32) {
+                    self.write(l, [I32Const(*input as i32)], e.span);
+                }
+                self.build(part(EventPart::Value(*input), fields[1].ty), &fields[1])?;
+            }
             E::Variant { tag, fields, .. } => {
                 if let Some(l) = dst {
                     self.write(l.tag(m, e.span), [I32Const(*tag as i32)], e.span);

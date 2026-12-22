@@ -1,14 +1,33 @@
 const assert = require("node:assert/strict");
-for (const {bytes, names, messages, size, bulk} of JSON.parse(require("node:fs").readFileSync(0, "utf8"))) {
+for (const {bytes, names, messages, size, bulk, expected} of JSON.parse(require("node:fs").readFileSync(0, "utf8"))) {
     const mod = new WebAssembly.Module(Uint8Array.from(bytes));
     assert.deepEqual(WebAssembly.Module.imports(mod), []);
     const w = new WebAssembly.Instance(mod).exports;
+    const sections = WebAssembly.Module.customSections(mod, "onsa");
+    assert.equal(sections.length, 1);
+    const text = new TextDecoder("utf-8", {fatal:true}).decode(sections[0]);
+    const info = JSON.parse(text);
+    if (expected) {
+        assert.equal(JSON.stringify(info), JSON.stringify(JSON.parse(expected)));
+        // Also check compactness and the spelling of numbers in these fixtures.
+        assert.equal(text, expected.replace(/"(?:\\.|[^"\\])*"|\s+/g, s => s.startsWith('"') ? s : ""));
+        for (const f of info.flows) {
+            const index = w[f.name + "_param_index"];
+            const params = (f.params?.fields ?? []).filter(p => p.param);
+            params.forEach(({param}, i) => assert.equal(index(param.number), i));
+            assert.equal(index(0xffffffff), -1);
+        }
+        continue;
+    }
     assert.deepEqual(Object.keys(w).sort(),
         [...names, "memory", "onsa_panic_file", "onsa_panic_msg", "onsa_panic_line"].sort());
     if (!size) {
         if (w.w_id_param_index) assert.equal(w.w_id_param_index(0), -1);
         continue;
     }
+    const three = info.flows.find(f => f.name === "w_three");
+    assert.deepEqual(three.params.fields.map(f => w.w_three_param_index(f.param.number)), [0, 1, 2]);
+    assert.equal(w.w_three_param_index(0xffffffff), -1);
     const a = w.memory.grow(1) * 65536, b = a + 256;
     const mem = Buffer.from(w.memory.buffer);
     mem.fill(0xa5, a);

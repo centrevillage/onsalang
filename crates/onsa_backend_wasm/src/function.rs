@@ -33,6 +33,9 @@ impl Values {
         });
         let mut seen = Default::default();
         for &id in &reached.consts {
+            if m.const_(id).skipped() {
+                continue;
+            }
             let value = m.const_value(id).ok_or_else(|| (m.const_(id).span, "Const".into()))?;
             for f in m.values.fns(value, &mut seen) {
                 table.insert(f, 0);

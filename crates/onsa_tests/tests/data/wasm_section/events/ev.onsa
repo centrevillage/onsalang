@@ -1,0 +1,71 @@
+// Event inputs and event outputs (spec §11.11, §14.2, §14.4).
+
+use std.midi
+use std.transport
+
+@export
+pub flow mixed(
+  gate: () at event,
+  on: Bool at event,
+  tiny: U8 at event,
+  wide: F64 at event,
+  notes: midi.Message at event,
+  tr: transport.Event at event,
+  x: F32 at sample,
+) -> F32 at sample {
+  x
+}
+
+@export
+pub flow narrow(
+  @param(default: 1.0)
+  k: F32 at param,
+  on: Bool at event,
+  tiny: U8 at event,
+  level: I16 at event,
+  x: F32 at sample,
+) -> F32 at sample {
+  x
+}
+
+@export
+pub flow beat(a: () at event, b: () at event) -> F32 at sample {
+  0.0
+}
+
+@export
+pub flow relay_f64(m: F64 at event) -> F64 at event {
+  Some(m)
+}
+
+@export
+pub flow relay_u8(m: U8 at event) -> U8 at event {
+  Some(m)
+}
+
+@export
+pub flow midi_thru(m: midi.Message at event) -> midi.Message at event {
+  Some(m)
+}
+
+@export
+pub flow relay_unit(m: () at event) -> () at event {
+  Some(m)
+}
+
+@export
+pub flow tick() -> () at event {
+  Some(())
+}
+
+@export
+pub flow above(x: U32 at sample) -> U32 at event {
+  if x > 5 {
+    Some(x)
+  } else {
+    None
+  }
+}
+
+@export
+pub fn ping() {}

@@ -1,13 +1,12 @@
 //! Export wrappers and headers (T4-3, spec §14.2): the public C API of each
 //! exported flow and function.
 
-use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use onsa_core::{CTy, TyKind};
 
 use crate::emit::{Cx, R};
-use crate::names::{Scope, reserved, runtime_prefix};
+use crate::names::Scope;
 use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnCArg, FnExport, ProcessArg, Signal};
 
 use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
@@ -15,7 +14,7 @@ use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
 mod table;
 pub(crate) use table::parameters;
 
-const ABI_VERSION: u32 = 1;
+use onsa_core::export::ABI_VERSION;
 
 use onsa_core::export::{PARAM_DUE, POISONED, READY};
 
@@ -635,78 +634,48 @@ fn fn_header(cx: &mut Cx, fns: &[FnExport], header: &str, h: &mut String) -> (Ve
     (apis, wrappers)
 }
 
-// S-1392: claim source names before generated lengths and the result.
-// A wildcard has no name in a prototype, including either half of a span.
-fn header_name(used: &mut HashSet<String>, name: &str, length: bool) -> String {
-    if name == "_" {
-        return String::new();
-    }
-    let join = |s: &str| if s.ends_with('_') { "" } else { "_" };
-    let mut base = if length { format!("{name}{}len", join(name)) } else { name.to_owned() };
-    if runtime_prefix(&base) {
-        base.insert(0, 'g');
-    }
-    let mut candidate = base.clone();
-    let mut n = 1;
-    while reserved(&candidate) || !used.insert(candidate.clone()) {
-        candidate = format!("{base}{}{n}", join(&base));
-        n += 1;
-    }
-    candidate
-}
-
 fn fn_wrapper(cx: &mut Cx, f: &FnExport, header: &str, h: &mut String) -> (crate::FnApi, String) {
-    let mut used = HashSet::new();
+    let c_args = f.c_args();
+    let (param_names, names) = f.header_names(&c_args);
     let mut params = Vec::new();
     let mut scope = Scope::default();
     let mut locals = Vec::new();
-    for (i, p) in f.params.iter().enumerate() {
-        let c_name = if p.name != "_" && !reserved(&p.name) && !runtime_prefix(&p.name) && used.insert(p.name.clone()) {
-            p.name.clone()
-        } else {
-            String::new()
-        };
+    for (i, (p, c_name)) in f.params.iter().zip(param_names).enumerate() {
         let field = crate::ApiField { name: p.name.clone(), c_name, c_type: cx.names.name(p.ty) };
         params.push(crate::FnParam { field, kind: p.kind });
         // Use the backend's reserved prefix in the definition, just like its temporaries.
         locals.push(scope.claim(format!("onsa__arg{i}"), None));
     }
-    for p in &mut params {
-        if p.field.c_name.is_empty() {
-            p.field.c_name = header_name(&mut used, &p.field.name, false);
-        }
-    }
     let ret = f.ret.map(|ty| cx.names.name(ty));
-    let c_args = f.c_args();
     let mut proto = Vec::new();
     let mut def = Vec::new();
     let mut fwd = Vec::new();
     let mut inputs = String::new();
     let mut result = None;
-    for &arg in &c_args {
-        let (ty, name, local) = match arg {
+    for (&arg, name) in c_args.iter().zip(names) {
+        let (ty, local) = match arg {
             FnCArg::Value(i) | FnCArg::InoutPtr(i) => {
                 let field = &params[i].field;
                 let star = if arg == FnCArg::InoutPtr(i) { "*" } else { "" };
                 fwd.push(locals[i].clone());
-                (format!("{}{star}", field.c_type), field.c_name.clone(), locals[i].clone())
+                (format!("{}{star}", field.c_type), locals[i].clone())
             }
             FnCArg::SpanData { param: i, inout } => {
                 let field = &params[i].field;
                 let qualifier = if inout { "" } else { "const " };
-                (format!("{qualifier}{}*", field.c_type), field.c_name.clone(), locals[i].clone())
+                (format!("{qualifier}{}*", field.c_type), locals[i].clone())
             }
             FnCArg::SpanLen(i) => {
                 let len = scope.claim(format!("{}_len", locals[i]), None);
                 let tag = cx.names.tag(f.params[i].ty);
                 let field = &params[i].field;
                 fwd.push(format!("onsa__span_{tag}_of(({}*){}, {len})", field.c_type, locals[i]));
-                ("uint32_t".into(), header_name(&mut used, &field.name, true), len)
+                ("uint32_t".into(), len)
             }
             FnCArg::Out => {
                 let out = scope.claim("onsa__out".into(), None);
                 result = Some(format!("*{out}"));
-                (format!("{}*", ret.as_ref().unwrap()), header_name(&mut used, "out", false), out)
+                (format!("{}*", ret.as_ref().unwrap()), out)
             }
         };
         if matches!(arg, FnCArg::Value(_) | FnCArg::SpanLen(_)) {

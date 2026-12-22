@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 use crate::emit::{Cx, f64_lit, int_lit};
 use onsa_core::export::{ApiName::*, FlowExport};
-use onsa_core::params::ParamInputMeta;
+use onsa_core::params::{ParamInputMeta, export_text};
 use onsa_core::{HostKind, IntKind, ParamInfo as Info, ParamKey::*, ParamKind, ParamNumber};
 
 pub(crate) use onsa_core::export::parameters;
@@ -101,8 +101,8 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
             cx.string(&p.id),
             p.number,
             e.name(Params),
-            cx.string(p.text(Unit).unwrap_or_default()),
-            cx.string(p.text(Label).unwrap_or_default())
+            cx.string(export_text(p, Unit)),
+            cx.string(export_text(p, Label))
         );
     }
     let _ = writeln!(s, "}};\nint {index}(uint32_t number) {{\n  switch (number) {{");
@@ -113,7 +113,7 @@ pub(super) fn definitions(cx: &mut Cx, s: &mut String, e: &FlowExport) {
 }
 
 fn value(p: &Info) -> (&'static str, String) {
-    let scale = if p.text(Scale) == Some(Info::LOG_SCALE) { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
+    let scale = if export_text(p, Scale) == Info::LOG_SCALE { "ONSA_PARAM_LOG" } else { "ONSA_PARAM_LINEAR" };
     let def = p.number(Default).expect("required parameter default");
     match p.kind {
         ParamKind::Float(k) => {

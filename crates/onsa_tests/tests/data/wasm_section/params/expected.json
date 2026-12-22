@@ -1,0 +1,104 @@
+{
+  "abi": 1,
+  "flows": [
+    {
+      "name": "spa_voice",
+      "flow": "syn.voice",
+      "size": 8,
+      "align": 4,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "cfg", "sample_rate"],
+      "process": ["s", "params", "input", "output", "frames"],
+      "config": {
+        "size": 24,
+        "align": 8,
+        "fields": [
+          {"name": "slot", "ty": "U8", "offset": 0},
+          {"name": "seed", "ty": "F64", "offset": 8},
+          {"name": "on", "ty": "Bool", "offset": 16}
+        ]
+      },
+      "params": {
+        "size": 40,
+        "align": 8,
+        "fields": [
+          {
+            "name": "cutoff",
+            "ty": "F32",
+            "offset": 0,
+            "param": {
+              "id": "cutoff",
+              "number": 1801646368,
+              "unit": "Hz",
+              "label": "",
+              "min": 20.0,
+              "max": 20000.0,
+              "default": 800.0,
+              "scale": "log"
+            }
+          },
+          {
+            "name": "mute",
+            "ty": "Bool",
+            "offset": 4,
+            "param": {"id": "mute", "number": 1443274580, "unit": "", "label": "Mute", "default": false, "scale": "linear"}
+          },
+          {
+            "name": "voices",
+            "ty": "U8",
+            "offset": 5,
+            "param": {
+              "id": "voices",
+              "number": 1816020030,
+              "unit": "",
+              "label": "",
+              "min": 0,
+              "max": 16,
+              "default": 4,
+              "step": 2,
+              "scale": "linear"
+            }
+          },
+          {"name": "num", "ty": "U16", "offset": 6, "host": "sig_num"},
+          {
+            "name": "mix",
+            "ty": "F64",
+            "offset": 8,
+            "param": {
+              "id": "mix.dry",
+              "number": 1547858006,
+              "unit": "",
+              "label": "",
+              "min": 0.0,
+              "default": 0.5,
+              "scale": "linear"
+            }
+          },
+          {
+            "name": "trim",
+            "ty": "I16",
+            "offset": 16,
+            "param": {"id": "trim", "number": 1972648905, "unit": "", "label": "", "max": 12, "default": -3, "scale": "linear"}
+          },
+          {
+            "name": "count",
+            "ty": "I32",
+            "offset": 20,
+            "param": {"id": "count", "number": 967958004, "unit": "x", "label": "", "default": 1, "scale": "linear"}
+          },
+          {"name": "bpm", "ty": "F64", "offset": 24, "host": "tempo"},
+          {
+            "name": "hold",
+            "ty": "Bool",
+            "offset": 32,
+            "param": {"id": "hold", "number": 767969720, "unit": "", "label": "", "default": true, "scale": "linear"}
+          }
+        ]
+      },
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    }
+  ],
+  "fns": [{"name": "spa_half", "fn": "syn.half", "args": ["x", "out"], "params": [{"name": "x", "ty": "F32"}], "ret": "F32"}]
+}

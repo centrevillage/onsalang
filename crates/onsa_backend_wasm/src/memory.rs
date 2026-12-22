@@ -59,7 +59,7 @@ impl Memory {
         let mut types = vec![];
         for &id in &reached.consts {
             let c = m.const_(id);
-            if m.tys.is_aggregate(c.ty) {
+            if !c.skipped() && m.tys.is_aggregate(c.ty) {
                 let v = m.const_value(id).ok_or_else(|| (c.span, "Const".into()))?;
                 if constants.insert(v, 0).is_none() {
                     values.push((v, c.span));
@@ -75,9 +75,9 @@ impl Memory {
         let tuples = vec![Default::default(); m.tys.kinds().len()];
         let mut memory = Self { top, strings: Default::default(), data: Default::default(), constants, tuples };
         let mut data = vec![0; size as usize];
-        for ((v, at), offset) in values.into_iter().zip(m.layouts().record_offsets(&types)) {
+        for ((v, _), offset) in values.into_iter().zip(m.layouts().record_offsets(&types)) {
             memory.constants.insert(v, top + offset);
-            memory.write(m, &mut data[offset as usize..], v, at, functions)?;
+            memory.write(m, &mut data[offset as usize..], v, functions);
         }
         memory.data = data.into();
         Ok(memory)
@@ -108,7 +108,7 @@ impl Memory {
         self.top != RESERVED
     }
 
-    fn write(&self, m: &Module, dst: &mut [u8], v: ValueId, at: Span, functions: &function::Values) -> Result {
+    fn write(&self, m: &Module, dst: &mut [u8], v: ValueId, functions: &function::Values) {
         use ValueNode::*;
         let ty = m.values.ty(v);
         let dst = &mut dst[..size_align(m, ty).0 as usize];
@@ -122,12 +122,12 @@ impl Memory {
             }
             Parts(xs) => {
                 for (i, &x) in xs.iter().enumerate() {
-                    self.write(m, &mut dst[self.offset(m, ty, i as u32) as usize..], x, at, functions)?;
+                    self.write(m, &mut dst[self.offset(m, ty, i as u32) as usize..], x, functions);
                 }
             }
             Repeat(x, _) => {
                 let size = size_align(m, m.values.ty(*x)).0 as usize;
-                self.write(m, dst, *x, at, functions)?;
+                self.write(m, dst, *x, functions);
                 let (first, rest) = dst.split_at_mut(size);
                 for d in rest.chunks_mut(size) {
                     d.copy_from_slice(first);
@@ -138,13 +138,19 @@ impl Memory {
                 dst[..n].copy_from_slice(&tag.to_le_bytes()[..n]);
                 for (i, &x) in xs.iter().enumerate() {
                     let (off, _) = payload(m, ty, *tag, i as u32);
-                    self.write(m, &mut dst[off as usize..], x, at, functions)?;
+                    self.write(m, &mut dst[off as usize..], x, functions);
                 }
             }
             Fn(f) => dst.copy_from_slice(&functions.table[f].to_le_bytes()),
-            Event { .. } => return Err((at, dump::type_name(m, ty))),
+            Event { pos, input, value } => {
+                dst[..4].copy_from_slice(&pos.to_le_bytes());
+                dst[4..8].copy_from_slice(&input.to_le_bytes());
+                if m.values.ty(*value) != Types::UNIT {
+                    let offset = m.layouts().payload_offset(m, ty);
+                    self.write(m, &mut dst[offset as usize..], *value, functions);
+                }
+            }
         }
-        Ok(())
     }
 
     pub(super) fn offset(&self, m: &Module, ty: CTy, i: u32) -> u32 {

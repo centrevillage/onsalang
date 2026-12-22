@@ -1,0 +1,89 @@
+// onsa.toml
+// [package]
+// name = "wasm_events"
+// edition = "2026"
+//
+// [export]
+// prefix = "we_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§11.6", "§11.11", "§14.2", "§14.4", "§9.2"]
+//
+// # M6-03 U2/t: the event shapes that the other event cases do not have. By hand (§11.11: an event value is read at sample as its last value, T.default() before the first; the events of one position run in the order of the list).
+// # seen: a union of U8, F64, Bool, I16 and () (the F64 makes it 8 bytes of align 8, §14.2). Each value lands in its own field, also the F64 next to the narrow ones, and it stays for the next calls.
+// [[test.host]]
+// name = "an F64 value among narrow values and ()"
+// target = "host"
+// flow = "wasm_events.seen"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 4, events = [[0, "a", 200], [1, "w", 1e300], [1, "b", true], [2, "s", -32768], [3, "u"], [3, "w", -2.5], [3, "a", 7]], status = 0, output = { w = [0.0, 1e300, 1e300, -2.5], a = [200, 200, 200, 7], b = [0, 1, 1, 1], s = [0, 0, -32768, -32768], n = [0, 0, 0, 1] } },
+//   { call = "process", params = {}, frames = 2, status = 0, output = { w = [-2.5, -2.5], a = [7, 7], b = [1, 1], s = [-32768, -32768], n = [1, 1] } },
+//   { call = "process", params = {}, frames = 2, events = [[0, "b", false], [0, "u"], [0, "u"], [1, "w", 5e-324]], status = 0, output = { w = [-2.5, 5e-324], a = [7, 7], b = [0, 0], s = [-32768, -32768], n = [3, 3] } },
+// ]
+// # the value type of the output event differs from the one of the input: F64 to Bool and U8 to F64 (the structs of the two lists differ in size, align and offset of the value)
+// [[test.host]]
+// name = "an F64 input, a Bool output"
+// target = "host"
+// flow = "wasm_events.above_half"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, events = [[0, "m", 0.25], [0, "m", 1e300], [2, "m", -1.5]], status = 0, events_out = [[0, false], [0, true], [2, false]] },
+// ]
+// [[test.host]]
+// name = "a U8 input, an F64 output"
+// target = "host"
+// flow = "wasm_events.widen"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, events = [[0, "m", 255], [1, "m", 0], [2, "m", 3]], status = 0, events_out = [[0, 255.0], [1, 0.0], [2, 3.0]] },
+// ]
+// # the event stage panics (100 / 0) after it made an event in the same call: 1 and len 0, the next calls are 1 and len 0 (also of 0 frames), reset brings it back (§9.2, §14.2)
+// [[test.host]]
+// name = "a panic of the event stage drops the events of the call"
+// target = "host"
+// flow = "wasm_events.inverse"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 3, events = [[0, "m", 5], [1, "m", 0], [2, "m", 20]], status = 1, events_out = [] },
+//   { call = "process", params = {}, frames = 3, events = [[0, "m", 5]], status = 1, events_out = [] },
+//   { call = "process", params = {}, frames = 0, status = 1, events_out = [] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 2, events = [[1, "m", 4]], status = 0, events_out = [[1, 25]] },
+// ]
+
+pub struct Seen {
+  w: F64,
+  a: U32,
+  b: U32,
+  s: I32,
+  n: U32,
+}
+
+@export
+pub flow seen(a: U8 at event, w: F64 at event, b: Bool at event, s: I16 at event, u: () at event) -> Seen at sample {
+  let n = prev~(^n) + (match u { () => 1 })
+  Seen { w: w at sample, a: (a at sample) as U32, b: if (b at sample) { 1 } else { 0 }, s: (s at sample) as I32, n: n at sample }
+}
+
+@export
+pub flow above_half(m: F64 at event) -> Bool at event {
+  Some(m > 0.5)
+}
+
+@export
+pub flow widen(m: U8 at event) -> F64 at event {
+  Some(m as F64)
+}
+
+@export
+pub flow inverse(m: U32 at event) -> U32 at event {
+  Some(100 / m)
+}

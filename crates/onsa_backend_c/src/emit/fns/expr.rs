@@ -55,7 +55,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         match &e.kind {
             ExprKind::Lit(l) => Ok(lit(l, self.kind(e.ty), self.cx.opts.fp_ftz)),
             ExprKind::Const(c) => {
-                if matches!(self.cx.m.const_(*c).outcome(), Some(onsa_core::Outcome::Skipped)) {
+                if self.cx.m.const_(*c).skipped() {
                     // Only in an untaken branch. Keep projections valid C lvalues.
                     let zero = super::super::consts::zero(self.cx, e.ty);
                     return Ok(if zero.starts_with('{') {

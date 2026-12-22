@@ -2,59 +2,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+pub use onsa_core::export::c_names::{float_tag, math_name, reserved, runtime_prefix};
 use onsa_core::export::{ApiName::*, ExportPlan};
-use onsa_core::prim::{FLOATS, MathFn};
 use onsa_core::{CTy, ConstId, FloatKind, FnId, IntKind, Module, Reach, TyKind, TypeDefKind, TypeId};
-
-// External names of the unit and runtime (§14.2).
-#[rustfmt::skip]
-const C_RESERVED: &[&str] = &[
-    "main", "NULL", "NAN", "INFINITY",
-    "math_errhandling", "errno", "size_t", "offsetof", "uintptr_t", "int8_t", "int16_t", "int32_t", "int64_t",
-    "uint8_t", "uint16_t", "uint32_t", "uint64_t", "malloc", "free", "memcpy", "memmove", "memset",
-    "fenv_t", "feholdexcept", "fegetround", "fesetround", "fesetenv", "FE_TONEAREST",
-    "pthread_key_t", "pthread_key_create", "pthread_key_delete", "pthread_getspecific", "pthread_setspecific",
-    "longjmp", "setjmp", "_longjmp", "_setjmp", "jmp_buf", "isfinite", "isnan", "signbit", "abs",
-    "INT8_C", "INT16_C", "INT32_C", "INT64_C", "UINT8_C", "UINT16_C", "UINT32_C", "UINT64_C",
-    "INT8_MIN", "INT16_MIN", "INT32_MIN", "INT64_MIN", "INT8_MAX", "INT16_MAX", "INT32_MAX", "INT64_MAX",
-    "UINT8_MAX", "UINT16_MAX", "UINT32_MAX", "UINT64_MAX", "FLT_EVAL_METHOD",
-];
-
-pub fn math_name(f: MathFn, k: FloatKind) -> String {
-    let base = match f {
-        MathFn::Round | MathFn::Fmod => return format!("onsa__{}_{}", f.name(), float_tag(k)),
-        MathFn::Min | MathFn::Max => return format!("onsa__f{}_{}", f.name(), float_tag(k)),
-        MathFn::Abs => "fabs",
-        _ => f.name(),
-    };
-    libm_name(base, k)
-}
-
-fn libm_name(base: &str, k: FloatKind) -> String {
-    match k {
-        FloatKind::F32 => format!("{base}f"),
-        FloatKind::F64 => base.into(),
-    }
-}
-
-pub fn runtime_prefix(s: &str) -> bool {
-    s.starts_with("onsa_") || s.starts_with("ONSA_")
-}
-
-pub fn reserved(s: &str) -> bool {
-    static ALL: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(|| {
-        let words = onsa_diag::C_KEYWORDS.iter().chain(C_RESERVED);
-        let math = MathFn::ALL.into_iter().chain([MathFn::Fmod]);
-        let mut all: HashSet<_> = words.map(|&s| s.to_owned()).collect();
-        all.extend(math.flat_map(|f| FLOATS.map(|k| math_name(f, k))));
-        // Also reserve the C functions behind the runtime wrappers and C's own round.
-        for base in [MathFn::Round.name(), MathFn::Fmod.name(), "rint"] {
-            all.extend(FLOATS.map(|k| libm_name(base, k)));
-        }
-        all
-    });
-    ALL.contains(s)
-}
 
 fn spelling(name: &str) -> String {
     let mut s = String::with_capacity(name.len());
@@ -134,13 +84,6 @@ pub fn float_c(k: FloatKind) -> &'static str {
     match k {
         FloatKind::F32 => "float",
         FloatKind::F64 => "double",
-    }
-}
-
-pub fn float_tag(k: FloatKind) -> &'static str {
-    match k {
-        FloatKind::F32 => "f32",
-        FloatKind::F64 => "f64",
     }
 }
 

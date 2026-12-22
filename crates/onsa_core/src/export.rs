@@ -1,5 +1,8 @@
 //! Exports of the package (§14.2), before and after target placement.
 
+pub mod c_names;
+pub const ABI_VERSION: u32 = 1;
+
 use crate::params::ParamInputMeta;
 use crate::{CTy, ConstId, DefId, FixedField, FnId, Mode, Module, ParamInfo, TyKind, TypeId, Types};
 use onsa_diag::internal::bug;

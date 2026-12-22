@@ -93,15 +93,13 @@ fn run() {
             *steps += k;
         }
     }
-    assert_eq!((flows, flow_steps), (150, 678));
+    assert_eq!((flows, flow_steps), (193, 813));
     assert!(sequences > flows, "no WASM function steps");
     assert_eq!(
         skipped,
         BTreeMap::from([
-            ((false, "event"), (3, 3)),
             ((false, "panic"), (54, 215)),
             ((false, "strict-ftz"), (3, 3)),
-            ((true, "event"), (36, 115)),
             ((true, "panic"), (2, 4)),
             ((true, "strict-ftz"), (3, 6)),
         ])
@@ -152,38 +150,12 @@ fn run_batch(cases: impl Iterator<Item = case::Case>) -> (usize, usize, usize, u
         let analyzed = analyze_loaded(&mut loaded).unwrap();
         assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
         for target in hosts.iter().map(|s| &s.target).collect::<std::collections::BTreeSet<_>>() {
-            let mut hosts: Vec<_> = hosts.iter().copied().filter(|s| &s.target == target).collect();
+            let hosts: Vec<_> = hosts.iter().copied().filter(|s| &s.target == target).collect();
             let settings = onsa_driver::resolve_target(&loaded, target).unwrap().settings;
             let m = lower_evaluated(&analyzed, Purpose::Wasm(&settings)).unwrap();
             assert_eq!(m.layouts().target.ptr, 4);
             let mut exports = exports(&m, &loaded, &analyzed);
 
-            // U2 supplies event values, including those made inside a function.
-            hosts.retain(|s| {
-                let mut event = false;
-                let roots = if let Some(name) = &s.flow {
-                    let e = exports.flows.iter().find(|e| &m.flows[e.flow].name == name).unwrap();
-                    let f = &m.flows[e.flow].fns;
-                    event = e.event_ty.is_some() || e.event_out.is_some();
-                    vec![f.init, f.reset, f.c_process().unwrap()]
-                } else {
-                    vec![exports.fns.iter().find(|e| &m.fn_(e.fn_).name == s.fn_.as_ref().unwrap()).unwrap().fn_]
-                };
-                if m.types.iter().any(|d| matches!(d.kind, onsa_core::TypeDefKind::Event { .. })) {
-                    onsa_core::reach(&m, &roots).walk(&m, &mut |e| {
-                        event |= matches!(e.kind, ExprKind::Event { .. } | ExprKind::EventRead(..));
-                    });
-                }
-                if event {
-                    let (n, steps) = skipped.entry((s.flow.is_some(), "event")).or_insert((0, 0));
-                    *n += 1;
-                    *steps += s.steps.len();
-                }
-                !event
-            });
-            if hosts.is_empty() {
-                continue;
-            }
             exports.flows.retain(|e| hosts.iter().any(|s| s.flow.as_ref() == Some(&m.flows[e.flow].name)));
             exports.fns.retain(|e| hosts.iter().any(|s| s.fn_.as_ref() == Some(&m.fn_(e.fn_).name)));
             let bytes = onsa_driver::guard(|| onsa_backend_wasm::emit_for_test(&m, &exports, &loaded.sources))
@@ -195,8 +167,7 @@ fn run_batch(cases: impl Iterator<Item = case::Case>) -> (usize, usize, usize, u
                 let p = plan::plan(s, &m).unwrap();
                 let f = match &p.callee {
                     Callee::Flow(name) => {
-                        let e = exports.flows.iter().find(|e| &m.flows[e.flow].name == name).unwrap();
-                        calls.push(flow_calls(&m, e, &p));
+                        calls.push(flow_calls(name, &p));
                         plans.push(p);
                         continue;
                     }
@@ -431,6 +402,67 @@ fn target_fixture(source: &str, settings: &str) -> (Loaded, Module, export::Expo
     (loaded, m, plan)
 }
 
+fn public_wasm(mut loaded: Loaded) -> Vec<u8> {
+    let analyzed = analyze_loaded(&mut loaded).unwrap();
+    assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
+    let settings = onsa_driver::resolve_target(&loaded, "host").unwrap().settings;
+    let m = lower_evaluated(&analyzed, Purpose::Wasm(&settings)).unwrap();
+    let plan = exports(&m, &loaded, &analyzed);
+    assert!(!plan.flows.is_empty() || !plan.fns.is_empty());
+    onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap()
+}
+
+#[test]
+fn wasm_section() {
+    onsa_diag::stack::run(|| {
+        let dir = case::repo_root().join("crates/onsa_tests/tests/data/wasm_section");
+        let mut batch = vec![];
+        for name in ["events", "fns", "io", "params", "state"] {
+            let path = dir.join(name);
+            let bytes = public_wasm(onsa_driver::load(Some(&path)).unwrap());
+            let expected = std::fs::read_to_string(path.join("expected.json")).unwrap();
+            batch.push(json!({"bytes":bytes,"expected":expected}));
+        }
+        node(include_str!("../src/wasm_flow.js"), &batch);
+    });
+}
+
+// §11.6, §11.11. Read the payload itself for a constant and a runtime event.
+#[test]
+fn event_payloads() {
+    onsa_diag::stack::run(|| {
+        let (loaded, m, plan) = fixture(
+            r#"flow pair(a: () at event, b: F64 at event) -> F64 at sample {
+  b at sample
+}
+const FIRST: pair.Event = pair.Event.b(0, 1.25)
+@export
+pub fn sum(v: F64) -> F64 {
+  var st = pair.init(8.0)
+  var out: [F64; 2] = [0.0; 2]
+  let events: [pair.Event; 2] = [FIRST, pair.Event.b(1, v)]
+  pair.process(inout st, events, inout out)
+  out[0] + out[1]
+}
+"#,
+        );
+        let bytes = onsa_backend_wasm::emit_for_test(&m, &plan, &loaded.sources).unwrap();
+        let batch = json!([{"bytes":bytes, "pattern":PATTERN,"calls":[{"name":"w_sum","args":[2.5],"size":8}]}]);
+        let records: Vec<Record> = serde_json::from_slice(&node(include_str!("../src/wasm.js"), &batch)).unwrap();
+        assert_eq!(records, [(0, 3.75f64.to_le_bytes().to_vec(), String::new(), 0)]);
+    });
+}
+
+#[test]
+fn constant_calls() {
+    onsa_diag::stack::run(|| {
+        let (mut cases, errors) = case::collect_files(&case::repo_root(), &|s| s.ends_with("/flow_const_calls_c.onsa"));
+        assert!(errors.is_empty(), "{errors:?}");
+        let bytes = public_wasm(Loaded::from_input(cases.pop().unwrap().setup.unwrap().input).unwrap());
+        node("new WebAssembly.Module(Uint8Array.from(JSON.parse(require('fs').readFileSync(0))))", &bytes);
+    });
+}
+
 #[test]
 fn parameter_limit_includes_out() {
     onsa_diag::stack::run(|| {
@@ -644,53 +676,35 @@ fn transcendental_bits() {
     });
 }
 
-fn flow_calls(m: &Module, e: &export::FlowExport, p: &SeqPlan) -> serde_json::Value {
-    use export::ApiName::*;
+fn flow_calls(name: &str, p: &SeqPlan) -> serde_json::Value {
     assert!(!p.steps.is_empty());
-    let f = &m.flows[e.flow].fns;
-    let state = m.fn_(f.init).ret;
-    let fields = |id: onsa_core::TypeId, vs: &[plan::Val]| {
-        let offsets = &m.layouts().offsets[id.0 as usize];
-        assert_eq!(offsets.len(), vs.len());
-        offsets.iter().zip(vs).map(|(&off, v)| (off, v.scalar.size())).collect::<Vec<_>>()
-    };
-    let pointers = |arg: &export::ProcessArg| arg.of.is_some() || arg.signals[0].channels.is_some();
     let mut steps = vec![];
     for step in &p.steps {
         steps.push(match &step.op {
-            Op::Init { config, null_bulk, .. } => json!({
-                "name": e.name(Init), "init": true, "null": null_bulk,
-                "cfg": f.config.map(|id| fields(id,config))
-            }),
-            Op::Reset => json!({"name": e.name(Reset), "reset": true}),
-            Op::Process { params, frames, inputs, outputs, events: None, events_out: None, .. } => {
+            Op::Init { null_bulk, .. } => json!({"init":true, "null":null_bulk}),
+            Op::Reset => json!({"reset":true}),
+            Op::Process { params, frames, inputs, outputs, events, events_out, .. } => {
                 let ins = inputs.as_deref().unwrap_or_default();
                 let outs = outputs.as_deref().unwrap_or_default();
-                let input: Vec<_> = ins
-                    .iter()
-                    .map(|i| json!({"n":i.planar.unwrap_or(1), "size":i.scalar.size(), "place":i.place}))
-                    .collect();
+                let input: Vec<_> = ins.iter().map(|i| json!({"place":i.place})).collect();
                 let output: Vec<_> = outs
                     .iter()
                     .map(|o| {
                         let inplace = if let plan::Before::Inplace(i) = o.before { Some(i) } else { None };
-                        json!({"n":o.planar.unwrap_or(1), "size":o.scalar.size(), "place":o.place, "inplace":inplace})
+                        json!({"place":o.place, "inplace":inplace})
                     })
                     .collect();
+                let events: Vec<_> = events.iter().flatten().map(|e| (e.pos, &e.input)).collect();
                 json!({
-                    "name": e.name(Process), "frames": frames, "region": plan::region_len(ins,outs,*frames),
-                    "params": f.params.zip(params.as_ref()).map(|(id,vs)| fields(id,vs)),
-                    "input": input, "output": output
+                    "frames":frames, "region":plan::region_len(ins,outs,*frames),
+                    "params":params.is_some(), "input":input, "output":output, "events":events,
+                    "cap":events_out.as_ref().map(|o| o.cap)
                 })
             }
-            _ => unreachable!(),
+            Op::Fn { .. } => unreachable!(),
         });
     }
-    json!({
-        "steps": steps, "state": onsa_core::size_align(m,state).0, "bulk": onsa_core::target::bulk_size_align(m,state).0,
-        "hasParams": f.params.is_some(), "ins": e.input.as_ref().map(pointers), "outs": pointers(e.output.as_ref().unwrap()),
-        "data": plan::input_bytes(p,p.steps.len())
-    })
+    json!({"flow":name, "steps":steps, "data":plan::input_bytes(p,p.steps.len())})
 }
 
 // §9.2, §11.6, §11.7, §12.4, §14.2, §14.4. Use the public module here,
@@ -704,6 +718,16 @@ pub flow probe(n: U32 at init, @param(default: 3) k: U32 at param, x: U32 at sam
   @mem(bulk) let d = delay~(x, 2, 5)
   let extra = 100 / n
   d + extra + k + 12 / x
+}
+
+@export
+pub flow three(
+  x: F32 at sample,
+  @param(default: 1.0, min: 0.0, max: 2.0) a: F32 at param,
+  @param(default: 2.0, min: 0.0, max: 4.0) b: F32 at param,
+  @param(default: 3.0, min: 0.0, max: 6.0) c: F32 at param,
+) -> F32 at sample {
+  x * a + b * c
 }
 
 @export
@@ -729,7 +753,8 @@ fn unused() -> U32 { panic("unused text") }
             }
             batch.push(json!({"bytes":bytes,"size":size,"bulk":bulk,"messages":messages,
                 "names":["w_probe_init","w_probe_reset","w_probe_process","w_probe_params_default",
-                "w_probe_latency","w_probe_param_index","w_fault","w_again"]}));
+                "w_probe_latency","w_probe_param_index","w_fault","w_again",
+                "w_three_init","w_three_reset","w_three_process","w_three_params_default","w_three_latency","w_three_param_index"]}));
         }
         for (src, names) in [
             ("@export\npub fn ping() {}\n", vec!["w_ping"]),

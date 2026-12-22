@@ -362,6 +362,11 @@ impl ConstDef {
         Some(e)
     }
 
+    /// This clock constant is only read in untaken branches and has no value.
+    pub fn skipped(&self) -> bool {
+        matches!(self.outcome(), Some(Outcome::Skipped))
+    }
+
     pub fn outcome(&self) -> Option<&Outcome> {
         if let ConstBody::Done(o) = &self.body { Some(o) } else { None }
     }

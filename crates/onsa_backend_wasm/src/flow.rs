@@ -6,6 +6,21 @@ use export::{ApiName::*, FlowExport, PARAM_DUE, POISONED, ProcessArg, READY};
 const STATE: Reg = Reg(0);
 const PARAMS: Reg = Reg(1);
 
+pub(super) fn process_args(e: &FlowExport) -> Vec<&'static str> {
+    let mut args = vec!["s"];
+    if !e.params.is_empty() {
+        args.push("params");
+    }
+    if e.event_ty.is_some() {
+        args.extend(["events", "events_len"]);
+    }
+    if e.input.is_some() {
+        args.push("input");
+    }
+    args.extend(["output", "frames"]);
+    args
+}
+
 // Reserve the Core views and the optional defaults, in process parameter order.
 pub(super) fn frame(m: &Module, e: &FlowExport) -> memory::Frame {
     let f = &m.flows[e.flow].fns;
@@ -117,7 +132,7 @@ pub(super) fn publish(
     publish(ParamIndex, &[I32], &[I32], b);
 
     let process = f.c_process().unwrap();
-    let params = vec![I32; m.fn_(process).params.len() + 1];
+    let params = vec![I32; process_args(e).len()];
     let frames = Reg(params.len() as u32 - 1);
     let mut b = Body::entry(cx, frame, &params);
     b.open(Block(Empty), Label::Failed);
@@ -125,10 +140,13 @@ pub(super) fn publish(
     b.put([I32Eqz, BrIf(b.depth(Label::Failed, 0))]);
     b.load(mark);
     b.put([I32Const(POISONED.into()), I32Eq, BrIf(b.depth(Label::Failed, 0))]);
-    let output = e.output.as_ref().unwrap();
+    let output = Reg(frames.0 - 1);
     b.guarded(e.at, |b| {
         let fp = b.fp;
         let slot = |i: u32| Loc::Mem(fp, frame.locals[i as usize - 1].unwrap(), m.fn_(process).params[i as usize].ty);
+        if e.event_out.is_some() {
+            b.put([output.load()]); // destination of the returned count
+        }
         b.put([STATE.load()]);
         if let Some(pd) = f.params_default {
             b.load(mark);
@@ -143,9 +161,16 @@ pub(super) fn publish(
             b.end();
             b.put([PARAMS.load()]);
         }
+        let mut first = 1 + u32::from(f.params.is_some());
+        if e.event_ty.is_some() {
+            // A Core Span is passed as two i32s, as in the public ABI.
+            b.put([Reg(first).load(), Reg(first + 1).load()]);
+            first += 1;
+        }
         for (i, arg) in e.input.iter().chain(&e.output).enumerate() {
-            let r = Reg(1 + u32::from(f.params.is_some()) + i as u32);
-            let dst = slot(r.0);
+            let core = first + i as u32;
+            let r = Reg(core + u32::from(e.event_ty.is_some()));
+            let dst = slot(core);
             b.channels(arg, r, frames, Some(dst), e.at);
             if arg.by_ptr {
                 b.address(dst, e.at);
@@ -153,11 +178,26 @@ pub(super) fn publish(
                 b.load(dst);
             }
         }
+        if e.event_out.is_some() {
+            if e.input.is_none() {
+                b.put([frames.load()]);
+            }
+            for word in Loc::Mem(output, 0, Types::U32).words() {
+                b.load(word);
+            }
+        }
         b.put([call(process)]);
+        if e.event_out.is_some() {
+            b.put([place::store(m, Types::U32, 8)]);
+        }
     });
     b.write(mark, [I32Const(POISONED.into())], e.at);
     b.end();
-    b.channels(output, Reg(frames.0 - 1), frames, None, e.at);
+    if let Some(arg) = &e.output {
+        b.channels(arg, output, frames, None, e.at);
+    } else {
+        b.write(Loc::Mem(output, 8, Types::U32), [I32Const(0)], e.at);
+    }
     b.put([I32Const(1)]);
     publish(Process, &params, &[I32], b);
 }

@@ -1,0 +1,144 @@
+{
+  "abi": 1,
+  "flows": [
+    {
+      "name": "sev_mixed",
+      "flow": "ev.mixed",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "events", "events_len", "input", "output", "frames"],
+      "events": {
+        "size": 16,
+        "align": 8,
+        "value": 8,
+        "inputs": [
+          {"name": "gate", "ty": "()"},
+          {"name": "on", "ty": "Bool"},
+          {"name": "tiny", "ty": "U8"},
+          {"name": "wide", "ty": "F64"},
+          {"name": "notes", "ty": "std.midi.Message"},
+          {"name": "tr", "ty": "std.transport.Event"}
+        ]
+      },
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sev_narrow",
+      "flow": "ev.narrow",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "params", "events", "events_len", "input", "output", "frames"],
+      "params": {
+        "size": 4,
+        "align": 4,
+        "fields": [
+          {
+            "name": "k",
+            "ty": "F32",
+            "offset": 0,
+            "param": {"id": "k", "number": 1846294762, "unit": "", "label": "", "default": 1.0, "scale": "linear"}
+          }
+        ]
+      },
+      "events": {
+        "size": 12,
+        "align": 4,
+        "value": 8,
+        "inputs": [{"name": "on", "ty": "Bool"}, {"name": "tiny", "ty": "U8"}, {"name": "level", "ty": "I16"}]
+      },
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sev_beat",
+      "flow": "ev.beat",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "events", "events_len", "output", "frames"],
+      "events": {"size": 8, "align": 4, "inputs": [{"name": "a", "ty": "()"}, {"name": "b", "ty": "()"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sev_relay_f64",
+      "flow": "ev.relay_f64",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "events", "events_len", "output", "frames"],
+      "events": {"size": 16, "align": 8, "value": 8, "inputs": [{"name": "m", "ty": "F64"}]},
+      "events_out": {"ty": "F64", "per_frame": 0, "size": 16, "align": 8, "value": 8}
+    },
+    {
+      "name": "sev_relay_u8",
+      "flow": "ev.relay_u8",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "events", "events_len", "output", "frames"],
+      "events": {"size": 12, "align": 4, "value": 8, "inputs": [{"name": "m", "ty": "U8"}]},
+      "events_out": {"ty": "U8", "per_frame": 0, "size": 8, "align": 4, "value": 4}
+    },
+    {
+      "name": "sev_midi_thru",
+      "flow": "ev.midi_thru",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "events", "events_len", "output", "frames"],
+      "events": {"size": 12, "align": 4, "value": 8, "inputs": [{"name": "m", "ty": "std.midi.Message"}]},
+      "events_out": {"ty": "std.midi.Message", "per_frame": 0, "size": 8, "align": 4, "value": 4}
+    },
+    {
+      "name": "sev_relay_unit",
+      "flow": "ev.relay_unit",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "events", "events_len", "output", "frames"],
+      "events": {"size": 8, "align": 4, "inputs": [{"name": "m", "ty": "()"}]},
+      "events_out": {"ty": "()", "per_frame": 0, "size": 4, "align": 4}
+    },
+    {
+      "name": "sev_tick",
+      "flow": "ev.tick",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "output", "frames"],
+      "events_out": {"ty": "()", "per_frame": 1, "size": 4, "align": 4}
+    },
+    {
+      "name": "sev_above",
+      "flow": "ev.above",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "U32"}]},
+      "events_out": {"ty": "U32", "per_frame": 1, "size": 8, "align": 4, "value": 4}
+    }
+  ],
+  "fns": [{"name": "sev_ping", "fn": "ev.ping", "args": [], "params": []}]
+}

@@ -7,6 +7,7 @@ mod int;
 mod memory;
 mod place;
 mod prims;
+mod section;
 mod span;
 use place::Loc;
 
@@ -53,9 +54,6 @@ fn emit_inner(
 ) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
     let mut roots: Vec<_> = plan.fns.iter().map(|f| f.fn_).collect();
     for e in &plan.flows {
-        if e.event_ty.is_some() || e.event_out.is_some() {
-            onsa_diag::internal::bug(Some(e.at), "event flow in a WASM export plan");
-        }
         let f = &m.flows[e.flow].fns;
         roots.extend([f.init, f.reset, f.c_process().unwrap()]);
         roots.extend(f.params_default);
@@ -606,6 +604,7 @@ impl<'a> Body<'a> {
                 let l = self.location(e)?;
                 self.load(l);
             }
+            E::Const(c) if m.const_(*c).skipped() => self.put([Unreachable]),
             E::Const(c) => {
                 let bits = match m.const_value(*c).map(|v| m.values.node(v)) {
                     Some(values::ValueNode::Scalar(bits)) => bits,
@@ -663,7 +662,6 @@ fn unsupported(e: &Expr) -> (Span, String) {
     use ExprKind as E;
     let name = match &e.kind {
         E::ConstOnPath(_) => "ConstOnPath",
-        E::Event { .. } => "Event",
         E::Dup(_) => "Dup",
         E::Prim { prim, .. } => return (e.span, prim.name()),
         _ => unreachable!(),

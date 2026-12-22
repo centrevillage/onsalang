@@ -1,0 +1,36 @@
+// Bulk delay lines and latency change only the layout of the state (spec §12.4, §14.4).
+
+@latency(samples: 32, seconds: 0.001)
+@export
+pub flow echo(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let line = delay~(x, 48000)
+  line
+}
+
+@export
+pub flow plain(x: F32 at sample) -> F32 at sample {
+  let d = delay~(x, 8)
+  d * sample_rate()
+}
+
+flow tap(x: F32 at sample) -> F32 at sample {
+  @mem(bulk) let line = delay~(x, 100)
+  line
+}
+
+@export
+pub flow taps(x: F32 at sample) -> F32 at sample {
+  let a = tap~(x)
+  let b = tap~(a)
+  b
+}
+
+@latency(samples: 5)
+@export
+pub flow late(x: F32 at sample) -> F32 at sample {
+  let d = prev~(x)
+  d
+}
+
+@export
+pub fn ping() {}

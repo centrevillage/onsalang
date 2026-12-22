@@ -1,0 +1,210 @@
+//! The one UTF-8 metadata section (§14.4). Struct order is the JSON field order.
+use super::*;
+use export::{ApiName, FlowExport, ProcessArg};
+use params::{ParamInputMeta, ParamNumberIface, export_text, json_number};
+use serde::Serialize;
+
+#[derive(Serialize)]
+struct Section<'a> {
+    abi: u32,
+    flows: Vec<Flow<'a>>,
+    fns: Vec<Function<'a>>,
+}
+
+#[derive(Serialize)]
+struct Flow<'a> {
+    name: &'a str,
+    flow: &'a str,
+    size: u32,
+    align: u32,
+    bulk_size: u32,
+    bulk_align: u32,
+    init: &'static [&'static str],
+    process: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    config: Option<Record<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    params: Option<Record<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    events: Option<Events<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input: Option<Signals<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output: Option<Signals<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    events_out: Option<EventsOut>,
+}
+
+#[derive(Serialize)]
+struct Function<'a> {
+    name: &'a str,
+    r#fn: &'a str,
+    args: Vec<String>,
+    params: Vec<Field<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ret: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Record<'a> {
+    size: u32,
+    align: u32,
+    fields: Vec<Field<'a>>,
+}
+
+#[derive(Serialize)]
+struct Events<'a> {
+    size: u32,
+    align: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<u32>,
+    inputs: Vec<Field<'a>>,
+}
+
+#[derive(Serialize)]
+struct EventsOut {
+    ty: String,
+    per_frame: u32,
+    size: u32,
+    align: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct Signals<'a> {
+    r#struct: bool,
+    signals: Vec<Field<'a>>,
+}
+
+#[derive(Serialize, Default)]
+struct Field<'a> {
+    name: &'a str,
+    ty: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offset: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    param: Option<Parameter<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channels: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct Parameter<'a> {
+    id: &'a str,
+    number: u32,
+    unit: &'a str,
+    label: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<ParamNumberIface>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<ParamNumberIface>,
+    default: ParamNumberIface,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<ParamNumberIface>,
+    scale: &'a str,
+}
+
+fn parameter(p: &ParamInfo) -> Parameter<'_> {
+    use ParamKey::*;
+    Parameter {
+        id: &p.id,
+        number: p.number,
+        unit: export_text(p, Unit),
+        label: export_text(p, Label),
+        min: json_number(p, Min),
+        max: json_number(p, Max),
+        default: json_number(p, Default).unwrap(),
+        step: json_number(p, Step),
+        scale: export_text(p, Scale),
+    }
+}
+
+fn field<'a>(m: &Module, name: &'a str, ty: CTy) -> Field<'a> {
+    Field { name, ty: dump::type_name(m, ty), ..Default::default() }
+}
+
+fn signals<'a>(m: &Module, arg: &'a ProcessArg) -> Signals<'a> {
+    let signals = arg.signals.iter().map(|s| Field { channels: s.channels, ..field(m, &s.name, s.elem) }).collect();
+    Signals { r#struct: arg.of.is_some(), signals }
+}
+
+fn record<'a>(m: &Module, ty: CTy, id: TypeId, fields: impl Iterator<Item = Field<'a>>) -> Record<'a> {
+    let (size, align) = size_align(m, ty);
+    let offsets = &m.layouts().offsets[id.0 as usize];
+    let fields = fields.enumerate().map(|(i, f)| Field { offset: Some(offsets[i]), ..f }).collect();
+    Record { size, align, fields }
+}
+
+fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
+    let meta = &m.flows[e.flow];
+    let f = &meta.fns;
+    let init = m.fn_(f.init);
+    let (size, align) = size_align(m, init.ret);
+    let (bulk_size, bulk_align) = target::bulk_size_align(m, init.ret);
+    let config = f.config.map(|id| record(m, init.params[0].ty, id, e.init.iter().map(|(n, t)| field(m, n, *t))));
+    let params = f.params.map(|id| {
+        let fields = e.params.iter().map(|(n, t, p)| {
+            let mut item = field(m, n, *t);
+            match p.as_ref().unwrap() {
+                ParamInputMeta::Param(p) => item.param = Some(parameter(p)),
+                ParamInputMeta::Host(h) => item.host = Some(h.name()),
+            }
+            item
+        });
+        record(m, m.fn_(f.c_process().unwrap()).params[1].ty, id, fields)
+    });
+    let events = e.event_ty.map(|(ty, _)| {
+        let (size, align) = size_align(m, ty);
+        let value = e.events.iter().any(|&(_, t)| t != Types::UNIT).then(|| m.layouts().payload_offset(m, ty));
+        let inputs = export::event_inputs(m, f).map(|i| field(m, i.name, i.declared)).collect();
+        Events { size, align, value, inputs }
+    });
+    let events_out = e.event_out.map(|o| {
+        let output = m.fn_(o.body).params.last().unwrap();
+        let TyKind::Span(elem) = *m.tys.kind(output.ty) else { unreachable!() };
+        let (size, align) = size_align(m, elem);
+        let value = m.layouts().offsets[o.element.0 as usize].get(1).copied();
+        EventsOut { ty: dump::type_name(m, o.value), per_frame: o.per_frame, size, align, value }
+    });
+    Flow {
+        name: e.name(ApiName::State),
+        flow: &meta.name,
+        size,
+        align,
+        bulk_size,
+        bulk_align,
+        init: if config.is_some() { &["s", "bulk", "cfg", "sample_rate"] } else { &["s", "bulk", "sample_rate"] },
+        process: flow::process_args(e),
+        config,
+        params,
+        events,
+        input: e.input.as_ref().map(|a| signals(m, a)),
+        output: e.output.as_ref().map(|a| signals(m, a)),
+        events_out,
+    }
+}
+
+pub(super) fn json(m: &Module, plan: &ExportPlan) -> Vec<u8> {
+    let flows = plan.flows.iter().map(|e| flow(m, e)).collect();
+    let fns = plan
+        .fns
+        .iter()
+        .map(|e| {
+            let f = m.fn_(e.fn_);
+            let args = e.header_names(&e.c_args()).1;
+            let params = e
+                .params
+                .iter()
+                .zip(&f.params)
+                .map(|(p, a)| Field { mode: (a.mode == Mode::Inout).then_some("inout"), ..field(m, &p.name, a.ty) })
+                .collect();
+            Function { name: &e.symbol, r#fn: &f.name, args, params, ret: e.ret.map(|t| dump::type_name(m, t)) }
+        })
+        .collect();
+    serde_json::to_vec(&Section { abi: export::ABI_VERSION, flows, fns }).unwrap()
+}

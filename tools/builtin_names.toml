@@ -257,22 +257,34 @@
 "params" = { count = 1, note = "`--harness` が書く C の共用体の名前の部品（onsa__h_params）" }
 
 [same_spelling."crates/onsa_backend_c/src/names.rs"]
-"INFINITY" = { count = 1, note = "C の予約された名前の表" }
-"NAN" = { count = 1, note = "C の予約された名前の表" }
-"abs" = { count = 1, note = "C の標準関数（std.math.abs と同じ綴り）" }
-"f32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の f32 と同じ綴り）" }
 "u32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の u32 と同じ綴り）" }
+
+[same_spelling."crates/onsa_backend_wasm/src/flow.rs"]
+"events" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
+"frames" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
+"input" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
+"output" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
+"params" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
 
 [same_spelling."crates/onsa_backend_wasm/src/lib.rs"]
 "Drop" = { count = 1, note = "まだ写せない Core の形（StmtKind・ExprKind）の名前（M6-02。U8 で減る）" }
 "Dup" = { count = 1, note = "同上（ExprKind::Dup）" }
-"Event" = { count = 1, note = "同上（ExprKind::Event）" }
+
+[same_spelling."crates/onsa_backend_wasm/src/section.rs"]
+"cfg" = { count = 1, note = "WASM の init の引数名（§14.2、§14.4）" }
+"sample_rate" = { count = 2, note = "WASM の init の引数名（§14.2、§14.4）" }
 
 [same_spelling."crates/onsa_cli/src/lib.rs"]
 "core" = { count = 2, note = "onsa dump の引数 --core の名前（clap の conflicts_with。モジュール std.core とは別）" }
 
 [same_spelling."crates/onsa_core/src/export.rs"]
 "reset" = { count = 1, note = "マニフェストの panic の値の閉じた一覧（§15.3、§9.2。生成される API の reset と同じ綴り）" }
+
+[same_spelling."crates/onsa_core/src/export/c_names.rs"]
+"INFINITY" = { count = 1, note = "C の予約された名前の表" }
+"NAN" = { count = 1, note = "C の予約された名前の表" }
+"abs" = { count = 1, note = "C の標準関数（std.math.abs と同じ綴り）" }
+"f32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の f32 と同じ綴り）" }
 
 [same_spelling."crates/onsa_core/src/ir.rs"]
 "panic" = { count = 1, note = "onsa test --json の failure の kind の値（§18.1、S-554。組込みの関数の呼び出しの判定ではない）" }

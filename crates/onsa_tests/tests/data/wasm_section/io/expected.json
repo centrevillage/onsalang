@@ -1,0 +1,77 @@
+{
+  "abi": 1,
+  "flows": [
+    {
+      "name": "sio_gen",
+      "flow": "shapes.gen",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "output", "frames"],
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sio_thru",
+      "flow": "shapes.thru",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sio_two",
+      "flow": "shapes.two",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": true, "signals": [{"name": "l", "ty": "F32", "channels": 2}, {"name": "g", "ty": "I16"}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32"}]}
+    },
+    {
+      "name": "sio_stereo",
+      "flow": "shapes.stereo",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32", "channels": 2}]},
+      "output": {"struct": false, "signals": [{"name": "out", "ty": "F32", "channels": 2}]}
+    },
+    {
+      "name": "sio_split",
+      "flow": "shapes.split",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": true, "signals": [{"name": "low", "ty": "F32"}, {"name": "pair", "ty": "F32", "channels": 2}]}
+    },
+    {
+      "name": "sio_wrap",
+      "flow": "shapes.wrap",
+      "size": 2,
+      "align": 1,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "input", "output", "frames"],
+      "input": {"struct": false, "signals": [{"name": "x", "ty": "F32"}]},
+      "output": {"struct": true, "signals": [{"name": "v", "ty": "F32"}]}
+    }
+  ],
+  "fns": [{"name": "sio_ping", "fn": "shapes.ping", "args": [], "params": []}]
+}

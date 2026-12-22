@@ -73,6 +73,36 @@ pub fn info(m: &Module, p: &Params) -> ParamInfo {
     ParamInfo { id: p.id.clone(), number: hash & 0x7fff_ffff, kind: p.kind, numbers, texts: p.texts.clone() }
 }
 
+/// A number of `@param` in the JSON: a number of the kind of the input's
+/// type, or a boolean.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[serde(untagged)]
+pub enum ParamNumberIface {
+    Float(f64),
+    Int(i64),
+    Bool(bool),
+}
+
+pub fn float_width(p: &ParamInfo) -> onsa_syntax::FloatWidth {
+    match p.kind {
+        ParamKind::Float(k) => k.width(),
+        ParamKind::Int(_) | ParamKind::Bool => onsa_syntax::FloatWidth::F64,
+    }
+}
+
+pub fn json_number(p: &ParamInfo, k: ParamKey) -> Option<ParamNumberIface> {
+    let width = float_width(p);
+    p.number(k).map(|n| match n {
+        ParamNumber::Float(x) => ParamNumberIface::Float(onsa_syntax::float_shown(x, width)),
+        ParamNumber::Int(x) => ParamNumberIface::Int(x as i64),
+        ParamNumber::Bool(b) => ParamNumberIface::Bool(b),
+    })
+}
+
+pub fn export_text(p: &ParamInfo, key: ParamKey) -> &str {
+    p.text(key).unwrap_or(if key == ParamKey::Scale { "linear" } else { "" })
+}
+
 /// §11.7: points (base + k * inc) / scale for 0 <= k <= last.
 /// An increment of zero denotes a continuous range.
 pub struct Grid {

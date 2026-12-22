@@ -1,0 +1,21 @@
+// A package of exported functions only (spec §14.2, §14.4).
+
+@export
+pub fn peak(xs: Span[F32]) -> F32 {
+  xs[0]
+}
+
+@export
+pub fn scale(inout xs: Span[F32], gain: F32) {
+  xs[0] = xs[0] * gain
+}
+
+@export
+pub fn mixed(a: I8, b: U16, c: Bool, d: F64, e: I64, inout acc: F64, inout n: U8) -> U64 {
+  acc = d
+  n = 1
+  1
+}
+
+@export
+pub fn nothing() {}

@@ -1,0 +1,35 @@
+{
+  "abi": 1,
+  "flows": [],
+  "fns": [
+    {
+      "name": "sfn_peak",
+      "fn": "util.peak",
+      "args": ["xs", "xs_len", "out"],
+      "params": [{"name": "xs", "ty": "Span[F32]"}],
+      "ret": "F32"
+    },
+    {
+      "name": "sfn_scale",
+      "fn": "util.scale",
+      "args": ["xs", "xs_len", "gain"],
+      "params": [{"name": "xs", "ty": "Span[F32]", "mode": "inout"}, {"name": "gain", "ty": "F32"}]
+    },
+    {
+      "name": "sfn_mixed",
+      "fn": "util.mixed",
+      "args": ["a", "b", "c", "d", "e", "acc", "n", "out"],
+      "params": [
+        {"name": "a", "ty": "I8"},
+        {"name": "b", "ty": "U16"},
+        {"name": "c", "ty": "Bool"},
+        {"name": "d", "ty": "F64"},
+        {"name": "e", "ty": "I64"},
+        {"name": "acc", "ty": "F64", "mode": "inout"},
+        {"name": "n", "ty": "U8", "mode": "inout"}
+      ],
+      "ret": "U64"
+    },
+    {"name": "sfn_nothing", "fn": "util.nothing", "args": [], "params": []}
+  ]
+}
