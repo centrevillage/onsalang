@@ -1,6 +1,6 @@
 // S-1487, S-1479. Keep the output on either side of a failed call.
 module.exports = async ({ createNode, context, render, errors, assert }) => {
-  const node = await createNode(context, "wt_fragile");
+  const node = await createNode(context, "wt_fragile", {init: {slot: 0}});
   const panics = [];
   node.addEventListener("panic", e => panics.push(e.detail));
   const k = Array(128).fill(1).fill(2, 3, 7).fill(3, 8, 9);

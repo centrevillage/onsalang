@@ -21,6 +21,9 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   // A time whose position is `frame`, half a sample before it: it does not turn on the last bit of the product.
   const at = (frame) => (frame - 0.5) / sr;
 
+  const refuses = (node, name, ...args) =>
+    assert.throws(() => node.send(name, ...args), { name: "TypeError", message: new RegExp(`^${name} takes`) });
+
   // Every position from 1 to 1000 of the first render, sent as position / sampleRate: the frame is ceil(time * sampleRate)
   // in binary64, as Chrome and WebKit place setValueAtTime (7 / 48000 * 48000 is above 7, so frame 8), so a knob and a note of one time meet.
   const sweep = await createNode(context, "ws_last");
@@ -150,6 +153,12 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   const bytes = await render(byte, { frames: 128 });
   same(bytes[0][0], arr(128, steps([[5, 200], [10, 0], [20, 255]])), "U8");
 
+  // An integer outside its type wraps, and a value that converts to a number is that number.
+  for (const [v, want] of [[300, 44], [-1, 255], [1.7, 1], ["60", 60], [true, 1], [null, 0]]) {
+    byte.send("v", v);
+    same((await render(byte, { frames: 128 }))[0][0], arr(128, () => want), `U8: ${v}`);
+  }
+
   const single = await createNode(context, "ws_last");
   base = now();
   single.send("v", 0.1, at(base + 5));
@@ -164,7 +173,12 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   const doubles = await render(fine, { frames: 128 });
   same(doubles[0][0], arr(128, steps([[5, 1], [10, 0], [20, 2]])), "F64 keeps its bits");
 
+  // A value that does not convert is an error where it is sent; nothing comes to the flow, and the node goes on.
+  for (const v of [undefined, "abc", NaN, {}, 5n]) refuses(single, "v", v);
+  same((await render(single, { frames: 128 }))[0][0], arr(128, () => f(0.1)), "after the values that do not convert");
+
   const ticks = await createNode(context, "ws_ticks");
+  refuses(ticks, "t", now() / sr); // the time without the value
   ticks.send("t");
   ticks.send("t");
   ticks.send("t");
@@ -174,7 +188,7 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   const four = await render(ticks, { frames: 128 });
   same(four[0][0], arr(128, () => 4), "(): one more");
 
-  // midi.Message: one to three bytes, an array or a Uint8Array. No byte and four bytes or more are dropped with no error.
+  // midi.Message: one to three bytes, an array or a Uint8Array. Other values are an error (S-1499).
   // The rows are [position, bytes, kind, channel, first data byte, second data byte, the count].
   const midi = await createNode(context, "ws_midi_in");
   const rows = [
@@ -190,9 +204,8 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   ];
   base = now();
   for (const [p, message] of rows) midi.send("m", message, at(base + p));
-  assert.doesNotThrow(() => midi.send("m", [], at(base + 100)));
-  assert.doesNotThrow(() => midi.send("m", [0x90, 60, 100, 0], at(base + 110)));
-  assert.doesNotThrow(() => midi.send("m", new Uint8Array(5), at(base + 112)));
+  for (const v of [[], [0x90, 60, 100, 0], new Uint8Array(5), 0x90, { note: 60 }, undefined, null, "abc", [0x90, undefined, 100]]) refuses(midi, "m", v, at(base + 100));
+  refuses(midi, "m", 0x90, 60, 100);
   const messages = await render(midi, { frames: 128 });
   ["kind", "channel", "first data byte", "second data byte", "count"].forEach((what, k) => {
     same(messages[k][0], arr(128, steps(rows.map((r) => [r[0], r[2 + k]]))), `midi: ${what}`);

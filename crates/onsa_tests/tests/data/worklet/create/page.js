@@ -12,6 +12,7 @@ module.exports = async ({ createNode, context, render, finished, errors, assert,
   };
 
   // voice: [slot + 100 (flag), base] in every frame; no audio input.
+  const of = (slot) => ({ slot, flag: false, base: 0 });
   const reads = async (options, left, right, what) => {
     const node = await createNode(context, "wc_voice", options);
     const out = await render(node, { frames: 256 });
@@ -19,17 +20,30 @@ module.exports = async ({ createNode, context, render, finished, errors, assert,
     same(out[0][1], arr(256, () => right), `${what}: the second channel`);
   };
   await reads({ init: { slot: 3, flag: true, base: 0.25 } }, 103, 0.25, "every init value");
-  await reads({ init: { slot: 7 } }, 7, 0, "the fields that are not written are 0 and false");
-  await reads(undefined, 0, 0, "no options");
-  await reads({ init: { slot: 2 }, module: await WebAssembly.compile(wasm) }, 2, 0, "a compiled module");
+  await reads({ init: { slot: 0, flag: false, base: 0 } }, 0, 0, "the values 0 and false");
+  await reads({ init: { slot: "4", flag: 1, base: "0.5" } }, 104, 0.5, "values that convert, as in Web Audio");
+  await reads({ init: of(2), module: await WebAssembly.compile(wasm) }, 2, 0, "a compiled module");
+
+  // Every field of init is needed, and undefined is a field that is not written; a value that does not convert is an
+  // error too. The error names the fields (S-1499).
+  const refuses = (options, words, what) =>
+    assert.rejects(createNode(context, "wc_voice", options), (e) => {
+      assert.equal(e.name, "TypeError", what);
+      for (const word of words) assert.ok(e.message.includes(word), `${what}: no ${word} in: ${e.message}`);
+      return true;
+    });
+  await refuses(undefined, ["slot", "flag", "base"], "no options");
+  await refuses({ init: { slot: 7 } }, ["flag", "base"], "two fields left out");
+  await refuses({ init: { ...of(7), base: undefined } }, ["base"], "undefined");
+  for (const base of ["abc", NaN, {}, 5n]) await refuses({ init: { ...of(7), base } }, ["base", "F32"], `base: ${typeof base}`);
 
   // No such name (the prefix is a part of the name), no such field of init: a RangeError.
   await assert.rejects(createNode(context, "wc_nothing"), { name: "RangeError" });
-  await assert.rejects(createNode(context, "voice"), { name: "RangeError" });
+  await assert.rejects(createNode(context, "voice"), { name: "RangeError", message: /wc_voice/ });
   await assert.rejects(createNode(context, "wc_voice", { init: { slots: 1 } }), { name: "RangeError" });
 
   // A panic of init: an Error with the message, the file and the line.
-  await assert.rejects(createNode(context, "wc_voice", { init: { slot: 10 } }), (e) => {
+  await assert.rejects(createNode(context, "wc_voice", { init: of(10) }), (e) => {
     assert.equal(e.name, "Error");
     for (const word of ["zq_init_boom", "fx.onsa", "6"]) {
       assert.ok(e.message.includes(word), `no ${word} in: ${e.message}`);
@@ -49,8 +63,8 @@ module.exports = async ({ createNode, context, render, finished, errors, assert,
   await only("wc_f64_knob", "the parameter `g` is `F64`");
 
   // A closed node ends: process gives false and its outputs are 0. Closing twice is fine, and the other node goes on.
-  const a = await createNode(context, "wc_voice", { init: { slot: 5 } });
-  const b = await createNode(context, "wc_voice", { init: { slot: 6 } });
+  const a = await createNode(context, "wc_voice", { init: of(5) });
+  const b = await createNode(context, "wc_voice", { init: of(6) });
   await render(a, { frames: 128 });
   a.close();
   a.close();

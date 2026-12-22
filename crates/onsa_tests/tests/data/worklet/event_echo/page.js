@@ -7,8 +7,7 @@ module.exports = async ({ createNode, context, render, assert }) => {
     return n;
   }
   const m = await listen("thru");
-  m.send("m", []);
-  m.send("m", [0xf0, 1, 2, 0xf7]);
+  for (const v of [[], [0xf0, 1, 2, 0xf7]]) assert.throws(() => m.send("m", v), TypeError);
   const messages = [[0x91, 60, 99], [0xc3, 7], [0xd1, 4], [0xf1, 6], [0xf2, 1, 2], [0xf3, 9], [0xf8]];
   messages.forEach((v, i) => m.send("m", i % 2 ? Uint8Array.from(v) : v));
   await render(m, {frames: 128});

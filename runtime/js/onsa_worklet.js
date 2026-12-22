@@ -13,6 +13,23 @@ const midi = "std.midi.Message", transport = "std.transport.Event";
 const defaults = { tempo: 120, beat: 0, bar_start: 0, sig_num: 4, sig_den: 4, playing: false };
 const followsTransport = f => f.events?.inputs.some(e => e.ty === transport) || f.params?.fields.some(p => p.host);
 
+// A value of the page as the type of an input. One that does not convert is an error where the page gives it.
+function convert(name, ty, value) {
+  try {
+    if (ty === "Bool") return +!!value;
+    if (ty === "I64" || ty === "U64") return BigInt(value);
+    if (ty === midi) {
+      const bytes = Array.from(value, x => +x);
+      if (bytes.length > 0 && bytes.length <= 3 && !bytes.some(Number.isNaN))
+        return (bytes[0] & 255) << 16 | (bytes[1] & 255) << 8 | bytes[2] & 255;
+    } else if (ty === "()") {
+      if (value === undefined) return value;
+    } else if (!Number.isNaN(+value)) return +value;
+  } catch {}
+  const what = ty === midi ? "an array of 1 to 3 bytes" : ty === "()" ? "undefined, then the time" : `a value of ${ty}`;
+  throw new TypeError(`${name} takes ${what}`);
+}
+
 function messages(node, f, rate) {
   const at = time => Number.isFinite(time) ? Math.ceil(time * rate) : 0;
   const inputs = f.events?.inputs ?? [];
@@ -22,16 +39,13 @@ function messages(node, f, rate) {
     if (input < 0) throw new RangeError(`unknown event input ${name}`);
     const ty = inputs[input].ty;
     if (ty === transport) throw new RangeError(`use setTransport for ${name}`);
-    if (ty === midi) {
-      if (!value.length || value.length > 3) return;
-      value = (value[0] & 255) << 16 | (value[1] & 255) << 8 | value[2] & 255;
-    }
-    node.port.postMessage({at: at(time), input, value: ty === "Bool" ? +!!value : value});
+    node.port.postMessage({at: at(time), input, value: convert(name, ty, value)});
   };
   node.setTransport = (change, time) => {
     const move = {};
     for (const key of Object.keys(change)) {
       if (!Object.hasOwn(defaults, key)) throw new RangeError(`unknown transport field ${key}`);
+      if (change[key] === undefined) continue;
       const x = key === "playing" ? !!change[key] : Number(change[key]);
       const valid = key === "playing" || (key.startsWith("sig_") ? Number.isInteger(x) && x > 0 && x <= 65535
         : Number.isFinite(x) && (key !== "tempo" || x > 0));
@@ -52,15 +66,21 @@ function outputValue(ty, x) {
 
 export async function createNode(context, name, { init = {}, module } = {}) {
   const flow = TABLE.flows.find(f => f.name === name);
-  if (!flow) throw new RangeError(`unknown flow ${name}`);
+  if (!flow) throw new RangeError(`unknown flow ${name}; there are ${TABLE.flows.map(f => f.name).join(", ")}`);
   if (excluded.has(name)) throw new RangeError(`${name} is in the .wasm only, not in the wrapper: ${excluded.get(name)}`);
+  const fields = flow.config?.fields ?? [];
   for (const key of Object.keys(init)) {
-    if (!flow.config?.fields.some(c => c.name === key)) throw new RangeError(`unknown init field ${key}`);
+    if (!fields.some(c => c.name === key)) throw new RangeError(`unknown init field ${key}`);
   }
+  const missing = fields.filter(c => init[c.name] === undefined).map(c => c.name);
+  if (missing.length) throw new TypeError(`${name} needs the init values ${missing.join(", ")}`);
+  init = Object.fromEntries(fields.map(c => [c.name, convert(c.name, c.ty, init[c.name])]));
   if (!module) {
     const url = new URL(import.meta.url);
     url.pathname = url.pathname.replace(/\.js$/, ".wasm");
-    module = await WebAssembly.compile(await (await fetch(url)).arrayBuffer());
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    module = await WebAssembly.compile(await response.arrayBuffer());
   }
   await context.audioWorklet.addModule(import.meta.url);
   const inputs = channels(flow.input), outputs = channels(flow.output);
@@ -333,11 +353,7 @@ if (globalThis.AudioWorkletProcessor) {
         const api = this.api = new WebAssembly.Instance(module).exports;
         const {s, bulk, cfg, params, mem} = this.io = layout(f, api.memory, frames);
         const field = (ptr, c) => new types[c.ty](mem, ptr + c.offset, 1);
-        for (const c of f.config?.fields ?? []) {
-          if (!Object.hasOwn(init, c.name)) continue;
-          const v = init[c.name];
-          field(cfg, c)[0] = c.ty === "I64" || c.ty === "U64" ? BigInt(v) : v;
-        }
+        for (const c of f.config?.fields ?? []) field(cfg, c)[0] = init[c.name];
         const start = api[f.name + "_init"];
         if (cfg ? start(s, bulk, cfg, sampleRate) : start(s, bulk, sampleRate)) {
           this.closed = true;

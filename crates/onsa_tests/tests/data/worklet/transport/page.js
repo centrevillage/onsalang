@@ -176,6 +176,8 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   await reads(kept, 128, { tempo: 100, beat: 2.5, bar: 1.5, sig: 516 }, "sig_den alone");
   kept.setTransport({});
   await reads(kept, 128, { hist: 0, tempo: 100, beat: 2.5, bar: 1.5, sig: 516 }, "no field");
+  kept.setTransport({ tempo: undefined, beat: undefined, bar_start: undefined, sig_num: undefined, playing: undefined });
+  await reads(kept, 128, { hist: 0, tempo: 100, beat: 2.5, bar: 1.5, sig: 516 }, "undefined is a field that is left out");
   kept.setTransport({ beat: -8, bar_start: -12 });
   await reads(kept, 128, { tempo: 100, beat: -8, bar: -12, sig: 516 }, "negative positions");
   base = now();

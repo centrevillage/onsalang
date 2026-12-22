@@ -92,8 +92,6 @@ module.exports = async ({ createNode, context, render, errors, assert }) => {
   base = now();
   thru.send("m", [0xc5, 7], at(base + 40));
   thru.send("m", [0x90, 60, 100], at(base + 40));
-  thru.send("m", [], at(base + 41));
-  thru.send("m", [1, 2, 3, 4], at(base + 42));
   thru.send("m", new Uint8Array([0xd4, 99]), at(base + 130));
   const passed = await run(thru, listen(thru, "output"), 256);
   assert.deepEqual(
