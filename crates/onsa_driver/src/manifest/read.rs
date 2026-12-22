@@ -230,7 +230,7 @@ impl<'s> Reader<'s> {
             build_diagnostics: Vec::new(),
         };
         if table::PLUGINS.contains(&t.kind.value.as_str()) {
-            // SPEC-GAP(S-1473): report a missing table even for an unsupported plugin format.
+            // S-1473: report a missing table even for an unsupported plugin format.
             if missing_plugins {
                 self.report(
                     true,

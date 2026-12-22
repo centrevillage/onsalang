@@ -27,7 +27,7 @@ static onsa__range onsa__bounds(const onsa__param* p) {
   return (onsa__range){ a->v.i.min, a->v.i.max, a->v.i.def, a->v.i.step, a->v.i.scale == ONSA_PARAM_LOG };
 }
 
-// SPEC-GAP(S-1479): Snap in double, store the snapped value and report the last step for an off-grid max.
+// S-1479: Snap in double, store the snapped value and report the last step for an off-grid max.
 static double onsa__snap(const onsa__param* p, double x) {
   const onsa__range r = onsa__bounds(p);
   x = x >= r.min ? (x <= r.max ? x : r.max) : r.min;
@@ -162,7 +162,7 @@ static void onsa__write_host(onsa__call* c, void* params) {
 }
 
 /* tools §5. Keep every integer digit (up to 309 for binary64). */
-// SPEC-GAP(S-1480): Round ties away from zero. Bool has no unit and a short buffer fails.
+// S-1480: Round ties away from zero. Bool has no unit and a short buffer fails.
 static char* onsa__decimal(double x, char* buf, size_t size) {
   const double a = fabs(x);
   if (a >= 0x1p53) {
@@ -340,7 +340,7 @@ static bool onsa__state_value(const char* s, uint32_t kind, double* x) {
   return true;
 }
 
-// SPEC-GAP(S-1480): Accept any nonempty version and validate even long unknown lines.
+// S-1480: Accept any nonempty version and validate even long unknown lines.
 static bool onsa__lines(onsa__input* in, const onsa__flow* f, double* tmp, char* id, size_t cap) {
   for (const char* s = onsa__header; *s; s++) if (onsa__next(in) != *s) return false;
   int c = onsa__next(in);

@@ -87,6 +87,9 @@ rt fn status_bits(m: Message) -> U32 { m.w & 0xFFF08080 }
 /// off, as in MIDI 1.0.
 pub rt fn is_note_on(m: Message) -> Bool { status_bits(m) == 0x900000 && (m.w & 0x7F) != 0 }
 /// A note off, or a note on with velocity 0.
+/// False for All Sound Off (CC 120) and All Notes Off (CC 123), which a host
+/// may send instead of a note off for each key. To stop on them too, test
+/// `midi.is_cc(m) && (midi.cc_number(m) == 120 || midi.cc_number(m) == 123)`.
 pub rt fn is_note_off(m: Message) -> Bool { status_bits(m) == 0x800000 || (status_bits(m) == 0x900000 && (m.w & 0x7F) == 0) }
 /// A control change.
 pub rt fn is_cc(m: Message) -> Bool { status_bits(m) == 0xB00000 }

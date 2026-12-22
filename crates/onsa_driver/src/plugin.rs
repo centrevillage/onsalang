@@ -35,7 +35,7 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
         let flow = def.as_flow().unwrap();
         let ast = &a.ast(&analyzed.pkg, def.module).unwrap().parsed.ast;
         let ItemKind::Flow(decl) = &ast.item(def.item.unwrap()).kind else { unreachable!() };
-        // SPEC-GAP(S-1473): report at the input or output type, or at the attribute for a `@param`.
+        // S-1473: report at the input or output type, or at the attribute for a `@param`.
         let inputs = |clock| {
             flow.inputs
                 .iter()

@@ -24,7 +24,7 @@ static const clap_plugin_descriptor_t onsa__descs[] = { ONSA__PLUGINS(ONSA__DESC
 static const onsa__flow* const onsa__flows[] = { ONSA__PLUGINS(ONSA__FLOW) };
 enum { ONSA__PLUGIN_COUNT = sizeof(onsa__descs) / sizeof(onsa__descs[0]) };
 
-// SPEC-GAP(S-1481): Split at fade end, discard rejected output and log each audio error once per activation on the main thread.
+// S-1481: Split at fade end, discard rejected output and log each audio error once per activation on the main thread.
 enum { ONSA__FAILED = 1, ONSA__DROPPED = 2 };
 typedef struct { const char *activate, *process, *drop; } onsa__messages;
 #define ONSA__MESSAGES(flow, id, name, vendor, version, category) \
@@ -58,7 +58,7 @@ static bool CLAP_ABI onsa__ports_get(const clap_plugin_t* p, uint32_t index, boo
   const onsa__flow* f = onsa__self(p)->flow;
   if (index >= (is_input ? f->in_ports : f->out_ports)) return false;
   const onsa__port* port = is_input ? &f->in_port[index] : &f->out_port[index];
-  // SPEC-GAP(S-1469): only the main ports may share buffers during process.
+  // S-1469: only the main ports may share buffers during process.
   const bool pair = index == 0 && f->in_ports && f->out_ports
                     && f->in_port[0].channels == f->out_port[0].channels;
   info->id = index;

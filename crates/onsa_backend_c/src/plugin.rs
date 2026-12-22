@@ -26,7 +26,7 @@ pub fn glue<'a>(header: &str, plan: &ExportPlan, plugins: impl Iterator<Item = P
     for p in plugins {
         let e = &plan.flows[p.flow];
         let sym = format!("onsa__{}", e.name(State));
-        // SPEC-GAP(S-1469): several descriptors may share one flow.
+        // S-1469: several descriptors may share one flow.
         if seen.insert(p.flow) {
             adapter(&mut h, e, &sym);
         }
@@ -57,7 +57,7 @@ fn ports(e: &FlowExport, arg: Option<&ProcessArg>, output: bool) -> Ports {
     let mut fields = Vec::new();
     for signal in &arg.signals {
         let n = signal.channels.unwrap_or(1);
-        // SPEC-GAP(S-1469): use the signal name even for a single output.
+        // S-1469: use the signal name even for a single output.
         let _ = write!(table, " {{ {}, {n} }},", c_string(&signal.name));
         let k = channels;
         fields.push(match (ty, signal.channels) {
