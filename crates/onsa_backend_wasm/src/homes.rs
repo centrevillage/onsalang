@@ -16,7 +16,7 @@ pub(super) fn binds(m: &Module, f: &FnDef, h: &Home) -> bool {
 
 impl Body<'_> {
     pub(super) fn let_(&mut self, l: LocalId, e: &Expr, at: Span) -> Result {
-        let f = self.def.unwrap();
+        let f = self.cx.m.fn_(self.def.unwrap());
         if Some(l) == f.result_local()
             && let Some(b) = f.reuse
             && uses_home(self.cx.m, e.ty)
@@ -56,7 +56,7 @@ impl Body<'_> {
 
     pub(super) fn put_value(&mut self, p: &Place, e: &Expr, at: Span) -> Result {
         let same = if uses_home(self.cx.m, e.ty) {
-            self.def.unwrap().same_storage(p, e)
+            self.cx.m.fn_(self.def.unwrap()).same_storage(p, e)
         } else {
             e.read_place().is_some_and(|q| p.same_path(&q))
         };

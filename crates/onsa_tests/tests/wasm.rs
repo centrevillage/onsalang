@@ -601,6 +601,28 @@ fn chunk<'a>(bytes: &mut &'a [u8]) -> &'a [u8] {
     chunk
 }
 
+fn bodies(wasm: &[u8]) -> Vec<&[u8]> {
+    let mut sections = &wasm[8..];
+    let mut code = loop {
+        let id = sections[0];
+        sections = &sections[1..];
+        let section = chunk(&mut sections);
+        if id == 10 {
+            break section;
+        }
+    };
+    (0..leb(&mut code)).map(|_| chunk(&mut code)).collect()
+}
+
+// One parameterless flow, no math or function values. Only the three
+// roots remain, in Core order, between panic and the five ABI wrappers.
+fn process<'a>(wasm: &'a [u8], f: &onsa_core::FlowFns) -> &'a [u8] {
+    let code = bodies(wasm);
+    assert_eq!(code.len(), 1 + 3 + 5);
+    let id = f.c_process().unwrap();
+    code[1 + [f.init, f.reset].iter().filter(|&&x| x < id).count()]
+}
+
 #[test]
 fn ring_tick_without_copy_or_frame() {
     onsa_diag::stack::run(|| {
@@ -620,30 +642,58 @@ pub flow ring(x: F32 at sample) -> F32 at sample {
 "#,
         );
         let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
-        let mut sections = &wasm[8..];
-        let mut code = loop {
-            let id = sections[0];
-            sections = &sections[1..];
-            let section = chunk(&mut sections);
-            if id == 10 {
-                break section;
-            }
+        let body = process(&wasm, &m.flows[plan.flows[0].flow].fns);
+        // Exclude process's own frame and the control phase before the sample loop.
+        let start = body.windows(2).position(|w| w == [0x03, 0x40]).unwrap();
+        let end = body.windows(3).rposition(|w| w == [0x0c, 0, 0x0b]).unwrap();
+        let body = &body[start..end];
+        // The only copy left is push's conditional copy for distinct buffers.
+        let mut copies = body.windows(4).enumerate().filter(|(_, w)| *w == [0xfc, 10, 0, 0]);
+        let (i, _) = copies.next().unwrap();
+        assert!(body[..i].windows(3).any(|w| w == [0x47, 0x04, 0x40]), "i32.ne; if before memory.copy");
+        assert!(copies.next().is_none(), "extra memory.copy");
+        assert!(!body.windows(2).any(|w| w == [0x24, 3]), "global.set $sp");
+    });
+}
+
+#[test]
+fn inline_four_calls() {
+    onsa_diag::stack::run(|| {
+        let source = |n| {
+            format!(
+                "rt fn twice(x: F32) -> F32 {{ x + x }}\n@export\npub flow four() -> F32 at sample {{\n  let a0: F32 = prev~(^a{n}, 1.0)\n{}  a{n}\n}}\n",
+                (1..=n).map(|i| format!("  let a{i} = twice(a{})\n", i - 1)).collect::<String>()
+            )
         };
-        let f = &m.flows[plan.flows[0].flow].fns;
-        let reached = onsa_core::reach(&m, &[f.init, f.reset, f.c_process().unwrap()]);
-        // Panic comes first, then reached functions in Core id order.
-        let count = leb(&mut code);
-        assert!(count > reached.fns.len());
-        chunk(&mut code);
-        let bodies: BTreeMap<_, _> = reached.fns.iter().map(|&id| (id, chunk(&mut code))).collect();
-        // An unconditional copy in push is just as expensive as one in the tick.
-        let push = reached.fns.iter().find(|&&id| m.fn_(id).name == "m.push").unwrap();
-        let body = bodies[push];
-        let copy = body.windows(4).position(|w| w == [0xfc, 10, 0, 0]).unwrap();
-        assert!(body[..copy].windows(3).any(|w| w == [0x47, 0x04, 0x40]), "i32.ne; if before memory.copy");
-        let tick = bodies[&f.tick];
-        assert!(!tick.windows(4).any(|w| w == [0xfc, 10, 0, 0]), "memory.copy");
-        assert!(!tick.windows(2).any(|w| w == [0x24, 3]), "global.set $sp");
+        let (loaded, m, plan) = fixture(&source(4));
+        let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+        let body = process(&wasm, &m.flows[plan.flows[0].flow].fns);
+        // 0x10 can also be a local index. Skip declarations and the
+        // immediates of the instructions used by this flow.
+        let mut ops = body;
+        for _ in 0..leb(&mut ops) {
+            leb(&mut ops);
+            ops = &ops[1..];
+        }
+        while let Some((&op, rest)) = ops.split_first() {
+            ops = rest;
+            let immediates = match op {
+                0x10 => panic!("call"),
+                0x02 | 0x03 | 0x0c | 0x0d | 0x20..=0x22 | 0x41 => 1,
+                0x2a | 0x38 => 2,
+                0x0b | 0x4f | 0x6a | 0x6c | 0x92 => 0,
+                _ => panic!("unexpected opcode {op:x}"),
+            };
+            for _ in 0..immediates {
+                leb(&mut ops);
+            }
+        }
+
+        // 500 calls and their arguments plus 500 copies of three nodes
+        // exceed the budget. At least one private function must remain.
+        let (loaded, m, plan) = fixture(&source(500));
+        let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+        assert!(bodies(&wasm).len() > 1 + 3 + 5);
     });
 }
 

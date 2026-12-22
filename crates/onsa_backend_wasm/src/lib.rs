@@ -4,6 +4,7 @@ mod float;
 mod flow;
 mod function;
 mod homes;
+mod inline;
 mod int;
 mod memory;
 mod place;
@@ -87,6 +88,8 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
     let mut values = function::Values::default();
     let mut out = Sections::default();
     boundary::panic_function(&mut out);
+    values.collect(m, &reached, &mut out)?;
+    let inline = inline::plan(m, &reached, &roots, &values);
 
     for &id in &reached.fns {
         let f = m.fn_(id);
@@ -100,15 +103,26 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
             !caps.is_empty(),
             public.contains(&id),
         )?;
-        out.signature(&a.types, &a.ret);
+        if inline.keep.contains(&id) {
+            out.signature(&a.types, &a.ret);
+        }
         values.calls.insert(id, a);
     }
-    values.collect(m, &reached, &mut out)?;
     let frames: BTreeMap<_, _> =
         values.calls.iter().map(|(&id, a)| (id, memory::Frame::new(m, m.fn_(id), a, &values))).collect();
     let wrappers: Vec<_> = plan.flows.iter().map(|e| flow::frame(m, e)).collect();
     let memory = memory::Memory::new(m, &frames, &reached, &values, &wrappers, plan)?;
-    let cx = Context { values, memory, m, sources, ported, fmod: out.funcs.len(), uses_fmod: Default::default() };
+    let cx = Context {
+        inline,
+        frames,
+        values,
+        memory,
+        m,
+        sources,
+        ported,
+        fmod: out.funcs.len(),
+        uses_fmod: Default::default(),
+    };
     let processes: HashMap<_, _> = plan
         .flows
         .iter()
@@ -118,7 +132,9 @@ fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<F
         })
         .collect();
     for (&id, a) in &cx.values.calls {
-        out.code.function(&cx.function(m.fn_(id), a, &frames[&id], processes.get(&id).copied())?);
+        if cx.inline.keep.contains(&id) {
+            out.code.function(&cx.function(id, a, processes.get(&id).copied())?);
+        }
     }
     if cx.uses_fmod.get() {
         float::fmod(&mut out);
@@ -145,6 +161,8 @@ impl Sections {
 }
 
 struct Context<'a> {
+    inline: inline::Plan,
+    frames: BTreeMap<FnId, memory::Frame>,
     values: function::Values,
     memory: memory::Memory,
     m: &'a Module,
@@ -298,7 +316,7 @@ struct Body<'a> {
     cx: &'a Context<'a>,
     fp: Reg,
     frame: &'a memory::Frame,
-    def: Option<&'a FnDef>, // Entry wrappers have no Core body.
+    def: Option<FnId>, // Entry wrappers have no Core body.
     saved: HashMap<LocalId, &'a Expr>,
     split: HashMap<(LocalId, u32), Loc>,
     locals: Vec<Option<Loc>>,
@@ -317,73 +335,14 @@ struct Body<'a> {
 }
 
 impl Context<'_> {
-    fn function(&self, f: &FnDef, abi: &Abi, frame: &memory::Frame, flow: Option<&FlowFns>) -> Result<w::Function> {
-        let body = f.body.as_ref().ok_or_else(|| (f.span, format!("target {}", f.name)))?;
-        let mut locals = vec![None; f.locals.len()];
-        for (p, &loc) in f.params.iter().zip(&abi.params) {
-            locals[p.local.0 as usize] = loc;
-        }
-        let mut types = abi.types.clone();
-        let ret = abi.sret.or_else(|| {
-            if self.m.tys.is_aggregate(f.ret) {
-                Some(regs::allocate(&mut types, self.m, f.ret))
-            } else {
-                Loc::allocate(&mut types, f.ret, &abi.ret)
-            }
-        });
-        // A result whose address is taken lives in the frame. Its return
-        // expression copies it to ret, just like any other returned value.
-        if let Some(l) = f.result_local()
-            && frame.locals[l.0 as usize].is_none()
-        {
-            locals[l.0 as usize] = ret;
-        }
-        let mut code = Body::new(self, frame, types);
-        code.def = Some(f);
-        code.saved = f.saved_reads();
-        code.ret = ret;
-        code.locals = locals;
-        if let Some((i, p)) = flow.and_then(|fns| export::param_call(self.m, fns, f, body)) {
-            code.ctl = Some((&body.stmts[i], code.local(p).unwrap()));
-        }
-        code.enter(f.span);
-        code.captures(f, abi);
-        for (i, (l, &offset)) in f.locals.iter().zip(&frame.locals).enumerate() {
-            let id = LocalId(i as u32);
-            if let Some(h) = f.homes_of(id).iter().find(|h| homes::binds(self.m, f, h)) {
-                if h.part.is_some() {
-                    code.locals[i] = Some(Loc::Split(id));
-                }
-            } else if let Some(off) = offset {
-                let dst = Loc::Mem(code.fp, off, l.ty);
-                if let Some(src) = code.locals[i].replace(dst) {
-                    code.copy_parts(dst, src, f.span);
-                }
-            } else if code.locals[i].is_none() && l.kind.holds_value() {
-                code.locals[i] = if self.m.tys.is_aggregate(l.ty) {
-                    Some(regs::allocate(&mut code.types, self.m, l.ty))
-                } else {
-                    Loc::allocate(&mut code.types, l.ty, value_types(self.m, l.ty, f.span)?)
-                };
-            }
-        }
-        for &(id, k, off, ty) in &frame.split {
-            code.split.insert((id, k), Loc::Mem(code.fp, off, ty));
-        }
-        for &(id, k, ty) in &frame.parts {
-            code.split.insert((id, k), regs::allocate(&mut code.types, self.m, ty));
-        }
-        // Fresh WASM locals already start at zero.
-        if let Some(ResultLocal { local, by: ResultBy::Fields }) = f.ret_local
-            && let Some(l @ Loc::Mem(..)) = code.local(local)
-        {
-            code.address(l, f.span);
-            code.put([Ins::I32Const(0), Ins::I32Const(size_align(self.m, f.ret).0 as i32), Ins::MemoryFill(0)]);
-        }
-        code.open(Ins::Block(Empty), Label::Exit);
-        code.block(body, ret)?;
-        code.end();
-        code.leave();
+    fn function(&self, id: FnId, abi: &Abi, flow: Option<&FlowFns>) -> Result<w::Function> {
+        let f = self.m.fn_(id);
+        let mut code = Body::new(self, &self.frames[&id], abi.types.clone());
+        let ret = match abi.sret {
+            Some(l) => Some(l),
+            None => code.fresh(f.ret, f.span)?,
+        };
+        code.content(id, &abi.params, ret, flow)?;
         if let Some(r) = ret
             && abi.sret.is_none()
         {
@@ -398,6 +357,76 @@ impl Context<'_> {
 }
 
 impl<'a> Body<'a> {
+    fn fresh(&mut self, ty: CTy, at: Span) -> Result<Option<Loc>> {
+        let m = self.cx.m;
+        Ok(if m.tys.is_aggregate(ty) {
+            Some(regs::allocate(&mut self.types, m, ty))
+        } else {
+            Loc::allocate(&mut self.types, ty, value_types(m, ty, at)?)
+        })
+    }
+
+    fn content(&mut self, id: FnId, params: &[Option<Loc>], ret: Option<Loc>, flow: Option<&FlowFns>) -> Result {
+        let code = self;
+        let m = code.cx.m;
+        let f = m.fn_(id);
+        let frame = code.frame;
+        code.def = Some(id);
+        let body = f.body.as_ref().ok_or_else(|| (f.span, format!("target {}", f.name)))?;
+        let mut locals = vec![None; f.locals.len()];
+        for (p, &loc) in f.params.iter().zip(params) {
+            locals[p.local.0 as usize] = loc;
+        }
+        // A result whose address is taken lives in the frame. Its return
+        // expression copies it to ret, just like any other returned value.
+        if let Some(l) = f.result_local()
+            && frame.locals[l.0 as usize].is_none()
+        {
+            locals[l.0 as usize] = ret;
+        }
+        code.saved = f.saved_reads();
+        code.ret = ret;
+        code.locals = locals;
+        if let Some((i, p)) = flow.and_then(|fns| export::param_call(m, fns, f, body)) {
+            code.ctl = Some((&body.stmts[i], code.local(p).unwrap()));
+        }
+        code.enter(f.span);
+        code.captures(f, &code.cx.values.calls[&id]);
+        for (i, (l, &offset)) in f.locals.iter().zip(&frame.locals).enumerate() {
+            let id = LocalId(i as u32);
+            if let Some(h) = f.homes_of(id).iter().find(|h| homes::binds(m, f, h)) {
+                if h.part.is_some() {
+                    code.locals[i] = Some(Loc::Split(id));
+                }
+            } else if let Some(off) = offset {
+                let dst = Loc::Mem(code.fp, off, l.ty);
+                if let Some(src) = code.locals[i].replace(dst) {
+                    code.copy(dst, src, size_align(m, l.ty).0, f.span);
+                }
+            } else if code.locals[i].is_none() && l.kind.holds_value() {
+                code.locals[i] = code.fresh(l.ty, f.span)?;
+            }
+        }
+        for &(id, k, off, ty) in &frame.split {
+            code.split.insert((id, k), Loc::Mem(code.fp, off, ty));
+        }
+        for &(id, k, ty) in &frame.parts {
+            code.split.insert((id, k), regs::allocate(&mut code.types, m, ty));
+        }
+        // Only flow init (non-rt, never inlined) uses Fields. Its locals start at zero.
+        if let Some(ResultLocal { local, by: ResultBy::Fields }) = f.ret_local
+            && let Some(l @ Loc::Mem(..)) = code.local(local)
+        {
+            code.address(l, f.span);
+            code.put([Ins::I32Const(0), Ins::I32Const(size_align(m, f.ret).0 as i32), Ins::MemoryFill(0)]);
+        }
+        code.open(Ins::Block(Empty), Label::Exit);
+        code.block(body, ret)?;
+        code.end();
+        code.leave();
+        Ok(())
+    }
+
     fn new(cx: &'a Context<'a>, frame: &'a memory::Frame, mut types: Vec<w::ValType>) -> Self {
         let fp = if frame.size == 0 { Reg(0) } else { Reg::allocate(&mut types, I32) };
         let small = std::array::from_fn(|_| Reg::allocate(&mut types, I32));
@@ -610,6 +639,11 @@ impl<'a> Body<'a> {
 
     fn call(&mut self, callee: &Callee, args: &[Arg], dst: Option<Loc>, e: &Expr) -> Result {
         let a = self.cx.values.callee(callee);
+        if let Callee::Fn(id) = callee
+            && self.cx.inline.pairs.contains(&(self.def.unwrap(), *id))
+        {
+            return self.inline(*id, args, dst, e);
+        }
         let target = if let Callee::Value(x) = callee {
             let loc = Loc::allocate(&mut self.types, x.ty, value_types(self.cx.m, x.ty, x.span)?);
             self.build(loc, x)?;
