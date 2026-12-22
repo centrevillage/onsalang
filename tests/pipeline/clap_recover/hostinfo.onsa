@@ -1,0 +1,79 @@
+// M10-03 U3/t: the flows of `@host` that the plugins of tests/pipeline/clap_recover name (spec 14.3 "ホストの情報", 11.7,
+// 14.2; S-575, S-1456). Each gives what it reads as samples.
+
+use std.midi
+
+pub struct Info {
+  tempo: F32,
+  beat: F32,
+  beat_lo: F32,
+  bar: F32,
+  num: F32,
+  den: F32,
+  k: F32,
+}
+
+// Only `@host` inputs. `beat` + `beat_lo` is the F64 beat to about 48 bits.
+@export
+pub flow info(
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @host(bar_start)
+  bar: F64 at param,
+  @host(sig_num)
+  num: U16 at param,
+  @host(sig_den)
+  den: U16 at param,
+) -> Info at sample {
+  Info {
+    tempo: F32.from(tempo),
+    beat: F32.from(beat),
+    beat_lo: F32.from(beat - (F32.from(beat) as F64)),
+    bar: F32.from(bar),
+    num: num as F32,
+    den: den as F32,
+    k: 0.0,
+  }
+}
+
+// The same with a parameter, whose changes cut the call.
+@export
+pub flow info_k(
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @host(bar_start)
+  bar: F64 at param,
+  @host(sig_num)
+  num: U16 at param,
+  @host(sig_den)
+  den: U16 at param,
+  @param(min: 0.0, max: 100.0, default: 0.0)
+  k: F32 at param,
+) -> Info at sample {
+  Info {
+    tempo: F32.from(tempo),
+    beat: F32.from(beat),
+    beat_lo: F32.from(beat - (F32.from(beat) as F64)),
+    bar: F32.from(bar),
+    num: num as F32,
+    den: den as F32,
+    k: k,
+  }
+}
+
+pub struct Note {
+  key: F32,
+  tempo: F32,
+}
+
+// The key of the last note on and the tempo.
+@export
+pub flow info_note(m: midi.Message at event, @host(tempo) tempo: F64 at param) -> Note at sample {
+  let held = prev~(^key)
+  let key: F32 = if midi.is_note_on(m) { midi.note(m) as F32 } else { held }
+  Note { key: key at sample, tempo: F32.from(tempo) }
+}

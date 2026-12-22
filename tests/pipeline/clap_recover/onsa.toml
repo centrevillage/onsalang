@@ -124,3 +124,28 @@ name = "meter"
 vendor = "Onsa test"
 version = "1.0.0"
 category = "note-effect"
+
+# U3 (with hostinfo.onsa): the rows from here.
+[[plugin]]
+flow = "hostinfo.info"
+id = "cr.info"
+name = "info"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "hostinfo.info_k"
+id = "cr.info_k"
+name = "info_k"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"
+
+[[plugin]]
+flow = "hostinfo.info_note"
+id = "cr.info_note"
+name = "info_note"
+vendor = "Onsa test"
+version = "1.0.0"
+category = "instrument"

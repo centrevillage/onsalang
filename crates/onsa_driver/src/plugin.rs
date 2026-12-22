@@ -52,15 +52,14 @@ pub(super) fn check(analyzed: &Analyzed, module: &Module, plan: &ExportPlan) -> 
         if let Some((_, at)) = ins.chain(outs).find(|(s, _)| !bus(s)) {
             ds.push(Feature::PluginBus.diagnostic(Stage::Build, at, &[]));
         }
-        for ((i, at), (_, _, meta)) in inputs(Clock::Param).zip(&export.params) {
+        for ((i, _), (_, _, meta)) in inputs(Clock::Param).zip(&export.params) {
             match (&i.meta, meta) {
                 (Some(InputMeta::Param(attr)), Some(ParamInputMeta::Param(p))) => {
                     if let Some(msg) = param_error(p) {
                         ds.push(Diagnostic::new(Stage::Build, Code::E0809, attr.span, msg));
                     }
                 }
-                // M10-03: remove the host restriction.
-                (Some(InputMeta::Host(_)), _) => ds.push(Feature::PluginHost.diagnostic(Stage::Build, at, &[])),
+                (Some(InputMeta::Host(_)), Some(ParamInputMeta::Host(_))) => {}
                 _ => unreachable!(),
             }
         }

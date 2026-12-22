@@ -785,6 +785,7 @@ pub mod events {
         Sysex,
         Value(&'static str, f64),
         Transport(Transport),
+        XTransport(Transport, f64, i64, u16, u16),
     }
 
     /// One input event: its frame (from the first frame of the `process` command), its space, its address and what it is.
@@ -847,6 +848,7 @@ pub mod events {
                     Kind::Sysex => "sysex",
                     Kind::Value(..) => "value",
                     Kind::Transport(_) => "transport",
+                    Kind::XTransport(..) => "xtransport",
                 };
                 line += &format!(" {} {name} {}", e.at, e.space);
                 let address = format!("{} {} {} {}", e.port, e.channel, e.key, e.note_id);
@@ -857,6 +859,9 @@ pub mod events {
                     Kind::Midi([a, b, c]) => format!(" {} {a:02x}{b:02x}{c:02x}", e.port),
                     Kind::Midi2 | Kind::Sysex => format!(" {}", e.port),
                     Kind::Value(id, v) => format!(" {} {:016x}", number(id), v.to_bits()),
+                    Kind::XTransport(t, tempo, bar, num, den) => {
+                        format!(" {} {} {:016x} {bar} {num} {den}", t.flags, t.beats, tempo.to_bits())
+                    }
                     Kind::Transport(t) => format!(" {} {}", t.flags, t.beats),
                 };
             }

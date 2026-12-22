@@ -1,0 +1,134 @@
+// onsa.toml
+// [package]
+// name = "plugin_host_ok"
+// edition = "2026"
+//
+// [export]
+// prefix = "ph_"
+//
+// [targets.p]
+// kind = "clap"
+// platform = "host"
+//
+// [targets.s]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+//
+// [[plugin]]
+// flow = "plugin_host_ok.all"
+// id = "com.example.h0"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "instrument"
+//
+// [[plugin]]
+// flow = "plugin_host_ok.tempo_in"
+// id = "com.example.h1"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_host_ok.beat_and_param"
+// id = "com.example.h2"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "effect"
+//
+// [[plugin]]
+// flow = "plugin_host_ok.with_events"
+// id = "com.example.h3"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "instrument"
+//
+// [[plugin]]
+// flow = "plugin_host_ok.bar_only"
+// id = "com.example.h4"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "instrument"
+//
+// [[plugin]]
+// flow = "plugin_host_ok.meter"
+// id = "com.example.h5"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "instrument"
+//
+// [[plugin]]
+// flow = "plugin_host_ok.transport_in"
+// id = "com.example.h6"
+// name = "Voice"
+// vendor = "Example"
+// version = "1.0.0"
+// category = "instrument"
+//
+// [test]
+// spec = ["§11.7", "§14.2", "§14.3", "§15.3", "§18.1"]
+// mode = "check"
+// fixes = 0
+
+// §11.7, §14.3 (S-575): a flow that a plugin names can have `@host` inputs, so the build of the plugin target reports
+// nothing: all five kinds (`beat` and `bar_start` as `F64`, the time signature as `U16`), one kind alone beside a
+// sample input, with `@param`, with `midi.Message` and `transport.Event` inputs and a `midi.Message` output, and with
+// no other input. The values that the flow reads are checked in tests/pipeline/clap_recover.
+
+use std.midi
+use std.transport
+
+@export
+pub flow all(
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @host(bar_start)
+  bar: F64 at param,
+  @host(sig_num)
+  num: U16 at param,
+  @host(sig_den)
+  den: U16 at param,
+) -> F32 at sample {
+  F32.from(tempo + beat + bar) + F32.from((num as U32) + (den as U32))
+}
+
+@export
+pub flow tempo_in(x: F32 at sample, @host(tempo) bpm: F64 at param) -> F32 at sample { if bpm > 100.0 { x } else { 0.0 } }
+
+@export
+pub flow beat_and_param(
+  x: F32 at sample,
+  @host(beat)
+  pos: F64 at param,
+  @param(min: 0.0, max: 1.0, default: 0.5)
+  g: F32 at param,
+) -> F32 at sample {
+  if pos > 1.0 { x * g } else { x }
+}
+
+@export
+pub flow with_events(m: midi.Message at event, @host(tempo) bpm: F64 at param) -> midi.Message at event {
+  Some(if bpm > 100.0 { midi.Message.cc(0, 1, 1) } else { m })
+}
+
+@export
+pub flow transport_in(t: transport.Event at event, @host(beat) pos: F64 at param) -> F32 at sample {
+  let started = transport.is_start(t) at sample
+  if started { F32.from(pos) } else { 0.0 }
+}
+
+@export
+pub flow bar_only(@host(bar_start) bar: F64 at param) -> F32 at sample { F32.from(bar) }
+
+@export
+pub flow meter(@host(sig_num) num: U16 at param, @host(sig_den) den: U16 at param) -> F32 at sample {
+  F32.from(num as U32) / F32.from(den as U32)
+}

@@ -80,6 +80,9 @@ fn parameter_table(e: &FlowExport) -> String {
     if e.params.is_empty() {
         return "NULL, 0".into();
     }
+    if crate::export::parameters(e).next().is_none() {
+        return format!("NULL, sizeof({})", e.name(Params));
+    }
     let mut table = String::from("(const onsa__param[]){\n");
     for (i, (_, p)) in crate::export::parameters(e).enumerate() {
         let g = onsa_core::params::grid(p);

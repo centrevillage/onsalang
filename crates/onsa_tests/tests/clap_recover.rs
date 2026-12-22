@@ -1,4 +1,4 @@
-//! CLAP recovery, fade-in, logging and failed activation (M10-03 U2/t, spec 14.3, 14.2, 9.2).
+//! CLAP recovery, fade-in, logging, failed activation and `@host` (M10-03 U2/t and U3/t, spec 14.3, 14.2, 11.7, 9.2).
 //! The host runs tests/pipeline/clap_recover. Expected samples come from the reference
 //! flows in the interpreter and the F32 operations of fx.onsa.
 
@@ -746,5 +746,293 @@ mod u2 {
         let runs = processes(&r);
         assert_outputs("at 48000", &runs[0], &[faded(&x, &gains(48000.0))[..200].to_vec()], 0);
         assert_outputs("at 44100", &runs[1], &[faded(&x[..64], &gains(44100.0))], 0);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// U3: `@host`
+// ---------------------------------------------------------------------------------------------
+
+mod u3 {
+    use super::*;
+
+    fn xtransport(at: usize, t: Tr) -> In {
+        let pos = events::Transport { flags: t.flags, beats: t.beats };
+        events::event(at, events::Kind::XTransport(pos, t.tempo, t.bar, t.num, t.den))
+    }
+
+    fn set(at: usize, id: &'static str, value: f64) -> In {
+        events::event(at, events::Kind::Value(id, value))
+    }
+
+    /// What the flow reads from the host, and its parameter `k`.
+    #[derive(Clone, Copy)]
+    struct Host {
+        tempo: f64,
+        beat: f64,
+        bar: f64,
+        num: u16,
+        den: u16,
+        k: f32,
+    }
+
+    const NONE: Host = Host { tempo: 120.0, beat: 0.0, bar: 0.0, num: 4, den: 4, k: 0.0 };
+
+    /// The seven output channels (the fields of Info) as the flow gives them for `h`.
+    fn row(h: Host) -> [f32; 7] {
+        let hi = h.beat as f32;
+        [h.tempo as f32, hi, (h.beat - f64::from(hi)) as f32, h.bar as f32, f32::from(h.num), f32::from(h.den), h.k]
+    }
+
+    /// The outputs of calls, each given as (frames, what every frame reads).
+    fn want(parts: &[(usize, Host)]) -> Vec<Vec<f32>> {
+        (0..7).map(|c| parts.iter().flat_map(|&(n, h)| std::iter::repeat_n(row(h)[c], n)).collect()).collect()
+    }
+
+    fn info(flags: u32, beat: f64, tempo: f64, bar: f64, num: u16, den: u16) -> Tr {
+        Tr::new(flags, beat, tempo, bar, num, den)
+    }
+
+    #[test]
+    fn the_five_kinds_arrive_and_a_value_that_is_not_right_is_the_default() {
+        let full = Host { tempo: 90.0, beat: 12.5, bar: 8.0, num: 7, den: 8, k: 0.0 };
+        let base = |f: u32| info(f, 12.5, 90.0, 8.0, 7, 8);
+        // (what the host gives, what the flow reads). 4 frames each.
+        let mut cases: Vec<(Option<Tr>, Host)> = vec![
+            (Some(base(ALL_INFO | PLAYING)), full),
+            (Some(base(ALL_INFO)), full),
+            (
+                Some(info(ALL_INFO, -2.5, 200.0, -4.0, 3, 4)),
+                Host { tempo: 200.0, beat: -2.5, bar: -4.0, num: 3, den: 4, k: 0.0 },
+            ),
+            // No mark: nothing of the fields counts.
+            (Some(base(0)), NONE),
+            (Some(base(PLAYING)), NONE),
+            (Some(base(HAS_TEMPO)), Host { tempo: 90.0, ..NONE }),
+            (Some(base(HAS_BEATS)), Host { beat: 12.5, bar: 8.0, ..NONE }),
+            (Some(base(HAS_TIME_SIG)), Host { num: 7, den: 8, ..NONE }),
+            (Some(info(ALL_INFO, 12.5, 90.0, 8.0, 0, 8)), Host { num: 4, ..full }),
+            (Some(info(ALL_INFO, 12.5, 90.0, 8.0, 7, 0)), Host { den: 4, ..full }),
+            (Some(info(ALL_INFO, 12.5, 90.0, 8.0, u16::MAX, 1)), Host { num: u16::MAX, den: 1, ..full }),
+            // A position that F32 does not hold: it is an F64.
+            (
+                Some(Tr { beats: 1_000_000 * (1 << 31) + 1, ..base(ALL_INFO) }),
+                Host { beat: 1_000_000.0 + 1.0 / (1u64 << 31) as f64, ..full },
+            ),
+        ];
+        // A tempo that is not right is 120 (at the first frame of a call the beat is the one of the information).
+        for bad in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            cases.push((Some(info(ALL_INFO | PLAYING, 12.5, bad, 8.0, 7, 8)), Host { tempo: 120.0, ..full }));
+        }
+        cases.push((Some(base(ALL_INFO)), full));
+        // No transport after one that had everything: the defaults again.
+        cases.push((None, NONE));
+        cases.push((Some(base(ALL_INFO)), full));
+        cases.push((None, NONE));
+        let calls = vec![4; cases.len()];
+        let transports: Vec<Option<Tr>> = cases.iter().map(|c| c.0).collect();
+        let parts: Vec<(usize, Host)> = cases.iter().map(|c| (4, c.1)).collect();
+        let same = [Some(base(ALL_INFO)); 1];
+        let r = run_active(
+            made("info")
+                .activate(RATE, 64)
+                .xtransports(&transports)
+                .process(Mode::Separate, &calls, &[])
+                // The same values again give the same values, after a reset too.
+                .xtransports(&same)
+                .process(Mode::Separate, &[4], &[])
+                .xtransports(&same)
+                .process(Mode::Separate, &[4], &[])
+                .reset()
+                .xtransports(&same)
+                .process(Mode::Separate, &[4], &[]),
+        );
+        let runs = processes(&r);
+        assert_outputs("the values", &runs[0], &want(&parts), 0);
+        for (k, p) in runs[1..].iter().enumerate() {
+            assert_outputs(&format!("the same again, {k}"), p, &want(&[(4, full)]), 0);
+        }
+    }
+
+    /// The tempo that moves 2^-16 beats in a sample at `rate`: every product and quotient of the advance is exact.
+    fn tempo_of(rate: f64) -> f64 {
+        60.0 * rate / 65536.0
+    }
+
+    #[test]
+    fn the_beat_of_a_cut_is_moved_on_by_the_frames_since_the_position_of_the_information() {
+        let step = 1.0 / 65536.0;
+        for rate in [44100.0, 48000.0, 96000.0] {
+            let t = tempo_of(rate);
+            assert_eq!(t / 60.0 / rate, step);
+            let playing = info(ALL_INFO | PLAYING, 4.0, t, 3.0, 4, 4);
+            let stopped = info(ALL_INFO, 20.0, t, 16.0, 4, 4);
+            let at = |beat: f64, k: f32| Host { tempo: t, beat, bar: 3.0, num: 4, den: 4, k };
+            let cuts = [set(100, "k", 1.0), set(1000, "k", 2.0), set(1001, "k", 3.0)];
+            let still = |k: f32| Host { tempo: t, beat: 20.0, bar: 16.0, num: 4, den: 4, k };
+            let r = run_active(
+                made("info_k")
+                    .activate(rate, 2048)
+                    .xtransports(&[Some(playing)])
+                    .input(&cuts)
+                    .process(Mode::Separate, &[1536], &[])
+                    // The next call starts from its own information, not from the moved value.
+                    .xtransports(&[Some(playing)])
+                    .process(Mode::Separate, &[64], &[])
+                    // Stopped: the position stays.
+                    .xtransports(&[Some(stopped)])
+                    .input(&[set(10, "k", 4.0), set(20, "k", 5.0)])
+                    .process(Mode::Separate, &[64], &[])
+                    // No transport: the defaults at every cut.
+                    .input(&[set(10, "k", 6.0), set(20, "k", 7.0)])
+                    .process(Mode::Separate, &[64], &[]),
+            );
+            let runs = processes(&r);
+            assert_outputs(
+                &format!("playing at {rate}"),
+                &runs[0],
+                &want(&[
+                    (100, at(4.0, 0.0)),
+                    (900, at(4.0 + 100.0 * step, 1.0)),
+                    (1, at(4.0 + 1000.0 * step, 2.0)),
+                    (535, at(4.0 + 1001.0 * step, 3.0)),
+                ]),
+                0,
+            );
+            assert_outputs(&format!("the next call at {rate}"), &runs[1], &want(&[(64, at(4.0, 3.0))]), 0);
+            assert_outputs(
+                &format!("stopped at {rate}"),
+                &runs[2],
+                &want(&[(10, still(3.0)), (10, still(4.0)), (44, still(5.0))]),
+                0,
+            );
+            assert_outputs(
+                &format!("no transport at {rate}"),
+                &runs[3],
+                &want(&[(10, Host { k: 5.0, ..NONE }), (10, Host { k: 6.0, ..NONE }), (44, Host { k: 7.0, ..NONE })]),
+                0,
+            );
+        }
+        // An ordinary tempo (not exact in binary): 120 BPM at 48000 is 2 beats a second, 1/12 of a beat in 2000 frames.
+        let r = run_active(
+            made("info_k")
+                .activate(RATE, 2048)
+                .xtransports(&[Some(info(ALL_INFO | PLAYING, 1.0, 120.0, 0.0, 4, 4))])
+                .input(&[set(2000, "k", 1.0)])
+                .process(Mode::Separate, &[2001], &[]),
+        );
+        let p = &processes(&r)[0];
+        let beat = |n: usize| f64::from(f32::from_bits(p.outs[1][n])) + f64::from(f32::from_bits(p.outs[2][n]));
+        assert_eq!(beat(0), 1.0);
+        assert!((beat(2000) - (1.0 + 1.0 / 12.0)).abs() < 1.0e-9, "{}", beat(2000));
+    }
+
+    #[test]
+    fn a_transport_event_gives_new_values_from_its_frame_and_the_beat_goes_on_from_there() {
+        let (t, t2) = (tempo_of(RATE), tempo_of(2.0 * RATE));
+        let (s, s2) = (1.0 / 65536.0, 1.0 / 32768.0);
+        assert_eq!(t2 / 60.0 / RATE, s2);
+        let start = info(ALL_INFO | PLAYING, 4.0, t, 0.0, 4, 4);
+        let events = [
+            xtransport(100, info(ALL_INFO | PLAYING, 100.0, t2, 96.0, 7, 8)),
+            set(200, "k", 1.0),
+            xtransport(300, info(ALL_INFO, 50.0, 60.0, 48.0, 3, 4)),
+            set(350, "k", 2.0),
+            xtransport(400, info(ALL_INFO | PLAYING, 0.5, t, 0.0, 4, 4)),
+            set(440, "k", 3.0),
+            // An event with no mark: the defaults from its frame, as for a host that gives nothing.
+            xtransport(450, info(0, 9.0, 99.0, 9.0, 9, 9)),
+        ];
+        let r = run_active(made("info_k").activate(RATE, 2048).xtransports(&[Some(start)]).input(&events).process(
+            Mode::Separate,
+            &[512],
+            &[],
+        ));
+        let second = Host { tempo: t2, beat: 100.0, bar: 96.0, num: 7, den: 8, k: 0.0 };
+        let third = Host { tempo: 60.0, beat: 50.0, bar: 48.0, num: 3, den: 4, k: 1.0 };
+        let fourth = Host { tempo: t, beat: 0.5, bar: 0.0, num: 4, den: 4, k: 2.0 };
+        assert_outputs(
+            "transport events",
+            &processes(&r)[0],
+            &want(&[
+                (100, Host { tempo: t, beat: 4.0, bar: 0.0, num: 4, den: 4, k: 0.0 }),
+                (100, second),
+                (100, Host { beat: 100.0 + 100.0 * s2, k: 1.0, ..second }),
+                (50, third),
+                (50, Host { k: 2.0, ..third }),
+                (40, fourth),
+                (10, Host { beat: 0.5 + 40.0 * s, k: 3.0, ..fourth }),
+                (62, Host { k: 3.0, ..NONE }),
+            ]),
+            0,
+        );
+    }
+
+    #[test]
+    fn a_transport_event_at_the_frame_of_a_value_change_or_of_a_note() {
+        let start = info(ALL_INFO | PLAYING, 4.0, 90.0, 0.0, 4, 4);
+        let next = info(ALL_INFO, 32.0, 100.0, 28.0, 5, 8);
+        let before = Host { tempo: 90.0, beat: 4.0, bar: 0.0, num: 4, den: 4, k: 0.0 };
+        let after = Host { tempo: 100.0, beat: 32.0, bar: 28.0, num: 5, den: 8, k: 5.0 };
+        // The value first in the list, then the transport first: the frame 64 starts a segment with both.
+        for (what, events) in [
+            ("value, transport", [set(64, "k", 5.0), xtransport(64, next)]),
+            ("transport, value", [xtransport(64, next), set(64, "k", 5.0)]),
+        ] {
+            let r = run_active(made("info_k").activate(RATE, 2048).xtransports(&[Some(start)]).input(&events).process(
+                Mode::Separate,
+                &[128],
+                &[],
+            ));
+            assert_outputs(what, &processes(&r)[0], &want(&[(64, before), (64, after)]), 0);
+        }
+        // Notes at the frames of transports: a: the key of the last note on, b: the tempo.
+        let notes = [
+            on(64, 10),
+            xtransport(64, info(ALL_INFO, 0.0, 100.0, 0.0, 4, 4)),
+            xtransport(128, info(ALL_INFO, 0.0, 110.0, 0.0, 4, 4)),
+            on(128, 20),
+        ];
+        let r = run_active(
+            made("info_note")
+                .activate(RATE, 2048)
+                .xtransports(&[Some(info(ALL_INFO, 0.0, 90.0, 0.0, 4, 4))])
+                .input(&notes)
+                .process(Mode::Separate, &[192], &[]),
+        );
+        let part = |v: [f32; 3]| -> Vec<f32> { v.iter().flat_map(|&v| std::iter::repeat_n(v, 64)).collect() };
+        assert_outputs(
+            "notes and transports",
+            &processes(&r)[0],
+            &[part([0.0, 10.0, 20.0]), part([90.0, 100.0, 110.0])],
+            0,
+        );
+    }
+
+    #[test]
+    fn host_inputs_are_no_parameters_and_no_state() {
+        let r = run_active(
+            made("info")
+                .cmd("params")
+                .activate(RATE, 64)
+                .xtransports(&[Some(info(ALL_INFO, 2.0, 90.0, 0.0, 3, 4))])
+                .process(Mode::Separate, &[4], &[])
+                .create("cr.info_k")
+                .cmd("params")
+                .activate(RATE, 64)
+                .xtransports(&[Some(info(ALL_INFO, 2.0, 90.0, 0.0, 3, 4))])
+                .process(Mode::Separate, &[4], &[])
+                .cmd("save 4096 -1"),
+        );
+        let params = r.all("params");
+        assert_eq!(params.len(), 2);
+        // A flow with @host inputs only has no parameter, with or without the extension.
+        assert!(matches!(params[0].0[0].as_str(), "params 0" | "params none"), "{:?}", params[0].0);
+        assert_eq!(params[1].0[0], "params 1", "only k: {:?}", params[1].0);
+        assert_eq!(params[1].0[1].split(' ').nth(3), Some(number("k").to_string().as_str()), "{:?}", params[1].0);
+        // The state has the parameters only: a value of the host is not in it (0.0 is 0x00000000 as an F32).
+        let saved = r.one("save").0[0].split(' ').next_back().unwrap().to_string();
+        let want: String = "onsa-state 1 1.0.0\nk = 0x00000000\nend\n".bytes().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(saved, want);
     }
 }

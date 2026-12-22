@@ -155,7 +155,6 @@ features! {
 
     PluginConfig: Language, "`init` inputs in a plugin", None;
     PluginBus: Language, "plugin audio ports other than `F32` and `[F32; 2]`", None;
-    PluginHost: Language, "`@host` in a plugin", None;
     PluginEvents: Language, "this event type in a plugin",
         Some("plugins accept `midi.Message` and `transport.Event` as event inputs and only `midi.Message` as event output. To pass a value, use a `param` input with `@param`");
 

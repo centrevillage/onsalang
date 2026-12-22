@@ -51,6 +51,7 @@
  *   onmain                   -> onmain ok            (plugin->on_main_thread of the current instance)
  *   logs                     -> logs N callbacks C, then for each message since the last "logs": log <severity> <hex of msg>
  *                               (C: the clap_host.request_callback of this instance since the last "logs"; both are cleared)
+ *   events kind "xtransport" <x>                     (CLAP_EVENT_TRANSPORT with all the fields)
  *   xtransports <k> {-|<x>}*k -> xtransports k      (as "transports", with every field of clap_event_transport)
  *       <x> = <flags> <song_pos_beats> <tempo B> <bar_start> <tsig_num> <tsig_denom>   (beats in CLAP's fixed point)
  * The same buffer (inplace) is given only to a pair that the input port names in in_place_pair and that has the same channels. */
@@ -219,8 +220,8 @@ static unsigned long long bits_of(double v) {
   memcpy(&u, &v, 8);
   return u;
 }
-/* flags and song_pos_beats of a transport, at 120 bpm and 4/4 */
-static void read_transport(clap_event_transport_t *t, uint32_t time) {
+/* Without the extended fields use 120 bpm and 4/4. */
+static void read_transport(clap_event_transport_t *t, uint32_t time, bool extended) {
   unsigned flags;
   long long beats;
   if (scanf(" %u %lld", &flags, &beats) != 2) exit(2);
@@ -231,6 +232,15 @@ static void read_transport(clap_event_transport_t *t, uint32_t time) {
   t->tempo = 120.0;
   t->tsig_num = 4;
   t->tsig_denom = 4;
+  if (extended) {
+    long long bar;
+    unsigned num, den;
+    t->tempo = read_double();
+    if (scanf(" %lld %u %u", &bar, &num, &den) != 3 || num > 0xffff || den > 0xffff) exit(2);
+    t->bar_start = bar;
+    t->tsig_num = (uint16_t)num;
+    t->tsig_denom = (uint16_t)den;
+  }
 }
 static const uint8_t sysex_bytes[] = { 0xf0, 0x7e, 0xf7 };
 /* n, then n times: <frame> <kind> <space id> and the fields of the kind (the head of this file); the frames do not go down
@@ -279,8 +289,8 @@ static void read_events(Evs *e) {
       int port;
       if (scanf(" %d", &port) != 1) exit(2);
       ev->sysex = (clap_event_midi_sysex_t){ { sizeof ev->sysex, pos, (uint16_t)space, CLAP_EVENT_MIDI_SYSEX, 0 }, (uint16_t)port, sysex_bytes, sizeof sysex_bytes };
-    } else if (!strcmp(kind, "transport")) {
-      read_transport(&ev->transport, pos);
+    } else if (!strcmp(kind, "transport") || !strcmp(kind, "xtransport")) {
+      read_transport(&ev->transport, pos, kind[0] == 'x');
       ev->h.space_id = (uint16_t)space;
     } else
       exit(2);
@@ -300,17 +310,7 @@ static void do_transports(bool extended) {
     ungetc(d, stdin);
     ungetc(c, stdin);
     has_transport[i] = 1;
-    clap_event_transport_t *t = &transports[i];
-    read_transport(t, 0);
-    if (extended) {
-      long long bar;
-      unsigned num, den;
-      t->tempo = read_double();
-      if (scanf(" %lld %u %u", &bar, &num, &den) != 3 || num > 0xffff || den > 0xffff) exit(2);
-      t->bar_start = bar;
-      t->tsig_num = (uint16_t)num;
-      t->tsig_denom = (uint16_t)den;
-    }
+    read_transport(&transports[i], 0, extended);
   }
 }
 /* A string of an array of the plugin: one with no end inside the array is marked with "!". */

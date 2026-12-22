@@ -67,8 +67,15 @@ static void onsa__write_param(void* params, const onsa__param* p, double x) {
 
 typedef struct onsa__event { uint32_t time, input, value; } onsa__event;
 typedef struct onsa__keys { uint32_t input; uint16_t held[128]; } onsa__keys;
+typedef struct {
+  double tempo, beat, bar;
+  uint16_t num, den;
+  uint32_t time;
+  bool playing;
+} onsa__host;
 
 typedef struct onsa__instance {
+  double rate;
   void *state, *bulk, *events, *output;
   onsa__event* pending;
   onsa__keys* keys;
@@ -84,6 +91,7 @@ typedef struct onsa__call {
   const float** in;
   float** out;
   uint32_t frames, pos;
+  onsa__host host;
   const void* params;
   const struct onsa__flow* flow;
   onsa__instance* inst;
@@ -118,6 +126,38 @@ typedef struct onsa__flow {
   int (*process)(void* s, onsa__call* c);
   uint32_t (*latency)(const void* s);
 } onsa__flow;
+
+/* §14.3. A missing field arrives as zero. Always advance from the last
+   transport position, never from a rounded result at an earlier cut. */
+static double onsa__host_value(const onsa__host* h, uint32_t kind, uint32_t pos, double rate) {
+  double tempo = isfinite(h->tempo) && h->tempo > 0 ? h->tempo : 120;
+  switch (kind) {
+    case ONSA_HOST_TEMPO: return tempo;
+    case ONSA_HOST_BAR_START: return isfinite(h->bar) ? h->bar : 0;
+    case ONSA_HOST_SIG_NUM: return h->num ? h->num : 4;
+    case ONSA_HOST_SIG_DEN: return h->den ? h->den : 4;
+  }
+  // SPEC-GAP(S-1481): Use the checked tempo even without a tempo from the host.
+  double beat = isfinite(h->beat) ? h->beat : 0;
+  if (h->playing && pos > h->time) beat += (pos - h->time) * tempo / 60 / rate;
+  return isfinite(beat) ? beat : 0;
+}
+
+static void onsa__write_host(onsa__call* c, void* params) {
+  for (uint32_t i = 0; i < c->flow->host_count; i++) {
+    const onsa_host_info* a = &c->flow->hosts[i];
+    void* field = (unsigned char*)params + a->offset;
+    double x = onsa__host_value(&c->host, a->kind, c->pos, c->inst->rate);
+    /* The first refresh already supplies params. Do not read unwritten fields. */
+    if (a->kind == ONSA_HOST_SIG_NUM || a->kind == ONSA_HOST_SIG_DEN) {
+      if (!c->params && *(uint16_t*)field != x) c->params = params;
+      *(uint16_t*)field = (uint16_t)x;
+    } else {
+      if (!c->params && *(double*)field != x) c->params = params;
+      *(double*)field = x;
+    }
+  }
+}
 
 /* tools §5. Keep every integer digit (up to 309 for binary64). */
 // SPEC-GAP(S-1480): Round ties away from zero. Bool has no unit and a short buffer fails.
@@ -425,6 +465,16 @@ static void onsa__run(onsa__call* c, uint32_t end) {
       onsa__transport(c, next, playing, c->zero);
     }
   }
+}
+
+static void onsa__change_host(onsa__call* c, onsa__host h) {
+  if (h.time < c->pos) h.time = c->pos;
+  for (uint32_t i = 0; c->pos < h.time && i < c->flow->host_count; i++) {
+    uint32_t k = c->flow->hosts[i].kind;
+    if (onsa__host_value(&c->host, k, c->pos, c->inst->rate) != onsa__host_value(&h, k, h.time, c->inst->rate))
+      onsa__run(c, h.time);
+  }
+  c->host = h;
 }
 
 static bool onsa__room(onsa__call* c, uint32_t time) {
