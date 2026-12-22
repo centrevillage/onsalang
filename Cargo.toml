@@ -25,6 +25,9 @@ serde_json = "1"
 # The format of the std compiled into the binary (W5-19). No default features: they only
 # add `heapless`, for targets without an allocator.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
+# The bytes of the `.wasm` (D-09). No default features: they only add the component model
+# and `std`. The newest version for the `rust-version` above.
+wasm-encoder = { version = "0.258.3", default-features = false }
 clap = { version = "4", features = ["derive"] }
 toml = "0.8"
 toml_edit = "0.22"
