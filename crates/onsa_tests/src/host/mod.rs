@@ -34,13 +34,10 @@
 //!
 //! - this module: the form of a sequence and the checks that need no build
 //!   ([`check`]), and the run of the sequences of a target ([`run_target`]);
-//! - [`plan`]: the values typed against the build (what is exported, the
-//!   types of the inputs and outputs), the bytes the program reads, the
-//!   errors of the case. It holds the C backend's records (the C names and
-//!   types) and orders `config`, `params` and `args` as the C arguments, but
-//!   not the form of the calls; the WASM of M6 needs it split there;
-//! - [`driver`]: the C program, through [`crate::capi`] (the one place that
-//!   knows this version's C API);
+//! - [`plan`]: Core exports, typed values in declaration order, input bytes
+//!   and record sizes;
+//! - [`driver`]: match the plan to the C records and write the program
+//!   through [`crate::capi`];
 //! - [`compare`]: the records the program writes, compared with the plan by
 //!   spec §13.4 (bit for bit, NaNs equal), and the report.
 //!
@@ -468,13 +465,23 @@ pub fn run_target(target: &str, seqs: &[&Seq], out: &BuildOutput) -> TargetRun {
         return r;
     }
     let mut plans = Vec::new();
+    let mut report = |error| match error {
+        plan::PlanError::Case(e) => r.case_errors.push(e),
+        plan::PlanError::Harness(e) => r.harness.push(e),
+    };
     for s in seqs {
-        match plan::plan(s, out) {
+        match plan::plan(s, &out.module) {
             Ok(p) => plans.push(p),
-            Err(plan::PlanError::Case(e)) => r.case_errors.push(e),
-            Err(plan::PlanError::Harness(e)) => r.harness.push(e),
+            Err(e) => report(e),
         }
     }
+    let program = match driver::program(out, &plans) {
+        Ok(program) => program,
+        Err(errors) => {
+            errors.into_iter().for_each(report);
+            return r;
+        }
+    };
     if !r.case_errors.is_empty() || !r.harness.is_empty() {
         return r;
     }
@@ -487,7 +494,6 @@ pub fn run_target(target: &str, seqs: &[&Seq], out: &BuildOutput) -> TargetRun {
         return r;
     }
     let dir = c::scratch_dir("onsa_host", "");
-    let program = driver::program(out, &plans);
     let built = c::compile_driver(&tool, out, &dir, "host_driver.c", &program.source, driver::PANIC_HANDLER, &[], None);
     if let Ok(exe) = &built {
         for (i, p) in plans.iter().enumerate() {

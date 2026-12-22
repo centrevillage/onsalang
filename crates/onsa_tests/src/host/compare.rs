@@ -206,7 +206,7 @@ fn step(p: &SeqPlan, k: usize, rec: &Record<'_>, lines: &mut Vec<String>) -> usi
         Op::Reset => {}
         Op::Fn { status: want, ret, result, .. } => {
             status(*want, lines);
-            if let (Some((s, _)), Some(want)) = (ret, result) {
+            if let (Some(s), Some(want)) = (ret, result) {
                 n += 1;
                 match s.read(&rec.payload[..s.size()]) {
                     Ok(got) if same(&got, want) => {}

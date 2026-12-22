@@ -20,13 +20,14 @@
 
 use std::fmt::Write as _;
 
-use onsa_backend_c::IoArg;
+use onsa_backend_c::{ApiField, FlowApi, FnApi, FnParamKind, IoArg};
 use onsa_core::export::PanicMode;
 use onsa_driver::BuildOutput;
 
-use super::plan::{Before, Callee, Op, SeqPlan, region_len};
+use super::plan::{Arg, Before, Callee, Op, PlanError, SeqPlan, Val, region_len};
 use crate::c;
 use crate::capi;
+use crate::scalar::Scalar;
 
 /// The function the program defines as `ONSA_PANIC_HANDLER`: it writes the
 /// panic to stderr with the step it is in (`onsa-host-panic: step <k>:
@@ -61,7 +62,7 @@ pub struct Program {
 
 /// The program of `plans` on the build `out`. A sequence is named by its
 /// number only: its name never reaches the C (the report names it).
-pub fn program(out: &BuildOutput, plans: &[SeqPlan]) -> Program {
+pub fn program(out: &BuildOutput, plans: &[SeqPlan]) -> Result<Program, Vec<PlanError>> {
     let headers: Vec<&str> = out.unit.headers.iter().map(|(n, _)| n.as_str()).collect();
     let mut d = c::driver_preamble(&headers);
     let _ = writeln!(
@@ -76,8 +77,15 @@ pub fn program(out: &BuildOutput, plans: &[SeqPlan]) -> Program {
     let _ = writeln!(d, "void onsa_host_step(uint32_t k) {{ onsa_host_at = k; onsa_driver_write(&k, sizeof k); }}\n");
     let mut seqs = Vec::new();
     let mut cases = String::new();
+    let mut errors = Vec::new();
     for (i, p) in plans.iter().enumerate() {
-        let (code, unsupported) = sequence(i, p);
+        let (code, unsupported) = match sequence(out, i, p) {
+            Ok(seq) => seq,
+            Err(e) => {
+                errors.push(e);
+                continue;
+            }
+        };
         d.push_str(&code);
         let _ = writeln!(cases, "    case {i}: onsa_host_seq_{i}(); break;");
         seqs.push(unsupported);
@@ -94,17 +102,29 @@ pub fn program(out: &BuildOutput, plans: &[SeqPlan]) -> Program {
         setup = c::SETUP_EXIT,
         args = c::ARGS_EXIT,
     );
-    Program { source: d, seqs }
+    if errors.is_empty() { Ok(Program { source: d, seqs }) } else { Err(errors) }
+}
+
+enum Api<'a> {
+    Flow(&'a FlowApi),
+    Fn(&'a FnApi),
 }
 
 /// The function of sequence `i`, up to the first step this version's C API
 /// cannot express (that step and the ones after it are not in the program).
-fn sequence(i: usize, p: &SeqPlan) -> (String, Option<Unsupported>) {
+fn sequence(out: &BuildOutput, i: usize, p: &SeqPlan) -> Result<(String, Option<Unsupported>), PlanError> {
+    let missing = |kind: &str, name: &str| {
+        PlanError::Harness(format!("line {}: host \"{}\": the C backend records no {kind} `{name}`", p.line, p.name))
+    };
+    let api = match &p.callee {
+        Callee::Flow(f) => Api::Flow(out.unit.flows.iter().find(|a| &a.flow == f).ok_or_else(|| missing("flow", f))?),
+        Callee::Fn(f) => Api::Fn(out.unit.fns.iter().find(|a| &a.fn_ == f).ok_or_else(|| missing("function", f))?),
+    };
     let mut d = String::new();
     let mut body = String::new();
     let mem = format!("onsa_host_mem_{i}");
     let bulk = format!("onsa_host_bulk_{i}");
-    if let Callee::Flow(api) = &p.callee {
+    if let Api::Flow(api) = api {
         d.push_str(&capi::storage(api, &mem, &bulk));
         let state = capi::state_type(api);
         // The storage holds anything before `init` (spec §14.2: any storage of the size and alignment).
@@ -117,52 +137,128 @@ fn sequence(i: usize, p: &SeqPlan) -> (String, Option<Unsupported>) {
     }
     let mut unsupported = None;
     for (k, st) in p.steps.iter().enumerate() {
-        match step(&mut body, k, &st.op, &p.callee, &bulk) {
-            Ok(()) => {}
-            Err(e) => {
-                unsupported = Some(Unsupported { step: k, message: e });
-                break;
-            }
+        unsupported = step(&mut body, k, &st.op, &api, &bulk)
+            .map_err(|e| PlanError::Harness(format!("line {}: host \"{}\" step {}: {e}", st.line, p.name, k + 1)))?;
+        if unsupported.is_some() {
+            break;
         }
     }
     let _ = writeln!(d, "static void onsa_host_seq_{i}(void) {{\n{body}}}\n");
-    (d, unsupported)
+    Ok((d, unsupported))
 }
 
-/// The code of step `k`; `Err`: this version's C API cannot express it.
-fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Result<(), String> {
+fn recorded<'a>(c_type: &'a str, s: Scalar, what: &str) -> Result<&'a str, String> {
+    if s.c_type() == Some(c_type) {
+        Ok(c_type)
+    } else {
+        Err(format!("the C backend records `{c_type}` for {what}, but its type is {}", s.name()))
+    }
+}
+
+/// Match the table by Onsa name and return the C fields in input order.
+fn fields<'a>(what: &str, values: &[Val], fields: Option<&'a [ApiField]>) -> Result<Vec<&'a ApiField>, String> {
+    let fields = fields.unwrap_or_default();
+    let mut ordered = vec![None; values.len()];
+    for f in fields {
+        let j = values
+            .iter()
+            .position(|v| v.name == f.name)
+            .ok_or_else(|| format!("the C API has `{}`, which `{what}` does not know", f.name))?;
+        recorded(&f.c_type, values[j].scalar, &format!("`{what}.{}`", f.name))?;
+        ordered[j] = Some(f);
+    }
+    if fields.len() != values.len() {
+        return Err(format!("`{what}`: the C API passes {} of its {} fields", fields.len(), values.len()));
+    }
+    ordered
+        .into_iter()
+        .enumerate()
+        .map(|(j, f)| f.ok_or_else(|| format!("the C backend records no `{what}.{}`", values[j].name)))
+        .collect()
+}
+
+fn io_type<'a>(api: &'a FlowApi, name: &str, output: bool, s: Scalar) -> Result<&'a str, String> {
+    let what = if output { "output" } else { "`sample` input" };
+    let a = api
+        .process_args
+        .iter()
+        .find(|a| a.name == name && a.output == output)
+        .ok_or_else(|| format!("the C backend records no {what} `{name}` of `{}_process`", api.symbol))?;
+    recorded(&a.c_type, s, &format!("the {what} `{name}`"))
+}
+
+/// Read in declaration order, then supply the expressions in API parameter order.
+fn fn_args(b: &mut String, api: &FnApi, args: &[Arg], k: usize) -> Result<Vec<capi::FnArg>, String> {
+    if args.len() != api.params.len() {
+        return Err(format!("`{}` has {} parameters, its C API {}", api.fn_, args.len(), api.params.len()));
+    }
+    let mut fargs: Vec<_> = api.params.iter().map(|_| None).collect();
+    for (j, a) in args.iter().enumerate() {
+        let name = &a.name;
+        let (i, p) = api
+            .params
+            .iter()
+            .enumerate()
+            .find(|(_, p)| &p.field.name == name)
+            .ok_or_else(|| format!("the C backend records no parameter `{name}`"))?;
+        let v = format!("v{k}_{j}");
+        let t = recorded(&p.field.c_type, a.scalar, &format!("the parameter `{name}`"))?;
+        fargs[i] = Some(match (p.kind, a.span) {
+            (FnParamKind::Span { inout: false }, true) => {
+                let len = a.values.len();
+                let _ = writeln!(b, "    static {t} {v}[{}]; onsa_driver_need({v}, sizeof({t}) * {len}u);", len.max(1));
+                capi::FnArg::Span(v, format!("{len}u"))
+            }
+            (FnParamKind::Scalar, false) => {
+                let _ = writeln!(b, "    {t} {v}; onsa_driver_need(&{v}, sizeof {v});");
+                capi::FnArg::Scalar(v)
+            }
+            _ => {
+                let t = if a.span { format!("Span[{}]", a.scalar.name()) } else { a.scalar.name() };
+                return Err(format!("the parameter `{name}` of type {t}: its C API does not match"));
+            }
+        });
+    }
+    fargs
+        .into_iter()
+        .zip(&api.params)
+        .map(|(arg, p)| arg.ok_or_else(|| format!("the C API has `{}`, which `args` does not know", p.field.name)))
+        .collect()
+}
+
+/// The code of step `k`. A record mismatch is an error of the harness.
+fn step(body: &mut String, k: usize, op: &Op, callee: &Api, bulk: &str) -> Result<Option<Unsupported>, String> {
     let v = |j: usize| format!("v{k}_{j}");
     let mut b = String::new();
     let _ = writeln!(b, "  {{ /* step {} */", k + 1);
     match (op, callee) {
-        (Op::Init { config, null_bulk, .. }, Callee::Flow(api)) => {
-            for (j, x) in config.iter().enumerate() {
-                let _ = writeln!(b, "    {} {}; onsa_driver_need(&{}, sizeof {});", x.field.c_type, v(j), v(j), v(j));
+        (Op::Init { config, null_bulk, .. }, Api::Flow(api)) => {
+            for (j, x) in fields("config", config, api.config_fields.as_deref())?.iter().enumerate() {
+                let _ = writeln!(b, "    {} {}; onsa_driver_need(&{}, sizeof {});", x.c_type, v(j), v(j), v(j));
             }
             let _ = writeln!(b, "    {} sr; onsa_driver_need(&sr, sizeof sr);", capi::SAMPLE_RATE_C);
-            let names: Vec<(String, String)> =
-                config.iter().enumerate().map(|(j, x)| (x.field.name.clone(), v(j))).collect();
-            let lookup = |f: &onsa_backend_c::ApiField| {
-                names
+            let lookup = |f: &ApiField| {
+                config
                     .iter()
-                    .find(|(n, _)| *n == f.name)
-                    // An undeclared name: the program does not compile (never a silent value).
-                    .map_or_else(|| format!("onsa_host_no_value_for_{}", f.c_name), |(_, e)| e.clone())
+                    .position(|x| x.name == f.name)
+                    .map_or_else(|| format!("onsa_host_no_value_for_{}", f.c_name), v)
             };
             let bulk = if *null_bulk { "NULL" } else { bulk };
             let call = capi::init(&mut b, api, "s", bulk, &lookup, "sr");
             let _ =
                 writeln!(b, "    onsa_host_step({k}u);\n    int st = {call};\n    onsa_driver_write(&st, sizeof st);");
         }
-        (Op::Process { params, frames, inputs, outputs, events, events_out, .. }, Callee::Flow(api)) => {
-            if params.is_some()
-                && let Some(ty) = capi::params_type(api)
-            {
-                let _ = writeln!(b, "    {ty} p; memset(&p, 0, sizeof p);");
-            }
-            for x in params.iter().flatten() {
-                let f = &x.field.c_name;
-                let _ = writeln!(b, "    onsa_driver_need(&p.{f}, sizeof p.{f});");
+        (Op::Process { params, frames, inputs, outputs, events, events_out, .. }, Api::Flow(api)) => {
+            if let Some(params) = params {
+                if let Some(ty) = capi::params_type(api) {
+                    let _ = writeln!(b, "    {ty} p; memset(&p, 0, sizeof p);");
+                }
+                for field in fields("params", params, api.params_fields.as_deref())? {
+                    let f = &field.c_name;
+                    let _ = writeln!(b, "    onsa_driver_need(&p.{f}, sizeof p.{f});");
+                }
+            } else if api.params_fields.is_none() {
+                return Err(format!("the C backend records no `params` of `{}_process`", api.symbol));
             }
             let event_args = events.as_ref().map(|es| {
                 let ptr = capi::events(&mut b, api, es.iter().map(|e| (e.pos, e.input.as_str(), e.value.is_some())));
@@ -192,7 +288,7 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
             let mut in_reads = String::new();
             let mut in_expr: Vec<(String, String)> = Vec::new();
             for (j, s) in inputs.iter().flatten().enumerate() {
-                let t = &s.c_type;
+                let t = io_type(api, &s.name, false, s.scalar)?;
                 for ch in 0..s.planar.unwrap_or(1) {
                     let x = buf("in", j, ch);
                     let _ = writeln!(b, "    {}", declare(t, &x, s.place.as_ref(), ch));
@@ -210,9 +306,9 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
             }
             // The outputs' buffers: filled before the call, or the input's (`inplace`).
             let mut out_expr: Vec<(String, String)> = Vec::new();
-            let mut out_bufs: Vec<(String, String)> = Vec::new(); // (buffer, C type), in record order
+            let mut out_bufs: Vec<(String, &str)> = Vec::new(); // (buffer, C type), in record order
             for (j, o) in outputs.iter().flatten().enumerate() {
-                let t = &o.c_type;
+                let t = io_type(api, &o.name, true, o.scalar)?;
                 let chans = o.planar.unwrap_or(1);
                 let names: Vec<String> = match o.before {
                     Before::Inplace(src) => (0..chans).map(|ch| buf("in", src, ch)).collect(),
@@ -232,7 +328,7 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                         format!("out{k}_{j}")
                     }
                 };
-                out_bufs.extend(names.into_iter().map(|x| (x, t.clone())));
+                out_bufs.extend(names.into_iter().map(|x| (x, t)));
                 out_expr.push((o.name.clone(), e));
             }
             b.push_str(&in_reads);
@@ -270,48 +366,39 @@ fn step(body: &mut String, k: usize, op: &Op, callee: &Callee, bulk: &str) -> Re
                 let _ = writeln!(b, "    free({rg});");
             }
         }
-        (Op::Reset, Callee::Flow(api)) => {
+        (Op::Reset, Api::Flow(api)) => {
             let _ = writeln!(
                 b,
                 "    onsa_host_step({k}u);\n    {}\n    {{ uint32_t done = {RESET_DONE:#x}u; onsa_driver_write(&done, sizeof done); }}",
                 capi::reset(api, "s")
             );
         }
-        (Op::Fn { args, ret, .. }, Callee::Fn(api)) => {
-            let mut fargs = Vec::new();
-            for (j, a) in args.iter().enumerate() {
-                let t = &a.param.field.c_type;
-                match a.param.kind {
-                    onsa_backend_c::FnParamKind::Span { .. } => {
-                        let len = a.values.len();
-                        let _ = writeln!(
-                            b,
-                            "    static {t} {}[{}]; onsa_driver_need({}, sizeof({t}) * {len}u);",
-                            v(j),
-                            len.max(1),
-                            v(j)
-                        );
-                        fargs.push(capi::FnArg::Span(v(j), format!("{len}u")));
-                    }
-                    _ => {
-                        let _ = writeln!(b, "    {t} {}; onsa_driver_need(&{}, sizeof {});", v(j), v(j), v(j));
-                        fargs.push(capi::FnArg::Scalar(v(j)));
-                    }
+        (Op::Fn { args, ret, .. }, Api::Fn(api)) => {
+            let fargs = fn_args(&mut b, api, args, k)?;
+            let _ = writeln!(b, "    int st;");
+            match (ret, &api.ret) {
+                (None, None) => {}
+                (Some(s), Some(c)) => {
+                    recorded(c, *s, "the returned value")?;
+                    let _ = writeln!(b, "    {c} r = 0;");
+                }
+                _ => {
+                    let t = ret.map_or_else(|| "()".into(), Scalar::name);
+                    return Err(format!("`{}` returns {t}, its C API does not match", api.fn_));
                 }
             }
-            let _ = writeln!(b, "    int st;");
-            if let Some((_, c)) = ret {
-                let _ = writeln!(b, "    {c} r = 0;");
-            }
-            let call = capi::call_fn(api, &fargs, "st", ret.as_ref().map(|_| "r")).map_err(|e| e.0)?;
+            let call = match capi::call_fn(api, &fargs, "st", ret.as_ref().map(|_| "r")) {
+                Ok(call) => call,
+                Err(e) => return Ok(Some(Unsupported { step: k, message: e.0 })),
+            };
             let _ = writeln!(b, "    onsa_host_step({k}u);\n    {call}\n    onsa_driver_write(&st, sizeof st);");
             if ret.is_some() {
                 let _ = writeln!(b, "    onsa_driver_write(&r, sizeof r);");
             }
         }
-        _ => return Err("the call does not fit the sequence".into()),
+        _ => return Ok(Some(Unsupported { step: k, message: "the call does not fit the sequence".into() })),
     }
     let _ = writeln!(b, "  }}");
     body.push_str(&b);
-    Ok(())
+    Ok(None)
 }

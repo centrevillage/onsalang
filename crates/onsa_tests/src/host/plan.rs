@@ -1,21 +1,7 @@
-//! A sequence typed against the build: what it calls (the API the C backend
-//! recorded, D-15), every value checked against the type of its input or
-//! output and turned into the value the program reads or must write.
-//!
-//! The plan holds the C backend's records ([`FlowApi`], [`FnApi`],
-//! [`ApiField`]: the C names and types the driver writes), and the values of
-//! `config`, `params` and `args` are in the order of the C arguments and
-//! fields. It does not hold the form of the calls ([`crate::capi`]). The
-//! values, the shapes of the signals and the comparison do not depend on C;
-//! the WASM of M6 needs the plan split there (the records out of it).
-//!
-//! An error here is an error of the case, with the line of the step
-//! ([`PlanError::Case`]), or a record of the backend that does not match the
-//! build ([`PlanError::Harness`]).
+//! A sequence typed against Core exports. Values follow declaration order.
+//! The driver matches their Onsa names to the target API.
 
-use onsa_backend_c::{ApiField, FlowApi, FnApi, FnParam, FnParamKind};
-use onsa_core::{CTy, FlowMeta, Module, TyKind, TypeDefKind, TypeId, Types};
-use onsa_driver::BuildOutput;
+use onsa_core::{CTy, FlowMeta, FnDef, Mode, Module, Param, TyKind, TypeDefKind, TypeId, Types};
 use onsa_interp::Value;
 use onsa_interp::value::int_value;
 
@@ -27,7 +13,7 @@ use crate::scalar::Scalar;
 pub enum PlanError {
     /// An error of the case: never pending.
     Case(String),
-    /// A record of the C backend does not match the build: the harness cannot run it.
+    /// A backend record does not match the build: the harness cannot run it.
     Harness(String),
 }
 
@@ -52,16 +38,6 @@ impl PlanError {
     }
 }
 
-/// The C type the backend recorded for a value of `s`, checked against the
-/// backend's spelling of `s` (the codec of the bytes is `s`).
-fn recorded(c_type: &str, s: Scalar, what: &str) -> Result<String, PlanError> {
-    if s.c_type() == Some(c_type) {
-        Ok(c_type.to_string())
-    } else {
-        Err(PlanError::Harness(format!("the C backend records `{c_type}` for {what}, but its type is {}", s.name())))
-    }
-}
-
 /// A sequence ready to run.
 #[derive(Debug, Clone)]
 pub struct SeqPlan {
@@ -73,8 +49,8 @@ pub struct SeqPlan {
 
 #[derive(Debug, Clone)]
 pub enum Callee {
-    Flow(FlowApi),
-    Fn(FnApi),
+    Flow(String),
+    Fn(String),
 }
 
 #[derive(Debug, Clone)]
@@ -96,14 +72,13 @@ impl StepPlan {
 #[derive(Debug, Clone)]
 pub enum Op {
     Init {
-        /// In [`FlowApi::config_fields`] order.
         config: Vec<Val>,
         null_bulk: bool,
         sample_rate: f32,
         status: i32,
     },
     Process {
-        /// In [`FlowApi::params_fields`] order, or None for NULL.
+        /// `None`: NULL.
         params: Option<Vec<Val>>,
         frames: u32,
         events: Option<Vec<EventIn>>,
@@ -116,11 +91,10 @@ pub enum Op {
     },
     Reset,
     Fn {
-        /// In [`FnApi::params`] order.
         args: Vec<Arg>,
         status: i32,
-        /// The type of the returned value, and its C type ([`FnApi::ret`]).
-        ret: Option<(Scalar, String)>,
+        /// The type of the returned value.
+        ret: Option<Scalar>,
         /// The result compared (status 0).
         result: Option<Value>,
     },
@@ -143,7 +117,7 @@ pub struct EventList {
 /// A scalar of the API with its value.
 #[derive(Debug, Clone)]
 pub struct Val {
-    pub field: ApiField,
+    pub name: String,
     pub scalar: Scalar,
     pub value: Value,
 }
@@ -153,8 +127,6 @@ pub struct Val {
 pub struct SigIn {
     pub name: String,
     pub scalar: Scalar,
-    /// The C type of an element ([`onsa_backend_c::IoArg::c_type`]).
-    pub c_type: String,
     pub planar: Option<u32>,
     pub data: Vec<Vec<Value>>,
     /// `place`: the byte offset of each channel in the shared region.
@@ -166,8 +138,6 @@ pub struct SigIn {
 pub struct SigOut {
     pub name: String,
     pub scalar: Scalar,
-    /// The C type of an element ([`onsa_backend_c::IoArg::c_type`]).
-    pub c_type: String,
     pub planar: Option<u32>,
     pub before: Before,
     pub expected: Vec<Vec<Value>>,
@@ -203,7 +173,7 @@ pub fn record_len(op: &Op) -> usize {
         Op::Process { events_out: Some(o), .. } => 8 + o.expected.len() * (4 + o.scalar.map_or(0, Scalar::size)),
         Op::Process { frames, outputs, .. } => 4 + outputs.iter().flatten().map(|o| o.byte_len(*frames)).sum::<usize>(),
         Op::Reset => 4,
-        Op::Fn { ret, .. } => 4 + ret.as_ref().map_or(0, |(s, _)| s.size()),
+        Op::Fn { ret, .. } => 4 + ret.map_or(0, Scalar::size),
     }
 }
 
@@ -220,7 +190,8 @@ pub enum Before {
 /// An argument of an exported function.
 #[derive(Debug, Clone)]
 pub struct Arg {
-    pub param: FnParam,
+    pub name: String,
+    pub span: bool,
     pub scalar: Scalar,
     /// One value for a scalar; the elements for a span.
     pub values: Vec<Value>,
@@ -290,40 +261,44 @@ fn flow_types(m: &Module, meta: &FlowMeta) -> Result<FlowTypes, String> {
     Ok(FlowTypes { bulk_size, config, params, inputs, outputs, events, event_out, out_struct, inplace })
 }
 
-/// Type the sequence `s` against the build `out`.
-pub fn plan(s: &Seq, out: &BuildOutput) -> Result<SeqPlan, PlanError> {
-    let m = &out.module;
-    let head = |line: usize, m: String| format!("line {line}: host \"{}\": {m}", s.name);
-    let (callee, flow) = match (&s.flow, &s.fn_) {
+/// Type the sequence `s` against the exports of `m`.
+pub fn plan(s: &Seq, m: &Module) -> Result<SeqPlan, PlanError> {
+    let head = |msg: String| format!("line {}: host \"{}\": {msg}", s.line, s.name);
+    let missing = |kind: &str, f: &str| {
+        head(format!("the {kind} `{f}` is not exported for target `{}` (no `@export`)", s.target))
+    };
+    let (callee, steps) = match (&s.flow, &s.fn_) {
         (Some(f), _) => {
-            let api = out.unit.flows.iter().find(|a| &a.flow == f).ok_or_else(|| {
-                head(s.line, format!("the flow `{f}` is not exported for target `{}` (no `@export`)", s.target))
-            })?;
             let meta = m
+                .exports
                 .flows
                 .iter()
+                .map(|&(_, i)| &m.flows[i])
                 .find(|x| &x.name == f)
-                .ok_or_else(|| head(s.line, format!("the build has no flow `{f}`")))?;
-            let types = flow_types(m, meta).map_err(|e| head(s.line, e))?;
-            (Callee::Flow(api.clone()), Some(types))
+                .ok_or_else(|| missing("flow", f))?;
+            let types = flow_types(m, meta).map_err(head)?;
+            (Callee::Flow(f.clone()), plan_steps(s, |st| flow_step(st, &types))?)
         }
         (_, Some(f)) => {
-            let api = out.unit.fns.iter().find(|a| &a.fn_ == f).ok_or_else(|| {
-                head(s.line, format!("the function `{f}` is not exported for target `{}` (no `@export`)", s.target))
-            })?;
-            (Callee::Fn(api.clone()), None)
+            let def = m
+                .exports
+                .fns
+                .iter()
+                .map(|&(_, id, _)| m.fn_(id))
+                .find(|x| &x.name == f)
+                .ok_or_else(|| missing("function", f))?;
+            (Callee::Fn(f.clone()), plan_steps(s, |st| fn_step(st, def, m))?)
         }
-        _ => return Err(head(s.line, "write exactly one of `flow` and `fn`".into()).into()),
+        _ => return Err(head("write exactly one of `flow` and `fn`".into()).into()),
     };
+    Ok(SeqPlan { name: s.name.clone(), line: s.line, callee, steps })
+}
+
+fn plan_steps(s: &Seq, step: impl Fn(&Step) -> Result<Op, PlanError>) -> Result<Vec<StepPlan>, PlanError> {
     let mut steps = Vec::new();
     for (k, st) in s.steps.iter().enumerate() {
         let at = |m: String| format!("line {}: host \"{}\" step {}: {m}", st.line, s.name, k + 1);
-        let op = match (&callee, &flow) {
-            (Callee::Flow(api), Some(t)) => flow_step(st, api, t),
-            (Callee::Fn(api), _) => fn_step(st, api, m),
-            _ => Err("a flow without its types".into()),
-        }
-        .map_err(|e| e.map(at))?;
+        let op = step(st).map_err(|e| e.map(at))?;
         steps.push(StepPlan {
             line: st.line,
             call: st.call,
@@ -331,7 +306,7 @@ pub fn plan(s: &Seq, out: &BuildOutput) -> Result<SeqPlan, PlanError> {
             panic: st.panic_message.clone().map(|m| (m, st.panic_line)),
         });
     }
-    Ok(SeqPlan { name: s.name.clone(), line: s.line, callee, steps })
+    Ok(steps)
 }
 
 fn status(st: &Step) -> Result<i32, PlanError> {
@@ -339,13 +314,8 @@ fn status(st: &Step) -> Result<i32, PlanError> {
     Ok(i32::try_from(v).map_err(|_| format!("`status = {v}` is not a status"))?)
 }
 
-/// The values of a table that must name exactly `fields`, in the order of `order`.
-fn table_values(
-    t: &toml::Table,
-    what: &str,
-    fields: &[(String, Scalar)],
-    order: &[ApiField],
-) -> Result<Vec<Val>, PlanError> {
+/// The values of a table that must name exactly `fields`, in declaration order.
+fn table_values(t: &toml::Table, what: &str, fields: &[(String, Scalar)]) -> Result<Vec<Val>, PlanError> {
     for k in t.keys() {
         if !fields.iter().any(|(n, _)| n == k) {
             let names: Vec<String> = fields.iter().map(|(n, _)| format!("`{n}`")).collect();
@@ -361,38 +331,22 @@ fn table_values(
             return Err(format!("`{what}` has no `{n}` (write every field)").into());
         }
     }
-    let mut out = Vec::new();
-    for f in order {
-        let (_, s) = fields
-            .iter()
-            .find(|(n, _)| *n == f.name)
-            .ok_or_else(|| PlanError::Harness(format!("the C API has `{}`, which `{what}` does not know", f.name)))?;
-        let v = scalar_value(&t[&f.name], *s).map_err(|e| format!("`{what}.{}`: {e}", f.name))?;
-        recorded(&f.c_type, *s, &format!("`{what}.{}`", f.name))?;
-        out.push(Val { field: f.clone(), scalar: *s, value: v });
-    }
-    if order.len() != fields.len() {
-        return Err(PlanError::Harness(format!(
-            "`{what}`: the C API passes {} of its {} fields",
-            order.len(),
-            fields.len()
-        )));
-    }
-    Ok(out)
+    fields
+        .iter()
+        .map(|(name, s)| {
+            let value = scalar_value(&t[name], *s).map_err(|e| format!("`{what}.{name}`: {e}"))?;
+            Ok(Val { name: name.clone(), scalar: *s, value })
+        })
+        .collect()
 }
 
-fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
+fn flow_step(st: &Step, t: &FlowTypes) -> Result<Op, PlanError> {
     Ok(match st.call {
         Call::Init => {
             if st.is_null(NullArg::Bulk) && t.bulk_size != 0 {
                 return Err("NULL `bulk` requires `BULK_SIZE` of zero (spec §14.2)".into());
             }
-            let config = table_values(
-                st.config.as_ref().ok_or("missing config")?,
-                "config",
-                &t.config,
-                api.config_fields.as_deref().unwrap_or_default(),
-            )?;
+            let config = table_values(st.config.as_ref().ok_or("missing config")?, "config", &t.config)?;
             let sr = st.sample_rate.as_ref().ok_or("no `sample_rate`")?;
             let sample_rate = match scalar_value(sr, Scalar::F32).map_err(|e| format!("`sample_rate`: {e}"))? {
                 Value::F32(x) => x,
@@ -402,17 +356,12 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
         }
         Call::Process => {
             let params = if st.is_null(NullArg::Params) {
-                if api.params_fields.is_none() {
+                if t.params.is_empty() {
                     return Err("`null = [\"params\"]`, but the flow has no `param` input".into());
                 }
                 None
             } else {
-                Some(table_values(
-                    st.params.as_ref().ok_or("no `params`")?,
-                    "params",
-                    &t.params,
-                    api.params_fields.as_deref().unwrap_or_default(),
-                )?)
+                Some(table_values(st.params.as_ref().ok_or("no `params`")?, "params", &t.params)?)
             };
             let frames = st.frames.ok_or("no `frames`")?;
             let (in_place, out_place) = placement(st, t)?;
@@ -422,7 +371,7 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
                 }
                 None
             } else {
-                let mut ins = inputs(st, api, t, frames)?;
+                let mut ins = inputs(st, t, frames)?;
                 for (i, p) in ins.iter_mut().zip(in_place) {
                     i.place = p;
                 }
@@ -433,7 +382,7 @@ fn flow_step(st: &Step, api: &FlowApi, t: &FlowTypes) -> Result<Op, PlanError> {
             let outputs = if events_out.is_some() || st.is_null(NullArg::Output) {
                 None
             } else {
-                let mut outs = outputs(st, api, t, frames)?;
+                let mut outs = outputs(st, t, frames)?;
                 for (o, p) in outs.iter_mut().zip(out_place) {
                     o.place = p;
                 }
@@ -506,19 +455,10 @@ fn event_output(st: &Step, t: &FlowTypes, frames: u32, len: usize) -> Result<Opt
     Ok(Some(EventList { cap, scalar, expected }))
 }
 
-/// The C type the backend recorded for the input or output `name`.
-fn io_type(api: &FlowApi, name: &str, output: bool, s: Scalar) -> Result<String, PlanError> {
-    let what = if output { "output" } else { "`sample` input" };
-    let a = api.process_args.iter().find(|a| a.name == name && a.output == output).ok_or_else(|| {
-        PlanError::Harness(format!("the C backend records no {what} `{name}` of `{}_process`", api.symbol))
-    })?;
-    recorded(&a.c_type, s, &format!("the {what} `{name}`"))
-}
-
-fn inputs(st: &Step, api: &FlowApi, t: &FlowTypes, frames: u32) -> Result<Vec<SigIn>, PlanError> {
+fn inputs(st: &Step, t: &FlowTypes, frames: u32) -> Result<Vec<SigIn>, PlanError> {
     let sig = |(n, s, p): &(String, Scalar, Option<u32>), v: &toml::Value, what: &str| -> Result<SigIn, PlanError> {
         let data = channels(v, *s, *p, frames, what)?;
-        Ok(SigIn { name: n.clone(), scalar: *s, c_type: io_type(api, n, false, *s)?, planar: *p, data, place: None })
+        Ok(SigIn { name: n.clone(), scalar: *s, planar: *p, data, place: None })
     };
     match (t.inputs.as_slice(), &st.input) {
         ([], None) => Ok(Vec::new()),
@@ -533,7 +473,7 @@ fn inputs(st: &Step, api: &FlowApi, t: &FlowTypes, frames: u32) -> Result<Vec<Si
     }
 }
 
-fn outputs(st: &Step, api: &FlowApi, t: &FlowTypes, frames: u32) -> Result<Vec<SigOut>, PlanError> {
+fn outputs(st: &Step, t: &FlowTypes, frames: u32) -> Result<Vec<SigOut>, PlanError> {
     let per = |v: &toml::Value, what: &str| -> Result<Vec<Vec<Vec<Value>>>, String> {
         if t.out_struct {
             let names: Vec<&str> = t.outputs.iter().map(|(n, _, _)| n.as_str()).collect();
@@ -578,8 +518,7 @@ fn outputs(st: &Step, api: &FlowApi, t: &FlowTypes, frames: u32) -> Result<Vec<S
             }
             Before::Pattern
         };
-        let c_type = io_type(api, n, true, *s)?;
-        out.push(SigOut { name: n.clone(), scalar: *s, c_type, planar: *p, before, expected: exp, place: None });
+        out.push(SigOut { name: n.clone(), scalar: *s, planar: *p, before, expected: exp, place: None });
     }
     Ok(out)
 }
@@ -700,34 +639,27 @@ fn channels(
     }
 }
 
-fn fn_step(st: &Step, api: &FnApi, m: &Module) -> Result<Op, PlanError> {
-    let def =
-        m.fns.iter().find(|f| f.name == api.fn_).ok_or_else(|| format!("the build has no function `{}`", api.fn_))?;
-    if def.params.len() != api.params.len() {
-        return Err(PlanError::Harness(format!(
-            "`{}` has {} parameters, its C API {}",
-            api.fn_,
-            def.params.len(),
-            api.params.len()
-        )));
-    }
+fn fn_step(st: &Step, def: &FnDef, m: &Module) -> Result<Op, PlanError> {
+    let param_name = |p: &Param| &def.locals[p.local.0 as usize].name;
     let table = st.args.as_ref().ok_or("no `args`")?;
     for k in table.keys() {
-        if !api.params.iter().any(|p| &p.field.name == k) {
-            return Err(format!("`args` has `{k}`, which is not a parameter of `{}`", api.fn_).into());
+        if !def.params.iter().any(|p| param_name(p) == k) {
+            return Err(format!("`args` has `{k}`, which is not a parameter of `{}`", def.name).into());
         }
     }
     let mut args = Vec::new();
-    for (p, cp) in api.params.iter().zip(&def.params) {
-        let name = &p.field.name;
+    for p in &def.params {
+        let name = param_name(p);
         let v = table.get(name).ok_or_else(|| format!("`args` has no `{name}` (write every parameter)"))?;
         let what = format!("`args.{name}`");
-        let (scalar, values) = match (p.kind, m.tys.kind(cp.ty)) {
-            (FnParamKind::Scalar, _) => {
-                let s = scalar_of(m, cp.ty, &what)?;
-                (s, vec![scalar_value(v, s).map_err(|e| format!("{what}: {e}"))?])
-            }
-            (FnParamKind::Span { inout: false }, &TyKind::Span(e)) => {
+        if p.mode == Mode::Inout {
+            return Err(format!(
+                "the parameter `{name}` is `inout`: the host steps have no field for its value after the call yet"
+            )
+            .into());
+        }
+        let (scalar, span, values) = match *m.tys.kind(p.ty) {
+            TyKind::Span(e) => {
                 let s = scalar_of(m, e, &what)?;
                 let a = v.as_array().ok_or_else(|| format!("{what} is an array (a `Span`)"))?;
                 let vals = a
@@ -735,37 +667,18 @@ fn fn_step(st: &Step, api: &FnApi, m: &Module) -> Result<Op, PlanError> {
                     .enumerate()
                     .map(|(i, x)| scalar_value(x, s).map_err(|e| format!("{what}[{i}]: {e}")))
                     .collect::<Result<_, _>>()?;
-                (s, vals)
+                (s, true, vals)
             }
-            (FnParamKind::InoutScalar | FnParamKind::Span { inout: true }, _) => {
-                return Err(format!(
-                    "the parameter `{name}` is `inout`: the host steps have no field for its value after the call yet"
-                )
-                .into());
-            }
-            (_, _) => {
-                let t = onsa_core::dump::type_name(m, cp.ty);
-                return Err(PlanError::Harness(format!(
-                    "the parameter `{name}` of type {t}: its C API does not match"
-                )));
+            _ => {
+                let s = scalar_of(m, p.ty, &what)?;
+                (s, false, vec![scalar_value(v, s).map_err(|e| format!("{what}: {e}"))?])
             }
         };
-        recorded(&p.field.c_type, scalar, &format!("the parameter `{name}`"))?;
-        args.push(Arg { param: p.clone(), scalar, values });
+        args.push(Arg { name: name.clone(), scalar, span, values });
     }
     let status = status(st)?;
-    let ret = match (def.ret, &api.ret) {
-        (Types::UNIT, None) => None,
-        (t, Some(c)) if t != Types::UNIT => {
-            let s = scalar_of(m, t, "the returned value")?;
-            Some((s, recorded(c, s, "the returned value")?))
-        }
-        _ => {
-            let t = onsa_core::dump::type_name(m, def.ret);
-            return Err(PlanError::Harness(format!("`{}` returns {t}, its C API does not match", api.fn_)));
-        }
-    };
-    let result = match (ret.as_ref().map(|r| r.0), status, &st.result) {
+    let ret = (def.ret != Types::UNIT).then(|| scalar_of(m, def.ret, "the returned value")).transpose()?;
+    let result = match (ret, status, &st.result) {
         (Some(s), 0, Some(v)) => Some(scalar_value(v, s).map_err(|e| format!("`result`: {e}"))?),
         (Some(_), 0, None) => return Err("`status = 0` needs `result` (the function returns a value)".into()),
         (None, _, Some(_)) => return Err("`result`, but the function returns nothing".into()),

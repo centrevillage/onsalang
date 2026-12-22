@@ -235,7 +235,7 @@ fn plans_in(text: String) -> (onsa_driver::BuildOutput, Vec<Result<SeqPlan, Stri
         .host
         .iter()
         .map(|s| {
-            plan::plan(s, &out).map_err(|e| match e {
+            plan::plan(s, &out.module).map_err(|e| match e {
                 plan::PlanError::Case(m) => m,
                 plan::PlanError::Harness(m) => panic!("an error of the harness: {m}"),
             })
@@ -673,7 +673,7 @@ fn build_and_plan(text: &str) -> (onsa_driver::BuildOutput, Vec<SeqPlan>) {
     let analyzed = onsa_driver::analyze_loaded(&mut loaded).unwrap();
     assert!(analyzed.diagnostics.is_empty(), "{:?}", analyzed.diagnostics);
     let out = onsa_driver::build_analyzed(&loaded, &analyzed, "t").unwrap_or_else(|_| panic!("the build failed"));
-    let plans = frag.test.host.iter().map(|s| plan::plan(s, &out).unwrap()).collect();
+    let plans = frag.test.host.iter().map(|s| plan::plan(s, &out.module).unwrap()).collect();
     (out, plans)
 }
 
@@ -724,7 +724,7 @@ fn the_shapes_of_the_signals() {
 #[test]
 fn the_program_and_its_input() {
     let (out, plans) = build_and_plan(&shapes(SHAPES_HOSTS));
-    let src = driver::program(&out, &plans).source;
+    let src = driver::program(&out, &plans).unwrap().source;
     let has = |needle: &str| assert!(src.contains(needle), "{needle:?} not in the program:\n{src}");
     // in place: the same buffers as input and output (swap, step 3; mirror, step 3)
     has(

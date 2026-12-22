@@ -117,9 +117,9 @@ fn heavy_restrict() {
         for case in cases {
             let setup = case.setup.unwrap();
             let out = build(Loaded::from_input(setup.input).unwrap());
-            let plans: Vec<_> = setup.test.host.iter().map(|s| plan::plan(s, &out).unwrap()).collect();
+            let plans: Vec<_> = setup.test.host.iter().map(|s| plan::plan(s, &out.module).unwrap()).collect();
             assert!(!plans.is_empty());
-            let program = driver::program(&out, &plans);
+            let program = driver::program(&out, &plans).unwrap();
             assert!(program.seqs.iter().all(Option::is_none));
             compared += check(&case.name, &out, &program.source, &plans);
         }
