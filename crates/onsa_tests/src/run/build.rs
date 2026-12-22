@@ -143,7 +143,12 @@ pub(super) fn build_target(
             }
         }
     }
-    run.builds.push(Built { target: target.to_string(), output: Arc::new(out), conformance: t.conformance });
+    run.builds.push(Built {
+        target: target.to_string(),
+        output: Arc::new(out),
+        conformance: t.conformance,
+        wasm: None,
+    });
     None
 }
 

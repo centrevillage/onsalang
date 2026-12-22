@@ -1,6 +1,7 @@
 // One Node process for the batch. WebAssembly.Module validates each binary.
 // A trap, including a RuntimeError in a step expecting panic, fails the run.
-const batch = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const binary = typeof conformance === "function";
+const batch = binary ? conformance() : JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 function argument(a) {
     if (Array.isArray(a)) {
         const bits = Buffer.from(a);
@@ -9,16 +10,23 @@ function argument(a) {
     return typeof a === "string" ? BigInt(a) : a;
 }
 const records = [];
-for (const {bytes, calls, pattern} of batch) {
+for (let {bytes, calls, pattern, expand} of batch) {
     const module = new WebAssembly.Module(Uint8Array.from(bytes));
     const api = new WebAssembly.Instance(module).exports;
     const sections = WebAssembly.Module.customSections(module, "onsa");
     if (sections.length !== 1) throw Error("expected one onsa section");
     const {flows} = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(sections[0]));
     const metadata = c => flows.find(f => f.flow === c.flow);
+    const sizes = {Bool:1, U8:1, I8:1, U16:2, I16:2, U32:4, I32:4, F32:4, Char:4,
+        U64:8, I64:8, F64:8, "std.midi.Message":4, "std.transport.Event":4};
+    function size(ty) {
+        if (!sizes[ty]) throw Error("unknown scalar " + ty);
+        return sizes[ty];
+    }
+    if (expand) calls = calls.flatMap(c => expand(c, metadata(c), size));
     const need = Math.max(0, ...calls.filter(c => c.steps).map(c => {
         const f = metadata(c);
-        return f.size + f.bulk_size + c.data.length + Math.max(...c.steps.map(s =>
+        return f.size + f.bulk_size + c.data.length + (c.outputBytes || 0) + Math.max(...c.steps.map(s =>
             (s.region || 0) + (s.events?.length || 0) * (f.events?.size || 0) + (s.cap || 0) * (f.events_out?.size || 0)));
     }));
     const out = api.memory.grow(1 + Math.ceil(need / 65536)) * 65536;
@@ -31,17 +39,19 @@ for (const {bytes, calls, pattern} of batch) {
         stack.fill(pattern);
         api.onsa_panic_msg.value = api.onsa_panic_file.value = api.onsa_panic_line.value = 0;
     }
-    function finish(name, status, result) {
+    function finish(name, status, result, capture) {
         if (api.$sp && (api.$sp.value >>> 0) !== top) throw Error(name + ": stack not restored");
         if (!data.equals(original)) throw Error(name + ": changed constant data");
         const msg = Buffer.from(api.memory.buffer, api.onsa_panic_msg.value >>> 0);
         const end = msg.indexOf(0);
         if (end < 0) throw Error(name + ": missing NUL");
-        records.push([status, result, msg.toString("utf8", 0, end), api.onsa_panic_line.value]);
+        const message = msg.toString("utf8", 0, end);
+        if (capture) capture(status, result, message);
+        else records.push([status, result, message, api.onsa_panic_line.value]);
     }
     function flow(c) {
         const mem = Buffer.from(api.memory.buffer);
-        const input = Buffer.from(c.data);
+        const input = Buffer.isBuffer(c.data) ? c.data : Buffer.from(c.data);
         let pos = 0, next = out;
         function alloc(size) {
             const p = next;
@@ -54,12 +64,6 @@ for (const {bytes, calls, pattern} of batch) {
             pos += n;
         }
         const f = metadata(c);
-        const sizes = {Bool:1, U8:1, I8:1, U16:2, I16:2, U32:4, I32:4, F32:4, Char:4,
-            U64:8, I64:8, F64:8, "std.midi.Message":4, "std.transport.Event":4};
-        function size(ty) {
-            if (!sizes[ty]) throw Error("unknown scalar " + ty);
-            return sizes[ty];
-        }
         function fields(layout) {
             if (!layout) return 0;
             const p = alloc(layout.size);
@@ -124,7 +128,7 @@ for (const {bytes, calls, pattern} of batch) {
                 s.output.forEach((sig, i) => {
                     for (const p of outs[i]) {
                         const n = size(f.output.signals[i].ty) * s.frames;
-                        if (sig.inplace === null) read(p, n);
+                        if (sig.inplace === null && !c.capture) read(p, n);
                         result.push(mem.subarray(p, p + n));
                     }
                 });
@@ -145,7 +149,8 @@ for (const {bytes, calls, pattern} of batch) {
                     if (e.ty !== "()") result.push(mem.subarray(p + e.value, p + e.value + size(e.ty)));
                 }
             }
-            finish(name, s.reset ? 0 : status, [...Buffer.concat(result)]);
+            finish(name, s.reset ? 0 : status, c.capture ? result : [...Buffer.concat(result)], c.capture);
+            if (c.capture && status) return;
         }
         if (pos !== input.length) throw Error("unused host input");
     }
@@ -171,4 +176,4 @@ for (const {bytes, calls, pattern} of batch) {
         finish(name, status, [...page.subarray(0, size)]);
     }
 }
-process.stdout.write(JSON.stringify(records));
+if (!binary) process.stdout.write(JSON.stringify(records));

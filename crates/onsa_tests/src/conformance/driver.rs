@@ -230,6 +230,10 @@ pub(super) fn c_exec(exe: &Path, t: &Toolchain, input: &[u8], shape: &Shape, blo
         }
         None => return Err(format!("the program ended by a signal ({status})\n{err}")),
     }
+    decode(&bytes, shape, block, "C")
+}
+
+pub(super) fn decode(bytes: &[u8], shape: &Shape, block: u32, backend: &str) -> Result<Run, String> {
     let mut output = Output::default();
     let mut at = 0;
     if let Some((scalar, _)) = shape.event_out {
@@ -243,7 +247,7 @@ pub(super) fn c_exec(exe: &Path, t: &Toolchain, input: &[u8], shape: &Shape, blo
             for j in 0..n {
                 let pos = u32::from_le_bytes(take(4)?.try_into().unwrap());
                 if pos >= block {
-                    return Err(format!("C event {j} pos {pos} outside block {b}"));
+                    return Err(format!("{backend} event {j} pos {pos} outside block {b}"));
                 }
                 let v = match scalar {
                     Some(s) => s.read(take(s.size())?).map_err(|e| format!("event {j} value: {e}"))?,

@@ -10,6 +10,7 @@
 //! <path>[<target>]             a build: compiled with the item's compiler and
 //!                              flags; with `[test] conformance`, every flow run
 //!                              in the interpreter and in C       (c-clang, c-gcc, c-sanitize, c-x86)
+//!                              and in WASM with c-clang
 //! <path>[<target>]/<compiler>  the public headers of a build, alone, with one
 //!                              compiler of the header check      (c-header, c-header-strict)
 //! ```
@@ -83,6 +84,8 @@ pub struct CaseResult {
     /// Flows conformance did not compare: `(flow, reason)`.
     pub skipped: Vec<(String, String)>,
     pub compared: usize,
+    pub wasm_compared: usize,
+    pub wasm_ftz: usize,
     /// The warnings sorted as R-564's ([`c::sort`]), each a line of `notes`.
     pub sorted: usize,
 }
@@ -190,9 +193,11 @@ impl ItemReport {
     }
 }
 
+const WASM_ITEM: &str = "c-clang";
+
 /// Run `item` over the builds of every case under `root/tests`, and apply the list.
 pub fn run_item(root: &Path, item: &Item) -> ItemReport {
-    let run = match collect_builds(root) {
+    let run = match collect_builds(root, item.name == WASM_ITEM) {
         Ok((builds, note)) => {
             let mut run = check(item, &builds);
             run.notes.insert(0, note);
@@ -213,7 +218,7 @@ pub fn run_item(root: &Path, item: &Item) -> ItemReport {
 /// The builds of the cases with targets, as `(case path, build)`, and a line
 /// that counts the targets that gave no build (they expect build
 /// diagnostics, or do not build yet: the case runner reports those cases).
-pub fn collect_builds(root: &Path) -> Result<(Vec<(String, Built)>, String), String> {
+fn collect_builds(root: &Path, wasm: bool) -> Result<(Vec<(String, Built)>, String), String> {
     let (cases, errors) = case::collect(root);
     if !errors.is_empty() {
         return Err(format!("the cases cannot be read:\n{}", errors.join("\n")));
@@ -222,7 +227,8 @@ pub fn collect_builds(root: &Path) -> Result<(Vec<(String, Built)>, String), Str
     let count = |c: &case::Case| c.setup.as_ref().ok().and_then(|s| s.targets().ok()).map_or(0, |t| t.len());
     let cases: Vec<case::Case> = cases.into_iter().filter(|c| count(c) > 0).collect();
     let targets: usize = cases.iter().map(count).sum();
-    let runs = run::run_each(root, &cases, |_| crate::golden::Update::Off, run::HostSteps::Skip);
+    let steps = if wasm { run::HostSteps::Conformance } else { run::HostSteps::Skip };
+    let runs = run::run_each(root, &cases, |_| crate::golden::Update::Off, steps);
     // §14.2: a target without exports has no C to check (S-838).
     let builds: Vec<(String, Built)> = runs
         .into_iter()
@@ -244,8 +250,12 @@ pub fn collect_builds(root: &Path) -> Result<(Vec<(String, Built)>, String), Str
 
 /// Run the checks of `item` over `builds` (the list is not applied).
 pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
+    let wasm = item.name == WASM_ITEM;
     let mut out = ItemRun::default();
     out.errors = item.check_programs(&mut out.notes);
+    if wasm && let Err(e) = c::require("node") {
+        out.errors.push(e);
+    }
     if !out.errors.is_empty() {
         return out;
     }
@@ -255,12 +265,20 @@ pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
         let id = format!("{path}[{}]", b.target);
         let dir = scratch.join(i.to_string());
         match item.check {
-            Check::Unit(t) => vec![unit(path, id, b, &t, &dir)],
+            Check::Unit(t) => vec![unit(path, id, b, &t, &dir, wasm)],
             Check::Headers(cs) => headers(&id, b, cs, &dir),
         }
     });
     out.notes.extend(c::keep_or_remove(&scratch, "the files"));
     out.results = results.into_iter().flatten().collect();
+    if wasm {
+        let compared: usize = out.results.iter().map(|r| r.wasm_compared).sum();
+        if compared == 0 {
+            out.errors.push("WASM conformance compared no flow".into());
+        }
+        let skipped: usize = out.results.iter().map(|r| r.wasm_ftz).sum();
+        out.notes.push(format!("WASM conformance: {compared} flows compared, {skipped} skipped (strict-ftz)"));
+    }
     if let Check::Unit(Toolchain { sorts: true, .. }) = item.check {
         let n: usize = out.results.iter().map(|r| r.sorted).sum();
         out.notes.push(format!("gcc maybe-uninitialized on a payload: {n} (R-564)"));
@@ -268,7 +286,7 @@ pub fn check(item: &Item, builds: &[(String, Built)]) -> ItemRun {
     out
 }
 
-fn unit(path: &str, id: String, b: &Built, t: &Toolchain, dir: &Path) -> CaseResult {
+fn unit(path: &str, id: String, b: &Built, t: &Toolchain, dir: &Path, wasm: bool) -> CaseResult {
     let mut r = CaseResult { id, ..Default::default() };
     let out = &b.output;
     if !out.settings.platform.is_host() {
@@ -295,7 +313,26 @@ fn unit(path: &str, id: String, b: &Built, t: &Toolchain, dir: &Path) -> CaseRes
         }
     };
     if b.conformance {
-        let o = crate::conformance::run(out, t, &dir.join("conformance"));
+        let bytes = if wasm && out.settings.fp_ftz {
+            r.wasm_ftz = out.unit.flows.len();
+            None
+        } else if wasm {
+            match &b.wasm {
+                Some(Ok(bytes)) => Some(bytes.as_slice()),
+                Some(Err(e)) => {
+                    r.problems.push(format!("WASM: {e}"));
+                    None
+                }
+                None => {
+                    r.problems.push("missing WASM build".into());
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let o = crate::conformance::run(out, t, &dir.join("conformance"), bytes);
+        r.wasm_compared = o.wasm_compared;
         r.notes = o.report;
         sorted.extend(o.sorted);
         r.problems.extend(o.problems);

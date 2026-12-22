@@ -1,8 +1,8 @@
 //! Conformance (T4-7, spec §13.4) of one build: every exported flow is run
-//! through the interpreter and through the generated C with the same stimuli
+//! through the interpreter, C and (on c-clang) WASM with the same stimuli
 //! (impulse, silence, deterministic noise per `sample` input channel; two
 //! blocks of 2048 frames so `ctl` runs twice; `@param` defaults, fixed
-//! `init` values). Also check the normal C build in one call against
+//! `init` values). Also check C and WASM in one call against
 //! two calls for every flow (§11.6). Require bit equality
 //! (NaNs equal) with Onsa math, except for relaxed flows. For relaxed or
 //! transcendental flows check finite samples and panics in the normal build
@@ -22,6 +22,8 @@
 
 mod driver;
 mod shape;
+mod wasm;
+pub(crate) use wasm::emit_wasm;
 
 use driver::{c_build, c_exec};
 use shape::{BLOCK, FRAMES, SAMPLE_RATE, STIMULI, Shape, Signal};
@@ -312,19 +314,21 @@ pub struct Outcome {
     pub problems: Vec<String>,
     /// The flows compared.
     pub compared: usize,
+    /// Flows also compared with the WASM module.
+    pub wasm_compared: usize,
     /// The flows not compared, with the reason: counted, never dropped (R-113 3).
     pub skipped: Vec<(String, String)>,
     /// The warnings of the compiles sorted ([`c::sort`], R-564).
     pub sorted: Vec<String>,
 }
 
-/// Run every flow the build exported in both, with the C of toolchain `t`.
+/// Compare every export with the C of toolchain `t` and, when supplied, the WASM module.
 /// `dir` is a scratch directory. The interpreter runs on the stack of a
 /// command (R-05, `onsa_diag::stack`), under a guard on that thread: an
 /// internal error of the interpreter is a problem of this build with its
 /// position (S-67), not a panic of the caller's thread (P-2).
-pub fn run(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
-    onsa_driver::guard_on_stack(|| run_on_stack(out, t, dir)).unwrap_or_else(|e| Outcome {
+pub fn run(out: &BuildOutput, t: &Toolchain, dir: &Path, wasm: Option<&[u8]>) -> Outcome {
+    onsa_driver::guard_on_stack(|| run_on_stack(out, t, dir, wasm)).unwrap_or_else(|e| Outcome {
         problems: vec![format!(
             "conformance: {}",
             e.render(&onsa_diag::SourceMap::default()).trim_end().replace('\n', "\n  ")
@@ -333,7 +337,7 @@ pub fn run(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
     })
 }
 
-fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
+fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path, wasm: Option<&[u8]>) -> Outcome {
     let module = &out.module;
     let mut outcome = Outcome::default();
     let mode = out.settings.fp_mode().and_then(|fp| match t.runner {
@@ -345,6 +349,7 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
         return outcome;
     };
     let reached = onsa_core::reach::flow_fp(module);
+    let mut batch = Vec::new();
     for api in &out.unit.flows {
         let Some((i, meta)) = module.flows.iter().enumerate().find(|(_, m)| m.name == api.flow) else {
             outcome.problems.push(format!("exported flow `{}` is not in the module", api.flow));
@@ -358,9 +363,20 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
                 continue;
             }
         };
-        match compare_flow(out, api, (i, &reached), &shape, t, fp, (dir, &mut outcome.sorted)) {
+        let mut runs = Vec::new();
+        let record = wasm.and(Some(&mut runs));
+        match compare_flow(out, api, (i, &reached), &shape, t, fp, (dir, &mut outcome.sorted, record)) {
             Ok(line) => {
                 outcome.compared += 1;
+                if wasm.is_some() {
+                    batch.push(wasm::Flow {
+                        name: &meta.name,
+                        shape,
+                        relaxed: reached[i].relaxed,
+                        runs,
+                        line: outcome.report.len(),
+                    });
+                }
                 outcome.report.push(format!("{}: {line}", meta.name));
             }
             Err(e) => {
@@ -368,6 +384,12 @@ fn run_on_stack(out: &BuildOutput, t: &Toolchain, dir: &Path) -> Outcome {
                 outcome.problems.push(format!("{}: {e}", meta.name));
             }
         }
+    }
+    if let Some(bytes) = wasm
+        && !batch.is_empty()
+        && let Err(e) = wasm::compare(bytes, &batch, &mut outcome)
+    {
+        outcome.problems.push(format!("WASM: {e}"));
     }
     outcome
 }
@@ -379,7 +401,7 @@ fn compare_flow(
     shape: &Shape,
     t: &Toolchain,
     fp: FpMode,
-    (dir, sorted): (&Path, &mut Vec<String>),
+    (dir, sorted, mut record): (&Path, &mut Vec<String>, Option<&mut Vec<wasm::Stimulus>>),
 ) -> Result<String, String> {
     let meta = &out.module.flows[i];
     let normal = c_build(out, api, shape, t, (dir, sorted), None)?;
@@ -415,12 +437,15 @@ fn compare_flow(
         panics += u32::from(matches!(i, Run::Panicked(_)));
         // Count each value once per cross-backend check, on the split stream.
         if trans || relaxed {
-            finite += compare_normal(&i, &c, shape).map_err(|e| format!("stimulus {k}: {e}"))?;
+            finite += compare_normal(&i, &c, shape, "C").map_err(|e| format!("stimulus {k}: {e}"))?;
             if let Some(test) = test {
-                exact += compare_exact(i, test, shape, k)?;
+                exact += compare_exact(&i, test, shape, k, "C")?;
             }
         } else {
-            exact += compare_exact(i, c, shape, k)?;
+            exact += compare_exact(&i, c, shape, k, "C")?;
+        }
+        if let Some(runs) = &mut record {
+            runs.push(wasm::Stimulus { k, input, expected: i });
         }
     }
     report(shape, relaxed, (exact, finite), panics, count + u32::from(extra.is_some()))
@@ -458,34 +483,40 @@ fn report(shape: &Shape, relaxed: bool, counts: (usize, usize), panics: u32, cou
     Ok(format!("{exact} {unit} bit-exact, {finite} finite in the normal build{panic}"))
 }
 
-fn compare_normal(i: &Run, c: &Run, shape: &Shape) -> Result<usize, String> {
+fn compare_normal(i: &Run, c: &Run, shape: &Shape, backend: &str) -> Result<usize, String> {
     if let Run::Done(expected) = i {
         match c {
-            Run::Done(got) => return compare(got, expected, shape, false, "normal build", ("C", "interpreter")),
-            Run::Panicked(m) => return Err(format!("the normal build panics in {} ({})", m.at, m.message)),
+            Run::Done(got) => return compare(got, expected, shape, false, "normal build", (backend, "interpreter")),
+            Run::Panicked(m) => return Err(format!("the {backend} normal build panics in {} ({})", m.at, m.message)),
         }
     }
     Ok(0)
 }
 
-fn compare_exact(i: Run, c: Run, shape: &Shape, k: u32) -> Result<usize, String> {
+fn compare_exact(i: &Run, c: Run, shape: &Shape, k: u32, backend: &str) -> Result<usize, String> {
     let (i, c) = match (i, c) {
-        (Run::Panicked(a), Run::Panicked(b)) if same_panic(&a, &b) => return Ok(0),
+        (Run::Panicked(a), Run::Panicked(b)) if same_panic(a, &b) => return Ok(0),
         (Run::Panicked(a), Run::Panicked(b)) => {
             return Err(format!(
-                "stimulus {k}: both panic, but differently: the interpreter in {} ({}), the C in {} ({})",
+                "stimulus {k}: both panic, but differently: the interpreter in {} ({}), the {backend} in {} ({})",
                 a.at, a.message, b.at, b.message
             ));
         }
         (Run::Panicked(m), Run::Done(_)) => {
-            return Err(format!("stimulus {k}: the interpreter panics in {} ({}), the C does not", m.at, m.message));
+            return Err(format!(
+                "stimulus {k}: the interpreter panics in {} ({}), the {backend} does not",
+                m.at, m.message
+            ));
         }
         (Run::Done(_), Run::Panicked(m)) => {
-            return Err(format!("stimulus {k}: the C panics in {} ({}), the interpreter does not", m.at, m.message));
+            return Err(format!(
+                "stimulus {k}: the {backend} panics in {} ({}), the interpreter does not",
+                m.at, m.message
+            ));
         }
         (Run::Done(i), Run::Done(c)) => (i, c),
     };
-    compare(&c, &i, shape, true, &format!("stimulus {k}"), ("C", "interpreter"))
+    compare(&c, i, shape, true, &format!("stimulus {k}"), (backend, "interpreter"))
 }
 
 fn compare(
@@ -595,15 +626,15 @@ mod tests {
     fn exact_and_normal_samples() {
         let shape = sample_shape();
         let next = 1.0 + f32::EPSILON;
-        assert!(compare_exact(sample(1.0), sample(next), &shape, 0).is_err());
-        assert_eq!(compare_exact(sample(f32::NAN), sample(-f32::NAN), &shape, 0), Ok(1));
-        assert_eq!(compare_normal(&sample(1.0), &sample(next), &shape), Ok(1));
-        assert!(compare_normal(&sample(1.0), &sample(f32::INFINITY), &shape).is_err());
-        assert!(compare_normal(&sample(1.0), &sample(f32::NAN), &shape).is_err());
-        assert_eq!(compare_normal(&sample(f32::NAN), &sample(1.0), &shape), Ok(0));
+        assert!(compare_exact(&sample(1.0), sample(next), &shape, 0, "C").is_err());
+        assert_eq!(compare_exact(&sample(f32::NAN), sample(-f32::NAN), &shape, 0, "C"), Ok(1));
+        assert_eq!(compare_normal(&sample(1.0), &sample(next), &shape, "C"), Ok(1));
+        assert!(compare_normal(&sample(1.0), &sample(f32::INFINITY), &shape, "C").is_err());
+        assert!(compare_normal(&sample(1.0), &sample(f32::NAN), &shape, "C").is_err());
+        assert_eq!(compare_normal(&sample(f32::NAN), &sample(1.0), &shape, "C"), Ok(0));
         let panic = Run::Panicked(Panic { at: At::Block(0), message: "overflow".into() });
-        assert!(compare_normal(&sample(1.0), &panic, &shape).is_err());
-        assert_eq!(compare_normal(&panic, &sample(1.0), &shape), Ok(0));
+        assert!(compare_normal(&sample(1.0), &panic, &shape, "C").is_err());
+        assert_eq!(compare_normal(&panic, &sample(1.0), &shape, "C"), Ok(0));
         assert!(compare_divisions(sample(next), &sample(1.0), &shape, "normal build").is_err());
     }
 
@@ -614,11 +645,11 @@ mod tests {
             Run::Done(Output { channels: vec![], events: pos.iter().map(|&p| (p, Value::F32(1.0))).collect() })
         };
         let expected = || events(&[1, 2, 3]);
-        assert_eq!(compare_exact(expected(), expected(), &shape, 0), Ok(3));
+        assert_eq!(compare_exact(&expected(), expected(), &shape, 0, "C"), Ok(3));
         for got in [events(&[1]), events(&[1, 3, 3])] {
-            assert_eq!(compare_normal(&expected(), &got, &shape), Ok(1));
+            assert_eq!(compare_normal(&expected(), &got, &shape, "C"), Ok(1));
             assert!(compare_divisions(expected(), &got, &shape, "normal build").is_err());
-            assert!(compare_exact(expected(), got, &shape, 0).is_err());
+            assert!(compare_exact(&expected(), got, &shape, 0, "C").is_err());
         }
     }
 
@@ -666,7 +697,7 @@ mod tests {
             runner: Runner::Native,
             sorts: false,
         };
-        let o = run(&out, &t, Path::new("/nonexistent"));
+        let o = run(&out, &t, Path::new("/nonexistent"), None);
         assert_eq!(o.compared, 0);
         assert!(o.problems.is_empty(), "{:?}", o.problems);
         assert_eq!(o.skipped.len(), 1);

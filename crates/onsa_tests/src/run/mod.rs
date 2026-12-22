@@ -236,6 +236,8 @@ pub struct Built {
     pub output: Arc<BuildOutput>,
     /// `[test] conformance`: run it in both the interpreter and C.
     pub conformance: bool,
+    /// Emitted while the analysis is available, only for c-clang.
+    pub(crate) wasm: Option<Result<Vec<u8>, String>>,
 }
 
 impl std::fmt::Debug for Built {
@@ -314,6 +316,8 @@ pub enum HostSteps {
     Run,
     /// The C checks and the marker counts only want the builds and the markers.
     Skip,
+    /// Skip the host steps and prepare WASM for conformance.
+    Conformance,
 }
 
 /// How a case runs.
@@ -441,6 +445,13 @@ pub fn run_case_with(stages: &Stages, root: &Path, case: &Case, opts: RunOptions
         build_stage(&cx, &mut run, &mut markers, on_targets);
     }
     outputs(&cx, &mut run, &markers, &testfails, &panics, test_stage);
+    if host_steps == HostSteps::Conformance && t.conformance {
+        for b in &mut run.builds {
+            if !b.output.settings.fp_ftz {
+                b.wasm = Some(crate::conformance::emit_wasm(&analyzed, &loaded.sources, &b.output));
+            }
+        }
+    }
     run
 }
 

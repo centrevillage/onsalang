@@ -14,6 +14,7 @@ onsa_diag.workspace = true
 onsa_interp.workspace = true
 onsa_core.workspace = true
 onsa_backend_c.workspace = true
+onsa_backend_wasm.workspace = true
 onsa_cli.workspace = true
 clap.workspace = true
 serde.workspace = true
@@ -22,6 +23,3 @@ toml.workspace = true
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-onsa_backend_wasm.workspace = true
