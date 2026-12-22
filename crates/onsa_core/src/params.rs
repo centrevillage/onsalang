@@ -105,6 +105,7 @@ pub fn export_text(p: &ParamInfo, key: ParamKey) -> &str {
 
 /// §11.7: points (base + k * inc) / scale for 0 <= k <= last.
 /// An increment of zero denotes a continuous range.
+#[derive(serde::Serialize)]
 pub struct Grid {
     pub base: f64,
     pub inc: f64,

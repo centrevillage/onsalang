@@ -1,0 +1,162 @@
+//! The JavaScript of the AudioWorklet wrapper that `onsa build` writes beside the `.wasm` of a `kind = "wasm-worklet"` target (spec
+//! §14.4, §14.2, §18.1; S-1488 (1)(6)(7), S-1491 (2); M6-04 U3a/t). What the JavaScript does is in the cases of
+//! `crates/onsa_tests/tests/data/worklet/`.
+//!
+//! Not written: `--html` and the events (later units), the content of the `.js` (only the names are public).
+
+use serde_json::Value;
+
+use crate::package_header_files::{built, manifest, package, read};
+use crate::test_support::*;
+
+const WEB: &str = "\n[targets.web]\nkind = \"wasm-worklet\"\n";
+
+/// A flow that the wrapper takes, and a function.
+const LOADED: &str = "@export
+pub flow tone(x: F32 at sample, @param(min: 0.0, max: 1.0, default: 0.5) amount: F32 at param) -> F32 at sample {
+  x * amount
+}
+
+@export
+pub fn version() -> U32 { 2 }
+";
+
+/// Four flows that the wrapper does not take. `f64_in` has an `F64` input and an `F64` parameter (the input is told), `four` 4
+/// channels out, `both` 4 channels out and an `F64` parameter (the output is told), `f64_knob` an `F64` parameter.
+const ONLY_WASM: &str = "@export
+pub flow f64_in(x: F64 at sample, @param(default: 0.0) g: F64 at param) -> F32 at sample {
+  if x > g { 1.0 } else { 0.0 }
+}
+
+@export
+pub flow four(x: F32 at sample) -> [F32; 4] at sample {
+  [x, x, x, x]
+}
+
+@export
+pub flow both(x: F32 at sample, @param(default: 0.0) g: F64 at param) -> [F32; 4] at sample {
+  let y = if g > 0.0 { x } else { 0.0 }
+  [y, y, y, y]
+}
+
+@export
+pub flow f64_knob(x: F32 at sample, @param(default: 0.0) g: F64 at param) -> F32 at sample {
+  if g > 0.0 { x } else { 0.0 }
+}
+";
+
+const NOTES: [(&str, &str); 4] = [
+    ("f64_in", "the input `x` is `F64` (the wrapper takes `F32`)"),
+    ("four", "the output `out` has 4 channels (the wrapper takes 1 or 2)"),
+    ("both", "the output `out` has 4 channels (the wrapper takes 1 or 2)"),
+    ("f64_knob", "the parameter `g` is `F64`"),
+];
+
+fn voice(tag: &str, files: &[(&str, &str)]) -> Dir {
+    package(tag, &manifest("voice", Some("vc_"), WEB), files)
+}
+
+fn product(d: &Dir, name: &str) -> Option<Vec<u8>> {
+    std::fs::read(d.path(&format!("target/web/{name}"))).ok()
+}
+
+fn listed(d: &Dir) -> Vec<String> {
+    let report: Value = serde_json::from_str(&read(d, "web", "onsa_build.json")).expect("onsa_build.json is JSON");
+    array_of(&report, "files").iter().map(|f| f.as_str().expect("a file is a string").to_string()).collect()
+}
+
+/// The lines that tell of a flow that is not in the wrapper.
+fn notes(out: &Out) -> Vec<String> {
+    let lines = out.stdout.lines().chain(out.stderr.lines());
+    lines.filter(|l| l.contains("is in the .wasm only")).map(|l| l.trim().to_string()).collect()
+}
+
+fn assert_notes(out: &Out) {
+    let mut got = notes(out);
+    let mut want: Vec<String> = NOTES
+        .iter()
+        .map(|(flow, why)| format!("note: `fx.{flow}` is in the .wasm only, not in the wrapper: {why}"))
+        .collect();
+    got.sort();
+    want.sort();
+    assert_eq!(got, want, "{}{}", out.stdout, out.stderr);
+}
+
+/// The flows that are only in the `.wasm` have their C functions there (§14.4: every `@export` item).
+fn assert_in_the_wasm(d: &Dir) {
+    let module = product(d, "vc_voice.wasm").expect("vc_voice.wasm");
+    for (flow, _) in NOTES {
+        let name = format!("vc_{flow}_process");
+        assert!(module.windows(name.len()).any(|w| w == name.as_bytes()), "no {name} in the module");
+    }
+}
+
+/// S-1488 (1), §14.2 (the stem `<prefix><package>`), §18.1 (`files`): `vc_voice.js` is written beside `vc_voice.wasm` and both are
+/// listed; with every flow in the wrapper there is no note.
+#[test]
+fn the_build_writes_the_js_beside_the_wasm_and_lists_it() {
+    let d = voice("wrapper_one", &[("fx.onsa", LOADED)]);
+    let out = built(&d, "web");
+    let js = product(&d, "vc_voice.js").expect("vc_voice.js");
+    assert!(!js.is_empty(), "an empty vc_voice.js");
+    let files = listed(&d);
+    for name in ["vc_voice.wasm", "vc_voice.js"] {
+        assert!(files.iter().any(|f| f == name), "{name} is not listed: {files:?}");
+    }
+    assert_eq!(notes(&out), Vec::<String>::new());
+}
+
+/// S-1488 (7): a flow that the wrapper does not take does not stop the build (exit code 0); each is told once, with the first
+/// reason of its inputs, outputs and parameters, and is in the `.wasm`.
+#[test]
+fn flows_that_the_wrapper_does_not_take_are_told_and_the_build_goes_on() {
+    let d = voice("wrapper_notes", &[("fx.onsa", ONLY_WASM), ("tone.onsa", LOADED)]);
+    let out = built(&d, "web");
+    assert_notes(&out);
+    assert!(product(&d, "vc_voice.js").is_some(), "no vc_voice.js");
+    assert_in_the_wasm(&d);
+}
+
+/// S-1488 (7): so does a package none of whose flows the wrapper takes.
+#[test]
+fn a_package_of_such_flows_only_writes_both_files() {
+    let d = voice("wrapper_none", &[("fx.onsa", ONLY_WASM)]);
+    let out = built(&d, "web");
+    assert_notes(&out);
+    assert!(product(&d, "vc_voice.js").is_some(), "no vc_voice.js");
+    assert_in_the_wasm(&d);
+}
+
+/// S-1491 (2) ("関数だけのパッケージは書く"): a package of exported functions only writes the `.js` too.
+#[test]
+fn a_package_of_functions_only_writes_the_js() {
+    let d = voice("wrapper_fns", &[("fx.onsa", "@export\npub fn version() -> U32 { 2 }\n")]);
+    let out = built(&d, "web");
+    assert!(product(&d, "vc_voice.js").is_some(), "no vc_voice.js");
+    assert_eq!(notes(&out), Vec::<String>::new());
+}
+
+/// §15.3 ("onsa.lock が同じなら…生成するファイル…は同一"): a second build, and the build of the same package at another place, give the same
+/// bytes of the `.js`.
+#[test]
+fn the_same_sources_give_the_same_js() {
+    let files = [("fx.onsa", ONLY_WASM), ("tone.onsa", LOADED)];
+    let d = voice("wrapper_same_a", &files);
+    built(&d, "web");
+    let first = product(&d, "vc_voice.js").expect("vc_voice.js");
+    built(&d, "web");
+    assert!(product(&d, "vc_voice.js").as_ref() == Some(&first), "a second build gave other bytes");
+    let other = voice("wrapper_same_at_a_longer_place", &files);
+    built(&other, "web");
+    assert!(product(&other, "vc_voice.js").as_ref() == Some(&first), "another place gave other bytes");
+}
+
+/// S-1491 (2): with no `@export` item no file of the module or of the wrapper is written.
+#[test]
+fn a_package_without_export_items_writes_no_js() {
+    let d = voice("wrapper_no_export", &[("fx.onsa", "pub fn f() -> I32 { 1 }\n")]);
+    built(&d, "web");
+    assert!(product(&d, "vc_voice.js").is_none(), "a vc_voice.js was written");
+    let files = listed(&d);
+    assert!(!files.iter().any(|f| f == "vc_voice.js"), "{files:?}");
+}

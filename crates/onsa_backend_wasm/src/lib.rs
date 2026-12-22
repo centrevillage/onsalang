@@ -8,6 +8,7 @@ mod memory;
 mod place;
 mod prims;
 mod section;
+pub use section::worklet;
 mod span;
 use place::Loc;
 

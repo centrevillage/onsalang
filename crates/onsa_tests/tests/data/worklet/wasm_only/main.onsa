@@ -1,0 +1,10 @@
+@export
+pub flow wide(x: F64 at sample) -> F64 at sample { x }
+
+@export
+pub flow four(x: F32 at sample) -> [F32; 4] at sample { [x, x, x, x] }
+
+@export
+pub flow emit(x: F32 at event, @host(tempo) bpm: F64 at param) -> F32 at event {
+  if bpm > 0.0 { Some(x) } else { None }
+}

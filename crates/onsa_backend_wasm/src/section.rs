@@ -14,6 +14,8 @@ struct Section<'a> {
     fns: Vec<Function<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     notices: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wasm_only: Option<Vec<(&'a str, String)>>,
 }
 
 #[derive(Serialize)]
@@ -112,6 +114,8 @@ struct Parameter<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     step: Option<ParamNumberIface>,
     scale: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grid: Option<params::Grid>,
 }
 
 fn parameter(p: &ParamInfo) -> Parameter<'_> {
@@ -126,6 +130,7 @@ fn parameter(p: &ParamInfo) -> Parameter<'_> {
         default: json_number(p, Default).unwrap(),
         step: json_number(p, Step),
         scale: export_text(p, Scale),
+        grid: None,
     }
 }
 
@@ -194,7 +199,7 @@ fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
     }
 }
 
-pub(super) fn json(m: &Module, plan: &ExportPlan, ported: bool) -> Vec<u8> {
+fn section<'a>(m: &'a Module, plan: &'a ExportPlan, ported: bool) -> Section<'a> {
     let flows = plan.flows.iter().map(|e| flow(m, e)).collect();
     let fns = plan
         .fns
@@ -212,5 +217,72 @@ pub(super) fn json(m: &Module, plan: &ExportPlan, ported: bool) -> Vec<u8> {
         })
         .collect();
     let notices = ported.then_some(NOTICE);
-    serde_json::to_vec(&Section { abi: export::ABI_VERSION, flows, fns, notices }).unwrap()
+    Section { abi: export::ABI_VERSION, flows, fns, notices, wasm_only: None }
+}
+
+pub(super) fn json(m: &Module, plan: &ExportPlan, ported: bool) -> Vec<u8> {
+    serde_json::to_vec(&section(m, plan, ported)).unwrap()
+}
+
+// S-1488 (7). Keep the first reason in declaration order.
+fn wasm_only(m: &Module, e: &FlowExport) -> Option<String> {
+    for (side, arg) in [("the input", &e.input), ("the output", &e.output)] {
+        for s in arg.iter().flat_map(|a| &a.signals) {
+            let name = &s.name;
+            if s.elem != Types::float(FloatKind::F32) {
+                let ty = dump::type_name(m, s.elem);
+                return Some(format!("{side} `{name}` is `{ty}` (the wrapper takes `F32`)"));
+            }
+            if let Some(n @ 3..) = s.channels {
+                return Some(format!("{side} `{name}` has {n} channels (the wrapper takes 1 or 2)"));
+            }
+        }
+    }
+    export::parameters(e).find_map(|(name, p)| {
+        (p.kind == ParamKind::Float(FloatKind::F64)).then(|| format!("the parameter `{name}` is `F64`"))
+    })
+}
+
+// The test grid stops at the default if max is absent. Here it extends to the type limit.
+// Without min, an explicit step starts at default, but plain integers span their whole type.
+fn worklet_grid(p: &ParamInfo) -> params::Grid {
+    use ParamKey::{Max, Min, Step};
+    use ParamNumber::{Float, Int};
+    let mut p = p.clone();
+    if let ParamKind::Int(k) = p.kind
+        && p.number(Min).is_none()
+        && p.number(Step).is_none()
+    {
+        p.numbers.push((Min, Int(k.range().0)));
+    }
+    if p.number(Max).is_none() {
+        match p.kind {
+            ParamKind::Int(k) => p.numbers.push((Max, Int(k.range().1))),
+            ParamKind::Float(_) => p.numbers.push((Max, Float(f32::MAX.into()))),
+            ParamKind::Bool => {}
+        }
+    }
+    params::grid(&p)
+}
+
+/// The ES module and the notes for flows available through the raw ABI only.
+pub fn worklet(m: &Module, plan: &ExportPlan) -> (String, Vec<String>) {
+    let mut table = section(m, plan, false);
+    let mut notes = Vec::new();
+    let mut excluded = Vec::new();
+    for (f, e) in table.flows.iter_mut().zip(&plan.flows) {
+        if let Some(reason) = wasm_only(m, e) {
+            notes.push(format!("`{}` is in the .wasm only, not in the wrapper: {reason}", f.flow));
+            excluded.push((f.name, reason));
+        } else if let Some(record) = &mut f.params {
+            let fields = record.fields.iter_mut().filter_map(|field| field.param.as_mut());
+            for (field, (_, p)) in fields.zip(export::parameters(e)) {
+                field.grid = Some(worklet_grid(p));
+            }
+        }
+    }
+    table.wasm_only = Some(excluded);
+    let json = serde_json::to_string(&table).unwrap();
+    let js = include_str!("../../../runtime/js/onsa_worklet.js");
+    (format!("const TABLE = {json};\n{js}"), notes)
 }

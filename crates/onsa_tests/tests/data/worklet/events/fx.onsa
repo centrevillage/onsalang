@@ -1,0 +1,57 @@
+// M6-04 U3a/t: flows with events and `@host` before the unit that sends them: no event arrives, the events that go out are
+// dropped, and the `@host` inputs keep their defaults (spec 14.3, 11.7, 11.11, 14.2; S-1488 (7), M6-04 U3a).
+
+use std.midi
+use std.transport
+
+// g is 1 after a note on; y = x + g, and the number of the transport events times 1000.
+@export
+pub flow held(m: midi.Message at event, t: transport.Event at event, x: F32 at sample) -> F32 at sample {
+  let g: F32 = if midi.is_note_on(m) { 1.0 } else { 0.0 }
+  let code: U16 = if transport.is_stop(t) { 1 } else { 2 }
+  let seen: U16 = prev~(^seen) +% (if code > 0 { 1 } else { 0 })
+  x + (g at sample) + 1000.0 * ((seen as F32) at sample)
+}
+
+// An event at every sample.
+@export
+pub flow meter(x: F32 at sample) -> midi.Message at event {
+  Some(midi.Message.cc(0, 9, if x > 0.5 { 1 } else { 0 }))
+}
+
+// Neither an audio input nor an audio output.
+@export
+pub flow keys(m: midi.Message at event) -> midi.Message at event {
+  Some(m)
+}
+
+pub struct Info {
+  tempo: F32,
+  beat: F32,
+  bar: F32,
+  sig: F32,
+}
+
+// sig = 1000 num + 10 den + g
+@export
+pub flow info(
+  @host(tempo)
+  tempo: F64 at param,
+  @host(beat)
+  beat: F64 at param,
+  @host(bar_start)
+  bar: F64 at param,
+  @host(sig_num)
+  num: U16 at param,
+  @host(sig_den)
+  den: U16 at param,
+  @param(min: 0.0, max: 8.0, default: 1.0)
+  g: F32 at param,
+) -> Info at sample {
+  Info {
+    tempo: F32.from(tempo),
+    beat: F32.from(beat),
+    bar: F32.from(bar),
+    sig: 1000.0 * (num as F32) + 10.0 * (den as F32) + g,
+  }
+}

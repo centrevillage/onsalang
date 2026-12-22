@@ -1,0 +1,66 @@
+// M6-04 U3a/t: `createNode`, the values of `init`, `module` and `close` (S-1488 (6)(7); spec 14.2, 14.4). `wasm` is the bytes of
+// the .wasm of this package.
+"use strict";
+const f = Math.fround;
+const arr = (length, at) => Array.from({ length }, (_, i) => at(i));
+
+module.exports = async ({ createNode, context, render, finished, errors, assert, wasm }) => {
+  const same = (got, want, what) => {
+    assert.equal(got.length, want.length, `${what}: length`);
+    const i = want.findIndex((w, k) => !Object.is(got[k], w));
+    assert.ok(i < 0, `${what}: sample ${i}: got ${got[i]}, want ${want[i]}`);
+  };
+
+  // voice: [slot + 100 (flag), base] in every frame; no audio input.
+  const reads = async (options, left, right, what) => {
+    const node = await createNode(context, "wc_voice", options);
+    const out = await render(node, { frames: 256 });
+    same(out[0][0], arr(256, () => left), `${what}: the first channel`);
+    same(out[0][1], arr(256, () => right), `${what}: the second channel`);
+  };
+  await reads({ init: { slot: 3, flag: true, base: 0.25 } }, 103, 0.25, "every init value");
+  await reads({ init: { slot: 7 } }, 7, 0, "the fields that are not written are 0 and false");
+  await reads(undefined, 0, 0, "no options");
+  await reads({ init: { slot: 2 }, module: await WebAssembly.compile(wasm) }, 2, 0, "a compiled module");
+
+  // No such name (the prefix is a part of the name), no such field of init: a RangeError.
+  await assert.rejects(createNode(context, "wc_nothing"), { name: "RangeError" });
+  await assert.rejects(createNode(context, "voice"), { name: "RangeError" });
+  await assert.rejects(createNode(context, "wc_voice", { init: { slots: 1 } }), { name: "RangeError" });
+
+  // A panic of init: an Error with the message, the file and the line.
+  await assert.rejects(createNode(context, "wc_voice", { init: { slot: 10 } }), (e) => {
+    assert.equal(e.name, "Error");
+    for (const word of ["zq_init_boom", "fx.onsa", "6"]) {
+      assert.ok(e.message.includes(word), `no ${word} in: ${e.message}`);
+    }
+    return true;
+  });
+
+  // A flow that is in the .wasm only: a RangeError with the reason, the first one of inputs, outputs, parameters.
+  const only = (name, reason) =>
+    assert.rejects(createNode(context, name), (e) => {
+      assert.equal(e.name, "RangeError", name);
+      assert.ok(e.message.includes(reason), `${name}: no "${reason}" in: ${e.message}`);
+      return true;
+    });
+  await only("wc_f64_in", "the input `x` is `F64` (the wrapper takes `F32`)");
+  await only("wc_four", "the output `out` has 4 channels (the wrapper takes 1 or 2)");
+  await only("wc_f64_knob", "the parameter `g` is `F64`");
+
+  // A closed node ends: process gives false and its outputs are 0. Closing twice is fine, and the other node goes on.
+  const a = await createNode(context, "wc_voice", { init: { slot: 5 } });
+  const b = await createNode(context, "wc_voice", { init: { slot: 6 } });
+  await render(a, { frames: 128 });
+  a.close();
+  a.close();
+  // (A message reaches the other thread at the edge of a block: the first block may still be the old one.)
+  const closed = await render(a, { frames: 384 });
+  same(closed[0][0].slice(128), arr(256, () => 0), "closed");
+  assert.equal(finished(a), true, "a closed node has ended");
+  const open = await render(b, { frames: 256 });
+  same(open[0][0], arr(256, () => 6), "the other node");
+  assert.equal(finished(b), false, "the other node goes on");
+
+  assert.equal(errors.length, 0, String(errors));
+};

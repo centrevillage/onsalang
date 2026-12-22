@@ -1,0 +1,56 @@
+// M6-04 U3a/t: the parameters of the AudioWorklet wrapper (spec 14.3, 11.7; S-1488 (2), S-1479). No flow has an audio input,
+// so nothing is faded and every output is what the flow reads.
+
+pub struct Read {
+  level: F32,
+  quarter: F32,
+  odd: F32,
+  plain: F32,
+  on: F32,
+  freq: F32,
+  free: F32,
+  off: F32,
+}
+
+@export
+pub flow read(
+  @param(min: -1.0, max: 1.0, step: 0.1, default: 0.5)
+  level: F32 at param,
+  @param(min: 0.0, max: 2.0, step: 0.25, default: 1.0)
+  quarter: F32 at param,
+  @param(min: 1, max: 16, step: 2, default: 3)
+  odd: I16 at param,
+  @param(default: 3)
+  plain: I8 at param,
+  @param(default: true)
+  on: Bool at param,
+  @param(min: 20.0, max: 20000.0, default: 1000.0, scale: "log")
+  freq: F32 at param,
+  @param(default: 0.25)
+  free: F32 at param,
+  @param(min: 0.0, max: 1.0, step: 0.1, default: 0.27, id: "off.step")
+  off: F32 at param,
+) -> Read at sample {
+  Read {
+    level: level,
+    quarter: quarter,
+    odd: odd as F32,
+    plain: plain as F32,
+    on: if on { 1.0 } else { 0.0 },
+    freq: freq,
+    free: free,
+    off: off,
+  }
+}
+
+// [the number of the sample, a, b]: the state goes on while the values change.
+@export
+pub flow trace(
+  @param(min: 0.0, max: 8.0, default: 1.0)
+  a: F32 at param,
+  @param(min: 0.0, max: 8.0, default: 2.0)
+  b: F32 at param,
+) -> [F32; 2] at sample {
+  let n = prev~(^n) + 1.0
+  [n * 100.0 + a, n * 100.0 + b]
+}

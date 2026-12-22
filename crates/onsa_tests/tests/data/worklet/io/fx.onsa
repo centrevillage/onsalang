@@ -1,0 +1,37 @@
+// M6-04 U3a/t: the inputs and outputs of the AudioWorklet wrapper (spec 14.3, 14.4, 11.6; S-1488 (1)(7)).
+
+pub struct Pair {
+  a: F32,
+  b: [F32; 2],
+}
+
+// y[n] = x[n] + 0.5 y[n-1]
+@export
+pub flow feed(x: F32 at sample) -> F32 at sample {
+  let y = x + 0.5 * prev~(^y)
+  y
+}
+
+// l = x[0] + 0.5 x[1], r = x[1]
+@export
+pub flow wide(x: [F32; 2] at sample) -> [F32; 2] at sample {
+  [x[0] + 0.5 * x[1], x[1]]
+}
+
+// Two inputs of different numbers of channels, and two outputs of different numbers of channels.
+@export
+pub flow two(m: F32 at sample, s: [F32; 2] at sample) -> Pair at sample {
+  Pair { a: m, b: [s[0], s[1]] }
+}
+
+@export
+pub flow one(x: [F32; 1] at sample) -> [F32; 1] at sample {
+  [x[0] * 2.0]
+}
+
+// No audio input: 1, 2, 3, ... from the first frame.
+@export
+pub flow count() -> F32 at sample {
+  let n = prev~(^n) + 1.0
+  n
+}

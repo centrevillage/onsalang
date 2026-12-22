@@ -920,7 +920,7 @@ fn build(io: &mut Io<'_>, opts: onsa_driver::BuildOptions, paths: &[PathBuf]) ->
             for f in &r.files {
                 outln!(io, "  {f}");
             }
-            if let Some(n) = &r.note {
+            for n in r.note.iter().flat_map(|note| note.lines()) {
                 outln!(io, "note: {}", onsa_driver::manifest::shown(n));
             }
             Outcome::Ok

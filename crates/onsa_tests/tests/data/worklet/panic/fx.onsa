@@ -1,0 +1,18 @@
+// M6-04 U3a/t: a panic and the recovery in the AudioWorklet wrapper (spec 14.3, 14.4, 9.2; S-1487 (2), S-1488 (6),
+// S-1479 (4)). The test checks the lines of the two `panic` below by their numbers.
+
+// [the number of the sample since init, g x]; a sample above 100 panics in the sample stage.
+@export
+pub flow hit(x: F32 at sample, @param(min: 0.0, max: 8.0, default: 1.0) g: F32 at param) -> [F32; 2] at sample {
+  let n = prev~(^n) + 1.0
+  let v: F32 = if x > 100.0 { panic("zq_sample_boom") } else { g * x }
+  [n, v]
+}
+
+// The same count, and k; a k above 5 panics in the param stage.
+@export
+pub flow knob(@param(min: 0.0, max: 8.0, default: 1.0) k: F32 at param) -> [F32; 2] at sample {
+  let v: F32 = if k > 5.0 { panic("zq_param_boom") } else { k }
+  let n = prev~(^n) + 1.0
+  [n, v]
+}

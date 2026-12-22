@@ -63,7 +63,7 @@ pub struct BuildReport {
     pub cflags: Vec<String>,
     /// The archive, when compiled on the host.
     pub archive: Option<String>,
-    /// Why nothing was compiled (no exports, `source` kind).
+    /// Build notes, one per line.
     pub note: Option<String>,
 }
 
@@ -398,7 +398,7 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         Err(error) => return Err(BuildError::Internal { sources: loaded.sources, error: Box::new(error) }),
     };
     let settings = &resolved.settings;
-    let (prefix, artifacts) = if settings.kind == WASM && opts.harness.is_none() {
+    let (prefix, artifacts, note) = if settings.kind == WASM && opts.harness.is_none() {
         crate::wasm::build(&loaded, &analyzed, settings)?
     } else {
         let output = match &opts.harness {
@@ -406,7 +406,7 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
             Some(harness) => build_comparison(&loaded, &analyzed, settings, Some(harness))?,
         };
         let files = output.files.into_iter().map(|(name, text)| (name, text.into_bytes())).collect();
-        (output.unit.export_prefix, files)
+        (output.unit.export_prefix, files, None)
     };
 
     // Write.
@@ -432,7 +432,7 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
         files,
         cflags: settings.platform.cflags.clone(),
         archive: None,
-        note: None,
+        note,
     };
 
     if let Some(prefix) = prefix.as_deref()

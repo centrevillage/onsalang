@@ -1,0 +1,10 @@
+pub struct Pair {
+  a: F32,
+  b: [F32; 2],
+}
+
+@export
+pub flow mix(x: [F32; 1] at sample, y: [F32; 2] at sample, bias: F32 at init,
+             @param(default: 1.0, id: "gain") g: F32 at param) -> Pair at sample {
+  Pair { a: x[0] * g + bias, b: y }
+}

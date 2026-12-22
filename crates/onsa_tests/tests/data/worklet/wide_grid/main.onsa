@@ -1,0 +1,4 @@
+@export
+pub flow grid(@param(min: -1.0e16, max: 100.0, step: 3.0, default: 0.0) x: F32 at param) -> F32 at sample {
+  x
+}

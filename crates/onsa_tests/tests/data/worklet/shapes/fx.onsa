@@ -1,0 +1,21 @@
+// M6-04 U3a/t: a flow inside a flow, `par`, a generic function, a closure and the sample rate of the context, at 44100 Hz
+// (spec 14.3, 11.6, 11.3; S-1488 (1)). The flows of the module dsp are called through `voices`, and `twice` is exported there.
+
+use dsp.one_pole
+
+rt fn pick[T: Copy](first: Bool, a: T, b: T) -> T {
+  if first { a } else { b }
+}
+
+// Two copies of a one-pole sum of the input, the second one with twice the input: [s, 2 s] with s[n] = x[n] + 0.5 s[n-1].
+@export
+pub flow voices(x: F32 at sample) -> [F32; 2] at sample {
+  let ys = par~ i in 0 ..< 2 { one_pole~(x * pick(i == 0, 1.0, 2.0)) }
+  ys
+}
+
+// [the sample rate, x]
+@export
+pub flow rate(x: F32 at sample) -> [F32; 2] at sample {
+  [sample_rate(), x]
+}
