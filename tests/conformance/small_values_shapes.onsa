@@ -1,0 +1,646 @@
+// onsa.toml
+// [package]
+// name = "small_values_shapes"
+// edition = "2026"
+//
+// [export]
+// prefix = "svh_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.4", "§5.1", "§5.2", "§7", "§9.1", "§11.2", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: a struct of eight scalars"
+// target = "host"
+// flow = "small_values_shapes.eight_scalars"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [3, 4, 5, 7, 11, 13, 16, 19, 23, 29, 31, 37], status = 0, output = [59053, 26359, 30002, 60735, 3832, 51132, 82985, 27388, 26016, 13385, 40974, 24769] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [3, 4, 5, 7, 11, 13, 16, 19, 23, 29, 31, 37], status = 0, output = [59053, 26359, 30002, 60735, 3832, 51132, 82985, 27388, 26016, 13385, 40974, 24769] },
+// ]
+//
+// [[test.host]]
+// name = "c: a struct of nine scalars"
+// target = "host"
+// flow = "small_values_shapes.nine_scalars"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [2, 4, 6, 9, 10, 14, 17, 21, 22, 25, 33, 35], status = 0, output = [80101, 48405, 69729, 8460, 23206, 26898, 84556, 67635, 77333, 58738, 6127, 78185] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [2, 4, 6, 9, 10, 14, 17, 21, 22, 25, 33, 35], status = 0, output = [80101, 48405, 69729, 8460, 23206, 26898, 84556, 67635, 77333, 58738, 6127, 78185] },
+// ]
+//
+// [[test.host]]
+// name = "c: eight and nine scalars, nested"
+// target = "host"
+// flow = "small_values_shapes.nested_scalars"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [5, 8, 9, 12, 15, 18, 20, 24, 27, 30], status = 0, output = [49922, 30381, 56204, 44374, 60438, 65829, 303, 10641, 29781, 19701] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [5, 8, 9, 12, 15, 18, 20, 24, 27, 30], status = 0, output = [49922, 30381, 56204, 44374, 60438, 65829, 303, 10641, 29781, 19701] },
+// ]
+//
+// [[test.host]]
+// name = "c: arrays of four elements"
+// target = "host"
+// flow = "small_values_shapes.four_elements"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [7, 8, 9, 10, 14, 15, 17, 22, 26, 28, 39, 41], status = 0, output = [85783, 20402, 85328, 59252, 80790, 2753, 52566, 49087, 97106, 25277, 6750, 24621] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [7, 8, 9, 10, 14, 15, 17, 22, 26, 28, 39, 41], status = 0, output = [85783, 20402, 85328, 59252, 80790, 2753, 52566, 49087, 97106, 25277, 6750, 24621] },
+// ]
+//
+// [[test.host]]
+// name = "c: arrays of five elements"
+// target = "host"
+// flow = "small_values_shapes.five_elements"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [6, 7, 8, 9, 10, 12, 19, 21, 24, 32, 38, 43], status = 0, output = [88840, 39325, 15213, 94624, 38264, 11150, 23385, 63811, 41867, 1468, 78369, 51472] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [6, 7, 8, 9, 10, 12, 19, 21, 24, 32, 38, 43], status = 0, output = [88840, 39325, 15213, 94624, 38264, 11150, 23385, 63811, 41867, 1468, 78369, 51472] },
+// ]
+//
+// [[test.host]]
+// name = "c: integers of small widths, Char, F64 and I64"
+// target = "host"
+// flow = "small_values_shapes.mixed_widths"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 99, 100, 128, 199, 255, 256, 29999, 32768, 59999, 65535, 70001, 3], status = 0, output = [468812702, 774240736, 683769210, 199996991, 62734810, 144181823, 527763750, 176722895, 303717055, 412714676, 978190220, 986994479, 755058177, 945283495] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 99, 100, 128, 199, 255, 256, 29999, 32768, 59999, 65535, 70001, 3], status = 0, output = [468812702, 774240736, 683769210, 199996991, 62734810, 144181823, 527763750, 176722895, 303717055, 412714676, 978190220, 986994479, 755058177, 945283495] },
+// ]
+//
+// [[test.host]]
+// name = "c: rebuilt in branches and loops, early returns"
+// target = "host"
+// flow = "small_values_shapes.branches"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 18, input = [14, 1, 2, 3, 7, 8, 9, 10, 11, 16, 18, 21, 24, 29, 31, 36, 38, 44], status = 0, output = [87456, 63227, 68582, 29373, 33637, 10985, 44274, 45365, 22387, 92374, 97280, 43768, 2546, 66880, 48245, 40809, 88765, 50456] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 18, input = [14, 1, 2, 3, 7, 8, 9, 10, 11, 16, 18, 21, 24, 29, 31, 36, 38, 44], status = 0, output = [87456, 63227, 68582, 29373, 33637, 10985, 44274, 45365, 22387, 92374, 97280, 43768, 2546, 66880, 48245, 40809, 88765, 50456] },
+// ]
+//
+// [[test.host]]
+// name = "c: early exits by the question mark"
+// target = "host"
+// flow = "small_values_shapes.question_exits"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 16, input = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 17, 22, 25, 33, 41], status = 0, output = [99583, 8324, 34977, 47857, 35725, 29545, 29575, 88744, 94615, 7150, 96711, 7520, 57569, 58599, 75554, 84862] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 16, input = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 17, 22, 25, 33, 41], status = 0, output = [99583, 8324, 34977, 47857, 35725, 29545, 29575, 88744, 94615, 7150, 96711, 7520, 57569, 58599, 75554, 84862] },
+// ]
+
+// M6-05 U3/t (spec §3.4, §5.1, §9.1, §12.7, §13.4): the shapes of small values. Eight and nine scalars, arrays of four and five elements, structs that mix the small widths, and small
+// values rebuilt in branches and left by `return`, `break`, `continue` and `?`. Every field and input is a different number. The expected values follow from the spec and are computed
+// by a model of the source. Forms 4, 5 and 8 of the work order.
+
+struct Duo {
+  a: U32,
+  b: U32,
+}
+
+struct Eight {
+  f0: U32,
+  f1: U32,
+  f2: U32,
+  f3: U32,
+  f4: U32,
+  f5: U32,
+  f6: U32,
+  f7: U32,
+}
+
+struct Nine {
+  g0: U32,
+  g1: U32,
+  g2: U32,
+  g3: U32,
+  g4: U32,
+  g5: U32,
+  g6: U32,
+  g7: U32,
+  g8: U32,
+}
+
+struct Mixed8 {
+  p: (U32, U32, U32, U32),
+  q: [U32; 4],
+}
+
+struct Mixed9 {
+  m: Mixed8,
+  z: U32,
+}
+
+struct Four {
+  v: [U32; 4],
+}
+
+struct Five {
+  v: [U32; 5],
+}
+
+const E0: Eight = Eight { f0: 101, f1: 102, f2: 103, f3: 104, f4: 105, f5: 106, f6: 107, f7: 108 }
+const N0: Nine = Nine { g0: 111, g1: 112, g2: 113, g3: 114, g4: 115, g5: 116, g6: 117, g7: 118, g8: 119 }
+const M80: Mixed8 = Mixed8 { p: (121, 122, 123, 124), q: [125, 126, 127, 128] }
+const M90: Mixed9 = Mixed9 { m: Mixed8 { p: (131, 132, 133, 134), q: [135, 136, 137, 138] }, z: 139 }
+const A40: [U32; 4] = [141, 142, 143, 144]
+const A50: [U32; 5] = [151, 152, 153, 154, 155]
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  ((h % 100003) * 31 + (a % 100003)) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a, b), c), d)
+}
+
+// 4: both sides of the limit of 8 scalars and of 4 elements: made, passed, returned, held in the state, elements of an array.
+rt fn mk_eight(v: U32) -> Eight {
+  Eight { f0: v, f1: v + 1, f2: v + 2, f3: v + 3, f4: v + 4, f5: v + 5, f6: v + 6, f7: v + 7 }
+}
+
+rt fn turn_eight(s: Eight, v: U32) -> Eight {
+  Eight { f0: s.f7, f1: s.f0, f2: s.f1, f3: (s.f2 + v) % 1000, f4: s.f3, f5: s.f4, f6: s.f5, f7: s.f6 }
+}
+
+rt fn code_eight(s: Eight) -> U32 {
+  h4(h4(s.f0, s.f1, s.f2, s.f3), s.f4, s.f5, h2(s.f6, s.f7))
+}
+
+rt fn put_eight(r: [Eight; 3], i: U32, s: Eight) -> [Eight; 3] {
+  var o = r
+  o[i % 3] = turn_eight(s, o[i % 3].f0)
+  o[(i + 1) % 3] = mk_eight((o[(i + 2) % 3].f5 + 9) % 1000)
+  o
+}
+
+@export
+pub flow eight_scalars(x: U32 at sample) -> U32 at sample {
+  let a0: Eight = prev~(^a, E0)
+  let a = turn_eight(a0, x % 1000)
+  let r0: [Eight; 3] = prev~(^r, [mk_eight(201), mk_eight(211), mk_eight(221)])
+  let r = put_eight(r0, x, a)
+  h4(code_eight(a0), code_eight(a), code_eight(r[(x + 1) % 3]), h4(code_eight(r0[x % 3]), code_eight(r[x % 3]), code_eight(mk_eight(x % 1000)), 1))
+}
+
+rt fn mk_nine(v: U32) -> Nine {
+  Nine { g0: v, g1: v + 1, g2: v + 2, g3: v + 3, g4: v + 4, g5: v + 5, g6: v + 6, g7: v + 7, g8: v + 8 }
+}
+
+rt fn turn_nine(s: Nine, v: U32) -> Nine {
+  Nine { g0: s.g8, g1: s.g0, g2: s.g1, g3: (s.g2 + v) % 1000, g4: s.g3, g5: s.g4, g6: s.g5, g7: s.g6, g8: s.g7 }
+}
+
+rt fn code_nine(s: Nine) -> U32 {
+  h4(h4(s.g0, s.g1, s.g2, s.g3), h4(s.g4, s.g5, s.g6, s.g7), s.g8, 2)
+}
+
+rt fn put_nine(r: [Nine; 3], i: U32, s: Nine) -> [Nine; 3] {
+  var o = r
+  o[i % 3] = turn_nine(s, o[i % 3].g0)
+  o[(i + 1) % 3] = mk_nine((o[(i + 2) % 3].g8 + 9) % 1000)
+  o
+}
+
+@export
+pub flow nine_scalars(x: U32 at sample) -> U32 at sample {
+  let a0: Nine = prev~(^a, N0)
+  let a = turn_nine(a0, x % 1000)
+  let r0: [Nine; 3] = prev~(^r, [mk_nine(231), mk_nine(241), mk_nine(251)])
+  let r = put_nine(r0, x, a)
+  h4(code_nine(a0), code_nine(a), code_nine(r[(x + 1) % 3]), h4(code_nine(r0[x % 3]), code_nine(r[x % 3]), code_nine(mk_nine(x % 1000)), 1))
+}
+
+rt fn turn_m8(s: Mixed8, v: U32) -> Mixed8 {
+  let (a, b, c, d) = s.p
+  Mixed8 { p: (s.q[3], a, (b + v) % 1000, c), q: [d, s.q[0], s.q[1], s.q[2]] }
+}
+
+rt fn code_m8(s: Mixed8) -> U32 {
+  h4(h4(s.p.0, s.p.1, s.p.2, s.p.3), s.q[0], s.q[1], h2(s.q[2], s.q[3]))
+}
+
+rt fn turn_m9(s: Mixed9, v: U32) -> Mixed9 {
+  Mixed9 { m: turn_m8(s.m, s.z), z: (s.m.p.0 + v) % 1000 }
+}
+
+rt fn code_m9(s: Mixed9) -> U32 {
+  h2(code_m8(s.m), s.z)
+}
+
+rt fn put_mixed(r: [Mixed9; 2], i: U32, s: Mixed9) -> [Mixed9; 2] {
+  var o = r
+  o[i % 2].m = turn_m8(o[i % 2].m, s.z)
+  o[(i + 1) % 2] = turn_m9(s, o[(i + 1) % 2].z)
+  o
+}
+
+@export
+pub flow nested_scalars(x: U32 at sample) -> U32 at sample {
+  let a0: Mixed8 = prev~(^a, M80)
+  let a = turn_m8(a0, x % 1000)
+  let b0: Mixed9 = prev~(^b, M90)
+  let b = turn_m9(b0, x % 997)
+  let r0: [Mixed9; 2] = prev~(^r, [M90, Mixed9 { m: M80, z: 129 }])
+  let r = put_mixed(r0, x, b)
+  h4(h4(code_m8(a0), code_m8(a), code_m9(b0), code_m9(b)), code_m9(r0[x % 2]), code_m9(r[0]), code_m9(r[1]))
+}
+
+rt fn turn_a4(a: [U32; 4], v: U32) -> [U32; 4] {
+  [a[3], (a[0] + v) % 1000, a[1], a[2]]
+}
+
+rt fn code_a4(a: [U32; 4]) -> U32 {
+  h4(a[0], a[1], a[2], a[3])
+}
+
+rt fn turn_a5(a: [U32; 5], v: U32) -> [U32; 5] {
+  [a[4], (a[0] + v) % 1000, a[1], a[2], a[3]]
+}
+
+rt fn code_a5(a: [U32; 5]) -> U32 {
+  h2(h4(a[0], a[1], a[2], a[3]), a[4])
+}
+
+rt fn put_a4(r: [[U32; 4]; 3], i: U32, a: [U32; 4]) -> [[U32; 4]; 3] {
+  var o = r
+  o[i % 3] = turn_a4(a, o[i % 3][0])
+  o[(i + 1) % 3][i % 4] = o[(i + 2) % 3][(i + 1) % 4]
+  o
+}
+
+rt fn put_a5(r: [[U32; 5]; 3], i: U32, a: [U32; 5]) -> [[U32; 5]; 3] {
+  var o = r
+  o[i % 3] = turn_a5(a, o[i % 3][0])
+  o[(i + 1) % 3][i % 5] = o[(i + 2) % 3][(i + 1) % 5]
+  o
+}
+
+@export
+pub flow four_elements(x: U32 at sample) -> U32 at sample {
+  let a0: [U32; 4] = prev~(^a, A40)
+  let a = turn_a4(a0, x % 1000)
+  let w0: Four = prev~(^w, Four { v: A40 })
+  let w = Four { v: turn_a4(w0.v, a0[x % 4]) }
+  let r0: [[U32; 4]; 3] = prev~(^r, [[161, 162, 163, 164], [171, 172, 173, 174], [181, 182, 183, 184]])
+  let r = put_a4(r0, x, a)
+  h4(h4(code_a4(a0), code_a4(a), code_a4(w0.v), code_a4(w.v)), code_a4(r0[x % 3]), code_a4(r[x % 3]), h2(code_a4(r[(x + 1) % 3]), code_a4(r[(x + 2) % 3])))
+}
+
+@export
+pub flow five_elements(x: U32 at sample) -> U32 at sample {
+  let a0: [U32; 5] = prev~(^a, A50)
+  let a = turn_a5(a0, x % 1000)
+  let w0: Five = prev~(^w, Five { v: A50 })
+  let w = Five { v: turn_a5(w0.v, a0[x % 5]) }
+  let r0: [[U32; 5]; 3] = prev~(^r, [[261, 262, 263, 264, 265], [271, 272, 273, 274, 275], [281, 282, 283, 284, 285]])
+  let r = put_a5(r0, x, a)
+  h4(h4(code_a5(a0), code_a5(a), code_a5(w0.v), code_a5(w.v)), code_a5(r0[x % 3]), code_a5(r[x % 3]), h2(code_a5(r[(x + 1) % 3]), code_a5(r[(x + 2) % 3])))
+}
+
+// 5: a struct of `I8`, `U8`, `I16`, `U16`, `Bool`, `Char`, `F64` and `I64` goes through the state, the elements of an array, the parameters and the results.
+struct Mix {
+  i: I8,
+  u: U8,
+  j: I16,
+  w: U16,
+  b: Bool,
+  c: Char,
+  f: F64,
+  l: I64,
+}
+
+const MIX0: Mix = Mix { i: 127, u: 255, j: -32768, w: 65535, b: true, c: 'a', f: -0.5, l: 9223372036854775800 }
+const MIX1: Mix = Mix { i: -128, u: 0, j: 32767, w: 1, b: false, c: '\u{10FFFF}', f: 1024.25, l: -9223372036854775807 }
+
+rt fn next_char(c: Char) -> Char {
+  match c {
+    'a' => '\u{10FFFF}',
+    '\u{10FFFF}' => '\0',
+    '\0' => '\u{e9}',
+    _ => 'a',
+  }
+}
+
+rt fn char_code(c: Char) -> I64 {
+  match c {
+    'a' => 1,
+    '\u{10FFFF}' => 2,
+    '\0' => 3,
+    '\u{e9}' => 4,
+    _ => 5,
+  }
+}
+
+rt fn small_i8(x: U32) -> I8 {
+  match I8.narrow(x % 100) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+rt fn small_u8(x: U32) -> U8 {
+  match U8.narrow(x % 200) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+rt fn small_i16(x: U32) -> I16 {
+  match I16.narrow(x % 30000) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+rt fn small_u16(x: U32) -> U16 {
+  match U16.narrow(x % 60000) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+rt fn turn_mix(m: Mix, x: U32) -> Mix {
+  Mix {
+    i: m.i +% small_i8(x),
+    u: m.u +% small_u8(x),
+    j: m.j -% small_i16(x),
+    w: (m.w *% 3) +% small_u16(x),
+    b: m.b != (x % 2 == 0),
+    c: next_char(m.c),
+    f: (m.f * 0.5) + ((x as F64) * 0.25),
+    l: m.l +% ((x as I64) * 1000003),
+  }
+}
+
+rt fn bump_mix(inout m: Mix) {
+  m.i = m.i -% 1
+  m.u = m.u +% 1
+  m.j = m.j +% 1
+  m.w = m.w -% 2
+  m.l = m.l -% 1
+}
+
+rt fn fold(h: I64, v: I64) -> I64 {
+  ((h * 31) + v).rem_euclid(1000000007)
+}
+
+rt fn mix_code(m: Mix) -> I64 {
+  let a = fold(fold(m.i as I64, m.u as I64), m.j as I64)
+  let b = fold(fold(a, m.w as I64), if m.b { 1 } else { 2 })
+  let c = fold(fold(b, char_code(m.c)), I64.trunc_sat(m.f * 262144.0))
+  fold(c, m.l.rem_euclid(1000000007))
+}
+
+rt fn put_mix(r: [Mix; 2], i: U32, m: Mix) -> [Mix; 2] {
+  var o = r
+  bump_mix(inout o[i % 2])
+  o[(i + 1) % 2] = turn_mix(m, i % 1000)
+  o
+}
+
+@export
+pub flow mixed_widths(x: U32 at sample) -> I64 at sample {
+  let a0: Mix = prev~(^a, MIX0)
+  let a = turn_mix(a0, x)
+  let r0: [Mix; 2] = prev~(^r, [MIX1, MIX0])
+  let r = put_mix(r0, x, a)
+  fold(fold(fold(mix_code(a0), mix_code(a)), mix_code(r[0])), fold(mix_code(r[1]), mix_code(r0[x % 2])))
+}
+
+// 8: small values are built again in branches, `match` and `while` and read outside; the ways out are `return`, `break`, `continue` and `?`.
+rt fn rebuild(x: U32) -> U32 {
+  var p = Duo { a: x % 1000, b: (x + 1) % 1000 }
+  var t = ((x + 2) % 1000, (x + 3) % 1000)
+  var ar = [(x + 4) % 1000, (x + 5) % 1000, (x + 6) % 1000]
+  if x % 2 == 0 {
+    p = Duo { a: p.b, b: p.a + 10 }
+    t = (t.1, t.0)
+  } else if x % 5 == 1 {
+    ar = [ar[1], ar[2], ar[0]]
+  }
+  match x % 3 {
+    0 => {
+      p = Duo { a: p.a + t.0, b: p.b }
+    },
+    1 => {
+      t = ((t.0 + ar[0]) % 1000, p.a)
+      ar[1] = p.b
+    },
+    _ => {},
+  }
+  var k: U32 = 0
+  while k < x % 5 {
+    p = Duo { a: p.b, b: (p.a + p.b) % 1000 }
+    ar = [ar[2], ar[0], p.a]
+    k = k + 1
+    if k == 2 {
+      continue
+    }
+    t = (p.b, t.0)
+    if k == 3 {
+      break
+    }
+  }
+  h4(h4(p.a, p.b, t.0, t.1), ar[0], ar[1], h2(ar[2], k))
+}
+
+rt fn early(d: Duo, x: U32) -> Duo {
+  var q = d
+  for i in 0 ..< 4 {
+    q = Duo { a: q.b, b: (q.a + i + x) % 1000 }
+    match x % 7 {
+      0 => {
+        if i == 1 {
+          return q
+        }
+      },
+      1 => {
+        if i == 2 {
+          return Duo { a: q.b, b: q.a }
+        }
+      },
+      2 => {
+        if i == 1 {
+          continue
+        }
+        q.a = (q.a + 5) % 1000
+      },
+      3 => {
+        if i == 2 {
+          break
+        }
+      },
+      _ => {},
+    }
+  }
+  Duo { a: q.a, b: (q.b + 1) % 1000 }
+}
+
+@export
+pub flow branches(x: U32 at sample) -> U32 at sample {
+  let d0: Duo = prev~(^d, Duo { a: 61, b: 62 })
+  let d = early(d0, x)
+  h4(rebuild(x), d0.a * 1000 + d0.b, d.a * 1000 + d.b, 3)
+}
+
+rt fn maybe(d: Duo, x: U32) -> Option[Duo] {
+  if x % 3 == 0 {
+    return None
+  }
+  Some(Duo { a: (d.a + x) % 1000, b: (d.b + 2) % 1000 })
+}
+
+rt fn qstep(d: Duo, x: U32) -> Option[Duo] {
+  var q = d
+  q.a = (q.a + 1) % 1000
+  let r = maybe(q, x)?
+  q = Duo { a: r.b, b: r.a }
+  Some(q)
+}
+
+// The `inout` parameter is written before and between the `?`, so what was written stays when the function leaves early.
+rt fn qio(inout acc: Duo, x: U32) -> Option[U32] {
+  acc.a = (acc.a + x) % 1000
+  let v = maybe(acc, x)?
+  acc.b = (acc.b + v.a) % 1000
+  let w = maybe(v, x + v.b)?
+  acc = Duo { a: acc.b, b: w.a }
+  Some(w.b)
+}
+
+rt fn rmaybe(d: Duo, x: U32) -> Result[Duo, U32] {
+  if x % 4 == 1 {
+    return Err((d.a + x) % 1000)
+  }
+  Ok(Duo { a: (d.b + x) % 1000, b: (d.a + 7) % 1000 })
+}
+
+rt fn rio(inout acc: Duo, x: U32) -> Result[U32, U32] {
+  acc.b = (acc.b + x) % 1000
+  let v = rmaybe(acc, x)?
+  acc.a = v.a
+  let w = rmaybe(v, x + v.b)?
+  acc = Duo { a: w.b, b: acc.a }
+  Ok(w.a)
+}
+
+rt fn try_next(d0: Duo, e0: Duo, f0: Duo, x: U32) -> (Duo, Duo, Duo, U32) {
+  var d = d0
+  var e = e0
+  var f = f0
+  let a = match qstep(d, x) {
+    Some(n) => {
+      d = n
+      n.a * 1000 + n.b
+    },
+    None => 4,
+  }
+  let b = match qio(inout e, x) {
+    Some(n) => n,
+    None => 5,
+  }
+  let c = match rio(inout f, x) {
+    Ok(n) => n,
+    Err(n) => n + 2000,
+  }
+  (d, e, f, h4(h4(a, b, c, d.a * 1000 + d.b), e.a * 1000 + e.b, f.a * 1000 + f.b, 6))
+}
+
+@export
+pub flow question_exits(x: U32 at sample) -> U32 at sample {
+  let d0: Duo = prev~(^d, Duo { a: 71, b: 72 })
+  let e0: Duo = prev~(^e, Duo { a: 73, b: 74 })
+  let f0: Duo = prev~(^f, Duo { a: 75, b: 76 })
+  let (d, e, f, r) = try_next(d0, e0, f0, x)
+  r
+}
+
+test "a struct of eight scalars" {
+  let x: [U32; 12] = [3, 4, 5, 7, 11, 13, 16, 19, 23, 29, 31, 37]
+  let want: [U32; 12] = [59053, 26359, 30002, 60735, 3832, 51132, 82985, 27388, 26016, 13385, 40974, 24769]
+  let o = eight_scalars.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a struct of nine scalars" {
+  let x: [U32; 12] = [2, 4, 6, 9, 10, 14, 17, 21, 22, 25, 33, 35]
+  let want: [U32; 12] = [80101, 48405, 69729, 8460, 23206, 26898, 84556, 67635, 77333, 58738, 6127, 78185]
+  let o = nine_scalars.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "eight and nine scalars, nested" {
+  let x: [U32; 10] = [5, 8, 9, 12, 15, 18, 20, 24, 27, 30]
+  let want: [U32; 10] = [49922, 30381, 56204, 44374, 60438, 65829, 303, 10641, 29781, 19701]
+  let o = nested_scalars.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "arrays of four elements" {
+  let x: [U32; 12] = [7, 8, 9, 10, 14, 15, 17, 22, 26, 28, 39, 41]
+  let want: [U32; 12] = [85783, 20402, 85328, 59252, 80790, 2753, 52566, 49087, 97106, 25277, 6750, 24621]
+  let o = four_elements.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "arrays of five elements" {
+  let x: [U32; 12] = [6, 7, 8, 9, 10, 12, 19, 21, 24, 32, 38, 43]
+  let want: [U32; 12] = [88840, 39325, 15213, 94624, 38264, 11150, 23385, 63811, 41867, 1468, 78369, 51472]
+  let o = five_elements.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "integers of small widths, Char, F64 and I64" {
+  let x: [U32; 14] = [1, 2, 99, 100, 128, 199, 255, 256, 29999, 32768, 59999, 65535, 70001, 3]
+  let want: [I64; 14] = [468812702, 774240736, 683769210, 199996991, 62734810, 144181823, 527763750, 176722895, 303717055, 412714676, 978190220, 986994479, 755058177, 945283495]
+  let o = mixed_widths.render(x, 48000.0)
+  for i in 0 ..< 14 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "rebuilt in branches and loops, early returns" {
+  let x: [U32; 18] = [14, 1, 2, 3, 7, 8, 9, 10, 11, 16, 18, 21, 24, 29, 31, 36, 38, 44]
+  let want: [U32; 18] = [87456, 63227, 68582, 29373, 33637, 10985, 44274, 45365, 22387, 92374, 97280, 43768, 2546, 66880, 48245, 40809, 88765, 50456]
+  let o = branches.render(x, 48000.0)
+  for i in 0 ..< 18 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "early exits by the question mark" {
+  let x: [U32; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 17, 22, 25, 33, 41]
+  let want: [U32; 16] = [99583, 8324, 34977, 47857, 35725, 29545, 29575, 88744, 94615, 7150, 96711, 7520, 57569, 58599, 75554, 84862]
+  let o = question_exits.render(x, 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+  }
+}

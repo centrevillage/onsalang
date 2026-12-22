@@ -1,0 +1,552 @@
+// onsa.toml
+// [package]
+// name = "calls_panics"
+// edition = "2026"
+//
+// [export]
+// prefix = "clp_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2", "§9.2", "§11.4", "§11.6", "§13.4", "§14.2"]
+// mode = "test"
+//
+// [[test.host]]
+// name = "c: a constant index out of range"
+// target = "host"
+// flow = "calls_panics.constant_index"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [15002011, 12003015, 12004012, 12005012, 4006012, 12008004, 6009012, 6010006] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [15002011, 12003015, 12004012, 12005012, 4006012, 12008004, 6009012, 6010006] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [3, 4, 777], status = 1, output = [0, 0, 0], panic_line = 221 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [15002011, 12003015, 12004012, 12005012, 4006012, 12008004, 6009012, 6010006] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [888], status = 1, output = [0], panic_line = 223 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [15002011, 12003015, 12004012, 12005012, 4006012, 12008004, 6009012, 6010006] },
+// ]
+//
+// [[test.host]]
+// name = "c: a run time index out of range"
+// target = "host"
+// flow = "calls_panics.run_time_index"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [3, 4, 6, 7, 9, 10, 12, 13], status = 0, output = [13013, 4003, 3004, 7004, 6006, 10009, 9010, 13010] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [3, 4, 6, 7, 9, 10, 12, 13], status = 0, output = [13013, 4003, 3004, 7004, 6006, 10009, 9010, 13010] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [3, 4, 5], status = 1, output = [0, 0, 0], panic_line = 246 },
+//   { call = "process", params = {}, frames = 2, input = [3, 4], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [3, 4, 6, 7, 9, 10, 12, 13], status = 0, output = [13013, 4003, 3004, 7004, 6006, 10009, 9010, 13010] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [8], status = 1, output = [0], panic_line = 246 },
+//   { call = "process", params = {}, frames = 2, input = [3, 4], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [3, 4, 6, 7, 9, 10, 12, 13], status = 0, output = [13013, 4003, 3004, 7004, 6006, 10009, 9010, 13010] },
+// ]
+//
+// [[test.host]]
+// name = "c: a run time index out of range on four"
+// target = "host"
+// flow = "calls_panics.run_time_index_four"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [5, 6, 7, 8, 10, 11, 12, 13], status = 0, output = [19018, 6016, 17019, 7017, 7005, 11006, 8007, 12008] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [5, 6, 7, 8, 10, 11, 12, 13], status = 0, output = [19018, 6016, 17019, 7017, 7005, 11006, 8007, 12008] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [5, 6, 14], status = 1, output = [0, 0, 0], panic_line = 254 },
+//   { call = "process", params = {}, frames = 2, input = [5, 6], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [5, 6, 7, 8, 10, 11, 12, 13], status = 0, output = [19018, 6016, 17019, 7017, 7005, 11006, 8007, 12008] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [9], status = 1, output = [0], panic_line = 254 },
+//   { call = "process", params = {}, frames = 2, input = [5, 6], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [5, 6, 7, 8, 10, 11, 12, 13], status = 0, output = [19018, 6016, 17019, 7017, 7005, 11006, 8007, 12008] },
+// ]
+//
+// [[test.host]]
+// name = "c: a panic two calls deep"
+// target = "host"
+// flow = "calls_panics.deep_panic"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [7, 14, 23, 38, 52, 66, 71, 85], status = 0, output = [5237, 36916, 304, 31215, 61678, 91693, 21545, 50952] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [7, 14, 23, 38, 52, 66, 71, 85], status = 0, output = [5237, 36916, 304, 31215, 61678, 91693, 21545, 50952] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [7, 14, 999], status = 1, output = [0, 0, 0], panic_message = "deep leaf", panic_line = 276 },
+//   { call = "process", params = {}, frames = 2, input = [7, 14], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [7, 14, 23, 38, 52, 66, 71, 85], status = 0, output = [5237, 36916, 304, 31215, 61678, 91693, 21545, 50952] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [5001], status = 1, output = [0], panic_line = 278 },
+//   { call = "process", params = {}, frames = 2, input = [7, 14], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [7, 14, 23, 38, 52, 66, 71, 85], status = 0, output = [5237, 36916, 304, 31215, 61678, 91693, 21545, 50952] },
+// ]
+//
+// [[test.host]]
+// name = "c: the first argument panics first"
+// target = "host"
+// flow = "calls_panics.argument_order"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [27830, 99124, 70415, 41706, 12997, 84292, 55583, 26874] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [27830, 99124, 70415, 41706, 12997, 84292, 55583, 26874] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [2, 3, 111], status = 1, output = [0, 0, 0], panic_message = "first arg", panic_line = 306 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [27830, 99124, 70415, 41706, 12997, 84292, 55583, 26874] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [21], status = 1, output = [0], panic_message = "second arg", panic_line = 314 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [27830, 99124, 70415, 41706, 12997, 84292, 55583, 26874] },
+// ]
+//
+// [[test.host]]
+// name = "c: the written order of a struct literal"
+// target = "host"
+// flow = "calls_panics.literal_order"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [73141, 43207, 13273, 83342, 53408, 23474, 93543, 63609] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [73141, 43207, 13273, 83342, 53408, 23474, 93543, 63609] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [2, 3, 211], status = 1, output = [0, 0, 0], panic_message = "first arg", panic_line = 306 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [73141, 43207, 13273, 83342, 53408, 23474, 93543, 63609] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [31], status = 1, output = [0], panic_message = "second arg", panic_line = 314 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [73141, 43207, 13273, 83342, 53408, 23474, 93543, 63609] },
+// ]
+//
+// [[test.host]]
+// name = "c: the left operand is evaluated first"
+// target = "host"
+// flow = "calls_panics.operand_order"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [5062, 75266, 45467, 15668, 85872, 56074, 26275, 96479] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [5062, 75266, 45467, 15668, 85872, 56074, 26275, 96479] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 3, input = [2, 3, 311], status = 1, output = [0, 0, 0], panic_message = "second arg", panic_line = 314 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [5062, 75266, 45467, 15668, 85872, 56074, 26275, 96479] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 1, input = [41], status = 1, output = [0], panic_message = "second arg", panic_line = 314 },
+//   { call = "process", params = {}, frames = 2, input = [2, 3], status = 1, output = [0, 0] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [2, 3, 4, 5, 6, 8, 9, 10], status = 0, output = [5062, 75266, 45467, 15668, 85872, 56074, 26275, 96479] },
+// ]
+//
+// [[test.host]]
+// name = "c: the order shows in the values"
+// target = "host"
+// flow = "calls_panics.order_values"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [0, 1, 2, 3, 4, 5, 6, 13], status = 0, output = [30370, 26426, 26815, 57521, 88286, 79400, 87048, 87048] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [0, 1, 2, 3, 4, 5, 6, 13], status = 0, output = [30370, 26426, 26815, 57521, 88286, 79400, 87048, 87048] },
+// ]
+
+// M6-05 U3+U4/t (spec §3.5, §9.2, §11.4, §11.6, §14.2): panics inside calls that a back end may expand, and arrays in registers read out of range. A panic gives silence in the whole call
+// and until `reset`, and after `reset` the same output as at the start. The line of each panic is the line of the source expression. Only the text of `panic(msg)` is compared (§9.2 fixes
+// no text for the others). The expected values are computed by a model of the source. Forms 1 (panic lines), 15 and 18 of the work order.
+
+struct Duo {
+  a: U32,
+  b: U32,
+}
+
+struct Pick2 {
+  two: [U32; 2],
+  three: [U32; 3],
+}
+
+struct Wide {
+  four: [U32; 4],
+  k: U32,
+}
+
+const PK0: Pick2 = Pick2 { two: [11, 12], three: [13, 14, 15] }
+const WD0: Wide = Wide { four: [16, 17, 18, 19], k: 20 }
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  ((h % 100003) * 31 + (a % 100003)) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a, b), c), d)
+}
+
+rt fn dc(d: Duo) -> U32 {
+  d.a * 1000 + d.b
+}
+
+// 1: an index out of range on an array bound by `match`: a constant index and an index known at run time.
+rt fn turn_pick(p: Pick2, x: U32) -> Pick2 {
+  Pick2 { two: [p.three[x % 3], x % 1000], three: [p.two[1], p.three[0], p.two[0]] }
+}
+
+rt fn const_pick(p: Pick2, x: U32) -> U32 {
+  match p {
+    Pick2 { two: a, three: b } => {
+      if x == 777 {
+        a[2] // @CONSTA
+      } else if x == 888 {
+        b[3] // @CONSTB
+      } else {
+        a[1] * 1000 + b[2] + a[0] * 1000000
+      }
+    },
+  }
+}
+
+@export
+pub flow constant_index(x: U32 at sample) -> U32 at sample {
+  let p0: Pick2 = prev~(^p, PK0)
+  let p = turn_pick(p0, x)
+  const_pick(p, x)
+}
+
+rt fn turn_wide(w: Wide, x: U32) -> Wide {
+  Wide { four: [w.four[3], x % 1000, w.four[0], w.four[1]], k: w.four[2] }
+}
+
+rt fn run_two(o: Option[Pick2], i: U32) -> U32 {
+  match o {
+    Some(p) => {
+      let a = p.two
+      a[i % 3] * 1000 + p.three[i % 2] // @RUNTWO
+    },
+    None => 1,
+  }
+}
+
+rt fn run_four(w: Wide, i: U32) -> U32 {
+  match w {
+    Wide { four: a, k: t } => a[i % 5] * 1000 + t, // @RUNFOUR
+  }
+}
+
+@export
+pub flow run_time_index(x: U32 at sample) -> U32 at sample {
+  let p0: Pick2 = prev~(^p, PK0)
+  let p = turn_pick(p0, x)
+  run_two(Some(p), x)
+}
+
+@export
+pub flow run_time_index_four(x: U32 at sample) -> U32 at sample {
+  let w0: Wide = prev~(^w, WD0)
+  let w = turn_wide(w0, x)
+  run_four(w, x)
+}
+
+// 15: a panic two calls deep, in functions that are called from one function each, after the `inout` parameter was written.
+rt fn deep_leaf(inout d: Duo, x: U32) -> U32 {
+  d.a = (d.a + 1) % 1000
+  if x == 999 {
+    panic("deep leaf") // @LEAF
+  }
+  let spare = 5000 - x // @SUB
+  d.b = (d.b + spare) % 1000
+  d.a * 1000 + d.b
+}
+
+rt fn deep_mid(inout d: Duo, x: U32) -> U32 {
+  d.b = (d.b + 3) % 1000
+  let r = deep_leaf(inout d, x)
+  r + d.a
+}
+
+rt fn deep_top(d0: Duo, x: U32) -> (Duo, U32) {
+  var d = d0
+  let r = deep_mid(inout d, x)
+  (d, h2(r, dc(d)))
+}
+
+@export
+pub flow deep_panic(x: U32 at sample) -> U32 at sample {
+  let d0: Duo = prev~(^d, Duo { a: 21, b: 22 })
+  let (d, r) = deep_top(d0, x)
+  r
+}
+
+// 18: both arguments write different `inout` variables; the one written first panics first.
+rt fn first_arg(inout p: U32, x: U32) -> U32 {
+  p = (p + 1) % 1000
+  if x % 100 == 11 {
+    panic("first arg") // @FIRST
+  }
+  p * 2
+}
+
+rt fn second_arg(inout q: U32, x: U32) -> U32 {
+  q = (q + 3) % 1000
+  if x % 10 == 1 {
+    panic("second arg") // @SECOND
+  }
+  q * 3
+}
+
+rt fn join2(a: U32, b: U32) -> U32 {
+  a * 10000 + b
+}
+
+rt fn call_args(p0: U32, q0: U32, x: U32) -> (U32, U32, U32) {
+  var p = p0
+  var q = q0
+  let r = join2(first_arg(inout p, x), second_arg(inout q, x))
+  (p, q, h4(r, p, q, x))
+}
+
+rt fn literal_fields(p0: U32, q0: U32, x: U32) -> (U32, U32, U32) {
+  var p = p0
+  var q = q0
+  let d = Duo { b: first_arg(inout p, x), a: second_arg(inout q, x) }
+  (p, q, h4(d.a, d.b, p, q))
+}
+
+rt fn operands(p0: U32, q0: U32, x: U32) -> (U32, U32, U32) {
+  var p = p0
+  var q = q0
+  let r = second_arg(inout q, x) * 10000 + first_arg(inout p, x)
+  (p, q, h4(r, p, q, x + 1))
+}
+
+@export
+pub flow argument_order(x: U32 at sample) -> U32 at sample {
+  let p0: U32 = prev~(^p, 31)
+  let q0: U32 = prev~(^q, 32)
+  let (p, q, r) = call_args(p0, q0, x)
+  r
+}
+
+@export
+pub flow literal_order(x: U32 at sample) -> U32 at sample {
+  let p0: U32 = prev~(^p, 33)
+  let q0: U32 = prev~(^q, 34)
+  let (p, q, r) = literal_fields(p0, q0, x)
+  r
+}
+
+@export
+pub flow operand_order(x: U32 at sample) -> U32 at sample {
+  let p0: U32 = prev~(^p, 35)
+  let q0: U32 = prev~(^q, 36)
+  let (p, q, r) = operands(p0, q0, x)
+  r
+}
+
+// The order with one variable written by each argument, element and field (spec §3.5, §5.2).
+rt fn next_k(inout k: U32) -> U32 {
+  k = k + 1
+  k
+}
+
+rt fn three(a: U32, b: U32, c: U32) -> U32 {
+  a * 10000 + b * 100 + c
+}
+
+rt fn order_step(x: U32) -> U32 {
+  var k: U32 = x % 7
+  var ys = [1000, 1001, 1002, 1003]
+  ys[next_k(inout k) % 4] = next_k(inout k)
+  let c1 = h4(ys[0], ys[1], ys[2], ys[3])
+  ys[next_k(inout k) % 4] = ys[next_k(inout k) % 4] + next_k(inout k)
+  let c2 = h4(ys[0], ys[1], ys[2], ys[3])
+  let c3 = three(next_k(inout k), next_k(inout k), next_k(inout k))
+  let d = Duo { b: next_k(inout k), a: next_k(inout k) }
+  let t = (next_k(inout k), next_k(inout k))
+  let es = [next_k(inout k), next_k(inout k), next_k(inout k)]
+  let s = next_k(inout k) * 100 + next_k(inout k)
+  h4(h4(c1, c2, c3, dc(d)), t.0 * 100 + t.1, es[0] * 10000 + es[1] * 100 + es[2], s * 100 + k)
+}
+
+@export
+pub flow order_values(x: U32 at sample) -> U32 at sample {
+  order_step(x)
+}
+
+test "a constant index out of range" {
+  let x: [U32; 8] = [2, 3, 4, 5, 6, 8, 9, 10]
+  let want: [U32; 8] = [15002011, 12003015, 12004012, 12005012, 4006012, 12008004, 6009012, 6010006]
+  let o = constant_index.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a constant index out of range panics (1)" {
+  let x: [U32; 3] = [3, 4, 777]
+  let o = constant_index.render(x, 48000.0) //~ PANIC "a constant index out of range panics (1)"
+  assert o.out[0] == 13003011
+}
+
+test "a constant index out of range panics (2)" {
+  let x: [U32; 1] = [888]
+  let o = constant_index.render(x, 48000.0) //~ PANIC "a constant index out of range panics (2)"
+  assert o.out[0] == 0
+}
+
+test "a run time index out of range" {
+  let x: [U32; 8] = [3, 4, 6, 7, 9, 10, 12, 13]
+  let want: [U32; 8] = [13013, 4003, 3004, 7004, 6006, 10009, 9010, 13010]
+  let o = run_time_index.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a run time index out of range panics (1)" {
+  let x: [U32; 3] = [3, 4, 5]
+  let o = run_time_index.render(x, 48000.0) //~ PANIC "a run time index out of range panics (1)"
+  assert o.out[0] == 13013
+}
+
+test "a run time index out of range panics (2)" {
+  let x: [U32; 1] = [8]
+  let o = run_time_index.render(x, 48000.0) //~ PANIC "a run time index out of range panics (2)"
+  assert o.out[0] == 0
+}
+
+test "a run time index out of range on four" {
+  let x: [U32; 8] = [5, 6, 7, 8, 10, 11, 12, 13]
+  let want: [U32; 8] = [19018, 6016, 17019, 7017, 7005, 11006, 8007, 12008]
+  let o = run_time_index_four.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a run time index out of range on four panics (1)" {
+  let x: [U32; 3] = [5, 6, 14]
+  let o = run_time_index_four.render(x, 48000.0) //~ PANIC "a run time index out of range on four panics (1)"
+  assert o.out[0] == 19018
+}
+
+test "a run time index out of range on four panics (2)" {
+  let x: [U32; 1] = [9]
+  let o = run_time_index_four.render(x, 48000.0) //~ PANIC "a run time index out of range on four panics (2)"
+  assert o.out[0] == 0
+}
+
+test "a panic two calls deep" {
+  let x: [U32; 8] = [7, 14, 23, 38, 52, 66, 71, 85]
+  let want: [U32; 8] = [5237, 36916, 304, 31215, 61678, 91693, 21545, 50952]
+  let o = deep_panic.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "a panic two calls deep panics (1)" {
+  let x: [U32; 3] = [7, 14, 999]
+  let o = deep_panic.render(x, 48000.0) //~ PANIC "a panic two calls deep panics (1)"
+  assert o.out[0] == 5237
+}
+
+test "a panic two calls deep panics (2)" {
+  let x: [U32; 1] = [5001]
+  let o = deep_panic.render(x, 48000.0) //~ PANIC "a panic two calls deep panics (2)"
+  assert o.out[0] == 0
+}
+
+test "the first argument panics first" {
+  let x: [U32; 8] = [2, 3, 4, 5, 6, 8, 9, 10]
+  let want: [U32; 8] = [27830, 99124, 70415, 41706, 12997, 84292, 55583, 26874]
+  let o = argument_order.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the first argument panics first panics (1)" {
+  let x: [U32; 3] = [2, 3, 111]
+  let o = argument_order.render(x, 48000.0) //~ PANIC "the first argument panics first panics (1)"
+  assert o.out[0] == 27830
+}
+
+test "the first argument panics first panics (2)" {
+  let x: [U32; 1] = [21]
+  let o = argument_order.render(x, 48000.0) //~ PANIC "the first argument panics first panics (2)"
+  assert o.out[0] == 0
+}
+
+test "the written order of a struct literal" {
+  let x: [U32; 8] = [2, 3, 4, 5, 6, 8, 9, 10]
+  let want: [U32; 8] = [73141, 43207, 13273, 83342, 53408, 23474, 93543, 63609]
+  let o = literal_order.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the written order of a struct literal panics (1)" {
+  let x: [U32; 3] = [2, 3, 211]
+  let o = literal_order.render(x, 48000.0) //~ PANIC "the written order of a struct literal panics (1)"
+  assert o.out[0] == 73141
+}
+
+test "the written order of a struct literal panics (2)" {
+  let x: [U32; 1] = [31]
+  let o = literal_order.render(x, 48000.0) //~ PANIC "the written order of a struct literal panics (2)"
+  assert o.out[0] == 0
+}
+
+test "the left operand is evaluated first" {
+  let x: [U32; 8] = [2, 3, 4, 5, 6, 8, 9, 10]
+  let want: [U32; 8] = [5062, 75266, 45467, 15668, 85872, 56074, 26275, 96479]
+  let o = operand_order.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the left operand is evaluated first panics (1)" {
+  let x: [U32; 3] = [2, 3, 311]
+  let o = operand_order.render(x, 48000.0) //~ PANIC "the left operand is evaluated first panics (1)"
+  assert o.out[0] == 5062
+}
+
+test "the left operand is evaluated first panics (2)" {
+  let x: [U32; 1] = [41]
+  let o = operand_order.render(x, 48000.0) //~ PANIC "the left operand is evaluated first panics (2)"
+  assert o.out[0] == 0
+}
+
+test "the order shows in the values" {
+  let x: [U32; 8] = [0, 1, 2, 3, 4, 5, 6, 13]
+  let want: [U32; 8] = [30370, 26426, 26815, 57521, 88286, 79400, 87048, 87048]
+  let o = order_values.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}

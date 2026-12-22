@@ -1,0 +1,566 @@
+// onsa.toml
+// [package]
+// name = "calls_values"
+// edition = "2026"
+//
+// [export]
+// prefix = "clv_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.2", "§5.3", "§6.1", "§7", "§11.4", "§12.7", "§13.4", "§14.2"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: the callee writes its move parameter"
+// target = "host"
+// flow = "calls_values.moved_values"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [3, 5, 8, 10, 13, 17, 21, 26, 34, 43], status = 0, output = [87320, 74370, 26526, 26169, 63689, 69103, 6475, 15525, 10237, 81091] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [3, 5, 8, 10, 13, 17, 21, 26, 34, 43], status = 0, output = [87320, 74370, 26526, 26169, 63689, 69103, 6475, 15525, 10237, 81091] },
+// ]
+//
+// [[test.host]]
+// name = "c: by name, by value and through closures"
+// target = "host"
+// flow = "calls_values.called_three_ways"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [4, 7, 12, 15, 18, 23, 28, 39, 46, 51, 64, 77], status = 0, output = [98840, 17396, 18951, 7476, 69779, 46777, 5173, 78478, 13623, 3374, 76345, 63580] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [4, 7, 12, 15, 18, 23, 28, 39, 46, 51, 64, 77], status = 0, output = [98840, 17396, 18951, 7476, 69779, 46777, 5173, 78478, 13623, 3374, 76345, 63580] },
+// ]
+//
+// [[test.host]]
+// name = "c: passed on by inout"
+// target = "host"
+// flow = "calls_values.passed_on"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [2, 9, 14, 19, 27, 33, 38, 44, 57, 61], status = 0, output = [3554, 75753, 23599, 49047, 1249, 60003, 60992, 80019, 66716, 14080] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [2, 9, 14, 19, 27, 33, 38, 44, 57, 61], status = 0, output = [3554, 75753, 23599, 49047, 1249, 60003, 60992, 80019, 66716, 14080] },
+// ]
+//
+// [[test.host]]
+// name = "c: exported functions called inside"
+// target = "host"
+// flow = "calls_values.exports_inside"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [1, 6, 11, 16, 29, 35, 47, 58, 72, 83], status = 0, output = [55838, 95281, 1773, 60063, 7885, 1722, 34516, 58256, 3057, 88326] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [1, 6, 11, 16, 29, 35, 47, 58, 72, 83], status = 0, output = [55838, 95281, 1773, 60063, 7885, 1722, 34516, 58256, 3057, 88326] },
+// ]
+//
+// [[test.host]]
+// name = "c: results dropped, placed and read by field"
+// target = "host"
+// flow = "calls_values.results_placed"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [2, 5, 7, 12, 16, 22, 31, 41, 50, 66], status = 0, output = [44291, 38246, 8955, 43749, 51842, 43950, 9030, 33504, 92829, 41786] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [2, 5, 7, 12, 16, 22, 31, 41, 50, 66], status = 0, output = [44291, 38246, 8955, 43749, 51842, 43950, 9030, 33504, 92829, 41786] },
+// ]
+//
+// [[test.host]]
+// name = "c: results placed in the flow"
+// target = "host"
+// flow = "calls_values.results_in_flow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [3, 6, 10, 13, 24, 36, 45, 55, 68, 79], status = 0, output = [34431, 8743, 85146, 1486, 38857, 45168, 48734, 41988, 37579, 16276] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [3, 6, 10, 13, 24, 36, 45, 55, 68, 79], status = 0, output = [34431, 8743, 85146, 1486, 38857, 45168, 48734, 41988, 37579, 16276] },
+// ]
+//
+// [[test.host]]
+// name = "c: early returns in and out of loops"
+// target = "host"
+// flow = "calls_values.early_returns"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [1, 4, 9, 16, 25, 36, 49, 64, 81, 100], status = 0, output = [79452, 15609, 40624, 77769, 79234, 79222, 41912, 7216, 54660, 98511] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [1, 4, 9, 16, 25, 36, 49, 64, 81, 100], status = 0, output = [79452, 15609, 40624, 77769, 79234, 79222, 41912, 7216, 54660, 98511] },
+// ]
+//
+// [[test.host]]
+// name = "c: an exported function from outside"
+// target = "host"
+// fn = "calls_values.pub_mix"
+// steps = [
+//   { call = "fn", args = { a = 17, b = 5 }, status = 0, result = 532 },
+//   { call = "fn", args = { a = 900, b = 1008 }, status = 0, result = 656 },
+// ]
+//
+// [[test.host]]
+// name = "c: an exported function that calls the exports"
+// target = "host"
+// fn = "calls_values.pub_loop"
+// steps = [
+//   { call = "fn", args = { k = 1 }, status = 0, result = 952527 },
+//   { call = "fn", args = { k = 9 }, status = 0, result = 548301 },
+//   { call = "fn", args = { k = 40 }, status = 0, result = 143202 },
+// ]
+
+// M6-05 U4/t (spec §5.2, §6.1, §7, §12.7, §13.4, §14.2): calls that a back end may expand at the place of the call: `move` parameters, the same function by name, as a value and
+// through closures, `inout` forwarded, exports called inside, results placed or dropped, early returns out of loops. Every value is a different number; the expected values follow from
+// the value semantics of the spec and are computed by a model of the source. Forms 9 to 14 of the work order.
+
+struct Duo {
+  a: U32,
+  b: U32,
+}
+
+struct Quad {
+  l: Duo,
+  r: Duo,
+}
+
+struct Four {
+  a: U32,
+  b: U32,
+  arr: [U32; 3],
+}
+
+struct Op {
+  f: rt fn(Duo) -> Duo,
+  n: U32,
+}
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  ((h % 100003) * 31 + (a % 100003)) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a, b), c), d)
+}
+
+rt fn dc(d: Duo) -> U32 {
+  d.a * 1000 + d.b
+}
+
+rt fn fc(p: Four) -> U32 {
+  h4(p.a, p.b, p.arr[0], h2(p.arr[1], p.arr[2]))
+}
+
+// 9: the callee writes its `move` parameter and the caller reads the original after. `chew_once` is called from one function, the others from two.
+rt fn chew_once(move p: Four, v: U32) -> U32 {
+  p.a = v % 1000
+  p.arr[v % 3] = p.b
+  p.b = (v + 1) % 1000
+  fc(p)
+}
+
+rt fn bump_four(inout p: Four) {
+  p.a = (p.a + 1) % 1000
+  p.arr[0] = (p.arr[0] + 3) % 1000
+}
+
+rt fn chew_two(move p: Four, v: U32) -> U32 {
+  p.b = v % 1000
+  p.arr[(v + 1) % 3] = p.a
+  p.a = (v + 2) % 1000
+  bump_four(inout p)
+  fc(p)
+}
+
+rt fn chew_tuple(move t: (U32, U32), v: U32) -> U32 {
+  t = (t.1, v % 1000)
+  t.0 * 1000 + t.1
+}
+
+rt fn chew_arr(move a: [U32; 4], v: U32) -> U32 {
+  a[v % 4] = v % 1000
+  a[(v + 1) % 4] = a[v % 4] + 1
+  h4(a[0], a[1], a[2], a[3])
+}
+
+rt fn one_user(p: Four, x: U32) -> U32 {
+  var k = p
+  var acc: U32 = 0
+  for i in 0 ..< 3 {
+    let r = chew_once(k, x + i)
+    acc = h4(acc, r, fc(k), i)
+    k.a = (k.a + 1) % 1000
+  }
+  h2(acc, fc(p))
+}
+
+rt fn user_a(p: Four, t: (U32, U32), x: U32) -> U32 {
+  let r = chew_two(p, x)
+  let s = chew_tuple(t, x + 1)
+  h4(r, fc(p), s, t.0 * 1000 + t.1)
+}
+
+rt fn user_b(q: Quad, ar: [U32; 4], x: U32) -> U32 {
+  let p = Four { a: q.l.a, b: q.r.b, arr: [q.l.b, q.r.a, x % 1000] }
+  let r = chew_two(p, x + 5)
+  let s = chew_tuple((q.l.a, q.r.a), x + 2)
+  let c = chew_arr(ar, x)
+  let d = chew_arr(ar, x + 1)
+  h4(h4(r, fc(p), s, dc(q.l)), c, d, h4(ar[0], ar[1], ar[2], ar[3]))
+}
+
+rt fn move_step(p0: Four, x: U32) -> (Four, U32) {
+  var p = p0
+  let a = one_user(p, x)
+  let b = user_a(p, (p.arr[1], p.arr[2]), x)
+  let c = user_b(Quad { l: Duo { a: p.a, b: p.b }, r: Duo { a: p.arr[0], b: x % 1000 } }, [p.a, p.b, p.arr[x % 3], x % 100], x)
+  let r = h4(a, b, c, fc(p))
+  p = Four { a: (p.arr[0] + x) % 1000, b: p.a, arr: [p.b, p.arr[2], p.arr[1]] }
+  (p, r)
+}
+
+@export
+pub flow moved_values(x: U32 at sample) -> U32 at sample {
+  let p0: Four = prev~(^p, Four { a: 81, b: 82, arr: [83, 84, 85] })
+  let (p, r) = move_step(p0, x)
+  r
+}
+
+// 10: a function that takes and returns a small struct is called by name, by a function value and through closures that capture.
+rt fn turn(p: Duo) -> Duo {
+  Duo { a: (p.b + 1) % 1000, b: (p.a + 2) % 1000 }
+}
+
+rt fn flip(p: Duo) -> Duo {
+  Duo { a: p.b, b: p.a }
+}
+
+rt fn via(f: rt fn(Duo) -> Duo, p: Duo) -> Duo {
+  f.(p)
+}
+
+rt fn via_bang(f: rt fn!(Duo) -> Duo, p: Duo) -> Duo {
+  f.(p)
+}
+
+rt fn twice_bang(f: rt fn!(Duo) -> Duo, p: Duo) -> Duo {
+  f.(f.(p))
+}
+
+rt fn call_step(p: Duo, x: U32) -> (Duo, U32) {
+  let r1 = turn(p)
+  let g: rt fn(Duo) -> Duo = turn
+  let r2 = g.(r1)
+  let r3 = via(turn, r2)
+  let pick: rt fn(Duo) -> Duo = if x % 2 == 0 { turn } else { flip }
+  let r4 = pick.(r3)
+  var k = x % 100
+  let j = Duo { a: x % 7, b: x % 11 }
+  let r5 = via_bang(fn(q: Duo) -> Duo { Duo { a: (q.a + k) % 1000, b: (q.b + j.a * 10 + j.b + r4.a) % 1000 } }, r4)
+  k = k + 1
+  let r6 = via_bang(fn(q: Duo) -> Duo { Duo { a: (q.b + k + p.a) % 1000, b: (q.a + r1.b) % 1000 } }, r5)
+  let r7 = via(flip, r6)
+  let r8 = via_bang(turn, r7)
+  let r9 = twice_bang(fn(q: Duo) -> Duo { Duo { a: (q.b + j.a) % 1000, b: (q.a + j.b + r8.a) % 1000 } }, r8)
+  let op = Op { f: turn, n: x % 13 }
+  let r10 = op.f.(r9)
+  let code = h4(h4(dc(r1), dc(r2), dc(r3), dc(r4)), h4(dc(r5), dc(r6), dc(r7), dc(r8)), h2(dc(r9), dc(r10)), op.n + dc(p))
+  (r10, code)
+}
+
+@export
+pub flow called_three_ways(x: U32 at sample) -> U32 at sample {
+  let p0: Duo = prev~(^p, Duo { a: 86, b: 87 })
+  let (p, r) = call_step(p0, x)
+  r
+}
+
+// 11: the callee passes a struct it received, and the result it builds, `inout` to another function.
+rt fn tweak(inout p: Duo, v: U32) {
+  let a = p.a
+  p.a = (p.b + v) % 1000
+  p.b = a
+}
+
+rt fn relay(p: Duo, v: U32) -> Duo {
+  var r = Duo { a: (p.a + v) % 1000, b: p.b }
+  tweak(inout r, v)
+  var c = p
+  tweak(inout c, v + 1)
+  Duo { a: (r.a + c.b) % 1000, b: (r.b + c.a + p.a) % 1000 }
+}
+
+rt fn forward(inout w: Quad, p: Duo, v: U32) -> Duo {
+  tweak(inout w.l, v)
+  var r = p
+  tweak(inout r, w.l.a)
+  w.r = r
+  tweak(inout w.r, 1)
+  r
+}
+
+rt fn outer_forward(inout s: Quad, p: Duo, v: U32) -> U32 {
+  let before = s.l
+  let got = forward(inout s, p, v)
+  let again = forward(inout s, got, v + 2)
+  h4(dc(before), dc(got), dc(again), h4(dc(s.l), dc(s.r), dc(p), v % 1000))
+}
+
+rt fn pass_step(w0: Quad, x: U32) -> (Quad, U32) {
+  var w = w0
+  let r1 = relay(w.l, x % 1000)
+  let r2 = relay(r1, (x + 3) % 1000)
+  let c = outer_forward(inout w, r2, x % 1000)
+  (w, h4(dc(r1), dc(r2), c, dc(w.l)))
+}
+
+@export
+pub flow passed_on(x: U32 at sample) -> U32 at sample {
+  let w0: Quad = prev~(^w, Quad { l: Duo { a: 88, b: 89 }, r: Duo { a: 90, b: 91 } })
+  let (w, r) = pass_step(w0, x)
+  r
+}
+
+// 12: an exported function is also called from inside, by name and as a value.
+@export
+pub rt fn pub_mix(a: U32, b: U32) -> U32 {
+  (a * 31 + b) % 1009
+}
+
+@export
+pub rt fn pub_bump(inout n: U32, v: U32) -> U32 {
+  n = (n + v) % 1009
+  n * 2
+}
+
+rt fn apply2(f: rt fn(U32, U32) -> U32, a: U32, b: U32) -> U32 {
+  f.(a, b)
+}
+
+@export
+pub fn pub_loop(k: U32) -> U32 {
+  var acc: U32 = 1
+  var n: U32 = 0
+  for i in 0 ..< k {
+    acc = pub_mix(acc, i)
+    let d = pub_bump(inout n, acc)
+    acc = apply2(pub_mix, d, acc)
+  }
+  acc * 1009 + n
+}
+
+rt fn inside_step(n0: U32, x: U32) -> (U32, U32) {
+  var n = n0
+  let a = pub_mix(x % 1000, n)
+  let g: rt fn(U32, U32) -> U32 = pub_mix
+  let b = g.(a, x % 500)
+  let c = apply2(pub_mix, b, a)
+  let d = pub_bump(inout n, c)
+  let e = pub_bump(inout n, d)
+  (n, h4(a, b, c, d * 10000 + e))
+}
+
+@export
+pub flow exports_inside(x: U32 at sample) -> U32 at sample {
+  let n0: U32 = prev~(^n, 7)
+  let (n, r) = inside_step(n0, x)
+  h2(r, pub_mix(x % 700, n))
+}
+
+// 13: a result is thrown away, put straight into an element of an array or a field of a struct, or only one field of it is read.
+rt fn make_duo(n: U32) -> Duo {
+  Duo { a: n % 1000, b: (n * 7) % 1000 }
+}
+
+rt fn grow(d: Duo, n: U32) -> Duo {
+  Duo { a: (d.b + n) % 1000, b: (d.a * 3 + 1) % 1000 }
+}
+
+rt fn counted(inout c: U32, v: U32) -> Duo {
+  c = c + 1
+  Duo { a: c, b: v % 1000 }
+}
+
+rt fn make_four(n: U32) -> [U32; 4] {
+  [n % 1000, (n + 1) % 1000, (n + 2) % 1000, (n + 3) % 1000]
+}
+
+rt fn make_pair(n: U32) -> (U32, U32) {
+  ((n + 4) % 1000, (n + 5) % 1000)
+}
+
+rt fn place_step(s0: Quad, x: U32) -> (Quad, U32) {
+  var c: U32 = 0
+  let _ = counted(inout c, x)
+  let _ = make_duo(x)
+  var es = [make_duo(1), make_duo(2), make_duo(3)]
+  es[x % 3] = counted(inout c, x + 1)
+  es[(x + 1) % 3] = grow(es[x % 3], x % 1000)
+  es[(x + 2) % 3] = grow(es[(x + 2) % 3], 3)
+  let fa = counted(inout c, 5).a
+  let fb = make_duo(x + 9).b
+  let fe = make_four(x)[x % 4]
+  let ft = make_pair(x).1
+  var w = Quad { l: make_duo(x), r: make_duo(x + 1) }
+  w.l = grow(w.l, 2)
+  w.r = grow(w.l, 3)
+  w.l = grow(w.r, w.l.a)
+  let s = Quad { l: grow(s0.r, x % 100), r: grow(s0.l, c) }
+  let only = grow(s0.l, x % 50).b
+  let code = h4(h4(dc(es[0]), dc(es[1]), dc(es[2]), fa * 100 + c), fb * 1000 + fe, ft * 1000 + only, h4(dc(w.l), dc(w.r), dc(s.l), dc(s.r)))
+  (s, code)
+}
+
+@export
+pub flow results_placed(x: U32 at sample) -> U32 at sample {
+  let s0: Quad = prev~(^s, Quad { l: Duo { a: 92, b: 93 }, r: Duo { a: 94, b: 95 } })
+  let (s, r) = place_step(s0, x)
+  r
+}
+
+// The same in the body of the flow: a field of a struct literal is the result of a call, and only a field of a result is read.
+@export
+pub flow results_in_flow(x: U32 at sample) -> U32 at sample {
+  let s0: Quad = prev~(^s, Quad { l: Duo { a: 96, b: 97 }, r: Duo { a: 98, b: 99 } })
+  let s = Quad { l: grow(s0.r, x % 100), r: grow(s0.l, 1) }
+  let t = grow(s0.l, x % 50).b
+  let es = [make_duo(x), grow(s.l, 4), make_duo(t)]
+  h4(dc(s.l), dc(s.r), t + dc(es[x % 3]), make_four(x)[(x + 2) % 4])
+}
+
+// 14: early `return` of a function called in a loop, also out of two loops.
+rt fn first_over(q: [U32; 4], lim: U32) -> (U32, U32) {
+  for i in 0 ..< 4 {
+    if q[i] > lim {
+      return (i, q[i])
+    }
+  }
+  (9, 0)
+}
+
+rt fn find_cell(g: [[U32; 3]; 2], key: U32) -> Duo {
+  for i in 0 ..< 2 {
+    for j in 0 ..< 3 {
+      if g[i][j] % 5 == key {
+        return Duo { a: i, b: j }
+      }
+    }
+  }
+  Duo { a: 7, b: 8 }
+}
+
+rt fn spin(start: U32, lim: U32) -> Duo {
+  var n = start
+  var m: U32 = 0
+  while true {
+    n = n + 3
+    m = m + 1
+    if n % lim == 0 {
+      return Duo { a: n, b: m }
+    }
+  }
+}
+
+rt fn search_step(x: U32) -> U32 {
+  var acc: U32 = 0
+  var last = Duo { a: x % 1000, b: (x + 1) % 1000 }
+  for r in 0 ..< 3 {
+    for s in 0 ..< 3 {
+      let q = [(x + r) % 17, (x + s * 5) % 19, (x * 3 + r + s) % 23, (last.a + s) % 29]
+      let (i, v) = first_over(q, (x + r * 2 + s) % 15)
+      let c = find_cell([[q[0], q[1], q[2]], [q[3], v, last.b]], (x + r + s) % 5)
+      acc = h4(acc, i * 100 + v, dc(c), dc(last))
+      if c.a == 7 {
+        continue
+      }
+      last = c
+    }
+    let t = spin((x + r) % 100, 2)
+    let u = spin(acc % 100, 7)
+    acc = h4(acc, dc(t), dc(u), dc(last))
+  }
+  acc
+}
+
+@export
+pub flow early_returns(x: U32 at sample) -> U32 at sample {
+  search_step(x)
+}
+
+test "the callee writes its move parameter" {
+  let x: [U32; 10] = [3, 5, 8, 10, 13, 17, 21, 26, 34, 43]
+  let want: [U32; 10] = [87320, 74370, 26526, 26169, 63689, 69103, 6475, 15525, 10237, 81091]
+  let o = moved_values.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "by name, by value and through closures" {
+  let x: [U32; 12] = [4, 7, 12, 15, 18, 23, 28, 39, 46, 51, 64, 77]
+  let want: [U32; 12] = [98840, 17396, 18951, 7476, 69779, 46777, 5173, 78478, 13623, 3374, 76345, 63580]
+  let o = called_three_ways.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "passed on by inout" {
+  let x: [U32; 10] = [2, 9, 14, 19, 27, 33, 38, 44, 57, 61]
+  let want: [U32; 10] = [3554, 75753, 23599, 49047, 1249, 60003, 60992, 80019, 66716, 14080]
+  let o = passed_on.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "exported functions called inside" {
+  let x: [U32; 10] = [1, 6, 11, 16, 29, 35, 47, 58, 72, 83]
+  let want: [U32; 10] = [55838, 95281, 1773, 60063, 7885, 1722, 34516, 58256, 3057, 88326]
+  let o = exports_inside.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "results dropped, placed and read by field" {
+  let x: [U32; 10] = [2, 5, 7, 12, 16, 22, 31, 41, 50, 66]
+  let want: [U32; 10] = [44291, 38246, 8955, 43749, 51842, 43950, 9030, 33504, 92829, 41786]
+  let o = results_placed.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "results placed in the flow" {
+  let x: [U32; 10] = [3, 6, 10, 13, 24, 36, 45, 55, 68, 79]
+  let want: [U32; 10] = [34431, 8743, 85146, 1486, 38857, 45168, 48734, 41988, 37579, 16276]
+  let o = results_in_flow.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "early returns in and out of loops" {
+  let x: [U32; 10] = [1, 4, 9, 16, 25, 36, 49, 64, 81, 100]
+  let want: [U32; 10] = [79452, 15609, 40624, 77769, 79234, 79222, 41912, 7216, 54660, 98511]
+  let o = early_returns.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "an exported function from outside" {
+  assert pub_mix(17, 5) == 532
+  assert pub_mix(900, 1008) == 656
+}
+
+test "an exported function that calls the exports" {
+  assert pub_loop(1) == 952527
+  assert pub_loop(9) == 548301
+  assert pub_loop(40) == 143202
+}

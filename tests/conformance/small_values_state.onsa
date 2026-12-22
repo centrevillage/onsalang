@@ -1,0 +1,530 @@
+// onsa.toml
+// [package]
+// name = "small_values_state"
+// edition = "2026"
+//
+// [export]
+// prefix = "svs_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§5.1", "§5.4", "§7", "§11.2", "§11.4", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: arrays bound by match, run time index"
+// target = "host"
+// flow = "small_values_state.bound_arrays"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610], status = 0, output = [1114, 15505, 64682, 66477, 44114, 26124, 15066, 51890, 17921, 95508, 80626, 54501, 21563, 33158] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610], status = 0, output = [1114, 15505, 64682, 66477, 44114, 26124, 15066, 51890, 17921, 95508, 80626, 54501, 21563, 33158] },
+// ]
+//
+// [[test.host]]
+// name = "c: an option overwritten with None"
+// target = "host"
+// flow = "small_values_state.option_state"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 6, 4, 9, 5, 7, 12, 15, 8, 10, 18, 11], status = 0, output = [3097, 90858, 48787, 8983, 79659, 36505, 7101, 42594, 13329, 44244, 10104, 31396, 8014, 34862] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 6, 4, 9, 5, 7, 12, 15, 8, 10, 18, 11], status = 0, output = [3097, 90858, 48787, 8983, 79659, 36505, 7101, 42594, 13329, 44244, 10104, 31396, 8014, 34862] },
+// ]
+//
+// [[test.host]]
+// name = "c: options of a tuple and of an array"
+// target = "host"
+// flow = "small_values_state.option_arrays"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 16, input = [2, 3, 5, 4, 10, 9, 17, 6, 13, 24, 7, 11, 31, 15, 45, 8], status = 0, output = [19813, 61199, 82887, 19018, 4404, 69150, 68725, 51609, 95099, 50228, 18844, 2930, 14148, 77393, 81751, 48352] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 16, input = [2, 3, 5, 4, 10, 9, 17, 6, 13, 24, 7, 11, 31, 15, 45, 8], status = 0, output = [19813, 61199, 82887, 19018, 4404, 69150, 68725, 51609, 95099, 50228, 18844, 2930, 14148, 77393, 81751, 48352] },
+// ]
+//
+// [[test.host]]
+// name = "c: inout of the whole struct and of fields"
+// target = "host"
+// flow = "small_values_state.inout_fields"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [4, 7, 9, 11, 12, 16, 19, 23, 26, 29, 33, 41], status = 0, output = [95236, 19999, 2353, 63227, 93827, 82314, 16458, 37625, 59607, 1105, 90940, 40884] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [4, 7, 9, 11, 12, 16, 19, 23, 26, 29, 33, 41], status = 0, output = [95236, 19999, 2353, 63227, 93827, 82314, 16458, 37625, 59607, 1105, 90940, 40884] },
+// ]
+//
+// [[test.host]]
+// name = "c: an enum in the state"
+// target = "host"
+// flow = "small_values_state.enum_state"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 20, input = [7, 32, 33, 9, 58, 56, 71, 77, 70, 57, 69, 59, 2, 51, 44, 22, 17, 78, 67, 66], status = 0, output = [66433, 12195, 95469, 90587, 27820, 12496, 38951, 65988, 8575, 78617, 818, 64459, 91516, 66765, 77778, 64783, 3013, 7505, 2342, 76484] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 20, input = [7, 32, 33, 9, 58, 56, 71, 77, 70, 57, 69, 59, 2, 51, 44, 22, 17, 78, 67, 66], status = 0, output = [66433, 12195, 95469, 90587, 27820, 12496, 38951, 65988, 8575, 78617, 818, 64459, 91516, 66765, 77778, 64783, 3013, 7505, 2342, 76484] },
+// ]
+//
+// [[test.host]]
+// name = "c: the variant is changed in the arm"
+// target = "host"
+// flow = "small_values_state.enum_rewrite"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 18, input = [35, 30, 76, 14, 41, 4, 3, 74, 70, 2, 49, 28, 55, 72, 29, 57, 61, 32], status = 0, output = [73035, 34665, 87539, 99219, 128, 29572, 128, 12260, 90416, 1587, 34833, 57412, 78494, 94250, 128, 69583, 47485, 30596] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 18, input = [35, 30, 76, 14, 41, 4, 3, 74, 70, 2, 49, 28, 55, 72, 29, 57, 61, 32], status = 0, output = [73035, 34665, 87539, 99219, 128, 29572, 128, 12260, 90416, 1587, 34833, 57412, 78494, 94250, 128, 69583, 47485, 30596] },
+// ]
+//
+// [[test.host]]
+// name = "c: values built from their old selves"
+// target = "host"
+// flow = "small_values_state.change_places"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [4, 5, 9, 1, 2, 16, 17, 23, 30, 41, 52, 63], status = 0, output = [96299, 40334, 84730, 44615, 27100, 81602, 99684, 26761, 95117, 92319, 86590, 55151] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [4, 5, 9, 1, 2, 16, 17, 23, 30, 41, 52, 63], status = 0, output = [96299, 40334, 84730, 44615, 27100, 81602, 99684, 26761, 95117, 92319, 86590, 55151] },
+// ]
+//
+// [[test.host]]
+// name = "c: the state changes places in the flow"
+// target = "host"
+// flow = "small_values_state.places_in_flow"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [6, 1, 9, 3, 14, 12, 27, 31, 40, 58], status = 0, output = [35006, 33836, 51147, 44107, 34605, 27560, 87575, 22687, 42151, 18822] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [6, 1, 9, 3, 14, 12, 27, 31, 40, 58], status = 0, output = [35006, 33836, 51147, 44107, 34605, 27560, 87575, 22687, 42151, 18822] },
+// ]
+
+// M6-05 U3/t (spec §5.1, §5.4, §12.7, §13.4): small structs, tuples, `Option`, short arrays and enums that a back end may keep in registers. Every value is a different number,
+// so a value read from a stale register, a store that is left out or two places that share one gives another hash. The expected values follow from the value semantics of §5.1 and
+// are computed by a model of the source, not by an implementation. Forms 1 (run time index), 2, 3, 6 and 7 of the work order.
+
+struct Pick {
+  two: [U32; 2],
+  three: [U32; 3],
+  four: [U32; 4],
+  tag: U32,
+}
+
+struct Duo {
+  a: U32,
+  b: U32,
+}
+
+struct Nest {
+  p: Duo,
+  q: Duo,
+  n: U32,
+  arr: [U32; 3],
+}
+
+const PICK0: Pick = Pick { two: [11, 12], three: [13, 14, 15], four: [16, 17, 18, 19], tag: 20 }
+const NEST0: Nest = Nest { p: Duo { a: 21, b: 22 }, q: Duo { a: 23, b: 24 }, n: 25, arr: [26, 27, 28] }
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  ((h % 100003) * 31 + (a % 100003)) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a, b), c), d)
+}
+
+// 1: the arrays bound by `match` are read with an index known only at run time, also after the struct is written again (Copy bindings, spec 5.4).
+rt fn pick_step(inout p: Pick, x: U32) -> U32 {
+  let i = x % 12
+  var acc: U32 = 0
+  match p {
+    Pick { two: a, three: b, four: c, tag: t } => {
+      p = Pick {
+        two: [b[i % 3], x % 1000],
+        three: [a[(i + 1) % 2], c[i % 4], t % 100],
+        four: [(x + 1) % 1000, a[i % 2], b[(i + 2) % 3], c[(i + 3) % 4]],
+        tag: (t + 1) % 1000,
+      }
+      var a2 = a
+      a2[i % 2] = 900 + i
+      acc = h4(a[i % 2] * 1000 + a2[i % 2], b[i % 3], c[i % 4], t)
+    },
+  }
+  h4(acc, p.two[i % 2], p.three[i % 3], p.four[i % 4])
+}
+
+rt fn pick_next(s: Pick, x: U32) -> (Pick, U32) {
+  var p = s
+  let o = pick_step(inout p, x)
+  (p, o)
+}
+
+@export
+pub flow bound_arrays(x: U32 at sample) -> U32 at sample {
+  let s0: Pick = prev~(^s, PICK0)
+  let (s, o) = pick_next(s0, x)
+  o
+}
+
+rt fn held_pair(o: Option[([U32; 2], U32)], i: U32) -> U32 {
+  match o {
+    Some((a, k)) => a[i % 2] * 1000 + a[(k + i) % 2],
+    None => 7,
+  }
+}
+
+rt fn held_three(o: Option[[U32; 3]], i: U32) -> U32 {
+  match o {
+    Some(a) => a[i % 3] * 1000 + a[(i + 1) % 3],
+    None => 9,
+  }
+}
+
+// 3: the state of an `Option` is overwritten with `None`, read again, and set to `Some` again.
+rt fn peek(o: Option[Duo]) -> U32 {
+  match o {
+    Some(d) => d.a * 1000 + d.b,
+    None => 3,
+  }
+}
+
+rt fn duo_next(o0: Option[Duo], x: U32) -> (Option[Duo], U32) {
+  var o = o0
+  var seen = peek(o)
+  if x % 3 == 0 {
+    o = None
+    seen = h2(seen, peek(o))
+    if x % 2 == 0 {
+      o = Some(Duo { a: x % 1000, b: (x + 1) % 1000 })
+    }
+  } else {
+    match o {
+      Some(d) => {
+        o = None
+        seen = h2(seen, peek(o))
+        o = Some(Duo { a: d.b, b: (d.a + x) % 1000 })
+      },
+      None => {
+        o = Some(Duo { a: (x + 2) % 1000, b: (x + 3) % 1000 })
+      },
+    }
+  }
+  (o, h2(seen, peek(o)))
+}
+
+@export
+pub flow option_state(x: U32 at sample) -> U32 at sample {
+  let o0: Option[Duo] = prev~(^o, None)
+  let (o, r) = duo_next(o0, x)
+  r
+}
+
+rt fn arrays_next(p0: Option[([U32; 2], U32)], t0: Option[[U32; 3]], x: U32) -> (Option[([U32; 2], U32)], Option[[U32; 3]], U32) {
+  var p = p0
+  var t = t0
+  let before = h2(held_pair(p, x), held_three(t, x))
+  if x % 4 == 1 {
+    p = None
+    t = None
+  }
+  let mid = h2(held_pair(p, x + 1), held_three(t, x + 1))
+  p = match p {
+    Some((a, k)) => if x % 5 == 0 { None } else { Some(([a[1], (a[0] + x) % 1000], (k + 1) % 1000)) },
+    None => Some(([x % 1000, (x + 4) % 1000], x % 7)),
+  }
+  t = match t {
+    Some(a) => if x % 7 == 3 { None } else { Some([a[2], a[0], (a[1] + x) % 1000]) },
+    None => Some([(x + 5) % 1000, (x + 6) % 1000, (x + 7) % 1000]),
+  }
+  (p, t, h4(before, mid, held_pair(p, x), held_three(t, x + 2)))
+}
+
+@export
+pub flow option_arrays(x: U32 at sample) -> U32 at sample {
+  let p0: Option[([U32; 2], U32)] = prev~(^p, None)
+  let t0: Option[[U32; 3]] = prev~(^t, None)
+  let (p, t, r) = arrays_next(p0, t0, x)
+  r
+}
+
+// 2: a variable of a struct is passed `inout` and its fields are read after; only a field, a nested field and an element are passed `inout` too.
+rt fn mix_duo(inout d: Duo, v: U32) {
+  let a = d.a
+  d.a = (d.b + v) % 1000
+  d.b = (a + 1) % 1000
+}
+
+rt fn add_one(inout n: U32, v: U32) {
+  n = (n + v) % 1000
+}
+
+rt fn mix_nest(inout s: Nest, v: U32) {
+  mix_duo(inout s.p, v)
+  add_one(inout s.q.a, v)
+  s.n = (s.n + s.p.a) % 1000
+}
+
+rt fn both_duo(inout l: Duo, inout r: Duo) {
+  let t = l.a
+  l.a = r.b
+  r.b = t
+}
+
+rt fn nest_next(s0: Nest, x: U32) -> (Nest, U32) {
+  var s = s0
+  let old = s
+  mix_nest(inout s, x % 1000)
+  let c1 = h4(s.p.a, s.p.b, s.q.a, s.n)
+  mix_duo(inout s.p, x + 1)
+  let c2 = h2(s.p.a, s.p.b)
+  add_one(inout s.q.b, x + 2)
+  let c3 = h2(s.q.a, s.q.b)
+  both_duo(inout s.p, inout s.q)
+  let c4 = h4(s.p.a, s.p.b, s.q.a, s.q.b)
+  add_one(inout s.arr[x % 3], x + 3)
+  mix_nest(inout s, (x + 4) % 1000)
+  var d = Duo { a: x % 1000, b: (x + 5) % 1000 }
+  mix_duo(inout d, 3)
+  let c5 = h4(s.n, s.arr[(x + 1) % 3], s.arr[x % 3], d.a * 1000 + d.b)
+  let c0 = h4(old.p.a, old.q.b, old.n, old.arr[x % 3])
+  (s, h4(h4(c0, c1, c2, c3), c4, c5, s.p.a * 1000 + s.q.b))
+}
+
+@export
+pub flow inout_fields(x: U32 at sample) -> U32 at sample {
+  let s0: Nest = prev~(^s, NEST0)
+  let (s, r) = nest_next(s0, x)
+  r
+}
+
+// 6: an enum with several variants that have contents goes through the state and changes its variant.
+enum Var {
+  Two(U32, U32),
+  One(U32),
+  Three([U32; 3]),
+  Nil,
+  Wrap(Duo, U32),
+}
+
+rt fn vnext(s: Var, x: U32) -> Var {
+  match s {
+    Var.Two(a, b) => match x % 3 {
+      0 => Var.One((a + b) % 1000),
+      1 => Var.Three([b, a, x % 1000]),
+      _ => Var.Two(b, (a + x) % 1000),
+    },
+    Var.One(n) => if x % 2 == 0 { Var.Wrap(Duo { a: n, b: x % 1000 }, (n + 1) % 1000) } else { Var.Nil },
+    Var.Three(c) => match x % 3 {
+      0 => Var.Two(c[2], c[0]),
+      1 => Var.Three([c[1], c[2], c[0]]),
+      _ => Var.Nil,
+    },
+    Var.Nil => match x % 3 {
+      0 => Var.Two(x % 1000, (x + 7) % 1000),
+      1 => Var.One(x % 1000),
+      _ => Var.Three([x % 1000, (x + 1) % 1000, (x + 2) % 1000]),
+    },
+    Var.Wrap(d, k) => if x % 2 == 0 { Var.Three([d.b, k, d.a]) } else { Var.Two(k, d.b) },
+  }
+}
+
+rt fn vcode(s: Var) -> U32 {
+  match s {
+    Var.Two(a, b) => h4(1, a, b, 0),
+    Var.One(n) => h4(2, n, 0, 0),
+    Var.Three(c) => h4(3, c[0], c[1], c[2]),
+    Var.Nil => 4,
+    Var.Wrap(d, k) => h4(5, d.a, d.b, k),
+  }
+}
+
+@export
+pub flow enum_state(x: U32 at sample) -> U32 at sample {
+  let s0: Var = prev~(^s, Var.Nil)
+  let s = vnext(s0, x)
+  h2(vcode(s0), vcode(s))
+}
+
+// The target of the `match` is written in the arm with another variant, and the bindings of the arm are read after it.
+rt fn vrewrite(inout s: Var, x: U32) -> U32 {
+  match s {
+    Var.Two(a, b) => {
+      s = Var.One((a + x) % 1000)
+      h4(a, b, vcode(s), 1)
+    },
+    Var.Three(c) => {
+      s = Var.Wrap(Duo { a: c[1], b: x % 1000 }, c[2])
+      h4(c[0], c[1], c[2], vcode(s))
+    },
+    Var.Wrap(d, k) => {
+      s = Var.Two(d.b, k)
+      h4(d.a, d.b, k, vcode(s))
+    },
+    _ => {
+      s = vnext(s, x)
+      vcode(s)
+    },
+  }
+}
+
+rt fn rewrite_next(s0: Var, x: U32) -> (Var, U32) {
+  var s = s0
+  let r = vrewrite(inout s, x)
+  (s, h2(r, vcode(s)))
+}
+
+@export
+pub flow enum_rewrite(x: U32 at sample) -> U32 at sample {
+  let s0: Var = prev~(^s, Var.Nil)
+  let (s, r) = rewrite_next(s0, x)
+  r
+}
+
+// 7: the source is read while the value is built: the fields, the members of a tuple, the elements and the fields of the state change places.
+struct Quad {
+  l: Duo,
+  r: Duo,
+}
+
+struct Swap {
+  p: Duo,
+  t: (U32, U32, U32),
+  ar: [U32; 3],
+  q: Quad,
+}
+
+const SWAP0: Swap = Swap { p: Duo { a: 31, b: 32 }, t: (33, 34, 35), ar: [36, 37, 38], q: Quad { l: Duo { a: 39, b: 40 }, r: Duo { a: 41, b: 42 } } }
+
+rt fn swapped(d: Duo) -> Duo {
+  Duo { a: d.b, b: d.a }
+}
+
+rt fn swap_next(s: Swap, x: U32) -> (Swap, U32) {
+  var p = s.p
+  var t = s.t
+  var ar = s.ar
+  var q = s.q
+  let v = x % 1000
+  p = Duo { a: p.b, b: p.a }
+  let c1 = p.a * 1000 + p.b
+  p = Duo { a: p.b, b: (p.a + v) % 1000 }
+  p = swapped(p)
+  t = (t.2, t.0, t.1)
+  let c2 = h4(t.0, t.1, t.2, c1)
+  t = (t.1, (t.0 + v) % 1000, t.2)
+  ar = [ar[2], ar[0], ar[1]]
+  let c3 = h4(ar[0], ar[1], ar[2], c2)
+  ar = [ar[1], (ar[0] + v) % 1000, ar[2]]
+  ar[x % 3] = ar[(x + 1) % 3]
+  q = Quad { l: q.r, r: q.l }
+  let c4 = h4(q.l.a, q.l.b, q.r.a, q.r.b)
+  q.l = Duo { a: q.l.b, b: q.l.a }
+  q = Quad { l: Duo { a: q.r.a, b: q.l.b }, r: Duo { a: q.l.a, b: (q.r.b + v) % 1000 } }
+  q.l = swapped(q.l)
+  var es = [p, q.l, q.r]
+  es = [es[1], es[2], es[0]]
+  es[0] = Duo { a: es[0].b, b: es[1].a }
+  es[x % 3] = swapped(es[x % 3])
+  let c5 = h4(es[0].a * 1000 + es[0].b, es[1].a * 1000 + es[1].b, es[2].a * 1000 + es[2].b, c4)
+  let next = Swap { p: p, t: t, ar: ar, q: q }
+  let code = h4(h4(c3, p.a, p.b, t.0), t.1, t.2, ar[0])
+  (next, h4(code, ar[1], ar[2], c5))
+}
+
+@export
+pub flow change_places(x: U32 at sample) -> U32 at sample {
+  let s0: Swap = prev~(^s, SWAP0)
+  let (s, r) = swap_next(s0, x)
+  r
+}
+
+// The fields of the state change places in the body of the flow itself.
+@export
+pub flow places_in_flow(x: U32 at sample) -> U32 at sample {
+  let p0: Duo = prev~(^p, Duo { a: 51, b: 52 })
+  let p = Duo { a: p0.b, b: (p0.a + x) % 1000 }
+  let t0: (U32, U32) = prev~(^t, (53, 54))
+  let t = (t0.1, (t0.0 + x) % 1000)
+  let a0: [U32; 3] = prev~(^a, [55, 56, 57])
+  let a = [a0[2], (a0[0] + x) % 1000, a0[1]]
+  h4(h4(p0.a, p0.b, p.a, p.b), t0.0 * 1000 + t0.1, t.0 * 1000 + t.1, h4(a0[0], a0[1], a[0], a[1] * 1000 + a[2]))
+}
+
+test "arrays bound by match, run time index" {
+  let x: [U32; 14] = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610]
+  let want: [U32; 14] = [1114, 15505, 64682, 66477, 44114, 26124, 15066, 51890, 17921, 95508, 80626, 54501, 21563, 33158]
+  let o = bound_arrays.render(x, 48000.0)
+  for i in 0 ..< 14 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "an option overwritten with None" {
+  let x: [U32; 14] = [1, 2, 3, 6, 4, 9, 5, 7, 12, 15, 8, 10, 18, 11]
+  let want: [U32; 14] = [3097, 90858, 48787, 8983, 79659, 36505, 7101, 42594, 13329, 44244, 10104, 31396, 8014, 34862]
+  let o = option_state.render(x, 48000.0)
+  for i in 0 ..< 14 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "options of a tuple and of an array" {
+  let x: [U32; 16] = [2, 3, 5, 4, 10, 9, 17, 6, 13, 24, 7, 11, 31, 15, 45, 8]
+  let want: [U32; 16] = [19813, 61199, 82887, 19018, 4404, 69150, 68725, 51609, 95099, 50228, 18844, 2930, 14148, 77393, 81751, 48352]
+  let o = option_arrays.render(x, 48000.0)
+  for i in 0 ..< 16 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "inout of the whole struct and of fields" {
+  let x: [U32; 12] = [4, 7, 9, 11, 12, 16, 19, 23, 26, 29, 33, 41]
+  let want: [U32; 12] = [95236, 19999, 2353, 63227, 93827, 82314, 16458, 37625, 59607, 1105, 90940, 40884]
+  let o = inout_fields.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "an enum in the state" {
+  let x: [U32; 20] = [7, 32, 33, 9, 58, 56, 71, 77, 70, 57, 69, 59, 2, 51, 44, 22, 17, 78, 67, 66]
+  let want: [U32; 20] = [66433, 12195, 95469, 90587, 27820, 12496, 38951, 65988, 8575, 78617, 818, 64459, 91516, 66765, 77778, 64783, 3013, 7505, 2342, 76484]
+  let o = enum_state.render(x, 48000.0)
+  for i in 0 ..< 20 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the variant is changed in the arm" {
+  let x: [U32; 18] = [35, 30, 76, 14, 41, 4, 3, 74, 70, 2, 49, 28, 55, 72, 29, 57, 61, 32]
+  let want: [U32; 18] = [73035, 34665, 87539, 99219, 128, 29572, 128, 12260, 90416, 1587, 34833, 57412, 78494, 94250, 128, 69583, 47485, 30596]
+  let o = enum_rewrite.render(x, 48000.0)
+  for i in 0 ..< 18 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "values built from their old selves" {
+  let x: [U32; 12] = [4, 5, 9, 1, 2, 16, 17, 23, 30, 41, 52, 63]
+  let want: [U32; 12] = [96299, 40334, 84730, 44615, 27100, 81602, 99684, 26761, 95117, 92319, 86590, 55151]
+  let o = change_places.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "the state changes places in the flow" {
+  let x: [U32; 10] = [6, 1, 9, 3, 14, 12, 27, 31, 40, 58]
+  let want: [U32; 10] = [35006, 33836, 51147, 44107, 34605, 27560, 87575, 22687, 42151, 18822]
+  let o = places_in_flow.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}

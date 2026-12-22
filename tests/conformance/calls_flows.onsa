@@ -1,0 +1,345 @@
+// onsa.toml
+// [package]
+// name = "calls_flows"
+// edition = "2026"
+//
+// [export]
+// prefix = "clf_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// spec = ["§3.5", "§7", "§11.2", "§11.4", "§11.5", "§11.10", "§12.7", "§13.4"]
+// mode = "test"
+// conformance = true
+//
+// [[test.host]]
+// name = "c: large work arrays of functions called twice"
+// target = "host"
+// flow = "calls_flows.work_arrays"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 8, input = [1, 2, 4, 5, 63, 64, 199, 1003], status = 0, output = [9984, 96477, 37127, 53457, 21112, 25229, 61225, 98524] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 8, input = [1, 2, 4, 5, 63, 64, 199, 1003], status = 0, output = [9984, 96477, 37127, 53457, 21112, 25229, 61225, 98524] },
+// ]
+//
+// [[test.host]]
+// name = "c: child flows five levels deep"
+// target = "host"
+// flow = "calls_flows.stacked"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [3, 5, 8, 13, 21, 34, 55, 89, 144, 233], status = 0, output = [24035, 35702, 44092, 34920, 11924, 33131, 85147, 29855, 490, 78884] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [3, 5, 8, 13, 21, 34, 55, 89, 144, 233], status = 0, output = [24035, 35702, 44092, 34920, 11924, 33131, 85147, 29855, 490, 78884] },
+// ]
+//
+// [[test.host]]
+// name = "c: child flows in par~"
+// target = "host"
+// flow = "calls_flows.in_replicas"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 10, input = [2, 7, 9, 16, 28, 33, 47, 60, 75, 91], status = 0, output = [44765, 56706, 16844, 74741, 8077, 11003, 17801, 48091, 15229, 81446] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 10, input = [2, 7, 9, 16, 28, 33, 47, 60, 75, 91], status = 0, output = [44765, 56706, 16844, 74741, 8077, 11003, 17801, 48091, 15229, 81446] },
+// ]
+//
+// [[test.host]]
+// name = "c: child flows stopped by when~"
+// target = "host"
+// flow = "calls_flows.stopped_children"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 4, 5, 9, 12, 13, 14, 17, 21, 24, 25, 30], status = 0, output = [52032, 45436, 79129, 7997, 55207, 57396, 84846, 81580, 73859, 52480, 48176, 5707, 37154, 18456] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 14, input = [1, 2, 3, 4, 5, 9, 12, 13, 14, 17, 21, 24, 25, 30], status = 0, output = [52032, 45436, 79129, 7997, 55207, 57396, 84846, 81580, 73859, 52480, 48176, 5707, 37154, 18456] },
+// ]
+//
+// [[test.host]]
+// name = "c: when~ inside a child flow and on it"
+// target = "host"
+// flow = "calls_flows.stopped_inside"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 14, input = [2, 4, 5, 7, 10, 11, 13, 15, 16, 20, 22, 23, 26, 35], status = 0, output = [61874, 83153, 49440, 79819, 6784, 39131, 8648, 74921, 41327, 90760, 51310, 723, 47068, 2826] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 14, input = [2, 4, 5, 7, 10, 11, 13, 15, 16, 20, 22, 23, 26, 35], status = 0, output = [61874, 83153, 49440, 79819, 6784, 39131, 8648, 74921, 41327, 90760, 51310, 723, 47068, 2826] },
+// ]
+//
+// [[test.host]]
+// name = "c: when~ on the replicas of par~"
+// target = "host"
+// flow = "calls_flows.stopped_replicas"
+// steps = [
+//   { call = "init", config = {}, sample_rate = 8.0, status = 0 },
+//   { call = "process", params = {}, frames = 12, input = [1, 2, 3, 4, 6, 8, 9, 10, 12, 15, 18, 19], status = 0, output = [54334, 12543, 49025, 19844, 30384, 90185, 53149, 7109, 7109, 5350, 67036, 61319] },
+//   { call = "reset" },
+//   { call = "process", params = {}, frames = 12, input = [1, 2, 3, 4, 6, 8, 9, 10, 12, 15, 18, 19], status = 0, output = [54334, 12543, 49025, 19844, 30384, 90185, 53149, 7109, 7109, 5350, 67036, 61319] },
+// ]
+
+// M6-05 U4/t (spec §11.5, §11.10, §12.7, §13.4): calls of functions with large work arrays, and child flows several levels deep, inside `par~` and stopped by `when~`. A state or a work
+// array shared by mistake, or an argument or result left in a register of another call, gives another value. The expected values follow from the spec and are computed by a model of the
+// source (every instance has its own state; a stopped instance keeps its last output, `T.default()` before the first step). Forms 16 and 17 of the work order.
+
+struct Acc: Default {
+  s: U32,
+  k: U32,
+}
+
+struct Duo {
+  a: U32,
+  b: U32,
+}
+
+const ACC0: Acc = Acc { s: 1, k: 2 }
+
+rt fn h2(h: U32, a: U32) -> U32 {
+  ((h % 100003) * 31 + (a % 100003)) % 100003
+}
+
+rt fn h4(a: U32, b: U32, c: U32, d: U32) -> U32 {
+  h2(h2(h2(a, b), c), d)
+}
+
+// 16: a function with a large array as its work variable is called twice from one function; the second call sees nothing of the first.
+rt fn dirty(v: U32, n: U32) -> U32 {
+  var buf: [U32; 200] = [7; 200]
+  for i in 0 ..< n {
+    buf[i] = v + i
+  }
+  var acc: U32 = 0
+  for j in 0 ..< 200 {
+    acc = h2(acc, buf[j])
+  }
+  acc
+}
+
+rt fn dirty_user(x: U32) -> U32 {
+  let a = dirty(x % 1000, 200 - (x % 5))
+  let b = dirty(500 + (x % 100), x % 4)
+  h2(a, b)
+}
+
+rt fn sparse(v: U32) -> U32 {
+  var buf: [U32; 64] = [0; 64]
+  buf[(v * 7) % 64] = v + 1
+  buf[(v * 11) % 64] = v + 2
+  var acc: U32 = 0
+  for j in 0 ..< 64 {
+    acc = h2(acc, buf[j])
+  }
+  acc
+}
+
+rt fn sparse_user(x: U32) -> U32 {
+  let a = sparse(x % 1000)
+  let b = sparse((x + 13) % 1000)
+  h2(a, b)
+}
+
+rt fn filled(v: U32) -> [U32; 64] {
+  var buf: [U32; 64] = [v; 64]
+  for i in 0 ..< 32 {
+    buf[2 * i] = v + i + 1
+  }
+  buf
+}
+
+rt fn filled_user(x: U32) -> U32 {
+  let a = filled(x % 1000)
+  let b = filled(2000 + (x % 100))
+  var c = filled(3000 + (x % 10))
+  c[x % 64] = a[x % 64]
+  h4(a[x % 64], a[(x + 1) % 64], b[x % 64], h2(c[x % 64], c[(x + 1) % 64]))
+}
+
+rt fn pairs(v: U32) -> U32 {
+  var buf: [Duo; 40] = [Duo { a: 3, b: 4 }; 40]
+  for i in 0 ..< v % 37 {
+    buf[i] = Duo { a: v + i, b: buf[(i + 1) % 40].a + i }
+  }
+  var acc: U32 = 0
+  for j in 0 ..< 40 {
+    acc = h4(acc, buf[j].a, buf[j].b, j)
+  }
+  acc
+}
+
+rt fn pairs_user(x: U32) -> U32 {
+  let a = pairs((x % 1000) + 36)
+  let b = pairs((x % 1000) + 1)
+  h2(a, b)
+}
+
+@export
+pub flow work_arrays(x: U32 at sample) -> U32 at sample {
+  h4(dirty_user(x), sparse_user(x), filled_user(x), pairs_user(x))
+}
+
+// 17: child flows several levels deep, each level calls the one below twice.
+rt fn acc_step(a: Acc, x: U32) -> Acc {
+  Acc { s: (a.s * 3 + x) % 1009, k: (a.k + a.s + 1) % 1009 }
+}
+
+rt fn join(a: Acc, b: Acc) -> Acc {
+  Acc { s: (a.s * 31 + b.s) % 1009, k: (a.k * 7 + b.k) % 1009 }
+}
+
+rt fn ac(a: Acc) -> U32 {
+  a.s * 1009 + a.k
+}
+
+flow leaf(x: U32 at sample) -> Acc at sample {
+  let a: Acc = prev~(^n, ACC0)
+  let n = acc_step(a, x)
+  n
+}
+
+flow lv1(x: U32 at sample) -> Acc at sample {
+  let a = leaf~(x)
+  let b = leaf~((a.s + 5) % 1009)
+  join(a, b)
+}
+
+flow lv2(x: U32 at sample) -> Acc at sample {
+  let a = lv1~(x)
+  let b = lv1~((x + 101) % 1009)
+  join(a, b)
+}
+
+flow lv3(x: U32 at sample) -> Acc at sample {
+  let p: U32 = prev~(^q, 9)
+  let a = lv2~(p)
+  let q = (a.s + x) % 1009
+  let b = lv2~(q)
+  join(a, b)
+}
+
+flow lv4(x: U32 at sample) -> Acc at sample {
+  let a = lv3~((x + 17) % 1009)
+  let b = lv3~(a.k)
+  join(a, b)
+}
+
+flow lv5(x: U32 at sample) -> Acc at sample {
+  let a = lv4~(x)
+  let b = lv4~((x + a.s) % 1009)
+  join(b, a)
+}
+
+@export
+pub flow stacked(x: U32 at sample) -> U32 at sample {
+  let a = lv5~(x % 1009)
+  let b = lv3~(a.s)
+  h2(ac(a), ac(b))
+}
+
+// The same child flows inside `par~`.
+@export
+pub flow in_replicas(x: U32 at sample) -> U32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    lv2~((x + i * 37) % 1009)
+  }
+  let zs = par~ i in 0 ..< 4 {
+    leaf~((x + i) % 1009)
+  }
+  h4(ac(ys[0]), ac(ys[1]), ac(ys[2]), h2(ac(zs[x % 4]), ac(zs[(x + 1) % 4])))
+}
+
+// Child flows stopped by `when~`: a stopped instance keeps its last output and its state (spec §11.10).
+flow gated_pair(x: U32 at sample) -> Acc at sample {
+  let a = leaf~(x).when~(x % 2 == 0)
+  let b = leaf~((a.s + x) % 1009).when~(x % 5 != 0)
+  join(a, b)
+}
+
+flow replica_pair(x: U32 at sample) -> Acc at sample {
+  let ys = par~ i in 0 ..< 2 {
+    leaf~((x + i * 3) % 1009)
+  }
+  join(ys[0], ys[1])
+}
+
+@export
+pub flow stopped_children(x: U32 at sample) -> U32 at sample {
+  let a = leaf~(x % 1009).when~(x % 3 != 0)
+  let b = lv2~(x % 1009).when~(x % 4 != 1)
+  let c = replica_pair~(x % 1009).when~(x % 3 == 0)
+  h4(ac(a), ac(b), ac(c), 1)
+}
+
+@export
+pub flow stopped_inside(x: U32 at sample) -> U32 at sample {
+  let a = gated_pair~(x % 1009)
+  let b = gated_pair~((x + 3) % 1009).when~(x % 3 != 1)
+  h2(ac(a), ac(b))
+}
+
+@export
+pub flow stopped_replicas(x: U32 at sample) -> U32 at sample {
+  let ys = par~ i in 0 ..< 3 {
+    lv1~((x + i) % 1009).when~(x % (i + 2) != 0)
+  }
+  h4(ac(ys[0]), ac(ys[1]), ac(ys[2]), 2)
+}
+
+test "large work arrays of functions called twice" {
+  let x: [U32; 8] = [1, 2, 4, 5, 63, 64, 199, 1003]
+  let want: [U32; 8] = [9984, 96477, 37127, 53457, 21112, 25229, 61225, 98524]
+  let o = work_arrays.render(x, 48000.0)
+  for i in 0 ..< 8 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "child flows five levels deep" {
+  let x: [U32; 10] = [3, 5, 8, 13, 21, 34, 55, 89, 144, 233]
+  let want: [U32; 10] = [24035, 35702, 44092, 34920, 11924, 33131, 85147, 29855, 490, 78884]
+  let o = stacked.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "child flows in par~" {
+  let x: [U32; 10] = [2, 7, 9, 16, 28, 33, 47, 60, 75, 91]
+  let want: [U32; 10] = [44765, 56706, 16844, 74741, 8077, 11003, 17801, 48091, 15229, 81446]
+  let o = in_replicas.render(x, 48000.0)
+  for i in 0 ..< 10 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "child flows stopped by when~" {
+  let x: [U32; 14] = [1, 2, 3, 4, 5, 9, 12, 13, 14, 17, 21, 24, 25, 30]
+  let want: [U32; 14] = [52032, 45436, 79129, 7997, 55207, 57396, 84846, 81580, 73859, 52480, 48176, 5707, 37154, 18456]
+  let o = stopped_children.render(x, 48000.0)
+  for i in 0 ..< 14 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "when~ inside a child flow and on it" {
+  let x: [U32; 14] = [2, 4, 5, 7, 10, 11, 13, 15, 16, 20, 22, 23, 26, 35]
+  let want: [U32; 14] = [61874, 83153, 49440, 79819, 6784, 39131, 8648, 74921, 41327, 90760, 51310, 723, 47068, 2826]
+  let o = stopped_inside.render(x, 48000.0)
+  for i in 0 ..< 14 {
+    assert o.out[i] == want[i]
+  }
+}
+
+test "when~ on the replicas of par~" {
+  let x: [U32; 12] = [1, 2, 3, 4, 6, 8, 9, 10, 12, 15, 18, 19]
+  let want: [U32; 12] = [54334, 12543, 49025, 19844, 30384, 90185, 53149, 7109, 7109, 5350, 67036, 61319]
+  let o = stopped_replicas.render(x, 48000.0)
+  for i in 0 ..< 12 {
+    assert o.out[i] == want[i]
+  }
+}
