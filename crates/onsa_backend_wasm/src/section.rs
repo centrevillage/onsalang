@@ -71,6 +71,8 @@ struct Events<'a> {
 #[derive(Serialize)]
 struct EventsOut {
     ty: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leaves: Option<Vec<(u32, String)>>,
     per_frame: u32,
     size: u32,
     align: u32,
@@ -88,6 +90,8 @@ struct Signals<'a> {
 struct Field<'a> {
     name: &'a str,
     ty: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    leaves: Option<Vec<(u32, String)>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,8 +142,41 @@ fn parameter(p: &ParamInfo) -> Parameter<'_> {
     }
 }
 
+// Only private renders have aggregates here. Offsets are relative to the
+// field or event value, in wire::write order (no padding on the wire).
+fn leaves(m: &Module, ty: CTy) -> Option<Vec<(u32, String)>> {
+    fn append(m: &Module, ty: CTy, base: u32, out: &mut Vec<(u32, String)>) {
+        match *m.tys.kind(m.event_storage(ty)) {
+            TyKind::Struct(id) => {
+                let TypeDefKind::Struct { fields } = &m.ty(id).kind else { unreachable!() };
+                for (&(_, t), &offset) in fields.iter().zip(&m.layouts().offsets[id.0 as usize]) {
+                    append(m, t, base + offset, out);
+                }
+            }
+            TyKind::Tuple(ref ts) => {
+                for (&t, offset) in ts.iter().zip(m.layouts().record_offsets(ts)) {
+                    append(m, t, base + offset, out);
+                }
+            }
+            TyKind::Array(t, n) => {
+                for i in 0..n {
+                    append(m, t, base + i * size_align(m, t).0, out);
+                }
+            }
+            TyKind::Unit => {}
+            _ => out.push((base, dump::type_name(m, ty))),
+        }
+    }
+    if !m.tys.is_aggregate(m.event_storage(ty)) {
+        return None;
+    }
+    let mut out = Vec::new();
+    append(m, ty, 0, &mut out);
+    Some(out)
+}
+
 fn field<'a>(m: &Module, name: &'a str, ty: CTy) -> Field<'a> {
-    Field { name, ty: dump::type_name(m, ty), ..Default::default() }
+    Field { name, ty: dump::type_name(m, ty), leaves: leaves(m, ty), ..Default::default() }
 }
 
 fn signals<'a>(m: &Module, arg: &'a ProcessArg) -> Signals<'a> {
@@ -190,7 +227,7 @@ fn flow<'a>(m: &'a Module, e: &'a FlowExport) -> Flow<'a> {
             let TyKind::Tuple(ts) = m.tys.kind(elem) else { unreachable!() };
             (ts[1], Some(m.layouts().record_offsets(ts)[1]))
         };
-        EventsOut { ty: dump::type_name(m, ty), per_frame, size, align, value }
+        EventsOut { ty: dump::type_name(m, ty), leaves: leaves(m, ty), per_frame, size, align, value }
     });
     Flow {
         name: e.name(ApiName::State),

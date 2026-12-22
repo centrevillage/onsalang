@@ -359,6 +359,46 @@ fn normal_build_without_a_ratio() {
 }
 
 #[test]
+fn wasm_aggregate_ports() {
+    let (sources, m) = lower(
+        r#"pub struct Tap { n: I16, k: F64 }
+pub struct Co { bypass: Bool, taps: [Tap; 2] }
+flow mix(base: Tap at init, co: Co at param, bias: (I16, F64) at param, x: Tap at event) -> Tap at event {
+  let (n, k) = bias
+  if co.bypass { None } else {
+    Some(Tap { n: base.n + 2 * co.taps[0].n + 3 * co.taps[1].n + 4 * n + 5 * x.n,
+               k: base.k + 2.0 * co.taps[0].k + 3.0 * co.taps[1].k + 4.0 * k + 5.0 * x.k })
+  }
+}
+test "mix" {
+  let cfg = mix.Config { base: Tap { n: 2, k: 3.5 } }
+  let co = Co { bypass: false, taps: [Tap { n: 4, k: 5.5 }, Tap { n: 6, k: 7.5 }] }
+  let p = mix.Params { co: co, bias: (8, 9.5) }
+  let r = mix.render(cfg, p, [mix.Event.x(1, Tap { n: 10, k: 11.5 })], 3, 48000.0)
+  assert r.out.len() == 1
+  let (pos, y) = r.out[0]
+  assert pos == 1 && y.n == 110 && y.k == 132.5
+}"#,
+    );
+    let opts = TestOptions { backends: Some(Backends::Wasm), ..Default::default() };
+    let TestRun::Ran(r) = run_tests(&sources, &m, &opts).unwrap() else { panic!() };
+    assert_eq!((r.failed(), r.compared), (0, Some(1)), "{r:?}");
+}
+
+#[test]
+fn wasm_enum_port() {
+    let (sources, m) = lower(
+        r#"pub enum Shape { Off, On(U8) }
+flow echo(x: Shape at event) -> Shape at event { Some(x) }
+test "enum" { let _ = echo.render([echo.Event.x(0, Shape.On(7))], 1, 48000.0) }"#,
+    );
+    let opts = TestOptions { backends: Some(Backends::All), ..Default::default() };
+    let TestRun::Unsupported(ds) = run_tests(&sources, &m, &opts).unwrap() else { panic!() };
+    assert!(matches!(&ds[..], [d] if d.code == onsa_diag::Code::E0200
+        && d.notes.iter().any(|n| n.message.contains("--backends c"))));
+}
+
+#[test]
 fn wasm_replies_and_restart() {
     let (sources, m) = lower(ERRORS);
     let run = |edit| {

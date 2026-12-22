@@ -1,4 +1,8 @@
 // Shared by onsa test and the ABI and conformance tests. Read layouts from §14.4.
+function leaves(field) {
+    return field.leaves ?? (field.ty === "()" ? [] : [[0, field.ty]]);
+}
+
 function instantiate(bytes) {
     const module = new WebAssembly.Module(bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes));
     const api = new WebAssembly.Instance(module).exports;
@@ -29,7 +33,8 @@ function instantiate(bytes) {
         function fields(layout) {
             if (!layout) return 0;
             const p = alloc(layout.size);
-            for (const {offset, ty} of layout.fields) read(p + offset, size(ty));
+            for (const field of layout.fields)
+                for (const [off, ty] of leaves(field)) read(p + field.offset + off, size(ty));
             return p;
         }
         const state = alloc(f.size), bulk = alloc(f.bulk_size), scratch = next;
@@ -57,8 +62,7 @@ function instantiate(bytes) {
                         const index = e.inputs.findIndex(x => x.name === port);
                         mem.writeUInt32LE(frame, p);
                         mem.writeUInt32LE(index, p + 4);
-                        const {ty} = e.inputs[index];
-                        if (ty !== "()") read(p + e.value, size(ty));
+                        for (const [off, ty] of leaves(e.inputs[index])) read(p + e.value + off, size(ty));
                     });
                 }
                 const region = alloc(s.region);
@@ -108,7 +112,10 @@ function instantiate(bytes) {
                 for (let i = 0; i < len; i++) {
                     const p = data + i * e.size;
                     result.push(mem.subarray(p, p + 4));
-                    if (e.ty !== "()") result.push(mem.subarray(p + e.value, p + e.value + size(e.ty)));
+                    for (const [off, ty] of leaves(e)) {
+                        const start = p + e.value + off;
+                        result.push(mem.subarray(start, start + size(ty)));
+                    }
                 }
             }
             finish(name, s.reset ? 0 : status, c.capture ? result : [...Buffer.concat(result)], c.capture);
@@ -152,13 +159,13 @@ if (require.main === module) {
     function render(index) {
         const f = byIndex.get(index);
         const cap = f.events_out ? word() : 0;
-        const fields = layout => (layout?.fields ?? []).map(x => read(size(x.ty)));
+        const fields = layout => (layout?.fields ?? []).flatMap(leaves).map(([, ty]) => read(size(ty)));
         const cfg = fields(f.config), params = fields(f.params);
         const events = [], values = [];
         for (let n = f.events ? word() : 0; n; n--) {
             const pos = word(), port = f.events.inputs[word()];
             events.push([pos, port.name]);
-            values.push(read(size(port.ty)));
+            for (const [, ty] of leaves(port)) values.push(read(size(ty)));
         }
         const input = f.input?.signals ?? [], output = f.output?.signals ?? [];
         const channels = signals => signals.flatMap(s => Array(s.channels ?? 1).fill(size(s.ty)));

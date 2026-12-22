@@ -1,8 +1,21 @@
 //! One module for the selected renders, including private flows (§13.4).
 use super::{Backends, CcError, TestOptions};
-use onsa_core::{Module, TyKind, Types, dump, export};
+use onsa_core::{CTy, Module, TyKind, TypeDefKind, dump, export};
 use onsa_diag::{Diagnostic, SourceMap, Stage, unsupported::Feature};
 use std::{fs, path::Path};
+
+fn supported(m: &Module, ty: CTy) -> bool {
+    let ty = m.event_storage(ty);
+    match *m.tys.kind(ty) {
+        TyKind::Unit => true,
+        TyKind::Array(t, _) => supported(m, t),
+        TyKind::Tuple(ref ts) => ts.iter().all(|&t| supported(m, t)),
+        TyKind::Struct(id) => {
+            matches!(&m.ty(id).kind, TypeDefKind::Struct { fields } if fields.iter().all(|&(_, t)| supported(m, t)))
+        }
+        _ => m.tys.is_scalar(ty),
+    }
+}
 
 pub(crate) fn prepare(
     sources: &SourceMap,
@@ -28,7 +41,7 @@ pub(crate) fn prepare(
             .chain(f.params.iter().map(|x| x.1))
             .chain(export::event_inputs(m, &f.fns).map(|x| x.declared))
             .chain(out);
-        if let Some(t) = types.find(|&t| t != Types::UNIT && !m.tys.is_scalar(m.event_storage(t))) {
+        if let Some(t) = types.find(|&t| !supported(m, t)) {
             ds.push(Feature::WasmRender.diagnostic(Stage::Build, f.name_span, &[&dump::type_name(m, t)]));
         }
     }
