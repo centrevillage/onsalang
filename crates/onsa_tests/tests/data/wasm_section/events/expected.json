@@ -138,6 +138,18 @@
       "process": ["s", "input", "output", "frames"],
       "input": {"struct": false, "signals": [{"name": "x", "ty": "U32"}]},
       "events_out": {"ty": "U32", "per_frame": 1, "size": 8, "align": 4, "value": 4}
+    },
+    {
+      "name": "sev_twice",
+      "flow": "ev.twice",
+      "size": 16,
+      "align": 4,
+      "bulk_size": 0,
+      "bulk_align": 1,
+      "init": ["s", "bulk", "sample_rate"],
+      "process": ["s", "events", "events_len", "output", "frames"],
+      "events": {"size": 12, "align": 4, "value": 8, "inputs": [{"name": "m", "ty": "U32"}]},
+      "events_out": {"ty": "U32", "per_frame": 2, "size": 8, "align": 4, "value": 4}
     }
   ],
   "fns": [{"name": "sev_ping", "fn": "ev.ping", "args": [], "params": []}]

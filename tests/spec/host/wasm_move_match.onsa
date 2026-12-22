@@ -42,6 +42,15 @@
 // steps = [ { call = "fn", args = { a = 3 }, status = 0, result = 53 } ]
 //
 // [[test.host]]
+// name = "an if block binds the old fields before assignment"
+// target = "host"
+// fn = "wasm_move_match.swap_if"
+// steps = [
+//   { call = "fn", args = { a = 3, c = true }, status = 0, result = 53 },
+//   { call = "fn", args = { a = 3, c = false }, status = 0, result = 0 },
+// ]
+//
+// [[test.host]]
 // name = "a tuple of arrays and an unchanged field"
 // target = "host"
 // fn = "wasm_move_match.arrays"
@@ -135,6 +144,19 @@ pub fn swap(a: I32) -> I32 {
 }
 
 @export
+pub fn swap_if(a: I32, c: Bool) -> I32 {
+  var w = W { p: P { x: a }, q: P { x: a + 2 } }
+  w = if c {
+    let p = w.p
+    let q = w.q
+    W { p: q, q: p }
+  } else {
+    W { p: P { x: 0 }, q: P { x: 0 } }
+  }
+  w.p.x * 10 + w.q.x
+}
+
+@export
 pub fn arrays(a: I32) -> I32 {
   var t = ([a], [7], [5])
   t = match t {
@@ -181,6 +203,8 @@ test "a scalar move argument and self assignment through match" {
   assert narrow(-6) == -5
   assert indices(3) == 46
   assert swap(3) == 53
+  assert swap_if(3, true) == 53
+  assert swap_if(3, false) == 0
   assert arrays(3) == 735
   assert bytes(-2) == 68
   assert choose(0) == 73

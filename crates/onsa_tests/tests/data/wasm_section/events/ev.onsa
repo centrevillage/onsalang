@@ -67,5 +67,15 @@ pub flow above(x: U32 at sample) -> U32 at event {
   }
 }
 
+flow echo(m: U32 at event) -> U32 at event {
+  let n = prev~(^n) + m
+  Some((n at sample) + 1)
+}
+
+@export
+pub flow twice(m: U32 at event) -> U32 at event {
+  Some(echo~(m).up~(2))
+}
+
 @export
 pub fn ping() {}
