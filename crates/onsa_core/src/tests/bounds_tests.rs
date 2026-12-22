@@ -7,6 +7,7 @@
 
 use onsa_diag::{FileId, Span};
 
+use crate::bounds::Val::{self, Never, Of};
 use crate::ir::*;
 use crate::lower::flow::Given;
 use crate::prim::Prim;
@@ -146,10 +147,10 @@ pub(super) fn all_proved(m: &Module, marked: &Module, n: usize) -> bool {
     known == n
 }
 
-/// Of `m` whose indexes are all in the body of a `for` that does not run:
+/// Of `m` whose indexes are all where nothing runs:
 /// the verifier takes them all `Known` (all is proved there, V-25), and the
 /// stage leaves them all `Checked` ([`crate::bounds::Env::runs`]).
-fn kept(m: &Module) {
+pub(super) fn kept(m: &Module) {
     let (mut marked, mut all) = (m.clone(), m.clone());
     crate::bounds::module(&mut marked);
     let (mut known, mut n) = (0, 0);
@@ -429,10 +430,14 @@ fn the_least_value_of_each_operation_bounds_a_difference() {
 /// `let a` (local 1) of a value not known, then `stmts(xs, a)`, of `[U32; n]`
 /// and a local 2 of `U32`.
 fn unknown(n: u32, stmts: impl FnOnce(CTy, Expr) -> Vec<Stmt>) -> bool {
+    proved(&unknown_module(n, stmts))
+}
+
+fn unknown_module(n: u32, stmts: impl FnOnce(CTy, Expr) -> Vec<Stmt>) -> Module {
     let mut m = module(TyKind::Array(Types::U32, n), &[Types::U32, Types::U32], |xs| stmts(xs, local(Types::U32, 1)));
     let a = stmt(StmtKind::Let(LocalId(1), m.leaf(Types::U32, sp())));
     m.fns[0].body.as_mut().expect("a body").stmts.insert(0, a);
-    proved(&m)
+    m
 }
 
 /// The variable of a `for` of a `U32` from a value not known is at least 0.
@@ -650,9 +655,9 @@ fn the_write_position_of_a_delay_is_below_the_length_of_its_ring() {
     let TyKind::Struct(t) = m.tys.kind(ty) else { panic!("a state") };
     assert_eq!(*t, id);
     assert_eq!((0..4).map(|i| env.below(ty, i)).collect::<Vec<_>>(), [None, None, Some(5), None]);
-    assert_eq!(env.interval(&field(&s, 2)), Some(crate::bounds::Iv { lo: 0, hi: 4 }));
+    assert_eq!(env.interval(&field(&s, 2)), Some(Of(crate::bounds::Iv { lo: 0, hi: 4 })));
     let every = crate::bounds::Iv { lo: 0, hi: u64::from(u32::MAX) };
-    assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (Some(every), Some(5)));
+    assert_eq!((env.interval(&field(&s, 0)), env.below(ty, 2)), (Some(Of(every)), Some(5)));
     let ring = crate::bounds::Base::Expr(&s);
     assert!(env.proved(&field(&s, 2), five, ring) && !env.proved(&field(&s, 2), four, ring));
     // The stage proved the read and the write of the ring: the dump of `tick`.
@@ -683,7 +688,7 @@ fn a_write_of_the_write_position_is_proved_below_its_length() {
 /// V-26 of the facts of the conditions (W8-20 U1-2): under `if s.0 < n`,
 /// `s.2 = s.0` is proved below 5 of `n` 5 and not of 6; in an arm under an
 /// empty meet (`if s.0 < 8 { if s.0 >= 8 { s.2 = 99 } }`), a write out of
-/// range is rejected: the empty meet adds no fact and makes no `never` (B8).
+/// range is accepted because the arm does not run (R-647).
 #[test]
 fn a_write_of_the_write_position_under_a_condition() {
     fn cmp(s: &Expr, op: CmpOp, n: i128) -> Expr {
@@ -698,16 +703,13 @@ fn a_write_of_the_write_position_under_a_condition() {
     v26(tick_with(ring(), guarded(6)));
     let nested = |v| move |s: &Expr| vec![then(cmp(s, CmpOp::Lt, 8), then(cmp(s, CmpOp::Ge, 8), write(s, u32_(v))))];
     assert!(tick_with(ring(), nested(4)).is_ok());
-    v26(tick_with(ring(), nested(99)));
+    assert!(tick_with(ring(), nested(99)).is_ok());
 }
 
-/// B8 (W8-20 U1-2/f): an empty meet is no fact. Under `if s.0 > 6`, of
-/// `if s.0 < 3` (its fact is empty) and of `if s.0 > 6 && s.0 < 3` (the
-/// meet of its facts is), `s.0` keeps the values of the fact of no empty
-/// meet: `s.2 = s.0` is rejected (V-26), as it is not of an empty fact
-/// (from 7 to 2, within the length 5 of the ring).
+/// R-647 (B8): both nested conditions and two atoms of one key
+/// can leave no value. V-26 accepts the write in either case.
 #[test]
-fn an_empty_meet_is_no_fact() {
+fn an_empty_meet_makes_the_arm_unreachable() {
     let cmp = |s: &Expr, op: CmpOp, n: i128| {
         Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op, lhs: Box::new(field(s, 0)), rhs: Box::new(u32_(n)) })
     };
@@ -717,18 +719,17 @@ fn an_empty_meet_is_no_fact() {
         let (lhs, rhs) = (Box::new(cmp(s, CmpOp::Gt, lo)), Box::new(cmp(s, CmpOp::Lt, 3)));
         then(Expr::new(Types::BOOL, sp(), ExprKind::Logic { op: LogicOp::And, lhs, rhs }), write(s))
     };
-    v26(tick_with(ring(), |s| vec![then(cmp(s, CmpOp::Gt, 6), then(cmp(s, CmpOp::Lt, 3), write(s)))]));
-    v26(tick_with(ring(), |s| vec![and(s, 6)]));
+    assert!(tick_with(ring(), |s| vec![then(cmp(s, CmpOp::Gt, 6), then(cmp(s, CmpOp::Lt, 3), write(s)))]).is_ok());
+    assert!(tick_with(ring(), |s| vec![and(s, 6)]).is_ok());
     // Of a fact not empty, the write is proved: the forms are read.
     assert!(tick_with(ring(), |s| vec![then(cmp(s, CmpOp::Gt, 0), then(cmp(s, CmpOp::Lt, 3), write(s)))]).is_ok());
     assert!(tick_with(ring(), |s| vec![and(s, 0)]).is_ok());
 }
 
-/// F7 (W8-20 U1-2): a `for` the facts here give no value is not one that
-/// does not run: of `for k in 0 ..< s.0` under `if s.0 == 0`, a write out
-/// of range in its body is rejected (V-26); of the end 0, it is not.
+/// R-647 (F7): under `if s.0 == 0`, the loop `0 ..< s.0` does not run,
+/// just like `0 ..< 0`. V-26 accepts a write out of range in both bodies.
 #[test]
-fn the_facts_make_no_for_that_does_not_run() {
+fn the_facts_can_make_a_for_that_does_not_run() {
     let of = |guarded: bool| {
         let mut m = ring();
         let s = state(&m).2;
@@ -750,7 +751,7 @@ fn the_facts_make_no_for_that_does_not_run() {
         m.writes = Default::default();
         verify(&m)
     };
-    v26(of(true));
+    assert!(of(true).is_ok());
     assert!(of(false).is_ok());
 }
 
@@ -892,7 +893,7 @@ fn arms(n: u32, then: Arm, else_: Arm) -> bool {
 
 /// An `if` has the values of those of its arms that give one: not of an
 /// arm whose value panics, that ends in a way out (of a value or not) or
-/// has no value; of none that gives one, every value of its type.
+/// has no value; of none that gives one, the index is never evaluated.
 #[test]
 fn an_if_has_the_values_of_its_arms() {
     let one: Arm = |_| value(u32_(1));
@@ -909,7 +910,7 @@ fn an_if_has_the_values_of_its_arms() {
         assert!(arms(2, one, none) && arms(2, none, one));
         assert!(!arms(1, one, none) && !arms(1, none, one));
     }
-    assert!(!arms(1, panics, returns));
+    kept(&unknown_module(1, |xs, a| vec![read(xs, if_(&a, panics(&a), returns(&a)))]));
     // From the least of the arms: `(if a == 0 { k } else { 4 }) -% 1`.
     let less = |k| move |xs, a: Expr| vec![read(xs, wrap_sub(if_(&a, value(u32_(k)), value(u32_(4))), u32_(1)))];
     assert!(unknown(4, less(1)) && !unknown(3, less(1)));
@@ -944,7 +945,7 @@ fn a_block_has_the_values_of_its_value() {
     assert!(unknown(1, bump(0)));
     assert!(!unknown(1, bump(1)));
     // Of a value that panics, none.
-    assert!(!unknown(1, |xs, _| vec![read(xs, block(Vec::new(), panic_()))]));
+    kept(&unknown_module(1, |xs, _| vec![read(xs, block(Vec::new(), panic_()))]));
 }
 
 /// The forms of the carry-over of S-1298 (W8-19): an index of a block that
@@ -1025,6 +1026,9 @@ fn table(consts: &str, index: &str, n: u32) -> bool {
 
 #[test]
 fn an_element_of_a_table_of_constants_has_the_values_of_the_table() {
+    // No element interval before evaluation, as after it (Values::int_ranges).
+    let empty = crate::tests::core("const EMPTY: [U32; 0] = []\n");
+    assert_eq!(crate::bounds::const_intervals(&empty), [None]);
     let t = |init: &str, n| table(&format!("const T: [U32; 2] = {init}"), "T[i & 1]", n);
     assert!(table("", "REV[i & 7]", 8) && !table("", "REV[i & 7]", 7));
     // A table of an element as long as the array is out of it.
@@ -1176,7 +1180,7 @@ fn a_record_of_other_values_is_rejected() {
 
 /// The facts of an integer (its interval) or of an array of them (that of
 /// its elements, read at `[0]` and `[0][0]`) of `e` in `env`.
-fn fact(env: &crate::bounds::Env<'_>, e: &Expr, m: &Module) -> Option<crate::bounds::Iv> {
+fn fact(env: &crate::bounds::Env<'_>, e: &Expr, m: &Module) -> Option<Val> {
     let mut e = e.clone();
     while let TyKind::Array(elem, _) = m.tys.kind(e.ty) {
         e = at(*elem, e, u32_(0));
@@ -1209,7 +1213,7 @@ impl Named {
 /// the form `make` gives, and those of each name of it there: `let x = e`,
 /// the read aliases `alias r = x` (a name of a `__t`) and `alias rr = r`
 /// (of an alias), and of a place, `alias p = e`.
-fn names(make: impl Fn(&Named) -> Expr) -> Vec<Option<crate::bounds::Iv>> {
+fn names(make: impl Fn(&Named) -> Expr) -> Vec<Option<Val>> {
     let mut m = Module::default();
     let row = m.tys.intern(TyKind::Array(Types::U32, 3));
     let grid = m.tys.intern(TyKind::Array(row, 2));
@@ -1257,7 +1261,7 @@ fn names(make: impl Fn(&Named) -> Expr) -> Vec<Option<crate::bounds::Iv>> {
 /// of a place, an alias of the place.
 #[test]
 fn a_name_has_the_facts_of_what_it_names() {
-    let iv = |lo, hi| Some(crate::bounds::Iv { lo, hi });
+    let iv = |lo, hi| Some(Of(crate::bounds::Iv { lo, hi }));
     // `a % n`, `b % n` of the parameters.
     fn rem(l: u32, n: i128) -> Expr {
         bin(BinOp::Rem, Overflow::Checked, local(Types::U32, l), u32_(n))
@@ -1289,15 +1293,26 @@ const ENDS: [u64; 7] = [0, 1, 2, 3, 7, 8, 255];
 
 /// Of `g(a: U8, b: U8)` of no body: its [`Env`](crate::bounds::Env), in
 /// the bodies of `for a in x` and `for b in y` (`..=`) as `look` sees it.
-fn in_loops<T>(x: crate::bounds::Iv, y: crate::bounds::Iv, look: impl FnOnce(&mut crate::bounds::Env<'_>) -> T) -> T {
+fn in_loops<T>(normal: bool, x: Val, y: Val, look: impl FnOnce(&mut crate::bounds::Env<'_>) -> T) -> T {
     let mut m = module(TyKind::Unit, &[U8_, U8_, U8_], |_| Vec::new());
     m.fns[0].locals.remove(0);
     m.fns[0].params.clear();
+    if normal {
+        m.form = crate::verify::Form::Normal;
+    }
     let tables = crate::bounds::tables(&m);
     let mut env =
         crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])), None);
     let mut saved = Vec::new();
     for (l, iv) in [(0, x), (1, y)] {
+        let Of(iv) = iv else {
+            // A let in an empty loop gives a Never operand outside the loop.
+            let empty = for_(2, int(U8_, 1), int(U8_, 0), true, Vec::new());
+            let scope = env.enter(env.variable(crate::walk::Of::Stmt(&empty)).unwrap());
+            env.define(&stmt(StmtKind::Let(LocalId(l), int(U8_, 1))));
+            env.leave(scope);
+            continue;
+        };
         let ends = (int(U8_, iv.lo as i128), int(U8_, iv.hi as i128));
         let s = for_(l, ends.0, ends.1, true, Vec::new());
         saved.push(env.variable(crate::walk::Of::Stmt(&s)).and_then(|v| env.enter(v)));
@@ -1305,6 +1320,81 @@ fn in_loops<T>(x: crate::bounds::Iv, y: crate::bounds::Iv, look: impl FnOnce(&mu
     let r = look(&mut env);
     saved.into_iter().rev().for_each(|s| env.leave(s));
     r
+}
+
+/// Observe both operands and the variable of `for v in a ..< b` at
+/// each marker, including the continuing path past a return.
+fn under_conditions() -> Block {
+    use super::bounds_facts_tests::{at, block};
+    let (a, b) = (local(U8_, 0), local(U8_, 1));
+    let cmp =
+        |op, x: Expr, y: Expr| Expr::new(Types::BOOL, sp(), ExprKind::Cmp { op, lhs: Box::new(x), rhs: Box::new(y) });
+    let both = |c| stmt(StmtKind::If(c, block(vec![at(1)]), block(vec![at(2)])));
+    // Only a is a key, so the reversed atom cannot mask a missing check.
+    let rhs = bin(BinOp::BitOr, Overflow::Checked, b.clone(), int(U8_, 0));
+    let mut forms = vec![both(cmp(CmpOp::Lt, a.clone(), rhs))];
+    for op in [CmpOp::Lt, CmpOp::Le, CmpOp::Gt, CmpOp::Ge, CmpOp::Eq, CmpOp::Ne] {
+        let c = cmp(op, a.clone(), b.clone());
+        forms.push(both(c.clone()));
+        forms.push(both(cmp(op, bin(BinOp::Add, Overflow::Checked, a.clone(), int(U8_, 1)), b.clone())));
+        let outer = cmp(CmpOp::Lt, a.clone(), int(U8_, 3));
+        let and = ExprKind::Logic { op: LogicOp::And, lhs: Box::new(outer.clone()), rhs: Box::new(c.clone()) };
+        forms.push(both(Expr::new(Types::BOOL, sp(), and)));
+        let leaves = stmt(StmtKind::If(c.clone(), block(vec![stmt(StmtKind::Return(None))]), Block::default()));
+        forms.push(stmt(StmtKind::If(outer, block(vec![both(c), leaves, at(3)]), block(vec![at(4)]))));
+    }
+    block(forms)
+}
+
+/// A row and a span named in a loop, read after leaving its scope, as
+/// in the join of an arm. The slice ends use a local from that loop too.
+fn row_and_lengths(empty: bool) -> [Val; 5] {
+    let mut m = module(TyKind::Span(Types::U32), &[Types::U32, Types::U32], |_| Vec::new());
+    m.form = crate::verify::Form::Normal;
+    let span = m.fns[0].params[0].ty;
+    let row = m.tys.intern(TyKind::Array(Types::U32, 2));
+    for ty in [row, span, span, span] {
+        m.fns[0].locals.push(Local::value("l", ty));
+    }
+    let init = Expr::new(row, sp(), ExprKind::Array(vec![u32_(1), u32_(2)]));
+    m.consts.push(ConstDef::new("T".into(), row, sp(), onsa_sema::DefId(0), ConstInit::Expr(init)));
+    let tables = crate::bounds::tables(&m);
+    let mut env =
+        crate::bounds::Env::new(Parts { tys: &m.tys, types: &m.types }, &tables, Some((FnId(0), &m.fns[0])), None);
+    let s = for_(1, u32_(i128::from(empty)), u32_(0), true, Vec::new());
+    let saved = env.enter(env.variable(crate::walk::Of::Stmt(&s)).unwrap());
+    let bind = |id, e| stmt(StmtKind::Let(LocalId(id), e));
+    env.define(&bind(2, u32_(1)));
+    env.define(&bind(3, Expr::new(row, sp(), ExprKind::Const(ConstId(0)))));
+    env.define(&bind(4, local(span, 0)));
+    env.leave(saved);
+    let arg = |expr| Arg { mode: Mode::Borrow, expr };
+    let end = local(Types::U32, 2);
+    for (id, a, b) in [(5, end.clone(), u32_(2)), (6, u32_(0), end)] {
+        let args = [local(span, 0), a, b].map(arg).into();
+        env.define(&bind(id, Expr::new(span, sp(), ExprKind::Prim { prim: Prim::Slice, args })));
+    }
+    // The index proved for length 1 stays proved when the length becomes Never.
+    assert!(env.proved(&u32_(0), span, crate::bounds::Base::Expr(&local(span, 5))));
+    let index = |base| ExprKind::Index { base: Box::new(base), index: Box::new(u32_(0)), bounds: Bounds::Checked };
+    let len = |id| ExprKind::Prim { prim: Prim::Len, args: vec![arg(local(span, id))] };
+    [index(local(row, 3)), len(4), len(5), len(6), index(local(span, 5))]
+        .map(|kind| env.interval(&Expr::new(Types::U32, sp(), kind)).unwrap())
+}
+
+#[test]
+fn exits_join_only_values_that_return() {
+    let src = r#"const T: [U32; 2] = [1, 2]
+pub fn f(i: U32) -> U32 {
+  let v = match i {
+    x if x < 2 => 1,
+    x if x < 3 => panic("p"),
+    _ => 0,
+  }
+  T[v]
+}
+"#;
+    assert!(source(src, 1));
 }
 
 /// The rules are monotone (`design/04-core.md`): of children of fewer
@@ -1317,48 +1407,100 @@ fn in_loops<T>(x: crate::bounds::Iv, y: crate::bounds::Iv, look: impl FnOnce(&mu
 #[test]
 fn the_rules_are_monotone() {
     use crate::bounds::Iv;
-    let ivs: Vec<Iv> =
-        ENDS.iter().flat_map(|&lo| ENDS.iter().filter(move |&&hi| lo <= hi).map(move |&hi| Iv { lo, hi })).collect();
-    let within = |a: Iv, b: Iv| b.lo <= a.lo && a.hi <= b.hi;
+    let one = Of(Iv { lo: 1, hi: 1 });
+    let full = Of(Iv { lo: 0, hi: u32::MAX.into() });
+    assert_eq!(row_and_lengths(false), [Of(Iv { lo: 1, hi: 2 }), full, one, one, full]);
+    assert_eq!(row_and_lengths(true), [Never; 5]);
+    let mut ivs: Vec<Val> = ENDS
+        .iter()
+        .flat_map(|&lo| ENDS.iter().filter(move |&&hi| lo <= hi).map(move |&hi| Of(Iv { lo, hi })))
+        .collect();
+    ivs.push(Never);
+    let within = |a: Val, b: Val| match (a, b) {
+        (Never, _) => true,
+        (Of(_), Never) => false,
+        (Of(a), Of(b)) => b.lo <= a.lo && a.hi <= b.hi,
+    };
     // Of the results `table` by the indexes of `ivs`: of every pair of operands, and every narrower pair.
-    let check = |what: &str, table: &[Vec<Option<Iv>>]| {
-        let n = ivs.len();
-        for (i, j, k, l) in (0..n * n * n * n).map(|q| (q / (n * n * n), q / (n * n) % n, q / n % n, q % n)) {
-            if !within(ivs[k], ivs[i]) || !within(ivs[l], ivs[j]) {
-                continue;
+    let n = ivs.len();
+    let pairs: Vec<_> = (0..n * n).map(|p| (p / n, p % n)).filter(|&(i, k)| within(ivs[k], ivs[i])).collect();
+    let check = |what: &str, wide: &[Vec<Val>], narrow: &[Vec<Val>]| {
+        for &(i, k) in &pairs {
+            for &(j, l) in &pairs {
+                let (narrow, wide) = (narrow[k][l], wide[i][j]);
+                let ok = within(narrow, wide);
+                assert!(ok, "{what}: {narrow:?} of {:?} not in {wide:?} of {:?}", (ivs[k], ivs[l]), (ivs[i], ivs[j]));
             }
-            let (narrow, wide) = (table[k][l], table[i][j]);
-            let ok = match (narrow, wide) {
-                (None, _) => true,
-                (Some(_), None) => false,
-                (Some(n), Some(w)) => within(n, w),
-            };
-            assert!(ok, "{what}: {narrow:?} of {:?} not in {wide:?} of {:?}", (ivs[k], ivs[l]), (ivs[i], ivs[j]));
         }
     };
     let (a, b) = (local(U8_, 0), local(U8_, 1));
+    let table_of = |e: &Expr| {
+        let of = |x, y| in_loops(false, x, y, |env| env.interval(e).unwrap());
+        ivs.iter().map(|&x| ivs.iter().map(|&y| of(x, y)).collect()).collect::<Vec<Vec<Val>>>()
+    };
+    let strict = |what: &str, table: &[Vec<Val>]| {
+        assert!(table.iter().all(|row| row[n - 1] == Never) && table[n - 1].iter().all(|v| *v == Never), "{what}");
+        assert!(table.iter().flatten().any(|v| *v != Never), "{what}");
+        check(what, table, table);
+    };
     let ops = [BinOp::BitAnd, BinOp::BitOr, BinOp::BitXor, BinOp::Shr, BinOp::Shl, BinOp::Add, BinOp::Mul];
     for op in ops.into_iter().chain([BinOp::Sub, BinOp::Div, BinOp::Rem]) {
-        let e = bin(op, Overflow::Checked, a.clone(), b.clone());
-        let of = |x, y| in_loops(x, y, |env| Some(env.interval(&e).expect("a value of U8")));
-        let table: Vec<Vec<Option<Iv>>> = ivs.iter().map(|&x| ivs.iter().map(|&y| of(x, y)).collect()).collect();
-        check(&format!("{op:?}"), &table);
+        strict(&format!("{op:?}"), &table_of(&bin(op, Overflow::Checked, a.clone(), b.clone())));
     }
-    // The ends of a `for`: `for v in a ..< b` (`..=`) of `a` in `x` and `b` in `y`; `None`: the body does not run.
+    for max in [false, true] {
+        strict(&format!("min/max, max {max}"), &table_of(&min_max(max, cast(a.clone()), cast(b.clone()))));
+    }
+    let table = table_of(&if_(&u32_(0), value(cast(a.clone())), value(cast(b.clone()))));
+    assert_eq!(table[n - 1], ivs);
+    assert!(table.iter().zip(&ivs).all(|(row, x)| row[n - 1] == *x));
+    check("join", &table, &table);
+    // The ends of a `for`: Never at either end makes the body unreachable.
     for inclusive in [false, true] {
         let s = for_(2, a.clone(), b.clone(), inclusive, Vec::new());
         let of = |x, y| {
-            in_loops(x, y, |env| {
+            in_loops(false, x, y, |env| {
                 let saved = env.variable(crate::walk::Of::Stmt(&s)).and_then(|v| env.enter(v));
-                let never = !env.runs();
                 let v = env.interval(&local(U8_, 2)).expect("a value of U8");
                 env.leave(saved);
-                (!never).then_some(v)
+                v
             })
         };
-        let table: Vec<Vec<Option<Iv>>> = ivs.iter().map(|&x| ivs.iter().map(|&y| of(x, y)).collect()).collect();
-        assert!(table.iter().flatten().any(Option::is_none) && table.iter().flatten().any(Option::is_some));
-        check(&format!("for, inclusive {inclusive}"), &table);
+        let table: Vec<Vec<Val>> = ivs.iter().map(|&x| ivs.iter().map(|&y| of(x, y)).collect()).collect();
+        strict(&format!("for, inclusive {inclusive}"), &table);
+    }
+    // A table per marker and value, with and without facts. Never is the least result.
+    let forms = under_conditions();
+    let range = for_(2, a.clone(), b.clone(), false, Vec::new());
+    let observe = |normal, x, y| {
+        in_loops(normal, x, y, |env| {
+            let mut out = Vec::new();
+            super::bounds_facts_tests::walk(env, &forms, &mut |env, _| {
+                for e in [&a, &b] {
+                    out.push(env.interval(e).unwrap());
+                }
+                let saved = env.enter(env.variable(crate::walk::Of::Stmt(&range)).unwrap());
+                out.push(env.interval(&local(U8_, 2)).unwrap());
+                env.leave(saved);
+            });
+            assert_eq!(out.len(), (2 + 6 * 10) * 3);
+            out
+        })
+    };
+    let tables = [false, true].map(|normal| {
+        ivs.iter().map(|&x| ivs.iter().map(|&y| observe(normal, x, y)).collect::<Vec<_>>()).collect::<Vec<_>>()
+    });
+    // Both outcomes of the first comparison are dead if either side gives no value.
+    let with = &tables[1];
+    for probes in with[n - 1].iter().chain(with.iter().map(|row| &row[n - 1])) {
+        assert_eq!(&probes[..6], &[Never; 6]);
+    }
+    for p in 0..tables[0][0][0].len() {
+        let [without, with] =
+            tables.each_ref().map(|t| t.iter().map(|row| row.iter().map(|v| v[p]).collect()).collect::<Vec<_>>());
+        let what = format!("condition probe {p}");
+        check(&what, &without, &without);
+        check(&what, &with, &with);
+        check(&what, &without, &with);
     }
 }
 

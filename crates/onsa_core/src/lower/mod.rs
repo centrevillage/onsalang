@@ -506,7 +506,7 @@ fn mark_bounds(module: &mut Module) {
 /// change can affect storage and moves. Result placement is already decided.
 pub fn after_evaluation(
     mut module: Module,
-    before: &[Option<crate::bounds::Iv>],
+    before: &[Option<crate::bounds::Val>],
     init: &HashSet<FnId>,
 ) -> Result<Module, LowerFailure> {
     crate::verify::depth::module(&module).map_err(|e| verify_failure(&module, e))?;

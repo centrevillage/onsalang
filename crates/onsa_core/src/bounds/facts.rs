@@ -38,6 +38,11 @@ impl Key {
     }
 }
 
+/// A reserved key, never the length of a real local. Its presence alone
+/// says nothing runs here. It follows the same undo stack as any fact,
+/// but no write (even Target::All) can make a path run again.
+const NEVER: Key = Key { root: LocalId(u32::MAX), fields: Vec::new(), len: true };
+
 /// That a value is below (`true`) or at most the length of the span of a key.
 pub(super) type Rel = (LocalId, bool);
 
@@ -91,6 +96,14 @@ impl Facts {
     /// The fact that `k` is of `iv` and `rel` from here (F6: of the time it is put).
     pub(super) fn put(&mut self, k: Key, iv: Iv, rel: Option<Rel>) {
         self.restore(vec![(k, Fact { iv, rel, at: self.ended.now })]);
+    }
+
+    pub(super) fn stop(&mut self) {
+        self.put(NEVER, Iv::point(0), None);
+    }
+
+    pub(super) fn stopped(&self) -> bool {
+        self.map.contains_key(&NEVER)
     }
 
     /// The facts `kept` put again, each of the time it was put first ([`Facts::live`]).

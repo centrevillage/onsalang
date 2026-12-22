@@ -167,6 +167,20 @@ fn one_write_of_no_bound_leaves_the_field_none() {
     assert_eq!(later(|_, s, _| vec![assign(s, 1, u32_(7))]), Ok(()));
 }
 
+/// R-647: a write in an empty loop contributes no value to the first pass.
+#[test]
+fn an_unreachable_write_does_not_raise_the_bound() {
+    let writes = |m: &mut Module, s: &Expr, n: &Expr| {
+        let f = named(m, "t.f.__tick");
+        let local = LocalId(f.locals.len() as u32);
+        f.locals.push(Local::value("i", Types::U32));
+        let body = Block { stmts: vec![assign(s, 1, n.clone())], value: None };
+        vec![stmt(StmtKind::ForRange { local, lo: u32_(1), hi: u32_(1), inclusive: false, body })]
+    };
+    assert_eq!(inferred(writes), [Some(8), Some(8)]);
+    assert_eq!(later(writes), Ok(()));
+}
+
 /// A field given `inout` has none (V-26 rejects that of a length); the
 /// state given whole does not end it: the callee's writes count.
 #[test]

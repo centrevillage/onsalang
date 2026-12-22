@@ -481,7 +481,10 @@ pub fn {name}(p: U32) -> U32 {{
     let plain = Interp::new(m);
     let id = |name: &str| plain.fn_by_name(&format!("order.{name}")).unwrap();
     let ks = m.consts.iter().position(|c| c.name == "order.KS").unwrap();
-    assert_eq!(onsa_core::bounds::const_intervals(m)[ks], Some(onsa_core::bounds::Iv { lo: 0, hi: 5 }));
+    assert_eq!(
+        onsa_core::bounds::const_intervals(m)[ks],
+        Some(onsa_core::bounds::Val::Of(onsa_core::bounds::Iv { lo: 0, hi: 5 }))
+    );
     for (name, index) in cases {
         assert_eq!(m.fn_(id(name)).saved_reads().len(), usize::from(name != "many"), "{index}");
     }

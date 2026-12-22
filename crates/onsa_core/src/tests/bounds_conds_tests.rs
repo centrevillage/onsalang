@@ -32,7 +32,7 @@ fn dump(body: &str) -> String {
 /// `while`, a checked `+` of a literal on either side (A2), the end of a
 /// `for`, a local of one `let`, the then arm that stays (m8, A5 of a write
 /// of another key), an atom of a call (F8) and beside one (B6), a key of a
-/// field, two atoms of one key met, and the empty meet (B8: the fact before).
+/// field and two atoms of one key met.
 #[test]
 fn each_form_of_a_condition_puts_its_facts() {
     let forms: &[(&str, usize)] = &[
@@ -59,7 +59,6 @@ fn each_form_of_a_condition_puts_its_facts() {
         ("  if p.a < 8 { xs[p.a] } else { 0 }", 1),
         ("  var q = p\n  if q.a < 8 {\n    q.b = 3\n    xs[q.a]\n  } else { 0 }", 1),
         ("  if i >= 2 && i < 10 { xs[i - 2] } else { 0 }", 1),
-        ("  if i < 8 {\n    if i >= 8 { xs[i] } else { 0 }\n  } else { 0 }", 1),
         (
             "  var k = i\n  var s: U32 = 0\n  if k < 8 {\n    for _ in 0 ..< n {\n      s = s + xs[k]\n    }\n  }\n  s",
             1,
@@ -73,6 +72,54 @@ fn each_form_of_a_condition_puts_its_facts() {
     assert!(d.contains("xs[known i]"), "{d}");
 }
 
+/// R-647 (B8): the stage keeps the check in the contradictory arm,
+/// and V-25 accepts even an unproved index there, but nowhere beside it.
+#[test]
+fn only_the_contradictory_arm_does_not_run() {
+    for body in [
+        "  if i < 8 {\n    if i >= 8 { xs[i] } else { 0 }\n  } else { 0 }",
+        "  if i < 8 && i >= 8 { xs[j] } else { 0 }",
+        "  if i < 8 && i >= 8 && xs[j] == 0 { 1 } else { 0 }",
+        "  while i < 8 && i >= 8 {\n    return xs[j]\n  }\n  0",
+        "  if i >= 8 {\n    return 0\n  }\n  if i < 8 {\n    return 0\n  }\n  xs[j]",
+        "  let k = if i < 8 && i >= 8 { i } else { panic(\"out\") }\n  xs[k]",
+    ] {
+        super::bounds_tests::kept(&crate::tests::core(&src(body)));
+    }
+    for body in [
+        "  if i < 8 && i >= 8 { 0 } else { xs[j] }",
+        "  var k = i\n  if i < 8 && i >= 8 {\n    k = 0\n  }\n  xs[j] + k",
+        "  while i < 8 && i >= 8 {\n    break\n  }\n  xs[j]",
+    ] {
+        assert!(!proves(body, 1), "{body}");
+    }
+}
+
+/// R-647: a missing value does not prove an index next to it.
+#[test]
+fn a_live_index_beside_a_missing_value_still_needs_a_proof() {
+    let absent = "if i < 1 && i > 2 { 100 } else { return 0 }";
+    for body in [
+        format!("  if n < 2 {{ {absent} }} else {{ xs[j] }}"),
+        format!("  let k = if n < 2 {{ {absent} }} else {{ 1 }}\n  xs[j] + k"),
+        format!("  let k = {absent}\n  xs[j] + k"),
+    ] {
+        assert!(!proves(&body, 1), "{body}");
+    }
+    let switch = "pub enum E { A, B }\npub fn f(xs: [U32; 8], i: U32, e: E) -> U32 {
+      let v = match e {
+        E.A => {
+          if i < 1 && i > 2 {} else { return 0 }
+          let w = 100
+          w
+        },
+        E.B => 1,
+      }
+      xs[v]
+    }\n";
+    assert!(source(switch, 1));
+}
+
 /// U3: the value of an arm of no statement has the facts of the condition
 /// (q4, f3); not of an arm of a statement, nor of a value that writes.
 #[test]
@@ -81,6 +128,20 @@ fn the_value_of_an_arm_of_an_if_has_its_facts() {
     assert!(proves("  let k = if p.a < 8 { p.a } else { 0 }\n  xs[k]", 1));
     let d = dump("  let k = if i < 8 { i } else { 0 }\n  xs[k]");
     assert!(d.contains("xs[known k]"), "{d}");
+    // The inner expression gives no value. Only the outer else reaches the index.
+    assert!(proves(
+        "  let k = if j < 10 { if i < 8 && i >= 8 { i } else { panic(\"out\") } } else { 1 }\n  xs[k - 1]",
+        1
+    ));
+    assert!(!proves(
+        "  let k = if j < 10 { if i < 8 && i >= 8 { i } else { panic(\"out\") } } else { 9 }\n  xs[k - 1]",
+        1
+    ));
+    // A let can hide that the inner expression gives no value.
+    assert!(proves(
+        "  let k = if j < 10 {\n    let y = if i < 8 && i >= 8 { i } else { panic(\"out\") }\n    y\n  } else { 1 }\n  xs[k - 1]",
+        1
+    ));
     // The arm writes `m` before its value: the value of `m` is not that of the condition.
     assert!(!proves("  var m = i\n  let k = if m < 8 { bump(inout m)\n m } else { 0 }\n  xs[k]", 1));
 }

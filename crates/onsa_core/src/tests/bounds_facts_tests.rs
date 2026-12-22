@@ -32,11 +32,11 @@ fn local(ty: CTy, l: u32) -> Expr {
 }
 
 /// The statement `n;`, where the walk calls its `at` with `n`.
-fn at(n: i128) -> Stmt {
+pub(super) fn at(n: i128) -> Stmt {
     stmt(StmtKind::Expr(u32_(n)))
 }
 
-fn block(stmts: Vec<Stmt>) -> Block {
+pub(super) fn block(stmts: Vec<Stmt>) -> Block {
     Block { stmts, value: None }
 }
 
@@ -154,7 +154,7 @@ fn walk_with(m: &Module, walked: &Block, at: &mut At<'_>) -> usize {
     met
 }
 
-fn walk(env: &mut Env<'_>, b: &Block, at: &mut At<'_>) {
+pub(super) fn walk(env: &mut Env<'_>, b: &Block, at: &mut At<'_>) {
     block_children(b, Role::Read, &mut |p| match p {
         Part::Stmt(s) => {
             if let StmtKind::Expr(Expr { kind: ExprKind::Lit(Lit::Int(n)), .. }) = s.kind {
@@ -416,6 +416,24 @@ fn a_loop_of_more_than_sixteen_writes_ends_all() {
     let writes = |n: u32| (U..U + n).map(set).collect::<Vec<_>>();
     assert_eq!(entry(vec![], |a| for_(K2, a, writes(16)), false), KEYS);
     assert_eq!(entry(vec![], |a| for_(K2, a, writes(17)), false), Vec::<&str>::new());
+}
+
+/// A write and a loop entry that ends all facts cannot revive a path.
+/// The marker is undone along with the facts of the arm.
+#[test]
+fn writes_do_not_revive_a_contradictory_arm() {
+    let m = module(
+        |_| {
+            let cmp = ExprKind::Cmp { op: CmpOp::Lt, lhs: Box::new(local(Types::U32, I)), rhs: Box::new(u32_(0)) };
+            let lp = for_(K, vec![at(1)], (U..U + 17).map(set).collect());
+            let arm = block(vec![set(I), lp, at(2)]);
+            vec![stmt(StmtKind::If(expr(Types::BOOL, cmp), arm, block(vec![at(3)]))), at(4)]
+        },
+        true,
+    );
+    let mut seen = Vec::new();
+    walk_with(&m, m.fns[0].body.as_ref().unwrap(), &mut |env, n| seen.push((n, env.runs())));
+    assert_eq!(seen, [(1, false), (2, false), (3, true), (4, true)]);
 }
 
 #[test]

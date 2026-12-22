@@ -3,7 +3,7 @@
 
 use super::states::{Unbounded, Written};
 use super::tables::tables;
-use super::{Base, Env, Frame, Var};
+use super::{Base, Env, Frame, Val, Var};
 use crate::effects::pure;
 use crate::ir::*;
 use crate::walk::{
@@ -198,7 +198,11 @@ impl Mark<'_, '_> {
     /// Of the first pass, a write of `v` to the field `i` of a value of `base`.
     fn write(&mut self, base: Result<CTy, NoPart>, i: u32, v: &Expr) {
         let Mark { env, written: Some(w), .. } = self else { return };
-        w.write(env.parts, base, i, env.interval(v));
+        match env.interval(v) {
+            Some(Val::Never) => {}
+            Some(Val::Of(iv)) => w.write(env.parts, base, i, Some(iv)),
+            None => w.write(env.parts, base, i, None),
+        }
     }
 
     /// Of the first pass, the writes of no value counted of `w`.
@@ -222,7 +226,10 @@ impl Mark<'_, '_> {
 
     /// Of the index `index` of `base`, of the type `ty`, `Known` if proved.
     fn mark(&mut self, bounds: &mut Bounds, index: &Expr, ty: CTy, base: Base<'_>) {
-        if *bounds == Bounds::Checked && self.env.runs() && self.env.proved(index, ty, base) {
+        if *bounds == Bounds::Checked
+            && let Some(Val::Of(x)) = self.env.interval(index)
+            && self.env.in_range(index, x, ty, base)
+        {
             *bounds = Bounds::Known;
             self.marked = true;
         }

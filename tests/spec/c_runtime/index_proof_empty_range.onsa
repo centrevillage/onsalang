@@ -1,0 +1,49 @@
+// onsa.toml
+// [package]
+// name = "index_proof_empty_range"
+// edition = "2026"
+//
+// [export]
+// prefix = "iper_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§3.5", "§7", "§9.2"]
+//
+// [[test.host]]
+// name = "c: g"
+// target = "host"
+// fn = "index_proof_empty_range.g"
+// steps = [
+//   { call = "fn", args = { a = 5, n = 9 }, status = 0, result = 0 },
+//   { call = "fn", args = { a = 0, n = 9 }, status = 0, result = 0 },
+// ]
+
+// R-647. Even without a computed constant, a >= 4 implies a >= min(n, 4).
+use std.math.min
+
+const T: [U32; 4] = [1, 2, 3, 4]
+
+@export
+pub rt fn g(a: U32, n: U32) -> U32 {
+  var acc: U32 = 0
+  let b = min(n, 4)
+  if a >= 4 {
+    for k in a ..< b {
+      acc = acc +% T[k]
+    }
+  }
+  acc
+}
+
+test "g" {
+  assert g(5, 9) == 0
+  assert g(0, 9) == 0
+}

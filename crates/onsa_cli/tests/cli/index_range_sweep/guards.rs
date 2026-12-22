@@ -28,9 +28,10 @@ use crate::test_support::{Out, diagnostics, doc_of, str_of, tests_of};
 mod drawn;
 
 const TOP: u64 = u32::MAX as u64;
-/// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 12 before the rules of W8-20 U1-2 (those of `ramp`), 59 after, 68 of the forms of U1-2/t2, 80 of those of U2/t, 130 after U2, 158 of those of U2/t3
+/// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 12 before the rules of W8-20 U1-2 (those of `ramp`), 59 after, 68 of the forms of U1-2/t2, 80 of those of U2/t, 130 after U2, 158 of those of U2/t3,
+/// 157 after R-647 (the read in `dead_read_under_contrary_guards` does not run)
 /// (the test prints it: `cargo test -p onsa_cli --test cli index_range_sweep::guards -- --nocapture`).
-const GUARD_KNOWN_FLOOR: usize = 158;
+const GUARD_KNOWN_FLOOR: usize = 157;
 /// The same of the forms of the length of a `Span` alone: 20 before W8-20 U2, 52 after, 80 of those of U2/t3.
 const SPAN_KNOWN_FLOOR: usize = 80;
 const KEY: usize = 0;

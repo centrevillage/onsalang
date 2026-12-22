@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use super::{Env, Iv};
+use super::{Env, Iv, Val};
 use crate::ir::*;
 use crate::walk::walk_expr;
 
@@ -14,7 +14,7 @@ pub struct Tables {
     /// By `ConstId`: of a constant of `U8`, `U16` or `U32`, or of an array
     /// of them at any depth, the values of its initializer (`Env::table`),
     /// where no local is known.
-    pub(super) consts: Vec<Option<Iv>>,
+    pub(super) consts: Vec<Option<Val>>,
     /// By `FnId`: the value of a body of no statement, of a literal or a
     /// constant (`len` of an array); a constant read when asked, so that a
     /// constant may call one and one return a constant. Empty of
@@ -83,7 +83,7 @@ pub fn const_int(m: &Module, c: ConstId) -> Option<u64> {
     let (below, params) = (Below::new(), HashMap::new());
     let mut t = Tables { consts: vec![None; m.consts.len()], rets: Vec::new(), below, params, facts: false };
     consts(m, &mut t, [c.0 as usize]);
-    t.consts.get(c.0 as usize).copied().flatten().and_then(Iv::value)
+    t.consts.get(c.0 as usize).copied().flatten().and_then(Val::value)
 }
 
 /// [`Tables::rets`] of `m`.
@@ -116,8 +116,10 @@ fn consts(m: &Module, t: &mut Tables, roots: impl IntoIterator<Item = usize>) {
                 continue;
             }
             let Some(e) = m.consts[c].init_expr() else {
-                t.consts[c] =
-                    m.consts[c].value().and_then(&int_range).map(|(lo, hi)| Iv { lo: lo as u64, hi: hi as u64 });
+                t.consts[c] = m.consts[c]
+                    .value()
+                    .and_then(&int_range)
+                    .map(|(lo, hi)| Val::Of(Iv { lo: lo as u64, hi: hi as u64 }));
                 continue;
             };
             if done {

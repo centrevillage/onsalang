@@ -138,9 +138,9 @@ fn no_atom_is_of_the_result_of_a_value_called() {
     let tables = crate::bounds::tables(&hd.m);
     let env = crate::bounds::Env::new(Parts { tys: &hd.m.tys, types: &hd.m.types }, &tables, None, None);
     let every = crate::bounds::Iv { lo: 0, hi: u64::from(u32::MAX) };
-    assert_eq!(env.interval(the_call(&hd.m)), Some(every));
+    assert_eq!(env.interval(the_call(&hd.m)), Some(crate::bounds::Val::Of(every)));
     let five = Expr::new(Types::U32, sp(), ExprKind::Call { callee: Callee::Fn(FnId(3)), args: vec![] });
-    assert_eq!(env.interval(&five), Some(crate::bounds::Iv { lo: 5, hi: 5 }));
+    assert_eq!(env.interval(&five), Some(crate::bounds::Val::Of(crate::bounds::Iv { lo: 5, hi: 5 })));
 }
 
 #[test]

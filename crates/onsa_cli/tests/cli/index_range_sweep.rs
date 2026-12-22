@@ -30,6 +30,7 @@ use crate::slow_written_forms::run_texts;
 use crate::test_support::sweep::Rng;
 use crate::test_support::{diagnostics, doc_of, str_of, tests_of};
 
+mod contradictions;
 mod guards;
 
 /// The number of `[known` that the Core of the sources of the gate set has (a lower bound): 469 before the rules of W8-19, 995 after W8-19 U1a, 1303 after U1b; each

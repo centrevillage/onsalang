@@ -1569,7 +1569,10 @@ fn const_function_and_non_value_outcomes() {
     done.settle(id, Outcome::Value(v));
     verify(&done).unwrap();
     assert_eq!(done.const_u32(id), Some(Ok(4)));
-    assert_eq!(crate::bounds::const_intervals(&done), [Some(crate::bounds::Iv { lo: 4, hi: 4 })]);
+    assert_eq!(
+        crate::bounds::const_intervals(&done),
+        [Some(crate::bounds::Val::Of(crate::bounds::Iv { lo: 4, hi: 4 }))]
+    );
     m.messages.push("oops".into());
     for (outcome, text) in [
         (Outcome::Skipped, "<skipped>"),
