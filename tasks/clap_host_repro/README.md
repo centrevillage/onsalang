@@ -15,7 +15,7 @@ S-1467・S-111・S-1482・R-643 の判断の材料。
 
 ## 回し方
 
-このディレクトリで、`BIN` に onsa、`OUT` に出力先の絶対パスを指定する。Linux の x86-64 でも同じ命令で回る形に書いた（確かめたのは macOS の arm64 だけ）。
+このディレクトリで、`BIN` に onsa、`OUT` に出力先の絶対パスを指定する。macOS の arm64 と Linux の x86-64 で回した。
 
 ```sh
 "$BIN" build --target host .
@@ -27,4 +27,5 @@ python3 -B -I tools/measure.py /tmp/claphost reaper 5     # density・reaper・f
 
 - 版（`tools/variant.py`）: `gen`（生成のまま）、`noflag`（例外のフラグを戻さない）、`nojmp`（`setjmp` なし）、`bare`（`setjmp` と浮動小数の環境の出入りなし）、`each`（変わったつまみに依る計算だけをやり直す）。
 - 本物のホストの送り方は、REAPER 7.86 で記録した（`tasks/W/M10-04.md`）。`reaper` の表はそれを真似る。
-- 数は `results/bench_macos.txt`。
+- 数は `results/bench_macos.txt`（Apple M5）と `results/bench_linux.txt`（クラウドの Xeon）。
+- `ftz` の表の `s` は無音の始めの 0.2 秒だけを測るので、遅れて出る遅れ（x86-64 の `eq` と `verb`）は見えない。無音の試し（上の最後の命令、`t`）で見る。
