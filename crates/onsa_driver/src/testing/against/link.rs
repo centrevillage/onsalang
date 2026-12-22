@@ -33,15 +33,13 @@ pub(super) struct Link {
     to: Option<ChildStdin>,
     from: Receiver<Vec<u8>>,
     seq: u8,
-    pub sent: usize,
-    pub received: usize,
     pub again: usize,
 }
 
 impl Link {
     pub fn open(command: &str) -> Result<Link, String> {
         let (child, to, from) = start(command, Stdio::inherit())?;
-        Ok(Link { command: command.into(), child, to, from, seq: 0, sent: 0, received: 0, again: 0 })
+        Ok(Link { command: command.into(), child, to, from, seq: 0, again: 0 })
     }
 
     /// After [`Stop::Gone`]. The first run has shown the program's own messages.
@@ -79,7 +77,6 @@ impl Link {
         encode(&message, &mut wire);
         for n in 0..TRIES {
             self.again += usize::from(n > 0);
-            self.sent += wire.len();
             let to = self.to.as_mut().expect("an open line");
             if to.write_all(&wire).and_then(|()| to.flush()).is_err() {
                 return Err(Stop::Gone(self.close()));
@@ -92,7 +89,6 @@ impl Link {
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => return Err(Stop::Gone(self.close())),
                 };
-                self.received += frame.len() + 1;
                 let Some(reply) = decode(&frame).and_then(checked) else { break };
                 if reply[1] != self.seq {
                     continue;

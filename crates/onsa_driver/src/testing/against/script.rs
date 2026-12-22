@@ -8,7 +8,7 @@ use onsa_interp::{ArrayData, Interp, Value, random::Rng, show};
 pub(super) const IN_PLACE: u8 = 2;
 pub(super) const SHIFTED: u8 = 4;
 pub(super) const HOST_FTZ: u8 = 8;
-const ROUND_UP: u8 = 16;
+pub(super) const ROUND_UP: u8 = 16;
 const CROSS: u8 = 32;
 const SHARED_INPUTS: u8 = 64;
 const FLAGS: [(u8, &str); 6] = [

@@ -224,7 +224,7 @@ pub const PANIC: &[&str] = &onsa_core::export::PanicMode::NAMES;
 pub const STATICLIB: &str = "staticlib";
 pub(crate) const CLAP: &str = "clap";
 pub(crate) const PLUGINS: &[&str] = &[CLAP, "vst3", "au"];
-const SOURCE: &str = "source";
+pub(crate) const SOURCE: &str = "source";
 /// The kinds an outer C toolchain builds (§15.3): with a platform not the
 /// host, an E0200 of the build (S-161).
 pub const TOOLCHAIN: &[&str] = &["exe", CLAP, "vst3", "au", STATICLIB];

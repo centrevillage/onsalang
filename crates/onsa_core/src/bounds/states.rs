@@ -19,9 +19,21 @@ use super::tables::Below;
 use super::{Env, Val, int_max};
 use crate::alias;
 use crate::ir::*;
+use crate::lower::flow::StateField;
 
 /// A field of a type of a state.
 pub(super) type Field = (TypeId, u32);
+
+/// Each state field in every flow, with the greatest value of its type, if tracked.
+pub(super) fn state_fields(m: &mut Module, mut visit: impl FnMut(Field, &mut StateField, Option<u64>)) {
+    let parts = Parts { tys: &m.tys, types: &m.types };
+    for (ty, fs) in m.flows.iter_mut().flat_map(|f| &mut f.states) {
+        let Some(TypeDefKind::Struct { fields }) = m.types.get(ty.0 as usize).map(|d| &d.kind) else { continue };
+        for (i, (f, (_, ft))) in (0..).zip(fs.iter_mut().zip(fields)) {
+            visit((*ty, i), f, int_max(parts, *ft));
+        }
+    }
+}
 
 /// By (type, field) of a field inferred: the greatest of its type, and the
 /// greatest value written to it, or none of a write not counted (from 0:
@@ -33,17 +45,13 @@ impl Written {
     /// reads the lowering's `below` alone (one round: a read of another
     /// field inferred is of every value of its type).
     pub(super) fn of(m: &mut Module) -> Written {
-        let (Module { flows, tys, types, .. }, mut w) = (m, HashMap::new());
-        let parts = Parts { tys, types };
-        for (ty, fs) in flows.iter_mut().flat_map(|f| &mut f.states) {
-            let Some(TypeDefKind::Struct { fields }) = types.get(ty.0 as usize).map(|d| &d.kind) else { continue };
-            for (i, (f, (_, ft))) in (0..).zip(fs.iter_mut().zip(fields)) {
-                f.inferred = None;
-                if let Some(max) = int_max(parts, *ft).filter(|_| f.below.is_none()) {
-                    w.insert((*ty, i), (max, Some(0)));
-                }
+        let mut w = HashMap::new();
+        state_fields(m, |k, f, max| {
+            f.inferred = None;
+            if let Some(max) = max.filter(|_| f.below.is_none()) {
+                w.insert(k, (max, Some(0)));
             }
-        }
+        });
         Written(w)
     }
 
@@ -74,11 +82,7 @@ impl Written {
     /// Each field inferred recorded in every state of `m` its type is of.
     pub(super) fn record(self, m: &mut Module) {
         let below = |&(max, hi): &(u64, Option<u64>)| hi.filter(|&h| h < max).and_then(|h| u32::try_from(h + 1).ok());
-        for (ty, fs) in m.flows.iter_mut().flat_map(|f| &mut f.states) {
-            for (i, f) in (0..).zip(fs.iter_mut()) {
-                f.inferred = self.0.get(&(*ty, i)).and_then(below);
-            }
-        }
+        state_fields(m, |k, f, _| f.inferred = self.0.get(&k).and_then(below));
     }
 }
 

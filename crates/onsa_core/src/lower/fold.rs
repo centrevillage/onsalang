@@ -17,7 +17,7 @@
 //!   are still evaluated, in order, as expression statements (of a block
 //!   whose value is the constant): their effects stay.
 //! - Only operands that Core knows to be the same binding fold as a
-//!   self-comparison: the same local, or the same fields of it. An element
+//!   self-comparison: the same local, the same fields of it, or their lengths. An element
 //!   (`a[i]`) never does: its index has a check.
 //! - The values a value can have are those of its type, or of the type a
 //!   widening `as` converted it from (§3.3: the conversion keeps the value).
@@ -148,7 +148,7 @@ impl Folder<'_> {
             let ExprKind::Cmp { lhs, rhs, .. } = std::mem::replace(&mut e.kind, ExprKind::Lit(Lit::Unit)) else {
                 unreachable!("matched above")
             };
-            let operands = if same_binding(&lhs, &rhs) { vec![*lhs] } else { vec![*lhs, *rhs] };
+            let operands = if same_binding(&lhs, &rhs, self.tys) { vec![*lhs] } else { vec![*lhs, *rhs] };
             let stmts = if self.normal { Vec::new() } else { self.effects(operands) };
             let lit = bool_lit(e.span, value);
             e.kind =
@@ -160,7 +160,7 @@ impl Folder<'_> {
     /// operands decide it; `None` otherwise.
     fn decided(&self, op: CmpOp, lhs: &Expr, rhs: &Expr) -> Option<bool> {
         limits(lhs.ty)?;
-        if same_binding(lhs, rhs) {
+        if same_binding(lhs, rhs, self.tys) {
             return Some(matches!(op, CmpOp::Eq | CmpOp::Le | CmpOp::Ge));
         }
         // Written as `x op k`, the constant on the right.
@@ -258,9 +258,19 @@ fn values(x: &Expr) -> Option<(i128, i128)> {
     }
 }
 
-/// The two operands are the same binding: the same local, or the same fields
-/// of it (never an element: its index is checked).
-fn same_binding(a: &Expr, b: &Expr) -> bool {
+/// Two reads of the same place or its length (R-648). Array lengths stay
+/// constants. An element never matches, as its index is checked.
+fn same_binding(a: &Expr, b: &Expr, tys: &Types) -> bool {
+    let (a, b) = match (&a.kind, &b.kind) {
+        (ExprKind::Prim { prim: Prim::Len, args: xs }, ExprKind::Prim { prim: Prim::Len, args: ys }) => {
+            let ([x], [y]) = (xs.as_slice(), ys.as_slice()) else { return false };
+            if !matches!(tys.kind(x.expr.ty), TyKind::Span(_)) {
+                return false;
+            }
+            (&x.expr, &y.expr)
+        }
+        _ => (a, b),
+    };
     match (a.as_place(), b.as_place()) {
         (Some(p), Some(q)) => p.same_path(&q),
         _ => false,

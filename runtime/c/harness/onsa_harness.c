@@ -107,6 +107,7 @@ static uint64_t host_fp(uint32_t flags) {
 static uint8_t rx[64 + ONSA__H_PARAMS + EVENTS * ONSA__H_EVENT + FRAMES * ONSA__H_IN];
 static uint8_t tx[1024 + FRAMES * ONSA__H_OUT];
 static size_t tx_len;
+static int tx_full;
 static int last_seq = -1;
 
 static uint32_t crc32(const uint8_t* p, size_t n) {
@@ -174,6 +175,10 @@ static uint32_t get(size_t n) {
 }
 
 static void put(const void* p, size_t n) {
+  if (n > sizeof tx - 4 - tx_len) { /* reserve the CRC */
+    tx_full = 1;
+    return;
+  }
   memcpy(tx + tx_len, p, n);
   tx_len += n;
 }
@@ -383,17 +388,21 @@ void onsa_harness_serve(void) {
       rp = rx + 2;
       rend = rx + n;
       tx_len = 0;
+      tx_full = 0;
       put(head, 2);
       uint64_t before = fp_get();
       if (type >= HELLO && type <= RESET) error = handlers[type]();
       fp_set(before);
+      if (tx_full) error = RANGE;
       if (error != 0) {
         head[0] = ERROR;
         tx_len = 0;
         put(head, 2);
         put32(error);
       }
-      put32(crc32(tx, tx_len));
+      uint32_t crc = crc32(tx, tx_len);
+      memcpy(tx + tx_len, &crc, 4);
+      tx_len += 4;
       last_seq = seq;
     }
     transmit();

@@ -219,6 +219,21 @@ fn build_stages(
     Ok(BuildOutput { module, settings: settings.clone(), prefix: emit_opts.prefix, unit, files })
 }
 
+/// Both commands need the same Core, including the roots for interpretation.
+pub(crate) fn build_comparison(
+    loaded: &Loaded,
+    analyzed: &Analyzed,
+    settings: &TargetSettings,
+    harness: Option<&Harness>,
+) -> Result<BuildOutput, BuildError> {
+    use crate::manifest::table::{SOURCE, STATICLIB};
+    if !matches!(settings.kind.as_str(), SOURCE | STATICLIB) {
+        let flag = if harness.is_some() { "--harness" } else { "--against" };
+        return Err(BuildError::Usage(format!("`{flag}` needs a target of kind \"{SOURCE}\" or \"{STATICLIB}\"")));
+    }
+    guarded(loaded, analyzed, settings, InterpRoots::ConstsAndFlows, harness)
+}
+
 pub(crate) fn check_harness(module: &Module, panic: PanicMode) -> Result<(), BuildError> {
     if panic != PanicMode::Poison {
         return Err(BuildError::Usage("set `panic = \"poison\"` in the target to compare exported flows".into()));
@@ -368,11 +383,7 @@ pub fn build(path: Option<&Path>, opts: &BuildOptions) -> Result<BuildReport, Bu
     };
     let output = match &opts.harness {
         None => build_resolved(&loaded, &analyzed, &resolved)?,
-        Some(_) if resolved.settings.kind == CLAP => {
-            return Err(BuildError::Usage("`--harness` needs a target of kind \"source\" or \"staticlib\"".into()));
-        }
-        // The same Core as in `onsa test --against`, which interprets it.
-        some => guarded(&loaded, &analyzed, &resolved.settings, InterpRoots::ConstsAndFlows, some.as_ref())?,
+        Some(harness) => build_comparison(&loaded, &analyzed, &resolved.settings, Some(harness))?,
     };
     let settings = &output.settings;
 

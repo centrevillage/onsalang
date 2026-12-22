@@ -195,6 +195,11 @@ pub fn compare(
     Ok(())
 }
 
+/// NaNs are one value, and the zeros are two (§13.4).
+pub(crate) fn same_float(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan()
+}
+
 struct Compare<'a, 'b> {
     m: &'a Module,
     events: bool,
@@ -213,8 +218,7 @@ impl Compare<'_, '_> {
 
     fn float(&mut self, a: f64, b: f64) -> bool {
         let Some(s) = &mut self.stats else {
-            // Compare NaNs as one value but retain the sign of zero (§13.4).
-            return !(a.is_nan() && b.is_nan()) && a.to_bits() != b.to_bits();
+            return !same_float(a, b);
         };
         if a.is_finite() && b.is_finite() {
             let d = a - b;

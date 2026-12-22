@@ -70,6 +70,14 @@
 // ]
 //
 // [[test.host]]
+// name = "self_cmp_len"
+// target = "host"
+// fn = "c_self_compare.self_cmp_len"
+// steps = [
+//   { call = "fn", args = { xs = [1, 2] }, status = 0, result = 4 },
+// ]
+//
+// [[test.host]]
 // name = "self_cmp_i32 on a reset target"
 // target = "fw"
 // fn = "c_self_compare.self_cmp_i32"
@@ -180,6 +188,24 @@ pub fn self_cmp_f32(x: F32) -> U32 {
     m = m + 32
   }
   m
+}
+
+// R-648. A Span's length is a U32 (§4.1). Of < and <=, only <= contributes a bit.
+@export
+pub fn self_cmp_len(xs: Span[U8]) -> U32 {
+  var m: U32 = 0
+  if xs.len() < xs.len() {
+    m = m + 8
+  }
+  if xs.len() <= xs.len() {
+    m = m + 4
+  }
+  m
+}
+
+test "self_cmp_len: the value" {
+  let xs: [U8; 2] = [1, 2]
+  assert self_cmp_len(xs) == 4
 }
 
 test "self_cmp_u8: the values" {

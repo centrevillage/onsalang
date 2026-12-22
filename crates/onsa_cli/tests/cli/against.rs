@@ -217,6 +217,14 @@ void tnd_lag_reset(tnd_lag* s) {
 }
 int tnd_lag_process(tnd_lag* s, const gen_lag_params* p, const gen_lag_event* ev, uint32_t n, const float* in, float* out, uint32_t frames) {
   if (WRONG == 21) { fwrite("\0\0\0\0\0", 1, 5, stdout); fflush(stdout); }
+  if ((WRONG == 27 || WRONG == 28) && frames) {
+    fenv_t env;
+    fegetenv(&env);
+    volatile float one = 1.0f, half_ulp = 0x1p-24f, tiny = 0x1p-149f;
+    int wrong = WRONG == 27 ? one + half_ulp > one : tiny + tiny == 0;
+    fesetenv(&env);
+    if (wrong) { out[0] = 123; return 0; }
+  }
   if (WRONG == 18 && latest != s->rate) return 1;
   if (WRONG == 19 && n == ONSA_HARNESS_MAX_EVENTS) return 1;
   tnd_lag* prev = last;
@@ -281,6 +289,8 @@ fn a_tuned_c_is_compared_with_the_generated_one() {
         (24, "wrote to an input"),
         (25, "in place"),
         (26, "floating-point"),
+        (27, "host rounding up"),
+        (28, "host in FTZ"),
     ] {
         let flow = match wrong {
             7 | 8 => "bad",
@@ -291,9 +301,25 @@ fn a_tuned_c_is_compared_with_the_generated_one() {
         let r = run(d.root(), &["test", "--target", "c", "--against", &command, "--filter", flow]);
         assert_eq!(r.code, 1, "{wrong}: {}{}", r.stdout, r.stderr);
         assert!(r.stdout.contains(says), "{wrong}: {}", r.stdout);
+        if matches!(wrong, 5 | 14 | 16 | 17 | 26) {
+            let guard = "did not restore the floating-point environment of the host \
+                (the rounding, FTZ/DAZ, or the exception flags that arithmetic raises)";
+            assert!(r.stdout.contains(guard), "{}", r.stdout);
+        }
+        if matches!(wrong, 5 | 14 | 16 | 17 | 26..=28) {
+            let advice = "Set the floating-point environment on entry and put the host's back on return, \
+                e.g. `fenv_t e; fegetenv(&e); fesetenv(FE_DFL_ENV);` … `fesetenv(&e);` (spec §15.5).\n";
+            assert!(r.stdout.ends_with(advice), "{}", r.stdout);
+            assert!(!r.stdout.contains("Compile the tuned C"));
+        }
         match wrong {
             1..=5 => assert_eq!(r.stdout.matches("\n    step ").count(), [0, 4, 3, 2, 2, 2][wrong], "{}", r.stdout),
             6 => assert!(r.stdout.contains("-ffp-contract=off")),
+            20 => {
+                let between = "\n    between them, a second instance (init 44100 Hz) processes the input of step 2 \
+                    with the default parameters\n";
+                assert!(r.stdout.contains(between), "{}", r.stdout);
+            }
             25 => assert!(
                 r.stdout.contains("step 1: process 1 frames of silence, params NULL, in place\n"),
                 "{}",
@@ -306,6 +332,9 @@ fn a_tuned_c_is_compared_with_the_generated_one() {
     let r = run(d.root(), &["test", "--target", "c", "--against", transient, "--filter", "lag"]);
     assert_eq!(r.code, 1);
     assert!(r.stdout.contains("not reduced"), "{}", r.stdout);
+    // The original script resets at step 2, so the first interleaved process is step 5.
+    assert!(r.stdout.contains("step 2: reset\n"), "{}", r.stdout);
+    assert!(r.stdout.contains("processes the input of step 5 with the default parameters\n"), "{}", r.stdout);
     let r = against(&d, "WRONG=21 ./h");
     assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("flow dsp.bad failed") && r.stderr.contains("dsp.lag"), "{}{}", r.stdout, r.stderr);
@@ -342,6 +371,45 @@ fn harness_needs_poison_and_an_empty_file_selects_nothing() {
         assert_eq!(r.code, 2);
         assert!(r.stderr.contains("poison"), "{}", r.stderr);
     }
+}
+
+#[test]
+fn comparison_requires_source_or_staticlib() {
+    let d = package("against_kind", LAG);
+    let manifest = MANIFEST.replace("source", "clap")
+        + "\n[[plugin]]\nflow = \"dsp.stereo\"\nid = \"com.example.stereo\"\nname = \"Stereo\"\nvendor = \"Example\"\nversion = \"1.0.0\"\ncategory = \"effect\"\n";
+    d.write("onsa.toml", &manifest);
+    for (flag, r) in
+        [("--against", against(&d, "exit 3")), ("--harness", run(d.root(), &["build", "--target", "c", "--harness"]))]
+    {
+        assert_eq!(r.code, 2);
+        assert!(
+            r.stderr.contains(&format!("`{flag}` needs a target of kind \"source\" or \"staticlib\"")),
+            "{}",
+            r.stderr
+        );
+    }
+}
+
+#[test]
+fn the_flow_reply_must_fit_including_its_crc() {
+    let d = package("against_range", "@export pub flow x() -> F32 at sample { 0.0 at sample }\n");
+    // With one frame tx holds 1028 bytes. FLOW needs 14 + 5 + 25 + 5 * (16 + 181) = 1029.
+    let prefix = "t".repeat(181);
+    let tuned = format!("dsp.x={prefix}");
+    build(&d, &[tuned.as_str(); 5]);
+    let mut header = String::new();
+    for suffix in ["SIZE", "ALIGN", "BULK_SIZE", "BULK_ALIGN"] {
+        header.push_str(&format!("#define {}X_{suffix} GEN_X_{suffix}\n", prefix.to_uppercase()));
+    }
+    for suffix in ["init", "reset", "latency", "process"] {
+        header.push_str(&format!("#define {prefix}x_{suffix} gen_x_{suffix}\n"));
+    }
+    d.write(&format!("{prefix}x.h"), &header);
+    compile(&d, "h", &["-DONSA_HARNESS_MAX_FRAMES=1"]);
+    let r = against(&d, "./h");
+    assert_eq!((r.code, r.stdout.as_str()), (2, ""), "{}", r.stderr);
+    assert!(r.stderr.contains("the harness refused a request (error 2)"), "{}", r.stderr);
 }
 
 // Wire frames with CRC-32 (little endian), COBS and a delimiter. A bad CRC gets no

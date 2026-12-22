@@ -16,9 +16,8 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use super::int_max;
 use super::mark::count;
-use super::states::Written;
+use super::states::{Written, state_fields};
 use super::tables::{Below, Tables};
 use crate::ir::*;
 
@@ -72,26 +71,23 @@ pub(super) fn guess(m: &mut Module, tables: &mut Tables) {
 
 /// The guesses `open` recorded in every state of `m` their type is of.
 fn record(m: &mut Module, open: &Below) {
-    for (ty, fs) in m.flows.iter_mut().flat_map(|f| &mut f.states) {
-        for (i, f) in (0..).zip(fs.iter_mut()) {
-            if let Some(&max) = open.get(&(*ty, i)) {
-                f.inferred = Some(max);
-            }
+    state_fields(m, |k, f, _| {
+        if let Some(&max) = open.get(&k) {
+            f.inferred = Some(max);
         }
-    }
+    });
 }
 
 /// The fields of `U8`, `U16` or `U32` of the states of `m` of no length,
 /// each with the greatest of its type.
-fn fields(m: &Module) -> Below {
-    let parts = Parts { tys: &m.tys, types: &m.types };
+fn fields(m: &mut Module) -> Below {
     let mut open = Below::new();
-    for (ty, fs) in m.flows.iter().flat_map(|f| &f.states) {
-        let Some(TypeDefKind::Struct { fields }) = m.types.get(ty.0 as usize).map(|d| &d.kind) else { continue };
-        for (i, (f, (_, ft))) in (0..).zip(fs.iter().zip(fields)) {
-            let max = int_max(parts, *ft).filter(|_| f.below.or(f.inferred).is_none());
-            open.extend(max.and_then(|max| Some(((*ty, i), u32::try_from(max).ok()?))));
+    state_fields(m, |k, f, max| {
+        if f.below.or(f.inferred).is_none()
+            && let Some(max) = max.and_then(|v| u32::try_from(v).ok())
+        {
+            open.insert(k, max);
         }
-    }
+    });
     open
 }

@@ -11,8 +11,8 @@
 //!   nothing, and `build --target t` ends with exit code 2 with one E1104 at the heading of `[export]` (at the
 //!   top of `onsa.toml` when there is no `[export]`) (§14.2, §15.3 `[export]` row, §18.1);
 //! - the check of the source comes first: a type error in the source ends `build --target t` with exit code
-//!   1 and that error alone, with no E1104 (§18.1 "`build` がソースの検査を通った後に調べる（検査の誤りがあれば
-//!   調べない）", S-832); a source can have a check error only where `check` also reports it, so a case
+//!   1 and that error alone, with no E1104 (§18.1 on checks that need the source, S-832);
+//!   a source can have a check error only where `check` also reports it, so a case
 //!   cannot hold both markers;
 //! - the errors of the manifest come first as well: an error that every command reports and an error in the
 //!   value of the target end the build with exit code 2 before the source is read, so the E1104 (which needs the
@@ -144,8 +144,8 @@ fn a_missing_prefix_is_an_e1104_of_the_build_only() {
     }
 }
 
-/// §18.1 ("`prefix` が要るかはソースを読まないと決まらないので、`build` がソースの検査を通った後に調べる（検査の誤りが
-/// あれば調べない）"), S-832: the same package with a type error in the source (E0401 on line 2 of
+/// §18.1 (`build` checks whether `prefix` is needed after the source passes its checks),
+/// S-832: the same package with a type error in the source (E0401 on line 2 of
 /// `m.onsa`): `check` and `build --target t` both end with exit code 1 with that error alone, and the build has
 /// no E1104.
 #[test]
@@ -160,8 +160,8 @@ fn a_check_error_in_the_source_comes_before_the_missing_prefix() {
     assert_eq!(text_diagnostics(&out), vec![at("E0401", "m.onsa", 2)], "build: {}{}", out.stdout, out.stderr);
 }
 
-/// §18.1 (the same sentence, and "マニフェストを読む全てのコマンド…は、ソースを構文解析する前にマニフェスト全体を検査し、誤りが
-/// あれば終了コード 2 で止まる"), S-832: an error that every command reports (`edition = "2025"`, an E1103 on
+/// §18.1 (manifest checks that need no source run before parsing and stop the command on error),
+/// S-832: an error that every command reports (`edition = "2025"`, an E1103 on
 /// line 3), and an error of the value of the target (an E0200 for a `platform` this version cannot tell), each
 /// with a missing `prefix` and an `@export` item: `build --target t` ends with exit code 2 with that error
 /// alone, with no E1104 (the source is not read, so whether `prefix` is needed is not known).

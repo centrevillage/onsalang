@@ -112,6 +112,23 @@ fn window(v: &mut Value, start: u32, len: u32) {
     }
 }
 
+pub(super) fn process_output(m: &Module, flow: &FlowMeta, size: u32) -> (Vec<Value>, Value) {
+    let mut joined = Vec::new();
+    for &(_, ty, planar) in &flow.outputs {
+        let channel = || span(onsa_interp::value::zero_array(m, ty, size, Some(flow.name_span)));
+        joined.push(match planar {
+            Some(n) => Value::Array(ArrayData::Any((0..n).map(|_| channel()).collect())),
+            None => channel(),
+        });
+    }
+    let output_ty = flow.process_views.as_ref().unwrap().1.ty;
+    let out = match m.tys.kind(output_ty) {
+        TyKind::Struct(_) => Value::Struct(joined.clone()),
+        _ => joined[0].clone(),
+    };
+    (joined, out)
+}
+
 fn check(
     it: &Interp,
     flow: &FlowMeta,
@@ -135,16 +152,8 @@ fn check(
     });
     let capacity = |frames, n| flow.out_per_frame.map_or(frames, |a| wire::event_capacity(a, frames, n));
     let size = capacity(FRAMES, events.as_ref().map_or(0, |a| a.len()));
-    let mut joined = Vec::new();
-    for &(_, ty, planar) in &flow.outputs {
-        let channel = || span(onsa_interp::value::zero_array(m, ty, size, Some(flow.name_span)));
-        joined.push(match planar {
-            Some(n) => Value::Array(ArrayData::Any((0..n).map(|_| channel()).collect())),
-            None => channel(),
-        });
-    }
+    let (joined, mut out) = process_output(m, flow, size);
     let process = f.process.unwrap();
-    let output_ty = flow.process_views.as_ref().unwrap().1.ty;
     let mut written = 0;
     for (start, len) in [(0, SPLIT), (SPLIT, FRAMES - SPLIT)] {
         let mut args = params.to_vec();
@@ -169,10 +178,6 @@ fn check(
         } else if flow.out_per_frame.is_some() {
             args.push(Value::U32(len));
         }
-        let mut out = match m.tys.kind(output_ty) {
-            TyKind::Struct(_) => Value::Struct(joined.clone()),
-            _ => joined[0].clone(),
-        };
         let cap = capacity(len, count);
         window(&mut out, written, cap);
         args.push(out.clone());
@@ -184,7 +189,7 @@ fn check(
             if n > cap {
                 return Err(assertion(flow, format!("out: {n} events exceed capacity {cap} at frame {start}")));
             }
-            let Value::Span(s) = out else { unreachable!() };
+            let Value::Span(s) = &out else { unreachable!() };
             let Value::Array(ArrayData::Any(xs)) = &mut *s.root.borrow_mut() else { unreachable!() };
             for event in &mut xs[written as usize..(written + n) as usize] {
                 let Value::Tuple(pair) = event else { unreachable!() };

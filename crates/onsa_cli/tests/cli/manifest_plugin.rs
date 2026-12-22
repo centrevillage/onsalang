@@ -292,7 +292,7 @@ fn the_right_versions_and_categories_are_not_reported() {
     assert_eq!(code, 0, "{:?}", found.iter().map(|f| &f.json).collect::<Vec<_>>());
 }
 
-/// §15.3 `id` row, §14.3 ("同じ `id` の重複は誤り"), §18.1: a repeated `id` is an E1103 at the `id` value of the
+/// §15.3 `id` row ("同じ `id` の重複も E1103"), §18.1: a repeated `id` is an E1103 at the `id` value of the
 /// table written later (one for each table after the first that has it); the first is not reported.
 /// The position is a detail of the design memo of W4-02. Three groups: an `id` three times in a row,
 /// an `id` twice with another between, and `id` that differ.

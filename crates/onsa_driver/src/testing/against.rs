@@ -8,10 +8,10 @@
 use super::inputs::{Point, params_at, span};
 use super::random_seed;
 use crate::backends::wire;
-use crate::build::c_hash;
-use crate::{Analyzed, BuildError, Loaded, build_analyzed, guard_on_stack};
+use crate::build::{build_comparison, c_hash, resolve_target};
+use crate::{Analyzed, BuildError, Loaded, guard_on_stack};
 use link::{Link, Request, Stop};
-use onsa_core::{CTy, FloatKind, FlowMeta, Lit, TyKind, Types, reach::FlowFp};
+use onsa_core::{CTy, FloatKind, FlowMeta, Lit, Types, reach::FlowFp};
 use onsa_interp::{ArrayData, Failure, FpMode, Interp, Value, random::Rng, show, slot, value::Slot};
 use script::{Block, Maker, Step, describe, input_channels, shrink};
 
@@ -50,7 +50,9 @@ pub struct AgainstReport {
     /// Requests sent again.
     pub again: usize,
     pub stopped: Option<String>,
-    hint: bool,
+    compile_hint: bool,
+    environment_hint: bool,
+    ftz: bool,
 }
 
 /// One flow, once for each tuned C.
@@ -74,6 +76,7 @@ pub enum Verdict {
         omitted: usize,
         /// The calls of a small script that differs, or the tail of the original.
         steps: Vec<String>,
+        between: Option<String>,
     },
     Skipped(String),
 }
@@ -95,11 +98,14 @@ impl AgainstReport {
                         out.push_str(&format!("    {a:.2} ns and {b:.2} ns a frame (not judged)\n"));
                     }
                 }
-                Verdict::Different { message, steps, omitted } => {
+                Verdict::Different { message, steps, omitted, between } => {
                     out.push_str(&format!("flow {path} failed: {sides}: {message}\n"));
                     for (i, s) in steps.iter().enumerate() {
                         let i = if i == 0 { 0 } else { i + omitted };
                         out.push_str(&format!("    step {i}: {s}\n"));
+                    }
+                    if let Some(line) = between {
+                        out.push_str(&format!("    {line}\n"));
                     }
                 }
                 Verdict::Skipped(reason) => out.push_str(&format!("flow {path} skipped: {reason}\n")),
@@ -110,10 +116,20 @@ impl AgainstReport {
             out.push_str(&format!(", {} requests sent again", self.again));
         }
         out.push_str(")\n");
-        if self.hint {
+        if self.compile_hint {
             out.push_str(
                 "Compile the tuned C with the flags at the top of the generated C, including -ffp-contract=off.\n",
             );
+        }
+        if self.environment_hint {
+            out.push_str(
+                "Set the floating-point environment on entry and put the host's back on return, \
+                e.g. `fenv_t e; fegetenv(&e); fesetenv(FE_DFL_ENV);` … `fesetenv(&e);` (spec §15.5).",
+            );
+            if self.ftz {
+                out.push_str(" A strict-ftz target also needs FTZ/DAZ on.");
+            }
+            out.push('\n');
         }
         out
     }
@@ -126,7 +142,8 @@ pub fn run_against(
     target: &str,
     opts: &AgainstOptions,
 ) -> Result<AgainstRun, BuildError> {
-    let build = build_analyzed(loaded, analyzed, target)?;
+    let resolved = resolve_target(loaded, target)?;
+    let build = build_comparison(loaded, analyzed, &resolved.settings, None)?;
     crate::build::check_harness(&build.module, build.settings.panic)?;
     let module = loaded.focus_module();
     guard_on_stack(|| {
@@ -184,6 +201,19 @@ impl<'a> Reader<'a> {
         let n = self.u32()? as usize;
         Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
     }
+
+    fn flow(&mut self) -> Result<(String, Vec<String>), Stop> {
+        let path = self.text()?;
+        let mut names = Vec::new();
+        for _ in 0..self.u32()? {
+            self.take(12)?;
+            names.push(self.text()?);
+        }
+        if names.is_empty() {
+            return Err(Stop::Line(format!("the harness reported no implementations for flow {path}")));
+        }
+        Ok((path, names))
+    }
 }
 
 struct Hello {
@@ -216,10 +246,19 @@ const GUARDS: [&str; 5] = [
     "wrote outside its bulk memory",
     "wrote outside the frames of an output",
     "wrote to an input",
-    "did not restore the floating-point mode of the host",
+    "did not restore the floating-point environment of the host (the rounding, FTZ/DAZ, or the exception flags that arithmetic raises)",
 ];
 
-fn complaint(guards: u32) -> String {
+#[derive(Clone, Copy)]
+enum Hint {
+    Compile,
+    Environment,
+}
+
+fn complaint(guards: u32, hint: &mut Option<Hint>) -> String {
+    if guards & (1 << 4) != 0 {
+        *hint = Some(Hint::Environment);
+    }
     let which = GUARDS.iter().enumerate().filter(|(i, _)| guards >> i & 1 != 0).map(|(_, s)| *s);
     which.collect::<Vec<_>>().join(", ")
 }
@@ -237,6 +276,14 @@ const REFERENCE: u8 = 0;
 const TESTED: u8 = 1;
 const BETWEEN: u8 = 2;
 
+fn other_rate(rate: f32) -> f32 {
+    if rate == 48000.0 { 44100.0 } else { 48000.0 }
+}
+
+fn between(i: usize, step: &Step) -> bool {
+    i % 3 == 1 && matches!(step, Step::Process(_))
+}
+
 struct Pair<'a, 'm> {
     run: &'a Run<'m>,
     flow: &'a FlowMeta,
@@ -251,7 +298,7 @@ struct Pair<'a, 'm> {
     ticks: [u32; 2],
     frames: u64,
     step: usize,
-    hint: bool,
+    hint: Option<Hint>,
 }
 
 const TIMED: u32 = 64;
@@ -274,14 +321,7 @@ impl Run<'_> {
         let mut flows = Vec::new();
         for i in 0..count {
             let reply = link.call(Request::Flow, &i.to_le_bytes())?;
-            let mut r = Reader(&reply);
-            let path = r.text()?;
-            let mut names = Vec::new();
-            for _ in 0..r.u32()? {
-                r.take(12)?;
-                names.push(r.text()?);
-            }
-            flows.push((path, names));
+            flows.push(Reader(&reply).flow()?);
         }
         Ok(Hello { max_frames, max_events, host_ftz: ftz != 0, clock_hz, flows, compiler })
     }
@@ -293,7 +333,7 @@ impl Run<'_> {
             Stop::Gone(status) => format!("`{command}` ended without an answer ({status})"),
         };
         let hello = self.hello(&mut link).map_err(line)?;
-        let mut report = AgainstReport { compiler: hello.compiler.clone(), ..Default::default() };
+        let mut report = AgainstReport { compiler: hello.compiler.clone(), ftz: self.ftz, ..Default::default() };
         let fp = onsa_core::reach::flow_fp(self.interp.m);
         for &index in selected {
             let flow = &self.interp.m.flows[index];
@@ -338,7 +378,7 @@ impl Run<'_> {
                     ticks: [u32::MAX; 2],
                     frames: 0,
                     step: 0,
-                    hint: false,
+                    hint: None,
                 };
                 let sides = format!("{} and {name}", names[tested]);
                 let verdict = match pair.compare(&mut link, &hello) {
@@ -348,7 +388,10 @@ impl Run<'_> {
                         return Ok(report);
                     }
                 };
-                report.hint |= pair.hint;
+                if matches!(reference, Side::Program(_)) {
+                    report.compile_hint |= matches!(pair.hint, Some(Hint::Compile));
+                    report.environment_hint |= matches!(pair.hint, Some(Hint::Environment));
+                }
                 report.flows.push(Compared { path: path.into(), sides, verdict });
             }
         }
@@ -430,7 +473,22 @@ impl<'m> Pair<'_, 'm> {
         budget: usize,
     ) -> Result<Verdict, Stop> {
         let input = input_channels(self.run.interp, self.flow);
-        let describe_step = |s| describe(self.run.interp, self.flow, s);
+        let original_hint = self.hint;
+        let describe_steps = |steps: &[Step], omitted: usize, message| {
+            let mut lines = vec![format!("init {rate} Hz")];
+            let mut numbers = Vec::new();
+            for (i, step) in steps.iter().enumerate().skip(omitted) {
+                lines.push(describe(self.run.interp, self.flow, step));
+                if between(i, step) {
+                    numbers.push((i + 1).to_string());
+                }
+            }
+            let between = (!numbers.is_empty()).then(|| format!(
+                "between them, a second instance (init {} Hz) processes the input of step {} with the default parameters",
+                other_rate(rate), numbers.join(", ")
+            ));
+            Verdict::Different { message, steps: lines, omitted, between }
+        };
         for fresh in [false, true] {
             if fresh {
                 self.restart(link)?;
@@ -447,19 +505,12 @@ impl<'m> Pair<'_, 'm> {
             // A static variable may have survived init even in a successful reduction.
             self.restart(link)?;
             if let Some(message) = self.attempt(link, rate, &small)? {
-                let mut lines = vec![format!("init {rate} Hz")];
-                lines.extend(small[..self.step].iter().map(describe_step));
-                return Ok(Verdict::Different { message, steps: lines, omitted: 0 });
+                return Ok(describe_steps(&small[..self.step], 0, message));
             }
         }
-        let mut lines = vec![format!("init {rate} Hz")];
-        let omitted = steps.len().saturating_sub(8);
-        lines.extend(steps[omitted..].iter().map(describe_step));
-        Ok(Verdict::Different {
-            omitted,
-            message: format!("{message} (not reproducible; not reduced, showing the original tail)"),
-            steps: lines,
-        })
+        self.hint = original_hint;
+        let message = format!("{message} (not reproducible; not reduced, showing the original tail)");
+        Ok(describe_steps(steps, steps.len().saturating_sub(8), message))
     }
 
     fn attempt(&mut self, link: &mut Link, rate: f32, steps: &[Step]) -> Result<Option<String>, Stop> {
@@ -481,6 +532,7 @@ impl<'m> Pair<'_, 'm> {
 
     fn steps(&mut self, link: &mut Link, rate: f32, steps: &[Step]) -> Result<Option<String>, Stop> {
         self.step = 0;
+        self.hint = None;
         let mut interpreted = None;
         let expected = match self.reference {
             Side::Program(i) => self.init(link, REFERENCE, i, rate)?,
@@ -495,10 +547,9 @@ impl<'m> Pair<'_, 'm> {
         if let Some(d) = self.disagree("init", expected, got) {
             return Ok(Some(d));
         }
-        let other_rate = if rate == 48000.0 { 44100.0 } else { 48000.0 };
-        let [_, guards, _] = self.init(link, BETWEEN, self.tested, other_rate)?;
+        let [_, guards, _] = self.init(link, BETWEEN, self.tested, other_rate(rate))?;
         if guards != 0 {
-            return Ok(Some(format!("second init: {}", complaint(guards))));
+            return Ok(Some(format!("second init: {}", complaint(guards, &mut self.hint))));
         }
         // The steps are numbered from the line of `init`.
         for (i, step) in steps.iter().enumerate() {
@@ -522,22 +573,26 @@ impl<'m> Pair<'_, 'm> {
                 Some(side) => self.interpret(side, b),
                 None => self.process(link, REFERENCE, b)?,
             };
-            if i % 3 == 1 {
+            if between(i, step) {
                 // State shared by two instances shows in the next block of the one under test.
                 let mut other = b.clone();
                 (other.params, other.flags) = (self.defaults.clone(), 0);
                 let other = self.process(link, BETWEEN, &other)?;
                 if other.result[1] != 0 {
-                    return Ok(Some(format!("{at}: second instance {}", complaint(other.result[1]))));
+                    return Ok(Some(format!("{at}: second instance {}", complaint(other.result[1], &mut self.hint))));
                 }
             }
             let t = self.process(link, TESTED, b)?;
-            if let Some(d) = self.disagree(&at, a.result, t.result) {
-                return Ok(Some(d));
-            }
-            if let Some(d) = self.samples_differ(b.frames, &a.samples, &t.samples) {
-                self.hint = matches!(self.reference, Side::Program(_));
-                return Ok(Some(format!("{at}: {d}")));
+            let difference = self.disagree(&at, a.result, t.result).or_else(|| {
+                let d = self.samples_differ(b.frames, &a.samples, &t.samples)?;
+                self.hint = Some(Hint::Compile);
+                Some(format!("{at}: {d}"))
+            });
+            if difference.is_some() {
+                if b.flags & (script::ROUND_UP | script::HOST_FTZ) != 0 {
+                    self.hint = Some(Hint::Environment);
+                }
+                return Ok(difference);
             }
             self.frames += u64::from(b.frames);
             if b.frames == TIMED {
@@ -548,10 +603,10 @@ impl<'m> Pair<'_, 'm> {
     }
 
     /// The status and the guards of both sides.
-    fn disagree(&self, at: &str, a: [u32; 3], b: [u32; 3]) -> Option<String> {
+    fn disagree(&mut self, at: &str, a: [u32; 3], b: [u32; 3]) -> Option<String> {
         for (name, [_, guards, _]) in self.names.iter().zip([a, b]) {
             if guards != 0 {
-                return Some(format!("{at}: {name} {}", complaint(guards)));
+                return Some(format!("{at}: {name} {}", complaint(guards, &mut self.hint)));
             }
         }
         if a[0] == b[0] && a[2] != b[2] {
@@ -669,21 +724,8 @@ impl<'m> Pair<'_, 'm> {
             args.push(span(ArrayData::Any(b.events.clone())));
         }
         args.extend(b.input(it, self.flow));
-        let channel = |ty| span(onsa_interp::value::zero_array(m, ty, b.frames, Some(self.flow.name_span)));
-        let joined: Vec<_> = self
-            .flow
-            .outputs
-            .iter()
-            .map(|&(_, ty, planar)| match planar {
-                Some(n) => Value::Array(ArrayData::Any((0..n).map(|_| channel(ty)).collect())),
-                None => channel(ty),
-            })
-            .collect();
-        let of = self.flow.process_views.as_ref().expect("the views of process").1.ty;
-        args.push(match m.tys.kind(of) {
-            TyKind::Struct(_) => Value::Struct(joined.clone()),
-            _ => joined[0].clone(),
-        });
+        let (joined, out) = super::flows::process_output(m, self.flow, b.frames);
+        args.push(out);
         match it.call_inout(self.flow.fns.process.expect("process"), state, args) {
             Ok(_) => {}
             Err(Failure::Panic(_)) => {
@@ -708,15 +750,33 @@ fn each_span(v: &Value, f: &mut impl FnMut(&onsa_interp::SpanRef)) {
     }
 }
 
-/// NaNs are one value, and the zeros are two (§13.4).
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(),
-        (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(),
+        (Value::F32(a), Value::F32(b)) => wire::same_float(f64::from(*a), f64::from(*b)),
+        (Value::F64(a), Value::F64(b)) => wire::same_float(*a, *b),
         _ => unreachable!(),
     }
 }
 
 fn unexpected(e: &Failure) -> ! {
     onsa_diag::internal::bug(Some(e.span()), format!("unexpected flow failure: {e:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flow_needs_an_implementation() {
+        let mut r = Reader(b"\x05\0\0\0dsp.x\0\0\0\0");
+        assert!(
+            matches!(r.flow(), Err(Stop::Line(s)) if s == "the harness reported no implementations for flow dsp.x")
+        );
+    }
+
+    #[test]
+    fn strict_ftz_needs_the_extra_setting() {
+        let report = AgainstReport { environment_hint: true, ftz: true, ..Default::default() };
+        assert!(report.render_text().ends_with("(spec §15.5). A strict-ftz target also needs FTZ/DAZ on.\n"));
+    }
 }

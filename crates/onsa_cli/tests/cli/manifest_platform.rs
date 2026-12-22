@@ -9,7 +9,7 @@
 //!
 //! - a `staticlib` without `platform`: `check` and `test` end with exit code 0 and report nothing,
 //!   and `build --target t` ends with exit code 2 with one E1104 at the heading of `[targets.t]`
-//!   (§15.3 `platform` row, §18.1 "ターゲットに依る検査は、そのターゲットのビルドで行う");
+//!   (§15.3 `platform` row, §18.1 on checks specific to the target);
 //! - the target that does not need `platform` (`lang = "js"`, `wasm-worklet`) has no E1104 in its build,
 //!   only the E0200 of the value this version does not support;
 //! - the E0200 of a `platform` this version cannot tell has a note that shows the value `"host"` (S-824:
@@ -242,8 +242,8 @@ platform = \"thumbv7em-none-eabihf\"
     }
 }
 
-/// §18.1 ("`--target` を取るコマンドは、そのうちソースを読まずに決まる検査（`platform` が要るか、そのプラットフォームを
-/// 扱えるか）をマニフェストの検査と同じ回に行い、まとめて報告する"), S-827, R-47: an error that every
+/// §18.1 (commands with `--target` report target errors that need no source together with the
+/// other manifest errors), S-827, R-47: an error that every
 /// command reports (`edition = "2025"`, an E1103 on line 3) and a `staticlib` without `platform`: `check`
 /// stops on the E1103 alone, and `build --target t` reports it with the E1104 of `[targets.t]` in one run.
 /// Both end with exit code 2 (§18.2).
