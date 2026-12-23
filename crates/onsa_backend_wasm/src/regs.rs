@@ -2,21 +2,24 @@
 use super::*;
 use Loc::*;
 
-fn collect(m: &Module, t: CTy, out: &mut Vec<w::ValType>) -> Option<()> {
+fn collect(m: &Module, t: CTy, out: &mut Vec<w::ValType>, left: &mut u32) -> Option<()> {
+    // Count even empty subtrees: a small number of leaves need not mean a small walk.
+    *left = left.checked_sub(1)?;
     match m.tys.kind(t) {
         TyKind::Tuple(ts) => {
             for &ty in ts {
-                collect(m, ty, out)?;
+                collect(m, ty, out, left)?;
             }
         }
         TyKind::Struct(id) => {
             let TypeDefKind::Struct { fields } = &m.ty(*id).kind else { return None };
             for &(_, ty) in fields {
-                collect(m, ty, out)?;
+                collect(m, ty, out, left)?;
             }
         }
         TyKind::Enum(_) => {
             // Only one payload may occupy the bytes following the tag.
+            *left = left.checked_sub(1)?;
             out.push(I32);
             let mut payloads = memory::variants(m, t).iter().filter(|(_, ts)| !ts.is_empty());
             if let Some((_, ts)) = payloads.next() {
@@ -24,24 +27,34 @@ fn collect(m: &Module, t: CTy, out: &mut Vec<w::ValType>) -> Option<()> {
                     return None;
                 }
                 for &ty in ts {
-                    collect(m, ty, out)?;
+                    collect(m, ty, out, left)?;
                 }
             }
         }
         TyKind::Array(elem, n) if *n <= 4 => {
-            for _ in 0..*n {
-                collect(m, *elem, out)?;
+            if *n != 0 {
+                let (start, before) = (out.len(), *left);
+                collect(m, *elem, out, left)?;
+                *left = left.checked_sub((before - *left) * (n - 1))?;
+                let end = out.len();
+                for _ in 1..*n {
+                    out.extend_from_within(start..end);
+                }
             }
         }
         TyKind::Ref(_) | TyKind::Buf(_) => return None,
-        _ => out.extend(scalar_types(m, t)?),
+        _ => {
+            let types = scalar_types(m, t)?;
+            *left = left.checked_sub(types.len().saturating_sub(1) as u32)?;
+            out.extend(types);
+        }
     }
     (out.len() <= 8).then_some(())
 }
 
 pub(super) fn leaves(m: &Module, t: CTy) -> Option<Vec<w::ValType>> {
     let mut v = vec![];
-    collect(m, t, &mut v)?;
+    collect(m, t, &mut v, &mut 64)?;
     Some(v)
 }
 

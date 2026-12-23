@@ -697,12 +697,145 @@ fn inline_four_calls() {
     });
 }
 
+fn emit_source(source: &str) -> Vec<u8> {
+    let (loaded, m, plan) = fixture(source);
+    onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap()
+}
+
+#[test]
+fn aggregate_parameter_limit() {
+    onsa_diag::stack::run(|| {
+        // 8 leaves each: at 125 only an environment goes over 1,000.
+        // Direct and indirect calls need the same fallback.
+        for n in [125, 126] {
+            let params = (0..n).map(|i| format!("p{i}: E")).collect::<Vec<_>>().join(", ");
+            let args = vec!["e"; n].join(", ");
+            let types = vec!["E"; n].join(", ");
+            let last = n - 1;
+            let wasm = emit_source(&format!(
+                "struct E {{ a: [U32; 4], b: [U32; 4] }}
+fn many({params}) -> U32 {{ p0.a[0] +% p{last}.b[3] }}
+fn invoke(f: fn!({types}) -> U32, e: E) -> U32 {{ f.({args}) }}
+@export
+pub fn go(x: U32) -> U32 {{
+  let e = E {{ a: [x; 4], b: [x; 4] }}
+  let f: fn({types}) -> U32 = many
+  many({args}) +% f.({args}) +% invoke(fn({params}) -> U32 {{ p0.a[0] +% p{last}.b[3] +% x }}, e)
+}}"
+            ));
+            assert!(wasm.len() < 20_000);
+        }
+    });
+}
+
+#[test]
+fn aggregate_call_locals() {
+    onsa_diag::stack::run(|| {
+        let calls = "  buf[0] = mk(x)\n".repeat(100);
+        let wasm = emit_source(&format!(
+            "fn mk(x: U32) -> [U32; 4] {{ [x; 4] }}
+@export
+pub fn go(x: U32) -> U32 {{
+  var buf = [[0; 4]; 16]
+{calls}  buf[0][0]
+}}"
+        ));
+        let max = bodies(&wasm)
+            .into_iter()
+            .map(|mut body| {
+                let mut n = 0;
+                for _ in 0..leb(&mut body) {
+                    n += leb(&mut body);
+                    body = &body[1..];
+                }
+                n
+            })
+            .max()
+            .unwrap();
+        assert!(max < 200, "{max} locals");
+    });
+}
+
+#[test]
+fn nested_from_fn_size() {
+    onsa_diag::stack::run(|| {
+        let mut functions = String::from("use std.array\n");
+        let mut expr = String::from("x");
+        for i in 1..=8 {
+            let body = |arg: &str| {
+                format!("{{ let a{i}: [U32; 4] = array.from_fn(fn(i{i}) {{ {arg} +% i{i} }})\n a{i}[0] +% a{i}[3] }}")
+            };
+            let arg = if i == 1 { "x".into() } else { format!("f{}(x)", i - 1) };
+            functions.push_str(&format!("fn f{i}(x: U32) -> U32 {}\n", body(&arg)));
+            expr = format!("({})", body(&expr));
+        }
+        for (prefix, value) in [("use std.array\n", expr.as_str()), (&functions, "f8(x)")] {
+            let (loaded, mut m, plan) = fixture(&format!("{prefix}@export\npub fn go(x: U32) -> U32 {{ {value} }}"));
+            // from_fn is not rt. Mark the lowered helpers to exercise the inliner too.
+            for f in &mut m.fns {
+                if f.name.starts_with("m.f") {
+                    f.rt = true;
+                }
+            }
+            let wasm = onsa_backend_wasm::emit(&m, &plan, &loaded.sources).unwrap();
+            assert_eq!(bodies(&wasm).len(), 3); // panic, go, wrapper
+            assert!(wasm.len() < 5_000, "{} bytes", wasm.len());
+        }
+    });
+}
+
+#[test]
+fn nested_empty_types() {
+    onsa_diag::stack::run(|| {
+        let array = (0..13).fold("()".to_string(), |t, _| format!("[{t}; 4]"));
+        let mut structs = String::from("struct S0 {}\n");
+        for i in 0..20 {
+            structs.push_str(&format!("struct S{} {{ a: S{i}, b: S{i} }}\n", i + 1));
+        }
+        for (prefix, ty) in [("", array.as_str()), (structs.as_str(), "S20")] {
+            let wasm = emit_source(&format!(
+                "{prefix}fn id(z: {ty}) -> {ty} {{ z }}
+@export
+pub fn go(x: U32) -> U32 {{
+  let f: fn({ty}) -> {ty} = id
+  let _ = f
+  x
+}}"
+            ));
+            // Even without scalar leaves, id must use memory.copy.
+            assert!(bodies(&wasm).iter().any(|b| b.windows(4).any(|w| w == [0xfc, 10, 0, 0])));
+            assert!(wasm.len() < 2_000);
+        }
+    });
+}
+
+// Lowering names both tuples. Put them back into the calls to exercise
+// simultaneous argument temporaries of the same type in the backend.
+fn nested_arguments() -> Vec<u8> {
+    let (loaded, mut m, plan) = fixture(
+        "fn add(p: (U32, U32)) -> U32 { p.0 +% p.1 }
+@export
+pub fn nested(n: U32) -> U32 { add((n, add((2, 3)))) }",
+    );
+    let body = m.fns.iter_mut().find(|f| f.name == "m.nested").unwrap().body.as_mut().unwrap();
+    assert_eq!(body.stmts.len(), 2);
+    let mut call = body.value.as_deref_mut().unwrap();
+    while let Some(stmt) = body.stmts.pop() {
+        let onsa_core::StmtKind::Let(_, arg) = stmt.kind else { panic!() };
+        let ExprKind::Call { args, .. } = &mut call.kind else { panic!() };
+        args[0].expr = arg;
+        let ExprKind::Tuple(fields) = &mut args[0].expr.kind else { panic!() };
+        call = &mut fields[1];
+    }
+    onsa_backend_wasm::emit_for_test(&m, &plan, &loaded.sources).unwrap()
+}
+
 #[test]
 fn init_result_starts_at_zero() {
     onsa_diag::stack::run(|| {
         let (loaded, mut m, plan) = fixture(
-            r#"fn init() -> (U32, U32) {
-  var x: (U32, U32) = (1, 2)
+            r#"fn init() -> (U32, U32, [U32; 7]) {
+  var x: (U32, U32, [U32; 7]) = (1, 2, [3; 7])
   x.1 = 7
   x
 }
@@ -722,9 +855,12 @@ pub fn probe() -> U32 {
         assert!(matches!(body.stmts.remove(0).kind, onsa_core::StmtKind::Let(l, _) if l == r.local));
         r.by = onsa_core::ResultBy::Fields;
         let bytes = onsa_backend_wasm::emit_for_test(&m, &plan, &loaded.sources).unwrap();
-        let batch = json!([{"bytes":bytes,"pattern":PATTERN,"calls":[{"name":"w_probe","args":[],"size":4}]}]);
+        let batch = json!([
+            {"bytes":bytes,"pattern":PATTERN,"calls":[{"name":"w_probe","args":[],"size":4}]},
+            {"bytes":nested_arguments(),"pattern":PATTERN,"calls":[{"name":"w_nested","args":[10],"size":4}]}
+        ]);
         let records: Vec<Record> = serde_json::from_slice(&node(HOST, &batch)).unwrap();
-        assert_eq!(records, [(0, 7u32.to_le_bytes().to_vec(), String::new(), 0)]);
+        assert_eq!(records, [7u32, 15].map(|n| (0, n.to_le_bytes().to_vec(), String::new(), 0)));
     });
 }
 

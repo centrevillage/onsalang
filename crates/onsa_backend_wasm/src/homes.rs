@@ -11,7 +11,7 @@ pub(super) fn uses_home(m: &Module, t: CTy) -> bool {
 pub(super) fn binds(m: &Module, f: &FnDef, h: &Home) -> bool {
     let t = f.locals[h.local.0 as usize].ty;
     let ty = h.part.map_or(t, |k| Parts { tys: &m.tys, types: &m.types }.field(t, k).unwrap());
-    h.save.is_some() || uses_home(m, ty)
+    uses_home(m, ty)
 }
 
 impl Body<'_> {

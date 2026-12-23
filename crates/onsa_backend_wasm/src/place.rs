@@ -437,15 +437,10 @@ impl Body<'_> {
             }
             E::Build { var, n, body, .. } => {
                 let Some(Local(i)) = self.local(*var) else { unreachable!() };
-                if let Some(d @ Regs(..)) = dst {
-                    for k in 0..*n {
-                        self.put([I32Const(k as i32), i.store()]);
-                        self.block(body, Some(d.field(cx, k, e.span)))?;
-                    }
-                    return Ok(());
-                }
+                // Build once in memory even for registers. Unrolling multiplies nested bodies.
+                let buffer = dst.map(|d| if matches!(d, Regs(..)) { self.temp(e) } else { d });
                 self.elements(i, I32Const(*n as i32), |code| {
-                    let target = dst.map(|d| {
+                    let target = buffer.map(|d| {
                         let (r, off, elem) = d.field(cx, 0, e.span).memory(e.span);
                         let p = Reg::allocate(&mut code.types, I32);
                         code.put([i.load()]);
@@ -453,6 +448,9 @@ impl Body<'_> {
                     });
                     code.block(body, target)
                 })?;
+                if let Some(d @ Regs(..)) = dst {
+                    self.copy_parts(d, self.temp(e), e.span);
+                }
             }
             E::Repeat { elem, n } => {
                 self.build(if *n == 0 { None } else { field(0) }, elem)?;

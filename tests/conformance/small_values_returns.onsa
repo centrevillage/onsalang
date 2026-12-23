@@ -124,6 +124,16 @@
 //   { call = "reset" },
 //   { call = "process", params = { g = 0.0, h = 1.0 }, frames = 4, input = [1.0, 0.0, 0.0, 0.0], status = 0, output = [1.0, 8.0, 28.0, 56.0] },
 // ]
+//
+// [[test.host]]
+// name = "c: saved field"
+// target = "host"
+// fn = "small_values_returns.saved"
+// steps = [
+//   { call = "fn", args = { n = 0 }, status = 0, result = 617 },
+//   { call = "fn", args = { n = 1 }, status = 0, result = 5905 },
+//   { call = "fn", args = { n = 2 }, status = 0, result = 18249 },
+// ]
 
 use std.array
 
@@ -370,4 +380,77 @@ test "two parameters and a chain of children" {
   assert o.out[1] == 8.5
   assert o.out[2] == 32.25
   assert o.out[3] == 72.125
+}
+
+struct S { a: [U32; 3], n: U32 }
+struct Large { a: [U32; 5], n: U32 }
+
+rt fn replace_at(q: [U32; 3], i: U32) -> [U32; 3] {
+  var o = q
+  o[i % 3] = 100
+  o
+}
+
+rt fn put_large(q: [U32; 5], i: U32) -> [U32; 5] {
+  var o = q
+  o[i % 3] = 100
+  o
+}
+
+rt fn indexed(n: U32) -> U32 {
+  var s = S { a: [n, n +% 1, n +% 2], n: n }
+  let k = n % 3
+  let o = s.a
+  let b = replace_at(o, k)
+  let y = o[0]
+  let z = b[k]
+  s.a = b
+  y *% 1000 +% z +% s.a[1]
+}
+
+rt fn large(n: U32) -> U32 {
+  var s = Large { a: [n, n +% 1, n +% 2, 0, 0], n: n }
+  let k = n % 3
+  let o = s.a
+  let b = put_large(o, k)
+  let y = o[0]
+  let z = b[k]
+  s.a = b
+  y *% 1000 +% z +% s.a[1]
+}
+
+rt fn digits(s: Span[U32]) -> U32 { s[0] +% s[1] *% 10 +% s[2] *% 100 }
+
+rt fn spanned(n: U32) -> U32 {
+  var s = S { a: [n, n +% 1, n +% 2], n: n }
+  let o = s.a
+  let b = replace_at(o, n % 3)
+  let y = o[0]
+  let z = digits(b)
+  s.a = b
+  y *% 1000 +% z +% s.a[1]
+}
+
+rt fn apply(f: rt fn!(U32) -> U32, v: U32) -> U32 { f.(v) }
+
+rt fn captured(n: U32) -> U32 {
+  var s = S { a: [n, n +% 1, n +% 2], n: n }
+  let o = s.a
+  let b = replace_at(o, n % 3)
+  let y = o[0]
+  let z = apply(fn(i: U32) -> U32 { b[0] +% i }, 3)
+  s.a = b
+  y *% 1000 +% z +% s.a[1]
+}
+
+@export
+pub fn saved(n: U32) -> U32 {
+  indexed(n) +% large(n) +% spanned(n) +% captured(n)
+}
+
+test "saved field" {
+  // b starts with [100,1,2], [1,100,3], [2,3,100]. The saved read is always n.
+  assert saved(0) == 101 + 101 + 311 + 104
+  assert saved(1) == 1200 + 1200 + 2401 + 1104
+  assert saved(2) == 2103 + 2103 + 12035 + 2008
 }

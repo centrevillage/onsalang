@@ -250,6 +250,7 @@ fn operands(
                     }
                 }
                 ExprKind::SpanOf(x) => addr.take(x),
+                ExprKind::Build { .. } if regs::leaves(m, e.ty).is_some() => operand(e, Passing::Address),
                 ExprKind::Index { base, index, .. }
                     if m.tys.is_aggregate(base.ty) && constant_index(m, index).is_none() =>
                 {

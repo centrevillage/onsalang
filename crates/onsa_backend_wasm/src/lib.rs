@@ -233,7 +233,7 @@ fn limit(at: Span, what: &str, n: usize, max: usize) {
 // Exported functions with aggregates (now E0200) will need address/leaf conversion for indirect calls.
 fn abi(
     m: &Module,
-    args: impl Iterator<Item = (Mode, CTy)>,
+    args: impl Iterator<Item = (Mode, CTy)> + Clone,
     result: CTy,
     at: Span,
     index: u32,
@@ -252,7 +252,7 @@ fn abi(
         value_types(m, result, at)?.to_vec()
     };
     let mut params = Vec::new();
-    for (mode, ty) in args {
+    for (mode, ty) in args.clone() {
         params.push(
             if mode != Mode::Inout
                 && let Some(v) = leaves(ty)
@@ -266,6 +266,11 @@ fn abi(
                 Loc::allocate(&mut types, ty, value_types(m, ty, at)?)
             },
         );
+    }
+    // Always leave room for an environment: the two arms of a closure
+    // call, with it and without, must pass the arguments alike.
+    if !public && types.len() >= MAX_PARAMS {
+        return abi(m, args, result, at, index, env, true);
     }
     if env {
         types.push(I32);
@@ -332,6 +337,7 @@ struct Body<'a> {
     float: [Reg; 2],
     types: Vec<w::ValType>,
     limits: [Vec<Reg>; 2],
+    free: HashMap<CTy, Vec<Loc>>,
 }
 
 impl Context<'_> {
@@ -449,6 +455,7 @@ impl<'a> Body<'a> {
             float: [Reg::allocate(&mut types, F32), Reg::allocate(&mut types, F64)],
             types,
             limits: Default::default(),
+            free: HashMap::new(),
         }
     }
     fn put<const N: usize>(&mut self, ops: [Ins<'_>; N]) {
@@ -637,6 +644,10 @@ impl<'a> Body<'a> {
         ]);
     }
 
+    fn temp_regs(&mut self, ty: CTy) -> Loc {
+        self.free.entry(ty).or_default().pop().unwrap_or_else(|| regs::allocate(&mut self.types, self.cx.m, ty))
+    }
+
     fn call(&mut self, callee: &Callee, args: &[Arg], dst: Option<Loc>, e: &Expr) -> Result {
         let a = self.cx.values.callee(callee);
         if let Callee::Fn(id) = callee
@@ -659,14 +670,15 @@ impl<'a> Body<'a> {
         for (x, how) in a.arguments(args) {
             let loc = match how {
                 Passing::Value if self.cx.m.tys.is_aggregate(x.ty) => {
-                    let l = if walk::chain(x) || matches!(x.kind, ExprKind::Move(_)) {
-                        self.location(x)?
+                    if walk::chain(x) || matches!(x.kind, ExprKind::Move(_)) {
+                        let l = self.location(x)?;
+                        self.push_parts(l, x.span);
                     } else {
-                        let tmp = regs::allocate(&mut self.types, self.cx.m, x.ty);
+                        let tmp = self.temp_regs(x.ty);
                         self.build(Some(tmp), x)?;
-                        tmp
-                    };
-                    self.push_parts(l, x.span);
+                        self.push_parts(tmp, x.span);
+                        self.free.get_mut(&x.ty).unwrap().push(tmp);
+                    }
                     continue;
                 }
                 Passing::Value => {
@@ -694,9 +706,10 @@ impl<'a> Body<'a> {
             match dst {
                 None => a.ret.iter().for_each(|_| self.put([Ins::Drop])),
                 Some(d @ Loc::Mem(..)) => {
-                    let tmp = regs::allocate(&mut self.types, self.cx.m, e.ty);
+                    let tmp = self.temp_regs(e.ty);
                     self.pop_parts(tmp, e.span);
                     self.copy_parts(d, tmp, e.span);
+                    self.free.get_mut(&e.ty).unwrap().push(tmp);
                 }
                 Some(d) => self.pop_parts(d, e.span),
             }
