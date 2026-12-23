@@ -6,6 +6,7 @@
 //! diagnostic, whatever the command. The diagnostics a command reports are
 //! reduced in one place, [`reduce`] (S-59).
 
+mod audition;
 pub mod backends;
 pub mod build;
 mod file_commands;
@@ -22,6 +23,7 @@ mod testing;
 pub mod verify;
 mod wasm;
 
+pub use audition::{Audition, AuditionForm, audition};
 pub use build::{
     BuildError, BuildOptions, BuildOutput, BuildReport, Harness, ResolvedTarget, TargetSettings, build, build_analyzed,
     build_resolved, resolve_target,
@@ -306,6 +308,7 @@ pub enum Purpose<'a> {
     /// Interpret flows without building for a target.
     Flows,
     Build(&'a TargetSettings, onsa_core::InterpRoots),
+    Audition(&'a TargetSettings, onsa_sema::DefId),
     Interface,
     Dump,
 }
@@ -324,16 +327,21 @@ pub fn lower_for_check(analyzed: &Analyzed, purpose: Purpose<'_>) -> Result<Chec
         Purpose::TestFlows => InterpRoots::ConstsTestsAndExports,
         Purpose::Flows => InterpRoots::ConstsAndFlows,
         Purpose::Build(_, roots) => roots,
+        Purpose::Audition(s, _) if s.kind == manifest::table::WASM => InterpRoots::ConstsAndExports,
         _ => InterpRoots::Consts,
     };
     let opts = LowerOptions {
+        entry: match purpose {
+            Purpose::Audition(_, id) => Some(id),
+            _ => None,
+        },
         soft: SoftFor::InterpRoots(roots),
         skip_normalize: matches!(purpose, Purpose::TestUnnormalized),
         ..Default::default()
     };
     use onsa_core::target::Target;
     let target = match purpose {
-        Purpose::Build(s, _) => s.layout_target(),
+        Purpose::Build(s, _) | Purpose::Audition(s, _) => s.layout_target(),
         _ => Target::UNSELECTED,
     };
     let failed = !analyzed.diagnostics.is_empty();

@@ -188,6 +188,7 @@ pub(crate) struct Lowerer<'a> {
     active_consts: HashSet<DefId>,
     pub pkg: &'a Package,
     pub a: &'a Analysis,
+    entry: Option<DefId>,
     held: Option<&'a onsa_sema::Held>,
     blocked: Vec<DefId>,
     pub m: Module,
@@ -271,6 +272,8 @@ pub struct LowerOptions {
     /// The instances a package may have: [`limits::INSTANCE_LIMIT`]. No key
     /// of the manifest sets it: the tests of Core count with a small one.
     pub instance_limit: u32,
+    /// Export this one flow in place of the package's declared exports.
+    pub entry: Option<DefId>,
     /// Bind the transcendental primitives used by this package (§13.4).
     pub soft: SoftFor,
     /// Leave out the stage [`crate::order`]: the Core the test of the
@@ -280,10 +283,14 @@ pub struct LowerOptions {
     pub skip_normalize: bool,
 }
 
+fn entries<'a>(a: &'a Analysis, entry: &'a Option<DefId>) -> &'a [DefId] {
+    if entry.is_some() { entry.as_slice() } else { &a.exports }
+}
+
 impl Default for LowerOptions {
     fn default() -> Self {
         let instance_limit = limits::INSTANCE_LIMIT;
-        LowerOptions { instance_limit, soft: SoftFor::None, skip_normalize: false }
+        LowerOptions { instance_limit, entry: None, soft: SoftFor::None, skip_normalize: false }
     }
 }
 
@@ -347,9 +354,10 @@ pub fn lower_selected(
     })?;
     // A literal shares its enclosing declaration. Only the instance table
     // identifies the exported function itself.
-    if a.has_exports() {
+    let entries = entries(a, &opts.entry);
+    if !entries.is_empty() {
         let flows: HashMap<_, _> = lw.m.flows.iter().enumerate().map(|(i, fl)| (fl.fns.flow, i)).collect();
-        for &d in &a.exports {
+        for &d in entries {
             let at = a.def(d).name_span;
             if let Some(&i) = flows.get(&FlowId::decl(d)) {
                 lw.m.exports.flows.push((d, i));
@@ -589,6 +597,7 @@ impl<'a> Lowerer<'a> {
             measures: Vec::new(),
             instances: a.flows.instance_count(),
             instance_limit: Some(opts.instance_limit),
+            entry: opts.entry,
             made_by: HashMap::new(),
             lowering: None,
             states_checked_to: 0,

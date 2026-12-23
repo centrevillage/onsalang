@@ -105,7 +105,11 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         "/* 0: ok, 1: `init` panicked (panic = \"poison\" only).\n * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
     let _ = writeln!(h, "int  {init}({init_args});");
-    let keep = if fns.params.is_some() { ", keeping the params given (the defaults after a failure)" } else { "" };
+    let keep = match (fns.params, fns.params_default) {
+        (_, Some(_)) => ", keeping the params given (the defaults after a failure)",
+        (Some(_), None) => ", keeping the params given (none after a failure)",
+        (None, None) => "",
+    };
     let _ = writeln!(
         h,
         "void {reset}({sym}* s);   /* back to the state after _init{keep}; no effect on an uninitialized instance */"
@@ -114,11 +118,13 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         let params_default = e.name(ParamsDefault);
         let _ = writeln!(h, "void {params_default}({params_ty}* p);");
     }
-    let (duty, note) = if fns.params.is_some() {
+    let (duty, note) = if fns.params_default.is_some() {
         (
             ", supply `params` on changes",
             "\n * `params` may be NULL: the values given before; the defaults when none were given since _init, or since the _reset after a failure.",
         )
+    } else if fns.params.is_some() {
+        (", supply `params` at first and on changes", "\n * Supply them again after a reset following a failure.")
     } else {
         (" and `params` (if present)", "")
     };
@@ -523,25 +529,25 @@ fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &s
     let _ = writeln!(s, "  {state_fence}");
     // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
     let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };
-    if fns.params.is_some() {
+    if fns.params_default.is_some() {
         // Its lifetime must include the call after the entry check.
         let _ = writeln!(s, "  {} onsa__defaults;", e.name(Params));
     }
     let _ = writeln!(s, "  if (!s->{initialized} || s->{poisoned}) {{");
     if fns.params.is_some() {
-        let Some(pd) = fns.params_default else {
-            onsa_diag::internal::bug(Some(e.at), "exported params without defaults");
-        };
-        let default = cx.fn_name(pd);
         let _ = writeln!(s, "    if (s->{initialized} && s->{poisoned} == {PARAM_DUE}) {{");
-        let _ = writeln!(s, "      if (params == NULL) {{");
-        let _ = writeln!(s, "        {default}(&onsa__defaults); params = &onsa__defaults;");
-        // GCC -Wclobbered: keep the reassigned pointer in memory across setjmp.
-        // Clang can keep it in a register on the normal path.
-        if cx.plan.panic == PanicMode::Poison {
-            s.push_str("#if defined(__GNUC__) && !defined(__clang__)\n        ONSA__FENCE(&params);\n#endif\n");
+        // SPEC-GAP(S-1509): without defaults the caller supplies the first params.
+        if let Some(pd) = fns.params_default {
+            let default = cx.fn_name(pd);
+            let _ = writeln!(s, "      if (params == NULL) {{");
+            let _ = writeln!(s, "        {default}(&onsa__defaults); params = &onsa__defaults;");
+            // GCC -Wclobbered: keep the reassigned pointer in memory across setjmp.
+            // Clang can keep it in a register on the normal path.
+            if cx.plan.panic == PanicMode::Poison {
+                s.push_str("#if defined(__GNUC__) && !defined(__clang__)\n        ONSA__FENCE(&params);\n#endif\n");
+            }
+            let _ = writeln!(s, "      }}");
         }
-        let _ = writeln!(s, "      }}");
         let _ = writeln!(s, "      s->{poisoned} = {READY}; goto onsa__ready;");
         let _ = writeln!(s, "    }}");
     }

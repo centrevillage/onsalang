@@ -84,7 +84,7 @@ pub(super) fn finish(
     plan: &ExportPlan,
     frames: &[memory::Frame],
     test: bool,
-) -> Vec<u8> {
+) -> (Vec<u8>, String) {
     let mut exports = w::ExportSection::new();
     exports.export("memory", w::ExportKind::Memory, 0);
     let mut tags = w::TagSection::new();
@@ -146,6 +146,7 @@ pub(super) fn finish(
         data.active(0, &w::ConstExpr::i32_const(cx.memory.top as i32), cx.memory.data.borrow().iter().copied());
         wasm.section(&data);
     }
-    wasm.section(&w::CustomSection { name: "onsa".into(), data: section::json(cx.m, plan, cx.ported).into() });
-    wasm.finish()
+    let table = section::json(cx.m, plan, cx.ported);
+    wasm.section(&w::CustomSection { name: "onsa".into(), data: table.as_bytes().into() });
+    (wasm.finish(), table)
 }

@@ -271,6 +271,9 @@ pub struct Analysis {
     /// module, of their declarations.
     #[serde(skip)]
     pub exports: Vec<DefId>,
+    /// Boundary errors of flows without `@export`, for audition only (S-1509).
+    #[serde(skip)]
+    pub export_errors: HashMap<DefId, Vec<Diagnostic>>,
     /// Reads of constants with no value yet, in this analysis only.
     #[serde(skip)]
     pub needs: Vec<Need>,

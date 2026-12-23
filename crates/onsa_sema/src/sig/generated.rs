@@ -299,7 +299,7 @@ impl<'p> Sema<'p> {
         let tys: Vec<(TyId, Option<bool>)> = std::iter::once((out, (!events).then_some(false))).chain(ins).collect();
         let mut seen = HashSet::default();
         self.unfit_event(flow)
-            || events && self.unfit_exported_event(flow, out)
+            || events && self.a.def(flow).export.is_some() && self.unfit_exported_event(out)
             || tys.into_iter().any(|(t, edge)| {
                 self.has_error(t, &mut seen) || edge.is_some_and(|input| self.boundary_outputs(t, input).is_err())
             })
@@ -307,9 +307,8 @@ impl<'p> Sema<'p> {
 
     /// §11.11, S-572: only the nine scalars of `@param`, unit and std events cross
     /// the export boundary. The generated Onsa API has no such restriction.
-    fn unfit_exported_event(&self, flow: DefId, ty: TyId) -> bool {
-        self.a.def(flow).export.is_some()
-            && !self.a.types.has_error(ty)
+    fn unfit_exported_event(&self, ty: TyId) -> bool {
+        !self.a.types.has_error(ty)
             && !matches!(self.a.types.get(ty), Ty::Unit)
             && param::param_kind(self.a.types.get(ty)).is_none()
             && !matches!(self.a.types.get(ty), Ty::Named(d, _) if self.a.modules.lang.event(*d).is_some())
@@ -389,7 +388,7 @@ impl<'p> Sema<'p> {
         let (input, clock) = match boundary {
             Boundary::Inside => return false,
             Boundary::Event => {
-                if !self.unfit_exported_event(id, ty) {
+                if !self.unfit_exported_event(ty) {
                     return false;
                 }
                 // S-1411: at the written type in the flow stage, like an init input.
@@ -397,8 +396,7 @@ impl<'p> Sema<'p> {
                 let msg = format!(
                     "`{t}` cannot cross the boundary: an exported event is `()`, a scalar allowed by `@param`, `std.midi.Message` or `std.transport.Event` (§11.11)"
                 );
-                self.report(id, Diagnostic::new(Stage::Flow, Code::E0810, span, msg));
-                return true;
+                return self.flow_export_error(id, Diagnostic::new(Stage::Flow, Code::E0810, span, msg));
             }
             Boundary::Input(c) => (true, c.shown(span)),
             Boundary::Output(c) => (false, c.shown(span)),
@@ -508,7 +506,7 @@ impl<'p> Sema<'p> {
             let latency = Attr::find(&item.attrs, onsa_syntax::attrs::LATENCY)
                 .and_then(|attr| self.lower_latency_attr(cx, h.flow, attr));
             self.fill_event_constructors(h.flow);
-            self.check_exported_fields(h.flow, h.out);
+            self.check_export_fields(h.flow, h.out);
             // What the loops do not see: a port whose clock or type is in error.
             let lost = |i: &FlowInput| i.clock == Clock::Error || self.a.types.has_error(i.ty);
             let mut in_error = h.out.is_none() || self.flow_def(h.flow).inputs.iter().any(lost);
@@ -528,7 +526,7 @@ impl<'p> Sema<'p> {
                 let unfit = self.check_rate_value_type(h.flow, ty, span, place) || self.a.types.has_error(ty);
                 in_error |= unfit;
                 if clock == Clock::Init {
-                    self.check_exported_init(h.flow, ty, span);
+                    self.check_export_init(h.flow, ty, span);
                 }
                 // S-1415: skip both attributes and the export requirement
                 // when the input type has a diagnostic (S-1121, R-489).
@@ -551,7 +549,7 @@ impl<'p> Sema<'p> {
                         self.lower_host_attr(h.flow, a, clock, (ty, span), &mut hosts).map(InputMeta::Host)
                     }
                     (None, None) => {
-                        self.check_exported_input(h.flow, k);
+                        self.check_export_input(h.flow, k, span);
                         None
                     }
                 };
@@ -569,8 +567,9 @@ impl<'p> Sema<'p> {
                 fd.latency = latency;
                 fd.ports_in_error = in_error;
             }
-            if let Some(d) = self.a.def(h.flow).export.and_then(|at| self.a.boundary_gate(h.flow, at)) {
-                self.report(h.flow, d);
+            let def = self.a.def(h.flow);
+            if let Some(d) = self.a.boundary_gate(h.flow, def.export.unwrap_or(def.name_span)) {
+                self.flow_export_error(h.flow, d);
             }
             if !self.flow_def(h.flow).has_ratio {
                 self.trim_members(h.flow);
@@ -580,9 +579,18 @@ impl<'p> Sema<'p> {
 
     /// A missing attribute on an exported `param` input (§11.7, §14.2).
     /// No candidate (S-833): the writer chooses the attribute and values.
-    fn check_exported_input(&mut self, flow: DefId, k: usize) {
+    /// Audition needs no attribute, but only the types `@param` goes on (S-1509).
+    fn check_export_input(&mut self, flow: DefId, k: usize, ty_span: Span) {
         let input = &self.flow_def(flow).inputs[k];
-        if self.a.def(flow).export.is_none() || input.clock != Clock::Param {
+        if input.clock != Clock::Param {
+            return;
+        }
+        if self.a.def(flow).export.is_none() {
+            let ty = input.ty;
+            if param::param_kind(self.a.types.get(ty)).is_none() {
+                let d = self.wrong_param_type(ty, ty_span);
+                self.flow_export_error(flow, d);
+            }
             return;
         }
         let name = &self.a.def(flow).name;

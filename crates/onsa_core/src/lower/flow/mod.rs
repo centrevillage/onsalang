@@ -799,8 +799,7 @@ fn flow_fns(lw: &mut Lowerer, shape: &FlowShape, info: &FlowInfo, config_ty: Opt
     let constructors = if declared { event_constructors(lw, fd)? } else { Vec::new() };
     let process_body = (process.is_some() && (info.emit.is_some() || !constructors.is_empty()))
         .then(|| push_fn(lw, generated_name(base, "process_body"), true, span));
-    let def = a.def(shape.id.flow);
-    let c_output = if declared && info.emit.is_some() && def.export.is_some() && a.modules.is_own(def.module) {
+    let c_output = if declared && info.emit.is_some() && super::entries(a, &lw.entry).contains(&shape.id.flow) {
         let value = lw.core_ty(fd.out, &[], span)?;
         let mut fields = vec![("pos".into(), Types::U32)];
         if value != Types::UNIT {

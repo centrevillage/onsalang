@@ -268,8 +268,13 @@ fn section<'a>(m: &'a Module, plan: &'a ExportPlan, ported: bool) -> Section<'a>
     Section { abi: export::ABI_VERSION, flows, fns, notices, wasm_only: None }
 }
 
-pub(super) fn json(m: &Module, plan: &ExportPlan, ported: bool) -> Vec<u8> {
-    serde_json::to_vec(&section(m, plan, ported)).unwrap()
+/// The §14.4 table for a C build, with the module's own layout.
+pub fn table(m: &Module, plan: &ExportPlan) -> String {
+    json(m, plan, false)
+}
+
+pub(super) fn json(m: &Module, plan: &ExportPlan, ported: bool) -> String {
+    serde_json::to_string(&section(m, plan, ported)).unwrap()
 }
 
 // S-1488 (7). Keep the first reason in declaration order.

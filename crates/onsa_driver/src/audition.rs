@@ -1,0 +1,82 @@
+//! Build just the named flow for audition (§18.2).
+use crate::build::{build_error, locator};
+use crate::manifest::table::{SOURCE, WASM};
+use crate::{Analyzed, BuildError, Loaded, LowerError, ManifestTarget, Purpose, Spanned, TargetSettings};
+use onsa_backend_c::{CUnit, EmitOptions};
+use onsa_core::Module;
+use onsa_core::export::{self, ExportNames, ExportPlan};
+
+#[derive(Clone, Copy, Debug)]
+pub enum AuditionForm {
+    C,
+    Wasm,
+}
+
+#[derive(Debug)]
+pub struct Audition {
+    pub module: Module,
+    pub plan: ExportPlan,
+    /// The §14.4 JSON with the selected platform's layout.
+    pub table: String,
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+/// `flow` is a §18.2 name in the scope of `loaded.focus_module()`.
+/// If a param input has no metadata, the caller must supply params on
+/// the first process call after init or recovery from a failure.
+pub fn audition(loaded: &Loaded, analyzed: &Analyzed, flow: &str, form: AuditionForm) -> Result<Audition, BuildError> {
+    let error = |e| build_error(loaded, e);
+    crate::guard(|| {
+        // SPEC-GAP(S-1509): require a clean package, then check only the selected boundary.
+        if !analyzed.diagnostics.is_empty() {
+            return Err(error(LowerError::Diagnostics(analyzed.diagnostics.clone())));
+        }
+        let id =
+            crate::graph::find_flow(analyzed, flow, loaded.focus_module().as_deref()).map_err(BuildError::Usage)?;
+        let a = &analyzed.analysis;
+        if let Some(ds) = a.export_errors.get(&id) {
+            let files = analyzed.pkg.modules.iter().map(|m| (m.file, &m.parsed.units));
+            let mut ds = crate::reduce::per_unit(files, ds.clone()).diagnostics;
+            onsa_sema::rename_fixes(&analyzed.pkg, a, &mut ds);
+            crate::fill_found(&loaded.sources, &mut ds);
+            let at = a.def(id).name_span;
+            let ds = ds.into_iter().map(|d| d.with_note(at, "built as if it had `@export` (§14.2)")).collect();
+            return Err(error(LowerError::Diagnostics(ds)));
+        }
+
+        // SPEC-GAP(S-1509): strict, hosted defaults, independent of the manifest targets.
+        const PREFIX: &str = "play_";
+        let (kind, platform) = match form {
+            AuditionForm::C => (SOURCE, Some(Spanned::new(crate::host_triple()))),
+            AuditionForm::Wasm => (WASM, None),
+        };
+        let target = ManifestTarget { kind: Spanned::new(kind.into()), platform, ..Default::default() };
+        let settings = TargetSettings::from_manifest("play", &target)?;
+        let module = crate::lower_evaluated(analyzed, Purpose::Audition(&settings, id)).map_err(error)?;
+        let names = ExportNames::from_core(&module, Some(PREFIX), settings.provides_alloc);
+        let plan = export::plan(&module, settings.panic, names);
+        let diagnostics = |ds| error(LowerError::reported(ds));
+        let (table, files) = match form {
+            AuditionForm::C => {
+                let opts = EmitOptions {
+                    package: loaded.name.clone(),
+                    prefix: plan.export_prefix.clone(),
+                    locate: Some(locator(&loaded.sources)),
+                    cflags: settings.platform.cflags,
+                    ..Default::default()
+                };
+                let unit = onsa_backend_c::emit(&module, &plan, &opts).map_err(diagnostics)?;
+                let files = unit.files(&opts).into_iter().map(|(name, text)| (name, text.into_bytes())).collect();
+                (onsa_backend_wasm::table(&module, &plan), files)
+            }
+            AuditionForm::Wasm => {
+                let (bytes, table) =
+                    onsa_backend_wasm::emit_with_table(&module, &plan, &loaded.sources).map_err(diagnostics)?;
+                let stem = CUnit::stem(PREFIX, &loaded.name);
+                (table, vec![(format!("{stem}.wasm"), bytes)])
+            }
+        };
+        Ok(Audition { module, plan, table, files })
+    })
+    .map_err(|e| error(LowerError::Internal(e)))?
+}

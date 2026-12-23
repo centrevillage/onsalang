@@ -120,11 +120,22 @@ fn error(a: &Analysis, ty: TyId, at: Span, place: Place) -> Option<Diagnostic> {
 }
 
 impl Sema<'_> {
-    pub(super) fn check_exported_fields(&mut self, flow: DefId, out: Option<Span>) {
+    // SPEC-GAP(S-1509): save these errors for audition without failing the declaration.
+    // No command names a flow of std, whose analysis is read back without them.
+    pub(super) fn flow_export_error(&mut self, flow: DefId, d: Diagnostic) -> bool {
         let def = self.a.def(flow);
-        if def.export.is_none() {
-            return;
+        if def.export.is_some() {
+            self.report(flow, d);
+            return true;
         }
+        if !self.a.modules.is_std(def.module) {
+            self.a.export_errors.entry(flow).or_default().push(d);
+        }
+        false
+    }
+
+    pub(super) fn check_export_fields(&mut self, flow: DefId, out: Option<Span>) {
+        let def = self.a.def(flow);
         let Some(f) = def.as_flow() else { return };
         let message = "a public field of an exported flow cannot be a C or C++ keyword (§14.2)";
         let is_keyword = |name: &str| KEYWORDS.contains(&name);
@@ -132,7 +143,7 @@ impl Sema<'_> {
             let d = Diagnostic::new(Stage::Names, Code::E0320, i.name_span, message)
                 .with_found(i.name.clone())
                 .with_fix(Fix::replace("rename by the naming rule", i.name_span, format!("{}_", i.name)));
-            self.report(flow, d);
+            self.flow_export_error(flow, d);
         } else if let Some(span) = out
             && f.out_clock == Clock::SAMPLE
             && let Ty::Named(id, _) = self.a.types.get(f.out)
@@ -144,7 +155,7 @@ impl Sema<'_> {
             let s = if names.len() == 1 { "" } else { "s" };
             let d = Diagnostic::new(Stage::Types, Code::E0320, span, message)
                 .with_rule(format!("rename the output field{s} {}", names.join(", ")));
-            self.report(flow, d);
+            self.flow_export_error(flow, d);
         }
     }
 
@@ -185,11 +196,9 @@ impl Sema<'_> {
         }
     }
 
-    pub(super) fn check_exported_init(&mut self, flow: DefId, ty: TyId, span: Span) {
-        if self.a.def(flow).export.is_some()
-            && let Some(d) = error(self.a, ty, span, Place::Init)
-        {
-            self.report(flow, d);
+    pub(super) fn check_export_init(&mut self, flow: DefId, ty: TyId, span: Span) {
+        if let Some(d) = error(self.a, ty, span, Place::Init) {
+            self.flow_export_error(flow, d);
         }
     }
 }

@@ -11,7 +11,7 @@ mod place;
 mod prims;
 mod regs;
 mod section;
-pub use section::worklet;
+pub use section::{table, worklet};
 mod span;
 use place::Loc;
 
@@ -37,6 +37,15 @@ pub fn emit(
     plan: &ExportPlan,
     sources: &SourceMap,
 ) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
+    emit_with_table(m, plan, sources).map(|(bytes, _)| bytes)
+}
+
+/// Return the same JSON as the module's `onsa` section, including any notices.
+pub fn emit_with_table(
+    m: &Module,
+    plan: &ExportPlan,
+    sources: &SourceMap,
+) -> std::result::Result<(Vec<u8>, String), Vec<onsa_diag::Diagnostic>> {
     emit_inner(m, plan, sources, false)
 }
 
@@ -47,7 +56,7 @@ pub fn emit_for_test(
     plan: &ExportPlan,
     sources: &SourceMap,
 ) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
-    emit_inner(m, plan, sources, true)
+    emit_inner(m, plan, sources, true).map(|(bytes, _)| bytes)
 }
 
 fn emit_inner(
@@ -55,7 +64,7 @@ fn emit_inner(
     plan: &ExportPlan,
     sources: &SourceMap,
     test: bool,
-) -> std::result::Result<Vec<u8>, Vec<onsa_diag::Diagnostic>> {
+) -> std::result::Result<(Vec<u8>, String), Vec<onsa_diag::Diagnostic>> {
     let mut roots: Vec<_> = plan.fns.iter().map(|f| f.fn_).collect();
     for e in &plan.flows {
         let f = &m.flows[e.flow].fns;
@@ -70,7 +79,13 @@ fn emit_inner(
         .unwrap_or_else(|(at, what)| onsa_diag::internal::bug(Some(at), format!("missing WASM translation: {what}"))))
 }
 
-fn generate(m: &Module, plan: &ExportPlan, sources: &SourceMap, mut roots: Vec<FnId>, test: bool) -> Result<Vec<u8>> {
+fn generate(
+    m: &Module,
+    plan: &ExportPlan,
+    sources: &SourceMap,
+    mut roots: Vec<FnId>,
+    test: bool,
+) -> Result<(Vec<u8>, String)> {
     let mut reached = reach(m, &roots);
     let start = roots.len();
     function::walk(m, &reached, &mut |e| {

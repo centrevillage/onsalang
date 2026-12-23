@@ -290,7 +290,7 @@ pub(crate) fn own_flows(a: &Analysis) -> impl Iterator<Item = DefId> + '_ {
 /// one flow's name in `scope`, else the candidates are listed.
 /// Only declarations count. For a short name absent from the module,
 /// list the flows declared under that name elsewhere in the package.
-fn find_flow(analyzed: &Analyzed, name: &str, scope: Option<&str>) -> Result<DefId, String> {
+pub(crate) fn find_flow(analyzed: &Analyzed, name: &str, scope: Option<&str>) -> Result<DefId, String> {
     let a = &analyzed.analysis;
     let module_of = |id: DefId| a.modules.get(a.def(id).module).path.as_str();
     let mut flows = own_flows(a);

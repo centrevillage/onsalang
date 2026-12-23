@@ -216,7 +216,8 @@ impl<'p> Sema<'p> {
         }
         // S-1121: a value type out of the list is the one E0809 of the attribute.
         let Some(kind) = param_kind(self.a.types.get(ty)) else {
-            self.wrong_param_type(id, ty, ty_span);
+            let d = self.wrong_param_type(ty, ty_span);
+            self.report(id, d);
             return None;
         };
         let mut seen: [Option<Span>; KEYS.len()] = [None; KEYS.len()];
@@ -314,7 +315,7 @@ impl<'p> Sema<'p> {
 
     /// The E0809 of an input with `@param` whose value type `ty`, written at
     /// `span`, is not in the list (§11.7).
-    fn wrong_param_type(&mut self, id: DefId, ty: TyId, span: Span) {
+    pub(super) fn wrong_param_type(&mut self, ty: TyId, span: Span) -> Diagnostic {
         let listed: Vec<String> = PARAM_KINDS
             .iter()
             .map(|k| {
@@ -327,6 +328,6 @@ impl<'p> Sema<'p> {
             listed.join(" "),
             self.a.display_type(ty)
         );
-        self.report(id, e0809(span, msg));
+        e0809(span, msg)
     }
 }
