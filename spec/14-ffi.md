@@ -332,7 +332,7 @@ typedef struct onsa_host_info { const char* name; uint32_t offset; uint32_t kind
 - `.wasm` は、パッケージの全ての `@export` の flow と関数を、§14.2 の C の API のまま wasm32 の C の ABI で公開する。名前、引数の順、意味、ホストの責務は §14.2 と同じで、違いは次の項で全てである。
 - **公開する名前**は、§14.2 の表の関数、export した関数、`memory`、下の panic の記録で全てである。この版の `.wasm` は import を持たない。
 - **メモリ**: 状態、bulk の領域、引数の指す領域は、呼ぶ側が `memory.grow` で足したページに置く。呼ぶ側は自分が足していないページに書かず、`.wasm` は足されたページに、渡された番地を通してだけ触れる。
-- **表**: マクロ、表（`_param_info` など）、構造体の宣言の代わりに、同じ内容と関数ごとの引数の並びを持つ JSON を、カスタムセクション `onsa` に一つ置く。大きさと位置はバイトである。書かれていない `step` は欄を置かない。読み手は知らない欄を読み飛ばす。使用許諾の文の要る他のプロジェクトのコードが `.wasm` に入るときは、その文も JSON の欄に置く。
+- **表**: マクロ、表（`_param_info` など）、構造体の宣言の代わりに、同じ内容と関数ごとの引数の並びを持つ JSON を、カスタムセクション `onsa` に一つ置く。大きさと位置はバイトである。書かれていない `step` は欄を置かない。どの flow でも同じもの（再生の状態の番号、イベントの列の構造体の位置など）は入れない。§14.2 の宣言から読む。読み手は知らない欄を読み飛ばす。使用許諾の文の要る他のプロジェクトのコードが `.wasm` に入るときは、その文も JSON の欄に置く。
 - **狭い引数**: export した関数の `I8`・`I16`・`U8`・`U16`・`Bool` の引数は、受けた `i32` を C の変換と同じに型へ直す（整数は下位のビット、`Bool` は 0 以外が真）。
 - **panic の記録**: `ONSA_PANIC_HANDLER` の代わりに、panic は書き換えられる大域変数に値を書く。`onsa_panic_msg`・`onsa_panic_file` の値は 0 で終わる UTF-8 の番地、`onsa_panic_line` の値は行（0 は記録が無い）である。`.wasm` は記録を消さない。`panic_messages = false` では、`msg` と `file` は空の文字列を指す。
 - **要る環境**: `.wasm` は WebAssembly の例外の命令を使う。
@@ -361,6 +361,26 @@ node.parameters.get("cutoff").setValueAtTime(800, t);  // 同じ時刻のノー�
 node.send("notes", [0x90, 60, 100], t);
 node.send("notes", [0x80, 60, 0], t + 0.5);
 node.addEventListener("panic", (e) => console.log(e.detail.message, e.detail.file, e.detail.line));
+```
+
+包みを使わずに `.wasm` を直接呼ぶ例（`vc_gain` は、`sample` の入力 `x` とつまみ `g` を持つ flow）:
+
+```js
+const module = await WebAssembly.compileStreaming(fetch("vc_syn.wasm"));
+const [section] = WebAssembly.Module.customSections(module, "onsa");
+const flow = JSON.parse(new TextDecoder().decode(section)).flows.find((f) => f.name === "vc_gain");
+const { exports: w } = new WebAssembly.Instance(module);
+
+const page = w.memory.grow(1) * 65536;                 // 足したページだけを使う
+const [params, input, output, state] = [page, page + 1024, page + 2048, page + 4096];
+const f32 = new Float32Array(w.memory.buffer);         // memory.grow の後に作る
+
+if (w.vc_gain_init(state, 0, 48000) !== 0) throw new Error("init");   // 状態は flow.size バイト
+w.vc_gain_params_default(params);
+f32[(params + flow.params.fields[0].offset) / 4] = 0.5;               // つまみ g
+f32.fill(1, input / 4, input / 4 + 128);
+w.vc_gain_process(state, params, input, output, 128);                 // 引数の並びは flow.process
+console.log(f32[output / 4]);                                         // 0.5
 ```
 
 ---

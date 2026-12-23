@@ -34,7 +34,7 @@
 | C++ | ヘッダのみのクラス | 計画 |
 | Rust | `#![no_std]` の struct と impl | 計画 |
 | JavaScript / TypeScript | AudioWorklet で使えるクラス（`Float32Array`、`Math.fround`） | 計画 |
-| WASM | Onsa Core から直接出力。§14.2 の C の API を公開する `.wasm` と、AudioWorklet 用の包み（§14.4） | 計画（ブラウザの IDE に要るので、JavaScript より先に作る） |
+| WASM | Onsa Core から直接出力。§14.2 の C の API を公開する `.wasm` と、AudioWorklet 用の包み（§14.4） | この版で作れる |
 
 - 生成されるコードは、ソースの名前を保つ（状態のフィールド名は `let` の名前、パラメータ名は入力の名前）。生成されたコードを人間が監査できることを目的とする。
 - `@param` のメタデータは、各言語の定数表として出力する（WASM はカスタムセクション、§14.4）。
