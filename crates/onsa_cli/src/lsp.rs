@@ -1,0 +1,150 @@
+//! The stdio language server (§18.2, S-1505).
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
+
+use lsp_server::{Connection, Message, Notification, Response};
+use lsp_types::{DidChangeTextDocumentParams, DidOpenTextDocumentParams, TextDocumentIdentifier, Uri};
+use onsa_driver::Outcome;
+use onsa_lsp::{Check, Documents, texts};
+use serde_json::json;
+
+#[cfg(test)]
+mod tests;
+
+pub(super) fn run() -> Outcome {
+    let (connection, threads) = Connection::stdio();
+    if serve(connection).is_ok() && threads.join().is_ok() { Outcome::Ok } else { Outcome::Problems }
+}
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn serve(c: Connection) -> Result<()> {
+    let params = c.initialize(json!({
+        "positionEncoding":"utf-16",
+        "textDocumentSync":{"openClose":true,"change":1,"save":true},
+        "documentFormattingProvider":true,
+        "codeActionProvider":{"codeActionKinds":["quickfix"]}
+    }))?;
+    let delay = Duration::from_millis(params["initializationOptions"]["diagnosticsDelayMs"].as_u64().unwrap_or(2000));
+    let mut state = State::default();
+    let mut deadline = None;
+    loop {
+        let msg = match deadline {
+            None => c.receiver.recv()?,
+            Some(at) => match c.receiver.recv_deadline(at) {
+                Ok(msg) => msg,
+                Err(e) if e.is_timeout() => {
+                    state.review(&c, onsa_lsp::check)?;
+                    deadline = None;
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            },
+        };
+        match msg {
+            Message::Request(req) => {
+                if c.handle_shutdown(&req)? {
+                    return Ok(());
+                }
+                let response: Response = serde_json::from_value(onsa_lsp::handle(json!(req), &state.open))?;
+                c.sender.send(response.into())?;
+            }
+            Message::Notification(n) if n.method == "exit" => return Err("exit without shutdown".into()),
+            Message::Notification(n) => state.sync(&c, n, Instant::now(), delay, &mut deadline)?,
+            Message::Response(_) => {}
+        }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    open: Documents,
+    published: BTreeSet<Uri>,
+    failures: BTreeSet<String>,
+}
+
+impl State {
+    fn sync(
+        &mut self,
+        c: &Connection,
+        n: Notification,
+        now: Instant,
+        delay: Duration,
+        deadline: &mut Option<Instant>,
+    ) -> Result<()> {
+        match n.method.as_str() {
+            "textDocument/didOpen" => {
+                let Ok(p) = serde_json::from_value::<DidOpenTextDocumentParams>(n.params) else { return Ok(()) };
+                let doc = p.text_document;
+                if onsa_lsp::to_path(&doc.uri).is_none() {
+                    return Ok(());
+                }
+                self.open.insert(doc.uri, (doc.version, doc.text));
+            }
+            "textDocument/didChange" => {
+                let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(n.params) else { return Ok(()) };
+                let Some(doc) = self.open.get_mut(&p.text_document.uri) else { return Ok(()) };
+                let Some(change) = p.content_changes.into_iter().last() else { return Ok(()) };
+                if change.range.is_some() {
+                    return Ok(());
+                }
+                *doc = (p.text_document.version, change.text);
+                if !delay.is_zero() {
+                    *deadline = Some(now.checked_add(delay).ok_or("diagnostics delay out of range")?);
+                    return Ok(());
+                }
+            }
+            "textDocument/didSave" | "textDocument/didClose" => {
+                let Ok(doc) = serde_json::from_value::<TextDocumentIdentifier>(n.params["textDocument"].clone()) else {
+                    return Ok(());
+                };
+                if !self.open.contains_key(&doc.uri) {
+                    return Ok(());
+                }
+                if n.method == "textDocument/didClose" {
+                    self.open.remove(&doc.uri);
+                }
+            }
+            _ => return Ok(()),
+        }
+        *deadline = None;
+        self.review(c, onsa_lsp::check)
+    }
+
+    fn review(&mut self, c: &Connection, mut check: impl FnMut(&[(Uri, &str)], &Uri) -> Check) -> Result<()> {
+        let notify = |method: &str, params| c.sender.send(Notification::new(method.into(), params).into());
+        let publish = |uri: &Uri, diagnostics: &[lsp_types::Diagnostic]| {
+            notify("textDocument/publishDiagnostics", json!({ "uri":uri,"diagnostics":diagnostics }))
+        };
+        let open = texts(&self.open);
+        let mut files = BTreeMap::new();
+        let mut failures = BTreeSet::new();
+        for (uri, _) in &open {
+            if files.contains_key(uri) {
+                continue;
+            }
+            let result = check(&open, uri);
+            files.extend(result.files);
+            failures.extend(result.failure);
+        }
+        let mut published = BTreeSet::new();
+        for (uri, ds) in files {
+            if let Some(ds) = ds {
+                publish(&uri, &ds)?;
+            } else if !self.published.contains(&uri) {
+                // An internal error preserves only what the editor already has.
+                continue;
+            }
+            published.insert(uri);
+        }
+        for uri in self.published.difference(&published) {
+            publish(uri, &[])?;
+        }
+        for message in failures.difference(&self.failures) {
+            notify("window/showMessage", json!({"type":1,"message":message}))?;
+        }
+        self.published = published;
+        self.failures = failures;
+        Ok(())
+    }
+}

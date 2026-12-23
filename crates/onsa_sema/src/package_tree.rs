@@ -20,7 +20,12 @@ pub const SUFFIX: &str = ".onsa";
 /// Direct children indexed by their directory, or the live file system.
 pub enum Tree<'a> {
     Disk,
-    Memory { files: BTreeMap<&'a Path, &'a str>, dirs: BTreeMap<&'a Path, Vec<&'a OsStr>> },
+    /// Open files keyed by real path, including new files in existing directories.
+    Overlay(&'a BTreeMap<PathBuf, &'a str>),
+    Memory {
+        files: BTreeMap<&'a Path, &'a str>,
+        dirs: BTreeMap<&'a Path, Vec<&'a OsStr>>,
+    },
 }
 
 #[derive(PartialEq, Eq)]
@@ -41,6 +46,17 @@ impl Tree<'_> {
                 let e = e.map_err(cannot_read)?;
                 Ok((e.file_name(), Some(e)))
             }))),
+            Self::Overlay(open) => {
+                let extra =
+                    open.keys().filter(move |p| p.parent() == Some(dir)).filter_map(|p| match p.symlink_metadata() {
+                        Ok(_) => None,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            Some(Ok((p.file_name().expect("child").to_owned(), None)))
+                        }
+                        Err(e) => Some(Err(format!("cannot read {}: {e}", p.display()))),
+                    });
+                Ok(Box::new(Tree::Disk.entries(dir)?.chain(extra)))
+            }
             Self::Memory { dirs, .. } => {
                 let names = dirs.get(dir).into_iter().flatten();
                 Ok(Box::new(names.map(|name| Ok((name.to_os_string(), None)))))
@@ -57,7 +73,14 @@ impl Tree<'_> {
             Self::Memory { .. } => {
                 return Err(format!("cannot read {}: No such file or directory (os error 2)", path.display()));
             }
-            Self::Disk => match entry {
+            Self::Overlay(open)
+                if entry.is_none()
+                    && open.contains_key(path)
+                    && path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                return Ok(Kind::File);
+            }
+            Self::Overlay(_) | Self::Disk => match entry {
                 Some(e) => e.file_type(),
                 None => std::fs::metadata(path).map(|m| m.file_type()),
             }
@@ -82,10 +105,12 @@ pub fn has_manifest(dir: &Path) -> Result<bool, String> {
 
 pub fn has_manifest_in(tree: &Tree, dir: &Path) -> Result<bool, String> {
     let manifest = dir.join(MANIFEST);
-    if matches!(tree, Tree::Disk) {
+    if !matches!(tree, Tree::Memory { .. }) {
         match manifest.symlink_metadata() {
             Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(matches!(tree, Tree::Overlay(open) if open.contains_key(&manifest)));
+            }
             Err(e) => return Err(format!("cannot read {}: {e}", manifest.display())),
         }
     }

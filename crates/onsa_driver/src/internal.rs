@@ -53,6 +53,11 @@ pub struct InternalError {
     pub message: String,
 }
 
+/// The command prefix for failures without diagnostics (§18.2).
+pub fn command_error(message: impl std::fmt::Display) -> String {
+    format!("onsa: {message}")
+}
+
 impl InternalError {
     pub fn lowering(span: Span, message: String) -> InternalError {
         InternalError { origin: Origin::Lowering, span: Some(span), message }

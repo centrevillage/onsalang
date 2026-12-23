@@ -11,6 +11,9 @@ onsa_driver.workspace = true
 onsa_diag.workspace = true
 onsa_syntax.workspace = true
 onsa_core.workspace = true
+onsa_lsp.workspace = true
+lsp-server.workspace = true
+lsp-types.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 

@@ -31,11 +31,11 @@ pub use build::{
 pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, levels_dump, parse_only};
 pub use graph::{GraphError, graph};
 pub use input::{
-    Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, Takes, load, module_path, read_input,
-    read_package_input, read_sources, read_tree, slash_path, tree_file,
+    Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, Takes, load, module_path, overlay_path, read_input,
+    read_overlay, read_package_input, read_sources, read_tree, slash_path, tree_file,
 };
 pub use interface::{Interface, checked_interface, render_json, render_text};
-pub use internal::{InternalError, Origin, guard, guard_on_stack};
+pub use internal::{InternalError, Origin, command_error, guard, guard_on_stack};
 pub use manifest::{Manifest, ManifestExport, ManifestMemory, ManifestPackage, ManifestRead, ManifestTarget, Spanned};
 pub use platform::{FpArch, Platform, host_triple, platform};
 pub use testing::against::{self, AgainstOptions, AgainstReport, AgainstRun, run_against};

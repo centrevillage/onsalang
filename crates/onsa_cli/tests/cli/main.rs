@@ -136,6 +136,7 @@ mod latency_interface;
 mod lexical_syntax;
 mod lift_candidates;
 mod linked_packages_and_reset;
+mod lsp;
 mod manifest_diagnostics;
 mod manifest_host;
 mod manifest_platform;

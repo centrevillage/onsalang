@@ -13,6 +13,9 @@ use clap::{Parser, Subcommand};
 use onsa_diag::{Code, SourceMap};
 use onsa_driver::{Outcome, Purpose, VERSION};
 
+#[expect(clippy::mutable_key_type, reason = "lsp_types::Uri orders and compares only its immutable string")]
+mod lsp;
+
 #[derive(Parser)]
 #[command(name = "onsa", version = VERSION.as_str(), about = "Onsa compiler")]
 pub struct Cli {
@@ -146,6 +149,8 @@ pub enum Command {
         #[arg(value_name = "PATH")]
         paths: Vec<PathBuf>,
     },
+    /// Run the language server over standard input and output (spec §18.2)
+    Lsp,
     /// Explain a diagnostic code
     Explain {
         /// The code, e.g. `E0811`
@@ -303,6 +308,7 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
             let harness = harness.then_some(onsa_driver::Harness { tuned });
             build(io, onsa_driver::BuildOptions { target, out, harness, html }, &paths)
         }
+        Command::Lsp => Ok(lsp::run()),
         Command::Explain { code } => Ok(explain(io, &code)),
     };
     done.unwrap_or_else(|o| o)
@@ -311,12 +317,12 @@ fn run(command: Command, io: &mut Io<'_>) -> Outcome {
 /// Report an internal error (S-67): standard error only, exit 101.
 // Spec §18.2 (S-182): with `--json` too, nothing goes to standard output; the text goes to standard error.
 fn internal(io: &mut Io<'_>, sources: &SourceMap, e: &onsa_driver::InternalError) -> Outcome {
-    io.err(&format!("onsa: {}", e.render(sources)));
+    io.err(&onsa_driver::command_error(e.render(sources)));
     Outcome::Internal
 }
 
 fn cannot_work(io: &mut Io<'_>, message: impl std::fmt::Display) -> Outcome {
-    errln!(io, "onsa: {message}");
+    errln!(io, "{}", onsa_driver::command_error(message));
     Outcome::CannotWork
 }
 

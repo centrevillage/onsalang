@@ -312,6 +312,9 @@
 [same_spelling."crates/onsa_driver/src/testing/flows.rs"]
 "default" = { count = 1, note = "onsa test --flows が失敗したときに示すパラメータの既定の点の名前（§18.2）" }
 
+[same_spelling."crates/onsa_lsp/src/request.rs"]
+"params" = { count = 1, note = "the field of a JSON-RPC request (LSP)" }
+
 [same_spelling."crates/onsa_sema/src/def.rs"]
 "default" = { count = 1, note = "@param のキー（`default` のメンバと同じ綴り）" }
 "max" = { count = 1, note = "@param のキー（std.math.max と同じ綴り）" }

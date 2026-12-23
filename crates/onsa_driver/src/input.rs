@@ -270,6 +270,29 @@ pub fn read_input(path: Option<&Path>) -> Result<PackageInput, String> {
     read_input_as(&Tree::Disk, path, Takes::AnyPath)
 }
 
+/// Resolve only the parent so §15.1 still sees the supplied name, even for a link.
+fn overlay_entry(path: &Path) -> Result<PathBuf, String> {
+    let Some((dir, name)) = path.parent().zip(path.file_name()) else {
+        return Err(format!("cannot read {}", path.display()));
+    };
+    let dir = dir.canonicalize().map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    Ok(dir.join(name))
+}
+
+/// The real path of an open document. Only the last component may be new.
+pub fn overlay_path(path: &Path) -> Result<PathBuf, String> {
+    match path.canonicalize() {
+        Ok(real) => Ok(real),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => overlay_entry(path),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// Read the package for LSP (S-1505). The open texts are keyed by [`overlay_path`].
+pub fn read_overlay(open: &BTreeMap<PathBuf, &str>, path: &Path) -> Result<PackageInput, String> {
+    read_input_as(&Tree::Overlay(open), Some(&overlay_entry(path)?), Takes::AnyPath)
+}
+
 /// The input of a command whose result is the whole package (`build`,
 /// §15.1): [`read_input`] where a `.onsa` file is a usage error.
 pub fn read_package_input(path: Option<&Path>) -> Result<PackageInput, String> {
@@ -333,7 +356,7 @@ fn read_input_as(tree: &Tree, path: Option<&Path>, takes: Takes) -> Result<Packa
     let Some(path) = path else {
         let cwd = match tree {
             Tree::Memory { .. } => PathBuf::new(),
-            Tree::Disk => std::env::current_dir()
+            Tree::Disk | Tree::Overlay(_) => std::env::current_dir()
                 .and_then(|d| d.canonicalize())
                 .map_err(|e| format!("cannot read the working directory: {e}"))?,
         };
@@ -369,6 +392,7 @@ fn read_input_as(tree: &Tree, path: Option<&Path>, takes: Takes) -> Result<Packa
     }
     let real = match tree {
         Tree::Memory { .. } => path.to_path_buf(),
+        Tree::Overlay(_) => overlay_path(path)?,
         Tree::Disk => path.canonicalize().map_err(|e| format!("cannot read {}: {e}", path.display()))?,
     };
     let Some(root) = find_root(tree, real.parent().expect("a file is in a directory"))? else {
@@ -414,17 +438,19 @@ fn read_package(tree: &Tree, root: &Path, focus: Option<&Path>) -> Result<Packag
     let focus = match focus {
         Some(f) => {
             let list = if package_tree::in_root_tests(f) { &mut tests } else { &mut rels };
-            if !list.iter().any(|r| r == f) {
+            let collected = list.iter().any(|r| r == f);
+            if !collected {
                 list.push(f.to_path_buf());
                 list.sort();
             }
-            Some(rel_string(f)?)
+            // LSP publishes the whole package unless this file was excluded by name.
+            if collected && matches!(tree, Tree::Overlay(_)) { None } else { Some(rel_string(f)?) }
         }
         None => None,
     };
     let files = read_files(tree, root, &rels)?;
     let root_tests = read_files(tree, root, &tests)?;
-    let root = matches!(tree, Tree::Disk).then(|| root.to_path_buf());
+    let root = (!matches!(tree, Tree::Memory { .. })).then(|| root.to_path_buf());
     Ok(PackageInput { manifest: Some(manifest), files, root, focus, root_tests })
 }
 
@@ -452,6 +478,18 @@ fn read_files(tree: &Tree, root: &Path, rels: &[PathBuf]) -> Result<Vec<SourceFi
 fn read_text(tree: &Tree, path: &Path) -> Result<String, String> {
     if let Tree::Memory { files, .. } = tree {
         return Ok(files[path].to_string());
+    }
+    if let Tree::Overlay(open) = tree {
+        let real;
+        let key = if path.is_symlink() {
+            real = overlay_path(path)?;
+            &real
+        } else {
+            path
+        };
+        if let Some(text) = open.get(key) {
+            return Ok(text.to_string());
+        }
     }
     std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }

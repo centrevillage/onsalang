@@ -17,7 +17,7 @@ impl FileId {
 }
 
 /// 1-based line and column. The column counts Unicode scalar values from the
-/// start of the line (LSP conversion to UTF-16 happens in `onsa_lsp`).
+/// start of the line (see [`SourceFile::utf16_position`] for LSP).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineCol {
     pub line: u32,
@@ -98,12 +98,35 @@ impl SourceFile {
     }
 
     /// The 1-based line and column of a byte offset, the column counted in
-    /// characters (Unicode scalar values, spec §18.1). The one place that
-    /// turns offsets into lines and columns; the LSP server (M7) adds its
-    /// units (UTF-16) here as an argument, from the offset and not from the
-    /// column in characters. An offset inside a character is a bug of the
-    /// stage that made the span (an internal error).
+    /// characters (Unicode scalar values, spec §18.1).
     pub fn line_col(&self, offset: u32) -> LineCol {
+        let (line, prefix) = self.line_prefix(offset);
+        LineCol { line, col: prefix.chars().count() as u32 + 1 }
+    }
+
+    /// Zero-based line and UTF-16 column (LSP), using Onsa's LF line breaks.
+    pub fn utf16_position(&self, offset: u32) -> (u32, u32) {
+        let (line, prefix) = self.line_prefix(offset);
+        (line - 1, prefix.encode_utf16().count() as u32)
+    }
+
+    /// The inverse at character boundaries, including an empty last line.
+    pub fn utf16_offset(&self, line: u32, mut character: u32) -> Option<u32> {
+        if line >= self.index().line_count() {
+            return None;
+        }
+        let start = self.line_start(line + 1);
+        let end = self.line_end(line + 1);
+        for (i, c) in self.text[start as usize..end as usize].char_indices() {
+            if character == 0 {
+                return Some(start + i as u32);
+            }
+            character = character.checked_sub(c.len_utf16() as u32)?;
+        }
+        (character == 0).then_some(end)
+    }
+
+    fn line_prefix(&self, offset: u32) -> (u32, &str) {
         let line = self.index().line(offset);
         let start = self.index().line_start(line) as usize;
         let offset = (offset as usize).min(self.text.len());
@@ -115,8 +138,7 @@ impl SourceFile {
                 format!("a span from a stage has the offset {offset} on line {line}, inside a character"),
             );
         }
-        let col = self.text[start..offset].chars().count() as u32 + 1;
-        LineCol { line, col }
+        (line, &self.text[start..offset])
     }
 
     /// The byte offset of the start of a 1-based line.
