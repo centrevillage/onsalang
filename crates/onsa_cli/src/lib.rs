@@ -10,8 +10,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
-use onsa_diag::{Code, Diagnostic, SourceMap, Stage};
-use onsa_driver::{Checked, Purpose};
+use onsa_diag::{Code, SourceMap};
+use onsa_driver::{Checked, Outcome, Purpose};
 
 /// What `onsa --version` shows after `onsa `: the compiler's version and, on
 /// its own line, the embedded std's: two lines, `onsa <version>` and
@@ -157,45 +157,6 @@ pub enum Command {
         /// The code, e.g. `E0811`
         code: String,
     },
-}
-
-/// What a command found: the exit code (spec §18.2, S-56). One table for
-/// every command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outcome {
-    /// 0: success.
-    Ok,
-    /// 1: the command worked and found problems (diagnostics, unformatted
-    /// files, differences, failed tests).
-    Problems,
-    /// 2: the command could not work (usage, input and output, `onsa.toml`,
-    /// the syntax diagnostics of `fmt` and `diff --ast`).
-    CannotWork,
-    /// 101: an internal error (S-67): a bug of the compiler.
-    Internal,
-}
-
-impl Outcome {
-    /// The outcome of the diagnostics a command reports (§18.2): one that
-    /// points into `onsa.toml` (`Stage::Manifest`) is 2, the others 1.
-    fn of(diagnostics: &[Diagnostic]) -> Outcome {
-        if diagnostics.iter().any(|d| d.stage == Stage::Manifest) {
-            Outcome::CannotWork
-        } else if diagnostics.is_empty() {
-            Outcome::Ok
-        } else {
-            Outcome::Problems
-        }
-    }
-
-    fn code(self) -> u8 {
-        match self {
-            Outcome::Ok => 0,
-            Outcome::Problems => 1,
-            Outcome::CannotWork => 2,
-            Outcome::Internal => 101,
-        }
-    }
 }
 
 /// Standard output is written through [`Io::out`]: a failure to write

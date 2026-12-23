@@ -3,7 +3,9 @@
 //! `build.rs` includes this file (`#[path]`) to generate the std table, and
 //! the unit tests check it on scratch trees.
 
-use std::ffi::OsStr;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fs::DirEntry;
 use std::path::{Path, PathBuf};
 
 /// The manifest of a package; the directory that holds it is a package root.
@@ -15,19 +17,80 @@ pub const BUILD_DIR: &str = "target";
 /// The suffix of the name of a module file.
 pub const SUFFIX: &str = ".onsa";
 
+/// Direct children indexed by their directory, or the live file system.
+pub enum Tree<'a> {
+    Disk,
+    Memory { files: BTreeMap<&'a Path, &'a str>, dirs: BTreeMap<&'a Path, Vec<&'a OsStr>> },
+}
+
+#[derive(PartialEq, Eq)]
+pub enum Kind {
+    File,
+    Dir,
+    Other,
+}
+
+type Entries<'a> = Box<dyn Iterator<Item = Result<(OsString, Option<DirEntry>), String>> + 'a>;
+
+impl Tree<'_> {
+    // Keep the disk entry so its type is read only after filtering by name.
+    fn entries<'a>(&'a self, dir: &'a Path) -> Result<Entries<'a>, String> {
+        let cannot_read = |e| format!("cannot read {}: {e}", dir.display());
+        match self {
+            Self::Disk => Ok(Box::new(std::fs::read_dir(dir).map_err(cannot_read)?.map(move |e| {
+                let e = e.map_err(cannot_read)?;
+                Ok((e.file_name(), Some(e)))
+            }))),
+            Self::Memory { dirs, .. } => {
+                let names = dirs.get(dir).into_iter().flatten();
+                Ok(Box::new(names.map(|name| Ok((name.to_os_string(), None)))))
+            }
+        }
+    }
+
+    /// Follow links for an explicit input, never for a walked entry.
+    pub fn kind(&self, path: &Path, entry: Option<DirEntry>) -> Result<Kind, String> {
+        let ty = match self {
+            Self::Memory { dirs, .. } if dirs.contains_key(path) => return Ok(Kind::Dir),
+            Self::Memory { files, .. } if files.contains_key(path) => return Ok(Kind::File),
+            // Match the CLI's ENOENT even on the web, where there is no host OS to supply the text.
+            Self::Memory { .. } => {
+                return Err(format!("cannot read {}: No such file or directory (os error 2)", path.display()));
+            }
+            Self::Disk => match entry {
+                Some(e) => e.file_type(),
+                None => std::fs::metadata(path).map(|m| m.file_type()),
+            }
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?,
+        };
+        Ok(if ty.is_dir() {
+            Kind::Dir
+        } else if ty.is_file() {
+            Kind::File
+        } else {
+            Kind::Other
+        })
+    }
+}
+
 /// Whether `dir` has an `onsa.toml`: an item of any kind by that name, a link
 /// too. It is opened only where it is read as the manifest.
 /// A successful lookup may ignore case. Check the entry's exact name (§15.1).
 pub fn has_manifest(dir: &Path) -> Result<bool, String> {
+    has_manifest_in(&Tree::Disk, dir)
+}
+
+pub fn has_manifest_in(tree: &Tree, dir: &Path) -> Result<bool, String> {
     let manifest = dir.join(MANIFEST);
-    match manifest.symlink_metadata() {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(format!("cannot read {}: {e}", manifest.display())),
+    if matches!(tree, Tree::Disk) {
+        match manifest.symlink_metadata() {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(format!("cannot read {}: {e}", manifest.display())),
+        }
     }
-    let cannot_read = |e| format!("cannot read {}: {e}", dir.display());
-    for entry in std::fs::read_dir(dir).map_err(cannot_read)? {
-        if entry.map_err(cannot_read)?.file_name() == OsStr::new(MANIFEST) {
+    for entry in tree.entries(dir)? {
+        if entry?.0 == OsStr::new(MANIFEST) {
             return Ok(true);
         }
     }
@@ -47,7 +110,11 @@ pub fn has_manifest(dir: &Path) -> Result<bool, String> {
 /// A work list, not a recursion: no link is followed, so every directory is
 /// visited once, and the stack does not grow with the depth of the tree.
 pub fn onsa_files(root: &Path) -> Result<Vec<PathBuf>, String> {
-    collect(root, root.to_path_buf())
+    onsa_files_in(&Tree::Disk, root)
+}
+
+pub fn onsa_files_in(tree: &Tree, root: &Path) -> Result<Vec<PathBuf>, String> {
+    collect(tree, root, root.to_path_buf())
 }
 
 /// The `.onsa` files under the root's `tests/` (§15.1: each is an E0200,
@@ -57,15 +124,20 @@ pub fn onsa_files(root: &Path) -> Result<Vec<PathBuf>, String> {
 /// Match the entry name exactly so `Tests/` cannot be read twice on a
 /// case-insensitive file system. Read errors under `tests/` also stop the command.
 pub fn root_tests_files(root: &Path) -> Result<Vec<PathBuf>, String> {
-    let entries = std::fs::read_dir(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
-    for e in entries {
-        let e = e.map_err(|e| format!("cannot read {}: {e}", root.display()))?;
-        if e.file_name() != OsStr::new(TESTS_DIR) {
+    root_tests_files_in(&Tree::Disk, root)
+}
+
+pub fn root_tests_files_in(tree: &Tree, root: &Path) -> Result<Vec<PathBuf>, String> {
+    for e in tree.entries(root)? {
+        let (name, entry) = e?;
+        if name != OsStr::new(TESTS_DIR) {
             continue;
         }
-        let dir = e.path();
-        let ty = e.file_type().map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-        return if ty.is_dir() && !has_manifest(&dir)? { collect(root, dir) } else { Ok(Vec::new()) };
+        let dir = root.join(name);
+        if tree.kind(&dir, entry)? == Kind::Dir && !has_manifest_in(tree, &dir)? {
+            return collect(tree, root, dir);
+        }
+        break;
     }
     Ok(Vec::new())
 }
@@ -78,33 +150,31 @@ pub fn in_root_tests(rel: &Path) -> bool {
 
 /// The `.onsa` files under `start`, relative to `root`: the walk of
 /// [`onsa_files`] (the names left out at the root are those of `root`).
-fn collect(root: &Path, start: PathBuf) -> Result<Vec<PathBuf>, String> {
+fn collect(tree: &Tree, root: &Path, start: PathBuf) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     let mut dirs = vec![start];
     while let Some(dir) = dirs.pop() {
-        let entries = std::fs::read_dir(&dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-        for e in entries {
-            let e = e.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-            let path = e.path();
-            let name = e.file_name();
+        for e in tree.entries(&dir)? {
+            let (name, entry) = e?;
             if name.as_encoded_bytes().starts_with(b".")
                 || (dir == root && (name == OsStr::new(TESTS_DIR) || name == OsStr::new(BUILD_DIR)))
             {
                 continue;
             }
-            let ty = e.file_type().map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-            if !ty.is_dir() && !name.as_encoded_bytes().ends_with(SUFFIX.as_bytes()) {
+            let path = dir.join(&name);
+            let ty = tree.kind(&path, entry)?;
+            if ty != Kind::Dir && !name.as_encoded_bytes().ends_with(SUFFIX.as_bytes()) {
                 continue;
             }
             // §15.1 requires UTF-8 only for directories and `.onsa` entries left after filtering.
             if name.to_str().is_none() {
                 return Err(format!("{}: the name is not UTF-8", path.display()));
             }
-            if ty.is_dir() {
-                if !has_manifest(&path)? {
+            if ty == Kind::Dir {
+                if !has_manifest_in(tree, &path)? {
                     dirs.push(path);
                 }
-            } else if ty.is_file() {
+            } else if ty == Kind::File {
                 files.push(path.strip_prefix(root).expect("under the root").to_path_buf());
             } else {
                 return Err(format!("{}: a `.onsa` item that is not a regular file or a directory", path.display()));

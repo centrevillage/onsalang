@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 
 use onsa_diag::unsupported::Feature;
 use onsa_diag::{Diagnostic, FileId, SourceMap, Span, Stage};
-use onsa_sema::package_tree::{self, BUILD_DIR, MANIFEST, SUFFIX};
+use onsa_sema::package_tree::{self, BUILD_DIR, Kind, MANIFEST, SUFFIX, Tree};
 use onsa_syntax::{PathPart, path_name_error};
 
 use crate::manifest::{self, Manifest, ManifestRead};
@@ -267,44 +267,80 @@ fn stem(path: &str) -> String {
 ///
 /// Every item is looked at before it is opened, so a FIFO does not block.
 pub fn read_input(path: Option<&Path>) -> Result<PackageInput, String> {
-    read_input_as(path, Takes::AnyPath)
+    read_input_as(&Tree::Disk, path, Takes::AnyPath)
 }
 
 /// The input of a command whose result is the whole package (`build`,
 /// §15.1): [`read_input`] where a `.onsa` file is a usage error.
 pub fn read_package_input(path: Option<&Path>) -> Result<PackageInput, String> {
-    read_input_as(path, Takes::Package)
+    read_input_as(&Tree::Disk, path, Takes::Package)
 }
 
 /// The paths a command takes (§15.1, §18.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Takes {
+pub enum Takes {
     /// A `.onsa` file, a package directory or `onsa.toml`.
     AnyPath,
     /// A package directory or `onsa.toml`: the result is the whole package.
     Package,
 }
 
-fn read_input_as(path: Option<&Path>, takes: Takes) -> Result<PackageInput, String> {
-    let Some(path) = path else {
-        let cwd = std::env::current_dir()
-            .and_then(|d| d.canonicalize())
-            .map_err(|e| format!("cannot read the working directory: {e}"))?;
-        let root = find_root(&cwd)?.ok_or("no onsa.toml in the working directory or above it")?;
-        return read_package(&root, None);
+/// Read a tree of slash-separated relative file names (§15.1, S-1504).
+/// Its root is the working directory. Nothing is read from disk.
+pub fn read_tree(tree: &BTreeMap<String, String>, path: Option<&str>, takes: Takes) -> Result<PackageInput, String> {
+    let invalid = |name: &str| format!("invalid tree path: `{name}`");
+    let validate = |name: &str| {
+        if name.contains('\\') || name.split('/').any(|p| matches!(p, "" | "." | "..")) || Path::new(name).has_root() {
+            return Err(invalid(name));
+        }
+        Ok(())
     };
-    let meta = std::fs::metadata(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut dirs = BTreeMap::new();
+    let mut files = BTreeMap::new();
+    for (name, text) in tree {
+        validate(name)?;
+        let mut child = Path::new(name);
+        files.insert(child, text.as_str());
+        // A file sorts before all its descendants. Stop at the first known directory.
+        while let Some(dir) = child.parent() {
+            if files.contains_key(dir) {
+                return Err(invalid(&slash_path(dir)));
+            }
+            let children = dirs.entry(dir).or_insert_with(Vec::new);
+            children.push(child.file_name().ok_or_else(|| invalid(name))?);
+            if children.len() > 1 {
+                break;
+            }
+            child = dir;
+        }
+    }
+    path.map(validate).transpose()?;
+    read_input_as(&Tree::Memory { files, dirs }, path.map(Path::new), takes)
+}
+
+fn read_input_as(tree: &Tree, path: Option<&Path>, takes: Takes) -> Result<PackageInput, String> {
+    let Some(path) = path else {
+        let cwd = match tree {
+            Tree::Memory { .. } => PathBuf::new(),
+            Tree::Disk => std::env::current_dir()
+                .and_then(|d| d.canonicalize())
+                .map_err(|e| format!("cannot read the working directory: {e}"))?,
+        };
+        let root = find_root(tree, &cwd)?.ok_or("no onsa.toml in the working directory or above it")?;
+        return read_package(tree, &root, None);
+    };
+    let kind = tree.kind(path, None)?;
     // §15.1 uses the file name as passed, even for a link.
     // The name `onsa.toml` comes first: what it names is read as the
     // manifest, so a link to a directory is not that directory (exit 2).
     let name = path.file_name().unwrap_or_default();
     let manifest = name == OsStr::new(MANIFEST);
-    if manifest || meta.is_dir() {
-        let dir = if manifest { manifest_dir(path) } else { path };
-        if !package_tree::has_manifest(dir)? {
+    if manifest || kind == Kind::Dir {
+        let dir = if manifest { manifest_dir(tree, path) } else { path };
+        if !package_tree::has_manifest_in(tree, dir)? {
             return Err(format!("{} has no onsa.toml", dir.display()));
         }
-        return read_package(dir, None);
+        return read_package(tree, dir, None);
     }
     if !name.as_encoded_bytes().ends_with(SUFFIX.as_bytes()) {
         return Err(format!("{}: not a `.onsa` file or onsa.toml", path.display()));
@@ -317,12 +353,15 @@ fn read_input_as(path: Option<&Path>, takes: Takes) -> Result<PackageInput, Stri
         ));
     }
     // Check before opening a possible FIFO (§15.1).
-    if !meta.is_file() {
+    if kind != Kind::File {
         return Err(format!("{}: not a regular file", path.display()));
     }
-    let real = path.canonicalize().map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let Some(root) = find_root(real.parent().expect("a file is in a directory"))? else {
-        return Ok(PackageInput::single_file(slash_path(path), read_text(path)?));
+    let real = match tree {
+        Tree::Memory { .. } => path.to_path_buf(),
+        Tree::Disk => path.canonicalize().map_err(|e| format!("cannot read {}: {e}", path.display()))?,
+    };
+    let Some(root) = find_root(tree, real.parent().expect("a file is in a directory"))? else {
+        return Ok(PackageInput::single_file(slash_path(path), read_text(tree, path)?));
     };
     let rel = real.strip_prefix(&root).expect("the root is above the file");
     let mut parts = rel.components();
@@ -330,21 +369,22 @@ fn read_input_as(path: Option<&Path>, takes: Takes) -> Result<PackageInput, Stri
         return Err(format!(
             "{}: a file under the `target/` of the package root {} is a build output, not a module",
             path.display(),
-            root.display()
+            if root.as_os_str().is_empty() { Path::new(".") } else { &root }.display()
         ));
     }
-    read_package(&root, Some(rel))
+    read_package(tree, &root, Some(rel))
 }
 
 /// The directory of the manifest at `manifest` (`.` for a bare `onsa.toml`, R-178).
-fn manifest_dir(manifest: &Path) -> &Path {
-    manifest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+fn manifest_dir<'a>(tree: &Tree, manifest: &'a Path) -> &'a Path {
+    let dir = manifest.parent().unwrap_or(Path::new("."));
+    if matches!(tree, Tree::Disk) && dir.as_os_str().is_empty() { Path::new(".") } else { dir }
 }
 
 /// The first directory from `start` upward that has an `onsa.toml`.
-fn find_root(start: &Path) -> Result<Option<PathBuf>, String> {
+fn find_root(tree: &Tree, start: &Path) -> Result<Option<PathBuf>, String> {
     for dir in start.ancestors() {
-        if package_tree::has_manifest(dir)? {
+        if package_tree::has_manifest_in(tree, dir)? {
             return Ok(Some(dir.to_path_buf()));
         }
     }
@@ -356,10 +396,10 @@ fn find_root(start: &Path) -> Result<Option<PathBuf>, String> {
 /// the tree leaves it out by its name, it is read too, for the diagnostics
 /// of its name: under the root's `tests/` as one of those (E0200), else
 /// (under a `.` name) as a module (E0320, §15.1).
-fn read_package(root: &Path, focus: Option<&Path>) -> Result<PackageInput, String> {
-    let manifest = read_manifest(root)?;
-    let mut rels = package_tree::onsa_files(root)?;
-    let mut tests = package_tree::root_tests_files(root)?;
+fn read_package(tree: &Tree, root: &Path, focus: Option<&Path>) -> Result<PackageInput, String> {
+    let manifest = read_manifest(tree, root)?;
+    let mut rels = package_tree::onsa_files_in(tree, root)?;
+    let mut tests = package_tree::root_tests_files_in(tree, root)?;
     let focus = match focus {
         Some(f) => {
             let list = if package_tree::in_root_tests(f) { &mut tests } else { &mut rels };
@@ -371,34 +411,37 @@ fn read_package(root: &Path, focus: Option<&Path>) -> Result<PackageInput, Strin
         }
         None => None,
     };
-    let files = read_files(root, &rels)?;
-    let root_tests = read_files(root, &tests)?;
-    Ok(PackageInput { manifest: Some(manifest), files, root: Some(root.to_path_buf()), focus, root_tests })
+    let files = read_files(tree, root, &rels)?;
+    let root_tests = read_files(tree, root, &tests)?;
+    let root = matches!(tree, Tree::Disk).then(|| root.to_path_buf());
+    Ok(PackageInput { manifest: Some(manifest), files, root, focus, root_tests })
 }
 
 /// The manifest of the package root `dir`. A link is followed; what it
 /// names must be a regular file (looked at before it is opened).
-fn read_manifest(dir: &Path) -> Result<ManifestSource, String> {
+fn read_manifest(tree: &Tree, dir: &Path) -> Result<ManifestSource, String> {
     let path = dir.join(MANIFEST);
-    let meta = std::fs::metadata(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    if !meta.is_file() {
+    if tree.kind(&path, None)? != Kind::File {
         return Err(format!("{}: not a regular file", path.display()));
     }
-    Ok(ManifestSource { path: MANIFEST.to_string(), text: read_text(&path)?, form: ManifestForm::File })
+    Ok(ManifestSource { path: MANIFEST.to_string(), text: read_text(tree, &path)?, form: ManifestForm::File })
 }
 
 /// The `.onsa` files of the package at `root` (spec §15.1,
 /// `onsa_sema::package_tree`), sorted part by part, with paths relative to
 /// it and `/` between their parts.
 pub fn read_sources(root: &Path) -> Result<Vec<SourceFile>, String> {
-    read_files(root, &package_tree::onsa_files(root)?)
+    read_files(&Tree::Disk, root, &package_tree::onsa_files(root)?)
 }
 
-fn read_files(root: &Path, rels: &[PathBuf]) -> Result<Vec<SourceFile>, String> {
-    rels.iter().map(|rel| Ok(SourceFile { path: rel_string(rel)?, text: read_text(&root.join(rel))? })).collect()
+fn read_files(tree: &Tree, root: &Path, rels: &[PathBuf]) -> Result<Vec<SourceFile>, String> {
+    rels.iter().map(|rel| Ok(SourceFile { path: rel_string(rel)?, text: read_text(tree, &root.join(rel))? })).collect()
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
+fn read_text(tree: &Tree, path: &Path) -> Result<String, String> {
+    if let Tree::Memory { files, .. } = tree {
+        return Ok(files[path].to_string());
+    }
     std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }
 
@@ -422,4 +465,125 @@ pub fn module_path(rel: &Path) -> Vec<String> {
 pub fn slash_path(path: &Path) -> String {
     let text = path.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' { text.into_owned() } else { text.replace(std::path::MAIN_SEPARATOR, "/") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn same(disk: PackageInput, memory: PackageInput, path: &Path) {
+        assert_eq!(memory.root, None, "{path:?}");
+        assert_eq!(memory.manifest, disk.manifest, "{path:?}");
+        assert_eq!(memory.files, disk.files, "{path:?}");
+        assert_eq!(memory.root_tests, disk.root_tests, "{path:?}");
+        assert_eq!(memory.focus, disk.focus, "{path:?}");
+    }
+
+    fn walk(dir: &Path, visit: &mut impl FnMut(&Path)) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                walk(&entry.path(), visit);
+            } else {
+                visit(&entry.path());
+            }
+        }
+    }
+
+    /// §15.1, S-1504. Discover the fixtures independently of the package walk.
+    #[test]
+    fn repository_packages_and_their_files_match_disk() {
+        let mut count = 0;
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests"), &mut |manifest| {
+            if manifest.file_name().unwrap() != MANIFEST {
+                return;
+            }
+            let root = manifest.parent().unwrap();
+            let mut tree = BTreeMap::new();
+            walk(root, &mut |file| {
+                tree.insert(slash_path(file.strip_prefix(root).unwrap()), fs::read_to_string(file).unwrap());
+            });
+            let package = read_input(Some(root)).unwrap();
+            let focus = &package.files.first().or(package.root_tests.first()).expect("a source in the fixture").path;
+            let file = root.join(focus);
+            same(read_input(Some(&file)).unwrap(), read_tree(&tree, Some(focus), Takes::AnyPath).unwrap(), &file);
+            same(package, read_tree(&tree, None, Takes::Package).unwrap(), root);
+            count += 1;
+        });
+        assert!(count > 0);
+    }
+
+    #[test]
+    fn tree_selection_and_errors_match_disk() {
+        let dir = std::env::temp_dir().join(format!("onsa_read_tree_{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let mut tree = BTreeMap::new();
+        for name in [
+            "pkg/onsa.toml",
+            "pkg/a.onsa",
+            "pkg/a/z.onsa",
+            "pkg/.hidden.onsa",
+            "pkg/.dir/a.onsa",
+            "pkg/tests/t.onsa",
+            "pkg/tests/.t.onsa",
+            "pkg/target/out.onsa",
+            "pkg/sub/onsa.toml",
+            "pkg/sub/s.onsa",
+            "pkg/notes",
+            "bare/m.onsa",
+        ] {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, name).unwrap();
+            tree.insert(name.to_string(), name.to_string());
+        }
+        for name in [
+            "pkg",
+            "pkg/onsa.toml",
+            "pkg/.hidden.onsa",
+            "pkg/.dir/a.onsa",
+            "pkg/tests/t.onsa",
+            "pkg/tests/.t.onsa",
+            "pkg/sub/s.onsa",
+            "pkg/sub",
+        ] {
+            let path = dir.join(name);
+            same(read_input(Some(&path)).unwrap(), read_tree(&tree, Some(name), Takes::AnyPath).unwrap(), &path);
+        }
+        for (name, takes) in [
+            ("bare", Takes::AnyPath),
+            ("pkg/target/out.onsa", Takes::AnyPath),
+            ("pkg/notes", Takes::AnyPath),
+            ("pkg/missing.onsa", Takes::AnyPath),
+            ("pkg/a/onsa.toml", Takes::AnyPath),
+            ("pkg/a.onsa", Takes::Package),
+        ] {
+            let error = read_input_as(&Tree::Disk, Some(&dir.join(name)), takes).unwrap_err();
+            // The real root printed in the target/ error includes the scratch directory.
+            assert_eq!(
+                read_tree(&tree, Some(name), takes).unwrap_err(),
+                error.replace(&format!("{}/", dir.display()), "")
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            read_tree(&tree, None, Takes::AnyPath).unwrap_err(),
+            "no onsa.toml in the working directory or above it"
+        );
+        assert_eq!(read_tree(&tree, Some("bare/m.onsa"), Takes::AnyPath).unwrap().files[0].path, "bare/m.onsa");
+    }
+
+    #[test]
+    fn invalid_tree_paths() {
+        for name in ["", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/./b", "a/../b", "a/..", r"a\b"] {
+            let error = format!("invalid tree path: `{name}`");
+            let tree = BTreeMap::from([(name.to_string(), String::new())]);
+            assert_eq!(read_tree(&tree, None, Takes::AnyPath).unwrap_err(), error);
+            assert_eq!(read_tree(&BTreeMap::new(), Some(name), Takes::AnyPath).unwrap_err(), error);
+        }
+        let both = BTreeMap::from([("a/b".into(), String::new()), ("a/b/c/d".into(), String::new())]);
+        assert_eq!(read_tree(&both, None, Takes::AnyPath).unwrap_err(), "invalid tree path: `a/b`");
+    }
 }

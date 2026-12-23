@@ -31,8 +31,8 @@ pub use build::{
 pub use file_commands::{AstDiff, Formatted, cst_dump, diff_ast, format_file, levels_dump, parse_only};
 pub use graph::{GraphError, graph};
 pub use input::{
-    Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, load, module_path, read_input, read_package_input,
-    read_sources, slash_path,
+    Loaded, ManifestForm, ManifestSource, PackageInput, SourceFile, Takes, load, module_path, read_input,
+    read_package_input, read_sources, read_tree, slash_path,
 };
 pub use interface::{Interface, checked_interface, render_json, render_text};
 pub use internal::{InternalError, Origin, guard, guard_on_stack};
@@ -45,12 +45,51 @@ pub use verify::{CoreStage, LowerError, VerifyFailure, verify_core};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use onsa_diag::timing::{Phase, phase};
-use onsa_diag::{Diagnostic, FileId, SharedFiles, SourceMap, Span};
+use onsa_diag::{Diagnostic, FileId, SharedFiles, SourceMap, Span, Stage};
 use onsa_sema::{Module, Package, parse_file};
 
 /// The embedded standard library: its package name, version and modules
 /// (generated from `std/`, R-80 (4)).
 pub use onsa_sema::{STD_PACKAGE, STD_VERSION, StdModule, std_modules};
+
+/// What a command found: the exit code (spec §18.2, S-56). One table for
+/// every command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// 0: success.
+    Ok,
+    /// 1: the command worked and found problems (diagnostics, unformatted
+    /// files, differences, failed tests).
+    Problems,
+    /// 2: the command could not work (usage, input and output, `onsa.toml`,
+    /// the syntax diagnostics of `fmt` and `diff --ast`).
+    CannotWork,
+    /// 101: an internal error (S-67): a bug of the compiler.
+    Internal,
+}
+
+impl Outcome {
+    /// The outcome of the diagnostics a command reports (§18.2): one that
+    /// points into `onsa.toml` (`Stage::Manifest`) is 2, the others 1.
+    pub fn of(diagnostics: &[Diagnostic]) -> Outcome {
+        if diagnostics.iter().any(|d| d.stage == Stage::Manifest) {
+            Outcome::CannotWork
+        } else if diagnostics.is_empty() {
+            Outcome::Ok
+        } else {
+            Outcome::Problems
+        }
+    }
+
+    pub fn code(self) -> u8 {
+        match self {
+            Outcome::Ok => 0,
+            Outcome::Problems => 1,
+            Outcome::CannotWork => 2,
+            Outcome::Internal => 101,
+        }
+    }
+}
 
 /// Result of `onsa check`: diagnostics only (no artifacts).
 #[derive(Debug, Default)]
