@@ -51,6 +51,8 @@ pub(crate) struct FnEmitter<'a, 'm> {
     guarded: Option<String>,
     /// The declarations the body reads ([`Self::unread_use`]).
     read: HashSet<Bound>,
+    /// Copies omitted by assign_to, known once the body is emitted (R-653).
+    omitted: HashSet<*const Expr>,
     /// The `Exits` around the statement, the innermost last: the label
     /// after it, named at its first `Leave` ([`Self::leave`]), and where
     /// the value of a `Leave` of it goes (none: nowhere).
@@ -104,6 +106,7 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             out_named: Cell::new(false),
             guarded: None,
             read: HashSet::new(),
+            omitted: HashSet::new(),
             exits: Vec::new(),
             labels: 0,
             loops: Vec::new(),
@@ -140,6 +143,12 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
         (!self.read.contains(&b)).then(|| format!("(void){cname};"))
     }
 
+    fn omit_copy(&mut self, e: &Expr) {
+        onsa_core::walk::built_expr(e, &mut |x| {
+            self.omitted.insert(std::ptr::from_ref(x));
+        });
+    }
+
     /// The declarations `body` reads: a read is of the last declaration of
     /// its local met ([`built_decls`]), else of the local (a parameter), and
     /// so is the root of the place an alias names (`&g.a[i]` uses `g`) and
@@ -150,7 +159,9 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
     fn count_reads(&mut self, body: &Block) {
         // V-39: a skipped copy contains just one Local under zero or
         // more fields. Ignore this occurrence, not other uses of the source.
-        let mut skipped = HashSet::new();
+        let recount = !self.omitted.is_empty();
+        let previous = std::mem::take(&mut self.read);
+        let mut skipped = std::mem::take(&mut self.omitted);
         if !self.def.no_fill.is_empty() {
             for s in &body.stmts {
                 if let StmtKind::Let(l, e) = &s.kind
@@ -169,9 +180,8 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
             self.read.insert(last.get(l).copied().unwrap_or(Bound::Local(*l)));
         };
         built_decls(body, &mut |m| match m {
-            Met::Expr(e @ Expr { kind: ExprKind::Local(l), .. }) if !skipped.contains(&std::ptr::from_ref(e)) => {
-                read(&last, l)
-            }
+            Met::Expr(e) if skipped.contains(&std::ptr::from_ref(e)) => {}
+            Met::Expr(Expr { kind: ExprKind::Local(l), .. }) => read(&last, l),
             Met::Expr(Expr { kind: ExprKind::Move(p) | ExprKind::Dup(p), .. }) => read(&last, &p.root()),
             Met::Expr(_) => {}
             Met::Decl(s, l) => {
@@ -181,6 +191,18 @@ impl<'a, 'm> FnEmitter<'a, 'm> {
                 last.insert(l, Bound::Stmt(s));
             }
         });
+        // When recounting for parameters, a use through a home counts,
+        // including the (void) already emitted for an unused binding.
+        if !recount {
+            return;
+        }
+        for h in &self.def.homes {
+            if let Some(b) = last.get(&h.local)
+                && (self.read.contains(b) || !previous.contains(b))
+            {
+                self.read.insert(Bound::Local(h.at.root()));
+            }
+        }
     }
 
     fn fresh_local(&mut self, l: LocalId) -> String {

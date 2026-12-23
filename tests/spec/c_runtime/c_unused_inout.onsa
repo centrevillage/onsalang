@@ -1,0 +1,44 @@
+// onsa.toml
+// [package]
+// name = "c_unused_inout"
+// edition = "2026"
+//
+// [export]
+// prefix = "cui_"
+//
+// [targets.host]
+// kind = "source"
+// lang = "c"
+// platform = "host"
+// panic = "poison"
+// provides = []
+//
+// [test]
+// mode = "test"
+// spec = ["§12.7", "§13.4", "§14.2"]
+//
+// [[test.host]]
+// name = "c: rebuilding both fields in place"
+// target = "host"
+// fn = "c_unused_inout.same"
+// steps = [ { call = "fn", args = { a = 3 }, status = 0, result = 35 } ]
+
+struct P { x: I32 }
+struct W { p: P, q: P }
+
+fn step(inout w: W) {
+  w = match w {
+    W { p: p, q: q } => W { p: p, q: q },
+  }
+}
+
+@export
+pub fn same(a: I32) -> I32 {
+  var w = W { p: P { x: a }, q: P { x: a + 2 } }
+  step(inout w)
+  w.p.x * 10 + w.q.x
+}
+
+test "rebuilding both fields in place" {
+  assert same(3) == 35
+}

@@ -247,8 +247,6 @@
 
 [same_spelling."crates/onsa_backend_c/src/export.rs"]
 "frames" = { count = 1, note = "生成する C の process から内部に渡すフレーム数の引数名（§14.2）" }
-"input" = { count = 1, note = "生成する C の process の入力引数の名前（§14.2）" }
-"output" = { count = 1, note = "生成する C の process の出力引数の名前（§14.2）" }
 "params" = { count = 1, note = "生成する C の process から内部に渡す引数の名前（§14.2）" }
 "sample_rate" = { count = 1, note = "生成する C の init の引数の名前（§14.2。遅れの計算の前に FP の環境に結び付ける）" }
 
@@ -259,26 +257,22 @@
 [same_spelling."crates/onsa_backend_c/src/names.rs"]
 "u32" = { count = 1, note = "C の名前の部品にする型の接尾辞（std.test.gen の u32 と同じ綴り）" }
 
-[same_spelling."crates/onsa_backend_wasm/src/flow.rs"]
-"events" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
-"frames" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
-"input" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
-"output" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
-"params" = { count = 1, note = "WASM の process の引数名（§14.2、§14.4）" }
-
 [same_spelling."crates/onsa_backend_wasm/src/lib.rs"]
 "Drop" = { count = 1, note = "まだ写せない Core の形（StmtKind・ExprKind）の名前（M6-02。U8 で減る）" }
 "Dup" = { count = 1, note = "同上（ExprKind::Dup）" }
-
-[same_spelling."crates/onsa_backend_wasm/src/section.rs"]
-"cfg" = { count = 1, note = "WASM の init の引数名（§14.2、§14.4）" }
-"sample_rate" = { count = 2, note = "WASM の init の引数名（§14.2、§14.4）" }
 
 [same_spelling."crates/onsa_cli/src/lib.rs"]
 "core" = { count = 2, note = "onsa dump の引数 --core の名前（clap の conflicts_with。モジュール std.core とは別）" }
 
 [same_spelling."crates/onsa_core/src/export.rs"]
+"cfg" = { count = 1, note = "C と WASM の init の引数名（§14.2、§14.4）" }
+"events" = { count = 1, note = "C と WASM の process の引数名（§14.2、§14.4）" }
+"frames" = { count = 1, note = "C と WASM の process の引数名（§14.2、§14.4）" }
+"input" = { count = 1, note = "C と WASM の process の引数名（§14.2、§14.4）" }
+"output" = { count = 1, note = "C と WASM の process の引数名（§14.2、§14.4）" }
+"params" = { count = 1, note = "C と WASM の process の引数名（§14.2、§14.4）" }
 "reset" = { count = 1, note = "マニフェストの panic の値の閉じた一覧（§15.3、§9.2。生成される API の reset と同じ綴り）" }
+"sample_rate" = { count = 1, note = "C と WASM の init の引数名（§14.2、§14.4）" }
 
 [same_spelling."crates/onsa_core/src/export/c_names.rs"]
 "INFINITY" = { count = 1, note = "C の予約された名前の表" }

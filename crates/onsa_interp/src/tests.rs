@@ -124,6 +124,9 @@ fn checked_arithmetic_panics_on_overflow() {
     assert!(e.message.contains("overflow"));
     let e = eval(bin(BinOp::Sub, Overflow::Checked, int(IntKind::U32, 0), int(IntKind::U32, 1))).unwrap_err();
     assert!(e.message.contains("overflow"));
+    let min = int(IntKind::I32, i32::MIN.into());
+    let neg = Expr::new(min.ty, sp(), ExprKind::Unary(UnOp::Neg, Box::new(min)));
+    assert_eq!(eval(neg).unwrap_err().message, "integer overflow in negation");
 }
 
 #[test]

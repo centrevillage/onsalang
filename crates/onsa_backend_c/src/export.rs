@@ -7,7 +7,7 @@ use onsa_core::{CTy, TyKind};
 
 use crate::emit::{Cx, R};
 use crate::names::Scope;
-use onsa_core::export::{ApiName, ApiName::*, FlowExport, FnCArg, FnExport, ProcessArg, Signal};
+use onsa_core::export::{ApiName, ApiName::*, FlowArg, FlowExport, FnCArg, FnExport, ProcessArg, Signal};
 
 use crate::{IoArg, IoShape, PanicMode, ProcessArgs};
 
@@ -85,8 +85,8 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
     let config_fields = fns.config.map(|_| input_struct(cx, e, h, Config, e.init.iter().map(|(n, t)| (n, *t))));
     let io = process_io(cx, e, h);
     h.push('\n');
-    let cfg_decl = config_fields.as_ref().map(|_| format!("const {}* cfg, ", e.name(Config)));
-    let cfg = cfg_decl.as_deref().unwrap_or_default();
+    let init_args = flow_decls(e, e.init_args(), &io.api);
+    let new_args = flow_decls(e, &e.init_args()[2..], &io.api);
     let _ = writeln!(
         h,
         "/* Memory is the caller's: `s` has {size_name} bytes aligned to {align_name}.\n * `bulk` has {bulk_size_name} bytes aligned to {bulk_align_name} (NULL allowed when size is 0).\n * Use character arrays (including struct or union members) or storage with no declared type (e.g. malloc).\n * Access bytes via character types, memcpy or assignment of a struct containing the array.\n * Keep it at the same address for the state's lifetime. Do not share it or copy a state with bulk. */"
@@ -104,7 +104,7 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         h,
         "/* 0: ok, 1: `init` panicked (panic = \"poison\" only).\n * The host must supply non-NULL `bulk` and `cfg` when required. This is not checked.\n * On failure the state is left uninitialized: `process` returns 1 and `reset` does nothing until `init` succeeds (spec §14.2, S-27). */"
     );
-    let _ = writeln!(h, "int  {init}({sym}* s, void* bulk, {cfg}float sample_rate);");
+    let _ = writeln!(h, "int  {init}({init_args});");
     let keep = if fns.params.is_some() { ", keeping the params given (the defaults after a failure)" } else { "" };
     let _ = writeln!(
         h,
@@ -126,16 +126,16 @@ fn flow_header(cx: &mut Cx, e: &FlowExport, header: &str, h: &mut String) -> (cr
         h,
         "/* 0: ok, 1: poisoned or uninitialized. On 1 all outputs are zero.\n * Host duties (unchecked): non-NULL `s`{duty}, at least `frames` elements per sample buffer.{note}\n * No overlap except between read-only arguments or an in-place input/output pair\n * with the same pointer and element type. Sample pointers may be NULL when `frames` is zero. */"
     );
-    let _ = writeln!(h, "int  {process_name}({sym}* s, {}uint32_t frames);", io.decls);
+    let _ = writeln!(h, "int  {process_name}({});", io.decls);
     table::declarations(h, e);
     if cx.plan.alloc {
         let new = e.name(New);
         let free = e.name(Free);
         let _ = writeln!(h, "\n/* Convenience on targets with a heap. */");
-        let _ = writeln!(h, "{sym}* {new}({cfg}float sample_rate);   /* NULL when out of memory or `init` panicked */");
+        let _ = writeln!(h, "{sym}* {new}({new_args});   /* NULL when out of memory or `init` panicked */");
         let _ = writeln!(h, "void {free}({sym}* s);");
     }
-    let wrappers = wrappers(cx, e, cfg_decl.as_deref(), &io);
+    let wrappers = wrappers(cx, e, &init_args, &new_args, &io);
     let api = crate::FlowApi {
         flow: meta.name.clone(),
         symbol: sym.to_owned(),
@@ -244,15 +244,41 @@ pub(crate) fn adapter_args(e: &FlowExport) -> String {
     args
 }
 
+fn flow_decls(e: &FlowExport, args: &[FlowArg], api: &ProcessArgs) -> String {
+    let signal = |shape: &IoShape| match shape {
+        IoShape::Struct { c_type, .. } => format!("const {c_type}*"),
+        IoShape::Single(a) => {
+            let star = if a.planar.is_some() { "* const*" } else { "*" };
+            format!("{}{}{star}", io_qualifier(a.output), a.c_type)
+        }
+    };
+    let mut decls = Vec::new();
+    for arg in args {
+        let ty = match arg {
+            FlowArg::State => format!("{}*", e.name(State)),
+            FlowArg::Bulk => "void*".into(),
+            FlowArg::Config => format!("const {}*", e.name(Config)),
+            FlowArg::SampleRate => "float".into(),
+            FlowArg::Params => format!("const {}*", e.name(Params)),
+            FlowArg::Events => format!("const {}*", e.name(Event)),
+            FlowArg::EventsLen | FlowArg::Frames => "uint32_t".into(),
+            FlowArg::Input => signal(api.input.as_ref().unwrap()),
+            FlowArg::Output => match &api.output {
+                Some(shape) => signal(shape),
+                None => format!("{}*", e.name(EventsOut)),
+            },
+        };
+        decls.push(format!("{ty} {}", arg.name()));
+    }
+    decls.join(", ")
+}
+
 /// The `sample` arguments of `<p>_process` (§14.2): writes the public `<p>_in` / `<p>_out`
 /// to the header when the plan's `of` asks for one, and returns the declarations, the
 /// reads of the wrapper and the record for the callers. The user's names are only
 /// fields, so they never meet a name of the wrapper (R-15, R-144).
 fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
-    let (mut params, mut groups, mut decls) = (Vec::new(), Vec::new(), String::new());
-    if cx.m.flows[e.flow].fns.params.is_some() {
-        let _ = write!(decls, "const {}* params, ", e.name(Params));
-    }
+    let (mut params, mut groups) = (Vec::new(), Vec::new());
     if !e.events.is_empty() {
         let ty = e.name(Event);
         cx.event_typedef(h, ty, &e.events, None);
@@ -261,10 +287,9 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
             "/* Host: nondecreasing pos < frames, input < {}. NULL if empty is OK. */",
             e.name(EventInCount)
         );
-        let _ = write!(decls, "const {ty}* events, uint32_t events_len, ");
     }
     let mut group = |arg: &ProcessArg, output: bool| {
-        let name = if output { "output" } else { "input" };
+        let name = if output { FlowArg::Output } else { FlowArg::Input }.name();
         let start = params.len();
         let ty = io_struct(e, arg, output);
         let mut fields = Vec::new();
@@ -274,9 +299,6 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
                 let field = &signal.name;
                 (field.clone(), format!("{name}->{field}"))
             } else {
-                let qualifier = io_qualifier(output);
-                let star = if signal.channels.is_some() { "* const*" } else { "*" };
-                let _ = write!(decls, "{qualifier}{elem}{star} {name}, ");
                 (name.into(), name.into())
             };
             fields.push(IoArg { name: signal.name.clone(), c_name, c_type: elem, planar: signal.channels, output });
@@ -285,7 +307,6 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
         groups.push(IoGroup { signals: start..params.len(), of: arg.of, by_ptr: arg.by_ptr });
         if let Some(ty) = ty {
             // S-1393: the wrapper only reads the struct, including for output.
-            let _ = write!(decls, "const {ty}* {name}, ");
             IoShape::Struct { c_type: ty.into(), fields }
         } else {
             IoShape::Single(fields.remove(0))
@@ -311,8 +332,8 @@ fn process_io(cx: &mut Cx, e: &FlowExport, h: &mut String) -> ProcessIo {
             "/* Host: supply output even for zero frames. cap >= {} * frames + events_len (64-bit, absent events_len = 0). On 1, len = 0. */",
             e.name(OutEventsPerFrame)
         );
-        let _ = write!(decls, "{list}* output, ");
     }
+    let decls = flow_decls(e, &e.process_args(), &api);
     ProcessIo { api, decls, params, groups }
 }
 
@@ -359,7 +380,7 @@ fn fence(bulk: bool) -> &'static str {
 }
 
 /// The wrappers of one exported flow in the translation unit.
-fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo) -> R<String> {
+fn wrappers(cx: &mut Cx, e: &FlowExport, init_args: &str, new_args: &str, io: &ProcessIo) -> R<String> {
     let meta = &cx.m.flows[e.flow];
     let fns = &meta.fns;
     let sym = e.name(State);
@@ -374,11 +395,10 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     let _ = writeln!(s, "/* ---- export: {} ---- */", meta.name);
 
     // init
-    let cfg = cfg_decl.unwrap_or_default();
-    let _ = writeln!(s, "int {init}({sym}* s, void* bulk, {cfg}float sample_rate) {{");
+    let _ = writeln!(s, "int {init}({init_args}) {{");
     let init_fence = fence(bulk.is_some());
     let _ = writeln!(s, "  {init_fence}");
-    let config = if cfg_decl.is_some() { "cfg, " } else { "" };
+    let config = if fns.config.is_some() { "cfg, " } else { "" };
     let arg = if let Some(b) = bulk {
         format!(", ({}*)bulk", cx.names.def(b))
     } else {
@@ -462,7 +482,7 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
     if cx.plan.alloc {
         let new = e.name(New);
         let free = e.name(Free);
-        let _ = writeln!(s, "{sym}* {new}({cfg}float sample_rate) {{");
+        let _ = writeln!(s, "{sym}* {new}({new_args}) {{");
         let _ = writeln!(s, "  {sym}* s = ({sym}*)malloc(sizeof({state}));");
         let _ = writeln!(s, "  if (!s) return NULL;");
         if bulk.is_some() {
@@ -492,10 +512,9 @@ fn wrappers(cx: &mut Cx, e: &FlowExport, cfg_decl: Option<&str>, io: &ProcessIo)
 fn process_wrapper(cx: &mut Cx, e: &FlowExport, io: &ProcessIo, marks: (&str, &str), s: &mut String) -> R<()> {
     let (initialized, poisoned) = marks;
     let fns = &cx.m.flows[e.flow].fns;
-    let sym = e.name(State);
     let process_name = e.name(Process);
     let state_fence = fence(false);
-    let _ = writeln!(s, "int {process_name}({sym}* s, {}uint32_t frames) {{", io.decls);
+    let _ = writeln!(s, "int {process_name}({}) {{", io.decls);
     let _ = writeln!(s, "  {state_fence}");
     // A failed init or a poisoned instance still returns 1 (spec §14.2, S-1408).
     let zero = if e.event_out.is_some() { "    output->len = 0;\n".into() } else { zero_outputs(cx, io) };

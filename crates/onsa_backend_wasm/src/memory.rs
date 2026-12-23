@@ -327,7 +327,7 @@ impl Frame {
             } else if let ExprKind::Closure { fn_, .. } = e.kind {
                 let fields = function::environment(m, m.fn_(fn_));
                 envs.push((std::ptr::from_ref(e), target::record_extent(m, &fields).0));
-            } else if !walk::chain(e) && !matches!(e.kind, ExprKind::Move(_)) {
+            } else if !is_place(e) {
                 temps.push((std::ptr::from_ref(e), e.ty));
             }
         };

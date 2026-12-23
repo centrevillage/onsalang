@@ -135,7 +135,60 @@ pub struct LatencyExport {
     pub seconds: Option<ConstId>,
 }
 
+/// Public arguments of init and process, in both the C and wasm32 ABI (§14.2).
+#[derive(Clone, Copy)]
+pub enum FlowArg {
+    State,
+    Bulk,
+    Config,
+    SampleRate,
+    Params,
+    Events,
+    EventsLen,
+    Input,
+    Output,
+    Frames,
+}
+
+impl FlowArg {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::State => "s",
+            Self::Bulk => "bulk",
+            Self::Config => "cfg",
+            Self::SampleRate => "sample_rate",
+            Self::Params => "params",
+            Self::Events => "events",
+            Self::EventsLen => "events_len",
+            Self::Input => "input",
+            Self::Output => "output",
+            Self::Frames => "frames",
+        }
+    }
+}
+
 impl FlowExport {
+    pub fn init_args(&self) -> &'static [FlowArg] {
+        use FlowArg::*;
+        if self.init.is_empty() { &[State, Bulk, SampleRate] } else { &[State, Bulk, Config, SampleRate] }
+    }
+
+    pub fn process_args(&self) -> Vec<FlowArg> {
+        use FlowArg::*;
+        let mut args = vec![State];
+        if !self.params.is_empty() {
+            args.push(Params);
+        }
+        if self.event_ty.is_some() {
+            args.extend([Events, EventsLen]);
+        }
+        if self.input.is_some() {
+            args.push(Input);
+        }
+        args.extend([Output, Frames]);
+        args
+    }
+
     /// Names reserved for the public API, including rows absent from this flow.
     pub fn names(&self) -> &[String] {
         if self.events.is_empty() && self.event_out.is_none() {

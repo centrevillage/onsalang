@@ -794,6 +794,15 @@ fn a_sibling_is_taken_by_what_the_callee_writes() {
     has(&normal, "  let __t: t.P = q.0\n  let __t: U32 = t.up_p(inout q)\n  let u.0 at __t: (t.P, U32) = (__t, __t)\n");
 }
 
+/// R-652: swapping the first two fields needs copies, but the third
+/// can stay in place through the assignment.
+#[test]
+fn a_copy_back_to_its_own_field_keeps_its_home() {
+    let src = "pub fn f(inout t: (P, P, P)) {\n  t = match t {\n    (p, q, r) => (q, p, r),\n  }\n}\n";
+    let (normal, _) = both(src, "f");
+    has(&normal, "let r at t.2: t.P = t.2");
+}
+
 /// R-538: the `tick` of `struct_below` (`tests/spec/flow_semantics/
 /// event_saved_values.onsa`) reads the state `s.1` of a struct in the first
 /// argument of `pick`, before the event of a later argument (`ev_0(inout s,

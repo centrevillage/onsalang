@@ -6,21 +6,6 @@ use export::{ApiName::*, FlowExport, PARAM_DUE, POISONED, ProcessArg, READY};
 const STATE: Reg = Reg(0);
 const PARAMS: Reg = Reg(1);
 
-pub(super) fn process_args(e: &FlowExport) -> Vec<&'static str> {
-    let mut args = vec!["s"];
-    if !e.params.is_empty() {
-        args.push("params");
-    }
-    if e.event_ty.is_some() {
-        args.extend(["events", "events_len"]);
-    }
-    if e.input.is_some() {
-        args.push("input");
-    }
-    args.extend(["output", "frames"]);
-    args
-}
-
 // Reserve the Core views and the optional defaults, in process parameter order.
 pub(super) fn frame(m: &Module, e: &FlowExport) -> memory::Frame {
     let f = &m.flows[e.flow].fns;
@@ -51,12 +36,9 @@ pub(super) fn publish(
         boundary::publish(out, exports, e.name(row), params, ret, code)
     };
 
-    let mut init = vec![I32, I32];
-    if f.config.is_some() {
-        init.push(I32);
-    }
-    let rate = Reg(init.len() as u32);
-    init.push(F32);
+    let mut init = vec![I32; e.init_args().len()];
+    let rate = Reg(init.len() as u32 - 1);
+    init[rate.0 as usize] = F32;
     let mut b = Body::entry(cx, &empty, &init);
     b.guarded(e.at, |b| {
         b.put([STATE.load()]);
@@ -131,10 +113,18 @@ pub(super) fn publish(
     b.put([I32Const(-1)]);
     publish(ParamIndex, &[I32], &[I32], b);
 
+    let params = vec![I32; e.process_args().len()];
+    let b = Body::entry(cx, frame, &params);
+    publish(Process, &params, &[I32], process_body(b, e, Reg(params.len() as u32 - 1), initialized, mark));
+}
+
+fn process_body<'a>(mut b: Body<'a>, e: &FlowExport, frames: Reg, initialized: Loc, mark: Loc) -> Body<'a> {
+    let cx = b.cx;
+    let m = cx.m;
+    let frame = b.frame;
+    let f = &m.flows[e.flow].fns;
     let process = f.c_process().unwrap();
-    let params = vec![I32; process_args(e).len()];
-    let frames = Reg(params.len() as u32 - 1);
-    let mut b = Body::entry(cx, frame, &params);
+    let call = |id| Call(cx.values.calls[&id].index);
     b.open(Block(Empty), Label::Failed);
     b.load(initialized);
     b.put([I32Eqz, BrIf(b.depth(Label::Failed, 0))]);
@@ -201,7 +191,7 @@ pub(super) fn publish(
         b.write(Loc::Mem(output, 8, Types::U32), [I32Const(0)], e.at);
     }
     b.put([I32Const(1)]);
-    publish(Process, &params, &[I32], b);
+    b
 }
 
 impl Body<'_> {

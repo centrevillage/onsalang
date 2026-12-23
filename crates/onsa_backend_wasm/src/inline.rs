@@ -97,28 +97,17 @@ impl Body<'_> {
         let a = &self.cx.values.calls[&id];
         let mut params = Vec::new();
         for ((x, how), arg) in a.arguments(args).zip(args) {
-            params.push(match how {
-                Passing::Address => Some(self.location(x)?),
-                Passing::Copy => {
-                    let l = self.temp(x);
-                    self.build(Some(l), x)?;
-                    Some(l)
-                }
-                // Only borrowed aggregates are places (§5.2). Scalars
-                // are evaluated by value, and move always needs a copy.
-                Passing::Value
-                    if arg.mode == Mode::Borrow
-                        && m.tys.is_aggregate(x.ty)
-                        && (walk::chain(x) || matches!(x.kind, ExprKind::Move(_))) =>
-                {
-                    Some(self.location(x)?)
-                }
-                Passing::Value => {
-                    let l = self.fresh(x.ty, x.span)?;
-                    self.build(l, x)?;
-                    l
-                }
-            });
+            let loc = if let Some(l) = self.argument_address(x, how)? {
+                Some(l)
+            } else if arg.mode == Mode::Borrow && m.tys.is_aggregate(x.ty) && is_place(x) {
+                // Only borrowed aggregates can share a place (§5.2).
+                Some(self.location(x)?)
+            } else {
+                let l = self.fresh(x.ty, x.span)?;
+                self.build(l, x)?;
+                l
+            };
+            params.push(loc);
         }
         let aggregate = m.tys.is_aggregate(e.ty);
         let ret = match dst {

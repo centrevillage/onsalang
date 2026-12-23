@@ -21,7 +21,7 @@ impl<'m> Interp<'m> {
                 let i = int_of(&v, k, span);
                 match int_ops::neg(k, i) {
                     Ok(r) => int_value(k, r),
-                    Err(p) => return panic(span, p.message()),
+                    Err(_) => return panic(span, onsa_core::prims::Check::Neg.message()),
                 }
             }
             (UnOp::Not, Value::Bool(b)) => Value::Bool(!b),

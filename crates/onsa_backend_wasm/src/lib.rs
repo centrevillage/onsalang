@@ -188,6 +188,10 @@ enum Passing {
     Copy,
 }
 
+fn is_place(x: &Expr) -> bool {
+    walk::chain(x) || matches!(x.kind, ExprKind::Move(_))
+}
+
 impl Abi {
     fn arguments<'a>(&'a self, args: &'a [Arg]) -> impl Iterator<Item = (&'a Expr, Passing)> {
         args.iter().zip(&self.params).map(|(arg, param)| {
@@ -648,6 +652,20 @@ impl<'a> Body<'a> {
         self.free.entry(ty).or_default().pop().unwrap_or_else(|| regs::allocate(&mut self.types, self.cx.m, ty))
     }
 
+    // Address arguments, including a private copy for a move, are
+    // prepared identically for a call and an inlined body.
+    fn argument_address(&mut self, x: &Expr, how: Passing) -> Result<Option<Loc>> {
+        match how {
+            Passing::Address => Ok(Some(self.location(x)?)),
+            Passing::Copy => {
+                let l = self.temp(x);
+                self.build(Some(l), x)?;
+                Ok(Some(l))
+            }
+            Passing::Value => Ok(None),
+        }
+    }
+
     fn call(&mut self, callee: &Callee, args: &[Arg], dst: Option<Loc>, e: &Expr) -> Result {
         let a = self.cx.values.callee(callee);
         if let Callee::Fn(id) = callee
@@ -668,31 +686,19 @@ impl<'a> Body<'a> {
             self.address(slot, e.span);
         }
         for (x, how) in a.arguments(args) {
-            let loc = match how {
-                Passing::Value if self.cx.m.tys.is_aggregate(x.ty) => {
-                    if walk::chain(x) || matches!(x.kind, ExprKind::Move(_)) {
-                        let l = self.location(x)?;
-                        self.push_parts(l, x.span);
-                    } else {
-                        let tmp = self.temp_regs(x.ty);
-                        self.build(Some(tmp), x)?;
-                        self.push_parts(tmp, x.span);
-                        self.free.get_mut(&x.ty).unwrap().push(tmp);
-                    }
-                    continue;
-                }
-                Passing::Value => {
-                    self.expr(x)?;
-                    continue;
-                }
-                Passing::Address => self.location(x)?,
-                Passing::Copy => {
-                    let l = self.temp(x);
-                    self.build(Some(l), x)?;
-                    l
-                }
-            };
-            self.address(loc, x.span);
+            if let Some(loc) = self.argument_address(x, how)? {
+                self.address(loc, x.span);
+            } else if !self.cx.m.tys.is_aggregate(x.ty) {
+                self.expr(x)?;
+            } else if is_place(x) {
+                let l = self.location(x)?;
+                self.push_parts(l, x.span);
+            } else {
+                let tmp = self.temp_regs(x.ty);
+                self.build(Some(tmp), x)?;
+                self.push_parts(tmp, x.span);
+                self.free.get_mut(&x.ty).unwrap().push(tmp);
+            }
         }
         match target {
             None => self.put([Ins::Call(a.index)]),
